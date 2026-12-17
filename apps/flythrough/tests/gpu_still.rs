@@ -9,7 +9,7 @@ mod support;
 use std::process::Command;
 
 /// The closed 12 m room, lit by the headlamp (`--lamp on`; a closed room is dark without it),
-/// at 64 x 36 on lavapipe for 3 frames under `--look trilinear8`: the still is a
+/// at 64 x 36 on lavapipe for 3 frames under `--look gradient27`: the still is a
 /// `P6` of 64 x 36 pixels with more than one colour in it, and the mode text holds the first
 /// frame's banner and the mode rows, which name the look.
 #[test]
@@ -32,7 +32,7 @@ fn a_headless_run_writes_a_still_and_a_mode_text_naming_its_flags() {
             "--render",
             "64x36",
             "--look",
-            "trilinear8",
+            "gradient27",
             "--frames",
             "3",
         ])
@@ -61,7 +61,7 @@ fn a_headless_run_writes_a_still_and_a_mode_text_naming_its_flags() {
         .split("\nmodes:\n")
         .nth(1)
         .expect("the mode rows follow");
-    assert!(modes.contains("look trilinear8"), "{text}");
+    assert!(modes.contains("look gradient27"), "{text}");
     println!("{other} of {} pixels differ from the first", px.len() / 3);
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -209,7 +209,6 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         mut frame,
         presenter,
         timer,
-        field_timer,
         hud,
         hud_timer,
         meter,
@@ -225,7 +224,7 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         queue,
         svet_render::settings::BuildSettings::DEFAULT_ENTITY_POOL_BYTES,
     ));
-    let mut mirror = reserve_mirror(device, queue, plan.mirror, plan.field);
+    let mut mirror = reserve_mirror(device, queue, plan.mirror);
     if let Some(focus) = plan.focus {
         mirror.set_focus(focus);
     }
@@ -234,7 +233,6 @@ fn rebuild_gfx(device: &wgpu::Device, queue: &wgpu::Queue, plan: GfxPlan, old: G
         frame,
         presenter,
         timer,
-        field_timer,
         hud,
         hud_timer,
         meter,
@@ -285,7 +283,9 @@ impl Flythrough {
         };
         let retree = std::mem::take(&mut run.retree) && !run.switch;
         run.switch = false;
-        let next = if retree {
+        let next = if let Some(opened) = run.opened.take() {
+            Some(opened)
+        } else if retree {
             retreed_args(&run.args, run.frame)
         } else {
             switched_args(&run.args, run.frame)
@@ -333,6 +333,7 @@ impl Flythrough {
         };
         self.audio = old.audio.take();
         self.room_probe = old.room_probe.take();
+        self.inspect = old.inspect.take();
         let (from, frame) = (old.args.mode, old.frame);
         drop(old);
         self.args = args;
@@ -461,12 +462,17 @@ mod tests {
         assert!(parse_args_from(argv(&["--switch-to", "moon"])).is_err());
     }
 
-    /// A source that refuses the run's flags is passed over: the castle stands only in the
-    /// cave, so the switch from a castle run finds no other source and the run goes on.
+    /// A source that refuses the run's flags is passed over: the castle stands in the cave and
+    /// on the outdoor hills, so the switch from a castle run in the cave passes over the level
+    /// and the showcase and goes to the hills, the castle with it; from the hills, past the
+    /// ruins, back to the cave.
     #[test]
     fn a_source_that_refuses_the_flags_is_passed_over() {
         let a = parse_args_from(argv(&["--castle"])).expect("parses");
-        assert!(switched_args(&a, 0).is_none());
+        let next = switched_args(&a, 0).expect("the hills take the castle");
+        assert!(next.castle && next.mode == crate::cli::RunMode::Outdoor);
+        let back = switched_args(&next, 0).expect("the cave takes the castle");
+        assert!(back.castle && back.mode == crate::cli::RunMode::Cave);
         let v = argv_for(
             &argv(&["--level", "--seed", "3", "--source", "cave"]),
             crate::cli::RunMode::Outdoor,

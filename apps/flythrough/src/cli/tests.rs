@@ -18,12 +18,13 @@ mod exposure;
 mod mirror_pack;
 mod ore_kinds;
 mod outdoor;
+mod paths;
 mod still;
 mod threads;
 
 use svet_render::GpuWorldConfig;
 use svet_render::exposure::{AutoExposure, Exposure, Metering};
-use svet_render::settings::{HistoryKill, LightingResolution, NormalMode, RenderScale, ShadowWalk};
+use svet_render::settings::{HistoryKill, NormalMode, RenderScale, ShadowWalk};
 use svet_render::settings::{SHADOW_ABSORB, SHADOW_AS_BRICK, SHADOW_SIGMA_SHIFT};
 
 /// `--pace` takes `free` (no frame callback), the default, and `compositor`; another word
@@ -320,9 +321,26 @@ fn castle_refuses_the_level_the_vault_and_the_room() {
     assert!(a.castle);
     assert_eq!(a.castle_shot, castle::CastleShot::Nave);
     assert!(parse_args_from(argv(&["--castle-shot", "keep"])).is_err());
+    let e = parse_args_from(argv(&["--castle-shot", "ward"])).err();
+    assert!(e.is_some_and(|e| e.contains("--source outdoor")));
+    assert!(parse_args_from(argv(&["--castle-shot", "ward", "--source", "outdoor"])).is_ok());
+    assert!(parse_args_from(argv(&["--castle-shot", "dungeon", "--source", "outdoor"])).is_err());
     let a = parse_args_from(argv(&["--castle-out", "c.vox"])).unwrap();
     assert!(a.castle);
     assert_eq!(a.castle_out.as_deref(), Some(std::path::Path::new("c.vox")));
+    // On the hills: the castle stands there, and `--vox` places its scene there.
+    let a = parse_args_from(argv(&["--castle", "--source", "outdoor"])).unwrap();
+    assert!(a.castle && a.mode.is_outdoor());
+    let chapel = format!("{}/chapel/chapel.vox", crate::structures::LIBRARY);
+    let a = parse_args_from(argv(&["--vox", &chapel, "--source", "outdoor"])).unwrap();
+    assert!(a.mode.is_outdoor() && a.vox.is_some());
+    let table = crate::setup::base_table(&a, &crate::setup::materials(&a));
+    let spawn = crate::setup::vox_anchor(&a);
+    let hills = crate::outdoor::OutdoorSource::new(1);
+    assert_eq!(spawn, hills.spawn(Default::default()).0);
+    let (scene, _, line) = crate::setup::vox_placed(&a, &table, spawn).expect("the chapel loads");
+    let (n, p) = (scene.placements.len(), scene.prefabs.len());
+    assert!(n > 0 && line.starts_with(&format!("vox {chapel}: {n} placements of {p} prefabs,")));
 }
 
 /// Every edit is in the log now, so `--vault` combines with `--save` and `--replay` (the
@@ -364,6 +382,20 @@ fn the_emitter_cap_is_gone() {
             .as_deref(),
         Some("unknown argument --emitter-cap")
     );
+}
+
+/// A build without the `far-read` feature holds no `--far-read`: an unknown argument,
+/// whatever value follows.
+#[cfg(not(feature = "far-read"))]
+#[test]
+fn a_build_without_far_read_holds_no_far_read_flag() {
+    for (flag, value) in [("--far-read", "census"), ("--far-read", "still")] {
+        assert_eq!(
+            parse_args_from(argv(&[flag, value])).err(),
+            Some(format!("unknown argument {flag}")),
+            "{flag} {value}"
+        );
+    }
 }
 
 /// `--source` picks the cave, the level (as `--level` does) or the showcase; the showcase
@@ -506,18 +538,14 @@ fn the_outdoor_source_and_its_flags_parse() {
         Some("--time takes HH:MM from 00:00 to 23:59, not 25:00")
     );
     assert!(parse_args_from(argv(&["--spawn", "roof"])).is_err());
-    // The picks of Plan 0032's window: both bodies at 3 degrees, one sky ray, the half tier
-    // (the exposure preset is pinned below, the trees and the leaf fill by
-    // `the_trees_and_the_fixed_sun_parse_and_show`).
+    // The picks of Plan 0032's window: both bodies at 3 degrees, one sky ray (the exposure
+    // preset is pinned below, the trees by `the_trees_and_the_fixed_sun_parse_and_show`).
     let d = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
     assert_eq!(
         (d.outdoor.clock.sun_radius, d.outdoor.clock.moon_radius),
         (3f32.to_radians(), 3f32.to_radians())
     );
-    assert_eq!(
-        (d.start_lighting().sky_rays, d.light.resolution),
-        (1, LightingResolution::Half)
-    );
+    assert_eq!(d.start_lighting().sky_rays, 1);
     let sky = d.outdoor.clock.sky(0.0);
     assert_eq!(
         (sky.sun.angular_radius, sky.moon.angular_radius),
@@ -557,22 +585,6 @@ fn the_outdoor_source_and_its_flags_parse() {
             "{bad}"
         );
     }
-    // --sky-history: the visibility pair's cap, 64 by default.
-    let r = parse_args_from(argv(&["--source", "outdoor", "--sky-history", "128"])).unwrap();
-    assert_eq!(r.start_lighting().sky_history, 128);
-    assert_eq!(
-        parse_args_from(argv(&["--source", "outdoor"]))
-            .unwrap()
-            .start_lighting()
-            .sky_history,
-        64
-    );
-    for bad in ["0", "1025", "x"] {
-        assert!(
-            parse_args_from(argv(&["--sky-history", bad])).is_err(),
-            "{bad}"
-        );
-    }
     for flag in ["--sun-radius", "--moon-radius"] {
         for bad in ["0", "11", "x"] {
             assert!(parse_args_from(argv(&[flag, bad])).is_err(), "{flag} {bad}");
@@ -597,12 +609,7 @@ fn the_outdoor_source_and_its_flags_parse() {
         Exposure::Auto(AutoExposure::eye())
     );
     assert_eq!(start(&["--level"]), Exposure::Auto(AutoExposure::eye()));
-    for extra in [
-        &["--castle"][..],
-        &["--vault"],
-        &["--room", "12"],
-        &["--level"],
-    ] {
+    for extra in [&["--vault"][..], &["--room", "12"], &["--level"]] {
         let mut v = vec!["--source", "outdoor"];
         v.extend_from_slice(extra);
         let e = parse_args_from(argv(&v)).err().expect("refused");
@@ -656,15 +663,12 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
         "coarse",
         "--history",
         "gradient",
-        "--lighting",
-        "full",
         "--light-radius",
         "6",
     ])
     .unwrap();
     assert_eq!(a.light.shadow_walk, ShadowWalk::Coarse);
     assert_eq!(a.light.history, HistoryKill::Gradient);
-    assert_eq!(a.light.resolution, LightingResolution::Full);
     assert_eq!(a.light.radius(), 6);
     let d = parse(&[]).unwrap();
     assert!(d.light.emissive_ore && !d.light.lamp() && d.light.filter && d.light.lamp_bounce);
@@ -680,42 +684,19 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
             .probe_spacing,
         8
     );
-    let p = parse(&["--probe-rays", "32", "--probe-slices", "16"]).unwrap();
     assert_eq!(
-        (p.start_lighting().rays(), p.start_lighting().slices()),
-        (32, 16)
-    );
-    assert!(parse(&["--probe-slices", "12"]).is_err());
-    assert_eq!(
-        (
-            d.light.shadow_walk,
-            d.light.history,
-            d.light.resolution,
-            d.light.radius()
-        ),
-        (
-            ShadowWalk::Coarse,
-            HistoryKill::Edits,
-            LightingResolution::Half,
-            4
-        )
+        (d.light.shadow_walk, d.light.history, d.light.radius()),
+        (ShadowWalk::Coarse, HistoryKill::Edits, 4)
     );
     // The line the fly-through prints at the start with no lighting flags, and under the table.
     assert_eq!(
         d.start_modes(0.0).line(),
-        "source cave, ore three, 5 % beacons, beacon lights 0, lighting half, store read normal, weights face, shadow walk coarse, history edits, lamp off, lamp bounce on at 64 rays 1/8, probes 16, filter 4, young luma, entity light world, ore pulse off, exposure auto eye +0.00 EV"
+        "source cave, ore three, 5 % beacons, beacon lights 0, store read normal, weights face, shadow walk coarse, history edits, lamp off, lamp bounce on at 64 rays 1/8, probes 16, filter 4, young luma, entity light world, ore pulse off, exposure auto eye +0.00 EV"
     );
-    // `--young-filter` reaches the frame's lighting; luma by default.
+    // The young filter starts at luma.
     assert_eq!(
         d.start_lighting().young_filter,
         svet_render::settings::YoungFilter::Luma
-    );
-    assert_eq!(
-        parse(&["--young-filter", "edges"])
-            .unwrap()
-            .start_lighting()
-            .young_filter,
-        svet_render::settings::YoungFilter::Edges
     );
     assert_eq!(
         parse(&["--entity-light", "own"])
@@ -737,16 +718,9 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
             "--probe-spacing",
             "--probe-spacing takes 4 to 64 voxels, not x",
         ),
-        ("--probe-rays", "--probe-rays takes 1 to 64 rays, not x"),
-        ("--probe-slices", "--probe-slices takes 8, 16 or 32, not x"),
         ("--filter", "--filter takes on or off, not x"),
         ("--shadow-walk", "--shadow-walk takes full or coarse, not x"),
         ("--history", "--history takes edits or gradient, not x"),
-        ("--lighting", "--lighting takes full or half, not x"),
-        (
-            "--young-filter",
-            "--young-filter takes luma or edges, not x",
-        ),
         ("--entity-light", "--entity-light takes own or world, not x"),
         (
             "--light-radius",
@@ -772,13 +746,13 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
     }
 }
 
-/// `--internal-scale` and `--sharpen` parse their values, default to 1.5 and 0.5, and refuse
+/// `--internal-scale` and `--sharpen` parse their values, default to 2 and 0.5, and refuse
 /// an unknown value.
 #[test]
 fn internal_scale_and_sharpen_parse_and_refuse_unknown_values() {
     let parse = |a: &[&str]| parse_args_from(argv(a));
     let d = parse(&[]).unwrap();
-    assert_eq!(d.look.internal_scale, RenderScale::OneHalf);
+    assert_eq!(d.look.internal_scale, RenderScale::Two);
     assert_eq!(d.look.sharpen, 0.5);
     assert_eq!(parse(&["--sharpen", "0"]).unwrap().look.sharpen, 0.0);
     assert_eq!(parse(&["--sharpen", "0.8"]).unwrap().look.sharpen, 0.8);
@@ -828,7 +802,7 @@ fn upscaler_picks_the_kind_and_scale() {
         let (kind, scale) = args.upscaler_settings(args.start_upscaler());
         (kind.name(), scale)
     };
-    assert_eq!(settings(&[]), ("fsr2", RenderScale::OneHalf));
+    assert_eq!(settings(&[]), ("fsr2", RenderScale::Two));
     let none = parse(&[]).unwrap();
     match none.upscaler_settings(none.start_upscaler()).0 {
         UpscalerKind::Fsr2(s) => assert_eq!(s.sharpness, 0.5),
@@ -879,8 +853,24 @@ fn the_own_upscalers_flags_are_refused_with_the_removal() {
     }
 }
 
+/// `--lighting` is refused with the removal's line, whatever its value.
+#[test]
+fn the_lighting_flag_is_refused_with_the_removal() {
+    let want = "--lighting is gone since Plan 0136: the lighting runs at the render resolution \
+                (ADR-0113); --internal-scale lowers both";
+    for value in ["half", "full"] {
+        assert_eq!(
+            parse_args_from(argv(&["--lighting", value]))
+                .err()
+                .as_deref(),
+            Some(want),
+            "{value}"
+        );
+    }
+}
+
 /// The owner's picks (Plan 0055 Phase 4, the far normal's band Plan 0098's): no flag starts in
-/// face normals with the far normal at `[4, 8]`, in FSR 2 at scale 1.5 with sharpening 0.5.
+/// face normals with the far normal at `[4, 8]`, in FSR 2 at scale 2 with sharpening 0.5.
 #[test]
 fn the_start_look_and_upscaler_are_the_owners_picks() {
     let a = parse_args_from(argv(&[])).unwrap();
@@ -889,10 +879,10 @@ fn the_start_look_and_upscaler_are_the_owners_picks() {
     assert_eq!(look.far_normal, [4.0, 8.0]);
     assert_eq!(
         look_line(&look, &a.look.preset),
-        "look face (normals face, face mix 0, far normal 4..8), view shaded"
+        "look face (normals face, far normal 4..8), view shaded"
     );
     let (kind, scale) = a.upscaler_settings(a.start_upscaler());
-    assert_eq!((kind.name(), scale), ("fsr2", RenderScale::OneHalf));
+    assert_eq!((kind.name(), scale), ("fsr2", RenderScale::Two));
     match kind {
         UpscalerKind::Fsr2(s) => assert_eq!(s.sharpness, 0.5),
         k => panic!("{k:?}"),
@@ -901,41 +891,26 @@ fn the_start_look_and_upscaler_are_the_owners_picks() {
     assert_eq!(over.start_look().far_normal, [1.0, 2.0]);
 }
 
-/// No flag starts in the face look with no band slot, as `--look face` does, whose far
-/// normal is off; `--look field` alone builds the band slots.
+/// No flag starts in the face look, as `--look face` does, whose far normal is off.
 #[test]
 fn the_default_look_is_face() {
     let a = parse_args_from(argv(&[])).unwrap();
     assert_eq!(a.look.preset, LookPreset::DEFAULT);
     assert_eq!(a.look.preset.normal_mode, NormalMode::Face);
-    assert!(!a.field_surface());
-    assert!(
-        parse_args_from(argv(&["--look", "field"]))
-            .unwrap()
-            .field_surface()
-    );
-    for name in ["face", "trilinear8", "gradient27"] {
-        assert!(
-            !parse_args_from(argv(&["--look", name]))
-                .unwrap()
-                .field_surface(),
-            "{name}"
-        );
-    }
     let c = parse_args_from(argv(&["--look", "face"])).unwrap();
     assert_eq!(
         look_line(&c.start_look(), &c.look.preset),
-        "look face (normals face, face mix 0, far normal off), view shaded"
+        "look face (normals face, far normal off), view shaded"
     );
     assert_eq!(c.look.preset, LookPreset::FACE);
     assert_eq!(
         parse_args_from(argv(&["--look", "plain"])).err().as_deref(),
-        Some("--look takes face, field, trilinear8, gradient27, not plain")
+        Some("--look takes face, gradient27, not plain")
     );
 }
 
-/// `--look` pins each preset by name with its parts on the startup line, an unknown name
-/// lists the valid ones, and the part flag overrides the preset's part.
+/// `--look` pins each preset by name on the startup line, an unknown name lists the valid
+/// ones, and the field look's name and its face mix flag are refused.
 #[test]
 fn look_presets_parse_by_name_with_their_parts() {
     let line = |v: &[&str]| {
@@ -943,24 +918,23 @@ fn look_presets_parse_by_name_with_their_parts() {
         look_line(&a.start_look(), &a.look.preset)
     };
     assert_eq!(
-        line(&["--look", "field"]),
-        "look field (normals contour, face mix 0, far normal off), view shaded"
+        line(&["--look", "gradient27"]),
+        "look gradient27 (normals gradient27, far normal off), view shaded"
     );
     for p in LookPreset::ALL {
         let a = parse_args_from(argv(&["--look", p.name])).unwrap();
         assert_eq!(a.look.preset, p, "{}", p.name);
         assert_eq!(a.start_look().normal_mode, p.normal_mode, "{}", p.name);
-        assert_eq!(a.start_look().tuning, p.tuning, "{}", p.name);
     }
     assert_eq!(
         parse_args_from(argv(&["--look", "contour-soft"]))
             .err()
             .as_deref(),
-        Some("--look takes face, field, trilinear8, gradient27, not contour-soft")
+        Some("--look takes face, gradient27, not contour-soft")
     );
     assert_eq!(
-        line(&["--look", "field", "--face-mix", "0.25"]),
-        "look field (normals contour, face mix 0.25, far normal off), view shaded"
+        parse_args_from(argv(&["--look", "field"])).err().as_deref(),
+        Some("--look takes face, gradient27, not field")
     );
     // The plane attribute's settings are gone: their flags are unknown arguments.
     for flag in [
@@ -978,7 +952,10 @@ fn look_presets_parse_by_name_with_their_parts() {
             "{flag}"
         );
     }
-    assert!(parse_args_from(argv(&["--face-mix", "0.6"])).is_err());
+    assert_eq!(
+        parse_args_from(argv(&["--face-mix", "0.25"])).err(),
+        Some("unknown argument --face-mix".to_owned())
+    );
     assert!(parse_args_from(argv(&["--look", "cubes-field"])).is_err());
 }
 
@@ -1073,14 +1050,13 @@ fn the_model_flags_parse() {
 }
 
 /// Plan 0032 Phase 8 bar 4: The `trees` entry's rebuild moves the banner through `trees sparse`,
-/// `trees forest`, `trees none` and back; `--trees` (sparse without the flag), `--leaf-fill`
-/// (64 without the flag, refusing 0 and 257), `--spawn forest` and `--sun 10,180` (refusing an elevation outside
+/// `trees forest`, `trees none` and back; `--trees` (sparse without the flag), `--spawn forest` and `--sun 10,180` (refusing an elevation outside
 /// [-90, 90] and an azimuth outside [0, 360)) parse; with `--sun` the banner reads `sun
 /// 10/180 fixed` and the clock's keys leave the sun's direction unchanged.
 #[test]
 fn the_trees_and_the_fixed_sun_parse_and_show() {
     use crate::outdoor::Spawn;
-    use crate::trees::{LEAF_FILL, TreeDensity};
+    use crate::trees::TreeDensity;
     let row = |a: &Args| {
         a.start_modes(0.0)
             .banner(0.0)
@@ -1089,7 +1065,6 @@ fn the_trees_and_the_fixed_sun_parse_and_show() {
     };
     let mut a = parse_args_from(argv(&["--source", "outdoor"])).expect("parses");
     assert_eq!(a.outdoor.trees(), TreeDensity::Sparse);
-    assert_eq!((a.outdoor.leaf_fill(), LEAF_FILL), (64, 64));
     let mut seen = vec![row(&a)];
     for _ in 0..3 {
         a = crate::run::switch::retreed_args(&a, 0).expect("parses");
@@ -1099,26 +1074,13 @@ fn the_trees_and_the_fixed_sun_parse_and_show() {
         assert!(r.contains(&format!("source outdoor, trees {t},")), "{r}");
     }
     let f = parse_args_from(argv(&[
-        "--source",
-        "outdoor",
-        "--trees",
-        "forest",
-        "--leaf-fill",
-        "64",
-        "--spawn",
-        "forest",
+        "--source", "outdoor", "--trees", "forest", "--spawn", "forest",
     ]))
     .expect("parses");
     assert_eq!(
-        (f.outdoor.trees(), f.outdoor.leaf_fill(), f.outdoor.spawn()),
-        (TreeDensity::Forest, 64, Spawn::Forest)
+        (f.outdoor.trees(), f.outdoor.spawn()),
+        (TreeDensity::Forest, Spawn::Forest)
     );
-    for bad in ["0", "257"] {
-        assert!(
-            parse_args_from(argv(&["--leaf-fill", bad])).is_err(),
-            "{bad}"
-        );
-    }
     assert!(parse_args_from(argv(&["--trees", "jungle"])).is_err());
     let s = parse_args_from(argv(&["--source", "outdoor", "--sun", "10,180"])).expect("parses");
     assert_eq!(s.outdoor.clock.fixed_sun, Some([10.0, 180.0]));
@@ -1136,52 +1098,24 @@ fn the_trees_and_the_fixed_sun_parse_and_show() {
     assert!(d[0].abs() < 1e-6 && d[1] < 0.0 && (d[2] - 10f32.to_radians().sin()).abs() < 1e-6);
 }
 
-/// `--path outdoor` needs the outdoor source with the `outside` spawn, the sparse trees and
-/// the default leaf fill (the voxels the path is laid around); `--sun` and `--time` are free.
-/// Every refusal names the flags it needs; another scene's path stays refused outdoors.
+/// Plan 0033's close review, Finding 2: the far field follows the profile (on in every one) on
+/// the sources with a coarse path, the outdoor hills and the ruins, at every profile; the cave,
+/// the castle and a `--vox` scene on the hills (sources that answer `Unsupported`) stay off;
+/// `--far-field` overrides either way.
 #[test]
-fn the_outdoor_path_needs_its_scene_and_leaves_the_sun_free() {
-    let needs = "--path outdoor flies the outdoor scene; it needs --source outdoor --spawn \
-                 outside --trees sparse";
-    let a = parse_args_from(argv(&[
-        "--source", "outdoor", "--spawn", "outside", "--trees", "sparse", "--sun", "10,180",
-        "--path", "outdoor",
-    ]))
-    .expect("the scene's flags parse");
-    assert_eq!(a.path.map(|p| p.name), Some("outdoor"));
-    let a = parse_args_from(argv(&[
-        "--source", "outdoor", "--path", "outdoor", "--time", "12:00",
-    ]))
-    .expect("the defaults and a clock parse");
-    assert_eq!(a.path.map(|p| p.name), Some("outdoor"));
-    for refused in [
-        &["--path", "outdoor"][..],
-        &["--source", "cave", "--path", "outdoor"],
-        &[
-            "--source", "outdoor", "--trees", "forest", "--path", "outdoor",
-        ],
-        &[
-            "--source", "outdoor", "--spawn", "forest", "--path", "outdoor",
-        ],
-        &[
-            "--source",
-            "outdoor",
-            "--leaf-fill",
-            "128",
-            "--path",
-            "outdoor",
-        ],
-    ] {
-        assert_eq!(
-            parse_args_from(argv(refused)).err().as_deref(),
-            Some(needs),
-            "{refused:?}"
-        );
+fn the_far_field_follows_the_profile_where_the_source_has_a_coarse_path() {
+    let far = |a: &[&str]| parse_args_from(argv(a)).expect("parses").far_draw;
+    for p in ["floor", "portable", "performance", "high", "rich"] {
+        assert!(far(&["--source", "outdoor", "--profile", p]), "outdoor {p}");
+        assert!(far(&["--source", "ruins", "--profile", p]), "ruins {p}");
+        assert!(!far(&["--source", "cave", "--profile", p]), "cave {p}");
     }
-    assert_eq!(
-        parse_args_from(argv(&["--source", "outdoor", "--path", "cave"]))
-            .err()
-            .as_deref(),
-        Some("--path cave flies the cave scene; it needs --source cave")
-    );
+    assert!(far(&["--source", "outdoor"]));
+    assert!(!far(&["--source", "cave"]));
+    assert!(!far(&[]));
+    assert!(!far(&["--castle", "--source", "outdoor"]));
+    let chapel = format!("{}/chapel/chapel.vox", crate::structures::LIBRARY);
+    assert!(!far(&["--vox", &chapel, "--source", "outdoor"]));
+    assert!(!far(&["--source", "outdoor", "--far-field", "off"]));
+    assert!(far(&["--source", "cave", "--far-field", "on"]));
 }

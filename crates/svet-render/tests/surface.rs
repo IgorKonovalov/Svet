@@ -18,13 +18,13 @@ use std::path::{Path, PathBuf};
 
 /// `pub fn` in every `impl Frame` block. Lower it when you cut; raise it only with a reason in
 /// the commit.
-const FRAME_PUB_FNS: usize = 58;
+const FRAME_PUB_FNS: usize = 62;
 /// `pub fn` in every `impl LightStore` and `impl LightStoreMut` block together. Lower it when
 /// you cut; raise it only with a reason in the commit.
 const LIGHT_HANDLE_PUB_FNS: usize = 39;
 /// `pub fn` in every `impl GpuWorld` block. Lower it when you cut; raise it only with a reason
 /// in the commit.
-const GPU_WORLD_PUB_FNS: usize = 56;
+const GPU_WORLD_PUB_FNS: usize = 57;
 /// The files that hold an `impl Frame` block. A file that loses its block (moved, renamed or
 /// merged) fails the test by name, so a count can't read 0 by accident; update the list with
 /// the move.
@@ -510,7 +510,6 @@ fn the_queue_view_from_a_camera_is_the_apps() {
             forward: camera.basis().0.to_array(),
             resident: None,
             samples: None,
-            interval_s: 0.0,
             hold: None,
             half_angle: view_half_angle(camera.vfov, aspect),
             frustum: Some(view_half_angles(camera.vfov, aspect)),
@@ -527,7 +526,6 @@ fn the_queue_view_from_a_camera_is_the_apps() {
                 v.half_angle.to_bits(),
                 v.frustum.map(|f| f.map(f32::to_bits)),
                 v.focal_px.map(f32::to_bits),
-                v.interval_s.to_bits(),
                 (v.samples, v.hold, v.full_radius, v.lod_radius),
                 v.resident.is_none(),
             )

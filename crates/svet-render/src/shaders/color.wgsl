@@ -39,6 +39,13 @@ fn color_hash(v: vec3<i32>, seed: u32) -> u32 {
     return hash_u32(seed ^ hash_u32(k.x ^ hash_u32(k.y ^ hash_u32(k.z))));
 }
 
+// The speckle's amplitude fades to 0 as a voxel shrinks from SPECKLE_FADE_HI output pixels to
+// SPECKLE_FADE_LO: one shade a voxel is a texture finer than the pixel there, which the jitter
+// samples a different voxel of every frame. The factor's mean over the four shades is 1, so a
+// voxel under a pixel takes the layer's mean, what a mip of the layer would hold.
+const SPECKLE_FADE_LO: f32 = 1.0;
+const SPECKLE_FADE_HI: f32 = 3.0;
+
 // The speckle's shade of voxel `v` under `seed`, 0 to 3: the hash's top two bits.
 fn speckle_index(v: vec3<i32>, seed: u32) -> u32 {
     return color_hash(v, seed) >> 30u;
@@ -211,10 +218,10 @@ fn ao_ramp_at(m: u32, v: vec3<i32>, p: vec3<f32>, nf: vec3<f32>) -> vec3<f32> {
 // The grain's lattice takes the row's seed xor this.
 const GRAIN_SALT: u32 = 0x2C1B3C6Du;
 
-// The grain's fade at a voxel spanning `px` output pixels over the band [`lo`, `hi`]: exactly
+// A layer's fade at a voxel spanning `px` output pixels over the band [`lo`, `hi`]: exactly
 // 0 at or below `lo`, exactly 1 at or over `hi`, a smoothstep between (a step at `lo` when the
 // band is empty).
-fn grain_fade(px: f32, lo: f32, hi: f32) -> f32 {
+fn footprint_fade(px: f32, lo: f32, hi: f32) -> f32 {
     if (px <= lo) {
         return 0.0;
     }
@@ -258,7 +265,7 @@ fn grain_factor(
     hi: f32,
     cells: f32,
 ) -> f32 {
-    let w = grain_fade(px, lo, hi);
+    let w = footprint_fade(px, lo, hi);
     if (w == 0.0) {
         return 1.0;
     }
@@ -313,7 +320,8 @@ fn color_on(m: u32) -> bool {
 
 // Material `m`'s albedo `base` at a hit at `p` on the face of voxel `v` with normal `nf`, the
 // voxel spanning `px` output pixels, under the layers `color_on` finds: the ramp's colour in
-// place of `base` where it is on, times the speckle's factor and the grain's, then the drift.
+// place of `base` where it is on, times the speckle's factor (faded by `px`) and the grain's,
+// then the drift.
 // A caller tests `color_on` first; with it false the albedo is `base`.
 fn colored_albedo(
     base: vec3<f32>,
@@ -328,7 +336,8 @@ fn colored_albedo(
         c = ao_ramp_at(m, v, p, nf);
     }
     if (color_flag(FLAG_COLOR_SPECKLE)) {
-        c *= speckle_factor(v, u32(color_word(m, 0u)), color_word(m, 1u));
+        let a = color_word(m, 1u) * footprint_fade(px, SPECKLE_FADE_LO, SPECKLE_FADE_HI);
+        c *= speckle_factor(v, u32(color_word(m, 0u)), a);
     }
     if (color_flag(FLAG_COLOR_GRAIN) && row_grains(m)) {
         let face = face_of(nf);

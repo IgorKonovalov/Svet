@@ -5,16 +5,16 @@
 > **Date:** 2026-11-28
 > **Related plan(s):** [Plan 0112](../plans/done/0112-the-rich-profile-and-the-voxels-colour-in-layers.md)
 > (builds the profile and its budget lines); the amendments of 2026-11-28 to Plans
-> [0033](../plans/0033-far-field-clipmap-to-a-kilometre.md),
+> [0033](../plans/done/0033-far-field-clipmap-to-a-kilometre.md),
 > [0034](../plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md),
-> [0035](../plans/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md),
+> [0035](../plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md),
 > [0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md),
 > [0037](../plans/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) and
 > [0081](../plans/done/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md)
 > (parked by the owner on 2026-11-29; its amendment binds the plan that resumes that work);
 > Plans [0113](../plans/done/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md),
-> [0114](../plans/0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md) and
-> [0115](../plans/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
+> [0114](../plans/done/0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md) and
+> [0115](../plans/done/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
 
 Drafted on Opus 2026-11-28; read and corrected in the Fable second pass of 2026-12-01.
 

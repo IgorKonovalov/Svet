@@ -45,10 +45,10 @@ impl QueueView {
 pub(crate) struct StepSettings {
     pub column_wait: bool,
     pub key_step: f32,
-    pub landing_fade: bool,
     pub dig_store_hold: bool,
-    pub dig_estimate: crate::settings::DigEstimate,
-    pub landed_word: Option<u32>,
+    /// The shader's frame of the frame being encoded (`Params.frame`): the clock a fade in the
+    /// light pass is stamped, read and freed in (ADR-0108). Another counter than the message's.
+    pub shader_frame: u32,
     pub far_normal: [f32; 2],
 }
 
@@ -192,9 +192,10 @@ pub(crate) struct FrameMessage {
     pub key: Option<([f32; 3], f32)>,
     pub settings: StepSettings,
     pub arrivals: Vec<Arrival>,
-    /// The landing words the render half wrote at apply since the last message, by chunk, for
-    /// the store's copy ([`Store::landed`]); in lockstep the step takes them itself.
-    pub landed: Vec<([i32; 3], u32)>,
+    /// The fade stamps the render half wrote at apply since the last message, for the store's
+    /// copy and the book of fades ([`BakeQueue::stamped`]); in lockstep the step takes them
+    /// itself.
+    pub landed: Vec<Stamped>,
 }
 
 impl FrameMessage {
@@ -243,10 +244,8 @@ impl BakeQueue {
         self.frame = frame;
         self.column_wait = s.column_wait;
         self.key_step = s.key_step;
-        self.landing_fade = s.landing_fade;
         self.dig_store_hold = s.dig_store_hold;
-        self.dig_estimate = s.dig_estimate;
-        self.landed_word = s.landed_word;
+        self.shader_frame = s.shader_frame;
         self.far_normal = s.far_normal;
         for a in arrivals {
             match a {

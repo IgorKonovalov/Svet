@@ -12,23 +12,23 @@ pub(super) struct History {
     /// The views of the last `encode` with history, and whether one ran since `advance`.
     pub(super) last_views: [View; MAX_VIEWS],
     pub(super) encoded: bool,
-    /// The lighting grid's offset of the previous frame and of the last encode.
-    pub(super) prev_offset: u32,
-    pub(super) last_offset: u32,
+    /// The frames since the view last changed, the jitter aside, of the previous frame and of
+    /// the last encode (`Params::history` bits 16..32, [`HISTORY_STILL_SHIFT`]).
+    pub(super) prev_still: u32,
+    pub(super) last_still: u32,
     /// The edit boxes collected for the next `encode`, and whether more than `MAX_EDITS`
     /// arrived.
     pub(super) edits: Vec<[[i32; 3]; 2]>,
     pub(super) overflow: bool,
-    /// The dig boxes held under `Lighting::dig_hold` and the frames left after the queue's
+    /// The dig boxes held for the store's held records and the frames left after the queue's
     /// last dig landed (or after the last box, with no live queue).
     pub(super) dig_held: Vec<[[i32; 3]; 2]>,
     pub(super) dig_left: u32,
     /// The view mode changed since the last encode: the upscaler's history holds another
     /// view's image.
     pub(super) view_changed: bool,
-    /// The light lists of the last encodes with history, newest last, at most
-    /// [`LAMP_FRAMES`]: what the upscalers compare the list now against.
-    pub(super) lists: std::collections::VecDeque<LightList>,
+    /// The light list of the last encode with history: the bouncing lights' moves are against it.
+    pub(super) last: Option<LightList>,
     /// The consumer's lights (the headlamp's slot left out) of the last encode with history.
     pub(super) listed: Option<Vec<Light>>,
     /// The static light of the last encode with history (`None` before the first).
@@ -37,6 +37,24 @@ pub(super) struct History {
     pub(super) bounce_key: Option<Vec<Light>>,
     /// Encoded frames with a probe update left in the open light-change window.
     pub(super) light_window: u32,
+}
+
+impl History {
+    /// This encode's `still` ([`HISTORY_STILL_SHIFT`]): one more than the previous frame's
+    /// while the history is `valid` and each of `views` is the previous frame's but for the
+    /// jitter ([`view_still`]), else 0.
+    pub(super) fn step_still(&mut self, valid: bool, views: &[View]) -> u32 {
+        let same = views
+            .iter()
+            .zip(&self.prev_views)
+            .all(|(v, p)| view_still(p, v));
+        self.last_still = if valid && same {
+            (self.prev_still + 1).min(STILL_MAX)
+        } else {
+            0
+        };
+        self.last_still
+    }
 }
 
 /// What a frame's static light depends on, as the probe volume's light-change window compares
@@ -181,7 +199,7 @@ pub(super) fn light_table(
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 pub(crate) struct EditsUniform {
     pub(crate) count: u32,
-    /// The held dig boxes (`Lighting::dig_hold`), after the `count` kill boxes.
+    /// The held dig boxes (`Frame::hold_digs`), after the `count` kill boxes.
     pub(crate) held: u32,
     pub(crate) _pad: [u32; 2],
     pub(crate) boxes: [[i32; 4]; 2 * MAX_EDITS],
@@ -204,8 +222,6 @@ pub(super) struct FrameState {
     pub(super) atrous_steps: [[wgpu::Buffer; 2]; ATROUS_ITERATIONS],
     pub(super) lod: LodSettings,
     pub(super) look: LookSettings,
-    /// Whether the field look takes the split walk ([`FLAG_FIELD_SPLIT`]); on by default.
-    pub(super) field_split: bool,
     pub(super) lighting: Lighting,
     /// The reading hooks ([`LightStoreMut::set_light_hooks`]).
     pub(super) hooks: LightHooks,
@@ -237,6 +253,8 @@ pub(super) struct FrameState {
     /// `Params.history` and `Params.lighting` as the last encode wrote them
     /// ([`Frame::last_encoded_flags`]).
     pub(super) last_flags: [std::sync::atomic::AtomicU32; 2],
+    /// Whether the last encode's hit pass took its `FAR_WALK` pipeline ([`crate::debug::hit_walks`]).
+    pub(super) hit_walk: std::sync::atomic::AtomicBool,
     /// The list of lights ([`Frame::set_lights`]) and its uniform.
     pub(super) lights: LightsState,
     /// The a-trous dispatches the last encode recorded ([`Frame::atrous_dispatches`]).
@@ -286,7 +304,6 @@ impl FrameState {
             atrous_steps,
             lod: LodSettings::default(),
             look: LookSettings::default(),
-            field_split: true,
             lighting: Lighting::default(),
             hooks: LightHooks::default(),
             emission_scale: wgpu::util::DeviceExt::create_buffer_init(
@@ -322,6 +339,7 @@ impl FrameState {
             history: std::sync::Mutex::new(History::default()),
             lamp_changed: std::sync::atomic::AtomicBool::new(false),
             last_flags: Default::default(),
+            hit_walk: Default::default(),
             lights: LightsState::new(device),
             atrous_dispatches: std::sync::atomic::AtomicU32::new(0),
             light_near: std::sync::Mutex::default(),

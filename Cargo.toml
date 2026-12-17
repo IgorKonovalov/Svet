@@ -19,17 +19,19 @@ default-members = [
     "crates/svet-runtime",
     "crates/svet-sim",
     "crates/svet-world",
+    "apps/castle",
     "apps/flythrough",
     "apps/flythrough/logic",
     "apps/ruins",
     "apps/terrain",
     "apps/tester",
+    "apps/editor",
 ]
 
 [workspace.package]
 # Single source of truth for the engine version. Member crates inherit it via
-# `version.workspace = true`; bumped once per plan at the architect close.
-version = "0.96.0"
+# `version.workspace = true`; bumped at a release tag, with the changelog entry.
+version = "0.97.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/IgorKonovalov/Svet"
@@ -58,6 +60,13 @@ cpal = "=0.18.2"
 # The tester's zip writer's CRC-32 per entry, at the version the lockfile already carries.
 crc32fast = "=1.5.2"
 criterion = { version = "=0.8.2", default-features = false, features = ["cargo_bench_support"] }
+# The editor's panels (ADR-0115): egui without eframe and without default features, so no
+# `wgpu` or `winit` feature joins the engine's (`egui-wgpu` asks `wgpu` for `std` and `wgsl`,
+# `egui-winit` for `winit`'s `x11` and `wayland`, all already in the set). Only `apps/editor`
+# depends on them; a `wgpu` bump ahead of egui takes the editor out of `default-members`.
+egui = { version = "=0.37.0", default-features = false, features = ["default_fonts"] }
+egui-wgpu = { version = "=0.37.0", default-features = false }
+egui-winit = { version = "=0.37.0", default-features = false, features = ["wayland", "x11"] }
 env_logger = { version = "=0.11.11", default-features = false }
 # The probe component's entropy source: what a logic crate reaching for randomness would use.
 getrandom = { version = "=0.4.3", default-features = false }
@@ -88,18 +97,18 @@ tracy-client-sys = { version = "=0.29.0", default-features = false }
 sofar = { version = "=0.4.0", default-features = false }
 # Engine crates other engine crates depend on. The exact version tracks
 # [workspace.package].version above; bump both together.
-svet-app = { path = "crates/svet-app", version = "=0.96.0" }
-svet-assets = { path = "crates/svet-assets", version = "=0.96.0" }
-svet-audio = { path = "crates/svet-audio", version = "=0.96.0" }
-svet-dst = { path = "crates/svet-dst", version = "=0.96.0" }
-svet-entity = { path = "crates/svet-entity", version = "=0.96.0" }
-svet-net = { path = "crates/svet-net", version = "=0.96.0" }
-svet-render = { path = "crates/svet-render", version = "=0.96.0" }
-svet-runtime = { path = "crates/svet-runtime", version = "=0.96.0" }
-svet-sim = { path = "crates/svet-sim", version = "=0.96.0" }
+svet-app = { path = "crates/svet-app", version = "=0.97.0" }
+svet-assets = { path = "crates/svet-assets", version = "=0.97.0" }
+svet-audio = { path = "crates/svet-audio", version = "=0.97.0" }
+svet-dst = { path = "crates/svet-dst", version = "=0.97.0" }
+svet-entity = { path = "crates/svet-entity", version = "=0.97.0" }
+svet-net = { path = "crates/svet-net", version = "=0.97.0" }
+svet-render = { path = "crates/svet-render", version = "=0.97.0" }
+svet-runtime = { path = "crates/svet-runtime", version = "=0.97.0" }
+svet-sim = { path = "crates/svet-sim", version = "=0.97.0" }
 # Without its default `host` feature, so a guest takes only the bindings (`guest`).
-svet-script-wasm = { path = "crates/svet-script-wasm", version = "=0.96.0", default-features = false }
-svet-world = { path = "crates/svet-world", version = "=0.96.0" }
+svet-script-wasm = { path = "crates/svet-script-wasm", version = "=0.97.0", default-features = false }
+svet-world = { path = "crates/svet-world", version = "=0.97.0" }
 # The Windows readers of the tester's system report and the fly-through's peak memory: the OS
 # version, the processor and memory facts, the registry and the process's memory counters. A
 # Windows-only dependency, at the version the lockfile already carries.
@@ -151,11 +160,18 @@ debug = "line-tables-only"
 inherits = "dev"
 debug = true
 
-[profile.dev.package."*"]
-# Dependencies optimized even in dev builds, so a debug fly-through is usable. Their debug info
-# is line tables only: backtraces keep file and line, a debugger loses their variables.
-opt-level = 2
+# A profile inherits its parent's package overrides, so without this the dependencies here would
+# lose their line tables with dev's below.
+[profile.debugging.package."*"]
 debug = "line-tables-only"
+
+[profile.dev.package."*"]
+# Dependencies optimized even in dev builds, so a debug fly-through is usable. They carry no
+# debug info, which keeps every test binary smaller and quicker to link: a dependency's frame in
+# a backtrace loses its file and line, while panic locations and our own crates' frames keep
+# theirs. "*" matches dependencies only, never a workspace member.
+opt-level = 2
+debug = false
 
 # The world crate and the testbed generate caves in tests; unoptimized, the level-size cave
 # takes 52 s to generate in a test build instead of 1.7 s.
@@ -163,6 +179,10 @@ debug = "line-tables-only"
 opt-level = 2
 
 [profile.dev.package.flythrough]
+opt-level = 2
+
+# The castle's tests build its tiles, tens of millions of voxels through the parts' rules.
+[profile.dev.package.castle]
 opt-level = 2
 
 # The demo world's tests decorate it: the decoration pass is generic, so it is compiled in the

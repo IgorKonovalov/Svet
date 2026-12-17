@@ -5,7 +5,7 @@
 //! [--time HH:MM] [--shot hall|chasm|crystals|all] [--seed N] [--size WxH] [--at X,Y,Z] [--yaw DEG]
 //! [--pitch DEG] [--exposure auto|E] [--carve R] [--out PATH] [--out-dir DIR] [--frames N]
 //! [--lamp-bounce on|off] [--probe-spacing N] [--internal-scale 1|1.5|2]
-//! [--sharpen S] [--light-radius N] [--adapter SUBSTRING] [--lighting full|half]
+//! [--sharpen S] [--light-radius N] [--adapter SUBSTRING]
 //! [--shadow-walk full|coarse] [--history edits|gradient]
 //! [--lamp on|off] [--filter on|off] [--look PRESET]`.
 //!
@@ -27,7 +27,7 @@
 //! light is read from the store, the whole world baked at the live queue's settings before each
 //! still (ADR-0046; `--steady`, `--cache-read`, `--sampler`, `--emissive-history` and
 //! `--emissive-guard` are refused, naming Plan 0057), and the upscaler at
-//! the fly-through's defaults (`--internal-scale 1.5`: FSR 2; `--internal-scale 1` is the
+//! the fly-through's defaults (`--internal-scale 2`: FSR 2; `--internal-scale 1` is the
 //! native frame; `--jitter` is refused, naming Plan 0102).
 //! The look is a preset of `flythrough::LookPreset`, the fly-through's default (`face` with the
 //! far normal) unless
@@ -43,8 +43,8 @@ use std::path::PathBuf;
 
 use flythrough::cli::table::{Flag, Section, Table};
 use flythrough::cli::{
-    GONE_SINCE_0057, GONE_SINCE_0102, LightingArgs, gone_since_0057, gone_since_0102,
-    lighting_flags,
+    GONE_SINCE_0057, GONE_SINCE_0102, GONE_SINCE_0136, LightingArgs, gone_since_0057,
+    gone_since_0102, gone_since_0136, lighting_flags,
 };
 use flythrough::showcase::{SHOTS, Shot};
 use svet_render::{
@@ -230,6 +230,7 @@ fn table() -> Table<Parsing> {
     let mut light = lighting_flags(|p: &mut Parsing| &mut p.args.light);
     light.push(Flag::refused(GONE_SINCE_0057, gone_since_0057));
     light.push(Flag::refused(GONE_SINCE_0102, gone_since_0102));
+    light.push(Flag::refused(GONE_SINCE_0136, gone_since_0136));
     Table {
         usage: "hero [FLAGS]: renders the README's still (see the example's doc comment)",
         sections: vec![
@@ -434,7 +435,6 @@ impl Args {
             (Source::Outdoor, _) => {
                 let auto = AutoExposure {
                     min: flythrough::cli::OUTDOOR_MIN,
-                    max: flythrough::cli::OUTDOOR_MAX,
                     ..AutoExposure::eye()
                 };
                 let exposure = match self.exposure {
@@ -536,7 +536,6 @@ fn render_still(
             ..args.lighting()
         },
         look: args.look,
-        resolution: args.light.resolution,
         sky: args.sky(),
     }
     .frame(device, queue, gpu, world)?;
@@ -568,16 +567,8 @@ fn main() -> Result<(), String> {
     let light_radius = args.light.radius.unwrap_or(light_radius);
     let stills = args.stills(level_spawn);
     carve(&args, &mut writer, &stills[0].camera)?;
-    let field = args.look.normal_mode == svet_render::settings::NormalMode::Contour;
-    let (device, queue, adapter_name) = still::open_device(args.adapter.as_deref(), field, &world)?;
-    let mut gpu = still::fill_mirror(
-        &world,
-        &device,
-        &queue,
-        field,
-        light_radius,
-        &stills[0].camera,
-    )?;
+    let (device, queue, adapter_name) = still::open_device(args.adapter.as_deref(), &world)?;
+    let mut gpu = still::fill_mirror(&world, &device, &queue, light_radius, &stills[0].camera)?;
     for still in &stills {
         render_still(
             &args,
@@ -604,7 +595,7 @@ mod tests {
     /// Without flags the still renders at the fly-through's defaults: its lighting
     /// (`flythrough::default_lighting`: the store read by the shading normal, the filters
     /// weighted by the face normal) with only the lamp and its bounce off, its look preset, and
-    /// its upscaler (FSR 2 at 1.5, sharpness 0.5).
+    /// its upscaler (FSR 2 at 2, sharpness 0.5).
     #[test]
     fn hero_defaults_are_the_fly_throughs() {
         let d = parse(&[]).expect("defaults");
@@ -644,7 +635,7 @@ mod tests {
         assert_eq!(d.size, [1920, 1080]);
         assert!(!d.lighting().lamp && !d.lighting().lamp_bounce);
         assert!(parse(&["--light", "baked"]).is_err());
-        assert_eq!((d.internal_scale, d.fsr2()), (RenderScale::OneHalf, true));
+        assert_eq!((d.internal_scale, d.fsr2()), (RenderScale::Two, true));
         assert_eq!(d.look, flythrough::LookPreset::DEFAULT);
         let native = parse(&["--internal-scale", "1"]).unwrap();
         assert!(!native.fsr2());
@@ -707,10 +698,7 @@ mod tests {
         assert_eq!(o.time, Some(17.0 * 60.0 + 45.0));
         assert!(o.sky().is_some() && d.sky().is_none());
         match o.stills(VoxelCoord([0; 3]))[0].exposure {
-            Exposure::Auto(a) => assert_eq!(
-                (a.min, a.max),
-                (flythrough::cli::OUTDOOR_MIN, flythrough::cli::OUTDOOR_MAX)
-            ),
+            Exposure::Auto(a) => assert_eq!((a.min, a.max), (flythrough::cli::OUTDOOR_MIN, 16.0)),
             e => panic!("outdoor exposure {e:?}"),
         }
         let fixed = parse(&["--source", "outdoor", "--exposure", "0.001"]).unwrap();

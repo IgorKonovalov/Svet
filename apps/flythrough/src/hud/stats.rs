@@ -4,12 +4,17 @@ use std::fmt::{self, Write as _};
 
 use crate::profiler::alloc::Allocs;
 use crate::profiler::budget::{Budget, OverRow};
+use pages::{Bytes, Home, LIGHT, MEMORY, PERF, PLACE, Sel};
 use svet_render::hud::HudColor;
 use svet_runtime::streaming::PRESSURE_HIGH;
 use svet_world::{MaterialId, WorldStats, layout::BRICK_VOXELS, layout::Chunk};
 
+pub mod pages;
 pub mod profiler_page;
+mod rows;
 mod ticker;
+
+pub use rows::{ExposureRow, SkyRow};
 
 pub use ticker::*;
 
@@ -231,6 +236,47 @@ pub struct WorldSample {
     pub age_frames: u32,
     /// What the sampling call cost, in milliseconds.
     pub call_ms: f32,
+    /// The far field's residency and bytes while it streams; `None` hides its row.
+    pub far: Option<FarSample>,
+}
+
+/// The far field's row of the HUD: clip chunks resident per level against their ball, the
+/// clip chunks in view the mirror still waits for, its far bytes live and the edit overlay.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FarSample {
+    /// Levels streamed, and each level's resident clip chunks.
+    pub levels: u8,
+    pub resident: [u32; 3],
+    /// Clip chunks in a level's ball (`svet_world::stream::chunks_in_ball`).
+    pub ball: u32,
+    /// Clip chunks in view, over the levels drawn, not mirrored yet; `None` while the mirror
+    /// draws no far field.
+    pub waiting: Option<u32>,
+    /// The mirror's far field bytes live: its quads, level tables and column tiles.
+    pub live_bytes: u64,
+    /// Edit overlay entries and their bytes.
+    pub overlay: (u32, u64),
+}
+
+impl fmt::Display for FarSample {
+    /// `far levels 2023 2023 2023 of 2023, 310 in view waiting, 94 MiB live, overlay 0 (0 B)`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("far levels")?;
+        for r in &self.resident[..usize::from(self.levels.min(3))] {
+            write!(f, " {r}")?;
+        }
+        write!(f, " of {}", self.ball)?;
+        if let Some(n) = self.waiting {
+            write!(f, ", {n} in view waiting")?;
+        }
+        write!(
+            f,
+            ", {} MiB live, overlay {} ({} B)",
+            self.live_bytes >> 20,
+            self.overlay.0,
+            self.overlay.1
+        )
+    }
 }
 
 impl WorldSample {
@@ -250,6 +296,7 @@ impl WorldSample {
             cpu_bytes: cpu_bytes_estimate(chunks, full_bricks, pool_arrays),
             age_frames: 0,
             call_ms,
+            far: None,
         }
     }
 }
@@ -380,6 +427,9 @@ pub struct HudStats {
     pub camera: [f32; 3],
     pub chunk: [i32; 3],
     pub mode: Mode,
+    /// The render profile's row (`profile: portable +2`, `Modes::profile`), on the place page
+    /// after the eye's row; empty hides it.
+    pub profile: String,
     /// The cutaway mode's name while the cutaway view is on; `None` hides its row.
     pub cutaway: Option<&'static str>,
     /// What formatting the previous rows cost, in microseconds.
@@ -405,6 +455,8 @@ pub struct HudStats {
     /// The mode block ([`Modes::write_rows`]): every toggle's mode, one row per [`HudRow`];
     /// empty hides it.
     pub modes: String,
+    /// The `perf` page's order of the GPU passes ([`pages::Rank`]).
+    pub rank: pages::Rank,
 }
 
 /// The live queue's row: the chunks in view (the view cone and the near shell) still waiting
@@ -458,109 +510,6 @@ pub fn write_queue_row(
     );
     if st.keys > 0 {
         let _ = write!(out, ", key {}", st.keys);
-    }
-}
-
-/// The exposure row: the mode in words, the exposure the next frame uses in EV (`log2 e`), the
-/// metered scene in EV (log2 of its luminance; `None` before the first read-back or while the
-/// meter holds), and in auto the exposure the meter settles at and the ceiling in force, in
-/// EV, with the sky anchor's `N` when it sets the ceiling and the metered share of the view
-/// that is sky once read back.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct ExposureRow {
-    pub mode: String,
-    pub ev: f32,
-    pub scene_ev: Option<f32>,
-    pub target_ev: Option<f32>,
-    pub ceiling: Option<(f32, Option<f32>)>,
-    /// The metered share of sky in `[0, 1]` (`ExposureReadout::sky_share`).
-    pub sky_share: Option<f32>,
-    /// With the sky share, the sky share over the camera's floor fed to the exposure
-    /// (`ExposureReadout::sky_floor`), `Some(None)` while absent or off.
-    pub floor_share: Option<Option<f32>>,
-    /// With the anchor, the lift in EV (`AutoExposure::sky_anchor_lift`), `Some(None)` while
-    /// off; `None` hides it.
-    pub lift: Option<Option<f32>>,
-    /// The highlight cap in force in EV (`ExposureReadout::highlight`), `None` while off or
-    /// not yet read back.
-    pub highlight: Option<f32>,
-    /// In auto, how far the eye compensates (`AutoExposure::strength`) while it is not 1;
-    /// `None` hides it.
-    pub strength: Option<f32>,
-}
-
-impl fmt::Display for ExposureRow {
-    /// `exposure manual +0.00 EV  scene -7.9 EV`, with `  strength 0.50` after the EV in auto
-    /// while it is not 1, and `  settles +5.53 EV  ceiling +2.00 EV
-    /// (anchor 4, lift 4, sky 23 %, floor 12 %)  hi +0.80 EV` in auto (`lift off` without the
-    /// lift, `floor -` while the floor's share is absent; `hi` the highlight cap, while it is
-    /// on).
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "exposure {} {:+.2} EV", self.mode, self.ev)?;
-        if let Some(k) = self.strength {
-            write!(f, "  strength {k:.2}")?;
-        }
-        match self.scene_ev {
-            Some(v) => write!(f, "  scene {v:+.1} EV")?,
-            None => f.write_str("  scene n/a")?,
-        }
-        if let Some(t) = self.target_ev {
-            write!(f, "  settles {t:+.2} EV")?;
-        }
-        match self.ceiling {
-            Some((c, Some(n))) => match self.sky_share {
-                Some(s) => {
-                    write!(f, "  ceiling {c:+.2} EV (anchor {n}")?;
-                    match self.lift {
-                        Some(Some(l)) => write!(f, ", lift {l}")?,
-                        Some(None) => f.write_str(", lift off")?,
-                        None => {}
-                    }
-                    write!(f, ", sky {:.0} %", 100.0 * s)?;
-                    match self.floor_share {
-                        Some(Some(v)) => write!(f, ", floor {:.0} %)", 100.0 * v)?,
-                        Some(None) => f.write_str(", floor -)")?,
-                        None => f.write_str(")")?,
-                    }
-                }
-                None => {
-                    write!(f, "  ceiling {c:+.2} EV (anchor {n}")?;
-                    match self.lift {
-                        Some(Some(l)) => write!(f, ", lift {l})")?,
-                        Some(None) => f.write_str(", lift off)")?,
-                        None => f.write_str(")")?,
-                    }
-                }
-            },
-            Some((c, None)) => write!(f, "  ceiling {c:+.2} EV")?,
-            None => {}
-        }
-        if let Some(h) = self.highlight {
-            write!(f, "  hi {h:+.2} EV")?;
-        }
-        Ok(())
-    }
-}
-
-/// The sky's row: the three sky passes' GPU time summed, the light pass's (which casts the sky
-/// rays and the key light's shadow ray while a sky is set), the exposure in EV and the body
-/// lighting the frame (`sun`, `moon` or `none` under the horizon):
-/// `sky passes 0.12 ms  light 1.85 ms (sky on)  exposure -9.81 EV  body sun`.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct SkyRow {
-    pub sky_ms: f32,
-    pub light_ms: f32,
-    pub ev: f32,
-    pub body: &'static str,
-}
-
-impl fmt::Display for SkyRow {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "sky passes {:.2} ms  light {:.2} ms (sky on)  exposure {:+.2} EV  body {}",
-            self.sky_ms, self.light_ms, self.ev, self.body
-        )
     }
 }
 
@@ -675,6 +624,7 @@ impl HudStats {
                 cpu_bytes: 252_182_528,
                 age_frames: 12,
                 call_ms: 0.875,
+                far: None,
             },
             rss_bytes: Some(734_003_200),
             last_edit: Some(EditLine {
@@ -686,6 +636,7 @@ impl HudStats {
             camera: [64.5, 64.5, 64.5],
             chunk: [1, 1, 1],
             mode: Mode::Fly,
+            profile: String::new(),
             cutaway: None,
             format_us: 6,
             steps: None,
@@ -698,6 +649,7 @@ impl HudStats {
             aliasing: None,
             queue: None,
             modes: String::new(),
+            rank: pages::Rank::default(),
         }
     }
 
@@ -708,14 +660,37 @@ impl HudStats {
         out.clear();
         colors.clear();
         // `fmt::Write` for `String` never fails.
-        let _ = self.rows(out, colors);
+        let sel = Sel {
+            page: None,
+            mb: false,
+        };
+        let _ = self.rows(sel, out, colors, None);
     }
 
-    fn rows(&self, out: &mut String, colors: &mut Vec<HudColor>) -> fmt::Result {
-        let mut row = |out: &mut String, c: HudColor, args: fmt::Arguments<'_>| {
+    /// The rows `sel` admits through `row`, each with its [`Home`] in `homes` when asked. A
+    /// row written piece by piece into `out` before its `row` call is cut back off when `sel`
+    /// does not admit it.
+    fn rows(
+        &self,
+        sel: Sel,
+        out: &mut String,
+        colors: &mut Vec<HudColor>,
+        mut homes: Option<&mut Vec<Home>>,
+    ) -> fmt::Result {
+        let mut start = out.len();
+        let mut row = |out: &mut String, home: Home, c: HudColor, args: fmt::Arguments<'_>| {
+            if !sel.admits(home) {
+                out.truncate(start);
+                return Ok(());
+            }
             colors.push(c);
+            if let Some(h) = homes.as_deref_mut() {
+                h.push(home);
+            }
             out.write_fmt(args)?;
-            out.write_char('\n')
+            out.write_char('\n')?;
+            start = out.len();
+            Ok(())
         };
         let f = self.frame_ms;
         let frame_color = if f.max > 2.0 * FRAME_LINE_MS {
@@ -725,6 +700,7 @@ impl HudStats {
         };
         row(
             out,
+            PERF,
             frame_color,
             format_args!(
                 "fps {:.1}  frame mean {:.2} p50 {:.2} p99 {:.2} max {:.2} ms ({RING} frames)",
@@ -733,6 +709,7 @@ impl HudStats {
         )?;
         row(
             out,
+            PERF,
             over(self.cpu_ms, FRAME_LINE_MS),
             format_args!("cpu {:.3} ms", self.cpu_ms),
         )?;
@@ -742,10 +719,10 @@ impl HudStats {
             } else {
                 HudColor::White
             };
-            row(out, color, format_args!("{o}"))?;
+            row(out, PERF, color, format_args!("{o}"))?;
         }
         if let Some(a) = self.allocs {
-            row(out, HudColor::White, format_args!("{a}"))?;
+            row(out, PERF, HudColor::White, format_args!("{a}"))?;
         }
         if let Some(pace) = self.pace {
             // The frame window's median wall time beside this frame's CPU and GPU: with the
@@ -759,28 +736,30 @@ impl HudStats {
                 Some(g) => write!(out, "{g:.2} ms")?,
                 None => out.write_str("n/a ms")?,
             }
-            row(out, over(f.p50, FRAME_LINE_MS), format_args!(""))?;
+            row(out, PERF, over(f.p50, FRAME_LINE_MS), format_args!(""))?;
         }
         row(
             out,
+            PERF,
             self.march_ms
                 .map_or(HudColor::White, |v| over(v, MARCH_LINE_MS)),
             format_args!("gpu march {}  hud {}", Ms(self.march_ms), Ms(self.hud_ms)),
         )?;
         if let Some(l) = &self.lighting {
-            lighting_rows(l, out, &mut row)?;
+            let rank = sel.mb.then_some(&self.rank);
+            lighting_rows(l, rank, out, &mut row)?;
         }
         if let Some(e) = &self.exposure {
-            row(out, HudColor::White, format_args!("{e}"))?;
+            row(out, LIGHT, HudColor::White, format_args!("{e}"))?;
         }
         if let Some(sky) = &self.sky {
-            row(out, HudColor::White, format_args!("{sky}"))?;
+            row(out, LIGHT, HudColor::White, format_args!("{sky}"))?;
         }
         if let Some(a) = &self.aliasing {
-            row(out, HudColor::White, format_args!("{a}"))?;
+            row(out, LIGHT, HudColor::White, format_args!("{a}"))?;
         }
         if let Some(q) = &self.queue {
-            row(out, HudColor::White, format_args!("{q}"))?;
+            row(out, LIGHT, HudColor::White, format_args!("{q}"))?;
         }
         for m in self.modes.lines() {
             // The model viewer's standing error is the one red mode row.
@@ -789,9 +768,9 @@ impl HudStats {
             } else {
                 HudColor::White
             };
-            row(out, c, format_args!("{m}"))?;
+            row(out, Home::Modes, c, format_args!("{m}"))?;
         }
-        self.memory_rows(out, &mut row)?;
+        self.memory_rows(sel.mb, out, &mut row)?;
         let [x, y, z] = self.camera;
         let [cx, cy, cz] = self.chunk;
         let mode = match self.mode {
@@ -802,15 +781,25 @@ impl HudStats {
         // them whole.
         row(
             out,
+            PLACE,
             HudColor::White,
             format_args!("chunk {cx} {cy} {cz}, {mode} at x {x:.1} y {y:.1} z {z:.1} (voxels)"),
         )?;
+        if !self.profile.is_empty() {
+            row(
+                out,
+                PLACE,
+                HudColor::White,
+                format_args!("{}", self.profile),
+            )?;
+        }
         if let Some(c) = self.cutaway {
-            row(out, HudColor::White, format_args!("cutaway ({c})"))?;
+            row(out, PLACE, HudColor::White, format_args!("cutaway ({c})"))?;
         }
         if let Some(s) = self.steps {
             row(
                 out,
+                PERF,
                 HudColor::White,
                 format_args!(
                     "steps per ray mean {:.2} p99 {} block-max mean {:.2}; loads mean {:.2}, pool {:.2}{}",
@@ -824,67 +813,89 @@ impl HudStats {
             )?;
         }
         if let Some(c) = self.cracks {
-            row(out, HudColor::White, format_args!("{}", cracks_row(&c)))?;
+            row(
+                out,
+                PERF,
+                HudColor::White,
+                format_args!("{}", cracks_row(&c)),
+            )?;
         }
         if let Some(p) = &self.pad {
-            row(out, HudColor::White, format_args!("{p}"))?;
+            row(out, PLACE, HudColor::White, format_args!("{p}"))?;
         }
         row(
             out,
+            PERF,
             HudColor::White,
             format_args!("format {} us", self.format_us),
         )
     }
 
     /// The upload, the mirror, its pressure, the world's counts, the RSS and the last edit,
-    /// through `row`.
+    /// through `row`, bytes in MB when `mb` is set.
     fn memory_rows(
         &self,
+        mb: bool,
         out: &mut String,
-        row: &mut impl FnMut(&mut String, HudColor, fmt::Arguments<'_>) -> fmt::Result,
+        row: &mut impl FnMut(&mut String, Home, HudColor, fmt::Arguments<'_>) -> fmt::Result,
     ) -> fmt::Result {
         row(
             out,
+            MEMORY,
             over(self.upload_ms, UPLOAD_LINE_MS),
             format_args!(
-                "upload {} B, {} chunks, {:.3} ms",
-                self.upload_bytes, self.upload_chunks, self.upload_ms
+                "upload {}, {} chunks, {:.3} ms",
+                Bytes(self.upload_bytes, mb),
+                self.upload_chunks,
+                self.upload_ms
             ),
         )?;
-        row(
-            out,
-            HudColor::White,
-            format_args!(
-                "mirror {} B live, gpu pool {} live / {} free slots",
-                self.mirror_bytes, self.pool_live, self.pool_free
-            ),
-        )?;
-        if let Some(p) = self.pressure {
-            let color = over(p.pressure, PRESSURE_HIGH);
-            let [units, records] = p.terms;
-            match p.r_full {
-                Some([r, max]) => row(
-                    out,
-                    color,
-                    format_args!(
-                        "mirror pressure {:.3} (units {units:.3}, records {records:.3}) of {} B, r_full {r} of {max}",
-                        p.pressure, p.budget_bytes
-                    ),
-                )?,
-                None => row(
-                    out,
-                    color,
-                    format_args!(
-                        "mirror pressure {:.3} (units {units:.3}, records {records:.3}) of {} B",
-                        p.pressure, p.budget_bytes
-                    ),
-                )?,
+        if mb {
+            pages::capacity_rows(self, out, row)?;
+        } else {
+            row(
+                out,
+                MEMORY,
+                HudColor::White,
+                format_args!(
+                    "mirror {} live, gpu pool {} live / {} free slots",
+                    Bytes(self.mirror_bytes, mb),
+                    self.pool_live,
+                    self.pool_free
+                ),
+            )?;
+            if let Some(p) = self.pressure {
+                let color = over(p.pressure, PRESSURE_HIGH);
+                let [units, records] = p.terms;
+                match p.r_full {
+                    Some([r, max]) => row(
+                        out,
+                        MEMORY,
+                        color,
+                        format_args!(
+                            "mirror pressure {:.3} (units {units:.3}, records {records:.3}) of {}, r_full {r} of {max}",
+                            p.pressure,
+                            Bytes(p.budget_bytes, mb)
+                        ),
+                    )?,
+                    None => row(
+                        out,
+                        MEMORY,
+                        color,
+                        format_args!(
+                            "mirror pressure {:.3} (units {units:.3}, records {records:.3}) of {}",
+                            p.pressure,
+                            Bytes(p.budget_bytes, mb)
+                        ),
+                    )?,
+                }
             }
         }
         let w = self.world;
         match w.lod_chunks {
             Some(lod) => row(
                 out,
+                MEMORY,
                 HudColor::White,
                 format_args!(
                     "world {} full + {lod} lod chunks, {} full bricks",
@@ -893,21 +904,51 @@ impl HudStats {
             )?,
             None => row(
                 out,
+                MEMORY,
                 HudColor::White,
                 format_args!("world {} chunks, {} full bricks", w.chunks, w.full_bricks),
             )?,
         }
-        row(
-            out,
-            HudColor::White,
-            format_args!("cpu bytes {} (estimate)", w.cpu_bytes),
-        )?;
+        if let Some(far) = w.far {
+            let short = far.resident[..usize::from(far.levels.min(3))]
+                .iter()
+                .any(|&r| r < far.ball);
+            let color = if short {
+                HudColor::Yellow
+            } else {
+                HudColor::White
+            };
+            row(out, MEMORY, color, format_args!("{far}"))?;
+        }
+        if mb {
+            let b = Bytes(w.cpu_bytes, mb);
+            row(
+                out,
+                MEMORY,
+                HudColor::White,
+                format_args!("cpu bytes {b} (estimate)"),
+            )?;
+        } else {
+            let b = w.cpu_bytes;
+            row(
+                out,
+                MEMORY,
+                HudColor::White,
+                format_args!("cpu bytes {b} (estimate)"),
+            )?;
+        }
         match self.rss_bytes {
-            Some(b) => row(out, HudColor::White, format_args!("rss {b} B"))?,
-            None => row(out, HudColor::White, format_args!("rss n/a"))?,
+            Some(b) => row(
+                out,
+                MEMORY,
+                HudColor::White,
+                format_args!("rss {}", Bytes(b, mb)),
+            )?,
+            None => row(out, MEMORY, HudColor::White, format_args!("rss n/a"))?,
         }
         row(
             out,
+            MEMORY,
             HudColor::White,
             format_args!(
                 "world sample {} frames old, call {:.3} ms",
@@ -915,8 +956,8 @@ impl HudStats {
             ),
         )?;
         match &self.last_edit {
-            Some(e) => row(out, HudColor::White, format_args!("{e}"))?,
-            None => row(out, HudColor::White, format_args!("no edit yet"))?,
+            Some(e) => row(out, PLACE, HudColor::White, format_args!("{e}"))?,
+            None => row(out, PLACE, HudColor::White, format_args!("no edit yet"))?,
         }
         Ok(())
     }
@@ -947,8 +988,9 @@ fn over(v: f32, line: f32) -> HudColor {
 /// upscale row when it ran.
 fn lighting_rows(
     l: &LightingRow,
+    rank: Option<&pages::Rank>,
     out: &mut String,
-    row: &mut impl FnMut(&mut String, HudColor, fmt::Arguments<'_>) -> fmt::Result,
+    row: &mut impl FnMut(&mut String, Home, HudColor, fmt::Arguments<'_>) -> fmt::Result,
 ) -> fmt::Result {
     // Yellow when the lighting passes (light, temporal and the probe update and gather)
     // exceed the lighting line or the filter the denoise line.
@@ -963,13 +1005,18 @@ fn lighting_rows(
     } else {
         HudColor::White
     };
-    out.write_str("gpu")?;
-    // FSR 2's passes are summed on the upscale row instead.
-    for (name, v) in l.passes.iter().filter(|(n, _)| !n.starts_with("fsr2 ")) {
-        write!(out, " {name} {v:.2}")?;
+    // A page ranks the passes; the dump keeps them in their fixed order.
+    if let Some(rank) = rank {
+        pages::ranked_rows(&l.passes, rank, color, out, row)?;
+    } else {
+        out.write_str("gpu")?;
+        // FSR 2's passes are summed on the upscale row instead.
+        for (name, v) in l.passes.iter().filter(|(n, _)| !n.starts_with("fsr2 ")) {
+            write!(out, " {name} {v:.2}")?;
+        }
+        out.write_str(" ms")?;
+        row(out, PERF, color, format_args!(""))?;
     }
-    out.write_str(" ms")?;
-    row(out, color, format_args!(""))?;
     // Written piece by piece into the rows' buffer: nothing allocated.
     write!(out, "lights {} samples", l.light_samples)?;
     if let Some(p) = l.live_probes {
@@ -995,7 +1042,7 @@ fn lighting_rows(
         }
         out.write_str(&l.store_note)?;
     }
-    row(out, HudColor::White, format_args!("; {}", l.modes))?;
+    row(out, LIGHT, HudColor::White, format_args!("; {}", l.modes))?;
     if let Some(z) = l.sizes {
         let ([iw, ih], [ow, oh]) = (z.internal, z.output);
         let color = if z.upscaling {
@@ -1014,8 +1061,8 @@ fn lighting_rows(
             HudColor::White
         };
         match z.window {
-            Some([ww, wh]) => row(out, color, format_args!(", window {ww}x{wh}"))?,
-            None => row(out, color, format_args!(""))?,
+            Some([ww, wh]) => row(out, LIGHT, color, format_args!(", window {ww}x{wh}"))?,
+            None => row(out, LIGHT, color, format_args!(""))?,
         }
     }
     Ok(())

@@ -167,9 +167,9 @@ fn two_cell_block(dirs: [[f32; 3]; 2], vis: [[f32; 6]; 2], key: [[f32; 6]; 2]) -
     b
 }
 
-/// The frames a landing shows from `from` to `to` under the queue's fade: `from` as it lands,
-/// then [`fade_mix`] at `k / FADE` for `k` 1 to `FADE - 1`, then `to` itself (the fades'
-/// last frame writes the store's copy).
+/// The frames a landing shows from `from` to `to` under the queue's fade, by the reference
+/// mix: `from` as it lands, then [`fade_mix`] at `k / FADE` for `k` 1 to `FADE - 1`, then `to`
+/// itself.
 fn fade_frames(from: &[u32], to: &[u32], vis: bool) -> Vec<Vec<u32>> {
     let mut out = vec![from.to_vec()];
     for k in 1..FADE {
@@ -251,14 +251,13 @@ fn assert_rides_the_fade(frames: &[Vec<u32>], from: &[u32], to: &[u32], what: &s
     }
 }
 
-/// Plan 0098 Phase 6: under `Lighting::landing_fade` a landing block's every word the light
+/// Plan 0098 Phase 6: under `FADE_VIS` a landing block's every word the light
 /// pass reads moves from its old value to its new one over the queue's [`FADE`] frames, the
 /// sky visibilities with the direction values and the key visibilities, and no frame moves a
 /// word further than its share of the whole change plus one unit of rounding: after a
 /// refinement lands over the chunk's block of the same layout, and after a first block lands
 /// over the missing-light chain ([`fallback_block`], whose sky visibilities are then the
-/// chain's). With the switch off the sky visibilities change in the landing's first frame.
-/// The block's summary is recomputed from the frame's words at each write (`Store::show`).
+/// chain's). Without the bit the sky visibilities change in the landing's first frame.
 #[test]
 fn a_landing_moves_every_read_word_over_the_fade() {
     let old = two_cell_block(
@@ -299,69 +298,6 @@ fn a_landing_moves_every_read_word_over_the_fade() {
     );
     let from = fallback_block(&new, &chain, BRICK_WORDS, false);
     assert_eq!(from[cell + VIS_WORD], new[cell + VIS_WORD]);
-}
-
-/// Plan 0098 Phase 6b: under `Lighting::source_fade` a chunk's first block, landing over the
-/// missing-light chain or bare, writes the landing frame plus one at [`LANDED_AT`]; a
-/// refinement and a key re-bake landing on the chunk keep that first value; with the switch off,
-/// and for a block placed with no frame (the pre-roll), the word is 0. The word rides the
-/// block's fade unchanged in every frame (the fade stage writes nothing new).
-#[test]
-fn a_first_landing_writes_its_frame_and_later_landings_keep_it() {
-    use super::step::landed_word;
-    let at = LANDED_AT as usize;
-    let land = |old: Option<&[u32]>, word: Option<u32>, vis: [f32; 6]| {
-        let mut b = two_cell_block([[0.5, 0.5, 0.5]; 2], [vis; 2], [[0.5; 6]; 2]);
-        b[at] = landed_word(old, word);
-        b
-    };
-    let mut chain = [0u32; BRICK_WORDS];
-    chain[..6].fill(rgb9e5_pack([1.0, 1.5, 0.5]));
-    chain[6] = 0x3F << 16;
-    chain[VIS_WORD..VIS_WORD + 2].copy_from_slice(&visibility_words([0.4; 6]));
-
-    // A first block over the chain, at frame 41: the word is 42, and its fade from the chain's
-    // values shows 42 in every frame.
-    let first = land(None, Some(42), [0.2; 6]);
-    assert_eq!(first[at], 42, "a first block over the chain");
-    let from = fallback_block(&first, &chain, BRICK_WORDS, true);
-    for f in fade_frames(&from, &first, true) {
-        assert_eq!(f[at], 42, "the fade carries the word");
-    }
-    // A bare first block (no chain) writes the same.
-    assert_eq!(land(None, Some(7), [0.2; 6])[at], 7, "a bare first block");
-
-    // A refinement landing frames later keeps the first value, and so does its fade.
-    let refined = land(Some(&first), Some(90), [0.6; 6]);
-    assert_eq!(
-        refined[at], 42,
-        "a refinement keeps the first landing's word"
-    );
-    for f in fade_frames(&first, &refined, true) {
-        assert_eq!(f[at], 42);
-    }
-    // A key re-bake keeps the block's words but its key visibilities, the word with them.
-    let mut keyed = two_cell_block([[0.5, 0.5, 0.5]; 2], [[0.6; 6]; 2], [[0.9; 6]; 2]);
-    keyed[at] = landed_word(Some(&refined), Some(120));
-    assert_eq!(
-        keyed[at], 42,
-        "a key re-bake keeps the first landing's word"
-    );
-
-    // Switch off: 0, first or later; a block placed with no frame (the pre-roll): 0, kept.
-    assert_eq!(land(None, None, [0.2; 6])[at], 0, "off: a first block");
-    assert_eq!(
-        land(Some(&first), None, [0.6; 6])[at],
-        0,
-        "off: a refinement"
-    );
-    let pre = land(None, Some(0), [0.2; 6]);
-    assert_eq!(pre[at], 0, "the pre-roll's block");
-    assert_eq!(
-        land(Some(&pre), Some(300), [0.6; 6])[at],
-        0,
-        "a refinement of a pre-roll's block keeps 0"
-    );
 }
 
 /// Plan 0096 Phase 2 bar 2 (ADR-0080): the rule skips no chunk it cannot answer. A chunk at
@@ -480,7 +416,7 @@ fn the_band_of_a_chunk_follows_the_far_normal_band_at_the_outputs_focal_length()
 #[test]
 fn a_chunks_count_and_tier_follow_its_band() {
     use crate::bake::record::{TIER_FAR, TIER_MID};
-    let mut q = BakeQueue::new(BakeSettings::default(), 1.0);
+    let mut q = BakeQueue::new(BakeSettings::default(), Slice::flat(1.0));
     q.settings.brick_samples = QUEUE_BRICK_SAMPLES;
     q.tiers = DEFAULT_TIERS;
     let eye = [0, 0, 0];
@@ -595,7 +531,7 @@ fn a_far_band_chunk_whose_reach_crosses_the_full_radius_bakes_from_the_chunks_re
     assert_eq!(verdict(near, 4, ReachMode::Full, None), None, "it waits");
     assert_eq!(verdict(near, 4, ReachMode::Partial, None), Some(true));
     // The re-queue on arrival: a far record at 256, a dig's ring at the near count.
-    let mut q = BakeQueue::new(BakeSettings::default(), 1.0);
+    let mut q = BakeQueue::new(BakeSettings::default(), Slice::flat(1.0));
     q.settings.brick_samples = QUEUE_BRICK_SAMPLES;
     q.tiers = DEFAULT_TIERS;
     q.bands = Some(bands);
@@ -615,32 +551,76 @@ fn a_far_band_chunk_whose_reach_crosses_the_full_radius_bakes_from_the_chunks_re
 }
 
 /// Plan 0096 Phase 4 bar 1 (ADR-0080 rule 3): a queue with 3 chunks in view waiting for their
-/// tier's record reads the drain value (4.0 ms a frame at 60 Hz, over the budget's 1.5) while
-/// any waits, and the line's 1.0 at the step after the third lands; without a drain, the
-/// budget's 1.5 throughout.
+/// tier's record reads the slice's waiting value (4.0 ms a frame) while any waits, and its
+/// landed 1.0 at the step after the third lands.
 #[test]
-fn the_slice_is_the_drain_value_while_in_view_work_waits_and_the_line_after() {
-    let hz60 = 1.0 / 60.0;
-    let mut q = BakeQueue::new(BakeSettings::default(), 1.5);
-    q.drain = Some(Drain {
-        drain_ms: 4.0,
-        line_ms: 1.0,
-    });
+fn the_slice_is_the_waiting_value_while_in_view_work_waits_and_the_landed_after() {
+    let mut q = BakeQueue::new(
+        BakeSettings::default(),
+        Slice {
+            waiting_ms: 4.0,
+            landed_ms: 1.0,
+            dig_extra_ms: 3.0,
+        },
+    );
     let chunks = [[3, 0, 0], [4, 0, 0], [5, 0, 0]];
     q.view_waiting = chunks.iter().copied().collect();
     let mut landed: Vec<[i32; 3]> = Vec::new();
     for c in chunks {
-        assert_eq!(q.step_slice(hz60), 4.0, "{} landed", landed.len());
+        assert_eq!(q.step_slice(), 4.0, "{} landed", landed.len());
         assert!(q.stats.draining);
         landed.push(c);
         q.retain_waiting(|x| landed.contains(&x));
     }
     assert_eq!(q.stats.drain_waiting, 0);
-    assert_eq!(q.step_slice(hz60), 1.0, "the line once the third landed");
+    assert_eq!(
+        q.step_slice(),
+        1.0,
+        "the landed value once the third landed"
+    );
     assert!(!q.stats.draining);
-    q.drain = None;
-    q.view_waiting = chunks.iter().copied().collect();
-    assert_eq!(q.step_slice(hz60), 1.5, "the budget alone");
+}
+
+/// Plan 0133 Phase 3: each profile's slice is three numbers, and the queue reads them as the
+/// budget, the drain and the dig's growth composed before: Floor, Performance, High and Rich
+/// 1.5 ms while a chunk in view waits and 1.0 once none does, Portable 6.0 and 1.0; with a dig
+/// waiting the submit's cap is priced on 3.0 ms more in either state (4.5 and 4.0; 9.0 and 4.0).
+#[test]
+fn the_slice_is_three_numbers() {
+    use crate::settings::{Profile, RenderSettings};
+    for p in Profile::ALL {
+        let (waiting, landed) = if p == Profile::Portable {
+            (6.0, 1.0)
+        } else {
+            (1.5, 1.0)
+        };
+        let mut q = BakeQueue::new(
+            BakeSettings::default(),
+            RenderSettings::profile(p).bake.slice,
+        );
+        let chunk = [3, 0, 0];
+        for (dig, extra) in [(false, 0.0), (true, 3.0)] {
+            if dig {
+                q.digs.insert(chunk, Default::default());
+            }
+            q.view_waiting = [chunk].into_iter().collect();
+            let s = q.step_slice();
+            assert_eq!(
+                (s, q.cap_ms(s)),
+                (waiting, waiting + extra),
+                "{} waiting, dig {dig}",
+                p.name()
+            );
+            q.view_waiting.clear();
+            let s = q.step_slice();
+            assert_eq!(
+                (s, q.cap_ms(s)),
+                (landed, landed + extra),
+                "{} landed, dig {dig}",
+                p.name()
+            );
+        }
+    }
 }
 
 /// A synthetic pool of the cube of chunks `-r..=r` about the origin, about one in eleven (by
@@ -822,7 +802,7 @@ fn a_window_move_drops_the_block_counts_it_leaves_behind() {
     use crate::bake::store::dropped_by_move;
     let a = svet_world::ChunkExtent::new([0, 0, 0], [4, 4, 1]);
     let b = svet_world::ChunkExtent::new([2, 0, 0], [6, 4, 1]);
-    let mut q = BakeQueue::new(BakeSettings::default(), 1.5);
+    let mut q = BakeQueue::new(BakeSettings::default(), Slice::flat(1.5));
     for x in 0..4 {
         for y in 0..4 {
             q.block_count.insert([x, y, 0], 256);
@@ -980,15 +960,14 @@ fn read_class(q: &mut BakeQueue, class: JobClass, samples: u64) {
 }
 
 /// Plan 0099 Phase 2d (2): at the fit by class, 100 other read-backs at their caps under a
-/// 1.0 ms slice, then ten digs under 4.0 ms (the slice and `edit_ms` 3), each one ring-1
+/// 1.0 ms slice, then ten digs under 4.0 ms (the slice and its dig extra 3), each one ring-1
 /// read-back and seven ring-2, each of the size its cap gave. Ring 1's cap comes within 10 % of
 /// `(4.0 - 0.8) / 14.6 ns` = 219 178 and the dig's of `(4.0 - 0.8) / 16.4 ns` = 195 122, the
 /// caps whose read-backs cost the grant; before the first ring-2 read-back the dig's cap is ring
 /// 1's; a 1.0 ms step with no dig is sized by the general price.
 #[test]
 fn a_dig_cap_is_priced_by_its_class() {
-    let mut q = BakeQueue::new(BakeSettings::default(), 1.0);
-    q.edit_ms = 3.0;
+    let mut q = BakeQueue::new(BakeSettings::default(), Slice::flat(1.0));
     const C: [i32; 3] = [0, 0, 0];
     for _ in 0..100 {
         let n = q.priced_cap(1.0);
@@ -1039,13 +1018,12 @@ fn a_dig_cap_is_priced_by_its_class() {
 }
 
 /// Plan 0099 Phase 2d (3): figures of 16.0 ns (ring 1) and 20.0 ns (the dig's), a general price
-/// of 10.0 ns, a 1.0 ms slice and `edit_ms` 3: the cap is 250 000 with a ring-1 dig waiting (and
+/// of 10.0 ns, a 1.0 ms slice and its dig extra 3: the cap is 250 000 with a ring-1 dig waiting (and
 /// with one in a job), 200 000 with only a ring-2 job in the loop, 100 000 with no dig. A figure
 /// not read takes the other's.
 #[test]
 fn a_step_prices_its_cap_by_the_first_jobs_class() {
-    let mut q = BakeQueue::new(BakeSettings::default(), 1.0);
-    q.edit_ms = 3.0;
+    let mut q = BakeQueue::new(BakeSettings::default(), Slice::flat(1.0));
     q.cost = SampleCost::new(10.0);
     q.dig_cost = DigCost {
         ring1_ns: Some(16.0),

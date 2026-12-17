@@ -25,11 +25,13 @@
 // tie, as in turn). The entries span the dispatch's x then y: entry = y * BAKE_ROW + x.
 //
 // Under a sky (`job.sky` bit 0, ADR-0070) a face's samples below `sky_n` each also draw one
-// cosine-weighted ray about the face's normal from the sample's point, through the frame's
-// shadow walk (its coarse mode and shadow styles from `job.sky`'s bits 1 and 2), capped at
-// `job.radius`: a ray that finds no rock reached the sky iff it ended above its column's top
-// (`sky_ray_open`; with bit 3, a reading hook, any end is sky); one pointing below the horizon
-// is blocked. A ray that passed SHADOW_ABSORB materials (walk.wgsl's `absorb_on`) counts as
+// sky ray from the sample's point (light.wgsl's `sky_ray`, the light pass's): cosine-weighted
+// about the face's 27-count gradient normal (`gradient27_normal` of the face's voxel, the face's
+// normal where it vanishes; lane 0 reads it once an entry) and lifted LIFT voxels along it,
+// through the frame's shadow walk (its coarse mode and shadow styles from `job.sky`'s bits 1
+// and 2), capped at `job.radius`: a ray that finds no rock reached the sky iff it ended above
+// its column's top (`sky_ray_open`; with bit 3, a reading hook, any end is sky); one pointing
+// below the horizon is blocked. A ray that passed SHADOW_ABSORB materials (walk.wgsl's `absorb_on`) counts as
 // open with probability its transmittance. The sky ray draws its own dimensions, so the emissive
 // sums are the same with the sky on and off. `sky_open` returns the round's open rays.
 //
@@ -147,6 +149,8 @@ var<workgroup> red_len: array<f32, 64>;
 var<workgroup> red_sky: array<u32, 64>;
 var<workgroup> red_key: array<u32, 64>;
 var<workgroup> red_samples: u32;
+// The entry's sky ray normal, lane 0's `gradient27_normal`.
+var<workgroup> red_normal: vec3<f32>;
 
 @compute @workgroup_size(64, 1, 1)
 fn bake_round(
@@ -158,19 +162,25 @@ fn bake_round(
         return;
     }
     var f = faces[at];
-    if (lane == 0u) {
-        red_samples = f.samples;
-    }
-    // The round's length, uniform across the workgroup, bounds every lane's loop.
-    let samples = workgroupUniformLoad(&red_samples);
     bake_slot = f.slot;
     reset_walk();
     let v = vec3<i32>(f.voxel_x, f.voxel_y, f.voxel_z);
     let face = f.face & 7u;
     let key_only = (f.face & FACE_KEY_ONLY) != 0u;
+    let nf = face_dir(face);
+    let sky_on = !key_only && (job.sky & 1u) != 0u;
+    if (lane == 0u) {
+        red_samples = f.samples;
+        red_normal = nf;
+        if (sky_on) {
+            red_normal = gradient27_normal(Hit(true, v, i32(face / 2u), 0.0, 0u), nf);
+        }
+    }
+    // The round's length, uniform across the workgroup, bounds every lane's loop.
+    let samples = workgroupUniformLoad(&red_samples);
+    let g = workgroupUniformLoad(&red_normal);
     let key = face_seed_key(v, face);
     let stream = hash_u32(job.seed ^ hash_u32(key.x ^ hash_u32(key.y)));
-    let nf = face_dir(face);
     var sum = vec3<f32>(0.0);
     var clamped = vec3<f32>(0.0);
     var lum2 = 0.0;
@@ -189,16 +199,22 @@ fn bake_round(
     for (var s = lane; s < samples; s += BAKE_LANES) {
         let px = vec2<u32>(stream, f.first + s);
         let p = face_point(v, face, px);
-        if (!key_only && (job.sky & 1u) != 0u && f.first + s < f.sky_n) {
-            let d = cosine_direction(nf, rand(px, BAKE_SKY_DIM), rand(px, BAKE_SKY_DIM + 1u));
-            absorb_on = sky_styles;
-            absorb_tau = 0.0;
-            let open = d.z > 0.0
-                && sky_ray_open(shadow_origin(p, nf), d, job.radius, sky_coarse, sky_styles, sky_end);
-            absorb_on = false;
+        if (sky_on && f.first + s < f.sky_n) {
+            let tr = sky_ray(
+                p,
+                nf,
+                g,
+                LIFT,
+                rand(px, BAKE_SKY_DIM),
+                rand(px, BAKE_SKY_DIM + 1u),
+                job.radius,
+                sky_coarse,
+                sky_styles,
+                sky_end,
+            );
             // A ray through SHADOW_ABSORB materials counts as open with probability its
             // transmittance, so the count's expectation is the transmitted share.
-            if (open && (absorb_tau == 0.0 || rand(px, BAKE_SKY_DIM + 2u) < exp(-absorb_tau))) {
+            if (tr >= 1.0 || (tr > 0.0 && rand(px, BAKE_SKY_DIM + 2u) < tr)) {
                 sky_open += 1u;
             }
         }

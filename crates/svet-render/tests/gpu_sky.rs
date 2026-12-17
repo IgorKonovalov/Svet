@@ -1,7 +1,10 @@
 //! The sky (ADR-0026): the LUTs read back after a frame of an empty world, and the composite's
 //! miss through FSR 2's HDR variant. Lavapipe, like every render test.
 
+mod support;
+
 use std::f32::consts::{FRAC_PI_2, PI};
+use support::device;
 use svet_render::test_support::{FrameOnce, FrameSetters};
 
 use svet_render::sky::{Body, Sky, body_direction};
@@ -13,10 +16,6 @@ use svet_render::{
     wgpu,
 };
 use svet_world::*;
-
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    svet_render::test_support::any_device(16 << 20, wgpu::Features::empty())
-}
 
 /// A mirror of one all-air chunk at the origin: every primary ray misses.
 fn empty(device: &wgpu::Device, queue: &wgpu::Queue) -> GpuWorld {

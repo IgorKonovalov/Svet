@@ -34,6 +34,76 @@ pub fn hit_positions(frame: &Frame) -> &wgpu::Texture {
     &frame.targets.hit_pos[frame.cur]
 }
 
+/// The far raster pass's record target (`r32uint`, the internal size) under the raster draw:
+/// per pixel the nearest far fragment's material, face (bits 16..19: axis times 2, plus 1
+/// facing +) and level (bits 19..21), with bit 31 set where it drew.
+pub fn far_raster_record(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame.far.record_target()
+}
+
+/// The far raster pass's plane target (`r32float`, the internal size): per pixel the nearest
+/// far fragment's face plane in voxels on its axis, where the record has bit 31.
+pub fn far_raster_plane(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame.far.plane_target()
+}
+
+/// The shader's frame of the frame being encoded (`Params.frame`): the clock a landing's fade
+/// is stamped in, one more than this at the frame its list is applied in.
+pub fn shader_frame(frame: &Frame) -> u32 {
+    frame.state.frame
+}
+
+/// The light store's pool (`bake::Store`'s words: the header, the chunk table, the parent
+/// tables, the blocks) as the frame's passes read it: a blocking read of the whole buffer.
+pub fn read_store_pool(frame: &Frame) -> Vec<u32> {
+    let pool = &frame.baked.pool;
+    let bytes = crate::readback::read_buffer(&frame.device, &frame.queue, pool, 0, pool.size());
+    bytemuck::pod_collect_to_vec(&bytes)
+}
+
+/// The sun term's pass in the last encoded frame (ADR-0112): the tiles it wrote and their
+/// walks.
+pub fn sun_term_run(frame: &Frame) -> super::SunTermRun {
+    *frame
+        .far_sun
+        .last
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// The far field's clip chunks the last frame's view would draw (inside the frustum and
+/// their level's ring) that wait for an upload, uniform air in `world` aside: each a hole the
+/// coarser level covers, or sky where none does. 0 before a frame with the far field drawn.
+pub fn far_unmirrored_in_view(frame: &Frame, gpu: &GpuWorld, world: &svet_world::World) -> u32 {
+    let last = *frame
+        .far
+        .last_view
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    super::far_field::unmirrored_in_view(last, gpu, world)
+}
+
+/// The far field's `levels` view when `on`: the shaded image with each hit tinted by its level
+/// (near untinted; levels 1, 2 and 3 red, green and blue), from the hit record.
+pub fn set_far_levels_view(frame: &mut Frame, on: bool) {
+    frame.far.levels_view = on;
+}
+
+/// The far raster's control arm: with `on`, the pass draws every direction of each chunk in
+/// one draw, as it does without the facing test; the image and the fragments shaded are the
+/// same either way, the quads drawn are not ([`crate::RasterDrawn`]).
+pub fn set_far_raster_all_faces(frame: &mut Frame, on: bool) {
+    frame.far.all_faces = on;
+}
+
+/// Sets the far field's dissolve widths, voxels: the band before level 1's start where its
+/// cells turn in by their hash, and the ramp past it where a far record's light goes from the
+/// store's to the far estimate's (0 and 0: the hard switch; the default `[128, 128]`). For the
+/// readings and the tests that compare widths.
+pub fn set_far_seam(frame: &mut Frame, band: f32, ramp: f32) {
+    frame.far.seam = [band.max(0.0), ramp.max(0.0)];
+}
+
 /// The hit buffer's record texture (rgba16uint: octahedral normal u and v as snorm16
 /// bits, material id, flags: bit 0 hit, bit 1 field-surface hit, bit 2 translucent layers
 /// in front, bits 3..5 the entry face's axis plus one, 0 for none).
@@ -55,11 +125,10 @@ pub fn layers(frame: &Frame) -> &wgpu::Texture {
     &frame.targets.layer
 }
 
-/// The lighting grid's hit positions the next or last encode writes: [`hit_positions`]
-/// at the full tier, the half tier's downsampled hits otherwise; the pixels of
+/// The hit positions the lighting passes read, the next or last encode's: the pixels of
 /// [`irradiance`], [`accumulated`] and [`filtered`].
 pub fn light_hit_positions(frame: &Frame) -> &wgpu::Texture {
-    frame.targets.lit_pos(frame.cur)
+    &frame.targets.hit_pos[frame.cur]
 }
 
 /// The temporal pass's moments (rgba16float: luminance, its square, the age in frames).
@@ -96,7 +165,8 @@ pub const SOURCE_HORIZON: u8 = 10;
 pub const COVER_CAP: f32 = 0.15;
 
 /// The divisor of the source word in the moments' w (`pair.wgsl`'s `source_fraction`): the w
-/// is the pixel's kind (0, 1 or 2) plus the word over this, a fraction under 0.5 for every word.
+/// is the pixel's kind (0, 1 or 2, plus 4 where it passes around the spatial filter, ADR-0113)
+/// plus the word over this, a fraction under 0.5 for every word.
 pub const SOURCE_SCALE: f32 = 32.0;
 
 /// The source word in a [`moments`] texel's w: its fraction times [`SOURCE_SCALE`].
@@ -147,14 +217,8 @@ pub fn views_built(frame: &Frame) -> u64 {
     frame.binds.built().1 + frame.exposure.binds_built().1
 }
 
-/// The gradient pass's strata, one texel per 3 x 3 lighting pixels (rgba16float: lambda,
-/// the re-shaded and the last frame's direct luminance, 0); all 0 outside the gradient mode.
-pub fn gradient_strata(frame: &Frame) -> &wgpu::Texture {
-    &frame.targets.strata
-}
-
 /// The restarts of the temporal history so far: each [`Frame::reset_history`] (a size, an
-/// upscaler, a jitter or a lighting resolution change makes one) and each drop of the
+/// upscaler or a jitter change makes one) and each drop of the
 /// upscaler's history alone ([`Frame::reset_upscaler_history`], a change of view). An
 /// edit's history kill is not one.
 pub fn history_restarts(frame: &Frame) -> u64 {
@@ -172,6 +236,15 @@ pub fn last_encoded_flags(frame: &Frame) -> (u32, u32) {
     )
 }
 
+/// Whether the last encode's hit pass took its pipeline with the far hit's horizon walk
+/// (`FAR_WALK`): while some sun cell of a placed layer is never computed.
+pub fn hit_walks(frame: &Frame) -> bool {
+    frame
+        .state
+        .hit_walk
+        .load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Each pipeline the frame's start-up builds have created so far (its creation, then
 /// [`Frame::prepare_entities`] and [`Frame::prepare_light_arms`]), by label, with its wall
 /// time in ms, in build order: a reading of the driver's compile times. A pipeline built
@@ -180,13 +253,7 @@ pub fn pipeline_build_times(frame: &Frame) -> Vec<(&'static str, f64)> {
     frame.pipes.build_times()
 }
 
-/// The exposure's highlight state the exposure pass writes (16 bytes, `COPY_SRC`:
-/// [`crate::exposure::ExposureHighlight::from_bytes`] reads a copy), for tests and tools.
-pub fn exposure_highlight(frame: &Frame) -> &wgpu::Buffer {
-    frame.exposure.highlight()
-}
-
-/// The exposure state buffer the exposure pass writes (32 bytes, `COPY_SRC`:
+/// The exposure state buffer the exposure pass writes (28 bytes, `COPY_SRC`:
 /// [`crate::exposure::ExposureState::from_bytes`] reads a copy), for tests and tools.
 pub fn exposure_state(frame: &Frame) -> &wgpu::Buffer {
     frame.exposure.state()
@@ -236,7 +303,7 @@ pub fn set_aerial_brute_force(frame: &mut Frame, on: bool) {
 /// `E_sky` (ADR-0070): six `vec4<f32>`, the sky's cosine-weighted irradiance about each
 /// axis in face order (2 k toward -k, 2 k + 1 toward +k) in xyz, written by the last encode
 /// with a sky set; zero before the first. `+z`'s w is the key light's irradiance on a
-/// horizontal face at the base altitude, in luminance (the exposure's anchored ceiling).
+/// horizontal face at the base altitude, in luminance (the exposure's pivot).
 pub fn sky_irradiance(frame: &Frame) -> &wgpu::Buffer {
     &frame.sky.irradiance
 }
@@ -268,7 +335,7 @@ pub fn probe_dispatches(frame: &Frame) -> u32 {
 }
 
 /// Probe rays the last encode dispatched (update-list entries times
-/// [`Lighting::probe_rays`]); 0 with the channel or the lamp off, or the update off.
+/// [`Lighting::PROBE_RAYS`]); 0 with the channel or the lamp off, or the update off.
 pub fn traced_probe_rays(frame: &Frame) -> u64 {
     frame
         .probe

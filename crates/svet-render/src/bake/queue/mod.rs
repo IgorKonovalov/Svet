@@ -20,8 +20,9 @@ mod stats;
 mod step;
 mod tiers;
 
-pub(crate) use self::books::{Books, SnapshotReach};
+pub(crate) use self::books::Books;
 pub(crate) use self::box_signal::{BoxSender, BoxSignal};
+pub(crate) use self::keys::key_turned;
 pub use self::message::ResidentFn;
 pub(crate) use self::message::{Arrival, FrameMessage, Inbox, StepSettings};
 pub use self::open::in_view_census;
@@ -30,8 +31,7 @@ pub use self::reads::QueueRead;
 pub(crate) use self::reads::Source as ReadSource;
 pub use self::shadow::LightNotesProbe;
 pub(crate) use self::shadow::{LightNote, Shadow, notes};
-pub(crate) use self::stats::{AUDIT_CLASS1, AUDIT_FULL, AUDIT_PARTIAL, AUDIT_PROVISIONAL};
-pub use self::stats::{AuditDiffer, RuleAudit, RuleHashes};
+pub use self::stats::RuleHashes;
 pub use self::stats::{
     BakeRoundTrip, Band, Bands, CycleLine, DigTrace, DigTraceJob, InViewWaiting, LANDED_BARE,
     LANDED_FALLBACK, LANDED_REFADED, LANDED_UNFADED, LANDING_DIRECTIONS, LANDING_KEY,
@@ -111,21 +111,6 @@ pub(super) struct Pushed {
     pub(super) full_blank: bool,
 }
 
-/// A block fading from what it showed to its target over `frames` ([`FADE`], or [`DIG_FADE`]
-/// for a dig job's), paced by the frame number (`fade_clock`): `start` is the frame its block
-/// was placed in, `frame` the frames of it the pool last showed.
-pub(super) struct Fade {
-    pub(super) first: u64,
-    pub(super) from: Vec<u32>,
-    pub(super) start: u64,
-    pub(super) frame: u32,
-    pub(super) frames: u32,
-    /// The sky visibilities ride this fade ([`BakeQueue::landing_fade`] as it started).
-    pub(super) vis: bool,
-    /// A dig job's landing (`refade` of a dug block): ring 2 of its chunk waits it out.
-    pub(super) dig: bool,
-}
-
 /// A chunk's dig bricks (slots), and whether one of them is in ring 1, and those that are
 /// (`ring1`: the bricks a box dilated by one voxel touches, re-baked by a job of their own
 /// ahead of the rest). `whole`: a chunk the edit's box touched that held no block (a stamp
@@ -148,11 +133,8 @@ pub struct QueueView {
     /// Which chunks are resident full (a streamed world), owned; `None` for a bounded world,
     /// whose mirror holds every chunk it has and whose absent chunks are empty.
     pub resident: Option<ResidentFn>,
-    /// Samples this step draws at most; `None` sizes it by [`BakeQueue::budget`].
+    /// Samples this step draws at most; `None` sizes it by [`BakeQueue::slice`].
     pub samples: Option<u64>,
-    /// The last frame's interval in seconds, which a per-second budget sizes the slice by
-    /// ([`Budget::slice_ms`]); 0 when unknown (the first step), which gives its floor.
-    pub interval_s: f64,
     /// Chunks from the focus the light-sample ranges are held out to; `None` the window's far
     /// corner plus the light radius.
     pub hold: Option<i32>,
@@ -191,7 +173,6 @@ impl QueueView {
             forward: camera.basis().0.to_array(),
             resident: None,
             samples: None,
-            interval_s: 0.0,
             hold: None,
             half_angle: view_half_angle(camera.vfov, aspect),
             frustum: Some(view_half_angles(camera.vfov, aspect)),
@@ -225,7 +206,7 @@ impl QueueView {
 /// bricks within `DIG_REACH` voxels of it ([`dig_ring`]) re-bake at the brick level ahead of
 /// every other job, the chunks holding a brick the box dilated by one voxel touches first (ring
 /// 1), the rest by distance (ring 2); each chunk is listed again and keeps every other brick's
-/// record. While a dig's bricks wait the slice grows by [`BakeQueue::edit_ms`]. A chunk with no
+/// record. While a dig's bricks wait the slice grows by its dig extra ([`Slice::dig_extra_ms`]). A chunk with no
 /// block is left to its first pass. When a touched brick held light before the edit, every chunk
 /// with a block within the light radius of the box re-bakes whole (ring 3), after the first
 /// passes and with the refinements, fading. A chunk re-dug while its dig job runs throws the
@@ -233,12 +214,10 @@ impl QueueView {
 pub struct BakeQueue {
     /// The bake's settings.
     pub settings: BakeSettings,
-    /// The bake budget: the slice a frame, or milliseconds a second sized by the view's
-    /// interval ([`QueueView::interval_s`]).
-    pub budget: Budget,
-    /// The slice's two values (ADR-0080 rule 3): the drain value while a chunk of
-    /// `BakeQueue::view_waiting` waits, the line's once none does; `None` is the budget alone.
-    pub drain: Option<Drain>,
+    /// The slice a frame ([`Slice`], ADR-0080 rule 3): its waiting value while a chunk of
+    /// `BakeQueue::view_waiting` waits, its landed value once none does, and its dig extra
+    /// while a dig's bricks wait.
+    pub slice: Slice,
     /// The chunks in the view cone or the near shell with no block or one below its band's
     /// count, candidates or in a job, as [`BakeQueue::refresh_waiting`] last read them; each
     /// removed as its record lands at its band's count, or as it leaves the mirror or turns
@@ -260,14 +239,8 @@ pub struct BakeQueue {
     /// and a chunk refines as class 1. A change of
     /// [`crate::settings::QueueSettings::near`] sets it to `Some(near)`.
     pub full_first: Option<i32>,
-    /// Milliseconds a frame the slice grows by while a dig's bricks wait.
-    pub edit_ms: f64,
     /// Whether a dig that touched lit bricks re-bakes the chunks within the light radius (ring 3).
     pub reach_ring: bool,
-    /// The ring-1 stretch, 1.0 to 2.0: a submit whose ring-1 dig jobs have more samples left
-    /// than its priced cap and at most this many times it plans them whole, at that count
-    /// (Plan 0099 Phase 2e). 1.0 is the priced cap alone; `DEFAULT_RING1_STRETCH` by default.
-    pub ring1_stretch: f64,
     /// Whether the bake thread's books carry the queue's [`DigTrace`] after each step, for a
     /// reading's dig timeline ([`QueueRead::dig_trace`]); off by default. Lockstep reads the
     /// queue itself.
@@ -310,7 +283,8 @@ pub struct BakeQueue {
     pub(super) prepared: std::collections::HashMap<[i32; 3], Arc<PreparedMasks>>,
     pub(super) prepared_bytes: usize,
     /// The newest message's frame the books have read ([`FrameMessage::frame`]): a job's stamp,
-    /// an edit's stale mark, the fades' clock and a write list's name.
+    /// an edit's stale mark, the clock of the fade counts ([`fade_clock::FadeLinks`]) and a write
+    /// list's name.
     pub(super) frame: u64,
     /// The camera's chunk at the last step.
     pub(super) eye: [i32; 3],
@@ -329,7 +303,8 @@ pub struct BakeQueue {
     pub(super) stale: std::collections::HashMap<[i32; 3], u64>,
     /// Candidates not ready at a check, the step that checked them and what refused them.
     pub(super) blocked: BlockedMarks,
-    pub(super) fades: BTreeMap<[i32; 3], Fade>,
+    /// The fades running by chunk, for the counts of [`QueueStats::fade_links`].
+    pub(super) fade_links: fade_clock::FadeLinks,
     pub(super) steps: u64,
     /// The step before which no candidate is sorted: set when none was ready.
     pub(super) quiet_until: u64,
@@ -341,8 +316,6 @@ pub struct BakeQueue {
     pub(super) mirror_seen: (Option<ChunkExtent>, usize),
     /// [`face_classes`] of the world's table, and each row's translucency it was made from.
     pub(super) classes: Option<(Vec<bool>, Arc<Vec<u8>>)>,
-    /// The block a fade shows this step, kept between steps.
-    pub(super) fade_scratch: Vec<u32>,
     /// Chunks that entered the view cone or the near shell with no full block: the step they
     /// entered at, and whether a block has landed since. It can hold most of the mirror's full
     /// chunks, so it is pruned to the chunks the mirror holds full at each census, not at every
@@ -365,19 +338,6 @@ pub struct BakeQueue {
     /// A reading: counts the GPU jobs opened for chunks the rule would answer at that opening
     /// ([`QueueStats::rule_missed`]); off by default, the step unchanged.
     pub rule_reading: bool,
-    /// The opening's checked candidates the reading counts if their job opens: the exclusion
-    /// that kept the rule from each, and whether it lies in the view cone or the near shell.
-    pub(super) rule_missed_checked: ChunkMap<(usize, bool)>,
-    /// A reading that implies [`BakeQueue::rule_reading`]: the rule writes no record, and every
-    /// candidate it holds for at the opening, whatever the exclusions, takes a job whose placed
-    /// block is compared with the rule's zero record ([`QueueStats::rule_audit`]). Off by
-    /// default.
-    pub rule_audit: bool,
-    /// The opening's checked candidates the audit compares if their job opens: the case.
-    pub(super) audit_checked: ChunkMap<usize>,
-    /// The audited jobs open: each chunk's case and its listed faces, for the zero record its
-    /// placed block is compared with.
-    pub(super) audit_jobs: ChunkMap<(usize, ChunkFaces)>,
     /// Whether a read of the drain's set found it not empty since the queue started (the
     /// in-view landing is the first empty set after it, [`RuleMissed::landed_at`]).
     pub(super) waiting_armed: bool,
@@ -401,7 +361,7 @@ pub struct BakeQueue {
     pub(in crate::bake) fill: lister::Fill,
     /// The submits the bake thread's steps hold unread at most ([`BakeQueue::in_flight_bound`]).
     pub(in crate::bake) thread_depth: usize,
-    /// The table slots the bake thread's steps open jobs into ([`BakeQueue::set_thread_slots`]).
+    /// The table slots the bake thread's steps open jobs into ([`THREAD_SLOTS`]).
     pub(in crate::bake) thread_slots: usize,
     /// The listing pool's threads at its start ([`BakeQueue::set_lister_threads`]).
     pub(in crate::bake) lister_threads: usize,
@@ -448,20 +408,13 @@ pub struct BakeQueue {
     /// its key visibilities alone once the key light has turned past it and its disc's radius
     /// from the light they were baked under (`BakeQueue::mark_keys`).
     pub key_step: f32,
-    /// [`crate::settings::Lighting::landing_fade`], set by the frame each step: a landing block's sky
-    /// visibilities fade with its direction values (`fade_mix`).
-    pub landing_fade: bool,
-    /// `crate::settings::DigHold::On`, set by the frame each step: a dig's touched bricks take held
+    /// Set by the frame each step, always on: a dig's touched bricks take held
     /// records at the edit (`bake::held`), whose visibilities fade to the job's at its landing.
     pub dig_store_hold: bool,
-    /// [`crate::settings::Lighting::dig_estimate`], set by the frame each step: the held records'
-    /// estimate (`bake::held`).
-    pub dig_estimate: crate::settings::DigEstimate,
-    /// [`crate::settings::Lighting::source_fade`] and the frame, set by the frame each step: `None` off
-    /// (every block's [`LANDED_AT`] word 0); else the word a chunk's first block writes there,
-    /// the frame plus one, or 0 for a block placed before the first frame (the pre-roll). A
-    /// later landing of the chunk keeps its block's word.
-    pub landed_word: Option<u32>,
+    /// The shader's frame of the step's message ([`StepSettings::shader_frame`]).
+    pub(super) shader_frame: u32,
+    /// The fades the light pass runs.
+    pub(in crate::bake) shader_fades: fade_clock::ShaderFades,
     /// The key-only re-bakes waiting and in a job.
     pub(super) keys: keys::KeyJobs,
     /// Whether a candidate the rule answers (`rule::buried`, no exposed emitter within the
@@ -654,12 +607,11 @@ pub(super) fn held_by_streamer(
 }
 
 impl BakeQueue {
-    /// A queue whose budget is `slice_ms` a frame ([`Budget::PerFrame`]).
-    pub fn new(settings: BakeSettings, slice_ms: f64) -> Self {
+    /// A queue whose slice is `slice`.
+    pub fn new(settings: BakeSettings, slice: Slice) -> Self {
         Self {
             settings,
-            budget: Budget::PerFrame { ms: slice_ms },
-            drain: None,
+            slice,
             view_waiting: Default::default(),
             waiting_view: None,
             waiting_at: None,
@@ -667,9 +619,7 @@ impl BakeQueue {
             coarse_samples: DEFAULT_COARSE_SAMPLES,
             near: DEFAULT_NEAR,
             full_first: Some(DEFAULT_NEAR),
-            edit_ms: DEFAULT_BAKE_EDIT_MS,
             reach_ring: true,
-            ring1_stretch: DEFAULT_RING1_STRETCH,
             trace_digs: false,
             order: QueueOrder::default(),
             withdraw: true,
@@ -694,13 +644,12 @@ impl BakeQueue {
             faceless: Default::default(),
             stale: Default::default(),
             blocked: Default::default(),
-            fades: BTreeMap::new(),
+            fade_links: Default::default(),
             steps: 0,
             quiet_until: 0,
             counted_idle: false,
             mirror_seen: (None, 0),
             classes: None,
-            fade_scratch: Vec::new(),
             entered: Default::default(),
             ages_first: Vec::new(),
             ages_full: Vec::new(),
@@ -709,10 +658,6 @@ impl BakeQueue {
             census_due: true,
             census_every_opening: false,
             rule_reading: false,
-            rule_missed_checked: Default::default(),
-            rule_audit: false,
-            audit_checked: Default::default(),
-            audit_jobs: Default::default(),
             waiting_armed: false,
             stats: QueueStats {
                 ns_per_sample: 20.0,
@@ -741,12 +686,11 @@ impl BakeQueue {
             columns_final: Default::default(),
             column_wait: false,
             key_step: crate::frame::DEFAULT_KEY_STEP,
-            landing_fade: false,
             dig_store_hold: true,
-            dig_estimate: crate::settings::DigEstimate::default(),
             trace_held: false,
             held_trace: Vec::new(),
-            landed_word: None,
+            shader_frame: 0,
+            shader_fades: Default::default(),
             keys: Default::default(),
             far_normal: [0.0; 2],
             zero_rule: true,

@@ -29,10 +29,7 @@ use support::rigs::tone_bytes;
 use support::{SyncNow, cave_table};
 use svet_render::{
     BakeSettings, Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
-    exposure::Exposure,
-    internals::UNIT_BYTES,
-    settings::{Lighting, LightingResolution},
-    wgpu,
+    exposure::Exposure, internals::UNIT_BYTES, settings::Lighting, wgpu,
 };
 use svet_world::{ChunkExtent, EditOp, FIXED_ONE, Fixed3, Mode, World};
 
@@ -306,7 +303,7 @@ struct ReadRig {
 fn read_rig(scene: Scene, eye: [f32; 3], adapter: &str) -> ReadRig {
     let (writer, _) = scene_world(scene).into_writer();
     let world = std::sync::Arc::clone(writer.world());
-    let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * UNIT_BYTES;
     let (device, queue, adapter) = adapter_device(adapter, "--adapter ", pool).expect("a device");
     let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
@@ -419,12 +416,12 @@ fn reference_world(scene: Scene) -> World {
     }
 }
 
-/// A rig on the RTX over `view`'s world at `size`, native and full-resolution lighting, no jitter,
+/// A rig on the RTX over `view`'s world at `size`, native, no jitter,
 /// lamp off, exposure 8, an empty store: the rig and the piece.
 fn view_rig(view: &ReadView, size: [u32; 2], adapter: &str) -> (ReadRig, ChunkExtent) {
     let (writer, _) = reference_world(view.scene).into_writer();
     let world = std::sync::Arc::clone(writer.world());
-    let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * UNIT_BYTES;
     let (device, queue, adapter) = adapter_device(adapter, "--adapter ", pool).expect("a device");
     let cfg = GpuWorldConfig {
         budget_bytes: 512 << 20,
@@ -439,7 +436,6 @@ fn view_rig(view: &ReadView, size: [u32; 2], adapter: &str) -> (ReadRig, ChunkEx
             .expect("the mirror fits the adapter");
     }
     let mut frame = Frame::new(&device, &queue, size[0], size[1]);
-    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(reference_lighting(false));
     frame.set_dt(1.0 / 60.0);
     let piece = piece_of(world.extent(), center_eye, radius);
@@ -766,7 +762,6 @@ fn queue_dig_readings(args: &Args) {
     let size = [192, 108];
     let mut rig = read_rig(Scene::Level, eye, &args.adapter);
     rig.frame = Frame::new(&rig.device, &rig.queue, size[0], size[1]);
-    rig.frame.set_resolution(LightingResolution::Full);
     rig.frame.set_lighting(Lighting {
         lamp: false,
         lamp_bounce: false,
@@ -1259,7 +1254,7 @@ fn rest_readings(args: &Args) {
 /// The per-pass table (Plan 0065 Phase 1): at each view of `--views` (default vein and
 /// hall), the brick store (`brick_bake`), FSR 2 at 1.5 to `NATIVE` (internal 1687 x 919),
 /// sharpness 0.5, the far normal at `--far-normal` (`lo,hi`, default the fly-through's
-/// `2,6`). Per arm (lighting tier half and full, lamp off and on, at rest and walking), 128
+/// `2,6`). Per arm (lamp off and on, at rest and walking), 128
 /// still frames from no history, then 120 timed frames: still, or walking (the eye moves at 14
 /// voxels a second, 60 frames out and 60 back, its view held: at the vein back along the
 /// steady flight that ends there, at the hall along the level heading). Each pass's
@@ -1313,31 +1308,29 @@ fn pass_readings(args: &Args) {
             }
         };
         let light = LightSettings::default();
-        for tier in [LightingResolution::Half, LightingResolution::Full] {
-            rig.frame.set_resolution(tier);
-            for lamp in [false, true] {
-                rig.frame.set_lighting(reference_lighting(lamp));
-                for walking in [false, true] {
-                    rig.frame.reset_history();
-                    for _ in 0..128 {
-                        rig.frame.render_once(&rig.gpu, &still, &light);
+        for lamp in [false, true] {
+            rig.frame.set_lighting(reference_lighting(lamp));
+            for walking in [false, true] {
+                rig.frame.reset_history();
+                for _ in 0..128 {
+                    rig.frame.render_once(&rig.gpu, &still, &light);
+                }
+                let mut sum = vec![0.0; svet_render::FRAME_PASSES.len()];
+                for f in 0..FRAMES {
+                    let c = if walking { walk(f) } else { still };
+                    for (s, ms) in sum.iter_mut().zip(timed_step(&mut rig, &timer, &c)) {
+                        *s += ms;
                     }
-                    let mut sum = vec![0.0; svet_render::FRAME_PASSES.len()];
-                    for f in 0..FRAMES {
-                        let c = if walking { walk(f) } else { still };
-                        for (s, ms) in sum.iter_mut().zip(timed_step(&mut rig, &timer, &c)) {
-                            *s += ms;
-                        }
-                    }
-                    let total: f64 = sum.iter().sum::<f64>() / FRAMES as f64;
-                    let passes: Vec<String> = svet_render::FRAME_PASSES
-                        .iter()
-                        .zip(&sum)
-                        .filter(|(_, ms)| **ms > 0.0)
-                        .map(|(n, ms)| format!("{n} {:.3}", ms / FRAMES as f64))
-                        .collect();
-                    log.line(&format!(
-                        "passes {} adapter {} {}x{} to {}x{} fsr2 at 1.5, far normal {}..{}, tier {}, lamp {}, {}: total {total:.3} ms, {}",
+                }
+                let total: f64 = sum.iter().sum::<f64>() / FRAMES as f64;
+                let passes: Vec<String> = svet_render::FRAME_PASSES
+                    .iter()
+                    .zip(&sum)
+                    .filter(|(_, ms)| **ms > 0.0)
+                    .map(|(n, ms)| format!("{n} {:.3}", ms / FRAMES as f64))
+                    .collect();
+                log.line(&format!(
+                        "passes {} adapter {} {}x{} to {}x{} fsr2 at 1.5, far normal {}..{}, lamp {}, {}: total {total:.3} ms, {}",
                         view.name,
                         rig.adapter,
                         internal[0],
@@ -1346,12 +1339,10 @@ fn pass_readings(args: &Args) {
                         NATIVE[1],
                         far[0],
                         far[1],
-                        tier.name(),
                         if lamp { "on" } else { "off" },
                         if walking { "walking" } else { "at rest" },
                         passes.join(", ")
                     ));
-                }
             }
         }
     }
@@ -1363,8 +1354,8 @@ fn pass_readings(args: &Args) {
 /// 1 % (the CPU's `by_normal` over the bake's records), with it off its face's value within
 /// 1 % and both directions occur; done-when 2: `t <= 64` reads the same with the read on and
 /// off under `face`, the frame is bit-identical with the far normal off, and under
-/// `gradient27` and `trilinear8` every stored part is finite; done-when 2b: with the far
-/// normal off the face weights leave the frame bit-identical at half and full resolution.
+/// `gradient27` every stored part is finite; done-when 2b: with the far
+/// normal off the face weights leave the frame bit-identical.
 /// Counts and failures go to `live/bake-count/staircase.txt`.
 fn staircase_read(args: &Args) {
     let mut log = Log::open("staircase.txt");
@@ -1403,20 +1394,18 @@ fn staircase_read(args: &Args) {
     }
 }
 
-/// `arm` of the staircase reading: (store read, far normal, look, weights, resolution).
+/// `arm` of the staircase reading: (store read, far normal, look, weights).
 fn arm(
     read: svet_render::settings::StoreRead,
     far_normal: [f32; 2],
     mode: svet_render::settings::NormalMode,
     weights: svet_render::settings::LightWeights,
-    resolution: LightingResolution,
 ) -> StairArm {
     StairArm {
         read,
         weights,
         far_normal,
         mode,
-        resolution,
     }
 }
 
@@ -1426,7 +1415,6 @@ fn stair_mix(log: &mut Log, rig: &mut Rig, camera: &Camera, size: [u32; 2], line
     use svet_render::settings::{LightWeights, NormalMode, StoreRead};
     let cells = rig.cells();
     let eye = camera.position.to_array();
-    let full = LightingResolution::Full;
     let off = rig_frame(
         rig,
         camera,
@@ -1435,7 +1423,6 @@ fn stair_mix(log: &mut Log, rig: &mut Rig, camera: &Camera, size: [u32; 2], line
             [1.0, 2.0],
             NormalMode::Face,
             LightWeights::Normal,
-            full,
         ),
     );
     let on = rig_frame(
@@ -1446,7 +1433,6 @@ fn stair_mix(log: &mut Log, rig: &mut Rig, camera: &Camera, size: [u32; 2], line
             [1.0, 2.0],
             NormalMode::Face,
             LightWeights::Normal,
-            full,
         ),
     );
     let (mut checked, mut bad_on, mut bad_off) = (0, 0, 0);
@@ -1528,7 +1514,6 @@ fn stair_mix(log: &mut Log, rig: &mut Rig, camera: &Camera, size: [u32; 2], line
 /// looks' stored parts, and the face weights against the normal's.
 fn stair_near(log: &mut Log, rig: &mut Rig, [camera, near_camera]: [&Camera; 2], size: [u32; 2]) {
     use svet_render::settings::{LightWeights, NormalMode, StoreRead};
-    let full = LightingResolution::Full;
     let off = rig_frame(
         rig,
         near_camera,
@@ -1537,7 +1522,6 @@ fn stair_near(log: &mut Log, rig: &mut Rig, [camera, near_camera]: [&Camera; 2],
             [1.0, 2.0],
             NormalMode::Face,
             LightWeights::Normal,
-            full,
         ),
     );
     let on = rig_frame(
@@ -1548,7 +1532,6 @@ fn stair_near(log: &mut Log, rig: &mut Rig, [camera, near_camera]: [&Camera; 2],
             [1.0, 2.0],
             NormalMode::Face,
             LightWeights::Normal,
-            full,
         ),
     );
     let near_diff = (0..on.pos.len())
@@ -1565,7 +1548,6 @@ fn stair_near(log: &mut Log, rig: &mut Rig, [camera, near_camera]: [&Camera; 2],
             [0.0, 0.0],
             NormalMode::Face,
             LightWeights::Normal,
-            full,
         ),
     );
     let none_on = rig_frame(
@@ -1576,7 +1558,6 @@ fn stair_near(log: &mut Log, rig: &mut Rig, [camera, near_camera]: [&Camera; 2],
             [0.0, 0.0],
             NormalMode::Face,
             LightWeights::Normal,
-            full,
         ),
     );
     log.line(&format!(
@@ -1586,17 +1567,12 @@ fn stair_near(log: &mut Log, rig: &mut Rig, [camera, near_camera]: [&Camera; 2],
         none_on.display.iter().zip(&none_off.display).filter(|(a, b)| a != b).count(),
         none_on.accum.iter().zip(&none_off.accum).filter(|(a, b)| a != b).count(),
     ));
-    for mode in [NormalMode::Gradient27, NormalMode::Trilinear8] {
+    {
+        let mode = NormalMode::Gradient27;
         let f = rig_frame(
             rig,
             camera,
-            arm(
-                StoreRead::Normal,
-                [1.0, 2.0],
-                mode,
-                LightWeights::Normal,
-                full,
-            ),
+            arm(StoreRead::Normal, [1.0, 2.0], mode, LightWeights::Normal),
         );
         let nonfinite = f
             .accum
@@ -1606,13 +1582,7 @@ fn stair_near(log: &mut Log, rig: &mut Rig, [camera, near_camera]: [&Camera; 2],
         let face_off = rig_frame(
             rig,
             camera,
-            arm(
-                StoreRead::Face,
-                [1.0, 2.0],
-                mode,
-                LightWeights::Normal,
-                full,
-            ),
+            arm(StoreRead::Face, [1.0, 2.0], mode, LightWeights::Normal),
         );
         let moved = f
             .accum
@@ -1626,36 +1596,32 @@ fn stair_near(log: &mut Log, rig: &mut Rig, [camera, near_camera]: [&Camera; 2],
         ));
     }
     // Done-when 2b.
-    for resolution in [LightingResolution::Half, LightingResolution::Full] {
-        let a = rig_frame(
-            rig,
-            camera,
-            arm(
-                StoreRead::Face,
-                [0.0, 0.0],
-                NormalMode::Face,
-                LightWeights::Normal,
-                resolution,
-            ),
-        );
-        let b = rig_frame(
-            rig,
-            camera,
-            arm(
-                StoreRead::Face,
-                [0.0, 0.0],
-                NormalMode::Face,
-                LightWeights::Face,
-                resolution,
-            ),
-        );
-        log.line(&format!(
-            "{}x{}: done-when 2b, {resolution:?}: face weights against normal, far normal off: display differs in {} bytes",
+    let a = rig_frame(
+        rig,
+        camera,
+        arm(
+            StoreRead::Face,
+            [0.0, 0.0],
+            NormalMode::Face,
+            LightWeights::Normal,
+        ),
+    );
+    let b = rig_frame(
+        rig,
+        camera,
+        arm(
+            StoreRead::Face,
+            [0.0, 0.0],
+            NormalMode::Face,
+            LightWeights::Face,
+        ),
+    );
+    log.line(&format!(
+            "{}x{}: done-when 2b: face weights against normal, far normal off: display differs in {} bytes",
             size[0],
             size[1],
             a.display.iter().zip(&b.display).filter(|(x, y)| x != y).count()
         ));
-    }
 }
 
 fn rig_frame(rig: &mut Rig, camera: &Camera, arm: StairArm) -> StairFrame {

@@ -12,11 +12,12 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The twelve before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 26] = [
+pub const FRAME_PASSES: [&str; 27] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
     "sky irradiance",
+    "far raster",
     "hit",
     "sky aerial",
     "gradient",
@@ -95,18 +96,12 @@ struct Uniforms<'a> {
     bouncing: Vec<[f32; 3]>,
 }
 
-/// The encode's bind groups, and the walk the hit pass takes: the field surface, the split
-/// walk and its list.
+/// The encode's bind groups.
 struct Binds<'a> {
     world_bind: wgpu::BindGroup,
     /// The mirror's voxel edge in metres ([`GpuWorld::voxel_size`]).
     voxel_size: f32,
-    field: bool,
-    split: bool,
-    split_list: &'a wgpu::Buffer,
     hit_bind: wgpu::BindGroup,
-    half: bool,
-    downsample_bind: wgpu::BindGroup,
     light_bind: wgpu::BindGroup,
     temporal_bind: wgpu::BindGroup,
     filtering: bool,
@@ -178,16 +173,17 @@ impl Frame {
         self.state.styles.iter().any(|&w| w & SHADOW_ABSORB != 0)
     }
 
-    /// The hit pass's pipeline `which`, in the steps view (`count`) its counting variant, and
-    /// while no entity part is drawn the one whose `ENTITIES` is false.
-    pub(super) fn hit_pipeline(&self, which: HitPipe, count: bool) -> &wgpu::ComputePipeline {
+    /// The hit pass's pipeline, in the steps view (`count`) its counting variant, while no
+    /// entity part is drawn the one whose `ENTITIES` is false, and with `walk` the one whose
+    /// `FAR_WALK` is true.
+    pub(super) fn hit_pipeline(&self, count: bool, walk: bool) -> &wgpu::ComputePipeline {
         let device = &self.device;
         self.pipes.hit.get(
             device,
             &self.pipes.world_layout,
-            which,
             count,
             self.entities.parts_drawn() > 0,
+            walk,
         )
     }
 
@@ -236,8 +232,7 @@ impl Frame {
             .map(Fsr2::settings);
         let jitter = if let Some(f) = self.up.fsr.as_ref().filter(|f| !f.bypassed()) {
             // FSR's sample of pixel p lies at p + 0.5 - offset (`fsr2::jitter_offset`).
-            let [w, _] = self.internal_size();
-            let [x, y] = jitter_at(self.state.frame, f.settings().phases(w, self.output[0]));
+            let [x, y] = jitter_at(self.state.frame, f.settings().phases());
             [-x, -y]
         } else {
             [0.0; 2]
@@ -251,11 +246,11 @@ impl Frame {
             view_count: views.len() as u32,
             translucent_layers: self.state.look.translucent_layers,
             window_min: e.min.0,
-            face_mix: self.state.look.tuning.face_mix,
+            _pad_face: 0.0,
             far_normal: self.state.look.far_normal,
             sky_bounce: self.state.lighting.sky_bounce.clamp(0.0, 1.0),
-            key_cap: self.state.lighting.key_cap.max(0.0),
-            lighting2: self.state.lighting.flags2(),
+            _pad_key: 0.0,
+            lighting2: self.state.lighting.flags2() | self.state.hooks.bits2(),
             window_size: e.size(),
             lamp: Light::headlamp(camera, light),
             lamp_pose: [light.offset_right, light.offset_down, light.turn],
@@ -305,14 +300,6 @@ impl Frame {
             light_table_base: world.light_table_base(),
             candidates: self.state.lighting.candidates,
             frame: self.state.frame,
-            light_size: self.targets.light_size(),
-            light_scale: self.targets.scale,
-            light_offset: if self.targets.scale > 1 {
-                let [x, y] = HALF_OFFSET;
-                x | y << 8
-            } else {
-                0
-            },
             ..Params::default()
         }
     }
@@ -356,8 +343,26 @@ impl Frame {
         {
             slot.store(v, std::sync::atomic::Ordering::Relaxed);
         }
+        self.encode_far_sun(encoder, world, uni.p.views[0].origin);
+        // The hit pass's far walk while a sun cell of a placed layer is never computed, read
+        // after the sun term's step.
+        let walk = world.sun_terms().any_never_computed();
+        self.state
+            .hit_walk
+            .store(walk, std::sync::atomic::Ordering::Relaxed);
         let binds = self.bind_groups(encoder, world);
-        self.record(encoder, &uni, &binds, timer);
+        let size = [self.targets.width, self.targets.height];
+        self.far.write(&self.queue, world, &uni.p.views[0], size);
+        let raster = FRAME_PASSES.iter().position(|&n| n == "far raster");
+        self.far.encode(
+            &self.device,
+            encoder,
+            world,
+            &uni.p.views[0],
+            self.state.look.view == ViewMode::Steps,
+            timer.zip(raster).map(|(t, i)| t.render_writes_at(i as u32)),
+        );
+        self.record(encoder, &uni, &binds, timer, walk);
     }
 
     /// The encode's uniform stage: the frame's parameters with the history's fields (with
@@ -366,6 +371,11 @@ impl Frame {
     fn write_uniforms(&self, world: &GpuWorld, params: &Params, keep: Keep) -> Uniforms<'_> {
         let queue = &self.queue;
         let mut p = *params;
+        p.far_seam = self.far.seam_words(world);
+        p.far_key = match self.sky.sky.as_ref().and_then(crate::sky::Sky::key_light) {
+            Some((_, b)) => [b.direction[0], b.direction[1], b.direction[2], 1.0],
+            None => [0.0; 4],
+        };
         let now = self
             .state
             .lights
@@ -392,7 +402,6 @@ impl Frame {
         let mut moves = Vec::new();
         let mut boxes: Vec<[[i32; 3]; 2]> = Vec::new();
         let mut edits: EditsUniform = bytemuck::Zeroable::zeroed();
-        let mut old_list = now;
         if keep == Keep::History {
             let mut h = self
                 .state
@@ -400,20 +409,21 @@ impl Frame {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             p.prev_views = h.prev_views;
-            p.prev_light_offset = h.prev_offset;
-            h.last_offset = params.light_offset;
             let valid = h.valid && !h.overflow;
             p.history = self.state.lighting.light_history_bits(valid);
             // Bit 1: the upscaler's history holds this view's image.
             p.history |= u32::from(valid && !h.view_changed) << 1;
+            let views = &params.views[..(params.view_count as usize).min(MAX_VIEWS)];
+            p.history |= h.step_still(valid, views) << HISTORY_STILL_SHIFT;
             h.view_changed = false;
             for (i, [min, max]) in h.edits.iter().enumerate() {
                 edits.boxes[2 * i] = [min[0], min[1], min[2], 0];
                 edits.boxes[2 * i + 1] = [max[0], max[1], max[2], 0];
             }
             edits.count = h.edits.len() as u32;
-            // The held dig boxes after the kill boxes, and `Params::history` bits 5 and 7.
-            p.history |= self.hold_digs(&mut h, &mut edits) << 5;
+            // The held dig boxes after the kill boxes, and `Params::history` bit 5.
+            self.hold_digs(&mut h, &mut edits);
+            p.history |= 1 << 5;
             boxes = std::mem::take(&mut h.edits);
             h.overflow = false;
             h.last_views = params.views;
@@ -455,35 +465,20 @@ impl Frame {
                 light_window = true;
                 h.light_window -= 1;
             }
-            let back = CHANGE_FRAMES.clamp(1, LAMP_FRAMES);
-            old_list = h
-                .lists
-                .len()
-                .checked_sub(back)
-                .and_then(|i| h.lists.get(i))
-                .or(h.lists.front())
-                .copied()
-                .unwrap_or(now);
             // The bouncing lights that moved: their position or axis changed in their slot.
-            if h.lists.back().is_some() {
-                moves = super::lights::bounce_moves(&now, h.lists.back());
+            if h.last.is_some() {
+                moves = super::lights::bounce_moves(&now, h.last.as_ref());
             }
-            if h.lists.len() == LAMP_FRAMES {
-                h.lists.pop_front();
-            }
-            h.lists.push_back(now);
+            h.last = Some(now);
         } else {
             p.history = 0;
         }
-        // Bit 4: a landing's switch of source fades (temporal.wgsl `source_faded`), whatever
-        // the history.
-        p.history |= u32::from(self.state.lighting.source_fade) << 4;
         if now.count > 0 || self.sky.lights_direct(self.state.lighting.sky_rays) {
             p.lighting |= LIGHTING_DIRECT;
         }
         self.state.lights.write(
             queue,
-            LightsUniform::of(&now, &old_list, params.lighting & LIGHTING_LAMP != 0),
+            LightsUniform::of(&now, params.lighting & LIGHTING_LAMP != 0),
         );
         queue.write_buffer(&self.state.edits, 0, bytemuck::bytes_of(&edits));
         let table = light_table(world, p.views[0].origin, &self.state.light_near);
@@ -521,22 +516,18 @@ impl Frame {
         }
     }
 
-    /// The held dig boxes (`Lighting::dig_hold`): every edit box from its frame until the live
-    /// queue holds no dig (with none, its frame) and DIG_HOLD_FADE frames more, written into
-    /// `edits` after its kill boxes in the room left. Returns the hold's bits: 1 under
-    /// `DigHold::Rays` (the ring's hold); under `On` 5 (the ring's hold, and no box's pair: the
-    /// store holds the box's value); under `Off` none, and the boxes are dropped.
-    fn hold_digs(&self, h: &mut History, edits: &mut EditsUniform) -> u32 {
-        if self.state.lighting.dig_hold == DigHold::Off {
-            h.dig_held.clear();
-            h.dig_left = 0;
-            return 0;
-        }
+    /// The held dig boxes: every edit box from its frame until the live queue holds no dig
+    /// (with none, its frame) and DIG_HOLD_FADE frames more, written into `edits` after its
+    /// kill boxes in the room left. The store holds each box's value as a record
+    /// (`bake::held`); the boxes tell the shaders which faces are a dig's (`in_held_box`).
+    fn hold_digs(&self, h: &mut History, edits: &mut EditsUniform) {
         let digs = self
             .baked
             .queue
             .as_ref()
-            .is_some_and(|q| q.stats().digs > 0);
+            // A dig's block fading in the light pass counts until its list is applied: its
+            // fade starts at the apply (ADR-0108).
+            .is_some_and(|q| q.stats().digs > 0 || q.stats().digs_unapplied > 0);
         h.dig_left = if digs || !h.edits.is_empty() {
             DIG_HOLD_FADE
         } else {
@@ -552,61 +543,28 @@ impl Frame {
             edits.boxes[2 * (at + i) + 1] = [max[0], max[1], max[2], 0];
         }
         edits.held = h.dig_held.len().min(MAX_EDITS - at) as u32;
-        match self.state.lighting.dig_hold {
-            DigHold::On => 5,
-            _ => 1,
-        }
     }
 
     /// The encode's bind groups of the hit, light and temporal passes, of the filter and of
-    /// the output passes, with the walk the hit pass takes. Clears the store's counters.
+    /// the output passes. Clears the store's counters.
     fn bind_groups(&self, encoder: &mut wgpu::CommandEncoder, world: &GpuWorld) -> Binds<'_> {
         let device = &self.device;
         let t = &self.targets;
         let world_bind = self.world_bind(world);
-        // The cutaway and a mirror without band slots walk the voxels.
-        let field = self.state.look.normal_mode == NormalMode::Contour
-            && !self.state.look.cutaway
-            && world.field_surface();
-        // The split walk pays only where a brick walks as cubes: with no crisp row every band
-        // brick is a field brick. The cracks and steps views read the field walk's own leaks
-        // and counters, so they walk it unsplit.
-        let split = field
-            && self.state.field_split
-            && world.crisp_rows()
-            && !matches!(self.state.look.view, ViewMode::Cracks | ViewMode::Steps)
-            && u64::from(t.width) * u64::from(t.height)
-                <= u64::from(SPLIT_GROUP) * u64::from(MAX_WORKGROUPS);
-        // The hit pass binds the full list only in a frame that splits; the unsplit walk
-        // leaves the stub untouched.
-        let split_list = if split {
-            t.split_list(device)
-        } else {
-            &t.split_stub
-        };
         let (c, q) = (self.cur, self.cur ^ 1);
-        let hit_bind = self.binds.io(
+        let rec = &t.hit_info[c];
+        let hit_bind = self.binds.io_at(
             device,
             &self.pipes.hit.out_layout,
+            &[0, 1, 2, 5, 6, 7, 8],
             &[
                 Res::Tex(&t.hit_pos[c]),
-                Res::Tex(&t.hit_info[c]),
+                Res::Tex(rec),
                 Res::Tex(&t.layer),
-                Res::Buf(split_list),
-                Res::Buf(&t.split_args),
                 Res::Tex(&t.transmit),
                 Res::Buf(&self.baked.pool),
-            ],
-        );
-        let half = t.half_pos.is_some();
-        let downsample_bind = self.binds.io(
-            device,
-            self.pipes.layout(P_DOWNSAMPLE),
-            &[
-                Res::Tex(&t.hit_pos[c]),
-                Res::Tex(&t.hit_info[c]),
-                Res::Tex(t.lit_pos(c)),
-                Res::Tex(t.lit_info(c)),
+                Res::Tex(self.far.hit_inputs()[0]),
+                Res::Tex(self.far.hit_inputs()[1]),
             ],
         );
         // The store's counters: missing, brick reads, coarse reads.
@@ -615,8 +573,8 @@ impl Frame {
             device,
             self.pipes.layout(P_LIGHT),
             &[
-                Res::Tex(t.lit_pos(c)),
-                Res::Tex(t.lit_info(c)),
+                Res::Tex(&t.hit_pos[c]),
+                Res::Tex(&t.hit_info[c]),
                 Res::Tex(&t.irradiance),
                 Res::Tex(&t.direct),
                 Res::Buf(&self.baked.pool),
@@ -627,10 +585,10 @@ impl Frame {
             device,
             self.pipes.layout(P_TEMPORAL),
             &[
-                Res::Tex(t.lit_pos(c)),
-                Res::Tex(t.lit_info(c)),
-                Res::Tex(t.lit_pos(q)),
-                Res::Tex(t.lit_info(q)),
+                Res::Tex(&t.hit_pos[c]),
+                Res::Tex(&t.hit_info[c]),
+                Res::Tex(&t.hit_pos[q]),
+                Res::Tex(&t.hit_info[q]),
                 Res::Tex(&t.irradiance),
                 Res::Tex(&t.accum[q]),
                 Res::Tex(&t.moments[q]),
@@ -656,12 +614,7 @@ impl Frame {
         Binds {
             world_bind,
             voxel_size: world.voxel_size(),
-            field,
-            split,
-            split_list,
             hit_bind,
-            half,
-            downsample_bind,
             light_bind,
             temporal_bind,
             filtering,
@@ -679,6 +632,7 @@ impl Frame {
         uni: &Uniforms<'_>,
         binds: &Binds<'_>,
         timer: Option<&PassTimer>,
+        walk: bool,
     ) {
         let device = &self.device;
         let queue = &self.queue;
@@ -687,55 +641,14 @@ impl Frame {
         let mut p = uni.p;
         let world = &binds.world_bind;
         let full = [t.width.div_ceil(WORKGROUP), t.height.div_ceil(WORKGROUP)];
-        let lw = t.light_size().map(|n| n.div_ceil(WORKGROUP));
         let bloom_binds = self.bloom_frame();
         let fsr_binds = self.fsr_frame(encoder, &p, bloom_binds.is_some(), binds.voxel_size);
         let counting = self.state.look.view == ViewMode::Steps;
-        let hit_pipe = if binds.split {
-            p.flags |= FLAG_FIELD_SPLIT;
-            HitPipe::Plain
-        } else if binds.field {
-            HitPipe::Field
-        } else {
-            HitPipe::Plain
-        };
-        let hit_pipeline = self.hit_pipeline(hit_pipe, counting);
-        let resume_bind = binds.split.then(|| {
-            encoder.clear_buffer(&t.split_args, 0, None);
-            encoder.clear_buffer(binds.split_list, 0, Some(16));
-            self.binds.io(
-                device,
-                &self.pipes.hit.resume_layout,
-                &[
-                    Res::Tex(&t.hit_pos[c]),
-                    Res::Tex(&t.hit_info[c]),
-                    Res::Tex(&t.layer),
-                    Res::Buf(binds.split_list),
-                ],
-            )
-        });
-        let mut hit = Dispatches::one(frame_pass(world, hit_pipeline, &binds.hit_bind, 1, full));
-        if let Some(b) = &resume_bind {
-            hit.push(Dispatch {
-                indirect: Some((&t.split_args, 0)),
-                ..frame_pass(
-                    world,
-                    self.hit_pipeline(HitPipe::Resume, counting),
-                    b,
-                    1,
-                    [0, 0],
-                )
-            });
+        if self.far.on && self.far.levels_view {
+            p.flags |= FLAG_FAR_LEVELS;
         }
-        if binds.half {
-            hit.push(frame_pass(
-                world,
-                self.pipes.pipeline(device, P_DOWNSAMPLE),
-                &binds.downsample_bind,
-                3,
-                lw,
-            ));
-        }
+        let hit_pipeline = self.hit_pipeline(counting, walk);
+        let hit = Dispatches::one(frame_pass(world, hit_pipeline, &binds.hit_bind, 1, full));
         let [gradient, atrous] = self.filter_dispatches(binds, &p);
         p.lighting &= !LIGHTING_INDIRECT;
         let mut gather = Dispatches::default();
@@ -745,7 +658,7 @@ impl Frame {
             gather.push(Dispatch {
                 pipeline: self.pipes.pipeline(device, P_GATHER),
                 groups: [Some(world), None, Some(g), Some(b)],
-                workgroups: lw,
+                workgroups: full,
                 indirect: None,
             });
             if updates > 0 {
@@ -785,6 +698,7 @@ impl Frame {
         let passes = sky
             .into_iter()
             .chain([
+                Dispatches::default(),
                 hit,
                 aerial,
                 gradient,
@@ -793,14 +707,14 @@ impl Frame {
                     self.light_pipeline(),
                     &binds.light_bind,
                     2,
-                    lw,
+                    full,
                 )),
                 Dispatches::one(frame_pass(
                     world,
                     self.temporal_pipeline(),
                     &binds.temporal_bind,
                     2,
-                    lw,
+                    full,
                 )),
                 atrous,
                 probes,
@@ -843,9 +757,7 @@ impl Frame {
                         hit_pos: &t.hit_pos[c],
                         hit_info: &t.hit_info[c],
                         layer: &t.layer,
-                        emissive: &t.accum[c],
                         edits: &self.state.edits,
-                        lamp: &self.up.light_change,
                         output: &t.output,
                         blue_noise: &self.state.blue_noise,
                         cur: c,
@@ -874,7 +786,7 @@ impl Frame {
         let device = &self.device;
         let t = &self.targets;
         let world = &binds.world_bind;
-        let lw = t.light_size().map(|n| n.div_ceil(WORKGROUP));
+        let full = [t.width, t.height].map(|n| n.div_ceil(WORKGROUP));
         let strata = [t.strata.width(), t.strata.height()].map(|n| n.div_ceil(WORKGROUP));
         // The gradient pass runs in a shaded view for the gradient mode's lambda.
         let gradient_on = self.state.look.view.shades() && p.lighting & LIGHTING_GRADIENT != 0;
@@ -895,7 +807,7 @@ impl Frame {
                 self.pipes.pipeline(device, P_VARIANCE),
                 &binds.variance_bind,
                 2,
-                lw,
+                full,
             ));
             for b in &binds.atrous_binds {
                 atrous.push(frame_pass(
@@ -903,7 +815,7 @@ impl Frame {
                     self.pipes.pipeline(device, P_ATROUS),
                     b,
                     2,
-                    lw,
+                    full,
                 ));
             }
         }
@@ -936,6 +848,10 @@ impl Frame {
                 self.copy_tone_input(encoder);
             }
             if dispatches.is_empty() && timer.is_none() {
+                continue;
+            }
+            // The far raster pass wrote its own timestamps when it drew.
+            if FRAME_PASSES[i] == "far raster" && self.far.recorded() {
                 continue;
             }
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
@@ -1005,7 +921,7 @@ impl Frame {
                 let slices = if light_window {
                     crate::probes::WINDOW_SLICES
                 } else {
-                    self.state.lighting.slices()
+                    crate::probes::SLICES
                 };
                 let origin = volume.origin_for(p.views[0].origin);
                 let touched: Vec<[i32; 3]> = boxes
@@ -1038,7 +954,7 @@ impl Frame {
                 updates = list.len() as u32;
             }
             self.probe.traced_rays.store(
-                u64::from(updates) * u64::from(self.state.lighting.rays()),
+                u64::from(updates) * u64::from(crate::probes::RAYS_PER_PROBE),
                 std::sync::atomic::Ordering::Relaxed,
             );
             self.write_probe_uniform(volume, p, updates);
@@ -1057,8 +973,8 @@ impl Frame {
                 device,
                 self.pipes.layout(P_GATHER),
                 &[
-                    Res::Tex(t.lit_pos(c)),
-                    Res::Tex(t.lit_info(c)),
+                    Res::Tex(&t.hit_pos[c]),
+                    Res::Tex(&t.hit_info[c]),
                     Res::Tex(&t.indirect),
                 ],
             )
@@ -1100,33 +1016,8 @@ impl Frame {
             dt: self.dt,
             ..ExposureUniform::default()
         };
-        let mut around = self
-            .around
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        around.1 = None;
-        if let Some(link) = &self.baked.thread {
-            self.baked
-                .snapshot_reach
-                .note(&link.books, p.views[0].origin);
-        }
         if let Exposure::Auto(a) = &self.state.lighting.exposure {
             u.set_auto(a, self.sky.sky.is_some());
-            u.set_highlight(a, self.state.lighting.tone_map);
-            // The floor's term (ADR-0081): walked and smoothed only where it can move the
-            // ceiling, the anchor in force and `F_floor` over 0.
-            if u.anchor > 0.0 && u.sky_share > 0.0 && a.sky_anchor_floor > 0.0 {
-                let eye = p.views[0].origin;
-                let answer = match &self.baked.thread {
-                    Some(link) => link.books.sky_over_floor(eye),
-                    None => crate::bake::sky_over_floor(&self.baked.store, eye),
-                }
-                .map(|(f, _)| f);
-                around.1 = around.0.step(answer, self.dt, a.sky_around_tau);
-            } else {
-                around.0.reset();
-            }
-            u.set_around(a, around.1);
         }
         u
     }
@@ -1146,12 +1037,9 @@ impl Frame {
 
 impl Lighting {
     /// `Params::history`'s light bits for a frame whose history is `valid`: bit 0 the light
-    /// passes read it, bit 2 at the far alone ([`Lighting::light_history_far`], temporal.wgsl
-    /// `light_history_at`), bit 3 [`Lighting::far_light_wide`] (atrous.wgsl, temporal.wgsl).
+    /// passes read it where the far normal's weight is 1 (temporal.wgsl `light_history_at`),
+    /// bit 2 the setting itself ([`Lighting::light_history_far`]).
     pub(crate) fn light_history_bits(&self, valid: bool) -> u32 {
-        let far_only = !self.light_history && self.light_history_far;
-        u32::from(valid && (self.light_history || far_only))
-            | u32::from(far_only) << 2
-            | u32::from(self.far_light_wide) << 3
+        u32::from(valid && self.light_history_far) | u32::from(self.light_history_far) << 2
     }
 }

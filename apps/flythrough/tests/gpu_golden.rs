@@ -40,7 +40,6 @@ fn render_lit(
     gpu.sync_now(world, &device, &queue)
         .expect("mirror fits the adapter");
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     frame.set_lighting(svet_render::settings::Lighting {
         filter,
         ..svet_render::settings::Lighting::default()
@@ -347,7 +346,7 @@ fn goldens_match_bit_exactly_over_one_and_several_shards() {
         return;
     }
     let world = carved_world();
-    let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * UNIT_BYTES;
     let Some((device, queue)) = software_device(pool) else {
         return;
     };
@@ -356,8 +355,7 @@ fn goldens_match_bit_exactly_over_one_and_several_shards() {
         ("headlamp.png", LightSettings::default()),
     ]
     .map(|(name, light)| (name, light, read_png(&golden_path(name)).0));
-    let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
+    let frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
     // One shard first; its pages size the cap that spreads the next mirror over several.
     let mut pages = 0u32;
     for several in [false, true] {
@@ -426,7 +424,6 @@ fn render_walk(
     gpu.sync_now(world, device, queue)
         .expect("mirror fits the adapter");
     let mut frame = Frame::new(device, queue, WIDTH, HEIGHT);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     frame.set_lighting(svet_render::settings::Lighting {
         shadow_walk: walk,
         ..frame.lighting()
@@ -639,7 +636,7 @@ fn cutaway_look() -> svet_render::settings::LookSettings {
 #[test]
 fn cutaway_level_golden_shows_sky_and_lit_rock() {
     let world = seed_1_level();
-    let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * UNIT_BYTES;
     let Some((device, queue)) = software_device(pool) else {
         return;
     };
@@ -791,14 +788,12 @@ fn an_asymmetric_view_renders_the_left_half_of_the_symmetric_one() {
         ..svet_render::settings::Lighting::default()
     };
     let mut whole = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    whole.set_resolution(svet_render::settings::LightingResolution::Full);
     whole.set_lighting(unfiltered);
     whole.render(&gpu, &camera, &light);
     let whole_px = svet_render::debug::read_rgba8(&device, &queue, whole.target());
 
     let half_w = WIDTH / 2;
     let mut half = Frame::new(&device, &queue, half_w, HEIGHT);
-    half.set_resolution(svet_render::settings::LightingResolution::Full);
     half.set_lighting(unfiltered);
     let ty = (camera.vfov * 0.5).tan();
     let t = ty * (WIDTH as f32 / HEIGHT as f32);
@@ -861,24 +856,15 @@ fn vein_camera() -> Camera {
 /// Frames the dark cave accumulates before its golden.
 const SETTLE_FRAMES: u32 = 32;
 
-/// The carved scene's rig under `table`, the lamp off, after [`SETTLE_FRAMES`] frames from
-/// [`vein_camera`] with history; `None` without a software adapter.
-fn settled_dark_cave(table: &MaterialTable) -> Option<(WorldWriter, LookRig)> {
-    settled_dark_cave_at(table, svet_render::settings::LightingResolution::Full)
-}
-
-/// [`settled_dark_cave`] with the lighting passes at `resolution`.
 /// The dark cave's bake: chunks around the camera's, and samples a brick direction.
 const DARK_CAVE_BAKE: (i32, u32) = (1, 64);
 
-fn settled_dark_cave_at(
-    table: &MaterialTable,
-    resolution: svet_render::settings::LightingResolution,
-) -> Option<(WorldWriter, LookRig)> {
+/// The carved scene's rig under `table`, the lamp off, after [`SETTLE_FRAMES`] frames from
+/// [`vein_camera`] with history; `None` without a software adapter.
+fn settled_dark_cave(table: &MaterialTable) -> Option<(WorldWriter, LookRig)> {
     let writer = carved_world_under(table);
     let world = std::sync::Arc::clone(writer.world());
     let mut rig = LookRig::new(&world, None)?;
-    rig.frame.set_resolution(resolution);
     rig.frame.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         ..svet_render::settings::Lighting::default()
@@ -1261,36 +1247,6 @@ fn the_coarse_shadow_walk_closes_a_one_voxel_hole() {
     assert_eq!(coarse_lit, 0);
 }
 
-/// `dark_cave_half.png`: the dark cave with the lighting passes at half resolution, after 32
-/// accumulated frames; its mean absolute difference from `dark_cave.png` is under 6/255 in
-/// every channel.
-#[test]
-fn half_resolution_dark_cave_golden_stays_near_the_full_one() {
-    let table = dark_cave_table(true);
-    let Some((_, rig)) =
-        settled_dark_cave_at(&table, svet_render::settings::LightingResolution::Half)
-    else {
-        return;
-    };
-    let half = svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
-    assert_golden("dark_cave_half.png", &half);
-    let (full, _, _) = read_png(&golden_path("dark_cave.png"));
-    let n = (WIDTH * HEIGHT) as f64;
-    let mad: Vec<f64> = (0..3)
-        .map(|k| {
-            half.chunks(4)
-                .zip(full.chunks(4))
-                .map(|(a, b)| f64::from(a[k].abs_diff(b[k])))
-                .sum::<f64>()
-                / n
-        })
-        .collect();
-    println!(
-        "dark_cave_half.png: mean absolute difference from dark_cave.png per channel {mad:.3?} (of 255)"
-    );
-    assert!(mad.iter().all(|&d| d < 6.0), "{mad:?}");
-}
-
 /// An rgba16float texture read back, texel by texel.
 type History16 = Vec<[f32; 4]>;
 
@@ -1371,7 +1327,9 @@ fn showcase_hall_golden_is_lit_by_its_four_ores() {
 
 /// `profile_<name>_hall.png`: the showcase's hall in `p`, held to the goldens' floor (0.1 %
 /// of pixels over 2/255), and differing from the floor profile's image at the same pose in
-/// more than that share, so the profile reached the frame.
+/// more than that share, so the profile reached the frame. A profile whose rows differ from
+/// the floor's in `output_hint` alone (the window's size, which this rig sets itself) has no
+/// row to reach the frame with: its image is the floor's within that share.
 fn profile_hall_golden(p: svet_render::Profile) {
     use svet_render::Profile;
     let table = flythrough::showcase_materials();
@@ -1387,12 +1345,23 @@ fn profile_hall_golden(p: svet_render::Profile) {
         p.name(),
         f * 100.0
     );
-    assert!(
-        f > 0.001,
-        "{}: {:.4} % differ from the floor",
-        p.name(),
-        f * 100.0
-    );
+    let floor_rows = svet_render::RenderSettings::profile(Profile::Floor);
+    let rows = floor_rows.changed_fields(&svet_render::RenderSettings::profile(p));
+    if rows == ["output_hint"] {
+        assert!(
+            f <= 0.001,
+            "{}: {:.4} % differ from the floor with no row of its own",
+            p.name(),
+            f * 100.0
+        );
+    } else {
+        assert!(
+            f > 0.001,
+            "{}: {:.4} % differ from the floor",
+            p.name(),
+            f * 100.0
+        );
+    }
 }
 
 #[test]
@@ -1438,7 +1407,7 @@ fn the_lighting_targets_are_scale_free() {
         &source,
         &flythrough::with_emissive_ore(&cave_materials()),
     );
-    let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * UNIT_BYTES;
     let Some((device, queue)) = software_device(pool) else {
         return;
     };
@@ -1627,7 +1596,7 @@ fn fsr2_golden_matches_and_rcas_is_bypassed_at_zero() {
     );
 }
 
-/// The light box (`support::lights`) at 192 x 108, native, lamp off, the half tier, manual
+/// The light box (`support::lights`) at 192 x 108, native, lamp off, manual
 /// exposure 1, with a red light (1, 0, 0) and a blue light (0, 0, 1) of 1200 each at 20 voxels
 /// above the floor and 20 apart, after 16 still frames: `lights_box.png`, blessed on lavapipe,
 /// on the harness's floor (at most 0.1 % of pixels differ by more than 2/255 in any channel).
@@ -1636,8 +1605,6 @@ fn lights_box_golden_holds_two_colored_lights() {
     let Some(mut rig) = support::lights::box_rig() else {
         return;
     };
-    rig.frame
-        .set_resolution(svet_render::settings::LightingResolution::Half);
     rig.frame.set_lights(&[
         svet_render::Light {
             color: [1.0, 0.0, 0.0],
@@ -1752,7 +1719,7 @@ mod reading {
     #[ignore = "a diagnostic reading on the high-performance adapter; run by hand with --ignored"]
     fn cutaway_steps_from_outside_the_level_at_1080p() {
         let world = seed_1_level();
-        let pool_bytes = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
+        let pool_bytes = flythrough::level_pool_units(&world) * UNIT_BYTES;
         let Some((device, queue, adapter)) =
             svet_render::test_support::high_performance_device(pool_bytes, wgpu::Features::empty())
         else {
@@ -1767,7 +1734,6 @@ mod reading {
             .expect("mirror fits the adapter");
         let (w, h) = (1920, 1080);
         let mut frame = Frame::new(&device, &queue, w, h);
-        frame.set_resolution(svet_render::settings::LightingResolution::Full);
         for cutaway in [false, true] {
             frame.set_look(svet_render::settings::LookSettings {
                 view: svet_render::settings::ViewMode::Steps,

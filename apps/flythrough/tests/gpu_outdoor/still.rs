@@ -11,7 +11,7 @@ mod still {
     /// still frames at `cam`, after 64 settle frames under an instant auto exposure and then
     /// at its exposure pinned: with `sky` the fly-through's defaults outdoors (noon's sky, the
     /// key light and one sky ray, the lamp off, the store baked whole first, the outdoor
-    /// exposure's floor and ceiling, anchor 4), else the headlamp alone with no sky. FSR 2
+    /// exposure's floor), else the headlamp alone with no sky. FSR 2
     /// from 320 x 180 to 480 x 270 with `fsr2`, else native 320 x 180. The display's width.
     fn changes(rig: &mut Rig, cam: &Camera, sky: bool, fsr2: bool, frames: u32) -> (Vec<Vec<u8>>, usize) {
         let c = changes_with(rig, cam, sky, fsr2, frames, Arm::default());
@@ -68,7 +68,6 @@ mod still {
         let auto = if sky {
             AutoExposure {
                 min: flythrough::cli::OUTDOOR_MIN,
-                max: flythrough::cli::OUTDOOR_MAX,
                 ..AutoExposure::instant()
             }
         } else {
@@ -102,7 +101,7 @@ mod still {
         for _ in 0..64 {
             f.render_once(&rig.gpu, cam, &light);
         }
-        let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 32);
+        let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&f), 0, 28);
         let e = svet_render::exposure::ExposureState::from_bytes(&st).current;
         f.set_lighting(Lighting {
             exposure: Exposure::Manual(e),

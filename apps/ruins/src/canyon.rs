@@ -105,7 +105,7 @@ const RELIEF: i32 =
 const RIM: [[i64; 2]; 4] = [[1024, 0], [946, 392], [724, 724], [392, 946]];
 
 /// The names of the demo's rows, in the order of its material file.
-pub const ROW_NAMES: [&str; 12] = [
+pub const ROW_NAMES: [&str; 13] = [
     "stone",
     "sand",
     "moss",
@@ -118,6 +118,7 @@ pub const ROW_NAMES: [&str; 12] = [
     "rock-cream",
     "rock-maroon",
     "rock-tan",
+    "flower",
 ];
 
 /// The ids of the demo's rows in a scene's table, found by name, so a scene may put its own
@@ -130,8 +131,10 @@ pub struct Rows {
     pub stain: MaterialId,
     pub foliage: MaterialId,
     pub water: MaterialId,
-    /// The beds' rows, [`ROW_NAMES`]'s last [`ROCK_ROWS`].
+    /// The beds' rows, the [`ROCK_ROWS`] names of [`ROW_NAMES`] after `water`.
     pub rock: [MaterialId; ROCK_ROWS],
+    /// The flower patches' row ([`crate::vegetation`]).
+    pub flower: MaterialId,
 }
 
 impl Rows {
@@ -154,11 +157,12 @@ impl Rows {
             water: id("water")?,
             rock: {
                 let mut rock = [AIR; ROCK_ROWS];
-                for (r, name) in rock.iter_mut().zip(&ROW_NAMES[6..]) {
+                for (r, name) in rock.iter_mut().zip(&ROW_NAMES[6..6 + ROCK_ROWS]) {
                     *r = id(name)?;
                 }
                 rock
             },
+            flower: id("flower")?,
         })
     }
 

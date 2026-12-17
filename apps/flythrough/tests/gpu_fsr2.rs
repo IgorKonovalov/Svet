@@ -128,10 +128,8 @@ fn off_after_fsr2_renders_the_goldens_byte_for_byte() {
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(&world, &device, &queue)
         .expect("mirror fits the adapter");
-    let mut plain = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    plain.set_resolution(svet_render::settings::LightingResolution::Full);
+    let plain = Frame::new(&device, &queue, WIDTH, HEIGHT);
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     frame.set_upscaler_kind(fsr2_kind());
     assert!(frame.fsr2().is_some() && frame.upscaling());
     frame.render(&gpu, &scene_camera(), &LightSettings::at_eye());
@@ -162,7 +160,6 @@ fn fsr2_dispatches_rcas_or_the_tone_pass_not_both() {
         return;
     };
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     let first: Vec<&str> = svet_render::internals::FSR2_PASSES[..7].to_vec();
     let mut bytes = Vec::new();
     for (sharpness, last) in [(0.5, "fsr2 rcas"), (0.0, "fsr2 tone")] {
@@ -216,7 +213,6 @@ fn assert_the_tone_pass_is_lossless(
     toned.set_upscaler_kind(fsr2_kind());
     toned.fsr2_mut().expect("FSR mode").set_bypass(true);
     for f in [&mut plain, &mut toned] {
-        f.set_resolution(svet_render::settings::LightingResolution::Full);
         f.set_lod(lod);
         f.render(&gpu, camera, light);
     }
@@ -289,15 +285,13 @@ fn the_tone_pass_reproduces_the_composites_bytes_on_every_golden_pose() {
     }
 }
 
-/// The reactive mask, pixel by pixel, on the level at scale 1.5: on the frame of a radius-6
-/// carve every hit in the carve's box dilated by one voxel reads 1 and every other opaque hit
-/// 0; switching the lamp on over a settled still camera, with indirect light on and off, every
-/// pixel the lamp lights past the light-change threshold reads `reactive_light` and the rest
-/// 0; behind the glass slab every pixel reads `reactive_translucent (1 - transmittance)`
+/// The reactive mask, pixel by pixel, on the level at scale 1.5: switching the lamp on over a
+/// settled still camera marks no pixel; on the frame of a radius-6 carve every hit in the
+/// carve's box dilated by one voxel reads 1 and every other opaque hit 0; behind the glass slab every pixel reads `reactive_translucent (1 - transmittance)`
 /// within 1/255.
 #[test]
 #[ignore = "soak"]
-fn the_reactive_mask_marks_edits_light_changes_and_translucency() {
+fn the_reactive_mask_marks_edits_and_translucency() {
     let (world, camera) = level();
     let (mut writer, _residency) = world.into_writer();
     let world = std::sync::Arc::clone(writer.world());
@@ -306,7 +300,6 @@ fn the_reactive_mask_marks_edits_light_changes_and_translucency() {
     };
     let light = LightSettings::default();
     let settings = svet_render::settings::Fsr2Settings {
-        reactive_light: 0.6,
         reactive_translucent: 0.8,
         ..Default::default()
     };
@@ -317,65 +310,26 @@ fn the_reactive_mask_marks_edits_light_changes_and_translucency() {
             .map(|p| p[0])
             .collect()
     };
-    // The lamp: off for the settle, on for one frame; with the probe volume's indirect light
-    // on (the fly-through's default) and off. The mask follows the lamp's own term either way.
-    let lamp_switched_on = |indirect: bool| -> Frame {
-        let mut frame = frame_of(&device, &queue, INTERNAL, OUTPUT);
-        frame.set_upscaler_kind(UpscalerKind::Fsr2(settings));
-        let lighting = svet_render::settings::Lighting {
-            lamp_bounce: indirect,
-            ..Default::default()
-        };
-        frame.set_lighting(svet_render::settings::Lighting {
-            lamp: false,
-            ..lighting
-        });
-        for _ in 0..SETTLE {
-            frame.render_once(&gpu, &camera, &light);
-        }
-        assert!(
-            reactive(&frame).iter().all(|&r| r == 0),
-            "a settled still frame is not reactive (indirect {indirect})"
-        );
-        frame.set_lighting(lighting);
+    // The lamp: off for the settle, then on: a light change leaves the mask at 0, for FSR's
+    // rectification to take.
+    let mut frame = frame_of(&device, &queue, INTERNAL, OUTPUT);
+    frame.set_upscaler_kind(UpscalerKind::Fsr2(settings));
+    let lighting = svet_render::settings::Lighting::default();
+    frame.set_lighting(svet_render::settings::Lighting {
+        lamp: false,
+        ..lighting
+    });
+    for _ in 0..SETTLE {
         frame.render_once(&gpu, &camera, &light);
-        // The frame's headlamp and light floor, as `Frame::params` puts them in its input.
-        let lamp = svet_render::Light::headlamp(&camera, &light);
-        let light_floor = frame.lighting().light_floor;
-        let pos = svet_render::debug::read_rgba32f(
-            &device,
-            &queue,
-            svet_render::debug::hit_positions(&frame),
-        );
-        let info = svet_render::debug::read_rgba16u(
-            &device,
-            &queue,
-            svet_render::debug::hit_records(&frame),
-        );
-        let r = reactive(&frame);
-        let (mut lit, mut dark, mut wrong) = (0usize, 0usize, 0usize);
-        for i in 0..r.len() {
-            if pos[i][3] >= 1e30 {
-                continue;
-            }
-            let p = [pos[i][0], pos[i][1], pos[i][2]];
-            let term = lamp_term(&lamp, light_floor, p, octa16_normal(info[i][0], info[i][1]));
-            if term > 0.0105 {
-                lit += 1;
-                wrong += usize::from(r[i] != byte(0.6));
-            } else if term < 0.0095 {
-                dark += 1;
-                wrong += usize::from(r[i] != 0);
-            }
-        }
-        println!(
-            "lamp on, indirect {indirect}: {lit} lit hits, {dark} unlit, {wrong} off their term"
-        );
-        assert!(lit > 1000 && wrong == 0, "{lit} lit, {wrong} wrong");
-        frame
-    };
-    lamp_switched_on(true);
-    let mut frame = lamp_switched_on(false);
+    }
+    assert!(
+        reactive(&frame).iter().all(|&r| r == 0),
+        "a settled still frame is not reactive"
+    );
+    frame.set_lighting(lighting);
+    frame.render_once(&gpu, &camera, &light);
+    let lit = reactive(&frame).iter().filter(|&&r| r != 0).count();
+    assert_eq!(lit, 0, "the lamp's switch marks no pixel");
 
     // The carve, the lamp steady.
     for _ in 0..SETTLE {
@@ -535,7 +489,7 @@ fn fsr_follows_the_eyes_moving_exposure() {
             queue,
             svet_render::debug::exposure_state(f),
             0,
-            32,
+            28,
         ))
     };
     for _ in 0..SETTLE {
@@ -1094,11 +1048,9 @@ fn fsr2_pan_per_pass_readings() {
 
 // ---- Lights, flicker and shadow motion ----
 
-/// FSR 2 with the reactive mask's light-change value `light` and translucent weight
-/// `translucent`, sharpening 0.
-fn fsr2_reactive(light: f32, translucent: f32) -> UpscalerKind {
+/// FSR 2 with the reactive mask's translucent weight `translucent`, sharpening 0.
+fn fsr2_reactive(translucent: f32) -> UpscalerKind {
     UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
-        reactive_light: light,
         reactive_translucent: translucent,
         ..Default::default()
     })
@@ -1481,68 +1433,6 @@ fn frame_bytes_under_fsr2_add_fsr2s_inventory_and_the_output_target() {
 const BOX_IN: [u32; 2] = [128, 72];
 const BOX_OUT: [u32; 2] = [192, 108];
 
-/// The red channel of FSR 2's reactive mask on `frame`'s last frame, one byte per internal pixel.
-fn box_reactive(rig: &support::bake::Rig, frame: &Frame) -> Vec<u8> {
-    svet_render::debug::read_rgba8(&rig.device, &rig.queue, frame.fsr2().unwrap().reactive())
-        .chunks(4)
-        .map(|p| p[0])
-        .collect()
-}
-
-/// The mask on `frame`'s last frame against the list `now` and the older list `then`:
-/// `(floor hits within half the reach of now[0], of those marked, hits beyond every light's
-/// reach of `now` and `then`, of those marked, hits off the CPU's threshold test)`. The CPU's
-/// test marks a hit where the summed unshadowed term of `now` and `then` differ past the
-/// light-change thresholds `CHANGE_ABS` and `CHANGE_REL` (`light_changed` in
-/// `fsr2/input.wgsl`); hits
-/// within 10 % of either threshold are left out of the last count.
-fn mask_against(
-    rig: &support::bake::Rig,
-    frame: &Frame,
-    now: &[Light],
-    then: &[Light],
-) -> [usize; 5] {
-    let floor = frame.lighting().light_floor;
-    let r = box_reactive(rig, frame);
-    let term = |ls: &[Light], p, n| {
-        ls.iter()
-            .map(|l| l.irradiance(floor, p, n) / std::f32::consts::PI)
-            .sum::<f32>()
-    };
-    let info = svet_render::debug::read_rgba16u(
-        &rig.device,
-        &rig.queue,
-        svet_render::debug::hit_records(frame),
-    );
-    let mut c = [0usize; 5];
-    for (i, p, on_floor) in lbox::hits_of(rig, frame) {
-        let marked = r[i] != 0;
-        let reach = now[0].reach(floor);
-        if on_floor && lbox::dist(p, now[0].pos) < 0.5 * reach {
-            c[0] += 1;
-            c[1] += usize::from(marked);
-        }
-        let beyond = |ls: &[Light]| ls.iter().all(|l| lbox::dist(p, l.pos) > l.reach(floor));
-        if beyond(now) && beyond(then) {
-            c[2] += 1;
-            c[3] += usize::from(marked);
-        }
-        let n = octa16_normal(info[i][0], info[i][1]);
-        let (a, b) = (term(now, p, n), term(then, p, n));
-        let d = (a - b).abs();
-        let (abs, rel) = (
-            svet_render::internals::CHANGE_ABS,
-            svet_render::internals::CHANGE_REL * a.max(b),
-        );
-        let near = |x: f32, t: f32| (x - t).abs() < 0.1 * t;
-        if near(d, abs) || near(d, rel) {
-            continue;
-        }
-        c[4] += usize::from(marked != (d > abs && d > rel));
-    }
-    c
-}
-
 /// The mean output luminance over the 5 x 5 output pixels around `at` on `frame`'s last frame.
 fn luma_around(rig: &support::bake::Rig, frame: &Frame, at: [usize; 2]) -> f64 {
     let img = svet_render::debug::read_rgba8(&rig.device, &rig.queue, frame.target());
@@ -1596,38 +1486,6 @@ fn dropped() -> Light {
     Light::point([30.0, 32.0, 22.0], 600.0)
 }
 
-/// FSR 2 at 1.5 with the lamp off: after 8 still frames a still list light leaves the reactive
-/// mask byte-for-byte as it is with no list light; on the frame a light is dropped every floor
-/// hit within half its reach is marked, every hit beyond its reach is not, and every hit
-/// follows the CPU's threshold test. Returns the frame after the drop. The held light's frame
-/// is the rig's own ([`fsr_box_rig`]).
-fn the_mask_marks_a_dropped_light(rig: &mut support::bake::Rig) -> Frame {
-    let camera = lbox::box_long_camera();
-    let light = dropped();
-    let mut bare = light_frame(rig, false);
-    rig.frame.set_lights(&[light]);
-    for _ in 0..8 {
-        lbox::step_frame(rig, &mut bare, &camera);
-        lbox::step(rig, &camera);
-    }
-    assert!(!svet_render::debug::lights_changed(&rig.frame));
-    assert_eq!(
-        box_reactive(rig, &rig.frame),
-        box_reactive(rig, &bare),
-        "a still list light leaves the mask as it is with none"
-    );
-    bare.set_lights(&[light]);
-    lbox::step_frame(rig, &mut bare, &camera);
-    let [near, near_marked, far, far_marked, off] = mask_against(rig, &bare, &[light], &[]);
-    println!(
-        "dropped: {near} floor hits within half the reach, {near_marked} marked; {far} hits beyond it, {far_marked} marked; {off} off the threshold test"
-    );
-    assert!(near > 200 && near_marked == near, "{near_marked} of {near}");
-    assert!(far > 50 && far_marked == 0, "{far_marked} of {far}");
-    assert_eq!(off, 0);
-    bare
-}
-
 /// The lit box mirrored whole under [`light_frame`]'s FSR 2 frame: the rig's frame is one of
 /// the frames a test compares, so the test pays no `Frame::new` (its compile, about 3 s on
 /// lavapipe) for a frame it does not read.
@@ -1635,16 +1493,6 @@ fn fsr_box_rig() -> Option<support::bake::Rig> {
     support::bake::rig_with(lbox::light_box(), None, |device, queue| {
         lbox::box_frame(device, queue, BOX_IN, BOX_OUT, Some(fsr2_kind()))
     })
-}
-
-/// Phase 1 done-when 7's mask half, the gate's variant of
-/// `fsr2_marks_a_changed_list_light_and_keeps_pace`.
-#[test]
-fn fsr2_marks_a_dropped_list_light() {
-    let Some(mut rig) = fsr_box_rig() else {
-        return;
-    };
-    the_mask_marks_a_dropped_light(&mut rig);
 }
 
 /// The frames from a list light's drop until the 5 x 5 output pixels under it are within 10 %
@@ -1669,16 +1517,15 @@ fn drop_settles(rig: &support::bake::Rig, native: bool, at: [usize; 2]) -> Optio
     s
 }
 
-/// Phase 1 done-when 7: the mask of `fsr2_marks_a_dropped_list_light`, and the output under the
-/// dropped light settles within 10 % of the step in at most 2 frames more than Plan 0024's frame
-/// takes (`fsr2_keeps_pace_with_a_sweeping_headlamp_and_a_lamp_step`'s rule for a lamp step).
+/// Phase 1 done-when 7: the output under the dropped light settles within 10 % of the step in
+/// at most 2 frames more than Plan 0024's frame takes
+/// (`fsr2_keeps_pace_with_a_sweeping_headlamp_and_a_lamp_step`'s rule for a lamp step).
 #[test]
 #[ignore = "soak"]
-fn fsr2_marks_a_changed_list_light_and_keeps_pace() {
-    let Some(mut rig) = fsr_box_rig() else {
+fn fsr2_keeps_pace_with_a_dropped_list_light() {
+    let Some(rig) = fsr_box_rig() else {
         return;
     };
-    the_mask_marks_a_dropped_light(&mut rig);
     let mut native = light_frame(&rig, true);
     lbox::step_frame(&rig, &mut native, &lbox::box_long_camera());
     let at = output_pixel(&rig, &native, dropped().pos[0], dropped().pos[1]);
@@ -1691,11 +1538,8 @@ fn fsr2_marks_a_changed_list_light_and_keeps_pace() {
 }
 
 /// Phase 1 done-when 11's flight under `frame`: 16 still frames (`still`), then `flight` frames
-/// of 4 voxels a frame along +x from (40, 32, 22), intensity 1200. Each flight frame's mask is
-/// checked against the CPU's threshold test (the older list is the start's: the flight is
-/// shorter than `change_frames`) and the floor hits within half the reach of the light that
-/// frame are counted; returns the last light and, per flight frame, the luminance under the
-/// start at `at` (output pixel).
+/// of 4 voxels a frame along +x from (40, 32, 22), intensity 1200; returns the last light and,
+/// per flight frame, the luminance under the start at `at` (output pixel).
 fn fly(
     rig: &support::bake::Rig,
     frame: &mut Frame,
@@ -1711,8 +1555,6 @@ fn fly(
         lbox::step_frame(rig, frame, &camera);
     }
     let mut under = vec![at.map_or(0.0, |a| luma_around(rig, frame, a))];
-    let fsr = frame.fsr2().is_some();
-    let (mut near, mut marked) = (0, 0);
     for k in 0..flight {
         light.pos[0] += 4.0;
         frame.set_lights(&[light]);
@@ -1721,36 +1563,11 @@ fn fly(
             svet_render::debug::lights_changed(frame),
             "flight frame {k}"
         );
-        if fsr {
-            let c = mask_against(rig, frame, &[light], &[start]);
-            assert_eq!(c[4], 0, "flight frame {k}: hits off the threshold test");
-            near += c[0];
-            marked += c[1];
-            println!(
-                "flight frame {k}: {} of {} floor hits within half the reach marked",
-                c[1], c[0]
-            );
-        }
         if let Some(a) = at {
             under.push(luma_around(rig, frame, a));
         }
     }
-    if fsr {
-        println!("flight: {marked} of {near} floor hits within half the reach marked");
-    }
     (light, under)
-}
-
-/// Phase 1 done-when 12's mask half over an 8-frame flight, the gate's variant of
-/// `fsr2_leaves_no_trail_behind_a_light_in_flight`: every flight frame's reactive mask
-/// follows the CPU's threshold test.
-#[test]
-fn fsr2_marks_a_light_in_flight() {
-    let Some(rig) = lbox::box_rig() else {
-        return;
-    };
-    let mut f = light_frame(&rig, false);
-    fly(&rig, &mut f, 16, 8, None);
 }
 
 /// The frames after the flight's last move until the 5 x 5 output pixels under the start are
@@ -1832,7 +1649,7 @@ mod reading {
     /// mean absolute difference per channel, and each image's distance from the render
     /// averaged in display bytes, with its mean signed difference.
     #[test]
-    #[ignore]
+    #[ignore = "reading"]
     fn fsr2_from_the_linear_supersampled_render_on_a_still_camera() {
         let (world, camera) = level();
         let Some((device, queue, gpu)) = level_rig(&world, &camera) else {
@@ -1887,7 +1704,7 @@ mod reading {
     }
 
     /// A reading, no bar: the lamp, flicker and wobble rigs under FSR 2 for each reactive-mask
-    /// tuning tried (the light-change value, the translucent weight). Run with `--ignored`.
+    /// tuning tried (the translucent weight). Run with `--ignored`.
     #[test]
     #[ignore = "a diagnostic reading of the reactive mask's tuning; run by hand with --ignored"]
     fn fsr2_reactive_tuning_readings() {
@@ -1896,9 +1713,9 @@ mod reading {
             return;
         };
         let boundary = shadow_boundary(&device, &queue, &gpu, &camera);
-        for (light, translucent) in [(1.0, 1.0), (0.6, 1.0), (0.3, 1.0), (0.0, 1.0), (1.0, 0.6)] {
-            let kind = fsr2_reactive(light, translucent);
-            let label = format!("light {light}, translucent {translucent}");
+        for translucent in [1.0, 0.6] {
+            let kind = fsr2_reactive(translucent);
+            let label = format!("translucent {translucent}");
             lamp_readings(kind, &label, false);
             let (m, o) = still_vein_flicker(kind).unwrap();
             println!(
@@ -1919,7 +1736,7 @@ mod reading {
     /// band with the ore's row at grain 0.2, then every cave row at 0.2, against no colour row;
     /// FSR 2's two figures each, and the share of the last frame's pixels the grain moved.
     #[test]
-    #[ignore]
+    #[ignore = "reading"]
     fn the_grain_on_the_still_vein() {
         use flythrough::cave::{ORE, ROCK, SHELL};
         let row = svet_render::settings::MaterialColor {

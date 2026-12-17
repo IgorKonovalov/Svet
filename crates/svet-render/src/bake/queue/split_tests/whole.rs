@@ -1,13 +1,12 @@
-//! A whole dig (a box into a chunk that held no block) on the bake half's CPU rig: under
-//! `DigEstimate::Depth` it takes a provisional block with held records at the edit, and its job
-//! lands on that block through the dig's fade; under `Surface` it holds no block until its job.
+//! A whole dig (a box into a chunk that held no block) on the bake half's CPU rig: it takes a
+//! provisional block with held records at the edit, and its job lands on that block through the
+//! dig's fade.
 //!
 //! The rig's window is one chunk column two chunks high: rock fills the lower chunk `LOW` whole
 //! (no air in it or beside it, so it lists no face and holds no block) and the upper one's bottom
 //! slab, under which the dig's box reaches into `LOW`.
 
 use super::*;
-use crate::settings::DigEstimate;
 
 /// The chunk that holds no block until the dig.
 const LOW: [i32; 3] = [0, 0, 0];
@@ -19,9 +18,9 @@ const ROCK_TOP: i64 = 64 + SLAB_TOP as i64;
 /// The dig's box: down through `HIGH`'s slab and 8 voxels into `LOW`.
 const DIG: ([i32; 3], [i32; 3]) = ([24, 24, 56], [40, 40, ROCK_TOP as i32]);
 
-/// The rig two chunks high, rock to [`ROCK_TOP`], under `estimate`, settled: `HIGH` holds its
-/// job's block, nothing in a job, in flight or fading.
-fn whole_rig(estimate: DigEstimate) -> Rig {
+/// The rig two chunks high, rock to [`ROCK_TOP`], settled: `HIGH` holds its job's block,
+/// nothing in a job, in flight or fading.
+fn whole_rig() -> Rig {
     let mut rig = Rig::sized(None, 1, 1);
     let mut t = MaterialTable::new();
     let rock = t.push(Material::named("rock"));
@@ -45,13 +44,12 @@ fn whole_rig(estimate: DigEstimate) -> Rig {
         .start_queue(rig.mirror.window(), rig.queue.settings.cell);
     let _ = rig.store.take_direct();
     rig.view.eye = [32.0, 32.0, 100.0];
-    rig.settings.dig_estimate = estimate;
     rig.until("HIGH holds its block, the queue quiet", |r| {
         r.store.block(ChunkCoord(HIGH)).is_some()
             && r.queue.lp.open.is_empty()
             && r.queue.lp.pending.is_empty()
             && r.half.flights.is_empty()
-            && r.queue.fades.is_empty()
+            && r.queue.shader_fades.len() == 0
     });
     let classes = rig.queue.classes(rig.world.materials());
     let faces = rig.queue.list(&rig.world, ChunkCoord(LOW), &classes).0;
@@ -81,26 +79,17 @@ fn vis_flags(block: &[u32], record: usize) -> Vec<(bool, bool)> {
     out
 }
 
-/// Plan 0105 Phase 5, done-when (the queue's CPU test). Under `Depth` a box into a chunk that
-/// held no block leaves, in the edit's step, a block whose touched bricks (every brick it lists:
+/// Plan 0105 Phase 5, done-when (the queue's CPU test). A box into a chunk that held no block
+/// leaves, in the edit's step, a block whose touched bricks (every brick it lists:
 /// the rock had no face before the dig) hold records with [`VIS_BAKED`] and no [`SKY_STALE`],
 /// counted as a whole dig; its job bakes every listed brick (keeps none of the held records) and
 /// lands on that block through the dig's fade ([`DIG_FADE`] frames, `dig` set, counted as a
-/// refade). Under `Surface` the same box leaves `LOW` with no block in the edit's step.
+/// refade).
 #[test]
 fn a_box_into_a_chunk_with_no_block_holds_records_under_depth() {
     let record = |rig: &Rig| record_words(rig.queue.settings.cell);
 
-    let mut rig = whole_rig(DigEstimate::Surface);
-    rig.carve(DIG.0, DIG.1);
-    rig.step();
-    assert_eq!(rig.queue.stats.digs_whole, 1, "the dig into LOW is whole");
-    assert!(
-        rig.store.block_words(ChunkCoord(LOW)).is_none(),
-        "surface: LOW holds no block at the edit"
-    );
-
-    let mut rig = whole_rig(DigEstimate::Depth);
+    let mut rig = whole_rig();
     let refaded = rig.queue.stats.landings[LANDED_REFADED];
     rig.carve(DIG.0, DIG.1);
     rig.step();
@@ -109,7 +98,7 @@ fn a_box_into_a_chunk_with_no_block_holds_records_under_depth() {
     let held = rig
         .store
         .block_words(ChunkCoord(LOW))
-        .expect("depth: LOW holds a block at the edit")
+        .expect("LOW holds a block at the edit")
         .to_vec();
     let flags = vis_flags(&held, record(&rig));
     assert!(!flags.is_empty(), "LOW lists the dig's faces");
@@ -134,14 +123,13 @@ fn a_box_into_a_chunk_with_no_block_holds_records_under_depth() {
     rig.until("LOW's job lands", |r| {
         r.queue.stats.landings[LANDED_REFADED] > refaded
     });
-    let fade = rig
-        .queue
-        .fades
-        .get(&LOW)
-        .expect("the landing fades from the held block");
-    assert!(fade.dig, "a dig's fade");
-    assert_eq!(fade.frames, DIG_FADE);
-    assert_eq!(fade.from, held, "it fades from the held block");
+    assert!(rig.queue.shader_fades.dig(&LOW), "a dig's fade");
+    let block = &rig.store.words[&LOW];
+    assert_eq!(block[FADE_SHAPE as usize] & 31, DIG_FADE);
+    let kept = &rig.store.kept[&LOW];
+    assert_eq!(kept.len(), 1, "one link");
+    assert_eq!(block[FADE_FROM as usize], kept[0].place.0 as u32);
+    assert_eq!(kept[0].words, held, "it fades from the held block");
 }
 
 /// The ground rig's one chunk.
@@ -149,7 +137,7 @@ const GROUND: [i32; 3] = [0, 0, 0];
 
 /// The ground rig: one chunk, rock in voxels z 0..=7 across it (the ground, its top faces at
 /// z 7) and a kerb of rock floating over its `x < 16` strip in voxels z 10..=13 (its `+x`
-/// faces at x 15), under `Depth`. With `hold` the render half holds every read-back, so no job
+/// faces at x 15). With `hold` the render half holds every read-back, so no job
 /// lands and `GROUND` lists faces and holds no block (ground the queue never reached);
 /// without, it is stepped until `GROUND` holds its job's block and the queue is quiet.
 fn ground_rig(hold: bool) -> Rig {
@@ -169,7 +157,6 @@ fn ground_rig(hold: bool) -> Rig {
     }
     rig.set_world(w_writer);
     rig.half.hold = hold;
-    rig.settings.dig_estimate = DigEstimate::Depth;
     if hold {
         for _ in 0..8 {
             rig.step();
@@ -184,7 +171,7 @@ fn ground_rig(hold: bool) -> Rig {
                 && r.queue.lp.open.is_empty()
                 && r.queue.lp.pending.is_empty()
                 && r.half.flights.is_empty()
-                && r.queue.fades.is_empty()
+                && r.queue.shader_fades.len() == 0
         });
     }
     assert!(rig.queue.dig_store_hold, "the hold on (the default)");
@@ -219,10 +206,11 @@ fn summary_flags(block: &[u32]) -> (bool, bool) {
     (w & VIS_BAKED != 0, w & SKY_STALE != 0)
 }
 
-/// Plan 0105 Phase 7a4a, step 1: under `Depth` the provisional block of a whole dig answers no
+/// Plan 0105 Phase 7a4a, step 1: the provisional block of a whole dig answers no
 /// sky from its summary until its job lands. On the ground rig (faces, no block), one box: after
 /// the edit the chunk's summary holds no fresh sky (no [`VIS_BAKED`], or [`SKY_STALE`]); it still
-/// holds none after a second box in the same chunk and after a [`Store::show`] of the block; a
+/// holds none after a second box in the same chunk and after the block is summarised again
+/// ([`Store::summarize`]); a
 /// brick the first box (dilated by one voxel) does not touch reads [`record_visibility`] `None`
 /// in six directions; once the chunk's job lands, its summary is fresh.
 #[test]
@@ -235,7 +223,7 @@ fn a_whole_digs_block_answers_no_sky_outside_its_bricks() {
     let block = rig
         .store
         .block_words(ChunkCoord(GROUND))
-        .expect("depth: GROUND holds a block at the edit")
+        .expect("GROUND holds a block at the edit")
         .to_vec();
     let fresh = |b: &[u32]| {
         let (baked, stale) = summary_flags(b);
@@ -283,13 +271,12 @@ fn a_whole_digs_block_answers_no_sky_outside_its_bricks() {
         summary_flags(&block)
     );
 
-    // A show of the block rewrites its summary in the words it shows.
-    let (first, _) = rig.store.blocks[&GROUND];
+    // Summarising the block again rewrites its summary in the words given.
     let mut shown = block.clone();
-    rig.store.show(ChunkCoord(GROUND), first, &mut shown);
+    rig.store.summarize(GROUND, &mut shown);
     assert!(
         !fresh(&shown),
-        "after a show: the summary {:?}",
+        "summarised again: the summary {:?}",
         summary_flags(&shown)
     );
 
@@ -305,7 +292,7 @@ fn a_whole_digs_block_answers_no_sky_outside_its_bricks() {
         .expect("GROUND's landed block")
         .to_vec();
     // The rig's render half echoes no sky bake, so the landed cells hold no VIS_BAKED: the
-    // landed summary is its cells' own, not stale; and a show of words whose cells hold baked
+    // landed summary is its cells' own, not stale; and summarising words whose cells hold baked
     // visibilities, none stale (the first box's held block), now writes a fresh summary.
     let made = crate::bake::summary::block_summary(&landed, record_words(rig.queue.settings.cell))
         .unwrap_or_default();
@@ -317,15 +304,15 @@ fn a_whole_digs_block_answers_no_sky_outside_its_bricks() {
         summary_flags(&landed)
     );
     let mut shown = first_held;
-    rig.store.show(ChunkCoord(GROUND), first, &mut shown);
+    rig.store.summarize(GROUND, &mut shown);
     assert!(
         fresh(&shown),
-        "after the landing, a show of baked cells: the summary {:?}",
+        "after the landing, baked cells summarised: the summary {:?}",
         summary_flags(&shown)
     );
 }
 
-/// Plan 0105 Phase 7a2, step 1, and Phase 7a4b: under `Depth` a held record moves only the
+/// Plan 0105 Phase 7a2, step 1, and Phase 7a4b: a held record moves only the
 /// dig's faces.
 /// (1) A box cut at one place into ground the queue never baked (faces, no block, a whole
 /// dig): in each brick the box dilated by one voxel touches, a direction with a face outside
@@ -349,7 +336,7 @@ fn a_whole_dig_moves_no_face_it_did_not_make() {
     let held = rig
         .store
         .block_words(ChunkCoord(GROUND))
-        .expect("depth: GROUND holds a block at the edit")
+        .expect("GROUND holds a block at the edit")
         .to_vec();
     let inside = |g: [i32; 3]| (0..3).all(|k| (lo[k] - 1..=hi[k] + 1).contains(&g[k]));
     // Per touched brick and direction: (slot, direction, kept faces, dig faces, the record's
@@ -511,7 +498,7 @@ fn touched_directions(
     rows
 }
 
-/// Plan 0105 Phase 7b3 (F4): under `Depth` a dig's face whose direction its cell shares with a
+/// Plan 0105 Phase 7b3 (F4): a dig's face whose direction its cell shares with a
 /// face the dig kept holds its value for the dig's faces alone ([`record_dig_visibility`], what
 /// a dig's face inside a held box reads), and the record reads as before for every other read.
 /// (1) The whole dig of [`a_whole_dig_moves_no_face_it_did_not_make`] (ground the queue never
@@ -519,10 +506,9 @@ fn touched_directions(
 /// and [`record_dig_visibility`] `Some(0.0)` (the held value with no base); each direction all
 /// the dig's reads one value through both. (2) A chunk with a block whose listed records hold a
 /// sky value in every direction but up ([`VIS_BAKED`], no key words), but those of the strip
-/// x < 16 (beyond the box's reach), which hold up 0.6, so the summary's up is 0.6; the same box: under `Depth` the touched directions with a kept face that read no sky value
-/// read a dig value over 0 and at most the summary's; under `Surface` no record of the block
-/// reads a dig value where [`record_visibility`] reads none (no record holds the mark). (5) Each
-/// record of (2)'s `Depth` directions marked [`SKY_STALE`] (a later dig's ring) reads the same
+/// x < 16 (beyond the box's reach), which hold up 0.6, so the summary's up is 0.6; the same box: the touched directions with a kept face that read no sky value
+/// read a dig value over 0 and at most the summary's. (5) Each
+/// record of (2)'s directions marked [`SKY_STALE`] (a later dig's ring) reads the same
 /// dig value.
 #[test]
 fn a_dig_face_beside_unrecorded_ground_holds_its_value() {
@@ -536,7 +522,7 @@ fn a_dig_face_beside_unrecorded_ground_holds_its_value() {
     let held = rig
         .store
         .block_words(ChunkCoord(GROUND))
-        .expect("depth: GROUND holds a block at the edit")
+        .expect("GROUND holds a block at the edit")
         .to_vec();
     let rows = touched_directions(&faces, lo, hi);
     let read = |block: &[u32], slot: usize, f: usize| {
@@ -558,9 +544,8 @@ fn a_dig_face_beside_unrecorded_ground_holds_its_value() {
 
     // (2) a chunk with a block, its records' up and key words cleared, its summary's up 0.6.
     let base = 0.6f32;
-    let prepared = |estimate: DigEstimate| {
+    let prepared = || {
         let mut rig = ground_rig(false);
-        rig.settings.dig_estimate = estimate;
         let block = rig.store.words.get_mut(&GROUND).expect("GROUND's block");
         for slot in 0..CHUNK_BRICKS {
             let d = block[slot];
@@ -589,7 +574,7 @@ fn a_dig_face_beside_unrecorded_ground_holds_its_value() {
             .to_vec();
         (block, touched_directions(&faces, lo, hi))
     };
-    let (block, rows) = prepared(DigEstimate::Depth);
+    let (block, rows) = prepared();
     let based: Vec<_> = rows
         .iter()
         .filter(|r| r.2 > 0 && r.3 > 0)
@@ -611,17 +596,6 @@ fn a_dig_face_beside_unrecorded_ground_holds_its_value() {
             record_dig_visibility(&r, m.1) != m.2.1
         })
         .collect();
-    let (block, _) = prepared(DigEstimate::Surface);
-    let mut surface_marked = Vec::new();
-    for slot in 0..CHUNK_BRICKS {
-        if let Some(r) = brick_record(&block, slot) {
-            for f in 0..6 {
-                if record_dig_visibility(r, f) != record_visibility(r, f) {
-                    surface_marked.push((slot, f));
-                }
-            }
-        }
-    }
 
     eprintln!(
         "(1) {} directions with a kept face and dig faces, {} all the dig's; not (None, Some(0)): {unmarked:?}; the two reads apart: {apart:?}",
@@ -629,16 +603,14 @@ fn a_dig_face_beside_unrecorded_ground_holds_its_value() {
         all_dug.len()
     );
     eprintln!(
-        "(2) depth: {} kept-face directions reading no sky value: {based:?}",
+        "(2) {} kept-face directions reading no sky value: {based:?}",
         based.len()
     );
-    eprintln!("(2) surface: directions with a dig value: {surface_marked:?}");
     eprintln!("(5) marked SKY_STALE, the dig value moved: {stale_apart:?}");
     let failed: Vec<u8> = [
         (1, !mixed.is_empty() && unmarked.is_empty()),
         (2, !all_dug.is_empty() && apart.is_empty()),
         (3, !based.is_empty() && off_base.is_empty()),
-        (4, surface_marked.is_empty()),
         (5, !based.is_empty() && stale_apart.is_empty()),
     ]
     .into_iter()

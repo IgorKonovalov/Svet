@@ -27,11 +27,12 @@ import {
   readPpm,
   readRunner,
   sheet,
+  spawnable,
   tokenize,
   unnamedFlags,
 } from "./rehearse-window.mjs";
 
-const LIB = "/home/igor/Work/voxel-engine/.claude/skills/orchestrate/references/live-runner-lib.sh";
+const LIB = "/home/igor/Work/voxel-engine/.agents/plugins/voxel-engine/skills/orchestrate/references/live-runner-lib.sh";
 
 /** A `w` x `h` RGB image filled by `fill(x, y)` -> [r, g, b]. */
 function image(w, h, fill) {
@@ -152,6 +153,23 @@ test("a run's command keeps its flags, drops the rehearsal's own and adds them",
   assert.equal(own.filter((w) => w === "--render").length, 1);
   assert.equal(own[own.indexOf("--render") + 1], "64x36");
   assert.throws(() => commandOf({ name: "c", args: ["--dig-at", "3"], dig: "4" }, opts, "o"), /dig=/);
+});
+
+// A far-field window's still is of a settled world: `--settle` ends each run's start on state,
+// and a run that names its own settle flag keeps it alone.
+test("--settle ends each run's start on state unless the run settles itself", () => {
+  assert.equal(parseCli(["--adapter", "x", "--out", "o", "--list", "l", "--bin", "b", "--settle"]).settle, true);
+  assert.equal(parseCli(["--adapter", "x", "--out", "o", "--list", "l", "--bin", "b"]).settle, undefined);
+  const opts = { adapter: "llvmpipe", frames: 30, render: "320x180", settle: true };
+  const count = (args, flag) => args.filter((w) => w === flag).length;
+  const plain = commandOf({ name: "a", args: ["--source", "outdoor"], dig: null }, opts, "o");
+  assert.equal(count(plain, "--settle-far"), 1);
+  assert.ok(plain.indexOf("--settle-far") > plain.indexOf("--headless"), "after --headless, which it needs");
+  for (const own of ["--settle-far", "--settled-start"]) {
+    const args = commandOf({ name: "b", args: [own], dig: null }, opts, "o");
+    assert.equal(count(args, "--settle-far") + count(args, "--settled-start"), 1, own);
+  }
+  assert.equal(count(commandOf({ name: "c", args: [], dig: null }, { ...opts, settle: false }, "o"), "--settle-far"), 0);
 });
 
 test("the CLI wants an adapter, an output and one source of runs", () => {
@@ -343,6 +361,16 @@ test("a run's keys are loud when missing, unbracketed, unbound or unavailable", 
   assert.deepEqual(loud("keys: the usual"), ["r: the keys: line brackets no key (keys: the usual)"]);
   assert.deepEqual(loud("keys: [Q] lamp"), ["r: [Q] is no key the binary's --keys lists"]);
   assert.deepEqual(loud("keys: [G] walk"), ["r: [G] (walk) is unavailable at this run's flags: needs --level"]);
+});
+
+test("on Windows a stand-in binary with no .exe spawns through bash; elsewhere it spawns as is", () => {
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const script = path.join(here, "fixtures/runner-keys/flythrough");
+  assert.deepEqual(spawnable(script, ["--keys"], "win32"), ["bash", [script, "--keys"]]);
+  assert.deepEqual(spawnable(script, ["--keys"], "linux"), [script, ["--keys"]]);
+  assert.deepEqual(spawnable("target/x/flythrough.exe", ["--keys"], "win32"), ["target/x/flythrough.exe", ["--keys"]]);
+  const msys = "/d/a/Svet/Svet/scripts/fixtures/runner-keys/flythrough";
+  assert.deepEqual(spawnable(msys, ["--keys"], "win32"), ["bash", [msys, "--keys"]]);
 });
 
 test("the runner-keys fixture bites: exit 1 and exactly runs 3 to 6 loud", () => {

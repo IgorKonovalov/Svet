@@ -19,9 +19,8 @@ impl BakeQueue {
     /// ([`provisional_block`]): its kept bricks' records, and a brick the edit opened its
     /// neighbours' mean, so no dug face reads no value while its job waits; the job then fades
     /// from it. Under [`BakeQueue::dig_store_hold`] each touched brick's cells hold the held
-    /// visibilities instead ([`held_cells`]: the removed surface's times a near openness
-    /// read against the world, under [`BakeQueue::dig_estimate`]), which the light pass reads
-    /// as a record. A chunk the box touched that held no block is a whole dig; under
+    /// visibilities instead ([`held_cells`]: the removed surface's times an openness read
+    /// against the world), which the light pass reads as a record. A chunk the box touched that held no block is a whole dig; under
     /// [`BakeQueue::holds_whole`] it takes a provisional block and held records too, placed new,
     /// and its job fades from them as any dig's.
     pub(in crate::bake) fn take_boxes(
@@ -117,7 +116,7 @@ impl BakeQueue {
                 continue;
             }
             if faces.faces() == 0 {
-                self.fades.remove(&c);
+                self.shader_fades.forget(&c);
                 store.remove(coord);
                 self.block_count.remove(&c);
                 self.faceless.insert(c);
@@ -149,7 +148,7 @@ impl BakeQueue {
                     Err(e) => return Err(e),
                 },
             };
-            self.fades.remove(&c);
+            self.shader_fades.forget(&c);
             if had.is_none() {
                 // A whole dig's first block: its summary is stale until the job's block lands.
                 store.held_whole.insert(c);
@@ -200,7 +199,6 @@ impl BakeQueue {
             .clamp(1, 16);
         let per = dug.len().div_ceil(threads).max(1);
         let (cell, hold, traced) = (self.settings.cell, self.dig_store_hold, self.trace_held);
-        let estimate = self.dig_estimate;
         std::thread::scope(|scope| {
             let handles: Vec<_> = dug
                 .chunks(per)
@@ -213,14 +211,8 @@ impl BakeQueue {
                                 let mut trace = Vec::new();
                                 let mut ns = 0u64;
                                 let held = if hold {
-                                    let mut solid = Opaque::about(
-                                        run.world,
-                                        &classes[..],
-                                        *c,
-                                        near,
-                                        cell,
-                                        estimate,
-                                    );
+                                    let mut solid =
+                                        Opaque::about(run.world, &classes[..], *c, near, cell);
                                     let t = stopwatch();
                                     let held = held_cells(
                                         &mut solid,
@@ -230,7 +222,6 @@ impl BakeQueue {
                                         &faces,
                                         near,
                                         cell,
-                                        estimate,
                                         traced.then_some(&mut trace),
                                     );
                                     ns = u64::try_from(stopwatch().duration_since(t).as_nanos())
@@ -282,7 +273,7 @@ impl BakeQueue {
         // start a new fade from the shown values, so the records the running one moves would
         // leave their linear ramp of `DIG_FADE` frames for a slower one (ADR-0076 rule 3, one
         // fade a switch). Ring 1 never waits: a new edit's provisional block ends the fade.
-        let fading = |c: &[i32; 3]| fade_clock::dig_fading(&self.fades, c);
+        let fading = |c: &[i32; 3]| self.shader_fades.dig(c);
         let mut order: Vec<(bool, i64, [i32; 3])> = self
             .digs
             .iter()
@@ -366,7 +357,7 @@ impl BakeQueue {
             if faces.faces() == 0 {
                 store.remove(coord);
                 self.block_count.remove(&c);
-                self.fades.remove(&c);
+                self.shader_fades.forget(&c);
                 self.faceless.insert(c);
                 self.touched.insert(c);
                 self.digs.remove(&c);
@@ -550,64 +541,13 @@ impl BakeQueue {
     }
 
     /// Whether a whole dig (a chunk the box touched that held no block) holds the dig at the
-    /// edit as a chunk with a block does: under [`BakeQueue::dig_store_hold`] and
-    /// [`DigEstimate::Depth`]. Under [`DigEstimate::Surface`] its faces read no record until
-    /// its job lands.
+    /// edit as a chunk with a block does: under [`BakeQueue::dig_store_hold`].
     pub(in crate::bake) fn holds_whole(&self) -> bool {
-        self.dig_store_hold && self.dig_estimate == crate::settings::DigEstimate::Depth
+        self.dig_store_hold
     }
 
     /// A brick record's words under the settings' cell.
     pub(in crate::bake) fn record_words(&self) -> usize {
         record_words(self.settings.cell)
-    }
-
-    /// Moves every fade a frame on: each record's direction values at
-    /// `frame / FADE` of the way from what it showed to the store's copy; the last frame writes
-    /// the copy itself.
-    pub(in crate::bake) fn advance_fades(&mut self, store: &mut Store, record: usize) {
-        let mut ended = Vec::new();
-        let mut shown = std::mem::take(&mut self.fade_scratch);
-        let now = self.frame;
-        let listed = |s: &Store| s.out.as_ref().map_or(0, ListMaker::bytes) as u64;
-        let before = listed(store);
-        for (c, f) in &mut self.fades {
-            f.advance(now);
-            let Some(to) = store.words.get(c) else {
-                ended.push(*c);
-                continue;
-            };
-            // A dig re-bakes outside the queue's sink and can relist the chunk: a block at
-            // another place or with another directory is not the one this fade started on, and
-            // its old place may already hold another chunk's block. The dig's put showed the
-            // new block, so the fade ends without a write.
-            let same = store
-                .blocks
-                .get(c)
-                .is_some_and(|&(first, _)| first == f.first)
-                && to.len() == f.from.len()
-                && to[..CHUNK_BRICKS] == f.from[..CHUNK_BRICKS];
-            if !same {
-                ended.push(*c);
-                continue;
-            }
-            if f.frame >= f.frames {
-                shown.clear();
-                shown.extend_from_slice(to);
-                store.show(ChunkCoord(*c), f.first, &mut shown);
-                ended.push(*c);
-                continue;
-            }
-            let t = f.frame as f32 / f.frames as f32;
-            fade_mix(&mut shown, &f.from, to, t, record, f.vis);
-            store.show(ChunkCoord(*c), f.first, &mut shown);
-        }
-        self.fade_scratch = shown;
-        for c in ended {
-            self.fades.remove(&c);
-        }
-        let bytes = listed(store).saturating_sub(before);
-        self.stats.fade_bytes += bytes;
-        self.stats.fade_bytes_max = self.stats.fade_bytes_max.max(bytes);
     }
 }

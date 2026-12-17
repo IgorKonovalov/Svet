@@ -26,7 +26,7 @@ fn scratch(name: &str) -> PathBuf {
 #[test]
 fn each_choice_gives_its_exact_flag_list() {
     let r = Path::new("R");
-    let table: [(RunSpec, &str); 7] = [
+    let table: [(RunSpec, &str); 9] = [
         (
             RunSpec {
                 scene: Scene::Cave,
@@ -83,12 +83,30 @@ fn each_choice_gives_its_exact_flag_list() {
         ),
         (
             RunSpec {
+                scene: Scene::Woods,
+                mode: PathMode::Bench,
+                output: Output::Hd1080,
+                profile: Profile::Rich,
+            },
+            "--source outdoor --spawn edge --trees sparse --tree-form grown --woods biomes --sun 35,215 --lamp off --tester --path woods --path-mode bench --render 1920x1080 --profile rich --report R",
+        ),
+        (
+            RunSpec {
                 scene: Scene::Outdoor,
                 mode: PathMode::Bench,
                 output: Output::Hd720,
                 profile: Profile::Floor,
             },
             "--source outdoor --spawn outside --trees sparse --sun 10,180 --lamp off --tester --path outdoor --path-mode bench --render 1280x720 --profile floor --report R",
+        ),
+        (
+            RunSpec {
+                scene: Scene::Ruins,
+                mode: PathMode::Bench,
+                output: Output::Hd1080,
+                profile: Profile::Rich,
+            },
+            "--source ruins --lamp off --tester --path ruins --path-mode bench --render 1920x1080 --profile rich --report R",
         ),
     ];
     for (spec, want) in table {
@@ -131,6 +149,24 @@ fn the_menu_keys_make_the_run() {
     assert_eq!(m.key(KeyCode::Digit9), Some(MenuCommand::Quit));
 }
 
+/// The scene row cycles the tester's six scenes in order and wraps: the woods between the
+/// outdoor hills and the ruins, no castle on the hills.
+#[test]
+fn the_scene_row_cycles_the_testers_six_scenes() {
+    let mut m = Menu::default();
+    let mut seen = vec![m.scene.name()];
+    for _ in 0..6 {
+        assert_eq!(m.key(KeyCode::Digit1), None);
+        seen.push(m.scene.name());
+    }
+    assert_eq!(
+        seen,
+        [
+            "showcase", "castle", "outdoor", "woods", "ruins", "cave", "showcase"
+        ]
+    );
+}
+
 /// The fly-through built next to this test's binary (`target/<profile>/flythrough`).
 fn flythrough() -> PathBuf {
     let exe = std::env::current_exe().expect("test binary");
@@ -149,11 +185,11 @@ fn flythrough() -> PathBuf {
 }
 
 /// Every choice's flag list parses in the fly-through (`--check-args`), so a renamed flag fails
-/// here, not in a tester's run.
+/// here, not in a tester's run; none of them names `--inspect` or `--inspector`.
 #[test]
 fn the_flythrough_accepts_every_choice() {
     let fly = flythrough();
-    for scene in Scene::ALL {
+    for scene in Scene::TESTER {
         for mode in [PathMode::Bench, PathMode::Tour] {
             for output in Output::ALL {
                 for profile in Profile::ALL {
@@ -164,6 +200,8 @@ fn the_flythrough_accepts_every_choice() {
                         profile,
                     };
                     let args = fly_args(&spec, Some([2560, 1440]), Path::new("unused"));
+                    // Plan 0118 Phase 5: the tester opens no inspector's port.
+                    assert!(!args.iter().any(|a| a.starts_with("--inspect")), "{args:?}");
                     let out = Command::new(&fly)
                         .arg("--check-args")
                         .args(&args)
@@ -246,6 +284,7 @@ fn a_run_reads_ok_with_its_p50_or_failed_with_its_exit_and_tail_and_the_report_s
             ended: "completed".to_owned(),
             lamp: Some(false),
             load_ms: None,
+            far_fill: None,
             surface: Some("Bgra8Unorm".to_owned()),
         }
     );
@@ -260,6 +299,7 @@ fn a_run_reads_ok_with_its_p50_or_failed_with_its_exit_and_tail_and_the_report_s
         ended: "completed".to_owned(),
         lamp: Some(false),
         load_ms: None,
+        far_fill: None,
         surface: None,
     };
     assert_eq!(older.row(), "ok: wall p50 6.2 ms, p95 20.5 ms, lamp off");
@@ -466,4 +506,54 @@ fn a_schema_1_and_a_schema_2_run_read_and_only_2_shows_its_load() {
         two.row(),
         "ok: wall p50 6.2 ms, p95 20.5 ms, lamp off, load 7.4 s"
     );
+}
+
+/// `read_run` reads a schema 3 `run.json`'s wait for the far field: the row shows `far 31 s`
+/// after the load, `far 300 s (timed out)` for a wait that ended at its limit, and no far part
+/// for a run that waited for none (`far_fill` null).
+#[test]
+fn a_schema_3_run_shows_its_far_fill() {
+    let dir = scratch("far-fill");
+    std::fs::create_dir_all(&dir).expect("scratch");
+    let row_of = |name: &str, far_fill: &str| {
+        let file = dir.join(name);
+        std::fs::write(
+            &file,
+            format!(
+                r#"{{"schema": 3, "wall_ms": {{"p50": 6.25, "p95": 20.5}}, "lamp": "off", "load_ms": 7412.0, "load_stages": [], "far_fill": {far_fill}, "ended": "completed"}}"#
+            ),
+        )
+        .expect("schema 3");
+        read_run(&file).expect("schema 3 reads")
+    };
+    let filled = row_of(
+        "filled.json",
+        r#"{"ms": 31250.0, "timed_out": false, "bytes": 187654321}"#,
+    );
+    assert!(
+        matches!(filled, Outcome::Ok { far_fill: Some((ms, false)), .. } if ms == 31250.0),
+        "{filled:?}"
+    );
+    assert_eq!(
+        filled.row(),
+        "ok: wall p50 6.2 ms, p95 20.5 ms, lamp off, load 7.4 s, far 31 s"
+    );
+    let late = row_of(
+        "late.json",
+        r#"{"ms": 300000.0, "timed_out": true, "bytes": 9}"#,
+    );
+    assert_eq!(
+        late.row(),
+        "ok: wall p50 6.2 ms, p95 20.5 ms, lamp off, load 7.4 s, far 300 s (timed out)"
+    );
+    let none = row_of("none.json", "null");
+    assert!(
+        matches!(none, Outcome::Ok { far_fill: None, .. }),
+        "{none:?}"
+    );
+    assert_eq!(
+        none.row(),
+        "ok: wall p50 6.2 ms, p95 20.5 ms, lamp off, load 7.4 s"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }

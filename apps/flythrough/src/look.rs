@@ -1,39 +1,32 @@
 //! The look presets the fly-through starts in and `N` cycles, and the light store's default
 //! read and weights.
 
-use svet_render::settings::{NormalMode, SurfaceTuning};
+use svet_render::settings::NormalMode;
 
-/// A named look of the window: a normal mode and the surface tuning. `--look` starts in one, `N` cycles them in [`LookPreset::ALL`] order.
+/// A named look of the window: a normal mode and the far normal. `--look` starts in one, `N` cycles them in [`LookPreset::ALL`] order.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LookPreset {
     pub name: &'static str,
     pub normal_mode: NormalMode,
-    pub tuning: SurfaceTuning,
     /// `LookSettings::far_normal`, `[0.0, 0.0]` off.
     pub far_normal: [f32; 2],
 }
 
 impl LookPreset {
-    /// A preset of `mode` with no face mix.
+    /// A preset of `mode` with the far normal off.
     const fn of(name: &'static str, normal_mode: NormalMode) -> Self {
         Self {
             name,
             normal_mode,
-            tuning: SurfaceTuning { face_mix: 0.0 },
             far_normal: [0.0; 2],
         }
     }
 
     pub const FACE: Self = Self::of("face", NormalMode::Face);
-    /// The field surface (ADR-0041, `NormalMode::Contour`), an opt-in look; a material marked
-    /// `MaterialFlags::CRISP` in the table renders as cubes in it. It needs a mirror with the
-    /// field's band slots.
-    pub const FIELD: Self = Self::of("field", NormalMode::Contour);
-    pub const TRILINEAR8: Self = Self::of("trilinear8", NormalMode::Trilinear8);
     pub const GRADIENT27: Self = Self::of("gradient27", NormalMode::Gradient27);
 
-    /// `N`'s order: face, the field, then the two diagnostic normal modes.
-    pub const ALL: [Self; 4] = [Self::FACE, Self::FIELD, Self::TRILINEAR8, Self::GRADIENT27];
+    /// `N`'s order: face, then the diagnostic normal mode.
+    pub const ALL: [Self; 2] = [Self::FACE, Self::GRADIENT27];
 
     /// The look the fly-through starts in without `--look`: honest cubes (ADR-0041) with the
     /// far normal at the profiles' band, `[4, 8]` (`svet_render::settings::LookSettings::DEFAULT_FAR_NORMAL`, ADR-0082),
@@ -53,10 +46,9 @@ impl LookPreset {
         Self::ALL.map(|p| p.name).join(", ")
     }
 
-    /// The next preset in [`LookPreset::ALL`] order, wrapping, skipping the field unless
-    /// `contour` is set (a mirror with the field's band slots). A preset not in the list
-    /// (one with a part overridden) continues from the first of its normal mode.
-    pub fn next(self, contour: bool) -> Self {
+    /// The next preset in [`LookPreset::ALL`] order, wrapping. A preset not in the list (one
+    /// with a part overridden) continues from the first of its normal mode.
+    pub fn next(self) -> Self {
         let i = Self::ALL
             .iter()
             .position(|p| *p == self)
@@ -66,15 +58,7 @@ impl LookPreset {
                     .position(|p| p.normal_mode == self.normal_mode)
             })
             .unwrap_or(0);
-        (1..=Self::ALL.len())
-            .map(|k| Self::ALL[(i + k) % Self::ALL.len()])
-            .find(|p| contour || p.normal_mode != NormalMode::Contour)
-            .unwrap_or(Self::FACE)
-    }
-
-    /// The parts beyond the normal mode: `face mix 0`.
-    pub fn parts(&self) -> String {
-        format!("face mix {}", self.tuning.face_mix)
+        Self::ALL[(i + 1) % Self::ALL.len()]
     }
 
     /// The far normal in words: `far normal 2..6` in face mode, the one mode that reads it, and
@@ -96,7 +80,7 @@ impl LookPreset {
 pub const DEFAULT_STORE_READ: svet_render::settings::StoreRead =
     svet_render::settings::StoreRead::Normal;
 
-/// The normal the fly-through's half-resolution light filters compare without
+/// The normal the fly-through's light filter compares without
 /// `--light-weights`: the hit's face normal (ADR-0049's weight rule), so a far riser's and
 /// tread's taps stay apart under the far normal. The library's default is `Normal`.
 pub const DEFAULT_LIGHT_WEIGHTS: svet_render::settings::LightWeights =
@@ -107,7 +91,8 @@ pub const DEFAULT_LIGHT_WEIGHTS: svet_render::settings::LightWeights =
 pub const DEFAULT_PENUMBRA: svet_render::settings::Penumbra = svet_render::settings::Penumbra::Disc;
 
 /// The lighting the fly-through's flags start from: the library's `Lighting::default()` read
-/// with [`DEFAULT_STORE_READ`] and [`DEFAULT_LIGHT_WEIGHTS`]. The fly-through's flag defaults
+/// with [`DEFAULT_STORE_READ`], [`DEFAULT_LIGHT_WEIGHTS`] and the far light history on (every
+/// profile's, `Lighting::light_history_far`). The fly-through's flag defaults
 /// and every example that renders the fly-through's image take this one base, so the two
 /// cannot drift. The lamp, its bounce and the exposure stay the library's here; each program
 /// settles them from its own flags.
@@ -115,6 +100,7 @@ pub fn default_lighting() -> svet_render::settings::Lighting {
     svet_render::settings::Lighting {
         store_read: DEFAULT_STORE_READ,
         light_weights: DEFAULT_LIGHT_WEIGHTS,
+        light_history_far: true,
         ..svet_render::settings::Lighting::default()
     }
 }

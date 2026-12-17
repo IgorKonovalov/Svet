@@ -29,6 +29,20 @@ plan, Later apps. Reviews of this file: `docs/reviews/*-backlog-review.md` (the 
 
 ## Next up
 
+### Headless, Wasm, audio and sim safety and bug fixes (owner, 2026-12-17)
+
+Unit B of [the deep code audit](reviews/2026-12-17-deep-audit.md) (sections 2.2 to 2.5, no knob,
+no GPU lock): `Streamer::apply` calls `note_edits(&placed)` and `load_lod` peeks pending stamps so
+stamped structures stop vanishing in the far field and `LodOnly`; `solid_gradient` and
+`check_region` enforce `CellCoord` bounds; Wasm `host::apply` pre-charges fuel by op volume/drop
+cells, `Server::tick` caps per-tick input bytes, WASI `Ready` leak is closed, and `.vox`
+`VoxScene::load` builds `Prefab`s sparsely with `i64` bounds; `svet-audio` fixes `Hrtf::nearest`
+`NaN`/`usize::MAX` callback panic, FDN `flush(NaN)`, and the `[f32; 256]` turning LUT;
+`CharacterController` clamps `wish` and rises to `clear_z`, `SurfaceMover` fixes side-wall
+hijack/crease ping-pong, `svet-app` fixes focus/swapchain/key-up, and `editor`/`setup.rs` drop
+stale files, `"1e-3"` misparses and `process::exit(1)`. **Pick up:** immediately once in-progress
+Plans 0116, 0144 and 0145 close (Wave 1, beside Unit A).
+
 ### A second round of lean reviews, after the open lanes land (owner, 2026-12-05)
 
 "It feels that there is a lot more to cut. We need to keep engine and development lean." When
@@ -107,6 +121,109 @@ spots (bloom picks them up at night), shrubs to giants of 20 to 40 m, a sixth re
 `PlantSurface::mix` (ADR-0101) on a spore-dusted soil, rare. **Ripe:** Plan 0122 closed; a short
 content plan; the giants' far copies follow the loading reading of 2026-12-02.
 
+### Models over 16 parts, and one model attached to another's part (GitHub issue #1, 2026-12-09)
+
+An outside evaluator's rigs (characters, vehicles) run past `MAX_PARTS` 16 with independent
+parts, and asked for models combined in a hierarchy with consistent transforms, picking and
+animation. The 16 is ADR-0050's choice: a leaf of the entity tree lists its parts and a ray
+that enters the entity's box tests each in turn (`entity.wgsl`), so the cost a pixel grows with
+the parts. The firmer limits are the pool's 512 instances (the hit record's slot bits), 64
+entities, a 64-voxel part edge; the parent index is a byte. Two pieces: cull a part by its own
+box inside a leaf (then raise the cap), and a socket (an entity posed from another's part).
+Replied that lighting, the far field and long-distance stability come first; waiting on their
+numbers (parts a rig, depth, rigs on screen).
+Their numbers (2026-12-11): about 24 parts a rig now, 32 later (vehicles), shallow hierarchies,
+sockets for reusable clothing, equipment and vehicle components; rigs on screen unknown. Replied
+with the leaning, not a decision: a socketed model is its own entity (one of the 64 slots, its
+parts in the 512 instances, not in the parent's 16) whose root is posed from the parent's part
+each tick; the cap of 32 needs per-part culling first, sockets do not.
+
+### The far field's end fades into the haze (owner, window 0033k, 2026-12-09)
+
+From altitude the far field's limit (about 1 km, Plan 0033) reads as a hard edge with the dark
+sky under the horizon past it. The owner: fade to haze, in a later plan. Candidates: the aerial
+perspective's density raised toward the far limit, or a fourth level reaching further.
+Still: `owner-stills/plan-0033/0033k-high-view.png` in the live archive.
+
+### The far land after a jump: an order narrowed to the frame (owner, Plan 0139 answer 11, 2026-12-13)
+
+After a 2 km jump the coarsest level fills the frame loop's whole cone, with its 10 degree turn
+margin (about 14 600 chunks where the frame holds 7 900), in 2.9 s on a quiet RTX against
+Plan 0139's 3 s bar, and 3.3 to 4.9 s loaded. The workers serve the classes strictly in order
+(`Queue::take`, svet-world `stream/workers.rs`); the mirror is not on the path. Candidates: the
+frame's own cone first after a jump, the margin after it (a public order in `svet-world`); or a
+cheaper coarse path. Readings: `docs/plans/logs/0139.md`, Phase 6.
+
+### The full tier's queue in view order (owner, Plan 0139 answer 12, 2026-12-13)
+
+After a jump every level in view lands in 26 s quiet and 35 to 41 s loaded against Plan 0139's
+25 s; two thirds of it is the full tier's 15 900 chunks, served without regard to the view
+(main's own cost, 19 to 29 s after the same jump). A view order for the full tier's queue, as
+Plan 0139 gave the coarse levels', is a plan after Plan 0141. Readings: `docs/plans/logs/0139.md`,
+Phase 6.
+
+### Mid-distance far cells read as cubes on the plateau after the fill (owner, window 0139a, 2026-12-13)
+
+After the 2 km jump and the fast flight, the plateau's middle distance shows single far cells
+as cubes: "a bit of cubes is seen far away ... acceptable if not an easy fix". Still:
+`owner-stills/plan-0139/0139a-far-cubes.png` in the live archive, taken about 140 s after the
+jump, in or after the flight. Read from the code, not measured: level `k` takes over at
+`(r - 2) x 64 x 2^(k-1)` voxels (`svet-world` `stream/clip.rs`, `r_full` 16 at Floor, `r_clip`
+22), so 20 cm cells from about 90 m, 40 cm from 256 m and 80 cm from 512 m. At the window's
+1.1 mrad a pixel (70 degrees over 1098 rows) a 20 cm cell past 90 m is under 2 pixels and
+cannot read as a cube; the cubes are 40 cm or 80 cm cells. Where level 1 has not landed behind
+the flight, level 3's 80 cm cells stand in from the full tier's edge (ADR-0116), the likelier
+reading; once every level is whole, level 2's 40 cm cells past 256 m. **What it takes:** first
+a still at the same pose with every level whole and the far levels coloured, to tell the two
+apart; then, for the stand-in, Plan 0141's order work, for level 2, a smoother far surface
+(the far normal's filter, or a finer level 2), each the owner's to pick by eye.
+
+### Plan 0137's merge costs gpu:hit +0.2 ms from 300 m up (RTX, Floor), unattributed (orchestrator, Plan 0141 Phase 3, 2026-12-14)
+
+From 300 m over the ruins' pose (z 3842.0), `gpu:hit` settled reads 0.906 to 0.920 ms after
+the merge of main (Plan 0137) into plan-0141, against 0.699 to 0.718 before it: three pairs,
+and no other GPU scope moves more than 0.04 ms. Plan 0141's Phase 5 alone reads level. At the
+owner's pose the move is about +0.14 ms, read in a frame that also ran the light queue.
+Plan 0142 removed the surface cells and made the far copies porous at every level; at its tip
+`hit` reads 1.03 of main at the forest's vista (RTX, Floor) and 1.00 at the ruins' run1.
+**What it takes:** a pair of main against Plan 0142's merge at this pose, then the hit pass's
+added work named by `profile-top`. Pick it up before the next budget
+pass on `hit`. Readings: `docs/plans/logs/0141.md`, Phase 3, the split from 300 m up.
+
+### The hit pass keeps its far walk arm at night (Plan 0141's close review, 2026-12-14)
+
+The frame takes the hit pass's `FAR_WALK` pipeline while `SunTerms::any_never_computed()`
+holds, whatever the key light, as Plan 0141's amendment wrote it. With the key under the
+horizon the sun term's queue computes no tile, so after a placement scrolls a slot the walk
+arm stays on until sunrise, though the walk answers 1 at once there. Its price is the arm's
+registers: 0.06 to 0.08 ms of `gpu:hit` on the RTX at the owner's pose (Plan 0141 Phase 2's
+first pair, `docs/plans/logs/0141.md`). **The fix:** take the walk arm only while the key is
+up and a slot is never computed, with `the_walk_flag_holds_while_a_slot_is_never_computed`
+reading the key's half. **When:** the next plan that touches the sun term or the hit pass.
+
+### The distant land as a cubemap from a grid-snapped origin (owner, 2026-12-13)
+
+From "Texel Splatting" (D. Ebert, arXiv 2603.14587, MIT code at github.com/dylanebert/texel-splatting):
+capture the scene into a cubemap from an origin snapped to a world grid, shade per texel, redraw only
+when the camera crosses a cell, Bayer-dither crossfade old to new cell. Texels tie to directions, so
+turning cannot shimmer. For us only past the far field's levels (kilometres out), where in-cell
+parallax and disocclusion are small: a shimmer-free backdrop and a cheap stand-in while the far field
+fills. Not the pixel-art look, not near the camera, no moving entities (the paper's own limits). It is
+a second far path beside ADR-0112's column store. Pick up only if Plans 0137 and 0139's windows leave
+visible far shimmer or a slow fill.
+
+### An endless crystal cave: many coloured lights as a demo and a stress reading (owner, 2026-12-13)
+
+From MKL's "Crystal Cave Flythrough" (a voxel engine's stress test: a cave lit by many glowing
+crystals in many hues). Our pieces exist apart: `--source cave` streams without end but grows
+only the orange ore veins (`--ore-kinds`); the showcase's crystal clusters take seven glowing rows
+(crystal, amethyst, ember, jade, citrine, rose, sapphire) but sit in a bounded 72 m hall. Every
+emissive voxel is a light through the baked store and the near-emitter table, so no light cap
+stands in the way. **What it takes:** scatter the showcase's clusters in all seven hues through
+the streamed cave at a density the eye reads as "many lights", plus a camera path down it; read
+the bake queue's drain and the frame under that emitter count against `docs/nfr.md`. A scene,
+not a knob. **Ripe:** after the batch's pause; a candidate video subject.
+
 ### Prefabs shared across placements, not copied
 
 `svet_world::StampedSource` keeps a rotated copy for every placement (a forest of 3 850 trees
@@ -121,23 +238,24 @@ passed; read first whether the scatter already shares (`ForestSource` does).
 From iolite's video. ADR-0076 and "stable image first" rule out blur in play, so these are render
 settings off in every profile, on for a photo mode and camera-path renders (trailers, the
 README's images): depth of field from the depth target (focus and aperture as settings), motion
-blur from the motion vectors FSR 2 reads. **Ripe:** bloom is done; pick up with the showcase
-videos' first camera path, or when the owner asks for a trailer.
+blur from the motion vectors FSR 2 reads. **Ripe:** bloom is done; not in the first showcase
+plan (owner, 2026-12-16): pick up after it, or when the owner asks for a trailer.
 
 ## Taken by open plans and ADRs
 
+- **The grown woods' light on load** and **the ruins' far shading while loading** (owner,
+  windows 0142b and 0142a, 2026-12-14):
+  [Plan 0145](plans/0145-stable-light-while-the-world-loads.md) with ADR-0118 and ADR-0119
+  (drafts, 2026-12-15), from
+  [the light-on-load spike](reviews/2026-12-15-light-on-load-spike.md). Stills:
+  `owner-stills/plan-0142/0142a-img22.png` and `0142b-img23.png` to `img28.png`, and the
+  spike's in `owner-stills/spike-light-on-load/`, in the live archive.
 - **Tall grass, wind and variety; Finer than 10 cm where it shows; Plan 0115's rich forms
   `Leaf` and `Hang`; the wind of "Methods worth copying"; grass per region**:
   [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
   (approved, 2026-12-03).
-- **The landing fade rewrites every fading block each step for 16 frames** (2026-11-28):
-  [Plan 0131](plans/0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md) with ADR-0108 (drafts, 2026-12-03).
-- **The castle: a Gothic church lit from above, and a crusader fortress** (owner, 2026-11-29),
-  with the README's "castle under the sun":
-  [Plan 0120](plans/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md)
-  (approved). The long brief is in the archive.
 - **The target look (overgrown ruins in canyons)** and **vegetation in the far field**: ADR-0090,
-  Plans 0114, 0115 and 0116 (approved; 0112 and 0113 closed).
+  Plans 0115 and 0116 (approved; 0112, 0113 and 0114 closed).
 - **Shimmering dark streaks on distant sunlit walls** (owner, Plan 0134's window, 2026-12-05):
   the shading normal alternating between faces at pixel scale, sampled anew under FSR 2's
   jitter, not the far key horizon. Plan 0033's brief 11b, which adds the pose (ruins, seed 1,
@@ -149,15 +267,10 @@ videos' first camera path, or when the owner asks for a trailer.
   with a dark rectangle on it, probably the column map's coarse horizon shadow; still in
   `~/Work/svet-live-archive/chore-soak-fails/stills/`. Owner, 2026-12-07: judged with 0134's
   pending wall verdict, in the next window on outdoor light.
-- **A hybrid far field: raster the far LOD as meshes, march near**: Plan 0033's brief 0 and
-  ADR-0095 (proposed); leaves with the spike's pick.
 - **Weather thickens the haze**: Plan 0036's Decision, the weather haze (amended 2026-12-02).
-- **The view's end: a haze fitted to the far limit**: Plan 0035's brief 5a in Phase 5 (amended 2026-12-02).
 - **Plan 0034's reflected sun** and **ripple rings and wakes**: Plan 0034's Phases 3 and 4 (amended 2026-12-02).
-- **The view distance shown in metres**: Plan 0073's "Amended 2026-12-02 (owner, Far Lands
-  review)", Phase 3.
-- **The perf and memory pages as ranked top passes and pools used of capacity**: Plan 0118
-  Phase 4 ("Amended 2026-12-02").
+- **The view distance shown in metres**: Plan 0073's field table (its Phase 1; the menu of its
+  Phase 3 was withdrawn 2026-12-11), drawn by the editor's inspector.
 - **Chunk-scale world dynamics**:
   [ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)
   (proposed); its plan after M10, the owner's word.
@@ -167,6 +280,55 @@ videos' first camera path, or when the owner asks for a trailer.
   (proposed); its plan after M10, beside ADR-0094's.
 
 ## Look and light
+
+### An absent column shows its neighbours' faces through the hole before it lands (Plan 0145 Phase 1, 2026-12-16)
+
+In Plan 0145's landing rig (`apps/flythrough/tests/gpu_load_light.rs`), before a chunk column
+inside level 1's start lands, its pixels hit level-0 faces outside the column's box: their
+direct light reads 0.45 of the landed value. A claim about the hit pass and the stand-ins'
+cover, not the sun term, so not in Plan 0145 (taken on the architect's recommendation,
+orchestrator, 2026-12-16). Readings: `docs/plans/logs/0145.md`, run 4. **Pick up:** if a window
+through a load shows a dark hole where a column is still absent.
+
+### The far's shimmer under the jitter has no mechanism's owner (architect, Plan 0136 Phase 3, 2026-12-12)
+
+With the lighting at full resolution the far (past level 1's start) changes 1.96 % of its pixels a
+frame at rest in the ruins against the near's 0.61, and its out-of-range share is 3.0 times the
+near's at rest and 2.1 on a pan (Plan 0136's log, "Phase 3" and "Phase 3 re-read"). The key is a
+mean at rest; the albedo and the shading normal at the jittered hit have none ahead of FSR 2, and
+in motion the key is the store's value at the jittered hit. Plans 0136 and 0137 both leave
+ADR-0112's read as it is. **What it takes:** Plan 0137's Phase 1 table for the far, by term.
+**Pick up:** when that table names the term. In Plan 0136's window (2026-12-12) the owner saw no
+shimmer and no dots at High, so nothing but the reading asks for it.
+**The table, Plan 0142 Phase 5 (2026-12-15):** at Plan 0142's tip, equal to main's, the ratio
+reads 3.46 at rest and 1.93 on run1's pan (the near 0.013 and 0.144 %, as in Plan 0136; the
+far at rest 0.045 against 0.039 then). At rest against the 64-frame reference the far's excess
+is the **sky** term (0.081 against 0.0148 for near under 2 px and 0.0055 for near 2 to 8 px),
+then **albedo** (0.033 against 0.019: sub-pixel far coverage under the jitter); its key and
+normals sit under the near's (Plan 0142's log, "Done-when 8"). The owner took Plan 0142's
+answer: the ratio is a reading, the bar "each class at most main's". A mechanism starts from
+the far hit's sky pair.
+
+### A fallback's mean can take a store pixel's light (architect, 2026-12-07)
+
+Plan 0033 brief 11h's code reading: the temporal pass sums the reprojected taps' accumulated
+parts with no test of what kind of pixel wrote them, and a fallback holds its mean from
+`FALLBACK_CAP` frames. Brief 11h removes the mean at far records, where the owner saw the wash.
+Left: a field surface, a translucent hit or an entity whose history comes from a store face
+beside it (the moments' w tells the kind). No reading attributes a defect to it. **What it
+takes:** the accumulated target read at such a border after a pan. **Pick up:** if a held tint
+shows beside an entity. Plan 0133 (closed 2026-12-13) removed the field surface and kept the
+history at the far rest alone, so the border left is an entity's.
+
+### A narrow far-normal band stalls the bake queue (architect, 2026-12-06)
+
+Plan 0033 brief 11g's A-1 runs: `--far-normal 0,0.01` put every in-view chunk in the queue's near
+band (`bake/queue/tiers.rs` takes its bands from the far normal's), and no job opened after the
+pre-roll for 320 frames (`waiting reach 16`, 965 chunks in view waiting;
+`docs/plans/logs/0033.md`, "A-1 re-read"). Not read: whether the knob off (`0,0`, the library's
+default look) does the same past the light reach, and whether the queue's bands should hang on a
+look knob at all. Pick up with the next plan that touches the queue's tiers, or at once if a
+consumer runs the face look outdoors.
 
 ### Other worlds' skies: the Moon, Mars, Titan, inside Saturn's clouds (owner, 2026-12-06)
 
@@ -178,7 +340,7 @@ world (the `.rig` grammar), stars and the sky bodies by day under a thin sky (Pl
 second sun, rings and their shadow, several cloud decks and no ground (a gas giant; the owner
 sees it with huge storms, constant lightning lighting the clouds from inside, and tornadoes as
 vortex volumes in the cloud march). **When:**
-after Plans 0035 and 0037; the presets first, as data, nature-first and cheap (LUT-only).
+after the clouds' plans and the night sky's; the presets first, as data, nature-first and cheap (LUT-only).
 
 ### The haze too heavy and too near; humidity as its driver (owner, 2026-12-06)
 
@@ -189,8 +351,9 @@ line, 35 % of contrast gone at 100 m. It was chosen when the view ended near 32 
 would take:** first a stills sheet of the peak at 1000, 300, 100 and 30 on the low-sun hills and
 the canyon for the owner's eye (a flag, a small chore); then humidity as the haze's driver
 (relative humidity over the day, the aerosol's growth with it, a boundary-layer top the haze
-stays under, dawn pooling in valleys), placed in Plan 0036's `WeatherState.haze` or a 0035
-amendment. **When:** the humidity model at the architect's next 0035/0036 pass. **Done
+stays under, dawn pooling in valleys), placed in the weather's haze state or the clouds' first
+plan (Plan 0035 closed on its haze half, 2026-12-15). **When:** the humidity model at the
+draft of the clouds' first plan or of the weather's redraft, whichever comes first. **Done
 2026-12-06:** the sheet (`--aerial N` takes the peak); the owner picked x300 ("stunning"), now
 `HAZE_PEAK`, a visibility near 3 km. Humidity as the driver stays open.
 
@@ -216,17 +379,6 @@ leaves a dim room until its bake. **What it takes:** two means per direction, co
 open by the column top at the bake, read by the face's own cover: a record-format change with
 an ADR. **Pick up** if the owner sees the dim room, or picks (C) at Plan 0124's question 2.
 
-### Distant trees that do not wobble, and sunlit crowns that sparkle (owner, 2026-11-22, 2026-11-26)
-
-Sparse leaves at 15 to 60 m flip between jitter positions under FSR 2 in motion, and lit crowns
-show "dots sparkling" at the top left in motion (Plan 0104's close; clips under
-`live/anchor-0104/`). The owner rejected simpler models; he wants distant things not re-decided
-every frame. Three ways, none measured: no jitter in the far band (far rays through the pixel
-centre), partial coverage in the far voxel data, a cached or rasterised stand-in (Plan 0033).
-**A plan reads first:** a blind pair at the canopy start, defaults against the upscaler off, the
-same clip with the key light off. **Pick up:** with Plan 0033's render half. Long forms in the
-archive.
-
 ### A second of settling after a turn: FSR 2's history (owner, 2026-11-26)
 
 After the 60-degree turn of clip `S` (Plan 0104's close): 22.05 levels mean change at outline
@@ -245,8 +397,8 @@ less (0.718 against 0.473). His call: a dug interior should read darker than the
 Candidates: metering on a mostly dark frame, the walls' bounce folded into the floor's record, an
 occlusion term at concave faces. **Pick up:** a look plan that reads the two scenes first.
 **2026-12-04:** the eye now compensates half (ADR-0033's amendment; "Auto exposure moves too
-hard" closed there, the limits' removal is Plan 0133 Phase 7); the owner re-reads the pit
-mouth under it before any look plan.
+hard" closed there; the limits left the tree with Plan 0133, closed 2026-12-13); the owner
+re-reads the pit mouth under it before any look plan.
 
 ### A black band between the forest canopy and the sky, seen from 20 m up (2026-11-26)
 
@@ -256,7 +408,37 @@ the residency's edge, the far normal's band, the fog's lower bound, the sky's ho
 **What it takes:** the still, the same pose at noon and with `--far-normal` off, a strip across
 the band. **Pick up:** with Plan 0033's render half. **2026-12-05:** the owner saw a black band
 below the horizon over the ruins' carved canyon too (Plan 0123's second canyon window, its
-readings log); read both scenes in the same strip.
+readings log); read both scenes in the same strip. Plan 0033 Phase 12 saves its stills and
+Phase 13's window looks at it with the far field off and under each arm. **2026-12-06:** the
+window gave it no verdict (the overlook: "no significant difference" between the settings);
+still open, with Plan 0033's Phase 9.
+
+### Dotted rows and moire on near slopes under a low sun (owner's window, 2026-12-06)
+
+Plan 0033's Phase 13 window, run 6: the outdoor forest pose at `--sun 10,270`, sparse trees, the
+far field's raster, lighting at full resolution, fly at x -41.7 y -5513.1 z 725.8. The near
+slopes in the lower right show dotted rows and a moire
+(`live/verdicts/forest-lowsun-lighting-full-noshimmer.png` in the plan's worktree; the session's
+notes in `docs/plans/logs/0033.md`, "Phase 13"). Logged, not judged, and no plan reads it: it is
+near-field (level 0), so neither Plan 0033's brief 11e (the far band) nor Plan 0134 (the far key
+horizon on stepped walls) covers it. Unread: the key light's source on a grazing slope, the
+near far normal's band, the speckle. **What it takes:** the pose headless at half and full
+lighting, a term split of the slope (the strip tool). **Pick up:** when the owner names it in a
+window again, or with Plan 0033's Phase 9.
+
+### Rings of dark dots on grass slopes (window 0133, 2026-12-12)
+
+Seen in both of the owner's stills of window 0133
+(`~/Work/svet-live-archive/owner-stills/plan-0133/owner-11-no-spider-shadow.png` and
+`owner-12-tree-shadow-on-spider.png`): arcs and rings of dark dots and short streaks on the lit
+grass slopes, following the terrain's contour steps and the edges of the trees' shadows. On main:
+the base's headless still at the lane's pose is byte-identical to Plan 0133's
+(`docs/plans/logs/0133.md`, "The spiders' sun shadow"), at `--time 15:00`, so not only under a
+low sun. Likely the same fault as "Dotted rows and moire on near slopes under a low sun" above
+(near field, level 0), not attributed: the column horizon read at a contour step's riser, the
+far normal's band, a cover source. **What it takes:** that entry's reading (the pose headless,
+a term split of the slope with the strip tool), at this pose too. **Pick up:** with that entry;
+the two close together.
 
 ### A mip by majority can drop a roof one or two voxels thick
 
@@ -305,11 +487,17 @@ Inside the castle's keep: "it would be nice in the future rays of light inside s
 structures"; outdoors, the micro voxel landscapes video shows faint shafts between trunks (its
 trait 4). A low-resolution in-scattering march along the view ray that samples the key light's
 shadow, stable while it converges. No plan carries it (Plan 0035 lists shafts out of scope).
-**Pick up:** as an arm of Plan 0035's cloud phases, or with Plan 0120's church.
+**Pick up:** as an arm of the clouds' first plan (Plan 0035 closed on its haze half,
+2026-12-15), or with the castle's root light fixes.
 2026-12-06, the same gap outdoors: with the sun behind a canyon wall the haze's sun glow shows
 over the wall as if the rock were not there, because the haze's in-scattering takes no shadow
 (the owner's still: plan-0033 `live/verdicts/sun-glow-through-mountain.png`). The shadowed
 march above fixes both; nature-first and costed per profile.
+2026-12-08, seen again at the castle's approach at 08:00: the sun's glow shows through the
+fortress's towers and curtain wall (`~/Work/svet-live-archive/owner-stills/plan-0120/
+0120-haze-glow-through-wall.png`), and inside the church: the nave fills with a sunlit glow
+under a closed roof (`0120-haze-glow-inside-church.png`). Second owner report, so it is owed a
+plan, not a pick-up.
 
 ### Smoke and valley fog: a game-writable local media volume (wanted, owner 2026-12-02)
 
@@ -319,7 +507,7 @@ a valley-fog source by height above ground and terrain hollows, sampled at the M
 0035's `media` section and its shadow and sky reductions. The sky stays ADR-0030's. **What it
 takes:** an ADR beside ADR-0030 (volume against shell; froxels, a world-space grid or a clipmap;
 who writes it; cosmetic or replayed; the light through it; nothing in the bake). **Order:** after
-Plan 0035's brief 5a and 5b's cloud slot, and Plan 0036's haze term. Long form (the owner
+the clouds' plans (Plan 0035's brief 5b, moved out at its close) and the weather's haze term. Long form (the owner
 questions for the ADR, the risks) in the archive.
 
 ### Mirrors, lenses and a turning lighthouse (owner, 2026-12-03)
@@ -335,6 +523,54 @@ material property (a specular share and an index of refraction per row), each a 
 for the pixels that show one. **What it takes:** an ADR after Plan 0034 lands (one bounce or
 more, the cost per pixel against `docs/nfr.md`, how the bake and the light store see them,
 caustics out of scope). **Pick up:** after Plan 0034's reflection phases.
+
+### Root light fixes after the castle's window: a plan's outline (owner, 2026-12-08)
+
+Plan 0120's window: "architecture is great, the only problems are lighting", then "i don't
+think we should address castle by settings, we should fix root problem instead". The castle
+merges as built; the four findings are engine work (stills in
+`~/Work/svet-live-archive/owner-stills/plan-0120/`, the words in `docs/plans/logs/0120.md`,
+Phase 7). The recommended order, stable image first: (1) a spike at the owner's poses and
+hours that splits the dawn blotches and the window smear into their sources and reads the
+castle's glass as ADR-0047 rows; (2) the haze's in-scatter shadowed ("Light shafts" above,
+twice reported, its mechanism known); (3) the glass (next entry, an ADR); (4) the blotches'
+fix the spike names. One plan or two (2 can ride the clouds' first plan) is the draft's call.
+**Pick up:** first on the look track, with the light-on-load spike of "Next up" (owner,
+2026-12-15; was: right after Plan 0033 closes).
+
+### Glass lit by the sky behind it, not self-lit (owner, 2026-12-08)
+
+"At sunset the castle is very bright", from the windows and not from light inside; "the glass
+doesn't look like glass, more like a coloured panel" (`0120-dusk-glass-glow-outside.png`,
+`0120-dusk-glass-lit-vault.png`, `0120-glass-flat-panel-outside.png`). The castle's glass is
+opaque emitting rows, constant against an exposure that moves about 100 times over the day.
+Wanted, from nature: a pane as bright as the daylight it passes, dark from outside, with a
+little of the sky on it, and its colour on the floor. ADR-0047's translucent rows already
+filter what is behind them and pass the light rays whole, so the spike first reads the castle
+with such rows. **What it takes:** an ADR beside ADR-0047: a per-channel transmittance on key,
+sky and bake rays through translucent rows (the absorb walk carries a scalar one), the sky in
+the pane's reflected share, perhaps diffusion. Rejected: an emission scaled by the sky's
+level (it lights the room from no direction and still glows from outside). The plan re-blesses
+Plan 0120's sun goldens and the README's castle. Takes Plan 0120's "coloured light" followup.
+
+### Blotchy indirect light in a dim interior and on walls at dawn (owner, 2026-12-08)
+
+"Strange light inside in the early morning": cloud-like blotches on the church's apse vault at
+dawn (`0120-dawn-apse-blotchy-light.png`), and the same mottling on the sunless outside walls
+(`0120-glass-flat-panel-outside.png`). The source is unread; guesses: the brick records' few
+sky samples shown at a high exposure, or the half-resolution light's denoise. In the same
+still the open apse tracery reads pure white beside the coloured glass: the sky at an interior
+exposure, a matter for the exposure entries, not a glazing pick. **What it takes:** the
+outline's spike (composite, direct, indirect and temporal read apart at the pose, still and
+moving), then the fix it names.
+
+### Smeared stripes over the church's side windows (owner, 2026-12-08)
+
+In `0120-dawn-apse-blotchy-light.png` the nave's side windows carry diagonal smeared stripes
+of the glass's colours along their reveals. Unread; guesses: the emitting glass's light on the
+jambs stretched by the denoise or the upscaler's history at a grazing angle. It may leave when
+the glass stops emitting. **What it takes:** read in the outline's spike with the glass both
+ways; a fix only if it stays.
 
 ### Per-source indirect light (2026-10-22, reaffirmed 2026-11-04)
 
@@ -371,7 +607,217 @@ vector; it never writes a voxel. Rejected: GPU simulation as the truth, a raster
 **Owner, 2026-12-02:** stays here; its ADR is drafted alongside ADR-0094's plan after M10. Long
 form (the frames pass, the scenes for its readings) in the archive.
 
+### A trunk under its own crown gets no sun once settled (owner, 2026-12-15)
+
+At rest, with every record landed, a grown giant's trunk reads (25,23,23) near and (46,47,47)
+as a level-1 record: no sun at all, because the key's far visibility is the column horizon
+(`key far column`, `key cover off`, the defaults) and a column under a crown top is shadowed
+whole, however porous the crown
+([the light-on-load spike](reviews/2026-12-15-light-on-load-spike.md), owner question 1).
+The owner: not part of Plan 0145, which is the load only; its own look question. Candidates,
+unread: a cover source under a canopy (ADR-0084's setting, off), a porosity per column cell
+in the sun term, the baked key ray where a record holds one. **Pick up:** a look plan on the
+woods' light at rest, with a still under the crown at noon and at a low sun first. Stills:
+`owner-stills/spike-light-on-load/sizes-trunk-f00001-00080-00160-01499.png` in the live
+archive.
+
+### A lit strip in a shadow and a dark band on the ruins' lake, at rest (owner, 2026-12-15)
+
+Over the ruins' first lake (`--source ruins --seed 1 --eye 1448,1000,-400,90,-33`) a lit strip
+inside a shadow and a dark band on the water run along the sun's azimuth, the shape of the
+owner's still `owner-stills/plan-0142/0142a-img22.png`. Not the load's: a run with every level
+whole before frame 0 (`--settle-far`) shows both, 0.7 % mean difference from the settled
+frame of a loading run (`owner-stills/spike-light-on-load/ruins-lakepose-settledfar-f00119.png`
+and `ruins-lakepose-f01499.png`;
+[the spike](reviews/2026-12-15-light-on-load-spike.md), cause 4 iii). A fault of the sun term
+at rest, outside Plan 0145. **What it takes:** a reading of which tile, layer and class the
+strip's and the band's pixels read (`lit_read`, `store_own_visibility`), at that pose,
+settled. **Pick up:** its own small plan in the look queue, or the water plan if the band
+turns out to be the lake's.
+
+### Frame 0 of a headless run is white (2026-12-15)
+
+Every headless run's first frame reads a mean of 251 of 255: the exposure starts at 1.0
+(`crates/svet-render/src/exposure.rs`). Not checked in a window
+([the light-on-load spike](reviews/2026-12-15-light-on-load-spike.md), section 1).
+**What it takes:** one look at a window's first frame; if it shows, the exposure starts from
+the scene's first metered value.
+
+### The sun walk's levers not taken, and the light pass's cost with entities (Plan 0140, 2026-12-13)
+
+Plan 0140's Phase 2 read the entity-only sun walk over its guess; its Phase 4 takes the
+first-hit exit only (the lane's two days). Left, with the readings in `docs/plans/logs/0140.md`:
+- **The horizon skip:** no walk where `key_horizon_at` already reads 0. Saves in shade, nothing
+  on open ground; at the half tier the light pass and the temporal pass can disagree along a
+  shadow's edge, so it needs a reading of the pixels that change.
+- **A length cap on the walk:** unread whether the cost follows the ray's length past the root
+  box; it cuts long shadows at a low sun, the owner's to judge.
+- **The first-hit exit for the other `.found`-only callers** (the list lights' shadow rays,
+  `sky_shadowed`): it changes which pixels `entity_fresh` marks.
+- **The default light pass with entities drawn:** 0.08 ms with none, 1.3 to 1.4 ms at 4
+  spiders, 2.6 to 2.9 ms with the part cap full, straight down from 14 m, RTX, Floor, before
+  any walk. Not attributed. **What it takes:** a `profile-top.mjs --against` diff of the two
+  dumps and the entity hit's own rays counted.
+
+**Pick up:** the next entities plan that reads the light pass, or a RENOIR reading at Portable
+that names the walk.
+
+### A fresh hole's light lands a frame late in scene B (owner, 2026-12-15)
+
+`flicker::a_fresh_hole_holds_its_value_until_its_light_lands` (soak) at the spawn pose: scene A
+passes with the accepted ring (RING_AT 1.15 at D+0, 0.90 at D+1). Scene B's dig 5 lands at D+3
+against the D+2 bound, and the ring reads white on 21.67 % of its pixels for 2 frames (black-32
+2.93 %, white-16 0.28 %). This is a real flash. The owner kept the bar: the test stays red, and
+the landing mechanism gets its own small plan (what dig 5 waits on in B; the soak chore's logs
+hold the readings). **Pick up:** that plan, next in the look queue after Plan 0131 merges, since
+0131 moves the landing fade into the light pass.
+
 ## Performance and the frame
+
+### Lossless GPU shader, post and far-raster cuts, plus shader `NaN` guards (owner, 2026-12-17)
+
+Unit D of [the deep code audit](reviews/2026-12-17-deep-audit.md) (sections 1.1, 1.2.1, 1.2.2 and
+2.1, zero image change, no knob): `far_raster` sign-major face order (`3 * dir + axis`), Early-Z
+(`no discard`) interior-ring pipeline sorted front-to-back and cached bind group/views;
+`temporal.wgsl` sky `!rec.found` early-out, lazy `store_key_visibility` and `column_estimate`,
+`Params` `StoreHead`, shared 2x2 store taps and lazy `near`/3x3 loads; `composite.wgsl`
+view-precomputed `open_cam`, `FLAG_ANY_MARKS` and `rgba16float` HDR target; `mirror.wgsl`
+multiply-high shard index once per brick; `fsr2` deletes dead `spd_tail`, hoists `lanczos2` `wx`
+(-50M `sin()`/frame) and `rcas` exposure, and adds the 5 exposure/FSR 2 `NaN` guards; `atrous`
+single `moments_pass_in` load + `var<workgroup>` tiling and `bloom_threshold` 20x20
+`var<workgroup>` tiling + sampled `bloom_down`/`up`/`add`; `Store` 4 GiB cap, `[0,0]` resize clamp
+and `GpuWorld` ID on `Frame`. **Pick up:** Wave 2, right after in-progress Plans 0116/0144/0145
+and amended Plan 0143, before Plan 0146 and later feature plans.
+
+### Mirror sync, light-range allocator and frame CPU stutter (owner, 2026-12-17)
+
+Unit E of [the deep code audit](reviews/2026-12-17-deep-audit.md) (sections 1.2.3 and 1.3, no
+knob): move `Residency` `Arc::make_mut` outside `world.store.write_lock()` and feed `(loaded,
+evicted)` deltas to the bake thread; replace `PoolAlloc`'s O(N) `a.free` scans with per-page
+free-slot bitsets (`[u64; 32]`) for O(1) `spare_in_page`/`release_page` and contiguous page
+locality; give `sync_far` its own `SyncStats` stage, store 1-bit/cell clip masks for `far_sun`
+instead of full bricks, drop `m.quads.clone()`, keep a persistent sorted `dirty_columns` queue,
+stack-allocate `tile_mips`, and expose O(1) `GpuWorld::far_pending()`; move `lights.rs` to
+quarter-step binned Best-Fit + 1D-contiguous victim eviction + cached `ChunkLights` slices;
+coalesce post-submit `device.poll`, untimed `ComputePass`es and no-op `write_far_sun`/HUD writes.
+**Pick up:** after Unit D on the Perf track.
+
+### Portable on the baseline iGPU misses its 33.3 ms line while the view loads (RENOIR, 2026-12-16)
+
+Plan 0131's post-merge RENOIR cell (main `5988e562`, outdoor, Portable 1280 x 720 from 640 x
+360, `--sun 10,180`, quiet machine): wall p50 36.84 ms while in view waits (line 33.3; the
+column read 24.0 forest and 28.4 hills at `cde2e966`, 2026-11-26), 32.99 ms over the whole
+path, 2,052 of 4,283 frames over 33.3 ms. The GPU frame p50 is 27.7 ms; `gpu:temporal` 7.1 ms,
+`gpu:far raster` 7.6 ms and `gpu:hit` 3.6 ms carry it. No base cell was read, so the landing
+fade's share of `temporal` here is unknown (its RTX cost is 0.15 ms at rest). Readings:
+`docs/plans/logs/0131.md`, "RENOIR, post-merge". **What it takes:** one RENOIR bisect cell per
+merge since `cde2e966` that moved `temporal` or the far raster (Plans 0136, 0137, 0142, 0131),
+in a night batch, then the perf plans (0143, 0144) read their RENOIR cells against this.
+**Pick up:** the next night batch; Plan 0144's close names its RENOIR effect on the far raster.
+
+### Release `overflow-checks` in the headless crates: one reading of its cost (owner, 2026-12-15)
+
+[the weekly review of 2026-12-15](reviews/2026-12-15-weekly.md), finding 8, question 6 (b): the release profile sets no
+`overflow-checks`, so an unchecked integer edge panics a dev build and wraps a release one.
+The checked arithmetic at the wire, file and guest edge is `chore-decoders`' (question 6
+(a)). **What it takes:** `overflow-checks = true` for `svet-world`, `svet-sim` and `svet-net`
+in the release profile, read as ABBA pairs on the edit benches and on one fly-through run's
+streaming and frame scopes; the owner picks from the ratio. **Pick up:** at the next timed
+batch under the exclusive lock (it needs the GPU turn); until then no figure is claimed.
+
+### The landing fade's code in the tap costs `gpu:temporal` 0.15 ms at rest (Plan 0131's close, 2026-12-15)
+
+With the fade in the light pass (ADR-0108) `gpu:light` + `gpu:temporal` read +0.150 ms at a
+still camera after settle and +0.225 ms at the outdoor run's end against main `51dc2fff` (RTX
+3080 Laptop, Floor, 2560x1440, a loaded machine; `docs/plans/logs/0131.md`, the fix pass).
+The head read is gated by the table word's `TABLE_FADING`; what is left is the fade's code in
+the tap behind the flag (compiled out it read +0.085). The owner accepted it ("Accept +0.15
+ms, ship"). **What it takes:** a second `temporal` pipeline (and `hit`'s glass read) with no
+fade code, chosen a frame while no table word is flagged, or the branch hoisted over the whole
+read; an interleaved still pair judges it. **Pick up:** with the next perf plan on the
+`temporal` pass (the Denoise line of `docs/nfr.md` section 2 is missed outdoors).
+
+### The hit pass with no far field reads over its 3.0 ms line outdoors on the RTX (2026-12-05)
+
+Plan 0033's brief 0 read the hit pass with the far field off at 3.65 to 4.46 ms on the RTX 3080
+Laptop at Floor 1920 x 1080 (vista, outside and forest, `5524ba0e`; `docs/plans/logs/0033.md`),
+against section 2's "met" at 2.33 and 1.21 ms (`f8cbcb2d`, other poses). Not the far field's
+cost: the near march holds it. It would take a re-read at the old poses and a profiler diff to
+say whether the pass grew or the poses differ. Pick up at Plan 0129's close or Plan 0033's
+brief 8b, whichever reads the hit pass first.
+With the far field (Plan 0033's close, 2026-12-11): the horizon view's hit pass reads 1.16 to
+1.37 times its control on the RTX, 3.22 to 3.34 ms (`e32d9012`, loaded). The far raster is 1.2
+ms of it on the RTX and 6.1 ms on the RENOIR whatever the sun: vertex work on sub-pixel quads.
+**The lever:** fewer quads past level 1, by merged coplanar faces or a later plan's
+coarser stand-in.
+
+### The far raster is half the RENOIR's march in the ruins at Portable (Plan 0139 Phase 1, 2026-12-13)
+
+Main's far field, ruins at Portable (internal 853 x 480, two clip levels), the pose of Plan
+0139's run 5: the GPU's march reads 29.15 ms a frame filled, `far raster` 14.11 ms of it and
+`hit` 5.48 (`6a9242bf`; `docs/plans/logs/0139.md`, run 5), against the 6.1 ms the entry above
+gives for the forest. The frame holds 29 to 32 ms against a 16.7 ms pace. Plan 0139 holds the
+raster as a ratio to main and cuts none of it. **What it takes:** the entry above's lever
+(fewer quads past level 1) read on this pose first: quads drawn a level, and the raster's time
+against the count. Plan 0142's porous copies raise `far raster` 2.13 to 2.28 times at the forest's vista (both
+adapters) and leave run1's level (its log, Phase 5). Plan 0144's facing direction runs
+(`WHOLE_UNDER` 4096) and four indexed vertices a quad over a shared `u32` index buffer bring RTX
+3080 Laptop (ROG GA503QS, Ryzen 9 5900HS, `c0d67757`, loaded: indicative) `gpu:far raster` at
+1920 x 1080 to 1.958 ms at Floor forest (`gpu:hit` 0.797, GPU sum 6.71; 3 834 389, 805 154 and
+856 262 quads drawn at levels 1 to 3; High forest 2.007, `hit` 2.282, GPU sum 13.56), 1.175 ms at
+Floor hills (`hit` 1.447, GPU sum 6.77; 1 578 057, 820 355 and 865 202 quads) and 1.054 ms at
+Floor ruins (`hit` 1.662, GPU sum 7.31; 1 149 871, 1 080 789 and 1 230 918 quads); the four
+RENOIR Portable and Floor forest and ruins cells are queued in the night batch
+(`docs/plans/logs/0144.md`, Phase 3). **Pick up:** with the plan that takes "A
+range past 1 km", or the next budget pass on the far raster.
+
+### The far field's column tiles are its sync's largest cost while filling (Plan 0139 Phase 6, 2026-12-13)
+
+With the uniform chunks written free and no mesh on the render thread, `mirror sync: far columns` is the
+largest self cost under `mirror sync: far field` while the far field fills in flight: 0.40 to 0.44 of it
+(82 to 180 ms of 205 to 407 ms over 240 frames, RTX at Floor, the ruins), its p90 a sync 0.15 to 4.4 ms. A
+fill writes 1.88 times the column tiles main's wrote (56 913 against 30 279), and 0.85 of the levels' sun-term
+writes find the texel unchanged (`docs/plans/logs/0139.md`, Phases 4 and 6). **The fix:** one tile write a
+column for a sync's arrivals, and no write where the column's content did not move. **When:** the next far-field
+plan (Plan 0141's sun-cell phase, closed 2026-12-14, left these writes as they were).
+
+### The start's wait for the far ground on a slow source (Plan 0139, owner answer 10, 2026-12-13)
+
+A streamed start waits for the coarsest level's clip chunks in view (the stage `streaming the far ground`). On
+the ruins that is 2.3 to 2.9 s for 11 079 chunks on the RTX at Floor: the coarse path's generation, then the
+uploads (2.6 s over 78 syncs even with every chunk generated, each sync stopped by its bytes). The ruins'
+first frame reads about 2.0 times main's and 2.7 times the far field off; the owner's line is 2.5 of main's
+there, 1.5 elsewhere. **What brings 1.5 back:** one column read shared down a clip column in the ruins'
+coarse path, and the stage's uploads in fewer, larger syncs. **When:** a far-field plan after 0141, on the
+owner's word.
+
+### The ruins' far levels fill for minutes (owner, 2026-12-15)
+
+At the ruins' start pose each far level holds about a third of its 44 473 clip chunks 66 s
+after the first frame (RTX 3080 Laptop, High, loaded, main `adf93499`;
+[the light-on-load spike](reviews/2026-12-15-light-on-load-spike.md), section 1), where the
+woods' ball is whole at 36 to 50 s. Plan 0145 makes what shows meanwhile stable and leaves the
+throughput. The owner: the fill's length is Plan 0141's follow-up. Levers already here: "The
+full tier's queue in view order", "The far land after a jump", "The start's wait for the far
+ground on a slow source", "Settled start never settles on `--source ruins`". **Pick up:** the
+far-field plan after Plan 0141, with "Each far level's fill time after the first frame" as its
+first reading.
+
+### Each far level's fill time after the first frame (Plan 0033's close, 2026-12-11)
+
+Plan 0033's close review asked for the seconds from the first frame until each level's ball is mirrored. The
+log has the total only: 46 s on the RTX, 95 s on the RENOIR. Until level 3 is mirrored, the first frames show
+sky past the near. **What it takes:** a per-level line beside `far field: filled N ms after the first frame`.
+**When:** the first reading batch of the next far-field plan.
+
+### Smaller far rigs under the 10 s line (Plan 0033's close, 2026-12-11)
+
+Plan 0033's close marked 21 far tests soak (10 to 71 s alone on lavapipe). No smaller gated variant was
+written, so these claims run only on the weekly soak: the ten `sun::` bars, the canyon's far field, the windows
+following the focus, the bake with the far field on and off, a clip hit's store read and a still camera's far
+hits. The rigs' floor sits near the line (Phase 1's plane and box with no level reads 6.7 s). **What it takes:** a
+smaller scene per claim (one level, a narrower window, a lower resolution) under 10 s. **When:** the next plan
+that touches `gpu_far_field`, or a chore if a soak run fails on one of them.
 
 ### A LOD chunk is a full generation, mipped: the LOD shell from the coarse path (2026-12-02)
 
@@ -438,7 +884,11 @@ From [the review](reviews/2026-11-26-work-off-the-render-thread.md):
 - **The cold first start:** at 4 threads the RTX's first frame is 37.3 s (the two `light`
   pipelines are 37 s of 49); left: the census acted on (what a default start needs before its
   first frame), the default-off arms built behind it, why `light` costs the NVIDIA compiler
-  19 s. Plan 0103's cache does not help a first start.
+  19 s. A pipeline cache does not help a first start.
+- **A pipeline cache the consumer keeps** (Plan 0103, retired unbuilt 2026-12-15, with
+  ADR-0087): the driver's disk cache already warms a second start. **Pick up:** a consumer
+  asks for it, or a second start is measured cold (as on 2026-11-16, NVIDIA's cache over its
+  size limit).
 - **Over the 3 s line** (`docs/nfr.md` section 7): the cave under `near` 4.5 s, the tunnel in
   the window 3.9 s, the hall on the RENOIR 3.5 s.
 - **The loading frames stutter** near 24 fps on the cave and castle (a step of 70 to 140 ms
@@ -482,8 +932,8 @@ subgroups on the walk. (2) Flags fixed for a pipeline's life (`FLAG_SKIPS`, `FLA
 `coarse_span`, the composite's view-mode chains, `LIGHTING_GRADIENT`) as `override` constants
 (Plan 0044's `COUNT_STEPS` is the pattern). (3) `hit_pos` in `rgba32float` read by every screen
 pass, FSR 2's colour input at full float, the translucent layer written on every pixel. Each
-about 0.1 ms on the RTX, more on the Radeon. **Pick up:** when no lane holds the GPU, after Plan
-0092's hot reload, beside Plan 0110.
+about 0.1 ms on the RTX, more on the Radeon. **Pick up:** when no lane holds the GPU, beside
+Plan 0110; `flythrough --watch-shaders` (Plan 0092) is its edit loop.
 
 ### Shipped settings split from debug levers, one `Lighting` default (owner, 2026-12-04)
 
@@ -492,7 +942,36 @@ settings struct mixes what a consumer ships with levers only a reading uses, and
 has two sets of defaults. **What it takes:** a `debug` group the profiles do not vary and the
 consumer guide does not list, and one default. **Pick up:** after the removal plan (the
 review's questions 1, 2, 4 and 7) closes, as its last phase or Plan 0071's follow-on, so the
-split is made over the rows that are left.
+split is made over the rows that are left. **2026-12-13:** the removal plan, 0133, is closed;
+this is ripe. The arms no default uses no longer wait for it: the next entry dates them.
+
+### Unpicked arms, each with the date it leaves by (owner, 2026-12-15)
+
+[the weekly review of 2026-12-15](reviews/2026-12-15-weekly.md), finding 2, question 2 (a): "expires at the next close in its area" removed nothing in
+four closes, so each arm has a date. **An arm below leaves at the first close in its area
+after its date**, in a chore on the closing lane, unless a window used it since; the close
+review names the window or removes the arm. This entry is the one list (the leftovers of
+Plans 0133, 0136 and 0140 point here); an arm leaves the list with its code.
+
+- **Now, no date:** `EntityLight::Own`. The chore of 2026-12-16 kept it: the lighting row's
+  words `entity light world` are in `gpu_hud_golden`'s `mode_banner.png`, so the arm leaves
+  with that golden blessed again; no other golden moves with it (lavapipe, that day). The
+  removal as a patch, with the re-blessed banner: `~/Work/svet-live-archive/chore-arms/entity-light/`.
+- **With Plan 0145's Phase 6, not a date:** `NoRecordHold::Seeded` (its "What this removes").
+- **After 2026-12-22, the sky and key light** (`frame/settings/sky_light.rs`):
+  `Penumbra::Approach`, `KeyFar::Baked` (the bake's key rays go with it; ADR-0082's
+  mid-range question), `KeyFarMix::Blend`, `SkyNormal::Face`, `KeyCover::Ray`.
+- **After 2026-12-22, the light pass and its filter** (`frame/settings.rs`):
+  `FarSunStep::Disc`, `ShadowWalk::Full`, `StoreRead::Normal`, `LightWeights::Face`,
+  `YoungFilter::Edges`, `HistoryKill::Gradient` (with the gradient pass, `gradient.wgsl`,
+  the strata target and `--history`).
+- **After 2026-12-22, the rows off their defaults** the two leftovers lists carried
+  (`lighting.*`): `light_history_far` off, `sky_rays`, `sky_history`, `key_history`,
+  `candidates`, `sky_bounce`, `column_wait`. For a number or a switch what leaves is the row:
+  the default becomes a constant. (`landing_fade` and `key_cap` left with the flag-removal
+  chore, 2026-12-15, beside `probe_rays` and `probe_slices`.)
+- **Does not expire:** `EntitySunShadow::Off`, the owner's switch for a slow adapter (Plan
+  0140's answer 4 (a)).
 
 ### Budget lines over with no owner
 
@@ -515,6 +994,21 @@ question). **Pick up:** the throughput item with "The streamed mirror uploads a 
 (Plan 0135 cut the generation, not the sync); the refocus on the workers when a reading shows the
 queue waiting on `poll` (Plan 0135's workers read CPU-bound, so its arm W was never built).
 
+### Settled start never settles on `--source ruins` (2026-12-08)
+
+`--headless --settled-start --source ruins --shot lake` (seed 1, 1920x1080, release, RTX 3080
+Laptop) exits without drawing: `not settled after 50000 steps (50000 to residency, 0 of the
+queue)`, about 65 s, 17 077 full chunks and the LOD count still growing between two runs
+(27 638, then 36 942). **2026-12-12:** the settle's cap now counts progress, not steps; at High
+with `--settle-far` it reached 17 077 full and 40 700 LOD chunks after 59 673 residency steps
+(172 s at load 42 to 52, RTX) and settled, so the step cap was the wall here; the stills' run
+to run variance is not read again. The light queue was empty; residency is what never ends. Found by the
+README's ruins stills, which use `--pre-roll-stepped` and fixed frames instead. Their renders
+vary run to run at a fixed frame count (largest pairs 0.04 to 0.11 against 0.001 to 0.005 for
+the hills' stills), so `ruins-canyon` is `unjudged` in `docs/images/shots.json`. **Pick up:**
+with the far field (Plan 0033) or the next ruins plan: read what the residency plan keeps
+wanting (the LOD shell over the 2 km basin and the plateau beyond).
+
 ### Fast flight outruns generation at 30 m/s (owner's windows, 2026-12-05 and 2026-12-06)
 
 Plan 0135 (ADR-0111) doubled the generations a second and the owner's window passed at about
@@ -531,6 +1025,11 @@ queue waits on, the order of near and far, the mirror's upload) before any fix. 
 video's gates. **Owner, 2026-12-07 (weekly review question 7):** before that window, one architect
 reading of the two existing traces (headless `queued` 151 at 60 s against the window's 23 458 at 41 s),
 with no GPU time.
+**2026-12-08 (Plan 0114's window, run 8):** the ruins demo with its overgrowth on
+(`--source ruins`, `ruins::vegetated`) outruns at ordinary flying speed too: owner, "difficult to
+say, flying outruns". Its generation is the slow case: overgrown 18.5x plain per chunk (Plan 0114
+Phase 4), and 13.1x to 18.8x to idle at the default residency (`docs/plans/logs/0114.md`, "The
+owed residency"). The reading above should include a ruins run.
 
 ### The streamed mirror uploads a fraction of what a fast flight lands (2026-12-04)
 
@@ -550,21 +1049,104 @@ uploads.
 
 ## World, streaming and structures
 
+### World generation and audio SIMD throughput (owner, 2026-12-17)
+
+Unit F of [the deep code audit](reviews/2026-12-17-deep-audit.md) (section 1.4, bit-identical
+voxels, no knob): add `canyon.band` early-outs to `Ruins` `Bounded::chunk`, `Bounded::halo` and
+`RuinsSource::halo`, pool `Halo` and `Site` in `thread_local!`, Z-cull `drape::lay` in
+`PlantedSource::plant_into`, and add `SITE_OFFSETS` to `Moss`/`Stain`; delegate `StampedSource`
+`coarse_chunk`, `coarse_halo`, `halo` and `column` to `self.base` when disjoint from placement
+AABBs; pre-schedule `--woods sizes` clusters as parallel jobs and make `levels_tiled` single-pass
+over non-cubic bounds; pass `&[MaterialId; 512]` in `ChunkMips::pack` (dropping 73 `Box` allocs a
+chunk) and drop `castle_source`'s in-memory `.vox` round-trip; tile `svet-audio` `convolve` 8
+frames wide across L/R and slice-split `render_tap`. **Pick up:** Wave 2 (after in-progress Plans
+0116, 0144 and 0145 close), in parallel with GPU perf Units 0143/D/E, before later world plans.
+
+### `WorldRuntime` coordinator in `svet-runtime` and `svet-inspect` decoupling (owner, 2026-12-17)
+
+Unit G of [the deep code audit](reviews/2026-12-17-deep-audit.md) (section 3, widening
+[the weekly review of 2026-12-15](reviews/2026-12-15-weekly.md)'s finding 5): `apps/flythrough`
+holds `58,732` lines of Rust while `svet-runtime` holds `654`, and `apps/editor` links
+`flythrough` directly so it cannot inspect `voxel-roguelite`. **What it takes:** promote a
+`WorldRuntime` coordinator into `svet-runtime` (streaming+mirror step, atomic 4-way edit
+invalidation across `CoarseGrid`, `Streamer::note_edits`, `Frame::invalidate` and `mirror.sync`,
+plus `far.rs` policy, `settle.rs` and stable names for the three `debug` reads); extract the
+`inspect/` line protocol and `profiler/` dump so `svet-editor` attaches to any consumer; replace
+`.replace()` WGSL string surgery with `override`s/modules and split `gpu_world/far.rs`. **Pick
+up:** after Unit E settles on the Perf track.
+
 ### One forest: the grown trees picked at a window, classic removed (owner, 2026-12-04)
 
 [Engine review](reviews/2026-12-04-overcomplication-engine.md) finding 8, question 8 (a): two
 tree forms and three woods modes are live and none was picked. **What it takes:** an owner
 window on the grown forest (`sizes` against `biomes`), the pick made the default, then the
-classic form and the unpicked modes removed with their flags and tests. **Pick up:** after
-Plan 0116's roots fix lands.
+classic form and the unpicked modes removed with their flags and tests. **Pick up:** first
+on the world lane, as one new plan with Plan 0116's Phase 8, once 0116 closes (its roots fix
+merges with branch `plan-0116`).
+
+### A stamped castle's far field: the hills past the castle (owner, 2026-12-15)
+
+`castle-skyline` (docs/images/shots.json) shows flat haze past the near slopes: a source wrapped
+by a stamped castle (and `--vox`) answers `ClipFill::Unsupported` (`Args::coarse_path` in
+`apps/flythrough/src/cli/parse.rs`), so `--far-field on` reserves its pool and never fills. **What
+it takes:** a coarse path through the stamp wrapper (the castle's prefab cells over the hills'
+own), a plan in the far-field area; then `castle-skyline` takes `--far-field on`, a still past the
+fill, and a judged tolerance, and the tester's menu takes the `castle-sun` scene back (out of
+`Scene::TESTER` since 2026-12-15; its path and air test stay). **Pick up:** second on the world lane, after one forest (the
+Sequence of 2026-12-15).
+
+### The mountains: 1.5 km of relief, a new plan (owner, 2026-12-15)
+
+Plan 0123 closed at Part A; its Part B (Phases 7 to 9 in
+[the closed plan](plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md),
+kept as notes) is a new two-day plan: a mountain source on `GradientNoise` and `Curve`,
+written against three clip levels and the shipped haze and mist, at most three arms a
+question, one owner window. **Unread:** whether the far raster's column tiles and the key
+horizon hold 1.5 km of relief; the column bound's wasted chunks (ADR-0102's Outcome).
+**Its close decides** `apps/terrain/src/erosion.rs` and `bound.rs`, which no scene calls: they
+leave there if unused. Also from 0123's followups: snow by altitude as a decoration rule;
+`check-determinism.mjs` over `apps/ruins` and `apps/terrain`. **Pick up:** at its turn on the
+world lane (`plans/README.md`, the Sequence).
+
+### A range past 1 km: levels and radii by pixel footprint, more octaves (owner, 2026-12-08)
+
+The owner's reference is another voxel engine drawing 32 km with no visible shimmer. Plan 0033's
+footprint study (`docs/plans/logs/0033.md`, "Footprint study (2026-12-08)", its section 3 (b) and
+"The reference engine") reads its range as octaves, not radius: with each level's radius sized
+to the pixel's footprint (about 17 clip chunks at a 1080-line frame against today's 22) every
+octave costs the same, so 1.5 km is four levels, 6 km six, 49 km nine. All arithmetic, nothing
+measured. **What it takes:** a new ADR over ADR-0028's radius clause; the level count past
+three (`CLIP_LEVELS`, the hit flags' level bits, the column tiles, deeper mips); the radius
+following the profile's internal frame; VRAM and generation against `docs/nfr.md` sections 3
+and 5. Takes in the entry below. **From Plan 0033's shortened path (owner, 2026-12-09), nothing
+read:** the cost of a longer reach (larger radii and a fourth level for every profile, on the
+raster's pool: VRAM and the far raster's time per step against the control; the 374.5 MiB the
+march held on the canyon is what it may spend) and Rich's fourth level to about 2 km as a
+candidate setting, the owner's pick in a window. **Pick up:** a plan of its own after Plan 0033
+closes; its first phase reads that cost, from Phase 7's pick of the switch.
+**Takes Plan 0123's Phase 8b** (owner, 2026-12-15, at that plan's close at Part A): the
+mountains seen whole, the owner's window on 1.5 km of relief at the longer range, with the
+relief picked in `15,000..=20,000` voxels there. It needs the mountains' plan closed first.
+
+### The far field's cut readings: the strip re-read, the exit line, the forest tables (owner, 2026-12-09)
+
+Plan 0033's shortened path cut three reading items no pick waited on; each as written is in
+`docs/plans/logs/0033.md` ("Moved from the plan, 2026-12-09 (the shortened path)" and
+"2026-12-05"). The strip re-read: the ring's hard edge against a per-chunk fade, and MSAA 4x on
+the far prepass against none. The per-level exit line: ground pixels, their mean luminance and
+the fallback pixels per hit level, with a fallback mark in the hit flags. The forest under a low
+sun: five configurations per adapter and the far-tree shadow ratio per level; the owner judges
+the far forest by eye. **What it takes:** each is a rig and one batch under the lock. **Pick
+up:** only if the owner's Phase 9 window names the ring's edge, late far chunks or the far
+forest's cost as a defect.
 
 ### A horizon past 2 km: clip levels beyond the fourth (2026-12-02)
 
 From the micro voxel landscapes review (trait 2): 3 km mountains seen whole. Plan 0033 draws
-three levels to about 1 km at Floor, a fourth to about 2 km as a Rich candidate. **What it
+three levels to about 1 km; the fourth, once a Rich candidate, is the entry above's. **What it
 takes:** a fifth level (3.2 m cells, about 4.5 km), deeper mips, the VRAM per level against
-`docs/nfr.md` section 3. **Wanted by** Plan 0123 Part B (1.5 km of relief; its "Amended
-2026-12-02 (owner)" lists the needs and projects the VRAM). **Pick up:** a plan of its own,
+`docs/nfr.md` section 3. **Wanted by** the mountains' plan (the entry "The mountains" above; Plan
+0123's "Amended 2026-12-02 (owner)" lists the needs and projects the VRAM). **Pick up:** a plan of its own,
 drafted at Plan 0033's brief 0 verdict, landing after 0033 closes.
 
 ### Biomes beyond the planting (owner, 2026-12-02)
@@ -583,7 +1165,8 @@ need work") and found its rock beds less red than their reference photos
 (`docs/references/local/canyon/`). The bed rows are `apps/ruins/assets/materials.txt`'s
 `rock-*` rows, drawn per seed by the basin's bed table. **What it takes:** the reference beside a
 still of the `overlook` and `canyon` shots at noon, then the rows' colours tuned at a window.
-**Pick up:** with Plan 0114's next phase or any look pass over the ruins.
+Plan 0114's window (2026-12-08) took the colours as they are ("colors are fine"). **Pick up:**
+any look pass over the ruins.
 
 ### Rivers and lakes by drainage at generation (2026-12-02)
 
@@ -615,7 +1198,7 @@ the CPU, and a reloadable parameters file in the fly-through. The part to copy f
 noise-to-value remap through a polyline (a table of `(in, out)` points, integer-friendly) and a
 small visualizer that draws the curve while it is edited; terrace, plateau and cliff come from
 that one remap. **Pick up:** with Plan 0114's canyon or Plan 0113's rules by shape, which are the
-same idea. **Partly taken 2026-12-02 by [Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)** (approved): the remap as `svet_world::Curve`,
+same idea. **Partly taken 2026-12-02 by [Plan 0123](plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)** (approved): the remap as `svet_world::Curve`,
 its plot in the relief example, and decoration by slope in the mountain source. Left here: the
 `WorldSource` helper and the hot-reloaded parameters file.
 ### A foundation under a snapped structure
@@ -634,17 +1217,39 @@ engine upgrade.
 
 ## Entities
 
-### The spider's mover tick costs twice the guess
+### Entities in a tester scene (owner, 2026-12-15)
 
-Read 2026-11-18 at Plan 0079's close (`docs/nfr.md` section 8): 64 spiders' movers read 1.4 ms a
-tick in the room course and 2.8 ms on the showcase, +3.07 ms of frame CPU against +1.5 guessed,
-while 64 walkers read 0.35 ms. Suspects, none attributed: the pose work per tick (`sample` of a
-fourteen-part clip, `blend` while fading, the `Pose` clones into `set_pose` and `prev`, all
-allocating), the sphere sweep's candidate boxes where a spider dwells at a pillar's edge (up to 220
-ticks), `solid_gradient` at `half` 6 (0.92 µs alone). Plan 0110 Phase 1 profiles `Walkers::tick`
-as a reading only. **What it takes:** the cut the profile names (a pose written in place, a tick
-every other frame for bodies out of view, a cheaper dwell). **Pick up when** a scene needs more
-than about 30 crawlers, or before the first consumer runs creatures on its server tick.
+Entities in a tester scene: the woods' spiders were judged creepy and misplaced (owner,
+2026-12-15); bring entities back placed on the ground in view, or one far away.
+
+### The spiders' movement is sporadic, not smooth (owner, window 0133, 2026-12-12)
+
+The owner, in Plan 0133's Phase 5 window (`--source outdoor --time 15:00 --entities 4
+--entities-walk on`, the RTX): "the spiders' movement is very sporadic, not smooth at all".
+Plan 0133 touched no entity code (its log, "The spiders' sun shadow": the diff over the
+fly-through's entities, `svet-entity`, the renderer's entities and `entity.wgsl` is empty), so
+it is on main. Unread, none attributed: the mover's tick against the frame (a fixed step drawn
+without `DisplayPose::between`, or the blend fed the wrong pair of ticks), the surface mover's
+dwell and turn on a slope's voxel steps, the clip's step against the body's speed, a frame
+time that jumps (the window ran at about 50 fps). Not compared in motion against an earlier
+build. **What it takes:** a headless reading of one spider's drawn position per frame on the
+hills (step sizes, repeats, reversals) beside its tick positions, then the cut it names.
+Named again in Plan 0140's window (2026-12-13), with the owner's direction: "we need to ease and
+smooth the surface that it crawls": the cut is in the surface mover's path over voxel steps (an
+eased, smoothed support surface), not only in the drawn pose's blend.
+**Pick up:** after the batch of Plans 0136, 0137, 0139 and 0140 (the owner's pause), as its own plan.
+
+### The spider's mover tick costs twice the guess (attributed, 2026-12-17)
+
+Read 2026-11-18 (`docs/nfr.md` section 8): 64 spiders cost 2.84 ms a tick on the showcase (+3.07 ms
+frame CPU vs +1.5 guessed). Attributed by [the deep code audit](reviews/2026-12-17-deep-audit.md)
+(section 1.4.4): `SurfaceMover::tick` lacks `CharacterController`'s `Boxes` scratch cache (running
+192 to 448 heap `Vec<SolidBox>` collections + `store.get()` lock cycles a tick) and re-runs
+`solid_gradient` (`2,197` voxels) even when stationary or in the same voxel; `Walkers::step`
+(`placed.rs:586-595`) runs 128 14-part pose evaluations before `Some(_) => continue` drops them;
+and `DisplayPose` inverts two `PartXform` matrices to re-extract `Quat`s already in `PartFrame.q`.
+**Pick up:** taken by Unit B (`Boxes` cache, stationary/voxel gradient cache, early `continue` in
+`Walkers::step`, direct `PartFrame` blend).
 ### Pathfinding over the coarse grid and the walkable map
 
 Parked 2026-11-18 (Plan 0079: a seeded wander, no pathfinding). The engine has the movers,
@@ -666,18 +1271,174 @@ the CPU side a per-chunk entity list and an LRU of models in the pool. **Thousan
 rasterised entities, which reverses ADR-0050: an ADR and a spike. **Pick up:** when a consumer
 needs more than 64 on screen.
 
-### The built-in walker and its scripted circle go with the library in the tester archive
+### The built-in walker and its scripted circle go, now the tester archive ships the library
 
-Parked 2026-11-18 (Plan 0079's Decision 5). `apps/flythrough/src/entities/walker.rs` and
-`Walkers::walk_pose` (its `f32` circle) exist only for a run with no entities library, which the
-tester archive is (`scripts/package-tester.sh` ships none). **What it takes:** the archive packs
-`apps/flythrough/assets/entities/`; `library::builtin`, the circle and the `with_walker` rows go;
-the tests move to the library's walker. A chore. **Pick up** with the next tester release that
-ships the library.
+Parked 2026-11-18 (Plan 0079's Decision 5); re-read 2026-12-15. `apps/flythrough/src/entities/walker.rs`
+and `Walkers::walk_pose` (its `f32` circle) exist only for a run with no entities library. The
+tester archive is no longer one: `scripts/package-tester.sh` packs `assets/entities/` (the
+release workflow greps `flythrough --library` for the spider). **Still owed:** the removal itself. `library::builtin`,
+the circle and the `with_walker` rows go, and the tests that stand on the built-in walker move
+to the library's `walker` rig: `grep -rn "with_walker\|walker::\|Pick::Builtin\|Source::Builtin\|walk_pose" apps crates`
+names the sites, too many files for a release chore. **Pick up:** its own chore, any time; what
+is left to decide is what a run with no library folder does (refuse `--entities`, or place
+nothing and say so).
 
 ## Tooling, tests and process
 
+### Gate and test-build speed: Lavapipe `PipelineCache`, lazy passes, `heavy-cpu`, `tests/support` `.rlib`, `mold` and `test-changed` target filtering (owner, 2026-12-17)
+
+Unit A of [the deep code audit](reviews/2026-12-17-deep-audit.md) (section 4, no knob) plus cuts
+1–4 and `scripts/lane.sh` / `close-plan.mjs` of [the tests and processes review](reviews/2026-12-17-tests-and-processes.md)
+(owner answers 1a–3a, 2026-12-17):
+- Nextest & pipelines: move `heavy-cpu` serialization from `profile.quick` to `[profile.default]`
+  in `.config/nextest.toml`; flip default-off passes (`P_GRADIENT`, `P_GATHER`, `P_PROBE_TRACE`,
+  `P_PROBE_BLEND`) to `lazy: true` and lazy-init `FarField`/`FarSun`/`SkyState` pipelines; enable
+  `wgpu::PipelineCache` on `DeviceType::Cpu` keyed by `info.driver_info`; fix the 5 permanent RTX
+  test failures (per-device `PipelineCache` keying in `test_support.rs` and `!hardware_named()`
+  guards on the 3 lavapipe-pinned hash/size tests in `gpu_far_field` and `gpu_frame`).
+- Build & link speed: extract `apps/flythrough/tests/support/` (`11,585` LOC compiled 44 times)
+  into a `[dev-dependencies]` `.rlib`; enable `/usr/bin/mold` on Linux (`.cargo/config.toml`) and
+  `sccache` (`15G`–`20G` cap, `CARGO_INCREMENTAL=1` kept for workspace crates); remove
+  `apps/editor` from `Cargo.toml` `default-members` (keep in `members`, close and CI); pass
+  explicit Cargo target flags in `scripts/test-changed.mjs` (`--lib --bins --test <cpu>` for
+  `quick`, `--test <gpu>` for `--binaries`, no example builds), drop `flythrough/wasm` from
+  per-phase `--clippy` unless touched, move `soleCommand` to tip/close only, and make `--binaries`
+  strict (no 54-binary regex explosion); add `scripts/lane.sh` and `scripts/close-plan.mjs`.
+- Gate-script fixes: per-binary `ENV_CAP` in `check-test-tiers.mjs`, lexer/base checks in
+  `check-budgets.mjs`, crate coverage in `check-determinism.mjs`/`check-surface.mjs`.
+**Pick up:** immediately once in-progress Plans 0116, 0144 and 0145 close (Wave 1, beside Unit B,
+before Wave 2's render lanes).
+
+### Consolidate 115 CPU integration test binaries and split `docs/backlog.md` index (owner, 2026-12-17)
+
+Follow-up chores from [the tests and processes review](reviews/2026-12-17-tests-and-processes.md)
+(cuts 9 and 10, owner answers 1a and 5a, 2026-12-17): (a) consolidate the 115 separate CPU
+integration test binaries under `crates/*/tests/` and `apps/*/tests/` into ~15 multi-module
+binaries (one `tests/cpu.rs` per crate, eliminating ~100 links per cold build and CI gate);
+(b) split `docs/backlog.md` (`27,391` words) into a short `<= 3,000`-word active index plus
+per-area detail files so architect interviews and closes stop loading ~40k tokens. **Pick up:**
+CPU-only chore immediately after Unit A merges.
+
+### The quick tier never builds the logic component (orchestrator, 2026-12-16)
+
+`c6311e8b` (the decoders chore) dropped `export_logic!` from `apps/flythrough/logic/src/lib.rs`;
+the component still compiled, with no `init` export, and only CI's `binary(component)` step
+saw it, red on both systems (run 49670742624); fixed by `chore-win-guest`. **What it takes:**
+`unused_crate_dependencies` on the `component` build, or the quick tier runs
+`binary(component)` after `scripts/build-guests.sh` when `apps/flythrough/logic` changes.
+**Pick up:** the next chore in the tooling area.
+
+### A census of the reading tests, then a removal chore (owner, 2026-12-15)
+
+[the weekly review of 2026-12-15](reviews/2026-12-15-weekly.md), finding 3, question 4 (a): the `#[ignore = "reading"]` tests run in no tier and most
+print rather than assert; `gpu_outdoor/dig_depth.rs` is known wrong and still there.
+**What it takes:** a census from `check-test-tiers.mjs`'s list: each reading test with the
+last log that cites a run of it (`docs/plans/logs/`, `docs/nfr/`); then one chore removes
+those no log of an open plan cites, and the seven unit tests behind `far-read` go with
+their rigs (Plan 0144's close). **Pick up:** once `chore-soak-green` is on main and one
+weekly soak is green. From now a close keeps a reading test only if the plan's log cites a
+run of it (the architect skill's review step).
+
+### Rehearsals and load strips start as a window does: `--pre-roll near`, the second run (owner, 2026-12-15)
+
+A default headless run hides every fault of a load: `--headless` defaults to `--pre-roll full`
+and a window to `near`, and a binary's first run spends about 30 s building pipelines while
+the streamer fills the world, so its frame 60 is within 0.5 % of settled
+([the light-on-load spike](reviews/2026-12-15-light-on-load-spike.md), section 1). The owner:
+`--pre-roll full` stays the headless default (the goldens start as they did); a window's
+rehearsal and any load strip pass `--pre-roll near` and are the binary's second, warm run.
+**What it takes (a dev chore, no knob):** `scripts/rehearse-window.mjs` runs the binary once
+to warm the pipelines, then passes `--pre-roll near` on the run it shoots; the orchestrate
+skill's window brief and `docs/development.md` say so in a line. Plan 0145's own strips name
+the flags in its phases and do not wait on this.
+
+### Found at Plan 0131's close, none of it the plan's (close review, 2026-12-15)
+
+Each was read on main `51dc2fff` and on the plan's tip the same night, with the same result;
+logs `live/close-*.log` in the plan-0131 lane.
+
+- **Six asserting tests fail on the RTX and pass on lavapipe** (`SVET_TEST_ADAPTER=rtx`; they
+  reach the RTX since the runner's `--adapter`): `gpu_entities::the_probes_and_the_bake_see_no_entity`
+  and `gpu_frame::world_rig_is_deterministic` (a `wgpu-core` panic, "Cannot get non-existent
+  resource PipelineCacheId"), `gpu_frame::frame_bytes_hold_the_store_and_no_emissive_history`
+  (the frame's bytes), `gpu_far_field`'s `clip::a_held_back_neighbor_shows_no_side`,
+  `clip::an_unmirrored_level_reads_as_haze` and `filter::the_composite_takes_its_own_texels_light`.
+  **Pick up:** before a phase's RTX run is trusted as a gate for those binaries.
+- **Seven soak goldens red on main** (lavapipe): `bloom_floor_hall.png` 24.18 % of pixels over
+  2/255 (1.06 % at the weekly soak of 2026-12-13), `bloom_rich_hall.png` 24.06 %,
+  `bloom_vein.png` 8.26 %, `far_field.png` 91.61 %, `far_field_default.png` 3.27 %,
+  `ore_beacon.png` 12.81 %, and `golden::the_hills_far_field_hits_every_level` (hits by level
+  `[17899, 8962, 5454, 2819]` against `[17899, 8960, 6128, 3560]`). The last five were green
+  on 2026-12-13. The bloom three were re-blessed by chore-soak-green, the last four by
+  chore-soak-triage (2026-12-16; the entry below).
+- **Two gate goldens differ from their committed files by bytes, within tolerance**:
+  `castle_gate.png` and `cutaway_level.png`, rewritten the same at main `adf93499` and at the
+  plan's tip (Plan 0131's log, Phase 6). A re-bless with the soak chore.
+
+### Soak tests red on main (Plan 0142's close review, 2026-12-15)
+
+The close's area soak failed on main and the lane alike. chore-soak-green (2026-12-15) read
+each test, with the weekly soak's failures of 2026-12-13, on its base and attributed it: the
+class table of [its log](plans/logs/chore-soak-green.md) names every test, the commit that
+moved it and the fix (goldens re-blessed, rigs and references restated, bars as written but
+the one below). Left:
+
+- **`flicker::a_fresh_hole_holds_its_value_until_its_light_lands` is red; ruled 2026-12-15.**
+  The miss is the ring's black at the spawn (A dig 1, 1.07 % at D+0 against 0.05 %); the white
+  reads 0.00 %. The architect's ruling ([the chore's log](plans/logs/chore-soak-green.md),
+  "The fresh hole: the architect's ruling"): the pose rules' D+3 to D+5 band is withdrawn (the
+  reference landing is another run's figure and read D+1 before Plan 0133 merged), the miss
+  dates from between the soaks of 2026-12-06 and 2026-12-13, and it does not wait for Plan
+  0131, whose fade leaves the edit's held record alone. No bar was loosened. **What it
+  takes:** a dev chore on the log's brief: the pose at rank 1 with F1 and F3 asserted, the
+  bars read once there, and the spawn's ring attributed to a commit. **Pick up:** now; it
+  fails every soak until then. Plan 0131's tip check of this test is owed once it is green.
+  **The owner, 2026-12-15: the ring is accepted** (the held estimate against the landed
+  record, about 1 % of the ring darker for one to two frames at the dig; no plan owns it, the
+  attribution dropped), and the test stays at the spawn: rank 1 of the pose rules whitens A
+  (1.27 % over 8 levels against 0.10 %) and was withdrawn the same day. A's ring bars are
+  re-blessed (dig 1, 1.07 / 0.85 %) and **A passes; the test is red at B**, which no soak
+  since the re-planting had reached: `B dig 5: ring 1 lands D+3 (reference D+1)`, with the
+  black before the landing at 2.93 % and the ring's white at 21.67 % behind it (the log's
+  "The fresh hole back at the spawn"). **Pick up:** the owner's or the architect's word on
+  B's dig 5; none of it is the accepted ring.
+- **`gpu_sun`'s `a_dig_at_depth_holds_no_light_over_its_landing` passes at two bytes, not
+  one** (the owner, 2026-12-15): the hold's CPU estimate writes 3 where the landed record
+  reads 1 since Plan 0033's one sky ray. **Accepted by the owner (2026-12-15):** the
+  estimate's disagreement with the landed record stays, with no plan owning it; the bar is two
+  bytes and is not owed to Plan 0131, which leaves `bake/held.rs` untouched.
+- **No full soak has run on the fixed tree** (the lane's 6G cap killed the one attempt). The
+  orchestrator runs it; `docs/nfr/07-startup-and-build.md` takes its line.
+
+### The weekly soak of 2026-12-16 triaged (chore-soak-triage, 2026-12-16)
+
+The soak on `9bf69819` had 10 red and 3 timed out. Each was read alone on lavapipe and placed
+by commit in a scratch tree; the far goldens, `ore_beacon.png` and the path runs are fixed
+(the branch's commits say which commit moved each). The rest, done on the owner's answers
+of 2026-12-16 (the fresh hole stays red, above):
+
+- **`a_far_face_at_rest_keeps_the_open_filters_picture` and `_small` are retired** (the
+  owner, 2026-12-16): red since Plan 0136's merge `924f2ce3`, they tested `far_rest`, which
+  left with ADR-0113 (frame 40's far high-pass 2.06 / 2.23 times frame 3's against 1.2).
+- **Two outdoor soak runs outlasted their kill once the far field was in the window**
+  (Plan 0139's load stage `ffa9b21a` draws it from frame 0; lavapipe's `far raster` is 0.8 to
+  1.4 s a frame at 320 x 180). The owner's answers, 2026-12-16: the source switch runs with
+  `--far-field off` (it tests the near world): 116.6 s, its switched child 70.8 s of the
+  400 s guard at a load of 23. The radius run takes 400 frames and asserts at least 300
+  after full residency, which lands in the load: 830.0 s at a load of 34.
+- **The two long dst series outlasted the soak's 1800 s kill alone**, which `8c1519f5` set
+  from the lavapipe tests only (the batch 2205 s, the net 3577 s, one thread each, as at the
+  soaks of 12-06 and 12-13). The owner's answer, 2026-12-16: split into shards, every seed
+  kept, the seeds in the test's name. The net runs four shards of 50
+  (`net_seeds_154_to_203_of_512_ticks_pass` 956.4 s alone at a load of 24), the batch four of
+  250 (`seeds_758_to_1007_of_1024_steps_pass` 409.9 s at a load of 7.5).
+
 ### The README's images: what is left after the re-shoot of 2026-12-03
+
+Plan 0131's close (2026-12-15, `shoot-images.mjs --check` at its tip `beeec1dc`): `hall` is
+over its tolerance (cell share 0.004912 against 0.003), the other judged entries within; not
+read on main, and the hall's bloom goldens are red on main (above), so the plan is not shown
+to be its cause. Re-shoot `hall` with the next release's images.
 
 Plan 0093 closed on the owner's word; chore-lamp-readme re-shot every entry at v0.92.0. Left:
 the `flythrough` entries take `--pre-roll-stepped` and every `unjudged` entry is read again (one
@@ -691,12 +1452,74 @@ at v0.95.0, 2026-12-04: cell share 0.003142 against 0.003, load1 6.72 at the hol
 anchor's floor moved to 1/16, or noise at the margin; Plan 0124's close read 0.003230 on
 2026-12-05, every other judged entry within): taken by Plan 0035's brief 5g, which re-shoots
 every row `--check` names when it adds the dawn stills (owner, 2026-12-05: a sunrise and a
-misty forest). **Over at Plan 0134's close** (`--check`, 2026-12-06, on main 4efd63bb plus
+misty forest). **The hills at a low sun under the far field** (owner, 2026-12-06, Plan 0033's
+Phase 13 window: "wow this is amazing"): a new entry in `shots.json` after Plan 0033 merges,
+from run 6 (`--source outdoor --seed 1 --eye 0,-5568,906,90,0 --sun 10,270`, the far field on)
+or run 5's eye (`0,640,859,90,0`) at a low sun facing it; the still he saw is
+`live/verdicts/hills-lowsun-raster-amazing.png` in the plan's worktree. **Over at Plan 0134's close** (`--check`, 2026-12-06, on main 4efd63bb plus
 0134, load1 5.76 at the hold): `skylight` 0.81 against 0.007, moved by Plan 0134 (the dug
-shaft's stepped wall now lit, as `--key-far ray` lights it; the committed still shows the old
+shaft's stepped wall now lit, as the per-pixel key ray lit it; the committed still shows the old
 black wall); `canopy` 0.022, `mist-forest` 0.013, `sunrise` 0.0043 and `hud` 0.030 not
 attributed (the canopy still's trees sit shifted, not a light change). **Pick up:** the rest
 with the next re-shoot, before a release tag. Long form in the archive.
+
+**Stale after Plan 0138** (close review, 2026-12-12; `--check` not run, the GPU lock held
+for the owner): `hud`, whose `--hud` run now draws Plan 0118's glance row and `F2` pages.
+
+**Stale after Plan 0136** (close review, 2026-12-13; `--check` not run, on the orchestrator's
+word): every entry rendered at the defaults. Floor went to FSR 2 at 2 with the lighting at the
+render resolution, and every default golden moved with it. The re-shoot goes with the next
+release.
+
+**Maybe stale after Plan 0139** (close review, 2026-12-13; `--check` not run, Plan 0137's
+batch held the GPU): the `outdoor` and `ruins` entries draw the far field, which now fills
+in view first and draws no side beside an absent clip chunk; a still taken before its
+levels are whole may move. Read them with the same re-shoot.
+
+**Stale after Plan 0142** (close review, 2026-12-15; `--check` on the lane's tip with main
+merged, RTX, one exclusive hold of 522 s, load1 7.0 at the hold): 0 of 16 judged entries within
+tolerance (`walkers` and `ruins-canyon` unjudged), every one over by Plan 0136's move and Plan
+0142's on top of it: porous far crowns where the far field shows, and FSR 2's 8 jitter phases at
+every scale. The re-shoot goes with the next release; `live/close-shots-check.log` in the lane.
+
+**Re-shot after the land loads** (chore-readme-shots, 2026-12-15, main a9efef3c, RTX; the owner's
+word of 2026-12-14, "wait enough for land to load"): the outdoor and ruins rows take their still
+past the far field's fill and the light queue's first empty, by frame count (their notes give the
+frames read). A `--settled-start` outdoor run fills the far field inside the settle; its light
+queue empties about a thousand frames after frame 0. A ruins run (`--pre-roll-stepped`, no
+settle) fills about 3000 frames in; its old still at 1199 was before the fill. The castle rows
+draw no far field (a castle run turns it off). The new files wait for the owner's look before
+their commit. `--check` on the new files: every judged row within but `hall` (0.003053 against
+0.003, a row not moved). Left: the noise sets (the tolerances are the old ones), `walkers`'
+tolerance and `ruins-canyon`'s re-judging.
+
+**The hall row's spread across sessions is unexplained** (chore-soak-green, 2026-12-15): the
+same still read 0.003053, 0.0043 and 0.0054 against the committed file in three sessions (the
+last on the binary before Plan 0142), while renders inside one session agree far closer
+([the readings](plans/logs/chore-soak-green.md), "The hall row"). The tolerance was widened to
+0.009 to hold it. **What it takes:** what differs between sessions read (the pre-roll's step
+and chunk counts differ inside a session without moving the image, so not those).
+**Pick up:** at the next re-shoot of the hall row.
+
+**Re-shot after Plan 0033 merged** (orchestrator, 2026-12-11, main 2f3c9eec; the owner took all 16 moved
+stills): the far field ends the black band past the streamed extent, and `mist-forest`'s far slopes lose
+their stair steps. Seen in the side-by-side sheets: `sunrise` and `canopy` show a blocky patch pattern on
+the near ground, `sunrise`'s nearest crown has a stepped edge, and there is less sun glare than before.
+Plan 0137's item 7c read the patches (2026-12-12): each is one voxel face, dark where it is turned
+from the low sun, with no edge on a store's 20 cm grid, so it is not a store read and goes to the
+lighting root-fix draft with that reading (owner, 2026-12-11; "Root light fixes after the castle's
+window").
+The castle's picks (Plan 0120's sheet, 2026-12-08; the owner then postponed the pictures to
+here): tile 4, the cypress approach at noon (`--source outdoor --castle-shot approach --time
+12:00 --lamp off --frames 301`, frame 300; the eye world (-416, 980, 556), yaw 0, pitch 14);
+tile 7, the skyline at dusk (`--source outdoor --castle-shot skyline --time 18:30 --lamp off
+--frames 301`, frame 300; (-570, 390, 698), yaw 45, pitch 12); tile 9, the cave castle's
+crossing (`--castle-shot crossing --lamp off --frames 64`, frame 63; (482, 32, 72), yaw 0,
+pitch 75), each `--headless --settled-start --render 1920x1080` at seed 1. Plan 0120's lane
+committed these three as `castle`, `castle-skyline` and `castle-candles` in
+`docs/images/shots.json` and the README (`9fed787c`), the orchestrator's call to keep or drop. At
+the re-shoot `castle-candles`' tolerance becomes 0: its six renders were byte-identical, and
+Plan 0093's G13 says a set whose every pair reads 0 keeps 0 (Plan 0120's close; 0.001 today).
 
 ### Plan 0090 owes a stamp scene and a reading of the key mean's fade-in (2026-11-18)
 
@@ -705,8 +1528,10 @@ and Plan 0086's flicker amendment. Owed: an architect amendment to
 [Plan 0090](plans/0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md):
 (1) a prefab stamped on the hills at noon, the eye inside, counting the pixels that break rules
 1 to 5 over its settle; (2) the key mean's fade-in at an edit-cast shadow against the owner's
-`F`, which under ADR-0082's defaults applies with light history on only. **Pick up:** before
-Plan 0090's lane (after 0092).
+`F`, which since Plans 0133 and 0140 (the near light history and `KeyFar::Ray` gone) no world
+face shows: the key mean is kept at an entity hit alone, so (2) is void unless a mean returns. The scene's flags
+exist since Plan 0120: `--source outdoor --castle` stamps the fortress on the hills at start-up
+(its Phase 1 followup names a pose). **Pick up:** before Plan 0090's lane (after 0092).
 
 ### Builds write less: one gpu test binary, smaller debug info (owner, 2026-12-01)
 
@@ -797,7 +1622,7 @@ for the stats. The headless tests cover the mapping. At the next window session 
 
 Seen 2026-11-21 (`docs/plans/logs/0098.md`, scene A; RTX): the `steps` view drops the window to
 about 14 fps and the compositor flags it unresponsive. Unread: the view's own pass, or a cheaper
-path it disables. Pick up with the debug views (M7) or Plan 0118's inspector.
+path it disables. Pick up with the debug views (M7) or Plan 0138's editor.
 ### The forest dig at depth is checked by name on the RTX alone (2026-11-27)
 
 From Plan 0105: the forest's bars at depth (`gpu_outdoor`'s `dig_depth::reading`) could not become
@@ -891,7 +1716,7 @@ the world. **What it takes:** a line list the app fills each frame (world-space 
 colour), drawn by one pass after the composite and depth-tested against the hit buffer's distance;
 `svet-render` owns the pass, the app owns the list. Size M. M7's debug views (material ids, coarse
 grids, flags) need it as their canvas; Plan 0091 leaves it here. **Pick up** with the first M7
-debug view, after Plan 0118.
+debug view, after Plan 0138.
 ### A typed command line in the window, on the inspector's words (2026-12-02)
 
 From [`reviews/2026-12-02-far-lands-render-distance-and-menus-look.md`](reviews/2026-12-02-far-lands-render-distance-and-menus-look.md) (menu 4): a slash-command console
@@ -900,15 +1725,247 @@ history of answers, and unknown commands in red. Our palette finds and flips an 
 no argument. **What it takes:** the palette accepts a typed line in Plan 0118's protocol words
 (`set time 21:00`, `flip lamp`), completion from the key table, the answer as the notice row;
 one grammar for the owner, the agents and the inspector; apps only. Needs text events ("Mouse
-pointing and text events", above). **Pick up:** after Plan 0118 closes. **Owner-decided
-2026-12-02 (a):** after Plan 0118, the palette accepts typed protocol lines with completion from
-the key table; not dropped in favour of the inspector alone.
+pointing and text events", above). **Owner-decided
+2026-12-02 (a):** the palette accepts typed protocol lines with completion from the key table;
+not dropped in favour of the inspector alone. **2026-12-11:** Plan 0138 Phase 3 builds the
+console in the editor; the bare fly-through's palette waits on the owner's answer at Plan
+0138's window (whether the `Tab` menu stays). **2026-12-12:** it stays, with the `F2` pages
+(window 0138a). **Pick up:** now; Plan 0138 closed 2026-12-12.
+### The editor: iterate after Plan 0138 (owner, 2026-12-12)
+
+At window 0138a: "Editor is great, this is the way to go. We will iterate on it, but overall
+good." Every region was kept and the arms picked (every group with a search, the glance over
+the view, a click or `Tab` into the view); the `F11` look, the trackpad and the console drew
+no comment of their own, so nothing names what the next round changes yet. **What it takes:**
+a short interview on what he reaches for first in the editor, then a plan per round, each
+ending in a window. **Pick up:** now;
+[Plan 0138](plans/done/0138-one-editor-window-around-the-fly-through.md) closed 2026-12-12.
 
 ## Close-review leftovers, by plan
 
 Small items a close review found, none blocking, each a reading or a fix when its area is next
 open. An item leaves when it is done or a plan takes it; the chore and test items of 2026-12-03
 went to Plans 0128 and 0130.
+
+### Plan 0142's leftovers (close review, 2026-12-15)
+
+From [Plan 0142](plans/done/0142-band-reads-surface-cells-the-window-removals.md) (readings in
+`docs/plans/logs/0142.md`).
+
+- **The far copies' placement against their full detail is no longer claimed.** Done-when 9
+  rewrote `far_field_source.rs`'s `far_copies_hold` to compare the coarse path with the same
+  plants' copies rebuilt from each prefab: both go through `PlantedSource`'s placement, so a
+  wrong turn or anchor of a copy would pass. The old claim (each plant cell of the world's
+  downsample has one of the coarse path within a cell) still holds under the half rule.
+  **What it takes:** a third path in the test, every item rebuilt under `FAR_RULE`, read
+  against the downsample within a cell as before. **Pick up:** the next change to
+  `svet-world`'s plant far copies or the fly-through's trees.
+- **Done-when 8's "each class at most main's" was read against main at rest only.** On run1's
+  pan the tip's out-of-range shares (near 0.144 to 0.145 %, band 0.494 to 0.504, far 0.278
+  to 0.279) sit inside the Phase 3 binary's `nostore` controls (0.144, 0.477 to 0.569, 0.279
+  to 0.281), the per-voxel band as shipped, but that binary is not main. **What it takes:**
+  main's run1 pan, three runs, beside the tip's. **Pick up:** with the far-shimmer entry's
+  next reading.
+
+### Plan 0136's leftovers (close review, 2026-12-13)
+
+From [Plan 0136](plans/done/0136-full-resolution-lighting-and-the-filter-cut.md) (readings in
+`docs/plans/logs/0136.md`).
+
+- **Floor's denoise line is missed outdoors on the RTX**: 3.31 to 3.43 ms against 2.0 in the
+  forest, the hills and the ruins at rest, 3.0 to 3.2 ms of it the temporal pass over
+  960 x 540; the cave under the lamp reads 2.02 (the a-trous 1.80). Disclosed, not tuned
+  (the plan's Phase 5, done-when 4). The lighting line beside it has room: 0.2 to 1.8 ms of
+  4.0. **What it takes:** the owner's word on one of two: the two lines are re-cut (lighting
+  and denoise hold 6.0 ms between them and the pair reads 3.6 to 5.2), or a perf pass on `temporal.wgsl`
+  (a `profile-top.mjs` reading of what its 3 ms is at a stored pixel, which needs no
+  reprojection of a traced mean). **Pick up:** with Plan 0110 (the math hot paths), or sooner
+  if the Floor frame's wall line reads over 16.6 ms at ratio 2.
+- **The frame's wall line is unread at ratio 2.** "The frame, wall p50, while in view waits"
+  (`docs/nfr.md` section 2) was last read at ratio 1.5 with the half tier. The tip's batch
+  read the GPU scopes; 13 of its 16 cells ran under the stale 3.30 GHz CPU cap, labelled, and
+  their wall figures are indicative (the owner's rule of 2026-12-13: a capped CPU never
+  blocks work). **What it takes:** one quiet, uncapped run of the line's own command per
+  scene. **Pick up:** at the next tip batch of a render plan; it holds nothing.
+- **`dig_depth`'s reading miscounts the held pixels.** `gpu_outdoor/dig_depth.rs` counts a
+  `dig_held` pixel as a moments' w in `[2, 3)`; a pixel that passes around the filter now
+  carries `KIND_PASSES` (4) more, so a held pixel with no ray reads 6 and the printed "dig_held
+  pixels" line undercounts (by the code; not run). A reading (`#[ignore = "reading"]`), no
+  gate test. **What it takes:** the kind taken modulo 4 there, and one run of the reading.
+  **Pick up:** before Plan 0131's Phase 2 reads a landing with it.
+- **Words the removal left stale in source comments** (none asserted): the fly-through's module
+  doc and `upscaler_picks_the_kind_and_scale`'s doc name a default scale of 1.5
+  (`cli/mod.rs`, `cli/tests.rs`), as do `examples/settle.rs`, `tests/support/showcase.rs` and
+  `tests/support/settle/mod.rs`; `gpu_far_field.rs` `lit_pixels` still takes a `light` grid
+  and names `composite.wgsl`'s `downsample`; `LightWeights`' doc says "under both" of one
+  filter; `tests/support/media.rs` and `gpu_sun.rs` name a lighting tier; `hud/notice.rs`'s
+  `value_of` example is `lighting half`. `svet_render::debug::light_hit_positions` is now
+  `hit_positions` under a second name. **What it takes:** a chore, comments and one accessor.
+- **`light_history_far`'s question is open.** Its doc line asks whether the far rest needs
+  the history with no spatial filter on its stored light; Plan 0133 left the question for
+  this plan's filter and this plan read nothing for it (`far_rest`, the one reader in the
+  filter, left). **What it takes:** a rig that renders the row on and off at a far face at
+  rest (the stair rig `far_rest_reading` was retired with its tests on 2026-12-16; it is in
+  the history at `ecf76491`), read for what the eye would see of the difference, at the
+  render resolution. **Pick up:** with Plan 0137's Phase 1, which reads the far by term on this tip.
+- **The arms Plan 0133 listed** are dated in "Unpicked arms, each with the date it leaves
+  by" (Performance and the frame). This plan adds no arm.
+- **Performance differs from Floor in its output hint alone** since Floor took ratio 2
+  (`settings/tests.rs` `the_default_is_the_floor_and_the_profiles_differ_in_their_rows`).
+  Since Plan 0136 it draws Floor's image exactly (0.0000 % of pixels differ on lavapipe;
+  `gpu_golden`'s `performance_profile_golden` asserts that, chore-soak-green). The owner keeps
+  the profile (2026-12-15); whether it stays a row is the settings split's.
+  **Pick up:** the settings split.
+- **`emission_lands` and `fresh_lands` keep four taps** (`hitrec.wgsl`: the pixel and its
+  three neighbours toward + x and + y, what the full tier read, so FSR 2's reactive marks are
+  the window's). With one grid the own texel may be enough. **What it takes:** the reactive
+  mask's tests (`gpu_fsr2`) with one tap. **Pick up:** when FSR 2's marks are next open.
+- **The soak tier is unread at the render resolution** beyond the 37 soak tests Phases 2 and
+  5 ran by name: every test that built a default `Frame` ran the half tier before. The weekly
+  soak is the net; a red test there is this plan's.
+- **The owner's window, not reproduced headless:** black holes in the far land at High at
+  R1's pose (both arms draw the same black before the far field holds a level), and a far
+  wall lit as a hard bright rectangle through the canyon's shadow (where no layer of the sun
+  term holds a computed cell the read returns lit). Both are the unfilled far's:
+  [Plan 0139](plans/done/0139-far-field-fills-fast-with-a-stable-stand-in.md) read them; the
+  stills are under `~/Work/svet-live-archive/owner-stills/plan-0136/`.
+- **The plan's four `filter` tests read 24 to 38 s in the close's gate** (`gpu_far_field`
+  `filter::the_composite_takes_its_own_texels_light` 37.7 s, `a_stored_pixel_is_no_tap` 31.3,
+  `stored_light_passes_around_the_filter` 30.7, `the_lamps_light_is_still_filtered` 24.2), under
+  the 3.30 GHz cap at load 6.7, so indicative (`docs/nfr/07-startup-and-build.md`). **What it
+  takes:** the four alone, quiet and uncapped; one still over 10 s is shortened, or takes the
+  soak mark if another gate test holds its mechanism. **Pick up:** the next gate-time chore.
+- **Lane rule 6:** one shared hold of the whole gpu tier ran 2152 s after the merge of main
+  (the path map took every gpu binary where two were named). Not projected; a note for the
+  orchestrator's rules, not a code item.
+
+### Plan 0140's leftovers (close review, 2026-12-13)
+
+From [Plan 0140](plans/done/0140-entities-cast-sun-shadows-under-the-default-key.md) (readings
+in `docs/plans/logs/0140.md`); the walk's levers not taken are under "The sun walk's levers
+not taken" above.
+
+- **An entity's sun shadow is absent for one frame after a history reset** (the first frame,
+  a resize, `Frame::reset_history`). A near cube face casts the key ray there
+  (`shade.wgsl`'s `key_from_store` is false), the light pass runs no entities' walk, and the
+  temporal pass shows the reset mean's seed, the far estimate (`pair.wgsl`'s `key_mean`), not
+  the ray's sample. Read from the code, not from a run. **What it takes:** the walk's share on
+  the cast branch too (or the share multiplied into the seed), and a test that reads the
+  first frame after a reset. Pick up with the next entities plan in the light pass.
+- **No bar reads** the disc penumbra's width from a cast ray (shown at an entity hit alone)
+  or a tree shadow's travel with the sun
+  (the tests read the ray's geometry under `KeyFar::Ray` and left with it; the world's sun
+  shadow is the column horizon's, read by `gpu_sun`'s `key.rs`). `lighting.key_far` is listed
+  inert in the settings walk (the live queue): its one gate test of the image is
+  `a_records_landing_at_the_far_is_one_fade`. The `key_cap` row left with the flag-removal
+  chore (2026-12-15), so no test of it is owed.
+- **This plan's arms** (`penumbra`'s `approach` and `key_history` off its default; `key_cap`
+  left with the flag-removal chore) are dated in "Unpicked arms, each with the date it leaves by".
+- **The budget batch was read loaded under the 3.30 GHz CPU cap** (`docs/nfr.md` section 2,
+  indicative): re-read `off` and `hard` quiet and uncapped with the next light-pass batch.
+- **`shoot-images.mjs --check` was not run at the close** (the GPU turn was another lane's).
+  The shots that draw an entity are `walkers` and `spider-walk`, in the showcase; a key light
+  there would put a shadow under the spider that the committed clips lack. Read them at the
+  next check.
+- **The low sun was not judged** at window 0140a; the stills at 17:15 are in the lane's
+  `live/p2-stills/`.
+- **Nit:** `scripts/rehearse-window.test.mjs` still uses `--key-far ray` in its fixture
+  strings (any flag would do).
+
+### Plan 0133's leftovers (close review, 2026-12-13)
+
+From [Plan 0133](plans/done/0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md)
+(readings in `docs/plans/logs/0133.md`).
+
+- **The field look's readers are still in the tree** (the log's Phase 2, "Left for later"):
+  `MaterialFlags::CRISP` with the `.rig` grammar's `crisp` and `--crisp`, the cracks view
+  (`ViewMode::Cracks`, `CrackShares`), `--thin-rig`, `--seam-rig`, `--band-census`,
+  `svet-runtime`'s `startup::Stage::Field`, `SyncStats::pack_us` with `Stage::Pack`, and
+  `debug::MarchTimer`. Nothing reads them since the field left. **What it takes:** a chore;
+  `CRISP` is public API of `svet-world` and `svet-assets`, so the changelog names it. The
+  flags' cap in `scripts/budgets.json` falls with it.
+- **This plan's arms** are dated in "Unpicked arms, each with the date it leaves by"
+  (Performance and the frame). `lighting.history`'s `gradient` changes 706 and 941 pixels at
+  the far rest under a turning lamp and none in a still frame.
+- **No gate test reads the far rest's history.** The near-history tests left with the arm;
+  what they asserted (`Frame::reset_history`, the edit box's kill, the reprojection, an
+  exposure step killing nothing) still runs at the far rest, read only by the soak test
+  `a_still_camera_keeps_its_history` (`a_far_staircase_keeps_its_history` left with
+  `KeyFar::Ray`, Plan 0140). No committed
+  test tells `gradient` from `edits` there: the soak test
+  `the_lamp_light_that_left_the_cone_drops_in_each_history_mode` passes with both modes on
+  the same frames. **What it takes:** one rig under 10 s at the far rest (a reset, an edit, a
+  lamp turn), or the row's removal. Pick up with Plan 0131's Phase 2 (Plan 0136 closed without it).
+- **`gpu_sun`'s shared `frame` helper lost `light_history: true`** and its call sites pass;
+  they were not read one by one for whether each still reads the key ray's mean or passes on
+  the far estimate alone (`the_penumbra_holds_still_on_the_long_history` among them). **Done
+  2026-12-13:** Plan 0140's Phase 4 read them, a row a test (`docs/plans/logs/0140.md`, Step 3).
+- **`a_dig_changes_nothing_outside_its_reach`** (`gpu_outdoor/flicker.rs`, soak) was not run
+  after Phase 6; the next weekly soak reads it.
+- **The hills' frames until no chunk in view waits are two-valued** on the base and the tip
+  alike (353 against 1254 and 1381 on the base; `docs/nfr/02-frame-budget.md`): a rest of 26
+  to 48 chunks in view waits until the queue is near empty, or does not. Unexplained; the
+  timing batch ran under the 3.30 GHz cap. Pick up with the live queue's next plan, and
+  re-read the pairs uncapped then.
+- **Nit:** `apps/flythrough/examples/hero.rs`' module doc still says only `--look field`
+  mirrors the field's band slots; both are gone.
+
+### Plan 0138's leftovers (close review, 2026-12-12)
+
+- **The editor's frame against the bare fly-through's is not read at a usable load**
+  (`docs/nfr.md` section 2): three interleaved pairs, loaded, the third under the 3.30 GHz CPU
+  cap; GPU 1.15, 1.15 and 1.00. egui's CPU scopes read +0.45 ms with the panels shown. The GPU
+  p50 sums the run's own pass timers, so egui's GPU pass is in no reading, and ADR-0115's guess
+  of under 0.3 ms of GPU is unmeasured. **What it takes:** a GPU timer (or a profiler scope and
+  a Tracy capture) on the egui pass, then a quiet, uncapped re-read, as Plan 0138's readings log
+  (Phase 6) ran the pairs. Pick up at the editor's next round.
+- **`gpu_bloom_golden::bloom_floor_hall_golden` (soak) fails on main**: 1.0556 % of pixels past
+  2/255 on lavapipe (llvmpipe, Mesa 26.2.5) at main 16125cb8 and on the lane alike (Plan 0138's
+  readings log, Phase 6); Plan 0138's diff touches nothing it renders. Read it at the next soak
+  pass: a re-bless if the hall's light moved by a plan, a fix if not.
+  **Done 2026-12-15:** moved by Plan 0033's merge, then Plans 0136 and 0142; re-blessed
+  (chore-soak-green, `cc771821`).
+- **Nit:** `apps/editor/tests/gpu_editor.rs`' doc comment still guesses about 40 s; it read
+  25.1 s on lavapipe under a shared hold.
+
+### Plan 0120's leftovers (close review, 2026-12-09)
+
+- **The integer-only gates miss two castle files**: `flythrough::castle`'s
+  `the_castle_generator_holds_no_floating_point` lists `apps/castle/src/*.rs` by hand without
+  `dressing.rs`, and `scripts/check-determinism.mjs`' generation list lacks `dressing.rs` and
+  `hall.rs`. Neither names a float today. Fix: read the directory in both, a chore.
+- **The hills lose their coarse path and direct halo under `--castle` and `--vox`**: the outermost
+  `StampedSource<ClearedSource<_>>` answers `chunk` only (Plan 0120's Phase 1 followup).
+  Pick up with the LOD shell from the coarse path ("A LOD chunk is a full generation" above) or
+  Plan 0033's far copy of a stamped source, whichever comes first.
+- **`castle_vector` builds every tile and the 1100 chunks of the cave's box**, not only its own
+  tiles as Plan 0120's done-when 2 wrote; it holds the 10 s bar (7.7 to 8.2 s alone at the
+  close, loaded). Trim it only if it crosses the bar again.
+- **Nits**: `apps/castle/tests/palette.rs`' `the_stages_partition_the_castle` comment still names
+  the keep and its west tower (gone since Phase 3); `apps/flythrough/src/cli/mod.rs`' usage line
+  lists the castle shots without `approach` and `skyline`.
+
+### Plan 0115's leftovers (close review, 2026-12-08)
+
+From [Plan 0115](plans/done/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
+(readings in `docs/plans/logs/0115.md`).
+- **The vined chunk misses `docs/nfr.md` section 5's 2x line**: 4.4x the plain chunk at the
+  mouth and 6.5x on the surface after the sites (Phase 4b, loaded), the hills' halo the most of
+  it. `--vines` stays off; its flip is "The vines' default flip" under Plan 0124's leftovers.
+- **The floor form's frame cost on the RTX at Floor is unread:** every delta against the bare
+  hills lies inside the bare arm's spread under load 15 to 40, so the plan's "under 0.3 ms" is
+  neither met nor missed; the RENOIR reads +0.1 ms for the vines at Portable, repeated. **Pick
+  up:** a quiet RTX pair of `bare` against `woodsvines` (`live/cost/batch.sh` on the lane's
+  tree) when a quiet window is scheduled, or with Plan 0127's cost readings.
+- **`vegetation_floor.png` defends the vines more than the clumps:** from the `inside` spawn
+  the clumps lie 130 to 190 voxels out, not readable at 320 x 180. A pose with a clump near the
+  eye when the golden is next re-blessed.
+- **The unpicked `--woods sizes` and `biomes` (Plan 0122) reached the next close in their
+  area:** the backlog's "`--woods sizes` and `biomes` readings owed before either becomes a
+  default" (Plan 0122's leftovers) names their question. **Kept (owner, 2026-12-08):** `sizes`
+  carries the trees' variety and `biomes` the regions a later world needs; both stay settings
+  until that reading makes one a default. This plan's own arm for the next close: `--vines`
+  (off; its question is the wall-time bar above).
 
 ### Plan 0129's leftovers (close review, 2026-12-05)
 
@@ -936,11 +1993,13 @@ From [Plan 0124](plans/done/0124-unbaked-faces-and-the-near-wait-a-graded-sky-an
   streaming plan.
 - **The vines' default flip** (`--vines`, off since 2026-12-03; Plan 0115): flip it back only
   against a wall-time bar on the switched pre-roll (`pre-roll: ... ms of steps`), read with the
-  reach streamed first (now the default) and the hook above. **Pick up:** with Plan 0115's
-  Phase 3.
+  reach streamed first (now the default) and the hook above. **Pick up:** after Plan 0115's
+  Phase 4b (the anchor search from sites, amended 2026-12-08), with the hook.
 - **The budget raises the plan's growth needs** (check-budgets fails on 7 counts at the close;
   the counts are in the readings log, "Close-review fix pass"). The owner's call at the merge;
-  `no_record_sky` and `no_record_hold` (2 flags, 2 rows, 2 fields) leave with Plan 0133 Phase 6.
+  `no_record_sky` and `no_record_hold` (2 flags, 2 rows, 2 fields) stayed at Plan 0133's
+  close (2026-12-13): its walk read `no_record_hold` live under the defaults, and the caps were
+  lowered there to the counts.
 
 ### Plan 0130's leftovers (close review, 2026-12-04)
 
@@ -1011,17 +2070,27 @@ From [Plan 0128](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-
   **Pick up:** with the next quiet gpu-tier reading.
 - **`gpu_sun`'s `reading::reads_a_thin_far_walls_leak` compares nothing** under the default
   far source (`KeyFar::Column` casts no key ray to lift), as Phase 5 found for the staircase.
-  **Pick up:** set `KeyFar::Ray` there as the staircase test now does, the next time `gpu_sun`
-  is open.
+  **Done 2026-12-13:** removed with `KeyFar::Ray` (Plan 0140, Phase 4).
 - **Three soak tests fail before and after the floor's change alike** (Phase 5, under
   b53fc86f): `flicker::a_fresh_hole_holds_its_value_until_its_light_lands` (1.68 % against
   0.10 %), `the_forest_after_a_turn` (the sunlit floor settles in 60 frames, the headlamp's in
   33), `gpu_wobble::the_far_moves_no_worse_than_the_before` (hold +30: 98.77 % against 97.58 %
   + 1). Triaged in [the soak failures triage](reviews/2026-12-04-soak-failures-triage.md)
   (2026-12-04): all three passed CI's weekly soak at `11e4ee5a` and share the forest of seed 1,
-  re-planted in the window (Plans 0116 and 0122); none is attributed yet. **Pick up:** that
-  review's `chore-soak-forest` lane, first the pair at `c0aee08f` and `6e4cfba7`; its owner
-  questions 1 and 2 wait on the pair.
+  re-planted in the window (Plans 0116 and 0122). `chore-soak-forest` attributed all three to
+  `6e4cfba7` and restated the turn and the wobble; the fresh hole is still red. **Pick up:**
+  "The fresh hole's pose rules" in [the chore's log](plans/logs/chore-soak-forest.md) (owner,
+  2026-12-05: the architect sets the pose's rules; no looser bar).
+  **Read 2026-12-15** (chore-soak-green): the rules pick no pose on today's tree, and the
+  turn test passes at `TURN_EYE`; "Soak tests red on main" above carries what is left.
+  - **The forest's spawn now whitens a fresh hole on lavapipe** (A's white over 8 levels
+    1.68 % against 0.07 % before the re-planting, the size `DigEstimate::Surface` read). The
+    test moves to a pose that frames the old conditions, so the spawn's own look is undefended
+    and nobody has looked at it in a window. **Pick up:** once the rules' step 1 names the
+    input that carries the white, an owner look at the spawn's dig at `--sun 10,180`.
+  - **`the_forest_after_a_turn`'s pose (`TURN_EYE`) has criteria in the log but no assertion**:
+    a re-planting would fail it as a bar miss again. **Pick up:** the fresh hole's
+    `above_frame` pattern, when that test is next open.
 - **The weekly soak of 2026-12-06 at 4efd63bb: 7 of 148 failed** (orchestrator, 2026-12-08; log
   `~/Work/svet-soak-logs/2026-12-06.log`). Taken already: the two `gpu_wobble` tests (the rest bars
   re-read, a6681417; the far against the before, above), `a_fresh_hole_holds_its_value_until_its_light_lands`
@@ -1032,8 +2101,6 @@ From [Plan 0128](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-
   **Pick up:** the next weekly soak on a main past 317bd691; any of the three still red goes to a chore.
 - **The lavapipe threads' question stays open** (three against two; the owner's): the gate's
   wall is the lavapipe group's serial sum over its two threads.
-- **`--sky-anchor-floor` takes decimals only** (`0.0625`, not `1/16`), while ADR-0081 and the
-  owner speak in fractions. A nit for the next CLI pass.
 
 ### Plan 0126's leftovers (close review, 2026-12-03)
 
@@ -1071,10 +2138,20 @@ From [Plan 0122](plans/done/0122-tree-models-with-real-variety-size-classes-to-g
 - **The `profiler` build's bimodal outdoor start:** a Tracy capture with worker scopes when the
   loading screen is next open.
 
+### Plan 0114's leftovers (close review, 2026-12-08)
+
+- **The ruins' frame per profile is unread:** Floor on the RTX, the RENOIR at Portable and Rich
+  on the RTX, at the `lake` shot (`docs/nfr.md` section 2); the orchestrator's tip batch.
+- **The leaf-shadow styles under `--source ruins`:** the fly-through applies `outdoor_styles`
+  (the hills' leaf row ids, 8 to 25) to the ruins' table, where those ids are other rows. Inert
+  at the default `--leaf-shadow voxel`; `brick` or `absorb` styles the wrong rows. Fix: style
+  by the scene's own foliage rows, or none, outside the hills.
+- **The overgrowth's reach under a fast camera:** the Phase 7 conditional (a shorter stain and
+  tufts if the fill is slow) stays open on the owner's "difficult to say"; its reading is the
+  fast-flight entry's ruins run.
+
 ### Plan 0121's leftovers (close review, 2026-12-03)
 
-- **The overgrown canyon's residency to idle is unread** on the finished engine: owed by Plan
-  0114 before its close (a committed `--scene canyon` arm of `decor_cost residency`).
 - **The hills' rock-band early-out** reads rock where `OutdoorSource::material` can read a
   cavern in the band's lowest seven layers; fix with the next re-pin of `outdoor_vector`.
 
@@ -1187,11 +2264,8 @@ outdoor's main-thread mean, one boot, both binaries quiet; in view landed in the
 ### Plan 0098's, 0097's and 0094's leftovers (2026-11-20 to 2026-11-24)
 
 - Sequence B's "settled after" claim is thin; no gate test renders a held record (a rig under
-  10 s); `every_profile_holds_the_calm_picks` does not read `dig_hold`; `--dig-hold rays` goes
-  once the image test has another bite check (the owner's call).
-- The floor term and the lift reach the shader through soak tests alone; `tau_around` (1 s) has
-  no word from the owner.
-- `a_rare_hit_is_clamped` passes with the clamp off too.
+  10 s). The other items here left with Plan 0133 (2026-12-13): `dig_hold` and its `rays` arm,
+  the exposure's floor term and lift, and `a_rare_hit_is_clamped`.
 
 ### Plan 0096's leftovers (close review, 2026-11-23)
 
@@ -1247,8 +2321,8 @@ surface mover as a second walker in the net scenario; the soak batches' first we
 ### Plan 0113's followups (close review, 2026-12-01)
 
 The coarse arm of `order_check` landed with Plan 0114's Phase 4. Left: **the direct-halo
-reading**, the 2x generation projection, unread until a source has a direct `halo` (Plan 0114
-owes `RuinsSource` one); `docs/nfr.md` section 5.
+reading**, the 2x generation projection at `H = 8`: `RuinsSource` has a direct `halo` since
+Plan 0114 but reads only at its rules' margin of 23; `docs/nfr.md` section 5.
 
 ## Later apps
 
@@ -1265,8 +2339,11 @@ Plan 0118 keeps ADR-0061's menu whole and adds the inspector. "If we add a separ
 engine - menu should be there." After 0118's window, a plan decides which pages stay in the game
 window and which live only in the inspector (a superseding ADR for part of ADR-0061). **Owner,
 2026-12-02 (a):** the menu stays ADR-0009's grid; the polished look (a proportional font, framed
-panels, a pointer; The Far Lands' panels) goes into the inspector and the editor app. **Pick
-up:** after Plan 0118 closes.
+panels, a pointer; The Far Lands' panels) goes into the inspector and the editor app.
+**2026-12-11:** Plan 0118 is abandoned for Plan 0138's one editor window; the bare fly-through
+keeps the menu through that plan and the owner answers at its Phase 5 window whether it goes
+(a removal is a small plan of its own with a superseding ADR for part of ADR-0061). **Pick
+up:** after Plan 0138's window.
 
 ### Designer authoring: level and logic text, a separate compiler, an editor over the text
 
@@ -1288,7 +2365,7 @@ with gizmos, snapping and a preview of what an operation clears, voxel tools (br
 selection, copy as prefab, scatter and erode), undo by the op log, play mode. The placing
 interface from a survey of best practices (Unity, Godot, Unreal, Minecraft, Teardown, Valheim,
 Satisfactory, MagicaVoxel). **Open:** the toolkit, and whether it moves ahead of ADR-0072's
-spike. Plan 0118's inspector is the first step. Long form in the archive.
+spike. **2026-12-11:** the toolkit is egui (ADR-0115) and Plan 0138's editor is the first step. Long form in the archive.
 
 ### Building by hand: a belt of materials, a ghost preview, brushes, undo (Archreon, 2026-12-01)
 

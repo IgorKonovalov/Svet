@@ -125,15 +125,10 @@ fn shaft_run() -> Option<ShaftRun> {
         altitude_zero_z: SHAFT_GROUND as f32,
         ..Sky::uniform(1.0)
     }));
-    assert_eq!(
-        f.lighting().dig_estimate,
-        svet_render::settings::DigEstimate::Depth,
-        "the default estimate"
-    );
     f.light_mut().start_bake_queue(
         &gpu,
         svet_render::bake::queue_settings(),
-        svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
+        svet_render::bake::Slice::DEFAULT,
     );
     f.light_mut().set_bake_coarse(8, 2);
     let cam = shaft_camera();
@@ -226,14 +221,15 @@ fn shaft_run() -> Option<ShaftRun> {
 /// voxels dug from the ground ([`SHAFT_GROUND`], rock 56 voxels deep over 3 x 3 x 2 chunks under
 /// `Sky::uniform(1.0)`, the layer above air) by four digs of 10 voxels to 40 under it, each
 /// settled (the queue holding no dig, no fade, no job and no coarse block, then
-/// [`SHAFT_TAIL`] frames) before the next, under the default `Lighting::dig_estimate`
-/// (`depth`) and dig hold, lockstep (the live queue stepped in the test, the device waited each
+/// [`SHAFT_TAIL`] frames) before the next, under the dig hold, lockstep (the live queue stepped in the test, the device waited each
 /// frame), [`dig_frame`]'s lighting, seen from over the axis looking down. The last dig is read
 /// from D+0 to D+[`SHAFT_READ`] - 1, the last frame the settled one. (a) Every cell record
 /// holding a face the last dig made (a solid voxel beside a voxel it carved, by cell and
 /// direction), read as a dig's face reads it (`record_dig_visibility`): at D+0 (after the
 /// dig's step, the held record) its byte is over the settled frame's (the landed record) by at
-/// most one; the cells with no held record are counted and printed, their faces read by (b).
+/// most two (the hold's estimate draws its rays about the face's own direction, the bake's sky
+/// ray about the gradient normal lifted a voxel, so the two round a byte apart at the shaft's
+/// foot); the cells with no held record are counted and printed, their faces read by (b).
 /// (b) Over the display pixels whose hit lies in the last dig's box dilated by one voxel in a
 /// frame and in the settled frame, no frame from D+0 to the landing (the first frame whose
 /// `digs_baked` rose) shows the mean luma over the settled frame's by more than 4 display
@@ -266,7 +262,7 @@ fn a_dig_at_depth_holds_no_light_over_its_landing() {
             (Some(h), Some(l)) => {
                 let d = byte(*h) - byte(l);
                 worst = worst.max(d);
-                if d > 1 {
+                if d > 2 {
                     over.push((*c, *face, byte(*h), byte(l)));
                 }
             }
@@ -304,7 +300,7 @@ fn a_dig_at_depth_holds_no_light_over_its_landing() {
         SHAFT_READ - 1
     );
     println!(
-        "(a) {} dug cells by direction: {} with no held record {no_held:?}; {} held with no landed value {no_landed:?}; held over landed by more than one byte {over:?}; the largest held over landed {worst} bytes",
+        "(a) {} dug cells by direction: {} with no held record {no_held:?}; {} held with no landed value {no_landed:?}; held over landed by more than two bytes {over:?}; the largest held over landed {worst} bytes",
         cells.len(),
         no_held.len(),
         no_landed.len()
@@ -328,7 +324,7 @@ fn a_dig_at_depth_holds_no_light_over_its_landing() {
     assert!(excess[SHAFT_READ - 1].1 > 0, "rig fault: the last dig's box is not in view");
     assert!(
         over.is_empty(),
-        "dug cells held over their landed byte by more than one: {over:?}"
+        "dug cells held over their landed byte by more than two: {over:?}"
     );
     assert!(
         peak <= 4.0,

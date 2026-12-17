@@ -224,3 +224,13 @@ body above is kept as written; this section is what was built and read. The read
     the half tier.
 - **The `own` upscaler's mask was not read.** It is a branch in `upscale.wgsl`, not a texture,
   so only FSR 2's mask is asserted.
+
+### 2026-12-15: FSR 2's reactive mask takes no light term (Plan 0142's close)
+
+The Decision's "the upscalers' change and reactive mask compares the list now against the
+list of the older frame" no longer holds under FSR 2. Plan 0142's Phase 2 read
+`fsr2.reactive_light` at 0 inside the control's spread on every table, and
+`fsr2_leaves_no_trail_behind_a_light_in_flight` passes without it; the owner's pick removed
+the mask's light term, the setting, the older list and the light-change thresholds. A light
+change is FSR 2's rectification's to take. The list, its shadow rays and the light pass's
+history are unchanged.

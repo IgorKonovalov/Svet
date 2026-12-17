@@ -45,6 +45,10 @@ mod canopy {
                     no_fade: false,
                     pool: false,
                     seed_stale_f: false,
+                    far_normal_up: false,
+                    far_lit: false,
+                    far_material: false,
+                    far_window_up: false,
                 },
             },
             Arm {
@@ -62,6 +66,10 @@ mod canopy {
                     no_fade: false,
                     pool: false,
                     seed_stale_f: false,
+                    far_normal_up: false,
+                    far_lit: false,
+                    far_material: false,
+                    far_window_up: false,
                 },
             },
             Arm {
@@ -79,6 +87,10 @@ mod canopy {
                     no_fade: false,
                     pool: false,
                     seed_stale_f: false,
+                    far_normal_up: false,
+                    far_lit: false,
+                    far_material: false,
+                    far_window_up: false,
                 },
             },
             Arm {
@@ -96,6 +108,10 @@ mod canopy {
                     no_fade: false,
                     pool: false,
                     seed_stale_f: false,
+                    far_normal_up: false,
+                    far_lit: false,
+                    far_material: false,
+                    far_window_up: false,
                 },
             },
         ];
@@ -121,15 +137,6 @@ mod canopy {
             pub(in super::super) fn step(&mut self, rig: &Rig, cam: &Camera, light: &LightSettings) {
                 self.f.render_once(&rig.gpu, cam, light);
                 self.steps += 1;
-            }
-
-            /// Turns the light history on (`Lighting::light_history`, off by default,
-            /// ADR-0082): the ages the history bars read are its.
-            pub(in super::super) fn with_light_history(&mut self) {
-                self.f.set_lighting(Lighting {
-                    light_history: true,
-                    ..self.f.lighting()
-                });
             }
         }
 
@@ -192,19 +199,17 @@ mod canopy {
         }
 
         /// The settled exposure of the defaults under `sky` (or the headlamp alone): 64 frames
-        /// under the outdoor auto exposure (instant, the default sky anchor).
+        /// under the outdoor auto exposure (instant).
         fn settled_exposure(rig: &mut Rig, cam: &Camera, sky: Option<svet_render::sky::Sky>) -> f32 {
             let auto = Exposure::Auto(svet_render::exposure::AutoExposure {
                 min: flythrough::cli::OUTDOOR_MIN,
-                max: flythrough::cli::OUTDOOR_MAX,
-                sky_anchor_ev: Some(svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_EV),
                 ..svet_render::exposure::AutoExposure::instant()
             });
             let mut r = frame(rig, sky, sky.is_some(), auto);
             for _ in 0..64 {
                 r.step(rig, cam, &LightSettings::default());
             }
-            let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&r.f), 0, 32);
+            let st = svet_render::debug::read_buffer(&rig.device, &rig.queue, svet_render::debug::exposure_state(&r.f), 0, 28);
             svet_render::exposure::ExposureState::from_bytes(&st).current
         }
 
@@ -490,7 +495,7 @@ mod canopy {
             let Some((mut rig, cam)) = support::terms::forest_rig() else {
                 return;
             };
-            let phases = svet_render::settings::Fsr2Settings::default().phases(INTERNAL[0], OUT[0]);
+            let phases = svet_render::settings::Fsr2Settings::default().phases();
             println!("reading: the_canopy_ages on {}, {phases} jitter phases", rig.adapter);
             let t0 = std::time::Instant::now();
             let sky_cap = flythrough::default_lighting().sky_history;
@@ -545,7 +550,7 @@ mod canopy {
             let Some((mut rig, cam)) = support::terms::forest_rig() else {
                 return;
             };
-            let phases = svet_render::settings::Fsr2Settings::default().phases(INTERNAL[0], OUT[0]);
+            let phases = svet_render::settings::Fsr2Settings::default().phases();
             println!("reading: the_canopy_residual on {}, {phases} jitter phases", rig.adapter);
             // The lamp-lit floor: the headlamp alone, at its settled exposure.
             let e = settled_exposure(&mut rig, &cam, None);

@@ -42,7 +42,7 @@ fn level_config(world: &World) -> GpuWorldConfig {
 
 /// The software adapter with limits for the level's pool.
 fn device(world: &World) -> Option<(wgpu::Device, wgpu::Queue)> {
-    support::software_device(flythrough::level_pool_units(world, false) * UNIT_BYTES)
+    support::software_device(flythrough::level_pool_units(world) * UNIT_BYTES)
 }
 
 #[test]
@@ -333,12 +333,11 @@ fn the_level_spreads_over_capped_shards() {
     assert!(by_shard.iter().all(|&n| n >= 1), "{by_shard:?}");
 }
 
-/// The fly-through's default mirror over the level (no `--look field`: `GpuWorld::with_config`
-/// at `level_mirror_budget(.., false)`) holds no band slot: after the first sync it is not a
-/// field mirror, holds 0 band slots and 0 band units, its live bricks are the level's 383 608
-/// brick slots alone, and the field pass has no work.
+/// The fly-through's default mirror over the level (`GpuWorld::with_config` at
+/// `level_mirror_budget(..)`): after the first sync its live bricks are the level's 383 608
+/// brick slots alone.
 #[test]
-fn the_default_mirror_over_the_level_holds_no_band_slot() {
+fn the_default_mirror_over_the_level_holds_its_brick_slots_alone() {
     let (world, source) = level();
     let Some((device, queue)) = device(&world) else {
         return;
@@ -348,27 +347,15 @@ fn the_default_mirror_over_the_level_holds_no_band_slot() {
         &device,
         &queue,
         GpuWorldConfig {
-            budget_bytes: flythrough::level_mirror_budget(&world, chunks, false),
+            budget_bytes: flythrough::level_mirror_budget(&world, chunks),
             ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         },
     );
     gpu.set_focus(source.spawn());
     gpu.sync_now(&world, &device, &queue)
         .expect("the level fits its default budget");
-    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    let items = gpu.update_field(&mut enc);
-    queue.submit([enc.finish()]);
-    println!(
-        "default mirror: {} live bricks, {} band slots, {} B of band slots, {items} field items",
-        gpu.live_bricks(),
-        gpu.band_bricks(),
-        gpu.band_bytes()
-    );
-    assert!(!gpu.field_surface());
-    assert_eq!(gpu.band_bricks(), 0);
-    assert_eq!(gpu.band_bytes(), 0);
+    println!("default mirror: {} live bricks", gpu.live_bricks());
     assert_eq!(gpu.live_bricks(), 383_608);
-    assert_eq!(items, 0);
 }
 
 /// Every record's 16 brick-bits words hold, for each chunk, the bits of its bricks that are
@@ -466,82 +453,6 @@ fn the_level_s_opaque_masks_are_its_solid_bits() {
         }
     }
     assert_eq!(checked, 383_608);
-}
-
-/// The field surface's band on the level (ADR-0041), counted on the CPU over every chunk of
-/// the extent (`flythrough::band_census`), and the band slots of the level's mirror at the
-/// spawn: every `Full` brick with a surface voxel is a band brick,
-/// the mirror holds a band slot for each of the census's band bricks, and its live bytes grow
-/// by the census's packed bytes (a band mask and `ceil(n / 64)` count units per band brick, two
-/// header units for a uniform one) within 1 %, its reservation unchanged. The census, the
-/// band slots' bytes and the mirror's are printed.
-#[test]
-#[ignore = "soak"]
-fn band_census() {
-    let (world, source) = level();
-    let chunks = world.store().coords();
-    let cs = flythrough::band_census(&world, &chunks);
-    println!(
-        "census: band voxels {} solid, {} air; band bricks {} Full, {} uniform solid, {} uniform air ({} in all); Full bricks with a surface voxel {}, of them band {}; bytes packed {}, dense {}",
-        cs.solid_voxels,
-        cs.air_voxels,
-        cs.full_bricks,
-        cs.solid_bricks,
-        cs.air_bricks,
-        cs.bricks(),
-        cs.surface_full_bricks,
-        cs.surface_full_band_bricks,
-        cs.packed_bytes,
-        cs.dense_bytes
-    );
-    assert_eq!(cs.surface_full_band_bricks, cs.surface_full_bricks);
-    assert!(cs.surface_full_bricks > 0);
-    let Some((device, queue)) = support::software_device(
-        flythrough::level_pool_units(&world, false) * UNIT_BYTES + cs.packed_bytes * 2,
-    ) else {
-        return;
-    };
-    let mut gpu = GpuWorld::with_config(
-        &device,
-        &queue,
-        GpuWorldConfig {
-            budget_bytes: 1 << 30,
-            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
-        },
-    );
-    gpu.set_focus(source.spawn());
-    gpu.sync_now(&world, &device, &queue).unwrap();
-    let (live, allocated) = (gpu.mirror_bytes(), gpu.allocated_bytes());
-    gpu.set_field_surface(true);
-    let st = gpu.sync_now(&world, &device, &queue).unwrap();
-    assert_eq!(st.pending_chunks, 0);
-    loop {
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let n = gpu.update_field(&mut enc);
-        queue.submit([enc.finish()]);
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        if n == 0 {
-            break;
-        }
-    }
-    let grown = gpu.mirror_bytes() - live;
-    println!(
-        "band slots at the spawn: {} band bricks, {} B of band slots; mirror {} B live, {} B allocated ({live} and {allocated} without them), grown {grown} B against the census's packed {} B ({:+.3} %)",
-        gpu.band_bricks(),
-        gpu.band_bytes(),
-        gpu.mirror_bytes(),
-        gpu.allocated_bytes(),
-        cs.packed_bytes,
-        100.0 * (grown as f64 / cs.packed_bytes as f64 - 1.0)
-    );
-    assert_eq!(gpu.band_bricks(), cs.bricks());
-    assert_eq!(gpu.band_bytes(), grown);
-    assert!(
-        grown.abs_diff(cs.packed_bytes) * 100 <= cs.packed_bytes,
-        "grown {grown} B against packed {} B",
-        cs.packed_bytes
-    );
-    assert_eq!(gpu.allocated_bytes(), allocated);
 }
 
 /// The solid voxels of the chunk at the centre of `around` (indexed `x + 3 y + 9 z`, the

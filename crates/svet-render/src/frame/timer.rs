@@ -31,9 +31,6 @@ pub struct PassTimer {
     pub(super) blocking_reads: std::sync::atomic::AtomicU64,
 }
 
-/// The march pass's timer; the march and the HUD are timed alike.
-pub type MarchTimer = PassTimer;
-
 impl PassTimer {
     /// A timer of one pass, or `None` when the device lacks `Features::TIMESTAMP_QUERY` (the
     /// software adapter among them), so a caller there gets no timer rather than a validation
@@ -91,6 +88,16 @@ impl PassTimer {
     pub fn writes_at(&self, i: u32) -> wgpu::ComputePassTimestampWrites<'_> {
         assert!(i < self.passes, "pass {i} of {}", self.passes);
         wgpu::ComputePassTimestampWrites {
+            query_set: &self.queries,
+            beginning_of_pass_write_index: Some(2 * i),
+            end_of_pass_write_index: Some(2 * i + 1),
+        }
+    }
+
+    /// The timestamp writes for a render pass timed as pass `i`.
+    pub fn render_writes_at(&self, i: u32) -> wgpu::RenderPassTimestampWrites<'_> {
+        assert!(i < self.passes, "pass {i} of {}", self.passes);
+        wgpu::RenderPassTimestampWrites {
             query_set: &self.queries,
             beginning_of_pass_write_index: Some(2 * i),
             end_of_pass_write_index: Some(2 * i + 1),

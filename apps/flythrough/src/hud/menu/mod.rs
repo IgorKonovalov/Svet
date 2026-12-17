@@ -124,9 +124,13 @@ pub struct RunView {
     pub placed: bool,
     pub streaming: bool,
     pub coarse: bool,
+    /// Whether the far field is placed (`--far-field on`): it switches on and off.
+    pub far: bool,
     /// The settings rows inert under the run's live settings: an entry that changes one is
     /// marked (`crate::inert`).
     pub inert: crate::inert::Inert,
+    /// The stats page the overlay shows, `None` while it is off: the readings entries' rows.
+    pub stats: Option<crate::hud::pages::Page>,
 }
 
 /// The audio's switches and mix as the audio entries show them.

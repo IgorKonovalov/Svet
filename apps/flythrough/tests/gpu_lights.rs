@@ -329,108 +329,17 @@ fn an_emissive_ceiling_gives_the_analytic_irradiance_at_the_floor_center() {
     }
 }
 
-/// The hit positions, records and ages of `frame`'s last encoded frame.
-struct FrameRead {
-    pos: Vec<[f32; 4]>,
-    info: Vec<[u16; 4]>,
-    age: Vec<f32>,
-}
-
-fn read_frame(
-    device: &svet_render::wgpu::Device,
-    queue: &svet_render::wgpu::Queue,
-    frame: &svet_render::Frame,
-) -> FrameRead {
-    FrameRead {
-        pos: svet_render::debug::read_rgba32f(
-            device,
-            queue,
-            svet_render::debug::hit_positions(frame),
-        ),
-        info: svet_render::debug::read_rgba16u(
-            device,
-            queue,
-            svet_render::debug::hit_records(frame),
-        ),
-        age: svet_render::debug::read_rgba16f(device, queue, svet_render::debug::moments(frame))
-            .iter()
-            .map(|m| m[2])
-            .collect(),
-    }
-}
-
-/// Turns the light history on (`Lighting::light_history`, off by default,
-/// ADR-0082): the tests of its ages and reprojection read it.
-fn with_light_history(rig: &mut LookRig) {
-    rig.frame.set_lighting(svet_render::settings::Lighting {
-        light_history: true,
-        ..rig.frame.lighting()
-    });
-}
-
 /// Whether `p` lies in the voxels `min ..= max` dilated by one voxel, faces included.
 fn in_dilated(p: [f32; 4], (min, max): (VoxelCoord, VoxelCoord)) -> bool {
     (0..3).all(|k| p[k] >= (min.0[k] - 1) as f32 && p[k] <= (max.0[k] + 2) as f32)
 }
 
-/// A static camera over the cavity for 16 frames, then a radius-4 carve where the view
-/// axis meets the wall: the age reads 0 in every pixel whose hit lies in the carve's `aabb`
-/// dilated by one voxel and 16 in every other hit pixel; one more frame reads 1 and 17. The
-/// light history is on (`Lighting::light_history`, off by default, ADR-0082).
-#[test]
-fn history_dies_in_the_edit_box_and_ages_elsewhere() {
-    let mut writer = cavity_writer();
-    let world = std::sync::Arc::clone(writer.world());
-    let Some(mut rig) = LookRig::new(&world, None) else {
-        return;
-    };
-    with_light_history(&mut rig);
-    let camera = cavity_camera();
-    let light = svet_render::LightSettings::default();
-    for _ in 0..16 {
-        rig.frame.render_once(&rig.gpu, &camera, &light);
-    }
-    let r = writer
-        .apply(&EditOp::sphere(
-            center_of_voxel([40, 0, 0]),
-            4 * FIXED_ONE,
-            Mode::Carve,
-        ))
-        .unwrap();
-    let aabb = r.aabb.expect("the carve removes rock");
-    rig.gpu.sync_now(&world, &rig.device, &rig.queue).unwrap();
-    rig.frame.invalidate(aabb.0.0, aabb.1.0);
-    for (k, (inside_age, outside_age)) in [(0.0, 16.0), (1.0, 17.0)].into_iter().enumerate() {
-        rig.frame.render_once(&rig.gpu, &camera, &light);
-        let f = read_frame(&rig.device, &rig.queue, &rig.frame);
-        let (mut inside, mut outside) = (0, 0);
-        for i in 0..f.pos.len() {
-            if f.info[i][3] & 1 == 0 {
-                continue;
-            }
-            let want = if in_dilated(f.pos[i], aabb) {
-                inside += 1;
-                inside_age
-            } else {
-                outside += 1;
-                outside_age
-            };
-            assert_eq!(f.age[i], want, "pixel {i} at {:?}", f.pos[i]);
-        }
-        println!(
-            "frame {}: {inside} hit pixels in the dilated box at age {inside_age}, {outside} outside at {outside_age}",
-            17 + k
-        );
-        assert!(inside > 0 && outside > 0);
-    }
-}
-
 /// The hole's shown sky visibility of a slab under a uniform sky, the live queue baked to its
 /// end, then a radius-6 carve from above and one queue step (the provisional block written, the
-/// dig in flight) and no more, under `dig_hold`: per frame from N + 1 to N + 8, the pair's x at
+/// dig in flight) and no more: per frame from N + 1 to N + 8, the pair's x at
 /// every lighting pixel whose hit lies in the carve's bounds dilated by one voxel, and N - 1's
 /// largest x over the slab (the removed surface's).
-fn dig_held_frames(hold: svet_render::settings::DigHold) -> Option<(Vec<Vec<Option<f32>>>, f32)> {
+fn dig_held_frames() -> Option<(Vec<Vec<Option<f32>>>, f32)> {
     use support::queue::{Setup, fill, rig};
     let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
@@ -448,10 +357,6 @@ fn dig_held_frames(hold: svet_render::settings::DigHold) -> Option<(Vec<Vec<Opti
         vfov: 70f32.to_radians(),
     };
     q.frame.set_sky(Some(svet_render::sky::Sky::uniform(1.0)));
-    q.frame.set_lighting(svet_render::settings::Lighting {
-        dig_hold: hold,
-        ..q.frame.lighting()
-    });
     q.settle();
     let read = |q: &mut support::queue::Q| {
         q.render();
@@ -504,15 +409,15 @@ fn dig_held_frames(hold: svet_render::settings::DigHold) -> Option<(Vec<Vec<Opti
     Some((frames, removed))
 }
 
-/// Plan 0098 Phase 14: under `DigHold::On` a fresh hole's sky visibility is held: at every
+/// Plan 0098 Phase 14: a fresh hole's sky visibility is held: at every
 /// hole pixel (a hit in the carve's bounds dilated by one voxel) on frames N + 1 to N + 8, the
 /// dig in flight and never landing ([`dig_held_frames`]), the pair's x is the same on every
 /// frame, strictly between 0 and 1, and at most the removed surface's (N - 1's largest over the
-/// slab); under `DigHold::Rays` it differs between frames at some hole pixel.
+/// slab).
 #[test]
 #[ignore = "soak"]
 fn a_fresh_hole_holds_one_value_between_black_and_white() {
-    let Some((on, removed)) = dig_held_frames(svet_render::settings::DigHold::On) else {
+    let Some((on, removed)) = dig_held_frames() else {
         return;
     };
     let mut n = 0;
@@ -538,65 +443,6 @@ fn a_fresh_hole_holds_one_value_between_black_and_white() {
     }
     println!("held: {n} hole pixels, the removed surface's visibility {removed}");
     assert!(n > 0, "no hole pixel");
-    let (rays, _) = dig_held_frames(svet_render::settings::DigHold::Rays).expect("the adapter");
-    let moved = (0..rays[0].len())
-        .filter(|&i| rays[0][i].is_some() && rays.iter().any(|f| f[i] != rays[0][i]))
-        .count();
-    println!("rays: {moved} hole pixels move");
-    assert!(moved > 0, "under rays no hole pixel moves");
-}
-
-/// A camera that moves one voxel sideways between two frames keeps age 1 or more in at least
-/// 95 % of the pixels that hit the cavity's unchanged material, and every pixel whose hit
-/// changed material (a `Replace` the frame is not told of) reads 0. The light history is on.
-#[test]
-fn reprojection_holds_across_a_sideways_step_and_a_material_change_resets() {
-    let mut writer = cavity_writer();
-    let world = std::sync::Arc::clone(writer.world());
-    let Some(mut rig) = LookRig::new(&world, None) else {
-        return;
-    };
-    with_light_history(&mut rig);
-    let light = svet_render::LightSettings::default();
-    let mut camera = cavity_camera();
-    rig.frame.render_once(&rig.gpu, &camera, &light);
-    // Material 3 becomes 4 in a slab of the wall ahead, left of the axis.
-    writer
-        .apply(&EditOp::box_(
-            Fixed3([30 * FIXED_ONE, 2 * FIXED_ONE, -10 * FIXED_ONE]),
-            Fixed3([64 * FIXED_ONE, 12 * FIXED_ONE, 10 * FIXED_ONE]),
-            Mode::Replace { from: 3, to: 4 },
-        ))
-        .unwrap();
-    rig.gpu.sync_now(&world, &rig.device, &rig.queue).unwrap();
-    let (_, right, _) = camera.basis();
-    camera.position += right;
-    rig.frame.render_once(&rig.gpu, &camera, &light);
-    let f = read_frame(&rig.device, &rig.queue, &rig.frame);
-    let (mut same, mut kept, mut changed) = (0, 0, 0);
-    for i in 0..f.pos.len() {
-        if f.info[i][3] & 1 == 0 {
-            continue;
-        }
-        match f.info[i][2] {
-            3 => {
-                same += 1;
-                kept += usize::from(f.age[i] >= 1.0);
-            }
-            4 => {
-                changed += 1;
-                assert_eq!(f.age[i], 0.0, "pixel {i} changed material");
-            }
-            m => panic!("material {m}"),
-        }
-    }
-    let share = kept as f64 / same as f64;
-    println!(
-        "sideways step: {kept} of {same} unchanged pixels keep history ({:.2} %), {changed} changed pixels reset",
-        share * 100.0
-    );
-    assert!(changed > 0);
-    assert!(share >= 0.95, "{:.2} %", share * 100.0);
 }
 
 /// Phase 3's closed box in chunk 0 of a rock row of chunks `[0, 5)` along x, plus a flat
@@ -734,11 +580,10 @@ fn lamp_cave(
     for _ in 0..4 {
         rig.gpu.sync_now(&world, &rig.device, &rig.queue).unwrap();
     }
-    // The history kill's modes act on the light history, on here (off by default since Plan
-    // 0098 Phase 4).
+    // The library's default keeps no light history (`Lighting::light_history_far` off), so
+    // under both modes each frame shows its own light.
     rig.frame.set_lighting(svet_render::settings::Lighting {
         history,
-        light_history: true,
         ..svet_render::settings::Lighting::default()
     });
     let camera = svet_render::Camera {
@@ -775,6 +620,9 @@ fn accumulated_lum(rig: &LookRig) -> Vec<f64> {
 /// where plain accumulation at alpha 0.2 needs about 11 (0.8^11 = 0.086). In the gradient
 /// mode 99 % are under 10 % by frame 2 and all by frame 9 (reservoir reuse's bar, the default
 /// before ADR-0043, when lambda was read on the whole light).
+/// The library's default keeps no light history, so each mode reads every such pixel under
+/// 10 % at frame 1; the modes part where the far rest keeps the history
+/// (`gpu_settings_rows`' reading `the_history_kill_under_a_lamp_turn`).
 /// The whole light's frames are printed for the log.
 #[test]
 #[ignore = "soak"]
@@ -867,107 +715,6 @@ fn the_lamp_light_that_left_the_cone_drops_in_each_history_mode() {
     }
 }
 
-/// A still camera in the gradient mode, where nothing changes: the gradient reads only f16 and
-/// bfloat16 rounding, and the history keeps growing. After the 32 settling frames every hit
-/// pixel reads age 31 (0 on the first frame).
-#[test]
-fn the_gradient_keeps_history_where_nothing_changed() {
-    // One emissive path since ADR-0043: the name labels the messages.
-    {
-        let sampler = "table";
-        let Some((rig, _)) = lamp_cave(svet_render::settings::HistoryKill::Gradient) else {
-            return;
-        };
-        let info = svet_render::debug::read_rgba16u(
-            &rig.device,
-            &rig.queue,
-            svet_render::debug::hit_records(&rig.frame),
-        );
-        let ages: Vec<f32> = svet_render::debug::read_rgba16f(
-            &rig.device,
-            &rig.queue,
-            svet_render::debug::moments(&rig.frame),
-        )
-        .iter()
-        .zip(&info)
-        .filter(|(_, r)| r[3] & 1 == 1)
-        .map(|(m, _)| m[2])
-        .collect();
-        let full = ages.iter().filter(|&&a| a == 31.0).count();
-        let mut hist = std::collections::BTreeMap::new();
-        for a in &ages {
-            *hist.entry(*a as u32).or_insert(0u32) += 1;
-        }
-        println!(
-            "{sampler:?}: {full} of {} hit pixels at age 31; ages {hist:?}",
-            ages.len()
-        );
-        assert_eq!(full, ages.len(), "{sampler:?}: ages {hist:?}");
-    }
-}
-
-/// A moving lamp leaves static light alone: on the dark cave's pose (a vein in view), the
-/// edit-box mode, the headlamp's cone turns 30 degrees in one frame. The
-/// pixels the vein lights (an emissive part of at least a tenth of the frame's largest before
-/// the turn) keep their age rising: on each of the 40 frames after the turn at least 95 % read
-/// their pre-turn age plus the frames elapsed.
-#[test]
-#[ignore = "soak"]
-fn a_moving_lamp_leaves_the_static_lights_history_alone() {
-    let turned = svet_render::LightSettings {
-        turn: 30f32.to_radians(),
-        ..svet_render::LightSettings::default()
-    };
-    // One emissive path since ADR-0043: the name labels the messages.
-    {
-        let sampler = "table";
-        let Some((mut rig, camera)) = lamp_cave(svet_render::settings::HistoryKill::Edits) else {
-            return;
-        };
-        let before = read_frame(&rig.device, &rig.queue, &rig.frame);
-        let acc = svet_render::debug::read_float(
-            &rig.device,
-            &rig.queue,
-            svet_render::debug::accumulated(&rig.frame),
-        );
-        let lum = |e: &[f32; 4]| 0.2126 * e[0] + 0.7152 * e[1] + 0.0722 * e[2];
-        let hit = |i: usize| before.info[i][3] & 1 == 1;
-        let largest = (0..acc.len())
-            .filter(|&i| hit(i))
-            .map(|i| lum(&acc[i]))
-            .fold(0.0f32, f32::max);
-        let vein: Vec<usize> = (0..acc.len())
-            .filter(|&i| hit(i) && lum(&acc[i]) >= 0.1 * largest)
-            .collect();
-        assert!(vein.len() >= 100, "{} vein-lit pixels", vein.len());
-        let mut worst = (1.0f64, 0usize);
-        for k in 1..=40usize {
-            rig.frame.render_once(&rig.gpu, &camera, &turned);
-            let f = read_frame(&rig.device, &rig.queue, &rig.frame);
-            let rising = vein
-                .iter()
-                .filter(|&&i| f.age[i] == before.age[i] + k as f32)
-                .count();
-            let share = rising as f64 / vein.len() as f64;
-            if share < worst.0 {
-                worst = (share, k);
-            }
-        }
-        println!(
-            "{sampler:?}: {} vein-lit pixels; the least share at its pre-turn age plus the frames elapsed {:.4} at frame {}",
-            vein.len(),
-            worst.0,
-            worst.1
-        );
-        assert!(
-            worst.0 >= 0.95,
-            "{sampler:?}: {:.4} at frame {}",
-            worst.0,
-            worst.1
-        );
-    }
-}
-
 /// An emission-scale step from 1.0 to 0.25 on Phase 3's emissive-ceiling box, its store baked,
 /// the filter off, in the edit-box mode: the floor centre's accumulated irradiance has under 10 %
 /// of the change left after 11 frames (plain accumulation at 0.2 would leave 0.8^11 = 0.086).
@@ -987,7 +734,6 @@ fn an_emission_step_settles_within_eleven_frames() {
         vfov: 0.5,
     };
     let mut frame = svet_render::Frame::new(&device, &queue, 1, 1);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     frame.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         filter: false,

@@ -89,9 +89,10 @@ fn parse_eye(text: &str) -> Result<[f32; 5], &'static str> {
     Ok(eye)
 }
 
-/// The still and camera-pose flags, for the Run section.
+/// The still and camera-pose flags, for the Run section, with the far field's spike flags
+/// (`run::far`).
 pub(super) fn still_flags() -> Vec<Flag<Parsing>> {
-    vec![
+    let mut flags = vec![
         Flag::value(
             &["--eye"],
             "X,Y,Z,YAW,PITCH",
@@ -126,9 +127,9 @@ pub(super) fn still_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::switch(
             &["--settled-start"],
-            "with --headless: before frame 0 wait, ended by state and never by wall time, for \
-                 full residency and then a light queue with no job and nothing to refine; prints \
-                 `settled: ...` with the counts and steps, and exits non-zero past its step cap",
+            "with --headless: before frame 0 wait, ended by state, for full residency and then \
+                 a light queue with no job and nothing to refine; prints `settled: ...` with the \
+                 counts and steps, and exits non-zero when nothing has moved for 30 s",
             |p: &mut Parsing| p.args.still.settled = true,
         ),
         Flag::value(
@@ -149,5 +150,7 @@ pub(super) fn still_flags() -> Vec<Flag<Parsing>> {
                 Ok(())
             },
         ),
-    ]
+    ];
+    flags.extend(crate::run::far::far_flags());
+    flags
 }

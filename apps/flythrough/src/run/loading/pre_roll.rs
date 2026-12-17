@@ -1,7 +1,43 @@
 //! The loading's pre-roll stage: the live queue started on an empty store with the near chunks
 //! around the start camera listed, stepped until its chunks or its box end it, and its lines.
+//! Then, when the run draws a far field, the far ground: the far field placed in the mirror
+//! and the coarsest clip level in view waited for, generated and mirrored (ADR-0116).
 
 use super::*;
+use svet_world::lod::ClipCoord;
+
+/// Syncs in a row that mirror none of the far ground's chunks, with no clip job left in the
+/// streamer or the mirror's uploads deferred, after which the start goes on without them.
+const FAR_IDLE_SYNCS: u32 = 64;
+
+/// The far ground between steps: the coarsest level's clip chunks in view not yet mirrored
+/// (`svet_runtime::startup::far_ground`), from the camera the pre-roll baked for.
+pub(crate) struct FarGround {
+    level: u8,
+    waiting: Vec<ClipCoord>,
+    of: usize,
+    camera: Camera,
+    began: Instant,
+    syncs: u32,
+    idle: u32,
+    deferred: u64,
+}
+
+impl FarGround {
+    /// The stage's count for the loading frame's row.
+    pub(super) fn detail(&self) -> String {
+        far_ground_detail(self.level, self.of - self.waiting.len(), self.of)
+    }
+}
+
+/// The far ground's row: `7 652 / 7 902 clip chunks of level 3 in view`.
+pub(super) fn far_ground_detail(level: u8, done: usize, of: usize) -> String {
+    format!(
+        "{} / {} clip chunks of level {level} in view",
+        grouped(done),
+        grouped(of)
+    )
+}
 
 /// The `first frame light:` line: the candidates with no block and with a coarse one by where
 /// they lie against the view (the `bake queue view:` line's counts), read at the first opening
@@ -33,43 +69,36 @@ impl Run {
         );
         let frame = &mut gfx.frame;
         let settings = svet_render::bake::queue_settings();
-        frame.light_mut().start_bake_queue(
-            &gfx.mirror,
-            settings,
-            svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
-        );
+        frame
+            .light_mut()
+            .start_bake_queue(&gfx.mirror, settings, self.args.bake.slice);
         let a = &self.args.bake;
         crate::setup::apply_to(frame, |s| {
             let k = &mut s.bake;
             // The full-first radius follows `--near` until the pre-roll ends.
-            (k.budget, k.coarse_samples, k.near, k.full_first) =
-                (a.budget, a.coarse, a.near, Some(a.near));
-            (k.edit_ms, k.dig_reach, k.ring1_stretch) = (a.edit_ms, a.dig_reach, a.ring1_stretch);
-            (k.reach, k.tiers, k.drain) = (a.reach, a.tiers, a.drain);
+            (k.slice, k.coarse_samples, k.near, k.full_first) =
+                (a.slice, a.coarse, a.near, Some(a.near));
+            (k.dig_reach, k.reach, k.tiers) = (a.dig_reach, a.reach, a.tiers);
         });
         frame.light_mut().share_bake_world(self.world.clone());
         let thread = self.args.bake_thread();
         crate::setup::apply_to(frame, |s| s.bake_thread = thread);
-        frame.light_mut().set_bake_depth(self.args.bake.depth);
         frame
             .light_mut()
             .set_apply_cap(self.args.bake.apply_mib << 20);
         println!("{}", crate::hud::bake_apply_row(self.args.bake.apply_mib));
-        frame.light_mut().set_bake_slots(self.args.bake.slots);
         println!("{}", frame.threads());
         if frame.light().bake_queue().is_some() {
             let (order, withdraw) = (self.args.queue_order(), self.args.bake.queue_withdraw);
-            let (census, rule, audit) = (
+            let (census, rule) = (
                 self.args.bake.queue_census,
                 self.args.bake.queue_rule_reading,
-                self.args.bake.queue_rule_audit,
             );
             frame.light_mut().set_bake_queue(move |q| {
                 q.order = order;
                 q.withdraw = withdraw;
                 q.census_every_opening = census;
                 q.rule_reading = rule;
-                q.rule_audit = audit;
             });
             self.queue.listing_due = self.args.bake.queue_census;
         }
@@ -138,6 +167,8 @@ impl Run {
         let frame = &mut gfx.frame;
         let mirror = &mut gfx.mirror;
         if let Some(stream) = self.stream.as_mut() {
+            let view = crate::run::far::stream_view(&camera, frame.output_size(), 0.0);
+            stream.streamer.set_view(Some(view));
             stream.streamer.update(&[voxel_of(camera.position)]);
             // Each tick's time, as the frame loop records it: `track` reads a chunk's wanted
             // tick through it.
@@ -228,16 +259,152 @@ impl Run {
                 Stage::PreRoll(p)
             }
             PreRollState::Done(s) => {
-                self.restore_sync_budget(mirror);
-                self.end_pre_roll(frame, &p, &s);
                 l.progress.enter(Startup::Coarse);
                 l.progress.next();
-                if self.args.still.settled {
-                    Stage::Settle(Box::default())
-                } else {
-                    Stage::Field
+                if let Some(level) = self.far_ground_level() {
+                    // The far ground's syncs keep the pre-roll's: no time budget.
+                    self.end_pre_roll(frame, &p, &s);
+                    return self.enter_far_ground(gfx, level, p.camera, l);
                 }
+                self.restore_sync_budget(mirror);
+                self.end_pre_roll(frame, &p, &s);
+                self.place_far_after_pre_roll(gfx);
+                self.after_the_stages()
             }
+        }
+    }
+
+    /// The stage after the last weighted one: the settle under `--settled-start`, else the end.
+    fn after_the_stages(&self) -> Stage {
+        if self.args.still.settled {
+            Stage::Settle(Box::default())
+        } else {
+            Stage::Finish
+        }
+    }
+
+    /// The clip level a start waits for as its far ground: the coarsest one the run draws and
+    /// streams, when it draws a far field over a streamed world and has not placed it yet.
+    pub(super) fn far_ground_level(&self) -> Option<u8> {
+        let clip = self.stream.as_ref()?.streamer.config().residency.clip?;
+        let level = crate::run::far::far_levels(self.args.profile).min(clip.levels);
+        (self.args.far_draw && !self.far_placed && level > 0).then_some(level)
+    }
+
+    /// Starts the far ground: the mirror takes the far field's levels (`Run::set_far`), so its
+    /// syncs upload the clip chunks the stream has generated since the start, in view and
+    /// coarsest first, and the chunks of `level` in view from `camera` are listed.
+    fn enter_far_ground(
+        &mut self,
+        gfx: &mut Gfx,
+        level: u8,
+        camera: Camera,
+        l: &mut Loading,
+    ) -> Stage {
+        self.set_far(gfx);
+        let r_clip = self
+            .stream
+            .as_ref()
+            .and_then(|s| s.streamer.config().residency.clip)
+            .map_or(crate::run::far::R_CLIP, |c| c.r_clip);
+        let view = crate::run::far::stream_view(&camera, gfx.frame.output_size(), 0.0);
+        let waiting = startup::far_ground(level, r_clip, voxel_of(camera.position), &view);
+        l.progress.set(0, Some(waiting.len() as u64));
+        Stage::Far(Box::new(FarGround {
+            level,
+            of: waiting.len(),
+            waiting,
+            camera,
+            began: now(),
+            syncs: 0,
+            idle: 0,
+            deferred: 0,
+        }))
+    }
+
+    /// One tick of the far ground: the stream updated toward the start's view, polled into
+    /// the mirror, and the mirror synced with no time budget; it ends once every listed clip
+    /// chunk is mirrored. Then the run's own sync budget is back and the far field is placed
+    /// (`Run::place_far`), so the first world frame draws the coarsest level wherever the
+    /// full tier and the finer levels have not landed. A start whose chunks cannot arrive
+    /// (the mirror's records or quad pool full, a source that stops answering) goes on after
+    /// [`FAR_IDLE_SYNCS`] syncs without one, with a line.
+    pub(super) fn far_ground_stage(
+        &mut self,
+        gpu: &Gpu,
+        gfx: &mut Gfx,
+        mut f: Box<FarGround>,
+        l: &mut Loading,
+    ) -> Stage {
+        let camera = f.camera;
+        let (frame, mirror) = (&mut gfx.frame, &mut gfx.mirror);
+        let mut busy = false;
+        if let Some(stream) = self.stream.as_mut() {
+            let view = crate::run::far::stream_view(&camera, frame.output_size(), 0.0);
+            stream.streamer.set_view(Some(view));
+            stream.streamer.update(&[voxel_of(camera.position)]);
+            stream.tick_ms.push(ms_since(self.start));
+            let ev = stream.poll();
+            mirror.apply_events(&ev);
+            frame.light_mut().take_prepared(&ev.prepared, &self.world);
+            stream.track(&ev, mirror);
+            let st = stream.streamer.stats();
+            busy = st.queued_clip > 0 || st.clip_in_flight > 0;
+        }
+        mirror.set_focus(voxel_of(camera.position));
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let synced = mirror.sync(&self.world, &mut enc);
+        gpu.queue.submit([enc.finish()]);
+        if let Err(e) = synced {
+            self.failure.set(format!("mirror sync failed: {e}"));
+            return Stage::Done;
+        }
+        f.syncs += 1;
+        let before = f.waiting.len();
+        f.waiting
+            .retain(|&at| !svet_render::debug::clip_mirrored(mirror, at));
+        let left = f.waiting.len();
+        let deferred = svet_render::debug::far_stats(mirror).map_or(0, |s| s.deferred_syncs);
+        let stuck = left == before && (!busy || deferred > f.deferred);
+        f.deferred = deferred;
+        f.idle = if stuck { f.idle + 1 } else { 0 };
+        l.progress.set((f.of - left) as u64, Some(f.of as u64));
+        if left > 0 && f.idle < FAR_IDLE_SYNCS {
+            std::thread::sleep(Duration::from_millis(1));
+            return Stage::Far(f);
+        }
+        if left > 0 {
+            println!(
+                "far ground: {left} of {} clip chunks of level {} in view not mirrored after {} syncs without one; going on",
+                f.of, f.level, f.idle
+            );
+        }
+        println!(
+            "far ground: {} of {} clip chunks of level {} in view generated and mirrored in {:.0} ms over {} syncs, {} pending in the mirror; {:.0} ms since the start",
+            f.of - left,
+            f.of,
+            f.level,
+            ms_since(f.began),
+            f.syncs,
+            svet_render::debug::far_stats(mirror).map_or(0, |s| s.pending),
+            ms_since(self.start)
+        );
+        self.restore_sync_budget(mirror);
+        self.place_far(gfx);
+        l.progress.enter(Startup::Far);
+        l.progress.next();
+        self.after_the_stages()
+    }
+
+    /// The far field placed as the pre-roll ends when the run draws one with no far ground
+    /// to wait for ([`Run::far_ground_level`]): the mirror takes the levels (`Run::set_far`)
+    /// and uploads what clip chunks it is given under the run's own sync budget.
+    fn place_far_after_pre_roll(&mut self, gfx: &mut Gfx) {
+        if self.args.far_draw && !self.far_placed {
+            self.set_far(gfx);
+            self.place_far(gfx);
         }
     }
 

@@ -38,8 +38,6 @@ pub enum Arm {
     /// The fly-through's start: the far reads the record, else the column map's horizon, blended
     /// by the far normal's weight; the approach penumbra near.
     Picks,
-    /// The far's ray and the disc penumbra (`key far ray`, `penumbra disc`): the before.
-    Before,
     /// The picks under the albedo view: no lighting in the image.
     Albedo,
 }
@@ -48,7 +46,6 @@ impl Arm {
     pub fn name(self) -> &'static str {
         match self {
             Arm::Picks => "picks",
-            Arm::Before => "before (ray, disc)",
             Arm::Albedo => "lighting off (albedo)",
         }
     }
@@ -104,20 +101,13 @@ pub fn frame(rig: &Rig, arm: Arm) -> Frame {
     });
     f.set_material_styles(&flythrough::outdoor_styles(flythrough::LeafShadow::Voxel));
     let base = flythrough::default_lighting();
-    let (key_far, penumbra) = match arm {
-        Arm::Picks | Arm::Albedo => (base.key_far, flythrough::DEFAULT_PENUMBRA),
-        Arm::Before => (
-            svet_render::settings::KeyFar::Ray,
-            svet_render::settings::Penumbra::Disc,
-        ),
-    };
+    let (key_far, penumbra) = (base.key_far, flythrough::DEFAULT_PENUMBRA);
     f.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         key_far,
         penumbra,
         exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
             min: flythrough::cli::OUTDOOR_MIN,
-            max: flythrough::cli::OUTDOOR_MAX,
             ..svet_render::exposure::AutoExposure::default()
         }),
         ..base
@@ -132,7 +122,7 @@ pub fn frame(rig: &Rig, arm: Arm) -> Frame {
     f.light_mut().start_bake_queue(
         &rig.gpu,
         svet_render::bake::queue_settings(),
-        svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
+        svet_render::bake::Slice::DEFAULT,
     );
     f.light_mut().set_bake_coarse(8, 2);
     f

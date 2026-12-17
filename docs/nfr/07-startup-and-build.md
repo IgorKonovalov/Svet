@@ -95,7 +95,7 @@ overlaps the same way.
 **None.** No test took the soak mark or the sole mark in this chore. The GPU tests over the line
 at the cap that are over it at full clock too by the ratio (over 14.2 s at the cap) are the
 gate's only test of their mechanism: most are the deliberate gate variants of soak tests
-(`a_red_light_near_a_wall_draws_no_rings_under_fsr2`, `fsr2_marks_a_dropped_list_light`), the
+(`a_red_light_near_a_wall_draws_no_rings_under_fsr2`), the
 three loading-screen runs are one fly-through process each, and the rest step one rig whose
 state carries from arm to arm (a second bake on the same store, a frame swapped mid-run), so
 overlapping their arms would change what they test. With the wall under the line they stay in
@@ -103,7 +103,6 @@ the gate and are listed here:
 
 | Binary | Test | Base gate (N = 1) | Quiet after gate (N = 2) |
 |---|---|---|---|
-| `flythrough::gpu_fsr2` | `fsr2_marks_a_dropped_list_light` | 18.3 | 15.6 |
 | `flythrough::gpu_loading` | `a_benchmark_warms_up_from_the_first_world_frame` | 17.7 | 21.3 |
 | `flythrough::gpu_dynamic_lights` | `a_pulsing_emitter_marks_only_where_its_light_lands` | 17.4 | 18.8 |
 | `flythrough::gpu_loading` | `a_source_switch_shows_the_loading_frames_before_the_new_world` | 12.8 (a) | (a) |
@@ -223,6 +222,9 @@ notes below the table are the readings as recorded, in the same order.
 | 2026-12-01 | Plan 0091 | `02bd1e7b` | 1651 | 1131.4 | 16.1, loaded | under 19 min by 9 s, indicative |
 | 2026-12-03 | Plan 0125 | `972e1664` | 1819 | 1063.9 | 1.10 before the build, 2.75 at the end | under 19 min; 59 tests over 10 s, none the plan's |
 | 2026-12-05 | Plan 0129 | `083294c4` | 1944 | 1894.3 | 20.7 at the lock, 11.2 at the end, three lanes, loaded | over 19 min by 754 s, indicative, not a reading against the line; 163 tests over 10 s, none the plan's |
+| 2026-12-08 | Plan 0092 | `1319688d` | 1966 | 2523.1 | 7.49 at the start, 12.64 at the end, shared lock beside other lanes' gates, loaded | over 19 min by 1383 s, indicative, not a reading against the line; 237 tests over 10 s, none the plan's (`gpu_reload` 9.7 s) |
+| 2026-12-13 | Plan 0136 | `3be38be6` | 2046 | 2078.2 | 6.74 at the start, 6.53 at the end, shared lock, CPU capped at 3.30 GHz, loaded | over 19 min by 938 s, indicative, not a reading against the line; 185 tests over 10 s; the plan's four `gpu_far_field` `filter` tests 24.2 to 37.7 s |
+| 2026-12-14 | Plan 0141 | `d46851a7` | 2093 | 2432.0 | 15.4 at the start, 7.45 at the end, shared lock beside Plan 0142's lane, loaded | over 19 min by 1292 s, indicative, not a reading against the line; 205 tests over 10 s; the plan's `a_far_hit_with_no_sun_cell_reads_its_horizon` 38.5 s, its soak mark owed |
 
 ### The readings as recorded
 
@@ -272,6 +274,12 @@ notes below the table are the readings as recorded, in the same order.
 **Reading (Plan 0128 Phase 6, 2026-12-04, the merge of main `abf015ff` (v0.94.0) into plan-0128 at `89c957d7`, dev reference on lavapipe, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, exclusive perf lock after Plan 0124's batch, 16G cap, 12 build jobs, guests and the gate's binaries built before the lock, `quiet_wait` passed, `--status-level pass`):** 1835 run, 1835 passed (2 slow), 306 skipped, **1076.1 s, under the 19 min line by 64 s, over Plan 0087's 849.9 s by 226 s; quiet at the start (load1 1.91, Tctl 49 C, GPU P0), load1 2.91 and 80 C at the end, but Plan 0124's lane built and ran its quick tier beside it from about 03:08 to 03:12, so the reading is loaded in that window.** The tests in it (`gpu_indirect`'s and `gpu_golden`'s) read 2 to 6 times their quiet alone times (4.6 to 9.8 s); with those two binaries at Phase 2's figures the wall is about 985 s, an estimate. The wall is the lavapipe group's serial sum over its two threads (1064 s of 2129); no GPU test reads over 10 s alone, so the difference to 849.9 s is the group's size, not one test (`docs/plans/logs/0128.md`, Phase 6, names the binaries). Phase 2's quiet gate on `7ca07ad6` read 1820 run, 1030.6 s, load1 1.94. 45.8 min serial; 56 tests over 10 s in the tier (13.6 min), 11 of them CPU tests, which stay.
 
 **Reading (Plan 0128 close review, 2026-12-04, the lane's tip `0ae0a4df` (main `abf015ff`, v0.94.0, merged at `89c957d7`; only documents and the version changed after it), dev reference on lavapipe, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, exclusive perf lock with no wait, 16G cap, guests and the gate's binaries built before the lock, `quiet_wait` passed, `--status-level pass`, every other lane's build held off by the orchestrator):** 1835 run, 1835 passed, 306 skipped, **958.6 s (nextest's summary), under the 19 min line by 181 s, over Plan 0087's 849.9 s by 109 s with 472 more tests; quiet: `quiet before: load 0.23 1.55 4.39 cpu 60C mhz 3997 gpu 39,1245MHz,P0 at 03:28:02`, `quiet after: load 2.73 3.45 4.34 cpu 81C mhz 3848 gpu 49,210MHz,P8 at 03:44:01`.** The plan's undisturbed wall: 117.5 s under Phase 6's disturbed 1076.1 s and 26 s under its 985 s estimate. 41.9 min serial; 39 tests over 10 s in the tier (8.4 min): the CPU vectors and castle builds Phase 3 left (`determinism::castle_vector` 23.8, `biomes_vector` 23.6, `castle::the_castle_loads_through_the_scene` 22.0, `path::the_castle_path_flies_in_air` 18.2, two `structure_tests`), which stay by the SOAK rule, and GPU tests that read under 10 s alone (`docs/plans/logs/0128.md`, Phases 2 and 6), over it here by the tier's contention (`gpu_bake`'s `a_baked_view_is_final_on_its_first_frame` 22.6 and `a_dug_emitter_leaves_the_near_ring_at_once` 21.7 ran beside the CPU group; 5.0 and 4.1 s alone).
+
+**Reading (Plan 0114 close review, 2026-12-08, the lane's tip `75e7d69d` (main `e219cbe1` in its history; only documents changed after it), dev reference on lavapipe, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, exclusive perf lock, 4 jobs and a 6G cap (five lanes open), guests and the gate's binaries built before the lock, `--status-level pass`, 1-minute load 8.4 at the start and 3.6 at the end; not quiet-gated, so indicative):** 1939 run, 1939 passed, 314 skipped, **1259.9 s**, over the 19 min line by 120 s at a 4-job cap. 48 tests over the 10 s line, none this plan's: its slowest gate tests are CPU, `the_ruins_path_flies_in_air` 3.9 s and `the_demo_vector_holds` 2.8 s. The sole run (`test-changed --profile gate --sole --since main`, shared perf lock): 6 passed, `ruins_lake_golden` 72.0 s beside the other five.
+
+**Reading (Plan 0133 close review, 2026-12-13, the lane's tip `34090493` (main `2a9c6c4c` merged; only documents and `scripts/budgets.json` changed after it), dev reference on lavapipe, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, shared perf lock after an 18-minute wait on other lanes' exclusive holds, another lane's shared hold beside it, 4 jobs and a 6G cap (three lanes open), guests and the gate's binaries built before the lock, `--status-level pass`, 1-minute load 4.6 when queued and 2.4 at the end, `scaling_max_freq` 4683471 after the run; not quiet-gated, so indicative):** 2042 run, 2042 passed, 322 skipped, **1190.8 s**, over the 19 min line by 51 s at a 4-job cap. 38 tests over the 10 s line under the shared hold, none rerun alone; of the tests this plan re-rigged, `a_tunnel_wall_takes_no_medium` reads 12.3 s at its unchanged frame count beside `gpu_aerial`'s other two over the line. The sole run (`test-changed --profile gate --sole --since main`, shared perf lock): 6 passed, 78.3 s.
+**Reading (Plan 0136 close review, 2026-12-13, the lane's tip `3be38be6` (main `318886a6` merged; only documents and `scripts/budgets.json` changed after it), dev reference on lavapipe, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, shared perf lock, 4 jobs and a 6G cap, `--no-fail-fast`, `--status-level pass`, 1-minute load 6.74 at the start and 6.53 at the end, `scaling_max_freq` 3301000 at both stamps (the stale 3.30 GHz cap, about 1.42 times slower than full clock); loaded and capped, so indicative):** 2046 run, 2046 passed, 323 skipped, **2078.2 s**, over the 19 min line by 938 s and not a reading against it. 69.3 min serial; 185 tests over the 10 s line (47.1 min of it), none rerun alone. The plan's own over the line are `gpu_far_field`'s `filter` tests: `the_composite_takes_its_own_texels_light` 37.7 s (the plan's "about 15 s"), `a_stored_pixel_is_no_tap` 31.3, `stored_light_passes_around_the_filter` 30.7 and `the_lamps_light_is_still_filtered` 24.2 s; a quiet, uncapped read of the four decides their soak marks (`docs/backlog.md`, "Plan 0136's leftovers"). The sole run (`test-changed --profile gate --sole --since main`, shared perf lock, load 15.2 at its end): 6 passed, 105.4 s (`a_source_switch_shows_the_loading_frames_before_the_new_world` 67.5 s, the settings rows walk 41.7 s). Logs `live/p0136-close-gate.log` and `live/p0136-close-sole.log` in the lane.
+**Reading (Plan 0142 close review, 2026-12-15, the lane's tip with main `9dff617c` merged (`02cccbdb`), dev reference on lavapipe, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, shared perf lock with no other lane open, 12 jobs and a 16G cap, guests and the gate's binaries built before the lock, `--no-fail-fast`, `--status-level pass`, 1-minute load 1.33 at the start and 2.79 at the end):** 2076 run, 2076 passed, 313 skipped, **1344.4 s**, over the 19 min line by 204 s under a shared hold, so not a reading against it; 58.1 min serial, 88 tests over the 10 s line (21.0 min of it), none rerun alone. The plan adds no gate test (Rust tests net -858 lines); its CPU claims `far_copies_match_the_downsample` 27.1 s and `classic_far_copies_match_the_downsample` 18.5 s stay in the gate. **The area soak** (the speed review's answer 2: the soak and sole marks of `gpu_fsr2`, `gpu_dynamic_lights`, `gpu_sun`, `gpu_settings`, `gpu_settings_rows`, `gpu_outdoor`, `gpu_golden` and `far_field_source`, one shared hold a part): 49 run, 40 passed, 9 failed; `fsr2_at_scale_1_keeps_stripe_edges_sharp_at_arms_length` passed in 1036.3 s. Every failure is main's too (`docs/backlog.md`, "Soak tests red on main"). Logs `live/close-gate.log` and `live/close-soak-*.log` in the lane.
 
 ## CI's walls, the tiers' first readings and the control renders (Plans 0043 to 0072)
 
@@ -538,15 +546,56 @@ execution. The test then ran `--look plain` there, a look Plan 0055 removed; it 
 default look now, which has no attribute pass. The Windows `cargo build --workspace` step
 delta is not read: the merge run's cache key changed with the lockfile.
 
+## Shader reload (Plan 0092)
+
+`Reloaded::ms` is the pipelines' creation inside `Frame::reload_shaders` (the frame stalls longer:
+0.7 to 3.4 s more on the RTX in Plan 0092 Phase 3, the readings log's table). No budget.
+**Reading (Plan 0092 Phase 4, 2026-12-08, release `flythrough` at 0fb706b1, headless `--source
+showcase --watch-shaders` on a copy of the shaders, adapter by `--adapter rtx|radeon`, the
+drivers' disk caches on, each edit a constant with digits new to the cache, exclusive perf lock,
+1-minute load 9.5 to 19, so loaded; the rig `live/hotreload/series.sh`, untracked):**
+
+| module (pipelines) | RTX 3080 Laptop, NVIDIA 615.78.08 | Radeon iGPU, RADV Mesa 26.2.5 |
+|---|---|---|
+| `composite.wgsl` (3) | 759, 703, 711 ms | 446, 339, 241 ms |
+| `light.wgsl` (5) | 26 021, 26 573, 26 682 ms | 2398, 2329, 2297 ms |
+
+The RTX's `light.wgsl` figure is the NVIDIA driver's cold compile: the same source in a fresh
+`__GL_SHADER_DISK_CACHE_PATH` read 34 826 ms in a first process and 49 ms in the second, and with
+`__GL_SHADER_DISK_CACHE=0` the start's pipelines took 24 725.5 ms (32.2 ms cached); in Phase 4 one
+edited source reloaded 48 657 ms in the process that first compiled it and 29 ms in the next (a
+fresh cache directory, load 38 to 42). Plan 0092's readings log has the runs. A full cache directory stops keeping new entries.
+
 ## The weekly soak on the dev box
 
 Since 2026-12-01 (owner) the soak tier runs weekly on the dev reference under the perf lock,
 by `scripts/soak-night.sh` (`../nfr.md` section 7), and not on CI's schedule. One reading a run, newest
 last: the date, main's commit, tests run, passed and failed (by name), nextest's wall, the
 1-minute load at the lock and at the end, and the tests `node scripts/test-times.mjs` names.
-The whole log is `~/Work/svet-soak-logs/<date>.log`.
+The whole log is `~/Work/svet-soak-logs/<date>.log`; the ranking is `<date>-times.txt` beside it.
 
-No run yet.
+| date | main | run, passed, failed | wall | load at the lock, at the end |
+|---|---|---|---|---|
+| 2026-12-06 | 4efd63bb | 148, 141, 7 | 3922 s | 0.00, 2.86 |
+| 2026-12-13 | 2a9c6c4c | 185, 167, 18 | 7394 s | 8.01, 1.99 |
+
+Failed on 2026-12-06: `gpu_outdoor`'s `a_source_switch_leaves_nothing_behind`,
+`a_source_switch_leaves_nothing_behind_in_60_frames`,
+`ceiling::the_tunnel_exposes_for_its_walls_by_day` and
+`flicker::a_fresh_hole_holds_its_value_until_its_light_lands`; `gpu_wobble`'s
+`the_defaults_hold_still_at_rest_and_the_far_holds` and `the_far_moves_no_worse_than_the_before`;
+`svet-render`'s `gpu_mirror_schedule::thirty_schedules_of_256_steps_mirror_as_fresh_uploads`.
+
+Failed on 2026-12-13: the goldens `bloom_floor_hall`, `bloom_rich_hall`, `castle_sun_nave`,
+`castle_sun_ward`, `portable_profile` (`gpu_castle_golden`), `color_floor_hall`,
+`color_rich_hall`, `high_profile`, `performance_profile`, `outdoor_forest_sunset`,
+`planted_biomes`, and `gpu_outdoor_golden`'s `outdoor_goldens_differ_by_time_of_day` and
+`the_cave_mouth_is_lit_from_outside`; `gpu_outdoor`'s
+`flicker::a_dig_changes_nothing_outside_its_reach`,
+`flicker::a_fresh_hole_holds_its_value_until_its_light_lands` and
+`the_underground_eye_reads_no_sky`; `gpu_wobble`'s `the_far_moves_no_worse_than_the_before`;
+`svet-render`'s `gpu_sun::a_dig_at_depth_holds_no_light_over_its_landing`. The soak chore that
+takes them is in `docs/backlog.md` ("Soak tests red on main").
 
 ## The grown items' build at load (Plan 0122)
 
@@ -557,3 +606,46 @@ and 12 811.2 ms on one (Plan 0122 Phase 4, 73677f10, Ryzen 9 5900HS, loaded); th
 loaded miss** under `sizes` and `biomes`; `--woods first`, the default, builds Plan 0116's set
 in 72 ms on 4 threads. The plan's levers (fewer giant variants, a consumer cache of grown
 items) are not taken. Every figure: [Plan 0122's readings log](../plans/logs/0122.md).
+
+## The far field's start and fill (Plan 0139)
+
+2026-12-13, f3668086 code (the tip 7d110e36), Ryzen 9 5900HS, headless, the exclusive perf lock; the
+ruins at -3449.9 2930.7 842.0 yaw 327 pitch -15 and the forest (`--source outdoor --seed 1 --trees
+none`). "Main" is 6a9242bf with its far field on, before Plans 0136 and 0140. Loaded by other lanes'
+builds (RTX 1.4 to 15.1, RENOIR 1.0 to 7.4) and capped at 3301 MHz in part of the RTX's first two holds.
+The runs, their loads and the tables a pair: `docs/plans/logs/0139.md`, Phase 6.
+
+| line | RTX 3080 Laptop, Floor | RADV RENOIR, Portable |
+|---|---|---|
+| First frame, ruins: off, main, on, ms (medians of three) | 2562, 3481, 6816 | 2298, 2710, 5163 |
+| on / off and on / main (bar 2.5 of main's) | 2.66, 1.96 | 2.25, 1.91 |
+| First frame, forest: off, main, on, ms | 6919, 7104, 7615 | 6525, 7588, 7323 |
+| on / off and on / main (bar 1.5 of main's) | 1.10, 1.07 | 1.12, 0.97 |
+| The stage's wait, ruins and forest, ms | 2287 to 2928 for 11 079 chunks; 822 to 1046 for 10 800 | 1868 to 2029 for 10 687; 395 to 422 for 10 476 |
+| Coarsest level in view mirrored | at the first frame | at the first frame |
+| The same after a jump of 2 km, s (line 3 and 6) | 4.87, 3.28, 2.90 | 3.34, 2.95, 3.42 |
+| Every level in view after the first frame, s (line 25 and 50) | 28.80, 18.80, 18.74 | 9.32, 9.67, 9.38 |
+| The same after a jump, s | 35.44, 41.04, 26.24 | 12.89, 12.96, 13.62 |
+| The full tier whole against main, cold (bar 1.3) | 1.25, 0.71, 0.88; medians 0.82 | 0.74, 0.88, 0.85; medians 0.88 |
+| The same after a jump | 1.44, 1.27, 0.69; medians 1.24 | 1.02, 1.27, 1.24; medians 1.24 |
+| Every level's ball mirrored after the first frame, forest, s (line 30 and 60) | 11.2 | 4.6 |
+| The ruins' ball from the process's start against main (bar 0.6) | 0.52, 0.50, 0.56 | 0.57, 0.59, 0.53 |
+| The coarse path's CPU seconds against main (bar 0.5) | 0.25, 0.23, 0.25 | 0.35, 0.33, 0.34 |
+
+
+## The far field after jumps (Plan 0141)
+
+2026-12-14, 73322c4c, Ryzen 9 5900HS, headless, the exclusive perf lock, not capped, load 0.8
+to 5.1. Ruins at -3449.9 2930.7 842.0, yaw 327 pitch -15, `--far-read fill,0,jump` (the cold
+start, a jump of 2 km along +x, the jump back). "Plan 0139's tip" is c5fdf2ce. "Filled" means
+every level's ball is mirrored with nothing queued; an episode is read for at most 300 s.
+The runs and their stamps: `docs/plans/logs/0141.md`, Phase 3.
+
+| line | RTX 3080 Laptop, Floor | RADV RENOIR, Portable |
+|---|---|---|
+| Filled: cold start, jump away, jump back, s | 67.5, 67.7, 64.1 | 36.7, 38.7, 36.1 |
+| The same on Plan 0139's tip, s | 61.3, not in 300, not in 300 | 38.9, not in 300, 35.7 |
+| Clip chunks pending and quads refused after the jump back | 0, 0 | 0, 0 |
+| The same on Plan 0139's tip | 696, 28 988 | 0, 8498 |
+| Fill lines with a far hit on no computed sun cell | 0 of 191 | 0 of 94 |
+| The scope `hit` settled at the pose, against the tip before Phase 2 (three pairs) | 1.241 against 1.294 ms | 2.802 against 2.731 ms |

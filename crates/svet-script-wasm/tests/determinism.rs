@@ -438,7 +438,9 @@ fn edits_applied_before_a_failure_stay_and_resimulate() {
         &svet_world::PrefabRegistry::new(),
         server.ops(),
         server.inputs(),
-    );
+        u64::MAX,
+    )
+    .unwrap();
     assert_eq!(ops.encode(), server.ops().encode());
     assert_eq!(fresh.voxel_hash(), direct.voxel_hash());
 

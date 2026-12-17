@@ -1,5 +1,6 @@
-//! The GPU mirror tests' shared fixtures: the device, the source worlds, the read-back of the
-//! mirror's buffers and the accounting asserts the `gpu_mirror_*` binaries share.
+//! The GPU tests' shared fixtures: the device every binary opens, and what the `gpu_mirror_*`
+//! binaries share, the source worlds, the read-back of the mirror's buffers and the
+//! accounting asserts.
 
 #![allow(dead_code, reason = "shared across test binaries; each uses a subset")]
 
@@ -11,10 +12,9 @@ use std::sync::Arc;
 use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, internals::SyncPoint, wgpu};
 use svet_render::{
     internals::ABSENT, internals::BITS_WORDS, internals::CLASS_MASK, internals::CLASS_SHIFT,
-    internals::CLASS_UNIFORM, internals::CLASS_WIDE, internals::EMPTY_BIT, internals::ENTRY_WORD,
-    internals::FULL_BIT, internals::HEADER_BAND_BIT, internals::HEADER_BAND_WORD,
+    internals::CLASS_WIDE, internals::EMPTY_BIT, internals::ENTRY_WORD, internals::FULL_BIT,
     internals::HEADER_TRANSLUCENT_WORD, internals::LOD_BIT, internals::LOD_LEVEL_ENTRY,
-    internals::PAGE_UNITS, internals::RECORD_MASK, internals::RECORD_WORDS, internals::SLOT_BINS,
+    internals::PAGE_UNITS, internals::RECORD_MASK, internals::RECORD_WORDS,
     internals::TRANSLUCENT_BIT, internals::UNIT_BYTES, internals::UNIT_MASK, internals::UNIT_WORDS,
     internals::budget_for, internals::payload_units,
 };
@@ -162,20 +162,6 @@ impl Readback {
         self.pool[u as usize * UNIT_WORDS + w]
     }
 
-    /// The band slot of brick `slot` of `c` (its band mask and count units, as its bin holds
-    /// them), `None` for a brick without one.
-    pub fn band(&self, gpu: &GpuWorld, c: ChunkCoord, slot: usize) -> Option<Vec<u32>> {
-        let e = gpu.entry(c, slot).filter(|e| e & FULL_BIT != 0)?;
-        let h = self.word(e & UNIT_MASK, UNIT_WORDS + HEADER_BAND_WORD);
-        if h & HEADER_BAND_BIT == 0 {
-            return None;
-        }
-        let u = h & UNIT_MASK;
-        let units =
-            SLOT_BINS[svet_render::debug::bin_of_unit(gpu, u).expect("a live band slot")] as usize;
-        Some((0..units * UNIT_WORDS).map(|w| self.word(u, w)).collect())
-    }
-
     /// The `Full` brick at entry `e` decoded as the shader decodes it: a Wide brick's ids;
     /// else a voxel set in the opaque mask, or in the translucent unit of a brick flagged
     /// translucent, reads its palette entry by the planes' bits.
@@ -256,33 +242,12 @@ impl Readback {
         for (slot, brick) in chunk.bricks().iter().enumerate() {
             let set = bits[slot / 32] >> (slot % 32) & 1 != 0;
             let e = self.records[rec as usize * RECORD_WORDS + ENTRY_WORD + slot];
-            // With the field on, a uniform band brick has a slot of class CLASS_UNIFORM, its
-            // header naming its band slot; its bit is set even for air.
             assert_eq!(
                 set,
-                *brick != Brick::Uniform(AIR) || e & FULL_BIT != 0,
+                *brick != Brick::Uniform(AIR),
                 "{coord:?} brick {slot} bit"
             );
             match brick {
-                Brick::Uniform(m) if e & FULL_BIT != 0 => {
-                    let u = e & UNIT_MASK;
-                    assert_eq!(
-                        e >> CLASS_SHIFT & CLASS_MASK,
-                        CLASS_UNIFORM,
-                        "{coord:?} brick {slot}"
-                    );
-                    assert_eq!(
-                        self.word(u, UNIT_WORDS) & 0xFFFF,
-                        u32::from(*m),
-                        "{coord:?} brick {slot}: the palette's entry 0"
-                    );
-                    assert_ne!(
-                        self.word(u, UNIT_WORDS + HEADER_BAND_WORD) & HEADER_BAND_BIT,
-                        0,
-                        "{coord:?} brick {slot}: a uniform brick's slot names its band slot"
-                    );
-                    units.push(u);
-                }
                 Brick::Uniform(m) => assert_eq!(
                     e & !TRANSLUCENT_BIT,
                     u32::from(*m),
@@ -292,12 +257,6 @@ impl Readback {
                     let what = format!("{coord:?} brick {slot}");
                     self.assert_full(e, brick, world.materials(), &what);
                     units.push(e & UNIT_MASK);
-                }
-            }
-            if e & FULL_BIT != 0 {
-                let h = self.word(e & UNIT_MASK, UNIT_WORDS + HEADER_BAND_WORD);
-                if h & HEADER_BAND_BIT != 0 {
-                    units.push(h & UNIT_MASK);
                 }
             }
         }
@@ -333,7 +292,7 @@ impl Readback {
 
 /// One brick of a mirrored chunk as the marcher reads it, without where its slot lies: its
 /// record bit, then its entry with the slot's first unit masked, then, for a `Full` entry,
-/// the slot's words (the mask unit, the header with its band slot's unit masked, the
+/// the slot's words (the mask unit, the header, the
 /// payload units and the translucent unit, as the entry's class and translucent bit size
 /// it).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -375,14 +334,7 @@ impl Readback {
                 let units = 2 + payload_units(code) as usize + usize::from(translucent);
                 let u = e & UNIT_MASK;
                 let mut words = vec![e & !UNIT_MASK];
-                words.extend((0..units * UNIT_WORDS).map(|w| {
-                    let x = self.word(u, w);
-                    if w == UNIT_WORDS + HEADER_BAND_WORD {
-                        x & !UNIT_MASK
-                    } else {
-                        x
-                    }
-                }));
+                words.extend((0..units * UNIT_WORDS).map(|w| self.word(u, w)));
                 LogicalBrick { bit, words }
             })
             .collect();
@@ -547,15 +499,10 @@ pub fn to_full(world: &World, x: i32, chunks: &[SharedChunk]) {
         .insert(ChunkCoord([x, 0, 0]), chunks[x as usize].clone());
 }
 
-/// The pages a mirror of `world`, with the field's band slots when `field`, takes on its
-/// first sync, focus at x = 0.
-pub fn pages_taken(device: &wgpu::Device, queue: &wgpu::Queue, world: &World, field: bool) -> u32 {
+/// The pages a mirror of `world` takes on its first sync, focus at x = 0.
+pub fn pages_taken(device: &wgpu::Device, queue: &wgpu::Queue, world: &World) -> u32 {
     let cfg = small(MirrorWindow::Fixed(world.extent()));
-    let mut probe = if field {
-        GpuWorld::with_field_surface(device, queue, cfg)
-    } else {
-        GpuWorld::with_config(device, queue, cfg)
-    };
+    let mut probe = GpuWorld::with_config(device, queue, cfg);
     probe.set_focus(VoxelCoord([1, 1, 1]));
     probe.sync_now(world, device, queue).unwrap();
     probe.pages_issued()

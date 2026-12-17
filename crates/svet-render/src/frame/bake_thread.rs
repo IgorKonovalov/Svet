@@ -57,8 +57,11 @@ impl Frame {
                     };
                     let _ = b.lists.apply(u64::from(self.state.frame), &mut out);
                 }
-                for (c, (w, _)) in b.lists.unconfirmed.drain() {
-                    b.store.landed(c, w);
+                let stamps: Vec<_> = b.lists.unconfirmed.drain().collect();
+                if let Some(q) = b.queue.as_mut() {
+                    for (c, (first, w, _)) in stamps {
+                        q.stamped(&mut b.store, (c, first, w));
+                    }
                 }
             }
         }
@@ -95,9 +98,8 @@ impl Frame {
             return;
         };
         // The bake thread's openings list through a kept pool and do not wait for it, and its
-        // steps hold its depth of submits unread and open jobs into its table slots.
-        queue.set_thread_depth(b.thread_depth);
-        queue.set_thread_slots(b.thread_slots);
+        // steps hold its depth of submits unread ([`crate::bake::THREAD_DEPTH`]) and open jobs
+        // into its table slots ([`crate::bake::THREAD_SLOTS`]).
         queue.set_lister_threads(self.threads.listers);
         if let Err(e) = queue.start_lister(shared.clone()) {
             self.end_failed(BakeError::Thread(format!("spawn: {e}")));
@@ -205,10 +207,6 @@ impl Frame {
                     .dig_waits
                     .push([l[5] as f32, link.issued_now as f32, b_over as f32]);
             }
-            if link.fading_before > 0 {
-                self.baked.fade_frames[0] += 1;
-                self.baked.fade_frames[1] += u64::from(link.took > 0);
-            }
         }
         Ok(stats)
     }
@@ -226,14 +224,6 @@ impl<'a> LightStore<'a> {
         let mut r = self.frame.baked.round_trip.clone();
         r.peak_buffers = r.peak_buffers.max(self.frame.baked.issuer.peak_buffers);
         r
-    }
-
-    /// The frames encoded while the bake thread ran, those whose eye lay past the reach of the
-    /// books' snapshot of the words under the step's eye, and those where the sky over the
-    /// floor read nothing at the encode's eye but an answer at the step's, and the longest run
-    /// of consecutive frames past the reach (a reading).
-    pub fn bake_snapshot_reach(self) -> [u64; 4] {
-        self.frame.baked.snapshot_reach.read()
     }
 
     /// The render thread's laps in each frame the bake thread ran, in ms (a reading): the
@@ -307,13 +297,6 @@ impl<'a> LightStore<'a> {
         self.frame.baked.last_apply
     }
 
-    /// Of the live queue's frames whose newest books held a block fading, those that applied
-    /// a bake step's output (each step moves every fade): lockstep's step runs in its frame,
-    /// the bake thread's arrive when they arrive (a reading).
-    pub fn bake_fade_frames(self) -> [u64; 2] {
-        self.frame.baked.fade_frames
-    }
-
     /// Whether the store holds a block for `coord` and whether it is the coarse pass's, in either
     /// mode (a reading): lockstep's copy, else the bake thread's newest books, whose coarse marks
     /// are carried only under [`crate::bake::BakeQueue::trace_digs`] (`None` without it).
@@ -366,13 +349,6 @@ impl<'a> LightStoreMut<'a> {
         }
     }
 
-    /// The submits the bake thread's steps hold unread at most, at least 1 (a reading's knob;
-    /// [`crate::bake::THREAD_DEPTH`] by default). Lockstep, the pre-roll and the one-shot bakes hold
-    /// two whatever it is. It takes hold at the thread's next start.
-    pub fn set_bake_depth(&mut self, depth: usize) {
-        self.frame.baked.thread_depth = depth.max(1);
-    }
-
     /// The bytes a frame applies of the bake thread's write lists at most, at least 1
     /// ([`crate::bake::DEFAULT_APPLY_CAP`] by default). The lists the thread makes stay at most
     /// 1 MiB, several a frame; a list over the cap at the front applies alone in its frame, and
@@ -382,14 +358,6 @@ impl<'a> LightStoreMut<'a> {
         if self.frame.baked.thread.is_some() {
             self.frame.baked.lists.cap = Some(self.frame.baked.apply_cap);
         }
-    }
-
-    /// The live queue's table slots the bake thread's steps open jobs into, 16 to 64 (a
-    /// reading's knob; [`crate::bake::THREAD_SLOTS`] by default). Lockstep and the pre-roll keep the
-    /// last 16 whatever it is; at the thread's stop the loop returns to them, a job open in a
-    /// slot outside keeping it until it closes. It takes hold at the thread's next start.
-    pub fn set_bake_slots(&mut self, slots: usize) {
-        self.frame.baked.thread_slots = slots;
     }
 
     /// The world the bake thread lists its chunks from, read through its per-chunk locks: the

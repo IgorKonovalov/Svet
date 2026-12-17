@@ -13,80 +13,20 @@ pub const PAGE_UNITS: u32 = 4096;
 /// The slot sizes, in units, that pages are binned by; a brick's slot takes the smallest that
 /// holds it.
 pub const BINS: [u32; 10] = [2, 3, 4, 6, 8, 12, 16, 20, 24, 36];
-/// Every bin's slot size: [`BINS`], then the sizes a band slot takes that `BINS` lacks. A band
-/// slot takes the bin of its exact size ([`band_bin_of`]).
-pub const SLOT_BINS: [u32; 13] = [2, 3, 4, 6, 8, 12, 16, 20, 24, 36, 5, 7, 9];
 /// How many bins there are.
-pub const BIN_COUNT: usize = SLOT_BINS.len();
+pub const BIN_COUNT: usize = BINS.len();
 /// Storage buffers the pool is sharded over: every frame shader binds all four.
 pub(crate) const MAX_SHARDS: u32 = 4;
 /// Storage buffers the frame's passes bind besides the pool shards: records, table,
 /// materials, light samples and the emission scale, plus the face store the hit pass reads
 /// for a translucent face's reflected light (ADR-0047), and the entity mirror (ADR-0050).
 pub(crate) const OTHER_STORAGE_BUFFERS: u32 = 7;
-/// `u32` words of a slot's opaque mask (its unit 0): one bit per voxel.
-pub(crate) const OPAQUE_WORDS: usize = 16;
 /// The header unit's words: the palette (16 `u16`), the two translucent words (one bit per
-/// 2^3 block), two words held at 0 (10 and 11), the band prefix (two words,
-/// [`pack_prefix`]: the band voxels below each layer), word 14 held at 0, then the band slot.
+/// 2^3 block), then words 10 to 15 held at 0.
 pub(crate) const HEADER_PALETTE_WORD: usize = 0;
 /// The first of the header's two translucent words (one bit per 2^3 block).
 pub const HEADER_TRANSLUCENT_WORD: usize = 8;
-/// The band prefix of a band brick (ADR-0041), `pack_prefix` of its band mask.
-pub const HEADER_BAND_PREFIX_WORD: usize = 12;
-/// The header word naming a band brick's band slot (ADR-0041): [`HEADER_BAND_BIT`] and the
-/// band slot's first unit; 0 for a brick without one.
-pub const HEADER_BAND_WORD: usize = 15;
-/// The bit of [`HEADER_BAND_WORD`] marking a band brick.
-pub const HEADER_BAND_BIT: u32 = 1 << 31;
-/// The bit offset and width of layer `z`'s prefix (`z` in 1..8) inside the two words of a
-/// packed prefix: layers 1 to 4 in the first word at bits 0, 7, 15 and 23 (7, 8, 8 and 9 bits
-/// wide), layers 5 to 7 in the second at bits 0, 9 and 18 (9 bits each). Layer `z`'s prefix is
-/// at most `64 z`, so each fits its width; layer 0's is 0 and is not stored.
-pub(super) const PREFIX_FIELDS: [(usize, u32, u32); 8] = [
-    (0, 0, 0),
-    (0, 0, 7),
-    (0, 7, 8),
-    (0, 15, 8),
-    (0, 23, 9),
-    (1, 0, 9),
-    (1, 9, 9),
-    (1, 18, 9),
-];
 
-/// The packed prefix of `mask` (bit `x + 8 y` of word `z` for voxel `(x, y, z)`): for each
-/// layer `z`, the set bits of the layers below it, in two words ([`PREFIX_FIELDS`]). The
-/// shaders read it back with `layer_prefix`.
-pub(crate) fn pack_prefix(mask: &[u64; 8]) -> [u32; 2] {
-    let mut out = [0u32; 2];
-    let mut below = 0u32;
-    for (z, w) in mask.iter().enumerate() {
-        let (word, shift, _) = PREFIX_FIELDS[z];
-        if z > 0 {
-            out[word] |= below << shift;
-        }
-        below += w.count_ones();
-    }
-    out
-}
-
-/// Layer `z`'s prefix in the packed prefix `words` (`pack_prefix`).
-pub fn layer_prefix(words: [u32; 2], z: usize) -> u32 {
-    let (word, shift, width) = PREFIX_FIELDS[z];
-    (words[word] >> shift) & ((1u32 << width) - 1)
-}
-
-/// Writes into `header` (a slot's header unit) the band slot `unit` of a band brick of band
-/// mask `mask`: [`HEADER_BAND_WORD`], and its band prefix in [`HEADER_BAND_PREFIX_WORD`].
-pub(crate) fn band_header(header: &mut [u32], unit: u32, mask: &[u64; 8]) {
-    header[HEADER_BAND_WORD] = HEADER_BAND_BIT | unit;
-    let p = pack_prefix(mask);
-    header[HEADER_BAND_PREFIX_WORD] = p[0];
-    header[HEADER_BAND_PREFIX_WORD + 1] = p[1];
-}
-
-/// Palette entries a slot's header holds.
-pub const PALETTE_ENTRIES: usize = 16;
 /// `u32` words of brick bits at the head of a chunk record: bit `b` of word `b / 32` is set
 /// when record entry `b` is not uniform air.
 pub const BITS_WORDS: usize = CHUNK_BRICKS / 32;
@@ -123,11 +63,6 @@ pub const CLASS_MASK: u32 = 7;
 pub const UNIT_MASK: u32 = (1 << CLASS_SHIFT) - 1;
 /// The class code of a `Wide` brick: 16 units of raw ids, no palette.
 pub const CLASS_WIDE: u32 = 5;
-/// The class code of a uniform band brick's slot (ADR-0041): laid out as class 1 (a mask and a
-/// header with the brick's material as palette entry 0, the translucent unit for a
-/// translucent material), so that every reader of a `Full` entry reads its voxels; its header
-/// names its band slot.
-pub const CLASS_UNIFORM: u32 = 6;
 /// Chunk table entry bit: the record is a LOD record.
 pub const LOD_BIT: u32 = 1 << 30;
 /// Chunk table entry bit: every entry of the record is uniform air, so its brick bits are
@@ -155,7 +90,7 @@ pub fn class_code(c: PackedClass) -> u32 {
 /// 16 units of raw ids.
 pub fn payload_units(code: u32) -> u32 {
     match code {
-        // CLASS_UNIFORM and class 1 have no payload.
+        // Class 1 has no payload.
         2 => 1,
         3 => 2,
         4 => 4,
@@ -179,17 +114,9 @@ pub fn bin_of(units: u32) -> usize {
         .expect("a slot fits the largest bin")
 }
 
-/// The bin index of a band slot of `units` units, the bin of exactly that size.
-pub fn band_bin_of(units: u32) -> usize {
-    SLOT_BINS
-        .iter()
-        .position(|&b| b == units)
-        .expect("every band slot size has a bin")
-}
-
 /// Slots of bin `k` one page holds.
 pub fn slots_per_page(k: usize) -> u32 {
-    PAGE_UNITS / SLOT_BINS[k]
+    PAGE_UNITS / BINS[k]
 }
 
 /// The smallest budget whose split reserves at least `units` pool units (rounded up to whole
@@ -285,31 +212,4 @@ impl ShardLayout {
 /// The units shard `k` holds of `units` reserved, shards filling in order at `ups` each.
 pub(super) fn shard_units(units: u64, ups: u64, k: u64) -> u64 {
     units.saturating_sub(k * ups).min(ups)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The packed prefix reads back every layer's set bits below it, for a full mask (the
-    /// widest values: 64 z) and for a seeded mix.
-    #[test]
-    fn a_packed_prefix_reads_back_each_layer() {
-        let mut z = 0x0054_003a_u64;
-        let mut masks = vec![[!0u64; 8], [0; 8]];
-        for _ in 0..64 {
-            masks.push(std::array::from_fn(|_| {
-                z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
-                svet_world::hash::mix64(z) & svet_world::hash::mix64(z ^ 1)
-            }));
-        }
-        for m in masks {
-            let p = pack_prefix(&m);
-            let mut below = 0;
-            for (layer, w) in m.iter().enumerate() {
-                assert_eq!(layer_prefix(p, layer), below, "{m:x?} layer {layer}");
-                below += w.count_ones();
-            }
-        }
-    }
 }

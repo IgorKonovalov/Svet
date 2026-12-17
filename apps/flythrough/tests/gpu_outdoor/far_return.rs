@@ -31,18 +31,17 @@ fn far_return(rig: &mut support::terms::Rig, cam: &svet_render::Camera, arm: sup
 /// Plan 0095 Phase 10's rule 2 reading at the far (ADR-0076 rule 2, ADR-0079; a reading, not a
 /// bar, as amended 2026-11-21): on [`support::wobble`]'s scene (a 3 x 3 x 2 chunk forest of seed
 /// 1 at 320 x 180 through FSR 2 at 1.5, no drain), [`far_return`]'s share of far pixels over 4
-/// levels at the return frame under the picks and under the before (`key far ray`, `penumbra
-/// disc`), both printed. Asserted only that the scene has far pixels to read. Plan 0096's far
+/// levels at the return frame under the picks, printed. Asserted only that the scene has far
+/// pixels to read. Plan 0096's far
 /// tiers and Plan 0090's counter take the scene.
 #[test]
 #[ignore = "soak"]
-fn the_far_return_prints_against_the_before() {
+fn the_far_return_prints() {
     use support::wobble::Arm;
     let Some((mut rig, cam)) = support::wobble::forest() else {
         return;
     };
     let (picks, far_px) = far_return(&mut rig, &cam, Arm::Picks);
-    let (before, _) = far_return(&mut rig, &cam, Arm::Before);
-    println!("far return: picks {picks:.2} %, before {before:.2} %");
+    println!("far return: picks {picks:.2} %");
     assert!(far_px > 5.0, "far {far_px:.1} % of the display");
 }

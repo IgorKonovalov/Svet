@@ -326,8 +326,6 @@ impl QueueRun {
             samples_per_s: self.line_rate,
             rule_missed: (st.rule_missed != svet_render::bake::RuleMissed::default())
                 .then_some(st.rule_missed),
-            rule_audit: (st.rule_audit != svet_render::bake::RuleAudit::default())
-                .then_some(st.rule_audit),
             rule_hashes: self.rule_hashes.clone(),
         }
     }
@@ -379,18 +377,15 @@ impl Run {
         };
         let dt = begun.interval_ms;
         let stream = self.stream.as_ref();
-        let view = svet_render::bake::QueueView {
-            interval_s: dt.unwrap_or(0.0) * 1e-3,
-            ..svet_runtime::light::queue_view(
-                &self.fly.camera,
-                gfx.frame.output_size(),
-                stream.map(|s| svet_runtime::light::StreamedView {
-                    streamer: &s.streamer,
-                    r_full: s.rule.r_full(),
-                    light_radius: self.args.light.radius(),
-                }),
-            )
-        };
+        let view = svet_runtime::light::queue_view(
+            &self.fly.camera,
+            gfx.frame.output_size(),
+            stream.map(|s| svet_runtime::light::StreamedView {
+                streamer: &s.streamer,
+                r_full: s.rule.r_full(),
+                light_radius: self.args.light.radius(),
+            }),
+        );
         let light = gfx.frame.light();
         let dug = light.bake_queue().is_some_and(|q| !q.digs_settled());
         let new_box = light.bake_queue().is_some_and(|q| q.boxes_waiting());
@@ -513,14 +508,14 @@ impl Run {
     }
 
     /// `--pre-roll-drain`'s start, at the first queue step ([`svet_runtime::light::QueueStep`]):
-    /// the budget to `PRE_ROLL_DRAIN_MS` a frame and the camera held from this frame.
+    /// the slice to `PRE_ROLL_DRAIN_MS` a frame while in-view work waits and the camera held from this frame.
     fn drain_began(&mut self) {
         if let Some(gfx) = self.gfx.as_mut() {
-            gfx.apply(|s| {
-                s.bake.budget = svet_render::bake::Budget::PerFrame {
-                    ms: PRE_ROLL_DRAIN_MS,
-                }
-            });
+            let slice = svet_render::bake::Slice {
+                waiting_ms: PRE_ROLL_DRAIN_MS,
+                ..self.args.bake.slice
+            };
+            gfx.apply(|s| s.bake.slice = slice);
         }
         println!(
             "pre-roll drain: the camera held, the queue at {PRE_ROLL_DRAIN_MS} ms a frame for {} s at most",
@@ -529,7 +524,7 @@ impl Run {
     }
 
     /// `--pre-roll-drain`'s end, after the frame's queue step ([`svet_runtime::light::QueueStep::end`]):
-    /// returns the budget to `--bake-budget`'s (the menu's) and prints the line and the far
+    /// returns the slice to `--bake-slice`'s and prints the line and the far
     /// share ([`Run::print_drain_share`]).
     fn drain_check(&mut self, gpu: &Gpu) {
         let t = ms_since(self.start);
@@ -545,11 +540,11 @@ impl Run {
             return;
         };
         if let Some(gfx) = self.gfx.as_mut() {
-            let budget = self.args.bake.budget;
-            gfx.apply(|s| s.bake.budget = budget);
+            let slice = self.args.bake.slice;
+            gfx.apply(|s| s.bake.slice = slice);
         }
         println!(
-            "pre-roll drain: {} after {:.1} s (frame {}), {} jobs, {} coarse, depth {}, {} baked; the budget back to {}",
+            "pre-roll drain: {} after {:.1} s (frame {}), {} jobs, {} coarse, depth {}, {} baked; the slice back to {}",
             if end.landed { "landed" } else { "timed out" },
             end.secs,
             self.frame,
@@ -557,7 +552,7 @@ impl Run {
             st.coarse,
             st.depth,
             st.baked,
-            self.args.bake.budget,
+            self.args.bake.slice,
         );
         self.print_drain_share(gpu);
     }
@@ -879,29 +874,14 @@ fn print_slice_line(
 
 /// The write lists over the run (a reading, the teardown's `bake lists:` line): the bytes
 /// applied and their mean a frame, the most bytes waiting after any frame's apply, the lists
-/// carried (summed a frame), the units over the maker's cap sent whole (count, largest), and the
-/// fades' show bytes a step (`st`, the queue's last counters). `None` when no frame applied.
-pub(crate) fn bake_lists_line(
-    a: &svet_render::bake::ListsApplied,
-    st: Option<&svet_render::bake::QueueStats>,
-) -> Option<String> {
+/// carried (summed a frame) and the units over the maker's cap sent whole (count, largest).
+/// `None` when no frame applied.
+pub(crate) fn bake_lists_line(a: &svet_render::bake::ListsApplied) -> Option<String> {
     if a.frames == 0 {
         return None;
     }
-    let fades = st.filter(|s| s.steps > 0).map_or_else(
-        || "fades n/a".to_owned(),
-        |s| {
-            format!(
-                "fades shown {} bytes over {} steps ({:.0} a step, most {})",
-                s.fade_bytes,
-                s.steps,
-                s.fade_bytes as f64 / s.steps as f64,
-                s.fade_bytes_max
-            )
-        },
-    );
     Some(format!(
-        "bake lists: {} frames, {} lists, {} bytes applied ({:.0} a frame), most waiting after an apply {} bytes, carried {}, whole {} (largest {} bytes); {fades}",
+        "bake lists: {} frames, {} lists, {} bytes applied ({:.0} a frame), most waiting after an apply {} bytes, carried {}, whole {} (largest {} bytes)",
         a.frames,
         a.lists,
         a.bytes,
@@ -910,6 +890,29 @@ pub(crate) fn bake_lists_line(
         a.carried,
         a.whole,
         a.whole_max,
+    ))
+}
+
+/// The landings over the run (a reading, the teardown's `landings:` line): the blocks landed by
+/// kind, the refaded ones that landed on a running fade by the fades running beneath them (not
+/// a dig's + a dig's), the bytes of the blocks the running fades fade from (a step's mean
+/// and most), the most bytes of the pool in use and the places it refused, and under a fade in
+/// the light pass the landings that waited as a third link and the digs' jobs written as one
+/// block there. `None` before the queue's first step.
+pub(crate) fn landings_line(st: Option<&svet_render::bake::QueueStats>) -> Option<String> {
+    let s = st.filter(|s| s.steps > 0)?;
+    // `QueueStats::landings`' order.
+    let [refaded, fallback, unfaded, bare] = s.landings;
+    let [one, two, more] = s.fade_links.map(|[other, dig]| format!("{other}+{dig}"));
+    Some(format!(
+        "landings: refaded {refaded}, fallback {fallback}, unfaded {unfaded}, bare {bare}, key-only {}; on a running fade {one} at one link, {two} at two, {more} at three or more (not a dig's + a dig's); from bytes {:.0} a step, most {}; pool most {} bytes in use, pool_full {}; third links held {}, flattened {}",
+        s.keys_baked,
+        s.from_bytes as f64 / s.steps as f64,
+        s.from_bytes_max,
+        s.pool_high,
+        s.pool_full,
+        s.fade_held,
+        s.fade_flattened,
     ))
 }
 

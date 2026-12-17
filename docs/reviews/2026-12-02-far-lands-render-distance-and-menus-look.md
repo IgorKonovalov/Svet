@@ -75,14 +75,14 @@ names the machine.
 - **Ours today:** the fly-through's residency is `r_full` 16 and `r_lod` 24 chunks
   (`apps/flythrough/src/scene.rs`, `RESIDENCY`), and a chunk is 64 voxels, 6.4 m, so the view
   ends at about 154 m, the figure ADR-0095's context quotes ("from 154 m to 1 km").
-  [Plan 0033](../plans/0033-far-field-clipmap-to-a-kilometre.md) draws three coarse levels of
+  [Plan 0033](../plans/done/0033-far-field-clipmap-to-a-kilometre.md) draws three coarse levels of
   20, 40 and 80 cm cells to 1024 m at Floor, two to 512 m at Portable, and a fourth to about
   2 km as a Rich candidate (its "Amended 2026-11-28" section). Its world half merged on
   2026-12-01; the render half opens with brief 0, the spike between the marched clipmap
   ([ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)) and a
   rasterised far field
   ([ADR-0095](../adrs/0095-the-far-fields-clip-levels-are-rasterised-as-meshes-into-a-depth-prepass-that-bounds-the-compute-march.md),
-  proposed). [Plan 0123](../plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
+  proposed). [Plan 0123](../plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
   (approved today, 1.5 km of relief) wants a fifth level, the backlog's "A horizon past 2 km".
 - **Gap:** reach, today; carried. Nothing here is beyond Plan 0033 at Floor: the frames show no
   relief that needs the fifth level (the tallest thing is a mesa).
@@ -99,7 +99,7 @@ names the machine.
   to two internal pixels wide where its level starts, so the plan's design is that the band is
   sub-pixel; its Phase 9 flight is where that is judged. Far canopies are the canopy envelope as
   solid `leaf` at levels 2 and 3 (its 2026-11-17 answer), which is the 6:12 carpet. Cloud
-  shadows on the ground are [Plan 0035](../plans/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md)'s.
+  shadows on the ground are [Plan 0035](../plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md)'s.
 - **Gap:** none new. The frames are a reference for Plan 0033's Phase 9 flight: an averaged far
   colour reads as calm, and the eye accepts a flat far band once haze sits over it.
 
@@ -153,7 +153,7 @@ consumer's, drawn with whatever UI it brings. Ours to compare are the fly-throug
 Plan 0080, closed), its settings pages
 ([Plan 0073](../plans/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md),
 approved, not started), the inspector and the window's glance row
-([Plan 0118](../plans/0118-the-inspector-app-beside-the-fly-through-and-the-window-trimmed-to-a-glance-row.md),
+([Plan 0118](../plans/done/0118-the-inspector-app-beside-the-fly-through-and-the-window-trimmed-to-a-glance-row.md),
 [ADR-0093](../adrs/0093-the-inspector-is-a-separate-eframe-app-over-a-loopback-line-protocol-from-the-key-table.md),
 approved), the profiler's stat row ([`docs/profiling.md`](../profiling.md)) and the tester's
 launcher (`apps/tester/src/menu.rs`).

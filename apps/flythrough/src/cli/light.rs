@@ -5,7 +5,7 @@ use super::flags::Parsing;
 use super::table::Flag;
 use super::{Args, LightingArgs};
 use crate::hud;
-use svet_render::settings::{Lighting, LightingResolution};
+use svet_render::settings::Lighting;
 
 /// The headlamp's colour temperature without `--lamp-kelvin`: 3500 K, a warm white (the
 /// owner's pick of 2026-12-03 in a window over 2000 to 3500 K).
@@ -156,17 +156,12 @@ impl LightingArgs {
             shadow_walk: base.shadow_walk,
             store_read: base.store_read,
             light_weights: base.light_weights,
-            young_filter: base.young_filter,
             entity_light: base.entity_light,
             filter: base.filter,
-            atrous_iterations: base.atrous_iterations,
             light_floor: base.light_floor,
             radius: None,
             history: base.history,
-            resolution: LightingResolution::default(),
             probe_spacing,
-            probe_rays: base.probe_rays,
-            probe_slices: base.probe_slices,
             emissive_ore: true,
             ore_kinds: crate::cave::OreChoice::default(),
             beacon_lights: 0,
@@ -174,7 +169,6 @@ impl LightingArgs {
             beacon_share: 5.0,
             lamp_toggle: None,
             lights: 0,
-            lights_bounce: false,
             fade_reading: false,
             exposure: None,
             adaptation: hud::Adaptation::Eye,
@@ -203,15 +197,11 @@ impl LightingArgs {
             shadow_walk: self.shadow_walk,
             store_read: self.store_read,
             light_weights: self.light_weights,
-            young_filter: self.young_filter,
             entity_light: self.entity_light,
             filter: self.filter,
-            atrous_iterations: self.atrous_iterations,
             light_floor: self.light_floor,
             history: self.history,
             lamp_bounce: self.lamp_bounce,
-            probe_rays: self.probe_rays,
-            probe_slices: self.probe_slices,
             ..base
         }
     }

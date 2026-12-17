@@ -14,7 +14,7 @@ use flythrough::toggles::{Press, Toggle, press};
 use svet_app::{Axis, Input, KeyCode, MouseButton, PadButton};
 use svet_render::{
     hud::{HudBox, HudColor},
-    settings::{Lighting, LightingResolution},
+    settings::Lighting,
 };
 
 fn argv(args: &[&str]) -> Vec<String> {
@@ -122,14 +122,16 @@ fn the_tree_prints_live_values() {
     assert!(row.trim_end().ends_with(" F7"), "{row}");
 }
 
-/// `flythrough --keys` exits before a device: the parser sets `keys` (which `main` reads
-/// beside `--help`, before the window or a device), and a run without it does not.
+/// `flythrough --keys` exits before a device: the parser sets `keys` (which `main`, through
+/// `app::main_as`, reads beside `--help`, before the window or a device), and a run without it
+/// does not.
 #[test]
 fn keys_is_an_early_exit_beside_help() {
     let a = parse_args_from(argv(&["--keys"])).unwrap();
     assert!(a.keys && !a.help);
     assert!(!parse_args_from(argv(&[])).unwrap().keys);
-    let main = include_str!("../src/main.rs");
+    let app = include_str!("../src/app.rs");
+    let main = &app[app.find("pub fn main_as").expect("app has main_as")..];
     let keys_at = main.find("if args.keys").expect("main reads --keys");
     let device_at = main.find("setup::flythrough").expect("main starts the app");
     assert!(keys_at < device_at, "--keys exits before the app starts");
@@ -144,7 +146,6 @@ fn modes(lamp: bool) -> Modes {
             lamp_bounce: true,
             ..Lighting::default()
         },
-        LightingResolution::Half,
         0.0,
     )
 }
@@ -187,7 +188,7 @@ fn entry_row(words: &str, keys: &str) -> String {
 /// With the lamp off and the filter at 2 iterations, `Tab` draws the root page: the title, a
 /// row per group with the first selected (yellow) and `audio` grey with `needs --audio` (the
 /// run has no audio), a blank row and the footer. `Down` five
-/// times and `Enter` open `lighting`: its twelve toggles' words and binds, `lamp off` and
+/// times and `Enter` open `lighting`: its toggles' words and binds, `lamp off` and
 /// `filter 2` among them, `F7` in the lamp's key column and the menu-only rows with none,
 /// `aerial` grey with `needs --sky on`.
 #[test]
@@ -220,7 +221,6 @@ fn the_root_and_a_group_draw_their_rows() {
         ("shadow walk coarse", ""),
         ("filter iterations: filter 2", ""),
         ("history edits", ""),
-        ("lighting resolution: lighting half", ""),
         ("lamp off", "F7"),
         ("lamp bounce on", ""),
         ("ore pulse off", ""),
@@ -233,6 +233,7 @@ fn the_root_and_a_group_draw_their_rows() {
         ("aerial: haze x300  needs --sky on", ""),
         ("young filter: young luma", ""),
         ("entity light world", ""),
+        ("entity sun shadow hard", "O"),
     ];
     let mut want = vec!["menu  >  lighting".to_owned()];
     want.extend(rows.iter().map(|(w, k)| entry_row(w, k)));
@@ -242,7 +243,7 @@ fn the_root_and_a_group_draw_their_rows() {
     assert_eq!(text, want.join("\n"));
     let mut want_colors = vec![HudColor::White; 18];
     want_colors[1] = HudColor::Yellow;
-    want_colors[13] = HudColor::Gray;
+    want_colors[12] = HudColor::Gray;
     assert_eq!(colors, want_colors);
 }
 
@@ -517,13 +518,14 @@ fn f1_opens_the_keys_page() {
 /// a fixed row, and enter no mode), the mirror's packing (Plan 0107 Phase 3) and the
 /// profiler freeze's `F3` (Plan 0091 Phase 13): each entry that keeps a bind and its binds as
 /// the menu shows them.
-const SHORTCUTS: [(&str, &str); 22] = [
+const SHORTCUTS: [(&str, &str); 23] = [
     ("profile", "F4"),
     ("profiler freeze", "F3"),
     ("walk", "G / pad North"),
     ("resume the tour", "T"),
     ("upscaler", "F10"),
     ("lamp", "F7"),
+    ("entity sun shadow", "O"),
     ("drop a light", "1"),
     ("remove the newest", "4"),
     ("fire a light", "6"),
@@ -637,6 +639,7 @@ fn full_view() -> RunView {
         castle: true,
         model: true,
         coarse: true,
+        far: true,
         ..RunView::default()
     }
 }
@@ -661,6 +664,7 @@ fn every_menu_only_entry_is_reached_by_its_words() {
         .with_pan(10.0, 0.0)
         .with_source(Some("outdoor, trees sparse"));
     m.sky = true;
+    m.shaders = "watching shaders".to_owned();
     let v = full_view();
     let keys: Vec<KeyCode> = flythrough::hud::menu::all_keys();
     for e in entries().filter(|e| e.keys().is_empty()) {
@@ -820,10 +824,10 @@ fn a_held_arrow_repeats() {
     assert!(menu.editing());
 }
 
-/// Plan 0095 Phase 4: the `key far` row cycles baked, column, ray and back, its words naming
-/// each, and the banner names the two that are not the default (column, Plan 0098 Phase 4).
+/// The `key far` row cycles baked, column and back, its words naming each, and the banner
+/// names the one that is not the default (column).
 #[test]
-fn the_key_far_row_cycles_its_three_sources() {
+fn the_key_far_row_cycles_its_two_sources() {
     let t = toggle("key far");
     let mut m = modes(false);
     m.sky = true;
@@ -842,7 +846,7 @@ fn the_key_far_row_cycles_its_three_sources() {
         );
     }
     use svet_render::settings::KeyFar;
-    assert_eq!(seen, [KeyFar::Ray, KeyFar::Baked, KeyFar::Column]);
+    assert_eq!(seen, [KeyFar::Baked, KeyFar::Column, KeyFar::Baked]);
 }
 
 /// Plan 0100 Phase 9: over each profile's lighting the `key cover` row reads the profile's
@@ -855,11 +859,7 @@ fn the_key_rows_start_at_the_profiles_and_cycle_the_standing_values() {
         assert!(TOGGLES.iter().all(|t| t.name != name), "{name}");
     }
     for p in Profile::ALL {
-        let mut m = Modes::new(
-            RenderSettings::profile(p).lighting,
-            LightingResolution::Half,
-            0.0,
-        );
+        let mut m = Modes::new(RenderSettings::profile(p).lighting, 0.0);
         {
             let (name, cycle) = ("key cover", ["key cover off", "key cover ray"]);
             let t = toggle(name);

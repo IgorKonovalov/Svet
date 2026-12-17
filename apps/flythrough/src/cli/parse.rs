@@ -13,8 +13,8 @@ use crate::outdoor::Spawn;
 use crate::path::{PATH_SEED, PathMode, Scene};
 use crate::setup::CrispRows;
 use crate::showcase::SHOTS;
-use crate::streaming::{SYNC_BUDGET_MIB, SYNC_MS};
-use crate::trees::{LEAF_FILL, TreeDensity};
+use crate::streaming::SYNC_MS;
+use crate::trees::TreeDensity;
 use crate::{LogicChoice, LookPreset, RESIDENCY};
 use svet_app::Pacing;
 use svet_render::settings::{LookSettings, ViewMode};
@@ -51,6 +51,15 @@ pub fn parse_args_from(argv: impl IntoIterator<Item = String>) -> Result<Args, S
 }
 
 impl Args {
+    /// Whether the run's world source has the far field's coarse path (ADR-0028): the outdoor
+    /// hills and the ruins, not wrapped by a stamped castle or `--vox` scene (those answer
+    /// `ClipFill::Unsupported`).
+    pub(crate) fn coarse_path(&self) -> bool {
+        matches!(self.mode, RunMode::Outdoor | RunMode::Ruins)
+            && !self.castle
+            && (self.vox.is_none() || self.vox_op)
+    }
+
     /// Every flag's default.
     pub(super) fn defaults() -> Self {
         let lighting = crate::default_lighting();
@@ -81,18 +90,23 @@ impl Args {
             model: None,
             clip: None,
             materials: None,
+            watch_shaders: None,
+            inspect: Default::default(),
             vox: None,
             vox_clear: true,
             vox_op: false,
             library_dir: None,
             structures_dir: None,
             library: false,
-            sync_budget: SYNC_BUDGET_MIB << 20,
             sync_time: Some(std::time::Duration::from_millis(SYNC_MS)),
             workers: None,
             mirror_pack: svet_render::Packing::Workers,
             mirror_budget: None,
             residency: RESIDENCY,
+            far_draw: false,
+            settle_far: false,
+            #[cfg(feature = "far-read")]
+            far_read: None,
             hud: false,
             census: false,
             save: None,
@@ -105,7 +119,6 @@ impl Args {
             logic: LogicChoice::Native,
             pad: true,
             dig_at: Vec::new(),
-            bench_at: Vec::new(),
             glide: None,
             path: None,
             path_mode: PathMode::Bench,
@@ -118,7 +131,6 @@ impl Args {
             settings: false,
             profile: svet_render::Profile::Floor,
             light_cap: svet_render::MAX_LIGHTS as u32,
-            light_samples: None,
             light_hooks: svet_render::settings::LightHooks::default(),
             output_hint: None,
             audio: AudioArgs {
@@ -152,16 +164,14 @@ impl Args {
                 color: super::color::ColorArgs {
                     layers: floor_color,
                     speckle_amount: None,
-                    drift_amount: crate::PRESET_DRIFT_AMOUNT,
                 },
                 bloom: super::settings::BloomArgs::of(&floor),
                 aerial: floor.aerial,
             },
             bake: BakeArgs {
-                budget: svet_render::bake::Budget::default(),
+                slice: svet_render::settings::QueueSettings::DEFAULT_SLICE,
                 coarse: svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES,
                 tiers: svet_render::settings::QueueSettings::DEFAULT_TIERS,
-                drain: Some(svet_render::settings::QueueSettings::DEFAULT_DRAIN),
                 near: svet_render::settings::QueueSettings::DEFAULT_NEAR,
                 full_first: None,
                 missing_light: svet_render::settings::MissingLight::Chain,
@@ -173,14 +183,9 @@ impl Args {
                 queue_withdraw: true,
                 queue_census: false,
                 queue_rule_reading: false,
-                queue_rule_audit: false,
-                edit_ms: svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS,
                 dig_reach: true,
-                ring1_stretch: svet_render::settings::QueueSettings::DEFAULT_RING1_STRETCH,
                 thread: None,
-                depth: svet_render::bake::THREAD_DEPTH,
                 apply_mib: svet_render::bake::DEFAULT_APPLY_CAP >> 20,
-                slots: svet_render::bake::THREAD_SLOTS,
                 read_missing: false,
                 pre_roll_drain: None,
                 pre_roll: None,
@@ -245,6 +250,30 @@ const ROOM_REFUSES: &str = "--room builds its own world; it does not take --leve
 const RIGS_REFUSE: &str = "--thin-rig and --seam-rig build their own world; they do not take \
      --level, --source showcase, --castle, --autopilot, --vault, --room, --save or --replay";
 
+impl Args {
+    /// The start values the source (`self.mode`, and its shot) gives the flags left unset: the
+    /// headlamp off, the light radius, the showcase's manual exposure and an open sky's auto
+    /// exposure range, but where `--exposure` or `--adaptation` is `given`. The profile's base
+    /// takes them too, so a plain start of any source edits no field.
+    pub(super) fn settle_source(&mut self, exposure_given: bool, adaptation_given: bool) {
+        let mode = self.mode;
+        // The headlamp starts off on every source unless `--lamp on`: the world's own light is
+        // the default view. The showcase's light radius keeps every emitter of the hall in the
+        // buffer from any eye.
+        self.light.lamp = Some(self.light.lamp.unwrap_or(false));
+        self.light.radius = Some(self.light.radius.unwrap_or(if mode.is_showcase() {
+            SHOWCASE_LIGHT_RADIUS
+        } else {
+            svet_render::GpuWorldConfig::DEFAULT_LIGHT_RADIUS
+        }));
+        // The showcase starts at its shot's manual exposure unless `--exposure` is given.
+        if mode.is_showcase() && !exposure_given {
+            self.light.exposure = Some(self.shot.exposure_milli as f32 / 1000.0);
+        }
+        self.outdoor.auto = mode.open_sky() && !exposure_given && !adaptation_given;
+    }
+}
+
 /// `--shot NAME` on `mode`: a showcase shot or a ruins shot by name; another source has none.
 fn settle_shot(args: &mut Args, mode: RunMode, name: &str) -> Result<(), String> {
     let takes = |names: &[&str]| format!("--shot takes {}, not {name}", names.join(", "));
@@ -274,22 +303,16 @@ fn settle_shot(args: &mut Args, mode: RunMode, name: &str) -> Result<(), String>
 fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     args.mode = run_mode(given)?;
     let mode = args.mode;
+    args.far_draw = given.far_field.unwrap_or_else(|| {
+        svet_render::RenderSettings::profile(args.profile)
+            .build
+            .far_draw
+            && args.coarse_path()
+    });
     if let Some(name) = &given.shot {
         settle_shot(args, mode, name)?;
     }
-    // The headlamp starts off on every source unless `--lamp on`: the world's own light is
-    // the default view. The showcase's light radius keeps every emitter of the hall in the
-    // buffer from any eye.
-    args.light.lamp = Some(args.light.lamp.unwrap_or(false));
-    args.light.radius = Some(args.light.radius.unwrap_or(if mode.is_showcase() {
-        SHOWCASE_LIGHT_RADIUS
-    } else {
-        svet_render::GpuWorldConfig::DEFAULT_LIGHT_RADIUS
-    }));
-    // The showcase starts at its shot's manual exposure unless `--exposure` is given.
-    if mode.is_showcase() && !given.exposure {
-        args.light.exposure = Some(args.shot.exposure_milli as f32 / 1000.0);
-    }
+    args.settle_source(given.exposure, given.adaptation);
     if args.pose.is_some() && !mode.is_level() {
         let names: Vec<&str> = crate::START_POSES.iter().map(|p| p.name).collect();
         return Err(format!(
@@ -301,14 +324,12 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     if mode.is_showcase() && (saves || args.vault || args.autopilot || args.castle) {
         return Err(SHOWCASE_REFUSES.to_owned());
     }
-    args.outdoor.auto = mode.open_sky() && !given.exposure && !given.adaptation;
-    if mode.is_outdoor() && (saves || args.vault || args.castle) {
+    if mode.is_outdoor() && (saves || args.vault) {
         return Err(super::outdoor::OUTDOOR_REFUSES.to_owned());
     }
     if mode.is_ruins() && (saves || args.vault || args.castle) {
         return Err(RUINS_REFUSES.to_owned());
     }
-    args.look.preset.tuning.face_mix = given.face_mix.unwrap_or(args.look.preset.tuning.face_mix);
     args.look.preset.far_normal = given.far_normal.unwrap_or(args.look.preset.far_normal);
     if args.autopilot && mode.is_level() {
         return Err("--autopilot streams; it does not take --level".to_owned());
@@ -323,10 +344,13 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     }
     if args.castle && (mode.is_level() || args.vault || mode.room().is_some()) {
         return Err(
-            "--castle stands in the streamed cave; it does not take --level (too short for \
-             it), --vault (inside its box) or --room"
+            "--castle stands in the streamed cave or on the outdoor hills; it does not take \
+             --level (too short for it), --vault (inside its box) or --room"
                 .to_owned(),
         );
+    }
+    if args.castle {
+        castle_shot_on_site(args.castle_shot, mode.is_outdoor())?;
     }
     if args.walk {
         walk_allowed(mode.streams()).map_err(|e| format!("--walk: {e}"))?;
@@ -364,6 +388,9 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
 /// and `--tester` only with a path, `--report` with a path or `--queue-rule-reading` (a run
 /// whose `run.json` carries the queue's object alone).
 pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String> {
+    if args.tester && args.inspect.addr.is_some() {
+        return Err(crate::inspect::TESTER_REFUSAL.to_owned());
+    }
     let Some(path) = args.path else {
         let report = args.report.is_some() && !args.bake.queue_rule_reading;
         if path_mode_flag || report || args.tester {
@@ -377,18 +404,32 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
     if args.tester && args.hud {
         return Err("--tester keeps the stats HUD out of reach; it does not take --hud".to_owned());
     }
-    let scene = if args.castle {
+    let scene = if args.castle && args.mode.is_outdoor() {
+        // The fortress clears its box, but the hills' trees stand on the bank around it.
+        let o = &args.outdoor;
+        (o.trees == TreeDensity::Sparse).then_some(Scene::CastleSun)
+    } else if args.castle {
+        // The castle's path is laid in the cave's hall.
         Some(Scene::Castle)
     } else if args.mode.is_showcase() {
         Some(Scene::Showcase)
     } else if args.mode.is_outdoor() {
-        // The spawn, the trees and their leaf fill place voxels the path is laid around;
+        // The spawn and the trees place voxels the path is laid around;
         // `--sun` and `--time` move none and stay free.
         let o = &args.outdoor;
-        (o.spawn == Spawn::Outside && o.trees == TreeDensity::Sparse && o.leaf_fill() == LEAF_FILL)
-            .then_some(Scene::Outdoor)
+        if o.spawn == Spawn::Edge {
+            // The woods' path is laid around the grown trees of the biomes at the sparse
+            // scale of their densities.
+            (o.trees == TreeDensity::Sparse
+                && o.tree_form() == crate::trees::TreeForm::Grown
+                && o.woods() == crate::trees::Woods::Biomes)
+                .then_some(Scene::Woods)
+        } else {
+            (o.spawn == Spawn::Outside && o.trees == TreeDensity::Sparse).then_some(Scene::Outdoor)
+        }
+    } else if args.mode.is_ruins() {
+        Some(Scene::Ruins)
     } else if args.mode.is_level()
-        || args.mode.is_ruins()
         || args.mode.room().is_some()
         || args.mode.is_thin_rig()
         || args.mode.is_seam_rig()
@@ -423,14 +464,14 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
     Ok(())
 }
 
-/// The flags `--path` requires of `scene`: its [`Scene::flags`] less the `--sun` pair, which
-/// moves no voxel.
+/// The flags `--path` requires of `scene`: its [`Scene::flags`] less the `--sun`, `--time`,
+/// `--entities` and `--entities-walk` pairs, which move no voxel.
 fn needed_flags(scene: Scene) -> String {
     let flags = scene.flags();
     let mut out = Vec::new();
     let mut i = 0;
     while i < flags.len() {
-        if flags[i] == "--sun" {
+        if ["--sun", "--time", "--entities", "--entities-walk"].contains(&flags[i]) {
             i += 2;
             continue;
         }
@@ -487,18 +528,6 @@ pub(crate) fn parse_residency(v: &str) -> Result<Residency, String> {
     })
 }
 
-/// A number in `[0, max]` for `flag`.
-pub(crate) fn parse_unit(flag: &str, v: &str, max: f32) -> Result<f32, String> {
-    let x: f32 = v
-        .trim()
-        .parse()
-        .map_err(|_| format!("{flag} takes a number, not {v}"))?;
-    if !(0.0..=max).contains(&x) {
-        return Err(format!("{flag} must be in [0, {max}], not {x}"));
-    }
-    Ok(x)
-}
-
 /// `--far-normal LO,HI`: pixels per voxel, `0 <= LO < HI`.
 /// `--pan`'s degrees a second: a finite number other than 0.
 pub(crate) fn parse_pan(v: &str) -> Result<f32, String> {
@@ -530,4 +559,24 @@ pub(crate) fn parse_far_normal(v: &str) -> Result<[f32; 2], String> {
     } else {
         Err(err())
     }
+}
+
+/// Whether castle shot `shot` stands in the fortress `--castle` builds: the crusader's on the
+/// hills (`outdoor`), the hall's in the cave; an error naming the source that has it.
+fn castle_shot_on_site(shot: crate::castle::CastleShot, outdoor: bool) -> Result<(), String> {
+    use crate::castle::Fortress;
+    let here = if outdoor {
+        Fortress::Crusader
+    } else {
+        Fortress::Hall
+    };
+    if shot.on(here) {
+        return Ok(());
+    }
+    let name = shot.name();
+    Err(if outdoor {
+        format!("--castle-shot {name} is in the cave's fortress: drop --source outdoor")
+    } else {
+        format!("--castle-shot {name} is in the hills' fortress: add --source outdoor")
+    })
 }

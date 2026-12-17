@@ -21,8 +21,8 @@ memory cap, one quiet round each at a start load of 1.75 to 1.99, `r_full` 16; l
 259 203 264 B allocated; the `face` default 62 846 720 B live and 88 285 376 B allocated. The
 streamed flight's full residency (17 077 full and 40 700 LOD-only chunks): main's default 871
 679 852 B live, peak 992 795 308 B, 3 221 014 080 B allocated; the `face` default 502 928 492 B
-live, peak 532 183 724 B, the same allocation. The opt-in `--look field`, as a reading of an
-option: the level 159 089 984 B live (96 243 264 B of band slots over 418 668 band bricks), 223
+live, peak 532 183 724 B, the same allocation. The then opt-in `--look field` (the field look
+left the tree with Plan 0133), as a reading of an option: the level 159 089 984 B live (96 243 264 B of band slots over 418 668 band bricks), 223
 027 392 B allocated; the flight 941 827 116 B live (438 898 624 B of band slots over 1 829 483
 band bricks), peak 967 839 468 B, against Plan 0054 owner answer 4's 106 and 530 MB.
 
@@ -34,7 +34,8 @@ hand-off list (16 B of header and 16 B a pixel, 14 745 616 B) and its 16 B dispa
 allocated in every frame; after the fix 130 267 216 B, main's plus the 32 B placeholder list
 and the 16 B dispatch words. The full list is allocated by the first frame that runs the split
 walk (`--look field` with a crisp row); `only_a_split_frame_allocates_the_split_list` in
-`apps/flythrough/tests/gpu_look.rs` pins both.
+`apps/flythrough/tests/gpu_look.rs` pinned both, until the field look and its split walk left
+with Plan 0133.
 
 ## Everything else in VRAM: 1.5 GB, the frame's targets (Plans 0024 to 0041)
 
@@ -364,7 +365,7 @@ frame targets 184 956 992 B, the 0047 figure above, of which the probe volume is
 With `--indirect off` it would hold 130 267 168 B (arithmetic, not read). The saving is every
 engine `Frame` at `Lighting::default()`, the render tests' host RAM among them.
 
-## Prefabs and the castle (Plans 0008, 0042 and 0083)
+## Prefabs and the castle (Plans 0008, 0042, 0083 and 0120)
 
 **Prefabs (arithmetic, Plan 0008; no reading needed).** A `Prefab` holds 2 B of material plus
 one mask bit per voxel: a 16³ prefab is 8 KiB + 512 B, a 64³ one 512 KiB + 32 KiB. A parsed
@@ -392,6 +393,14 @@ B (about 557 KB, 1 % over the dense 544 KiB). **Reading (Plan 0083 Phase 3, the 
 soak test `the_whole_castle_holds_its_parts`, Ryzen 9 5900HS, CPU only, three dev lanes
 running):** the 21 kept tiles hold 44 966 592 B in bricks against the 343 566 464 B dense,
 13.1 %.
+
+**Reading (Plan 0120's creative pass, 2026-12-08, the castle rebuilt in `apps/castle`, RTX 3080
+Laptop host, release, `--castle` start-up lines):** the hills' castle (the church in the
+crusader fortress, `--source outdoor --castle`) is 139 models, 30 545 884 voxels listed,
+`prefab_bytes` 146 082 780 B against the plan's bar of 200 MB (dense 609 586 586 B); the cave's
+(the church in the hall's fortress) 66 models, 47 980 971 voxels listed, 59 559 992 B (dense
+481 779 364 B), against 45 MB before the plan. The hills write no plinth voxels: the ground
+under the outer wall is a source fill, not prefab bytes. Per phase: `docs/plans/logs/0120.md`.
 
 **`castle_gate_golden`'s build bar (2026-11-05, tree on 42e39ce, lavapipe, Ryzen 9 5900HS, exclusive perf lock, 1-minute load 4.53 to 5.59, so loaded).** `VmHWM` read right after `gate_world`, before a device opens, under a bar of 300 MiB: 164 642 816 B cold, 164 888 576 B warm, 173 621 248 B with `MESA_SHADER_CACHE_DISABLE=true`; 469 794 816 B with every tile built, which fails it. The whole process's peak, printed with no bar: 1 175 887 872 B cold, 1 002 000 384 B warm, 1 171 296 256 B with the cache disabled. This bar replaces the 1 GB figure in Plan 0042's Phase 3 done-when, whose whole-process peak is the frame's and cannot see the tiles it builds. The real RAM budget stays the autopilot's `VmHWM` in section 3.
 
@@ -493,3 +502,47 @@ entry)` (68336a57). The hash map sits just past a doubling (114 688 slots), so t
 its high side. With both caps full (4 096 `Gone` entries, 4 096 ring entries) about 8.3 MiB,
 by arithmetic. The per-chunk brick masks it replaced held about 1.0 MiB at the same residency
 (arithmetic). Against section 3's 4 GB of RAM: 0.2 %.
+
+## The frame targets with the lighting at the render resolution (Plan 0136)
+
+The fly-through's `frame targets` line at 1920 x 1080 output on `67ed9da6` (RTX 3080 Laptop and
+RADV RENOIR alike): Floor, FSR 2 at 2 from 960 x 540, 533.9 MB outdoors and 532.0 MB in the
+cave; High, native, 921.4 MB and 900.8 MB. Every lighting target is the hit buffer's size and
+the half tier's second hit buffer is gone. `Frame::frame_bytes` at 1280 x 720 with no upscaler
+reads 164 342 312 B (100 137 616 B with the half tier and its hit buffer, before Plan 0133's
+removals took 104 B more), asserted by
+`gpu_frame`'s `frame_bytes_hold_the_store_and_no_emissive_history`. Against section 3's 1.5 GB
+for everything but the world: 36 % at Floor, 61 % at High.
+
+## The far field's bytes with porous far copies (Plan 0142)
+
+Plan 0142 Phase 5 (`live/p5-vram.sh`, tip `5216b71c`, RTX 3080 Laptop, High, 1920 x 1080,
+`--hud`, census at frame 3000 after the far fill; exclusive perf lock a run, loads 0.8 to 2.6;
+quads from the census line, the column tiles and level tables from `FarStats`):
+
+| scene | filled after the first frame | live quads l1 / l2 / l3 (M) | pool live / top / capacity (M) | far live bytes | mirror | world live total |
+|---|---|---|---|---|---|---|
+| forest spawn | 11.8 s | 29.65 / 7.28 / 4.47 | 41.40 / 45.39 / 57.0 | 331.2 + 156.1 + 1.2 = 488.5 MB | 487.8 MB | 976.3 MB |
+| grown woods `biomes`, vista | 28.0 s | 17.66 / 19.39 / 13.24 | 50.29 / 55.22 / 57.0 | 402.3 + 156.1 + 1.2 = 559.6 MB | 487.5 MB | 1047.1 MB |
+
+Reserved: the quad pool's `mesh_bytes` 460 983 504 B (19.0 million quads a level at 8 B), the
+column tiles 156 070 268 B and the level tables 1 245 876 B, **618.3 MB** against the owner's
+0.65 GB (answer 5, 2026-12-15). `GpuWorld::mirror_bytes` counts the pool's live units, the
+mirrored records, the chunk table and the material rows and leaves the far quad pool, its
+columns and tables out, so the world's live total is the two summed; the cave, with no far
+field, reads 503.0 MB. Process peak 3.69 GB at the forest, 3.04 GB under `biomes`.
+
+The pool was sized from the census set's porous peak, 45.39 million quads at the forest's
+spawn (`83d9f029`), plus a quarter: 57.0 million. `biomes` read later at 55.22 million, 96.9 %
+of it; nothing was refused. Whether the pool rises by the same rule (to about 69 million and a
+far budget of about 0.72 GB reserved) or the rule becomes "the census peak fits" is the owner's
+question at Plan 0142's close.
+
+**The owner's answer (2026-12-15): the pool rises by the rule.** The census peak is `biomes`'
+55.22 million quads (the forest's spawn 45.39); a quarter more is 69.0 million, 23.0 million a
+level. Reserved, read from the load's `FarStats` (RTX 3080 Laptop, High, 1920 x 1080, the
+forest's vista, headless, exclusive perf lock, load 3.05): `pool_quads` capacity 69 000 000,
+`mesh_bytes` 556 983 504 B (552.0 MB of quads at 8 B), the column tiles 156 070 268 B and the
+level tables 1 245 876 B, **714.3 MB** against the raised budget of 0.72 GB reserved (the
+quads alone with the columns and tables: 552.0 + 156.1 + 1.2 = 709.3 MB). The live bytes above
+were read with the pool at 57.0 million and are not read again.

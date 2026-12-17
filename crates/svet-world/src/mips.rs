@@ -8,19 +8,23 @@
 //! gaps close and openings shrink by up to a cell, but no surface disappears.
 //!
 //! That rule is [`MipRule::AnySolid`], the one [`ChunkMips::build`] applies. The far field's
-//! clip chunks and their edit overlay take one of the two readings of the half rule instead
-//! (ADR-0028), through [`ChunkMips::build_with`]:
-//!
-//! - [`MipRule::Half`], level by level: a cell of level `n` is solid when at least 4 of its 8
-//!   children are. Its material is the most frequent among its *exposed* solid children (a
-//!   child with an air face neighbour at level `n - 1`), else among all its solid children,
-//!   ties to the lowest id.
-//! - [`MipRule::HalfVolume`], by volume: a cell of level `n` is solid when at least half of its
-//!   `8^n` voxels are. Its material is the most frequent among its exposed solid voxels (a
-//!   voxel with an air face neighbour), else among all its solid voxels, ties to the lowest id.
+//! clip chunks and their edit overlay take the half rule instead (ADR-0028), through
+//! [`ChunkMips::build_with`]: under [`MipRule::Half`] a cell of level `n` is solid when at least
+//! 4 of its 8 children are. Its material is the most frequent among its *exposed* solid children
+//! (a child with an air face neighbour at level `n - 1`), else among all its solid children,
+//! ties to the lowest id.
 //!
 //! Exposure is read inside the chunk only: a neighbour across the chunk's face is not air to
-//! it, so a chunk's mips depend on its own voxels alone and the two readings agree at level 1.
+//! it, so a chunk's mips depend on its own voxels alone.
+//!
+//! [`MipRule::Porous`] keeps a canopy's share of solid to air at every level (ADR-0114): a cell
+//! of level `n` with `k` solid children is solid when [`hash3`] of its coordinate, salted by the
+//! level, modulo 8 is under `k`, so a cell is solid with probability `k / 8` and a crown kept at
+//! three eighths stays three eighths at every level, its holes in seeded places. Its material is
+//! the children's [`majority`]. A full cell (`k` 8) is always solid and an empty one never, so a
+//! solid block reduces as under the other rules. The coordinate is the cell's in the cube the
+//! levels are reduced over ([`cube_levels_at`]'s origin), so a cube reduced in tiles gives the
+//! cells it gives whole.
 //!
 //! Each level is stored as mip-bricks of 8³ cells, the same `Brick` type as voxel bricks
 //! (`Uniform` when every cell agrees), so a mip-brick fills one pool slot in the mirror.
@@ -31,6 +35,7 @@
 use crate::brick::Brick;
 use crate::chunk::Chunk;
 use crate::coords::{BRICK_EDGE, BRICK_VOXELS, CHUNK_BRICKS, brick_of_slot, index_in_brick};
+use crate::hash::hash3;
 use crate::material::{AIR, MaterialId};
 
 /// Mip levels kept for a LOD-only chunk.
@@ -51,9 +56,12 @@ pub enum MipRule {
     AnySolid,
     /// The half rule level by level, the exposed children's majority.
     Half,
-    /// The half rule by volume over the cell's voxels, the exposed voxels' majority.
-    HalfVolume,
+    /// Solid with the share of its solid children, by a seeded hash; their majority.
+    Porous,
 }
+
+/// The salt of [`MipRule::Porous`]'s hash; level `n`'s is this plus `n`.
+const POROUS_SALT: u64 = 0x0114_9025;
 
 /// The material a cell takes from its eight children: the most frequent non-air material,
 /// ties to the lowest id, or air when every child is air.
@@ -92,7 +100,7 @@ impl ChunkMips {
         }
         match rule {
             MipRule::AnySolid => Self::build(chunk),
-            MipRule::Half | MipRule::HalfVolume => {
+            MipRule::Half | MipRule::Porous => {
                 let [l1, l2, l3] = cube_levels(&dense(chunk), 64, rule);
                 Self {
                     levels: [pack(&l1, 32), pack(&l2, 16), pack(&l3, 8)],
@@ -168,7 +176,23 @@ impl ChunkMips {
 /// chunk's mips are (exposure read inside the cube only). A chunk's mips are this over its
 /// 64³ voxels; a prefab's far copies (ADR-0091) are this over its box.
 pub fn cube_levels(l0: &[MaterialId], edge: i32, rule: MipRule) -> [Vec<MaterialId>; 3] {
+    cube_levels_at(l0, edge, rule, [0; 3])
+}
+
+/// [`cube_levels`] of a cube whose voxel 0 sits at `origin` (a multiple of 8 on each axis) of a
+/// larger cube: [`MipRule::Porous`] hashes a cell of level `n` at `(origin >> n) + c`, the
+/// coordinate the larger cube gives it. The other rules read no coordinate.
+pub(crate) fn cube_levels_at(
+    l0: &[MaterialId],
+    edge: i32,
+    rule: MipRule,
+    origin: [i32; 3],
+) -> [Vec<MaterialId>; 3] {
     assert!(edge > 0 && edge % 8 == 0, "a cube edge of {edge}");
+    assert!(
+        origin.iter().all(|v| v % 8 == 0),
+        "an origin off the 8 lattice: {origin:?}"
+    );
     assert_eq!(l0.len(), (edge * edge * edge) as usize);
     match rule {
         MipRule::AnySolid => {
@@ -183,13 +207,37 @@ pub fn cube_levels(l0: &[MaterialId], edge: i32, rule: MipRule) -> [Vec<Material
             let l3 = half_down(&l2, edge / 4);
             [l1, l2, l3]
         }
-        MipRule::HalfVolume => {
-            let exposed = exposed(l0, edge);
-            let mut buf = Vec::new();
-            let mut level = |n: u32| volume_down(l0, &exposed, edge, n, &mut buf);
-            [level(1), level(2), level(3)]
+        MipRule::Porous => {
+            let l1 = porous_down(l0, edge, origin, 1);
+            let l2 = porous_down(&l1, edge / 2, origin, 2);
+            let l3 = porous_down(&l2, edge / 4, origin, 3);
+            [l1, l2, l3]
         }
     }
+}
+
+/// Level `n` of a cube of `edge`³ cells of level `n - 1` under [`MipRule::Porous`], the cube's
+/// voxel 0 at `origin`.
+fn porous_down(src: &[MaterialId], edge: i32, origin: [i32; 3], n: u8) -> Vec<MaterialId> {
+    let half = edge / 2;
+    let at = origin.map(|v| v >> n);
+    let salt = POROUS_SALT + u64::from(n);
+    let mut out = vec![AIR; (half * half * half) as usize];
+    for z in 0..half {
+        for y in 0..half {
+            for x in 0..half {
+                let children: [MaterialId; 8] = std::array::from_fn(|i| {
+                    let o = [i as i32 & 1, (i as i32 >> 1) & 1, i as i32 >> 2];
+                    src[cell_index(edge, [2 * x + o[0], 2 * y + o[1], 2 * z + o[2]])]
+                });
+                let k = children.iter().filter(|&&m| m != AIR).count() as u64;
+                if hash3(salt, [at[0] + x, at[1] + y, at[2] + z]) % 8 < k {
+                    out[cell_index(half, [x, y, z])] = majority(children);
+                }
+            }
+        }
+    }
+    out
 }
 
 fn cell_index(edge: i32, c: [i32; 3]) -> usize {
@@ -284,71 +332,6 @@ fn half_down(src: &[MaterialId], edge: i32) -> Vec<MaterialId> {
         }
     }
     out
-}
-
-/// Level `n` of the `edge`³ voxels `l0` under [`MipRule::HalfVolume`]; `buf` is scratch.
-fn volume_down(
-    l0: &[MaterialId],
-    exposed: &[bool],
-    edge: i32,
-    n: u32,
-    buf: &mut Vec<MaterialId>,
-) -> Vec<MaterialId> {
-    let w = 1i32 << n;
-    let e = edge >> n;
-    let mut out = vec![AIR; (e * e * e) as usize];
-    let mut hidden = Vec::new();
-    for cz in 0..e {
-        for cy in 0..e {
-            for cx in 0..e {
-                buf.clear();
-                hidden.clear();
-                for z in cz * w..(cz + 1) * w {
-                    for y in cy * w..(cy + 1) * w {
-                        for x in cx * w..(cx + 1) * w {
-                            let i = cell_index(edge, [x, y, z]);
-                            if l0[i] == AIR {
-                            } else if exposed[i] {
-                                buf.push(l0[i]);
-                            } else {
-                                hidden.push(l0[i]);
-                            }
-                        }
-                    }
-                }
-                let solid = buf.len() + hidden.len();
-                if 2 * solid < (w * w * w) as usize {
-                    continue;
-                }
-                let m = if buf.is_empty() {
-                    mode(&mut hidden)
-                } else {
-                    mode(buf)
-                };
-                out[cell_index(e, [cx, cy, cz])] = m;
-            }
-        }
-    }
-    out
-}
-
-/// The most frequent value of a non-empty list, ties to the lowest; sorts the list.
-fn mode(v: &mut [MaterialId]) -> MaterialId {
-    v.sort_unstable();
-    let (mut best, mut best_n, mut i) = (v[0], 0, 0);
-    while i < v.len() {
-        let mut j = i;
-        while j < v.len() && v[j] == v[i] {
-            j += 1;
-        }
-        // Ascending order: a later run replaces the best only with a strictly larger count.
-        if j - i > best_n {
-            best = v[i];
-            best_n = j - i;
-        }
-        i = j;
-    }
-    best
 }
 
 /// Cuts a cube of `edge`³ cells into mip-bricks of 8³, collapsing uniform ones.

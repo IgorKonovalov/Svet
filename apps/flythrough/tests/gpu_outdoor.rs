@@ -90,7 +90,9 @@ fn last_line<'a>(out: &'a str, prefix: &str) -> &'a str {
 /// the cave's spawn chunk equal to a fresh `--source cave` run's, none of their voxels of the
 /// outdoor rows' ids, and the new server's op log empty at the switch. Both runs take
 /// `--ore-kinds one`: the cave's three kinds compose its dim and beacon rows at ids 5 and 6,
-/// the outdoor rows' ids, so with one kind a voxel of those ids is the outdoor's alone.
+/// the outdoor rows' ids, so with one kind a voxel of those ids is the outdoor's alone. Both
+/// take `--far-field off`: the claim is the near world's, and lavapipe draws the outdoor's far
+/// field, on screen from the load, at about 1 s a frame at 320 x 180.
 fn switch_leaves_nothing_behind(at: u32, frames: u32) {
     // A kill guard, not a claim: ten times the slowest child read loaded (39.5 s, a switched
     // run of the 600-frame test, six test runs on lavapipe beside a looping quick tier),
@@ -103,6 +105,8 @@ fn switch_leaves_nothing_behind(at: u32, frames: u32) {
         "--spawn-hash",
         "--ore-kinds",
         "one",
+        "--far-field",
+        "off",
     ];
     let Some(switched) = run(
         &[
@@ -150,48 +154,17 @@ fn a_source_switch_leaves_nothing_behind_in_60_frames() {
     switch_leaves_nothing_behind(20, 60);
 }
 
-/// Plan 0032 Phase 8 bar 5: one tree from the builder (trunk radius 2 to z = 80, a solid
-/// canopy of radius 12 at z = 80) over a rock floor at z = 0, the camera straight down from
-/// z = 250.5 at 640 x 360, Phase 5's conditions (lamp off, no list light, the sky rays and the
-/// filter off, manual exposure 1, `E_sun = (1, 1, 1)` at the real radius, 16-frame means, the
-/// full walk): the centroid of the occlusion `w = 1 - I / I_open` away from the shadow's axis
-/// lies at (0.5, 46.98) under a sun at 60/180 and at (139.93, 0.5) under one at 30/270, each
-/// within 1.5 voxels on each axis, and the sum of `w` at 30 over 60 is `sin 60 / sin 30 =
-/// 1.732` within 10 %. Over the soak line; the gate keeps the 320 x 180 variant.
-#[test]
-#[ignore = "soak"]
-fn a_tree_shadow_travels_with_the_sun() {
-    tree_shadow_bar([640, 360], 1.5);
-}
-
-/// Bar 5 at 320 x 180 (1.52 voxels a pixel at the floor), each centroid within 3 voxels.
-#[test]
-fn a_tree_shadow_travels_with_the_sun_at_320x180() {
-    tree_shadow_bar([320, 180], 3.0);
-}
-
-fn tree_shadow_bar(size: [u32; 2], tolerance: f64) {
-    let Some(r) = reading::tree_shadow(&[svet_render::settings::ShadowWalk::Full], size) else {
-        return;
-    };
-    for (got, want) in [(r[0], [0.5, 46.98]), (r[1], [139.93, 0.5])] {
-        assert!(
-            (0..2).all(|k| (got[k] - want[k]).abs() <= tolerance),
-            "{got:?} against {want:?}"
-        );
-    }
-    assert!((r[2][0] / 1.732 - 1.0).abs() <= 0.10, "ratio {}", r[2][0]);
-}
-
 /// Plan 0086 Phase 9 bar 3: the underground eye reads nothing. [`reading::underground_eye`] at
 /// `r` 7 (the owner's run-12 eye in a closed cavern at noon, the world generated and mirrored
 /// whole, the store baked whole): the near-eye baked visibility's mean per face is under 0.001 in
 /// every direction, and at both sky-ray counts the stored and direct parts' mean luminance at
 /// exposure 1 are under 0.02 in the six views, with the surface reference's within 5 % of
-/// 157.49 and 1345. The stored reference is the reading under the default smoothed sky normal
-/// (`SkyNormal::Smoothed`, Plan 0086 Phase 17), the same at `ceb9dd0e`, at Plan 0086's merge and
-/// at `db9c170a` on lavapipe, at both sky-ray counts; under `SkyNormal::Face` it reads 149.68,
-/// the diagnosis's 149.7 (`2fe4598c`). The direct reference is the diagnosis's.
+/// 184.86 and 1345. The stored reference is the reading under the default smoothed sky normal
+/// (`SkyNormal::Smoothed`) with the bake's sky ray drawn as the frame's, about the face's
+/// 27-count gradient normal and lifted a voxel (Plan 0033 brief 11g, `33344db6`): 184.86 on
+/// lavapipe from that commit to Plan 0142's merge, at both sky-ray counts and at both lighting
+/// resolutions; it read 157.49 before it (`docs/plans/logs/chore-soak-green.md`). The direct
+/// reference is the diagnosis's (`2fe4598c`).
 #[test]
 #[ignore = "soak"]
 fn the_underground_eye_reads_no_sky() {
@@ -205,7 +178,7 @@ fn the_underground_eye_reads_no_sky() {
         if name == "surface ref" {
             if *rays == 1 {
                 assert!(
-                    (stored / 157.49 - 1.0).abs() <= 0.05,
+                    (stored / 184.86 - 1.0).abs() <= 0.05,
                     "surface stored {stored}"
                 );
                 assert!(
@@ -284,7 +257,6 @@ mod reading {
             lamp: false,
             exposure: Exposure::Auto(AutoExposure {
                 min: flythrough::cli::OUTDOOR_MIN,
-                max: flythrough::cli::OUTDOOR_MAX,
                 ..AutoExposure::instant()
             }),
             ..base
@@ -357,8 +329,7 @@ mod reading {
             )
         };
         let worlds = [world_of(false), world_of(true)];
-        let pool =
-            flythrough::level_pool_units(&worlds[1], false) * svet_render::internals::UNIT_BYTES;
+        let pool = flythrough::level_pool_units(&worlds[1]) * svet_render::internals::UNIT_BYTES;
         let (device, queue, adapter) = support::reading_device(pool)?;
         let gpus: Vec<GpuWorld> = worlds
             .iter()
@@ -400,7 +371,7 @@ mod reading {
     #[ignore = "reading"]
     fn reads_the_drift_lag() {
         use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
-        use svet_render::{Frame, GpuWorld, settings::LightingResolution};
+        use svet_render::{Frame, GpuWorld};
         let Some((device, queue, adapter, gpus, camera)) = tree_rig() else {
             return;
         };
@@ -419,7 +390,6 @@ mod reading {
         // Each run's direct part's luminance and hits every 16 frames, and the sun's elevation.
         let run = |gpu: &GpuWorld, drift: bool| {
             let mut f = Frame::new(&device, &queue, 320, 180);
-            f.set_resolution(LightingResolution::Full);
             f.set_lighting(Lighting {
                 lamp: false,
                 filter: true,
@@ -499,138 +469,6 @@ mod reading {
             "reading: drift on {adapter}: off {off:.3} voxels at 60 (the geometric move over the drift {:.2})",
             geometric(60.0 - 0.635) - geometric(60.0)
         );
-    }
-
-    /// Plan 0032 Phase 8 bar 5's rig: a 512 x 384 rock floor (what the view's floor spans) whose
-    /// lit plane is z = 0 and one tree from the builder (trunk radius 2 on column (0, 0) up to z =
-    /// 80, a solid canopy of radius 12 on voxel (0, 0, 80)), the camera at (0.5, 0.5, 250.5)
-    /// looking straight down at `size`; lamp off, no list light, the sky rays and the filter off,
-    /// manual exposure 1, `E_sun = (1, 1, 1)` at the real angular radius, the key light's far
-    /// estimate pinned to the ray (`KeyFar::Ray`: the bar reads the ray's geometry, and the floor
-    /// 250 voxels down sits at the far normal's weight 1 with no record, where the default reads
-    /// the column map's horizon, a heightfield under the canopy), the direct target's
-    /// luminance a 16-frame mean per lighting pixel. Each floor pixel's occlusion `w = 1 - I /
-    /// I_open` against the same pose without the tree; the centroid of `w`, at the pixels' hit
-    /// positions, over floor pixels at least 4 voxels to either side of the shadow's axis; at
-    /// 60/180 against (0.5, 46.98) and 30/270 against (139.93, 0.5); and the sum of `w` at 30 over
-    /// 60 against `sin 60 / sin 30 = 1.732`, under each of `walks`: per walk the two centroids,
-    /// then `[ratio, 0]`. `None` without an adapter. `SVET_TEST_ADAPTER` picks the adapter (unset:
-    /// lavapipe).
-    pub(super) fn tree_shadow(
-        walks: &[svet_render::settings::ShadowWalk],
-        size: [u32; 2],
-    ) -> Option<Vec<[f64; 2]>> {
-        use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
-        use svet_render::{
-            Frame, GpuWorld,
-            settings::{LightingResolution, ShadowWalk},
-        };
-        let (device, queue, adapter, gpus, camera) = tree_rig()?;
-        // Per lighting pixel: the 16-frame mean luminance of the direct part and the hit.
-        // One frame for every run: its pipelines are built once.
-        let mut frame = Frame::new(&device, &queue, size[0], size[1]);
-        frame.set_resolution(LightingResolution::Full);
-        let mut read = |gpu: &GpuWorld, sun: [f32; 3], walk: ShadowWalk| {
-            frame.set_lighting(Lighting {
-                lamp: false,
-                filter: false,
-                shadow_walk: walk,
-                exposure: Exposure::Manual(1.0),
-                sky_rays: 0,
-                key_far: svet_render::settings::KeyFar::Ray,
-                ..Lighting::default()
-            });
-            let body = |direction| Body {
-                direction,
-                illuminance: [1.0; 3],
-                angular_radius: SUN_ANGULAR_RADIUS,
-            };
-            frame.set_sky(Some(Sky {
-                altitude_zero_z: 0.0,
-                ..Sky::new(body(sun), body(sun.map(|c| -c)))
-            }));
-            // Each read starts afresh: the open floor's history must not carry into the
-            // tree's, whose key light mean runs over up to `sky_history` frames.
-            frame.reset_history();
-            let n = (size[0] * size[1]) as usize;
-            let mut sum = vec![0.0f64; n];
-            for _ in 0..16 {
-                frame.render_once(gpu, &camera, &LightSettings::default());
-                let d = svet_render::debug::read_rgba16f(
-                    &device,
-                    &queue,
-                    svet_render::debug::direct_accumulated(&frame),
-                );
-                for (s, p) in sum.iter_mut().zip(&d) {
-                    *s += f64::from(0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2]) / 16.0;
-                }
-            }
-            let hits = svet_render::debug::read_rgba32f(
-                &device,
-                &queue,
-                svet_render::debug::light_hit_positions(&frame),
-            );
-            (sum, hits)
-        };
-        let mut out = Vec::new();
-        for &walk in walks {
-            let mut w_sums = Vec::new();
-            for (el, az, want) in [
-                (60.0f32, 180.0f32, [0.5, 46.98]),
-                (30.0, 270.0, [139.93, 0.5]),
-            ] {
-                let sun = sun_dir(el, az);
-                let (open, _) = read(&gpus[0], sun, walk);
-                let (lit, hits) = read(&gpus[1], sun, walk);
-                // The shadow's axis: from (0.5, 0.5) away from the sun.
-                let away = [-sun[0], -sun[1]];
-                let len = (away[0] * away[0] + away[1] * away[1]).sqrt();
-                let away = away.map(|c| f64::from(c / len));
-                let (mut sw, mut sx, mut sy) = (0.0f64, 0.0f64, 0.0f64);
-                for i in 0..open.len() {
-                    let h = hits[i];
-                    if h[3] <= 0.0 || h[2].abs() > 0.01 || open[i] <= 0.0 {
-                        continue;
-                    }
-                    let (x, y) = (f64::from(h[0]) - 0.5, f64::from(h[1]) - 0.5);
-                    if (x * away[1] - y * away[0]).abs() < 4.0 {
-                        continue;
-                    }
-                    let w = 1.0 - lit[i] / open[i];
-                    sw += w;
-                    sx += w * f64::from(h[0]);
-                    sy += w * f64::from(h[1]);
-                }
-                let c = [sx / sw, sy / sw];
-                println!(
-                    "reading: tree shadow on {adapter}, {} walk, sun {el}/{az}: centroid ({:.2}, {:.2}), want ({}, {}), off ({:+.2}, {:+.2}); sum of w {sw:.1}",
-                    walk.name(),
-                    c[0],
-                    c[1],
-                    want[0],
-                    want[1],
-                    c[0] - want[0],
-                    c[1] - want[1],
-                );
-                w_sums.push(sw);
-                out.push(c);
-            }
-            println!(
-                "reading: tree shadow, {} walk: sum of w at 30 over 60 {:.3}, want 1.732",
-                walk.name(),
-                w_sums[1] / w_sums[0]
-            );
-            out.push([w_sums[1] / w_sums[0], 0.0]);
-        }
-        Some(out)
-    }
-
-    /// Plan 0032 Phase 8 bar 5 under the coarse walk, printed (the bar is on the full walk).
-    /// `SVET_TEST_ADAPTER` picks the adapter (unset: lavapipe).
-    #[test]
-    #[ignore = "reading"]
-    fn reads_the_tree_shadow_under_the_coarse_walk() {
-        tree_shadow(&[svet_render::settings::ShadowWalk::Coarse], [640, 360]);
     }
 
     /// Plan 0032 Phase 10 bar 3, as a reading: the outdoor hills of seed 1 streamed in
@@ -792,7 +630,7 @@ mod reading {
             [c[0] + 11, c[1] + 4, c[2] + 2],
         );
         let world = World::generate(extent, &source, &flythrough::outdoor_materials());
-        let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+        let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
         let Some((device, queue, adapter)) = support::reading_device(pool) else {
             return;
         };
@@ -863,7 +701,6 @@ mod reading {
             let auto = if sky {
                 AutoExposure {
                     min: flythrough::cli::OUTDOOR_MIN,
-                    max: flythrough::cli::OUTDOOR_MAX,
                     ..AutoExposure::instant()
                 }
             } else {
@@ -1533,74 +1370,6 @@ mod reading {
         }
     }
 
-    /// Plan 0086 Phase 12 bar 2: the eye's ceiling under each arm. The defaults' cell (FSR 2
-    /// at 1.5, the filter on, the store baked whole) under the outdoor auto exposure (instant,
-    /// `OUTDOOR_MIN` and `OUTDOOR_MAX`) with the sky anchor `none`, 0, 2, 4 and 6: the tunnel at
-    /// noon out of and into it (the metered exposure and the ceiling in EV, the rim band's and
-    /// the far end's mean display level), the hills at noon (`outside`; the whole frame's mean
-    /// level) and the forest at 17:45 (`outdoor_forest_sunset`'s clock), with the metered sky
-    /// share (Plan 0094 Phase 7b) beside each. Printed; the window
-    /// picks. `SVET_TEST_ADAPTER` picks the adapter (unset: lavapipe).
-    #[test]
-    #[ignore = "reading"]
-    fn the_tunnel_under_each_ceiling() {
-        let clock = |minutes: f64| flythrough::daylight::Clock {
-            minutes,
-            ..Default::default()
-        };
-        let base = flythrough::outdoor::BASE_Z as f32;
-        let arms = [None, Some(0.0), Some(2.0), Some(4.0), Some(6.0)];
-        let cell = |anchor| Cell {
-            bake: true,
-            anchor,
-            ..default_cell(flythrough::LeafShadow::Voxel)
-        };
-        let all = |_: usize, _: usize| true;
-        let name = |a: Option<f32>| a.map_or("none".to_owned(), |n| format!("N {n}"));
-        if let Some((mut rig, views)) = tunnel_rig() {
-            println!("reading: the_tunnel_under_each_ceiling on {}", rig.adapter);
-            for (pose, cam) in &views {
-                let (rate, gw) = hit_rates(&rig, cam);
-                let gh = rate.len() / gw;
-                let at = |x: usize, y: usize| rate[(y * gh / 180) * gw + x * gw / 320];
-                let rim = |x: usize, y: usize| at(x, y).is_some_and(|r| (0.3..0.6).contains(&r));
-                let far = |x: usize, y: usize| at(x, y).is_some_and(|r| r < 0.05);
-                for a in arms {
-                    let r = run_cell(&mut rig, cam, clock(720.0).sky(base), cell(a));
-                    println!(
-                        "reading: {pose} noon, anchor {}: exposure {:+.2} EV, ceiling {:+.2} EV, sky {:.4}, level rim {:.1} far {:.1} all {:.1}",
-                        name(a),
-                        r.exposure.log2(),
-                        r.ceiling.log2(),
-                        r.sky,
-                        region_level(&r, &rim),
-                        region_level(&r, &far),
-                        region_level(&r, &all)
-                    );
-                }
-            }
-        }
-        for (pose, rig, minutes) in [
-            ("hills", hills_rig(), 720.0),
-            ("forest", forest_rig(), 17.0 * 60.0 + 45.0),
-        ] {
-            let Some((mut rig, cam)) = rig else {
-                return;
-            };
-            for a in arms {
-                let r = run_cell(&mut rig, &cam, clock(minutes).sky(base), cell(a));
-                println!(
-                    "reading: {pose} at {minutes} min, anchor {}: exposure {:+.2} EV, ceiling {:+.2} EV, sky {:.4}, level all {:.1}",
-                    name(a),
-                    r.exposure.log2(),
-                    r.ceiling.log2(),
-                    r.sky,
-                    region_level(&r, &all)
-                );
-            }
-        }
-    }
-
     /// Plan 0086 Phase 13 bar 2: the stripes under each arm. The defaults' cell (FSR 2 at 1.5,
     /// the filter on, the store baked whole) with `sky_normal` face and smoothed, each at
     /// `sky_bounce` 0 and 0.3: the tunnel at noon out of and into it, and the hills at noon
@@ -1752,7 +1521,7 @@ mod reading {
 
     /// `cam` on [`forest_rig`]'s world under `sky` (the defaults, voxel leaves, the store baked
     /// whole, the lamp off) or, with `None`, the headlamp alone: FSR 2 at 1.5 over 320 x 180,
-    /// 64 frames under the outdoor auto exposure (instant, the default sky anchor), then that
+    /// 64 frames under the outdoor auto exposure (instant), then that
     /// exposure pinned and, with `turn`, the yaw turned by 90 degrees over 10 frames, then 64
     /// still frames. Each read frame's display change against the frame before, split by the
     /// hit's material at the internal pixel: the canopy (a leaf or bark voxel among the 8 about
@@ -1785,8 +1554,6 @@ mod reading {
         f.set_lighting(Lighting {
             exposure: Exposure::Auto(AutoExposure {
                 min: flythrough::cli::OUTDOOR_MIN,
-                max: flythrough::cli::OUTDOOR_MAX,
-                sky_anchor_ev: Some(svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_EV),
                 ..AutoExposure::instant()
             }),
             ..base
@@ -1816,7 +1583,7 @@ mod reading {
             &rig.queue,
             svet_render::debug::exposure_state(&f),
             0,
-            32,
+            28,
         );
         let exposure = svet_render::exposure::ExposureState::from_bytes(&st).current;
         f.set_lighting(Lighting {
@@ -1920,26 +1687,6 @@ mod reading {
     }
 }
 
-/// Plan 0086 Phase 23: the sunlit forest floor does not clip. `defects::reading::treads_clip`
-/// (the forest of seed 1 at 15:00 baked whole, voxel leaves, 320 x 180, the outdoor auto
-/// exposure at the default sky anchor, 4, 64 frames): under 0.5 % of the hit pixels read 255 in
-/// the display's largest channel and the sunlit treads' mean level is under 240 (Phase 16's
-/// reading at 128 frames: 0.000 % and 166.5 under anchor 4, 1.323 % and 243.6 with none); the
-/// share with no anchor is printed beside it.
-#[test]
-#[ignore = "soak"]
-fn the_sunlit_forest_floor_does_not_clip() {
-    let Some((share, mean)) = defects::reading::treads_clip(
-        Some(svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_EV),
-        64,
-    ) else {
-        return;
-    };
-    defects::reading::treads_clip(None, 64);
-    assert!(share < 0.5, "{share} % at 255");
-    assert!(mean < 240.0, "the treads' mean level {mean}");
-}
-
 include!("gpu_outdoor/defects.rs");
 include!("gpu_outdoor/flicker.rs");
 include!("gpu_outdoor/dig_line.rs");
@@ -1947,5 +1694,6 @@ include!("gpu_outdoor/dig_depth.rs");
 include!("gpu_outdoor/canopy.rs");
 include!("gpu_outdoor/still.rs");
 include!("gpu_outdoor/bars.rs");
-include!("gpu_outdoor/ceiling.rs");
+include!("gpu_outdoor/rate.rs");
 include!("gpu_outdoor/far_return.rs");
+include!("gpu_outdoor/first_fade.rs");

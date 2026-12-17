@@ -5,6 +5,11 @@ Each milestone becomes one or more numbered plans in `docs/plans/` when it is dr
 this document are **starting proposals** to be checked against measurements, not specs; the
 budgets they feed are in [`nfr.md`](nfr.md).
 
+In a hurry: [What we are building](#what-we-are-building) is the engine in a screen, and each
+heading under [Milestones](#milestones) carries its status. What the engine does today is the
+[README](../README.md)'s feature list; how a game calls it is
+[the consumer guide](consumer-guide.md).
+
 Written 2026-10-16 from the founding interview. Revise this file when a milestone closes or a
 decision changes; a changed decision also gets an ADR. The external techniques and numbers the
 storage, LOD and lighting proposals below lean on are collected, with links, in
@@ -56,7 +61,7 @@ plan that implements them (see [`adrs/README.md`](adrs/README.md)).
 | Entities | voxel models (MagicaVoxel-style volumes) on rigs of rigid parts, traced in the same pipeline as the world | skinned triangle meshes with a hybrid rasterize + RT path; deciding later |
 | Repo | public GitHub, MIT OR Apache-2.0 | private; local only |
 | Harness | Ritmolux-style: ADRs, phased plans, architect/dev skills, deny hooks, CI gates | CLAUDE.md + ADRs only |
-| Surface look (added 2026-10-16; decided 2026-11-01) | honest cubes (`face`) are the default and meet M2's goal, and the field surface is an opt-in look (`--look field`; ADR-0041, Plan 0054's close). The requirement as first set, kept as history: smooth and natural rock, not visible cubes, with the Sibenik cathedral figure of Laine & Karras 2010 (ESVO, Figure 1) as the quality reference: not photorealism, but that level of believable surface and soft light; the mechanism (per-voxel normal smoothing, per-voxel contour planes in the GPU mirror, procedural per-material surface detail, or another) is chosen by measurement after M1, balancing image, frame cost and simplicity | photorealism; the smooth surface as the default, on frame cost (owner, Plan 0054 answers 13 and 14). As first set: a blocky aesthetic; committing to ESVO-style contours before anything is on screen |
+| Surface look (added 2026-10-16; decided 2026-11-01) | honest cubes (`face`) are the default and meet M2's goal, and the field surface, an opt-in look until 2026-12-13, left the tree with Plan 0133 (ADR-0109; the tag `archive/field-look` keeps it; ADR-0041, Plan 0054's close). The requirement as first set, kept as history: smooth and natural rock, not visible cubes, with the Sibenik cathedral figure of Laine & Karras 2010 (ESVO, Figure 1) as the quality reference: not photorealism, but that level of believable surface and soft light; the mechanism (per-voxel normal smoothing, per-voxel contour planes in the GPU mirror, procedural per-material surface detail, or another) is chosen by measurement after M1, balancing image, frame cost and simplicity | photorealism; the smooth surface as the default, on frame cost (owner, Plan 0054 answers 13 and 14). As first set: a blocky aesthetic; committing to ESVO-style contours before anything is on screen |
 | VR readiness (added 2026-10-16) | PC VR is a possible later target, so the renderer keeps three doors open from M2 on: a view is an asymmetric frustum (origin, basis, four tangent half-angles) and the frame renders N views, not one camera with a symmetric field of view; lighting is view-independent or shareable across views where the cost is equal; presentation is decoupled from the window surface. Actual VR support (OpenXR, 90 Hz, two eyes) is an unscheduled milestone with its own hardware floor, never a promise on the baseline GPU. See "Unscheduled: PC VR" below | building OpenXR support now; standalone headsets (mobile GPU, Android); treating VR as a mode of the baseline budget |
 | Physics (added 2026-10-16) | **voxel dynamics, not a rigid-body engine.** Collapse is emergent and authoritative: `svet-world` answers which region lost its connection to the anchor after an edit, and deterministic ops decide what the world looks like afterwards. Fall damage is a controller event. Debris and falling pieces may be animated client-side by a rigid-body library as a cosmetic layer that never writes to the world. Revises M8 and the consumer's "scripted collapse only" wording | a general physics engine (`rapier`) in the authoritative world; scripted-only collapse; no collapse at all |
 | Floor, profiles and scene scale (added 2026-10-17) | the GTX 1660-class floor of `nfr.md` §1 stays the 60 fps gate at 1080p with an upscaler; a named **portable profile** (Switch-2-class: about 1.7 to 3 TFLOPS, 68 to 102 GB/s, 9 GB shared) is a target of the quality settings (internal resolution, full-detail radius, translucent layers, lighting tier), at 720p and 30 to 60 fps; 120 fps is welcome where a fast machine reaches it through a performance profile, not a gate. Lighting has two tiers: direct light by one shadow ray per light at half resolution with blur and temporal reprojection on the floor, ReSTIR direct lighting where the budget allows, and, under ADR-0046 (accepted 2026-11-09, Plan 0059), emissive direct light from a per-chunk brick-level store baked at load and at edit, with no screen history; under ADR-0043, emissive indirect off and the probes a lamp-bounce channel (amended at Plans 0057's and 0059's closes; the rest of this row is the floor's plan). Glass, water and lava are translucent voxels in the brick map; mist, smoke and fire are a separate coarse volume. Open-sky and kilometre-scale scenes are in scope, so the far-field clipmap is a scheduled plan, not a maybe. The brick representation that serves all of this is ADR-0012 | Switch 1 (about 0.4 TFLOPS, 25.6 GB/s shared, no public graphics API for `wgpu`); raising the floor to the dev laptop; 120 fps as a budget; media as voxels in the brick map |
@@ -263,8 +268,9 @@ with an Outcome, ADR-0040 rejected): the majority fit and the normal field faile
 eye, the field surface was built to its 5 ms bar and then judged not worth about 3x the cubes'
 GPU frame in the window, and honest cubes (`face`) are the default, with the planes, snap and
 the attribute pass removed. Hit plus light at the level's spawn reads 1.397 ms on the RTX 3080
-Laptop and 10.796 ms on the Radeon RENOIR, both under the planes' figures. The field stays an
-opt-in look, `--look field`, with `MaterialFlags::CRISP`; its crisp seam is a known open defect.
+Laptop and 10.796 ms on the Radeon RENOIR, both under the planes' figures. The field stayed an
+opt-in look, `--look field`, with `MaterialFlags::CRISP`, until Plan 0133 removed it
+(2026-12-13, ADR-0109; the tag `archive/field-look`).
 
 Plan 0050, a watertight contour surface, closed 2026-10-31 (v0.38.0, ADR-0038 and ADR-0039
 accepted with Outcomes): a cracks view classifies how each primary ray reached its hit, the
@@ -697,22 +703,33 @@ a cheap query.
   (ADR-0099, superseding ADR-0092), the overlay is one row over a 2 s strip with `F3` freezing on the next slow
   frame, and the puffin dump stays for agents; the guide is `docs/profiling.md`, the
   overhead readings are in `docs/nfr/02-frame-budget.md` ("The frame profiler's overhead").
-- WGSL hot reload in the fly-through: Plan 0092 (approved 2026-11-19, no ADR): an
-  mtime poll, the frame's pipelines rebuilt from disk inside an error scope, the old ones kept
-  and the error shown on the window on a compile failure. The owner placed it right
-  after Plan 0091, before Plan 0090, in its lane.
+- WGSL hot reload in the fly-through:
+  [Plan 0092](plans/done/0092-wgsl-hot-reload-in-the-fly-through-an-mtime-poll-pipelines-rebuilt-and-the-old-ones-kept-on-an-error.md)
+  (**closed 2026-12-08**, no ADR): `flythrough --watch-shaders [DIR]` polls the WGSL modules,
+  `Frame::reload_shaders` rebuilds the frame passes that join a changed one inside error
+  scopes, and a compile error keeps the old pipelines and shows in red on the window. The bake,
+  FSR 2, sky, field and exposure pipelines are not reloaded (the plan's followup).
 - The runtime stamp is op kind 2 through `Server`, logged and replayed like an edit (Plan
   0018, v0.15.0).
 - Stamping at authored-building scale: a generated castle and dungeon, a 27-tile `.vox`
   scene through the importer and `StampedSource`, with its RAM and generation costs read (Plan
   0042, v0.30.0: 343 566 464 B of prefabs, about 92 % air; sparse prefab storage stays a
   followup).
-- Anything from a `.vox` (Plans 0083 and 0084, drafted 2026-11-16, await go): every palette
-  entry a material row and the material table a text file (ADR-0065); prefabs stored as bricks
-  and a stamp past the residency sphere kept as a placement the world finishes as chunks arrive
-  (ADR-0066); layers, hidden nodes, mirrors and an integer scale from the scene graph; a
-  Structures page in the fly-through; then staged structures as logged stamps with a write
-  policy and a region, revealed over ticks and demolished (ADR-0067).
+- The castle rebuilt under the sun:
+  [Plan 0120](plans/done/0120-the-castle-rebuilt-under-the-sun-a-gothic-church-lit-from-above-and-a-crusader-fortress.md)
+  (**closed 2026-12-09**, no ADR): the generator is the library crate `apps/castle` (parts as
+  boxes and integer rules on stage layers, its own material file); a Gothic church in the cave's
+  hall and, on the hills under `--source outdoor --castle`, inside a crusader fortress stamped
+  over a banked clear; the tester's `castle-sun` scene. Its light findings are engine work in
+  the backlog ("Root light fixes after the castle's window").
+- Anything from a `.vox`
+  ([Plan 0083](plans/done/0083-anything-from-a-vox-palette-materials-a-material-file-and-large-scenes-stamped-into-the-world.md),
+  closed 2026-11-19, v0.66.0; ADR-0065 and ADR-0066 accepted): every palette entry a material
+  row and the material table a text file; prefabs stored as bricks and a stamp past the
+  residency sphere kept as a placement the world finishes as chunks arrive; layers, hidden
+  nodes, mirrors and an integer scale from the scene graph; a Structures page in the
+  fly-through. Open: staged structures as logged stamps with a write policy and a region,
+  revealed over ticks and demolished (Plan 0084, approved; ADR-0067, proposed).
 - Test tiers for the gate every lane runs: `quick` (CPU only, no perf lock) after every dev
   phase, `gpu` under the lock for render phases, `gate` (everything but the soak list) at a
   plan's tip, its close and in CI, `soak` weekly and on request, `full` only when the owner
@@ -725,6 +742,12 @@ a cheap query.
   sources and parameters
   ([Plan 0128](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-shared-fixtures-or-soak-marked-and-no-gpu-test-passes-by-skipping.md),
   closed 2026-12-04, v0.95.0).
+- The interface is one editor window: `svet-editor`, egui panels around the fly-through's run
+  in one process, the line protocol as the agents' way in
+  ([Plan 0138](plans/done/0138-one-editor-window-around-the-fly-through.md), closed
+  2026-12-12, ADR-0115). It replaces Plan 0118's separate inspector (abandoned after the
+  owner's window 0118a) and cuts Plan 0073 to its settings file. The bare fly-through keeps
+  its `Tab` menu and `F2` pages for testers and runs without the editor.
 
 ### M8: Volumetrics, debris and collapse (collapse shipped; volumetrics and debris open)
 
@@ -786,18 +809,18 @@ show it). Owner's interview, 2026-10-22: outdoors is a general capability, the v
 about 1 km, liquids render first and flow later, and the sky and weather are fully dynamic but
 set by the game, never by a wall clock in the engine.
 
-**Order (owner, 2026-11-03):** Plan 0051, Plan 0056 (the aliasing spike) from its verdict, the verdict plan, Plans 0044 and 0045, Plan 0048 if it
-stands (the verdict shrinks it to scheme A or C, or drops it), then this milestone. As of
-2026-11-05: 0051, 0056 and the verdict plan 0057 are closed, Plan 0059's reference and an antialiasing plan come next (owner), the far-normal plan Plan 0056
-owes comes with the antialiasing plan, and 0048 was dropped under
-ADR-0043 (owner, 2026-11-04). Its first plan
-is a render-profile plan, the owner's parked settings and profiles idea, which holds M10 against
-the budget and comes before Plan 0032. Drafted 2026-11-11 as [Plan 0069](plans/done/0069-render-settings-one-surface-an-apply-class-per-field-and-named-quality-profiles.md) with ADR-0055, approved the same day with every recommendation taken; closed 2026-11-17 (v0.60.0) with four profiles (Floor, Portable, Performance, High) and the frame lines below.
-
-**Order (owner, 2026-11-10; amended 2026-11-11 and 2026-11-12):** Plans 0060, 0061, 0067, 0045, 0070, 0058,
-the rest of 0044, the render-profile plan (Plan 0069), Plan 0071 (closed 2026-12-03, v0.92.0: the consumer's path, `docs/consumer-guide.md`), Plan 0125 (closed 2026-12-03, v0.93.0: the API surface, a consumer root per crate, American identifiers, the render objects holding their device, ADR-0105), Plan 0132 (closed 2026-12-05: the world's writer and a change cursor per reader, ADR-0106), Plan 0129 (closed 2026-12-05: `svet-runtime`, the run-time policy as parts a game calls from its own loop, ADR-0107), Plan 0073 (the settings menu and file, as pages of Plan 0080's menu; 0080 itself closed 2026-11-17, v0.62.0, ADR-0061 accepted), then the plan that removes the `own` upscaler (Plan 0102, closed
-2026-11-25, v0.74.0, ADR-0086 accepted), then M6 (Plans 0062, 0063), then this milestone in plan order,
-0032 to 0037, each on main after the one before it closes. **Reordered 2026-11-16 (owner):** Plan 0069, then 0032, start once Plans 0062 and 0063 merge, beside Plans 0077 to 0080; Plan 0071, Plan 0073 and the `own` removal no longer hold M10. The six plans were rewritten on 2026-11-10
+**Order:** `docs/plans/README.md`'s Sequence holds it. The plans this milestone waited on are
+closed: the render profiles
+([Plan 0069](plans/done/0069-render-settings-one-surface-an-apply-class-per-field-and-named-quality-profiles.md),
+2026-11-17, v0.60.0, ADR-0055: one settings surface, an apply class per field and the named
+profiles that hold M10 against the budget), the menu (Plan 0080, 2026-11-17, v0.62.0,
+ADR-0061), the `own` upscaler's removal (Plan 0102, 2026-11-25, v0.74.0, ADR-0086), the
+consumer's path (Plan 0071, 2026-12-03, v0.92.0: `docs/consumer-guide.md`), the API surface
+(Plan 0125, 2026-12-03, v0.93.0, ADR-0105: a consumer root per crate, American identifiers,
+the render objects holding their device), the world's writer and a change cursor per reader
+(Plan 0132, 2026-12-05, ADR-0106) and `svet-runtime` (Plan 0129, 2026-12-05, ADR-0107: the
+run-time policy as parts a game calls from its own loop). Plan 0073 (the settings file) is
+open and does not hold M10. The milestone's plans of 2026-10-22 were rewritten on 2026-11-10
 against the baked store: no probe or store term takes sun or sky light.
 
 - **Sun and sky** ([Plan 0032](plans/done/0032-sun-and-sky-hillaire-atmosphere-time-of-day-and-an-outdoor-testbed.md),
@@ -922,8 +945,9 @@ against the baked store: no probe or store term takes sun or sky light.
 - **The dig's flash at depth** ([Plan 0105](plans/done/0105-the-digs-flash-at-depth-a-held-estimate-that-follows-the-holes-own-light.md),
   closed 2026-11-27, v0.80.0; ADR-0082's Outcome added to): the record a dig holds until its
   re-bake lands had a floor above black, which under an eye in the hole read +78 to +100
-  display levels over a landed 0. The held estimate is a render setting,
-  `Lighting::dig_estimate`; the default `depth` holds no floor, counts a ray open only where
+  display levels over a landed 0. The held estimate was a render setting,
+  `Lighting::dig_estimate`, until Plan 0133 removed its `surface` arm and the row
+  (2026-12-13); `depth`, the one estimate now, holds no floor, counts a ray open only where
   it reaches its base's height, holds a dig into a chunk with no light block on a record, and
   moves the dig's faces alone. The owner at his window: `surface` flashes, `depth` does not,
   the dark start "is not visible at all". **Disclosed:** a 1 m dig starts 4.5 levels under its
@@ -976,13 +1000,17 @@ against the baked store: no probe or store term takes sun or sky light.
   frames over 33 ms and none over 100 ms, the owner: "gone mostly". A hitch line now stands in
   `docs/nfr.md` section 2. **Left open** (the backlog's "Plan 0111's leftovers"): the queue
   lock under load (6g), the column map's strip flush (6h's cut), `alloc` over its line.
+- **The landing fade in the light pass** ([Plan 0131](plans/done/0131-the-landing-fade-in-the-light-pass-a-landing-is-one-write-and-the-fades-stage-goes.md),
+  closed 2026-12-15; ADR-0108 accepted): a baked block is written once with fade words in its head,
+  and the light pass mixes it with the block it replaced, kept in the pool until the fade
+  ends; the queue's `fades` stage is gone. On the quiet outdoor the bytes the bake thread
+  applies fall from 3.2 to 0.26 GB a run and nothing waits behind the apply cap; the temporal
+  pass costs about 0.15 ms more at rest (RTX 3080 Laptop, loaded), accepted by the owner.
 - **A surface detail layer** ([Plan 0081](plans/done/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md),
-  drafted 2026-11-16, awaits the owner's go; ADR-0063 proposed): grass, moss, strands,
-  fungus caps, flowers, pebbles and snow tufts as a procedural shell marched in the hit pass
-  where a ray meets a face whose material has a style, lit as a hit, faded to the face's
-  albedo by the voxel's size on screen, swayed by a wind the game sets; a render-side table
-  per material id, cosmetic and client-only, nothing in the world, the op log, the queries or
-  the bake. After Plan 0032, before Plan 0033; it takes Plan 0036's wind when that lands.
+  **dropped 2026-12-03**: the drawn blades looked bad to the owner; ADR-0063 stays proposed):
+  grass, moss, strands, fungus caps, flowers, pebbles and snow tufts as a procedural shell
+  marched in the hit pass, cosmetic and client-only. Vegetation is world voxels instead (Plan
+  0115, and Plan 0127's spike of tall grass and flowers).
 - **The target look** (drafted 2026-11-28 on Opus, the Fable second pass and the owner's
   go 2026-12-01; [ADR-0090](adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
   accepted 2026-12-01): the owner's reference is overgrown voxel ruins in canyons
@@ -993,17 +1021,20 @@ against the baked store: no probe or store term takes sun or sky light.
   accepted: speckle and drift at every profile, the AO ramp at Rich, the grain an off setting), Plan 0035's aerial perspective moved ahead
   of its clouds, [Plan 0113](plans/done/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md) (closed 2026-12-01, v0.86.0)
   (overgrowth by shape, a generation pass whose rules the consumer supplies) and
-  [Plan 0114](plans/0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md)
-  (the ruins demo world in `apps/`, the scene the look is judged in; owner, 2026-11-28); costly
+  [Plan 0114](plans/done/0114-the-ruins-demo-world-canyons-a-lake-and-overgrown-ruins-in-apps.md)
+  (the ruins demo world in `apps/`, the scene the look is judged in; owner, 2026-11-28;
+  **closed 2026-12-08**: `--source ruins` streams it planted and overgrown); costly
   ones last, each with both forms: Plan 0034's traced reflection on Rich and
-  [Plan 0115](plans/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
-  (clumps, vines, flowers; sub-voxel leaves on Rich; Phases 1 and 2 on main with
+  [Plan 0115](plans/done/0115-vegetation-forms-clumps-vines-and-flowers-as-voxels-with-a-rich-detail-form.md)
+  (clumps, vines, flowers as world voxels; **closed 2026-12-08**: the shape builders, vines under
+  lips sought from their sites, `--vines` off by default until its wall-time bar; the rich form
+  moved to Plan 0127; Phases 1 and 2 on main with
   [Plan 0121](plans/done/0121-the-decoration-passs-own-cost-a-halo-shaped-by-the-rules-reads-and-a-presence-pre-test.md),
   closed 2026-12-03, v0.90.0, the decoration pass's halo shaped by its rules' reads, ADR-0100), then
   [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)
   (planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs,
-  their far copies; ADR-0091; Phases 1 to 6, the near half, on main with Plan 0122; its far
-  half, 6b, 7 and 8 wait on Plan 0033's render half), then
+  their far copies; ADR-0091; Phases 1 to 6, the near half, on main with Plan 0122; Phase 6b
+  retired on window 0142b, and it closes once its branch merges), then
   [Plan 0122](plans/done/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md)
   (tree models from shrubs to 35-60 m giants and a first region map, ADR-0101; **closed
   2026-12-03, v0.91.0**, `--woods sizes` and `biomes` as settings beside the default `first`),
@@ -1020,33 +1051,92 @@ against the baked store: no probe or store term takes sun or sky light.
   (**closed 2026-12-06, a partial win**: the hills' generation 3x cheaper and an LOD load's
   chunk kept for its promotion, ADR-0111; 12 m/s holds, the 30 m/s shell waits on the far
   field, `docs/backlog.md`), then
-  [Plan 0123](plans/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
-  (terrain primitives, ADR-0102 proposed: `GradientNoise` and `Curve` in `svet-world`; Part A
-  on main 2026-12-05, the ruins canyon carved by a basin eroded once from the seed, ADR-0110
-  accepted; Part B, 1.5 km of mountains, after Plan 0033's render half and Plan 0035's 5a).
+  [Plan 0123](plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)
+  (terrain primitives; **closed 2026-12-15 at Part A**, ADR-0102 and ADR-0110 accepted:
+  `GradientNoise` and `Curve` in `svet-world`, the ruins canyon carved by a basin eroded once
+  from the seed; the mountains, 1.5 km of relief, are a new plan at their turn).
   `docs/plans/README.md` holds the order.
-- **The far field** (Plan 0033; ADR-0028, the founding interview's far-field clipmap): up to
-  three coarse chunk levels to about 1 km, generated by the source directly, edits folded in
-  from full detail; the sun's shadow ray continues into it. The level rule is per caller: the
-  bake and the probe rays take no far field, and a far hit reads no baked light. After Plan 0032.
+- **The far field** ([Plan 0033](plans/done/0033-far-field-clipmap-to-a-kilometre.md), closed
+  2026-12-11; ADR-0028, ADR-0095 and ADR-0112 accepted with Outcomes): three coarse clip levels
+  of 20, 40 and 80 cm cells to about 1 km (two to 512 m at Portable), generated by the source
+  directly, edits folded in from full detail. They are rasterised as meshes into a depth
+  prepass that bounds the near march (the owner's pick, 2026-12-06; the march deleted), drawn
+  in every profile, and filling coarsest first behind the first frame. A far hit reads no baked
+  light; the key light over the levels is a stored, prefiltered sun term. The misses it leaves
+  (the hit pass on the RTX, the RENOIR's ring latency, the streaming line with the far meshing
+  on the render thread) are in `docs/nfr.md` and the backlog. Since
+  [Plan 0139](plans/done/0139-far-field-fills-fast-with-a-stable-stand-in.md) (closed
+  2026-12-13, ADR-0116 accepted) a start waits for the coarsest level in view, so it is the
+  ground from the first frame; the levels fill in view first, no face is drawn beside a clip
+  chunk that has not arrived and no uniform chunk is meshed on the render thread. After a 2 km
+  jump on the RTX the coarsest level in view and every level in view miss their lines (the
+  owner kept the bars). Since
+  [Plan 0141](plans/done/0141-far-field-after-jumps-pool-and-sun-cells.md) (closed 2026-12-14)
+  the quad pool's free ranges merge, so every level fills after two 2 km jumps on both
+  adapters; a far hit with no computed sun cell reads its horizon, and a pixel whose ray
+  crosses an absent coarsest chunk reads as haze at the far limit.
+- **The removals** ([Plan 0133](plans/done/0133-the-removals-the-light-history-the-field-look-the-unread-gpu-work-and-the-bake-slice-as-three-numbers.md),
+  closed 2026-12-13; ADR-0109 accepted with an Outcome, ADR-0052 superseded): the field look,
+  the light history off the far rest, the per-second bake budget and the auto exposure's
+  limits left the tree, and under the defaults the bake draws no key ray and re-keys nothing.
+  No default pixel moved. The far rest keeps the history behind `light_history_far`, and
+  `KeyFar::Ray` left with Plan 0140 (closed 2026-12-13, ADR-0117 accepted): an entity casts
+  the sun's shadow on a world face under the defaults, by an entity-only walk in the light
+  pass. The
+  rows that stayed each name their question; the settings split (the backlog) is next over
+  them.
+- **The lighting at the render resolution** ([Plan 0136](plans/done/0136-full-resolution-lighting-and-the-filter-cut.md),
+  closed 2026-12-13; ADR-0113 accepted with an Outcome): the half lighting tier, its upsample
+  and `--lighting` left the tree, every profile shades at its render resolution, and Floor,
+  Portable and Rich moved to FSR 2 at 2 to pay for it (the owner's pick in the window). A
+  pixel that cast no ray this frame passes around the a-trous filter, near and far. The
+  flicker at rest fell to 0.28 (near), 0.40 (band) and 0.53 (far) of the half tier's in the
+  ruins, and the owner saw no shimmer and no dots at High. Floor's denoise line is missed
+  outdoors on the RTX (3.3 to 3.4 ms of 2.0, the temporal pass), disclosed and not tuned. Plan
+  0142 met the far's dots bar; its ratio against the near is a reading (the owner's answer).
+- **Prefiltered stores: porous far crowns, no surface cells** ([Plan 0137](plans/done/0137-prefiltered-surface-cells-porous-far-copies-what-leaves.md),
+  closed 2026-12-14, built them; [Plan 0142](plans/done/0142-band-reads-surface-cells-the-window-removals.md),
+  closed 2026-12-15, read them in the window; ADR-0114 accepted in part with an Outcome): the
+  trees' far copies are porous at every level and read as trees to the owner (the envelope
+  left), the far quad pool is 23.0 million quads a level and the far field's budget 0.72 GB
+  reserved (the owner's raise, 2026-12-15). The surface cells, their bake and the band's read left: the owner saw no shimmer
+  under either arm and kept the per-voxel normal. FSR 2's reactive mask lost its light term
+  and its jitter takes 8 phases at every scale; the stored key keeps its temporal mean. Porous
+  costs 2.3 times the envelope's `far raster` and raises the vista's error against the
+  reference, both accepted on the owner's eye.
+- **Far raster: facing draws and indexed quads** ([Plan 0144](plans/done/0144-far-raster-facing-draws-and-indexed-quads.md),
+  closed 2026-12-17; ADR-0095): `DrawChunk` records the six face directions' quad ends and planes,
+  joining the directions that can face the eye into runs (chunks under `WHOLE_UNDER` 4096 draw
+  whole in one draw), and the pass draws four indexed vertices a quad over one shared `u32` index
+  buffer grown in sync (never in the frame). Targets hash equal and no golden moves; RTX 3080
+  Laptop Floor `gpu:far raster` reads 1.96 ms forest, 1.18 hills and 1.05 ruins (`hit` plus
+  `far raster` 2.62 to 2.76 ms, loaded: indicative; four RENOIR night cells queued), and far
+  reserved VRAM reads 714.6 to 715.9 MB inside the 0.72 GB budget. Its closing chore deleted the
+  seven closed-plan `far-read` rig files (including `reference.rs`), leaving `far_shadow.rs` (for
+  Plan 0145) and `far_read.rs`'s `steps`, `meshes`, `still` and `census` arms.
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
-  absorption, lit by the store, the direct target and the sky ray. After Plan 0033. Flat faces with analytic normals stay, which answers the owner's
+  absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two
+  short plans, the first on the ruins lake. Flat faces with analytic normals stay, which answers the owner's
   open item of 2026-11-01 on smooth liquids (owner, 2026-11-03).
-- **Aerial perspective and clouds** (Plan 0035; ADR-0030): an aerial-perspective volume over
-  the near and far field, a volumetric cloud shell marched in an amortised quarter-resolution
-  buffer, and a cloud shadow map on the sun sample in the light pass. It shares M8's composite
-  rule, not its volume. After Plan 0034.
-- **Weather** (Plan 0036; ADR-0031): rain, snow, wind, wet surfaces, snow cover and lightning
-  as cosmetic client state the game steps, rendered against a fall map traced through the
-  mirror and never written as voxels. Puddles reuse Plan 0034's reflection; the flash stays out
-  of the exposure meter and the light list. After Plan 0035.
-- **The night sky** (Plan 0037; ADR-0032, approved 2026-10-22): a seeded star field, the
-  moon's phases, sky bodies the game lists (a comet's tail, meteors), an aurora shell whose
-  glow lights the ground through a hemisphere map read by the sky ray, and a blue-shifted,
-  desaturated night tint driven by scene luminance. After Plan 0036.
-- **The castle outdoors** (not drafted): Plan 0042's generated castle on open terrain under
-  the sky, the owner's pick after its flight. After Plan 0032's outdoor source.
+- **Aerial perspective** ([Plan 0035](plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md),
+  **closed 2026-12-15 on its haze half**): an aerial-perspective volume over the near and far
+  field in the composite, with a distance haze and a ground mist as lit media. It shares M8's
+  composite rule, not its volume.
+- **Clouds** (new plans, drafted at their turn; ADR-0030, proposed, redrafted with the
+  first): a volumetric cloud layer and its shadow on the key light. Plan 0035 built none of
+  it; its cloud phases are the drafts' notes.
+- **The night sky** (Plan 0037; ADR-0032, approved 2026-10-22; redrafted at its turn, split):
+  a seeded star field, the moon's phases, sky bodies the game lists (a comet's tail, meteors),
+  an aurora shell whose glow lights the ground, and a blue-shifted, desaturated night tint
+  driven by scene luminance. The stars half follows the clouds' first plan; the aurora and the
+  night light follow the clouds.
+- **Weather** (Plan 0036; ADR-0031; redrafted at its turn, split): rain, snow, wind, wet
+  surfaces, snow cover and lightning as cosmetic client state the game steps, never written as
+  voxels. Puddles reuse the water's reflection; the flash stays out of the exposure meter and
+  the light list. After the night sky (owner, 2026-11-17).
+- **The order of these** is `docs/plans/README.md`'s Sequence (2026-12-15): the plans of
+  2026-10-22 are redrafted as short plans, each one plan ahead of its turn.
 - **Flowing liquids** (ADR-0094, drafted 2026-12-01): a `Liquid` row of the cellular step, one
   logged op a tick in `svet-world`; its plan follows M10.
 - **Headless proof:** each plan's goldens on lavapipe (noon, sunset, night, cave mouth, far

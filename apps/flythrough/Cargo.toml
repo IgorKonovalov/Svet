@@ -24,6 +24,10 @@ profiler = ["dep:puffin", "profiling/profile-with-puffin"]
 # Excludes `profiler`: the facade takes one collector. Compiles Tracy's C++ client.
 profiler-tracy = ["dep:tracy-client", "dep:tracy-client-sys", "profiling/profile-with-tracy"]
 
+# `--far-read`: the far field's readings (Plan 0033): the change between frames per region,
+# the rest's picture, the far pixels' steps, meshes, census and key shadow.
+far-read = []
+
 [dependencies]
 env_logger.workspace = true
 gilrs.workspace = true
@@ -35,6 +39,8 @@ svet-render.workspace = true
 svet-runtime.workspace = true
 svet-app.workspace = true
 flythrough-logic = { path = "logic" }
+# `--castle`: the generated castle, its palette, sites and shots.
+castle = { path = "../castle" }
 # `--source ruins`: the demo world's source, rows and shots.
 ruins = { path = "../ruins" }
 svet-script-wasm = { workspace = true, features = ["host"], optional = true }

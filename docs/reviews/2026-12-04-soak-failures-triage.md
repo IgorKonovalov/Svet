@@ -226,6 +226,36 @@ bar unchanged. The owner adds that auto exposure moves too hard and should be so
 "Auto exposure moves too hard"); the wobble restatement stands either way, since it reads the
 light, not the eye.
 
+## Owner answers (2026-12-05)
+
+The chore attributed all three to `6e4cfba7` and restated two
+([its log](../plans/logs/chore-soak-forest.md)). The third, the fresh hole, failed at the one
+pose its step-2 criteria picked. The owner's answers:
+
+- **The fresh hole: the architect sets the rules its pose is chosen by**, in place of (b), a
+  looser bar, or (c), leaving it red. The rules are the log's "The fresh hole's pose rules":
+  five frame conditions read from the world and the queue, the pose picked by them alone, and
+  the frame asserted in a gate-tier CPU test and at the soak test's start, so a later
+  re-planting fails as "the pose no longer frames ...", not as a bar miss. Every bar stays.
+- **`.github/workflows/soak.yml` stays** (the manual soak dispatch).
+
+Route 3 (Plan 0131's tip check) still waits on the test going green.
+
+## The architect's ruling (2026-12-15)
+
+The rules picked no pose on today's tree: no eye reads the reference landing inside D+3 to
+D+5. The ruling is in [chore-soak-green's log](../plans/logs/chore-soak-green.md), "The fresh
+hole: the architect's ruling":
+
+- **F5 leaves the frame.** The reference landing is another run's figure, not an input of the
+  runs the bars read, and it read D+1 in today's forest before Plan 0133 merged. The frame is
+  F1 and F3; the pose is the ranked list's first.
+- **Every bar stays.** The miss today is the ring's black at the dig's own frame, which moved
+  between the soaks of 2026-12-06 and 2026-12-13. The dev reads the bars once at the pose and
+  attributes the spawn's ring to a commit.
+- **Route 3 still waits on green**, and the test does not wait for Plan 0131: its fade leaves
+  the edit's held record alone.
+
 ## Bookkeeping in this branch
 
 - `docs/backlog.md`, "Plan 0128's leftovers": the entry for these three now points here.

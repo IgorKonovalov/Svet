@@ -6,10 +6,7 @@
 // rectangle from minus the left tangent to the right one and from the up tangent to minus the
 // down one.
 //
-// In the Contour normal mode over a mirror with band slots the primary ray walks the field
-// surface (see the field walk below), outside the cutaway view; every other ray (the shadow,
-// probe and translucent rays among them), and the primary ray in the other modes, walks the
-// voxels: a solid voxel hits as its cube.
+// Every ray walks the voxels: a solid voxel hits as its cube.
 //
 // World units are voxels. The walk is a DDA over cells of seven sizes: a chunk that is absent
 // or empty (its table entry's EMPTY_BIT) is skipped as one 64^3 cell, a 2 x 2 x 2 group of
@@ -84,9 +81,6 @@ fn above_column(p: vec3<f32>) -> bool {
     return p.z >= f32(column_top(p) + 1);
 }
 
-// A `march` miss's material when the split walk hands the ray on.
-const SPLIT_HANDOFF: u32 = 0xFFFFFFFFu;
-
 // What the walk found at a voxel: `size` is the edge of the empty cell to skip, or 0 for a
 // solid voxel. A solid voxel of a uniform brick carries its `material` and `full` ABSENT; a
 // solid voxel of a Full brick (or mip-brick) carries the brick's record entry in `full` and
@@ -138,8 +132,6 @@ struct Walk {
     mask: vec4<u32>,
     // Set when a brick entry read since the reset carries TRANSLUCENT_BIT.
     saw_translucent: bool,
-    // With `split_walk`: `brick` is a field brick (a band brick without BAND_CUBES_BIT).
-    brick_field: bool,
     // With `shadow_styles`: `brick` holds a material whose style word has SHADOW_AS_BRICK.
     brick_styled: bool,
     // With `shadow_styles` and `absorb_on`: `brick` holds a material whose style word has
@@ -149,13 +141,6 @@ struct Walk {
 
 var<private> walk: Walk;
 
-// Set by `split_pixel` around its `march`: `descend` reads each full chunk's Full brick's band
-// word as it enters the brick, and sets `split_entered` when the voxel it answers for lies in
-// a field brick, where `march` stops and hands the ray on. Clear for every other walk.
-var<private> split_walk: bool = false;
-
-var<private> split_entered: bool;
-
 // Set by `shadowed_styled` around its walk while some material's style word is set
 // (LIGHTING_SHADOW_STYLES): a brick holding a material with SHADOW_AS_BRICK is solid from where
 // the ray enters it, except the brick `styled_from` (the ray's origin's, world bricks of 8
@@ -164,9 +149,9 @@ var<private> shadow_styles: bool = false;
 
 var<private> styled_from: vec3<i32>;
 
-// Set around a key or sky ray lifted off a far hit (sky_light.wgsl's `ray_lift`): `march` steps
-// out of the voxel its origin lies in when that voxel is solid, rather than hitting it, so a
-// stair smaller than a pixel casts no shadow on its own tread.
+// Set around a lifted key ray (sky_light.wgsl's `ray_lift`) or sky ray (light.wgsl's `sky_ray`):
+// `march` steps out of the voxel its origin lies in when that voxel is solid, rather than
+// hitting it, so a one-voxel stair casts no shadow on its own tread.
 var<private> skip_origin_cell: bool = false;
 
 // Set around the key light's centre ray under the approach penumbra (sky_light.wgsl's
@@ -190,7 +175,7 @@ var<private> approach_tan: f32;
 var<private> approach_min: f32;
 
 // Set around a key or sky ray while some material's style word is set (sky_light.wgsl's
-// `sky_shadowed` and `sky_ray_blocked`, the bake's sky rays): in a brick holding a material with
+// `sky_shadowed` and light.wgsl's `sky_ray`): in a brick holding a material with
 // SHADOW_ABSORB, `march` steps through a solid voxel of such a material rather than hitting it,
 // adding its sigma times the ray's length through the voxel's cell to `absorb_tau`; the ray's
 // transmittance is `exp(-absorb_tau)`. Past ABSORB_TAU_MAX the ray counts as blocked. The coarse
@@ -492,7 +477,6 @@ fn absent_descent(size: i32) -> Descent {
 }
 
 fn descend(v: vec3<i32>) -> Descent {
-    split_entered = false;
     let skips = (params.flags & FLAG_SKIPS) != 0u;
     let chunk = floor_div(v, 64);
     let rel = chunk - params.window_min;
@@ -544,21 +528,15 @@ fn descend(v: vec3<i32>) -> Descent {
         walk.brick_entry =
             record_word(walk.base + ENTRY_WORD + walk.first + u32(b.x + e * (b.y + e * b.z)));
         walk.saw_translucent = walk.saw_translucent || (walk.brick_entry & TRANSLUCENT_BIT) != 0u;
-        walk.brick_field = false;
         walk.brick_styled = shadow_styles && walk.brick_entry != 0u
             && brick_styled(walk.brick_entry, STYLE_SHADOW_AS_BRICK);
         walk.brick_absorb = shadow_styles && absorb_on && walk.brick_entry != 0u
             && brick_styled(walk.brick_entry, STYLE_ABSORB);
-        if (split_walk && level == 0u && (walk.brick_entry & FULL_BIT) != 0u) {
-            let h = pool_word(walk.brick_entry & UNIT_MASK, HEADER_WORD + HEADER_BAND_WORD);
-            walk.brick_field = (h & (HEADER_BAND_BIT | BAND_CUBES_BIT)) == HEADER_BAND_BIT;
-        }
     }
     let entry = walk.brick_entry;
     if (entry == 0u) {
         return empty_descent(select(cell, 8 * cell, skips));
     }
-    split_entered = walk.brick_field;
     let l = c - b * 8;
     return Descent(0, entry, cell, level, vec3<u32>(l), u32(l.x + 8 * (l.y + 8 * l.z)), true);
 }
@@ -798,20 +776,6 @@ fn exit_cell(o: vec3<f32>, d: vec3<f32>, inv: vec3<f32>, v: vec3<i32>, size: i32
     return Exit(tk[k], advance(o, d, inv, tk[k], k, edge[k]), k);
 }
 
-// Layer `z`'s prefix (`z` in 0..8) in a packed prefix of two header words `lo`, `hi`
-// (`gpu_world::pack_prefix`): layers 1 to 4 in `lo` at bits 0, 7, 15 and 23 (7, 8, 8 and 9
-// bits wide), layers 5 to 7 in `hi` at bits 0, 9 and 18 (9 bits each); layer 0's is 0.
-fn layer_prefix(lo: u32, hi: u32, z: u32) -> u32 {
-    if (z == 0u) {
-        return 0u;
-    }
-    if (z >= 5u) {
-        return (hi >> (9u * (z - 5u))) & 0x1FFu;
-    }
-    let shift = select(8u * z - 9u, 0u, z == 1u);
-    let width = select(select(9u, 8u, z < 4u), 7u, z == 1u);
-    return (lo >> shift) & ((1u << width) - 1u);
-}
 
 // The ray parameter where it leaves cube `v`.
 fn cube_exit(o: vec3<f32>, d: vec3<f32>, inv: vec3<f32>, v: vec3<i32>) -> f32 {
@@ -823,6 +787,10 @@ fn cube_exit(o: vec3<f32>, d: vec3<f32>, inv: vec3<f32>, v: vec3<i32>) -> f32 {
 // The first solid voxel along `o + d t` for `0 <= t <= t_limit`, its material read once, at
 // the hit, unless `march_material` is clear (then 0). With `cutaway` set the walk starts
 // passing: solid cells are stepped through until the first empty cell of a resident chunk.
+// Where the near walk ends along a primary ray: level 1's start under the far field
+// (far_field.wgsl's `far_begin`), else BIG.
+var<private> near_limit: f32 = BIG;
+
 fn march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, cutaway: bool) -> Hit {
     var miss = Hit(false, vec3<i32>(0), -1, 0.0, 0u);
     let bmin_i = params.window_min * 64;
@@ -848,8 +816,8 @@ fn march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, cutaway: bool) -> Hit {
             march_end = o + d * t;
             return miss;
         }
-        if (t > t_limit) {
-            march_end = o + d * t_limit;
+        if (t > min(t_limit, near_limit)) {
+            march_end = o + d * min(t_limit, near_limit);
             return miss;
         }
         let c = lookup_walk(v, t >= coarse_span.x && t <= coarse_span.y);
@@ -857,10 +825,6 @@ fn march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, cutaway: bool) -> Hit {
             // An absent chunk (an empty cell that is not a resident chunk's).
             march_end = o + d * t;
             return miss;
-        }
-        if (split_entered) {
-            // The split walk's hand-off: the ray enters a field brick at `v`.
-            return Hit(false, v, axis, t, SPLIT_HANDOFF);
         }
         var size = c.size;
         if (passing) {
@@ -980,26 +944,6 @@ fn gradient27_normal(h: Hit, fallback: vec3<f32>) -> vec3<f32> {
     return normal_from_gradient(g, fallback);
 }
 
-// The gradient of the trilinearly interpolated occupancy of the 2 x 2 x 2 voxel centres
-// around the hit point `p`. Along the hit axis the stencil is exactly the hit voxel and the
-// voxel across the entry face, at weight 1/2 each, so a flat wall reads its face normal; on
-// the other axes it is the two voxel centres either side of `p`.
-fn trilinear8_normal(p: vec3<f32>, h: Hit, nf: vec3<f32>) -> vec3<f32> {
-    var base = vec3<i32>(floor(p - 0.5));
-    var f = p - 0.5 - vec3<f32>(base);
-    let k = h.axis;
-    base = select(base, vec3<i32>(min(h.voxel[k], h.voxel[k] + i32(nf[k]))), axis_mask(k));
-    f = select(f, vec3<f32>(0.5), axis_mask(k));
-    var c: array<f32, 8>;
-    for (var i = 0; i < 8; i++) {
-        c[i] = occupancy(base + vec3<i32>(i & 1, (i >> 1) & 1, i >> 2));
-    }
-    let gx = mix(mix(c[1] - c[0], c[3] - c[2], f.y), mix(c[5] - c[4], c[7] - c[6], f.y), f.z);
-    let gy = mix(mix(c[2] - c[0], c[3] - c[1], f.x), mix(c[6] - c[4], c[7] - c[5], f.x), f.z);
-    let gz = mix(mix(c[4] - c[0], c[5] - c[1], f.x), mix(c[6] - c[2], c[7] - c[3], f.x), f.y);
-    return normal_from_gradient(vec3<f32>(gx, gy, gz), nf);
-}
-
 // The weight of the far normal for a hit at distance `t` voxels in view `v`: 1 where a voxel
 // spans at most `far_lo` pixels across the view's width, 0 at `far_hi` and over, a smoothstep
 // between; 0 with the knob off.
@@ -1019,31 +963,22 @@ fn surface_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit) -> vec3<f32> {
     if (h.axis < 0) {
         return nf;
     }
-    let mode = normal_mode();
-    if (mode == NORMAL_TRILINEAR8) {
-        return trilinear8_normal(o + d * h.t, h, nf);
-    }
-    if (mode == NORMAL_GRADIENT27) {
+    if (normal_mode() == NORMAL_GRADIENT27) {
         return gradient27_normal(h, nf);
     }
     let w = far_normal_weight(v, h.t);
     if (w <= 0.0) {
         return nf;
     }
+    // The reading hook (LightHooks::far_window_up): the far normal's hits held at +z.
+    if ((params.lighting2 & LIGHTING2_HOOK_FAR_WINDOW_UP) != 0u) {
+        return vec3<f32>(0.0, 0.0, 1.0);
+    }
     let g = gradient27_normal(h, nf);
     if (w >= 1.0) {
         return g;
     }
     return normalize(mix(nf, g, w));
-}
-
-// A field-surface hit's shading normal: its field normal `n` mixed `params.face_mix` of the
-// way toward its entry face's normal `f`, `normalize(mix(n, f, k))`; exactly `n` at 0.
-fn face_mixed(n: vec3<f32>, f: vec3<f32>) -> vec3<f32> {
-    if (params.face_mix > 0.0) {
-        return normalize(mix(n, f, params.face_mix));
-    }
-    return n;
 }
 
 // The direction the shadow ray of a voxel-walk hit `h` leaves along: its entry face's normal:

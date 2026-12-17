@@ -4,7 +4,7 @@
 //! A pass's source is [`prelude`] then the modules it uses, joined by newlines: `common.wgsl`
 //! (the views, `Params`, group 0, the pixel helpers), `mirror.wgsl` (the mirror's decode),
 //! `walk.wgsl` (the voxel walk), `hitrec.wgsl` (the hit record and the store's taps),
-//! `entity.wgsl` (the entity walk), `field_walk.wgsl` and `hit.wgsl` (the hit pass alone), `emissive.wgsl` (the emissive
+//! `entity.wgsl` (the entity walk), `hit.wgsl` (the hit pass alone), `emissive.wgsl` (the emissive
 //! estimator, after `light.wgsl`), `sky_light.wgsl` and `shade.wgsl` (the light pass's sky
 //! terms and its entry, after the sky's modules) and `edits.wgsl` (the edit boxes). A module's identifiers are
 //! global to every pass that joins it, so a clash is a naga error, which
@@ -12,48 +12,49 @@
 
 use std::fmt::Write as _;
 
-use super::settings::SPLIT_GROUP;
 use super::sky::AERIAL_XY;
 use super::*;
 use crate::bake::{
-    BRICK_WORDS, KEY_BAKED, KEY_WORD, SKY_STALE, STORE_FLAGS, STORE_TABLE, TABLE_COARSE, VIS_BAKED,
-    VIS_WORD,
+    BRICK_WORDS, KEY_BAKED, KEY_WORD, SKY_STALE, STORE_FLAGS, STORE_TABLE, TABLE_COARSE,
+    TABLE_FADING, TABLE_FIRST, VIS_BAKED, VIS_WORD,
 };
 use crate::color::COLOR_WORDS;
 use crate::entities::ENTITY_STACK;
-use crate::exposure::{STATE_HELD, TAIL_BINS};
-use crate::field::{BAND_CUBES_BIT, CRISP_COUNT_BIT, SMOOTH_COUNT_BIT};
+use crate::exposure::STATE_HELD;
 use crate::gpu_world::{
-    ABSENT, CLASS_SHIFT, CLASS_UNIFORM, CLASS_WIDE, EMPTY_BIT, ENTRY_WORD, FULL_BIT,
-    HEADER_BAND_BIT, HEADER_BAND_PREFIX_WORD, HEADER_BAND_WORD, HEADER_TRANSLUCENT_WORD, LOD_BIT,
-    MATERIAL_MASK, RECORD_MASK, RECORD_WORDS, TRANSLUCENT_BIT, UNIT_MASK, UNIT_WORDS,
+    ABSENT, CLASS_SHIFT, CLASS_WIDE, EMPTY_BIT, ENTRY_WORD, FULL_BIT, HEADER_TRANSLUCENT_WORD,
+    LOD_BIT, MATERIAL_MASK, RECORD_MASK, RECORD_WORDS, TRANSLUCENT_BIT, UNIT_MASK, UNIT_WORDS,
 };
 use crate::probes::{MOVED_BIT, TOUCHED_BIT};
-use crate::sky::{
-    SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_PREV_KEY, SKY_UNIFORM,
-};
+use crate::sky::{SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_UNIFORM};
 use svet_world::MaterialFlags;
 
 pub(crate) const COMMON_WGSL: &str = include_str!("../shaders/common.wgsl");
 pub(crate) const MIRROR_WGSL: &str = include_str!("../shaders/mirror.wgsl");
 pub(crate) const WALK_WGSL: &str = include_str!("../shaders/walk.wgsl");
 pub(crate) const HITREC_WGSL: &str = include_str!("../shaders/hitrec.wgsl");
-pub(crate) const FIELD_WALK_WGSL: &str = include_str!("../shaders/field_walk.wgsl");
 pub(crate) const HIT_WGSL: &str = include_str!("../shaders/hit.wgsl");
+pub(crate) const FAR_FIELD_WGSL: &str = include_str!("../shaders/far_field.wgsl");
+pub(crate) const SUN_TERM_WGSL: &str = include_str!("../shaders/sun_term.wgsl");
 pub(crate) const EMISSIVE_WGSL: &str = include_str!("../shaders/emissive.wgsl");
 pub(crate) const EDITS_WGSL: &str = include_str!("../shaders/edits.wgsl");
 pub(crate) const ENTITY_WGSL: &str = include_str!("../shaders/entity.wgsl");
 pub(crate) const SKY_LIGHT_WGSL: &str = include_str!("../shaders/sky_light.wgsl");
 pub(crate) const SHADE_WGSL: &str = include_str!("../shaders/shade.wgsl");
 
-/// The hit pass's modules.
+/// The hit pass's modules. The sky's and the key horizon's for `sun_term.wgsl`'s walk where
+/// no sun cell is computed (`key_walk_visibility`), all of their bindings in group 0.
 pub(crate) const HIT_MODULES: &[&str] = &[
     COMMON_WGSL,
     MIRROR_WGSL,
     WALK_WGSL,
     HITREC_WGSL,
     ENTITY_WGSL,
-    FIELD_WALK_WGSL,
+    SKY_ATMOSPHERE_WGSL,
+    SKY_WGSL,
+    SUN_TERM_WGSL,
+    KEY_HORIZON_WGSL,
+    FAR_FIELD_WGSL,
     HIT_WGSL,
 ];
 
@@ -73,22 +74,13 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("UNIT_MASK", UNIT_MASK),
     ("CLASS_SHIFT", CLASS_SHIFT),
     ("CLASS_WIDE", CLASS_WIDE),
-    ("CLASS_UNIFORM", CLASS_UNIFORM),
     ("UNIT_WORDS", UNIT_WORDS as u32),
     ("RECORD_WORDS", RECORD_WORDS as u32),
     ("ENTRY_WORD", ENTRY_WORD as u32),
     ("HEADER_WORD", UNIT_WORDS as u32),
     ("HEADER_TRANSLUCENT_WORD", HEADER_TRANSLUCENT_WORD as u32),
     ("PAYLOAD_WORD", 2 * UNIT_WORDS as u32),
-    ("HEADER_BAND_WORD", HEADER_BAND_WORD as u32),
-    ("HEADER_BAND_BIT", HEADER_BAND_BIT),
-    ("HEADER_BAND_PREFIX_WORD", HEADER_BAND_PREFIX_WORD as u32),
     ("MATERIAL_TRANSLUCENT", MaterialFlags::TRANSLUCENT.0),
-    ("MATERIAL_CRISP", MaterialFlags::CRISP.0),
-    // The field's band bits (`field`).
-    ("BAND_CUBES_BIT", BAND_CUBES_BIT),
-    ("CRISP_COUNT_BIT", CRISP_COUNT_BIT as u32),
-    ("SMOOTH_COUNT_BIT", SMOOTH_COUNT_BIT as u32),
     // `Params.flags` and `Params.lighting` (`frame/settings.rs`).
     ("MAX_VIEWS", MAX_VIEWS as u32),
     ("MAX_EDITS", MAX_EDITS as u32),
@@ -98,14 +90,13 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("VIEW_SHIFT", VIEW_SHIFT),
     ("FLAG_SKIPS", FLAG_SKIPS),
     ("FLAG_CUTAWAY", FLAG_CUTAWAY),
-    ("FLAG_FIELD_SPLIT", FLAG_FIELD_SPLIT),
+    ("FLAG_FAR_LEVELS", FLAG_FAR_LEVELS),
     ("FLAG_COLOR_SPECKLE", FLAG_COLOR_SPECKLE),
     ("FLAG_COLOR_DRIFT", FLAG_COLOR_DRIFT),
     ("FLAG_COLOR_RAMP", FLAG_COLOR_RAMP),
     ("FLAG_COLOR_GRAIN", FLAG_COLOR_GRAIN),
     ("FLAG_COLOR_DRIFT_OCTAVE", FLAG_COLOR_DRIFT_OCTAVE),
     ("COLOR_WORDS", COLOR_WORDS as u32),
-    ("SPLIT_GROUP", SPLIT_GROUP),
     ("LIGHTING_LAMP", LIGHTING_LAMP),
     ("LIGHTING_DIRECT", LIGHTING_DIRECT),
     ("LIGHTING_COARSE_SHADOW", LIGHTING_COARSE_SHADOW),
@@ -122,9 +113,12 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_YOUNG_EDGES", LIGHTING_YOUNG_EDGES),
     ("LIGHTING_ENTITY_WORLD", LIGHTING_ENTITY_WORLD),
     ("LIGHTING_HOOK_KEY_OFF", LIGHTING_HOOK_KEY_OFF),
-    ("LIGHTING2_SKY_DOWN_SKIP", LIGHTING2_SKY_DOWN_SKIP),
     ("LIGHTING2_KEY_COVER_RAY", LIGHTING2_KEY_COVER_RAY),
-    ("LIGHTING2_NO_RECORD_SHIFT", LIGHTING2_NO_RECORD_SHIFT),
+    ("LIGHTING2_ENTITY_SUN", LIGHTING2_ENTITY_SUN),
+    ("LIGHTING2_HOOK_FAR_NORMAL_UP", LIGHTING2_HOOK_FAR_NORMAL_UP),
+    ("LIGHTING2_HOOK_FAR_LIT", LIGHTING2_HOOK_FAR_LIT),
+    ("LIGHTING2_HOOK_FAR_MATERIAL", LIGHTING2_HOOK_FAR_MATERIAL),
+    ("LIGHTING2_HOOK_FAR_WINDOW_UP", LIGHTING2_HOOK_FAR_WINDOW_UP),
     ("LIGHTING2_NO_RECORD_HELD", LIGHTING2_NO_RECORD_HELD),
     ("HORIZON_AZIMUTHS", HORIZON_AZIMUTHS),
     ("LIGHTING_HOOK_ANY_HISTORY", LIGHTING_HOOK_ANY_HISTORY),
@@ -140,7 +134,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_HOOK_POOL", LIGHTING_HOOK_POOL),
     ("LIGHTING_HOOK_SEED_STALE_F", LIGHTING_HOOK_SEED_STALE_F),
     ("LIGHTING_SKY_SMOOTHED", LIGHTING_SKY_SMOOTHED),
-    ("LIGHTING_KEY_BAKED", LIGHTING_KEY_BAKED),
     ("LIGHTING_KEY_STEP", LIGHTING_KEY_STEP),
     ("LIGHTING_KEY_COLUMN", LIGHTING_KEY_COLUMN),
     // The list of lights (`frame/lights.rs`).
@@ -171,6 +164,8 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("STORE_TABLE", STORE_TABLE as u32),
     ("BRICK_WORDS", BRICK_WORDS as u32),
     ("TABLE_COARSE", TABLE_COARSE),
+    ("TABLE_FADING", TABLE_FADING),
+    ("TABLE_FIRST", TABLE_FIRST),
     ("VIS_WORD", VIS_WORD as u32),
     ("VIS_BAKED", VIS_BAKED),
     ("SKY_STALE", SKY_STALE),
@@ -184,13 +179,11 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("EX_METER", EX_METER),
     ("EX_RESET", EX_RESET),
     ("STATE_HELD", STATE_HELD),
-    ("TAIL_BINS", TAIL_BINS),
     // The sky (`sky.rs`, `frame/sky.rs`): the uniform's flags and the LUTs' sizes.
     ("SKY_ON", SKY_ON),
     ("SKY_UNIFORM", SKY_UNIFORM),
     ("SKY_MULTISCATTER", SKY_MULTISCATTER),
     ("SKY_KEY", SKY_KEY),
-    ("SKY_PREV_KEY", SKY_PREV_KEY),
     ("SKY_AERIAL", SKY_AERIAL),
     ("SKY_AERIAL_BRUTE", SKY_AERIAL_BRUTE),
     ("SKY_TRANSMITTANCE_W", super::sky::TRANSMITTANCE_SIZE[0]),
@@ -213,19 +206,182 @@ pub(crate) fn prelude() -> String {
 
 /// A pass's source: [`prelude`] then `modules`, joined by newlines.
 pub(crate) fn compose(modules: &[&str]) -> String {
-    compose_with(modules, false)
+    join(modules, false, &NO_OVERRIDES).source
 }
 
 /// [`compose`] keeping the walk's default-off arms: the lines from each `// arms:begin` to its
 /// `// arms:end` (`walk.wgsl`'s absorbing step), which [`compose`] leaves out.
 pub(crate) fn compose_arms(modules: &[&str]) -> String {
-    compose_with(modules, true)
+    join(modules, true, &NO_OVERRIDES).source
 }
 
-fn compose_with(modules: &[&str], arms: bool) -> String {
+/// A module's text read from disk, keyed by its file name under `src/shaders/`
+/// (`composite.wgsl`, `fsr2/tone.wgsl`): the input of [`crate::Frame::reload_shaders`].
+pub type ModuleOverrides = std::collections::BTreeMap<String, String>;
+
+/// No module overridden: every source composes its built-in modules.
+pub(crate) static NO_OVERRIDES: ModuleOverrides = ModuleOverrides::new();
+
+/// Every WGSL module a compute pipeline's source joins, by its file name under `src/shaders/`,
+/// with its built-in text: the frame's and the hit pass's, the sky's, the bake's, the far sun
+/// term's, FSR 2's and the exposure's. A module is matched to its name by its
+/// text, so `compose_over` can take a module's override by name. The HUD's, the present
+/// pass's, the loading screen's, the bloom's and the far field's raster sources join no module
+/// and are not listed; FSR 2's `motion.wgsl`,
+/// `reconstruct_previous_depth.wgsl` and `depth_clip.wgsl` are listed, though their passes
+/// join them pre-concatenated.
+pub const SHADER_MODULES: &[(&str, &str)] = &[
+    ("common.wgsl", include_str!("../shaders/common.wgsl")),
+    ("mirror.wgsl", include_str!("../shaders/mirror.wgsl")),
+    ("walk.wgsl", include_str!("../shaders/walk.wgsl")),
+    ("hitrec.wgsl", include_str!("../shaders/hitrec.wgsl")),
+    ("entity.wgsl", include_str!("../shaders/entity.wgsl")),
+    ("sun_term.wgsl", include_str!("../shaders/sun_term.wgsl")),
+    ("far_field.wgsl", include_str!("../shaders/far_field.wgsl")),
+    ("hit.wgsl", include_str!("../shaders/hit.wgsl")),
+    ("light.wgsl", include_str!("../shaders/light.wgsl")),
+    ("emissive.wgsl", include_str!("../shaders/emissive.wgsl")),
+    ("gradient.wgsl", include_str!("../shaders/gradient.wgsl")),
+    ("edits.wgsl", include_str!("../shaders/edits.wgsl")),
+    ("pair.wgsl", include_str!("../shaders/pair.wgsl")),
+    (
+        "key_horizon.wgsl",
+        include_str!("../shaders/key_horizon.wgsl"),
+    ),
+    (
+        "store_read.wgsl",
+        include_str!("../shaders/store_read.wgsl"),
+    ),
+    ("temporal.wgsl", include_str!("../shaders/temporal.wgsl")),
+    ("atrous.wgsl", include_str!("../shaders/atrous.wgsl")),
+    ("color.wgsl", include_str!("../shaders/color.wgsl")),
+    ("composite.wgsl", include_str!("../shaders/composite.wgsl")),
+    (
+        "probe_gather.wgsl",
+        include_str!("../shaders/probe_gather.wgsl"),
+    ),
+    (
+        "probe_update.wgsl",
+        include_str!("../shaders/probe_update.wgsl"),
+    ),
+    ("sky_light.wgsl", include_str!("../shaders/sky_light.wgsl")),
+    ("shade.wgsl", include_str!("../shaders/shade.wgsl")),
+    (
+        "sky_atmosphere.wgsl",
+        include_str!("../shaders/sky_atmosphere.wgsl"),
+    ),
+    ("sky.wgsl", include_str!("../shaders/sky.wgsl")),
+    (
+        "sky_transmittance.wgsl",
+        include_str!("../shaders/sky_transmittance.wgsl"),
+    ),
+    (
+        "sky_multiscatter.wgsl",
+        include_str!("../shaders/sky_multiscatter.wgsl"),
+    ),
+    ("sky_view.wgsl", include_str!("../shaders/sky_view.wgsl")),
+    (
+        "sky_irradiance.wgsl",
+        include_str!("../shaders/sky_irradiance.wgsl"),
+    ),
+    (
+        "sky_aerial.wgsl",
+        include_str!("../shaders/sky_aerial.wgsl"),
+    ),
+    ("bake.wgsl", include_str!("../shaders/bake.wgsl")),
+    ("far_sun.wgsl", include_str!("../shaders/far_sun.wgsl")),
+    ("exposure.wgsl", include_str!("../shaders/exposure.wgsl")),
+    (
+        "fsr2/common.wgsl",
+        include_str!("../shaders/fsr2/common.wgsl"),
+    ),
+    (
+        "fsr2/input.wgsl",
+        include_str!("../shaders/fsr2/input.wgsl"),
+    ),
+    ("fsr2/tone.wgsl", include_str!("../shaders/fsr2/tone.wgsl")),
+    (
+        "fsr2/luminance_pyramid.wgsl",
+        include_str!("../shaders/fsr2/luminance_pyramid.wgsl"),
+    ),
+    (
+        "fsr2/motion.wgsl",
+        include_str!("../shaders/fsr2/motion.wgsl"),
+    ),
+    (
+        "fsr2/reconstruct_previous_depth.wgsl",
+        include_str!("../shaders/fsr2/reconstruct_previous_depth.wgsl"),
+    ),
+    (
+        "fsr2/depth_clip.wgsl",
+        include_str!("../shaders/fsr2/depth_clip.wgsl"),
+    ),
+    ("fsr2/lock.wgsl", include_str!("../shaders/fsr2/lock.wgsl")),
+    (
+        "fsr2/accumulate.wgsl",
+        include_str!("../shaders/fsr2/accumulate.wgsl"),
+    ),
+    ("fsr2/rcas.wgsl", include_str!("../shaders/fsr2/rcas.wgsl")),
+];
+
+/// The file name of the module whose built-in text is `text` ([`SHADER_MODULES`]).
+pub(crate) fn module_name(text: &str) -> Option<&'static str> {
+    SHADER_MODULES
+        .iter()
+        .find(|(_, t)| *t == text)
+        .map(|(n, _)| *n)
+}
+
+/// Whether `overrides` holds a module of `modules`.
+pub(crate) fn touches(modules: &[&str], overrides: &ModuleOverrides) -> bool {
+    !overrides.is_empty()
+        && modules
+            .iter()
+            .any(|m| module_name(m).is_some_and(|n| overrides.contains_key(n)))
+}
+
+/// A pass's source composed under overrides ([`compose_over`]) and the line each module
+/// starts at in it.
+pub(crate) struct Composed {
+    pub(crate) source: String,
+    /// Each module's first line of `source` (from 1) and its file name, `None` for a text
+    /// [`SHADER_MODULES`] does not list.
+    starts: Vec<(usize, Option<&'static str>)>,
+}
+
+impl Composed {
+    /// The module and its own line (from 1) at line `line` of the source; `None` in the
+    /// prelude or in a module the table does not list. A line of `walk.wgsl` past its arm in
+    /// a source without the arms ([`compose`]) reads short by the arm's lines.
+    pub(crate) fn locate(&self, line: usize) -> Option<(&'static str, usize)> {
+        let &(start, name) = self.starts.iter().rev().find(|(s, _)| *s <= line)?;
+        Some((name?, line - start + 1))
+    }
+}
+
+/// [`compose`] (or [`compose_arms`] with `arms`) taking each module [`SHADER_MODULES`] names
+/// from `overrides` where it holds one, the built-in text otherwise.
+pub(crate) fn compose_over(modules: &[&str], arms: bool, overrides: &ModuleOverrides) -> Composed {
+    join(modules, arms, overrides)
+}
+
+fn join(modules: &[&str], arms: bool, overrides: &ModuleOverrides) -> Composed {
     let mut s = prelude();
+    let mut starts = Vec::with_capacity(modules.len());
+    let (mut lines, mut counted) = (0, 0);
     for m in modules {
         s.push('\n');
+        lines += s[counted..].matches('\n').count();
+        counted = s.len();
+        let name = if overrides.is_empty() {
+            None
+        } else {
+            module_name(m)
+        };
+        let m = name
+            .and_then(|n| overrides.get(n))
+            .map_or(*m, String::as_str);
+        starts.push((lines + 1, name));
         if arms || !m.contains(ARMS_BEGIN) {
             s.push_str(m);
             continue;
@@ -243,38 +399,74 @@ fn compose_with(modules: &[&str], arms: bool) -> String {
             }
         }
     }
-    s
+    Composed { source: s, starts }
+}
+
+/// wgpu's `message` for pass `label` built from `composed`, read as a header, a blank line and
+/// the message. The header's first line is `file:line: <naga's headline>`: the first span naga
+/// drew (`┌─ <path>:<line>:<col>`) mapped to the module's file and own line (rewritten so in the
+/// message too), and the headline the last line before the span, after its `error: `. Its
+/// second line names the pass. With no span, or a span in the prelude, the first line is
+/// `<label>: <the message's last line>`.
+pub(crate) fn locate_message(composed: &Composed, label: &str, message: &str) -> String {
+    const SPAN: &str = "┌─ ";
+    let span = message.find(SPAN).and_then(|i| {
+        let at = i + SPAN.len();
+        let token = message[at..].split_whitespace().next()?;
+        let mut parts = token.rsplitn(3, ':');
+        let (col, line) = (parts.next()?, parts.next()?.parse::<usize>().ok()?);
+        let (file, own) = composed.locate(line)?;
+        Some((i, at..at + token.len(), file, own, col.to_string()))
+    });
+    let last = |text: &str| {
+        let l = text
+            .lines()
+            .map(str::trim)
+            .rfind(|l| !l.is_empty())
+            .unwrap_or("");
+        l.rsplit_once("error: ").map_or(l, |(_, h)| h).to_string()
+    };
+    match span {
+        Some((i, range, file, own, col)) => {
+            let headline = last(&message[..i]);
+            let mut m = message.to_string();
+            m.replace_range(range, &format!("{file}:{own}:{col}"));
+            format!("{file}:{own}: {headline}\nin pass {label}\n\n{}", m.trim())
+        }
+        None => {
+            let before = message.find(SPAN).map_or(message, |i| &message[..i]);
+            format!("{label}: {}\n\n{}", last(before), message.trim())
+        }
+    }
 }
 
 /// The markers of a default-off arm's lines in a module ([`compose_arms`]).
 const ARMS_BEGIN: &str = "// arms:begin";
 const ARMS_END: &str = "// arms:end";
 
-/// One compute pipeline's source as the renderer composes it.
+/// One pipeline's source as the renderer composes it.
 pub struct ShaderSource {
     /// The pipeline's label.
     pub label: &'static str,
     /// The composed WGSL.
     pub source: String,
-    /// The entry point.
+    /// The entry point: the compute entry, or the fragment entry of the far raster pass.
     pub entry: &'static str,
 }
 
-/// Every compute source the renderer compiles: the hit pass's two entry points, each of
+/// Every compute source the renderer compiles: the hit pass, each of
 /// `PASSES`, the composite's FSR 2 variant, FSR 2's passes (the accumulate pass in both its
-/// variants), the bloom's four entry points, the bake, the field pass and the exposure pass,
-/// each composed as its pipeline composes it. The HUD's and the present pass's render sources
-/// join no module and are not listed.
+/// variants), the bloom's four entry points, the bake and the exposure pass, each composed as
+/// its pipeline composes it; last, the far raster pass's render source (`far_raster_pipeline`
+/// builds it). The HUD's and the present pass's render sources join no module and are not
+/// listed.
 pub fn shader_sources() -> Vec<ShaderSource> {
     let s = |label, source, entry| ShaderSource {
         label,
         source,
         entry,
     };
-    let mut out = vec![
-        s("hit", compose(HIT_MODULES), "main"),
-        s("hit field resume", compose(HIT_MODULES), "field_resume"),
-    ];
+    let mut out = vec![s("hit", compose(HIT_MODULES), "main")];
     out.extend(PASSES.iter().map(|p| s(p.label, p.source(), p.entry)));
     out.push(s("composite hdr", composite_hdr_compose(), "composite"));
     out.extend(
@@ -296,12 +488,18 @@ pub fn shader_sources() -> Vec<ShaderSource> {
         out.push(s(entry, BLOOM_WGSL.to_string(), entry));
     }
     out.push(s("bake", crate::bake::bake_source(), "bake_round"));
-    out.push(s("field", crate::field::field_source(), "field_main"));
+    out.push(s("far sun", super::far_sun::far_sun_source(), "far_sun"));
+    out.push(s(
+        "far sun mips",
+        super::far_sun::far_sun_source(),
+        "far_sun_mips",
+    ));
     out.push(s(
         "exposure",
         crate::exposure::exposure_source(),
         "exposure",
     ));
+    out.push(s("far raster", super::far_field::raster_source(), "fs"));
     out
 }
 
@@ -382,6 +580,69 @@ mod tests {
             }
         }
         assert!(failed.is_empty(), "{}", failed.join("\n"));
+    }
+
+    /// [`SHADER_MODULES`] lists every file under `src/shaders/` but the five sources that
+    /// join no module, each text as the file holds it, and every module a composed source
+    /// joins by its text.
+    #[test]
+    fn the_module_table_lists_every_composed_file() {
+        let files = shader_files();
+        let listed: BTreeMap<String, String> = SHADER_MODULES
+            .iter()
+            .map(|(n, t)| ((*n).to_string(), (*t).to_string()))
+            .collect();
+        let mut expected = files.clone();
+        for alone in [
+            "hud.wgsl",
+            "present.wgsl",
+            "loading.wgsl",
+            "bloom.wgsl",
+            "far_raster.wgsl",
+        ] {
+            assert!(expected.remove(alone).is_some(), "{alone} is a file");
+        }
+        assert_eq!(listed, expected);
+        for spec in &PASSES {
+            for m in spec.modules {
+                assert!(
+                    module_name(m).is_some(),
+                    "{} joins an unlisted module",
+                    spec.label
+                );
+            }
+        }
+        assert!(HIT_MODULES.iter().all(|m| module_name(m).is_some()));
+    }
+
+    /// An override replaces its module by name, [`Composed::locate`] maps a line of the
+    /// composed source back to the module's own line, and with no override the source is
+    /// [`compose`]'s.
+    #[test]
+    fn an_override_composes_in_place_and_its_lines_locate() {
+        let spec = &PASSES[super::super::pipelines::P_COMPOSITE];
+        assert_eq!(
+            compose_over(spec.modules, false, &NO_OVERRIDES).source,
+            spec.source()
+        );
+        let text = "fn a() {}\nfn b() {}\n".to_string();
+        let o = ModuleOverrides::from([("composite.wgsl".to_string(), text.clone())]);
+        let c = compose_over(spec.modules, false, &o);
+        assert!(c.source.ends_with(&text));
+        assert!(!c.source.contains(COMPOSITE_WGSL));
+        let line = c.source.lines().count();
+        assert_eq!(c.locate(line), Some(("composite.wgsl", 2)));
+        assert_eq!(c.locate(1), None, "the prelude");
+        let m = locate_message(&c, "composite", "error\n   ┌─ wgsl:7:3\n");
+        assert_eq!(
+            m, "composite: error\n\nerror\n   ┌─ wgsl:7:3",
+            "a span in the prelude"
+        );
+        let m = locate_message(&c, "composite", &format!("error\n   ┌─ wgsl:{line}:3\n"));
+        assert_eq!(
+            m,
+            "composite.wgsl:2: error\nin pass composite\n\nerror\n   ┌─ composite.wgsl:2:3"
+        );
     }
 
     #[test]
@@ -474,7 +735,6 @@ mod tests {
         assert!(p.contains("const HEADER_TRANSLUCENT_WORD: u32 = 8u;"));
         assert!(p.contains("const MAX_EDITS: u32 = 64u;"));
         assert!(p.contains("const PAYLOAD_WORD: u32 = 32u;"));
-        assert!(p.contains("const FLAG_FIELD_SPLIT: u32 = 524288u;"));
         assert!(p.contains("const MATERIAL_TRANSLUCENT: u32 = 2u;"));
     }
 

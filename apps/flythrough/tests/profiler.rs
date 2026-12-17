@@ -603,8 +603,10 @@ fn report() -> RunReport {
         streaming: None,
         load_ms: None,
         load_stages: Vec::new(),
+        far_fill: None,
         queue: None,
         ended: "completed",
+        settle: None,
     }
 }
 
@@ -697,12 +699,15 @@ fn a_budget_scope_counts_its_overruns_and_marks_the_trace() {
 }
 
 /// The reused buffers of a HUD refresh: the rows' text and colours, the ticker's bars, sized
-/// for the ring as the fly-through's HUD makes it, and the profiler page's model.
+/// for the ring as the fly-through's HUD makes it, and the profiler page's model; and an
+/// inspector session's page buffers, which `rows perf` is written into.
 struct OverlayBuffers {
     out: String,
     colors: Vec<svet_render::hud::HudColor>,
     strip: Vec<f32>,
     model: Page,
+    rows: String,
+    row_colors: Vec<svet_render::hud::HudColor>,
 }
 
 impl Default for OverlayBuffers {
@@ -712,6 +717,8 @@ impl Default for OverlayBuffers {
             colors: Vec::new(),
             strip: Vec::with_capacity(flythrough::hud::RING),
             model: Page::default(),
+            rows: String::new(),
+            row_colors: Vec::new(),
         }
     }
 }
@@ -726,8 +733,9 @@ enum Shows {
 }
 
 /// One HUD refresh the way the frame loop runs it on a shown overlay: the frame's allocation
-/// count closes, the frame stats record a constant delta, and the rows the frame changes are
-/// refreshed in place and written into the reused text and colours: the stats page's, or the
+/// count closes (the row reads this thread's, the one thread the refresh runs on: the frame
+/// loop's every thread's would hold the test harness's own allocations), the frame stats
+/// record a constant delta, and the rows the frame changes are refreshed in place and written into the reused text and colours: the stats page's, or the
 /// profiler page's, read from the last [`LIVE_FRAMES`] frames of `ring` live or from the
 /// frozen pick; then the ticker's bars into the reused strip.
 fn refresh(
@@ -743,7 +751,7 @@ fn refresh(
     s.fps = frames.fps();
     s.frame_ms = frames.frame_ms();
     s.over = Some(flythrough::profiler::budget::window());
-    s.allocs = alloc::last();
+    s.allocs = alloc::thread_last();
     match shows {
         Shows::Stats => s.write_rows(&mut page.out, &mut page.colors),
         Shows::Live => {
@@ -764,17 +772,30 @@ fn refresh(
             page.model.write(&mut page.out, &mut page.colors);
         }
     }
+    // An inspector's `rows perf` between this refresh and the next (Plan 0118 Phase 3): the
+    // page writer into the session's reused buffers, the profiler page's rows while it shows.
+    let profiler = (shows != Shows::Stats).then_some(&page.model);
+    flythrough::hud::pages::write(
+        flythrough::hud::pages::Page::Perf,
+        s,
+        profiler,
+        &mut page.rows,
+        &mut page.row_colors,
+    );
     let f = (shows == Shows::Frozen).then_some(frozen);
     flythrough::hud::write_ticker(frames, f, shows != Shows::Stats, &mut page.strip)
 }
 
 /// Plan 0016's allocation-free HUD refresh, read by the counting allocator: after two refreshes
 /// that grow the buffers, 240 frames of `FrameStats::record` and the overlay's refresh with
-/// unchanged inputs, the ticker's bars included, allocate nothing, on any thread. On the
+/// unchanged inputs, the ticker's bars included, allocate nothing on the test's thread, the one
+/// thread they run on (the harness's main thread books the test beside it). On the
 /// stats page the row reads `allocs/frame 0 (0 B)` and the strip holds the 240 frames; on
 /// the profiler page live (reading the fed ring's last 60 frames every refresh) its strip
 /// holds the last 2 s (120 frames of 1/60 s); frozen on the ring, the 2 s snapshot (frames
-/// 116 to 239, 124 bars) with its pick the ticker's.
+/// 116 to 239, 124 bars) with its pick the ticker's. Each refresh is followed by an
+/// inspector's `rows perf` written into its own reused buffers: the profiler page's rows
+/// while that page shows (Plan 0118 Phase 3), the stats' perf rows otherwise.
 #[test]
 fn the_hud_refresh_allocates_nothing_over_240_frames() {
     let ring = fed_ring();
@@ -786,14 +807,14 @@ fn the_hud_refresh_allocates_nothing_over_240_frames() {
         for _ in 0..2 {
             refresh(&mut frames, &mut s, shows, &ring, &frozen, &mut page);
         }
-        let before = alloc::totals();
+        let before = alloc::thread_totals();
         let mut pick = None;
         for _ in 0..240 {
             pick = refresh(&mut frames, &mut s, shows, &ring, &frozen, &mut page);
         }
-        let after = alloc::totals();
+        let after = alloc::thread_totals();
         assert_eq!(after.since(before), Allocs::default(), "{shows:?}");
-        assert_eq!(alloc::last(), Some(Allocs::default()));
+        assert_eq!(alloc::thread_last(), Some(Allocs::default()));
         let out = &page.out;
         let strip = match shows {
             Shows::Stats => 240,
@@ -808,6 +829,11 @@ fn the_hud_refresh_allocates_nothing_over_240_frames() {
             Shows::Frozen => "\nprofiler: frozen on frame 239, bar 124/124",
         };
         assert!(out.contains(want), "{shows:?}: {out}");
+        if shows == Shows::Stats {
+            assert!(page.rows.starts_with("fps "), "{}", page.rows);
+        } else {
+            assert_eq!(page.rows, page.out, "{shows:?}: perf is the profiler page");
+        }
     }
 }
 
@@ -938,20 +964,22 @@ fn the_live_page_reads_the_mean_of_the_last_60_frames() {
     }
 }
 
-/// A `Vec` of ten `u64`s between two frame closes reads as exactly one allocation of 80 bytes.
+/// A `Vec` of ten `u64`s between two frame closes reads as exactly one allocation of 80 bytes
+/// on the thread that made it, and the frame's every-thread count holds it (the harness's
+/// main thread may add its own beside it).
 #[test]
 fn a_vec_of_ten_reads_one_allocation() {
     alloc::frame();
     let v: Vec<u64> = black_box(vec![7; 10]);
     alloc::frame();
     drop(v);
-    assert_eq!(
-        alloc::last(),
-        Some(Allocs {
-            count: 1,
-            bytes: 80
-        })
-    );
+    let ten = Allocs {
+        count: 1,
+        bytes: 80,
+    };
+    assert_eq!(alloc::thread_last(), Some(ten));
+    let all = alloc::last().expect("counted");
+    assert!(all.count >= ten.count && all.bytes >= ten.bytes, "{all:?}");
 }
 
 /// With a collector, each closed frame carries the count the frame loop closed before it

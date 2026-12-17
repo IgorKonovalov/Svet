@@ -12,7 +12,7 @@ fn all_leaves(s: &RenderSettings) -> Vec<String> {
 
 /// The field names `FIELDS` lists are the leaves of `RenderSettings`'s `Debug` output,
 /// each once: every leaf is a field or lies under exactly one (a struct-like enum
-/// variant's fields, such as the bake budget's `ms`, or the residency's radii), and every
+/// variant's fields, such as the auto exposure's, or the residency's radii), and every
 /// field holds a leaf. Read on the default settings and on settings whose enums take their
 /// other variants.
 #[test]
@@ -22,12 +22,10 @@ fn the_fields_are_the_leaves_of_the_debug_output_each_once() {
     sorted.sort_unstable();
     sorted.dedup();
     assert_eq!(sorted.len(), names.len(), "a field is listed twice");
-    let mut other = RenderSettings::default();
-    other.bake.budget = Budget::PerSecond {
-        ms_per_s: 2.0,
-        cap: 1.0,
+    let mut other = RenderSettings {
+        metering: Metering::Average,
+        ..Default::default()
     };
-    other.metering = Metering::Average;
     other.lighting.exposure = crate::exposure::Exposure::Auto(Default::default());
     other.output_hint = Some([1280, 720]);
     other.build.sync_budget_time = Some(std::time::Duration::from_millis(3));
@@ -66,9 +64,8 @@ fn the_default_is_the_floor_and_the_profiles_differ_in_their_rows() {
             "look.translucent_layers",
             "lod.r_full",
             "light_cap",
-            "bake.budget",
+            "bake.slice",
             "bake.tiers",
-            "bake.drain",
             "build.mirror_budget_bytes",
             "build.residency",
             "output_hint",
@@ -77,7 +74,7 @@ fn the_default_is_the_floor_and_the_profiles_differ_in_their_rows() {
     );
     assert_eq!(
         floor.changed_fields(&RenderSettings::profile(Profile::Performance)),
-        ["scale", "output_hint"]
+        ["output_hint"]
     );
     assert_eq!(
         floor.changed_fields(&RenderSettings::profile(Profile::High)),
@@ -205,35 +202,32 @@ fn every_profile_holds_the_color_picks() {
 /// Plan 0098 Phase 4 (ADR-0082, window W2's picks): the library's lighting by default takes the
 /// five picks, no light history, the key light's far from the column map's horizon stepped in
 /// at the band's half and the disc penumbra, with the arms not picked off (the landing's two
-/// fades, the far's wide light, the far's light history); and every named profile holds the
-/// five, the far normal's band 4..8 among them. Plan 0105 Phase 7a (the owner's window): a dig
-/// holds a value until its re-bake lands, by the `depth` estimate, on the default and on every
-/// profile (none overrides the field, ADR-0055).
+/// fades, the far's wide light) and the far's light history off; and every named profile holds the
+/// five, the far normal's band 4..8 among them. Plan 0033 brief 11e-2 (the owner's pick): every
+/// profile, each lighting at full resolution (ADR-0113), keeps the light history at the far
+/// (`light_history_far`), which the library's default leaves off.
 #[test]
 fn every_profile_holds_the_calm_picks() {
-    use crate::frame::{DigEstimate, DigHold, KeyFar, KeyFarMix, Penumbra};
-    let picks = |l: &Lighting| (l.light_history, l.key_far, l.key_far_mix, l.penumbra);
-    let calm = (false, KeyFar::Column, KeyFarMix::Step, Penumbra::Disc);
-    let dig = |l: &Lighting| (l.dig_hold, l.dig_estimate);
-    let held = (DigHold::On, DigEstimate::Depth);
+    use crate::frame::{KeyFar, KeyFarMix, Penumbra};
+    let picks = |l: &Lighting| (l.key_far, l.key_far_mix, l.penumbra);
+    let calm = (KeyFar::Column, KeyFarMix::Step, Penumbra::Disc);
     let l = Lighting::default();
     assert_eq!(picks(&l), calm);
-    assert_eq!(dig(&l), held);
-    assert_eq!(
-        (
-            l.landing_fade,
-            l.source_fade,
-            l.far_light_wide,
-            l.light_history_far
-        ),
-        (false, false, false, false)
-    );
+    assert!(!l.light_history_far);
     assert_eq!(DEFAULT_FAR_NORMAL, [4.0, 8.0]);
     for p in Profile::ALL {
         let s = RenderSettings::profile(p);
         assert_eq!(picks(&s.lighting), calm, "{}", p.name());
-        assert_eq!(dig(&s.lighting), held, "{}", p.name());
         assert_eq!(s.look.far_normal, DEFAULT_FAR_NORMAL, "{}", p.name());
+        assert!(s.lighting.light_history_far, "{}", p.name());
+    }
+}
+
+/// Plan 0033's close review, Finding 2 (answer 12, Phase 8): every profile draws the far field.
+#[test]
+fn every_profile_draws_the_far_field() {
+    for p in Profile::ALL {
+        assert!(RenderSettings::profile(p).build.far_draw, "{}", p.name());
     }
 }
 
@@ -326,7 +320,7 @@ fn every_setter_is_a_setting_or_an_input() {
     }
 }
 
-/// A changed leaf is named by its field, an enum's variant change too; equal settings
+/// A changed leaf is named by its field; equal settings
 /// change nothing.
 #[test]
 fn a_changed_value_names_its_field() {
@@ -334,14 +328,11 @@ fn a_changed_value_names_its_field() {
     assert!(a.changed_fields(&a.clone()).is_empty());
     let mut b = a.clone();
     b.look.translucent_layers = 2;
-    b.bake.budget = Budget::PerSecond {
-        ms_per_s: 2.0,
-        cap: 1.0,
-    };
+    b.bake.slice.waiting_ms = 2.0;
     b.build.residency.r_full = 12;
     assert_eq!(
         a.changed_fields(&b),
-        ["look.translucent_layers", "bake.budget", "build.residency"]
+        ["look.translucent_layers", "bake.slice", "build.residency"]
     );
     let row = |s: &RenderSettings, n: &str| {
         s.table()
@@ -352,8 +343,8 @@ fn a_changed_value_names_its_field() {
     };
     assert_eq!(row(&b, "look.translucent_layers"), "2");
     assert_eq!(
-        row(&b, "bake.budget"),
-        "PerSecond { ms_per_s: 2.0, cap: 1.0 }"
+        row(&b, "bake.slice"),
+        "Slice { waiting_ms: 2.0, landed_ms: 1.0, dig_extra_ms: 3.0 }"
     );
     assert_eq!(row(&a, "output_hint"), "Some([1920, 1080])");
 }
@@ -422,6 +413,9 @@ fn the_build_settings_give_the_mirror_config_they_were_read_from() {
             light_radius: 3,
             light_sync_samples: 256,
             pull_max: GpuWorldConfig::DEFAULT_PULL_MAX,
+            clip_window: 0,
+            clip_records: 0,
+            clip_quads: 0,
         }
     );
 }

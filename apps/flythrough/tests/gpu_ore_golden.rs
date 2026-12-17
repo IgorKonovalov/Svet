@@ -12,15 +12,11 @@ use svet_render::exposure::Exposure;
 use svet_render::test_support::FrameSetters;
 use svet_render::{Camera, Frame, LightSettings, Profile, RenderSettings};
 
-/// The floor profile with the fly-through cave's exposure (ceiling +2 EV over the start, the
-/// highlight pull at most 1.5 EV; `gpu_bloom_golden`'s vein still), the lamp `lamp`.
+/// The floor profile with the auto exposure's `max` at +2 EV, the lamp `lamp`.
 fn cave_settings(lamp: bool) -> RenderSettings {
     let mut s = RenderSettings::profile(Profile::Floor);
     match &mut s.lighting.exposure {
-        Exposure::Auto(a) => {
-            a.max = 4.0;
-            a.highlight_max_pull_ev = Some(1.5);
-        }
+        Exposure::Auto(a) => a.max = 4.0,
         Exposure::Manual(_) => panic!("the floor profile meters"),
     }
     s.lighting.lamp = lamp;
@@ -70,7 +66,7 @@ fn eye_ev(level: &VeinLevel, frame: &Frame) -> f64 {
         &level.queue,
         svet_render::debug::exposure_state(frame),
         0,
-        32,
+        28,
     ));
     f64::from(e.current).log2()
 }

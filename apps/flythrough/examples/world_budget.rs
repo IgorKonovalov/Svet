@@ -12,8 +12,7 @@
 //! `--chunks` (`AxBxC` or `A,B,C`) generates the bounded cave over an extent; `--source
 //! showcase` generates the showcase cavern over its own extent instead (`--source level`, the
 //! default, is the cave). Both print the fly-through's bounded mirror budget
-//! (`flythrough::level_mirror_budget` with `field` on, so the field surface's band slots and
-//! the dig headroom included). `--stream R_FULL,R_LOD` builds the residency the fly-through
+//! (`flythrough::level_mirror_budget`, the dig headroom included). `--stream R_FULL,R_LOD` builds the residency the fly-through
 //! streams around the unbounded cave's spawn (hysteresis 1), on one worker per core, and waits
 //! until it is complete; its `feed:` line is the change index's and the edit ring's size
 //! (`World::feed_stats`, ADR-0106). `--census` adds the brick census (`World::brick_census`):
@@ -66,9 +65,9 @@ use flythrough::cave::CaveSource;
 use flythrough::showcase::{SHOWCASE_CHUNKS, ShowcaseSource};
 use flythrough::{cave_materials, chunk_ram, mips_ram, now, stream_record_chunks, window_side};
 use svet_render::{
-    internals::BIN_COUNT, internals::MATERIAL_FLOATS, internals::PAGE_UNITS,
-    internals::RECORD_BYTES, internals::SLOT_BINS, internals::UNIT_BYTES, internals::bin_of,
-    internals::budget_for, internals::class_code, internals::payload_units, internals::slot_units,
+    internals::BIN_COUNT, internals::BINS, internals::MATERIAL_FLOATS, internals::PAGE_UNITS,
+    internals::RECORD_BYTES, internals::UNIT_BYTES, internals::bin_of, internals::budget_for,
+    internals::class_code, internals::payload_units, internals::slot_units,
     internals::slots_per_page,
 };
 use svet_world::hash::{ValueNoise, hash3};
@@ -134,7 +133,7 @@ fn projection(look: &str, bins: &[u64; BIN_COUNT], records: u64, table: u64, mat
     let total = pool + rec + table * 4 + rows;
     let by_bin: Vec<String> = bins
         .iter()
-        .zip(SLOT_BINS)
+        .zip(BINS)
         .filter(|(n, _)| **n > 0)
         .map(|(n, b)| format!("{b}u x {n} = {} B", n * u64::from(b) * UNIT_BYTES))
         .collect();
@@ -152,7 +151,7 @@ fn projection(look: &str, bins: &[u64; BIN_COUNT], records: u64, table: u64, mat
 /// Bytes of the slots in `bins`, each its bin's units.
 fn pool_bytes(bins: &[u64; BIN_COUNT]) -> u64 {
     bins.iter()
-        .zip(SLOT_BINS)
+        .zip(BINS)
         .map(|(n, b)| n * u64::from(b) * UNIT_BYTES)
         .sum()
 }
@@ -424,9 +423,9 @@ fn bounded(seed: u64, chunks: [i32; 3], census: bool, showcase: bool) {
         mib(mirror as u64)
     );
     budget_lines(&face, &contour, s.chunks as u64);
-    let level_budget = flythrough::level_mirror_budget(&world, s.chunks as u64, true);
+    let level_budget = flythrough::level_mirror_budget(&world, s.chunks as u64);
     println!(
-        "level budget:      {level_budget} ({:.1} MiB): level_mirror_budget(world, {}, field: true), dig headroom included",
+        "level budget:      {level_budget} ({:.1} MiB): level_mirror_budget(world, {}), dig headroom included",
         mib(level_budget),
         s.chunks
     );
@@ -964,7 +963,7 @@ fn mib(b: u64) -> f64 {
 
 fn usage(bad: &str) -> ! {
     eprintln!(
-        "bad argument {bad:?}; usage: world_budget [--chunks AxBxC | --source showcase|level|outdoor | --stream R_FULL,R_LOD | --veins N] [--seed N] [--census] [--surface] [--far LEVELS,R] [--trees none|sparse|forest] [--far-rule level|volume] [--leaf-fill N] [--far-canopy envelope|voxels] [--far-trees exact|sampled] [--spawn outside|inside|forest] [--eye X,Y[,LIFT]] [--threads N] [--flight SECONDS]"
+        "bad argument {bad:?}; usage: world_budget [--chunks AxBxC | --source showcase|level|outdoor | --stream R_FULL,R_LOD | --veins N] [--seed N] [--census] [--surface] [--far LEVELS,R] [--trees none|sparse|forest] [--leaf-fill N] [--far-trees exact|sampled] [--spawn outside|inside|forest] [--eye X,Y[,LIFT]] [--threads N] [--flight SECONDS]"
     );
     std::process::exit(2)
 }

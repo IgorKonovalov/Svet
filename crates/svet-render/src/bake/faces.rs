@@ -251,6 +251,7 @@ impl svet_world::stream::ChunkPrep for FacePrep {
 pub struct ChunkWork {
     faces: FacePrep,
     images: crate::ImageHook,
+    clips: crate::gpu_world::ClipMeshPrep,
 }
 
 impl ChunkWork {
@@ -271,6 +272,7 @@ impl ChunkWork {
         Self {
             faces: FacePrep::new(Arc::new(face_classes(materials))),
             images,
+            clips: crate::gpu_world::ClipMeshPrep::new(materials),
         }
     }
 
@@ -284,6 +286,16 @@ impl svet_world::stream::ChunkPrep for ChunkWork {
     fn prepare(&self, coord: ChunkCoord, chunk: &Chunk) -> svet_world::stream::Prepared {
         let image = self.images.make(coord, chunk);
         ChunkPrepared::of(self.faces.masks(coord, chunk), image)
+    }
+
+    /// A `Cells` clip chunk's mesh, alone (Plan 0033 brief 4a): the mirror's far field takes
+    /// it in place of meshing the chunk on the render thread.
+    fn prepare_clip(
+        &self,
+        _at: svet_world::lod::ClipCoord,
+        chunk: &svet_world::lod::ClipChunk,
+    ) -> Option<svet_world::stream::Prepared> {
+        self.clips.mesh(chunk)
     }
 }
 

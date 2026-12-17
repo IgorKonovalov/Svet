@@ -20,11 +20,6 @@ pub struct QueueStats {
     pub prepared: u64,
     /// Blocks fading.
     pub fading: u64,
-    /// The bytes the fades' shows wrote into the write lists since the queue started (each
-    /// fading block, its summary and parents, every step), and the most of them in one step.
-    pub fade_bytes: u64,
-    /// The most fade bytes written in one step.
-    pub fade_bytes_max: u64,
     /// The samples read back in the last step and their milliseconds on the GPU's timestamps
     /// (submit to readback where there are none).
     pub samples: u64,
@@ -33,10 +28,10 @@ pub struct QueueStats {
     /// The submits read back in the last step whose GPU time is in `ms` (0 where none was
     /// timed).
     pub read_submits: u64,
-    /// The last sliced step's slice in milliseconds, from the budget ([`Budget::slice_ms`]),
-    /// before a dig's growth.
+    /// The last sliced step's slice in milliseconds ([`crate::bake::Slice::step_ms`]), before
+    /// a dig's growth.
     pub slice_ms: f64,
-    /// Whether the last sliced step's slice was the drain value ([`crate::bake::Drain`]), and
+    /// Whether the last sliced step's slice was the waiting value ([`crate::bake::Slice`]), and
     /// the chunks in view still waiting for their tier's record it was read from
     /// (`BakeQueue::view_waiting`).
     pub draining: bool,
@@ -109,6 +104,18 @@ pub struct QueueStats {
     /// Places the pool refused since the queue started: each a job or a provisional block left
     /// waiting for an eviction to free room.
     pub pool_full: u64,
+    /// The most bytes of the pool in use at a step's end since the queue started: the header,
+    /// the blocks, the places handed to jobs and those kept for running fades.
+    pub pool_high: u64,
+    /// The landings that waited for their chunk's fade to end since the queue started: a
+    /// refinement or a key re-bake that would have been a third link (ADR-0108).
+    pub fade_held: u64,
+    /// The landings on two running links written as one block of what they showed since the
+    /// queue started (a dig's job, which never waits).
+    pub fade_flattened: u64,
+    /// The dig jobs' blocks fading in the light pass whose list the render half has not
+    /// reported applied (the encode's dig hold waits for them).
+    pub digs_unapplied: u64,
     /// The last step's sample cap, and the samples its one submit planned (0 for none): a submit
     /// passes the cap by less than one entry's round.
     pub cap: u64,
@@ -118,7 +125,7 @@ pub struct QueueStats {
     /// thread took, as `submitted` is).
     pub submits: u64,
     /// Whether the last step's cap was stretched to its ring-1 dig jobs' samples left
-    /// ([`BakeQueue::ring1_stretch`](crate::bake::BakeQueue::ring1_stretch)).
+    /// (up to 1.5 times the priced cap, Plan 0099 Phase 2e).
     pub stretched: bool,
     /// The stream workers' results taken since the queue started, and their time on the
     /// workers in total and at most, in nanoseconds ([`FacePrep`]).
@@ -230,6 +237,15 @@ pub struct QueueStats {
     /// started, by read ([`LANDING_DIRECTIONS`] to [`LANDING_TAIL`]); and every cell those
     /// landings hold, changed or not ([`LANDING_RECORDS`]).
     pub landing_cells: [u64; 7],
+    /// Of the refaded landings since the queue started, those that landed on a running fade,
+    /// by the fades running beneath them (one, two, three or more: `FadeLinks::land`) and by
+    /// kind (a dig job's second).
+    pub fade_links: [[u64; 2]; 3],
+    /// The bytes of the blocks refaded landings fade from, each counted from its landing to
+    /// its fade's last frame: summed over the steps, and the most in one step.
+    pub from_bytes: u64,
+    /// The most from bytes held in one step.
+    pub from_bytes_max: u64,
     /// The chunks in view (the view cone and the near shell) waiting for their light at the
     /// last census, by band and class, and the samples they still need ([`InViewWaiting`]).
     pub in_view: InViewWaiting,
@@ -262,8 +278,6 @@ pub struct QueueStats {
     pub pool_guard: u64,
     /// The jobs the rule would have answered, while [`BakeQueue::rule_reading`] is on.
     pub rule_missed: RuleMissed,
-    /// The rule's audit, while [`BakeQueue::rule_audit`] is on.
-    pub rule_audit: RuleAudit,
     /// Blocks whose band changed as the camera's chunk changed (their candidacy read again),
     /// and pending jobs withdrawn above their new band's count, since the queue started.
     pub retiered: u64,
@@ -497,127 +511,9 @@ impl RuleMissed {
     }
 }
 
-/// The audit's cases ([`RuleAudit`]): the rule held at the opening with none of the exclusions.
-pub(crate) const AUDIT_FULL: usize = 0;
-/// A column over the reach not final.
-pub(crate) const AUDIT_PROVISIONAL: usize = 1;
-/// The reach crossing the full radius.
-pub(crate) const AUDIT_PARTIAL: usize = 2;
-/// A block already held (class 1).
-pub(crate) const AUDIT_CLASS1: usize = 3;
-
-/// The differing blocks an audit keeps.
-pub(crate) const AUDIT_KEPT: usize = 16;
-
-/// One block an audit found differing from the rule's zero record: its chunk, its case, the
-/// first differing word's index in the block, and the job's word and the rule's there.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct AuditDiffer {
-    /// The block's chunk coordinate.
-    pub chunk: [i32; 3],
-    /// The audit case at the opening (`AUDIT_FULL` and on).
-    pub case: u8,
-    /// The index in the block of the first differing word.
-    pub word: u32,
-    /// The job's word there (`u32::MAX` past the block's end).
-    pub job: u32,
-    /// The rule's word there (`u32::MAX` past the record's end).
-    pub rule: u32,
-}
-
-/// An audit of the rule (while [`BakeQueue::rule_audit`] is on): every block a job placed, not
-/// stale, for a chunk the rule held for at its opening, compared word for word with the zero
-/// record the rule writes for the same faces, by the case at the opening (`AUDIT_FULL`,
-/// `AUDIT_PROVISIONAL`, `AUDIT_PARTIAL`, `AUDIT_CLASS1`; the first that applies, in the
-/// reading's order). The records' tier bits are left out where the job's tier is not the
-/// ruled record's (counted in `tier_masked`).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct RuleAudit {
-    /// Blocks compared, by case.
-    pub compared: [u64; 4],
-    /// Blocks that differ from the rule's record, by case.
-    pub differ: [u64; 4],
-    /// Blocks compared with the tier bits masked: a job at a lesser tier (ADR-0080 rule 2).
-    pub tier_masked: u64,
-    /// The first `AUDIT_KEPT` that differ, `kept` of them.
-    pub first: [AuditDiffer; AUDIT_KEPT],
-    /// The differing blocks kept in `first`.
-    pub kept: u8,
-}
-
-impl RuleAudit {
-    /// Compares `job` (a block placed for `chunk`, case `case`) with `rule`, the zero record of
-    /// its faces at the ruled tier, the tier bits of each cell record (`record` words a cell
-    /// from the block's directory) masked where `mask_tier`.
-    pub fn compare(
-        &mut self,
-        chunk: [i32; 3],
-        case: usize,
-        job: &[u32],
-        rule: &[u32],
-        record: usize,
-        mask_tier: bool,
-    ) {
-        self.compared[case] += 1;
-        self.tier_masked += u64::from(mask_tier);
-        let tier_words: std::collections::HashSet<usize> = if mask_tier {
-            tier_words(rule, record)
-        } else {
-            Default::default()
-        };
-        let mask = |i: usize, w: u32| {
-            if tier_words.contains(&i) {
-                w & !(3 << TIER_SHIFT)
-            } else {
-                w
-            }
-        };
-        let n = job.len().max(rule.len());
-        let at = (0..n).find(|&i| {
-            let (a, b) = (job.get(i).copied(), rule.get(i).copied());
-            a.map(|w| mask(i, w)) != b.map(|w| mask(i, w))
-        });
-        let Some(i) = at else {
-            return;
-        };
-        self.differ[case] += 1;
-        if usize::from(self.kept) < AUDIT_KEPT {
-            self.first[usize::from(self.kept)] = AuditDiffer {
-                chunk,
-                case: case as u8,
-                word: i as u32,
-                job: job.get(i).copied().unwrap_or(u32::MAX),
-                rule: rule.get(i).copied().unwrap_or(u32::MAX),
-            };
-            self.kept += 1;
-        }
-    }
-
-    /// The differing blocks kept.
-    pub fn kept(&self) -> &[AuditDiffer] {
-        &self.first[..usize::from(self.kept)]
-    }
-}
-
-/// The indices of the words holding the tier bits ([`TIER_SHIFT`]) in `block`: each cell
-/// record's second visibility word, the records found from the directory.
-fn tier_words(block: &[u32], record: usize) -> std::collections::HashSet<usize> {
-    let mut out = std::collections::HashSet::new();
-    for &dir in block.iter().take(CHUNK_BRICKS) {
-        if dir == 0 {
-            continue;
-        }
-        let run = (dir >> 11) as usize;
-        for cell in (run - record..run).step_by(BRICK_WORDS) {
-            out.insert(cell + VIS_WORD + 1);
-        }
-    }
-    out
-}
-
 /// The hashes of the store's blocks a reading compares across runs (`BakeQueue::rule_hashes`,
 /// [`QueueRead::rule_hashes`]). A block's hash is FNV-1a 64 over its words as little-endian
-/// `u32`, the landing word ([`LANDED_AT`], the frame the chunk's first block landed in) left
+/// `u32`, the fade words ([`FADE_AT`] to the head's end: when and where the block landed) left
 /// out; a set's is FNV-1a 64 over its chunks ascending, each as its coordinate (three
 /// little-endian `i32`) then its block's hash (little-endian `u64`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -641,11 +537,12 @@ pub struct RuleHashes {
     pub blocks: u64,
 }
 
-/// A block's hash ([`RuleHashes`]): its words but the landing word.
+/// A block's hash ([`RuleHashes`]): its words but the fade words, which hold when and
+/// where the block landed, not its light.
 pub(crate) fn block_hash(words: &[u32]) -> u64 {
     let mut h = svet_world::hash::Fnv1a::default();
     for (i, w) in words.iter().enumerate() {
-        if i != LANDED_AT as usize {
+        if !(FADE_AT as usize..BLOCK_HEAD_WORDS as usize).contains(&i) {
             h.write(&w.to_le_bytes());
         }
     }
@@ -720,7 +617,7 @@ pub const LANDED_BARE: usize = 3;
 
 /// [`QueueStats::landing_cells`]: the six direction values (faded).
 pub const LANDING_DIRECTIONS: usize = 0;
-/// The sky visibilities, both baked alike (faded under [`crate::settings::Lighting::landing_fade`]).
+/// The sky visibilities, both baked alike (faded under `FADE_VIS`).
 pub const LANDING_VIS: usize = 1;
 /// The sky visibilities' flags (baked, stale) changed: not faded.
 pub const LANDING_VIS_FLAG: usize = 2;

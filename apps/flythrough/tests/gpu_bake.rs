@@ -21,7 +21,6 @@ use support::bake::{
 use support::cave_table;
 use support::rigs::tone_bytes;
 use svet_render::BakeSettings;
-use svet_render::settings::LightingResolution;
 use svet_render::{Camera, Frame, exposure::Exposure, settings::Lighting, wgpu};
 use svet_world::{
     ChunkCoord, ChunkExtent, EditOp, FIXED_ONE, Fixed3, MaterialTable, Mode, World, WorldWriter,
@@ -75,6 +74,80 @@ fn a_baked_face_ignores_the_sky() {
     );
 }
 
+/// Plan 0033 Phase 1 bars 3 and 7 (brief 0): the far field takes no part in the bake. The
+/// small box baked after a frame of the far field with level 1 placed, from two eyes 40
+/// chunks apart, and with no clip levels: the stores are byte-equal, and so are the bakes'
+/// chunk, face and sample counts (a clip chunk takes no job) and the notes the bake half's
+/// `Shadow` takes from the mirror (no clip chunk enters it). About 56 s on lavapipe: soak.
+#[test]
+#[ignore = "soak"]
+fn a_baked_face_is_the_same_with_the_far_field_on_and_off() {
+    use support::SyncNow;
+    use svet_render::test_support::FrameOnce;
+    use svet_render::{GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow};
+    use svet_world::lod::{MipRule, PlaneBoxSource};
+    let mut bakes = Vec::new();
+    for (levels, x) in [(1u8, 30.5f32), (1, 30.5 + 40.0 * 64.0), (0, 30.5)] {
+        let (writer, mut camera) = small_box();
+        camera.position = [x, 28.5, 70.5].into();
+        let world = std::sync::Arc::clone(writer.world());
+        if levels > 0 {
+            let source =
+                PlaneBoxSource::new(ROCK).with_box([1500, -100, 0], [1600, 100, 200], ROCK);
+            let extent = ChunkExtent::new([-8, -8, -2], [48, 8, 2]);
+            world.generate_clip(1, extent, MipRule::Half, &source, 4);
+        }
+        let Some((device, queue)) = support::software_device(128 << 20) else {
+            return;
+        };
+        let cfg = GpuWorldConfig {
+            budget_bytes: 128 << 20,
+            clip_window: 32,
+            clip_records: 512,
+            clip_quads: 1 << 20,
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
+        };
+        let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+        gpu.set_focus(svet_world::VoxelCoord([x as i32, 28, 70]));
+        gpu.set_far(levels, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+        for _ in 0..2 {
+            gpu.sync_now(&world, &device, &queue)
+                .expect("the mirror fits");
+        }
+        let far = svet_render::debug::far_stats(&gpu);
+        let held = far
+            .as_ref()
+            .is_some_and(|s| s.cells[0] > 0 && s.pending == 0);
+        assert!(levels == 0 || held, "{far:?}");
+        let mut frame = new_frame(&device, &queue, [16, 16]);
+        frame.set_far_field(true, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+        frame.render(&gpu, &camera, &LightSettings::at_eye());
+        let report = frame
+            .light_mut()
+            .bake_until(
+                &mut gpu,
+                &world,
+                world.extent(),
+                &test_counts(256),
+                &mut |_| {},
+            )
+            .expect("the box fits the pool");
+        let blocks = support::bake::frame_blocks(&frame, world.extent());
+        let shadow = svet_render::debug::shadow_notes(&gpu);
+        bakes.push((
+            (report.chunks, report.faces, report.samples),
+            blocks,
+            shadow,
+        ));
+    }
+    assert!(!bakes[2].1.is_empty());
+    assert_eq!(bakes[0], bakes[2], "the far field on against off");
+    assert_eq!(
+        bakes[1], bakes[2],
+        "the far field on, 40 chunks on, against off"
+    );
+}
+
 /// Every brick record of `blocks` in block and slot order, as its words.
 fn records(blocks: &BTreeMap<[i32; 3], Vec<u32>>) -> Vec<Vec<u32>> {
     let w = svet_render::internals::BRICK_WORDS;
@@ -100,8 +173,9 @@ fn sun_sky(el: f32) -> svet_render::sky::Sky {
 }
 
 /// Plan 0095 Phase 1 bar 3 (ADR-0046's identity rule for the key words, ADR-0079): the small box
-/// under a sun at elevation 40: every record carries the key words (`KEY_BAKED`), and a second
-/// bake and one in batches of 7 faces read byte-equal blocks.
+/// under a sun at elevation 40, under `key far baked` (the key words' one reader, which alone
+/// bakes them: Plan 0133 Phase 4): every record carries the key words (`KEY_BAKED`), and a
+/// second bake and one in batches of 7 faces read byte-equal blocks.
 #[test]
 fn the_key_words_bake_identically() {
     let (writer, _) = small_box();
@@ -109,6 +183,10 @@ fn the_key_words_bake_identically() {
         return;
     };
     let counts = test_counts(256);
+    rig.frame.set_lighting(Lighting {
+        key_far: svet_render::settings::KeyFar::Baked,
+        ..rig.frame.lighting()
+    });
     rig.frame.set_sky(Some(sun_sky(40.0)));
     rig.bake(&counts);
     let lit = rig.blocks();
@@ -949,390 +1027,6 @@ fn the_lamp_adds_over_the_bake() {
 /// Frames after the lamp goes off at which the frame is the lamp-off frame again.
 const LAMP_EMPTY_FRAMES: u32 = 1;
 
-/// A pane of opacity 0.6 and a dark albedo, one voxel thick, 2.5 voxels ahead of
-/// [`small_box`]'s eye, over the block lit by its ore plate: with the lamp off (the headlamp's
-/// parameters set, as the window's frames pass them), every pixel and channel reads no brighter
-/// than the larger of the block alone and the pane drawn opaque (its own lit face). One rig: the
-/// block alone, then the pane dug in as translucent glass, then the same box's glass replaced by its
-/// opaque twin, each dig re-baking its ring as the window's frame does.
-#[test]
-fn a_glass_pane_does_not_brighten_what_it_covers() {
-    let mut t = cave_table();
-    let rock = t.get(ROCK).expect("rock").clone();
-    for translucent in [true, false] {
-        let flags = if translucent {
-            rock.flags | svet_world::MaterialFlags::TRANSLUCENT
-        } else {
-            rock.flags
-        };
-        t.push(svet_world::Material {
-            name: format!("pane {}", if translucent { "glass" } else { "opaque" }),
-            albedo: [0.10, 0.10, 0.14],
-            emission: [0.0; 3],
-            opacity: 0.6,
-            flags,
-            ..rock.clone()
-        });
-    }
-    let (glass_id, opaque_id) = (
-        (t.len() - 2) as svet_world::MaterialId,
-        (t.len() - 1) as svet_world::MaterialId,
-    );
-    let (_, camera) = small_box();
-    let (mut writer, _residency) = air_world([2, 2, 2], &t).into_writer();
-    fill(&mut writer, [40, 40, 40], [56, 56, 56], ROCK);
-    fill(&mut writer, [42, 42, 72], [54, 54, 74], ORE);
-    let Some(mut rig) = rig_on(writer, [64, 36], None) else {
-        return;
-    };
-    let settings = test_counts(1024);
-    rig.bake(&settings);
-    let frame_of = |rig: &mut Rig, name: &str| -> (Vec<u8>, usize) {
-        for _ in 0..16 {
-            rig.step(&camera);
-        }
-        let info = debug::read_rgba16u(&rig.device, &rig.queue, debug::hit_records(&rig.frame));
-        let covered = info.iter().filter(|r| r[3] & 4 != 0).count();
-        println!("{name}: {covered} pixels behind a translucent voxel");
-        (rig.display(), covered)
-    };
-    let pane = |mode: Mode| {
-        EditOp::box_(
-            Fixed3([33, 16, 40].map(|v: i64| v * FIXED_ONE)),
-            Fixed3([34, 72, 80].map(|v: i64| v * FIXED_ONE)),
-            mode,
-        )
-    };
-    let (wall, _) = frame_of(&mut rig, "the block alone");
-    rig.dig(&pane(Mode::Fill(glass_id)), &settings);
-    let (glass, covered) = frame_of(&mut rig, "the glass pane");
-    rig.dig(
-        &pane(Mode::Replace {
-            from: glass_id,
-            to: opaque_id,
-        }),
-        &settings,
-    );
-    let (opaque, _) = frame_of(&mut rig, "the opaque pane");
-    assert!(covered > 1000, "{covered} pixels behind the pane");
-    let lit = wall.chunks(4).filter(|p| p[..3] != [0, 0, 0]).count();
-    assert!(lit > 100, "{lit} lit pixels of the block alone");
-    let mut over = 0;
-    let mut first = None;
-    for (i, ((g, w), o)) in glass
-        .chunks(4)
-        .zip(wall.chunks(4))
-        .zip(opaque.chunks(4))
-        .enumerate()
-    {
-        for k in 0..3 {
-            if g[k] > w[k].max(o[k]) {
-                over += 1;
-                first.get_or_insert((i, k, g[k], w[k], o[k]));
-            }
-        }
-    }
-    assert_eq!(
-        over, 0,
-        "channels brighter behind the pane than the block alone and the pane's own face; the first (pixel, channel, pane, block, own face): {first:?}"
-    );
-}
-
-/// The composite's radiance of each pixel's hit before the display and before any translucent
-/// solid in front of it (pre-exposed): `albedo * E / PI` plus the emission at exposure `ex`, `E`
-/// the irradiance the composite reads (the filter's rgb, or with the filter off the light pass's
-/// rgb plus its lamp's white). 0 on a miss.
-fn hit_radiance(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    frame: &Frame,
-    mats: &MaterialTable,
-    ex: f32,
-) -> Vec<[f32; 3]> {
-    let filter = frame.lighting().filter;
-    let info = debug::read_rgba16u(device, queue, debug::hit_records(frame));
-    let lit_tex = if filter {
-        debug::filtered(frame)
-    } else {
-        debug::irradiance(frame)
-    };
-    let lit = debug::read_float(device, queue, lit_tex);
-    info.iter()
-        .zip(&lit)
-        .map(|(r, l)| {
-            if r[3] & 1 == 0 {
-                return [0.0; 3];
-            }
-            let m = mats.get(r[2]).expect("a material");
-            let s = frame.emission_scale(r[2]);
-            let w = if filter { 0.0 } else { l[3] };
-            [0, 1, 2]
-                .map(|k| m.albedo[k] * (l[k] + w) / std::f32::consts::PI + m.emission[k] * s * ex)
-        })
-        .collect()
-}
-
-/// The length of `o + d s`, `0 <= s < s_end`, inside the boxes `[min, max)` (disjoint).
-fn path_in_boxes(o: [f64; 3], d: [f64; 3], s_end: f64, boxes: &[([i32; 3], [i32; 3])]) -> f64 {
-    let mut sum = 0.0;
-    for (min, max) in boxes {
-        let (mut a, mut b) = (0.0f64, s_end);
-        for k in 0..3 {
-            let (lo, hi) = (f64::from(min[k]), f64::from(max[k]));
-            if d[k] == 0.0 {
-                if o[k] < lo || o[k] >= hi {
-                    b = a;
-                }
-                continue;
-            }
-            let (p, q) = ((lo - o[k]) / d[k], (hi - o[k]) / d[k]);
-            a = a.max(p.min(q));
-            b = b.min(p.max(q));
-        }
-        sum += (b - a).max(0.0);
-    }
-    sum
-}
-
-/// ADR-0047's filter (lavapipe, a 64 x 36 frame, lamp off, exposure 8). A wall lit by an ore
-/// strip on its own side, behind a pane 1 voxel thick on one half and 2 on the other; no
-/// emitter sees the pane's camera-side faces, so their records are 0 and each pixel is `T(L)` of
-/// what it showed before the pane: `L` the exact path through the glass boxes along the pixel's
-/// ray, `T = tint^L` per channel, `tint = 0.8 (0.5 + 0.5 albedo / max(albedo))` from the row's
-/// albedo. Within 2 levels, head on (the halves at `L` near 1 and 2: `T` and `T^2`) and at 30
-/// degrees of yaw (`L` near 2.3 through the 2-voxel half). Then a pane lit from the camera's side
-/// over a black wall: each pixel's reflected light before exposure (the layer target's rgb) is
-/// Schlick's `R` at F0 0.04 at its angle times `E / PI`, `E` the brick level's value of its entry
-/// face ([`brick_value`] of the store's records, times the ore's emission scale), above 0 and
-/// within 10 %, and the pixel shows it. With the ore strip carved away (its ring re-baked), the
-/// same pixels reflect 0. The per-layer composite fails the first.
-#[test]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one rig read four ways (each pane, the carve, the composite) against one baked store"
-)]
-fn a_glass_pane_filters_by_path_length() {
-    let mut t = cave_table();
-    let rock = t.get(ROCK).expect("rock").clone();
-    let albedo = [0.25, 0.35, 0.85];
-    t.push(svet_world::Material {
-        name: "glass".to_owned(),
-        albedo,
-        emission: [0.0; 3],
-        opacity: 0.6,
-        flags: rock.flags | svet_world::MaterialFlags::TRANSLUCENT,
-        ..rock.clone()
-    });
-    let glass_id = (t.len() - 1) as svet_world::MaterialId;
-    t.push(svet_world::Material {
-        name: "black".to_owned(),
-        albedo: [0.0; 3],
-        emission: [0.0; 3],
-        ..rock.clone()
-    });
-    let black_id = (t.len() - 1) as svet_world::MaterialId;
-    let mats = t.clone();
-    let (mut writer, _residency) = air_world([2, 2, 2], &t).into_writer();
-    // The wall and its ore strip above, out of the views.
-    fill(&mut writer, [40, 52, 22], [41, 100, 40], ROCK);
-    fill(&mut writer, [34, 52, 42], [36, 100, 44], ORE);
-    // The lit pane's black wall and its ore strip, on the camera's side of the pane.
-    fill(&mut writer, [84, 54, 92], [85, 88, 118], black_id);
-    fill(&mut writer, [100, 56, 114], [104, 84, 116], ORE);
-    let halves: [([i32; 3], [i32; 3]); 2] =
-        [([30, 56, 20], [31, 70, 42]), ([30, 70, 20], [32, 86, 42])];
-    let lit_pane = ([96, 56, 96], [98, 84, 112]);
-    let size = [64u32, 36];
-    let Some(mut rig) = rig_on(writer, size, None) else {
-        return;
-    };
-    let settings = test_counts(1024);
-    rig.bake(&settings);
-    let ex = 8.0f32;
-    let head_on = Camera {
-        position: [20.0, 70.0, 31.0].into(),
-        yaw: 0.0,
-        pitch: 0.0,
-        vfov: 30f32.to_radians(),
-    };
-    let oblique = Camera {
-        position: [31.0 - 8.66, 72.0, 31.0].into(),
-        yaw: 30f32.to_radians(),
-        ..head_on
-    };
-    let lit_view = Camera {
-        position: [108.0, 70.0, 104.0].into(),
-        yaw: 180f32.to_radians(),
-        ..head_on
-    };
-    let lighting = rig.frame.lighting();
-    let level = |c: [f32; 3]| {
-        let b = tone_bytes([c[0], c[1], c[2], 1.0], &lighting);
-        0.2126 * f32::from(b[0]) + 0.7152 * f32::from(b[1]) + 0.0722 * f32::from(b[2])
-    };
-    let settle = |rig: &mut Rig, camera: &Camera| {
-        for _ in 0..8 {
-            rig.step(camera);
-        }
-    };
-    let mut before = Vec::new();
-    for camera in [&head_on, &oblique] {
-        settle(&mut rig, camera);
-        before.push(hit_radiance(&rig.device, &rig.queue, &rig.frame, &mats, ex));
-    }
-    for (min, max) in halves.iter().chain([&lit_pane]) {
-        rig.dig(
-            &EditOp::box_(
-                Fixed3(min.map(|v| i64::from(v) * FIXED_ONE)),
-                Fixed3(max.map(|v| i64::from(v) * FIXED_ONE)),
-                Mode::Fill(glass_id),
-            ),
-            &settings,
-        );
-    }
-    let top = albedo.iter().fold(0f32, |a, b| a.max(*b));
-    let tint = albedo.map(|a| f64::from(0.8 * (0.5 + 0.5 * a / top)));
-    for (camera, c0, name) in [
-        (&head_on, &before[0], "head on"),
-        (&oblique, &before[1], "30 degrees"),
-    ] {
-        settle(&mut rig, camera);
-        let shown = luma(&rig.display());
-        let info = debug::read_rgba16u(&rig.device, &rig.queue, debug::hit_records(&rig.frame));
-        let pos = debug::read_float(&rig.device, &rig.queue, debug::hit_positions(&rig.frame));
-        let eye = camera.position.to_array().map(f64::from);
-        let (mut worst, mut n) = (0f32, 0usize);
-        let mut by_half: [Vec<f64>; 2] = [Vec::new(), Vec::new()];
-        for i in 0..info.len() {
-            if info[i][3] & 1 == 0 || info[i][3] & 4 == 0 {
-                continue;
-            }
-            let to = [0, 1, 2].map(|k| f64::from(pos[i][k]) - eye[k]);
-            let s_end = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
-            let d = to.map(|v| v / s_end);
-            let lens = halves.map(|b| path_in_boxes(eye, d, s_end, &[b]));
-            let l = lens[0] + lens[1];
-            let tr = tint.map(|x| x.powf(l) as f32);
-            let want = level([0, 1, 2].map(|k| tr[k] * c0[i][k]));
-            let off = (shown[i] - want).abs();
-            if off > worst {
-                worst = off;
-            }
-            n += 1;
-            if lens[1] == 0.0 {
-                by_half[0].push(l);
-            } else if lens[0] == 0.0 {
-                by_half[1].push(l);
-            }
-        }
-        let median = |v: &mut Vec<f64>| {
-            v.sort_by(f64::total_cmp);
-            v.get(v.len() / 2).copied().unwrap_or(0.0)
-        };
-        let mut records = BTreeMap::new();
-        for r in &info {
-            *records.entry((r[3], r[2])).or_insert(0usize) += 1;
-        }
-        println!("{name} records (flags, material): count {records:?}");
-        let (n1, n2) = (by_half[0].len(), by_half[1].len());
-        let (l1, l2) = (median(&mut by_half[0]), median(&mut by_half[1]));
-        println!(
-            "{name}: {n} pane pixels; L median {l1:.3} over {n1} (1 voxel), {l2:.3} over {n2} (2 voxels); worst |pixel - T(L) behind| {worst:.2} levels"
-        );
-        assert!(n > 1000, "{name}: {n} pixels behind the pane");
-        assert!(
-            worst <= 2.0,
-            "{name}: a pixel {worst:.2} levels from T(L) of what it showed before the pane"
-        );
-        if camera.yaw == 0.0 {
-            assert!(n1 > 300 && n2 > 300, "{name}: halves {n1} and {n2}");
-            assert!(
-                (1.0..1.1).contains(&l1) && (2.0..2.2).contains(&l2),
-                "{l1} {l2}"
-            );
-        } else {
-            assert!(
-                n2 > 300 && (2.25..2.4).contains(&l2),
-                "{name}: {n2} at {l2}"
-            );
-        }
-    }
-    // The lit pane over the black wall: its reflected share from its +x face's brick record.
-    settle(&mut rig, &lit_view);
-    let shown = luma(&rig.display());
-    let info = debug::read_rgba16u(&rig.device, &rig.queue, debug::hit_records(&rig.frame));
-    let pos = debug::read_float(&rig.device, &rig.queue, debug::hit_positions(&rig.frame));
-    let layer = debug::read_float(&rig.device, &rig.queue, debug::layers(&rig.frame));
-    let cells = rig.cells();
-    let scale = rig.frame.emission_scale(ORE);
-    let eye = lit_view.position.to_array().map(f64::from);
-    let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
-    let (mut lit, mut dark, mut worst, mut worst_shown) = (Vec::new(), 0usize, 0f32, 0f32);
-    for i in 0..info.len() {
-        if info[i][3] & 1 == 0 || info[i][3] & 4 == 0 || info[i][2] != black_id {
-            continue;
-        }
-        let to = [0, 1, 2].map(|k| f64::from(pos[i][k]) - eye[k]);
-        let len = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
-        let d = to.map(|v| v / len);
-        // The entry: the plane x = 98, the pane's +x face; its voxel is x = 97.
-        let s = (98.0 - eye[0]) / d[0];
-        let p = [0, 1, 2].map(|k| eye[k] + d[k] * s);
-        let v = [97, p[1].floor() as i32, p[2].floor() as i32];
-        let Some(e) = brick_value(&cells, v, 1) else {
-            panic!("no record at the pane's face {v:?}");
-        };
-        let c = (1.0 - d[0].abs()) as f32;
-        let r = 0.04 + 0.96 * c.powi(5);
-        let want = e.map(|x| r * x * scale / std::f32::consts::PI);
-        let got = [layer[i][0], layer[i][1], layer[i][2]];
-        if lum(want) <= 0.0 {
-            dark += 1;
-            continue;
-        }
-        lit.push(i);
-        worst = worst.max((lum(got) / lum(want) - 1.0).abs());
-        worst_shown = worst_shown.max((shown[i] - level(got.map(|x| x * ex))).abs());
-    }
-    println!(
-        "lit pane: {} pixels over the black wall, {dark} with E 0; worst |reflected / (R E / PI) - 1| {worst:.4}; worst |pixel - display(reflected)| {worst_shown:.2} levels",
-        lit.len()
-    );
-    // What the lit view's hit records hold, by (flags, material): the selection above takes
-    // flags with bits 0 and 2 over the black wall's material only.
-    let mut records = BTreeMap::new();
-    for r in &info {
-        *records.entry((r[3], r[2])).or_insert(0usize) += 1;
-    }
-    println!(
-        "lit view records (flags, material): count {records:?}; glass {glass_id}, black {black_id}"
-    );
-    assert!(lit.len() > 1000, "{} lit pane pixels", lit.len());
-    assert_eq!(dark, 0, "pane pixels whose entry face's record reads 0");
-    assert!(worst <= 0.10, "reflected light {worst:.4} off R E / PI");
-    assert!(
-        worst_shown <= 2.0,
-        "a pixel {worst_shown:.2} levels off its reflected light"
-    );
-    // The control: no emitter sees the pane, so the same pixels reflect nothing.
-    rig.dig(
-        &EditOp::box_(
-            Fixed3([100, 56, 114].map(|v| v * FIXED_ONE)),
-            Fixed3([104, 84, 116].map(|v| v * FIXED_ONE)),
-            Mode::Carve,
-        ),
-        &settings,
-    );
-    settle(&mut rig, &lit_view);
-    let layer = debug::read_float(&rig.device, &rig.queue, debug::layers(&rig.frame));
-    let unlit = lit
-        .iter()
-        .filter(|&&i| layer[i][0] != 0.0 || layer[i][1] != 0.0 || layer[i][2] != 0.0)
-        .count();
-    println!("no emitter: {unlit} of {} pane pixels reflect", lit.len());
-    assert_eq!(unlit, 0, "pane pixels reflecting with no emitter");
-}
-
 /// A box of two chunks whose emitter lies outside a one-chunk piece: the piece's records are a
 /// whole bake's, the chunk outside has no block and its hits count in `store_missing`; a carve
 /// that straddles the piece's edge re-bakes only records inside it, bit-identical to a fresh piece bake
@@ -1412,10 +1106,10 @@ fn a_piece_reads_what_the_whole_world_reads() {
 /// fly-through's far normal (`LookPreset::DEFAULT`, `[2, 6]`) gives a voxel the far normal's
 /// full weight where it covers at most 2 pixels, `t >= 96 / (2 tan 35 deg) / 2 = 34.3` voxels;
 /// every rock riser or tread pixel the far camera hits past `t = 36` (all of them: its hits start
-/// about 125 voxels away) reads, with the fly-through's store read and weights at full light
-/// resolution, ADR-0049's mix within 1 % (the CPU's `by_normal` over the bake's records), and
+/// about 125 voxels away) reads, with the fly-through's store read and weights,
+/// ADR-0049's mix within 1 % (the CPU's `by_normal` over the bake's records), and
 /// with the library's (`Face`, `Normal`) its own face's value within 1 %, risers and treads
-/// both occurring. The frame at the fly-through's defaults (half light resolution) matches
+/// both occurring. The frame at the fly-through's defaults matches
 /// `far_staircase_store_normal.png` at the harness's floor (at most 0.1 % of pixels over
 /// 2/255; lavapipe).
 #[test]
@@ -1438,12 +1132,11 @@ fn a_small_far_staircase_reads_the_mix_and_matches_its_golden() {
     let cells = rig.cells();
     let eye = camera.position.to_array();
     let far_normal = flythrough::LookPreset::DEFAULT.far_normal;
-    let arm = |read, weights, resolution| StairArm {
+    let arm = |read, weights| StairArm {
         read,
         weights,
         far_normal,
         mode: NormalMode::Face,
-        resolution,
     };
     let on = stair_frame(
         &mut rig,
@@ -1451,17 +1144,12 @@ fn a_small_far_staircase_reads_the_mix_and_matches_its_golden() {
         &arm(
             flythrough::DEFAULT_STORE_READ,
             flythrough::DEFAULT_LIGHT_WEIGHTS,
-            LightingResolution::Full,
         ),
     );
     let off = stair_frame(
         &mut rig,
         &camera,
-        &arm(
-            StoreRead::Face,
-            LightWeights::Normal,
-            LightingResolution::Full,
-        ),
+        &arm(StoreRead::Face, LightWeights::Normal),
     );
     let (mut checked, mut bad_on, mut bad_off, mut risers, mut treads) = (0, 0, 0, 0, 0);
     for i in 0..on.pos.len() {
@@ -1500,7 +1188,6 @@ fn a_small_far_staircase_reads_the_mix_and_matches_its_golden() {
         &arm(
             flythrough::DEFAULT_STORE_READ,
             flythrough::DEFAULT_LIGHT_WEIGHTS,
-            LightingResolution::default(),
         ),
     );
     let path = support::golden_path("far_staircase_store_normal.png");
@@ -1551,9 +1238,9 @@ fn frame_diff(a: &StairFrame, b: &StairFrame) -> (usize, usize) {
 /// 2 pixels or more, `t <= 192 / (2 tan 35 deg) / 2 = 68.6` voxels, so the hit's normal is its
 /// face's there and the read takes the face's own value: every hit pixel of the near camera at
 /// `t <= 64` holds the same accumulated (stored) value bit for bit with the store read `Normal`
-/// and `Face` (full light resolution, weights `Normal`), over at least 10 000 such pixels. With
+/// and `Face` (weights `Normal`), over at least 10 000 such pixels. With
 /// the far normal off the far camera's display and accumulation are bit-identical, read
-/// `Normal` against `Face`. Under `gradient27` and `trilinear8` (the normal leaves the face at
+/// `Normal` against `Face`. Under `gradient27` (the normal leaves the face at
 /// every distance) with the read on, every stored part of the far camera's frame is finite.
 #[test]
 fn the_store_read_by_normal_leaves_near_faces_alone() {
@@ -1569,7 +1256,6 @@ fn the_store_read_by_normal_leaves_near_faces_alone() {
         weights: LightWeights::Normal,
         far_normal,
         mode,
-        resolution: LightingResolution::Full,
     };
     let face = stair_frame(
         &mut rig,
@@ -1612,7 +1298,8 @@ fn the_store_read_by_normal_leaves_near_faces_alone() {
     );
     assert_eq!(diff, (0, 0));
 
-    for mode in [NormalMode::Gradient27, NormalMode::Trilinear8] {
+    {
+        let mode = NormalMode::Gradient27;
         let f = stair_frame(&mut rig, &camera, &arm(StoreRead::Normal, [1.0, 2.0], mode));
         let nonfinite = f
             .accum
@@ -1625,11 +1312,10 @@ fn the_store_read_by_normal_leaves_near_faces_alone() {
 }
 
 /// The face weights leave a frame with the far normal off to the bit (Plan 0061 Phase 2
-/// done-when 2b): there every hit's normal is its face's, so the 2 x 2 upsample's and the
-/// a-trous pass's weights read the same dot either way. At 96 x 54 under `--look face`, for the
-/// far and the near camera, the display is bit-identical with weights `Face` against `Normal`
-/// (store read `Face`) at half and at full light resolution, and with the fly-through's store
-/// read and weights against the library's (`Face`, `Normal`) at half.
+/// done-when 2b): there every hit's normal is its face's, so the a-trous pass's weights read
+/// the same dot either way. At 96 x 54 under `--look face`, for the far and the near camera,
+/// the display is bit-identical with weights `Face` against `Normal` (store read `Face`), and
+/// with the fly-through's store read and weights against the library's (`Face`, `Normal`).
 #[test]
 fn the_face_weights_leave_near_faces_alone() {
     use svet_render::settings::{LightWeights, NormalMode, StoreRead};
@@ -1637,41 +1323,25 @@ fn the_face_weights_leave_near_faces_alone() {
     let Some(mut rig) = baked_staircase(SIZE) else {
         return;
     };
-    let arm = |read, weights, resolution| StairArm {
+    let arm = |read, weights| StairArm {
         read,
         weights,
         far_normal: [0.0, 0.0],
         mode: NormalMode::Face,
-        resolution,
     };
-    let half = LightingResolution::Half;
     let pairs = [
         (
-            "weights Face against Normal, half",
-            arm(StoreRead::Face, LightWeights::Face, half),
-            arm(StoreRead::Face, LightWeights::Normal, half),
+            "weights Face against Normal",
+            arm(StoreRead::Face, LightWeights::Face),
+            arm(StoreRead::Face, LightWeights::Normal),
         ),
         (
-            "weights Face against Normal, full",
-            arm(
-                StoreRead::Face,
-                LightWeights::Face,
-                LightingResolution::Full,
-            ),
-            arm(
-                StoreRead::Face,
-                LightWeights::Normal,
-                LightingResolution::Full,
-            ),
-        ),
-        (
-            "the fly-through's read and weights against the library's, half",
+            "the fly-through's read and weights against the library's",
             arm(
                 flythrough::DEFAULT_STORE_READ,
                 flythrough::DEFAULT_LIGHT_WEIGHTS,
-                half,
             ),
-            arm(StoreRead::Face, LightWeights::Normal, half),
+            arm(StoreRead::Face, LightWeights::Normal),
         ),
     ];
     for (c, camera) in stair_cameras(SIZE).iter().enumerate() {
@@ -1924,3 +1594,5 @@ mod reading {
         }
     }
 }
+
+include!("gpu_bake/glass.rs");

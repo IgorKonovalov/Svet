@@ -1,23 +1,13 @@
 //! The `one_frame` example as the render API's contract (ADR-0057), on the CPU: its consumer
-//! code stays short, the README quotes it byte for byte, and the crate doc quotes it whole as a
-//! doctest. `gpu_one_frame.rs` runs it. Beside it, the one answer for the device limits.
+//! code stays short and the crate doc quotes it whole as a doctest (the consumer guide's quote
+//! is `scripts/check-guide-examples.mjs`'s). `gpu_one_frame.rs` runs it. Beside it, the one
+//! answer for the device limits.
 
 const EXAMPLE: &str = include_str!("../examples/one_frame.rs");
-const README: &str = include_str!("../../../README.md");
 const LIB: &str = include_str!("../src/lib.rs");
 
 /// The example's consumer code holds fewer lines than this.
 const MAX_CONSUMER_LINES: usize = 60;
-
-/// The README line right before the quoted fence.
-const README_MARKER: &str =
-    "<!-- quoted from crates/svet-render/examples/one_frame.rs, from its first use line -->";
-
-/// The example from its first `use` line to its end.
-fn from_first_use() -> &'static str {
-    let at = EXAMPLE.find("\nuse ").expect("a use line") + 1;
-    &EXAMPLE[at..]
-}
 
 /// The lines after the example's `use` block that are neither blank nor a comment: what a
 /// consumer writes to go from a world to an image.
@@ -37,22 +27,6 @@ fn the_examples_consumer_code_is_under_60_lines() {
     assert!(code < MAX_CONSUMER_LINES, "{code} lines of consumer code");
 }
 
-/// The `rust` fence after the README's marker line is the example from its first `use` line
-/// on. The fence is `rust ignore`: `svet-world` compiles the README's fences as its doctests,
-/// and it does not depend on this crate.
-#[test]
-fn the_readme_quotes_the_example() {
-    let open = format!("{README_MARKER}\n```rust ignore\n");
-    assert_eq!(
-        README.matches(&open).count(),
-        1,
-        "the marker and fence once"
-    );
-    let start = README.find(&open).expect("counted") + open.len();
-    let len = README[start..].find("```\n").expect("the fence closes");
-    assert_eq!(&README[start..start + len], from_first_use());
-}
-
 /// The crate doc includes the example file itself as a `no_run` doctest, so
 /// `cargo test --doc -p svet-render` compiles it.
 #[test]
@@ -62,13 +36,15 @@ fn the_crate_doc_quotes_the_example() {
     assert_eq!(LIB.lines().filter(|l| *l == line).count(), 1);
 }
 
-/// An adapter's offer: `storage_buffers` per stage, and `binding` bytes for a storage binding
-/// and a buffer; the rest `wgpu`'s defaults.
+/// An adapter's offer: `storage_buffers` per stage, `binding` bytes for a storage binding and a
+/// buffer, and 1 << 20 sampled textures per stage (the Vulkan adapters offer about that); the
+/// rest `wgpu`'s defaults.
 fn offer(storage_buffers: u32, binding: u64) -> svet_render::wgpu::Limits {
     svet_render::wgpu::Limits {
         max_storage_buffers_per_shader_stage: storage_buffers,
         max_storage_buffer_binding_size: binding,
         max_buffer_size: binding,
+        max_sampled_textures_per_shader_stage: 1 << 20,
         ..Default::default()
     }
 }

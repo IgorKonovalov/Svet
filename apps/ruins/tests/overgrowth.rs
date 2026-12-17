@@ -110,15 +110,16 @@ fn the_overgrowth_is_the_same_in_any_order() {
     // wrote in it.
     let (source, extent) = (source(), extent());
     let deco = overgrown(source);
-    // Moss reads 1 down and 6 up and across, the tufts reach back 6 x 6 x 3, stain reads its
-    // sides and 10 up and anchors nothing (ADR-0100's worked boxes).
+    // Moss reads 1 down and 6 up and across; stain reads its sides and 10 up, a vine's box
+    // 1 down and beside and 6 across; one table of tufts (7 x 7 x 4) and strands (up to
+    // 7 x 7 x 10) makes both passes' anchors reach back 6 x 6 x 9 (ADR-0100's worked boxes).
     assert_eq!(
         deco.inner_box(ChunkCoord([0, 0, 0])),
-        (VoxelCoord([-7, -7, -4]), [78, 78, 84])
+        (VoxelCoord([-8, -8, -11]), [84, 84, 91])
     );
     assert_eq!(
         deco.second_input_box(ChunkCoord([0, 0, 0])),
-        Some((VoxelCoord([-1, -1, 0]), [66, 66, 74]))
+        Some((VoxelCoord([-7, -7, -10]), [77, 77, 84]))
     );
     assert_eq!(order_check(extent, &deco, 4), Ok(()));
     // Every rule wrote in the extent, so the check judged each of them.

@@ -24,7 +24,7 @@ use svet_world::plant::{Drape, Layer};
 use svet_world::{FIXED_ONE, MaterialId, Prefab, fixed::FIXED_HALF, plant::Item};
 
 use super::species::{self, Class};
-use super::{FAR_RULE, leaf_row};
+use super::{CANOPY_RULE, FAR_RULE, leaf_row};
 use crate::outdoor::{
     BARK, COLUMNAR_LEAVES, GIANT_CONIFER_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES,
 };
@@ -240,7 +240,7 @@ fn variant_seed(seed: u64, index: usize, v: usize) -> u64 {
 pub fn grow_species(seed: u64, sp: &Species, index: usize, v: usize) -> Item {
     let (skel, tips) = species_skeleton(seed, sp, index, v);
     let g = rasterize(&skel, BARK, tips);
-    let mut item = Item::new(Arc::new(g.prefab), g.root, sp.weight).with_far(FAR_RULE);
+    let mut item = Item::new(Arc::new(g.prefab), g.root, sp.weight).with_far(CANOPY_RULE);
     if let Some(d) = sp.footing {
         item = item.with_footing(d);
     }
@@ -263,7 +263,7 @@ pub fn grow_log(seed: u64, v: usize) -> Item {
     let lowest = lowest_z(&g.prefab);
     Item::new(Arc::new(g.prefab), [g.root[0], g.root[1], lowest - 1], 1)
         .resting()
-        .with_far(FAR_RULE)
+        .with_far(CANOPY_RULE)
 }
 
 /// Log variant `v`'s skeleton (radii set) for `seed`.

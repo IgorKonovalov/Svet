@@ -23,11 +23,9 @@
 //! two overlap); the list here ([`ForestSource::placements`]) is that order over the box.
 //!
 //! **The far field** (ADR-0028, ADR-0091): `svet_world::plant::PlantedSource` writes each plant's far
-//! copy over the hills' coarse cells. A classic tree's copies are supplied: under
-//! [`FarCanopy::Envelope`] (the default) its envelope, the trunk as [`BARK`] and every voxel of
-//! the canopy's sphere as its leaf row, reduced under [`FAR_RULE`]; under [`FarCanopy::Voxels`]
-//! its own voxels as the leaf fill keeps them, built the same way. A grown plant's copies are
-//! built from its prefab.
+//! copy over the hills' coarse cells. A tree's, shrub's and log's copies are built from its
+//! prefab under [`CANOPY_RULE`], the porous rule at every level (ADR-0114): a crown keeps its
+//! share of leaf to gap at each level.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -36,7 +34,7 @@ use svet_world::hash::hash3;
 use svet_world::plant::{Layer, z_turn};
 use svet_world::{
     CHUNK_EDGE, ChunkCoord, MaterialId, Prefab, WorldSource, decorate::Halo, layout::Chunk,
-    lod::ClipCoord, lod::ClipFill, lod::MipRule, plant::FarCopy, plant::Item, plant::PlantedSource,
+    lod::ClipCoord, lod::ClipFill, lod::MipRule, plant::Item, plant::PlantedSource,
     plant::Scattered, prefab::Turned, regions::Regions, scatter::PlantSurface,
 };
 
@@ -58,7 +56,7 @@ pub const TREE_RADIUS: u16 = 30;
 pub const TREE_VARIANTS: usize = 16;
 /// [`TreeDensity::Sparse`]'s density.
 pub const SPARSE_DENSITY: u16 = 2816;
-/// `--leaf-fill` by default: a canopy voxel is kept when its hash's low byte is under this.
+/// The leaf fill: a canopy voxel is kept when its hash's low byte is under this.
 pub const LEAF_FILL: u32 = 64;
 /// The trunk reaches this many voxels under the base, so no tree floats on a slope.
 pub const TRUNK_SINK: i32 = 12;
@@ -359,29 +357,10 @@ impl Placement {
 /// The rule a tree's far copies are reduced under: the far field's residency's default.
 pub const FAR_RULE: MipRule = MipRule::Half;
 
-/// What a classic tree's far copies ([`svet_world::plant::FarCopy`]) are reduced from, under
-/// [`FAR_RULE`]: a canopy that is either solid or the one the near world shows.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum FarCanopy {
-    /// Every voxel of the canopy's sphere is leaf: the canopy's envelope, as solid at every
-    /// clip level whatever the leaf fill. Supplied copies.
-    #[default]
-    Envelope,
-    /// The canopy's voxels as the leaf fill keeps them: copies built from the near prefab,
-    /// under which a sparse canopy thins with each level.
-    Voxels,
-}
-
-impl FarCanopy {
-    pub const ALL: [Self; 2] = [Self::Envelope, Self::Voxels];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Envelope => "envelope",
-            Self::Voxels => "voxels",
-        }
-    }
-}
+/// The rule a tree's, shrub's and log's far copies are reduced under: [`MipRule::Porous`],
+/// the crown's share of leaf to gap kept at every level (ADR-0114, Plan 0142's pick). The
+/// ground growth's copies and a consumer's extra items stay under [`FAR_RULE`].
+pub const CANOPY_RULE: MipRule = MipRule::Porous;
 
 /// The trees' [`PlantSurface`]: the hills' height at the column and the density inside
 /// [`tree_box`], no candidate outside it or where [`axis_excluded`].
@@ -509,40 +488,20 @@ impl PlantSurface for ForestSurface {
 }
 
 /// The classic variants as items: each anchored at its axis column's base voxel, its far
-/// copies under `canopy`.
-fn classic_items(seed: u64, leaf_fill: u32, canopy: FarCanopy) -> Vec<Item> {
+/// copies under [`CANOPY_RULE`].
+fn classic_items(seed: u64, leaf_fill: u32) -> Vec<Item> {
     (0..TREE_VARIANTS)
-        .map(|v| {
-            let shape = variant_shape(seed, v);
-            let leaf = leaf_row(seed, v);
-            let p = build_tree(shape, seed ^ v as u64, leaf_fill, leaf);
-            let [ax, ay] = shape.axis();
-            let anchor = [ax, ay, TRUNK_SINK];
-            let item = Item::new(Arc::new(p), anchor, 1);
-            match canopy {
-                FarCanopy::Voxels => item.with_far(FAR_RULE),
-                FarCanopy::Envelope => {
-                    let env = envelope(shape, item.prefab.size(), leaf);
-                    item.with_far_copies(FarCopy::build(&env, anchor, FAR_RULE))
-                }
-            }
-        })
+        .map(|v| classic_item(seed, v, leaf_fill))
         .collect()
 }
 
-/// A classic tree's envelope in its prefab's frame (`size`): the trunk as [`BARK`] and every
-/// voxel of the canopy's sphere as `leaf`.
-pub fn envelope(shape: TreeShape, size: [u32; 3], leaf: MaterialId) -> Prefab {
-    Prefab::from_fn(size, |l| {
-        let l = l.map(|v| v as i32);
-        if shape.is_trunk(l) {
-            Some(BARK)
-        } else if shape.in_canopy(l) {
-            Some(leaf)
-        } else {
-            None
-        }
-    })
+/// Classic variant `v` as an item, as [`classic_items`] builds it.
+fn classic_item(seed: u64, v: usize, leaf_fill: u32) -> Item {
+    let shape = variant_shape(seed, v);
+    let leaf = leaf_row(seed, v);
+    let p = build_tree(shape, seed ^ v as u64, leaf_fill, leaf);
+    let [ax, ay] = shape.axis();
+    Item::new(Arc::new(p), [ax, ay, TRUNK_SINK], 1).with_far(CANOPY_RULE)
 }
 
 /// The forest's planted source: the hills with one scatter layer of the classic variants.
@@ -556,45 +515,31 @@ pub struct ForestSource {
     placements: Vec<Placement>,
     /// Per chunk a placement's box meets, the indices of every such placement, ascending.
     by_chunk: HashMap<ChunkCoord, Vec<u32>>,
-    /// The classic form's density, leaf fill and far canopy, or `None` under the grown form.
-    classic: Option<(TreeDensity, u32, FarCanopy)>,
 }
 
 impl ForestSource {
     /// `base`'s hills with the trees of `density` at `leaf_fill`, the variants and the
     /// scatter drawn from `base`'s seed.
-    /// The far copies are the envelope's ([`FarCanopy::Envelope`]).
     pub fn new(base: OutdoorSource, density: TreeDensity, leaf_fill: u32) -> Self {
-        Self::classic(base, density, leaf_fill, FarCanopy::Envelope)
-    }
-
-    fn classic(
-        base: OutdoorSource,
-        density: TreeDensity,
-        leaf_fill: u32,
-        canopy: FarCanopy,
-    ) -> Self {
         let seed = base.seed;
         let layer = Layer {
             cell_log2: TREE_CELL_LOG2,
             radius: TREE_RADIUS,
             cross: vec![],
-            items: classic_items(seed, leaf_fill, canopy),
+            items: classic_items(seed, leaf_fill),
             mixes: Vec::new(),
         };
         let surface = ForestSurface::new(base, density.density());
         let scattered =
             Scattered::new(seed, vec![layer], surface).expect("one layer with no cross radius");
-        let mut s = Self::from_planted(base, PlantedSource::new(base, scattered), true);
-        s.classic = Some((density, leaf_fill, canopy));
-        s
+        Self::from_planted(base, PlantedSource::new(base, scattered), true)
     }
 
     /// `base`'s hills with the grown form's three layers at `density`, the variants built on
     /// up to `threads` threads ([`grown::build`]; the result does not depend on the count),
     /// `extra` joining the tree layer (a consumer's own trees, `.vox` or built). Every item's
-    /// far copies are built from its prefab under [`FAR_RULE`] (an extra item's here, on this
-    /// thread; the grown ones on the build's threads).
+    /// far copies are built from its prefab, the grown ones under [`CANOPY_RULE`] on the
+    /// build's threads, an extra item's under [`FAR_RULE`] here, on this thread.
     pub fn grown(
         base: OutdoorSource,
         density: TreeDensity,
@@ -700,21 +645,7 @@ impl ForestSource {
             planted,
             placements,
             by_chunk,
-            classic: None,
         }
-    }
-
-    /// This source with the classic trees' far copies from `c` (the variants rebuilt); the grown
-    /// form keeps its own.
-    pub fn with_far_canopy(self, c: FarCanopy) -> Self {
-        match self.classic {
-            Some((density, fill, _)) => Self::classic(self.base, density, fill, c),
-            None => self,
-        }
-    }
-
-    pub fn far_canopy(&self) -> FarCanopy {
-        self.classic.map_or(FarCanopy::Voxels, |c| c.2)
     }
 
     pub fn base(&self) -> &OutdoorSource {

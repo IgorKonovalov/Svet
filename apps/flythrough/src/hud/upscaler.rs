@@ -172,7 +172,7 @@ impl UpscalerBanner {
     }
 }
 
-/// `--pan DEG_PER_S`'s constant yaw, which `Period` stops and starts.
+/// `--pan DEG_PER_S`'s constant yaw, which the menu's `pan` entry stops and starts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pan {
     /// Degrees a second, positive to the left.
@@ -191,7 +191,7 @@ impl Pan {
         }
     }
 
-    /// `Period`: stops or starts the pan; the banner shows from `now_ms`.
+    /// The menu's `pan` entry: stops or starts the pan; the banner shows from `now_ms`.
     pub fn toggle(&mut self, now_ms: f64) {
         self.on = !self.on;
         self.shown_at = Some(now_ms);
@@ -242,7 +242,7 @@ impl Pan {
 }
 
 /// The stats HUD's aliasing row: the upscaler, its scale and sharpening, the far normal, the
-/// store read, the filters' weights and the light's resolution ([`Modes::write_filter_words`]),
+/// store read and the filter's weights ([`Modes::write_filter_words`]),
 /// and the pan, shown the whole time.
 pub fn aliasing_row(
     upscaler: &UpscalerBanner,

@@ -1,6 +1,6 @@
 // The hit pass (ADR-0002, ADR-0004, ADR-0018), one invocation per pixel: the primary ray's
-// walk and a hit record per pixel, no lighting; its outputs, the split walk's list, the
-// translucent walk and the entry points.
+// walk and a hit record per pixel, no lighting; its outputs, the translucent walk and the
+// entry point.
 //
 // Bindings, group 1 (the hit pass's outputs, the hit buffer):
 //   0  storage texture  hit_pos_out    rgba32float: the hit's world position (voxels) and t;
@@ -8,7 +8,8 @@
 //   1  storage texture  hit_info_out   rgba16uint: the shading normal as two
 //                                      snorm16 octahedral coordinates (exact for the six axis
 //                                      normals), the material id, and flags: bit 0 hit, bit 1
-//                                      field-surface hit, bit 2 translucent layers in front,
+//                                      a miss the far haze takes (HIT_HAZE), bit 2
+//                                      translucent layers in front,
 //                                      bits 3..4 the entry face's axis plus one (0: the ray
 //                                      started inside rock, or an entity hit), bit 5 an entity
 //                                      hit (HIT_ENTITY, entity.wgsl), bits 6..15 its instance
@@ -16,9 +17,7 @@
 //                                      (ADR-0047): its reflected light `R * face_light` before
 //                                      exposure in rgb, the luminance of its transmittance in a
 //                                      (FSR 2's reactive mask reads it); in the steps view the
-//                                      primary ray's counters instead; in the cracks view 1 in r
-//                                      for a field walk's leak, else 0
-//   3, 4                               the split walk's list and arguments (below)
+//                                      primary ray's counters instead; in the cracks view 0
 //   5  storage texture  transmit_out   r32uint: the translucent solid's transmittance `T(L)` per
 //                                      channel as rgb9e5 (`t9e5_pack`), 1 where none is in front
 //   6  storage  glass_store            the store (`bake::Store`, temporal.wgsl's `store`), read
@@ -34,31 +33,20 @@
 
 @group(1) @binding(6) var<storage, read> glass_store: array<u32>;
 
-// The split field walk (FLAG_FIELD_SPLIT): the hit pipeline walks every ray as `march` does,
-// its cells cubes, until the ray enters a full chunk's brick that the field can hit in (a band
-// brick without BAND_CUBES_BIT), and appends the ray there to `split_list` with what the field
-// walk resumes from; `field_resume`, in a dispatch of `split_args.groups` workgroups, walks
-// the field from it. A ray entry: the pixel (x in bits 0..16, y in 16..32), `t` as bits, the
-// entered voxel relative to the window's first voxel (x, y in the third word, z and the
-// entry axis plus one in the fourth). The counts start at zero each frame (the frame clears
-// them); the first pixel writes the dispatch's y and z.
-struct SplitList {
-    count: atomic<u32>,
-    _pad0: u32,
-    _pad1: u32,
-    _pad2: u32,
-    rays: array<vec4<u32>>,
-};
-
-struct SplitArgs {
-    groups: atomic<u32>,
-    y: u32,
-    z: u32,
-};
-
-@group(1) @binding(3) var<storage, read_write> split_list: SplitList;
-@group(1) @binding(4) var<storage, read_write> split_args: SplitArgs;
-// `field_resume`'s workgroup size is the prelude's SPLIT_GROUP (frame/settings.rs).
+// What direction `face` of the record at `rec` of the fading block at `block` fades from
+// (store_read.wgsl's `store_link_rgb` over this binding): the same word of the block it
+// replaced, or the chain's record in its head where that holds the direction.
+fn glass_store_from(block: u32, rec: u32, face: u32) -> vec3<f32> {
+    let old = glass_store[block + STORE_FADE_FROM];
+    if (old != 0u) {
+        return t9e5_unpack(glass_store[rec - block + old + face]);
+    }
+    let chain = block + STORE_FADE_CHAIN;
+    if (((glass_store[chain + 6u] >> (16u + face)) & 1u) == 0u) {
+        return vec3<f32>(0.0);
+    }
+    return t9e5_unpack(glass_store[chain + face]);
+}
 
 // temporal.wgsl's `store_cell` over `glass_store`: cell `c`'s value for direction `face` times its
 // material's emission scale now in rgb, 1 in a; 0 where its brick has no record or the cell no
@@ -80,7 +68,8 @@ fn glass_store_cell(c: vec3<i32>, face: u32, shift: u32) -> vec4<f32> {
     if (any(w < vec3<i32>(0)) || any(w >= size)) {
         return vec4<f32>(0.0);
     }
-    let block = glass_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))] & ~TABLE_COARSE;
+    let word = glass_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))];
+    let block = word & TABLE_FIRST;
     if (block == 0u) {
         return vec4<f32>(0.0);
     }
@@ -98,7 +87,26 @@ fn glass_store_cell(c: vec3<i32>, face: u32, shift: u32) -> vec4<f32> {
     if (((tail >> (16u + face)) & 1u) == 0u) {
         return vec4<f32>(0.0);
     }
-    return vec4<f32>(t9e5_unpack(glass_store[rec + face]) * emission_scale[tail & 0xFFFFu], 1.0);
+    var x = t9e5_unpack(glass_store[rec + face]);
+    // The block's landing fade (ADR-0108): store_read.wgsl's `store_fade` and `store_rgb` over
+    // this binding.
+    if ((word & TABLE_FADING) != 0u) {
+        let fade_at = glass_store[block + STORE_FADE_AT];
+        let t = store_fade_weight(fade_at, glass_store[block + STORE_FADE_SHAPE]);
+        if (t < 1.0) {
+            var was = glass_store_from(block, rec, face);
+            let old = glass_store[block + STORE_FADE_FROM];
+            if (old != 0u) {
+                let t2 = store_link_weight(glass_store[old + STORE_FADE_AT],
+                    glass_store[old + STORE_FADE_SHAPE], fade_at);
+                if (t2 < 1.0) {
+                    was = mix(glass_store_from(old, rec - block + old, face), was, t2);
+                }
+            }
+            x = mix(was, x, t);
+        }
+    }
+    return vec4<f32>(x * emission_scale[tail & 0xFFFFu], 1.0);
 }
 
 // temporal.wgsl's `store_brick_value` over `glass_store`, in rgb alone: face `face` of voxel `v`,
@@ -213,35 +221,52 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= params.size.x || gid.y >= params.size.y) {
         return;
     }
-    if (FIELD_SURFACE) {
-        field_pixel(gid.xy, false, 0.0, vec3<i32>(0), -1);
-        return;
-    }
-    if ((params.flags & FLAG_FIELD_SPLIT) != 0u) {
-        split_pixel(gid.xy);
-        return;
-    }
     let ray = pixel_ray(gid.xy);
     let o = ray.o;
     let d = ray.d;
     walk_steps = 0u;
     loads = 0u;
-    let h = march(o, d, BIG, (params.flags & FLAG_CUTAWAY) != 0u);
+    far_begin();
+    var h = march(o, d, BIG, (params.flags & FLAG_CUTAWAY) != 0u);
     // Read before the normal modes' lookups touch the walk and the counters.
     let translucent_seen = walk.saw_translucent && params.translucent_layers > 0u;
+    var far_rec = FarRecord(vec4<f32>(0.0, 0.0, 0.0, BIG), vec4<u32>(0u), false);
+    let turned = !h.found || far_turns(o, h);
+    if (turned) {
+        far_rec = far_hit_record(vec2<i32>(gid.xy), o, d);
+    }
+    // The far haze (ADR-0116): a far hit (a near hit the dissolve turned among them) or a miss
+    // under the horizon whose ray crosses an absent entry of the coarsest level first is
+    // dropped and marked: the pixel is a miss.
+    var haze = false;
+    if (turned && (far_rec.found || (!h.found && d.z < 0.0))) {
+        haze = far_haze_walk(o, d, select(BIG, far_rec.pos.w, far_rec.found));
+        far_rec.found = far_rec.found && !haze;
+        h.found = h.found && !haze;
+    }
     let counts = vec3<u32>(min(walk_steps, 255u), min(counted_loads(), 255u), min(counted_pool_reads(), 255u));
+    // A near hit whose cell turned (`far_turns`) and whose pixel holds a far record is that
+    // record: the entities and the translucent walk end at it.
+    if (far_rec.found) {
+        h.found = false;
+    }
     // The entities, limited by the world's hit: the nearer of the two is the pixel's hit.
-    let e = entity_march(o, d, select(BIG, h.t, h.found));
-    let t_end = select(select(BIG, h.t, h.found), e.t, e.found);
+    let e = entity_march(o, d, select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found));
+    let t_end = select(select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found), e.t, e.found);
     let view = view_mode();
     let px = vec2<i32>(gid.xy);
     var pos = vec4<f32>(0.0, 0.0, 0.0, BIG);
-    var info = vec4<u32>(0u);
+    var info = vec4<u32>(0u, 0u, 0u, select(0u, HIT_HAZE, haze));
     if (h.found) {
-        let n = surface_normal(params.views[view_of(gid.xy)], o, d, h);
+        let v = params.views[view_of(gid.xy)];
+        let n = window_term_normal(v, o, d, h, surface_normal(v, o, d, h));
         let flags = HIT_FOUND | (u32(h.axis + 1) << HIT_AXIS_SHIFT);
         pos = vec4<f32>(o + d * h.t, h.t);
         info = vec4<u32>(octa16_encode(n), h.material, flags);
+    }
+    if (far_rec.found) {
+        pos = far_rec.pos;
+        info = far_rec.info;
     }
     if (e.found) {
         pos = entity_pos(o, d, e);
@@ -268,64 +293,37 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(transmit_out, px, vec4<u32>(t9e5_pack(transmit), 0u, 0u, 0u));
 }
 
-// The split walk's pixel (FLAG_FIELD_SPLIT, in the hit pipeline without FIELD_SURFACE): the ray
-// walks as `march` walks, every solid voxel a cube hit recorded as `field_pixel` records one
-// (its entry face's normal, the voxel's material, no translucent walk), until it enters a field
-// brick; there it is appended to `split_list` and its record is left to `field_resume`. The
-// cracks and steps views do not split (frame/encode.rs).
-fn split_pixel(gid: vec2<u32>) {
-    if (all(gid == vec2<u32>(0u))) {
-        split_args.y = 1u;
-        split_args.z = 1u;
+// A window hit's shading normal under the prefiltered store (ADR-0112), in face mode: where
+// the far normal's weight `w` is over 0 and the hit lies within one map cell under its column's
+// top with a computed cell in the near map, the store's normal there (`lit_read` from the near
+// map) by `w` in place of the gradient's; and over the handoff's band (`term_handoff`) toward
+// level 1's (`lit_read` from level 1). Elsewhere `n`, the walk's (`surface_normal`).
+fn window_term_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit, n: vec3<f32>) -> vec3<f32> {
+    if (h.axis < 0 || normal_mode() != NORMAL_FACE) {
+        return n;
     }
-    let ray = pixel_ray(gid);
-    let d = ray.d;
-    split_walk = true;
-    let h = march(ray.o, d, BIG, false);
-    split_walk = false;
-    if (!h.found && h.material == SPLIT_HANDOFF) {
-        let k = atomicAdd(&split_list.count, 1u);
-        if (k % SPLIT_GROUP == 0u) {
-            atomicAdd(&split_args.groups, 1u);
+    let nf = face_normal(d, h);
+    let p = o + d * h.t;
+    var out = n;
+    let w = far_normal_weight(v, h.t);
+    if (w > 0.0 && (params.lighting2 & LIGHTING2_HOOK_FAR_WINDOW_UP) == 0u) {
+        // The own cell's computed bit and top alone: `lit_read` reads its store.
+        let x = vec2<i32>(floor((p - nf * 0.5).xy));
+        var found = false;
+        var top = -1.0e9;
+        if (in_near(x)) {
+            let c = near_texel(x);
+            found = (textureLoad(near_store, c, 0).x & 1u) != 0u;
+            top = column_height(textureLoad(column_map, c, 0).x);
         }
-        let r = vec3<u32>(h.voxel - params.window_min * 64);
-        split_list.rays[k] = vec4<u32>(
-            gid.x | (gid.y << 16u),
-            bitcast<u32>(h.t),
-            r.x | (r.y << 16u),
-            r.z | (u32(h.axis + 1) << 16u),
-        );
-        return;
+        if (found && top - p.z <= f32(COLUMN_CELL)) {
+            let s = lit_read(p, nf, d, 0u, h.t, vec3<f32>(0.0, 0.0, 1.0)).n;
+            out = select(normalize(mix(n, s, w)), s, w >= 1.0);
+        }
     }
-    var pos = vec4<f32>(0.0, 0.0, 0.0, BIG);
-    var info = vec4<u32>(0u);
-    if (h.found) {
-        let flags = HIT_FOUND | (u32(h.axis + 1) << HIT_AXIS_SHIFT);
-        pos = vec4<f32>(ray.o + d * h.t, h.t);
-        info = vec4<u32>(octa16_encode(face_normal(d, h)), h.material, flags);
+    let b = term_handoff(h.t);
+    if (b > 0.0) {
+        out = normalize(mix(out, lit_read(p, nf, d, 1u, h.t, vec3<f32>(0.0, 0.0, 1.0)).n, b));
     }
-    let e = entity_march(ray.o, d, select(BIG, h.t, h.found));
-    if (e.found) {
-        pos = entity_pos(ray.o, d, e);
-        info = entity_info(e);
-    }
-    let px = vec2<i32>(gid);
-    textureStore(hit_pos_out, px, pos);
-    textureStore(hit_info_out, px, info);
-    textureStore(layer_out, px, vec4<f32>(0.0, 0.0, 0.0, 1.0));
-}
-
-// The split walk's field half: one ray of `split_list` per invocation, the field walk from
-// its hand-off, its record written as `field_pixel` writes it.
-@compute @workgroup_size(128, 1, 1)
-fn field_resume(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let k = gid.x;
-    if (k >= atomicLoad(&split_list.count)) {
-        return;
-    }
-    let e = split_list.rays[k];
-    let px = vec2<u32>(e.x & 0xFFFFu, e.x >> 16u);
-    let r = vec3<u32>(e.z & 0xFFFFu, e.z >> 16u, e.w & 0xFFFFu);
-    let v = vec3<i32>(r) + params.window_min * 64;
-    field_pixel(px, true, bitcast<f32>(e.y), v, i32(e.w >> 16u) - 1);
+    return out;
 }

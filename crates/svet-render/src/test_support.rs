@@ -8,12 +8,52 @@
 //! running them elsewhere. `SVET_TEST_ADAPTER_FILTER`, when set, keeps only the adapters whose name holds
 //! it (ignoring case): a filter that matches nothing stands in for a machine without the
 //! adapter.
+//!
+//! `SVET_TEST_ADAPTER`, when it names a hardware adapter (`rtx`, any part of a Vulkan adapter's
+//! name), moves the asserting tests onto it: [`software_device`] and [`any_adapter`] take it
+//! in lavapipe's place. That is the fast run of a phase (`scripts/test-changed.mjs --adapter
+//! rtx`); a comparison blessed on lavapipe (a golden) is left out of such a run
+//! ([`hardware_named`]). [`REQUIRE_SOFTWARE`] outranks it, so a gate stays on lavapipe.
 
 /// The variable that turns a missing software adapter from a skip into a panic.
 pub const REQUIRE_SOFTWARE: &str = "SVET_REQUIRE_SOFTWARE_ADAPTER";
 
 /// The variable that keeps only the adapters whose name holds its value.
 pub const ADAPTER_FILTER: &str = "SVET_TEST_ADAPTER_FILTER";
+
+/// The variable that names the hardware adapter the asserting tests run on in lavapipe's place.
+pub const TEST_ADAPTER: &str = "SVET_TEST_ADAPTER";
+
+/// The adapter name [`TEST_ADAPTER`] asks for, lower case: `None` when it is unset, empty,
+/// `fallback` or `lavapipe` (the software adapter's own names), or under [`REQUIRE_SOFTWARE`].
+fn hardware_name() -> Option<String> {
+    let want = std::env::var(TEST_ADAPTER)
+        .unwrap_or_default()
+        .to_lowercase();
+    let software = ["", "fallback", "lavapipe", "llvmpipe"].contains(&want.as_str());
+    (!software && !software_required()).then_some(want)
+}
+
+/// Whether [`TEST_ADAPTER`] names a hardware adapter for this run: a comparison against an
+/// image blessed on lavapipe skips itself then, with a printed line.
+pub fn hardware_named() -> bool {
+    hardware_name().is_some()
+}
+
+/// The Vulkan adapter [`TEST_ADAPTER`] names, when it names one. A name no adapter carries
+/// is printed and gives `None`, so the caller falls back to its usual pick.
+fn named_adapter() -> Option<wgpu::Adapter> {
+    let want = hardware_name()?;
+    let all = adapters(wgpu::Backends::VULKAN);
+    let names: Vec<String> = all.iter().map(|a| a.get_info().name).collect();
+    let found = all
+        .into_iter()
+        .find(|a| a.get_info().name.to_lowercase().contains(&want));
+    if found.is_none() {
+        println!("{TEST_ADAPTER}={want} matches no adapter of {names:?}; the usual pick instead");
+    }
+    found
+}
 
 /// Whether `SVET_REQUIRE_SOFTWARE_ADAPTER=1`.
 pub fn software_required() -> bool {
@@ -230,20 +270,25 @@ pub fn open_pipeline_cache_file() -> Option<std::path::PathBuf> {
 }
 
 /// A device on the software Vulkan adapter ([`software_adapter`], [`device_on`]): the adapter
-/// goldens and exact pixel counts are blessed on.
+/// goldens and exact pixel counts are blessed on. When [`TEST_ADAPTER`] names a hardware
+/// adapter the device is on that one instead ([`hardware_named`]).
 pub fn software_device(
     pool_bytes: u64,
     features: wgpu::Features,
 ) -> Option<(wgpu::Device, wgpu::Queue)> {
-    let adapter = software_adapter()?;
+    let adapter = named_adapter().or_else(software_adapter)?;
     Some(device_on(&adapter, pool_bytes, features))
 }
 
 /// The software adapter where there is one, else (without [`REQUIRE_SOFTWARE`]) the first
-/// adapter of any backend: for tests whose assertions hold on any adapter.
+/// adapter of any backend: for tests whose assertions hold on any adapter. The hardware adapter
+/// [`TEST_ADAPTER`] names comes first, when it names one.
 pub fn any_adapter() -> Option<wgpu::Adapter> {
     if software_required() {
         return software_adapter();
+    }
+    if let Some(named) = named_adapter() {
+        return Some(named);
     }
     let all = adapters(wgpu::Backends::all());
     let software = all.iter().position(|a| {
@@ -573,7 +618,6 @@ impl WorldRig {
             forward: self.camera.basis().0.to_array(),
             resident: None,
             samples: None,
-            interval_s: 1.0 / 60.0,
             hold: None,
             half_angle: crate::internals::view_half_angle(self.camera.vfov, w as f32 / h as f32),
             frustum: None,
@@ -623,16 +667,12 @@ pub trait FrameSetters {
     fn set_color(&mut self, layers: crate::settings::ColorLayers);
     /// [`crate::RenderSettings::lod`].
     fn set_lod(&mut self, lod: crate::settings::LodSettings);
-    /// [`crate::RenderSettings::lighting_resolution`]; a change replaces the targets.
-    fn set_resolution(&mut self, resolution: crate::settings::LightingResolution);
     /// [`crate::RenderSettings::upscaler`] and [`crate::RenderSettings::fsr2`] as one kind.
     fn set_upscaler_kind(&mut self, kind: crate::settings::UpscalerKind);
     /// The upscaler the frame runs.
     fn upscaler_kind(&self) -> crate::settings::UpscalerKind;
     /// [`crate::RenderSettings::metering`].
     fn set_metering(&mut self, metering: crate::exposure::Metering);
-    /// [`crate::RenderSettings::field_split`].
-    fn set_field_split(&mut self, on: bool);
     /// [`crate::RenderSettings::probe_spacing`]; rebuilds the probe volume.
     fn set_probe_spacing(&mut self, spacing: u32);
     /// [`crate::RenderSettings::bloom_levels`].
@@ -666,9 +706,6 @@ impl FrameSetters for Frame {
     fn set_lod(&mut self, lod: crate::settings::LodSettings) {
         Frame::set_lod(self, lod);
     }
-    fn set_resolution(&mut self, resolution: crate::settings::LightingResolution) {
-        Frame::set_resolution(self, resolution);
-    }
     fn set_upscaler_kind(&mut self, kind: crate::settings::UpscalerKind) {
         Frame::set_upscaler_kind(self, kind);
     }
@@ -678,9 +715,6 @@ impl FrameSetters for Frame {
     }
     fn set_metering(&mut self, metering: crate::exposure::Metering) {
         Frame::set_metering(self, metering);
-    }
-    fn set_field_split(&mut self, on: bool) {
-        Frame::set_field_split(self, on);
     }
     fn set_probe_spacing(&mut self, spacing: u32) {
         Frame::set_probe_spacing(self, spacing);
@@ -740,8 +774,8 @@ impl FrameOnce for Frame {
 /// [`Frame::apply_settings`] sets them; for the tests and reading tools [`FrameSetters`] is
 /// for.
 pub trait LightSetters {
-    /// The bake's per-frame budget.
-    fn set_bake_budget(&mut self, budget: crate::bake::Budget);
+    /// The bake's slice a frame.
+    fn set_bake_slice(&mut self, slice: crate::bake::Slice);
     /// The coarse samples and the ring they hold to (the full-first ring follows it).
     fn set_bake_coarse(&mut self, samples: u32, near: i32);
     /// The ring baked in full first.
@@ -750,12 +784,8 @@ pub trait LightSetters {
     fn set_bake_reach(&mut self, mode: crate::bake::ReachMode);
     /// The rays per tier.
     fn set_bake_tiers(&mut self, tiers: [u32; 3]);
-    /// The drain, `None` for none.
-    fn set_bake_drain(&mut self, drain: Option<crate::bake::Drain>);
-    /// The digs' budget and whether a dig's ring reaches.
-    fn set_bake_digs(&mut self, edit_ms: f64, reach_ring: bool);
-    /// The first ring's stretch, clamped to [`crate::bake::RING1_STRETCH_RANGE`].
-    fn set_bake_ring1_stretch(&mut self, stretch: f64);
+    /// Whether a dig's ring reaches.
+    fn set_bake_dig_reach(&mut self, reach_ring: bool);
     /// What a pixel shows where the store holds no light yet.
     fn set_missing_light(&mut self, mode: crate::settings::MissingLight);
     /// Whether the bake runs on its own thread.
@@ -763,8 +793,8 @@ pub trait LightSetters {
 }
 
 impl LightSetters for crate::LightStoreMut<'_> {
-    fn set_bake_budget(&mut self, budget: crate::bake::Budget) {
-        crate::LightStoreMut::set_bake_budget(self, budget);
+    fn set_bake_slice(&mut self, slice: crate::bake::Slice) {
+        crate::LightStoreMut::set_bake_slice(self, slice);
     }
     fn set_bake_coarse(&mut self, samples: u32, near: i32) {
         crate::LightStoreMut::set_bake_coarse(self, samples, near);
@@ -778,14 +808,8 @@ impl LightSetters for crate::LightStoreMut<'_> {
     fn set_bake_tiers(&mut self, tiers: [u32; 3]) {
         crate::LightStoreMut::set_bake_tiers(self, tiers);
     }
-    fn set_bake_drain(&mut self, drain: Option<crate::bake::Drain>) {
-        crate::LightStoreMut::set_bake_drain(self, drain);
-    }
-    fn set_bake_digs(&mut self, edit_ms: f64, reach_ring: bool) {
-        crate::LightStoreMut::set_bake_digs(self, edit_ms, reach_ring);
-    }
-    fn set_bake_ring1_stretch(&mut self, stretch: f64) {
-        crate::LightStoreMut::set_bake_ring1_stretch(self, stretch);
+    fn set_bake_dig_reach(&mut self, reach_ring: bool) {
+        crate::LightStoreMut::set_bake_dig_reach(self, reach_ring);
     }
     fn set_missing_light(&mut self, mode: crate::settings::MissingLight) {
         crate::LightStoreMut::set_missing_light(self, mode);

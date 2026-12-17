@@ -13,11 +13,16 @@ pub(crate) const BAKE_EXPOSURE: f32 = 8.0;
 pub(crate) const STORE_TABLE: u64 = 16;
 
 /// A chunk table word's flag: the chunk's block is the live queue's coarse pass, refined later.
-/// The block's first word is the rest (a pool is under 2^31 words).
+/// The block's first word is [`TABLE_FIRST`]'s bits.
 pub(crate) const TABLE_COARSE: u32 = 1 << 31;
 
-/// The frame's read counters' word that counts the lighting pixels that read a coarse block.
-pub const STORE_COARSE_READS: u64 = 2;
+/// A chunk table word's flag: the light pass runs the block's landing fade (ADR-0108), set
+/// with the block's put and cleared at the fade's end. A tap reads a block's fade words only
+/// under it: the table word is one every tap reads, a block's head is not.
+pub(crate) const TABLE_FADING: u32 = 1 << 30;
+
+/// A chunk table word's bits holding its block's first word (a pool is under 2^30 words).
+pub(crate) const TABLE_FIRST: u32 = !(TABLE_COARSE | TABLE_FADING);
 
 /// The words of a block's directory.
 pub(crate) const DIRECTORY_WORDS: u64 = CHUNK_BRICKS as u64;
@@ -180,12 +185,12 @@ pub fn record_visibility(r: &[u32], face: usize) -> Option<f32> {
 
 /// The first key word's bits that mark, in a record whose [`KEY_BAKED`] is clear (no key reader
 /// takes the word), the directions whose sky byte holds a dig's held value for the dig's faces
-/// alone (bit `face`; ADR-0082 under `DigEstimate::Depth`): a direction whose kept faces read no
+/// alone (bit `face`; ADR-0082): a direction whose kept faces read no
 /// sky value from the record. temporal.wgsl's `store_dig_held` reads the same bits.
 pub(crate) const DIG_HELD: u32 = 0x3F;
 
 /// Direction `face`'s sky visibility of record `r` as a dig's face inside a held dig box reads
-/// it (the boxes `Lighting::dig_hold` keeps, dilated by one voxel): [`record_visibility`], else
+/// it (the boxes the frame keeps for a dig, dilated by one voxel): [`record_visibility`], else
 /// the dig's held value where `DIG_HELD` marks the direction (with `KEY_BAKED` clear), also in
 /// a record a later dig's ring marks `SKY_STALE`; `None` for neither.
 pub fn record_dig_visibility(r: &[u32], face: usize) -> Option<f32> {
@@ -256,14 +261,102 @@ pub(crate) fn record_words(cell: u32) -> usize {
 /// just past the directory, so the chunk table's word reaches it with no second read.
 pub const SUMMARY_AT: u64 = DIRECTORY_WORDS;
 
-/// A block's word holding the frame its chunk's first block landed plus one under
-/// [`crate::settings::Lighting::source_fade`] (Plan 0098 Phase 6b), 0 for none: written with the block's
-/// words at a first landing, kept by every later landing of the chunk, never written per frame.
-/// Just past the summary, which `Store::summarize` rewrites and this word is not part of.
-pub const LANDED_AT: u64 = SUMMARY_AT + BRICK_WORDS as u64;
+/// A block's word holding the shader frame its list was applied in plus one where the light
+/// pass runs its landing fade (ADR-0108), 0 for none: stamped by the render half at apply
+/// (`Lists::apply`), never by the bake half, whose copy takes it from the report.
+pub const FADE_AT: u64 = SUMMARY_AT + BRICK_WORDS as u64;
 
-/// A block's words before its first brick record: the directory, the summary, the landing word.
-pub(crate) const BLOCK_HEAD_WORDS: u64 = LANDED_AT + 1;
+/// A block's word holding its fade's shape: the frames in bits 0 to 4 ([`FADE`] or
+/// [`DIG_FADE`]) and `FADE_VIS`; 0 where the block was placed with no fade.
+pub const FADE_SHAPE: u64 = FADE_AT + 1;
+
+/// [`FADE_SHAPE`]'s bit: the sky visibilities ride the fade (a dig's held record).
+pub(crate) const FADE_VIS: u32 = 1 << 5;
+
+/// A block's word holding the first word of the block it fades from, of the same layout, kept
+/// in the pool until the fade's last frame; 0 for none.
+pub const FADE_FROM: u64 = FADE_SHAPE + 1;
+
+/// A block's [`BRICK_WORDS`] words for the missing-light chain's record a first block fades
+/// from (ADR-0108), read where the block's shape holds frames and [`FADE_FROM`] is 0.
+pub const FADE_CHAIN: u64 = FADE_FROM + 1;
+
+/// A block's words before its first brick record: the directory, the summary and the fade
+/// words.
+pub(crate) const BLOCK_HEAD_WORDS: u64 = FADE_CHAIN + BRICK_WORDS as u64;
+
+/// The weight of the target at shader frame `frame` in a fade stamped `at` ([`FADE_AT`]) of
+/// shape `shape` ([`FADE_SHAPE`]): `(d + 1) / frames` with `d` the frames since the stamp's
+/// frame, in wrapping `u32`; `None` outside the fade's frames (no stamp, the target shown from
+/// frame `frames - 1` on, a frame behind the stamp). `hitrec.wgsl`'s `store_fade_weight` is
+/// the same test.
+pub fn fade_weight(at: u32, shape: u32, frame: u32) -> Option<f32> {
+    let frames = shape & 31;
+    let d = frame.wrapping_sub(at.wrapping_sub(1));
+    (at != 0 && frames != 0 && d < frames - 1).then(|| (d + 1) as f32 / frames as f32)
+}
+
+/// The weight a fade stamped `at` of shape `shape` stood at in the frame before a block
+/// stamped `new` landed on it, which is what that block fades from (a second link, ADR-0108):
+/// `(new - at) / frames`, 0 for one frame's two stamps; `None` where the fade had ended or
+/// there is none. `store_read.wgsl`'s `store_link_weight` is the same test.
+pub(crate) fn link_weight(at: u32, shape: u32, new: u32) -> Option<f32> {
+    let frames = shape & 31;
+    let d = new.wrapping_sub(at);
+    (at != 0 && d < frames).then(|| d as f32 / frames as f32)
+}
+
+/// What the light pass reads of a cell record: its six direction values, then its six key and
+/// six sky visibilities in bytes, unrounded.
+#[cfg(test)]
+pub(crate) type ShaderRead = ([[f32; 3]; 6], [[f32; 6]; 2]);
+
+/// A cell record's own words as the light pass reads them outside a fade.
+#[cfg(test)]
+pub(crate) fn shader_plain(r: &[u32]) -> ShaderRead {
+    let byte = |word: usize, f: usize| ((r[word + f / 4] >> (8 * (f % 4))) & 255) as f32;
+    (
+        std::array::from_fn(|f| rgb9e5_unpack(r[f])),
+        [KEY_WORD, VIS_WORD].map(|word| std::array::from_fn(|f| byte(word, f))),
+    )
+}
+
+/// What the light pass reads of the cell record `to` of a block whose fade stands at weight
+/// `t` ([`fade_weight`]) over the same record `from` of the block it fades from, under `vis`
+/// ([`FADE_VIS`]): the six direction values (`store_read.wgsl`'s `store_rgb`), then the six
+/// key and the six sky visibilities in bytes, unrounded (`store_byte`). The same flag tests as
+/// `fade_mix`: the key bytes mix where both records hold [`KEY_BAKED`], the sky bytes under
+/// `vis` where both hold [`VIS_BAKED`] and neither is [`SKY_STALE`]; else they are `to`'s.
+#[cfg(test)]
+pub(crate) fn shader_mix(from: &[u32], to: &[u32], t: f32, vis: bool) -> ShaderRead {
+    shader_mix_over(shader_plain(from), from, to, t, vis)
+}
+
+/// [`shader_mix`] where the from record `from` reads `shown` (its own fade, stopped at the
+/// weight [`link_weight`] gives: the second link); `from`'s flags decide what mixes.
+#[cfg(test)]
+pub(crate) fn shader_mix_over(
+    shown: ShaderRead,
+    from: &[u32],
+    to: &[u32],
+    t: f32,
+    vis: bool,
+) -> ShaderRead {
+    let mix = |a: f32, b: f32| a * (1.0 - t) + b * t;
+    let own = shader_plain(to);
+    let rgb = std::array::from_fn(|f| [0, 1, 2].map(|k| mix(shown.0[f][k], own.0[f][k])));
+    let mixable = |w: u32| w & VIS_BAKED != 0 && w & SKY_STALE == 0;
+    let key = from[KEY_WORD + 1] & to[KEY_WORD + 1] & KEY_BAKED != 0;
+    let sky = vis && mixable(from[VIS_WORD + 1]) && mixable(to[VIS_WORD + 1]);
+    let bytes = [key, sky];
+    let bytes = std::array::from_fn(|i| {
+        std::array::from_fn(|f| {
+            let b = own.1[i][f];
+            if bytes[i] { mix(shown.1[i][f], b) } else { b }
+        })
+    });
+    (rgb, bytes)
+}
 
 /// The flags word's bits 2 and 3: the missing-light mode ([`MissingLight::bits`]).
 pub(crate) const FLAG_MISSING_SHIFT: u32 = 2;

@@ -72,7 +72,7 @@ with a ghost outline (content tools, not look). Torches and the campfire are vox
 - **In the frames:** cumulus with lobed outlines, bright rims toward the light, grey to dark
   undersides, pink-lit from below at sunset (0:25), cut out against the sun's disc (0:20). The
   author states "Raytracing Voxel Cloud Volumes".
-- **Ours:** nothing built. [Plan 0035](../plans/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md)
+- **Ours:** nothing built. [Plan 0035](../plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md)
   (approved, not started; its 2026-11-28 amendment awaits approval with ADR-0090) builds the
   shell of [ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md):
   Nubis density (128^3 Perlin-Worley base, 32^3 Worley detail, seeded on the GPU) shaped by a

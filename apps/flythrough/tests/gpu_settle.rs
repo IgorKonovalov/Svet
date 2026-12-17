@@ -128,7 +128,6 @@ fn the_rig_reads_the_default_look() {
     let want = flythrough::LookPreset::DEFAULT;
     let look = frame.look();
     assert_eq!(look.normal_mode, want.normal_mode);
-    assert_eq!(look.tuning.face_mix, want.tuning.face_mix);
     assert_eq!(look.far_normal, want.far_normal);
     assert_eq!(look.view, svet_render::settings::ViewMode::Shaded);
     assert_eq!(
@@ -225,7 +224,6 @@ fn steady_frame(level: &stillness::VeinLevel, lighting: Lighting) -> Frame {
     let mut frame = Frame::new(&level.device, &level.queue, 64, 36);
     frame.set_lighting(Lighting {
         lamp_bounce: true,
-        probe_slices: 8,
         exposure: Exposure::Manual(VEIN_POSE.exposure),
         ..lighting
     });

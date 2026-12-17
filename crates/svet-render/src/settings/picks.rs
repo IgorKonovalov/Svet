@@ -12,7 +12,7 @@ impl RenderSettings {
         &'static str,
         [&'static str; super::Profile::ALL.len()],
     )] = &[
-        ("scale", ["OneHalf", "OneHalf", "Two", "One", "OneHalf"]),
+        ("scale", ["Two", "Two", "Two", "One", "Two"]),
         ("upscaler", ["Fsr2", "Fsr2", "Fsr2", "Fsr2", "Fsr2"]),
         ("look.translucent_layers", ["4", "2", "4", "4", "4"]),
         ("light_cap", ["16", "4", "16", "16", "16"]),
@@ -21,6 +21,7 @@ impl RenderSettings {
             ["true", "false", "true", "true", "true"],
         ),
         ("lod.r_full", ["16", "12", "16", "16", "16"]),
+        ("build.far_draw", ["true", "true", "true", "true", "true"]),
         (
             "build.residency",
             [
@@ -42,13 +43,13 @@ impl RenderSettings {
             ],
         ),
         (
-            "bake.budget",
+            "bake.slice",
             [
-                "PerFrame { ms: 1.5 }",
-                "PerFrame { ms: 0.75 }",
-                "PerFrame { ms: 1.5 }",
-                "PerFrame { ms: 1.5 }",
-                "PerFrame { ms: 1.5 }",
+                "Slice { waiting_ms: 1.5, landed_ms: 1.0, dig_extra_ms: 3.0 }",
+                "Slice { waiting_ms: 6.0, landed_ms: 1.0, dig_extra_ms: 3.0 }",
+                "Slice { waiting_ms: 1.5, landed_ms: 1.0, dig_extra_ms: 3.0 }",
+                "Slice { waiting_ms: 1.5, landed_ms: 1.0, dig_extra_ms: 3.0 }",
+                "Slice { waiting_ms: 1.5, landed_ms: 1.0, dig_extra_ms: 3.0 }",
             ],
         ),
         (
@@ -59,16 +60,6 @@ impl RenderSettings {
                 "[4096, 1024, 256]",
                 "[4096, 1024, 256]",
                 "[4096, 1024, 256]",
-            ],
-        ),
-        (
-            "bake.drain",
-            [
-                "Some(Drain { drain_ms: 1.5, line_ms: 1.0 })",
-                "Some(Drain { drain_ms: 6.0, line_ms: 1.0 })",
-                "Some(Drain { drain_ms: 1.5, line_ms: 1.0 })",
-                "Some(Drain { drain_ms: 1.5, line_ms: 1.0 })",
-                "Some(Drain { drain_ms: 1.5, line_ms: 1.0 })",
             ],
         ),
         (

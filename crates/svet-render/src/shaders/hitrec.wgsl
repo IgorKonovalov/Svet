@@ -4,9 +4,12 @@
 // Hit record flags.
 const HIT_FOUND: u32 = 1u;
 
-const HIT_FIELD: u32 = 2u;
-
 const HIT_TRANSLUCENT: u32 = 4u;
+
+// A miss the far haze takes (far_field.wgsl's `far_haze_walk`): its ray crosses an absent entry
+// of the coarsest level before its far hit or the far limit; set on a miss alone, the record
+// otherwise 0. Under the horizon the composite shades it as the aerial volume at the far limit.
+const HIT_HAZE: u32 = 2u;
 
 const HIT_AXIS_SHIFT: u32 = 3u;
 
@@ -16,22 +19,39 @@ const HIT_ENTITY: u32 = 32u;
 
 const HIT_INSTANCE_SHIFT: u32 = 6u;
 
+// A world hit's far field level (bits 7..8, far_field.wgsl): 0 near.
+const HIT_LEVEL_SHIFT: u32 = 7u;
+
+// A far record's key lit value from the store (bits 9..15, far_field.wgsl), in HIT_LIT_MAX
+// steps.
+const HIT_LIT_SHIFT: u32 = 9u;
+const HIT_LIT_MAX: f32 = 127.0;
+
 // The store's words (`bake::Store`): three unused words, the window's origin and size in
 // chunks, the flags, then a word per window chunk, its block's first word or 0. A block is 512
 // directory words (a brick's offset from the block's start just past its record << 11; 0 none),
 // then each surface brick's record.
 // A block's summary record (`bake::SUMMARY_AT`): just past its 512-word directory.
 const STORE_SUMMARY_AT: u32 = 512u;
-// A block's landing word (`bake::LANDED_AT`): just past the summary, the frame its chunk's first
-// block landed plus one under `Lighting::source_fade`, 0 for none.
-const STORE_LANDED_AT: u32 = 523u;
+// A block's fade words (`bake::FADE_AT`, ADR-0108): the shader frame its list was applied in
+// plus one (0: no fade), the fade's shape (its frames in bits 0 to 4; STORE_FADE_VIS: the sky
+// visibilities ride it), the first word of the block it fades from, of the same layout (0:
+// none), and the missing-light chain's record (BRICK_WORDS words) a first block fades from,
+// read where the shape holds frames and the from word is 0.
+const STORE_FADE_AT: u32 = 523u;
+const STORE_FADE_SHAPE: u32 = 524u;
+const STORE_FADE_FROM: u32 = 525u;
+const STORE_FADE_CHAIN: u32 = 526u;
+const STORE_FADE_VIS: u32 = 32u;
 const STORE_ORIGIN: u32 = 4u;
 const STORE_SIZE: u32 = 8u;
 // The prelude's STORE_FLAGS is the flags word (`bake::STORE_FLAGS`): bit 1, the records' cells
 // are 4 voxels (eight a brick), else 8. A record is BRICK_WORDS a cell: six rgb9e5 direction
 // values in face order, then `material | direction mask << 16`. STORE_TABLE is the first
 // window chunk's word. TABLE_COARSE is a chunk table word's flag (`bake::TABLE_COARSE`): the
-// block is the live queue's coarse pass; the rest of the word is the block's first word.
+// block is the live queue's coarse pass. TABLE_FADING is another (`bake::TABLE_FADING`): the
+// block's landing fade runs, and only then does a tap read the block's fade words. TABLE_FIRST
+// is the word's other bits, the block's first word.
 
 // One of the 2 x 2 cells (world cells of 1 << `shift` voxels) around voxel `v`'s centre in the
 // plane of face `face` (its own cell's layer along the normal), and its bilinear weight by the
@@ -62,6 +82,32 @@ fn store_tap(v: vec3<i32>, face: u32, shift: u32, i: i32) -> StoreTap {
     let wa = select(1.0 - f[ta], f[ta], oa == 1);
     let wb = select(1.0 - f[tb], f[tb], ob == 1);
     return StoreTap(cell, wa * wb);
+}
+
+// The weight of a block's own words this frame in a fade stamped `at` (STORE_FADE_AT) of shape
+// `shape`: `(d + 1) / frames` with `d` the frames since the stamp's frame; 1 outside the
+// fade's frames (no stamp, the target from frame `frames - 1` on, and a frame behind the
+// stamp, whose `d` wraps large). `bake::fade_weight` is the same test.
+fn store_fade_weight(at: u32, shape: u32) -> f32 {
+    let frames = shape & 31u;
+    let d = params.frame - (at - 1u);
+    if (at == 0u || frames == 0u || d >= frames - 1u) {
+        return 1.0;
+    }
+    return f32(d + 1u) / f32(frames);
+}
+
+// The weight a fade stamped `at` of shape `shape` stood at in the frame before a block stamped
+// `landed` landed on it, where that block's from value stays (the second link):
+// `(landed - at) / frames`, 0 for one frame's two stamps; 1 where the fade had ended or there
+// is none. `bake::link_weight` is the same test.
+fn store_link_weight(at: u32, shape: u32, landed: u32) -> f32 {
+    let frames = shape & 31u;
+    let d = landed - at;
+    if (at == 0u || d >= frames) {
+        return 1.0;
+    }
+    return f32(d) / f32(frames);
 }
 
 // The octahedral coordinates in [-1, 1]^2 of unit `d`.
@@ -105,25 +151,11 @@ const SHADOW_OFFSET: f32 = 0.5;
 // voxel by the same share of it.
 var<private> shadow_scale: f32 = 1.0;
 
-// The field normal `n` of a field-surface hit whose stored shading normal is `m`, the face mix
-// of `n` toward its entry face's normal `f`: `(1 - k) n = l m - k f` with `l = |mix|` the root
-// of `l^2 - 2 l k (m.f) + k^2 - (1 - k)^2 = 0`, real for `k <= 1/2`; `m` itself at 0.
-fn face_unmixed(m: vec3<f32>, f: vec3<f32>) -> vec3<f32> {
-    let k = params.face_mix;
-    if (k <= 0.0) {
-        return m;
-    }
-    let mf = dot(m, f);
-    let l = k * mf + sqrt(max(k * k * mf * mf - k * k + (1.0 - k) * (1.0 - k), 0.0));
-    return normalize(l * m - k * f);
-}
-
 // One pixel's hit record, decoded from the hit buffer: `n` is the shading normal,
 // `axis` the entry face's axis (-1: the ray started inside rock, or an entity's voxel, whose
 // faces are not on the world's grid); `entity` an entity hit and `instance` its part's instance.
 struct HitRecord {
     found: bool,
-    field: bool,
     translucent: bool,
     axis: i32,
     material: u32,
@@ -132,13 +164,17 @@ struct HitRecord {
     n: vec3<f32>,
     entity: bool,
     instance: u32,
+    // The far field's level of a world hit (0 near, 1 to 3 a clip level).
+    level: u32,
+    // A far record's key lit value read from the store in the hit pass; -1 for any other hit.
+    lit: f32,
 };
 
 fn unpack_hit(pos: vec4<f32>, info: vec4<u32>) -> HitRecord {
     let flags = info.w;
+    let level = select((flags >> HIT_LEVEL_SHIFT) & 3u, 0u, (flags & HIT_ENTITY) != 0u);
     return HitRecord(
         (flags & HIT_FOUND) != 0u,
-        (flags & HIT_FIELD) != 0u,
         (flags & HIT_TRANSLUCENT) != 0u,
         i32((flags >> HIT_AXIS_SHIFT) & 3u) - 1,
         info.z,
@@ -146,31 +182,31 @@ fn unpack_hit(pos: vec4<f32>, info: vec4<u32>) -> HitRecord {
         pos.w,
         octa16_decode(info.xy),
         (flags & HIT_ENTITY) != 0u,
-        flags >> HIT_INSTANCE_SHIFT,
+        // A world hit's bits from HIT_INSTANCE_SHIFT stop below HIT_LIT_SHIFT: its level.
+        select(
+            (flags & ((1u << HIT_LIT_SHIFT) - 1u)) >> HIT_INSTANCE_SHIFT,
+            flags >> HIT_INSTANCE_SHIFT,
+            (flags & HIT_ENTITY) != 0u,
+        ),
+        level,
+        select(-1.0, f32(flags >> HIT_LIT_SHIFT) / HIT_LIT_MAX, level > 0u),
     );
 }
 
-// The shadow normal of a hit seen along `d`: an entity hit's turned face normal; a
-// field-surface hit's field normal, unmixed
-// (`face_unmixed`); else the entry face's normal, `-d` for a ray that started inside rock.
+// The shadow normal of a hit seen along `d`: an entity hit's turned face normal; else the
+// entry face's normal, `-d` for a ray that started inside rock.
 fn shadow_normal_of(rec: HitRecord, d: vec3<f32>) -> vec3<f32> {
     if (rec.entity) {
         return rec.n;
     }
     if (rec.axis < 0) {
-        return select(-d, rec.n, rec.field);
+        return -d;
     }
-    let face = select(vec3<f32>(0.0), vec3<f32>(-sign(d[rec.axis])), axis_mask(rec.axis));
-    if (rec.field) {
-        return face_unmixed(rec.n, face);
-    }
-    return face;
+    return select(vec3<f32>(0.0), vec3<f32>(-sign(d[rec.axis])), axis_mask(rec.axis));
 }
 
 // Where the shadow rays of a hit at `p` with shadow normal `ns` start: SHADOW_OFFSET (times
-// `shadow_scale`) along `ns`. The shadow rays walk the voxels (`march`), crisp and smooth alike solid, and a
-// field-surface hit lies up to half a voxel off its voxels' faces, so the offset is a step out
-// of the voxels' rock as much as off the surface.
+// `shadow_scale`) along `ns`. The shadow rays walk the voxels (`march`).
 fn shadow_origin(p: vec3<f32>, ns: vec3<f32>) -> vec3<f32> {
     return p + ns * (SHADOW_OFFSET * shadow_scale);
 }
@@ -215,10 +251,27 @@ fn face_seed_key(v: vec3<i32>, face: u32) -> vec2<u32> {
 }
 
 // Whether a hit reads the store (ADR-0046): an opaque cube face entered from air, a translucent
-// solid in front of it or not (the solid filters what the face sends, ADR-0047). The light pass
-// draws no emissive sample for it, and the temporal pass reads its brick record.
+// solid in front of it or not (the solid filters what the face sends, ADR-0047), near, or a far
+// record nearer than level 1's start (`Params::far_seam`'s x: a cell the dissolve turned, lit as
+// the near face beside it). The light pass draws no emissive sample for it, and the temporal
+// pass reads its brick record.
 fn reads_store(rec: HitRecord) -> bool {
-    return rec.found && rec.axis >= 0 && !rec.field;
+    return rec.found && rec.axis >= 0
+        && (rec.level == 0u || rec.t < params.far_seam.x);
+}
+
+// The far estimate's weight in a far record's light over the ramp past level 1's start
+// (`Params::far_seam`: x the start `s`, z the ramp's length): `(t - s) / ramp` over `[s, s +
+// ramp)`, the store's light taking the rest; 1 for any other hit (inside `s` a far record reads
+// the store whole, `reads_store`) and with no ramp set.
+fn light_ramp_far(rec: HitRecord) -> f32 {
+    let s = params.far_seam.x;
+    let ramp = params.far_seam.z;
+    if (!rec.found || rec.axis < 0 || rec.level == 0u || s <= 0.0 || ramp <= 0.0
+        || rec.t < s) {
+        return 1.0;
+    }
+    return min((rec.t - s) / ramp, 1.0);
 }
 
 // Whether an entity hit's emissive part is the store's (Params.lighting LIGHTING_ENTITY_WORLD,
@@ -231,7 +284,7 @@ fn entity_reads_store(rec: HitRecord) -> bool {
 // Whether the key ray cast at hit `rec` is the approach penumbra's (LIGHTING_PENUMBRA_APPROACH,
 // ADR-0079): not at a cube face under LIGHTING_KEY_COLUMN, where no key ray is cast for the
 // penumbra (ADR-0084): a ray cast there is the disc's, and `approach` scores the near cover
-// ray alone (`key_cover_near`). An entity or a field surface keeps it.
+// ray alone (`key_cover_near`). An entity keeps it.
 fn key_approach_at(rec: HitRecord) -> bool {
     return (params.lighting & LIGHTING_PENUMBRA_APPROACH) != 0u
         && !((params.lighting & LIGHTING_KEY_COLUMN) != 0u && reads_store(rec) && !rec.entity);
@@ -247,49 +300,15 @@ fn store_face(axis: i32, nf: vec3<f32>) -> u32 {
     return 2u * u32(axis) + select(0u, 1u, nf[axis] > 0.0);
 }
 
-// The normal the light's filters (composite.wgsl's `lit_at`, atrous.wgsl's `edge_weight`)
+// The normal the light's filters (atrous.wgsl's `edge_weight`)
 // compare for hit `rec` seen from `origin`: its shading normal; with Params.lighting bit 15, a
 // cube-face hit's face normal instead, its axis signed toward the side of the face's plane
 // `origin` lies on (the eye's side: `shadow_normal_of`'s sign of the ray `p - origin`). A hit
-// with no face axis or a field hit keeps its shading normal.
+// with no face axis keeps its shading normal.
 fn filter_normal(rec: HitRecord, origin: vec3<f32>) -> vec3<f32> {
-    if ((params.lighting & LIGHTING_FACE_WEIGHTS) == 0u || rec.axis < 0 || rec.field) {
+    if ((params.lighting & LIGHTING_FACE_WEIGHTS) == 0u || rec.axis < 0) {
         return rec.n;
     }
     let s = select(1.0, -1.0, rec.p[rec.axis] > origin[rec.axis]);
     return select(vec3<f32>(0.0), vec3<f32>(s), axis_mask(rec.axis));
-}
-
-// Whether an emitter's light lands at internal pixel `px` (hit `rec`): the hit's material
-// emits, or the temporal pass's emissive part in `emissive` (the store's value at a cube face,
-// a fallback's sample elsewhere) is non-zero at any of the lighting texels around it. The
-// upscalers mark an emission scale change at these pixels alone; the rest keeps its history.
-fn emission_lands(emissive: texture_2d<f32>, px: vec2<i32>, rec: HitRecord) -> bool {
-    if (any(materials[rec.material * 4u + 1u].xyz != vec3<f32>(0.0))) {
-        return true;
-    }
-    let o = vec2<f32>(unpack_offset(params.light_offset));
-    let base = vec2<i32>(floor((vec2<f32>(px) - o) / f32(params.light_scale)));
-    for (var i = 0; i < 4; i++) {
-        let q = base + vec2<i32>(i & 1, i >> 1);
-        if (on_light_grid(q) && any(textureLoad(emissive, q, 0).xyz > vec3<f32>(0.0))) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// Whether a fresh pixel (light.wgsl: a shadow ray crossed a moving entity's box, or the hit is
-// a moved part's) lies at internal pixel `px`: the temporal pass's accumulation `accum` carries
-// 1 in a at any of the lighting texels around it. The upscalers mark such a pixel changed.
-fn fresh_lands(accum: texture_2d<f32>, px: vec2<i32>) -> bool {
-    let o = vec2<f32>(unpack_offset(params.light_offset));
-    let base = vec2<i32>(floor((vec2<f32>(px) - o) / f32(params.light_scale)));
-    for (var i = 0; i < 4; i++) {
-        let q = base + vec2<i32>(i & 1, i >> 1);
-        if (on_light_grid(q) && textureLoad(accum, q, 0).w > 0.5) {
-            return true;
-        }
-    }
-    return false;
 }

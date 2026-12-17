@@ -5,8 +5,7 @@
 //! The meter: in the shaded view the composite adds, per 8 x 8 workgroup of the internal
 //! target, `clamp(log2(max(Y, 2^-16)), -16, 16)` of each pixel's radiance before exposure and
 //! before the tone map (Rec. 709 luminance `Y`), a count of 1 and a sky count of 1 for a pixel
-//! that is sky (a miss), into one tile each (four `f32`, the last its hits' brightest channel
-//! in log2, for highlight protection: `highlight.rs`). The exposure pass
+//! that is sky (a miss), into one tile each (four `f32`, the last 0). The exposure pass
 //! (`exposure.wgsl`, one workgroup of 256, run last in the frame) weights tile `i` by
 //! [`Metering::weight`] and writes `sum(w S) / sum(w n)` into the state's `metered_log2` and
 //! `sum(w k) / sum(w n)`, the share of the view that is sky, into its `sky`.
@@ -30,12 +29,6 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::gpu_util::{Io, compute_pipeline, io_layout};
 
-mod around;
-mod highlight;
-pub(crate) use around::SkyAround;
-pub(crate) use highlight::TAIL_BINS;
-pub use highlight::{ExposureHighlight, HIGHLIGHT_WHITE, white_exposed};
-
 /// The GPU contract the white-box tests read (re-exported from `internals`).
 pub(crate) mod contract {
     /// The exposure pass, compiled after the prelude (`super::exposure_source`).
@@ -56,8 +49,7 @@ pub(crate) fn exposure_source() -> String {
 
 /// Pixels on a meter tile's edge: the composite's workgroup.
 pub(crate) const METER_TILE: u32 = 8;
-/// Bytes of one meter tile: the log2 sum, the count, the sky count and the brightest
-/// channel's log2, as `f32`.
+/// Bytes of one meter tile: the log2 sum, the count, the sky count and 0, as `f32`.
 pub(crate) const METER_TILE_BYTES: u64 = 16;
 
 /// How the exposure pass weights the meter's tiles.
@@ -129,15 +121,12 @@ impl Default for Exposure {
 /// tau)` (1 for `tau` 0): toward bright `a += (t - a) k(tau_light)`; toward dark `a` decays
 /// toward `t` at `tau_cone` while `a > log2 cone_floor` and at `tau_rod` once below, a step that
 /// crosses the floor spending `tau_cone ln((a - t) / (f - t))` of its `dt` reaching it. The
-/// exposure is `key 2^compensation_ev / 2^a` clamped to `[min, ceiling]`, the ceiling `max`,
-/// or under [`AutoExposure::sky_anchor_ev`] while the frame holds a sky the one in force,
-/// which steps toward the anchored one ([`AutoExposure::ceiling`]) as far as the sky in view
-/// holds it ([`AutoExposure::ceiling_target`], [`AutoExposure::step_ceiling`]).
+/// exposure is `key 2^compensation_ev / 2^a` clamped to `[min, max]`.
 ///
 /// The level `a` steps toward is the meter pulled toward a pivot by
 /// [`AutoExposure::strength`] ([`AutoExposure::target`]), before the step and before every
-/// clamp: the limits, the ceiling, highlight protection and the rate cap act on the result
-/// as they act on the meter at strength 1.
+/// clamp: the limits and the rate cap act on the result as they act on the meter at strength
+/// 1.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AutoExposure {
     /// The frame luminance a settled scene is exposed to (0.18).
@@ -146,7 +135,7 @@ pub struct AutoExposure {
     pub compensation_ev: f32,
     /// The least exposure, a multiplier on radiance.
     pub min: f32,
-    /// The most exposure, a multiplier on radiance: the ceiling with no sky anchor.
+    /// The most exposure, a multiplier on radiance.
     pub max: f32,
     /// Time constants in seconds: toward bright, toward dark above the floor, below it.
     pub tau_light: f32,
@@ -159,48 +148,9 @@ pub struct AutoExposure {
     pub cone_floor: f32,
     /// How the meter weights its tiles.
     pub metering: Metering,
-    /// The ceiling anchored to the sky, `N` EV: while the frame holds a sky, the exposure
-    /// opens at most `2^N` times the one that puts a sunlit horizontal face of albedo 0.5 at
-    /// the key ([`AutoExposure::ceiling`]); `None` (the default) keeps `max`.
-    /// `DEFAULT_SKY_ANCHOR_EV` is the anchor's `N` where one is set; with no sky set the
-    /// ceiling is `max` whatever it holds.
-    pub sky_anchor_ev: Option<f32>,
-    /// The share of the view that is sky (`F`, under the meter's weights) at and over which
-    /// the anchor holds in full; under it the anchor releases toward `max`, log2-linear in
-    /// the share, to `max` with no sky in view ([`AutoExposure::ceiling_target`]). 0 holds the
-    /// anchor whatever is in view. The default is `DEFAULT_SKY_ANCHOR_SHARE`.
-    pub sky_anchor_share: f32,
-    /// The share of the hemisphere over the camera's floor that is open sky (`F_floor`, the
-    /// baked `+z` sky visibility of the record under the eye, ADR-0081) at and over which the
-    /// anchor holds in full; the anchor holds by the larger of this share and the view's
-    /// ([`AutoExposure::ceiling_target`]). 0 drops the term (the view's share alone). The
-    /// default is `DEFAULT_SKY_ANCHOR_FLOOR`.
-    pub sky_anchor_floor: f32,
-    /// The time constant in seconds the floor's share is smoothed at before it reaches the
-    /// exposure (`SkyAround::step`); 0 jumps. The default is `DEFAULT_SKY_AROUND_TAU`.
-    pub sky_around_tau: f32,
-    /// The lift `L` in EV (ADR-0081, amended): where the shares release the anchor, the
-    /// ceiling's target opens at most `L` EV over the anchored ceiling, `c_top = min(max, c_a
-    /// 2^L)` instead of `max` ([`AutoExposure::ceiling_target`]), so by day a dark place stays
-    /// at most `L` EV over the daylight anchor; a dark sky (`c_a` at `max`) is untouched.
-    /// `None` releases to `max`. The default is `DEFAULT_SKY_ANCHOR_LIFT`.
-    pub sky_anchor_lift: Option<f32>,
-    /// Highlight protection's percentile `P` in `(0, 100]`: the exposure is also capped so
-    /// the level over which `100 - P` percent of the view's pixels lie (their brightest
-    /// channel, per meter tile) maps at or under [`HIGHLIGHT_WHITE`] after the tone curve
-    /// (`highlight.rs`); 0 (the default) is off. `DEFAULT_EXPOSURE_HIGHLIGHT` is the
-    /// percentile where it is on.
-    pub highlight_percentile: f32,
-    /// The most highlight protection may pull the exposure under the one it would hold with
-    /// the protection off, `K` in EV: the clamp is `max(cap, min(e, ceiling) 2^-K)` with `e`
-    /// the adapted exposure, so the eye never sits more than `K` EV under it (`highlight.rs`).
-    /// `None` bounds nothing (the tail's cap alone, the default); `Some(0.0)` leaves the
-    /// protection no pull at all.
-    pub highlight_max_pull_ev: Option<f32>,
-    /// The most the adapted level, and under the sky anchor the ceiling in force, move toward
-    /// their targets per second, in EV (ADR-0076 rule 5): a frame's step is clamped to
+    /// The most the adapted level moves toward its target per second, in EV (ADR-0076 rule 5): a frame's step is clamped to
     /// `rate_ev_s * min(dt, MAX_RATE_DT)`, so a hitch does not step further than a 15 fps
-    /// frame. 0 is no cap (ADR-0033's speed alone, and the ceiling jumps).
+    /// frame. 0 is no cap (ADR-0033's speed alone).
     pub rate_ev_s: f32,
     /// How far the eye compensates, `k` in `(0, 1]`: the adapted level steps toward
     /// `p + k (t - p)` in log2, `t` the meter and `p` the pivot ([`AutoExposure::pivot_log2`]),
@@ -222,63 +172,14 @@ pub(crate) const MAX_RATE_DT: f32 = 1.0 / 15.0;
 /// the pivot (the owner's window of 2026-12-04, pit and cave).
 pub(crate) const DEFAULT_EXPOSURE_STRENGTH: f32 = 0.5;
 
-/// [`AutoExposure::sky_anchor_ev`]'s `N` where an anchor is set, in EV over the sunlit
-/// ground's exposure (the default sets none).
-pub(crate) const DEFAULT_SKY_ANCHOR_EV: f32 = 4.0;
-
-/// [`AutoExposure::sky_anchor_share`]'s default: the anchor holds in full while 1/256 of the
-/// metered view is sky (Plan 0094 Phase 7b bar 1's reading: a forest floor under the canopy
-/// meters under 1/128 of sky, a deep tunnel 0).
-pub(crate) const DEFAULT_SKY_ANCHOR_SHARE: f32 = 1.0 / 256.0;
-
-/// [`AutoExposure::sky_anchor_floor`]'s default: the anchor holds in full while 1/16 of the
-/// floor's hemisphere is open sky (Plan 0097 Phase 1's rule, the largest power of two under the
-/// forest floor's shares at window W2's two poses and over the deep noon tunnel's 0.012, read on
-/// the forest Plan 0116 regrew: 0.10 and 0.17), picked at the window of Plan 0128 Phase 5 over
-/// 1/8.
-pub(crate) const DEFAULT_SKY_ANCHOR_FLOOR: f32 = 1.0 / 16.0;
-
-/// [`AutoExposure::sky_around_tau`]'s default in seconds (ADR-0081's guess; window 97 left
-/// it unanswered, and the canopy walk of Plan 0097 Phase 4 reads the eye's steps under it).
-pub(crate) const DEFAULT_SKY_AROUND_TAU: f32 = 1.0;
-
-/// [`AutoExposure::sky_anchor_lift`]'s default in EV (ADR-0081's amendment: the pupil's 2 to
-/// 8 mm, 16 times), kept at window 97c (the noon tunnel with the lamp on "looks great" at 4;
-/// 2 and 6 not needed).
-pub(crate) const DEFAULT_SKY_ANCHOR_LIFT: f32 = 4.0;
-
-/// [`AutoExposure::highlight_percentile`] where highlight protection is on (Plan 0097 Phase
-/// 3a's tunnel reading; the default is off).
-pub(crate) const DEFAULT_EXPOSURE_HIGHLIGHT: f32 = 99.0;
-
 /// The defaults its `Default` gives, by name.
 impl AutoExposure {
-    /// [`AutoExposure::highlight_percentile`] where highlight protection is on (Plan 0097
-    /// Phase 3a's tunnel reading; the default is off).
-    pub const DEFAULT_EXPOSURE_HIGHLIGHT: f32 = DEFAULT_EXPOSURE_HIGHLIGHT;
     /// [`AutoExposure::rate_ev_s`]'s default: 1/16 EV a frame at 60 Hz, a step that moves a pixel
     /// at 180 of 255 by about 8 levels; a 6 EV change takes about 1.6 s.
     pub const DEFAULT_EXPOSURE_RATE_EV_S: f32 = DEFAULT_EXPOSURE_RATE_EV_S;
     /// [`AutoExposure::strength`]'s default: the eye compensates half of a scene's distance
     /// from the pivot (the owner's window of 2026-12-04, pit and cave).
     pub const DEFAULT_EXPOSURE_STRENGTH: f32 = DEFAULT_EXPOSURE_STRENGTH;
-    /// [`AutoExposure::sky_anchor_ev`]'s `N` where an anchor is set, in EV over the sunlit
-    /// ground's exposure (the default sets none).
-    pub const DEFAULT_SKY_ANCHOR_EV: f32 = DEFAULT_SKY_ANCHOR_EV;
-    /// [`AutoExposure::sky_anchor_floor`]'s default: the anchor holds in full while 1/16 of the
-    /// floor's hemisphere is open sky (Plan 0097 Phase 1's rule, the largest power of two under
-    /// the forest floor's shares at window W2's two poses and over the deep noon tunnel's 0.012,
-    /// read on the forest Plan 0116 regrew: 0.10 and 0.17), picked at the window of Plan 0128
-    /// Phase 5 over 1/8.
-    pub const DEFAULT_SKY_ANCHOR_FLOOR: f32 = DEFAULT_SKY_ANCHOR_FLOOR;
-    /// [`AutoExposure::sky_anchor_lift`]'s default in EV (ADR-0081's amendment: the pupil's 2 to
-    /// 8 mm, 16 times), kept at window 97c (the noon tunnel with the lamp on "looks great" at 4;
-    /// 2 and 6 not needed).
-    pub const DEFAULT_SKY_ANCHOR_LIFT: f32 = DEFAULT_SKY_ANCHOR_LIFT;
-    /// [`AutoExposure::sky_anchor_share`]'s default: the anchor holds in full while 1/256 of the
-    /// metered view is sky (Plan 0094 Phase 7b bar 1's reading: a forest floor under the canopy
-    /// meters under 1/128 of sky, a deep tunnel 0).
-    pub const DEFAULT_SKY_ANCHOR_SHARE: f32 = DEFAULT_SKY_ANCHOR_SHARE;
 }
 
 impl Default for AutoExposure {
@@ -290,8 +191,7 @@ impl Default for AutoExposure {
 impl AutoExposure {
     /// The eye: key 0.18, limits 2^-6 and 2^4, constants 0.15, 2 and 10 s, floor 2^-6,
     /// centre-weighted, the step capped at `DEFAULT_EXPOSURE_RATE_EV_S`, strength
-    /// `DEFAULT_EXPOSURE_STRENGTH`, no sky anchor and no highlight protection (the ceiling is
-    /// the constant `max`).
+    /// `DEFAULT_EXPOSURE_STRENGTH`.
     pub fn eye() -> Self {
         Self {
             key: 0.18,
@@ -303,13 +203,6 @@ impl AutoExposure {
             tau_rod: 10.0,
             cone_floor: 2f32.powi(-6),
             metering: Metering::default(),
-            sky_anchor_ev: None,
-            sky_anchor_share: DEFAULT_SKY_ANCHOR_SHARE,
-            sky_anchor_floor: DEFAULT_SKY_ANCHOR_FLOOR,
-            sky_around_tau: DEFAULT_SKY_AROUND_TAU,
-            sky_anchor_lift: Some(DEFAULT_SKY_ANCHOR_LIFT),
-            highlight_percentile: 0.0,
-            highlight_max_pull_ev: None,
             rate_ev_s: DEFAULT_EXPOSURE_RATE_EV_S,
             strength: DEFAULT_EXPOSURE_STRENGTH,
         }
@@ -356,13 +249,10 @@ impl AutoExposure {
     }
 
     /// The pivot level [`AutoExposure::strength`] pulls the meter toward, log2 of frame
-    /// luminance, over a frame whose sunlit ground's irradiance is `ground` (as
-    /// [`AutoExposure::ceiling`] takes it; `None` with no sky set). With a ground over 0 it is
-    /// `log2(0.5 ground / pi)`, the luminance of a sunlit horizontal face of albedo 0.5: the
-    /// level whose exposure is the sky anchor's base, the one `ceiling` opens `N` EV over. It
-    /// follows the sky, not [`AutoExposure::sky_anchor_ev`], so the anchor's stack can be
-    /// switched off (`None`) and the pivot stays the daylight's. Else (no sky, as in a cave, or
-    /// a ground of 0) it is `log2(key 2^compensation_ev)`, the level whose exposure is 1.0. The
+    /// luminance, over a frame whose sunlit ground's irradiance is `ground`
+    /// ([`ground_irradiance`]; `None` with no sky set). With a ground over 0 it is
+    /// `log2(0.5 ground / pi)`, the luminance of a sunlit horizontal face of albedo 0.5. Else
+    /// (no sky, as in a cave, or a ground of 0) it is `log2(key 2^compensation_ev)`, the level whose exposure is 1.0. The
     /// exposure pass computes the same in f32 from `E_sky`.
     pub fn pivot_log2(&self, ground: Option<f32>) -> f64 {
         match ground {
@@ -415,109 +305,12 @@ impl AutoExposure {
         t + (a - t) * decay(dt, self.tau_rod)
     }
 
-    /// The exposure at the adapted level `adapted_log2`, under the ceiling `max`.
+    /// The exposure at the adapted level `adapted_log2`: `key 2^compensation_ev / 2^a`
+    /// clamped to `[min, max(max, min)]`.
     pub fn exposure(&self, adapted_log2: f64) -> f64 {
-        self.exposure_under(adapted_log2, self.max)
-    }
-
-    /// The exposure at the adapted level `adapted_log2` under the ceiling `ceiling` (the
-    /// exposure pass's, which the state's `ceiling` reads back): `key 2^compensation_ev / 2^a`
-    /// clamped to `[min, max(ceiling, min)]`.
-    pub fn exposure_under(&self, adapted_log2: f64, ceiling: f32) -> f64 {
         let e = f64::from(self.key) * f64::from(self.compensation_ev).exp2() / adapted_log2.exp2();
         let lo = f64::from(self.min);
-        e.clamp(lo, f64::from(ceiling).max(lo))
-    }
-
-    /// The ceiling in force over a frame whose sunlit ground's irradiance is `ground`
-    /// ([`ground_irradiance`]; `None` with no sky set): with [`AutoExposure::sky_anchor_ev`]
-    /// `N` and a ground over 0, `2^N key 2^compensation_ev / (0.5 ground / pi)`, the exposure
-    /// that puts a horizontal face of albedo 0.5 under that irradiance at the key, opened `N`
-    /// EV, clamped to `max`: the anchor lowers the ceiling and never lifts it (a dark sky, as
-    /// at night, leaves `max` exactly); else `max`. The exposure pass computes the same in f32
-    /// from `E_sky`.
-    pub fn ceiling(&self, ground: Option<f32>) -> f32 {
-        match (self.sky_anchor_ev, ground) {
-            (Some(n), Some(g)) if g > 0.0 => (n.exp2() * self.key * self.compensation_ev.exp2()
-                / (0.5 * g / std::f32::consts::PI))
-                .min(self.max),
-            _ => self.max,
-        }
-    }
-
-    /// The ceiling's target over a frame whose sunlit ground's irradiance is `ground`, whose
-    /// metered share of sky is `sky` in `[0, 1]` and whose camera's floor sees the share
-    /// `floor` of its hemisphere open (`None`: no record answered, ADR-0081): with the anchor
-    /// in force ([`AutoExposure::ceiling`] `c_a`, a ground over 0) and
-    /// [`AutoExposure::sky_anchor_share`] `F` over 0, `log2 c = mix(log2 c_top, log2 c_a,
-    /// min(s, 1))` with `s` the larger of `sky / F` and, with
-    /// [`AutoExposure::sky_anchor_floor`] `F_floor` over 0 and a floor share, `floor /
-    /// F_floor` ([`AutoExposure::floor_term`]), and `c_top` the release's top
-    /// ([`AutoExposure::release_top`]): the anchored ceiling at a share of `F` and over or a
-    /// floor share of `F_floor` and over, `c_top` with neither (`c_a` is never over `max`);
-    /// else `c_a`.
-    pub fn ceiling_target(&self, ground: Option<f32>, sky: f32, floor: Option<f32>) -> f32 {
-        let a = self.ceiling(ground);
-        let around = self.floor_term(floor);
-        if !self.anchors(ground)
-            || self.sky_anchor_share <= 0.0
-            || sky >= self.sky_anchor_share
-            || around.is_some_and(|s| s >= 1.0)
-            || a >= self.max
-        {
-            return a;
-        }
-        let top = self.release_top(a);
-        if top <= a {
-            return a;
-        }
-        let open = f64::from(top).log2();
-        let view = sky / self.sky_anchor_share;
-        let t = f64::from(around.map_or(view, |s| view.max(s)));
-        let l = open + (f64::from(a).log2() - open) * t;
-        l.exp2() as f32
-    }
-
-    /// The top the anchor releases toward over the anchored ceiling `anchored` (`c_a`):
-    /// `min(max, c_a 2^L)` with [`AutoExposure::sky_anchor_lift`] `L` (under 0 reads 0),
-    /// `max` without it.
-    pub fn release_top(&self, anchored: f32) -> f32 {
-        match self.sky_anchor_lift {
-            Some(l) => (anchored * l.max(0.0).exp2()).min(self.max),
-            None => self.max,
-        }
-    }
-
-    /// The floor's normalised share `floor / F_floor` in `[0, 1]`, as the exposure uniform's
-    /// `sky_around` carries it: `None` with [`AutoExposure::sky_anchor_floor`] 0 or no floor
-    /// share.
-    pub fn floor_term(&self, floor: Option<f32>) -> Option<f32> {
-        if self.sky_anchor_floor <= 0.0 {
-            return None;
-        }
-        floor.map(|f| (f.max(0.0) / self.sky_anchor_floor).min(1.0))
-    }
-
-    /// The anchor sets the ceiling: [`AutoExposure::sky_anchor_ev`] and a ground over 0.
-    fn anchors(&self, ground: Option<f32>) -> bool {
-        self.sky_anchor_ev.is_some() && ground.is_some_and(|g| g > 0.0)
-    }
-
-    /// The ceiling in force after `dt` seconds from `ceiling` toward `target`: under the
-    /// anchor (`ground` as [`AutoExposure::ceiling`] takes it) with a share and a rate over 0,
-    /// a step of at most `rate_ev_s * min(dt, MAX_RATE_DT)` EV in log2 (ADR-0076 rule 5); else,
-    /// or from a ceiling of 0 (none yet), the target.
-    pub fn step_ceiling(&self, ground: Option<f32>, ceiling: f32, target: f32, dt: f64) -> f32 {
-        if !self.anchors(ground)
-            || self.sky_anchor_share <= 0.0
-            || self.rate_ev_s <= 0.0
-            || ceiling <= 0.0
-        {
-            return target;
-        }
-        let r = f64::from(self.rate_ev_s) * dt.max(0.0).min(f64::from(MAX_RATE_DT));
-        let c = f64::from(ceiling).log2();
-        (c + (f64::from(target).log2() - c).clamp(-r, r)).exp2() as f32
+        e.clamp(lo, f64::from(self.max).max(lo))
     }
 }
 
@@ -529,7 +322,7 @@ pub fn ground_irradiance(e_sky_up: [f32; 3], key_horizontal: f32) -> f32 {
     0.2126 * e_sky_up[0] + 0.7152 * e_sky_up[1] + 0.0722 * e_sky_up[2] + key_horizontal
 }
 
-/// `ExState` in `exposure.wgsl`, field for field: 32 bytes.
+/// `ExState` in `exposure.wgsl`, field for field: 28 bytes.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct ExposureState {
@@ -545,9 +338,6 @@ pub struct ExposureState {
     pub frame: u32,
     /// [`STATE_HELD`].
     pub flags: u32,
-    /// The ceiling the last pass clamped `current` under ([`AutoExposure::ceiling`]); in
-    /// manual, the auto model's `max` of the uniform (0 when none was set).
-    pub ceiling: f32,
     /// The last metered share of the view that is sky, under the meter's weights.
     pub sky: f32,
 }
@@ -563,13 +353,13 @@ impl ExposureState {
         }
     }
 
-    /// The state from its 32 bytes, as a blocking read of [`crate::debug::exposure_state`]
+    /// The state from its 28 bytes, as a blocking read of [`crate::debug::exposure_state`]
     /// returns them.
     pub fn from_bytes(bytes: &[u8]) -> Self {
         bytemuck::pod_read_unaligned(&bytes[..size_of::<Self>()])
     }
 
-    /// The state as a [`ExposureReadout`], with no sky floor or highlight read.
+    /// The state as a [`ExposureReadout`].
     pub fn readout(&self) -> ExposureReadout {
         ExposureReadout {
             exposure: self.current,
@@ -577,10 +367,7 @@ impl ExposureState {
             metered_log2: self.metered_log2,
             frame: self.frame,
             held: self.flags & STATE_HELD != 0,
-            ceiling: self.ceiling,
             sky_share: self.sky,
-            sky_floor: None,
-            highlight: None,
         }
     }
 }
@@ -598,17 +385,8 @@ pub struct ExposureReadout {
     pub frame: u32,
     /// The read pass metered nothing and held the levels.
     pub held: bool,
-    /// The ceiling the read pass clamped the exposure under ([`ExposureState::ceiling`]).
-    pub ceiling: f32,
     /// The read pass's metered share of sky ([`ExposureState::sky`]).
     pub sky_share: f32,
-    /// The sky share over the camera's floor the frame last fed the exposure, smoothed
-    /// (`SkyAround`), `None` while absent or off: set by the frame on the CPU, not read
-    /// back.
-    pub sky_floor: Option<f32>,
-    /// The highlight cap the read pass clamped the exposure under
-    /// ([`ExposureHighlight::cap`]), `None` with the cap off.
-    pub highlight: Option<f32>,
 }
 
 /// `ExUniform` in `exposure.wgsl`, field for field.
@@ -632,35 +410,16 @@ pub(crate) struct ExposureUniform {
     pub tau_cone: f32,
     pub tau_rod: f32,
     pub floor_log2: f32,
-    /// `2^sky_anchor_ev` while the frame holds a sky and the model anchors its ceiling, else 0
-    /// (the ceiling is `max`).
-    pub anchor: f32,
     /// [`AutoExposure::rate_ev_s`] (0: no cap) and the longest step it pays for.
     pub rate_ev_s: f32,
     pub max_rate_dt: f32,
-    /// [`AutoExposure::sky_anchor_share`], 0 without the anchor.
-    pub sky_share: f32,
-    /// The floor's share over `F_floor` in `[0, 1]` ([`AutoExposure::floor_term`]), read
-    /// under [`EX_AROUND`] alone.
-    pub sky_around: f32,
-    /// Highlight protection: the tail's share of the view `1 - P / 100` (0: off) and the
-    /// exposed value the tail is held at or under (`highlight.rs`).
-    pub hi_tail: f32,
-    pub hi_white: f32,
-    /// `2^L` under the anchor with [`AutoExposure::sky_anchor_lift`] `L`, 0 without it (the
-    /// release's top is `max`).
-    pub lift: f32,
-    /// `2^-K` with [`AutoExposure::highlight_max_pull_ev`] `K` under highlight protection, 0
-    /// without the bound (`highlight.rs`).
-    pub hi_pull: f32,
     /// [`AutoExposure::strength`]: the meter's pull toward the pivot (1: the meter itself).
     pub ev_strength: f32,
     /// 1 while the frame holds a sky and the strength is not 1 (the pivot is the sunlit
     /// ground's where its irradiance is over 0, [`AutoExposure::pivot_log2`]), else 0: at
-    /// strength 1 the pivot is unread, and the uniform does not depend on the sky without
-    /// the anchor.
+    /// strength 1 the pivot is unread, and the uniform does not depend on the sky.
     pub pivot_sky: f32,
-    pub _pad: [f32; 2],
+    pub _pad: f32,
 }
 
 /// `ExUniform::mode` bit: the exposure is automatic.
@@ -669,9 +428,6 @@ pub(crate) const EX_AUTO: u32 = 1;
 pub(crate) const EX_METER: u32 = 2;
 /// `ExUniform::mode` bit: the adapted level jumps to the meter.
 pub(crate) const EX_RESET: u32 = 4;
-/// `ExUniform::mode` bit: `sky_around` holds the floor's share (ADR-0081); clear, the term is
-/// absent and the view's share alone holds the anchor.
-pub(crate) const EX_AROUND: u32 = 8;
 
 impl ExposureUniform {
     /// The auto fields of `auto`, over a frame that holds a sky when `sky`.
@@ -683,10 +439,6 @@ impl ExposureUniform {
         self.tau_cone = auto.tau_cone;
         self.tau_rod = auto.tau_rod;
         self.floor_log2 = auto.floor_log2().max(-1e30) as f32;
-        self.anchor = match auto.sky_anchor_ev {
-            Some(n) if sky => n.exp2(),
-            _ => 0.0,
-        };
         self.rate_ev_s = auto.rate_ev_s.max(0.0);
         self.max_rate_dt = MAX_RATE_DT;
         self.ev_strength = auto.strength;
@@ -695,31 +447,6 @@ impl ExposureUniform {
         } else {
             0.0
         };
-        self.sky_share = if self.anchor > 0.0 {
-            auto.sky_anchor_share.max(0.0)
-        } else {
-            0.0
-        };
-        self.lift = match auto.sky_anchor_lift {
-            Some(l) if self.anchor > 0.0 => l.max(0.0).exp2(),
-            _ => 0.0,
-        };
-    }
-
-    /// The floor's share `floor` under `auto` ([`AutoExposure::floor_term`]): the
-    /// [`EX_AROUND`] bit and `sky_around` where the term is present, both clear where it is
-    /// absent.
-    pub(crate) fn set_around(&mut self, auto: &AutoExposure, floor: Option<f32>) {
-        match auto.floor_term(floor) {
-            Some(s) => {
-                self.mode |= EX_AROUND;
-                self.sky_around = s;
-            }
-            None => {
-                self.mode &= !EX_AROUND;
-                self.sky_around = 0.0;
-            }
-        }
     }
 }
 
@@ -758,8 +485,6 @@ pub(crate) struct ExposurePass {
     state: wgpu::Buffer,
     /// The copy of the state every frame pass reads through group 0 (`UNIFORM | COPY_DST`).
     state_uniform: wgpu::Buffer,
-    /// The highlight's state ([`ExposureHighlight`], `STORAGE | COPY_SRC`).
-    highlight: wgpu::Buffer,
     ring: Mutex<Ring>,
     /// The pass's bind group, built again only when the tiles buffer is replaced.
     binds: crate::gpu_util::BindCache,
@@ -770,13 +495,7 @@ impl ExposurePass {
         let layout = io_layout(
             device,
             "exposure",
-            &[
-                Io::Uniform,
-                Io::Storage,
-                Io::ReadStorage,
-                Io::ReadStorage,
-                Io::Storage,
-            ],
+            &[Io::Uniform, Io::Storage, Io::ReadStorage, Io::ReadStorage],
         );
         let pipeline = compute_pipeline(
             device,
@@ -805,16 +524,6 @@ impl ExposurePass {
             "exposure state uniform",
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         );
-        let highlight = wgpu::util::DeviceExt::create_buffer_init(
-            device,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("exposure highlight"),
-                contents: bytemuck::bytes_of(&ExposureHighlight::default()),
-                usage: wgpu::BufferUsages::STORAGE
-                    | wgpu::BufferUsages::COPY_SRC
-                    | wgpu::BufferUsages::COPY_DST,
-            },
-        );
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("exposure params"),
             size: size_of::<ExposureUniform>() as u64,
@@ -838,7 +547,6 @@ impl ExposurePass {
             uniform,
             state,
             state_uniform,
-            highlight,
             binds: crate::gpu_util::BindCache::default(),
             ring: Mutex::new(Ring {
                 slots,
@@ -852,22 +560,16 @@ impl ExposurePass {
         &self.state
     }
 
-    /// Writes a new pass's state, its copy the frame passes read and its highlight state.
+    /// Writes a new pass's state and its copy the frame passes read.
     #[cfg(feature = "test-support")]
     pub(crate) fn restore_initial(&self, queue: &wgpu::Queue) {
         let s = ExposureState::initial();
         queue.write_buffer(&self.state, 0, bytemuck::bytes_of(&s));
         queue.write_buffer(&self.state_uniform, 0, bytemuck::bytes_of(&s));
-        let h = ExposureHighlight::default();
-        queue.write_buffer(&self.highlight, 0, bytemuck::bytes_of(&h));
     }
 
     pub(crate) fn state_uniform(&self) -> &wgpu::Buffer {
         &self.state_uniform
-    }
-
-    pub(crate) fn highlight(&self) -> &wgpu::Buffer {
-        &self.highlight
     }
 
     /// Bind groups and texture views the pass created so far.
@@ -878,14 +580,12 @@ impl ExposurePass {
     /// Bytes the state, its uniform copy, the pass's parameters and the ring occupy.
     pub(crate) fn bytes(&self) -> u64 {
         2 * size_of::<ExposureState>() as u64
-            + size_of::<ExposureHighlight>() as u64
             + size_of::<ExposureUniform>() as u64
             + RING as u64 * RING_BYTES
     }
 
     /// Writes the pass's parameters for this frame and records it over `tiles` and `E_sky`
-    /// (`sky_e`, read for the anchored ceiling; its group built again only for other
-    /// buffers), then the state's copies: into the uniform the next frame reads, and into a
+    /// (`sky_e`, read for the pivot; its group built again only for other buffers), then the state's copies: into the uniform the next frame reads, and into a
     /// free ring slot.
     /// Slots copied by an earlier encode are asked to map first: every encode's commands are
     /// submitted before the next encode.
@@ -909,7 +609,6 @@ impl ExposurePass {
                 Res::Buf(&self.state),
                 Res::Buf(tiles),
                 Res::Buf(sky_e),
-                Res::Buf(&self.highlight),
             ],
         );
         {
@@ -935,8 +634,6 @@ impl ExposurePass {
             .find(|s| matches!(s.phase, Phase::Idle))
         {
             encoder.copy_buffer_to_buffer(&self.state, 0, &slot.buffer, 0, bytes);
-            let hi = size_of::<ExposureHighlight>() as u64;
-            encoder.copy_buffer_to_buffer(&self.highlight, 0, &slot.buffer, bytes, hi);
             slot.phase = Phase::Copied(now);
         }
         ring.encodes += 1;
@@ -961,15 +658,12 @@ impl ExposurePass {
                 0 => continue,
                 1 => {
                     let r = {
-                        let n = size_of::<ExposureState>();
+                        let n = size_of::<ExposureState>() as u64;
                         let bytes = slot
                             .buffer
-                            .get_mapped_range(..(n + size_of::<ExposureHighlight>()) as u64)
+                            .get_mapped_range(..n)
                             .expect("exposure readback mapped");
-                        ExposureReadout {
-                            highlight: ExposureHighlight::from_bytes(&bytes[n..]).cap(),
-                            ..ExposureState::from_bytes(&bytes).readout()
-                        }
+                        ExposureState::from_bytes(&bytes).readout()
                     };
                     slot.buffer.unmap();
                     if newest.is_none_or(|n| r.frame.wrapping_sub(n.frame) as i32 > 0) {

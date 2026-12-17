@@ -1165,7 +1165,7 @@ settings, and the revert is one commit. 6d proceeds; the owner's morning word ma
 Read from the Phase 6d section of [logs/0111.md](../logs/0111.md) and the runs' own `log.txt` under
 `live/p6d/A/` (outside the repo), the rig `live/p6d-run.sh`, `git diff --stat 0c7d353b fa3fe4a8
 -- '*.wgsl'`, `run/loading.rs` (the `entity pipelines built` mark) and the start-up notes of
-[Plan 0103](../0103-a-pipeline-cache-for-the-renderer-bytes-the-consumer-keeps.md)'s and
+[Plan 0103](0103-a-pipeline-cache-for-the-renderer-bytes-the-consumer-keeps.md)'s and
 [Plan 0108](0108-the-start-up-readings-a-shorter-pre-roll-and-the-cold-pipelines-split.md)'s
 logs. No run was made for this ruling. The owner's standing answer (Phase 5, question 4) lets
 the picks follow the written rule; the ruling is shown here and question 4 below carries it.

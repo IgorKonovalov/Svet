@@ -1,0 +1,88 @@
+# The castle's material table (Plan 0120, ADR-0065), in the .rig line grammar. One row per
+# palette index the castle writes: castle::ROW_NAMES names them in this order, and
+# castle::row_of maps each index to one (the plinth takes the stone's). A table takes these
+# rows by name after its own rows; the fly-through adds them to its material file's rows
+# where that file has none of the name.
+material castle stone
+  albedo 0.55 0.53 0.5
+material castle trim
+  albedo 0.36 0.35 0.34
+material castle slate
+  albedo 0.2 0.22 0.27
+material castle wood
+  albedo 0.4 0.27 0.15
+material castle iron
+  albedo 0.18 0.18 0.2
+  roughness 0.5
+# The stained glass: six opaque emitting rows (Plan 0120 Phase 4: the composite adds no
+# emission for a translucent voxel, only its reflected light and its transmittance), each
+# glowing in its own hue.
+material castle glass
+  albedo 0.2 0.3 0.85
+  emission 0.35 0.55 1.8
+material castle torch
+  albedo 1.0 0.7 0.3
+  emission 3.0 1.7 0.6
+material castle glass red
+  albedo 0.8 0.12 0.1
+  emission 1.8 0.2 0.15
+material castle glass amber
+  albedo 0.9 0.6 0.15
+  emission 1.8 1.1 0.25
+material castle glass green
+  albedo 0.15 0.65 0.25
+  emission 0.3 1.5 0.45
+material castle glass violet
+  albedo 0.5 0.2 0.8
+  emission 1.0 0.35 1.7
+material castle glass azure
+  albedo 0.2 0.7 0.85
+  emission 0.35 1.3 1.7
+material castle candle
+  albedo 1.0 0.85 0.5
+  emission 2.5 1.6 0.6
+# The apse's mosaic: a gold ground that catches the light, its figures in blue and red.
+material castle gold
+  albedo 0.85 0.65 0.2
+  roughness 0.25
+material castle mosaic blue
+  albedo 0.1 0.2 0.6
+material castle mosaic red
+  albedo 0.6 0.1 0.1
+# The Cosmatesque floor: white marble, green and red porphyry.
+material castle floor white
+  albedo 0.85 0.83 0.78
+material castle floor green
+  albedo 0.15 0.4 0.25
+material castle floor red
+  albedo 0.55 0.15 0.12
+# The crusader fortress (Plan 0120 Phase 6): warm limestone, basalt for the ablaq courses,
+# and the palms.
+material castle limestone
+  albedo 0.7 0.6 0.44
+material castle basalt
+  albedo 0.18 0.17 0.16
+material castle palm bark
+  albedo 0.42 0.32 0.22
+material castle palm frond
+  albedo 0.22 0.42 0.15
+# The creative pass (Plan 0120, owner 2026-12-08): the ashlar's two other tints, the banners'
+# cloth, the wards' earth, the cypresses, the bougainvillea's flowers and the cistern's water.
+material castle limestone pale
+  albedo 0.8 0.74 0.62
+material castle limestone ochre
+  albedo 0.7 0.52 0.32
+material castle cloth red
+  albedo 0.62 0.06 0.07
+material castle cloth white
+  albedo 0.85 0.82 0.75
+material castle earth
+  albedo 0.5 0.38 0.24
+material castle cypress
+  albedo 0.07 0.17 0.08
+material castle bloom
+  albedo 0.78 0.1 0.45
+material castle water
+  albedo 0.1 0.25 0.3
+  flags translucent
+  opacity 0.6

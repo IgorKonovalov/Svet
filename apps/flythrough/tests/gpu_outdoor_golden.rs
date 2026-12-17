@@ -1,8 +1,9 @@
 //! Plan 0032's goldens: the sky of an empty world at noon, sunset and night, the outdoor
 //! hills of seed 1 at noon, sunset and night and in the cave mouth, the forest at sunset, and
 //! (Plan 0095) the forest at 15:00 under ADR-0079's key light, (Plan 0035) the hills at dawn
-//! under the media's defaults, each at the testbed's picks
-//! (both bodies at `daylight::BODY_RADIUS_DEG`, one sky ray, the half lighting tier, the
+//! under the media's defaults, (Plan 0115) the vegetation's floor form from inside the
+//! tunnel, each at the testbed's picks
+//! (both bodies at `daylight::BODY_RADIUS_DEG`, one sky ray, the
 //! outdoor auto exposure, `--trees sparse` at `LEAF_FILL` unless a test names another).
 //! Lavapipe, 320 x 180, blessed with `SVET_BLESS=1`.
 
@@ -18,7 +19,7 @@ use svet_render::{
     Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
     exposure::{AutoExposure, Exposure},
     glam::Vec3,
-    settings::{Lighting, LightingResolution},
+    settings::Lighting,
     wgpu,
 };
 use svet_world::*;
@@ -203,14 +204,25 @@ impl Hills {
 
     /// [`Hills::spanning`] over `source`.
     fn of(source: &ForestSource, spawn: Spawn, lo: [i32; 3], hi: [i32; 3]) -> Option<Self> {
-        let (eye, facing) = source.base().spawn(spawn);
+        Self::over(source, source.base(), spawn, lo, hi)
+    }
+
+    /// [`Hills::spanning`] over any `source` on the hills `base`, whose spawn it takes.
+    fn over(
+        source: &(impl WorldSource + Sync),
+        base: &OutdoorSource,
+        spawn: Spawn,
+        lo: [i32; 3],
+        hi: [i32; 3],
+    ) -> Option<Self> {
+        let (eye, facing) = base.spawn(spawn);
         let c = eye.chunk().0;
         let extent = ChunkExtent::new(
             [0, 1, 2].map(|k| c[k] + lo[k]),
             [0, 1, 2].map(|k| c[k] + hi[k] + 1),
         );
         let world = World::generate(extent, source, &flythrough::outdoor_materials());
-        let pool = flythrough::level_pool_units(&world, false) * svet_render::internals::UNIT_BYTES;
+        let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
         let (device, queue) = software_device(pool)?;
         let cfg = GpuWorldConfig {
             budget_bytes: 256 << 20,
@@ -242,15 +254,13 @@ impl Hills {
         flythrough::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]])
     }
 
-    /// A frame at the picks: the default lighting at the half tier, the outdoor auto
+    /// A frame at the picks: the default lighting, the outdoor auto
     /// exposure with instant adaptation, `lighting` applied over it, the sky of `clock`.
     fn frame(&mut self, clock: Clock, lighting: impl Fn(Lighting) -> Lighting) -> Frame {
         let mut frame = Frame::new(&self.device, &self.queue, WIDTH, HEIGHT);
-        frame.set_resolution(LightingResolution::Half);
         frame.set_lighting(lighting(Lighting {
             exposure: Exposure::Auto(AutoExposure {
                 min: flythrough::cli::OUTDOOR_MIN,
-                max: flythrough::cli::OUTDOOR_MAX,
                 ..AutoExposure::instant()
             }),
             ..flythrough::default_lighting()
@@ -279,14 +289,13 @@ impl Hills {
             &self.queue,
             svet_render::debug::exposure_state(&frame),
             0,
-            32,
+            28,
         );
         let st = svet_render::exposure::ExposureState::from_bytes(&st);
         println!(
-            "reading: at {:.0} min metered {:+.3}, ceiling {:+.3} EV, eye {:+.3} EV",
+            "reading: at {:.0} min metered {:+.3}, eye {:+.3} EV",
             clock.minutes,
             st.metered_log2,
-            st.ceiling.log2(),
             st.current.log2()
         );
         svet_render::debug::read_rgba8(&self.device, &self.queue, frame.target())
@@ -614,4 +623,33 @@ mod reading {
         let mut forest = Hills::new(Spawn::Forest, TreeDensity::Forest, 6).expect("the adapter");
         read(&mut forest, "outdoor_forest_sunset.png", at([17, 45]));
     }
+}
+
+/// Plan 0115 Phase 5: `vegetation_floor.png`, the floor form of the vegetation at the owner's
+/// picks (Phase 4): the `inside` spawn facing out of the tunnel at 15:00, the vines (drift 2)
+/// hanging along the mouth's walls and the grown woods' first layers at forest density outside,
+/// their clumps (roughness 0) and patches among the shrubs, over the chunks 4 back to the
+/// spawn's in x, 1 to each side and 1 up and down; under the defaults with the headlamp off,
+/// no bake, 16 frames, matches the bless with an SSIM of at least 0.98.
+#[test]
+fn vegetation_floor_golden() {
+    use flythrough::outdoor::vines::vined;
+    use flythrough::trees::Woods;
+    let hills = OutdoorSource::new(1);
+    let woods = ForestSource::woods(hills, TreeDensity::Forest, Woods::First, 4, Vec::new());
+    let source = vined(woods, 1);
+    let Some(mut h) = Hills::over(&source, &hills, Spawn::Inside, [-4, -1, -1], [0, 1, 1]) else {
+        return;
+    };
+    let camera = h.camera();
+    let mut frame = h.frame(at([15, 0]), |l| Lighting {
+        penumbra: flythrough::DEFAULT_PENUMBRA,
+        lamp: false,
+        ..l
+    });
+    for _ in 0..16 {
+        frame.render_once(&h.gpu, &camera, &LightSettings::default());
+    }
+    let img = svet_render::debug::read_rgba8(&h.device, &h.queue, frame.target());
+    support::assert_golden_ssim("vegetation_floor.png", &img, 0.98);
 }

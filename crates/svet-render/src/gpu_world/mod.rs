@@ -23,7 +23,7 @@
 //! unit 1          the header (HEADER_* words): the brick's palette of up to 16 u16 ids,
 //!                 ascending, entry j in half j % 2 of word j / 2; the two translucent words
 //!                 (bit bx + 4 by + 16 bz set when 2^3 block (bx, by, bz) holds a TRANSLUCENT
-//!                 voxel); the band prefix and the band slot
+//!                 voxel); words 10 to 15 held at 0
 //! units 2..       the payload: 0, 1, 2 or 4 bit planes in the mask's bit layout, plane k's
 //!                 bits forming bit k of a voxel's palette index; or, for a brick of more than
 //!                 16 materials (class Wide), 16 units of u16 ids, voxel i in half i % 2 of
@@ -62,21 +62,6 @@
 //! table entry carries `LOD_BIT`. A chunk that changes tier gets a new record: its old one and
 //! its slots are freed in the same sync.
 //!
-//! A mirror with the field surface on ([`GpuWorld::with_field_surface`],
-//! [`GpuWorld::set_field_surface`], ADR-0041) gives every band brick of a full chunk (a brick
-//! holding a voxel whose 27-count is neither 0 nor 27, [`crate::field::band_mask`]) a *band
-//! slot*: one unit of its band mask (the opaque mask's layout), then `ceil(n / 64)` units of
-//! its `n` band voxels' `u8` counts in band-index order (the band voxels before it in voxel
-//! order), in a bin of exactly its size ([`SLOT_BINS`], [`band_bin_of`]). The brick's header
-//! names it ([`HEADER_BAND_WORD`]) and holds its band prefix ([`HEADER_BAND_PREFIX_WORD`],
-//! [`pack_prefix`] of its band mask); a uniform band brick gets a slot of class
-//! [`CLASS_UNIFORM`] for that header, laid out as class 1. The CPU writes the mask and zeroed
-//! counts and lists the slot for the field pass, which fills the counts on the GPU
-//! ([`GpuWorld::update_field`], `field.wgsl`). A brick's band depends on the bricks around it,
-//! across chunk faces: its upload takes it from the world, and each sync then places again the
-//! band slots of the bricks of other chunks its writes reach (`fix_band`), the one way an
-//! upload couples chunks. Band slots count in the live units, the pressure and `mirror_bytes`.
-//!
 //! Every `Full` brick of a full chunk that `sync` writes, and each of its neighbours in the
 //! chunk, is scanned (when its voxels hold a material with non-zero emission) for its
 //! *exposed* emissive voxels: an opaque voxel of such a material with at least one of its six
@@ -102,12 +87,11 @@ use svet_world::{
     layout::brick_slot, lod::ChunkMips, lod::MIP_LEVELS,
 };
 
-use crate::field::FieldBindings;
-
 mod alloc;
 mod budget;
 mod columns;
 mod emitters;
+pub(crate) mod far;
 mod feed;
 mod fit;
 mod format;
@@ -116,13 +100,20 @@ mod lights;
 pub(crate) mod readings;
 mod slot;
 mod stage;
+pub(crate) mod sun_term;
 mod window;
 
 pub use self::alloc::*;
 pub use self::budget::MirrorBudget;
+#[cfg(test)]
+pub(crate) use self::columns::COLUMN_MIPS;
 use self::columns::ColumnMap;
 pub use self::columns::{COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE};
 pub(crate) use self::columns::{column_is_final, column_unfinal_at};
+pub use self::far::CLIP_UNIFORM_BIT;
+pub(crate) use self::far::ClipMeshPrep;
+pub use self::far::FarStats;
+pub(crate) use self::far::{DrawChunk, FarState, MeshPool};
 pub use self::format::*;
 pub(crate) use self::image::DEFAULT_IMAGE_CAP_BYTES;
 pub(crate) use self::image::HeldImage;
@@ -136,11 +127,11 @@ pub(crate) use self::window::*;
 /// Where a sync reads its clock ([`SyncClock`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SyncPoint {
-    /// Once, at the sync's start.
+    /// At the sync's start, and where its far field part starts.
     Start,
     /// After selection sized a pending chunk (one without a kept size).
     Sized,
-    /// After a chunk's record was written.
+    /// After a chunk's record was written, or a far field clip chunk's mesh.
     Uploaded,
 }
 
@@ -211,12 +202,11 @@ impl std::error::Error for GpuWorldError {}
 /// microseconds, read on the wall clock: every moment between the sync's start and its return
 /// is in exactly one of `select_us`, `size_us`, `pack_us`, `light_us`, `copy_us` and
 /// `alloc_us`, so they sum to the sync's wall. `select_us`: the window's moves, the feed's pull
-/// and the walk of the pending set; `size_us`: `need`, a chunk's solid masks, bands and slot
-/// sizes, at selection and again as the upload's backstop; `pack_us`: the band repair's pass
-/// over the bricks around this sync's writes (no time without the field's band slots);
+/// and the walk of the pending set; `size_us`: `need`, a chunk's solid masks and slot sizes,
+/// at selection and again as the upload's backstop; `pack_us`: a stage no sync laps, 0;
 /// `light_us`: `light_place_us` plus `light_note_us`; `copy_us`: the records' and table's runs
 /// and the staging-belt copies; `alloc_us`: the upload's brick loop (each brick's slot words
-/// packed, its slot and band slot allocated and staged, the emitter rescan set filled), the
+/// packed, its slot allocated and staged, the emitter rescan set filled), the
 /// chunk locks, the allocator's fit and frees, and each record's entries and table entry.
 /// The clock is read per pass, chunk or record, never per brick (`clock_reads`).
 /// `lock_us` is the part of `select_us` and `alloc_us` spent acquiring chunk locks, the one
@@ -233,9 +223,9 @@ pub struct SyncStats {
     pub removals_lost: u64,
     /// Chunks of the window's entering slabs looked up in the world.
     pub entering_looked_up: u64,
-    /// Sizing chunks' solid masks, bands and slots, in microseconds.
+    /// Sizing chunks' solid masks and slots, in microseconds.
     pub size_us: u64,
-    /// The band repair's pass, in microseconds.
+    /// A stage no sync laps: 0.
     pub pack_us: u64,
     /// The light-sample work, `light_place_us` plus `light_note_us`, in microseconds.
     pub light_us: u64,
@@ -261,7 +251,7 @@ pub struct SyncStats {
     /// Reads of the stage clock in this sync.
     pub clock_reads: u64,
     /// Slots whose words this sync packed from a brick on the render thread: a `Full` brick's
-    /// slot, a uniform band brick's, and a `Full` brick's slot re-packed for a moved band.
+    /// slot.
     pub packed_bricks: u64,
     /// `Full` bricks scanned for exposed emissive voxels, and light samples written.
     pub light_bricks: u64,
@@ -334,15 +324,13 @@ pub struct SyncStats {
     /// Column-map tiles written ([`GpuWorld::column_map`]).
     pub column_tiles: u64,
     /// New full records written from a stream worker's slot image ([`Packing::Workers`]),
-    /// and the images dropped at their upload instead: the chunk edited since, the image
-    /// packed under other material flags, the field surface on.
+    /// and the images dropped at their upload instead: the chunk edited since, or the image
+    /// packed under other material flags.
     pub images_used: u64,
     /// Images dropped at their upload because the chunk was edited since.
     pub images_edited: u64,
     /// Images dropped at their upload because they were packed under other material flags.
     pub images_other_flags: u64,
-    /// Images dropped at their upload because the field surface is on.
-    pub images_field: u64,
 }
 
 /// Which chunks the mirror holds.
@@ -392,6 +380,15 @@ pub struct GpuWorldConfig {
     /// Change feed entries one sync pulls at most, and the chunks each sliced pass visits
     /// (`feed.rs`); a sync with neither budget reads the feed to its end.
     pub pull_max: usize,
+    /// The far field's level windows' radius in clip chunks (ADR-0028): each level's window
+    /// is `2 clip_window + 1` clip chunks on an edge, its table entries past the near
+    /// window's; 0 for no far field.
+    pub clip_window: i32,
+    /// Chunk records reserved for the far field's `Cells` clip chunks, past the near ones.
+    pub clip_records: u32,
+    /// Quads reserved for the far field's meshes (8 bytes each, ADR-0013): the pool the raster
+    /// pass draws from, created once at this size.
+    pub clip_quads: u32,
 }
 
 /// The defaults [`GpuWorldConfig::new`] gives, by name.
@@ -427,6 +424,9 @@ impl GpuWorldConfig {
             light_radius: DEFAULT_LIGHT_RADIUS,
             light_sync_samples: DEFAULT_LIGHT_SYNC_SAMPLES,
             pull_max: Self::DEFAULT_PULL_MAX,
+            clip_window: 0,
+            clip_records: 0,
+            clip_quads: 0,
         }
     }
 }
@@ -435,8 +435,8 @@ impl GpuWorldConfig {
 pub struct GpuWorld {
     pub(crate) device: wgpu::Device,
     cfg: GpuWorldConfig,
-    /// The queue the mirror was built with (ADR-0105): the field pass's uniform and work
-    /// list, the material rewrite and the column flush write through it.
+    /// The queue the mirror was built with (ADR-0105): the material rewrite and the column
+    /// flush write through it.
     pub(crate) queue: wgpu::Queue,
     /// The voxel edge in metres of the world the last `sync` read ([`GpuWorld::voxel_size`]).
     voxel_size: f32,
@@ -448,10 +448,22 @@ pub struct GpuWorld {
     up: Uploader,
     mats: MaterialFlags,
     lights: LightMirror,
-    field: FieldState,
     columns: ColumnMap,
     images: Images,
     feed: feed::FeedReader,
+    /// The far field set by [`GpuWorld::set_far`].
+    far: Option<FarState>,
+    /// The stream workers' clip chunk meshes taken while no far state exists (before
+    /// [`GpuWorld::set_far`], or after it dropped the far field), handed to the next one.
+    clip_meshes: far::ClipMeshes,
+    /// The clip levels' column tiles ([`GpuWorld::level_columns`]).
+    level_columns: wgpu::Texture,
+    /// The clip levels' prefiltered store and its two mips over level 3
+    /// ([`GpuWorld::level_store`]).
+    level_store: [wgpu::Texture; 2],
+    /// The sun term's stale set (ADR-0112): the column flush and the far field's placement
+    /// record their writes, the frame's sun term pass takes its due tiles.
+    sun: std::sync::Mutex<sun_term::SunTerms>,
 }
 
 impl Default for GpuWorldConfig {
@@ -488,8 +500,16 @@ impl GpuWorld {
             .iter()
             .map(|&v| v.max(1) as usize)
             .product::<usize>();
-        let layout = ShardLayout::from_limits(&device.limits(), cfg.max_shard_units)
-            .with_budget(cfg.budget_bytes, cfg.record_chunks.unwrap_or(n as u64));
+        let layout = ShardLayout::from_limits(&device.limits(), cfg.max_shard_units).with_budget(
+            cfg.budget_bytes,
+            cfg.record_chunks.unwrap_or(n as u64) + u64::from(cfg.clip_records),
+        );
+        let (cfg_clip_window, cfg_clip_edge) = (cfg.clip_window, far::clip_edge(&cfg));
+        let clip_entries = if cfg.clip_window > 0 {
+            3 * (far::clip_edge(&cfg) as usize).pow(3)
+        } else {
+            0
+        };
         let storage = wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::COPY_DST
             | wgpu::BufferUsages::COPY_SRC;
@@ -499,7 +519,7 @@ impl GpuWorld {
             device,
             &wgpu::util::BufferInitDescriptor {
                 label: Some("chunk_table"),
-                contents: &vec![0xFF; n * 4],
+                contents: &vec![0xFF; (n + clip_entries) * 4],
                 usage: storage,
             },
         );
@@ -516,114 +536,22 @@ impl GpuWorld {
             recs: Records::new(layout.reserved_records),
             up: Uploader::new(device, layout, table),
             mats: MaterialFlags::new(),
-            field: FieldState::default(),
             columns: ColumnMap::new(device, window_size),
             images: Images::default(),
             feed: Default::default(),
+            far: None,
+            clip_meshes: Default::default(),
+            level_columns: columns::level_texture(device, 0),
+            level_store: columns::level_store_textures(device, 0),
+            sun: std::sync::Mutex::new(sun_term::SunTerms::new(
+                [window_size[0].max(1), window_size[1].max(1)],
+                if cfg_clip_window > 0 {
+                    cfg_clip_edge
+                } else {
+                    0
+                },
+            )),
         }
-    }
-
-    /// Turns the field surface's band slots on or off (ADR-0041): on, every band brick of a
-    /// full chunk carries a band slot, which the field pass ([`GpuWorld::update_field`])
-    /// fills. Every chunk mirrored full is dropped and queued again, so
-    /// the next syncs write it whole in the new layout.
-    pub fn set_field_surface(&mut self, on: bool) {
-        if on == self.field.band.is_some() {
-            return;
-        }
-        let full: Vec<ChunkCoord> = self
-            .recs
-            .mirrored
-            .iter()
-            .filter(|(_, m)| !m.lod)
-            .map(|(&c, _)| c)
-            .collect();
-        for &c in &full {
-            self.drop_record(c);
-        }
-        self.field.chunks.clear();
-        self.field.bricks.clear();
-        self.field.shells.clear();
-        // The band's slots are part of a chunk's size.
-        self.window.sizes.clear();
-        self.field.band = on.then(|| Band {
-            pass: crate::field::FieldPass::new(&self.device),
-            slots: HashMap::new(),
-            items: HashMap::new(),
-            fresh: HashMap::new(),
-            retry: HashSet::new(),
-        });
-        for c in full {
-            self.enqueue(c);
-        }
-    }
-
-    /// Whether band bricks carry band slots.
-    pub fn field_surface(&self) -> bool {
-        self.field.band.is_some()
-    }
-
-    /// Whether the table the mirror holds has a crisp row that is not translucent
-    /// ([`svet_world::MaterialTable::is_crisp`]): one the field surface draws as cubes. False
-    /// before the first sync writes the rows.
-    pub(crate) fn crisp_rows(&self) -> bool {
-        self.mats.crisp
-    }
-
-    /// Band slots held, one per band brick of the chunks mirrored full; 0 without the field.
-    pub fn band_bricks(&self) -> u64 {
-        self.field.band.as_ref().map_or(0, |b| {
-            b.slots
-                .values()
-                .map(|s| s.iter().filter(|&&u| u != ABSENT).count() as u64)
-                .sum()
-        })
-    }
-
-    /// Bytes of the band slots held (each slot's whole bin) and of the slots of uniform band
-    /// bricks ([`CLASS_UNIFORM`]); 0 without the field.
-    pub fn band_bytes(&self) -> u64 {
-        let Some(b) = &self.field.band else {
-            return 0;
-        };
-        let mut n = 0u64;
-        for (c, slots) in &b.slots {
-            let rec = self.recs.mirrored.get(c).map(|m| m.record);
-            for (i, &u) in slots.iter().enumerate() {
-                if u == ABSENT {
-                    continue;
-                }
-                n += u64::from(
-                    SLOT_BINS[crate::debug::bin_of_unit(self, u).expect("a live band slot")],
-                );
-                let e = rec.map_or(0, |r| {
-                    self.recs.entries[r as usize * RECORD_WORDS + ENTRY_WORD + i]
-                });
-                if e & FULL_BIT != 0 && e >> CLASS_SHIFT & CLASS_MASK == CLASS_UNIFORM {
-                    n += u64::from(
-                        SLOT_BINS[crate::debug::bin_of_unit(self, e & UNIT_MASK).expect("live")],
-                    );
-                }
-            }
-        }
-        n * UNIT_BYTES
-    }
-
-    /// Band slots waiting for the field pass at the next `update_field`.
-    pub(crate) fn field_items(&self) -> usize {
-        self.field.band.as_ref().map_or(0, |b| b.items.len())
-    }
-
-    /// A mirror under `cfg` with the field surface's band slots on
-    /// ([`GpuWorld::set_field_surface`]).
-    pub fn with_field_surface(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        cfg: GpuWorldConfig,
-    ) -> Self {
-        let mut m = Self::with_config(device, queue, cfg);
-        m.set_field_surface(true);
-        m
     }
 
     /// Rewrites the material rows from `table`, a table of the same rows as the world's at the
@@ -724,6 +652,34 @@ impl GpuWorld {
         self.columns.texture()
     }
 
+    /// The clip levels' column tiles (Plan 0033 Phase 6): an `r32sint` array texture, level
+    /// `k`'s tiles in layer `k - 1` addressed as the level's table is, each texel the highest
+    /// opaque level cell's top over two level cells an edge, with [`COLUMN_MIPS`] mips of
+    /// maxima. One texel a layer until [`GpuWorld::set_far`] sets the far field.
+    pub(crate) fn level_columns(&self) -> &wgpu::Texture {
+        &self.level_columns
+    }
+
+    /// The prefiltered store (ADR-0112; `sun_term.wgsl` documents the bits, 0 not computed):
+    /// the near map's (`rgba32uint`, the column map's mip 0's size and addressing), the clip
+    /// levels' (three layers, level `k`'s in layer `k - 1`, of [`GpuWorld::level_columns`]'
+    /// mip 0's size and addressing) and the two mips over level 3 (a texture of
+    /// two mips, half the levels' size).
+    pub(crate) fn sun_store(&self) -> [&wgpu::Texture; 3] {
+        [
+            self.columns.store(),
+            &self.level_store[0],
+            &self.level_store[1],
+        ]
+    }
+
+    /// The sun term's stale set, locked.
+    pub(crate) fn sun_terms(&self) -> std::sync::MutexGuard<'_, sun_term::SunTerms> {
+        self.sun
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// The lowest top the column map holds, once synced, over chunk column `(cx, cy)`'s
     /// footprint: [`COLUMN_NONE`] where a cell of it holds no opaque voxel among the resident
     /// chunks of the window.
@@ -762,17 +718,17 @@ impl GpuWorld {
         self.pool.next_page * PAGE_UNITS
     }
 
-    /// Slots currently holding a `Full` brick or a band, over every bin.
+    /// Slots currently holding a `Full` brick, over every bin.
     pub fn live_bricks(&self) -> u32 {
         self.pool.bins.iter().map(|b| b.live).sum()
     }
 
-    /// Units of the slots currently holding a `Full` brick or a band: each slot's whole bin.
+    /// Units of the slots currently holding a `Full` brick: each slot's whole bin.
     pub fn live_units(&self) -> u64 {
         self.pool
             .bins
             .iter()
-            .zip(SLOT_BINS)
+            .zip(BINS)
             .map(|(b, n)| u64::from(b.live) * u64::from(n))
             .sum()
     }
@@ -785,7 +741,7 @@ impl GpuWorld {
             .bins
             .iter()
             .enumerate()
-            .map(|(k, b)| b.available(k) * u64::from(SLOT_BINS[k]))
+            .map(|(k, b)| b.available(k) * u64::from(BINS[k]))
             .sum()
     }
 
@@ -803,7 +759,7 @@ impl GpuWorld {
     /// Each bin's slot size, live and spare slots, and pages.
     pub fn bin_stats(&self) -> [BinStats; BIN_COUNT] {
         std::array::from_fn(|k| BinStats {
-            units: SLOT_BINS[k],
+            units: BINS[k],
             live: self.pool.bins[k].live,
             spare: self.pool.bins[k].available(k),
             pages: self
@@ -813,30 +769,6 @@ impl GpuWorld {
                 .filter(|b| **b == Some(k as u8))
                 .count() as u32,
         })
-    }
-
-    /// Pages ever handed out from the reservation, free ones included: the pool's high-water
-    /// mark in pages.
-    pub fn pages_issued(&self) -> u32 {
-        self.pool.next_page
-    }
-
-    /// Pages handed out whose live slots fell to zero, ascending: free for any bin.
-    pub fn free_pages(&self) -> Vec<u32> {
-        self.pool.free_pages.iter().copied().collect()
-    }
-
-    /// The staging belt's chunks, active, closed, in flight and free, each
-    /// [`BELT_CHUNK_BYTES`] (or one run's size, past it): host memory held mapped for the
-    /// mirror's uploads.
-    pub fn belt_chunks(&self) -> usize {
-        self.up.belt.chunks.len()
-    }
-
-    /// Times a sync left the belt holding more than [`BELT_KEEP_CHUNKS`] chunks and replaced
-    /// it.
-    pub fn belt_trims(&self) -> u64 {
-        self.up.belt.trims
     }
 
     /// Whether `coord` is mirrored from its mips.
@@ -930,48 +862,6 @@ impl GpuWorld {
         unit_term.max(record_term) as f32
     }
 
-    /// Records into `encoder` the field pass over the band slots `sync` placed since the last
-    /// call (`GpuWorld::field_items`), and empties that list. Returns the slots filled; 0
-    /// records nothing, and so does a mirror without the field. The pass reads the pool,
-    /// records, table and material rows as earlier submissions and the `sync` copies recorded
-    /// ahead of it in `encoder` leave them.
-    pub fn update_field(&mut self, encoder: &mut wgpu::CommandEncoder) -> usize {
-        self.update_field_timed(encoder, None)
-    }
-
-    /// [`GpuWorld::update_field`], writing the pass's start and end timestamps when
-    /// `timestamps` is given and the work list is not empty.
-    pub fn update_field_timed(
-        &mut self,
-        encoder: &mut wgpu::CommandEncoder,
-        timestamps: Option<wgpu::ComputePassTimestampWrites<'_>>,
-    ) -> usize {
-        let n = self.field_items();
-        let e = ChunkExtent::new(
-            self.window.min,
-            [0, 1, 2].map(|k| self.window.min[k] + self.window.size[k]),
-        );
-        let b = FieldBindings {
-            shards: [0, 1, 2, 3].map(|k| &self.up.shards[k]),
-            records: &self.up.records,
-            table: &self.up.table,
-            materials: &self.up.materials,
-            window: (e.min.0, e.size()),
-            units_per_shard: self.pool.layout.units_per_shard,
-        };
-        if let Some(band) = &mut self.field.band {
-            let mut items: Vec<crate::field::FieldItem> = band
-                .items
-                .drain()
-                .map(|(unit, origin)| crate::field::FieldItem { unit, origin })
-                .collect();
-            items.sort_unstable_by_key(|it| it.unit);
-            band.pass
-                .encode(&self.device, &self.queue, encoder, &b, &items, timestamps);
-        }
-        n
-    }
-
     /// Replaces the sync's time budget ([`GpuWorldConfig::sync_budget_time`]), from the next
     /// sync on; `None` for none. A caller that steps a large first upload over several syncs
     /// sets one, and restores its own after.
@@ -1003,7 +893,7 @@ impl GpuWorld {
     ///
     /// Every write is a staging-belt copy recorded into `encoder` (ADR-0022), which the
     /// caller submits before anything reads the mirror: the frame's own encoder ahead of the
-    /// field pass and the march, or one of its own outside a frame. A sync whose encoder is
+    /// march, or one of its own outside a frame. A sync whose encoder is
     /// never submitted keeps its belt chunks.
     pub fn sync(
         &mut self,
@@ -1077,14 +967,15 @@ impl GpuWorld {
         }
         let mut short = short;
         self.lap(Stage::Alloc);
-        let mut result = {
+        let result = {
             profiling::scope!("mirror sync: allocate slots");
-            self.upload(world, &mut short, enc, &mut st)
+            self.upload(&mut short, enc, &mut st)
         };
         if result.is_ok() {
-            self.lap(Stage::Pack);
-            profiling::scope!("mirror sync: pack bands");
-            result = self.fix_band(world, enc, &mut st);
+            // The far field after the near window's chunks (Plan 0033 brief 4a), in the same
+            // stages: its records and slots are the near's, its quads its own pool's.
+            self.lap(Stage::Alloc);
+            self.sync_far(world, enc, &mut st);
         }
         if result.is_ok()
             && st.chunks == 0
@@ -1115,9 +1006,13 @@ impl GpuWorld {
         }
         self.flush_records(enc, &mut st);
         self.flush_table(enc, &mut st);
-        st.column_tiles = self
-            .columns
-            .flush(&self.queue, self.window.min, self.window.size) as u64;
+        let sun = self
+            .sun
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        st.column_tiles =
+            self.columns
+                .flush(&self.queue, self.window.min, self.window.size, sun) as u64;
 
         st.pending_chunks = self.window.pending.len() as u64;
         st.light_free_ranges = self.lights.ranges.free_count() as u64;

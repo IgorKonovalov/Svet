@@ -10,14 +10,14 @@
 //   2  texture_2d<f32>   layer_in        the hit pass's rgba16float translucent solid's
 //                                        reflected light before exposure in rgb (ADR-0047), or
 //                                        in the steps view its walk counters, in the cracks
-//                                        view the field walk's leak
+//                                        view the walk's leak (0: the voxel walk leaks none)
 //   3  texture_2d<f32>   irradiance_in   the irradiance at each hit, rgb: the filter's
-//                                        output, or with the filter off the temporal pass's
-//                                        accumulated emissive part
+//                                        output (a -1 where the texel passed around it), or
+//                                        with the filter off the temporal pass's accumulated
+//                                        emissive part
 //   4  storage texture   target_tex      rgba8unorm output
-//   5  texture_2d<f32>   light_pos_in    the lighting grid's hit positions (the hit buffer at
-//                                        full resolution)
-//   6  texture_2d<u32>   light_info_in   the lighting grid's hit records
+//   5  texture_2d<f32>   light_pos_in    the hit positions the light was shaded at (the hit buffer)
+//   6  texture_2d<u32>   light_info_in   their hit records
 //   7  texture_2d<f32>   indirect_in     the probe gather's indirect irradiance on the
 //                                        lighting grid, rgb; read with Params.lighting bit 12
 //   8  storage, rw       meter_tiles     the exposure meter (exposure.rs): per workgroup, at
@@ -25,14 +25,13 @@
 //                                        sum over its pixels of `clamp(log2(max(Y, 2^-16)),
 //                                        -16, 16)` of the shaded radiance before exposure and
 //                                        the tone map, their count, the count of those
-//                                        that are sky (a miss), and the largest
-//                                        `clamp(log2(max(max(r, g, b), 2^-16)), -16, 16)`
-//                                        over its hits (-16 with none);
-//                                        written in the shaded view only
+//                                        that are sky (a miss), and 0; written in the
+//                                        shaded view only
 //   9  texture_2d<u32>   transmit_in     the hit pass's r32uint transmittance per channel,
 //                                        rgb9e5 (`t9e5_unpack`)
 //  10  texture_2d<f32>   direct_acc_in   the temporal pass's accumulated direct part (rgb),
-//                                        read with the filter off
+//                                        read with the filter off and where a texel passed
+//                                        around it (as are 11 to 13)
 //  11  texture_2d<f32>   vis_in          this frame's visibility samples (1 in a where the sky
 //                                        ray was cast), read with the filter off
 //  12  texture_2d<f32>   pair_in         the visibility pair the temporal pass wrote this frame,
@@ -59,7 +58,7 @@
 // `steps` the counters over 255; `albedo` the hit's albedo through the solid's `T`, its
 // reflected share at unit light added; in the shaded and albedo views a world hit's albedo
 // takes the colour layers (`hit_albedo`);
-// `cracks` the field walk's leaks over the shaded image without its layers (`crack_color`).
+// `cracks` the walk's leaks over the shaded image without its layers (`crack_color`).
 // In the shaded and albedo views a marked entity's pixels mix toward its mark's colour by
 // its tint, and its outline replaces a pixel with the colour (`mark_at`).
 
@@ -114,88 +113,20 @@ var<workgroup> meter_sum: array<vec4<f32>, 64>;
 // The irradiance at lighting texel `q`: the filter's rgb, or with the filter off the temporal
 // pass's accumulation, its emissive rgb plus the accumulated direct rgb plus the pair's sky
 // term where the ray was cast (`sky_pair_term`); with the indirect flag, the gathered indirect
-// rgb added.
+// rgb added. A texel that passed around the filter (its variance -1, atrous.wgsl) holds the
+// accumulation as it is and takes the same sum as with the filter off.
 fn irradiance_at(q: vec2<i32>) -> vec3<f32> {
     let v = textureLoad(irradiance_in, q, 0);
     var e = v.xyz;
-    if ((params.lighting & LIGHTING_FILTER_OFF) != 0u) {
+    if ((params.lighting & LIGHTING_FILTER_OFF) != 0u || v.w < 0.0) {
         e += textureLoad(direct_acc_in, q, 0).xyz;
         let rec = unpack_hit(textureLoad(light_pos_in, q, 0), textureLoad(light_info_in, q, 0));
-        e += sky_pair_term(sky_e, textureLoad(pair_in, q, 0).x, textureLoad(vis_in, q, 0).a, rec.n);
+        e += sky_pair_term(sky_e, textureLoad(pair_in, q, 0).x, textureLoad(vis_in, q, 0).a, rec.n) * light_ramp_far(rec);
     }
     if ((params.lighting & LIGHTING_INDIRECT) != 0u) {
         e += textureLoad(indirect_in, q, 0).xyz * exposure_now();
     }
     return e;
-}
-
-// The irradiance at full-resolution pixel `px` (hit `rec`): the lighting grid's own texel at
-// full resolution; at half resolution the four lighting pixels around it, bilinear weights
-// times `max(n.n', 0)^32 exp(-plane distance)` against the full-resolution hit, or the
-// nearest hit tap when every weight vanishes. The normals are `filter_normal`'s (the shading
-// normal, or with Params.lighting bit 15 a cube face's face normal); the plane distance is
-// along the shading normal.
-fn lit_at(px: vec2<i32>, rec: HitRecord) -> vec3<f32> {
-    if (params.light_scale == 1u) {
-        return irradiance_at(px);
-    }
-    let o = vec2<f32>(unpack_offset(params.light_offset));
-    let c = (vec2<f32>(px) - o) / f32(params.light_scale);
-    let base = vec2<i32>(floor(c));
-    let f = c - floor(c);
-    var sum = vec3<f32>(0.0);
-    var w_sum = 0.0;
-    var nearest = vec3<f32>(0.0);
-    var nearest_w = -1.0;
-    let origin = params.views[view_of(vec2<u32>(px))].origin;
-    let n = filter_normal(rec, origin);
-    for (var i = 0; i < 4; i++) {
-        let d = vec2<i32>(i & 1, i >> 1);
-        let tap = base + d;
-        if (!on_light_grid(tap)) {
-            continue;
-        }
-        let other = unpack_hit(textureLoad(light_pos_in, tap, 0), textureLoad(light_info_in, tap, 0));
-        if (!other.found) {
-            continue;
-        }
-        let bil = select(1.0 - f.x, f.x, d.x == 1) * select(1.0 - f.y, f.y, d.y == 1);
-        var cosn = max(dot(n, filter_normal(other, origin)), 0.0);
-        cosn *= cosn;
-        cosn *= cosn;
-        cosn *= cosn;
-        cosn *= cosn;
-        cosn *= cosn;
-        let w = bil * cosn * exp(-abs(dot(rec.n, other.p - rec.p)));
-        let e = irradiance_at(tap);
-        sum += w * e;
-        w_sum += w;
-        if (bil > nearest_w) {
-            nearest_w = bil;
-            nearest = e;
-        }
-    }
-    if (w_sum > 1e-6) {
-        return sum / w_sum;
-    }
-    return nearest;
-}
-
-// Bindings, group 3 of `downsample`, which fills the lighting grid's hit buffer at half
-// resolution from the full one: lighting pixel `lp` takes full pixel `full_px(lp)`.
-@group(3) @binding(0) var down_pos_in: texture_2d<f32>;
-@group(3) @binding(1) var down_info_in: texture_2d<u32>;
-@group(3) @binding(2) var down_pos_out: texture_storage_2d<rgba32float, write>;
-@group(3) @binding(3) var down_info_out: texture_storage_2d<rgba16uint, write>;
-
-@compute @workgroup_size(8, 8, 1)
-fn downsample(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= params.light_size.x || gid.y >= params.light_size.y) {
-        return;
-    }
-    let src = vec2<i32>(min(full_px(gid.xy), params.size - vec2<u32>(1u)));
-    textureStore(down_pos_out, vec2<i32>(gid.xy), textureLoad(down_pos_in, src, 0));
-    textureStore(down_info_out, vec2<i32>(gid.xy), textureLoad(down_info_in, src, 0));
 }
 
 // The ACES filmic curve fitted by Narkowicz (2015), per channel, clamped to [0, 1].
@@ -225,12 +156,9 @@ fn composite(
     }
     meter_sum[lane] = m;
     workgroupBarrier();
-    // Sums the first three words and keeps the largest last one.
     for (var stride = 32u; stride > 0u; stride >>= 1u) {
         if (lane < stride) {
-            let a = meter_sum[lane];
-            let b = meter_sum[lane + stride];
-            meter_sum[lane] = vec4<f32>(a.xyz + b.xyz, max(a.w, b.w));
+            meter_sum[lane] += meter_sum[lane + stride];
         }
         workgroupBarrier();
     }
@@ -240,15 +168,10 @@ fn composite(
 }
 
 // The meter's term of radiance `c` before exposure: its clamped log2 luminance, a count, a
-// count of 1 when the pixel is sky (`sky`: a miss), and its brightest channel's clamped log2
-// (-16 for sky: the highlight cap reads the hits alone).
+// count of 1 when the pixel is sky (`sky`: a miss), and 0.
 fn meter_of(c: vec3<f32>, sky: bool) -> vec4<f32> {
     let l = clamp(log2(max(luminance(c), exp2(-16.0))), -16.0, 16.0);
-    var top = -16.0;
-    if (!sky) {
-        top = clamp(log2(max(max(c.x, max(c.y, c.z)), exp2(-16.0))), -16.0, 16.0);
-    }
-    return vec4<f32>(l, 1.0, select(0.0, 1.0, sky), top);
+    return vec4<f32>(l, 1.0, select(0.0, 1.0, sky), 0.0);
 }
 
 // The two mark words of the entity hit at `px`, zeros for any other hit or a miss.
@@ -408,13 +331,9 @@ fn open_weight(px: vec2<i32>, rec: HitRecord) -> f32 {
     if (!rec.found) {
         return 1.0;
     }
-    let o = vec2<f32>(unpack_offset(params.light_offset));
-    let q = vec2<i32>(floor((vec2<f32>(px) - o) / f32(params.light_scale) + 0.5));
     var x = select(0.0, 1.0, above_column(rec.p + rec.n * (f32(COLUMN_CELL) + 0.5)));
-    if (on_light_grid(q)) {
-        let pair = textureLoad(pair_in, q, 0);
-        x = select(x, pair.x, pair.a > 0.0);
-    }
+    let pair = textureLoad(pair_in, px, 0);
+    x = select(x, pair.x, pair.a > 0.0);
     let open_hit = smoothstep(OPEN_X0, 4.0 * OPEN_X0, x);
     if (open_hit >= 1.0) {
         return 1.0;
@@ -459,6 +378,24 @@ fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
     return media(c, ap, h, r.d, t, ex, w);
 }
 
+// A miss under the horizon the far haze takes (HIT_HAZE, ADR-0116), seen along unit `d`: the
+// sky at the horizon on the pixel's azimuth, as far as the far limit (`Params::far_seam`'s w)
+// through the media there (`media`, the open air's weight), the aerial term read from the volume
+// at the pixel's own direction. Distance where the coarsest level has not yet arrived.
+fn far_haze(px: vec2<i32>, d: vec3<f32>, ex: f32) -> vec3<f32> {
+    let flat = vec2<f32>(d.x, d.y);
+    let hz = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(normalize(flat), 0.0), dot(flat, flat) > 0.0);
+    let o = pixel_ray(vec2<u32>(px)).o;
+    let t_m = params.far_seam.w * sky.voxel_size;
+    var ap = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    if ((sky.flags & SKY_AERIAL_BRUTE) != 0u) {
+        ap = textureLoad(aerial_in, px, 0);
+    } else if (t_m > 0.0) {
+        ap = aerial_at(aerial_in, aerial_uv(d), t_m);
+    }
+    return media(sky_radiance(hz) * ex, ap, sky_altitude(o), d, t_m, ex, 1.0);
+}
+
 // Writes pixel `px`'s colour; returns its meter term in the shaded view, else zero.
 fn composite_px(px: vec2<i32>) -> vec4<f32> {
     let rec = unpack_hit(textureLoad(hit_pos_in, px, 0), textureLoad(hit_info_in, px, 0));
@@ -490,7 +427,11 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         c = CUTAWAY_SKY * ex;
     } else if (!rec.found && sky_on()) {
         let d = pixel_ray(vec2<u32>(px)).d;
-        c = media_at(px, rec, (sky_radiance(d) + body_disc(d)) * ex, ex);
+        if ((textureLoad(hit_info_in, px, 0).w & HIT_HAZE) != 0u && d.z < 0.0) {
+            c = far_haze(px, d, ex);
+        } else {
+            c = media_at(px, rec, (sky_radiance(d) + body_disc(d)) * ex, ex);
+        }
     }
     if (rec.found) {
         if (view == VIEW_NORMALS) {
@@ -498,12 +439,16 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             return vec4<f32>(0.0);
         }
         let albedo = hit_albedo(rec, px);
-        c = albedo * lit_at(px, rec) * (1.0 / PI);
+        c = albedo * irradiance_at(px) * (1.0 / PI);
         if ((params.flags & FLAG_CUTAWAY) == 0u) {
             let e = emission_of(rec.material);
             c += e * ex;
         }
         c = media_at(px, rec, c, ex);
+        // The far field's `levels` view: levels 1, 2 and 3 tinted red, green and blue.
+        if ((params.flags & FLAG_FAR_LEVELS) != 0u && rec.level > 0u) {
+            c *= select(vec3<f32>(0.45), vec3<f32>(1.0), vec3<u32>(1u, 2u, 3u) == vec3<u32>(rec.level));
+        }
     }
     if (view == VIEW_CRACKS) {
         // The palette in display values, as the normals view writes its colours: the

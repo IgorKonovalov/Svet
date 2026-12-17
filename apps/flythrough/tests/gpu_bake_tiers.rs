@@ -83,9 +83,9 @@ fn far_row() -> WorldWriter {
 /// (its nearest point 480 voxels from the eye's chunk's centre, 1.6 px a voxel) is baked at the
 /// far tier, its records' tier bits far (2). The camera steps to chunk 6 (96 voxels, 8.0 px): the
 /// chunk is re-listed as a refinement, its new records carry the near tier's bits (0), and its
-/// block fades once: one run of steps holding a fade, of `FADE - 1` steps (the landing step's
-/// advance is the fade's first frame; the step whose advance reaches `FADE` ends it), and no
-/// second.
+/// block fades once: one run of steps whose frame shows a fade, of `FADE - 1` steps (the
+/// landing step's frame is the fade's first; the frame `FADE - 1` after it shows the block
+/// itself), and no second.
 #[test]
 fn a_far_record_is_promoted_as_one_fade_when_the_camera_comes_near() {
     let c = [8, 0, 0];
@@ -99,6 +99,8 @@ fn a_far_record_is_promoted_as_one_fade_when_the_camera_comes_near() {
     let mut runs: Vec<usize> = Vec::new();
     let mut fading = false;
     for _ in 0..MAX_STEPS {
+        // A frame a step: a landing fades only where a frame was shown since the step before.
+        q.frame.advance();
         q.step();
         let now = q.q().tracks(ChunkCoord(c)).contains(&"fades");
         if now {
@@ -245,10 +247,7 @@ fn dig_samples(near: u32) -> Option<(u64, Vec<u8>)> {
     q.frame
         .light_mut()
         .set_bake_tiers([near, TIERS[1], TIERS[2]]);
-    q.frame.light_mut().set_bake_digs(
-        svet_render::settings::QueueSettings::DEFAULT_BAKE_EDIT_MS,
-        false,
-    );
+    q.frame.light_mut().set_bake_dig_reach(false);
     q.settle();
     assert_eq!(tiers_of(&q.target([8, 0, 0])?), vec![2], "baked far first");
     let before = q.q().stats().total_samples;
@@ -283,6 +282,67 @@ fn a_digs_ring_bakes_at_the_near_tier_in_the_far_band() {
 /// Readings, run by hand (`--run-ignored only -E 'test(=reading::<name>)'`).
 mod reading {
     use super::*;
+
+    /// Plan 0133's control: the lockstep store's hash ([`svet_render::bake::QueueRead::rule_hashes`],
+    /// the whole store's, the fade words left out) on fixed rigs under each profile's queue
+    /// and lighting rows, a fixed sun up: [`far_row`] seen from chunk 0 (every tier), and
+    /// [`border_box`] settled, then dug (a box carved across the rock's top) and settled again.
+    #[test]
+    #[ignore = "reading"]
+    fn store_hash_by_profile() {
+        use svet_render::settings::{Profile, RenderSettings};
+        let sky = flythrough::daylight::Clock {
+            fixed_sun: Some([35.0, 100.0]),
+            ..flythrough::daylight::Clock::default()
+        }
+        .sky(8.0);
+        let apply = |q: &mut Q, p: Profile| {
+            let prof = RenderSettings::profile(p);
+            let mut s = q.frame.settings();
+            s.bake = prof.bake;
+            s.lighting = svet_render::settings::Lighting {
+                bake_pool_bytes: s.lighting.bake_pool_bytes,
+                exposure: s.lighting.exposure,
+                ..prof.lighting
+            };
+            q.frame.apply_settings(&s);
+            q.frame.set_sky(Some(sky));
+        };
+        for p in Profile::ALL {
+            let Some(mut q) = tiered(far_row(), &Setup::at([32.5, 32.5, 32.5])) else {
+                return;
+            };
+            apply(&mut q, p);
+            let n = q.settle();
+            let h = q.q().rule_hashes().expect("lockstep");
+            println!(
+                "reading: {:12} far_row    store {:016x} blocks {} steps {n}",
+                p.name(),
+                h.store,
+                h.blocks
+            );
+            let (world, eye) = border_box();
+            let mut q = tiered(world, &Setup::at(eye)).expect("an adapter");
+            apply(&mut q, p);
+            let n = q.settle();
+            let h = q.q().rule_hashes().expect("lockstep");
+            println!(
+                "reading: {:12} border_box store {:016x} blocks {} steps {n}",
+                p.name(),
+                h.store,
+                h.blocks
+            );
+            q.edit(&box_op([60, 24, 36], [70, 36, 40], svet_world::Mode::Carve));
+            let n = q.settle();
+            let h = q.q().rule_hashes().expect("lockstep");
+            println!(
+                "reading: {:12} border_dig store {:016x} blocks {} steps {n}",
+                p.name(),
+                h.store,
+                h.blocks
+            );
+        }
+    }
 
     /// The far tier's record against the near count's: chunk 8 of [`far_row`] seen from chunk
     /// 0 at the fly-through's tiers (4096, 1024, 256) and at 4096 throughout; the light sums and

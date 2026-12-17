@@ -13,7 +13,7 @@ use crate::setup::CrispRows;
 
 use crate::{LogicChoice, LookPreset};
 use svet_app::Pacing;
-use svet_render::settings::{HistoryKill, LightingResolution, RenderScale, ShadowWalk, ViewMode};
+use svet_render::settings::{HistoryKill, RenderScale, ShadowWalk, ViewMode};
 
 /// What the rows write: the arguments, and the flags as given that [`super::parse::settle`]
 /// resolves against each other once every flag is read.
@@ -41,14 +41,14 @@ pub(crate) struct Given {
     pub(crate) exposure: bool,
     pub(crate) adaptation: bool,
     pub(crate) path_mode: bool,
-    pub(crate) face_mix: Option<f32>,
     pub(crate) far_normal: Option<[f32; 2]>,
+    /// `--far-field on|off`; without it the profile's, on a source with a coarse path.
+    pub(crate) far_field: Option<bool>,
 }
 
-/// The refusal of a flag that chose the per-face table, the reference or a cut: the binary has
-/// no such light, the live queue's store is the only one (ADR-0046), so the flag is an error
-/// rather than ignored, and an old runner script fails loudly instead of measuring the wrong
-/// light.
+/// Refuses a flag that chose the per-face table, the reference or a cut: the binary has no such
+/// light, the live queue's store is the only one (ADR-0046), so the flag is an error rather than
+/// ignored, and an old runner script fails loudly instead of measuring the wrong light.
 pub(crate) fn gone_since_0059(flag: &str) -> String {
     format!(
         "{flag} is gone since Plan 0059: the per-face table, the reference and the cuts were \
@@ -96,6 +96,14 @@ pub fn gone_since_0102(flag: &str) -> String {
 
 /// The flags Plan 0102 removed, refused by the fly-through and its examples alike.
 pub const GONE_SINCE_0102: &[&str] = &["--jitter"];
+
+/// The refusal of `--lighting`, the flag Plan 0136 removed, in the fly-through and its examples.
+pub fn gone_since_0136(flag: &str) -> String {
+    format!(
+        "{flag} is gone since Plan 0136: the lighting runs at the render resolution (ADR-0113); --internal-scale lowers both"
+    )
+}
+pub const GONE_SINCE_0136: &[&str] = &["--lighting"];
 
 /// The lighting rows the fly-through and its examples share, writing the [`LightingArgs`]
 /// that `part` reaches in `T`.
@@ -162,16 +170,6 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
             },
         ),
         Flag::value(
-            &["--atrous-iterations"],
-            "1|2|4",
-            "the a-trous iterations a frame runs while the filter is on (the menu steps them)",
-            move |t, v| {
-                part(t).atrous_iterations =
-                    v.parse_if(|n: &u32| [1, 2, 4].contains(n), "1, 2 or 4")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--light-floor"],
             "F",
             "a list light reaches sqrt(intensity / F) voxels; 0 is no reach (ADR-0044)",
@@ -200,15 +198,6 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
             },
         ),
         Flag::value(
-            &["--lighting"],
-            "full|half",
-            "the lighting passes' resolution",
-            move |t, v| {
-                part(t).resolution = v.named(LightingResolution::from_name, "full or half")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--probe-spacing"],
             "N",
             "voxels between probes, 4 to 64",
@@ -218,60 +207,23 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
                 Ok(())
             },
         ),
-        Flag::value(
-            &["--probe-rays"],
-            "N",
-            "rays each updated probe traces, 1 to 64",
-            move |t, v| {
-                part(t).probe_rays = v.parse_if(
-                    |n: &u32| (1..=svet_render::settings::Lighting::MAX_PROBE_RAYS).contains(n),
-                    "1 to 64 rays",
-                )?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--probe-slices"],
-            "N",
-            "the probes refreshed a frame, one in N (8, 16 or 32)",
-            move |t, v| {
-                part(t).probe_slices =
-                    v.parse_if(|n: &u32| [8, 16, 32].contains(n), "8, 16 or 32")?;
-                Ok(())
-            },
-        ),
     ]
     .into_iter()
     .chain(entity_filter_flags(part))
     .collect()
 }
 
-/// The shared rows of the young-pixel filter and the entities' emissive light.
+/// The shared row of the entities' emissive light.
 fn entity_filter_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<Flag<T>> {
-    vec![
-        Flag::value(
-            &["--young-filter"],
-            "luma|edges",
-            "the a-trous weights at a pixel younger than 4 frames: all, or plane and normal only (Delete)",
-            move |t, v| {
-                part(t).young_filter = v.named(
-                    svet_render::settings::YoungFilter::from_name,
-                    "luma or edges",
-                )?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--entity-light"],
-            "own|world",
-            "an entity's emissive light: its own sample, or the baked light of the world faces around it (Insert)",
-            move |t, v| {
-                part(t).entity_light =
-                    v.named(svet_render::EntityLight::from_name, "own or world")?;
-                Ok(())
-            },
-        ),
-    ]
+    vec![Flag::value(
+        &["--entity-light"],
+        "own|world",
+        "an entity's emissive light: its own sample, or the baked light of the world faces around it (the menu's entity light)",
+        move |t, v| {
+            part(t).entity_light = v.named(svet_render::EntityLight::from_name, "own or world")?;
+            Ok(())
+        },
+    )]
 }
 
 /// A comma-separated list of frame numbers.
@@ -351,24 +303,6 @@ fn run_flags() -> Vec<Flag<Parsing>> {
             "dig at each of these frames",
             |p: &mut Parsing, v| {
                 p.args.dig_at = frames(v)?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--bench-at"],
-            "F,..",
-            "a bench input at each of these frames",
-            |p: &mut Parsing, v| {
-                p.args.bench_at = frames(v)?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--sync-budget"],
-            "MIB",
-            "the mirror's upload bytes a frame",
-            |p: &mut Parsing, v| {
-                p.args.sync_budget = v.parse::<u64>()? << 20;
                 Ok(())
             },
         ),
@@ -490,7 +424,7 @@ fn session_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--path"],
-            "cave|showcase|castle|outdoor",
+            "cave|showcase|castle|castle-sun|outdoor|woods|ruins",
             "fly that scene's camera path",
             |p: &mut Parsing, v| {
                 p.args.path =
@@ -536,8 +470,7 @@ fn session_flags() -> Vec<Flag<Parsing>> {
     ]
 }
 
-/// The world's rows: the source, the rigs, the room, the castle, the vault and the camera's
-/// start.
+/// The world's rows: the source, the rigs, the room, the castle, the vault, the camera's start.
 fn scene_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::switch(
@@ -573,7 +506,7 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
             &["--shot"],
             "NAME",
             "the shot the camera starts at: the showcase's hall|chasm|crystals, the ruins' \
-             lake|canyon|overlook",
+             lake|canyon|overlook|facade|cliff",
             |p: &mut Parsing, v| {
                 p.given.shot = Some(v.text.to_owned());
                 Ok(())
@@ -615,7 +548,7 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::switch(
             &["--castle"],
-            "the castle in the streamed cave's hall",
+            "the castle in the streamed cave's hall, or on the hills under --source outdoor",
             |p: &mut Parsing| p.args.castle = true,
         ),
         Flag::value(
@@ -630,12 +563,12 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
         ),
         Flag::value(
             &["--castle-shot"],
-            "gate|nave|window|dungeon",
+            "gate|nave|window|dungeon|crossing|apse|aisle|exterior|ward|ramp|wall|loggia|approach|skyline",
             "the castle pose to start at (implies --castle)",
             |p: &mut Parsing, v| {
                 p.args.castle = true;
                 p.args.castle_shot = castle::CastleShot::parse(v.text)
-                    .ok_or_else(|| v.takes("gate, nave, window or dungeon"))?;
+                    .ok_or_else(|| v.takes("one of the castle shots --help names"))?;
                 Ok(())
             },
         ),
@@ -662,15 +595,6 @@ fn look_flags() -> Vec<Flag<Parsing>> {
             |p: &mut Parsing, v| {
                 p.args.look.preset =
                     LookPreset::from_name(v.text).ok_or_else(|| v.takes(&LookPreset::names()))?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--face-mix"],
-            "K",
-            "the preset's face mix, 0 to 0.5",
-            |p: &mut Parsing, v| {
-                p.given.face_mix = Some(super::parse::parse_unit(v.flag, v.text, 0.5)?);
                 Ok(())
             },
         ),
@@ -762,7 +686,7 @@ fn look_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--jitter-phases"],
             "N",
-            "FSR 2's jitter phase count, 1 to 1024",
+            "FSR 2's jitter phase count, 1 to 1024 [8]",
             |p: &mut Parsing, v| {
                 p.args.look.jitter_phases =
                     Some(v.parse_if(|n: &u32| (1..=1024).contains(n), "1 to 1024")?);
@@ -816,7 +740,7 @@ fn light_flags() -> Vec<Flag<Parsing>> {
         Flag::value(
             &["--entities"],
             "N",
-            "start with N walkers (voxel-model entities) on a 3 m ring around the spawn",
+            "start with N of the library's selected entry (voxel-model entities) on a 3 m ring around the spawn",
             |p: &mut Parsing, v| {
                 p.args.entities = v.parse()?;
                 Ok(())
@@ -828,15 +752,6 @@ fn light_flags() -> Vec<Flag<Parsing>> {
             "the wander starts, as the menu's wander sets it: every body wanders, the built-in walkers walk their circle (off)",
             |p: &mut Parsing, v| {
                 p.args.entities_walk = v.on_off()?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--lights-bounce"],
-            "on|off",
-            "the --lights ring's lights feed the lamp's bounce channel (off)",
-            |p: &mut Parsing, v| {
-                p.args.light.lights_bounce = v.on_off()?;
                 Ok(())
             },
         ),
@@ -912,20 +827,10 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::value(
             &["--bake-slice"],
-            "MS",
-            "the queue's slice a frame, 0.1 to 100 ms",
+            "WAITING,LANDED,DIG",
+            "the queue's slice a frame while in-view work waits, after, and its dig extra, ms",
             |p: &mut Parsing, v| {
-                let ms = v.parse_if(|ms: &f64| (0.1..=100.0).contains(ms), "0.1 to 100 ms")?;
-                p.args.bake.budget = svet_render::bake::Budget::PerFrame { ms };
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--bake-budget"],
-            "frame:MS|second:MS,CAP",
-            "the queue's budget (ADR-0052)",
-            |p: &mut Parsing, v| {
-                p.args.bake.budget = v.parse::<svet_render::bake::Budget>()?;
+                p.args.bake.slice = v.parse::<svet_render::bake::Slice>()?;
                 Ok(())
             },
         ),
@@ -987,28 +892,6 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
 fn bake_tail_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::value(
-            &["--edit-ms"],
-            "MS",
-            "the slice's growth while a dig waits, 0 to 100 ms",
-            |p: &mut Parsing, v| {
-                p.args.bake.edit_ms =
-                    v.parse_if(|ms: &f64| (0.0..=100.0).contains(ms), "0 to 100 ms")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--bake-ring1-stretch"],
-            "X",
-            "a dig's ring 1 goes whole in a submit within X times the priced cap, 1.0 to 2.0",
-            |p: &mut Parsing, v| {
-                p.args.bake.ring1_stretch = v.parse_if(
-                    |x: &f64| svet_render::bake::RING1_STRETCH_RANGE.contains(x),
-                    "1.0 to 2.0",
-                )?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--dig-reach"],
             "on|off",
             "a dig re-bakes the chunks within the light radius",
@@ -1033,6 +916,7 @@ fn removed_flags() -> Vec<Flag<Parsing>> {
         Flag::refused(GONE_SINCE_0057, gone_since_0057),
         Flag::refused(GONE_SINCE_0059, gone_since_0059),
         Flag::refused(GONE_SINCE_0102, gone_since_0102),
+        Flag::refused(GONE_SINCE_0136, gone_since_0136),
     ]
 }
 

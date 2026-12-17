@@ -35,3 +35,7 @@ material rock-maroon
   color #7d4030
 material rock-tan
   color #a98468
+
+# The vegetation's flower patches (ruins::vegetation).
+material flower
+  color #d8c860

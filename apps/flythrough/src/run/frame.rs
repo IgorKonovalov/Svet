@@ -16,8 +16,8 @@ use crate::run::fade::{FADE_DIGS, FADE_END, FadeSample, fade_lamp, fade_report};
 use crate::run::hud_feed::Overlay;
 use crate::run::hud_feed::{SAMPLES, Samples, crack_shares, print_moving_exposure, read_passes};
 use crate::run::hud_lines::{
-    band_census_line, belt_line, bins_line, field_line, key_ray_steps, key_steps_line,
-    probe_passes_ms, shadow_steps_line, steps_line, window_line,
+    band_census_line, belt_line, bins_line, key_ray_steps, key_steps_line, probe_passes_ms,
+    shadow_steps_line, steps_line, window_line,
 };
 use crate::run::keys::{ORE_PULSE_MEAN, ore_pulse};
 use crate::run::loading::fade_loading;
@@ -27,17 +27,21 @@ use std::time::Instant;
 use svet_app::{Flow, Gpu, Input, KeyCode, MouseButton, PadButton};
 use svet_audio::Command;
 use svet_render::debug::StepHistogram;
-use svet_render::{HudOverlay, PassTimer, debug::MarchTimer, settings::ViewMode, wgpu};
+use svet_render::{HudOverlay, PassTimer, settings::ViewMode, wgpu};
 use svet_runtime::streaming::PressureTerms;
 
 impl Run {
     /// One frame of streaming: update, poll, apply events and sync into the frame's `enc`,
     /// timed together.
     pub(crate) fn stream_step(&mut self, enc: &mut wgpu::CommandEncoder) -> Result<(), String> {
+        let waits = self.far_waits();
         let (Some(stream), Some(gfx)) = (self.stream.as_mut(), self.gfx.as_mut()) else {
             return Ok(());
         };
         let cam = voxel_of(self.fly.camera.position);
+        let size = gfx.frame.output_size();
+        let view = super::far::stream_view(&self.fly.camera, size, super::far::VIEW_MARGIN_DEG);
+        stream.streamer.set_view(Some(view));
         let t = now();
         scoped!("stream: request chunks", stream.streamer.update(&[cam]));
         let update_ms = ms_since(t);
@@ -81,7 +85,9 @@ impl Run {
             stream.tally.note_sync(s);
             stream.sync_line.push(s);
             self.hud.run.sync.push(s);
-            if let (Some(rec), Some(p)) = (self.recorder.as_mut(), self.player.as_ref()) {
+            if let (Some(rec), Some(p), false) =
+                (self.recorder.as_mut(), self.player.as_ref(), waits)
+            {
                 rec.push_sync(p.clock_s, s);
             }
         }
@@ -144,7 +150,8 @@ impl Run {
         let pressure = gfx.mirror.pressure();
         if let Some(r_full) = stream.rule.step(terms) {
             let r = stream.streamer.config().residency;
-            stream.streamer.set_radii(r_full, r.r_lod);
+            let (r_full, r_lod) = pressure_radii(r, r_full);
+            stream.streamer.set_radii(r_full, r_lod);
             gfx.apply(|s| (s.lod.r_full, s.lod.forced_level) = (r_full, None));
             stream.radius_changes += 1;
             println!(
@@ -177,9 +184,6 @@ impl Run {
                 stream.rule.r_full()
             );
             println!("{}", bins_line(&gfx.mirror));
-            if gfx.mirror.field_surface() {
-                println!("{}", field_line(&gfx.mirror));
-            }
             if self.args.look.band_census {
                 println!("{}", band_census_line(&self.world, &gfx.mirror));
             }
@@ -212,6 +216,7 @@ impl Run {
             return flow;
         }
         let input = pass.input();
+        self.inspect_step(dt);
         // The first frame's delta spans startup, not a frame.
         if self.frame > 0 {
             self.hud.frames.record(dt);
@@ -233,9 +238,6 @@ impl Run {
         }
         if self.args.dig_at.contains(&self.frame) {
             self.dig();
-        }
-        if self.args.bench_at.contains(&self.frame) {
-            self.bench();
         }
         self.switch |= self.args.switch_at.contains(&self.frame);
         if self.args.profiler_freeze_at == Some(self.frame) {
@@ -275,6 +277,7 @@ impl Run {
             self.write_start_text();
         }
         let drawn = self.frame;
+        self.far_live_step();
         let flow = self.draw(gpu, surface, t0, dt);
         if drawn == 0
             && let Some(s) = self.stream.as_mut()
@@ -283,6 +286,8 @@ impl Run {
         }
         if self.frame > drawn {
             self.write_still_at(gpu, drawn);
+            #[cfg(feature = "far-read")]
+            self.far_read_step(gpu, drawn);
         }
         self.hud.run.slow.mark(Mark::End);
         flow
@@ -344,7 +349,7 @@ impl Run {
             self.quit_asked = Some(now);
         }
         if !self.args.tester && (i.pressed(KeyCode::F2) || i.pad_pressed(PadButton::Select)) {
-            self.hud.visible = !self.hud.visible;
+            self.cycle_page();
         }
         (pass, None)
     }
@@ -568,12 +573,15 @@ impl Run {
             return Flow::Exit;
         }
         self.configure_frame(gpu, dt, hud);
+        let far_waits = self.far_waits();
         let Some(gfx) = self.gfx.as_mut() else {
             return Flow::Exit;
         };
         let params = gfx.frame.params(&gfx.mirror, &self.fly.camera, &self.light);
+        // The glance row's `gpu` reads the pass timer on every frame outside `--tester`.
         let timer = gfx.timer.as_ref().filter(|_| {
-            self.samples.is_some()
+            !self.args.tester
+                || self.samples.is_some()
                 || flying
                 || hud
                 || self.recorder.is_some()
@@ -581,20 +589,6 @@ impl Run {
                 || self.args.light.fade_reading
         });
         let hud_timer = gfx.hud_timer.as_ref().filter(|_| hud);
-        // Under the autopilot's flight the field pass is timed: its GPU time when it has band
-        // slots to fill, and the render thread's CPU time recording it.
-        let field_timer = gfx.field_timer.as_ref().filter(|_| flying);
-        let t_field = now();
-        let field_items = gfx
-            .mirror
-            .update_field_timed(&mut enc, field_timer.map(MarchTimer::writes));
-        let field_cpu_ms = ms_since(t_field);
-        // Read on every flying frame: a resolve finishes a frame or two after it was recorded.
-        let field_reader = field_timer;
-        let field_timer = field_timer.filter(|_| field_items > 0);
-        if let Some(t) = field_timer {
-            t.resolve(&mut enc);
-        }
         gfx.frame.encode(&mut enc, &gfx.mirror, &params, timer);
         if let Some(t) = timer {
             t.resolve(&mut enc);
@@ -646,11 +640,12 @@ impl Run {
         let pass_ms = read_passes(timer, exact, self.queue.stats.as_ref());
         budget::passes(pass_ms.as_deref());
         let gpu_ms = pass_ms.as_ref().map(|p| p.iter().sum::<f64>());
-        let field_gpu_ms = field_reader.and_then(|t| t.try_read_ms());
         let hud_ms = hud_timer.and_then(|t| t.try_read_ms());
         self.hud.run.push(cpu_ms, stream_ms, gpu_ms);
         self.queue.push_frame(self.frame, dt, cpu_ms);
+        // A benchmark's frames count from its flight: none while it waits for the far field.
         if self.frame > 0
+            && !far_waits
             && let (Some(rec), Some(p)) = (self.recorder.as_mut(), self.player.as_ref())
         {
             rec.push(p.clock_s, f64::from(dt) * 1e3, cpu_ms, gpu_ms);
@@ -689,13 +684,7 @@ impl Run {
                 }
             }
         }
-        if flying
-            && gfx.mirror.field_surface()
-            && let Some(p) = self.pilot.as_mut()
-        {
-            p.field.push(field_items, field_cpu_ms, field_gpu_ms);
-        }
-        self.push_samples(gpu, cpu_ms, gpu_ms, pass_ms.as_deref(), hud_ms);
+        self.push_samples(cpu_ms, gpu_ms, pass_ms.as_deref(), hud_ms);
         self.frame += 1;
         if self.args.light.fade_reading && self.frame >= FADE_END {
             for line in fade_report(&self.fade) {
@@ -731,8 +720,8 @@ impl Run {
             let (forward, _, _) = self.fly.camera.basis();
             self.fly.camera.position += forward * (v * step);
         }
-        // The sync's copies are recorded first, so the field pass and the march read
-        // them in the same submission.
+        // The sync's copies are recorded first, so the march reads them in the
+        // same submission.
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -796,6 +785,7 @@ impl Run {
         {
             self.hud.cracks = Some(crack_shares(gpu, &gfx.frame));
         }
+        self.hud.window.cols = (gpu.size[0] / (8 * crate::run::hud_feed::HUD_SCALE)) as usize;
         // The menu draws at its panel's glyph scale; the stats and the banner at the HUD's.
         let scale = match overlay {
             Overlay::Menu => menu::panel_scale(gpu.size[0], gpu.size[1]),
@@ -826,7 +816,7 @@ impl Run {
             Overlay::Banner => {
                 self.write_banner();
                 // The stats' colours are free with the HUD off: the banner's go there.
-                crate::run::hud_lines::banner_colors(&self.hud.banner, &mut self.hud.colors);
+                self.banner_colors_from(0);
                 let belt = self.belt_rows(gpu.size, true);
                 if let Some(gfx) = self.gfx.as_mut() {
                     let (text, colors) = (&self.hud.banner, &self.hud.colors);
@@ -893,7 +883,7 @@ impl Run {
     }
 
     /// The frame's settings ahead of its `params`: an upscaler or sharpening change, the
-    /// lighting modes, the exposure's step, the resolution, the look, the store's read count,
+    /// lighting modes, the exposure's step, the look, the store's read count,
     /// the missing light and the ore's emission pulse; then marks the encode's start for the
     /// `slow frame:` block.
     fn configure_frame(&mut self, gpu: &Gpu, dt: f32, hud: bool) {
@@ -913,6 +903,7 @@ impl Run {
         );
         self.poll_viewer(ms_since(self.start));
         self.poll_materials();
+        self.poll_shaders();
         self.aim_entities();
         // The walkers walk before their eye lights are read, so a light rides with its head.
         scoped!("walkers: step", self.modes.walkers.step(step));
@@ -932,9 +923,6 @@ impl Run {
         gfx.frame.set_lights(&lights);
         crate::profiler::counter(crate::profiler::counters::LIGHTS, lights.len() as f64);
         gfx.apply(|s| s.light_cap = self.args.light_cap);
-        if self.args.light_hooks != svet_render::settings::LightHooks::default() {
-            gfx.frame.light_mut().set_light_hooks(self.args.light_hooks);
-        }
         let fed = scoped!(
             "entities: feed",
             crate::entities::feed(
@@ -965,8 +953,9 @@ impl Run {
         gfx.apply(|s| s.lighting = self.modes.lighting);
         gfx.frame.light_mut().set_light_hooks(self.modes.diag.hooks);
         gfx.frame.set_dt(step);
-        // The testbed's clock moves by the loop's step; the engine holds none.
-        self.modes.clock.advance(step);
+        // The testbed's clock moves by the loop's step (none while held); the engine holds none.
+        let period = self.tick_step.period_us();
+        self.modes.clock.advance(self.held.clock_s(step, period));
         super::tables::set_sky_and_styles(
             &self.modes,
             self.args.mode.is_outdoor(),
@@ -976,7 +965,7 @@ impl Run {
         // The bloom's four `Live` fields are the menu's and a profile cycle's.
         let (m, b) = (&self.modes, self.modes.bloom);
         gfx.apply(|s| {
-            (s.lighting_resolution, s.look, s.color) = (m.resolution, m.look, m.color);
+            (s.look, s.color) = (m.look, m.color);
             (s.bloom_levels, s.bloom_threshold) = (b.levels, b.threshold);
             (s.bloom_knee, s.bloom_strength) = (b.knee, b.strength);
             s.aerial = m.aerial;
@@ -1069,14 +1058,13 @@ impl Run {
     /// taken, and prints their report once they hold `SAMPLES` frames.
     fn push_samples(
         &mut self,
-        gpu: &Gpu,
         cpu_ms: f64,
         gpu_ms: Option<f64>,
         pass_ms: Option<&[f64]>,
         hud_ms: Option<f64>,
     ) {
         if let Some(s) = self.file_samples(cpu_ms, gpu_ms, pass_ms, hud_ms) {
-            self.report(gpu, s);
+            self.report(s);
         }
     }
 
@@ -1180,4 +1168,11 @@ pub(crate) fn tester_filter(input: &Input) -> Input {
         }
         menu::RouteInput::Wheel | menu::RouteInput::Trigger => false,
     })
+}
+
+/// The radii a pressure step to `r_full` sets on a streamer at `r`: under the far field the
+/// LOD-only ring stays empty (`r_lod` is `r_full`: level 1 starts there), else `r`'s `r_lod`.
+pub(crate) fn pressure_radii(r: svet_world::stream::Residency, r_full: i32) -> (i32, i32) {
+    let r_lod = if r.clip.is_some() { r_full } else { r.r_lod };
+    (r_full, r_lod)
 }

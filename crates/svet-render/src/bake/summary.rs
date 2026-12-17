@@ -487,10 +487,6 @@ pub(super) fn provisional_block(
     let (head, words) = layout(faces, record);
     let mut block = head;
     block.reserve(words as usize);
-    // The chunk's landing word stays its block's (a dig is a later landing).
-    if let Some(b) = store.words.get(&c) {
-        block[LANDED_AT as usize] = b[LANDED_AT as usize];
-    }
     let record_at = |chunk: [i32; 3], slot: usize| -> Option<&[u32]> {
         let b = store.words.get(&chunk)?;
         let d = b[slot];
@@ -574,7 +570,7 @@ pub(super) fn provisional_block(
 
 /// The block a first block fades from under a fallback mode (ADR-0053): `block`'s layout and
 /// tails, every cell's direction values the chain's `chain` for that direction (0 where the chain
-/// holds none). Under `vis` (`Lighting::landing_fade`), where the chain and the cell both hold
+/// holds none). Under `vis` ([`FADE_VIS`]), where the chain and the cell both hold
 /// [`VIS_BAKED`] and neither is [`SKY_STALE`], the cell's six sky visibilities are the chain's
 /// (what the light pass read through `store_sky_fallback` before the block), its own flags
 /// kept, so the visibilities fade from there too.
@@ -615,10 +611,11 @@ fn vis_mixable(w: u32) -> bool {
 /// A fade's block at `t` of the way from `from` to `to` (one layout): `to`'s words, each cell's
 /// direction values mixed in linear light and packed again, and where both hold [`KEY_BAKED`]
 /// its six key visibilities mixed and rounded to `u8` (a key re-bake's landing is one fade,
-/// ADR-0079), and under `vis` (`Lighting::landing_fade`) where both hold [`VIS_BAKED`] and
+/// ADR-0079), and under `vis` ([`FADE_VIS`]) where both hold [`VIS_BAKED`] and
 /// neither is [`SKY_STALE`] its six sky visibilities likewise (with no screen history the light
-/// pass shows their change in the frame the block lands, Plan 0098 Phase 6). The fades write it
-/// each frame, and a block landing on a running fade starts its own from it.
+/// pass shows their change in the frame the block lands, Plan 0098 Phase 6). The reference of
+/// the light pass's mix, and the block a dig's job fades from where it lands on two links
+/// ([`Store::flatten`]).
 pub(super) fn fade_mix(
     shown: &mut Vec<u32>,
     from: &[u32],
@@ -627,6 +624,23 @@ pub(super) fn fade_mix(
     record: usize,
     vis: bool,
 ) {
+    shown.clear();
+    shown.extend_from_slice(to);
+    for &dir in &to[..CHUNK_BRICKS] {
+        if dir == 0 {
+            continue;
+        }
+        let run = (dir >> 11) as usize;
+        for cell in (run - record..run).step_by(BRICK_WORDS) {
+            let r = cell..cell + BRICK_WORDS;
+            mix_record(&mut shown[r.clone()], &from[r.clone()], &to[r], t, vis);
+        }
+    }
+}
+
+/// [`fade_mix`] of one record ([`BRICK_WORDS`] words; `shown` holds `to`'s): a cell's, or a
+/// summary's.
+pub(super) fn mix_record(shown: &mut [u32], from: &[u32], to: &[u32], t: f32, vis: bool) {
     let lerp = |a: u32, b: u32| {
         let (x, y) = (rgb9e5_unpack(a), rgb9e5_unpack(b));
         rgb9e5_pack([0, 1, 2].map(|k| x[k] + (y[k] - x[k]) * t))
@@ -636,32 +650,22 @@ pub(super) fn fade_mix(
         let v = (x as f32 + (y as f32 - x as f32) * t).round() as u32;
         v.min(255) << at
     };
-    shown.clear();
-    shown.extend_from_slice(to);
-    for &dir in &to[..CHUNK_BRICKS] {
-        if dir == 0 {
-            continue;
-        }
-        let run = (dir >> 11) as usize;
-        for cell in (run - record..run).step_by(BRICK_WORDS) {
-            for w in cell..cell + 6 {
-                shown[w] = lerp(from[w], to[w]);
-            }
-            let k = cell + KEY_WORD;
-            if from[k + 1] & KEY_BAKED != 0 && to[k + 1] & KEY_BAKED != 0 {
-                shown[k] = (0..4).fold(0, |w, i| w | byte(from[k], to[k], 8 * i));
-                shown[k + 1] = (to[k + 1] & !0xFFFF)
-                    | byte(from[k + 1], to[k + 1], 0)
-                    | byte(from[k + 1], to[k + 1], 8);
-            }
-            let v = cell + VIS_WORD;
-            if vis && vis_mixable(from[v + 1]) && vis_mixable(to[v + 1]) {
-                shown[v] = (0..4).fold(0, |w, i| w | byte(from[v], to[v], 8 * i));
-                shown[v + 1] = (to[v + 1] & !0xFFFF)
-                    | byte(from[v + 1], to[v + 1], 0)
-                    | byte(from[v + 1], to[v + 1], 8);
-            }
-        }
+    for w in 0..6 {
+        shown[w] = lerp(from[w], to[w]);
+    }
+    let k = KEY_WORD;
+    if from[k + 1] & KEY_BAKED != 0 && to[k + 1] & KEY_BAKED != 0 {
+        shown[k] = (0..4).fold(0, |w, i| w | byte(from[k], to[k], 8 * i));
+        shown[k + 1] = (to[k + 1] & !0xFFFF)
+            | byte(from[k + 1], to[k + 1], 0)
+            | byte(from[k + 1], to[k + 1], 8);
+    }
+    let v = VIS_WORD;
+    if vis && vis_mixable(from[v + 1]) && vis_mixable(to[v + 1]) {
+        shown[v] = (0..4).fold(0, |w, i| w | byte(from[v], to[v], 8 * i));
+        shown[v + 1] = (to[v + 1] & !0xFFFF)
+            | byte(from[v + 1], to[v + 1], 0)
+            | byte(from[v + 1], to[v + 1], 8);
     }
 }
 
@@ -775,21 +779,21 @@ mod tests {
             glass: Vec::new(),
         };
         // The directory's 512 words, then the summary's 11 (ADR-0053; seven words, ADR-0070's
-        // two of sky visibility and ADR-0079's two of key visibility), then the landing word
-        // (`LANDED_AT`, Plan 0098 Phase 6b), then the records.
+        // two of sky visibility and ADR-0079's two of key visibility), then the 14 fade words (ADR-0108: the stamp, the
+        // shape, the from block and the chain's record), then the records.
         let (d, words) = layout(&faces, record_words(8));
         assert_eq!(
             d.len(),
-            512 + 11 + 1,
-            "the head: directory, summary, landing word"
+            512 + 11 + 14,
+            "the head: directory, summary, fade words"
         );
-        assert_eq!(d[3], (512 + 12 + 11) << 11);
-        assert_eq!(d[9], (512 + 12 + 22) << 11);
+        assert_eq!(d[3], (512 + 25 + 11) << 11);
+        assert_eq!(d[9], (512 + 25 + 22) << 11);
         assert_eq!(d[4], 0);
-        assert_eq!(words, 512 + 12 + 22);
+        assert_eq!(words, 512 + 25 + 22);
         let (d, words) = layout(&faces, record_words(4));
-        assert_eq!(d[9], (512 + 12 + 2 * 88) << 11);
-        assert_eq!(words, 512 + 12 + 2 * 88);
+        assert_eq!(d[9], (512 + 25 + 2 * 88) << 11);
+        assert_eq!(words, 512 + 25 + 2 * 88);
     }
 
     /// A fade mixes the key visibilities byte by byte where both blocks hold KEY_BAKED, keeping
@@ -1105,10 +1109,18 @@ mod tests {
                 .expect("level 2");
             assert!(l1.iter().all(|&w| w < l2_min), "level 1 before level 2");
         }
-        let wgsl = include_str!("../shaders/temporal.wgsl");
+        let wgsl = include_str!("../shaders/store_read.wgsl");
         let hitrec = include_str!("../shaders/hitrec.wgsl");
         assert!(hitrec.contains(&format!("const STORE_SUMMARY_AT: u32 = {SUMMARY_AT}u;")));
-        assert!(hitrec.contains(&format!("const STORE_LANDED_AT: u32 = {LANDED_AT}u;")));
+        for (name, at) in [
+            ("AT", FADE_AT),
+            ("SHAPE", FADE_SHAPE),
+            ("FROM", FADE_FROM),
+            ("CHAIN", FADE_CHAIN),
+        ] {
+            assert!(hitrec.contains(&format!("const STORE_FADE_{name}: u32 = {at}u;")));
+        }
+        assert!(hitrec.contains(&format!("const STORE_FADE_VIS: u32 = {FADE_VIS}u;")));
         assert!(wgsl.contains("(store[STORE_FLAGS] >> 2u) & 3u"));
         assert_eq!(FLAG_MISSING_SHIFT, 2);
         assert_eq!(MissingLight::Neighbor.bits(), 1);

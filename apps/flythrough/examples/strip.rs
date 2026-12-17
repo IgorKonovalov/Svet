@@ -50,14 +50,13 @@
 //! - `--light-radius`: the mirror's `light_radius` (default: 0 under `eye`, else the source's).
 //!   `--probe-spacing`: the probe volume's spacing.
 //! - `--sharpen`: the upscaler's sharpening (default 0.5).
-//! - `--lighting`: the light passes' resolution, `full` or `half` (default: the frame's, half).
 //! - `--store-read`: `face` or `normal`, `Lighting::store_read` (ADR-0049); `--weights`:
 //!   `normal` or `face`, `Lighting::light_weights`. Both default to the fly-through's
 //!   (`flythrough::default_lighting()`: `normal` and `face`).
 //! - FSR 2's candidate knobs (`Fsr2Settings`): `--jitter-phases` (the jitter's phase count; the
 //!   fold's default follows it) and `--dither on` (the tone pass's static one-level dither).
 //! - `--read fold`: after the settle, `--frames` still frames folded over `--phases` (default:
-//!   `fsr2::jitter_phases`, 18 for `off`): `T`, `L`, `J`
+//!   the frame's phase count, 18 for `off`): `T`, `L`, `J`
 //!   (`support::aliasing`), the guard's energy, the jumps by class and footprint over the first
 //!   cycle's mask, and `jumps.png` (T's jumps per pixel, white at `JUMPS_WHITE` jumps),
 //!   `jumps-l.png`, `mask.png`, `last.png` and `clusters.png` (the 8 worst 32-pixel tiles).
@@ -258,11 +257,11 @@ fn level_scene(args: &Args, base: &MaterialTable) -> Option<Scene> {
     } else {
         Pose::named(pose).expect("--shot takes vein, patch or spawn on the level")
     };
-    let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * UNIT_BYTES;
     let (device, queue, adapter) = reading_device(args.adapter.as_deref(), pool)?;
     let base_cfg = GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()));
     let cfg = GpuWorldConfig {
-        budget_bytes: flythrough::level_mirror_budget(&world, world.extent().len() as u64, false),
+        budget_bytes: flythrough::level_mirror_budget(&world, world.extent().len() as u64),
         light_radius: light_radius(args, base_cfg.light_radius),
         ..base_cfg
     };
@@ -298,10 +297,10 @@ fn scene(args: &Args) -> Option<Scene> {
         .iter()
         .find(|s| s.name == shot)
         .expect("--shot takes hall, chasm or crystals on the showcase");
-    let pool = flythrough::level_pool_units(&world, false) * UNIT_BYTES;
+    let pool = flythrough::level_pool_units(&world) * UNIT_BYTES;
     let (device, queue, adapter) = reading_device(args.adapter.as_deref(), pool)?;
     let cfg = GpuWorldConfig {
-        budget_bytes: flythrough::level_mirror_budget(&world, world.extent().len() as u64, false),
+        budget_bytes: flythrough::level_mirror_budget(&world, world.extent().len() as u64),
         light_radius: light_radius(args, 19),
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
@@ -1185,18 +1184,15 @@ fn make_frame(args: &Args, device: &wgpu::Device, queue: &wgpu::Queue) -> (Frame
             f
         }
     };
-    let internal = frame.internal_size();
     let phases = match args.upscaler {
-        "fsr2" => frame
-            .fsr2()
-            .map_or(0, |f| f.settings().phases(internal[0], w)),
+        "fsr2" => frame.fsr2().map_or(0, |f| f.settings().phases()),
         _ => 18,
     };
     (frame, args.phases.unwrap_or(phases))
 }
 
-/// The strip's lighting and light, set on the frame with its probe spacing, light resolution
-/// and look; the probe spacing is returned for the banner.
+/// The strip's lighting and light, set on the frame with its probe spacing and look; the
+/// probe spacing is returned for the banner.
 fn light_frame(
     args: &Args,
     scene: &Scene,
@@ -1235,14 +1231,10 @@ fn light_frame(
             svet_render::RenderSettings::DEFAULT_PROBE_SPACING
         });
     frame.set_probe_spacing(spacing);
-    if let Some(r) = args.lighting {
-        frame.set_resolution(r);
-    }
     frame.set_lighting(lighting);
     frame.set_look(LookSettings {
         normal_mode: preset.normal_mode,
         view: args.view,
-        tuning: preset.tuning,
         far_normal: preset.far_normal,
         ..LookSettings::default()
     });

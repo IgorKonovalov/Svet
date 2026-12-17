@@ -39,43 +39,21 @@ impl Modes {
         self.write_exposure_mode(&mut row.mode);
         row.ev = self.exposure_ev();
         row.scene_ev = scene;
-        let ceiling = self.readout.map(|r| r.ceiling).filter(|&c| c > 0.0);
         // The settled exposure from the meter's target: its pivot is on the CPU only with no
         // sky (`AutoExposure::pivot_log2(None)`); under a sky, at a strength under 1, the
         // sunlit ground's irradiance is the GPU's, and `settles` is not shown.
         (row.target_ev, row.ceiling, row.strength) = match self.lighting.exposure {
             svet_render::exposure::Exposure::Auto(a) => {
-                let c = ceiling.unwrap_or(a.max);
-                let anchor = a.sky_anchor_ev.filter(|_| self.sky);
                 let pivot = (a.strength == 1.0 || !self.sky).then(|| a.pivot_log2(None));
                 (
                     scene
                         .zip(pivot)
-                        .map(|(t, p)| a.exposure_under(a.target(f64::from(t), p), c).log2() as f32),
-                    Some((c.log2(), anchor)),
+                        .map(|(t, p)| a.exposure(a.target(f64::from(t), p)).log2() as f32),
+                    Some(a.max.log2()),
                     (a.strength != 1.0).then_some(a.strength),
                 )
             }
             svet_render::exposure::Exposure::Manual(_) => (None, None, None),
-        };
-        (row.sky_share, row.floor_share) = match row.ceiling {
-            Some((_, Some(_))) => self
-                .readout
-                .filter(|r| r.ceiling > 0.0)
-                .map_or((None, None), |r| (Some(r.sky_share), Some(r.sky_floor))),
-            _ => (None, None),
-        };
-        row.lift = match (row.ceiling, self.lighting.exposure) {
-            (Some((_, Some(_))), svet_render::exposure::Exposure::Auto(a)) => {
-                Some(a.sky_anchor_lift)
-            }
-            _ => None,
-        };
-        row.highlight = match self.lighting.exposure {
-            svet_render::exposure::Exposure::Auto(a) if a.highlight_percentile > 0.0 => {
-                self.readout.and_then(|r| r.highlight).map(f32::log2)
-            }
-            _ => None,
         };
     }
 }

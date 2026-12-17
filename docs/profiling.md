@@ -1,16 +1,15 @@
 # Profiling the fly-through
 
 How to find out why a frame was slow. The decisions behind it are ADR-0077 (the `profiling`
-facade, a collector only behind a feature) and ADR-0099 (the views: Tracy is the deep view, by
-the owner's pick of 2026-12-01). Without a profiler feature the engine's scopes compile to
-nothing.
+facade, a collector only behind a feature) and ADR-0099 (the views: Tracy is the deep view).
+Without a profiler feature the engine's scopes compile to nothing.
 
 | Build | For | What you get |
 |---|---|---|
 | `--features profiler-tracy` | a person | [Tracy](https://github.com/wolfpld/tracy): the timeline of every thread, the GPU lanes, a frame graph, statistics, a live view while you play |
 | `--features profiler` | an agent, and the overlay | `--profiler-dump DIR`: a Chrome trace and a text tree of the last 240 frames, ranked by `scripts/profile-top.mjs`; `run.json`'s `scopes_top`; the menu's `profiler page` |
 
-The two features exclude each other.
+The two features exclude each other: the `profiling` facade takes one collector.
 
 ## Setup
 
@@ -53,7 +52,7 @@ it as a `.tracy` file.
     threads.
   - Tracy's own threads (`Tracy Profiler`, `Tracy Symbol Worker`, ...) appear only with
     sampling on.
-- **The GPU tracks**, `gpu` (the frame's 22 passes, each `gpu:<pass>`) and `gpu bake` (one
+- **The GPU tracks**, `gpu` (the frame's passes, each `gpu:<pass>`) and `gpu bake` (one
   `gpu:bake` span per bake step that read its timer). They are the frame timer's readings
   placed end to end from the moment the fly-through hands them over, on the CPU's clock: one
   to three frames after the frame that drew them, so read their lengths, not their alignment
@@ -116,9 +115,11 @@ writes `scopes_top` into `run.json`. The flags (`--profiler-dump-wgpu`, `--profi
 
 ## The overlay in the window
 
-The stat overlay answers "is this frame over"; the timeline is Tracy's. Under `--features
-profiler` the menu's `profiler page` (Readings) shows two rows over a frame-time strip of the
-last 2 s:
+The stat overlay answers "is this frame over"; the timeline is Tracy's. The window's glance
+row (`frame 16.8  main 9.1  bake -  gpu 7.2 ms`, `docs/flythrough.md`) is the same row from the
+HUD's own clocks in every build. Under `--features profiler` the menu's `profiler page`
+(Readings) shows two rows in place of the `perf` page (`F2`'s cycle) over a frame-time strip
+of the last 2 s; arming or freezing with `F3` moves the cycle to `perf`:
 
 ```
 frame 19.20  main 18.70  bake 4.00  gpu 9.10 ms
@@ -137,6 +138,5 @@ profiler: live, mean of the last 60 frames, F3 freezes
   second `F3` while armed freezes at once; one while frozen runs again. The same entry is
   the Debug page's `profiler freeze`.
 
-The page tells which part of the frame is over; why is Tracy's. The two features exclude each
-other (the `profiling` facade takes one collector), so the next step is the `profiler-tracy`
-build on the same scene and Tracy's frame graph, as above.
+The page tells which part of the frame is over; why is Tracy's: the next step is the
+`profiler-tracy` build on the same scene and Tracy's frame graph, as above.

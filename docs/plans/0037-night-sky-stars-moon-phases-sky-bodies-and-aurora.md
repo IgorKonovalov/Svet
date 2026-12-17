@@ -9,7 +9,7 @@
 > **Source:** the owner's question of 2026-10-22 about a comet and northern lights at night, the outdoor batch's
 > standing answers (the game sets time; readings on both adapters), and the owner's answers that the night look is a
 > blue-shifted, desaturated tint (2026-10-22) and that no flicker and no aliasing come first (2026-11-03).
-> **Starts after:** [Plan 0035](0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md) closes and merges,
+> **Starts after:** [Plan 0035](done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md) closes and merges,
 > before Plan 0036 (owner, 2026-11-17, Plan 0036's question 2). The base is main after that merge. It builds on [Plan
 > 0032](done/0032-sun-and-sky-hillaire-atmosphere-time-of-day-and-an-outdoor-testbed.md)'s "Interface for Plans 0033 to
 > 0037", on Plan 0086's `E_sky`, on [Plan 0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md)'s

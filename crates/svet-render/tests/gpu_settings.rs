@@ -2,6 +2,9 @@
 //! nothing, a `Settle` field applies on the next frame and restarts the history once, a `Live`
 //! field keeps it, and a `Rebuild` field waits for the caller.
 
+mod support;
+
+use support::device;
 use svet_render::test_support::FrameSetters;
 use svet_render::{
     Camera, Frame, GpuWorld, LightSettings, RenderSettings,
@@ -11,10 +14,6 @@ use svet_render::{
 };
 use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk, brick_of_slot};
 use svet_world::*;
-
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    svet_render::test_support::any_device(16 << 20, wgpu::Features::empty())
-}
 
 /// A hand-built box: one chunk, rock walls one brick thick around air, a rock pillar in the
 /// middle, mirrored.
@@ -215,5 +214,5 @@ fn under_fsr2_its_knobs_keep_the_history_and_the_scale_restarts_it() {
     let read = assert_classes(&device, &queue, &mut frame, &gpu, |n| {
         n.starts_with("fsr2.") || ["scale", "upscaler"].contains(&n)
     });
-    assert_eq!(read, 7);
+    assert_eq!(read, 6);
 }

@@ -18,7 +18,7 @@ compiles against today's API.
 
 The crates are not on crates.io yet; depend on the repository, as the
 [README](../README.md#use-it-as-a-library) shows. The API is 0.x: any minor may break it, and
-the [CHANGELOG](../CHANGELOG.md) lists every break and the deprecated name kept for one minor.
+the [CHANGELOG](../CHANGELOG.md) lists every break with the call that takes its place.
 
 ## The scale
 
@@ -42,8 +42,8 @@ A world is built from a `WorldSource` (a closure in `FnSource`, a constant in
 `UniformSource`, prefabs stamped over a source in `StampedSource`) over a bounded
 `ChunkExtent`, or streamed around a focus by a `Streamer`. Every edit is an `EditOp` (a shape,
 a mode, the parameters) applied through the world's `WorldWriter`, and returns an `EditResult`:
-the voxels changed per old material, the chunks touched and the box. The same op on the same world gives
-the same voxels and the same result on every machine.
+the voxels changed per old material, the chunks touched and the box. The same op on the same
+world gives the same voxels and the same result on every machine.
 
 <!-- quoted from crates/svet-world/examples/edit_and_query.rs, from its first use line -->
 ```rust
@@ -158,6 +158,17 @@ neither `Clone`; everything else holds the `Arc<World>` and reads:
   built and demotes and evicts the far ones through it; `wait_idle` blocks until its queue
   drains (tests, startup).
 
+A streamer with clip levels fills the far field in view first when the game tells it where it
+looks: `Streamer::set_view(Some(StreamView::new(forward, cos_half)))` each frame, a cone in Q14
+that holds the frame's corners plus a margin over 8 degrees, the turn at which the order is
+keyed again. The coarsest level's clip chunks in the cone then go ahead of the full chunks
+outside the priority footprint, and `StreamEvents::view` hands the mirror the view its uploads
+follow. **With no view every clip chunk counts as in view**, so the full tier waits for the
+coarsest level's whole ball; a game that streams clip levels sets one. A start that wants
+ground from its first frame waits for `svet_runtime::startup::far_ground` (the coarsest
+level's chunks in the cone, with no margin while the camera cannot turn) to be generated and
+mirrored: `Stage::Far`.
+
 An `Arc<World>`, `Server::world()` or a shared client's world cannot edit: the edit entry points
 are the writer's alone. The chunk store's writers (`ChunkStore::insert`, `remove` and
 `write_lock`, and `World::insert_lod`, `remove_lod`, `insert_clip` and `remove_clip`) are the
@@ -181,7 +192,6 @@ on the GPU, filled by `sync`; `Frame` renders it, configured by `RenderSettings`
 frame to a window's surface. `headless_device` opens a device without a window. Each object
 takes the device and queue once, at construction, and keeps them (ADR-0105): no method takes
 either again, and `encode` takes only the caller's `CommandEncoder`, which the caller submits.
-
 
 <!-- quoted from crates/svet-render/examples/one_frame.rs, from its first use line -->
 ```rust ignore
@@ -267,6 +277,11 @@ What the game asks:
 - **A window.** `svet-app`'s shell owns the `winit` loop and the surface; the README's
   [window example](../README.md#use-it-as-a-library) (`minimal_window`) is the same path with a
   `Presenter`.
+- **An interface around the view.** Two `App` hooks are the seam a game's editor or menu
+  draws on: `App::window_event` sees each window event first and returns `true` to keep a key,
+  button or wheel event out of `Input` (the interface took it), and `App::cursor` answers
+  `Cursor::Grabbed` or `Cursor::Free` before every frame, the shell grabbing or freeing the
+  pointer on a change. `svet-editor` (`apps/editor`) draws its egui panels this way.
 - **Emission at runtime.** A visual change is a render-side scale,
   `Frame::set_emission_scale(material, scale)`, which leaves the world untouched; an
   authoritative change is a `Mode::Replace` op from one material to a brighter one.
@@ -274,6 +289,13 @@ What the game asks:
   `Frame::invalidate` with the result's `aabb` drops the frame's history there and hands the
   box to the light store, which re-bakes around it (`frame.light_mut().rebake_digs`, or the
   bake queue's own slices when it runs).
+- **A far field.** A streamer whose `Residency::clip` names clip levels feeds a mirror that
+  reserves them (`GpuWorldConfig::{clip_window, clip_records, clip_quads}`);
+  `GpuWorld::set_far` places the levels and `Frame::set_far_field` draws them, under
+  `BuildSettings::far_draw`. The streamer's side, the view it fills first, is under
+  [Who writes the world](#who-writes-the-world).
+- **Air between the eye and a hit.** `RenderSettings::aerial` is on in every profile and off
+  on a bare `Frame`; `Sky::haze` and `Sky::mist` are its media.
 - **Readbacks.** `Frame::read_rgba8` reads the frame's image; the others (any texture, pass
   timers, statistics) live in `svet_render::debug`.
 
@@ -440,9 +462,10 @@ fn wav(stereo: &[f32]) -> Vec<u8> {
 ## Server, client and logic
 
 Even solo, the game runs a `Server` that owns the world and its op log, and a `Client` that
-reads it over a `Channel` (the pair `mem_pair()` returns, in one process). The game's rules live in a `Logic`:
-each tick it gets the clients' input bytes and asks the `Host` for ops. A logic that is a pure
-function of its seed and inputs replays: the op log and the input log rebuild the session.
+reads it over a `Channel` (the pair `mem_pair()` returns, in one process). The game's rules
+live in a `Logic`: each tick it gets the clients' input bytes and asks the `Host` for ops. A
+logic that is a pure function of its seed and inputs replays: the op log and the input log
+rebuild the session.
 
 <!-- quoted from crates/svet-net/examples/solo_server.rs, from its first use line -->
 ```rust
@@ -543,9 +566,8 @@ step's ticks; `Streamer::update` and `poll`; `GpuWorld::apply_events`, `take_pre
 `set_focus`; `GpuWorld::sync`, submitted, and a device poll (a window's present does it);
 `RadiusRule::step` on `PressureTerms::of`, its change handed to `Streamer::set_radii`;
 `QueueStep::begin`, `queue_view`, `bake_queue_step` and `QueueStep::end`. A game's frame adds its
-own encode and present after the queue's step. The file is not quoted here: at about 80 lines of
-consumer code it is past the guide's cap for a quote, and `tests/gpu_runtime_example.rs` runs it
-on the software adapter.
+own encode and present after the queue's step. The file is not quoted here: it is past the
+guide's cap for a quote, and `tests/gpu_runtime_example.rs` runs it on the software adapter.
 
 What the game asks:
 
@@ -555,8 +577,8 @@ What the game asks:
   near chunks arrive and the pre-roll (`svet_render::bake::PreRoll`) steps;
   `Stages::progress` is the bar.
 - **A drain at start.** `QueueStep::begin(now_ms, Some(seconds))` starts one; set the queue's
-  budget to `light::PRE_ROLL_DRAIN_MS` while it runs and back when `QueueStep::end` reports
-  its end.
+  slice (`RenderSettings::bake`'s `slice.waiting_ms`) to `light::PRE_ROLL_DRAIN_MS` while it
+  runs and back when `QueueStep::end` reports its end.
 
 ## The first consumer's needs, mapped
 
@@ -585,6 +607,6 @@ mapped", maps to these items:
 | Dynamic entities lit with the world | `svet-entity`, `svet-render`'s `EntityMirror` ([entities](entities.md)); no compiled example renders an entity yet, so `docs/entities.md` is the walk-through |
 | `.vox` import | `svet-assets`: `VoxScene`, `VoxMap`, `MaterialFile` |
 
-Not in the engine yet: volumetrics (dust, fog) and debris (M8), and the listen server,
-prediction, replication, late join and positional voice (M9), as `docs/roadmap.md` schedules
-them.
+Not in the engine yet: dust, smoke and debris (M8; the sky's haze and ground mist are in, as
+`Sky`'s media), and the listen server, prediction, replication, late join and positional voice
+(M9), as `docs/roadmap.md` schedules them.

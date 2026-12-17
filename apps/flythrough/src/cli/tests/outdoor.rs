@@ -1,9 +1,8 @@
 //! The outdoor section's lighting flags: the penumbra, the key light's far source, the defaults' picks,
-//! the sky term's normal and bounce, the exposure's ceiling.
+//! the sky term's normal and bounce, the exposure's rate and strength.
 
 use crate::cli::parse_args_from;
 use crate::test_support::argv;
-use svet_render::exposure::Exposure;
 
 /// `--penumbra`: disc unless named (Plan 0098 Phase 4, the fly-through's `DEFAULT_PENUMBRA`),
 /// which the banner leaves out; approach reaches the lighting and the banner.
@@ -44,58 +43,15 @@ fn key_far_is_column_step_unless_named() {
             .line()
             .contains("key far column, key far mix blend, ")
     );
-    let r = parse_args_from(argv(&["--source", "outdoor", "--key-far", "ray"])).unwrap();
-    assert_eq!(r.start_lighting().key_far, KeyFar::Ray);
-    assert!(r.start_modes(0.0).line().contains("key far ray, "));
+    assert_eq!(
+        parse_args_from(argv(&["--source", "outdoor", "--key-far", "ray"])).err(),
+        Some("--key-far takes baked or column, not ray".to_owned())
+    );
     let r = parse_args_from(argv(&["--source", "outdoor", "--key-far", "baked"])).unwrap();
     assert_eq!(r.start_lighting().key_far, KeyFar::Baked);
     assert!(r.start_modes(0.0).line().contains("key far baked, "));
     assert!(parse_args_from(argv(&["--key-far", "far"])).is_err());
     assert!(parse_args_from(argv(&["--key-far-mix", "fade"])).is_err());
-}
-
-/// `--sky-anchor` and `--exposure-max` reach the auto exposure; unset is no anchor under the
-/// constant ceiling +4 EV (the default), and the banner names an anchor with a sky set, and
-/// nothing for none.
-#[test]
-fn the_ceiling_flags_reach_the_auto_exposure() {
-    let auto = |v: &[&str]| match parse_args_from(argv(v)).unwrap().start_lighting().exposure {
-        Exposure::Auto(a) => a,
-        Exposure::Manual(_) => panic!("auto"),
-    };
-    let a = auto(&["--source", "outdoor"]);
-    assert_eq!((a.sky_anchor_ev, a.max), (None, 16.0));
-    let a = auto(&[
-        "--source",
-        "outdoor",
-        "--sky-anchor",
-        "4",
-        "--exposure-max",
-        "-1",
-    ]);
-    assert_eq!((a.sky_anchor_ev, a.max), (Some(4.0), 0.5));
-    assert_eq!(
-        auto(&["--source", "outdoor", "--sky-anchor", "none"]).sky_anchor_ev,
-        None
-    );
-    let r = parse_args_from(argv(&["--source", "outdoor", "--sky-anchor", "2"])).unwrap();
-    assert!(r.start_modes(0.0).line().contains("sky anchor 2, "));
-    let r = parse_args_from(argv(&["--source", "outdoor", "--sky-anchor", "4"])).unwrap();
-    assert!(r.start_modes(0.0).line().contains("sky anchor 4, "));
-    for v in [
-        &["--source", "outdoor"][..],
-        &["--source", "outdoor", "--sky-anchor", "none"],
-    ] {
-        let r = parse_args_from(argv(v)).unwrap();
-        assert!(!r.start_modes(0.0).line().contains("sky anchor"), "{v:?}");
-    }
-    for bad in [
-        &["--sky-anchor", "13"][..],
-        &["--sky-anchor", "x"],
-        &["--exposure-max", "9"],
-    ] {
-        assert!(parse_args_from(argv(bad)).is_err(), "{bad:?}");
-    }
 }
 
 /// `--sky-normal` and `--sky-bounce` reach the lighting and the banner; the defaults,
@@ -262,7 +218,7 @@ fn the_exposure_rate_reaches_the_run() {
 #[test]
 fn an_arm_picked_at_start_is_built_while_loading() {
     let stages = |r: &crate::cli::Args| {
-        svet_runtime::startup::Stages::list(true, false, r.light_arms_at_start())
+        svet_runtime::startup::Stages::list(true, false, r.light_arms_at_start(), false)
             .into_iter()
             .map(svet_runtime::startup::Stage::name)
             .collect::<Vec<_>>()
@@ -504,227 +460,14 @@ fn the_cave_in_a_window_pre_rolls_full_and_the_outdoor_hills_near() {
     }
 }
 
-/// `--sky-anchor-floor` reaches the auto exposure, 1/16 by default and unnamed; another value is
-/// named `sky anchor floor X` and `off` (0) `sky anchor floor off` with a sky and an anchor set; out of (0,
-/// 1] it is refused; `--check-args` accepts it.
-#[test]
-fn the_sky_anchor_floor_reaches_the_run() {
-    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert_eq!(r.start_auto().sky_anchor_floor, 0.0625);
-    assert_eq!(
-        r.start_auto().sky_anchor_floor,
-        svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_FLOOR
-    );
-    assert!(!r.start_modes(0.0).line().contains("sky anchor floor"));
-    for (v, floor, word) in [
-        ("0.125", 0.125f32, "sky anchor floor 0.125, "),
-        ("0.25", 0.25, "sky anchor floor 0.25, "),
-        ("off", 0.0, "sky anchor floor off, "),
-    ] {
-        let r = parse_args_from(argv(&[
-            "--source",
-            "outdoor",
-            "--sky-anchor",
-            "4",
-            "--sky-anchor-floor",
-            v,
-        ]))
-        .unwrap();
-        assert_eq!(r.start_auto().sky_anchor_floor, floor);
-        let line = r.start_modes(0.0).line();
-        assert!(line.contains(word), "{line}");
-    }
-    let r = parse_args_from(argv(&[
-        "--source",
-        "outdoor",
-        "--sky-anchor-floor",
-        "0.0625",
-    ]))
-    .unwrap();
-    assert!(!r.start_modes(0.0).line().contains("sky anchor floor"));
-    for bad in ["0", "-0.5", "1.5", "most"] {
-        assert!(
-            parse_args_from(argv(&["--sky-anchor-floor", bad])).is_err(),
-            "{bad}"
-        );
-    }
-    assert!(parse_args_from(argv(&["--check-args", "--sky-anchor-floor", "off"])).is_ok());
-}
-
-/// `--sky-anchor-lift` reaches the auto exposure, 4 by default and unnamed; another value is
-/// named `sky anchor lift L` and `off` (`None`) `sky anchor lift off` with a sky and an anchor set; out of
-/// [0, 12] it is refused; `--check-args` accepts `4` and `off`.
-#[test]
-fn the_sky_anchor_lift_reaches_the_run() {
-    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert_eq!(r.start_auto().sky_anchor_lift, Some(4.0));
-    assert_eq!(
-        r.start_auto().sky_anchor_lift,
-        Some(svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_LIFT)
-    );
-    assert!(!r.start_modes(0.0).line().contains("sky anchor lift"));
-    for (v, lift, word) in [
-        ("6", Some(6.0f32), "sky anchor lift 6, "),
-        ("2", Some(2.0), "sky anchor lift 2, "),
-        ("off", None, "sky anchor lift off, "),
-    ] {
-        let r = parse_args_from(argv(&[
-            "--source",
-            "outdoor",
-            "--sky-anchor",
-            "4",
-            "--sky-anchor-lift",
-            v,
-        ]))
-        .unwrap();
-        assert_eq!(r.start_auto().sky_anchor_lift, lift);
-        let line = r.start_modes(0.0).line();
-        assert!(line.contains(word), "{line}");
-    }
-    let r = parse_args_from(argv(&["--source", "outdoor", "--sky-anchor-lift", "4"])).unwrap();
-    assert!(!r.start_modes(0.0).line().contains("sky anchor lift"));
-    for bad in ["-1", "12.5", "most"] {
-        assert!(
-            parse_args_from(argv(&["--sky-anchor-lift", bad])).is_err(),
-            "{bad}"
-        );
-    }
-    for ok in ["4", "off"] {
-        assert!(parse_args_from(argv(&["--check-args", "--sky-anchor-lift", ok])).is_ok());
-    }
-}
-
-/// `--exposure-highlight` reaches the auto exposure, off (0) by default and unnamed, as is
-/// `off`; a percentile is named `exposure highlight P`; out of [50, 100] it is refused;
-/// `--check-args` accepts it.
-#[test]
-fn the_exposure_highlight_reaches_the_run() {
-    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert_eq!(r.start_auto().highlight_percentile, 0.0);
-    assert!(!r.start_modes(0.0).line().contains("exposure highlight"));
-    for (v, p) in [("97.5", 97.5f32), ("99", 99.0), ("off", 0.0)] {
-        let r = parse_args_from(argv(&["--source", "outdoor", "--exposure-highlight", v])).unwrap();
-        assert_eq!(r.start_auto().highlight_percentile, p);
-        let line = r.start_modes(0.0).line();
-        if p > 0.0 {
-            assert!(
-                line.contains(&format!("exposure highlight {p}, ")),
-                "{line}"
-            );
-        } else {
-            assert!(!line.contains("exposure highlight"), "{line}");
-        }
-    }
-    for bad in ["0", "49", "100.5", "most"] {
-        assert!(
-            parse_args_from(argv(&["--exposure-highlight", bad])).is_err(),
-            "{bad}"
-        );
-    }
-    assert!(parse_args_from(argv(&["--check-args", "--exposure-highlight", "off"])).is_ok());
-}
-
-/// `--exposure-highlight-pull` reaches the auto exposure: unset, the cave (the default source)
-/// starts at the ceiling +4 EV and the bound 1.5 EV, the level, the showcase and the outdoor
-/// hills with no bound and their own ceilings; a value replaces the cave's bound and `off` drops it, and
-/// `--exposure-max` still sets the cave's ceiling; out of [0, 16] it is refused.
-#[test]
-fn the_exposure_highlight_pull_reaches_the_run() {
-    let cave = parse_args_from(argv(&[])).unwrap().start_auto();
-    assert_eq!((cave.max, cave.highlight_max_pull_ev), (16.0, Some(1.5)));
-    let named = parse_args_from(argv(&["--source", "cave"]))
-        .unwrap()
-        .start_auto();
-    assert_eq!(named, cave);
-    for source in ["level", "showcase", "outdoor"] {
-        let a = parse_args_from(argv(&["--source", source]))
-            .unwrap()
-            .start_auto();
-        assert_eq!(a.highlight_max_pull_ev, None, "{source}");
-    }
-    let level = parse_args_from(argv(&["--level"])).unwrap().start_auto();
-    assert_eq!(level.max, svet_render::exposure::AutoExposure::eye().max);
-    for (v, k) in [("0.75", Some(0.75f32)), ("0", Some(0.0)), ("off", None)] {
-        let a = parse_args_from(argv(&["--exposure-highlight-pull", v]))
-            .unwrap()
-            .start_auto();
-        assert_eq!((a.max, a.highlight_max_pull_ev), (16.0, k), "{v}");
-    }
-    let a = parse_args_from(argv(&["--exposure-max", "3"]))
-        .unwrap()
-        .start_auto();
-    assert_eq!((a.max, a.highlight_max_pull_ev), (8.0, Some(1.5)));
-    let a = parse_args_from(argv(&[
-        "--source",
-        "outdoor",
-        "--exposure-highlight-pull",
-        "2",
-    ]))
-    .unwrap()
-    .start_auto();
-    assert_eq!(a.highlight_max_pull_ev, Some(2.0));
-    for bad in ["-1", "16.5", "most"] {
-        assert!(
-            parse_args_from(argv(&["--exposure-highlight-pull", bad])).is_err(),
-            "{bad}"
-        );
-    }
-    assert!(parse_args_from(argv(&["--check-args", "--exposure-highlight-pull", "off"])).is_ok());
-}
-
-/// `--sky-anchor-share` reaches the auto exposure, 1/256 by default and unnamed; another value is
-/// named `sky anchor share X` and `off` (0) `sky anchor share off` with a sky and an anchor set; out of (0, 1]
-/// it is refused.
-#[test]
-fn the_sky_anchor_share_reaches_the_run() {
-    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert_eq!(r.start_auto().sky_anchor_share, 1.0 / 256.0);
-    assert_eq!(
-        r.start_auto().sky_anchor_share,
-        svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_SHARE
-    );
-    assert!(!r.start_modes(0.0).line().contains("sky anchor share"));
-    for (v, share, word) in [
-        ("0.25", 0.25f32, "sky anchor share 0.25, "),
-        ("off", 0.0, "sky anchor share off, "),
-    ] {
-        let r = parse_args_from(argv(&[
-            "--source",
-            "outdoor",
-            "--sky-anchor",
-            "4",
-            "--sky-anchor-share",
-            v,
-        ]))
-        .unwrap();
-        assert_eq!(r.start_auto().sky_anchor_share, share);
-        let line = r.start_modes(0.0).line();
-        assert!(line.contains(word), "{line}");
-    }
-    let r = parse_args_from(argv(&[
-        "--source",
-        "outdoor",
-        "--sky-anchor-share",
-        "0.00390625",
-    ]))
-    .unwrap();
-    assert!(!r.start_modes(0.0).line().contains("sky anchor share"));
-    for bad in ["0", "-0.5", "1.5", "most"] {
-        assert!(
-            parse_args_from(argv(&["--sky-anchor-share", bad])).is_err(),
-            "{bad}"
-        );
-    }
-}
-
 /// Plan 0098 Phase 4 (ADR-0082, window W2's picks): with no flag the start's lighting and look
-/// are the five picks (light history off, key far column, key far mix step, the disc penumbra,
-/// far normal 4..8) and the arms not picked are off (`landing fade`, `source fade`, `far light
-/// wide`, `light history far`); the lighting row and the banner name none of them. Each flag
-/// moves its row alone and is named: `--light-history on` reads `light history on`, `--key-far
-/// baked` and `--key-far-mix blend` read `key far baked, key far mix blend`, `--penumbra
-/// approach` reads `penumbra approach`, `--far-normal 2,6` sets the band. `--calm` is gone (the
-/// defaults are its combination).
+/// are the picks (key far column, key far mix step, the disc penumbra, far normal 4..8), the
+/// arms not picked are off (`far light wide`) and `light history far` is on
+/// (Plan 0033 brief 11e-2); the lighting row and the banner name none of them. Each flag
+/// moves its row alone and is named: `--key-far baked` and `--key-far-mix blend` read `key far
+/// baked, key far mix blend`, `--penumbra approach` reads `penumbra approach`, `--far-normal
+/// 2,6` sets the band. `--calm` and `--light-history` are refused (the light history's one
+/// switch is `--light-history-far`).
 #[test]
 fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
     use crate::hud::HudRow;
@@ -732,46 +475,17 @@ fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
     let base = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
     let l = base.start_lighting();
     assert_eq!(
-        (l.light_history, l.key_far, l.key_far_mix, l.penumbra),
-        (false, KeyFar::Column, KeyFarMix::Step, Penumbra::Disc)
+        (l.key_far, l.key_far_mix, l.penumbra),
+        (KeyFar::Column, KeyFarMix::Step, Penumbra::Disc)
     );
     assert_eq!(base.start_look().far_normal, [4.0, 8.0]);
-    assert_eq!(
-        (
-            l.landing_fade,
-            l.source_fade,
-            l.far_light_wide,
-            l.light_history_far
-        ),
-        (false, false, false, false)
-    );
+    assert!(l.light_history_far);
     let m = base.start_modes(0.0);
     assert!(!m.row(HudRow::Lighting).contains("light history"));
     let banner = m.banner(0.0).unwrap().replace('\n', ", ");
-    for word in [
-        "calm",
-        "light history",
-        "key far",
-        "penumbra",
-        "landing fade",
-    ] {
+    for word in ["calm", "light history", "key far", "penumbra"] {
         assert!(!banner.contains(word), "{word}: {banner}");
     }
-
-    let r = parse_args_from(argv(&["--source", "outdoor", "--light-history", "on"])).unwrap();
-    assert_eq!(
-        r.start_lighting(),
-        svet_render::settings::Lighting {
-            light_history: true,
-            ..l
-        },
-        "--light-history on moves its row alone"
-    );
-    let m = r.start_modes(0.0);
-    let row = m.row(HudRow::Lighting);
-    assert!(row.contains("light history on, "), "{row}");
-    let banner = m.banner(0.0).unwrap().replace('\n', ", ");
-    assert!(banner.contains("light history on, "), "{banner}");
 
     let r = parse_args_from(argv(&[
         "--source",
@@ -788,8 +502,8 @@ fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
     .unwrap();
     let k = r.start_lighting();
     assert_eq!(
-        (k.light_history, k.key_far, k.key_far_mix, k.penumbra),
-        (false, KeyFar::Baked, KeyFarMix::Blend, Penumbra::Approach)
+        (k.key_far, k.key_far_mix, k.penumbra),
+        (KeyFar::Baked, KeyFarMix::Blend, Penumbra::Approach)
     );
     assert_eq!(r.start_look().far_normal, [2.0, 6.0]);
     let banner = r.start_modes(0.0).banner(0.0).unwrap().replace('\n', ", ");
@@ -800,93 +514,7 @@ fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
     assert!(banner.contains("penumbra approach, "), "{banner}");
 
     assert!(parse_args_from(argv(&["--source", "outdoor", "--calm"])).is_err());
-    assert!(parse_args_from(argv(&["--light-history", "maybe"])).is_err());
-    let r = parse_args_from(argv(&["--source", "outdoor", "--landing-fade", "on"])).unwrap();
-    assert!(r.start_lighting().landing_fade);
-    let banner = r.start_modes(0.0).banner(0.0).unwrap().replace('\n', ", ");
-    assert!(banner.contains("landing fade on, "), "{banner}");
-    assert!(parse_args_from(argv(&["--landing-fade", "maybe"])).is_err());
-}
-
-/// Plan 0098 Phase 6b: `--source-fade on` sets `Lighting::source_fade` and the lighting row reads
-/// `source fade on`; the defaults leave it off and the row does not name it.
-#[test]
-fn source_fade_parses_and_the_defaults_leave_it_off() {
-    let base = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert!(!base.start_lighting().source_fade);
-    let banner = base.start_modes(0.0).banner(0.0).unwrap();
-    assert!(!banner.contains("source fade"), "{banner}");
-    let r = parse_args_from(argv(&[
-        "--source",
-        "outdoor",
-        "--landing-fade",
-        "on",
-        "--source-fade",
-        "on",
-    ]))
-    .unwrap();
-    assert!(r.start_lighting().source_fade);
-    let banner = r.start_modes(0.0).banner(0.0).unwrap().replace('\n', ", ");
-    assert!(banner.contains("source fade on, "), "{banner}");
-    assert!(banner.contains("landing fade on, "), "{banner}");
-    let mut row = String::new();
-    r.start_modes(0.0).write_diag(&mut row);
-    assert!(row.contains("source fade on, "), "{row}");
-    assert!(parse_args_from(argv(&["--source-fade", "maybe"])).is_err());
-}
-
-/// Plan 0098 Phases 8, 14 and 17: `Lighting::dig_hold` is `on` by default and the row does
-/// not name it; `--dig-hold rays` and `--dig-hold off` set it and the lighting row and the
-/// banner name it; `--dig-hold land` and `--dig-hold near` are refused.
-#[test]
-fn dig_hold_is_on_rays_and_off_names_itself() {
-    use svet_render::settings::DigHold;
-    let base = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert_eq!(base.start_lighting().dig_hold, DigHold::On);
-    let banner = base.start_modes(0.0).banner(0.0).unwrap();
-    assert!(!banner.contains("dig hold"), "{banner}");
-    for gone in ["land", "near"] {
-        assert!(
-            parse_args_from(argv(&["--source", "outdoor", "--dig-hold", gone])).is_err(),
-            "{gone} is refused"
-        );
-    }
-    for (v, d) in [("rays", DigHold::Rays), ("off", DigHold::Off)] {
-        let r = parse_args_from(argv(&["--source", "outdoor", "--dig-hold", v])).unwrap();
-        assert_eq!(r.start_lighting().dig_hold, d);
-        let banner = r.start_modes(0.0).banner(0.0).unwrap().replace('\n', ", ");
-        assert!(banner.contains(&format!("dig hold {v}, ")), "{banner}");
-        let mut row = String::new();
-        r.start_modes(0.0).write_diag(&mut row);
-        assert!(row.contains(&format!("dig hold {v}, ")), "{row}");
-    }
-    assert!(parse_args_from(argv(&["--dig-hold", "maybe"])).is_err());
-}
-
-/// Plan 0105 Phase 7a (the owner's window): `Lighting::dig_estimate` is `depth` by default
-/// and the banner does not name it; `--dig-estimate surface` sets it and the banner and the
-/// lighting row name it; `--dig-estimate depth` sets the default; `--dig-estimate maybe` is
-/// refused.
-#[test]
-fn dig_estimate_is_surface_or_depth_and_names_itself() {
-    use svet_render::settings::DigEstimate;
-    let base = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert_eq!(base.start_lighting().dig_estimate, DigEstimate::Depth);
-    let banner = base.start_modes(0.0).banner(0.0).unwrap();
-    assert!(!banner.contains("dig estimate"), "{banner}");
-    let mut row = String::new();
-    base.start_modes(0.0).write_diag(&mut row);
-    assert!(!row.contains("dig estimate"), "{row}");
-    let r = parse_args_from(argv(&["--source", "outdoor", "--dig-estimate", "depth"])).unwrap();
-    assert_eq!(r.start_lighting().dig_estimate, DigEstimate::Depth);
-    let r = parse_args_from(argv(&["--source", "outdoor", "--dig-estimate", "surface"])).unwrap();
-    assert_eq!(r.start_lighting().dig_estimate, DigEstimate::Surface);
-    let banner = r.start_modes(0.0).banner(0.0).unwrap().replace('\n', ", ");
-    assert!(banner.contains("dig estimate surface, "), "{banner}");
-    let mut row = String::new();
-    r.start_modes(0.0).write_diag(&mut row);
-    assert!(row.contains("dig estimate surface, "), "{row}");
-    assert!(parse_args_from(argv(&["--dig-estimate", "maybe"])).is_err());
+    assert!(parse_args_from(argv(&["--source", "outdoor", "--light-history", "on"])).is_err());
 }
 
 /// No `--key-at` or `--key-horizon` flag stands (unknown arguments), and
@@ -906,6 +534,38 @@ fn the_removed_key_settings_fail_to_parse() {
         err(&["--key-cover", "record"]).as_deref(),
         Some("--key-cover takes off or ray, not record")
     );
+}
+
+/// Plan 0140 Phase 4: `--entity-sun-shadow` is `hard` unless named, which the lighting row and
+/// the banner leave out; `off` reaches the lighting, the row and the banner; the withdrawn
+/// `soft` and another word are refused with the two values named.
+#[test]
+fn entity_sun_shadow_is_hard_unless_named() {
+    use crate::hud::HudRow;
+    use svet_render::settings::EntitySunShadow;
+    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
+    assert_eq!(r.start_lighting().entity_sun_shadow, EntitySunShadow::Hard);
+    let m = r.start_modes(0.0);
+    assert!(!m.row(HudRow::Lighting).contains("entity sun shadow"));
+    assert!(!m.banner(0.0).unwrap().contains("entity sun shadow"));
+    let r = parse_args_from(argv(&["--source", "outdoor", "--entity-sun-shadow", "off"])).unwrap();
+    assert_eq!(r.start_lighting().entity_sun_shadow, EntitySunShadow::Off);
+    let m = r.start_modes(0.0);
+    let row = m.row(HudRow::Lighting);
+    assert!(row.contains("entity sun shadow off, "), "{row}");
+    let banner = m.banner(0.0).unwrap().replace('\n', ", ");
+    assert!(banner.contains("entity sun shadow off"), "{banner}");
+    let named = parse_args_from(argv(&["--entity-sun-shadow", "hard"])).unwrap();
+    assert_eq!(
+        named.start_lighting().entity_sun_shadow,
+        EntitySunShadow::Hard
+    );
+    for word in ["soft", "blob"] {
+        assert_eq!(
+            parse_args_from(argv(&["--entity-sun-shadow", word])).err(),
+            Some(format!("--entity-sun-shadow takes off or hard, not {word}"))
+        );
+    }
 }
 
 /// Plan 0100 Phase 6: `--key-cover` is `off` unless named, which the lighting row and the banner
@@ -1088,68 +748,36 @@ fn the_aerial_flag_takes_a_haze_peak() {
     assert_eq!(back.media.on(horizon).haze, 300.0);
 }
 
-/// Plan 0124 Phases 3 and 7: `--no-record-sky` and `--no-record-hold` reach the lighting,
-/// parents held unless named (the default), which the lighting row leaves out; an
-/// arm off the default shows there in the flags' words (`no record sky binary, no record hold
-/// seeded, `), and the debug page's `no record sky` cycles the arm, its row and the lighting row
-/// naming the new arm; flags off the defaults are named in the start banner and the queue row
-/// in their own words; an unknown arm is refused.
+/// Plan 0124 Phase 7: `--no-record-hold` reaches the lighting, held unless named (the
+/// default), which the lighting row leaves out; `seeded` shows there in the flag's words (`no
+/// record hold seeded, `), and the debug page's `no record hold` flips it, its row and the
+/// lighting row naming the new hold; a flag off the default is named in the start banner and
+/// the queue row in its own words; an unknown hold is refused, and `--no-record-sky` is no flag.
 #[test]
-fn no_record_arms_reach_the_lighting_and_the_row() {
+fn the_no_record_hold_reaches_the_lighting_and_the_row() {
     use crate::hud::HudRow;
-    use svet_render::settings::{NoRecordHold, NoRecordSky};
+    use svet_render::settings::NoRecordHold;
     let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    let l = r.start_lighting();
-    assert_eq!(
-        (l.no_record_sky, l.no_record_hold),
-        (NoRecordSky::Parents, NoRecordHold::Held)
-    );
+    assert_eq!(r.start_lighting().no_record_hold, NoRecordHold::Held);
     assert!(
         !r.start_modes(0.0)
             .row(HudRow::Lighting)
-            .contains("no record sky")
+            .contains("no record hold")
     );
-    for arm in NoRecordSky::ALL {
-        let r = parse_args_from(argv(&[
-            "--source",
-            "outdoor",
-            "--no-record-sky",
-            arm.name(),
-            "--no-record-hold",
-            "seeded",
-        ]))
-        .unwrap();
-        let l = r.start_lighting();
-        assert_eq!(
-            (l.no_record_sky, l.no_record_hold),
-            (arm, NoRecordHold::Seeded)
-        );
-        let row = r.start_modes(0.0).row(HudRow::Lighting);
-        assert!(
-            row.contains(&format!(
-                "no record sky {}, no record hold seeded, ",
-                arm.name()
-            )),
-            "{row}"
-        );
-    }
-    assert!(parse_args_from(argv(&["--no-record-sky", "column"])).is_err());
+    assert!(parse_args_from(argv(&["--no-record-sky", "parents"])).is_err());
     assert!(parse_args_from(argv(&["--no-record-hold", "both"])).is_err());
     let tog = crate::toggles::TOGGLES
         .iter()
-        .find(|t| t.name == "no record sky")
-        .expect("the no record sky toggle");
+        .find(|t| t.name == "no record hold")
+        .expect("the no record hold toggle");
     let mut m = parse_args_from(argv(&["--source", "outdoor"]))
         .unwrap()
         .start_modes(0.0);
     (tog.flip)(&mut m, 0.0);
-    assert_eq!(m.lighting.no_record_sky, NoRecordSky::Binary);
-    assert_eq!((tog.get)(&m), "no record sky binary, no record hold held");
+    assert_eq!(m.lighting.no_record_hold, NoRecordHold::Seeded);
+    assert_eq!((tog.get)(&m), "no record hold seeded");
     let row = m.row(HudRow::Lighting);
-    assert!(
-        row.contains("no record sky binary, no record hold held, "),
-        "{row}"
-    );
+    assert!(row.contains("no record hold seeded, "), "{row}");
     let window = parse_args_from(argv(&[
         "--source",
         "outdoor",
@@ -1161,12 +789,11 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
         "sizes",
         "--full-first",
         "2",
-        "--no-record-sky",
-        "binary",
         "--no-record-hold",
-        "held",
+        "seeded",
     ]))
     .unwrap();
+    assert_eq!(window.start_lighting().no_record_hold, NoRecordHold::Seeded);
     let banner = window
         .start_modes(0.0)
         .banner(0.0)
@@ -1176,7 +803,7 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
         "tree form grown",
         "woods sizes",
         "full first 2",
-        "no record sky binary, no record hold held",
+        "no record hold seeded",
     ] {
         assert!(text.contains(words), "{words}: {banner}");
     }
@@ -1193,4 +820,39 @@ fn the_footprint_is_near_dilated_by_the_light_radius() {
         parse(&["--near", "2"]).footprint(),
         Footprint { half: 2, reach: 4 }
     );
+}
+
+/// `--light-history-far on|off` sets `Lighting::light_history_far` alone; unset it is on (every
+/// profile's) and named nowhere, `off` the lighting row and the banner name (`light history far
+/// off, `); a value other than on or off is refused.
+#[test]
+fn the_light_history_far_flag_parses() {
+    use crate::hud::HudRow;
+    let base = parse_args_from(argv(&["--source", "ruins"])).unwrap();
+    let l = base.start_lighting();
+    assert!(l.light_history_far);
+    assert!(
+        !base
+            .start_modes(0.0)
+            .row(HudRow::Lighting)
+            .contains("light history far")
+    );
+    let on = parse_args_from(argv(&["--source", "ruins", "--light-history-far", "on"])).unwrap();
+    assert_eq!(on.start_lighting(), l, "on is the default");
+    let off = parse_args_from(argv(&["--source", "ruins", "--light-history-far", "off"])).unwrap();
+    let lighting = svet_render::settings::Lighting {
+        light_history_far: false,
+        ..l
+    };
+    assert_eq!(
+        off.start_lighting(),
+        lighting,
+        "the flag moves its row alone"
+    );
+    let m = off.start_modes(0.0);
+    let row = m.row(HudRow::Lighting);
+    assert!(row.contains("light history far off, "), "{row}");
+    let banner = m.banner(0.0).unwrap().replace('\n', ", ");
+    assert!(banner.contains("light history far off, "), "{banner}");
+    assert!(parse_args_from(argv(&["--light-history-far", "maybe"])).is_err());
 }

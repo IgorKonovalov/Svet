@@ -198,7 +198,7 @@ pub(crate) fn rgb(rgba: &[u8], bgra: bool) -> Vec<u8> {
 
 /// `rgb` (`width` x `height`, rows top to bottom) as an 8-bit RGB PNG at `path`, its directory
 /// made if missing.
-fn write_png(path: &Path, rgb: &[u8], width: u32, height: u32) -> Result<(), String> {
+pub(crate) fn write_png(path: &Path, rgb: &[u8], width: u32, height: u32) -> Result<(), String> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
@@ -287,7 +287,7 @@ mod tests {
     }
 
     /// The start text names a flag the run was given: the mode banner at its start carries
-    /// the lighting line, and `--key-far ray` shows there; the exit text carries the mode
+    /// the lighting line, and `--key-far baked` shows there; the exit text carries the mode
     /// rows, the same words in the HUD's lighting row.
     #[test]
     fn the_mode_text_names_a_flag_the_run_was_given() {
@@ -296,13 +296,70 @@ mod tests {
             v.extend_from_slice(extra);
             crate::cli::parse_args_from(argv(&v)).expect("parses")
         };
-        let given = run_of(args(&["--key-far", "ray"]));
+        let given = run_of(args(&["--key-far", "baked"]));
         let start = given.start_text();
         assert!(start.starts_with("banner (first frame):\n"), "{start}");
-        assert!(start.contains("key far ray"), "{start}");
-        assert!(given.exit_text().contains("key far ray"));
+        assert!(start.contains("key far baked"), "{start}");
+        assert!(given.exit_text().contains("key far baked"));
         let plain = run_of(args(&[]));
-        assert!(!plain.start_text().contains("key far ray"));
+        assert!(!plain.start_text().contains("key far baked"));
         assert!(plain.exit_text().contains("\nmodes:\n"));
+    }
+
+    /// Plan 0118 Phase 4: the `--mode-text` file keeps the whole dump while the window shows
+    /// pages: the start text holds the modes line, and the exit text every row of every page
+    /// (a page's bytes in MB and its ranked or capacity rows read in the dump as its B, its
+    /// fixed-order passes row and its mirror row) with every pass in its fixed order.
+    #[test]
+    fn mode_text_keeps_the_full_dump() {
+        use crate::hud::pages::Page;
+        let args = crate::cli::parse_args_from(argv(&["--level"])).expect("parses");
+        let mut run = run_of(args);
+        let mut line = String::new();
+        run.modes.write_line(&mut line);
+        // The banner wraps the line at its commas.
+        let start = run.start_text().replace('\n', " ");
+        for part in line.split(", ") {
+            assert!(start.contains(part), "{part:?} not in {start}");
+        }
+        let passes: Vec<(&'static str, f32)> = svet_render::FRAME_PASSES
+            .iter()
+            .enumerate()
+            .map(|(i, &n)| (n, 0.25 * (i + 1) as f32))
+            .collect();
+        let mut stats = crate::hud::HudStats::fixed();
+        stats.lighting = Some(crate::hud::LightingRow {
+            passes: passes.clone(),
+            ..Default::default()
+        });
+        stats.rank.push(&passes, 16.7);
+        run.hud.stats = stats.clone();
+        let dump = run.exit_text();
+        let gpu_row = dump
+            .lines()
+            .find(|l| l.starts_with("gpu ") && !l.starts_with("gpu march"))
+            .expect("the passes' row");
+        let mut at = 0;
+        for (name, _) in passes.iter().filter(|(n, _)| !n.starts_with("fsr2 ")) {
+            let i = gpu_row[at..]
+                .find(&format!(" {name} "))
+                .unwrap_or_else(|| panic!("{name} out of order in {gpu_row}"));
+            at += i + 1;
+        }
+        let (mut out, mut colors) = (String::new(), Vec::new());
+        for page in Page::ALL {
+            stats.write_page(page, &mut out, &mut colors);
+            for row in out.lines() {
+                let whole = dump.lines().any(|l| l == row);
+                let ranked = row.starts_with(|c: char| c.is_ascii_digit() || c == '+');
+                let first = row.split([' ', ',']).next().unwrap_or(row);
+                let named = dump.lines().any(|l| l.starts_with(first));
+                assert!(
+                    whole || ranked || named,
+                    "{}: {row:?} is not in the dump",
+                    page.name()
+                );
+            }
+        }
     }
 }

@@ -1,4 +1,16 @@
-//! The queue modes' and the bake budget's cycles the menu's toggles step through.
+//! The queue modes' cycles the menu's toggles step through, the look
+//! preset's and the far field's, its footprint switch's and its sun step's.
+
+use crate::hud::Modes;
+
+/// The menu's `look`: the next preset and its normal mode in the look. The far normal stays,
+/// so returning to face mode uses it again.
+pub(super) fn next_look(m: &mut Modes, now: f64) {
+    let next = m.preset.next();
+    m.look.normal_mode = next.normal_mode;
+    m.preset = next;
+    m.show_look(&next, m.look.far_normal, now);
+}
 
 /// The missing-light mode after `m` in [`svet_render::settings::MissingLight::ALL`].
 pub(crate) fn next_missing_light(
@@ -16,24 +28,30 @@ pub(crate) fn next_reach(m: svet_render::bake::ReachMode) -> svet_render::bake::
     ReachMode::ALL[(i + 1) % ReachMode::ALL.len()]
 }
 
-/// The budgets the menu's `bake budget` steps through: the default slice, 150 ms a second and 300 ms a
-/// second, each capped at a quarter of the frame.
-pub(crate) const BUDGET_CYCLE: [svet_render::bake::Budget; 3] = [
-    svet_render::bake::Budget::PerFrame {
-        ms: svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
+/// The menu's `far field` entry: steps the placed far field on, the `levels` view and off
+/// with no rebuild, its words the banner's far row ([`crate::hud::FarRow`]), shown from the
+/// step.
+pub(super) const FAR_FIELD: super::Toggle = super::Toggle {
+    press: super::Press::Menu,
+    name: "far field",
+    group: crate::hud::menu::Group::Look,
+    needs: Some(super::Needs::FarField),
+    number: None,
+    row: crate::hud::HudRow::Look,
+    get: far_words,
+    flip: |m, now| {
+        if let Some(far) = m.far.as_mut() {
+            far.mode = far.mode.next();
+        }
+        m.banner_at = now;
     },
-    svet_render::bake::Budget::PerSecond {
-        ms_per_s: 150.0,
-        cap: 0.25,
-    },
-    svet_render::bake::Budget::PerSecond {
-        ms_per_s: 300.0,
-        cap: 0.25,
-    },
-];
+};
 
-/// The budget after `b` in [`BUDGET_CYCLE`]; one not in it goes to the first.
-pub(crate) fn next_budget(b: svet_render::bake::Budget) -> svet_render::bake::Budget {
-    let i = BUDGET_CYCLE.iter().position(|&x| x == b);
-    BUDGET_CYCLE[i.map_or(0, |i| (i + 1) % BUDGET_CYCLE.len())]
+/// The banner's far row in words, empty with no far field placed.
+fn far_words(m: &Modes) -> String {
+    let mut out = String::new();
+    if let Some(far) = &m.far {
+        far.write(&mut out);
+    }
+    out
 }

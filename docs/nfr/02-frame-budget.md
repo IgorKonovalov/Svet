@@ -891,6 +891,27 @@ Ratios of the light pass: forest/open at fill 128 1.04 (RTX) and 1.17 (RADV), at
 
 At 1280 x 720 in the Floor profile (853 x 480 internal, FSR 2) the RTX's GPU frame p50 sits under Plan 0032's 1080p readings above (5.1 to 5.6 ms) and RADV's under its 37.5 to 45.8; the wall and CPU tails on the RTX are the loaded CPU's (the bake queue's step and the sync, section 5).
 
+**The castle's tester benches (Plan 0120's close review, 2026-12-09, release `flythrough` of
+the lane's tip `e505bc01`; the tester's exact flags plus `--seed 1 --headless --adapter
+rtx|renoir --report DIR`, `castle-sun` being `--source outdoor --castle --time 12:00 --lamp
+off --tester --path castle-sun --path-mode bench --render 1920x1080`, `castle` the cave's
+`--castle --tester --path castle --path-mode bench --render 1920x1080`; one run each, one
+exclusive perf lock hold, 1-minute load 25.6 to 47.4 with four other lanes, so loaded
+(indicative)).** `run.json`'s percentiles in ms; the mirror's live bytes at full residency.
+
+| adapter | scene, profile | wall p50 / p95 / p99 | CPU p50 / p95 / p99 | GPU p50 / p95 / p99 | over 33 / 100 ms | mirror live | first frame after |
+|---|---|---|---|---|---|---|---|
+| RTX 3080 Laptop | `castle-sun`, Floor | 21.0 / 59.3 / 106.7 | 12.3 / 47.8 / 96.3 | 7.03 / 12.68 / 22.61 | 789 / 34 of 2640 | 336 382 060 B | 29.8 s |
+| RTX 3080 Laptop | `castle-sun`, Rich | 19.1 / 55.2 / 89.0 | 9.2 / 44.2 / 80.9 | 7.12 / 11.86 / 13.12 | 803 / 20 of 2640 | 336 382 060 B | 41.6 s |
+| RTX 3080 Laptop | `castle` (the cave), Floor | 17.3 / 34.9 / 55.1 | 11.8 / 29.4 / 50.1 | 4.66 / 6.09 / 7.12 | 101 / 9 of 1770 | 491 137 836 B | 12.7 s |
+| RADV RENOIR | `castle-sun`, Portable | 57.1 / 84.1 / 107.2 | 8.0 / 24.0 / 36.0 | 43.50 / 57.42 / 65.98 | 2640 / 49 of 2640 | 151 413 468 B | 17.8 s |
+
+The cave's castle GPU p50 holds its class against `nfr.md` section 2's Floor reading at the
+castle (`march GPU` p50 4.6 to 6.6 ms); the hills' castle reads with the hills, where that
+line is missed. The castle's build at
+start-up in these runs: generated in 1500 ms and mapped in 1327 ms on the hills (139 prefabs,
+146 082 780 B).
+
 ## The render profiles (Plan 0069)
 
 **The render profiles (Plan 0069 Phase 7, 2026-11-17, release `flythrough` at the code of
@@ -1210,7 +1231,7 @@ headless, the RTX forest as above (RTX 3080 Laptop, Floor, 1920 x 1080, drain 1.
 first world frame at a still camera; exclusive perf lock per run, quiet at the start (load1 1.30
 to 1.43) but one bake thread run loaded (2.24); every row in
 [`docs/plans/logs/0101.md`](../plans/logs/0101.md), Phase 4 (c)).** `--queue-rule-reading` hashes
-the zeroed chunks' blocks (FNV-1a 64, every word but the landing word) and the whole store's.
+the zeroed chunks' blocks (FNV-1a 64, every word but the landing word, which left the block's head at Plan 0131's close; the hash now leaves out the head's 14 fade words) and the whole store's.
 Three lockstep runs and three with `--bake-thread on` read the same 3 589 zeroed chunks, every
 block hash equal chunk by chunk within each mode and across them, and the same whole-store hash
 over 9 494 blocks (a reading, no bar). One `--queue-rule-audit --bake-thread on` run differs on
@@ -1333,6 +1354,42 @@ the drafted defaults, threshold 1, knee 0.5, strength 0.04).** The form is the p
 | High | the floor form, 3 levels | not read; the same passes as Floor at the same output | not read |
 | Rich | the rich form, 5 levels | 0.641 to 1.075 ms, inside the Rich table's 6.0 ms "Rich forms" line | not read |
 | Portable | off, 0 levels | 0 | 0; the chain read 1.385 to 1.559 ms at 3 levels, over the plan's 1.0 ms bar |
+
+## The vegetation's floor form per profile (Plan 0115)
+
+**The cost per profile (Plan 0115 Phase 5, ADR-0090; 2026-12-08, release `flythrough --features
+profiler` at `d460f960` (the owner's Phase 4 picks: vines drift 2, clump roughness 0),
+`--headless --hud --frames 300 --source outdoor --spawn inside --time 15:00 --lamp off
+--settled-start --profiler-dump`; arms bare `--trees none --vines off`, vines `--trees none
+--vines on`, woods `--trees forest --tree-form grown --vines off` (the grown trees with their
+blob crowns and the scatter's clumps), woods and vines the same `--vines on`; one exclusive perf
+lock per batch; the 1-minute load 7 to 40, so every figure is loaded (indicative)).** The
+clumps, vines and crowns are world voxels: every profile draws the same voxels, through the same
+march, and the rich form (`Leaf` and `Hang` on their faces) is Plan 0081's successor's (Plan
+0127). The `gpu:hit` scope's self p50 from the dump, then the `frames:` line's `march GPU` p50,
+in ms, one row per round. RTX 3080 Laptop (`--adapter NVIDIA`, driver 615.78.08) at 1920 x 1080;
+RADV RENOIR (`--adapter Radeon`, "AMD Radeon Graphics (RADV RENOIR)", Mesa 26.2.5) at 1280 x 720:
+
+| profile, adapter, round | bare | vines | woods | woods and vines |
+|---|---|---|---|---|
+| Floor, RTX, 1 | 1.992 (7.328) | 2.429 (8.630) | 1.985 (7.097) | 1.890 (6.786) |
+| Floor, RTX, 2 | 1.966 (7.253) | 1.849 (7.382) | 1.909 (6.954) | 1.909 (6.863) |
+| Rich, RTX, 1 | 1.968 (7.596) | not read | not read | 1.849 (6.853) |
+| Rich, RTX, 2 | 1.836 (7.927) | not read | not read | 2.018 (7.744) |
+| Portable, RENOIR, 1 | 6.213 (17.232) | 6.318 (17.367) | 6.519 (17.540) | 6.623 (17.654) |
+| Portable, RENOIR, 2 | 6.194 (17.081) | 6.300 (17.131) | 6.515 (17.540) | 6.646 (17.813) |
+
+| profile | form | RTX 3080 Laptop, `gpu:hit` delta against bare | RADV RENOIR, `gpu:hit` delta against bare |
+|---|---|---|---|
+| Portable | the floor form: world voxels only | not read at Portable | vines +0.105 / +0.106; woods +0.306 / +0.321; both +0.410 / +0.452 (the march +0.422 / +0.732) |
+| Floor | the floor form: world voxels only | vines +0.437 / -0.117; woods -0.007 / -0.057; both -0.102 / -0.057 | not read at Floor |
+| Rich | the floor form, until Plan 0081's successor adds the rich form | both -0.119 / +0.182 | not read at Rich |
+
+On the RTX the deltas lie inside the bare arm's own run-to-run spread and the load's swing, so
+the plan's projection (under 0.3 ms) is neither shown met nor missed by a loaded pair; the one
++0.437 (vines, round 1) did not repeat. On the RENOIR both rounds agree to 0.05 ms: the vines
+add about 0.1 ms and the woods about 0.3 ms to the hit pass at Portable. The runs, their quiet
+stamps and the dumps are in [the plan's readings log](../plans/logs/0115.md), Phase 5.
 
 ## The frame profiler's overhead (Plan 0091)
 
@@ -1618,3 +1675,229 @@ does not move with the plan. `profile-top.mjs --against` moves no stream or sync
 than 0.05 ms at the p50. The start-up line (section 7) is unread: the first frame spread 7.3 to
 26.8 s within one binary; the quiet pair is owed (`docs/backlog.md`, Plan 0129's leftovers).
 The readings are in `docs/plans/logs/0129.md`, Phase 5.
+
+## The frame per profile with the far field (Plan 0033)
+
+Plan 0033 brief 8 (`e32d9012`). The outdoor horizon view (`--eye -300,0,549,180,0 --sun 45,270`),
+far field on with `--settle-far`, 300 frames. The GPU frame is the sum of the passes, the median
+of the last 29 timed frames; the wall frame is the main thread's `frame` scope over the dump's
+240. Headless, the wall frame includes the live queue's lockstep step, which a window runs on
+the bake thread. Each run's 1-minute load is given; above 2 the run is loaded (indicative).
+
+| adapter | profile, output from internal | GPU frame ms | hit pass ms | wall p50 / p99 ms | load |
+|---|---|---|---|---|---|
+| RTX 3080 Laptop | Portable, 1280x720 from 853x480, two levels | 6.908 | 3.532 | 17.30 / 94.92 | 9.47 |
+| RTX 3080 Laptop | Floor, 1920x1080 from 1280x720 | 7.649 | 3.344 | 17.90 / 27.81 | 3.73 |
+| RTX 3080 Laptop | High, 1920x1080 from 1920x1080 | 11.643 | 5.155 | 19.19 / 35.73 | 14.01 |
+| RTX 3080 Laptop | Rich, 1920x1080 from 1280x720 | 7.428 | 3.165 | 18.94 / 30.69 | 36.49 |
+| RADV RENOIR | Portable, 1280x720 from 853x480, two levels | 28.143 | 16.204 | 6.54 / 11.26 | 26.08 |
+| RADV RENOIR | Floor, 1920x1080 from 1280x720 | 59.724 | 29.928 | 3.48 / 11.35 | 2.62 |
+| RADV RENOIR | High, 1920x1080 from 1920x1080 | 105.313 | 51.291 | 3.33 / 10.11 | 1.78 |
+| RADV RENOIR | Rich, 1920x1080 from 1280x720 | 61.605 | 29.922 | 3.59 / 9.33 | 1.10 |
+
+Against §2: Portable's 33.3 ms on the RENOIR is met at rest (28.1 ms GPU), and Rich's 16.6 ms on
+the RTX is met at rest (7.4 ms GPU). In flight the frame is the CPU's. At 10 m/s the autopilot's
+wall p50 is 29.3 ms (RTX Floor) and 27.8 ms (RENOIR Portable), against 16.7 and 15.8 off;
+`sync` p50 is 14.7 to 15.8 ms of it. The owner accepted about 28 ms p50 in flight (Plan 0033
+Phase 9). At the close (`91ac0ba9` code, RTX Floor, loads 36 to 58) the flight's wall p50 read
+49.5 to 58.8 ms on against 30.8 to 36.0 off, 1.4 to 1.7 times. While the far field fills after
+the first frame, the RTX's wall p50 is 34.0 ms, against 17.5 ms once it is filled (`a59ee59c`
+code, loaded).
+
+The hit pass at 45 and 10 degrees, on against its control with no far field: RTX 1.373 and
+1.160 (3.344 and 3.222 ms against 2.436 and 2.777), RENOIR 1.313 and 1.315 (16.20 and 16.22 ms).
+The far raster is 1.2 ms of it on the RTX and 6.1 ms on the RENOIR, whatever the sun.
+
+## The light pass and the landing after the removals (Plan 0133)
+
+Plan 0133 Phase 8, readings, not a budget line. The tip (`801b6b05` code) against the code of
+the tag `archive/light-history` (`af3795f6`), alternated in one batch, base first in each
+pair, two pairs a scene. ROG Zephyrus G15 GA503QS: Ryzen 9 5900HS, RTX 3080 Laptop by
+`--adapter rtx`, headless 1920x1080, Floor, 3000 frames, one exclusive perf lock hold a run,
+2026-12-13. The CPU was capped at 3.30 GHz for the whole batch (`scaling_max_freq` 3301000 of
+4683471 on all 16 cores at every run's start and end), so the pairs hold as ratios and no
+figure here is an absolute for section 2. The 1-minute load at the runs' starts was 2.5 to
+12.8: loaded (indicative). Forest: `--source outdoor --spawn forest --trees forest --time
+15:00 --day-cycle`; hills: `--source outdoor --time 12:00`. The GPU figure is the `gpu:light`
+scope's sum over the timed frames of the dump's last 240; "lands" is the count of frames
+while a chunk in view waits for its tier.
+
+| scene, pair | `gpu:light` base, tip | ratio | lands at frame: base, tip | ratio | load base, tip |
+|---|---|---|---|---|---|
+| forest a | 1.398, 1.325 | 0.948 | not in 3000, 1558 | 0.519 or less | 3.04, 5.63 |
+| forest b | 1.335, 1.332 | 0.998 | not in 3000, 1680 | 0.560 or less | 12.84, 5.75 |
+| forest, the control (base b / base a) | | 0.955 | | 1.000 | |
+| hills a | 6.669, 6.411 | 0.961 | 353, 950 | 2.691 | 3.04, 2.52 |
+| hills b | 6.399, 6.368 | 0.995 | 1381, 1013 | 0.734 | 9.69, 9.03 |
+| hills, the control (base b / base a) | | 0.960 | | 3.912 | |
+
+The hills' landing frame is two-valued on both binaries: in five of six hills runs a rest of
+26 to 48 chunks in view waits until the queue is near empty, and in `base hills a` it does
+not. The queue's depth reads 0 by frame 1380 and 1500 on the base and by 1080 and 1140 at the
+tip (0.783 and 0.760; the control's own 1.087). The runs' rows, stamps and the profiler diff
+are in `docs/plans/logs/0133.md`, Phase 8.
+
+## The lighting at the render resolution (Plan 0136)
+
+Plan 0136 Phase 5, the tip's batch on `67ed9da6` (the render code of the plan's tip; the
+commits after it change one test value and comments). ROG Zephyrus G15 GA503QS, release
+`flythrough` with `far-read,profiler`, headless, `--settled-start`, at rest, 1920 x 1080 output,
+150 frames, `--profiler-dump`, one exclusive perf lock hold a run, one run a cell, 2026-12-13.
+Floor renders 960 x 540 (FSR 2 at 2), High 1920 x 1080; the lighting passes run at that size
+(ADR-0113). The figures are the run's `frame (...)` line, the median of 30 timed frames; FSR 2
+sums its scopes. The cap column is `scaling_max_freq` at the run's start and end: 13 of the 16
+cells read under the stale 3.30 GHz CPU cap. Close ruling (taken on the recommendation,
+orchestrator, 2026-12-13, under the owner's rule of that day that a capped CPU never blocks
+work): a capped cell is labelled and stands; the GPU scopes are the timers' own and are what
+the lines below are read against, and every CPU-side figure (the wall) is indicative. Loads
+over 2 are loaded (indicative).
+
+| scene | profile | adapter | CPU cap | load before / after | GPU frame ms | light | temporal | a-trous | FSR 2 | hit | far raster | wall ms | frame targets MB |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| forest | Floor | RTX 3080 Laptop | none | 8.09 / 4.66 | 11.834 | 0.179 | 3.131 | 0.277 | 1.505 | 2.089 | 2.858 | 39.27 | 533.9 |
+| hills | Floor | RTX 3080 Laptop | none | 4.66 / 5.90 | 11.770 | 0.407 | 3.031 | 0.281 | 1.684 | 2.290 | 2.198 | 40.41 | 533.9 |
+| ruins | Floor | RTX 3080 Laptop | none | 22.10 / 23.09 | 13.889 | 1.789 | 3.152 | 0.276 | 1.404 | 2.341 | 3.335 | 33.59 | 533.9 |
+| cave, lamp on | Floor | RTX 3080 Laptop | free / 3.3 | 2.98 / 2.48 | 6.061 | 0.510 | 0.219 | 1.802 | 1.116 | 0.537 | 0.000 | 18.63 | 532.0 |
+| forest | High | RTX 3080 Laptop | 3.3 | 2.48 / 16.44 | 23.686 | 0.363 | 8.979 | 1.046 | 2.354 | 5.373 | 2.892 | 69.84 | 921.4 |
+| hills | High | RTX 3080 Laptop | 3.3 | 16.44 / 15.03 | 23.196 | 0.556 | 8.725 | 1.052 | 2.592 | 6.003 | 1.559 | 66.60 | 921.4 |
+| ruins | High | RTX 3080 Laptop | 3.3 | 15.03 / 12.09 | 25.014 | 4.216 | 7.144 | 1.134 | 2.052 | 5.742 | 2.876 | 45.26 | 921.4 |
+| cave, lamp on | High | RTX 3080 Laptop | 3.3 | 12.09 / 9.22 | 12.795 | 1.660 | 0.660 | 4.497 | 2.074 | 1.347 | 0.000 | 27.44 | 900.8 |
+| forest | Floor | RADV RENOIR | 3.3 | 9.22 / 8.84 | 74.517 | 0.728 | 26.562 | 3.344 | 7.901 | 14.821 | 13.832 | 82.17 | 533.9 |
+| hills | Floor | RADV RENOIR | 3.3 | 8.84 / 5.64 | 62.005 | 0.777 | 21.762 | 3.007 | 7.334 | 13.893 | 9.221 | 80.68 | 533.9 |
+| ruins | Floor | RADV RENOIR | 3.3 | 5.64 / 5.25 | 85.934 | 6.660 | 27.944 | 3.068 | 7.442 | 16.262 | 17.668 | 91.37 | 533.9 |
+| cave, lamp on | Floor | RADV RENOIR | 3.3 | 5.25 / 1.36 | 32.680 | 2.596 | 2.435 | 7.020 | 7.366 | 5.476 | 0.000 | 38.31 | 532.0 |
+| forest | High | RADV RENOIR | 3.3 | 1.36 / 1.36 | 190.293 | 2.612 | 86.954 | 12.287 | 15.799 | 44.101 | 13.985 | 196.96 | 921.4 |
+| hills | High | RADV RENOIR | 3.3 | 1.36 / 1.72 | 163.555 | 2.960 | 70.690 | 12.165 | 15.616 | 42.004 | 9.276 | 183.42 | 921.4 |
+| ruins | High | RADV RENOIR | 3.3 | 1.72 / 3.27 | 238.573 | 26.019 | 95.106 | 12.364 | 15.859 | 56.669 | 18.536 | 244.55 | 921.4 |
+| cave, lamp on | High | RADV RENOIR | 3.3 | 3.27 / 0.90 | 96.763 | 9.372 | 7.763 | 31.507 | 15.685 | 14.508 | 0.000 | 102.20 | 900.8 |
+
+Against section 2's Floor lines on the RTX: lighting 0.18 to 1.79 ms under 4.0; denoise
+(temporal plus a-trous) **3.41, 3.31 and 3.43 ms outdoors, over 2.0**, 3.0 to 3.2 ms of it the
+temporal pass over 960 x 540, and 2.02 ms in the cave under the lamp, where the lamp's pixels
+are traced and the a-trous pass takes 1.80; FSR 2 1.12 to 1.68 ms of the 3.0 it shares with the
+bloom and the tone map. Outdoors nearly every pixel's light is stored and passes around the
+a-trous filter, which reads 0.28 ms there. The wall figure is a free-paced headless run's and
+is not the frame line's "wall p50 while in view waits". The plan disclosed the denoise miss and
+did not tune it.
+
+Floor at ratio 2 against Floor as it shipped (half-resolution lighting at ratio 1.5), GPU
+frame, two interleaved pairs in the ruins at rest (Plan 0136 Phase 3, the plan's Phase 2
+binary against the same tree with main's render code, both arms under the CPU cap): 0.88 and
+0.95 on the RTX at 1920 x 1080 (9.88 and 9.82 ms against 11.24 and 10.38), 1.00 and 1.00 on
+the RENOIR at 1280 x 720 (50.0 ms). In the window's shape (2555 x 1403, the HUD on) High reads
+41.2 ms against 26.5 with the half tier, the temporal and light passes at four times the
+lighting pixels; High has no gate. The a-trous scope with stored light passed around it reads
+0.15 of the pass over every pixel (1.20 ms against 8.0 to 8.3, High at 2000 x 1098, RTX,
+loaded). Every row, stamp and dump path is in `docs/plans/logs/0136.md`, Phases 2, 3 and 5.
+
+## The entities' sun shadow in the light pass (Plan 0140)
+
+Plan 0140 Phase 4, the tip's budget batch against the 4.0 ms lighting line, at the half lighting
+tier (before Plan 0136 merged). One release binary (`c965f299`'s code, `--features profiler`),
+`lighting.entity_sun_shadow` `off` and `hard` (the default) alternated, `off` first, three rounds in one exclusive perf lock hold an adapter,
+2026-12-13. ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS; headless 1920x1080, 240 frames from a
+settled start: `--source outdoor --time 15:00 --entities 64 --eye -299.5,0.5,669.5,90,-89
+--settled-start`. Every run drew 36 spiders, the frame's part cap (`entities 36/64 parts
+504/512`). The figure is the light pass's GPU p50 in ms. The CPU was capped at 3.30 GHz at
+every stamp (`scaling_max_freq` 3301 of 4683 MHz) and other lanes were building: the 1-minute
+load at the runs' starts is beside each figure. Loaded and capped, so the milliseconds are
+indicative and the ratios are the reading.
+
+| adapter, profile | round | `off` (load) | `hard` (load) | `hard` / `off` |
+|---|---|---|---|---|
+| NVIDIA RTX 3080 Laptop (`--adapter rtx`), Floor | 1 | 3.186 (9.8) | 3.527 (15.8) | 1.107 |
+| | 2 | 2.694 (14.5) | 3.042 (17.4) | 1.129 |
+| | 3 | 2.978 (11.1) | 3.260 (7.6) | 1.095 |
+| AMD Radeon Graphics, RADV RENOIR (`--adapter renoir`), Portable | 1 | 8.282 (7.0) | 9.940 (6.2) | 1.200 |
+| | 2 | 7.995 (4.5) | 9.973 (3.4) | 1.247 |
+| | 3 | 8.059 (2.8) | 9.910 (2.8) | 1.230 |
+
+On the RTX at Floor the light pass with the shadow is under the 4.0 ms line on every round,
+0.28 to 0.35 ms over `off`; `off` itself is 2.69 to 3.19 ms at this pose with 36 spiders
+drawn. The RENOIR's figures are read as a ratio only: Portable's light pass at this pose is
+over the line with the row `off`. The runs' stamps and profiler dumps are named in
+`docs/plans/logs/0140.md`, Phase 4.
+
+## Porous far copies and the removals (Plan 0142)
+
+Plan 0142 Phase 5, the tip's batch: the trees' far copies porous at every level, the surface
+cells and FSR 2's light mask gone, 8 jitter phases at every scale. Base main `f575bdfc`, tip
+`5216b71c` (the commits after it change tests and documents only). ROG Zephyrus G15 GA503QS:
+RTX 3080 Laptop, and RADV RENOIR by `--adapter RADV`; exclusive perf lock a run; loads at the
+starts 0.1 to 11.6, so loaded and indicative; none CAPPED. Cells, parsers and stamps:
+`docs/plans/logs/0142.md`, Phase 5.
+
+**The frame by scene** (1920 x 1080, `--frames 3300`, census at frame 3000 past the far fill
+except the cave; the GPU thread's self p50 over the dump's last 240 frames, ms; FSR 2 the sum of
+its passes; the far pool live / top / capacity in millions of quads):
+
+| adapter, profile, scene | GPU sum | hit | light | temporal | far raster | FSR 2 | far pool | wall p50 |
+|---|---|---|---|---|---|---|---|---|
+| RTX Floor forest | 9.46 | 0.85 | 0.10 | 2.07 | 3.59 | 1.17 | 41.40 / 45.39 / 57.0 | 12.35 |
+| RTX Floor hills | 8.02 | 1.44 | 0.29 | 1.93 | 1.79 | 1.16 | 15.00 / 16.50 / 57.0 | 10.88 |
+| RTX Floor ruins | 9.11 | 1.73 | 0.47 | 2.69 | 1.91 | 1.08 | 18.69 / 20.44 / 57.0 | 18.50 |
+| RTX Floor cave | 3.18 | 0.67 | 0.09 | 0.21 | - | 1.16 | - | 13.44 |
+| RTX High forest | 21.79 | 2.95 | 0.35 | 8.06 | 4.54 | 2.17 | 41.40 / 45.39 / 57.0 | 25.15 |
+| RTX High hills | 19.10 | 4.63 | 0.51 | 6.64 | 2.20 | 2.21 | 15.00 / 16.50 / 57.0 | 22.05 |
+| RTX High ruins | 27.06 | 6.90 | 1.44 | 10.58 | 2.67 | 2.25 | 25.90 / 28.33 / 57.0 | 36.58 |
+| RTX High cave | 6.51 | 1.50 | 0.30 | 0.53 | - | 1.99 | - | 17.21 |
+| RADV Floor forest | 73.57 | 8.46 | 0.67 | 23.61 | 22.95 | 7.22 | 41.40 / 45.39 / 57.0 | 79.47 |
+| RADV Floor hills | 64.58 | 13.88 | 0.78 | 21.82 | 11.82 | 7.28 | 15.00 / 16.50 / 57.0 | 70.39 |
+| RADV Floor ruins | 83.51 | 17.89 | 1.92 | 32.36 | 14.63 | 7.28 | 25.90 / 28.33 / 57.0 | 89.43 |
+| RADV Floor cave | 23.79 | 5.50 | 0.66 | 2.06 | - | 7.19 | - | 27.66 |
+| RADV High forest | 180.06 | 26.77 | 2.62 | 83.02 | 23.29 | 15.16 | 41.40 / 45.39 / 57.0 | 186.32 |
+| RADV High hills | 165.76 | 42.03 | 2.95 | 70.76 | 12.11 | 15.13 | 15.00 / 16.50 / 57.0 | 172.00 |
+| RADV High ruins | 229.96 | 59.69 | 7.15 | 108.21 | 15.43 | 15.16 | 25.90 / 28.33 / 57.0 | 236.67 |
+| RADV High cave | 60.03 | 14.60 | 2.57 | 6.17 | - | 15.11 | - | 64.16 |
+
+The RTX Floor ruins cell censused at another stream state than the other three ruins cells.
+
+**Tip over main** (Floor, 1920 x 1080, interleaved twice; bar 1 plus the base runs' spread):
+the vista RTX `hit` 1.027 (bar 1.017), `temporal` 1.032 (1.017), GPU frame 1.277 (1.037),
+`far raster` 2.232; RADV `hit` 0.999, `temporal` 1.075 (1.025), GPU frame 1.136 (1.124),
+`far raster` 2.131; run1 in the ruins (no porous far copies) 1.00 to 1.05 on both. `far raster`
+in the owner's window shape (2530 x 1378, `--hud`, the forest's vista, RTX): High 5.519 and
+5.427 ms against 2.384 and 2.410, **2.28**; Floor 4.525 and 4.481 against 1.977 and 1.976,
+**2.28**. The owner's bar (answer 4): 2.27 and 2.28.
+
+**The error against the 64-frame reference** (RTX, High, `--far-read reference,30`, tip over
+main's mean of three; Plan 0142's answer 2 accepts the vista and the slope's far on the owner's
+eye): vista near 2-8 px 1.063, near under 2 px 1.151, band 2.321, far 1.238; slope far 1.038,
+its other classes 1.00; canopy, R1 and run1 1.00 on every class. Far dots at R1's pose 0.95 of
+the reference image's own count (bar 1.25).
+
+## The landing fade in the light pass (Plan 0131)
+
+Main `51dc2fff` (the CPU fade) against the plan's tip, release with `--features profiler`, RTX
+3080 Laptop by `--adapter RTX`, Floor, `--bake-thread on`, interleaved base, tip, tip, base,
+each run its own exclusive hold, the dump the last 240 frames. **Every figure is of a loaded
+machine** (other lanes built through both batches: 1-minute load 2.9 to 9.6, CPU 84 to 97 C),
+so the milliseconds are read as differences inside a batch; the counts hold at any load. The
+rows, stamps and `profile-top.mjs` diffs are in
+[`docs/plans/logs/0131.md`](../plans/logs/0131.md), "The close" and "The close review's fix
+pass".
+
+The counts and the CPU, the quiet outdoor at 2560 x 1440 (`--path outdoor --path-mode bench`;
+tip `beeec1dc`, before the fix pass, which changes one table word a fade):
+
+| figure | main | tip |
+|---|---|---|
+| bytes applied over the run | 3.17 and 3.18 GB | 0.256 and 0.255 GB |
+| most bytes waiting after an apply | 46.1 and 56.9 MB | 0 |
+| the step's closing stage on the bake thread, total over the dump | 485 and 495 ms (`light queue: fades`) | 14.5 and 12.6 ms (`light queue: close`) |
+| `light queue: apply lists` p99, render thread | 1.68 and 1.97 ms | 0.77 and 0.71 ms |
+| frames over 33.3 ms of 4 283 | 307 and 307 | 310 and 318 |
+| the pool's high-water mark, `pool_full` | not printed | 79.0 and 79.2 MB, 0 |
+
+`gpu:light` + `gpu:temporal` p50, ms (tip `6790bed1`, the table word's `TABLE_FADING`):
+
+| line | main | tip | tip - main | of it `temporal` |
+|---|---|---|---|---|
+| a still camera after settle (`--settled-start --frames 600`) | 1.977 and 2.070 | 2.142 and 2.205 | +0.150 | +0.147 |
+| the outdoor run's end | 2.013 and 2.134 | 2.318 and 2.279 | +0.225 | +0.221 |
+
+Before the flag (tip `beeec1dc`) the same lines read +0.231 and +0.476; the outdoor's first
+30 s read -0.008 on the means (pairs +0.141 and -0.157) and the cave glide +0.03. The owner
+accepted the +0.15 ms (2026-12-15); the backlog's "The landing fade's code in the tap costs
+`gpu:temporal` 0.15 ms at rest" names the way back. Not read: RADV RENOIR (a night cell after
+the merge).

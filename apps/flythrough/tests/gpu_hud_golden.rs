@@ -10,7 +10,7 @@ mod support;
 
 use flythrough::hud::{CEILING_MS, HudStats, RING};
 use support::*;
-use svet_render::test_support::{FrameOnce, FrameSetters};
+use svet_render::test_support::FrameOnce;
 use svet_render::{
     GpuWorld, HudOverlay, LightSettings,
     hud::{HudBox, HudColor},
@@ -22,17 +22,21 @@ const CELL: u32 = 8;
 /// The strip's height at scale 1 (`STRIP_PX` of `svet-render`'s HUD).
 const STRIP: u32 = 64;
 
+/// The library's default lighting with the fly-through's far light history
+/// (`flythrough::default_lighting`), which its lighting row names only when it is off.
+fn start_lighting() -> svet_render::settings::Lighting {
+    svet_render::settings::Lighting {
+        light_history_far: flythrough::default_lighting().light_history_far,
+        ..svet_render::settings::Lighting::default()
+    }
+}
+
 /// `HudStats::fixed()` with the mode block the fly-through shows at its start: the five rows
-/// of `Modes::write_rows` at the default lighting and resolution, as the banner golden builds
-/// the start's modes.
+/// of `Modes::write_rows` at [`start_lighting`] and the default resolution, as the banner
+/// golden builds the start's modes.
 fn fixed_stats() -> HudStats {
     let mut stats = HudStats::fixed();
-    flythrough::hud::Modes::new(
-        svet_render::settings::Lighting::default(),
-        svet_render::settings::LightingResolution::default(),
-        0.0,
-    )
-    .write_rows(&mut stats.modes);
+    flythrough::hud::Modes::new(start_lighting(), 0.0).write_rows(&mut stats.modes);
     stats
 }
 
@@ -95,8 +99,7 @@ fn render_overlay(
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
     gpu.sync_now(&world, &device, &queue)
         .expect("mirror fits the adapter");
-    let mut marcher = svet_render::Frame::new(&device, &queue, WIDTH, HEIGHT);
-    marcher.set_resolution(svet_render::settings::LightingResolution::Full);
+    let marcher = svet_render::Frame::new(&device, &queue, WIDTH, HEIGHT);
     marcher.render(&gpu, &scene_camera(), &LightSettings::at_eye());
     let march = svet_render::debug::read_rgba8(&device, &queue, marcher.target());
 
@@ -262,13 +265,9 @@ fn hud_off_is_the_primary_golden_byte_for_byte() {
 /// into rows. Only the banner's rows (and their one-pixel shadow) differ from the march target.
 #[test]
 fn mode_banner_golden_shows_the_modes_with_the_hud_off() {
-    let line = flythrough::hud::Modes::new(
-        svet_render::settings::Lighting::default(),
-        svet_render::settings::LightingResolution::default(),
-        0.0,
-    )
-    .banner(0.0)
-    .expect("the banner shows at the start");
+    let line = flythrough::hud::Modes::new(start_lighting(), 0.0)
+        .banner(0.0)
+        .expect("the banner shows at the start");
     let Some(frame) = render_overlay(false, Some(&line), None, None) else {
         return;
     };
@@ -306,11 +305,7 @@ fn mode_banner_golden_shows_the_modes_with_the_hud_off() {
 #[test]
 fn menu_over_the_carved_view() {
     use flythrough::hud::menu::{Menu, Panel, RunView, place, step};
-    let m = flythrough::hud::Modes::new(
-        svet_render::settings::Lighting::default(),
-        svet_render::settings::LightingResolution::default(),
-        0.0,
-    );
+    let m = flythrough::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
     let mut menu = Menu::default();
     let mut input = svet_app::Input::default();
     input.key_down(svet_app::KeyCode::Tab);
@@ -404,11 +399,7 @@ fn the_belt_and_the_chooser_over_the_carved_view() {
     use flythrough::entities::{self, belt, library};
     use flythrough::hud::menu::{Menu, PageId, Panel, RunView, place};
     let table = flythrough::walker::with_walker(&flythrough::showcase_materials());
-    let mut m = flythrough::hud::Modes::new(
-        svet_render::settings::Lighting::default(),
-        svet_render::settings::LightingResolution::default(),
-        0.0,
-    );
+    let mut m = flythrough::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
     let lib = library::scan(std::path::Path::new(library::DEFAULT_DIR));
     m.walkers = entities::Walkers::default().with_library(lib);
     assert_eq!(m.walkers.poll_viewer(0.0, &table), None, "both build");
@@ -506,11 +497,7 @@ fn the_structures_chooser() {
     let mut table = base.clone();
     let dir = std::path::Path::new(st::LIBRARY);
     st::add_library_rows(dir, None, &mut table);
-    let mut m = flythrough::hud::Modes::new(
-        svet_render::settings::Lighting::default(),
-        svet_render::settings::LightingResolution::default(),
-        0.0,
-    );
+    let mut m = flythrough::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
     let lib = library::scan(std::path::Path::new(library::DEFAULT_DIR));
     m.walkers = entities::Walkers::default().with_library(lib);
     m.structures = st::Library::load(dir, &table, &base);
@@ -704,11 +691,7 @@ mod reading {
             return;
         };
         let mut overlay = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 2);
-        let m = flythrough::hud::Modes::new(
-            svet_render::settings::Lighting::default(),
-            svet_render::settings::LightingResolution::Half,
-            0.0,
-        );
+        let m = flythrough::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
         let v = RunView::default();
         let (mut text, mut colors) = (String::new(), Vec::new());
         let (mut placed, mut placed_colors) = (String::new(), Vec::new());

@@ -1,6 +1,9 @@
 //! The translucent class: translucent voxels are air to the opaque walk and are composited by
 //! the bounded second walk, read back from one-pixel targets on closure worlds.
 
+mod support;
+
+use support::device;
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
     Camera, Frame, GpuWorld, LightSettings,
@@ -9,10 +12,6 @@ use svet_render::{
     wgpu,
 };
 use svet_world::*;
-
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    svet_render::test_support::any_device(16 << 20, wgpu::Features::empty())
-}
 
 /// Material 1: opaque grey, albedo 0.5. Material 2: translucent red, opacity 0.5.
 const GRAY: MaterialId = 1;
@@ -68,7 +67,6 @@ fn pixel(
     gpu.sync(world, &mut enc).expect("sync");
     queue.submit([enc.finish()]);
     let mut frame = Frame::new(device, queue, 1, 1);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     // The identity tone map: the expected values below are `pow(clamp(c), 1 / 2.2)`.
     frame.set_lighting(Lighting {
         tone_map: ToneMap::Identity,

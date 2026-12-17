@@ -14,7 +14,7 @@
 > **Source:** the owner's answers of 2026-10-22 (outdoors as a general engine capability; liquids render first, flow
 > later; decide by measurement, a smooth natural look; readings on both adapters; every testbed toggle shows its mode in
 > the window) and those under "Owner answers".
-> **Starts after:** [Plan 0033](0033-far-field-clipmap-to-a-kilometre.md)'s render half closes and merges; the base
+> **Starts after:** [Plan 0033](done/0033-far-field-clipmap-to-a-kilometre.md)'s render half closes and merges; the base
 > commit is main after that merge. The M10 order is linear (owner, 2026-11-10): Plans 0032, 0033, 0034, 0035, 0036,
 > 0037.
 > **Relies on:** [Plan 0032](done/0032-sun-and-sky-hillaire-atmosphere-time-of-day-and-an-outdoor-testbed.md)'s
@@ -574,6 +574,13 @@ pass over 1.5 ms in `Trace` on the half-screen lake, the close says so and the o
 Phase 9. Phase 10 writes the cost per profile table.
 
 ## Risks & open questions
+
+- **A glossy surface lit by small lights: weigh multiple importance sampling (owner, 2026-12-13).**
+  Where the reflection meets a lamp, a list light or a bright emissive rather than the analytic sun
+  disc, one traced reflection ray finds the light by luck (fireflies) and light sampling alone fails
+  at low roughness. Veach's balance heuristic over the reflection ray and a light sample (the
+  emissive store's candidates, `emissive.wgsl`) is the standard answer. The architect weighs it
+  when Phases 4 and 6 are re-read; it is no arm until a reading shows the noise.
 
 - **Baked light under water is not absorbed.** A lake floor takes the store's emissive and sky light at full strength,
   while the lamp, the list lights, the key light and the sky ray where it runs are dimmed by the water: in a cave pool

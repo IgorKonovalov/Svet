@@ -1,25 +1,24 @@
 {
-  "_about": "Knob caps read by scripts/check-budgets.mjs, set at the 2026-12-04 counts; line growth is read weekly with scripts/loc.mjs, not capped. A raise lifts cap and adds \"raised\": \"<date> <reason>, <who>\"; see the script header.",
+  "_about": "Knob caps read by scripts/check-budgets.mjs, set at the 2026-12-04 counts and set again at Plan 0133's close (2026-12-13) to the counts its removals left and at Plan 0136's close (2026-12-13) to its; line growth is read weekly with scripts/loc.mjs, not capped. A raise lifts cap and adds \"raised\": \"<date> <reason>, <who>\"; see the script header.",
   "budgets": {
     "flythrough flags": {
-      "base": 212,
-      "cap": 219,
-      "raised": "2026-12-05 Plan 0132's writer and change feed, recommended at the 0132 close, owner confirmed 2026-12-05; plus the auto exposure strength chore (2026-12-05), summed at its merge, recommended, owner confirmed 2026-12-05; plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review, 2026-12-05), summed at the merge, recommended, owner confirmed 2026-12-05"
+      "base": 188,
+      "cap": 189,
+      "raised": "2026-12-12 Plan 0140's knob-growth line (--entity-sun-shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 212 and 225 to its count and that line, again 2026-12-13 at Plan 0136's close from 207 and 208 (--lighting left), and 2026-12-15 at Plan 0142's close from 206 and 208 to its count, 207 (--far-canopy left, the owner's +1 of 2026-12-13 for Plan 0137 returned); lowered 2026-12-15 by the flag-removal chore to its count, and 2026-12-16 by the unpicked-arms chore to its count, 188 (--no-record-sky left); cap raised 2026-12-16 to 189 by Plan 0146's knob-growth line (--take), owner"
     },
     "render settings rows": {
-      "base": 99,
-      "cap": 102,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner; plus Plan 0035 brief 5 set, aerial perspective, haze and ground mist (0035 part review, 2026-12-05), summed at the merge, recommended, owner confirmed 2026-12-05"
+      "base": 85,
+      "cap": 85,
+      "raised": "2026-12-12 Plan 0140's knob-growth line (lighting.entity_sun_shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 99 and 104 to its count and that line, again 2026-12-13 at Plan 0136's close from 92 and 93 (lighting.resolution left), and 2026-12-15 at Plan 0142's close from 91 and 92 to its count, 91 (fsr2.reactive_light left), 2026-12-15 by the flag-removal chore to 87 (lighting.probe_rays, probe_slices, landing_fade and key_cap left), 2026-12-16 by chore-soak-green's merge to 86 (look.far_sun_step left, expired at Plan 0139's close), and 2026-12-16 by the unpicked-arms chore to its count, 85 (lighting.no_record_sky left)"
     },
     "Lighting fields": {
-      "base": 40,
-      "cap": 42,
-      "raised": "2026-12-05 Plan 0124's sky chain, cover cap and flight defaults; Plan 0133 takes back the flags, rows and fields, owner"
+      "base": 32,
+      "cap": 32,
+      "raised": "2026-12-12 Plan 0140's knob-growth line (Lighting::entity_sun_shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 40 and 43 to its count and that line, and 2026-12-15 by the flag-removal chore from 36 and 37 to its count, 33, and 2026-12-16 by the unpicked-arms chore to its count, 32"
     },
     "AutoExposure fields": {
-      "base": 17,
-      "cap": 18,
-      "raised": "2026-12-05 the auto exposure strength chore (AutoExposure::strength), recommended, owner confirmed 2026-12-05"
+      "base": 11,
+      "cap": 11
     }
   }
 }

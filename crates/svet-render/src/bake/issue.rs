@@ -58,13 +58,14 @@ pub(crate) trait RenderHalf {
     /// Issues a planned submit.
     fn issue(&mut self, p: Prepared);
     /// The oldest submit's read-back once its results are mapped; it waits for the device
-    /// while more than `unread` submits are unread. `None` when it stops.
+    /// while more than `unread` submits are unread. `None` when it stops, a failed wait
+    /// included.
     fn collect(&mut self, unread: usize) -> Option<ReadBack>;
     /// The bytes a frame applies at most ([`Lists::cap`]): the bake half closes its lists under
     /// it.
     fn cap(&self) -> Option<usize>;
     /// Applies the step's write lists ([`Lists`]): the landing words written, by chunk.
-    fn apply(&mut self, lists: Vec<WriteList>, frame: u64) -> Vec<([i32; 3], u32)>;
+    fn apply(&mut self, lists: Vec<WriteList>, frame: u64) -> Vec<Stamped>;
 }
 
 /// A submit not read back yet: the buffer its results are copied to, mapped when `ready` reads 1.
@@ -102,6 +103,8 @@ pub(crate) struct Issuer {
     pub(crate) peak_buffers: usize,
     /// Submits issued so far (a reading: [`crate::LightStore::bake_frame_issue`]).
     pub(crate) issued: u64,
+    /// The error of a poll a collect waited on, until [`Issuer::take_failure`] hands it over.
+    pub(super) failed: Option<String>,
 }
 
 impl Issuer {
@@ -118,6 +121,23 @@ impl Issuer {
     /// them out first.
     pub(crate) fn give_back(&mut self, read_backs: Vec<ReadBack>) {
         self.returned.extend(read_backs);
+    }
+
+    /// Reads the device poll a collect waited on: `false`, with the error kept, when it
+    /// failed, so the collect stops rather than wait again on a device that cannot answer.
+    pub(super) fn waited<T, E: std::fmt::Display>(&mut self, polled: Result<T, E>) -> bool {
+        if let Err(e) = &polled {
+            self.failed = Some(e.to_string());
+        }
+        polled.is_ok()
+    }
+
+    /// The error of a poll a collect waited on since the last call, as the step's or the
+    /// bake's own.
+    pub(crate) fn take_failure(&mut self) -> Result<(), BakeError> {
+        self.failed
+            .take()
+            .map_or(Ok(()), |m| Err(BakeError::Device(m)))
     }
 }
 
@@ -181,7 +201,10 @@ impl RenderHalf for GpuHalf<'_> {
                 return None;
             }
             profiling::scope!("bake: wait on GPU");
-            let _ = wgpu_call(|| device.poll(wgpu::PollType::wait_indefinitely()));
+            let polled = wgpu_call(|| device.poll(wgpu::PollType::wait_indefinitely()));
+            if !issuer.waited(polled) {
+                return None;
+            }
         }
         let f = issuer.in_flight.pop_front().expect("front read above");
         let mapped = f.ready.load(Ordering::Acquire) == 1;
@@ -227,7 +250,7 @@ impl RenderHalf for GpuHalf<'_> {
         self.lists.cap
     }
 
-    fn apply(&mut self, lists: Vec<WriteList>, frame: u64) -> Vec<([i32; 3], u32)> {
+    fn apply(&mut self, lists: Vec<WriteList>, frame: u64) -> Vec<Stamped> {
         self.lists.take(lists);
         let mut out = PoolApplier {
             queue: self.run.queue,
@@ -407,4 +430,28 @@ pub(super) fn write_job_table(run: &GpuRun<'_>, coord: ChunkCoord, slot: usize) 
         bytemuck::cast_slice(&chunk),
         W_JOB,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A wait the device fails stops the collect and is handed over once, as
+    /// [`BakeError::Device`] with the poll's message; a wait that succeeds keeps nothing.
+    #[test]
+    fn a_failed_wait_is_the_bake_error_once() {
+        let mut issuer = Issuer::default();
+        assert!(issuer.waited(Ok::<_, String>(())));
+        assert_eq!(issuer.take_failure(), Ok(()));
+        assert!(!issuer.waited(Err::<(), _>("the device is lost")));
+        assert_eq!(
+            issuer.take_failure(),
+            Err(BakeError::Device("the device is lost".into()))
+        );
+        assert_eq!(issuer.take_failure(), Ok(()));
+        assert_eq!(
+            BakeError::Device("the device is lost".into()).to_string(),
+            "the device failed the bake's poll: the device is lost"
+        );
+    }
 }

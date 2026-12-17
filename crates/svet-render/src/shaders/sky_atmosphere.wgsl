@@ -39,11 +39,6 @@ struct SkyUniform {
     key_e: vec3<f32>,
     // The visibility pair's running mean's cap in frames (temporal.wgsl).
     sky_history: u32,
-    // The frame before's key light (SKY_PREV_KEY), and the sky's scale now and then.
-    prev_key_dir: vec3<f32>,
-    sky_scale: f32,
-    prev_key_e: vec3<f32>,
-    prev_sky_scale: f32,
     // The key light's visibility mean's cap in frames (temporal.wgsl `key_mean`).
     key_history: u32,
     // The media (ADR-0030): the haze's strength on the view path (sky_aerial.wgsl), and the

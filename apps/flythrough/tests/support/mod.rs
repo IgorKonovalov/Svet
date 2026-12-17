@@ -29,17 +29,6 @@ use flythrough::cave_materials;
 use svet_render::{Camera, GpuWorldError, SyncStats, wgpu};
 use svet_world::*;
 
-/// The exposure's buffers in `Frame::frame_bytes`: the state twice (32 B each), the
-/// highlight state (`ExposureHighlight`, 16 B), the pass's 144-byte uniform and the read-back
-/// ring (3 x 256 B): 992 B.
-pub const EXPOSURE_BUFFERS: u64 = 2 * 32 + 16 + 144 + 3 * 256;
-
-/// The exposure's growth over the figures main's frame held before the sky count and the
-/// highlight: the meter tile from 8 to 16 B over 160 x 90 tiles at 1280 x 720 internal, the
-/// pass's uniform from 96 to 144 B (the rate, the sky share, the highlight's words, the strength), and the
-/// highlight state's 16 B buffer.
-pub const EXPOSURE_GROWTH: u64 = (16 - 8) * 160 * 90 + (144 - 96) + 16;
-
 /// A scoped thread's result, its panic re-raised on the caller's thread with its own message.
 /// A test runs independent renders (each its own mirror and frame on the one device) on their
 /// own threads: on lavapipe most of a render's time is single-threaded pipeline compilation,
@@ -75,9 +64,12 @@ impl SyncNow for GpuWorld {
 }
 
 /// A device on the software Vulkan adapter (lavapipe), or `None` with a printed skip when the
-/// machine has none. Goldens are blessed on lavapipe, so no other adapter stands in for it.
-/// With `SVET_REQUIRE_SOFTWARE_ADAPTER=1` a missing adapter panics instead, so a CI arm that
-/// promises image comparisons cannot pass by skipping them.
+/// machine has none. Goldens are blessed on lavapipe, so no other adapter stands in for it:
+/// when `SVET_TEST_ADAPTER` names a hardware adapter (a phase's fast run) the device is on that
+/// one and the golden comparisons skip themselves ([`assert_golden`]). With
+/// `SVET_REQUIRE_SOFTWARE_ADAPTER=1` it is lavapipe whatever that variable names, and a missing
+/// adapter panics instead, so a CI arm that promises image comparisons cannot pass by skipping
+/// them.
 pub fn software_device(pool_bytes: u64) -> Option<(wgpu::Device, wgpu::Queue)> {
     svet_render::test_support::software_device(pool_bytes, wgpu::Features::empty())
 }
@@ -101,8 +93,8 @@ pub fn has_software_adapter() -> bool {
 ///   `radeon`); with no match it panics and lists the adapters.
 ///
 /// Only reading tests call it: `#[ignore]`d or env-gated tests that print readings, each
-/// reading naming the adapter, and assert nothing a gate runs. Asserted tests and goldens call
-/// [`software_device`] and stay on lavapipe, CI's adapter.
+/// reading naming the adapter, and assert nothing a gate runs. Asserted tests call
+/// [`software_device`]: lavapipe, CI's adapter, in every gate.
 pub fn reading_device(pool_bytes: u64) -> Option<(wgpu::Device, wgpu::Queue, String)> {
     let want = std::env::var("SVET_TEST_ADAPTER").unwrap_or_default();
     adapter_device(&want, "SVET_TEST_ADAPTER=", pool_bytes)
@@ -232,9 +224,23 @@ pub fn bins_covering(rgba: &[u8], share: f64) -> usize {
     bins.iter().filter(|&&c| c as f64 >= share * n).count()
 }
 
+/// Whether the comparison with the golden `name` is left out, with a printed line: the run is
+/// on the hardware adapter `SVET_TEST_ADAPTER` names, and goldens are lavapipe's.
+fn golden_skipped(name: &str) -> bool {
+    let skip = svet_render::test_support::hardware_named();
+    if skip {
+        println!("skipped: golden {name} is blessed on lavapipe (SVET_TEST_ADAPTER names another)");
+    }
+    skip
+}
+
 /// Compares `rgba` with the golden `name`, or rewrites the golden when `SVET_BLESS=1`. At most
-/// 0.1 % of pixels may differ by more than 2/255 in any channel.
+/// 0.1 % of pixels may differ by more than 2/255 in any channel. Skipped on a hardware adapter
+/// ([`golden_skipped`]).
 pub fn assert_golden(name: &str, rgba: &[u8]) {
+    if golden_skipped(name) {
+        return;
+    }
     let path = golden_path(name);
     if std::env::var("SVET_BLESS").as_deref() == Ok("1") {
         write_png(&path, rgba, WIDTH, HEIGHT);
@@ -286,6 +292,9 @@ pub fn ssim(a: &[u8], b: &[u8], w: u32) -> f64 {
 /// Compares `rgba` with the golden `name` by [`ssim`], at least `floor`, or rewrites the golden
 /// when `SVET_BLESS=1`; the share of pixels differing by more than 2/255 prints beside it.
 pub fn assert_golden_ssim(name: &str, rgba: &[u8], floor: f64) {
+    if golden_skipped(name) {
+        return;
+    }
     let path = golden_path(name);
     if std::env::var("SVET_BLESS").as_deref() == Ok("1") {
         write_png(&path, rgba, WIDTH, HEIGHT);
@@ -569,9 +578,7 @@ impl LookRig {
         let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
         gpu.sync_now(world, &device, &queue)
             .expect("mirror fits the adapter");
-        let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-        // The walk and the look at full resolution: lighting at half would blur them.
-        frame.set_resolution(svet_render::settings::LightingResolution::Full);
+        let frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
         Self {
             device,
             queue,
@@ -656,58 +663,6 @@ pub fn camera_looking_x(position: [f32; 3]) -> Camera {
 pub fn center_pixel(rgba: &[u8]) -> [u8; 3] {
     let i = ((HEIGHT / 2) * WIDTH + WIDTH / 2) as usize * 4;
     [rgba[i], rgba[i + 1], rgba[i + 2]]
-}
-
-// ---- The field surface and the sharpness scenes (tests/gpu_look.rs, tests/sharpness.rs) ----
-
-use svet_render::settings::LightingResolution;
-use svet_render::{internals::PAGE_UNITS, internals::UNIT_BYTES};
-
-/// Pool bytes a mirror with the field's band slots needs for `world`'s bricks, with a page of
-/// headroom for each bin's partly filled page.
-pub fn field_pool_bytes(world: &World) -> u64 {
-    (flythrough::level_pool_units(world, true) + 10 * u64::from(PAGE_UNITS)) * UNIT_BYTES
-}
-
-/// `world` mirrored with the field surface's band slots over a fixed window, shards capped at
-/// `max_shard_units`, every band slot filled; lighting at full resolution.
-pub fn field_mirror_rig_on(
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    world: &World,
-    max_shard_units: Option<u32>,
-) -> LookRig {
-    let cfg = GpuWorldConfig {
-        max_shard_units,
-        ..GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
-    };
-    let mut gpu = GpuWorld::with_field_surface(&device, &queue, cfg);
-    gpu.sync_now(world, &device, &queue)
-        .expect("mirror fits the adapter");
-    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    let filled = gpu.update_field(&mut enc);
-    queue.submit([enc.finish()]);
-    assert_eq!(
-        filled as u64,
-        gpu.band_bricks(),
-        "every band slot is filled"
-    );
-    let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    // The walk and the look at full resolution: lighting at half would blur them.
-    frame.set_resolution(LightingResolution::Full);
-    LookRig {
-        device,
-        queue,
-        gpu,
-        frame,
-    }
-}
-
-/// [`field_mirror_rig_on`] on the software adapter; `None` with a printed skip when there is
-/// none.
-pub fn field_mirror_rig(world: &World) -> Option<LookRig> {
-    let (device, queue) = software_device(field_pool_bytes(world).max(64 << 20))?;
-    Some(field_mirror_rig_on(device, queue, world, None))
 }
 
 /// Bytes at which `a` and `b` differ.

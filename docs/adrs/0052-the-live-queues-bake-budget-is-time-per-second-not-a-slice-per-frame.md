@@ -1,6 +1,6 @@
 # ADR-0052: The live queue's bake budget is milliseconds per second, not a slice per frame
 
-> **Status:** accepted (2026-11-11, owner: the direction is a standing rule before Plan 0067's
+> **Status:** superseded by ADR-0109 (2026-12-13, at Plan 0133's close: the bake's slice is three numbers and the per-second arm is gone). Before it: accepted (2026-11-11, owner: the direction is a standing rule before Plan 0067's
 > go; the values, the default `ms_per_s` and the cap, stay the pick of its window), with an Outcome at Plan 0067's close (2026-11-12): the default
 > stays `frame:1.5`
 > **Date:** 2026-11-11

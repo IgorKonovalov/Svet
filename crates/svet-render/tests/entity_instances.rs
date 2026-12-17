@@ -291,7 +291,7 @@ mod reading {
     /// highest live one) with 64 four-part entities, through 200 seeded steps that each remove
     /// one at random and place a new one: the bytes after each step, their peak and their last.
     #[test]
-    #[ignore]
+    #[ignore = "reading"]
     fn the_instance_upload_after_removals_and_placements() {
         let mut r = Rig::new();
         let four = parts(4, 1);

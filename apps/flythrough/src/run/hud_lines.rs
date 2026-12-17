@@ -55,19 +55,6 @@ pub(crate) fn window_line(every: u32, ms: &[Vec<f64>; 2]) -> String {
     )
 }
 
-/// The field surface's band slots in the mirror: the band bricks holding one and their units'
-/// bytes (each slot's whole bin, a uniform band brick's own slot included), inside the
-/// mirror's live bytes.
-pub(crate) fn field_line(mirror: &GpuWorld) -> String {
-    format!(
-        "field band: {} band bricks, {} B of band slots, mirror {} B live, {} B allocated",
-        mirror.band_bricks(),
-        mirror.band_bytes(),
-        mirror.mirror_bytes(),
-        mirror.allocated_bytes()
-    )
-}
-
 /// The band census (`flythrough::band_census`) over the chunks `mirror` holds full, against
 /// the mirror's live bytes.
 pub(crate) fn band_census_line(world: &svet_world::World, mirror: &GpuWorld) -> String {
@@ -122,14 +109,6 @@ pub(crate) fn bins_line(mirror: &GpuWorld) -> String {
         bins.join(", "),
         100.0 * spare as f64 / live.max(1) as f64
     )
-}
-
-/// `field pass: 383608 band slots in 12.345 ms GPU (initial fill)`.
-pub(crate) fn field_pass_line(what: &str, (n, ms): (usize, Option<f64>)) -> String {
-    let ms = ms.map_or("n/a (no TIMESTAMP_QUERY)".to_owned(), |ms| {
-        format!("{ms:.3} ms")
-    });
-    format!("field pass: {n} band slots in {ms} GPU ({what})")
 }
 
 /// The mirror's staging belt: its chunks, the host bytes they map at the chunk size, and how
@@ -212,22 +191,22 @@ pub(crate) fn steps_line(h: &StepHistogram) -> String {
     )
 }
 
-/// The preset's name and parts, the far normal and the view: `look field (normals contour,
-/// face mix 0, far normal off), view shaded`.
+/// The preset's name, its normal mode, the far normal and the view: `look face (normals face,
+/// far normal off), view shaded`.
 pub(crate) fn look_line(look: &LookSettings, preset: &LookPreset) -> String {
     format!(
-        "look {} (normals {}, {}, {}), view {}",
+        "look {} (normals {}, {}), view {}",
         preset.name,
         look.normal_mode.name(),
-        preset.parts(),
         LookPreset::far_normal_words(look.normal_mode, look.far_normal),
         look.view.name()
     )
 }
 
-/// A banner row's colour: red for the model viewer's error row, yellow otherwise.
+/// A banner row's colour: red for the model viewer's error row and the shader error band's
+/// rows (`crate::shaders::is_band_row`), yellow otherwise.
 pub(crate) fn banner_color(line: &str) -> HudColor {
-    if crate::viewer::is_error_row(line) {
+    if crate::viewer::is_error_row(line) || crate::shaders::is_band_row(line) {
         HudColor::Red
     } else {
         HudColor::Yellow
@@ -235,6 +214,7 @@ pub(crate) fn banner_color(line: &str) -> HudColor {
 }
 
 /// Each of `banner`'s rows' colours into `colors`, cleared first ([`banner_color`]).
+#[cfg(test)]
 pub(crate) fn banner_colors(banner: &str, colors: &mut Vec<HudColor>) {
     colors.clear();
     colors.extend(banner.lines().map(banner_color));

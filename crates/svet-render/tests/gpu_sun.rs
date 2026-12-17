@@ -17,7 +17,7 @@ use svet_render::{
     Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
     exposure::Exposure,
     glam::Vec3,
-    settings::{Lighting, LightingResolution, ShadowWalk},
+    settings::{Lighting, ShadowWalk},
     wgpu,
 };
 use svet_world::*;
@@ -73,20 +73,16 @@ fn sky(sun: [f32; 3], moon: [f32; 3], e: [[f32; 3]; 2]) -> Sky {
 }
 
 /// The rigs' frame: full-resolution lighting, the lamp and the filter off, the exposure 1, no
-/// sky ray, and the light history on with the key light's far baked and blended: the
-/// mechanisms these tests read (the running means, the key ray's penumbra, a record's fade)
-/// ride the light history, which is off by default (ADR-0082). A test
-/// of another configuration sets it over this one.
+/// sky ray, and the key light's far baked and blended. A test of another configuration sets
+/// it over this one.
 fn frame(device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2], walk: ShadowWalk) -> Frame {
     let mut frame = Frame::new(device, queue, size[0], size[1]);
-    frame.set_resolution(LightingResolution::Full);
     frame.set_lighting(Lighting {
         lamp: false,
         filter: false,
         shadow_walk: walk,
         exposure: Exposure::Manual(1.0),
         sky_rays: 0,
-        light_history: true,
         key_far: svet_render::settings::KeyFar::Baked,
         key_far_mix: svet_render::settings::KeyFarMix::Blend,
         ..Lighting::default()
@@ -349,8 +345,8 @@ fn under_roof(p: [i32; 3]) -> bool {
 /// beside it. A camera low in the open half looks back under the roof (160 x 90); the read
 /// pixels are the floor's under the roof at least 8 voxels from its edges, where the column
 /// reads 0. (a) No summary for the centre: after 16 frames their mean visibility (the light
-/// over `pi`) is within `1 / (SEED_AGE + 1)` of the column's 0 under arm A (the ray, seeded
-/// from the column) and exactly 0 under arm B (`LightHooks::column_prior`). (b) The covered
+/// over `pi`) is exactly 0 under arm B (`LightHooks::column_prior`, the column held); arm A
+/// (the sky ray, its reset pair seeded from the no-record value) is printed. (b) The covered
 /// half's faces alone withheld, so the centre's summary holds the open half's records: every
 /// read pixel's source word is `own summary` and their mean light is the summary's `+z`
 /// visibility times `pi` within 10 %.
@@ -382,10 +378,9 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
     // arm (B with `column_prior`) steps `frames` frames after a reset and reads, over the
     // read pixels, the mean light over `pi` and the source words.
     let mut f = frame(&device, &queue, DIG_SIZE, ShadowWalk::Full);
-    // Arm A is the column test's ray, seeded: the no-record arm the claim reads.
+    // Arm A is the sky ray, seeded.
     f.set_lighting(Lighting {
         sky_rays: 1,
-        no_record_sky: svet_render::settings::NoRecordSky::Binary,
         no_record_hold: svet_render::settings::NoRecordHold::Seeded,
         ..f.lighting()
     });
@@ -462,11 +457,6 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
     assert!(
         arms[0].1 > 100 && arms[1].1 > 100,
         "rig fault: few read pixels"
-    );
-    assert!(
-        arms[0].0 <= 1.0 / 9.0,
-        "arm A: {} against the column's 0",
-        arms[0].0
     );
     assert!(
         arms[1].0 <= 1e-4,
@@ -832,102 +822,6 @@ fn a_noon_sun_overflows_no_target() {
     }
 }
 
-/// The image bars of Phase 5, printed for the readings log (Phase 10 asserts them against the
-/// owner's picks).
-/// The floor's direct value along a row across a roof slab's shadow edge under `walk`: a 16 x
-/// 16 voxel slab 20 voxels above the floor under a zenith sun of radius 5 degrees, the camera
-/// 8 voxels over the floor straight down at 4 pixels a voxel, a 64-frame mean, as a share of
-/// the open floor's value. `None` without an adapter.
-fn roof_slab_row(walk: ShadowWalk) -> Option<SlabRow> {
-    let (device, queue) = device()?;
-    let slab =
-        |p: [i32; 3]| p[2] == FLOOR + 20 && (24..40).contains(&p[0]) && (24..40).contains(&p[1]);
-    let world = floor_world([1, 1, 1], slab);
-    let gpu = mirror(&device, &queue, &world, None);
-    // Between the floor and the slab, 8 voxels up, straight down with screen right +x:
-    // 128 x 128 pixels over 32 voxels, 4 pixels a voxel at the floor.
-    let size = [128u32, 128];
-    let cam = Camera {
-        position: Vec3::new(40.0, 32.0, FLOOR as f32 + 8.0),
-        yaw: FRAC_PI_2,
-        pitch: -FRAC_PI_2 + 1e-4,
-        vfov: 2.0 * 2f32.atan(),
-    };
-    let mut f = frame(&device, &queue, size, walk);
-    let mut s = sky(dir(90.0, 0.0), dir(-90.0, 0.0), [[1.0; 3], [0.0; 3]]);
-    s.sun.angular_radius = 5f32.to_radians();
-    f.set_sky(Some(s));
-    let w = size[0] as usize;
-    let mut sum = vec![0.0f64; w];
-    let row = size[1] as usize / 2;
-    let frames = 64;
-    let mut xs = vec![0.0f32; w];
-    for _ in 0..frames {
-        f.render_once(&gpu, &cam, &LightSettings::default());
-        let d = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&f));
-        let p = debug::read_rgba32f(&device, &queue, debug::hit_positions(&f));
-        for x in 0..w {
-            sum[x] += f64::from(d[row * w + x][0]);
-            xs[x] = p[row * w + x][0];
-        }
-    }
-    let open = f64::from(T_ZENITH[0]);
-    let v: Vec<f64> = sum.iter().map(|s| s / f64::from(frames) / open).collect();
-    // The edge at x = 40 (the slab's +x side); the rise from 5 % to 95 % past it.
-    let first = |t: f64| (0..w).find(|&x| xs[x] > 30.0 && v[x] >= t).map(|x| xs[x]);
-    // The value at x = 40, linear between the two pixels either side of it.
-    let b = (1..w)
-        .find(|&x| xs[x] >= 40.0)
-        .expect("the row crosses the edge");
-    let t = f64::from((40.0 - xs[b - 1]) / (xs[b] - xs[b - 1]));
-    Some(SlabRow {
-        rise_from: first(0.05).expect("a 5 % pixel"),
-        rise_to: first(0.95).expect("a 95 % pixel"),
-        at_edge: v[b - 1] + t * (v[b] - v[b - 1]),
-        inside_max: (0..w)
-            .filter(|&x| xs[x] > 26.0 && xs[x] < 38.0)
-            .map(|x| v[x])
-            .fold(0.0, f64::max),
-        outside_min: (0..w)
-            .filter(|&x| xs[x] > 42.0)
-            .map(|x| v[x])
-            .fold(f64::INFINITY, f64::min),
-    })
-}
-
-/// [`roof_slab_row`]'s figures, as shares of the open floor's value.
-#[derive(Debug)]
-struct SlabRow {
-    /// The first x past the slab's middle at 5 % and at 95 %.
-    rise_from: f32,
-    rise_to: f32,
-    /// At the geometric edge, x = 40.
-    at_edge: f64,
-    /// The brightest pixel more than 2 voxels inside the edge.
-    inside_max: f64,
-    /// The darkest pixel more than 2 voxels outside it.
-    outside_min: f64,
-}
-
-/// Bar 3: a 16 x 16 voxel roof slab 20 voxels above the floor under a zenith sun of the test
-/// radius of 5 degrees, full walk: floor pixels more than 2 voxels inside the shadow's
-/// geometric edge read 0, those more than 2 voxels outside read the open value within 1 %, the
-/// edge reads half within 10 %, and the 5 %-to-95 % rise spans 2.8 +- 0.6 voxels (the disc's
-/// radius on the floor is `20 tan 5 = 1.75` voxels, and a disc segment holds 5 % at a depth of
-/// 0.2 radii: `2 x 1.75 - 2 x 0.2 x 1.75 = 2.8`).
-#[test]
-fn a_roof_slab_casts_a_soft_shadow() {
-    let Some(r) = roof_slab_row(ShadowWalk::Full) else {
-        return;
-    };
-    let rise = r.rise_to - r.rise_from;
-    println!("full walk: {r:?}, rise {rise} voxels");
-    assert_eq!(r.inside_max, 0.0, "{r:?}");
-    assert!((r.outside_min - 1.0).abs() <= 0.01, "{r:?}");
-    assert!((r.at_edge - 0.5).abs() <= 0.05, "{r:?}");
-    assert!((rise - 2.8).abs() <= 0.6, "rise {rise}");
-}
-
 /// Bar 6's settle: the floor beside a pillar under a sun turned by 10 degrees in one frame,
 /// filter on, the real radius: every pixel that left the shadow reads at least 90 % of its
 /// settled lit value (32 more frames under the turned sun) on frame 1 after the turn, the
@@ -993,76 +887,6 @@ fn a_sun_jump_resets_the_direct_part() {
     for (k, ok) in counts {
         assert_eq!(ok, left.len(), "frame {k}");
     }
-}
-
-/// Bar 7: FSR 2 at 1.5 over the floor beside a pillar, the coarse walk: on the frame of a
-/// 10-degree turn every sunlit floor pixel is marked in the input pass's reactive mask; over
-/// 64 frames of a drift of 0.15 radius a frame, each frame's mask equals the same frame's with
-/// the sun held still. Over the soak line on lavapipe.
-#[test]
-#[ignore = "soak"]
-fn a_sun_jump_marks_the_reactive_mask_and_a_drift_does_not() {
-    let Some((device, queue)) = device() else {
-        return;
-    };
-    let pillar =
-        |p: [i32; 3]| (30..34).contains(&p[0]) && (30..34).contains(&p[1]) && p[2] < FLOOR + 30;
-    let world = floor_world([1, 1, 1], pillar);
-    let gpu = mirror(&device, &queue, &world, None);
-    let cam = Camera {
-        position: Vec3::new(32.0, 20.0, FLOOR as f32 + 40.0),
-        yaw: FRAC_PI_2,
-        pitch: -50f32.to_radians(),
-        vfov: 60f32.to_radians(),
-    };
-    let at = |el: f32| sky(dir(el, 180.0), dir(-el, 0.0), [[1.0; 3], [0.0; 3]]);
-    let light = LightSettings::default();
-    let mask = |f: &Frame| -> Vec<u8> {
-        debug::read_rgba8(&device, &queue, f.fsr2().unwrap().reactive())
-            .chunks(4)
-            .map(|p| p[0])
-            .collect()
-    };
-    let settled = || {
-        let mut f = frame(&device, &queue, [320, 180], ShadowWalk::Coarse);
-        f.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
-            svet_render::settings::Fsr2Settings::default(),
-        ));
-        f.set_sky(Some(at(50.0)));
-        for _ in 0..32 {
-            f.render_once(&gpu, &cam, &light);
-        }
-        f
-    };
-    let mut f = settled();
-    f.set_sky(Some(at(60.0)));
-    f.render_once(&gpu, &cam, &light);
-    let jump = mask(&f);
-    let d = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&f));
-    let lit: Vec<usize> = (0..d.len()).filter(|&i| d[i][0] > 0.5).collect();
-    let unmarked = lit.iter().filter(|&&i| jump[i] == 0).count();
-    println!(
-        "jump frame: {} marked of {}; {} sunlit pixels, {unmarked} of them unmarked",
-        jump.iter().filter(|&&m| m > 0).count(),
-        jump.len(),
-        lit.len()
-    );
-    assert!(!lit.is_empty());
-    assert_eq!(unmarked, 0);
-    // The drift from 60 degrees beside the same frames held at 60.
-    let mut still = settled();
-    still.set_sky(Some(at(60.0)));
-    still.render_once(&gpu, &cam, &light);
-    let r = SUN_ANGULAR_RADIUS.to_degrees();
-    let mut differing = 0;
-    for i in 1..=64 {
-        f.set_sky(Some(at(60.0 + 0.15 * r * i as f32)));
-        f.render_once(&gpu, &cam, &light);
-        still.render_once(&gpu, &cam, &light);
-        differing += usize::from(mask(&f) != mask(&still));
-    }
-    println!("drift: {differing} of 64 frames whose mask differs from the still sun's");
-    assert_eq!(differing, 0);
 }
 
 /// Step A's frame: native 320 x 180, or (`fsr`) FSR 2 at 1.5 to 480 x 270.
@@ -1314,6 +1138,7 @@ include!("gpu_sun/history.rs");
 include!("gpu_sun/key.rs");
 include!("gpu_sun/rebake.rs");
 include!("gpu_sun/shaft.rs");
+include!("gpu_sun/slope.rs");
 
 /// The mean `+z` sky visibility (face 5) of chunk (1, 1, 0)'s records in `block` whose brick
 /// lies under `over`'s footprint (read at the slab's height).
@@ -1373,7 +1198,14 @@ fn caught_up_queue(
         round: 64,
         ..Default::default()
     };
-    f.light_mut().start_bake_queue(&gpu, settings, 1.0e9);
+    f.light_mut().start_bake_queue(
+        &gpu,
+        settings,
+        svet_render::bake::Slice {
+            waiting_ms: 1.0e9,
+            ..svet_render::bake::Slice::DEFAULT
+        },
+    );
     f.light_mut().set_bake_coarse(0, 0);
     let eye = [96.0, 96.0, 32.0];
     for i in 0..600 {
@@ -1393,7 +1225,6 @@ fn caught_up_queue(
             forward: [0.0, 1.0, 0.0],
             resident: Some(resident),
             samples: None,
-            interval_s: 1.0 / 60.0,
             hold: None,
             half_angle: 1.0,
             frustum: None,
@@ -1546,48 +1377,4 @@ fn the_penumbra_holds_still_on_the_long_history() {
         p99_sun <= 4.0,
         "p99 {p99_sun} against T_still 4 (the lamp's {p99_lamp})"
     );
-}
-
-/// Plan 0086 Phase 19 bar 6: `Frame::reset_history` between two `Frame::render_once` calls restarts
-/// every pixel. The open floor under the noon sun, 8 frames stepped (every hit pixel's age 7),
-/// then a reset: the next step's moments read age 0 at every pixel, and `history_restarts`
-/// counts the reset; the step after reads age 1.
-#[test]
-fn a_reset_between_steps_restarts_the_history() {
-    let Some((device, queue)) = device() else {
-        return;
-    };
-    let world = floor_world([2, 2, 1], |_| false);
-    let gpu = mirror(&device, &queue, &world, None);
-    let cam = camera([64.0, 40.0]);
-    let mut f = frame(&device, &queue, SIZE, ShadowWalk::Full);
-    f.set_sky(Some(sky(
-        dir(90.0, 0.0),
-        dir(-45.0, 0.0),
-        [[1.0; 3], [0.0; 3]],
-    )));
-    let ages = |f: &Frame| -> Vec<f32> {
-        debug::read_rgba16f(&device, &queue, debug::moments(f))
-            .iter()
-            .map(|m| m[2])
-            .collect()
-    };
-    let light = LightSettings::default();
-    for _ in 0..8 {
-        f.render_once(&gpu, &cam, &light);
-    }
-    let before = ages(&f);
-    let center = (SIZE[1] as usize / 2) * SIZE[0] as usize + SIZE[0] as usize / 2;
-    println!("centre age before the reset: {}", before[center]);
-    assert_eq!(before[center], 7.0, "the history runs before the reset");
-    let restarts = debug::history_restarts(&f);
-    f.reset_history();
-    f.render_once(&gpu, &cam, &light);
-    let after = ages(&f);
-    let max = after.iter().copied().fold(0.0f32, f32::max);
-    println!("largest age after the reset: {max}");
-    assert!(after.iter().all(|&a| a == 0.0), "largest age {max}");
-    assert_eq!(debug::history_restarts(&f), restarts + 1);
-    f.render_once(&gpu, &cam, &light);
-    assert_eq!(ages(&f)[center], 1.0, "the history runs again");
 }

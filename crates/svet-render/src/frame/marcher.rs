@@ -1,238 +1,187 @@
-//! The hit pass (`hit.wgsl`): its pipelines and its output layouts.
+//! The hit pass (`hit.wgsl`): its pipelines and its output layout.
 
 use std::sync::OnceLock;
 
 use super::*;
 
-/// The hit pass's three pipelines: `hit.wgsl`'s `main`, the same with `FIELD_SURFACE`, and
-/// `field_resume`.
-struct HitPipes {
-    pipeline: wgpu::ComputePipeline,
-    field: wgpu::ComputePipeline,
-    resume: wgpu::ComputePipeline,
-}
+/// A pair of the hit pass's pipelines: with `FAR_WALK` (`far_field.wgsl`) false and true,
+/// indexed by it.
+pub(super) type HitPair = [wgpu::ComputePipeline; 2];
 
-/// The hit pass: `hit.wgsl`'s `main`, one primary ray per pixel into the hit buffer, and in
-/// the contour look over a mirror with the field ([`NormalMode::Contour`]) its pipeline with
-/// `FIELD_SURFACE`, which walks the field surface, or with the split walk
-/// ([`FLAG_FIELD_SPLIT`]) the plain pipeline and then `field_resume` over the rays it handed
-/// on. Each comes twice: with `ENTITIES` false (`entity.wgsl`), built with the frame and
-/// dispatched while no entity part is drawn, and with it true, taken by
-/// [`Marcher::set_entities`] at start-up or else built on the first frame that draws a part (a
-/// driver may take seconds over the entity walk). The steps view takes each with `COUNT_STEPS` on
-/// ([`Marcher::get`]), which keeps `ENTITIES` at its default.
+/// The hit pass: `hit.wgsl`'s `main`, one primary ray per pixel into the hit buffer. It comes
+/// as two pairs: with `ENTITIES` false (`entity.wgsl`), built with the frame and dispatched
+/// while no entity part is drawn, and with it true, taken by [`Marcher::set_entities`] at
+/// start-up or else built on the first frame that draws a part (a driver may take seconds over
+/// the entity walk). Each pair holds the pipeline with `FAR_WALK` false and the one with it
+/// true, built together. The steps view takes it with `COUNT_STEPS` on ([`Marcher::get`]),
+/// which keeps `ENTITIES` and `FAR_WALK` at their defaults.
 pub(crate) struct Marcher {
-    bare: HitPipes,
-    entities: OnceLock<HitPipes>,
+    bare: HitPair,
+    entities: OnceLock<HitPair>,
     pub(super) out_layout: wgpu::BindGroupLayout,
-    pub(super) resume_layout: wgpu::BindGroupLayout,
-    /// `pipeline`, `field` and `resume` with `COUNT_STEPS` on, each built on its first use.
-    counting: [OnceLock<wgpu::ComputePipeline>; 3],
-}
-
-/// Which of the hit pass's pipelines a dispatch runs.
-#[derive(Clone, Copy)]
-pub(super) enum HitPipe {
-    Plain = 0,
-    Field = 1,
-    Resume = 2,
+    /// The pipeline with `COUNT_STEPS` on, built on its first use.
+    counting: OnceLock<wgpu::ComputePipeline>,
+    /// The modules a reload swapped in ([`Marcher::swap`]), which a later build joins.
+    overrides: ModuleOverrides,
 }
 
 impl Marcher {
-    /// The hit pass's output layouts: the plain and field dispatches' (`out`) and the resume
-    /// dispatch's (`resume`).
-    pub(super) fn layouts(device: &wgpu::Device) -> [wgpu::BindGroupLayout; 2] {
+    /// The hit pass's output layout. The far field's raster plane and record sit at 7 and 8,
+    /// as `far_field.wgsl` binds them.
+    pub(super) fn layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         use wgpu::TextureFormat::{R32Uint, Rgba16Float, Rgba16Uint, Rgba32Float};
-        let out_layout = io_layout(
+        crate::gpu_util::io_layout_at(
             device,
             "hit out",
             &[
-                Io::Store(Rgba32Float),
-                Io::Store(Rgba16Uint),
-                Io::Store(Rgba16Float),
-                Io::Storage,
-                Io::Storage,
-                Io::Store(R32Uint),
-                Io::ReadStorage,
+                (0, Io::Store(Rgba32Float)),
+                (1, Io::Store(Rgba16Uint)),
+                (2, Io::Store(Rgba16Float)),
+                (5, Io::Store(R32Uint)),
+                (6, Io::ReadStorage),
+                (7, Io::Float),
+                (8, Io::Uint),
             ],
-        );
-        // The resume dispatch reads its workgroup count from the split arguments, so they are
-        // not bound to it.
-        let resume_layout = io_layout(
-            device,
-            "hit resume",
-            &[
-                Io::Store(Rgba32Float),
-                Io::Store(Rgba16Uint),
-                Io::Store(Rgba16Float),
-                Io::Storage,
-            ],
-        );
-        [out_layout, resume_layout]
+        )
     }
 
-    /// The hit pass over `layouts` ([`Marcher::layouts`]) with its `ENTITIES`-false set
-    /// `bare`, in [`HitPipe`] order ([`Marcher::build_one`] builds each).
-    pub(super) fn from_parts(
-        layouts: [wgpu::BindGroupLayout; 2],
-        bare: [wgpu::ComputePipeline; 3],
-    ) -> Self {
-        let [out_layout, resume_layout] = layouts;
+    /// The hit pass over `out_layout` ([`Marcher::layout`]) with its `ENTITIES`-false
+    /// pair `bare` ([`Marcher::build_one`] builds each).
+    pub(super) fn from_parts(out_layout: wgpu::BindGroupLayout, bare: HitPair) -> Self {
         Self {
-            bare: HitPipes::from(bare),
+            bare,
             entities: OnceLock::new(),
             out_layout,
-            resume_layout,
-            counting: std::array::from_fn(|_| OnceLock::new()),
+            counting: OnceLock::new(),
+            overrides: ModuleOverrides::new(),
         }
     }
 
-    /// Whether the `ENTITIES`-true set is built.
+    /// Takes a reload's pairs (`None` keeps one as it is) and the modules later builds join;
+    /// the counting variant builds again on its next use.
+    pub(super) fn swap(
+        &mut self,
+        bare: Option<HitPair>,
+        entities: Option<HitPair>,
+        overrides: &ModuleOverrides,
+    ) {
+        if let Some(pipe) = bare {
+            self.bare = pipe;
+        }
+        if let Some(pipe) = entities {
+            self.entities = OnceLock::from(pipe);
+        }
+        self.counting = OnceLock::new();
+        self.overrides.clone_from(overrides);
+    }
+
+    /// Whether the `ENTITIES`-true pair is built.
     pub(super) fn entities_built(&self) -> bool {
         self.entities.get().is_some()
     }
 
-    /// Takes `set` (in [`HitPipe`] order, each from [`Marcher::build_one`] with `entities`)
-    /// as the `ENTITIES`-true set unless one is built.
-    pub(super) fn set_entities(&self, set: [wgpu::ComputePipeline; 3]) {
-        let _ = self.entities.set(HitPipes::from(set));
+    /// Takes `pair` (from [`Marcher::build_one`] with `entities`) as the `ENTITIES`-true pair
+    /// unless one is built.
+    pub(super) fn set_entities(&self, pair: HitPair) {
+        let _ = self.entities.set(pair);
     }
 
-    /// Pipeline `which` for a frame that draws entities (`entities`) or none; with `count` its
-    /// `COUNT_STEPS` variant (the steps view, `ENTITIES` at its default), built over
-    /// `world_layout` on its first use.
+    /// The pipeline for a frame that draws entities (`entities`) or none, with the far hit's
+    /// walk (`walk`, `FAR_WALK`) or without; with `count` its `COUNT_STEPS` variant (the steps
+    /// view, `ENTITIES` and `FAR_WALK` at their defaults), built over `world_layout` on its first
+    /// use.
     pub(super) fn get(
         &self,
         device: &wgpu::Device,
         world_layout: &wgpu::BindGroupLayout,
-        which: HitPipe,
         count: bool,
         entities: bool,
+        walk: bool,
     ) -> &wgpu::ComputePipeline {
         if count {
-            return self.counting(device, world_layout, which);
+            return self.counting.get_or_init(|| {
+                pipeline_over(
+                    device,
+                    "hit counting",
+                    (HIT_MODULES, false),
+                    &self.overrides,
+                    &[Some(world_layout), Some(&self.out_layout)],
+                    "main",
+                    &[("COUNT_STEPS", 1.0)],
+                )
+            });
         }
-        let pipes = if entities {
-            self.entity_pipes(device, world_layout)
+        let pair = if entities {
+            self.entities.get_or_init(|| {
+                [false, true].map(|w| {
+                    Self::build_one(
+                        device,
+                        world_layout,
+                        &self.out_layout,
+                        (true, w),
+                        &self.overrides,
+                    )
+                })
+            })
         } else {
             &self.bare
         };
-        match which {
-            HitPipe::Plain => &pipes.pipeline,
-            HitPipe::Field => &pipes.field,
-            HitPipe::Resume => &pipes.resume,
-        }
+        &pair[usize::from(walk)]
     }
 
-    /// The `ENTITIES`-true set, built over `world_layout` on its first use.
-    fn entity_pipes(
-        &self,
-        device: &wgpu::Device,
-        world_layout: &wgpu::BindGroupLayout,
-    ) -> &HitPipes {
-        self.entities.get_or_init(|| {
-            let layouts = [&self.out_layout, &self.resume_layout];
-            HitPipes::from(
-                HitPipe::ALL
-                    .map(|which| Self::build_one(device, world_layout, layouts, which, true)),
-            )
-        })
-    }
-
-    fn counting(
-        &self,
-        device: &wgpu::Device,
-        world_layout: &wgpu::BindGroupLayout,
-        which: HitPipe,
-    ) -> &wgpu::ComputePipeline {
-        self.counting[which as usize].get_or_init(|| {
-            let (label, out, entry, field): (_, _, _, &[(&str, f64)]) = match which {
-                HitPipe::Plain => ("hit counting", &self.out_layout, "main", &[]),
-                HitPipe::Field => (
-                    "hit field counting",
-                    &self.out_layout,
-                    "main",
-                    &[("FIELD_SURFACE", 1.0)],
-                ),
-                HitPipe::Resume => (
-                    "hit field resume counting",
-                    &self.resume_layout,
-                    "field_resume",
-                    &[],
-                ),
-            };
-            let mut constants = vec![("COUNT_STEPS", 1.0)];
-            constants.extend_from_slice(field);
-            compute_pipeline_with(
-                device,
-                label,
-                compose(HIT_MODULES),
-                &[Some(world_layout), Some(out)],
-                entry,
-                &constants,
-            )
-        })
-    }
-
-    /// Pipeline `which` of the hit pass over `world_layout` and the output layouts
-    /// `[out, resume]`, with `ENTITIES` as `entities`. Safe to call from several threads at
-    /// once: each call builds its own pipeline.
+    /// The hit pass's pipeline over `world_layout` and `out_layout`, with `ENTITIES` and
+    /// `FAR_WALK` as `arm`, its modules taken from `overrides` where it holds them
+    /// ([`pipeline_over`]). Safe to call from several threads at once: each call builds its
+    /// own pipeline.
     pub(super) fn build_one(
         device: &wgpu::Device,
         world_layout: &wgpu::BindGroupLayout,
-        [out_layout, resume_layout]: [&wgpu::BindGroupLayout; 2],
-        which: HitPipe,
-        entities: bool,
+        out_layout: &wgpu::BindGroupLayout,
+        arm: (bool, bool),
+        overrides: &ModuleOverrides,
     ) -> wgpu::ComputePipeline {
-        let on = if entities { 1.0 } else { 0.0 };
-        let (out, entry, field): (_, _, &[(&str, f64)]) = match which {
-            HitPipe::Plain => (out_layout, "main", &[]),
-            HitPipe::Field => (out_layout, "main", &[("FIELD_SURFACE", 1.0)]),
-            HitPipe::Resume => (resume_layout, "field_resume", &[]),
-        };
-        let mut constants = field.to_vec();
-        constants.push(("ENTITIES", on));
-        compute_pipeline_with(
+        pipeline_over(
             device,
-            which.label(),
-            compose(HIT_MODULES),
-            &[Some(world_layout), Some(out)],
-            entry,
-            &constants,
+            Self::label(arm),
+            (HIT_MODULES, false),
+            overrides,
+            &[Some(world_layout), Some(out_layout)],
+            "main",
+            &Self::constants(arm),
         )
     }
-}
 
-impl From<[wgpu::ComputePipeline; 3]> for HitPipes {
-    fn from([pipeline, field, resume]: [wgpu::ComputePipeline; 3]) -> Self {
-        Self {
-            pipeline,
-            field,
-            resume,
-        }
-    }
-}
-
-impl HitPipe {
-    /// The three, in index order.
-    pub(super) const ALL: [Self; 3] = [Self::Plain, Self::Field, Self::Resume];
-
-    /// The pipeline's label.
-    pub(super) fn label(self) -> &'static str {
-        match self {
-            Self::Plain => "hit",
-            Self::Field => "hit field",
-            Self::Resume => "hit field resume",
-        }
+    /// [`Marcher::build_one`] inside an error scope ([`checked_pipeline`]).
+    pub(super) fn try_build_one(
+        device: &wgpu::Device,
+        world_layout: &wgpu::BindGroupLayout,
+        out_layout: &wgpu::BindGroupLayout,
+        arm: (bool, bool),
+        overrides: &ModuleOverrides,
+    ) -> Result<wgpu::ComputePipeline, String> {
+        checked_pipeline(
+            device,
+            Self::label(arm),
+            &compose_over(HIT_MODULES, false, overrides),
+            &[Some(world_layout), Some(out_layout)],
+            "main",
+            &Self::constants(arm),
+        )
     }
 
-    /// The `ENTITIES`-true pipeline's name in the start-up build's times (its pipeline label
-    /// is [`HitPipe::label`]'s).
-    pub(super) fn entity_label(self) -> &'static str {
-        match self {
-            Self::Plain => "hit entities",
-            Self::Field => "hit field entities",
-            Self::Resume => "hit field resume entities",
+    /// The pipeline's label for `arm` (`ENTITIES`, `FAR_WALK`), which is also its name in the
+    /// start-up build's times.
+    pub(super) fn label(arm: (bool, bool)) -> &'static str {
+        match arm {
+            (false, false) => "hit",
+            (false, true) => "hit walk",
+            (true, false) => "hit entities",
+            (true, true) => "hit entities walk",
         }
+    }
+
+    fn constants((entities, walk): (bool, bool)) -> [(&'static str, f64); 2] {
+        let on = |b: bool| if b { 1.0 } else { 0.0 };
+        [("ENTITIES", on(entities)), ("FAR_WALK", on(walk))]
     }
 }

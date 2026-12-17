@@ -22,8 +22,9 @@
 //                                        history reused, 0 after a reset; then 1 where the
 //                                        emissive part is the store's (the a-trous passes it
 //                                        through), 2 where the pair's sky term rides with it,
-//                                        else 0; with COUNT_STORE plus the sky term's source
-//                                        word over 16 (`sky_source`)
+//                                        else 0; plus KIND_PASSES where no ray was cast
+//                                        (`passes_filter`); with COUNT_STORE plus the sky
+//                                        term's source word over 32 (`sky_source`)
 //   9  uniform           edits           the frame's edit boxes (edits.wgsl's `Edits`)
 //  10  texture_2d<f32>   strata_in       the gradient pass's strata (gradient.wgsl), read in
 //                                        the gradient mode (Params.lighting bit 3): the
@@ -86,11 +87,17 @@
 // pair's g (`key_mean`): over the direct part's history age capped at `key_history`, reset
 // where the direct part's history resets (no accepted taps, an edit box, a fresh pixel) and on
 // the sky-change bit, but not on a change of the list of lights; no clamp (the term is
-// bounded). It joins the direct part at the direct part's blend weight. Under
-// LIGHTING_KEY_BAKED (ADR-0079) a cube face's far estimate is the store's fresh baked key
+// bounded); at a far record (level over 0) the store's lit value (ADR-0112, `lit_read`: the
+// visibility times the cosine), no ray and no history, in its slot tagged as the horizon's.
+// It joins the direct part at the direct part's blend weight. A traced source's value (the cast
+// ray's sample and the near cover, from the light pass; the record here) is times the clip
+// levels' horizon past the window (`key_levels_visibility`); the horizon, its near map cell's
+// store, holds the levels already. Over the handoff's band (`term_handoff`) a window hit's
+// visibility times its cosine mixes toward level 1's lit value. A cube
+// face's far estimate (ADR-0079) is the store's fresh baked key
 // visibility (`store_key_visibility`: bilinear over the 2 x 2 cells, mixed over the shading
 // normal's directions as the smoothed sky term; never under LIGHTING_KEY_COLUMN), else the
-// column map's horizon toward the sun (`column_key_visibility`). Where the light pass cast no
+// column map's horizon toward the sun (`key_horizon_at`). Where the light pass cast no
 // key ray (the sample's b KEY_FROM_STORE: the far normal's weight `w` at 1, or at least one
 // half under LIGHTING_KEY_STEP) the visibility is that estimate with no screen history, a
 // switch of its source riding one fade (`key_far_fade`, the pair's g tagged by the source);
@@ -115,11 +122,11 @@
 // of the first of ENTITY_STORE_CELLS cells behind it against that direction that holds one (the
 // nearest world face facing the same way), else the missing-light chain's at the first voxel, then mixed by the shading normal (`store_value_by_normal`) whatever
 // bit 14 says, and it counts in no store counter.
-// Any other hit (no face: the field look, a translucent hit, a ray from inside rock) is a
+// Any other near hit (no face: a translucent hit, a ray from inside rock) is a
 // fallback: its own emissive samples' running mean over the pixel's age, `1 / (age + 1)`, until
 // the age reaches FALLBACK_CAP, then held, so a still fallback pixel holds still; it restarts
 // where the pixel resets (no accepted history, no history, an edit box), and follows an
-// emission-scale change at ALPHA.
+// emission-scale change at ALPHA. A far record past level 1's start has no emissive part: 0.
 //
 // A hit is reprojected from where it was in the frame before (`prev_world`: a moved entity
 // part's voxel through the part's transform of the frame before, any other hit where it is)
@@ -190,413 +197,6 @@ const ENTITY_STORE_CELLS: u32 = 4u;
 // `--read-missing`'s pipeline); off, `counters` is never written.
 override COUNT_STORE: bool = false;
 
-// The store's words and a record's layout: hitrec.wgsl's STORE_ORIGIN to TABLE_COARSE.
-
-// The value of an rgb9e5 word: three 9-bit mantissas over a shared exponent, biased by 15 + 9.
-fn rgb9e5_decode(w: u32) -> vec3<f32> {
-    let m = vec3<u32>(w & 511u, (w >> 9u) & 511u, (w >> 18u) & 511u);
-    return vec3<f32>(m) * ldexp(1.0, i32(w >> 27u) - 24);
-}
-
-// The store's window in chunks and its brick level's cell as a shift, read once a pixel.
-struct StoreHead {
-    origin: vec3<i32>,
-    size: vec3<i32>,
-    // 2 (4 voxels, flags bit 1) or 3 (the brick).
-    shift: u32,
-};
-
-fn store_head() -> StoreHead {
-    let origin = vec3<i32>(
-        i32(store[STORE_ORIGIN]),
-        i32(store[STORE_ORIGIN + 1u]),
-        i32(store[STORE_ORIGIN + 2u]),
-    );
-    let size = vec3<i32>(
-        i32(store[STORE_SIZE]),
-        i32(store[STORE_SIZE + 1u]),
-        i32(store[STORE_SIZE + 2u]),
-    );
-    return StoreHead(origin, size, select(3u, 2u, (store[STORE_FLAGS] & 2u) != 0u));
-}
-
-// Chunk `c`'s table word (world chunks): its block's first word with the TABLE_COARSE flag, 0 for
-// none or outside the window.
-fn store_table(head: StoreHead, c: vec3<i32>) -> u32 {
-    let w = c - head.origin;
-    if (any(w < vec3<i32>(0)) || any(w >= head.size)) {
-        return 0u;
-    }
-    return store[STORE_TABLE + u32(w.x + head.size.x * (w.y + head.size.y * w.z))];
-}
-
-// Cell `c`'s (world cells of 1 << `head.shift` voxels) record's first word; 0 where its brick
-// has no record. A brick's record is its cells' BRICK_WORDS records, `x + n (y + n z)` with n
-// cells a side, just before its run.
-fn store_cell_record(head: StoreHead, c: vec3<i32>) -> u32 {
-    let per = 3u - head.shift;
-    let b = c >> vec3<u32>(per);
-    let block = store_table(head, b >> vec3<u32>(3u)) & ~TABLE_COARSE;
-    if (block == 0u) {
-        return 0u;
-    }
-    let s = b & vec3<i32>(7);
-    let dir = store[block + u32(s.x + 8 * (s.y + 8 * s.z))];
-    if (dir == 0u) {
-        return 0u;
-    }
-    let n = 1 << per;
-    let l = c & vec3<i32>(n - 1);
-    let sub = u32(l.x + n * (l.y + n * l.z));
-    let cells = u32(n * n * n);
-    return block + (dir >> 11u) - BRICK_WORDS * cells + BRICK_WORDS * sub;
-}
-
-// Cell `c`'s value for direction `face` times its material's emission scale now in rgb, with a
-// 1 in a; 0 where its brick has no record or the cell no face of that direction.
-fn store_cell(head: StoreHead, c: vec3<i32>, face: u32) -> vec4<f32> {
-    let rec = store_cell_record(head, c);
-    if (rec == 0u) {
-        return vec4<f32>(0.0);
-    }
-    let tail = store[rec + 6u];
-    if (((tail >> (16u + face)) & 1u) == 0u) {
-        return vec4<f32>(0.0);
-    }
-    let x = rgb9e5_decode(store[rec + face]);
-    return vec4<f32>(x * emission_scale[tail & 0xFFFFu], 1.0);
-}
-
-// Cell `c`'s sky visibility for direction `face` (ADR-0070) in x, with a 1 in y; 0 where its
-// record lacks the direction or was baked with no sky (VIS_BAKED clear).
-fn store_sky_cell(head: StoreHead, c: vec3<i32>, face: u32) -> vec2<f32> {
-    let rec = store_cell_record(head, c);
-    if (rec == 0u || ((store[rec + 6u] >> (16u + face)) & 1u) == 0u
-        || (store[rec + VIS_WORD + 1u] & VIS_BAKED) == 0u) {
-        return vec2<f32>(0.0);
-    }
-    let byte = (store[rec + VIS_WORD + face / 4u] >> (8u * (face % 4u))) & 255u;
-    return vec2<f32>(f32(byte) / 255.0, 1.0);
-}
-
-// Face `face` of voxel `v`'s sky visibility: the 2 x 2 cells' (`store_tap`) bilinear over
-// those that hold it, as `store_brick_value`; the voxel's own cell's where none does with
-// weight. 0 in y where its own cell holds none: the light pass casts the sky ray there
-// (shade.wgsl's `sky_baked`, the same test).
-fn store_sky_visibility(head: StoreHead, v: vec3<i32>, face: u32) -> vec2<f32> {
-    let own = store_sky_cell(head, v >> vec3<u32>(head.shift), face);
-    if (own.y == 0.0) {
-        return own;
-    }
-    var sum = 0.0;
-    var weight = 0.0;
-    for (var i = 0; i < 4; i++) {
-        let tap = store_tap(v, face, head.shift, i);
-        let r = store_sky_cell(head, tap.cell, face);
-        sum += r.x * (tap.w * r.y);
-        weight += tap.w * r.y;
-    }
-    if (weight > 0.0) {
-        return vec2<f32>(sum / weight, 1.0);
-    }
-    return own;
-}
-
-// Chunk `c`'s summary's sky visibility for `face` in x, with a 1 in y; 0 where the chunk holds
-// no block, or its summary lacks the direction or was baked with no sky.
-fn store_summary_sky(head: StoreHead, c: vec3<i32>, face: u32) -> vec2<f32> {
-    let block = store_table(head, c) & ~TABLE_COARSE;
-    if (block == 0u) {
-        return vec2<f32>(0.0);
-    }
-    return record_sky(block + STORE_SUMMARY_AT, face);
-}
-
-// Cell `c`'s key light visibility for direction `face` (ADR-0079) in x, with a 1 in y; 0 where
-// its record lacks the direction, was baked with no key light (KEY_BAKED clear) or is
-// SKY_STALE (a dig's ring: the channels share the bit).
-fn store_key_cell(head: StoreHead, c: vec3<i32>, face: u32) -> vec2<f32> {
-    let rec = store_cell_record(head, c);
-    if (rec == 0u || ((store[rec + 6u] >> (16u + face)) & 1u) == 0u
-        || (store[rec + KEY_WORD + 1u] & KEY_BAKED) == 0u
-        || (store[rec + VIS_WORD + 1u] & SKY_STALE) != 0u) {
-        return vec2<f32>(0.0);
-    }
-    let byte = (store[rec + KEY_WORD + face / 4u] >> (8u * (face % 4u))) & 255u;
-    return vec2<f32>(f32(byte) / 255.0, 1.0);
-}
-
-// Face `face` of voxel `v`'s key visibility: the 2 x 2 cells' bilinear over those that hold it,
-// as `store_sky_visibility`; the voxel's own cell's where none does with weight; 0 in y where
-// its own cell holds none.
-fn store_key_direction(head: StoreHead, v: vec3<i32>, face: u32) -> vec2<f32> {
-    let own = store_key_cell(head, v >> vec3<u32>(head.shift), face);
-    if (own.y == 0.0) {
-        return own;
-    }
-    var sum = 0.0;
-    var weight = 0.0;
-    for (var i = 0; i < 4; i++) {
-        let tap = store_tap(v, face, head.shift, i);
-        let r = store_key_cell(head, tap.cell, face);
-        sum += r.x * (tap.w * r.y);
-        weight += tap.w * r.y;
-    }
-    if (weight > 0.0) {
-        return vec2<f32>(sum / weight, 1.0);
-    }
-    return own;
-}
-
-// Face `face` of voxel `v`'s key visibility by shading normal `n` (ADR-0079): the mix over the
-// directions `n` leans toward (`n_a^2` above 1e-4) of each direction's
-// (`store_key_direction`), over those that hold one, as `sky_baked_term` mixes the sky's; 0 in
-// y where the face's own direction holds none (the light pass casts the key ray there).
-fn store_key_visibility(head: StoreHead, v: vec3<i32>, face: u32, n: vec3<f32>) -> vec2<f32> {
-    let own = store_key_direction(head, v, face);
-    if (own.y == 0.0) {
-        return own;
-    }
-    var sum = 0.0;
-    var weight = 0.0;
-    for (var a = 0u; a < 3u; a++) {
-        let w = n[a] * n[a];
-        if (w < 1e-4) {
-            continue;
-        }
-        let dir = 2u * a + select(0u, 1u, n[a] > 0.0);
-        var r = own;
-        if (dir != face) {
-            r = store_key_direction(head, v, dir);
-        }
-        sum += r.x * (w * r.y);
-        weight += w * r.y;
-    }
-    if (weight > 0.0) {
-        return vec2<f32>(sum / weight, 1.0);
-    }
-    return own;
-}
-
-// The no-record prior's sky visibility for face `face` of voxel `v` (hit `p`, lifted along `n`
-// for the column), whose own cell holds none: the chunk's own summary's while no dig job is
-// queued for the chunk (its summary not SKY_STALE); else, with LIGHTING_HOOK_COLUMN_PRIOR, the
-// column's answer held (`column_estimate`), or under a held arm (`no_record_held`) the arm's
-// value (`no_record_value`) where the chunk's summary is not stale; 0 in y for none (the light
-// pass casts the sky ray), and under the `black` and `parent` modes. shade.wgsl's
-// `sky_chained` is the same test.
-fn store_sky_fallback(head: StoreHead, v: vec3<i32>, face: u32, p: vec3<f32>, n: vec3<f32>) -> vec2<f32> {
-    let mode = store_mode();
-    if (mode == 0u || mode == MISSING_PARENT) {
-        return vec2<f32>(0.0);
-    }
-    let c = v >> vec3<u32>(6u);
-    let own = store_summary_sky(head, c, face);
-    if (own.y > 0.0) {
-        return own;
-    }
-    if ((params.lighting & LIGHTING_HOOK_COLUMN_PRIOR) != 0u) {
-        return vec2<f32>(column_estimate(p, n), 1.0);
-    }
-    if (no_record_held() && !summary_stale(head, c)) {
-        return vec2<f32>(no_record_value(head, c, face, p, n).x, 1.0);
-    }
-    return own;
-}
-
-// `sky_open_irradiance_in` and `sky_open_by_normal_in` (sky.wgsl) over this pass's `sky_e`.
-fn sky_open_irradiance(dir: u32) -> vec3<f32> {
-    return sky_open_irradiance_in(sky_e, dir);
-}
-
-fn sky_open_by_normal(n: vec3<f32>) -> vec3<f32> {
-    return sky_open_by_normal_in(sky_e, n);
-}
-
-// A cube face's baked sky term (ADR-0070) at hit `rec` of voxel `v`, face `face` (face normal
-// `nf`), whose visibility for its own direction is `vis`: `vis` times the sky's irradiance
-// above the horizon about the shading normal, or under LIGHTING_SKY_SMOOTHED about the 27-count
-// gradient's normal `g`, the mix over the directions `g` leans toward (`g_a^2` above 1e-4) of
-// each direction's visibility (`store_sky_visibility`; the face's own is `vis`) times
-// `sky_open_irradiance` of it, over the directions that hold one (the face's alone where none
-// does). With `params.sky_bounce` `b` over 0 the visibility part is `(1 - b)` of that plus `b`
-// times the face's cell's six visibilities' mean weighted `(1 + n.d) / 2` (`sky_cell_mean`)
-// times the irradiance about the normal.
-fn sky_baked_term(head: StoreHead, v: vec3<i32>, face: u32, vis: f32, rec: HitRecord, nf: vec3<f32>) -> vec3<f32> {
-    var n = rec.n;
-    var term = vis * sky_open_by_normal(n);
-    if ((params.lighting & LIGHTING_SKY_SMOOTHED) != 0u && rec.axis >= 0) {
-        n = gradient27_normal(Hit(true, v, rec.axis, rec.t, rec.material), nf);
-        var sum = vec3<f32>(0.0);
-        var weight = 0.0;
-        for (var a = 0u; a < 3u; a++) {
-            let w = n[a] * n[a];
-            if (w < 1e-4) {
-                continue;
-            }
-            let dir = 2u * a + select(0u, 1u, n[a] > 0.0);
-            var r = vec2<f32>(vis, 1.0);
-            if (dir != face) {
-                r = store_sky_visibility(head, v, dir);
-            }
-            sum += r.x * sky_open_irradiance(dir) * (w * r.y);
-            weight += w * r.y;
-        }
-        if (weight > 0.0) {
-            term = sum / weight;
-        }
-    }
-    let b = params.sky_bounce;
-    if (b > 0.0) {
-        term = (1.0 - b) * term + b * sky_cell_mean(head, v, n) * sky_open_by_normal(n);
-    }
-    return term;
-}
-
-// The six direction visibilities of voxel `v`'s own cell, weighted `(1 + n.d) / 2` about
-// normal `n`, over the directions the cell holds; 0 where it holds none.
-fn sky_cell_mean(head: StoreHead, v: vec3<i32>, n: vec3<f32>) -> f32 {
-    let c = v >> vec3<u32>(head.shift);
-    var sum = 0.0;
-    var weight = 0.0;
-    for (var f = 0u; f < 6u; f++) {
-        let r = store_sky_cell(head, c, f);
-        let d = select(-1.0, 1.0, (f & 1u) == 1u) * n[f / 2u];
-        let w = 0.5 * (1.0 + d) * r.y;
-        sum += r.x * w;
-        weight += w;
-    }
-    return select(0.0, sum / weight, weight > 0.0);
-}
-
-// Face `face` of voxel `v` at the brick level: the direction values of the 2 x 2 cells around the
-// voxel's centre in the face's plane (hitrec.wgsl's `store_tap`), bilinear over those that have
-// the direction; its own cell's alone where none has it with weight. 0 in a where that has none
-// either. hit.wgsl's `glass_store_value` is the same read over the hit pass's binding.
-fn store_brick_value(head: StoreHead, v: vec3<i32>, face: u32) -> vec4<f32> {
-    var sum = vec3<f32>(0.0);
-    var weight = 0.0;
-    for (var i = 0; i < 4; i++) {
-        let tap = store_tap(v, face, head.shift, i);
-        let r = store_cell(head, tap.cell, face);
-        sum += r.xyz * (tap.w * r.w);
-        weight += tap.w * r.w;
-    }
-    if (weight > 0.0) {
-        return vec4<f32>(sum / weight, 1.0);
-    }
-    return store_cell(head, v >> vec3<u32>(head.shift), face);
-}
-
-// The flags word's missing-light mode, bits 2 and 3 (`bake::MissingLight::bits`): 0 black.
-const MISSING_NEIGHBOR: u32 = 1u;
-const MISSING_PARENT: u32 = 2u;
-
-fn store_mode() -> u32 {
-    return (store[STORE_FLAGS] >> 2u) & 3u;
-}
-
-// The record at word `rec`'s value for direction `face` times its material's emission scale now
-// in rgb, with a 1 in a; 0 where its mask lacks the direction.
-fn store_record(rec: u32, face: u32) -> vec4<f32> {
-    let tail = store[rec + 6u];
-    if (((tail >> (16u + face)) & 1u) == 0u) {
-        return vec4<f32>(0.0);
-    }
-    return vec4<f32>(rgb9e5_decode(store[rec + face]) * emission_scale[tail & 0xFFFFu], 1.0);
-}
-
-// Chunk `c`'s summary's value for `face`; 0 where the chunk holds no block.
-fn store_summary(head: StoreHead, c: vec3<i32>, face: u32) -> vec4<f32> {
-    let block = store_table(head, c) & ~TABLE_COARSE;
-    if (block == 0u) {
-        return vec4<f32>(0.0);
-    }
-    return store_record(block + STORE_SUMMARY_AT, face);
-}
-
-// The level-`level` (1 or 2) parent record over chunk `c` for `face` (`parent_record_at`); 0
-// outside the table.
-fn store_parent(head: StoreHead, c: vec3<i32>, level: u32, face: u32) -> vec4<f32> {
-    let rec = parent_record_at(head, c, level);
-    if (rec == 0u) {
-        return vec4<f32>(0.0);
-    }
-    return store_record(rec, face);
-}
-
-// The missing-light chain (ADR-0053) for face `face` of voxel `v`, which has no brick value:
-// the first source holding the direction, nearest first, under the flags word's mode: the
-// chunk's own summary; the mean of its six face neighbours' summaries that hold it (not under
-// `parent`); the level-1 then level-2 parent record (not under `neighbor`). 0 in a for none,
-// and at once under `black`. One value a chunk and direction, never per voxel.
-fn store_fallback(head: StoreHead, v: vec3<i32>, face: u32) -> vec4<f32> {
-    let mode = store_mode();
-    if (mode == 0u) {
-        return vec4<f32>(0.0);
-    }
-    let c = v >> vec3<u32>(6u);
-    let own = store_summary(head, c, face);
-    if (own.w > 0.0) {
-        return own;
-    }
-    if (mode != MISSING_PARENT) {
-        var sum = vec3<f32>(0.0);
-        var n = 0.0;
-        for (var f = 0u; f < 6u; f++) {
-            // Face f's axis f / 2, toward -1 for an even face; built per component, since a
-            // store through a runtime vector index is not portable.
-            let sign = select(1, -1, (f & 1u) == 0u);
-            let axis = f / 2u;
-            let o = vec3<i32>(
-                select(0, sign, axis == 0u),
-                select(0, sign, axis == 1u),
-                select(0, sign, axis == 2u),
-            );
-            let r = store_summary(head, c + o, face);
-            sum += r.xyz * r.w;
-            n += r.w;
-        }
-        if (n > 0.0) {
-            return vec4<f32>(sum / n, 1.0);
-        }
-    }
-    if (mode != MISSING_NEIGHBOR) {
-        let p1 = store_parent(head, c, 1u, face);
-        if (p1.w > 0.0) {
-            return p1;
-        }
-        return store_parent(head, c, 2u, face);
-    }
-    return vec4<f32>(0.0);
-}
-
-// The stored part by shading normal `n` (ADR-0049) at voxel `v` whose hit face `face` read
-// `c`: the cell's direction values for the directions `n` leans toward, `2a + (n_a > 0)` on
-// each axis `a` with `n_a^2` above 1e-4, mixed by `n_a^2` over those that hold a value and
-// renormalised; `c` where none does. The hit face's term is `c` itself.
-fn store_value_by_normal(head: StoreHead, v: vec3<i32>, face: u32, c: vec4<f32>, n: vec3<f32>) -> vec4<f32> {
-    var sum = vec3<f32>(0.0);
-    var weight = 0.0;
-    for (var a = 0u; a < 3u; a++) {
-        let w = n[a] * n[a];
-        if (w < 1e-4) {
-            continue;
-        }
-        let dir = 2u * a + select(0u, 1u, n[a] > 0.0);
-        var r = c;
-        if (dir != face) {
-            r = store_brick_value(head, v, dir);
-        }
-        sum += r.xyz * (w * r.w);
-        weight += w * r.w;
-    }
-    if (weight > 0.0) {
-        return vec4<f32>(sum / weight, 1.0);
-    }
-    return c;
-}
-
 // The gradient's gain: lambda = |new - old| / max(new, old) reads 0.9 where light fell to a
 // tenth, and a blend at 0.9 would keep a tenth of the old light; twice lambda, clamped, takes
 // such a pixel to its new light at once.
@@ -628,80 +228,6 @@ fn gradient_at(q: vec2<f32>) -> f32 {
 // cube-face hit, else 0. Over one half, the history test is the stair test (`history_agrees`).
 var<private> stair_w: f32 = 0.0;
 
-// The smoothed normal `g` of a cube-face hit whose stored shading normal `n` is the far normal's
-// blend `normalize(mix(f, g, w))` toward it from face normal `f` (the hit's axis, signed as `n`
-// leans): `w g = l n - (1 - w) f` with `l = |mix|` the root of
-// `l^2 - 2 l (1 - w) (n.f) + (1 - w)^2 - w^2 = 0`, real for `w >= 1/2`; `n` itself at 1.
-fn far_unmixed(rec: HitRecord, w: f32) -> vec3<f32> {
-    if (w >= 1.0 || rec.axis < 0) {
-        return rec.n;
-    }
-    let f = select(vec3<f32>(0.0), vec3<f32>(select(-1.0, 1.0, rec.n[rec.axis] >= 0.0)), axis_mask(rec.axis));
-    let k = 1.0 - w;
-    let nf = dot(rec.n, f);
-    let l = k * nf + sqrt(max(k * k * nf * nf - k * k + w * w, 0.0));
-    return normalize(l * rec.n - k * f);
-}
-
-// Whether view `a` is view `b` but for the jitter: the same origin, axes and frustum.
-fn view_still(a: View, b: View) -> bool {
-    return all(a.origin == b.origin) && all(a.right == b.right) && all(a.up == b.up)
-        && all(a.fwd == b.fwd) && a.tan_left == b.tan_left && a.tan_right == b.tan_right
-        && a.tan_up == b.tan_up && a.tan_down == b.tan_down;
-}
-
-// Whether previous hit `prev` agrees with this frame's hit `rec` (reprojected to `pp`) within
-// `tol` voxels: a hit of the same thing, with the same material and a normal within
-// HISTORY_COS, or with LIGHTING_HOOK_ANY_HISTORY whatever the material and normal. Where
-// `stair_w` is over one half (the stair test) the smoothed normals (`far_unmixed`, both at this
-// hit's weight) are compared within HISTORY_COS and the material is not: a tread and its
-// riser under the jitter share the irradiance history, which is before albedo. With `own_still`
-// (a world hit's own pixel at a still camera, `view_still`) neither is tested: the pixel's
-// footprint is the same as the frame before's, and under the jitter its hit moves between the
-// faces inside it (a trunk's side and its top, two faces of a corner), whose irradiance the
-// footprint's history averages; the position test stays.
-fn history_agrees(prev: HitRecord, rec: HitRecord, pp: vec3<f32>, tol: f32, own_still: bool) -> bool {
-    if (!prev.found || !same_thing(prev, rec)) {
-        return false;
-    }
-    if (own_still) {
-        return true;
-    }
-    if (distance(prev.p, pp) > tol) {
-        return false;
-    }
-    if ((params.lighting & LIGHTING_HOOK_ANY_HISTORY) != 0u) {
-        return true;
-    }
-    if (stair_w > 0.5) {
-        return dot(far_unmixed(prev, stair_w), far_unmixed(rec, stair_w)) >= HISTORY_COS;
-    }
-    return prev.material == rec.material && dot(prev.n, rec.n) >= HISTORY_COS;
-}
-
-// Counts a reset pixel's cause into `counters` (COUNT_STORE only): the first test previous
-// hit `prev` fails, in the order material (word 6; not under the stair test), normal (word 7;
-// the smoothed normals under it), anything else (word 8; every cause where `own_still`, which
-// tests neither material nor normal).
-fn count_rejection(prev: HitRecord, rec: HitRecord, own_still: bool) {
-    if (own_still) {
-        atomicAdd(&counters[8], 1u);
-        return;
-    }
-    let stair = stair_w > 0.5;
-    var cos = dot(prev.n, rec.n);
-    if (stair) {
-        cos = dot(far_unmixed(prev, stair_w), far_unmixed(rec, stair_w));
-    }
-    if (prev.found && same_thing(prev, rec) && !stair && prev.material != rec.material) {
-        atomicAdd(&counters[6], 1u);
-    } else if (prev.found && same_thing(prev, rec) && cos < HISTORY_COS) {
-        atomicAdd(&counters[7], 1u);
-    } else {
-        atomicAdd(&counters[8], 1u);
-    }
-}
-
 const ALPHA: f32 = 0.2;
 // The age at which a fallback's emissive mean stops taking samples: 64 samples, its noise an
 // eighth of one sample's, then held until the pixel resets.
@@ -715,11 +241,19 @@ const HISTORY_COS: f32 = 0.8;
 const HISTORY_DIST: f32 = 0.5;
 const HISTORY_DIST_PER_T: f32 = 0.03;
 
-// The visibility pair's functions are pair.wgsl's.
+// The visibility pair's functions, the history's agreement tests and `passes_filter` are pair.wgsl's.
 
 @compute @workgroup_size(8, 8, 1)
 fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= params.light_size.x || gid.y >= params.light_size.y) {
+    if (gid.x >= params.size.x || gid.y >= params.size.y) {
+        return;
+    }
+    // `far` read here first, in uniform control flow (never true: at most three levels). On
+    // llvmpipe the pass's later reads of `far` share this one's descriptor; without it the
+    // first read sits deep in the key horizon's walk (`key_horizon_at` at the pair's far
+    // estimate), the descriptor is held per lane, and a lane that never took that branch
+    // reads it null (a SIGSEGV in lavapipe's JIT code).
+    if (far.levels > 3u) {
         return;
     }
     let px = vec2<i32>(gid.xy);
@@ -754,7 +288,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     var nr_face = 0u;
     var nr_nf = vec3<f32>(0.0);
     // The store's key light visibility at a cube face (ADR-0079) in x, with a 1 in y where its
-    // cell holds a fresh one under LIGHTING_KEY_BAKED; 0 in y for none.
+    // cell holds a fresh one and LIGHTING_KEY_COLUMN is clear; 0 in y for none.
     var key_store = vec2<f32>(0.0);
     let fresh = sample.w > 0.5 && view_mode() != VIEW_STEPS;
     sample.w = 0.0;
@@ -763,7 +297,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     var source = SOURCE_NONE;
     let on_entity = entity_reads_store(rec);
     if (reads_store(rec) || on_entity) {
-        let ray = pixel_ray(full_px(gid.xy));
+        let ray = pixel_ray(gid.xy);
         var nf = vec3<f32>(0.0);
         var axis = rec.axis;
         if (on_entity) {
@@ -815,12 +349,11 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (((params.lighting & LIGHTING_STORE_BY_NORMAL) != 0u || on_entity) && any(rec.n != nf)) {
             e = store_value_by_normal(head, voxel, face, value, rec.n);
         }
-        if (!on_entity && (params.lighting & (LIGHTING_KEY_BAKED | LIGHTING_KEY_COLUMN)) == LIGHTING_KEY_BAKED) {
+        if (!on_entity && (params.lighting & LIGHTING_KEY_COLUMN) == 0u) {
             key_store = store_key_visibility(head, store_voxel(rec.p, nf), face, rec.n);
         }
         // The sky's term (ADR-0070) where no ray was cast: a face's baked visibility, else the
         // missing-light chain's, coloured by the sky now. An entity keeps its sky rays.
-        var sky_term = vec3<f32>(0.0);
         if (!on_entity && sky_on()) {
             var rv = store_sky_visibility(head, store_voxel(rec.p, nf), face);
             // A dig's face whose direction its cell shares with a face the dig kept: the held
@@ -840,30 +373,18 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (rv.y > 0.0) {
                 estimate = rv.x;
                 rec_face = true;
-            } else if (no_record_arm() != NO_RECORD_BINARY && !no_record_held()) {
-                // A seeded arm: the reset pair's seed is the arm's value.
+            } else if (!no_record_held()) {
+                // The seeded hold: the reset pair's seed is the no-record value.
                 estimate = no_record_value(head, rec_voxel >> vec3<u32>(6u), face, rec.p, nf).x;
             }
             var sv = rv;
             if (sv.y == 0.0) {
                 sv = store_sky_fallback(head, store_voxel(rec.p, nf), face, rec.p, nf);
             }
-            // `Params::history` bit 3 (`Lighting::far_light_wide`, a spike arm): the sky term
-            // skips the filter, so its own source widens instead: the face's visibility mixes
-            // toward its chunk summary's by the far normal's weight, so two hits a jitter step
-            // apart at the far read one value.
-            if ((params.history & 8u) != 0u && sv.y > 0.0) {
-                let cs = store_summary_sky(head, store_voxel(rec.p, nf) >> vec3<u32>(6u), face);
-                if (cs.y > 0.0) {
-                    let w = far_normal_weight(params.views[view_of(full_px(gid.xy))], rec.t);
-                    sv = vec2<f32>(mix(sv.x, cs.x, w), sv.y);
-                }
-            }
             if (COUNT_STORE) {
                 source = sky_source(head, store_voxel(rec.p, nf), face, rec.p, nf, rv.y > 0.0, sv.y > 0.0, sky_cast);
             }
             if (sv.y > 0.0 && !sky_cast) {
-                sky_term = sky_baked_term(head, store_voxel(rec.p, nf), face, sv.x, rec, nf);
                 seed = vec4<f32>(sv.x, 0.0, sv.x, f32(max(sky.sky_history, 1u)));
                 no_ray = true;
                 nr_voxel = store_voxel(rec.p, nf);
@@ -882,9 +403,10 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             // A face's pixel is never fresh here (no light, no shadow ray); a moved part's is.
             let fresh_w = select(0.0, 1.0, fresh);
-            if (no_ray && rec_face) {
-                // This return keeps no history: a record's switch of source fades here.
-                sky_term = source_faded(sky_term, head, nr_voxel, rec, nf);
+            let pass_mark = select(0.0, KIND_PASSES, passes_filter(rec, vis, true));
+            var sky_term = vec3<f32>(0.0);
+            if (no_ray) {
+                sky_term = sky_baked_term(head, nr_voxel, nr_face, seed.x, rec, nr_nf);
             }
             var lit = sample.xyz + sky_term * exposure_now();
             if (dig_held && (params.lighting & LIGHTING_FILTER_OFF) != 0u) {
@@ -892,11 +414,23 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             textureStore(accum_out, px, min(vec4<f32>(lit, fresh_w), vec4<f32>(HDR_MAX)));
             textureStore(direct_out, px, vec4<f32>(0.0));
-            textureStore(moments_out, px, vec4<f32>(0.0, 0.0, held, select(1.0, 2.0, dig_held) + source_fraction(source, on_entity)));
+            textureStore(moments_out, px, vec4<f32>(0.0, 0.0, held, select(1.0, 2.0, dig_held) + pass_mark + source_fraction(source, on_entity)));
             textureStore(pair_out, px, seed);
             return;
         }
     }
+    // The light's ramp past level 1's start (`light_ramp_far`): a far record at weight `wr` < 1
+    // shows the far estimate's sky term and key at `wr` and the store's light at `1 - wr`, each
+    // where the store answers. The far parts keep their histories: the sky term downstream
+    // (`sky_pair_term`'s callers), the key the frame's sample. The store's parts
+    // (`ramp_store`) are the stored part, written whole each frame and passed around the filter
+    // (the moments' w 1), as inside `s`: no history carries them across the turn at `s`.
+    let wr = light_ramp_far(rec);
+    var ramp = RampStore();
+    if (wr < 1.0) {
+        ramp = ramp_store_light(rec, shadow_normal_of(rec, pixel_ray(gid.xy).d), wr);
+    }
+    var ramp_store = ramp.light * exposure_now();
     // The filtered part's luminance: the direct part's, and a fallback's emissive part.
     let l = min(select(luminance(sample.xyz), 0.0, stored) + direct.w, MOMENT_LUM_MAX);
     var accum = sample;
@@ -911,14 +445,16 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     var a_direct = 1.0;
     var a_mom = 1.0;
     var m_hist = vec2<f32>(0.0);
-    // The dig hold (`in_dig_hold`): a pixel with no light history in a held box reprojects the
-    // pair alone, taken in `pair_taken`.
+    // The key slot's sources among the taps taken (a bit per `KEY_SRC_*`): two or more and the
+    // blend of the slot is no value of either, so it holds no history.
+    var key_srcs = 0u;
+    // The heaviest tap's weight and its key slot, unblended.
+    var slot_w = 0.0;
+    var slot_y = 0.0;
     let hist = light_history_at(gid.xy, rec);
-    let dig_pair = !hist && rec.found && in_dig_hold(rec.p);
-    var pair_taken = false;
-    if (rec.found && (hist || dig_pair) && !in_edit(rec.p)) {
-        let vi = view_of(full_px(gid.xy));
-        if (hist && !rec.entity && !rec.field && rec.axis >= 0 && normal_mode() == NORMAL_FACE
+    if (rec.found && hist && !in_edit(rec.p)) {
+        let vi = view_of(gid.xy);
+        if (!rec.entity && rec.axis >= 0 && normal_mode() == NORMAL_FACE
             && (params.lighting & LIGHTING_HOOK_NO_STAIR) == 0u) {
             stair_w = far_normal_weight(params.views[vi], rec.t);
         }
@@ -927,7 +463,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // material and normal tests (`history_agrees`).
         let still = !rec.entity && view_still(params.prev_views[vi], params.views[vi]);
         let full = reproject_centered(params.prev_views[vi], params.views[vi].jitter, pp);
-        let q = select(prev_light_grid(full), full, full.x < 0.0) - 0.5;
+        let q = full - 0.5;
         let base = vec2<i32>(floor(q));
         let f = q - floor(q);
         var w_sum = 0.0;
@@ -942,7 +478,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         for (var i = 0; i < 4; i++) {
             let o = vec2<i32>(i & 1, i >> 1);
             let tap = base + o;
-            if (!on_light_grid(tap)) {
+            if (!in_frame(tap)) {
                 continue;
             }
             let prev = unpack_hit(textureLoad(prev_pos_in, tap, 0), textureLoad(prev_info_in, tap, 0));
@@ -956,7 +492,15 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             let ht = textureLoad(prev_accum_in, tap, 0);
             h += w * ht;
             hd += w * textureLoad(prev_direct_in, tap, 0);
-            hp += w * textureLoad(prev_pair_in, tap, 0);
+            let tp = textureLoad(prev_pair_in, tap, 0);
+            hp += w * tp;
+            if (w > 0.0) {
+                key_srcs |= 1u << u32(key_slot_decode(tp.y).y);
+                if (w > slot_w) {
+                    slot_w = w;
+                    slot_y = tp.y;
+                }
+            }
             if (w > best_w) {
                 best_w = w;
                 best_h = ht.xyz;
@@ -970,7 +514,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // fall on the world or another thing every other frame.
         let near = vec2<i32>(floor(q + 0.5));
         var hidden = false;
-        if (on_light_grid(near) && !rec.entity) {
+        if (in_frame(near) && !rec.entity) {
             let n = unpack_hit(textureLoad(prev_pos_in, near, 0), textureLoad(prev_info_in, near, 0));
             hidden = n.found && !same_thing(n, rec);
         }
@@ -980,7 +524,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             var best = tol;
             for (var i = 0; i < 9; i++) {
                 let tap = near + vec2<i32>(i % 3 - 1, i / 3 - 1);
-                if (!on_light_grid(tap)) {
+                if (!in_frame(tap)) {
                     continue;
                 }
                 let prev = unpack_hit(textureLoad(prev_pos_in, tap, 0), textureLoad(prev_info_in, tap, 0));
@@ -993,25 +537,23 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 h = textureLoad(prev_accum_in, tap, 0);
                 hd = textureLoad(prev_direct_in, tap, 0);
                 hp = textureLoad(prev_pair_in, tap, 0);
+                key_srcs = 0u;
                 best_w = 1.0;
                 best_h = h.xyz;
                 m = textureLoad(prev_moments_in, tap, 0).xyz;
             }
         }
-        if (COUNT_STORE && hist) {
+        if (COUNT_STORE) {
             atomicAdd(&counters[5], 1u);
             if (w_sum <= 1e-3) {
                 var prev = HitRecord();
-                if (on_light_grid(near)) {
+                if (in_frame(near)) {
                     prev = unpack_hit(textureLoad(prev_pos_in, near, 0), textureLoad(prev_info_in, near, 0));
                 }
                 count_rejection(prev, rec, still && all(near == px));
             }
         }
-        if (w_sum > 1e-3 && dig_pair) {
-            hp = hp / w_sum;
-            pair_taken = true;
-        } else if (w_sum > 1e-3) {
+        if (w_sum > 1e-3) {
             let ratio = exposure_ratio();
             h = h / w_sum * ratio;
             hd = hd / w_sum * ratio;
@@ -1048,11 +590,20 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (a_emissive == 0.0 && best_w >= HELD_TAP_W) {
                 e_fallback = best_h * ratio;
             }
-            let e_new = select(e_fallback, sample.xyz, stored);
+            // A far record that reads no store draws no emissive sample: it shows that 0 at any
+            // history, so a store face's light reprojected onto it when it turned far is not held.
+            let e_new = select(e_fallback, sample.xyz, stored || rec.level > 0u);
             accum = vec4<f32>(e_new, 0.0);
-            acc_direct = mix(hd, direct, a);
+            // The direct part keeps no history in motion, as at every nearer pixel: it is the key
+            // (the horizon or a far record's centre ray, functions of the hit) and a light's, and
+            // a blend would carry only what slid under the camera. While the view is still
+            // (`still`, bits 16..32) the history is the footprint's own and the blend averages
+            // the jitter: its weight is 1 / (still + 1) down to `a`. The pair, the moments and
+            // the age keep theirs.
+            let a_d = max(a, 1.0 / (f32(params.history >> 16u) + 1.0));
+            acc_direct = mix(hd, direct, a_d);
             moments = mix(m.xy, vec2<f32>(l, l * l), a_moments);
-            a_direct = a;
+            a_direct = a_d;
             a_mom = a_moments;
             m_hist = m.xy;
         }
@@ -1065,40 +616,41 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // light's term, sampled every frame where the key light is on, joins the direct part.
     // A record's value seeds a reset pair at SEED_AGE (FADE_F under
     // LIGHTING_HOOK_SEED_STALE_F where the face's record is stale, the ray cast at it), the
-    // column's or a seeded no-record arm's (`no_record_value`) at SEED_COLUMN.
+    // column's or the seeded no-record value (`no_record_value`) at SEED_COLUMN.
     let stale_f = rec_face && sky_cast && (params.lighting & LIGHTING_HOOK_SEED_STALE_F) != 0u;
     let seed_age = select(select(SEED_AGE, FADE_F, stale_f), SEED_COLUMN, !rec_face);
     if (estimate < 0.0) {
         estimate = column_estimate(rec.p, lift_n);
     }
-    let pair_ok = accepted || pair_taken;
-    var pair = select(seed, pair_step(vis.x, hp, pair_ok, estimate, seed_age), sky_cast);
-    if (sky_cast && rec_face && sky_on() && dig_ring_held(hist, rec.p)) {
+    var pair = select(seed, pair_step(vis.x, hp, accepted, estimate, seed_age), sky_cast);
+    if (sky_cast && rec_face && sky_on() && dig_ring_held(hist)) {
         // A stale ring face under the dig hold: its record's estimate at the cap, so the term
         // below stays its record's baked term until the re-bake lands.
         pair = vec4<f32>(estimate, 0.0, estimate, f32(max(sky.sky_history, 1u)));
     }
     if (no_ray) {
         // The no-ray value rides one fade.
-        let fx = no_ray_fade(seed.x, hp, pair_ok, seed.w);
+        let fx = no_ray_fade(seed.x, hp, accepted, seed.w);
         pair = vec4<f32>(fx.x, pair.y, fx.x, fx.y);
     }
     if (no_ray) {
-        var t_nr = sky_baked_term(store_head(), nr_voxel, nr_face, pair.x, rec, nr_nf);
-        if (rec_face && !pair_ok) {
-            // A record's term at a pixel with no history: its switch of source fades
-            // (`source_faded`); a taken history keeps `no_ray_fade` alone.
-            t_nr = source_faded(t_nr, store_head(), nr_voxel, rec, lift_n);
-            // The pair's r is the visibility shown: mixed from the value before by that weight.
-            let w = source_fade_weight(store_head(), nr_voxel);
-            pair.x = mix(no_record_before(store_head(), nr_voxel, rec, lift_n), pair.x, w);
-        }
+        let t_nr = sky_baked_term(store_head(), nr_voxel, nr_face, pair.x, rec, nr_nf);
         accum = vec4<f32>(accum.xyz + t_nr * exposure_now(), accum.w);
     }
     var t_sky = sky_pair_term(sky_e, pair.x, vis.a, rec.n);
-    // The moments' w: 0 a pixel the filter takes whole, 1 a stored pixel (its stored part passes
-    // around the filter), 2 a stored pixel whose pair's sky term passes around it too.
-    var kind = select(0.0, 1.0, stored);
+    if (wr < 1.0) {
+        // Where the store holds no sky answer the far term's share comes back by the stored
+        // part, so the callers' `wr` leaves the sum whole.
+        if (!ramp.sky) {
+            ramp_store += t_sky * (1.0 - wr);
+        }
+        t_sky *= wr;
+        accum = vec4<f32>(accum.xyz + ramp_store, accum.w);
+    }
+    // The moments' w: 0 a pixel the filter takes whole, 1 a stored pixel or a far record in the
+    // ramp (its stored part passes around the filter), 2 a stored pixel whose pair's sky term
+    // passes around it too.
+    var kind = select(0.0, 1.0, stored || wr < 1.0);
     if (sky_cast && rec_face && sky_on() && (params.lighting & LIGHTING_HOOK_SKY_RAY_ALWAYS) == 0u
         && pair.w >= f32(max(sky.sky_history, 1u))) {
         // A stale ring face whose pair holds the record's estimate: its term in the baked
@@ -1127,13 +679,19 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (vis.z > 0.5 * KEY_FROM_STORE) {
         let key_cast = vis.z > 2.0 * KEY_FROM_STORE;
         let g = key_slot_decode(hp.y);
-        // A slot blended from taps of two kinds holds no history.
-        let reset = !accepted || fresh || u32(g.y) == KEY_SRC_NONE;
-        // The far estimate (ADR-0079) at a cube face under LIGHTING_KEY_BAKED: the record
+        // A slot blended from taps of two sources holds no history: a far pixel takes this
+        // frame's sample, a store pixel its far estimate at once.
+        let reset = !accepted || fresh || u32(g.y) == KEY_SRC_NONE || countOneBits(key_srcs) > 1u;
+        // A slot whose taps are a landing's fade and this frame's far source alone takes its
+        // heaviest tap's slot, unblended (a blend across the two tags decodes to neither): a
+        // fade fades on toward the far estimate, the far source's own value holds it. Every
+        // other mix resets (rule B).
+        let fade_mix = (key_srcs & (1u << KEY_SRC_FADE)) != 0u && countOneBits(key_srcs) == 2u;
+        // The far estimate (ADR-0079) at a cube face: the record
         // where fresh (not under LIGHTING_KEY_COLUMN), else the column map's horizon; read
         // where no ray was cast, inside the far normal's band, and to seed a reset mean.
-        let far_on = (params.lighting & LIGHTING_KEY_BAKED) != 0u && stored && !on_entity;
-        let w = far_normal_weight(params.views[view_of(full_px(gid.xy))], rec.t);
+        let far_on = stored && !on_entity;
+        let w = far_normal_weight(params.views[view_of(gid.xy)], rec.t);
         var k_far = -1.0;
         var far_src = KEY_SRC_RECORD;
         if (far_on && (!key_cast || w > 0.0 || reset)) {
@@ -1143,9 +701,13 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 let f = key_cover_far(rec.p, lift_n, near);
                 k_far = f.x;
                 far_src = u32(f.y);
+                // The near cover's answer and the term carry the levels' horizon already.
+            } else {
+                k_far *= key_levels_visibility(rec.p, lift_n);
             }
         }
         var k = 0.0;
+        var lit = -1.0; // The store's lit value where it answers (far, handoff), else -1.
         if (key_cast && key_approach_at(rec)) {
             // The approach penumbra (ADR-0079's near): the frame's value as it is, no mean, so
             // a reset changes nothing. The slot needs no history for it, so inside the band it
@@ -1153,7 +715,8 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             k = vis.y;
             pair.y = vis.y;
             if (k_far >= 0.0 && w > 0.0) {
-                let f = key_far_fade(k_far, far_src, hp.y, !reset);
+                let fade = fade_mix && accepted && !fresh && (key_srcs & (1u << far_src)) != 0u;
+                let f = key_far_fade(k_far, far_src, select(hp.y, slot_y, fade), !reset || fade);
                 pair.y = f.y;
                 let step = (params.lighting & LIGHTING_KEY_STEP) != 0u;
                 k = select(mix(vis.y, f.x, w), select(vis.y, f.x, w >= 0.5), step);
@@ -1170,11 +733,42 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
         } else if (k_far >= 0.0) {
             // No ray: the far estimate with no screen history, one fade at a source's switch.
-            let f = key_far_fade(k_far, far_src, hp.y, !reset);
-            k = f.x;
+            let fade = fade_mix && accepted && !fresh && (key_srcs & (1u << far_src)) != 0u;
+            let f = key_far_fade(k_far, far_src, select(hp.y, slot_y, fade), !reset || fade);
+            // The entities' share of the key light (ADR-0117): this frame's, from the light
+            // pass, on the shown value alone; the slot keeps the world's.
+            let tagged = vis.z > 0.5 * KEY_FROM_STORE && vis.z < 0.875 * KEY_FROM_STORE;
+            k = f.x * select(1.0, vis.y, tagged);
             pair.y = f.y;
+        } else if (rec.level > 0u) {
+            // A far record: the store's lit value the hit pass read (`rec.lit`), no history;
+            // under the reading hook LightHooks::far_lit, the visibility 1 on its shading normal.
+            let hook = (params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u;
+            lit = select(select(rec.lit, 0.0, sky.key_dir.z <= 0.0), max(dot(rec.n, sky.key_dir), 0.0), hook);
+            pair.y = key_slot_encode(clamp(lit, 0.0, 1.0), KEY_SRC_HORIZON);
         }
-        t_key = key_light_at(rec.p, rec.n) * k * exposure_now();
+        let handoff = select(0.0, term_handoff(rec.t), rec.level == 0u && !on_entity);
+        if (handoff > 0.0 && sky.key_dir.z > 0.0) {
+            // The handoff: toward level 1's lit value, so at its start both sides hold one.
+            let ray = pixel_ray(gid.xy);
+            let nf = shadow_normal_of(rec, ray.d);
+            let lr = lit_read(rec.p, nf, ray.d, 1u, rec.t, sky.key_dir);
+            var far_lit = lr.lit;
+            if (!lr.found) {
+                far_lit *= key_walk_visibility(rec.p, nf, 1u);
+            }
+            lit = mix(k * max(dot(rec.n, sky.key_dir), 0.0), far_lit, handoff);
+        }
+        if (ramp.key.y > 0.0 && lit >= 0.0) {
+            lit = mix(ramp.key.x * max(dot(rec.n, sky.key_dir), 0.0), lit, wr);
+        } else if (ramp.key.y > 0.0) {
+            k = mix(ramp.key.x, k, wr);
+        }
+        if (lit >= 0.0) {
+            t_key = key_light_at(rec.p, sky.key_dir) * lit * exposure_now();
+        } else {
+            t_key = key_light_at(rec.p, rec.n) * k * exposure_now();
+        }
     }
     if (any(t_key > vec3<f32>(0.0))) {
         acc_direct += a_direct * vec4<f32>(t_key, luminance(t_key));
@@ -1191,5 +785,6 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // The moments of a luminance at most MOMENT_LUM_MAX: the rescaled history can carry them
     // past it, and the second moment's bound, 65 025, is still a finite half.
     let m_max = vec2<f32>(MOMENT_LUM_MAX, MOMENT_LUM_MAX * MOMENT_LUM_MAX);
-    textureStore(moments_out, px, vec4<f32>(min(moments, m_max), age, kind + source_fraction(source, on_entity)));
+    let pass_mark = select(0.0, KIND_PASSES, passes_filter(rec, vis, stored));
+    textureStore(moments_out, px, vec4<f32>(min(moments, m_max), age, kind + pass_mark + source_fraction(source, on_entity)));
 }

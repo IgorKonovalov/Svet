@@ -49,56 +49,6 @@ pub struct Number {
     pub range: fn(&Modes, &RunView) -> String,
 }
 
-/// What an entry needs of the run to act, and the flag that gives it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Needs {
-    /// `--audio`: the output, the mixer and its trims.
-    Audio,
-    /// `--pan DEG`: the pan to switch.
-    Pan,
-    /// `--path NAME`: a camera path to resume.
-    Path,
-    /// `--castle`: the castle's shots.
-    Castle,
-    /// `--model PATH`: the viewer's clips.
-    Model,
-    /// A placed entity: its clip, cycled or paused.
-    Placed,
-    /// A bounded world (`--level`): walking, which a streamed world refuses.
-    Bounded,
-    /// A bounded world (`--level`): the coarse grid and the collapse it feeds.
-    Coarse,
-    /// A sky over the world (`--sky on`, the outdoor source's default): the clock.
-    Sky,
-    /// The outdoor hills (`--source outdoor`): their trees.
-    Outdoor,
-    /// A build with the frame profiler's feature (`crate::profiler::freeze`).
-    Profiler,
-}
-
-impl Needs {
-    /// `Ok` when the run at `m` and `v` has what is needed, else the reason in words.
-    pub fn check(self, m: &Modes, v: &RunView) -> Result<(), &'static str> {
-        let (ok, why) = match self {
-            Self::Audio => (v.audio.is_some(), "needs --audio"),
-            Self::Pan => (m.pan.is_some(), "needs --pan"),
-            Self::Path => (v.path, "needs --path"),
-            Self::Castle => (v.castle, "needs --castle"),
-            Self::Model => (v.model, "needs --model"),
-            Self::Placed => (v.placed, "needs a placed entity"),
-            Self::Bounded => (!v.streaming, "needs --level"),
-            Self::Coarse => (v.coarse, "needs --level"),
-            Self::Sky => (m.sky, "needs --sky on"),
-            Self::Outdoor => (
-                m.source.is_some_and(|s| s.starts_with("outdoor")),
-                "needs --source outdoor",
-            ),
-            Self::Profiler => return crate::profiler::freeze::needs(crate::profiler::BUILT),
-        };
-        if ok { Ok(()) } else { Err(why) }
-    }
-}
-
 impl Toggle {
     /// Whether `input` presses this toggle's key or pad button this frame.
     pub fn pressed(&self, input: &Input) -> bool {
@@ -123,17 +73,9 @@ fn on(b: bool) -> &'static str {
 #[macro_use]
 mod macros;
 mod cycle;
-pub(crate) use cycle::{next_budget, next_missing_light, next_reach};
-
-/// The menu's `look`: the next preset, its normal mode and tuning in the look. The far normal stays, so
-/// returning to face mode uses it again.
-fn next_look(m: &mut Modes, now: f64) {
-    let next = m.preset.next(m.field_surface);
-    m.look.normal_mode = next.normal_mode;
-    m.look.tuning = next.tuning;
-    m.preset = next;
-    m.show_look(&next, m.look.far_normal, now);
-}
+mod needs;
+pub(crate) use cycle::{next_missing_light, next_reach};
+pub use needs::Needs;
 
 /// The queue's order in words.
 fn order_words(m: &Modes) -> String {
@@ -234,6 +176,8 @@ pub enum Act {
     DirectDelay,
     /// Takes the frame readings over the next frames and prints their line.
     Readings,
+    /// Shows a stats page, or turns the overlay off when it shows already.
+    StatsPage(crate::hud::pages::Page),
     /// Runs the dig benchmark.
     Bench,
     /// Stamps the castle prefab at the looked-at surface.
@@ -261,6 +205,8 @@ pub enum Act {
     /// The stats overlay's profiler page shown or the stats' rows again
     /// (`crate::hud::profiler_page`).
     ProfilerPage,
+    /// The WGSL modules read again and reloaded at once (`crate::shaders`).
+    ReloadShaders,
 }
 
 impl Act {
@@ -411,7 +357,7 @@ pub static ACTIONS: &[Action] = &[
                 .fsr2_knobs
                 .split(", ")
                 .find_map(|w| w.strip_prefix("phases "));
-            format!("jitter phases {}", phases.unwrap_or("fsr2's"))
+            format!("jitter phases {}", phases.unwrap_or("8"))
         }),
         act: Act::JitterPhases,
         needs: None,
@@ -608,6 +554,11 @@ pub static ACTIONS: &[Action] = &[
     crate::profiler::freeze::FREEZE,
     crate::profiler::freeze::DUMP,
     crate::profiler::freeze::PAGE,
+    crate::hud::notice::PLACE_PAGE,
+    crate::hud::notice::PERF_PAGE,
+    crate::hud::notice::LIGHT_PAGE,
+    crate::hud::notice::MEMORY_PAGE,
+    crate::shaders::ENTRY,
 ];
 
 /// A trim's range in words, `-24..+12 dB`.
@@ -654,10 +605,6 @@ pub static TOGGLES: &[Toggle] = &[
     lighting!("history", History, |m| format!(
         "history {}",
         m.lighting.history.name()
-    )),
-    lighting!("lighting resolution", Resolution, |m| format!(
-        "lighting {}",
-        m.resolution.name()
     )),
     lighting!(F7, "lamp", Lamp, |m| format!(
         "lamp {}",
@@ -706,7 +653,7 @@ pub static TOGGLES: &[Toggle] = &[
         number: None,
         row: HudRow::Look,
         get: |m| format!("look {}", m.preset.name),
-        flip: next_look,
+        flip: cycle::next_look,
     },
     media!(
         "mist",
@@ -727,6 +674,7 @@ pub static TOGGLES: &[Toggle] = &[
             m.show_look(&m.preset.clone(), m.look.far_normal, now);
         },
     },
+    cycle::FAR_FIELD,
     // The voxels' colour layers (ADR-0090), each named on the look row while on.
     color!("voxel color", hud::color_words, |m| {
         m.color = hud::next_color(m.color)
@@ -866,16 +814,6 @@ pub static TOGGLES: &[Toggle] = &[
     },
     Toggle {
         press: Press::Menu,
-        name: "bake budget",
-        group: Group::Queue,
-        needs: None,
-        number: None,
-        row: HudRow::Queue,
-        get: |m| format!("budget {}", m.queue.budget),
-        flip: |m, _| m.queue.budget = next_budget(m.queue.budget),
-    },
-    Toggle {
-        press: Press::Menu,
         name: "full-first",
         group: Group::Queue,
         needs: None,
@@ -1005,41 +943,6 @@ pub static TOGGLES: &[Toggle] = &[
         }
     ),
     diag!(
-        "light history",
-        |m| format!("light history {}", on(m.lighting.light_history)),
-        |m| {
-            m.lighting.light_history = !m.lighting.light_history;
-        }
-    ),
-    diag!(
-        "landing fade",
-        |m| format!("landing fade {}", on(m.lighting.landing_fade)),
-        |m| {
-            m.lighting.landing_fade = !m.lighting.landing_fade;
-        }
-    ),
-    diag!(
-        "source fade",
-        |m| format!("source fade {}", on(m.lighting.source_fade)),
-        |m| {
-            m.lighting.source_fade = !m.lighting.source_fade;
-        }
-    ),
-    diag!(
-        "dig hold",
-        |m| format!("dig hold {}", m.lighting.dig_hold.name()),
-        |m| {
-            m.lighting.dig_hold = m.lighting.dig_hold.next();
-        }
-    ),
-    diag!(
-        "far light wide",
-        |m| format!("far light wide {}", on(m.lighting.far_light_wide)),
-        |m| {
-            m.lighting.far_light_wide = !m.lighting.far_light_wide;
-        }
-    ),
-    diag!(
         "light history far",
         |m| format!("light history far {}", on(m.lighting.light_history_far)),
         |m| {
@@ -1067,15 +970,23 @@ pub static TOGGLES: &[Toggle] = &[
             m.diag.queue_frozen = !m.diag.queue_frozen;
         }
     ),
+    Toggle {
+        press: Press::Key(KeyCode::KeyO, None),
+        name: "entity sun shadow",
+        group: Group::Lighting,
+        needs: None,
+        number: None,
+        row: HudRow::Lighting,
+        get: |m| format!("entity sun shadow {}", m.lighting.entity_sun_shadow.name()),
+        flip: |m, now| {
+            m.lighting.entity_sun_shadow = m.lighting.entity_sun_shadow.next();
+            m.banner_at = now;
+        },
+    },
     diag!(
         "key cover",
         |m| format!("key cover {}", m.lighting.key_cover.name()),
         |m| m.lighting.key_cover = m.lighting.key_cover.next()
-    ),
-    diag!(
-        "no record sky",
-        |m| crate::hud::no_record_words(&m.lighting),
-        |m| m.lighting.no_record_sky = m.lighting.no_record_sky.next()
     ),
     diag!(
         "no record hold",

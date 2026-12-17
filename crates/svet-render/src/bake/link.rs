@@ -73,7 +73,7 @@ impl RenderHalf for Recorder {
         self.cap
     }
 
-    fn apply(&mut self, lists: Vec<WriteList>, _frame: u64) -> Vec<([i32; 3], u32)> {
+    fn apply(&mut self, lists: Vec<WriteList>, _frame: u64) -> Vec<Stamped> {
         // The words written come back in a later message ([`FrameMessage::landed`]).
         self.lists.extend(lists);
         Vec::new()
@@ -291,7 +291,7 @@ pub(crate) fn bake_step(
     if let Some(hook) = side.hook.as_mut() {
         hook(&side.queue, &m.msg);
     }
-    let (frame, eye) = (m.msg.frame, m.msg.view.eye);
+    let frame = m.msg.frame;
     let mut half = Recorder {
         ops: Vec::new(),
         read_backs: m.read_backs.into(),
@@ -337,7 +337,7 @@ pub(crate) fn bake_step(
     profiling::scope!("bake thread: books");
     let at = stopwatch();
     side.queue.answer_rule_hashes(&side.store);
-    let books = Arc::new(Books::of(&mut side.queue, &mut side.store, frame, eye));
+    let books = Arc::new(Books::of(&mut side.queue, &mut side.store, frame));
     let end = stopwatch();
     vec![Made::Books(Snapshot {
         books,
@@ -383,11 +383,10 @@ pub(crate) struct ThreadLink {
     last: QueueStats,
     /// Counts the messages sent with a box, for the bake thread's opening.
     boxes: BoxSender,
-    /// The last frame's render-side laps in ms ([`RENDER_LAPS`]), the steps it took, and the
-    /// blocks fading in the books it held before it took them (a reading).
+    /// The last frame's render-side laps in ms ([`RENDER_LAPS`]) and the steps it took (a
+    /// reading).
     pub(crate) laps: [f64; RENDER_LAPS.len()],
     pub(crate) took: usize,
-    pub(crate) fading_before: u64,
     /// The ops taken past a frame's first submit, in order: the next frame replays them first
     /// (ADR-0083: a frame issues at most one prepared submit).
     pub(crate) carried: Vec<Op>,
@@ -424,12 +423,7 @@ impl ThreadLink {
         let timer = side.queue.settings.timer.take();
         let settings = side.queue.settings.clone();
         let frame = side.queue.frame;
-        let books = Arc::new(Books::of(
-            &mut side.queue,
-            &mut side.store,
-            frame,
-            [f32::NAN; 3],
-        ));
+        let books = Arc::new(Books::of(&mut side.queue, &mut side.store, frame));
         let last = side.queue.stats;
         let boxes = BoxSender::default();
         side.queue.box_signal = Some(boxes.signal());
@@ -449,7 +443,6 @@ impl ThreadLink {
             boxes,
             laps: [0.0; RENDER_LAPS.len()],
             took: 0,
-            fading_before: 0,
             carried: Vec::new(),
             issued_at: VecDeque::new(),
             round_trip: BakeRoundTrip::default(),
@@ -769,16 +762,11 @@ pub(crate) fn render_frame(
         laps[k] += now.duration_since(lap).as_secs_f64() * 1e3;
         lap = now;
     };
-    link.fading_before = link.last.fading;
     let frame = msg.frame;
     let holds_box = msg.arrivals.iter().any(|a| matches!(a, Arrival::Box(_)));
     link.waited = holds_box;
-    // A first block's landing word is this frame's plus one, as lockstep writes it.
-    let landed_at = msg
-        .settings
-        .landed_word
-        .filter(|w| *w != 0)
-        .map_or(0, |w| u64::from(w) - 1);
+    // A fading block's stamp is this frame's shader frame plus one, as lockstep writes it.
+    let landed_at = u64::from(msg.settings.shader_frame);
     let mut pending = Some(msg);
     let issued_at = |link: &mut ThreadLink, read_backs: &[ReadBack]| {
         for _ in read_backs {

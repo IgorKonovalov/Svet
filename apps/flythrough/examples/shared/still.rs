@@ -11,7 +11,7 @@ use flythrough::showcase::ShowcaseSource;
 use svet_render::sky::Sky;
 use svet_render::{
     Camera, Frame, GpuWorld, GpuWorldConfig,
-    settings::{Lighting, LightingResolution, RenderScale},
+    settings::{Lighting, RenderScale},
     wgpu,
 };
 use svet_world::*;
@@ -117,10 +117,9 @@ pub fn write_png(path: &Path, rgba: &[u8], [w, h]: [u32; 2]) -> Result<(), Strin
 }
 
 /// The adapter whose name contains `adapter` (or the high-performance default), and a device
-/// sized for `world`'s pool (`field`: the field look's band slots).
+/// sized for `world`'s pool.
 pub fn open_device(
     adapter: Option<&str>,
-    field: bool,
     world: &World,
 ) -> Result<(wgpu::Device, wgpu::Queue, String), String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
@@ -142,8 +141,7 @@ pub fn open_device(
     };
     let adapter_name = adapter.get_info().name;
     println!("rendering on {adapter_name}");
-    let pool_bytes =
-        flythrough::level_pool_units(world, field) * svet_render::internals::UNIT_BYTES;
+    let pool_bytes = flythrough::level_pool_units(world) * svet_render::internals::UNIT_BYTES;
     let (device, queue) = pollster::block_on(
         adapter.request_device(&wgpu::DeviceDescriptor {
             required_limits: svet_render::GpuWorldConfig {
@@ -165,22 +163,17 @@ pub fn fill_mirror(
     world: &World,
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    field: bool,
     light_radius: i32,
     eye: &Camera,
 ) -> Result<GpuWorld, String> {
-    // The bounded path's mirror budget, with the field's band slots under the field look.
+    // The bounded path's mirror budget.
     let chunks = world.extent().len() as u64;
     let cfg = GpuWorldConfig {
-        budget_bytes: flythrough::level_mirror_budget(world, chunks, field),
+        budget_bytes: flythrough::level_mirror_budget(world, chunks),
         light_radius,
         ..GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
     };
-    let mut gpu = if field {
-        GpuWorld::with_field_surface(device, queue, cfg)
-    } else {
-        GpuWorld::with_config(device, queue, cfg)
-    };
+    let mut gpu = GpuWorld::with_config(device, queue, cfg);
     // The light ranges around the eye take several syncs of the sample budget: sync until the
     // count stops changing.
     let focus = VoxelCoord(eye.position.to_array().map(|v| v.floor() as i32));
@@ -191,7 +184,6 @@ pub fn fill_mirror(
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
         gpu.sync(world, &mut enc)
             .map_err(|e| format!("mirror: {e:?}"))?;
-        gpu.update_field(&mut enc);
         queue.submit([enc.finish()]);
         device
             .poll(wgpu::PollType::wait_indefinitely())
@@ -218,7 +210,6 @@ pub struct FrameSetup {
     pub probe_spacing: u32,
     pub lighting: Lighting,
     pub look: flythrough::LookPreset,
-    pub resolution: LightingResolution,
     /// The sky over the world; `None`, the sky-less frame.
     pub sky: Option<Sky>,
 }
@@ -255,11 +246,9 @@ impl FrameSetup {
         frame.set_lighting(self.lighting);
         frame.set_look(svet_render::settings::LookSettings {
             normal_mode: self.look.normal_mode,
-            tuning: self.look.tuning,
             far_normal: self.look.far_normal,
             ..svet_render::settings::LookSettings::default()
         });
-        frame.set_resolution(self.resolution);
         frame.set_sky(self.sky);
         let r = frame
             .light_mut()

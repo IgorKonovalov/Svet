@@ -1,7 +1,8 @@
 //! Start-up as stages of steps (ADR-0059): the pipelines built ahead of the first world frame
 //! (the frame's own and the entity set, [`svet_render::Frame::prepare_entities`]), the level's
 //! first upload or the streamed world's near residency, the light pre-roll
-//! ([`svet_render::bake::PreRoll`]) and the field's initial fill.
+//! ([`svet_render::bake::PreRoll`]), the far ground when the run draws a far field (the
+//! coarsest clip level in view, ADR-0116) and the field's initial fill.
 //! Under `--loading-screen off` [`Run::load_all`] steps them to the end inside `init`; under
 //! `on` the pipelines build on a worker thread ([`Build`]) while the frame loop keeps drawing,
 //! and each frame spends `--load-slice` of wall time on steps (or waiting on the worker), then
@@ -15,7 +16,7 @@ use crate::cli::{Args, PreRollMode, RunMode};
 use crate::edits::voxel_of;
 use crate::now;
 use crate::run::hud_feed::HUD_SCALE;
-use crate::run::hud_lines::{band_census_line, field_line, field_pass_line};
+use crate::run::hud_lines::band_census_line;
 use crate::run::queue::PRE_ROLL_SAMPLES;
 use crate::run::{
     ARMS_SET, ARMS_UNITS, BUILD_UNITS, ENTITY_SET, GfxPlan, Run, build_gfx, timed_prepare,
@@ -55,7 +56,7 @@ pub(crate) const UPLOAD: &str = Startup::Upload.name();
 pub(crate) const RESIDENCY: &str = Startup::Residency.name();
 pub(crate) const NEAR: &str = Startup::Near.name();
 pub(crate) const COARSE: &str = Startup::Coarse.name();
-pub(crate) const FIELD: &str = Startup::Field.name();
+pub(crate) const FAR: &str = Startup::Far.name();
 pub(crate) const SETTLE: &str = "settling the world";
 
 /// The streamed world's near residency between steps.
@@ -157,9 +158,12 @@ pub(crate) enum Stage {
     Upload(Upload),
     Residency(Residency),
     PreRoll(Box<PreRollRun>),
+    /// The far ground: the coarsest clip level in view, generated and mirrored.
+    Far(Box<pre_roll::FarGround>),
     /// `--settled-start`'s wait for full residency and an idle queue ([`crate::run::settle`]).
     Settle(Box<crate::run::settle::Settle>),
-    Field,
+    /// The last step: the progress bar filled.
+    Finish,
     Done,
 }
 
@@ -172,8 +176,6 @@ pub(crate) struct Loading {
     screen: Option<LoadingScreen>,
     /// The bar's shown value.
     bar: EasedBar,
-    /// `--loading-fade`, in ms.
-    fade_ms: f64,
     /// When the last loading frame was drawn: the fade runs from there.
     ended: Option<Instant>,
     /// `Esc` (or `--quit-at-loading-frame`) came while the worker built: the run ends once it
@@ -230,9 +232,9 @@ impl Loading {
                 PreRollState::Near { .. } => NEAR,
                 _ => COARSE,
             },
+            Stage::Far(_) => FAR,
             Stage::Settle(_) => SETTLE,
-            Stage::Field => FIELD,
-            Stage::Done => "done",
+            Stage::Finish | Stage::Done => "done",
         }
     }
 
@@ -251,11 +253,12 @@ impl Loading {
                 PreRollState::Coarse { passed, of } => format!("{passed} / {of} chunks"),
                 PreRollState::Done(s) => format!("{} chunks", s.baked),
             },
+            Stage::Far(f) => f.detail(),
             Stage::Build(_)
             | Stage::Pipelines(_)
             | Stage::Arms(_)
             | Stage::Settle(_)
-            | Stage::Field
+            | Stage::Finish
             | Stage::Done => String::new(),
         }
     }
@@ -341,12 +344,12 @@ impl Run {
             stage,
             progress: Stages::new(
                 streamed,
-                self.args.field_surface(),
+                false,
                 self.light_arms_at_start(),
+                self.far_ground_level().is_some(),
             ),
             screen,
             bar: EasedBar::default(),
-            fade_ms: self.args.loading.fade_ms,
             ended: None,
             quitting: false,
             slice_ms: self.args.loading.slice_ms,
@@ -430,7 +433,7 @@ impl Run {
                 loading.stage = if self.failure.is_some() {
                     Stage::Done
                 } else {
-                    Stage::Field
+                    Stage::Finish
                 };
             }
             loading.note_step(name, ms_since(t));
@@ -464,11 +467,8 @@ impl Run {
             Stage::Upload(u) => self.upload_step(gpu, &mut gfx, u, loading),
             Stage::Residency(r) => self.residency_step(gpu, &mut gfx, r, loading),
             Stage::PreRoll(p) => self.pre_roll_stage(gpu, &mut gfx, p, loading),
-            Stage::Field => {
-                if gfx.mirror.field_surface() {
-                    println!("{}", field_pass_line("initial fill", gfx.timed_field(gpu)));
-                    println!("{}", field_line(&gfx.mirror));
-                }
+            Stage::Far(f) => self.far_ground_stage(gpu, &mut gfx, f, loading),
+            Stage::Finish => {
                 loading.progress.finish();
                 Stage::Done
             }
@@ -544,6 +544,8 @@ impl Run {
         let Some(stream) = self.stream.as_mut() else {
             return self.enter_pre_roll(gfx, l);
         };
+        let view = super::far::stream_view(&self.fly.camera, gfx.frame.output_size(), 0.0);
+        stream.streamer.set_view(Some(view));
         let mirror = &mut gfx.mirror;
         stream.streamer.update(&[self.spawn]);
         stream.tick_ms.push(ms_since(self.start));
@@ -613,6 +615,13 @@ impl Run {
             .collect::<Vec<_>>()
             .join(", ");
         println!("loading: the longest step of each stage (ms): {longest}");
+        let times = loading
+            .stage_ms
+            .iter()
+            .map(|(n, ms)| format!("{n} {ms:.1}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!("loading: each stage's step time (ms): {times}");
         if let Some(rec) = self.recorder.as_mut() {
             rec.load_stages.clone_from(&loading.stage_ms);
         }
@@ -725,8 +734,11 @@ impl Run {
     }
 }
 
+/// The loading frame's fade over the first world frames, in ms.
+const LOADING_FADE_MS: f64 = 250.0;
+
 /// Over the first world frames after loading, the loading frame drawn over `surface` at an
-/// alpha falling from 1 to 0 over `--loading-fade`; dropped once it reaches 0.
+/// alpha falling from 1 to 0 over `LOADING_FADE_MS`; dropped once it reaches 0.
 pub(crate) fn fade_loading(slot: &mut Option<Loading>, gpu: &Gpu, surface: &wgpu::TextureView) {
     let Some(loading) = slot.as_mut() else {
         return;
@@ -735,11 +747,7 @@ pub(crate) fn fade_loading(slot: &mut Option<Loading>, gpu: &Gpu, surface: &wgpu
         return;
     };
     loading.last = None;
-    let alpha = if loading.fade_ms > 0.0 {
-        1.0 - (now() - ended).as_secs_f64() * 1e3 / loading.fade_ms
-    } else {
-        0.0
-    };
+    let alpha = 1.0 - (now() - ended).as_secs_f64() * 1e3 / LOADING_FADE_MS;
     if alpha <= 0.0 {
         *slot = None;
         return;
@@ -838,6 +846,31 @@ pub(crate) fn draw_view(
 #[cfg(test)]
 mod tests {
     use super::{NEAR, grouped, near_detail};
+
+    /// A streamed start loads through no stage between the near residency and the pre-roll,
+    /// the far field on or off; with it on, the far ground follows the pre-roll as the last
+    /// stage before the first frame (ADR-0116), where the far field is placed
+    /// (`Run::far_ground_stage`). The stage's row names what is still waited for.
+    #[test]
+    fn the_far_ground_is_the_last_stage_of_a_far_start() {
+        use svet_runtime::startup::{Stage, Stages};
+        let near = [
+            Stage::Pipelines,
+            Stage::Residency,
+            Stage::Near,
+            Stage::Coarse,
+        ];
+        assert_eq!(Stages::list(true, false, false, false), near);
+        assert_eq!(
+            Stages::list(true, false, false, true),
+            [near.as_slice(), &[Stage::Far]].concat(),
+        );
+        assert_eq!(super::FAR, "streaming the far ground");
+        assert_eq!(
+            super::pre_roll::far_ground_detail(3, 7652, 7902),
+            "7 652 / 7 902 clip chunks of level 3 in view"
+        );
+    }
 
     /// The near stage's row (`stage: detail`, as the loading screen draws it) names the reach
     /// chunks still owed, and drops that clause once none are.

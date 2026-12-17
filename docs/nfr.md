@@ -31,24 +31,25 @@ adapter's readings stand in for it, labelled as its own.
 ## 2. Frame budget
 
 Target: **60 fps at 1080p output** on the baseline, the upscaler allowed. The budget is held per
-render profile (`svet_render::Profile`, ADR-0055): **Floor** (1080p, FSR 2 at 1.5) is the gate,
-16.6 ms split below; **Portable** (720p, FSR 2 at 1.5) is one line, 33.3 ms; Performance and
+render profile (`svet_render::Profile`, ADR-0055): **Floor** (1080p, FSR 2 at 2, the lighting at the render
+resolution, ADR-0113) is the gate, 16.6 ms split below; **Portable** (720p, FSR 2 at 2) is one
+line, 33.3 ms; Performance and
 High have no gate; **Rich** (Floor with the look features' rich forms, ADR-0090; 1080p, FSR 2 at
-1.5) is 16.6 ms on the RTX 3080 Laptop, split in the Rich table below. Read by the
+2) is 16.6 ms on the RTX 3080 Laptop, split in the Rich table below. Read by the
 fly-through's exit `frames:` line (`flythrough --headless --source outdoor|cave --render
 1920x1080 --adapter A --profile P`) and the tester's benches
 (`--path <scene> --report DIR`); release, exclusive perf lock, quiet unless marked loaded.
 
 | Floor line | ms | RTX 3080 Laptop (dev reference) | RADV RENOIR (below the floor's class; Portable where said) |
 |---|---|---|---|
-| Streaming, upload, light extraction (CPU and copies) | 1.0 | p50 met 0.038 ms, p99 missed 22.5-32.9 ms (d20bf31); `update + poll + sync` p99 at most 16.6 ms on the tester's cave bench: met 12.0 ms (0ba10948); unmoved by Plan 0129, within the spread (fbb33f12, loaded) | not read against the line; the cave bench 13.9 ms at Portable (c3f71262) |
-| Primary rays (DDA, full detail + LOD) | 3.0 | met, inside a 6.7 ms forest frame (f8cbcb2d) | missed 10.7-21.9 ms outdoors (f8cbcb2d) |
-| Lighting (direct, the list lights' shadow rays, the baked read) | 4.0 | met 3.0-3.4 ms, the forest at 15:00 (b46cb3eb, loaded) | missed 17.4 ms forest, 5.1 under the disc penumbra (91003891); hills met 1.6-2.1 ms (2026-11-23, the readings file) |
-| Denoise (temporal + spatial) | 2.0 | missed 3.1-3.3 ms at the full lighting tier (03b00ab); the default half tier: the readings file | not read against the line |
+| Streaming, upload, light extraction (CPU and copies) | 1.0 | p50 met 0.038 ms, p99 missed 22.5-32.9 ms (d20bf31); `update + poll + sync` p99 at most 16.6 ms on the tester's cave bench: met 12.0 ms (0ba10948); unmoved by Plan 0129, within the spread (fbb33f12, loaded); with the far field in flight p50 16.4 ms against 5.1 off (Plan 0033, e32d9012), 19.2-21.4 against 7.3-11.1 at the close (91ac0ba9, loaded), `far mesh beside` the largest part | not read against the line; the cave bench 13.9 ms at Portable (c3f71262); with the far field in flight p50 16.4 ms against 8.8 off (e32d9012) |
+| Primary rays (DDA, full detail + LOD) | 3.0 | met, inside a 6.7 ms forest frame (f8cbcb2d); with the far field (Plan 0033, the far raster in the hit pass) **missed** at the horizon view, 3.22-3.34 ms, 1.16-1.37x its control (e32d9012, loaded); with porous far copies (Plan 0142) **missed**, `hit` 0.85 ms and `far raster` 3.59 at the forest, 1.44 and 1.79 hills, 1.73 and 1.91 ruins, the cave's `hit` 0.67 (5216b71c, loaded), `far raster` 2.27-2.28x the envelope's in the window's shape; with facing direction runs (`WHOLE_UNDER` 4096) and four indexed vertices a quad over a shared `0 1 2 0 2 3` index buffer (Plan 0144) met, Floor 1920 x 1080 `hit` 0.80 ms and `far raster` 1.96 at the forest (sum 2.76, GPU sum 6.71; 3 834 389, 805 154 and 856 262 quads drawn at levels 1 to 3), 1.45 and 1.18 hills (sum 2.62, GPU sum 6.77; 1 578 057, 820 355 and 865 202 quads), 1.66 and 1.05 ruins (sum 2.72, GPU sum 7.31; 1 149 871, 1 080 789 and 1 230 918 quads), and High forest 2.28 and 2.01 (GPU sum 13.56, same quads drawn) (ROG GA503QS, Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, c0d67757, loaded: indicative) | missed 10.7-21.9 ms outdoors (f8cbcb2d); the far field's horizon view 16.2 ms, 1.31x its control (e32d9012); with porous far copies `hit` 8.5-17.9 ms and `far raster` 11.8-23.0 outdoors, the cave's `hit` 5.5 (5216b71c); Plan 0144's Portable and Floor forest and ruins cells queued in the night batch (c0d67757) |
+| Lighting (direct, the list lights' shadow rays, the baked read) | 4.0 | met 3.0-3.4 ms, the forest at 15:00 (b46cb3eb, loaded); the far field's horizon view 0.99-1.04 ms (e32d9012, loaded); at the render resolution (Plan 0136) met 0.18-1.79 ms outdoors at rest, the cave under the lamp 0.51 (67ed9da6, loaded); with the entities' sun shadow (Plan 0140, the half lighting tier before Plan 0136) met 3.04-3.53 ms at the part cap, 36 spiders drawn, 1.10-1.13x the row off (c965f299, loaded, the CPU capped: indicative) | missed 17.4 ms forest, 5.1 under the disc penumbra (91003891); hills met 1.6-2.1 ms (2026-11-23, the readings file); the far field's horizon view at Portable 4.8 ms (e32d9012); at the render resolution at rest 0.7-0.8 ms forest and hills, the cave 2.6, the ruins missed 6.7 (67ed9da6); the entities' sun shadow at Portable 1.20-1.25x the row off, a ratio only (c965f299) |
+| Denoise (temporal + spatial) | 2.0 | **missed** outdoors 3.31-3.43 ms at rest, 3.0-3.2 of it the temporal pass over 960 x 540; the cave under the lamp 2.02 ms, the a-trous 1.80 (Plan 0136, 67ed9da6, loaded); the temporal pass alone 1.93-2.69 ms outdoors, 0.21 the cave (Plan 0142's tip, 5216b71c, loaded); with the landing fade in the light pass (Plan 0131, ADR-0108) the temporal pass +0.147 ms at a still camera and +0.221 at the outdoor run's end against main 51dc2fff, 2560 x 1440 (6790bed1, loaded), accepted by the owner 2026-12-15 | missed 24.8-31.0 ms outdoors, the cave 9.5 (67ed9da6); the temporal pass 21.8-32.4 ms outdoors (5216b71c) |
 | The live bake's slice: 1.0 once nothing in view waits, the profile's drain value while it does (Floor 1.5, Portable 6.0) | 1.0 | met p50 0.76-0.80 ms, p99 1.2-1.3 while in view waits (cde2e966) | met p50 0.30-0.32, p99 0.53-0.59 (cde2e966) |
-| Upscale (FSR 2), tone map, post | 3.0 | met 1.32-1.34 ms FSR 2 at 1080p (9390b033, loaded); with the bloom's floor form (3 levels) 1.96-2.70 ms, one hills run at 5 levels 3.06 (b3ac4cba, loaded) | missed 9.4-9.5 ms (9390b033, loaded) |
+| Upscale (FSR 2), tone map, post | 3.0 | met 1.32-1.34 ms FSR 2 at 1080p (9390b033, loaded); with the bloom's floor form (3 levels) 1.96-2.70 ms, one hills run at 5 levels 3.06 (b3ac4cba, loaded); FSR 2 from 960 x 540 1.12-1.68 ms (67ed9da6, loaded), 1.08-1.17 ms with 8 jitter phases at every scale (Plan 0142, 5216b71c, loaded) | missed 9.4-9.5 ms (9390b033, loaded); from 960 x 540 7.3-7.9 ms (67ed9da6), 7.2-7.3 (5216b71c) |
 | Headroom (entities, volumetrics, game work) | 2.6 | drawn on: 16 walkers with eye lights +1.8-2.2 ms GPU (c872cb1); 64 spiders +3.07 ms frame CPU (e1894054, loaded; the guess was +1.5) | 16 walkers +15-23 ms (c872cb1) |
-| **The frame, wall p50, while in view waits** | 16.6 / 33.3 | met 8.3 ms forest, 9.9 hills (cde2e966) | met at Portable 24.0 forest, 28.4 hills (cde2e966); at Floor 19.8-34.8 ms, no gate (9390b033) |
+| **The frame, wall p50, while in view waits** | 16.6 / 33.3 | met 8.3 ms forest, 9.9 hills (cde2e966); not read since Plan 0136 moved Floor to ratio 2: the GPU frame at rest reads 11.8 ms forest and hills, 13.9 ruins, 6.1 the cave (67ed9da6, loaded), and 0.88-0.95 of Floor as it shipped in an interleaved pair; with porous far copies (Plan 0142) the wall p50 reads 12.35 ms forest, 10.88 hills, 18.50 ruins, 13.44 the cave (5216b71c, loaded) | met at Portable 24.0 forest, 28.4 hills (cde2e966); at Floor 19.8-34.8 ms, no gate (9390b033); the GPU frame at rest 62.0-85.9 ms outdoors, the cave 32.7 (67ed9da6) |
 | In view landed after the first world frame: RTX at most 10 s, RENOIR 30 s | | forest missed 17.9-19.0 s, hills met 6.5 s (cde2e966) | met 12.7 s forest, 11.5 hills (cde2e966) |
 | The residency empty after the first world frame: RTX at most 60 s, RENOIR 180 s | | met 23-29 s (cde2e966) | met 125 s forest, 93 hills (cde2e966) |
 | The submits fed at least 0.85 of the drain slice while in view waits | | missed 0.58-0.61 (cde2e966) | met 1.00 (cde2e966) |
@@ -57,18 +58,37 @@ fly-through's exit `frames:` line (`flythrough --headless --source outdoor|cave 
 | `light place` p99 under 2 ms in a glide that evicts | | missed 6.2 ms in the window's evicting glide (1844a99b, loaded); 6.34 ms in the quiet evicting cave glide (Plan 0117 Phase 1); 3.56-4.35 ms where nothing evicts (ed3097f6, load under 2, the CPU not temperature-gated); Plan 0117's victim rule unread in a run that evicts | not read |
 | The bake thread's outbox (at most 8 MiB) and its books' shadow (a guess, 0.5 MB) | | not read: nothing prints either (cde2e966) | not read |
 | The frame profiler's overhead: the fly-through without a profiler feature within the base's run-to-run spread; with `profiler` (puffin collecting every frame) under 0.2 ms of frame CPU p50 at about 300 scopes a frame (a guess until read) | 0.2 | off met: level p50 0.51-0.71 ms against the base's 0.67-6.05, cave 15.5-16.8 against 15.3-19.5; on: level +0.09 ms, cave +0.52 against off (medians of three; the cave's scopes 4522 a frame, inside off's 1.3 ms spread), loaded, indicative (ea5b2fb8). Close ruling: met at the level's 227 scopes; the cave's 4522 lie outside the line's premise, so the line holds per about 300 scopes and the cave's cost is a figure; a quiet re-read is owed (`docs/backlog.md`) | not read |
-| The live queue's step (`light queue: step`, the budget scope's line) | 1.0 | the cave glide with the bake thread on, a frame: 2.84-2.90 ms (Plan 0117 Phase 1, quiet), 0.76-1.01 at its close, met in 4 of 6 runs (ed3097f6, load under 2, the CPU not temperature-gated); the level 0.117 ms inclusive p50 (ea5b2fb8, loaded) | not read |
-| The streamed cave's main-thread frame mean, `--source cave --glide 300`, the bake thread on (read against 16.6 / 33.3) | 16.6 | missed 17.42-17.68 ms (Plan 0117 Phase 1, quiet), 16.14-16.67 after its Phase 3 (a094dfa2, quiet); held by `mirror sync`'s 6 ms budget. After 2026-12-02's reboot the glide reads 24.3-26.7 ms for Phase 1's binary and the tip alike, set by the GPU (ed3097f6, thermal-gated) | not read |
+| The live queue's step (`light queue: step`, the budget scope's line) | 1.0 | the cave glide with the bake thread on, a frame: 2.84-2.90 ms (Plan 0117 Phase 1, quiet), 0.76-1.01 at its close, met in 4 of 6 runs (ed3097f6, load under 2, the CPU not temperature-gated); the level 0.117 ms inclusive p50 (ea5b2fb8, loaded); the cave glide at Plan 0131's close 1.55-1.69 ms a frame (the scope's total over the dump's 240 frames) against main 51dc2fff's 1.35-1.41 in the same batch (beeec1dc, loaded, CPU 88-90 C: indicative) | not read |
+| The streamed cave's main-thread frame mean, `--source cave --glide 300`, the bake thread on (read against 16.6 / 33.3) | 16.6 | missed 17.42-17.68 ms (Plan 0117 Phase 1, quiet), 16.14-16.67 after its Phase 3 (a094dfa2, quiet); held by `mirror sync`'s 6 ms budget. After 2026-12-02's reboot the glide reads 24.3-26.7 ms for Phase 1's binary and the tip alike, set by the GPU (ed3097f6, thermal-gated). At Plan 0131's close frame CPU p50 14.6-15.2 ms against main 51dc2fff's 14.2-14.4 in the same batch, wall p50 27.5-28.0 against 26.9-27.0, the bake lists' bytes applied 83-89 MB against 223-234 (beeec1dc, loaded, the GPU clock unsteady: indicative) | not read |
+| `svet-editor`'s frame against the bare fly-through's, the view maximised, same source, path, profile and render size (ADR-0115; a guess of +0.3 to 1.0 ms CPU, under +0.3 ms GPU), as main-thread and GPU frame p50 ratios | | not read at a usable load: two interleaved pairs, the ruins path's first 2000 frames at 1920 x 1080, Floor, exclusive perf lock, load 15-27, CPU 79-95 C (9e9a4d23, loaded): CPU 1.14 and 1.00, GPU 1.15 and 1.15; the bare runs alone read 28.5 and 17.3 ms CPU, so the pairs sit inside the control's spread. The panels shown at 1920 x 1080: CPU 1.18 and 0.87, GPU 1.18 and 1.18. The third pair, read whole after the close (load 5-8, CPU 72-90 C, the CPU under the stale 3.30 GHz cap): CPU 0.94, GPU 1.00; panels CPU 0.96, GPU 1.02. egui's own CPU scopes read +0.45 ms (`pass`) and +0.13 ms (`tessellate`) p50 with the panels. The GPU p50 sums the run's own pass timers; egui's pass has no timer, so its GPU cost is unattributed. Close ruling (Plan 0138, 2026-12-12): no miss, since a third control run can only widen the spread; a quiet, uncapped re-read with a timer on egui's pass is owed (`docs/backlog.md`) | not read |
 
 Open misses:
 
 - Streaming p99 and `alloc` p99 (RTX): the sync's per-brick path; `docs/nfr/02-frame-budget.md`,
   "The sync's stages" and "The mirror's slot image"; the backlog's `alloc` entry and "Plan 0111's
   leftovers".
+- Primary rays with the far field (RTX): with facing direction runs and four indexed vertices a
+  quad (Plan 0144, c0d67757, loaded: indicative), Floor `hit` plus `far raster` reads 2.62 to
+  2.76 ms across hills, ruins and forest (`far raster` 1.05 to 1.96 ms, High forest 2.01 ms); a
+  quiet re-read and the backlog's "The hit pass with no far field reads over its 3.0 ms line"
+  (Plan 0033's close) remain. The streaming line with the far field on: since Plan 0139 no chunk is meshed on
+  the render thread and `update + poll + sync` p50 in flight while filling is 1.25 to 1.35 ms
+  against main's 2.28 to 6.83 (RTX at Floor, f3668086); the cost left is the column tiles, the
+  backlog's "The far field's column tiles are its sync's largest cost while filling". The frame per profile
+  with the far field: [the readings file](nfr/02-frame-budget.md#the-frame-per-profile-with-the-far-field-plan-0033).
+- Porous far copies' price (Plan 0142, accepted on the owner's eye, his answers 2 and 4 of
+  2026-12-15): `far raster` 2.27 (High) and 2.28 (Floor) times the envelope's on the RTX in the
+  window's shape; the error against the 64-frame reference at the forest's vista, tip over main,
+  near 2-8 px 1.063, near under 2 px 1.151, band 2.321, far 1.238, and the slope's far 1.038,
+  where the poses without far copies read 1.00; at the vista `hit` 1.03, `temporal` 1.03 and the
+  GPU frame 1.28 times main's at Floor (RTX; the RENOIR 1.00, 1.08 and 1.14), all loaded.
+  [The readings file](nfr/02-frame-budget.md#porous-far-copies-and-the-removals-plan-0142).
 - Primary rays and lighting (RENOIR, outdoors): below the floor's class; Portable is its profile,
   the forest's light pass has no lever left in the shipped settings (Plan 0096's "What this plan
   does NOT do"); the perf plan's.
-- Denoise at the full tier (RTX): the half tier is the default; a reading at the default is owed.
+- Denoise outdoors (RTX): the temporal pass at the render resolution, 3.0 to 3.2 ms over 960 x 540
+  against the 2.0 ms line; disclosed and not tuned by Plan 0136. The pass or the line moves at the
+  owner's word; the backlog's "Plan 0136's leftovers". The wall line at ratio 2 is owed a reading.
 - Upscale (RENOIR): FSR 2's cost at 1080p output; Portable is its profile.
 - In view landed (RTX forest) and the submits fed: the tiered order (ADR-0048, kept by Plan 0099's
   ruling) and a bake step longer than a frame; the backlog's "The bake thread's feed on the RTX".
@@ -78,12 +98,13 @@ Open misses:
 - The streamed cave's main-thread frame (RTX): the sync's 6 ms budget (ADR-0089) and, since the
   2026-12-02 reboot, the GPU; the backlog's "A long pre-roll fills the workers' image cap".
 
-The Floor profile's bake budget is `frame:1.5` while the line is 1.0 ms; the owner took both as
+The Floor profile's bake slice is 1.5 ms while a chunk in view waits (`bake.slice`), where the
+line is 1.0 ms; the owner took both as
 proposed (Plan 0069's close) and they differ until a plan moves one. Every reading, the drain
 sweep behind the profiles' values, the superseded tables and the lab modes since removed are in
 [`docs/nfr/02-frame-budget.md`](nfr/02-frame-budget.md).
 
-The Rich profile's split of its 16.6 ms on the RTX 3080 Laptop, 1080p output, FSR 2 at 1.5
+The Rich profile's split of its 16.6 ms on the RTX 3080 Laptop, 1080p output, FSR 2 at 2
 (proposals, ADR-0090; each look plan names its share of the rich forms' line in its cost per
 profile table). Every reading is loaded (indicative); the rows are in
 [`docs/nfr/02-frame-budget.md`](nfr/02-frame-budget.md), "The Rich profile and the voxels' colour
@@ -100,9 +121,9 @@ per profile".
 
 | | Budget | Standing |
 |---|---|---|
-| World in VRAM at the full-detail radius (about 100 m) plus LOD to about 1 km: live bytes against the reserved budget | 3 GB | met: 0.30 GB live on the hills, 0.47 GB in the cave at full residency, `r_full` 16 (a68f2659, 356b32a1) |
-| World in RAM (resident chunks, edit persistence for paged-out chunks) | 4 GB | met: resident chunks 0.44 GB, process peak 0.97-1.01 GB (8440aa9); 1.24-1.33 GB with the castle (1474e59); the outdoor hills with the keep (ADR-0111) 454 MiB kept, peak 2.57 GB against 1.70 without (3660be52, loaded) |
-| Everything else in VRAM (frame targets, history, entities, upscaler) | 1.5 GB | met: 531 MB of frame targets at 1920 x 1080 (a68f2659); the baked store 11.0-13.6 MB (b46cb3eb); the column map 10.7 MB (arithmetic) |
+| World in VRAM at the full-detail radius (about 100 m) plus LOD to about 1 km: live bytes against the reserved budget | 3 GB | met: 0.30 GB live on the hills, 0.47 GB in the cave at full residency, `r_full` 16 (a68f2659, 356b32a1); the far field (Plan 0033) has its own budget, **0.72 GB reserved, live at most that** (the owner's raise, 2026-12-15, with the pool at the census peak plus a quarter; was 0.65 GB reserved, Plan 0142's answer 5, and before it a 0.5 GB live bar): met, 714.3 MB reserved (the quad pool's 23.0 million quads a level, 69.0 million at three levels, 552.0 MB at 8 B a quad and 557.0 MB as `mesh_bytes`, the column tiles 156.1 MB, the level tables 1.2 MB; the capacity read on the RTX at High, the forest's vista), and with Plan 0144's shared `u32` quad index buffer (24 B a quad of the largest uploaded mesh, inside `mesh_bytes`; 64-cell bound 18.9 MB; ROG GA503QS, Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, c0d67757) `mesh_bytes` reads 558.6 MB at the forest (Floor and High, index buffer 1 574 352 B for 65 598 quads, far reserved 715.9 MB, live pool 41.40 M quads, far live 490.1 MB, mirror live 487.8 MB, world live total 977.9 MB), 557.5 MB at the hills (index buffer 536 376 B for 22 349 quads, far reserved 714.8 MB, live pool 15.00 M quads) and 557.3 MB at the ruins (index buffer 326 088 B for 13 587 quads, far reserved 714.6 MB, live pool 25.90 M quads), live 488.5 MB at the forest and 559.6 MB at its peak, the grown woods `biomes` from the vista, whose pool top reads 55.22 million quads, the peak the pool's 69.0 million is a quarter over (the live bytes read with the pool at 57.0 million: RTX High, Plan 0142's tip, 5216b71c); the world's live total is the mirror's live bytes (which leave out the far field) plus the far's: 976.3 MB at the forest, 1047.1 MB under `biomes`, the cave 503.0 MB with no far field (5216b71c) |
+| World in RAM (resident chunks, edit persistence for paged-out chunks) | 4 GB | met: resident chunks 0.44 GB, process peak 0.97-1.01 GB (8440aa9); 1.24-1.33 GB with the castle (1474e59); the outdoor hills with the keep (ADR-0111) 454 MiB kept, peak 2.57 GB against 1.70 without (3660be52, loaded); the far field on, resident peak 329.9 MB against 297.6 off (RTX), 125.3 against 124.3 (RENOIR) (e32d9012, loaded) |
+| Everything else in VRAM (frame targets, history, entities, upscaler) | 1.5 GB | met: 531 MB of frame targets at 1920 x 1080 (a68f2659); with the lighting at the render resolution 533.9 MB at Floor (from 960 x 540) and 921.4 MB at High (Plan 0136, 67ed9da6); the baked store 11.0-13.6 MB (b46cb3eb); the column map 10.7 MB (arithmetic) |
 
 Read by the fly-through's `frame targets`, `mirror` and `store` lines, `world_budget --chunks
 20,20,8 --census` and `--stream 16,24` (`cargo run --release -p flythrough --example
@@ -178,6 +199,16 @@ No open miss.
   unread.
 - Generation throughput: a reading, 1.25e8 voxels per second per thread in the cave (8440aa9;
   `world_budget --chunks 20,20,8`).
+- **The far field's rings** (Plan 0033): a clip chunk mirrored within one level step of being
+  wanted (1.28, 2.56 and 5.12 s at the p95 by level). **Met on the RTX**, p95 0.91, 1.75 and
+  2.77 s (e32d9012, loaded). **Missed on the RENOIR at Portable** (below the floor's class):
+  level 1 p95 4.4 to 5.0 s, level 2 1.7 s at the close (91ac0ba9 code, loaded; 23.4 and 26.0 s
+  before its fix pass). The pending clip chunks in view, inside their level's drawn range: p50
+  0, bursts to 204 and 3186 in 4 to 8 % of the flight's frames. Each such chunk shows the
+  coarser level where that one is mirrored; the frames with sky instead are unread. The uniform
+  chunks' meshing on the render thread is gone since Plan 0139 (free table entries, six fixed
+  quads). Clip generation 6.68e7 cells/s per worker (RTX run), 5.85e7
+  (RENOIR run) (e32d9012).
 - An edited chunk that is evicted and reloaded reproduces the edit: **asserted** by
   `crates/svet-world/tests/persist.rs` and the autopilot's `return: ... hash match`.
 - The tester's outdoor bench: `update + poll + sync` p99 23.1 ms RTX, 17.5 RENOIR against §2's
@@ -185,9 +216,13 @@ No open miss.
   re-read on the current tree owed.
 - The decoration pass (ADR-0097): a decorated chunk within **2x** the inner source's
   generation at `H = 8`, for a source with a direct `halo`: **a guess, not read under its
-  condition**; no source has a direct `halo` yet, and Plan 0114 owes `RuinsSource` one and the
-  reading. Through the default halo (27 generations) the hills read 11.78 against 174.43 ms a
+  condition**. The one source with a direct `halo`, `RuinsSource` (Plan 0114), reads only at its
+  rules' margin of 23: 4.4x a chunk after Plan 0121, and 13.1x to 18.8x to idle at the default
+  residency (Plan 0114, 2026-12-08, loaded). Through the default halo (27 generations) the hills read 11.78 against 174.43 ms a
   chunk and residency to idle 85.5 against 2240 s (f3bd8fe3, loaded; Plan 0113 Phase 5).
+  The vines, anchors sought from their sites: **a loaded miss**, 4.4x the plain chunk at the
+  tunnel's mouth and 6.5x on the surface, the hills' halo the most of it (Plan 0115 Phase 4b,
+  9f847645; drift 2 adds 4 to 9 %); `--vines` stays off by default until its wall-time bar.
 - Planted content under `--woods biomes` (Plan 0122): a near chunk within 2x the bare hills'
   generation: **met, loaded**: 1.13x to 1.44x in a region's core, 1.83x on a border (Plan 0122
   Phase 8, loaded).
@@ -225,6 +260,25 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   [the readings file](nfr/07-startup-and-build.md#time-to-the-first-frame-and-the-in-view-wait-after-it-by-the-pre-rolls-default-plan-0108-phase-4-2026-11-27).
   Since Plan 0124 Phase 7 (near 1, the reach streamed first): the grown forest's fast starts
   1.8 to 2.0 s to the first frame on the RTX, loaded (f5655dd8; [the readings file](nfr/07-startup-and-build.md#the-near-set-at-chebyshev-1-and-the-reach-streamed-first-plan-0124-the-defaults-since-its-phase-7)).
+  The far field's start (Plan 0139, ADR-0116): a stage, `streaming the far ground`, waits for the
+  coarsest level's clip chunks in view, so the first frame has ground wherever the full tier has
+  not landed. The first frame with it on at most 1.5 of main's, the ruins 2.5 of main's (the
+  owner's answer 10). Medians of three, on / main with its far field on: forest 1.07 RTX Floor
+  and 0.97 RENOIR Portable, ruins 1.96 and 1.91: **met** (f3668086 code, loaded, the cap on in
+  part; against the tip's far field off, a reading: 1.10 and 1.12, 2.66 and 2.25). It fills behind the
+  first frame in view first: every level in view 18.8 s after it on the RTX and 9.4 s on the
+  RENOIR (line 25 s and 50 s, **met**), every level's ball 11.2 s and 4.6 s on the forest (line
+  30 s and 60 s, **met**), the ruins' ball at 0.50 and 0.57 of main's from the process's start
+  (line 0.6, **met**). After a jump of 2 km on the RTX the coarsest level in view reads 3.28 s
+  (line 3 s) and every level in view 35.4 s (line 25 s): **missed**, the bars kept (the owner's
+  answers 11 and 12); on the RENOIR 3.34 s and 13.0 s (line 6 s and 50 s): **met**
+  ([the readings file](nfr/07-startup-and-build.md#the-far-fields-start-and-fill-plan-0139)).
+  After two jumps of 2 km (Plan 0141, the quad pool's free ranges merging), every level's
+  ball is mirrored on the RTX at Floor in 67.7 s and 64.1 s, and on the RENOIR at Portable in
+  38.7 s and 36.1 s. No clip chunk is pending and the pool refuses none. In the same batch,
+  Plan 0139's tip leaves the jump away unfilled after 300 s on both adapters, and the jump
+  back unfilled on the RTX: **met**
+  (73322c4c, loaded; [the readings file](nfr/07-startup-and-build.md#the-far-field-after-jumps-plan-0141)).
 - **The grown items' build** (Plan 0122): every `--woods sizes` variant in 3.38 s on 4 threads,
   over the 3 s first-frame line on its own: **a loaded miss** under `sizes` and `biomes`; the
   default `first` builds in 72 ms ([the readings file](nfr/07-startup-and-build.md#the-grown-items-build-at-load-plan-0122)).
@@ -280,6 +334,13 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   Cold sum 1396 ms on the RTX, 458 ms on the RADV iGPU, 299 ms on lavapipe (ce62f0c); 2508 ms on
   Windows WARP under DXC, 76.6 s under FXC (f3ed4a3). `cargo run -p svet-render --release
   --example pipeline_times`.
+- **Shader reload** (`flythrough --watch-shaders`, Plan 0092): no budget, a stall of the frame by
+  design. `Reloaded::ms` for a source new to the driver's cache, three each, on 0fb706b1, loaded
+  (1-minute load 9.5 to 19): `composite.wgsl` (3 pipelines) 759, 703, 711 ms on the RTX and 446,
+  339, 241 ms on the RADV iGPU; `light.wgsl` (5 pipelines) 26 021, 26 573, 26 682 ms on the RTX
+  and 2398, 2329, 2297 ms on the RADV iGPU. A reload is a cache miss for the driver and for any
+  future `wgpu::PipelineCache` (the backlog's two entries); the RTX's light figure is NVIDIA's
+  cold compile (49 ms once its disk cache holds the source).
 
 Open misses:
 

@@ -6,7 +6,7 @@ use crate::logic::DigLogic;
 use crate::scene::{cave_materials, with_ore_kind_rows};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use svet_net::{Logic, Server};
+use svet_net::{Logic, ResimError, Server};
 use svet_world::{ChunkExtent, LogFile, MaterialTable, OpLog, World, wire::WireError};
 
 /// The cave versions a save replays from ([`CaveSource::version`]): one kind, and three.
@@ -100,7 +100,16 @@ pub enum ReplayError {
     Extent {
         file: ChunkExtent,
     },
+    /// The save's logs are not a session's, or run past [`REPLAY_MAX_TICK`]
+    /// ([`Mode::Inputs`] only).
+    Resim(ResimError),
 }
+
+/// The last tick a save may log and still re-simulate. A save's last tick is a number in the
+/// file, and re-simulation runs the logic once per tick up to it, idle ticks included, so
+/// this is what bounds the work a corrupt save can ask for. The binary ticks once a frame:
+/// 2^26 ticks are 12 days at 60 a second.
+pub const REPLAY_MAX_TICK: u64 = 1 << 26;
 
 impl std::fmt::Display for ReplayError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -127,6 +136,7 @@ impl std::fmt::Display for ReplayError {
                 "saved over chunks {:?}..{:?}, not the level's extent",
                 file.min.0, file.max.0
             ),
+            Self::Resim(e) => write!(f, "the save does not re-simulate: {e}"),
         }
     }
 }
@@ -248,7 +258,9 @@ pub fn replay_log_on(
                 &file.prefabs,
                 &file.ops,
                 &file.inputs,
-            );
+                REPLAY_MAX_TICK,
+            )
+            .map_err(ReplayError::Resim)?;
             let world = Arc::into_inner(world).expect("the re-simulation's server is dropped");
             Ok((world, ops))
         }

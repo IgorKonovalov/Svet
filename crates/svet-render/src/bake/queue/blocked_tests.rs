@@ -115,7 +115,7 @@ impl RenderHalf for Half {
     fn cap(&self) -> Option<usize> {
         None
     }
-    fn apply(&mut self, _: Vec<WriteList>, _: u64) -> Vec<([i32; 3], u32)> {
+    fn apply(&mut self, _: Vec<WriteList>, _: u64) -> Vec<Stamped> {
         Vec::new()
     }
 }
@@ -150,14 +150,12 @@ impl Rig {
         let mut store = Store::new(64 << 20);
         store.start_queue(mirror.window(), settings.cell);
         let _ = store.take_direct();
-        let queue = BakeQueue::new(settings, 4.0);
+        let queue = BakeQueue::new(settings, Slice::flat(4.0));
         let step_settings = StepSettings {
             column_wait: queue.column_wait,
             key_step: queue.key_step,
-            landing_fade: queue.landing_fade,
             dig_store_hold: queue.dig_store_hold,
-            dig_estimate: queue.dig_estimate,
-            landed_word: queue.landed_word,
+            shader_frame: 0,
             far_normal: queue.far_normal,
         };
         Self {
@@ -204,7 +202,6 @@ impl Rig {
             forward: [1.0, 0.0, 0.0],
             resident: None,
             samples: None,
-            interval_s: 1.0 / 60.0,
             hold: None,
             half_angle: 1.0,
             frustum: None,

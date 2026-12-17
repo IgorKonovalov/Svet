@@ -144,7 +144,7 @@ impl Frame {
             origin: volume.origin_for(p.views[0].origin),
             spacing: volume.spacing(),
             updates,
-            rays: self.state.lighting.rays(),
+            rays: crate::probes::RAYS_PER_PROBE,
             steady: self.state.lighting.probe_steady(),
             axis: volume.axis(),
             reach: if volume.updates() {

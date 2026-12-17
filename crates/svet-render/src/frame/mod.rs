@@ -12,7 +12,7 @@ use crate::gpu_util::*;
 use crate::gpu_world::GpuWorld;
 use crate::internals::{
     ATROUS_WGSL, COMPOSITE_WGSL, GRADIENT_WGSL, KEY_HORIZON_WGSL, LIGHT_WGSL, PAIR_WGSL,
-    PROBE_GATHER_WGSL, PROBE_UPDATE_WGSL, TEMPORAL_WGSL,
+    PROBE_GATHER_WGSL, PROBE_UPDATE_WGSL, STORE_READ_WGSL, TEMPORAL_WGSL,
 };
 use crate::light::LightSettings;
 use crate::probes::{DEFAULT_PROBE_SPACING, ProbeUniform, ProbeVolume};
@@ -25,6 +25,9 @@ mod bloom;
 mod compose;
 mod dispatch;
 mod encode;
+pub(crate) mod far_field;
+pub(crate) mod far_sun;
+pub use self::far_sun::SunTermRun;
 mod light_store;
 mod lights;
 mod marcher;
@@ -38,6 +41,7 @@ mod sky;
 mod state;
 mod targets;
 mod timer;
+pub use far_field::{RasterDrawn, far_raster_pipeline, haze_walk};
 mod upscale;
 
 use self::baked::*;
@@ -49,6 +53,7 @@ pub use self::light_store::{LightStore, LightStoreMut};
 pub use self::lights::*;
 pub(crate) use self::marcher::*;
 pub(crate) use self::pipelines::*;
+pub use self::pipelines::{Reloaded, ShaderError};
 use self::probe_channel::*;
 use self::readback_ring::*;
 pub use self::settings::*;
@@ -81,7 +86,6 @@ pub struct Frame {
     targets: Targets,
     /// The copy of the double-buffered targets the next `encode` writes.
     cur: usize,
-    resolution: LightingResolution,
     /// The output size the frame's image is presented at; the targets are at the internal
     /// size.
     output: [u32; 2],
@@ -92,9 +96,6 @@ pub struct Frame {
     dt: f32,
     /// The next encode's exposure pass jumps the adapted level to the meter.
     reset_exposure: std::sync::atomic::AtomicBool,
-    /// The sky share over the camera's floor, smoothed (ADR-0081), and the value the last
-    /// encode fed the exposure pass (`None`: absent or off).
-    around: std::sync::Mutex<(crate::exposure::SkyAround, Option<f32>)>,
     /// A copy of the composite's image at the internal size, taken right after the composite
     /// pass ([`Frame::set_composite_capture`]); `None` unless a test or tool asked for it.
     composite_capture: Option<wgpu::Texture>,
@@ -114,6 +115,10 @@ pub struct Frame {
     mark_colors: [[f32; 3]; 2],
     /// [`Frame::with_threads`]: the start-up's pipeline threads and the bake's listers.
     threads: crate::ThreadPlan,
+    /// The far field's uniform and raster pass ([`Frame::set_far_field`]).
+    far: far_field::FarField,
+    /// The sun term's pass (ADR-0112, [`Frame::drain_sun_terms`]).
+    far_sun: far_sun::FarSun,
 }
 
 impl Frame {
@@ -159,19 +164,12 @@ impl Frame {
             threads,
             pipes: Pipelines::new(device, threads.pipelines),
             binds: BindCache::default(),
-            targets: Targets::new(
-                device,
-                width,
-                height,
-                LightingResolution::default().scale(),
-                None,
-            ),
+            targets: Targets::new(device, width, height, None),
             baked: BakeLink::new(device),
             state: FrameState::new(device),
-            up: UpscaleState::new(device, internal),
+            up: UpscaleState::new(internal),
             probe: ProbeChannel::new(),
             cur: 0,
-            resolution: LightingResolution::default(),
             output,
             device: device.clone(),
             queue: queue.clone(),
@@ -179,7 +177,6 @@ impl Frame {
             metering: Metering::default(),
             dt: 1.0 / 60.0,
             reset_exposure: std::sync::atomic::AtomicBool::new(true),
-            around: std::sync::Mutex::default(),
             composite_capture: None,
             entities: crate::entities::EntityMirror::new(
                 device,
@@ -192,6 +189,8 @@ impl Frame {
             restarts: 0,
             sky: SkyState::new(device),
             mark_colors: crate::entities::MARK_COLORS,
+            far: far_field::FarField::new(device),
+            far_sun: far_sun::FarSun::new(device),
         }
     }
 
@@ -212,27 +211,19 @@ impl Frame {
     }
 
     /// Makes the next frame's exposure pass that meters jump the adapted level to the meter
-    /// (a new frame starts so), and forgets the floor's smoothed sky share, so the next answer
-    /// is taken as is (the new place's, not a blend from the old one).
+    /// (a new frame starts so).
     pub fn reset_exposure(&mut self) {
         self.reset_exposure
             .store(true, std::sync::atomic::Ordering::Relaxed);
-        self.around
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .0
-            .reset();
     }
 
     /// Puts the frame's temporal state back as a new frame holds it, for tests that compare
     /// several settings rendered from one frame: the history whole (its validity, and the
-    /// light lists, light and bounce keys, light-change window and held dig boxes that
+    /// last light list, light and bounce keys, light-change window and held dig boxes that
     /// [`Frame::reset_history`] keeps), the frame index, and the exposure (the pass's state,
-    /// the exposure the next frame's passes use, its highlight state and the floor's smoothed
-    /// sky share, with [`Frame::reset_exposure`]'s jump). [`Frame::reset_history`] and
+    /// the exposure the next frame's passes use, with [`Frame::reset_exposure`]'s jump). [`Frame::reset_history`] and
     /// [`Frame::reset_exposure`] alone leave two renders from one frame differing by what
-    /// rendered before them: the upscaler's light-change test compares against the light
-    /// list `CHANGE_FRAMES` encodes back, and the exposure's jump lands at the end of the
+    /// rendered before them: the exposure's jump lands at the end of the
     /// next frame, whose passes use the exposure the frames before left. The lamp channel's
     /// probes are the caller's (a frame with the channel off restarts them).
     #[cfg(feature = "test-support")]
@@ -255,21 +246,7 @@ impl Frame {
     /// (two or three frames late), else the last one read; `None` until the first. Each
     /// encode's commands must be submitted before the next encode or this call.
     pub fn exposure_readout(&self) -> Option<ExposureReadout> {
-        self.exposure
-            .readout(&self.device)
-            .map(|r| ExposureReadout {
-                sky_floor: self.sky_floor(),
-                ..r
-            })
-    }
-
-    /// The sky share over the camera's floor the last encode fed the exposure pass, smoothed
-    /// (ADR-0081); `None` while absent, with the floor's term off, or in manual.
-    pub fn sky_floor(&self) -> Option<f32> {
-        self.around
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .1
+        self.exposure.readout(&self.device)
     }
 
     /// The size the hit pass and the lighting passes render at.
@@ -301,7 +278,7 @@ impl Frame {
         self.state.frame = self.state.frame.wrapping_add(1);
         let h = self.history();
         h.prev_views = h.last_views;
-        h.prev_offset = h.last_offset;
+        h.prev_still = h.last_still;
         h.valid = h.encoded;
         h.encoded = false;
         self.cur ^= 1;
@@ -463,13 +440,29 @@ impl Frame {
         self.state.look = look;
     }
 
-    /// Whether the field look walks split ([`FLAG_FIELD_SPLIT`], the default): the cube
-    /// walk's pipeline carries each ray to the first brick the field can hit in, and the field
-    /// walk goes on from there. Off, the field walk carries every ray from its origin. Either
-    /// gives the same hit records; the split walks only when the world's table holds a crisp
-    /// row ([`GpuWorld::crisp_rows`]), outside the cracks and steps views.
-    pub(crate) fn set_field_split(&mut self, on: bool) {
-        self.state.field_split = on;
+    /// Draws the far field the mirror holds ([`GpuWorld::set_far`]) when `on`, rasterised,
+    /// its levels starting at `switch_t`'s first three distances along a ray (voxels) and ending
+    /// at its fourth (ADR-0028, ADR-0095). The raster keeps its targets at the internal size.
+    pub fn set_far_field(&mut self, on: bool, switch_t: [f32; 4]) {
+        self.far.on = on;
+        self.far.switch_t = switch_t;
+        let size = [self.targets.width, self.targets.height];
+        self.far.fit(&self.device, size);
+        self.binds.clear();
+    }
+
+    /// What the last raster pass drew, with the fragments it shaded under the steps view (its
+    /// counting pipeline) read back at once.
+    pub fn far_raster_reading(&self) -> RasterDrawn {
+        let b = crate::readback::read_buffer(&self.device, &self.queue, &self.far.counter, 0, 4);
+        RasterDrawn {
+            fragments: u64::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]])),
+            ..*self
+                .far
+                .drawn
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        }
     }
 
     /// Sets the lighting knobs; a change of [`Lighting::bake_pool_bytes`] rebuilds an allocated
@@ -599,6 +592,7 @@ impl Frame {
     /// chain (once made), the store's pool (once allocated) and the entity mirror ([`crate::EntityMirror::bytes`]) occupy.
     pub fn frame_bytes(&self) -> u64 {
         self.targets.bytes()
+            + self.far.bytes()
             + self.entities.bytes()
             + crate::entities::MARK_BUFFER_BYTES
             + self.probe.volume.get().map_or(0, ProbeVolume::bytes)
@@ -628,24 +622,16 @@ impl Frame {
         self.up.requested = internal;
         let fsr = self.up.fsr.is_some();
         let [w, h] = if fsr { internal } else { output };
-        self.targets = Targets::new(device, w, h, self.resolution.scale(), fsr.then_some(output));
+        self.targets = Targets::new(device, w, h, fsr.then_some(output));
         if let Some(f) = self.up.fsr.as_mut() {
             f.resize(device, internal, output);
         }
         self.sync_bloom();
+        self.far.fit(device, [w, h]);
         if self.composite_capture.is_some() {
             self.composite_capture = Some(composite_capture_texture(device, [w, h]));
         }
         self.binds.clear();
         self.reset_history();
-    }
-
-    /// Runs the lighting passes at `resolution`; the lighting targets are replaced and the
-    /// history dropped when it changes.
-    pub(crate) fn set_resolution(&mut self, resolution: LightingResolution) {
-        if resolution != self.resolution {
-            self.resolution = resolution;
-            self.set_sizes(self.up.requested, self.output);
-        }
     }
 }

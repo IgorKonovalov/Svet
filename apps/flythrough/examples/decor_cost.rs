@@ -6,6 +6,7 @@
 //! cargo run -p flythrough --example decor_cost -- time [--runs N] [--scene mouth|surface|canyon]
 //! cargo run -p flythrough --example decor_cost -- orders
 //! cargo run -p flythrough --example decor_cost -- residency [--vined] [--workers N]
+//! cargo run -p flythrough --example decor_cost -- residency --scene canyon [--overgrown] [--workers N]
 //! cargo run -p flythrough --example decor_cost -- counts [--threads N]
 //! cargo run -p flythrough --example decor_cost -- bricks
 //! cargo run -p flythrough --example decor_cost -- split
@@ -22,14 +23,18 @@
 //! chunk by chunk, the median of the three: `plain` the inner source's chunk; `halo` the inner
 //! source's halo over the pass's inner box; `rules` the chunk decorated from a prebuilt halo by
 //! the same passes without the prefab table; `anchored` the same with the table (the rules,
-//! the anchor search and the stamp); `whole` the decorated chunk. It prints the mean and the
-//! median over the chunks per arm, each as a ratio to `plain`, then the engine's counts.
+//! the anchor search at every voxel, [`DecoratedSource::without_sites`], and the stamp);
+//! `sites` the same with the anchors sought from the rules' sites (Plan 0115 Phase 4b); `whole`
+//! the decorated chunk, with its sites. It prints the mean and the median over the chunks per
+//! arm, each as a ratio to `plain`, "anchors and stamp" of both searches (`anchored` and
+//! `sites` less `rules`) and their ratio, then the engine's counts of both.
 //!
 //! `residency` (under the perf lock) streams the hills' default residency (r_full 16, r_lod 24,
 //! h 1, the `outside` spawn), bare or with `--vined`, on `--workers` (4) workers until idle,
 //! and prints the time, the resident chunks and the bricks' census (`Full` bricks of the full
 //! chunks and of the LOD-only chunks' mips, and their payload bytes). Cap it from outside
-//! (`timeout`).
+//! (`timeout`). With `--scene canyon` it streams the ruins of seed 1 instead, bare or with
+//! `--overgrown` (moss, stain and tufts), around the `canyon` shot's eye.
 //!
 //! `orders` (no clock) runs `order_check` on 4 threads over the canyon's 64 chunks.
 //!
@@ -94,6 +99,12 @@ fn main() {
                 .map(String::as_str);
             time(flag("--runs").unwrap_or(1), scene)
         }
+        Some("residency") if args.windows(2).any(|w| w == ["--scene", "canyon"]) => {
+            canyon_residency(
+                args.iter().any(|a| a == "--overgrown"),
+                flag("--workers").unwrap_or(4),
+            )
+        }
         Some("residency") => residency(
             args.iter().any(|a| a == "--vined"),
             flag("--workers").unwrap_or(4),
@@ -114,7 +125,7 @@ fn main() {
         Some("cache") => cache(&args[1]),
         _ => {
             eprintln!(
-                "usage: decor_cost time [--runs N] [--scene S] | orders | counts [--threads N] | bricks | order FILE [--workers N] | cache FILE"
+                "usage: decor_cost time [--runs N] [--scene S] | residency [--vined] [--workers N] | residency --scene canyon [--overgrown] [--workers N] | orders | counts [--threads N] | bricks | order FILE [--workers N] | cache FILE"
             );
             std::process::exit(2);
         }
@@ -210,6 +221,8 @@ fn add(a: &mut PassCounts, b: &PassCounts) {
         x.anchor_tiles_uniform += y.anchor_tiles_uniform;
         x.anchor_tiles_skipped += y.anchor_tiles_skipped;
         x.anchor_tiles_searched += y.anchor_tiles_searched;
+        x.site_tests += y.site_tests;
+        x.sites += y.sites;
         x.anchor_calls += y.anchor_calls;
         x.anchors += y.anchors;
     }
@@ -222,7 +235,7 @@ fn print_counts(name: &str, n: usize, c: &PassCounts) {
             continue;
         }
         println!(
-            "  {name} pass {}: tiles uniform {} skipped {} decided {} ({:.1} %), decides {}, changed {}; anchor tiles uniform {} skipped {} searched {}, anchor calls {}, anchors {}",
+            "  {name} pass {}: tiles uniform {} skipped {} decided {} ({:.1} %), decides {}, changed {}; anchor tiles uniform {} skipped {} searched {}, site tests {}, sites {}, anchor calls {}, anchors {}",
             i + 1,
             p.tiles_uniform,
             p.tiles_skipped,
@@ -234,6 +247,8 @@ fn print_counts(name: &str, n: usize, c: &PassCounts) {
             p.anchor_tiles_uniform,
             p.anchor_tiles_skipped,
             p.anchor_tiles_searched,
+            p.site_tests,
+            p.sites,
             p.anchor_calls,
             p.anchors
         );
@@ -254,18 +269,20 @@ fn median(v: &mut [f64]) -> f64 {
     v[v.len() / 2]
 }
 
-const ARMS: [&str; 5] = ["plain", "halo", "rules", "anchored", "whole"];
+const ARMS: [&str; 6] = ["plain", "halo", "rules", "anchored", "sites", "whole"];
 
-/// The five arms over `coords`, three times interleaved per chunk; per arm the mean and the
-/// median over chunks of each chunk's median of three. Returns the engine's counts too.
-fn time_scene<S: WorldSource, R: Decoration, R2: Decoration>(
+/// The six arms over `coords`, three times interleaved per chunk; per arm the mean and the
+/// median over chunks of each chunk's median of three. `full` seeks its anchors from its
+/// rules' sites; `anchored` is `full` without them. Prints the engine's counts too.
+fn time_scene<S: WorldSource + Clone, R: Decoration + Clone, R2: Decoration + Clone>(
     name: &str,
     full: &DecoratedSource<S, R, R2>,
     rules: &DecoratedSource<S, R, R2>,
     coords: &[ChunkCoord],
 ) {
-    let mut per = vec![[[0f64; 3]; 5]; coords.len()];
-    let mut counts = PassCounts::default();
+    let every = full.clone().without_sites();
+    let mut per = vec![[[0f64; 3]; 6]; coords.len()];
+    let (mut counts, mut every_counts) = (PassCounts::default(), PassCounts::default());
     #[allow(
         clippy::needless_range_loop,
         reason = "the repetition indexes each chunk's arm, interleaved chunk by chunk"
@@ -287,15 +304,20 @@ fn time_scene<S: WorldSource, R: Decoration, R2: Decoration>(
             per[i][2][rep] = ms(t);
             let mut out = Chunk::default();
             let t = now();
-            let k = full.chunk_from_halo(c, &h, &mut out);
+            let k = every.chunk_from_halo(c, &h, &mut out);
             per[i][3][rep] = ms(t);
+            let mut out = Chunk::default();
+            let t = now();
+            let ks = full.chunk_from_halo(c, &h, &mut out);
+            per[i][4][rep] = ms(t);
             if rep == 0 {
-                add(&mut counts, &k);
+                add(&mut every_counts, &k);
+                add(&mut counts, &ks);
             }
             let mut out = Chunk::default();
             let t = now();
             full.chunk(c, &mut out);
-            per[i][4][rep] = ms(t);
+            per[i][5][rep] = ms(t);
         }
     }
     let arm = |a: usize| -> (f64, f64) {
@@ -323,14 +345,24 @@ fn time_scene<S: WorldSource, R: Decoration, R2: Decoration>(
             med / plain.1
         );
     }
-    let ((rm, _), (am, _)) = (arm(2), arm(3));
+    let ((rm, rmed), (am, amed), (sm, smed)) = (arm(2), arm(3), arm(4));
     let rule_calls: u64 = counts.passes.iter().map(|p| p.decides).sum();
     println!(
-        "  derived: anchors and stamp {:.3} ms a chunk (anchored less rules); decides per chunk {:.0}",
+        "  derived: anchors and stamp {:.3} ms a chunk at every voxel (anchored less rules), {:.3} ms from the sites (sites less rules), {:.3}x; medians {:.3} and {:.3} ms, {:.3}x; decides per chunk {:.0}",
         am - rm,
+        sm - rm,
+        (sm - rm) / (am - rm),
+        amed - rmed,
+        smed - rmed,
+        (smed - rmed) / (amed - rmed),
         rule_calls as f64 / coords.len() as f64
     );
-    print_counts(name, coords.len(), &counts);
+    print_counts(
+        &format!("{name} (every voxel)"),
+        coords.len(),
+        &every_counts,
+    );
+    print_counts(&format!("{name} (sites)"), coords.len(), &counts);
 }
 
 fn time(runs: usize, scene: Option<&str>) {
@@ -836,13 +868,46 @@ fn residency(vined_on: bool, workers: usize) {
     }
 }
 
+fn canyon_residency(overgrown_on: bool, workers: usize) {
+    let src = RuinsSource::standalone(SEED);
+    let shot = src
+        .shot("canyon")
+        .expect("seed 1 has a lake near the origin");
+    let spawn = VoxelCoord(shot.eye);
+    let table = ruins::materials();
+    if overgrown_on {
+        stream_from(overgrown(src), &table, spawn, workers, "overgrown canyon");
+    } else {
+        stream_from(src, &table, spawn, workers, "bare canyon");
+    }
+}
+
 fn stream_to_idle<S: WorldSource + Send + Sync + 'static>(
     source: S,
     hills: &OutdoorSource,
     workers: usize,
     label: &str,
 ) {
-    let (_, mut res) = World::new(&outdoor_materials()).into_writer();
+    let spawn = hills.spawn(Spawn::Outside).0;
+    stream_from(
+        source,
+        &outdoor_materials(),
+        spawn,
+        workers,
+        &format!("{label} hills"),
+    );
+}
+
+/// Streams `source`'s default residency around `spawn` on `workers` workers until idle and
+/// prints the time, the resident chunks and the bricks' census.
+fn stream_from<S: WorldSource + Send + Sync + 'static>(
+    source: S,
+    table: &svet_world::MaterialTable,
+    spawn: VoxelCoord,
+    workers: usize,
+    label: &str,
+) {
+    let (_, mut res) = World::new(table).into_writer();
     let world = std::sync::Arc::clone(res.world());
     let mut streamer = Streamer::new(
         Arc::new(source),
@@ -852,7 +917,6 @@ fn stream_to_idle<S: WorldSource + Send + Sync + 'static>(
             persist: PersistConfig::default(),
         },
     );
-    let spawn = hills.spawn(Spawn::Outside).0;
     let t = now();
     streamer.update(&[spawn]);
     streamer.wait_idle(&mut res);
@@ -861,7 +925,7 @@ fn stream_to_idle<S: WorldSource + Send + Sync + 'static>(
     let census = world.brick_census();
     let full = |b: &svet_world::layout::BrickCensus| b.full_by_materials.iter().sum::<u64>();
     println!(
-        "{} hills residency, {workers} workers, spawn {:?}: idle in {secs:.1} s, {} full + {} LOD resident, {} generated; Full bricks {} (full chunks) + {} (mips), payload {} + {} B",
+        "{} residency, {workers} workers, spawn {:?}: idle in {secs:.1} s, {} full + {} LOD resident, {} generated; Full bricks {} (full chunks) + {} (mips), payload {} + {} B",
         label,
         spawn.0,
         st.resident_full,

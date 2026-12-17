@@ -2,6 +2,9 @@
 //! one-pixel target, on closure worlds with axis-aligned rays from voxel centres so that
 //! every `t` of the walk is exact.
 
+mod support;
+
+use support::device;
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
     Camera, Frame, GpuWorld, LightSettings,
@@ -10,10 +13,6 @@ use svet_render::{
     wgpu,
 };
 use svet_world::*;
-
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    svet_render::test_support::any_device(16 << 20, wgpu::Features::empty())
-}
 
 const ROCK: MaterialId = 1;
 
@@ -70,7 +69,6 @@ fn pixel(
     gpu.sync(world, &mut enc).expect("sync");
     queue.submit([enc.finish()]);
     let mut frame = Frame::new(device, queue, 1, 1);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     // The identity tone map: the expected values below are `pow(clamp(c), 1 / 2.2)`.
     frame.set_lighting(Lighting {
         tone_map: ToneMap::Identity,
@@ -362,7 +360,6 @@ fn the_mask_path_equals_the_lookup_path() {
         return;
     };
     let mut frame = Frame::new(&device, &queue, 1, 1);
-    frame.set_resolution(svet_render::settings::LightingResolution::Full);
     frame.set_look(LookSettings {
         normal_mode: svet_render::settings::NormalMode::Gradient27,
         ..LookSettings::default()

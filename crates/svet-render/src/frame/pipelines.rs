@@ -56,19 +56,18 @@ pub(super) const P_TEMPORAL: usize = 0;
 pub(super) const P_TEMPORAL_COUNTING: usize = 1;
 pub(super) const P_LIGHT: usize = 2;
 pub(super) const P_GRADIENT: usize = 3;
-pub(super) const P_DOWNSAMPLE: usize = 4;
-pub(super) const P_VARIANCE: usize = 5;
-pub(super) const P_ATROUS: usize = 6;
-pub(super) const P_COMPOSITE: usize = 7;
-pub(super) const P_GATHER: usize = 8;
-pub(super) const P_PROBE_TRACE: usize = 9;
-pub(super) const P_PROBE_BLEND: usize = 10;
-pub(super) const P_LIGHT_BARE: usize = 11;
-pub(super) const P_LIGHT_STEPS: usize = 12;
-pub(super) const P_LIGHT_ARMS: usize = 13;
-pub(super) const P_LIGHT_BARE_ARMS: usize = 14;
-pub(super) const P_SKY_AERIAL: usize = 15;
-pub(super) const P_SKY_AERIAL_BRUTE: usize = 16;
+pub(super) const P_VARIANCE: usize = 4;
+pub(super) const P_ATROUS: usize = 5;
+pub(super) const P_COMPOSITE: usize = 6;
+pub(super) const P_GATHER: usize = 7;
+pub(super) const P_PROBE_TRACE: usize = 8;
+pub(super) const P_PROBE_BLEND: usize = 9;
+pub(super) const P_LIGHT_BARE: usize = 10;
+pub(super) const P_LIGHT_STEPS: usize = 11;
+pub(super) const P_LIGHT_ARMS: usize = 12;
+pub(super) const P_LIGHT_BARE_ARMS: usize = 13;
+pub(super) const P_SKY_AERIAL: usize = 14;
+pub(super) const P_SKY_AERIAL_BRUTE: usize = 15;
 
 /// The aerial-perspective passes' modules (`sky_aerial.wgsl`).
 const SKY_AERIAL: &[&str] = &[COMMON_WGSL, SKY_ATMOSPHERE_WGSL, SKY_WGSL, SKY_AERIAL_WGSL];
@@ -99,13 +98,14 @@ const LIGHT_MODULES: &[&str] = &[
     SKY_ATMOSPHERE_WGSL,
     SKY_WGSL,
     SKY_LIGHT_WGSL,
+    SUN_TERM_WGSL,
     KEY_HORIZON_WGSL,
     SHADE_WGSL,
 ];
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// ([`composite_hdr_source`]), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 17] = [
+pub(crate) const PASSES: [PassSpec; 16] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -118,7 +118,9 @@ pub(crate) const PASSES: [PassSpec; 17] = [
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
             PAIR_WGSL,
+            SUN_TERM_WGSL,
             KEY_HORIZON_WGSL,
+            STORE_READ_WGSL,
             TEMPORAL_WGSL,
         ],
         entry: "temporal",
@@ -166,7 +168,9 @@ pub(crate) const PASSES: [PassSpec; 17] = [
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
             PAIR_WGSL,
+            SUN_TERM_WGSL,
             KEY_HORIZON_WGSL,
+            STORE_READ_WGSL,
             TEMPORAL_WGSL,
         ],
         entry: "temporal",
@@ -212,34 +216,6 @@ pub(crate) const PASSES: [PassSpec; 17] = [
         entry: "gradient",
         constants: &[("ENTITY_SHADOWS", 1.0)],
         groups: &[W, E, E, Group::Own(&[Io::Float, Io::Uint, Io::Float, F16])],
-        arms: false,
-        lazy: false,
-    },
-    PassSpec {
-        label: "downsample",
-        modules: &[
-            COMMON_WGSL,
-            MIRROR_WGSL,
-            WALK_WGSL,
-            HITREC_WGSL,
-            SKY_ATMOSPHERE_WGSL,
-            SKY_WGSL,
-            crate::color::COLOR_WGSL,
-            COMPOSITE_WGSL,
-        ],
-        entry: "downsample",
-        constants: &[],
-        groups: &[
-            W,
-            E,
-            E,
-            Group::Own(&[
-                Io::Float,
-                Io::Uint,
-                Io::Store(wgpu::TextureFormat::Rgba32Float),
-                Io::Store(wgpu::TextureFormat::Rgba16Uint),
-            ]),
-        ],
         arms: false,
         lazy: false,
     },
@@ -448,6 +424,9 @@ pub(super) struct Pipelines {
     /// Each pipeline a start-up build created, by label, with its wall time in ms, in the
     /// order of the build's jobs.
     times: std::sync::Mutex<Vec<(&'static str, f64)>>,
+    /// The modules [`Frame::reload_shaders`] last swapped in, each differing from its built-in
+    /// text; a pass built later joins them ([`pipeline_over`]).
+    overrides: ModuleOverrides,
 }
 
 /// The most threads a start-up build takes.
@@ -456,18 +435,20 @@ pub(super) const MAX_BUILD_THREADS: usize = 8;
 /// One pipeline of a start-up build.
 #[derive(Clone, Copy)]
 enum Job {
-    /// The hit pass's pipeline, with `ENTITIES` true or false.
-    Hit(HitPipe, bool),
+    /// The hit pass's pipeline, with `ENTITIES` and `FAR_WALK` true or false.
+    Hit(bool, bool),
     /// Pass `p` of [`PASSES`].
     Pass(usize),
+    /// The composite's FSR 2 variant ([`composite_hdr_pass`]).
+    CompositeHdr,
 }
 
 impl Job {
     fn label(self) -> &'static str {
         match self {
-            Self::Hit(which, false) => which.label(),
-            Self::Hit(which, true) => which.entity_label(),
+            Self::Hit(entities, walk) => Marcher::label((entities, walk)),
             Self::Pass(p) => PASSES[p].label,
+            Self::CompositeHdr => "composite hdr",
         }
     }
 }
@@ -478,7 +459,7 @@ impl Pipelines {
     pub(super) fn new(device: &wgpu::Device, threads: usize) -> Self {
         let threads = threads.clamp(1, MAX_BUILD_THREADS);
         let world_layout = world_layout(device);
-        let hit_layouts = Marcher::layouts(device);
+        let hit_layout = Marcher::layout(device);
         let layouts = PASSES.each_ref().map(|spec| {
             spec.groups.iter().find_map(|g| match *g {
                 Group::Own(io) => Some(io_layout(device, spec.label, io)),
@@ -489,10 +470,9 @@ impl Pipelines {
         let probe_layout = probe_layout(device);
         let built: [OnceLock<wgpu::ComputePipeline>; PASSES.len()] =
             std::array::from_fn(|_| OnceLock::new());
-        let bare: [OnceLock<wgpu::ComputePipeline>; 3] = std::array::from_fn(|_| OnceLock::new());
-        let jobs: Vec<Job> = HitPipe::ALL
+        let bare: [OnceLock<wgpu::ComputePipeline>; 2] = Default::default();
+        let jobs: Vec<Job> = [Job::Hit(false, false), Job::Hit(false, true)]
             .into_iter()
-            .map(|which| Job::Hit(which, false))
             .chain(
                 (0..PASSES.len())
                     .filter(|&p| !PASSES[p].lazy)
@@ -500,56 +480,70 @@ impl Pipelines {
             )
             .collect();
         let ms = run_jobs(threads, jobs.len(), |j| match jobs[j] {
-            Job::Hit(which, entities) => {
-                let [out, resume] = &hit_layouts;
-                let pipe =
-                    Marcher::build_one(device, &world_layout, [out, resume], which, entities);
-                let _ = bare[which as usize].set(pipe);
+            Job::Hit(entities, walk) => {
+                let pipe = Marcher::build_one(
+                    device,
+                    &world_layout,
+                    &hit_layout,
+                    (entities, walk),
+                    &NO_OVERRIDES,
+                );
+                let _ = bare[usize::from(walk)].set(pipe);
             }
             Job::Pass(p) => {
-                built[p]
-                    .get_or_init(|| build_pass(device, p, &world_layout, &probe_layout, &layouts));
+                built[p].get_or_init(|| {
+                    let groups = pass_groups(p, &world_layout, &probe_layout, &layouts);
+                    build_pass(device, p, &groups, &NO_OVERRIDES)
+                });
             }
+            Job::CompositeHdr => {}
         });
-        let bare = bare.map(|b| b.into_inner().expect("every hit job ran"));
+        let bare = bare.map(|b| b.into_inner().expect("the hit jobs ran"));
         Self {
             world_layout,
-            hit: Marcher::from_parts(hit_layouts, bare),
+            hit: Marcher::from_parts(hit_layout, bare),
             probe_layout,
             layouts,
             built,
             threads,
             times: std::sync::Mutex::new(labeled(&jobs, &ms)),
+            overrides: ModuleOverrides::new(),
         }
     }
 
-    /// Builds the hit pass's `ENTITIES`-true set and both light pipelines (`P_LIGHT` and
+    /// Builds the hit pass's `ENTITIES`-true pair and both light pipelines (`P_LIGHT` and
     /// `P_LIGHT_BARE`) unless they are built, on [`Pipelines::threads`] threads, so no later
     /// frame, with entities or without, builds a pipeline outside the steps view and the
     /// store counters.
     pub(super) fn prepare_entities(&self, device: &wgpu::Device) {
-        let set: [OnceLock<wgpu::ComputePipeline>; 3] = std::array::from_fn(|_| OnceLock::new());
+        let set: [OnceLock<wgpu::ComputePipeline>; 2] = Default::default();
         let hits = if self.hit.entities_built() {
             Vec::new()
         } else {
-            HitPipe::ALL.map(|which| Job::Hit(which, true)).to_vec()
+            vec![Job::Hit(true, false), Job::Hit(true, true)]
         };
         let jobs: Vec<Job> = hits
             .into_iter()
             .chain(self.unbuilt([P_LIGHT, P_LIGHT_BARE]))
             .collect();
         let ms = run_jobs(self.threads, jobs.len(), |j| match jobs[j] {
-            Job::Hit(which, entities) => {
-                let layouts = [&self.hit.out_layout, &self.hit.resume_layout];
-                let pipe = Marcher::build_one(device, &self.world_layout, layouts, which, entities);
-                let _ = set[which as usize].set(pipe);
+            Job::Hit(entities, walk) => {
+                let pipe = Marcher::build_one(
+                    device,
+                    &self.world_layout,
+                    &self.hit.out_layout,
+                    (entities, walk),
+                    &self.overrides,
+                );
+                let _ = set[usize::from(walk)].set(pipe);
             }
             Job::Pass(p) => {
                 self.pipeline(device, p);
             }
+            Job::CompositeHdr => {}
         });
-        if let [Some(a), Some(b), Some(c)] = set.map(OnceLock::into_inner) {
-            self.hit.set_entities([a, b, c]);
+        if let [Some(bare), Some(walk)] = set.map(OnceLock::into_inner) {
+            self.hit.set_entities([bare, walk]);
         }
         self.note(&jobs, &ms);
     }
@@ -600,16 +594,160 @@ impl Pipelines {
     /// Pass `p`'s pipeline, built on its first use.
     pub(super) fn pipeline(&self, device: &wgpu::Device, p: usize) -> &wgpu::ComputePipeline {
         self.built[p].get_or_init(|| {
-            build_pass(
-                device,
-                p,
-                &self.world_layout,
-                &self.probe_layout,
-                &self.layouts,
-            )
+            let groups = pass_groups(p, &self.world_layout, &self.probe_layout, &self.layouts);
+            build_pass(device, p, &groups, &self.overrides)
         })
     }
+
+    /// The modules [`Frame::reload_shaders`] last swapped in.
+    pub(super) fn overrides(&self) -> &ModuleOverrides {
+        &self.overrides
+    }
+
+    /// Builds again, under `overrides`, every built pipeline that joins a module of `changed`:
+    /// the passes of [`PASSES`] (a lazy pass not yet built stays lazy), the hit pass's pipelines
+    /// and, given its layout `hdr`, the composite's FSR 2 variant. Each is created inside a
+    /// validation error scope on [`Pipelines::threads`] threads; the first error, by job
+    /// order, is returned and nothing is kept. Nothing in `self` changes either way
+    /// ([`Pipelines::swap`] takes the result).
+    pub(super) fn rebuild(
+        &self,
+        device: &wgpu::Device,
+        changed: &[&'static str],
+        overrides: &ModuleOverrides,
+        hdr: Option<&wgpu::BindGroupLayout>,
+    ) -> Result<Rebuilt, ShaderError> {
+        let joins = |modules: &[&str]| {
+            modules
+                .iter()
+                .any(|m| module_name(m).is_some_and(|n| changed.contains(&n)))
+        };
+        let mut jobs: Vec<Job> = Vec::new();
+        if joins(HIT_MODULES) {
+            jobs.extend([Job::Hit(false, false), Job::Hit(false, true)]);
+            if self.hit.entities_built() {
+                jobs.extend([Job::Hit(true, false), Job::Hit(true, true)]);
+            }
+        }
+        jobs.extend(
+            (0..PASSES.len())
+                .filter(|&p| joins(PASSES[p].modules) && self.built[p].get().is_some())
+                .map(Job::Pass),
+        );
+        if hdr.is_some() && joins(PASSES[P_COMPOSITE].modules) {
+            jobs.push(Job::CompositeHdr);
+        }
+        let out: Vec<OnceLock<Result<wgpu::ComputePipeline, String>>> =
+            jobs.iter().map(|_| OnceLock::new()).collect();
+        run_jobs(self.threads, jobs.len(), |j| {
+            let pipe = match jobs[j] {
+                Job::Hit(entities, walk) => Marcher::try_build_one(
+                    device,
+                    &self.world_layout,
+                    &self.hit.out_layout,
+                    (entities, walk),
+                    overrides,
+                ),
+                Job::Pass(p) => {
+                    let groups =
+                        pass_groups(p, &self.world_layout, &self.probe_layout, &self.layouts);
+                    try_build_pass(device, p, &groups, overrides)
+                }
+                Job::CompositeHdr => try_composite_hdr(
+                    device,
+                    &self.world_layout,
+                    hdr.expect("a CompositeHdr job has its layout"),
+                    overrides,
+                ),
+            };
+            let _ = out[j].set(pipe);
+        });
+        let mut rebuilt = Rebuilt {
+            jobs: jobs.clone(),
+            pipes: Vec::with_capacity(jobs.len()),
+        };
+        for r in out {
+            match r.into_inner().expect("every rebuild job ran") {
+                Ok(p) => rebuilt.pipes.push(p),
+                Err(message) => {
+                    return Err(ShaderError {
+                        modules: changed.iter().map(|n| (*n).to_string()).collect(),
+                        message,
+                    });
+                }
+            }
+        }
+        Ok(rebuilt)
+    }
+
+    /// Takes `rebuilt`'s pipelines in place of the ones they rebuilt, `overrides` as the
+    /// modules later builds join, and returns the composite's FSR 2 variant if it was rebuilt.
+    /// A lazy pass not yet built, and the hit pass's counting variant, build on their next
+    /// use under `overrides`.
+    pub(super) fn swap(
+        &mut self,
+        rebuilt: Rebuilt,
+        overrides: ModuleOverrides,
+    ) -> Option<wgpu::ComputePipeline> {
+        let mut hit: [[Option<wgpu::ComputePipeline>; 2]; 2] = Default::default();
+        let mut hdr = None;
+        for (job, pipe) in rebuilt.jobs.into_iter().zip(rebuilt.pipes) {
+            match job {
+                Job::Hit(entities, walk) => {
+                    hit[usize::from(entities)][usize::from(walk)] = Some(pipe);
+                }
+                Job::Pass(p) => self.built[p] = OnceLock::from(pipe),
+                Job::CompositeHdr => hdr = Some(pipe),
+            }
+        }
+        let [bare, entities] = hit.map(|[b, w]| b.zip(w).map(|(b, w)| [b, w]));
+        self.hit.swap(bare, entities, &overrides);
+        self.overrides = overrides;
+        hdr
+    }
 }
+
+/// The pipelines [`Pipelines::rebuild`] built, one per job.
+pub(super) struct Rebuilt {
+    jobs: Vec<Job>,
+    pipes: Vec<wgpu::ComputePipeline>,
+}
+
+impl Rebuilt {
+    /// Each rebuilt pipeline's label, in job order.
+    pub(super) fn labels(&self) -> Vec<&'static str> {
+        self.jobs.iter().map(|j| j.label()).collect()
+    }
+}
+
+/// What [`Frame::reload_shaders`] swapped in: each rebuilt pipeline's label, in build order,
+/// and the reload's wall time in ms (the stall of the frame it ran in).
+#[derive(Debug, Clone)]
+pub struct Reloaded {
+    /// The rebuilt pipelines' labels; empty when no module's text changed.
+    pub passes: Vec<&'static str>,
+    /// The reload's wall time in ms.
+    pub ms: f64,
+}
+
+/// A reload that did not compile: the modules whose text changed, and wgpu's message for the
+/// first pipeline that failed, led by `file:line: ` where naga names a line
+/// (`locate_message`). The frame keeps drawing with its old pipelines.
+#[derive(Debug, Clone)]
+pub struct ShaderError {
+    /// The file names of the modules whose text changed.
+    pub modules: Vec<String>,
+    /// wgpu's message, located in its module.
+    pub message: String,
+}
+
+impl std::fmt::Display for ShaderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ShaderError {}
 
 /// Each job's label beside its time.
 fn labeled(jobs: &[Job], ms: &[f64]) -> Vec<(&'static str, f64)> {
@@ -637,16 +775,14 @@ fn pass_layout(
         .expect("PASSES gives every pass whose layout is read a group of its own")
 }
 
-/// Pass `p`'s pipeline over the world's, the probe volume's and the passes' layouts.
-fn build_pass(
-    device: &wgpu::Device,
+/// Pass `p`'s bind group layouts over the world's, the probe volume's and the passes'.
+fn pass_groups<'a>(
     p: usize,
-    world_layout: &wgpu::BindGroupLayout,
-    probe_layout: &wgpu::BindGroupLayout,
-    layouts: &[Option<wgpu::BindGroupLayout>; PASSES.len()],
-) -> wgpu::ComputePipeline {
-    let spec = &PASSES[p];
-    let groups: Vec<Option<&wgpu::BindGroupLayout>> = spec
+    world_layout: &'a wgpu::BindGroupLayout,
+    probe_layout: &'a wgpu::BindGroupLayout,
+    layouts: &'a [Option<wgpu::BindGroupLayout>; PASSES.len()],
+) -> Vec<Option<&'a wgpu::BindGroupLayout>> {
+    PASSES[p]
         .groups
         .iter()
         .map(|g| match g {
@@ -655,15 +791,94 @@ fn build_pass(
             Group::Own(_) | Group::OwnAt(_) | Group::SharedWith(_) => Some(pass_layout(layouts, p)),
             Group::Probes => Some(probe_layout),
         })
-        .collect();
-    compute_pipeline_with(
+        .collect()
+}
+
+/// Pass `p`'s pipeline over `groups` ([`pass_groups`]) under `overrides` ([`pipeline_over`]).
+fn build_pass(
+    device: &wgpu::Device,
+    p: usize,
+    groups: &[Option<&wgpu::BindGroupLayout>],
+    overrides: &ModuleOverrides,
+) -> wgpu::ComputePipeline {
+    let spec = &PASSES[p];
+    pipeline_over(
         device,
         spec.label,
-        spec.source(),
-        &groups,
+        (spec.modules, spec.arms),
+        overrides,
+        groups,
         spec.entry,
         spec.constants,
     )
+}
+
+/// [`build_pass`] inside an error scope ([`checked_pipeline`]).
+fn try_build_pass(
+    device: &wgpu::Device,
+    p: usize,
+    groups: &[Option<&wgpu::BindGroupLayout>],
+    overrides: &ModuleOverrides,
+) -> Result<wgpu::ComputePipeline, String> {
+    let spec = &PASSES[p];
+    checked_pipeline(
+        device,
+        spec.label,
+        &compose_over(spec.modules, spec.arms, overrides),
+        groups,
+        spec.entry,
+        spec.constants,
+    )
+}
+
+/// The pipeline over `modules` (with the walk's arms or not) as [`compute_pipeline_with`]
+/// builds it. When `overrides` holds one of the modules the source joins it, built inside an
+/// error scope ([`checked_pipeline`]); if that does not compile, the built-in source is built
+/// instead, so a pass first used after a reload never meets the uncaptured-error handler.
+pub(super) fn pipeline_over(
+    device: &wgpu::Device,
+    label: &str,
+    (modules, arms): (&[&str], bool),
+    overrides: &ModuleOverrides,
+    layouts: &[Option<&wgpu::BindGroupLayout>],
+    entry: &str,
+    constants: &[(&str, f64)],
+) -> wgpu::ComputePipeline {
+    if touches(modules, overrides) {
+        let composed = compose_over(modules, arms, overrides);
+        if let Ok(pipe) = checked_pipeline(device, label, &composed, layouts, entry, constants) {
+            return pipe;
+        }
+    }
+    let source = compose_over(modules, arms, &NO_OVERRIDES).source;
+    compute_pipeline_with(device, label, source, layouts, entry, constants)
+}
+
+/// [`compute_pipeline_with`] over `composed` inside a validation error scope, which is
+/// thread-local: wgpu's message, located in its module ([`locate_message`]), on an error.
+/// Native wgpu reports a module's or a pipeline's validation error as the call returns, so
+/// the scope's future is ready when it is popped.
+pub(super) fn checked_pipeline(
+    device: &wgpu::Device,
+    label: &str,
+    composed: &Composed,
+    layouts: &[Option<&wgpu::BindGroupLayout>],
+    entry: &str,
+    constants: &[(&str, f64)],
+) -> Result<wgpu::ComputePipeline, String> {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let pipe = compute_pipeline_with(
+        device,
+        label,
+        composed.source.clone(),
+        layouts,
+        entry,
+        constants,
+    );
+    match pollster::block_on(scope.pop()) {
+        None => Ok(pipe),
+        Some(e) => Err(locate_message(composed, label, &e.to_string())),
+    }
 }
 
 /// Runs `job(i)` once for every `i` in `0..count`: in index order on the calling thread when
@@ -717,6 +932,52 @@ fn ms_since(t: std::time::Instant) -> f64 {
 }
 
 impl Frame {
+    /// Rebuilds, from `modules` (each module's text by its file name, [`SHADER_MODULES`]),
+    /// every built pipeline of the frame that joins a module whose text differs from the one
+    /// in force: the hit pass, the passes of the frame's table and the composite's FSR 2
+    /// variant. A name the table does not list is ignored, and a module absent from `modules`
+    /// takes its built-in text. Each pipeline is created inside a validation error scope: on a
+    /// clean build every rebuilt pipeline is swapped in, on an error none is and the frame
+    /// draws on with its old pipelines. A layout or binding stays Rust's: a module that
+    /// declares a binding its pass's layout lacks is an error. The bake's, FSR 2's, the
+    /// sky's LUT passes', the field's, the exposure's, the far sun term's and the far field
+    /// raster's pipelines are not rebuilt. The frame
+    /// stalls for the build.
+    pub fn reload_shaders(&mut self, modules: &ModuleOverrides) -> Result<Reloaded, ShaderError> {
+        let start = stopwatch();
+        let next: ModuleOverrides = SHADER_MODULES
+            .iter()
+            .filter_map(|(name, text)| {
+                let m = modules.get(*name).filter(|m| m.as_str() != *text)?;
+                Some(((*name).to_string(), m.clone()))
+            })
+            .collect();
+        let now = self.pipes.overrides();
+        let changed: Vec<&'static str> = SHADER_MODULES
+            .iter()
+            .map(|(name, _)| *name)
+            .filter(|name| now.get(*name) != next.get(*name))
+            .collect();
+        if changed.is_empty() {
+            return Ok(Reloaded {
+                passes: Vec::new(),
+                ms: ms_since(start),
+            });
+        }
+        let hdr = self.up.composite_hdr.as_ref().map(|(layout, _)| layout);
+        let rebuilt = self.pipes.rebuild(&self.device, &changed, &next, hdr)?;
+        let passes = rebuilt.labels();
+        if let Some(pipe) = self.pipes.swap(rebuilt, next)
+            && let Some((_, old)) = self.up.composite_hdr.as_mut()
+        {
+            *old = pipe;
+        }
+        Ok(Reloaded {
+            passes,
+            ms: ms_since(start),
+        })
+    }
+
     /// Group 0 of the frame's shaders over `world`.
     pub(super) fn world_bind(&self, world: &GpuWorld) -> wgpu::BindGroup {
         let device = &self.device;
@@ -724,7 +985,7 @@ impl Frame {
             device,
             &self.pipes.world_layout,
             &[
-                0, 1, 7, 8, 9, 2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+                0, 1, 7, 8, 9, 2, 3, 4, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24,
             ],
             &[
                 Res::Buf(&self.state.params),
@@ -745,6 +1006,11 @@ impl Frame {
                 Res::Tex(self.sky.bound()[0]),
                 Res::Tex(self.sky.bound()[1]),
                 Res::Tex(world.column_map()),
+                Res::Buf(&self.far.uniform),
+                Res::Tex(world.level_columns()),
+                Res::Tex(world.sun_store()[1]),
+                Res::Tex(world.sun_store()[0]),
+                Res::Tex(world.sun_store()[2]),
             ],
         )
     }
@@ -753,8 +1019,9 @@ impl Frame {
 /// The world's group 0, as `common.wgsl` declares it: the frame's parameters (0), the mirror's
 /// pools, records, table and materials, the light samples and the emission scales, the blue
 /// noise (12), the exposure state (13), the list of lights (14), the entity mirror (15), and the
-/// sky's uniform (16) and LUTs (17, 18) as `sky.wgsl` declares them, and the mirror's column map
-/// (19).
+/// sky's uniform (16) and LUTs (17, 18) as `sky.wgsl` declares them, the mirror's column map
+/// (19), the far field's uniform (20), the clip levels' column tiles (21) and the prefiltered
+/// store's levels (22), near map (23) and mips over level 3 (24), as `common.wgsl` declares them.
 fn world_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     let storage = |binding| wgpu::BindGroupLayoutEntry {
         binding,
@@ -793,6 +1060,28 @@ fn world_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             sampled_texture(17, FLOAT),
             sampled_texture(18, FLOAT),
             sampled_texture(19, wgpu::TextureSampleType::Sint),
+            sampled_texture(23, wgpu::TextureSampleType::Uint),
+            sampled_texture(24, wgpu::TextureSampleType::Uint),
+            wgpu::BindGroupLayoutEntry {
+                binding: 22,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Uint,
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 21,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Sint,
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                },
+                count: None,
+            },
             wgpu::BindGroupLayoutEntry {
                 binding: 16,
                 visibility: wgpu::ShaderStages::COMPUTE,
@@ -805,6 +1094,16 @@ fn world_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 13,
+                visibility: wgpu::ShaderStages::COMPUTE,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 20,
                 visibility: wgpu::ShaderStages::COMPUTE,
                 ty: wgpu::BindingType::Buffer {
                     ty: wgpu::BufferBindingType::Uniform,

@@ -87,11 +87,39 @@ fn a_planted_desync_shrinks_to_its_input_and_tick() {
     assert_eq!(again, s.failure);
 }
 
-/// Seeds 4 to 203 of 512 ticks each.
-#[test]
-#[ignore = "soak"]
-fn two_hundred_net_seeds_of_512_ticks_pass() {
-    for seed in 4..204 {
+/// Seeds 4 to 203 of 512 ticks each, in four shards of 50 so each stays under the soak's kill:
+/// about 18 s a seed alone on the dev reference, 3577 s for the 200 on one thread
+/// (2026-12-16), so about 900 s a shard. The shard is in the test's name.
+fn net_shard(first: u64) {
+    for seed in first..first + 50 {
         pass(seed, 512);
     }
+}
+
+/// Seeds 4 to 53 of [`net_shard`].
+#[test]
+#[ignore = "soak"]
+fn net_seeds_4_to_53_of_512_ticks_pass() {
+    net_shard(4);
+}
+
+/// Seeds 54 to 103 of [`net_shard`].
+#[test]
+#[ignore = "soak"]
+fn net_seeds_54_to_103_of_512_ticks_pass() {
+    net_shard(54);
+}
+
+/// Seeds 104 to 153 of [`net_shard`].
+#[test]
+#[ignore = "soak"]
+fn net_seeds_104_to_153_of_512_ticks_pass() {
+    net_shard(104);
+}
+
+/// Seeds 154 to 203 of [`net_shard`].
+#[test]
+#[ignore = "soak"]
+fn net_seeds_154_to_203_of_512_ticks_pass() {
+    net_shard(154);
 }

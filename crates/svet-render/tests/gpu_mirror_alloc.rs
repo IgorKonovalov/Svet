@@ -13,13 +13,11 @@ use std::sync::Arc;
 use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, internals::ShardLayout, wgpu};
 use svet_render::{
     internals::BIN_COUNT, internals::BINS, internals::BITS_WORDS, internals::CLASS_SHIFT,
-    internals::CLASS_UNIFORM, internals::CLASS_WIDE, internals::EMPTY_BIT, internals::ENTRY_WORD,
-    internals::FULL_BIT, internals::HEADER_BAND_BIT, internals::HEADER_BAND_PREFIX_WORD,
-    internals::HEADER_BAND_WORD, internals::HEADER_TRANSLUCENT_WORD, internals::PAGE_BYTES,
-    internals::PAGE_UNITS, internals::PLACEHOLDER_BYTES, internals::RECORD_BYTES,
-    internals::RECORD_WORDS, internals::TRANSLUCENT_BIT, internals::UNIT_BYTES,
-    internals::UNIT_MASK, internals::UNIT_WORDS, internals::band_bin_of, internals::bin_of,
-    internals::payload_units, internals::slots_per_page,
+    internals::CLASS_WIDE, internals::EMPTY_BIT, internals::ENTRY_WORD, internals::FULL_BIT,
+    internals::HEADER_TRANSLUCENT_WORD, internals::PAGE_BYTES, internals::PAGE_UNITS,
+    internals::PLACEHOLDER_BYTES, internals::RECORD_BYTES, internals::RECORD_WORDS,
+    internals::TRANSLUCENT_BIT, internals::UNIT_BYTES, internals::UNIT_MASK, internals::UNIT_WORDS,
+    internals::bin_of, internals::payload_units, internals::slots_per_page,
 };
 use svet_world::packed::PackedClass;
 use svet_world::*;
@@ -59,13 +57,6 @@ fn march_wgsl_validates() {
     ] {
         validate(name, &composed(name));
     }
-}
-
-/// The field pass's shader parses and validates headless, after the prelude and the mirror's
-/// decode.
-#[test]
-fn field_wgsl_validates() {
-    validate("field", &composed("field"));
 }
 
 /// The units the slot of the `Full` brick at `e` takes, by its bin.
@@ -736,11 +727,10 @@ fn page_bound(peak: &[u32; BIN_COUNT]) -> u32 {
         .sum()
 }
 
-/// Bin churn in a following window: 8 chunks alternate 20 times between full with the
-/// field's band slots and LOD-only (2- and 3-unit slots), beside 2 chunks that stay full. The
-/// pages ever issued stay within the per-bin bound, the stable chunks' bricks never change
-/// slot, and after the churn every live brick and mip-brick decodes to its CPU voxels and the
-/// churned chunks' band slots (mask and counts) equal a fresh mirror's.
+/// Bin churn in a following window: 8 chunks alternate 20 times between full and LOD-only
+/// (2- and 3-unit slots), beside 2 chunks that stay full. The pages ever issued stay within
+/// the per-bin bound, the stable chunks' bricks never change slot, and after the churn every
+/// live brick and mip-brick decodes to its CPU voxels.
 #[test]
 fn bin_churn_reuses_empty_pages_and_moves_no_live_brick() {
     let Some((device, queue)) = device() else {
@@ -765,11 +755,9 @@ fn bin_churn_reuses_empty_pages_and_moves_no_live_brick() {
             (c, Arc::new(mips))
         })
         .collect();
-    let mut gpu =
-        GpuWorld::with_field_surface(&device, &queue, small(MirrorWindow::Follow { side: 7 }));
+    let mut gpu = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Follow { side: 7 }));
     gpu.set_focus(VoxelCoord([2 * 64 + 1, 64 + 1, 1]));
     gpu.sync_now(&world, &device, &queue).unwrap();
-    update_field(&device, &queue, &mut gpu);
     let entries = |gpu: &GpuWorld| -> Vec<Option<u32>> {
         stable
             .iter()
@@ -796,7 +784,6 @@ fn bin_churn_reuses_empty_pages_and_moves_no_live_brick() {
         }
         let st = gpu.sync_now(&world, &device, &queue).unwrap();
         assert_eq!(st.pending_chunks, 0);
-        update_field(&device, &queue, &mut gpu);
         for &c in &churn {
             assert_eq!(gpu.is_lod(c), lod, "round {round} {c:?}");
         }
@@ -826,21 +813,6 @@ fn bin_churn_reuses_empty_pages_and_moves_no_live_brick() {
         }
     }
     assert_eq!(live.len() as u32, gpu.live_bricks());
-    let mut fresh =
-        GpuWorld::with_field_surface(&device, &queue, small(MirrorWindow::Follow { side: 7 }));
-    fresh.set_focus(VoxelCoord([2 * 64 + 1, 64 + 1, 1]));
-    fresh.sync_now(&world, &device, &queue).unwrap();
-    update_field(&device, &queue, &mut fresh);
-    let rb_fresh = Readback::new(&device, &queue, &fresh);
-    let mut compared = 0;
-    for &c in &churn {
-        for slot in 0..CHUNK_BRICKS {
-            let band = rb.band(&gpu, c, slot);
-            assert_eq!(band, rb_fresh.band(&fresh, c, slot), "{c:?} brick {slot}");
-            compared += usize::from(band.is_some());
-        }
-    }
-    assert!(compared > 20, "{compared} band slots compared");
 }
 
 /// A page whose last brick leaves joins the free pages and is next issued to a different bin
@@ -1128,95 +1100,4 @@ fn a_slot_holds_the_packed_brick_s_own_words() {
         .flat_map(|&w| [w as MaterialId, (w >> 16) as MaterialId])
         .collect();
     assert_eq!(ids, v);
-}
-
-/// A band-air brick's slot, bit-exact (ADR-0041): in a one-chunk world whose one solid brick
-/// is uniform, with the field surface on, the uniform air brick beside the solid brick's +x
-/// face is a band brick. Its entry is `Full` of class [`CLASS_UNIFORM`] and not translucent;
-/// its slot is two units, an opaque mask with no bit set and a header holding air as palette
-/// entry 0, its band slot in [`HEADER_BAND_WORD`] and its band prefix (8 band voxels a layer)
-/// in [`HEADER_BAND_PREFIX_WORD`]; the band slot is two units of an exact
-/// bin, its band mask the face layer `x = 0` (64 bits), and its first count unit holds, after
-/// the field pass, the counts of the face layer in band-index order (voxel `(0, y, z)` at
-/// index `y + 8 z`): 4 at a corner of the face, 6 along an edge, 9 inside it.
-#[test]
-fn a_band_air_brick_s_slot_is_pinned() {
-    let Some((device, queue)) = device() else {
-        return;
-    };
-    let mut t = MaterialTable::new();
-    t.push(Material::named("rock"));
-    let world = World::generate(
-        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
-        &OneBrick(Brick::Uniform(1)),
-        &t,
-    );
-    let mut gpu =
-        GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(world.extent())));
-    gpu.set_field_surface(true);
-    gpu.sync_now(&world, &device, &queue).unwrap();
-    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    assert!(gpu.update_field(&mut enc) > 0);
-    queue.submit([enc.finish()]);
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-
-    let c = ChunkCoord([0, 0, 0]);
-    let e = gpu.entry(c, brick_slot([1, 0, 0])).unwrap();
-    assert_eq!(e & !UNIT_MASK, FULL_BIT | CLASS_UNIFORM << CLASS_SHIFT);
-    let pool: Vec<u32> = bytemuck::pod_collect_to_vec(&svet_render::debug::read_buffer(
-        &device,
-        &queue,
-        gpu.pool_shard(0),
-        0,
-        gpu.pool_shard(0).size(),
-    ));
-    let o = (e & UNIT_MASK) as usize * UNIT_WORDS;
-    assert_eq!(
-        svet_render::debug::bin_of_unit(&gpu, e & UNIT_MASK),
-        Some(bin_of(2))
-    );
-    assert_eq!(pool[o..o + UNIT_WORDS], [0; UNIT_WORDS]);
-    let header = &pool[o + UNIT_WORDS..o + 2 * UNIT_WORDS];
-    let band = header[HEADER_BAND_WORD] & UNIT_MASK;
-    let mut want = [0u32; UNIT_WORDS];
-    want[HEADER_BAND_WORD] = HEADER_BAND_BIT | band;
-    // The band prefix: eight band voxels in each layer below, layers 1 to 4 at bits 0, 7, 15
-    // and 23 of the first word, 5 to 7 at bits 0, 9 and 18 of the second.
-    want[HEADER_BAND_PREFIX_WORD] = 8 | 16 << 7 | 24 << 15 | 32 << 23;
-    want[HEADER_BAND_PREFIX_WORD + 1] = 40 | 48 << 9 | 56 << 18;
-    assert_eq!(header, want);
-
-    assert_eq!(
-        svet_render::debug::bin_of_unit(&gpu, band),
-        Some(band_bin_of(2))
-    );
-    let b = band as usize * UNIT_WORDS;
-    assert_eq!(pool[b..b + UNIT_WORDS], [0x0101_0101; UNIT_WORDS]);
-    let counts: Vec<u8> = pool[b + UNIT_WORDS..b + 2 * UNIT_WORDS]
-        .iter()
-        .flat_map(|w| w.to_le_bytes())
-        .collect();
-    let want: Vec<u8> = (0..64)
-        .map(|k| {
-            let edge = |v: usize| if v == 0 || v == 7 { 2 } else { 3 };
-            (edge(k % 8) * edge(k / 8)) as u8
-        })
-        .collect();
-    assert_eq!(counts[..8], [4, 6, 6, 6, 6, 6, 6, 4]);
-    assert_eq!(counts[8..16], [6, 9, 9, 9, 9, 9, 9, 6]);
-    assert_eq!(counts, want);
-    // The solid brick is a band brick too, its band its outer layer.
-    let s = gpu.entry(c, 0).unwrap();
-    assert_eq!(s & !UNIT_MASK, FULL_BIT | CLASS_UNIFORM << CLASS_SHIFT);
-    // The solid brick and the seven air bricks of the chunk around its corner.
-    assert_eq!(gpu.band_bricks(), 8);
-}
-
-/// Runs the field pass over the band slots written since the last call and waits for it.
-fn update_field(device: &wgpu::Device, queue: &wgpu::Queue, gpu: &mut GpuWorld) -> usize {
-    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    let n = gpu.update_field(&mut enc);
-    queue.submit([enc.finish()]);
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    n
 }

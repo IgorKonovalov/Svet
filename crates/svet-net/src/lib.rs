@@ -44,5 +44,5 @@ mod world_host;
 pub use channel::{Channel, Endpoint, mem_pair};
 pub use client::{Client, ClientWorld, Event};
 pub use logic::{ClientInput, Host, Logic, LogicError, NoLogic, TickOutput, cells_in};
-pub use server::{Server, TickReport, max_changed_cells};
+pub use server::{ResimError, Server, TickReport, max_changed_cells};
 pub use world_host::WorldHost;

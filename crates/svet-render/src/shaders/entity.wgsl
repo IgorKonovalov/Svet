@@ -143,8 +143,13 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
 // pixel's shadow rays: a fresh pixel's direct light may have changed under a moving shadow.
 var<private> entity_fresh: bool = false;
 
+// Set around a walk that reads only whether the ray meets an entity voxel (sky_light.wgsl's
+// `entity_sun_factor`, ADR-0117): `entity_march` returns at the first voxel it meets, not the
+// nearest. Clear for every other walk.
+var<private> entity_first_hit: bool = false;
+
 // The nearest entity voxel along `o + d t` for `0 <= t < t_limit` (`d` need not be unit; `t`
-// is in its units): the tree's boxes from the root, a fixed stack of ENTITY_STACK (deep enough
+// is in its units; under `entity_first_hit` the first one the walk meets): the tree's boxes from the root, a fixed stack of ENTITY_STACK (deep enough
 // for MAX_ENTITIES leaves, a const assert in entities/mod.rs), then each leaf's parts.
 // With ENTITIES false or no entity drawn it returns at once.
 fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
@@ -183,6 +188,9 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
                 let h = entity_part(k, o, d, best.t);
                 if (h.found && h.t < best.t) {
                     best = h;
+                    if (entity_first_hit) {
+                        return best;
+                    }
                 }
             }
         } else if (top <= i32(ENTITY_STACK) - 2) {

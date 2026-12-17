@@ -2,11 +2,11 @@
 
 An entity is a voxel model on rigid parts that moves without touching the world's voxels: a
 creature, a door, a prop that swings. The decisions are ADR-0050 (posed voxel volumes in their
-own pool, traced after the world march) and ADR-0051 (rigs and clips as text files, sampled in
-fixed point by tick); Plan 0062 built the entities and Plan 0063 the rigs, clips and the
-fly-through's model viewer. The code: `svet-entity` (models, poses, clips, the ray query),
-`svet-assets` (`.vox`, `.voxtext` and `.rig` to a model), `svet-render` (the GPU mirror and
-tracing) and the fly-through's viewer (`apps/flythrough/src/viewer.rs`).
+own pool, traced after the world march), ADR-0051 (rigs and clips as text files, sampled in
+fixed point by tick) and ADR-0117 (the sun's shadow on the world). The code: `svet-entity`
+(models, poses, clips, the ray query), `svet-assets` (`.vox`, `.voxtext` and `.rig` to a
+model), `svet-render` (the GPU mirror and tracing) and the fly-through's viewer
+(`apps/flythrough/src/viewer.rs`).
 
 ## The library
 
@@ -37,9 +37,10 @@ from off the model's -x, -y side (so a model facing -y, as the rig grammar has i
 front and its left flank), the silhouette fitted to 56 of the 64 pixels, each pixel the hit
 voxel's table colour with a fixed light from `(-2, -3, 6) / 7`, a face's shade `176 + 80` times
 its cosine to the light in 256ths (the -x, -y and top faces 198, 210 and 244: three distinct
-shades, the darkest at 0.77 of the colour). The icons are made on a worker thread when the library builds and again
-when an entry's rig reloads with a changed model; a row or a slot shows the entry's name until
-its picture arrives. `apps/flythrough/tests/icon.rs` pins the walker's and the spider's icons.
+shades, the darkest at 0.77 of the colour). The icons are made on a worker thread when the
+library builds and again when an entry's rig reloads with a changed model; a row or a slot
+shows the entry's name until its picture arrives. `apps/flythrough/tests/icon.rs` pins the
+walker's and the spider's icons.
 
 ## How they work
 
@@ -50,8 +51,8 @@ model), a parent part, a pivot and a `detail`: 1, 2 or 4 model voxels to a world
 part can be finer than the world. Parts are rigid: a part turns and moves as a whole, and no
 voxel moves inside it. The caps are `svet_entity::MAX_PARTS` parts a model and
 `svet_entity::MAX_EDGE` voxels a side a part, and the renderer draws at most
-`svet_render::entities::MAX_ENTITIES` entities and `svet_render::entities::MAX_ENTITY_PARTS` parts a frame (the
-rest are counted and not drawn).
+`svet_render::entities::MAX_ENTITIES` entities and `svet_render::entities::MAX_ENTITY_PARTS`
+parts a frame (the rest are counted and not drawn).
 
 ### The `.rig` file
 
@@ -103,12 +104,20 @@ only, and every query reads the integer tick's pose.
 The renderer keeps the parts' volumes in an entity pool beside the world's bricks and a small
 tree over the entities' boxes, rebuilt each frame. A primary ray marches the world, then walks
 the tree with the world's hit as its limit, and keeps the nearer hit; the list lights' shadow
-rays do the same, so an entity casts the list lights' shadows. Probe and bake rays
-never see an entity, so it does not light or occlude the baked light. An entity hit is shaded
-by the list lights like a world hit and shows its material's emission. Its share of the world's
-emissive light comes from its own sample of the emitters (`own`) or from the baked light of the
-world faces around it (`world`): `--entity-light own|world` or `Insert` in the fly-through
-(`flythrough --help` names the default).
+rays do the same, so an entity casts the list lights' shadows. It casts the sun's (or the
+moon's) shadow on the world too: a world face's sunlight comes from the column map or the
+baked record with no ray, so at each sunlit world face the light pass walks the entities
+alone toward the disc's centre, stops at the first entity voxel it meets, and a face whose
+walk meets one shows no sunlight that frame (ADR-0117). The shadow is the hard silhouette
+whatever the sun's radius, it moves with the entity in the same frame with no history, and
+`lighting.entity_sun_shadow` (`--entity-sun-shadow off` or `O` in the fly-through) switches
+the walk off for a slow adapter. An entity's own faces take the sun through their own shadow
+ray, which meets the world and the other entities. Probe and bake rays never see an entity, so
+it does not light or occlude the baked light. An entity hit is shaded by the list lights like
+a world hit and shows its material's emission. Its share of the world's emissive light comes
+from its own sample of the emitters (`own`) or from the baked light of the world faces around
+it (`world`): `--entity-light own|world` or the menu's `entity light` entry in the fly-through
+([its guide](flythrough.md#lighting) names the default).
 
 The headless query is `svet_entity::EntitySet::raycast`: it returns the entity, the part, the
 model voxel, the face and the distance, in integer arithmetic. It does not see the world; the
@@ -128,8 +137,9 @@ consumer raycasts the world first and gives its distance as the entities' limit.
    missing one is refused as
    ``rig line N: part `X` uses palette indices [..] with no `material` line``.
 3. **Look at it live.** `flythrough --source showcase --model path/x.rig --clip walk`, then
-   `` ` `` places it on the looked-at surface (or `--entities N` places a ring); `Left` and
-   `Right` change the clip and `Down` pauses. Save the `.rig` or the `.vox` and the viewer
+   `` ` `` opens the chooser with the model selected, `Enter` takes it into placement mode and
+   a left click places it at the aim (or `--entities N` places a ring); `Left` and `Right`
+   change the clip and `Down` pauses. Save the `.rig` or the `.vox` and the viewer
    reloads it within a second, keeping every placed copy; an error keeps the old model and
    shows `rig line N: ...` in the banner.
 4. **Add it to the library.** Put `x.voxtext`, `x.vox` and `x.rig` in

@@ -24,10 +24,11 @@
 //! - `clips::reading::the_owners_move_as_a_clip`: `SVET_CLIP=<subject>:<arm>[:<stem>[:<opts>]]`
 //!   (opts `keys` writes the `.keys` that `measure` scores, `pin<N>` pins the exposure);
 //! - `measure::reading::the_measures` (CPU, no device): `SVET_MEASURE=<clip>,..|control`;
-//! - `planted::reading::planted_pan`: `SVET_PLANTED=classic,grown`.
+//! - `planted::reading::planted_pan`: `SVET_PLANTED=classic,grown`;
+//! - `vegetation::reading::vegetation_pan`: `SVET_VEG=<arm>,..`, `SVET_VEG_PROFILE`.
 //!
-//! The soak tests `the_defaults_hold_still_at_rest_and_the_far_holds` and
-//! `the_far_moves_no_worse_than_the_before` assert; everything else reads.
+//! The soak test `the_defaults_hold_still_at_rest_and_the_far_holds` asserts; everything else
+//! reads.
 #![allow(
     dead_code,
     clippy::too_many_lines,
@@ -54,6 +55,8 @@ mod planted;
 mod support;
 #[path = "gpu_wobble/terraces.rs"]
 mod terraces;
+#[path = "gpu_wobble/vegetation.rs"]
+mod vegetation;
 
 use std::path::{Path, PathBuf};
 use svet_render::test_support::{FrameSetters, LightSetters};
@@ -87,7 +90,6 @@ struct Arm {
     upscaler: &'static str,
     sharpen: f32,
     albedo: bool,
-    lighting_full: bool,
     filter: bool,
     far_normal: [f32; 2],
     pin_exposure: bool,
@@ -121,24 +123,14 @@ struct Arm {
     leaves_absorb: bool,
     /// The turn's frames (`turnf=N`, 40 by default): 240 is a slow pan.
     turn_frames: usize,
-    /// The light passes' screen history (`Lighting::light_history`; `nohist` or `calm` clear it).
-    light_history: bool,
     /// The upscaler's scale, output over internal width (`scale=X`, 1.5 by default); `off1`
     /// renders at the output.
     scale: f32,
-    /// `Lighting::landing_fade` (`lfade`): a landing block's sky visibilities ride the store's
-    /// fade.
-    landing_fade: bool,
-    /// `Lighting::source_fade` (`sfade`): a landing's switch of source fades by the block's
-    /// landing frame.
-    source_fade: bool,
     /// The fly's frames (`fly=N`, 180 by default; 20 is the short fly of Plan 0097's finding).
     fly: usize,
     /// The normals view (`normals`): the shading normal as colour, for the term split.
     normals: bool,
-    /// Plan 0098 Phase 5's arms: `Lighting::far_light_wide` (`wide`) and
-    /// `Lighting::light_history_far` (`hfar`).
-    far_light_wide: bool,
+    /// Plan 0098 Phase 5's arm: `Lighting::light_history_far` (`hfar`).
     light_history_far: bool,
     /// Plan 0100 Phase 6's arm: the source under cover (`keycover=off|ray`).
     key_cover: svet_render::settings::KeyCover,
@@ -157,20 +149,18 @@ struct Arm {
 impl Arm {
     /// `SVET_WOBBLE`: comma-separated tokens over the defaults (`default` alone is the
     /// fly-through's frame): `off1` (no upscaler, scale 1), `s0`
-    /// (sharpen 0), `albedo`, `full`, `nofilter`, `farn0`, `pin`, `anyhist`, `keyoff`,
+    /// (sharpen 0), `albedo`, `nofilter`, `farn0`, `pin`, `anyhist`, `keyoff`,
     /// `sky0`, `brick`, `sun=EL/AZ`, `speed=M_S`, `turn=DEG`, `drain=N`, `face` (store read
-    /// face), `phases=N`, `dither`, `nostair`, `wnormal`, `ray` (`key_far ray`), `step`
+    /// face), `phases=N`, `dither`, `nostair`, `wnormal`, `step`
     /// (`key_far_mix step`), `column` (`key_far column`), `pre=MS` (the queue's budget through
     /// the drain, the default's after it), `approach` / `disc` (the penumbra; the fly-through's
     /// default unless named), `absorb` (the leaves absorb, `--leaf-shadow absorb`), `turnf=N`
-    /// (the turn's frames), `nohist` (`light_history` off), `calm` (window W1's five
-    /// picks named, the fly-through's defaults (ADR-0082): `nohist`, `column`,
+    /// (the turn's frames), `calm` (window W1's
+    /// picks named, the fly-through's defaults (ADR-0082): `column`,
     /// `step`, `disc` and the far normal 4..8), `native` (as `off1`), `scale=X` (the upscaler's scale), `farn=LO/HI` (the far
-    /// normal's band), `lfade` (`Lighting::landing_fade` on), `sfade` (`Lighting::source_fade`
-    /// on), `fly=N` (the fly's frames) and
-    /// `normals` (the normals view); Plan 0098 Phase 5's arms `wide` (`far_light_wide`) and
-    /// `hfar` (`light_history_far`); Plan 0098 Phase 9's `hist` (`light_history` on, after
-    /// `calm`) and `baked` (`key_far baked`); Plan 0100 Phase 3's `coarse=N`, `ff=N|none` and
+    /// normal's band), `fly=N` (the fly's frames) and
+    /// `normals` (the normals view); Plan 0098 Phase 5's arm `hfar` (`light_history_far`);
+    /// Plan 0098 Phase 9's `baked` (`key_far baked`); Plan 0100 Phase 3's `coarse=N`, `ff=N|none` and
     /// `skyface`; Phase 6's `keycover=off|ray`; Phase 8b's `out=WxH`.
     fn parse() -> Self {
         Self::from_spec(&std::env::var("SVET_WOBBLE").unwrap_or_else(|_| "default".into()))
@@ -183,7 +173,6 @@ impl Arm {
             upscaler: "fsr2",
             sharpen: 0.5,
             albedo: false,
-            lighting_full: false,
             filter: true,
             far_normal: flythrough::LookPreset::DEFAULT.far_normal,
             pin_exposure: false,
@@ -215,13 +204,9 @@ impl Arm {
             penumbra: flythrough::DEFAULT_PENUMBRA,
             leaves_absorb: false,
             turn_frames: 40,
-            light_history: flythrough::default_lighting().light_history,
             scale: 1.5,
-            landing_fade: flythrough::default_lighting().landing_fade,
-            source_fade: flythrough::default_lighting().source_fade,
             fly: 180,
             normals: false,
-            far_light_wide: false,
             light_history_far: false,
             key_cover: flythrough::default_lighting().key_cover,
             coarse: svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES,
@@ -237,7 +222,6 @@ impl Arm {
                 "off1" => a.upscaler = "off",
                 "s0" => a.sharpen = 0.0,
                 "albedo" => a.albedo = true,
-                "full" => a.lighting_full = true,
                 "nofilter" => a.filter = false,
                 "farn0" => a.far_normal = [0.0; 2],
                 "pin" => a.pin_exposure = true,
@@ -266,7 +250,6 @@ impl Arm {
                 "hold" => a.hold = v.parse().unwrap(),
                 "kh" => a.key_history = v.parse().unwrap(),
                 "sh" => a.sky_history = v.parse().unwrap(),
-                "ray" => a.key_far = svet_render::settings::KeyFar::Ray,
                 "column" => a.key_far = svet_render::settings::KeyFar::Column,
                 "step" => a.key_far_mix = svet_render::settings::KeyFarMix::Step,
                 "pre" => a.pre_ms = Some(v.parse().unwrap()),
@@ -274,8 +257,6 @@ impl Arm {
                 "disc" => a.penumbra = svet_render::settings::Penumbra::Disc,
                 "absorb" => a.leaves_absorb = true,
                 "turnf" => a.turn_frames = v.parse().unwrap(),
-                "nohist" => a.light_history = false,
-                "hist" => a.light_history = true,
                 "baked" => a.key_far = svet_render::settings::KeyFar::Baked,
                 "scale" => a.scale = v.parse().unwrap(),
                 "farn" => {
@@ -284,16 +265,12 @@ impl Arm {
                 }
                 "native" => a.upscaler = "off",
                 "calm" => {
-                    a.light_history = false;
                     a.key_far = svet_render::settings::KeyFar::Column;
                     a.key_far_mix = svet_render::settings::KeyFarMix::Step;
                     a.penumbra = svet_render::settings::Penumbra::Disc;
                     a.far_normal = [4.0, 8.0];
                 }
-                "lfade" => a.landing_fade = true,
-                "sfade" => a.source_fade = true,
                 "normals" => a.normals = true,
-                "wide" => a.far_light_wide = true,
                 "hfar" => a.light_history_far = true,
                 "fly" => a.fly = v.parse().unwrap(),
                 "keycover" => {
@@ -389,10 +366,6 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
         key_far: arm.key_far,
         key_far_mix: arm.key_far_mix,
         penumbra: arm.penumbra,
-        light_history: arm.light_history,
-        landing_fade: arm.landing_fade,
-        source_fade: arm.source_fade,
-        far_light_wide: arm.far_light_wide,
         light_history_far: arm.light_history_far,
         key_cover: arm.key_cover,
         sky_normal: if arm.sky_face {
@@ -412,14 +385,10 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
         },
         exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
             min: flythrough::cli::OUTDOOR_MIN,
-            max: flythrough::cli::OUTDOOR_MAX,
             ..svet_render::exposure::AutoExposure::default()
         }),
         ..flythrough::default_lighting()
     });
-    if arm.lighting_full {
-        f.set_resolution(svet_render::settings::LightingResolution::Full);
-    }
     f.light_mut()
         .set_light_hooks(svet_render::settings::LightHooks {
             any_history: arm.any_history,
@@ -438,7 +407,7 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
     f.light_mut().start_bake_queue(
         &rig.gpu,
         svet_render::bake::queue_settings(),
-        svet_render::bake::Budget::DEFAULT_BAKE_SLICE_MS,
+        svet_render::bake::Slice::DEFAULT,
     );
     support::baked::fly_through_knobs(&mut f);
     f
@@ -1170,10 +1139,8 @@ mod reading {
     /// spawn and the shared settle on until the census is whole, a fly of `SVET_EYE_FLY` frames (20 unset) at the arm's speed, the stop held 30.
     /// Per frame from the fly's last to stop +29: the exposure the frame used (`previous`,
     /// log2) and its step from the frame before, the next frame's (`current`), the adapted and
-    /// metered levels, the exposure's target (`key / 2^metered`), the ceiling in force and
-    /// its target (`AutoExposure::ceiling_target` over the pass's ground, the metered sky
-    /// share and the smoothed floor share), the highlight's tail level, its smoothed level and
-    /// cap, which bound sets `current`, and the display's near pixels over 4 levels against
+    /// metered levels, the exposure's target (`key / 2^metered`), the metered sky share,
+    /// which bound sets `current`, and the display's near pixels over 4 levels against
     /// the frame before. `SVET_TEST_ADAPTER` picks the adapter.
     #[test]
     #[ignore = "reading"]
@@ -1225,30 +1192,8 @@ mod reading {
                     &rig.queue,
                     svet_render::debug::exposure_state(f),
                     0,
-                    32,
+                    28,
                 ));
-            let hi = svet_render::exposure::ExposureHighlight::from_bytes(
-                &svet_render::debug::read_buffer(
-                    &rig.device,
-                    &rig.queue,
-                    svet_render::debug::exposure_highlight(f),
-                    0,
-                    16,
-                ),
-            );
-            let b = svet_render::debug::read_buffer(
-                &rig.device,
-                &rig.queue,
-                svet_render::debug::sky_irradiance(f),
-                0,
-                96,
-            );
-            let up: Vec<f32> = b[80..96]
-                .chunks_exact(4)
-                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-                .collect();
-            let ground = svet_render::exposure::ground_irradiance([up[0], up[1], up[2]], up[3]);
-            let floor = f.sky_floor();
             let gw = svet_render::debug::light_hit_positions(f).width() as usize;
             let cls = classes(&shot.hits, &shot.source, gw, cam.position.to_array());
             let y = lumas(&shot.display);
@@ -1264,32 +1209,18 @@ mod reading {
                 f64::from(a.key * a.compensation_ev.exp2()).log2() - f64::from(st.adapted_log2);
             let goal =
                 f64::from(a.key * a.compensation_ev.exp2()).log2() - f64::from(st.metered_log2);
-            let c_target = a.ceiling_target(Some(ground), st.sky, floor);
-            let cap = hi.cap();
             let cur = f64::from(st.current).log2();
             let bound = if (cur - f64::from(a.min).log2()).abs() < 1e-4 {
                 "min"
-            } else if cap
-                .is_some_and(|c| (cur - f64::from(c).log2()).abs() < 1e-4 && c <= st.ceiling)
-            {
-                "cap"
-            } else if (cur - f64::from(st.ceiling).log2()).abs() < 1e-4 {
-                "ceiling"
+            } else if (cur - f64::from(a.max).log2()).abs() < 1e-4 {
+                "max"
             } else {
                 "adapted"
             };
             if i + 1 >= fly_n && i < fly_n + 16 || i + 1 == cams.len() {
                 println!(
-                    "eye {label}: used {used:+.4} step {d:+.4} EV, next {cur:+.4}, adapted {:+.4} (key/2^a {target:+.4}), metered {:+.4} (goal {goal:+.4}), ceiling {:+.4} target {:+.4}, sky {:.5}, floor {}, hi now {:+.4} smooth {:+.4} cap {}, bound {bound}, ground {ground:.2}, near over 4 {near:.2} %",
-                    st.adapted_log2,
-                    st.metered_log2,
-                    f64::from(st.ceiling).log2(),
-                    f64::from(c_target).log2(),
-                    st.sky,
-                    floor.map_or("none".into(), |v| format!("{v:.4}")),
-                    hi.now_log2,
-                    hi.log2,
-                    cap.map_or("-".into(), |c| format!("{:+.4}", f64::from(c).log2())),
+                    "eye {label}: used {used:+.4} step {d:+.4} EV, next {cur:+.4}, adapted {:+.4} (key/2^a {target:+.4}), metered {:+.4} (goal {goal:+.4}), sky {:.5}, bound {bound}, near over 4 {near:.2} %",
+                    st.adapted_log2, st.metered_log2, st.sky,
                 );
             }
             last = Some((y, used));
@@ -1418,7 +1349,10 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
         if let Some(ms) = arm.pre_ms {
             s.frame
                 .light_mut()
-                .set_bake_budget(svet_render::bake::Budget::PerFrame { ms });
+                .set_bake_slice(svet_render::bake::Slice {
+                    waiting_ms: ms.max(svet_render::bake::Slice::DEFAULT.waiting_ms),
+                    ..svet_render::bake::Slice::DEFAULT
+                });
         }
         let t = std::time::Instant::now();
         let mut n = 0;
@@ -1430,7 +1364,7 @@ fn wobble_on(rig: &mut Rig, cam0: Camera, arm: &Arm) -> StopRead {
         let drained = s.frame.light().bake_queue().is_some_and(|q| q.empty());
         s.frame
             .light_mut()
-            .set_bake_budget(svet_render::bake::Budget::default());
+            .set_bake_slice(svet_render::bake::Slice::DEFAULT);
         println!(
             "  queue drained {drained} after {n} frames ({:.1} s)",
             t.elapsed().as_secs_f64()
@@ -1807,162 +1741,4 @@ fn the_defaults_hold_still_at_rest_and_the_far_holds() {
     }
     QUEUE_ON.with(|q| q.set(true));
     assert!(fails.is_empty(), "{}", fails.join("; "));
-}
-
-/// One run of the gate scene's protocol: the share of far pixels over 4 levels on each
-/// segment, and the near's at the stop.
-#[derive(Debug)]
-struct Gate {
-    /// The still strip's far pairs, mean.
-    still: f64,
-    /// The fly's far and near pairs, mean.
-    fly: f64,
-    fly_near: f64,
-    /// The stop's first frame against its last: near, far.
-    stop_near: f64,
-    stop_far: f64,
-    /// The hold's frames +0, +30 and +60 against its last, far.
-    hold: [f64; 3],
-    /// The far's and near's shares of the display at the hold's end.
-    far_px: f64,
-    near_px: f64,
-    /// The store's census at the settle's end.
-    census: String,
-}
-
-/// The gate scene's frames: the shared settle (`support::baked::settle`, at least 120 frames,
-/// then until the census is whole), a still strip of 16, a fly of 20 at 1 m/s, a stop held
-/// 60, a 60-degree turn over 10, a hold of 120.
-const GATE_SETTLE: usize = 120;
-const GATE_STILL: usize = 16;
-const GATE_FLY: usize = 20;
-const GATE_STOP: usize = 60;
-const GATE_TURN: usize = 10;
-const GATE_HOLD: usize = 120;
-
-/// The gate scene's protocol for `arm` from `cam0`: the queue steps through the settle, and
-/// after it only when `!frozen`.
-fn gate_run(rig: &mut Rig, cam0: &Camera, arm: support::wobble::Arm, frozen: bool) -> Gate {
-    use support::wobble::{FAR, NEAR, depth, frame, moved, over, share, step, yawed};
-    let mut f = frame(rig, arm);
-    support::baked::fly_through_knobs(&mut f);
-    let census = support::baked::settle(rig, &mut f, cam0, GATE_SETTLE, arm.name())
-        .census
-        .line();
-    let q = !frozen;
-    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
-    let mut last = support::wobble::read(rig, &f, cam0);
-    let mut still = Vec::new();
-    for _ in 0..GATE_STILL {
-        let r = step(rig, &mut f, cam0, q);
-        still.push(over(&last.luma, &r.luma, &r.class, FAR));
-        last = r;
-    }
-    let (mut fly, mut fly_near) = (Vec::new(), Vec::new());
-    let mut cam = *cam0;
-    for k in 1..=GATE_FLY {
-        cam = moved(cam0, k as f32 / 60.0);
-        let r = step(rig, &mut f, &cam, q);
-        fly.push(over(&last.luma, &r.luma, &r.class, FAR));
-        fly_near.push(over(&last.luma, &r.luma, &r.class, NEAR));
-        last = r;
-    }
-    let stop: Vec<_> = (0..GATE_STOP).map(|_| step(rig, &mut f, &cam, q)).collect();
-    let end = stop.last().unwrap();
-    let stop_near = over(&stop[0].luma, &end.luma, &end.class, NEAR);
-    let stop_far = over(&stop[0].luma, &end.luma, &end.class, FAR);
-    let mut turned = cam;
-    for k in 1..=GATE_TURN {
-        turned = yawed(&cam, 60.0 * k as f32 / GATE_TURN as f32);
-        step(rig, &mut f, &turned, q);
-    }
-    let hold: Vec<_> = (0..GATE_HOLD)
-        .map(|_| step(rig, &mut f, &turned, q))
-        .collect();
-    let end = hold.last().unwrap();
-    let g = Gate {
-        still: mean(&still),
-        fly: mean(&fly),
-        fly_near: mean(&fly_near),
-        stop_near,
-        stop_far,
-        hold: [0, 30, 60].map(|i| over(&hold[i].luma, &end.luma, &end.class, FAR)),
-        far_px: share(&end.class, FAR),
-        near_px: share(&end.class, NEAR),
-        census,
-    };
-    println!(
-        "gate, {} on {}{} ({}): still far {:.2} %; fly far {:.2} % near {:.2} %; stop +0 near {:.2} % far {:.2} %; hold +0 / +30 / +60 far {:.2} / {:.2} / {:.2} %; far {:.1} % of the display, near {:.1} %; {}",
-        arm.name(),
-        rig.adapter,
-        if frozen {
-            ", queue frozen"
-        } else {
-            ", undrained"
-        },
-        g.census,
-        g.still,
-        g.fly,
-        g.fly_near,
-        g.stop_near,
-        g.stop_far,
-        g.hold[0],
-        g.hold[1],
-        g.hold[2],
-        g.far_px,
-        g.near_px,
-        depth(&f)
-    );
-    g
-}
-
-/// Plan 0095 Phase 10 bar 1 (ADR-0079, as amended 2026-11-20: the far no worse than the before):
-/// [`support::wobble`]'s scene, a 3 x 3 x 2 chunk forest of seed 1 at 320 x 180 through FSR 2
-/// at 1.5 to 480 x 270, no drain, the queue stepping at the default budget from the first frame;
-/// [`gate_run`]'s protocol (the shared settle from a fresh store under the fly-through's bake
-/// knobs, at least 120 frames and until the census is whole, a still strip of 16, a 20-frame fly at 1 m/s, a
-/// stop held 60, a 60-degree turn over 10 frames, a hold of 120: the hold runs past 60 frames so
-/// +60 has a final frame to read against). With the queue frozen at the settle's end, under the
-/// picks against the before (`key far ray`, `penumbra disc`) read in the same run: the far
-/// class's share over 4 levels on the still's pairs (mean), the fly's pairs (mean), and from the
-/// hold's last frame at +30 and +60, each at or under the before's plus 1 point. Printed, not
-/// asserted (as amended 2026-11-21): the near class's stop +0 beside the lighting-off (albedo)
-/// run's (at this 320-pixel grid the far normal's band starts at about 2.2 m, so most near
-/// pixels read the far estimate; the near bar is the 1080p soak test's at rest,
-/// [`the_defaults_hold_still_at_rest_and_the_far_holds`]), and the same segments undrained with the queue's
-/// depth, the picks' +60 beside the before's (Plan 0096's far tiers re-read it). Far is a hit 6 m out or more
-/// ([`support::wobble::NEAR_M`]: the far normal's weight at least 0.996 at this width). Every
-/// figure prints. `SVET_TEST_ADAPTER` picks the adapter (unset, lavapipe).
-#[test]
-#[ignore = "soak"]
-fn the_far_moves_no_worse_than_the_before() {
-    use support::wobble::Arm;
-    let Some((mut rig, cam)) = support::wobble::forest() else {
-        return;
-    };
-    let picks = gate_run(&mut rig, &cam, Arm::Picks, true);
-    let before = gate_run(&mut rig, &cam, Arm::Before, true);
-    let off = gate_run(&mut rig, &cam, Arm::Albedo, true);
-    let picks_u = gate_run(&mut rig, &cam, Arm::Picks, false);
-    let before_u = gate_run(&mut rig, &cam, Arm::Before, false);
-    println!(
-        "gate readings: stop +0 near picks {:.2} %, before {:.2} %, lighting off {:.2} %; undrained +60 far picks {:.2} %, before {:.2} %",
-        picks.stop_near, before.stop_near, off.stop_near, picks_u.hold[2], before_u.hold[2]
-    );
-    assert!(
-        picks.far_px > 5.0,
-        "far {:.1} % of the display",
-        picks.far_px
-    );
-    for (seg, p, b) in [
-        ("still", picks.still, before.still),
-        ("fly", picks.fly, before.fly),
-        ("hold +30", picks.hold[1], before.hold[1]),
-        ("hold +60", picks.hold[2], before.hold[2]),
-    ] {
-        assert!(
-            p <= b + 1.0,
-            "{seg}: far {p:.2} % over 4 against the before's {b:.2} % + 1"
-        );
-    }
 }

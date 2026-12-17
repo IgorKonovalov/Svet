@@ -17,33 +17,31 @@ pub const BANNER_COLS: usize = 40;
 /// Rows the banner wraps into at most: the look's words in three (the look and the view) and the modes' line in six.
 pub const BANNER_ROWS: usize = 9;
 
-/// A key that changes the lighting mode: `F3` to `F8`, `M`, `Q`, `Comma`, `Semicolon`, `Delete`
-/// and `Insert`.
+/// A press that changes the lighting mode: the lamp's `F7`, the rest entries of the menu's
+/// lighting page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModeKey {
-    /// `F3`: full or coarse shadow walk.
+    /// Full or coarse shadow walk.
     ShadowWalk,
-    /// `F4`: the a-trous iterations, 4, 2, 1 in turn.
+    /// The a-trous iterations, 4, 2, 1 in turn.
     Atrous,
-    /// `F5`: edit boxes, or edit boxes and the gradient.
+    /// Edit boxes, or edit boxes and the gradient.
     History,
-    /// `F6`: full or half lighting resolution.
-    Resolution,
     /// `F7`: the headlamp.
     Lamp,
-    /// `F8`: the lamp's bounce from the probe volume.
+    /// The lamp's bounce from the probe volume.
     LampBounce,
-    /// `M`: the ore's emission pulse.
+    /// The ore's emission pulse.
     Pulse,
-    /// `Q`: the exposure: auto with the start's preset, auto symmetric, manual.
+    /// The exposure: auto with the start's preset, auto symmetric, manual.
     Exposure,
-    /// `Comma`: the store read by face or by the shading normal (ADR-0049).
+    /// The store read by face or by the shading normal (ADR-0049).
     StoreRead,
-    /// `Semicolon`: the light's filters weigh by the shading normal or the face normal.
+    /// The light's filters weigh by the shading normal or the face normal.
     LightWeights,
-    /// `Delete`: the a-trous filter's weights at a young pixel, with or without luminance.
+    /// The a-trous filter's weights at a young pixel, with or without luminance.
     YoungFilter,
-    /// `Insert`: an entity's emissive light, its own sample or the store's.
+    /// An entity's emissive light, its own sample or the store's.
     EntityLight,
     /// The menu's: the key light's far visibility from the store or the ray (ADR-0079).
     KeyFar,
@@ -87,13 +85,7 @@ impl Adaptation {
 }
 
 impl ModeKey {
-    pub const ALL: [Self; 5] = [
-        Self::ShadowWalk,
-        Self::History,
-        Self::Resolution,
-        Self::Lamp,
-        Self::Pulse,
-    ];
+    pub const ALL: [Self; 4] = [Self::ShadowWalk, Self::History, Self::Lamp, Self::Pulse];
 }
 
 /// The lighting modes the window's keys switch, and the banner that names them: shown for
@@ -104,8 +96,10 @@ pub struct Modes {
     /// The render profile's row (`profile: portable +2`, then `restart for: ...` while a
     /// rebuild is pending), written by the run when it changes; empty writes no row.
     pub profile: String,
+    /// The `--watch-shaders` mode (`crate::shaders::ShaderWatch::mode`), written by the run;
+    /// empty without the flag. A row `shaders: <mode>` while set.
+    pub shaders: String,
     pub lighting: svet_render::settings::Lighting,
-    pub resolution: svet_render::settings::LightingResolution,
     /// The ore's emission scale pulses.
     pub pulse: bool,
     /// The world source the line names first (`source showcase`), when it names one.
@@ -134,7 +128,7 @@ pub struct Modes {
     /// own pick (`--color-speckle A`; the menu's `speckle amount` row).
     pub speckle: Option<f32>,
     /// The drift's brightness amount on every one of [`Modes::color_rows`], the hue's turn
-    /// scaled with it (`--color-drift-amount`; the menu's `drift amount` row).
+    /// scaled with it (the menu's `drift amount` row).
     pub drift_amount: f32,
     /// The bloom's settings (`--bloom` and its knobs; the menu's `bloom` entry), on the look row.
     pub bloom: crate::cli::settings::BloomArgs,
@@ -156,25 +150,27 @@ pub struct Modes {
     /// The view's name after the look's words, from [`Modes::show_view`] with any view but
     /// `shaded`.
     view: Option<&'static str>,
+    /// The far field's arm and reach under `--far-field` (the menu's `far field` entry), a
+    /// banner row of its own; `None` with no far field placed.
+    pub far: Option<super::FarRow>,
     /// Voxels between the probe volume's probes: the line names it (`probes 16`) while the
     /// lamp's bounce is on.
     probe_spacing: u32,
     /// The headlamp's colour (`--lamp-kelvin`): the line names it after `lamp on`.
     pub(crate) lamp_color: crate::cli::LampColor,
-    /// The look the frame takes: `N` steps its preset's normal mode and tuning, `V` its far
+    /// The look the frame takes: `N` steps its preset's normal mode, `V` its far
     /// normal, `F9` its view.
     pub(crate) look: svet_render::settings::LookSettings,
     /// The preset `N` last chose, or `--look`'s with its part flags.
     pub(crate) preset: crate::LookPreset,
-    /// The run's mirror holds the field's band slots, so `N` steps through the field look.
-    pub(crate) field_surface: bool,
     /// Where the streamed mirror's new records are packed (`--mirror-pack`, `U`).
     pub(crate) mirror_pack: svet_render::Packing,
-    /// The upscaler `F10` cycles and `Z`'s sharpening, with their banner.
+    /// The upscaler `F10` cycles and the sharpening the menu's `sharpen` entry steps, with
+    /// their banner.
     pub(crate) upscaler: UpscalerBanner,
     /// The internal scale's name the upscaler runs at when it is not off.
     pub(crate) scale: &'static str,
-    /// `--pan`'s yaw, which `Period` stops and starts.
+    /// `--pan`'s yaw, which the menu's `pan` entry stops and starts.
     pub(crate) pan: Option<Pan>,
     /// The cutaway's mode, `X` (or the pad's `West`) cycles it.
     pub(crate) cutaway: crate::fly::CutawayMode,
@@ -236,7 +232,6 @@ pub struct QueueModes {
     pub angle: f32,
     pub refine: f32,
     pub withdraw: bool,
-    pub budget: svet_render::bake::Budget,
     pub full_first: Option<i32>,
     pub missing_light: svet_render::settings::MissingLight,
     pub reach: svet_render::bake::ReachMode,
@@ -250,7 +245,6 @@ impl Default for QueueModes {
             angle: svet_render::bake::QUEUE_ANGLE_WEIGHT,
             refine: svet_render::bake::QUEUE_REFINE_WEIGHT,
             withdraw: true,
-            budget: svet_render::bake::Budget::default(),
             full_first: Some(svet_render::settings::QueueSettings::DEFAULT_NEAR),
             missing_light: svet_render::settings::MissingLight::Chain,
             reach: svet_render::bake::ReachMode::Full,
@@ -287,7 +281,7 @@ pub enum HudRow {
     Lighting,
     /// `upscaler fsr2 at 1.5, sharpen 0.50, pan off`.
     Upscaler,
-    /// `queue order score, ...; withdraw on; budget ...; full first 2; missing light chain;
+    /// `queue order score, ...; withdraw on; full first 2; missing light chain;
     /// reach full`.
     Queue,
     /// `cutaway auto, shadow ray on, dig radius 0.5 m`.
@@ -316,7 +310,7 @@ impl HudRow {
     pub fn prefix(self) -> &'static str {
         match self {
             Self::Look => "look ",
-            Self::Lighting => "lighting ",
+            Self::Lighting => "store read ",
             Self::Upscaler => "upscaler ",
             Self::Queue => "queue ",
             Self::Controls => "cutaway ",
@@ -329,15 +323,11 @@ impl HudRow {
 
 impl Modes {
     /// The modes at the start, the banner shown from `now_ms`.
-    pub fn new(
-        lighting: svet_render::settings::Lighting,
-        resolution: svet_render::settings::LightingResolution,
-        now_ms: f64,
-    ) -> Self {
+    pub fn new(lighting: svet_render::settings::Lighting, now_ms: f64) -> Self {
         Self {
             profile: String::new(),
+            shaders: String::new(),
             lighting,
-            resolution,
             pulse: false,
             source: None,
             sky: false,
@@ -366,11 +356,11 @@ impl Modes {
             readout: None,
             look_words: None,
             view: None,
+            far: None,
             probe_spacing: svet_render::RenderSettings::DEFAULT_PROBE_SPACING,
             lamp_color: crate::cli::LampColor::default(),
             look: svet_render::settings::LookSettings::default(),
             preset: crate::LookPreset::DEFAULT,
-            field_surface: false,
             mirror_pack: svet_render::Packing::default(),
             upscaler: UpscalerBanner::new(UpscalerMode::Off, "1"),
             scale: "1.5",
@@ -430,6 +420,9 @@ impl Modes {
             out.push_str(&self.profile);
             out.push('\n');
         }
+        if !self.shaders.is_empty() {
+            let _ = writeln!(out, "shaders: {}", self.shaders);
+        }
         for row in HudRow::ALL {
             self.write_row(row, out);
             out.push('\n');
@@ -467,6 +460,10 @@ impl Modes {
                     let _ = write!(out, "{lo}..{hi}");
                 } else {
                     out.push_str("off");
+                }
+                if let Some(far) = &self.far {
+                    out.push_str(", ");
+                    far.write(out);
                 }
                 let _ = write!(out, ", view {}, ", self.look.view.name());
                 self.bloom.write_words(out);
@@ -507,12 +504,7 @@ impl Modes {
                     }
                     svet_render::bake::QueueOrder::Distance => out.push_str("queue order distance"),
                 }
-                let _ = write!(
-                    out,
-                    "; withdraw {}; budget {}; full first ",
-                    on(q.withdraw),
-                    q.budget
-                );
+                let _ = write!(out, "; withdraw {}; full first ", on(q.withdraw));
                 match q.full_first {
                     Some(r) => {
                         let _ = write!(out, "{r}");
@@ -579,7 +571,7 @@ impl Modes {
     }
 
     /// The auto symmetric preset `Q` passes through: its key, floor and time constants over
-    /// the start's auto (metering, ceiling, anchor, highlight, rate and strength kept).
+    /// the start's auto (metering, limits, rate and strength kept).
     fn symmetric(&self) -> svet_render::exposure::AutoExposure {
         let s = Adaptation::Symmetric.preset();
         let (key, min, cone_floor) = (s.key, s.min, s.cone_floor);
@@ -616,7 +608,7 @@ impl Modes {
 
     /// Switches the mode `key` changes and shows the banner from `now_ms`.
     pub fn press(&mut self, key: ModeKey, now_ms: f64) {
-        use svet_render::settings::{HistoryKill, LightingResolution, ShadowWalk};
+        use svet_render::settings::{HistoryKill, ShadowWalk};
         let symmetric = self.symmetric();
         let l = &mut self.lighting;
         match key {
@@ -639,12 +631,6 @@ impl Modes {
                     HistoryKill::Gradient => HistoryKill::Edits,
                 }
             }
-            ModeKey::Resolution => {
-                self.resolution = match self.resolution {
-                    LightingResolution::Full => LightingResolution::Half,
-                    LightingResolution::Half => LightingResolution::Full,
-                }
-            }
             ModeKey::StoreRead => {
                 l.store_read = match l.store_read {
                     svet_render::settings::StoreRead::Face => {
@@ -658,8 +644,7 @@ impl Modes {
             ModeKey::KeyFar => {
                 l.key_far = match l.key_far {
                     svet_render::settings::KeyFar::Baked => svet_render::settings::KeyFar::Column,
-                    svet_render::settings::KeyFar::Column => svet_render::settings::KeyFar::Ray,
-                    svet_render::settings::KeyFar::Ray => svet_render::settings::KeyFar::Baked,
+                    svet_render::settings::KeyFar::Column => svet_render::settings::KeyFar::Baked,
                 }
             }
             ModeKey::KeyFarMix => {
@@ -717,19 +702,18 @@ impl Modes {
         self.banner_at = now_ms;
     }
 
-    /// The light's resolution and its filters in words, as the aliasing row names them:
-    /// `store read face, weights normal, lighting half`.
+    /// The light's store read and its filters' weights in words, as the aliasing row names
+    /// them: `store read face, weights normal`.
     pub fn write_filter_words(&self, out: &mut String) {
         let _ = write!(
             out,
-            "store read {}, weights {}, lighting {}",
+            "store read {}, weights {}",
             self.lighting.store_read.name(),
-            self.lighting.light_weights.name(),
-            self.resolution.name()
+            self.lighting.light_weights.name()
         );
     }
 
-    /// The modes in words (`lighting half, ..., lamp bounce on at 64 rays 1/8, probes 16, ...,
+    /// The modes in words (`store read face, ..., lamp bounce on at 64 rays 1/8, probes 16, ...,
     /// exposure auto eye +1.53 EV`), after `source NAME, ` when the modes name a source and
     /// `ore KINDS, ` when they name the ore's kinds.
     pub fn line(&self) -> String {
@@ -765,6 +749,9 @@ impl Modes {
             out.push_str(self.leaf_shadow.words());
             self.write_key_far(out);
             self.write_no_record(out);
+            if l.entity_sun_shadow != svet_render::settings::EntitySunShadow::default() {
+                let _ = write!(out, "entity sun shadow {}, ", l.entity_sun_shadow.name());
+            }
             if l.key_cover != svet_render::settings::KeyCover::default() {
                 let _ = write!(out, "key cover {}, ", l.key_cover.name());
             }
@@ -776,12 +763,6 @@ impl Modes {
             }
             if l.sky_bounce > 0.0 {
                 let _ = write!(out, "sky bounce {}, ", l.sky_bounce);
-            }
-            if l.key_cap > 0.0 {
-                let _ = write!(out, "key cap {} voxels, ", l.key_cap);
-            }
-            if l.sky_down_skip {
-                out.push_str("no sky ray looking down, ");
             }
             if l.key_history != svet_render::settings::Lighting::DEFAULT_KEY_HISTORY {
                 let _ = write!(out, "key history {}, ", l.key_history);
@@ -798,43 +779,6 @@ impl Modes {
             if self.vines {
                 out.push_str("vines on, ");
             }
-            if let svet_render::exposure::Exposure::Auto(a) = l.exposure {
-                if let Some(n) = a.sky_anchor_ev {
-                    let _ = write!(out, "sky anchor {n}, ");
-                }
-                if a.sky_anchor_ev.is_some()
-                    && a.sky_anchor_share
-                        != svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_SHARE
-                {
-                    if a.sky_anchor_share > 0.0 {
-                        let _ = write!(out, "sky anchor share {}, ", a.sky_anchor_share);
-                    } else {
-                        out.push_str("sky anchor share off, ");
-                    }
-                }
-                if a.sky_anchor_ev.is_some()
-                    && a.sky_anchor_floor
-                        != svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_FLOOR
-                {
-                    if a.sky_anchor_floor > 0.0 {
-                        let _ = write!(out, "sky anchor floor {}, ", a.sky_anchor_floor);
-                    } else {
-                        out.push_str("sky anchor floor off, ");
-                    }
-                }
-                if a.sky_anchor_ev.is_some() {
-                    match a.sky_anchor_lift {
-                        None => out.push_str("sky anchor lift off, "),
-                        Some(l)
-                            if l
-                                != svet_render::exposure::AutoExposure::DEFAULT_SKY_ANCHOR_LIFT =>
-                        {
-                            let _ = write!(out, "sky anchor lift {l}, ");
-                        }
-                        Some(_) => {}
-                    }
-                }
-            }
         }
         if let svet_render::exposure::Exposure::Auto(a) = l.exposure {
             if a.rate_ev_s != svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_RATE_EV_S {
@@ -844,24 +788,18 @@ impl Modes {
                 let _ = write!(out, "exposure strength {}, ", a.strength);
             }
         }
-        if let svet_render::exposure::Exposure::Auto(a) = l.exposure
-            && a.highlight_percentile > 0.0
-        {
-            let _ = write!(out, "exposure highlight {}, ", a.highlight_percentile);
-        }
         self.write_diag(out);
         let _ = write!(
             out,
-            "lighting {}, store read {}, weights {}, shadow walk {}, history {}, lamp {}, lamp bounce {} at {} rays 1/{}",
-            self.resolution.name(),
+            "store read {}, weights {}, shadow walk {}, history {}, lamp {}, lamp bounce {} at {} rays 1/{}",
             l.store_read.name(),
             l.light_weights.name(),
             l.shadow_walk.name(),
             l.history.name(),
             LampWords(l.lamp, self.lamp_color),
             on(l.lamp_bounce),
-            l.rays(),
-            l.slices(),
+            svet_render::settings::Lighting::PROBE_RAYS,
+            svet_render::settings::Lighting::PROBE_SLICES,
         );
         if l.lamp_bounce {
             let _ = write!(out, ", probes {}", self.probe_spacing);
@@ -885,44 +823,33 @@ impl Modes {
     }
 
     /// The rows off their default and the diagnosis switches that are on, in words, as the
-    /// line names them before the lighting's (`light history on, key jitter off, stair rules
+    /// line names them before the lighting's (`light history far off, key jitter off, stair rules
     /// off, queue freeze on, `); empty with all off.
     pub fn write_diag(&self, out: &mut String) {
         let h = &self.diag.hooks;
-        if self.lighting.light_history != crate::default_lighting().light_history {
-            out.push_str(if self.lighting.light_history {
-                "light history on, "
+        if self.lighting.light_history_far != crate::default_lighting().light_history_far {
+            out.push_str(if self.lighting.light_history_far {
+                "light history far on, "
             } else {
-                "light history off, "
+                "light history far off, "
             });
-        }
-        if self.lighting.landing_fade {
-            out.push_str("landing fade on, ");
-        }
-        if self.lighting.source_fade {
-            out.push_str("source fade on, ");
-        }
-        if self.lighting.dig_hold != crate::default_lighting().dig_hold {
-            out.push_str("dig hold ");
-            out.push_str(self.lighting.dig_hold.name());
-            out.push_str(", ");
-        }
-        if self.lighting.dig_estimate != crate::default_lighting().dig_estimate {
-            out.push_str("dig estimate ");
-            out.push_str(self.lighting.dig_estimate.name());
-            out.push_str(", ");
-        }
-        if self.lighting.light_history_far {
-            out.push_str("light history far on, ");
-        }
-        if self.lighting.far_light_wide {
-            out.push_str("far light wide on, ");
         }
         if h.key_no_jitter {
             out.push_str("key jitter off, ");
         }
         if h.no_stair {
             out.push_str("stair rules off, ");
+        }
+        // `--light-hooks`' words, joined by `+`: `light hooks keyoff+skyalways, `.
+        let named = [(h.key_off, "keyoff"), (h.sky_ray_always, "skyalways")];
+        let mut first = true;
+        for (_, name) in named.iter().filter(|(on, _)| *on) {
+            out.push_str(if first { "light hooks " } else { "+" });
+            out.push_str(name);
+            first = false;
+        }
+        if !first {
+            out.push_str(", ");
         }
         if self.diag.queue_frozen {
             out.push_str("queue freeze on, ");
@@ -1004,12 +931,25 @@ pub fn start_row(out: &mut String) {
 }
 
 /// Appends a path run's mode row to `out` as a banner row: `benchmark 23 s / 37 s`, `tour -
-/// move or look to fly`, `free flight - T resumes the tour`; nothing once the run ended. Under
-/// `--tester` a second row names the help key.
-pub fn write_path_row(out: &mut String, player: &crate::path::PathPlayer, tester: bool) {
+/// move or look to fly`, `free flight - T resumes the tour`; nothing once the run ended. A
+/// tester benchmark that has waited `far_wait_s` seconds for the far field reads `far field
+/// filling 12 s, benchmark next`. Under `--tester` a second row names the help key.
+pub fn write_path_row(
+    out: &mut String,
+    player: &crate::path::PathPlayer,
+    tester: bool,
+    far_wait_s: Option<f32>,
+) {
     use crate::path::{Drive, PathMode};
     start_row(out);
     match (player.mode, player.drive) {
+        (PathMode::Bench, Drive::Path { .. }) if far_wait_s.is_some() => {
+            let _ = write!(
+                out,
+                "far field filling {:.0} s, benchmark next",
+                far_wait_s.unwrap_or(0.0).floor()
+            );
+        }
         (PathMode::Bench, Drive::Path { t_s }) => {
             let _ = write!(
                 out,

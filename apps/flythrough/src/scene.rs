@@ -6,9 +6,14 @@ use crate::cave;
 use crate::logic::RUBBLE;
 use crate::showcase;
 use crate::thin_rig;
+use std::sync::Arc;
 use svet_audio::Listener;
 use svet_render::Camera;
-use svet_world::{Material, MaterialFlags, MaterialId, MaterialTable, stream::Residency};
+
+use svet_world::{
+    Material, MaterialFlags, MaterialId, MaterialTable, Prefab, Rot, StampedSource, VoxelCoord,
+    stream::Residency,
+};
 
 /// A still camera on the bounded level (seed 1), with the manual exposure the stillness and
 /// settle rigs pin it at. `--level --pose NAME` starts the fly-through there.
@@ -148,17 +153,17 @@ pub fn stream_record_chunks(r: Residency) -> u64 {
 /// of `nfr.md` §3, 3 GiB, of which the residency's records take their share.
 pub const STREAM_MIRROR_BUDGET: u64 = svet_render::GpuWorldConfig::DEFAULT_BUDGET_BYTES;
 
-/// The pool units the bounded level `world` needs, with the field surface's band slots when
-/// `field` ([`svet_render::MirrorBudget::for_world`], dig headroom included).
-pub fn level_pool_units(world: &svet_world::World, field: bool) -> u64 {
-    svet_render::MirrorBudget::for_world(world, field).pool_units
+/// The pool units the bounded level `world` needs ([`svet_render::MirrorBudget::for_world`],
+/// dig headroom included).
+pub fn level_pool_units(world: &svet_world::World) -> u64 {
+    svet_render::MirrorBudget::for_world(world).pool_units
 }
 
 /// The mirror budget of the bounded level unless `--mirror-budget` sets one: the pool
 /// [`level_pool_units`] needs and a record for each of its `chunks`, sized from the world it
 /// loads rather than the streamed default.
-pub fn level_mirror_budget(world: &svet_world::World, chunks: u64, field: bool) -> u64 {
-    svet_render::MirrorBudget::for_world(world, field).budget_bytes(chunks)
+pub fn level_mirror_budget(world: &svet_world::World, chunks: u64) -> u64 {
+    svet_render::MirrorBudget::for_world(world).budget_bytes(chunks)
 }
 
 /// The audio listener for `camera`: its position (voxel units), its forward and its up. The
@@ -178,7 +183,7 @@ pub fn listener(camera: &Camera) -> Listener {
 pub const THIN_RIG_WOOD: MaterialId = 5;
 
 /// `table` (the cave's rows) with the thin rig's wood appended at [`THIN_RIG_WOOD`], a crisp
-/// row ([`MaterialFlags::CRISP`]): the field surface draws its voxels as cubes.
+/// row ([`MaterialFlags::CRISP`]).
 pub fn with_wood(table: &MaterialTable) -> MaterialTable {
     with_wood_flags(table, MaterialFlags::CRISP)
 }
@@ -517,44 +522,74 @@ pub fn color_preset(
         .collect()
 }
 
-/// `table` (the cave's four rows after air) with the castle's seven rows appended at
-/// `castle::MATERIAL_BASE` on, in palette order: stone, trim (darker stone for ribs, tracery
-/// and merlons), slate, wood and iron, opaque; glass, translucent and tinted blue; and torch,
-/// emitting a warm light. None is indestructible, so a dig into the castle is an ordinary edit.
+/// `table` (the cave's four rows after air) with the castle's rows appended at
+/// `castle::MATERIAL_BASE` on, as its material file lists them (`castle::material_file`):
+/// stone, trim, slate, wood and iron, the six emitting glass hues, the torch and the candle.
+/// None is indestructible, so a dig into the castle is an ordinary edit.
 pub fn castle_materials(table: &MaterialTable) -> MaterialTable {
-    let mut t = table.clone();
     assert_eq!(
-        t.len(),
+        table.len(),
         usize::from(castle::MATERIAL_BASE),
         "the castle's rows follow the cave's"
     );
-    let row = |name: &str, albedo: [f32; 3]| Material {
-        albedo,
-        ..Material::named(name)
-    };
-    let rows = [
-        row("castle stone", [0.55, 0.53, 0.50]),
-        row("castle trim", [0.36, 0.35, 0.34]),
-        row("castle slate", [0.20, 0.22, 0.27]),
-        row("castle wood", [0.40, 0.27, 0.15]),
-        Material {
-            roughness: 0.5,
-            ..row("castle iron", [0.18, 0.18, 0.20])
-        },
-        Material {
-            flags: MaterialFlags::TRANSLUCENT,
-            opacity: 0.6,
-            ..row("castle glass", [0.25, 0.35, 0.85])
-        },
-        Material {
-            emission: [3.0, 1.7, 0.6],
-            ..row("castle torch", [1.0, 0.7, 0.3])
-        },
-    ];
-    for (i, m) in (castle::STONE..=castle::TORCH).zip(rows) {
-        assert_eq!(t.push(m), castle::material(i));
+    with_castle_rows(table)
+}
+
+/// The outdoor hills' table with the ore emissive and the castle's rows
+/// ([`castle_materials`]') after it: `--source outdoor --castle`'s, its castle stone row
+/// [`castle::stone_row`].
+pub fn outdoor_castle_materials() -> MaterialTable {
+    with_castle_rows(&with_emissive_ore(&outdoor_materials()))
+}
+
+/// `table` with the castle's file's rows appended in its order, each at the id its palette
+/// index maps to.
+fn with_castle_rows(table: &MaterialTable) -> MaterialTable {
+    let mut t = table.clone();
+    let stone = t.len() as MaterialId;
+    for (row, i) in castle::material_file()
+        .rows
+        .into_iter()
+        .zip(castle::ROW_INDICES)
+    {
+        assert_eq!(t.push(row), castle::material_from(stone, i));
     }
     t
+}
+
+/// The hall in the cave of `seed` with the castle's placements (from `castle::castle_prefabs`)
+/// written over it. Each `Arc` is moved in, so a prefab's unrotated copy is freed as its
+/// rotated one is made.
+pub fn hall_castle_source(
+    seed: u64,
+    placements: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+) -> StampedSource<cave::HallSource> {
+    StampedSource::new(cave::HallSource::new(seed), placements)
+}
+
+/// `base` with the castle's `placements` (from `castle::castle_prefabs_on` at `site`, in a
+/// table whose castle stone row is `stone`) written over it, after the site's
+/// `castle::Site::clear_box` is cleared to air (its sides banked by
+/// `castle::Site::clear_bank`) and its `castle::Site::fill_box` filled with the castle's
+/// stone.
+pub fn castle_stamped<S: svet_world::WorldSource>(
+    base: S,
+    site: &castle::Site,
+    stone: MaterialId,
+    placements: Vec<(Arc<Prefab>, VoxelCoord, Rot)>,
+) -> StampedSource<crate::structures::ClearedSource<S>> {
+    let (lo, hi) = site.clear_box();
+    let fill = site.fill_box().map(|(lo, hi)| (lo, hi, stone));
+    StampedSource::new(
+        crate::structures::ClearedSource {
+            base,
+            lo,
+            hi,
+            fill,
+            bank: site.clear_bank(),
+        },
+        placements,
+    )
 }
 
 /// `table` with the ore's dim and beacon rows ([`cave::ORE_KIND_ROWS`]) appended, in the
@@ -783,6 +818,12 @@ mod tests {
             compose(&OUTDOOR_ROWS, &[], true),
             with_emissive_ore(&outdoor_materials())
         );
+        let mut hills_castle = OUTDOOR_ROWS.to_vec();
+        hills_castle.extend_from_slice(&CASTLE_ROWS);
+        assert_eq!(
+            compose(&hills_castle, &[], true),
+            outdoor_castle_materials()
+        );
         // The ids the scenes write voxels with name the file's rows.
         let id = |n: &str| file.row(n).map(|(id, _)| id);
         assert_eq!(id("rock"), Some(cave::ROCK));
@@ -804,7 +845,7 @@ mod tests {
             assert_eq!(leaves.get(m).map(|r| r.name.as_str()), Some(n));
         }
         let castle = compose(&CASTLE_ROWS, &[], true);
-        for (i, n) in (castle::STONE..=castle::TORCH).zip(CASTLE_ROWS) {
+        for (i, n) in castle::ROW_INDICES.into_iter().zip(CASTLE_ROWS) {
             assert_eq!(
                 castle.get(castle::material(i)).map(|m| m.name.as_str()),
                 Some(n)
@@ -815,9 +856,11 @@ mod tests {
             rig.get(THIN_RIG_WOOD).map(|m| m.name.as_str()),
             Some("rig wood")
         );
-        // The built-in copy is the file.
+        // The built-in copy is the file, joined to the castle's rows.
         assert_eq!(
-            svet_assets::MaterialFile::parse(crate::materials::BUILT_IN).unwrap(),
+            crate::materials::with_castle_rows(
+                svet_assets::MaterialFile::parse(crate::materials::BUILT_IN).unwrap()
+            ),
             file
         );
     }
@@ -854,7 +897,7 @@ mod tests {
                 let extent = ChunkExtent::new([-1, -4, -1], [4, 5, 4]);
                 let (lo, hi) = (extent.min.0.map(|c| c * 64), extent.max.0.map(|c| c * 64));
                 let file = castle::castle_vox_where(4, castle::tiles_meeting(lo, hi));
-                let src = castle::castle_source(1, castle::castle_prefabs(&file).expect("mapped"));
+                let src = hall_castle_source(1, castle::castle_prefabs(&file).expect("mapped"));
                 let table = castle_materials(&with_emissive_ore(&cave_materials()));
                 std::sync::Arc::new(World::generate(extent, &src, &table))
             }
@@ -867,67 +910,45 @@ mod tests {
 
     /// The pool units and the budget (a record per extent chunk) the fly-through's own
     /// arithmetic gave for [`budget_world`]s at Plan 0071 Phase 4's start commit (`1ed05353`),
-    /// read from a run of that code: `(world, field, pool units, budget bytes)`. The
-    /// showcase's with the field (1 409 024 units) is left out: its band takes about 7 s in a
-    /// test build, past the quick tier's 30 s under load.
-    const OLD_BUDGETS: [(&str, bool, u64, u64); 5] = [
-        ("cave", false, 479_232, 31_127_296),
-        ("cave", true, 1_200_128, 77_264_640),
-        ("castle", false, 425_984, 27_738_432),
-        ("castle", true, 1_105_920, 71_254_336),
-        ("showcase", false, 581_632, 39_708_416),
+    /// read from a run of that code: `(world, pool units, budget bytes)`.
+    const OLD_BUDGETS: [(&str, u64, u64); 3] = [
+        ("cave", 479_232, 31_127_296),
+        ("castle", 425_984, 27_738_432),
+        ("showcase", 581_632, 39_708_416),
     ];
 
-    /// The engine's budget call against [`OLD_BUDGETS`]' rows `pick` takes.
-    fn check_budgets(pick: impl Fn(&str, bool) -> bool) {
-        let mut checked = 0;
-        for name in ["cave", "castle", "showcase"] {
-            let rows: Vec<_> = OLD_BUDGETS
-                .iter()
-                .filter(|r| r.0 == name && pick(name, r.1))
-                .collect();
-            if rows.is_empty() {
-                continue;
-            }
-            let world = budget_world(name);
-            let chunks = world.extent().len() as u64;
-            for &&(_, field, units, budget) in &rows {
-                let b = svet_render::MirrorBudget::for_world(&world, field);
-                assert_eq!(b.pool_units, units, "{name}, field {field}: pool units");
-                assert_eq!(b.pool_bytes, units * 64, "{name}, field {field}: bytes");
-                assert_eq!(b.budget_bytes(chunks), budget, "{name}, field {field}");
-                checked += 1;
-            }
-        }
-        assert!(checked > 0);
+    /// The engine's budget call against [`OLD_BUDGETS`]' row for world `name`.
+    fn check_budget(name: &str) {
+        let &(_, units, budget) = OLD_BUDGETS
+            .iter()
+            .find(|r| r.0 == name)
+            .expect("a row for the world");
+        let world = budget_world(name);
+        let chunks = world.extent().len() as u64;
+        let b = svet_render::MirrorBudget::for_world(&world);
+        assert_eq!(b.pool_units, units, "{name}: pool units");
+        assert_eq!(b.pool_bytes, units * 64, "{name}: bytes");
+        assert_eq!(b.budget_bytes(chunks), budget, "{name}");
     }
 
     /// Plan 0071 Phase 4: `MirrorBudget::for_world` gives what the fly-through's
     /// `level_pool_units` and `level_mirror_budget` gave, for the three worlds as the tests
-    /// size their mirrors (no band slots), and for the cave with the field's band slots. One
-    /// world per test, so each builds one: the cave's rows here, the castle's and the
-    /// showcase's in the two tests after.
+    /// size their mirrors. One world per test, so each builds one: the cave's row here, the
+    /// castle's and the showcase's in the two tests after.
     #[test]
     fn budget_matches_the_apps_arithmetic() {
-        check_budgets(|name, _| name == "cave");
+        check_budget("cave");
     }
 
-    /// [`budget_matches_the_apps_arithmetic`]'s castle row without band slots.
+    /// [`budget_matches_the_apps_arithmetic`]'s castle row.
     #[test]
     fn budget_matches_the_apps_arithmetic_castle() {
-        check_budgets(|name, field| !field && name == "castle");
+        check_budget("castle");
     }
 
-    /// [`budget_matches_the_apps_arithmetic`]'s showcase row without band slots.
+    /// [`budget_matches_the_apps_arithmetic`]'s showcase row.
     #[test]
     fn budget_matches_the_apps_arithmetic_showcase() {
-        check_budgets(|name, field| !field && name == "showcase");
-    }
-
-    /// [`budget_matches_the_apps_arithmetic`]'s other row: the castle's with the field's band
-    /// slots (a second test, so the two run side by side).
-    #[test]
-    fn budget_matches_the_apps_arithmetic_with_the_field() {
-        check_budgets(|name, field| field && name == "castle");
+        check_budget("showcase");
     }
 }

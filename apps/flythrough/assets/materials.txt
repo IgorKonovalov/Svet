@@ -5,7 +5,8 @@
 # Each scene takes its rows by name, in its own order (`flythrough --help`, `--materials`):
 # the cave rock, ore, shell, rubble; the showcase takes showcase rock and showcase ore as its
 # rock and ore, then its seven glowing rows (crystal, amethyst, ember, jade, citrine, rose,
-# sapphire); `--castle` adds the seven castle rows; the outdoor hills add grass, soil, bark and
+# sapphire); `--castle` adds the castle's rows (apps/castle/assets/materials.txt, joined to
+# this file's rows by name); the outdoor hills add grass, soil, bark and
 # the three leaf rows, then the species' leaf and bark rows; the thin and seam rigs add rig
 # wood; the cave and the level then add ore dim and ore beacon under `--ore-kinds three`.
 # `--emissive-ore off` clears the ores' emission. The file is read again once a second while
@@ -36,26 +37,6 @@ material amethyst
 material ember
   albedo 0.6 0.22 0.1
   emission 1.0 0.12 0.03
-
-# The castle (--castle), in its palette's order.
-material castle stone
-  albedo 0.55 0.53 0.5
-material castle trim
-  albedo 0.36 0.35 0.34
-material castle slate
-  albedo 0.2 0.22 0.27
-material castle wood
-  albedo 0.4 0.27 0.15
-material castle iron
-  albedo 0.18 0.18 0.2
-  roughness 0.5
-material castle glass
-  albedo 0.25 0.35 0.85
-  flags translucent
-  opacity 0.6
-material castle torch
-  albedo 1.0 0.7 0.3
-  emission 3.0 1.7 0.6
 
 # The thin and seam rigs' wood, drawn as cubes under the field look.
 material rig wood

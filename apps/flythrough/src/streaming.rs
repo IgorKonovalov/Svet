@@ -6,7 +6,7 @@ use svet_render::GpuWorld;
 use svet_runtime::streaming::{Deferrals, RadiusRule};
 
 use crate::report::SyncSeries;
-use svet_world::{ChunkCoord, Streamer, stream::Tier};
+use svet_world::{ChunkCoord, Streamer, lod::ClipCoord, stream::Tier};
 
 /// The pool size a streaming device's limits are requested for; capped at the adapter.
 pub(crate) const STREAM_POOL_BYTES: u64 = 2 << 30;
@@ -22,6 +22,10 @@ pub(crate) const SYNC_MS: u64 = 6;
 /// Syncs the per-second `sync:` line keeps: past this, its newest.
 pub(crate) const SYNC_LINE_SYNCS: usize = 4096;
 
+/// The ticks between two reads of which awaited clip chunks the mirror holds
+/// ([`Stream::clip_awaiting`]): a wanted-to-mirrored latency is late by up to this many ticks.
+pub(crate) const CLIP_POLL_TICKS: u64 = 8;
+
 /// The streaming state of the default mode.
 pub(crate) struct Stream {
     pub(crate) streamer: Streamer,
@@ -32,12 +36,19 @@ pub(crate) struct Stream {
     pub(crate) radius_changes: u32,
     /// Chunks the mirror deferred for space, and the streaks of syncs that deferred.
     pub(crate) deferrals: Deferrals,
-    /// Milliseconds since start at each `update` call, `tick_ms[t - 1]` for tick `t`.
+    /// Milliseconds since start at each `update` call, `tick_ms[t - 1]` for tick `t`; the
+    /// ticks before the stream was made read 0.
     pub(crate) tick_ms: Vec<f64>,
     /// Chunks loaded full and not yet mirrored, with the tick that first wanted them.
     pub(crate) awaiting: HashMap<ChunkCoord, u64>,
     /// Wanted-to-mirrored latency of each chunk mirrored full, in milliseconds.
     pub(crate) latency_ms: Vec<f64>,
+    /// While `Some` (the autopilot's flight sets it): the clip chunks inserted and not yet
+    /// mirrored, each with its wanted tick and its wanted-to-inserted latency in milliseconds.
+    pub(crate) clip_awaiting: Option<HashMap<ClipCoord, (u64, f64)>>,
+    /// The clip chunks mirrored while [`Stream::clip_awaiting`] is set, in order: each with
+    /// its wanted-to-inserted and wanted-to-mirrored latency in milliseconds.
+    pub(crate) clip_latency_ms: Vec<(ClipCoord, f64, f64)>,
     /// Render-thread CPU of `update + poll + sync`, per frame.
     pub(crate) cpu_ms: Vec<f64>,
     /// The last frame's `update`, `poll`, `apply_events` and `sync` CPU in milliseconds.
@@ -75,23 +86,18 @@ pub(crate) const FILL_AT_S: [f64; 2] = [5.0, 15.0];
 /// What the exit's `streaming:` lines read beyond the `frames:` line: when the first world
 /// frame ran (milliseconds since start) and how many latencies `Stream::latency_ms` held
 /// then, the chunks resident full in the world and mirrored full at [`FILL_AT_S`] after it,
-/// and the syncs' slot-image counters summed (used, edited, other flags, field).
+/// and the syncs' slot-image counters summed (used, edited, other flags).
 #[derive(Debug, Default)]
 pub(crate) struct ExitTally {
     pub(crate) first_ms: Option<f64>,
     pub(crate) latency_from: usize,
     pub(crate) fill: [Option<[u64; 2]>; 2],
-    pub(crate) images: [u64; 4],
+    pub(crate) images: [u64; 3],
 }
 
 impl ExitTally {
     pub(crate) fn note_sync(&mut self, s: &svet_render::SyncStats) {
-        let add = [
-            s.images_used,
-            s.images_edited,
-            s.images_other_flags,
-            s.images_field,
-        ];
+        let add = [s.images_used, s.images_edited, s.images_other_flags];
         for (t, a) in self.images.iter_mut().zip(add) {
             *t += a;
         }
@@ -147,7 +153,7 @@ impl ExitTally {
         cap: usize,
         queue: Option<&svet_render::bake::QueueStats>,
     ) -> String {
-        let [used, edited, flags, field] = self.images;
+        let [used, edited, flags] = self.images;
         let mean = |ns: u64, n: u64| ns as f64 / n.max(1) as f64 / 1e3;
         let masks = queue.map_or_else(
             || "masks n/a".to_owned(),
@@ -165,7 +171,7 @@ impl ExitTally {
             svet_render::Packing::Workers => "workers",
         };
         format!(
-            "streaming: mirror images ({packing}): made {}, used {used}, refused by the cap {}, dropped as edited {edited}, other flags {flags}, field {field}; held peak {} B of the cap {cap} B (now {} B); the workers a chunk: image mean {:.1} us over {} images, {masks}",
+            "streaming: mirror images ({packing}): made {}, used {used}, refused by the cap {}, dropped as edited {edited}, other flags {flags}; held peak {} B of the cap {cap} B (now {} B); the workers a chunk: image mean {:.1} us over {} images, {masks}",
             hook.made,
             hook.refused,
             hook.peak_bytes,
@@ -191,10 +197,12 @@ impl Stream {
             rule: RadiusRule::new(streamer.config().residency),
             radius_changes: 0,
             deferrals: Deferrals::default(),
+            tick_ms: vec![0.0; streamer.ticks() as usize],
             streamer,
-            tick_ms: Vec::new(),
             awaiting: HashMap::new(),
             latency_ms: Vec::new(),
+            clip_awaiting: None,
+            clip_latency_ms: Vec::new(),
             cpu_ms: Vec::new(),
             stages_ms: [0.0; 4],
             light_ms: 0.0,
@@ -228,14 +236,37 @@ impl Stream {
             self.awaiting.insert(c, tick.saturating_sub(u64::from(lat)));
         }
         let tick_ms = &self.tick_ms;
+        let at_tick = |t: u64| {
+            tick_ms
+                .get(t.max(1) as usize - 1)
+                .copied()
+                .unwrap_or(now_ms)
+        };
+        if let Some(clip) = self.clip_awaiting.as_mut() {
+            for (&at, &lat) in ev.clip_loaded.iter().zip(&ev.clip_latency_ticks) {
+                let wanted = tick.saturating_sub(u64::from(lat));
+                clip.insert(at, (wanted, now_ms - at_tick(wanted)));
+            }
+            for at in &ev.clip_evicted {
+                clip.remove(at);
+            }
+            // Polled every `CLIP_POLL_TICKS` ticks: a poll walks every chunk still waiting.
+            let done = &mut self.clip_latency_ms;
+            clip.retain(|&at, &mut (wanted, inserted)| {
+                if !tick.is_multiple_of(CLIP_POLL_TICKS) {
+                    return true;
+                }
+                let mirrored = svet_render::debug::clip_mirrored(mirror, at);
+                if mirrored {
+                    done.push((at, inserted, now_ms - at_tick(wanted)));
+                }
+                !mirrored
+            });
+        }
         let latency = &mut self.latency_ms;
         self.awaiting.retain(|&c, &mut wanted| {
             if mirror.is_mirrored(c) && !mirror.is_lod(c) {
-                let at = tick_ms
-                    .get(wanted.max(1) as usize - 1)
-                    .copied()
-                    .unwrap_or(now_ms);
-                latency.push(now_ms - at);
+                latency.push(now_ms - at_tick(wanted));
                 false
             } else {
                 true
@@ -326,11 +357,10 @@ mod tests {
                 images_used: 5 + k,
                 images_edited: 1,
                 images_other_flags: k,
-                images_field: 0,
                 ..Default::default()
             });
         }
-        assert_eq!(t.images, [11, 2, 1, 0]);
+        assert_eq!(t.images, [11, 2, 1]);
         let hook = svet_render::ImageHookStats {
             made: 4,
             refused: 3,
@@ -346,7 +376,7 @@ mod tests {
         };
         assert_eq!(
             t.images_line(svet_render::Packing::Workers, hook, 65_536, Some(&queue)),
-            "streaming: mirror images (workers): made 4, used 11, refused by the cap 3, dropped as edited 2, other flags 1, field 0; held peak 4096 B of the cap 65536 B (now 0 B); the workers a chunk: image mean 2.0 us over 4 images, masks mean 100.0 us, verdict mean 5.0 us over 10 chunks"
+            "streaming: mirror images (workers): made 4, used 11, refused by the cap 3, dropped as edited 2, other flags 1; held peak 4096 B of the cap 65536 B (now 0 B); the workers a chunk: image mean 2.0 us over 4 images, masks mean 100.0 us, verdict mean 5.0 us over 10 chunks"
         );
         assert!(
             t.images_line(svet_render::Packing::Inline, hook, 1, None)

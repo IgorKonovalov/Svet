@@ -8,8 +8,9 @@ Thumbs.db
 .vscode/
 .idea/
 
-# Claude Code local overrides and in-repo plan lanes
-# The agent harness is kept out of the public repo (owner, 2026-11-16).
+# Agent harness (Antigravity + legacy Claude worktrees)
+# The harness is kept out of the public repo (owner, 2026-11-16).
+.agents/
 .claude/
 CLAUDE.md
 

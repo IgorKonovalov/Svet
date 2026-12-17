@@ -1,7 +1,8 @@
 // The visibility pair (ADR-0070) of the temporal pass: its running means, the no-ray value's
-// fade, the sky term's source words, a landing's switch of source's fade and the dig hold's
-// box tests. Compiled after `sky.wgsl` and `edits.wgsl` and before `temporal.wgsl`, whose
-// uniforms (`params`, `sky`), bindings (`store`, `edits`) and helpers (`above_column`, the
+// fade, the sky term's source words, the held dig boxes' voxel test and the held dig value, the
+// history's agreement tests and the store's light over the far ramp. Compiled after
+// `sky.wgsl` and `edits.wgsl` and before `temporal.wgsl`, whose uniforms (`params`, `sky`),
+// bindings (`store`, `edits`, `counters`), private `stair_w` and helpers (`above_column`, the
 // store's readers) it uses.
 
 // The visibility pair (ADR-0070). The short mean's frames, and the age past which a sample is
@@ -197,13 +198,13 @@ fn no_ray_fade(t: f32, hp: vec4<f32>, accepted: bool, cap: f32) -> vec2<f32> {
 const FADE_EPS: f32 = 1.0 / 255.0;
 
 // The sky term's source at a hit, a reading's word (COUNT_STORE only), added to the moments'
-// w as `source / 32` (`source_fraction`): every reader of that w compares it against 0.5 or
-// 1.5, which a fraction under 0.5 leaves as it was. SOURCE_NONE: no store face, an entity or
+// w as `source / 32` (`source_fraction`): every reader of that w compares it against 0.5, 1.5
+// or KIND_PASSES - 0.5, which a fraction under 0.5 leaves as it was. SOURCE_NONE: no store face, an entity or
 // the sky off; RECORD: the face's own cell holds a fresh record (no ray); RECORD_STALE: it
 // holds one marked stale (the ray cast); OWN_SUMMARY and COLUMN: no record, the prior's value
 // from the chunk's own summary or the column held (`store_sky_fallback`; no ray); NO_VALUE: no
 // record and no prior's value (the ray cast); MISMATCH: a prior's value where the ray was cast;
-// LEVEL1, LEVEL2 and HORIZON: a held arm's value from that step of its chain
+// LEVEL1, LEVEL2 and HORIZON: the held no-record value from that step of its chain
 // (`no_record_value`; no ray). Words 7 and 11 are unused.
 const SOURCE_NONE: u32 = 0u;
 const SOURCE_RECORD: u32 = 1u;
@@ -232,6 +233,9 @@ fn sky_source(head: StoreHead, v: vec3<i32>, face: u32, p: vec3<f32>, nf: vec3<f
         if (store_summary_sky(head, v >> vec3<u32>(6u), face).y > 0.0) {
             return SOURCE_OWN_SUMMARY;
         }
+        if ((params.lighting & LIGHTING_HOOK_COLUMN_PRIOR) != 0u) {
+            return SOURCE_COLUMN;
+        }
         return u32(no_record_value(head, v >> vec3<u32>(6u), face, p, nf).y);
     }
     return SOURCE_NO_VALUE;
@@ -244,31 +248,49 @@ fn source_fraction(source: u32, on_entity: bool) -> f32 {
     return f32(source) / SOURCE_SCALE;
 }
 
-// The no-record sky arm (`Lighting::no_record_sky`, ADR-0103): `params.lighting2` bits 7 to 9.
-// Any other arm is `parents`.
-const NO_RECORD_BINARY: u32 = 0u;
+// Whether hit `rec` passes around the a-trous filter (the moments' w plus KIND_PASSES): no ray
+// was cast at it this frame, as the light pass casts them (shade.wgsl, light.wgsl). A ray is
+// the key light's shadow ray (the visibility sample `vis`'s b at 1), the sky rays (its a) at a
+// hit inside level 1's start, a list light's shadow ray (on, with shadows, its term over 0:
+// `light_lit`) or a near hit's own emissive sample (one that reads no store, `stored` false).
+// A far record's sky rays feed the pair's long mean, which the composite reads as it reads the
+// store's light.
+fn passes_filter(rec: HitRecord, vis: vec4<f32>, stored: bool) -> bool {
+    if (!rec.found) {
+        return false;
+    }
+    let far_rec = rec.level > 0u && !reads_store(rec);
+    if (vis.z > 2.0 * KEY_FROM_STORE || (!far_rec && (vis.a > 0.5 || !stored))) {
+        return false;
+    }
+    for (var i = 0u; i < lights.count; i++) {
+        let li = lights.l[i];
+        if ((li.flags & LIGHT_SHADOWS) != 0u && light_term(li, rec.p, rec.n) > 0.0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // The most a covered face's no-record value from summaries reads (`no_record_value`).
 const COVER_CAP: f32 = 0.15;
 
-fn no_record_arm() -> u32 {
-    return (params.lighting2 >> LIGHTING2_NO_RECORD_SHIFT) & 7u;
-}
-
-// Whether a no-record face holds its arm's value with no sky ray (`NoRecordHold::Held`).
+// Whether a no-record face holds its value (`no_record_value`) with no sky ray (`NoRecordHold::Held`).
 fn no_record_held() -> bool {
     return (params.lighting2 & LIGHTING2_NO_RECORD_HELD) != 0u;
 }
 
 // The record at word `rec`'s sky visibility for `face` in x, with a 1 in y; 0 where its mask
-// lacks the direction, it was baked with no sky (VIS_BAKED clear) or is SKY_STALE.
-fn record_sky(rec: u32, face: u32) -> vec2<f32> {
+// lacks the direction, it was baked with no sky (VIS_BAKED clear) or is SKY_STALE. `block` is
+// the table word, TABLE_COARSE off, of the record's block, whose fade the byte reads through
+// (a summary; store_read.wgsl's `store_byte`), or 0 (a parent record).
+fn record_sky(block: u32, rec: u32, face: u32) -> vec2<f32> {
     if (((store[rec + 6u] >> (16u + face)) & 1u) == 0u
         || (store[rec + VIS_WORD + 1u] & VIS_BAKED) == 0u
         || (store[rec + VIS_WORD + 1u] & SKY_STALE) != 0u) {
         return vec2<f32>(0.0);
     }
-    let byte = (store[rec + VIS_WORD + face / 4u] >> (8u * (face % 4u))) & 255u;
-    return vec2<f32>(f32(byte) / 255.0, 1.0);
+    return vec2<f32>(store_byte(store_fade(block), rec, VIS_WORD, face), 1.0);
 }
 
 // The first word of the level-`level` (1 or 2) parent record over chunk `c`
@@ -292,29 +314,24 @@ fn parent_record_at(head: StoreHead, c: vec3<i32>, level: u32) -> u32 {
 }
 
 // Whether chunk `c` holds a block whose summary is SKY_STALE (a dig's job queued): its faces
-// keep the sky ray under every arm.
+// keep the sky ray.
 fn summary_stale(head: StoreHead, c: vec3<i32>) -> bool {
-    let block = store_table(head, c) & ~TABLE_COARSE;
+    let block = store_table(head, c) & TABLE_FIRST;
     return block != 0u && (store[block + STORE_SUMMARY_AT + VIS_WORD + 1u] & SKY_STALE) != 0u;
 }
 
-// The no-record arm's sky visibility for face `face` of a voxel of chunk `c` (hit `p`, face
+// The no-record sky visibility (ADR-0103) for face `face` of a voxel of chunk `c` (hit `p`, face
 // normal `nf`) in x, its source word (`SOURCE_*`) in y, the chunk's own summary not consulted:
-// `binary` the column test (`column_estimate`); `parents` the level-1 and level-2 parents'
-// records, then the graded horizon (`horizon_sky`). A value from a parent's record is at most
+// the level-1 and level-2 parents' records, then the graded horizon (`horizon_sky`). A value from a parent's record is at most
 // COVER_CAP where the face is covered (its hit lifted SEED_LIFT along `nf` under its own
 // column's top, the test `horizon_sky` makes): a summary is one mean by direction over its
 // cell, so a roof's upper face and the floor under it count alike.
 fn no_record_value(head: StoreHead, c: vec3<i32>, face: u32, p: vec3<f32>, nf: vec3<f32>) -> vec2<f32> {
-    let arm = no_record_arm();
-    if (arm == NO_RECORD_BINARY) {
-        return vec2<f32>(column_estimate(p, nf), f32(SOURCE_COLUMN));
-    }
     let cap = select(1.0, COVER_CAP, under_own_column(p + nf * SEED_LIFT));
     for (var level = 1u; level <= 2u; level++) {
         let rec = parent_record_at(head, c, level);
         if (rec != 0u) {
-            let r = record_sky(rec, face);
+            let r = record_sky(0u, rec, face);
             if (r.y > 0.0) {
                 return vec2<f32>(min(r.x, cap), f32(SOURCE_LEVEL1 + level - 1u));
             }
@@ -356,7 +373,7 @@ fn horizon_sky(p: vec3<f32>, nf: vec3<f32>) -> f32 {
                 continue;
             }
         }
-        let t = max(atan(column_horizon_tan(q, vec2<f32>(cos(phi), sin(phi)))), 0.0);
+        let t = max(atan(column_horizon_tan(q, vec2<f32>(cos(phi), sin(phi)), false)), 0.0);
         if (up) {
             sum += w * cos(t) * cos(t) / (2.0 * PI);
         } else {
@@ -366,77 +383,9 @@ fn horizon_sky(p: vec3<f32>, nf: vec3<f32>) -> f32 {
     return clamp(sum, 0.0, 1.0);
 }
 
-// A landing's switch of source fades (`Params::history` bit 4, `Lighting::source_fade`; ADR-0076
-// rule 3): a face whose sky term comes from its own cell's record with no ray, at a pixel that
-// takes no light history, shows `term` (the record's baked term) mixed from what it showed
-// before its chunk held a block (`no_record_before`: a held arm's value, else the column's
-// answer at the hit lifted along `n`) times the sky's irradiance about the shading normal, by
-// `(d + 1) / FADE_F` (`source_fade_weight`), `d` the frames since the chunk's first block landed (its block's word at
-// STORE_LANDED_AT, that frame plus one; 0 none); `term` alone from FADE_F frames on, with no
-// word, or with the bit clear.
-fn source_faded(term: vec3<f32>, head: StoreHead, v: vec3<i32>, rec: HitRecord, n: vec3<f32>) -> vec3<f32> {
-    let w = source_fade_weight(head, v);
-    if (w >= 1.0) {
-        return term;
-    }
-    let before = no_record_before(head, v, rec, n) * sky_open_by_normal(rec.n);
-    return mix(before, term, w);
-}
-
-// `source_faded`'s weight of the record at voxel `v`'s chunk: `(d + 1) / FADE_F` inside its
-// block's fade, else 1.
-fn source_fade_weight(head: StoreHead, v: vec3<i32>) -> f32 {
-    if ((params.history & 16u) == 0u) {
-        return 1.0;
-    }
-    let block = store_table(head, v >> vec3<u32>(6u)) & ~TABLE_COARSE;
-    if (block == 0u) {
-        return 1.0;
-    }
-    let w = store[block + STORE_LANDED_AT];
-    let d = params.frame - (w - 1u);
-    if (w == 0u || d >= u32(FADE_F) - 1u) {
-        return 1.0;
-    }
-    return f32(d + 1u) / FADE_F;
-}
-
-// The sky visibility a face showed before its chunk's first block landed, for the landing's
-// fade (`source_faded`): under a held arm its value at hit `rec` lifted along `n` with the
-// chunk's own summary not consulted (`no_record_value`), else the column's (`column_estimate`).
-fn no_record_before(head: StoreHead, v: vec3<i32>, rec: HitRecord, n: vec3<f32>) -> f32 {
-    if (!no_record_held()) {
-        return column_estimate(rec.p, n);
-    }
-    // The hit face's direction: `n` is its face normal.
-    let a = select(select(2u, 1u, abs(n.y) > 0.5), 0u, abs(n.x) > 0.5);
-    let face = 2u * a + select(0u, 1u, n[a] > 0.0);
-    return no_record_value(head, v >> vec3<u32>(6u), face, rec.p, n).x;
-}
-
-// A dig holds its light (`Params::history` bit 5, `Lighting::dig_hold`; ADR-0082 with no light
-// history). Whether `p` lies in a held dig box dilated by one voxel (as `in_edit`): the edit
-// boxes the encode keeps after the kill boxes from the edit's frame until the live queue holds
-// no dig and a fade's frames more. There a pixel with no light history reprojects the sky's
-// visibility pair alone (`pair_step` over the cast rays, then `no_ray_fade` at the landing),
-// as a pixel with the history does; its other parts keep none. Under bit 7 (`DigHold::On`) no
-// box is held here: the store holds the box's value as a record (`bake::held`).
-fn in_dig_hold(p: vec3<f32>) -> bool {
-    if ((params.history & 32u) == 0u || (params.history & 128u) != 0u) {
-        return false;
-    }
-    for (var i = edits.count; i < edits.count + edits.held; i++) {
-        let lo = vec3<f32>(edits.boxes[2u * i].xyz - 1);
-        let hi = vec3<f32>(edits.boxes[2u * i + 1u].xyz + 2);
-        if (all(p >= lo) && all(p <= hi)) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// Whether voxel `v` lies in a held dig box (`Lighting::dig_hold`'s boxes after the frame's kill
-// boxes, edits.wgsl) dilated by one voxel, whatever the hold's bits: the voxel test the CPU's
+// Whether voxel `v` lies in a held dig box (the boxes the frame keeps for a dig after its kill
+// boxes, edits.wgsl, from the edit's frame until the live queue holds no dig and a fade's frames
+// more) dilated by one voxel: the voxel test the CPU's
 // held record splits a cell's faces by (`bake::held`), so the faces read here are its dig faces.
 fn in_held_box(v: vec3<i32>) -> bool {
     for (var i = edits.count; i < edits.count + edits.held; i++) {
@@ -447,7 +396,7 @@ fn in_held_box(v: vec3<i32>) -> bool {
     return false;
 }
 
-// Face `face` of voxel `v`'s held dig value (ADR-0082, `DigEstimate::Depth`) in x, with a 1 in
+// Face `face` of voxel `v`'s held dig value (ADR-0082) in x, with a 1 in
 // y: where the voxel lies in a held dig box, its own cell's record holds no KEY_BAKED and the
 // first key word's bit `face` (`bake::DIG_HELD`; SKY_STALE or not), the direction's sky byte,
 // which no other read takes (the record's mask lacks the direction or it holds no VIS_BAKED,
@@ -457,30 +406,145 @@ fn store_dig_held(head: StoreHead, v: vec3<i32>, face: u32) -> vec2<f32> {
     if (edits.held == 0u || !in_held_box(v)) {
         return vec2<f32>(0.0);
     }
-    let rec = store_cell_record(head, v >> vec3<u32>(head.shift));
+    let at = store_cell_at(head, v >> vec3<u32>(head.shift));
+    let rec = at.x;
     if (rec == 0u || (store[rec + KEY_WORD + 1u] & KEY_BAKED) != 0u
         || ((store[rec + KEY_WORD] >> face) & 1u) == 0u) {
         return vec2<f32>(0.0);
     }
-    let byte = (store[rec + VIS_WORD + face / 4u] >> (8u * (face % 4u))) & 255u;
-    return vec2<f32>(f32(byte) / 255.0, 1.0);
+    return vec2<f32>(store_byte(store_fade(at.y), rec, VIS_WORD, face), 1.0);
 }
 
-// Whether a stale ring face's pair holds its record's estimate at the cap under the dig hold:
-// the bit set, the pixel with no light history (`hist`) and outside a held box. Its term is
-// then the record's baked term (temporal.wgsl's stale-ring path), the one it showed before the
-// dig marked the record stale, until the re-bake lands.
-fn dig_ring_held(hist: bool, p: vec3<f32>) -> bool {
-    return (params.history & 32u) != 0u && !hist && !in_dig_hold(p);
+// Whether a stale ring face's pair holds its record's estimate at the cap (`Params::history`
+// bit 5, set on every frame with a history): at a pixel with no light history (`hist`). Its
+// term is then the record's baked term (temporal.wgsl's stale-ring path), the one it showed
+// before the dig marked the record stale, until the re-bake lands.
+fn dig_ring_held(hist: bool) -> bool {
+    return (params.history & 32u) != 0u && !hist;
 }
 
-// Whether hit `rec` of lighting pixel `gid` reads the light passes' history: `Params::history`
-// bit 0, and under bit 2 (`Lighting::light_history_far`, a spike arm) only where the far
-// normal's weight is 1.
+// Whether hit `rec` of lighting pixel `gid` reads the light passes' history
+// (`Lighting::light_history_far`): `Params::history` bit 0, where the far normal's weight is 1.
 fn light_history_at(gid: vec2<u32>, rec: HitRecord) -> bool {
     if ((params.history & 1u) == 0u) {
         return false;
     }
-    return (params.history & 4u) == 0u
-        || far_normal_weight(params.views[view_of(full_px(gid))], rec.t) >= 1.0;
+    return far_normal_weight(params.views[view_of(gid)], rec.t) >= 1.0;
+}
+
+// The store's light at a far record over the ramp past level 1's start (`light_ramp_far`'s
+// weight `wr` < 1), read as the near face beside it: `light` the store's value (the chain's
+// where no record; by normal under LIGHTING_STORE_BY_NORMAL) and sky term (the record or its
+// fallback) at `1 - wr`, before the exposure; `sky` whether the sky term answered; `key` the
+// key record where LIGHTING_KEY_COLUMN is clear (`store_key_visibility`'s pair).
+struct RampStore {
+    light: vec3<f32>,
+    sky: bool,
+    key: vec2<f32>,
+}
+
+fn ramp_store_light(rec: HitRecord, nf: vec3<f32>, wr: f32) -> RampStore {
+    var out = RampStore();
+    let head = store_head();
+    let voxel = store_voxel(rec.p, nf);
+    let face = store_face(rec.axis, nf);
+    var value = store_brick_value(head, voxel, face);
+    if (value.w == 0.0) {
+        value = store_fallback(head, voxel, face);
+    }
+    if (value.w > 0.0) {
+        var e = value;
+        if ((params.lighting & LIGHTING_STORE_BY_NORMAL) != 0u && any(rec.n != nf)) {
+            e = store_value_by_normal(head, voxel, face, value, rec.n);
+        }
+        out.light = e.xyz * (1.0 - wr);
+    }
+    if (sky_on()) {
+        var sv = store_sky_visibility(head, voxel, face);
+        if (sv.y == 0.0) {
+            sv = store_sky_fallback(head, voxel, face, rec.p, nf);
+        }
+        if (sv.y > 0.0) {
+            out.light += sky_baked_term(head, voxel, face, sv.x, rec, nf) * (1.0 - wr);
+            out.sky = true;
+        }
+    }
+    if ((params.lighting & LIGHTING_KEY_COLUMN) == 0u) {
+        out.key = store_key_visibility(head, voxel, face, rec.n);
+    }
+    return out;
+}
+
+// The smoothed normal `g` of a cube-face hit whose stored shading normal `n` is the far normal's
+// blend `normalize(mix(f, g, w))` toward it from face normal `f` (the hit's axis, signed as `n`
+// leans): `w g = l n - (1 - w) f` with `l = |mix|` the root of
+// `l^2 - 2 l (1 - w) (n.f) + (1 - w)^2 - w^2 = 0`, real for `w >= 1/2`; `n` itself at 1.
+fn far_unmixed(rec: HitRecord, w: f32) -> vec3<f32> {
+    if (w >= 1.0 || rec.axis < 0) {
+        return rec.n;
+    }
+    let f = select(vec3<f32>(0.0), vec3<f32>(select(-1.0, 1.0, rec.n[rec.axis] >= 0.0)), axis_mask(rec.axis));
+    let k = 1.0 - w;
+    let nf = dot(rec.n, f);
+    let l = k * nf + sqrt(max(k * k * nf * nf - k * k + w * w, 0.0));
+    return normalize(l * rec.n - k * f);
+}
+
+// Whether view `a` is view `b` but for the jitter: the same origin, axes and frustum.
+fn view_still(a: View, b: View) -> bool {
+    return all(a.origin == b.origin) && all(a.right == b.right) && all(a.up == b.up)
+        && all(a.fwd == b.fwd) && a.tan_left == b.tan_left && a.tan_right == b.tan_right
+        && a.tan_up == b.tan_up && a.tan_down == b.tan_down;
+}
+
+// Whether previous hit `prev` agrees with this frame's hit `rec` (reprojected to `pp`) within
+// `tol` voxels: a hit of the same thing, with the same material and a normal within
+// HISTORY_COS, or with LIGHTING_HOOK_ANY_HISTORY whatever the material and normal. Where
+// `stair_w` is over one half (the stair test) the smoothed normals (`far_unmixed`, both at this
+// hit's weight) are compared within HISTORY_COS and the material is not: a tread and its
+// riser under the jitter share the irradiance history, which is before albedo. With `own_still`
+// (a world hit's own pixel at a still camera, `view_still`) only the thing is tested, not the
+// position, the material or the normal: the pixel's footprint is the same as the frame
+// before's, and under the jitter its hit moves between the faces inside it (a trunk's side and
+// its top, two faces of a corner), whose irradiance the footprint's history averages.
+fn history_agrees(prev: HitRecord, rec: HitRecord, pp: vec3<f32>, tol: f32, own_still: bool) -> bool {
+    if (!prev.found || !same_thing(prev, rec)) {
+        return false;
+    }
+    if (own_still) {
+        return true;
+    }
+    if (distance(prev.p, pp) > tol) {
+        return false;
+    }
+    if ((params.lighting & LIGHTING_HOOK_ANY_HISTORY) != 0u) {
+        return true;
+    }
+    if (stair_w > 0.5) {
+        return dot(far_unmixed(prev, stair_w), far_unmixed(rec, stair_w)) >= HISTORY_COS;
+    }
+    return prev.material == rec.material && dot(prev.n, rec.n) >= HISTORY_COS;
+}
+
+// Counts a reset pixel's cause into `counters` (COUNT_STORE only): the first test previous
+// hit `prev` fails, in the order material (word 6; not under the stair test), normal (word 7;
+// the smoothed normals under it), anything else (word 8; every cause where `own_still`, which
+// tests neither material nor normal).
+fn count_rejection(prev: HitRecord, rec: HitRecord, own_still: bool) {
+    if (own_still) {
+        atomicAdd(&counters[8], 1u);
+        return;
+    }
+    let stair = stair_w > 0.5;
+    var cos = dot(prev.n, rec.n);
+    if (stair) {
+        cos = dot(far_unmixed(prev, stair_w), far_unmixed(rec, stair_w));
+    }
+    if (prev.found && same_thing(prev, rec) && !stair && prev.material != rec.material) {
+        atomicAdd(&counters[6], 1u);
+    } else if (prev.found && same_thing(prev, rec) && cos < HISTORY_COS) {
+        atomicAdd(&counters[7], 1u);
+    } else {
+        atomicAdd(&counters[8], 1u);
+    }
 }

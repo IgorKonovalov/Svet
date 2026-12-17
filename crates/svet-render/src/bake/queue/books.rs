@@ -9,20 +9,11 @@ use super::*;
 use crate::bake::store::note_change;
 use std::collections::{HashMap, HashSet};
 
-/// Voxels from the eye within which a neighbouring column's chunks join the snapshot's words:
-/// the encode's eye may cross into it before the next snapshot.
-const AROUND_MARGIN: f32 = 16.0;
-
-/// A chunk's summary record, by chunk.
-type Summary = ([i32; 3], [u32; BRICK_WORDS]);
-
 /// The books as of one bake step, owned.
 #[derive(Debug, Default)]
 pub(crate) struct Books {
     /// The message's frame the step read.
     pub(crate) frame: u64,
-    /// The step's eye (voxels), which [`Books::around`] was read under.
-    pub(crate) eye: [f32; 3],
     pub(crate) stats: QueueStats,
     pub(crate) shells: (u64, u64),
     pub(crate) ages: (Vec<u32>, Vec<u32>),
@@ -46,11 +37,6 @@ pub(crate) struct Books {
     pub(crate) catching_up: HashSet<[i32; 3]>,
     /// The store's counts with no GPU words read ([`Store::stats`]).
     pub(crate) store_stats: StoreStats,
-    /// The words of the blocks in the columns under the step's eye, its chunk's summary and
-    /// the records' cell: what [`crate::bake::sky_over_floor`] reads.
-    pub(crate) around: BTreeMap<[i32; 3], Vec<u32>>,
-    pub(crate) around_summary: Option<Summary>,
-    pub(crate) cell: u32,
     /// The queue's dig trace after the step, under [`BakeQueue::trace_digs`] (a reading).
     pub(crate) dig_trace: Option<DigTrace>,
     /// The chunks whose block is the coarse pass's, under [`BakeQueue::trace_digs`] (a reading).
@@ -60,10 +46,9 @@ pub(crate) struct Books {
 }
 
 impl Books {
-    /// The snapshot of `q` and `store` after the step that read `frame`, with the words under
-    /// `eye` (voxels): `lesser` from the queue's [`BooksKeep`] by the chunks changed since the
+    /// The snapshot of `q` and `store` after the step that read `frame`: `lesser` from the queue's [`BooksKeep`] by the chunks changed since the
     /// last snapshot, the rest copied whole.
-    pub(crate) fn of(q: &mut BakeQueue, store: &mut Store, frame: u64, eye: [f32; 3]) -> Self {
+    pub(crate) fn of(q: &mut BakeQueue, store: &mut Store, frame: u64) -> Self {
         let lesser = {
             profiling::scope!("bake thread: books lesser");
             let mut keep = std::mem::take(&mut q.books_keep);
@@ -72,23 +57,17 @@ impl Books {
             q.books_keep = keep;
             lesser
         };
-        Self::with(q, store, frame, eye, lesser)
+        Self::with(q, store, frame, lesser)
     }
 
     /// [`Books::of`] with `lesser` read over every block: the reference the kept one equals.
     #[cfg(test)]
-    pub(crate) fn full(q: &BakeQueue, store: &Store, frame: u64, eye: [f32; 3]) -> Self {
-        Self::with(q, store, frame, eye, Arc::new(lesser_of(q, store)))
+    pub(crate) fn full(q: &BakeQueue, store: &Store, frame: u64) -> Self {
+        Self::with(q, store, frame, Arc::new(lesser_of(q, store)))
     }
 
     /// The snapshot with `lesser` given.
-    fn with(
-        q: &BakeQueue,
-        store: &Store,
-        frame: u64,
-        eye: [f32; 3],
-        lesser: Arc<HashSet<[i32; 3]>>,
-    ) -> Self {
+    fn with(q: &BakeQueue, store: &Store, frame: u64, lesser: Arc<HashSet<[i32; 3]>>) -> Self {
         let (busy, catching_up) = {
             profiling::scope!("bake thread: books busy");
             let jobs: HashSet<[i32; 3]> = q.lp.chunks().map(|c| c.0).collect();
@@ -120,18 +99,13 @@ impl Books {
                 BlockedView(q.blocked.marks().clone()),
             )
         };
-        let (around, around_summary) = {
-            profiling::scope!("bake thread: books around");
-            around(store, eye)
-        };
         Self {
             frame,
-            eye,
             stats: q.stats,
             shells: q.shells(),
             ages: (q.ages_first.clone(), q.ages_full.clone()),
             idle: q.lp.idle()
-                && q.fades.is_empty()
+                && q.shader_fades.len() == 0
                 && q.counted_idle
                 && q.stats.depth == 0
                 && q.digs.is_empty()
@@ -148,9 +122,6 @@ impl Books {
             busy,
             catching_up,
             store_stats: store.stats(0, 0, 0),
-            around,
-            around_summary,
-            cell: store.cell,
             dig_trace: q.trace_digs.then(|| q.dig_trace()),
             coarse: q.trace_digs.then(|| store.coarse.clone()),
             rule_hashes: q.rule_hashes.clone(),
@@ -170,60 +141,7 @@ impl Books {
                 + self.catching_up.len())
                 * set
             + (self.ages.0.len() + self.ages.1.len()) * 4
-            + self
-                .around
-                .values()
-                .map(|w| w.len() * 4 + 12)
-                .sum::<usize>()
     }
-
-    /// Whether `eye` lies where the snapshot's words reach: within [`AROUND_MARGIN`] of the
-    /// step's eye across, in its chunk's layer.
-    pub(crate) fn reaches(&self, eye: [f32; 3]) -> bool {
-        let layer = |v: f32| (v.floor() as i32).div_euclid(64);
-        (0..2).all(|k| (eye[k] - self.eye[k]).abs() <= AROUND_MARGIN)
-            && layer(eye[2]) == layer(self.eye[2])
-    }
-
-    /// [`crate::bake::sky_over_floor`] over the snapshot's words.
-    pub(crate) fn sky_over_floor(&self, eye: [f32; 3]) -> Option<(f32, crate::bake::AroundSource)> {
-        crate::bake::floor_sky(
-            |c| self.around.get(&c).map(Vec::as_slice),
-            |c| {
-                self.around_summary
-                    .as_ref()
-                    .filter(|(at, _)| *at == c)
-                    .map(|(_, s)| s)
-            },
-            self.cell,
-            eye,
-        )
-    }
-}
-
-/// The blocks of the columns [`crate::bake::sky_over_floor`] can read from `eye` and its
-/// neighbours within [`AROUND_MARGIN`], the eye's chunk and the two under it, and the eye
-/// chunk's summary.
-fn around(store: &Store, eye: [f32; 3]) -> (BTreeMap<[i32; 3], Vec<u32>>, Option<Summary>) {
-    let mut words = BTreeMap::new();
-    if !eye.iter().all(|v| v.is_finite()) {
-        return (words, None);
-    }
-    let chunk = eye.map(|v| (v.floor() as i32).div_euclid(64));
-    for dx in [-AROUND_MARGIN, 0.0, AROUND_MARGIN] {
-        for dy in [-AROUND_MARGIN, 0.0, AROUND_MARGIN] {
-            let cx = ((eye[0] + dx).floor() as i32).div_euclid(64);
-            let cy = ((eye[1] + dy).floor() as i32).div_euclid(64);
-            for dz in 0..=2 {
-                let c = [cx, cy, chunk[2] - dz];
-                if let Some(w) = store.words.get(&c) {
-                    words.entry(c).or_insert_with(|| w.clone());
-                }
-            }
-        }
-    }
-    let summary = store.light.summary(chunk).map(|s| (chunk, *s));
-    (words, summary)
 }
 
 /// The chunks of `store`'s blocks below their tier's count ([`BakeQueue::lesser`]).
@@ -410,42 +328,6 @@ impl QueueStats {
     }
 }
 
-/// The encode's reads of the books' snapshot while the bake thread runs (a reading): frames,
-/// frames whose eye lay past [`Books::reaches`], and frames whose sky over the floor read
-/// nothing at the encode's eye but an answer at the step's.
-/// The fourth count is the longest run of consecutive frames past the reach, the fifth the
-/// current run.
-#[derive(Default)]
-pub(crate) struct SnapshotReach {
-    counts: [std::sync::atomic::AtomicU64; 5],
-}
-
-impl SnapshotReach {
-    /// One encode at `eye` against `books`.
-    pub(crate) fn note(&self, books: &Books, eye: [f32; 3]) {
-        use std::sync::atomic::Ordering::Relaxed;
-        self.counts[0].fetch_add(1, Relaxed);
-        if books.reaches(eye) {
-            self.counts[4].store(0, Relaxed);
-        } else {
-            self.counts[1].fetch_add(1, Relaxed);
-            let run = self.counts[4].fetch_add(1, Relaxed) + 1;
-            self.counts[3].fetch_max(run, Relaxed);
-        }
-        if books.sky_over_floor(eye).is_none() && books.sky_over_floor(books.eye).is_some() {
-            self.counts[2].fetch_add(1, Relaxed);
-        }
-    }
-
-    pub(crate) fn read(&self) -> [u64; 4] {
-        let c = self
-            .counts
-            .each_ref()
-            .map(|c| c.load(std::sync::atomic::Ordering::Relaxed));
-        [c[0], c[1], c[2], c[3]]
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -461,7 +343,7 @@ mod tests {
         let mut store = Store::new(1 << 30);
         store.start_queue(window(0), crate::bake::BRICK_CELL);
         store.take_direct();
-        let mut q = BakeQueue::new(BakeSettings::default(), 1.0);
+        let mut q = BakeQueue::new(BakeSettings::default(), Slice::flat(1.0));
         q.bands = Some(Bands {
             focal_px: 1_000.0,
             lo: q.far_normal[0],
@@ -510,7 +392,7 @@ mod tests {
                 }
             }
             let key = q.books_keep.key;
-            let books = Books::of(&mut q, &mut store, step, [0.0; 3]);
+            let books = Books::of(&mut q, &mut store, step);
             let full = lesser_of(&q, &store);
             assert_eq!(*books.lesser, full, "step {step}");
             if q.books_keep.key == key {

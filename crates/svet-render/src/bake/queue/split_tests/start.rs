@@ -64,7 +64,7 @@ fn provisional_c(moved: bool) -> Rig {
 /// the bake thread's snapshot of them.
 fn reads(rig: &Rig) -> (bool, bool, bool) {
     let c = ChunkCoord(C);
-    let books = Books::full(&rig.queue, &rig.store, 0, rig.view.eye);
+    let books = Books::full(&rig.queue, &rig.store, 0);
     let snapshot = QueueRead {
         src: ReadSource::Books(&books),
         inbox: &rig.inbox,
@@ -243,7 +243,7 @@ fn order_rig() -> Rig {
             && r.queue.lp.open.is_empty()
             && r.queue.lp.pending.is_empty()
             && r.half.flights.is_empty()
-            && r.queue.fades.is_empty()
+            && r.queue.shader_fades.len() == 0
     });
     assert!(
         rig.queue.provisional.contains(&CU),

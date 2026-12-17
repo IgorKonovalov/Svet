@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -87,4 +87,13 @@ test("a_packed_archive_ships_the_assets_beside_the_binaries", (t) => {
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+// Plan 0118 Phase 5: the tester archive ships no inspector (ADR-0093): the script's binary loop
+// names the launcher and the fly-through only.
+test("the_archive_lists_no_inspector", () => {
+  const text = readFileSync(join(root, "scripts/package-tester.sh"), "utf8");
+  const loops = text.split("\n").filter((l) => /^\s*for bin in /.test(l));
+  assert.deepEqual(loops.map((l) => l.trim()), ["for bin in svet-tester flythrough; do"]);
+  assert.ok(!/\binspector\b/.test(text), "the script names no inspector");
 });

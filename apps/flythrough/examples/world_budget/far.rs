@@ -4,14 +4,12 @@
 //! ```text
 //! cargo run --release -p flythrough --example world_budget -- --source outdoor --far 3,22 --trees none
 //! cargo run --release -p flythrough --example world_budget -- --source outdoor --far 3,22 \
-//!     --trees forest --far-rule level --leaf-fill 64 --far-canopy voxels
+//!     --trees forest --leaf-fill 64
 //! ```
 //!
 //! Flags: `--far LEVELS,R` (clip levels 1 to `LEVELS`, radius `R` clip chunks; default 3,22),
-//! `--trees none|sparse|forest` (default none), `--far-rule level|volume` (`MipRule::Half` or
-//! `HalfVolume`, default level), `--leaf-fill N` (default the trees' `LEAF_FILL`),
-//! `--far-canopy envelope|voxels` (default envelope: the classic trees' far copies from their
-//! envelope or their voxels, `trees::FarCanopy`), `--spawn outside|inside|forest` (default
+//! `--trees none|sparse|forest` (default none), `--leaf-fill N` (default the trees' `LEAF_FILL`),
+//! `--spawn outside|inside|forest` (default
 //! forest with trees, outside without), `--eye X,Y[,LIFT]` (the eye at column `(X, Y)`, `LIFT`
 //! voxels over the surface there, default 300; overrides `--spawn`), `--threads N` (default
 //! half the logical cores, the streamer's default workers), `--flight SECONDS` (streams the
@@ -64,7 +62,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use flythrough::outdoor::{BARK, GRASS, OutdoorSource, SOIL, Spawn, is_leaf};
-use flythrough::trees::{FarCanopy, ForestSource, LEAF_FILL, Placement, TRUNK_SINK, TreeDensity};
+use flythrough::trees::{ForestSource, LEAF_FILL, Placement, TRUNK_SINK, TreeDensity};
 use flythrough::{chunk_ram, now, outdoor_materials};
 use svet_render::internals::{BIN_COUNT, RECORD_BYTES};
 use svet_world::{
@@ -79,9 +77,7 @@ pub struct FarArgs {
     levels: u8,
     r: i32,
     trees: TreeDensity,
-    rule: MipRule,
     leaf_fill: u32,
-    canopy: FarCanopy,
     spawn: Option<Spawn>,
     /// `--eye X,Y[,LIFT]`: the eye's column and its height over the surface there.
     eye: Option<[i32; 3]>,
@@ -99,9 +95,7 @@ impl Default for FarArgs {
             levels: 3,
             r: 22,
             trees: TreeDensity::None,
-            rule: MipRule::Half,
             leaf_fill: LEAF_FILL,
-            canopy: FarCanopy::Envelope,
             spawn: None,
             eye: None,
             threads: (std::thread::available_parallelism().map_or(1, usize::from) / 2).max(1),
@@ -129,20 +123,7 @@ impl FarArgs {
                     .find(|d| d.name() == v)
                     .unwrap_or_else(|| usage(v));
             }
-            "--far-rule" => {
-                self.rule = match v {
-                    "level" => MipRule::Half,
-                    "volume" => MipRule::HalfVolume,
-                    _ => usage(v),
-                };
-            }
             "--leaf-fill" => self.leaf_fill = v.parse().unwrap_or_else(|_| usage(v)),
-            "--far-canopy" => {
-                self.canopy = *FarCanopy::ALL
-                    .iter()
-                    .find(|c| c.name() == v)
-                    .unwrap_or_else(|| usage(v));
-            }
             "--spawn" => {
                 self.spawn = Some(
                     *Spawn::ALL
@@ -371,6 +352,9 @@ struct Totals {
     /// The first fill (every level's ball of `R + 1`): wall busy and CPU seconds of the calls.
     fill_busy: f64,
     fill_cpu: f64,
+    /// The far field's quads in R (`debug::far_clip_quads`): live, the ranges power-of-two
+    /// bins would take, and the ranges the pool's bins take.
+    quads: [u64; 3],
 }
 
 /// `--source outdoor`.
@@ -380,7 +364,7 @@ pub fn run(seed: u64, a: &FarArgs) {
         Source::Hills(hills)
     } else {
         let start = now();
-        let f = ForestSource::new(hills, a.trees, a.leaf_fill).with_far_canopy(a.canopy);
+        let f = ForestSource::new(hills, a.trees, a.leaf_fill);
         println!(
             "{:LABEL$}{} trees, built in {:.2} s",
             "forest:",
@@ -410,19 +394,14 @@ pub fn run(seed: u64, a: &FarArgs) {
     };
     let focus_full = ChunkCoord(eye.map(|v| v.div_euclid(CHUNK_EDGE)));
     let table = outdoor_materials();
-    let rule = match a.rule {
-        MipRule::HalfVolume => "volume",
-        _ => "level",
-    };
     println!(
-        "{:LABEL$}seed {seed}, {pose} eye {eye:?}, levels {}, R {}, trees {} (leaf fill {}, \
-         far canopy {}), rule {rule}, {} threads",
+        "{:LABEL$}seed {seed}, {pose} eye {eye:?}, levels {}, R {}, trees {} (leaf fill {}), \
+         {} threads",
         "outdoor far field:",
         a.levels,
         a.r,
         a.trees.name(),
         a.leaf_fill,
-        a.canopy.name(),
         a.threads
     );
     println!(
@@ -483,8 +462,25 @@ pub fn run(seed: u64, a: &FarArgs) {
         totals.fill_busy,
         totals.fill_cpu,
     );
+    println!(
+        "{:LABEL$}{} live, ranges {} in power-of-two bins, {} in the pool's bins",
+        "total quads:", totals.quads[0], totals.quads[1], totals.quads[2],
+    );
     if let Some(forest) = source.forest() {
         tree_census(&world, forest, a, eye);
+        // The classic trees nearest the eye's column: a pose for one tree's stills.
+        let mut near: Vec<&Placement> = forest.placements().iter().filter(|t| t.classic).collect();
+        near.sort_by_key(|t| {
+            (0..2)
+                .map(|k| i64::from(t.axis[k] - eye[k]).pow(2))
+                .sum::<i64>()
+        });
+        for t in near.iter().take(3) {
+            println!(
+                "{:LABEL$}axis {:?}, base {}, variant {}",
+                "nearest tree:", t.axis, t.base, t.variant
+            );
+        }
     }
     near_rate(&source, focus_full, a.threads);
     // The process's peak resident set, where the kernel reports one.
@@ -506,20 +502,14 @@ fn fly(seed: u64, a: &FarArgs, source: Source, seconds: u32) {
         seconds,
         levels: a.levels,
         r: a.r,
-        rule: a.rule,
+        rule: MipRule::Half,
         threads: a.threads,
         eye: [x, y, source.hills().height(x, y) + lift],
     };
     println!(
-        "{:LABEL$}seed {seed}, trees {} (far canopy {}), rule {}",
+        "{:LABEL$}seed {seed}, trees {}",
         "outdoor flight:",
         a.trees.name(),
-        a.canopy.name(),
-        if a.rule == MipRule::HalfVolume {
-            "volume"
-        } else {
-            "level"
-        },
     );
     let table = outdoor_materials();
     match source {
@@ -551,7 +541,7 @@ fn level_census(
         let mut chunk = Chunk::default();
         let start = now();
         let c0 = cpu();
-        let fill = src.coarse_chunk(at, a.rule, &mut chunk);
+        let fill = src.coarse_chunk(at, MipRule::Half, &mut chunk);
         let cpu_s = cpu() - c0;
         let busy = (now() - start).as_secs_f64();
         let clip = match fill {
@@ -637,6 +627,32 @@ fn level_census(
                 .count() as u64;
         }
         world.insert_clip(at, Arc::new(clip));
+    }
+    // The quads the mirror draws in R, each clip chunk as the far field meshes it (`Cells`
+    // alone, uniform against the ball's other clip chunks), and the ranges they take.
+    let in_r: Vec<ClipCoord> = offs
+        .iter()
+        .filter(|o| d2(**o) <= r2)
+        .map(|o| ClipCoord::new(level, [0, 1, 2].map(|k| focus[k] + o[k])))
+        .collect();
+    let (meshes, _, _) = pool(in_r.len(), a.threads, |i| {
+        svet_render::debug::far_clip_quads(world, in_r[i]).unwrap_or(0) as u32
+    });
+    let mut quads = [0u64; 3];
+    for n in meshes.into_iter().filter(|&n| n > 0) {
+        quads[0] += u64::from(n);
+        quads[1] += u64::from(n.div_ceil(8).next_power_of_two() * 8);
+        quads[2] += u64::from(svet_render::debug::far_range_quads(n).expect("a bin"));
+    }
+    println!(
+        "{:LABEL$}{} live, ranges {} in power-of-two bins, {} in the pool's bins",
+        format!("L{level} quads:"),
+        quads[0],
+        quads[1],
+        quads[2],
+    );
+    for (t, q) in t.quads.iter_mut().zip(quads) {
+        *t += q;
     }
     full_per.sort_unstable();
     let census = &world.clip_census()[usize::from(level - 1)];
