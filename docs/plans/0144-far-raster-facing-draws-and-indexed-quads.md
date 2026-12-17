@@ -205,32 +205,48 @@ settings row or a `Lighting` field.
 |---|---|---|---|
 | 1: Draw the directions that can face the eye | dev | built at `c07c48c2`; the encode bar missed at `WHOLE_UNDER` 2048 and is within its allowance at 4096 (batch 3, `fe28fc19`); three soak goldens not run (readings: [`logs/0144.md`](logs/0144.md)) | `c07c48c2`, `fe28fc19`, `358717b5` |
 | 2: Four indexed vertices a quad | dev | built; forest `gpu:far raster` 2.448 to 1.981 and 2.469 to 1.818 ms, hills 1.581 to 1.177, ruins 1.455 to 1.140; index buffer 1.57, 0.54, 0.33 MB; three soak goldens pass (readings: [`logs/0144.md`](logs/0144.md)) | `cdc5a92c` |
-| 3: The tip's readings and the docs | dev | built; RTX Floor `gpu:far raster` / `gpu:hit` / GPU sum: forest 1.958 / 0.797 / 6.71 ms, hills 1.175 / 1.447 / 6.77, ruins 1.054 / 1.662 / 7.31, High forest 2.007 / 2.282 / 13.56; far reserved 714.6 to 715.9 MB with index buffer; 4 RENOIR cells queued in night batch (readings: [`logs/0144.md`](logs/0144.md)) | committed with this row |
+| 3: The tip's readings and the docs | dev | built; RTX Floor `gpu:far raster` / `gpu:hit` / GPU sum: forest 1.958 / 0.797 / 6.71 ms, hills 1.175 / 1.447 / 6.77, ruins 1.054 / 1.662 / 7.31, High forest 2.007 / 2.282 / 13.56; far reserved 714.6 to 715.9 MB with index buffer; 4 RENOIR cells queued in night batch (readings: [`logs/0144.md`](logs/0144.md)) | `a5c600b0` |
 
 ### Notes
 
 - Phase 1, done-whens not met as stated: the main thread's `frame encode` plus `frame submit`
-  rises over its allowance in both forest pairs, before and after the whole-draw constant
-  (`WHOLE_UNDER`, 2048 quads); the three soak-marked far goldens were not run by name (the
-  command was denied in the session).
-- Phase 1, the owner's turn (2026-12-15): `WHOLE_UNDER` is 4096, in its own commit after
-  `c07c48c2`; one batch on the RTX reads encode plus submit within its allowance in both
-  forest pairs.
-- Phase 1, files outside the list, all in `svet-render`: `src/gpu_world/readings.rs`
-  (`debug::far_clip_quad_words`, the quad words the test counts), `src/gpu_world/far/tests.rs`
-  (the uniform quads' test), `src/settings.rs` (the setter's row in `NOT_SETTINGS`).
-  `src/far_mesh.rs` takes `directions` (the ends and planes) beside its test.
-- Phase 1: `RasterDrawn::chunks` counts a chunk when a quad of it is submitted.
-- Phase 1: the `gpu_far_field` test reads 8.9 s on lavapipe against the plan's guessed 5 s.
-- Phase 2, files outside the list, all in `svet-render`: `src/gpu_world/far/pool.rs`
-  (`MeshPool`, `QuadIndices`, `pool_capacity`, split out of `src/gpu_world/far.rs`) and
-  `src/gpu_world/far/tests.rs` (the capacity and index-buffer unit tests).
-  `tests/gpu_shader_portability.rs` needed no edit (`far_raster.wgsl` is composed by
-  `internals::shader_sources`).
-- Phase 2: the shared index buffer reads 1574352 B in the forest (65598 quads), 536376 B in
-  the hills and 326088 B in the ruins, against the budget section's guessed under 1 MB
-  (within the 18.9 MB 64-cell bound).
+  rises over its allowance in both forest pairs, before and after `WHOLE_UNDER` 2048; the three
+  soak-marked far goldens were not run by name in Phase 1 (session classifier denial; all three
+  passed on lavapipe in Phase 2, `cdc5a92c`).
+- Phase 1, the owner's turn (2026-12-15): `WHOLE_UNDER` raised to 4096 (`fe28fc19`), reading
+  encode plus submit within its allowance in both forest pairs.
+- Files outside the list, all in `svet-render`: Phase 1 `src/gpu_world/readings.rs`,
+  `src/gpu_world/far/tests.rs`, `src/settings.rs` (`NOT_SETTINGS`), `src/far_mesh.rs`
+  (`directions`); Phase 2 `src/gpu_world/far/pool.rs` (split from `far.rs`),
+  `src/gpu_world/far/tests.rs`. `tests/gpu_shader_portability.rs` needed no edit.
+- Phase 1: `RasterDrawn::chunks` counts chunks with submitted quads; `gpu_far_field` lone test
+  reads 8.9 s on lavapipe (guessed 5 s). Phase 2: index buffer reads 1.57 MB forest, 0.54 MB
+  hills, 0.33 MB ruins (guessed under 1 MB; within the 18.9 MB 64-cell bound).
+- Closing `far-read` deletion chore (`e6f95fea`, 2026-12-15 amendment): deleted `far_band.rs`,
+  `far_classes.rs`, `far_dots.rs`, `far_fill.rs`, `far_motion.rs`, `far_seam.rs`, `reference.rs`
+  and their arms/wiring in `far_read.rs`, `mod.rs` and `cli/mod.rs`. Kept: `far_shadow.rs`
+  (`shadow` arm, cited by open Plan 0145) and `far_read.rs` (`steps` and `meshes` arms cited by
+  `logs/0144.md`; `still` and `census` live in `far_read.rs` and call none of the deleted files).
 
 ### Close triggers
+
+- **Public API changed:** none outside `svet_render::debug` (added `set_far_raster_all_faces`
+  and `far_clip_quad_words`, both test controls).
+- **Budget readings:** RTX 3080 Laptop (ROG GA503QS, Ryzen 9 5900HS, `c0d67757`, loaded:
+  indicative), 1920 x 1080: Floor `gpu:far raster` / `gpu:hit` / GPU sum: forest 1.958 / 0.797 /
+  6.71 ms, hills 1.175 / 1.447 / 6.77 ms, ruins 1.054 / 1.662 / 7.31 ms; High forest 2.007 /
+  2.282 / 13.56 ms. Far reserved VRAM with shared `u32` index buffer: 715.9 MB forest (index
+  1.57 MB), 714.8 MB hills (0.54 MB), 714.6 MB ruins (0.33 MB) against the 0.72 GB budget. Four
+  RENOIR cells (Portable and Floor, forest and ruins) queued in `.git/svet-night-queue`; plan
+  header approves starting the close review before the night batch drains.
+- **Net `loc.mjs` (against `main` `6ea2d558`, after `e6f95fea`):** functional (Rust + WGSL)
+  `-2,672` (`svet-render` `+164` Rust, `-1` WGSL; `flythrough` `-2,835` Rust), Rust test `+117`
+  (`svet-render` `+80`, `flythrough` `+37`), comment `-389`.
+- **Tip check:** exit 0 at `e6f95fea` (`cargo build --workspace`, `cargo nextest run --workspace
+  --profile quick` 1719 passed / 62 skipped, `test-changed.mjs --profile quick` 642 passed,
+  `far-read` unit test 1 passed, `cargo test --workspace --doc` 21 passed / 2 ignored, clippy
+  default + `far-read` + `wasm,profiler,far-read`, `cargo fmt --all --check`, `cargo deny
+  check`, `ci-cheap.mjs` 20/20; details in [`logs/0144.md`](logs/0144.md)).
+- **Outstanding `human` phases:** none.
 
 ## Followups
