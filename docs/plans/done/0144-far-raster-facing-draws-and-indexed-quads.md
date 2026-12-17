@@ -1,12 +1,11 @@
 # 0144: Far raster: facing draws and indexed quads
 
-> **Status:** in-progress
-> **Owner answers:** approved 2026-12-15 with the recommended answers: the spike's hooks ride `--light-hooks`; a phase under the allowance is reverted; 0143 stops if the direction reads cost more than the gradient; the carrier rule as written; the close review may start before the RENOIR night batch.
+> **Status:** done (2026-12-17): facing direction runs (`WHOLE_UNDER` 4096) and four indexed vertices a quad shipped; seven closed-plan `far-read` rigs deleted; four RENOIR night cells queued
 > **Created:** 2026-12-15
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md)
 > **Related ADRs:** ADR-0095; none new
 > **Runs:** from main now; beside Plan 0143 (no file in common).
-> **Source:** [`the performance review of 2026-12-15`](../reviews/2026-12-15-performance.md),
+> **Source:** [`the performance review of 2026-12-15`](../../reviews/2026-12-15-performance.md),
 > candidates 3 and 4, owner answer 2 (a).
 > **Readings** go in `docs/plans/logs/0144.md`.
 
@@ -197,15 +196,15 @@ settings row or a `Lighting` field.
 
 | date | who | phase | what changed |
 |---|---|---|---|
-| 2026-12-15 | owner, weekly review Q3 (a) | 3, the close | The plan's readings use one `far-read` rig, the `steps` reading in `apps/flythrough/src/run/far_read.rs` (the quads drawn a level). Its close deletes the rest of the nine files of [the weekly review](../reviews/2026-12-15-weekly.md)'s finding 4 (`far_band.rs`, `far_classes.rs`, `far_dots.rs`, `far_fill.rs`, `far_motion.rs`, `far_seam.rs`, `far_shadow.rs`, `reference.rs`) with `far_read.rs`'s arms that call them, in a chore on the closing lane; a rig another open plan's log cites by then stays, named. |
+| 2026-12-15 | owner, weekly review Q3 (a) | 3, the close | The plan's readings use one `far-read` rig, the `steps` reading in `apps/flythrough/src/run/far_read.rs` (the quads drawn a level). Its close deletes the rest of the nine files of [the weekly review](../../reviews/2026-12-15-weekly.md)'s finding 4 (`far_band.rs`, `far_classes.rs`, `far_dots.rs`, `far_fill.rs`, `far_motion.rs`, `far_seam.rs`, `far_shadow.rs`, `reference.rs`) with `far_read.rs`'s arms that call them, in a chore on the closing lane; a rig another open plan's log cites by then stays, named. |
 
 ## Implementation log
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: Draw the directions that can face the eye | dev | built at `c07c48c2`; the encode bar missed at `WHOLE_UNDER` 2048 and is within its allowance at 4096 (batch 3, `fe28fc19`); three soak goldens not run (readings: [`logs/0144.md`](logs/0144.md)) | `c07c48c2`, `fe28fc19`, `358717b5` |
-| 2: Four indexed vertices a quad | dev | built; forest `gpu:far raster` 2.448 to 1.981 and 2.469 to 1.818 ms, hills 1.581 to 1.177, ruins 1.455 to 1.140; index buffer 1.57, 0.54, 0.33 MB; three soak goldens pass (readings: [`logs/0144.md`](logs/0144.md)) | `cdc5a92c` |
-| 3: The tip's readings and the docs | dev | built; RTX Floor `gpu:far raster` / `gpu:hit` / GPU sum: forest 1.958 / 0.797 / 6.71 ms, hills 1.175 / 1.447 / 6.77, ruins 1.054 / 1.662 / 7.31, High forest 2.007 / 2.282 / 13.56; far reserved 714.6 to 715.9 MB with index buffer; 4 RENOIR cells queued in night batch (readings: [`logs/0144.md`](logs/0144.md)) | `a5c600b0` |
+| 1: Draw the directions that can face the eye | dev | built at `c07c48c2`; the encode bar missed at `WHOLE_UNDER` 2048 and is within its allowance at 4096 (batch 3, `fe28fc19`); three soak goldens not run (readings: [`logs/0144.md`](../logs/0144.md)) | `c07c48c2`, `fe28fc19`, `358717b5` |
+| 2: Four indexed vertices a quad | dev | built; forest `gpu:far raster` 2.448 to 1.981 and 2.469 to 1.818 ms, hills 1.581 to 1.177, ruins 1.455 to 1.140; index buffer 1.57, 0.54, 0.33 MB; three soak goldens pass (readings: [`logs/0144.md`](../logs/0144.md)) | `cdc5a92c` |
+| 3: The tip's readings and the docs | dev | built; RTX Floor `gpu:far raster` / `gpu:hit` / GPU sum: forest 1.958 / 0.797 / 6.71 ms, hills 1.175 / 1.447 / 6.77, ruins 1.054 / 1.662 / 7.31, High forest 2.007 / 2.282 / 13.56; far reserved 714.6 to 715.9 MB with index buffer; 4 RENOIR cells queued in night batch (readings: [`logs/0144.md`](../logs/0144.md)) | `a5c600b0` |
 
 ### Notes
 
@@ -246,7 +245,14 @@ settings row or a `Lighting` field.
   --profile quick` 1719 passed / 62 skipped, `test-changed.mjs --profile quick` 642 passed,
   `far-read` unit test 1 passed, `cargo test --workspace --doc` 21 passed / 2 ignored, clippy
   default + `far-read` + `wasm,profiler,far-read`, `cargo fmt --all --check`, `cargo deny
-  check`, `ci-cheap.mjs` 20/20; details in [`logs/0144.md`](logs/0144.md)).
+  check`, `ci-cheap.mjs` 20/20; details in [`logs/0144.md`](../logs/0144.md)).
 - **Outstanding `human` phases:** none.
 
+### Close review (2026-12-17, fresh session, tip `1a261681`)
+
+Verdict: **pass, closed.** All three phases, every exact test assertion, the owner's `WHOLE_UNDER` 4096 pick and the closing `far-read` deletion chore match the plan and ADR-0095 with zero knob growth and zero golden changes. Net `scripts/loc.mjs` against `main` `66fff79e`: functional `-2,672` (`svet-render` `+164` Rust, `-1` WGSL; `flythrough` `-2,835` Rust), Rust test `+117`, comment `-389`. Independent gates on lavapipe (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`, `perf-lock.sh exclusive`, `12 16G`): workspace gate `2112/2112` passed (4 slow, 320 skipped, 1672.5 s, load 48.11 to 2.58); `--sole --since 6ea2d558` `7/7` passed (2 slow, 1612 skipped, 93.3 s, load 4.70 to 19.64); `gpu_far_field` area soak `26/26` passed (1 slow, 17 skipped, 845.6 s, load 21.68 to 2.38, including all three soak far goldens); doctests `21` passed / `2` ignored; clippy (default and `flythrough/far-read`), `far-read` unit test, `fmt`, `cargo deny` and `ci-cheap.mjs` (20/20) clean. No unpicked arm expires in this area; no default pixel moved, so README images stay current.
+
 ## Followups
+
+- **Post-merge RENOIR night batch** (approved in the plan header to drain after close): four queued cells (`radv-portable-forest`, `radv-portable-ruins`, `radv-floor-forest`, `radv-floor-ruins` in `.git/svet-night-queue`) filed into `docs/nfr.md` and `docs/backlog.md` by a docs commit on `main`.
+- **Minor timing note:** `flythrough::gpu_far_field` `clip::the_raster_draws_the_directions_toward_the_eye` read 10.83 s under loaded gate concurrency (8.9 s in its binary run; over the 10 s soak line alongside 172 other pre-Unit-A lavapipe tests). No action here; Unit A's lavapipe `PipelineCache` addresses the compile cost.
