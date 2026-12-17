@@ -403,6 +403,54 @@ budget to the scroll/free backlog, and splits `far.rs` under the 1200-line sourc
 - **Done when:** the owner says of each run whether a trunk is black, the middle distance
   darkens, shadows grow or stripes show while it loads; his words and stills are in the log.
 
+### Phase 8: Close covered no-record faces trace their sky too
+- **Owner skill:** dev
+- **What:** Drop the `far_normal_weight >= 1.0` cut on covered no-record faces so unbaked
+  trunks and shrubs closer than ~20 m trace and accumulate sky rays under `light_history_far`
+  instead of holding pitch black. At rest every near chunk is baked (`sky_baked == true`), so
+  the change touches zero pixels at rest.
+- **Files touched:** `crates/svet-render/src/shaders/{walk,shade,temporal,pair,store_read}.wgsl`,
+  `apps/flythrough/tests/gpu_no_record.rs`, `docs/plans/logs/0145.md`.
+- **Mechanism:**
+  1. `walk.wgsl`: `sky_ray_drawn` checks `(params.history & 4u) != 0u` alone (dropping the
+     `far_normal_weight(v, t) >= 1.0` cut; update call sites in `shade.wgsl` and
+     `temporal.wgsl`, plus comments in `pair.wgsl` and `store_read.wgsl`).
+  2. `shade.wgsl`: in `!baked && sky_on() && sky.sky_rays > 0u`, cast `sky_visibility_sample`
+     when `sky_sample_read(rec, view_here)` or `reads_store(rec) && !sky_baked(sv, sf) &&
+     !sky_stale(sv) && (params.history & 1u) != 0u` (leaving dig-stale near bricks, near
+     entities, `SKY_RAY_ALWAYS` on baked faces and `light_history_far: false` untouched).
+  3. `temporal.wgsl`: widen `hist` to `light_history_at(gid.xy, rec) || (sky_cast && stored &&
+     !on_entity && !rec_face && (params.history & 1u) != 0u)` so close covered no-record faces
+     accumulate `pair_step` and filter through `atrous.wgsl` until their chunk bakes, then
+     return to `light_history_at` with `passes_filter == true` once `sky_baked` lands.
+  4. `gpu_no_record.rs`: replace Phase 2b's `a_near_covered_face_with_no_ray_is_held` with
+     `a_near_covered_face_casts_its_sky_ray` on the slab rig (`light_history_far: true`,
+     `far_normal: NEAR_BAND`), keeping the `light_history_far: false` hold tests passing.
+- **Done when:**
+  - Exact, lavapipe (`SVET_REQUIRE_SOFTWARE_ADAPTER=1 cargo nextest run --profile gate -p
+    flythrough --test gpu_no_record --test gpu_far_field`): `a_near_covered_face_casts_its_sky_ray`
+    passes (by frame 16 every covered no-record floor pixel has `vis.a != 0`, a cast no-record
+    source word, and median sky visibility within 0.15 of its baked record and above
+    `COVER_CAP`); `light_history_far: false` slab and closed-box tests still hold; `gpu_far_field`
+    passes with zero golden diffs.
+  - Headless moving-through-woods flight check (RTX, under `perf-lock.sh`): run
+    `flythrough --headless --adapter RTX --profile high --source outdoor --spawn forest --trees
+    forest --tree-form grown --woods sizes --far-field on --bake-thread on --pre-roll near
+    --glide 180 --frames 240 --still-at 40,80,120,160,200 --still-dir live/p8-woods-flight
+    --dump-black` (and the same command on pre-Phase-8 binary into `live/p8-woods-before` for
+    A/B comparison). Confirm `--dump-black` reports non-zero no-record pixels during flight and
+    inspect the PNG stills directly to verify close unbaked trunks and shrubs within 20 m are
+    lit by sky light rather than pitch black (with no regressions on open ground or far trees).
+  - Noisy, one bar (RTX, two ABBA pairs under `perf-lock.sh` against base `9fce6d34` `held`):
+    `flythrough --headless --adapter RTX --profile high --settled-start --source outdoor --spawn
+    vista --trees forest --tree-form grown --woods sizes --far-field on --frames 300
+    --profiler-dump live/p8-atrous-rest` — at-rest `gpu:atrous` self p50 of the last 240 frames
+    stays at most the base's plus 0.100 ms in both pairs (expected ~1.05 ms). Readings and
+    still paths recorded in `docs/plans/logs/0145.md`.
+  - Tip checks: `node scripts/test-changed.mjs --profile quick`, `cargo clippy --workspace
+    --all-targets -- -D warnings`, `cargo fmt --all --check`, and `node scripts/ci-cheap.mjs`
+    exit 0.
+
 ## Data shapes
 
 ```rust
@@ -511,6 +559,7 @@ field (Phase 6); the caps fall to the counts at the close.
 | 2026-12-16 | architect, taken on the owner's answer, 2026-12-16 | 2b, 6, Budgets | 2b lands on its exact bars; its cold-load a-trous bar (missed: 1.81 and 1.84 against 1.55) becomes a reading, and the a-trous bar moves to Phase 6's rest batch against `9fce6d34`'s `held` (1.05 ms plus the allowance). The 2b deviations are recorded: `sky_ray_drawn` rather than the history bit, the test's far normal band [0.1, 0.2]. |
 | 2026-12-16 | architect, taken on the recommendation, orchestrator, 2026-12-16 | 5, Budgets | Phase 5's reset extends to level tiles: a level tile whose texels change goes never computed and its level-store texels (and level 3's store mips) are cleared; its hits fall through to the coarser layer or the walk. The plan's "level tiles keep today's read" goes. The strip's 3 % bar holds in each of two runs of one batch; a cold-run residual stops the dev with the `--far-read shadow` reading, never a looser bar. No bar loosened; inside the plan's goal. |
 | 2026-12-17 | architect, on the recommendation (orchestrator) | 5, 6 | `flush_far` drains every level column whose drawn clip chunk changed in the same sync (`urgent_columns`) before applying `far_time_spent` to the remaining scroll/free `dirty_columns` backlog, fixing the 1-tile/frame starvation behind `upload_queue` that left drawn L1/L2 meshes over stale `Computed` tiles in both runs; adds `gpu_mirror_tiers` regression test `a_drawn_clip_chunks_column_flushes_in_the_same_sync_under_budget`; splits `far.rs` (Phase 5) and `stream/mod.rs` (Phase 6) under the 1200-line cap. |
+| 2026-12-17 | architect, taken on the owner's answer (Option A), 2026-12-17 | 7, 8 | Phase 7 live window on grown woods (`0145-close-trees-black.jpg`): unbaked trunks and shrubs under ~20 m (`far_normal_weight < 1.0`) showed pitch black because Phase 2b's `sky_ray_drawn`, `sky_sample_read` and `light_history_at` all gated on `far_normal_weight >= 1.0`. Added Phase 8 (`dev`) to trace and accumulate sky rays on close covered no-record faces under `light_history_far`, with headless moving-through-woods A/B still verification (owner approved) and an at-rest `gpu:atrous` ABBA (`<= base + 0.100 ms`). Rest-look trunk sun, far-cliff AO and absent-near-chunk holes filed to `docs/backlog.md` (`main` `89c144f8`). |
 
 ## Implementation log
 
@@ -523,7 +572,8 @@ field (Phase 6); the caps fall to the counts at the close.
 | 4: A stand-in record reads at its cell's footprint | dev | done as amended: with the taps at the hit and the store fix the largest step is 0.008 and the lit mean 0.644 (RTX and lavapipe); after merging main (`89799dc9`, `4eb98f8e`), `far_field.png` (with `far_levels.png`) and `far_field_default.png` re-blessed once on lavapipe with opened base/tip sheets naming Phase 2 and the store fix as the causes; other goldens pass unchanged ([log](logs/0145.md)) | `94d3f04d`, `3a888865`, `b2acf621`, `34f0bc20` |
 | 5: The dark step's fix | dev | done as amended: level tiles reset and clear (`level_store` + level-3 mips), `lit_layer` rejects uncomputed own tap, `flush_far` drains `urgent_columns` in the same sync, `far.rs` split to 1155 + 233 lines; `gpu_mirror_tiers` 17/17 on lavapipe, `gpu_load_light` exact soak tests 3/3 on RTX, far goldens 2/2 on lavapipe (0.0000 % diff); biomes strip 2-run batch reads max 1.0 % (0.0 % from f96) in both `run1` and `run2` against 3.0 % bar ([log](logs/0145.md)) | `1e93c4ad`, committed with this row |
 | 6: Removals, the tip's readings, the docs | dev | done: `NoRecordHold` / `--no-record-hold` / `lighting.no_record_hold` removed (`--no-record-hold` refused, `debug::sun_term_state` and `debug::far_marked_tiles` kept for tests), `stream/mod.rs` split to 972 + 251 lines, `scripts/budgets.json` lowered (187/188, 84/84, 31/31, 11/11); at-rest `gpu:atrous` ABBA passes in both pairs (1.053 vs 1.052 ms, +0.001 against 0.100 allowance); RTX rest + warm-load NFR batch and tip strips recorded; RENOIR Portable forest & ruins queued; `loc.mjs` functional net +351 vs `main` (`2251e50d`); Step 4 tip check exit 0 ([log](logs/0145.md)) | committed with this row |
-| 7: The owner's window, through a load | human | not started | |
+| 7: The owner's window, through a load | human | done (binary `fe64538d+p6`, `live/session0145.log`, stills in `~/Work/svet-live-archive/owner-stills/plan-0145/`): Run 2 (`biomes`) clear from far away (PASS); Run 1 close unbaked trees `<20 m` pitch black (`0145-close-trees-black.jpg`) -> Phase 8 (owner chose Option A with headless woods-flight still check); Run 1 giant-trunk distance sun (`0145-trunk-dist-1..3.jpg`) and Run 3 far-cliff AO / absent-chunk holes (`0145-ruins-1..4.jpg`) diagnosed pre-existing and filed to `docs/backlog.md` (`main` `89c144f8`) | owner window |
+| 8: Close covered no-record faces trace their sky too | dev | not started | |
 
 ### Notes
 
@@ -646,8 +696,8 @@ field (Phase 6); the caps fall to the counts at the close.
   21 passed / 2 ignored, clippy default + `flythrough/far-read`, `cargo fmt --all --check`,
   `cargo deny check`, `ci-cheap.mjs` 20/20, lavapipe touched GPU binaries 7/7 including
   `every_settings_row_changes_the_image_or_is_listed_inert`).
-- **Outstanding human phase:** Phase 7 (owner's window, through a load: `--woods sizes`,
-  `--woods biomes`, and ruins canyon seed 1 window 0142a pose, High on RTX, binary's second
-  run, new version only). Next step is Phase 7, then fresh-session close review (`gate` tier).
+- **Next phase:** Phase 8 (`dev`, close covered no-record faces `<20 m` with headless
+  moving-through-woods A/B still verification and at-rest `gpu:atrous` ABBA), then
+  fresh-session close review (`gate` tier) once verified clean headlessly.
 
 ## Followups
