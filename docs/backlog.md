@@ -281,6 +281,31 @@ plan (owner, 2026-12-16): pick up after it, or when the owner asks for a trailer
 
 ## Look and light
 
+### Level-1 sun term clamps tall trunk heights to 30 voxels (`STORE_AREA_MAX`) (Plan 0145 Phase 7, 2026-12-17)
+
+In Plan 0145's live window on grown woods (`~/Work/svet-live-archive/owner-stills/plan-0145/0145-trunk-dist-1-far.jpg`
+to `0145-trunk-dist-3-near.jpg`), a giant redwood trunk stays sunlit at level 1 and switches
+top-to-bottom to shaded across the level-0/level-1 dissolve seam at `switch_t[0] = 864`. `store_pack`
+(`sun_term.wgsl:91, 162`) packs a cell's wall height into 4 bits (`STORE_AREA_MAX = 15` cells, at
+most 30 voxels at level 1), and `store_frac` (`sun_term.wgsl:281`) clamps `z` into `[t.top - h + r,
+t.top - r]`, so a 300-voxel trunk reads its top 30 sunlit voxels (plus the `k = 0` up-class mix),
+whereas level 0 reads unclamped `p.z` under its crown (`store_line_frac`, `sun_term.wgsl:289-295`).
+**What it takes:** stop clamping below `t.top - h` (reading shaded below the wall's base) or widen
+the wall-height encoding. **Pick up:** when touching ADR-0112 far-to-near sun matching or grown
+giant trees.
+
+### Far-field cliffs past `r_full` read 1.0 sky visibility (no local AO or canyon horizon) (Plan 0145 Phase 7, 2026-12-17)
+
+In Plan 0145's live window on ruins (`~/Work/svet-live-archive/owner-stills/plan-0145/0145-ruins-1-far-seam.jpg`,
+`0145-ruins-2-near-contrast.jpg`), far cliffs show a sharp contrast seam against baked near cliffs
+(matching Plan 0142 Phase 5's far sky error reading below: `0.081` against `0.0055` near). Past
+`switch_t[0] = 864`, `reads_store(rec)` (`hitrec.wgsl:258-261`) is false; `sky_ray`
+(`light.wgsl:169-196`) only marches the near mirror window (`walk.wgsl:794-803` misses immediately
+outside `r_full`), and `above_column` (`walk.wgsl:67-82`) clamps `p.xy` to the near window's edge,
+returning `1.0` sky visibility (zero alcove AO, zero opposite-canyon-wall blocking) for every far
+cliff above that edge. **What it takes:** walking clip levels in `sky_ray` or baking coarse sky
+visibility per clip column or cell. **Pick up:** with the next far-field lighting plan.
+
 ### An absent column shows its neighbours' faces through the hole before it lands (Plan 0145 Phase 1, 2026-12-16)
 
 In Plan 0145's landing rig (`apps/flythrough/tests/gpu_load_light.rs`), before a chunk column
@@ -288,7 +313,15 @@ inside level 1's start lands, its pixels hit level-0 faces outside the column's 
 direct light reads 0.45 of the landed value. A claim about the hit pass and the stand-ins'
 cover, not the sun term, so not in Plan 0145 (taken on the architect's recommendation,
 orchestrator, 2026-12-16). Readings: `docs/plans/logs/0145.md`, run 4. **Pick up:** if a window
-through a load shows a dark hole where a column is still absent.
+through a load shows a dark hole where a column is still absent. **Evidence (Plan 0145 Phase 7,
+2026-12-17):** triggered during fast ruins flight
+(`~/Work/svet-live-archive/owner-stills/plan-0145/0145-ruins-3-far-cliffs.jpg`,
+`0145-ruins-4-moving-holes.jpg`; `sync` deferred 375 to 751 near chunks): absent level-0 chunks
+inside `switch_t[0]` are skipped as air (`walk.wgsl:511-512`) while `far_raster.wgsl:177-186`
+discards `k == 1` inside `switch_t[0]`, exposing flat 64-voxel internal rock cross-sections
+(including below `rock_floor` grey `stone`) and floating canyon rims over sky holes until those near
+chunks land; pairs with view-ordered `Tier::Full` streaming and letting level 1 stand in for absent
+level-0 chunks.
 
 ### The far's shimmer under the jitter has no mechanism's owner (architect, Plan 0136 Phase 3, 2026-12-12)
 
