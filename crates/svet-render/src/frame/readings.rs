@@ -89,6 +89,13 @@ pub fn set_far_levels_view(frame: &mut Frame, on: bool) {
     frame.far.levels_view = on;
 }
 
+/// The far raster's control arm: with `on`, the pass draws every direction of each chunk in
+/// one draw, as it does without the facing test; the image and the fragments shaded are the
+/// same either way, the quads drawn are not ([`crate::RasterDrawn`]).
+pub fn set_far_raster_all_faces(frame: &mut Frame, on: bool) {
+    frame.far.all_faces = on;
+}
+
 /// Sets the far field's dissolve widths, voxels: the band before level 1's start where its
 /// cells turn in by their hash, and the ramp past it where a far record's light goes from the
 /// store's to the far estimate's (0 and 0: the hard switch; the default `[128, 128]`). For the

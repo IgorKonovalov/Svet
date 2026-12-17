@@ -1103,8 +1103,17 @@ against the baked store: no probe or store term takes sun or sky light.
   under either arm and kept the per-voxel normal. FSR 2's reactive mask lost its light term
   and its jitter takes 8 phases at every scale; the stored key keeps its temporal mean. Porous
   costs 2.3 times the envelope's `far raster` and raises the vista's error against the
-  reference, both accepted on the owner's eye. The reference rig stays behind `far-read` for
-  the backlog's far-shimmer entry.
+  reference, both accepted on the owner's eye.
+- **Far raster: facing draws and indexed quads** ([Plan 0144](plans/done/0144-far-raster-facing-draws-and-indexed-quads.md),
+  closed 2026-12-17; ADR-0095): `DrawChunk` records the six face directions' quad ends and planes,
+  joining the directions that can face the eye into runs (chunks under `WHOLE_UNDER` 4096 draw
+  whole in one draw), and the pass draws four indexed vertices a quad over one shared `u32` index
+  buffer grown in sync (never in the frame). Targets hash equal and no golden moves; RTX 3080
+  Laptop Floor `gpu:far raster` reads 1.96 ms forest, 1.18 hills and 1.05 ruins (`hit` plus
+  `far raster` 2.62 to 2.76 ms, loaded: indicative; four RENOIR night cells queued), and far
+  reserved VRAM reads 714.6 to 715.9 MB inside the 0.72 GB budget. Its closing chore deleted the
+  seven closed-plan `far-read` rig files (including `reference.rs`), leaving `far_shadow.rs` (for
+  Plan 0145) and `far_read.rs`'s `steps`, `meshes`, `still` and `census` arms.
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two

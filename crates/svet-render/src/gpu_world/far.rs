@@ -24,7 +24,11 @@
 //!
 //! The quads live in one buffer reserved at the mirror's creation (ADR-0013,
 //! [`GpuWorldConfig::clip_quads`]), handed out in bins' ranges best fit from free ranges
-//! that merge at a release ([`QuadRanges`]), and never grown. A clip
+//! that merge at a release ([`QuadRanges`]), and never grown. Beside them one index buffer,
+//! `0 1 2 0 2 3` past each quad's first corner, holds the largest mesh written ([`pool::QuadIndices`]),
+//! grown here as a larger mesh arrives, never in the frame; a draw takes a run of it from the
+//! base vertex four times the run's first quad, so the pool is held under `i32::MAX / 4` quads
+//! ([`pool::pool_capacity`]). A clip
 //! chunk's draw is its table entry's index, so the chunk entries need no allocator. A `Cells`
 //! clip chunk is meshed alone (its neighbours as air: the faces at its sides are drawn, hidden
 //! by the neighbour where it is solid) on the stream worker that generated it
@@ -42,7 +46,7 @@
 
 use super::columns::{self, SHEET_CELLS};
 use super::*;
-use crate::far_mesh::mesh_chunk;
+use crate::far_mesh::{directions, mesh_chunk};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use svet_world::lod::{ClipChunk, ClipCoord};
 use svet_world::stream::StreamView;
@@ -63,57 +67,21 @@ const QUAD_BYTES: u64 = 8;
 /// Bytes of one chunk entry.
 const CHUNK_ENTRY_BYTES: u64 = 16;
 
-/// A meshed chunk as the raster pass draws it: its quads, its draw (the instance, its level
-/// table entry's index), its level, its clip chunk coordinate and its box in voxels.
+/// A meshed chunk as the raster pass draws it: its quads by direction, its draw (the instance,
+/// its level table entry's index), its level, its clip chunk coordinate and its box in voxels.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct DrawChunk {
     pub(crate) first: u32,
-    pub(crate) quads: u32,
+    /// The end of each direction's quads past `first`, in face order; `ends[5]` is the count.
+    pub(crate) ends: [u32; 6],
+    /// Per direction, the plane (voxels on its axis) its faces must be seen past: a `+`
+    /// direction's lowest face plane, a `-` direction's highest.
+    pub(crate) plane: [f32; 6],
     pub(crate) slot: u32,
     pub(crate) level: u8,
     pub(crate) chunk: [i32; 3],
     pub(crate) min: [f32; 3],
     pub(crate) max: [f32; 3],
-}
-
-/// The quads on the GPU: the pool reserved once, its ranges, and the draws.
-pub(crate) struct MeshPool {
-    pub(crate) quads: wgpu::Buffer,
-    pub(crate) chunks: wgpu::Buffer,
-    /// The draws by slot.
-    pub(crate) draws: BTreeMap<u32, DrawChunk>,
-    ranges: QuadRanges,
-}
-
-impl MeshPool {
-    /// A pool of `capacity` quads, held to what one storage binding of `device` holds, and
-    /// `slots` chunk entries.
-    fn new(device: &wgpu::Device, capacity: u32, slots: u32) -> Self {
-        let bind = device.limits().max_storage_buffer_binding_size;
-        let capacity = capacity.min((bind / QUAD_BYTES).min(u64::from(u32::MAX)) as u32);
-        let buffer = |label, bytes: u64| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: bytes.max(16),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
-        Self {
-            quads: buffer("far quads", u64::from(capacity) * QUAD_BYTES),
-            chunks: buffer("far chunks", u64::from(slots) * CHUNK_ENTRY_BYTES),
-            draws: BTreeMap::new(),
-            ranges: QuadRanges::new(capacity),
-        }
-    }
-
-    fn alloc(&mut self, n: u32) -> Option<u32> {
-        self.ranges.alloc(n)
-    }
-
-    fn release(&mut self, d: &DrawChunk) {
-        self.ranges.release(d.first, d.quads);
-    }
 }
 
 /// What refused a clip chunk's upload: [`FarStats::refused`]'s index.
@@ -336,7 +304,7 @@ pub struct FarStats {
     pub column_bytes: u64,
     /// Bytes of the level tables and of their tiles' absent marks.
     pub table_bytes: u64,
-    /// Bytes of the quad pool and the chunk entries, reserved.
+    /// Bytes of the quad pool and the chunk entries, reserved, and of the shared index buffer.
     pub mesh_bytes: u64,
 }
 
@@ -513,12 +481,12 @@ impl GpuWorld {
         s.quads = [0; 3];
         if let Some(p) = &f.mesh {
             for d in p.draws.values() {
-                s.quads[usize::from(d.level) - 1] += u64::from(d.quads);
+                s.quads[usize::from(d.level) - 1] += u64::from(d.ends[5]);
             }
             let r = &p.ranges;
             s.pool_quads = [r.live, u64::from(r.top), u64::from(r.capacity)];
             s.pool_free = r.free_by_bin();
-            s.mesh_bytes = p.quads.size() + p.chunks.size();
+            s.mesh_bytes = p.quads.size() + p.chunks.size() + p.index.size();
         }
         s.table_bytes = (f.table.len() + f.marks.len()) as u64 * 4;
         s.column_bytes =
@@ -960,6 +928,7 @@ impl GpuWorld {
         let Some(first) = pool.alloc(quads.len() as u32) else {
             return false;
         };
+        pool.hold_indices(&self.device, &self.queue, quads.len() as u32);
         self.queue.write_buffer(
             &pool.quads,
             u64::from(first) * QUAD_BYTES,
@@ -980,11 +949,13 @@ impl GpuWorld {
         );
         let [qlo, qhi] = quad_bounds(quads);
         let cell = span / 64;
+        let (ends, plane) = directions(quads);
         pool.draws.insert(
             slot,
             DrawChunk {
                 first,
-                quads: quads.len() as u32,
+                ends,
+                plane: std::array::from_fn(|f| (lo[f / 2] + i64::from(plane[f]) * cell) as f32),
                 slot,
                 level: at.level,
                 chunk: at.chunk.0,
@@ -1117,19 +1088,28 @@ fn uniform_drawn(far: &FarState, at: ClipCoord, w: i32) -> bool {
 /// alone, a uniform solid one its six fixed quads when a neighbour `world` holds is `Cells` or
 /// uniform air; none when `world` holds no `at`.
 pub(crate) fn clip_quads(world: &World, at: ClipCoord) -> Option<usize> {
+    clip_quad_words(world, at).map(|q| q.len())
+}
+
+/// [`clip_quads`]' quads, in the order the pool holds them.
+pub(crate) fn clip_quad_words(world: &World, at: ClipCoord) -> Option<Vec<[u32; 2]>> {
     let chunk = world.clip(at)?;
     let table = world.materials();
     let air = |m: MaterialId| m == AIR || table.is_translucent(m);
     Some(match &*chunk {
-        ClipChunk::Cells(_) => mesh_alone(world, &chunk).len(),
-        ClipChunk::Uniform(m) if air(*m) => 0,
-        ClipChunk::Uniform(_) => {
+        ClipChunk::Cells(_) => mesh_alone(world, &chunk),
+        ClipChunk::Uniform(m) if air(*m) => Vec::new(),
+        ClipChunk::Uniform(m) => {
             let shown = beside(at).iter().any(|n| {
                 world
                     .clip(*n)
                     .is_some_and(|c| !matches!(&*c, ClipChunk::Uniform(m) if !air(*m)))
             });
-            if shown { 6 } else { 0 }
+            if shown {
+                uniform_quads(*m).to_vec()
+            } else {
+                Vec::new()
+            }
         }
     })
 }
@@ -1149,7 +1129,11 @@ fn slot_of(at: ClipCoord, w: i32) -> u32 {
 
 mod flush;
 mod free;
+mod pool;
 mod ranges;
+pub(crate) use pool::MeshPool;
+#[cfg(test)]
+use pool::{QuadIndices, pool_capacity};
 use ranges::{QuadRanges, bin_quads};
 #[cfg(test)]
 mod tests;
