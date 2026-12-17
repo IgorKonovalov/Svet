@@ -522,7 +522,7 @@ field (Phase 6); the caps fall to the counts at the close.
 | 3: The coarsest level's casters before finer levels | dev | done as amended: the caster's shadow from frame 0, the control lit; no tile marked at rest and the key slot's hash at rest equal to `474820ad`'s; the readings of the start, the lake strip and the fill's seconds not taken (see Notes) ([log](logs/0145.md)) | `c2bbd257`, `909e8539`, `750b7bb9` |
 | 4: A stand-in record reads at its cell's footprint | dev | done as amended: with the taps at the hit and the store fix the largest step is 0.008 and the lit mean 0.644 (RTX and lavapipe); after merging main (`89799dc9`, `4eb98f8e`), `far_field.png` (with `far_levels.png`) and `far_field_default.png` re-blessed once on lavapipe with opened base/tip sheets naming Phase 2 and the store fix as the causes; other goldens pass unchanged ([log](logs/0145.md)) | `94d3f04d`, `3a888865`, `b2acf621`, `34f0bc20` |
 | 5: The dark step's fix | dev | done as amended: level tiles reset and clear (`level_store` + level-3 mips), `lit_layer` rejects uncomputed own tap, `flush_far` drains `urgent_columns` in the same sync, `far.rs` split to 1155 + 233 lines; `gpu_mirror_tiers` 17/17 on lavapipe, `gpu_load_light` exact soak tests 3/3 on RTX, far goldens 2/2 on lavapipe (0.0000 % diff); biomes strip 2-run batch reads max 1.0 % (0.0 % from f96) in both `run1` and `run2` against 3.0 % bar ([log](logs/0145.md)) | `1e93c4ad`, committed with this row |
-| 6: Removals, the tip's readings, the docs | dev | not started | |
+| 6: Removals, the tip's readings, the docs | dev | done: `NoRecordHold` / `--no-record-hold` / `lighting.no_record_hold` removed (`--no-record-hold` refused, `debug::sun_term_state` and `debug::far_marked_tiles` kept for tests), `stream/mod.rs` split to 972 + 251 lines, `scripts/budgets.json` lowered (187/188, 84/84, 31/31, 11/11); at-rest `gpu:atrous` ABBA passes in both pairs (1.053 vs 1.052 ms, +0.001 against 0.100 allowance); RTX rest + warm-load NFR batch and tip strips recorded; RENOIR Portable forest & ruins queued; `loc.mjs` functional net +351 vs `main` (`2251e50d`); Step 4 tip check exit 0 ([log](logs/0145.md)) | committed with this row |
 | 7: The owner's window, through a load | human | not started | |
 
 ### Notes
@@ -601,7 +601,53 @@ field (Phase 6); the caps fall to the counts at the close.
 - **Phase 4, `far_levels.png` re-blessed with `far_field.png`:** `golden::far_field_goldens`
   checks both `far_field.png` and `far_levels.png` (the same shaded frame tinted by the
   `levels` debug view, as in main's `a25bef89`).
+- **Phase 6, files outside the list:** `crates/svet-world/src/stream/types.rs` (split from
+  `stream/mod.rs` under the 1200-line cap), `crates/svet-render/src/frame/compose.rs`,
+  `crates/svet-render/src/frame/settings.rs`, `crates/svet-render/src/frame/settings/tests.rs`,
+  `crates/svet-render/src/shaders/{shade,store_read}.wgsl`, `crates/svet-render/tests/gpu_sun.rs`,
+  `apps/flythrough/src/cli/mod.rs`, `apps/flythrough/src/hud/modes.rs`,
+  `apps/flythrough/src/run/hud_live_tests.rs`, `apps/flythrough/tests/{gpu_no_record,gpu_settings_rows}.rs`
+  (all part of removing `NoRecordHold` / `LIGHTING2_NO_RECORD_HELD`).
+- **Phase 6, `debug::sun_term_state` and `debug::far_marked_tiles` kept:** both remain read
+  by `gpu_mirror_tiers` (`a_drawn_clip_chunks_column_flushes_in_the_same_sync_under_budget`)
+  and `gpu_load_light` (`a_landed_column_keeps_its_sun`, `the_filled_levels_carry_no_absent_mark`).
+- **Phase 6, `gpu_settings_rows.rs` `LIVE_UNDER`:** removed `("lighting.sky_history", seeded)`
+  and `fn seeded` when `NoRecordHold::Seeded` left; `lighting.sky_history` remains in `INERT`
+  as `Why::Absent`, and `every_settings_row_changes_the_image_or_is_listed_inert` passes on
+  lavapipe.
 
 ### Close triggers
+
+- **Public API changed:** added `svet_world::stream::StreamView::with_sweep`,
+  `svet_world::stream::StreamEvents::clip_ball`, `svet_runtime::streaming::key_light_sweep`,
+  `svet_render::debug::{SunTileState, sun_term_state, far_marked_tiles}`; removed
+  `svet_render::settings::NoRecordHold` and `svet_render::settings::Lighting::no_record_hold`.
+  Flag removed: `--no-record-hold`; settings row removed: `lighting.no_record_hold`.
+- **Budgets (ROG GA503QS, Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, 1920 x 1080, Phase 6 tip on
+  `fe64538d`, `perf-lock.sh exclusive`, loaded, CPU capped 3301 MHz: indicative):**
+  - At-rest `gpu:atrous` ABBA bar (High, sizes vista, `--settled-start`, 300 frames, self p50
+    of last 240, against base `9fce6d34` `held`): pair 1 `1.053` vs `1.052` ms (`+0.001` ms),
+    pair 2 `1.053` vs `1.052` ms (`+0.001` ms); allowance `0.100` ms — both pairs pass.
+  - Rest NFR batch (`--settle-far`, 600 frames, last 240 p50): Floor forest (sizes vista)
+    `gpu:light` `0.724`, `gpu:temporal` `1.083`, `gpu:atrous` `0.281`, GPU sum `7.014` ms;
+    Floor hills `0.292` / `1.241` / `0.285` / `6.816` ms; Floor ruins `0.450` / `1.595` /
+    `0.294` / `7.060` ms; High forest `2.232` / `3.302` / `1.054` / `16.897` ms.
+  - Warm load reading (`--pre-roll near`, frame 120): Floor forest `gpu:light` `0.934`,
+    `gpu:temporal` `1.630`, `gpu:atrous` `0.488`, GPU sum `7.369` ms; Floor hills `0.277` /
+    `1.069` / `0.375` / `6.060` ms; Floor ruins `0.985` / `2.305` / `0.471` / `7.946` ms;
+    High forest `2.770` / `4.559` / `1.361` / `19.014` ms.
+  - RENOIR night batch (`radv-portable-forest`, `radv-portable-ruins`, Portable 1280 x 720,
+    `--settle-far`): queued in `.git/svet-night-queue`.
+  - Knob budgets (`scripts/budgets.json`): lowered to 187/188 flags, 84/84 settings rows,
+    31/31 `Lighting` fields, 11/11 `AutoExposure` fields (`check-budgets.mjs` exit 0).
+  - Net lines (`scripts/loc.mjs` against `main` `2251e50d`): Rust code `+306`, WGSL code
+    `+45`, functional net `+351`, Rust test `+1,916`, comment `+413`.
+- **Tip check:** exit 0 on Phase 6 working tree (build, workspace `quick` 1724/1724, doctests
+  21 passed / 2 ignored, clippy default + `flythrough/far-read`, `cargo fmt --all --check`,
+  `cargo deny check`, `ci-cheap.mjs` 20/20, lavapipe touched GPU binaries 7/7 including
+  `every_settings_row_changes_the_image_or_is_listed_inert`).
+- **Outstanding human phase:** Phase 7 (owner's window, through a load: `--woods sizes`,
+  `--woods biomes`, and ruins canyon seed 1 window 0142a pose, High on RTX, binary's second
+  run, new version only). Next step is Phase 7, then fresh-session close review (`gate` tier).
 
 ## Followups

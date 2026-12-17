@@ -1,5 +1,5 @@
-//! The sky's light at a face in the banner's words: the key light's far source and the
-//! no-record sky arm, each named where it is not the default.
+//! The sky's light at a face in the banner's words: the key light's far source,
+//! named where it is not the default.
 
 use super::*;
 
@@ -18,19 +18,4 @@ impl Modes {
             let _ = write!(out, "key far mix {}, ", l.key_far_mix.name());
         }
     }
-
-    /// The no-record hold (`Lighting::no_record_hold`) where it is not the default: `no record
-    /// hold seeded, `; empty for the default (the debug page's row names it always).
-    pub fn write_no_record(&self, out: &mut String) {
-        let (l, d) = (&self.lighting, svet_render::settings::Lighting::default());
-        if l.no_record_hold != d.no_record_hold {
-            let _ = write!(out, "{}, ", no_record_words(l));
-        }
-    }
-}
-
-/// The no-record hold in the flag's words, as the banner and the debug page's row name it:
-/// `no record hold held`.
-pub(crate) fn no_record_words(l: &svet_render::settings::Lighting) -> String {
-    format!("no record hold {}", l.no_record_hold.name())
 }

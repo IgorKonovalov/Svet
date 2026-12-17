@@ -64,13 +64,12 @@ fn the_key_mean_holds_256_frames_by_default() {
     assert_eq!(super::DEFAULT_KEY_HISTORY, 256);
 }
 
-/// The default's second word of switches holds the no-record hold (`held`, bit 10) and the
-/// entities' sun walk (bit 14) alone.
+/// The default's second word of switches holds the entities' sun walk (bit 14) alone.
 #[test]
-fn the_default_second_word_holds_the_no_record_hold_and_the_sun_walk() {
-    use super::{LIGHTING2_ENTITY_SUN, LIGHTING2_NO_RECORD_HELD, Lighting};
+fn the_default_second_word_holds_the_sun_walk() {
+    use super::{LIGHTING2_ENTITY_SUN, Lighting};
     let d = Lighting::default();
-    assert_eq!(d.flags2(), LIGHTING2_NO_RECORD_HELD | LIGHTING2_ENTITY_SUN);
+    assert_eq!(d.flags2(), LIGHTING2_ENTITY_SUN);
 }
 
 /// The far field's reading hooks each set their own bit of the second word alone, free of

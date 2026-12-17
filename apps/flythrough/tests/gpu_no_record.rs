@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 
 use support::queue::*;
 use svet_render::debug;
-use svet_render::settings::{Lighting, LookSettings, NoRecordHold};
+use svet_render::settings::{Lighting, LookSettings};
 use svet_render::sky::{Body, Sky};
 use svet_render::test_support::FrameSetters;
 use svet_world::{AIR, ChunkCoord, ChunkExtent, FnSource, World};
@@ -352,8 +352,8 @@ fn no_record(w: u8) -> bool {
 }
 
 /// Plan 0124 Phase 7, `gpu_no_record` bar 1: the floor under the open slab, before its chunk
-/// bakes, shows a sky visibility of at least 0.05 at every read pixel under the default hold
-/// (`held`). The floor is covered (under its own column's top), but the rig takes no light
+/// bakes, shows a sky visibility of at least 0.05 at every read pixel. The floor is covered
+/// (under its own column's top), but the rig takes no light
 /// history (the library's default), so the light pass draws no sky ray there and the floor
 /// holds its value (Plan 0145 Phase 2b), its word [`debug::SOURCE_LEVEL2`]: the level-2
 /// parent's value under [`debug::COVER_CAP`] (the parent, baked over the open ring, holds 1.0
@@ -362,11 +362,6 @@ fn no_record(w: u8) -> bool {
 /// not stepped.
 #[test]
 fn a_floor_under_a_slab_shows_sky_before_its_chunk_bakes() {
-    assert_eq!(
-        Lighting::default().no_record_hold,
-        NoRecordHold::Held,
-        "the picked hold is the default"
-    );
     let Some(mut q) = held_rig(slab_world()) else {
         return;
     };

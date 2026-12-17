@@ -135,8 +135,8 @@ fn key_from_store(rec: HitRecord, view: View) -> bool {
 // no-record prior's sky visibility instead of the sky rays: its cell holds no record of the
 // direction baked under a sky and is not stale, under the `neighbor` or `chain` mode, and its
 // chunk's own summary holds the direction baked under a sky and not SKY_STALE (no dig job is
-// queued for the chunk), or LIGHTING_HOOK_COLUMN_PRIOR holds the column's answer, or the held
-// no-record hold (`NoRecordHold::Held`) holds its value where the summary is not SKY_STALE and
+// queued for the chunk), or LIGHTING_HOOK_COLUMN_PRIOR holds the column's answer, or the
+// no-record prior holds its value where the summary is not SKY_STALE and
 // the hit `p` lifted SEED_LIFT along the face normal `nf` is not under its own column's top
 // (ADR-0118; a covered face takes the sky rays) or the pass draws no sky ray at the face
 // (`drawn` false, walk.wgsl's `sky_ray_drawn`).
@@ -160,9 +160,6 @@ fn sky_chained(v: vec3<i32>, face: u32, p: vec3<f32>, nf: vec3<f32>, drawn: bool
         if (((light_store[rec + 6u] >> (16u + face)) & 1u) != 0u && (vis & VIS_BAKED) != 0u) {
             return true;
         }
-    }
-    if ((params.lighting2 & LIGHTING2_NO_RECORD_HELD) == 0u) {
-        return false;
     }
     return !drawn || !under_own_column(p + nf * SEED_LIFT);
 }
