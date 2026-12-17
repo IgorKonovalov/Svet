@@ -501,6 +501,35 @@ Branch `plan-0116` (Phase 3b) adds no knob (`+0` net), and raises no cap in
 
 ### Close triggers
 
+- **Public API changed:** Phases 1 to 5 (already on `main`): `svet_world::{scatter, plant, grow}`,
+  `WorldSource::{column, direct_column}`, `Prefab::levels`, `mips::cube_levels`, and
+  `flythrough --tree-form classic|grown`. Phase 3b (branch `plan-0116`):
+  `svet_world::plant::drape::{Cut, lay_in}` (re-exported as `svet_world::plant::Cut`);
+  `Item::with_drape` builds near and level-1 cuts at registration.
+- **Budget readings:** RTX 3080 Laptop (ROG GA503QS, Ryzen 9 5900HS, loaded: indicative;
+  details in [`logs/0116.md`](logs/0116.md)):
+  - Phase 3b interleaved `roots_lay` whole/culled ratio (`46073dc5`, seed 1, median of 3):
+    giant broadleaf v0 column 43.0x (902.1 to 21.0 ms), grove core 8x8 column 29.6x (1661.8 to
+    56.1 ms), 0 chunks differing (bar >= 10x).
+  - Phase 2/4 build & near chunk gen: 26 variants load 283.1 ms (1 thread) / 71.7 ms (4
+    threads), 2.38 MB prefabs; 64 surface chunks bare 3.885 ms, classic 4.072 ms (1.05x), grown
+    6.210 ms (1.60x); `Full` bricks (16x16x3) bare 64 967, classic 104 271, grown 102 564.
+  - Phase 5 far copies (1 thread): L1/L2/L3 non-uniform bricks/chunk bare 110/93/56, classic
+    249/237/144, grown 218/178/104 (under Budgets' 320 to 384 estimate; far VRAM superseded by
+    Plan 0142's 0.72 GB porous-pool budget).
+  - Phase 6 near stillness & hit pass (RTX, 1920x1080, FSR 2 1.5x): hit ms median classic 9.95,
+    grown 9.09; still % over 4 far classic 0.63 %, grown 1.71 %.
+- **Net `loc.mjs` (branch `plan-0116` at `a68c51bd` against merge-base `2251e50d`, Phase 3b):**
+  functional (Rust + WGSL) `+275` (`crates/svet-world` `+275`, of which `plant.rs` + `drape.rs`
+  `+165` raw lines and `plant/drape/tests.rs` `+182` raw lines), Rust test `+181`
+  (`apps/flythrough/tests/planted/parts.rs`), comment `+67`.
+- **Tip check:** exit 0 at `a68c51bd` (`cargo nextest run --workspace --profile quick` 1720
+  passed / 64 skipped; 29 `plant`/`drape`/`far_field_source` tests passed; `cargo test
+  --workspace --doc` 20 passed / 2 ignored; `cargo clippy --workspace --all-targets -- -D
+  warnings` clean; `cargo fmt --all --check` clean; `cargo deny check` clean;
+  `node scripts/ci-cheap.mjs` 20/20; details in [`logs/0116.md`](logs/0116.md)).
+- **Outstanding `human` phases:** none (Phase 7 near and far verdicts recorded).
+
 ## Followups
 
 - **One forest** (`docs/backlog.md`, Sequence item 3): owner window between `--woods sizes` and
