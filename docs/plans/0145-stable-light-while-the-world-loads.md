@@ -292,16 +292,19 @@ bar moves to Phase 6's rest batch.
 Amended on the recommendation, 2026-12-16: Phase 1's rig named the stale near tile. Amended
 again, taken on the recommendation, orchestrator, 2026-12-16: the strip's region is the same
 fault one layer out (stale clip-level tiles read by far-raster pixels; reading in
-`docs/plans/logs/0145.md`, Phase 5).
+`docs/plans/logs/0145.md`, Phase 5). Amended on the recommendation, 2026-12-17: `flush_far`
+drains every level column whose drawn chunk changed in the same sync before applying the time
+budget to the scroll/free backlog, and splits `far.rs` under the 1200-line source cap.
 - **Owner skill:** dev
 - **What:** A sun-term tile whose texels change (its tops, or for a level tile its Phase 3
   absent mark) is cleared to not computed at the write, near and level alike, with its store
-  texels, so no pixel reads its last walk against the new tops. The queue serves it among the
-  never computed.
+  texels; `flush_far` flushes every level column whose drawn clip chunk changed in the same
+  sync ahead of the time-budgeted backlog, and splits `far.rs` within the 1200-line cap.
 - **Reads while not computed:** a near hit over a not-computed cell reads the hit's walk over
   the live tops (`key_walk_visibility`), not a coarser layer; a level hit reads the next
   coarser computed layer or the walk (`lit_read`'s fall-through in `far_field.wgsl`
-  `far_hit_record`, and `FAR_WALK`, both there today).
+  `far_hit_record`, and `FAR_WALK`, both there today; `lit_layer` returns not found when the
+  tap holding the hit itself is not computed).
 - **Why the walk:** a level-1 map cell is 4 voxels, and `store_own_visibility`'s up-face test
   reads its top over a near hit beside a step as an overhang and returns 0 (read from the
   code). A written tile's 3 x 3 and its strip keep their store: their tops did not move.
@@ -310,32 +313,59 @@ fault one layer out (stale clip-level tiles read by far-raster pixels; reading i
   them never computed, their strips stale more), a re-written level tile kept its stamp and
   store and stayed stale 100 to 200 frames; the env-gated experiment that cleared it read at
   most 1.0 % on the strip in three runs of four (control 16 to 23 %).
+- **Why drawn columns flush in the same sync:** the `--far-read shadow` reading of 2026-12-17
+  (`live/p5-diag/run1/run.log`) showed ~480k dark L1/L2 pixels with `books [0, 0, 74992]` and
+  `hit_walks false` for 226 consecutive frames (f48 to f274; `run1` 23.2 % -> 21.7 %, `run2`
+  10.3 % at f152 to f232): `upload_queue` writes draws (`write_draw`) and `flush_far` flushes
+  all `table_dirty` entries immediately so newly uploaded meshes render on that frame, but
+  `upload_queue` already spent `sync_budget_time` (6 ms), so `flush_far`'s `far_time_spent`
+  tripped after 1 column tile a frame (in lexicographical coordinate order). Measured drain
+  cost: ~195 tiles in 6.2 ms (~32 us a tile), so flushing the ~7 to 30 columns whose drawn
+  chunks changed in a sync costs ~0.25 to 0.96 ms. Track those columns in `FarState`
+  (`urgent_columns`, inserted on `write_draw` and in-window `free_clip` of a drawn chunk),
+  flush all of them first (removing them from `dirty_columns`), then check `far_time_spent`
+  once before draining the remaining scroll/free `dirty_columns` (guaranteeing at least one
+  non-urgent tile only when no urgent column flushed). Scroll frames and free uniform entries
+  keep their time-budget guarantees unchanged.
 - **Files touched:** `crates/svet-render/src/gpu_world/columns.rs` (`ColumnMap::flush`,
   `clear_store_tile` made layer-aware for the level store's array layers),
   `gpu_world/sun_term.rs` (`SunTerms::written_marked`: the stamp, stale bit and causes reset
-  for every layer, not only `NEAR`; its unit tests' counts), `gpu_world/far.rs` (`flush_far`
-  clears a level tile's store texels when its texels change), the level-3 store mips (the
-  second texture of `level_store_textures`, two mips over level 3: a cleared level-3 tile's
-  texels there are cleared too, or not read while the tile is not computed),
-  `shaders/sun_term.wgsl` (`store_own_visibility`), `apps/flythrough/tests/gpu_load_light.rs`.
+  for every layer, not only `NEAR`; its unit tests' counts), `gpu_world/far.rs` and a new
+  sibling submodule under `gpu_world/far/` (`flush_far` clears a level tile's store texels
+  when its texels change, flushes `urgent_columns` in the same sync before the time-budgeted
+  backlog, and splits `far.rs` to at most 1200 lines), the level-3 store mips (the second
+  texture of `level_store_textures`, two mips over level 3: a cleared level-3 tile's texels
+  there are cleared too, or not read while the tile is not computed),
+  `shaders/sun_term.wgsl` (`store_own_visibility`, `lit_layer`),
+  `crates/svet-render/tests/gpu_mirror_tiers.rs`, `apps/flythrough/tests/gpu_load_light.rs`.
   Optional: a level-1 twin of `a_landed_column_keeps_its_sun`, its clip chunks held by
   `debug::hold_clip`.
 - **Done when:**
+  - Exact, `gpu_mirror_tiers`: new
+    `a_drawn_clip_chunks_column_flushes_in_the_same_sync_under_budget` (about 1 s on
+    lavapipe): with lower solid clip chunks already mirrored and `Computed`, two higher
+    `Cells` chunks in distinct non-first columns upload in one sync under
+    `sync_budget_time = Some(2 * step)` (`stepping_clock` on `SyncPoint::Uploaded`) alongside
+    a backlog of other dirty columns; at the end of that single sync both uploaded columns
+    hold their new higher tops (`debug::far_column_texels`) and `SunTileState::NeverComputed`
+    (`debug::sun_term_state`), while the non-uploaded dirty columns remain pending for later
+    syncs. Both existing budget tests in `gpu_mirror_tiers`
+    (`the_far_fields_column_tiles_stop_at_the_syncs_time_budget` and
+    `uniform_air_entries_take_none_of_a_syncs_time_budget`) pass unchanged.
   - Exact, `gpu_load_light`: `a_landed_column_keeps_its_sun` passes as Phase 1 wrote it, in
     both orders, on the RTX; 740 s on lavapipe, so it stays soak and the close's area soak
     runs it there. A twin with the column in shadow reads no frame above its settled value
     plus 0.1.
-  - Exact: no golden changes (the goldens are at rest, where no tile is written).
+  - Exact: no golden changes (the goldens are at rest, where no tile is written);
+    `crates/svet-render/src/gpu_world/far.rs` and its new submodule are each at most 1200
+    lines (`check-file-size.mjs`).
   - Noisy, one bar: the biomes strip as Phase 1 ran it (stills every 8 frames from 8 to 328
     and 699): no still has more than 3 % of its pixels (a quarter scale, grey) darker than
     frame 699's by over 15 %, **in each of the two runs of one batch** (the cold first run
     and the second); expected at most 1 %. One run does not prove the fix: the unfixed
     binary reads 2.5 to 23 % run to run.
-  - A miss stops the phase for the architect with the stills. If the miss is the cold run's
-    residual (the experiment's one run of four: 7.6 % at frame 56, 6.5 % at 64, then
-    clearing; not attributed), the dev first reads it with the patched `--far-read shadow`
-    (every 8 frames, each cell's hit level and the sun-term tile state per layer,
-    `debug::sun_term_state`) and stops with that reading. The bar is not loosened in the lane.
+  - A miss stops the phase for the architect with the stills and `--far-read shadow` reading.
+    The bar is not loosened in the lane.
   - Readings, no bar: `gpu:hit` through the fill (more pixels on `FAR_WALK` while level
     tiles are not computed), and whether the never-computed-first queue now starves the near
     tiles (passes served by layer, frames 128 to 330).
@@ -343,15 +373,17 @@ fault one layer out (stale clip-level tiles read by far-raster pixels; reading i
 ### Phase 6: Removals, the tip's readings, the docs
 - **Owner skill:** dev
 - **What:** The `seeded` arm leaves with `--no-record-hold`, its settings row and
-  `Lighting::no_record_hold`; Phase 1's tile reading stays only if a test reads it. One RTX
-  batch reads the frame against `docs/nfr.md`, and the three strips are shot once more at
-  the tip.
-- **Files touched:** `crates/svet-render/src/settings.rs`, `settings/fields.rs`,
+  `Lighting::no_record_hold`; Phase 1's tile reading stays only if a test reads it;
+  `stream/mod.rs` (1211 lines after Phase 3) splits under the 1200-line cap. One RTX batch
+  reads the frame against `docs/nfr.md`, and the three strips are shot once more at the tip.
+- **Files touched:** `crates/svet-world/src/stream/mod.rs` (trimmed/split under 1200 lines),
+  `crates/svet-render/src/settings.rs`, `settings/fields.rs`,
   `frame/settings/sky_light.rs`, `shaders/pair.wgsl`, `apps/flythrough/src/cli/outdoor.rs`,
   `toggles.rs`, `hud/modes/sky_words.rs`, their tests, `docs/flythrough.md`, `docs/nfr.md`,
   `scripts/budgets.json` (the counts fall; no raise), `docs/plans/logs/0145.md`.
-- **Done when:** `--no-record-hold` is refused; `node scripts/check-budgets.mjs` exits 0 at
-  the lowered counts; forest (sizes vista), hills and ruins at Floor and the forest at High,
+- **Done when:** `--no-record-hold` is refused; `node scripts/check-budgets.mjs` and
+  `node scripts/ci-cheap.mjs` (including `check-file-size.mjs`) exit 0 at the lowered counts;
+  forest (sizes vista), hills and ruins at Floor and the forest at High,
   ended on state (`--settle-far`): `gpu:light`, `gpu:temporal` and the GPU sum beside the
   Lighting and Denoise lines with machine and commit, and the same three scopes at frame
   120 of a `--pre-roll near` warm run, a reading; the three strips' patch tables at the tip
@@ -478,6 +510,7 @@ field (Phase 6); the caps fall to the counts at the close.
 | 2026-12-16 | architect, taken on the owner's answer, 2026-12-16 | 4 | The store fix: `store_geometry` (`far_sun.wgsl`) takes the inner layer column where the outer has no surface (the code reading's cause of the 0.111 step; measured 0.008, mean 0.644). The test adds a level check (the lit mean in [0.594, 0.694]); a golden moved by the store fix is re-blessed only with a still pair naming it; the at-rest effect on stepped walls is stated. |
 | 2026-12-16 | architect, taken on the owner's answer, 2026-12-16 | 2b, 6, Budgets | 2b lands on its exact bars; its cold-load a-trous bar (missed: 1.81 and 1.84 against 1.55) becomes a reading, and the a-trous bar moves to Phase 6's rest batch against `9fce6d34`'s `held` (1.05 ms plus the allowance). The 2b deviations are recorded: `sky_ray_drawn` rather than the history bit, the test's far normal band [0.1, 0.2]. |
 | 2026-12-16 | architect, taken on the recommendation, orchestrator, 2026-12-16 | 5, Budgets | Phase 5's reset extends to level tiles: a level tile whose texels change goes never computed and its level-store texels (and level 3's store mips) are cleared; its hits fall through to the coarser layer or the walk. The plan's "level tiles keep today's read" goes. The strip's 3 % bar holds in each of two runs of one batch; a cold-run residual stops the dev with the `--far-read shadow` reading, never a looser bar. No bar loosened; inside the plan's goal. |
+| 2026-12-17 | architect, on the recommendation (orchestrator) | 5, 6 | `flush_far` drains every level column whose drawn clip chunk changed in the same sync (`urgent_columns`) before applying `far_time_spent` to the remaining scroll/free `dirty_columns` backlog, fixing the 1-tile/frame starvation behind `upload_queue` that left drawn L1/L2 meshes over stale `Computed` tiles in both runs; adds `gpu_mirror_tiers` regression test `a_drawn_clip_chunks_column_flushes_in_the_same_sync_under_budget`; splits `far.rs` (Phase 5) and `stream/mod.rs` (Phase 6) under the 1200-line cap. |
 
 ## Implementation log
 
