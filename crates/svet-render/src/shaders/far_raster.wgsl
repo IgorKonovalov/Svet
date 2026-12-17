@@ -1,7 +1,8 @@
 // The far field's raster pass (ADR-0095), after the prelude (frame/compose.rs, ABSENT): the clip levels' exposed faces as quads, drawn into
 // a depth target, the face's plane and the hit record the hit pass adopts where its near march
-// ends without a hit (far_field.wgsl's `far_raster_hit`). One draw per clip chunk drawn, its
-// index the instance; six vertices a quad, read from the quad pool by the vertex index.
+// ends without a hit (far_field.wgsl's `far_raster_hit`). Indexed draws, each a run of a clip
+// chunk's quads, its index the instance; four vertices a quad, read from the quad pool by the
+// vertex index (the draw's base vertex four times the run's first quad).
 //
 // Bindings, group 0:
 //   0  uniform  raster   the projection of view 0 under the frame's jitter, the camera, the
@@ -113,15 +114,15 @@ fn clip_entry(k: u32, chunk: vec3<i32>) -> u32 {
 
 @vertex
 fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ci: u32) -> VOut {
-    let q = quads[vi / 6u];
+    let q = quads[vi / 4u];
     let face = (q.x >> 18u) & 7u;
-    // Counter-clockwise about +axis: seen from outside, a `+` face winds counter-clockwise;
-    // a `-` face takes the same corners in the mirrored order.
-    let corners = array<vec2<u32>, 6>(
-        vec2<u32>(0u, 0u), vec2<u32>(1u, 0u), vec2<u32>(1u, 1u),
-        vec2<u32>(0u, 0u), vec2<u32>(1u, 1u), vec2<u32>(0u, 1u),
+    // The shared index buffer draws corners 0 1 2 and 0 2 3: counter-clockwise about +axis,
+    // so seen from outside a `+` face winds counter-clockwise; a `-` face takes the same
+    // corners in the mirrored order.
+    let corners = array<vec2<u32>, 4>(
+        vec2<u32>(0u, 0u), vec2<u32>(1u, 0u), vec2<u32>(1u, 1u), vec2<u32>(0u, 1u),
     );
-    let i = vi % 6u;
+    let i = vi % 4u;
     let corner = select(corners[i].yx, corners[i], (face & 1u) == 1u);
     let ch = chunks[ci];
     let k = u32(ch.w);

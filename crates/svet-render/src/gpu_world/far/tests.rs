@@ -1,5 +1,5 @@
-//! The far field's unit tests: the quad pool's bins and ranges, the uniform chunk's six quads, the side
-//! rule and the upload order's key.
+//! The far field's unit tests: the quad pool's bins, ranges and capacity, the index buffer, the
+//! uniform chunk's six quads, the side rule and the upload order's key.
 
 use super::*;
 
@@ -31,6 +31,36 @@ fn a_quad_range_is_the_smallest_bin_that_holds_it() {
     }
     assert_eq!(QuadRanges::bin(last + 1), None);
     assert_eq!(QuadRanges::bin(u32::MAX), None);
+}
+
+/// The pool refuses a capacity whose indexed draw's base vertex, four times a quad, would
+/// pass `i32::MAX`, whatever the binding holds; under that the binding and the asked
+/// capacity hold it.
+#[test]
+fn the_pool_holds_four_times_its_quads_under_i32_max() {
+    let most = pool_capacity(u32::MAX, u64::MAX);
+    assert!(4 * u64::from(most) <= i32::MAX as u64, "{most}");
+    assert!(4 * (u64::from(most) + 1) > i32::MAX as u64, "{most}");
+    assert_eq!(pool_capacity(most + 1, u64::MAX), most);
+    assert_eq!(pool_capacity(1000, u64::MAX), 1000);
+    assert_eq!(pool_capacity(1000, 800), 100);
+}
+
+/// The index buffer holds `6 n` indices for a run of `n` quads after a larger run is written:
+/// it grows to the largest run and keeps it, and each quad's six indices are `0 1 2 0 2 3`
+/// past its first corner.
+#[test]
+fn the_index_buffer_holds_a_run_after_a_larger_one() {
+    let mut held = QuadIndices::default();
+    let big = held.grow(100).expect("the first run grows it");
+    assert_eq!(big.len(), 600);
+    assert_eq!(held.grow(10), None);
+    assert_eq!(held.grow(100), None);
+    assert_eq!(held.quads, 100);
+    assert_eq!(&big[..12], &[0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+    assert_eq!(&big[594..], &[396, 397, 398, 396, 398, 399]);
+    let bigger = held.grow(101).expect("a larger run grows it");
+    assert_eq!((bigger.len(), &bigger[..600]), (606, &big[..]));
 }
 
 /// A uniform solid chunk's fixed quads: one a face, each over its whole side of the chunk

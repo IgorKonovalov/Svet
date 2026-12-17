@@ -203,8 +203,8 @@ settings row or a `Lighting` field.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: Draw the directions that can face the eye | dev | built at `c07c48c2`; the encode bar missed at `WHOLE_UNDER` 2048 and is within its allowance at 4096 (batch 3, committed with this row); three soak goldens not run (readings: [`logs/0144.md`](logs/0144.md)) | `c07c48c2`, the constant committed with this row |
-| 2: Four indexed vertices a quad | dev | not started | |
+| 1: Draw the directions that can face the eye | dev | built at `c07c48c2`; the encode bar missed at `WHOLE_UNDER` 2048 and is within its allowance at 4096 (batch 3, `fe28fc19`); three soak goldens not run (readings: [`logs/0144.md`](logs/0144.md)) | `c07c48c2`, `fe28fc19`, `358717b5` |
+| 2: Four indexed vertices a quad | dev | built; forest `gpu:far raster` 2.448 to 1.981 and 2.469 to 1.818 ms, hills 1.581 to 1.177, ruins 1.455 to 1.140; index buffer 1.57, 0.54, 0.33 MB; three soak goldens pass (readings: [`logs/0144.md`](logs/0144.md)) | committed with this row |
 | 3: The tip's readings and the docs | dev | not started | |
 
 ### Notes
@@ -222,6 +222,14 @@ settings row or a `Lighting` field.
   `src/far_mesh.rs` takes `directions` (the ends and planes) beside its test.
 - Phase 1: `RasterDrawn::chunks` counts a chunk when a quad of it is submitted.
 - Phase 1: the `gpu_far_field` test reads 8.9 s on lavapipe against the plan's guessed 5 s.
+- Phase 2, files outside the list, all in `svet-render`: `src/gpu_world/far/pool.rs`
+  (`MeshPool`, `QuadIndices`, `pool_capacity`, split out of `src/gpu_world/far.rs`) and
+  `src/gpu_world/far/tests.rs` (the capacity and index-buffer unit tests).
+  `tests/gpu_shader_portability.rs` needed no edit (`far_raster.wgsl` is composed by
+  `internals::shader_sources`).
+- Phase 2: the shared index buffer reads 1574352 B in the forest (65598 quads), 536376 B in
+  the hills and 326088 B in the ruins, against the budget section's guessed under 1 MB
+  (within the 18.9 MB 64-cell bound).
 
 ### Close triggers
 

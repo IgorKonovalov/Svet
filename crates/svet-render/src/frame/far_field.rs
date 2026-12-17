@@ -403,6 +403,7 @@ impl FarField {
         });
         pass.set_pipeline(&self.pipelines[usize::from(counting)]);
         pass.set_bind_group(0, &bind, &[]);
+        pass.set_index_buffer(pool.index.slice(..), wgpu::IndexFormat::Uint32);
         let mut drawn = RasterDrawn::default();
         let eye = [ru.origin[0], ru.origin[1], ru.origin[2]];
         for d in &draws {
@@ -414,7 +415,9 @@ impl FarField {
                 WHOLE_UNDER
             };
             facing_runs(d, eye, whole_under, |from, to| {
-                pass.draw(6 * (d.first + from)..6 * (d.first + to), d.slot..d.slot + 1);
+                let base = i32::try_from(4 * (d.first + from))
+                    .expect("the pool holds its quads under i32::MAX / 4");
+                pass.draw_indexed(0..6 * (to - from), base, d.slot..d.slot + 1);
                 drawn.quads[l] += u64::from(to - from);
             });
             drawn.chunks[l] += u32::from(drawn.quads[l] > before);

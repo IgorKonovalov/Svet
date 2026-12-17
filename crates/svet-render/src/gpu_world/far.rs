@@ -24,7 +24,11 @@
 //!
 //! The quads live in one buffer reserved at the mirror's creation (ADR-0013,
 //! [`GpuWorldConfig::clip_quads`]), handed out in bins' ranges best fit from free ranges
-//! that merge at a release ([`QuadRanges`]), and never grown. A clip
+//! that merge at a release ([`QuadRanges`]), and never grown. Beside them one index buffer,
+//! `0 1 2 0 2 3` past each quad's first corner, holds the largest mesh written ([`pool::QuadIndices`]),
+//! grown here as a larger mesh arrives, never in the frame; a draw takes a run of it from the
+//! base vertex four times the run's first quad, so the pool is held under `i32::MAX / 4` quads
+//! ([`pool::pool_capacity`]). A clip
 //! chunk's draw is its table entry's index, so the chunk entries need no allocator. A `Cells`
 //! clip chunk is meshed alone (its neighbours as air: the faces at its sides are drawn, hidden
 //! by the neighbour where it is solid) on the stream worker that generated it
@@ -78,46 +82,6 @@ pub(crate) struct DrawChunk {
     pub(crate) chunk: [i32; 3],
     pub(crate) min: [f32; 3],
     pub(crate) max: [f32; 3],
-}
-
-/// The quads on the GPU: the pool reserved once, its ranges, and the draws.
-pub(crate) struct MeshPool {
-    pub(crate) quads: wgpu::Buffer,
-    pub(crate) chunks: wgpu::Buffer,
-    /// The draws by slot.
-    pub(crate) draws: BTreeMap<u32, DrawChunk>,
-    ranges: QuadRanges,
-}
-
-impl MeshPool {
-    /// A pool of `capacity` quads, held to what one storage binding of `device` holds, and
-    /// `slots` chunk entries.
-    fn new(device: &wgpu::Device, capacity: u32, slots: u32) -> Self {
-        let bind = device.limits().max_storage_buffer_binding_size;
-        let capacity = capacity.min((bind / QUAD_BYTES).min(u64::from(u32::MAX)) as u32);
-        let buffer = |label, bytes: u64| {
-            device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some(label),
-                size: bytes.max(16),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            })
-        };
-        Self {
-            quads: buffer("far quads", u64::from(capacity) * QUAD_BYTES),
-            chunks: buffer("far chunks", u64::from(slots) * CHUNK_ENTRY_BYTES),
-            draws: BTreeMap::new(),
-            ranges: QuadRanges::new(capacity),
-        }
-    }
-
-    fn alloc(&mut self, n: u32) -> Option<u32> {
-        self.ranges.alloc(n)
-    }
-
-    fn release(&mut self, d: &DrawChunk) {
-        self.ranges.release(d.first, d.ends[5]);
-    }
 }
 
 /// What refused a clip chunk's upload: [`FarStats::refused`]'s index.
@@ -293,7 +257,7 @@ pub struct FarStats {
     pub column_bytes: u64,
     /// Bytes of the level tables.
     pub table_bytes: u64,
-    /// Bytes of the quad pool and the chunk entries, reserved.
+    /// Bytes of the quad pool and the chunk entries, reserved, and of the shared index buffer.
     pub mesh_bytes: u64,
 }
 
@@ -502,7 +466,7 @@ impl GpuWorld {
             let r = &p.ranges;
             s.pool_quads = [r.live, u64::from(r.top), u64::from(r.capacity)];
             s.pool_free = r.free_by_bin();
-            s.mesh_bytes = p.quads.size() + p.chunks.size();
+            s.mesh_bytes = p.quads.size() + p.chunks.size() + p.index.size();
         }
         s.table_bytes = f.table.len() as u64 * 4;
         s.column_bytes =
@@ -921,6 +885,7 @@ impl GpuWorld {
         let Some(first) = pool.alloc(quads.len() as u32) else {
             return false;
         };
+        pool.hold_indices(&self.device, &self.queue, quads.len() as u32);
         self.queue.write_buffer(
             &pool.quads,
             u64::from(first) * QUAD_BYTES,
@@ -1185,7 +1150,11 @@ fn slot_of(at: ClipCoord, w: i32) -> u32 {
 }
 
 mod free;
+mod pool;
 mod ranges;
+pub(crate) use pool::MeshPool;
+#[cfg(test)]
+use pool::{QuadIndices, pool_capacity};
 use ranges::{QuadRanges, bin_quads};
 #[cfg(test)]
 mod tests;
