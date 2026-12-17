@@ -573,7 +573,7 @@ field (Phase 6); the caps fall to the counts at the close.
 | 5: The dark step's fix | dev | done as amended: level tiles reset and clear (`level_store` + level-3 mips), `lit_layer` rejects uncomputed own tap, `flush_far` drains `urgent_columns` in the same sync, `far.rs` split to 1155 + 233 lines; `gpu_mirror_tiers` 17/17 on lavapipe, `gpu_load_light` exact soak tests 3/3 on RTX, far goldens 2/2 on lavapipe (0.0000 % diff); biomes strip 2-run batch reads max 1.0 % (0.0 % from f96) in both `run1` and `run2` against 3.0 % bar ([log](logs/0145.md)) | `1e93c4ad`, committed with this row |
 | 6: Removals, the tip's readings, the docs | dev | done: `NoRecordHold` / `--no-record-hold` / `lighting.no_record_hold` removed (`--no-record-hold` refused, `debug::sun_term_state` and `debug::far_marked_tiles` kept for tests), `stream/mod.rs` split to 972 + 251 lines, `scripts/budgets.json` lowered (187/188, 84/84, 31/31, 11/11); at-rest `gpu:atrous` ABBA passes in both pairs (1.053 vs 1.052 ms, +0.001 against 0.100 allowance); RTX rest + warm-load NFR batch and tip strips recorded; RENOIR Portable forest & ruins queued; `loc.mjs` functional net +351 vs `main` (`2251e50d`); Step 4 tip check exit 0 ([log](logs/0145.md)) | committed with this row |
 | 7: The owner's window, through a load | human | done (binary `fe64538d+p6`, `live/session0145.log`, stills in `~/Work/svet-live-archive/owner-stills/plan-0145/`): Run 2 (`biomes`) clear from far away (PASS); Run 1 close unbaked trees `<20 m` pitch black (`0145-close-trees-black.jpg`) -> Phase 8 (owner chose Option A with headless woods-flight still check); Run 1 giant-trunk distance sun (`0145-trunk-dist-1..3.jpg`) and Run 3 far-cliff AO / absent-chunk holes (`0145-ruins-1..4.jpg`) diagnosed pre-existing and filed to `docs/backlog.md` (`main` `89c144f8`) | owner window |
-| 8: Close covered no-record faces trace their sky too | dev | not started | |
+| 8: Close covered no-record faces trace their sky too | dev | done: dropped `far_normal_weight >= 1.0` cut from `sky_ray_drawn`, widened close covered no-record sky cast (`shade.wgsl`) and history (`temporal.wgsl`); lavapipe `gpu_no_record` 5/5 (`a_near_covered_face_casts_its_sky_ray` passes on both `slab_world` and `crown_world` under `NEAR_BAND`) and `gpu_far_field` 15/15 default + 3/3 soak goldens (0 diffs); RTX moving-through-woods A/B stills (`p8-woods-starved-before` vs `p8-woods-starved-after`) confirm unbaked close trunks `<20 m` lit (RGB `(8,9,10) -> (59,53,51)` at f80, `(2,4,6) -> (21,25,28)` at f200); at-rest `gpu:atrous` ABBA passes in both pairs (`1.053` vs `1.052` ms, `+0.001` against `0.100` ms allowance); quick tier, clippy, fmt and `ci-cheap.mjs` exit 0 ([log](logs/0145.md)) | committed with this row |
 
 ### Notes
 
@@ -665,6 +665,12 @@ field (Phase 6); the caps fall to the counts at the close.
   and `fn seeded` when `NoRecordHold::Seeded` left; `lighting.sky_history` remains in `INERT`
   as `Why::Absent`, and `every_settings_row_changes_the_image_or_is_listed_inert` passes on
   lavapipe.
+- **Phase 8 rig details:** `slab_world()` `floor_pixels` baked median is `0.1289 < COVER_CAP`,
+  so `a_near_covered_face_casts_its_sky_ray` checks both `slab_world()` (`|diff| <= 0.15`,
+  range spanning `COVER_CAP`) and `crown_world()` (`med_unbaked > COVER_CAP`, `|diff| <= 0.15`)
+  under `NEAR_BAND`. `--dump-black` with `--bake-thread on` panics (`baked.rs:598`), and
+  `--spawn forest` glides underground by f80; A/B flight stills use level flight with
+  `--bake-thread off --dump-black` (see `docs/plans/logs/0145.md`).
 
 ### Close triggers
 
@@ -676,8 +682,9 @@ field (Phase 6); the caps fall to the counts at the close.
 - **Budgets (ROG GA503QS, Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, 1920 x 1080, Phase 6 tip on
   `fe64538d`, `perf-lock.sh exclusive`, loaded, CPU capped 3301 MHz: indicative):**
   - At-rest `gpu:atrous` ABBA bar (High, sizes vista, `--settled-start`, 300 frames, self p50
-    of last 240, against base `9fce6d34` `held`): pair 1 `1.053` vs `1.052` ms (`+0.001` ms),
-    pair 2 `1.053` vs `1.052` ms (`+0.001` ms); allowance `0.100` ms — both pairs pass.
+    of last 240, against base `9fce6d34` `held`): Phase 8 (`live/p8-atrous-rest`, exclusive,
+    GPU 1740–1755 MHz P0, CPU capped 3301 MHz) pair 1 & 2 `1.053` vs `1.052` ms (`+0.001` ms,
+    allowance `0.100` ms) — both pass.
   - Rest NFR batch (`--settle-far`, 600 frames, last 240 p50): Floor forest (sizes vista)
     `gpu:light` `0.724`, `gpu:temporal` `1.083`, `gpu:atrous` `0.281`, GPU sum `7.014` ms;
     Floor hills `0.292` / `1.241` / `0.285` / `6.816` ms; Floor ruins `0.450` / `1.595` /
@@ -691,13 +698,11 @@ field (Phase 6); the caps fall to the counts at the close.
   - Knob budgets (`scripts/budgets.json`): lowered to 187/188 flags, 84/84 settings rows,
     31/31 `Lighting` fields, 11/11 `AutoExposure` fields (`check-budgets.mjs` exit 0).
   - Net lines (`scripts/loc.mjs` against `main` `2251e50d`): Rust code `+306`, WGSL code
-    `+45`, functional net `+351`, Rust test `+1,916`, comment `+413`.
-- **Tip check:** exit 0 on Phase 6 working tree (build, workspace `quick` 1724/1724, doctests
-  21 passed / 2 ignored, clippy default + `flythrough/far-read`, `cargo fmt --all --check`,
-  `cargo deny check`, `ci-cheap.mjs` 20/20, lavapipe touched GPU binaries 7/7 including
-  `every_settings_row_changes_the_image_or_is_listed_inert`).
-- **Next phase:** Phase 8 (`dev`, close covered no-record faces `<20 m` with headless
-  moving-through-woods A/B still verification and at-rest `gpu:atrous` ABBA), then
-  fresh-session close review (`gate` tier) once verified clean headlessly.
+    `+48` (`+3` in Phase 8), functional net `+354`, Rust test `+1,994`, comment `+414`.
+- **Tip check:** exit 0 on Phase 8 working tree (changed `quick` 992/992, workspace clippy
+  `-D warnings`, `cargo fmt --all --check`, `ci-cheap.mjs` 20/20, lavapipe `gpu_no_record`
+  5/5 and `gpu_far_field` 15/15 default + 3/3 soak goldens with 0 diffs).
+- **Next phase:** fresh-session close review (`/architect review plan 0145`, authoritative
+  `--workspace --profile gate`).
 
 ## Followups

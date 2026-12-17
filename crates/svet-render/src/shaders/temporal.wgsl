@@ -357,7 +357,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (!on_entity && sky_on()) {
             // Whether the light pass draws the sky ray here (walk.wgsl's `sky_ray_drawn`): a
             // covered no-record face holds its value where it draws none.
-            let drawn = sky_ray_drawn(params.views[view_of(gid.xy)], rec.t);
+            let drawn = sky_ray_drawn();
             var rv = store_sky_visibility(head, store_voxel(rec.p, nf), face);
             // A dig's face whose direction its cell shares with a face the dig kept: the held
             // dig value kept beside the record (`store_dig_held`), shown as a record's with no
@@ -455,7 +455,8 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // The heaviest tap's weight and its key slot, unblended.
     var slot_w = 0.0;
     var slot_y = 0.0;
-    let hist = light_history_at(gid.xy, rec);
+    let hist = light_history_at(gid.xy, rec)
+        || (sky_cast && stored && !on_entity && !rec_face && (params.history & 1u) != 0u);
     if (rec.found && hist && !in_edit(rec.p)) {
         let vi = view_of(gid.xy);
         if (!rec.entity && rec.axis >= 0 && normal_mode() == NORMAL_FACE

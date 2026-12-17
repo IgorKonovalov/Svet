@@ -280,8 +280,8 @@ const COVER_CAP: f32 = 0.15;
 // along `nf` under its own column's top, `no_record_value`'s test for the cap) casts the sky ray,
 // its pair seeded from the capped value: the column map reads a porous cover as a roof, and the
 // ray finds its gaps. A covered face where the light pass draws no sky ray (`drawn` false:
-// walk.wgsl's `sky_ray_drawn`, the light history off or the face nearer than the far normal's
-// band) holds too: no ray finds the gaps there. shade.wgsl's `sky_chained` makes the same test.
+// walk.wgsl's `sky_ray_drawn`, light history off) holds too: no ray finds the gaps there.
+// shade.wgsl's `sky_chained` makes the same test.
 fn no_record_holds(p: vec3<f32>, nf: vec3<f32>, drawn: bool) -> bool {
     return !drawn || !under_own_column(p + nf * SEED_LIFT);
 }

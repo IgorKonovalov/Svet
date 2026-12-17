@@ -25,10 +25,12 @@
 //                                        read for `sky_baked`
 //   5  storage texture   vis_out         rgba8unorm: the sky rays' visibility sample (ADR-0070,
 //                                        `sky_visibility_sample`) in r where the temporal
-//                                        pass reads it (`sky_sample_read`, else 0), and 1 in a
-//                                        where the sky rays stand; 0 where none do (no sky,
-//                                        `sky_rays` 0, a miss, the cutaway, the steps view, or a
-//                                        face with a fresh baked visibility, `sky_baked`). The
+//                                        pass reads it (`sky_sample_read`, or a close unbaked
+//                                        store face under `Params::history` bit 0, else 0), and
+//                                        1 in a where the sky rays stand; 0 where none do (no
+//                                        sky, `sky_rays` 0, a miss, the cutaway, the steps
+//                                        view, or a face with a fresh baked visibility,
+//                                        `sky_baked`). The
 //                                        key light's visibility sample (`key_visibility`) in g
 //                                        and 1 in b where the key light falls on the face, else
 //                                        0 in both; KEY_FROM_STORE in b and 0 in g where it
@@ -329,13 +331,15 @@ fn shade_px(gid: vec3<u32>) {
                     vis = vec4<f32>(0.0, kv * key_levels_visibility(rec.p, ns), 1.0, 0.0);
                 }
             }
-            let drawn = sky_ray_drawn(view_here, rec.t);
+            let drawn = sky_ray_drawn();
+            let face_baked = reads_store(rec) && sky_baked(sv, sf);
             let baked = reads_store(rec)
-                && (sky_baked(sv, sf) || sky_chained(sv, sf, rec.p, ns, drawn))
+                && (face_baked || sky_chained(sv, sf, rec.p, ns, drawn))
                 && (params.lighting & LIGHTING_HOOK_SKY_RAY_ALWAYS) == 0u;
             if (!baked && sky_on() && sky.sky_rays > 0u) {
                 var open = 0.0;
-                if (sky_sample_read(rec, view_here)) {
+                if (sky_sample_read(rec, view_here)
+                    || (reads_store(rec) && !face_baked && !sky_stale(sv) && (params.history & 1u) != 0u)) {
                     open = sky_visibility_sample(rec, ns, gid.xy);
                 }
                 vis = vec4<f32>(open, vis.y, vis.z, 1.0);
