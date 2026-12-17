@@ -1,6 +1,6 @@
 # 0148: Headless, Wasm, audio, sim and shell fixes
 
-> **Status:** draft, 2026-12-17
+> **Status:** approved, 2026-12-17
 > **Created:** 2026-12-17
 > **Milestone:** M1 to M8 core correctness and safety in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0006, ADR-0010, ADR-0028, ADR-0062, ADR-0073, ADR-0115

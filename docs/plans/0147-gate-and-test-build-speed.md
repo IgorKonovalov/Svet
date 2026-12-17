@@ -1,6 +1,6 @@
 # 0147: Gate and test-build speed
 
-> **Status:** draft, 2026-12-17
+> **Status:** approved, 2026-12-17
 > **Created:** 2026-12-17
 > **Milestone:** M1 to M10 build and test infrastructure in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0001, ADR-0035, ADR-0105
