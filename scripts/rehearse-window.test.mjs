@@ -32,7 +32,7 @@ import {
   unnamedFlags,
 } from "./rehearse-window.mjs";
 
-const LIB = "/home/igor/Work/voxel-engine/.claude/skills/orchestrate/references/live-runner-lib.sh";
+const LIB = "/home/igor/Work/voxel-engine/.agents/plugins/voxel-engine/skills/orchestrate/references/live-runner-lib.sh";
 
 /** A `w` x `h` RGB image filled by `fill(x, y)` -> [r, g, b]. */
 function image(w, h, fill) {

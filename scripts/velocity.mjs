@@ -3,7 +3,7 @@
 // every close review rather than a feeling noticed three weeks late.
 //
 // Per day, over every branch and without merge commits: commits, lines added and removed
-// under crates/ and apps/ (code) and under docs/ and .claude/ (docs), the active span from
+// under crates/ and apps/ (code) and under docs/, .agents/ and .claude/ (docs), the active span from
 // the first to the last commit, the median gap between consecutive commits, and the plans
 // closed (files first added under docs/plans/done/). The last line sums the window and the
 // window before it, so "half of last week" is a comparison, not a guess.
@@ -56,7 +56,7 @@ for (const line of log.split("\n")) {
     if (/^(crates|apps)\//.test(path)) {
       current.codeAdd += Number(a);
       current.codeDel += Number(d);
-    } else if (/^(docs|\.claude)\//.test(path)) {
+    } else if (/^(docs|\.agents|\.claude)\//.test(path)) {
       current.docAdd += Number(a);
       current.docDel += Number(d);
     }

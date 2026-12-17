@@ -44,8 +44,8 @@ export function measure(root = REPO_ROOT) {
   const files = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
     .split("\0")
     .filter(Boolean)
-    // Worktrees under .claude/worktrees are other checkouts, never this tree's files.
-    .filter((p) => !p.startsWith(".claude/worktrees/"));
+    // Worktrees under .agents/worktrees (or legacy .claude/worktrees) are other checkouts, never this tree's files.
+    .filter((p) => !p.startsWith(".agents/worktrees/") && !p.startsWith(".claude/worktrees/"));
   const stats = new Map();
   const bump = (a, k, n = 1) => {
     if (!stats.has(a)) stats.set(a, {});
