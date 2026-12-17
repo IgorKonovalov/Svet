@@ -242,7 +242,7 @@ to idle on that engine; `order_check` leaves the soak mark when it reads under 1
 ## What this plan does NOT do
 
 - No trees: their growth system, roots, logs and the spaced placement of anything
-  free-standing are [Plan 0116](../0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)'s;
+  free-standing are [Plan 0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)'s;
   its grower calls this plan's `blob` at the branch tips.
 - No taller grass and no wind: the backlog's "Tall grass, wind and variety" plan (Plan 0081
   parked), and Plan 0036's wind when it lands.

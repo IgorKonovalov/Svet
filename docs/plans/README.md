@@ -23,7 +23,6 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0085](0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md) | Entity variants (hide, swap, remap) from the `.rig`, a clip that holds, a posed entity stamped into the world | approved | ADR-0068, 0069 (proposed). Redraft at its turn: 0085a variants, 0085b the bake. |
 | [0090](0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md) | The pop counter: fixed scenes on lavapipe count the pixels that break each light rule, by source; a baseline that only falls | approved | ADR-0076. Redraft at its turn: soak tier, bit-stable counts or retire. |
 | [0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) | The math hot paths, measured then cut: shader math and f16 by adapter | approved 11-27 | ADR-0088. Amendment owed: ABBA ratio on the RTX, the RENOIR one batch at the close. |
-| [0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) | Planted content: a scatter of any prefab, grown trees with roots and logs, far copies | in-progress | Phase 6b retired on window 0142b (ADR-0091 Alternative F not tried); closes after its branch merges. |
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | Amendment owed: cut at its spike, arm A before arm B. |
 | [0143](0143-the-smoothed-sky-normal-computed-once.md) | The smoothed sky normal, computed once | approved 12-15 | M10. Amendment owed before start (12-17 audit): lazy hit `surface_normal`, `popcnt` stencil, drop `Walk` from `temporal`. No knob. |
 | [0145](0145-stable-light-while-the-world-loads.md) | Stable light while the world loads | in-progress | M10, ADR-0118, 0119. Phases 1, 2 done; 2b, 3 to 5 amended 12-16 on its branch. No knob. |
@@ -42,7 +41,6 @@ kept as notes, and an owed amendment is written one plan ahead of its track's tu
 track takes the GPU lock and the owner's windows, so it runs one plan at a time.
 
 1. **Finish what is currently in progress (no mid-lane detours):**
-   - `0116` (merge branch `plan-0116`, Phase 3b, and close),
    - `0145` (finish Phases 2b and 3 to 5 on its branch, and close),
    - the process chores already in flight (soak-green, harness, runner library, dev chore).
 2. **Next, before any unstarted feature or showcase plan — the [2026-12-17 deep audit](../reviews/2026-12-17-deep-audit.md) (Units A to G) and [tests/processes review](../reviews/2026-12-17-tests-and-processes.md):**

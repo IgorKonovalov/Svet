@@ -1,21 +1,21 @@
 # 0116: Planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs, and their far copies
 
-> **Status:** in-progress (approved 2026-12-01)
+> **Status:** done (2026-12-17)
 > **Drafting:** on Opus 2026-11-28; the Fable second pass of 2026-12-01 rewrote it in place (the
 > owner's roots, review notes and impostor question honoured; the ground read, the far rule
 > for the classic trees and the dependencies changed; the arithmetic redone).
 > **Created:** 2026-11-28
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md), the target look
-> **Related ADRs:** [ADR-0091](../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
-> (proposed with this plan),
-> [ADR-0028](../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md), the target look
+> **Related ADRs:** [ADR-0091](../../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)
+> (accepted with this plan),
+> [ADR-0028](../../adrs/0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md)
 > (the source's coarse path the far copies answer),
-> [ADR-0066](../adrs/0066-a-large-prefab-is-stored-as-bricks-and-its-stamp-is-a-placement-the-world-finishes-as-chunks-arrive.md)
+> [ADR-0066](../../adrs/0066-a-large-prefab-is-stored-as-bricks-and-its-stamp-is-a-placement-the-world-finishes-as-chunks-arrive.md)
 > (prefabs as bricks; the stamp's write path),
-> [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
+> [ADR-0090](../../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
 > (rule 1: a generation pass has no profile)
 > **Source:** the owner, 2026-11-28, answering
-> [the terrain and vegetation reading](../references/procedural-terrain-and-vegetation.md)
+> [the terrain and vegetation reading](../../references/procedural-terrain-and-vegetation.md)
 > (gaps 1, 4 and 5): trees by space colonisation as their own plan after Plan 0115; the far
 > field shows vegetation; the grower generic in the engine; forms broadleaf, conifer, shrub and
 > bare **plus roots and fallen logs**; far trees as shrunk copies; "consumers should be able to
@@ -477,7 +477,7 @@ Branch `plan-0116` (Phase 3b) adds no knob (`+0` net), and raises no cap in
 ## Implementation log
 
 > Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to [`docs/plans/logs/0116.md`](logs/0116.md).
+> attempts and resume notes go to [`docs/plans/logs/0116.md`](../logs/0116.md).
 
 | phase | owner | state | commit |
 |---|---|---|---|
@@ -507,7 +507,7 @@ Branch `plan-0116` (Phase 3b) adds no knob (`+0` net), and raises no cap in
   `svet_world::plant::drape::{Cut, lay_in}` (re-exported as `svet_world::plant::Cut`);
   `Item::with_drape` builds near and level-1 cuts at registration.
 - **Budget readings:** RTX 3080 Laptop (ROG GA503QS, Ryzen 9 5900HS, loaded: indicative;
-  details in [`logs/0116.md`](logs/0116.md)):
+  details in [`logs/0116.md`](../logs/0116.md)):
   - Phase 3b interleaved `roots_lay` whole/culled ratio (`46073dc5`, seed 1, median of 3):
     giant broadleaf v0 column 43.0x (902.1 to 21.0 ms), grove core 8x8 column 29.6x (1661.8 to
     56.1 ms), 0 chunks differing (bar >= 10x).
@@ -527,8 +527,24 @@ Branch `plan-0116` (Phase 3b) adds no knob (`+0` net), and raises no cap in
   passed / 64 skipped; 29 `plant`/`drape`/`far_field_source` tests passed; `cargo test
   --workspace --doc` 20 passed / 2 ignored; `cargo clippy --workspace --all-targets -- -D
   warnings` clean; `cargo fmt --all --check` clean; `cargo deny check` clean;
-  `node scripts/ci-cheap.mjs` 20/20; details in [`logs/0116.md`](logs/0116.md)).
+  `node scripts/ci-cheap.mjs` 20/20; details in [`logs/0116.md`](../logs/0116.md)).
 - **Outstanding `human` phases:** none (Phase 7 near and far verdicts recorded).
+
+### Close review (2026-12-17)
+
+- **Verdict:** Clean; closed on Phases 1 to 6 and 3b (`03185b78`, merge-base `2251e50d`), with
+  zero blocking or major findings. `drape::Cut` and `drape::lay_in` are integer-only,
+  deterministic and bit-identical to `lay` across near chunks/halos and level-1 far chunks;
+  `a_pruned_lay_equals_the_whole` (1.65 s), `drapes_never_float` (1.36 s),
+  `far_drapes_never_float` (7.78 s) and `roots_lay` (43.0x giant, 29.6x grove, 0 differing)
+  defend every Phase 3b claim. ADR-0091 accepted with an Outcome (Alternative F closed not
+  tried); Phase 8 moved to the follow-up "One forest" plan.
+- **Independent close gate (lavapipe, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, exclusive perf lock):**
+  - Workspace gate: 2113 run, 2113 passed (6 slow), 322 skipped in 1671.8 s.
+  - Sole gate (`--since 2251e50d`): 7 run, 7 passed (1 slow), 1614 skipped in 91.7 s.
+  - Area soak (`planted` and `far_field_source`): 3 run, 3 passed, 40 skipped in 101.7 s.
+  - Doctests 20 passed / 2 ignored; clippy 0 warnings; fmt clean; deny clean; `ci-cheap.mjs`
+    20/20; `check-budgets.mjs` 4/4 within caps (`+0` knobs on `plan-0116`).
 
 ## Followups
 

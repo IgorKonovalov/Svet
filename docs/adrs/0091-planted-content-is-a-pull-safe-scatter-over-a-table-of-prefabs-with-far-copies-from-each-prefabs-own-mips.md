@@ -1,10 +1,8 @@
 # ADR-0091: Planted content is a pull-safe scatter over a table of prefabs, with far copies from each prefab's own mips; the engine's grower is one supplier of prefabs among others
 
-> **Status:** proposed (drafted on Opus 2026-11-28; the Fable second pass of 2026-12-01 revised
-> it in place with Plan 0116: the drape and its column read, far prefabs supplied or built,
-> impostors as Alternative F, a trial setting since 2026-12-01)
+> **Status:** Accepted (2026-12-17; Plan 0116's close; Outcome below)
 > **Date:** 2026-11-28
-> **Related plan(s):** [Plan 0116](../plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)
+> **Related plan(s):** [Plan 0116](../plans/done/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)
 
 ## Context
 
@@ -149,3 +147,28 @@ compute-only frame); and beyond the last clip level a 10 m tree is about 10 pixe
 1 km (1.01 mrad a pixel), the horizon Plan 0033 owns. The clip levels hold one to two pixels
 per cell by construction, so their stillness is read (Plan 0033 brief 7, Plan 0116 Phase 6)
 before a card is weighed; the backlog entry is where that would start.
+
+## Outcome
+
+**2026-12-17, Plan 0116's close.** Accepted on Phases 1 to 6 and 3b; Alternative F closed as
+not tried.
+
+- **Built and shipped:** `svet_world::{scatter, plant, grow}` (`Scatter`, `PlantSurface`,
+  `Planting`, `PlantedSource`, `Drape`, `Cut`, `lay_in`, `FarCopy`, `grow::colonize` and
+  `rasterize`), `WorldSource::{column, direct_column}`, `Prefab::levels`, and the hills' grown
+  species, root drapes, fallen logs and consumer `.vox` fixture (`apps/flythrough`). Phase 3b
+  added `drape::Cut` and `drape::lay_in` so a drape is laid only inside its z band and where a
+  node's turned subtree box meets the chunk or halo, cutting root lay time by 43.0x on the giant
+  broadleaf column and 29.6x on the grove core 8x8 column with 0 chunks differing
+  (`docs/plans/logs/0116.md`).
+- **Far copies moved to porous under ADR-0095:** Plan 0142 (ADR-0114) moved every tree, shrub
+  and log far copy in the fly-through to `MipRule::Porous` under ADR-0095's far raster and
+  removed the classic trees' supplied canopy envelope (`FarCanopy`, `trees::envelope`). In
+  window 0142b (2026-12-14, `docs/plans/logs/0142.md`), the owner approved the grown woods'
+  distant crowns across the clip levels ("distant crowns look like trees", "I can't see that
+  trees on far land is not real at all").
+- **Alternative F (far-tree cards/impostors, Phase 6b): closed as not tried** (owner,
+  2026-12-15 Q4(a), `docs/reviews/2026-12-15-open-plans.md`). The card trial targeted the
+  retired compute far march; porous far copies under the far raster answered the far crowns.
+- **Follow-up:** picking between `--woods sizes` and `biomes`, making `grown` the default and
+  retiring `TreeForm::Classic` (formerly Phase 8) move to the follow-up "One forest" plan.

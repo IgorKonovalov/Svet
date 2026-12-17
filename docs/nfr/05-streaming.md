@@ -159,6 +159,12 @@
   chunk at level 1 the grove reads 27.34 ms against 2.41 bare (the level-1 drapes), the glade
   2.62 against 1.95. Every figure: [Plan 0122's readings log](../plans/logs/0122.md), Phase 8;
   the `sizes` and `first` arms in its Phases 3 and 4.
+- **Drape lay pruning (Plan 0116 Phase 3b, 2026-12-08, 46073dc5, `parts::reading::roots_lay`,
+  dev profile at opt-level 2, Ryzen 9 5900HS, one thread, exclusive perf lock, interleaved
+  median of 3, load 34 to 58: loaded, indicative):** `drape::Cut` z-band skip and per-subtree
+  xy pruning in `drape::lay_in` cut whole-drape lay time over 768 chunks from 902.1 to 21.0 ms
+  (43.0x) on the giant broadleaf v0 column and from 1661.8 to 56.1 ms (29.6x) on the grove core
+  8x8 column, with 0 chunks differing (`docs/plans/logs/0116.md`, Phase 3b).
 
 ## Fast flight over the hills: the generation's cost and the keep (Plan 0135)
 

@@ -223,9 +223,12 @@ No open miss.
   The vines, anchors sought from their sites: **a loaded miss**, 4.4x the plain chunk at the
   tunnel's mouth and 6.5x on the surface, the hills' halo the most of it (Plan 0115 Phase 4b,
   9f847645; drift 2 adds 4 to 9 %); `--vines` stays off by default until its wall-time bar.
-- Planted content under `--woods biomes` (Plan 0122): a near chunk within 2x the bare hills'
-  generation: **met, loaded**: 1.13x to 1.44x in a region's core, 1.83x on a border (Plan 0122
-  Phase 8, loaded).
+- Planted content under `--woods biomes` (Plan 0122) and drape lay pruning (Plan 0116 Phase 3b):
+  a near chunk within 2x the bare hills' generation: **met, loaded**: 1.13x to 1.44x in a
+  region's core, 1.83x on a border (Plan 0122 Phase 8, loaded). With `drape::Cut` and
+  `drape::lay_in` (Plan 0116 Phase 3b, `46073dc5`, Ryzen 9 5900HS, loaded, interleaved median
+  of 3), root-drape lay time falls 43.0x on the giant broadleaf column (902.1 to 21.0 ms) and
+  29.6x on the grove core 8x8 column (1661.8 to 56.1 ms) with 0 chunks differing.
 
 Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
 

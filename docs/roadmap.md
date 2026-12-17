@@ -1031,10 +1031,12 @@ against the baked store: no probe or store term takes sun or sky light.
   moved to Plan 0127; Phases 1 and 2 on main with
   [Plan 0121](plans/done/0121-the-decoration-passs-own-cost-a-halo-shaped-by-the-rules-reads-and-a-presence-pre-test.md),
   closed 2026-12-03, v0.90.0, the decoration pass's halo shaped by its rules' reads, ADR-0100), then
-  [Plan 0116](plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)
+  [Plan 0116](plans/done/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)
   (planted content: a spaced scatter of any prefab, grown trees with roots and fallen logs,
-  their far copies; ADR-0091; Phases 1 to 6, the near half, on main with Plan 0122; Phase 6b
-  retired on window 0142b, and it closes once its branch merges), then
+  their far copies; **closed 2026-12-17**, ADR-0091 accepted with an Outcome: Phases 1 to 6
+  and 3b's `drape::Cut` / `lay_in` pruning, 43.0x giant and 29.6x grove root-lay cut
+  bit-identically; Phase 6b retired untried after window 0142b approved porous far copies;
+  Phase 8 moved to the follow-up "One forest" plan), then
   [Plan 0122](plans/done/0122-tree-models-with-real-variety-size-classes-to-giants-and-a-first-region-map.md)
   (tree models from shrubs to 35-60 m giants and a first region map, ADR-0101; **closed
   2026-12-03, v0.91.0**, `--woods sizes` and `biomes` as settings beside the default `first`),
