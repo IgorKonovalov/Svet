@@ -29,6 +29,19 @@ plan, Later apps. Reviews of this file: `docs/reviews/*-backlog-review.md` (the 
 
 ## Next up
 
+### Headless, Wasm, audio and sim safety and bug fixes (owner, 2026-12-17)
+
+Unit B of [the deep code audit](reviews/2026-12-17-deep-audit.md) (sections 2.2 to 2.5, no knob,
+no GPU lock): `Streamer::apply` calls `note_edits(&placed)` and `load_lod` peeks pending stamps so
+stamped structures stop vanishing in the far field and `LodOnly`; `solid_gradient` and
+`check_region` enforce `CellCoord` bounds; Wasm `host::apply` pre-charges fuel by op volume/drop
+cells, `Server::tick` caps per-tick input bytes, WASI `Ready` leak is closed, and `.vox`
+`VoxScene::load` builds `Prefab`s sparsely with `i64` bounds; `svet-audio` fixes `Hrtf::nearest`
+`NaN`/`usize::MAX` callback panic, FDN `flush(NaN)`, and the `[f32; 256]` turning LUT;
+`CharacterController` clamps `wish` and rises to `clear_z`, `SurfaceMover` fixes side-wall
+hijack/crease ping-pong, `svet-app` fixes focus/swapchain/key-up, and `editor`/`setup.rs` drop
+stale files, `"1e-3"` misparses and `process::exit(1)`. **Pick up:** Wave 0, beside Unit A.
+
 ### A second round of lean reviews, after the open lanes land (owner, 2026-12-05)
 
 "It feels that there is a lot more to cut. We need to keep engine and development lean." When
@@ -660,6 +673,32 @@ hold the readings). **Pick up:** that plan, next in the look queue after Plan 01
 
 ## Performance and the frame
 
+### Lossless GPU shader and post cuts, plus shader `NaN` guards (owner, 2026-12-17)
+
+Unit D of [the deep code audit](reviews/2026-12-17-deep-audit.md) (sections 1.1 and 2.1, zero
+image change, no knob): `temporal.wgsl` sky `!rec.found` early-out, lazy `store_key_visibility`
+and `column_estimate`, `Params` `StoreHead`, shared 2x2 store taps and lazy `near`/3x3 loads;
+`composite.wgsl` view-precomputed `open_cam`, `FLAG_ANY_MARKS` and `rgba16float` HDR target;
+`mirror.wgsl` multiply-high shard index once per brick; `fsr2` deletes dead `spd_tail`, hoists
+`lanczos2` `wx` (-50M `sin()`/frame) and `rcas` exposure, and adds the 5 exposure/FSR 2 `NaN`
+guards; `atrous` single `moments_pass_in` load + `var<workgroup>` tiling and `bloom_threshold`
+20x20 `var<workgroup>` tiling (no pre-threshold bilinear horizon bleed) + sampled
+`bloom_down`/`up`/`add`; `Store` 4 GiB cap, `[0,0]` resize clamp and `GpuWorld` ID on `Frame`.
+**Pick up:** on the Perf track right after Plans 0143 and 0144 (amended per Unit C).
+
+### Mirror sync, light-range allocator and frame CPU stutter (owner, 2026-12-17)
+
+Unit E of [the deep code audit](reviews/2026-12-17-deep-audit.md) (sections 1.2.3 and 1.3, no
+knob): move `Residency` `Arc::make_mut` outside `world.store.write_lock()` and feed `(loaded,
+evicted)` deltas to the bake thread; replace `PoolAlloc`'s O(N) `a.free` scans with per-page
+free-slot bitsets (`[u64; 32]`) for O(1) `spare_in_page`/`release_page` and contiguous page
+locality; give `sync_far` its own `SyncStats` stage, store 1-bit/cell clip masks for `far_sun`
+instead of full bricks, drop `m.quads.clone()`, keep a persistent sorted `dirty_columns` queue,
+stack-allocate `tile_mips`, and expose O(1) `GpuWorld::far_pending()`; move `lights.rs` to
+quarter-step binned Best-Fit + 1D-contiguous victim eviction + cached `ChunkLights` slices;
+coalesce post-submit `device.poll`, untimed `ComputePass`es and no-op `write_far_sun`/HUD writes.
+**Pick up:** after Unit D on the Perf track.
+
 ### Portable on the baseline iGPU misses its 33.3 ms line while the view loads (RENOIR, 2026-12-16)
 
 Plan 0131's post-merge RENOIR cell (main `5988e562`, outdoor, Portable 1280 x 720 from 640 x
@@ -999,17 +1038,30 @@ uploads.
 
 ## World, streaming and structures
 
-### The far step and the settle belong to `svet-runtime` (owner, 2026-12-15)
+### World generation and audio SIMD throughput (owner, 2026-12-17)
 
-[the weekly review of 2026-12-15](reviews/2026-12-15-weekly.md), finding 5, question 5 (a): the far field's policy (the level switch distances, the
-fill cone, the mirror's sizing, the frame's order of `set_far` and `set_far_field`, the sky
-then sun-term sequence) and "resident and the light idle" live in `apps/flythrough/src/run/`
-(`far.rs`, `settle.rs`), and the run loop steers by three `svet_render::debug` reads whose
-API may change (`far_stats`, `clip_mirrored`, `far_unmirrored_in_view`). A consumer would
-copy all of it. **What it takes:** a short plan in closed Plan 0129's shape: the far step and
-the settle move to `svet-runtime`, the three reads get stable names outside `debug`, the
-fly-through calls them; no image change. **Pick up:** after Plans 0143 and 0144 close (the
-plans index's Sequence, Perf), before the first consumer wires a far field.
+Unit F of [the deep code audit](reviews/2026-12-17-deep-audit.md) (section 1.4, bit-identical
+voxels, no knob): add `canyon.band` early-outs to `Ruins` `Bounded::chunk`, `Bounded::halo` and
+`RuinsSource::halo`, pool `Halo` and `Site` in `thread_local!`, Z-cull `drape::lay` in
+`PlantedSource::plant_into`, and add `SITE_OFFSETS` to `Moss`/`Stain`; delegate `StampedSource`
+`coarse_chunk`, `coarse_halo`, `halo` and `column` to `self.base` when disjoint from placement
+AABBs; pre-schedule `--woods sizes` clusters as parallel jobs and make `levels_tiled` single-pass
+over non-cubic bounds; pass `&[MaterialId; 512]` in `ChunkMips::pack` (dropping 73 `Box` allocs a
+chunk) and drop `castle_source`'s in-memory `.vox` round-trip; tile `svet-audio` `convolve` 8
+frames wide across L/R and slice-split `render_tap`. **Pick up:** first on the World lane.
+
+### `WorldRuntime` coordinator in `svet-runtime` and `svet-inspect` decoupling (owner, 2026-12-17)
+
+Unit G of [the deep code audit](reviews/2026-12-17-deep-audit.md) (section 3, widening
+[the weekly review of 2026-12-15](reviews/2026-12-15-weekly.md)'s finding 5): `apps/flythrough`
+holds `58,732` lines of Rust while `svet-runtime` holds `654`, and `apps/editor` links
+`flythrough` directly so it cannot inspect `voxel-roguelite`. **What it takes:** promote a
+`WorldRuntime` coordinator into `svet-runtime` (streaming+mirror step, atomic 4-way edit
+invalidation across `CoarseGrid`, `Streamer::note_edits`, `Frame::invalidate` and `mirror.sync`,
+plus `far.rs` policy, `settle.rs` and stable names for the three `debug` reads); extract the
+`inspect/` line protocol and `profiler/` dump so `svet-editor` attaches to any consumer; replace
+`.replace()` WGSL string surgery with `override`s/modules and split `gpu_world/far.rs`. **Pick
+up:** after Unit E settles on the Perf track.
 
 ### One forest: the grown trees picked at a window, classic removed (owner, 2026-12-04)
 
@@ -1175,17 +1227,17 @@ smooth the surface that it crawls": the cut is in the surface mover's path over 
 eased, smoothed support surface), not only in the drawn pose's blend.
 **Pick up:** after the batch of Plans 0136, 0137, 0139 and 0140 (the owner's pause), as its own plan.
 
-### The spider's mover tick costs twice the guess
+### The spider's mover tick costs twice the guess (attributed, 2026-12-17)
 
-Read 2026-11-18 at Plan 0079's close (`docs/nfr.md` section 8): 64 spiders' movers read 1.4 ms a
-tick in the room course and 2.8 ms on the showcase, +3.07 ms of frame CPU against +1.5 guessed,
-while 64 walkers read 0.35 ms. Suspects, none attributed: the pose work per tick (`sample` of a
-fourteen-part clip, `blend` while fading, the `Pose` clones into `set_pose` and `prev`, all
-allocating), the sphere sweep's candidate boxes where a spider dwells at a pillar's edge (up to 220
-ticks), `solid_gradient` at `half` 6 (0.92 µs alone). Plan 0110 Phase 1 profiles `Walkers::tick`
-as a reading only. **What it takes:** the cut the profile names (a pose written in place, a tick
-every other frame for bodies out of view, a cheaper dwell). **Pick up when** a scene needs more
-than about 30 crawlers, or before the first consumer runs creatures on its server tick.
+Read 2026-11-18 (`docs/nfr.md` section 8): 64 spiders cost 2.84 ms a tick on the showcase (+3.07 ms
+frame CPU vs +1.5 guessed). Attributed by [the deep code audit](reviews/2026-12-17-deep-audit.md)
+(section 1.4.4): `SurfaceMover::tick` lacks `CharacterController`'s `Boxes` scratch cache (running
+192 to 448 heap `Vec<SolidBox>` collections + `store.get()` lock cycles a tick) and re-runs
+`solid_gradient` (`2,197` voxels) even when stationary or in the same voxel; `Walkers::step`
+(`placed.rs:586-595`) runs 128 14-part pose evaluations before `Some(_) => continue` drops them;
+and `DisplayPose` inverts two `PartXform` matrices to re-extract `Quat`s already in `PartFrame.q`.
+**Pick up:** taken by Unit B (`Boxes` cache, stationary/voxel gradient cache, early `continue` in
+`Walkers::step`, direct `PartFrame` blend).
 ### Pathfinding over the coarse grid and the walkable map
 
 Parked 2026-11-18 (Plan 0079: a seeded wander, no pathfinding). The engine has the movers,
@@ -1220,6 +1272,18 @@ is left to decide is what a run with no library folder does (refuse `--entities`
 nothing and say so).
 
 ## Tooling, tests and process
+
+### Gate and test-build speed: Lavapipe `PipelineCache`, lazy passes, `heavy-cpu` and `tests/support` `.rlib` (owner, 2026-12-17)
+
+Unit A of [the deep code audit](reviews/2026-12-17-deep-audit.md) (section 4, no knob): move
+`heavy-cpu` serialization from `profile.quick` to `[profile.default]` in `.config/nextest.toml` so
+11 multi-threaded world-gen tests stop thrashing `llvmpipe` JIT workers during `gate`; flip
+default-off passes (`P_GRADIENT`, `P_GATHER`, `P_PROBE_TRACE`, `P_PROBE_BLEND`) to `lazy: true`
+and lazy-init `FarField`/`FarSun`/`SkyState` pipelines; enable `wgpu::PipelineCache` on
+`DeviceType::Cpu` keyed by `info.driver_info`; extract `apps/flythrough/tests/support/` (`11,585`
+lines compiled 44 times = `509,740` LOC) into a `[dev-dependencies]` `.rlib`; fix per-binary
+`ENV_CAP` in `check-test-tiers.mjs`, lexer/base checks in `check-budgets.mjs`, and crate coverage
+in `check-determinism.mjs`/`check-surface.mjs`. **Pick up:** Wave 0, first before render lanes.
 
 ### The quick tier never builds the logic component (orchestrator, 2026-12-16)
 
