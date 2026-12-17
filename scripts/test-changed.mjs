@@ -31,7 +31,7 @@
 // Which packages: a file under a package's directory selects that package. A file that changes
 // what every crate builds or runs (the root Cargo.toml, Cargo.lock, the toolchain, the nextest
 // config, the cargo, clippy, rustfmt and deny configs) selects every package, `--workspace`.
-// Files under docs/, scripts/, .claude/, .github/ and markdown anywhere select nothing.
+// Files under docs/, scripts/, .agents/, .claude/, .github/ and markdown anywhere select nothing.
 // A tracked file another package's sources read by path (a `CARGO_MANIFEST_DIR` literal,
 // `include_str!`, `include_bytes!`, `#[path]`) selects that package too: svet-assets' tests
 // read the fly-through's `assets/materials.txt`, svet-app's the README.
@@ -116,7 +116,7 @@ import { fileURLToPath } from "node:url";
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const EVERYTHING = /^(Cargo\.toml|Cargo\.lock|rust-toolchain\.toml|clippy\.toml|rustfmt\.toml|deny\.toml|\.config\/nextest\.toml|\.cargo\/)/;
-const NOTHING = /^(docs|scripts|\.claude|\.github)\/|\.md$|^(LICENSE|README)/;
+const NOTHING = /^(docs|scripts|\.agents|\.claude|\.github)\/|\.md$|^(LICENSE|README)/;
 
 // `cargo metadata --no-deps`: the workspace's packages with their declared dependencies, which
 // name a path dependency on another member by its package name.
