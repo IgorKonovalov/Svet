@@ -310,7 +310,9 @@ struct LitRead {
 // stand-in record's read, `lit_read`). Per tap the
 // five classes' lit values and weights (area times the view's cosine) are summed, then one
 // divide; mixed toward the record's own face's class by `clamp(log2(face / fp), 0, 1)`. A tap
-// over no top or not computed weighs nothing; `found` false where none weighs.
+// over no top or not computed weighs nothing; where the tap holding the point itself is not
+// computed, the layer is not read (`found` false), so a cleared tile does not take a neighbour's
+// store across its edge.
 fn lit_layer(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, l: vec3<f32>, fp: f32, face: f32, layer: u32, at_hit: bool) -> LitRead {
     let e = f32(COLUMN_CELL << layer);
     let back = select(0.5 * f32(1u << min(layer, 3u)), 0.0, at_hit);
@@ -318,6 +320,7 @@ fn lit_layer(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, l: vec3<f32>, fp: f32, f
     let q = x - 0.5;
     let b = vec2<i32>(floor(q));
     let f = q - floor(q);
+    let own_o = select(vec2<i32>(0), vec2<i32>(1), f >= vec2<f32>(0.5));
     let v = -d;
     let own = store_class(nf);
     var sg = 0.0;
@@ -330,7 +333,13 @@ fn lit_layer(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, l: vec3<f32>, fp: f32, f
     for (var i = 0; i < 4; i++) {
         let o = vec2<i32>(i & 1, i >> 1);
         let t = sun_tap((b + o) * i32(e), layer);
-        if (!t.s.found || t.top < -1.0e8) {
+        if (!t.s.found) {
+            if (all(o == own_o)) {
+                return LitRead(max(dot(nf, l), 0.0), nf, false);
+            }
+            continue;
+        }
+        if (t.top < -1.0e8) {
             continue;
         }
         found = true;

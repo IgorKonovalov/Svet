@@ -1262,6 +1262,200 @@ fn the_filled_levels_carry_no_absent_mark() {
     );
 }
 
+/// Flat ground under [`Plateau::GROUND`], a column at x `0..128`, y `512..640` rising to
+/// [`Plateau::TOP`] across the clip-chunk boundary [`Plateau::SPLIT`] (`z` 512, a boundary of
+/// levels 1, 2 and 3 alike), and a caster wall of the same height in the next level-3 column
+/// toward `+x`: under [`PLATEAU_SUN`] the column's lower part at `SPLIT` is shadowed by the
+/// wall, while its settled top at `TOP` stands clear in the sun.
+struct Plateau;
+
+impl Plateau {
+    const GROUND: i32 = 64;
+    const SPLIT: i32 = 512;
+    const TOP: i32 = 960;
+
+    fn plain(lo: [i32; 3]) -> svet_world::MaterialId {
+        let column = (0..128).contains(&lo[0]) && (512..640).contains(&lo[1]) && lo[2] < Self::TOP;
+        let wall = (512..640).contains(&lo[0]) && (0..1024).contains(&lo[1]) && lo[2] < Self::TOP;
+        if lo[2] < Self::GROUND || column || wall {
+            flythrough::outdoor::SOIL
+        } else {
+            svet_world::AIR
+        }
+    }
+}
+
+impl WorldSource for Plateau {
+    fn chunk(&self, coord: ChunkCoord, out: &mut svet_world::layout::Chunk) {
+        let m = Self::plain(coord.min_voxel().0);
+        for slot in 0..svet_world::layout::CHUNK_BRICKS {
+            out.set_brick(slot, svet_world::layout::Brick::Uniform(m));
+        }
+    }
+
+    fn coarse_chunk(
+        &self,
+        at: ClipCoord,
+        _rule: MipRule,
+        out: &mut svet_world::layout::Chunk,
+    ) -> ClipFill {
+        let coords = at.full_chunks().coords();
+        let m0 = Self::plain(coords[0].min_voxel().0);
+        if coords.iter().all(|c| Self::plain(c.min_voxel().0) == m0) {
+            return ClipFill::Uniform(m0);
+        }
+        for full in coords {
+            svet_world::lod::write_uniform(out, at, full, Self::plain(full.min_voxel().0));
+        }
+        ClipFill::Cells
+    }
+}
+
+/// 35 degrees up toward `+x`: shadows `z` 512 behind [`Plateau`]'s wall at `x` 512 (`512 + 512
+/// tan 35° = 870 < 960`), and lights `z` 960 (`sin 35° = 0.574`).
+const PLATEAU_SUN: [f32; 3] = [0.819_152, 0.0, 0.573_576];
+const PLATEAU_SWITCH: [f32; 4] = [416.0, 704.0, 1000.0, 1200.0];
+
+/// [`Plateau`]'s clip chunks over the column `(0..128, 512..640)` in levels `1..=max_level`
+/// whose chunk `z` is in the top part (`>= SPLIT`, `top`) or the lower part (`!top`).
+fn plateau_part(max_level: u8, top: bool) -> Vec<ClipCoord> {
+    let mut out = Vec::new();
+    for k in 1..=max_level {
+        let split = Plateau::SPLIT >> (6 + k);
+        let hi = (1024 >> (6 + k)).max(split + 1);
+        let zs = if top { split..hi } else { 0..split };
+        for z in zs {
+            out.push(ClipCoord::new(k, [0, 512 >> (6 + k), z]));
+        }
+    }
+    out
+}
+
+/// Runs one landing on [`Plateau`] over `world`: the clip chunks of `1..=max_level` in one part
+/// land first and their sun tiles drain; then `debug::hold_sun_term` holds the pass, the other
+/// part's clip chunks are released (`debug::hold_clip`), one frame is read, and the drained
+/// settled frame is compared against it.
+fn landed_level_column(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    world: &World,
+    max_level: u8,
+    top_first: bool,
+) -> (f32, usize) {
+    let eye = VoxelCoord([64, 0, 1120]);
+    let camera = camera_at(eye, [64, 576, Plateau::TOP]);
+    let mut gpu = GpuWorld::with_config(
+        device,
+        queue,
+        GpuWorldConfig {
+            budget_bytes: 256 << 20,
+            clip_window: 5,
+            clip_records: 4096,
+            clip_quads: 1 << 20,
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
+        },
+    );
+    frame.reset_history();
+    gpu.set_focus(eye);
+    gpu.set_far(LEVELS, PLATEAU_SWITCH);
+    let second = plateau_part(max_level, !top_first);
+    for &at in &second {
+        debug::hold_clip(&mut gpu, at, true);
+    }
+    svet_render::test_support::sync_now(&mut gpu, world).expect("the first part fits");
+    frame.drain_sun_terms(&gpu, camera.position.to_array());
+    debug::hold_sun_term(&gpu, true);
+    for &at in &second {
+        debug::hold_clip(&mut gpu, at, false);
+    }
+    svet_render::test_support::sync_now(&mut gpu, world).expect("the second part fits");
+    if !top_first {
+        for k in 1..=max_level {
+            assert_eq!(
+                debug::sun_term_state(&gpu, k, [64, 576]).0,
+                SunTileState::NeverComputed,
+                "level {k} tile after its tops rose"
+            );
+        }
+    }
+    frame.render_once(&gpu, &camera, &LightSettings::default());
+    if !top_first {
+        assert!(debug::hit_walks(frame), "FAR_WALK on while never computed");
+    }
+    let held_hits = debug::read_rgba32f(device, queue, debug::light_hit_positions(frame));
+    let held_info = debug::read_rgba16u(device, queue, debug::hit_records(frame));
+    let held_pair = debug::read_rgba16f(device, queue, debug::visibility_pair(frame));
+    debug::hold_sun_term(&gpu, false);
+    frame.drain_sun_terms(&gpu, camera.position.to_array());
+    frame.render_once(&gpu, &camera, &LightSettings::default());
+    let settled_pair = debug::read_rgba16f(device, queue, debug::visibility_pair(frame));
+    let mut worst = 0.0f32;
+    let mut lit = 0usize;
+    for i in 0..held_hits.len() {
+        let p = held_hits[i];
+        let level = ((held_info[i][3] >> 7) & 3) as u8;
+        // Inset past the 16-voxel level-3 rim cell (whose settled store bevels toward +x).
+        let on_top = level == 1
+            && (20.0..108.0).contains(&p[0])
+            && (532.0..620.0).contains(&p[1])
+            && (p[2] - Plateau::TOP as f32).abs() < 1.0;
+        let settled = key_slot(settled_pair[i][1]).1;
+        if on_top && settled >= 0.5 {
+            lit += 1;
+            worst = worst.min(key_slot(held_pair[i][1]).1 - settled);
+        }
+    }
+    println!(
+        "plateau max_level {max_level} top_first {top_first}: {lit} lit level-1 pixels, worst {worst:+.3}"
+    );
+    (worst, lit)
+}
+
+/// Plan 0145 Phase 5's level twin of [`a_landed_column_keeps_its_sun`]: a clip-chunk column in
+/// the level-1 ring lands in two parts with the sun term's pass held over the second, both when
+/// level 1 alone is held (`lit_read` falls through to level 2) and when levels 1 to 3 all rise
+/// together (`level_store` and level 3's store mips are cleared, and `FAR_WALK` walks the live
+/// tops). In both orders no lit pixel reads under its settled value less 0.1.
+///
+/// Soak: four sun-term drains on lavapipe (69.6 s).
+#[test]
+#[ignore = "soak"]
+fn a_landed_level_column_keeps_its_sun() {
+    use svet_world::ChunkExtent;
+    let Some((device, queue)) = support::software_device(256 << 20) else {
+        return;
+    };
+    let world = World::generate(
+        ChunkExtent::new([0, -1, 16], [2, 2, 19]),
+        &Plateau,
+        &flythrough::outdoor_materials(),
+    );
+    for (k, lo, hi) in [
+        (1, [-2, -2, -1], [8, 10, 8]),
+        (2, [-2, -2, -1], [5, 6, 4]),
+        (3, [-3, -3, -1], [4, 4, 5]),
+    ] {
+        world.generate_clip(k, ChunkExtent::new(lo, hi), MipRule::Half, &Plateau, 4);
+    }
+    let mut frame = lit_frame(&device, &queue, PLATEAU_SUN, Plateau::GROUND);
+    frame.set_far_field(true, PLATEAU_SWITCH);
+    for max_level in [1, 3] {
+        for top_first in [false, true] {
+            let (worst, lit) =
+                landed_level_column(&device, &queue, &mut frame, &world, max_level, top_first);
+            assert!(
+                lit >= 40,
+                "rig fault: {lit} lit level-1 pixels (max_level {max_level}, top_first {top_first})"
+            );
+            assert!(
+                worst >= -0.1,
+                "max_level {max_level}, top_first {top_first}: a level-1 pixel read {worst:+.3} against settled"
+            );
+        }
+    }
+}
+
 /// Plan 0145 Phase 1's reading, run by hand:
 /// `--run-ignored only -E 'test(=reading::the_levels_standing_in_over_an_absent_column)'`.
 mod reading {

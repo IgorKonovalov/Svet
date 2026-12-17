@@ -131,7 +131,7 @@ impl ColumnMap {
                 write_tile(queue, texture, tile, 0, texels);
                 // A tile whose tops changed is not computed until its walk is written again.
                 if sun.written(SunTile { layer: NEAR, col }, texels) || fresh {
-                    clear_store_tile(queue, store, tile);
+                    clear_store_tile(queue, store, tile, 0);
                 }
             })
     }
@@ -398,21 +398,30 @@ pub(super) fn level_store_textures(device: &wgpu::Device, edge: u32) -> [wgpu::T
     ]
 }
 
-/// Clears a tile's store texels at texel `origin` of the near store to not computed.
-fn clear_store_tile(queue: &wgpu::Queue, store: &wgpu::Texture, origin: [u32; 2]) {
-    let per = COLUMN_CELLS as u32;
+/// Clears `per` x `per` store texels (`per` at most [`COLUMN_CELLS`]) at texel `origin` of
+/// `mip` in `store`'s layer `layer` to not computed.
+fn clear_store_rect(
+    queue: &wgpu::Queue,
+    store: &wgpu::Texture,
+    origin: [u32; 2],
+    layer: u32,
+    mip: u32,
+    per: u32,
+) {
+    const ZEROS: [u8; SHEET_CELLS * 16] = [0u8; SHEET_CELLS * 16];
+    let bytes = (per * per * 16) as usize;
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: store,
-            mip_level: 0,
+            mip_level: mip,
             origin: wgpu::Origin3d {
                 x: origin[0],
                 y: origin[1],
-                z: 0,
+                z: layer,
             },
             aspect: wgpu::TextureAspect::All,
         },
-        &[0u8; SHEET_CELLS * 16],
+        &ZEROS[..bytes],
         wgpu::TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(per * 16),
@@ -424,6 +433,31 @@ fn clear_store_tile(queue: &wgpu::Queue, store: &wgpu::Texture, origin: [u32; 2]
             depth_or_array_layers: 1,
         },
     );
+}
+
+/// Clears a tile's store texels at texel `origin` of `store`'s layer `layer` to not computed.
+fn clear_store_tile(queue: &wgpu::Queue, store: &wgpu::Texture, origin: [u32; 2], layer: u32) {
+    clear_store_rect(queue, store, origin, layer, 0, COLUMN_CELLS as u32);
+}
+
+/// Clears a level tile's store texels at column `col`'s wrapped place in layer `layer` of
+/// [`level_store_textures`] of edge `edge`, and for level 3 (`layer` 2) its two store mips,
+/// to not computed.
+pub(super) fn clear_level_store_tile(
+    queue: &wgpu::Queue,
+    store: &[wgpu::Texture; 2],
+    edge: i32,
+    layer: u32,
+    col: [i32; 2],
+) {
+    let origin = col.map(|c| (c.rem_euclid(edge) * COLUMN_CELLS) as u32);
+    clear_store_tile(queue, &store[0], origin, layer);
+    if layer == 2 {
+        let per = COLUMN_CELLS as u32;
+        for m in 1..=2u32 {
+            clear_store_rect(queue, &store[1], origin.map(|v| v >> m), 0, m - 1, per >> m);
+        }
+    }
 }
 
 /// A clip chunk of level `k` at chunk height `z`: per map cell (two level cells an edge, x

@@ -520,8 +520,8 @@ field (Phase 6); the caps fall to the counts at the close.
 | 2: A covered face with no record traces its sky | dev | done; see Notes for the bar's pairs and the strip ([log](logs/0145.md)) | `f930ff1a` |
 | 2b: A covered face where no ray is drawn stays held | dev | done as amended: the near floor held, its values bit-equal to `3a888865`'s, the trunk test passes (RTX and lavapipe); the cold-load `gpu:atrous` 1.81 and 1.84 ms is a reading, the bar moves to Phase 6 ([log](logs/0145.md)) | `fe060252` |
 | 3: The coarsest level's casters before finer levels | dev | done as amended: the caster's shadow from frame 0, the control lit; no tile marked at rest and the key slot's hash at rest equal to `474820ad`'s; the readings of the start, the lake strip and the fill's seconds not taken (see Notes) ([log](logs/0145.md)) | `c2bbd257`, `909e8539`, `750b7bb9` |
-| 4: A stand-in record reads at its cell's footprint | dev | done as amended: with the taps at the hit and the store fix the largest step is 0.008 and the lit mean 0.644 (RTX and lavapipe); after merging main (`89799dc9`, `4eb98f8e`), `far_field.png` (with `far_levels.png`) and `far_field_default.png` re-blessed once on lavapipe with opened base/tip sheets naming Phase 2 and the store fix as the causes; other goldens pass unchanged ([log](logs/0145.md)) | `94d3f04d`, `3a888865`, `b2acf621`, committed with this row |
-| 5: The dark step's fix | dev | stopped for the architect: the exact bars pass on the RTX (the landed column keeps its sun in both orders, its shadowed twin stays dark); the biomes strip reads 10.4 % at frame 144 against 3 % (the base 12.0 %), a dark region in the middle distance ([log](logs/0145.md)) | `1e93c4ad` (`wip`) |
+| 4: A stand-in record reads at its cell's footprint | dev | done as amended: with the taps at the hit and the store fix the largest step is 0.008 and the lit mean 0.644 (RTX and lavapipe); after merging main (`89799dc9`, `4eb98f8e`), `far_field.png` (with `far_levels.png`) and `far_field_default.png` re-blessed once on lavapipe with opened base/tip sheets naming Phase 2 and the store fix as the causes; other goldens pass unchanged ([log](logs/0145.md)) | `94d3f04d`, `3a888865`, `b2acf621`, `34f0bc20` |
+| 5: The dark step's fix | dev | done as amended: level tiles reset and clear (`level_store` + level-3 mips), `lit_layer` rejects uncomputed own tap, `flush_far` drains `urgent_columns` in the same sync, `far.rs` split to 1155 + 233 lines; `gpu_mirror_tiers` 17/17 on lavapipe, `gpu_load_light` exact soak tests 3/3 on RTX, far goldens 2/2 on lavapipe (0.0000 % diff); biomes strip 2-run batch reads max 1.0 % (0.0 % from f96) in both `run1` and `run2` against 3.0 % bar ([log](logs/0145.md)) | `1e93c4ad`, committed with this row |
 | 6: Removals, the tip's readings, the docs | dev | not started | |
 | 7: The owner's window, through a load | human | not started | |
 
@@ -585,7 +585,16 @@ field (Phase 6); the caps fall to the counts at the close.
 - **Phase 5, the shadowed twin's sun** is the highest of 12, 9, 6, 4 and 3 degrees that
   shadows the held column (9 degrees on these hills; 12 finds no azimuth), a rig detail.
 - **Phase 5, two unit tests' counts moved with the mechanism:** `sun_term.rs`'s written tile
-  leaves the stale set (40 to 39) and each test asserts it never computed instead.
+  leaves the stale set (40 to 39) and each test asserts it never computed instead; with the
+  level-tile amendment `a_level_write_stales_every_layer_under_its_strip`'s stale count moved
+  from 38 to 37 and asserts the written level tile `NeverComputed`.
+- **Phase 5, `urgent_columns` inserts in `upload_clip` after `write_draw`, not inside
+  `write_draw` itself:** `draw_uniform_beside` also calls `write_draw` from `place_arrived` /
+  `write_free` (free uniform air chunks arriving on a scroll frame give draws to adjacent
+  uniform solid chunks across the whole slab: 76 columns in sync 1 of
+  `the_far_fields_column_tiles_stop_at_the_syncs_time_budget`), so inserting only on uploaded
+  draws in `upload_clip` and in-window drawn frees in `free_clip` keeps scroll frames and free
+  uniform entries within their time-budget guarantees.
 
 - **Phase 4, the ruins' strip measure is the log's own** (a patch's grey deviation along a
   row): the spike's review gives no patch.

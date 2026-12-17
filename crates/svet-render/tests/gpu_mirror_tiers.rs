@@ -1274,3 +1274,136 @@ fn uniform_air_entries_take_none_of_a_syncs_time_budget() {
     }
     assert_eq!(cells, [5, 10, 15, 20, 22, 22]);
 }
+
+/// Plan 0145 Phase 5: every level column whose drawn clip chunk changed in a sync flushes its
+/// column tile and resets its sun-term tile in that same sync, ahead of the time-budgeted
+/// `dirty_columns` backlog. With lower solid clip chunks mirrored and `Computed`, two higher
+/// `Cells` chunks in distinct non-first columns (`[1, 0]` and `[2, 0]`) upload in one sync
+/// under `sync_budget_time = Some(2 * step)` alongside four earlier dirty columns from free
+/// uniform air entries: at the end of that single sync both uploaded columns hold their new
+/// higher tops (`debug::far_column_texels`) and `SunTileState::NeverComputed`
+/// (`debug::sun_term_state`), while the four non-uploaded dirty columns remain pending for
+/// later syncs.
+#[test]
+fn a_drawn_clip_chunks_column_flushes_in_the_same_sync_under_budget() {
+    use svet_render::{
+        Frame,
+        debug::SunTileState,
+        internals::COLUMN_CELLS,
+        sky::{Body, Sky},
+    };
+    use svet_world::lod::{ClipChunk, ClipCoord, MipRule, PlaneBoxSource};
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let table = mixed_table();
+    let source = PlaneBoxSource::new(1)
+        .with_box([140, 20, 0], [220, 100, 77], 1)
+        .with_box([270, 20, 0], [350, 100, 77], 1);
+    let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &source, &table);
+    let r = 3;
+    let edge = 2 * r + 1;
+    world.generate_clip(
+        1,
+        ChunkExtent::new([-r, -r, -1], [r + 1, r + 1, 1]),
+        MipRule::Half,
+        &source,
+        4,
+    );
+    let (c1, c2) = (ClipCoord::new(1, [1, 0, 0]), ClipCoord::new(1, [2, 0, 0]));
+    for at in [c1, c2] {
+        assert!(
+            matches!(world.clip(at).as_deref(), Some(ClipChunk::Cells(_))),
+            "{at:?} is a Cells chunk"
+        );
+    }
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        GpuWorldConfig {
+            clip_window: r,
+            clip_records: 64,
+            clip_quads: 1 << 18,
+            ..small(MirrorWindow::Fixed(world.extent()))
+        },
+    );
+    let focus = VoxelCoord([32, 32, 32]);
+    gpu.set_focus(focus);
+    gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
+    for at in [c1, c2] {
+        svet_render::debug::hold_clip(&mut gpu, at, true);
+    }
+    gpu.sync_now(&world, &device, &queue)
+        .expect("initial sync fits");
+    let mut frame = Frame::new(&device, &queue, 16, 16);
+    frame.set_sky(Some(Sky::new(
+        Body::sun([0.2, -0.3, 0.93]),
+        Body::moon([0.0, 0.0, -1.0]),
+    )));
+    frame.drain_sun_terms(&gpu, [32.0, 32.0, 100.0]);
+    let texel_at = |gpu: &GpuWorld, x: [i32; 2]| {
+        let texels = svet_render::debug::far_column_texels(gpu, 1);
+        let side = (edge * COLUMN_CELLS) as usize;
+        let col = x.map(|v| v.div_euclid(128));
+        let local = x.map(|v| v.rem_euclid(128) / 4);
+        let tx = (col[0].rem_euclid(edge) * COLUMN_CELLS + local[0]) as usize;
+        let ty = (col[1].rem_euclid(edge) * COLUMN_CELLS + local[1]) as usize;
+        texels[ty * side + tx]
+    };
+    let (p1, p2) = ([180, 60], [310, 60]);
+    for p in [p1, p2] {
+        let (st, top) = svet_render::debug::sun_term_state(&gpu, 1, p);
+        assert_eq!(st, SunTileState::Computed, "before landing at {p:?}");
+        assert!(top.is_some_and(|t| t < 0), "lower top at {p:?}: {top:?}");
+        assert!(texel_at(&gpu, p) < 0, "lower texel at {p:?}");
+    }
+
+    // Add four lexicographically earlier dirty columns via free uniform air chunks at z = 1
+    // (touching no solid chunk, so they enter `dirty_columns` without a draw).
+    let backlog_extent = ChunkExtent::new([-r, -r, 1], [1, -r + 1, 2]);
+    world.generate_clip(1, backlog_extent, MipRule::Half, &source, 4);
+    let backlog: Vec<ClipCoord> = (-r..=0).map(|x| ClipCoord::new(1, [x, -r, 1])).collect();
+    gpu.apply_events(&StreamEvents {
+        clip_loaded: backlog.clone(),
+        ..StreamEvents::default()
+    });
+    for at in [c1, c2] {
+        svet_render::debug::hold_clip(&mut gpu, at, false);
+    }
+    let step = std::time::Duration::from_millis(1);
+    gpu.set_sync_budget_time(Some(2 * step));
+    gpu.set_sync_clock(stepping_clock(step, SyncPoint::Uploaded));
+    gpu.sync_now(&world, &device, &queue)
+        .expect("budgeted sync fits");
+
+    for (at, p) in [(c1, p1), (c2, p2)] {
+        assert!(
+            svet_render::debug::clip_mirrored(&gpu, at),
+            "{at:?} uploaded"
+        );
+        assert!(
+            texel_at(&gpu, p) >= 70,
+            "uploaded column at {p:?} kept old top {}",
+            texel_at(&gpu, p)
+        );
+        let (st, top) = svet_render::debug::sun_term_state(&gpu, 1, p);
+        assert_eq!(st, SunTileState::NeverComputed, "sun tile at {p:?}");
+        assert!(top.is_some_and(|t| t >= 70), "sun top at {p:?}: {top:?}");
+    }
+    let st = svet_render::debug::far_stats(&gpu).expect("the far field is set");
+    assert_eq!(
+        st.pending,
+        backlog.len() as u64,
+        "non-uploaded dirty columns remain pending: {st:?}"
+    );
+    // The backlog drains over later syncs, one column per sync under the exhausted budget.
+    for _ in 0..backlog.len() {
+        gpu.sync_now(&world, &device, &queue)
+            .expect("backlog sync fits");
+    }
+    assert_eq!(
+        svet_render::debug::far_stats(&gpu).unwrap().pending,
+        0,
+        "backlog drained"
+    );
+}
