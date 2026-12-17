@@ -47,11 +47,13 @@ track takes the GPU lock and the owner's windows, so it runs one plan at a time.
    - `0144` (merge main, run Phases 2 and 3 as written, and close),
    - `0145` (finish Phases 2b and 3 to 5 on its branch, and close),
    - the process chores already in flight (soak-green, harness, runner library, dev chore).
-2. **Next, before any unstarted feature or showcase plan — the [2026-12-17 deep audit](../reviews/2026-12-17-deep-audit.md) (Units A to G):**
+2. **Next, before any unstarted feature or showcase plan — the [2026-12-17 deep audit](../reviews/2026-12-17-deep-audit.md) (Units A to G) and [tests/processes review](../reviews/2026-12-17-tests-and-processes.md):**
    - **Wave 1 (no GPU lock, parallel):** **Unit A** (gate and test-build speed: `heavy-cpu` on
-     `default`, lazy default-off passes, Lavapipe `PipelineCache`, `tests/support` `.rlib`,
-     gate-script fixes) beside **Unit B** (headless, Wasm, audio, sim, shell and editor bug and
-     safety fixes).
+     `default`, lazy default-off passes, Lavapipe `PipelineCache`, 5 RTX test fixes, `tests/support`
+     `.rlib`, `mold` + `sccache`, `test-changed.mjs` Cargo target filtering/strict `--binaries`/tip-only
+     `sole`, `apps/editor` out of `default-members`, `scripts/lane.sh` + `close-plan.mjs`,
+     gate-script fixes; followed by the 115 CPU-test-binary consolidation & `backlog.md` split
+     chore) beside **Unit B** (headless, Wasm, audio, sim, shell and editor bug and safety fixes).
    - **Wave 2 (GPU perf lane + parallel CPU throughput lane):**
      - **GPU perf (serial on the GPU lock):** **`0143`** (amended per Unit C with lazy `hit`
        `surface_normal`, `popcnt` stencil, and dropping `Walk` from `temporal`) → **Unit D**

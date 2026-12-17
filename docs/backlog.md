@@ -1277,18 +1277,39 @@ nothing and say so).
 
 ## Tooling, tests and process
 
-### Gate and test-build speed: Lavapipe `PipelineCache`, lazy passes, `heavy-cpu` and `tests/support` `.rlib` (owner, 2026-12-17)
+### Gate and test-build speed: Lavapipe `PipelineCache`, lazy passes, `heavy-cpu`, `tests/support` `.rlib`, `mold` and `test-changed` target filtering (owner, 2026-12-17)
 
-Unit A of [the deep code audit](reviews/2026-12-17-deep-audit.md) (section 4, no knob): move
-`heavy-cpu` serialization from `profile.quick` to `[profile.default]` in `.config/nextest.toml` so
-11 multi-threaded world-gen tests stop thrashing `llvmpipe` JIT workers during `gate`; flip
-default-off passes (`P_GRADIENT`, `P_GATHER`, `P_PROBE_TRACE`, `P_PROBE_BLEND`) to `lazy: true`
-and lazy-init `FarField`/`FarSun`/`SkyState` pipelines; enable `wgpu::PipelineCache` on
-`DeviceType::Cpu` keyed by `info.driver_info`; extract `apps/flythrough/tests/support/` (`11,585`
-lines compiled 44 times = `509,740` LOC) into a `[dev-dependencies]` `.rlib`; fix per-binary
-`ENV_CAP` in `check-test-tiers.mjs`, lexer/base checks in `check-budgets.mjs`, and crate coverage
-in `check-determinism.mjs`/`check-surface.mjs`. **Pick up:** immediately once in-progress Plans
-0116, 0144 and 0145 close (Wave 1, beside Unit B, before Wave 2's render lanes).
+Unit A of [the deep code audit](reviews/2026-12-17-deep-audit.md) (section 4, no knob) plus cuts
+1–4 and `scripts/lane.sh` / `close-plan.mjs` of [the tests and processes review](reviews/2026-12-17-tests-and-processes.md)
+(owner answers 1a–3a, 2026-12-17):
+- Nextest & pipelines: move `heavy-cpu` serialization from `profile.quick` to `[profile.default]`
+  in `.config/nextest.toml`; flip default-off passes (`P_GRADIENT`, `P_GATHER`, `P_PROBE_TRACE`,
+  `P_PROBE_BLEND`) to `lazy: true` and lazy-init `FarField`/`FarSun`/`SkyState` pipelines; enable
+  `wgpu::PipelineCache` on `DeviceType::Cpu` keyed by `info.driver_info`; fix the 5 permanent RTX
+  test failures (per-device `PipelineCache` keying in `test_support.rs` and `!hardware_named()`
+  guards on the 3 lavapipe-pinned hash/size tests in `gpu_far_field` and `gpu_frame`).
+- Build & link speed: extract `apps/flythrough/tests/support/` (`11,585` LOC compiled 44 times)
+  into a `[dev-dependencies]` `.rlib`; enable `/usr/bin/mold` on Linux (`.cargo/config.toml`) and
+  `sccache` (`15G`–`20G` cap, `CARGO_INCREMENTAL=1` kept for workspace crates); remove
+  `apps/editor` from `Cargo.toml` `default-members` (keep in `members`, close and CI); pass
+  explicit Cargo target flags in `scripts/test-changed.mjs` (`--lib --bins --test <cpu>` for
+  `quick`, `--test <gpu>` for `--binaries`, no example builds), drop `flythrough/wasm` from
+  per-phase `--clippy` unless touched, move `soleCommand` to tip/close only, and make `--binaries`
+  strict (no 54-binary regex explosion); add `scripts/lane.sh` and `scripts/close-plan.mjs`.
+- Gate-script fixes: per-binary `ENV_CAP` in `check-test-tiers.mjs`, lexer/base checks in
+  `check-budgets.mjs`, crate coverage in `check-determinism.mjs`/`check-surface.mjs`.
+**Pick up:** immediately once in-progress Plans 0116, 0144 and 0145 close (Wave 1, beside Unit B,
+before Wave 2's render lanes).
+
+### Consolidate 115 CPU integration test binaries and split `docs/backlog.md` index (owner, 2026-12-17)
+
+Follow-up chores from [the tests and processes review](reviews/2026-12-17-tests-and-processes.md)
+(cuts 9 and 10, owner answers 1a and 5a, 2026-12-17): (a) consolidate the 115 separate CPU
+integration test binaries under `crates/*/tests/` and `apps/*/tests/` into ~15 multi-module
+binaries (one `tests/cpu.rs` per crate, eliminating ~100 links per cold build and CI gate);
+(b) split `docs/backlog.md` (`27,391` words) into a short `<= 3,000`-word active index plus
+per-area detail files so architect interviews and closes stop loading ~40k tokens. **Pick up:**
+CPU-only chore immediately after Unit A merges.
 
 ### The quick tier never builds the logic component (orchestrator, 2026-12-16)
 
