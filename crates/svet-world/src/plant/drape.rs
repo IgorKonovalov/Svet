@@ -82,6 +82,83 @@ impl Drape {
     }
 }
 
+/// An inclusive xy box, `[lo, hi]`.
+pub type XyBox = [[i32; 2]; 2];
+
+fn meets(a: XyBox, b: XyBox) -> bool {
+    (0..2).all(|k| a[0][k] <= b[1][k] && a[1][k] >= b[0][k])
+}
+
+/// What [`lay_in`] culls a drape's lay by, built once per drape: the z reach of its fill
+/// about the base, and per node the xy box (about the anchor, before the plant's turn) of
+/// every column the node's edge and every edge under it can fill.
+///
+/// An edge's walk is monotone in x and in y, so its columns, and the step faces it fills
+/// (in a walked column or the parent's), lie in the box of its two ends: a node's box is
+/// its parent's column, its own and its children's boxes. A turn about z, or any axis
+/// permutation with signs, maps a box to the box of its turned corners.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cut {
+    /// Voxels under the base the fill can reach: the window and the sink.
+    below: i32,
+    /// Voxels over the base the fill can reach: the window and the thickest column.
+    above: i32,
+    /// Per node, its subtree's xy box.
+    boxes: Vec<XyBox>,
+}
+
+impl Cut {
+    /// The cut of `drape`.
+    pub fn new(drape: &Drape) -> Self {
+        let nodes = &drape.skeleton.nodes;
+        let mut boxes: Vec<XyBox> = (0..nodes.len())
+            .map(|i| {
+                let o = drape.offset(i);
+                let p = nodes[i].parent.map_or(o, |p| drape.offset(p as usize));
+                [
+                    [0, 1].map(|k| o[k].min(p[k])),
+                    [0, 1].map(|k| o[k].max(p[k])),
+                ]
+            })
+            .collect();
+        // A parent's index is lower than its children's: walking down, every child's box is
+        // complete before it joins its parent's.
+        for i in (0..nodes.len()).rev() {
+            if let Some(p) = nodes[i].parent {
+                let b = boxes[i];
+                let pb = &mut boxes[p as usize];
+                pb[0] = [0, 1].map(|k| pb[0][k].min(b[0][k]));
+                pb[1] = [0, 1].map(|k| pb[1][k].max(b[1][k]));
+            }
+        }
+        // A ground lies in the window, and its top voxel is never the window's top.
+        Self {
+            below: DRAPE_WINDOW + drape.sink.max(0),
+            above: DRAPE_WINDOW - 1 + drape.max_thickness() - 1,
+            boxes,
+        }
+    }
+
+    /// The inclusive z range a drape based at `base` can fill.
+    pub fn z_band(&self, base: i32) -> [i32; 2] {
+        [base - self.below, base + self.above]
+    }
+
+    /// Node `i`'s subtree box for a plant at `at` turned by `rot`, in world columns.
+    fn turned(&self, i: usize, at: [i32; 2], rot: Rot) -> XyBox {
+        let [lo, hi] = self.boxes[i];
+        let mut out = [[i32::MAX; 2], [i32::MIN; 2]];
+        for c in [lo, [lo[0], hi[1]], [hi[0], lo[1]], hi] {
+            let r = rot.apply([c[0], c[1], 0]);
+            for k in 0..2 {
+                out[0][k] = out[0][k].min(at[k] + r[k]);
+                out[1][k] = out[1][k].max(at[k] + r[k]);
+            }
+        }
+        out
+    }
+}
+
 /// Reads columns of a source: through [`WorldSource::column`] when the source answers it
 /// directly ([`WorldSource::direct_column`]), else from whole chunks generated once each for
 /// the reader's life.
@@ -183,9 +260,45 @@ pub fn walk(a: [i32; 2], b: [i32; 2]) -> Vec<[i32; 2]> {
     out
 }
 
-/// Lays `drape` for a plant whose anchor is at `at`, turned by `rot` (module docs).
+/// Lays `drape` for a plant whose anchor is at `at`, turned by `rot` (module docs): the
+/// whole drape, every column read. [`lay_in`] lays only what can reach a box.
 pub fn lay<S: WorldSource>(
     drape: &Drape,
+    at: VoxelCoord,
+    rot: Rot,
+    reader: &mut ColumnReader<'_, S>,
+    is_ground: &dyn Fn(MaterialId) -> bool,
+) -> Laid {
+    lay_cut(drape, None, at, rot, reader, is_ground)
+}
+
+/// The part of [`lay`]'s drape that can reach the inclusive voxel box `bounds`, `cut` being
+/// [`Cut::new`] of `drape`: nothing when the box misses the drape's [`Cut::z_band`], and
+/// otherwise no node whose subtree box misses the box's columns, nor any node under it.
+/// Inside `bounds` its voxels equal [`lay`]'s: a node left out fills no column in the box,
+/// and every node kept is laid on the same ancestors and the same grounds.
+#[allow(clippy::too_many_arguments)]
+pub fn lay_in<S: WorldSource>(
+    drape: &Drape,
+    cut: &Cut,
+    at: VoxelCoord,
+    rot: Rot,
+    bounds: [[i32; 3]; 2],
+    reader: &mut ColumnReader<'_, S>,
+    is_ground: &dyn Fn(MaterialId) -> bool,
+) -> Laid {
+    let [zlo, zhi] = cut.z_band(at.0[2]);
+    let [lo, hi] = bounds;
+    if zhi < lo[2] || zlo > hi[2] {
+        return Laid::default();
+    }
+    let xy = [[lo[0], lo[1]], [hi[0], hi[1]]];
+    lay_cut(drape, Some((cut, xy)), at, rot, reader, is_ground)
+}
+
+fn lay_cut<S: WorldSource>(
+    drape: &Drape,
+    within: Option<(&Cut, XyBox)>,
     at: VoxelCoord,
     rot: Rot,
     reader: &mut ColumnReader<'_, S>,
@@ -208,11 +321,17 @@ pub fn lay<S: WorldSource>(
     let mut laid = Laid::default();
     // Each node's laid column and ground, `None` when it is not laid.
     let mut placed: Vec<Option<([i32; 2], i32)>> = vec![None; nodes.len()];
+    // A node left out by the cut, or not laid, leaves every node under it unplaced.
+    let left_out = |i: usize| {
+        within.is_some_and(|(cut, xy)| !meets(cut.turned(i, [at.0[0], at.0[1]], rot), xy))
+    };
     for i in 0..nodes.len() {
         let c = column(i);
         let t = drape.thickness(i);
         let Some(parent) = nodes[i].parent else {
-            if let Some(g) = ground(c, reader) {
+            if !left_out(i)
+                && let Some(g) = ground(c, reader)
+            {
                 placed[i] = Some((c, g));
                 laid.fill(c, g, g - sink, g + t - 1);
             }
@@ -221,6 +340,9 @@ pub fn lay<S: WorldSource>(
         let Some(mut prev) = placed[parent as usize] else {
             continue;
         };
+        if left_out(i) {
+            continue;
+        }
         let mut ok = true;
         for step in walk(prev.0, c) {
             let Some(g) = ground(step, reader) else {

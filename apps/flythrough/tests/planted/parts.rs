@@ -1,4 +1,6 @@
-//! A giant's cost split by plant part: [`reading::giant_parts`].
+//! A giant's cost split by plant part: [`reading::giant_parts`]; the grove's level-1 coarse
+//! generation with and without drapes: [`reading::grove_far_drapes`]; the roots' lay alone,
+//! whole against culled: [`reading::roots_lay`].
 
 mod reading {
     //! Run by hand under the perf lock:
@@ -462,6 +464,204 @@ mod reading {
             GIANT_BROADLEAF.bark
         } else {
             GIANT_CONIFER.bark
+        }
+    }
+
+    /// The level-1 coarse generation (`coarse_chunk`, the mip rule `Half`) of the 4 x 4 x 2
+    /// level-1 clip chunks about the giant grove's core column at seed 1 (the core's surface
+    /// clip layer and the one over it), the biomes' planted source at forest density with its
+    /// drapes and with every item's drape removed: summed ms, the median of 3 passes, one
+    /// thread.
+    #[test]
+    #[ignore = "reading"]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a timing reading run by hand under the perf lock"
+    )]
+    fn grove_far_drapes() {
+        use svet_world::lod::{ClipCoord, MipRule};
+        let hills = OutdoorSource::new(1);
+        let core = crate::reading::core_of(Kind::GiantGrove);
+        let ground = hills.height(core[0], core[1]);
+        let [cx, cy, cz] = [core[0], core[1], ground].map(|v| v.div_euclid(128));
+        let ats: Vec<ClipCoord> = (cz..=cz + 1)
+            .flat_map(|z| {
+                (cy - 2..cy + 2)
+                    .flat_map(move |y| (cx - 2..cx + 2).map(move |x| ClipCoord::new(1, [x, y, z])))
+            })
+            .collect();
+        let built = build_classes(1, 8, true);
+        let bare = |it: &Item| {
+            let mut it = it.clone();
+            it.drape = None;
+            it
+        };
+        let with = biomes_with(hills, &built, built.giants.clone());
+        let mut b = built.clone();
+        b.trees = b.trees.iter().map(bare).collect();
+        let without = biomes_with(hills, &b, built.giants.iter().map(bare).collect());
+        let read = |s: &dyn WorldSource| -> (f64, Vec<Chunk>) {
+            let mut passes = Vec::new();
+            let mut outs = Vec::new();
+            for _ in 0..3 {
+                outs.clear();
+                let start = Instant::now();
+                for &at in &ats {
+                    let mut out = Chunk::default();
+                    s.coarse_chunk(at, MipRule::Half, &mut out);
+                    outs.push(out);
+                }
+                passes.push(start.elapsed().as_secs_f64() * 1e3);
+            }
+            passes.sort_by(f64::total_cmp);
+            (passes[1], outs)
+        };
+        let (w, wc) = read(&with);
+        let (n, nc) = read(&without);
+        let differ = wc.iter().zip(&nc).filter(|(a, b)| a != b).count();
+        println!(
+            "grove core {core:?}, ground {ground}: level 1, {} clip chunks: with drapes {w:.1} ms, without {n:.1} ms ({:+.1}); clip chunks the drapes change {differ}",
+            ats.len(),
+            w - n
+        );
+    }
+
+    /// The roots' lay alone over `giant_parts`' column (768 chunks) and surface (64), per
+    /// chunk as `PlantedSource` lays it, for the giant broadleaf v0 alone at the grove's core
+    /// and for the grove's planted source: the whole drape of every plant whose box meets the
+    /// chunk (`drape::lay`) against the culled one (`drape::lay_in`), each with a fresh column
+    /// reader per chunk over the bare grove ground. Summed ms of the lays (the plant queries
+    /// timed apart: `giant_parts`' left-out roots keep them), the median of 3 passes, the two
+    /// interleaved per pass, one thread; the culled lay's voxels in each chunk equal the whole's.
+    #[test]
+    #[ignore = "reading"]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a timing reading run by hand under the perf lock"
+    )]
+    fn roots_lay() {
+        use svet_world::plant::drape::{lay, lay_in};
+        use svet_world::plant::{ColumnReader, Cut, Planting};
+        let hills = OutdoorSource::new(1);
+        let core = crate::reading::core_of(Kind::GiantGrove);
+        let ground = hills.height(core[0], core[1]);
+        let cz = (ground - 16).div_euclid(64);
+        let [cx, cy] = core.map(|v| v.div_euclid(64));
+        let zhi = (ground + 600).div_euclid(64);
+        let block = |lo: i32, hi: i32| -> Vec<ChunkCoord> {
+            (lo..=hi)
+                .flat_map(|z| {
+                    (cy - 4..cy + 4)
+                        .flat_map(move |y| (cx - 4..cx + 4).map(move |x| ChunkCoord([x, y, z])))
+                })
+                .collect()
+        };
+        let (column, surface) = (block(cz - 1, zhi), block(cz, cz));
+        let built = build_classes(1, 8, true);
+        let ground_src = hills.with_regions(regions(1));
+        let alone = PlantedSource::new(
+            ground_src,
+            Listed(
+                vec![built.giants[0].clone()],
+                vec![Plant {
+                    item: 0,
+                    at: VoxelCoord([core[0], core[1], ground]),
+                    rot: Rot::IDENTITY,
+                    remap: 0,
+                }],
+            ),
+        );
+        let grove = biomes_with(hills, &built, built.giants.clone());
+
+        // Per chunk of `coords`, every drape's voxels in it, whole or culled; the summed ms of
+        // the lays alone and of the plant queries.
+        fn pass<P: Planting>(
+            src: &PlantedSource<impl WorldSource, P>,
+            cuts: &[Option<Cut>],
+            coords: &[ChunkCoord],
+            culled: bool,
+            out: &mut Vec<Vec<([i32; 3], MaterialId)>>,
+        ) -> (f64, f64) {
+            out.clear();
+            let items = src.planting().items();
+            let is_ground = |m| src.planting().is_ground(m);
+            let (mut lays, mut queries) = (0.0, 0.0);
+            for &c in coords {
+                let lo = c.min_voxel().0;
+                let hi = lo.map(|v| v + 63);
+                let mut reader = ColumnReader::new(src.inner());
+                let mut writes = Vec::new();
+                let start = Instant::now();
+                let plants = src.plants([lo[0], lo[1]], [hi[0] + 1, hi[1] + 1]);
+                queries += start.elapsed().as_secs_f64() * 1e3;
+                let start = Instant::now();
+                for plant in plants {
+                    let item = &items[plant.item as usize];
+                    let (Some(d), Some(cut)) = (&item.drape, &cuts[plant.item as usize]) else {
+                        continue;
+                    };
+                    let laid = if culled {
+                        lay_in(
+                            d,
+                            cut,
+                            plant.at,
+                            plant.rot,
+                            [lo, hi],
+                            &mut reader,
+                            &is_ground,
+                        )
+                    } else {
+                        lay(d, plant.at, plant.rot, &mut reader, &is_ground)
+                    };
+                    laid.voxels(d.material, &mut writes);
+                }
+                lays += start.elapsed().as_secs_f64() * 1e3;
+                writes.retain(|(v, _)| (0..3).all(|k| (lo[k]..=hi[k]).contains(&v[k])));
+                writes.sort_unstable();
+                out.push(writes);
+            }
+            (lays, queries)
+        }
+        let cuts = |items: &[Item]| -> Vec<Option<Cut>> {
+            items
+                .iter()
+                .map(|i| i.drape.as_ref().map(Cut::new))
+                .collect()
+        };
+        let alone_cuts = cuts(alone.planting().items());
+        let grove_cuts = cuts(grove.planting().items());
+        let run = |grove_too: bool, c: &[ChunkCoord], culled: bool, o: &mut Vec<_>| {
+            if grove_too {
+                pass(&grove, &grove_cuts, c, culled, o)
+            } else {
+                pass(&alone, &alone_cuts, c, culled, o)
+            }
+        };
+        for (name, g) in [("giant broadleaf v0", false), ("grove core 8 x 8", true)] {
+            for (part, coords) in [("column", &column), ("surface", &surface)] {
+                let (mut whole, mut culled, mut queries) = (Vec::new(), Vec::new(), Vec::new());
+                let (mut a, mut b) = (Vec::new(), Vec::new());
+                for _ in 0..3 {
+                    let (w, q) = run(g, coords, false, &mut a);
+                    let (c, _) = run(g, coords, true, &mut b);
+                    whole.push(w);
+                    culled.push(c);
+                    queries.push(q);
+                }
+                for v in [&mut whole, &mut culled, &mut queries] {
+                    v.sort_by(f64::total_cmp);
+                }
+                let voxels: usize = a.iter().map(Vec::len).sum();
+                let differ = a.iter().zip(&b).filter(|(x, y)| x != y).count();
+                println!(
+                    "{name} roots over the {part} ({} chunks): whole lay {:.1} ms, culled {:.1} ms (the plant queries beside them {:.1} ms); {voxels} root voxels, chunks differing {differ}",
+                    coords.len(),
+                    whole[1],
+                    culled[1],
+                    queries[1]
+                );
+                assert_eq!(differ, 0, "{name} {part}");
+            }
         }
     }
 }

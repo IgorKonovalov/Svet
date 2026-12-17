@@ -250,7 +250,7 @@ above for a look the local techniques reach.
 1. Should the far field show vegetation and moss (gap 1)? **Yes.** Every generation pass
    gets a coarse answer, by amendment to Plans 0113 and 0115 at their Fable pass.
 2. Space-colonisation trees (gap 5) inside Plan 0115 or as their own plan? **Their own
-   plan**, after 0115: [Plan 0116](../plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md),
+   plan**, after 0115: [Plan 0116](../plans/done/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md),
    drafted the same day with the shared scatter, roots and fallen logs, and prefabs the
    consumer provides.
 3. An MPL-2.0 port of the erosion filter, or a reimplementation (gap 3)? **A clean

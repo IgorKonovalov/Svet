@@ -96,7 +96,7 @@ game layer (fishing, bait, inventory, boats, a cabin) is the consumer's, and not
     - three leaf rows per species, with a remap per plant;
     - regions at 307 m (ADR-0101).
   - Its Risks name "Vines on giant limbs": Plan 0115's vines already wrap the forest.
-  - [Plan 0116](../plans/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)
+  - [Plan 0116](../plans/done/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)
     lays fallen logs as a scatter layer, each "one of the four z turns of `Rot`". So our logs
     sit on the grid.
 - **What the video's giants do that Plan 0122 does not plan:**

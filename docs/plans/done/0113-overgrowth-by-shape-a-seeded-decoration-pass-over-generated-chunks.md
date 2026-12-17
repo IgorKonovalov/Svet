@@ -300,7 +300,7 @@ the same counts per clip chunk.
 - No growth over time, no spreading simulation (the backlog's "Noita-style dynamics").
 - No profile: the world is the same under every profile.
 - No free-standing content through anchors: trees, clumps on open ground, logs and flower
-  patches are [Plan 0116](../0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)'s
+  patches are [Plan 0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md)'s
   scatter.
 - No coarse answer for anchored prefabs (under a cell at level 3; Plan 0116's far copies are
   the path if a window misses them).
