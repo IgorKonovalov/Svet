@@ -154,7 +154,6 @@ impl Rig {
         let step_settings = StepSettings {
             column_wait: queue.column_wait,
             key_step: queue.key_step,
-            landing_fade: queue.landing_fade,
             dig_store_hold: queue.dig_store_hold,
             shader_frame: 0,
             far_normal: queue.far_normal,

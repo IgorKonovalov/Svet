@@ -170,16 +170,6 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
             },
         ),
         Flag::value(
-            &["--atrous-iterations"],
-            "1|2|4",
-            "the a-trous iterations a frame runs while the filter is on (the menu steps them)",
-            move |t, v| {
-                part(t).atrous_iterations =
-                    v.parse_if(|n: &u32| [1, 2, 4].contains(n), "1, 2 or 4")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--light-floor"],
             "F",
             "a list light reaches sqrt(intensity / F) voxels; 0 is no reach (ADR-0044)",
@@ -217,60 +207,23 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
                 Ok(())
             },
         ),
-        Flag::value(
-            &["--probe-rays"],
-            "N",
-            "rays each updated probe traces, 1 to 64",
-            move |t, v| {
-                part(t).probe_rays = v.parse_if(
-                    |n: &u32| (1..=svet_render::settings::Lighting::MAX_PROBE_RAYS).contains(n),
-                    "1 to 64 rays",
-                )?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--probe-slices"],
-            "N",
-            "the probes refreshed a frame, one in N (8, 16 or 32)",
-            move |t, v| {
-                part(t).probe_slices =
-                    v.parse_if(|n: &u32| [8, 16, 32].contains(n), "8, 16 or 32")?;
-                Ok(())
-            },
-        ),
     ]
     .into_iter()
     .chain(entity_filter_flags(part))
     .collect()
 }
 
-/// The shared rows of the young-pixel filter and the entities' emissive light.
+/// The shared row of the entities' emissive light.
 fn entity_filter_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<Flag<T>> {
-    vec![
-        Flag::value(
-            &["--young-filter"],
-            "luma|edges",
-            "the a-trous weights at a pixel younger than 4 frames: all, or plane and normal only (the menu's young filter)",
-            move |t, v| {
-                part(t).young_filter = v.named(
-                    svet_render::settings::YoungFilter::from_name,
-                    "luma or edges",
-                )?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--entity-light"],
-            "own|world",
-            "an entity's emissive light: its own sample, or the baked light of the world faces around it (the menu's entity light)",
-            move |t, v| {
-                part(t).entity_light =
-                    v.named(svet_render::EntityLight::from_name, "own or world")?;
-                Ok(())
-            },
-        ),
-    ]
+    vec![Flag::value(
+        &["--entity-light"],
+        "own|world",
+        "an entity's emissive light: its own sample, or the baked light of the world faces around it (the menu's entity light)",
+        move |t, v| {
+            part(t).entity_light = v.named(svet_render::EntityLight::from_name, "own or world")?;
+            Ok(())
+        },
+    )]
 }
 
 /// A comma-separated list of frame numbers.
@@ -350,24 +303,6 @@ fn run_flags() -> Vec<Flag<Parsing>> {
             "dig at each of these frames",
             |p: &mut Parsing, v| {
                 p.args.dig_at = frames(v)?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--bench-at"],
-            "F,..",
-            "a bench input at each of these frames",
-            |p: &mut Parsing, v| {
-                p.args.bench_at = frames(v)?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--sync-budget"],
-            "MIB",
-            "the mirror's upload bytes a frame",
-            |p: &mut Parsing, v| {
-                p.args.sync_budget = v.parse::<u64>()? << 20;
                 Ok(())
             },
         ),
@@ -817,15 +752,6 @@ fn light_flags() -> Vec<Flag<Parsing>> {
             "the wander starts, as the menu's wander sets it: every body wanders, the built-in walkers walk their circle (off)",
             |p: &mut Parsing, v| {
                 p.args.entities_walk = v.on_off()?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--lights-bounce"],
-            "on|off",
-            "the --lights ring's lights feed the lamp's bounce channel (off)",
-            |p: &mut Parsing, v| {
-                p.args.light.lights_bounce = v.on_off()?;
                 Ok(())
             },
         ),

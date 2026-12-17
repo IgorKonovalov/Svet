@@ -106,8 +106,8 @@ fn sky_sample_read(rec: HitRecord, view: View) -> bool {
 }
 
 // Whether the light pass leaves the key light's visibility at cube face hit `rec` of view
-// `view` to the temporal pass's far estimate, with no ray (ADR-0079): under LIGHTING_KEY_BAKED
-// (the record where fresh, else the column map's horizon; the horizon alone under
+// `view` to the temporal pass's far estimate, with no ray (ADR-0079: the record
+// where fresh, else the column map's horizon; the horizon alone under
 // LIGHTING_KEY_COLUMN), where the far normal's weight is 1 (at least one half under
 // LIGHTING_KEY_STEP). Also at every distance where a cast sample would be shown nowhere
 // (ADR-0082): a frame whose history is valid (`Params::history` bit 1; a pixel the far branch
@@ -119,7 +119,7 @@ fn sky_sample_read(rec: HitRecord, view: View) -> bool {
 // with no history taken). A frame whose history is invalid clears the bit, so it casts as it
 // would without this clause, and a slot the far's history reads next frame is never left by it.
 fn key_from_store(rec: HitRecord, view: View) -> bool {
-    if ((params.lighting & LIGHTING_KEY_BAKED) == 0u || !reads_store(rec)) {
+    if (!reads_store(rec)) {
         return false;
     }
     let no_history = (params.history & 2u) != 0u;
@@ -135,11 +135,11 @@ fn key_from_store(rec: HitRecord, view: View) -> bool {
 // no-record prior's sky visibility instead of the sky rays: its cell holds no record of the
 // direction baked under a sky and is not stale, under the `neighbor` or `chain` mode, and its
 // chunk's own summary holds the direction baked under a sky and not SKY_STALE (no dig job is
-// queued for the chunk), or LIGHTING_HOOK_COLUMN_PRIOR holds the column's answer, or a held
-// no-record arm (`NoRecordHold::Held`) holds its value where the summary is not SKY_STALE:
-// under `binary` everywhere, under `parents` where the hit `p` lifted SEED_LIFT along the face
-// normal `nf` is not under its own column's top (ADR-0118; a covered face takes the sky rays)
-// or the pass draws no sky ray at the face (`drawn` false, walk.wgsl's `sky_ray_drawn`).
+// queued for the chunk), or LIGHTING_HOOK_COLUMN_PRIOR holds the column's answer, or the held
+// no-record hold (`NoRecordHold::Held`) holds its value where the summary is not SKY_STALE and
+// the hit `p` lifted SEED_LIFT along the face normal `nf` is not under its own column's top
+// (ADR-0118; a covered face takes the sky rays) or the pass draws no sky ray at the face
+// (`drawn` false, walk.wgsl's `sky_ray_drawn`).
 // A face neighbour's summary does not answer the sky for the default arm. store_read.wgsl's
 // `store_sky_fallback` reads the value by the same test (`no_record_holds`).
 fn sky_chained(v: vec3<i32>, face: u32, p: vec3<f32>, nf: vec3<f32>, drawn: bool) -> bool {
@@ -164,8 +164,7 @@ fn sky_chained(v: vec3<i32>, face: u32, p: vec3<f32>, nf: vec3<f32>, drawn: bool
     if ((params.lighting2 & LIGHTING2_NO_RECORD_HELD) == 0u) {
         return false;
     }
-    let binary = ((params.lighting2 >> LIGHTING2_NO_RECORD_SHIFT) & 7u) == 0u;
-    return binary || !drawn || !under_own_column(p + nf * SEED_LIFT);
+    return !drawn || !under_own_column(p + nf * SEED_LIFT);
 }
 
 // Chunk `c`'s block in the light pass's store binding; 0 for none or outside the table.
@@ -270,7 +269,7 @@ fn shade_px(gid: vec3<u32>) {
                 walk_steps = 0u;
                 loads = 0u;
                 approach_on = approach;
-                sky_shadowed(o + ray_lift, d, key_ray_len());
+                sky_shadowed(o + ray_lift, d, KEY_RAY_LEN);
                 approach_on = false;
                 key = vec4<f32>(f32(walk_steps), f32(counted_loads()), f32(counted_pool_reads()), 1.0);
             }
@@ -318,7 +317,7 @@ fn shade_px(gid: vec3<u32>) {
                     // the share alone under its own tag where an entity takes any.
                     var share = 1.0;
                     if (c != 0.0) {
-                        share = entity_sun_factor(sky_origin(rec.p, ns), key_ray_len());
+                        share = entity_sun_factor(sky_origin(rec.p, ns), KEY_RAY_LEN);
                     }
                     if (c >= 0.0) {
                         vis = vec4<f32>(0.0, c * share, KEY_COVER, 0.0);

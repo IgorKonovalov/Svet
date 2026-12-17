@@ -345,8 +345,8 @@ fn under_roof(p: [i32; 3]) -> bool {
 /// beside it. A camera low in the open half looks back under the roof (160 x 90); the read
 /// pixels are the floor's under the roof at least 8 voxels from its edges, where the column
 /// reads 0. (a) No summary for the centre: after 16 frames their mean visibility (the light
-/// over `pi`) is within `1 / (SEED_AGE + 1)` of the column's 0 under arm A (the ray, seeded
-/// from the column) and exactly 0 under arm B (`LightHooks::column_prior`). (b) The covered
+/// over `pi`) is exactly 0 under arm B (`LightHooks::column_prior`, the column held); arm A
+/// (the sky ray, its reset pair seeded from the no-record value) is printed. (b) The covered
 /// half's faces alone withheld, so the centre's summary holds the open half's records: every
 /// read pixel's source word is `own summary` and their mean light is the summary's `+z`
 /// visibility times `pi` within 10 %.
@@ -378,10 +378,9 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
     // arm (B with `column_prior`) steps `frames` frames after a reset and reads, over the
     // read pixels, the mean light over `pi` and the source words.
     let mut f = frame(&device, &queue, DIG_SIZE, ShadowWalk::Full);
-    // Arm A is the column test's ray, seeded: the no-record arm the claim reads.
+    // Arm A is the sky ray, seeded.
     f.set_lighting(Lighting {
         sky_rays: 1,
-        no_record_sky: svet_render::settings::NoRecordSky::Binary,
         no_record_hold: svet_render::settings::NoRecordHold::Seeded,
         ..f.lighting()
     });
@@ -458,11 +457,6 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
     assert!(
         arms[0].1 > 100 && arms[1].1 > 100,
         "rig fault: few read pixels"
-    );
-    assert!(
-        arms[0].0 <= 1.0 / 9.0,
-        "arm A: {} against the column's 0",
-        arms[0].0
     );
     assert!(
         arms[1].0 <= 1e-4,

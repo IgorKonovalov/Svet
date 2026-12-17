@@ -431,8 +431,6 @@ impl RenderSettings {
         ("lighting.atrous_iterations", Live),
         ("lighting.history", Live),
         ("lighting.lamp_bounce", Live),
-        ("lighting.probe_rays", Live),
-        ("lighting.probe_slices", Live),
         ("lighting.probe_freeze", Live),
         ("lighting.lamp_reach", Live),
         ("lighting.probe_move_blend", Live),
@@ -445,26 +443,22 @@ impl RenderSettings {
         ("lighting.sky_rays", Live),
         ("lighting.sky_history", Live),
         ("lighting.key_history", Live),
-        ("lighting.landing_fade", Live),
         ("lighting.light_history_far", Live),
         ("lighting.penumbra", Live),
         ("lighting.key_far", Live),
         ("lighting.key_far_mix", Live),
         ("lighting.sky_normal", Live),
         ("lighting.sky_bounce", Live),
-        ("lighting.key_cap", Live),
         ("lighting.column_wait", Live),
         ("lighting.key_step", Live),
         ("lighting.key_cover", Live),
         ("lighting.entity_sun_shadow", Live),
-        ("lighting.no_record_sky", Live),
         ("lighting.no_record_hold", Live),
         ("look.normal_mode", Live),
         ("look.view", Settle),
         ("look.translucent_layers", Live),
         ("look.cutaway", Live),
         ("look.far_normal", Live),
-        ("look.far_sun_step", Live),
         ("color.speckle", Live),
         ("color.drift", Live),
         ("color.drift_cell_m", Live),
@@ -563,20 +557,10 @@ impl RenderSettings {
              switch); the bake knobs that are settings have setters of their own",
         ),
         (
-            "set_bake_depth",
-            "a reading's knob: the bake thread's submits in flight, picked by reading \
-             (Plan 0099 Phase 4c); lockstep holds two whatever it is",
-        ),
-        (
             "set_apply_cap",
             "a reading's knob: the bytes a frame applies of the bake thread's write lists, read \
              against the bake's production (Plan 0111 Phase 6e'); lockstep applies every list \
              the frame it is made",
-        ),
-        (
-            "set_bake_slots",
-            "a reading's knob: the bake thread's table slots, picked by reading (Plan 0099 \
-             Phase 4c2); lockstep keeps 16 whatever it is",
         ),
         (
             "set_pipeline_cache",
@@ -924,16 +908,15 @@ fn flip(b: &mut bool) {
 #[cfg(any(test, feature = "test-support"))]
 /// [`RenderSettings::with_test_value`] for the look's field `name`; false for no field.
 fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
-    use crate::frame::{FarSunStep, NormalMode, ViewMode};
+    use crate::frame::{NormalMode, ViewMode};
     match name {
-        "normal_mode" => other(&mut l.normal_mode, NormalMode::Face, NormalMode::Trilinear8),
+        "normal_mode" => other(&mut l.normal_mode, NormalMode::Face, NormalMode::Gradient27),
         "view" => other(&mut l.view, ViewMode::Shaded, ViewMode::Normals),
         "translucent_layers" => {
             l.translucent_layers = if l.translucent_layers == 2 { 4 } else { 2 }
         }
         "cutaway" => flip(&mut l.cutaway),
         "far_normal" => other(&mut l.far_normal, [0.0; 2], DEFAULT_FAR_NORMAL),
-        "far_sun_step" => other(&mut l.far_sun_step, FarSunStep::Key, FarSunStep::Disc),
         _ => return false,
     }
     true
@@ -961,7 +944,6 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
         "key_history" => l.key_history = if l.key_history == 256 { 64 } else { 256 },
         "candidates" => l.candidates = if l.candidates == 4 { 8 } else { 4 },
         "shadow_walk" => other(&mut l.shadow_walk, ShadowWalk::Full, ShadowWalk::Coarse),
-        "landing_fade" => flip(&mut l.landing_fade),
         "light_history_far" => flip(&mut l.light_history_far),
         "penumbra" => other(&mut l.penumbra, Penumbra::Disc, Penumbra::Approach),
         "key_far" => other(&mut l.key_far, KeyFar::Baked, KeyFar::Column),
@@ -969,7 +951,6 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
         "sky_normal" => other(&mut l.sky_normal, SkyNormal::Face, SkyNormal::Smoothed),
         "sky_bounce" => l.sky_bounce = if l.sky_bounce == 0.0 { 0.3 } else { 0.0 },
         "column_wait" => flip(&mut l.column_wait),
-        "key_cap" => l.key_cap = if l.key_cap == 0.0 { 1536.0 } else { 0.0 },
         "key_step" => l.key_step = if l.key_step == 3.0 { 6.0 } else { 3.0 },
         "key_cover" => other(
             &mut l.key_cover,
@@ -981,14 +962,11 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
             crate::frame::EntitySunShadow::Off,
             crate::frame::EntitySunShadow::Hard,
         ),
-        "no_record_sky" => l.no_record_sky = l.no_record_sky.next(),
         "no_record_hold" => l.no_record_hold = l.no_record_hold.next(),
         "filter" => flip(&mut l.filter),
         "atrous_iterations" => l.atrous_iterations = if l.atrous_iterations == 2 { 4 } else { 2 },
         "history" => other(&mut l.history, HistoryKill::Edits, HistoryKill::Gradient),
         "lamp_bounce" => flip(&mut l.lamp_bounce),
-        "probe_rays" => l.probe_rays = (l.probe_rays / 2).max(1),
-        "probe_slices" => l.probe_slices *= 2,
         "probe_freeze" => l.probe_freeze += 1,
         "lamp_reach" => l.lamp_reach *= 2.0,
         "probe_move_blend" => l.probe_move_blend /= 2.0,

@@ -22,15 +22,13 @@ fn the_sky_term_defaults_to_the_smoothed_normal() {
     );
 }
 
-/// Both `KeyFar` arms set `LIGHTING_KEY_BAKED`, `Column` its own bit beside it, and
-/// `KeyFarMix::Step` the step bit under either; no other bit moves. The default is `Column`
+/// `KeyFar::Column` sets its bit and `Baked` none, and `KeyFarMix::Step` the step bit under
+/// either; no other bit moves. The default is `Column`
 /// with `Step`; the names round-trip.
 #[test]
 fn the_key_far_arms_set_their_bits() {
-    use super::{
-        KeyFar, KeyFarMix, LIGHTING_KEY_BAKED, LIGHTING_KEY_COLUMN, LIGHTING_KEY_STEP, Lighting,
-    };
-    let keys = LIGHTING_KEY_BAKED | LIGHTING_KEY_STEP | LIGHTING_KEY_COLUMN;
+    use super::{KeyFar, KeyFarMix, LIGHTING_KEY_COLUMN, LIGHTING_KEY_STEP, Lighting};
+    let keys = LIGHTING_KEY_STEP | LIGHTING_KEY_COLUMN;
     let at = |key_far, key_far_mix| {
         Lighting {
             key_far,
@@ -40,17 +38,11 @@ fn the_key_far_arms_set_their_bits() {
         .flags()
     };
     let rest = at(KeyFar::Baked, KeyFarMix::Blend) & !keys;
-    assert_eq!(
-        at(KeyFar::Baked, KeyFarMix::Blend),
-        rest | LIGHTING_KEY_BAKED
-    );
-    assert_eq!(
-        at(KeyFar::Baked, KeyFarMix::Step),
-        rest | LIGHTING_KEY_BAKED | LIGHTING_KEY_STEP
-    );
+    assert_eq!(at(KeyFar::Baked, KeyFarMix::Blend), rest);
+    assert_eq!(at(KeyFar::Baked, KeyFarMix::Step), rest | LIGHTING_KEY_STEP);
     assert_eq!(
         at(KeyFar::Column, KeyFarMix::Blend),
-        rest | LIGHTING_KEY_BAKED | LIGHTING_KEY_COLUMN
+        rest | LIGHTING_KEY_COLUMN
     );
     assert_eq!(at(KeyFar::Column, KeyFarMix::Step), rest | keys);
     assert_eq!(
@@ -72,16 +64,13 @@ fn the_key_mean_holds_256_frames_by_default() {
     assert_eq!(super::DEFAULT_KEY_HISTORY, 256);
 }
 
-/// The default's second word of switches holds the default no-record arm (`parents`, index 1,
-/// at bits 7 to 9), its hold (`held`, bit 10) and the entities' sun walk (bit 14) alone.
+/// The default's second word of switches holds the no-record hold (`held`, bit 10) and the
+/// entities' sun walk (bit 14) alone.
 #[test]
-fn the_default_second_word_holds_the_no_record_arm_and_the_sun_walk() {
-    use super::{
-        LIGHTING2_ENTITY_SUN, LIGHTING2_NO_RECORD_HELD, LIGHTING2_NO_RECORD_SHIFT, Lighting,
-    };
+fn the_default_second_word_holds_the_no_record_hold_and_the_sun_walk() {
+    use super::{LIGHTING2_ENTITY_SUN, LIGHTING2_NO_RECORD_HELD, Lighting};
     let d = Lighting::default();
-    let arm = (1 << LIGHTING2_NO_RECORD_SHIFT) | LIGHTING2_NO_RECORD_HELD;
-    assert_eq!(d.flags2(), arm | LIGHTING2_ENTITY_SUN);
+    assert_eq!(d.flags2(), LIGHTING2_NO_RECORD_HELD | LIGHTING2_ENTITY_SUN);
 }
 
 /// The far field's reading hooks each set their own bit of the second word alone, free of

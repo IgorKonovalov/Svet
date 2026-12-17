@@ -462,7 +462,7 @@ fn the_cave_in_a_window_pre_rolls_full_and_the_outdoor_hills_near() {
 
 /// Plan 0098 Phase 4 (ADR-0082, window W2's picks): with no flag the start's lighting and look
 /// are the picks (key far column, key far mix step, the disc penumbra, far normal 4..8), the
-/// arms not picked are off (`landing fade`, `far light wide`) and `light history far` is on
+/// arms not picked are off (`far light wide`) and `light history far` is on
 /// (Plan 0033 brief 11e-2); the lighting row and the banner name none of them. Each flag
 /// moves its row alone and is named: `--key-far baked` and `--key-far-mix blend` read `key far
 /// baked, key far mix blend`, `--penumbra approach` reads `penumbra approach`, `--far-normal
@@ -479,17 +479,11 @@ fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
         (KeyFar::Column, KeyFarMix::Step, Penumbra::Disc)
     );
     assert_eq!(base.start_look().far_normal, [4.0, 8.0]);
-    assert_eq!((l.landing_fade, l.light_history_far), (false, true));
+    assert!(l.light_history_far);
     let m = base.start_modes(0.0);
     assert!(!m.row(HudRow::Lighting).contains("light history"));
     let banner = m.banner(0.0).unwrap().replace('\n', ", ");
-    for word in [
-        "calm",
-        "light history",
-        "key far",
-        "penumbra",
-        "landing fade",
-    ] {
+    for word in ["calm", "light history", "key far", "penumbra"] {
         assert!(!banner.contains(word), "{word}: {banner}");
     }
 
@@ -521,11 +515,6 @@ fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
 
     assert!(parse_args_from(argv(&["--source", "outdoor", "--calm"])).is_err());
     assert!(parse_args_from(argv(&["--source", "outdoor", "--light-history", "on"])).is_err());
-    let r = parse_args_from(argv(&["--source", "outdoor", "--landing-fade", "on"])).unwrap();
-    assert!(r.start_lighting().landing_fade);
-    let banner = r.start_modes(0.0).banner(0.0).unwrap().replace('\n', ", ");
-    assert!(banner.contains("landing fade on, "), "{banner}");
-    assert!(parse_args_from(argv(&["--landing-fade", "maybe"])).is_err());
 }
 
 /// No `--key-at` or `--key-horizon` flag stands (unknown arguments), and
@@ -759,68 +748,36 @@ fn the_aerial_flag_takes_a_haze_peak() {
     assert_eq!(back.media.on(horizon).haze, 300.0);
 }
 
-/// Plan 0124 Phases 3 and 7: `--no-record-sky` and `--no-record-hold` reach the lighting,
-/// parents held unless named (the default), which the lighting row leaves out; an
-/// arm off the default shows there in the flags' words (`no record sky binary, no record hold
-/// seeded, `), and the debug page's `no record sky` cycles the arm, its row and the lighting row
-/// naming the new arm; flags off the defaults are named in the start banner and the queue row
-/// in their own words; an unknown arm is refused.
+/// Plan 0124 Phase 7: `--no-record-hold` reaches the lighting, held unless named (the
+/// default), which the lighting row leaves out; `seeded` shows there in the flag's words (`no
+/// record hold seeded, `), and the debug page's `no record hold` flips it, its row and the
+/// lighting row naming the new hold; a flag off the default is named in the start banner and
+/// the queue row in its own words; an unknown hold is refused, and `--no-record-sky` is no flag.
 #[test]
-fn no_record_arms_reach_the_lighting_and_the_row() {
+fn the_no_record_hold_reaches_the_lighting_and_the_row() {
     use crate::hud::HudRow;
-    use svet_render::settings::{NoRecordHold, NoRecordSky};
+    use svet_render::settings::NoRecordHold;
     let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    let l = r.start_lighting();
-    assert_eq!(
-        (l.no_record_sky, l.no_record_hold),
-        (NoRecordSky::Parents, NoRecordHold::Held)
-    );
+    assert_eq!(r.start_lighting().no_record_hold, NoRecordHold::Held);
     assert!(
         !r.start_modes(0.0)
             .row(HudRow::Lighting)
-            .contains("no record sky")
+            .contains("no record hold")
     );
-    for arm in NoRecordSky::ALL {
-        let r = parse_args_from(argv(&[
-            "--source",
-            "outdoor",
-            "--no-record-sky",
-            arm.name(),
-            "--no-record-hold",
-            "seeded",
-        ]))
-        .unwrap();
-        let l = r.start_lighting();
-        assert_eq!(
-            (l.no_record_sky, l.no_record_hold),
-            (arm, NoRecordHold::Seeded)
-        );
-        let row = r.start_modes(0.0).row(HudRow::Lighting);
-        assert!(
-            row.contains(&format!(
-                "no record sky {}, no record hold seeded, ",
-                arm.name()
-            )),
-            "{row}"
-        );
-    }
-    assert!(parse_args_from(argv(&["--no-record-sky", "column"])).is_err());
+    assert!(parse_args_from(argv(&["--no-record-sky", "parents"])).is_err());
     assert!(parse_args_from(argv(&["--no-record-hold", "both"])).is_err());
     let tog = crate::toggles::TOGGLES
         .iter()
-        .find(|t| t.name == "no record sky")
-        .expect("the no record sky toggle");
+        .find(|t| t.name == "no record hold")
+        .expect("the no record hold toggle");
     let mut m = parse_args_from(argv(&["--source", "outdoor"]))
         .unwrap()
         .start_modes(0.0);
     (tog.flip)(&mut m, 0.0);
-    assert_eq!(m.lighting.no_record_sky, NoRecordSky::Binary);
-    assert_eq!((tog.get)(&m), "no record sky binary, no record hold held");
+    assert_eq!(m.lighting.no_record_hold, NoRecordHold::Seeded);
+    assert_eq!((tog.get)(&m), "no record hold seeded");
     let row = m.row(HudRow::Lighting);
-    assert!(
-        row.contains("no record sky binary, no record hold held, "),
-        "{row}"
-    );
+    assert!(row.contains("no record hold seeded, "), "{row}");
     let window = parse_args_from(argv(&[
         "--source",
         "outdoor",
@@ -832,12 +789,11 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
         "sizes",
         "--full-first",
         "2",
-        "--no-record-sky",
-        "binary",
         "--no-record-hold",
-        "held",
+        "seeded",
     ]))
     .unwrap();
+    assert_eq!(window.start_lighting().no_record_hold, NoRecordHold::Seeded);
     let banner = window
         .start_modes(0.0)
         .banner(0.0)
@@ -847,7 +803,7 @@ fn no_record_arms_reach_the_lighting_and_the_row() {
         "tree form grown",
         "woods sizes",
         "full first 2",
-        "no record sky binary, no record hold held",
+        "no record hold seeded",
     ] {
         assert!(text.contains(words), "{words}: {banner}");
     }

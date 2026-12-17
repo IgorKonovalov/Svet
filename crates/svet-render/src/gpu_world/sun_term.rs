@@ -56,8 +56,7 @@ pub(crate) fn tile_span(layer: u8) -> i32 {
 pub(crate) struct SunKey {
     /// Unit direction toward the key light.
     pub(crate) dir: [f32; 3],
-    /// Degrees the key turns before a tile is stale: `Lighting::key_step`, or the sun's disc
-    /// radius under `look.far_sun_step = disc`.
+    /// Degrees the key turns before a tile is stale: `Lighting::key_step`.
     pub(crate) step_deg: f32,
     /// The far limit in voxels: no strip reaches further.
     pub(crate) far_limit: f64,

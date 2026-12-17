@@ -160,9 +160,6 @@ impl BakeQueue {
         let partial = self.partial_checked.remove(&c);
         let provisional = self.provisional_checked.remove(&c);
         let ruled = self.ruled_checked.remove(&c);
-        let missed = self.rule_missed_checked.remove(&c);
-        let audit = self.audit_checked.remove(&c);
-        self.audit_jobs.remove(&c);
         self.zeroed.remove(&c);
         self.zeroed_open.remove(&c);
         if faces.faces() == 0 {
@@ -237,9 +234,6 @@ impl BakeQueue {
                 dirs.iter().filter(|d| **d).count() as u64 * u64::from(brick_samples)
             })
             .sum();
-        if let Some(case) = audit {
-            self.audit_jobs.insert(c, (case, faces.clone()));
-        }
         self.lp.push(Job {
             coord,
             faces,
@@ -256,7 +250,7 @@ impl BakeQueue {
         self.job_eye.insert(c, self.eye_moves);
         self.stats.coarse_opened += u64::from(coarse);
         if self.rule_reading {
-            self.stats.rule_missed.note(missed, samples);
+            self.stats.rule_missed.note(None, samples);
         }
         Ok(samples)
     }

@@ -213,7 +213,7 @@ fn every_profile_holds_the_calm_picks() {
     let calm = (KeyFar::Column, KeyFarMix::Step, Penumbra::Disc);
     let l = Lighting::default();
     assert_eq!(picks(&l), calm);
-    assert_eq!((l.landing_fade, l.light_history_far), (false, false));
+    assert!(!l.light_history_far);
     assert_eq!(DEFAULT_FAR_NORMAL, [4.0, 8.0]);
     for p in Profile::ALL {
         let s = RenderSettings::profile(p);
@@ -229,22 +229,6 @@ fn every_profile_draws_the_far_field() {
     for p in Profile::ALL {
         assert!(RenderSettings::profile(p).build.far_draw, "{}", p.name());
     }
-}
-
-/// Plan 0033 brief 7b's far sun step: every profile holds it at the key's, and it is a live row
-/// that steps through its names.
-#[test]
-fn every_profile_holds_the_far_sun_step_at_the_keys() {
-    use crate::frame::FarSunStep;
-    for p in Profile::ALL {
-        let s = RenderSettings::profile(p);
-        assert_eq!(s.look.far_sun_step, FarSunStep::Key, "{}", p.name());
-    }
-    assert_eq!(
-        RenderSettings::class_of("look.far_sun_step"),
-        Some(ApplyClass::Live)
-    );
-    assert_eq!(FarSunStep::ALL.map(FarSunStep::name), ["key", "disc"]);
 }
 
 /// Each field's test value changes that field alone.

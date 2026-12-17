@@ -31,8 +31,7 @@ pub use self::reads::QueueRead;
 pub(crate) use self::reads::Source as ReadSource;
 pub use self::shadow::LightNotesProbe;
 pub(crate) use self::shadow::{LightNote, Shadow, notes};
-pub(crate) use self::stats::{AUDIT_CLASS1, AUDIT_FULL, AUDIT_PARTIAL, AUDIT_PROVISIONAL};
-pub use self::stats::{AuditDiffer, RuleAudit, RuleHashes};
+pub use self::stats::RuleHashes;
 pub use self::stats::{
     BakeRoundTrip, Band, Bands, CycleLine, DigTrace, DigTraceJob, InViewWaiting, LANDED_BARE,
     LANDED_FALLBACK, LANDED_REFADED, LANDED_UNFADED, LANDING_DIRECTIONS, LANDING_KEY,
@@ -339,19 +338,6 @@ pub struct BakeQueue {
     /// A reading: counts the GPU jobs opened for chunks the rule would answer at that opening
     /// ([`QueueStats::rule_missed`]); off by default, the step unchanged.
     pub rule_reading: bool,
-    /// The opening's checked candidates the reading counts if their job opens: the exclusion
-    /// that kept the rule from each, and whether it lies in the view cone or the near shell.
-    pub(super) rule_missed_checked: ChunkMap<(usize, bool)>,
-    /// A reading that implies [`BakeQueue::rule_reading`]: the rule writes no record, and every
-    /// candidate it holds for at the opening, whatever the exclusions, takes a job whose placed
-    /// block is compared with the rule's zero record ([`QueueStats::rule_audit`]). Off by
-    /// default.
-    pub rule_audit: bool,
-    /// The opening's checked candidates the audit compares if their job opens: the case.
-    pub(super) audit_checked: ChunkMap<usize>,
-    /// The audited jobs open: each chunk's case and its listed faces, for the zero record its
-    /// placed block is compared with.
-    pub(super) audit_jobs: ChunkMap<(usize, ChunkFaces)>,
     /// Whether a read of the drain's set found it not empty since the queue started (the
     /// in-view landing is the first empty set after it, [`RuleMissed::landed_at`]).
     pub(super) waiting_armed: bool,
@@ -375,7 +361,7 @@ pub struct BakeQueue {
     pub(in crate::bake) fill: lister::Fill,
     /// The submits the bake thread's steps hold unread at most ([`BakeQueue::in_flight_bound`]).
     pub(in crate::bake) thread_depth: usize,
-    /// The table slots the bake thread's steps open jobs into ([`BakeQueue::set_thread_slots`]).
+    /// The table slots the bake thread's steps open jobs into ([`THREAD_SLOTS`]).
     pub(in crate::bake) thread_slots: usize,
     /// The listing pool's threads at its start ([`BakeQueue::set_lister_threads`]).
     pub(in crate::bake) lister_threads: usize,
@@ -422,9 +408,6 @@ pub struct BakeQueue {
     /// its key visibilities alone once the key light has turned past it and its disc's radius
     /// from the light they were baked under (`BakeQueue::mark_keys`).
     pub key_step: f32,
-    /// [`crate::settings::Lighting::landing_fade`], set by the frame each step: a landing block's sky
-    /// visibilities fade with its direction values (`fade_mix`).
-    pub landing_fade: bool,
     /// Set by the frame each step, always on: a dig's touched bricks take held
     /// records at the edit (`bake::held`), whose visibilities fade to the job's at its landing.
     pub dig_store_hold: bool,
@@ -675,10 +658,6 @@ impl BakeQueue {
             census_due: true,
             census_every_opening: false,
             rule_reading: false,
-            rule_missed_checked: Default::default(),
-            rule_audit: false,
-            audit_checked: Default::default(),
-            audit_jobs: Default::default(),
             waiting_armed: false,
             stats: QueueStats {
                 ns_per_sample: 20.0,
@@ -707,7 +686,6 @@ impl BakeQueue {
             columns_final: Default::default(),
             column_wait: false,
             key_step: crate::frame::DEFAULT_KEY_STEP,
-            landing_fade: false,
             dig_store_hold: true,
             trace_held: false,
             held_trace: Vec::new(),

@@ -55,10 +55,6 @@ const INERT: &[(&str, Why)] = &[
         ),
     ),
     (
-        "lighting.probe_slices",
-        Why::Absent("frames past the lamp channel's first fill, which refreshes every probe"),
-    ),
-    (
         "lighting.probe_freeze",
         Why::Absent("a probe's visits past the walk's frames"),
     ),
@@ -67,14 +63,7 @@ const INERT: &[(&str, Why)] = &[
         "lighting.bake_pool_bytes",
         Why::Rebuild("the store's pool, allocated by the first bake"),
     ),
-    ("lighting.landing_fade", Why::Queue),
     ("lighting.column_wait", Why::Queue),
-    (
-        "lighting.key_cap",
-        Why::Absent(
-            "a key ray or the entities' sun walk past its test value's 1536 voxels: the world is 128 long",
-        ),
-    ),
     (
         "lighting.key_history",
         Why::Absent(
@@ -100,10 +89,6 @@ const INERT: &[(&str, Why)] = &[
     (
         "lighting.key_cover",
         Why::Absent("a cube face inside the far normal's near: none spans 6 pixels at 96 wide"),
-    ),
-    (
-        "look.far_sun_step",
-        Why::Absent("a sun that turns between frames, which stales the far sun term"),
     ),
     ("lod.r_full", Why::Absent("chunks past 16 from the camera")),
     ("lod.forced_level", Why::Absent("LOD mips in the mirror")),
@@ -642,13 +627,10 @@ mod reading {
         ("lighting.sky_history", Some(|s| s.lighting.sky_history = 1)),
         ("lighting.key_history", None),
         ("lighting.key_history", Some(|s| s.lighting.key_history = 1)),
-        ("lighting.landing_fade", None),
         ("lighting.penumbra", None),
         ("lighting.key_far", None),
         ("lighting.key_far_mix", None),
         ("lighting.sky_bounce", None),
-        ("lighting.key_cap", None),
-        ("lighting.key_cap", Some(|s| s.lighting.key_cap = 16.0)),
         ("lighting.column_wait", None),
         ("lighting.key_cover", None),
     ];

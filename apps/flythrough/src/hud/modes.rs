@@ -128,7 +128,7 @@ pub struct Modes {
     /// own pick (`--color-speckle A`; the menu's `speckle amount` row).
     pub speckle: Option<f32>,
     /// The drift's brightness amount on every one of [`Modes::color_rows`], the hue's turn
-    /// scaled with it (`--color-drift-amount`; the menu's `drift amount` row).
+    /// scaled with it (the menu's `drift amount` row).
     pub drift_amount: f32,
     /// The bloom's settings (`--bloom` and its knobs; the menu's `bloom` entry), on the look row.
     pub bloom: crate::cli::settings::BloomArgs,
@@ -465,12 +465,6 @@ impl Modes {
                     out.push_str(", ");
                     far.write(out);
                 }
-                // The far sun step while the far field is placed, and off its default always.
-                if self.far.is_some()
-                    || self.look.far_sun_step != svet_render::settings::FarSunStep::Key
-                {
-                    let _ = write!(out, ", far sun step {}", self.look.far_sun_step.name());
-                }
                 let _ = write!(out, ", view {}, ", self.look.view.name());
                 self.bloom.write_words(out);
                 // The colour layers while one is on (`color_words`); none at the default.
@@ -770,9 +764,6 @@ impl Modes {
             if l.sky_bounce > 0.0 {
                 let _ = write!(out, "sky bounce {}, ", l.sky_bounce);
             }
-            if l.key_cap > 0.0 {
-                let _ = write!(out, "key cap {} voxels, ", l.key_cap);
-            }
             if l.key_history != svet_render::settings::Lighting::DEFAULT_KEY_HISTORY {
                 let _ = write!(out, "key history {}, ", l.key_history);
             }
@@ -807,8 +798,8 @@ impl Modes {
             l.history.name(),
             LampWords(l.lamp, self.lamp_color),
             on(l.lamp_bounce),
-            l.rays(),
-            l.slices(),
+            svet_render::settings::Lighting::PROBE_RAYS,
+            svet_render::settings::Lighting::PROBE_SLICES,
         );
         if l.lamp_bounce {
             let _ = write!(out, ", probes {}", self.probe_spacing);
@@ -832,13 +823,10 @@ impl Modes {
     }
 
     /// The rows off their default and the diagnosis switches that are on, in words, as the
-    /// line names them before the lighting's (`landing fade on, key jitter off, stair rules
+    /// line names them before the lighting's (`light history far off, key jitter off, stair rules
     /// off, queue freeze on, `); empty with all off.
     pub fn write_diag(&self, out: &mut String) {
         let h = &self.diag.hooks;
-        if self.lighting.landing_fade {
-            out.push_str("landing fade on, ");
-        }
         if self.lighting.light_history_far != crate::default_lighting().light_history_far {
             out.push_str(if self.lighting.light_history_far {
                 "light history far on, "

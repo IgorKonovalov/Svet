@@ -32,26 +32,6 @@ fn take_puffin() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Waits until no other thread allocates. The counting allocator's totals are the process's,
-/// and libtest's main thread books the running test (its map entry, its timeout entry) after
-/// it has spawned the test's thread: those allocations land before or after the test's first
-/// lines as the scheduler has it. A test that reads an exact count calls this first: the
-/// sleeps hand the core to the main thread, which then blocks until the test ends, and the
-/// wait ends when the totals stand still over [`QUIET_READS`] sleeps in a row.
-fn harness_settled() {
-    let mut quiet = 0;
-    let mut at = alloc::totals();
-    while quiet < QUIET_READS {
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        let now = alloc::totals();
-        quiet = if now == at { quiet + 1 } else { 0 };
-        at = now;
-    }
-}
-
-/// The 2 ms sleeps in a row over which [`harness_settled`] wants the totals unchanged.
-const QUIET_READS: u32 = 10;
-
 /// Work for a scope to time: a sum the optimizer cannot drop.
 fn work(n: u64) -> u64 {
     (0..black_box(n)).fold(0u64, |a, i| black_box(a.wrapping_mul(31).wrapping_add(i)))
@@ -753,8 +733,9 @@ enum Shows {
 }
 
 /// One HUD refresh the way the frame loop runs it on a shown overlay: the frame's allocation
-/// count closes, the frame stats record a constant delta, and the rows the frame changes are
-/// refreshed in place and written into the reused text and colours: the stats page's, or the
+/// count closes (the row reads this thread's, the one thread the refresh runs on: the frame
+/// loop's every thread's would hold the test harness's own allocations), the frame stats
+/// record a constant delta, and the rows the frame changes are refreshed in place and written into the reused text and colours: the stats page's, or the
 /// profiler page's, read from the last [`LIVE_FRAMES`] frames of `ring` live or from the
 /// frozen pick; then the ticker's bars into the reused strip.
 fn refresh(
@@ -770,7 +751,7 @@ fn refresh(
     s.fps = frames.fps();
     s.frame_ms = frames.frame_ms();
     s.over = Some(flythrough::profiler::budget::window());
-    s.allocs = alloc::last();
+    s.allocs = alloc::thread_last();
     match shows {
         Shows::Stats => s.write_rows(&mut page.out, &mut page.colors),
         Shows::Live => {
@@ -807,7 +788,8 @@ fn refresh(
 
 /// Plan 0016's allocation-free HUD refresh, read by the counting allocator: after two refreshes
 /// that grow the buffers, 240 frames of `FrameStats::record` and the overlay's refresh with
-/// unchanged inputs, the ticker's bars included, allocate nothing, on any thread. On the
+/// unchanged inputs, the ticker's bars included, allocate nothing on the test's thread, the one
+/// thread they run on (the harness's main thread books the test beside it). On the
 /// stats page the row reads `allocs/frame 0 (0 B)` and the strip holds the 240 frames; on
 /// the profiler page live (reading the fed ring's last 60 frames every refresh) its strip
 /// holds the last 2 s (120 frames of 1/60 s); frozen on the ring, the 2 s snapshot (frames
@@ -825,15 +807,14 @@ fn the_hud_refresh_allocates_nothing_over_240_frames() {
         for _ in 0..2 {
             refresh(&mut frames, &mut s, shows, &ring, &frozen, &mut page);
         }
-        harness_settled();
-        let before = alloc::totals();
+        let before = alloc::thread_totals();
         let mut pick = None;
         for _ in 0..240 {
             pick = refresh(&mut frames, &mut s, shows, &ring, &frozen, &mut page);
         }
-        let after = alloc::totals();
+        let after = alloc::thread_totals();
         assert_eq!(after.since(before), Allocs::default(), "{shows:?}");
-        assert_eq!(alloc::last(), Some(Allocs::default()));
+        assert_eq!(alloc::thread_last(), Some(Allocs::default()));
         let out = &page.out;
         let strip = match shows {
             Shows::Stats => 240,
@@ -983,21 +964,22 @@ fn the_live_page_reads_the_mean_of_the_last_60_frames() {
     }
 }
 
-/// A `Vec` of ten `u64`s between two frame closes reads as exactly one allocation of 80 bytes.
+/// A `Vec` of ten `u64`s between two frame closes reads as exactly one allocation of 80 bytes
+/// on the thread that made it, and the frame's every-thread count holds it (the harness's
+/// main thread may add its own beside it).
 #[test]
 fn a_vec_of_ten_reads_one_allocation() {
-    harness_settled();
     alloc::frame();
     let v: Vec<u64> = black_box(vec![7; 10]);
     alloc::frame();
     drop(v);
-    assert_eq!(
-        alloc::last(),
-        Some(Allocs {
-            count: 1,
-            bytes: 80
-        })
-    );
+    let ten = Allocs {
+        count: 1,
+        bytes: 80,
+    };
+    assert_eq!(alloc::thread_last(), Some(ten));
+    let all = alloc::last().expect("counted");
+    assert!(all.count >= ten.count && all.bytes >= ten.bytes, "{all:?}");
 }
 
 /// With a collector, each closed frame carries the count the frame loop closed before it

@@ -23,11 +23,10 @@ impl LookPreset {
     }
 
     pub const FACE: Self = Self::of("face", NormalMode::Face);
-    pub const TRILINEAR8: Self = Self::of("trilinear8", NormalMode::Trilinear8);
     pub const GRADIENT27: Self = Self::of("gradient27", NormalMode::Gradient27);
 
-    /// `N`'s order: face, then the two diagnostic normal modes.
-    pub const ALL: [Self; 3] = [Self::FACE, Self::TRILINEAR8, Self::GRADIENT27];
+    /// `N`'s order: face, then the diagnostic normal mode.
+    pub const ALL: [Self; 2] = [Self::FACE, Self::GRADIENT27];
 
     /// The look the fly-through starts in without `--look`: honest cubes (ADR-0041) with the
     /// far normal at the profiles' band, `[4, 8]` (`svet_render::settings::LookSettings::DEFAULT_FAR_NORMAL`, ADR-0082),

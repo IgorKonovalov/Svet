@@ -159,9 +159,6 @@ pub(in crate::bake) struct Listing {
     partial: bool,
     provisional: bool,
     ruled: bool,
-    missed: Option<(usize, bool)>,
-    /// The audit's case ([`BakeQueue::audit_checked`]).
-    audit: Option<usize>,
     /// Its faces, once back and not yet pushed (a box waited).
     listed: Option<(ChunkFaces, bool)>,
     /// The neighbours its listing read absent, a bit per face, once back.
@@ -170,7 +167,7 @@ pub(in crate::bake) struct Listing {
 
 impl BakeQueue {
     /// Starts the listing pool on `world`; the bake thread's openings list through it.
-    /// Its steps open jobs into the last [`BakeQueue::set_thread_slots`] table slots from here.
+    /// Its steps open jobs into the last [`crate::bake::THREAD_SLOTS`] table slots from here.
     /// The pool's threads are [`BakeQueue::set_lister_threads`]'s count.
     pub(crate) fn start_lister(&mut self, world: Arc<World>) -> std::io::Result<()> {
         self.lister = Some(Lister::start(world, self.lister_threads)?);
@@ -208,14 +205,16 @@ impl BakeQueue {
         }
     }
 
-    /// Sets the bake thread's depth ([`BakeQueue::in_flight_bound`]), at least 1.
+    /// A test's hook: sets the bake thread's depth ([`BakeQueue::in_flight_bound`]), at least 1.
+    #[cfg(test)]
     pub(crate) fn set_thread_depth(&mut self, depth: usize) {
         self.thread_depth = depth.max(1);
     }
 
-    /// Sets the table slots the bake thread's steps open jobs into, [`QUEUE_SLOTS`] to
-    /// [`QUEUE_RESERVE`] ([`crate::bake::THREAD_SLOTS`] by default); it takes hold at the pool's next
-    /// start. Lockstep, the pre-roll and the one-shot bakes keep theirs whatever it is.
+    /// A test's hook: sets the table slots the bake thread's steps open jobs into, [`QUEUE_SLOTS`]
+    /// to [`QUEUE_RESERVE`] ([`crate::bake::THREAD_SLOTS`] by default); it takes hold at the pool's
+    /// next start. Lockstep, the pre-roll and the one-shot bakes keep theirs whatever it is.
+    #[cfg(test)]
     pub(crate) fn set_thread_slots(&mut self, slots: usize) {
         self.thread_slots = slots.clamp(QUEUE_SLOTS, QUEUE_RESERVE);
     }
@@ -296,8 +295,6 @@ impl BakeQueue {
                     partial: self.partial_checked.contains(&c),
                     provisional: self.provisional_checked.contains(&c),
                     ruled: self.ruled_checked.contains(&c),
-                    missed: self.rule_missed_checked.get(&c).copied(),
-                    audit: self.audit_checked.get(&c).copied(),
                     listed: None,
                     absent: 0,
                 },
@@ -402,12 +399,6 @@ impl BakeQueue {
                     set.insert(c);
                 }
             }
-            if let Some(m) = l.missed {
-                self.rule_missed_checked.insert(c, m);
-            }
-            if let Some(a) = l.audit {
-                self.audit_checked.insert(c, a);
-            }
             let listed = l.listed.expect("collected above");
             match self.push_listed(gpu, store, eye, l.class, ChunkCoord(c), listed) {
                 Ok(samples) => {
@@ -423,8 +414,6 @@ impl BakeQueue {
         self.partial_checked.clear();
         self.provisional_checked.clear();
         self.ruled_checked.clear();
-        self.rule_missed_checked.clear();
-        self.audit_checked.clear();
         self.stats.fill = self.fill.figures();
         Ok(())
     }

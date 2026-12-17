@@ -38,11 +38,10 @@ pub(crate) const DEFAULT_PROBE_SPACING: u32 = 16;
 pub(crate) const IRRADIANCE_TEXELS: u32 = 6;
 /// The visibility map's interior edge in texels.
 pub(crate) const VISIBILITY_TEXELS: u32 = 14;
-/// Rays each updated probe traces per update at most, and by default
-/// ([`crate::settings::Lighting::probe_rays`]).
+/// Rays each updated probe traces per update ([`crate::settings::Lighting::PROBE_RAYS`]).
 pub(crate) const RAYS_PER_PROBE: u32 = 64;
-/// The round robin: each frame updates the probes of one of this many slices, by default
-/// ([`crate::settings::Lighting::probe_slices`]); the fewest slices allowed.
+/// The round robin: each frame updates the probes of one of this many slices
+/// ([`crate::settings::Lighting::PROBE_SLICES`]); the fewest slices allowed.
 pub const SLICES: u32 = 8;
 /// The most slices allowed: one probe in 32 a frame.
 pub(crate) const MAX_SLICES: u32 = 32;
@@ -52,8 +51,7 @@ pub(crate) const MAX_TOUCHED: u32 = 4096;
 /// Entries of one frame's update list at most: the largest volume's window slice and
 /// [`MAX_TOUCHED`].
 pub(crate) const MAX_UPDATES: u32 = MAX_PROBE_COUNT / WINDOW_SLICES;
-/// Slices while a light-change window is open: one probe in 4 a frame, whatever
-/// [`crate::settings::Lighting::probe_slices`] says.
+/// Slices while a light-change window is open: one probe in 4 a frame.
 pub(crate) const WINDOW_SLICES: u32 = 4;
 /// Visits of every probe a light-change window lasts.
 pub(crate) const WINDOW_VISITS: u32 = 4;

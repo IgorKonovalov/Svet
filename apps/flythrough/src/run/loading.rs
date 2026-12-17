@@ -176,8 +176,6 @@ pub(crate) struct Loading {
     screen: Option<LoadingScreen>,
     /// The bar's shown value.
     bar: EasedBar,
-    /// `--loading-fade`, in ms.
-    fade_ms: f64,
     /// When the last loading frame was drawn: the fade runs from there.
     ended: Option<Instant>,
     /// `Esc` (or `--quit-at-loading-frame`) came while the worker built: the run ends once it
@@ -352,7 +350,6 @@ impl Run {
             ),
             screen,
             bar: EasedBar::default(),
-            fade_ms: self.args.loading.fade_ms,
             ended: None,
             quitting: false,
             slice_ms: self.args.loading.slice_ms,
@@ -738,8 +735,11 @@ impl Run {
     }
 }
 
+/// The loading frame's fade over the first world frames, in ms.
+const LOADING_FADE_MS: f64 = 250.0;
+
 /// Over the first world frames after loading, the loading frame drawn over `surface` at an
-/// alpha falling from 1 to 0 over `--loading-fade`; dropped once it reaches 0.
+/// alpha falling from 1 to 0 over `LOADING_FADE_MS`; dropped once it reaches 0.
 pub(crate) fn fade_loading(slot: &mut Option<Loading>, gpu: &Gpu, surface: &wgpu::TextureView) {
     let Some(loading) = slot.as_mut() else {
         return;
@@ -748,11 +748,7 @@ pub(crate) fn fade_loading(slot: &mut Option<Loading>, gpu: &Gpu, surface: &wgpu
         return;
     };
     loading.last = None;
-    let alpha = if loading.fade_ms > 0.0 {
-        1.0 - (now() - ended).as_secs_f64() * 1e3 / loading.fade_ms
-    } else {
-        0.0
-    };
+    let alpha = 1.0 - (now() - ended).as_secs_f64() * 1e3 / LOADING_FADE_MS;
     if alpha <= 0.0 {
         *slot = None;
         return;

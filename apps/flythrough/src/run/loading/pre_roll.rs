@@ -83,26 +83,22 @@ impl Run {
         frame.light_mut().share_bake_world(self.world.clone());
         let thread = self.args.bake_thread();
         crate::setup::apply_to(frame, |s| s.bake_thread = thread);
-        frame.light_mut().set_bake_depth(self.args.bake.depth);
         frame
             .light_mut()
             .set_apply_cap(self.args.bake.apply_mib << 20);
         println!("{}", crate::hud::bake_apply_row(self.args.bake.apply_mib));
-        frame.light_mut().set_bake_slots(self.args.bake.slots);
         println!("{}", frame.threads());
         if frame.light().bake_queue().is_some() {
             let (order, withdraw) = (self.args.queue_order(), self.args.bake.queue_withdraw);
-            let (census, rule, audit) = (
+            let (census, rule) = (
                 self.args.bake.queue_census,
                 self.args.bake.queue_rule_reading,
-                self.args.bake.queue_rule_audit,
             );
             frame.light_mut().set_bake_queue(move |q| {
                 q.order = order;
                 q.withdraw = withdraw;
                 q.census_every_opening = census;
                 q.rule_reading = rule;
-                q.rule_audit = audit;
             });
             self.queue.listing_due = self.args.bake.queue_census;
         }

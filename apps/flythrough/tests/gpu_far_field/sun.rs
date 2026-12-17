@@ -846,14 +846,12 @@ fn the_store_read_is_bilinear_under_jitter() {
 /// visibility 1 with x in [-3000, 2000) and 0 with x in [2400, 3900) (the wall's shadow starts at
 /// 2268). At 28 degrees no tile is written and the bytes hold. At 10 degrees every stamped tile
 /// is written once, within `ceil(tiles / 128)` frames; then x in [-3000, -2000) reads 1 and [0,
-/// 3900) reads 0 (the shadow from -1671), and a clip pixel on the ground there reads key 0. With
-/// `look.far_sun_step` at `disc`, back at 30 degrees, the turn to 28 writes them too.
+/// 3900) reads 0 (the shadow from -1671), and a clip pixel on the ground there reads key 0.
 ///
 /// About 46 s on lavapipe: a soak test.
 #[test]
 #[ignore = "soak"]
 fn the_sun_term_updates_on_a_sun_step() {
-    use svet_render::settings::{FarSunStep, LookSettings};
     let world = wall_world_from([-24, -12, -6]);
     let place = Place {
         focus: VoxelCoord(EYE.map(|v| v as i32)),
@@ -929,23 +927,6 @@ fn the_sun_term_updates_on_a_sun_step() {
     assert!(
         clip.iter().all(|&v| v == 0.0),
         "a lit clip ground pixel at 10 degrees"
-    );
-    rig.frame.set_look(LookSettings {
-        far_sun_step: FarSunStep::Disc,
-        ..rig.frame.look()
-    });
-    turn_sun(&mut rig, sun_from_x(30.0));
-    let (back, _) = run_term_out(&mut rig, &camera);
-    turn_sun(&mut rig, sun_from_x(28.0));
-    let (disc, _) = run_term_out(&mut rig, &camera);
-    println!("disc: {back} tiles back at 30 degrees, {disc} on the turn to 28");
-    assert_eq!(
-        back, stamped,
-        "every stamped tile written back at 30 degrees"
-    );
-    assert_eq!(
-        disc, stamped,
-        "every stamped tile written on the turn to 28 at disc"
     );
 }
 

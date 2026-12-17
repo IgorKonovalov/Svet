@@ -55,23 +55,3 @@ fn far_words(m: &Modes) -> String {
     }
     out
 }
-
-/// The menu's `far sun step` entry (Plan 0033 brief 7b's temporary arm): the key's step or the
-/// sun's disc for the far sun term's staleness, stepped with no restart; the look row names it.
-pub(super) const FAR_SUN_STEP: super::Toggle = super::Toggle {
-    press: super::Press::Menu,
-    name: "far sun step",
-    group: crate::hud::menu::Group::Look,
-    needs: None,
-    number: None,
-    row: crate::hud::HudRow::Look,
-    get: |m| format!("far sun step {}", m.look.far_sun_step.name()),
-    flip: |m, now| {
-        use svet_render::settings::FarSunStep;
-        m.look.far_sun_step = match m.look.far_sun_step {
-            FarSunStep::Key => FarSunStep::Disc,
-            FarSunStep::Disc => FarSunStep::Key,
-        };
-        m.banner_at = now;
-    },
-};
