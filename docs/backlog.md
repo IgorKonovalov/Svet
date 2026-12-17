@@ -40,7 +40,8 @@ cells, `Server::tick` caps per-tick input bytes, WASI `Ready` leak is closed, an
 `NaN`/`usize::MAX` callback panic, FDN `flush(NaN)`, and the `[f32; 256]` turning LUT;
 `CharacterController` clamps `wish` and rises to `clear_z`, `SurfaceMover` fixes side-wall
 hijack/crease ping-pong, `svet-app` fixes focus/swapchain/key-up, and `editor`/`setup.rs` drop
-stale files, `"1e-3"` misparses and `process::exit(1)`. **Pick up:** Wave 0, beside Unit A.
+stale files, `"1e-3"` misparses and `process::exit(1)`. **Pick up:** immediately once in-progress
+Plans 0116, 0144 and 0145 close (Wave 1, beside Unit A).
 
 ### A second round of lean reviews, after the open lanes land (owner, 2026-12-05)
 
@@ -673,18 +674,20 @@ hold the readings). **Pick up:** that plan, next in the look queue after Plan 01
 
 ## Performance and the frame
 
-### Lossless GPU shader and post cuts, plus shader `NaN` guards (owner, 2026-12-17)
+### Lossless GPU shader, post and far-raster cuts, plus shader `NaN` guards (owner, 2026-12-17)
 
-Unit D of [the deep code audit](reviews/2026-12-17-deep-audit.md) (sections 1.1 and 2.1, zero
-image change, no knob): `temporal.wgsl` sky `!rec.found` early-out, lazy `store_key_visibility`
-and `column_estimate`, `Params` `StoreHead`, shared 2x2 store taps and lazy `near`/3x3 loads;
-`composite.wgsl` view-precomputed `open_cam`, `FLAG_ANY_MARKS` and `rgba16float` HDR target;
-`mirror.wgsl` multiply-high shard index once per brick; `fsr2` deletes dead `spd_tail`, hoists
-`lanczos2` `wx` (-50M `sin()`/frame) and `rcas` exposure, and adds the 5 exposure/FSR 2 `NaN`
-guards; `atrous` single `moments_pass_in` load + `var<workgroup>` tiling and `bloom_threshold`
-20x20 `var<workgroup>` tiling (no pre-threshold bilinear horizon bleed) + sampled
-`bloom_down`/`up`/`add`; `Store` 4 GiB cap, `[0,0]` resize clamp and `GpuWorld` ID on `Frame`.
-**Pick up:** on the Perf track right after Plans 0143 and 0144 (amended per Unit C).
+Unit D of [the deep code audit](reviews/2026-12-17-deep-audit.md) (sections 1.1, 1.2.1, 1.2.2 and
+2.1, zero image change, no knob): `far_raster` sign-major face order (`3 * dir + axis`), Early-Z
+(`no discard`) interior-ring pipeline sorted front-to-back and cached bind group/views;
+`temporal.wgsl` sky `!rec.found` early-out, lazy `store_key_visibility` and `column_estimate`,
+`Params` `StoreHead`, shared 2x2 store taps and lazy `near`/3x3 loads; `composite.wgsl`
+view-precomputed `open_cam`, `FLAG_ANY_MARKS` and `rgba16float` HDR target; `mirror.wgsl`
+multiply-high shard index once per brick; `fsr2` deletes dead `spd_tail`, hoists `lanczos2` `wx`
+(-50M `sin()`/frame) and `rcas` exposure, and adds the 5 exposure/FSR 2 `NaN` guards; `atrous`
+single `moments_pass_in` load + `var<workgroup>` tiling and `bloom_threshold` 20x20
+`var<workgroup>` tiling + sampled `bloom_down`/`up`/`add`; `Store` 4 GiB cap, `[0,0]` resize clamp
+and `GpuWorld` ID on `Frame`. **Pick up:** Wave 2, right after in-progress Plans 0116/0144/0145
+and amended Plan 0143, before Plan 0146 and later feature plans.
 
 ### Mirror sync, light-range allocator and frame CPU stutter (owner, 2026-12-17)
 
@@ -1048,7 +1051,8 @@ voxels, no knob): add `canyon.band` early-outs to `Ruins` `Bounded::chunk`, `Bou
 AABBs; pre-schedule `--woods sizes` clusters as parallel jobs and make `levels_tiled` single-pass
 over non-cubic bounds; pass `&[MaterialId; 512]` in `ChunkMips::pack` (dropping 73 `Box` allocs a
 chunk) and drop `castle_source`'s in-memory `.vox` round-trip; tile `svet-audio` `convolve` 8
-frames wide across L/R and slice-split `render_tap`. **Pick up:** first on the World lane.
+frames wide across L/R and slice-split `render_tap`. **Pick up:** Wave 2 (after in-progress Plans
+0116, 0144 and 0145 close), in parallel with GPU perf Units 0143/D/E, before later world plans.
 
 ### `WorldRuntime` coordinator in `svet-runtime` and `svet-inspect` decoupling (owner, 2026-12-17)
 
@@ -1283,7 +1287,8 @@ and lazy-init `FarField`/`FarSun`/`SkyState` pipelines; enable `wgpu::PipelineCa
 `DeviceType::Cpu` keyed by `info.driver_info`; extract `apps/flythrough/tests/support/` (`11,585`
 lines compiled 44 times = `509,740` LOC) into a `[dev-dependencies]` `.rlib`; fix per-binary
 `ENV_CAP` in `check-test-tiers.mjs`, lexer/base checks in `check-budgets.mjs`, and crate coverage
-in `check-determinism.mjs`/`check-surface.mjs`. **Pick up:** Wave 0, first before render lanes.
+in `check-determinism.mjs`/`check-surface.mjs`. **Pick up:** immediately once in-progress Plans
+0116, 0144 and 0145 close (Wave 1, beside Unit B, before Wave 2's render lanes).
 
 ### The quick tier never builds the logic component (orchestrator, 2026-12-16)
 
