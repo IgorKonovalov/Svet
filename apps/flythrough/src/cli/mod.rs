@@ -929,23 +929,6 @@ impl Args {
         // `--light-hooks` seeds the hooks the frame takes each frame (the menu's key jitter and
         // stair rules flip two of them).
         m.diag.hooks = self.light_hooks;
-        // `--far-read motion,FROM,held`: the far normal held at +z on both sides of the switch.
-        #[cfg(feature = "far-read")]
-        if self
-            .far_read
-            .is_some_and(crate::run::far_read::FarRead::holds_normal)
-        {
-            m.diag.hooks.far_normal_up = true;
-            m.diag.hooks.far_window_up = true;
-        }
-        // `--far-read motion,FROM,lit`: a clip hit's key visibility held at 1.
-        #[cfg(feature = "far-read")]
-        if self
-            .far_read
-            .is_some_and(crate::run::far_read::FarRead::holds_key)
-        {
-            m.diag.hooks.far_lit = true;
-        }
         m.far = self.far_draw.then(|| crate::run::far::far_row(self));
         m.profile = self.profile_row(&self.render_settings(), &[]);
         m.set_auto(self.light.adaptation, self.start_auto());

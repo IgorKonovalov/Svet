@@ -619,3 +619,134 @@ fn a_hit_behind_an_unmirrored_chunk_reads_as_haze() {
         );
     }
 }
+
+/// The lone clip chunk of [`lone_world`], level 1: voxels x 640..768, y 0..128, z 0..128.
+const LONE: [i32; 3] = [5, 0, 0];
+
+/// Air everywhere but [`LONE`], which holds 600 seeded boxes of rock and ore (a 64-bit LCG:
+/// each 4 to 14 voxels a side on even voxels, inside the chunk), level 1 generated two clip
+/// chunks around it: the chunk is `Cells` and every clip chunk beside it uniform air. Its
+/// mesh is thousands of quads, over the count the pass draws a chunk whole under.
+fn lone_world() -> World {
+    let mut x = 0x0144_u64;
+    let mut next = move |n: u32| {
+        x = x
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((x >> 33) as u32 % n) as i32
+    };
+    let mut source = PlaneBoxSource::new(svet_world::AIR);
+    for i in 0..600 {
+        let size = [0; 3].map(|_| 4 + 2 * next(6));
+        let lo: [i32; 3] =
+            std::array::from_fn(|a| 128 * LONE[a] + 2 * next(64 - size[a] as u32 / 2));
+        let hi = std::array::from_fn(|a| lo[a] + size[a]);
+        source = source.with_box(lo, hi, if i % 2 == 0 { GROUND } else { STONE });
+    }
+    let world = World::generate(ChunkExtent::new(NEAR.0, NEAR.1), &source, &cave_table());
+    world.generate_clip(
+        1,
+        ChunkExtent::new(LONE.map(|c| c - 2), LONE.map(|c| c + 3)),
+        MipRule::Half,
+        &source,
+        4,
+    );
+    world
+}
+
+/// A camera at `eye` looking at the middle of [`LONE`].
+fn lone_camera(eye: [f32; 3]) -> Camera {
+    let d = Vec3::from(LONE.map(|c| (128 * c + 64) as f32)) - Vec3::from(eye);
+    Camera {
+        position: eye.into(),
+        yaw: d.y.atan2(d.x),
+        pitch: (d.z / d.length()).asin(),
+        vfov: 70f32.to_radians(),
+    }
+}
+
+/// One frame from `camera` under the steps view: what the raster pass drew, with its
+/// fragments, and the hash of its plane and record targets' bytes.
+fn raster_of(rig: &FarRig, camera: &Camera) -> (svet_render::RasterDrawn, u64) {
+    rig.frame.render(&rig.gpu, camera, &LightSettings::at_eye());
+    let mut bytes = Vec::new();
+    for t in [
+        svet_render::debug::far_raster_plane(&rig.frame),
+        svet_render::debug::far_raster_record(&rig.frame),
+    ] {
+        let t = t.expect("the far field is drawn");
+        bytes.extend(svet_render::debug::read_texels4(&rig.device, &rig.queue, t));
+    }
+    (rig.frame.far_raster_reading(), fnv(&bytes))
+}
+
+/// The fragments the raster shades of [`lone_world`] from [`LONE_EYES`]' first eye, on
+/// lavapipe: the same under the facing draws and with every direction drawn.
+const LONE_FRAGMENTS: u64 = 3106;
+
+/// The eyes of [`the_raster_draws_the_directions_toward_the_eye`], each with the faces it is
+/// drawn (axis times 2, plus 1 facing +): off the chunk's box on all three axes (under x and
+/// y, over z) by more than a level-1 cell, and the same eye moved inside the box's span on y.
+const LONE_EYES: [([f32; 3], &[u32]); 2] = [
+    ([200.5, -80.5, 200.5], &[0, 2, 5]),
+    ([200.5, 64.5, 200.5], &[0, 2, 3, 5]),
+];
+
+/// Plan 0144 Phase 1: a seeded clip chunk alone among mirrored air. From an eye off its box
+/// on all three axes the pass draws exactly the mesh's quads of the three directions toward
+/// the eye, counted here from the quad words; with the eye inside the box's span on y, both
+/// y directions too. Under `set_far_raster_all_faces` it draws the whole mesh, and between
+/// the two the plane and record targets hash equal and the fragments shaded are equal, the
+/// first eye's [`LONE_FRAGMENTS`].
+#[test]
+fn the_raster_draws_the_directions_toward_the_eye() {
+    let world = lone_world();
+    let at = ClipCoord::new(1, LONE);
+    let place = Place {
+        focus: VoxelCoord(LONE_EYES[0].0.map(|v| v as i32)),
+        levels: 1,
+        clip_window: CLIP_WINDOW,
+        clip_records: 2048,
+        budget: 192 << 20,
+    };
+    let Some(mut rig) = rig_at(&world, true, &place, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9]) else {
+        return;
+    };
+    let mut look = rig.frame.look();
+    look.view = svet_render::settings::ViewMode::Steps;
+    rig.frame.set_look(look);
+
+    let words = svet_render::debug::far_clip_quad_words(&world, at).expect("resident");
+    let mut by_face = [0u64; 6];
+    for q in &words {
+        by_face[((q[0] >> 18) & 7) as usize] += 1;
+    }
+    println!("the mesh: {} quads, by face {by_face:?}", words.len());
+    assert!(by_face.iter().all(|&n| n > 0), "a face has no quad");
+    let stats = svet_render::debug::far_stats(&rig.gpu).expect("a far field");
+    assert_eq!(stats.cells[0], 1, "one Cells clip chunk");
+    assert_eq!(
+        stats.quads[0],
+        words.len() as u64,
+        "the pool holds the mesh"
+    );
+
+    for (i, (eye, faces)) in LONE_EYES.into_iter().enumerate() {
+        let camera = lone_camera(eye);
+        svet_render::debug::set_far_raster_all_faces(&mut rig.frame, false);
+        let (facing, facing_hash) = raster_of(&rig, &camera);
+        svet_render::debug::set_far_raster_all_faces(&mut rig.frame, true);
+        let (all, all_hash) = raster_of(&rig, &camera);
+        println!("eye {eye:?}: facing {facing:?}, all {all:?}, hash {facing_hash:#018x}");
+        let want: u64 = faces.iter().map(|&f| by_face[f as usize]).sum();
+        assert_eq!(facing.chunks, [1, 0, 0]);
+        assert_eq!(facing.quads, [want, 0, 0], "eye {eye:?}: faces {faces:?}");
+        assert_eq!(all.quads, [words.len() as u64, 0, 0], "the whole mesh");
+        assert_eq!(facing_hash, all_hash, "eye {eye:?}: the targets");
+        assert_eq!(facing.fragments, all.fragments, "eye {eye:?}");
+        assert!(facing.fragments > 500, "{} fragments", facing.fragments);
+        if i == 0 {
+            assert_eq!(facing.fragments, LONE_FRAGMENTS);
+        }
+    }
+}

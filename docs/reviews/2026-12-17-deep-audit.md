@@ -91,7 +91,7 @@ flowchart LR
    - **Mechanism:** `discard;` in `far_raster.wgsl:172, 181` disables hardware Early-Z depth writes (forcing Late-Z) on NVIDIA and RADV, while `visible()` iterates `pool.draws.values()` (`BTreeMap<u32, DrawChunk>` by modulo grid `slot`), drawing distant chunks before nearer terrain. Over 90 % of visible chunks lie wholly inside `[switch_t[k-1], end_t[k-1])` where neither boundary `discard` can ever fire. `FarField::encode` also calls `device.create_bind_group` and creates 3 `TextureView`s every frame (`:340-372`), bypassing `BindCache`.
    - **Lossless fix:** Split visible chunks into interior-ring chunks (sorted front-to-back by `near`, drawn first on a `RING_CLIP = false` pipeline without `discard` so hardware Early-Z/Hi-Z rejects occluded canopies) followed by ring-boundary chunks (`RING_CLIP = true`), and cache the bind group and views.
 
-2. **Face-ordering draw-call trap in [Plan 0144](../plans/0144-far-raster-facing-draws-and-indexed-quads.md).**
+2. **Face-ordering draw-call trap in [Plan 0144](../plans/done/0144-far-raster-facing-draws-and-indexed-quads.md).**
    - **Where:** `crates/svet-render/src/far_mesh.rs:103-106, 157`.
    - **Mechanism:** `far_mesh.rs` emits faces in axis-major order `2 * axis + dir`: `[-X(0), +X(1), -Y(2), +Y(3), -Z(4), +Z(5)]`. For a chunk in one camera octant (~90 % of chunks), the 3 facing directions are e.g. `{0, 2, 4}` or `{1, 3, 5}` — never contiguous, averaging **2.5 draws/chunk** (3 draws in 4 octants, 2 in 4).
    - **Lossless fix:** Order faces sign-major `[-X, -Y, -Z, +X, +Y, +Z]` (`3 * dir + axis`), merging 2 octants into **1 draw** and the other 6 into 2 (**1.75 draws/chunk**, -30 % CPU draw calls).

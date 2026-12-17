@@ -760,7 +760,15 @@ gives for the forest. The frame holds 29 to 32 ms against a 16.7 ms pace. Plan 0
 raster as a ratio to main and cuts none of it. **What it takes:** the entry above's lever
 (fewer quads past level 1) read on this pose first: quads drawn a level, and the raster's time
 against the count. Plan 0142's porous copies raise `far raster` 2.13 to 2.28 times at the forest's vista (both
-adapters) and leave run1's level (its log, Phase 5). **Pick up:** with the plan that takes "A
+adapters) and leave run1's level (its log, Phase 5). Plan 0144's facing direction runs
+(`WHOLE_UNDER` 4096) and four indexed vertices a quad over a shared `u32` index buffer bring RTX
+3080 Laptop (ROG GA503QS, Ryzen 9 5900HS, `c0d67757`, loaded: indicative) `gpu:far raster` at
+1920 x 1080 to 1.958 ms at Floor forest (`gpu:hit` 0.797, GPU sum 6.71; 3 834 389, 805 154 and
+856 262 quads drawn at levels 1 to 3; High forest 2.007, `hit` 2.282, GPU sum 13.56), 1.175 ms at
+Floor hills (`hit` 1.447, GPU sum 6.77; 1 578 057, 820 355 and 865 202 quads) and 1.054 ms at
+Floor ruins (`hit` 1.662, GPU sum 7.31; 1 149 871, 1 080 789 and 1 230 918 quads); the four
+RENOIR Portable and Floor forest and ruins cells are queued in the night batch
+(`docs/plans/logs/0144.md`, Phase 3). **Pick up:** with the plan that takes "A
 range past 1 km", or the next budget pass on the far raster.
 
 ### The far field's column tiles are its sync's largest cost while filling (Plan 0139 Phase 6, 2026-12-13)
