@@ -1,8 +1,10 @@
-// The far field's raster pass (ADR-0095), after the prelude (frame/compose.rs, ABSENT): the clip levels' exposed faces as quads, drawn into
-// a depth target, the face's plane and the hit record the hit pass adopts where its near march
-// ends without a hit (far_field.wgsl's `far_raster_hit`). Indexed draws, each a run of a clip
-// chunk's quads, its index the instance; four vertices a quad, read from the quad pool by the
-// vertex index (the draw's base vertex four times the run's first quad).
+// The far field's raster pass (ADR-0095), after the prelude (frame/compose.rs, ABSENT): the clip
+// levels' exposed faces as quads, drawn into a depth target, the face's plane and the hit record
+// the hit pass adopts where its near march ends without a hit (far_field.wgsl's `far_raster_hit`).
+// Indexed draws over a shared `0 1 2 0 2 3` index buffer, each a joined run of a clip chunk's
+// directions that can face the eye (or the whole chunk under `frame/far_field.rs`'s `WHOLE_UNDER`),
+// its slot the instance; four vertices a quad, read from the quad pool by `vi / 4` under a base
+// vertex of four times the run's first quad.
 //
 // Bindings, group 0:
 //   0  uniform  raster   the projection of view 0 under the frame's jitter, the camera, the
