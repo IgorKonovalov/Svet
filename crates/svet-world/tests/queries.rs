@@ -577,3 +577,159 @@ fn a_uniform_brick_reads_without_a_voxel_read() {
     assert_eq!(g, [0, 0, 0]);
     assert_eq!(stats.voxel_arrays_read, 0);
 }
+
+/// Plan 0148 Phase 1: `solid_gradient` checks unclamped `i64` bounds, region ops reject
+/// out-of-range `CellCoord`s before `c * 8` arithmetic, and `find_unsupported` skips
+/// out-of-range cells without overflowing.
+#[test]
+fn solid_gradient_and_region_ops_reject_out_of_range_bounds() {
+    let (mut writer, _res) = solid3_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    assert_eq!(
+        world.solid_gradient(VoxelCoord([i32::MAX, 0, 0]), 1023),
+        Err(EditError::OutOfRange {
+            what: Field::QueryAxis
+        })
+    );
+    assert_eq!(
+        world.solid_gradient(VoxelCoord([i32::MIN, 0, 0]), 1023),
+        Err(EditError::OutOfRange {
+            what: Field::QueryAxis
+        })
+    );
+    assert_eq!(
+        world.solid_gradient(VoxelCoord([i32::MAX, 0, 0]), u32::MAX),
+        Err(EditError::OutOfRange {
+            what: Field::QueryAxis
+        })
+    );
+
+    let default_cap = (WorldLimits::DEFAULT.coord_max / (FIXED_ONE * i64::from(BRICK_EDGE))) as i32;
+    let bad_cells = [
+        CellCoord([default_cap + 1, 0, 0]),
+        CellCoord([0, -(default_cap + 1), 0]),
+        CellCoord([i32::MAX / 8 + 1, 0, 0]),
+        CellCoord([i32::MIN, 0, 0]),
+    ];
+    let prefabs = PrefabRegistry::new();
+    for c in bad_cells {
+        assert_eq!(
+            Op::Drop {
+                cells: vec![c],
+                max_drop: 8,
+                yield_below: 0,
+            }
+            .apply(&mut writer, &prefabs),
+            Err(EditError::OutOfRange { what: Field::Coord }),
+            "Drop {c:?}"
+        );
+        assert_eq!(
+            Op::Remove {
+                cells: vec![c],
+                rubble: 3,
+                fraction: (1, 2),
+                max_depth: 8,
+            }
+            .apply(&mut writer, &prefabs),
+            Err(EditError::OutOfRange { what: Field::Coord }),
+            "Remove {c:?}"
+        );
+        assert_eq!(
+            Op::Pile {
+                cells: vec![c],
+                rubble: 3,
+                count: 8,
+                max_depth: 8,
+            }
+            .apply(&mut writer, &prefabs),
+            Err(EditError::OutOfRange { what: Field::Coord }),
+            "Pile {c:?}"
+        );
+    }
+
+    // Even with an expanded `coord_max`, `i32::MAX / 8` is still bounded before `c * 8`.
+    let mut wide_writer = carved_writer_with(WorldLimits {
+        coord_max: i64::MAX,
+        ..WorldLimits::DEFAULT
+    });
+    assert_eq!(
+        Op::Drop {
+            cells: vec![CellCoord([i32::MAX / 8 + 1, 0, 0])],
+            max_drop: 8,
+            yield_below: 0,
+        }
+        .apply(&mut wide_writer, &prefabs),
+        Err(EditError::OutOfRange { what: Field::Coord })
+    );
+
+    // `find_unsupported` returns `Vec<Region>` and avoids `i32` overflow on extreme
+    // `CellCoord`s and extreme `ChunkExtent` boundary-anchor calculations (`support.rs:208`).
+    let grid = CoarseGrid::build(&world);
+    let params = SupportSettings {
+        solid_min: 0,
+        max_region: 16,
+        ..SupportSettings::DEFAULT
+    };
+    let (regions, _) =
+        find_unsupported_with_stats(&world, &grid, &params, &Anchors::default(), &bad_cells);
+    assert!(regions.is_empty());
+    let huge_extent = World::generate(
+        ChunkExtent::new([i32::MAX / 4, 0, 0], [i32::MAX / 4 + 1, 1, 1]),
+        &UniformSource(AIR),
+        &test_table(),
+    );
+    let empty_grid = CoarseGrid::new();
+    assert!(
+        find_unsupported(
+            &huge_extent,
+            &empty_grid,
+            &SupportSettings::DEFAULT,
+            &Anchors::default(),
+            &bad_cells,
+        )
+        .is_empty()
+    );
+}
+
+/// Plan 0148 Phase 1: out-of-range local coordinates panic via `assert!` instead of
+/// negative-modulo aliasing in `ClipChunk::cell`, `ChunkMips::cell`, `brick_slot_of_local`,
+/// `brick_slot` and `index_in_brick`.
+#[test]
+fn out_of_range_local_coords_panic_instead_of_aliasing() {
+    use std::panic::catch_unwind;
+    use svet_world::layout::{Chunk, brick_slot, brick_slot_of_local, index_in_brick};
+    use svet_world::lod::{ChunkMips, ClipChunk};
+
+    let clip_cells = ClipChunk::Cells(Box::new(Chunk::uniform(3)));
+    let clip_uniform = ClipChunk::Uniform(3);
+    for bad in [[-1, 1, 0], [0, -1, 0], [64, 0, 0], [0, 0, 64]] {
+        assert!(catch_unwind(|| clip_cells.cell(bad)).is_err(), "{bad:?}");
+        assert!(catch_unwind(|| clip_uniform.cell(bad)).is_err(), "{bad:?}");
+        assert!(
+            catch_unwind(|| brick_slot_of_local(bad)).is_err(),
+            "{bad:?}"
+        );
+    }
+
+    let mips = ChunkMips::build(&Chunk::uniform(3));
+    for (level, bad) in [
+        (0, [0, 0, 0]),
+        (4, [0, 0, 0]),
+        (1, [-1, 1, 0]),
+        (1, [32, 0, 0]),
+        (2, [-1, 1, 0]),
+        (2, [16, 0, 0]),
+        (3, [-1, 1, 0]),
+        (3, [8, 0, 0]),
+    ] {
+        assert!(
+            catch_unwind(|| mips.cell(level, bad)).is_err(),
+            "level={level} bad={bad:?}"
+        );
+    }
+
+    for bad in [[-1, 1, 0], [0, -1, 0], [8, 0, 0], [0, 0, 8]] {
+        assert!(catch_unwind(|| brick_slot(bad)).is_err(), "{bad:?}");
+        assert!(catch_unwind(|| index_in_brick(bad)).is_err(), "{bad:?}");
+    }
+}

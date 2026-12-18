@@ -126,10 +126,8 @@ impl World {
     ) -> Result<([i64; 3], QueryStats), EditError> {
         let c = v.into().0.map(i64::from);
         let h = i64::from(half);
-        let clamp = |x: i64| x.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-        self.limits()
-            .check_query(c.map(|x| clamp(x - h)), c.map(|x| clamp(x + h)))?;
         let (lo, hi) = (c.map(|x| x - h), c.map(|x| x + h));
+        self.limits().check_query_i64(lo, hi)?;
         let mut g = [0i64; 3];
         let mut stats = QueryStats::default();
         let ce = i64::from(CHUNK_EDGE);

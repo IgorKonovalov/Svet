@@ -1,6 +1,6 @@
 # 0148: Headless, Wasm, audio, sim and shell fixes
 
-> **Status:** approved, 2026-12-17
+> **Status:** in-progress, 2026-12-18
 > **Created:** 2026-12-17
 > **Milestone:** M1 to M8 core correctness and safety in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0006, ADR-0010, ADR-0028, ADR-0062, ADR-0073, ADR-0115
@@ -116,13 +116,15 @@ struct Climb {
 
 | phase | owner | state |
 |---|---|---|
-| 1: `svet-world` pending stamps in far and LOD streaming, `CellCoord` bounds and race test | dev | not started |
+| 1: `svet-world` pending stamps in far and LOD streaming, `CellCoord` bounds and race test | dev | done (see Notes on `find_unsupported` return type) |
 | 2: Wasm fuel pre-charge, `Server` input caps, WASI timer cleanup and `.vox` / asset bounds | dev | not started |
 | 3: `svet-audio` `Hrtf::nearest` panic fix, FDN `NaN` guard and turning crossfade LUT | dev | not started |
 | 4: `svet-sim` and `svet-entity` bounds, parapet climb, crease stability and spider `Boxes` reuse | dev | not started |
 | 5: `svet-app` window, focus and input fixes, `svet-editor` parsing and `setup.rs` error return | dev | not started |
 
 ### Notes
+
+- Phase 1: `find_unsupported` returns `Vec<Region>` (not `Result<_, EditError>`) and `tests/collapse.rs::a_changed_cell_on_the_edge_of_the_range_has_no_neighbor_past_it` requires edge `i32` cells to run without error; `support.rs` avoids `i32` overflow via `i64` boundary-anchor bounds and saturating `measure` math while `Op::Drop`/`Op::Remove`/`Op::Pile` reject out-of-range `CellCoord`s with `Err(EditError::OutOfRange { what: Field::Coord })`.
 
 ### Close triggers
 

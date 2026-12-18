@@ -801,3 +801,108 @@ fn a_uniform_prefab_is_written_air_one_word_a_brick() {
         assert_eq!(Prefab::uniform(size, m).id(), fnv(&bytes), "{size:?} {m}");
     }
 }
+
+/// Plan 0148 Phase 1: a pending stamp across an unloaded chunk appears in `Tier::LodOnly` mips
+/// without consuming the pending placement, and on promotion to `Tier::Full` calls
+/// `note_edits(&placed)` so the edit overlay patches covering `ClipChunk`s.
+#[test]
+fn pending_stamp_appears_in_lod_mips_and_patches_clip_overlay_on_full_promotion() {
+    use svet_world::lod::{ClipCoord, ClipResidency, MipRule};
+    use svet_world::persist::PersistConfig;
+    use svet_world::stream::{Residency, Tier};
+
+    for keep_cap in [svet_world::stream::DEFAULT_KEEP_CAP_BYTES, 0] {
+        let (mut writer, mut res) = World::new(&test_table()).into_writer();
+        let world = Arc::clone(writer.world());
+        let cfg = StreamConfig {
+            residency: Residency {
+                r_full: 0,
+                r_lod: 2,
+                hysteresis: 0,
+                clip: Some(ClipResidency {
+                    levels: 1,
+                    r_clip: 3,
+                    hysteresis: 0,
+                    rule: MipRule::AnySolid,
+                }),
+            },
+            workers: 2,
+            persist: PersistConfig::default(),
+        };
+        let mut s = Streamer::new(Arc::new(UniformSource(3)), cfg);
+        s.set_keep_cap_bytes(keep_cap);
+
+        // Stamp a 16³ solid block of material 5 into unloaded chunk `[2, 0, 0]`.
+        let block = Prefab::uniform([16, 16, 16], 5);
+        let r = writer.stamp(&block, [128, 0, 0], Rot::IDENTITY).unwrap();
+        assert!(r.touched.is_empty());
+        assert_eq!(world.store().pending_placements(), 1);
+        assert_eq!(world.store().placement_writes(), 0);
+
+        // Focus at `[0, 0, 0]`: `[2, 0, 0]` loads at `Tier::LodOnly` (d2 = 4 <= r_lod^2).
+        let target = ChunkCoord([2, 0, 0]);
+        let clip_at = ClipCoord::of_chunk(1, target);
+        s.update(&[VoxelCoord([0, 0, 0])]);
+        s.wait_idle(&mut res);
+
+        assert_eq!(s.tier(target), Some(Tier::LodOnly));
+        let lod = world.lod(target).expect("target loaded as LodOnly");
+        assert_eq!(
+            lod.cell(1, [0, 0, 0]),
+            5,
+            "keep_cap={keep_cap}: stamped lod"
+        );
+        assert_eq!(
+            lod.cell(1, [7, 7, 7]),
+            5,
+            "keep_cap={keep_cap}: stamped lod"
+        );
+        assert_eq!(
+            lod.cell(1, [8, 0, 0]),
+            3,
+            "keep_cap={keep_cap}: rock outside"
+        );
+        assert_eq!(
+            world.store().pending_placements(),
+            1,
+            "keep_cap={keep_cap}: pending stamp not consumed by LodOnly load"
+        );
+        assert_eq!(world.store().placement_writes(), 0);
+
+        // Promote `[2, 0, 0]` to `Tier::Full`: pending stamp lands, marks edited, and
+        // `note_edits(&placed)` patches the covering clip chunk through the overlay.
+        s.update(&[VoxelCoord([128, 0, 0])]);
+        let ev = s.wait_idle(&mut res);
+
+        assert_eq!(s.tier(target), Some(Tier::Full));
+        assert_eq!(world.store().pending_placements(), 0);
+        assert_eq!(world.store().placement_writes(), 1);
+        assert_eq!(world.material_at([128, 0, 0]), Some(5));
+        assert_eq!(world.material_at([143, 15, 15]), Some(5));
+        assert_eq!(world.material_at([144, 0, 0]), Some(3));
+        assert!(
+            ev.clip_patched.contains(&clip_at) || s.stats().overlay_entries >= 1,
+            "keep_cap={keep_cap}: overlay should patch covering clip chunk"
+        );
+        let clip = world.clip(clip_at).expect("clip chunk resident");
+        assert_eq!(
+            clip.cell([0, 0, 0]),
+            5,
+            "keep_cap={keep_cap}: clip chunk reflects pending stamp"
+        );
+        assert_eq!(clip.cell([7, 7, 7]), 5);
+        assert_eq!(clip.cell([8, 0, 0]), 3);
+
+        // Fly past `r_full` so `[2, 0, 0]` demotes and its clip chunk reloads with overlay.
+        s.update(&[VoxelCoord([1024, 0, 0])]);
+        s.wait_idle(&mut res);
+        s.update(&[VoxelCoord([0, 0, 0])]);
+        s.wait_idle(&mut res);
+        let clip_after = world.clip(clip_at).expect("clip chunk resident again");
+        assert_eq!(
+            clip_after.cell([0, 0, 0]),
+            5,
+            "keep_cap={keep_cap}: overlay survives eviction and reload"
+        );
+    }
+}
