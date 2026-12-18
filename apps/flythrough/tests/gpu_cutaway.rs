@@ -2,7 +2,7 @@
 //! the world sees through the rock to the far wall of the first cavern, and rock with no
 //! cavern behind it is a miss.
 
-mod support;
+use flythrough::test_support as support;
 
 use support::*;
 use svet_render::{

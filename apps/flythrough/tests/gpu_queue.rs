@@ -10,7 +10,7 @@
 //! arrivals, a turn's re-sort, and what is withdrawn and what is not. The score's blend of
 //! distance and view on a plain row is `svet-render`'s `gpu_queue`.
 
-mod support;
+use flythrough::test_support as support;
 
 use support::SyncNow;
 use support::queue::*;
@@ -183,9 +183,15 @@ fn row_without(rocks: &[i64], absent: &[i32]) -> svet_world::WorldWriter {
     writer
 }
 
-impl Q {
+trait RowExt {
     /// Chunk `x` of the row arrives as the streamer brings one: a rock block 16 voxels from its
     /// borders, inserted into the world and mirrored, with no edit box (no `invalidate`).
+    fn arrive(&mut self, x: i32);
+    /// Steps until `c` holds a coarse block and no job: its refinement pending.
+    fn step_until_coarse(&mut self, c: ChunkCoord);
+}
+
+impl RowExt for Q {
     fn arrive(&mut self, x: i32) {
         let source = row(&[i64::from(x)]);
         let c = ChunkCoord([x, 0, 0]);
@@ -201,7 +207,6 @@ impl Q {
             .expect("the mirror fits");
     }
 
-    /// Steps until `c` holds a coarse block and no job: its refinement pending.
     fn step_until_coarse(&mut self, c: ChunkCoord) {
         let mut steps = 0;
         while !(self.frame.light().store().is_coarse(c) && !self.q().jobs().contains(&c)) {

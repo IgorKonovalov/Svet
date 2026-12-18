@@ -97,7 +97,7 @@ pub fn streamed_with(
     };
     println!("reading: {} on {adapter}, r_full {r}", s.label);
     let eye = s.eye;
-    let (_, mut res) = World::new(&flythrough::outdoor_materials()).into_writer();
+    let (_, mut res) = World::new(&crate::outdoor_materials()).into_writer();
     let world = std::sync::Arc::clone(res.world());
     let mut streamer = Streamer::new(
         std::sync::Arc::new(DynSource(s.source.clone())),
@@ -112,7 +112,7 @@ pub fn streamed_with(
         &queue,
         GpuWorldConfig {
             budget_bytes: budget,
-            record_chunks: s.hold.map(|_| flythrough::stream_record_chunks(residency)),
+            record_chunks: s.hold.map(|_| crate::stream_record_chunks(residency)),
             ..GpuWorldConfig::new(MirrorWindow::Follow { side })
         },
     );
@@ -245,7 +245,7 @@ fn streamed_frame(
         exposure: Exposure::Manual(1.0),
         sky_rays: s.rays,
         column_wait: s.hold.is_some_and(|h| h.wait),
-        ..flythrough::default_lighting()
+        ..crate::default_lighting()
     });
     frame.set_sky(Some(s.sky));
     if !s.styles.is_empty() {
@@ -363,7 +363,7 @@ fn held_report(
 }
 
 /// [`Hold`]'s report of the hit chunks with no block at the last frame: the fly-through's
-/// `--dump-black` lines ([`flythrough::black_dump_lines`], frame 0 on them), then per chunk the
+/// `--dump-black` lines ([`crate::black_dump_lines`], frame 0 on them), then per chunk the
 /// lighting pixels that hit it, its queue tracks, its streamer tier, whether the mirror holds it
 /// full, and the chunks that hold its columns from final.
 fn held_hits(
@@ -422,7 +422,7 @@ fn held_hits(
     }
     // The fly-through's `--dump-black` lines on the same read-back.
     let black = frame.light().read_store_stats().still_black;
-    for l in flythrough::black_dump_lines(gpu, frame, &hits, view, 0, black) {
+    for l in crate::black_dump_lines(gpu, frame, &hits, view, 0, black) {
         println!("reading: {l}");
     }
     let q = frame.light().bake_queue().expect("the queue runs");

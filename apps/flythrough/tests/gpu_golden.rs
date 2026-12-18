@@ -1,6 +1,6 @@
 //! Golden images of the cave on the software adapter (lavapipe). `SVET_BLESS=1` rewrites them.
 
-mod support;
+use flythrough::test_support as support;
 
 use flythrough::cave::ROCK;
 use flythrough::cave_materials;

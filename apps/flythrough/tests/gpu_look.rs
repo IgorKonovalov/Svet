@@ -2,7 +2,7 @@
 //! silhouette error of a rock ball, the far normal, every mode, and the look's flag bits leaving
 //! the goldens alone. `SVET_BLESS=1` rewrites the look goldens.
 
-mod support;
+use flythrough::test_support as support;
 
 use support::look::*;
 use support::*;

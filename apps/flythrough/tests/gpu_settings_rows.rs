@@ -5,7 +5,7 @@
 //! row flipped from the defaults to its test value (`RenderSettings::with_test_value`) and
 //! rendered from a reset.
 
-mod support;
+use flythrough::test_support as support;
 
 use flythrough::inert::INERT_WHEN;
 use svet_render::{Camera, Frame, GpuWorld, Light, LightSettings, RenderSettings, wgpu};

@@ -6,7 +6,7 @@
     reason = "the runs are bounded by wall-clock time"
 )]
 
-mod support;
+use flythrough::test_support as support;
 
 use std::io::Read;
 use std::process::{Command, Stdio};

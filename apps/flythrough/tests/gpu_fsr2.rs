@@ -1,7 +1,7 @@
 //! FSR 2.2.1 ported to WGSL (ADR-0034), on the software adapter (lavapipe), through the rigs
 //! of the upscaler tests (`support::rigs`).
 
-mod support;
+use flythrough::test_support as support;
 
 use support::lights as lbox;
 use support::rigs::*;

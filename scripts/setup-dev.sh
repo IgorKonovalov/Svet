@@ -98,7 +98,7 @@ fi
 
 if [ "$platform" = linux ]; then
   echo "setup-dev: not installed here, from the system's own packages (docs/development.md,"
-  echo "  Building): pkg-config libxkbcommon-dev libwayland-dev mesa-vulkan-drivers"
+  echo "  Building): clang mold pkg-config libxkbcommon-dev libwayland-dev mesa-vulkan-drivers"
   echo "  libasound2-dev libudev-dev on Debian or Ubuntu"
 else
   echo "setup-dev: Windows needs nothing beyond the MSVC build tools rustup asks for"

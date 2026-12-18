@@ -12,8 +12,7 @@
     reason = "the readings time their bakes on the wall clock"
 )]
 
-#[path = "../tests/support/mod.rs"]
-mod support;
+use flythrough::test_support as support;
 
 use std::collections::BTreeMap;
 use svet_render::test_support::FrameSetters;

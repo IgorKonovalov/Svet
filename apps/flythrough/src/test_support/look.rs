@@ -44,7 +44,7 @@ pub fn guardrails_of(mode: NormalMode) -> Option<Guardrails> {
     let normal_error = cavity_normal_error(&normals, &cam);
     let axis = axis_fraction(&normals);
 
-    let pillar = pillar_world_with(flythrough::cave_materials());
+    let pillar = pillar_world_with(crate::cave_materials());
     let mut rig = LookRig::on(rig.device, rig.queue, &pillar, None);
     let cam = pillar_camera();
     let mask = rig.render(&cam, &LightSettings::at_eye(), look(ViewMode::HitMask));

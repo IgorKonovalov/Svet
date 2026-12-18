@@ -5,7 +5,7 @@
 //! `SVET_TEST_ADAPTER=rtx cargo nextest run -p flythrough --test gpu_beacon --run-ignored only
 //! -E 'test(=reading::<name>)' --no-capture` (unset, lavapipe).
 
-mod support;
+use flythrough::test_support as support;
 
 mod reading {
     use super::support::*;

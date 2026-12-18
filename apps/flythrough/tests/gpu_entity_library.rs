@@ -3,7 +3,7 @@
 //! across), its table the showcase's plus the walker's rows, under a 192 x 108 frame with no
 //! jitter, in the albedo view.
 
-mod support;
+use flythrough::test_support as support;
 
 use std::path::Path;
 use svet_render::test_support::FrameSetters;

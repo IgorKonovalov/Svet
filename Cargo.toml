@@ -6,8 +6,9 @@ members = [
     "apps/*",
     "apps/flythrough/logic",
 ]
-# The everyday loop: everything but the WebAssembly host (`wasmtime` is a heavy build) and its
-# guests, which `scripts/build-guests.sh` builds for `wasm32-wasip2` (ADR-0010).
+# The everyday loop: everything but the WebAssembly host (`wasmtime` is a heavy build), its
+# guests (`scripts/build-guests.sh` builds them for `wasm32-wasip2`, ADR-0010), and the egui
+# editor (`apps/editor`, selected via `-p svet-editor` or `--workspace`).
 default-members = [
     "crates/svet-app",
     "crates/svet-assets",
@@ -25,7 +26,6 @@ default-members = [
     "apps/ruins",
     "apps/terrain",
     "apps/tester",
-    "apps/editor",
 ]
 
 [workspace.package]

@@ -6,7 +6,7 @@
 //! The overlay is drawn onto a copy of the march target, the way the fly-through draws it
 //! onto the surface after the blit. Integer scale and no filtering make every pixel exact.
 
-mod support;
+use flythrough::test_support as support;
 
 use flythrough::hud::{CEILING_MS, HudStats, RING};
 use support::*;

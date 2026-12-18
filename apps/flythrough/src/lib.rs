@@ -46,8 +46,8 @@ pub mod shaders;
 pub mod showcase;
 mod streaming;
 pub mod structures;
-#[cfg(test)]
-mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 pub mod thin_rig;
 pub mod toggles;
 pub mod trees;

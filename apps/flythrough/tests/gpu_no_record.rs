@@ -9,7 +9,7 @@
 //! shows there is the visibility pair's mean (its r), read with a sun up so the light pass writes
 //! the pair it shades with.
 
-mod support;
+use flythrough::test_support as support;
 
 use flythrough::cave::ROCK;
 use support::queue::*;

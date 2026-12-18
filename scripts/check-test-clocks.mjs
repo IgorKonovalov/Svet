@@ -195,12 +195,19 @@ function declared(file, src, files, onlyCfgTest) {
   const re =
     /((?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?\bmod\s+([a-z_][a-z0-9_]*)\s*;/g;
   for (const m of src.matchAll(re)) {
-    if (onlyCfgTest && !/#\[cfg\(test\)\]/.test(m[1])) continue;
+    if (onlyCfgTest && !/#\[cfg\((?:test|feature\s*=\s*"test-support"|any\(test,\s*feature\s*=\s*"test-support"\))\)\]/.test(m[1])) continue;
     const path = /#\[path\s*=\s*"([^"]+)"\]/.exec(m[1])?.[1];
     const f = path
       ? [posix.normalize(`${dir}/${path}`)].find((p) => files.has(p))
       : [`${childDir}/${m[2]}.rs`, `${childDir}/${m[2]}/mod.rs`].find((p) => files.has(p));
     if (f) out.push(f);
+  }
+  if (!onlyCfgTest && /\btest_support\b/.test(src)) {
+    const pkg = /^(crates|apps)\/[^/]+/.exec(file)?.[0];
+    if (pkg) {
+      const f = [`${pkg}/src/test_support/mod.rs`, `${pkg}/src/test_support.rs`].find((p) => files.has(p));
+      if (f && f !== file) out.push(f);
+    }
   }
   return out;
 }

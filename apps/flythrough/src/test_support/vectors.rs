@@ -3,8 +3,8 @@
 //! `#[path]`, apart from the GPU fixtures of `mod.rs`.
 #![allow(dead_code, reason = "shared across test binaries; each uses a subset")]
 
-use flythrough::cave::SHELL;
-use flythrough::logic::DigInput;
+use crate::cave::SHELL;
+use crate::logic::DigInput;
 use svet_world::hash::Fnv1a;
 use svet_world::*;
 

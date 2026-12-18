@@ -45,7 +45,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            pkg-config libxkbcommon-dev libwayland-dev mesa-vulkan-drivers libasound2-dev libudev-dev
+            clang mold pkg-config libxkbcommon-dev libwayland-dev mesa-vulkan-drivers libasound2-dev libudev-dev
       # Lavapipe from the pinned Mesa release; the runner's own Mesa 26.0.8 crashes the light
       # pass. The action names the pin and why.
       - name: Build or restore the pinned lavapipe

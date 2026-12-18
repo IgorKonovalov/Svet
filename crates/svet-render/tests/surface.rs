@@ -306,15 +306,26 @@ fn the_pair_scan_names_a_seeded_method() {
     assert_eq!(missing, ["Presenter"]);
 }
 
-/// From `text` (a Rust source), the lines outside `#[cfg(test)]` items, with the names of the
-/// file modules a `#[cfg(test)] mod name;` declares. An item is skipped from its attribute to
+/// Whether `line` is a test-only `cfg` attribute (`#[cfg(test)]` or one gating the
+/// `test-support` feature).
+fn is_test_cfg(line: &str) -> bool {
+    matches!(
+        line.trim(),
+        "#[cfg(test)]"
+            | "#[cfg(feature = \"test-support\")]"
+            | "#[cfg(any(test, feature = \"test-support\"))]"
+    )
+}
+
+/// From `text` (a Rust source), the lines outside test-only `#[cfg(...)]` items, with the names
+/// of the file modules a test-only `mod name;` declares. An item is skipped from its attribute to
 /// its closing brace (braces in strings, chars and comments not counted) or its `;`.
 fn non_test_lines(text: &str) -> (Vec<(usize, &str)>, Vec<String>) {
     let lines: Vec<&str> = text.lines().collect();
     let (mut kept, mut test_mods) = (Vec::new(), Vec::new());
     let mut i = 0;
     while i < lines.len() {
-        if lines[i].trim() != "#[cfg(test)]" {
+        if !is_test_cfg(lines[i]) {
             kept.push((i + 1, lines[i]));
             i += 1;
             continue;
@@ -328,6 +339,7 @@ fn non_test_lines(text: &str) -> (Vec<(usize, &str)>, Vec<String>) {
             if !opened
                 && let Some(name) = decl
                     .strip_prefix("mod ")
+                    .or_else(|| decl.strip_prefix("pub mod "))
                     .or_else(|| decl.strip_prefix("pub(crate) mod "))
                     .and_then(|r| r.strip_suffix(';'))
             {
@@ -433,8 +445,10 @@ fn the_apps_reach_no_internals_outside_their_tests() {
             }
         }
         // A test module file `name.rs` sits beside its parent `parent.rs` in `parent/`, or
-        // beside `mod.rs`, `lib.rs` or `main.rs` in the same directory.
+        // beside `mod.rs`, `lib.rs` or `main.rs` in the same directory; a directory module
+        // `name/` covers every file beneath it.
         let mut test_files = std::collections::BTreeSet::new();
+        let mut test_dirs = Vec::new();
         for (path, text) in &texts {
             let dir = match path.file_stem().and_then(|s| s.to_str()) {
                 Some("mod" | "lib" | "main") => path.parent().expect("a parent").to_path_buf(),
@@ -442,11 +456,11 @@ fn the_apps_reach_no_internals_outside_their_tests() {
             };
             for name in non_test_lines(text).1 {
                 test_files.insert(dir.join(format!("{name}.rs")));
-                test_files.insert(dir.join(&name).join("mod.rs"));
+                test_dirs.push(dir.join(&name));
             }
         }
         for (path, text) in &texts {
-            if test_files.contains(path) {
+            if test_files.contains(path) || test_dirs.iter().any(|d| path.starts_with(d)) {
                 continue;
             }
             files += 1;

@@ -28,7 +28,7 @@ pub struct Rig {
 pub fn mirrored(world: svet_world::World, eye: svet_world::VoxelCoord) -> Option<Rig> {
     use super::SyncNow;
     use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow};
-    let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
+    let pool = crate::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
     let (device, queue, adapter) = super::reading_device(pool)?;
     let (writer, _) = world.into_writer();
     let world = std::sync::Arc::clone(writer.world());
@@ -58,7 +58,7 @@ pub fn mirrored(world: svet_world::World, eye: svet_world::VoxelCoord) -> Option
 /// chunk and on to 10 along +x and 4 down, the eye and its view out of the tunnel and into
 /// it.
 pub fn tunnel_rig() -> Option<(Rig, [(&'static str, svet_render::Camera); 2])> {
-    use flythrough::outdoor::{OutdoorSource, Spawn};
+    use crate::outdoor::{OutdoorSource, Spawn};
     use svet_world::{ChunkExtent, World};
     let source = OutdoorSource::new(1);
     let (eye, facing) = source.spawn(Spawn::Inside);
@@ -67,19 +67,19 @@ pub fn tunnel_rig() -> Option<(Rig, [(&'static str, svet_render::Camera); 2])> {
         [c[0] - 3, c[1] - 3, c[2] - 4],
         [c[0] + 11, c[1] + 4, c[2] + 2],
     );
-    let world = World::generate(extent, &source, &flythrough::outdoor_materials());
+    let world = World::generate(extent, &source, &crate::outdoor_materials());
     let rig = mirrored(world, eye)?;
     let p = eye.0.map(|v| v as f32 + 0.5);
     let d = facing.map(|v| v as f32);
-    let out = flythrough::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]]);
-    let inward = flythrough::camera_looking_at(p, [p[0] - d[0], p[1] - d[1], p[2] - d[2]]);
+    let out = crate::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]]);
+    let inward = crate::camera_looking_at(p, [p[0] - d[0], p[1] - d[1], p[2] - d[2]]);
     Some((rig, [("tunnel out", out), ("tunnel in", inward)]))
 }
 
 /// The hills of seed 1 (`--source outdoor --spawn outside`, no trees): the chunks within 4 of
 /// the spawn's (2 in z), the spawn's camera facing the cave mouth.
 pub fn hills_rig() -> Option<(Rig, svet_render::Camera)> {
-    use flythrough::outdoor::{OutdoorSource, Spawn};
+    use crate::outdoor::{OutdoorSource, Spawn};
     use svet_world::{ChunkExtent, World};
     let source = OutdoorSource::new(1);
     let (eye, facing) = source.spawn(Spawn::Outside);
@@ -88,19 +88,19 @@ pub fn hills_rig() -> Option<(Rig, svet_render::Camera)> {
         [c[0] - 4, c[1] - 4, c[2] - 2],
         [c[0] + 5, c[1] + 5, c[2] + 3],
     );
-    let world = World::generate(extent, &source, &flythrough::outdoor_materials());
+    let world = World::generate(extent, &source, &crate::outdoor_materials());
     let rig = mirrored(world, eye)?;
     let p = eye.0.map(|v| v as f32 + 0.5);
     let d = facing.map(|v| v as f32);
-    let cam = flythrough::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]]);
+    let cam = crate::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]]);
     Some((rig, cam))
 }
 
 /// The forest of seed 1 at `LEAF_FILL` (`--spawn forest --trees forest`): the chunks within
 /// 4 of the spawn's (2 in z), the spawn's camera.
 pub fn forest_rig() -> Option<(Rig, svet_render::Camera)> {
-    use flythrough::outdoor::{OutdoorSource, Spawn};
-    use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+    use crate::outdoor::{OutdoorSource, Spawn};
+    use crate::trees::{ForestSource, LEAF_FILL, TreeDensity};
     use svet_world::{ChunkExtent, World};
     let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
     let (eye, facing) = source.base().spawn(Spawn::Forest);
@@ -109,19 +109,19 @@ pub fn forest_rig() -> Option<(Rig, svet_render::Camera)> {
         [c[0] - 4, c[1] - 4, c[2] - 2],
         [c[0] + 5, c[1] + 5, c[2] + 3],
     );
-    let world = World::generate(extent, &source, &flythrough::outdoor_materials());
+    let world = World::generate(extent, &source, &crate::outdoor_materials());
     let rig = mirrored(world, eye)?;
     let p = eye.0.map(|v| v as f32 + 0.5);
     let d = facing.map(|v| v as f32);
-    let cam = flythrough::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]]);
+    let cam = crate::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]]);
     Some((rig, cam))
 }
 
 /// The forest of seed 1 at `LEAF_FILL` (`--source outdoor --trees forest`) generated about
 /// voxel `about`: the chunks within 4 of its chunk (2 in z), the mirror's focus there.
 pub fn forest_rig_about(about: [i32; 3]) -> Option<Rig> {
-    use flythrough::outdoor::OutdoorSource;
-    use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+    use crate::outdoor::OutdoorSource;
+    use crate::trees::{ForestSource, LEAF_FILL, TreeDensity};
     use svet_world::{ChunkExtent, VoxelCoord, World};
     let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
     let eye = VoxelCoord(about);
@@ -130,7 +130,7 @@ pub fn forest_rig_about(about: [i32; 3]) -> Option<Rig> {
         [c[0] - 4, c[1] - 4, c[2] - 2],
         [c[0] + 5, c[1] + 5, c[2] + 3],
     );
-    let world = World::generate(extent, &source, &flythrough::outdoor_materials());
+    let world = World::generate(extent, &source, &crate::outdoor_materials());
     mirrored(world, eye)
 }
 
@@ -145,10 +145,10 @@ pub fn hit_rates(rig: &Rig, cam: &svet_render::Camera) -> (Vec<Option<f64>>, usi
         filter: false,
         exposure: Exposure::Manual(1.0),
         sky_rays: 1,
-        ..flythrough::default_lighting()
+        ..crate::default_lighting()
     });
     f.set_sky(Some(Sky {
-        altitude_zero_z: flythrough::outdoor::BASE_Z as f32,
+        altitude_zero_z: crate::outdoor::BASE_Z as f32,
         ..Sky::uniform(1.0)
     }));
     let mut sum: Vec<f64> = Vec::new();
@@ -180,7 +180,7 @@ pub struct Cell {
     pub any_history: bool,
     pub fsr2: bool,
     /// How the testbed's `leaf` shadows (`--leaf-shadow`).
-    pub leaf: flythrough::LeafShadow,
+    pub leaf: crate::LeafShadow,
     /// The far normal's stair rules hooked off.
     pub no_stair: bool,
     /// The store baked whole (ADR-0046's one-off bake at the defaults, the sky's channel
@@ -251,7 +251,7 @@ pub fn run_cell(
         },
         sky_normal: cell.sky_normal,
         sky_bounce: cell.sky_bounce,
-        ..flythrough::default_lighting()
+        ..crate::default_lighting()
     };
     f.light_mut().set_light_hooks(LightHooks {
         key_off: cell.term == "sky",
@@ -262,13 +262,13 @@ pub fn run_cell(
     f.light_mut().set_count_store(true);
     // The fly-through's default look: cubes with the far normal at [2, 6].
     f.set_look(svet_render::settings::LookSettings {
-        far_normal: flythrough::LookPreset::DEFAULT.far_normal,
+        far_normal: crate::LookPreset::DEFAULT.far_normal,
         ..svet_render::settings::LookSettings::default()
     });
-    f.set_material_styles(&flythrough::outdoor_styles(cell.leaf));
+    f.set_material_styles(&crate::outdoor_styles(cell.leaf));
     f.set_lighting(Lighting {
         exposure: Exposure::Auto(AutoExposure {
-            min: flythrough::cli::OUTDOOR_MIN,
+            min: crate::cli::OUTDOOR_MIN,
             ..AutoExposure::instant()
         }),
         ..base
@@ -384,7 +384,7 @@ pub fn cells() -> Vec<Cell> {
                         filter,
                         any_history,
                         fsr2,
-                        leaf: flythrough::LeafShadow::Voxel,
+                        leaf: crate::LeafShadow::Voxel,
                         no_stair: false,
                         bake: false,
                         approach: false,
@@ -457,7 +457,7 @@ pub fn print_row(pose: &str, cell: Cell, r: &CellReading, regions: &[Region<'_>]
 }
 
 /// The defaults' cell: both terms, the filter on, the history as built, FSR 2 at 1.5.
-pub fn default_cell(leaf: flythrough::LeafShadow) -> Cell {
+pub fn default_cell(leaf: crate::LeafShadow) -> Cell {
     Cell {
         term: "both",
         filter: true,
@@ -479,7 +479,7 @@ pub fn key_steps(
     rig: &Rig,
     cam: &svet_render::Camera,
     sky: svet_render::sky::Sky,
-    leaf: flythrough::LeafShadow,
+    leaf: crate::LeafShadow,
     penumbra: svet_render::settings::Penumbra,
 ) -> (f64, f32, f64) {
     use svet_render::settings::{LookSettings, ViewMode};
@@ -487,13 +487,13 @@ pub fn key_steps(
     f.set_lighting(Lighting {
         lamp: false,
         penumbra,
-        ..flythrough::default_lighting()
+        ..crate::default_lighting()
     });
     f.set_look(LookSettings {
         view: ViewMode::Steps,
         ..LookSettings::default()
     });
-    f.set_material_styles(&flythrough::outdoor_styles(leaf));
+    f.set_material_styles(&crate::outdoor_styles(leaf));
     f.set_sky(Some(sky));
     let mut steps: Vec<f32> = Vec::new();
     let mut loads = 0.0f64;

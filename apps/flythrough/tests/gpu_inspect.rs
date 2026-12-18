@@ -1,7 +1,7 @@
 //! The inspector's protocol against a running fly-through (Plan 0118 Phase 1): a headless run
 //! on the software adapter with `--inspect 127.0.0.1:0` prints its port, and a client's
 //! `flip lamp` is taken by the frame loop and read back from the notice on a later frame.
-mod support;
+use flythrough::test_support as support;
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;

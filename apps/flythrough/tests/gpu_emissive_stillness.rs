@@ -2,7 +2,7 @@
 //! the level's ore veins with the lamp off, a still camera, and the light's tile patches,
 //! sudden steps and flicker (`support::stillness`).
 
-mod support;
+use flythrough::test_support as support;
 
 use support::stillness::*;
 use svet_render::settings::{HistoryKill, Lighting};

@@ -52,7 +52,7 @@ mod measure;
 mod owner_move;
 #[path = "gpu_wobble/planted.rs"]
 mod planted;
-mod support;
+use flythrough::test_support as support;
 #[path = "gpu_wobble/terraces.rs"]
 mod terraces;
 #[path = "gpu_wobble/vegetation.rs"]

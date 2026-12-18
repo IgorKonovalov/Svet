@@ -3,7 +3,7 @@
 //! (lavapipe).
 //! `SVET_BLESS=1` rewrites it.
 
-mod support;
+use flythrough::test_support as support;
 
 use flythrough::cave::CaveSource;
 use flythrough::structures::{self, CHAPEL_GLASS, CHAPEL_LAMP};

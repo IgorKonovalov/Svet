@@ -36,11 +36,12 @@ roadmap names them.
 The toolchain is pinned in [`rust-toolchain.toml`](../rust-toolchain.toml); `rustup` installs
 it on first use. Linux and Windows are the supported platforms.
 
-On Linux, `winit` and `wgpu` need the X11/Wayland headers and a Vulkan driver, `cpal` needs the
-ALSA headers, and `gilrs` (the gamepad) needs libudev. On Debian or Ubuntu:
+On Linux, `.cargo/config.toml` links with `clang` and `mold`, `winit` and `wgpu` need the
+X11/Wayland headers and a Vulkan driver, `cpal` needs the ALSA headers, and `gilrs` (the
+gamepad) needs libudev. On Debian or Ubuntu:
 
 ```sh
-sudo apt-get install pkg-config libxkbcommon-dev libwayland-dev mesa-vulkan-drivers libasound2-dev libudev-dev
+sudo apt-get install clang mold pkg-config libxkbcommon-dev libwayland-dev mesa-vulkan-drivers libasound2-dev libudev-dev
 ```
 
 Then:
