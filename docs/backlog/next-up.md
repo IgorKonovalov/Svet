@@ -2,20 +2,6 @@
 
 Entries from [`../backlog.md`](../backlog.md) whose pick-up condition is met. Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
-## Headless, Wasm, audio and sim safety and bug fixes (owner, 2026-12-17)
-
-Unit B of [the deep code audit](../reviews/2026-12-17-deep-audit.md) (sections 2.2 to 2.5, no knob,
-no GPU lock): `Streamer::apply` calls `note_edits(&placed)` and `load_lod` peeks pending stamps so
-stamped structures stop vanishing in the far field and `LodOnly`; `solid_gradient` and
-`check_region` enforce `CellCoord` bounds; Wasm `host::apply` pre-charges fuel by op volume/drop
-cells, `Server::tick` caps per-tick input bytes, WASI `Ready` leak is closed, and `.vox`
-`VoxScene::load` builds `Prefab`s sparsely with `i64` bounds; `svet-audio` fixes `Hrtf::nearest`
-`NaN`/`usize::MAX` callback panic, FDN `flush(NaN)`, and the `[f32; 256]` turning LUT;
-`CharacterController` clamps `wish` and rises to `clear_z`, `SurfaceMover` fixes side-wall
-hijack/crease ping-pong, `svet-app` fixes focus/swapchain/key-up, and `editor`/`setup.rs` drop
-stale files, `"1e-3"` misparses and `process::exit(1)`. **Pick up:** immediately once in-progress
-Plans 0116, 0144 and 0145 close (Wave 1, beside Unit A).
-
 ## A second round of lean reviews, after the open lanes land (owner, 2026-12-05)
 
 "It feels that there is a lot more to cut. We need to keep engine and development lean." When

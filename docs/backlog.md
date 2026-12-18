@@ -19,7 +19,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Taken by open plans and ADRs
 
-- **Headless, Wasm, audio, sim, shell and editor fixes** (Audit Unit B, 12-17) and **64-spider mover tick cache**: [Plan 0148](plans/0148-headless-wasm-audio-sim-and-shell-fixes.md) (approved 12-17).
 - **Eager `hit` `surface_normal` (+0.2 ms at 300 m)** (Audit Unit C, 12-17): [Plan 0143](plans/0143-the-smoothed-sky-normal-computed-once.md) Phase 1 (amended 12-17).
 - **Tall grass, 5 cm cosmetic blades, wind and variety**: [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) (approved 12-03).
 - **Overgrown ruins look and planted far copies**: ADR-0090, [Plan 0116](plans/done/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) (closed 12-17; one-forest plan left).
@@ -39,7 +38,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Next up
 
-- [Headless, Wasm, audio and sim fixes](backlog/next-up.md#headless-wasm-audio-and-sim-safety-and-bug-fixes-owner-2026-12-17) (12-17) — taken by Plan 0148 (Wave 1)
 - [Second round of lean reviews](backlog/next-up.md#a-second-round-of-lean-reviews-after-the-open-lanes-land-owner-2026-12-05) (12-05) — after open lanes land
 - [Read-only chunk handle](backlog/next-up.md#a-read-only-chunk-handle-the-last-write-path-past-the-worlds-writer-plan-0132-close-2026-12-05) (12-05) — next world-reader plan
 - [Standing lister pool for bake queue](backlog/next-up.md#the-bake-queues-listing-spawns-a-short-lived-thread-per-batch-2026-12-01) (12-01) — ripe (`svet-render` chore)
@@ -153,7 +151,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 - [Entities placed cleanly in tester scene](backlog/entities.md#entities-in-a-tester-scene-owner-2026-12-15) (12-15) — entities track
 - [Smooth support surface for sporadic spider crawl](backlog/entities.md#the-spiders-movement-is-sporadic-not-smooth-owner-window-0133-2026-12-12) (12-12) — own plan on entities track
-- [Spider mover tick 2x budget](backlog/entities.md#the-spiders-mover-tick-costs-twice-the-guess-attributed-2026-12-17) (12-17) — taken by Plan 0148 Phase 4
 - [Pathfinding over coarse grid and walkable map](backlog/entities.md#pathfinding-over-the-coarse-grid-and-the-walkable-map) (11-18) — when consumer needs AI navigation
 - <a id="hundreds-or-thousands-of-entities"></a>[Hundreds or thousands of entities](backlog/entities.md#hundreds-or-thousands-of-entities) (11-16) — when > 64 on screen needed
 - [Remove built-in walker and scripted circle](backlog/entities.md#the-built-in-walker-and-its-scripted-circle-go-now-the-tester-archive-ships-the-library) (11-18) — ripe removal chore

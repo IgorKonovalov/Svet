@@ -1,8 +1,8 @@
 # 0148: Headless, Wasm, audio, sim and shell fixes
 
-> **Status:** in-progress, 2026-12-18
+> **Status:** done (2026-12-18)
 > **Created:** 2026-12-17
-> **Milestone:** M1 to M8 core correctness and safety in [`docs/roadmap.md`](../roadmap.md)
+> **Milestone:** M1 to M8 core correctness and safety in [`docs/roadmap.md`](../../roadmap.md)
 > **Related ADRs:** ADR-0006, ADR-0010, ADR-0028, ADR-0062, ADR-0073, ADR-0115
 > **Runs:** Wave 1 after Plan 0145 merges (Plan 0145 Phase 6 splits `crates/svet-world/src/stream/mod.rs` under 1,200 lines); beside Plan 0147, CPU-only (zero GPU lock).
 
@@ -12,7 +12,7 @@ The 2026-12-17 deep code audit uncovered silent correctness bugs, real-time audi
 
 ## Context & decision
 
-[`2026-12-17-deep-audit.md`](../reviews/2026-12-17-deep-audit.md) (sections 1.4.4, 1.4.5a, 2.2, 2.3, 2.4, 2.5 and 4.4, Unit B) cataloged concrete defects against [`docs/nfr.md`](../nfr.md) section 4 (`WorldLimits` parameter-range contract and Wasm `WorkRates` fuel boundary), section 5 (streaming edit reproduction across tiers and far rings), section 8 (controller determinism and 64-entity locomotion under 1.5 ms), and section 9 (32-voice turning HRTF callback under 1.0 ms with zero callback panics).
+[`2026-12-17-deep-audit.md`](../../reviews/2026-12-17-deep-audit.md) (sections 1.4.4, 1.4.5a, 2.2, 2.3, 2.4, 2.5 and 4.4, Unit B) cataloged concrete defects against [`docs/nfr.md`](../../nfr.md) section 4 (`WorldLimits` parameter-range contract and Wasm `WorkRates` fuel boundary), section 5 (streaming edit reproduction across tiers and far rings), section 8 (controller determinism and 64-entity locomotion under 1.5 ms), and section 9 (32-voice turning HRTF callback under 1.0 ms with zero callback panics).
 
 We ship Unit B as one five-phase CPU-only Wave 1 lane beside Plan 0147 after Plan 0145 closes, touching no WGSL and taking no GPU lock. Every untrusted boundary (`WorldLimits`, `WasmLogic`, `Server::tick`, `VoxScene`/`Rig`/`MaterialFile`, `Hrtf::load`, `CharacterController::tick`) validates or clamps inputs *before* allocating, looping or mutating state, and `crates/svet-app/src/shell.rs` (`1,167` lines) extracts its inline `#[cfg(test)]` module first so the shell fixes stay well below the 1,200-line file cap.
 
@@ -136,6 +136,12 @@ struct Climb {
 - **Budget readings:** `docs/nfr.md` section 8 (64-spider locomotion tick, `live/p4-entities-64.log`, ROG GA503QS Ryzen 9 5900HS + RTX 3080 Laptop, loaded + CPU-capped 3.30/4.68 GHz) and section 9 (32-voice turning HRTF block, `live/p3-mixer-bench.log`, same box, loaded + CPU-capped 3.30/4.68 GHz).
 - **Tip check:** Phase 5 narrowed quick (`-p svet-app -p svet-editor -p flythrough`), workspace + `svet-editor` clippy (`-D warnings`, CI features), doctests, `cargo fmt --all --check`, `cargo deny check`, and `node scripts/ci-cheap.mjs` (20/20) all exit 0 at Phase 5 commit (ready for pre-close merge & close review).
 - **Outstanding `human` phases:** none
+
+### Close review (2026-12-18, fresh architect session)
+
+- **Verdict:** Clean close with zero blocking findings. Every phase's behavioral done-when, determinism check, file-size cap (`stream/mod.rs` 992, `shell.rs` 1,006, `rig.rs` 1,157, `setup.rs` 1,099, `placed.rs` 1,096), and zero-knob budget (`check-budgets.mjs`) passed; all 34 new tests ran in 0.008–2.118 s.
+- **Independent close gate (tip `903dac18`, lavapipe):** workspace gate `2154 passed, 0 failed, 329 skipped` (`1605.7 s`); sole gate `--since main` `7 passed, 0 failed, 59 skipped` (`106.6 s`); doctests `21 passed, 0 failed, 2 ignored`; workspace + `svet-editor` clippy (`-D warnings`), `cargo fmt --all --check`, `cargo deny check`, `node --test "scripts/*.test.mjs"` (`117/117`), and `node scripts/ci-cheap.mjs` (`20/20`) all passed.
+- **Post-merge readings owed:** uncapped quiet-box re-reads of `docs/nfr.md` §8 (64-spider locomotion) and §9 (32-voice turning HRTF block), both recorded under the 3.30 GHz CPU cap.
 
 ## Followups
 

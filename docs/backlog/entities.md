@@ -24,17 +24,6 @@ smooth the surface that it crawls": the cut is in the surface mover's path over 
 eased, smoothed support surface), not only in the drawn pose's blend.
 **Pick up:** after the batch of Plans 0136, 0137, 0139 and 0140 (the owner's pause), as its own plan.
 
-## The spider's mover tick costs twice the guess (attributed, 2026-12-17)
-
-Read 2026-11-18 (`docs/nfr.md` section 8): 64 spiders cost 2.84 ms a tick on the showcase (+3.07 ms
-frame CPU vs +1.5 guessed). Attributed by [the deep code audit](../reviews/2026-12-17-deep-audit.md)
-(section 1.4.4): `SurfaceMover::tick` lacks `CharacterController`'s `Boxes` scratch cache (running
-192 to 448 heap `Vec<SolidBox>` collections + `store.get()` lock cycles a tick) and re-runs
-`solid_gradient` (`2,197` voxels) even when stationary or in the same voxel; `Walkers::step`
-(`placed.rs:586-595`) runs 128 14-part pose evaluations before `Some(_) => continue` drops them;
-and `DisplayPose` inverts two `PartXform` matrices to re-extract `Quat`s already in `PartFrame.q`.
-**Pick up:** taken by Unit B (`Boxes` cache, stationary/voxel gradient cache, early `continue` in
-`Walkers::step`, direct `PartFrame` blend).
 ## Pathfinding over the coarse grid and the walkable map
 
 Parked 2026-11-18 (Plan 0079: a seeded wander, no pathfinding). The engine has the movers,
