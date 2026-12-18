@@ -44,7 +44,7 @@ track takes the GPU lock and the owner's windows, so it runs one plan at a time.
 1. **Finish what is currently in progress (no mid-lane detours):**
    - the process chores already in flight (soak-green, harness, runner library, dev chore).
 2. **Next, before any unstarted feature or showcase plan — the [2026-12-17 deep audit](../reviews/2026-12-17-deep-audit.md) (Units A to G) and [tests/processes review](../reviews/2026-12-17-tests-and-processes.md):**
-   - **Wave 1 (no GPU lock, parallel):** [`0147`](done/0147-gate-and-test-build-speed.md) (Unit A: gate and test-build speed — **closed 2026-12-18**; followed by the 115 CPU-test-binary consolidation & `backlog.md` split chore) beside [`0148`](done/0148-headless-wasm-audio-sim-and-shell-fixes.md) (Unit B: headless, Wasm, audio, sim, shell and editor bug and safety fixes — **closed 2026-12-18**).
+   - **Wave 1 (no GPU lock, parallel):** [`0147`](done/0147-gate-and-test-build-speed.md) (Unit A: gate and test-build speed — **closed 2026-12-18**, along with the CPU-test-binary consolidation and `backlog.md` split chores) beside [`0148`](done/0148-headless-wasm-audio-sim-and-shell-fixes.md) (Unit B: headless, Wasm, audio, sim, shell and editor bug and safety fixes — **closed 2026-12-18**).
    - **Wave 2 (GPU perf lane + parallel CPU throughput lane):**
      - **GPU perf (serial on the GPU lock):** **`0143`** (amended per Unit C with lazy `hit`
        `surface_normal`, `popcnt` stencil, and dropping `Walk` from `temporal`) →

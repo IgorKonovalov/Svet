@@ -328,7 +328,7 @@ impl World {
         let mut inserted = 0;
         // Each thread generates disjoint clip chunks; they are inserted by coordinate.
         // determinism: results independent of thread order, asserted by
-        // tests/clip.rs::generate_clip_does_not_depend_on_the_thread_count
+        // tests/cpu/clip.rs::generate_clip_does_not_depend_on_the_thread_count
         std::thread::scope(|s| {
             let workers: Vec<_> = (0..threads)
                 .map(|t| {
@@ -336,7 +336,7 @@ impl World {
                     // Named so a profiler or a debugger reads it (the OS copies the spawner's
                     // name to an unnamed thread).
                     // determinism: results independent of thread order, asserted by
-                    // tests/clip.rs::generate_clip_does_not_depend_on_the_thread_count
+                    // tests/cpu/clip.rs::generate_clip_does_not_depend_on_the_thread_count
                     std::thread::Builder::new()
                         .name(format!("clip gen {t}"))
                         .spawn_scoped(s, move || {

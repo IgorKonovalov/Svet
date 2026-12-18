@@ -2,15 +2,6 @@
 
 Test gate, soak, README stills, CLI, documentation and editor entries from [`../backlog.md`](../backlog.md). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
-## Consolidate 115 CPU integration test binaries (owner, 2026-12-17)
-
-Follow-up chore from [the tests and processes review](../reviews/2026-12-17-tests-and-processes.md)
-(cut 10, owner answer 1a, 2026-12-17; cut 9's `docs/backlog.md` active-index split landed
-2026-12-18 after Plan 0147 closed): consolidate the ~115 separate CPU integration test binaries
-under `crates/*/tests/` and `apps/*/tests/` into ~15 multi-module binaries (one `tests/cpu.rs`
-per crate, eliminating ~100 links per cold build and CI gate). **Pick up:** CPU-only chore
-immediately after Plan 0148 merges.
-
 ## The quick tier never builds the logic component (orchestrator, 2026-12-16)
 
 `c6311e8b` (the decoders chore) dropped `export_logic!` from `apps/flythrough/logic/src/lib.rs`;
