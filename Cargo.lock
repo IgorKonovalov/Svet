@@ -3414,6 +3414,8 @@ dependencies = [
 name = "svet-dst"
 version = "0.97.0"
 dependencies = [
+ "svet-assets",
+ "svet-audio",
  "svet-net",
  "svet-sim",
  "svet-world",

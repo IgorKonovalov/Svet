@@ -405,3 +405,93 @@ fn a_quarter_turn_turns_the_scene() {
     assert_eq!(key(&at), key(&plain));
     assert_eq!(key(&scene.placed_at(by, 4)), key(&plain));
 }
+
+/// Plan 0148 Phase 2: `VoxScene::load` on a `SIZE [256, 256, 256]` + `XYZI(0)` model at
+/// `scale = 4` builds sparsely with tiny RAM (< 1 MiB) and refuses non-skip `Slot::Air`
+/// above `MAX_TOTAL_VOXELS` without dense allocation.
+#[test]
+fn sparse_empty_256_model_at_scale_4_enforces_budget() {
+    let empty_big = VoxFile {
+        models: vec![VoxModel {
+            size: [256, 256, 256],
+            voxels: Vec::new(),
+        }],
+        ..VoxFile::default()
+    };
+    let opts = SceneOptions {
+        scale: 4,
+        honor_hidden: true,
+    };
+
+    // With `Slot::Skip` for empty cells: 0 non-skip voxels, returns empty prefab using < 1 KiB.
+    let scene = VoxScene::load(&empty_big, &map(), opts).expect("all-skip empty model loads");
+    assert_eq!(scene.prefabs.len(), 1);
+    assert_eq!(scene.prefabs[0].written_count(), 0);
+    assert!(
+        scene.prefabs[0].bytes() < 1024,
+        "bytes={}",
+        scene.prefabs[0].bytes()
+    );
+
+    // With `Slot::Air` for empty cells: 1024^3 > MAX_TOTAL_VOXELS, refused immediately.
+    let air_map = VoxMap::new();
+    let err = VoxScene::load(&empty_big, &air_map, opts).unwrap_err();
+    assert!(
+        matches!(err, SceneError::Vox(VoxError::Malformed { .. })),
+        "{err:?}"
+    );
+}
+
+/// Plan 0148 Phase 2: `VoxScene::load` refuses `i64` placement translations or scene spans
+/// overflowing `i32`, and `placed_at` / `turned_bounds` use `i64` arithmetic.
+#[test]
+fn scene_refuses_translations_overflowing_i32() {
+    let mut nodes = BTreeMap::new();
+    nodes.insert(0, trn(1, [i32::MAX / 2, 0, 0]));
+    nodes.insert(1, Node::Group { children: vec![2] });
+    nodes.insert(2, trn(3, [i32::MAX / 2, 0, 0]));
+    nodes.insert(3, shp(0));
+    let file = VoxFile {
+        models: vec![dot()],
+        nodes,
+        ..VoxFile::default()
+    };
+    // Composed translation is i32::MAX - 1; at scale 4 that overflows i32.
+    let err = VoxScene::load(
+        &file,
+        &map(),
+        SceneOptions {
+            scale: 4,
+            honor_hidden: true,
+        },
+    )
+    .unwrap_err();
+    assert!(
+        matches!(err, SceneError::Vox(VoxError::Malformed { .. })),
+        "{err:?}"
+    );
+
+    // Two placements at opposite extremes whose span `hi - lo` exceeds `i32::MAX` are refused.
+    let mut wide_nodes = BTreeMap::new();
+    wide_nodes.insert(0, trn(1, [0; 3]));
+    wide_nodes.insert(
+        1,
+        Node::Group {
+            children: vec![2, 4],
+        },
+    );
+    wide_nodes.insert(2, trn(3, [-(1 << 30) - 10, 0, 0]));
+    wide_nodes.insert(3, shp(0));
+    wide_nodes.insert(4, trn(5, [(1 << 30) + 10, 0, 0]));
+    wide_nodes.insert(5, shp(0));
+    let wide = VoxFile {
+        models: vec![dot()],
+        nodes: wide_nodes,
+        ..VoxFile::default()
+    };
+    let err = VoxScene::load(&wide, &map(), SceneOptions::default()).unwrap_err();
+    assert!(
+        matches!(err, SceneError::Vox(VoxError::Malformed { .. })),
+        "{err:?}"
+    );
+}

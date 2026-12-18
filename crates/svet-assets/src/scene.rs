@@ -13,14 +13,18 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use svet_world::grow::SparseBricks;
 use svet_world::{AIR, MaterialId, Prefab, Rot, VoxelCoord};
 
 use crate::map::{Slot, VoxMap};
-use crate::vox::{MAX_PLACEMENTS, Node, Placement, VoxError, VoxFile, VoxModel};
+use crate::vox::{MAX_PLACEMENTS, Node, VoxError, VoxFile, VoxModel};
 
 /// The largest whole scale a scene loads at: a 256-voxel model at 4 spans 1024 voxels, the
 /// world's default `edit_axis_max`.
 pub const MAX_SCALE: u32 = 4;
+
+/// Maximum scaled non-skip voxels across all unique prefabs loaded in one [`VoxScene::load`].
+const MAX_TOTAL_VOXELS: u64 = 32 * 1024 * 1024;
 
 /// Why a scene did not load.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -125,10 +129,10 @@ impl Frame {
         Self { axis, neg }
     }
 
-    fn apply(self, v: [i32; 3]) -> [i32; 3] {
+    fn apply_i64(self, v: [i32; 3]) -> [i64; 3] {
         [0, 1, 2].map(|k| {
-            let c = v[usize::from(self.axis[k])];
-            if self.neg[k] { c.wrapping_neg() } else { c }
+            let c = i64::from(v[usize::from(self.axis[k])]);
+            if self.neg[k] { -c } else { c }
         })
     }
 
@@ -188,18 +192,20 @@ impl VoxScene {
         let mut placements = Vec::with_capacity(found.len());
         let mut layers: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
         let mut bounds: Option<([i32; 3], [i32; 3])> = None;
+        let mut total_non_skip = 0u64;
         for f in found {
             let (rot, mirror) = f.frame.split();
             let index = match by_model.get(&(f.model, mirror)) {
                 Some(&i) => i,
                 None => {
-                    let p =
-                        model_prefab(&file.models[f.model], map, mirror, k).map_err(|indices| {
-                            SceneError::Unmapped {
-                                model: f.model,
-                                indices,
-                            }
-                        })?;
+                    let p = model_prefab(
+                        &file.models[f.model],
+                        f.model,
+                        map,
+                        mirror,
+                        k,
+                        &mut total_non_skip,
+                    )?;
                     prefabs.push(Arc::new(p));
                     by_model.insert((f.model, mirror), prefabs.len() - 1);
                     prefabs.len() - 1
@@ -207,35 +213,48 @@ impl VoxScene {
             };
             let size = prefabs[index].size();
             let turned = rot.apply_size(size);
-            let mut t = [0i32; 3];
-            for (tc, &fc) in t.iter_mut().zip(&f.translation) {
-                *tc = fc
-                    .checked_mul(k as i32)
-                    .ok_or(SceneError::Vox(VoxError::Malformed {
+            let mut origin = [0i32; 3];
+            let mut hi = [0i32; 3];
+            for c in 0..3 {
+                let t = i64::from(f.translation[c]) * i64::from(k);
+                let lo64 = t - i64::from(turned[c] / 2);
+                origin[c] = i32::try_from(lo64).map_err(|_| {
+                    SceneError::Vox(VoxError::Malformed {
                         chunk: *b"nTRN",
                         what: "a scaled _t overflows i32",
-                    }))?;
+                    })
+                })?;
+                if turned[c] > 0 {
+                    let hi64 = lo64 + i64::from(turned[c]) - 1;
+                    hi[c] = i32::try_from(hi64).map_err(|_| {
+                        SceneError::Vox(VoxError::Malformed {
+                            chunk: *b"nTRN",
+                            what: "placement bounds overflow i32",
+                        })
+                    })?;
+                }
             }
-            let origin = Placement {
-                model: f.model,
-                translation: t,
-                rot,
-            }
-            .min_corner(turned);
             if let Some(l) = f.layer {
                 layers.entry(l).or_default().push(placements.len());
             }
             if !turned.contains(&0) {
-                let hi = [0, 1, 2].map(|c| origin.0[c].saturating_add(turned[c] as i32 - 1));
                 bounds = Some(match bounds {
-                    None => (origin.0, hi),
+                    None => (origin, hi),
                     Some((a, b)) => (
-                        [0, 1, 2].map(|c| a[c].min(origin.0[c])),
+                        [0, 1, 2].map(|c| a[c].min(origin[c])),
                         [0, 1, 2].map(|c| b[c].max(hi[c])),
                     ),
                 });
             }
-            placements.push((index, origin, rot));
+            placements.push((index, VoxelCoord(origin), rot));
+        }
+        if let Some((a, b)) = bounds
+            && (0..3).any(|c| i64::from(b[c]) - i64::from(a[c]) > i64::from(i32::MAX))
+        {
+            return Err(SceneError::Vox(VoxError::Malformed {
+                chunk: *b"nTRN",
+                what: "scene bounds span overflows i32",
+            }));
         }
         let layers = layers
             .into_iter()
@@ -273,17 +292,19 @@ impl VoxScene {
         for _ in 0..quarters % 4 {
             turn = turn.then(Rot::Z90);
         }
-        let (lo, hi) = self.bounds;
+        let (lo, hi) = (self.bounds.0.map(i64::from), self.bounds.1.map(i64::from));
         // The turned box's minimum relative to the minimum corner, so it comes back to it.
-        let back = turn_min(turn, [0; 3], [0, 1, 2].map(|k| hi[k] - lo[k]));
+        let back = turn_min_i64(turn, [0; 3], [0, 1, 2].map(|k| hi[k] - lo[k]));
         self.placements
             .iter()
             .map(|&(i, o, r)| {
                 let size = r.apply_size(self.prefabs[i].size());
-                let a = [0, 1, 2].map(|k| o.0[k] - lo[k]);
-                let b = [0, 1, 2].map(|k| a[k] + size[k] as i32 - 1);
-                let m = turn_min(turn, a, b);
-                let o = VoxelCoord([0, 1, 2].map(|k| (lo[k] + m[k] - back[k]).wrapping_add(by[k])));
+                let a = [0, 1, 2].map(|k| i64::from(o.0[k]) - lo[k]);
+                let b = [0, 1, 2].map(|k| a[k] + i64::from(size[k]) - 1);
+                let m = turn_min_i64(turn, a, b);
+                let o = VoxelCoord(
+                    [0, 1, 2].map(|k| (lo[k] + m[k] - back[k] + i64::from(by[k])) as i32),
+                );
                 (self.prefabs[i].clone(), o, r.then(turn))
             })
             .collect()
@@ -296,42 +317,89 @@ impl VoxScene {
         if quarters.is_multiple_of(2) {
             return (lo, hi);
         }
-        let d = [hi[1] - lo[1], hi[0] - lo[0], hi[2] - lo[2]];
-        (lo, [0, 1, 2].map(|k| lo[k] + d[k]))
+        let d = [
+            i64::from(hi[1]) - i64::from(lo[1]),
+            i64::from(hi[0]) - i64::from(lo[0]),
+            i64::from(hi[2]) - i64::from(lo[2]),
+        ];
+        (
+            lo,
+            [0, 1, 2].map(|k| {
+                (i64::from(lo[k]) + d[k]).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32
+            }),
+        )
     }
 }
 
-/// The minimum corner of the box `a..=b` turned by `turn`.
-fn turn_min(turn: Rot, a: [i32; 3], b: [i32; 3]) -> [i32; 3] {
-    let (p, q) = (turn.apply(a), turn.apply(b));
+/// The minimum corner of the box `a..=b` turned by `turn`, in `i64`.
+fn turn_min_i64(turn: Rot, a: [i64; 3], b: [i64; 3]) -> [i64; 3] {
+    let apply = |v: [i64; 3]| {
+        [0, 1, 2].map(|k| {
+            let (axis, neg) = turn.row(k);
+            let c = v[usize::from(axis)];
+            if neg { -c } else { c }
+        })
+    };
+    let (p, q) = (apply(a), apply(b));
     [0, 1, 2].map(|k| p[k].min(q[k]))
 }
 
 /// `model` as a prefab through `map`, mirrored along x when `mirror`, each voxel repeated
-/// `k` times per axis. Fails with the undecided indices it uses, ascending.
-fn model_prefab(model: &VoxModel, map: &VoxMap, mirror: bool, k: u32) -> Result<Prefab, Vec<u8>> {
-    let s = model.size.map(|v| v as usize);
-    let mut index = vec![0u8; s[0] * s[1] * s[2]];
-    for &[x, y, z, i] in &model.voxels {
-        if (0..3).any(|a| u32::from([x, y, z][a]) >= model.size[a]) {
+/// `k` times per axis. Builds sparsely from `model.voxels` without dense `size^3` allocation
+/// on empty/skip models, and enforces `MAX_TOTAL_VOXELS` on scaled non-skip voxels.
+fn model_prefab(
+    model: &VoxModel,
+    model_idx: usize,
+    map: &VoxMap,
+    mirror: bool,
+    k: u32,
+    total_non_skip: &mut u64,
+) -> Result<Prefab, SceneError> {
+    let total_cells: u64 = model.size.iter().map(|&v| u64::from(v)).product();
+    // Deduplicate in-bounds voxels with last-write-wins, keeping O(model.voxels.len()) memory.
+    let mut entries: Vec<(u32, u32, u8)> = Vec::with_capacity(model.voxels.len());
+    for (seq, &[x, y, z, i]) in model.voxels.iter().enumerate() {
+        if u32::from(x) >= model.size[0]
+            || u32::from(y) >= model.size[1]
+            || u32::from(z) >= model.size[2]
+        {
             continue;
         }
-        let x = if mirror {
-            s[0] - 1 - usize::from(x)
+        let mx = if mirror {
+            model.size[0] - 1 - u32::from(x)
         } else {
-            usize::from(x)
+            u32::from(x)
         };
-        index[x + s[0] * (usize::from(y) + s[1] * usize::from(z))] = i;
+        let key = (u32::from(z) << 16) | (u32::from(y) << 8) | mx;
+        entries.push((key, seq as u32, i));
     }
+    entries.sort_unstable_by_key(|&(key, seq, _)| (key, seq));
+    let mut populated: Vec<(u32, u8)> = Vec::with_capacity(entries.len());
+    for (key, _, i) in entries {
+        if let Some(last) = populated.last_mut()
+            && last.0 == key
+        {
+            last.1 = i;
+        } else {
+            populated.push((key, i));
+        }
+    }
+
     let mut used = [false; 256];
-    for &i in &index {
+    if (populated.len() as u64) < total_cells {
+        used[0] = true;
+    }
+    for &(_, i) in &populated {
         used[usize::from(i)] = true;
     }
     let unset: Vec<u8> = (0..=255u8)
         .filter(|&i| used[usize::from(i)] && map.get(i) == Slot::Unset)
         .collect();
     if !unset.is_empty() {
-        return Err(unset);
+        return Err(SceneError::Unmapped {
+            model: model_idx,
+            indices: unset,
+        });
     }
     // Each index's slot looked up once, not per voxel.
     let slot: [Option<MaterialId>; 256] = std::array::from_fn(|i| match map.get(i as u8) {
@@ -339,9 +407,69 @@ fn model_prefab(model: &VoxModel, map: &VoxMap, mirror: bool, k: u32) -> Result<
         Slot::Material(m) => Some(m),
         Slot::Skip | Slot::Unset => None,
     });
+
+    let k3 = u64::from(k) * u64::from(k) * u64::from(k);
+    let pop_non_skip = populated
+        .iter()
+        .filter(|&&(_, i)| slot[usize::from(i)].is_some())
+        .count() as u64;
+    let empty_non_skip = if slot[0].is_some() {
+        total_cells.saturating_sub(populated.len() as u64)
+    } else {
+        0
+    };
+    let scaled_non_skip = pop_non_skip
+        .saturating_add(empty_non_skip)
+        .saturating_mul(k3);
+    if total_non_skip.saturating_add(scaled_non_skip) > MAX_TOTAL_VOXELS {
+        return Err(SceneError::Vox(VoxError::Malformed {
+            chunk: *b"XYZI",
+            what: "scaled non-skip voxel count exceeds MAX_TOTAL_VOXELS",
+        }));
+    }
+    *total_non_skip += scaled_non_skip;
+
     let size = model.size.map(|v| v * k);
+    if scaled_non_skip == 0 {
+        return Ok(Prefab::uniform([0, 0, 0], AIR));
+    }
+    if populated.is_empty()
+        && let Some(bg) = slot[0]
+    {
+        return Ok(Prefab::uniform(size, bg));
+    }
+    if slot[0].is_none() {
+        let mut sparse = SparseBricks::new([0; 3], size);
+        let ki = k as i32;
+        for &(key, i) in &populated {
+            let Some(m) = slot[usize::from(i)] else {
+                continue;
+            };
+            let x = (key & 0xff) as i32 * ki;
+            let y = ((key >> 8) & 0xff) as i32 * ki;
+            let z = ((key >> 16) & 0xff) as i32 * ki;
+            for dz in 0..ki {
+                for dy in 0..ki {
+                    for dx in 0..ki {
+                        sparse.set([x + dx, y + dy, z + dz], m);
+                    }
+                }
+            }
+        }
+        return Ok(sparse.prefab([0; 3], size));
+    }
+
+    // Background (index 0) is non-skip, so `total_cells * k^3 <= MAX_TOTAL_VOXELS` bounds the
+    // dense grid.
+    let s = model.size.map(|v| v as usize);
+    let mut index = vec![0u8; total_cells as usize];
+    for &(key, i) in &populated {
+        let x = (key & 0xff) as usize;
+        let y = ((key >> 8) & 0xff) as usize;
+        let z = ((key >> 16) & 0xff) as usize;
+        index[x + s[0] * (y + s[1] * z)] = i;
+    }
     if k == 1 {
-        // The dense form, handed to the world crate's constructor in one call.
         let mut voxels = vec![AIR; index.len()];
         let mut mask = vec![0u64; index.len().div_ceil(64)];
         for (at, &i) in index.iter().enumerate() {
@@ -366,6 +494,13 @@ fn model_prefab(model: &VoxModel, map: &VoxMap, mirror: bool, k: u32) -> Result<
 fn walk(file: &VoxFile, honor_hidden: bool) -> Result<Vec<Found>, SceneError> {
     let mut out = Vec::new();
     if file.nodes.is_empty() {
+        if file.models.len() > MAX_PLACEMENTS {
+            return Err(VoxError::Malformed {
+                chunk: *b"nSHP",
+                what: "places more models than MAX_PLACEMENTS",
+            }
+            .into());
+        }
         for model in 0..file.models.len() {
             out.push(Found {
                 model,
@@ -381,7 +516,7 @@ fn walk(file: &VoxFile, honor_hidden: bool) -> Result<Vec<Found>, SceneError> {
     let counts = file.check_graph()?;
     let places = |c: &u32| counts.get(c).is_some_and(|&n| n > 0);
     let hidden_layer = |l: i32| file.layers.get(&l).is_some_and(|x| x.hidden);
-    let mut stack = vec![(0u32, [0i32; 3], Frame::IDENTITY, None::<i32>)];
+    let mut stack = vec![(0u32, [0i64; 3], Frame::IDENTITY, None::<i32>)];
     while let Some((id, t, frame, layer)) = stack.pop() {
         if honor_hidden && file.hidden.contains(&id) {
             continue;
@@ -401,13 +536,20 @@ fn walk(file: &VoxFile, honor_hidden: bool) -> Result<Vec<Found>, SceneError> {
                     continue;
                 }
                 let layer = layer.or((l >= 0).then_some(l));
-                let d = frame.apply(*translation);
-                let mut sum = [0; 3];
+                let d = frame.apply_i64(*translation);
+                let mut sum = [0i64; 3];
                 for k in 0..3 {
                     sum[k] = t[k].checked_add(d[k]).ok_or(VoxError::Malformed {
                         chunk: *b"nTRN",
                         what: "composed _t overflows i32",
                     })?;
+                    if i32::try_from(sum[k]).is_err() {
+                        return Err(VoxError::Malformed {
+                            chunk: *b"nTRN",
+                            what: "composed _t overflows i32",
+                        }
+                        .into());
+                    }
                 }
                 let own = Frame::of_node(file, id, *rot);
                 stack.push((*child, sum, own.then(frame), layer));
@@ -422,6 +564,7 @@ fn walk(file: &VoxFile, honor_hidden: bool) -> Result<Vec<Found>, SceneError> {
                 );
             }
             Node::Shape { models } => {
+                let translation = t.map(|v| v as i32);
                 for &m in models {
                     if out.len() == MAX_PLACEMENTS {
                         return Err(VoxError::Malformed {
@@ -432,7 +575,7 @@ fn walk(file: &VoxFile, honor_hidden: bool) -> Result<Vec<Found>, SceneError> {
                     }
                     out.push(Found {
                         model: m as usize,
-                        translation: t,
+                        translation,
                         frame,
                         layer,
                     });

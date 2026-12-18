@@ -527,3 +527,19 @@ fn a_material_line_wins_over_the_palette() {
     assert_eq!(part.get([1, 0, 0]), by_name(&table, "vox #00ff00"));
     let _ = Slot::Unset;
 }
+
+/// Plan 0148 Phase 2: `Rig::parse` checks `MAX_PARTS = 16` before `check_names` runs O(P^3)
+/// parent-cycle walks.
+#[test]
+fn rig_parse_refuses_more_than_max_parts_before_graph_walk() {
+    use std::fmt::Write as _;
+    let mut text = String::from("vox a.vox\n");
+    // 500 cyclic parts: rejected on part 17 during parse, never reaching O(P^3) walk.
+    for i in 0..500 {
+        let parent = (i + 1) % 500;
+        let _ = writeln!(text, "part p{i} model 0 parent p{parent} pivot 0 0 0");
+    }
+    let err = Rig::parse(&text).unwrap_err();
+    assert_eq!(err.line, Some(18), "rejected on 17th part (line 18): {err}");
+    assert!(err.message.contains("16"), "{err}");
+}

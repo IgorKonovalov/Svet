@@ -275,6 +275,12 @@ fn send_all(clients: &[Box<dyn Channel + Send + Sync>], bytes: Vec<u8>) {
     }
 }
 
+/// Per-client input payload budget drained in one [`Server::tick`]: keeps a single flooded
+/// client from exhausting Wasm's 64 MiB linear memory or starving other clients.
+const MAX_CLIENT_INPUT_BYTES_PER_TICK: usize = 256 * 1024;
+/// Total input payload budget drained across all clients in one [`Server::tick`].
+const MAX_TICK_INPUT_BYTES: usize = 1024 * 1024;
+
 impl Server {
     /// A server writing its world through `writer`, at tick 0 with no prefabs registered.
     /// Calls `logic.init` with a host and `seed`; ops the logic applies there are logged at
@@ -393,11 +399,21 @@ impl Server {
     /// when the session has used every seq: an op or a boundary needed one past `u32::MAX`.
     pub fn tick(&mut self) -> TickReport {
         let mut inputs = Vec::new();
+        let mut tick_bytes = 0usize;
         for (i, c) in self.clients.iter().enumerate() {
             let client = u32::try_from(i).expect("client count fits u32");
+            let mut client_bytes = 0usize;
             while let Some(bytes) = c.try_recv() {
                 // A client sends only inputs; anything else is not addressed to the server.
                 if let Ok(Message::Input { bytes }) = Message::decode(&bytes) {
+                    let cost = bytes.len().max(16);
+                    if client_bytes.saturating_add(cost) > MAX_CLIENT_INPUT_BYTES_PER_TICK
+                        || tick_bytes.saturating_add(cost) > MAX_TICK_INPUT_BYTES
+                    {
+                        continue;
+                    }
+                    client_bytes += cost;
+                    tick_bytes += cost;
                     inputs.push(ClientInput { client, bytes });
                 }
             }
@@ -548,10 +564,15 @@ impl Server {
                 j += 1;
             }
             let this_tick = &logged[start..j];
-            let boundary = this_tick.iter().find_map(|e| match e {
-                LogEntry::Boundary { seq, .. } => Some(*seq),
-                LogEntry::Op { .. } => None,
-            });
+            let mut boundary = None;
+            for e in this_tick {
+                if let LogEntry::Boundary { seq, .. } = *e {
+                    if boundary.is_some() {
+                        return Err(ResimError::Differs { tick, seq });
+                    }
+                    boundary = Some(seq);
+                }
+            }
             let mut pending = Vec::new();
             if let Some(b) = boundary {
                 let next = *server.next_seq.get_mut();
@@ -574,6 +595,16 @@ impl Server {
             if server.seq_spent {
                 return Err(ResimError::SeqSpace { tick });
             }
+        }
+        let last_emitted = server.ops.entries().last().map(LogEntry::seq);
+        if let Some(extra) = logged
+            .iter()
+            .find(|e| last_emitted.is_none_or(|last| e.seq() > last))
+        {
+            return Err(ResimError::Differs {
+                tick: extra.tick(),
+                seq: extra.seq(),
+            });
         }
         Ok(server.ops)
     }
