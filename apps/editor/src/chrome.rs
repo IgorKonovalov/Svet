@@ -9,7 +9,7 @@
 use crate::line::{EntryRow, Kind};
 use crate::ui::bottom::Tab;
 use crate::ui::{Model, settings};
-use flythrough::inspect::roles::{MENUS, TOOLBAR, WHEEL};
+use svet_runtime::inspect::{Glance, Roles, VERSION};
 
 /// The fixed panels' sizes in points, each with its margins; the scene panel takes the rest.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,6 +61,8 @@ impl Layout {
 pub struct Chrome {
     pub model: Model,
     pub layout: Layout,
+    /// Host-supplied UI role hints (toolbar, wheel, main menus and fixed key rows).
+    pub roles: Roles,
     /// Whether the view has the input rather than the panels.
     pub view: bool,
     /// `F11`: the scene takes the whole window.
@@ -79,7 +81,7 @@ pub struct Chrome {
 
 /// The glance row's words: the frame, the main thread, the bake thread and the GPU in
 /// milliseconds, and the frames per second.
-pub fn glance_words(g: &flythrough::inspect::Glance) -> String {
+pub fn glance_words(g: &Glance) -> String {
     let opt = |v: Option<f32>| v.map_or_else(|| "-".to_owned(), |v| format!("{v:.1}"));
     let fps = if g.frame_ms > 0.0 {
         1000.0 / g.frame_ms
@@ -224,20 +226,19 @@ impl Chrome {
                 self.model.bottom.tab = Tab::Project;
             }
         });
-        for (name, groups) in MENUS {
-            ui.menu_button(*name, |ui| {
-                match *name {
+        for &(name, groups) in self.roles.menus {
+            ui.menu_button(name, |ui| {
+                match name {
                     "View" => self.view_items(ui),
                     "Run" => self.hold_items(ui, send),
                     _ => {}
                 }
-                let names: Vec<&str> = groups.iter().map(|g| g.name()).collect();
                 for e in self
                     .model
                     .tree
                     .entries
                     .iter()
-                    .filter(|e| e.kind == Kind::Action && names.contains(&e.group.as_str()))
+                    .filter(|e| e.kind == Kind::Action && groups.contains(&e.group.as_str()))
                 {
                     if ui.button(&e.words).on_hover_text(&e.keys).clicked() {
                         send.push(settings::press(e));
@@ -247,10 +248,7 @@ impl Chrome {
         }
         ui.menu_button("Help", |ui| {
             ui.checkbox(&mut self.keys, "the keys");
-            ui.weak(format!(
-                "svet-inspect protocol {}",
-                flythrough::inspect::session::VERSION
-            ));
+            ui.weak(format!("svet-inspect protocol {VERSION}"));
         });
         ui.separator();
         ui.weak(if self.view {
@@ -283,7 +281,7 @@ impl Chrome {
         let find = |label: &str| -> Option<&EntryRow> {
             self.model.tree.entries.iter().find(|e| e.label == label)
         };
-        for label in TOOLBAR {
+        for label in self.roles.toolbar {
             if let Some(e) = find(label)
                 && ui.button(&e.words).on_hover_text(&e.keys).clicked()
             {
@@ -305,7 +303,7 @@ impl Chrome {
             send.push("step".to_owned());
         }
         ui.separator();
-        for label in WHEEL {
+        for label in self.roles.wheel {
             if let Some(e) = find(label)
                 && ui
                     .button(&e.words)
@@ -325,7 +323,7 @@ impl Chrome {
             .default_height(400.0)
             .show(ui.ctx(), |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    for (k, does) in flythrough::hud::menu::FIXED_ROWS {
+                    for (k, does) in self.roles.fixed_keys {
                         ui.monospace(format!("{k:<18}{does}"));
                     }
                     ui.separator();

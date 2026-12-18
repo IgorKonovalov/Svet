@@ -13,13 +13,59 @@ use crate::chrome::{Chrome, glance_words};
 pub use crate::chrome::{Layout, snap};
 use crate::link::Link;
 use crate::ui::{Model, TREE_EVERY_FRAMES};
-use flythrough::app::Flythrough;
-use flythrough::inspect::Session;
 use svet_app::winit::event::{ElementState, MouseButton, WindowEvent};
 use svet_app::winit::keyboard::{KeyCode, PhysicalKey};
 use svet_app::winit::window::Window;
 use svet_app::{App, Cursor, Flow, Gpu, Input, ShellTimes};
 use svet_render::wgpu;
+use svet_runtime::inspect::{Glance, Roles, Session};
+
+/// Application seam wrapped by [`Editor`] (ADR-0115): any [`svet_app::App`] speaking the
+/// `svet-inspect` line protocol can be hosted inside the editor window without linking
+/// `flythrough`.
+pub trait InspectApp: App {
+    /// Answers one `svet-inspect` line in process, pushing reply lines into `out`.
+    fn inspect_line(&mut self, session: &mut Session, line: &str, out: &mut Vec<String>);
+    /// Last frame's timing figures for the glance overlay, `None` when unavailable.
+    fn glance(&self, dt: f32) -> Option<Glance>;
+    /// Whether the simulation tick is paused and the current tick count, `None` before start.
+    fn held(&self) -> Option<(bool, u64)>;
+    /// Camera `(forward, right, up)` basis for the axis gizmo, `None` before start.
+    fn camera_basis(&self) -> Option<[[f32; 3]; 3]>;
+    /// Current transient notice line, if any.
+    fn notice(&self) -> Option<&str>;
+    /// Static editor UI role hints (toolbar, wheel, main menus, fixed key rows).
+    fn roles(&self) -> Roles {
+        Roles::default()
+    }
+}
+
+#[cfg(feature = "flythrough")]
+impl InspectApp for flythrough::app::Flythrough {
+    fn inspect_line(&mut self, session: &mut Session, line: &str, out: &mut Vec<String>) {
+        flythrough::app::Flythrough::inspect_line(self, session, line, out);
+    }
+
+    fn glance(&self, dt: f32) -> Option<Glance> {
+        flythrough::app::Flythrough::glance(self, dt)
+    }
+
+    fn held(&self) -> Option<(bool, u64)> {
+        flythrough::app::Flythrough::held(self)
+    }
+
+    fn camera_basis(&self) -> Option<[[f32; 3]; 3]> {
+        flythrough::app::Flythrough::camera_basis(self)
+    }
+
+    fn notice(&self) -> Option<&str> {
+        flythrough::app::Flythrough::notice(self)
+    }
+
+    fn roles(&self) -> Roles {
+        flythrough::inspect::roles::ROLES
+    }
+}
 
 /// The run's offscreen target, at the scene panel's size, and its texture in egui.
 struct Scene {
@@ -34,9 +80,9 @@ const SCENE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT
     .union(wgpu::TextureUsages::TEXTURE_BINDING)
     .union(wgpu::TextureUsages::COPY_SRC);
 
-/// The editor: the fly-through's app, its protocol session, and egui's state.
-pub struct Editor {
-    fly: Flythrough,
+/// The editor: any [`InspectApp`], its protocol session, and egui's state.
+pub struct Editor<A> {
+    app: A,
     session: Session,
     /// The panels' state: the model, the layout, the view's input, the maximised view.
     chrome: Chrome,
@@ -59,15 +105,15 @@ pub struct Editor {
 }
 
 /// The panels' link to the run: a line answered over it between frames.
-struct RunLink<'a> {
-    fly: &'a mut Flythrough,
+struct RunLink<'a, A> {
+    app: &'a mut A,
     session: &'a mut Session,
 }
 
-impl Link for RunLink<'_> {
+impl<A: InspectApp> Link for RunLink<'_, A> {
     fn send(&mut self, line: &str) -> Vec<String> {
         let mut out = Vec::new();
-        self.fly.inspect_line(self.session, line, &mut out);
+        self.app.inspect_line(self.session, line, &mut out);
         out
     }
 }
@@ -107,19 +153,21 @@ fn pressed(event: &WindowEvent) -> Option<KeyCode> {
     }
 }
 
-impl Editor {
-    /// The editor around `fly`, in the default layout.
-    pub fn new(fly: Flythrough) -> Self {
-        Self::with_layout(fly, Layout::default())
+impl<A: InspectApp> Editor<A> {
+    /// The editor around `app`, in the default layout.
+    pub fn new(app: A) -> Self {
+        Self::with_layout(app, Layout::default())
     }
 
-    /// The editor around `fly` in `layout`.
-    pub fn with_layout(fly: Flythrough, layout: Layout) -> Self {
+    /// The editor around `app` in `layout`.
+    pub fn with_layout(app: A, layout: Layout) -> Self {
+        let roles = app.roles();
         Self {
-            fly,
+            app,
             session: Session::default(),
             chrome: Chrome {
                 layout,
+                roles,
                 ..Chrome::default()
             },
             ctx: egui::Context::default(),
@@ -204,14 +252,14 @@ impl Editor {
         }
         if self.run_size != size {
             self.run_size = size;
-            self.fly.resized(&scene_gpu(gpu, size));
+            self.app.resized(&scene_gpu(gpu, size));
         }
     }
 
     /// Sends `lines` over the run, then the tree's ask when one is due.
     fn send(&mut self, lines: &[String]) {
         let mut link = RunLink {
-            fly: &mut self.fly,
+            app: &mut self.app,
             session: &mut self.session,
         };
         for line in lines {
@@ -282,13 +330,13 @@ impl Editor {
     }
 }
 
-impl App for Editor {
+impl<A: InspectApp> App for Editor<A> {
     fn device_request(&mut self, adapter: &wgpu::Adapter) -> (wgpu::Features, wgpu::Limits) {
-        self.fly.device_request(adapter)
+        self.app.device_request(adapter)
     }
 
     fn splash(&mut self, gpu: &Gpu, surface: &wgpu::TextureView) -> bool {
-        self.fly.splash(gpu, surface)
+        self.app.splash(gpu, surface)
     }
 
     fn init(&mut self, gpu: &Gpu) {
@@ -301,7 +349,7 @@ impl App for Editor {
         ));
         let size = self.chrome.layout.scene_guess(gpu.size);
         self.run_size = size;
-        self.fly.init(&scene_gpu(gpu, size));
+        self.app.init(&scene_gpu(gpu, size));
         self.fit_scene(gpu, size);
     }
 
@@ -309,11 +357,11 @@ impl App for Editor {
         if std::mem::take(&mut self.release) {
             input.release_all();
         }
-        self.fly.poll(input);
+        self.app.poll(input);
     }
 
     fn shell_times(&mut self, times: ShellTimes) {
-        self.fly.shell_times(times);
+        self.app.shell_times(times);
     }
 
     fn window_event(&mut self, window: &Window, event: &WindowEvent) -> bool {
@@ -395,10 +443,10 @@ impl App for Editor {
         let scene = self.scene.as_ref().map(|s| s.id);
         let mut send = Vec::new();
         let c = &mut self.chrome;
-        c.glance = self.fly.glance(dt).as_ref().map(glance_words);
-        c.held = self.fly.held();
-        c.basis = self.fly.camera_basis();
-        if let Some(n) = self.fly.notice()
+        c.glance = self.app.glance(dt).as_ref().map(glance_words);
+        c.held = self.app.held();
+        c.basis = self.app.camera_basis();
+        if let Some(n) = self.app.notice()
             && c.model.log.lines.last().is_none_or(|(_, last)| last != n)
         {
             let at = ctx.input(|i| i.time);
@@ -413,7 +461,7 @@ impl App for Editor {
         let flow = match &self.scene {
             Some(s) => {
                 let view = s.view.clone();
-                self.fly.frame(&scene_gpu(gpu, [w, h]), input, dt, &view)
+                self.app.frame(&scene_gpu(gpu, [w, h]), input, dt, &view)
             }
             None => Flow::Continue,
         };

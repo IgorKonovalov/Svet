@@ -54,7 +54,7 @@ impl Group {
     ];
 
     /// The group's name as its page title and the palette's prefix show it.
-    pub fn name(self) -> &'static str {
+    pub const fn name(self) -> &'static str {
         match self {
             Self::Moving => "moving",
             Self::Camera => "camera and paths",

@@ -10,9 +10,15 @@ description = "The engine's run-time policy as parts a game calls from its own l
 [lints]
 workspace = true
 
+[features]
+# Frame profiler collector (`Counting` allocator + puffin dump helpers, ADR-0077). Off by
+# default: without it no collector is linked and `profiling` scopes compile out.
+profiler = ["dep:puffin", "profiling/profile-with-puffin"]
+
 [dependencies]
 # Frame profiler scopes (ADR-0077): no-ops unless the application turns a collector on.
 profiling.workspace = true
+puffin = { workspace = true, optional = true }
 svet-world.workspace = true
 svet-render.workspace = true
 svet-entity.workspace = true

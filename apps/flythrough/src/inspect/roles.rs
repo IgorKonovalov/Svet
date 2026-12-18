@@ -2,7 +2,8 @@
 //! groups, so the editor's own source names none (ADR-0115 part 4). A test checks each label is
 //! an entry of the tree.
 
-use crate::hud::menu::Group;
+use crate::hud::menu::{FIXED_ROWS, Group};
+use svet_runtime::inspect::Roles;
 
 /// The toolbar's entries, each shown with its words and taken with one click: the world's
 /// source, the render profile and the view mode.
@@ -18,3 +19,24 @@ pub const MENUS: &[(&str, &[Group])] = &[
     ("View", &[Group::Readings]),
     ("Run", &[Group::Moving, Group::World]),
 ];
+
+const MENU_NAMES: &[(&str, &[&str])] = &[
+    (
+        "Edit",
+        &[
+            Group::Lights.name(),
+            Group::Entities.name(),
+            Group::Structures.name(),
+        ],
+    ),
+    ("View", &[Group::Readings.name()]),
+    ("Run", &[Group::Moving.name(), Group::World.name()]),
+];
+
+/// Editor UI role hints for the fly-through (`svet_runtime::inspect::Roles`).
+pub const ROLES: Roles = Roles {
+    toolbar: TOOLBAR,
+    wheel: WHEEL,
+    menus: MENU_NAMES,
+    fixed_keys: FIXED_ROWS,
+};

@@ -1,8 +1,7 @@
 //! Where a panel's line goes and its reply comes from (ADR-0115, part 4): a protocol
-//! [`Session`] over a [`Host`], in process, with no socket. In the window the host is the
-//! fly-through's run (`crate::app`); in the tests it is a [`flythrough::inspect::Sink`].
+//! [`Session`] over a [`Host`], in process, with no socket.
 
-use flythrough::inspect::{Host, Session};
+use svet_runtime::inspect::{Host, Session};
 
 /// Answers one protocol line.
 pub trait Link {

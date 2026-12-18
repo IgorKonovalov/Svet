@@ -3,8 +3,11 @@
 //! fly-through's own tables, so a renamed entry cannot leave a stale copy here. The protocol's
 //! own reply words (`session::REPLIES`) are the editor's to name, a page's name among them.
 
+#[cfg(feature = "flythrough")]
 use flythrough::hud::menu::{Group, entries};
+#[cfg(feature = "flythrough")]
 use flythrough::inspect::session::{PAGES, REPLIES};
+#[cfg(feature = "flythrough")]
 use std::path::Path;
 
 /// The string literals of a Rust source: the text between unescaped double quotes outside
@@ -37,6 +40,7 @@ fn literals(source: &str) -> Vec<String> {
     out
 }
 
+#[cfg(feature = "flythrough")]
 fn sources(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
     for e in std::fs::read_dir(dir).expect("reads the source directory") {
         let p = e.expect("an entry").path();
@@ -48,6 +52,7 @@ fn sources(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
+#[cfg(feature = "flythrough")]
 #[test]
 fn the_editors_source_names_no_entry() {
     let mut names: Vec<String> = entries().map(|e| e.label.to_owned()).collect();

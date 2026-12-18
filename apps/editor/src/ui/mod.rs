@@ -79,7 +79,7 @@ impl Model {
     /// (for the pages) and `files`.
     pub fn refresh(&mut self, link: &mut dyn Link) {
         if self.pages.is_empty() {
-            let hello = format!("hello\t{}", flythrough::inspect::session::VERSION);
+            let hello = format!("hello\t{}", svet_runtime::inspect::VERSION);
             self.ask(&hello, link);
             self.ask("files", link);
         }

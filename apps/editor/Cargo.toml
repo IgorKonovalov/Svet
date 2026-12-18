@@ -18,6 +18,11 @@ path = "src/lib.rs"
 [[bin]]
 name = "svet-editor"
 path = "src/main.rs"
+required-features = ["flythrough"]
+
+[[test]]
+name = "gpu_editor"
+required-features = ["flythrough"]
 
 # The only member that links a UI library (ADR-0115): egui, drawn with egui-wgpu on the
 # engine's device and fed by egui-winit from the shell's event hook.
@@ -25,14 +30,20 @@ path = "src/main.rs"
 egui.workspace = true
 egui-wgpu.workspace = true
 egui-winit.workspace = true
-flythrough = { path = "../flythrough" }
+flythrough = { path = "../flythrough", optional = true }
 log.workspace = true
 svet-app.workspace = true
 svet-render.workspace = true
+svet-runtime.workspace = true
 
 [features]
-# The fly-through's frame profiler (`--profiler-dump`), as its own feature of that name.
-profiler = ["flythrough/profiler"]
+default = ["flythrough"]
+# The standalone `svet-editor` binary wrapping `apps/flythrough`; disable to embed
+# `svet_editor::app::Editor<A: InspectApp>` in an external game without linking `flythrough`.
+flythrough = ["dep:flythrough"]
+# The frame profiler (`--profiler-dump`), turning on `svet-runtime/profiler` (and
+# `flythrough/profiler` when the `flythrough` feature is enabled).
+profiler = ["flythrough?/profiler", "svet-runtime/profiler"]
 
 [dev-dependencies]
 pollster.workspace = true

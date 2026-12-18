@@ -3434,6 +3434,7 @@ dependencies = [
  "pollster",
  "svet-app",
  "svet-render",
+ "svet-runtime",
 ]
 
 [[package]]
@@ -3475,6 +3476,7 @@ name = "svet-runtime"
 version = "0.97.0"
 dependencies = [
  "profiling",
+ "puffin",
  "svet-entity",
  "svet-render",
  "svet-world",
