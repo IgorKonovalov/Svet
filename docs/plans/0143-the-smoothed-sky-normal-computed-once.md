@@ -117,7 +117,7 @@ fn gradient_code(g: vec3<i32>) -> u32 {
 | phase | owner | state |
 |---|---|---|
 | 1: Lazy `hit` `surface_normal` and `countOneBits` `gradient27_normal` | dev | done (all `gpu_walk`, `gpu_bake`, `gpu_far_field`, `gpu_look`, `gpu_outdoor_golden` pass unchanged; RTX Floor ABBA logged in `docs/plans/logs/0143.md`) |
-| 2: The spike: where the remaining sky term's time goes | dev | not started |
+| 2: The spike: where the remaining sky term's time goes | dev | done (RTX Floor spike logged in `docs/plans/logs/0143.md`; decision rule picks C1 with `hit_info` bit-budget & `H` caveats noted for Phase 3) |
 | 3: The picked carrier and dropping `Walk` from `temporal` | dev | not started |
 | 4: Removals and the docs | dev | not started |
 | 5: The tip's readings | dev | not started |

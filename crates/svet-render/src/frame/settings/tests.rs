@@ -78,7 +78,8 @@ fn the_default_second_word_holds_the_sun_walk() {
 fn the_far_hooks_set_their_own_second_word_bits() {
     use super::{
         KeyCover, LIGHTING2_HOOK_FAR_LIT, LIGHTING2_HOOK_FAR_MATERIAL,
-        LIGHTING2_HOOK_FAR_NORMAL_UP, LIGHTING2_HOOK_FAR_WINDOW_UP, LightHooks, Lighting,
+        LIGHTING2_HOOK_FAR_NORMAL_UP, LIGHTING2_HOOK_FAR_WINDOW_UP, LIGHTING2_HOOK_SKY_DIRS_OFF,
+        LIGHTING2_HOOK_SKY_GRAD_OFF, LightHooks, Lighting,
     };
     let d = LightHooks::default();
     assert_eq!(d.bits2(), 0);
@@ -96,6 +97,14 @@ fn the_far_hooks_set_their_own_second_word_bits() {
             far_window_up: true,
             ..d
         },
+        LightHooks {
+            sky_grad_off: true,
+            ..d
+        },
+        LightHooks {
+            sky_dirs_off: true,
+            ..d
+        },
     ];
     assert_eq!(
         one.map(LightHooks::bits2),
@@ -104,6 +113,8 @@ fn the_far_hooks_set_their_own_second_word_bits() {
             LIGHTING2_HOOK_FAR_LIT,
             LIGHTING2_HOOK_FAR_MATERIAL,
             LIGHTING2_HOOK_FAR_WINDOW_UP,
+            LIGHTING2_HOOK_SKY_GRAD_OFF,
+            LIGHTING2_HOOK_SKY_DIRS_OFF,
         ]
     );
     for h in one {

@@ -49,6 +49,8 @@ mod canopy {
                     far_lit: false,
                     far_material: false,
                     far_window_up: false,
+                    sky_grad_off: false,
+                    sky_dirs_off: false,
                 },
             },
             Arm {
@@ -70,6 +72,8 @@ mod canopy {
                     far_lit: false,
                     far_material: false,
                     far_window_up: false,
+                    sky_grad_off: false,
+                    sky_dirs_off: false,
                 },
             },
             Arm {
@@ -91,6 +95,8 @@ mod canopy {
                     far_lit: false,
                     far_material: false,
                     far_window_up: false,
+                    sky_grad_off: false,
+                    sky_dirs_off: false,
                 },
             },
             Arm {
@@ -112,6 +118,8 @@ mod canopy {
                     far_lit: false,
                     far_material: false,
                     far_window_up: false,
+                    sky_grad_off: false,
+                    sky_dirs_off: false,
                 },
             },
         ];

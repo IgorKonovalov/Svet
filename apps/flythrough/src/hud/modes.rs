@@ -840,7 +840,12 @@ impl Modes {
             out.push_str("stair rules off, ");
         }
         // `--light-hooks`' words, joined by `+`: `light hooks keyoff+skyalways, `.
-        let named = [(h.key_off, "keyoff"), (h.sky_ray_always, "skyalways")];
+        let named = [
+            (h.key_off, "keyoff"),
+            (h.sky_ray_always, "skyalways"),
+            (h.sky_grad_off, "skygradoff"),
+            (h.sky_dirs_off, "skydirsoff"),
+        ];
         let mut first = true;
         for (_, name) in named.iter().filter(|(on, _)| *on) {
             out.push_str(if first { "light hooks " } else { "+" });
