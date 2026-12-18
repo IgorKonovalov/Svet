@@ -773,4 +773,29 @@ mod tests {
         );
         assert_eq!((b, e), (1, 1), "walk.wgsl's arms markers");
     }
+
+    /// The temporal passes link neither `walk.wgsl` (`var<private> walk: Walk`) nor `entity.wgsl`
+    /// (Plan 0143 Phase 3).
+    #[test]
+    fn temporal_links_neither_walk_nor_entity() {
+        use super::super::pipelines::{P_TEMPORAL, P_TEMPORAL_COUNTING};
+        for p in [P_TEMPORAL, P_TEMPORAL_COUNTING] {
+            assert!(
+                !PASSES[p].modules.contains(&WALK_WGSL),
+                "{} links WALK_WGSL",
+                PASSES[p].label
+            );
+            assert!(
+                !PASSES[p].modules.contains(&ENTITY_WGSL),
+                "{} links ENTITY_WGSL",
+                PASSES[p].label
+            );
+            let src = PASSES[p].source();
+            assert!(
+                !src.contains("var<private> walk: Walk"),
+                "{} compiles private Walk state",
+                PASSES[p].label
+            );
+        }
+    }
 }

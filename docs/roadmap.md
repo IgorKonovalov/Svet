@@ -1150,6 +1150,18 @@ against the baked store: no probe or store term takes sun or sky light.
   for newly drawn clip chunks in the same sync. At rest zero pixels regress (`gpu:atrous` ABBA
   `+0.001 ms` on RTX 3080 Laptop, High; Floor rest `gpu:light` 0.29 to 0.72 ms, denoise 1.36 to
   1.89 ms; RENOIR Portable forest and ruins queued in the night batch).
+- **The smoothed sky normal, computed once** ([Plan 0143](plans/done/0143-the-smoothed-sky-normal-computed-once.md),
+  closed 2026-12-18; no ADR): `hit.wgsl`'s `window_term_normal` evaluates `term_handoff` and the
+  near-map store normal lazily before calling `surface_normal` (fixing the `0 < w < 1`
+  `mix(nf, s, w)` blend), `gradient27_normal` lives stateless in `mirror.wgsl` and assembles its
+  27-bit neighbourhood mask across `1..=8` full/uniform bricks with 6 `countOneBits` ops (falling
+  back to `mirror_solid_at` only beside LOD chunks, bit-identical across all 512 coordinates and
+  every neighbour kind), and `P_TEMPORAL`/`P_TEMPORAL_COUNTING` drop both `WALK_WGSL` (`var<private>
+  walk: Walk`) and `ENTITY_WGSL`. Zero goldens move and zero knobs are added; RTX 3080 Laptop
+  Floor `gpu:temporal + gpu:hit` ABBA drops 0.391 to 0.616 ms forest, 0.713 to 0.753 ms ruins and
+  0.154 to 0.160 ms cave, bringing Floor Denoise (`--settle-far`) to 1.237 ms forest, 1.304 hills,
+  1.349 ruins and 0.482 cave (High forest 3.606 ms, loaded: indicative; eight RADV RENOIR
+  Portable/Floor forest and ruins cells queued in the night batch).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two

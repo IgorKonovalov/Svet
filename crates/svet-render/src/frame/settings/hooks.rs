@@ -43,7 +43,7 @@ pub struct LightHooks {
     pub far_lit: bool,
     /// A clip level's hit takes material 1.
     pub far_material: bool,
-    /// A near walk's hit whose far normal weighs in (`walk.wgsl` `far_normal_weight` over 0)
+    /// A near walk's hit whose far normal weighs in (`mirror.wgsl` `far_normal_weight` over 0)
     /// takes the normal +z: the window's half of the normal held (`far_normal_up` the clip's).
     pub far_window_up: bool,
 }

@@ -348,7 +348,7 @@ fn store_key_visibility(head: StoreHead, v: vec3<i32>, face: u32, n: vec3<f32>) 
 // queued for the chunk (its summary not SKY_STALE); else, with LIGHTING_HOOK_COLUMN_PRIOR, the
 // column's answer held (`column_estimate`), or where the face holds the no-record value
 // (`no_record_holds`: the face in the open or where no sky ray is drawn,
-// `drawn` false, walk.wgsl's `sky_ray_drawn`) that value (`no_record_value`) where the chunk's
+// `drawn` false, mirror.wgsl's `sky_ray_drawn`) that value (`no_record_value`) where the chunk's
 // summary is not stale; 0 in
 // y for none (the light pass casts the sky ray), and under the `black` and `parent` modes.
 // shade.wgsl's `sky_chained` is the same test.

@@ -1,18 +1,18 @@
 # 0143: The smoothed sky normal, computed once
 
-> **Status:** approved, 2026-12-15
+> **Status:** done, 2026-12-18 (closed — zero blocking findings)
 > **Created:** 2026-12-15
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
+> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../../roadmap.md)
 > **Related ADRs:** ADR-0070, ADR-0082, ADR-0112; none new unless the spike picks the store
 > **Runs:** Wave 2 start, after Plans 0145, 0147 and 0148 merge; ahead of Audit Unit D on the GPU lock.
 
 ## TL;DR
 
-Outdoors the temporal pass is the largest GPU scope, and `hit` also pays an eager `gradient27_normal` tax it immediately discards. `--sky-normal face` takes `gpu:temporal` from 1.76 to 0.54 ms in the forest and from 2.94 to 0.81 ms in the ruins at Floor on the RTX, while [`2026-12-17-deep-audit.md`](../reviews/2026-12-17-deep-audit.md) (Unit C) showed `hit.wgsl` evaluates `surface_normal` (`gradient27_normal`) eagerly before `window_term_normal` overwrites it (also double-blending `mix(n, s, w)` instead of `mix(nf, s, w)` for `0 < w < 1`), `gradient27_normal`'s mask path runs a 27-iteration float loop instead of 6 `countOneBits` bitmask counts, and `temporal` links `WALK_WGSL` (`var<private> walk: Walk`, 23 scalars/lane) and unused `ENTITY_WGSL`. Phase 1 lands the lazy `window_term_normal` and `countOneBits` stencil; Phase 2 runs the `--light-hooks` spike to pick carrier C1 (13-bit gradient in `hit`) or C2 (cross-brick border masks in `gradient27_normal`); Phase 3 builds the picked carrier and drops `Walk` and `ENTITY_WGSL` from `temporal`. The first thing seen is `gpu_walk` proving bit-identical normals across all 512 brick-local coordinates with `countOneBits` and `gpu:hit` dropping on high-altitude views.
+Outdoors the temporal pass is the largest GPU scope, and `hit` also pays an eager `gradient27_normal` tax it immediately discards. `--sky-normal face` takes `gpu:temporal` from 1.76 to 0.54 ms in the forest and from 2.94 to 0.81 ms in the ruins at Floor on the RTX, while [`2026-12-17-deep-audit.md`](../../reviews/2026-12-17-deep-audit.md) (Unit C) showed `hit.wgsl` evaluates `surface_normal` (`gradient27_normal`) eagerly before `window_term_normal` overwrites it (also double-blending `mix(n, s, w)` instead of `mix(nf, s, w)` for `0 < w < 1`), `gradient27_normal`'s mask path runs a 27-iteration float loop instead of 6 `countOneBits` bitmask counts, and `temporal` links `WALK_WGSL` (`var<private> walk: Walk`, 23 scalars/lane) and unused `ENTITY_WGSL`. Phase 1 lands the lazy `window_term_normal` and `countOneBits` stencil; Phase 2 runs the `--light-hooks` spike to pick carrier C1 (13-bit gradient in `hit`) or C2 (cross-brick border masks in `gradient27_normal`); Phase 3 builds the picked carrier and drops `Walk` and `ENTITY_WGSL` from `temporal`. The first thing seen is `gpu_walk` proving bit-identical normals across all 512 brick-local coordinates with `countOneBits` and `gpu:hit` dropping on high-altitude views.
 
 ## Context & decision
 
-On the RTX at Floor (1920 x 1080, loaded, [`2026-12-15-performance.md`](../reviews/2026-12-15-performance.md) section 2), the smoothed sky term accounts for 1.25 ms of `gpu:temporal` in the forest and 2.1 ms in the ruins (`docs/nfr.md` section 2 budgets Denoise at 2.0 ms, missed at 3.3 to 3.4 ms; RENOIR reads 21.8 to 32.4 ms). On `main` (with `chore-sky-fold` and Plan 0131 merged), `sky_baked_term` (`store_read.wgsl:390`) and `surface_normal` (`walk.wgsl:961`) both call `gradient27_normal` (`walk.wgsl:904`), which only uses brick masks at local `1..=6` (216 of 512 positions) and runs 26 `occupancy` descents on the 296 border positions; `hit.wgsl:262` calls `surface_normal` eagerly even where `window_term_normal` (`:301-328`) overwrites it from `near_store` or `level 1`, and `frame/pipelines.rs:110-125` links `WALK_WGSL` and `ENTITY_WGSL` into `temporal`.
+On the RTX at Floor (1920 x 1080, loaded, [`2026-12-15-performance.md`](../../reviews/2026-12-15-performance.md) section 2), the smoothed sky term accounts for 1.25 ms of `gpu:temporal` in the forest and 2.1 ms in the ruins (`docs/nfr.md` section 2 budgets Denoise at 2.0 ms, missed at 3.3 to 3.4 ms; RENOIR reads 21.8 to 32.4 ms). On `main` (with `chore-sky-fold` and Plan 0131 merged), `sky_baked_term` (`store_read.wgsl:390`) and `surface_normal` (`walk.wgsl:961`) both call `gradient27_normal` (`walk.wgsl:904`), which only uses brick masks at local `1..=6` (216 of 512 positions) and runs 26 `occupancy` descents on the 296 border positions; `hit.wgsl:262` calls `surface_normal` eagerly even where `window_term_normal` (`:301-328`) overwrites it from `near_store` or `level 1`, and `frame/pipelines.rs:110-125` links `WALK_WGSL` and `ENTITY_WGSL` into `temporal`.
 
 We first eliminate the wasted `hit` work and rewrite `gradient27_normal`'s mask stencil with 6 `countOneBits` ops (Phase 1), then measure the remaining `sky_baked_term` split with two temporary `--light-hooks` switches (Phase 2) to pick between **C1** (`hit` carries the three `-9..=9` integer sums in 13 bits) and **C2** (`gradient27_normal` reads neighbour bricks' mask words across borders, helping `hit`, `bake` and `sky_light.wgsl` alike), and drop `WALK_WGSL`'s stateful `Walk` DDA and `ENTITY_WGSL` from `temporal` (Phase 3). Any phase whose timed scope sum misses the allowance is reverted; the plan stops for the architect if direction reads cost more than the gradient; and the close review may start before the RENOIR night batch.
 
@@ -41,14 +41,14 @@ Each phase is one dev brief and one commit. Timing is read as interleaved ABBA p
   - `G - H >= A` and `G - H > 0.5 * G`: **C1**.
   - otherwise: **C2**.
 
-### Phase 3: The picked carrier and dropping `Walk` from `temporal`
+### Phase 3: Carrier C2 (cross-brick border masks) and dropping `Walk` from `temporal`
 - **Owner skill:** dev
-- **What:** Build the picked carrier (C1: 13-bit gradient sums from `hit`; C2: cross-brick border mask words in `gradient27_normal`) and split stateless column and normal helpers out of `walk.wgsl` so `temporal` and `temporal counting` drop `WALK_WGSL` (`var<private> walk: Walk`) and `ENTITY_WGSL`.
-- **Files touched:** `crates/svet-render/src/frame/pipelines.rs`, `crates/svet-render/src/shaders/walk.wgsl`, `crates/svet-render/src/shaders/hitrec.wgsl` (or stateless `voxel_normal.wgsl` + `frame/shaders.rs`), `crates/svet-render/tests/gpu_walk.rs`, plus under C1: `shaders/hit.wgsl`, `shaders/store_read.wgsl`.
+- **What:** Implement C2: assemble the 27-bit stencil across `1..=8` bricks in stateless `gradient27_normal` (in `mirror.wgsl`, reading neighbour brick mask words or uniform occupancy directly and falling back on LOD chunks; update `bake/pipeline.rs` `LOD_ORIGIN` target). Move `same_thing` to `hitrec.wgsl` and `prev_world` to `pair.wgsl`, dropping `WALK_WGSL` and `ENTITY_WGSL` from `temporal`.
+- **Files touched:** `crates/svet-render/src/frame/pipelines.rs`, `crates/svet-render/src/bake/pipeline.rs`, `crates/svet-render/src/shaders/mirror.wgsl`, `crates/svet-render/src/shaders/walk.wgsl`, `crates/svet-render/src/shaders/hitrec.wgsl`, `crates/svet-render/src/shaders/pair.wgsl`, `crates/svet-render/tests/gpu_walk.rs`.
 - **Done when:**
-  - Exact: `PASSES[P_TEMPORAL]` and `PASSES[P_TEMPORAL_COUNTING]` include neither `ENTITY_WGSL` nor `WALK_WGSL`'s `var<private> walk: Walk` / DDA (`COLUMN_CELL`, `COLUMN_CELLS`, `column_top`, `above_column`, `far_normal_weight`, and under C2 stateless `descend`/`occupancy`/`gradient27_normal`, live in a stateless module without `var<private>`).
-  - Exact: `gpu_walk`'s `the_mask_path_equals_the_lookup_path` holds bit-for-bit across all 512 local coordinates including border voxels beside a full brick, a uniform brick, a LOD chunk and the window edge (~5 s on lavapipe), or under C1 the carried 13-bit normal equals `gradient27_normal` bit-for-bit at every near world hit; no golden file changes across `gpu_walk`, `gpu_frame`, `gpu_outdoor_golden`, `gpu_look` and `gpu_far_field`.
-  - Noisy, the stop: forest and ruins at Floor, two ABBA pairs each against Phase 1's commit. `gpu:temporal + gpu:hit` falls by more than the allowance `A` of `gpu:temporal` in every pair (else the carrier part is reverted while keeping the `Walk`/`ENTITY_WGSL` module split if that alone meets `>= 0`). Cave (no sky term) is logged as control.
+  - Exact: `PASSES[P_TEMPORAL]` and `PASSES[P_TEMPORAL_COUNTING]` include neither `ENTITY_WGSL` nor `WALK_WGSL` (`COLUMN_CELL`, `COLUMN_CELLS`, `column_top`, `above_column`, `far_normal_weight`, `lod_level` and stateless `gradient27_normal` live in `mirror.wgsl` without `var<private> walk: Walk`; `same_thing` lives in `hitrec.wgsl` and `prev_world`/`entity_moved` in `pair.wgsl`; `the_bake_module_reads_the_entrys_job` and `shader_sources` validation pass).
+  - Exact: `gpu_walk`'s `the_mask_path_equals_the_lookup_path` (plus border cases beside a full brick, a uniform opaque/air/translucent brick, a LOD chunk and the window edge) holds bit-for-bit across all 512 local coordinates; no golden file changes across `gpu_walk`, `gpu_bake`, `gpu_frame`, `gpu_outdoor_golden`, `gpu_look` and `gpu_far_field`.
+  - Noisy, the stop: forest and ruins at Floor, two ABBA pairs each against Phase 1's commit (`3832f586`). `gpu:temporal + gpu:hit` falls by more than the allowance `A` (`0.100 ms`) of `gpu:temporal` in every pair (else the C2 border path is reverted while keeping the `Walk`/`ENTITY_WGSL` split if that alone meets `>= 0`). Cave (no sky term) is logged as control.
 
 ### Phase 4: Removals and the docs
 - **Owner skill:** dev
@@ -111,25 +111,38 @@ fn gradient_code(g: vec3<i32>) -> u32 {
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-17 | architect | 1–5 | Folded 2026-12-17 deep-audit Unit C (on the owner's audit sequence): added Phase 1 for lazy `window_term_normal` (`mix(nf, s, w)`) and 6x `countOneBits` `gradient27_normal`, dropped `WALK_WGSL`'s private `Walk` and `ENTITY_WGSL` from `temporal` in Phase 3, and refreshed `temporal.wgsl`/`store_read.wgsl` paths to current `main`. |
+| 2026-12-18 | architect | 3 | Locked Phase 3 onto **C2** (stateless cross-brick border mask assembly in `mirror.wgsl` + `same_thing` in `hitrec.wgsl` + `prev_world` in `pair.wgsl`, taken on the recommendation, orchestrator, 2026-12-18): Phase 2 verified no lossless 13-bit slot exists across `hit_info` (8 free flag bits; `info.z` is full `u16` `MaterialId`), `hit_pos` or `transmit`, a 5th storage texture exceeds `wgpu::Limits::default().max_storage_textures_per_shader_stage == 4` (+4.15 MB VRAM), `--look gradient27` understated C1's `H` by skipping `window_term_normal`'s `lit_read`, and `56.6-57.9%` of near hits sit on brick borders (`0`/`7`) where C2 (0 B VRAM, 0 limit raises, avg `1.97` bricks/hit) accelerates `temporal`, `hit`, `sky_light` and `bake` alike without loosening Phase 3's timing bar. |
 
 ## Implementation log
 
 | phase | owner | state |
 |---|---|---|
-| 1: Lazy `hit` `surface_normal` and `countOneBits` `gradient27_normal` | dev | not started |
-| 2: The spike: where the remaining sky term's time goes | dev | not started |
-| 3: The picked carrier and dropping `Walk` from `temporal` | dev | not started |
-| 4: Removals and the docs | dev | not started |
-| 5: The tip's readings | dev | not started |
+| 1: Lazy `hit` `surface_normal` and `countOneBits` `gradient27_normal` | dev | done (all `gpu_walk`, `gpu_bake`, `gpu_far_field`, `gpu_look`, `gpu_outdoor_golden` pass unchanged; RTX Floor ABBA logged in `docs/plans/logs/0143.md`) |
+| 2: The spike: where the remaining sky term's time goes | dev | done (RTX Floor spike logged in `docs/plans/logs/0143.md`; decision rule picks C1 with `hit_info` bit-budget & `H` caveats noted for Phase 3) |
+| 3: Carrier C2 (cross-brick border masks) and dropping `Walk` from `temporal` | dev | done (`P_TEMPORAL`/`P_TEMPORAL_COUNTING` drop `WALK_WGSL` & `ENTITY_WGSL`; all 512 coordinates + cross-brick neighbour kinds match lookup bit-for-bit on RTX & lavapipe; goldens unchanged; RTX Floor ABBA `temporal + hit` `-0.391..-0.616 ms` forest, `-0.713..-0.753 ms` ruins, `-0.154..-0.160 ms` cave in `docs/plans/logs/0143.md`) |
+| 4: Removals and the docs | dev | done (`skygradoff`/`skydirsoff` removed and refused; shader headers & `docs/flythrough.md` updated; `check-budgets.mjs` 187/188 flags unchanged; `ci-cheap.mjs` 20/20; all 86 Phase 3 RTX GPU tests pass; `loc.mjs` delta logged in `docs/plans/logs/0143.md`) |
+| 5: The tip's readings | dev | done (RTX Floor/High tip batch at merged tip `e20cd213` recorded in `docs/nfr.md` §2, `docs/nfr/02-frame-budget.md`, and `docs/plans/logs/0143.md`; 8 RADV night cells queued in `.git/svet-night-queue`) |
 
 ### Notes
+
+- **Phase 3 deviations (same crate `svet-render`, no bar/API/ADR change):**
+  - Moved `entity_data` (group 0 binding 15), `override ENTITIES`, `ENTITY_SLOT_MASK`, `ENTITY_RECORD_BITS`, `entity_f`/`entity_row`/`entity_xform`, `entity_moved`, `prev_world`, and `same_thing` from `crates/svet-render/src/shaders/entity.wgsl` into `hitrec.wgsl` (and pointed `crates/svet-render/src/entities/mod.rs`'s `the_shader_reads_the_slot_bits_the_mirror_packs` at `hitrec.wgsl`) instead of duplicating `prev_world`/`entity_moved` in `pair.wgsl`, because `no_wgsl_function_is_defined_in_two_shader_files` (`frame/compose.rs`) forbids defining any WGSL function in two files and `shade.wgsl`/`fsr2/input.wgsl` call `entity_moved`/`prev_world` without `pair.wgsl`; `far_sun` leaves binding 15 unreferenced (`gpu_far_field` passes).
+  - Used `floor_div(..., 8)` / `floor_div(..., 64)` in `mirror.wgsl` (NVIDIA Vulkan 615.78.08 `_nv002nvvm` SIGSEGVed on `vec3<i32> >> vec3<u32>(3u)`) and merged `surface_normal`'s two `gradient27_normal` call sites into one in `walk.wgsl`.
+  - Added `temporal_links_neither_walk_nor_entity` in `crates/svet-render/src/frame/compose.rs` (outside `Files touched`, same crate).
 
 ### Close triggers
 
 - **Public API changed:** none
-- **Budget readings:** `docs/nfr.md` section 2 (Denoise and Primary rays on RTX and RENOIR night batch)
-- **Tip check:** pending
+- **Budget readings:** `docs/nfr.md` section 2 (Denoise and Primary rays on RTX 3080 Laptop at `e20cd213`: Floor Denoise 1.237 forest, 1.304 hills, 1.349 ruins, 0.482 cave; High forest 3.606; 8 RADV Portable/Floor cells queued in `.git/svet-night-queue`)
+- **Tip check:** exit 0 at `e20cd213` (narrowed `lane.sh phase`, workspace clippy with CI features, `cargo fmt --all --check`, `cargo deny check`, `ci-cheap.mjs` 20/20)
 - **Outstanding `human` phases:** none
+
+### Close review (2026-12-18, fresh session)
+
+- **Verdict:** CLOSED — zero blocking findings, zero major findings, zero knob growth (`check-budgets.mjs`: `187/188` flags, `84/84` settings rows, `31/31` Lighting, `11/11` AutoExposure).
+- **Gates (merged tip `8997d6fb`, lavapipe unless noted):** `--profile gate` `2156/2156` passed (`329` skipped, `1986.2 s`); `--profile gate --sole --since main` `7/7` passed; `--doc` `21/21` passed (`2` ignored); `svet-render` area soak (`gpu_walk` + `gpu_sun`) `10/10` passed; RTX `gpu_walk` + `gpu_shader_portability` `11/11` passed (`12.6 s`); `clippy --workspace --all-targets --features flythrough/wasm,flythrough/profiler,flythrough/far-read -- -D warnings`, `fmt --check`, `cargo deny check`, and `ci-cheap.mjs` `20/20` passed.
+- **Line delta (`main..HEAD` under `crates/` + `apps/`):** 14 files, `+561 / -248` (`+313` net: `+178` test lines, `+135` shader/Rust/comment lines); `loc.mjs` workspace functional `166,357` (`svet-render`: `44,467` Rust code, `20,754` Rust test, `8,633` WGSL).
+- **Post-merge batch:** 8 RADV RENOIR cells (`radv-{portable,floor}-{forest,ruins}-{tip,face}`) queued in `.git/svet-night-queue` on `live/bin/flythrough-p5` (`e20cd213`).
 
 ## Followups
 

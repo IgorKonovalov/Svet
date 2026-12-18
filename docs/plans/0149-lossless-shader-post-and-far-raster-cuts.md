@@ -3,7 +3,7 @@
 > **Status:** approved, 2026-12-18
 > **Milestone:** M10 — Engine polish & audit Wave 2
 > **ADRs:** ADR-0004, ADR-0023, ADR-0034, ADR-0055, ADR-0102, ADR-0117
-> **Runs:** Wave 2 on the GPU lock, after [0143](0143-the-smoothed-sky-normal-computed-once.md) merges; ahead of Audit Unit E.
+> **Runs:** Wave 2 on the GPU lock, after [0143](done/0143-the-smoothed-sky-normal-computed-once.md) merges; ahead of Audit Unit E.
 
 ## Goal
 
@@ -95,7 +95,7 @@ Against [docs/nfr.md](../nfr.md) section 2 (1080p internal -> 1440p FSR 2 Qualit
 
 - **`Rgba16Float` on `r.color`:** `composite.wgsl` already clamps pre-upscale HDR output to `HDR_MAX = 65504.0` (`f16::MAX`). If any lavapipe golden test shifts by more than `assert_golden`'s `0.1%` / `2/255` tolerance, inspect the pixel diff before accepting; do not re-bless if a precision bug is exposed.
 - **File-size caps (`check-file-size.mjs`, 1,200 lines):** `frame/pipelines.rs` is at `1,163` lines and `gpu_world/far.rs` is at `1,139` lines. Keep edits in both net-neutral or move far-raster pipeline construction into `frame/far_field.rs` (`852` lines).
-- **Overlap with [0143](0143-the-smoothed-sky-normal-computed-once.md):** `0143` edits `hit.wgsl`, `walk.wgsl`, `temporal.wgsl` and `pipelines.rs`; `0149` starts strictly after `0143` merges into `main`.
+- **Overlap with [0143](done/0143-the-smoothed-sky-normal-computed-once.md):** `0143` edits `hit.wgsl`, `walk.wgsl`, `temporal.wgsl` and `pipelines.rs`; `0149` starts strictly after `0143` merges into `main`.
 
 ## What this plan does NOT do
 

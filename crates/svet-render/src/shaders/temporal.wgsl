@@ -1,8 +1,9 @@
 // The temporal pass: accumulates each pixel's irradiance and its moments over frames by
 // reprojecting the hit through the previous frame's views (the world does not move; only the
 // views, the edits and the entities do), and kills history where the world was edited.
-// Compiled after the walk's modules and entity.wgsl, whose bindings (group 0), hit-record
-// helpers and entity transforms it uses.
+// Compiled after common.wgsl, mirror.wgsl and hitrec.wgsl (without walk.wgsl or entity.wgsl),
+// whose group-0 bindings, stateless mirror queries, hit-record helpers and entity reprojection
+// helpers it uses.
 //
 // Bindings, group 2:
 //   0  texture_2d<f32>   hit_pos_in      this frame's hit positions
@@ -355,7 +356,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // The sky's term (ADR-0070) where no ray was cast: a face's baked visibility, else the
         // missing-light chain's, coloured by the sky now. An entity keeps its sky rays.
         if (!on_entity && sky_on()) {
-            // Whether the light pass draws the sky ray here (walk.wgsl's `sky_ray_drawn`): a
+            // Whether the light pass draws the sky ray here (mirror.wgsl's `sky_ray_drawn`): a
             // covered no-record face holds its value where it draws none.
             let drawn = sky_ray_drawn();
             var rv = store_sky_visibility(head, store_voxel(rec.p, nf), face);

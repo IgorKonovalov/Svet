@@ -1,23 +1,7 @@
 // The entity walk (ADR-0050): the tree over the entities' boxes, then each part's voxel grid in
-// its own space, after the world march and limited by its hit.
-//
-// Bindings, group 0 (the world's group):
-//   15 storage  entity_data   the entity mirror (`entities.rs`): the tree's nodes and header,
-//                             the instances from ENTITY_INSTANCE_WORD, the pool's volumes
-
-@group(0) @binding(15) var<storage, read> entity_data: array<u32>;
-
-// Whether this pipeline draws entities at all. The hit and light passes have a variant with it
-// false, which the frame dispatches while no part is drawn: the entity walk, its header read
-// and its per-hit lookups fold away, and the pass does the work it did before entities.
-override ENTITIES: bool = true;
-
-// An instance's word 25 is `slot | generation << 9` (`entities/instances.rs`,
-// INSTANCE_SLOT_BITS); the hit record keeps its low ENTITY_RECORD_BITS: the slot and the
-// generation's low bit, which differs between two consecutive frames whenever the slot's
-// occupant changed. A reader of the instance's words masks the slot out with ENTITY_SLOT_MASK.
-const ENTITY_SLOT_MASK: u32 = 511u;
-const ENTITY_RECORD_BITS: u32 = 10u;
+// its own space, after the world march and limited by its hit. Compiled after `hitrec.wgsl`,
+// which declares `entity_data` (group 0 binding 15), `ENTITIES`, `ENTITY_SLOT_MASK`,
+// `ENTITY_RECORD_BITS`, `entity_f`, `entity_xform`, `entity_moved`, `prev_world` and `same_thing`.
 
 // An entity hit: the instance's slot and generation (word 25), the ray parameter, the face
 // normal in world space and the material. `found` false on a miss.
@@ -28,20 +12,6 @@ struct EntityHit {
     n: vec3<f32>,
     material: u32,
 };
-
-fn entity_f(w: u32) -> f32 {
-    return bitcast<f32>(entity_data[w]);
-}
-
-// Row `r` (three rows from word `w`) of a 3 x 4 transform applied to point `p`.
-fn entity_row(w: u32, p: vec3<f32>, one: f32) -> f32 {
-    return entity_f(w) * p.x + entity_f(w + 1u) * p.y + entity_f(w + 2u) * p.z + entity_f(w + 3u) * one;
-}
-
-// The 3 x 4 transform at word `w` applied to `p`, as a point (`one` 1) or a direction (0).
-fn entity_xform(w: u32, p: vec3<f32>, one: f32) -> vec3<f32> {
-    return vec3<f32>(entity_row(w, p, one), entity_row(w + 4u, p, one), entity_row(w + 8u, p, one));
-}
 
 // The 3 x 3 linear part at word `w`, transposed, applied to `n`.
 fn entity_xform_t(w: u32, n: vec3<f32>) -> vec3<f32> {
@@ -215,38 +185,9 @@ fn entity_info(e: EntityHit) -> vec4<u32> {
     return vec4<u32>(octa16_encode(e.n), e.material, flags);
 }
 
-// Whether hit `rec` is an entity's voxel whose part moved since the frame before
-// (ENTITY_MOVED in its instance's flags).
-fn entity_moved(rec: HitRecord) -> bool {
-    if (!ENTITIES || !rec.entity) {
-        return false;
-    }
-    let base = ENTITY_INSTANCE_WORD + (rec.instance & ENTITY_SLOT_MASK) * ENTITY_INSTANCE_WORDS;
-    return (entity_data[base + 26u] & ENTITY_MOVED) != 0u;
-}
-
 // Whether any drawn part moved since the frame before (the header's fourth word).
 fn entities_any_moved() -> bool {
     return entity_data[ENTITY_HEADER_WORD + 3u] != 0u;
-}
-
-// Where hit `rec` was in the frame before, in world voxels: for the voxel of a moved part, its
-// point in the part's space carried through the instance's part-to-world of the frame before;
-// for any other hit the point itself (a still part's two transforms are equal, and the round
-// trip through them would only add rounding).
-fn prev_world(rec: HitRecord) -> vec3<f32> {
-    if (!entity_moved(rec)) {
-        return rec.p;
-    }
-    let base = ENTITY_INSTANCE_WORD + (rec.instance & ENTITY_SLOT_MASK) * ENTITY_INSTANCE_WORDS;
-    return entity_xform(base + 12u, entity_xform(base, rec.p, 1.0), 1.0);
-}
-
-// Whether two hit records can share history: both world hits, or both the voxels of the same
-// instance slot under the same generation bit (a slot whose occupant changed between the two
-// frames differs in that bit).
-fn same_thing(a: HitRecord, b: HitRecord) -> bool {
-    return a.entity == b.entity && a.instance == b.instance;
 }
 
 // The shadow offset's scale for hit `rec`: an entity part's world voxels per model voxel

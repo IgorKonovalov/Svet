@@ -19,7 +19,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Taken by open plans and ADRs
 
-- **Eager `hit` `surface_normal` (+0.2 ms at 300 m)** (Audit Unit C, 12-17): [Plan 0143](plans/0143-the-smoothed-sky-normal-computed-once.md) Phase 1 (amended 12-17).
 - **Tall grass, 5 cm cosmetic blades, wind and variety**: [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) (approved 12-03).
 - **Overgrown ruins look and planted far copies**: ADR-0090, [Plan 0116](plans/done/0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) (closed 12-17; one-forest plan left).
 - **Distant sunlit wall streaks** (12-05, [`logs/0134.md`](plans/logs/0134.md)) and **`cave_mouth.png` dark patch** (12-07): next outdoor-light window.
@@ -51,7 +50,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Far land fill narrowed to frame cone after jump](backlog/next-up.md#the-far-land-after-a-jump-an-order-narrowed-to-the-frame-owner-plan-0139-answer-11-2026-12-13) (12-13) — streaming order
 - [Full tier queue in view order](backlog/next-up.md#the-full-tiers-queue-in-view-order-owner-plan-0139-answer-12-2026-12-13) (12-13) — streaming order
 - [Mid-distance far cells read as cubes after jump](backlog/next-up.md#mid-distance-far-cells-read-as-cubes-on-the-plateau-after-the-fill-owner-window-0139a-2026-12-13) (12-13) — level-colour reading first
-- [Plan 0137 `gpu:hit` +0.2 ms from 300 m](backlog/next-up.md#plan-0137s-merge-costs-gpuhit-02-ms-from-300-m-up-rtx-floor-unattributed-orchestrator-plan-0141-phase-3-2026-12-14) (12-14) — taken by Plan 0143 Phase 1
 - [Skip `FAR_WALK` hit arm at night](backlog/next-up.md#the-hit-pass-keeps-its-far-walk-arm-at-night-plan-0141s-close-review-2026-12-14) (12-14) — next hit/sun-term plan
 - [Grid-snapped cubemap backdrop past far levels](backlog/next-up.md#the-distant-land-as-a-cubemap-from-a-grid-snapped-origin-owner-2026-12-13) (12-13) — only if far shimmer stays
 - [Endless multi-hue crystal cave scene](backlog/next-up.md#an-endless-crystal-cave-many-coloured-lights-as-a-demo-and-a-stress-reading-owner-2026-12-13) (12-13) — ripe (demo/stress scene)

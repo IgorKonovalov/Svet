@@ -1,5 +1,6 @@
-// The voxel walk over the brick-map mirror: the DDA, `descend`, `lookup`, `march`, the
-// translucent walk's cells, and the hit's shading normals.
+// The voxel walk over the brick-map mirror: the stateful DDA (`Walk`), `descend`, `lookup`,
+// `march`, the translucent walk's cells, and the hit's shading normals (`mirror.wgsl` holds the
+// stateless column, LOD, and `gradient27_normal` queries).
 //
 // A pixel takes the first view whose rectangle holds it (the first when none does). Its ray
 // runs from the view's origin along `fwd + right x - up y`, x and y moving linearly across the
@@ -57,30 +58,6 @@ const MAX_STEPS: u32 = 4096u;
 var<private> sky_rule: bool = false;
 var<private> march_end: vec3<f32>;
 
-// The column map's cell edge in voxels and cells per chunk edge (`gpu_world::COLUMN_*`). Its
-// texel for a column with no opaque voxel is i32's minimum, below every point.
-const COLUMN_CELL: i32 = 2;
-const COLUMN_CELLS: i32 = 32;
-
-// The column map's top at `p`'s voxel column, the column clamped into the window's footprint
-// (a ray that leaves the window's side reads the edge column).
-fn column_top(p: vec3<f32>) -> i32 {
-    let lo = params.window_min.xy * 64;
-    let hi = (params.window_min.xy + params.window_size.xy) * 64 - vec2<i32>(1);
-    let x = clamp(vec2<i32>(floor(p.xy)), lo, hi);
-    let c = x >> vec2<u32>(6u);
-    let w = params.window_size.xy;
-    let tile = ((c % w) + w) % w;
-    let local = (x - c * 64) / COLUMN_CELL;
-    return textureLoad(column_map, tile * COLUMN_CELLS + local, 0).x;
-}
-
-// ADR-0070's amendment: a sky ray that ended without a hit at `p` reached the sky iff `p` lies
-// above the top of opaque voxels in its column. The window's top face is above every top.
-fn above_column(p: vec3<f32>) -> bool {
-    return p.z >= f32(column_top(p) + 1);
-}
-
 // What the walk found at a voxel: `size` is the edge of the empty cell to skip, or 0 for a
 // solid voxel. A solid voxel of a uniform brick carries its `material` and `full` ABSENT; a
 // solid voxel of a Full brick (or mip-brick) carries the brick's record entry in `full` and
@@ -95,14 +72,6 @@ struct Cell {
     index: u32,
     through: i32,
     air: bool,
-};
-
-struct Hit {
-    found: bool,
-    voxel: vec3<i32>,
-    axis: i32,
-    t: f32,
-    material: u32,
 };
 
 // The walk's state across the steps of one `march`: the chunk it is in with its table entry
@@ -320,19 +289,7 @@ fn reset_walk() {
     walk.saw_translucent = false;
 }
 
-// Word `word` of the slot whose first unit is `unit` (a slot's words run on through its units,
-// which lie in one page, so in one shard), uncounted.
-fn slot_word(unit: u32, word: u32) -> u32 {
-    let a = shard_index(unit, word, params.units_per_shard);
-    switch a.x {
-        case 0u: { return brick_pool0[a.y]; }
-        case 1u: { return brick_pool1[a.y]; }
-        case 2u: { return brick_pool2[a.y]; }
-        default: { return brick_pool3[a.y]; }
-    }
-}
-
-// `slot_word`, counted as a pool load.
+// `slot_word` (mirror.wgsl), counted as a pool load.
 fn pool_word(unit: u32, word: u32) -> u32 {
     if (COUNT_STEPS) {
         loads += 0x10001u;
@@ -353,23 +310,6 @@ fn record_word(w: u32) -> u32 {
         loads += 1u;
     }
     return chunk_records[w];
-}
-
-// The mip level a LOD-only chunk is walked at: forced, or by its squared chunk distance to the
-// camera's chunk (`Params.cam_chunk_*`, the chunk of view 0's origin).
-fn lod_level(chunk: vec3<i32>) -> u32 {
-    if (params.forced_level != 0u) {
-        return params.forced_level;
-    }
-    let d = chunk - vec3<i32>(params.cam_chunk_x, params.cam_chunk_y, params.cam_chunk_z);
-    let d2 = dot(d, d);
-    if (d2 <= params.lod1_r2) {
-        return 1u;
-    }
-    if (d2 <= params.lod2_r2) {
-        return 2u;
-    }
-    return 3u;
 }
 
 // Whether the 2 x 2 x 2 group of bricks holding brick `b` of the walk's chunk has a brick that
@@ -879,90 +819,6 @@ fn face_normal(d: vec3<f32>, h: Hit) -> vec3<f32> {
     return n;
 }
 
-// 1 for a solid voxel, 0 for air, read through `solid_at` (a LOD-only chunk answers with its
-// mip cell).
-fn occupancy(v: vec3<i32>) -> f32 {
-    return select(0.0, 1.0, solid_at(v));
-}
-
-// `-normalize(g)`, or `fallback` when the gradient `g` vanishes.
-fn normal_from_gradient(g: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
-    let l2 = dot(g, g);
-    if (l2 < 1e-12) {
-        return fallback;
-    }
-    return -g * inverseSqrt(l2);
-}
-
-// Central differences of occupancy over the 3 x 3 x 3 voxels around the hit voxel: each axis
-// sums the nine voxels on its positive face minus the nine on its negative face. For a hit voxel
-// at local 1 to 6 on every axis of a full-detail Full brick (with the walk's skips and masks on)
-// the 27 voxels lie in that brick, and their occupancy is their bits in its opaque mask: a voxel's
-// mask bit is `solid_at(v)` (the mask holds the opaque voxels; a translucent voxel is air
-// to both), so the six mask words of the three layers replace 26 lookups. The sums are of small
-// integers, exact in any order, so both paths give the same normal bit for bit.
-fn gradient27_normal(h: Hit, fallback: vec3<f32>) -> vec3<f32> {
-    let flags = FLAG_SKIPS | FLAG_MASKS;
-    if ((params.flags & flags) == flags) {
-        let dsc = descend(h.voxel);
-        if (dsc.size == 0 && dsc.level == 0u && (dsc.entry & FULL_BIT) != 0u
-            && all(dsc.l >= vec3<u32>(1u)) && all(dsc.l <= vec3<u32>(6u))) {
-            let unit = dsc.entry & UNIT_MASK;
-            var g = vec3<f32>(0.0);
-            for (var z = -1; z <= 1; z++) {
-                // Layer lz's 64 bits: word 2 lz holds rows 0..3 (bit x + 8 y), word 2 lz + 1
-                // rows 4..7.
-                let lz = dsc.l.z + u32(z + 1) - 1u;
-                let lo = mask_word_at(unit, 2u * lz);
-                let hi = mask_word_at(unit, 2u * lz + 1u);
-                for (var y = -1; y <= 1; y++) {
-                    let ly = dsc.l.y + u32(y + 1) - 1u;
-                    let row = select(lo, hi, ly >= 4u) >> (8u * (ly & 3u));
-                    for (var x = -1; x <= 1; x++) {
-                        let lx = dsc.l.x + u32(x + 1) - 1u;
-                        let o = vec3<i32>(x, y, z);
-                        if (any(o != vec3<i32>(0))) {
-                            g += vec3<f32>(o) * f32((row >> lx) & 1u);
-                        }
-                    }
-                }
-            }
-            return normal_from_gradient(g, fallback);
-        }
-    }
-    var g = vec3<f32>(0.0);
-    for (var z = -1; z <= 1; z++) {
-        for (var y = -1; y <= 1; y++) {
-            for (var x = -1; x <= 1; x++) {
-                let o = vec3<i32>(x, y, z);
-                if (any(o != vec3<i32>(0))) {
-                    g += vec3<f32>(o) * occupancy(h.voxel + o);
-                }
-            }
-        }
-    }
-    return normal_from_gradient(g, fallback);
-}
-
-// The weight of the far normal for a hit at distance `t` voxels in view `v`: 1 where a voxel
-// spans at most `far_lo` pixels across the view's width, 0 at `far_hi` and over, a smoothstep
-// between; 0 with the knob off.
-fn far_normal_weight(v: View, t: f32) -> f32 {
-    if (params.far_hi <= params.far_lo) {
-        return 0.0;
-    }
-    let px = f32(v.rect.z) / ((v.tan_left + v.tan_right) * max(t, 1e-3));
-    return 1.0 - smoothstep(params.far_lo, params.far_hi, px);
-}
-
-// Whether the light pass draws the sky ray at a covered no-record face on a frame whose light
-// history holds: the setting on (`Params::history` bit 2). shade.wgsl's `sky_sample_read` and
-// pair.wgsl's `light_history_at` also need this frame's history valid (bit 0); this test does
-// not, so a reset frame holds the same faces it holds after.
-fn sky_ray_drawn() -> bool {
-    return (params.history & 4u) != 0u;
-}
-
 // The shading normal of hit `h` of a ray of view `v` under the current normal mode. A ray that
 // starts inside rock (no entry face) keeps the face-mode normal in every mode. Face mode blends
 // toward the 27-count gradient by `far_normal_weight`; at weight 0 it reads no neighbour.
@@ -971,15 +827,13 @@ fn surface_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit) -> vec3<f32> {
     if (h.axis < 0) {
         return nf;
     }
-    if (normal_mode() == NORMAL_GRADIENT27) {
-        return gradient27_normal(h, nf);
-    }
-    let w = far_normal_weight(v, h.t);
+    let grad_only = normal_mode() == NORMAL_GRADIENT27;
+    let w = select(far_normal_weight(v, h.t), 1.0, grad_only);
     if (w <= 0.0) {
         return nf;
     }
     // The reading hook (LightHooks::far_window_up): the far normal's hits held at +z.
-    if ((params.lighting2 & LIGHTING2_HOOK_FAR_WINDOW_UP) != 0u) {
+    if (!grad_only && (params.lighting2 & LIGHTING2_HOOK_FAR_WINDOW_UP) != 0u) {
         return vec3<f32>(0.0, 0.0, 1.0);
     }
     let g = gradient27_normal(h, nf);
