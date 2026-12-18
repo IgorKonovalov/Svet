@@ -124,9 +124,8 @@ const MAX_DELTA: i64 = 1 << 31;
 
 /// `delta` with each component clamped to `2^31` fixed units either way, which keeps the
 /// region scan's chunk coordinates inside `i32` and the advance's sums inside `i64` whatever
-/// the caller passes. It does not make a long sweep cheap: the scan visits every chunk
-/// coordinate of the swept box.
-fn bounded(delta: Fixed3) -> Fixed3 {
+/// the caller passes.
+pub(crate) fn bounded(delta: Fixed3) -> Fixed3 {
     Fixed3(delta.0.map(|d| d.clamp(-MAX_DELTA, MAX_DELTA)))
 }
 
@@ -164,6 +163,7 @@ pub fn sweep_with_stats(world: &World, body: &Body, delta: Fixed3) -> (Sweep, Qu
 /// [`collect`]'s order (see [`crate::body::Boxes`]): every query below takes only the boxes
 /// meeting its own region, or the first in order of those it looks for.
 pub(crate) fn sweep_in<S: Shape>(boxes: &[SolidBox], body: &S, delta: Fixed3) -> Sweep {
+    let delta = bounded(delta);
     let start = body.pos();
     let (lo, hi) = swept_region(body, delta.0);
     // Every later region is inside this one: it starts at the body's current box, which lies

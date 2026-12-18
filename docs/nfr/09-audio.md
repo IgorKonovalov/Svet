@@ -88,3 +88,11 @@ protocol above. Other benches keep default-flag paired readings unless their pla
   Room estimates the fly-through prints headlessly (`--room N --headless --frames 600`, no
   device): 12 m mfp 7.999 m and T60 2.257 s, 36 m T60 6.770 s, 4 m T60 0.752 s; the seed-1
   streaming spawn mfp 16.082 m, T60 4.537 s, energy -7.5 dB.
+- **Plan 0148 Phase 3 (`CROSSFADE_256` LUT and `NaN` guards, 2026-12-18):** `cargo bench -p
+  svet-audio --bench mixer` (`"32 HRTF voices"`), default build, Ryzen 9 5900HS, exclusive perf
+  lock, **loaded and CPU-capped** (1-minute load 9.33 to 4.52, Tctl 64 to 54 C,
+  `CAPPED max 3301/4683 MHz`, not the ADR-0020 paired protocol): static 0.7015 ms (0.7008 to
+  0.7022), turning 1.1187 ms (1.1179 to 1.1196); with direct delay, static 0.8122 ms (0.8100 to
+  0.8147), turning 1.2276 ms (1.2260 to 1.2292). Turning-minus-static delta dropped from
+  0.4544 ms at c85bac5 to 0.4172 ms even while capped at 3.30 GHz; an uncapped quiet-box
+  re-read against the 0.6 / 1.0 ms proposals remains owed.

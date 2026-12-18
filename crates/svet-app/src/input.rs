@@ -101,6 +101,7 @@ impl PadButton {
 #[derive(Debug, Default)]
 pub struct Input {
     held: HashSet<KeyCode>,
+    buttons_held: HashSet<MouseButton>,
     pressed: Vec<KeyCode>,
     clicked: Vec<MouseButton>,
     mouse_delta: [f64; 2],
@@ -126,6 +127,11 @@ impl Input {
     /// `button` went down since the last frame.
     pub fn clicked(&self, button: MouseButton) -> bool {
         self.clicked.contains(&button)
+    }
+
+    /// `button` is down now.
+    pub fn button_held(&self, button: MouseButton) -> bool {
+        self.buttons_held.contains(&button)
     }
 
     /// Relative mouse motion since the last frame, in device units (x right, y down).
@@ -201,7 +207,13 @@ impl Input {
 
     /// `button` went down this frame.
     pub fn button_down(&mut self, button: MouseButton) {
+        self.buttons_held.insert(button);
         self.clicked.push(button);
+    }
+
+    /// `button` went up.
+    pub fn button_up(&mut self, button: MouseButton) {
+        self.buttons_held.remove(&button);
     }
 
     /// Adds relative mouse motion, in device units (x right, y down).
@@ -215,10 +227,11 @@ impl Input {
         self.scroll += lines;
     }
 
-    /// Releases every held key, for when the window loses focus and key-up events stop. The
-    /// pad's state is the app's to keep, since its events do not depend on focus.
+    /// Releases every held key and mouse button, for when the window loses focus and release
+    /// events stop. The pad's state is the app's to keep, since its events do not depend on focus.
     pub fn release_all(&mut self) {
         self.held.clear();
+        self.buttons_held.clear();
     }
 
     /// Clears what happened during the frame; held keys and pad buttons stay held and the

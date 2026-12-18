@@ -1,0 +1,125 @@
+# 0149: Lossless shader, post and far-raster cuts
+
+> **Status:** approved, 2026-12-18
+> **Milestone:** M10 — Engine polish & audit Wave 2
+> **ADRs:** ADR-0004, ADR-0023, ADR-0034, ADR-0055, ADR-0102, ADR-0117
+> **Runs:** Wave 2 on the GPU lock, after [0143](0143-the-smoothed-sky-normal-computed-once.md) merges; ahead of Audit Unit E.
+
+## Goal
+
+Cut redundant GPU texture loads, storage-buffer reads, transcendental math and far-raster fragment
+overdraw across `svet-render` without changing lighting rules or look, and close the shader `NaN`
+and pool-bound hazards found in the [2026-12-17 deep audit](../reviews/2026-12-17-deep-audit.md)
+(sections 1.1, 1.2.1, 1.2.2 and 2.1). Every cut is bit-identical or within existing golden
+tolerances, adds zero knobs and needs no owner window.
+
+## Phases
+
+### Phase 1 — Far-raster sign-major runs, Early-Z interior pipeline and cached bind views
+
+**Owner skill:** `dev`
+
+**What:** Reorder `far_mesh.rs` and `far.rs` `uniform_quads` runs to sign-major `[-X,-Y,-Z,+X,+Y,+Z]` while keeping 3-bit quad `face = 2 * axis + dir`. Add a `RING_CLIP = false` `far_raster.wgsl` pipeline (no `discard`, Early-Z on) for frustum-interior chunks sorted front-to-back by `near`, cache `RasterTargets` views and bind group, and cap `MeshPool` at `i32::MAX / 4` quads.
+
+**Done when:**
+- `a_meshs_quads_ascend_by_face` and `the_runs_drawn_are_the_directions_toward_the_eye` pass with sign-major run indices `slot = 3 * dir + axis`, and average runs drawn from the 8 octants drops from `2.5` to `1.75`.
+- `gpu_far_field` renders bit-identical colour, hit and reversed-Z depth buffers before and after the interior/boundary split, and `FarField::encode` allocates zero `TextureView`s or `BindGroup`s on steady frames.
+- A unit test asserts `MeshPool::alloc` refuses allocations past `i32::MAX as u32 / 4` quads instead of wrapping `i32` `base_vertex`.
+
+### Phase 2 — `temporal.wgsl` and `store_read.wgsl` lossless load cuts
+
+**Owner skill:** `dev`
+
+**What:** Early-out `!rec.found` sky pixels in `temporal.wgsl` with zeroed outputs. Sink `store_key_visibility` to `far_on` consumers, guard `column_estimate` behind `sky_cast`, load `near` history lazily and load the winning 3x3 fallback tap once after the loop. Move `StoreHead` into `Params`, share 2x2 `store_read.wgsl` directory reads across value/sky lookups, and resolve `store_cell_at` once in `sky_cell_mean`.
+
+**Done when:**
+- A `gpu_frame` test on an outdoor/ruins scene with `>= 35%` sky pixels asserts bit-identical `accum_out`, `direct_out`, `pair_out` and `moments_out` against the pre-cut path while `COUNT_STORE` storage reads drop on sky, shaded and far-field pixels.
+- `gpu_light_probes`, `gpu_far_field` and `gpu_golden` pass unchanged on lavapipe, and `pipelines.rs` stays under 1,200 lines.
+
+### Phase 3 — `composite.wgsl`, `Rgba16Float` HDR handoff and per-brick shard addressing
+
+**Owner skill:** `dev`
+
+**What:** Compute `composite.wgsl` `open_cam` once per view (`MAX_VIEWS = 2`) in `var<workgroup>` (or `Params`) instead of per pixel, and gate `mark_at` behind `FLAG_ANY_MARKS`. Narrow the post-composite HDR color target `r.color` (`upscale.rs` / `fsr2`) from `Rgba32Float` to `Rgba16Float`. Resolve brick-pool `(shard, base_word)` once per brick entry in `mirror.wgsl` and `walk.wgsl` without runtime `u32` division.
+
+**Done when:**
+- A `gpu_frame` test with haze enabled and marks off asserts `composite` matches the per-pixel `open_cam` reference and skips `mark_at` neighbour loads when `FLAG_ANY_MARKS == 0`.
+- A unit test exhaustively verifies the page/multiply-high `shard_index` helper matches `unit / units_per_shard` across all valid `ShardLayout` capacities and shard counts `1..=4`.
+- `gpu_golden` and `gpu_bloom_golden` pass on lavapipe with `r.color` at `Rgba16Float` without re-blessing baselines.
+
+### Phase 4 — `atrous`, `bloom` and `fsr2` workgroup tiling and dead-pass removal
+
+**Owner skill:** `dev`
+
+**What:** In `atrous.wgsl`, load `moments_pass_in` once per tap, reuse center `(0, 0)` registers and preload the neighbourhood tile into `var<workgroup>`. Tile `bloom_threshold` and `bloom_down` through a `20x20` `var<workgroup>` cache (preserving per-texel `bloom_hit` sky masking) and tile `bloom_up`/`bloom_add`. Delete FSR 2's unused `spd_tail` pass and textures; hoist `accumulate.wgsl` `wx` and `rcas.wgsl` `exposure_in`.
+
+**Done when:**
+- `gpu_atrous` and `gpu_bloom_golden` pass on lavapipe with zero horizon sky-bleed regressions (`bloom_threshold` and `bloom_down` remain bit-identical to the direct `bloom_texel` taps).
+- `fsr2/prepare.rs` and `luminance_pyramid.wgsl` encode one luminance pyramid pass instead of two, allocate neither `luma_mip5` nor `auto_exposure`, and `gpu_upscale` passes unchanged.
+
+### Phase 5 — Shader `NaN` guards, `Frame`/`Store` bounds and Wave 2 GPU readings
+
+**Owner skill:** `dev`
+
+**What:** Clamp `Exposure::Manual` to finite `>= 1e-4`. Guard zero-denominator and `0 * Inf` paths in `depth_clip.wgsl` (`max_len_sq`, 9-sky `depth_max`), `rcas.wgsl` (black `[0,0,0]` and white `[1,1,1]` flats) and `lock.wgsl` (`min_luma == 0`). Cap `Store` capacity below `2^30` 4-word records, clamp `[0, 0]` `Frame` sizes to `1`, auto-reset `Frame` history when `GpuWorld`'s id changes, and record tip ABBA timings.
+
+**Done when:**
+- Targeted `gpu_upscale` / `gpu_frame` tests feed `Exposure::Manual(0.0)`, `Exposure::Manual(f32::NAN)`, pure-black/unit-white RCAS patches, all-sky `depth_clip` patches, `[0, 0]` `Frame::set_sizes` and a swapped `GpuWorld`, asserting finite pixels and clean temporal history reset.
+- A `bake::store` unit test asserts `Store` caps word offsets below `1 << 30` (`4 GiB`) so `TABLE_FIRST`'s 30-bit offset never wraps.
+- Interleaved ABBA timings (`flythrough --profile-frames` and `--report`, GPU perf lock held) on the RTX 3080 laptop and one RENOIR iGPU close batch record before/after pass times for `far_raster`, `hit`, `temporal`, `atrous`, `composite`, `bloom`, `fsr2` and frame total in `docs/plans/logs/0149.md`.
+
+## Data shapes
+
+```rust
+// crates/svet-render/src/frame/params.rs (added fields in Params uniform)
+pub store_origin: [i32; 4], // xyz = StoreHead.origin, w = StoreHead.shift as i32
+pub store_size: [i32; 4],   // xyz = StoreHead.size, w = shard magic shift / pages_per_shard
+```
+
+```wgsl
+// crates/svet-render/src/shaders/far_raster.wgsl
+override RING_CLIP: bool = true;
+```
+
+`GpuWorld` gains an internal monotonic `id: u64` (`AtomicU64`), and `Frame` stores `last_world_id: Option<u64>` to trigger `reset_history()` automatically on world swap. No public API signature changes.
+
+## Budgets
+
+Against [docs/nfr.md](../nfr.md) section 2 (1080p internal -> 1440p FSR 2 Quality, 16.6 ms baseline / `< 6 ms` dev target) and section 3 (VRAM):
+
+- **Primary & far field (`far_raster`, `hit`):** ~30% fewer `far_raster` draw ranges (`2.5 -> 1.75` runs/chunk), hardware Early-Z rejection on interior clip chunks sorted front-to-back, zero per-frame view/bind allocations, and division-free brick shard indexing (estimate: `-0.2` to `-0.8 ms` on far-field scenes on RTX 3080 / RENOIR).
+- **Temporal & store reads (`temporal`):** sky early-out (`30-50%` of outdoor pixels), sunken `store_key_visibility`, `sky_cast`-gated `column_estimate`, single-load 3x3 history fallback and uniform `StoreHead` (estimate: `-0.3` to `-0.7 ms` on RTX 3080, `-0.8` to `-1.8 ms` on RENOIR).
+- **Denoise & post (`atrous`, `composite`, `bloom`, `fsr2`):** workgroup-tiled `atrous` and `bloom` (`3,328 -> 400` `bloom_texel` loads per `8x8` group), per-view `open_cam` (`-33M` column loads + trig at 1080p), `Rgba16Float` `r.color` (`-16.6 MB` VRAM at 1080p and `-50%` composite->FSR2 color bandwidth), `-49.8M` `sin()` calls/frame in `accumulate.wgsl`, and `-1` compute dispatch (`spd_tail`) per frame (estimate: `-0.5` to `-1.2 ms` on RTX 3080, `-1.5` to `-3.0 ms` on RENOIR).
+
+## Risks & open questions
+
+- **`Rgba16Float` on `r.color`:** `composite.wgsl` already clamps pre-upscale HDR output to `HDR_MAX = 65504.0` (`f16::MAX`). If any lavapipe golden test shifts by more than `assert_golden`'s `0.1%` / `2/255` tolerance, inspect the pixel diff before accepting; do not re-bless if a precision bug is exposed.
+- **File-size caps (`check-file-size.mjs`, 1,200 lines):** `frame/pipelines.rs` is at `1,163` lines and `gpu_world/far.rs` is at `1,139` lines. Keep edits in both net-neutral or move far-raster pipeline construction into `frame/far_field.rs` (`852` lines).
+- **Overlap with [0143](0143-the-smoothed-sky-normal-computed-once.md):** `0143` edits `hit.wgsl`, `walk.wgsl`, `temporal.wgsl` and `pipelines.rs`; `0149` starts strictly after `0143` merges into `main`.
+
+## What this plan does NOT do
+
+- CPU mirror sync, `PoolAlloc` page bitsets, `sync_far` 1-bit masks, `lights.rs` binned 1D eviction, `Residency` CoW outside `write_lock`, and merging `Frame`'s compute passes into one `ComputePass` / single `device.poll` — those are **Audit Unit E** (next on the GPU perf track after `0149`).
+- Algorithmic shader approximations (`fast_acos`, `f16` ALU by adapter) — those stay in [0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md).
+- Replacing `.replace()` WGSL constant surgery across all shaders with pipeline `override`s beyond `far_raster.wgsl`'s `RING_CLIP` — that is **Audit Unit G**.
+
+## What this removes
+
+- FSR 2's dead `spd_tail` compute pipeline, dispatch, bind group, `luma_mip5` storage texture and `auto_exposure` ping-pong textures (`crates/svet-render/src/fsr2/` and `shaders/fsr2/luminance_pyramid.wgsl`).
+- Per-frame `TextureView` and `BindGroup` creation in `FarField::encode`.
+- Per-call `store_head()` SSBO reads (`7` `u32` loads x `3-4` calls/pixel) in `store_read.wgsl` and per-pixel `open_cam` 16-ray sky-horizon marches in `composite.wgsl`.
+
+**Knob growth:** none (`+0` flags, `+0` material rows, `+0` `Lighting` fields, `+0` `AutoExposure` fields).
+
+## Amendments
+
+None yet.
+
+## Implementation log
+
+*(Filled by `dev`.)*
+
+## Followups
+
+- **Audit Unit E:** mirror sync, `PoolAlloc` bitsets, `sync_far` masks, `lights.rs` eviction, single `ComputePass` and single `device.poll`.
+- **[0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md):** non-exact shader math approximations (`fast_acos`, `f16` ALU where supported) measured on top of `0143` + `0149`.

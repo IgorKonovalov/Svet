@@ -71,3 +71,16 @@ runs):**
   p50 (+0.09 ms, guess +0.3); `--level` x64 2.156 to 2.577 ms (+0.42 ms); showcase walkers x64
   2.467 to 2.862 ms (+0.40 ms); showcase spiders x64 2.467 to 5.535 ms (**+3.07 ms**, guess
   +1.5 ms). The owner's window (2026-11-18) did not notice the cost at either count.
+- **Locomotion of 64 entities a tick (Plan 0148 Phase 4, ROG GA503QS, AMD Ryzen 9 5900HS,
+  NVIDIA RTX 3080 Laptop 8 GB, release, exclusive perf lock, loaded + CPU-capped
+  `3301/4683 MHz`, before load `7.55 8.48 7.62` cpu `67C`, after load `3.01 6.90 7.14` cpu
+  `66C`, `live/p4-entities-64.log`):** after `SurfaceMover` scratch `Boxes` reuse, voxel-cached
+  `solid_gradient`, side-wall graze/crease filtering and hoisted `Walkers::step` skip (and
+  after `edc2326e`'s `MAX_MOVE_SWEEPS` slide loop, which landed after `e1894054`):
+  `reading::the_tick_cost_at_64` (`apps/flythrough/tests/wander.rs`, room course, 300 warmup +
+  600 timed): walkers p50 **322.2 µs** (p99 486.3, max 524.7); spiders p50 **3364.8 µs** (p99
+  3826.4, max 4005.8). In the fly-through (`--source showcase --headless --render 1920x1080
+  --frames 2700 --adapter NVIDIA --entities 64 --entities-walk on`): spiders `tick` **2761 µs**
+  (36 drawn, 28 over the part cap; still over the 1.5 ms guess under the 3.30 GHz cap), frame
+  CPU p50 **4.144 ms** (down from 5.535 ms at `e1894054`), wall p50 9.225 ms, march GPU p50
+  4.302 ms. An uncapped quiet re-read remains owed.

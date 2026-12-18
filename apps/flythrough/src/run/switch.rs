@@ -337,8 +337,15 @@ impl Flythrough {
         let (from, frame) = (old.args.mode, old.frame);
         drop(old);
         self.args = args;
-        self.logic = Some(load_logic(&self.args.logic));
-        let (spawn, pending) = build_world(&mut self.args, &self.failure);
+        let logic = match load_logic(&self.args.logic) {
+            Ok(l) => l,
+            Err(e) => return self.failure.set(e),
+        };
+        self.logic = Some(logic);
+        let (spawn, pending) = match build_world(&mut self.args, &self.failure) {
+            Ok(v) => v,
+            Err(e) => return self.failure.set(e),
+        };
         self.camera = start_camera(&self.args, spawn);
         match pending {
             Pending::Level(g) => match g.join().unwrap_or_else(|e| std::panic::resume_unwind(e)) {

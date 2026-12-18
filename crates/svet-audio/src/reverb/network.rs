@@ -141,10 +141,14 @@ fn wrap(i: usize) -> usize {
     if i >= RING { i - RING } else { i }
 }
 
-/// `x`, or 0 when `|x| < FLUSH_BELOW`. A select, not a branch, in the compiled loop.
+/// `x`, or 0 when `x` is non-finite or `|x| < FLUSH_BELOW`.
 #[inline]
 pub(crate) fn flush(x: f32) -> f32 {
-    if x.abs() < FLUSH_BELOW { 0.0 } else { x }
+    if !x.is_finite() || x.abs() < FLUSH_BELOW {
+        0.0
+    } else {
+        x
+    }
 }
 
 /// One network and its state, allocated once.
@@ -449,7 +453,8 @@ impl Network {
         let mut wrote_nonzero = false;
         for (j, (&x, f)) in input.iter().zip(out.chunks_exact_mut(2)).enumerate() {
             let t = (j + 1) as f32;
-            let bx = (bw0 + (bw1 - bw0) * t * inv_n) * x;
+            let raw_bx = (bw0 + (bw1 - bw0) * t * inv_n) * x;
+            let bx = if raw_bx.is_finite() { raw_bx } else { 0.0 };
             let gain_out = f0 + (f1 - f0) * t * inv_n;
             let mut y = [0.0f32; REVERB_LINES];
             let mut sum = 0.0f32;
@@ -718,5 +723,48 @@ mod tests {
             (mag - want).abs() < 1e-4 * want.max(1e-3),
             "{mag} vs {want}"
         );
+    }
+
+    /// Plan 0148 Phase 3: `flush` maps non-finite floats to `0.0` and FDN `Reverb::render`
+    /// recovers cleanly after a direct `NaN`/`Inf` input block.
+    #[test]
+    fn flush_guards_non_finite_and_fdn_recovers_from_nan_input() {
+        use crate::reverb::Reverb;
+        use crate::{BLOCK, RoomTargets};
+
+        assert_eq!(flush(f32::NAN), 0.0);
+        assert_eq!(flush(f32::INFINITY), 0.0);
+        assert_eq!(flush(f32::NEG_INFINITY), 0.0);
+        assert_eq!(flush(1e-25), 0.0);
+        assert_eq!(flush(0.5), 0.5);
+
+        let mut rev = Reverb::new();
+        rev.set_room(RoomTargets {
+            t60_s: 1.5,
+            mean_free_path_m: 8.0,
+            energy: 1.0,
+        });
+        let mut poison = [0.0f32; BLOCK];
+        poison[0] = f32::NAN;
+        poison[1] = f32::INFINITY;
+        poison[2] = f32::NEG_INFINITY;
+        let mut out = [0.0f32; 2 * BLOCK];
+        rev.render(&poison, &mut out);
+        assert!(out.iter().all(|s| s.is_finite()));
+
+        let mut impulse = [0.0f32; BLOCK];
+        impulse[0] = 1.0;
+        let silence = [0.0f32; BLOCK];
+        let mut energy = 0.0f64;
+        for b in 0..32 {
+            out.fill(0.0);
+            rev.render(if b == 0 { &impulse } else { &silence }, &mut out);
+            assert!(out.iter().all(|s| s.is_finite()), "block {b} non-finite");
+            energy += out
+                .iter()
+                .map(|&s| f64::from(s) * f64::from(s))
+                .sum::<f64>();
+        }
+        assert!(energy > 1e-4, "expected finite reverb decay, got {energy}");
     }
 }

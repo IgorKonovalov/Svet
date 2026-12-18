@@ -159,6 +159,12 @@ impl ChunkMips {
 
     /// The material of cell `c` of level `n` (each component in `0..64 >> n`).
     pub fn cell(&self, n: usize, c: [i32; 3]) -> MaterialId {
+        assert!((1..=3).contains(&n), "mip level {n} out of 1..=3");
+        let edge = crate::coords::CHUNK_EDGE >> n;
+        assert!(
+            c.iter().all(|&v| (0..edge).contains(&v)),
+            "mip level {n} cell {c:?} out of 0..{edge}"
+        );
         let e: i32 = 8 >> n;
         let b = c.map(|v| v / BRICK_EDGE);
         let l = c.map(|v| v % BRICK_EDGE);

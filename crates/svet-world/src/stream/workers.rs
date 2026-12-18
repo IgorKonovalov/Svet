@@ -41,6 +41,14 @@ pub(super) struct DemoteJob {
     pub(super) chunk: Arc<RwLock<Chunk>>,
 }
 
+/// The un-stamped base chunk a LOD-only load built its mips from, so the poll thread can
+/// peek any pending stamp into a copy without touching persisted or kept chunks.
+pub(super) enum LodChunk {
+    Generated(Box<Chunk>),
+    Spilled(Box<Chunk>),
+    Ram(Arc<RwLock<Chunk>>),
+}
+
 pub(super) enum Done {
     /// A full chunk, generated from the source (`restored` and `kept` false), taken back from
     /// persistence or taken from the keep.
@@ -55,12 +63,13 @@ pub(super) enum Done {
         taken: u64,
     },
     /// Mips for a LOD-only load; `generated` when the full chunk came from the source, and
-    /// then the chunk itself when the keep is on.
+    /// `chunk` the base chunk it came from (also placed in the keep when generated and the
+    /// keep is on).
     Lod {
         coord: ChunkCoord,
         mips: Arc<ChunkMips>,
         generated: bool,
-        chunk: Option<Box<Chunk>>,
+        chunk: LodChunk,
     },
     Demoted {
         coord: ChunkCoord,
@@ -557,17 +566,23 @@ fn load_full<S: WorldSource + ?Sized>(
 /// otherwise.
 fn load_lod<S: WorldSource + ?Sized>(shared: &Shared, source: &S, coord: ChunkCoord) -> Done {
     let (mips, generated, chunk) = match find_persisted(shared, coord, true) {
-        Some(Found::Ram(chunk)) => (ChunkMips::build(&read(&chunk)), false, None),
+        Some(Found::Ram(chunk)) => {
+            let mips = ChunkMips::build(&read(&chunk));
+            (mips, false, LodChunk::Ram(chunk))
+        }
         Some(Found::File(path)) => match read_spill(shared, coord, &path) {
-            Ok(chunk) => (ChunkMips::build(&chunk), false, None),
+            Ok(chunk) => (
+                ChunkMips::build(&chunk),
+                false,
+                LodChunk::Spilled(Box::new(chunk)),
+            ),
             Err(kind) => return Done::LoadFailed { coord, kind },
         },
         None => {
             let mut chunk = Chunk::default();
             source.chunk(coord, &mut chunk);
             let mips = ChunkMips::build(&chunk);
-            let keep = shared.keep_cap.load(Ordering::Relaxed) > 0;
-            (mips, true, keep.then(|| Box::new(chunk)))
+            (mips, true, LodChunk::Generated(Box::new(chunk)))
         }
     };
     Done::Lod {

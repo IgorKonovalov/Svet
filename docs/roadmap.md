@@ -752,6 +752,19 @@ a cheap query.
   `[profile.default]`, Cargo target filtering / conditional `wasm` clippy / strict `--binaries` /
   tip-only `sole` in `scripts/test-changed.mjs`, `scripts/lane.sh` + `scripts/close-plan.mjs`,
   and hardened tier/budget/determinism/surface gates.
+- Headless, Wasm, audio, sim and shell safety fixes
+  ([Plan 0148](plans/done/0148-headless-wasm-audio-sim-and-shell-fixes.md), closed 2026-12-18, no ADR):
+  pending stamps peek into `Tier::LodOnly` mips and patch far-field clip overlays on `Full`
+  promotion, `solid_gradient` and collapse ops enforce unclamped `i64`/`CellCoord` bounds and
+  local lattice `assert!`s, Wasm `host::apply` pre-charges op fuel before mutation, `Server::tick`
+  caps per-client/per-tick input bytes and `resimulate` rejects duplicate boundaries and trailing
+  unemitted ops, `VoxScene::load` builds sparse prefabs with `i64` bounds and `Rig`/`MaterialFile`
+  caps, `svet-audio` guards `Hrtf::nearest`/FDN against non-finite floats and replaces turning
+  `cos()` with `CROSSFADE_256`, `svet-sim`/`svet-entity` bound sweeps/raycasts, clear parapet lips,
+  filter wall grazes and creases and reuse `SurfaceMover` `Boxes` and `SmoothCache`, and
+  `svet-app`/`svet-editor`/`flythrough` fix focus, minimized reconfigures, release delivery,
+  phase-locked `Pacing::Cap`, empty `files` clearing, scientific notation and `setup.rs` `Result`
+  returns.
 - The interface is one editor window: `svet-editor`, egui panels around the fly-through's run
   in one process, the line protocol as the agents' way in
   ([Plan 0138](plans/done/0138-one-editor-window-around-the-fly-through.md), closed

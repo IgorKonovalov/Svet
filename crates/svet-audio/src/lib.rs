@@ -168,12 +168,30 @@ pub(crate) fn length(a: [f32; 3]) -> f32 {
     dot(a, a).sqrt()
 }
 
-/// `a / |a|`, or `fallback` for a zero vector.
+/// `a / |a|`, or `fallback` for a zero or non-finite vector. Large finite vectors whose
+/// squared length overflows `f32` are scaled by their largest component before squaring.
 pub(crate) fn normalize_or(a: [f32; 3], fallback: [f32; 3]) -> [f32; 3] {
+    if !a.iter().all(|c| c.is_finite()) {
+        return fallback;
+    }
     let l = length(a);
-    if l > 1e-12 {
-        a.map(|c| c / l)
+    if l.is_finite() {
+        if l > 1e-12 {
+            a.map(|c| c / l)
+        } else {
+            fallback
+        }
     } else {
-        fallback
+        let m = a[0].abs().max(a[1].abs()).max(a[2].abs());
+        if !m.is_finite() || m <= 1e-12 {
+            return fallback;
+        }
+        let s = a.map(|c| c / m);
+        let sl = length(s);
+        if sl.is_finite() && sl > 0.0 {
+            s.map(|c| c / sl)
+        } else {
+            fallback
+        }
     }
 }

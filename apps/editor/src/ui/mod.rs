@@ -59,6 +59,7 @@ impl Model {
     /// replies.
     pub fn ask(&mut self, line: &str, link: &mut dyn Link) -> Vec<String> {
         let replies = link.send(line);
+        self.tree.begin(line);
         for r in &replies {
             let l = parse(r);
             match &l {

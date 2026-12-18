@@ -47,7 +47,7 @@ impl World {
         fraction: (u32, u32),
         max_depth: i32,
     ) -> Result<RemoveResult, EditError> {
-        self.limits().check_region(cells.len())?;
+        self.limits().check_region_cells(cells)?;
         let map = read(&self.store.chunks);
         let snap = Snapshot::take(&map, cells)?;
         let columns = snap.columns();

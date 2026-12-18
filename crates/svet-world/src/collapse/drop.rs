@@ -91,7 +91,7 @@ impl World {
         max_drop: i32,
         yield_below: u16,
     ) -> Result<DropResult, EditError> {
-        self.limits().check_region(cells.len())?;
+        self.limits().check_region_cells(cells)?;
         let map = read(&self.store.chunks);
         let snap = Snapshot::take(&map, cells)?;
         let columns = snap.columns();

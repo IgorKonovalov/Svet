@@ -81,7 +81,7 @@ use crate::writer::Residency as ResidencyHandle;
 use clip::ClipPlan;
 use residency::{Job, Key, Refocus, ResidencyPlan, shell_offsets};
 pub use workers::{ChunkPrep, Prepared};
-use workers::{DemoteJob, Done, OverlayJob, Queue, Shared, SpillJob, lock, worker};
+use workers::{DemoteJob, Done, LodChunk, OverlayJob, Queue, Shared, SpillJob, lock, worker};
 
 /// An edit overlay entry: the newest build of one chunk's mips.
 struct Overlaid {
@@ -160,7 +160,7 @@ impl Streamer {
                 // which poll applies a result follows the finishing order, the settled
                 // residency does not.
                 // determinism: results independent of thread order, asserted by
-                // tests/stream.rs::residency_hash_does_not_depend_on_worker_count
+                // tests/cpu/stream.rs::residency_hash_does_not_depend_on_worker_count
                 std::thread::Builder::new()
                     .name(format!("stream {k}"))
                     .spawn(move || worker(&shared, &*source, &tx))
@@ -523,6 +523,7 @@ impl Streamer {
         // A worker's result describes the chunk before a placement wrote into it.
         if !placed.is_empty() {
             ev.prepared.retain(|(c, _)| !placed.contains(c));
+            self.note_edits(world, &placed);
         }
         self.schedule_io(demoting, absorbed.requeue);
         ev.evicted.extend(evict.into_iter().map(|(c, _)| c));
@@ -584,7 +585,7 @@ impl Streamer {
                 }
                 Done::Lod {
                     coord,
-                    mips,
+                    mut mips,
                     generated,
                     chunk,
                 } => {
@@ -594,10 +595,29 @@ impl Streamer {
                     self.plan.in_flight.remove(&coord);
                     if self.plan.d2(coord) <= keep_lod2 && !self.plan.resident.contains_key(&coord)
                     {
+                        let stamped = {
+                            let pending = crate::store::lock(&world.store.pending);
+                            if pending.has(coord) {
+                                let mut c = match &chunk {
+                                    LodChunk::Generated(b) | LodChunk::Spilled(b) => (**b).clone(),
+                                    LodChunk::Ram(r) => read(r).clone(),
+                                };
+                                pending.peek(coord, &mut c).then_some(c)
+                            } else {
+                                None
+                            }
+                        };
+                        if let Some(c) = stamped {
+                            mips = Arc::new(ChunkMips::build(&c));
+                        }
                         world.insert_lod(coord, mips);
                         self.plan.set_resident(coord, Tier::LodOnly);
                         ev.loaded.push((coord, Tier::LodOnly));
-                        kept.extend(chunk.map(|c| (coord, c)));
+                        if self.keep_cap_bytes() > 0
+                            && let LodChunk::Generated(c) = chunk
+                        {
+                            kept.push((coord, c));
+                        }
                     }
                     requeue.push(coord);
                 }

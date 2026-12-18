@@ -119,6 +119,7 @@ impl MaterialFile {
     /// its line.
     pub fn parse(text: &str) -> Result<Self, MaterialFileError> {
         let mut rows: Vec<Material> = Vec::new();
+        let mut seen: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         for (i, raw) in text.lines().enumerate() {
             let line = i + 1;
             let body = strip_comment(raw);
@@ -131,8 +132,14 @@ impl MaterialFile {
                 if name.is_empty() {
                     return Err(err(line, "`material` needs a name"));
                 }
-                if rows.iter().any(|m| m.name == name) {
+                if !seen.insert(name.clone()) {
                     return Err(err(line, format!("material `{name}` named twice")));
+                }
+                if rows.len() >= usize::from(u16::MAX) {
+                    return Err(err(
+                        line,
+                        format!("more than {} materials in a file", u16::MAX),
+                    ));
                 }
                 rows.push(Material::named(name));
                 continue;

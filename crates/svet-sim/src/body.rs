@@ -330,8 +330,16 @@ impl Shape for Body {
     }
     fn region(&self, delta: [i64; 3]) -> ([i64; 3], [i64; 3]) {
         let f = self.foot.0;
-        let lo0 = [f[0] - self.radius, f[1] - self.radius, f[2]];
-        let hi0 = [f[0] + self.radius, f[1] + self.radius, f[2] + self.height];
+        let lo0 = [
+            f[0].saturating_sub(self.radius),
+            f[1].saturating_sub(self.radius),
+            f[2],
+        ];
+        let hi0 = [
+            f[0].saturating_add(self.radius),
+            f[1].saturating_add(self.radius),
+            f[2].saturating_add(self.height),
+        ];
         extend(lo0, hi0, delta)
     }
     fn overlaps(&self, b: &SolidBox) -> bool {
@@ -358,8 +366,8 @@ impl Shape for Sphere {
     fn region(&self, delta: [i64; 3]) -> ([i64; 3], [i64; 3]) {
         let c = self.center.0;
         extend(
-            c.map(|v| v - self.radius),
-            c.map(|v| v + self.radius),
+            c.map(|v| v.saturating_sub(self.radius)),
+            c.map(|v| v.saturating_add(self.radius)),
             delta,
         )
     }
@@ -379,8 +387,8 @@ impl Shape for Sphere {
 
 /// `[lo, hi)` and its copy moved by `delta`, and everything between.
 fn extend(lo0: [i64; 3], hi0: [i64; 3], delta: [i64; 3]) -> ([i64; 3], [i64; 3]) {
-    let lo = [0, 1, 2].map(|k| lo0[k].min(lo0[k] + delta[k]));
-    let hi = [0, 1, 2].map(|k| hi0[k].max(hi0[k] + delta[k]));
+    let lo = [0, 1, 2].map(|k| lo0[k].min(lo0[k].saturating_add(delta[k])));
+    let hi = [0, 1, 2].map(|k| hi0[k].max(hi0[k].saturating_add(delta[k])));
     (lo, hi)
 }
 
@@ -415,60 +423,85 @@ fn collect_into(
     if (0..3).any(|k| lo[k] >= hi[k]) {
         return;
     }
+    let store = world.store();
+    let resident = store.len();
+    if resident == 0 {
+        return;
+    }
     let one = FIXED_ONE;
     let (ce, be) = (i64::from(CHUNK_EDGE), i64::from(BRICK_EDGE));
     let vlo = lo.map(|v| v.div_euclid(one));
-    let vhi = hi.map(|v| (v - 1).div_euclid(one));
-    let clo = vlo.map(|v| v.div_euclid(ce));
-    let chi = vhi.map(|v| v.div_euclid(ce));
-    for cx in clo[0]..=chi[0] {
-        for cy in clo[1]..=chi[1] {
-            for cz in clo[2]..=chi[2] {
-                let c = [cx, cy, cz];
-                // The sweep bounds a delta to 2^31 fixed units, so chunk indices fit an i32.
-                let Some(chunk) = world.store().get(ChunkCoord(c.map(|v| v as i32))) else {
-                    continue;
-                };
-                let chunk = read(&chunk);
-                let cv = c.map(|v| v * ce);
-                let blo = [0, 1, 2].map(|k| (vlo[k].max(cv[k]) - cv[k]) / be);
-                let bhi = [0, 1, 2].map(|k| (vhi[k].min(cv[k] + ce - 1) - cv[k]) / be);
-                for bz in blo[2]..=bhi[2] {
-                    for by in blo[1]..=bhi[1] {
-                        for bx in blo[0]..=bhi[0] {
-                            let b = [bx, by, bz];
-                            let slot = brick_slot(b.map(|v| v as i32));
-                            let bv = [0, 1, 2].map(|k| cv[k] + b[k] * be);
-                            match chunk.brick(slot) {
-                                Brick::Uniform(AIR) => {}
-                                Brick::Uniform(m) => out.push(SolidBox {
-                                    min: bv.map(|v| v * one),
-                                    max: bv.map(|v| (v + be) * one),
-                                    material: *m,
-                                }),
-                                full @ Brick::Full(_) => {
-                                    stats.voxel_arrays_read += 1;
-                                    let elo = [0, 1, 2].map(|k| vlo[k].max(bv[k]) - bv[k]);
-                                    let ehi = [0, 1, 2].map(|k| vhi[k].min(bv[k] + be - 1) - bv[k]);
-                                    // The mask's set bits under the box, in z, y, x order.
-                                    full.for_each_solid_in(
-                                        elo.map(|v| v as u8),
-                                        ehi.map(|v| v as u8),
-                                        |i, m| {
-                                            let l = [i % 8, i / 8 % 8, i / 64].map(|v| v as i64);
-                                            let v = [0, 1, 2].map(|k| bv[k] + l[k]);
-                                            out.push(SolidBox {
-                                                min: v.map(|v| v * one),
-                                                max: v.map(|v| (v + 1) * one),
-                                                material: m,
-                                            });
-                                        },
-                                    );
-                                }
-                            }
+    let vhi = hi.map(|v| v.saturating_sub(1).div_euclid(one));
+    let clo = vlo.map(|v| v.div_euclid(ce).max(i64::from(i32::MIN)));
+    let chi = vhi.map(|v| v.div_euclid(ce).min(i64::from(i32::MAX)));
+    if (0..3).any(|k| clo[k] > chi[k]) {
+        return;
+    }
+    let mut visit_chunk = |coord: ChunkCoord| {
+        let Some(chunk) = store.get(coord) else {
+            return;
+        };
+        let chunk = read(&chunk);
+        let c = coord.0.map(i64::from);
+        let cv = c.map(|v| v * ce);
+        let blo = [0, 1, 2].map(|k| (vlo[k].max(cv[k]) - cv[k]) / be);
+        let bhi = [0, 1, 2].map(|k| (vhi[k].min(cv[k] + ce - 1) - cv[k]) / be);
+        for bz in blo[2]..=bhi[2] {
+            for by in blo[1]..=bhi[1] {
+                for bx in blo[0]..=bhi[0] {
+                    let b = [bx, by, bz];
+                    let slot = brick_slot(b.map(|v| v as i32));
+                    let bv = [0, 1, 2].map(|k| cv[k] + b[k] * be);
+                    match chunk.brick(slot) {
+                        Brick::Uniform(AIR) => {}
+                        Brick::Uniform(m) => out.push(SolidBox {
+                            min: bv.map(|v| v * one),
+                            max: bv.map(|v| (v + be) * one),
+                            material: *m,
+                        }),
+                        full @ Brick::Full(_) => {
+                            stats.voxel_arrays_read += 1;
+                            let elo = [0, 1, 2].map(|k| vlo[k].max(bv[k]) - bv[k]);
+                            let ehi = [0, 1, 2].map(|k| vhi[k].min(bv[k] + be - 1) - bv[k]);
+                            // The mask's set bits under the box, in z, y, x order.
+                            full.for_each_solid_in(
+                                elo.map(|v| v as u8),
+                                ehi.map(|v| v as u8),
+                                |i, m| {
+                                    let l = [i % 8, i / 8 % 8, i / 64].map(|v| v as i64);
+                                    let v = [0, 1, 2].map(|k| bv[k] + l[k]);
+                                    out.push(SolidBox {
+                                        min: v.map(|v| v * one),
+                                        max: v.map(|v| (v + 1) * one),
+                                        material: m,
+                                    });
+                                },
+                            );
                         }
                     }
                 }
+            }
+        }
+    };
+    // When a long sweep spans more chunk coordinates than the store holds, scan the sorted
+    // resident set instead of looping over billions of empty coordinates.
+    let volume = (0..3).fold(1u128, |acc, k| {
+        acc.saturating_mul((i128::from(chi[k]) - i128::from(clo[k]) + 1) as u128)
+    });
+    if volume > 256 && volume > resident as u128 {
+        for coord in store.coords() {
+            let c = coord.0.map(i64::from);
+            if (0..3).any(|k| c[k] < clo[k] || c[k] > chi[k]) {
+                continue;
+            }
+            visit_chunk(coord);
+        }
+        return;
+    }
+    for cx in clo[0]..=chi[0] {
+        for cy in clo[1]..=chi[1] {
+            for cz in clo[2]..=chi[2] {
+                visit_chunk(ChunkCoord([cx as i32, cy as i32, cz as i32]));
             }
         }
     }
@@ -537,6 +570,17 @@ impl Boxes {
             self.collect(world, ulo, uhi);
         }
         &self.list
+    }
+
+    /// Storage pointers and capacities of the scratch vectors, for allocation tests.
+    #[cfg(test)]
+    pub(crate) fn scratch_layout(&self) -> (*const SolidBox, usize, *const SolidBox, usize) {
+        (
+            self.list.as_ptr(),
+            self.list.capacity(),
+            self.sub.as_ptr(),
+            self.sub.capacity(),
+        )
     }
 }
 

@@ -95,7 +95,8 @@ fn the_scene_rect_is_the_runs_target() {
         .to_vec(),
     )
     .expect("parses");
-    let fly: Flythrough = flythrough::setup::flythrough(flythrough::app::start_clock(), args);
+    let fly: Flythrough =
+        flythrough::setup::flythrough(flythrough::app::start_clock(), args).expect("flythrough");
     let layout = Layout {
         top: 24.0,
         tools: 0.0,

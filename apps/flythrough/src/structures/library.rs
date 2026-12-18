@@ -181,7 +181,9 @@ pub fn dir_of(args: &crate::cli::Args) -> PathBuf {
 /// The library `args` name ([`dir_of`]) against the world's `table`, its start-up line
 /// printed (`structures: 2 entries, +255 rows`) and its notes after it.
 pub fn of_args(args: &crate::cli::Args, table: &MaterialTable) -> Library {
-    let base = crate::setup::base_table(args, &crate::setup::materials(args));
+    let base = crate::setup::materials(args)
+        .map(|m| crate::setup::base_table(args, &m))
+        .unwrap_or_default();
     let lib = Library::load(&dir_of(args), table, &base);
     let rows: usize = lib.entries.iter().map(|e| e.rows).sum();
     println!("structures: {} entries, +{rows} rows", lib.entries.len());

@@ -115,21 +115,14 @@ pub(crate) fn shell_config(args: &Args, size: [u32; 2], pace: svet_app::Pacing) 
 /// `assets/materials.txt`; `crate::materials`): the cave's rows with the ore emissive unless
 /// `--emissive-ore off`, the castle's under `--castle`, the outdoor hills' under
 /// `--source outdoor`, the rigs' wood under the thin and seam rigs, the showcase's under the
-/// showcase. A file that does not read or parse, or lacks a row,
-/// ends the process with status 1.
-pub(crate) fn materials(args: &Args) -> MaterialTable {
-    let fail = |e: String| -> ! {
-        eprintln!("flythrough: {e}");
-        std::process::exit(1)
-    };
-    let (file, _) = crate::materials::load(args.materials.as_deref()).unwrap_or_else(|e| fail(e));
-    let mut t = crate::materials::selection(args)
-        .compose(&file)
-        .unwrap_or_else(|e| fail(e));
+/// showcase.
+pub(crate) fn materials(args: &Args) -> Result<MaterialTable, String> {
+    let (file, _) = crate::materials::load(args.materials.as_deref())?;
+    let mut t = crate::materials::selection(args).compose(&file)?;
     if args.mode.is_ruins() {
         crate::materials::append_named(&mut t, &ruins::material_file(), ruins::ROW_NAMES);
     }
-    t
+    Ok(t)
 }
 
 /// The ore's kinds `args`' world generates with: three, their ids `table`'s rows, when
@@ -193,21 +186,22 @@ pub(crate) fn base_table(args: &Args, table: &MaterialTable) -> MaterialTable {
 }
 
 /// `--vox-op`'s ops for the world whose table is `table` (`crate::structures::ops`), placed
-/// as `--vox` places them through the source; `None` without `--vox-op`. A file that does not
-/// read or load ends the process with status 1.
-pub(crate) fn vox_ops(args: &Args, table: &MaterialTable) -> Option<crate::structures::VoxOps> {
+/// as `--vox` places them through the source; `Ok(None)` without `--vox-op`.
+pub(crate) fn vox_ops(
+    args: &Args,
+    table: &MaterialTable,
+) -> Result<Option<crate::structures::VoxOps>, String> {
     use crate::structures as st;
-    let v = args.vox.as_ref().filter(|_| args.vox_op)?;
+    let Some(v) = args.vox.as_ref().filter(|_| args.vox_op) else {
+        return Ok(None);
+    };
     let scene = st::read(&v.path)
         .and_then(|f| st::scene(&f, table, v.scale))
-        .unwrap_or_else(|e| {
-            eprintln!("flythrough: --vox {e}");
-            std::process::exit(1)
-        });
+        .map_err(|e| format!("--vox {e}"))?;
     let spawn = vox_anchor(args);
     let ops = st::ops(&scene, st::offset(&scene, spawn, v.at), 0, args.vox_clear);
     println!("vox op: {} ops, submitted on the first tick", ops.ops.len());
-    Some(ops)
+    Ok(Some(ops))
 }
 
 /// The voxel `--vox` places its scene ahead of when `--vox-at` is not given: the outdoor
@@ -221,20 +215,21 @@ pub(crate) fn vox_anchor(args: &Args) -> VoxelCoord {
 }
 
 /// `--vox`'s scene over `base` (`crate::structures`), its rows in `table`: the source, its
-/// line printed ([`vox_placed`]). A file that does not read or load ends the process with
-/// status 1.
+/// line printed ([`vox_placed`]).
 fn vox_source<S: svet_world::WorldSource>(
     args: &Args,
     table: &MaterialTable,
     spawn: VoxelCoord,
     base: S,
-) -> svet_world::StampedSource<crate::structures::ClearedSource<S>> {
-    let (scene, offset, line) = vox_placed(args, table, spawn).unwrap_or_else(|e| {
-        eprintln!("flythrough: --vox {e}");
-        std::process::exit(1)
-    });
+) -> Result<svet_world::StampedSource<crate::structures::ClearedSource<S>>, String> {
+    let (scene, offset, line) = vox_placed(args, table, spawn).map_err(|e| format!("--vox {e}"))?;
     println!("{line}");
-    crate::structures::source(base, &scene, offset, args.vox_clear)
+    Ok(crate::structures::source(
+        base,
+        &scene,
+        offset,
+        args.vox_clear,
+    ))
 }
 
 /// `--vox`'s scene loaded against `table` and the offset that places it ahead of `spawn` (or
@@ -272,10 +267,11 @@ pub(crate) fn vox_placed(
 
 /// The palette rows [`world_table`] adds for `--model`'s `.vox`: the viewer's `rows +N`.
 pub(crate) fn model_rows_added(args: &Args) -> usize {
-    args.model.as_ref().map_or(0, |path| {
-        let mut t = crate::walker::with_walker(&materials(args));
-        crate::viewer::palette_rows(path, &mut t, svet_assets::DEFAULT_EMISSION_FACTOR)
-    })
+    let (Some(path), Ok(base)) = (&args.model, materials(args)) else {
+        return 0;
+    };
+    let mut t = crate::walker::with_walker(&base);
+    crate::viewer::palette_rows(path, &mut t, svet_assets::DEFAULT_EMISSION_FACTOR)
 }
 
 /// `--crisp`: which rows of the fly-through's table carry `MaterialFlags::CRISP` (a testbed
@@ -442,12 +438,12 @@ pub(crate) fn outdoor_camera(args: &Args) -> Camera {
 }
 
 /// The ruins source of `args.seed` over `table`'s rows (`ruins::Rows`, found by name).
-fn ruins_source(args: &Args, table: &svet_world::MaterialTable) -> ruins::RuinsSource {
-    let rows = ruins::Rows::from_table(table).unwrap_or_else(|e| {
-        eprintln!("flythrough: {e}");
-        std::process::exit(1)
-    });
-    ruins::RuinsSource::new(args.seed, rows)
+fn ruins_source(
+    args: &Args,
+    table: &svet_world::MaterialTable,
+) -> Result<ruins::RuinsSource, String> {
+    let rows = ruins::Rows::from_table(table)?;
+    Ok(ruins::RuinsSource::new(args.seed, rows))
 }
 
 /// `--shot`'s ruins shot on the ruins of `args.seed`: its eye voxel's centre looking at its
@@ -470,9 +466,9 @@ pub(crate) fn ruins_camera(args: &Args) -> Camera {
 
 /// The ruins' streamed world, planted and overgrown (`ruins::vegetated`): `--shot`'s eye (or
 /// `--eye`'s, or under `--path` its first key) as the spawn.
-fn ruins_world(args: &Args) -> (VoxelCoord, Pending) {
-    let table = world_table(args, &materials(args));
-    let source = ruins_source(args, &table);
+fn ruins_world(args: &Args) -> Result<(VoxelCoord, Pending), String> {
+    let table = world_table(args, &materials(args)?);
+    let source = ruins_source(args, &table)?;
     let path_start = args
         .path
         .map(|p| VoxelCoord(p.sample(0.0).eye.map(|v| v.floor() as i32)));
@@ -499,7 +495,7 @@ fn ruins_world(args: &Args) -> (VoxelCoord, Pending) {
     println!("{}", crate::hud::mirror_sync_row(args.sync_time));
     // The demo world as designed: the canyon and its ruins, planted, under the overgrowth.
     let streamer = Streamer::new(Arc::new(ruins::vegetated(source)), far_config(args, cfg));
-    (
+    Ok((
         spawn,
         Pending::Stream(Box::new(start_streaming(
             world,
@@ -508,7 +504,7 @@ fn ruins_world(args: &Args) -> (VoxelCoord, Pending) {
             spawn,
             (args.mirror_pack, args.footprint()),
         ))),
-    )
+    ))
 }
 
 /// The streamer's default generation workers: [`svet_render::ThreadPlan`]'s on this machine,
@@ -522,13 +518,10 @@ pub(crate) fn castle_banner(shot: castle::CastleShot) -> String {
     format!("castle {}", shot.name())
 }
 
-/// The id of `table`'s castle stone row ([`castle::stone_row`]); a table without it ends the
-/// process with status 1.
-fn castle_stone(table: &MaterialTable) -> svet_world::MaterialId {
-    castle::stone_row(table).unwrap_or_else(|| {
-        eprintln!("flythrough: --castle: the world's table has no castle rows");
-        std::process::exit(1)
-    })
+/// The id of `table`'s castle stone row ([`castle::stone_row`]).
+fn castle_stone(table: &MaterialTable) -> Result<svet_world::MaterialId, String> {
+    castle::stone_row(table)
+        .ok_or_else(|| "--castle: the world's table has no castle rows".to_owned())
 }
 
 /// `--castle`'s source over `base` at `site`: the castle generated, encoded (and written to
@@ -539,7 +532,7 @@ pub(crate) fn castle_source<S: svet_world::WorldSource>(
     site: &castle::Site,
     stone: svet_world::MaterialId,
     out: Option<&std::path::Path>,
-) -> svet_world::StampedSource<crate::structures::ClearedSource<S>> {
+) -> Result<svet_world::StampedSource<crate::structures::ClearedSource<S>>, String> {
     let t = now();
     let threads = std::thread::available_parallelism().map_or(1, usize::from);
     let file = castle::fortress_vox_where(site.fortress, threads, |_| true);
@@ -564,17 +557,13 @@ pub(crate) fn castle_source<S: svet_world::WorldSource>(
         }
     }
     let t = now();
-    let file = svet_assets::VoxFile::parse(&bytes).unwrap_or_else(|e| {
-        eprintln!("flythrough: the generated castle does not parse: {e}");
-        std::process::exit(1);
-    });
+    let file = svet_assets::VoxFile::parse(&bytes)
+        .map_err(|e| format!("the generated castle does not parse: {e}"))?;
     drop(bytes);
     println!("castle: parsed in {:.0} ms", ms_since(t));
     let t = now();
-    let placements = castle::castle_prefabs_on(&file, site, stone).unwrap_or_else(|e| {
-        eprintln!("flythrough: the castle's palette map: {e}");
-        std::process::exit(1);
-    });
+    let placements = castle::castle_prefabs_on(&file, site, stone)
+        .map_err(|e| format!("the castle's palette map: {e}"))?;
     drop(file);
     let bytes = castle::prefab_bytes(placements.iter().map(|(p, _, _)| &**p));
     let dense = castle::dense_prefab_bytes(placements.iter().map(|(p, _, _)| &**p));
@@ -590,32 +579,28 @@ pub(crate) fn castle_source<S: svet_world::WorldSource>(
         site.origin,
         ms_since(t)
     );
-    source
+    Ok(source)
 }
 
-/// `choice`'s logic, or, when it cannot load, the reason printed and the process ended with
-/// status 1.
-pub(crate) fn load_logic(choice: &LogicChoice) -> Box<dyn Logic> {
-    match choice.load() {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("flythrough: --logic {choice}: {e}");
-            std::process::exit(1);
-        }
-    }
+/// `choice`'s logic, or why it cannot load.
+pub(crate) fn load_logic(choice: &LogicChoice) -> Result<Box<dyn Logic>, String> {
+    choice.load().map_err(|e| format!("--logic {choice}: {e}"))
 }
 
 /// The world `args` name, generating on its own threads or streaming: the spawn and what the
 /// app builds its run from. A replay continues under the save's seed (`args.seed` takes it); one
 /// whose file cannot be read sets `failure` and builds nothing, so the session tears down as
 /// usual and the failure prints at the end.
-pub(crate) fn build_world(args: &mut Args, failure: &Failure) -> (VoxelCoord, Pending) {
-    let (spawn, pending) = source_world(args, failure);
-    (eye_voxel(args).unwrap_or(spawn), pending)
+pub(crate) fn build_world(
+    args: &mut Args,
+    failure: &Failure,
+) -> Result<(VoxelCoord, Pending), String> {
+    let (spawn, pending) = source_world(args, failure)?;
+    Ok((eye_voxel(args).unwrap_or(spawn), pending))
 }
 
 /// [`build_world`]'s world before `--eye` moves the spawn: the source's own spawn.
-fn source_world(args: &mut Args, failure: &Failure) -> (VoxelCoord, Pending) {
+fn source_world(args: &mut Args, failure: &Failure) -> Result<(VoxelCoord, Pending), String> {
     let seed = args.seed;
     if let Some(path) = args.replay.clone() {
         replay_world(args, &path, failure)
@@ -623,39 +608,39 @@ fn source_world(args: &mut Args, failure: &Failure) -> (VoxelCoord, Pending) {
         let source = crate::thin_rig::ThinRig {
             wood: crate::THIN_RIG_WOOD,
         };
-        let table = world_table(args, &materials(args));
+        let table = world_table(args, &materials(args)?);
         println!(
             "thin rig: a 5-voxel trunk on a floor with free one-, two- and three-voxel rods, a \
              diagonal branch and two sheets of wood, {:?} chunks",
             source.extent().max.0
         );
         let generation = spawn_gen(move || Ok(World::generate(source.extent(), &source, &table)));
-        (source.spawn(), Pending::Level(generation))
+        Ok((source.spawn(), Pending::Level(generation)))
     } else if args.mode.is_seam_rig() {
         let source = crate::thin_rig::SeamRig {
             crisp: crate::THIN_RIG_WOOD,
         };
-        let table = world_table(args, &materials(args));
+        let table = world_table(args, &materials(args)?);
         println!(
             "seam rig: a rock wall with an 8 x 8 wood inlay flush in its face and a wood L on the \
              rock floor, {:?} chunks",
             source.extent().max.0
         );
         let generation = spawn_gen(move || Ok(World::generate(source.extent(), &source, &table)));
-        (source.spawn(), Pending::Level(generation))
+        Ok((source.spawn(), Pending::Level(generation)))
     } else if let Some(edge) = args.mode.room() {
         let source = RoomSource::new(edge);
-        let table = world_table(args, &materials(args));
+        let table = world_table(args, &materials(args)?);
         println!(
             "room: a closed {:.1} m cube of air in 2 m of rock, {:?} chunks",
             edge as f32 * World::DEFAULT_VOXEL_SIZE,
             source.extent.max.0
         );
         let generation = spawn_gen(move || Ok(World::generate(source.extent, &source, &table)));
-        (source.spawn(), Pending::Level(generation))
+        Ok((source.spawn(), Pending::Level(generation)))
     } else if args.mode.is_showcase() {
         let source = ShowcaseSource::new(seed);
-        let table = world_table(args, &materials(args));
+        let table = world_table(args, &materials(args)?);
         let generation = spawn_gen(move || {
             let t = now();
             let extent = source.extent();
@@ -667,7 +652,7 @@ fn source_world(args: &mut Args, failure: &Failure) -> (VoxelCoord, Pending) {
             );
             Ok(world)
         });
-        (args.shot.eye, Pending::Level(generation))
+        Ok((args.shot.eye, Pending::Level(generation)))
     } else if args.mode.is_level() {
         level_world(args)
     } else if args.mode.is_outdoor() {
@@ -681,13 +666,17 @@ fn source_world(args: &mut Args, failure: &Failure) -> (VoxelCoord, Pending) {
 
 /// `--replay`'s world: the save read, then its inputs re-simulated through `args.logic` on a
 /// thread of its own.
-fn replay_world(args: &mut Args, path: &Path, failure: &Failure) -> (VoxelCoord, Pending) {
-    let replay_logic = load_logic(&args.logic);
+fn replay_world(
+    args: &mut Args,
+    path: &Path,
+    failure: &Failure,
+) -> Result<(VoxelCoord, Pending), String> {
+    let replay_logic = load_logic(&args.logic)?;
     match crate::read_log_file(path) {
         Err(e) => {
             // The session tears down as usual and `main` prints this at the end.
             failure.set(format!("--replay {}: {e}", path.display()));
-            (VoxelCoord([0; 3]), Pending::Failed)
+            Ok((VoxelCoord([0; 3]), Pending::Failed))
         }
         Ok(file) => {
             // The session continues under the save's seed, and its ore in the save's kinds
@@ -699,7 +688,7 @@ fn replay_world(args: &mut Args, path: &Path, failure: &Failure) -> (VoxelCoord,
             } else {
                 OreChoice::Three
             };
-            let table = world_table(args, &materials(args));
+            let table = world_table(args, &materials(args)?);
             let source = CaveSource::new(file.seed, file.extent);
             let with_vault = args.vault;
             if with_vault {
@@ -730,15 +719,15 @@ fn replay_world(args: &mut Args, path: &Path, failure: &Failure) -> (VoxelCoord,
                 }
                 Ok(world)
             });
-            (source.spawn(), Pending::Level(generation))
+            Ok((source.spawn(), Pending::Level(generation)))
         }
     }
 }
 
 /// `--level`'s world: the bounded cave of `args.seed`, with the vault when `--vault` asks.
-fn level_world(args: &Args) -> (VoxelCoord, Pending) {
+fn level_world(args: &Args) -> Result<(VoxelCoord, Pending), String> {
     let seed = args.seed;
-    let scene = materials(args);
+    let scene = materials(args)?;
     let source = CaveSource::new(seed, ChunkExtent::new([0, 0, 0], LEVEL_CHUNKS))
         .with_ore_kinds(ore_kinds(args, &scene));
     if args.vault {
@@ -763,14 +752,14 @@ fn level_world(args: &Args) -> (VoxelCoord, Pending) {
         );
         Ok(world)
     });
-    (source.spawn(), Pending::Level(generation))
+    Ok((source.spawn(), Pending::Level(generation)))
 }
 
 /// The unbounded cave, streamed around the camera: an empty world and a streamer whose workers
 /// start on the spawn's chunks while the shell opens the window.
-fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
+fn streamed_world(args: &Args) -> Result<(VoxelCoord, Pending), String> {
     let seed = args.seed;
-    let scene = materials(args);
+    let scene = materials(args)?;
     let kinds = ore_kinds(args, &scene);
     let source = CaveSource::unbounded(seed).with_ore_kinds(kinds);
     // `--vox` places at the source's spawn; the workers start around `--eye` when given.
@@ -797,20 +786,22 @@ fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
         // The castle's prefabs build on a thread of their own, so the window, the device and
         // the first loading frame do not wait for them; the run joins it after the device.
         let out = args.castle_out.clone();
-        let stone = castle_stone(&table);
+        let stone = castle_stone(&table)?;
         let build = spawn_gen(move || {
             // The hall in the cave, its ore in the session's kinds.
             let hall = crate::cave::HallSource {
                 cave: CaveSource::unbounded(seed).with_ore_kinds(kinds),
             };
-            let source = castle_source(hall, &castle::Site::HALL, stone, out.as_deref());
+            let source = castle_source(hall, &castle::Site::HALL, stone, out.as_deref())?;
             let streamer = Streamer::new(Arc::new(source), cfg);
-            Box::new(start_streaming(world, streamer, workers, spawn, pack))
+            Ok(Box::new(start_streaming(
+                world, streamer, workers, spawn, pack,
+            )))
         });
-        return (spawn, Pending::StreamBuilding(build));
+        return Ok((spawn, Pending::StreamBuilding(build)));
     }
     let streamer = if args.vox.is_some() && !args.vox_op {
-        Streamer::new(Arc::new(vox_source(args, &table, placed_at, source)), cfg)
+        Streamer::new(Arc::new(vox_source(args, &table, placed_at, source)?), cfg)
     } else if args.vault {
         println!(
             "vault: {VAULT_EDGE}^3 shell room at {:?}",
@@ -820,19 +811,19 @@ fn streamed_world(args: &Args) -> (VoxelCoord, Pending) {
     } else {
         Streamer::new(Arc::new(source), cfg)
     };
-    (
+    Ok((
         spawn,
         Pending::Stream(Box::new(start_streaming(
             world, streamer, workers, spawn, pack,
         ))),
-    )
+    ))
 }
 
 /// The outdoor hills of `args.seed`, with `--trees` stood on them and vines under their lips
 /// (`outdoor::vines`), streamed around the camera as the cave is, over the same
 /// [`world_table`] as every other source; `--castle` stamped on them at [`castle_site`] and
 /// `--vox` placed on them as on the cave ([`stream_over`]).
-fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
+fn outdoor_world(args: &Args) -> Result<(VoxelCoord, Pending), String> {
     let hills = OutdoorSource::new(args.seed);
     let placed_at = vox_anchor(args);
     let castle_eye = args
@@ -841,7 +832,7 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
     let spawn = eye_voxel(args).or(castle_eye).unwrap_or(placed_at);
     let trees = args.outdoor.trees();
     let workers = args.workers.unwrap_or_else(default_workers);
-    let table = world_table(args, &materials(args));
+    let table = world_table(args, &materials(args)?);
     let start = StreamStart {
         world: World::new(&table),
         table,
@@ -875,9 +866,9 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
     let vines = args.outdoor.vines();
     let pending = if trees == crate::trees::TreeDensity::None {
         if vines {
-            stream_over(args, vined(hills, args.seed), start)
+            stream_over(args, vined(hills, args.seed), start)?
         } else {
-            stream_over(args, hills, start)
+            stream_over(args, hills, start)?
         }
     } else {
         let forest = match args.outdoor.tree_form() {
@@ -893,12 +884,12 @@ fn outdoor_world(args: &Args) -> (VoxelCoord, Pending) {
             ),
         };
         if vines {
-            stream_over(args, vined(forest, args.seed), start)
+            stream_over(args, vined(forest, args.seed), start)?
         } else {
-            stream_over(args, forest, start)
+            stream_over(args, forest, start)?
         }
     };
-    (spawn, pending)
+    Ok((spawn, pending))
 }
 
 /// What [`stream_over`] starts a streamed world with: the empty world and its table, the
@@ -921,7 +912,7 @@ fn stream_over<S: svet_world::WorldSource + Send + Sync + 'static>(
     args: &Args,
     base: S,
     start: StreamStart,
-) -> Pending {
+) -> Result<Pending, String> {
     let StreamStart {
         world,
         table,
@@ -933,23 +924,25 @@ fn stream_over<S: svet_world::WorldSource + Send + Sync + 'static>(
     } = start;
     if args.castle {
         let site = castle_site(args);
-        let stone = castle_stone(&table);
+        let stone = castle_stone(&table)?;
         let out = args.castle_out.clone();
         let build = spawn_gen(move || {
-            let source = castle_source(base, &site, stone, out.as_deref());
+            let source = castle_source(base, &site, stone, out.as_deref())?;
             let streamer = Streamer::new(Arc::new(source), cfg);
-            Box::new(start_streaming(world, streamer, workers, spawn, pack))
+            Ok(Box::new(start_streaming(
+                world, streamer, workers, spawn, pack,
+            )))
         });
-        return Pending::StreamBuilding(build);
+        return Ok(Pending::StreamBuilding(build));
     }
     let streamer = if args.vox.is_some() && !args.vox_op {
-        Streamer::new(Arc::new(vox_source(args, &table, placed_at, base)), cfg)
+        Streamer::new(Arc::new(vox_source(args, &table, placed_at, base)?), cfg)
     } else {
         Streamer::new(Arc::new(base), cfg)
     };
-    Pending::Stream(Box::new(start_streaming(
+    Ok(Pending::Stream(Box::new(start_streaming(
         world, streamer, workers, spawn, pack,
-    )))
+    ))))
 }
 
 /// `cfg` with the far field's clip levels streamed around the eye under `--far-field`
@@ -992,12 +985,12 @@ fn start_streaming(
 /// The app `args` ask for, from the session's `start`: the look line printed, the logic loaded,
 /// the world started ([`build_world`]), then the start camera at the spawn (or `--pose`'s,
 /// printed), the audio and the room probe as `args` ask, and the pad.
-pub fn flythrough(start: Instant, mut args: Args) -> Flythrough {
+pub fn flythrough(start: Instant, mut args: Args) -> Result<Flythrough, String> {
     println!("{}", look_line(&args.start_look(), &args.look.preset));
-    let logic = load_logic(&args.logic);
+    let logic = load_logic(&args.logic)?;
     println!("logic: {}", args.logic);
     let failure = Failure::default();
-    let (spawn, pending) = build_world(&mut args, &failure);
+    let (spawn, pending) = build_world(&mut args, &failure)?;
     if let Some(pose) = args.pose {
         println!(
             "{}: position {:?}, yaw {} deg, pitch {} deg, {}",
@@ -1041,7 +1034,7 @@ pub fn flythrough(start: Instant, mut args: Args) -> Flythrough {
                 .map_or_else(|| "pad: none".to_owned(), Pad::startup_line)
         );
     }
-    Flythrough {
+    Ok(Flythrough {
         start,
         args,
         camera,
@@ -1055,7 +1048,7 @@ pub fn flythrough(start: Instant, mut args: Args) -> Flythrough {
         failure,
         splash: None,
         switching: None,
-    }
+    })
 }
 
 /// The stream workers' per-chunk work ([`svet_render::bake::ChunkWork`]) under a profiler

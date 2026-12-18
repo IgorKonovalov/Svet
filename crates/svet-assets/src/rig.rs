@@ -638,6 +638,12 @@ impl Rig {
                     if parts.iter().any(|q| q.name == p.name) {
                         return Err(err(line, format!("part `{}` declared twice", p.name)));
                     }
+                    if parts.len() >= svet_entity::MAX_PARTS {
+                        return Err(err(
+                            line,
+                            format!("more than {} parts in a rig", svet_entity::MAX_PARTS),
+                        ));
+                    }
                     parts.push(p);
                     continue;
                 }
