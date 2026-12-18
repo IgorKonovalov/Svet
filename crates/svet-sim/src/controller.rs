@@ -14,10 +14,14 @@ use std::cell::RefCell;
 use svet_world::fixed::isqrt;
 
 use crate::body::Boxes;
-use crate::sweep::{Sweep, overlaps_in, sweep_in, sweep_region};
+use crate::sweep::{Sweep, bounded, overlaps_in, sweep_in, sweep_region};
 
 /// Contacts a [`MoveResult`] keeps.
 pub const MAX_CONTACTS: usize = 4;
+
+/// Largest horizontal wish component accepted in a single controller tick: one chunk (64 voxels)
+/// per tick, keeping the tick's box scan O(1) and all `i128` slide/climb products within bounds.
+const MAX_WISH: i64 = 64 * FIXED_ONE;
 
 /// Body size and motion limits, in fixed units (1/256 voxel) and fixed units per tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -83,10 +87,12 @@ pub struct CharacterState {
     climbing: Option<Climb>,
 }
 
-/// A ledge climb in progress: rise to `target_z`, then move `dir` onto the ledge.
+/// A ledge climb in progress: rise to `clear_z` (high enough to clear any parapet lip), move
+/// `dir` onto the ledge, then drop down to `landing_z` if `clear_z` rose above it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Climb {
-    target_z: i64,
+    clear_z: i64,
+    landing_z: i64,
     dir: [i64; 2],
 }
 
@@ -146,7 +152,11 @@ impl MoveResult {
 }
 
 fn add(a: [i64; 3], b: Fixed3) -> [i64; 3] {
-    [a[0] + b.0[0], a[1] + b.0[1], a[2] + b.0[2]]
+    [
+        a[0].saturating_add(b.0[0]),
+        a[1].saturating_add(b.0[1]),
+        a[2].saturating_add(b.0[2]),
+    ]
 }
 
 /// `w - n (w . n) / |n|²` over the horizontal components of `n`, in `i128`, each component
@@ -201,6 +211,7 @@ struct Query<'a> {
 
 impl Query<'_> {
     fn sweep(&mut self, body: &Body, delta: Fixed3) -> Sweep {
+        let delta = bounded(delta);
         let (lo, hi) = sweep_region(body, delta);
         sweep_in(self.boxes.select(self.world, lo, hi), body, delta)
     }
@@ -307,11 +318,17 @@ impl CharacterController {
 
     /// Sweep a copy up by `climb_height` or until a ceiling stops it (it must rise more than
     /// `step_height`), into the wall by `radius` (fully), and down by as much as it rose; the
-    /// landing foot when that ends on a floor risen by more than `step_height` and at most
-    /// `climb_height`. The rise is not required to be the full `climb_height`: a ledge under a
-    /// ceiling closer than `height + climb_height` above the foot is climbable when the body
-    /// fits over it.
-    fn climb_probe(&self, q: &mut Query<'_>, foot: [i64; 3], dir: [i64; 2]) -> Option<[i64; 3]> {
+    /// landing foot and clearance height when that ends on a floor risen by more than
+    /// `step_height` and at most `climb_height`. The rise is not required to be the full
+    /// `climb_height`: a ledge under a ceiling closer than `height + climb_height` above the
+    /// foot is climbable when the body fits over it. When a parapet lip blocks moving forward at
+    /// `f3[2]`, `clear_z` is `f1[2]` so the body rises over the lip before stepping forward.
+    fn climb_probe(
+        &self,
+        q: &mut Query<'_>,
+        foot: [i64; 3],
+        dir: [i64; 2],
+    ) -> Option<([i64; 3], i64)> {
         let p = &self.params;
         let up = q.sweep(&self.body(foot), Fixed3([0, 0, p.climb_height]));
         let rose = up.moved.0[2];
@@ -328,7 +345,20 @@ impl CharacterController {
         let down = q.sweep(&self.body(f2), Fixed3([0, 0, -rose]));
         let f3 = add(f2, down.moved);
         let rise = f3[2] - foot[2];
-        (on_floor(&down) && rise > p.step_height && rise <= p.climb_height).then_some(f3)
+        if !(on_floor(&down) && rise > p.step_height && rise <= p.climb_height) {
+            return None;
+        }
+        let clear_z = if f3[2] < f1[2] {
+            let fw_low = q.sweep(&self.body([foot[0], foot[1], f3[2]]), fw_delta);
+            if fw_low.moved == fw_delta {
+                f3[2]
+            } else {
+                f1[2]
+            }
+        } else {
+            f3[2]
+        };
+        Some((f3, clear_z))
     }
 
     /// The first offset from `foot` at which the body overlaps nothing, in a fixed order: up
@@ -356,15 +386,19 @@ impl CharacterController {
     /// the smallest region holding both; either way each reads the boxes [`crate::sweep`]
     /// would.
     pub fn tick(&self, world: &World, state: &mut CharacterState, input: &MoveInput) -> MoveResult {
+        let input = MoveInput {
+            wish: input.wish.map(|w| w.clamp(-MAX_WISH, MAX_WISH)),
+            ..*input
+        };
         BOXES.with(|boxes| {
             let mut boxes = boxes.borrow_mut();
-            let (lo, hi) = self.reach(state, input);
+            let (lo, hi) = self.reach(state, &input);
             boxes.collect(world, lo, hi);
             let mut q = Query {
                 world,
                 boxes: &mut boxes,
             };
-            self.tick_in(&mut q, state, input)
+            self.tick_in(&mut q, state, &input)
         })
     }
 
@@ -508,21 +542,24 @@ impl CharacterController {
             return;
         };
         let dir = self.wall_direction(probe_wall.normal);
-        r.climb_available = self.climb_probe(q, *foot, dir).map(Fixed3);
-        if let Some(landing) = r.climb_available
+        let probe = self.climb_probe(q, *foot, dir);
+        r.climb_available = probe.map(|(landing, _)| Fixed3(landing));
+        if let Some((landing, clear_z)) = probe
             && input.climb
         {
             state.climbing = Some(Climb {
-                target_z: landing.0[2],
+                clear_z,
+                landing_z: landing[2],
                 dir,
             });
             self.climb(q, state, foot, r);
         }
     }
 
-    /// One climbing tick: rise by `min(climb_speed, remaining)`; once at the target height,
-    /// move onto the ledge and leave the climbing state. A rise cut short by a ceiling ends
-    /// the climb where it is.
+    /// One climbing tick: rise by `min(climb_speed, remaining)` to `clear_z`; once there, move
+    /// onto the ledge and step down to `landing_z` if `clear_z` rose above it to clear a parapet
+    /// lip, then leave the climbing state. A rise cut short by a ceiling ends the climb where it
+    /// is.
     fn climb(
         &self,
         q: &mut Query<'_>,
@@ -535,7 +572,7 @@ impl CharacterController {
         };
         state.vz = 0;
         state.grounded = false;
-        let rise = self.params.climb_speed.min(c.target_z - foot[2]).max(0);
+        let rise = self.params.climb_speed.min(c.clear_z - foot[2]).max(0);
         let up = q.sweep(&self.body(*foot), Fixed3([0, 0, rise]));
         r.touch(up.contact);
         *foot = add(*foot, up.moved);
@@ -543,10 +580,16 @@ impl CharacterController {
             state.climbing = None;
             return;
         }
-        if foot[2] >= c.target_z {
-            let fw = q.sweep(&self.body(*foot), Fixed3([c.dir[0], c.dir[1], 0]));
+        if foot[2] >= c.clear_z {
+            let fw_delta = Fixed3([c.dir[0], c.dir[1], 0]);
+            let fw = q.sweep(&self.body(*foot), fw_delta);
             r.touch(fw.contact);
             *foot = add(*foot, fw.moved);
+            if fw.moved == fw_delta && foot[2] > c.landing_z {
+                let down = q.sweep(&self.body(*foot), Fixed3([0, 0, c.landing_z - foot[2]]));
+                r.touch(down.contact);
+                *foot = add(*foot, down.moved);
+            }
             r.climbed = true;
             state.climbing = None;
         }

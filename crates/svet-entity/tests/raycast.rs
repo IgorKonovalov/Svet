@@ -351,3 +351,36 @@ fn a_coarse_part_spans_k_world_voxels_a_voxel() {
         );
     }
 }
+
+/// Out-of-domain origins, directions, or entity roots return `None` without `i128` overflow.
+#[test]
+fn out_of_domain_origins_and_dirs_return_none_without_overflow() {
+    let (mut set, model) = placed(
+        Model::new(vec![cube_part(8, 1, None)]).unwrap(),
+        Quat::IDENTITY,
+    );
+    let past_origin = i64::from(i32::MAX) * 256 + 1;
+    let below_origin = i64::from(i32::MIN) * 256 - 1;
+    for origin in [
+        Fixed3([i64::MAX, 0, 0]),
+        Fixed3([i64::MIN, i64::MAX, i64::MIN]),
+        Fixed3([past_origin, 54 * 256, 104 * 256]),
+        Fixed3([below_origin, 54 * 256, 104 * 256]),
+    ] {
+        assert_eq!(set.raycast(origin, PLUS_X, i64::MAX), None, "{origin:?}");
+    }
+    for dir in [
+        [1i64 << 40, 0, 0],
+        [-(1i64 << 40), 0, 0],
+        [i64::MAX, i64::MIN, 0],
+    ] {
+        assert_eq!(set.raycast(ORIGIN, dir, i64::MAX), None, "{dir:?}");
+    }
+
+    // An entity placed outside the i32 voxel range is skipped cleanly instead of overflowing.
+    let mut far_pose = Pose::rest(&model);
+    far_pose.root = Fixed3([i64::MAX, 0, 0]);
+    set.insert(model, far_pose).unwrap();
+    let hit = set.raycast(ORIGIN, PLUS_X, 64 * 256).unwrap();
+    assert_eq!(hit.t, NINE_AND_A_HALF);
+}
