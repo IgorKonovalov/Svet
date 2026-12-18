@@ -3,7 +3,7 @@
 > **Status:** approved, 2026-12-18
 > **Milestone:** M10 — Engine polish & audit Wave 2
 > **ADRs:** ADR-0003, ADR-0017, ADR-0041, ADR-0097, ADR-0110
-> **Runs:** Wave 2 CPU throughput lane (zero GPU lock), after [0148](done/0148-headless-wasm-audio-sim-and-shell-fixes.md) merges; in parallel with [0143](0143-the-smoothed-sky-normal-computed-once.md) and [0149](0149-lossless-shader-post-and-far-raster-cuts.md).
+> **Runs:** Wave 2 CPU throughput lane (zero GPU lock), after [0148](done/0148-headless-wasm-audio-sim-and-shell-fixes.md) merges; in parallel with [0143](done/0143-the-smoothed-sky-normal-computed-once.md) and [0149](0149-lossless-shader-post-and-far-raster-cuts.md).
 
 ## Goal
 
