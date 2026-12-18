@@ -41,14 +41,14 @@ Each phase is one dev brief and one commit. Timing is read as interleaved ABBA p
   - `G - H >= A` and `G - H > 0.5 * G`: **C1**.
   - otherwise: **C2**.
 
-### Phase 3: The picked carrier and dropping `Walk` from `temporal`
+### Phase 3: Carrier C2 (cross-brick border masks) and dropping `Walk` from `temporal`
 - **Owner skill:** dev
-- **What:** Build the picked carrier (C1: 13-bit gradient sums from `hit`; C2: cross-brick border mask words in `gradient27_normal`) and split stateless column and normal helpers out of `walk.wgsl` so `temporal` and `temporal counting` drop `WALK_WGSL` (`var<private> walk: Walk`) and `ENTITY_WGSL`.
-- **Files touched:** `crates/svet-render/src/frame/pipelines.rs`, `crates/svet-render/src/shaders/walk.wgsl`, `crates/svet-render/src/shaders/hitrec.wgsl` (or stateless `voxel_normal.wgsl` + `frame/shaders.rs`), `crates/svet-render/tests/gpu_walk.rs`, plus under C1: `shaders/hit.wgsl`, `shaders/store_read.wgsl`.
+- **What:** Implement C2: assemble the 27-bit stencil across `1..=8` bricks in stateless `gradient27_normal` (in `mirror.wgsl`, reading neighbour brick mask words or uniform occupancy directly and falling back on LOD chunks; update `bake/pipeline.rs` `LOD_ORIGIN` target). Move `same_thing` to `hitrec.wgsl` and `prev_world` to `pair.wgsl`, dropping `WALK_WGSL` and `ENTITY_WGSL` from `temporal`.
+- **Files touched:** `crates/svet-render/src/frame/pipelines.rs`, `crates/svet-render/src/bake/pipeline.rs`, `crates/svet-render/src/shaders/mirror.wgsl`, `crates/svet-render/src/shaders/walk.wgsl`, `crates/svet-render/src/shaders/hitrec.wgsl`, `crates/svet-render/src/shaders/pair.wgsl`, `crates/svet-render/tests/gpu_walk.rs`.
 - **Done when:**
-  - Exact: `PASSES[P_TEMPORAL]` and `PASSES[P_TEMPORAL_COUNTING]` include neither `ENTITY_WGSL` nor `WALK_WGSL`'s `var<private> walk: Walk` / DDA (`COLUMN_CELL`, `COLUMN_CELLS`, `column_top`, `above_column`, `far_normal_weight`, and under C2 stateless `descend`/`occupancy`/`gradient27_normal`, live in a stateless module without `var<private>`).
-  - Exact: `gpu_walk`'s `the_mask_path_equals_the_lookup_path` holds bit-for-bit across all 512 local coordinates including border voxels beside a full brick, a uniform brick, a LOD chunk and the window edge (~5 s on lavapipe), or under C1 the carried 13-bit normal equals `gradient27_normal` bit-for-bit at every near world hit; no golden file changes across `gpu_walk`, `gpu_frame`, `gpu_outdoor_golden`, `gpu_look` and `gpu_far_field`.
-  - Noisy, the stop: forest and ruins at Floor, two ABBA pairs each against Phase 1's commit. `gpu:temporal + gpu:hit` falls by more than the allowance `A` of `gpu:temporal` in every pair (else the carrier part is reverted while keeping the `Walk`/`ENTITY_WGSL` module split if that alone meets `>= 0`). Cave (no sky term) is logged as control.
+  - Exact: `PASSES[P_TEMPORAL]` and `PASSES[P_TEMPORAL_COUNTING]` include neither `ENTITY_WGSL` nor `WALK_WGSL` (`COLUMN_CELL`, `COLUMN_CELLS`, `column_top`, `above_column`, `far_normal_weight`, `lod_level` and stateless `gradient27_normal` live in `mirror.wgsl` without `var<private> walk: Walk`; `same_thing` lives in `hitrec.wgsl` and `prev_world`/`entity_moved` in `pair.wgsl`; `the_bake_module_reads_the_entrys_job` and `shader_sources` validation pass).
+  - Exact: `gpu_walk`'s `the_mask_path_equals_the_lookup_path` (plus border cases beside a full brick, a uniform opaque/air/translucent brick, a LOD chunk and the window edge) holds bit-for-bit across all 512 local coordinates; no golden file changes across `gpu_walk`, `gpu_bake`, `gpu_frame`, `gpu_outdoor_golden`, `gpu_look` and `gpu_far_field`.
+  - Noisy, the stop: forest and ruins at Floor, two ABBA pairs each against Phase 1's commit (`3832f586`). `gpu:temporal + gpu:hit` falls by more than the allowance `A` (`0.100 ms`) of `gpu:temporal` in every pair (else the C2 border path is reverted while keeping the `Walk`/`ENTITY_WGSL` split if that alone meets `>= 0`). Cave (no sky term) is logged as control.
 
 ### Phase 4: Removals and the docs
 - **Owner skill:** dev
@@ -111,6 +111,7 @@ fn gradient_code(g: vec3<i32>) -> u32 {
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-17 | architect | 1–5 | Folded 2026-12-17 deep-audit Unit C (on the owner's audit sequence): added Phase 1 for lazy `window_term_normal` (`mix(nf, s, w)`) and 6x `countOneBits` `gradient27_normal`, dropped `WALK_WGSL`'s private `Walk` and `ENTITY_WGSL` from `temporal` in Phase 3, and refreshed `temporal.wgsl`/`store_read.wgsl` paths to current `main`. |
+| 2026-12-18 | architect | 3 | Locked Phase 3 onto **C2** (stateless cross-brick border mask assembly in `mirror.wgsl` + `same_thing` in `hitrec.wgsl` + `prev_world` in `pair.wgsl`, taken on the recommendation, orchestrator, 2026-12-18): Phase 2 verified no lossless 13-bit slot exists across `hit_info` (8 free flag bits; `info.z` is full `u16` `MaterialId`), `hit_pos` or `transmit`, a 5th storage texture exceeds `wgpu::Limits::default().max_storage_textures_per_shader_stage == 4` (+4.15 MB VRAM), `--look gradient27` understated C1's `H` by skipping `window_term_normal`'s `lit_read`, and `56.6-57.9%` of near hits sit on brick borders (`0`/`7`) where C2 (0 B VRAM, 0 limit raises, avg `1.97` bricks/hit) accelerates `temporal`, `hit`, `sky_light` and `bake` alike without loosening Phase 3's timing bar. |
 
 ## Implementation log
 
