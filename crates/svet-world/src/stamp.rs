@@ -94,7 +94,7 @@ fn uniform_over(
 /// whether one did. The order is not the dense order; callers only count, bound and write
 /// disjoint voxels.
 #[inline]
-fn each_written(
+pub(crate) fn each_written(
     prefab: &Prefab,
     origin: [i64; 3],
     lo: [i64; 3],

@@ -96,6 +96,7 @@ None yet.
 | phase | owner | state |
 |---|---|---|
 | 1: `Ruins` band early-outs, `Halo`/`Site` caches, Z-culled drape and `SITE_OFFSETS` | dev | done |
+| 2: `StampedSource` fast-path delegation outside placed AABBs | dev | done |
 
 ### Notes
 
