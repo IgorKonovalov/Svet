@@ -291,26 +291,45 @@ pub fn compute_pipelines_created() -> u64 {
     COMPUTE_PIPELINES.load(std::sync::atomic::Ordering::Relaxed)
 }
 
-/// The pipeline cache every compute pipeline is created through while one is set
-/// ([`set_pipeline_cache`]): a reading's or a test's, never the frame's own.
-static PIPELINE_CACHE: std::sync::Mutex<Option<wgpu::PipelineCache>> = std::sync::Mutex::new(None);
-
-/// Sets (or with `None` clears) the pipeline cache `compute_pipeline_with` passes to every
-/// compute pipeline it creates. The cache must be of the device every later pipeline is
-/// created on until it is cleared: one device at a time, as a test process holds it.
-pub fn set_pipeline_cache(cache: Option<wgpu::PipelineCache>) {
-    *PIPELINE_CACHE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = cache;
+/// One device's test pipeline cache entry: keyed by [`wgpu::Device`] identity so multi-device
+/// tests never pass device A's cache handle to device B's pipeline creation.
+struct DeviceCache {
+    device: wgpu::Device,
+    cache: wgpu::PipelineCache,
 }
 
-/// The data of the cache [`set_pipeline_cache`] set, where the backend gives one.
-pub fn pipeline_cache_data() -> Option<Vec<u8>> {
-    PIPELINE_CACHE
+/// The pipeline caches compute and render pipelines are created through while set
+/// ([`set_pipeline_cache`]): per device, a reading's or a test's, never the frame's own.
+static PIPELINE_CACHES: std::sync::Mutex<Vec<DeviceCache>> = std::sync::Mutex::new(Vec::new());
+
+/// Sets (or with `None` clears) the pipeline cache for `device`. Only pipelines created on
+/// `device` read this cache; other devices in the same process keep their own entry or none.
+pub fn set_pipeline_cache(device: &wgpu::Device, cache: Option<wgpu::PipelineCache>) {
+    let mut caches = PIPELINE_CACHES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    caches.retain(|entry| entry.device != *device);
+    if let Some(cache) = cache {
+        caches.push(DeviceCache {
+            device: device.clone(),
+            cache,
+        });
+    }
+}
+
+/// The pipeline cache currently bound to `device`, if any.
+pub(crate) fn pipeline_cache_for(device: &wgpu::Device) -> Option<wgpu::PipelineCache> {
+    PIPELINE_CACHES
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .as_ref()
-        .and_then(wgpu::PipelineCache::get_data)
+        .iter()
+        .find(|entry| entry.device == *device)
+        .map(|entry| entry.cache.clone())
+}
+
+/// The data of the cache [`set_pipeline_cache`] set for `device`, where the backend gives one.
+pub fn pipeline_cache_data(device: &wgpu::Device) -> Option<Vec<u8>> {
+    pipeline_cache_for(device).and_then(|cache| cache.get_data())
 }
 
 /// [`compute_pipeline`] with the pipeline-overridable constants `constants`.
@@ -332,10 +351,7 @@ pub(crate) fn compute_pipeline_with(
         bind_group_layouts: layouts,
         immediate_size: 0,
     });
-    let cache = PIPELINE_CACHE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone();
+    let cache = pipeline_cache_for(device);
     device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some(label),
         layout: Some(&layout),

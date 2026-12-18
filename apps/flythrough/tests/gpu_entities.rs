@@ -3,7 +3,7 @@
 //! table the cave's plus the walker's rows and a red row, under a 192 x 108 frame with no
 //! jitter. `SVET_BLESS=1` rewrites the goldens here.
 
-mod support;
+use flythrough::test_support as support;
 
 use std::sync::Arc;
 use svet_render::test_support::FrameSetters;

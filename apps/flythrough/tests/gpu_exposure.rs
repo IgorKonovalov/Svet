@@ -1,7 +1,7 @@
 //! The eye's exposure on the level (ADR-0033), headless on the software adapter (lavapipe):
 //! the lamp switched off in the cave and the exposure's measured curve.
 
-mod support;
+use flythrough::test_support as support;
 
 use support::*;
 use svet_render::exposure::ExposureState;

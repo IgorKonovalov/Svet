@@ -7,7 +7,7 @@
 //! readings on the same rig are the `settle` example (`cargo run -p flythrough --example
 //! settle -- --help`).
 
-mod support;
+use flythrough::test_support as support;
 
 use support::settle::*;
 use support::stillness;

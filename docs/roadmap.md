@@ -742,6 +742,16 @@ a cheap query.
   sources and parameters
   ([Plan 0128](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-shared-fixtures-or-soak-marked-and-no-gpu-test-passes-by-skipping.md),
   closed 2026-12-04, v0.95.0).
+- Gate and test-build speed
+  ([Plan 0147](plans/done/0147-gate-and-test-build-speed.md), closed 2026-12-18, no ADR):
+  `wgpu::PipelineCache` enabled on `DeviceType::Cpu` and keyed per `wgpu::Device`, startup
+  compute pipelines cut from 13 to 6 via lazy `OnceLock` init on default-off passes/`FarField`/`FarSun`,
+  all 5 RTX test failures fixed, `apps/flythrough/tests/support/` compiled once as
+  `flythrough::test_support`, Linux `clang` + `mold` in `.cargo/config.toml` matching
+  `lane-run.sh`, `apps/editor` moved out of `default-members`, `heavy-cpu` moved to
+  `[profile.default]`, Cargo target filtering / conditional `wasm` clippy / strict `--binaries` /
+  tip-only `sole` in `scripts/test-changed.mjs`, `scripts/lane.sh` + `scripts/close-plan.mjs`,
+  and hardened tier/budget/determinism/surface gates.
 - The interface is one editor window: `svet-editor`, egui panels around the fly-through's run
   in one process, the line protocol as the agents' way in
   ([Plan 0138](plans/done/0138-one-editor-window-around-the-fly-through.md), closed

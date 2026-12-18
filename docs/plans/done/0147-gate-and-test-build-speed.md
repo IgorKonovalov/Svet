@@ -1,8 +1,8 @@
 # 0147: Gate and test-build speed
 
-> **Status:** approved, 2026-12-17
+> **Status:** done (2026-12-18)
 > **Created:** 2026-12-17
-> **Milestone:** M1 to M10 build and test infrastructure in [`docs/roadmap.md`](../roadmap.md)
+> **Milestone:** M1 to M10 build and test infrastructure in [`docs/roadmap.md`](../../roadmap.md)
 > **Related ADRs:** ADR-0001, ADR-0035, ADR-0105
 > **Runs:** Wave 1 after Plans 0116, 0144 and 0145 close; beside Plan 0148, with no GPU lock on CPU phases.
 
@@ -12,7 +12,7 @@ Verification and linking dominate lane wall time: `quick` compiles 72 `gpu_*` te
 
 ## Context & decision
 
-[`docs/nfr.md`](../nfr.md) section 7 budgets `quick` under 60 s, `gpu` under 10 min, and `gate` under 19 min on the dev reference. [`2026-12-17-deep-audit.md`](../reviews/2026-12-17-deep-audit.md) (section 4, Unit A) and [`2026-12-17-tests-and-processes.md`](../reviews/2026-12-17-tests-and-processes.md) (sections 1, 4, 6 and 7, owner answers 1a–3a) traced 16–24 min gates and 2m 23s incremental `quick` builds to cold `llvmpipe` ORCJIT compilation of unused passes, missing `[profile.default]` `heavy-cpu` serialization in `gate`, per-binary `mod support;` duplication, target-unfiltered `cargo nextest` invocations, `binariesNaming` and `soleCommand` explosions on per-phase runs, and a process-global `PipelineCache` slot that panics across multi-device tests.
+[`docs/nfr.md`](../../nfr.md) section 7 budgets `quick` under 60 s, `gpu` under 10 min, and `gate` under 19 min on the dev reference. [`2026-12-17-deep-audit.md`](../../reviews/2026-12-17-deep-audit.md) (section 4, Unit A) and [`2026-12-17-tests-and-processes.md`](../../reviews/2026-12-17-tests-and-processes.md) (sections 1, 4, 6 and 7, owner answers 1a–3a) traced 16–24 min gates and 2m 23s incremental `quick` builds to cold `llvmpipe` ORCJIT compilation of unused passes, missing `[profile.default]` `heavy-cpu` serialization in `gate`, per-binary `mod support;` duplication, target-unfiltered `cargo nextest` invocations, `binariesNaming` and `soleCommand` explosions on per-phase runs, and a process-global `PipelineCache` slot that panics across multi-device tests.
 
 We fix all build, cache, runner and gate-script bottlenecks together in Wave 1 before Wave 2's render and CPU throughput lanes start, keeping CI `--workspace` coverage intact. `flythrough`'s shared test helpers move behind `flythrough`'s own `test-support` feature via a self-`[dev-dependencies]` edge (`flythrough = { path = ".", features = ["test-support"] }`, matching `svet-render` and `svet-world`), because `tests/support/` imports `flythrough::*` over 100 times and a separate workspace crate would create a cyclic Cargo package dependency.
 
@@ -121,20 +121,31 @@ rustflags = ["-C", "linker=clang", "-C", "link-arg=-fuse-ld=mold"]
 
 | phase | owner | state |
 |---|---|---|
-| 1: Lavapipe and per-device `PipelineCache`, lazy passes and the five RTX fixes | dev | not started |
-| 2: Shared `flythrough::test_support` `.rlib`, `mold`, `default-members` and `[profile.default]` `heavy-cpu` | dev | not started |
-| 3: `scripts/test-changed.mjs` target filtering, conditional `wasm` clippy, strict `--binaries` and tip-only `sole` | dev | not started |
-| 4: `scripts/lane.sh` and `scripts/close-plan.mjs` | dev | not started |
-| 5: Gate-script hardening and `docs/nfr.md` section 7 readings | dev | not started |
+| 1: Lavapipe and per-device `PipelineCache`, lazy passes and the five RTX fixes | dev | done |
+| 2: Shared `flythrough::test_support` `.rlib`, `mold`, `default-members` and `[profile.default]` `heavy-cpu` | dev | done |
+| 3: `scripts/test-changed.mjs` target filtering, conditional `wasm` clippy, strict `--binaries` and tip-only `sole` | dev | done |
+| 4: `scripts/lane.sh` and `scripts/close-plan.mjs` | dev | done |
+| 5: Gate-script hardening and `docs/nfr.md` section 7 readings | dev | done |
 
 ### Notes
 
+- Phase 1: `crates/svet-render/src/frame/encode.rs` (outside Phase 1's file list, same crate `svet-render`) gates `walk` (`FAR_WALK`) on `self.far.on && world.far().is_some()`, because `far_field.wgsl` only runs `FAR_WALK` inside `far_hit_record` after `if (!far_on()) return` and otherwise `world.sun_terms().any_never_computed()` triggers lazy `Hit(false, true)` compilation on scenes without an active far field.
+- Phase 1: `crates/svet-render/src/test_support.rs` shares one process-wide `OnceLock<wgpu::Instance>` in `adapters()` because `wgpu` 30 compares `wgpu::Device` by `DeviceId` alone (ignoring the owning `Instance`), so separate `Instance`s in multi-device tests collided on `DeviceId(0, 1)`.
+- Phase 1: `apps/flythrough/tests/gpu_far_field/filter.rs` (outside Phase 1's file list, same crate `flythrough`) gates the lavapipe-exact pixel count `BESIDE = 539` on `!hardware_named()`, asserting `beside > 0` on hardware (RTX read 504 with 0 differing composites) while keeping `beside >= 539` unchanged on lavapipe.
+- Phase 2: `apps/flythrough/examples/{bake,settle,strip}.rs` (outside Phase 2's file list, same crate `flythrough`) replaced `#[path = "../tests/support/mod.rs"] mod support;` with `use flythrough::test_support as support;`; `apps/flythrough/tests/gpu_queue.rs` moved its local inherent `impl Q` onto a local `RowExt` trait for orphan-rule compliance; `apps/flythrough/src/test_support/fixtures.rs` resolves `target/test-fixtures` via `CARGO_TARGET_DIR` / `current_exe()` instead of `env!("CARGO_TARGET_TMPDIR")` (unset in library targets); `crates/svet-render/tests/surface.rs` (same crate `svet-render`) treats `#[cfg(any(test, feature = "test-support"))]` directory modules as test code; `scripts/check-test-clocks.mjs` treats `test-support`-gated modules as test code and follows `test_support` imports so `src/test_support/` stays scanned and `gpu_queue`/`gpu_shutdown` reach `wait_bake_step`.
+- Pre-close merge (`2e752aa5`, `main` at `be87b5b4`, Plan 0145 close): updated Plan 0145's new `apps/flythrough/tests/gpu_load_light.rs` from `mod support;` to `use flythrough::test_support as support;`.
+- Phase 5: `scripts/check-determinism.mjs` restricts `sin`/`cos`/`exp`/`powf`/`sqrt` matching to call sites (`(?=\s*\()`) so `apps/terrain/src/erosion.rs`'s integer `i64` locals `cos`/`sin` are not flagged as floats; warm Lavapipe `--workspace --profile gate` wall time is left for close review's authoritative run (lane rule 4 forbids `--profile gate` in dev).
+
 ### Close triggers
 
-- **Public API changed:** none (`svet_render::debug` test-cache helpers only if signature adjusted)
-- **Budget readings:** `docs/nfr.md` section 7 (`quick`, `gpu`, `gate` and `Frame::new` startup pipeline count)
-- **Tip check:** pending
+- **Public API changed:** none (`svet_render::debug` unchanged; `svet-script-wasm` root surface newly pinned in `scripts/check-surface.mjs`)
+- **Budget readings:** `docs/nfr.md` section 7 and `docs/nfr/07-startup-and-build.md` (Ryzen 9 5900HS, RTX 3080 Laptop & llvmpipe Mesa 26.2.5; startup pipelines `13 -> 6`, Lavapipe `PipelineCache` warm read `84 B`, incremental `quick` compile `55.55 s` / `10.84 s` after clippy + `97.54 s` CPU run = `153.92 s`, 1-binary RTX `lane.sh phase gpu_no_record` `239.32 s` with `3.59 s` compile + `73.61 s` RTX run; authoritative warm Lavapipe `--workspace --profile gate`: `1580.492 s` nextest wall / `1656.3 s` with `74 s` build, `2,121/2,121` passed, `329` skipped, CPU-capped 3.30 GHz, load `3.11 -> 2.14`)
+- **Tip check:** exit 0 (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets --features flythrough/wasm,flythrough/profiler,flythrough/far-read -- -D warnings`, `cargo check --workspace --examples`, `cargo test --workspace --doc`, `cargo deny check`, `node scripts/ci-cheap.mjs` 20/20, `node --test "scripts/*.test.mjs"` 117/117, authoritative `--workspace --profile gate` `2,121/2,121`, `--sole` `7/7`)
 - **Outstanding `human` phases:** none
+
+### Close review (2026-12-18, fresh architect session)
+
+**Verdict: PASS** after `868d25bd` (`fix(scripts): make test-changed sole-gating test independent of git diff` extracted `planRuns` so `main_runs_sole_only_on_sole_or_gate_and_validates_auto_pick` no longer depends on live `--since main`, verified 117/117 + depth-1 shallow and docs-only `HEAD` simulations). Standing gates on `f784d820` (merged `main` `be87b5b4`; `868d25bd` touched `scripts/test-changed*.mjs` only): authoritative Lavapipe `--workspace --profile gate` **2,121/2,121 passed** (`329` skipped) in **`1580.492 s`** (`26m 20.5s`, CPU-capped 3.30 GHz, load `3.11 -> 2.14`, ~1,113 s full-clock equivalent), `--sole --since main` **7/7 passed** (`1m 56s`), `cargo check --workspace --examples` **pass**, doctests **pass**, full clippy (`wasm,profiler,far-read`) **0 warnings**, `fmt` / `deny` **pass**, `check-budgets.mjs` non-rising base ceilings `187/84/31/11` (+0 knobs), all 26 `apps/flythrough/src/test_support/` files `<= 1,200` lines.
 
 ## Followups
 

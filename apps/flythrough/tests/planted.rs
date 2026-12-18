@@ -12,10 +12,7 @@ use svet_world::{
     AIR, CHUNK_EDGE, ChunkCoord, ChunkExtent, MaterialId, VoxelCoord, WorldSource, layout::Chunk,
 };
 
-#[path = "support/fixtures.rs"]
-mod fixtures;
-#[path = "support/grown_set.rs"]
-mod grown_set;
+use flythrough::test_support::grown_set;
 
 /// The 4 x 4 x 2 chunks over the forest spawn's ground: the lower layer holds the ground, the
 /// upper the crowns.

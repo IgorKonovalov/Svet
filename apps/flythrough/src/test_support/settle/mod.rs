@@ -46,7 +46,7 @@ use svet_render::test_support::FrameSetters;
 
 use super::stillness::{FULL_LOG2, PATCH_POSE, Pose, SIZE, TILE, VEIN_POSE, VeinLevel, meter_log2};
 use super::*;
-use flythrough::LookPreset;
+use crate::LookPreset;
 use svet_render::exposure::ExposureState;
 use svet_render::glam::Vec3;
 use svet_render::{
@@ -55,8 +55,10 @@ use svet_render::{
     settings::{Fsr2Settings, Lighting, LookSettings, UpscalerKind},
 };
 
+mod flicker;
 mod runs;
 
+pub use flicker::*;
 pub use runs::*;
 
 /// The display size with the upscaler at the fly-through's default scale 1.5 over `SIZE`.
@@ -208,8 +210,8 @@ pub fn make_frame(level: &VeinLevel, pose: &Pose, setting: Setting) -> Frame {
 fn lighting(pose: &Pose, setting: Setting) -> Lighting {
     Lighting {
         // The fly-through's store read and filter weights, with its look.
-        store_read: flythrough::DEFAULT_STORE_READ,
-        light_weights: flythrough::DEFAULT_LIGHT_WEIGHTS,
+        store_read: crate::DEFAULT_STORE_READ,
+        light_weights: crate::DEFAULT_LIGHT_WEIGHTS,
         lamp: setting.lamp,
         lamp_bounce: setting.indirect,
         probe_freeze: setting
@@ -937,14 +939,12 @@ fn render(level: &VeinLevel, frame: &mut Frame, camera: &Camera, frames: usize) 
 
 /// Regenerates the level's world and its mirror after a dig.
 pub fn reset_world(level: &mut VeinLevel) {
-    let source = flythrough::cave::CaveSource::new(
-        1,
-        ChunkExtent::new([0, 0, 0], flythrough::cave::LEVEL_CHUNKS),
-    );
+    let source =
+        crate::cave::CaveSource::new(1, ChunkExtent::new([0, 0, 0], crate::cave::LEVEL_CHUNKS));
     let (writer, _) = World::generate(
         source.extent,
         &source,
-        &flythrough::with_emissive_ore(&flythrough::cave_materials()),
+        &crate::with_emissive_ore(&crate::cave_materials()),
     )
     .into_writer();
     level.world = std::sync::Arc::clone(writer.world());

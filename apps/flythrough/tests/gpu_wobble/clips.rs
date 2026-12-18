@@ -703,7 +703,7 @@ mod reading {
     #[test]
     #[ignore = "reading"]
     fn the_owners_move_as_a_clip() {
-        let var = std::env::var("SVET_CLIP").unwrap_or_else(|_| "T:default".into());
+        let var = std::env::var("SVET_WOBBLE_SPEC").unwrap_or_else(|_| "T:default".into());
         // `search[:YAW_STEP:P1,P2,..]`: the canopy start's search (45 degrees, -31.8 and -15).
         if let Some(rest) = var.strip_prefix("search") {
             let mut it = rest.trim_start_matches(':').split(':');

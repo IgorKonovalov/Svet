@@ -71,7 +71,7 @@ pub(crate) struct FarField {
     pub(crate) uniform: wgpu::Buffer,
     raster_uniform: wgpu::Buffer,
     layout: wgpu::BindGroupLayout,
-    pipelines: [wgpu::RenderPipeline; 2],
+    pipelines: [std::sync::OnceLock<wgpu::RenderPipeline>; 2],
     pub(crate) counter: wgpu::Buffer,
     targets: Option<RasterTargets>,
     stub: [wgpu::Texture; 2],
@@ -161,7 +161,6 @@ impl FarField {
         };
         let uniform_usage = wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST;
         let layout = raster_layout(device);
-        let pipelines = [false, true].map(|count| raster_pipeline(device, &layout, count));
         Self {
             on: false,
             switch_t: [0.0; 4],
@@ -179,7 +178,7 @@ impl FarField {
                 uniform_usage,
             ),
             layout,
-            pipelines,
+            pipelines: [std::sync::OnceLock::new(), std::sync::OnceLock::new()],
             counter: buffer(
                 "far fragments",
                 16,
@@ -401,7 +400,9 @@ impl FarField {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(&self.pipelines[usize::from(counting)]);
+        let pipeline = self.pipelines[usize::from(counting)]
+            .get_or_init(|| raster_pipeline(device, &self.layout, counting));
+        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &bind, &[]);
         pass.set_index_buffer(pool.index.slice(..), wgpu::IndexFormat::Uint32);
         let mut drawn = RasterDrawn::default();
@@ -492,6 +493,7 @@ fn raster_pipeline(
             write_mask: wgpu::ColorWrites::ALL,
         })
     };
+    let cache = crate::gpu_util::pipeline_cache_for(device);
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("far raster"),
         layout: Some(&pl),
@@ -528,7 +530,7 @@ fn raster_pipeline(
             targets: &[target(PLANE_FORMAT), target(RECORD_FORMAT)],
         }),
         multiview_mask: None,
-        cache: None,
+        cache: cache.as_ref(),
     })
 }
 

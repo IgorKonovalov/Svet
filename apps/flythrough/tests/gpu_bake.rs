@@ -6,7 +6,7 @@
 //! Every world here is a hand-built box of under 2000 faces at test counts: nothing bakes a whole
 //! world in a test.
 
-mod support;
+use flythrough::test_support as support;
 
 use std::collections::{BTreeMap, HashMap};
 use svet_render::debug;

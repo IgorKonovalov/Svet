@@ -28,6 +28,10 @@ profiler-tracy = ["dep:tracy-client", "dep:tracy-client-sys", "profiling/profile
 # the rest's picture, the far pixels' steps, meshes, census and key shadow.
 far-read = []
 
+# Shared test fixtures compiled once in `libflythrough.rlib` for integration tests and reading
+# examples (Plan 0147 Phase 2). Enabled by the self-dev-dependency below.
+test-support = ["svet-render/test-support", "svet-world/test-support", "dep:pollster"]
+
 [dependencies]
 env_logger.workspace = true
 gilrs.workspace = true
@@ -49,6 +53,7 @@ svet-assets.workspace = true
 svet-entity.workspace = true
 # `--still-at`'s PNGs.
 png.workspace = true
+pollster = { workspace = true, optional = true }
 profiling.workspace = true
 puffin = { workspace = true, optional = true }
 tracy-client = { workspace = true, optional = true }
@@ -60,6 +65,7 @@ tracy-client-sys = { workspace = true, optional = true }
 windows-sys.workspace = true
 
 [dev-dependencies]
+flythrough = { path = ".", features = ["test-support"] }
 svet-render = { workspace = true, features = ["test-support"] }
 # The store's writers, for the tests and examples that build a world by hand.
 svet-world = { workspace = true, features = ["test-support"] }

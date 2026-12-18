@@ -3,7 +3,7 @@
 //! Headless fly-through runs on the software adapter (`--adapter llvmpipe`), skipped where the
 //! machine has none and failed there under `SVET_REQUIRE_SOFTWARE_ADAPTER=1`.
 
-mod support;
+use flythrough::test_support as support;
 
 use std::process::{Child, Command, Stdio};
 

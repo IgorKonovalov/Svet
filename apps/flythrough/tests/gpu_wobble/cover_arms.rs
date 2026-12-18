@@ -105,7 +105,7 @@ mod reading {
     #[test]
     #[ignore = "reading"]
     fn cover_arms() {
-        let var = std::env::var("SVET_COVER_ARMS").unwrap_or_else(|_| "w3".into());
+        let var = std::env::var("SVET_WOBBLE_SPEC").unwrap_or_else(|_| "w3".into());
         let (pose, spec) = var.split_once('+').unwrap_or((&var, "default"));
         let tag = if spec == "default" {
             format!("{pose}-march")

@@ -3,7 +3,7 @@
 //! levels), and the level's ore vein with the lamp off under the cave's exposure (the floor
 //! form), the threshold, knee and strength at their defaults. `SVET_BLESS=1` rewrites them.
 
-mod support;
+use flythrough::test_support as support;
 
 use support::showcase::*;
 use support::*;

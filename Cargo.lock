@@ -1160,6 +1160,7 @@ dependencies = [
  "castle",
  "criterion",
  "env_logger",
+ "flythrough",
  "flythrough-logic",
  "gilrs",
  "log",

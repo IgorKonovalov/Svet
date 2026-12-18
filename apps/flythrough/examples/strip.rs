@@ -86,8 +86,7 @@
 
 // The GPU tests' support tree: the strip takes its lavapipe device, its PNG files and its
 // aliasing reads (`support::aliasing`); the tree allows its own dead code.
-#[path = "../tests/support/mod.rs"]
-mod support;
+use flythrough::test_support as support;
 
 #[path = "strip/args.rs"]
 mod args;

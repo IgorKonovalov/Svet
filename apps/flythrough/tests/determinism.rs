@@ -10,8 +10,7 @@ use svet_world::layout::{BRICK_VOXELS, Chunk};
 use svet_world::lod::{ClipCoord, ClipFill};
 use svet_world::*;
 
-#[path = "support/vectors.rs"]
-mod vectors;
+use flythrough::test_support::vectors;
 use vectors::{hash_result, vector_ops};
 
 fn extent() -> ChunkExtent {

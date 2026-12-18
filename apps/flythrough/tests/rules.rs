@@ -1,8 +1,7 @@
 //! The light-stability rules' forms (`support/rules.rs`) on constructed traces and shots, on
 //! the CPU: each form counts or classes what its rule names and nothing else.
 
-#[path = "support/rules.rs"]
-mod rules;
+use flythrough::test_support::rules;
 
 use rules::{F, T_FADE, T_RETURN, T_STILL, TraceClass, trace_class, trace_classes};
 

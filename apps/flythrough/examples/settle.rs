@@ -14,8 +14,7 @@
 //! `wander_readings` log on the same adapter (`--wander-log`); `--dry` prints the `N_step` of
 //! each run's first seed and runs no more.
 
-#[path = "../tests/support/mod.rs"]
-mod support;
+use flythrough::test_support as support;
 
 use flythrough::cli::table::{Flag, Section, Table, Val};
 use support::settle::*;

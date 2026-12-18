@@ -4,7 +4,7 @@
 //! Skipped where the machine has no software adapter, and failed there under
 //! `SVET_REQUIRE_SOFTWARE_ADAPTER=1`.
 
-mod support;
+use flythrough::test_support as support;
 
 use std::process::Command;
 

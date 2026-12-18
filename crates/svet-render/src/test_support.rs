@@ -60,11 +60,17 @@ pub fn software_required() -> bool {
     std::env::var(REQUIRE_SOFTWARE).as_deref() == Ok("1")
 }
 
-/// The adapters of `backends` that pass [`ADAPTER_FILTER`].
+/// The adapters of `backends` that pass [`ADAPTER_FILTER`]. Reuses one process-wide
+/// [`wgpu::Instance`] so every [`wgpu::Device`] opened in a test process lives in the same
+/// `wgpu-core` registry and receives a distinct [`wgpu::Device`] identity for per-device
+/// pipeline cache keying.
 fn adapters(backends: wgpu::Backends) -> Vec<wgpu::Adapter> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends,
-        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    static INSTANCE: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
+    let instance = INSTANCE.get_or_init(|| {
+        wgpu::Instance::new(wgpu::InstanceDescriptor {
+            backends: wgpu::Backends::all(),
+            ..wgpu::InstanceDescriptor::new_without_display_handle()
+        })
     });
     let filter = std::env::var(ADAPTER_FILTER)
         .unwrap_or_default()
@@ -100,11 +106,10 @@ pub fn software_adapter() -> Option<wgpu::Adapter> {
 
 /// A device on `adapter` with the frame's limits for a brick pool of `pool_bytes`
 /// ([`crate::GpuWorldConfig::limits`] of a config whose `budget_bytes` is `pool_bytes`) and the features of `features` the adapter has; the adapter's name
-/// and driver are printed. On a hardware adapter whose backend keeps a pipeline cache, every
-/// compute pipeline the renderer builds on the device goes through the file cache of
-/// [`pipeline_cache_file`] (opened here, written back when the calling thread ends or the next
-/// device opens); a CPU adapter opens no cache file, since a software driver's cache holds no
-/// compiled code.
+/// and driver are printed. On any adapter (hardware or CPU) whose backend supports
+/// `PIPELINE_CACHE`, every pipeline the renderer builds on the device goes through the file cache
+/// of [`pipeline_cache_file`] (opened here, keyed per device, written back when the calling
+/// thread ends or on [`write_back_pipeline_cache`]).
 pub fn device_on(
     adapter: &wgpu::Adapter,
     pool_bytes: u64,
@@ -150,15 +155,13 @@ pub fn device_on_uncached(
 
 /// The pipeline cache file [`device_on`] uses for `adapter`:
 /// `<target>/svet-pipeline-cache/<wgpu's key for the adapter>/<hash of the renderer's composed
-/// shader sources>.bin`, or `None` for a CPU adapter, a backend without a pipeline cache, or a
-/// test binary outside a cargo target directory. A changed shader names a new file, so a
-/// stale cache is a cold start, never a load of old pipelines.
+/// shader sources and driver_info>.bin`, or `None` for a backend without `PIPELINE_CACHE` or a
+/// test binary outside a cargo target directory. A changed shader or driver names a new file, so
+/// a stale cache is a cold start, never a load of old pipelines.
 pub fn pipeline_cache_file(adapter: &wgpu::Adapter) -> Option<std::path::PathBuf> {
     use std::hash::{Hash, Hasher};
     let info = adapter.get_info();
-    if info.device_type == wgpu::DeviceType::Cpu
-        || !adapter.features().contains(wgpu::Features::PIPELINE_CACHE)
-    {
+    if !adapter.features().contains(wgpu::Features::PIPELINE_CACHE) {
         return None;
     }
     let key = wgpu::util::pipeline_cache_key(&info)?;
@@ -190,32 +193,43 @@ pub fn pipeline_cache_root() -> Option<std::path::PathBuf> {
     Some(parent.parent()?.parent()?.join("svet-pipeline-cache"))
 }
 
-/// Writes the open file cache's data back when dropped: held in a thread-local of the thread
-/// that opened the device, so a test's thread writes it at its end.
-struct CacheWriteBack;
+/// Writes every open file cache opened on this thread back when dropped: held in a
+/// thread-local so each thread's devices flush independently without disturbing other threads.
+struct CacheWriteBack {
+    entries: std::cell::RefCell<Vec<(wgpu::Device, std::path::PathBuf)>>,
+}
+
+impl CacheWriteBack {
+    fn drain(&self) -> Vec<(wgpu::Device, std::path::PathBuf)> {
+        std::mem::take(&mut *self.entries.borrow_mut())
+    }
+}
 
 impl Drop for CacheWriteBack {
     fn drop(&mut self) {
-        write_back_pipeline_cache();
+        flush_pipeline_caches(self.drain());
     }
 }
 
 thread_local! {
-    static WRITE_BACK: CacheWriteBack = const { CacheWriteBack };
+    static WRITE_BACK: CacheWriteBack = const {
+        CacheWriteBack {
+            entries: std::cell::RefCell::new(Vec::new()),
+        }
+    };
 }
 
-/// The file the cache [`crate::gpu_util::set_pipeline_cache`] holds came from, while
-/// [`device_on`] opened it.
-static CACHE_FILE: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+/// Unique suffix counter for atomic write-back temp files across concurrent threads.
+static TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// Opens `file` as `device`'s pipeline cache (an absent, unreadable or refused file is an
-/// empty cache: `fallback`), after writing back the cache of a previous device.
+/// empty cache: `fallback`). Other devices on this or other threads keep their own caches.
 fn open_pipeline_cache(device: &wgpu::Device, file: std::path::PathBuf) {
-    write_back_pipeline_cache();
     let data = std::fs::read(&file).ok();
     // SAFETY: the data is a file this helper wrote from `PipelineCache::get_data` on an
-    // adapter with the same wgpu key and shader sources; wgpu checks its header against the
-    // adapter and driver, and `fallback` makes a refused or truncated file an empty cache.
+    // adapter with the same wgpu key, driver info and shader sources; wgpu checks its header
+    // against the adapter and driver, and `fallback` makes a refused or truncated file an empty
+    // cache.
     let cache = unsafe {
         device.create_pipeline_cache(&wgpu::PipelineCacheDescriptor {
             label: Some("test pipeline cache"),
@@ -231,42 +245,45 @@ fn open_pipeline_cache(device: &wgpu::Device, file: std::path::PathBuf) {
             None => "cold".to_owned(),
         }
     );
-    crate::gpu_util::set_pipeline_cache(Some(cache));
-    *CACHE_FILE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(file);
-    WRITE_BACK.with(|_| ());
+    crate::gpu_util::set_pipeline_cache(device, Some(cache));
+    WRITE_BACK.with(|w| w.entries.borrow_mut().push((device.clone(), file)));
 }
 
-/// Writes the open file cache's data to its file (through a temporary file and a rename, so
-/// a reader never sees half a file) and clears the cache; nothing when none is open.
-pub fn write_back_pipeline_cache() {
-    let Some(file) = CACHE_FILE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .take()
-    else {
-        return;
-    };
-    let data = crate::gpu_util::pipeline_cache_data();
-    crate::gpu_util::set_pipeline_cache(None);
-    let Some(data) = data else { return };
-    let Some(dir) = file.parent() else { return };
-    let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
-    let written = std::fs::create_dir_all(dir)
-        .and_then(|()| std::fs::write(&tmp, &data))
-        .and_then(|()| std::fs::rename(&tmp, &file));
-    if let Err(e) = written {
-        println!("pipeline cache: not written to {}: {e}", file.display());
+/// Writes `entries`' caches back to their files (through a temporary file and rename, so a
+/// reader never sees half a file) and clears each device's cache.
+fn flush_pipeline_caches(entries: Vec<(wgpu::Device, std::path::PathBuf)>) {
+    for (device, file) in entries {
+        let data = crate::gpu_util::pipeline_cache_data(&device);
+        crate::gpu_util::set_pipeline_cache(&device, None);
+        let Some(data) = data.filter(|d| !d.is_empty()) else {
+            continue;
+        };
+        let existing = std::fs::metadata(&file).map_or(0, |m| m.len());
+        if (data.len() as u64) < existing {
+            continue;
+        }
+        let Some(dir) = file.parent() else { continue };
+        let seq = TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = file.with_extension(format!("{}.{seq}.tmp", std::process::id()));
+        let written = std::fs::create_dir_all(dir)
+            .and_then(|()| std::fs::write(&tmp, &data))
+            .and_then(|()| std::fs::rename(&tmp, &file));
+        if let Err(e) = written {
+            println!("pipeline cache: not written to {}: {e}", file.display());
+        }
     }
 }
 
-/// The file [`device_on`]'s cache is open from, if one is.
+/// Writes every open file cache on the calling thread back to its file and clears those devices'
+/// caches; nothing when none is open on this thread.
+pub fn write_back_pipeline_cache() {
+    let entries = WRITE_BACK.with(CacheWriteBack::drain);
+    flush_pipeline_caches(entries);
+}
+
+/// The file the calling thread's latest [`device_on`] cache is open from, if one is.
 pub fn open_pipeline_cache_file() -> Option<std::path::PathBuf> {
-    CACHE_FILE
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .clone()
+    WRITE_BACK.with(|w| w.entries.borrow().last().map(|(_, f)| f.clone()))
 }
 
 /// A device on the software Vulkan adapter ([`software_adapter`], [`device_on`]): the adapter

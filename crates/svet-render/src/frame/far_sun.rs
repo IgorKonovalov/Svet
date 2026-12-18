@@ -49,15 +49,16 @@ pub struct SunTermRun {
     pub walks: u64,
 }
 
-/// The pass's pipeline, layouts and buffers.
+/// The pass's pipelines, layouts and buffers. Both compute pipelines and the scratch `kept`
+/// texture build lazily on the first dispatch.
 pub(crate) struct FarSun {
-    pipeline: wgpu::ComputePipeline,
+    pipeline: std::sync::OnceLock<wgpu::ComputePipeline>,
     layouts: [wgpu::BindGroupLayout; 2],
     /// The store's mips over level 3 (`far_sun_mips`) and its group 1's layout.
-    mips: wgpu::ComputePipeline,
+    mips: std::sync::OnceLock<wgpu::ComputePipeline>,
     mips_layout: wgpu::BindGroupLayout,
     /// The kept tiles' store as last written, a 32 x 32 block a batch slot.
-    kept: wgpu::Texture,
+    kept: std::sync::OnceLock<wgpu::Texture>,
     tiles: wgpu::Buffer,
     params: wgpu::Buffer,
     sky: wgpu::Buffer,
@@ -158,25 +159,10 @@ impl FarSun {
                 stored(3, d2),
             ],
         });
-        let pipeline = compute_pipeline(
-            device,
-            "far sun",
-            far_sun_source(),
-            &[Some(&world), Some(&own)],
-            "far_sun",
-        );
         let mips_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("far sun mips"),
             entries: &[read(0), stored(6, arr), store_out(7, d2), store_out(8, d2)],
         });
-        let mips = compute_pipeline(
-            device,
-            "far sun mips",
-            far_sun_source(),
-            &[Some(&world), Some(&mips_layout)],
-            "far_sun_mips",
-        );
-        let kept = kept_texture(device);
         let buffer = |label, size: usize, usage| {
             device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -187,11 +173,11 @@ impl FarSun {
         };
         let u = wgpu::BufferUsages::UNIFORM;
         Self {
-            pipeline,
+            pipeline: std::sync::OnceLock::new(),
             layouts: [world, own],
-            mips,
+            mips: std::sync::OnceLock::new(),
             mips_layout,
-            kept,
+            kept: std::sync::OnceLock::new(),
             tiles: buffer(
                 "far sun tiles",
                 FAR_SUN_TILES * 16,
@@ -207,6 +193,34 @@ impl FarSun {
             last: std::sync::Mutex::default(),
             seen: std::sync::Mutex::default(),
         }
+    }
+
+    fn main_pipeline(&self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
+        self.pipeline.get_or_init(|| {
+            compute_pipeline(
+                device,
+                "far sun",
+                far_sun_source(),
+                &[Some(&self.layouts[0]), Some(&self.layouts[1])],
+                "far_sun",
+            )
+        })
+    }
+
+    fn mips_pipeline(&self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
+        self.mips.get_or_init(|| {
+            compute_pipeline(
+                device,
+                "far sun mips",
+                far_sun_source(),
+                &[Some(&self.layouts[0]), Some(&self.mips_layout)],
+                "far_sun_mips",
+            )
+        })
+    }
+
+    fn kept(&self, device: &wgpu::Device) -> &wgpu::Texture {
+        self.kept.get_or_init(|| kept_texture(device))
     }
 }
 
@@ -305,6 +319,7 @@ impl Frame {
             .collect();
         self.queue
             .write_buffer(&fs.tiles, 0, bytemuck::cast_slice(&ids));
+        let kept_tex = fs.kept(&self.device);
         let [near_store, level_store, store_mips] = world.sun_store();
         for (i, (t, at)) in tiles.iter().zip(keep).enumerate() {
             if let Some(at) = at {
@@ -326,7 +341,7 @@ impl Frame {
                         aspect: wgpu::TextureAspect::All,
                     },
                     wgpu::TexelCopyTextureInfo {
-                        texture: &fs.kept,
+                        texture: kept_tex,
                         mip_level: 0,
                         origin: wgpu::Origin3d {
                             x: (i % KEPT_ROW) * 32,
@@ -364,7 +379,7 @@ impl Frame {
             view(world.level_columns(), arr),
         );
         let (near_store, level_store_v) = (view(near_store, d2), view(level_store, arr));
-        let kept = view(&fs.kept, d2);
+        let kept = view(kept_tex, d2);
         fn buf(binding: u32, b: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
             wgpu::BindGroupEntry {
                 binding,
@@ -409,7 +424,7 @@ impl Frame {
             label: Some("far sun"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(&fs.pipeline);
+        pass.set_pipeline(fs.main_pipeline(&self.device));
         pass.set_bind_group(0, &g0, &[]);
         pass.set_bind_group(1, &g1, &[]);
         pass.dispatch_workgroups(GROUPS_PER_TILE, GROUPS_PER_TILE, tiles.len() as u32);
@@ -432,7 +447,7 @@ impl Frame {
             label: Some("far sun mips"),
             timestamp_writes: None,
         });
-        pass.set_pipeline(&fs.mips);
+        pass.set_pipeline(fs.mips_pipeline(&self.device));
         pass.set_bind_group(0, &g0, &[]);
         pass.set_bind_group(1, &g1, &[]);
         pass.dispatch_workgroups(GROUPS_PER_TILE / 2, GROUPS_PER_TILE / 2, tiles.len() as u32);

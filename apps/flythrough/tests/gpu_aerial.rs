@@ -1,7 +1,7 @@
 //! The aerial perspective over the outdoor hills (ADR-0030): the volume against the per-pixel
 //! brute-force march. Lavapipe, 320 x 180, the far field off (the near walk alone).
 
-mod support;
+use flythrough::test_support as support;
 
 use support::media::Outdoor;
 use support::{HEIGHT, WIDTH, fraction_differing};

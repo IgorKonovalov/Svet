@@ -3,7 +3,7 @@
 //! `castle_sun_ward.png`, the crusader fortress on the hills of seed 1 at noon, the same way.
 //! `SVET_BLESS=1` rewrites them.
 
-mod support;
+use flythrough::test_support as support;
 
 use flythrough::castle;
 use svet_render::test_support::FrameSetters;

@@ -2,7 +2,7 @@
 //! showcase's hall with the fly-through's colour rows, at the floor and the rich profile.
 //! `SVET_BLESS=1` rewrites them.
 
-mod support;
+use flythrough::test_support as support;
 
 use flythrough::cli::RunMode;
 use support::showcase::*;

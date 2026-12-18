@@ -4,7 +4,7 @@
 //! window found (rings, shadow rays, the ore pulse's mask). Not the emissive light-sample
 //! mirror (`gpu_lights.rs`).
 
-mod support;
+use flythrough::test_support as support;
 
 use flythrough::cave::ROCK;
 use support::bake::Rig;

@@ -46,6 +46,70 @@ const LIGHTING_FILE = "crates/svet-render/src/frame/settings.rs";
 const EXPOSURE_FILE = "crates/svet-render/src/exposure.rs";
 const RAISED = /^\d{4}-\d{2}-\d{2} \S.*, \S.*$/;
 
+// Non-rising ceilings for each budget's `base` in scripts/budgets.json: `base` may be lowered
+// when knobs are removed, never silently raised to bypass the `raised` note check.
+export const BASE_CEILINGS = {
+  "flythrough flags": 187,
+  "render settings rows": 84,
+  "Lighting fields": 31,
+  "AutoExposure fields": 11,
+};
+
+/** Rust source with comments and string, raw-string and char literals turned to spaces,
+ * preserving line counts and character offsets so brace counting reads code alone. */
+export function blanked(text) {
+  const out = text.split("");
+  const blank = (from, to) => {
+    for (let k = from; k < to && k < out.length; k++) if (out[k] !== "\n") out[k] = " ";
+  };
+  let i = 0;
+  while (i < text.length) {
+    const two = text.slice(i, i + 2);
+    if (two === "//") {
+      const e = text.indexOf("\n", i);
+      const end = e < 0 ? text.length : e;
+      blank(i, end);
+      i = end;
+    } else if (two === "/*") {
+      let depth = 0;
+      let j = i;
+      for (; j < text.length; j++) {
+        if (text.startsWith("/*", j)) (depth++, j++);
+        else if (text.startsWith("*/", j) && --depth === 0) break;
+        else if (text.startsWith("*/", j)) j++;
+      }
+      const end = Math.min(text.length, j + 2);
+      blank(i, end);
+      i = end;
+    } else if ((text[i] === "r" || (text[i] === "b" && text[i + 1] === "r")) && !/\w/.test(text[i - 1] ?? "")) {
+      let j = text[i] === "b" ? i + 2 : i + 1;
+      let hashes = 0;
+      while (text[j] === "#") (hashes++, j++);
+      if (text[j] === '"') {
+        const close = `"${"#".repeat(hashes)}`;
+        const e = text.indexOf(close, j + 1);
+        const end = e < 0 ? text.length : e + close.length;
+        blank(i, end);
+        i = end;
+      } else i++;
+    } else if (text[i] === '"' || (text[i] === "b" && text[i + 1] === '"' && !/\w/.test(text[i - 1] ?? ""))) {
+      let j = text[i] === "b" ? i + 2 : i + 1;
+      while (j < text.length && text[j] !== '"') j += text[j] === "\\" ? 2 : 1;
+      const end = Math.min(text.length, j + 1);
+      blank(i, end);
+      i = end;
+    } else if (
+      (text[i] === "'" || (text[i] === "b" && text[i + 1] === "'" && !/\w/.test(text[i - 1] ?? ""))) &&
+      /^b?'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^\\'\n])'/.test(text.slice(i, i + 16))
+    ) {
+      const len = /^b?'(?:\\(?:x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\}|.)|[^\\'\n])'/.exec(text.slice(i, i + 16))[0].length;
+      blank(i, i + len);
+      i += len;
+    } else i++;
+  }
+  return out.join("");
+}
+
 function tracked(root, prefix) {
   return execFileSync("git", ["ls-files", "-z", "--", prefix], {
     cwd: root,
@@ -57,20 +121,22 @@ function tracked(root, prefix) {
     .filter(Boolean);
 }
 
-/** `text` with every `#[cfg(test)]` item blanked: from the attribute to its closing brace. */
+/** `text` with every `#[cfg(test)]` item blanked: from the attribute to its closing brace,
+ * counting braces after blanking comments and string/raw-string/char literals. */
 export function withoutTests(text) {
   const lines = text.split("\n");
+  const clean = blanked(text).split("\n");
   for (let i = 0; i < lines.length; i++) {
-    if (!lines[i].trim().startsWith("#[cfg(test)]")) continue;
+    if (!clean[i].trim().startsWith("#[cfg(test)]")) continue;
     let depth = 0;
     let opened = false;
     let j = i;
     for (; j < lines.length; j++) {
-      for (const c of lines[j]) {
+      for (const c of clean[j]) {
         if (c === "{") (depth++, (opened = true));
         else if (c === "}") depth--;
       }
-      if (!opened && lines[j].trim().endsWith(";")) break; // `#[cfg(test)] mod tests;`
+      if (!opened && clean[j].trim().endsWith(";")) break; // `#[cfg(test)] mod tests;`
       if (opened && depth <= 0) break;
     }
     for (let k = i; k <= j && k < lines.length; k++) lines[k] = "";
@@ -109,14 +175,24 @@ export function settingsRows(root) {
   return text.slice(start, end).split("\n").filter((l) => /^\s*\("/.test(l)).length;
 }
 
-/** Fields of `pub struct <name> { .. }` in `file`: the lines one indent in that declare one. */
+/** Fields of `pub struct <name> { .. }` in `file`, counted after blanking comments and
+ * string/raw-string/char literals so embedded braces or commented-out fields cannot skew it. */
 export function structFields(root, file, name) {
-  const lines = readFileSync(join(root, file), "utf8").split("\n");
-  const start = lines.findIndex((l) => new RegExp(`^pub struct ${name}\\s*\\{`).test(l));
+  const clean = blanked(readFileSync(join(root, file), "utf8")).split("\n");
+  const start = clean.findIndex((l) => new RegExp(`^pub struct ${name}\\s*\\{`).test(l));
   if (start < 0) throw new Error(`${file}: no \`pub struct ${name} {\``);
+  let depth = 0;
+  for (const c of clean[start]) {
+    if (c === "{") depth++;
+    else if (c === "}") depth--;
+  }
   let n = 0;
-  for (let i = start + 1; i < lines.length && !/^\}/.test(lines[i]); i++) {
-    if (/^ {4}(pub(\([^)]*\))? )?[a-z_][a-z0-9_]*\s*:/.test(lines[i])) n++;
+  for (let i = start + 1; i < clean.length && depth > 0; i++) {
+    if (depth === 1 && /^ {4}(?:pub(?:\([^)]*\))? )?[a-z_][a-z0-9_]*\s*:/.test(clean[i])) n++;
+    for (const c of clean[i]) {
+      if (c === "{") depth++;
+      else if (c === "}") depth--;
+    }
   }
   return n;
 }
@@ -132,7 +208,7 @@ export function counts(root) {
 }
 
 /** The findings and the table rows of `root` against its scripts/budgets.json. */
-export function check(root = REPO_ROOT) {
+export function check(root = REPO_ROOT, baseCeilings = BASE_CEILINGS) {
   const budgets = JSON.parse(readFileSync(join(root, "scripts/budgets.json"), "utf8")).budgets;
   const findings = [];
   const rows = [];
@@ -148,6 +224,9 @@ export function check(root = REPO_ROOT) {
   }
   for (const [name, b] of Object.entries(budgets)) {
     if (!rows.some(([n]) => n === name)) findings.push(`${name} -> budget for nothing the gate counts: remove it`);
+    if (name in baseCeilings && b.base > baseCeilings[name]) {
+      findings.push(`${name} -> base ${b.base} exceeds its pinned ceiling ${baseCeilings[name]}`);
+    }
     if (b.cap > b.base && !RAISED.test(b.raised ?? "")) {
       findings.push(`${name} -> cap ${b.cap} over its base ${b.base} without a "raised": "<date> <reason>, <who>" note`);
     }

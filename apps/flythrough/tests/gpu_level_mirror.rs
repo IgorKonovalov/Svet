@@ -2,7 +2,7 @@
 //! how many writes the first sync issues, what the size-classed mirror occupies, that it
 //! spreads over capped pool shards, and that a byte budget bounds every sync.
 
-mod support;
+use flythrough::test_support as support;
 
 use flythrough::cave::{CaveSource, LEVEL_CHUNKS};
 use flythrough::cave_materials;

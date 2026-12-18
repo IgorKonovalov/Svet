@@ -54,8 +54,8 @@ impl Arm {
 /// The forest of seed 1 at `LEAF_FILL` over the chunks within 1 of the spawn's in x and y, the
 /// spawn's and the one under it in z, mirrored whole; the spawn's camera at pitch -4 degrees.
 pub fn forest() -> Option<(Rig, Camera)> {
-    use flythrough::outdoor::{OutdoorSource, Spawn};
-    use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+    use crate::outdoor::{OutdoorSource, Spawn};
+    use crate::trees::{ForestSource, LEAF_FILL, TreeDensity};
     use svet_world::{ChunkExtent, World};
     let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
     let (eye, facing) = source.base().spawn(Spawn::Forest);
@@ -64,11 +64,11 @@ pub fn forest() -> Option<(Rig, Camera)> {
         [c[0] - 1, c[1] - 1, c[2] - 1],
         [c[0] + 2, c[1] + 2, c[2] + 1],
     );
-    let world = World::generate(extent, &source, &flythrough::outdoor_materials());
+    let world = World::generate(extent, &source, &crate::outdoor_materials());
     let rig = super::terms::mirrored(world, eye)?;
     let p = eye.0.map(|v| v as f32 + 0.5);
     let d = facing.map(|v| v as f32);
-    let cam = flythrough::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]]);
+    let cam = crate::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]]);
     Some((
         rig,
         Camera {
@@ -91,7 +91,7 @@ pub fn frame(rig: &Rig, arm: Arm) -> Frame {
     ));
     f.light_mut().set_count_store(true);
     f.set_look(svet_render::settings::LookSettings {
-        far_normal: flythrough::LookPreset::DEFAULT.far_normal,
+        far_normal: crate::LookPreset::DEFAULT.far_normal,
         view: if arm == Arm::Albedo {
             svet_render::settings::ViewMode::Albedo
         } else {
@@ -99,24 +99,24 @@ pub fn frame(rig: &Rig, arm: Arm) -> Frame {
         },
         ..svet_render::settings::LookSettings::default()
     });
-    f.set_material_styles(&flythrough::outdoor_styles(flythrough::LeafShadow::Voxel));
-    let base = flythrough::default_lighting();
-    let (key_far, penumbra) = (base.key_far, flythrough::DEFAULT_PENUMBRA);
+    f.set_material_styles(&crate::outdoor_styles(crate::LeafShadow::Voxel));
+    let base = crate::default_lighting();
+    let (key_far, penumbra) = (base.key_far, crate::DEFAULT_PENUMBRA);
     f.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         key_far,
         penumbra,
         exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
-            min: flythrough::cli::OUTDOOR_MIN,
+            min: crate::cli::OUTDOOR_MIN,
             ..svet_render::exposure::AutoExposure::default()
         }),
         ..base
     });
-    let sky = flythrough::daylight::Clock {
+    let sky = crate::daylight::Clock {
         fixed_sun: Some(SUN),
         ..Default::default()
     }
-    .sky(flythrough::outdoor::BASE_Z as f32);
+    .sky(crate::outdoor::BASE_Z as f32);
     f.set_sky(Some(sky));
     f.set_dt(1.0 / 60.0);
     f.light_mut().start_bake_queue(

@@ -601,20 +601,20 @@ mod dig_line {
         #[test]
         #[ignore = "reading"]
         fn dig_timeline() {
-            let v = std::env::var("SVET_LINE").unwrap_or_default();
+            let v = std::env::var("SVET_OUTDOOR_ARM").unwrap_or_default();
             let mut it = v.split('/');
             let mut part = |d: &str| it.next().filter(|s| !s.is_empty()).unwrap_or(d).to_string();
             let (scene, state, seq, arm) = (part("above"), part("drained"), part("A"), part("default"));
-            let drain: u32 = part("30000").parse().expect("SVET_LINE's drain");
+            let drain: u32 = part("30000").parse().expect("SVET_OUTDOOR_ARM's drain");
             let wait = match part("wait").as_str() {
                 "wait" => true,
                 "free" => false,
-                p => panic!("SVET_LINE's pace {p}: wait or free"),
+                p => panic!("SVET_OUTDOOR_ARM's pace {p}: wait or free"),
             };
             let thread = match part("lock").as_str() {
                 "thread" => true,
                 "lock" => false,
-                m => panic!("SVET_LINE's mode {m}: thread or lock"),
+                m => panic!("SVET_OUTDOOR_ARM's mode {m}: thread or lock"),
             };
             let adapter = std::env::var("SVET_TEST_ADAPTER").unwrap_or_else(|_| "lavapipe".into());
             let name = format!(
@@ -623,7 +623,7 @@ mod dig_line {
                 if wait { "-wait" } else { "" },
             ) + if thread { "-thread" } else { "" };
             let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../live/p16");
-            let png = std::env::var("SVET_LINE_PNG").is_ok().then(|| dir.join(&name));
+            let png = (part("nopng") == "png").then(|| dir.join(&name));
             if let Some(p) = &png {
                 std::fs::create_dir_all(p).expect("the stills' directory");
             }

@@ -18,7 +18,7 @@ mod golden;
 mod start;
 #[path = "gpu_far_field/sun.rs"]
 mod sun;
-mod support;
+use flythrough::test_support as support;
 
 use support::*;
 use svet_render::test_support::{FrameOnce, FrameSetters};

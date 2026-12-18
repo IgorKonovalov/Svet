@@ -121,7 +121,7 @@ pub(super) mod reading {
     #[test]
     #[ignore = "reading"]
     fn planted_pan() {
-        let forms = std::env::var("SVET_PLANTED").unwrap_or_else(|_| "classic,grown".into());
+        let forms = std::env::var("SVET_WOBBLE_SPEC").unwrap_or_else(|_| "classic,grown".into());
         let arm = Arm::from_spec("default");
         let mut rows = Vec::new();
         for form in forms.split(',') {
