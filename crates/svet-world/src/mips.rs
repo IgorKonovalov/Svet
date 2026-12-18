@@ -112,6 +112,13 @@ impl ChunkMips {
     /// The mips of `chunk`, built level by level under the any-solid majority rule above
     /// ([`MipRule::AnySolid`]).
     pub fn build(chunk: &Chunk) -> Self {
+        if let Brick::Uniform(m) = chunk.brick(0)
+            && chunk.bricks().iter().all(|b| *b == Brick::Uniform(*m))
+        {
+            return Self {
+                levels: MIP_BRICKS.map(|n| vec![Brick::Uniform(*m); n]),
+            };
+        }
         // Level 1 cells, 32³ x-fastest, from the voxels brick by brick.
         let mut l1 = vec![AIR; 32 * 32 * 32];
         for slot in 0..CHUNK_BRICKS {
@@ -218,6 +225,59 @@ pub(crate) fn cube_levels_at(
             let l2 = porous_down(&l1, edge / 2, origin, 2);
             let l3 = porous_down(&l2, edge / 4, origin, 3);
             [l1, l2, l3]
+        }
+    }
+}
+
+/// Only level `level` (`1..=3`) of [`cube_levels_at`], stopping after `level` reductions so
+/// callers that keep one level skip finer-than-needed reductions at `level < 3`.
+pub(crate) fn cube_level_at(
+    l0: &[MaterialId],
+    edge: i32,
+    rule: MipRule,
+    origin: [i32; 3],
+    level: u8,
+) -> Vec<MaterialId> {
+    assert!((1..=3).contains(&level), "mip level {level} out of 1..=3");
+    assert!(edge > 0 && edge % 8 == 0, "a cube edge of {edge}");
+    assert!(
+        origin.iter().all(|v| v % 8 == 0),
+        "an origin off the 8 lattice: {origin:?}"
+    );
+    assert_eq!(l0.len(), (edge * edge * edge) as usize);
+    match rule {
+        MipRule::AnySolid => {
+            let l1 = downsample(l0, edge);
+            if level == 1 {
+                return l1;
+            }
+            let l2 = downsample(&l1, edge / 2);
+            if level == 2 {
+                return l2;
+            }
+            downsample(&l2, edge / 4)
+        }
+        MipRule::Half => {
+            let l1 = half_down(l0, edge);
+            if level == 1 {
+                return l1;
+            }
+            let l2 = half_down(&l1, edge / 2);
+            if level == 2 {
+                return l2;
+            }
+            half_down(&l2, edge / 4)
+        }
+        MipRule::Porous => {
+            let l1 = porous_down(l0, edge, origin, 1);
+            if level == 1 {
+                return l1;
+            }
+            let l2 = porous_down(&l1, edge / 2, origin, 2);
+            if level == 2 {
+                return l2;
+            }
+            porous_down(&l2, edge / 4, origin, 3)
         }
     }
 }
@@ -344,20 +404,20 @@ fn half_down(src: &[MaterialId], edge: i32) -> Vec<MaterialId> {
 fn pack(cells: &[MaterialId], edge: i32) -> Vec<Brick> {
     let e = edge / BRICK_EDGE;
     let mut out = Vec::with_capacity((e * e * e) as usize);
+    let mut v = [AIR; BRICK_VOXELS];
     for bz in 0..e {
         for by in 0..e {
             for bx in 0..e {
-                let base = [bx, by, bz].map(|v| v * BRICK_EDGE);
-                let mut v = Box::new([AIR; BRICK_VOXELS]);
+                let base = [bx, by, bz].map(|c| c * BRICK_EDGE);
                 for z in 0..BRICK_EDGE {
                     for y in 0..BRICK_EDGE {
-                        for x in 0..BRICK_EDGE {
-                            v[index_in_brick([x, y, z])] =
-                                cells[cell_index(edge, [base[0] + x, base[1] + y, base[2] + z])];
-                        }
+                        let row = cell_index(edge, [base[0], base[1] + y, base[2] + z]);
+                        let dst = index_in_brick([0, y, z]);
+                        v[dst..dst + BRICK_EDGE as usize]
+                            .copy_from_slice(&cells[row..row + BRICK_EDGE as usize]);
                     }
                 }
-                out.push(Brick::from_voxels(v));
+                out.push(Brick::encode(&v));
             }
         }
     }

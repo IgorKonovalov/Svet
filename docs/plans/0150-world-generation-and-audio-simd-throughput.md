@@ -97,6 +97,7 @@ None yet.
 |---|---|---|
 | 1: `Ruins` band early-outs, `Halo`/`Site` caches, Z-culled drape and `SITE_OFFSETS` | dev | done |
 | 2: `StampedSource` fast-path delegation outside placed AABBs | dev | done |
+| 3: Parallel tree clusters, non-cubic prefab mips, stack `ChunkMips` and castle build | dev | done |
 
 ### Notes
 
