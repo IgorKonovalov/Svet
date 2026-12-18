@@ -19,6 +19,7 @@ pub(crate) struct GpuRun<'a> {
     pub params_buffer: &'a wgpu::Buffer,
     pub params: Params,
     pub pool: &'a wgpu::Buffer,
+    pub pool_head: &'a PoolHead,
 }
 
 /// A submit the bake half planned: the entry table's rows and what the job uniform reads.
@@ -255,6 +256,7 @@ impl RenderHalf for GpuHalf<'_> {
         let mut out = PoolApplier {
             queue: self.run.queue,
             pool: self.run.pool,
+            head: self.run.pool_head,
         };
         let landed = self.lists.apply(frame, &mut out).1;
         // The step writes them into the store's copy at once.

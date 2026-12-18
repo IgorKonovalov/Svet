@@ -843,6 +843,213 @@ fn world_rig_is_deterministic() {
     assert!(hits > 0, "the first frame hits the world");
 }
 
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+fn hash_rgba16f(device: &wgpu::Device, queue: &wgpu::Queue, tex: &wgpu::Texture) -> u64 {
+    let vals = svet_render::debug::read_rgba16f(device, queue, tex);
+    let mut bytes = Vec::with_capacity(vals.len() * 16);
+    for px in vals {
+        for v in px {
+            bytes.extend_from_slice(&v.to_bits().to_le_bytes());
+        }
+    }
+    fnv1a(&bytes)
+}
+
+fn outdoor_temporal_rig(device: &wgpu::Device, queue: &wgpu::Queue) -> (GpuWorld, Frame) {
+    let mut table = MaterialTable::new();
+    let rock = table.push(Material::named("rock"));
+    let source = svet_world::lod::PlaneBoxSource::new(rock)
+        .with_box([80, -32, 0], [112, 32, 48], rock)
+        .with_box([320, -64, 0], [420, 64, 96], rock);
+    let near = ChunkExtent::new([0, -1, -1], [2, 1, 1]);
+    let world = World::generate(near, &source, &table);
+    world.generate_clip(
+        1,
+        ChunkExtent::new([-1, -2, -1], [5, 2, 2]),
+        svet_world::lod::MipRule::Half,
+        &source,
+        4,
+    );
+    let switch = [96.0, f32::MAX, f32::MAX, 1024.0];
+    let cfg = svet_render::GpuWorldConfig {
+        budget_bytes: 128 << 20,
+        clip_window: 6,
+        clip_records: 1024,
+        clip_quads: 1 << 20,
+        ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(near))
+    };
+    let mut gpu = GpuWorld::with_config(device, queue, cfg);
+    gpu.set_focus(VoxelCoord([16, 0, 24]));
+    gpu.set_far(1, switch);
+    while svet_render::test_support::sync_now(&mut gpu, &world)
+        .expect("sync")
+        .pending_chunks
+        > 0
+        || svet_render::debug::far_stats(&gpu).is_some_and(|s| s.pending > 0)
+    {}
+
+    let mut frame = Frame::new(device, queue, 96, 54);
+    frame.set_far_field(true, switch);
+    svet_render::debug::set_far_seam(&mut frame, 32.0, 64.0);
+    let sun = svet_render::sky::Body::sun([0.4, 0.3, 0.86]);
+    let moon = svet_render::sky::Body::moon([-0.4, -0.3, -0.86]);
+    frame.set_sky(Some(svet_render::sky::Sky::new(sun, moon)));
+    let mut lighting = frame.lighting();
+    lighting.sky_bounce = 0.25;
+    lighting.lamp = false;
+    frame.set_lighting(lighting);
+    let bake_settings = svet_render::BakeSettings {
+        candidates: 4,
+        round: 4,
+        se: 1.0,
+        ..svet_render::BakeSettings::default()
+    };
+    frame
+        .light_mut()
+        .bake_until(&mut gpu, &world, near, &bake_settings, &mut |_| {})
+        .expect("bake");
+    frame.light_mut().set_count_store(true);
+    (gpu, frame)
+}
+
+/// Plan 0149 Phase 2: outdoor scene with >= 35% sky pixels, baked near store faces (with
+/// `sky_bounce > 0`) and level-1 far-field faces. Asserts bit-identical `accum_out`,
+/// `direct_out`, `pair_out` and `moments_out` against lavapipe baselines while `COUNT_STORE`
+/// storage/column reads stay at zero on sky and drop sharply on shaded and far-field pixels.
+#[test]
+fn temporal_lossless_cuts_match_baseline_and_drop_store_reads() {
+    let Some((device, queue)) =
+        svet_render::test_support::any_device(128 << 20, wgpu::Features::empty())
+    else {
+        return;
+    };
+    let (gpu, mut frame) = outdoor_temporal_rig(&device, &queue);
+
+    let light = LightSettings::default();
+    // 1) Pure sky view (looking straight up).
+    let sky_cam = Camera {
+        position: Vec3::new(16.5, 0.5, 24.5),
+        yaw: 0.0,
+        pitch: 1.4,
+        vfov: 1.0,
+    };
+    frame.render_once(&gpu, &sky_cam, &light);
+    let sky_reads = svet_render::debug::temporal_store_reads(&frame);
+
+    // 2) Outdoor view with >= 35% sky, near baked store faces, and level-1 far-field faces.
+    frame.reset_history();
+    let cam0 = Camera {
+        position: Vec3::new(16.5, 0.5, 24.5),
+        yaw: 0.0,
+        pitch: 0.12,
+        vfov: 1.0,
+    };
+    let cam1 = Camera {
+        position: Vec3::new(17.1, 0.7, 24.6),
+        yaw: 0.015,
+        pitch: 0.12,
+        vfov: 1.0,
+    };
+    let step = |frame: &mut Frame, cam: &Camera| {
+        frame.render_once(&gpu, cam, &light);
+        let reads = svet_render::debug::temporal_store_reads(frame);
+        let hashes = [
+            hash_rgba16f(&device, &queue, svet_render::debug::accumulated(frame)),
+            hash_rgba16f(
+                &device,
+                &queue,
+                svet_render::debug::direct_accumulated(frame),
+            ),
+            hash_rgba16f(&device, &queue, svet_render::debug::visibility_pair(frame)),
+            hash_rgba16f(&device, &queue, svet_render::debug::moments(frame)),
+        ];
+        (reads, hashes)
+    };
+    let (r0, h0) = step(&mut frame, &cam0);
+    let info =
+        svet_render::debug::read_rgba16u(&device, &queue, svet_render::debug::hit_records(&frame));
+    let total = info.len();
+    let sky_px = info.iter().filter(|r| r[3] & 1 == 0).count();
+    let far_px = info
+        .iter()
+        .filter(|r| r[3] & 1 != 0 && ((r[3] >> 7) & 3) > 0)
+        .count();
+    let near_px = total - sky_px - far_px;
+    let (r1, h1) = step(&mut frame, &cam0);
+    let (r2, h2) = step(&mut frame, &cam1);
+    println!(
+        "outdoor px: total={total} sky={sky_px} ({:.1}%) near={near_px} far={far_px}",
+        100.0 * sky_px as f64 / total as f64
+    );
+    println!("sky_reads={sky_reads} r0={r0} r1={r1} r2={r2}");
+    println!("h0={h0:#018x?}");
+    println!("h1={h1:#018x?}");
+    println!("h2={h2:#018x?}");
+    assert!(sky_px * 100 >= total * 35, "need >= 35% sky pixels");
+    assert!(
+        near_px > 200 && far_px > 200,
+        "need both near and far pixels"
+    );
+    // Sky early-out keeps counted reads on an all-sky frame at 0.
+    assert_eq!(
+        sky_reads, 0,
+        "all-sky frame must issue zero store/column reads"
+    );
+    // Uniform StoreHead, shared 2x2 taps, single-lookup sky_cell_mean, sunken key_store and sky
+    // early-out keep reads under 12 per non-sky pixel (vs ~40 unoptimized).
+    let non_sky = (near_px + far_px) as u32;
+    assert!(
+        r0 < non_sky * 12,
+        "frame 0 reads {r0} for {non_sky} non-sky px"
+    );
+    assert!(
+        r1 < non_sky * 12,
+        "frame 1 reads {r1} for {non_sky} non-sky px"
+    );
+    assert!(
+        r2 < non_sky * 12,
+        "frame 2 reads {r2} for {non_sky} non-sky px"
+    );
+    if !svet_render::test_support::hardware_named() {
+        // Lavapipe baselines (accum, direct, pair, moments; Plan 0149 Phase 2).
+        assert_eq!(
+            h0,
+            [
+                0xda91_3d88_ba24_9779,
+                0x3ba3_03fb_e1fe_c352,
+                0xecaf_014f_68bd_4530,
+                0x84ee_9fbe_e1d0_c4b0,
+            ],
+            "frame 0 outputs shifted"
+        );
+        assert_eq!(
+            h1,
+            [
+                0xda91_3d88_ba24_9779,
+                0x3ba3_03fb_e1fe_c352,
+                0x781c_ed49_918a_1ac1,
+                0x9dd9_66b3_fc8d_9254,
+            ],
+            "frame 1 outputs shifted"
+        );
+        assert_eq!(
+            h2,
+            [
+                0xb0e7_286b_771e_3e1f,
+                0x63e7_27ff_70a8_9803,
+                0xe33d_bd3a_61d2_b9fb,
+                0x0cd7_e60c_fb4f_ba47,
+            ],
+            "frame 2 outputs shifted"
+        );
+    }
+}
+
 /// Readings run by hand: `cargo nextest run -p svet-render --run-ignored only -E
 /// 'test(=reading::<name>)'`; the soak and full tiers leave this module out by its name.
 mod reading {

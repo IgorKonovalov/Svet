@@ -374,6 +374,7 @@ impl Frame {
         let queue = &self.queue;
         let mut p = *params;
         p.far_seam = self.far.seam_words(world);
+        (p.store_origin, p.store_size) = self.baked.pool_head.params_words();
         p.far_key = match self.sky.sky.as_ref().and_then(crate::sky::Sky::key_light) {
             Some((_, b)) => [b.direction[0], b.direction[1], b.direction[2], 1.0],
             None => [0.0; 4],

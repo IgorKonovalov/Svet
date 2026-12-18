@@ -121,6 +121,12 @@ pub(crate) struct Params {
     /// has one, else 0: the hit pass reads a far record's lit value from the store under it
     /// (`far_field.wgsl`). Set by [`Frame::encode`].
     pub(crate) far_key: [f32; 4],
+    /// Light store header mirrored from `baked.pool`: `xyz = StoreHead.origin`, `w = shift` (`2`
+    /// or `3`, Plan 0149 Phase 2). Set by [`Frame::encode`].
+    pub(crate) store_origin: [i32; 4],
+    /// Light store window size in chunks in `xyz` (`w` reserved for Phase 3 shard magic). Set by
+    /// [`Frame::encode`].
+    pub(crate) store_size: [i32; 4],
     /// The headlamp as a list light ([`Light::headlamp`]): [`Frame::encode`] puts it in the
     /// lights uniform's slot 0 while [`LIGHTING_LAMP`] is set. The shaders read these words as
     /// padding; the lights uniform (`common.wgsl`'s `lights`) is what they shade.

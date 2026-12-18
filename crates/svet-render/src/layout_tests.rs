@@ -216,7 +216,9 @@ fn frame_params() -> Mirror {
         sky_bounce,
         dither,
         far_seam,
-        far_key
+        far_key,
+        store_origin,
+        store_size
     });
     let far = offset_of!(Params, far_normal);
     m.fields.extend([("far_lo", far), ("far_hi", far + 4)]);

@@ -133,6 +133,10 @@ struct Params {
     // The key light's direction (`sky.key_dir`) and 1 in w while the sky has one, else 0: a far
     // record's lit value is read under it in the hit pass (far_field.wgsl).
     far_key: vec4<f32>,
+    // Light store header (`BakeLink::pool_head`, Plan 0149 Phase 2): xyz = origin, w = cell shift.
+    store_origin: vec4<i32>,
+    // Light store window size in xyz (w reserved).
+    store_size: vec4<i32>,
     // The headlamp as the CPU builds it (`Params::lamp`); the shaders read `lights`.
     _lamp: array<vec4<u32>, 4>,
 };

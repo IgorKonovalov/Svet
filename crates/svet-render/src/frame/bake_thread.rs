@@ -54,6 +54,7 @@ impl Frame {
                     let mut out = PoolApplier {
                         queue,
                         pool: &b.pool,
+                        head: &b.pool_head,
                     };
                     let _ = b.lists.apply(u64::from(self.state.frame), &mut out);
                 }
@@ -154,6 +155,7 @@ impl Frame {
             params_buffer: &self.state.params,
             params,
             pool: &b.pool,
+            pool_head: &b.pool_head,
         };
         let mut none = Lists::default();
         let mut half = GpuHalf {
@@ -164,6 +166,7 @@ impl Frame {
         let mut out = PoolApplier {
             queue,
             pool: &b.pool,
+            head: &b.pool_head,
         };
         let stats =
             crate::bake::render_frame(link, &mut half, &mut b.lists, &mut out, &mut b.inbox, msg);

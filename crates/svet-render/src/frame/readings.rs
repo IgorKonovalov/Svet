@@ -4,6 +4,19 @@
 
 use super::*;
 
+/// The temporal pass's counted store and column reads over the last submitted encode
+/// (`counters[9]` under `COUNT_STORE`; 0 while `set_count_store` is off).
+pub fn temporal_store_reads(frame: &Frame) -> u32 {
+    let bytes = crate::readback::read_buffer(
+        &frame.device,
+        &frame.queue,
+        &frame.baked.counters,
+        super::baked::STORE_STATS_BYTES + super::baked::REJECTION_BYTES,
+        4,
+    );
+    u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+}
+
 /// The temporal pass's accumulated irradiance (rgba16float: the emissive part in rgb; in a
 /// 1 at a fresh pixel, as [`irradiance`], else 0).
 pub fn accumulated(frame: &Frame) -> &wgpu::Texture {

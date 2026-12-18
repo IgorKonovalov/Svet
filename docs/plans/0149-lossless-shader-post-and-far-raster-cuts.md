@@ -118,10 +118,12 @@ None yet.
 ## Implementation log
 
 - **Phase 1:** done. Sign-major run order (`slot = 3 * dir + axis`, 14 / 8 = 1.75 octant runs), per-level front-to-back `RING_CLIP = false` interior / `RING_CLIP = true` boundary split, cached `RasterTargets` views and `BindCache` far-raster bind group, and `QuadRanges` `i32::MAX / 4` cap. Deviations: none (reversed-Z depth store remains `StoreOp::Discard`; bit-identity verified across `color`, `hit_positions`/`hit_records`, and `far_raster_plane`/`far_raster_record`, which uniquely fix the depth winner per pixel).
+- **Phase 2:** done. `!rec.found` sky early-out in `temporal.wgsl`, sunken `store_key_visibility`, `sky_cast`-guarded `column_estimate` and `pair_step`, lazy `near` load and single-load 3x3 winning fallback tap, `StoreHead` mirrored into `Params::store_origin`/`store_size` via `PoolHead`, shared 2x2 `store_brick_value_and_sky` across value/sky reads, and single-`store_cell_at` `sky_cell_mean`. Deviations: `gpu_light_probes` does not exist in the tree; ran `gpu_indirect`, `gpu_sun`, `gpu_frame`, `gpu_far_field`, and `gpu_golden` instead. `Params` lives in `frame/settings.rs` (not `frame/params.rs`). `pipelines.rs` unchanged at 1,159 lines.
 
 ### Notes
 
 - Phase 1: `FarField::encode` draws per level (`1 -> 2 -> 3`, interior front-to-back then boundary front-to-back) so exact depth ties in ring overlap bands stay bit-identical to the finer-level-first `BTreeMap` order.
+- Phase 2: `Params::store_size[3]` is reserved (`0`) for Phase 3's shard magic shift / `pages_per_shard`; `PoolHead` mirrors every `baked.pool` write (direct flush, lockstep applier, and bake-thread applier) so `Params` stays exact under `--bake-thread on` as well as lockstep.
 
 ## Followups
 

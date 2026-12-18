@@ -35,6 +35,9 @@ const SEED_COLUMN: f32 = 2.0;
 // lifted SEED_LIFT voxels along `n` into the air the face looks into, 1 above its column's
 // top of solid, else 0.
 fn column_estimate(p: vec3<f32>, n: vec3<f32>) -> f32 {
+    if (COUNT_STORE) {
+        atomicAdd(&counters[9], 1u);
+    }
     return select(0.0, 1.0, above_column(p + n * SEED_LIFT));
 }
 
@@ -449,12 +452,14 @@ struct RampStore {
     key: vec2<f32>,
 }
 
-fn ramp_store_light(rec: HitRecord, nf: vec3<f32>, wr: f32) -> RampStore {
+fn ramp_store_light(rec: HitRecord, nf: vec3<f32>, wr: f32, want_key: bool) -> RampStore {
     var out = RampStore();
     let head = store_head();
     let voxel = store_voxel(rec.p, nf);
     let face = store_face(rec.axis, nf);
-    var value = store_brick_value(head, voxel, face);
+    let has_sky = sky_on();
+    let bs = store_brick_value_and_sky(head, voxel, face, has_sky);
+    var value = bs.value;
     if (value.w == 0.0) {
         value = store_fallback(head, voxel, face);
     }
@@ -465,8 +470,8 @@ fn ramp_store_light(rec: HitRecord, nf: vec3<f32>, wr: f32) -> RampStore {
         }
         out.light = e.xyz * (1.0 - wr);
     }
-    if (sky_on()) {
-        var sv = store_sky_visibility(head, voxel, face);
+    if (has_sky) {
+        var sv = bs.sky;
         if (sv.y == 0.0) {
             sv = store_sky_fallback(head, voxel, face, rec.p, nf, true);
         }
@@ -475,7 +480,7 @@ fn ramp_store_light(rec: HitRecord, nf: vec3<f32>, wr: f32) -> RampStore {
             out.sky = true;
         }
     }
-    if ((params.lighting & LIGHTING_KEY_COLUMN) == 0u) {
+    if (want_key && (params.lighting & LIGHTING_KEY_COLUMN) == 0u) {
         out.key = store_key_visibility(head, voxel, face, rec.n);
     }
     return out;

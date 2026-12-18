@@ -356,14 +356,67 @@ fn apply_list(
     calls
 }
 
+/// CPU mirror of the light store's 13-word header (`STORE_ORIGIN`, `STORE_SIZE`, `STORE_FLAGS`)
+/// as currently applied to `baked.pool`, so `Params` supplies `StoreHead` as a uniform instead of
+/// per-pixel SSBO reads (Plan 0149 Phase 2).
+#[derive(Default)]
+pub(crate) struct PoolHead {
+    words: std::sync::Mutex<[u32; 13]>,
+}
+
+impl PoolHead {
+    /// Resets the mirrored header to zeros when a fresh zeroed pool buffer is created.
+    pub(crate) fn clear(&self) {
+        *self
+            .words
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = [0; 13];
+    }
+
+    /// Mirrors any bytes of a pool write overlapping the 13-word header (`0..52`).
+    pub(crate) fn mirror(&self, offset: u64, data: &[u8]) {
+        const HEAD_BYTES: u64 = 13 * 4;
+        if offset >= HEAD_BYTES || data.is_empty() {
+            return;
+        }
+        let end = (offset + data.len() as u64).min(HEAD_BYTES);
+        let mut w = self
+            .words
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let dst = bytemuck::cast_slice_mut::<u32, u8>(&mut *w);
+        dst[offset as usize..end as usize].copy_from_slice(&data[..(end - offset) as usize]);
+    }
+
+    /// `(store_origin, store_size)` for `Params`: `origin` in `xyz` with cell shift (`2` or `3`)
+    /// in `w`, and `size` in `xyz` (`w = 0`).
+    pub(crate) fn params_words(&self) -> ([i32; 4], [i32; 4]) {
+        let w = *self
+            .words
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let shift = if (w[super::STORE_FLAGS as usize] & 2) != 0 {
+            2
+        } else {
+            3
+        };
+        (
+            [w[4] as i32, w[5] as i32, w[6] as i32, shift],
+            [w[8] as i32, w[9] as i32, w[10] as i32, 0],
+        )
+    }
+}
+
 /// The frame's applier: `wgpu` writes into the pool, tallied as the step's `render` share.
 pub(crate) struct PoolApplier<'a> {
     pub(crate) queue: &'a wgpu::Queue,
     pub(crate) pool: &'a wgpu::Buffer,
+    pub(crate) head: &'a PoolHead,
 }
 
 impl Applier for PoolApplier<'_> {
     fn write(&mut self, offset: u64, data: &[u8], kind: usize) {
+        self.head.mirror(offset, data);
         super::write(self.queue, self.pool, offset, data, kind);
     }
 }
@@ -371,6 +424,38 @@ impl Applier for PoolApplier<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `PoolHead` mirrors full header, `rewindow` (offset 12) and `STORE_FLAGS` (offset 48)
+    /// writes into `Params::store_origin` and `Params::store_size`, ignoring writes past word 12.
+    #[test]
+    fn pool_head_mirrors_header_and_flags_writes() {
+        let head = PoolHead::default();
+        assert_eq!(head.params_words(), ([0, 0, 0, 3], [0, 0, 0, 0]));
+        let mut hdr = [0u32; 16];
+        hdr[4] = (-2i32) as u32;
+        hdr[5] = 3;
+        hdr[6] = (-1i32) as u32;
+        hdr[8] = 5;
+        hdr[9] = 6;
+        hdr[10] = 7;
+        hdr[12] = 2; // cell shift 2 (4-voxel cells)
+        head.mirror(0, bytemuck::cast_slice(&hdr));
+        assert_eq!(head.params_words(), ([-2, 3, -1, 2], [5, 6, 7, 0]));
+        // Partial rewindow write starting at offset 12 (word 3) updates origin/size/flags.
+        hdr[4] = 10;
+        hdr[12] = 0; // cell shift 3 (8-voxel bricks)
+        head.mirror(12, bytemuck::cast_slice(&hdr[3..]));
+        assert_eq!(head.params_words(), ([10, 3, -1, 3], [5, 6, 7, 0]));
+        // Single-word flags update at STORE_FLAGS * 4 = 48.
+        let flags = 2u32;
+        head.mirror(crate::bake::STORE_FLAGS * 4, bytemuck::bytes_of(&flags));
+        assert_eq!(head.params_words(), ([10, 3, -1, 2], [5, 6, 7, 0]));
+        // Write past header is ignored; clear resets to zero / shift 3.
+        head.mirror(52, &[0xFF; 16]);
+        assert_eq!(head.params_words(), ([10, 3, -1, 2], [5, 6, 7, 0]));
+        head.clear();
+        assert_eq!(head.params_words(), ([0, 0, 0, 3], [0, 0, 0, 0]));
+    }
 
     /// Records every write with the frame it was applied in.
     #[derive(Default)]

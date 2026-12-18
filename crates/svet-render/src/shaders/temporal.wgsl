@@ -185,7 +185,7 @@ const ENTITY_STORE_CELLS: u32 = 4u;
 @group(2) @binding(9) var<uniform> edits: Edits;
 @group(2) @binding(10) var strata_in: texture_2d<f32>;
 @group(2) @binding(11) var<storage, read> store: array<u32>;
-@group(2) @binding(12) var<storage, read_write> counters: array<atomic<u32>, 9>;
+@group(2) @binding(12) var<storage, read_write> counters: array<atomic<u32>, 10>;
 @group(2) @binding(13) var direct_in: texture_2d<f32>;
 @group(2) @binding(14) var prev_direct_in: texture_2d<f32>;
 @group(2) @binding(15) var direct_out: texture_storage_2d<rgba16float, write>;
@@ -258,7 +258,15 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let px = vec2<i32>(gid.xy);
-    let rec = unpack_hit(textureLoad(hit_pos_in, px, 0), textureLoad(hit_info_in, px, 0));
+    let hit_info = textureLoad(hit_info_in, px, 0);
+    if ((hit_info.w & HIT_FOUND) == 0u) {
+        textureStore(pair_out, px, vec4<f32>(0.0));
+        textureStore(accum_out, px, vec4<f32>(0.0));
+        textureStore(direct_out, px, vec4<f32>(0.0));
+        textureStore(moments_out, px, vec4<f32>(0.0));
+        return;
+    }
+    let rec = unpack_hit(textureLoad(hit_pos_in, px, 0), hit_info);
     // The emissive irradiance in rgb; the direct part in rgb, its luminance in a.
     var sample = textureLoad(irradiance_in, px, 0);
     var direct = textureLoad(direct_in, px, 0);
@@ -288,9 +296,6 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     var nr_voxel = vec3<i32>(0);
     var nr_face = 0u;
     var nr_nf = vec3<f32>(0.0);
-    // The store's key light visibility at a cube face (ADR-0079) in x, with a 1 in y where its
-    // cell holds a fresh one and LIGHTING_KEY_COLUMN is clear; 0 in y for none.
-    var key_store = vec2<f32>(0.0);
     let fresh = sample.w > 0.5 && view_mode() != VIEW_STEPS;
     sample.w = 0.0;
     var stored = false;
@@ -312,10 +317,12 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         var voxel = store_voxel(rec.p, nf);
         let face = store_face(axis, nf);
         let head = store_head();
-        var c = store_brick_value(head, voxel, face);
-        // An entity hit whose cell holds no face of its direction looks for the nearest that
-        // does behind it, a cell at a time against that direction, before the chain.
+        var c = vec4<f32>(0.0);
+        var shared_sky = vec2<f32>(0.0);
         if (on_entity) {
+            c = store_brick_value(head, voxel, face);
+            // An entity hit whose cell holds no face of its direction looks for the nearest that
+            // does behind it, a cell at a time against that direction, before the chain.
             let step = vec3<i32>(nf) * (1 << head.shift);
             for (var k = 0u; k < ENTITY_STORE_CELLS && c.w == 0.0; k++) {
                 voxel -= step;
@@ -324,6 +331,10 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (c.w == 0.0) {
                 voxel = store_voxel(rec.p, nf);
             }
+        } else {
+            let bs = store_brick_value_and_sky(head, voxel, face, sky_on());
+            c = bs.value;
+            shared_sky = bs.sky;
         }
         var value = c;
         if (c.w == 0.0) {
@@ -340,7 +351,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 } else {
                     atomicAdd(&counters[4], 1u);
                 }
-            } else if ((store_table(head, voxel >> vec3<u32>(6u)) & TABLE_COARSE) != 0u) {
+            } else if ((store_table(head, vec3<i32>(voxel.x >> 6u, voxel.y >> 6u, voxel.z >> 6u)) & TABLE_COARSE) != 0u) {
                 atomicAdd(&counters[2], 1u);
             }
         }
@@ -350,28 +361,25 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (((params.lighting & LIGHTING_STORE_BY_NORMAL) != 0u || on_entity) && any(rec.n != nf)) {
             e = store_value_by_normal(head, voxel, face, value, rec.n);
         }
-        if (!on_entity && (params.lighting & LIGHTING_KEY_COLUMN) == 0u) {
-            key_store = store_key_visibility(head, store_voxel(rec.p, nf), face, rec.n);
-        }
         // The sky's term (ADR-0070) where no ray was cast: a face's baked visibility, else the
         // missing-light chain's, coloured by the sky now. An entity keeps its sky rays.
         if (!on_entity && sky_on()) {
             // Whether the light pass draws the sky ray here (mirror.wgsl's `sky_ray_drawn`): a
             // covered no-record face holds its value where it draws none.
             let drawn = sky_ray_drawn();
-            var rv = store_sky_visibility(head, store_voxel(rec.p, nf), face);
+            var rv = shared_sky;
             // A dig's face whose direction its cell shares with a face the dig kept: the held
             // dig value kept beside the record (`store_dig_held`), shown as a record's with no
             // ray. The light pass, which holds no edit boxes, casts its sky rays there; this
             // pass does not show them.
             if (rv.y == 0.0) {
-                rv = store_dig_held(head, store_voxel(rec.p, nf), face);
+                rv = store_dig_held(head, voxel, face);
                 if (rv.y > 0.0) {
                     sky_cast = false;
                     dig_held = true;
                 }
             }
-            rec_voxel = store_voxel(rec.p, nf);
+            rec_voxel = voxel;
             rec_dir = face;
             rec_nf = nf;
             if (rv.y > 0.0) {
@@ -380,19 +388,19 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             } else if (!no_record_holds(rec.p, nf, drawn)) {
                 // The seeded hold, or a covered face under the held one (ADR-0118): the reset
                 // pair's seed is the no-record value.
-                estimate = no_record_value(head, rec_voxel >> vec3<u32>(6u), face, rec.p, nf).x;
+                estimate = no_record_value(head, vec3<i32>(rec_voxel.x >> 6u, rec_voxel.y >> 6u, rec_voxel.z >> 6u), face, rec.p, nf).x;
             }
             var sv = rv;
             if (sv.y == 0.0) {
-                sv = store_sky_fallback(head, store_voxel(rec.p, nf), face, rec.p, nf, drawn);
+                sv = store_sky_fallback(head, voxel, face, rec.p, nf, drawn);
             }
             if (COUNT_STORE) {
-                source = sky_source(head, store_voxel(rec.p, nf), face, rec.p, nf, rv.y > 0.0, sv.y > 0.0, sky_cast);
+                source = sky_source(head, voxel, face, rec.p, nf, rv.y > 0.0, sv.y > 0.0, sky_cast);
             }
             if (sv.y > 0.0 && !sky_cast) {
                 seed = vec4<f32>(sv.x, 0.0, sv.x, f32(max(sky.sky_history, 1u)));
                 no_ray = true;
-                nr_voxel = store_voxel(rec.p, nf);
+                nr_voxel = voxel;
                 nr_face = face;
                 nr_nf = nf;
             }
@@ -433,7 +441,12 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     let wr = light_ramp_far(rec);
     var ramp = RampStore();
     if (wr < 1.0) {
-        ramp = ramp_store_light(rec, shadow_normal_of(rec, pixel_ray(gid.xy).d), wr);
+        ramp = ramp_store_light(
+            rec,
+            shadow_normal_of(rec, pixel_ray(gid.xy).d),
+            wr,
+            vis.z > 0.5 * KEY_FROM_STORE,
+        );
     }
     var ramp_store = ramp.light * exposure_now();
     // The filtered part's luminance: the direct part's, and a fallback's emissive part.
@@ -513,50 +526,57 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             }
             m += w * textureLoad(prev_moments_in, tap, 0).xyz;
         }
-        // A world hit whose previous pixel nearest the reprojection showed an entity: the
-        // surface was hidden behind it, so no neighbour's history is borrowed (a floor point
-        // a part uncovers would take a neighbour's, lit or shadowed apart from it). An entity
-        // hit searches its own instance's pixels: under the jitter its silhouette's pixels
-        // fall on the world or another thing every other frame.
+        // Load `near` history lazily only when the bilinear taps failed (`w_sum <= 1e-3`).
+        // A world hit whose nearest previous pixel showed an entity was hidden behind it, so no
+        // neighbour's history is borrowed. In the 3 x 3 fallback, load the four history textures
+        // once for the winning tap after the loop (Plan 0149 Phase 2).
+        var near_prev = HitRecord();
+        var near_loaded = false;
         let near = vec2<i32>(floor(q + 0.5));
-        var hidden = false;
-        if (in_frame(near) && !rec.entity) {
-            let n = unpack_hit(textureLoad(prev_pos_in, near, 0), textureLoad(prev_info_in, near, 0));
-            hidden = n.found && !same_thing(n, rec);
-        }
-        if (w_sum <= 1e-3 && !hidden) {
-            // No bilinear tap agrees: the best-agreeing pixel of the 3 x 3 around the nearest
-            // (the nearest position), so a jittered hit beside a face's edge finds its face.
-            var best = tol;
-            for (var i = 0; i < 9; i++) {
-                let tap = near + vec2<i32>(i % 3 - 1, i / 3 - 1);
-                if (!in_frame(tap)) {
-                    continue;
+        if (w_sum <= 1e-3) {
+            var hidden = false;
+            if (in_frame(near) && !rec.entity) {
+                near_prev = unpack_hit(textureLoad(prev_pos_in, near, 0), textureLoad(prev_info_in, near, 0));
+                near_loaded = true;
+                hidden = near_prev.found && !same_thing(near_prev, rec);
+            }
+            if (!hidden) {
+                // No bilinear tap agrees: the best-agreeing pixel of the 3 x 3 around the nearest
+                // (the nearest position), so a jittered hit beside a face's edge finds its face.
+                var best = tol;
+                var best_tap = vec2<i32>(-1);
+                for (var i = 0; i < 9; i++) {
+                    let tap = near + vec2<i32>(i % 3 - 1, i / 3 - 1);
+                    if (!in_frame(tap)) {
+                        continue;
+                    }
+                    let prev = unpack_hit(textureLoad(prev_pos_in, tap, 0), textureLoad(prev_info_in, tap, 0));
+                    let d = distance(prev.p, pp);
+                    if (!history_agrees(prev, rec, pp, best, still && all(tap == px))) {
+                        continue;
+                    }
+                    best = d;
+                    best_tap = tap;
                 }
-                let prev = unpack_hit(textureLoad(prev_pos_in, tap, 0), textureLoad(prev_info_in, tap, 0));
-                let d = distance(prev.p, pp);
-                if (!history_agrees(prev, rec, pp, best, still && all(tap == px))) {
-                    continue;
+                if (best_tap.x >= 0) {
+                    w_sum = 1.0;
+                    h = textureLoad(prev_accum_in, best_tap, 0);
+                    hd = textureLoad(prev_direct_in, best_tap, 0);
+                    hp = textureLoad(prev_pair_in, best_tap, 0);
+                    key_srcs = 0u;
+                    best_w = 1.0;
+                    best_h = h.xyz;
+                    m = textureLoad(prev_moments_in, best_tap, 0).xyz;
                 }
-                best = d;
-                w_sum = 1.0;
-                h = textureLoad(prev_accum_in, tap, 0);
-                hd = textureLoad(prev_direct_in, tap, 0);
-                hp = textureLoad(prev_pair_in, tap, 0);
-                key_srcs = 0u;
-                best_w = 1.0;
-                best_h = h.xyz;
-                m = textureLoad(prev_moments_in, tap, 0).xyz;
             }
         }
         if (COUNT_STORE) {
             atomicAdd(&counters[5], 1u);
             if (w_sum <= 1e-3) {
-                var prev = HitRecord();
-                if (in_frame(near)) {
-                    prev = unpack_hit(textureLoad(prev_pos_in, near, 0), textureLoad(prev_info_in, near, 0));
+                if (!near_loaded && in_frame(near)) {
+                    near_prev = unpack_hit(textureLoad(prev_pos_in, near, 0), textureLoad(prev_info_in, near, 0));
                 }
-                count_rejection(prev, rec, still && all(near == px));
+                count_rejection(near_prev, rec, still && all(near == px));
             }
         }
         if (w_sum > 1e-3) {
@@ -623,16 +643,21 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // A record's value seeds a reset pair at SEED_AGE (FADE_F under
     // LIGHTING_HOOK_SEED_STALE_F where the face's record is stale, the ray cast at it), the
     // column's or the seeded no-record value (`no_record_value`) at SEED_COLUMN.
-    let stale_f = rec_face && sky_cast && (params.lighting & LIGHTING_HOOK_SEED_STALE_F) != 0u;
-    let seed_age = select(select(SEED_AGE, FADE_F, stale_f), SEED_COLUMN, !rec_face);
-    if (estimate < 0.0) {
-        estimate = column_estimate(rec.p, lift_n);
-    }
-    var pair = select(seed, pair_step(vis.x, hp, accepted, estimate, seed_age), sky_cast);
-    if (sky_cast && rec_face && sky_on() && dig_ring_held(hist)) {
-        // A stale ring face under the dig hold: its record's estimate at the cap, so the term
-        // below stays its record's baked term until the re-bake lands.
-        pair = vec4<f32>(estimate, 0.0, estimate, f32(max(sky.sky_history, 1u)));
+    var pair = seed;
+    if (sky_cast) {
+        let stale_f = rec_face && (params.lighting & LIGHTING_HOOK_SEED_STALE_F) != 0u;
+        let seed_age = select(select(SEED_AGE, FADE_F, stale_f), SEED_COLUMN, !rec_face);
+        let pair_reset = !accepted || floor(hp.w + 0.5) < 1.0
+            || (params.lighting & LIGHTING_SKY_CHANGED) != 0u;
+        if (pair_reset && estimate < 0.0) {
+            estimate = column_estimate(rec.p, lift_n);
+        }
+        pair = pair_step(vis.x, hp, accepted, estimate, seed_age);
+        if (rec_face && sky_on() && dig_ring_held(hist)) {
+            // A stale ring face under the dig hold: its record's estimate at the cap, so the term
+            // below stays its record's baked term until the re-bake lands.
+            pair = vec4<f32>(estimate, 0.0, estimate, f32(max(sky.sky_history, 1u)));
+        }
     }
     if (no_ray) {
         // The no-ray value rides one fade.
@@ -701,6 +726,15 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         var k_far = -1.0;
         var far_src = KEY_SRC_RECORD;
         if (far_on && (!key_cast || w > 0.0 || reset)) {
+            var key_store = vec2<f32>(0.0);
+            if ((params.lighting & LIGHTING_KEY_COLUMN) == 0u) {
+                key_store = store_key_visibility(
+                    store_head(),
+                    store_voxel(rec.p, lift_n),
+                    store_face(rec.axis, lift_n),
+                    rec.n,
+                );
+            }
             k_far = key_store.x;
             if (key_store.y == 0.0) {
                 let near = select(-1.0, vis.y, vis.z < 2.0 * KEY_FROM_STORE && vis.z > 1.25 * KEY_FROM_STORE);
