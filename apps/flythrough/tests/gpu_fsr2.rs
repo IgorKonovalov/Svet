@@ -149,8 +149,8 @@ fn off_after_fsr2_renders_the_goldens_byte_for_byte() {
 }
 
 /// FSR 2's dispatch list (`Fsr2::dispatched`): with sharpening on, RCAS writes the frame's image
-/// and the tone pass is not dispatched, eight passes ending in `fsr2 rcas`; with sharpening off,
-/// eight ending in `fsr2 tone`; bypassed, the tone pass alone. The frame's target bytes are the
+/// and the tone pass is not dispatched, seven passes ending in `fsr2 rcas`; with sharpening off,
+/// seven ending in `fsr2 tone`; bypassed, the tone pass alone. The frame's target bytes are the
 /// same with sharpening on and off: the accumulate pass's two display-size colour targets are
 /// its history's pair, read and written by the accumulate pass alone.
 #[test]
@@ -160,7 +160,8 @@ fn fsr2_dispatches_rcas_or_the_tone_pass_not_both() {
         return;
     };
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    let first: Vec<&str> = svet_render::internals::FSR2_PASSES[..7].to_vec();
+    let head_len = svet_render::internals::FSR2_PASSES.len() - 2;
+    let first: Vec<&str> = svet_render::internals::FSR2_PASSES[..head_len].to_vec();
     let mut bytes = Vec::new();
     for (sharpness, last) in [(0.5, "fsr2 rcas"), (0.0, "fsr2 tone")] {
         frame.set_upscaler_kind(UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
@@ -1415,8 +1416,8 @@ fn fsr2_wobble_per_pass_readings() {
 /// motions, the r32float lock luma, the rgba16float prepared colour and the rgba8unorm dilated
 /// masks; at output size two rgba16float upscaled colours (RCAS writes the older one), two
 /// rg32float lock statuses, two rgba8unorm luma histories and the new-locks `f32` buffer; the
-/// luminance pyramid's r32float mips 4 (40 x 22) and 5 (20 x 11); two rg32float 1 x 1
-/// auto-exposure texels, the rg32float exposure texel and the 1 x 1 r32float history weight.
+/// luminance pyramid's r32float mip 4 (40 x 22), the rg32float exposure texel and the 1 x 1
+/// r32float history weight.
 #[test]
 fn frame_bytes_under_fsr2_add_fsr2s_inventory_and_the_output_target() {
     let Some((device, queue)) = software_device(64 << 20) else {
@@ -1434,7 +1435,7 @@ fn frame_bytes_under_fsr2_add_fsr2s_inventory_and_the_output_target() {
     let targets = 4 * d - 4 * r;
     let render = (8 + 4 + 8 + 4 + 4 + 4 + 2 * 8 + 4 + 8 + 4) * r;
     let display = (2 * 8 + 2 * 8 + 2 * 4 + 4) * d;
-    let tiny = 4 * px([40, 22]) + 4 * px([20, 11]) + 2 * 8 + 8 + 4;
+    let tiny = 4 * px([40, 22]) + 8 + 4;
     let inventory = render + display + tiny;
     println!(
         "frame_bytes at 1080p output, scale 1.5: no upscaler at 1280 x 720 {plain} B, FSR 2 {fsr} B; the output target {targets} B more; FSR 2's inventory {inventory} B (render size {render}, output size {display}, the rest {tiny})"

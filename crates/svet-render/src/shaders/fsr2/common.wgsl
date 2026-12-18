@@ -329,11 +329,22 @@ fn lanczos2_approx_sq(x2: f32) -> f32 {
     return lanczos2_approx_sq_no_clamp(min(x2, 4.0));
 }
 
+// The four Lanczos2 tap weights at offset `t` (`w0..w3` and their sum in a separate apply helper
+// so 2D separable filtering computes horizontal weights once, Plan 0149 Phase 4).
+fn lanczos2_weights(t: f32) -> vec4<f32> {
+    return vec4<f32>(
+        lanczos2(-1.0 - t),
+        lanczos2(-0.0 - t),
+        lanczos2(1.0 - t),
+        lanczos2(2.0 - t),
+    );
+}
+
+fn lanczos2_4_w(c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>, c3: vec4<f32>, w: vec4<f32>) -> vec4<f32> {
+    return (w.x * c0 + w.y * c1 + w.z * c2 + w.w * c3) / (w.x + w.y + w.z + w.w);
+}
+
 // Lanczos2 over four colours at offset `t` (the 1-D form of `Lanczos2` in the sample header).
 fn lanczos2_4(c0: vec4<f32>, c1: vec4<f32>, c2: vec4<f32>, c3: vec4<f32>, t: f32) -> vec4<f32> {
-    let w0 = lanczos2(-1.0 - t);
-    let w1 = lanczos2(-0.0 - t);
-    let w2 = lanczos2(1.0 - t);
-    let w3 = lanczos2(2.0 - t);
-    return (w0 * c0 + w1 * c1 + w2 * c2 + w3 * c3) / (w0 + w1 + w2 + w3);
+    return lanczos2_4_w(c0, c1, c2, c3, lanczos2_weights(t));
 }

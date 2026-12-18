@@ -9,10 +9,10 @@ const DIG_HOLD_FADE: u32 = 17;
 
 /// Passes of a frame in encode order, as [`Frame::encode`] times them: pass `i` writes
 /// timestamps `2 i` and `2 i + 1` of the timer it is given.
-/// The twelve before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
+/// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 27] = [
+pub const FRAME_PASSES: [&str; 26] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
@@ -29,7 +29,6 @@ pub const FRAME_PASSES: [&str; 27] = [
     "composite",
     "fsr2 input",
     "fsr2 spd",
-    "fsr2 spd tail",
     "fsr2 reconstruct",
     "fsr2 depth clip",
     "fsr2 lock",

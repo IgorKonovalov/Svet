@@ -67,9 +67,9 @@ fn rcas_tone(c: vec3<f32>, px: vec2<i32>) -> vec3<f32> {
 const RCAS_LIMIT: f32 = 0.25 - (1.0 / 16.0);
 
 // FsrRcasLoadF: the exposed colour of display pixel `p`.
-fn rcas_load(p: vec2<i32>) -> vec3<f32> {
+fn rcas_load(p: vec2<i32>, ex: f32) -> vec3<f32> {
     let c = load_clamped(rcas_in, p).rgb;
-    return prepare_rgb(c, exposure_of(exposure_in), cb.pre_exposure);
+    return prepare_rgb(c, ex, cb.pre_exposure);
 }
 
 // ffxApproximateReciprocalMedium.
@@ -87,12 +87,12 @@ fn min3(a: f32, b: f32, c: f32) -> f32 {
 }
 
 // FsrRcasF with the denoise, for display pixel `ip`.
-fn fsr_rcas(ip: vec2<i32>) -> vec3<f32> {
-    let b = rcas_load(ip + vec2<i32>(0, -1));
-    let d = rcas_load(ip + vec2<i32>(-1, 0));
-    let e = rcas_load(ip);
-    let f = rcas_load(ip + vec2<i32>(1, 0));
-    let h = rcas_load(ip + vec2<i32>(0, 1));
+fn fsr_rcas(ip: vec2<i32>, ex: f32) -> vec3<f32> {
+    let b = rcas_load(ip + vec2<i32>(0, -1), ex);
+    let d = rcas_load(ip + vec2<i32>(-1, 0), ex);
+    let e = rcas_load(ip, ex);
+    let f = rcas_load(ip + vec2<i32>(1, 0), ex);
+    let h = rcas_load(ip + vec2<i32>(0, 1), ex);
     // Luma times 2.
     let b_l = b.b * 0.5 + (b.r * 0.5 + b.g);
     let d_l = d.b * 0.5 + (d.r * 0.5 + d.g);
@@ -133,24 +133,25 @@ fn remap_for_quad(a: u32) -> vec2<u32> {
     return vec2<u32>(extractBits(a, 1u, 3u), insertBits(extractBits(a, 3u, 3u), a, 0u, 1u));
 }
 
-fn curr_filter(p: vec2<u32>) {
+fn curr_filter(p: vec2<u32>, ex: f32) {
     let pos = vec2<i32>(p);
     if (any(pos >= display_size())) {
         return;
     }
-    let u = unprepare_rgb(fsr_rcas(pos), exposure_of(exposure_in));
+    let u = unprepare_rgb(fsr_rcas(pos, ex), ex);
     let c = vec3<f32>(half_rtz(u.x), half_rtz(u.y), half_rtz(u.z));
     textureStore(rcas_out, pos, vec4<f32>(rcas_tone(c, pos), 1.0));
 }
 
 @compute @workgroup_size(64, 1, 1)
 fn rcas(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id) wg: vec3<u32>) {
+    let ex = exposure_of(exposure_in);
     var gxy = remap_for_quad(lid.x) + vec2<u32>(wg.x << 4u, wg.y << 4u);
-    curr_filter(gxy);
+    curr_filter(gxy, ex);
     gxy.x += 8u;
-    curr_filter(gxy);
+    curr_filter(gxy, ex);
     gxy.y += 8u;
-    curr_filter(gxy);
+    curr_filter(gxy, ex);
     gxy.x -= 8u;
-    curr_filter(gxy);
+    curr_filter(gxy, ex);
 }

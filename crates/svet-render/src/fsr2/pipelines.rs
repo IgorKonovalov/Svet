@@ -16,7 +16,6 @@ pub(crate) struct Fsr2Binds {
     pub(super) cb: wgpu::BindGroup,
     pub(super) input: wgpu::BindGroup,
     pub(super) spd_mips: wgpu::BindGroup,
-    pub(super) spd_tail: wgpu::BindGroup,
     pub(super) reconstruct: wgpu::BindGroup,
     pub(super) depth_clip: wgpu::BindGroup,
     pub(super) lock: wgpu::BindGroup,
@@ -32,10 +31,10 @@ pub(crate) struct Fsr2Binds {
 
 impl Fsr2Binds {
     /// The dispatches of FSR 2's frame passes ([`FSR2_PASSES`], one slot each), after the
-    /// composite, in AMD's order: our input pass, the luminance pyramid (its mips, then its
-    /// tail), reconstruct previous depth, depth clip, lock, accumulate, then RCAS (which tone
-    /// maps into the frame's image) when sharpening is on, else our tone pass. Bypassed, the
-    /// tone pass alone runs. The names of the dispatched slots go to [`Fsr2::dispatched`].
+    /// composite, in AMD's order: our input pass, the luminance pyramid (`spd_mips`), reconstruct
+    /// previous depth, depth clip, lock, accumulate, then RCAS (which tone maps into the frame's
+    /// image) when sharpening is on, else our tone pass. Bypassed, the tone pass alone runs. The
+    /// names of the dispatched slots go to [`Fsr2::dispatched`].
     pub(crate) fn passes<'a>(
         &'a self,
         fsr: &'a Fsr2,
@@ -87,7 +86,6 @@ impl Fsr2Binds {
                 indirect: None,
             }),
             fsr_pass(&fsr.spd_mips, &self.spd_mips, self.spd_groups),
-            fsr_pass(&fsr.spd_tail, &self.spd_tail, [1, 1]),
             fsr_pass(&fsr.reconstruct, &self.reconstruct, self.render_groups),
             fsr_pass(&fsr.depth_clip, &self.depth_clip, self.render_groups),
             fsr_pass(&fsr.lock, &self.lock, self.render_groups),
@@ -139,9 +137,9 @@ const RGBA8: Io = Io::Store(wgpu::TextureFormat::Rgba8Unorm);
 const RGBA16F: Io = Io::Store(wgpu::TextureFormat::Rgba16Float);
 
 /// FSR 2's passes in the order [`Fsr2::new`] builds them: our input and tone passes, then AMD's
-/// luminance pyramid (its mips and its tail), reconstruct previous depth, depth clip, lock,
-/// accumulate and RCAS.
-pub(crate) const FSR2_PIPES: [FsrPassSpec; 9] = [
+/// luminance pyramid (`spd_mips`), reconstruct previous depth, depth clip, lock, accumulate and
+/// RCAS.
+pub(crate) const FSR2_PIPES: [FsrPassSpec; 8] = [
     FsrPassSpec {
         label: "fsr2 input",
         source: FSR2_INPUT_WGSL,
@@ -177,14 +175,7 @@ pub(crate) const FSR2_PIPES: [FsrPassSpec; 9] = [
         source: FSR2_LUMINANCE_PYRAMID_WGSL,
         entry: "spd_mips",
         side: Side::Amd,
-        io: &[(0, Io::Float), (1, R32F), (2, R32F)],
-    },
-    FsrPassSpec {
-        label: "fsr2 luminance pyramid tail",
-        source: FSR2_LUMINANCE_PYRAMID_WGSL,
-        entry: "spd_tail",
-        side: Side::Amd,
-        io: &[(3, Io::Float), (4, RG32F), (5, Io::Float)],
+        io: &[(0, Io::Float), (1, R32F)],
     },
     FsrPassSpec {
         label: "fsr2 reconstruct previous depth",
@@ -273,7 +264,6 @@ impl Fsr2 {
             input,
             tone,
             spd_mips,
-            spd_tail,
             reconstruct,
             depth_clip,
             lock,
@@ -304,7 +294,6 @@ impl Fsr2 {
             cb_layout,
             input,
             spd_mips,
-            spd_tail,
             reconstruct,
             depth_clip,
             lock,

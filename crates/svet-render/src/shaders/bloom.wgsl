@@ -85,80 +85,76 @@ fn bloom_texel(p: vec2<i32>, knee: bool) -> vec3<f32> {
     return c;
 }
 
-// The bilinear sample at the texel corner whose lower-left texel is `p`: the mean of the 2 x 2
-// texels from `p`; with `karis`, each texel weighted by 1 / (1 + luma) (Karis's average), so a
-// lone bright texel adds about 1 to its tap however bright it is.
-fn bloom_corner(p: vec2<i32>, knee: bool, karis: bool) -> vec3<f32> {
-    let t0 = bloom_texel(p, knee);
-    let t1 = bloom_texel(p + vec2<i32>(1, 0), knee);
-    let t2 = bloom_texel(p + vec2<i32>(0, 1), knee);
-    let t3 = bloom_texel(p + vec2<i32>(1, 1), knee);
+// Cooperative workgroup tile (Plan 0149 Phase 4): 20x20 = 400 texels for `bloom_threshold` and
+// `bloom_down` (rgb + Karis weight `1 / (1 + luma)` in w), and 8x8 = 64 low-level texels for
+// `bloom_up` and `bloom_add`.
+var<workgroup> bloom_tile: array<vec4<f32>, 400>;
+
+// The bilinear sample at the tile corner whose lower-left tile texel is `t`: bit-identical to
+// `bloom_corner`, reading from the preloaded 20x20 `bloom_tile`.
+fn bloom_corner_tile(t: vec2<i32>, karis: bool) -> vec3<f32> {
+    let i0 = u32(t.y) * 20u + u32(t.x);
+    let i1 = i0 + 1u;
+    let i2 = i0 + 20u;
+    let i3 = i2 + 1u;
+    let t0 = bloom_tile[i0];
+    let t1 = bloom_tile[i1];
+    let t2 = bloom_tile[i2];
+    let t3 = bloom_tile[i3];
     if (!karis) {
-        return 0.25 * (t0 + t1 + t2 + t3);
+        return 0.25 * (t0.xyz + t1.xyz + t2.xyz + t3.xyz);
     }
-    let w = 1.0 / (1.0 + vec4<f32>(bloom_luma(t0), bloom_luma(t1), bloom_luma(t2), bloom_luma(t3)));
-    return (t0 * w.x + t1 * w.y + t2 * w.z + t3 * w.w) / (w.x + w.y + w.z + w.w);
+    return (t0.xyz * t0.w + t1.xyz * t1.w + t2.xyz * t2.w + t3.xyz * t3.w)
+        / (t0.w + t1.w + t2.w + t3.w);
 }
 
-// The 13-tap downsample (Jimenez 2014) of the source for the level texel `o`: its centre lies
-// at the source's texel corner 2 o + 1, its taps at the corners 0, +-1 and +-2 texels from it.
-// The four inner taps make a group of weight 1/2, the four 2 x 2 squares of the outer nine
-// groups of 1/8 each.
-fn bloom_13(o: vec2<i32>, knee: bool, karis: bool) -> vec3<f32> {
-    // Tap (dx, dy) in -2..2 reads the corner at 2 o + 1 + (dx, dy): its 2 x 2 texels start at
-    // 2 o + (dx, dy).
-    let b = 2 * o;
-    let a = bloom_corner(b + vec2<i32>(-2, -2), knee, karis);
-    let bb = bloom_corner(b + vec2<i32>(0, -2), knee, karis);
-    let c = bloom_corner(b + vec2<i32>(2, -2), knee, karis);
-    let d = bloom_corner(b + vec2<i32>(-1, -1), knee, karis);
-    let e = bloom_corner(b + vec2<i32>(1, -1), knee, karis);
-    let f = bloom_corner(b + vec2<i32>(-2, 0), knee, karis);
-    let g = bloom_corner(b, knee, karis);
-    let h = bloom_corner(b + vec2<i32>(2, 0), knee, karis);
-    let i = bloom_corner(b + vec2<i32>(-1, 1), knee, karis);
-    let j = bloom_corner(b + vec2<i32>(1, 1), knee, karis);
-    let k = bloom_corner(b + vec2<i32>(-2, 2), knee, karis);
-    let l = bloom_corner(b + vec2<i32>(0, 2), knee, karis);
-    let m = bloom_corner(b + vec2<i32>(2, 2), knee, karis);
+// The 13-tap downsample (Jimenez 2014) over the preloaded 20x20 tile for local thread `lid`:
+// output texel `o = wid * 8 + lid` reads corners centered at `b = 2 * o`, which maps to local
+// tile base `lb = 2 * lid + 2` (corners spanning `[0, 19]^2`).
+fn bloom_13_tile(lid: vec2<u32>, karis: bool) -> vec3<f32> {
+    let b = vec2<i32>(lid * 2u) + vec2<i32>(2, 2);
+    let a = bloom_corner_tile(b + vec2<i32>(-2, -2), karis);
+    let bb = bloom_corner_tile(b + vec2<i32>(0, -2), karis);
+    let c = bloom_corner_tile(b + vec2<i32>(2, -2), karis);
+    let d = bloom_corner_tile(b + vec2<i32>(-1, -1), karis);
+    let e = bloom_corner_tile(b + vec2<i32>(1, -1), karis);
+    let f = bloom_corner_tile(b + vec2<i32>(-2, 0), karis);
+    let g = bloom_corner_tile(b, karis);
+    let h = bloom_corner_tile(b + vec2<i32>(2, 0), karis);
+    let i = bloom_corner_tile(b + vec2<i32>(-1, 1), karis);
+    let j = bloom_corner_tile(b + vec2<i32>(1, 1), karis);
+    let k = bloom_corner_tile(b + vec2<i32>(-2, 2), karis);
+    let l = bloom_corner_tile(b + vec2<i32>(0, 2), karis);
+    let m = bloom_corner_tile(b + vec2<i32>(2, 2), karis);
     return 0.125 * (d + e + i + j)
         + 0.03125 * ((a + bb + f + g) + (bb + c + g + h) + (f + g + k + l) + (g + h + l + m));
 }
 
-// The low level's bilinear sample at `u`, in its texel units (texel centres at k + 0.5).
-fn bloom_low_at(u: vec2<f32>) -> vec3<f32> {
-    let size = vec2<i32>(textureDimensions(bloom_low));
+// The low level's bilinear sample at `u` from the preloaded 8x8 tile anchored at `low_origin`:
+// bit-identical to direct clamped `bloom_low` loads.
+fn bloom_low_at_tile(u: vec2<f32>, low_origin: vec2<i32>) -> vec3<f32> {
     let q = u - 0.5;
     let f = floor(q);
     let t = q - f;
-    let p = vec2<i32>(f);
-    let at = bloom_low_quad(p, size);
-    let x0 = mix(at[0], at[1], t.x);
-    let x1 = mix(at[2], at[3], t.x);
+    let lp = vec2<i32>(f) - low_origin;
+    let i0 = u32(lp.y) * 8u + u32(lp.x);
+    let x0 = mix(bloom_tile[i0].xyz, bloom_tile[i0 + 1u].xyz, t.x);
+    let x1 = mix(bloom_tile[i0 + 8u].xyz, bloom_tile[i0 + 9u].xyz, t.x);
     return mix(x0, x1, t.y);
 }
 
-// The low level's 2 x 2 texels from `p`, clamped to its edge.
-fn bloom_low_quad(p: vec2<i32>, size: vec2<i32>) -> array<vec3<f32>, 4> {
-    let hi = size - 1;
-    return array<vec3<f32>, 4>(
-        textureLoad(bloom_low, clamp(p, vec2<i32>(0), hi), 0).xyz,
-        textureLoad(bloom_low, clamp(p + vec2<i32>(1, 0), vec2<i32>(0), hi), 0).xyz,
-        textureLoad(bloom_low, clamp(p + vec2<i32>(0, 1), vec2<i32>(0), hi), 0).xyz,
-        textureLoad(bloom_low, clamp(p + vec2<i32>(1, 1), vec2<i32>(0), hi), 0).xyz,
-    );
-}
-
-// The 3 x 3 tent upsample of the low level for the texel `p` of the level twice its size:
-// nine bilinear samples one low texel apart around `p`'s centre, weighted 1, 2, 1 / 2, 4, 2 /
-// 1, 2, 1 over 16.
-fn bloom_tent(p: vec2<i32>) -> vec3<f32> {
+// The 3 x 3 tent upsample of the low level for texel `p` from the preloaded 8x8 tile.
+fn bloom_tent_tile(p: vec2<i32>, low_origin: vec2<i32>) -> vec3<f32> {
     let u = (vec2<f32>(p) + 0.5) * 0.5;
-    var s = 4.0 * bloom_low_at(u);
-    s += 2.0 * (bloom_low_at(u + vec2<f32>(1.0, 0.0)) + bloom_low_at(u - vec2<f32>(1.0, 0.0))
-        + bloom_low_at(u + vec2<f32>(0.0, 1.0)) + bloom_low_at(u - vec2<f32>(0.0, 1.0)));
-    s += bloom_low_at(u + vec2<f32>(1.0, 1.0)) + bloom_low_at(u + vec2<f32>(-1.0, 1.0))
-        + bloom_low_at(u + vec2<f32>(1.0, -1.0)) + bloom_low_at(u + vec2<f32>(-1.0, -1.0));
+    var s = 4.0 * bloom_low_at_tile(u, low_origin);
+    s += 2.0 * (bloom_low_at_tile(u + vec2<f32>(1.0, 0.0), low_origin)
+        + bloom_low_at_tile(u - vec2<f32>(1.0, 0.0), low_origin)
+        + bloom_low_at_tile(u + vec2<f32>(0.0, 1.0), low_origin)
+        + bloom_low_at_tile(u - vec2<f32>(0.0, 1.0), low_origin));
+    s += bloom_low_at_tile(u + vec2<f32>(1.0, 1.0), low_origin)
+        + bloom_low_at_tile(u + vec2<f32>(-1.0, 1.0), low_origin)
+        + bloom_low_at_tile(u + vec2<f32>(1.0, -1.0), low_origin)
+        + bloom_low_at_tile(u + vec2<f32>(-1.0, -1.0), low_origin);
     return s / 16.0;
 }
 
@@ -168,40 +164,85 @@ fn bloom_out_of(gid: vec3<u32>) -> bool {
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn bloom_threshold(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn bloom_threshold(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+    @builtin(local_invocation_index) lane: u32,
+    @builtin(workgroup_id) wid: vec3<u32>,
+) {
+    let origin = vec2<i32>(wid.xy * 16u) - vec2<i32>(2, 2);
+    for (var idx = lane; idx < 400u; idx += 64u) {
+        let p = origin + vec2<i32>(i32(idx % 20u), i32(idx / 20u));
+        let c = bloom_texel(p, true);
+        bloom_tile[idx] = vec4<f32>(c, 1.0 / (1.0 + bloom_luma(c)));
+    }
+    workgroupBarrier();
     if (bloom_out_of(gid)) {
         return;
     }
     let o = vec2<i32>(gid.xy);
-    let c = bloom_13(o, true, bloom.karis != 0u);
+    let c = bloom_13_tile(lid.xy, bloom.karis != 0u);
     textureStore(bloom_dst, o, vec4<f32>(min(c, vec3<f32>(BLOOM_MAX)), 1.0));
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn bloom_down(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn bloom_down(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+    @builtin(local_invocation_index) lane: u32,
+    @builtin(workgroup_id) wid: vec3<u32>,
+) {
+    let origin = vec2<i32>(wid.xy * 16u) - vec2<i32>(2, 2);
+    for (var idx = lane; idx < 400u; idx += 64u) {
+        let p = origin + vec2<i32>(i32(idx % 20u), i32(idx / 20u));
+        bloom_tile[idx] = vec4<f32>(bloom_texel(p, false), 0.0);
+    }
+    workgroupBarrier();
     if (bloom_out_of(gid)) {
         return;
     }
     let o = vec2<i32>(gid.xy);
-    textureStore(bloom_dst, o, vec4<f32>(bloom_13(o, false, false), 1.0));
+    textureStore(bloom_dst, o, vec4<f32>(bloom_13_tile(lid.xy, false), 1.0));
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn bloom_up(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn bloom_up(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+    @builtin(workgroup_id) wid: vec3<u32>,
+) {
+    let low_origin = vec2<i32>(wid.xy * 4u) - vec2<i32>(2, 2);
+    let hi = vec2<i32>(textureDimensions(bloom_low)) - vec2<i32>(1, 1);
+    let q = clamp(low_origin + vec2<i32>(lid.xy), vec2<i32>(0, 0), hi);
+    bloom_tile[lid.y * 8u + lid.x] = vec4<f32>(textureLoad(bloom_low, q, 0).xyz, 0.0);
+    workgroupBarrier();
     if (bloom_out_of(gid)) {
         return;
     }
     let p = vec2<i32>(gid.xy);
-    let c = textureLoad(bloom_src, p, 0).xyz + bloom_tent(p);
+    let c = textureLoad(bloom_src, p, 0).xyz + bloom_tent_tile(p, low_origin);
     textureStore(bloom_dst, p, vec4<f32>(min(c, vec3<f32>(BLOOM_MAX)), 1.0));
 }
 
 @compute @workgroup_size(8, 8, 1)
-fn bloom_add(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn bloom_add(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+    @builtin(workgroup_id) wid: vec3<u32>,
+) {
+    let low_origin = vec2<i32>(wid.xy * 4u) - vec2<i32>(2, 2);
+    let hi = vec2<i32>(textureDimensions(bloom_low)) - vec2<i32>(1, 1);
+    let q = clamp(low_origin + vec2<i32>(lid.xy), vec2<i32>(0, 0), hi);
+    bloom_tile[lid.y * 8u + lid.x] = vec4<f32>(textureLoad(bloom_low, q, 0).xyz, 0.0);
+    workgroupBarrier();
     if (bloom_out_of(gid)) {
         return;
     }
     let p = vec2<i32>(gid.xy);
     let c = textureLoad(bloom_src, p, 0);
-    textureStore(bloom_dst, p, vec4<f32>(min(c.xyz + bloom.scale * bloom_tent(p), vec3<f32>(BLOOM_MAX)), c.w));
+    textureStore(
+        bloom_dst,
+        p,
+        vec4<f32>(min(c.xyz + bloom.scale * bloom_tent_tile(p, low_origin), vec3<f32>(BLOOM_MAX)), c.w),
+    );
 }

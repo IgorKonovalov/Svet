@@ -238,17 +238,7 @@ impl Fsr2 {
         let spd_mips = f.binds.io(
             device,
             &self.spd_mips.layout,
-            &[Tex(&r.color), Tex(&r.luma_mip), Tex(&r.luma_mip5)],
-        );
-        let spd_tail = f.binds.io_at(
-            device,
-            &self.spd_tail.layout,
-            &[3, 4, 5],
-            &[
-                Tex(&r.luma_mip5),
-                Tex(&r.auto_exposure[w]),
-                Tex(&r.auto_exposure[q]),
-            ],
+            &[Tex(&r.color), Tex(&r.luma_mip)],
         );
         let reconstruct = f.binds.io(
             device,
@@ -331,7 +321,6 @@ impl Fsr2 {
             cb,
             input,
             spd_mips,
-            spd_tail,
             reconstruct,
             depth_clip,
             lock,
