@@ -106,14 +106,19 @@ fn compute_depth_divergence(px: vec2<i32>) -> f32 {
     for (var y = -1; y < 2; y++) {
         for (var x = -1; x < 2; x++) {
             let sample_pos = px + vec2<i32>(x, y);
-            let on_screen = select(0.0, 1.0, is_on_screen(sample_pos, render_size()));
-            let d = get_view_space_depth_in_meters(load_clamped(dilated_depth_in, sample_pos).x) * on_screen;
-            max_dist_found = max_dist_found || max_dist_in_meters == d;
+            if (!is_on_screen(sample_pos, render_size())) {
+                continue;
+            }
+            let d = get_view_space_depth_in_meters(load_clamped(dilated_depth_in, sample_pos).x);
+            max_dist_found = max_dist_found || d >= max_dist_in_meters;
             depth_min = min(depth_min, d);
             depth_max = max(depth_max, d);
         }
     }
-    return (1.0 - depth_min / depth_max) * select(1.0, 0.0, max_dist_found);
+    if (max_dist_found || depth_max <= 0.0) {
+        return 0.0;
+    }
+    return 1.0 - depth_min / depth_max;
 }
 
 fn compute_temporal_motion_divergence(px: vec2<i32>) -> f32 {
@@ -153,7 +158,7 @@ fn pre_process_reactive_masks(px: vec2<i32>, motion_divergence: f32) -> vec2<f32
         for (var i = 0; i < 9; i++) {
             let c = load_clamped(color_in, clamp_load(px, vec2<i32>(i % 3 - 1, i / 3 - 1), render_size())).xyz;
             let max_len_sq = max(dot(reference, reference), dot(c, c));
-            let similarity = dot(reference, c) / max_len_sq;
+            let similarity = select(1.0, dot(reference, c) / select(1.0, max_len_sq, max_len_sq > 0.0), max_len_sq > 0.0);
             // A higher power for dissimilar samples.
             let power_bias_max = 6.0;
             let similarity_power = 1.0 + (power_bias_max - similarity * power_bias_max);

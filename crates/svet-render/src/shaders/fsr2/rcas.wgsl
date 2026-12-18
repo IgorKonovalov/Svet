@@ -99,17 +99,20 @@ fn fsr_rcas(ip: vec2<i32>, ex: f32) -> vec3<f32> {
     let e_l = e.b * 0.5 + (e.r * 0.5 + e.g);
     let f_l = f.b * 0.5 + (f.r * 0.5 + f.g);
     let h_l = h.b * 0.5 + (h.r * 0.5 + h.g);
-    // Noise detection.
+    // Noise detection: guard zero luma range against `0 * Inf = NaN` on flat patches (Plan 0149 Phase 5).
     var nz = 0.25 * b_l + 0.25 * d_l + 0.25 * f_l + 0.25 * h_l - e_l;
-    nz = saturate(abs(nz) * approximate_reciprocal_medium(max(max3(b_l, d_l, e_l), max(f_l, h_l)) - min(min3(b_l, d_l, e_l), min(f_l, h_l))));
+    let luma_range = max(max3(b_l, d_l, e_l), max(f_l, h_l)) - min(min3(b_l, d_l, e_l), min(f_l, h_l));
+    nz = select(0.0, saturate(abs(nz) * approximate_reciprocal_medium(select(1.0, luma_range, luma_range > 0.0))), luma_range > 0.0);
     nz = -0.5 * nz + 1.0;
     // The ring's minimum and maximum.
     let mn4 = min(min(b, d), min(f, h));
     let mx4 = max(max(b, d), max(f, h));
     let peak = vec2<f32>(1.0, -4.0);
-    // The limiters: high-precision reciprocals.
-    let hit_min = mn4 * (1.0 / (4.0 * mx4));
-    let hit_max = (vec3<f32>(peak.x) - mx4) * (1.0 / (4.0 * mn4 + vec3<f32>(peak.y)));
+    // The limiters: guard zero denominators on pure black (`mx4 == 0`) and unit white (`mn4 == 1`).
+    let denom_min = 4.0 * mx4;
+    let hit_min = select(vec3<f32>(0.0), mn4 * (1.0 / select(vec3<f32>(1.0), denom_min, denom_min > vec3<f32>(0.0))), denom_min > vec3<f32>(0.0));
+    let denom_max = 4.0 * mn4 + vec3<f32>(peak.y);
+    let hit_max = select(vec3<f32>(0.0), (vec3<f32>(peak.x) - mx4) * (1.0 / select(vec3<f32>(1.0), denom_max, denom_max != vec3<f32>(0.0))), denom_max != vec3<f32>(0.0));
     let lobe3 = max(-hit_min, hit_max);
     var lobe = max(-RCAS_LIMIT, min(max3(lobe3.x, lobe3.y, lobe3.z), 0.0)) * cb.rcas_con;
     lobe *= nz;

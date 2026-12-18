@@ -32,7 +32,9 @@ fn compute_thin_feature_confidence(pos: vec2<i32>) -> bool {
             if (!(x == 0 && y == 0)) {
                 let sample_pos = clamp_load(pos, vec2<i32>(x, y), render_size());
                 let sample_luma = load_lock_input_luma(sample_pos);
-                let difference = max(sample_luma, nucleus) / min(sample_luma, nucleus);
+                let lo = min(sample_luma, nucleus);
+                let hi = max(sample_luma, nucleus);
+                let difference = select(select(0.0, 1.0, hi == 0.0), hi / select(1.0, lo, lo > 0.0), lo > 0.0);
                 if (difference > 0.0 && difference < similar_threshold) {
                     mask |= 1u << idx;
                 } else {

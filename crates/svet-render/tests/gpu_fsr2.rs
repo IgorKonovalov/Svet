@@ -166,3 +166,112 @@ fn a_sideways_step_keeps_fsr2s_history() {
     );
     assert!(same > 0 && share >= 0.95, "{:.2} %", share * 100.0);
 }
+
+/// Plan 0149 Phase 5: FSR 2 `NaN` guards across `depth_clip.wgsl` (all-sky 9-tap depth
+/// divergence + zero-color reactive similarity), `lock.wgsl` (`min_luma == 0`), and `rcas.wgsl`
+/// (pure-black `[0, 0, 0]` and unit-white `[1, 1, 1]` flat patches under sharpening).
+#[test]
+fn fsr2_nan_guards_handle_all_sky_and_black_white_rcas_patches() {
+    use svet_render::exposure::Exposure;
+    use svet_render::settings::{Fsr2Settings, Lighting, ToneMap};
+    use svet_world::FnSource;
+
+    let Some((device, queue)) =
+        svet_render::test_support::any_device(32 << 20, svet_render::wgpu::Features::empty())
+    else {
+        return;
+    };
+    let mut table = MaterialTable::new();
+    let mut dark = Material::named("dark");
+    dark.albedo = [0.0, 0.0, 0.0];
+    table.push(dark);
+    let mut white = Material::named("white");
+    white.albedo = [1.0, 1.0, 1.0];
+    white.emission = [1.0, 1.0, 1.0];
+    table.push(white);
+
+    let build_gpu = |voxel: fn([i32; 3]) -> u16| {
+        let world = World::generate(
+            ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+            &FnSource(voxel),
+            &table,
+        );
+        let mut gpu = svet_render::GpuWorld::new(&device, &queue, world.extent());
+        let mut enc =
+            device.create_command_encoder(&svet_render::wgpu::CommandEncoderDescriptor::default());
+        gpu.sync(&world, &mut enc).expect("sync");
+        queue.submit([enc.finish()]);
+        gpu
+    };
+
+    let sky_gpu = build_gpu(|_| svet_world::AIR);
+    let black_gpu = build_gpu(|p| if p[0] > 40 { 1 } else { svet_world::AIR });
+    let white_gpu = build_gpu(|p| if p[0] > 40 { 2 } else { svet_world::AIR });
+
+    let cam = svet_render::test_support::camera_looking_x([16.0, 32.0, 32.0]);
+    let light = LightSettings::default();
+
+    let assert_all_finite = |label: &str, frame: &svet_render::Frame| {
+        let fsr = frame.fsr2().expect("FSR 2 runs");
+        for (name, tex) in [
+            ("color_in", fsr.color_in()),
+            ("prepared", fsr.prepared()),
+            ("upscaled0", fsr.upscaled(0)),
+            ("upscaled1", fsr.upscaled(1)),
+        ] {
+            let px = svet_render::debug::read_float(&device, &queue, tex);
+            assert!(
+                px.iter().all(|c| c.iter().all(|v| v.is_finite())),
+                "{label}: non-finite texel in {name}"
+            );
+        }
+    };
+
+    // 1. All-sky world: every 3x3 depth_clip neighbourhood is 9 sky taps and lock sees 0 luma.
+    let mut frame = svet_render::Frame::with_sizes(&device, &queue, [32, 24], [48, 36]);
+    frame.set_lighting(Lighting {
+        lamp: false,
+        exposure: Exposure::Manual(1.0),
+        tone_map: ToneMap::Identity,
+        ..Lighting::default()
+    });
+    frame.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings {
+        sharpness: 0.8,
+        dither: false,
+        ..Fsr2Settings::default()
+    }));
+    for _ in 0..3 {
+        frame.render_once(&sky_gpu, &cam, &light);
+    }
+    assert_all_finite("all-sky", &frame);
+    let sky_out = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    assert!(
+        sky_out.chunks(4).all(|p| p[..3] == [0, 0, 0]),
+        "all-sky with no sky uniform must remain black (no NaN)"
+    );
+
+    // 2. Pure-black wall with an edit box triggering `masks_sum > 0` in `depth_clip`
+    //    (`max_len_sq == 0`) and pure-black flat RCAS (`mx4 == 0`).
+    frame.invalidate([40, 0, 0], [63, 63, 63]);
+    for _ in 0..3 {
+        frame.render_once(&black_gpu, &cam, &light);
+    }
+    assert_all_finite("pure-black-rcas", &frame);
+    let black_out = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    assert!(
+        black_out.chunks(4).all(|p| p[..3] == [0, 0, 0]),
+        "pure-black RCAS patch must stay [0, 0, 0]"
+    );
+
+    // 3. Unit-white emissive wall (`[1, 1, 1]` under identity tone map and Manual(1.0)),
+    //    triggering `mn4 == 1` (`4 * mn4 - 4 == 0`) in RCAS.
+    for _ in 0..3 {
+        frame.render_once(&white_gpu, &cam, &light);
+    }
+    assert_all_finite("unit-white-rcas", &frame);
+    let white_out = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    assert!(
+        white_out.chunks(4).all(|p| p[..3] == [255, 255, 255]),
+        "unit-white RCAS patch must stay [255, 255, 255]"
+    );
+}

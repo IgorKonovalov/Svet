@@ -8,6 +8,11 @@ pub(crate) const DEFAULT_BAKE_POOL_BYTES: u64 = 256 << 20;
 /// The pool before the first bake or live queue: the header's words only, which hold no block.
 pub(crate) const MINIMAL_POOL_BYTES: u64 = 64;
 
+/// Maximum addressable words and bytes in the bake store so every word offset fits inside
+/// [`TABLE_FIRST`]'s 30 bits (`< 1 << 30`, Plan 0149 Phase 5).
+pub(crate) const MAX_STORE_WORDS: u64 = TABLE_FIRST as u64;
+pub(crate) const MAX_STORE_BYTES: u64 = MAX_STORE_WORDS * 4;
+
 /// The store's counters, for the HUD.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StoreStats {
@@ -412,10 +417,12 @@ impl Store {
         self.touched.replace(Vec::new())
     }
 
-    /// An empty store over a pool of `bytes`.
+    /// An empty store over a pool of `bytes` (clamped to a 4-byte multiple `<= MAX_STORE_BYTES`
+    /// so every word offset stays below `1 << 30`).
     pub(crate) fn new(bytes: u64) -> Self {
+        let capacity = (bytes & !3).min(MAX_STORE_BYTES);
         Self {
-            capacity: bytes,
+            capacity,
             direct: Vec::new(),
             blocks: BTreeMap::new(),
             words: BTreeMap::new(),
@@ -494,6 +501,10 @@ impl Store {
             .get(&coord.0)
             .and_then(|w| w.get(FADE_SHAPE as usize));
         let fading = shape.is_some_and(|s| s & 31 != 0);
+        debug_assert!(
+            first <= u64::from(TABLE_FIRST),
+            "store word offset {first} exceeds TABLE_FIRST"
+        );
         first as u32 | if coarse { TABLE_COARSE } else { 0 } | if fading { TABLE_FADING } else { 0 }
     }
 
@@ -915,5 +926,31 @@ mod tests {
         }
         assert_eq!(alloc_place(&mut free, &mut end, 60, 165), Some(100));
         assert_eq!(alloc_place(&mut free, &mut end, 1, 165), None, "full");
+    }
+
+    /// Plan 0149 Phase 5: `Store` caps word offsets below `1 << 30` (`4 GiB`) so `TABLE_FIRST`'s
+    /// 30-bit word offset never wraps into `TABLE_COARSE` / `TABLE_FADING`.
+    #[test]
+    fn store_caps_capacity_below_table_first_30_bit_limit() {
+        for asked in [1u64 << 32, (1u64 << 32) + 4096, u64::MAX] {
+            let s = Store::new(asked);
+            assert_eq!(s.capacity(), MAX_STORE_BYTES, "asked={asked}");
+            assert!(s.capacity() < (1u64 << 32));
+            let words = s.capacity() / 4;
+            assert!(words < (1u64 << 30));
+            assert_eq!(words, u64::from(TABLE_FIRST));
+            let (mut free, mut end) = (Vec::new(), words - 16);
+            let first = alloc_place(&mut free, &mut end, 16, words).expect("fits at top");
+            assert!(first < (1u64 << 30));
+            assert_eq!(
+                u64::from(s.table_value(ChunkCoord([0, 0, 0]), first) & TABLE_FIRST),
+                first
+            );
+            assert_eq!(
+                alloc_place(&mut free, &mut end, 1, words),
+                None,
+                "refuses allocation past 30-bit TABLE_FIRST cap"
+            );
+        }
     }
 }

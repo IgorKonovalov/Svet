@@ -412,6 +412,10 @@ impl Frame {
                 .history
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if h.note_world(world.id()) {
+                self.restarts
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
             p.prev_views = h.prev_views;
             let valid = h.valid && !h.overflow;
             p.history = self.state.lighting.light_history_bits(valid);

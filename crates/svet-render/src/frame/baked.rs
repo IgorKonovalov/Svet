@@ -454,6 +454,7 @@ impl Frame {
             .bake_pool_bytes
             .min(limits.max_storage_buffer_binding_size)
             .min(limits.max_buffer_size)
+            .min(crate::bake::MAX_STORE_BYTES)
             & !3;
         if bytes != self.baked.store.capacity() {
             // The pool is made again: what the bake thread made for the old one is dropped.

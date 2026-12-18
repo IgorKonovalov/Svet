@@ -236,7 +236,7 @@ pub fn views_built(frame: &Frame) -> u64 {
 /// upscaler's history alone ([`Frame::reset_upscaler_history`], a change of view). An
 /// edit's history kill is not one.
 pub fn history_restarts(frame: &Frame) -> u64 {
-    frame.restarts
+    frame.restarts.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// `Params.history` (bit 0 the lighting history, bit 1 the upscaler's) and `Params.lighting`
