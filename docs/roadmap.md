@@ -1176,6 +1176,22 @@ against the baked store: no probe or store term takes sun or sky light.
   0.154 to 0.160 ms cave, bringing Floor Denoise (`--settle-far`) to 1.237 ms forest, 1.304 hills,
   1.349 ruins and 0.482 cave (High forest 3.606 ms, loaded: indicative; eight RADV RENOIR
   Portable/Floor forest and ruins cells queued in the night batch).
+- **Lossless shader, post and far-raster cuts** ([Plan 0149](plans/done/0149-lossless-shader-post-and-far-raster-cuts.md),
+  closed 2026-12-18; no ADR): far-raster runs reorder sign-major (`3 * dir + axis`, `1.75` octant
+  runs/chunk), interior clip chunks render front-to-back with `RING_CLIP = false` (Early-Z on),
+  `FarField::encode` caches views and bind groups (`(0, 0)` steady-frame allocations), `temporal`
+  early-outs sky pixels, mirrors `StoreHead` in `Params` via `PoolHead` and shares 2x2 `store_read`
+  directory taps, `composite` precomputes `open_cam` per view in workgroup memory and gates
+  `mark_at` behind `FLAG_ANY_MARKS`, `r.color` narrows to `Rgba16Float`, `mirror.wgsl`/`walk.wgsl`
+  use division-free `shard_magic` once per brick, `atrous` tiles active stride-1 workgroups and
+  early-outs `variance`, `bloom` tiles `20x20` (`bloom_threshold`/`bloom_down`) and `8x8`
+  (`bloom_up`/`bloom_add`), FSR 2 drops its dead `spd_tail` pass and `luma_mip5`/`auto_exposure`
+  textures while hoisting `lanczos2` `wx` and `rcas` `exposure_in`, and Phase 5 closes the exposure
+  (`>= 1e-6`), FSR 2 `NaN`, `Store` (`< 2^30` words), `MeshPool` (`i32::MAX / 4`), `[0, 0]` size
+  and `GpuWorld::id` swap hazards. RTX 3080 Laptop ABBA (`1887e55e` vs `6ad8000c`, 1920x1080) cuts
+  `[gpu]` sum by `-0.305` to `-1.502 ms` (`-5.1%` to `-12.7%`) across all five scenes and drops
+  frame-target VRAM `-4.15 MB` Floor / `-16.59 MB` High (`+0` knobs; eight RADV RENOIR cells queued
+  in the night batch).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two

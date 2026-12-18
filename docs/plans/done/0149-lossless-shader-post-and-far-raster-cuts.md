@@ -1,15 +1,15 @@
 # 0149: Lossless shader, post and far-raster cuts
 
-> **Status:** in-progress, 2026-12-18
+> **Status:** done (2026-12-18)
 > **Milestone:** M10 — Engine polish & audit Wave 2
 > **ADRs:** ADR-0004, ADR-0023, ADR-0034, ADR-0055, ADR-0102, ADR-0117
-> **Runs:** Wave 2 on the GPU lock, after [0143](done/0143-the-smoothed-sky-normal-computed-once.md) merges; ahead of Audit Unit E.
+> **Runs:** Wave 2 on the GPU lock, after [0143](0143-the-smoothed-sky-normal-computed-once.md) merges; ahead of Audit Unit E.
 
 ## Goal
 
 Cut redundant GPU texture loads, storage-buffer reads, transcendental math and far-raster fragment
 overdraw across `svet-render` without changing lighting rules or look, and close the shader `NaN`
-and pool-bound hazards found in the [2026-12-17 deep audit](../reviews/2026-12-17-deep-audit.md)
+and pool-bound hazards found in the [2026-12-17 deep audit](../../reviews/2026-12-17-deep-audit.md)
 (sections 1.1, 1.2.1, 1.2.2 and 2.1). Every cut is bit-identical or within existing golden
 tolerances, adds zero knobs and needs no owner window.
 
@@ -85,7 +85,7 @@ override RING_CLIP: bool = true;
 
 ## Budgets
 
-Against [docs/nfr.md](../nfr.md) section 2 (1080p internal -> 1440p FSR 2 Quality, 16.6 ms baseline / `< 6 ms` dev target) and section 3 (VRAM):
+Against [docs/nfr.md](../../nfr.md) section 2 (1080p internal -> 1440p FSR 2 Quality, 16.6 ms baseline / `< 6 ms` dev target) and section 3 (VRAM):
 
 - **Primary & far field (`far_raster`, `hit`):** ~30% fewer `far_raster` draw ranges (`2.5 -> 1.75` runs/chunk), hardware Early-Z rejection on interior clip chunks sorted front-to-back, zero per-frame view/bind allocations, and division-free brick shard indexing (estimate: `-0.2` to `-0.8 ms` on far-field scenes on RTX 3080 / RENOIR).
 - **Temporal & store reads (`temporal`):** sky early-out (`30-50%` of outdoor pixels), sunken `store_key_visibility`, `sky_cast`-gated `column_estimate`, single-load 3x3 history fallback and uniform `StoreHead` (estimate: `-0.3` to `-0.7 ms` on RTX 3080, `-0.8` to `-1.8 ms` on RENOIR).
@@ -95,12 +95,12 @@ Against [docs/nfr.md](../nfr.md) section 2 (1080p internal -> 1440p FSR 2 Qualit
 
 - **`Rgba16Float` on `r.color`:** `composite.wgsl` already clamps pre-upscale HDR output to `HDR_MAX = 65504.0` (`f16::MAX`). If any lavapipe golden test shifts by more than `assert_golden`'s `0.1%` / `2/255` tolerance, inspect the pixel diff before accepting; do not re-bless if a precision bug is exposed.
 - **File-size caps (`check-file-size.mjs`, 1,200 lines):** `frame/pipelines.rs` is at `1,163` lines and `gpu_world/far.rs` is at `1,139` lines. Keep edits in both net-neutral or move far-raster pipeline construction into `frame/far_field.rs` (`852` lines).
-- **Overlap with [0143](done/0143-the-smoothed-sky-normal-computed-once.md):** `0143` edits `hit.wgsl`, `walk.wgsl`, `temporal.wgsl` and `pipelines.rs`; `0149` starts strictly after `0143` merges into `main`.
+- **Overlap with [0143](0143-the-smoothed-sky-normal-computed-once.md):** `0143` edits `hit.wgsl`, `walk.wgsl`, `temporal.wgsl` and `pipelines.rs`; `0149` starts strictly after `0143` merges into `main`.
 
 ## What this plan does NOT do
 
 - CPU mirror sync, `PoolAlloc` page bitsets, `sync_far` 1-bit masks, `lights.rs` binned 1D eviction, `Residency` CoW outside `write_lock`, and merging `Frame`'s compute passes into one `ComputePass` / single `device.poll` — those are **Audit Unit E** (next on the GPU perf track after `0149`).
-- Algorithmic shader approximations (`fast_acos`, `f16` ALU by adapter) — those stay in [0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md).
+- Algorithmic shader approximations (`fast_acos`, `f16` ALU by adapter) — those stay in [0110](../0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md).
 - Replacing `.replace()` WGSL constant surgery across all shaders with pipeline `override`s beyond `far_raster.wgsl`'s `RING_CLIP` — that is **Audit Unit G**.
 
 ## What this removes
@@ -135,10 +135,10 @@ Against [docs/nfr.md](../nfr.md) section 2 (1080p internal -> 1440p FSR 2 Qualit
 
 - **Public API changed:** none
 - **Budget readings:** `docs/nfr.md` sections 2 and 3, `docs/nfr/02-frame-budget.md`, and `docs/plans/logs/0149.md` (RTX 3080 Laptop ABBA `1887e55e` vs `6ad8000c`, 1920x1080: `[gpu]` sum `-0.505 ms` / `-6.6%` Floor forest, `-0.789 ms` / `-12.7%` Floor ruins, `-0.380 ms` / `-5.1%` Floor hills, `-1.502 ms` / `-12.7%` High forest, `-0.305 ms` / `-9.6%` Floor cave; `frame bytes` `-4.15 MB` Floor / `-16.59 MB` High; 8 RENOIR Portable/Floor cells queued in `.git/svet-night-queue`)
-- **Tip check:** exit 0 at `6ad8000c` (`scripts/lane.sh phase --since main`, workspace clippy with `flythrough/wasm,flythrough/profiler,flythrough/far-read`, `cargo fmt --all --check`, `cargo deny check`, `node scripts/ci-cheap.mjs` 20/20)
+- **Close review (fresh session, 2026-12-18):** closed after fixing 3 gate findings in `eccc6889` / `f42e3c63` (`1e-4 -> 1e-6` exposure clamp floor, `gpu_media_tone` `over_one == 0` under `Rgba16Float`, `gpu_one_frame` `IMAGE_HASH` verified with `Rgba32Float` bit-exact control). Full workspace gate (2,169 pre-fix + 60/60 touched GPU lavapipe re-verify), `--sole` (7/7), area soak (16/16), RTX (45+17/17), doctests, workspace clippy (`flythrough/wasm,profiler,far-read`), `cargo fmt`, `cargo deny`, and `ci-cheap.mjs` (20/20) all pass. Net `loc.mjs` delta vs `main` (`1887e55e`): `+183` Rust code, `+346` WGSL (`+529` functional), `+853` Rust test, `+0` knobs.
 - **Outstanding `human` phases:** none
 
 ## Followups
 
 - **Audit Unit E:** mirror sync, `PoolAlloc` bitsets, `sync_far` masks, `lights.rs` eviction, single `ComputePass` and single `device.poll`.
-- **[0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md):** non-exact shader math approximations (`fast_acos`, `f16` ALU where supported) measured on top of `0143` + `0149`.
+- **[0110](../0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md):** non-exact shader math approximations (`fast_acos`, `f16` ALU where supported) measured on top of `0143` + `0149`.

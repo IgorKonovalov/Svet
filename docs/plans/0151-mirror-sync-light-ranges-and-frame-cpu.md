@@ -3,7 +3,7 @@
 > **Status:** approved, 2026-12-18
 > **Milestone:** M10 — Engine polish & audit Wave 2
 > **ADRs:** ADR-0002, ADR-0013, ADR-0046, ADR-0083, ADR-0105, ADR-0112
-> **Runs:** Wave 2 on the GPU lock, after [0149](0149-lossless-shader-post-and-far-raster-cuts.md) merges; ahead of Audit Unit G.
+> **Runs:** Wave 2 on the GPU lock, after [0149](done/0149-lossless-shader-post-and-far-raster-cuts.md) merges; ahead of Audit Unit G.
 
 ## Goal
 
@@ -90,7 +90,7 @@ Against [docs/nfr.md](../nfr.md) sections 2 (main-thread frame CPU), 3 (VRAM) an
 
 - **`PassTimer::resolve` on skipped passes:** Vulkan forbids `vkCmdCopyQueryPoolResults` over unwritten queries in a range. `PassTimer::resolve` must resolve only contiguous written `[2*i .. 2*j)` runs from its `written` bitmask (or zero unwritten slots on CPU readback) rather than calling `resolve_query_set(0..2*passes)` blindly.
 - **File-size caps (`check-file-size.mjs`, 1,200 lines):** `apps/flythrough/src/run/frame.rs` is at `1,179` lines and `crates/svet-render/src/gpu_world/far.rs` is at `1,139` lines (`lights.rs` `1,016`, `encode.rs` `1,046`, `gpu_world/mod.rs` `1,026`). Keep `run/frame.rs` and `far.rs` net-negative or split `gpu_world/lights/ranges.rs` so every file stays comfortably under 1,200 lines before Unit G's full `far.rs` split.
-- **Sequencing with [0149](0149-lossless-shader-post-and-far-raster-cuts.md):** `0149` touches `far.rs` (`uniform_quads`) and `frame/mod.rs`; `0151` starts after `0149` merges (or stacks from `0149`'s tip). `0151` has zero file overlap with [0150](done/0150-world-generation-and-audio-simd-throughput.md).
+- **Sequencing with [0149](done/0149-lossless-shader-post-and-far-raster-cuts.md):** `0149` touches `far.rs` (`uniform_quads`) and `frame/mod.rs`; `0151` starts after `0149` merges (or stacks from `0149`'s tip). `0151` has zero file overlap with [0150](done/0150-world-generation-and-audio-simd-throughput.md).
 
 ## What this plan does NOT do
 

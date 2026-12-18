@@ -2,21 +2,6 @@
 
 GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
-## Lossless GPU shader, post and far-raster cuts, plus shader `NaN` guards (owner, 2026-12-17)
-
-Unit D of [the deep code audit](../reviews/2026-12-17-deep-audit.md) (sections 1.1, 1.2.1, 1.2.2 and
-2.1, zero image change, no knob): `far_raster` sign-major face order (`3 * dir + axis`), Early-Z
-(`no discard`) interior-ring pipeline sorted front-to-back and cached bind group/views;
-`temporal.wgsl` sky `!rec.found` early-out, lazy `store_key_visibility` and `column_estimate`,
-`Params` `StoreHead`, shared 2x2 store taps and lazy `near`/3x3 loads; `composite.wgsl`
-view-precomputed `open_cam`, `FLAG_ANY_MARKS` and `rgba16float` HDR target; `mirror.wgsl`
-multiply-high shard index once per brick; `fsr2` deletes dead `spd_tail`, hoists `lanczos2` `wx`
-(-50M `sin()`/frame) and `rcas` exposure, and adds the 5 exposure/FSR 2 `NaN` guards; `atrous`
-single `moments_pass_in` load + `var<workgroup>` tiling and `bloom_threshold` 20x20
-`var<workgroup>` tiling + sampled `bloom_down`/`up`/`add`; `Store` 4 GiB cap, `[0,0]` resize clamp
-and `GpuWorld` ID on `Frame`. **Pick up:** Wave 2, right after in-progress Plans 0116/0144/0145
-and amended Plan 0143, before Plan 0146 and later feature plans.
-
 ## Mirror sync, light-range allocator and frame CPU stutter (owner, 2026-12-17)
 
 Unit E of [the deep code audit](../reviews/2026-12-17-deep-audit.md) (sections 1.2.3 and 1.3, no
