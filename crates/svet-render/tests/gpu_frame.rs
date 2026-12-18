@@ -1050,6 +1050,188 @@ fn temporal_lossless_cuts_match_baseline_and_drop_store_reads() {
     }
 }
 
+/// Plan 0149 Phase 3: with haze/mist enabled under a partial overhang (`0 < open_cam < 1` and
+/// shaded pixels with `open_hit < 1`), `composite.wgsl`'s workgroup-precomputed `open_cam`
+/// matches the per-pixel 16-tap `open_cam` reference bit for bit, and when no entity carries a
+/// mark (`FLAG_ANY_MARKS == 0`) `mark_at` (and its 4-neighbour `hit_info_in` loads) is skipped.
+#[test]
+fn composite_precomputed_open_cam_and_flag_any_marks() {
+    use std::sync::Arc;
+    use svet_entity::{EntityId, EntitySet, Model, Part, Pose, Quat};
+    use svet_render::exposure::Exposure;
+    use svet_render::sky::{Body, Mist, Sky, body_direction};
+    use svet_render::{Mark, ModuleOverrides, SHADER_MODULES};
+
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    // Rock floor at z < 16 with a partial rock overhang at z in 24..28 covering x < 32 so half
+    // of the camera's 16-tap ring at (32, 32, 18) is under the canopy and hits beneath the
+    // overhang have open_hit < 1, exercising open_cam.
+    let mut table = MaterialTable::new();
+    table.push(Material::named("rock"));
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(|p: [i32; 3]| {
+            if p[2] < 16 || (p[0] < 32 && (24..28).contains(&p[2])) {
+                1
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    );
+    let gpu = mirror_of(&device, &queue, &world);
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 18.0),
+        yaw: std::f32::consts::PI,
+        pitch: -0.1,
+        vfov: 60f32.to_radians(),
+    };
+    let sun = body_direction(0.0, 0.0, 45f32.to_radians());
+    let sky = Sky {
+        altitude_zero_z: 16.0,
+        haze: 4.0,
+        mist: Mist {
+            density_per_km: 40.0,
+            falloff_m: 10.0,
+            base_m: 10.0,
+            g: 0.3,
+        },
+        ..Sky::new(Body::sun(sun), Body::moon(sun.map(|c| -c)))
+    };
+
+    let mut frame = Frame::new(&device, &queue, 64, 48);
+    frame.set_lighting(Lighting {
+        lamp: false,
+        exposure: Exposure::Manual(1e-3),
+        ..Lighting::default()
+    });
+    frame.set_sky(Some(sky));
+
+    // Place a small 1-part entity in front of the camera so `hit_info_in` carries entity hits.
+    let part = Part {
+        volume: Arc::new(Prefab::new([4, 4, 4], vec![1; 64], None)),
+        parent: None,
+        pivot: [512, 512, 512],
+        detail: 1,
+        coarse: 1,
+    };
+    let model = Arc::new(Model::new(vec![part]).expect("one part"));
+    let handle = frame
+        .entity_mirror_mut()
+        .upload_model(&model, world.materials())
+        .expect("upload model");
+    let mut set = EntitySet::new();
+    let mut pose = Pose::rest(&model);
+    pose.root = Fixed3([24 * FIXED_ONE, 32 * FIXED_ONE, 18 * FIXED_ONE]);
+    pose.root_q = Quat::IDENTITY;
+    let eid = set.insert(model, pose).expect("pose fits");
+    frame.set_entities(&set, &[(eid, handle)]);
+
+    let light = LightSettings::default();
+    let render_bytes = |f: &mut Frame| {
+        f.reset_history();
+        f.render(&gpu, &cam, &light);
+        svet_render::debug::read_rgba8(&device, &queue, f.target())
+    };
+
+    // Confirm haze + mist actually shifts pixels under the overhang.
+    let mut s = frame.settings();
+    s.aerial = false;
+    frame.apply_settings(&s);
+    let no_haze = render_bytes(&mut frame);
+
+    s.aerial = true;
+    frame.apply_settings(&s);
+    let fast = render_bytes(&mut frame);
+    assert_ne!(fast, no_haze, "haze/mist must affect pixels under overhang");
+
+    // Reload `composite.wgsl` with the pre-Phase-3 per-pixel 16-tap `open_cam` loop and assert
+    // bit-exact agreement.
+    let builtin = SHADER_MODULES
+        .iter()
+        .find(|(n, _)| *n == "composite.wgsl")
+        .expect("composite.wgsl is listed")
+        .1;
+    let fast_open = "return max(open_hit, open_cam_view[view_of(vec2<u32>(px))]);";
+    assert_eq!(builtin.matches(fast_open).count(), 1);
+    let per_pixel_open = r#"let eye = params.views[view_of(vec2<u32>(px))].origin;
+    var open = 0.0;
+    for (var i = 0u; i < 16u; i++) {
+        let a = f32(i % 8u) * (PI / 4.0) + f32(i / 8u) * (PI / 8.0);
+        let r = select(16.0, 32.0, i >= 8u);
+        open += select(0.0, 1.0, above_column(eye + vec3<f32>(cos(a), sin(a), 0.0) * r));
+    }
+    return max(open_hit, open / 16.0);"#;
+    let ref_src = builtin.replacen(fast_open, per_pixel_open, 1);
+    frame
+        .reload_shaders(&ModuleOverrides::from([(
+            "composite.wgsl".to_string(),
+            ref_src,
+        )]))
+        .expect("per-pixel open_cam reference compiles");
+    let reference = render_bytes(&mut frame);
+    assert_eq!(
+        fast, reference,
+        "workgroup open_cam must match per-pixel 16-tap reference bit for bit"
+    );
+
+    // Verify `FLAG_ANY_MARKS == 0` skips calling `mark_at` (and its neighbour `hit_info_in`
+    // loads): replace `mark_at`'s body with an unconditional magenta sentinel while keeping the
+    // call-site `FLAG_ANY_MARKS` guards intact.
+    let mark_head = "fn mark_at(px: vec2<i32>) -> vec4<f32> {\n    if ((params.flags & FLAG_ANY_MARKS) == 0u) {\n        return vec4<f32>(0.0);\n    }";
+    assert_eq!(builtin.matches(mark_head).count(), 1);
+    let sentinel_src = builtin.replacen(
+        mark_head,
+        "fn mark_at(px: vec2<i32>) -> vec4<f32> {\n    return vec4<f32>(1.0, 0.0, 1.0, 1.0);",
+        1,
+    );
+    frame
+        .reload_shaders(&ModuleOverrides::from([(
+            "composite.wgsl".to_string(),
+            sentinel_src,
+        )]))
+        .expect("mark_at sentinel override compiles");
+
+    // With marks off (`FLAG_ANY_MARKS == 0`), the sentinel is never called.
+    let unmarked = render_bytes(&mut frame);
+    assert_eq!(
+        unmarked, fast,
+        "FLAG_ANY_MARKS == 0 must skip mark_at and its neighbour loads"
+    );
+
+    // Setting a mark flips `FLAG_ANY_MARKS` on and invokes `mark_at` (sentinel turns frame
+    // magenta), confirming the gate is live.
+    frame.entity_mirror_mut().set_marks(&[(
+        eid,
+        Mark {
+            color: [0.0, 1.0, 0.0],
+            outline: true,
+            tint: 0.5,
+        },
+    )]);
+    let marked = render_bytes(&mut frame);
+    let magenta = marked
+        .chunks(4)
+        .filter(|p| *p == [255, 0, 255, 255])
+        .count();
+    assert_eq!(
+        magenta,
+        (64 * 48) as usize,
+        "FLAG_ANY_MARKS must enable mark_at when a mark is set"
+    );
+
+    // Clearing marks turns `FLAG_ANY_MARKS` back off and skips `mark_at` again.
+    frame.entity_mirror_mut().set_marks(&[]);
+    let cleared = render_bytes(&mut frame);
+    assert_eq!(
+        cleared, fast,
+        "clearing marks must clear FLAG_ANY_MARKS and skip mark_at again"
+    );
+    let _: EntityId = eid;
+}
+
 /// Readings run by hand: `cargo nextest run -p svet-render --run-ignored only -E
 /// 'test(=reading::<name>)'`; the soak and full tiers leave this module out by its name.
 mod reading {

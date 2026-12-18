@@ -15,10 +15,22 @@ fn floor_div(a: vec3<i32>, b: i32) -> vec3<i32> {
 
 // The shard and index of word `word` of the slot whose first unit is `unit`, over shards of
 // `units_per_shard` units (a slot's words run on through its units, which lie in one page, so
-// in one shard).
+// in one shard). Division-free via packed `(mult, shift)` in `params.store_size.w`
+// (`ShardLayout::shard_magic`, Plan 0149 Phase 3).
 fn shard_index(unit: u32, word: u32, units_per_shard: u32) -> vec2<u32> {
-    let shard = unit / units_per_shard;
+    let magic = u32(params.store_size.w);
+    let shard = ((unit >> 12u) * (magic & 0xFFFFu)) >> (magic >> 16u);
     return vec2<u32>(shard, (unit - shard * units_per_shard) * UNIT_WORDS + word);
+}
+
+// Read word `index` from pool shard `shard`, uncounted.
+fn shard_word(shard: u32, index: u32) -> u32 {
+    switch shard {
+        case 0u: { return brick_pool0[index]; }
+        case 1u: { return brick_pool1[index]; }
+        case 2u: { return brick_pool2[index]; }
+        default: { return brick_pool3[index]; }
+    }
 }
 
 // Bit planes of a planar class: 0, 1, 2 or 4 for classes 1 to 4.
@@ -68,12 +80,7 @@ struct Hit {
 // which lie in one page, so in one shard), uncounted.
 fn slot_word(unit: u32, word: u32) -> u32 {
     let a = shard_index(unit, word, params.units_per_shard);
-    switch a.x {
-        case 0u: { return brick_pool0[a.y]; }
-        case 1u: { return brick_pool1[a.y]; }
-        case 2u: { return brick_pool2[a.y]; }
-        default: { return brick_pool3[a.y]; }
-    }
+    return shard_word(a.x, a.y);
 }
 
 // The mip level a LOD-only chunk is walked at: forced, or by its squared chunk distance to the
@@ -268,16 +275,20 @@ fn gradient27_normal(h: Hit, fallback: vec3<f32>) -> vec3<f32> {
             let ly1 = u32(p1.y - bmin.y);
             let xmask = (1u << u32(p1.x - p0.x + 1)) - 1u;
             let xy_shift = u32(p0.x - lo.x) + 3u * u32(p0.y - lo.y);
+            var slot = vec2<u32>(0u);
+            if (state != BRICK_SOLID) {
+                slot = shard_index(state, 0u, params.units_per_shard);
+            }
             for (var z = p0.z; z <= p1.z; z++) {
                 let lz = u32(z - bmin.z);
                 var w0 = 0xFFFFFFFFu;
                 var w1 = 0xFFFFFFFFu;
                 if (state != BRICK_SOLID) {
                     if (ly0 < 4u) {
-                        w0 = slot_word(state, 2u * lz);
+                        w0 = shard_word(slot.x, slot.y + 2u * lz);
                     }
                     if (ly1 >= 4u) {
-                        w1 = slot_word(state, 2u * lz + 1u);
+                        w1 = shard_word(slot.x, slot.y + 2u * lz + 1u);
                     }
                 }
                 var w24: u32;

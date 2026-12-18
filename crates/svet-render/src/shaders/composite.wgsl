@@ -82,7 +82,7 @@ fn crack_color(found: bool, shaded: vec3<f32>, layer: vec4<f32>) -> vec3<f32> {
 @group(2) @binding(3) var irradiance_in: texture_2d<f32>;
 @group(2) @binding(4) var target_tex: texture_storage_2d<rgba8unorm, write>;
 // The shaded view stores linear radiance before exposure instead of `display` of it: FSR 2's
-// variant of this pass (frame/upscale.rs) sets this true and declares `target_tex` rgba32float.
+// variant of this pass (frame/upscale.rs) sets this true and declares `target_tex` rgba16float.
 const HDR_TARGET: bool = false;
 @group(2) @binding(5) var light_pos_in: texture_2d<f32>;
 @group(2) @binding(6) var light_info_in: texture_2d<u32>;
@@ -106,6 +106,10 @@ const MARK_SLOT_MASK: u32 = 511u;
 
 // The workgroup's meter partial sums: log2 luminance, pixel count, sky pixel count, 0.
 var<workgroup> meter_sum: array<vec4<f32>, 64>;
+// Per-view `open_cam` precomputed once per workgroup (Plan 0149 Phase 3): 16 taps per view
+// evaluated in parallel by lanes `0 .. 16 * params.view_count`, then reduced into `open_cam_view`.
+var<workgroup> open_cam_taps: array<f32, 32>;
+var<workgroup> open_cam_view: array<f32, MAX_VIEWS>;
 
 // The prelude's LIGHTING_INDIRECT, a `Params::lighting` bit: the probe gather ran and its
 // irradiance adds to the direct one.
@@ -150,6 +154,26 @@ fn composite(
     @builtin(workgroup_id) wid: vec3<u32>,
     @builtin(num_workgroups) groups: vec3<u32>,
 ) {
+    if (sky_on() && (sky.flags & SKY_AERIAL) != 0u) {
+        let vi = lane >> 4u;
+        let ti = lane & 15u;
+        if (vi < params.view_count) {
+            let eye = params.views[vi].origin;
+            let a = f32(ti % 8u) * (PI / 4.0) + f32(ti / 8u) * (PI / 8.0);
+            let r = select(16.0, 32.0, ti >= 8u);
+            open_cam_taps[lane] = select(0.0, 1.0, above_column(eye + vec3<f32>(cos(a), sin(a), 0.0) * r));
+        }
+        workgroupBarrier();
+        if (lane < params.view_count) {
+            var open = 0.0;
+            let base = lane * 16u;
+            for (var i = 0u; i < 16u; i++) {
+                open += open_cam_taps[base + i];
+            }
+            open_cam_view[lane] = open / 16.0;
+        }
+        workgroupBarrier();
+    }
     var m = vec4<f32>(0.0, 0.0, 0.0, -16.0);
     if (gid.x < params.size.x && gid.y < params.size.y) {
         m = composite_px(vec2<i32>(gid.xy));
@@ -192,6 +216,9 @@ fn mark_color(w: vec2<u32>) -> vec3<f32> {
 // from a neighbour's (an entity against the world or another entity) takes the outline's
 // colour of the marked side, its own side first; else a marked entity's pixel its tint.
 fn mark_at(px: vec2<i32>) -> vec4<f32> {
+    if ((params.flags & FLAG_ANY_MARKS) == 0u) {
+        return vec4<f32>(0.0);
+    }
     let w = mark_words_at(px);
     let own = w.x & MARK_OWNER;
     let size = vec2<i32>(params.size);
@@ -338,14 +365,7 @@ fn open_weight(px: vec2<i32>, rec: HitRecord) -> f32 {
     if (open_hit >= 1.0) {
         return 1.0;
     }
-    let eye = params.views[view_of(vec2<u32>(px))].origin;
-    var open = 0.0;
-    for (var i = 0u; i < 16u; i++) {
-        let a = f32(i % 8u) * (PI / 4.0) + f32(i / 8u) * (PI / 8.0);
-        let r = select(16.0, 32.0, i >= 8u);
-        open += select(0.0, 1.0, above_column(eye + vec3<f32>(cos(a), sin(a), 0.0) * r));
-    }
-    return max(open_hit, open / 16.0);
+    return max(open_hit, open_cam_view[view_of(vec2<u32>(px))]);
 }
 
 // The media section ([`media`]) at pixel `px` for its record `rec` under the aerial setting
@@ -417,8 +437,11 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         if (rec.translucent) {
             a = layer.xyz + t9e5_unpack(textureLoad(transmit_in, px, 0).x) * a;
         }
-        let mk = mark_at(px);
-        textureStore(target_tex, px, vec4<f32>(mix(a, mk.xyz, mk.w), 1.0));
+        if ((params.flags & FLAG_ANY_MARKS) != 0u) {
+            let mk = mark_at(px);
+            a = mix(a, mk.xyz, mk.w);
+        }
+        textureStore(target_tex, px, vec4<f32>(a, 1.0));
         return vec4<f32>(0.0);
     }
     let ex = exposure_now();
@@ -462,11 +485,20 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         c = layer.xyz * ex + t9e5_unpack(textureLoad(transmit_in, px, 0).x) * c;
     }
     let meter = meter_of(c / ex, !rec.found);
-    let mk = mark_at(px);
     if (HDR_TARGET) {
-        c = mix(c, undisplay(mk.xyz), mk.w);
+        if ((params.flags & FLAG_ANY_MARKS) != 0u) {
+            let mk = mark_at(px);
+            if (mk.w > 0.0) {
+                c = mix(c, undisplay(mk.xyz), mk.w);
+            }
+        }
+        c = clamp(c, vec3<f32>(0.0), vec3<f32>(65504.0));
     } else {
-        c = mix(display(c), mk.xyz, mk.w);
+        c = display(c);
+        if ((params.flags & FLAG_ANY_MARKS) != 0u) {
+            let mk = mark_at(px);
+            c = mix(c, mk.xyz, mk.w);
+        }
     }
     textureStore(target_tex, px, vec4<f32>(c, 1.0));
     return meter;

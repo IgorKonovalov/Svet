@@ -94,6 +94,9 @@ struct Walk {
     brick: vec3<i32>,
     in_brick: bool,
     brick_entry: u32,
+    // Resolved `(shard, base_word)` of the current Full brick's slot (Plan 0149 Phase 3).
+    brick_shard: u32,
+    brick_base: u32,
     // `mask` holds mask words `mask_word`, + 2, + 4 and + 6 (keyed by the pool word index,
     // the slot's first unit times 16 plus the word): the four words of one 4^3 block row of a
     // brick (its x-slab of four layers and one y-half); ABSENT holds nothing.
@@ -234,10 +237,9 @@ fn brick_styled(entry: u32, bit: u32) -> bool {
     if (cls == CLASS_WIDE) {
         return false;
     }
-    let unit = entry & UNIT_MASK;
     let n = 1u << class_planes(cls);
     for (var j = 0u; j < (n + 1u) / 2u; j++) {
-        let pair = pool_word(unit, HEADER_WORD + j);
+        let pair = brick_pool_word(walk.brick_shard, walk.brick_base + HEADER_WORD + j);
         let a = pair & 0xFFFFu;
         let b = pair >> 16u;
         if ((a != 0u && (material_style(a) & bit) != 0u)
@@ -289,20 +291,61 @@ fn reset_walk() {
     walk.saw_translucent = false;
 }
 
-// `slot_word` (mirror.wgsl), counted as a pool load.
-fn pool_word(unit: u32, word: u32) -> u32 {
+// Read word `index` of pool shard `shard`, counted as a pool load.
+fn brick_pool_word(shard: u32, index: u32) -> u32 {
     if (COUNT_STEPS) {
         loads += 0x10001u;
     }
-    return slot_word(unit, word);
+    return shard_word(shard, index);
 }
 
-// `slot_word` of a mask line or a translucent word, counted as a load only.
-fn mask_word_at(unit: u32, word: u32) -> u32 {
+// Read word `index` of pool shard `shard` (mask line or translucent word), counted as a load only.
+fn brick_mask_word(shard: u32, index: u32) -> u32 {
     if (COUNT_STEPS) {
         loads += 1u;
     }
-    return slot_word(unit, word);
+    return shard_word(shard, index);
+}
+
+// Read four mask-line words (`base`, `+2`, `+4`, `+6`) from `shard` with one shard switch.
+fn brick_mask4(shard: u32, base: u32) -> vec4<u32> {
+    if (COUNT_STEPS) {
+        loads += 4u;
+    }
+    switch shard {
+        case 0u: {
+            return vec4<u32>(
+                brick_pool0[base],
+                brick_pool0[base + 2u],
+                brick_pool0[base + 4u],
+                brick_pool0[base + 6u],
+            );
+        }
+        case 1u: {
+            return vec4<u32>(
+                brick_pool1[base],
+                brick_pool1[base + 2u],
+                brick_pool1[base + 4u],
+                brick_pool1[base + 6u],
+            );
+        }
+        case 2u: {
+            return vec4<u32>(
+                brick_pool2[base],
+                brick_pool2[base + 2u],
+                brick_pool2[base + 4u],
+                brick_pool2[base + 6u],
+            );
+        }
+        default: {
+            return vec4<u32>(
+                brick_pool3[base],
+                brick_pool3[base + 2u],
+                brick_pool3[base + 4u],
+                brick_pool3[base + 6u],
+            );
+        }
+    }
 }
 
 fn record_word(w: u32) -> u32 {
@@ -368,12 +411,7 @@ fn mask_skip(unit: u32, l: vec3<u32>, i: u32) -> i32 {
     let w4 = unit * UNIT_WORDS + w;
     if (w4 != walk.mask_word) {
         walk.mask_word = w4;
-        walk.mask = vec4<u32>(
-            mask_word_at(unit, w),
-            mask_word_at(unit, w + 2u),
-            mask_word_at(unit, w + 4u),
-            mask_word_at(unit, w + 6u),
-        );
+        walk.mask = brick_mask4(walk.brick_shard, walk.brick_base + w);
     }
     let mk = walk.mask;
     if (((mk.x | mk.y | mk.z | mk.w) & (0x0F0F0F0Fu << (4u * q.x))) == 0u) {
@@ -467,6 +505,11 @@ fn descend(v: vec3<i32>) -> Descent {
         walk.brick = b;
         walk.brick_entry =
             record_word(walk.base + ENTRY_WORD + walk.first + u32(b.x + e * (b.y + e * b.z)));
+        if ((walk.brick_entry & FULL_BIT) != 0u) {
+            let slot = shard_index(walk.brick_entry & UNIT_MASK, 0u, params.units_per_shard);
+            walk.brick_shard = slot.x;
+            walk.brick_base = slot.y;
+        }
         walk.saw_translucent = walk.saw_translucent || (walk.brick_entry & TRANSLUCENT_BIT) != 0u;
         walk.brick_styled = shadow_styles && walk.brick_entry != 0u
             && brick_styled(walk.brick_entry, STYLE_SHADOW_AS_BRICK);
@@ -485,19 +528,20 @@ fn descend(v: vec3<i32>) -> Descent {
 // air: a Wide brick's u16 id directly; a planar brick's palette entry, its index assembled
 // from one bit of each plane, read from the header.
 fn voxel_material(entry: u32, i: u32) -> u32 {
-    let unit = entry & UNIT_MASK;
     let cls = (entry >> CLASS_SHIFT) & 7u;
+    let shard = walk.brick_shard;
+    let base = walk.brick_base;
     if (cls == CLASS_WIDE) {
-        let word = pool_word(unit, PAYLOAD_WORD + i / 2u);
+        let word = brick_pool_word(shard, base + PAYLOAD_WORD + i / 2u);
         return (word >> ((i & 1u) * 16u)) & 0xFFFFu;
     }
     var index = 0u;
     let planes = class_planes(cls);
     for (var k = 0u; k < planes; k++) {
-        let w = pool_word(unit, PAYLOAD_WORD + UNIT_WORDS * k + i / 32u);
+        let w = brick_pool_word(shard, base + PAYLOAD_WORD + UNIT_WORDS * k + i / 32u);
         index |= ((w >> (i % 32u)) & 1u) << k;
     }
-    let pair = pool_word(unit, HEADER_WORD + index / 2u);
+    let pair = brick_pool_word(shard, base + HEADER_WORD + index / 2u);
     return (pair >> ((index & 1u) * 16u)) & 0xFFFFu;
 }
 
@@ -565,7 +609,7 @@ fn lookup_walk(v: vec3<i32>, coarse: bool) -> Cell {
         if (size != 0) {
             return Cell(size * cell, 0u, ABSENT, 0u, 0, true);
         }
-    } else if (((pool_word(unit, dsc.i / 32u) >> (dsc.i % 32u)) & 1u) == 0u) {
+    } else if (((brick_pool_word(walk.brick_shard, walk.brick_base + dsc.i / 32u) >> (dsc.i % 32u)) & 1u) == 0u) {
         // Without the mask tests the voxel's opaque bit is read alone: clear is air or a
         // translucent voxel, both air to this walk.
         return Cell(cell, 0u, ABSENT, 0u, 0, true);
@@ -597,11 +641,13 @@ fn tlookup(v: vec3<i32>) -> TCell {
     if ((entry & FULL_BIT) == 0u) {
         return TCell(0, entry & MATERIAL_MASK, cell);
     }
-    let unit = entry & UNIT_MASK;
     if (skips) {
         let l = dsc.l;
         let block = l.x / 2u + 4u * (l.y / 2u) + 16u * (l.z / 2u);
-        let tw = mask_word_at(unit, HEADER_WORD + HEADER_TRANSLUCENT_WORD + block / 32u);
+        let tw = brick_mask_word(
+            walk.brick_shard,
+            walk.brick_base + HEADER_WORD + HEADER_TRANSLUCENT_WORD + block / 32u,
+        );
         if ((tw & (1u << (block % 32u))) == 0u) {
             return TCell(2 * cell, 0u, cell);
         }
@@ -616,7 +662,10 @@ fn tlookup(v: vec3<i32>) -> TCell {
         return TCell(0, m, cell);
     }
     // A planar brick's translucent unit follows its planes: a clear bit is air or opaque.
-    let t = pool_word(unit, PAYLOAD_WORD + UNIT_WORDS * payload_units(entry) + i / 32u);
+    let t = brick_pool_word(
+        walk.brick_shard,
+        walk.brick_base + PAYLOAD_WORD + UNIT_WORDS * payload_units(entry) + i / 32u,
+    );
     if (((t >> (i % 32u)) & 1u) == 0u) {
         return TCell(cell, 0u, cell);
     }

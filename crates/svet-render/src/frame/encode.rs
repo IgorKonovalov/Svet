@@ -262,6 +262,7 @@ impl Frame {
                 | self.state.look.flags()
                 | self.state.color.flags(),
             units_per_shard: world.shard_layout().units_per_shard,
+            store_size: [0, 0, 0, world.shard_layout().shard_magic() as i32],
             forced_level: self.state.lod.forced_level.unwrap_or(0),
             lod1_r2: (2 * self.state.lod.r_full).pow(2),
             lod2_r2: (4 * self.state.lod.r_full).pow(2),
@@ -375,6 +376,7 @@ impl Frame {
         let mut p = *params;
         p.far_seam = self.far.seam_words(world);
         (p.store_origin, p.store_size) = self.baked.pool_head.params_words();
+        p.store_size[3] = world.shard_layout().shard_magic() as i32;
         p.far_key = match self.sky.sky.as_ref().and_then(crate::sky::Sky::key_light) {
             Some((_, b)) => [b.direction[0], b.direction[1], b.direction[2], 1.0],
             None => [0.0; 4],
@@ -649,6 +651,9 @@ impl Frame {
         let counting = self.state.look.view == ViewMode::Steps;
         if self.far.on && self.far.levels_view {
             p.flags |= FLAG_FAR_LEVELS;
+        }
+        if self.entities.any_marks() {
+            p.flags |= FLAG_ANY_MARKS;
         }
         let hit_pipeline = self.hit_pipeline(counting, walk);
         let hit = Dispatches::one(frame_pass(world, hit_pipeline, &binds.hit_bind, 1, full));

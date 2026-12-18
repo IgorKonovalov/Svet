@@ -124,7 +124,8 @@ pub(crate) struct Params {
     /// Light store header mirrored from `baked.pool`: `xyz = StoreHead.origin`, `w = shift` (`2`
     /// or `3`, Plan 0149 Phase 2). Set by [`Frame::encode`].
     pub(crate) store_origin: [i32; 4],
-    /// Light store window size in chunks in `xyz` (`w` reserved for Phase 3 shard magic). Set by
+    /// Light store window size in chunks in `xyz`, and packed [`ShardLayout::shard_magic`] in
+    /// `w` for division-free brick shard addressing (Plan 0149 Phases 2–3). Set by
     /// [`Frame::encode`].
     pub(crate) store_size: [i32; 4],
     /// The headlamp as a list light ([`Light::headlamp`]): [`Frame::encode`] puts it in the
@@ -362,6 +363,11 @@ pub(crate) const FLAG_COLOR_DRIFT_OCTAVE: u32 = 1 << 15;
 /// `Params::flags` bit, set by the frame and not by a look: the far field's `levels` view
 /// ([`crate::debug::set_far_levels_view`]): the composite tints each hit by its level.
 pub(crate) const FLAG_FAR_LEVELS: u32 = 1 << 20;
+
+/// `Params::flags` bit, set by the frame when at least one live entity slot carries an outline or
+/// non-zero tint (`EntityMirror::any_marks`, Plan 0149 Phase 3): clear, `composite.wgsl` skips
+/// `mark_at` neighbour loads and mark mixing.
+pub(crate) const FLAG_ANY_MARKS: u32 = 1 << 21;
 
 /// How the marcher finds the normal at a hit.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

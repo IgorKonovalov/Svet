@@ -6,8 +6,8 @@ use super::*;
 pub(super) struct Resources {
     pub(super) render: [u32; 2],
     pub(super) display: [u32; 2],
-    /// The composite's linear colour at the render size (rgba32float: the tone pass of the
-    /// composite's own arithmetic reproduces its rgba8 bytes only from f32 radiance).
+    /// The composite's linear colour at the render size (rgba16float, clamped to f16 finite
+    /// range in composite.wgsl, Plan 0149 Phase 3).
     pub(super) color: wgpu::Texture,
     /// Our input pass's depth (r32float), motion vectors (rg32float) and masks (rgba8unorm:
     /// reactive, transparency and composition, the edit flag).
@@ -97,7 +97,7 @@ impl Resources {
         display: [u32; 2],
         debug: bool,
     ) -> Self {
-        use wgpu::TextureFormat::{R32Float, Rg32Float, Rgba8Unorm, Rgba16Float, Rgba32Float};
+        use wgpu::TextureFormat::{R32Float, Rg32Float, Rgba8Unorm, Rgba16Float};
         let pair = |label, format, size| [0, 1].map(|_| texture(device, label, format, size));
         let buffer = |label, size| {
             device.create_buffer(&wgpu::BufferDescriptor {
@@ -111,7 +111,7 @@ impl Resources {
         Self {
             render,
             display,
-            color: texture(device, "fsr2 colour", Rgba32Float, render),
+            color: texture(device, "fsr2 colour", Rgba16Float, render),
             depth: texture(device, "fsr2 depth", R32Float, render),
             motion: texture(device, "fsr2 motion", Rg32Float, render),
             reactive: texture(device, "fsr2 reactive", Rgba8Unorm, render),
