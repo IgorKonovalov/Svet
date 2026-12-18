@@ -12,8 +12,8 @@
 //! cross radius, 2 the logs kept off both. A variant `v` of a species is grown from
 //! `mix64(seed ^ salt ^ v)`, its tips in [`leaf_row`] of `v` and the row's index.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
 
 use svet_world::grow::{
     Capsule, Cone, Crowns, Disc, Ellipsoid, Envelope, GrowSettings, Pipe, Skeleton, TipBlobs,
@@ -328,18 +328,21 @@ pub fn build(seed: u64, threads: usize) -> (Vec<Item>, Vec<Item>, Vec<Item>) {
 }
 
 /// [`build`], and with `classes` the tall and giant rows' variants ([`species`]) too. The
-/// giants are queued first, so the longest jobs start first; each row's clusters are grown
-/// once, by the first job that needs them.
+/// distinct species crown clusters are pre-built in parallel before the variant jobs start so
+/// no worker stalls waiting for another row's clusters; the giants are queued first so the
+/// longest jobs start first.
 pub fn build_classes(seed: u64, threads: usize, classes: bool) -> Built {
     let mut jobs = Vec::new();
-    if classes {
+    let crowns = if classes {
         for class in [Class::Giant, Class::Tall] {
             for (i, row) in species::rows_of(class) {
                 jobs.extend((0..row.variants).map(|v| Job::Class(i, v)));
             }
         }
-    }
-    let crowns: [OnceLock<Crowns>; species::ROWS.len()] = Default::default();
+        build_crowns(seed, threads)
+    } else {
+        Vec::new()
+    };
     for (i, sp) in TREES.iter().enumerate() {
         jobs.extend((0..sp.variants).map(|v| Job::Tree(i, v)));
     }
@@ -384,15 +387,46 @@ pub fn build_classes(seed: u64, threads: usize, classes: bool) -> Built {
     out
 }
 
-fn grow_job(seed: u64, job: Job, crowns: &[OnceLock<Crowns>]) -> Item {
+/// Builds every row's crown cluster table in parallel on up to `threads` threads.
+fn build_crowns(seed: u64, threads: usize) -> Vec<Crowns> {
+    let count = species::ROWS.len();
+    let next = AtomicUsize::new(0);
+    let mut built: Vec<Option<Crowns>> = vec![None; count];
+    std::thread::scope(|s| {
+        let workers: Vec<_> = (0..threads.clamp(1, count))
+            .map(|k| {
+                let next = &next;
+                svet_render::threads::spawn_scoped_named(s, format!("grow crowns {k}"), move || {
+                    let mut out = Vec::new();
+                    loop {
+                        let r = next.fetch_add(1, Ordering::Relaxed);
+                        if r >= count {
+                            break;
+                        }
+                        out.push((r, species::clusters(seed, r)));
+                    }
+                    out
+                })
+            })
+            .collect();
+        for w in workers {
+            for (r, c) in w.join().expect("a grow crown worker panicked") {
+                built[r] = Some(c);
+            }
+        }
+    });
+    built
+        .into_iter()
+        .map(|c| c.expect("every species crown built"))
+        .collect()
+}
+
+fn grow_job(seed: u64, job: Job, crowns: &[Crowns]) -> Item {
     match job {
         Job::Tree(r, v) => grow_species(seed, &TREES[r], r, v),
         Job::Shrub(v) => grow_species(seed, &SHRUB, 3, v),
         Job::Log(v) => grow_log(seed, v),
-        Job::Class(r, v) => {
-            let c = crowns[r].get_or_init(|| species::clusters(seed, r));
-            species::grow(seed, r, v, c)
-        }
+        Job::Class(r, v) => species::grow(seed, r, v, &crowns[r]),
     }
 }
 

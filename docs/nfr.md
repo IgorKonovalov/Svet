@@ -218,7 +218,12 @@ No open miss.
   generation at `H = 8`, for a source with a direct `halo`: **a guess, not read under its
   condition**. The one source with a direct `halo`, `RuinsSource` (Plan 0114), reads only at its
   rules' margin of 23: 4.4x a chunk after Plan 0121, and 13.1x to 18.8x to idle at the default
-  residency (Plan 0114, 2026-12-08, loaded). Through the default halo (27 generations) the hills read 11.78 against 174.43 ms a
+  residency (Plan 0114, 2026-12-08, loaded). Plan 0150 (`d20568ba`, Ryzen 9 5900HS, release,
+  exclusive lock, CPU-capped `3301 / 4683 MHz`, loaded: indicative) cut `decor_cost time --scene
+  canyon` plain from 1.35 to 0.005 ms (270x via `canyon.band` early-out) and overgrown from
+  5.92-5.95 to 1.737 ms (3.4x), and `decor_cost residency --scene canyon --workers 4` (57 777
+  chunks) from 9.0-10.9 to **5.7 s** bare (10 136 chunks/s) and 142.4-168.9 to **67.5 s**
+  overgrown (856 chunks/s, 2.11x-2.50x faster; uncapped quiet re-read owed). Through the default halo (27 generations) the hills read 11.78 against 174.43 ms a
   chunk and residency to idle 85.5 against 2240 s (f3bd8fe3, loaded; Plan 0113 Phase 5).
   The vines, anchors sought from their sites: **a loaded miss**, 4.4x the plain chunk at the
   tunnel's mouth and 6.5x on the surface, the hills' halo the most of it (Plan 0115 Phase 4b,
@@ -282,9 +287,15 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   Plan 0139's tip leaves the jump away unfilled after 300 s on both adapters, and the jump
   back unfilled on the RTX: **met**
   (73322c4c, loaded; [the readings file](nfr/07-startup-and-build.md#the-far-field-after-jumps-plan-0141)).
-- **The grown items' build** (Plan 0122): every `--woods sizes` variant in 3.38 s on 4 threads,
-  over the 3 s first-frame line on its own: **a loaded miss** under `sizes` and `biomes`; the
-  default `first` builds in 72 ms ([the readings file](nfr/07-startup-and-build.md#the-grown-items-build-at-load-plan-0122)).
+- **The grown items' build and `--castle` startup** (Plan 0122, Plan 0150): Plan 0150
+  (`d20568ba`, Ryzen 9 5900HS, release, exclusive lock, CPU-capped `3301 / 4683 MHz`: indicative)
+  cut `--woods sizes` (`planted::reading::sizes_load`, median of 3) from 3.38 s to **611.5 ms on
+  4 threads** (5.53x faster, now **met** well under the 3 s first-frame line) and from 12.81 s to
+  **2 429.4 ms on 1 thread** (5.27x faster); the default `first` builds in 72 ms. Default
+  `--castle` startup (Hall fortress, 66 models / 47.98 M voxels, `--castle-out` unset) skips the
+  unused `.vox` encode/parse round-trip (264 ms and 192 MB eliminated), totaling **1 535 ms** vs
+  1 758 ms with `--castle-out` (uncapped quiet re-read owed;
+  [the readings file](nfr/07-startup-and-build.md#the-grown-items-build-at-load-plan-0122)).
 - **The loading screen** (ADR-0059): loading wall time with the screen on within 3 % of off:
   **missed on the streamed worlds**, +8 to +10 % RTX and +6.5 to +8.3 % RENOIR, the showcase met
   (559b48a4); the loading pass under 0.3 ms of GPU at 1920 x 1080: **met** 0.079 ms RTX
@@ -403,11 +414,14 @@ release) under the quiet-box protocol unless marked loaded. A plan's *relative* 
 read by the paired protocol of ADR-0020 (both builds aligned, alternated in one lock hold).
 
 - **Mixer callback, 32 HRTF voices, one 256-frame block:** static at most 0.6 ms, turning at
-  most 1.0 ms (the proposals since Plan 0020): **missed** 0.690 and 1.144 ms (c85bac5, loaded;
-  aligned 0.657 and 1.110), accepted by the owner 2026-10-21 as recorded misses; Plan 0148
-  Phase 3 (`CROSSFADE_256` LUT) read 0.702 and 1.119 ms (loaded, CPU-capped at 3.30/4.68 GHz;
-  turning-minus-static delta 0.417 ms vs 0.454 ms at c85bac5); an uncapped quiet re-read is
-  owed, then a mixer optimisation if it stays over. `cargo bench -p svet-audio --bench mixer`.
+  most 1.0 ms (the proposals since Plan 0020): **met even while CPU-capped** (Plan 0150 Phase 4,
+  `d20568ba`, 8-frame dual-ear SIMD `convolve_stereo` and two-slice echo rings, paired against
+  pre-Phase-4 `3ceb7225` in one exclusive lock hold, Ryzen 9 5900HS, release, CPU-capped at
+  `3301 / 4683 MHz`, loaded: indicative): static **0.376 ms** (`375.99 us` vs `714.60 us`, -47.7%
+  / 1.90x), turning **0.634 ms** (`633.88 us` vs `1 137.8 us`, -44.5% / 1.79x; with direct delay
+  `0.623` / `0.886 ms`); previously missed at `0.690` / `1.144 ms` (`c85bac5`) and `0.702` /
+  `1.119 ms` (Plan 0148). An uncapped quiet-box re-read is owed once the 3.30 GHz CPU cap is
+  lifted. `cargo bench -p svet-audio --bench mixer`.
   Silent voices cost no more than fresh ones since Plan 0052 (1.17 ms at 64 voices, 14f3841).
 - **`Acoustics::update`, 32 sources with a 16-ray fan slice:** at most 1.1 ms: **met** 0.737 ms
   (c85bac5, loaded). `cargo bench -p flythrough --bench acoustics`.
@@ -424,8 +438,9 @@ read by the paired protocol of ADR-0020 (both builds aligned, alternated in one 
 
 Open misses:
 
-- The mixer's static and turning blocks: over the proposals, accepted; the quiet re-read and the
-  optimisation above.
+- None under the current readings (Plan 0150 brought both static and turning 32-voice HRTF blocks
+  under the 0.6 / 1.0 ms proposals even while CPU-capped at 3.30 GHz; an uncapped quiet-box
+  re-read is owed once the cap is lifted).
 
 Every reading, the paired protocol and the room estimates are in
 [`docs/nfr/09-audio.md`](nfr/09-audio.md).

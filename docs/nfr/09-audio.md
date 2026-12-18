@@ -96,3 +96,21 @@ protocol above. Other benches keep default-flag paired readings unless their pla
   0.8147), turning 1.2276 ms (1.2260 to 1.2292). Turning-minus-static delta dropped from
   0.4544 ms at c85bac5 to 0.4172 ms even while capped at 3.30 GHz; an uncapped quiet-box
   re-read against the 0.6 / 1.0 ms proposals remains owed.
+- **Plan 0150 Phase 4 (8-frame dual-ear SIMD `convolve_stereo` and two-slice echo rings,
+  2026-12-18, `d20568ba`):** `cargo bench -p svet-audio --bench mixer` (`"32 HRTF voices"`),
+  default build, paired pre-Phase-4 binary (`3ceb7225`) vs Phase 4 tip in one exclusive perf-lock
+  hold, Ryzen 9 5900HS, **loaded and CPU-capped** (1-minute load 13.03 at lock start,
+  `CAPPED max 3301/4683 MHz`, not the ADR-0020 aligned-loops build):
+  - Static (32 voices, 16 taps, 16 buses, tail): **0.3760 ms** (`375.99 us`, `[371.52, 382.22]`)
+    vs `714.60 us` (`[711.28, 720.00]`, **-47.7% / 1.90x faster**; under 0.6 ms proposal even at
+    3.30 GHz cap; tail clearing `0.7098 -> 0.3680 ms`, other `0.7087 -> 0.3679 ms`).
+  - Static + direct delay: **0.6228 ms** (`622.82 us`, `[621.81, 624.15]`) vs `828.14 us`
+    (`-25.3% / 1.33x faster`).
+  - Turning (90 deg/block, every voice crossfading 2 HRIR pairs): **0.6339 ms** (`633.88 us`,
+    `[626.08, 642.79]`) vs `1 137.8 us` (`[1 136.1, 1 139.6]`, **-44.5% / 1.79x faster**; under
+    1.0 ms proposal even at 3.30 GHz cap; turning-minus-static delta `423.2 -> 257.9 us`, 1.64x
+    cut).
+  - Turning + direct delay: **0.8863 ms** (`886.26 us`, `[879.08, 895.86]`) vs `1 251.1 us`
+    (`-28.0% / 1.41x faster`; under 1.0 ms proposal).
+  - An uncapped quiet-box re-read is owed once the 3.30 GHz CPU cap is lifted. Full figures:
+    [Plan 0150's readings log](../plans/logs/0150.md).

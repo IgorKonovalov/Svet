@@ -603,10 +603,21 @@ takes them is in `docs/backlog.md` ("Soak tests red on main").
 Every grown variant of `--woods sizes` (shrubs to giants) builds in **3 382.6 ms on 4 threads**
 and 12 811.2 ms on one (Plan 0122 Phase 4, 73677f10, Ryzen 9 5900HS, loaded); the whole
 `--woods biomes` source with its two spawn searches in 4 549.4 to 4 626.0 ms on 4 threads
-(Phase 8, loaded). That is over §7's 3 s first-frame line on its own, before any chunk: **a
-loaded miss** under `sizes` and `biomes`; `--woods first`, the default, builds Plan 0116's set
-in 72 ms on 4 threads. The plan's levers (fewer giant variants, a consumer cache of grown
-items) are not taken. Every figure: [Plan 0122's readings log](../plans/logs/0122.md).
+(Phase 8, loaded). That was over §7's 3 s first-frame line on its own, before any chunk;
+`--woods first`, the default, builds Plan 0116's set in 72 ms on 4 threads. Every figure:
+[Plan 0122's readings log](../plans/logs/0122.md).
+
+**Plan 0150 (`d20568ba`, 2026-12-18, Ryzen 9 5900HS, release, exclusive perf lock, loaded and
+CPU-capped at `3301 / 4683 MHz`: indicative; uncapped quiet re-read owed):** parallel species
+crown pre-builds (`build_crowns`) plus non-cubic `levels_tiled` stopping at depth `n` cut
+`planted::reading::sizes_load` (median of 3) to **611.5 ms on 4 threads** (min 610.2, max 620.8;
+**5.53x faster**, well under the 3 s line) and **2 429.4 ms on 1 thread** (min 2 424.0, max
+2 491.1; **5.27x faster**). In the same batch, `--castle` startup (Hall fortress, 66 models /
+47,980,971 voxels, median of 3) with `--castle-out` unset ran generate **388 ms** (379–392),
+encode/parse **0 ms** (skipped), map **1 138 ms** (1 126–1 158), place **9 ms** (6–18) =
+**1 535 ms** total, vs **1 758 ms** with `--castle-out` (generate 397, encode 128 for 191.9 MB
+`.vox`, parse 136, map 1 092, place 5 — eliminating 264 ms and 192 MB on default `--castle`
+startup). Full figures: [Plan 0150's readings log](../plans/logs/0150.md).
 
 ## The far field's start and fill (Plan 0139)
 

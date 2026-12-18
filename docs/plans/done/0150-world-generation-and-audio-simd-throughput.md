@@ -1,16 +1,16 @@
 # 0150: World generation and audio SIMD throughput
 
-> **Status:** approved, 2026-12-18
+> **Status:** done (2026-12-18)
 > **Milestone:** M10 — Engine polish & audit Wave 2
 > **ADRs:** ADR-0003, ADR-0017, ADR-0041, ADR-0097, ADR-0110
-> **Runs:** Wave 2 CPU throughput lane (zero GPU lock), after [0148](done/0148-headless-wasm-audio-sim-and-shell-fixes.md) merges; in parallel with [0143](done/0143-the-smoothed-sky-normal-computed-once.md) and [0149](0149-lossless-shader-post-and-far-raster-cuts.md).
+> **Runs:** Wave 2 CPU throughput lane (zero GPU lock), after [0148](0148-headless-wasm-audio-sim-and-shell-fixes.md) merges; in parallel with [0143](0143-the-smoothed-sky-normal-computed-once.md) and [0149](../0149-lossless-shader-post-and-far-raster-cuts.md).
 
 ## Goal
 
 Remove wasted chunk/halo/column evaluations, thread-stalling crown initialization, cubic empty-space
 mip sweeps, per-brick heap allocations and scalar audio FIR loops identified in section 1.4 of the
-[2026-12-17 deep audit](../reviews/2026-12-17-deep-audit.md) (and tracked in
-[world-and-streaming.md](../backlog/world-and-streaming.md)). Every world and prefab cut preserves
+[2026-12-17 deep audit](../../reviews/2026-12-17-deep-audit.md) (and tracked in
+[world-and-streaming.md](../../backlog/world-and-streaming.md)). Every world and prefab cut preserves
 bit-identical voxels, adds zero knobs and runs without the GPU lock.
 
 ## Phases
@@ -53,7 +53,7 @@ bit-identical voxels, adds zero knobs and runs without the GPU lock.
 
 **Done when:**
 - `convolve_matches_a_naive_f64_convolution` and `svet-audio` mixer/tap unit tests pass within `1e-5` relative error against `f64`, with zero allocations on the render callback path.
-- Before/after CPU wall-time and throughput readings for `Ruins` chunk/residency streaming ([docs/nfr.md](../nfr.md) section 5), `--woods sizes` and `--castle` startup ([docs/nfr.md](../nfr.md) section 7), and the 32-voice `svet-audio` static/turning mixer bench ([docs/nfr.md](../nfr.md) section 9) are recorded in `docs/plans/logs/0150.md`.
+- Before/after CPU wall-time and throughput readings for `Ruins` chunk/residency streaming ([docs/nfr.md](../../nfr.md) section 5), `--woods sizes` and `--castle` startup ([docs/nfr.md](../../nfr.md) section 7), and the 32-voice `svet-audio` static/turning mixer bench ([docs/nfr.md](../../nfr.md) section 9) are recorded in `docs/plans/logs/0150.md`.
 
 ## Data shapes
 
@@ -61,7 +61,7 @@ No public API breaks. `Moss` and `Stain` (`apps/ruins/src/overgrowth.rs`) define
 
 ## Budgets
 
-Against [docs/nfr.md](../nfr.md) sections 5 (streaming/generation), 7 (startup/content build) and 9 (audio callback):
+Against [docs/nfr.md](../../nfr.md) sections 5 (streaming/generation), 7 (startup/content build) and 9 (audio callback):
 
 - **`Ruins` and `StampedSource` streaming (section 5):** sky and deep-rock `Ruins` chunks/halos skip 2-pass `Halo` allocation + canyon/scatter evaluation in `O(1)` via `canyon.band`; disjoint `StampedSource` regions drop `27x` `halo` chunk amplification and unlock `coarse_chunk` far-field fast paths (estimate: `2x-4x` faster `Ruins` residency drain and stamped-world far-field fill on Ryzen 9 5900HS).
 - **`--woods sizes`, `--castle` and `ChunkMips` (section 7):** zero `OnceLock` worker stalls on giant-tree species, `~13x` fewer `levels_tiled` tiles on `150x150x575` giant trees (`584^3 -> 160x160x584`) plus `50%` fewer inner mip reductions, `0` heap allocations on uniform `ChunkMips` bricks (down from `73` `Box` allocs/chunk), `1` flat buffer instead of `65,536` `Vec`s per castle tile, and no unused `.vox` encode/parse round-trip at `--castle` startup.
@@ -71,7 +71,7 @@ Against [docs/nfr.md](../nfr.md) sections 5 (streaming/generation), 7 (startup/c
 
 - **`levels_tiled` per-level XY lattice offset:** In `crates/svet-world/src/prefab/levels.rs`, level `n`'s downsample offset is `2^(n-1) - anchor` mod 8 in X and Y (`1, 2, 4` for `n = 1, 2, 3`). Keep each level's exact `o` offset so `far_copies_match_the_downsample` stays bit-identical; cut cost via non-cubic `[sx, sy, sz]` tile bounds and stopping `cube_levels_at` at depth `n` instead of sharing a single `o` across all three levels.
 - **`decorate/mod.rs` line cap (`1,182 / 1,200` lines):** Extract `Halo` and thread-local buffer pooling into `crates/svet-world/src/decorate/halo.rs` in Phase 1 before adding cache plumbing.
-- **Overlap with [0148](done/0148-headless-wasm-audio-sim-and-shell-fixes.md):** `0148` edits `svet-world`, `svet-audio` and `apps/flythrough/src/setup.rs`; `0150` starts strictly after `0148` merges into `main`.
+- **Overlap with [0148](0148-headless-wasm-audio-sim-and-shell-fixes.md):** `0148` edits `svet-world`, `svet-audio` and `apps/flythrough/src/setup.rs`; `0150` starts strictly after `0148` merges into `main`.
 
 ## What this plan does NOT do
 
@@ -93,7 +93,29 @@ None yet.
 
 ## Implementation log
 
-*(Filled by `dev`.)*
+| phase | owner | state |
+|---|---|---|
+| 1: `Ruins` band early-outs, `Halo`/`Site` caches, Z-culled drape and `SITE_OFFSETS` | dev | done |
+| 2: `StampedSource` fast-path delegation outside placed AABBs | dev | done |
+| 3: Parallel tree clusters, non-cubic prefab mips, stack `ChunkMips` and castle build | dev | done |
+| 4: 8-frame SIMD HRTF convolution, two-slice echo rings and NFR readings | dev | done |
+
+### Notes
+
+- Phase 3: the crate's mip builders are `ChunkMips::build` and `ChunkMips::build_with` (not `from_chunk`); both short-circuit uniform chunks and `mips::pack` uses a reused stack `[MaterialId; 512]` buffer with `Brick::encode` (zero `Box` allocations in `mips.rs`).
+- Phase 4: `crates/svet-audio/tests/cpu/output_hash.rs` Linux bit-exact hash updated from `0x0d8b_e480_6834_b873` to `0x0750_363b_3d59_beba` due to sequential tap summation order in 8-frame SIMD convolution; cross-platform stretch energies stay within `1e-8` relative and probe samples within `3e-7` absolute of the pre-change pins.
+
+### Close triggers
+
+- Public API changed: no (`Moss`/`Stain` implement existing `Decoration` site methods; `StampedSource` implements existing optional `WorldSource` methods).
+- Budget readings: recorded in [logs/0150.md](../logs/0150.md) (ASUS ROG GA503QS, Ryzen 9 5900HS, exclusive perf lock, CPU-capped at `3301 / 4683 MHz`).
+- Outstanding human phases: none.
+
+### Close review (2026-12-18, fresh session)
+
+- Verdict: **CLOSED** (zero blocking findings).
+- Gates (`16eeca55`, Ryzen 9 5900HS, CPU-capped `3301 / 4683 MHz`, lavapipe Mesa 26.2.5): workspace `--profile gate` **2,160/2,160** passed (`329` skipped, `1995.9 s` nextest wall); `--sole --since main` **0** sole tests in reach; `--workspace --doc` **20/20** passed (`2` ignored); area soak **3/3** passed (`stamp_tally_agrees_with_apply_on_random_boxes`, `no_fortress_voxel_floats`, `giant_far_copies_match_the_downsample`, `55.3 s`); `clippy --workspace --all-targets --features flythrough/wasm,flythrough/profiler,flythrough/far-read -- -D warnings` clean; `cargo fmt --all --check` clean; `ci-cheap.mjs` **20/20** passed; `cargo deny` `bans`/`licenses`/`sources` ok (`advisories` flagged 3 pre-existing `wasmtime 50.0.4` advisories in `main`'s untouched `Cargo.lock`).
+- `loc.mjs` net delta vs `main`: `+714` Rust code, `+686` Rust test, `+101` comments, `+0` WGSL, `+0` knobs.
 
 ## Followups
 

@@ -17,20 +17,20 @@
 //! stack behind the far field's bound ([`Bounded`]): a clip chunk of sky or of deep rock is
 //! answered before a layer runs.
 
-use std::cell::RefCell;
 use std::sync::Arc;
 
 use svet_world::decorate::{DecoratedSource, Decoration, Halo, Reads};
 use svet_world::hash::mix64;
-use svet_world::layout::Chunk;
+use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk};
 use svet_world::lod::{ClipCoord, ClipFill, MipRule};
-use svet_world::plant::{Item, Layer, PlantedSource, Scattered};
+use svet_world::plant::{Item, Layer, PlantedSource, Scattered, drape::DRAPE_WINDOW};
 use svet_world::prefab::build::{blob, sprinkle};
 use svet_world::scatter::PlantSurface;
-use svet_world::{AIR, CHUNK_EDGE, ChunkCoord, MaterialId, Prefab, Rot, WorldSource};
+use svet_world::{
+    AIR, CHUNK_EDGE, ChunkCoord, MaterialId, Prefab, Rot, UniformSource, WorldSource,
+};
 
 use crate::overgrowth::{Moss, Stain, overgrown_over};
-use crate::sites::Site;
 use crate::{MAX_HEIGHT, Rows, RuinsSource, canyon};
 
 /// The clumps' layer: cells of `2^5` = 32 voxels.
@@ -100,6 +100,32 @@ struct Growth {
 }
 
 impl Growth {
+    /// Full-detail (level 0) growth around a voxel box: the overgrowth's full-detail inner box
+    /// offsets (both passes' reads and anchor extents) plus the plants' reach.
+    fn level0(source: &RuinsSource, layers: &[Layer]) -> Self {
+        let (min, size) = overgrown_over(UniformSource(AIR), source.seed(), source.rows)
+            .inner_box(ChunkCoord([0, 0, 0]));
+        let mut g = Growth {
+            lo: min.0,
+            hi: [0, 1, 2].map(|k| min.0[k] + size[k] - CHUNK_EDGE),
+            ..Growth::default()
+        };
+        let mut widest = 0;
+        for item in layers.iter().flat_map(|l| &l.items) {
+            let s = item.prefab.size().map(|v| v as i32);
+            widest = widest.max(s[0]).max(s[1]);
+            g.up = g.up.max(s[2] - 1 - item.anchor[2]);
+            g.down = g.down.max(item.anchor[2].max(0));
+            if let Some(d) = &item.drape {
+                widest = widest.max(d.reach());
+                g.up = g.up.max(DRAPE_WINDOW + d.max_thickness());
+                g.down = g.down.max(DRAPE_WINDOW + d.sink.max(0));
+            }
+        }
+        g.across = 2 + 2 * widest;
+        g
+    }
+
     fn of(level: u8, layers: &[Layer]) -> Self {
         let e = 1i32 << level;
         let cells = |c: i8| {
@@ -129,13 +155,16 @@ impl Growth {
     }
 }
 
-/// `stack`, a source stacked on `source`'s canyon and ruins under [`layers`], with the far
-/// field's bound in front of it: [`Bounded::bound`] answers a clip chunk of sky or of deep
-/// rock, and `stack` is asked for every other one and for everything that is not a clip chunk.
+/// `stack`, a source stacked on `source`'s canyon and ruins under [`layers`], with the band
+/// bound in front of it: [`Bounded::bound_voxels`] answers full-detail chunks and halos of sky
+/// or deep rock, [`Bounded::bound`] answers clip chunks and coarse halos, and `stack` is asked
+/// for every box that meets the canyon's band.
 #[derive(Clone, Debug)]
 pub struct Bounded<S> {
     source: RuinsSource,
     stack: S,
+    /// Full-detail (level 0) growth for `chunk` and `halo`.
+    growth0: Growth,
     /// Clip levels 1 to 3.
     growth: [Growth; 3],
 }
@@ -147,34 +176,48 @@ impl<S> Bounded<S> {
         Self {
             source,
             stack,
+            growth0: Growth::level0(&source, &layers),
             growth: [1, 2, 3].map(|n| Growth::of(n, &layers)),
         }
     }
 
-    /// The stack with no bound: what [`Bounded::bound`]'s answers are tested against.
+    /// The stack with no bound: what [`Bounded::bound`] and [`Bounded::bound_voxels`] are
+    /// tested against.
     pub fn stack(&self) -> &S {
         &self.stack
     }
 
-    /// The one material of clip chunk `at`, when its box of cells, grown by the overgrowth's
-    /// read, lies wholly over or under the canyon's band ([`crate::canyon::Canyon::band`]
-    /// over the box's columns and those a plant near it is seated on); `None` inside the
-    /// band or at a level the far field has not.
-    ///
-    /// **Air:** the lowest voxel of the grown box is over the band's top by [`MAX_HEIGHT`]
-    /// (the tallest structure) and the tallest far copy on the highest seat. No cell's test
-    /// voxel is ground, water or structure there, no copy's box meets the grown box, so the
-    /// planted source's coarse halo is `Uniform(AIR)` and the overgrowth answers it as given.
-    /// **Stone:** the grown box's highest cells are under the band's bottom as
-    /// [`RuinsSource`]'s own coarse path asks of its chunk (neither the top solid cell, the
-    /// sand nor a bed's row reaches them) and its highest voxel is under the lowest copy on
-    /// the lowest seat.
-    pub fn bound(&self, at: ClipCoord) -> Option<MaterialId> {
-        let g = self.growth.get(usize::from(at.level).checked_sub(1)?)?;
-        let e = at.cell_edge();
-        let cmin = at.chunk.0.map(|c| c * CHUNK_EDGE);
-        let lo = [0, 1, 2].map(|k| cmin[k] + g.lo[k]);
-        let hi = [0, 1, 2].map(|k| cmin[k] + CHUNK_EDGE - 1 + g.hi[k]);
+    /// The one material of the inclusive voxel box `box_lo..=box_hi` at full detail (level 0),
+    /// when the box grown by the overgrowth's inner box lies wholly over or under the canyon's
+    /// band over the box's columns and those a plant near it is seated on.
+    pub fn bound_voxels(&self, box_lo: [i32; 3], box_hi: [i32; 3]) -> Option<MaterialId> {
+        let g = &self.growth0;
+        let lo = [0, 1, 2].map(|k| box_lo[k] + g.lo[k]);
+        let hi = [0, 1, 2].map(|k| box_hi[k] + g.hi[k]);
+        let foot = (
+            [0, 1].map(|k| lo[k] - g.across),
+            [0, 1].map(|k| hi[k] + g.across),
+        );
+        let canyon = &self.source.canyon;
+        let (z_low, z_high) = canyon.band(foot.0, foot.1);
+        if lo[2] > z_high + MAX_HEIGHT + 1 + g.up {
+            return Some(AIR);
+        }
+        if hi[2] <= z_low - canyon::SAND_DEPTH
+            && hi[2] < z_low - 1 - g.down
+            && hi[2] < canyon.rock_floor(foot.0, foot.1)
+        {
+            return Some(self.source.rows.stone);
+        }
+        None
+    }
+
+    /// The one material of the inclusive cell box `cell_lo..=cell_hi` at clip `level`.
+    fn bound_cells(&self, level: u8, cell_lo: [i32; 3], cell_hi: [i32; 3]) -> Option<MaterialId> {
+        let g = self.growth.get(usize::from(level).checked_sub(1)?)?;
+        let e = 1i32 << level;
+        let lo = [0, 1, 2].map(|k| cell_lo[k] + g.lo[k]);
+        let hi = [0, 1, 2].map(|k| cell_hi[k] + g.hi[k]);
         let foot = (
             [0, 1].map(|k| lo[k] * e - g.across),
             [0, 1].map(|k| (hi[k] + 1) * e - 1 + g.across),
@@ -195,11 +238,39 @@ impl<S> Bounded<S> {
         }
         None
     }
+
+    /// The one material of clip chunk `at`, when its box of cells, grown by the overgrowth's
+    /// read, lies wholly over or under the canyon's band ([`crate::canyon::Canyon::band`]
+    /// over the box's columns and those a plant near it is seated on); `None` inside the
+    /// band or at a level the far field has not.
+    ///
+    /// **Air:** the lowest voxel of the grown box is over the band's top by [`MAX_HEIGHT`]
+    /// (the tallest structure) and the tallest far copy on the highest seat. No cell's test
+    /// voxel is ground, water or structure there, no copy's box meets the grown box, so the
+    /// planted source's coarse halo is `Uniform(AIR)` and the overgrowth answers it as given.
+    /// **Stone:** the grown box's highest cells are under the band's bottom as
+    /// [`RuinsSource`]'s own coarse path asks of its chunk (neither the top solid cell, the
+    /// sand nor a bed's row reaches them) and its highest voxel is under the lowest copy on
+    /// the lowest seat.
+    pub fn bound(&self, at: ClipCoord) -> Option<MaterialId> {
+        let cmin = at.chunk.0.map(|c| c * CHUNK_EDGE);
+        let cmax = cmin.map(|c| c + CHUNK_EDGE - 1);
+        self.bound_cells(at.level, cmin, cmax)
+    }
 }
 
 impl<S: WorldSource> WorldSource for Bounded<S> {
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
-        self.stack.chunk(coord, out);
+        let lo = coord.min_voxel().0;
+        let hi = lo.map(|c| c + CHUNK_EDGE - 1);
+        match self.bound_voxels(lo, hi) {
+            Some(m) => {
+                for slot in 0..CHUNK_BRICKS {
+                    out.set_brick(slot, Brick::Uniform(m));
+                }
+            }
+            None => self.stack.chunk(coord, out),
+        }
     }
 
     /// [`Bounded::bound`]'s material with the stack not asked, else the stack's answer.
@@ -219,11 +290,32 @@ impl<S: WorldSource> WorldSource for Bounded<S> {
     }
 
     fn halo(&self, out: &mut Halo) {
-        self.stack.halo(out);
+        let lo = out.min().0;
+        let size = out.size();
+        if size.contains(&0) {
+            return;
+        }
+        let hi = [0, 1, 2].map(|k| lo[k] + size[k] - 1);
+        match self.bound_voxels(lo, hi) {
+            Some(m) => out.fill(m),
+            None => self.stack.halo(out),
+        }
     }
 
     fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
-        self.stack.coarse_halo(at, rule, out)
+        let lo = out.min().0;
+        let size = out.size();
+        if size.contains(&0) {
+            return ClipFill::Cells;
+        }
+        let hi = [0, 1, 2].map(|k| lo[k] + size[k] - 1);
+        match self.bound_cells(at.level, lo, hi) {
+            Some(m) => {
+                out.fill(m);
+                ClipFill::Uniform(m)
+            }
+            None => self.stack.coarse_halo(at, rule, out),
+        }
     }
 }
 
@@ -294,12 +386,6 @@ pub fn layers(seed: u64, rows: &Rows) -> Vec<Layer> {
     ]
 }
 
-thread_local! {
-    /// The last site this thread read, by the seed, the ruins flag and the region, so a
-    /// footprint's columns build their region's site once.
-    static SITE: RefCell<Option<(u64, bool, Site)>> = const { RefCell::new(None) };
-}
-
 /// Where the demo's vegetation grows: open tops the moss field covers, seated over the
 /// highest top under the layer's footprint (the module's doc).
 #[derive(Clone, Debug)]
@@ -343,15 +429,7 @@ impl RuinsSurface {
     /// whether that voxel is water.
     pub fn top(&self, x: i32, y: i32) -> (i32, bool) {
         let src = &self.source;
-        let region = crate::canyon::region_of(x, y);
-        SITE.with_borrow_mut(|memo| {
-            let fresh = memo.as_ref().is_some_and(|(s, r, site)| {
-                *s == src.seed() && *r == src.ruins && site.region == region
-            });
-            if !fresh {
-                *memo = Some((src.seed(), src.ruins, src.site(x, y)));
-            }
-            let site = &memo.as_ref().expect("set above").2;
+        src.with_site(x, y, |site| {
             let col = site.column(&src.canyon, x, y);
             let surface = col.surface();
             let ruin = site

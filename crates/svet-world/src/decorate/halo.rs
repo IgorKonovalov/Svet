@@ -1,4 +1,8 @@
-//! The box of voxels a decoration pass reads and writes: [`Halo`].
+//! The box of voxels a decoration pass reads and writes: [`Halo`], plus thread-local buffer
+//! pooling for [`super::DecoratedSource`].
+
+use std::cell::RefCell;
+use std::ops::{Deref, DerefMut};
 
 use crate::brick::Brick;
 use crate::chunk::Chunk;
@@ -7,6 +11,74 @@ use crate::coords::{
     index_in_brick,
 };
 use crate::material::{AIR, MaterialId};
+
+/// Maximum pooled halos retained per worker thread (covers nested 2-pass decoration).
+const POOL_LIMIT: usize = 4;
+/// Upper voxel-count cap for a pooled halo: `(CHUNK_EDGE + 2 * MAX_HALO)^3` = `128^3`.
+const POOL_MAX_CAP: usize = 128 * 128 * 128;
+
+thread_local! {
+    static POOL: RefCell<Vec<Halo>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A [`Halo`] borrowed from this thread's pool and returned on drop.
+pub(super) struct PooledHalo(Option<Halo>);
+
+impl Deref for PooledHalo {
+    type Target = Halo;
+
+    fn deref(&self) -> &Halo {
+        self.0.as_ref().expect("held until drop")
+    }
+}
+
+impl DerefMut for PooledHalo {
+    fn deref_mut(&mut self) -> &mut Halo {
+        self.0.as_mut().expect("held until drop")
+    }
+}
+
+impl Drop for PooledHalo {
+    fn drop(&mut self) {
+        if let Some(halo) = self.0.take()
+            && halo.voxels.capacity() <= POOL_MAX_CAP
+        {
+            let _ = POOL.try_with(|pool| {
+                let mut p = pool.borrow_mut();
+                if p.len() < POOL_LIMIT {
+                    p.push(halo);
+                }
+            });
+        }
+    }
+}
+
+/// Borrows an all-air [`Halo`] over `min` spanning `size` from this thread's pool.
+pub(super) fn take(min: VoxelCoord, size: [i32; 3]) -> PooledHalo {
+    let halo = POOL.try_with(|pool| pool.borrow_mut().pop()).ok().flatten();
+    let halo = match halo {
+        Some(mut h) => {
+            h.reset(min, size);
+            h
+        }
+        None => Halo::with_box(min, size),
+    };
+    PooledHalo(Some(halo))
+}
+
+/// Borrows a [`Halo`] sized to `min` spanning `size` without zeroing recycled entries; for
+/// callers that overwrite every voxel in the box.
+pub(super) fn take_unfilled(min: VoxelCoord, size: [i32; 3]) -> PooledHalo {
+    let halo = POOL.try_with(|pool| pool.borrow_mut().pop()).ok().flatten();
+    let halo = match halo {
+        Some(mut h) => {
+            h.resize_for(min, size);
+            h
+        }
+        None => Halo::with_box(min, size),
+    };
+    PooledHalo(Some(halo))
+}
 
 /// A box of voxels, x-fastest: a chunk grown by a margin on every side
 /// ([`Halo::around`]), or any box a test or a hand-built neighbourhood needs
@@ -38,6 +110,32 @@ impl Halo {
             size,
             voxels: vec![AIR; n],
         }
+    }
+
+    /// Resets the box to `min` spanning `size` voxels, all air, keeping its buffer capacity.
+    pub(super) fn reset(&mut self, min: VoxelCoord, size: [i32; 3]) {
+        assert!(
+            size.iter().all(|&s| s >= 0),
+            "a halo's size is not negative"
+        );
+        let n = size.iter().map(|&s| s as usize).product();
+        self.min = min.0;
+        self.size = size;
+        self.voxels.clear();
+        self.voxels.resize(n, AIR);
+    }
+
+    /// Resizes the box to `min` spanning `size` voxels without zeroing recycled entries; for
+    /// callers that overwrite every voxel of the box.
+    pub(super) fn resize_for(&mut self, min: VoxelCoord, size: [i32; 3]) {
+        assert!(
+            size.iter().all(|&s| s >= 0),
+            "a halo's size is not negative"
+        );
+        let n = size.iter().map(|&s| s as usize).product();
+        self.min = min.0;
+        self.size = size;
+        self.voxels.resize(n, AIR);
     }
 
     /// The box's minimum voxel.
