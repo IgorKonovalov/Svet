@@ -221,13 +221,13 @@ fn variance(@builtin(global_invocation_id) gid: vec3<u32>) {
     // The accumulated direct rgb, plus the emissive rgb where that is a fallback's: the
     // filter's irradiance.
     let acc = textureLoad(src_in, px, 0);
-    let direct = textureLoad(direct_acc_in, px, 0);
     let mw = textureLoad(moments_in, px, 0);
-    let rec = load_hit(px);
     if (passes(mw.w)) {
         textureStore(filter_out, px, vec4<f32>(acc.xyz, -1.0));
         return;
     }
+    let direct = textureLoad(direct_acc_in, px, 0);
+    let rec = load_hit(px);
     // The pair's sky term where the ray was cast (temporal.wgsl keeps it out of the direct
     // part): filtered with the rest.
     // A pixel whose moments' w is 2 carries its pair's term in the stored part instead.
@@ -278,11 +278,14 @@ fn variance(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 @group(2) @binding(6) var<uniform> step: Step;
 
-// Cooperative workgroup tile for `atrous` (Plan 0149 Phase 4): 12x12 at stride 1, 16x16 at
-// stride 2, and 10x10 (3x3 variance blur only) at stride > 2. 256 * 48 B = 12 KiB.
-var<workgroup> tile_src: array<vec4<f32>, 256>;
-var<workgroup> tile_pf: array<vec4<f32>, 256>;
-var<workgroup> tile_n: array<vec3<f32>, 256>;
+// Cooperative workgroup tile for `atrous` stride 1 (Plan 0149 Phase 4): 12x12 tile skipped
+// entirely when `wg_active == 0` (all pixels sky or `passes`). Strides >= 2 skip barriers and
+// tile loads entirely, using L1 directly with single `moments_pass_in` reads and center reuse.
+// Total workgroup memory: 144 * (16 + 16 + 16) = 6.75 KiB.
+var<workgroup> wg_active: atomic<u32>;
+var<workgroup> tile_src: array<vec4<f32>, 144>;
+var<workgroup> tile_pf: array<vec4<f32>, 144>;
+var<workgroup> tile_n: array<vec3<f32>, 144>;
 
 const TILE_IN_FRAME: u32 = 1u;
 const TILE_FOUND: u32 = 2u;
@@ -321,16 +324,47 @@ fn atrous(
     @builtin(local_invocation_index) lane: u32,
     @builtin(workgroup_id) wid: vec3<u32>,
 ) {
-    let s = i32(step.size);
-    let tiled_5x5 = step.size <= 2u;
-    let pad = select(1, 2 * s, tiled_5x5);
-    let dim = u32(8 + 2 * pad);
-    let total = dim * dim;
-    let tile_origin = vec2<i32>(wid.xy * 8u) - vec2<i32>(pad);
-    if (tiled_5x5) {
-        for (var idx = lane; idx < total; idx += 64u) {
-            let lx = i32(idx % dim);
-            let ly = i32(idx / dim);
+    let in_bounds = gid.x < params.size.x && gid.y < params.size.y;
+    let px = vec2<i32>(gid.xy);
+    if (step.size == 1u) {
+        if (lane == 0u) {
+            atomicStore(&wg_active, 0u);
+        }
+        workgroupBarrier();
+
+        var is_active = false;
+        var center = vec4<f32>(0.0);
+        var mp = vec4<f32>(0.0);
+        var rec_p = vec3<f32>(0.0);
+        var rec_n = vec3<f32>(0.0);
+        var rec_axis = -1;
+        if (in_bounds) {
+            center = textureLoad(src_in, px, 0);
+            let info = textureLoad(hit_info_in, px, 0);
+            if ((info.w & HIT_FOUND) == 0u) {
+                textureStore(filter_out_atrous, px, center);
+            } else {
+                mp = textureLoad(moments_pass_in, px, 0);
+                if (passes(mp.w)) {
+                    textureStore(filter_out_atrous, px, center);
+                } else {
+                    is_active = true;
+                    rec_p = textureLoad(hit_pos_in, px, 0).xyz;
+                    rec_n = octa16_decode(info.xy);
+                    rec_axis = i32((info.w >> HIT_AXIS_SHIFT) & 3u) - 1;
+                    atomicOr(&wg_active, 1u);
+                }
+            }
+        }
+        workgroupBarrier();
+        if (atomicLoad(&wg_active) == 0u) {
+            return;
+        }
+
+        let tile_origin = vec2<i32>(wid.xy * 8u) - vec2<i32>(2);
+        for (var idx = lane; idx < 144u; idx += 64u) {
+            let lx = i32(idx % 12u);
+            let ly = i32(idx / 12u);
             let q = tile_origin + vec2<i32>(lx, ly);
             var flags = 0u;
             var p = vec3<f32>(0.0);
@@ -360,101 +394,49 @@ fn atrous(
             tile_pf[idx] = vec4<f32>(p, bitcast<f32>(flags));
             tile_n[idx] = n;
         }
-    } else {
-        for (var idx = lane; idx < total; idx += 64u) {
-            let lx = i32(idx % dim);
-            let ly = i32(idx / dim);
-            let q = tile_origin + vec2<i32>(lx, ly);
-            var flags = 0u;
-            var tap = vec4<f32>(0.0);
-            if (in_frame(q)) {
-                flags = TILE_IN_FRAME;
-                let mp_w = textureLoad(moments_pass_in, q, 0).w;
-                if (!passes(mp_w)) {
-                    flags |= TILE_NOT_PASSES;
-                    tap = textureLoad(src_in, q, 0);
+        workgroupBarrier();
+        if (!is_active) {
+            return;
+        }
+
+        let clx = i32(lid.x) + 2;
+        let cly = i32(lid.y) + 2;
+        let cidx = u32(cly) * 12u + u32(clx);
+        let center_cast = (bitcast<u32>(tile_pf[cidx].w) & TILE_CAST) != 0u;
+        var passed = vec3<f32>(0.0);
+        if (step.last != 0u && mp.w > 0.5) {
+            passed = textureLoad(accum_pass_in, px, 0).xyz;
+        }
+        let edges_only = (params.lighting & LIGHTING_YOUNG_EDGES) != 0u && mp.z < VARIANCE_AGE;
+        var var_sum = 0.0;
+        var var_w = 0.0;
+        for (var y = -1; y <= 1; y++) {
+            let row = u32(cly + y) * 12u;
+            for (var x = -1; x <= 1; x++) {
+                let tidx = row + u32(clx + x);
+                let tflags = bitcast<u32>(tile_pf[tidx].w);
+                if ((tflags & (TILE_IN_FRAME | TILE_NOT_PASSES)) == (TILE_IN_FRAME | TILE_NOT_PASSES)) {
+                    let w = select(0.5, 1.0, x == 0) * select(0.5, 1.0, y == 0);
+                    var_sum += w * tile_src[tidx].w;
+                    var_w += w;
                 }
             }
-            tile_src[idx] = tap;
-            tile_pf[idx] = vec4<f32>(0.0, 0.0, 0.0, bitcast<f32>(flags));
         }
-    }
-    workgroupBarrier();
-    if (gid.x >= params.size.x || gid.y >= params.size.y) {
-        return;
-    }
-    let px = vec2<i32>(gid.xy);
-    let clx = i32(lid.x) + pad;
-    let cly = i32(lid.y) + pad;
-    let cidx = u32(cly) * dim + u32(clx);
-    let cflags = bitcast<u32>(tile_pf[cidx].w);
-    if ((cflags & TILE_NOT_PASSES) == 0u) {
-        textureStore(filter_out_atrous, px, textureLoad(src_in, px, 0));
-        return;
-    }
-    let center = tile_src[cidx];
-    let mp = textureLoad(moments_pass_in, px, 0);
-    var rec_found: bool;
-    var rec_p: vec3<f32>;
-    var rec_n: vec3<f32>;
-    var rec_axis: i32;
-    var center_cast: bool;
-    if (tiled_5x5) {
-        rec_found = (cflags & TILE_FOUND) != 0u;
-        rec_p = tile_pf[cidx].xyz;
-        rec_n = tile_n[cidx];
-        rec_axis = i32((cflags >> TILE_AXIS_SHIFT) & 3u) - 1;
-        center_cast = (cflags & TILE_CAST) != 0u;
-    } else {
-        let rec = load_hit(px);
-        rec_found = rec.found;
-        rec_p = rec.p;
-        rec_n = rec.n;
-        rec_axis = rec.axis;
-        center_cast = mp.w < 1.5 && textureLoad(vis_in, px, 0).a > 0.5;
-    }
-    if (!rec_found) {
-        textureStore(filter_out_atrous, px, center);
-        return;
-    }
-    // The store's emissive part, added back after the last iteration.
-    var passed = vec3<f32>(0.0);
-    if (step.last != 0u && mp.w > 0.5) {
-        passed = textureLoad(accum_pass_in, px, 0).xyz;
-    }
-    // A young pixel under LIGHTING_YOUNG_EDGES weighs its taps by plane and normal only.
-    let edges_only = (params.lighting & LIGHTING_YOUNG_EDGES) != 0u && mp.z < VARIANCE_AGE;
-    // The pixel's variance under a 3 x 3 Gaussian, read from the cooperative tile.
-    var var_sum = 0.0;
-    var var_w = 0.0;
-    for (var y = -1; y <= 1; y++) {
-        let row = u32(cly + y) * dim;
-        for (var x = -1; x <= 1; x++) {
-            let tidx = row + u32(clx + x);
-            let tflags = bitcast<u32>(tile_pf[tidx].w);
-            if ((tflags & (TILE_IN_FRAME | TILE_NOT_PASSES)) == (TILE_IN_FRAME | TILE_NOT_PASSES)) {
-                let w = select(0.5, 1.0, x == 0) * select(0.5, 1.0, y == 0);
-                var_sum += w * tile_src[tidx].w;
-                var_w += w;
-            }
+        if (!edges_only && (params.lighting & LIGHTING_DIRECT) == 0u && var_sum == 0.0 && all(center.xyz == vec3<f32>(0.0))) {
+            textureStore(filter_out_atrous, px, min(vec4<f32>(center.xyz + passed, center.w), vec4<f32>(HDR_MAX)));
+            return;
         }
-    }
-    if (!edges_only && (params.lighting & LIGHTING_DIRECT) == 0u && var_sum == 0.0 && all(center.xyz == vec3<f32>(0.0))) {
-        textureStore(filter_out_atrous, px, min(vec4<f32>(center.xyz + passed, center.w), vec4<f32>(HDR_MAX)));
-        return;
-    }
-    let sigma = SIGMA_LUM * sqrt(max(var_sum / var_w, 0.0)) + 1e-4;
-    let l = luminance(center.xyz);
-    let k0 = KERNEL[2] * KERNEL[2];
-    var w_sum = 0.0;
-    var c_sum = vec3<f32>(0.0);
-    var v_sum = 0.0;
-    let eye = eye_of(px);
-    let fn_center = filter_normal_raw(rec_p, rec_n, rec_axis, eye);
-    if (tiled_5x5) {
+        let sigma = SIGMA_LUM * sqrt(max(var_sum / var_w, 0.0)) + 1e-4;
+        let l = luminance(center.xyz);
+        let k0 = KERNEL[2] * KERNEL[2];
+        var w_sum = 0.0;
+        var c_sum = vec3<f32>(0.0);
+        var v_sum = 0.0;
+        let eye = eye_of(px);
+        let fn_center = filter_normal_raw(rec_p, rec_n, rec_axis, eye);
         let valid_bits = TILE_IN_FRAME | TILE_FOUND | TILE_NOT_PASSES;
         for (var y = -2; y <= 2; y++) {
-            let row = u32(cly + y * s) * dim;
+            let row = u32(cly + y) * 12u;
             let ky = KERNEL[y + 2];
             for (var x = -2; x <= 2; x++) {
                 if (x == 0 && y == 0) {
@@ -463,7 +445,7 @@ fn atrous(
                     v_sum += k0 * k0 * center.w;
                     continue;
                 }
-                let tidx = row + u32(clx + x * s);
+                let tidx = row + u32(clx + x);
                 let tflags = bitcast<u32>(tile_pf[tidx].w);
                 if ((tflags & valid_bits) != valid_bits || ((tflags & TILE_CAST) != 0u) != center_cast) {
                     continue;
@@ -482,45 +464,103 @@ fn atrous(
                 v_sum += w * w * tap.w;
             }
         }
-    } else {
-        for (var y = -2; y <= 2; y++) {
-            let ky = KERNEL[y + 2];
-            for (var x = -2; x <= 2; x++) {
-                if (x == 0 && y == 0) {
-                    w_sum += k0;
-                    c_sum += k0 * center.xyz;
-                    v_sum += k0 * k0 * center.w;
-                    continue;
-                }
-                let q = px + vec2<i32>(x, y) * s;
-                if (!in_frame(q)) {
-                    continue;
-                }
-                let info = textureLoad(hit_info_in, q, 0);
-                if ((info.w & HIT_FOUND) == 0u) {
-                    continue;
-                }
-                let mp_w = textureLoad(moments_pass_in, q, 0).w;
-                if (passes(mp_w)) {
-                    continue;
-                }
-                let tap_cast = mp_w < 1.5 && textureLoad(vis_in, q, 0).a > 0.5;
-                if (tap_cast != center_cast) {
-                    continue;
-                }
-                let tp = textureLoad(hit_pos_in, q, 0).xyz;
-                let tn = octa16_decode(info.xy);
-                let taxis = i32((info.w >> HIT_AXIS_SHIFT) & 3u) - 1;
-                let tap = textureLoad(src_in, q, 0);
-                let k = KERNEL[x + 2] * ky;
-                var w = k * edge_weight_raw(rec_p, rec_n, fn_center, tp, filter_normal_raw(tp, tn, taxis, eye));
-                if (!edges_only) {
-                    w *= exp(-abs(luminance(tap.xyz) - l) / sigma);
-                }
-                w_sum += w;
-                c_sum += w * tap.xyz;
-                v_sum += w * w * tap.w;
+        textureStore(filter_out_atrous, px, min(vec4<f32>(c_sum / w_sum + passed, v_sum / (w_sum * w_sum)), vec4<f32>(HDR_MAX)));
+        return;
+    }
+
+    // Strides >= 2: zero workgroup barriers or tile traffic; rely on L1 cache with early-out
+    // before hit_pos/octa16 decode, single moments_pass_in load per tap, and center reuse.
+    if (!in_bounds) {
+        return;
+    }
+    let center = textureLoad(src_in, px, 0);
+    let info = textureLoad(hit_info_in, px, 0);
+    if ((info.w & HIT_FOUND) == 0u) {
+        textureStore(filter_out_atrous, px, center);
+        return;
+    }
+    let mp = textureLoad(moments_pass_in, px, 0);
+    if (passes(mp.w)) {
+        textureStore(filter_out_atrous, px, center);
+        return;
+    }
+    // The store's emissive part, added back after the last iteration.
+    var passed = vec3<f32>(0.0);
+    if (step.last != 0u && mp.w > 0.5) {
+        passed = textureLoad(accum_pass_in, px, 0).xyz;
+    }
+    let edges_only = (params.lighting & LIGHTING_YOUNG_EDGES) != 0u && mp.z < VARIANCE_AGE;
+    var var_sum = 0.0;
+    var var_w = 0.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let q = px + vec2<i32>(x, y);
+            if (x == 0 && y == 0) {
+                var_sum += center.w;
+                var_w += 1.0;
+                continue;
             }
+            if (in_frame(q) && !passes(textureLoad(moments_pass_in, q, 0).w)) {
+                let w = select(0.5, 1.0, x == 0) * select(0.5, 1.0, y == 0);
+                var_sum += w * textureLoad(src_in, q, 0).w;
+                var_w += w;
+            }
+        }
+    }
+    if (!edges_only && (params.lighting & LIGHTING_DIRECT) == 0u && var_sum == 0.0 && all(center.xyz == vec3<f32>(0.0))) {
+        textureStore(filter_out_atrous, px, min(vec4<f32>(center.xyz + passed, center.w), vec4<f32>(HDR_MAX)));
+        return;
+    }
+    let rec_p = textureLoad(hit_pos_in, px, 0).xyz;
+    let rec_n = octa16_decode(info.xy);
+    let rec_axis = i32((info.w >> HIT_AXIS_SHIFT) & 3u) - 1;
+    let center_cast = mp.w < 1.5 && textureLoad(vis_in, px, 0).a > 0.5;
+    let sigma = SIGMA_LUM * sqrt(max(var_sum / var_w, 0.0)) + 1e-4;
+    let l = luminance(center.xyz);
+    let s = i32(step.size);
+    let k0 = KERNEL[2] * KERNEL[2];
+    var w_sum = 0.0;
+    var c_sum = vec3<f32>(0.0);
+    var v_sum = 0.0;
+    let eye = eye_of(px);
+    let fn_center = filter_normal_raw(rec_p, rec_n, rec_axis, eye);
+    for (var y = -2; y <= 2; y++) {
+        let ky = KERNEL[y + 2];
+        for (var x = -2; x <= 2; x++) {
+            if (x == 0 && y == 0) {
+                w_sum += k0;
+                c_sum += k0 * center.xyz;
+                v_sum += k0 * k0 * center.w;
+                continue;
+            }
+            let q = px + vec2<i32>(x, y) * s;
+            if (!in_frame(q)) {
+                continue;
+            }
+            let tinfo = textureLoad(hit_info_in, q, 0);
+            if ((tinfo.w & HIT_FOUND) == 0u) {
+                continue;
+            }
+            let mp_w = textureLoad(moments_pass_in, q, 0).w;
+            if (passes(mp_w)) {
+                continue;
+            }
+            let tap_cast = mp_w < 1.5 && textureLoad(vis_in, q, 0).a > 0.5;
+            if (tap_cast != center_cast) {
+                continue;
+            }
+            let tp = textureLoad(hit_pos_in, q, 0).xyz;
+            let tn = octa16_decode(tinfo.xy);
+            let taxis = i32((tinfo.w >> HIT_AXIS_SHIFT) & 3u) - 1;
+            let tap = textureLoad(src_in, q, 0);
+            let k = KERNEL[x + 2] * ky;
+            var w = k * edge_weight_raw(rec_p, rec_n, fn_center, tp, filter_normal_raw(tp, tn, taxis, eye));
+            if (!edges_only) {
+                w *= exp(-abs(luminance(tap.xyz) - l) / sigma);
+            }
+            w_sum += w;
+            c_sum += w * tap.xyz;
+            v_sum += w * w * tap.w;
         }
     }
     // The centre tap always weighs its kernel weight, so w_sum > 0.
