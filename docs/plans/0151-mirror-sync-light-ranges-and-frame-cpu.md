@@ -1,6 +1,6 @@
 # 0151: Mirror sync, light ranges and frame CPU
 
-> **Status:** draft, 2026-12-18
+> **Status:** approved, 2026-12-18
 > **Milestone:** M10 — Engine polish & audit Wave 2
 > **ADRs:** ADR-0002, ADR-0013, ADR-0046, ADR-0083, ADR-0105, ADR-0112
 > **Runs:** Wave 2 on the GPU lock, after [0149](0149-lossless-shader-post-and-far-raster-cuts.md) merges; ahead of Audit Unit G.

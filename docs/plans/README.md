@@ -27,7 +27,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0146](0146-a-video-showcase-offline-path-takes.md) | A video showcase: offline path takes | approved 12-16 | M7, ADR-0120. Starts after 0145 and the 12-17 audit units land; script `docs/showcase-script.md`. Knob: +1 flag. |
 | [0149](0149-lossless-shader-post-and-far-raster-cuts.md) | Lossless shader, post and far-raster cuts | approved 12-18 | Audit Unit D: sign-major/Early-Z far raster, temporal/store/post/FSR2 cuts, shader NaN guards. Wave 2 after 0143. No knob. |
 | [0150](0150-world-generation-and-audio-simd-throughput.md) | World generation and audio SIMD throughput | approved 12-18 | Audit Unit F: Ruins band/halo/site caches, StampedSource fast paths, tree/mip/castle cuts, SIMD HRTF. Wave 2 after 0148, no GPU lock. No knob. |
-| [0151](0151-mirror-sync-light-ranges-and-frame-cpu.md) | Mirror sync, light ranges and frame CPU | draft 12-18 | Audit Unit E: Residency CoW off write_lock, PoolAlloc bitsets, 1-unit clip masks, 1D light eviction, single ComputePass/poll. Wave 2 after 0149. No knob. |
+| [0151](0151-mirror-sync-light-ranges-and-frame-cpu.md) | Mirror sync, light ranges and frame CPU | approved 12-18 | Audit Unit E: Residency CoW off write_lock, PoolAlloc bitsets, 1-unit clip masks, 1D light eviction, single ComputePass/poll. Wave 2 after 0149. No knob. |
 <!-- roster:end -->
 
 ## Sequence
