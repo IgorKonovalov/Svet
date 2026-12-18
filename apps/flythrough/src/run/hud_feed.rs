@@ -414,10 +414,7 @@ impl Run {
         let stream = self.stream.as_ref()?;
         let clip = stream.streamer.config().residency.clip?;
         let st = stream.stats.unwrap_or_else(|| stream.streamer.stats());
-        let far = self
-            .gfx
-            .as_ref()
-            .and_then(|g| svet_render::debug::far_stats(&g.mirror));
+        let far = self.gfx.as_ref().and_then(|g| g.mirror.far_stats());
         let live = far.as_ref().map_or(0, far_live_bytes);
         let waiting = self.gfx.as_ref().filter(|_| self.far_placed).map(|g| {
             let camera = &self.fly.camera;
@@ -426,7 +423,7 @@ impl Run {
             let focus = crate::edits::voxel_of(camera.position);
             (1..=super::far::far_levels(self.args.profile).min(clip.levels))
                 .flat_map(|k| svet_runtime::startup::far_ground(k, clip.r_clip, focus, &view))
-                .filter(|&at| !svet_render::debug::clip_mirrored(&g.mirror, at))
+                .filter(|&at| !g.mirror.clip_mirrored(at))
                 .count() as u32
         });
         Some(hud::FarSample {

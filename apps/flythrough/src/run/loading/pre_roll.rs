@@ -368,10 +368,9 @@ impl Run {
         }
         f.syncs += 1;
         let before = f.waiting.len();
-        f.waiting
-            .retain(|&at| !svet_render::debug::clip_mirrored(mirror, at));
+        f.waiting.retain(|&at| !mirror.clip_mirrored(at));
         let left = f.waiting.len();
-        let deferred = svet_render::debug::far_stats(mirror).map_or(0, |s| s.deferred_syncs);
+        let deferred = mirror.far_stats().map_or(0, |s| s.deferred_syncs);
         let stuck = left == before && (!busy || deferred > f.deferred);
         f.deferred = deferred;
         f.idle = if stuck { f.idle + 1 } else { 0 };

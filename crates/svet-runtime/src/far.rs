@@ -1,0 +1,256 @@
+//! Far-field streaming and raster policy (ADR-0028, ADR-0095, ADR-0107, ADR-0116, ADR-0119):
+//! clip-level counts per profile ([`far_levels`], [`clip_residency`]), switch distances over
+//! [`CHUNK_EDGE`] ([`switch_t`]), fill-order views ([`stream_view`], [`swept_view`]), mirror
+//! reservation sizing ([`far_mirror_config`]) and per-frame state ([`FarStep`]).
+
+use svet_render::{Camera, Frame, GpuWorld, GpuWorldConfig, Profile};
+use svet_world::CHUNK_EDGE;
+use svet_world::lod::{CLIP_LEVELS, ClipResidency};
+use svet_world::stream::{StreamView, Streamer, chunks_in_ball};
+
+/// Each level's ball radius in its clip chunks (`ClipResidency::default`'s): the switch
+/// distances' and the far limit's.
+pub const R_CLIP: i32 = 22;
+
+/// The turn the frame loop's fill order is widened by past the frame's corner, degrees: over
+/// the step a turn keys the order again at (`StreamView`'s 8 degrees).
+pub const VIEW_MARGIN_DEG: f32 = 10.0;
+
+/// Mirror bytes the far field adds to a run's reservation for its records and their slots; its
+/// quad pool is reserved apart ([`CLIP_QUADS`]).
+pub const FAR_BUDGET: u64 = 256 << 20;
+
+/// Quads the mirror's pool reserves per level, shared across all levels (three levels hold 69M
+/// quads; adapters with smaller storage bindings clamp to their limit).
+pub const CLIP_QUADS: u32 = 23_000_000;
+
+/// `Cells` clip chunks the mirror's records hold per level.
+pub const CLIP_RECORDS: u32 = 4096;
+
+/// The clip levels drawn under `profile`: two at [`Profile::Portable`], else [`CLIP_LEVELS`].
+pub fn far_levels(profile: Profile) -> u8 {
+    if profile == Profile::Portable {
+        2
+    } else {
+        CLIP_LEVELS
+    }
+}
+
+/// The streamer's far field under `profile`: [`far_levels`] levels of radius [`R_CLIP`], under
+/// `ClipResidency`'s default rule (`MipRule::Half`).
+pub fn clip_residency(profile: Profile) -> ClipResidency {
+    ClipResidency {
+        levels: far_levels(profile),
+        r_clip: R_CLIP,
+        ..ClipResidency::default()
+    }
+}
+
+/// Where levels 1 to 3 start along a ray and the far limit, in voxels: `s_k - w_k / 2` with
+/// `s_1 = (r_full - 2) * CHUNK_EDGE`, `s_k = (r_clip - 2) * CHUNK_EDGE * 2^(k - 1)` and
+/// `w_k = CHUNK_EDGE * 2^(k - 1)`; the limit `(r_clip - 2) * CHUNK_EDGE * 2^levels`, past
+/// which level `levels` is not guaranteed.
+pub fn switch_t(r_full: i32, r_clip: i32, levels: u8) -> [f32; 4] {
+    let half = CHUNK_EDGE / 2;
+    let s =
+        |k: u32, r: i32| ((r - 2) * CHUNK_EDGE * (1 << (k - 1))) as f32 - (half << (k - 1)) as f32;
+    let mut out = [f32::MAX; 4];
+    out[0] = s(1, r_full);
+    for k in 2..=u32::from(levels) {
+        out[k as usize - 1] = s(k, r_clip);
+    }
+    out[3] = ((r_clip - 2) * CHUNK_EDGE * (1 << levels)) as f32;
+    out
+}
+
+/// What the far field's fill order looks toward under `camera` drawing `size` pixels: a cone
+/// along the camera's forward that holds the frame's corners, widened by `margin_deg`. The
+/// frame loop passes [`VIEW_MARGIN_DEG`]; loading stages pass `0.0` (the camera does not turn
+/// while loading). The streamer takes it, and the mirror from its events (ADR-0116).
+pub fn stream_view(camera: &Camera, size: [u32; 2], margin_deg: f32) -> StreamView {
+    let (f, _, _) = camera.basis();
+    let ty = (camera.vfov / 2.0).tan();
+    let tx = ty * size[0] as f32 / size[1].max(1) as f32;
+    let half = (tx.hypot(ty).atan() + margin_deg.to_radians()).min(std::f32::consts::PI);
+    let q = |v: f32| (v * 16384.0).round() as i32;
+    StreamView::new(f.to_array().map(q), q(half.cos()))
+}
+
+/// [`stream_view`] over `frame`'s output with the key light's sweep (ADR-0119;
+/// [`crate::streaming::key_light_sweep`]): the key light of `frame`'s sky, and `reach` as
+/// `(top_span, far_limit)` in voxels.
+pub fn swept_view(
+    camera: &Camera,
+    frame: &Frame,
+    margin_deg: f32,
+    (top_span, far_limit): (f32, f32),
+) -> StreamView {
+    let view = stream_view(camera, frame.output_size(), margin_deg);
+    let key = frame.sky().and_then(|s| s.key_light());
+    let toward = key.map(|(_, body)| body.direction);
+    crate::streaming::key_light_sweep(view, toward, top_span, far_limit)
+}
+
+/// `cfg` with the far field's level windows, records, quads and budget added for `profile`.
+pub fn far_mirror_config(cfg: GpuWorldConfig, profile: Profile) -> GpuWorldConfig {
+    let c = clip_residency(profile);
+    let levels = u32::from(c.levels);
+    GpuWorldConfig {
+        budget_bytes: cfg.budget_bytes + FAR_BUDGET,
+        clip_window: c.r_clip + c.hysteresis,
+        clip_records: CLIP_RECORDS * levels,
+        clip_quads: CLIP_QUADS * levels,
+        ..cfg
+    }
+}
+
+/// What one [`FarStep::step`] changed this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FarStepDelta {
+    /// `Some(on)` when `Frame::set_far_field`'s on/off flag changed this frame.
+    pub toggled: Option<bool>,
+    /// `Some(switch)` when the switch distances changed and were handed to `Frame`.
+    pub switch_changed: Option<[f32; 4]>,
+    /// `Some(ball)` on the frame every clip level's ball first became resident and mirrored.
+    pub just_filled: Option<usize>,
+}
+
+/// Per-frame far-field controller (ADR-0107): tracks the applied on/off flag, switch distances
+/// and first full fill without owning the mirror, frame or streamer.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FarStep {
+    applied: bool,
+    switch: [f32; 4],
+    filled: bool,
+}
+
+impl FarStep {
+    /// Records initial placement (`on = true` at `switch`) when the far field turns on.
+    pub fn place(&mut self, switch: [f32; 4]) {
+        self.applied = true;
+        self.switch = switch;
+    }
+
+    /// Whether every clip level's ball has been observed resident and mirrored at least once.
+    pub fn filled(&self) -> bool {
+        self.filled
+    }
+
+    /// The last switch distances handed to the frame.
+    pub fn switch(&self) -> [f32; 4] {
+        self.switch
+    }
+
+    /// Checks whether `streamer`'s clip levels and `mirror`'s far uploads are all filled for
+    /// the first time; returns `Some(ball)` once when it transitions to filled.
+    pub fn check_filled(&mut self, streamer: &Streamer, mirror: &GpuWorld) -> Option<usize> {
+        if self.filled {
+            return None;
+        }
+        let clip = streamer.config().residency.clip?;
+        let st = streamer.stats();
+        let ball = chunks_in_ball(clip.r_clip) as usize;
+        let whole = st.resident_clip[..usize::from(clip.levels)]
+            .iter()
+            .all(|&n| n >= ball);
+        if whole && st.queued_clip == 0 && st.clip_in_flight == 0 && mirror.far_pending() == 0 {
+            self.filled = true;
+            Some(ball)
+        } else {
+            None
+        }
+    }
+
+    /// Steps the far field for one frame: checks first fill (when `streamer` is provided),
+    /// hands `(levels, switch)` to `mirror.set_far`, and calls `frame.set_far_field` whenever
+    /// `on` or `switch` changed.
+    pub fn step(
+        &mut self,
+        on: bool,
+        levels: u8,
+        switch: [f32; 4],
+        streamer: Option<&Streamer>,
+        mirror: &mut GpuWorld,
+        frame: &mut Frame,
+    ) -> FarStepDelta {
+        let just_filled = streamer.and_then(|s| self.check_filled(s, mirror));
+        mirror.set_far(levels, switch);
+        let toggled = (on != self.applied).then_some(on);
+        let switch_changed = (switch != self.switch).then_some(switch);
+        if toggled.is_some() || switch_changed.is_some() {
+            frame.set_far_field(on, switch);
+            self.applied = on;
+            self.switch = switch;
+        }
+        FarStepDelta {
+            toggled,
+            switch_changed,
+            just_filled,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use svet_render::glam::Vec3;
+
+    /// `switch_t` computes exact level start distances and far limit over `CHUNK_EDGE` (64),
+    /// leaving unused level slots at `f32::MAX` for 2-level profiles.
+    #[test]
+    fn switch_t_computes_level_starts_and_far_limit_over_chunk_edge() {
+        assert_eq!(CHUNK_EDGE, 64);
+        // r_full=16, r_clip=22, 3 levels:
+        // s_1 = (16 - 2) * 64 - 32 = 864
+        // s_2 = (22 - 2) * 128 - 64 = 2496
+        // s_3 = (22 - 2) * 256 - 128 = 4992
+        // limit = (22 - 2) * 64 * 8 = 10240
+        assert_eq!(switch_t(16, 22, 3), [864.0, 2496.0, 4992.0, 10240.0]);
+        // 2 levels (Portable): slot 2 stays f32::MAX, limit = (22 - 2) * 64 * 4 = 5120.
+        assert_eq!(switch_t(16, 22, 2), [864.0, 2496.0, f32::MAX, 5120.0]);
+        // Lowered full radius shifts level 1 inward while leaving coarser levels unchanged.
+        assert_eq!(switch_t(12, 22, 3), [608.0, 2496.0, 4992.0, 10240.0]);
+    }
+
+    /// `far_levels`, `clip_residency` and `far_mirror_config` scale records and quads by the
+    /// profile's level count and add `FAR_BUDGET` on top of the base mirror budget.
+    #[test]
+    fn far_levels_and_mirror_config_follow_profile() {
+        assert_eq!(far_levels(Profile::Portable), 2);
+        assert_eq!(far_levels(Profile::High), CLIP_LEVELS);
+        assert_eq!(clip_residency(Profile::Portable).levels, 2);
+        assert_eq!(clip_residency(Profile::High).r_clip, R_CLIP);
+
+        let base = GpuWorldConfig {
+            budget_bytes: 512 << 20,
+            ..GpuWorldConfig::default()
+        };
+        let high = far_mirror_config(base, Profile::High);
+        assert_eq!(high.budget_bytes, base.budget_bytes + FAR_BUDGET);
+        assert_eq!(high.clip_window, R_CLIP + 1);
+        assert_eq!(high.clip_records, 3 * CLIP_RECORDS);
+        assert_eq!(high.clip_quads, 3 * CLIP_QUADS);
+
+        let portable = far_mirror_config(base, Profile::Portable);
+        assert_eq!(portable.clip_records, 2 * CLIP_RECORDS);
+        assert_eq!(portable.clip_quads, 2 * CLIP_QUADS);
+    }
+
+    /// `stream_view` widens the cone when given `VIEW_MARGIN_DEG`, so more chunks of a level
+    /// ball fall inside the view than with `0.0` margin.
+    #[test]
+    fn stream_view_widens_with_margin() {
+        let camera = Camera {
+            position: Vec3::new(0.0, 0.0, 100.0),
+            yaw: 0.5,
+            pitch: -0.2,
+            vfov: 1.2,
+        };
+        let focus = svet_world::VoxelCoord([0, 0, 100]);
+        let tight = stream_view(&camera, [1920, 1080], 0.0);
+        let wide = stream_view(&camera, [1920, 1080], VIEW_MARGIN_DEG);
+        let n_tight = crate::startup::far_ground(2, 6, focus, &tight).len();
+        let n_wide = crate::startup::far_ground(2, 6, focus, &wide).len();
+        assert!(n_tight > 0 && n_wide > n_tight, "{n_tight} vs {n_wide}");
+    }
+}

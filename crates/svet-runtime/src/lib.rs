@@ -22,6 +22,7 @@
 
 pub mod edit;
 pub mod entity_pool;
+pub mod far;
 pub mod light;
 pub mod startup;
 pub mod streaming;

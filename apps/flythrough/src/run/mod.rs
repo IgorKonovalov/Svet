@@ -122,15 +122,8 @@ pub(crate) struct Run {
     pub(crate) fade: Vec<FadeSample>,
     /// Whether the far field is placed in the mirror (`--far-field`).
     pub(crate) far_placed: bool,
-    /// Whether the frame draws the far field as last set: the menu's entry changes
-    /// `modes.far`, and the run sets the frame's when they differ.
-    pub(crate) far_applied: bool,
-    /// The levels' starts and the far limit the frame holds as last set (`run::far`'s
-    /// `Run::live_switch`): the live radii's.
-    pub(crate) far_switch: [f32; 4],
-    /// Whether every far level's ball has been read mirrored after the first frame (its
-    /// `far field: filled` line printed).
-    pub(crate) far_filled: bool,
+    /// Per-frame far-field state: applied on/off flag, live switch distances and first fill.
+    pub(crate) far_step: svet_runtime::far::FarStep,
     /// `--far-read`'s running sums.
     #[cfg(feature = "far-read")]
     pub(crate) far_reading: far_read::FarReading,

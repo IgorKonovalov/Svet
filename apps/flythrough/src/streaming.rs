@@ -256,7 +256,7 @@ impl Stream {
                 if !tick.is_multiple_of(CLIP_POLL_TICKS) {
                     return true;
                 }
-                let mirrored = svet_render::debug::clip_mirrored(mirror, at);
+                let mirrored = mirror.clip_mirrored(at);
                 if mirrored {
                     done.push((at, inserted, now_ms - at_tick(wanted)));
                 }

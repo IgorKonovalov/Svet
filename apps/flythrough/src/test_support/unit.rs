@@ -143,9 +143,7 @@ pub(crate) fn bare_run(writer: WorldWriter) -> Run {
         window_ms: [Vec::new(), Vec::new()],
         fade: Vec::new(),
         far_placed: false,
-        far_applied: false,
-        far_switch: [0.0; 4],
-        far_filled: false,
+        far_step: Default::default(),
         #[cfg(feature = "far-read")]
         far_reading: Default::default(),
         stream: None,

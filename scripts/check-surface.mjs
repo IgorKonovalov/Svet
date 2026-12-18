@@ -86,9 +86,9 @@ const PINS = {
     "debug", "entities", "exposure", "glam", "headless_device", "hud", "loading", "settings",
     "sky", "threads", "wgpu",
   ],
-  // 6
+  // 7
   "svet-runtime": [
-    "edit", "entity_pool", "light", "startup", "streaming", "tick",
+    "edit", "entity_pool", "far", "light", "startup", "streaming", "tick",
   ],
   // 29
   "svet-sim": [

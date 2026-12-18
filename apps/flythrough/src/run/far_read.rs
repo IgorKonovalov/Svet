@@ -123,7 +123,7 @@ impl Run {
         println!(
             "far read meshes frame {frame}: {:?}; per level [cells chunks, quads alone, quads \
              beside] {cost:?}",
-            svet_render::debug::far_stats(&gfx.mirror)
+            gfx.mirror.far_stats()
         );
         true
     }
@@ -254,7 +254,7 @@ impl Run {
                     })
                     .collect();
                 if frame == from {
-                    let switch = self.far_switch;
+                    let switch = self.far_step.switch();
                     r.mask = frame_mask(f, gpu, &records, &switch);
                 }
                 if let Some((prev, _)) = &r.last {
@@ -358,7 +358,7 @@ impl Run {
         let st = stream
             .stats
             .map(|st| [st.in_flight, st.queued, st.queued_clip, st.clip_in_flight]);
-        let far = svet_render::debug::far_stats(&gfx.mirror);
+        let far = gfx.mirror.far_stats();
         println!(
             "far read reference: at frame {frame}: streamer [in flight, queued, clip queued, clip in flight] {st:?}, mirror pending {}, far [pending, deferred syncs] {:?}, far quads {:?} of {:?}, light queue [jobs, in view waiting, fading, coarse] {:?}; {}",
             gfx.mirror.pending_chunks(),
