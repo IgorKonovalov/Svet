@@ -113,7 +113,7 @@ Against [docs/nfr.md](../nfr.md) section 2 (1080p internal -> 1440p FSR 2 Qualit
 
 ## Amendments
 
-None yet.
+- **2026-12-18 (close review, Finding 1):** Lower Phase 5's `Exposure::Manual` / `common.wgsl` positive clamp floor from `1e-4` to `1e-6` so physical noon-sky `Exposure::Manual(5e-5)` under `ToneMap::Identity` (`gpu_far_field::clip`, `gpu_aerial`) stays unclamped while still rejecting `<= 0` and non-finite inputs cleanly.
 
 ## Implementation log
 
