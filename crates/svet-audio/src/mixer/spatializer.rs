@@ -106,28 +106,41 @@ fn spatialize(
     input[..taps - 1].copy_from_slice(history);
     input[taps - 1..].copy_from_slice(block);
     let [new, old] = wet;
-    for (ear, y) in new.iter_mut().enumerate() {
-        convolve(input, hrtf.reversed(to, ear), &mut y[..n]);
-    }
+    let [new_l, new_r] = new;
+    convolve_stereo(
+        input,
+        hrtf.reversed(to, 0),
+        hrtf.reversed(to, 1),
+        &mut new_l[..n],
+        &mut new_r[..n],
+    );
     if from == to {
-        for (i, f) in out.chunks_exact_mut(2).enumerate() {
-            f[0] += new[0][i];
-            f[1] += new[1][i];
+        for (f, (&l, &r)) in out
+            .chunks_exact_mut(2)
+            .zip(new_l[..n].iter().zip(&new_r[..n]))
+        {
+            f[0] += l;
+            f[1] += r;
         }
     } else {
-        for (ear, y) in old.iter_mut().enumerate() {
-            convolve(input, hrtf.reversed(from, ear), &mut y[..n]);
-        }
+        let [old_l, old_r] = old;
+        convolve_stereo(
+            input,
+            hrtf.reversed(from, 0),
+            hrtf.reversed(from, 1),
+            &mut old_l[..n],
+            &mut old_r[..n],
+        );
         if n == BLOCK {
             for (i, (f, &w)) in out.chunks_exact_mut(2).zip(&CROSSFADE_256).enumerate() {
-                f[0] += old[0][i] + (new[0][i] - old[0][i]) * w;
-                f[1] += old[1][i] + (new[1][i] - old[1][i]) * w;
+                f[0] += old_l[i] + (new_l[i] - old_l[i]) * w;
+                f[1] += old_r[i] + (new_r[i] - old_r[i]) * w;
             }
         } else {
             for (i, f) in out.chunks_exact_mut(2).enumerate() {
                 let w = crossfade_weight(i, n);
-                f[0] += old[0][i] + (new[0][i] - old[0][i]) * w;
-                f[1] += old[1][i] + (new[1][i] - old[1][i]) * w;
+                f[0] += old_l[i] + (new_l[i] - old_l[i]) * w;
+                f[1] += old_r[i] + (new_r[i] - old_r[i]) * w;
             }
         }
     }
@@ -192,30 +205,93 @@ fn crossfade_weight(i: usize, n: usize) -> f32 {
     0.5 - 0.5 * (std::f32::consts::PI * x).cos()
 }
 
-/// Independent partial sums in [`convolve`]: one dependent chain of `f32` adds runs at one add
-/// latency per multiply-add, and the compiler may not reassociate it; eight chains vectorise.
+/// Output frames tiled together in [`convolve`] and [`convolve_stereo`]: eight lanes map to
+/// two 128-bit SSE registers or one 256-bit AVX register with no horizontal reduction per frame.
 const LANES: usize = 8;
 
 /// `out[n] = sum_j h_reversed[j] * input[n + j]`: a causal FIR over `input`, which holds
-/// `h_reversed.len() - 1` samples of history before the block. The products accumulate in
-/// [`LANES`] partial sums (lane `l` takes every tap `j` with `j % LANES == l`), added together
-/// at the end, then any taps past the last whole group of [`LANES`].
+/// `h_reversed.len() - 1` samples of history before the block. Tiled across [`LANES`] output
+/// frames per tap so each filter coefficient broadcasts once across 8 contiguous input samples.
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "dual-ear path uses convolve_stereo; tested directly against f64"
+    )
+)]
 fn convolve(input: &[f32], h_reversed: &[f32], out: &mut [f32]) {
     let taps = h_reversed.len();
-    let (h_lanes, h_rest) = h_reversed.as_chunks::<LANES>();
-    for (n, y) in out.iter_mut().enumerate() {
-        let (x_lanes, x_rest) = input[n..n + taps].as_chunks::<LANES>();
+    if taps == 0 {
+        out.fill(0.0);
+        return;
+    }
+    let n = out.len();
+    assert!(input.len() >= n + taps - 1);
+    let full = n / LANES * LANES;
+    for base in (0..full).step_by(LANES) {
+        let win = &input[base..base + taps + LANES - 1];
         let mut acc = [0.0f32; LANES];
-        for (xs, hs) in x_lanes.iter().zip(h_lanes) {
-            for ((a, x), h) in acc.iter_mut().zip(xs).zip(hs) {
+        for (j, &h) in h_reversed.iter().enumerate() {
+            let xs = &win[j..j + LANES];
+            for (a, &x) in acc.iter_mut().zip(xs) {
                 *a += x * h;
             }
         }
-        let mut sum = acc.iter().sum::<f32>();
-        for (x, h) in x_rest.iter().zip(h_rest) {
+        out[base..base + LANES].copy_from_slice(&acc);
+    }
+    for (i, y) in out[full..].iter_mut().enumerate() {
+        let win = &input[full + i..full + i + taps];
+        let mut sum = 0.0f32;
+        for (&x, &h) in win.iter().zip(h_reversed) {
             sum += x * h;
         }
         *y = sum;
+    }
+}
+
+/// Dual-ear causal FIR over one shared `input` window: writes `out_l` from `h_left` and
+/// `out_r` from `h_right` in one pass over `input`, tiled [`LANES`] output frames at a time.
+fn convolve_stereo(
+    input: &[f32],
+    h_left: &[f32],
+    h_right: &[f32],
+    out_l: &mut [f32],
+    out_r: &mut [f32],
+) {
+    let taps = h_left.len();
+    assert_eq!(h_right.len(), taps);
+    let n = out_l.len();
+    assert_eq!(out_r.len(), n);
+    if taps == 0 {
+        out_l.fill(0.0);
+        out_r.fill(0.0);
+        return;
+    }
+    assert!(input.len() >= n + taps - 1);
+    let full = n / LANES * LANES;
+    for base in (0..full).step_by(LANES) {
+        let win = &input[base..base + taps + LANES - 1];
+        let mut acc_l = [0.0f32; LANES];
+        let mut acc_r = [0.0f32; LANES];
+        for (j, (&hl, &hr)) in h_left.iter().zip(h_right).enumerate() {
+            let xs = &win[j..j + LANES];
+            for ((al, ar), &x) in acc_l.iter_mut().zip(&mut acc_r).zip(xs) {
+                *al += x * hl;
+                *ar += x * hr;
+            }
+        }
+        out_l[base..base + LANES].copy_from_slice(&acc_l);
+        out_r[base..base + LANES].copy_from_slice(&acc_r);
+    }
+    for i in full..n {
+        let win = &input[i..i + taps];
+        let (mut sum_l, mut sum_r) = (0.0f32, 0.0f32);
+        for (&x, (&hl, &hr)) in win.iter().zip(h_left.iter().zip(h_right)) {
+            sum_l += x * hl;
+            sum_r += x * hr;
+        }
+        out_l[i] = sum_l;
+        out_r[i] = sum_r;
     }
 }
 
@@ -297,6 +373,45 @@ mod tests {
             worst = worst.max(rel);
         }
         println!("convolve against f64, {TAPS} taps x {BLOCK}: worst relative error {worst:e}");
+    }
+
+    /// Dual-ear 8-frame tiled convolution matches both naive `f64` (within `1e-5` relative error)
+    /// and single-ear [`convolve`] bit-for-bit across aligned (`256`) and tail (`253`, `7`) block
+    /// sizes and odd/even tap counts.
+    #[test]
+    fn convolve_stereo_matches_f64_and_single_ear_across_tails() {
+        for (taps, frames) in [(128usize, BLOCK), (127, 253), (17, 7)] {
+            let hl = noise(0x0150_0001 ^ taps as u64, taps);
+            let hr = noise(0x0150_0002 ^ frames as u64, taps);
+            let input = noise(0x0150_0003 ^ (taps + frames) as u64, taps - 1 + frames);
+            let mut out_l = vec![0.0f32; frames];
+            let mut out_r = vec![0.0f32; frames];
+            let mut ref_l = vec![0.0f32; frames];
+            let mut ref_r = vec![0.0f32; frames];
+            convolve_stereo(&input, &hl, &hr, &mut out_l, &mut out_r);
+            convolve(&input, &hl, &mut ref_l);
+            convolve(&input, &hr, &mut ref_r);
+            assert_eq!(
+                out_l, ref_l,
+                "left ear mismatch ({taps} taps, {frames} frames)"
+            );
+            assert_eq!(
+                out_r, ref_r,
+                "right ear mismatch ({taps} taps, {frames} frames)"
+            );
+            for (ear, (h, out)) in [(&hl, &out_l), (&hr, &out_r)].into_iter().enumerate() {
+                for (n, &y) in out.iter().enumerate() {
+                    let products = (0..taps).map(|j| f64::from(h[j]) * f64::from(input[n + j]));
+                    let want: f64 = products.clone().sum();
+                    let scale: f64 = products.map(f64::abs).sum();
+                    let rel = (f64::from(y) - want).abs() / scale;
+                    assert!(
+                        rel < 1e-5,
+                        "ear {ear} ({taps} taps, {frames} frames) out[{n}]={y} vs {want}: rel {rel}"
+                    );
+                }
+            }
+        }
     }
 
     /// Plan 0148 Phase 3: `CROSSFADE_256[i]` matches `0.5 - 0.5 * (PI * (i + 1) / 257.0).cos()`

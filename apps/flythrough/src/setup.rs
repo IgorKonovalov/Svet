@@ -524,8 +524,9 @@ fn castle_stone(table: &MaterialTable) -> Result<svet_world::MaterialId, String>
         .ok_or_else(|| "--castle: the world's table has no castle rows".to_owned())
 }
 
-/// `--castle`'s source over `base` at `site`: the castle generated, encoded (and written to
-/// `--castle-out`), parsed, mapped and placed ([`crate::castle_stamped`]), each stage's time
+/// `--castle`'s source over `base` at `site`: the castle generated, encoded and written when
+/// `--castle-out` is set (and parsed back so the written file is verified), mapped directly
+/// from `&VoxFile` otherwise, and placed ([`crate::castle_stamped`]), each stage's time
 /// printed, then the prefabs' bytes.
 pub(crate) fn castle_source<S: svet_world::WorldSource>(
     base: S,
@@ -542,25 +543,28 @@ pub(crate) fn castle_source<S: svet_world::WorldSource>(
         file.models.len(),
         ms_since(t)
     );
-    let t = now();
-    let bytes = svet_assets::encode(&file);
-    drop(file);
-    println!(
-        "castle: encoded {} bytes of .vox in {:.0} ms",
-        bytes.len(),
-        ms_since(t)
-    );
-    if let Some(path) = out {
+    let file = if let Some(path) = out {
+        let t = now();
+        let bytes = svet_assets::encode(&file);
+        drop(file);
+        println!(
+            "castle: encoded {} bytes of .vox in {:.0} ms",
+            bytes.len(),
+            ms_since(t)
+        );
         match std::fs::write(path, &bytes) {
             Ok(()) => println!("castle: wrote {}", path.display()),
             Err(e) => eprintln!("flythrough: --castle-out {}: {e}", path.display()),
         }
-    }
-    let t = now();
-    let file = svet_assets::VoxFile::parse(&bytes)
-        .map_err(|e| format!("the generated castle does not parse: {e}"))?;
-    drop(bytes);
-    println!("castle: parsed in {:.0} ms", ms_since(t));
+        let t = now();
+        let parsed = svet_assets::VoxFile::parse(&bytes)
+            .map_err(|e| format!("the generated castle does not parse: {e}"))?;
+        drop(bytes);
+        println!("castle: parsed in {:.0} ms", ms_since(t));
+        parsed
+    } else {
+        file
+    };
     let t = now();
     let placements = castle::castle_prefabs_on(&file, site, stone)
         .map_err(|e| format!("the castle's palette map: {e}"))?;

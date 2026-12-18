@@ -2,19 +2,6 @@
 
 World generation, terrain, far-field rings, runtime boundary and stamping entries from [`../backlog.md`](../backlog.md). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
-## World generation and audio SIMD throughput (owner, 2026-12-17)
-
-Unit F of [the deep code audit](../reviews/2026-12-17-deep-audit.md) (section 1.4, bit-identical
-voxels, no knob): add `canyon.band` early-outs to `Ruins` `Bounded::chunk`, `Bounded::halo` and
-`RuinsSource::halo`, pool `Halo` and `Site` in `thread_local!`, Z-cull `drape::lay` in
-`PlantedSource::plant_into`, and add `SITE_OFFSETS` to `Moss`/`Stain`; delegate `StampedSource`
-`coarse_chunk`, `coarse_halo`, `halo` and `column` to `self.base` when disjoint from placement
-AABBs; pre-schedule `--woods sizes` clusters as parallel jobs and make `levels_tiled` single-pass
-over non-cubic bounds; pass `&[MaterialId; 512]` in `ChunkMips::pack` (dropping 73 `Box` allocs a
-chunk) and drop `castle_source`'s in-memory `.vox` round-trip; tile `svet-audio` `convolve` 8
-frames wide across L/R and slice-split `render_tap`. **Pick up:** Wave 2 (after in-progress Plans
-0116, 0144 and 0145 close), in parallel with GPU perf Units 0143/D/E, before later world plans.
-
 ## `WorldRuntime` coordinator in `svet-runtime` and `svet-inspect` decoupling (owner, 2026-12-17)
 
 Unit G of [the deep code audit](../reviews/2026-12-17-deep-audit.md) (section 3, widening

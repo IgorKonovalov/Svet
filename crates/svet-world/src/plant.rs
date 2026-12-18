@@ -585,22 +585,32 @@ impl<S, P: Planting> PlantedSource<S, P> {
             if let Some(d) = &item.drape
                 && let Some(cuts) = item.drape_cuts()
             {
-                writes.clear();
-                drape::lay_in(
-                    d,
-                    &cuts.near,
-                    plant.at,
-                    plant.rot,
-                    [lo, hi],
-                    reader,
-                    &is_ground,
-                )
-                .voxels(d.material, &mut writes);
-                remap_writes(pairs, &mut writes);
-                sink.put(&mut writes);
+                let [zlo, zhi] = cuts.near.z_band(plant.at.0[2]);
+                if zhi >= lo[2] && zlo <= hi[2] {
+                    writes.clear();
+                    drape::lay_in(
+                        d,
+                        &cuts.near,
+                        plant.at,
+                        plant.rot,
+                        [lo, hi],
+                        reader,
+                        &is_ground,
+                    )
+                    .voxels(d.material, &mut writes);
+                    if !writes.is_empty() {
+                        remap_writes(pairs, &mut writes);
+                        sink.put(&mut writes);
+                    }
+                }
             }
-            sink.blit(&p, pairs, plo, phi);
-            if let Some(cols) = item.fill_columns() {
+            if (0..3).all(|k| phi[k] >= lo[k] && plo[k] <= hi[k]) {
+                sink.blit(&p, pairs, plo, phi);
+            }
+            if let Some(cols) = item.fill_columns()
+                && plo[2] - drape::REST_DEPTH <= hi[2]
+                && phi[2] > lo[2]
+            {
                 writes.clear();
                 if is_z_turn(plant.rot) {
                     drape::fill(cols, &p, plo, [lo, hi], reader, &is_ground, &mut writes);
@@ -614,8 +624,10 @@ impl<S, P: Planting> PlantedSource<S, P> {
                     let view = Turned::new(Arc::new(turned), Rot::IDENTITY);
                     drape::fill(&own, &view, plo, [lo, hi], reader, &is_ground, &mut writes);
                 }
-                remap_writes(pairs, &mut writes);
-                sink.put(&mut writes);
+                if !writes.is_empty() {
+                    remap_writes(pairs, &mut writes);
+                    sink.put(&mut writes);
+                }
             }
         }
     }
@@ -651,21 +663,26 @@ impl<S, P: Planting> PlantedSource<S, P> {
             {
                 let half = &c.half;
                 let cell = VoxelCoord(at.map(|v| v.div_euclid(2)));
-                writes.clear();
-                drape::lay_in(
-                    half,
-                    &c.far,
-                    cell,
-                    plant.rot,
-                    [lo, hi],
-                    &mut reader,
-                    &is_ground,
-                )
-                .voxels(half.material, &mut writes);
-                writes.retain(|(v, _)| (0..3).all(|k| (lo[k]..=hi[k]).contains(&v[k])));
-                remap_writes(pairs, &mut writes);
-                wrote |= !writes.is_empty();
-                sink.put(&mut writes);
+                let [zlo, zhi] = c.far.z_band(cell.0[2]);
+                if zhi >= lo[2] && zlo <= hi[2] {
+                    writes.clear();
+                    drape::lay_in(
+                        half,
+                        &c.far,
+                        cell,
+                        plant.rot,
+                        [lo, hi],
+                        &mut reader,
+                        &is_ground,
+                    )
+                    .voxels(half.material, &mut writes);
+                    writes.retain(|(v, _)| (0..3).all(|k| (lo[k]..=hi[k]).contains(&v[k])));
+                    if !writes.is_empty() {
+                        remap_writes(pairs, &mut writes);
+                        wrote = true;
+                        sink.put(&mut writes);
+                    }
+                }
             }
             if let Some(c) = item.far_copy(level, plant.rot) {
                 let [clo, chi] = c.cell_box(level, at);

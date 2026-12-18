@@ -346,3 +346,131 @@ fn the_demo_vector_holds() {
     }
     assert_eq!(vector, DEMO_VECTOR);
 }
+
+fn hash_halo(h: &Halo) -> u64 {
+    let mut fnv = svet_world::hash::Fnv1a::default();
+    let min = h.min().0;
+    let size = h.size();
+    for z in 0..size[2] {
+        for y in 0..size[1] {
+            for x in 0..size[0] {
+                let m = h.get(VoxelCoord([min[0] + x, min[1] + y, min[2] + z]));
+                fnv.write(&m.to_le_bytes());
+            }
+        }
+    }
+    fnv.finish()
+}
+
+/// Deterministic FNV-1a hashes of `RuinsSource` and `Vegetated` over a full 3D chunk box
+/// covering deep-stone, rock-skin, surface/ruin, and sky strata (`chunk`, `halo`, `column`,
+/// `coarse_chunk`), pinned from commit `0a023854` (Plan 0150 Phase 1).
+#[test]
+fn ruins_3d_box_hashes_match_baseline() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use svet_world::lod::{ClipCoord, ClipFill, MipRule};
+
+    struct Counted<S>(S, AtomicUsize);
+    impl<S: WorldSource> WorldSource for Counted<S> {
+        fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            self.0.chunk(coord, out);
+        }
+        fn halo(&self, out: &mut Halo) {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            self.0.halo(out);
+        }
+    }
+
+    let src = source();
+    let world = vegetated(src);
+    let zs = [-14, -8, -6, -5, -4, -2, 16];
+    let mut coords = Vec::new();
+    for &cz in &zs {
+        for cy in 13..15 {
+            for cx in 18..20 {
+                coords.push(ChunkCoord([cx, cy, cz]));
+            }
+        }
+    }
+    let veg_chunks = generate(&world, &coords);
+    let raw_chunks = generate(&src, &coords);
+
+    let mut h_veg_chunk = svet_world::hash::Fnv1a::default();
+    let mut h_raw_chunk = svet_world::hash::Fnv1a::default();
+    for c in &coords {
+        h_veg_chunk.write(&svet_world::decorate::chunk_hash(&veg_chunks[c]).to_le_bytes());
+        h_raw_chunk.write(&svet_world::decorate::chunk_hash(&raw_chunks[c]).to_le_bytes());
+    }
+
+    let mut h_raw_halo = svet_world::hash::Fnv1a::default();
+    let mut h_veg_halo = svet_world::hash::Fnv1a::default();
+    for &cz in &[-14, -6, -5, 16] {
+        let c = ChunkCoord([18, 13, cz]);
+        let mut rh = Halo::around(c, 4);
+        src.halo(&mut rh);
+        h_raw_halo.write(&hash_halo(&rh).to_le_bytes());
+        let mut vh = Halo::around(c, 4);
+        world.halo(&mut vh);
+        h_veg_halo.write(&hash_halo(&vh).to_le_bytes());
+    }
+
+    let mut h_col = svet_world::hash::Fnv1a::default();
+    let mut col = vec![AIR; 64 * 8];
+    for &(x, y) in &[(1155, 835), (1200, 900), (1250, 940)] {
+        src.column([x, y], -512..0, &mut col);
+        for &m in &col {
+            h_col.write(&m.to_le_bytes());
+        }
+    }
+
+    let mut h_coarse = svet_world::hash::Fnv1a::default();
+    for level in 1..=3u8 {
+        let span = 64 << level;
+        let cx = 1200i32.div_euclid(span);
+        let cy = 900i32.div_euclid(span);
+        for cz in [-4, -1, 0, 4] {
+            let at = ClipCoord::new(level, [cx, cy, cz]);
+            let mut out = Chunk::default();
+            match world.coarse_chunk(at, MipRule::Half, &mut out) {
+                ClipFill::Uniform(m) => {
+                    h_coarse.write(&[1u8]);
+                    h_coarse.write(&m.to_le_bytes());
+                }
+                ClipFill::Cells => {
+                    h_coarse.write(&[2u8]);
+                    h_coarse.write(&svet_world::decorate::chunk_hash(&out).to_le_bytes());
+                }
+                ClipFill::Unsupported => panic!("{at:?}: unsupported"),
+            }
+        }
+    }
+
+    assert_eq!(h_veg_chunk.finish(), 0x636078814bb5cbed, "veg chunk hash");
+    assert_eq!(h_raw_chunk.finish(), 0xaa17c92813a68315, "raw chunk hash");
+    assert_eq!(h_raw_halo.finish(), 0x89c936d8a9401231, "raw halo hash");
+    assert_eq!(h_veg_halo.finish(), 0xcd5328cf03b20a1f, "veg halo hash");
+    assert_eq!(h_col.finish(), 0x0bca547739bad7e1, "column hash");
+    assert_eq!(h_coarse.finish(), 0x4ef9e58ad43692d2, "coarse_chunk hash");
+
+    // Verify level-0 Bounded early-outs skip the stack on deep-stone and sky chunks/halos.
+    let counted = ruins::Bounded::new(src, Counted(world.stack().clone(), AtomicUsize::new(0)));
+    for &(cz, want) in &[(-14, Some(src.rows.stone)), (16, Some(AIR)), (-5, None)] {
+        let c = ChunkCoord([18, 13, cz]);
+        let lo = c.min_voxel().0;
+        let hi = lo.map(|v| v + 63);
+        assert_eq!(counted.bound_voxels(lo, hi), want, "cz={cz}");
+        let before = counted.stack().1.load(Ordering::Relaxed);
+        let mut chunk = Chunk::default();
+        counted.chunk(c, &mut chunk);
+        let mut halo = Halo::around(c, 4);
+        counted.halo(&mut halo);
+        let calls = counted.stack().1.load(Ordering::Relaxed) - before;
+        if want.is_some() {
+            assert_eq!(calls, 0, "bounded cz={cz} must skip stack");
+        } else {
+            assert_eq!(calls, 2, "in-band cz={cz} delegates chunk and halo");
+        }
+        assert_eq!(chunk, veg_chunks[&c], "bounded chunk matches baseline");
+    }
+}

@@ -82,8 +82,10 @@ fn a_block_takes_its_majority_with_ties_low_and_air_last() {
 
 #[test]
 fn a_uniform_chunk_has_only_uniform_mip_bricks() {
+    use svet_world::lod::MipRule;
     for m in [AIR, 3] {
-        let mips = ChunkMips::build(&Chunk::uniform(m));
+        let chunk = Chunk::uniform(m);
+        let mips = ChunkMips::build(&chunk);
         for n in 1..=3 {
             assert!(
                 mips.level(n).iter().all(|b| *b == Brick::Uniform(m)),
@@ -91,6 +93,11 @@ fn a_uniform_chunk_has_only_uniform_mip_bricks() {
             );
         }
         assert_eq!(mips.full_bricks(), 0);
+        for rule in [MipRule::AnySolid, MipRule::Half, MipRule::Porous] {
+            let ruled = ChunkMips::build_with(&chunk, rule);
+            assert_eq!(ruled, mips, "{m} {rule:?}");
+            assert_eq!(ruled.full_bricks(), 0);
+        }
     }
 }
 

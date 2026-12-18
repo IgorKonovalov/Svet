@@ -85,6 +85,19 @@ const STRAND_SALT: u64 = 0x57A4_0000_0000_0000;
 const LENGTHS: usize = (VINE_MAX - VINE_MIN + 1) as usize;
 /// The widest strand's sideways steps: its box is `2 * DRIFT_MAX + 1` across.
 const DRIFT_MAX: i8 = ((VINE_MAX - 1) / VINE_DRIFT as u32) as i8;
+/// Each vine length's top offset from its anchor ([`Stain::vine_top`]), for
+/// [`Decoration::SITE_OFFSETS`].
+const VINE_TOPS: [[i8; 3]; LENGTHS] = {
+    let mut t = [[0i8; 3]; LENGTHS];
+    let mut i = 0;
+    while i < LENGTHS {
+        let h = VINE_MIN + i as u32;
+        let m = ((h - 1) / VINE_DRIFT as u32) as i8;
+        t[i] = [m, m, (h - 1) as i8];
+        i += 1;
+    }
+    t
+};
 
 /// The four side faces' offsets.
 const SIDES: [[i32; 2]; 4] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -262,10 +275,21 @@ impl Decoration for Moss {
     /// tuft's footprint (`2 * 3 + 1` wide from its corner).
     const READS: Reads = Reads::new([-1, -1, -1], [6, 6, MOSS_REACH as i8]);
     const TURNS: Turns = Turns::None;
+    /// A tuft's anchor sits at the air voxel directly over a mossed top.
+    const SITE_OFFSETS: &'static [[i8; 3]] = &[[0, 0, 0]];
+    /// The air anchor voxel and the ground voxel directly beneath it.
+    const SITE_READS: Reads = Reads::new([0, 0, -1], [0, 0, 0]);
 
     /// No moss, spill or tuft without air over ground, and stone or sand for the ground.
     fn skips(&self, present: Present) -> bool {
         !present.has(AIR) || !(has_rock(&self.rows, present) || present.has(self.rows.sand))
+    }
+
+    /// Surface air voxel over ground passing the tuft odds hash.
+    fn site(&self, n: &Neighborhood<'_>) -> bool {
+        n.material() == AIR
+            && ground(&self.rows, n.get([0, 0, -1]))
+            && hash3(self.seed ^ TUFT_SALT, n.at().0).is_multiple_of(TUFT_ODDS)
     }
 
     fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {
@@ -386,10 +410,25 @@ impl Decoration for Stain {
     /// its widest strand.
     const READS: Reads = Reads::new([-1, -1, -1], [2 * DRIFT_MAX, 2 * DRIFT_MAX, STAIN[1] as i8]);
     const TURNS: Turns = Turns::None;
+    /// A vine's top offset from its anchor, for every length in `VINE_MIN..=VINE_MAX`.
+    const SITE_OFFSETS: &'static [[i8; 3]] = &VINE_TOPS;
+    /// The hanging point, two air voxels beneath it (`VINE_MIN == 3`), its side holds and the
+    /// voxels directly above them; stays inside [`Stain::READS`] for every offset in `VINE_TOPS`.
+    const SITE_READS: Reads = Reads::new([-1, -1, -2], [1, 1, 1]);
 
     /// No stain or vine without air beside or under rock or moss.
     fn skips(&self, present: Present) -> bool {
         !(present.has(AIR) && (has_rock(&self.rows, present) || present.has(self.rows.moss)))
+    }
+
+    /// Hanging point for a vine of at least [`VINE_MIN`]: air down 3 voxels, passing the vine
+    /// odds hash, beside a holding lip or beneath a holding ceiling.
+    fn site(&self, n: &Neighborhood<'_>) -> bool {
+        n.material() == AIR
+            && n.get([0, 0, -1]) == AIR
+            && n.get([0, 0, -2]) == AIR
+            && hash3(self.seed ^ VINE_SALT, n.at().0).is_multiple_of(VINE_ODDS)
+            && self.hangs_from(n, [0, 0, 0])
     }
 
     fn decide(&self, n: &Neighborhood<'_>, _v: VoxelCoord) -> MaterialId {

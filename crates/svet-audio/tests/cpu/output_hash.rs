@@ -134,9 +134,9 @@ fn a_fixed_scene_renders_to_a_pinned_hash() {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     render_scene(|_, out| h = fnv(out, h));
     println!("output hash {h:016x}");
-    // Pinned on Linux with the compile-time f64 raised-cosine LUT (`CROSSFADE_256`, Plan 0148
-    // Phase 3; energies and probe samples below stay within 1e-5 of the pre-LUT reading).
-    assert_eq!(h, 0x0d8b_e480_6834_b873, "the output of the fixed scene");
+    // Pinned on Linux with 8-frame dual-ear SIMD convolution (Plan 0150 Phase 4; energies stay
+    // within 1e-8 relative and probe samples within 3e-7 absolute of the pre-change values).
+    assert_eq!(h, 0x0750_363b_3d59_beba, "the output of the fixed scene");
 }
 
 /// The blocks each room holds: `render_scene` hands over at blocks 250, 500 and 750.

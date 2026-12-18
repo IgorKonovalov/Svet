@@ -75,30 +75,45 @@ fn tile_voxels(all: &[Part], tile: Tile) -> Vec<([u8; 4], Stage)> {
     let hi = [0, 1, 2].map(|k| tile.lo[k] + tile.size[k] as i32);
     let parts: Vec<&Part> = all.iter().filter(|p| p.meets(tile.lo, hi)).collect();
     let [sx, sy, _] = tile.size.map(|s| s as usize);
-    // The parts whose box covers each column, in evaluation order.
-    let mut columns: Vec<Vec<&Part>> = Vec::with_capacity(sx * sy);
+    // The parts whose box covers each column, in evaluation order, flattened into one CSR
+    // buffer to avoid one Vec allocation per column.
+    let mut col_parts: Vec<&Part> = Vec::with_capacity(sx * sy);
+    let mut col_offsets: Vec<u32> = Vec::with_capacity(sx * sy + 1);
+    col_offsets.push(0);
+    let mut row_parts: Vec<&Part> = Vec::with_capacity(parts.len());
     for y in 0..sy as i32 {
+        let v = tile.lo[1] + y;
+        row_parts.clear();
+        row_parts.extend(
+            parts
+                .iter()
+                .copied()
+                .filter(|p| (p.lo[1]..p.hi[1]).contains(&v)),
+        );
         for x in 0..sx as i32 {
-            let (u, v) = (tile.lo[0] + x, tile.lo[1] + y);
-            columns.push(
-                parts
-                    .iter()
-                    .copied()
-                    .filter(|p| (p.lo[0]..p.hi[0]).contains(&u) && (p.lo[1]..p.hi[1]).contains(&v))
-                    .collect(),
-            );
+            let u = tile.lo[0] + x;
+            for &p in &row_parts {
+                if (p.lo[0]..p.hi[0]).contains(&u) {
+                    col_parts.push(p);
+                }
+            }
+            col_offsets.push(u32::try_from(col_parts.len()).expect("column parts fit in u32"));
         }
     }
     let mut voxels = Vec::new();
     for z in 0..tile.size[2] {
         let w = tile.lo[2] + z as i32;
         for y in 0..tile.size[1] {
+            let row_base = sx * y as usize;
+            let v = tile.lo[1] + y as i32;
             for x in 0..tile.size[0] {
-                let col = &columns[x as usize + sx * y as usize];
-                if col.is_empty() {
+                let idx = x as usize + row_base;
+                let start = col_offsets[idx] as usize;
+                let end = col_offsets[idx + 1] as usize;
+                if start == end {
                     continue;
                 }
-                let (i, stage) = index_at(col, tile.lo[0] + x as i32, tile.lo[1] + y as i32, w);
+                let (i, stage) = index_at(&col_parts[start..end], tile.lo[0] + x as i32, v, w);
                 if let (1.., Some(stage)) = (i, stage) {
                     voxels.push(([x as u8, y as u8, z as u8, i], stage));
                 }
