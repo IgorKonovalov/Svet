@@ -1,6 +1,6 @@
 # 0149: Lossless shader, post and far-raster cuts
 
-> **Status:** draft, 2026-12-18
+> **Status:** approved, 2026-12-18
 > **Milestone:** M10 — Engine polish & audit Wave 2
 > **ADRs:** ADR-0004, ADR-0023, ADR-0034, ADR-0055, ADR-0102, ADR-0117
 > **Runs:** Wave 2 on the GPU lock, after [0143](0143-the-smoothed-sky-normal-computed-once.md) merges; ahead of Audit Unit E.
