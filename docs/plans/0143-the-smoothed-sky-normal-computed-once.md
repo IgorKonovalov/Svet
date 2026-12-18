@@ -121,7 +121,7 @@ fn gradient_code(g: vec3<i32>) -> u32 {
 | 2: The spike: where the remaining sky term's time goes | dev | done (RTX Floor spike logged in `docs/plans/logs/0143.md`; decision rule picks C1 with `hit_info` bit-budget & `H` caveats noted for Phase 3) |
 | 3: Carrier C2 (cross-brick border masks) and dropping `Walk` from `temporal` | dev | done (`P_TEMPORAL`/`P_TEMPORAL_COUNTING` drop `WALK_WGSL` & `ENTITY_WGSL`; all 512 coordinates + cross-brick neighbour kinds match lookup bit-for-bit on RTX & lavapipe; goldens unchanged; RTX Floor ABBA `temporal + hit` `-0.391..-0.616 ms` forest, `-0.713..-0.753 ms` ruins, `-0.154..-0.160 ms` cave in `docs/plans/logs/0143.md`) |
 | 4: Removals and the docs | dev | done (`skygradoff`/`skydirsoff` removed and refused; shader headers & `docs/flythrough.md` updated; `check-budgets.mjs` 187/188 flags unchanged; `ci-cheap.mjs` 20/20; all 86 Phase 3 RTX GPU tests pass; `loc.mjs` delta logged in `docs/plans/logs/0143.md`) |
-| 5: The tip's readings | dev | not started |
+| 5: The tip's readings | dev | done (RTX Floor/High tip batch at merged tip `e20cd213` recorded in `docs/nfr.md` §2, `docs/nfr/02-frame-budget.md`, and `docs/plans/logs/0143.md`; 8 RADV night cells queued in `.git/svet-night-queue`) |
 
 ### Notes
 
@@ -133,8 +133,8 @@ fn gradient_code(g: vec3<i32>) -> u32 {
 ### Close triggers
 
 - **Public API changed:** none
-- **Budget readings:** `docs/nfr.md` section 2 (Denoise and Primary rays on RTX and RENOIR night batch)
-- **Tip check:** pending
+- **Budget readings:** `docs/nfr.md` section 2 (Denoise and Primary rays on RTX 3080 Laptop at `e20cd213`: Floor Denoise 1.237 forest, 1.304 hills, 1.349 ruins, 0.482 cave; High forest 3.606; 8 RADV Portable/Floor cells queued in `.git/svet-night-queue`)
+- **Tip check:** exit 0 at `e20cd213` (narrowed `lane.sh phase`, workspace clippy with CI features, `cargo fmt --all --check`, `cargo deny check`, `ci-cheap.mjs` 20/20)
 - **Outstanding `human` phases:** none
 
 ## Followups

@@ -1901,3 +1901,25 @@ Before the flag (tip `beeec1dc`) the same lines read +0.231 and +0.476; the outd
 accepted the +0.15 ms (2026-12-15); the backlog's "The landing fade's code in the tap costs
 `gpu:temporal` 0.15 ms at rest" names the way back. Not read: RADV RENOIR (a night cell after
 the merge).
+
+## The smoothed sky normal, computed once (Plan 0143)
+
+Merged tip `e20cd213` (lazy `window_term_normal`, 6x `countOneBits` + C2 cross-brick border
+mask `gradient27_normal` in `mirror.wgsl`, `WALK_WGSL` and `ENTITY_WGSL` dropped from
+`temporal`), release with `--features profiler`, ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS
+CAPPED 3301/4683 MHz, RTX 3080 Laptop 8 GB at P0 1575-1755 MHz), 1920 x 1080, `--settle-far
+--frames 600 --sync-ms 0` (outdoors) / `--frames 600` (cave), exclusive perf lock, 1-minute
+load 2.53 to 8.29 (loaded: indicative). Phase 1 and Phase 3 ABBA pairs live in
+[`docs/plans/logs/0143.md`](../plans/logs/0143.md).
+
+| scene | `gpu:temporal` (ms) | `gpu:atrous` (ms) | Denoise sum (ms) | `gpu:hit` (ms) | `gpu:far raster` (ms) | `[gpu]` sum (ms) |
+|---|---|---|---|---|---|---|
+| Floor forest | 0.962 | 0.275 | 1.237 | 0.833 | 2.472 | 7.116 |
+| Floor hills | 1.027 | 0.277 | 1.304 | 1.449 | 1.521 | 7.285 |
+| Floor ruins | 1.078 | 0.271 | 1.349 | 1.211 | 1.039 | 6.226 |
+| Floor cave | 0.209 | 0.273 | 0.482 | 0.492 | - | 3.093 |
+| High forest | 2.566 | 1.040 | 3.606 | 2.035 | 1.982 | 11.434 |
+
+RADV RENOIR night batch (8 cells: Portable 1280 x 720 and Floor 1920 x 1080, forest and ruins,
+tip and `--sky-normal face`, `--settle-far --frames 600 --still-at 599`) queued in
+`.git/svet-night-queue` on `live/bin/flythrough-p5` (`e20cd213`).
