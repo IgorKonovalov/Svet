@@ -2,19 +2,6 @@
 
 GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
-## Mirror sync, light-range allocator and frame CPU stutter (owner, 2026-12-17)
-
-Unit E of [the deep code audit](../reviews/2026-12-17-deep-audit.md) (sections 1.2.3 and 1.3, no
-knob): move `Residency` `Arc::make_mut` outside `world.store.write_lock()` and feed `(loaded,
-evicted)` deltas to the bake thread; replace `PoolAlloc`'s O(N) `a.free` scans with per-page
-free-slot bitsets (`[u64; 32]`) for O(1) `spare_in_page`/`release_page` and contiguous page
-locality; give `sync_far` its own `SyncStats` stage, store 1-bit/cell clip masks for `far_sun`
-instead of full bricks, drop `m.quads.clone()`, keep a persistent sorted `dirty_columns` queue,
-stack-allocate `tile_mips`, and expose O(1) `GpuWorld::far_pending()`; move `lights.rs` to
-quarter-step binned Best-Fit + 1D-contiguous victim eviction + cached `ChunkLights` slices;
-coalesce post-submit `device.poll`, untimed `ComputePass`es and no-op `write_far_sun`/HUD writes.
-**Pick up:** after Unit D on the Perf track.
-
 ## Portable on the baseline iGPU misses its 33.3 ms line while the view loads (RENOIR, 2026-12-16)
 
 Plan 0131's post-merge RENOIR cell (main `5988e562`, outdoor, Portable 1280 x 720 from 640 x

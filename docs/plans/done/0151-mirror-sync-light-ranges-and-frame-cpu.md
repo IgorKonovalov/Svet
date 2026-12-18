@@ -1,16 +1,16 @@
 # 0151: Mirror sync, light ranges and frame CPU
 
-> **Status:** in-progress, 2026-12-18
+> **Status:** done (2026-12-18)
 > **Milestone:** M10 — Engine polish & audit Wave 2
 > **ADRs:** ADR-0002, ADR-0013, ADR-0046, ADR-0083, ADR-0105, ADR-0112
-> **Runs:** Wave 2 on the GPU lock, after [0149](done/0149-lossless-shader-post-and-far-raster-cuts.md) merges; ahead of Audit Unit G.
+> **Runs:** Wave 2 on the GPU lock, after [0149](0149-lossless-shader-post-and-far-raster-cuts.md) merges; ahead of Audit Unit G.
 
 ## Goal
 
 Eliminate main-thread frame stutter, global store write-lock stalls, dead clip-record VRAM and
 light-range eviction churn identified in sections 1.2.3 and 1.3 of the
-[2026-12-17 deep audit](../reviews/2026-12-17-deep-audit.md) (tracked as Audit Unit E in
-[performance-and-frame.md](../backlog/performance-and-frame.md)). Every change is lossless in
+[2026-12-17 deep audit](../../reviews/2026-12-17-deep-audit.md) (tracked as Audit Unit E in
+[performance-and-frame.md](../../backlog/performance-and-frame.md)). Every change is lossless in
 rendered output, adds zero knobs and needs no owner window.
 
 ## Phases
@@ -64,7 +64,7 @@ rendered output, adds zero knobs and needs no owner window.
 **Done when:**
 - `gpu_frame` and `PassTimer` tests assert untimed `Frame::encode` opens at most `2` `ComputePass`es (`1` without bloom/capture), timed `Frame::encode` skips 0-dispatch passes and returns `0.0 ms` for unwritten slots with zero query-resolve validation errors, and `HudOverlay` issues `0` `write_buffer` calls when unchanged.
 - `apps/flythrough/src/run/frame.rs` (`1,179` lines on `main`) stays `<= 1,200` lines.
-- Interleaved ABBA flight runs (`flythrough --path --profile-frames --report`, GPU perf lock held) on RTX 3080 (`outdoor` forest and `ruins` flights) record before/after CPU p50/p99 for `mirror sync` (`alloc_us`, `far_us`, `light_place_us`), `stream_step`, main-thread `frame` self-time and clip-record pool bytes in `docs/plans/logs/0151.md` and [docs/nfr.md](../nfr.md) sections 2, 3 and 5.
+- Interleaved ABBA flight runs (`flythrough --path --profile-frames --report`, GPU perf lock held) on RTX 3080 (`outdoor` forest and `ruins` flights) record before/after CPU p50/p99 for `mirror sync` (`alloc_us`, `far_us`, `light_place_us`), `stream_step`, main-thread `frame` self-time and clip-record pool bytes in `docs/plans/logs/0151.md` and [docs/nfr.md](../../nfr.md) sections 2, 3 and 5.
 
 ## Data shapes
 
@@ -80,7 +80,7 @@ pub far_us: u64,
 
 ## Budgets
 
-Against [docs/nfr.md](../nfr.md) sections 2 (main-thread frame CPU), 3 (VRAM) and 5 (streaming/sync p99 without stutter):
+Against [docs/nfr.md](../../nfr.md) sections 2 (main-thread frame CPU), 3 (VRAM) and 5 (streaming/sync p99 without stutter):
 
 - **Mirror sync & streaming lock (section 5):** `0` `17,157`-entry `HashSet` clones inside `world.store.write_lock()`, `O(1)` `PoolAlloc` page release/spare queries (replacing `O(|free|)` scans), persistent sorted `dirty_columns` + stack `tile_mips` (`-11` `Vec` allocs/tile), and 1D-binned `lights.rs` eviction (estimate: `mirror sync` flight p99 drops from `15-19 ms` to `< 4 ms` and `light place` p99 drops from `6.3 ms` to `< 1.5 ms` on Ryzen 9 5900HS).
 - **Clip-record VRAM & upload bytes (section 3):** `ClipChunk::Cells` drops all palette, bit-plane and wide-payload units that `far_sun.wgsl` never reads, using `0` units for solid multi-material bricks and `1` unit (`64 B`) for mixed surface bricks (estimate: `-55%` to `-85%` clip-record pool VRAM and `belt_copies` bytes).
@@ -90,7 +90,7 @@ Against [docs/nfr.md](../nfr.md) sections 2 (main-thread frame CPU), 3 (VRAM) an
 
 - **`PassTimer::resolve` on skipped passes:** Vulkan forbids `vkCmdCopyQueryPoolResults` over unwritten queries in a range. `PassTimer::resolve` must resolve only contiguous written `[2*i .. 2*j)` runs from its `written` bitmask (or zero unwritten slots on CPU readback) rather than calling `resolve_query_set(0..2*passes)` blindly.
 - **File-size caps (`check-file-size.mjs`, 1,200 lines):** `apps/flythrough/src/run/frame.rs` is at `1,179` lines and `crates/svet-render/src/gpu_world/far.rs` is at `1,139` lines (`lights.rs` `1,016`, `encode.rs` `1,046`, `gpu_world/mod.rs` `1,026`). Keep `run/frame.rs` and `far.rs` net-negative or split `gpu_world/lights/ranges.rs` so every file stays comfortably under 1,200 lines before Unit G's full `far.rs` split.
-- **Sequencing with [0149](done/0149-lossless-shader-post-and-far-raster-cuts.md):** `0149` touches `far.rs` (`uniform_quads`) and `frame/mod.rs`; `0151` starts after `0149` merges (or stacks from `0149`'s tip). `0151` has zero file overlap with [0150](done/0150-world-generation-and-audio-simd-throughput.md).
+- **Sequencing with [0149](0149-lossless-shader-post-and-far-raster-cuts.md):** `0149` touches `far.rs` (`uniform_quads`) and `frame/mod.rs`; `0151` starts after `0149` merges (or stacks from `0149`'s tip). `0151` has zero file overlap with [0150](0150-world-generation-and-audio-simd-throughput.md).
 
 ## What this plan does NOT do
 
@@ -132,6 +132,7 @@ None yet.
 - **Public API changed:** `svet-world`: `World::clips_in_window`, `Streamer::full_residency_delta`, `Streamer::full_chunks_strong_count`, `FullResidencyCursor`, `FullResidencyDelta`. `svet-render`: `BINS: [u32; 11]` (prepended `1`), `SyncStats::far_us`, `GpuWorld::far_pending`, `ResidentFn::tracked`, `LightStoreMut::sync_residency`, `PassTimer::poll_readbacks`, `HudOverlay::buffer_writes`, `debug::free_slots -> Vec<u32>`, `debug::far_pending`, `debug::compute_passes` (zero root re-exports changed, zero `Frame` `pub fn`s added).
 - **Budget readings:** `docs/nfr.md` (§2, §3, §5), `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/nfr/05-streaming.md`, and `docs/plans/logs/0151.md` (ROG GA503QS, Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, 1920x1080 Floor, ABBA `a8109e53` vs `e04bee86`: `update + poll + sync` p99 `-6.4%` outdoor / `-21.3%` ruins / `-4.2%` cave, max `-29.8%` outdoor / `-28.4%` ruins; `sync_us` p99 `-3.4%` outdoor / `-12.8%` ruins / `-6.2%` cave; `alloc_us` p99 `-59.7%` outdoor / `-75.2%` ruins with `far_us` split out; settled mirror live VRAM `-92.0 MB` (`-21.3%`, clip-record delta `-77.3%`) outdoor and `-209.7 MB` (`-47.6%`, clip-record delta `-94.0%`) ruins; peak RSS `-517 MB` outdoor / `-933 MB` ruins; `cave` `light_fit_steps` p99 `-93.4%` and `light_free_ranges` `-73.0%`).
 - **Tip check:** `tip check exit 0 at e04bee86` (`scripts/lane.sh phase --since main`, workspace clippy with `flythrough/wasm,profiler,far-read`, `cargo fmt --all --check`, `cargo deny check`, `node scripts/ci-cheap.mjs`).
+- **Close review (fresh session, 2026-12-18):** **CLOSED** at `5d401706` (merged with `main` `87a0a7cf`). All Phases 1–5 verified against Done-when criteria and ADRs (zero blocking findings). Gates on lavapipe: workspace gate `2,190/2,190` passed (`329` skipped, `1,235.8 s`), `--sole --since main` `7/7` passed, doctests `21/21` passed (`2` ignored), area soak `40/40` passed (`1,037.1 s`), clippy (`--all-targets --features flythrough/wasm,flythrough/profiler,flythrough/far-read -- -D warnings`), `cargo fmt --all --check`, `cargo deny check`, and `ci-cheap.mjs` `20/20` all green. RTX 3080 spot check on 6 touched GPU binaries: `101/101` passed. Net `loc.mjs` delta vs `main`: `+570` Rust code, `+2,103` Rust test, `+220` comment, `0` WGSL, `+0` knobs (`fit.rs` removed). Non-blocking notes: `untimed_encode_coalesces_compute_passes_and_timed_skips_empty_passes` (`17.7 s`) and `lockstep_and_threaded_bake_queue_match_delta_residency` (`13.0 s`) ran over 10 s under parallel lavapipe load; `ruins` and `cave` flight ABBA cells ran under CPU cap (quiet uncapped re-read owed).
 - **Outstanding `human` phases:** none
 
 ## Followups

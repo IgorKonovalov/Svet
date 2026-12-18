@@ -3,7 +3,7 @@
 > **Status:** approved, 2026-12-18
 > **Milestone:** M10 — Engine polish & audit Wave 3
 > **ADRs:** ADR-0001, ADR-0093, ADR-0107, ADR-0115
-> **Runs:** Wave 3 architecture boundary lane, after [0151](0151-mirror-sync-light-ranges-and-frame-cpu.md) merges; closes the [2026-12-17 deep audit](../reviews/2026-12-17-deep-audit.md) units before [0146](0146-a-video-showcase-offline-path-takes.md).
+> **Runs:** Wave 3 architecture boundary lane, after [0151](done/0151-mirror-sync-light-ranges-and-frame-cpu.md) merges; closes the [2026-12-17 deep audit](../reviews/2026-12-17-deep-audit.md) units before [0146](0146-a-video-showcase-offline-path-takes.md).
 
 ## Goal
 
