@@ -573,12 +573,6 @@ impl Span {
             [0, 1, 2].map(|k| self.hi[k] - self.lo[k] + 1),
         )
     }
-
-    /// An all-air halo over the span around `origin`.
-    fn halo(self, origin: [i32; 3]) -> Halo {
-        let (min, size) = self.at(origin);
-        Halo::with_box(min, size)
-    }
 }
 
 /// A pass's read box on its grid, its seed, the grid's level and whether it asks the rule's
@@ -901,7 +895,8 @@ impl<S, R: Decoration, R2: Decoration> DecoratedSource<S, R, R2> {
         if R2::PASS_THROUGH {
             write_chunk(&inner_cells, &self.first, &pass1, coord, out, n1);
         } else {
-            let mut mid = self.spans(0).0.halo(coord.min_voxel().0);
+            let (min, size) = self.spans(0).0.at(coord.min_voxel().0);
+            let mut mid = halo::take_unfilled(min, size);
             decide_into(&inner_cells, &self.first, &pass1, &mut mid, n1);
             let mid_cells = Cells::new(&mid);
             let pass2 = Pass::of::<R2>(mix64(self.seed), 0, self.pretest);
@@ -982,7 +977,7 @@ struct Anchored {
 impl<S: WorldSource, R: Decoration, R2: Decoration> WorldSource for DecoratedSource<S, R, R2> {
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         let (min, size) = self.inner_box(coord);
-        let mut inner = Halo::with_box(min, size);
+        let mut inner = halo::take(min, size);
         self.inner.halo(&mut inner);
         self.decorate(coord, &inner, out, &mut [PassCount::default(); 2]);
     }
@@ -996,7 +991,8 @@ impl<S: WorldSource, R: Decoration, R2: Decoration> WorldSource for DecoratedSou
         let level = at.level;
         let origin = at.chunk.min_voxel().0;
         let (mid_span, inner_span) = self.spans(level);
-        let mut inner = inner_span.halo(origin);
+        let (min, size) = inner_span.at(origin);
+        let mut inner = halo::take(min, size);
         match self.inner.coarse_halo(at, rule, &mut inner) {
             ClipFill::Cells => {}
             other => return other,
@@ -1014,7 +1010,8 @@ impl<S: WorldSource, R: Decoration, R2: Decoration> WorldSource for DecoratedSou
                 &mut unused,
             );
         } else {
-            let mut mid = mid_span.halo(origin);
+            let (min, size) = mid_span.at(origin);
+            let mut mid = halo::take_unfilled(min, size);
             decide_into(&inner_cells, &self.first, &pass1, &mut mid, &mut unused);
             let mid_cells = Cells::new(&mid);
             let pass2 = Pass::of::<R2>(mix64(self.seed), level, self.pretest);

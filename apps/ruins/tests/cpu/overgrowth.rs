@@ -307,6 +307,86 @@ fn the_pretest_changes_no_moss() {
     assert_eq!(with, without);
 }
 
+/// `Moss` and `Stain` `SITE_OFFSETS`: with sites enabled (default) vs `without_sites()`, every
+/// chunk produces identical voxels, decidings, and anchored tufts/vines while cutting
+/// `anchor_calls` to holding surface/hanging sites.
+#[test]
+fn the_sites_change_no_tuft_or_vine() {
+    let source = source();
+    let coords = extent().coords();
+    let with_sites = overgrown(source);
+    let without_sites = overgrown(source).without_sites();
+    let results = par_map(&coords, |&c| {
+        let (min, size) = with_sites.inner_box(c);
+        let mut halo = Halo::with_box(min, size);
+        source.halo(&mut halo);
+        let mut a = Chunk::default();
+        let mut b = Chunk::default();
+        let ka = with_sites.chunk_from_halo(c, &halo, &mut a);
+        let kb = without_sites.chunk_from_halo(c, &halo, &mut b);
+        (
+            c.0,
+            svet_world::decorate::chunk_hash(&a),
+            svet_world::decorate::chunk_hash(&b),
+            ka,
+            kb,
+        )
+    });
+    let mut moss_sites = 0u64;
+    let mut moss_calls_with = 0u64;
+    let mut moss_calls_without = 0u64;
+    let mut moss_anchors = 0u64;
+    let mut stain_sites = 0u64;
+    let mut stain_calls_with = 0u64;
+    let mut stain_calls_without = 0u64;
+    let mut stain_anchors = 0u64;
+    for (c, ha, hb, ka, kb) in results {
+        assert_eq!(ha, hb, "chunk {c:?}: sites changed chunk voxels");
+        assert_eq!(ka.changed, kb.changed, "chunk {c:?}: changed count differs");
+        for pass in 0..2 {
+            assert_eq!(
+                ka.passes[pass].decides, kb.passes[pass].decides,
+                "chunk {c:?} pass {pass}: decides differ"
+            );
+            assert_eq!(
+                ka.passes[pass].changed, kb.passes[pass].changed,
+                "chunk {c:?} pass {pass}: pass changed differs"
+            );
+            assert_eq!(
+                ka.passes[pass].anchors, kb.passes[pass].anchors,
+                "chunk {c:?} pass {pass}: anchor count differs"
+            );
+        }
+        moss_sites += ka.passes[0].sites;
+        moss_calls_with += ka.passes[0].anchor_calls;
+        moss_calls_without += kb.passes[0].anchor_calls;
+        moss_anchors += ka.passes[0].anchors;
+        stain_sites += ka.passes[1].sites;
+        stain_calls_with += ka.passes[1].anchor_calls;
+        stain_calls_without += kb.passes[1].anchor_calls;
+        stain_anchors += ka.passes[1].anchors;
+    }
+    assert!(moss_anchors > 0, "extent anchors tufts");
+    assert!(stain_anchors > 0, "extent anchors vines");
+    assert!(moss_sites > 0 && stain_sites > 0);
+    assert!(
+        moss_calls_with <= moss_sites,
+        "Moss calls anchors only at holding sites: {moss_calls_with} vs {moss_sites}"
+    );
+    assert!(
+        moss_calls_with * 100 < moss_calls_without,
+        "Moss sites cut anchor_calls >100x: {moss_calls_with} vs {moss_calls_without}"
+    );
+    assert!(
+        stain_calls_with <= stain_sites * 8,
+        "Stain calls anchors only from holding hanging sites: {stain_calls_with} vs {stain_sites}"
+    );
+    assert!(
+        stain_calls_with * 10 < stain_calls_without,
+        "Stain sites cut anchor_calls >10x: {stain_calls_with} vs {stain_calls_without}"
+    );
+}
+
 /// Readings run by hand: `--run-ignored only -E 'test(=reading::<name>)'`.
 mod reading {
     use super::*;

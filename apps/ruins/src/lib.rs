@@ -61,6 +61,23 @@ pub struct Shot {
     pub target: [i32; 3],
 }
 
+/// Per-worker LRU cache capacity for region [`Site`]s (`4 x 4` regions = `1 km x 1 km`).
+const SITE_CACHE_LIMIT: usize = 16;
+
+struct SiteCache {
+    key: (u64, u32, bool),
+    entries: Vec<([i32; 2], Site)>,
+}
+
+thread_local! {
+    static SITE_CACHE: std::cell::RefCell<SiteCache> = const {
+        std::cell::RefCell::new(SiteCache {
+            key: (0, 0, false),
+            entries: Vec::new(),
+        })
+    };
+}
+
 /// The demo world of `seed`, unbounded, writing the ids of `rows`.
 #[derive(Clone, Copy, Debug)]
 pub struct RuinsSource {
@@ -79,10 +96,43 @@ impl RuinsSource {
         }
     }
 
+    /// Runs `f` with the cached [`Site`] of region `r` on this worker thread.
+    pub(crate) fn with_region_site<R>(&self, r: [i32; 2], f: impl FnOnce(&Site) -> R) -> R {
+        let key = (self.canyon.seed, self.canyon.cells, self.ruins);
+        SITE_CACHE.with_borrow_mut(|cache| {
+            if cache.key != key {
+                cache.key = key;
+                cache.entries.clear();
+            }
+            if let Some(pos) = cache.entries.iter().rposition(|(reg, _)| *reg == r) {
+                let last = cache.entries.len() - 1;
+                if pos != last {
+                    let entry = cache.entries.remove(pos);
+                    cache.entries.push(entry);
+                }
+                return f(&cache.entries[last].1);
+            }
+            let mut site = self.canyon.site(r);
+            if !self.ruins {
+                site.structures.clear();
+            }
+            if cache.entries.len() == SITE_CACHE_LIMIT {
+                cache.entries.remove(0);
+            }
+            cache.entries.push((r, site));
+            f(&cache.entries.last().expect("pushed above").1)
+        })
+    }
+
+    /// Runs `f` with the cached [`Site`] of the region holding column `(x, y)` on this worker.
+    pub(crate) fn with_site<R>(&self, x: i32, y: i32, f: impl FnOnce(&Site) -> R) -> R {
+        self.with_region_site(canyon::region_of(x, y), f)
+    }
+
     /// The site of the region holding column `(x, y)`; with [`RuinsSource::ruins`] off, its
     /// lake alone.
     pub fn site(&self, x: i32, y: i32) -> Site {
-        self.sites().site(x, y).clone()
+        self.with_site(x, y, Site::clone)
     }
 
     /// A column walker over this source's sites.
@@ -104,15 +154,16 @@ impl RuinsSource {
 
     /// The material of voxel `p`: a structure's stone, else the column's.
     pub fn material(&self, p: [i32; 3]) -> MaterialId {
-        let site = self.site(p[0], p[1]);
-        if site.ruin(p) {
-            return self.rows.stone;
-        }
-        let m = site
-            .column(&self.canyon, p[0], p[1])
-            .material(p[2], &self.rows);
-        let floor = self.canyon.rock_floor([p[0], p[1]], [p[0], p[1]]);
-        self.canyon.rock(m, p[2], floor, &self.rows)
+        self.with_site(p[0], p[1], |site| {
+            if site.ruin(p) {
+                return self.rows.stone;
+            }
+            let m = site
+                .column(&self.canyon, p[0], p[1])
+                .material(p[2], &self.rows);
+            let floor = self.canyon.rock_floor([p[0], p[1]], [p[0], p[1]]);
+            self.canyon.rock(m, p[2], floor, &self.rows)
+        })
     }
 
     /// The shot named `name` ([`SHOT_NAMES`]), placed by the first lake site
@@ -218,11 +269,7 @@ impl RuinsSource {
         let mut sites: Vec<Site> = Vec::new();
         for r in regions {
             if sites.iter().all(|s| s.region != r) {
-                let mut site = self.canyon.site(r);
-                if !self.ruins {
-                    site.structures.clear();
-                }
-                sites.push(site);
+                sites.push(self.with_region_site(r, Site::clone));
             }
         }
         sites
@@ -505,6 +552,18 @@ impl WorldSource for RuinsSource {
         if size.contains(&0) {
             return;
         }
+        let far = [min[0] + size[0] - 1, min[1] + size[1] - 1];
+        let (z_low, z_high) = self.canyon.band([min[0], min[1]], far);
+        let top = min[2] + size[2] - 1;
+        if min[2] > z_high + MAX_HEIGHT {
+            out.fill(AIR);
+            return;
+        }
+        if top <= z_low - canyon::SAND_DEPTH && top < self.canyon.rock_floor([min[0], min[1]], far)
+        {
+            out.fill(self.rows.stone);
+            return;
+        }
         let cols = self.far_columns_at(min, size);
         let w = size[0];
         let rows = self.rows;
@@ -523,17 +582,18 @@ impl WorldSource for RuinsSource {
     /// [`RuinsSource::material`] gives it.
     fn column(&self, xy: [i32; 2], z: std::ops::Range<i32>, out: &mut [MaterialId]) {
         let [x, y] = xy;
-        let site = self.site(x, y);
-        let col = site.column(&self.canyon, x, y);
         let floor = self.canyon.rock_floor(xy, xy);
-        for (m, zz) in out.iter_mut().zip(z) {
-            *m = if site.ruin([x, y, zz]) {
-                self.rows.stone
-            } else {
-                self.canyon
-                    .rock(col.material(zz, &self.rows), zz, floor, &self.rows)
-            };
-        }
+        self.with_site(x, y, |site| {
+            let col = site.column(&self.canyon, x, y);
+            for (m, zz) in out.iter_mut().zip(z) {
+                *m = if site.ruin([x, y, zz]) {
+                    self.rows.stone
+                } else {
+                    self.canyon
+                        .rock(col.material(zz, &self.rows), zz, floor, &self.rows)
+                };
+            }
+        });
     }
 
     fn direct_column(&self) -> bool {
@@ -560,33 +620,34 @@ impl WorldSource for RuinsSource {
             return;
         }
         // A chunk lies inside one region (`canyon::REGION` is a multiple of its edge).
-        let site = self.site(base[0], base[1]);
-        let edge = CHUNK_EDGE as usize;
-        let cols: Vec<Column> = (0..edge * edge)
-            .map(|i| {
-                let (x, y) = (base[0] + (i % edge) as i32, base[1] + (i / edge) as i32);
-                site.column(&self.canyon, x, y)
-            })
-            .collect();
-        let near: Vec<usize> = (0..site.structures.len())
-            .filter(|&i| meets(&site.structures[i], base, CHUNK_EDGE))
-            .collect();
-        let mut ruins = Vec::with_capacity(near.len());
-        for slot in 0..CHUNK_BRICKS {
-            let bc = brick_of_slot(slot);
-            let o = [0, 1].map(|k| (bc[k] * BRICK_EDGE) as usize);
-            let under: [Column; 64] = std::array::from_fn(|i| {
-                let (lx, ly) = (i % 8, i / 8);
-                cols[(o[0] + lx) + edge * (o[1] + ly)]
-            });
-            let b = [0, 1, 2].map(|k| base[k] + bc[k] * BRICK_EDGE);
-            ruins.clear();
-            ruins.extend(
-                near.iter()
-                    .copied()
-                    .filter(|&i| meets(&site.structures[i], b, BRICK_EDGE)),
-            );
-            out.set_brick(slot, self.brick(b, &under, &site, &ruins, rock));
-        }
+        self.with_site(base[0], base[1], |site| {
+            let edge = CHUNK_EDGE as usize;
+            let cols: Vec<Column> = (0..edge * edge)
+                .map(|i| {
+                    let (x, y) = (base[0] + (i % edge) as i32, base[1] + (i / edge) as i32);
+                    site.column(&self.canyon, x, y)
+                })
+                .collect();
+            let near: Vec<usize> = (0..site.structures.len())
+                .filter(|&i| meets(&site.structures[i], base, CHUNK_EDGE))
+                .collect();
+            let mut ruins = Vec::with_capacity(near.len());
+            for slot in 0..CHUNK_BRICKS {
+                let bc = brick_of_slot(slot);
+                let o = [0, 1].map(|k| (bc[k] * BRICK_EDGE) as usize);
+                let under: [Column; 64] = std::array::from_fn(|i| {
+                    let (lx, ly) = (i % 8, i / 8);
+                    cols[(o[0] + lx) + edge * (o[1] + ly)]
+                });
+                let b = [0, 1, 2].map(|k| base[k] + bc[k] * BRICK_EDGE);
+                ruins.clear();
+                ruins.extend(
+                    near.iter()
+                        .copied()
+                        .filter(|&i| meets(&site.structures[i], b, BRICK_EDGE)),
+                );
+                out.set_brick(slot, self.brick(b, &under, site, &ruins, rock));
+            }
+        });
     }
 }
