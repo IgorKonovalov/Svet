@@ -98,8 +98,18 @@ None yet.
 | 1: `Ruins` band early-outs, `Halo`/`Site` caches, Z-culled drape and `SITE_OFFSETS` | dev | done |
 | 2: `StampedSource` fast-path delegation outside placed AABBs | dev | done |
 | 3: Parallel tree clusters, non-cubic prefab mips, stack `ChunkMips` and castle build | dev | done |
+| 4: 8-frame SIMD HRTF convolution, two-slice echo rings and NFR readings | dev | done |
 
 ### Notes
+
+- Phase 3: the crate's mip builders are `ChunkMips::build` and `ChunkMips::build_with` (not `from_chunk`); both short-circuit uniform chunks and `mips::pack` uses a reused stack `[MaterialId; 512]` buffer with `Brick::encode` (zero `Box` allocations in `mips.rs`).
+- Phase 4: `crates/svet-audio/tests/cpu/output_hash.rs` Linux bit-exact hash updated from `0x0d8b_e480_6834_b873` to `0x0750_363b_3d59_beba` due to sequential tap summation order in 8-frame SIMD convolution; cross-platform stretch energies stay within `1e-8` relative and probe samples within `3e-7` absolute of the pre-change pins.
+
+### Close triggers
+
+- Public API changed: no (`Moss`/`Stain` implement existing `Decoration` site methods; `StampedSource` implements existing optional `WorldSource` methods).
+- Budget readings: recorded in [logs/0150.md](logs/0150.md) (ASUS ROG GA503QS, Ryzen 9 5900HS, exclusive perf lock, CPU-capped at `3301 / 4683 MHz`).
+- Outstanding human phases: none.
 
 ## Followups
 

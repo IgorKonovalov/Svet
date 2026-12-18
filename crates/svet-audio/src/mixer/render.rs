@@ -157,10 +157,11 @@ fn write_echo(v: &mut Voice, dry: &[f32], sends: &mut [f32], k: f32) -> usize {
     let echo_start = v.echo_pos;
     let ring = &mut v.buffers.echo;
     let len = ring.len();
-    // The block lands in at most two runs: up to the ring's end, then from its start.
+    // The block lands in at most two contiguous runs: up to the ring's end, then from its start.
     let first = (len - echo_start).min(n);
     let (head, wrap) = ring.split_at_mut(echo_start);
-    let runs = wrap[..first].iter_mut().chain(&mut head[..n - first]);
+    let (dry_a, dry_b) = dry.split_at(first);
+    let (sends_a, sends_b) = sends.split_at_mut(first);
     // The tail's send: the same own-gained signal times the smoothed send.
     let (mut og, mut send) = (v.own_gain, v.send);
     let own_to = if v.params.gain.is_finite() {
@@ -173,11 +174,32 @@ fn write_echo(v: &mut Voice, dry: &[f32], sends: &mut [f32], k: f32) -> usize {
     } else {
         0.0
     };
-    for ((r, &s), t) in runs.zip(dry.iter()).zip(sends.iter_mut()) {
-        og += (own_to - og) * k;
-        send += (send_to - send) * k;
-        *r = s * og;
-        *t += s * og * send;
+    if og == own_to && send == send_to {
+        for ((r, &s), t) in wrap[..first].iter_mut().zip(dry_a).zip(sends_a) {
+            let v = s * og;
+            *r = v;
+            *t += v * send;
+        }
+        for ((r, &s), t) in head[..n - first].iter_mut().zip(dry_b).zip(sends_b) {
+            let v = s * og;
+            *r = v;
+            *t += v * send;
+        }
+    } else {
+        for ((r, &s), t) in wrap[..first].iter_mut().zip(dry_a).zip(sends_a) {
+            og += (own_to - og) * k;
+            send += (send_to - send) * k;
+            let v = s * og;
+            *r = v;
+            *t += v * send;
+        }
+        for ((r, &s), t) in head[..n - first].iter_mut().zip(dry_b).zip(sends_b) {
+            og += (own_to - og) * k;
+            send += (send_to - send) * k;
+            let v = s * og;
+            *r = v;
+            *t += v * send;
+        }
     }
     // Settled at the block's edge, as every smoother is: none rests in subnormals.
     v.own_gain = settle(og, own_to);
@@ -444,15 +466,22 @@ fn render_tap(
         let start = (at + len - d) % len;
         let first = (len - start).min(n);
         let (a, b) = out.split_at_mut(first);
-        let src = ring[start..start + first].iter().chain(&ring[..b.len()]);
+        let src_a = &ring[start..start + first];
+        let src_b = &ring[..b.len()];
         if g0 == g1 {
-            for (y, &x) in a.iter_mut().chain(b.iter_mut()).zip(src) {
+            for (y, &x) in a.iter_mut().zip(src_a) {
+                *y += g0 * x;
+            }
+            for (y, &x) in b.iter_mut().zip(src_b) {
                 *y += g0 * x;
             }
         } else {
             let step = (g1 - g0) * inv;
-            for (j, (y, &x)) in a.iter_mut().chain(b.iter_mut()).zip(src).enumerate() {
+            for (j, (y, &x)) in a.iter_mut().zip(src_a).enumerate() {
                 *y += (g0 + step * (j + 1) as f32) * x;
+            }
+            for (j, (y, &x)) in b.iter_mut().zip(src_b).enumerate() {
+                *y += (g0 + step * (first + j + 1) as f32) * x;
             }
         }
     } else {
