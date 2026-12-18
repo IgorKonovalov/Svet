@@ -220,10 +220,12 @@ pub(super) enum Stage {
     Copy,
     /// The upload's brick loop: slots packed, allocated and staged, the record's entries.
     Alloc,
+    /// The far field's scroll, free entries, clip uploads, meshing and column flushes.
+    Far,
 }
 
 /// Stages of [`Stage`].
-const STAGES: usize = 7;
+const STAGES: usize = 8;
 
 /// The sync's wall time split by [`Stage`]: each switch ([`StageClock::lap`]) adds the time
 /// since the last switch to the stage it leaves, so the stages of one sync sum to the time
@@ -295,6 +297,7 @@ impl StageClock {
         st.light_us = st.light_place_us + st.light_note_us;
         st.copy_us = us(Stage::Copy);
         st.alloc_us = us(Stage::Alloc);
+        st.far_us = us(Stage::Far);
         st.lock_us = self.lock_ns / 1000;
         st.clock_reads = self.reads;
     }

@@ -105,15 +105,11 @@ impl GpuWorld {
             }
         }
         if !flushed_any || !self.far_time_spent(from) {
-            let mut cols: Vec<(u8, [i32; 2])> = far.dirty_columns.drain().collect();
-            cols.sort_unstable();
-            let mut cols = cols.into_iter();
-            while let Some((k, col)) = cols.next() {
+            while let Some((k, col)) = far.dirty_columns.pop_first() {
                 if !self.flush_column(far, k, col, w) {
                     continue;
                 }
                 if self.far_time_spent(from) {
-                    far.dirty_columns.extend(cols);
                     break;
                 }
             }

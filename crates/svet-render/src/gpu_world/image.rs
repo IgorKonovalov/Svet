@@ -12,6 +12,16 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 /// A brick's bin in [`SlotImage::bins`] when it takes no slot (a uniform brick).
 pub(super) const NO_BIN: u8 = u8::MAX;
 
+/// One clip-record brick's opacity classification for `far_sun.wgsl`'s `record_cell_solid`.
+pub(super) enum ClipBrickMask {
+    /// Every cell is air or translucent (`0` pool units, record entry `0`).
+    AllEmpty,
+    /// Every cell is opaque (`0` pool units, non-zero uniform sentinel `1`).
+    AllOpaque,
+    /// Mixed opaque/empty brick (`1` pool unit of 16 `u32` mask words = `64 B`).
+    Mask([u32; UNIT_WORDS]),
+}
+
 /// What [`MaterialFlags::pack_brick`] made of a brick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum BrickWords {
@@ -80,6 +90,41 @@ impl MaterialFlags {
             &self.opaque,
             neighbor,
         )
+    }
+
+    /// Extracts only the 512-bit opaque mask (or 0-unit all-empty / all-opaque sentinel) needed
+    /// by `far_sun.wgsl`'s `record_cell_solid` for a clip chunk brick (Plan 0151 Phase 3).
+    pub(super) fn clip_brick_mask(&self, brick: &Brick) -> ClipBrickMask {
+        match brick {
+            Brick::Uniform(m) => {
+                if self.opaque[usize::from(*m)] {
+                    ClipBrickMask::AllOpaque
+                } else {
+                    ClipBrickMask::AllEmpty
+                }
+            }
+            Brick::Full(p) => {
+                let glass = self.glass_of(p);
+                let mask = p.mask();
+                let mut words = [0u32; UNIT_WORDS];
+                let mut all_zero = true;
+                let mut all_one = true;
+                for z in 0..8 {
+                    let opaque = mask[z] & !glass[z];
+                    all_zero &= opaque == 0;
+                    all_one &= opaque == u64::MAX;
+                    words[2 * z] = opaque as u32;
+                    words[2 * z + 1] = (opaque >> 32) as u32;
+                }
+                if all_zero {
+                    ClipBrickMask::AllEmpty
+                } else if all_one {
+                    ClipBrickMask::AllOpaque
+                } else {
+                    ClipBrickMask::Mask(words)
+                }
+            }
+        }
     }
 
     /// Packs `brick` into `out`: a `Full` brick as its slot ([`MaterialFlags::fill_slot`]), a

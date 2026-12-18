@@ -208,6 +208,11 @@ pub fn clip_table_base(gpu: &GpuWorld) -> u32 {
     gpu.clip_table_base()
 }
 
+/// Pending far-field clip uploads plus dirty far-field column tiles, in O(1).
+pub fn far_pending(gpu: &GpuWorld) -> u64 {
+    gpu.far_pending()
+}
+
 /// The far field's counts (`GpuWorld::set_far`): what it holds, waits on and has moved; none
 /// with no far field set.
 pub fn far_stats(gpu: &GpuWorld) -> Option<FarStats> {

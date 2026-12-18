@@ -575,6 +575,78 @@ impl World {
         v
     }
 
+    /// Resident clip coordinates of `level` inside `[min, min + edge)^3` and outside `exclude`
+    /// (`[old, old + edge)^3` when `Some(old)`), ascending, under one read lock. Probes only
+    /// the entering slab when its cell count is smaller than the resident clip map.
+    pub fn clips_in_window(
+        &self,
+        level: u8,
+        min: [i32; 3],
+        edge: i32,
+        exclude: Option<[i32; 3]>,
+    ) -> Vec<ClipCoord> {
+        if edge <= 0 {
+            return Vec::new();
+        }
+        let clips = read(&self.clips);
+        if clips.is_empty() {
+            return Vec::new();
+        }
+        let in_box =
+            |c: [i32; 3], lo: [i32; 3]| (0..3).all(|a| c[a] >= lo[a] && c[a] - lo[a] < edge);
+        let vol = i64::from(edge).pow(3);
+        let overlap = exclude.map_or(0, |old| {
+            (0..3)
+                .map(|a| {
+                    let lo = i64::from(min[a]).max(i64::from(old[a]));
+                    let hi = (i64::from(min[a]) + i64::from(edge))
+                        .min(i64::from(old[a]) + i64::from(edge));
+                    (hi - lo).max(0)
+                })
+                .product::<i64>()
+        });
+        let entering = vol - overlap;
+        let mut out = Vec::new();
+        if entering <= clips.len() as i64 {
+            let mut probe = |x: i32, y: i32, z: i32| {
+                let at = ClipCoord::new(level, [x, y, z]);
+                if clips.contains_key(&at) {
+                    out.push(at);
+                }
+            };
+            let (z_lo, z_hi) = (min[2], min[2] + edge);
+            for x in min[0]..min[0] + edge {
+                let x_old = exclude.is_some_and(|old| x >= old[0] && x - old[0] < edge);
+                for y in min[1]..min[1] + edge {
+                    let xy_old =
+                        x_old && exclude.is_some_and(|old| y >= old[1] && y - old[1] < edge);
+                    if let (true, Some(old)) = (xy_old, exclude) {
+                        let o_lo = old[2].clamp(z_lo, z_hi);
+                        let o_hi = (old[2] + edge).clamp(z_lo, z_hi);
+                        for z in z_lo..o_lo {
+                            probe(x, y, z);
+                        }
+                        for z in o_hi..z_hi {
+                            probe(x, y, z);
+                        }
+                    } else {
+                        for z in z_lo..z_hi {
+                            probe(x, y, z);
+                        }
+                    }
+                }
+            }
+        } else {
+            out.extend(clips.keys().copied().filter(|at| {
+                at.level == level
+                    && in_box(at.chunk.0, min)
+                    && !exclude.is_some_and(|old| in_box(at.chunk.0, old))
+            }));
+            out.sort_unstable();
+        }
+        out
+    }
+
     /// Chunk and brick counts, read one chunk lock at a time.
     pub fn stats(&self) -> WorldStats {
         let mut s = WorldStats::default();

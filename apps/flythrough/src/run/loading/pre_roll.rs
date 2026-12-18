@@ -393,7 +393,7 @@ impl Run {
             f.level,
             ms_since(f.began),
             f.syncs,
-            svet_render::debug::far_stats(mirror).map_or(0, |s| s.pending),
+            mirror.far_pending(),
             ms_since(self.start)
         );
         self.restore_sync_budget(mirror);

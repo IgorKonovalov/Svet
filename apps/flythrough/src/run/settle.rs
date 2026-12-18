@@ -138,9 +138,7 @@ impl Run {
         let far_idle = |st: &svet_world::stream::StreamStats| {
             !self.args.settle_far
                 || far_stalled
-                || (st.queued_clip == 0
-                    && st.clip_in_flight == 0
-                    && svet_render::debug::far_stats(&gfx.mirror).is_none_or(|f| f.pending == 0))
+                || (st.queued_clip == 0 && st.clip_in_flight == 0 && gfx.mirror.far_pending() == 0)
         };
         stream
             .stats

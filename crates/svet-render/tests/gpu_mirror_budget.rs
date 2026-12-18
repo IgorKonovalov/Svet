@@ -677,6 +677,7 @@ fn the_sync_stages_sum_to_its_wall() {
         s.light_us,
         s.copy_us,
         s.alloc_us,
+        s.far_us,
     ];
     let sum: u64 = stages.iter().sum();
     println!(
@@ -684,7 +685,7 @@ fn the_sync_stages_sum_to_its_wall() {
         s.span_us
     );
     assert!(
-        sum <= s.span_us && s.span_us - sum < 7,
+        sum <= s.span_us && s.span_us - sum < 8,
         "stages {stages:?} sum to {sum} us against the stage clock's span of {} us",
         s.span_us
     );

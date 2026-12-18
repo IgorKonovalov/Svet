@@ -682,19 +682,63 @@ fn assert_level_table(
                         kinds[2] += 1;
                     }
                     Some(lod::ClipChunk::Cells(ch)) => {
+                        use svet_render::internals::{TRANSLUCENT_BIT, UNIT_WORDS};
                         assert_eq!(e & CLIP_UNIFORM_BIT, 0, "{at:?}");
                         let rec = e & RECORD_MASK;
                         assert!(records.insert(rec), "{at:?}: record {rec} twice");
                         let r = rec as usize * RECORD_WORDS + ENTRY_WORD;
-                        let mut full = 0;
+                        let mats = world.materials();
+                        let mut non_empty = 0;
                         for i in 0..svet_world::layout::CHUNK_BRICKS {
                             let b = rb.records[r + i];
+                            let brick = ch.brick(i);
+                            if b != 0 {
+                                non_empty += 1;
+                            }
                             if b & FULL_BIT != 0 {
-                                rb.assert_full(b, ch.brick(i), world.materials(), "clip brick");
-                                full += 1;
+                                // Every mixed clip brick sits in the 1-unit (`64 B`) mask bin.
+                                let u = b & UNIT_MASK;
+                                assert_eq!(
+                                    svet_render::debug::bin_of_unit(gpu, u),
+                                    Some(bin_of(1)),
+                                    "{at:?} brick {i} must use 1-unit bin"
+                                );
+                                let w0 = u as usize * UNIT_WORDS;
+                                for z in 0..8 {
+                                    let got = u64::from(rb.pool[w0 + 2 * z])
+                                        | u64::from(rb.pool[w0 + 2 * z + 1]) << 32;
+                                    let mut want = 0u64;
+                                    for y in 0..8 {
+                                        for x in 0..8 {
+                                            let m = brick.get(x + 8 * y + 64 * z);
+                                            if m != AIR && !mats.is_translucent(m) {
+                                                want |= 1u64 << (x + 8 * y);
+                                            }
+                                        }
+                                    }
+                                    assert_eq!(got, want, "{at:?} brick {i} z={z}");
+                                }
+                            } else {
+                                // 0-unit sentinel: either all-empty (`0`) or all-opaque (`!= 0 && no TRANSLUCENT_BIT`).
+                                let want_opaque = b != 0 && (b & TRANSLUCENT_BIT) == 0;
+                                for z in 0..8 {
+                                    for y in 0..8 {
+                                        for x in 0..8 {
+                                            let m = brick.get(x + 8 * y + 64 * z);
+                                            let opaque = m != AIR && !mats.is_translucent(m);
+                                            assert_eq!(
+                                                opaque, want_opaque,
+                                                "{at:?} brick {i} [{x},{y},{z}]"
+                                            );
+                                        }
+                                    }
+                                }
                             }
                         }
-                        assert!(full > 0 || e & EMPTY_BIT != 0, "{at:?}: no full brick");
+                        assert!(
+                            non_empty > 0 || e & EMPTY_BIT != 0,
+                            "{at:?}: no non-empty brick"
+                        );
                         kinds[3] += 1;
                     }
                 }
@@ -1406,4 +1450,167 @@ fn a_drawn_clip_chunks_column_flushes_in_the_same_sync_under_budget() {
         0,
         "backlog drained"
     );
+}
+
+/// Builds a clip template chunk containing solid multi-material `Brick::Full` bricks (`0..12`),
+/// uniform opaque bricks (`12..20`), uniform translucent bricks (`20..25`), mixed opaque+air
+/// (`25..32`) and opaque+translucent (`32..36`) `Brick::Full` bricks, and air (`36..512`).
+/// Returns `(chunk, legacy_units)`.
+fn mixed_clip_template(
+    mats: &MaterialTable,
+    glass_id: MaterialId,
+) -> (svet_world::layout::Chunk, u64) {
+    use svet_render::internals::slot_units;
+    use svet_world::layout::{Brick, Chunk, index_in_brick};
+
+    let mut legacy_units = 0u64;
+    let mut chunk = Chunk::default();
+    for slot in 0..512usize {
+        let b = match slot {
+            0..12 => Brick::from_fn(|l| 1 + (index_in_brick(l) % 4) as MaterialId),
+            12..20 => Brick::Uniform(2),
+            20..25 => Brick::Uniform(glass_id),
+            25..32 => Brick::from_fn(|l| (index_in_brick(l) % 5) as MaterialId),
+            32..36 => Brick::from_fn(|l| if l[2] < 4 { 1 } else { glass_id }),
+            _ => Brick::Uniform(AIR),
+        };
+        if let Brick::Full(p) = &b {
+            legacy_units += u64::from(BINS[bin_of(slot_units(p, |m| mats.is_translucent(m)))]);
+        }
+        chunk.set_brick(slot, b);
+    }
+    (chunk, legacy_units)
+}
+
+/// Plan 0151 Phase 3: `upload_clip_record` allocates 0 pool units for uniform bricks and solid
+/// multi-material `Brick::Full` bricks (entry sentinel `1`), and exactly 1 unit (`64 B`) in
+/// `bin_of(1)` for mixed-opacity bricks regardless of material count. `SyncStats::far_us`
+/// measures `sync_far` separately from `alloc_us`, and `debug::far_pending` matches
+/// `debug::far_stats().pending` in O(1).
+#[test]
+fn clip_records_use_1_unit_masks_and_0_unit_solid_sentinels_and_report_far_us() {
+    use svet_render::internals::{FULL_BIT, TRANSLUCENT_BIT};
+    use svet_world::lod::{ClipChunk, ClipCoord};
+
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut mats = MaterialTable::new();
+    for name in ["rock", "ore", "slate", "basalt"] {
+        mats.push(Material::named(name));
+    }
+    let mut glass = Material::named("glass");
+    glass.flags = MaterialFlags::TRANSLUCENT;
+    let glass_id = mats.push(glass);
+    assert_eq!(glass_id, 5);
+
+    let world = World::new(&mats);
+    let (template, per_chunk_legacy) = mixed_clip_template(&mats, glass_id);
+    let coords: Vec<ClipCoord> = (0..2)
+        .flat_map(|x| (0..2).flat_map(move |y| (0..2).map(move |z| ClipCoord::new(1, [x, y, z]))))
+        .collect();
+    for &at in &coords {
+        world.insert_clip(at, Arc::new(ClipChunk::Cells(Box::new(template.clone()))));
+    }
+    let expected_mixed = (11 * coords.len()) as u64;
+    let legacy_units = per_chunk_legacy * coords.len() as u64;
+
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        GpuWorldConfig {
+            clip_window: 3,
+            clip_records: 64,
+            clip_quads: 1 << 18,
+            ..small(MirrorWindow::Fixed(ChunkExtent::new([0, 0, 0], [1, 1, 1])))
+        },
+    );
+    gpu.set_focus(VoxelCoord([64, 64, 64]));
+    gpu.set_far(1, [64.0, f32::MAX, f32::MAX, 1.0e9]);
+
+    let stats = gpu
+        .sync_now(&world, &device, &queue)
+        .expect("clip sync fits");
+    assert_eq!(svet_render::debug::far_pending(&gpu), 0);
+    assert_eq!(
+        svet_render::debug::far_pending(&gpu),
+        svet_render::debug::far_stats(&gpu).unwrap().pending
+    );
+    assert!(
+        stats.far_us > 0,
+        "sync_far records nonzero far_us separately from alloc_us: {stats:?}"
+    );
+    let stage_sum = stats.select_us
+        + stats.size_us
+        + stats.pack_us
+        + stats.light_us
+        + stats.copy_us
+        + stats.alloc_us
+        + stats.far_us;
+    assert!(
+        stats.span_us.abs_diff(stage_sum) < 8,
+        "far_us is part of span_us: span={} sum={} stats={stats:?}",
+        stats.span_us,
+        stage_sum
+    );
+
+    let k1 = bin_of(1);
+    assert_eq!(
+        gpu.live_units(),
+        expected_mixed,
+        "only mixed bricks allocate 1 unit"
+    );
+    assert_eq!(u64::from(gpu.bin_stats()[k1].live), expected_mixed);
+    for (k, b) in gpu.bin_stats().iter().enumerate() {
+        if k != k1 {
+            assert_eq!(
+                b.live, 0,
+                "bin {k} ({} units) has no clip allocations",
+                b.units
+            );
+        }
+    }
+    assert!(
+        gpu.live_units() * 2 <= legacy_units,
+        "expected >= 50% clip-record unit drop: legacy={legacy_units}, new={}",
+        gpu.live_units()
+    );
+
+    // Inspect the uploaded record of the first clip chunk directly.
+    let rb = Readback::new(&device, &queue, &gpu);
+    let base = svet_render::debug::clip_table_base(&gpu) as usize;
+    let rec_entry = rb.table[base]; // chunk [0, 0, 0] wraps to 0
+    assert_ne!(rec_entry, ABSENT);
+    let rec_idx = (rec_entry & svet_render::internals::RECORD_MASK) as usize;
+    let start = rec_idx * svet_render::internals::RECORD_WORDS;
+    let entries = &rb.records[start + svet_render::internals::ENTRY_WORD
+        ..start + svet_render::internals::ENTRY_WORD + 512];
+    for (s, &e) in entries.iter().enumerate().take(12) {
+        assert_eq!(
+            e & FULL_BIT,
+            0,
+            "solid multi-material slot {s} is a 0-unit sentinel"
+        );
+        assert_eq!(
+            e & TRANSLUCENT_BIT,
+            0,
+            "solid multi-material slot {s} is opaque"
+        );
+        assert_ne!(e, 0, "solid multi-material slot {s} is non-air");
+    }
+    for (s, &e) in entries.iter().enumerate().take(20).skip(12) {
+        assert_eq!(e, 1, "uniform opaque slot {s} is sentinel 1");
+    }
+    for s in (20..25usize).chain(36..512usize) {
+        assert_eq!(entries[s], 0, "empty/translucent slot {s} is sentinel 0");
+    }
+    for (s, &e) in entries.iter().enumerate().take(36).skip(25) {
+        assert_ne!(e & FULL_BIT, 0, "mixed slot {s} points to a 1-unit mask");
+        let u = e & UNIT_MASK;
+        assert_eq!(
+            svet_render::debug::bin_of_unit(&gpu, u),
+            Some(k1),
+            "mixed slot {s} lives in bin_of(1)"
+        );
+    }
 }

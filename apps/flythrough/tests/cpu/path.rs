@@ -571,6 +571,7 @@ fn run_json_carries_the_streaming_stages() {
             light_us: 1,
             copy_us: 1,
             alloc_us: 1,
+            far_us: 2,
             packed_bricks: 10 * k,
             lock_us: k % 7,
             light_place_us: k % 3,
@@ -637,8 +638,9 @@ fn run_json_carries_the_streaming_stages() {
     assert_eq!(num(&["streaming", "light_us", "p99"]), 1.0);
     assert_eq!(num(&["streaming", "copy_us", "p50"]), 1.0);
     assert_eq!(num(&["streaming", "alloc_us", "max"]), 1.0);
-    assert_eq!(num(&["streaming", "sync_us", "p50"]), 154.0);
-    assert_eq!(num(&["streaming", "sync_us", "max"]), 304.0);
+    assert_eq!(num(&["streaming", "far_us", "p50"]), 2.0);
+    assert_eq!(num(&["streaming", "sync_us", "p50"]), 156.0);
+    assert_eq!(num(&["streaming", "sync_us", "max"]), 306.0);
     assert_eq!(num(&["streaming", "packed_bricks", "p50"]), 500.0);
     assert_eq!(num(&["streaming", "packed_bricks", "max"]), 1000.0);
     assert_eq!(num(&["streaming", "lock_us", "max"]), 6.0);
@@ -725,7 +727,7 @@ fn the_sync_line_names_its_slowest_sync() {
                     free 0/0, light refused free 0/0, light demand 0/0, pulled changes 0/0, \
                     unread changes 0/0";
     let slowest = "; slowest 40000 us: select 5000, size 8000, pack 0, light 20000, copy 1000, \
-                   alloc 6000; light place 12000, note 8000; packed bricks 4; lock wait 6; \
+                   alloc 6000, far 0; light place 12000, note 8000; packed bricks 4; lock wait 6; \
                    rescan inserts 3000; light bricks 900, emitter bricks 640, fresh records 12, \
                    chunks written 9, samples 16384, evicted 120, refused 3, fit steps 61000, \
                    victim steps 400, free ranges 88";
