@@ -7,13 +7,17 @@ use std::sync::Arc;
 use svet_render::bake::{ChunkWork, Slice, queue_settings};
 use svet_render::test_support::LightSetters;
 use svet_render::{
-    Camera, DeviceError, DevicePreference, Frame, GpuWorld, GpuWorldConfig, MirrorWindow,
-    glam::Vec3, test_support, wgpu,
+    Camera, DeviceError, DevicePreference, Frame, GpuWorld, GpuWorldConfig, LightSettings,
+    MirrorWindow, glam::Vec3, test_support, wgpu,
 };
+use svet_runtime::edit::{EditTargets, note_edit};
 use svet_runtime::light::{StreamedView, queue_view};
+use svet_runtime::streaming::{RadiusRule, WorldStep, step_world};
+use svet_world::lod::{ClipCoord, ClipResidency, PlaneBoxSource};
 use svet_world::stream::{Residency, Tier};
 use svet_world::{
-    AIR, ChunkCoord, FnSource, Material, MaterialTable, StreamConfig, Streamer, VoxelCoord, World,
+    AIR, ChunkCoord, CoarseGrid, EditOp, Fixed3, FnSource, Material, MaterialTable, Mode,
+    StreamConfig, Streamer, VoxelCoord, WalkableMap, WalkableSettings, World,
 };
 
 #[allow(
@@ -242,4 +246,276 @@ fn lockstep_and_threaded_bake_queue_match_delta_residency() {
         assert_eq!(lock_held, BTreeSet::from([focus.chunk()]));
         assert_eq!(lock_held, thr_held);
     }
+}
+
+struct EditStepRig {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    writer: svet_world::WorldWriter,
+    world: Arc<World>,
+    residency: svet_world::Residency,
+    streamer: Streamer,
+    gpu: GpuWorld,
+    frame: Frame,
+    rule: RadiusRule,
+    rock: svet_world::MaterialId,
+}
+
+impl EditStepRig {
+    fn new(device: wgpu::Device, queue: wgpu::Queue) -> Self {
+        let mut table = MaterialTable::new();
+        let rock = table.push(Material::named("rock"));
+        let source = Arc::new(PlaneBoxSource::new(rock).with_box([0, 0, 0], [64, 64, 32], rock));
+        let (writer, residency) = World::new(&table).into_writer();
+        let world = Arc::clone(writer.world());
+        let radii = Residency {
+            r_full: 2,
+            r_lod: 2,
+            hysteresis: 0,
+            clip: Some(ClipResidency {
+                levels: 1,
+                r_clip: 2,
+                ..Default::default()
+            }),
+        };
+        let mut streamer = Streamer::new(
+            source,
+            StreamConfig {
+                residency: radii,
+                workers: 2,
+                persist: Default::default(),
+            },
+        );
+        streamer.set_prep(Some(Arc::new(ChunkWork::new(&table))));
+        let mut gpu = GpuWorld::with_config(
+            &device,
+            &queue,
+            GpuWorldConfig {
+                budget_bytes: 128 << 20,
+                light_radius: 1,
+                clip_window: 5,
+                clip_records: 256,
+                clip_quads: 1 << 16,
+                ..GpuWorldConfig::new(MirrorWindow::Follow { side: 7 })
+            },
+        );
+        gpu.set_far(1, [64.0, 256.0, 512.0, 512.0]);
+        let mut frame = Frame::new(&device, &queue, 64, 36);
+        frame.apply_settings(&svet_render::RenderSettings::profile(
+            svet_render::Profile::Floor,
+        ));
+        frame.set_lights(&[svet_render::Light::point([32.0, 32.0, 44.0], 200.0)]);
+        let mut settings = queue_settings();
+        settings.brick_samples = 32;
+        frame
+            .light_mut()
+            .start_bake_queue(&gpu, settings, Slice::DEFAULT);
+        frame.light_mut().set_bake_coarse(0, 1);
+        frame.light_mut().set_bake_queue(|q| q.trace_digs = true);
+        Self {
+            device,
+            queue,
+            writer,
+            world,
+            residency,
+            streamer,
+            gpu,
+            frame,
+            rule: RadiusRule::new(radii),
+            rock,
+        }
+    }
+
+    fn step_once(
+        &mut self,
+        focus: VoxelCoord,
+        camera: &Camera,
+    ) -> Option<svet_render::bake::QueueStats> {
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        let stepped = step_world(
+            WorldStep {
+                world: &self.world,
+                streamer: &mut self.streamer,
+                residency: &mut self.residency,
+                mirror: &mut self.gpu,
+                frame: Some(&mut self.frame),
+                rule: Some(&mut self.rule),
+                deferrals: None,
+            },
+            focus,
+            None,
+            &mut enc,
+        );
+        stepped.sync.expect("mirror fits");
+        self.queue.submit([enc.finish()]);
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
+        self.frame.light_mut().sync_residency(&self.streamer);
+        let view = queue_view(
+            camera,
+            self.frame.output_size(),
+            Some(StreamedView {
+                streamer: &self.streamer,
+                r_full: self.rule.r_full(),
+                light_radius: self.gpu.light_radius(),
+            }),
+        );
+        let st = self
+            .frame
+            .light_mut()
+            .bake_queue_step(&mut self.gpu, &self.world, &view)
+            .transpose()
+            .expect("queue runs");
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
+        st
+    }
+
+    fn render_and_center_age(&mut self, camera: &Camera, lamp: &LightSettings) -> f32 {
+        let params = self.frame.params(&self.gpu, camera, lamp);
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        self.frame.encode(&mut enc, &self.gpu, &params, None);
+        self.queue.submit([enc.finish()]);
+        let m = svet_render::debug::read_rgba16f(
+            &self.device,
+            &self.queue,
+            svet_render::debug::moments(&self.frame),
+        );
+        let [iw, ih] = self.frame.internal_size();
+        self.frame.advance();
+        m[((ih / 2) * iw + iw / 2) as usize][2]
+    }
+}
+
+/// End-to-end integration of `edit::note_edit` and `streaming::step_world` on a streamed world
+/// edit: asserts `CoarseGrid`, `WalkableMap`, `Streamer`'s level-1 clip overlay, `Frame` edit
+/// invalidation (temporal history reset + live bake queue dig job), and stable `GpuWorld` far
+/// read methods all update together.
+#[test]
+fn note_edit_and_step_world_update_coarse_walkable_clip_and_frame() {
+    let Some((device, queue)) = test_support::software_device(256 << 20, wgpu::Features::empty())
+    else {
+        return;
+    };
+    let mut rig = EditStepRig::new(device, queue);
+    let focus = VoxelCoord([32, 32, 32]);
+    let clip_at = ClipCoord::new(1, [0, 0, 0]);
+    let camera = Camera {
+        position: Vec3::new(32.0, 32.0, 48.0),
+        yaw: 0.0,
+        pitch: -1.45,
+        vfov: 1.2,
+    };
+
+    let mut settled = false;
+    for _ in 0..1200 {
+        rig.step_once(focus, &camera);
+        let lit = matches!(
+            rig.frame.light().store_holds(focus.chunk()),
+            Some((true, _))
+        );
+        if lit
+            && rig.streamer.full_chunks().contains(&focus.chunk())
+            && rig.gpu.clip_mirrored(clip_at)
+            && rig.gpu.far_pending() == 0
+        {
+            settled = true;
+            break;
+        }
+    }
+    assert!(
+        settled,
+        "focus chunk and level-1 clip chunk settled and lit"
+    );
+    let far_before = rig.gpu.far_stats().expect("far field active");
+    assert_eq!(rig.gpu.far_pending(), far_before.pending);
+    assert_eq!(rig.gpu.far_unmirrored_in_view(&rig.frame, &rig.world), 0);
+    assert_eq!(
+        rig.world
+            .clip(clip_at)
+            .expect("clip resident")
+            .cell([16, 16, 15]),
+        rig.rock
+    );
+
+    let walkable_cfg = WalkableSettings::default();
+    let mut coarse = CoarseGrid::build(&rig.world);
+    let mut walkable = WalkableMap::build(&coarse, walkable_cfg);
+    let walkable_before = walkable.cells();
+    let lamp = LightSettings::at_eye();
+    let mut age_before = 0.0;
+    for _ in 0..4 {
+        age_before = rig.render_and_center_age(&camera, &lamp);
+    }
+    assert!(
+        age_before >= 2.0,
+        "temporal history aged before edit: {age_before}"
+    );
+
+    let carved = rig
+        .writer
+        .apply(&EditOp::box_(
+            Fixed3::voxels([16, 16, 16]),
+            Fixed3::voxels([48, 48, 32]),
+            Mode::Carve,
+        ))
+        .expect("carve inside resident chunk");
+    assert!(!carved.changed_from.is_empty());
+
+    let notes = note_edit(
+        &rig.world,
+        &carved,
+        EditTargets {
+            coarse: Some(&mut coarse),
+            walkable: Some(&mut walkable),
+            streamer: Some(&mut rig.streamer),
+            frame: Some(&mut rig.frame),
+        },
+    );
+    assert!(!notes.coarse_changes.is_empty());
+    assert!(!notes.walkable_changes.is_empty());
+    let expected_coarse = CoarseGrid::build(&rig.world);
+    let expected_walkable = WalkableMap::build(&expected_coarse, walkable_cfg);
+    assert_eq!(
+        coarse.chunk(ChunkCoord([0, 0, 0])),
+        expected_coarse.chunk(ChunkCoord([0, 0, 0])),
+        "CoarseGrid matches rebuilt grid"
+    );
+    assert_eq!(
+        walkable.cells(),
+        expected_walkable.cells(),
+        "WalkableMap matches rebuilt map"
+    );
+    assert_ne!(walkable.cells(), walkable_before);
+
+    let mut clip_updated = false;
+    let mut dig_seen = false;
+    for _ in 0..800 {
+        if let Some(st) = rig.step_once(focus, &camera)
+            && (st.digs > 0 || st.digs_baked > 0 || st.dig_bricks > 0 || st.digs_whole > 0)
+        {
+            dig_seen = true;
+        }
+        if rig
+            .world
+            .clip(clip_at)
+            .is_some_and(|c| c.cell([16, 16, 15]) == AIR)
+            && rig.gpu.clip_mirrored(clip_at)
+        {
+            clip_updated = true;
+            if dig_seen {
+                break;
+            }
+        }
+    }
+    assert!(clip_updated, "Streamer clip overlay rebuilt and mirrored");
+    assert!(dig_seen, "Frame::invalidate queued a dig re-bake");
+
+    let age_after = rig.render_and_center_age(&camera, &lamp);
+    assert!(
+        age_after <= 1.01,
+        "Frame::invalidate reset temporal history age (was {age_before}, now {age_after})"
+    );
 }

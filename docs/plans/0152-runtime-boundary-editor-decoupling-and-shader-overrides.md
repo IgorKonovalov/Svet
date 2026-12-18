@@ -1,6 +1,6 @@
 # 0152: Runtime boundary, editor decoupling and shader overrides
 
-> **Status:** approved, 2026-12-18
+> **Status:** in-progress, 2026-12-18
 > **Milestone:** M10 — Engine polish & audit Wave 3
 > **ADRs:** ADR-0001, ADR-0093, ADR-0107, ADR-0115
 > **Runs:** Wave 3 architecture boundary lane, after [0151](done/0151-mirror-sync-light-ranges-and-frame-cpu.md) merges; closes the [2026-12-17 deep audit](../reviews/2026-12-17-deep-audit.md) units before [0146](0146-a-video-showcase-offline-path-takes.md).
@@ -125,7 +125,7 @@ None yet.
 
 ## Implementation log
 
-*(Filled by `dev`.)*
+- **Phase 1:** done — promoted `GpuWorld::{far_stats, clip_mirrored, far_unmirrored_in_view}` (beside `far_pending`), added composable `svet_runtime::edit::note_edit` (`EditTargets`/`EditNotes`) and `svet_runtime::streaming::{step_world, WorldStep, WorldStepResult, pressure_radii}`, rewired `apps/flythrough` and `crates/svet-runtime/examples/streamed.rs` (+ `docs/consumer-guide.md`, `scripts/check-surface.mjs` pin). Deviations: `note_edit` returns `EditNotes` (`coarse_changes`, `walkable_changes`) so callers (`flythrough`'s `Coarse::last` line and games) observe the changed cells; `svet-runtime` added `profiling.workspace = true` so `step_world` preserves `"stream: request chunks"` / `"stream: take arrivals"` scopes (and `profiler/names.rs` scans `crates/svet-runtime/src`); `apps/flythrough/src/edits.rs` dropped unused `Coarse::update`.
 
 ## Followups
 

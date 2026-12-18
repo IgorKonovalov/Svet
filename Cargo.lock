@@ -3474,6 +3474,7 @@ dependencies = [
 name = "svet-runtime"
 version = "0.97.0"
 dependencies = [
+ "profiling",
  "svet-entity",
  "svet-render",
  "svet-world",

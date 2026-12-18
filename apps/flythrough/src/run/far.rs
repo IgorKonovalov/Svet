@@ -434,7 +434,7 @@ mod tests {
 
     /// Plan 0033 Phase 8 bar 2 (brief 4b): with the far field on, a pressure step forced by the
     /// rule (`PRESSURE_HIGH_FRAMES` frames of a full pool) lowers `r_full` from 7 to 6 and sets
-    /// `r_lod` to the new `r_full` ([`crate::run::frame::pressure_radii`]); the streamer holds no
+    /// `r_lod` to the new `r_full` (`svet_runtime::streaming::pressure_radii`); the streamer holds no
     /// LOD-only chunk before the step or after it settles, the full tier smaller after.
     #[test]
     fn the_pressure_rule_keeps_the_ring_empty() {
@@ -481,7 +481,7 @@ mod tests {
         let r_full = (0..1000)
             .find_map(|_| rule.step(full))
             .expect("the rule steps down");
-        let (r_full, r_lod) = crate::run::frame::pressure_radii(s.config().residency, r_full);
+        let (r_full, r_lod) = svet_runtime::streaming::pressure_radii(s.config().residency, r_full);
         assert_eq!((r_full, r_lod), (6, 6));
         s.set_radii(r_full, r_lod);
         s.update(&focus);

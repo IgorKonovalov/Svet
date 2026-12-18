@@ -44,19 +44,26 @@ impl Run {
             .insert(edit_record(verb, r, self.world.materials(), ms))
     }
 
-    /// Keeps the coarse grid and the walkable map current with `r` (nothing while
-    /// streaming).
+    /// Keeps the coarse grid, walkable map, streamer clip overlay and frame history current with
+    /// `r` (`svet_runtime::edit::note_edit`).
     pub(crate) fn edited(&mut self, r: &EditResult) {
+        let t = now();
+        let (coarse, walkable) = match self.coarse.as_mut() {
+            Some(c) => (Some(&mut c.grid), Some(&mut c.map)),
+            None => (None, None),
+        };
+        let notes = svet_runtime::edit::note_edit(
+            &self.world,
+            r,
+            svet_runtime::edit::EditTargets {
+                coarse,
+                walkable,
+                streamer: self.stream.as_mut().map(|s| &mut s.streamer),
+                frame: self.gfx.as_mut().map(|g| &mut g.frame),
+            },
+        );
         if let Some(c) = self.coarse.as_mut() {
-            c.update(&self.world, r);
-        }
-        // The far field's clip chunks over the touched chunks take their new mips (ADR-0028).
-        if let Some(stream) = self.stream.as_mut() {
-            stream.streamer.note_edits(&self.world, &r.touched);
-        }
-        // The frame's history dies wherever the world changed.
-        if let (Some(gfx), Some((min, max))) = (self.gfx.as_mut(), r.aabb) {
-            gfx.frame.invalidate(min.0, max.0);
+            c.last = Some((notes.coarse_changes.len(), ms_since(t) * 1e3));
         }
     }
 

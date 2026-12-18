@@ -11,6 +11,8 @@ description = "The engine's run-time policy as parts a game calls from its own l
 workspace = true
 
 [dependencies]
+# Frame profiler scopes (ADR-0077): no-ops unless the application turns a collector on.
+profiling.workspace = true
 svet-world.workspace = true
 svet-render.workspace = true
 svet-entity.workspace = true

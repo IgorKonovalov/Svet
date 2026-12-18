@@ -128,6 +128,15 @@ impl Frame {
         Self::with_sizes(device, queue, [width, height], [width, height])
     }
 
+    /// The last far raster pass's view and ring bounds, for [`GpuWorld::far_unmirrored_in_view`].
+    pub(crate) fn last_far_view(&self) -> Option<far_field::RasterView> {
+        *self
+            .far
+            .last_view
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     /// A frame for an image presented at `output` pixels that renders at `internal` pixels
     /// under FSR 2; without FSR 2 it renders at `output`. Its
     /// start-up pipelines build on the calling thread, and it lists on this machine's default

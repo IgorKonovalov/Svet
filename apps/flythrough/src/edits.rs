@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use svet_net::{Client, Logic, LogicError, Server, mem_pair};
 use svet_render::glam::Vec3;
 use svet_world::{
-    CellChange, ChunkCoord, CoarseGrid, EditResult, FIXED_ONE, Fixed3, MaterialId, MaterialTable,
-    VoxelCoord, WalkableMap, WalkableSettings, World, WorldWriter,
+    ChunkCoord, CoarseGrid, EditResult, FIXED_ONE, Fixed3, MaterialId, MaterialTable, VoxelCoord,
+    WalkableMap, WalkableSettings, World, WorldWriter,
 };
 
 /// Dig radius at start (0.5 m), its scroll step (0.1 m) and its range.
@@ -131,15 +131,6 @@ impl Coarse {
             last: None,
             query: None,
         }
-    }
-
-    /// Updates the grid and the walkable map from `r`; returns the grid's changed cells.
-    pub(crate) fn update(&mut self, world: &World, r: &EditResult) -> Vec<CellChange> {
-        let t = now();
-        let changes = self.grid.update(world, r);
-        self.map.update(&self.grid, &changes);
-        self.last = Some((changes.len(), ms_since(t) * 1e3));
-        changes
     }
 
     /// The `K` line.
@@ -431,7 +422,17 @@ mod tests {
                 Mode::Carve,
             ))
             .unwrap();
-        c.update(&world, &r);
+        let t = now();
+        let notes = svet_runtime::edit::note_edit(
+            &world,
+            &r,
+            svet_runtime::edit::EditTargets {
+                coarse: Some(&mut c.grid),
+                walkable: Some(&mut c.map),
+                ..Default::default()
+            },
+        );
+        c.last = Some((notes.coarse_changes.len(), ms_since(t) * 1e3));
         let rebuilt = CoarseGrid::build(&world);
         let expected = WalkableMap::build(&rebuilt, WALKABLE);
         assert_eq!(c.last.map(|(m, _)| m), Some(27));

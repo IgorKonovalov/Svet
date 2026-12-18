@@ -30,11 +30,11 @@ use svet_app::{Flow, Gpu, Input, KeyCode, MouseButton, PadButton};
 use svet_audio::Command;
 use svet_render::debug::StepHistogram;
 use svet_render::{HudOverlay, PassTimer, settings::ViewMode, wgpu};
-use svet_runtime::streaming::PressureTerms;
+use svet_runtime::streaming::{WorldStep, step_world};
 
 impl Run {
-    /// One frame of streaming: update, poll, apply events and sync into the frame's `enc`,
-    /// timed together.
+    /// One frame of streaming: update, poll, apply events, sync and pressure step into the
+    /// frame's `enc`, timed together.
     pub(crate) fn stream_step(&mut self, enc: &mut wgpu::CommandEncoder) -> Result<(), String> {
         let waits = self.far_waits();
         let reach = (self.args.top_span(), self.live_switch()[3]);
@@ -44,45 +44,46 @@ impl Run {
         let cam = voxel_of(self.fly.camera.position);
         let margin = super::far::VIEW_MARGIN_DEG;
         let view = super::far::swept_view(&self.fly.camera, &gfx.frame, margin, reach);
-        stream.streamer.set_view(Some(view));
-        let t = now();
-        scoped!("stream: request chunks", stream.streamer.update(&[cam]));
-        let update_ms = ms_since(t);
-        let tp = now();
-        let ev = scoped!("stream: take arrivals", stream.poll());
-        let poll_ms = ms_since(tp);
-        let ta = now();
-        gfx.mirror.apply_events(&ev);
-        gfx.frame
-            .light_mut()
-            .take_prepared(&ev.prepared, &self.world);
-        gfx.mirror.set_focus(cam);
-        let apply_ms = ms_since(ta);
-        let ts = now();
-        let synced = gfx.mirror.sync(&self.world, enc);
-        let sync_ms = ms_since(ts);
+        let stepped = step_world(
+            WorldStep {
+                world: &self.world,
+                streamer: &mut stream.streamer,
+                residency: &mut stream.residency,
+                mirror: &mut gfx.mirror,
+                frame: Some(&mut gfx.frame),
+                rule: Some(&mut stream.rule),
+                deferrals: Some(&mut stream.deferrals),
+            },
+            cam,
+            Some(view),
+            enc,
+        );
+        let [update_ms, poll_ms, apply_ms, sync_ms] = stepped.stages_ms;
         budget::record(Budget::Sync, sync_ms);
-        let cpu = ms_since(t);
-        stream.stages_ms = [update_ms, poll_ms, apply_ms, sync_ms];
+        stream.stages_ms = stepped.stages_ms;
         if let Some(p) = self.hud.run.slow.pending.as_mut() {
             [p.update, p.poll, p.events] = [update_ms, poll_ms, apply_ms];
             p.update_counts = stream.streamer.last_update();
-            p.chunks = ev.loaded.len() as u32;
-            p.evicted = ev.evicted.len() as u32;
-            p.demoted = ev.demoted.len() as u32;
-            p.sync_from(sync_ms, synced.as_ref().ok());
+            p.chunks = stepped.events.loaded.len() as u32;
+            p.evicted = stepped.events.evicted.len() as u32;
+            p.demoted = stepped.events.demoted.len() as u32;
+            p.sync_from(sync_ms, stepped.sync.as_ref().ok());
         }
-        crate::profiler::counters::stream(ev.loaded.len(), ev.evicted.len());
+        crate::profiler::counters::stream(
+            stepped.events.loaded.len(),
+            stepped.events.evicted.len(),
+        );
         self.hud.run.poll_ms.push(poll_ms);
         stream.tick_ms.push(ms_since(self.start));
-        stream.cpu_ms.push(cpu);
-        for e in &ev.errors {
+        stream.cpu_ms.push(stepped.total_ms);
+        for e in &stepped.events.errors {
             eprintln!("stream: {e:?}");
         }
         // A sync writes the nearest chunks that fit and defers the rest, which stay queued; an
         // empty sync (nothing fit) is an error that wrote nothing. The pressure rule below
         // lowers the radius until they fit.
         let tick = stream.streamer.ticks();
+        let synced = stepped.sync;
         stream.last_sync = synced.ok();
         if let Some(s) = &stream.last_sync {
             stream.tally.note_sync(s);
@@ -110,7 +111,7 @@ impl Run {
             stream.sync_line_ms = t_ms;
             stream.sync_line_frame = self.frame;
         }
-        let (deferred, empty, error) = match synced {
+        let (deferred, error) = match synced {
             Ok(s) => {
                 self.hud.sync = (s, sync_ms);
                 stream.light_ms = s.light_us as f64 / 1e3;
@@ -124,46 +125,39 @@ impl Run {
                 } else {
                     0.0
                 };
-                (s.deferred_chunks, false, None)
+                (s.deferred_chunks, None)
             }
-            Err(e) => (gfx.mirror.pending_chunks() as u64, true, Some(e)),
+            Err(e) => (gfx.mirror.pending_chunks() as u64, Some(e)),
         };
         let m = &gfx.mirror;
-        let terms = PressureTerms::of(m);
-        let (slots, records) = (terms.pool, terms.record);
-        if (deferred > 0 || empty) && stream.deferrals.syncs == 0 {
+        let (slots, records) = (stepped.terms.pool, stepped.terms.record);
+        if stepped.first_deferral {
             let what = error.map_or_else(|| "deferred chunks".to_owned(), |e| e.to_string());
             eprintln!(
                 "mirror: {deferred} chunks wait for space ({what}) at tick {tick} (pressure {:.4}, units {slots:.4}, records {records:.4}; {} spare slots, {} spare units, {} free pages, {} pages issued, r_full {})",
-                m.pressure(),
+                stepped.pressure,
                 m.spare_slots(),
                 m.spare_units(),
                 m.free_pages().len(),
                 m.pages_issued(),
-                stream.rule.r_full()
+                stepped.prev_r_full.unwrap_or_else(|| stream.rule.r_full())
             );
         }
-        let ended =
-            stream
-                .deferrals
-                .note(deferred, empty, [f64::from(m.pressure()), slots, records]);
-        if let Some(n) = ended {
+        if let Some(n) = stepped.ended_streak {
             println!("mirror: deferral streak of {n} syncs ended at tick {tick}");
         }
-        let pressure = gfx.mirror.pressure();
-        if let Some(r_full) = stream.rule.step(terms) {
-            let r = stream.streamer.config().residency;
-            let (r_full, r_lod) = pressure_radii(r, r_full);
-            stream.streamer.set_radii(r_full, r_lod);
-            gfx.apply(|s| (s.lod.r_full, s.lod.forced_level) = (r_full, None));
+        if let Some(change) = stepped.radius_change {
+            gfx.apply(|s| (s.lod.r_full, s.lod.forced_level) = (change.r_full, None));
             stream.radius_changes += 1;
             println!(
-                "radius: r_full {} -> {r_full} at mirror pressure {pressure:.3} after {:.0} ms (tick {tick})",
-                r.r_full,
+                "radius: r_full {} -> {} at mirror pressure {:.3} after {:.0} ms (tick {tick})",
+                change.prev_r_full,
+                change.r_full,
+                stepped.pressure,
                 ms_since(self.start)
             );
         }
-        stream.track(&ev, &gfx.mirror);
+        stream.track(&stepped.events, &gfx.mirror);
         let st = stream.streamer.stats();
         stream.stats = Some(st);
         if let Some(k) = stream.tally.fill_due(ms_since(self.start)) {
@@ -1179,11 +1173,4 @@ pub(crate) fn tester_filter(input: &Input) -> Input {
         }
         menu::RouteInput::Wheel | menu::RouteInput::Trigger => false,
     })
-}
-
-/// The radii a pressure step to `r_full` sets on a streamer at `r`: under the far field the
-/// LOD-only ring stays empty (`r_lod` is `r_full`: level 1 starts there), else `r`'s `r_lod`.
-pub(crate) fn pressure_radii(r: svet_world::stream::Residency, r_full: i32) -> (i32, i32) {
-    let r_lod = if r.clip.is_some() { r_full } else { r.r_lod };
-    (r_full, r_lod)
 }

@@ -451,9 +451,9 @@ impl GpuWorld {
         self.far = Some(far);
     }
 
-    /// Whether clip chunk `at` is mirrored: held, with no upload of it pending
-    /// (`debug::clip_mirrored`).
-    pub(crate) fn clip_mirrored(&self, at: ClipCoord) -> bool {
+    /// Whether clip chunk `at` is mirrored: held by the far field with no upload of it pending;
+    /// `false` with no far field set.
+    pub fn clip_mirrored(&self, at: ClipCoord) -> bool {
         self.far
             .as_ref()
             .is_some_and(|f| f.held.contains_key(&at) && !f.pending.contains(&at))
@@ -467,9 +467,17 @@ impl GpuWorld {
             .map_or(0, |f| (f.pending.len() + f.dirty_columns.len()) as u64)
     }
 
-    /// The far field's counts: what it holds, waits on, and has moved
-    /// (`debug::far_stats`).
-    pub(crate) fn far_stats(&self) -> Option<FarStats> {
+    /// The far field's clip chunks the last frame's view would draw (inside the frustum and
+    /// their level's ring) that wait for an upload, uniform air in `world` aside: each a hole
+    /// the coarser level covers, or sky where none does. 0 before a frame with the far field
+    /// drawn.
+    pub fn far_unmirrored_in_view(&self, frame: &crate::Frame, world: &World) -> u32 {
+        crate::frame::far_field::unmirrored_in_view(frame.last_far_view(), self, world)
+    }
+
+    /// The far field's counts: what it holds, waits on, and has moved; `None` with no far field
+    /// set.
+    pub fn far_stats(&self) -> Option<FarStats> {
         let f = self.far.as_ref()?;
         let mut s = f.stats.clone();
         s.levels = f.levels;
