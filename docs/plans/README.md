@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0151.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0152.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -27,6 +27,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0146](0146-a-video-showcase-offline-path-takes.md) | A video showcase: offline path takes | approved 12-16 | M7, ADR-0120. Starts after 0145 and the 12-17 audit units land; script `docs/showcase-script.md`. Knob: +1 flag. |
 | [0149](0149-lossless-shader-post-and-far-raster-cuts.md) | Lossless shader, post and far-raster cuts | approved 12-18 | Audit Unit D: sign-major/Early-Z far raster, temporal/store/post/FSR2 cuts, shader NaN guards. Wave 2 after 0143. No knob. |
 | [0150](0150-world-generation-and-audio-simd-throughput.md) | World generation and audio SIMD throughput | approved 12-18 | Audit Unit F: Ruins band/halo/site caches, StampedSource fast paths, tree/mip/castle cuts, SIMD HRTF. Wave 2 after 0148, no GPU lock. No knob. |
+| [0151](0151-mirror-sync-light-ranges-and-frame-cpu.md) | Mirror sync, light ranges and frame CPU | draft 12-18 | Audit Unit E: Residency CoW off write_lock, PoolAlloc bitsets, 1-unit clip masks, 1D light eviction, single ComputePass/poll. Wave 2 after 0149. No knob. |
 <!-- roster:end -->
 
 ## Sequence
@@ -50,9 +51,9 @@ track takes the GPU lock and the owner's windows, so it runs one plan at a time.
        `Walk`/`ENTITY_WGSL` dropped from `temporal` — **closed 2026-12-18**) →
        [`0149`](0149-lossless-shader-post-and-far-raster-cuts.md) (Unit D: lossless GPU shader,
        post and far-raster Early-Z/front-to-back/sign-major cuts + shader `NaN` guards) →
-       **Unit E** (mirror sync, `PoolAlloc` page bitsets, `sync_far` 1-bit clip masks and
-       `far_pending()`, `lights.rs` binned 1D eviction, `Residency` CoW outside `write_lock`,
-       single `ComputePass`/`poll`).
+       [`0151`](0151-mirror-sync-light-ranges-and-frame-cpu.md) (Unit E: mirror sync,
+       `PoolAlloc` page bitsets, `sync_far` 1-bit clip masks and `far_pending()`, `lights.rs`
+       binned 1D eviction, `Residency` CoW outside `write_lock`, single `ComputePass`/`poll`).
      - **CPU throughput (no GPU lock, parallel with GPU perf):**
        [`0150`](0150-world-generation-and-audio-simd-throughput.md) (Unit F: `Ruins`
        `canyon.band` and halo/site caches, `StampedSource` delegation, `--woods sizes` parallel
@@ -72,7 +73,7 @@ track takes the GPU lock and the owner's windows, so it runs one plan at a time.
    - **Entities and remaining perf:** `0082` → `0085a` (variants) → `0084` → `0085b` (the bake
      and stamp); `0110`, amended.
 
-The new plans named here without a number (Units E, G, the root light fixes, the clouds,
+The new plans named here without a number (Unit G, the root light fixes, the clouds,
 one forest, the castle's far field, the mountains, the settings split) take theirs at the draft;
 until then the backlog holds each, and the clouds' notes are closed Plan 0035's cloud phases.
 Chores go between phases on whichever lane is idle.
