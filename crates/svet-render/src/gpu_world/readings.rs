@@ -120,9 +120,9 @@ pub fn held_images(gpu: &GpuWorld) -> usize {
     gpu.images.held.len()
 }
 
-/// The free slots of bin `k`, in the order they will be reused last-first.
-pub fn free_slots(gpu: &GpuWorld, k: usize) -> &[u32] {
-    &gpu.pool.bins[k].free
+/// The freed slots of bin `k` (`slot < hwm`, in pages still owned by bin `k`), ascending.
+pub fn free_slots(gpu: &GpuWorld, k: usize) -> Vec<u32> {
+    gpu.pool.free_slots(k)
 }
 
 /// Record index of `coord`, if it is mirrored.

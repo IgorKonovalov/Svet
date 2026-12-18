@@ -776,12 +776,7 @@ impl GpuWorld {
             units: BINS[k],
             live: self.pool.bins[k].live,
             spare: self.pool.bins[k].available(k),
-            pages: self
-                .pool
-                .page_bin
-                .iter()
-                .filter(|b| **b == Some(k as u8))
-                .count() as u32,
+            pages: self.pool.bins[k].pages,
         })
     }
 

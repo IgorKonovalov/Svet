@@ -114,6 +114,7 @@ None yet.
 | Phase | State | Deviations / notes |
 |---|---|---|
 | Phase 1 | done | `Streamer::full_chunks()` kept returning `Arc<HashSet<ChunkCoord>>` (public API preserved); added `Streamer::full_residency_delta`, `Streamer::full_chunks_strong_count`, `ResidentFn::tracked`, `LightStoreMut::sync_residency` |
+| Phase 2 | done | `debug::free_slots` returns `Vec<u32>` (previously-handed-out free slots per page bitset, ascending) instead of `&[u32]` |
 
 ## Followups
 
