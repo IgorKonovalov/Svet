@@ -26,7 +26,6 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | Amendment owed: cut at its spike, arm A before arm B. |
 | [0143](0143-the-smoothed-sky-normal-computed-once.md) | The smoothed sky normal, computed once | approved 12-15 | M10. Amended 12-17 per audit Unit C; ready for Wave 2. No knob. |
 | [0146](0146-a-video-showcase-offline-path-takes.md) | A video showcase: offline path takes | approved 12-16 | M7, ADR-0120. Starts after 0145 and the 12-17 audit units land; script `docs/showcase-script.md`. Knob: +1 flag. |
-| [0147](0147-gate-and-test-build-speed.md) | Gate and test-build speed | approved 12-17 | Audit Unit A + build/process cuts 1–4 and `lane.sh`/`close-plan.mjs`. Wave 1 beside 0148, no GPU lock. No knob. |
 | [0148](0148-headless-wasm-audio-sim-and-shell-fixes.md) | Headless, Wasm, audio, sim and shell fixes | approved 12-17 | Audit Unit B: streaming pending stamps, bounds, Wasm fuel/input caps, audio NaN/LUT, sim/shell/editor fixes. Wave 1 after 0145, no GPU lock. No knob. |
 <!-- roster:end -->
 
@@ -44,12 +43,7 @@ track takes the GPU lock and the owner's windows, so it runs one plan at a time.
 1. **Finish what is currently in progress (no mid-lane detours):**
    - the process chores already in flight (soak-green, harness, runner library, dev chore).
 2. **Next, before any unstarted feature or showcase plan — the [2026-12-17 deep audit](../reviews/2026-12-17-deep-audit.md) (Units A to G) and [tests/processes review](../reviews/2026-12-17-tests-and-processes.md):**
-   - **Wave 1 (no GPU lock, parallel):** **`0147`** (Unit A: gate and test-build speed — `heavy-cpu` on
-     `default`, lazy default-off passes, Lavapipe `PipelineCache`, 5 RTX test fixes, `flythrough::test_support`
-     `.rlib`, `mold`, `test-changed.mjs` Cargo target filtering/strict `--binaries`/tip-only
-     `sole`, `apps/editor` out of `default-members`, `scripts/lane.sh` + `close-plan.mjs`,
-     gate-script fixes; followed by the 115 CPU-test-binary consolidation & `backlog.md` split
-     chore) beside **`0148`** (Unit B: headless, Wasm, audio, sim, shell and editor bug and safety fixes).
+   - **Wave 1 (no GPU lock, parallel):** [`0147`](done/0147-gate-and-test-build-speed.md) (Unit A: gate and test-build speed — **closed 2026-12-18**; followed by the 115 CPU-test-binary consolidation & `backlog.md` split chore) beside **`0148`** (Unit B: headless, Wasm, audio, sim, shell and editor bug and safety fixes).
    - **Wave 2 (GPU perf lane + parallel CPU throughput lane):**
      - **GPU perf (serial on the GPU lock):** **`0143`** (amended per Unit C with lazy `hit`
        `surface_normal`, `popcnt` stencil, and dropping `Walk` from `temporal`) → **Unit D**

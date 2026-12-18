@@ -319,12 +319,14 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   `node scripts/test-times.mjs <log>` names them from a run logged with `--status-level pass`.
   CI's walls, **accepted by the owner 2026-11-13**: Linux 15 min 6 s, Windows 18 min 47 s warm
   (393ed45).
-  Plan 0147 (2026-12-18, `2e752aa5`, Ryzen 9 5900HS, CAPPED 3.30/4.68 GHz, loaded, indicative):
+  Plan 0147 (2026-12-18, `2e752aa5` / close `f784d820`, Ryzen 9 5900HS, CAPPED 3.30/4.68 GHz):
   incremental `quick` on a 1-file `svet-render` touch compiled in **55.55 s** standalone (**10.84 s**
   after clippy) with zero `gpu_*` or example targets and ran 987 CPU tests in **97.54 s** (**153.92 s**
-  wall, load 18.12 -> 14.42); 1-binary RTX `scripts/lane.sh phase gpu_no_record` compiled `gpu_no_record`
-  in **3.59 s** and ran 5/5 tests in **73.61 s** (**239.32 s** end-to-end phase wall, load 11.55 -> 11.43);
-  warm Lavapipe `gate` wall time pending close review's authoritative `--workspace --profile gate` run
+  wall, loaded 18.12 -> 14.42); 1-binary RTX `scripts/lane.sh phase gpu_no_record` compiled `gpu_no_record`
+  in **3.59 s** and ran 5/5 tests in **73.61 s** (**239.32 s** end-to-end phase wall, loaded 11.55 -> 11.43);
+  authoritative warm Lavapipe `--workspace --profile gate` ran **2,121/2,121** tests (329 skipped) in
+  **1580.492 s** (26.3 min nextest wall, `1656.3 s` with `74 s` build, exclusive lock, load 3.11 -> 2.14,
+  CPU-capped 3.30 GHz; ~1,113 s full-clock equivalent vs Plan 0136's `2078.2 s` at the same cap)
   ([the readings file](nfr/07-startup-and-build.md#gate-and-test-build-speed-plan-0147)).
 - **The weekly soak** (owner, 2026-12-01: off CI, since a hosted 4-vCPU runner could not finish
   it): `scripts/soak-night.sh` runs the soak tier of main's tip on the dev reference, in a
