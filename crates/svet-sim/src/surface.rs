@@ -28,12 +28,14 @@
 //! first free offset of the controller's candidate order, or left where it is and reported
 //! embedded. Gravity is the world's `-z`. Every quantity is an integer.
 
+use std::cell::RefCell;
+
 use svet_world::{FIXED_ONE, Fixed3, VoxelCoord, World};
 
 use crate::arc::{DIR_ONE, cross, dot, length, normalize, project, rdiv, rotate, shortest_arc};
-use crate::body::{Contact, Sphere};
+use crate::body::{Boxes, Contact, Sphere};
 use crate::controller::{MAX_CONTACTS, depenetration_offsets};
-use crate::sweep::{Sweep, sphere_overlaps, sweep_sphere};
+use crate::sweep::{Sweep, bounded, overlaps_in, sweep_in, sweep_region};
 
 /// The most sweeps a tick's move along the forward takes (step 2): the first, and one after
 /// each contact that stops it short.
@@ -76,6 +78,15 @@ impl Default for SurfaceSettings {
     }
 }
 
+/// Cached `solid_gradient` sample for one contact voxel and world edit/residency stamp.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct SmoothCache {
+    voxel: VoxelCoord,
+    half: u32,
+    stamp: (usize, usize, usize, u64),
+    grad: Option<[i64; 3]>,
+}
+
 /// A surface body's motion state between ticks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SurfaceState {
@@ -96,6 +107,7 @@ pub struct SurfaceState {
     pub attached: bool,
     /// Vertical speed while detached, fixed units per tick, up positive.
     pub vz: i64,
+    smooth_cache: Option<SmoothCache>,
 }
 
 impl SurfaceState {
@@ -110,6 +122,7 @@ impl SurfaceState {
             forward: tangent(forward, normal),
             attached: true,
             vz: 0,
+            smooth_cache: None,
         }
     }
 }
@@ -225,7 +238,40 @@ fn along(d: [i64; 3], len: i64) -> Fixed3 {
 }
 
 fn add(a: [i64; 3], b: Fixed3) -> [i64; 3] {
-    [0, 1, 2].map(|k| a[k] + b.0[k])
+    [0, 1, 2].map(|k| a[k].saturating_add(b.0[k]))
+}
+
+/// Whether a move along `dir` enters the surface of outward normal `normal` at least 30 degrees
+/// from tangent (`cos(angle from head-on) >= 1/2`): a shallow side-wall graze slides along the
+/// wall instead of flipping the attached normal onto it.
+fn approaches(dir: [i64; 3], normal: [i64; 3]) -> bool {
+    let n = normalize(normal);
+    let d = dot(dir, n);
+    d < 0 && 4 * d * d >= dot(dir, dir) * dot(n, n)
+}
+
+thread_local! {
+    /// The solid boxes of the surface tick running on this thread.
+    static BOXES: RefCell<Boxes> = const { RefCell::new(Boxes::new()) };
+}
+
+/// A surface tick's world queries, over the boxes it collected.
+struct Query<'a> {
+    world: &'a World,
+    boxes: &'a mut Boxes,
+}
+
+impl Query<'_> {
+    fn sweep(&mut self, sphere: &Sphere, delta: Fixed3) -> Sweep {
+        let delta = bounded(delta);
+        let (lo, hi) = sweep_region(sphere, delta);
+        sweep_in(self.boxes.select(self.world, lo, hi), sphere, delta)
+    }
+
+    fn overlaps(&mut self, sphere: &Sphere) -> bool {
+        let (lo, hi) = sweep_region(sphere, Fixed3::default());
+        overlaps_in(self.boxes.select(self.world, lo, hi), sphere)
+    }
 }
 
 /// Moves a sphere over the surfaces of a world, one tick at a time.
@@ -249,17 +295,52 @@ impl SurfaceMover {
         }
     }
 
-    fn sweep(&self, world: &World, at: [i64; 3], delta: Fixed3) -> Sweep {
-        sweep_sphere(world, &self.sphere(at), delta)
+    /// Solid-box collections the surface ticks on this thread have made so far, for tests.
+    #[doc(hidden)]
+    pub fn box_collections() -> u64 {
+        BOXES.with(|b| b.borrow().collections)
+    }
+
+    /// The region a tick's sweeps stay inside: the sphere at `center`, widened by the tick's
+    /// move and slide lifts and, along `-normal`, by `attach_reach` (or by gravity/fall when
+    /// detached). A concave turn or depenetration extends it through [`Boxes::cover`].
+    fn reach(&self, state: &SurfaceState, input: &SurfaceInput) -> ([i64; 3], [i64; 3]) {
+        let p = &self.params;
+        let c = state.center.0;
+        let r = p.radius.max(0);
+        if state.attached {
+            let speed = input.speed.clamp(0, p.speed_max.max(0));
+            let pad = r
+                .saturating_add(speed)
+                .saturating_add(SLIDE_LIFT * (MAX_MOVE_SWEEPS as i64 - 1))
+                .saturating_add(1);
+            let att = along(state.normal.map(|v| -v), p.attach_reach.max(0)).0;
+            let lo = [0, 1, 2].map(|k| c[k].saturating_sub(pad).saturating_add(att[k].min(0)));
+            let hi = [0, 1, 2].map(|k| c[k].saturating_add(pad).saturating_add(att[k].max(0)));
+            (lo, hi)
+        } else {
+            let vz = state.vz.saturating_add(p.gravity).max(-p.max_fall.max(0));
+            let pad = r.saturating_add(1);
+            let lo = [
+                c[0].saturating_sub(pad),
+                c[1].saturating_sub(pad),
+                c[2].saturating_sub(pad).saturating_add(vz.min(0)),
+            ];
+            let hi = [
+                c[0].saturating_add(pad),
+                c[1].saturating_add(pad),
+                c[2].saturating_add(pad).saturating_add(vz.max(0)),
+            ];
+            (lo, hi)
+        }
     }
 
     /// The first offset from `center` at which the sphere overlaps nothing, in the
     /// controller's candidate order with both limits at twice the radius.
-    fn depenetrate(&self, world: &World, center: [i64; 3]) -> Option<[i64; 3]> {
+    fn depenetrate(&self, q: &mut Query<'_>, center: [i64; 3]) -> Option<[i64; 3]> {
         let lim = 2 * self.params.radius;
-        depenetration_offsets(lim, lim).find(|off| {
-            !sphere_overlaps(world, &self.sphere([0, 1, 2].map(|k| center[k] + off[k])))
-        })
+        depenetration_offsets(lim, lim)
+            .find(|off| !q.overlaps(&self.sphere([0, 1, 2].map(|k| center[k] + off[k]))))
     }
 
     /// Takes the contact normal `c` as the body's normal, carrying the forward across by the
@@ -275,8 +356,9 @@ impl SurfaceMover {
         true
     }
 
-    /// The smoothed normal at `state`'s contact ([`SurfaceState::smooth_normal`]).
-    fn smooth_normal(&self, world: &World, state: &SurfaceState) -> [i64; 3] {
+    /// The smoothed normal at `state`'s contact ([`SurfaceState::smooth_normal`]), cached per
+    /// contact voxel and world edit/residency stamp.
+    fn smooth_normal(&self, world: &World, state: &mut SurfaceState) -> [i64; 3] {
         if !self.params.smooth {
             return state.normal;
         }
@@ -287,10 +369,31 @@ impl SurfaceMover {
         );
         let voxel = VoxelCoord(p.map(|v| v.div_euclid(FIXED_ONE) as i32));
         let half = (r / FIXED_ONE).max(1) as u32;
-        match world.solid_gradient(voxel, half) {
-            Ok(g) if g != [0; 3] => normalize(g),
-            _ => state.normal,
+        let fs = world.feed_stats();
+        let stamp = (
+            fs.entries,
+            fs.gone,
+            fs.ring,
+            world.store().placement_writes(),
+        );
+        if let Some(c) = state.smooth_cache
+            && c.voxel == voxel
+            && c.half == half
+            && c.stamp == stamp
+        {
+            return c.grad.unwrap_or(state.normal);
         }
+        let grad = match world.solid_gradient(voxel, half) {
+            Ok(g) if g != [0; 3] => Some(normalize(g)),
+            _ => None,
+        };
+        state.smooth_cache = Some(SmoothCache {
+            voxel,
+            half,
+            stamp,
+            grad,
+        });
+        grad.unwrap_or(state.normal)
     }
 
     /// Advances `state` by one tick of `input` and reports what happened (the module's order).
@@ -300,12 +403,30 @@ impl SurfaceMover {
         state: &mut SurfaceState,
         input: &SurfaceInput,
     ) -> SurfaceResult {
+        BOXES.with(|boxes| {
+            let mut boxes = boxes.borrow_mut();
+            let (lo, hi) = self.reach(state, input);
+            boxes.collect(world, lo, hi);
+            let mut q = Query {
+                world,
+                boxes: &mut boxes,
+            };
+            self.tick_in(&mut q, state, input)
+        })
+    }
+
+    fn tick_in(
+        &self,
+        q: &mut Query<'_>,
+        state: &mut SurfaceState,
+        input: &SurfaceInput,
+    ) -> SurfaceResult {
         let p = &self.params;
         let mut r = SurfaceResult::default();
         let start = state.center.0;
         let mut c = start;
-        if sphere_overlaps(world, &self.sphere(c)) {
-            let Some(off) = self.depenetrate(world, c) else {
+        if q.overlaps(&self.sphere(c)) {
+            let Some(off) = self.depenetrate(q, c) else {
                 r.embedded = true;
                 return r;
             };
@@ -318,19 +439,25 @@ impl SurfaceMover {
             state.normal,
         );
         if state.attached {
+            let mut took_concave = false;
             let mut rest = input.speed.clamp(0, p.speed_max);
             // The contact normals that stopped this tick's sweeps so far.
             let mut planes = [[0i64; 3]; MAX_MOVE_SWEEPS];
             for hits in 0..MAX_MOVE_SWEEPS {
                 // The contacts of the sweeps before this one.
+                let move_dir = slide(state.forward, &planes[..hits]);
                 let delta = slide(along(state.forward, rest).0, &planes[..hits]);
-                let s = self.sweep(world, c, Fixed3(delta));
+                let s = q.sweep(&self.sphere(c), Fixed3(delta));
                 r.touch(&s);
                 c = add(c, s.moved);
                 rest = (rest - length(s.moved.0)).max(0);
                 let Some(hit) = s.contact else { break };
                 planes[hits] = hit.normal;
-                if Self::take_normal(state, hit.normal) {
+                if !took_concave
+                    && approaches(move_dir, hit.normal)
+                    && Self::take_normal(state, hit.normal)
+                {
+                    took_concave = true;
                     r.event(SurfaceEvent::Concave);
                 }
                 if rest == 0 {
@@ -340,19 +467,22 @@ impl SurfaceMover {
                 // sweep's first advance, rounded off the line of its delta, cannot reach into
                 // a box the body grazes.
                 let lifted = add(c, along(normalize(hit.normal), SLIDE_LIFT));
-                if !sphere_overlaps(world, &self.sphere(lifted)) {
+                if !q.overlaps(&self.sphere(lifted)) {
                     c = lifted;
                 }
             }
             let reach = along(state.normal.map(|v| -v), p.attach_reach);
-            let s = self.sweep(world, c, reach);
+            let s = q.sweep(&self.sphere(c), reach);
             r.touch(&s);
             match s.contact {
                 Some(hit) => {
                     c = add(c, s.moved);
-                    Self::take_normal(state, hit.normal);
-                    if state.normal != n0 {
-                        r.event(SurfaceEvent::Convex);
+                    let hn = normalize(hit.normal);
+                    if !took_concave || dot(state.normal, hn) > 0 {
+                        Self::take_normal(state, hit.normal);
+                        if state.normal != n0 {
+                            r.event(SurfaceEvent::Convex);
+                        }
                     }
                 }
                 None => {
@@ -364,7 +494,7 @@ impl SurfaceMover {
         }
         if !state.attached {
             state.vz = (state.vz + p.gravity).max(-p.max_fall);
-            let s = self.sweep(world, c, Fixed3([0, 0, state.vz]));
+            let s = q.sweep(&self.sphere(c), Fixed3([0, 0, state.vz]));
             r.touch(&s);
             c = add(c, s.moved);
             if let Some(hit) = s.contact {
@@ -380,7 +510,7 @@ impl SurfaceMover {
         }
         state.center = Fixed3(c);
         if state.attached {
-            state.smooth_normal = self.smooth_normal(world, state);
+            state.smooth_normal = self.smooth_normal(q.world, state);
         }
         r.moved = Fixed3([0, 1, 2].map(|k| c[k] - start[k]));
         r
@@ -421,4 +551,41 @@ pub fn probe_ahead(
     let down = up.map(|v| -v);
     let floor = world.raycast(point, down, drop).ok().flatten().map(|h| h.t);
     Ahead { wall, floor }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use svet_world::{ChunkExtent, FnSource, Material, MaterialTable};
+
+    #[test]
+    fn boxes_scratch_performs_zero_per_sweep_allocations_after_warmup() {
+        let mut table = MaterialTable::new();
+        let rock = table.push(Material::named("rock"));
+        let world = World::generate(
+            ChunkExtent::new([-1, -1, -1], [2, 2, 1]),
+            &FnSource(|p: [i32; 3]| if p[2] < 0 { rock } else { svet_world::AIR }),
+            &table,
+        );
+        let mover = SurfaceMover::new(SurfaceSettings {
+            smooth: true,
+            ..SurfaceSettings::default()
+        });
+        let mut st = SurfaceState::new(Fixed3([2560, 2560, 256]), [0, 0, 256], [256, 0, 0]);
+        let input = SurfaceInput {
+            heading: [256, 0],
+            speed: 64,
+        };
+        for _ in 0..4 {
+            mover.tick(&world, &mut st, &input);
+        }
+        let before_layout = BOXES.with(|b| b.borrow().scratch_layout());
+        let before_col = SurfaceMover::box_collections();
+        for _ in 0..60 {
+            mover.tick(&world, &mut st, &input);
+        }
+        let after_layout = BOXES.with(|b| b.borrow().scratch_layout());
+        assert_eq!(after_layout, before_layout);
+        assert_eq!(SurfaceMover::box_collections() - before_col, 60);
+    }
 }

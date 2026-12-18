@@ -37,15 +37,76 @@ pub struct Panel<'a> {
     pub items: Vec<Item<'a>>,
 }
 
-/// The first number in `text`: `0.5` of `dig radius 0.5 m`, `-3` of `trim -3 dB`.
+/// The first number in `text`: `0.5` of `dig radius 0.5 m`, `-3` of `trim -3 dB`,
+/// `1e-3` of `bias 1e-3`, `-2.5e4` of `-2.5E+4`.
 pub fn first_number(text: &str) -> Option<f64> {
     numbers(text).next()
 }
 
-/// The numbers in `text`, in order: runs of digits with a leading `-` and one `.`.
+/// Scans finite decimal and scientific-notation numbers in `text` without splitting exponents.
+struct Numbers<'a> {
+    text: &'a str,
+    pos: usize,
+}
+
+impl Iterator for Numbers<'_> {
+    type Item = f64;
+
+    fn next(&mut self) -> Option<f64> {
+        let b = self.text.as_bytes();
+        while self.pos < b.len() {
+            let start = self.pos;
+            let mut i = start;
+            if matches!(b[i], b'+' | b'-') {
+                i += 1;
+            }
+            let int_start = i;
+            while i < b.len() && b[i].is_ascii_digit() {
+                i += 1;
+            }
+            let int_digits = i - int_start;
+            let mut frac_digits = 0;
+            // Do not consume `..` range separators as a decimal point.
+            if i < b.len() && b[i] == b'.' && b.get(i + 1) != Some(&b'.') {
+                i += 1;
+                let frac_start = i;
+                while i < b.len() && b[i].is_ascii_digit() {
+                    i += 1;
+                }
+                frac_digits = i - frac_start;
+            }
+            if int_digits == 0 && frac_digits == 0 {
+                self.pos = start + 1;
+                continue;
+            }
+            // Consume an optional `e`/`E` exponent only when followed by at least one digit.
+            if i < b.len() && matches!(b[i], b'e' | b'E') {
+                let mut e = i + 1;
+                if e < b.len() && matches!(b[e], b'+' | b'-') {
+                    e += 1;
+                }
+                let exp_start = e;
+                while e < b.len() && b[e].is_ascii_digit() {
+                    e += 1;
+                }
+                if e > exp_start {
+                    i = e;
+                }
+            }
+            self.pos = i;
+            if let Ok(v) = self.text[start..i].parse::<f64>()
+                && v.is_finite()
+            {
+                return Some(v);
+            }
+        }
+        None
+    }
+}
+
+/// The numbers in `text`, in order: optional sign, decimal digits/fraction and optional exponent.
 fn numbers(text: &str) -> impl Iterator<Item = f64> + '_ {
-    text.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
-        .filter_map(|t| t.trim_matches('.').parse::<f64>().ok())
+    Numbers { text, pos: 0 }
 }
 
 /// A range in words as two numbers: `0.1 m..4 m` is `(0.1, 4.0)`.

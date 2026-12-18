@@ -167,10 +167,20 @@ impl Pollable for Ready {
 }
 
 /// The pollable `subscribe-duration` and `subscribe-instant` return in place of
-/// wasmtime-wasi's real-time deadline: always ready.
+/// wasmtime-wasi's real-time deadline: always ready. `subscribe` takes ownership of the
+/// pushed `Ready` handle so `HostPollable::drop` deletes both the child pollable and its
+/// parent `Ready`; if `subscribe` fails, the parent `Ready` is deleted immediately so no
+/// entry leaks.
 pub(crate) fn ready_timer(table: &mut ResourceTable) -> wasmtime::Result<Resource<DynPollable>> {
     let timer = table.push(Ready)?;
-    subscribe(table, timer)
+    let rep = timer.rep();
+    match subscribe(table, timer) {
+        Ok(pollable) => Ok(pollable),
+        Err(err) => {
+            let _ = table.delete(Resource::<Ready>::new_own(rep));
+            Err(err)
+        }
+    }
 }
 
 /// Most stderr bytes kept from one call, for a trap's message.
@@ -277,4 +287,30 @@ pub(crate) fn context(seed: u64, frame_ns: u64) -> (WasiCtx, WasiHandles) {
             stderr,
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wasmtime_wasi::p2::bindings::io::poll::HostPollable;
+
+    /// Plan 0148 Phase 2: 100,000 `ready_timer` subscribe + pollable drops keep
+    /// `ResourceTable` bounded with zero leaked `Ready` entries, and a capacity error inside
+    /// `subscribe` cleans up the parent `Ready` immediately.
+    #[test]
+    fn ready_timer_leaves_no_leaked_ready_entries_over_100k_drops() {
+        let mut table = ResourceTable::new();
+        table.set_max_capacity(4);
+        for i in 0..100_000 {
+            let pollable = ready_timer(&mut table).unwrap_or_else(|e| panic!("iter {i}: {e}"));
+            HostPollable::drop(&mut table, pollable).unwrap_or_else(|e| panic!("drop {i}: {e}"));
+        }
+        // Capacity 1 lets `push(Ready)` succeed and forces `subscribe` (`push_child`) to fail;
+        // the cleanup deletes `Ready`, so a later `push` still fits in capacity 1.
+        let mut tiny = ResourceTable::new();
+        tiny.set_max_capacity(1);
+        assert!(ready_timer(&mut tiny).is_err());
+        let r = tiny.push(Ready).expect("cleanup freed the only slot");
+        tiny.delete(r).unwrap();
+    }
 }

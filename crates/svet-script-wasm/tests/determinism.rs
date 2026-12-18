@@ -1039,3 +1039,114 @@ fn apply_cost_charges_the_bounds_and_the_touched_chunks() {
     );
     assert_eq!(rates.apply_cost(&huge, &r), 100);
 }
+
+/// Plan 0148 Phase 2: `host::apply` pre-charges `WorkRates::apply_bound` before mutating the
+/// world for both a large `Op::Edit` box and a 4,096-cell `Op::Drop` (charged at 512 voxels
+/// per cell even when 0 cells fall). With fuel for wire bytes but below the op's cost, the
+/// guest traps out-of-fuel with zero world mutations and an empty `OpLog`.
+#[test]
+fn host_apply_precharges_fuel_before_world_mutation_for_edit_and_drop() {
+    // 1. Large Op::Edit box (64^3 = 262,144 voxels -> bound = 100 + 10 * 262,144 = 2,621,540).
+    let edit_op = Op::Edit(box_voxels([0, 0, 0], [64, 64, 64], Mode::Carve));
+    let mut edit_bytes = Vec::new();
+    svet_world::wire::encode_op(&mut edit_bytes, &edit_op);
+    assert!(edit_bytes.len() <= 64, "wire len {}", edit_bytes.len());
+    let edit_input = raw_apply_input(1, &edit_bytes);
+
+    let (mut world_w, _) = solid3_world().into_writer();
+    let (_, zero_left) = greedy_tick(
+        &mut world_w,
+        &WasmConfig {
+            rates: WorkRates::ZERO,
+            ..WasmConfig::default()
+        },
+        edit_input.clone(),
+    );
+    let own_edit = WasmConfig::default().fuel_per_tick - zero_left.unwrap();
+
+    // Run through a full Server so we also assert `OpLog::is_empty()` and zero world change.
+    let before_hash = solid3_world().voxel_hash();
+    let edit_cfg = WasmConfig {
+        fuel_per_tick: own_edit + edit_bytes.len() as u64 + 1_000,
+        ..WasmConfig::default()
+    };
+    let (mut server, client) = session("greedy", &edit_cfg, 0);
+    client.send_input(edit_input.bytes);
+    let report = server.tick();
+    assert!(
+        matches!(report.logic_error, Some(LogicError::Fuel { tick: 0, .. })),
+        "{report:?}"
+    );
+    assert_eq!(report.applied, 0);
+    assert!(server.ops().is_empty(), "OpLog must stay empty");
+    assert_eq!(server.world().voxel_hash(), before_hash);
+
+    // 2. 4,096-cell Op::Drop where 0 cells fall (all cells in solid3_world, max_drop = 8,
+    //    no air below): bound = 100 + 10 * (4,096 * 512) = 20,971,620 fuel.
+    let cells: Vec<CellCoord> = (0..4096)
+        .map(|i| CellCoord([i % 16 - 8, (i / 16) % 16 - 8, i / 256 - 8]))
+        .collect();
+    let drop_op = Op::Drop {
+        cells,
+        max_drop: 8,
+        yield_below: 0,
+    };
+    let mut drop_bytes = Vec::new();
+    svet_world::wire::encode_op(&mut drop_bytes, &drop_op);
+    assert_eq!(
+        WorkRates::DEFAULT.apply_bound(&drop_op),
+        100 + 10 * 4096 * 512
+    );
+    let drop_input = raw_apply_input(1, &drop_bytes);
+
+    let (mut world_w, _) = solid3_world().into_writer();
+    let (_, zero_left) = greedy_tick(
+        &mut world_w,
+        &WasmConfig {
+            rates: WorkRates::ZERO,
+            ..WasmConfig::default()
+        },
+        drop_input.clone(),
+    );
+    let own_drop = WasmConfig::default().fuel_per_tick - zero_left.unwrap();
+
+    // Enough fuel for guest instructions + wire bytes, well below 20,971,620: traps pre-apply.
+    let drop_cfg = WasmConfig {
+        fuel_per_tick: own_drop + drop_bytes.len() as u64 + 50_000,
+        ..WasmConfig::default()
+    };
+    let (mut server, client) = session("greedy", &drop_cfg, 0);
+    client.send_input(drop_input.bytes.clone());
+    let report = server.tick();
+    assert!(
+        matches!(report.logic_error, Some(LogicError::Fuel { tick: 0, .. })),
+        "{report:?}"
+    );
+    assert_eq!(report.applied, 0);
+    assert!(server.ops().is_empty(), "OpLog must stay empty");
+    assert_eq!(server.world().voxel_hash(), before_hash);
+
+    // Even with enough fuel to complete, 0-drop still pays 512 voxels/cell (not refunded to 100).
+    let (mut world_w, _) = solid3_world().into_writer();
+    let cost = charged(&mut WorldHost::new(&mut world_w), &drop_input);
+    assert_eq!(cost, drop_bytes.len() as u64 + 100 + 10 * 4096 * 512);
+}
+
+/// Plan 0148 Phase 2: flooding a single client with 1,100 x 64 KB messages (70 MiB) is capped
+/// by `Server::tick` so `WasmLogic` never hits the 64 MiB linear memory cap or drops `live`.
+#[test]
+fn server_input_flood_does_not_exhaust_wasm_memory_or_restart_logic() {
+    let (mut server, client) = session("echo", &WasmConfig::default(), 0);
+    let big = vec![0xAAu8; usize::from(u16::MAX)];
+    for _ in 0..1_100 {
+        client.send_input(big.clone());
+    }
+    let report = server.tick();
+    assert_eq!(report.logic_error, None, "{report:?}");
+    assert_eq!(report.restart, None, "{report:?}");
+    assert!(report.inputs <= 4, "capped inputs: {}", report.inputs);
+    // Subsequent normal ticks keep running cleanly with the same live instance.
+    let next = server.tick();
+    assert_eq!(next.logic_error, None, "{next:?}");
+    assert_eq!(next.restart, None, "{next:?}");
+}

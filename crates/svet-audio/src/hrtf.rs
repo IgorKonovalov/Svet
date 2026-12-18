@@ -77,7 +77,8 @@ fn bin_of(d: [f32; 3]) -> usize {
 }
 
 /// Index of the direction with the greatest dot product with `d` among `indices`, in any
-/// order; the lowest index wins a tie.
+/// order; the lowest index wins a tie. Falls back to `0` if every candidate dot product is
+/// non-finite or `indices` is empty.
 fn best_of(dirs: &[[f32; 3]], d: [f32; 3], indices: impl Iterator<Item = usize>) -> usize {
     let mut best = (f32::NEG_INFINITY, usize::MAX);
     for i in indices {
@@ -86,7 +87,7 @@ fn best_of(dirs: &[[f32; 3]], d: [f32; 3], indices: impl Iterator<Item = usize>)
             best = (p, i);
         }
     }
-    best.1
+    if best.1 == usize::MAX { 0 } else { best.1 }
 }
 
 impl Hrtf {
@@ -115,12 +116,16 @@ impl Hrtf {
         if bytes.len() != HEADER + n * 8 + n * 2 * taps * 4 {
             return Err(AudioError::Pack("size does not match the header"));
         }
-        let dirs: Vec<[f32; 3]> = (0..n)
-            .map(|i| {
-                let at = HEADER + 8 * i;
-                direction(read_f32(bytes, at), read_f32(bytes, at + 4))
-            })
-            .collect();
+        let mut dirs = Vec::with_capacity(n);
+        for i in 0..n {
+            let at = HEADER + 8 * i;
+            let az = read_f32(bytes, at);
+            let el = read_f32(bytes, at + 4);
+            if !az.is_finite() || !el.is_finite() {
+                return Err(AudioError::Pack("a direction angle is not finite"));
+            }
+            dirs.push(direction(az, el));
+        }
         let taps_at = HEADER + n * 8;
         let mut fir = Vec::with_capacity(n * 2 * taps);
         for ear in 0..n * 2 {
@@ -192,8 +197,11 @@ impl Hrtf {
     }
 
     /// Index of the measured direction with the greatest dot product with unit vector `d`
-    /// (listener frame), through the bin table.
+    /// (listener frame), through the bin table. Non-finite inputs fall back safely to `0`.
     pub fn nearest(&self, d: [f32; 3]) -> usize {
+        if !d.iter().all(|c| c.is_finite()) {
+            return 0;
+        }
         let b = bin_of(d);
         let (s, e) = (self.bin_start[b] as usize, self.bin_start[b + 1] as usize);
         best_of(
@@ -205,6 +213,9 @@ impl Hrtf {
 
     /// As [`Hrtf::nearest`], by scanning every direction.
     pub fn nearest_brute_force(&self, d: [f32; 3]) -> usize {
+        if !d.iter().all(|c| c.is_finite()) {
+            return 0;
+        }
         best_of(&self.dirs, d, 0..self.dirs.len())
     }
 }

@@ -314,3 +314,109 @@ fn a_crawler_on_a_stepped_ramp_keeps_moving() {
         }
     }
 }
+
+/// Grazing a side wall at 5 degrees while walking on a floor slides along the wall and stays
+/// attached to the floor instead of flipping `normal` onto the wall.
+#[test]
+fn a_five_degree_side_wall_graze_stays_on_the_floor() {
+    let w = world(|[_, y, z]| z < 0 || y >= 20);
+    let m = mover();
+    // Touching floor (z = 0) and wall (y = 20), forward angled ~4.9 degrees into the wall.
+    let mut st = SurfaceState::new(Fixed3([2560, 5120 - 256, 256]), [0, 0, 256], [255, 22, 0]);
+    let steps = run_surface(&w, &m, &mut st, 60, crawl(64));
+    for (t, s) in (1..).zip(&steps) {
+        assert!(s.s.attached, "tick {t}: detached");
+        assert_eq!(
+            s.s.normal,
+            [0, 0, 256],
+            "tick {t}: flipped off floor onto {:?}",
+            s.s.normal
+        );
+        assert_eq!(
+            s.r.event, None,
+            "tick {t}: unexpected event {:?}",
+            s.r.event
+        );
+    }
+    assert!(
+        st.center.0[0] >= 2560 + 60 * 50,
+        "slid along the wall: x = {}",
+        st.center.0[0]
+    );
+}
+
+/// In a 90-degree concave crease (floor + wall or floor + two walls), normals settle cleanly
+/// instead of ping-ponging across consecutive ticks.
+#[test]
+fn a_ninety_degree_concave_crease_does_not_ping_pong_normals() {
+    let cases = [
+        (
+            "floor-wall-wall corner",
+            world(|[x, y, z]| z < 0 || x >= 20 || y >= 20),
+            [4608, 4608, 256],
+            [181, 181, 0],
+        ),
+        (
+            "floor-wall 45 deg",
+            world(|[x, _, z]| z < 0 || x >= 20),
+            [4864, 2560, 256],
+            [181, 181, 0],
+        ),
+        (
+            "floor-wall 5 deg graze",
+            world(|[x, _, z]| z < 0 || x >= 20),
+            [4864, 2560, 256],
+            [22, 255, 0],
+        ),
+    ];
+    let m = mover();
+    for (label, w, start, fwd) in cases {
+        let mut st = SurfaceState::new(Fixed3(start), [0, 0, 256], fwd);
+        let steps = run_surface(&w, &m, &mut st, 120, crawl(64));
+        assert!(steps.iter().all(|s| s.s.attached), "{label}: detached");
+        for t in 2..steps.len() {
+            let (n0, n1, n2) = (
+                steps[t - 2].s.normal,
+                steps[t - 1].s.normal,
+                steps[t].s.normal,
+            );
+            assert!(
+                !(n0 == n2 && n1 != n2),
+                "{label} tick {}: ping-pong {n0:?} -> {n1:?} -> {n2:?}",
+                t + 1
+            );
+        }
+    }
+}
+
+/// A flat surface walk collects its solid boxes once per tick, and `SmoothCache` invalidates
+/// immediately when a world edit changes voxels around a stationary body.
+#[test]
+fn a_surface_tick_collects_once_and_invalidates_smooth_cache_on_edit() {
+    let (mut writer, _residency) = f1().into_writer();
+    let w = std::sync::Arc::clone(writer.world());
+    let m = SurfaceMover::new(SurfaceSettings {
+        smooth: true,
+        ..surface_params()
+    });
+    let mut st = SurfaceState::new(Fixed3([2560, 2560, 256]), [0, 0, 256], [256, 0, 0]);
+    let before = SurfaceMover::box_collections();
+    let steps = run_surface(&w, &m, &mut st, 60, crawl(64));
+    assert_eq!(steps.len(), 60);
+    assert_eq!(SurfaceMover::box_collections() - before, 60);
+
+    // Stationary on the flat floor: smoothed normal is +z.
+    m.tick(&w, &mut st, &SurfaceInput::default());
+    assert_eq!(st.smooth_normal, [0, 0, 256]);
+    // Carve a notch on the +x side right next to the contact point (keeping the voxel under
+    // the centre solid so the body stays in the exact same contact voxel).
+    let cx = st.center.0[0].div_euclid(256);
+    let cy = st.center.0[1].div_euclid(256);
+    carve(&mut writer, [cx + 1, cy - 2, -2], [cx + 3, cy + 3, 0]);
+    m.tick(&w, &mut st, &SurfaceInput::default());
+    assert!(
+        st.smooth_normal[0] > 0,
+        "cached gradient must invalidate after edit: {:?}",
+        st.smooth_normal
+    );
+}

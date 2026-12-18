@@ -94,7 +94,9 @@ impl Snapshot {
     ) -> Result<i32, ChunkCoord> {
         let mut gap = 0;
         while gap < max {
-            let top = z - gap - 1;
+            let Some(top) = z.checked_sub(gap).and_then(|v| v.checked_sub(1)) else {
+                break;
+            };
             let cell = cell_of([x, y, top]);
             // Voxels from `top` down to the bottom of its cell.
             let span = (top.rem_euclid(BE) + 1).min(max - gap);

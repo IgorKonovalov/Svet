@@ -7,6 +7,7 @@
 //! since the previous one; [`run_headless`] runs the same calls on an offscreen target.
 
 pub mod input;
+mod pacing;
 pub mod shell;
 
 pub use input::{Axis, Input, KeyCode, MouseButton, PadButton};

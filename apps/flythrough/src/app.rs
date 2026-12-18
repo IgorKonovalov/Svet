@@ -82,7 +82,7 @@ pub(crate) enum Pending {
     Stream(Box<crate::setup::Streamed>),
     /// The streaming world whose source builds on its own thread first (the castle's
     /// prefabs); its workers start when the build ends.
-    StreamBuilding(JoinHandle<Box<crate::setup::Streamed>>),
+    StreamBuilding(JoinHandle<Result<Box<crate::setup::Streamed>, String>>),
 }
 
 /// The app around [`Run`]: the world generates on its own threads while the shell opens the
@@ -136,7 +136,13 @@ impl Flythrough {
             .take()
             .expect("the logic is loaded once, in main");
         let mut net = Net::new(writer, logic, self.args.seed);
-        let vox_ops = crate::setup::vox_ops(&self.args, world.materials());
+        let vox_ops = match crate::setup::vox_ops(&self.args, world.materials()) {
+            Ok(v) => v,
+            Err(e) => {
+                self.failure.set(e);
+                return;
+            }
+        };
         let structures = crate::structures::Library::of_args(&self.args, world.materials());
         let entities = crate::entities::library::of_args(&self.args);
         println!(
@@ -294,9 +300,18 @@ impl Flythrough {
     pub(crate) fn start_streamed_run(&mut self, pending: Pending) {
         let boxed = match pending {
             Pending::Stream(boxed) => boxed,
-            Pending::StreamBuilding(build) => build
-                .join()
-                .unwrap_or_else(|e| std::panic::resume_unwind(e)),
+            Pending::StreamBuilding(build) => {
+                match build
+                    .join()
+                    .unwrap_or_else(|e| std::panic::resume_unwind(e))
+                {
+                    Ok(boxed) => boxed,
+                    Err(e) => {
+                        self.failure.set(e);
+                        return;
+                    }
+                }
+            }
             Pending::Level(_) | Pending::Failed => return,
         };
         let (world, streamer, workers, images) = *boxed;
@@ -455,8 +470,16 @@ pub fn main_as(name: &str, run: impl FnOnce(Flythrough) -> Result<(), String>) {
         return;
     }
     if args.library {
-        print!("{}", crate::entities::library::library_text(&args));
-        return;
+        match crate::entities::library::try_library_text(&args) {
+            Ok(text) => {
+                print!("{text}");
+                return;
+            }
+            Err(e) => {
+                eprintln!("{name}: {e}");
+                std::process::exit(1);
+            }
+        }
     }
     if args.settings {
         print!("{}", crate::cli::settings_lines(&args.render_settings()));
@@ -476,8 +499,7 @@ pub fn main_as(name: &str, run: impl FnOnce(Flythrough) -> Result<(), String>) {
         std::process::exit(2);
     }
     let profiler = crate::profiler::Session::start(args.profiler_dump(), args.profiler_export());
-    let app = crate::setup::flythrough(start, args);
-    let result = run(app);
+    let result = crate::setup::flythrough(start, args).and_then(run);
     profiler.finish();
     log::info!("teardown: done, exiting the process");
     if let Err(e) = result {

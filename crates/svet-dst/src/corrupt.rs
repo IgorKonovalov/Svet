@@ -197,7 +197,7 @@ pub fn run_corrupt(seed: u64, ticks: usize, cases: usize) -> Result<CorruptReadi
 }
 
 /// Runs `check`, turning a panic in it into the check's failure.
-fn guarded(check: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+pub fn guarded(check: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
     catch_unwind(AssertUnwindSafe(check)).unwrap_or_else(|payload| {
         let what = payload
             .downcast_ref::<String>()
@@ -290,4 +290,85 @@ fn check_prefab(bad: &[u8], cut: bool, reading: &mut CorruptReading) -> Result<(
         }
     }
     Ok(())
+}
+
+/// Runs `cases` seeded byte-damage mutations of `samples` through `decode`, asserting every
+/// case returns a typed error or decodes without panicking. Returns `(refused, decoded)`.
+pub fn run_corrupt_bytes(
+    seed: u64,
+    salt: u64,
+    label: &str,
+    samples: &[&[u8]],
+    cases: usize,
+    mut decode: impl FnMut(&[u8]) -> Result<bool, String>,
+) -> Result<(usize, usize), Failure> {
+    let mut rng = SplitMix64(seed ^ CORRUPT_SALT ^ salt);
+    let (mut refused, mut decoded) = (0usize, 0usize);
+    for case in 1..=cases {
+        let src = samples[(case - 1) % samples.len()];
+        let dmg = Damage::draw(&mut rng, src);
+        let bad = dmg.apply(src);
+        let mut ok_flag = false;
+        guarded(|| {
+            ok_flag = decode(&bad)?;
+            Ok(())
+        })
+        .map_err(|d| Failure {
+            seed,
+            step: case,
+            invariant: Invariant::Corrupt,
+            detail: format!("{label}, {dmg}: {d}"),
+        })?;
+        if ok_flag {
+            decoded += 1;
+        } else {
+            refused += 1;
+        }
+    }
+    Ok((refused, decoded))
+}
+
+/// Runs `cases` seeded byte-damage mutations against all six [`svet_net::message::Message`]
+/// variants. Returns `(refused, decoded)`.
+pub fn run_corrupt_messages(seed: u64, cases: usize) -> Result<(usize, usize), Failure> {
+    use svet_net::message::Message;
+    use svet_world::{EditError, EditOp, EditResult, Field, Fixed3, Mode, Op, OpResult};
+
+    let op = Op::Edit(EditOp::sphere(Fixed3([0; 3]), 256, Mode::Carve));
+    let samples = [
+        Message::Applied {
+            tick: 3,
+            seq: 1,
+            op: op.clone(),
+            result: OpResult::Edit(EditResult::default()),
+        }
+        .encode(),
+        Message::Refused {
+            tick: 4,
+            seq: 2,
+            op,
+            error: EditError::OutOfRange {
+                what: Field::Radius,
+            },
+        }
+        .encode(),
+        Message::Event {
+            tick: 5,
+            bytes: vec![1, 2, 3, 4],
+        }
+        .encode(),
+        Message::Input {
+            bytes: vec![9, 8, 7],
+        }
+        .encode(),
+        Message::Boundary { tick: 6, seq: 3 }.encode(),
+        Message::Start { seq: 10 }.encode(),
+    ];
+    for m in &samples {
+        assert!(Message::decode(m).is_ok());
+    }
+    let refs: Vec<&[u8]> = samples.iter().map(Vec::as_slice).collect();
+    run_corrupt_bytes(seed, 0x0000_0006, "Message::decode", &refs, cases, |bad| {
+        Ok(Message::decode(bad).is_ok())
+    })
 }

@@ -560,3 +560,60 @@ fn the_default_body_is_the_walk_examples() {
     }
     assert_eq!(read, 9, "every field of the literal");
 }
+
+/// Extreme `MoveInput::wish` values clamp in O(1) without `i128` overflow or huge box scans.
+#[test]
+fn an_unbounded_wish_clamps_without_overflow_or_hang() {
+    let w = f2();
+    let cc = CharacterController::new(params());
+    for wish in [
+        [i64::MIN, i64::MAX],
+        [i64::MAX, i64::MIN],
+        [i64::MAX, i64::MAX],
+        [i64::MIN, i64::MIN],
+    ] {
+        let mut st = CharacterState::new(Fixed3(S));
+        st.grounded = true;
+        let r = cc.tick(
+            &w,
+            &mut st,
+            &MoveInput {
+                wish,
+                jump: false,
+                climb: true,
+            },
+        );
+        assert!(!overlaps(&w, &body_at(st.foot.0)), "wish {wish:?}");
+        assert!(
+            r.moved.0[0].abs() <= 64 * FIXED_ONE && r.moved.0[1].abs() <= 64 * FIXED_ONE,
+            "wish {wish:?} moved {:?}",
+            r.moved
+        );
+    }
+}
+
+/// A ledge at `z < 6` (`x >= 30`) topped by a 1-voxel parapet lip at `[28, 13, 6]` blocks a
+/// forward sweep at `landing_z = 1536` from `foot = [6912, 2598, 0]`, while `up` and `down`
+/// clear it and `fw` clears it at `f1[2] = 3072`. The climb rises to `clear_z`, clears the lip
+/// forward and settles onto `landing_z` in one climb instead of looping climb-fall.
+#[test]
+fn a_ledge_with_a_parapet_lip_is_climbed_in_one_climb() {
+    let w = world(|[x, y, z]| z < 0 || (x >= 30 && z < 6) || (x == 28 && y == 13 && z == 6));
+    let start = [6912, 2598, 0];
+    let steps = run(&w, start, 120, climb_held(WISH, u32::MAX));
+    let climbed = ticks_where(&steps, |s| s.r.climbed);
+    assert_eq!(climbed.len(), 1, "must climb once, not loop: {climbed:?}");
+    let t = climbed[0] as usize;
+    let peak_z = steps[..t].iter().map(|s| s.s.foot.0[2]).max().unwrap();
+    // On tick `t - 1` the body reaches `clear_z - climb_speed`; on tick `t` it reaches `clear_z`
+    // (3072), sweeps forward over the lip at z = 1792, and settles down onto `landing_z` (1536).
+    assert_eq!(peak_z, 3072 - params().climb_speed);
+    assert_eq!(steps[t - 1].s.foot.0, [7680, 2598, 1536]);
+    assert!(steps[t - 1].s.grounded);
+    assert!(
+        steps[t..]
+            .iter()
+            .all(|s| s.s.foot.0[2] == 1536 && s.s.grounded),
+        "stayed settled on the floor behind the lip"
+    );
+}

@@ -382,7 +382,7 @@ controller course hash (`crates/svet-sim/tests/course.rs`). Every reading is dev
 | Sweep, one body, one contact | 26.3 µs (the measured figure, accepted as the line by the owner 2026-10-17 over a 5 µs proposal; a sweep profile only when a scene sweeps over about 100 bodies a tick) | met 26.3 µs (b94622a) | same bench, `1000 sweeps of the F2 wall case` |
 | Surface mover tick, one body on a flat face (ADR-0062) | 20 µs (proposal) | met 0.43 µs (22d62f05, loaded) | `cargo bench -p svet-sim --bench surface` |
 | `World::solid_gradient` at `half` 6 | 5 µs (proposal) | met 0.92 µs (26f63d9b, loaded) | `cargo bench -p svet-world --bench gradient` |
-| Locomotion of 64 entities a tick in the fly-through (movers, probes, poses) | 1.5 ms a tick (a guess) | met 0.35 ms walkers, 1.41 ms spiders in the room; missed 2.84 ms spiders on the showcase (e1894054, loaded) | the HUD's `tick <us>`, `--entities 64 --entities-walk on --headless` |
+| Locomotion of 64 entities a tick in the fly-through (movers, probes, poses) | 1.5 ms a tick (a guess) | met 0.35 ms walkers, 1.41 ms spiders in the room; missed 2.84 ms spiders on the showcase (e1894054, loaded); Plan 0148 Phase 4 (after `edc2326e`'s slide loop, loaded + CPU-capped 3.30/4.68 GHz): room walkers 0.322 ms, spiders 3.365 ms; showcase spiders `tick` 2.761 ms, frame CPU p50 4.144 ms (vs 5.535 ms at e1894054); uncapped quiet re-read owed | the HUD's `tick <us>`, `--entities 64 --entities-walk on --headless` |
 | Coarse grid update after a radius-1 m carve | 50 µs | met 13.5 µs (b94622a); 12.2-14.9 on the server path (a9014d0, loaded) | `cargo bench -p svet-world --bench coarse`, `-p svet-net --bench tick` |
 | Walkable update after that change | 20 µs | met 8.1 µs (b94622a) | same bench |
 | Coarse grid RAM | 4 B per brick, 2048 B per chunk | met 6 553 600 B at the level (fe50d6d) | `world_budget --chunks` |
@@ -404,8 +404,10 @@ read by the paired protocol of ADR-0020 (both builds aligned, alternated in one 
 
 - **Mixer callback, 32 HRTF voices, one 256-frame block:** static at most 0.6 ms, turning at
   most 1.0 ms (the proposals since Plan 0020): **missed** 0.690 and 1.144 ms (c85bac5, loaded;
-  aligned 0.657 and 1.110), accepted by the owner 2026-10-21 as recorded misses; a quiet re-read
-  is owed, then a mixer optimisation if it stays over. `cargo bench -p svet-audio --bench mixer`.
+  aligned 0.657 and 1.110), accepted by the owner 2026-10-21 as recorded misses; Plan 0148
+  Phase 3 (`CROSSFADE_256` LUT) read 0.702 and 1.119 ms (loaded, CPU-capped at 3.30/4.68 GHz;
+  turning-minus-static delta 0.417 ms vs 0.454 ms at c85bac5); an uncapped quiet re-read is
+  owed, then a mixer optimisation if it stays over. `cargo bench -p svet-audio --bench mixer`.
   Silent voices cost no more than fresh ones since Plan 0052 (1.17 ms at 64 voices, 14f3841).
 - **`Acoustics::update`, 32 sources with a 16-ray fan slice:** at most 1.1 ms: **met** 0.737 ms
   (c85bac5, loaded). `cargo bench -p flythrough --bench acoustics`.

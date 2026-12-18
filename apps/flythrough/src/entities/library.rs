@@ -394,8 +394,13 @@ pub fn rig_material_names(args: &crate::cli::Args) -> Vec<String> {
 /// rigs' `material` lines added to the table from the material file
 /// (`crate::setup::world_table`), `entities: 2 entries, +3 rows`.
 pub fn start_line(lib: &Library, args: &crate::cli::Args, table: &MaterialTable) -> String {
-    let before = crate::setup::table_before_entities(args, &crate::setup::materials(args));
-    let rows = table.len().saturating_sub(before.len());
+    let rows = crate::setup::materials(args)
+        .map(|m| {
+            table
+                .len()
+                .saturating_sub(crate::setup::table_before_entities(args, &m).len())
+        })
+        .unwrap_or(0);
     format!("entities: {} entries, +{rows} rows", lib.entries.len())
 }
 
@@ -424,14 +429,17 @@ pub fn of_args(args: &crate::cli::Args) -> Library {
 /// scene's rows from the material file (the showcase's for the showcase), the walker's, the
 /// palette rows of `--model`'s and `--vox`'s `.vox`, the structures library's rows, then the
 /// rows the rigs name that the table lacks.
-pub fn table_of_args(args: &crate::cli::Args) -> MaterialTable {
-    crate::setup::world_table(args, &crate::setup::materials(args))
+pub fn table_of_args(args: &crate::cli::Args) -> Result<MaterialTable, String> {
+    Ok(crate::setup::world_table(
+        args,
+        &crate::setup::materials(args)?,
+    ))
 }
 
 /// `flythrough --library`'s text: the library `args` name, built against the run's table,
-/// one line per entry and then the notes.
-pub fn library_text(args: &crate::cli::Args) -> String {
-    let table = table_of_args(args);
+/// one line per entry and then the notes; `Err` when the material file cannot be loaded.
+pub fn try_library_text(args: &crate::cli::Args) -> Result<String, String> {
+    let table = table_of_args(args)?;
     let mut lib = of_args(args);
     lib.build(&table);
     let mut out = String::new();
@@ -439,5 +447,10 @@ pub fn library_text(args: &crate::cli::Args) -> String {
         out.push_str(&l);
         out.push('\n');
     }
-    out
+    Ok(out)
+}
+
+/// `flythrough --library`'s text, returning the error line on a material-table error.
+pub fn library_text(args: &crate::cli::Args) -> String {
+    try_library_text(args).unwrap_or_else(|e| format!("error: {e}\n"))
 }

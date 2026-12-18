@@ -134,7 +134,7 @@ fn mover(w: &Walkers, id: EntityId) -> &Mover {
 }
 
 /// Done-when 1: every tick's poses over the room's course hash to the pinned constant (blessed
-/// on Linux again with the surface mover's slide, `svet_sim::MAX_MOVE_SWEEPS`).
+/// on Linux again with Plan 0148 Phase 4's side-wall graze and concave crease filter).
 #[test]
 fn the_room_course_hashes_to_the_pinned_constant() {
     let (world, _, mut w) = course();
@@ -145,7 +145,7 @@ fn the_room_course_hashes_to_the_pinned_constant() {
             feed_pose(&mut h, &p.mover.as_ref().expect("a mover").now);
         }
     }
-    assert_eq!(h.finish(), 0x5be3_dd0e_5eb9_8d53, "the room course's hash");
+    assert_eq!(h.finish(), 0xb387_7ad0_496e_a419, "the room course's hash");
 }
 
 /// Done-when 2: over the same course no tick embeds a body, every walker's foot stays inside

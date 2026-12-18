@@ -7,7 +7,7 @@ use svet_world::{Face, Fixed3, MaterialId};
 
 use crate::model::Model;
 use crate::pose::{PartFrame, Pose, PoseError};
-use crate::raycast::{Frac, box_span, part_raycast};
+use crate::raycast::{Frac, box_span, in_dir_domain, in_origin_domain, part_raycast};
 
 /// An entity's handle in its [`EntitySet`]. Ids are handed out in ascending order and never
 /// reused.
@@ -50,8 +50,8 @@ impl Entry {
         for (i, f) in frames.iter().enumerate() {
             let r = model.reach(i);
             for k in 0..3 {
-                lo[k] = lo[k].min(f.pivot[k] - r);
-                hi[k] = hi[k].max(f.pivot[k] + r);
+                lo[k] = lo[k].min(f.pivot[k].saturating_sub(r));
+                hi[k] = hi[k].max(f.pivot[k].saturating_add(r));
             }
         }
         Self {
@@ -153,9 +153,10 @@ impl EntitySet {
     /// lower part. A voxel that is unwritten or air is empty.
     ///
     /// Integer arithmetic throughout: the same set and ray give the same hit on every platform,
-    /// for origins in the `i32` voxel range and `dir` components below 2^40 in magnitude.
+    /// for origins in the `i32` voxel range and `dir` components below 2^40 in magnitude. Rays
+    /// outside that domain return `None` without overflowing `i128`.
     pub fn raycast(&self, origin: Fixed3, dir: [i64; 3], max_t: i64) -> Option<EntityHit> {
-        if max_t < 0 {
+        if max_t < 0 || !in_origin_domain(origin.0) || !in_dir_domain(dir) {
             return None;
         }
         let o = origin.0.map(i128::from);
@@ -163,6 +164,9 @@ impl EntitySet {
         let mut limit = Frac::int(max_t);
         let mut best: Option<(Frac, EntityHit)> = None;
         for (&entity, e) in &self.entries {
+            if !in_origin_domain(e.lo) || !in_origin_domain(e.hi) {
+                continue;
+            }
             let Some((enter, _, _)) = box_span(o, d, e.lo.map(i128::from), e.hi.map(i128::from))
             else {
                 continue;

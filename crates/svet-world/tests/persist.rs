@@ -578,3 +578,239 @@ fn the_spill_goes_through_the_callers_io() {
     assert!(!world.store().contains(ORIGIN));
     assert_eq!(io.files.lock().unwrap().len(), 1);
 }
+
+#[derive(Default)]
+struct RaceMemIo(std::sync::Mutex<std::collections::BTreeMap<PathBuf, Vec<u8>>>);
+
+impl SpillIo for RaceMemIo {
+    fn write(&self, path: &std::path::Path, bytes: &[u8]) -> Result<(), SpillError> {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(path.to_owned(), bytes.to_vec());
+        Ok(())
+    }
+    fn read(&self, path: &std::path::Path) -> Result<Vec<u8>, SpillError> {
+        self.0
+            .lock()
+            .unwrap()
+            .get(path)
+            .cloned()
+            .ok_or(SpillError::Io)
+    }
+    fn remove(&self, path: &std::path::Path) {
+        self.0.lock().unwrap().remove(path);
+    }
+}
+
+type CursorEntry = (ChunkCoord, u8, [u64; 8]);
+
+fn drain_cursor_into(
+    world: &World,
+    cursor: &mut svet_world::layout::ChangeCursor,
+    mirror: &mut std::collections::BTreeMap<ChunkCoord, Chunk>,
+    log: &mut Vec<CursorEntry>,
+) {
+    use svet_world::layout::{Bricks, Change, ChunkState};
+    loop {
+        let batch = world.changes(cursor, 256);
+        for Change {
+            chunk: coord,
+            state,
+            bricks,
+        } in batch.entries
+        {
+            match state {
+                ChunkState::Full => {
+                    let Some(c) = world.store().get(coord) else {
+                        continue;
+                    };
+                    let c = c.read().unwrap();
+                    match bricks {
+                        Bricks::WholeChunk => {
+                            mirror.insert(coord, c.clone());
+                            log.push((coord, 1, [u64::MAX; 8]));
+                        }
+                        Bricks::Union(mask) => {
+                            let entry = mirror.entry(coord).or_default();
+                            for slot in 0..CHUNK_BRICKS {
+                                if (mask[slot / 64] >> (slot % 64)) & 1 != 0 {
+                                    entry.set_brick(slot, c.brick(slot).clone());
+                                }
+                            }
+                            log.push((coord, 2, mask));
+                        }
+                    }
+                }
+                ChunkState::Lod | ChunkState::Gone => {
+                    mirror.remove(&coord);
+                    log.push((coord, 0, [0; 8]));
+                }
+            }
+        }
+        if !batch.more {
+            break;
+        }
+    }
+}
+
+fn run_seeded_three_way(seed: u64) -> (u64, Vec<CursorEntry>) {
+    let mut rng = SplitMix64(seed);
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
+    let persist = PersistConfig {
+        ram_cap_bytes: 0,
+        spill_dir: Some(PathBuf::from("mem-spill")),
+        world_key: 42,
+    };
+    let mut s = Streamer::new(Arc::new(UniformSource(3)), config(persist, 1));
+    s.set_spill_io(Arc::new(RaceMemIo::default()));
+    s.set_lockstep(true);
+
+    let mut cursor = svet_world::layout::ChangeCursor::new();
+    let mut mirror = std::collections::BTreeMap::new();
+    let mut log = Vec::new();
+    let foci = [
+        at_chunk([0, 0, 0]),
+        at_chunk([4, 0, 0]),
+        at_chunk([0, 4, 0]),
+    ];
+    let prefab = Prefab::uniform([6, 6, 6], 5);
+
+    for step in 0..48 {
+        if step % 6 == 0 {
+            let focus = foci[(rng.next_u64() as usize) % foci.len()];
+            s.update(&[focus]);
+            let ev = s.wait_idle(&mut res);
+            assert!(ev.errors.is_empty(), "step {step}: {:?}", ev.errors);
+        }
+        let resident = world.store().coords();
+        if !resident.is_empty() {
+            let c = resident[(rng.next_u64() as usize) % resident.len()];
+            let base = c.min_voxel().0;
+            let p = [0, 1, 2].map(|k| base[k] + (rng.range(8, 54) as i32));
+            if step % 5 == 0 {
+                writer.stamp(&prefab, p, Rot::IDENTITY).unwrap();
+            } else {
+                let mode = if step % 2 == 0 {
+                    Mode::Carve
+                } else {
+                    Mode::Fill(4)
+                };
+                writer
+                    .apply(&EditOp::sphere(center_of_voxel(p), 4 * FIXED_ONE, mode))
+                    .unwrap();
+            }
+        }
+        drain_cursor_into(&world, &mut cursor, &mut mirror, &mut log);
+        assert_eq!(mirror.len(), world.store().coords().len(), "step {step}");
+        for coord in world.store().coords() {
+            let live = world.store().get(coord).unwrap();
+            assert_eq!(
+                mirror[&coord].bricks(),
+                live.read().unwrap().bricks(),
+                "step {step} chunk {coord:?}"
+            );
+        }
+    }
+
+    s.update(&[at_chunk([0, 0, 0])]);
+    let ev = s.wait_idle(&mut res);
+    assert!(ev.errors.is_empty(), "{:?}", ev.errors);
+    drain_cursor_into(&world, &mut cursor, &mut mirror, &mut log);
+    assert!(s.stats().restored_chunks > 0, "expected spill reloads");
+    let coords = world.store().coords();
+    (chunks_hash(&world, &coords), log)
+}
+
+/// Plan 0148 Phase 1: a seeded 3-way test driving `WorldWriter` edits, `Streamer`
+/// eviction/spill/reload and `ChangeCursor` drainage reproduces identical final chunk hashes
+/// and cursor sequences across runs, and a concurrent 3-thread pass keeps the cursor mirror
+/// consistent with the live world.
+#[test]
+fn seeded_three_way_writer_streamer_spill_and_cursor_reproduces_identically() {
+    let (hash_a, log_a) = run_seeded_three_way(0x0148_0001);
+    let (hash_b, log_b) = run_seeded_three_way(0x0148_0001);
+    assert_eq!(hash_a, hash_b, "final chunk hashes must match across runs");
+    assert_eq!(log_a, log_b, "cursor sequences must match across runs");
+    assert!(!log_a.is_empty());
+
+    // Concurrent 3-thread race: WorldWriter edits, Streamer evict/spill/reload, ChangeCursor drain.
+    let (mut writer, mut res) = resident_writer(World::new(&test_table()));
+    let world = Arc::clone(writer.world());
+    let persist = PersistConfig {
+        ram_cap_bytes: 0,
+        spill_dir: Some(PathBuf::from("mem-spill-mt")),
+        world_key: 99,
+    };
+    let mut s = Streamer::new(Arc::new(UniformSource(3)), config(persist, 2));
+    s.set_spill_io(Arc::new(RaceMemIo::default()));
+    s.update(&[at_chunk([0, 0, 0])]);
+    s.wait_idle(&mut res);
+
+    let done = Arc::new(AtomicBool::new(false));
+    let start = Arc::new(Barrier::new(3));
+
+    let w_done = Arc::clone(&done);
+    let w_start = Arc::clone(&start);
+    let writer_thread = std::thread::spawn(move || {
+        let mut rng = SplitMix64(0x0148_0002);
+        let mut ok_edits = 0usize;
+        w_start.wait();
+        for _ in 0..80 {
+            let p = [0, 1, 2].map(|_| rng.range(10, 50) as i32);
+            if writer
+                .apply(&EditOp::sphere(
+                    center_of_voxel(p),
+                    3 * FIXED_ONE,
+                    Mode::Carve,
+                ))
+                .is_ok()
+            {
+                ok_edits += 1;
+            }
+        }
+        w_done.store(true, Ordering::Release);
+        ok_edits
+    });
+
+    let c_done = Arc::clone(&done);
+    let c_start = Arc::clone(&start);
+    let c_world = Arc::clone(&world);
+    let cursor_thread = std::thread::spawn(move || {
+        let mut cursor = svet_world::layout::ChangeCursor::new();
+        let mut mirror = std::collections::BTreeMap::new();
+        let mut sink = Vec::new();
+        c_start.wait();
+        while !c_done.load(Ordering::Acquire) {
+            drain_cursor_into(&c_world, &mut cursor, &mut mirror, &mut sink);
+        }
+        (cursor, mirror)
+    });
+
+    start.wait();
+    for i in 0..24 {
+        let focus = if i % 2 == 0 {
+            at_chunk([4, 0, 0])
+        } else {
+            at_chunk([0, 0, 0])
+        };
+        s.update(&[focus]);
+        let ev = s.poll(&mut res);
+        assert!(ev.errors.is_empty(), "{:?}", ev.errors);
+    }
+    let ok_edits = writer_thread.join().unwrap();
+    assert!(ok_edits > 0);
+    let (mut cursor, mut mirror) = cursor_thread.join().unwrap();
+
+    s.update(&[at_chunk([0, 0, 0])]);
+    let ev = s.wait_idle(&mut res);
+    assert!(ev.errors.is_empty(), "{:?}", ev.errors);
+    let mut sink = Vec::new();
+    drain_cursor_into(&world, &mut cursor, &mut mirror, &mut sink);
+    assert_eq!(mirror.len(), world.store().coords().len());
+    for coord in world.store().coords() {
+        let live = world.store().get(coord).unwrap();
+        assert_eq!(mirror[&coord].bricks(), live.read().unwrap().bricks());
+    }
+}

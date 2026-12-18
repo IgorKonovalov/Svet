@@ -402,6 +402,25 @@ pub(crate) struct Pending {
 }
 
 impl Pending {
+    /// Whether any pending placement still has to write `coord`.
+    pub(crate) fn has(&self, coord: ChunkCoord) -> bool {
+        self.list.iter().any(|p| p.remaining.contains(&coord))
+    }
+
+    /// Writes every pending placement that still has to write `coord` into `chunk`, in stamp
+    /// order, without removing `coord` from `remaining`, counting a write, or marking `chunk`
+    /// edited. Used when building LOD-only mips before `coord` loads full.
+    pub(crate) fn peek(&self, coord: ChunkCoord, chunk: &mut Chunk) -> bool {
+        let mut changed = false;
+        for p in &self.list {
+            if !p.remaining.contains(&coord) {
+                continue;
+            }
+            changed |= blit_into(chunk, coord, &p.prefab, p.lo, p.hi);
+        }
+        changed
+    }
+
     /// Writes every pending placement that still has to write `coord` into `chunk`, in stamp
     /// order, and forgets `coord` for each; drops the placements left with nothing to write.
     /// Marks the chunk edited when a voxel changed, so it is persisted, not regenerated, when it

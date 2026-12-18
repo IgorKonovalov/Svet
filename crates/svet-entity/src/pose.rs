@@ -139,10 +139,11 @@ impl Pose {
     /// [`Pose::frames`] into `frames`, cleared first.
     fn frames_into(&self, model: &Model, frames: &mut Vec<PartFrame>) {
         frames.clear();
+        let root_q = self.root_q.normalized();
         let root = PartFrame {
             pivot: self.root.0,
-            q: self.root_q.normalized(),
-            m: self.root_q.matrix(),
+            q: root_q,
+            m: root_q.matrix(),
         };
         for (part, pp) in model.parts().iter().zip(&self.parts) {
             let parent = match part.parent {
@@ -297,10 +298,11 @@ mod tests {
         while let Some(i) = model.parts()[*chain.last().unwrap()].parent {
             chain.push(usize::from(i));
         }
+        let root_q = pose.root_q.normalized();
         let mut f = PartFrame {
             pivot: pose.root.0,
-            q: pose.root_q.normalized(),
-            m: pose.root_q.matrix(),
+            q: root_q,
+            m: root_q.matrix(),
         };
         for &k in chain.iter().rev() {
             let pp = &pose.parts[k];
@@ -359,5 +361,74 @@ mod tests {
         pose.parts.pop();
         assert!(pose.compose(&model).is_none());
         assert_eq!(pose.part_point(&model, 0, [0; 3]), None);
+    }
+
+    /// A non-unit `root_q` normalizes identically for root and child parts: a root part's
+    /// translation and a child part's translation under an identity parent rotate with the exact
+    /// same normalized matrix, and exact-norm quats match `root_q.normalized()` bit-for-bit.
+    #[test]
+    fn non_unit_root_q_matches_normalized_for_root_and_child_parts() {
+        let pair = Model::new(vec![
+            part([4, 4, 4], None, [512, 512, 512], 1),
+            part([4, 4, 4], Some(0), [512, 512, 512], 1),
+            part([4, 4, 4], None, [512, 512, 512], 1),
+        ])
+        .unwrap();
+        let offset = [1024, -768, 512];
+        for raw_q in [
+            Quat([8192, 0, 8192, 0]),
+            Quat([20000, -5000, 3000, 1000]),
+            Quat([100, 200, -300, 400]),
+            Quat([0, 0, 0, 0]),
+        ] {
+            let mut pose = Pose::rest(&pair);
+            pose.root = Fixed3([100 * 256, -50 * 256, 25 * 256]);
+            pose.root_q = raw_q;
+            // Part 1 is a child of identity-posed root part 0 with translation `offset`;
+            // Part 2 is a direct root part with the same `offset`. Both must land at the exact
+            // same world point when `root_q` is normalized identically for root and child parts.
+            pose.parts[1].t = offset;
+            pose.parts[2].t = offset;
+            let c = pose.compose(&pair).unwrap();
+            for local in [[512, 512, 512], [1024, 256, 768]] {
+                assert_eq!(
+                    c.part_point(1, local),
+                    c.part_point(2, local),
+                    "raw_q {raw_q:?} local {local:?}"
+                );
+            }
+        }
+
+        let model = six_part();
+        let mut base = Pose::rest(&model);
+        base.root = Fixed3([100 * 256, -50 * 256, 25 * 256]);
+        for (i, pp) in base.parts.iter_mut().enumerate() {
+            pp.t = [(i as i32 + 1) * 512, -(i as i32) * 256, 384];
+            pp.q = Quat([14000, 4000, -3000, 6000]).normalized();
+        }
+        for raw_q in [
+            Quat([8192, 0, 8192, 0]),
+            Quat([20000, 0, 0, 0]),
+            Quat([0, 0, 0, 0]),
+        ] {
+            let mut raw = base.clone();
+            raw.root_q = raw_q;
+            let mut norm = base.clone();
+            norm.root_q = raw_q.normalized();
+            let c_raw = raw.compose(&model).unwrap();
+            let c_norm = norm.compose(&model).unwrap();
+            for (k, p) in model.parts().iter().enumerate() {
+                for local in [
+                    p.pivot,
+                    [p.pivot[0] + 1024, p.pivot[1] - 512, p.pivot[2] + 256],
+                ] {
+                    assert_eq!(
+                        c_raw.part_point(k, local),
+                        c_norm.part_point(k, local),
+                        "raw_q {raw_q:?} part {k} local {local:?}"
+                    );
+                }
+            }
+        }
     }
 }

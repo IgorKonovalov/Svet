@@ -196,17 +196,18 @@ impl<'g> Cells<'g> {
 struct AnchorRules<'a> {
     world: &'a World,
     /// Inclusive cell bounds of the extent when its faces anchor.
-    faces: Option<([i32; 3], [i32; 3])>,
+    faces: Option<([i64; 3], [i64; 3])>,
     explicit: Vec<CellCoord>,
 }
 
 impl<'a> AnchorRules<'a> {
     fn new(world: &'a World, params: &SupportSettings, anchors: &Anchors<'_>) -> Self {
         let e = world.extent();
+        let ce = i64::from(CHUNK_EDGE_BRICKS);
         let faces = (params.boundary_anchors && !e.is_empty()).then(|| {
             (
-                e.min.0.map(|v| v * CHUNK_EDGE_BRICKS),
-                e.max.0.map(|v| v * CHUNK_EDGE_BRICKS - 1),
+                e.min.0.map(|v| i64::from(v) * ce),
+                e.max.0.map(|v| i64::from(v) * ce - 1),
             )
         });
         let mut explicit = anchors.explicit.to_vec();
@@ -221,9 +222,9 @@ impl<'a> AnchorRules<'a> {
 
     fn holds(&self, c: CellCoord, cell: CoarseCell) -> bool {
         self.world.materials.is_indestructible(cell.dominant)
-            || self
-                .faces
-                .is_some_and(|(lo, hi)| (0..3).any(|k| c.0[k] == lo[k] || c.0[k] == hi[k]))
+            || self.faces.is_some_and(|(lo, hi)| {
+                (0..3).any(|k| i64::from(c.0[k]) == lo[k] || i64::from(c.0[k]) == hi[k])
+            })
             || self.explicit.binary_search(&c).is_ok()
     }
 }
@@ -345,10 +346,8 @@ fn measure(
     cells: &[CellCoord],
 ) -> (Vec<(MaterialId, u32)>, (VoxelCoord, VoxelCoord)) {
     let mut tally = Tally::new(world.materials.len());
-    let widen = |tally: &mut Tally, lo: [i32; 3], hi: [i32; 3]| {
-        tally.bound(lo.map(i64::from), hi.map(i64::from));
-    };
     let be = BRICK_EDGE;
+    let be64 = i64::from(be);
     let mut i = 0;
     while i < cells.len() {
         let chunk_coord = cells[i].split().0;
@@ -359,12 +358,12 @@ fn measure(
         if let Some(chunk) = world.store.get(chunk_coord) {
             let chunk = read(&chunk);
             for &c in &cells[i..i + run] {
-                let min = c.min_voxel().0;
+                let min = c.0.map(|v| i64::from(v) * be64);
                 match chunk.brick(c.split().1) {
                     Brick::Uniform(AIR) => {}
                     Brick::Uniform(m) => {
                         tally.count(*m, 512);
-                        widen(&mut tally, min, min.map(|v| v + be - 1));
+                        tally.bound(min, min.map(|v| v + be64 - 1));
                     }
                     Brick::Full(p) => {
                         let mut v = [AIR; crate::coords::BRICK_VOXELS];
@@ -380,10 +379,9 @@ fn measure(
                             hi = [0, 1, 2].map(|k| hi[k].max(l[k]));
                         }
                         if hi[0] >= 0 {
-                            widen(
-                                &mut tally,
-                                [0, 1, 2].map(|k| min[k] + lo[k]),
-                                [0, 1, 2].map(|k| min[k] + hi[k]),
+                            tally.bound(
+                                [0, 1, 2].map(|k| min[k] + i64::from(lo[k])),
+                                [0, 1, 2].map(|k| min[k] + i64::from(hi[k])),
                             );
                         }
                     }
@@ -394,10 +392,10 @@ fn measure(
     }
     let aabb = tally.aabb().unwrap_or_else(|| {
         let lo = cells.iter().fold([i32::MAX; 3], |a, c| {
-            [0, 1, 2].map(|k| a[k].min(c.0[k] * be))
+            [0, 1, 2].map(|k| a[k].min(c.0[k].saturating_mul(be)))
         });
         let hi = cells.iter().fold([i32::MIN; 3], |a, c| {
-            [0, 1, 2].map(|k| a[k].max(c.0[k] * be + be - 1))
+            [0, 1, 2].map(|k| a[k].max(c.0[k].saturating_mul(be).saturating_add(be - 1)))
         });
         (VoxelCoord(lo), VoxelCoord(hi))
     });

@@ -147,19 +147,44 @@ impl WorldLimits {
     /// `Ok` when the inclusive voxel box `lo..=hi` (empty when reversed on an axis) spans at
     /// most `query_axis_max` voxels per axis and `query_voxels_max` voxels.
     pub fn check_query(&self, lo: [i32; 3], hi: [i32; 3]) -> Result<(), EditError> {
+        self.check_query_i64(lo.map(i64::from), hi.map(i64::from))
+    }
+
+    /// [`Self::check_query`] over unclamped `i64` voxel bounds, so boxes around `i32`
+    /// extremes cannot bypass `query_axis_max` through clamping.
+    pub(crate) fn check_query_i64(&self, lo: [i64; 3], hi: [i64; 3]) -> Result<(), EditError> {
         if (0..3).any(|k| lo[k] > hi[k]) {
             return Ok(());
         }
-        let span = [0, 1, 2].map(|k| (i64::from(hi[k]) - i64::from(lo[k]) + 1).cast_unsigned());
+        let span = [0, 1, 2].map(|k| hi[k].abs_diff(lo[k]).saturating_add(1));
         refuse_unless(
             span.iter().all(|&n| n <= u64::from(self.query_axis_max)),
             Field::QueryAxis,
         )?;
-        // Each span is at most 2^32, so the product of three fits u128.
+        // Each span is at most `query_axis_max` (a `u32`), so the product of three fits `u128`.
         let volume: u128 = span.iter().map(|&n| u128::from(n)).product();
         refuse_unless(
             volume <= u128::from(self.query_voxels_max),
             Field::QueryVolume,
+        )
+    }
+
+    /// Maximum magnitude, inclusive, of each component of a [`CellCoord`](crate::CellCoord):
+    /// within `coord_max` in voxels divided by `BRICK_EDGE` and small enough that
+    /// `(c + 1) * BRICK_EDGE` and `c * BRICK_EDGE` fit `i32`.
+    pub(crate) fn cell_max(&self) -> u64 {
+        let from_coord = self.coord_max.unsigned_abs()
+            / (crate::fixed::FIXED_ONE as u64 * crate::coords::BRICK_EDGE as u64);
+        let from_i32 = (i32::MAX / crate::coords::BRICK_EDGE - 1) as u64;
+        from_coord.min(from_i32)
+    }
+
+    /// `Ok` when every axis of `cell` lies within `±cell_max()`.
+    pub(crate) fn check_cell(&self, cell: crate::coarse::CellCoord) -> Result<(), EditError> {
+        let cap = self.cell_max();
+        refuse_unless(
+            cell.0.iter().all(|v| u64::from(v.unsigned_abs()) <= cap),
+            Field::Coord,
         )
     }
 
@@ -169,6 +194,18 @@ impl WorldLimits {
             u64::try_from(cells).unwrap_or(u64::MAX) <= u64::from(self.region_cells_max),
             Field::RegionCells,
         )
+    }
+
+    /// `Ok` when a region op's cell count and every cell coordinate are within limits.
+    pub(crate) fn check_region_cells(
+        &self,
+        cells: &[crate::coarse::CellCoord],
+    ) -> Result<(), EditError> {
+        self.check_region(cells.len())?;
+        for &c in cells {
+            self.check_cell(c)?;
+        }
+        Ok(())
     }
 }
 

@@ -172,3 +172,17 @@ fn a_bad_line_names_itself() {
     let e = fails("material\n");
     assert_eq!(e.line, 1);
 }
+
+/// Plan 0148 Phase 2: `MaterialFile::parse` refuses files with more than `u16::MAX` (65,535)
+/// material rows instead of wrapping `u16` or panicking in `MaterialTable`.
+#[test]
+fn material_file_refuses_more_than_65535_rows() {
+    use std::fmt::Write as _;
+    let mut text = String::with_capacity(65_536 * 16);
+    for i in 0..=usize::from(u16::MAX) {
+        let _ = writeln!(text, "material m{i}");
+    }
+    let err = MaterialFile::parse(&text).unwrap_err();
+    assert_eq!(err.line, 65_536);
+    assert!(err.message.contains("65535"), "{err}");
+}

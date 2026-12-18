@@ -100,7 +100,7 @@ fn beacon_share_parses_and_is_named_after_three_kinds() {
             .line()
             .starts_with("source cave, ore three, 2.5 % beacons, beacon lights 0, store read")
     );
-    let table = crate::setup::materials(&half);
+    let table = crate::setup::materials(&half).expect("materials");
     let kinds = crate::setup::ore_kinds(&half, &table);
     assert_eq!(kinds.shares, [26214, 1638]);
     assert_eq!(kinds.ids[1], ORE);

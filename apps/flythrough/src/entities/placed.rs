@@ -584,14 +584,16 @@ impl Walkers {
                 continue;
             };
             p.play.advance(dt, l.rate);
+            if p.mover.is_some() && k != ghost_at {
+                continue;
+            }
             let now = p.play.poses(l).0;
             let pose = match &mut p.mover {
                 None => placed(&now, p.feet, p.yaw),
-                Some(m) if k == ghost_at => {
+                Some(m) => {
                     m.hold(now);
                     m.now.clone()
                 }
-                Some(_) => continue,
             };
             let _ = self.set.set_pose(p.id, pose);
         }
@@ -1070,8 +1072,8 @@ mod tests {
         viewer.handle = Some(h1);
         let mut w = Walkers::default().with_viewer(Some(viewer));
         let refresh = |w: &mut Walkers| {
-            w.step(1.0 / 45.0);
             let before = counting::bytes();
+            w.step(1.0 / 45.0);
             w.refresh_displays();
             counting::bytes() - before
         };

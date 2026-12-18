@@ -89,12 +89,20 @@ impl ChunkCoord {
 
 /// Slot index of the brick holding chunk-local voxel `l` (components in `0..64`).
 pub fn brick_slot_of_local(l: [i32; 3]) -> usize {
+    assert!(
+        l.iter().all(|&v| (0..CHUNK_EDGE).contains(&v)),
+        "chunk-local voxel {l:?} out of 0..{CHUNK_EDGE}"
+    );
     let b = l.map(|v| v / BRICK_EDGE);
     brick_slot(b)
 }
 
 /// Slot index of brick `b` (components in `0..8`).
 pub fn brick_slot(b: [i32; 3]) -> usize {
+    assert!(
+        b.iter().all(|&v| (0..CHUNK_EDGE_BRICKS).contains(&v)),
+        "brick coord {b:?} out of 0..{CHUNK_EDGE_BRICKS}"
+    );
     (b[0] + CHUNK_EDGE_BRICKS * (b[1] + CHUNK_EDGE_BRICKS * b[2])) as usize
 }
 
@@ -105,6 +113,10 @@ pub fn brick_of_slot(slot: usize) -> [i32; 3] {
 
 /// Index of brick-local voxel `l` (components in `0..8`) inside its brick.
 pub fn index_in_brick(l: [i32; 3]) -> usize {
+    assert!(
+        l.iter().all(|&v| (0..BRICK_EDGE).contains(&v)),
+        "brick-local voxel {l:?} out of 0..{BRICK_EDGE}"
+    );
     (l[0] + BRICK_EDGE * (l[1] + BRICK_EDGE * l[2])) as usize
 }
 

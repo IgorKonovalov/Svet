@@ -295,3 +295,22 @@ fn a_delta_past_the_bound_is_clamped_to_it() {
         assert_eq!((s.moved, s.contact), (Fixed3([0, at, 0]), None));
     }
 }
+
+/// A three-axis delta past `MAX_DELTA` clamps each axis without `i128` overflow or looping over
+/// billions of empty chunk coordinates in `collect`.
+#[test]
+fn a_three_axis_extreme_delta_finishes_in_o1_without_overflow() {
+    let w = f1();
+    let top = 1i64 << 31;
+    let s = sweep(&w, &body_at(S), Fixed3([i64::MIN, i64::MAX, i64::MAX]));
+    assert_eq!(s.moved, Fixed3([-top, top, top]));
+    assert_eq!(s.contact, None);
+
+    let ball = Sphere {
+        center: Fixed3([S[0], S[1], 2048]),
+        radius: RADIUS,
+    };
+    let s = sweep_sphere(&w, &ball, Fixed3([i64::MAX, i64::MIN, i64::MAX]));
+    assert_eq!(s.moved, Fixed3([top, -top, top]));
+    assert_eq!(s.contact, None);
+}

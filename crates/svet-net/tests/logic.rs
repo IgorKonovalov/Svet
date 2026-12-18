@@ -654,3 +654,80 @@ fn seqs_past_the_last_one_are_reported_not_wrapped() {
         Err(ResimError::SeqSpace { tick: 2 })
     );
 }
+
+/// Plan 0148 Phase 2: `Server::tick` caps per-client and per-tick input payload bytes so one
+/// flooding client cannot exhaust memory or starve other clients.
+#[test]
+fn server_tick_caps_per_client_and_per_tick_input_bytes() {
+    let (writer, _) = solid3_world().into_writer();
+    let mut server = Server::new(writer, Box::new(EchoLogic), 0);
+    let mut clients = Vec::new();
+    for _ in 0..6 {
+        let (srv_ep, cli_ep) = mem_pair();
+        server.attach(srv_ep);
+        clients.push(Client::shared(Arc::clone(server.world()), cli_ep));
+    }
+    // Client 0 floods 1,100 x 60 KB (~66 MiB); clients 1..6 each send 10 x 60 KB (600 KB each).
+    let chunk = vec![0x55u8; 60 * 1024];
+    for _ in 0..1_100 {
+        clients[0].send_input(chunk.clone());
+    }
+    for cli in &clients[1..] {
+        for _ in 0..10 {
+            cli.send_input(chunk.clone());
+        }
+    }
+    let report = server.tick();
+    let logged = server.inputs().entries();
+    let total_bytes: usize = logged.iter().map(|e| e.bytes.len()).sum();
+    let c0_bytes: usize = logged
+        .iter()
+        .filter(|e| e.client == 0)
+        .map(|e| e.bytes.len())
+        .sum();
+    let c1_bytes: usize = logged
+        .iter()
+        .filter(|e| e.client == 1)
+        .map(|e| e.bytes.len())
+        .sum();
+    assert!(c0_bytes <= 256 * 1024, "client 0 cap: {c0_bytes}");
+    assert!(c1_bytes > 0, "client 1 must not be starved by client 0");
+    assert!(total_bytes <= 1024 * 1024, "tick cap: {total_bytes}");
+    assert_eq!(report.inputs as usize, logged.len());
+}
+
+/// Plan 0148 Phase 2: `Server::resimulate` refuses duplicate `Boundary` entries in a tick and
+/// trailing unemitted `ops` when the re-run logic emits fewer ops than the log holds.
+#[test]
+fn resimulate_refuses_duplicate_boundaries_and_trailing_unemitted_ops() {
+    let carves = seeded_carves(0xB00D, 3);
+
+    // Duplicate Boundary entries on the same tick.
+    let mut dup_boundary = OpLog::new();
+    dup_boundary.record_boundary(1, 0);
+    dup_boundary.record_boundary(1, 1);
+    assert_eq!(
+        resim(Box::new(EchoLogic), &dup_boundary, &InputLog::new(), 10),
+        Err(ResimError::Differs { tick: 1, seq: 1 })
+    );
+
+    // Trailing unemitted ops: log has 2 ops at tick 0, inputs only produce 1.
+    let mut ops = OpLog::new();
+    ops.record(0, 0, carves[0]);
+    ops.record(0, 1, carves[1]);
+    let mut inputs = InputLog::new();
+    inputs.push(0, 0, op_bytes(carves[0]));
+    assert_eq!(
+        resim(Box::new(EchoLogic), &ops, &inputs, 10),
+        Err(ResimError::Differs { tick: 0, seq: 1 })
+    );
+
+    // Also refused when a trailing unemitted op sits on a later tick with no input.
+    let mut later = OpLog::new();
+    later.record(0, 0, carves[0]);
+    later.record(2, 1, carves[1]);
+    assert_eq!(
+        resim(Box::new(EchoLogic), &later, &inputs, 10),
+        Err(ResimError::Differs { tick: 2, seq: 1 })
+    );
+}

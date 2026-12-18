@@ -79,15 +79,15 @@ impl Default for WasmConfig {
 /// The steps come from the lent host's stats (`Host::raycast_with_steps`,
 /// `Host::unsupported_with_steps`); a host that does not report them is charged none.
 ///
-/// The three imports that walk the world (`raycast`, `count-in-box`, `unsupported`) are
-/// charged an upper bound of that work **before** the walk ([`WorkRates::ray_bound`],
-/// [`WorkRates::count_bound`], [`WorkRates::support_bound`]) and settle after it: the
-/// difference is refunded, or, past a bound a host exceeded, charged. A call that completes
-/// is so charged exactly what the work cost; a bound past the fuel left ends the call before
-/// any host work. `apply` and `material-at` are charged after the host returns. A charge
-/// past the fuel left ends the call as [`LogicError::Fuel`], as an instruction overrun does.
-/// Every charge comes from integer counts the world produces, so it is the same on every
-/// machine.
+/// The four imports that touch or walk the world (`apply`, `raycast`, `count-in-box`,
+/// `unsupported`) are charged an upper bound of that work **before** the host call
+/// ([`WorkRates::apply_bound`], [`WorkRates::ray_bound`], [`WorkRates::count_bound`],
+/// [`WorkRates::support_bound`]) and settle after it: the difference is refunded, or, past a
+/// bound a host exceeded, charged. A call that completes is so charged exactly what the work
+/// cost; a bound past the fuel left ends the call before any host mutation or walk.
+/// `material-at` is charged after the host returns. A charge past the fuel left ends the call
+/// as [`LogicError::Fuel`], as an instruction overrun does. Every charge comes from integer
+/// counts the world produces, so it is the same on every machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WorkRates {
     /// Fuel per voxel an import's work covers.
@@ -117,6 +117,44 @@ impl WorkRates {
         per_byte: 0,
     };
 
+    /// The upper bound charged for an `apply` of `op` **before** `host.apply` mutates the
+    /// world: shapes and region lists outside [`svet_world::WorldLimits::DEFAULT`] are refused
+    /// in O(1) by the world so their bound is `per_call`; in-range edits pre-charge their
+    /// voxel bounds and region ops pre-charge `512` voxels per cell.
+    pub fn apply_bound(&self, op: &Op) -> u64 {
+        let limits = svet_world::WorldLimits::DEFAULT;
+        let voxels = match op {
+            Op::Edit(e) => {
+                if e.shape.check(&limits).is_err() {
+                    0
+                } else {
+                    e.shape.voxel_bounds().map_or(0, |(lo, hi)| {
+                        (0..3)
+                            .map(|k| hi[k].abs_diff(lo[k]).saturating_add(1))
+                            .fold(1u64, u64::saturating_mul)
+                    })
+                }
+            }
+            Op::Drop { cells, .. } | Op::Remove { cells, .. } | Op::Pile { cells, .. } => {
+                let max_cell = (limits.coord_max.unsigned_abs()
+                    / (svet_world::FIXED_ONE as u64 * svet_world::BRICK_EDGE as u64))
+                    .min((i32::MAX / svet_world::BRICK_EDGE - 1) as u64);
+                let out_of_range = limits.check_region(cells.len()).is_err()
+                    || cells
+                        .iter()
+                        .any(|c| c.0.iter().any(|v| u64::from(v.unsigned_abs()) > max_cell));
+                if out_of_range {
+                    0
+                } else {
+                    (cells.len() as u64).saturating_mul(512)
+                }
+            }
+            Op::Stamp { .. } => 0,
+        };
+        self.per_call
+            .saturating_add(self.per_voxel.saturating_mul(voxels))
+    }
+
     /// The charge for an `apply` of `op` that gave `result`.
     pub fn apply_cost(&self, op: &Op, result: &Result<OpResult, EditError>) -> u64 {
         let Ok(r) = result else {
@@ -128,11 +166,14 @@ impl WorkRates {
                 .aabb()
                 .map(|(lo, hi)| (lo.0.map(i64::from), hi.0.map(i64::from))),
         };
-        let voxels = bounds.map_or(0, |(lo, hi)| {
+        let mut voxels = bounds.map_or(0, |(lo, hi)| {
             (0..3)
                 .map(|k| hi[k].abs_diff(lo[k]).saturating_add(1))
                 .fold(1u64, u64::saturating_mul)
         });
+        if let Op::Drop { cells, .. } | Op::Remove { cells, .. } | Op::Pile { cells, .. } = op {
+            voxels = voxels.max((cells.len() as u64).saturating_mul(512));
+        }
         let chunks = r.edit_result().touched.len() as u64;
         self.per_call.saturating_add(
             self.per_voxel
@@ -425,24 +466,29 @@ fn add_host(
     Ok(())
 }
 
-/// `apply`: the op's bytes charged first, then the op decoded and applied, charged by its
-/// result.
+/// `apply`: the op's bytes charged first, then the op decoded, pre-charged by its
+/// [`WorkRates::apply_bound`], applied, and settled by its result.
 fn add_apply(host: &mut HostInstance<'_>, rates: WorkRates) -> wasmtime::Result<()> {
     host.func_wrap(
         "apply",
         move |mut store: StoreContextMut<'_, State>, (op,): (Vec<u8>,)| {
             charge(&mut store, rates.bytes_cost(op.len()))?;
+            let mut r = Reader::new(&op);
+            let op = match decode_op(&mut r) {
+                Ok(op) if r.is_empty() => op,
+                _ => {
+                    charge(&mut store, rates.per_call)?;
+                    return Ok((vec![ANSWER_UNDECODABLE],));
+                }
+            };
+            let bound = rates.apply_bound(&op);
+            precharge(&mut store, "apply", bound)?;
             let (answer, cost) = guarded(|| {
                 let host = store.data_mut().host()?;
-                let mut r = Reader::new(&op);
-                let op = match decode_op(&mut r) {
-                    Ok(op) if r.is_empty() => op,
-                    _ => return Ok((vec![ANSWER_UNDECODABLE], rates.per_call)),
-                };
                 let result = host.apply(op.clone());
                 Ok((encode_answer(&result), rates.apply_cost(&op, &result)))
             })?;
-            charge(&mut store, cost)?;
+            settle(&mut store, bound, cost)?;
             Ok((answer,))
         },
     )

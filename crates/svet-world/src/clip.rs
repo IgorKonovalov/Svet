@@ -124,6 +124,12 @@ pub enum ClipChunk {
 impl ClipChunk {
     /// The material of cell `c` (each component in `0..64`).
     pub fn cell(&self, c: [i32; 3]) -> MaterialId {
+        assert!(
+            c.iter()
+                .all(|&v| (0..crate::coords::CHUNK_EDGE).contains(&v)),
+            "clip cell {c:?} out of 0..{}",
+            crate::coords::CHUNK_EDGE
+        );
         match self {
             Self::Uniform(m) => *m,
             Self::Cells(chunk) => {

@@ -137,6 +137,28 @@ fn keys_is_an_early_exit_beside_help() {
     assert!(keys_at < device_at, "--keys exits before the app starts");
 }
 
+/// `apps/flythrough/src/setup.rs` contains zero `process::exit` calls and returns `Err` to the
+/// binary entry point when setup inputs fail to load.
+#[test]
+fn setup_returns_errors_instead_of_exiting_the_process() {
+    let setup_src = include_str!("../src/setup.rs");
+    assert!(
+        !setup_src.contains("process::exit"),
+        "setup.rs must return Result instead of calling process::exit"
+    );
+    let bad_mat =
+        parse_args_from(argv(&["--materials", "/nonexistent-svet-materials.txt"])).unwrap();
+    assert!(
+        flythrough::setup::flythrough(flythrough::app::start_clock(), bad_mat).is_err(),
+        "missing --materials file must return Err"
+    );
+    let bad_vox = parse_args_from(argv(&["--vox", "/nonexistent-svet-scene.vox"])).unwrap();
+    assert!(
+        flythrough::setup::flythrough(flythrough::app::start_clock(), bad_vox).is_err(),
+        "missing --vox file must return Err"
+    );
+}
+
 /// The modes over the default lighting with the lamp as given and its bounce on, as a run
 /// starts it.
 fn modes(lamp: bool) -> Modes {

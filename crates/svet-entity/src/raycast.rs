@@ -24,6 +24,24 @@ use crate::quat::{Q14_ONE, rotate_back_q14};
 /// Local units per model voxel of a part at `coarse` 1.
 const LOCAL_ONE: i128 = 256 * Q14_ONE as i128;
 
+/// Smallest fixed-point coordinate in the documented `i32` voxel range (`i32::MIN` voxels).
+const ORIGIN_MIN: i64 = i32::MIN as i64 * 256;
+/// Largest fixed-point coordinate in the documented `i32` voxel range (`i32::MAX` voxels).
+const ORIGIN_MAX: i64 = i32::MAX as i64 * 256;
+/// Exclusive magnitude bound on ray direction components (`2^40`).
+const DIR_ABS_LIMIT: u64 = 1u64 << 40;
+
+/// Whether a world fixed-point coordinate lies in the `i32` voxel range where ray products stay
+/// inside `i128`.
+pub(crate) fn in_origin_domain(p: [i64; 3]) -> bool {
+    p.iter().all(|&c| (ORIGIN_MIN..=ORIGIN_MAX).contains(&c))
+}
+
+/// Whether a ray direction lies in the documented `< 2^40` per-component bound.
+pub(crate) fn in_dir_domain(d: [i64; 3]) -> bool {
+    d.iter().all(|&c| c.unsigned_abs() < DIR_ABS_LIMIT)
+}
+
 /// A ray parameter `num / den`, `den > 0`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Frac {
@@ -126,6 +144,9 @@ pub(crate) fn part_raycast(
     dir: [i64; 3],
     limit: Frac,
 ) -> Option<PartHit> {
+    if !in_origin_domain(origin) || !in_origin_domain(frame.pivot) || !in_dir_domain(dir) {
+        return None;
+    }
     let detail = i128::from(part.detail);
     let coarse = i128::from(part.coarse);
     // Local units per model voxel for this part.

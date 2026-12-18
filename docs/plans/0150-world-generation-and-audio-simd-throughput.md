@@ -3,7 +3,7 @@
 > **Status:** approved, 2026-12-18
 > **Milestone:** M10 — Engine polish & audit Wave 2
 > **ADRs:** ADR-0003, ADR-0017, ADR-0041, ADR-0097, ADR-0110
-> **Runs:** Wave 2 CPU throughput lane (zero GPU lock), after [0148](0148-headless-wasm-audio-sim-and-shell-fixes.md) merges; in parallel with [0143](0143-the-smoothed-sky-normal-computed-once.md) and [0149](0149-lossless-shader-post-and-far-raster-cuts.md).
+> **Runs:** Wave 2 CPU throughput lane (zero GPU lock), after [0148](done/0148-headless-wasm-audio-sim-and-shell-fixes.md) merges; in parallel with [0143](0143-the-smoothed-sky-normal-computed-once.md) and [0149](0149-lossless-shader-post-and-far-raster-cuts.md).
 
 ## Goal
 
@@ -71,7 +71,7 @@ Against [docs/nfr.md](../nfr.md) sections 5 (streaming/generation), 7 (startup/c
 
 - **`levels_tiled` per-level XY lattice offset:** In `crates/svet-world/src/prefab/levels.rs`, level `n`'s downsample offset is `2^(n-1) - anchor` mod 8 in X and Y (`1, 2, 4` for `n = 1, 2, 3`). Keep each level's exact `o` offset so `far_copies_match_the_downsample` stays bit-identical; cut cost via non-cubic `[sx, sy, sz]` tile bounds and stopping `cube_levels_at` at depth `n` instead of sharing a single `o` across all three levels.
 - **`decorate/mod.rs` line cap (`1,182 / 1,200` lines):** Extract `Halo` and thread-local buffer pooling into `crates/svet-world/src/decorate/halo.rs` in Phase 1 before adding cache plumbing.
-- **Overlap with [0148](0148-headless-wasm-audio-sim-and-shell-fixes.md):** `0148` edits `svet-world`, `svet-audio` and `apps/flythrough/src/setup.rs`; `0150` starts strictly after `0148` merges into `main`.
+- **Overlap with [0148](done/0148-headless-wasm-audio-sim-and-shell-fixes.md):** `0148` edits `svet-world`, `svet-audio` and `apps/flythrough/src/setup.rs`; `0150` starts strictly after `0148` merges into `main`.
 
 ## What this plan does NOT do
 

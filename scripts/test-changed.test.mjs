@@ -74,7 +74,7 @@ test("an_asset_another_package_reads_selects_that_package", () => {
 
   const files = new Set(["apps/flythrough/assets/materials.txt"]);
   const args = buildCommand({ metadata, files, profile: "quick" }).args;
-  assert.deepEqual(pFlags(args), ["castle", "flythrough", "ruins", "svet-assets", "svet-editor", "svet-tester"]);
+  assert.deepEqual(pFlags(args), ["castle", "flythrough", "ruins", "svet-app", "svet-assets", "svet-dst", "svet-editor", "svet-render", "svet-runtime", "svet-tester"]);
   assert.deepEqual(args.slice(args.indexOf("-E"), args.indexOf("-E") + 2), ["-E", "rdeps(flythrough) | rdeps(svet-assets)"]);
   // A sibling asset nobody outside the fly-through reads stays the fly-through's.
   const other = selectPackages(metadata, new Set(["apps/flythrough/assets/entities/walker/walker.rig"]));
