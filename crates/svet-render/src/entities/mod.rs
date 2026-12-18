@@ -411,11 +411,11 @@ mod tests {
         );
     }
 
-    /// `entity.wgsl` masks the slot and the hit record's instance field to the bits the
+    /// `hitrec.wgsl` masks the slot and the hit record's instance field to the bits the
     /// instances module packs.
     #[test]
     fn the_shader_reads_the_slot_bits_the_mirror_packs() {
-        let wgsl = include_str!("../shaders/entity.wgsl");
+        let wgsl = include_str!("../shaders/hitrec.wgsl");
         let slot_mask = (1u32 << instances::INSTANCE_SLOT_BITS) - 1;
         assert!(wgsl.contains(&format!("const ENTITY_SLOT_MASK: u32 = {slot_mask}u;")));
         assert!(wgsl.contains(&format!(

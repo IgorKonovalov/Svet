@@ -436,3 +436,154 @@ fn the_mask_path_equals_the_lookup_path() {
     // The four face normals the rays enter through, and gradients beyond them.
     assert!(normals.len() > 6, "{} distinct normals", normals.len());
 }
+
+/// Cross-brick border mask assembly (`mirror.wgsl` `gradient27_normal`, Plan 0143 Phase 3)
+/// matches the 26-lookup path bit for bit at brick borders beside every neighbour kind: a Full
+/// brick, a uniform opaque brick, a uniform air brick, a uniform translucent brick, a LOD-only
+/// chunk, a negative-coordinate chunk boundary, and the mirror window's edge.
+#[test]
+fn the_cross_brick_mask_path_matches_lookup_across_every_neighbor_kind() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    const GLASS: MaterialId = 2;
+    let table: MaterialTable = [
+        Material::named("rock"),
+        Material {
+            flags: MaterialFlags::TRANSLUCENT,
+            ..Material::named("glass")
+        },
+    ]
+    .into_iter()
+    .collect();
+    let hash_solid = |v: [i32; 3]| -> bool {
+        let mut h = (v[0] as u32)
+            .wrapping_mul(0x9E37_79B1)
+            .wrapping_add((v[1] as u32).wrapping_mul(0x85EB_CA77))
+            .wrapping_add((v[2] as u32).wrapping_mul(0xC2B2_AE3D));
+        h ^= h >> 15;
+        h = h.wrapping_mul(0x2C1B_3C6D);
+        h ^= h >> 12;
+        h & 1 == 0
+    };
+    let extent = ChunkExtent::new([-1, 0, 0], [3, 1, 1]);
+    let fill = |v: [i32; 3]| -> MaterialId {
+        let [x, y, z] = v;
+        let b = [x.div_euclid(8), y.div_euclid(8), z.div_euclid(8)];
+        // Chunk (1, 0, 0) becomes LOD-only below; give it a non-uniform 2-voxel pattern.
+        if x >= 64 {
+            return if ((x / 2 + y / 2 + z / 2) & 1) == 0
+                && (8..16).contains(&y)
+                && (8..16).contains(&z)
+            {
+                ROCK
+            } else {
+                AIR
+            };
+        }
+        // Neighbours around brick (1, 1, 1) of chunk (0, 0, 0):
+        //   +x (2, 1, 1) uniform opaque, +y (1, 2, 1) uniform air,
+        //   +z (1, 1, 2) uniform translucent, -z (1, 1, 0) uniform opaque,
+        //   -y (1, 0, 1) uniform translucent, -x (0, 1, 1) Full speckled.
+        match b {
+            [2, 1, 1] | [1, 1, 0] => ROCK,
+            [1, 1, 2] | [1, 0, 1] => GLASS,
+            [1, 1, 1] | [0, 1, 1] | [7, 1, 1] | [0, 0, 0] | [-1, 0, 0] | [-8, 0, 0] => {
+                if hash_solid(v) { ROCK } else { AIR }
+            }
+            _ => AIR,
+        }
+    };
+    let (writer, _) = World::generate(extent, &FnSource(&fill), &table).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let lod_c = ChunkCoord([1, 0, 0]);
+    let lod_chunk = world.store().remove(lod_c).expect("chunk (1,0,0)");
+    world.insert_lod(
+        lod_c,
+        std::sync::Arc::new(svet_world::lod::ChunkMips::build(
+            &lod_chunk.read().unwrap(),
+        )),
+    );
+    let mut gpu = GpuWorld::new(&device, &queue, extent);
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    gpu.sync(&world, &mut enc).expect("sync");
+    queue.submit([enc.finish()]);
+
+    let mut frame = Frame::new(&device, &queue, 1, 1);
+    frame.set_look(LookSettings {
+        normal_mode: svet_render::settings::NormalMode::Gradient27,
+        ..LookSettings::default()
+    });
+    let sides: [([i32; 3], f32, f32); 6] = [
+        ([-1, 0, 0], 0.0, 0.0),
+        ([1, 0, 0], std::f32::consts::PI, 0.0),
+        ([0, -1, 0], std::f32::consts::FRAC_PI_2, 0.0),
+        ([0, 1, 0], -std::f32::consts::FRAC_PI_2, 0.0),
+        ([0, 0, -1], 0.0, std::f32::consts::FRAC_PI_2 - 0.001),
+        ([0, 0, 1], 0.0, -(std::f32::consts::FRAC_PI_2 - 0.001)),
+    ];
+    // Collect exposed border voxels from every boundary category.
+    let regions: &[(&str, [std::ops::Range<i32>; 3])] = &[
+        ("brick (1,1,1) +x uniform opaque", [15..16, 8..16, 8..16]),
+        ("brick (1,1,1) +y uniform air", [8..16, 15..16, 8..16]),
+        ("brick (1,1,1) +z uniform glass", [8..16, 8..16, 15..16]),
+        ("brick (1,1,1) -y uniform glass", [8..16, 8..9, 8..16]),
+        ("brick (1,1,1) -z uniform opaque", [8..16, 8..16, 8..9]),
+        ("brick (1,1,1) -x full brick", [8..9, 8..16, 8..16]),
+        ("chunk border x=63 beside LOD", [63..64, 8..16, 8..16]),
+        ("chunk border x=0 / window y=0,z=0", [0..1, 0..4, 0..4]),
+        ("negative brick x=-1 / window edge", [-1..0, 0..4, 0..4]),
+        ("negative window edge x=-64", [-64..-63, 0..4, 0..4]),
+    ];
+    let mut tested = 0usize;
+    for &(label, ref ranges) in regions {
+        let mut region_hits = 0usize;
+        for x in ranges[0].clone() {
+            for y in ranges[1].clone() {
+                for z in ranges[2].clone() {
+                    let v = [x, y, z];
+                    if fill(v) != ROCK {
+                        continue;
+                    }
+                    let Some(&(d, yaw, pitch)) = sides.iter().find(|(d, _, _)| {
+                        let nb = [v[0] + d[0], v[1] + d[1], v[2] + d[2]];
+                        nb[0] < -64 || nb[1] < 0 || nb[2] < 0 || (nb[0] < 64 && fill(nb) == AIR)
+                    }) else {
+                        continue;
+                    };
+                    let camera = Camera {
+                        position: Vec3::new(
+                            (v[0] + d[0]) as f32 + 0.5,
+                            (v[1] + d[1]) as f32 + 0.5,
+                            (v[2] + d[2]) as f32 + 0.5,
+                        ),
+                        yaw,
+                        pitch,
+                        vfov: 0.01,
+                    };
+                    let records = [true, false].map(|masks| {
+                        let light = LightSettings {
+                            masks,
+                            ..LightSettings::at_eye()
+                        };
+                        frame.render(&gpu, &camera, &light);
+                        svet_render::debug::read_rgba16u(
+                            &device,
+                            &queue,
+                            svet_render::debug::hit_records(&frame),
+                        )[0]
+                    });
+                    assert_eq!(
+                        records[0], records[1],
+                        "{label} voxel {v:?}: C2 mask path against lookup path"
+                    );
+                    assert_eq!(records[0][3] & 1, 1, "{label} voxel {v:?} was not hit");
+                    region_hits += 1;
+                    tested += 1;
+                }
+            }
+        }
+        assert!(region_hits > 0, "{label}: no exposed solid voxel tested");
+    }
+    println!("{tested} cross-brick border voxels matched bit-for-bit across all neighbour kinds");
+}

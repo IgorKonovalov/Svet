@@ -111,9 +111,7 @@ pub(crate) const PASSES: [PassSpec; 16] = [
         modules: &[
             COMMON_WGSL,
             MIRROR_WGSL,
-            WALK_WGSL,
             HITREC_WGSL,
-            ENTITY_WGSL,
             EDITS_WGSL,
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
@@ -161,9 +159,7 @@ pub(crate) const PASSES: [PassSpec; 16] = [
         modules: &[
             COMMON_WGSL,
             MIRROR_WGSL,
-            WALK_WGSL,
             HITREC_WGSL,
-            ENTITY_WGSL,
             EDITS_WGSL,
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,

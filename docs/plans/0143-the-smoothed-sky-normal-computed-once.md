@@ -119,11 +119,16 @@ fn gradient_code(g: vec3<i32>) -> u32 {
 |---|---|---|
 | 1: Lazy `hit` `surface_normal` and `countOneBits` `gradient27_normal` | dev | done (all `gpu_walk`, `gpu_bake`, `gpu_far_field`, `gpu_look`, `gpu_outdoor_golden` pass unchanged; RTX Floor ABBA logged in `docs/plans/logs/0143.md`) |
 | 2: The spike: where the remaining sky term's time goes | dev | done (RTX Floor spike logged in `docs/plans/logs/0143.md`; decision rule picks C1 with `hit_info` bit-budget & `H` caveats noted for Phase 3) |
-| 3: The picked carrier and dropping `Walk` from `temporal` | dev | not started |
+| 3: Carrier C2 (cross-brick border masks) and dropping `Walk` from `temporal` | dev | done (`P_TEMPORAL`/`P_TEMPORAL_COUNTING` drop `WALK_WGSL` & `ENTITY_WGSL`; all 512 coordinates + cross-brick neighbour kinds match lookup bit-for-bit on RTX & lavapipe; goldens unchanged; RTX Floor ABBA `temporal + hit` `-0.391..-0.616 ms` forest, `-0.713..-0.753 ms` ruins, `-0.154..-0.160 ms` cave in `docs/plans/logs/0143.md`) |
 | 4: Removals and the docs | dev | not started |
 | 5: The tip's readings | dev | not started |
 
 ### Notes
+
+- **Phase 3 deviations (same crate `svet-render`, no bar/API/ADR change):**
+  - Moved `entity_data` (group 0 binding 15), `override ENTITIES`, `ENTITY_SLOT_MASK`, `ENTITY_RECORD_BITS`, `entity_f`/`entity_row`/`entity_xform`, `entity_moved`, `prev_world`, and `same_thing` from `crates/svet-render/src/shaders/entity.wgsl` into `hitrec.wgsl` (and pointed `crates/svet-render/src/entities/mod.rs`'s `the_shader_reads_the_slot_bits_the_mirror_packs` at `hitrec.wgsl`) instead of duplicating `prev_world`/`entity_moved` in `pair.wgsl`, because `no_wgsl_function_is_defined_in_two_shader_files` (`frame/compose.rs`) forbids defining any WGSL function in two files and `shade.wgsl`/`fsr2/input.wgsl` call `entity_moved`/`prev_world` without `pair.wgsl`; `far_sun` leaves binding 15 unreferenced (`gpu_far_field` passes).
+  - Used `floor_div(..., 8)` / `floor_div(..., 64)` in `mirror.wgsl` (NVIDIA Vulkan 615.78.08 `_nv002nvvm` SIGSEGVed on `vec3<i32> >> vec3<u32>(3u)`) and merged `surface_normal`'s two `gradient27_normal` call sites into one in `walk.wgsl`.
+  - Added `temporal_links_neither_walk_nor_entity` in `crates/svet-render/src/frame/compose.rs` (outside `Files touched`, same crate).
 
 ### Close triggers
 

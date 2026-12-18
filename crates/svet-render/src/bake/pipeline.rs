@@ -164,14 +164,14 @@ pub(super) fn replace_once(source: &str, from: &str, to: &str) -> String {
 
 /// The bake's module: the prelude, the walk's modules and the light pass's with the emissive
 /// estimator, with the candidate table and the LOD walk's camera chunk read from the face's job
-/// slot (`bake_table_slot` in `light.wgsl`'s table read, `bake_origin_chunk` in `walk.wgsl`'s
+/// slot (`bake_table_slot` in `light.wgsl`'s table read, `bake_origin_chunk` in `mirror.wgsl`'s
 /// `lod_level`), so one dispatch serves faces of many jobs; then bake.wgsl.
 pub(crate) fn bake_source() -> String {
     use crate::frame::{
         COMMON_WGSL, EMISSIVE_WGSL, ENTITY_WGSL, HITREC_WGSL, MIRROR_WGSL, WALK_WGSL, compose_arms,
     };
-    let walk = replace_once(
-        WALK_WGSL,
+    let mirror = replace_once(
+        MIRROR_WGSL,
         LOD_ORIGIN,
         "let d = chunk - bake_origin_chunk();",
     );
@@ -182,8 +182,8 @@ pub(crate) fn bake_source() -> String {
     );
     compose_arms(&[
         COMMON_WGSL,
-        MIRROR_WGSL,
-        &walk,
+        &mirror,
+        WALK_WGSL,
         HITREC_WGSL,
         ENTITY_WGSL,
         &light,
