@@ -894,13 +894,31 @@ fn normal_from_gradient(g: vec3<f32>, fallback: vec3<f32>) -> vec3<f32> {
     return -g * inverseSqrt(l2);
 }
 
+// The 3 x 3 occupancy bits of layer `lz` around local `(lx_m1 + 1, ly)` (each in 1..=6) in brick
+// mask `unit`, packed into bits 0..9 as `(dx + 1) + 3 * (dy + 1)`.
+fn gradient27_layer9(unit: u32, lz: u32, lx_m1: u32, ly: u32) -> u32 {
+    var w24: u32;
+    if (ly <= 2u) {
+        w24 = mask_word_at(unit, 2u * lz) >> (8u * (ly - 1u));
+    } else if (ly >= 5u) {
+        w24 = mask_word_at(unit, 2u * lz + 1u) >> (8u * (ly - 5u));
+    } else {
+        let sh = 8u * (ly - 1u);
+        w24 = (mask_word_at(unit, 2u * lz) >> sh)
+            | (mask_word_at(unit, 2u * lz + 1u) << (32u - sh));
+    }
+    let s = w24 >> lx_m1;
+    return (s & 7u) | ((s >> 5u) & 0x38u) | ((s >> 10u) & 0x1c0u);
+}
+
 // Central differences of occupancy over the 3 x 3 x 3 voxels around the hit voxel: each axis
 // sums the nine voxels on its positive face minus the nine on its negative face. For a hit voxel
 // at local 1 to 6 on every axis of a full-detail Full brick (with the walk's skips and masks on)
 // the 27 voxels lie in that brick, and their occupancy is their bits in its opaque mask: a voxel's
-// mask bit is `solid_at(v)` (the mask holds the opaque voxels; a translucent voxel is air
-// to both), so the six mask words of the three layers replace 26 lookups. The sums are of small
-// integers, exact in any order, so both paths give the same normal bit for bit.
+// mask bit is `solid_at(v)` (the mask holds the opaque voxels; a translucent voxel is air to
+// both), so packing the three layers' 3 x 3 slices into 27 bits and counting each face's 9-bit
+// mask with `countOneBits` replaces 26 lookups. The sums are small integers in -9..=9, exact in
+// `f32`, so both paths give the same normal bit for bit.
 fn gradient27_normal(h: Hit, fallback: vec3<f32>) -> vec3<f32> {
     let flags = FLAG_SKIPS | FLAG_MASKS;
     if ((params.flags & flags) == flags) {
@@ -908,26 +926,17 @@ fn gradient27_normal(h: Hit, fallback: vec3<f32>) -> vec3<f32> {
         if (dsc.size == 0 && dsc.level == 0u && (dsc.entry & FULL_BIT) != 0u
             && all(dsc.l >= vec3<u32>(1u)) && all(dsc.l <= vec3<u32>(6u))) {
             let unit = dsc.entry & UNIT_MASK;
-            var g = vec3<f32>(0.0);
-            for (var z = -1; z <= 1; z++) {
-                // Layer lz's 64 bits: word 2 lz holds rows 0..3 (bit x + 8 y), word 2 lz + 1
-                // rows 4..7.
-                let lz = dsc.l.z + u32(z + 1) - 1u;
-                let lo = mask_word_at(unit, 2u * lz);
-                let hi = mask_word_at(unit, 2u * lz + 1u);
-                for (var y = -1; y <= 1; y++) {
-                    let ly = dsc.l.y + u32(y + 1) - 1u;
-                    let row = select(lo, hi, ly >= 4u) >> (8u * (ly & 3u));
-                    for (var x = -1; x <= 1; x++) {
-                        let lx = dsc.l.x + u32(x + 1) - 1u;
-                        let o = vec3<i32>(x, y, z);
-                        if (any(o != vec3<i32>(0))) {
-                            g += vec3<f32>(o) * f32((row >> lx) & 1u);
-                        }
-                    }
-                }
-            }
-            return normal_from_gradient(g, fallback);
+            let lx_m1 = dsc.l.x - 1u;
+            let ly = dsc.l.y;
+            let lz = dsc.l.z;
+            // Bit index `(dx + 1) + 3 * (dy + 1) + 9 * (dz + 1)` over the 3 x 3 x 3 stencil.
+            let m = gradient27_layer9(unit, lz - 1u, lx_m1, ly)
+                | (gradient27_layer9(unit, lz, lx_m1, ly) << 9u)
+                | (gradient27_layer9(unit, lz + 1u, lx_m1, ly) << 18u);
+            let gx = i32(countOneBits(m & 0x04924924u)) - i32(countOneBits(m & 0x01249249u));
+            let gy = i32(countOneBits(m & 0x070381c0u)) - i32(countOneBits(m & 0x001c0e07u));
+            let gz = i32(countOneBits(m & 0x07fc0000u)) - i32(countOneBits(m & 0x000001ffu));
+            return normal_from_gradient(vec3<f32>(f32(gx), f32(gy), f32(gz)), fallback);
         }
     }
     var g = vec3<f32>(0.0);

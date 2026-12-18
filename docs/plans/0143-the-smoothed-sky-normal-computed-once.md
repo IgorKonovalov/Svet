@@ -1,6 +1,6 @@
 # 0143: The smoothed sky normal, computed once
 
-> **Status:** approved, 2026-12-15
+> **Status:** in-progress, 2026-12-18
 > **Created:** 2026-12-15
 > **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0070, ADR-0082, ADR-0112; none new unless the spike picks the store
@@ -116,7 +116,7 @@ fn gradient_code(g: vec3<i32>) -> u32 {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Lazy `hit` `surface_normal` and `countOneBits` `gradient27_normal` | dev | not started |
+| 1: Lazy `hit` `surface_normal` and `countOneBits` `gradient27_normal` | dev | done (all `gpu_walk`, `gpu_bake`, `gpu_far_field`, `gpu_look`, `gpu_outdoor_golden` pass unchanged; RTX Floor ABBA logged in `docs/plans/logs/0143.md`) |
 | 2: The spike: where the remaining sky term's time goes | dev | not started |
 | 3: The picked carrier and dropping `Walk` from `temporal` | dev | not started |
 | 4: Removals and the docs | dev | not started |
