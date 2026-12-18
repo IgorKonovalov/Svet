@@ -12,12 +12,19 @@
 // so `--profile soak` adds `--run-ignored only` and `--profile full` `--run-ignored all`,
 // unless the arguments after `--` already name one.
 //
+// Which targets: `--profile quick` passes `--lib --bins` and `--test <name>` only for
+// non-`gpu_*` integration test targets of the selected packages (zero `gpu_*` binaries and zero
+// examples compiled), skipping targets whose `required-features` are not enabled in the
+// passthrough flags. `--profile gpu --binaries <list>` passes `--test <name>` only for the
+// selected `gpu_*` targets, and `soleCommand` passes `--test <stem>` only for the binaries
+// owning the selected `sole` tests.
+//
 // `--clippy` runs `cargo clippy -p <each> --all-targets -- -D warnings` over the same package
 // set instead of a test tier. A lint that fires only in a package outside the set is the tip
 // gate's and CI's to catch: both keep `--workspace`. It turns on the `pkg/feature`s CI's
-// clippy step names (read from .github/workflows/ci.yml) of the packages in the set, so a
-// target behind `required-features` (the fly-through's profiler and component tests) is linted
-// and compiled here as it is in CI, not skipped.
+// clippy step names (read from .github/workflows/ci.yml) of the packages in the set, omitting
+// `flythrough/wasm` unless `svet-script-wasm`, `flythrough-logic`, `apps/flythrough/tests/component.rs`
+// or a non-package workspace root file is in the changed set.
 //
 // A narrowed set unifies features over fewer packages than `--workspace` does, so its first
 // build may compile a dependency once more with a smaller feature set; cargo keeps both.
@@ -41,31 +48,23 @@
 // Which gpu binaries: `apps/flythrough` depends on every crate, so `rdeps` of any render change
 // selects every flythrough gpu binary. `--binaries a,b` (gpu tier only) replaces the package
 // filter with the named `gpu_*` binaries, `binary(=a) | binary(=b)`, plus every binary whose
-// own `tests/gpu_*.rs` file the change touched, and builds only the packages that own them. A
-// name two packages share (`gpu_exposure`) selects both when named; a touched file selects its
-// own package's by `binary_id`. Shared support files under `tests/support/` join no binary.
-// The named binaries are a floor: the change picks more. A changed `.rs` file under a
-// package's `src/` names the public items its diff touched (a `pub` item declared on a changed
-// line, or the `pub` item, and its `impl`'s type, enclosing a changed line; every `pub` item
-// of a new file), and every gpu binary whose own files (`tests/gpu_x.rs` and `tests/gpu_x/`)
-// name one of them as a word joins; names too generic to tell binaries apart (`new`, `tick`,
-// under four letters, [`GENERIC`]) pick nothing. A path map beside this script,
-// `test-changed-gpu.json` (`{ "<path prefix>": ["gpu_a", ...] }`), adds the binaries for the
-// files no item names (the shaders). The whole gpu tier runs at a plan's tip. The soak line the tiers exclude is docs/nfr.md
+// own `tests/gpu_*.rs` (or `tests/gpu_*/*.rs`) file the change touched and any binary mapped in
+// `scripts/test-changed-gpu.json` (`{ "<path prefix>": ["gpu_a", ...] }`), building only those
+// targets and their owning packages. A name two packages share (`gpu_exposure`) selects both
+// when named; a touched file selects its own package's by `binary_id`. With `--auto-pick`, a
+// changed `.rs` file under a package's `src/` also names the public items its diff touched and
+// joins every gpu binary whose own files name one of them as a word (`[`GENERIC`]` excluded).
+// The whole gpu tier runs at a plan's tip. The soak line the tiers exclude is docs/nfr.md
 // section 7's: 10 s on the dev reference's lavapipe, 60 s on CI.
 //
 // The sole marks: a test over the soak line that is the gate's only test of its mechanism, and
 // cannot be shortened without weakening its claim, leaves the gate as
 // `#[ignore = "sole: <the mechanism it alone covers>"]` (owner, 2026-11-24). Being ignored, it
-// runs in the soak and full tiers as every soak mark does; this script also runs it whenever
-// its own package is in the changed set. After the quick, gpu or gate run it starts a second
-// nextest run, `--run-ignored only`, of the sole tests in the changed packages and their
-// dependents (with `--binaries`, still the changed packages', not only the named binaries'):
-// quick takes the CPU ones, gpu the ones in `tests/gpu_*` files, gate both. `--sole` runs that
-// second run alone, the form a plan's tip uses after `cargo nextest run --profile gate`
-// (`--profile gate --sole --since main`). `--list-sole` prints every sole test of the
-// workspace with its package and mechanism, read from the marks: the list docs/nfr.md section
-// 7 points at.
+// runs in the soak and full tiers as every soak mark does; this script runs it on `--profile
+// gate` (after the gate run) and on `--sole` (alone, e.g. `--profile gate --sole --since main`),
+// compiling only the binaries owning the selected sole tests. Per-phase `quick` and `gpu` runs
+// skip the sole pass. `--list-sole` prints every sole test of the workspace with its package
+// and mechanism, read from the marks: the list docs/nfr.md section 7 points at.
 //
 // No GPU test passes by skipping: a tier that runs GPU tests (gpu, gate, soak, full) runs with
 // `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, so a test that finds no software Vulkan adapter (lavapipe)
@@ -98,7 +97,7 @@
 // none); the tests still run and fail by name.
 //
 // Usage:  node scripts/test-changed.mjs [--profile quick|gpu|gate|soak|full] [--since <rev>]
-//                                       [--binaries gpu_a,gpu_b] [--adapter rtx|lavapipe]
+//                                       [--binaries gpu_a,gpu_b] [--auto-pick] [--adapter rtx|lavapipe]
 //                                       [--clippy] [--sole] [--allow-skip]
 //                                       [--dry-run] [-- <more nextest or clippy arguments>]
 //         node scripts/test-changed.mjs --list-sole
@@ -242,6 +241,42 @@ export function withDependents(metadata, names) {
   return [...closed].sort();
 }
 
+// Deduplicate and sort a list of strings.
+function uniqueSorted(items) {
+  return [...new Set(items)].sort();
+}
+
+// Feature names enabled by `--features`/`-F`/`--all-features` in `passthrough`.
+function parseEnabledFeatures(passthrough) {
+  let all = false;
+  const noDefault = passthrough.includes("--no-default-features");
+  const enabled = new Set();
+  const add = (val) => {
+    for (const tok of val.split(/[\s,]+/).filter(Boolean)) enabled.add(tok);
+  };
+  for (let i = 0; i < passthrough.length; i++) {
+    const a = passthrough[i];
+    if (a === "--all-features") all = true;
+    else if ((a === "--features" || a === "-F") && i + 1 < passthrough.length) add(passthrough[++i]);
+    else if (a.startsWith("--features=")) add(a.slice("--features=".length));
+    else if (a.startsWith("-F=")) add(a.slice("-F=".length));
+  }
+  return { all, noDefault, enabled };
+}
+
+// Whether `target`'s `required-features` (if any) are satisfied under `parsed` passthrough flags.
+function featuresEnabled(pkg, target, parsed) {
+  const req = target["required-features"];
+  if (!req || req.length === 0 || parsed.all) return true;
+  const defaults = parsed.noDefault ? new Set() : new Set(pkg.features?.default ?? []);
+  return req.every((f) => defaults.has(f) || parsed.enabled.has(f) || parsed.enabled.has(`${pkg.name}/${f}`));
+}
+
+// Whether `file` belongs to integration test target `t` (`tests/x.rs` or `tests/x/**/*.rs`).
+function targetOwnsFile(t, file) {
+  return file === t.src || file.startsWith(t.src.replace(/\.rs$/, "") + "/");
+}
+
 // The workspace's gpu test binaries: every integration test target named `gpu_*`, keyed by
 // its source file.
 export function gpuTargets(metadata, root = ROOT) {
@@ -251,6 +286,8 @@ export function gpuTargets(metadata, root = ROOT) {
       .map((t) => ({
         name: t.name,
         pkg: p.name,
+        pkgMeta: p,
+        target: t,
         id: `${p.name}::${t.name}`,
         src: relative(root, t.src_path).split(sep).join("/"),
       })),
@@ -398,6 +435,7 @@ export function soleTests(metadata, root = ROOT) {
 
 // The second run's arguments: the sole tests of the changed packages and their dependents
 // that the tier keeps (quick the CPU ones, gpu the gpu ones, gate both), `--run-ignored only`.
+// Emits `--test <stem>` only for the binaries owning the selected sole tests.
 // null when the tier has none in the set or runs ignored tests already (soak, full).
 export function soleCommand({ metadata, files, profile, sole, adapter = "lavapipe", passthrough = [], root = ROOT }) {
   if (!["quick", "gpu", "gate"].includes(profile)) return null;
@@ -409,10 +447,22 @@ export function soleCommand({ metadata, files, profile, sole, adapter = "lavapip
   );
   if (keep.length === 0) return null;
   const pkgs = [...new Set(keep.map((t) => t.pkg))].sort();
+  const targetArgs = [];
+  if (keep.every((t) => typeof t.file === "string")) {
+    const stems = new Set();
+    let needsLibBins = false;
+    for (const t of keep) {
+      const m = /\/tests\/([^/]+?)(?:\.rs|\/)/.exec(t.file);
+      if (m) stems.add(m[1]);
+      else needsLibBins = true;
+    }
+    if (needsLibBins) targetArgs.push("--lib", "--bins");
+    for (const stem of uniqueSorted([...stems])) targetArgs.push("--test", stem);
+  }
   const all = keep.map((t) => `(package(=${t.pkg}) & test(/(^|::)${t.name}$/))`).join(" | ");
   const expr = adapter === "rtx" ? `(${all}) & not ${GOLDENS}` : all;
   return {
-    args: ["nextest", "run", ...pkgs.flatMap((p) => ["-p", p]), "--profile", profile, "--run-ignored", "only", "-E", expr, ...failFast(passthrough), ...passthrough],
+    args: ["nextest", "run", ...pkgs.flatMap((p) => ["-p", p]), "--profile", profile, ...targetArgs, "--run-ignored", "only", "-E", expr, ...failFast(passthrough), ...passthrough],
     tests: keep,
   };
 }
@@ -486,20 +536,32 @@ export function ciClippyFeatures(root = ROOT) {
 // The cargo arguments for a change. Returns { args, notes } or { args: null, notes } when
 // nothing changed that a crate covers. `files` is a Set of repo-relative paths.
 // `picked` (gpu targets, with `binaries` only) are the binaries the change picks on top of the
-// named ones ([`binariesNaming`], [`binariesMapped`]).
+// named ones ([`binariesMapped`], and [`binariesNaming`] when `--auto-pick` is passed).
 export function buildCommand({ metadata, files, profile = "quick", binaries, picked = [], clippy = false, adapter = "lavapipe", passthrough = [], root = ROOT, clippyFeatures = ciClippyFeatures(root) }) {
   const notes = [];
   const { everything, selected, read } = selectPackages(metadata, files, root);
   for (const r of read) notes.push(`${r.file} is read by ${r.pkg}`);
+  const enabledFeats = parseEnabledFeatures(passthrough);
 
   let binaryExpr;
   let binaryPackages;
+  let binaryTargetNames;
   if (binaries) {
     const targets = gpuTargets(metadata, root);
     const terms = new Set(binaries.map((b) => `binary(=${b})`));
     const owners = new Set(targets.filter((t) => binaries.includes(t.name)).map((t) => t.pkg));
-    const touched = targets.filter((t) => files.has(t.src) && !binaries.includes(t.name));
-    const pickedOnly = picked.filter((p) => !binaries.includes(p.name) && !touched.some((t) => t.id === p.id));
+    const touched = targets.filter(
+      (t) =>
+        [...files].some((f) => targetOwnsFile(t, f)) &&
+        !binaries.includes(t.name) &&
+        featuresEnabled(t.pkgMeta, t.target, enabledFeats),
+    );
+    const pickedOnly = picked.filter(
+      (p) =>
+        !binaries.includes(p.name) &&
+        !touched.some((t) => t.id === p.id) &&
+        (!p.pkgMeta || featuresEnabled(p.pkgMeta, p.target, enabledFeats)),
+    );
     for (const t of [...touched, ...pickedOnly]) {
       const shared = targets.filter((u) => u.name === t.name).length > 1;
       terms.add(shared ? `binary_id(=${t.id})` : `binary(=${t.name})`);
@@ -507,8 +569,9 @@ export function buildCommand({ metadata, files, profile = "quick", binaries, pic
     }
     binaryExpr = [...terms].join(" | ");
     binaryPackages = [...owners].sort();
+    binaryTargetNames = uniqueSorted([...binaries, ...touched.map((t) => t.name), ...pickedOnly.map((t) => t.name)]);
     const joined = touched.length ? `; joined by the change: ${touched.map((t) => t.id).join(", ")}` : "";
-    const byChange = pickedOnly.length ? `; picked by the change's items or the path map: ${pickedOnly.map((t) => t.id).join(", ")}` : "";
+    const byChange = pickedOnly.length ? `; picked by the path map or --auto-pick: ${pickedOnly.map((t) => t.id).join(", ")}` : "";
     notes.push(`binaries ${binaries.join(", ")}${joined}${byChange}`);
   }
 
@@ -518,6 +581,7 @@ export function buildCommand({ metadata, files, profile = "quick", binaries, pic
   }
 
   let packageArgs;
+  let selectedClosure;
   if (binaryPackages) {
     packageArgs = binaryPackages.flatMap((p) => ["-p", p]);
   } else if (everything) {
@@ -525,19 +589,49 @@ export function buildCommand({ metadata, files, profile = "quick", binaries, pic
     notes.push("a change outside the packages selects every package");
   } else {
     const set = withDependents(metadata, [...selected]);
+    selectedClosure = new Set(set);
     packageArgs = set.flatMap((p) => ["-p", p]);
     notes.push(`packages ${[...selected].sort().join(", ")}; with their dependents ${set.join(", ")}`);
   }
 
   if (clippy) {
-    const inSet = (f) => packageArgs[0] === "--workspace" || packageArgs.includes(f.split("/")[0]);
+    const needsWasm =
+      everything ||
+      selected.has("svet-script-wasm") ||
+      selected.has("flythrough-logic") ||
+      [...files].some(
+        (f) =>
+          f === "apps/flythrough/tests/component.rs" ||
+          f.startsWith("apps/flythrough/tests/component/") ||
+          f.startsWith("crates/svet-script-wasm/") ||
+          f.startsWith("apps/flythrough/logic/"),
+      );
+    const inSet = (f) => {
+      if (f === "flythrough/wasm" && !needsWasm) return false;
+      return packageArgs[0] === "--workspace" || packageArgs.includes(f.split("/")[0]);
+    };
     const features = clippyFeatures.filter(inSet);
     const featureArgs = features.length ? ["--features", features.join(",")] : [];
     if (features.length) notes.push(`CI's clippy features ${features.join(", ")}`);
     return { args: ["clippy", ...packageArgs, "--all-targets", ...featureArgs, ...passthrough, "--", "-D", "warnings"], notes };
   }
 
-  const args = ["nextest", "run", ...packageArgs, "--profile", profile];
+  const targetArgs = [];
+  if (binaryTargetNames) {
+    for (const name of binaryTargetNames) targetArgs.push("--test", name);
+  } else if (profile === "quick") {
+    const pkgs = everything ? metadata.packages : metadata.packages.filter((p) => selectedClosure.has(p.name));
+    const cpuTests = uniqueSorted(
+      pkgs.flatMap((p) =>
+        p.targets
+          .filter((t) => t.kind.includes("test") && !t.name.startsWith("gpu_") && featuresEnabled(p, t, enabledFeats))
+          .map((t) => t.name),
+      ),
+    );
+    targetArgs.push("--lib", "--bins", ...cpuTests.flatMap((name) => ["--test", name]));
+  }
+
+  const args = ["nextest", "run", ...packageArgs, "--profile", profile, ...targetArgs];
   // An rtx run leaves the goldens out of whatever the change selects.
   const kept = (expr) => (adapter !== "rtx" ? expr : expr ? `(${expr}) & not ${GOLDENS}` : `not ${GOLDENS}`);
   if (adapter === "rtx") notes.push("on the rtx: the goldens are left out (lavapipe compares them)");
@@ -585,34 +679,36 @@ function textAt(rev, path, root) {
   return git("show", `${rev}:${path}`);
 }
 
-// The gpu targets the change picks: those whose own files name a public item the diff over
-// `range` touched in a package's `src/`, and those the path map gives.
-function pickBinaries(metadata, files, range, root = ROOT) {
+// The gpu targets the change picks: those the path map gives, plus (with `autoPick`) those
+// whose own files name a public item the diff over `range` touched in a package's `src/`.
+export function pickBinaries(metadata, files, range, root = ROOT, { autoPick = false } = {}) {
   const targets = gpuTargets(metadata, root);
-  const untracked = new Set(
-    execFileSync("git", ["ls-files", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" }).split("\n"),
-  );
-  const srcDirs = packageDirs(metadata, root).map((p) => `${p.dir}/src/`);
-  const items = new Set();
-  for (const f of files) {
-    if (!f.endsWith(".rs") || !srcDirs.some((d) => f.startsWith(d))) continue;
-    const path = resolve(root, f);
-    const after = existsSync(path) ? readFileSync(path, "utf8") : "";
-    const found = untracked.has(f)
-      ? publicItems(after)
-      : changedItems(
-          execFileSync("git", ["diff", "-U0", ...range, "--", f], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }),
-          range.length === 2 ? textAt(range[1], f, root) : after,
-        );
-    for (const n of found) items.add(n);
+  const out = new Map();
+  if (autoPick) {
+    const untracked = new Set(
+      execFileSync("git", ["ls-files", "--others", "--exclude-standard"], { cwd: root, encoding: "utf8" }).split("\n"),
+    );
+    const srcDirs = packageDirs(metadata, root).map((p) => `${p.dir}/src/`);
+    const items = new Set();
+    for (const f of files) {
+      if (!f.endsWith(".rs") || !srcDirs.some((d) => f.startsWith(d))) continue;
+      const path = resolve(root, f);
+      const after = existsSync(path) ? readFileSync(path, "utf8") : "";
+      const found = untracked.has(f)
+        ? publicItems(after)
+        : changedItems(
+            execFileSync("git", ["diff", "-U0", ...range, "--", f], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }),
+            range.length === 2 ? textAt(range[1], f, root) : after,
+          );
+      for (const n of found) items.add(n);
+    }
+    for (const t of binariesNaming(targets, items, readOwnFiles(root))) out.set(t.id, t);
   }
-  const byName = binariesNaming(targets, items, readOwnFiles(root));
   const mapPath = resolve(root, "scripts/test-changed-gpu.json");
   const map = existsSync(mapPath) ? JSON.parse(readFileSync(mapPath, "utf8")) : {};
   const mapped = binariesMapped(map, files);
   const unknown = mapped.filter((n) => !targets.some((t) => t.name === n));
   if (unknown.length) console.error(`test-changed: the path map names no gpu test binary: ${unknown.join(", ")}`);
-  const out = new Map(byName.map((t) => [t.id, t]));
   for (const t of targets.filter((t) => mapped.includes(t.name))) out.set(t.id, t);
   return [...out.values()];
 }
@@ -625,6 +721,7 @@ function main(argv) {
   let soleOnly = false;
   let listSole = false;
   let allowSkip = false;
+  let autoPick = false;
   let asked;
   let binaries;
   const passthrough = [];
@@ -653,6 +750,7 @@ function main(argv) {
     else if (a === "--sole") soleOnly = true;
     else if (a === "--list-sole") listSole = true;
     else if (a === "--allow-skip") allowSkip = true;
+    else if (a === "--auto-pick") autoPick = true;
     else if (a === "--dry-run") dryRun = true;
     else {
       console.error(`test-changed: unknown argument ${a}`);
@@ -684,6 +782,10 @@ function main(argv) {
       console.error("test-changed: --binaries needs a comma-separated list of gpu_* binary names");
       process.exit(2);
     }
+  }
+  if (autoPick && binaries === undefined) {
+    console.error("test-changed: --auto-pick widens --binaries only (gpu tier)");
+    process.exit(2);
   }
 
   const git = (...gitArgs) =>
@@ -728,7 +830,7 @@ function main(argv) {
   if (files.size === 0) ({ files, described, range } = lastCommit());
   console.error(`test-changed: ${files.size} changed file(s), ${described}`);
 
-  const picked = binaries ? pickBinaries(metadata, files, range) : [];
+  const picked = binaries ? pickBinaries(metadata, files, range, ROOT, { autoPick }) : [];
 
   const runs = [];
   if (!soleOnly) {
@@ -737,7 +839,8 @@ function main(argv) {
     if (!args) process.exit(0);
     runs.push(args);
   }
-  const second = clippy ? null : soleCommand({ metadata, files, profile, sole, adapter, passthrough });
+  const runSole = !clippy && (soleOnly || profile === "gate");
+  const second = runSole ? soleCommand({ metadata, files, profile, sole, adapter, passthrough }) : null;
   if (second) {
     console.error(`test-changed: the sole tests in reach: ${second.tests.map((t) => `${t.pkg}::${t.name}`).join(", ")}`);
     runs.push(second.args);

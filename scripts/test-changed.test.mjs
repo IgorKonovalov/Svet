@@ -5,16 +5,20 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
+
+const execFileAsync = promisify(execFile);
 import {
-  binariesMapped, binariesNaming, buildCommand, changedItems, ciClippyFeatures, crossReads, enclosingItems, gpuTargets, guestsMissing, lastCommit, publicItems, readMetadata,
+  binariesMapped, binariesNaming, buildCommand, changedItems, ciClippyFeatures, crossReads, enclosingItems, gpuTargets, guestsMissing, lastCommit, pickBinaries, publicItems, readMetadata,
   GOLDENS, pickAdapter, readOwnFiles, REQUIRE_SOFTWARE, runEnv, selectPackages, soleCommand, soleTests, TEST_ADAPTER, withDependents,
 } from "./test-changed.mjs";
 
 const metadata = readMetadata();
 
 const pFlags = (args) => args.flatMap((a, i) => (args[i - 1] === "-p" ? [a] : []));
+const testFlags = (args) => args.flatMap((a, i) => (args[i - 1] === "--test" ? [a] : []));
 
 test("a_sim_change_builds_sim_and_its_dependents_only", () => {
   const files = new Set(["crates/svet-sim/src/body.rs"]);
@@ -29,7 +33,7 @@ test("a_sim_change_builds_sim_and_its_dependents_only", () => {
   const lint = buildCommand({ metadata, files, clippy: true }).args;
   assert.deepEqual(lint, [
     "clippy", "-p", "castle", "-p", "flythrough", "-p", "svet-app", "-p", "svet-dst", "-p", "svet-editor", "-p", "svet-render", "-p", "svet-runtime", "-p", "svet-sim", "-p", "svet-tester",
-    "--all-targets", "--features", "flythrough/wasm,flythrough/profiler,flythrough/far-read", "--", "-D", "warnings",
+    "--all-targets", "--features", "flythrough/profiler,flythrough/far-read", "--", "-D", "warnings",
   ]);
 });
 
@@ -88,12 +92,130 @@ test("a_read_marks_a_docs_file_and_reaches_only_its_reader", () => {
   assert.equal(selectPackages(metadata, new Set(["docs/quotedness.txt"]), undefined, reads).selected.size, 0);
 });
 
-test("named_gpu_binaries_build_their_owning_packages_only", () => {
+test("quick_emits_lib_bins_and_cpu_test_targets_only", () => {
+  const files = new Set(["crates/svet-sim/src/body.rs"]);
+  const args = buildCommand({ metadata, files, profile: "quick" }).args;
+  assert.ok(args.includes("--lib") && args.includes("--bins"));
+  assert.ok(!args.includes("--examples") && !args.includes("--all-targets"));
+  const tests = testFlags(args);
+  assert.ok(tests.includes("controller") && tests.includes("surface") && tests.includes("determinism"));
+  // Zero gpu_* binaries and no required-features targets without their feature enabled.
+  assert.deepEqual(tests.filter((t) => t.startsWith("gpu_")), []);
+  assert.ok(!tests.includes("component") && !tests.includes("profiler"));
+
+  // Enabling features in passthrough includes matching required-features CPU targets.
+  const withWasm = buildCommand({ metadata, files, profile: "quick", passthrough: ["--features", "flythrough/wasm"] }).args;
+  assert.ok(testFlags(withWasm).includes("component"));
+  assert.ok(!testFlags(withWasm).includes("profiler"));
+  const withAll = buildCommand({ metadata, files, profile: "quick", passthrough: ["--all-features"] }).args;
+  assert.ok(testFlags(withAll).includes("component") && testFlags(withAll).includes("profiler"));
+});
+
+test("clippy_omits_flythrough_wasm_unless_wasm_logic_component_or_root_changed", () => {
+  const feats = (files) => {
+    const args = buildCommand({ metadata, files: new Set(files), clippy: true }).args;
+    const i = args.indexOf("--features");
+    return i === -1 ? [] : args[i + 1].split(",");
+  };
+  assert.deepEqual(feats(["apps/flythrough/src/main.rs"]), ["flythrough/profiler", "flythrough/far-read"]);
+  assert.deepEqual(feats(["crates/svet-render/src/lib.rs"]), ["flythrough/profiler", "flythrough/far-read"]);
+  assert.ok(feats(["crates/svet-script-wasm/src/lib.rs"]).includes("flythrough/wasm"));
+  assert.ok(feats(["apps/flythrough/logic/src/lib.rs"]).includes("flythrough/wasm"));
+  assert.ok(feats(["apps/flythrough/tests/component.rs"]).includes("flythrough/wasm"));
+  assert.ok(feats(["Cargo.toml"]).includes("flythrough/wasm"));
+});
+
+test("named_gpu_binaries_build_their_owning_packages_and_gpu_targets_only", () => {
   const files = new Set(["crates/svet-render/src/lib.rs"]);
   const args = buildCommand({ metadata, files, profile: "gpu", binaries: ["gpu_exposure"] }).args;
-  // `gpu_exposure` is a binary name two packages share; both are built.
+  // `gpu_exposure` is a binary name two packages share; both are built, and no lib/bin/CPU tests.
   assert.deepEqual(pFlags(args), ["flythrough", "svet-render"]);
+  assert.ok(!args.includes("--lib") && !args.includes("--bins"));
+  assert.deepEqual(testFlags(args), ["gpu_exposure"]);
   assert.deepEqual(args.slice(args.indexOf("-E"), args.indexOf("-E") + 2), ["-E", "binary(=gpu_exposure)"]);
+
+  // A touched subdirectory file of a multi-file gpu_* binary joins that binary's --test flag.
+  const sub = buildCommand({
+    metadata,
+    files: new Set(["apps/flythrough/tests/gpu_far_field/clip.rs"]),
+    profile: "gpu",
+    binaries: ["gpu_one_frame"],
+  }).args;
+  assert.deepEqual(testFlags(sub), ["gpu_far_field", "gpu_one_frame"]);
+});
+
+test("sole_command_emits_test_flags_only_for_owning_binaries", () => {
+  const realSole = [
+    { pkg: "flythrough", name: "a_gpu_one", file: "apps/flythrough/tests/gpu_loading.rs", gpu: true },
+    { pkg: "flythrough", name: "a_nested_one", file: "apps/flythrough/tests/gpu_outdoor/sun.rs", gpu: true },
+    { pkg: "svet-render", name: "a_render_one", file: "crates/svet-render/tests/gpu_color.rs", gpu: true },
+  ];
+  const cmd = soleCommand({ metadata, files: new Set(["crates/svet-render/src/lib.rs"]), profile: "gate", sole: realSole });
+  assert.ok(!cmd.args.includes("--lib") && !cmd.args.includes("--bins"));
+  assert.deepEqual(testFlags(cmd.args), ["gpu_color", "gpu_loading", "gpu_outdoor"]);
+});
+
+test("pick_binaries_is_strict_by_default_and_uses_path_map_only_without_auto_pick", () => {
+  // Without autoPick, path-map entries still match and src diffs do not invoke binariesNaming.
+  const shaderPick = pickBinaries(metadata, new Set(["crates/svet-render/src/shaders/hud.wgsl"]), ["HEAD"]);
+  assert.deepEqual(shaderPick.map((t) => t.name).sort(), ["gpu_hud", "gpu_hud_golden", "gpu_shader_portability"]);
+  // A non-shader src file picks nothing when autoPick is false (even with a broad range).
+  const strict = pickBinaries(metadata, new Set(["crates/svet-render/src/frame/pipelines.rs"]), ["HEAD"]);
+  assert.deepEqual(strict, []);
+});
+
+test("main_runs_sole_only_on_sole_or_gate_and_validates_auto_pick", async () => {
+  const script = fileURLToPath(new URL("./test-changed.mjs", import.meta.url));
+  const env = { ...process.env };
+  delete env[REQUIRE_SOFTWARE];
+  const runAsync = async (...extra) => {
+    try {
+      const { stdout, stderr } = await execFileAsync(process.execPath, [script, "--dry-run", ...extra], { encoding: "utf8", env });
+      return { status: 0, stdout, stderr };
+    } catch (e) {
+      return { status: e.code ?? 1, stdout: e.stdout ?? "", stderr: e.stderr ?? "" };
+    }
+  };
+  const cargoLines = (res) =>
+    res.stderr.split("\n").filter((l) => l.startsWith("test-changed: ") && l.includes("cargo nextest run"));
+
+  const [quick, gpu, soleOnly, gate, badGpu, badQuick] = await Promise.all([
+    runAsync("--profile", "quick", "--since", "main"),
+    runAsync("--profile", "gpu", "--binaries", "gpu_one_frame", "--since", "main"),
+    runAsync("--profile", "gate", "--sole", "--since", "main"),
+    runAsync("--profile", "gate", "--since", "main"),
+    runAsync("--profile", "gpu", "--auto-pick"),
+    runAsync("--profile", "quick", "--auto-pick"),
+  ]);
+
+  // Per-phase quick run: single nextest command (no sole pass), with --lib --bins and CPU --test only.
+  assert.equal(quick.status, 0, quick.stderr);
+  const quickCmds = cargoLines(quick);
+  assert.equal(quickCmds.length, 1, quick.stderr);
+  assert.ok(quickCmds[0].includes("--lib --bins") && !quickCmds[0].includes("--run-ignored"), quickCmds[0]);
+
+  // Per-phase gpu --binaries run: exactly one nextest command (no sole pass), with --test only.
+  assert.equal(gpu.status, 0, gpu.stderr);
+  const gpuCmds = cargoLines(gpu);
+  assert.equal(gpuCmds.length, 1, gpu.stderr);
+  assert.ok(gpuCmds[0].includes("--test gpu_one_frame") && !gpuCmds[0].includes("--run-ignored"), gpuCmds[0]);
+
+  // --profile gate --sole --since main runs only the sole pass with --test flags.
+  assert.equal(soleOnly.status, 0, soleOnly.stderr);
+  const soleCmds = cargoLines(soleOnly);
+  if (soleCmds.length > 0) {
+    assert.equal(soleCmds.length, 1);
+    assert.ok(soleCmds[0].includes("--run-ignored only") && soleCmds[0].includes("--test "), soleCmds[0]);
+    // --profile gate runs both the gate pass and the sole pass.
+    assert.equal(gate.status, 0, gate.stderr);
+    const gateCmds = cargoLines(gate);
+    assert.equal(gateCmds.length, 2, gate.stderr);
+    assert.ok(!gateCmds[0].includes("--run-ignored") && gateCmds[1].includes("--run-ignored only"));
+  }
+
+  // --auto-pick is rejected without --binaries.
+  assert.equal(badGpu.status, 2);
+  assert.equal(badQuick.status, 2);
 });
 
 const sole = [
