@@ -654,6 +654,50 @@ export function buildCommand({ metadata, files, profile = "quick", binaries, pic
   return { args, notes };
 }
 
+// The ordered cargo runs for a change: the primary tier/clippy pass (unless `soleOnly`) and,
+// for non-clippy `--sole` or `gate` runs, the sole-test pass. Returns `{ runs, notes }`.
+export function planRuns({
+  metadata,
+  files,
+  profile = "quick",
+  binaries,
+  picked = [],
+  clippy = false,
+  soleOnly = false,
+  sole = [],
+  adapter = "lavapipe",
+  passthrough = [],
+  root = ROOT,
+}) {
+  const runs = [];
+  const notes = [];
+  if (!soleOnly) {
+    const { args, notes: buildNotes } = buildCommand({
+      metadata,
+      files,
+      profile,
+      binaries,
+      picked,
+      clippy,
+      adapter,
+      passthrough,
+      root,
+    });
+    notes.push(...buildNotes);
+    if (!args) return { runs, notes };
+    runs.push(args);
+  }
+  const runSole = !clippy && (soleOnly || profile === "gate");
+  const second = runSole ? soleCommand({ metadata, files, profile, sole, adapter, passthrough, root }) : null;
+  if (second) {
+    notes.push(`the sole tests in reach: ${second.tests.map((t) => `${t.pkg}::${t.name}`).join(", ")}`);
+    runs.push(second.args);
+  } else if (soleOnly) {
+    notes.push(`no sole test of the ${profile} tier in reach`);
+  }
+  return { runs, notes };
+}
+
 // The last commit's files, for a clean working tree. A shallow clone (CI's checkout) or a root
 // commit has no HEAD~1, so it takes no files instead of failing.
 export function lastCommit(root = ROOT) {
@@ -832,21 +876,21 @@ function main(argv) {
 
   const picked = binaries ? pickBinaries(metadata, files, range, ROOT, { autoPick }) : [];
 
-  const runs = [];
-  if (!soleOnly) {
-    const { args, notes } = buildCommand({ metadata, files, profile, binaries, picked, clippy, adapter, passthrough });
-    for (const n of notes) console.error(`test-changed: ${n}`);
-    if (!args) process.exit(0);
-    runs.push(args);
-  }
-  const runSole = !clippy && (soleOnly || profile === "gate");
-  const second = runSole ? soleCommand({ metadata, files, profile, sole, adapter, passthrough }) : null;
-  if (second) {
-    console.error(`test-changed: the sole tests in reach: ${second.tests.map((t) => `${t.pkg}::${t.name}`).join(", ")}`);
-    runs.push(second.args);
-  } else if (soleOnly) {
-    console.error(`test-changed: no sole test of the ${profile} tier in reach`);
-  }
+  const { runs, notes } = planRuns({
+    metadata,
+    files,
+    profile,
+    binaries,
+    picked,
+    clippy,
+    soleOnly,
+    sole,
+    adapter,
+    passthrough,
+    root: ROOT,
+  });
+  for (const n of notes) console.error(`test-changed: ${n}`);
+  if (runs.length === 0) process.exit(0);
   const { env, required } = runEnv({ profile, clippy, allowSkip, adapter });
   if (required) {
     console.error(`test-changed: ${REQUIRE_SOFTWARE}=1: a GPU test without a software adapter fails (--allow-skip lets it skip)`);

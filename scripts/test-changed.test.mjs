@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 
 const execFileAsync = promisify(execFile);
 import {
-  binariesMapped, binariesNaming, buildCommand, changedItems, ciClippyFeatures, crossReads, enclosingItems, gpuTargets, guestsMissing, lastCommit, pickBinaries, publicItems, readMetadata,
+  binariesMapped, binariesNaming, buildCommand, changedItems, ciClippyFeatures, crossReads, enclosingItems, gpuTargets, guestsMissing, lastCommit, pickBinaries, planRuns, publicItems, readMetadata,
   GOLDENS, pickAdapter, readOwnFiles, REQUIRE_SOFTWARE, runEnv, selectPackages, soleCommand, soleTests, TEST_ADAPTER, withDependents,
 } from "./test-changed.mjs";
 
@@ -165,6 +165,43 @@ test("pick_binaries_is_strict_by_default_and_uses_path_map_only_without_auto_pic
 });
 
 test("main_runs_sole_only_on_sole_or_gate_and_validates_auto_pick", async () => {
+  const files = new Set(["crates/svet-render/src/lib.rs"]);
+  const renderSole = [
+    { pkg: "flythrough", name: "a_gpu_one", file: "apps/flythrough/tests/gpu_loading.rs", gpu: true },
+    { pkg: "svet-render", name: "a_cpu_one", file: "crates/svet-render/tests/cpu_check.rs", gpu: false },
+  ];
+
+  // Per-phase quick run: single nextest command (no sole pass), with --lib --bins and CPU --test only.
+  const quickPlan = planRuns({ metadata, files, profile: "quick", sole: renderSole });
+  assert.equal(quickPlan.runs.length, 1);
+  assert.ok(quickPlan.runs[0].includes("--lib") && quickPlan.runs[0].includes("--bins"));
+  assert.ok(!quickPlan.runs[0].includes("--run-ignored"));
+
+  // Per-phase gpu --binaries run: single nextest command (no sole pass), with --test only.
+  const gpuPlan = planRuns({ metadata, files, profile: "gpu", binaries: ["gpu_one_frame"], sole: renderSole });
+  assert.equal(gpuPlan.runs.length, 1);
+  assert.deepEqual(testFlags(gpuPlan.runs[0]), ["gpu_one_frame"]);
+  assert.ok(!gpuPlan.runs[0].includes("--lib") && !gpuPlan.runs[0].includes("--bins") && !gpuPlan.runs[0].includes("--run-ignored"));
+
+  // --profile gate --sole runs only the sole pass with --run-ignored only and owning --test flags.
+  const solePlan = planRuns({ metadata, files, profile: "gate", soleOnly: true, sole: renderSole });
+  assert.equal(solePlan.runs.length, 1);
+  assert.deepEqual(solePlan.runs[0].slice(solePlan.runs[0].indexOf("--run-ignored"), solePlan.runs[0].indexOf("--run-ignored") + 2), ["--run-ignored", "only"]);
+  assert.deepEqual(testFlags(solePlan.runs[0]), ["cpu_check", "gpu_loading"]);
+
+  // --profile gate runs both the gate pass and the sole pass.
+  const gatePlan = planRuns({ metadata, files, profile: "gate", sole: renderSole });
+  assert.equal(gatePlan.runs.length, 2);
+  assert.ok(!gatePlan.runs[0].includes("--run-ignored"));
+  assert.deepEqual(gatePlan.runs[1].slice(gatePlan.runs[1].indexOf("--run-ignored"), gatePlan.runs[1].indexOf("--run-ignored") + 2), ["--run-ignored", "only"]);
+  assert.deepEqual(testFlags(gatePlan.runs[1]), ["cpu_check", "gpu_loading"]);
+
+  // Clippy never runs sole tests; docs-only changes plan zero runs.
+  assert.equal(planRuns({ metadata, files, profile: "gate", clippy: true, sole: renderSole }).runs.length, 1);
+  assert.deepEqual(planRuns({ metadata, files: new Set(["docs/nfr.md"]), profile: "gate", sole: renderSole }).runs, []);
+  assert.deepEqual(planRuns({ metadata, files: new Set(["docs/nfr.md"]), profile: "gate", soleOnly: true, sole: renderSole }).runs, []);
+
+  // Subprocess --dry-run checks: explicit --binaries (no --since main) and --auto-pick validation.
   const script = fileURLToPath(new URL("./test-changed.mjs", import.meta.url));
   const env = { ...process.env };
   delete env[REQUIRE_SOFTWARE];
@@ -179,39 +216,16 @@ test("main_runs_sole_only_on_sole_or_gate_and_validates_auto_pick", async () => 
   const cargoLines = (res) =>
     res.stderr.split("\n").filter((l) => l.startsWith("test-changed: ") && l.includes("cargo nextest run"));
 
-  const [quick, gpu, soleOnly, gate, badGpu, badQuick] = await Promise.all([
-    runAsync("--profile", "quick", "--since", "main"),
-    runAsync("--profile", "gpu", "--binaries", "gpu_one_frame", "--since", "main"),
-    runAsync("--profile", "gate", "--sole", "--since", "main"),
-    runAsync("--profile", "gate", "--since", "main"),
+  const [gpu, badGpu, badQuick] = await Promise.all([
+    runAsync("--profile", "gpu", "--binaries", "gpu_one_frame"),
     runAsync("--profile", "gpu", "--auto-pick"),
     runAsync("--profile", "quick", "--auto-pick"),
   ]);
 
-  // Per-phase quick run: single nextest command (no sole pass), with --lib --bins and CPU --test only.
-  assert.equal(quick.status, 0, quick.stderr);
-  const quickCmds = cargoLines(quick);
-  assert.equal(quickCmds.length, 1, quick.stderr);
-  assert.ok(quickCmds[0].includes("--lib --bins") && !quickCmds[0].includes("--run-ignored"), quickCmds[0]);
-
-  // Per-phase gpu --binaries run: exactly one nextest command (no sole pass), with --test only.
   assert.equal(gpu.status, 0, gpu.stderr);
   const gpuCmds = cargoLines(gpu);
   assert.equal(gpuCmds.length, 1, gpu.stderr);
   assert.ok(gpuCmds[0].includes("--test gpu_one_frame") && !gpuCmds[0].includes("--run-ignored"), gpuCmds[0]);
-
-  // --profile gate --sole --since main runs only the sole pass with --test flags.
-  assert.equal(soleOnly.status, 0, soleOnly.stderr);
-  const soleCmds = cargoLines(soleOnly);
-  if (soleCmds.length > 0) {
-    assert.equal(soleCmds.length, 1);
-    assert.ok(soleCmds[0].includes("--run-ignored only") && soleCmds[0].includes("--test "), soleCmds[0]);
-    // --profile gate runs both the gate pass and the sole pass.
-    assert.equal(gate.status, 0, gate.stderr);
-    const gateCmds = cargoLines(gate);
-    assert.equal(gateCmds.length, 2, gate.stderr);
-    assert.ok(!gateCmds[0].includes("--run-ignored") && gateCmds[1].includes("--run-ignored only"));
-  }
 
   // --auto-pick is rejected without --binaries.
   assert.equal(badGpu.status, 2);
