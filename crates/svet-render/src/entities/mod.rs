@@ -240,6 +240,11 @@ impl EntityMirror {
         &self.marks
     }
 
+    /// Whether any live entity slot currently carries an outline or non-zero tint.
+    pub(crate) fn any_marks(&self) -> bool {
+        self.instances.any_marks()
+    }
+
     /// Bytes the mirror's buffer occupies: the tree, the instances and the pool. The marks
     /// buffer is `MARK_BUFFER_BYTES` beside it.
     pub fn bytes(&self) -> u64 {

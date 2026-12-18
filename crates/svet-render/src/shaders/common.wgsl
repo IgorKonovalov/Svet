@@ -133,6 +133,10 @@ struct Params {
     // The key light's direction (`sky.key_dir`) and 1 in w while the sky has one, else 0: a far
     // record's lit value is read under it in the hit pass (far_field.wgsl).
     far_key: vec4<f32>,
+    // Light store header (`BakeLink::pool_head`, Plan 0149 Phase 2): xyz = origin, w = cell shift.
+    store_origin: vec4<i32>,
+    // Light store window size in xyz, packed ShardLayout::shard_magic in w (Plan 0149 Phases 2-3).
+    store_size: vec4<i32>,
     // The headlamp as the CPU builds it (`Params::lamp`); the shaders read `lights`.
     _lamp: array<vec4<u32>, 4>,
 };
@@ -259,8 +263,8 @@ struct ExposureState {
 const BIG: f32 = 3.0e38;
 
 // Params.flags bits: the prelude's FLAG_SHADOWS, FLAG_MASKS, FLAG_SKIPS, FLAG_CUTAWAY,
-// FLAG_COLOR_SPECKLE, FLAG_COLOR_DRIFT, FLAG_COLOR_RAMP and FLAG_COLOR_GRAIN (color.wgsl), FLAG_FAR_LEVELS (the far
-// field's `levels` view, composite.wgsl), the normal mode at
+// FLAG_COLOR_SPECKLE, FLAG_COLOR_DRIFT, FLAG_COLOR_RAMP and FLAG_COLOR_GRAIN (color.wgsl),
+// FLAG_FAR_LEVELS and FLAG_ANY_MARKS (composite.wgsl), the normal mode at
 // NORMAL_SHIFT and the view at VIEW_SHIFT.
 const VIEW_BITS: u32 = 7u;
 
@@ -494,7 +498,7 @@ fn exposure_now() -> f32 {
 // The ratio of this frame's exposure to the last frame's: a pass that reads a value an earlier
 // frame stored pre-exposed multiplies it by this (its square for a second moment).
 fn exposure_ratio() -> f32 {
-    return exposure_now() / exposure_state.previous;
+    return exposure_now() / max(exposure_state.previous, 1e-6);
 }
 
 // Every store into an rgba16float HDR target is at most this (ADR-0033), and a second moment is

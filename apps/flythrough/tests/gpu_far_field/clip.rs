@@ -761,3 +761,92 @@ fn the_raster_draws_the_directions_toward_the_eye() {
         }
     }
 }
+
+/// Color, hit (`hit_positions` + `hit_records`) and far-raster (`plane` + `record`) hashes of
+/// one frame from `camera`.
+fn split_hashes(rig: &FarRig, camera: &Camera) -> (u64, u64, u64) {
+    rig.frame.render(&rig.gpu, camera, &LightSettings::at_eye());
+    let (d, q) = (&rig.device, &rig.queue);
+    let color = fnv(&svet_render::debug::read_rgba8(d, q, rig.frame.target()));
+    let hit = frame_hash(&(
+        svet_render::debug::read_rgba32f(d, q, svet_render::debug::hit_positions(&rig.frame)),
+        svet_render::debug::read_rgba16u(d, q, svet_render::debug::hit_records(&rig.frame)),
+    ));
+    let mut raster = Vec::new();
+    for t in [
+        svet_render::debug::far_raster_plane(&rig.frame),
+        svet_render::debug::far_raster_record(&rig.frame),
+    ] {
+        raster.extend(svet_render::debug::read_texels4(d, q, t.expect("drawn")));
+    }
+    (color, hit, fnv(&raster))
+}
+
+/// Lavapipe baseline hashes of `three_world` (`THREE`) and `slope_world` (`SWITCH_1`), pinned to
+/// verify sign-major run order and the Early-Z interior/boundary split are bit-identical
+/// (Plan 0149 Phase 1).
+const THREE_SPLIT_HASHES: (u64, u64, u64) = (
+    0xfad7_c3ab_98aa_7721,
+    0xf2c1_eea6_a052_c713,
+    0x7c3a_8bd3_4146_592d,
+);
+const SLOPE_SPLIT_HASHES: (u64, u64, u64) = (
+    0x0b03_4ed8_f26c_6203,
+    0xbd90_3789_1fe2_c528,
+    0xaebb_188a_d437_8499,
+);
+
+/// Plan 0149 Phase 1: on both `three_world` (levels 1..=3 with overlap rings) and `slope_world`
+/// (level 1 with front-to-back box-over-slope occlusion), the Early-Z interior/boundary split
+/// and sign-major run order produce bit-identical color, hit and far-raster targets, and
+/// `FarField::encode` allocates zero `BindGroup`s or `TextureView`s on steady frames.
+#[test]
+fn the_interior_split_is_bit_identical_and_caches_binds() {
+    let cam = camera_looking_x(EYE);
+    let three = three_world();
+    let Some(rig) = three_rig(&three, THREE) else {
+        return;
+    };
+    let h1 = split_hashes(&rig, &cam);
+    println!(
+        "three_world: color={:#018x} hit={:#018x} raster={:#018x}",
+        h1.0, h1.1, h1.2
+    );
+    if !svet_render::test_support::hardware_named() {
+        assert_eq!(h1, THREE_SPLIT_HASHES, "three_world shifted after split");
+    }
+    // Second frame warms the second history parity; frames 3 and 4 must allocate zero
+    // bind groups and zero texture views (including far-raster bind group & attachment views).
+    let h2 = split_hashes(&rig, &cam);
+    assert_eq!(h2.1, h1.1, "three_world: hit buffer deterministic");
+    assert_eq!(h2.2, h1.2, "three_world: raster buffer deterministic");
+    let warm = (
+        svet_render::debug::bind_groups_built(&rig.frame),
+        svet_render::debug::views_built(&rig.frame),
+    );
+    for _ in 0..2 {
+        let h = split_hashes(&rig, &cam);
+        assert_eq!(h.2, h1.2, "three_world: steady-frame raster deterministic");
+    }
+    let after = (
+        svet_render::debug::bind_groups_built(&rig.frame),
+        svet_render::debug::views_built(&rig.frame),
+    );
+    assert_eq!(
+        after, warm,
+        "three_world: steady frames allocated (bind_groups, views): {warm:?} -> {after:?}"
+    );
+
+    let slope = slope_world();
+    let Some(rig_s) = far_rig(&slope, true, 1) else {
+        return;
+    };
+    let hs = split_hashes(&rig_s, &cam);
+    println!(
+        "slope_world: color={:#018x} hit={:#018x} raster={:#018x}",
+        hs.0, hs.1, hs.2
+    );
+    if !svet_render::test_support::hardware_named() {
+        assert_eq!(hs, SLOPE_SPLIT_HASHES, "slope_world shifted after split");
+    }
+}

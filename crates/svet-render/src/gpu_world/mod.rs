@@ -431,8 +431,14 @@ impl GpuWorldConfig {
     }
 }
 
+/// Monotonic mirror identifier so [`crate::Frame`] resets temporal history automatically when
+/// switched to a different [`GpuWorld`] (Plan 0149 Phase 5).
+static NEXT_WORLD_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 /// The mirror: a composition of its parts, each owning its own state.
 pub struct GpuWorld {
+    /// Unique identifier for this mirror instance.
+    id: u64,
     pub(crate) device: wgpu::Device,
     cfg: GpuWorldConfig,
     /// The queue the mirror was built with (ADR-0105): the material rewrite and the column
@@ -526,6 +532,7 @@ impl GpuWorld {
             },
         );
         Self {
+            id: NEXT_WORLD_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             device: device.clone(),
             lights: LightMirror::new(device, cfg.light_samples),
             cfg,
@@ -554,6 +561,11 @@ impl GpuWorld {
                 },
             )),
         }
+    }
+
+    /// Unique monotonic identifier for this mirror instance.
+    pub(crate) fn id(&self) -> u64 {
+        self.id
     }
 
     /// Rewrites the material rows from `table`, a table of the same rows as the world's at the

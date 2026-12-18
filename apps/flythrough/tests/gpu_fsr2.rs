@@ -149,8 +149,8 @@ fn off_after_fsr2_renders_the_goldens_byte_for_byte() {
 }
 
 /// FSR 2's dispatch list (`Fsr2::dispatched`): with sharpening on, RCAS writes the frame's image
-/// and the tone pass is not dispatched, eight passes ending in `fsr2 rcas`; with sharpening off,
-/// eight ending in `fsr2 tone`; bypassed, the tone pass alone. The frame's target bytes are the
+/// and the tone pass is not dispatched, seven passes ending in `fsr2 rcas`; with sharpening off,
+/// seven ending in `fsr2 tone`; bypassed, the tone pass alone. The frame's target bytes are the
 /// same with sharpening on and off: the accumulate pass's two display-size colour targets are
 /// its history's pair, read and written by the accumulate pass alone.
 #[test]
@@ -160,7 +160,8 @@ fn fsr2_dispatches_rcas_or_the_tone_pass_not_both() {
         return;
     };
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
-    let first: Vec<&str> = svet_render::internals::FSR2_PASSES[..7].to_vec();
+    let head_len = svet_render::internals::FSR2_PASSES.len() - 2;
+    let first: Vec<&str> = svet_render::internals::FSR2_PASSES[..head_len].to_vec();
     let mut bytes = Vec::new();
     for (sharpness, last) in [(0.5, "fsr2 rcas"), (0.0, "fsr2 tone")] {
         frame.set_upscaler_kind(UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
@@ -195,9 +196,10 @@ fn mirrored(world: &svet_world::World) -> Option<(wgpu::Device, wgpu::Queue, Gpu
     Some((device, queue, gpu))
 }
 
-/// The composite's linear target put through the tone pass (the upscaler bypassed) at scale 1,
-/// jitter off, against the composite's direct rgba8 image: every byte the same, and something
-/// lit. A machine with no software adapter skips.
+/// The composite's linear target (`r.color`, rgba16float, Plan 0149 Phase 3) put through the
+/// tone pass (the upscaler bypassed) at scale 1, jitter off, against the composite's direct rgba8
+/// image: every channel matches within 1/255 (the binary16 quantization step of linear radiance
+/// before tone mapping), and something is lit. A machine with no software adapter skips.
 fn assert_the_tone_pass_is_lossless(
     name: &str,
     world: &svet_world::World,
@@ -218,13 +220,27 @@ fn assert_the_tone_pass_is_lossless(
     }
     let want = svet_render::debug::read_rgba8(&device, &queue, plain.target());
     let got = svet_render::debug::read_rgba8(&device, &queue, toned.target());
-    let differing = want.iter().zip(&got).filter(|(a, b)| a != b).count();
+    let mut differing = 0usize;
+    let mut over_one = 0usize;
+    let mut max_diff = 0u8;
+    for (&a, &b) in want.iter().zip(&got) {
+        let d = a.abs_diff(b);
+        if d > 0 {
+            differing += 1;
+            max_diff = max_diff.max(d);
+            if d > 1 {
+                over_one += 1;
+            }
+        }
+    }
     let lit = want.chunks(4).filter(|p| p[..3] != [0, 0, 0]).count();
-    println!("{name}: {differing} bytes differ, {lit} lit pixels");
+    println!(
+        "{name}: {differing} bytes differ (max_diff={max_diff}, >1={over_one}), {lit} lit pixels"
+    );
     assert!(lit > 0, "{name} renders something");
     assert_eq!(
-        differing, 0,
-        "{name}: the tone pass differs from the composite"
+        over_one, 0,
+        "{name}: the tone pass differs from the composite by more than 1/255 (max_diff={max_diff})"
     );
 }
 
@@ -1208,9 +1224,9 @@ fn wobble(
         }
         if fsr {
             let lighting = f.lighting();
-            let color = read_f32_texels(device, queue, f.fsr2().unwrap().color_in());
-            for (i, c) in color.chunks(4).enumerate() {
-                let [r, g, b] = tone_bytes([c[0], c[1], c[2], c[3]], &lighting).map(f64::from);
+            let color = svet_render::debug::read_float(device, queue, f.fsr2().unwrap().color_in());
+            for (i, c) in color.iter().enumerate() {
+                let [r, g, b] = tone_bytes(*c, &lighting).map(f64::from);
                 let v = 0.2126 * r + 0.7152 * g + 0.0722 * b;
                 ilo[i] = ilo[i].min(v);
                 ihi[i] = ihi[i].max(v);
@@ -1395,13 +1411,13 @@ fn fsr2_wobble_per_pass_readings() {
 /// `frame_bytes` in FSR mode at scale 1.5 and 1080p output is the frame with no upscaler at
 /// the render size (1280 x 720), less its rgba8unorm output at that size, plus the rgba8unorm
 /// output at 1080p and FSR 2's inventory, resource by resource, and no more: at render size (1280 x 720) the
-/// rgba32float colour input, the r32float depth, the rg32float motion, the rgba8unorm masks,
+/// rgba16float colour input, the r32float depth, the rg32float motion, the rgba8unorm masks,
 /// the reconstructed-depth `u32` buffer, the r32float dilated depth, two rg32float dilated
 /// motions, the r32float lock luma, the rgba16float prepared colour and the rgba8unorm dilated
 /// masks; at output size two rgba16float upscaled colours (RCAS writes the older one), two
 /// rg32float lock statuses, two rgba8unorm luma histories and the new-locks `f32` buffer; the
-/// luminance pyramid's r32float mips 4 (40 x 22) and 5 (20 x 11); two rg32float 1 x 1
-/// auto-exposure texels, the rg32float exposure texel and the 1 x 1 r32float history weight.
+/// luminance pyramid's r32float mip 4 (40 x 22), the rg32float exposure texel and the 1 x 1
+/// r32float history weight.
 #[test]
 fn frame_bytes_under_fsr2_add_fsr2s_inventory_and_the_output_target() {
     let Some((device, queue)) = software_device(64 << 20) else {
@@ -1417,9 +1433,9 @@ fn frame_bytes_under_fsr2_add_fsr2s_inventory_and_the_output_target() {
     let px = |[w, h]: [u32; 2]| u64::from(w) * u64::from(h);
     let (r, d) = (px(internal), px(output));
     let targets = 4 * d - 4 * r;
-    let render = (16 + 4 + 8 + 4 + 4 + 4 + 2 * 8 + 4 + 8 + 4) * r;
+    let render = (8 + 4 + 8 + 4 + 4 + 4 + 2 * 8 + 4 + 8 + 4) * r;
     let display = (2 * 8 + 2 * 8 + 2 * 4 + 4) * d;
-    let tiny = 4 * px([40, 22]) + 4 * px([20, 11]) + 2 * 8 + 8 + 4;
+    let tiny = 4 * px([40, 22]) + 8 + 4;
     let inventory = render + display + tiny;
     println!(
         "frame_bytes at 1080p output, scale 1.5: no upscaler at 1280 x 720 {plain} B, FSR 2 {fsr} B; the output target {targets} B more; FSR 2's inventory {inventory} B (render size {render}, output size {display}, the rest {tiny})"

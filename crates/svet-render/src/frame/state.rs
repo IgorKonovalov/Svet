@@ -37,6 +37,9 @@ pub(super) struct History {
     pub(super) bounce_key: Option<Vec<Light>>,
     /// Encoded frames with a probe update left in the open light-change window.
     pub(super) light_window: u32,
+    /// `GpuWorld::id` of the last encode with history; a mismatch drops temporal and upscaler
+    /// history automatically (Plan 0149 Phase 5).
+    pub(super) last_world_id: Option<u64>,
 }
 
 impl History {
@@ -54,6 +57,22 @@ impl History {
             0
         };
         self.last_still
+    }
+
+    /// Records the encoded `GpuWorld`'s id; returns `true` and clears all temporal/upscaler
+    /// history when the mirror changed from the previous encode (Plan 0149 Phase 5).
+    pub(super) fn note_world(&mut self, world_id: u64) -> bool {
+        let swapped = self.last_world_id.is_some_and(|prev| prev != world_id);
+        if swapped {
+            *self = Self {
+                view_changed: true,
+                last_world_id: Some(world_id),
+                ..Self::default()
+            };
+        } else {
+            self.last_world_id = Some(world_id);
+        }
+        swapped
     }
 }
 

@@ -161,6 +161,7 @@ fn history_sample(uv: vec2<f32>) -> vec4<f32> {
     s.y = max(0.0, min(f32(size.y), s.y));
     let base = vec2<i32>(floor(s));
     let f = fract(s);
+    let wx = lanczos2_weights(f.x);
     var rows: array<vec4<f32>, 4>;
     var mn = vec4<f32>(0.0);
     var mx = vec4<f32>(0.0);
@@ -179,7 +180,7 @@ fn history_sample(uv: vec2<f32>) -> vec4<f32> {
                 }
             }
         }
-        rows[y] = lanczos2_4(c[0], c[1], c[2], c[3], f.x);
+        rows[y] = lanczos2_4_w(c[0], c[1], c[2], c[3], wx);
     }
     let xy = lanczos2_4(rows[0], rows[1], rows[2], rows[3], f.y);
     return clamp(xy, mn, mx);

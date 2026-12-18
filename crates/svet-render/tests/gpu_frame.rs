@@ -843,6 +843,532 @@ fn world_rig_is_deterministic() {
     assert!(hits > 0, "the first frame hits the world");
 }
 
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+fn hash_rgba16f(device: &wgpu::Device, queue: &wgpu::Queue, tex: &wgpu::Texture) -> u64 {
+    let vals = svet_render::debug::read_rgba16f(device, queue, tex);
+    let mut bytes = Vec::with_capacity(vals.len() * 16);
+    for px in vals {
+        for v in px {
+            bytes.extend_from_slice(&v.to_bits().to_le_bytes());
+        }
+    }
+    fnv1a(&bytes)
+}
+
+fn outdoor_temporal_rig(device: &wgpu::Device, queue: &wgpu::Queue) -> (GpuWorld, Frame) {
+    let mut table = MaterialTable::new();
+    let rock = table.push(Material::named("rock"));
+    let source = svet_world::lod::PlaneBoxSource::new(rock)
+        .with_box([80, -32, 0], [112, 32, 48], rock)
+        .with_box([320, -64, 0], [420, 64, 96], rock);
+    let near = ChunkExtent::new([0, -1, -1], [2, 1, 1]);
+    let world = World::generate(near, &source, &table);
+    world.generate_clip(
+        1,
+        ChunkExtent::new([-1, -2, -1], [5, 2, 2]),
+        svet_world::lod::MipRule::Half,
+        &source,
+        4,
+    );
+    let switch = [96.0, f32::MAX, f32::MAX, 1024.0];
+    let cfg = svet_render::GpuWorldConfig {
+        budget_bytes: 128 << 20,
+        clip_window: 6,
+        clip_records: 1024,
+        clip_quads: 1 << 20,
+        ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(near))
+    };
+    let mut gpu = GpuWorld::with_config(device, queue, cfg);
+    gpu.set_focus(VoxelCoord([16, 0, 24]));
+    gpu.set_far(1, switch);
+    while svet_render::test_support::sync_now(&mut gpu, &world)
+        .expect("sync")
+        .pending_chunks
+        > 0
+        || svet_render::debug::far_stats(&gpu).is_some_and(|s| s.pending > 0)
+    {}
+
+    let mut frame = Frame::new(device, queue, 96, 54);
+    frame.set_far_field(true, switch);
+    svet_render::debug::set_far_seam(&mut frame, 32.0, 64.0);
+    let sun = svet_render::sky::Body::sun([0.4, 0.3, 0.86]);
+    let moon = svet_render::sky::Body::moon([-0.4, -0.3, -0.86]);
+    frame.set_sky(Some(svet_render::sky::Sky::new(sun, moon)));
+    let mut lighting = frame.lighting();
+    lighting.sky_bounce = 0.25;
+    lighting.lamp = false;
+    frame.set_lighting(lighting);
+    let bake_settings = svet_render::BakeSettings {
+        candidates: 4,
+        round: 4,
+        se: 1.0,
+        ..svet_render::BakeSettings::default()
+    };
+    frame
+        .light_mut()
+        .bake_until(&mut gpu, &world, near, &bake_settings, &mut |_| {})
+        .expect("bake");
+    frame.light_mut().set_count_store(true);
+    (gpu, frame)
+}
+
+/// Plan 0149 Phase 2: outdoor scene with >= 35% sky pixels, baked near store faces (with
+/// `sky_bounce > 0`) and level-1 far-field faces. Asserts bit-identical `accum_out`,
+/// `direct_out`, `pair_out` and `moments_out` against lavapipe baselines while `COUNT_STORE`
+/// storage/column reads stay at zero on sky and drop sharply on shaded and far-field pixels.
+#[test]
+fn temporal_lossless_cuts_match_baseline_and_drop_store_reads() {
+    let Some((device, queue)) =
+        svet_render::test_support::any_device(128 << 20, wgpu::Features::empty())
+    else {
+        return;
+    };
+    let (gpu, mut frame) = outdoor_temporal_rig(&device, &queue);
+
+    let light = LightSettings::default();
+    // 1) Pure sky view (looking straight up).
+    let sky_cam = Camera {
+        position: Vec3::new(16.5, 0.5, 24.5),
+        yaw: 0.0,
+        pitch: 1.4,
+        vfov: 1.0,
+    };
+    frame.render_once(&gpu, &sky_cam, &light);
+    let sky_reads = svet_render::debug::temporal_store_reads(&frame);
+
+    // 2) Outdoor view with >= 35% sky, near baked store faces, and level-1 far-field faces.
+    frame.reset_history();
+    let cam0 = Camera {
+        position: Vec3::new(16.5, 0.5, 24.5),
+        yaw: 0.0,
+        pitch: 0.12,
+        vfov: 1.0,
+    };
+    let cam1 = Camera {
+        position: Vec3::new(17.1, 0.7, 24.6),
+        yaw: 0.015,
+        pitch: 0.12,
+        vfov: 1.0,
+    };
+    let step = |frame: &mut Frame, cam: &Camera| {
+        frame.render_once(&gpu, cam, &light);
+        let reads = svet_render::debug::temporal_store_reads(frame);
+        let hashes = [
+            hash_rgba16f(&device, &queue, svet_render::debug::accumulated(frame)),
+            hash_rgba16f(
+                &device,
+                &queue,
+                svet_render::debug::direct_accumulated(frame),
+            ),
+            hash_rgba16f(&device, &queue, svet_render::debug::visibility_pair(frame)),
+            hash_rgba16f(&device, &queue, svet_render::debug::moments(frame)),
+        ];
+        (reads, hashes)
+    };
+    let (r0, h0) = step(&mut frame, &cam0);
+    let info =
+        svet_render::debug::read_rgba16u(&device, &queue, svet_render::debug::hit_records(&frame));
+    let total = info.len();
+    let sky_px = info.iter().filter(|r| r[3] & 1 == 0).count();
+    let far_px = info
+        .iter()
+        .filter(|r| r[3] & 1 != 0 && ((r[3] >> 7) & 3) > 0)
+        .count();
+    let near_px = total - sky_px - far_px;
+    let (r1, h1) = step(&mut frame, &cam0);
+    let (r2, h2) = step(&mut frame, &cam1);
+    println!(
+        "outdoor px: total={total} sky={sky_px} ({:.1}%) near={near_px} far={far_px}",
+        100.0 * sky_px as f64 / total as f64
+    );
+    println!("sky_reads={sky_reads} r0={r0} r1={r1} r2={r2}");
+    println!("h0={h0:#018x?}");
+    println!("h1={h1:#018x?}");
+    println!("h2={h2:#018x?}");
+    assert!(sky_px * 100 >= total * 35, "need >= 35% sky pixels");
+    assert!(
+        near_px > 200 && far_px > 200,
+        "need both near and far pixels"
+    );
+    // Sky early-out keeps counted reads on an all-sky frame at 0.
+    assert_eq!(
+        sky_reads, 0,
+        "all-sky frame must issue zero store/column reads"
+    );
+    // Uniform StoreHead, shared 2x2 taps, single-lookup sky_cell_mean, sunken key_store and sky
+    // early-out keep reads under 12 per non-sky pixel (vs ~40 unoptimized).
+    let non_sky = (near_px + far_px) as u32;
+    assert!(
+        r0 < non_sky * 12,
+        "frame 0 reads {r0} for {non_sky} non-sky px"
+    );
+    assert!(
+        r1 < non_sky * 12,
+        "frame 1 reads {r1} for {non_sky} non-sky px"
+    );
+    assert!(
+        r2 < non_sky * 12,
+        "frame 2 reads {r2} for {non_sky} non-sky px"
+    );
+    if !svet_render::test_support::hardware_named() {
+        // Lavapipe baselines (accum, direct, pair, moments; Plan 0149 Phase 2).
+        assert_eq!(
+            h0,
+            [
+                0xda91_3d88_ba24_9779,
+                0x3ba3_03fb_e1fe_c352,
+                0xecaf_014f_68bd_4530,
+                0x84ee_9fbe_e1d0_c4b0,
+            ],
+            "frame 0 outputs shifted"
+        );
+        assert_eq!(
+            h1,
+            [
+                0xda91_3d88_ba24_9779,
+                0x3ba3_03fb_e1fe_c352,
+                0x781c_ed49_918a_1ac1,
+                0x9dd9_66b3_fc8d_9254,
+            ],
+            "frame 1 outputs shifted"
+        );
+        assert_eq!(
+            h2,
+            [
+                0xb0e7_286b_771e_3e1f,
+                0x63e7_27ff_70a8_9803,
+                0xe33d_bd3a_61d2_b9fb,
+                0x0cd7_e60c_fb4f_ba47,
+            ],
+            "frame 2 outputs shifted"
+        );
+    }
+}
+
+/// Plan 0149 Phase 3: with haze/mist enabled under a partial overhang (`0 < open_cam < 1` and
+/// shaded pixels with `open_hit < 1`), `composite.wgsl`'s workgroup-precomputed `open_cam`
+/// matches the per-pixel 16-tap `open_cam` reference bit for bit, and when no entity carries a
+/// mark (`FLAG_ANY_MARKS == 0`) `mark_at` (and its 4-neighbour `hit_info_in` loads) is skipped.
+#[test]
+fn composite_precomputed_open_cam_and_flag_any_marks() {
+    use std::sync::Arc;
+    use svet_entity::{EntityId, EntitySet, Model, Part, Pose, Quat};
+    use svet_render::exposure::Exposure;
+    use svet_render::sky::{Body, Mist, Sky, body_direction};
+    use svet_render::{Mark, ModuleOverrides, SHADER_MODULES};
+
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    // Rock floor at z < 16 with a partial rock overhang at z in 24..28 covering x < 32 so half
+    // of the camera's 16-tap ring at (32, 32, 18) is under the canopy and hits beneath the
+    // overhang have open_hit < 1, exercising open_cam.
+    let mut table = MaterialTable::new();
+    table.push(Material::named("rock"));
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(|p: [i32; 3]| {
+            if p[2] < 16 || (p[0] < 32 && (24..28).contains(&p[2])) {
+                1
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    );
+    let gpu = mirror_of(&device, &queue, &world);
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 18.0),
+        yaw: std::f32::consts::PI,
+        pitch: -0.1,
+        vfov: 60f32.to_radians(),
+    };
+    let sun = body_direction(0.0, 0.0, 45f32.to_radians());
+    let sky = Sky {
+        altitude_zero_z: 16.0,
+        haze: 4.0,
+        mist: Mist {
+            density_per_km: 40.0,
+            falloff_m: 10.0,
+            base_m: 10.0,
+            g: 0.3,
+        },
+        ..Sky::new(Body::sun(sun), Body::moon(sun.map(|c| -c)))
+    };
+
+    let mut frame = Frame::new(&device, &queue, 64, 48);
+    frame.set_lighting(Lighting {
+        lamp: false,
+        exposure: Exposure::Manual(1e-3),
+        ..Lighting::default()
+    });
+    frame.set_sky(Some(sky));
+
+    // Place a small 1-part entity in front of the camera so `hit_info_in` carries entity hits.
+    let part = Part {
+        volume: Arc::new(Prefab::new([4, 4, 4], vec![1; 64], None)),
+        parent: None,
+        pivot: [512, 512, 512],
+        detail: 1,
+        coarse: 1,
+    };
+    let model = Arc::new(Model::new(vec![part]).expect("one part"));
+    let handle = frame
+        .entity_mirror_mut()
+        .upload_model(&model, world.materials())
+        .expect("upload model");
+    let mut set = EntitySet::new();
+    let mut pose = Pose::rest(&model);
+    pose.root = Fixed3([24 * FIXED_ONE, 32 * FIXED_ONE, 18 * FIXED_ONE]);
+    pose.root_q = Quat::IDENTITY;
+    let eid = set.insert(model, pose).expect("pose fits");
+    frame.set_entities(&set, &[(eid, handle)]);
+
+    let light = LightSettings::default();
+    let render_bytes = |f: &mut Frame| {
+        f.reset_history();
+        f.render(&gpu, &cam, &light);
+        svet_render::debug::read_rgba8(&device, &queue, f.target())
+    };
+
+    // Confirm haze + mist actually shifts pixels under the overhang.
+    let mut s = frame.settings();
+    s.aerial = false;
+    frame.apply_settings(&s);
+    let no_haze = render_bytes(&mut frame);
+
+    s.aerial = true;
+    frame.apply_settings(&s);
+    let fast = render_bytes(&mut frame);
+    assert_ne!(fast, no_haze, "haze/mist must affect pixels under overhang");
+
+    // Reload `composite.wgsl` with the pre-Phase-3 per-pixel 16-tap `open_cam` loop and assert
+    // bit-exact agreement.
+    let builtin = SHADER_MODULES
+        .iter()
+        .find(|(n, _)| *n == "composite.wgsl")
+        .expect("composite.wgsl is listed")
+        .1;
+    let fast_open = "return max(open_hit, open_cam_view[view_of(vec2<u32>(px))]);";
+    assert_eq!(builtin.matches(fast_open).count(), 1);
+    let per_pixel_open = r#"let eye = params.views[view_of(vec2<u32>(px))].origin;
+    var open = 0.0;
+    for (var i = 0u; i < 16u; i++) {
+        let a = f32(i % 8u) * (PI / 4.0) + f32(i / 8u) * (PI / 8.0);
+        let r = select(16.0, 32.0, i >= 8u);
+        open += select(0.0, 1.0, above_column(eye + vec3<f32>(cos(a), sin(a), 0.0) * r));
+    }
+    return max(open_hit, open / 16.0);"#;
+    let ref_src = builtin.replacen(fast_open, per_pixel_open, 1);
+    frame
+        .reload_shaders(&ModuleOverrides::from([(
+            "composite.wgsl".to_string(),
+            ref_src,
+        )]))
+        .expect("per-pixel open_cam reference compiles");
+    let reference = render_bytes(&mut frame);
+    assert_eq!(
+        fast, reference,
+        "workgroup open_cam must match per-pixel 16-tap reference bit for bit"
+    );
+
+    // Verify `FLAG_ANY_MARKS == 0` skips calling `mark_at` (and its neighbour `hit_info_in`
+    // loads): replace `mark_at`'s body with an unconditional magenta sentinel while keeping the
+    // call-site `FLAG_ANY_MARKS` guards intact.
+    let mark_head = "fn mark_at(px: vec2<i32>) -> vec4<f32> {\n    if ((params.flags & FLAG_ANY_MARKS) == 0u) {\n        return vec4<f32>(0.0);\n    }";
+    assert_eq!(builtin.matches(mark_head).count(), 1);
+    let sentinel_src = builtin.replacen(
+        mark_head,
+        "fn mark_at(px: vec2<i32>) -> vec4<f32> {\n    return vec4<f32>(1.0, 0.0, 1.0, 1.0);",
+        1,
+    );
+    frame
+        .reload_shaders(&ModuleOverrides::from([(
+            "composite.wgsl".to_string(),
+            sentinel_src,
+        )]))
+        .expect("mark_at sentinel override compiles");
+
+    // With marks off (`FLAG_ANY_MARKS == 0`), the sentinel is never called.
+    let unmarked = render_bytes(&mut frame);
+    assert_eq!(
+        unmarked, fast,
+        "FLAG_ANY_MARKS == 0 must skip mark_at and its neighbour loads"
+    );
+
+    // Setting a mark flips `FLAG_ANY_MARKS` on and invokes `mark_at` (sentinel turns frame
+    // magenta), confirming the gate is live.
+    frame.entity_mirror_mut().set_marks(&[(
+        eid,
+        Mark {
+            color: [0.0, 1.0, 0.0],
+            outline: true,
+            tint: 0.5,
+        },
+    )]);
+    let marked = render_bytes(&mut frame);
+    let magenta = marked
+        .chunks(4)
+        .filter(|p| *p == [255, 0, 255, 255])
+        .count();
+    assert_eq!(
+        magenta,
+        (64 * 48) as usize,
+        "FLAG_ANY_MARKS must enable mark_at when a mark is set"
+    );
+
+    // Clearing marks turns `FLAG_ANY_MARKS` back off and skips `mark_at` again.
+    frame.entity_mirror_mut().set_marks(&[]);
+    let cleared = render_bytes(&mut frame);
+    assert_eq!(
+        cleared, fast,
+        "clearing marks must clear FLAG_ANY_MARKS and skip mark_at again"
+    );
+    let _: EntityId = eid;
+}
+
+/// Plan 0149 Phase 5: `Exposure::Manual(0.0)` and `Exposure::Manual(f32::NAN)` clamp to finite
+/// positive values (`>= 1e-6`) while physical noon-sky `Exposure::Manual(5e-5)` stays unclamped,
+/// `[0, 0]` `Frame::new` / `Frame::set_sizes` clamp to `1`, and swapping to a different
+/// `GpuWorld` automatically resets temporal and upscaler history.
+#[test]
+fn manual_exposure_zero_size_and_world_swap_guards() {
+    use svet_render::exposure::{Exposure, ExposureState};
+    use svet_render::settings::{Fsr2Settings, ToneMap, UpscalerKind};
+
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let gpu_a = mirrored(&device, &queue);
+    // Second world with distinct bright albedo so any temporal ghosting from `gpu_a` would show.
+    let mut table_b = MaterialTable::new();
+    let mut bright = Material::named("bright");
+    bright.albedo = [0.95, 0.95, 0.95];
+    bright.emission = [8.0, 8.0, 8.0];
+    table_b.push(bright);
+    let world_b = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(|p: [i32; 3]| if p[2] < 32 { 1 } else { AIR }),
+        &table_b,
+    );
+    let gpu_b = mirror_of(&device, &queue, &world_b);
+
+    // 1. `[0, 0]` construction clamps cleanly to `1` without panicking.
+    let mut frame = Frame::new(&device, &queue, 0, 0);
+    assert_eq!(frame.target().width(), 1);
+    assert_eq!(frame.target().height(), 1);
+
+    // 2. Swapping `GpuWorld` without calling `reset_history()` triggers an automatic reset.
+    //    Capture a baseline frame on `gpu_b` before `frame` has ever seen `gpu_a`.
+    frame.resize(16, 12);
+    frame.set_lighting(Lighting {
+        exposure: Exposure::Manual(1.0),
+        light_history_far: true,
+        ..Lighting::default()
+    });
+    frame.render_once(&gpu_b, &camera(), &LightSettings::at_eye());
+    let fresh_img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+
+    for _ in 0..3 {
+        frame.render_once(&gpu_a, &camera(), &LightSettings::at_eye());
+    }
+    let before_restarts = svet_render::debug::history_restarts(&frame);
+    let (hist_before, _) = svet_render::debug::last_encoded_flags(&frame);
+    assert_eq!(hist_before & 3, 3, "history valid on third frame of gpu_a");
+
+    // Render one frame against `gpu_b` without manual `reset_history()`.
+    frame.render_once(&gpu_b, &camera(), &LightSettings::at_eye());
+    let after_restarts = svet_render::debug::history_restarts(&frame);
+    let (hist_after, _) = svet_render::debug::last_encoded_flags(&frame);
+    assert_eq!(
+        after_restarts,
+        before_restarts + 1,
+        "world swap must increment history_restarts"
+    );
+    assert_eq!(
+        hist_after & 3,
+        0,
+        "world swap must clear temporal and upscaler history bits"
+    );
+    let swapped_img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    assert_eq!(
+        swapped_img, fresh_img,
+        "swapped GpuWorld frame must match fresh history-reset frame"
+    );
+
+    // 3. `[0, 0]` `set_sizes` under FSR 2 clamps cleanly to `1` without panicking.
+    frame.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+    frame.set_sizes([0, 0], [0, 0]);
+    assert_eq!(frame.internal_size(), [1, 1]);
+    assert_eq!(frame.target().width(), 1);
+    assert_eq!(frame.target().height(), 1);
+    frame.render_once(&gpu_a, &camera(), &LightSettings::at_eye());
+
+    // 4. Physical noon-sky `Exposure::Manual(5e-5)` stays unclamped, while `0.0`, negative and
+    //    non-finite values clamp to finite `>= 1e-6` and produce finite pixels under FSR 2.
+    frame.set_sizes([16, 12], [24, 18]);
+    frame.set_lighting(Lighting {
+        exposure: Exposure::Manual(5e-5),
+        tone_map: ToneMap::Identity,
+        ..Lighting::default()
+    });
+    assert_eq!(
+        frame.lighting().manual_exposure(),
+        5e-5,
+        "physical noon-sky Exposure::Manual(5e-5) must not be clamped"
+    );
+    frame.render_once(&gpu_a, &camera(), &LightSettings::at_eye());
+    let state = ExposureState::from_bytes(&svet_render::debug::read_buffer(
+        &device,
+        &queue,
+        svet_render::debug::exposure_state(&frame),
+        0,
+        28,
+    ));
+    assert_eq!(
+        state.current, 5e-5,
+        "GPU exposure state must preserve Exposure::Manual(5e-5) unclamped"
+    );
+    for bad in [0.0f32, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let l = Lighting {
+            exposure: Exposure::Manual(bad),
+            ..Lighting::default()
+        };
+        assert!(
+            l.manual_exposure().is_finite() && l.manual_exposure() >= 1e-6,
+            "manual_exposure({bad}) must clamp to finite >= 1e-6"
+        );
+    }
+    for bad in [0.0f32, f32::NAN] {
+        frame.set_lighting(Lighting {
+            exposure: Exposure::Manual(bad),
+            ..Lighting::default()
+        });
+        frame.render_once(&gpu_a, &camera(), &LightSettings::at_eye());
+        let fsr = frame.fsr2().expect("FSR 2 runs");
+        for (name, tex) in [
+            ("accum", svet_render::debug::accumulated(&frame)),
+            ("direct", svet_render::debug::direct_accumulated(&frame)),
+            ("filtered", svet_render::debug::filtered(&frame)),
+            ("color_in", fsr.color_in()),
+            ("prepared", fsr.prepared()),
+            ("upscaled0", fsr.upscaled(0)),
+            ("upscaled1", fsr.upscaled(1)),
+        ] {
+            let px = svet_render::debug::read_float(&device, &queue, tex);
+            assert!(
+                px.iter().all(|c| c.iter().all(|v| v.is_finite())),
+                "non-finite texel in {name} under Exposure::Manual({bad})"
+            );
+        }
+    }
+}
+
 /// Readings run by hand: `cargo nextest run -p svet-render --run-ignored only -E
 /// 'test(=reading::<name>)'`; the soak and full tiers leave this module out by its name.
 mod reading {

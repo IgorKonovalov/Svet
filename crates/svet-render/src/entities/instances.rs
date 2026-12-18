@@ -28,8 +28,8 @@ use super::alloc::RangeAlloc;
 use super::display::{DisplayPose, PartXform};
 use super::pool::{ModelHandle, VolumePool};
 use super::{
-    INSTANCE_MOVED, INSTANCE_WORD, INSTANCE_WORDS, LEAF_BIT, LEAF_MOVED, MAX_ENTITIES,
-    MAX_ENTITY_PARTS, Mark, NODE_WORDS, TREE_HEADER_WORD,
+    INSTANCE_MOVED, INSTANCE_WORD, INSTANCE_WORDS, LEAF_BIT, LEAF_MOVED, MARK_OUTLINE,
+    MARK_TINT_SHIFT, MAX_ENTITIES, MAX_ENTITY_PARTS, Mark, NODE_WORDS, TREE_HEADER_WORD,
 };
 
 /// Bits of an instance's slot in its word 25 and in the hit record's instance field.
@@ -100,6 +100,8 @@ pub struct EntityInstances {
     /// from them and the runs ([`Mark::words`]).
     marks: Vec<(EntityId, Mark)>,
     mark_words: Vec<u32>,
+    /// True when at least one live slot carries an outline or non-zero tint.
+    any_marks: bool,
 }
 
 impl Default for EntityInstances {
@@ -133,6 +135,7 @@ impl EntityInstances {
             moved: false,
             marks: Vec::new(),
             mark_words: vec![0; 2 * MAX_ENTITY_PARTS],
+            any_marks: false,
         }
     }
 
@@ -149,12 +152,16 @@ impl EntityInstances {
     /// its entity's in the kept list; a free slot's words 0.
     fn fill_marks(&mut self) {
         self.mark_words.fill(0);
+        self.any_marks = false;
         for (id, r) in &self.runs {
             if r.seen != self.write {
                 continue;
             }
             let mark = self.marks.iter().find(|(m, _)| m == id).map(|&(_, m)| m);
             let words = Mark::words(mark, r.first);
+            if (words[0] & (MARK_OUTLINE | (255 << MARK_TINT_SHIFT))) != 0 {
+                self.any_marks = true;
+            }
             for s in usize::from(r.first)..usize::from(r.first + r.count) {
                 self.mark_words[2 * s..2 * s + 2].copy_from_slice(&words);
             }
@@ -165,6 +172,11 @@ impl EntityInstances {
     /// marks buffer `composite.wgsl` reads ([`Mark::words`]).
     pub fn mark_words(&self) -> &[u32] {
         &self.mark_words
+    }
+
+    /// Whether any live slot currently carries an outline or non-zero tint.
+    pub fn any_marks(&self) -> bool {
+        self.any_marks
     }
 
     /// [`EntityInstances::write`] with each entity's parts placed as `set` poses them.

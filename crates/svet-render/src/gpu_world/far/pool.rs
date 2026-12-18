@@ -5,7 +5,7 @@ use super::*;
 
 /// The most quads the pool holds: an indexed draw's base vertex, four times its first quad,
 /// is an `i32`.
-const MOST_POOL_QUADS: u64 = i32::MAX as u64 / 4;
+pub(super) const MOST_POOL_QUADS: u64 = i32::MAX as u64 / 4;
 
 /// The quads on the GPU: the pool reserved once, its ranges, the shared index buffer and the
 /// draws.
@@ -52,7 +52,9 @@ impl MeshPool {
     }
 
     pub(super) fn alloc(&mut self, n: u32) -> Option<u32> {
-        self.ranges.alloc(n)
+        let first = self.ranges.alloc(n)?;
+        debug_assert!(u64::from(first) + u64::from(n) <= MOST_POOL_QUADS);
+        Some(first)
     }
 
     pub(super) fn release(&mut self, d: &DrawChunk) {

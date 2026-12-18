@@ -23,17 +23,7 @@ struct StoreHead {
 };
 
 fn store_head() -> StoreHead {
-    let origin = vec3<i32>(
-        i32(store[STORE_ORIGIN]),
-        i32(store[STORE_ORIGIN + 1u]),
-        i32(store[STORE_ORIGIN + 2u]),
-    );
-    let size = vec3<i32>(
-        i32(store[STORE_SIZE]),
-        i32(store[STORE_SIZE + 1u]),
-        i32(store[STORE_SIZE + 2u]),
-    );
-    return StoreHead(origin, size, select(3u, 2u, (store[STORE_FLAGS] & 2u) != 0u));
+    return StoreHead(params.store_origin.xyz, params.store_size.xyz, u32(params.store_origin.w));
 }
 
 // Chunk `c`'s table word (world chunks): its block's first word with the TABLE_COARSE flag, 0 for
@@ -42,6 +32,9 @@ fn store_table(head: StoreHead, c: vec3<i32>) -> u32 {
     let w = c - head.origin;
     if (any(w < vec3<i32>(0)) || any(w >= head.size)) {
         return 0u;
+    }
+    if (COUNT_STORE) {
+        atomicAdd(&counters[9], 1u);
     }
     return store[STORE_TABLE + u32(w.x + head.size.x * (w.y + head.size.y * w.z))];
 }
@@ -204,6 +197,9 @@ fn store_cell_at(head: StoreHead, c: vec3<i32>) -> vec2<u32> {
     }
     let fades = word & ~TABLE_COARSE;
     let s = b & vec3<i32>(7);
+    if (COUNT_STORE) {
+        atomicAdd(&counters[9], 1u);
+    }
     let dir = store[block + u32(s.x + 8 * (s.y + 8 * s.z))];
     if (dir == 0u) {
         return vec2<u32>(0u, fades);
@@ -248,15 +244,20 @@ fn store_sky_cell(head: StoreHead, c: vec3<i32>, face: u32) -> vec2<f32> {
 // weight. 0 in y where its own cell holds none: the light pass casts the sky ray there
 // (shade.wgsl's `sky_baked`, the same test).
 fn store_sky_visibility(head: StoreHead, v: vec3<i32>, face: u32) -> vec2<f32> {
-    let own = store_sky_cell(head, v >> vec3<u32>(head.shift), face);
+    let s = head.shift;
+    let own_cell = vec3<i32>(v.x >> s, v.y >> s, v.z >> s);
+    let own = store_sky_cell(head, own_cell, face);
     if (own.y == 0.0) {
         return own;
     }
     var sum = 0.0;
     var weight = 0.0;
     for (var i = 0; i < 4; i++) {
-        let tap = store_tap(v, face, head.shift, i);
-        let r = store_sky_cell(head, tap.cell, face);
+        let tap = store_tap(v, face, s, i);
+        var r = own;
+        if (!all(tap.cell == own_cell)) {
+            r = store_sky_cell(head, tap.cell, face);
+        }
         sum += r.x * (tap.w * r.y);
         weight += tap.w * r.y;
     }
@@ -295,15 +296,20 @@ fn store_key_cell(head: StoreHead, c: vec3<i32>, face: u32) -> vec2<f32> {
 // as `store_sky_visibility`; the voxel's own cell's where none does with weight; 0 in y where
 // its own cell holds none.
 fn store_key_direction(head: StoreHead, v: vec3<i32>, face: u32) -> vec2<f32> {
-    let own = store_key_cell(head, v >> vec3<u32>(head.shift), face);
+    let s = head.shift;
+    let own_cell = vec3<i32>(v.x >> s, v.y >> s, v.z >> s);
+    let own = store_key_cell(head, own_cell, face);
     if (own.y == 0.0) {
         return own;
     }
     var sum = 0.0;
     var weight = 0.0;
     for (var i = 0; i < 4; i++) {
-        let tap = store_tap(v, face, head.shift, i);
-        let r = store_key_cell(head, tap.cell, face);
+        let tap = store_tap(v, face, s, i);
+        var r = own;
+        if (!all(tap.cell == own_cell)) {
+            r = store_key_cell(head, tap.cell, face);
+        }
         sum += r.x * (tap.w * r.y);
         weight += tap.w * r.y;
     }
@@ -421,19 +427,80 @@ fn sky_baked_term(head: StoreHead, v: vec3<i32>, face: u32, vis: f32, rec: HitRe
 }
 
 // The six direction visibilities of voxel `v`'s own cell, weighted `(1 + n.d) / 2` about
-// normal `n`, over the directions the cell holds; 0 where it holds none.
+// normal `n`, over the directions the cell holds; 0 where it holds none. Resolves the cell
+// directory and fade once across all six directions (Plan 0149 Phase 2).
 fn sky_cell_mean(head: StoreHead, v: vec3<i32>, n: vec3<f32>) -> f32 {
-    let c = v >> vec3<u32>(head.shift);
+    let s = head.shift;
+    let c = vec3<i32>(v.x >> s, v.y >> s, v.z >> s);
+    let at = store_cell_at(head, c);
+    let rec = at.x;
+    if (rec == 0u || (store[rec + VIS_WORD + 1u] & VIS_BAKED) == 0u) {
+        return 0.0;
+    }
+    let mask = store[rec + 6u] >> 16u;
+    if ((mask & 63u) == 0u) {
+        return 0.0;
+    }
+    let fade = store_fade(at.y);
     var sum = 0.0;
     var weight = 0.0;
     for (var f = 0u; f < 6u; f++) {
-        let r = store_sky_cell(head, c, f);
+        if (((mask >> f) & 1u) == 0u) {
+            continue;
+        }
+        let x = store_byte(fade, rec, VIS_WORD, f);
         let d = select(-1.0, 1.0, (f & 1u) == 1u) * n[f / 2u];
-        let w = 0.5 * (1.0 + d) * r.y;
-        sum += r.x * w;
+        let w = 0.5 * (1.0 + d);
+        sum += x * w;
         weight += w;
     }
     return select(0.0, sum / weight, weight > 0.0);
+}
+
+// Combined result of the shared 2 x 2 brick-level lookup for emissive value and sky visibility.
+struct StoreValueSky {
+    value: vec4<f32>,
+    sky: vec2<f32>,
+};
+
+// Shared 2 x 2 cell lookup for `store_brick_value` and (when `want_sky`) `store_sky_visibility`
+// on face `face` of voxel `v`: resolves `store_cell_at`, the tail word and `store_fade` once
+// per tap instead of twice (Plan 0149 Phase 2).
+fn store_brick_value_and_sky(head: StoreHead, v: vec3<i32>, face: u32, want_sky: bool) -> StoreValueSky {
+    let s = head.shift;
+    let own_cell = vec3<i32>(v.x >> s, v.y >> s, v.z >> s);
+    var val_sum = vec3<f32>(0.0);
+    var val_w = 0.0;
+    var sky_sum = 0.0;
+    var sky_w = 0.0;
+    var own_sky_ok = false;
+    for (var i = 0; i < 4; i++) {
+        let tap = store_tap(v, face, s, i);
+        let at = store_cell_at(head, tap.cell);
+        let rec = at.x;
+        if (rec == 0u) {
+            continue;
+        }
+        let tail = store[rec + 6u];
+        if (((tail >> (16u + face)) & 1u) == 0u) {
+            continue;
+        }
+        let fade = store_fade(at.y);
+        let rgb = store_rgb(fade, rec, face) * emission_scale[tail & 0xFFFFu];
+        val_sum += rgb * tap.w;
+        val_w += tap.w;
+        if (want_sky && (store[rec + VIS_WORD + 1u] & VIS_BAKED) != 0u) {
+            let sb = store_byte(fade, rec, VIS_WORD, face);
+            sky_sum += sb * tap.w;
+            sky_w += tap.w;
+            if (all(tap.cell == own_cell)) {
+                own_sky_ok = true;
+            }
+        }
+    }
+    let value = select(vec4<f32>(0.0), vec4<f32>(val_sum / val_w, 1.0), val_w > 0.0);
+    let sky = select(vec2<f32>(0.0), vec2<f32>(sky_sum / sky_w, 1.0), own_sky_ok && sky_w > 0.0);
+    return StoreValueSky(value, sky);
 }
 
 // Face `face` of voxel `v` at the brick level: the direction values of the 2 x 2 cells around the

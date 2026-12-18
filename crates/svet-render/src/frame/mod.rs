@@ -108,7 +108,7 @@ pub struct Frame {
     build: crate::settings::BuildSettings,
     output_hint: Option<[u32; 2]>,
     /// [`Frame::history_restarts`].
-    restarts: u64,
+    restarts: std::sync::atomic::AtomicU64,
     /// The sky, its uniform and LUTs ([`Frame::set_sky`]).
     sky: SkyState,
     /// [`Frame::set_mark_colors`].
@@ -159,6 +159,8 @@ impl Frame {
         output: [u32; 2],
         threads: crate::ThreadPlan,
     ) -> Self {
+        let internal = internal.map(|n| n.max(1));
+        let output = output.map(|n| n.max(1));
         let [width, height] = output;
         Self {
             threads,
@@ -186,7 +188,7 @@ impl Frame {
             scale: RenderScale::One,
             build: crate::settings::BuildSettings::default(),
             output_hint: None,
-            restarts: 0,
+            restarts: std::sync::atomic::AtomicU64::new(0),
             sky: SkyState::new(device),
             mark_colors: crate::entities::MARK_COLORS,
             far: far_field::FarField::new(device),
@@ -228,7 +230,8 @@ impl Frame {
     /// probes are the caller's (a frame with the channel off restarts them).
     #[cfg(feature = "test-support")]
     pub fn restart_as_new(&mut self) {
-        self.restarts += 1;
+        self.restarts
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         *self.history() = History::default();
         self.state.frame = 0;
         self.exposure.restore_initial(&self.queue);
@@ -309,7 +312,8 @@ impl Frame {
 
     /// Drops all history: the next encoded frame starts every pixel afresh.
     pub fn reset_history(&mut self) {
-        self.restarts += 1;
+        self.restarts
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let h = self.history();
         h.valid = false;
         h.encoded = false;
@@ -617,6 +621,8 @@ impl Frame {
     /// the history; the pipelines are kept. Under FSR 2 the frame renders at `internal`
     /// pixels; without it at `output`, and `internal` is kept for FSR 2.
     pub fn set_sizes(&mut self, internal: [u32; 2], output: [u32; 2]) {
+        let internal = internal.map(|n| n.max(1));
+        let output = output.map(|n| n.max(1));
         let device = &self.device.clone();
         self.output = output;
         self.up.requested = internal;

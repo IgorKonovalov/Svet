@@ -25,7 +25,6 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) | The math hot paths, measured then cut: shader math and f16 by adapter | approved 11-27 | ADR-0088. Amendment owed: ABBA ratio on the RTX, the RENOIR one batch at the close. |
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | Amendment owed: cut at its spike, arm A before arm B. |
 | [0146](0146-a-video-showcase-offline-path-takes.md) | A video showcase: offline path takes | approved 12-16 | M7, ADR-0120. Starts after 0145 and the 12-17 audit units land; script `docs/showcase-script.md`. Knob: +1 flag. |
-| [0149](0149-lossless-shader-post-and-far-raster-cuts.md) | Lossless shader, post and far-raster cuts | approved 12-18 | Audit Unit D: sign-major/Early-Z far raster, temporal/store/post/FSR2 cuts, shader NaN guards. Wave 2 after 0143. No knob. |
 | [0151](0151-mirror-sync-light-ranges-and-frame-cpu.md) | Mirror sync, light ranges and frame CPU | approved 12-18 | Audit Unit E: Residency CoW off write_lock, PoolAlloc bitsets, 1-unit clip masks, 1D light eviction, single ComputePass/poll. Wave 2 after 0149. No knob. |
 <!-- roster:end -->
 
@@ -48,8 +47,9 @@ track takes the GPU lock and the owner's windows, so it runs one plan at a time.
      - **GPU perf (serial on the GPU lock):** [`0143`](done/0143-the-smoothed-sky-normal-computed-once.md)
        (Unit C: lazy `hit` `surface_normal`, 6x `countOneBits` + C2 cross-brick `gradient27_normal`,
        `Walk`/`ENTITY_WGSL` dropped from `temporal` — **closed 2026-12-18**) →
-       [`0149`](0149-lossless-shader-post-and-far-raster-cuts.md) (Unit D: lossless GPU shader,
-       post and far-raster Early-Z/front-to-back/sign-major cuts + shader `NaN` guards) →
+       [`0149`](done/0149-lossless-shader-post-and-far-raster-cuts.md) (Unit D: lossless GPU shader,
+       post and far-raster Early-Z/front-to-back/sign-major cuts + shader `NaN` guards — **closed
+       2026-12-18**) →
        [`0151`](0151-mirror-sync-light-ranges-and-frame-cpu.md) (Unit E: mirror sync,
        `PoolAlloc` page bitsets, `sync_far` 1-bit clip masks and `far_pending()`, `lights.rs`
        binned 1D eviction, `Residency` CoW outside `write_lock`, single `ComputePass`/`poll`).

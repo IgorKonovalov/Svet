@@ -23,7 +23,7 @@ pub(crate) fn jitter_at(frame: u32, phases: u32) -> [f32; 2] {
 }
 
 /// The source of the composite's variant for FSR 2: `HDR_TARGET` set and the target
-/// rgba32float, linear radiance before exposure in the shaded view.
+/// rgba16float, linear radiance before exposure in the shaded view.
 pub fn composite_hdr_source() -> String {
     hdr_variant(COMPOSITE_WGSL).expect("composite.wgsl declares its HDR flag and its target once")
 }
@@ -41,7 +41,7 @@ fn hdr_variant(composite: &str) -> Option<String> {
             .replacen(flag, "const HDR_TARGET: bool = true;", 1)
             .replacen(
                 target,
-                "var target_tex: texture_storage_2d<rgba32float, write>;",
+                "var target_tex: texture_storage_2d<rgba16float, write>;",
                 1,
             ),
     )
@@ -64,7 +64,7 @@ pub(crate) fn composite_hdr_compose() -> String {
 }
 
 /// The composite's FSR 2 variant's own group layout (the composite's, the target
-/// rgba32float).
+/// rgba16float).
 fn composite_hdr_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     io_layout(
         device,
@@ -74,7 +74,7 @@ fn composite_hdr_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             Io::Uint,
             Io::Float,
             Io::Float,
-            Io::Store(wgpu::TextureFormat::Rgba32Float),
+            Io::Store(wgpu::TextureFormat::Rgba16Float),
             Io::Float,
             Io::Uint,
             Io::Float,
@@ -201,7 +201,8 @@ impl Frame {
     /// Drops the upscaler's history alone in the next encoded frame (the lighting's is kept),
     /// as a change of view does.
     pub fn reset_upscaler_history(&mut self) {
-        self.restarts += 1;
+        self.restarts
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         self.history().view_changed = true;
     }
 }

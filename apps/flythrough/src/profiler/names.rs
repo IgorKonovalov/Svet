@@ -751,7 +751,6 @@ pub const NAMES: &[Name] = &[
     ),
     scope("gpu:fsr2 input", Gpu, "FSR 2: the inputs prepared"),
     scope("gpu:fsr2 spd", Gpu, "FSR 2: the luminance pyramid"),
-    scope("gpu:fsr2 spd tail", Gpu, "FSR 2: the pyramid's last levels"),
     scope(
         "gpu:fsr2 reconstruct",
         Gpu,

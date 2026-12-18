@@ -221,13 +221,13 @@ fn variance(@builtin(global_invocation_id) gid: vec3<u32>) {
     // The accumulated direct rgb, plus the emissive rgb where that is a fallback's: the
     // filter's irradiance.
     let acc = textureLoad(src_in, px, 0);
-    let direct = textureLoad(direct_acc_in, px, 0);
     let mw = textureLoad(moments_in, px, 0);
-    let rec = load_hit(px);
     if (passes(mw.w)) {
         textureStore(filter_out, px, vec4<f32>(acc.xyz, -1.0));
         return;
     }
+    let direct = textureLoad(direct_acc_in, px, 0);
+    let rec = load_hit(px);
     // The pair's sky term where the ray was cast (temporal.wgsl keeps it out of the direct
     // part): filtered with the rest.
     // A pixel whose moments' w is 2 carries its pair's term in the stored part instead.
@@ -278,24 +278,204 @@ fn variance(@builtin(global_invocation_id) gid: vec3<u32>) {
 
 @group(2) @binding(6) var<uniform> step: Step;
 
-// Whether pixel `q`'s filtered quantity holds the pair's sky term: the ray was cast there and
-// its term does not ride with the stored part (the moments' w 2, temporal.wgsl).
-fn filtered_cast(q: vec2<i32>) -> bool {
-    return textureLoad(vis_in, q, 0).a > 0.5 && textureLoad(moments_pass_in, q, 0).w < 1.5;
+// Cooperative workgroup tile for `atrous` stride 1 (Plan 0149 Phase 4): 12x12 tile skipped
+// entirely when `wg_active == 0` (all pixels sky or `passes`). Strides >= 2 skip barriers and
+// tile loads entirely, using L1 directly with single `moments_pass_in` reads and center reuse.
+// Total workgroup memory: 144 * (16 + 16 + 16) = 6.75 KiB.
+var<workgroup> wg_active: atomic<u32>;
+var<workgroup> tile_src: array<vec4<f32>, 144>;
+var<workgroup> tile_pf: array<vec4<f32>, 144>;
+var<workgroup> tile_n: array<vec3<f32>, 144>;
+
+const TILE_IN_FRAME: u32 = 1u;
+const TILE_FOUND: u32 = 2u;
+const TILE_NOT_PASSES: u32 = 4u;
+const TILE_CAST: u32 = 8u;
+const TILE_AXIS_SHIFT: u32 = 4u;
+
+fn filter_normal_raw(p: vec3<f32>, n: vec3<f32>, axis: i32, origin: vec3<f32>) -> vec3<f32> {
+    if ((params.lighting & LIGHTING_FACE_WEIGHTS) == 0u || axis < 0) {
+        return n;
+    }
+    let s = select(1.0, -1.0, p[axis] > origin[axis]);
+    return select(vec3<f32>(0.0), vec3<f32>(s), axis_mask(axis));
+}
+
+fn edge_weight_raw(a_p: vec3<f32>, a_n: vec3<f32>, a_fn: vec3<f32>, b_p: vec3<f32>, b_fn: vec3<f32>) -> f32 {
+    let plane = abs(dot(a_n, b_p - a_p));
+    var c = max(dot(a_fn, b_fn), 0.0);
+    c *= c;
+    c *= c;
+    c *= c;
+    c *= c;
+    c *= c;
+    c *= c;
+    c *= c;
+    return exp(-plane / SIGMA_PLANE) * c;
 }
 
 // The B3-spline kernel's 1D weights at offsets -2..2.
 const KERNEL = array<f32, 5>(0.0625, 0.25, 0.375, 0.25, 0.0625);
 
 @compute @workgroup_size(8, 8, 1)
-fn atrous(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (gid.x >= params.size.x || gid.y >= params.size.y) {
+fn atrous(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(local_invocation_id) lid: vec3<u32>,
+    @builtin(local_invocation_index) lane: u32,
+    @builtin(workgroup_id) wid: vec3<u32>,
+) {
+    let in_bounds = gid.x < params.size.x && gid.y < params.size.y;
+    let px = vec2<i32>(gid.xy);
+    if (step.size == 1u) {
+        if (lane == 0u) {
+            atomicStore(&wg_active, 0u);
+        }
+        workgroupBarrier();
+
+        var is_active = false;
+        var center = vec4<f32>(0.0);
+        var mp = vec4<f32>(0.0);
+        var rec_p = vec3<f32>(0.0);
+        var rec_n = vec3<f32>(0.0);
+        var rec_axis = -1;
+        if (in_bounds) {
+            center = textureLoad(src_in, px, 0);
+            let info = textureLoad(hit_info_in, px, 0);
+            if ((info.w & HIT_FOUND) == 0u) {
+                textureStore(filter_out_atrous, px, center);
+            } else {
+                mp = textureLoad(moments_pass_in, px, 0);
+                if (passes(mp.w)) {
+                    textureStore(filter_out_atrous, px, center);
+                } else {
+                    is_active = true;
+                    rec_p = textureLoad(hit_pos_in, px, 0).xyz;
+                    rec_n = octa16_decode(info.xy);
+                    rec_axis = i32((info.w >> HIT_AXIS_SHIFT) & 3u) - 1;
+                    atomicOr(&wg_active, 1u);
+                }
+            }
+        }
+        workgroupBarrier();
+        if (atomicLoad(&wg_active) == 0u) {
+            return;
+        }
+
+        let tile_origin = vec2<i32>(wid.xy * 8u) - vec2<i32>(2);
+        for (var idx = lane; idx < 144u; idx += 64u) {
+            let lx = i32(idx % 12u);
+            let ly = i32(idx / 12u);
+            let q = tile_origin + vec2<i32>(lx, ly);
+            var flags = 0u;
+            var p = vec3<f32>(0.0);
+            var n = vec3<f32>(0.0);
+            var tap = vec4<f32>(0.0);
+            if (in_frame(q)) {
+                flags = TILE_IN_FRAME;
+                let mp_w = textureLoad(moments_pass_in, q, 0).w;
+                let not_pass = !passes(mp_w);
+                if (not_pass) {
+                    flags |= TILE_NOT_PASSES;
+                    tap = textureLoad(src_in, q, 0);
+                }
+                let info = textureLoad(hit_info_in, q, 0);
+                if ((info.w & HIT_FOUND) != 0u) {
+                    flags |= TILE_FOUND;
+                    let axis = i32((info.w >> HIT_AXIS_SHIFT) & 3u) - 1;
+                    flags |= (u32(axis + 1) & 3u) << TILE_AXIS_SHIFT;
+                    p = textureLoad(hit_pos_in, q, 0).xyz;
+                    n = octa16_decode(info.xy);
+                    if (not_pass && mp_w < 1.5 && textureLoad(vis_in, q, 0).a > 0.5) {
+                        flags |= TILE_CAST;
+                    }
+                }
+            }
+            tile_src[idx] = tap;
+            tile_pf[idx] = vec4<f32>(p, bitcast<f32>(flags));
+            tile_n[idx] = n;
+        }
+        workgroupBarrier();
+        if (!is_active) {
+            return;
+        }
+
+        let clx = i32(lid.x) + 2;
+        let cly = i32(lid.y) + 2;
+        let cidx = u32(cly) * 12u + u32(clx);
+        let center_cast = (bitcast<u32>(tile_pf[cidx].w) & TILE_CAST) != 0u;
+        var passed = vec3<f32>(0.0);
+        if (step.last != 0u && mp.w > 0.5) {
+            passed = textureLoad(accum_pass_in, px, 0).xyz;
+        }
+        let edges_only = (params.lighting & LIGHTING_YOUNG_EDGES) != 0u && mp.z < VARIANCE_AGE;
+        var var_sum = 0.0;
+        var var_w = 0.0;
+        for (var y = -1; y <= 1; y++) {
+            let row = u32(cly + y) * 12u;
+            for (var x = -1; x <= 1; x++) {
+                let tidx = row + u32(clx + x);
+                let tflags = bitcast<u32>(tile_pf[tidx].w);
+                if ((tflags & (TILE_IN_FRAME | TILE_NOT_PASSES)) == (TILE_IN_FRAME | TILE_NOT_PASSES)) {
+                    let w = select(0.5, 1.0, x == 0) * select(0.5, 1.0, y == 0);
+                    var_sum += w * tile_src[tidx].w;
+                    var_w += w;
+                }
+            }
+        }
+        if (!edges_only && (params.lighting & LIGHTING_DIRECT) == 0u && var_sum == 0.0 && all(center.xyz == vec3<f32>(0.0))) {
+            textureStore(filter_out_atrous, px, min(vec4<f32>(center.xyz + passed, center.w), vec4<f32>(HDR_MAX)));
+            return;
+        }
+        let sigma = SIGMA_LUM * sqrt(max(var_sum / var_w, 0.0)) + 1e-4;
+        let l = luminance(center.xyz);
+        let k0 = KERNEL[2] * KERNEL[2];
+        var w_sum = 0.0;
+        var c_sum = vec3<f32>(0.0);
+        var v_sum = 0.0;
+        let eye = eye_of(px);
+        let fn_center = filter_normal_raw(rec_p, rec_n, rec_axis, eye);
+        let valid_bits = TILE_IN_FRAME | TILE_FOUND | TILE_NOT_PASSES;
+        for (var y = -2; y <= 2; y++) {
+            let row = u32(cly + y) * 12u;
+            let ky = KERNEL[y + 2];
+            for (var x = -2; x <= 2; x++) {
+                if (x == 0 && y == 0) {
+                    w_sum += k0;
+                    c_sum += k0 * center.xyz;
+                    v_sum += k0 * k0 * center.w;
+                    continue;
+                }
+                let tidx = row + u32(clx + x);
+                let tflags = bitcast<u32>(tile_pf[tidx].w);
+                if ((tflags & valid_bits) != valid_bits || ((tflags & TILE_CAST) != 0u) != center_cast) {
+                    continue;
+                }
+                let tap = tile_src[tidx];
+                let tp = tile_pf[tidx].xyz;
+                let tn = tile_n[tidx];
+                let taxis = i32((tflags >> TILE_AXIS_SHIFT) & 3u) - 1;
+                let k = KERNEL[x + 2] * ky;
+                var w = k * edge_weight_raw(rec_p, rec_n, fn_center, tp, filter_normal_raw(tp, tn, taxis, eye));
+                if (!edges_only) {
+                    w *= exp(-abs(luminance(tap.xyz) - l) / sigma);
+                }
+                w_sum += w;
+                c_sum += w * tap.xyz;
+                v_sum += w * w * tap.w;
+            }
+        }
+        textureStore(filter_out_atrous, px, min(vec4<f32>(c_sum / w_sum + passed, v_sum / (w_sum * w_sum)), vec4<f32>(HDR_MAX)));
         return;
     }
-    let px = vec2<i32>(gid.xy);
+
+    // Strides >= 2: zero workgroup barriers or tile traffic; rely on L1 cache with early-out
+    // before hit_pos/octa16 decode, single moments_pass_in load per tap, and center reuse.
+    if (!in_bounds) {
+        return;
+    }
     let center = textureLoad(src_in, px, 0);
-    let rec = load_hit(px);
-    if (!rec.found) {
+    let info = textureLoad(hit_info_in, px, 0);
+    if ((info.w & HIT_FOUND) == 0u) {
         textureStore(filter_out_atrous, px, center);
         return;
     }
@@ -309,14 +489,17 @@ fn atrous(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (step.last != 0u && mp.w > 0.5) {
         passed = textureLoad(accum_pass_in, px, 0).xyz;
     }
-    // A young pixel under LIGHTING_YOUNG_EDGES weighs its taps by plane and normal only.
     let edges_only = (params.lighting & LIGHTING_YOUNG_EDGES) != 0u && mp.z < VARIANCE_AGE;
-    // The pixel's variance under a 3 x 3 Gaussian.
     var var_sum = 0.0;
     var var_w = 0.0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
             let q = px + vec2<i32>(x, y);
+            if (x == 0 && y == 0) {
+                var_sum += center.w;
+                var_w += 1.0;
+                continue;
+            }
             if (in_frame(q) && !passes(textureLoad(moments_pass_in, q, 0).w)) {
                 let w = select(0.5, 1.0, x == 0) * select(0.5, 1.0, y == 0);
                 var_sum += w * textureLoad(src_in, q, 0).w;
@@ -328,30 +511,50 @@ fn atrous(@builtin(global_invocation_id) gid: vec3<u32>) {
         textureStore(filter_out_atrous, px, min(vec4<f32>(center.xyz + passed, center.w), vec4<f32>(HDR_MAX)));
         return;
     }
+    let rec_p = textureLoad(hit_pos_in, px, 0).xyz;
+    let rec_n = octa16_decode(info.xy);
+    let rec_axis = i32((info.w >> HIT_AXIS_SHIFT) & 3u) - 1;
+    let center_cast = mp.w < 1.5 && textureLoad(vis_in, px, 0).a > 0.5;
     let sigma = SIGMA_LUM * sqrt(max(var_sum / var_w, 0.0)) + 1e-4;
     let l = luminance(center.xyz);
-    // A cast pixel's filtered quantity holds the pair's sky term and a stored pixel's does not
-    // (its sky passes around the filter), so the two kinds estimate different quantities: a tap
-    // of the other kind weighs 0.
-    let center_cast = filtered_cast(px);
+    let s = i32(step.size);
+    let k0 = KERNEL[2] * KERNEL[2];
     var w_sum = 0.0;
     var c_sum = vec3<f32>(0.0);
     var v_sum = 0.0;
-    let s = i32(step.size);
     let eye = eye_of(px);
+    let fn_center = filter_normal_raw(rec_p, rec_n, rec_axis, eye);
     for (var y = -2; y <= 2; y++) {
+        let ky = KERNEL[y + 2];
         for (var x = -2; x <= 2; x++) {
+            if (x == 0 && y == 0) {
+                w_sum += k0;
+                c_sum += k0 * center.xyz;
+                v_sum += k0 * k0 * center.w;
+                continue;
+            }
             let q = px + vec2<i32>(x, y) * s;
             if (!in_frame(q)) {
                 continue;
             }
-            let other = load_hit(q);
-            if (!other.found || passes(textureLoad(moments_pass_in, q, 0).w) || filtered_cast(q) != center_cast) {
+            let tinfo = textureLoad(hit_info_in, q, 0);
+            if ((tinfo.w & HIT_FOUND) == 0u) {
                 continue;
             }
+            let mp_w = textureLoad(moments_pass_in, q, 0).w;
+            if (passes(mp_w)) {
+                continue;
+            }
+            let tap_cast = mp_w < 1.5 && textureLoad(vis_in, q, 0).a > 0.5;
+            if (tap_cast != center_cast) {
+                continue;
+            }
+            let tp = textureLoad(hit_pos_in, q, 0).xyz;
+            let tn = octa16_decode(tinfo.xy);
+            let taxis = i32((tinfo.w >> HIT_AXIS_SHIFT) & 3u) - 1;
             let tap = textureLoad(src_in, q, 0);
-            let k = KERNEL[x + 2] * KERNEL[y + 2];
-            var w = k * edge_weight(rec, other, eye);
+            let k = KERNEL[x + 2] * ky;
+            var w = k * edge_weight_raw(rec_p, rec_n, fn_center, tp, filter_normal_raw(tp, tn, taxis, eye));
             if (!edges_only) {
                 w *= exp(-abs(luminance(tap.xyz) - l) / sigma);
             }

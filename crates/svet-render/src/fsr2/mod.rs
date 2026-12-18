@@ -63,10 +63,9 @@ pub fn fsr2_source(pass: &str, hdr: bool) -> String {
 
 /// FSR 2's frame passes in encode order, each its own slot of [`crate::FRAME_PASSES`] after
 /// the composite slot and before the exposure slot.
-pub const FSR2_PASSES: [&str; 9] = [
+pub const FSR2_PASSES: [&str; 8] = [
     "fsr2 input",
     "fsr2 spd",
-    "fsr2 spd tail",
     "fsr2 reconstruct",
     "fsr2 depth clip",
     "fsr2 lock",
@@ -84,7 +83,6 @@ pub struct Fsr2 {
     cb_layout: wgpu::BindGroupLayout,
     input: Pass,
     spd_mips: Pass,
-    spd_tail: Pass,
     reconstruct: Pass,
     depth_clip: Pass,
     lock: Pass,
@@ -205,7 +203,7 @@ impl Fsr2 {
         &self.res.reactive
     }
 
-    /// The composite's linear colour FSR reads (rgba32float, render size).
+    /// The composite's linear colour FSR reads (rgba16float, render size).
     pub fn color_in(&self) -> &wgpu::Texture {
         &self.res.color
     }

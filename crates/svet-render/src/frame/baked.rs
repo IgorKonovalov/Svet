@@ -7,9 +7,13 @@ use super::*;
 /// (missing, brick reads, coarse reads, fallback, still black).
 pub(super) const STORE_STATS_BYTES: u64 = 20;
 
-/// Bytes of the temporal pass's counter buffer: the store's five words, then the history
-/// test's four ([`LightStore::read_history_rejections`]).
-pub(super) const COUNTER_BYTES: u64 = 36;
+/// Bytes of the history-rejection counters (`[u32; 4]`) after the store's five words.
+pub(super) const REJECTION_BYTES: u64 = 16;
+
+/// Bytes of the temporal pass's counter buffer: the store's five words, the history test's
+/// four ([`LightStore::read_history_rejections`]), and word 9 for `COUNT_STORE` storage/column
+/// reads ([`crate::debug::temporal_store_reads`]).
+pub(super) const COUNTER_BYTES: u64 = STORE_STATS_BYTES + REJECTION_BYTES + 4;
 
 /// Holds the light-sample ranges out to every chunk of `extent`'s reach (its farthest corner from
 /// the focus chunk, plus the light radius and one, for a job's box) and syncs until they settle.
@@ -58,6 +62,8 @@ pub(super) struct BakeLink {
     /// The pool the store's writes land in: the render half's buffer (ADR-0083), the store's
     /// capacity in size.
     pub(super) pool: wgpu::Buffer,
+    /// Mirrored 13-word header of `pool` for `Params::store_origin` / `store_size` (Plan 0149 Phase 2).
+    pub(super) pool_head: crate::bake::PoolHead,
     /// The bake's pipeline, built on the first bake.
     pub(super) pipeline: Option<crate::bake::BakePipeline>,
     /// The edit boxes since the last dig re-bake ([`LightStoreMut::rebake_digs`]), every one, while the
@@ -139,6 +145,7 @@ impl BakeLink {
     /// in order: the render half's, before the pool is next read.
     pub(super) fn flush(&mut self, queue: &wgpu::Queue) {
         for w in self.store.take_direct() {
+            self.pool_head.mirror(w.offset, &w.data);
             crate::bake::write(queue, &self.pool, w.offset, &w.data, w.kind);
         }
     }
@@ -147,6 +154,7 @@ impl BakeLink {
         Self {
             store: crate::bake::Store::new(crate::bake::MINIMAL_POOL_BYTES),
             pool: pool_buffer(device, crate::bake::MINIMAL_POOL_BYTES),
+            pool_head: crate::bake::PoolHead::default(),
             pipeline: None,
             dig_boxes: Vec::new(),
             queue: None,
@@ -326,6 +334,7 @@ impl Frame {
             params_buffer: &self.state.params,
             params,
             pool: &self.baked.pool,
+            pool_head: &self.baked.pool_head,
         };
         let mut half = crate::bake::GpuHalf {
             run: &gpu_run,
@@ -445,6 +454,7 @@ impl Frame {
             .bake_pool_bytes
             .min(limits.max_storage_buffer_binding_size)
             .min(limits.max_buffer_size)
+            .min(crate::bake::MAX_STORE_BYTES)
             & !3;
         if bytes != self.baked.store.capacity() {
             // The pool is made again: what the bake thread made for the old one is dropped.
@@ -453,6 +463,7 @@ impl Frame {
             let missing = self.baked.store.missing_light();
             self.baked.store = crate::bake::Store::new(bytes);
             self.baked.pool = pool_buffer(&self.device, bytes);
+            self.baked.pool_head.clear();
             // The new pool's header, the flags with it, is written at its first reset.
             self.baked.store.keep_missing_light(missing);
         }
@@ -522,7 +533,7 @@ impl<'a> LightStore<'a> {
             queue,
             &self.frame.baked.counters,
             STORE_STATS_BYTES,
-            COUNTER_BYTES - STORE_STATS_BYTES,
+            REJECTION_BYTES,
         );
         std::array::from_fn(|i| {
             u32::from_le_bytes([
@@ -706,6 +717,7 @@ impl<'a> LightStoreMut<'a> {
             params_buffer: &self.frame.state.params,
             params,
             pool: &self.frame.baked.pool,
+            pool_head: &self.frame.baked.pool_head,
         };
         let report = crate::bake::run(
             &run,
@@ -939,6 +951,7 @@ impl<'a> LightStoreMut<'a> {
             params_buffer: &self.frame.state.params,
             params,
             pool: &self.frame.baked.pool,
+            pool_head: &self.frame.baked.pool_head,
         };
         let report = crate::bake::rebake(
             &run,

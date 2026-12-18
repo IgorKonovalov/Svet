@@ -63,42 +63,65 @@ fn the_index_buffer_holds_a_run_after_a_larger_one() {
     assert_eq!((bigger.len(), &bigger[..600]), (606, &big[..]));
 }
 
-/// A uniform solid chunk's fixed quads: one a face, each over its whole side of the chunk
-/// (cell 0 toward minus, 63 toward plus, 64 by 64 cells) and of the chunk's material, so
-/// together they bound the chunk.
+/// The pool's allocator caps its capacity at `i32::MAX / 4` quads and refuses any allocation
+/// that would push a quad index past it, so `4 * (first + from)` never wraps `i32`
+/// `base_vertex`.
+#[test]
+fn the_pool_alloc_refuses_allocations_past_i32_max_over_4() {
+    let cap = i32::MAX as u32 / 4;
+    let mut r = QuadRanges::new(u32::MAX);
+    assert_eq!(r.capacity, cap);
+    let big = bin_quads(QUAD_BINS - 1);
+    let mut count = 0u32;
+    while let Some(first) = r.alloc(big) {
+        assert!(i32::try_from(4 * u64::from(first + big - 1)).is_ok());
+        assert!(u64::from(first) + u64::from(big) <= u64::from(cap));
+        count += 1;
+    }
+    assert_eq!(count, cap / big);
+    // Fill the remainder down to the smallest bin; every accepted allocation fits under `i32::MAX / 4`.
+    while let Some(first) = r.alloc(QUAD_BIN_MIN) {
+        assert!(i32::try_from(4 * u64::from(first + QUAD_BIN_MIN - 1)).is_ok());
+        assert!(u64::from(first) + u64::from(QUAD_BIN_MIN) <= u64::from(cap));
+    }
+    assert!(cap - r.top < QUAD_BIN_MIN);
+    assert_eq!(r.alloc(1), None, "refused past i32::MAX / 4");
+}
+
+/// A uniform solid chunk's fixed quads: one a face in sign-major run order
+/// `[-X, -Y, -Z, +X, +Y, +Z]`, each over its whole side of the chunk (cell 0 toward minus, 63
+/// toward plus, 64 by 64 cells) and of the chunk's material, so together they bound the chunk.
 #[test]
 fn a_uniform_chunks_quads_are_its_six_sides() {
     let quads = uniform_quads(7);
-    for (face, q) in quads.iter().enumerate() {
-        assert_eq!((q[0] >> 18) & 7, face as u32);
+    for (slot, q) in quads.iter().enumerate() {
+        let (axis, dir) = (slot % 3, slot / 3);
+        let face = (2 * axis + dir) as u32;
+        assert_eq!((q[0] >> 18) & 7, face);
         let c = [q[0] & 63, (q[0] >> 6) & 63, (q[0] >> 12) & 63];
         let mut want = [0; 3];
-        want[face / 2] = if face % 2 == 1 { 63 } else { 0 };
-        assert_eq!(c, want, "face {face}");
+        want[axis] = if dir == 1 { 63 } else { 0 };
+        assert_eq!(c, want, "slot {slot} (face {face})");
         assert_eq!(((q[0] >> 21) & 63, (q[1] >> 16) & 63), (63, 63));
         assert_eq!(q[1] & 0xFFFF, 7);
-        assert_eq!(
-            quad_bounds(&[*q])[1][face / 2] - quad_bounds(&[*q])[0][face / 2],
-            0
-        );
+        assert_eq!(quad_bounds(&[*q])[1][axis] - quad_bounds(&[*q])[0][axis], 0);
     }
     assert_eq!(quad_bounds(&quads), [[0; 3], [64; 3]]);
 }
 
-/// A uniform solid chunk's fixed quads come in face order, one a direction: the face bits
-/// never descend, the six ends partition the range one quad each, and each direction's plane
-/// is its side of the chunk.
+/// A uniform solid chunk's fixed quads come in sign-major run order, one a direction: the run
+/// slots never descend, the six ends partition the range one quad each, and each direction's
+/// plane is its side of the chunk.
 #[test]
 fn a_uniform_chunks_quads_ascend_by_face() {
     let quads = uniform_quads(7);
-    assert!(
-        quads
-            .windows(2)
-            .all(|w| (w[0][0] >> 18) & 7 <= (w[1][0] >> 18) & 7)
-    );
+    assert!(quads.windows(2).all(|w| {
+        crate::far_mesh::run_slot(((w[0][0] >> 18) & 7) as usize)
+            <= crate::far_mesh::run_slot(((w[1][0] >> 18) & 7) as usize)
+    }));
     let (ends, plane) = directions(&quads);
     assert_eq!(ends, [1, 2, 3, 4, 5, 6]);
-    assert_eq!(plane, [0, 64, 0, 64, 0, 64]);
+    assert_eq!(plane, [0, 0, 0, 64, 64, 64]);
 }
 
 /// A side shows toward `Cells`, uniform air and a uniform translucent chunk; not toward an

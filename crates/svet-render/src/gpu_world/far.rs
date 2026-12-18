@@ -72,10 +72,11 @@ const CHUNK_ENTRY_BYTES: u64 = 16;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct DrawChunk {
     pub(crate) first: u32,
-    /// The end of each direction's quads past `first`, in face order; `ends[5]` is the count.
+    /// The end of each direction's quads past `first`, in sign-major run order
+    /// (`slot = 3 * dir + axis`, `[-X, -Y, -Z, +X, +Y, +Z]`); `ends[5]` is the count.
     pub(crate) ends: [u32; 6],
-    /// Per direction, the plane (voxels on its axis) its faces must be seen past: a `+`
-    /// direction's lowest face plane, a `-` direction's highest.
+    /// Per sign-major slot (`slot = 3 * dir + axis`), the plane (voxels on its axis) its faces
+    /// must be seen past: a `+` direction's lowest face plane, a `-` direction's highest.
     pub(crate) plane: [f32; 6],
     pub(crate) slot: u32,
     pub(crate) level: u8,
@@ -955,7 +956,7 @@ impl GpuWorld {
             DrawChunk {
                 first,
                 ends,
-                plane: std::array::from_fn(|f| (lo[f / 2] + i64::from(plane[f]) * cell) as f32),
+                plane: std::array::from_fn(|s| (lo[s % 3] + i64::from(plane[s]) * cell) as f32),
                 slot,
                 level: at.level,
                 chunk: at.chunk.0,
@@ -1047,13 +1048,15 @@ fn mesh_alone(world: &World, chunk: &ClipChunk) -> Vec<[u32; 2]> {
 }
 
 /// A uniform solid clip chunk's draw: one quad a side over the whole side, of material `m`
-/// (`far_raster.wgsl`'s layout). Each is a side quad, so the vertex stage draws it only toward
-/// a neighbour that is `Cells` or uniform air.
+/// (`far_raster.wgsl`'s layout), in sign-major run order `[-X, -Y, -Z, +X, +Y, +Z]`. Each is a
+/// side quad, so the vertex stage draws it only toward a neighbour that is `Cells` or uniform air.
 fn uniform_quads(m: MaterialId) -> [[u32; 2]; 6] {
-    std::array::from_fn(|face| {
-        let along = if face % 2 == 1 { 63 } else { 0 };
+    std::array::from_fn(|slot| {
+        let (axis, dir) = (slot % 3, slot / 3);
+        let face = (2 * axis + dir) as u32;
+        let along = if dir == 1 { 63 } else { 0 };
         [
-            along << (6 * (face as u32 / 2)) | (face as u32) << 18 | 63 << 21,
+            along << (6 * axis as u32) | face << 18 | 63 << 21,
             u32::from(m) | 63 << 16,
         ]
     })

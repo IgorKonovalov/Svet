@@ -1923,3 +1923,26 @@ load 2.53 to 8.29 (loaded: indicative). Phase 1 and Phase 3 ABBA pairs live in
 RADV RENOIR night batch (8 cells: Portable 1280 x 720 and Floor 1920 x 1080, forest and ruins,
 tip and `--sky-normal face`, `--settle-far --frames 600 --still-at 599`) queued in
 `.git/svet-night-queue` on `live/bin/flythrough-p5` (`e20cd213`).
+
+## Lossless shader, post and far-raster cuts (Plan 0149)
+
+Interleaved ABBA (`1887e55e` vs merged tip `6ad8000c`, 20 cells, 0 failed/void), release with
+`--features profiler`, ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS CAPPED 3301/4683 MHz, RTX 3080
+Laptop 8 GB driver `615.78.08` at P0 1515-1755 MHz, 30-frame warmup), 1920 x 1080, `--frames 600
+--sync-ms 0` (`--settle-far` outdoors), exclusive perf lock, 1-minute load 2.17 to 7.52 (loaded:
+indicative). Full pass-by-pass deltas and failed `atrous.wgsl` 12 KiB tiling attempt live in
+[`docs/plans/logs/0149.md`](../plans/logs/0149.md).
+
+| scene | `far raster` (ms) | `hit` (ms) | `light` (ms) | `temporal` (ms) | `atrous` (ms) | `composite` (ms) | `bloom` (ms) | `fsr2` (ms) | `[gpu]` sum (ms) | delta vs `1887e55e` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Floor forest | 2.526 | 0.880 | 0.115 | 0.946 | 0.279 | 0.204 | 0.538 | 1.340 | 7.124 | -0.505 (-6.6%) |
+| Floor ruins | 0.970 | 1.216 | 0.259 | 0.933 | 0.296 | 0.141 | 0.425 | 0.990 | 5.430 | -0.789 (-12.7%) |
+| Floor hills | 1.564 | 1.554 | 0.221 | 0.959 | 0.279 | 0.203 | 0.574 | 1.433 | 7.101 | -0.380 (-5.1%) |
+| High forest | 1.731 | 1.968 | 0.292 | 2.327 | 1.044 | 0.533 | 0.420 | 1.790 | 10.349 | -1.502 (-12.7%) |
+| Floor cave | - | 0.517 | 0.117 | 0.231 | 0.277 | 0.110 | 0.464 | 1.143 | 2.882 | -0.305 (-9.6%) |
+
+Frame-target VRAM (`frame bytes`): Floor (960 x 540 internal -> 1920 x 1080) 506.32 -> 502.17 MB
+(-4.15 MB); High (1920 x 1080 internal) 893.79 -> 877.20 MB (-16.59 MB) from narrowing `r.color`
+to `Rgba16Float` and removing FSR 2's unused `luma_mip5` and `auto_exposure` textures. RADV RENOIR
+night batch (8 cells: Portable 1280 x 720 and Floor 1920 x 1080, forest and ruins, base `1887e55e`
+and tip `6ad8000c`, `--settle-far --frames 600 --sync-ms 0`) queued in `.git/svet-night-queue`.

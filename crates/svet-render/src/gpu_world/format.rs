@@ -197,6 +197,13 @@ impl ShardLayout {
         self.reserved_units / PAGE_UNITS
     }
 
+    /// Packed `(mult, shift)` magic word for division-free `unit / units_per_shard` in WGSL
+    /// (`((unit >> 12) * (magic & 0xFFFF)) >> (magic >> 16)`): exact for every 26-bit pool unit
+    /// `0 <= unit < 2^26` and every valid `units_per_shard` (Plan 0149 Phase 3).
+    pub(crate) fn shard_magic(&self) -> u32 {
+        shard_magic(self.units_per_shard)
+    }
+
     /// Bytes of the buffers this layout reserves: the pool shards (a placeholder unit for a
     /// shard holding none) and the records.
     pub fn reserved_bytes(&self) -> u64 {
@@ -209,7 +216,99 @@ impl ShardLayout {
     }
 }
 
+/// Packed `(mult, shift)` magic word for division-free `unit / units_per_shard` in WGSL:
+/// `pages = units_per_shard / PAGE_UNITS` in `1..=16384`, `l = floor(log2(pages))`,
+/// `shift = 15 + l` in `15..=29`, and `mult = ceil(2^shift / pages)` in `1..=32768`.
+/// Since `p = unit >> 12 < 2^14`, `p * mult < 2^29 < 2^32` (no `u32` overflow) and
+/// `p * (mult * pages - 2^shift) < 2^14 * 2^(l + 1) = 2^shift`, so `(p * mult) >> shift == p / pages`
+/// for every 26-bit pool unit.
+pub(crate) fn shard_magic(units_per_shard: u32) -> u32 {
+    debug_assert!(units_per_shard >= PAGE_UNITS && units_per_shard.is_multiple_of(PAGE_UNITS));
+    let pages = units_per_shard / PAGE_UNITS;
+    debug_assert!((1..=(UNIT_MASK + 1) / PAGE_UNITS).contains(&pages));
+    let l = u32::BITS - 1 - pages.leading_zeros();
+    let shift = 15 + l;
+    let mult = (1u64 << shift).div_ceil(u64::from(pages));
+    debug_assert!(mult <= u64::from(u16::MAX));
+    (mult as u32) | (shift << 16)
+}
+
+/// Evaluates the WGSL division-free shard lookup using the packed [`shard_magic`] word.
+#[cfg(test)]
+pub(crate) fn shard_index_fast(unit: u32, word: u32, units_per_shard: u32, magic: u32) -> [u32; 2] {
+    let mult = magic & 0xFFFF;
+    let shift = magic >> 16;
+    let shard = ((unit >> 12) * mult) >> shift;
+    [
+        shard,
+        (unit - shard * units_per_shard) * (UNIT_WORDS as u32) + word,
+    ]
+}
+
 /// The units shard `k` holds of `units` reserved, shards filling in order at `ups` each.
 pub(super) fn shard_units(units: u64, ups: u64, k: u64) -> u64 {
     units.saturating_sub(k * ups).min(ups)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Plan 0149 Phase 3: exhaustively verify `shard_index_fast` against `unit / units_per_shard`
+    /// across every valid `ShardLayout` `units_per_shard` (`1..=16384` pages) and every reachable
+    /// page across shard counts `1..=4`.
+    #[test]
+    fn shard_magic_matches_division_across_all_valid_layouts() {
+        let max_pages = (UNIT_MASK + 1) / PAGE_UNITS;
+        assert_eq!(max_pages, 16_384);
+        for pages_per_shard in 1..=max_pages {
+            let ups = pages_per_shard * PAGE_UNITS;
+            let magic = shard_magic(ups);
+            let mult = magic & 0xFFFF;
+            let shift = magic >> 16;
+            assert!(
+                (15..=29).contains(&shift),
+                "pages={pages_per_shard}: shift={shift}"
+            );
+            let limit_pages = (pages_per_shard * MAX_SHARDS).min(max_pages);
+            // Every page in 0..limit_pages: `unit >> 12` is constant within a 4096-unit page.
+            for page in 0..limit_pages {
+                let prod = page
+                    .checked_mul(mult)
+                    .expect("page * mult must not overflow u32");
+                let shard = prod >> shift;
+                let want_shard = page / pages_per_shard;
+                assert_eq!(
+                    shard, want_shard,
+                    "pages_per_shard={pages_per_shard}, page={page}, magic={magic:#x}"
+                );
+            }
+            // Also exercise full `shard_index_fast` (unit + word offset) at every shard boundary
+            // for shard counts 1..=4.
+            for shard_count in 1..=MAX_SHARDS {
+                let cap_pages = (pages_per_shard * shard_count).min(max_pages);
+                let sample_pages = [
+                    0,
+                    pages_per_shard.saturating_sub(1),
+                    pages_per_shard,
+                    cap_pages.saturating_sub(1),
+                ];
+                for &page in &sample_pages {
+                    if page >= cap_pages {
+                        continue;
+                    }
+                    for &off in &[0u32, 1, PAGE_UNITS / 2, PAGE_UNITS - 1] {
+                        let unit = page * PAGE_UNITS + off;
+                        let word = (off + page) & 15;
+                        let got = shard_index_fast(unit, word, ups, magic);
+                        let want = [unit / ups, (unit % ups) * (UNIT_WORDS as u32) + word];
+                        assert_eq!(
+                            got, want,
+                            "ups={ups} shard_count={shard_count} unit={unit} word={word}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

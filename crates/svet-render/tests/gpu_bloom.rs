@@ -85,7 +85,35 @@ fn bloom_frame(
     frame
 }
 
-/// The rgba32float tone input of `size` holding `pixels`.
+/// Encodes an `f32` into IEEE binary16 bits (round-to-nearest-even).
+fn f32_to_f16(v: f32) -> u16 {
+    let b = v.to_bits();
+    let sign = ((b >> 16) & 0x8000) as u16;
+    let exp = ((b >> 23) & 0xFF) as i32;
+    let frac = b & 0x007F_FFFF;
+    if exp == 255 {
+        return sign | 0x7C00 | if frac != 0 { 0x0200 } else { 0 };
+    }
+    let e = exp - 127 + 15;
+    if e >= 31 {
+        return sign | 0x7C00;
+    }
+    if e <= 0 {
+        if e < -10 {
+            return sign;
+        }
+        let m = (frac | 0x0080_0000) >> (14 - e);
+        return sign | (m as u16);
+    }
+    let half_frac = (frac + 0x0000_0FFF + ((frac >> 13) & 1)) >> 13;
+    if half_frac >= 0x400 {
+        sign | (((e + 1) as u16) << 10)
+    } else {
+        sign | ((e as u16) << 10) | (half_frac as u16)
+    }
+}
+
+/// The rgba16float tone input of `size` holding `pixels`.
 fn input_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -102,16 +130,17 @@ fn input_texture(
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba32Float,
+        format: wgpu::TextureFormat::Rgba16Float,
         usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
+    let half: Vec<[u16; 4]> = pixels.iter().map(|p| p.map(f32_to_f16)).collect();
     queue.write_texture(
         t.as_image_copy(),
-        bytemuck::cast_slice(pixels),
+        bytemuck::cast_slice(&half),
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(size[0] * 16),
+            bytes_per_row: Some(size[0] * 8),
             rows_per_image: None,
         },
         t.size(),

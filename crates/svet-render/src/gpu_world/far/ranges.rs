@@ -25,6 +25,7 @@ pub(super) struct QuadRanges {
 
 impl QuadRanges {
     pub(super) fn new(capacity: u32) -> Self {
+        let capacity = capacity.min(pool::MOST_POOL_QUADS as u32);
         let mut r = Self {
             capacity,
             top: 0,

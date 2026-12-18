@@ -4,6 +4,19 @@
 
 use super::*;
 
+/// The temporal pass's counted store and column reads over the last submitted encode
+/// (`counters[9]` under `COUNT_STORE`; 0 while `set_count_store` is off).
+pub fn temporal_store_reads(frame: &Frame) -> u32 {
+    let bytes = crate::readback::read_buffer(
+        &frame.device,
+        &frame.queue,
+        &frame.baked.counters,
+        super::baked::STORE_STATS_BYTES + super::baked::REJECTION_BYTES,
+        4,
+    );
+    u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]])
+}
+
 /// The temporal pass's accumulated irradiance (rgba16float: the emissive part in rgb; in a
 /// 1 at a fresh pixel, as [`irradiance`], else 0).
 pub fn accumulated(frame: &Frame) -> &wgpu::Texture {
@@ -212,9 +225,10 @@ pub fn bind_groups_built(frame: &Frame) -> u64 {
     frame.binds.built().0 + frame.exposure.binds_built().0
 }
 
-/// Texture views the frame's bind groups created so far ([`bind_groups_built`]).
+/// Texture views the frame's bind groups and far-raster targets created so far
+/// ([`bind_groups_built`]).
 pub fn views_built(frame: &Frame) -> u64 {
-    frame.binds.built().1 + frame.exposure.binds_built().1
+    frame.binds.built().1 + frame.exposure.binds_built().1 + frame.far.views_built()
 }
 
 /// The restarts of the temporal history so far: each [`Frame::reset_history`] (a size, an
@@ -222,7 +236,7 @@ pub fn views_built(frame: &Frame) -> u64 {
 /// upscaler's history alone ([`Frame::reset_upscaler_history`], a change of view). An
 /// edit's history kill is not one.
 pub fn history_restarts(frame: &Frame) -> u64 {
-    frame.restarts
+    frame.restarts.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// `Params.history` (bit 0 the lighting history, bit 1 the upscaler's) and `Params.lighting`

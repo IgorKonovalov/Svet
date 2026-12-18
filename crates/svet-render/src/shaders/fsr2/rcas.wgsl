@@ -67,9 +67,9 @@ fn rcas_tone(c: vec3<f32>, px: vec2<i32>) -> vec3<f32> {
 const RCAS_LIMIT: f32 = 0.25 - (1.0 / 16.0);
 
 // FsrRcasLoadF: the exposed colour of display pixel `p`.
-fn rcas_load(p: vec2<i32>) -> vec3<f32> {
+fn rcas_load(p: vec2<i32>, ex: f32) -> vec3<f32> {
     let c = load_clamped(rcas_in, p).rgb;
-    return prepare_rgb(c, exposure_of(exposure_in), cb.pre_exposure);
+    return prepare_rgb(c, ex, cb.pre_exposure);
 }
 
 // ffxApproximateReciprocalMedium.
@@ -87,29 +87,32 @@ fn min3(a: f32, b: f32, c: f32) -> f32 {
 }
 
 // FsrRcasF with the denoise, for display pixel `ip`.
-fn fsr_rcas(ip: vec2<i32>) -> vec3<f32> {
-    let b = rcas_load(ip + vec2<i32>(0, -1));
-    let d = rcas_load(ip + vec2<i32>(-1, 0));
-    let e = rcas_load(ip);
-    let f = rcas_load(ip + vec2<i32>(1, 0));
-    let h = rcas_load(ip + vec2<i32>(0, 1));
+fn fsr_rcas(ip: vec2<i32>, ex: f32) -> vec3<f32> {
+    let b = rcas_load(ip + vec2<i32>(0, -1), ex);
+    let d = rcas_load(ip + vec2<i32>(-1, 0), ex);
+    let e = rcas_load(ip, ex);
+    let f = rcas_load(ip + vec2<i32>(1, 0), ex);
+    let h = rcas_load(ip + vec2<i32>(0, 1), ex);
     // Luma times 2.
     let b_l = b.b * 0.5 + (b.r * 0.5 + b.g);
     let d_l = d.b * 0.5 + (d.r * 0.5 + d.g);
     let e_l = e.b * 0.5 + (e.r * 0.5 + e.g);
     let f_l = f.b * 0.5 + (f.r * 0.5 + f.g);
     let h_l = h.b * 0.5 + (h.r * 0.5 + h.g);
-    // Noise detection.
+    // Noise detection: guard zero luma range against `0 * Inf = NaN` on flat patches (Plan 0149 Phase 5).
     var nz = 0.25 * b_l + 0.25 * d_l + 0.25 * f_l + 0.25 * h_l - e_l;
-    nz = saturate(abs(nz) * approximate_reciprocal_medium(max(max3(b_l, d_l, e_l), max(f_l, h_l)) - min(min3(b_l, d_l, e_l), min(f_l, h_l))));
+    let luma_range = max(max3(b_l, d_l, e_l), max(f_l, h_l)) - min(min3(b_l, d_l, e_l), min(f_l, h_l));
+    nz = select(0.0, saturate(abs(nz) * approximate_reciprocal_medium(select(1.0, luma_range, luma_range > 0.0))), luma_range > 0.0);
     nz = -0.5 * nz + 1.0;
     // The ring's minimum and maximum.
     let mn4 = min(min(b, d), min(f, h));
     let mx4 = max(max(b, d), max(f, h));
     let peak = vec2<f32>(1.0, -4.0);
-    // The limiters: high-precision reciprocals.
-    let hit_min = mn4 * (1.0 / (4.0 * mx4));
-    let hit_max = (vec3<f32>(peak.x) - mx4) * (1.0 / (4.0 * mn4 + vec3<f32>(peak.y)));
+    // The limiters: guard zero denominators on pure black (`mx4 == 0`) and unit white (`mn4 == 1`).
+    let denom_min = 4.0 * mx4;
+    let hit_min = select(vec3<f32>(0.0), mn4 * (1.0 / select(vec3<f32>(1.0), denom_min, denom_min > vec3<f32>(0.0))), denom_min > vec3<f32>(0.0));
+    let denom_max = 4.0 * mn4 + vec3<f32>(peak.y);
+    let hit_max = select(vec3<f32>(0.0), (vec3<f32>(peak.x) - mx4) * (1.0 / select(vec3<f32>(1.0), denom_max, denom_max != vec3<f32>(0.0))), denom_max != vec3<f32>(0.0));
     let lobe3 = max(-hit_min, hit_max);
     var lobe = max(-RCAS_LIMIT, min(max3(lobe3.x, lobe3.y, lobe3.z), 0.0)) * cb.rcas_con;
     lobe *= nz;
@@ -133,24 +136,25 @@ fn remap_for_quad(a: u32) -> vec2<u32> {
     return vec2<u32>(extractBits(a, 1u, 3u), insertBits(extractBits(a, 3u, 3u), a, 0u, 1u));
 }
 
-fn curr_filter(p: vec2<u32>) {
+fn curr_filter(p: vec2<u32>, ex: f32) {
     let pos = vec2<i32>(p);
     if (any(pos >= display_size())) {
         return;
     }
-    let u = unprepare_rgb(fsr_rcas(pos), exposure_of(exposure_in));
+    let u = unprepare_rgb(fsr_rcas(pos, ex), ex);
     let c = vec3<f32>(half_rtz(u.x), half_rtz(u.y), half_rtz(u.z));
     textureStore(rcas_out, pos, vec4<f32>(rcas_tone(c, pos), 1.0));
 }
 
 @compute @workgroup_size(64, 1, 1)
 fn rcas(@builtin(local_invocation_id) lid: vec3<u32>, @builtin(workgroup_id) wg: vec3<u32>) {
+    let ex = exposure_of(exposure_in);
     var gxy = remap_for_quad(lid.x) + vec2<u32>(wg.x << 4u, wg.y << 4u);
-    curr_filter(gxy);
+    curr_filter(gxy, ex);
     gxy.x += 8u;
-    curr_filter(gxy);
+    curr_filter(gxy, ex);
     gxy.y += 8u;
-    curr_filter(gxy);
+    curr_filter(gxy, ex);
     gxy.x -= 8u;
-    curr_filter(gxy);
+    curr_filter(gxy, ex);
 }

@@ -6,19 +6,17 @@ use super::*;
 pub(super) struct Resources {
     pub(super) render: [u32; 2],
     pub(super) display: [u32; 2],
-    /// The composite's linear colour at the render size (rgba32float: the tone pass of the
-    /// composite's own arithmetic reproduces its rgba8 bytes only from f32 radiance).
+    /// The composite's linear colour at the render size (rgba16float, clamped to f16 finite
+    /// range in composite.wgsl, Plan 0149 Phase 3).
     pub(super) color: wgpu::Texture,
     /// Our input pass's depth (r32float), motion vectors (rg32float) and masks (rgba8unorm:
     /// reactive, transparency and composition, the edit flag).
     pub(super) depth: wgpu::Texture,
     pub(super) motion: wgpu::Texture,
     pub(super) reactive: wgpu::Texture,
-    /// The luminance pyramid's shading-change mip and mip 5 (r32float), and its exposure
-    /// (rg32float 1 x 1), this frame's and the last.
+    /// The luminance pyramid's shading-change mip (r32float, Plan 0149 Phase 4 drops the
+    /// unused mip 5 and auto-exposure textures).
     pub(super) luma_mip: wgpu::Texture,
-    pub(super) luma_mip5: wgpu::Texture,
-    pub(super) auto_exposure: [wgpu::Texture; 2],
     /// The reconstructed previous depth, an atomic `u32` per render pixel.
     pub(super) reconstructed: wgpu::Buffer,
     /// The reconstruct pass's dilated depth (r32float), dilated motion (rg32float, this
@@ -97,7 +95,7 @@ impl Resources {
         display: [u32; 2],
         debug: bool,
     ) -> Self {
-        use wgpu::TextureFormat::{R32Float, Rg32Float, Rgba8Unorm, Rgba16Float, Rgba32Float};
+        use wgpu::TextureFormat::{R32Float, Rg32Float, Rgba8Unorm, Rgba16Float};
         let pair = |label, format, size| [0, 1].map(|_| texture(device, label, format, size));
         let buffer = |label, size| {
             device.create_buffer(&wgpu::BufferDescriptor {
@@ -111,7 +109,7 @@ impl Resources {
         Self {
             render,
             display,
-            color: texture(device, "fsr2 colour", Rgba32Float, render),
+            color: texture(device, "fsr2 colour", Rgba16Float, render),
             depth: texture(device, "fsr2 depth", R32Float, render),
             motion: texture(device, "fsr2 motion", Rg32Float, render),
             reactive: texture(device, "fsr2 reactive", Rgba8Unorm, render),
@@ -121,8 +119,6 @@ impl Resources {
                 R32Float,
                 mip_size(render, SHADING_CHANGE_MIP as u32),
             ),
-            luma_mip5: texture(device, "fsr2 luma mip 5", R32Float, mip_size(render, 5)),
-            auto_exposure: pair("fsr2 auto exposure", Rg32Float, [1, 1]),
             reconstructed: buffer("fsr2 reconstructed depth", 4 * px(render)),
             dilated_depth: texture(device, "fsr2 dilated depth", R32Float, render),
             dilated_motion: pair("fsr2 dilated motion", Rg32Float, render),
@@ -150,7 +146,6 @@ impl Resources {
             &self.motion,
             &self.reactive,
             &self.luma_mip,
-            &self.luma_mip5,
             &self.dilated_depth,
             &self.lock_luma,
             &self.prepared,
@@ -159,7 +154,6 @@ impl Resources {
             &self.weight,
         ];
         let pairs = [
-            &self.auto_exposure,
             &self.dilated_motion,
             &self.upscaled,
             &self.lock_status,

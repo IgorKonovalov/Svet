@@ -258,7 +258,7 @@ fn jittered_arm(
         bits(read_rgba16f(d, q, visibility_pair(&frame))),
     ];
     let vis = read_rgba8(d, q, visibility_samples(&frame));
-    let color = bits(read_rgba32f(d, q, frame.fsr2().expect("FSR 2").color_in()));
+    let color = bits(read_rgba16f(d, q, frame.fsr2().expect("FSR 2").color_in()));
     let width = filtered(&frame).width() as usize;
     assert_eq!(
         color.len(),

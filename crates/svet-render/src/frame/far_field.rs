@@ -42,12 +42,16 @@ pub(crate) struct RasterUniform {
     end_t: [f32; 4],
 }
 
-/// The raster pass's targets at the internal size.
+/// The raster pass's targets at the internal size, with cached attachment views so steady frames
+/// allocate zero `TextureView`s.
 struct RasterTargets {
     size: [u32; 2],
     plane: wgpu::Texture,
     record: wgpu::Texture,
-    depth: wgpu::Texture,
+    _depth: wgpu::Texture,
+    plane_view: wgpu::TextureView,
+    record_view: wgpu::TextureView,
+    depth_view: wgpu::TextureView,
 }
 
 /// What the last raster pass drew: clip chunks and quads per level, the quads those of the
@@ -71,9 +75,13 @@ pub(crate) struct FarField {
     pub(crate) uniform: wgpu::Buffer,
     raster_uniform: wgpu::Buffer,
     layout: wgpu::BindGroupLayout,
-    pipelines: [std::sync::OnceLock<wgpu::RenderPipeline>; 2],
+    /// `[counting][ring_clip]` pipelines: `ring_clip = false` disables `discard` for Early-Z on
+    /// frustum-interior chunks (Plan 0149 Phase 1).
+    pipelines: [[std::sync::OnceLock<wgpu::RenderPipeline>; 2]; 2],
     pub(crate) counter: wgpu::Buffer,
     targets: Option<RasterTargets>,
+    /// Attachment `TextureView`s created across [`FarField::fit`] calls (0 on steady frames).
+    views_built: u64,
     stub: [wgpu::Texture; 2],
     pub(crate) drawn: std::sync::Mutex<RasterDrawn>,
     /// The last raster pass's view and ring: what [`unmirrored_in_view`] reads.
@@ -178,7 +186,9 @@ impl FarField {
                 uniform_usage,
             ),
             layout,
-            pipelines: [std::sync::OnceLock::new(), std::sync::OnceLock::new()],
+            pipelines: std::array::from_fn(|_| {
+                [std::sync::OnceLock::new(), std::sync::OnceLock::new()]
+            }),
             counter: buffer(
                 "far fragments",
                 16,
@@ -187,6 +197,7 @@ impl FarField {
                     | wgpu::BufferUsages::COPY_SRC,
             ),
             targets: None,
+            views_built: 0,
             stub: [
                 texture(device, "far plane stub", [1, 1], PLANE_FORMAT),
                 texture(device, "far record stub", [1, 1], RECORD_FORMAT),
@@ -206,12 +217,27 @@ impl FarField {
         if self.targets.as_ref().is_some_and(|t| t.size == size) {
             return;
         }
+        let plane = texture(device, "far plane", size, PLANE_FORMAT);
+        let record = texture(device, "far record", size, RECORD_FORMAT);
+        let depth = texture(device, "far depth", size, DEPTH_FORMAT);
+        let plane_view = view(&plane);
+        let record_view = view(&record);
+        let depth_view = view(&depth);
+        self.views_built += 3;
         self.targets = Some(RasterTargets {
             size,
-            plane: texture(device, "far plane", size, PLANE_FORMAT),
-            record: texture(device, "far record", size, RECORD_FORMAT),
-            depth: texture(device, "far depth", size, DEPTH_FORMAT),
+            plane,
+            record,
+            _depth: depth,
+            plane_view,
+            record_view,
+            depth_view,
         });
+    }
+
+    /// Attachment `TextureView`s created by [`FarField::fit`] so far.
+    pub(crate) fn views_built(&self) -> u64 {
+        self.views_built
     }
 
     /// The plane and record textures the hit pass binds: the raster targets, or 1 x 1 stubs.
@@ -314,9 +340,11 @@ impl FarField {
 
     /// Records the raster pass over `world`'s quads for view `v`, timed as `timer`'s pass `i`
     /// when given; with `counting`, the pipeline that counts its fragments.
+    #[allow(clippy::too_many_arguments, reason = "pass encoder takes frame caches")]
     pub(crate) fn encode(
         &self,
         device: &wgpu::Device,
+        binds: &BindCache,
         encoder: &mut wgpu::CommandEncoder,
         world: &GpuWorld,
         v: &View,
@@ -341,39 +369,18 @@ impl FarField {
             .last_view
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some((ru, bounds));
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("far raster"),
-            layout: &self.layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: self.raster_uniform.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: pool.quads.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: pool.chunks.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 3,
-                    resource: self.counter.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 4,
-                    resource: world.table().as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 5,
-                    resource: self.uniform.as_entire_binding(),
-                },
+        let bind = binds.io(
+            device,
+            &self.layout,
+            &[
+                Res::Buf(&self.raster_uniform),
+                Res::Buf(&pool.quads),
+                Res::Buf(&pool.chunks),
+                Res::Buf(&self.counter),
+                Res::Buf(world.table()),
+                Res::Buf(&self.uniform),
             ],
-        });
-        let plane = view(&t.plane);
-        let record = view(&t.record);
-        let depth = view(&t.depth);
+        );
         let clear = |view| {
             Some(wgpu::RenderPassColorAttachment {
                 view,
@@ -387,9 +394,9 @@ impl FarField {
         };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("far raster"),
-            color_attachments: &[clear(&plane), clear(&record)],
+            color_attachments: &[clear(&t.plane_view), clear(&t.record_view)],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &depth,
+                view: &t.depth_view,
                 depth_ops: Some(wgpu::Operations {
                     load: wgpu::LoadOp::Clear(0.0),
                     store: wgpu::StoreOp::Discard,
@@ -400,28 +407,40 @@ impl FarField {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        let pipeline = self.pipelines[usize::from(counting)]
-            .get_or_init(|| raster_pipeline(device, &self.layout, counting));
-        pass.set_pipeline(pipeline);
         pass.set_bind_group(0, &bind, &[]);
         pass.set_index_buffer(pool.index.slice(..), wgpu::IndexFormat::Uint32);
         let mut drawn = RasterDrawn::default();
         let eye = [ru.origin[0], ru.origin[1], ru.origin[2]];
-        for d in &draws {
-            let l = usize::from(d.level) - 1;
-            let before = drawn.quads[l];
-            let whole_under = if self.all_faces {
-                u32::MAX
-            } else {
-                WHOLE_UNDER
-            };
-            facing_runs(d, eye, whole_under, |from, to| {
-                let base = i32::try_from(4 * (d.first + from))
-                    .expect("the pool holds its quads under i32::MAX / 4");
-                pass.draw_indexed(0..6 * (to - from), base, d.slot..d.slot + 1);
-                drawn.quads[l] += u64::from(to - from);
-            });
-            drawn.chunks[l] += u32::from(drawn.quads[l] > before);
+        let whole_under = if self.all_faces {
+            u32::MAX
+        } else {
+            WHOLE_UNDER
+        };
+        let mut draw_list = |ring_clip: bool, list: &[DrawChunk]| {
+            if list.is_empty() {
+                return;
+            }
+            let pipeline = self.pipelines[usize::from(counting)][usize::from(ring_clip)]
+                .get_or_init(|| raster_pipeline(device, &self.layout, counting, ring_clip));
+            pass.set_pipeline(pipeline);
+            for d in list {
+                let l = usize::from(d.level) - 1;
+                let before = drawn.quads[l];
+                facing_runs(d, eye, whole_under, |from, to| {
+                    let base = i32::try_from(4 * (d.first + from))
+                        .expect("the pool holds its quads under i32::MAX / 4");
+                    pass.draw_indexed(0..6 * (to - from), base, d.slot..d.slot + 1);
+                    drawn.quads[l] += u64::from(to - from);
+                });
+                drawn.chunks[l] += u32::from(drawn.quads[l] > before);
+            }
+        };
+        // Draw level 1 -> 2 -> 3 so exact depth ties in ring overlaps keep the finer level;
+        // within each level draw strictly interior chunks front-to-back with `RING_CLIP = false`
+        // (Early-Z on) before boundary chunks with `RING_CLIP = true`.
+        for l in 0..3 {
+            draw_list(false, &draws.interior[l]);
+            draw_list(true, &draws.boundary[l]);
         }
         drop(pass);
         self.recorded
@@ -467,14 +486,16 @@ fn raster_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
 /// The raster pass's render pipeline as the renderer builds it (its layout, targets, depth
 /// and the fragment count off), for a pipeline-creation reading outside the frame.
 pub fn far_raster_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
-    raster_pipeline(device, &raster_layout(device), false)
+    raster_pipeline(device, &raster_layout(device), false, true)
 }
 
-/// The raster pass's pipeline, counting its fragments with `count`.
+/// The raster pass's pipeline, counting its fragments with `count` and applying per-fragment
+/// ring clipping (`discard`) when `ring_clip` is true.
 fn raster_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     count: bool,
+    ring_clip: bool,
 ) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("far raster"),
@@ -485,7 +506,10 @@ fn raster_pipeline(
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
-    let constants: &[(&str, f64)] = &[("COUNT_FRAGMENTS", if count { 1.0 } else { 0.0 })];
+    let constants: &[(&str, f64)] = &[
+        ("COUNT_FRAGMENTS", if count { 1.0 } else { 0.0 }),
+        ("RING_CLIP", if ring_clip { 1.0 } else { 0.0 }),
+    ];
     let target = |format| {
         Some(wgpu::ColorTargetState {
             format,
@@ -590,27 +614,63 @@ fn box_in_view(u: &RasterUniform, min: [f32; 3], max: [f32; 3]) -> (f32, f32, bo
     (near, far, !all.iter().any(|&b| b))
 }
 
-/// The chunks of `pool` the pass draws, in order: those inside the view's frustum whose faces'
-/// box comes nearer than their level's end and reaches past its raster start
-/// ([`raster_switch`]), or, at levels 2 and 3, lies inside the start over a finer clip chunk
-/// not mirrored (`finer_mirrored` false), which the chunk is drawn in place of.
-fn visible(
-    pool: &MeshPool,
+/// Visible clip chunks partitioned per level into strictly ring-interior chunks (Early-Z
+/// `RING_CLIP = false`, sorted front-to-back by `near`) and ring-boundary chunks (`RING_CLIP =
+/// true`, sorted front-to-back by `near`).
+#[derive(Default)]
+struct VisibleDraws {
+    interior: [Vec<DrawChunk>; 3],
+    boundary: [Vec<DrawChunk>; 3],
+}
+
+/// Partitions `chunks` into per-level interior and boundary lists sorted front-to-back by `near`.
+fn partition_visible(
+    chunks: impl Iterator<Item = DrawChunk>,
     u: &RasterUniform,
     (start, end): ([f32; 4], [f32; 4]),
     finer_mirrored: impl Fn(u8, [i32; 3]) -> bool,
-) -> Vec<DrawChunk> {
-    pool.draws
-        .values()
-        .filter(|d| {
-            let k = usize::from(d.level);
-            let (near, far, inside) = box_in_view(u, d.min, d.max);
-            inside
-                && near < end[k - 1]
-                && (far >= start[k - 1] || k > 1 && !finer_mirrored(d.level, d.chunk))
-        })
-        .copied()
-        .collect()
+) -> VisibleDraws {
+    let mut interior: [Vec<(f32, DrawChunk)>; 3] = Default::default();
+    let mut boundary: [Vec<(f32, DrawChunk)>; 3] = Default::default();
+    for d in chunks {
+        let k = usize::from(d.level);
+        let (near, far, inside) = box_in_view(u, d.min, d.max);
+        if !inside
+            || near >= end[k - 1]
+            || !(far >= start[k - 1] || k > 1 && !finer_mirrored(d.level, d.chunk))
+        {
+            continue;
+        }
+        // Small relative margin keeps interpolation rounding from crossing either ring edge.
+        let eps = 1e-4 * far.max(1.0);
+        if near > start[k - 1] + eps && far + eps < end[k - 1] {
+            interior[k - 1].push((near, d));
+        } else {
+            boundary[k - 1].push((near, d));
+        }
+    }
+    let sort_strip = |mut v: Vec<(f32, DrawChunk)>| -> Vec<DrawChunk> {
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        v.into_iter().map(|(_, d)| d).collect()
+    };
+    VisibleDraws {
+        interior: interior.map(sort_strip),
+        boundary: boundary.map(sort_strip),
+    }
+}
+
+/// The chunks of `pool` the pass draws, partitioned per level into interior and boundary lists
+/// sorted front-to-back by `near`: those inside the view's frustum whose faces' box comes nearer
+/// than their level's end and reaches past its raster start ([`raster_switch`]), or, at levels 2
+/// and 3, lies inside the start over a finer clip chunk not mirrored (`finer_mirrored` false),
+/// which the chunk is drawn in place of.
+fn visible(
+    pool: &MeshPool,
+    u: &RasterUniform,
+    bounds: ([f32; 4], [f32; 4]),
+    finer_mirrored: impl Fn(u8, [i32; 3]) -> bool,
+) -> VisibleDraws {
+    partition_visible(pool.draws.values().copied(), u, bounds, finer_mirrored)
 }
 
 /// The quads under which a chunk is drawn whole, in one draw ([`facing_runs`]): the vertex
@@ -618,23 +678,26 @@ fn visible(
 const WHOLE_UNDER: u32 = 4096;
 
 /// Calls `draw` with each run of `d`'s quads to draw from `eye` (voxels), as `from..to` past
-/// the chunk's first quad: the directions that can face the eye, adjacent ones joined, at most
-/// three runs. A `+` direction is kept while the eye is past its lowest face plane less one
-/// cell of the level, a `-` direction while it is short of its highest plus one, so a face
-/// within rounding of edge-on is drawn; a direction skipped holds only faces the pipeline's
-/// back-face cull drops. A chunk of fewer than `whole_under` quads keeps all six, one run.
+/// the chunk's first quad: the directions that can face the eye in sign-major run order
+/// (`slot = 3 * dir + axis`, `[-X, -Y, -Z, +X, +Y, +Z]`), adjacent ones joined, averaging 1.75
+/// runs across the 8 octants. A `+` direction is kept while the eye is past its lowest face
+/// plane less one cell of the level, a `-` direction while it is short of its highest plus one,
+/// so a face within rounding of edge-on is drawn; a direction skipped holds only faces the
+/// pipeline's back-face cull drops. A chunk of fewer than `whole_under` quads keeps all six,
+/// one run.
 fn facing_runs(d: &DrawChunk, eye: [f32; 3], whole_under: u32, mut draw: impl FnMut(u32, u32)) {
     let all = d.ends[5] < whole_under;
     let cell = (1u32 << d.level) as f32;
     let (mut from, mut to) = (0, 0);
-    for f in 0..6 {
-        let start = if f == 0 { 0 } else { d.ends[f - 1] };
-        let end = d.ends[f];
+    for s in 0..6 {
+        let start = if s == 0 { 0 } else { d.ends[s - 1] };
+        let end = d.ends[s];
+        let axis = s % 3;
         let kept = all
-            || if f % 2 == 1 {
-                eye[f / 2] > d.plane[f] - cell
+            || if s >= 3 {
+                eye[axis] > d.plane[s] - cell
             } else {
-                eye[f / 2] < d.plane[f] + cell
+                eye[axis] < d.plane[s] + cell
             };
         if start == end || !kept {
             continue;
@@ -776,17 +839,17 @@ mod tests {
         }
     }
 
-    /// A chunk at level 1 with `n` quads in each direction; on every axis its `+` faces' lowest
-    /// plane is at 100 and its `-` faces' highest at 110.
+    /// A chunk at level 1 with `n` quads in each sign-major slot (`[-X, -Y, -Z, +X, +Y, +Z]`);
+    /// on every axis its `-` faces' highest plane is at 110 and its `+` faces' lowest at 100.
     fn chunk_of(n: [u32; 6]) -> DrawChunk {
         let mut ends = n;
-        for f in 1..6 {
-            ends[f] += ends[f - 1];
+        for s in 1..6 {
+            ends[s] += ends[s - 1];
         }
         DrawChunk {
             first: 40,
             ends,
-            plane: [110.0, 100.0, 110.0, 100.0, 110.0, 100.0],
+            plane: [110.0, 110.0, 110.0, 100.0, 100.0, 100.0],
             slot: 0,
             level: 1,
             chunk: [0; 3],
@@ -803,32 +866,44 @@ mod tests {
         out
     }
 
-    /// The directions drawn from an eye: off a corner the three toward it, as separate runs
-    /// or joined where adjacent; between the two planes of an axis both of its directions;
-    /// a direction is kept to one cell (2 voxels at level 1) behind its plane and no further;
-    /// an empty direction joins its neighbours; all six are one run, and so is a chunk of
-    /// fewer quads than the count it is drawn whole under (the switch's arm: every chunk).
+    /// The directions drawn from an eye in sign-major run order (`slot = 3 * dir + axis`): off a
+    /// corner the three toward it, joined where adjacent, averaging `14 / 8 = 1.75` runs across
+    /// the 8 octants (down from `2.5` in axis-major order); between the two planes of an axis
+    /// both of its directions; a direction is kept to one cell (2 voxels at level 1) behind its
+    /// plane and no further; an empty direction joins its neighbours; all six are one run, and so
+    /// is a chunk of fewer quads than the count it is drawn whole under.
     #[test]
     fn the_runs_drawn_are_the_directions_toward_the_eye() {
+        // Sign-major slots: 0:-X(1), 1:-Y(2), 2:-Z(3), 3:+X(4), 4:+Y(5), 5:+Z(6)
+        // Ends: [1, 3, 6, 10, 15, 21]
         let d = chunk_of([1, 2, 3, 4, 5, 6]);
-        assert_eq!(runs(&d, [0.0; 3], false), [(0, 1), (3, 6), (10, 15)]);
-        assert_eq!(runs(&d, [200.0; 3], false), [(1, 3), (6, 10), (15, 21)]);
-        assert_eq!(runs(&d, [200.0, 0.0, 0.0], false), [(1, 6), (10, 15)]);
-        assert_eq!(runs(&d, [0.0, 105.0, 0.0], false), [(0, 1), (3, 15)]);
-        assert_eq!(runs(&d, [105.0; 3], false), [(0, 21)]);
-        assert_eq!(runs(&d, [0.0; 3], true), [(0, 21)]);
-        // One cell behind a plane: `+x` at 100 is kept from past 98, `-x` at 110 to under 112.
-        assert_eq!(runs(&d, [98.5, 0.0, 0.0], false), [(0, 6), (10, 15)]);
+        assert_eq!(runs(&d, [0.0; 3], false), [(0, 6)]);
+        assert_eq!(runs(&d, [200.0; 3], false), [(6, 21)]);
+        assert_eq!(runs(&d, [200.0, 0.0, 0.0], false), [(1, 10)]);
         assert_eq!(
-            runs(&d, [98.0, 0.0, 0.0], false),
+            runs(&d, [0.0, 200.0, 0.0], false),
             [(0, 1), (3, 6), (10, 15)]
         );
-        let past = [(1, 3), (6, 10), (15, 21)];
-        assert_eq!(
-            runs(&d, [111.5, 200.0, 200.0], false),
-            [(0, 3), past[1], past[2]]
-        );
-        assert_eq!(runs(&d, [112.0, 200.0, 200.0], false), past);
+        assert_eq!(runs(&d, [0.0, 105.0, 0.0], false), [(0, 6), (10, 15)]);
+        assert_eq!(runs(&d, [105.0; 3], false), [(0, 21)]);
+        assert_eq!(runs(&d, [0.0; 3], true), [(0, 21)]);
+        // One cell behind a plane: `+x` (slot 3) at 100 is kept from past 98, `-x` (slot 0) at
+        // 110 to under 112.
+        assert_eq!(runs(&d, [98.5, 0.0, 0.0], false), [(0, 10)]);
+        assert_eq!(runs(&d, [98.0, 0.0, 0.0], false), [(0, 6)]);
+        assert_eq!(runs(&d, [111.5, 200.0, 200.0], false), [(0, 1), (6, 21)]);
+        assert_eq!(runs(&d, [112.0, 200.0, 200.0], false), [(6, 21)]);
+        // All 8 octants: 4 octants merge to 1 run, 2 to 2 runs, 2 to 3 runs -> 14 / 8 = 1.75.
+        let mut octant_runs = 0usize;
+        for sx in [0.0, 200.0] {
+            for sy in [0.0, 200.0] {
+                for sz in [0.0, 200.0] {
+                    octant_runs += runs(&d, [sx, sy, sz], false).len();
+                }
+            }
+        }
+        assert_eq!(octant_runs, 14, "14 / 8 = 1.75 runs per octant");
+        // Gap: slots 0:-X(1), 2:-Z(3), 5:+Z(6) -> ends [1, 1, 4, 4, 4, 10]
         let gap = chunk_of([1, 0, 3, 0, 0, 6]);
         assert_eq!(runs(&gap, [0.0; 3], false), [(0, 4)]);
         assert_eq!(runs(&gap, [200.0; 3], false), [(4, 10)]);
@@ -836,6 +911,51 @@ mod tests {
         facing_runs(&gap, [200.0; 3], 11, |a, b| whole.push((a, b)));
         assert_eq!(whole, [(0, 10)]);
         assert_eq!(runs(&chunk_of([0; 6]), [0.0; 3], true), []);
+    }
+
+    /// `partition_visible` puts chunks strictly inside `[start, end)` into `interior` sorted
+    /// front-to-back by `near` and puts boundary-crossing chunks into `boundary`.
+    #[test]
+    fn visible_chunks_split_interior_front_to_back_and_boundary() {
+        let v = View {
+            origin: [0.0, 0.0, 0.0],
+            right: [0.0, -1.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fwd: [1.0, 0.0, 0.0],
+            tan_left: 1.0,
+            tan_right: 1.0,
+            tan_up: 1.0,
+            tan_down: 1.0,
+            aspect: 1.0,
+            rect: [0, 0, 64, 64],
+            unit_scale: 1.0,
+            unit_offset: 0.0,
+            jitter: [0.0, 0.0],
+            ..View::default()
+        };
+        let bounds = (
+            [100.0, 400.0, 800.0, 2000.0],
+            [450.0, 900.0, 2000.0, 2000.0],
+        );
+        let ru = raster_uniform(&v, [64, 64], bounds);
+        let mk = |slot: u32, x0: f32, x1: f32| DrawChunk {
+            slot,
+            min: [x0, -10.0, -10.0],
+            max: [x1, 10.0, 10.0],
+            ..chunk_of([1; 6])
+        };
+        let chunks = [
+            mk(1, 50.0, 150.0),  // crosses start=100 -> boundary
+            mk(2, 300.0, 350.0), // interior, near=300
+            mk(3, 150.0, 200.0), // interior, near=150
+            mk(4, 420.0, 500.0), // crosses end=450 -> boundary
+            mk(5, 500.0, 600.0), // past end=450 -> culled
+        ];
+        let vis = partition_visible(chunks.into_iter(), &ru, bounds, |_, _| true);
+        let int_slots: Vec<u32> = vis.interior[0].iter().map(|d| d.slot).collect();
+        let bnd_slots: Vec<u32> = vis.boundary[0].iter().map(|d| d.slot).collect();
+        assert_eq!(int_slots, [3, 2], "interior sorted front-to-back by near");
+        assert_eq!(bnd_slots, [1, 4], "boundary sorted front-to-back by near");
     }
 
     /// The raster pass's source parses and validates under naga.
