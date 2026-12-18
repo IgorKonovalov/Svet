@@ -73,6 +73,19 @@ pub fn sun_term_causes(gpu: &GpuWorld) -> sun_term::SunTermCauses {
     gpu.sun_terms().causes()
 }
 
+/// The sun term's tile of world column `x` in `layer` (0 the near map, `k` clip level `k`) as
+/// the stale set's books hold it, and the highest top last written to it (`None` for a tile
+/// with no top, or an absent one).
+pub fn sun_term_state(
+    gpu: &GpuWorld,
+    layer: u8,
+    x: [i32; 2],
+) -> (sun_term::SunTileState, Option<i32>) {
+    let span = sun_term::tile_span(layer);
+    let col = x.map(|v| v.div_euclid(span));
+    gpu.sun_terms().state(sun_term::SunTile { layer, col })
+}
+
 /// The store's texel of world column `x` in `layer` (0 the near map, `k` clip level `k`):
 /// its texel in that layer's texture (`sun_store_textures`; a level's in its array layer
 /// `k - 1`), `None` where the layer's window does not hold the column.
@@ -199,6 +212,14 @@ pub fn clip_table_base(gpu: &GpuWorld) -> u32 {
 /// with no far field set.
 pub fn far_stats(gpu: &GpuWorld) -> Option<FarStats> {
     gpu.far_stats()
+}
+
+/// The level tiles whose absent mark the GPU holds set after the last sync (a clip chunk
+/// of the column that the level holds at rest is not mirrored; the horizon walk reads the
+/// next coarser level there): per level 1 to 3, the marked columns in clip chunks of that
+/// level, ascending. Empty with no far field set.
+pub fn far_marked_tiles(gpu: &GpuWorld) -> [Vec<[i32; 2]>; 3] {
+    gpu.far_marked_tiles()
 }
 
 /// Whether clip chunk `at` is mirrored: held by the far field with no upload of it pending;

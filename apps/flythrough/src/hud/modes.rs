@@ -748,7 +748,6 @@ impl Modes {
             super::media::write_media_words(out, self.aerial, &self.media, self.sun_z());
             out.push_str(self.leaf_shadow.words());
             self.write_key_far(out);
-            self.write_no_record(out);
             if l.entity_sun_shadow != svet_render::settings::EntitySunShadow::default() {
                 let _ = write!(out, "entity sun shadow {}, ", l.entity_sun_shadow.name());
             }
@@ -1036,6 +1035,5 @@ impl std::fmt::Display for LampWords {
 
 mod exposure;
 mod sky_words;
-pub(crate) use sky_words::no_record_words;
 #[cfg(test)]
 mod tests;

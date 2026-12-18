@@ -275,9 +275,15 @@ fn passes_filter(rec: HitRecord, vis: vec4<f32>, stored: bool) -> bool {
 // The most a covered face's no-record value from summaries reads (`no_record_value`).
 const COVER_CAP: f32 = 0.15;
 
-// Whether a no-record face holds its value (`no_record_value`) with no sky ray (`NoRecordHold::Held`).
-fn no_record_held() -> bool {
-    return (params.lighting2 & LIGHTING2_NO_RECORD_HELD) != 0u;
+// Whether the no-record face at hit `p` with face normal `nf` holds its value (`no_record_value`)
+// with no sky ray (ADR-0118): a face in the open holds. A covered face (its hit lifted SEED_LIFT
+// along `nf` under its own column's top, `no_record_value`'s test for the cap) casts the sky ray,
+// its pair seeded from the capped value: the column map reads a porous cover as a roof, and the
+// ray finds its gaps. A covered face where the light pass draws no sky ray (`drawn` false:
+// walk.wgsl's `sky_ray_drawn`, light history off) holds too: no ray finds the gaps there.
+// shade.wgsl's `sky_chained` makes the same test.
+fn no_record_holds(p: vec3<f32>, nf: vec3<f32>, drawn: bool) -> bool {
+    return !drawn || !under_own_column(p + nf * SEED_LIFT);
 }
 
 // The record at word `rec`'s sky visibility for `face` in x, with a 1 in y; 0 where its mask
@@ -462,7 +468,7 @@ fn ramp_store_light(rec: HitRecord, nf: vec3<f32>, wr: f32) -> RampStore {
     if (sky_on()) {
         var sv = store_sky_visibility(head, voxel, face);
         if (sv.y == 0.0) {
-            sv = store_sky_fallback(head, voxel, face, rec.p, nf);
+            sv = store_sky_fallback(head, voxel, face, rec.p, nf, true);
         }
         if (sv.y > 0.0) {
             out.light += sky_baked_term(head, voxel, face, sv.x, rec, nf) * (1.0 - wr);

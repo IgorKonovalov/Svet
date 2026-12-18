@@ -164,7 +164,11 @@ that holds the frame's corners plus a margin over 8 degrees, the turn at which t
 keyed again. The coarsest level's clip chunks in the cone then go ahead of the full chunks
 outside the priority footprint, and `StreamEvents::view` hands the mirror the view its uploads
 follow. **With no view every clip chunk counts as in view**, so the full tier waits for the
-coarsest level's whole ball; a game that streams clip levels sets one. A start that wants
+coarsest level's whole ball; a game that streams clip levels sets one. Under a sun or a moon,
+pass the view through `svet_runtime::streaming::key_light_sweep(view, toward_light, top_span,
+far_limit)` first (`StreamView::with_sweep`, ADR-0119): the coarsest level's chunks that can
+shadow what the cone holds, out to the world's top span over the light's tangent, then fill
+before the finer levels, so far shadows stand from the coarsest fill on. A start that wants
 ground from its first frame waits for `svet_runtime::startup::far_ground` (the coarsest
 level's chunks in the cone, with no margin while the camera cannot turn) to be generated and
 mirrored: `Stage::Far`.

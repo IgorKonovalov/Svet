@@ -9,7 +9,9 @@
 //! the shell that left its keep ball; after anything else it scans the level's residents.
 //!
 //! Among themselves the clip jobs run in view first ([`StreamView`]; with none set every job
-//! is in view), then the coarser level first, then in a finer level a *ring* job (a clip
+//! is in view), the coarsest level's *casters* (out of view, inside the view's sweep toward
+//! the key light, ADR-0119) after the coarsest level in view and before every finer level,
+//! then the coarser level first, then in a finer level a *ring* job (a clip
 //! chunk reaching past its finer level's switch distance, where it is drawn) before a
 //! *fallback* job (a clip chunk wholly inside it, drawn only where a finer chunk is absent),
 //! then nearer first by the squared distance in voxels from the centre of the nearest focus
@@ -29,8 +31,9 @@ use super::{Streamer, unit_step};
 use crate::clip::{CLIP_LEVELS, ClipCoord, ClipResidency};
 use crate::coords::{CHUNK_EDGE, ChunkCoord};
 
-/// What the far field's fill order looks toward (ADR-0116): a cone from the focus. It moves
-/// only the order the clip chunks arrive in, never what the world holds once they have.
+/// What the far field's fill order looks toward (ADR-0116): a cone from the focus, and
+/// optionally a sweep of it toward the key light (ADR-0119). It moves only the order the clip
+/// chunks arrive in, never what the world holds once they have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StreamView {
     /// The cone's axis, a unit vector in Q14.
@@ -39,6 +42,8 @@ pub struct StreamView {
     cos_half: i32,
     /// One over the half angle's sine in Q14, a function of `cos_half`; at most 64.
     back: i64,
+    /// The sweep: a unit direction in Q14 and a reach in voxels ([`StreamView::with_sweep`]).
+    sweep: Option<([i32; 3], u32)>,
 }
 
 /// One in Q14.
@@ -59,16 +64,40 @@ impl StreamView {
             forward,
             cos_half,
             back: Q14 * Q14 / sin.max(Q14 / 64),
+            sweep: None,
         }
     }
 
-    /// Whether the order keyed for `self` is keyed again for `to`: another half angle, or an
-    /// axis turned past [`StreamView::STEP_COS`].
+    /// Also wants, for the coarsest level only, the clip chunks the cone holds once it is
+    /// moved up to `reach` voxels along `toward` (a unit vector in Q14): what can cast a
+    /// shadow into the view when `toward` points at the key light (ADR-0119). They are taken
+    /// after the coarsest level in view and before every finer level. An order hint: it
+    /// changes no chunk. The reach is held to 2^16 voxels: the test tries the cone every half
+    /// span of a chunk along it.
+    pub fn with_sweep(self, toward: [i32; 3], reach: u32) -> Self {
+        Self {
+            sweep: Some((toward, reach.min(1 << 16))),
+            ..self
+        }
+    }
+
+    /// Whether the order keyed for `self` is keyed again for `to`: another half angle, an
+    /// axis turned past [`StreamView::STEP_COS`], or another sweep (set or unset, its
+    /// direction turned past the same step, or its reach moved by over an eighth of the
+    /// longer one).
     pub(crate) fn turned(&self, to: &StreamView) -> bool {
-        let dot: i64 = (0..3)
-            .map(|a| i64::from(self.forward[a]) * i64::from(to.forward[a]))
-            .sum();
-        self.cos_half != to.cos_half || dot < i64::from(Self::STEP_COS) * Q14
+        let dot = |a: [i32; 3], b: [i32; 3]| -> i64 {
+            (0..3).map(|k| i64::from(a[k]) * i64::from(b[k])).sum()
+        };
+        let step = i64::from(Self::STEP_COS) * Q14;
+        let swept = match (self.sweep, to.sweep) {
+            (None, None) => false,
+            (Some((a, ra)), Some((b, rb))) => {
+                dot(a, b) < step || u64::from(ra.abs_diff(rb)) * 8 > u64::from(ra.max(rb))
+            }
+            _ => true,
+        };
+        self.cos_half != to.cos_half || dot(self.forward, to.forward) < step || swept
     }
 
     /// Whether clip chunk `at` is in view from the centre of focus full chunk `focus`: its
@@ -77,6 +106,35 @@ impl StreamView {
     /// its axis by the radius over the half angle's sine, which holds every sphere that
     /// meets the cone. Positions are Q7 voxels, held to 2^22 voxels from the focus.
     pub fn holds_clip(&self, focus: ChunkCoord, at: ClipCoord) -> bool {
+        self.holds_moved(focus, at, [0; 3], 0)
+    }
+
+    /// Whether clip chunk `at` lies in the sweep from the centre of focus full chunk `focus`:
+    /// the cone moved along the sweep's direction by some distance from 0 to its reach holds
+    /// it ([`StreamView::holds_clip`]'s test). False with no sweep set. Conservative: the
+    /// cone is tried every half span of the chunk along the sweep, the chunk's sphere grown
+    /// by a quarter span, so no move between two tries is missed.
+    pub fn sweeps_clip(&self, focus: ChunkCoord, at: ClipCoord) -> bool {
+        let Some((toward, reach)) = self.sweep else {
+            return false;
+        };
+        let (reach, step) = (i64::from(reach), (at.span() / 2).max(1));
+        let mut t = 0;
+        loop {
+            let moved = toward.map(|c| (i64::from(c) * t) >> 14);
+            if self.holds_moved(focus, at, moved, step / 2 + 1) {
+                return true;
+            }
+            if t >= reach {
+                return false;
+            }
+            t = (t + step).min(reach);
+        }
+    }
+
+    /// [`StreamView::holds_clip`] with the cone's apex moved by `moved` voxels from the focus
+    /// chunk's centre and the chunk's sphere grown by `grow` voxels.
+    fn holds_moved(&self, focus: ChunkCoord, at: ClipCoord, moved: [i64; 3], grow: i64) -> bool {
         let cos = i64::from(self.cos_half);
         if cos <= -Q14 {
             return true;
@@ -84,10 +142,10 @@ impl StreamView {
         let edge = i64::from(CHUNK_EDGE);
         let (lo, span) = (at.min_voxel(), at.span());
         // Half a cube's diagonal is under 887/1024 of its edge.
-        let radius = (span + edge) * 887 / 1024 + 2;
+        let radius = (span + edge) * 887 / 1024 + 2 + grow;
         let (mut dot, mut len2, mut f2) = (0i64, 0i64, 0i64);
         for (a, f) in self.forward.map(i64::from).into_iter().enumerate() {
-            let c = lo[a] + span / 2 - (i64::from(focus.0[a]) * edge + edge / 2);
+            let c = lo[a] + span / 2 - (i64::from(focus.0[a]) * edge + edge / 2) - moved[a];
             let v = (c.clamp(-(1 << 22), 1 << 22) << 7) + ((f * radius * self.back) >> 21);
             dot += v * f;
             len2 += v * v;
@@ -108,8 +166,9 @@ impl StreamView {
 /// among the clip jobs; [`ClipKey::class`] places them among the near jobs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct ClipKey {
-    /// Outside the view; false for every job when no view is set.
-    pub(super) outside: bool,
+    /// Where the job stands by the view: [`PLACE_COARSEST`], [`PLACE_CASTER`],
+    /// [`PLACE_FINER`] or [`PLACE_OUTSIDE`]. With no view set every job is in view.
+    pub(super) place: u8,
     /// Levels under the coarsest one streamed: 0 at the coarsest.
     pub(super) finer: u8,
     /// Wholly inside its finer level's switch distance; false at the coarsest level.
@@ -119,14 +178,24 @@ pub(super) struct ClipKey {
     pub(super) at: ClipCoord,
 }
 
+/// A [`ClipKey::place`]: the coarsest level in view.
+const PLACE_COARSEST: u8 = 0;
+/// The coarsest level out of view and inside the view's sweep (ADR-0119).
+const PLACE_CASTER: u8 = 1;
+/// A finer level in view.
+const PLACE_FINER: u8 = 2;
+/// Out of view, and no caster.
+const PLACE_OUTSIDE: u8 = 3;
+
 impl ClipKey {
-    /// The job's class in the workers' order (`Queue::take`): the coarsest level in view,
-    /// a finer level in view, out of view.
+    /// The job's class in the workers' order (`Queue::take`): the coarsest level in view; a
+    /// caster or a finer level in view (the casters first, by the key's own order); out of
+    /// view.
     pub(super) fn class(&self) -> u8 {
-        match (self.outside, self.finer) {
-            (false, 0) => 1,
-            (false, _) => 3,
-            (true, _) => 5,
+        match self.place {
+            PLACE_COARSEST => 1,
+            PLACE_CASTER | PLACE_FINER => 3,
+            _ => 5,
         }
     }
 }
@@ -333,7 +402,7 @@ impl ClipPlan {
             l.in_flight.insert(c);
             l.wanted_since.entry(c).or_insert(tick);
             jobs.push(ClipKey {
-                outside: false,
+                place: PLACE_COARSEST,
                 finer: 0,
                 fallback: false,
                 d2: 0,
@@ -373,7 +442,7 @@ impl ClipPlan {
                         l.in_flight.insert(c);
                         l.wanted_since.entry(c).or_insert(tick);
                         jobs.push(ClipKey {
-                            outside: false,
+                            place: PLACE_COARSEST,
                             finer: 0,
                             fallback: false,
                             d2: 0,
@@ -415,10 +484,19 @@ impl ClipPlan {
         }
         let (d2, far2) = best.unwrap_or((i64::MAX, i64::MAX));
         let finer = self.levels.len() as u8 - at.level;
+        let place = match self.view {
+            Some(v) if !focus.iter().any(|f| v.holds_clip(*f, at)) => {
+                if finer == 0 && focus.iter().any(|f| v.sweeps_clip(*f, at)) {
+                    PLACE_CASTER
+                } else {
+                    PLACE_OUTSIDE
+                }
+            }
+            _ if finer == 0 => PLACE_COARSEST,
+            _ => PLACE_FINER,
+        };
         ClipKey {
-            outside: self
-                .view
-                .is_some_and(|v| !focus.iter().any(|f| v.holds_clip(*f, at))),
+            place,
             finer,
             fallback: finer > 0 && switch > 0 && far2 <= switch * switch,
             d2,
@@ -550,8 +628,9 @@ impl ClipPlan {
 
 impl Streamer {
     /// Sets what the far field's fill order looks toward, or nothing (ADR-0116): the clip
-    /// jobs in view are taken first, and those out of view after the LOD-only tier. With none
-    /// every clip job counts as in view. The next [`Streamer::update`] takes it: at once when
+    /// jobs in view are taken first, and those out of view after the LOD-only tier; a view
+    /// with a sweep ([`StreamView::with_sweep`]) takes the coarsest level's jobs in the sweep
+    /// before the finer levels' in view (ADR-0119). With none every clip job counts as in view. The next [`Streamer::update`] takes it: at once when
     /// the focus chunks changed, else only once the view has turned more than 8 degrees
     /// from the one the order was keyed for. [`crate::StreamEvents::view`] is the keyed one.
     pub fn set_view(&mut self, view: Option<StreamView>) {
@@ -600,5 +679,23 @@ mod tests {
         assert!(!a.turned(&b) && a.turned(&c) && b.turned(&c));
         assert!(!a.turned(&view(47.9, 50.0)) && a.turned(&view(48.1, 50.0)));
         assert!(a.turned(&view(40.0, 51.0)), "another half angle");
+    }
+
+    /// The order is keyed again for a sweep set or unset, turned past the step, or whose reach
+    /// moved by over an eighth, and kept through less.
+    #[test]
+    fn a_sweep_turns_past_the_step_or_an_eighth_of_its_reach() {
+        let a = view(40.0, 50.0);
+        let to = |deg: f64, reach: u32| {
+            let r = deg.to_radians();
+            let q = |v: f64| (v * 16384.0).round() as i32;
+            a.with_sweep([q(r.cos()), 0, q(r.sin())], reach)
+        };
+        let s = to(30.0, 800);
+        assert!(a.turned(&s) && s.turned(&a), "set and unset");
+        assert!(!s.turned(&to(30.0, 800)) && !s.turned(&to(35.0, 880)));
+        assert!(s.turned(&to(40.0, 800)), "10 degrees");
+        assert!(s.turned(&to(30.0, 1000)) && s.turned(&to(30.0, 690)));
+        assert!(!to(30.0, 0).turned(&to(30.0, 0)));
     }
 }

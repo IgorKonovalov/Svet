@@ -189,24 +189,53 @@ fn near_box(x: vec2<i32>, size: i32) -> ColumnBox {
     return ColumnBox(k * 64 + local * s, s, column_height(top));
 }
 
-// The finest clip level's box of edge `size` (a power of two, held to the level's map cell of
-// two level cells to its clip chunk's edge) holding column `x`: its tile's mip of that edge. A
-// level holds `x` where its window does; height 3e38 where no level does.
+// Whether level `k`'s tile at wrapped column `tile` carries the absent mark
+// (`GpuWorld::flush_far`): a clip chunk of its column that the level holds at rest is not
+// mirrored. The marks follow the levels' table entries in `chunk_table`, W^2 a level.
+fn level_marked(k: u32, tile: vec2<i32>) -> bool {
+    let w = far.window;
+    let at = far.table_base + 3u * u32(w * w * w) + (k - 1u) * u32(w * w) + u32(tile.x + w * tile.y);
+    return chunk_table[at] != 0u;
+}
+
+// Level `k`'s box of edge `size` (a power of two, held to the level's map cell of two level
+// cells to its clip chunk's edge) holding column `x`, which its window holds.
+fn level_read(k: u32, x: vec2<i32>, size: i32) -> ColumnBox {
+    let chunk = x >> vec2<u32>(6u + k);
+    let s = clamp(size, COLUMN_CELL << k, 64 << k);
+    let m = firstTrailingBit(u32(s)) - (k + 1u);
+    let w = far.window;
+    let tile = ((chunk % w) + w) % w;
+    let base = chunk << vec2<u32>(6u + k);
+    let local = (x - base) / s;
+    let top = textureLoad(level_columns, tile * (COLUMN_CELLS >> m) + local, i32(k - 1u), i32(m)).x;
+    return ColumnBox(base + local * s, s, column_height(top));
+}
+
+// The finest clip level's box of edge `size` holding column `x` ([`level_read`]). A level
+// holds `x` where its window does, but a level whose tile there carries the absent mark is
+// passed over for the next coarser level whose window holds `x` (ADR-0119's Outcome); with
+// none, the marked level is read. The coarsest level is read as it is. Height 3e38 where no
+// level holds `x`.
 fn level_box(x: vec2<i32>, size: i32) -> ColumnBox {
+    var marked = 0u;
     for (var k = 1u; k <= far.levels; k++) {
         let chunk = x >> vec2<u32>(6u + k);
         let rel = chunk - clip_min(k).xy;
         if (any(rel < vec2<i32>(0)) || any(rel >= vec2<i32>(far.window))) {
             continue;
         }
-        let s = clamp(size, COLUMN_CELL << k, 64 << k);
-        let m = firstTrailingBit(u32(s)) - (k + 1u);
         let w = far.window;
-        let tile = ((chunk % w) + w) % w;
-        let base = chunk << vec2<u32>(6u + k);
-        let local = (x - base) / s;
-        let top = textureLoad(level_columns, tile * (COLUMN_CELLS >> m) + local, i32(k - 1u), i32(m)).x;
-        return ColumnBox(base + local * s, s, column_height(top));
+        if (k < far.levels && level_marked(k, ((chunk % w) + w) % w)) {
+            if (marked == 0u) {
+                marked = k;
+            }
+            continue;
+        }
+        return level_read(k, x, size);
+    }
+    if (marked != 0u) {
+        return level_read(marked, x, size);
     }
     return ColumnBox(x, size, 3.0e38);
 }

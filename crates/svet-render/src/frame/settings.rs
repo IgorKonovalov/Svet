@@ -836,10 +836,6 @@ pub struct Lighting {
     /// An entity's key shadow on a world cube face ([`EntitySunShadow`]; default `Hard`): the
     /// light pass's entity-only walk toward the key light (ADR-0117).
     pub entity_sun_shadow: EntitySunShadow,
-    /// Whether that value is held or seeds the sky ray ([`NoRecordHold`]; default `Held`). The
-    /// question it answers: does a face with no record read truer from a held value or from
-    /// its own sky ray's mean?
-    pub no_record_hold: NoRecordHold,
 }
 
 /// [`Lighting::key_step`] by default, in degrees (Plan 0095 Phase 8, a guess: 10 s of the
@@ -894,7 +890,6 @@ impl Default for Lighting {
             key_step: DEFAULT_KEY_STEP,
             key_cover: KeyCover::Off,
             entity_sun_shadow: EntitySunShadow::Hard,
-            no_record_hold: NoRecordHold::default(),
         }
     }
 }

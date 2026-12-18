@@ -12,10 +12,13 @@
 use flythrough::test_support as support;
 
 use flythrough::cave::ROCK;
+use std::collections::BTreeMap;
+
 use support::queue::*;
 use svet_render::debug;
-use svet_render::settings::{Lighting, NoRecordHold};
+use svet_render::settings::{Lighting, LookSettings};
 use svet_render::sky::{Body, Sky};
+use svet_render::test_support::FrameSetters;
 use svet_world::{AIR, ChunkCoord, ChunkExtent, FnSource, World};
 
 /// The floor's top: rock under this `z` in every column.
@@ -177,24 +180,188 @@ fn floor_pixels(read: &[([f32; 4], f32, u8)]) -> Vec<usize> {
         .collect()
 }
 
+/// The lighting pixels on the floor past the held chunk in x, at least 8 voxels clear of the
+/// slab's box: open ground in a chunk whose reach holds [`HELD`], so it holds no record.
+fn open_floor_pixels(read: &[([f32; 4], f32, u8)]) -> Vec<usize> {
+    read.iter()
+        .enumerate()
+        .filter(|(_, (h, _, w))| {
+            h[3] < 1e30
+                && (h[2] - FLOOR_TOP as f32).abs() < 1e-3
+                && h[0] >= (HELD_XY.end + 8) as f32
+                && h[0] < 312.0
+                && no_record(*w)
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The crown's sheet of [`crown_world`]: one voxel thick, 28 voxels over the floor.
+const CROWN_Z: i32 = FLOOR_TOP + 28;
+/// The trunk's face toward the eye, and its span in y.
+const TRUNK_X: i32 = 224;
+const TRUNK_Y: std::ops::Range<i32> = 216..232;
+
+/// A trunk under a porous crown: rock under [`FLOOR_TOP`], a trunk of rock in the held chunk
+/// (x from [`TRUNK_X`] 12 voxels, y over [`TRUNK_Y`]) up to the crown, and the crown a sheet
+/// at [`CROWN_Z`] over chunks 2 to 4 in x and y, three voxels in four of it gaps (one voxel
+/// in each 2 x 2 square is rock): each column map cell holds a voxel of it, so the map reads
+/// a roof.
+fn crown_world() -> World {
+    World::generate(
+        extent(),
+        &FnSource(|p: [i32; 3]| {
+            let trunk = (TRUNK_X..TRUNK_X + 12).contains(&p[0])
+                && TRUNK_Y.contains(&p[1])
+                && p[2] < CROWN_Z;
+            let under = (128..320).contains(&p[0]) && (128..320).contains(&p[1]);
+            let leaf = under && p[2] == CROWN_Z && p[0] % 16 >= 8;
+            if p[2] < FLOOR_TOP || trunk || leaf {
+                ROCK
+            } else {
+                AIR
+            }
+        }),
+        &support::cave_table(),
+    )
+}
+
+/// The lighting pixels on the trunk's face toward the eye, at least 2 voxels inside its edges,
+/// the floor and the crown.
+fn trunk_pixels(read: &[([f32; 4], f32, u8)]) -> Vec<usize> {
+    read.iter()
+        .enumerate()
+        .filter(|(_, (h, _, _))| {
+            h[3] < 1e30
+                && (h[0] - TRUNK_X as f32).abs() < 1e-3
+                && (TRUNK_Y.start + 2) as f32 <= h[1]
+                && h[1] < (TRUNK_Y.end - 2) as f32
+                && (FLOOR_TOP + 2) as f32 <= h[2]
+                && h[2] < (CROWN_Z - 2) as f32
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// Plan 0145 Phase 2 (ADR-0118): a trunk under a porous crown, its chunk held out, is lit
+/// before its bake. The trunk's face holds no record and no parent's (the ring that baked is
+/// flat ground, with no face of its direction), and its lifted point is under the crown, so
+/// the held value is 0; the light pass casts the sky ray there instead, and the pair takes
+/// its samples (the light history and the far normal's band on, as every profile has them:
+/// the pair takes a sample only where the far normal's weight is 1). At each frame from the
+/// 16th after a history reset to the 24th every read pixel's word is
+/// [`debug::SOURCE_NO_VALUE`] (the ray cast), and each face's sky visibility is at least half
+/// its baked record's. A face is a record's cell, 8 voxels of the trunk's face a side: its
+/// read pixels' mean, against the mean of what the same pixels show once the chunk is
+/// released and its record has landed 18 frames back (a pixel alone is one binary sample a
+/// frame; the per-pixel count is printed).
+#[test]
+fn a_trunk_under_a_porous_crown_is_lit_before_its_bake() {
+    let Some(mut q) = held_rig(crown_world()) else {
+        return;
+    };
+    q.camera.pitch = 0.0;
+    let l = q.frame.lighting();
+    q.frame.set_lighting(Lighting {
+        light_history_far: true,
+        ..l
+    });
+    q.frame.set_look(LookSettings {
+        far_normal: LookSettings::DEFAULT_FAR_NORMAL,
+        ..LookSettings::default()
+    });
+    q.frame.reset_history();
+    let mut frames = Vec::new();
+    for _ in 0..24 {
+        frames.push(render_read(&mut q));
+    }
+    let px = trunk_pixels(&frames[0]);
+    assert!(px.len() >= 20, "rig fault: {} trunk pixels", px.len());
+    release(&mut q);
+    let after = landed_read(&mut q, &px);
+    let mut faces: BTreeMap<[i32; 2], Vec<usize>> = BTreeMap::new();
+    let mut words = [0usize; 12];
+    let (mut low_px, mut least) = (0usize, f32::MAX);
+    for &i in &px {
+        let h = frames[0][i].0;
+        faces
+            .entry([h[1].floor() as i32 >> 3, h[2].floor() as i32 >> 3])
+            .or_default()
+            .push(i);
+        assert_eq!(after[i].2, debug::SOURCE_RECORD, "pixel {i}'s landed word");
+        least = least.min(after[i].1);
+        for read in &frames[15..] {
+            words[usize::from(read[i].2).min(11)] += 1;
+            low_px += usize::from(read[i].1 < 0.5 * after[i].1);
+        }
+    }
+    // The least face mean over its record's, with the face, the frame and both means.
+    let mut worst = (f32::MAX, [0; 2], 0usize, 0.0f32, 0.0f32);
+    for (cell, at) in &faces {
+        let mean = |read: &[([f32; 4], f32, u8)]| {
+            at.iter().map(|&i| read[i].1).sum::<f32>() / at.len() as f32
+        };
+        let r = mean(&after);
+        for (f, read) in frames.iter().enumerate().skip(15) {
+            let e = mean(read);
+            if e / r < worst.0 {
+                worst = (e / r, *cell, f + 1, e, r);
+            }
+        }
+    }
+    let mean16 = px.iter().map(|&i| frames[15][i].1).sum::<f32>() / px.len() as f32;
+    let records = px.iter().map(|&i| after[i].1).sum::<f32>() / px.len() as f32;
+    println!(
+        "{} trunk pixels on {} faces, frames 16 to 24: words {words:?}; the least face over its \
+         record {:.3} (face {:?}, frame {}: {:.4} against {:.4}); every pixel's mean at frame 16 \
+         {mean16:.4}, the records' {records:.4}, the least record {least:.4}; {low_px} pixel \
+         readings under half the pixel's record",
+        px.len(),
+        faces.len(),
+        worst.0,
+        worst.1,
+        worst.2,
+        worst.3,
+        worst.4
+    );
+    assert!(least >= 0.05, "rig fault: a record reads {least}");
+    assert!(
+        faces.values().all(|at| at.len() >= 4),
+        "rig fault: a face of under 4 pixels: {:?}",
+        faces.values().map(Vec::len).collect::<Vec<_>>()
+    );
+    let rays = words[usize::from(debug::SOURCE_NO_VALUE)];
+    assert_eq!(
+        rays,
+        px.len() * 9,
+        "a reading's word is not the ray's: {words:?}"
+    );
+    assert!(
+        worst.0 >= 0.5,
+        "face {:?} at frame {} reads {} before its bake against its record {}",
+        worst.1,
+        worst.2,
+        worst.3,
+        worst.4
+    );
+}
+
 /// Whether source word `w` names a face with no record.
 fn no_record(w: u8) -> bool {
     (debug::SOURCE_OWN_SUMMARY..=debug::SOURCE_HORIZON).contains(&w)
 }
 
 /// Plan 0124 Phase 7, `gpu_no_record` bar 1: the floor under the open slab, before its chunk
-/// bakes, shows a sky visibility of at least 0.05 at every read pixel under the default hold
-/// (`held`). Exactly [`debug::COVER_CAP`] within 2/255, word level 2: the
-/// level-2 parent, baked over the open ring, holds 1.0 for the up direction, and the floor is
-/// covered (under its own column's top), so the cap holds it. The read
-/// is the fourth frame after a history reset, the queue not stepped.
+/// bakes, shows a sky visibility of at least 0.05 at every read pixel. The floor is covered
+/// (under its own column's top), but the rig takes no light
+/// history (the library's default), so the light pass draws no sky ray there and the floor
+/// holds its value (Plan 0145 Phase 2b), its word [`debug::SOURCE_LEVEL2`]: the level-2
+/// parent's value under [`debug::COVER_CAP`] (the parent, baked over the open ring, holds 1.0
+/// for the up direction), exactly the cap within 2/255. The open floor past the slab keeps its
+/// held value and its held word. The read is the fourth frame after a history reset, the queue
+/// not stepped.
 #[test]
 fn a_floor_under_a_slab_shows_sky_before_its_chunk_bakes() {
-    assert_eq!(
-        Lighting::default().no_record_hold,
-        NoRecordHold::Held,
-        "the picked hold is the default"
-    );
     let Some(mut q) = held_rig(slab_world()) else {
         return;
     };
@@ -222,8 +389,29 @@ fn a_floor_under_a_slab_shows_sky_before_its_chunk_bakes() {
         words.iter().all(|&w| no_record(w)),
         "a read pixel holds a record: {words:?}"
     );
+    // ADR-0118: a face in the open keeps its held value and casts no ray.
+    let open = open_floor_pixels(&read);
+    assert!(open.len() >= 20, "rig fault: {} open pixels", open.len());
+    let bits = open.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &i| {
+        (h ^ u64::from(read[i].1.to_bits())).wrapping_mul(0x0100_0000_01b3)
+    });
+    println!(
+        "{} open floor pixels with no record, their values' hash {bits:016x}",
+        open.len()
+    );
+    for &i in &open {
+        assert!(
+            (debug::SOURCE_LEVEL1..=debug::SOURCE_HORIZON).contains(&read[i].2),
+            "an open floor pixel's word {} is not a held one",
+            read[i].2
+        );
+    }
     for (e, w) in e.into_iter().zip(words) {
-        assert_eq!(w, debug::SOURCE_LEVEL2, "the held value's word");
+        assert_eq!(
+            w,
+            debug::SOURCE_LEVEL2,
+            "the held value's word under cover with no ray drawn"
+        );
         assert!(
             (e - debug::COVER_CAP).abs() <= 2.0 / 255.0,
             "a covered floor pixel reads {e}, not the cover cap {}",
@@ -231,6 +419,148 @@ fn a_floor_under_a_slab_shows_sky_before_its_chunk_bakes() {
         );
     }
     assert!(lo >= 0.05, "the least floor visibility {lo}");
+}
+
+/// The far normal's band of [`a_near_covered_face_casts_its_sky_ray`], pixels a voxel spans:
+/// every floor pixel this rig reads is nearer than the band (`far_normal_weight == 0.0`).
+const NEAR_BAND: [f32; 2] = [0.1, 0.2];
+
+/// Plan 0145 Phase 8: a near covered no-record face casts and accumulates its sky ray under
+/// `light_history_far`, even where `far_normal_weight == 0.0` (under [`NEAR_BAND`]). Checked on
+/// both [`slab_world`] (all covered floor pixels carry `vis.a != 0`, [`debug::SOURCE_NO_VALUE`],
+/// median within 0.15 of its baked record ~0.129, and values spanning above and below
+/// [`debug::COVER_CAP`] rather than held flat at 0.15) and [`crown_world`] (close trunk pixels
+/// under a porous crown carry `vis.a != 0`, [`debug::SOURCE_NO_VALUE`], and median above
+/// [`debug::COVER_CAP`] and within 0.15 of their baked record ~0.19).
+#[test]
+fn a_near_covered_face_casts_its_sky_ray() {
+    let Some(mut q) = held_rig(slab_world()) else {
+        return;
+    };
+    let l = q.frame.lighting();
+    q.frame.set_lighting(Lighting {
+        light_history_far: true,
+        ..l
+    });
+    q.frame.set_look(LookSettings {
+        far_normal: NEAR_BAND,
+        ..LookSettings::default()
+    });
+    q.frame.reset_history();
+    let mut read = Vec::new();
+    for _ in 0..16 {
+        read = render_read(&mut q);
+    }
+    let samples = debug::read_rgba8(&q.device, &q.queue, debug::visibility_samples(&q.frame));
+    let px = floor_pixels(&read);
+    assert!(px.len() >= 20, "rig fault: {} floor pixels", px.len());
+    let words = px.iter().fold([0usize; 12], |mut n, &i| {
+        n[usize::from(read[i].2).min(11)] += 1;
+        n
+    });
+    let flagged = px.iter().filter(|&&i| samples[4 * i + 3] != 0).count();
+    let mut unbaked: Vec<f32> = px.iter().map(|&i| read[i].1).collect();
+    unbaked.sort_by(f32::total_cmp);
+    let med_unbaked = unbaked[unbaked.len() / 2];
+    release(&mut q);
+    let after = landed_read(&mut q, &px);
+    let mut baked: Vec<f32> = px.iter().map(|&i| after[i].1).collect();
+    baked.sort_by(f32::total_cmp);
+    let med_baked = baked[baked.len() / 2];
+    println!(
+        "slab: {} near covered floor pixels at frame 16: words {words:?}, {flagged} with vis.a != 0, \
+         unbaked median {med_unbaked:.4} (range {:.4}..{:.4}), baked median {med_baked:.4} \
+         (|diff| {:.4})",
+        px.len(),
+        unbaked[0],
+        unbaked[unbaked.len() - 1],
+        (med_unbaked - med_baked).abs()
+    );
+    for &i in &px {
+        assert_ne!(samples[4 * i + 3], 0, "slab pixel {i}'s sample flag");
+        assert_eq!(read[i].2, debug::SOURCE_NO_VALUE, "slab pixel {i}'s word");
+        assert_eq!(
+            after[i].2,
+            debug::SOURCE_RECORD,
+            "slab pixel {i}'s landed word"
+        );
+    }
+    assert!(
+        unbaked[unbaked.len() - 1] > debug::COVER_CAP + 0.05
+            && unbaked[0] < debug::COVER_CAP - 0.05,
+        "slab floor values {:.4}..{:.4} appear held near COVER_CAP {}",
+        unbaked[0],
+        unbaked[unbaked.len() - 1],
+        debug::COVER_CAP
+    );
+    assert!(
+        (med_unbaked - med_baked).abs() <= 0.15,
+        "slab median unbaked visibility {med_unbaked:.4} differs from baked {med_baked:.4} by over 0.15"
+    );
+
+    // Close covered trunk under a porous crown with far_normal_weight == 0.0: held fallback is
+    // 0.0 (pitch black), while traced sky visibility converges above COVER_CAP and near baked.
+    let Some(mut cq) = held_rig(crown_world()) else {
+        return;
+    };
+    cq.camera.pitch = 0.0;
+    let cl = cq.frame.lighting();
+    cq.frame.set_lighting(Lighting {
+        light_history_far: true,
+        ..cl
+    });
+    cq.frame.set_look(LookSettings {
+        far_normal: NEAR_BAND,
+        ..LookSettings::default()
+    });
+    cq.frame.reset_history();
+    let mut cread = Vec::new();
+    for _ in 0..16 {
+        cread = render_read(&mut cq);
+    }
+    let csamples = debug::read_rgba8(&cq.device, &cq.queue, debug::visibility_samples(&cq.frame));
+    let cpx = trunk_pixels(&cread);
+    assert!(cpx.len() >= 20, "rig fault: {} trunk pixels", cpx.len());
+    let cwords = cpx.iter().fold([0usize; 12], |mut n, &i| {
+        n[usize::from(cread[i].2).min(11)] += 1;
+        n
+    });
+    let cflagged = cpx.iter().filter(|&&i| csamples[4 * i + 3] != 0).count();
+    let mut cunbaked: Vec<f32> = cpx.iter().map(|&i| cread[i].1).collect();
+    cunbaked.sort_by(f32::total_cmp);
+    let cmed_unbaked = cunbaked[cunbaked.len() / 2];
+    release(&mut cq);
+    let cafter = landed_read(&mut cq, &cpx);
+    let mut cbaked: Vec<f32> = cpx.iter().map(|&i| cafter[i].1).collect();
+    cbaked.sort_by(f32::total_cmp);
+    let cmed_baked = cbaked[cbaked.len() / 2];
+    println!(
+        "crown: {} near trunk pixels at frame 16: words {cwords:?}, {cflagged} with vis.a != 0, \
+         unbaked median {cmed_unbaked:.4} (range {:.4}..{:.4}), baked median {cmed_baked:.4} \
+         (|diff| {:.4})",
+        cpx.len(),
+        cunbaked[0],
+        cunbaked[cunbaked.len() - 1],
+        (cmed_unbaked - cmed_baked).abs()
+    );
+    for &i in &cpx {
+        assert_ne!(csamples[4 * i + 3], 0, "trunk pixel {i}'s sample flag");
+        assert_eq!(cread[i].2, debug::SOURCE_NO_VALUE, "trunk pixel {i}'s word");
+        assert_eq!(
+            cafter[i].2,
+            debug::SOURCE_RECORD,
+            "trunk pixel {i}'s landed word"
+        );
+    }
+    assert!(
+        cmed_unbaked > debug::COVER_CAP,
+        "trunk median unbaked visibility {cmed_unbaked:.4} is not above COVER_CAP {}",
+        debug::COVER_CAP
+    );
+    assert!(
+        (cmed_unbaked - cmed_baked).abs() <= 0.15,
+        "trunk median unbaked visibility {cmed_unbaked:.4} differs from baked {cmed_baked:.4} by over 0.15"
+    );
 }
 
 /// The start point's move inside a landing, in visibility (Plan 0124 Phase 7; the landing
@@ -319,8 +649,10 @@ fn a_landing_reaches_its_record_by_frame_16() {
 
 /// Plan 0124 Phase 7, `gpu_no_record` bar 3: a closed box's inner floor, its chunk unbaked,
 /// shows at most its record + [`debug::COVER_CAP`] + 2/255 under the picked arm (the default)
-/// at every read pixel, each pixel's word level 2: the parent is there (its mean over the box's
-/// floor and roof reads about 0.5) and the cap holds it. The record is what the same pixel
+/// at every read pixel, each pixel's word [`debug::SOURCE_LEVEL2`]: the floor is covered, but
+/// the rig takes no light history, so no sky ray is drawn there and the floor holds the
+/// parent's value (its mean over the box's floor and roof reads about 0.5) under the cap
+/// (Plan 0145 Phase 2b). The record is what the same pixel
 /// shows once the held chunk is released and its record has landed 18 frames back. The box is
 /// [`room_world`]'s.
 #[test]
@@ -338,7 +670,7 @@ fn a_closed_box_s_unbaked_floor_reads_at_most_its_record_and_the_cover_cap() {
     let unbaked: Vec<u8> = px.iter().map(|&i| read[i].2).collect();
     assert!(
         unbaked.iter().all(|&w| w == debug::SOURCE_LEVEL2),
-        "an unbaked floor pixel's word is not level 2: {unbaked:?}"
+        "an unbaked floor pixel's word is not the held parent's: {unbaked:?}"
     );
     let e: Vec<f32> = px.iter().map(|&i| read[i].1).collect();
     release(&mut q);

@@ -30,6 +30,9 @@ pub const BASE_Z: i32 = 512;
 /// The amplitudes of the cell-512, cell-128 and cell-32 octaves before the shift.
 const AMPLITUDE: [i64; 3] = [140, 50, 10];
 const SHIFT: u32 = 15;
+/// The voxels between the lowest and the highest surface the hills reach: every octave at its
+/// amplitude both ways, a noise sample within 2^15.
+pub const TOP_SPAN: i32 = 2 * (AMPLITUDE[0] + AMPLITUDE[1] + AMPLITUDE[2]) as i32;
 /// The outdoor rows, appended after the cave's ([`crate::outdoor_materials`]).
 pub const GRASS: MaterialId = 5;
 pub const SOIL: MaterialId = 6;

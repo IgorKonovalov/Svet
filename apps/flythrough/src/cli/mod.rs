@@ -1023,7 +1023,6 @@ impl Args {
             sky_bounce: self.outdoor.sky_bounce,
             key_cover: self.outdoor.key_cover,
             entity_sun_shadow: self.outdoor.entity_sun_shadow,
-            no_record_hold: self.outdoor.no_record_hold,
             ..crate::default_lighting()
         })
     }

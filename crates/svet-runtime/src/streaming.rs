@@ -1,9 +1,10 @@
 //! The streamed world's answer to the mirror's pressure (ADR-0013): the full radius a
 //! [`RadiusRule`] holds between a floor and the configured radius, and the [`Deferrals`] a
-//! game counts from its syncs.
+//! game counts from its syncs; and the fill order's sweep toward the key light
+//! ([`key_light_sweep`], ADR-0119).
 
 use svet_render::GpuWorld;
-use svet_world::stream::{Residency, chunks_in_ball};
+use svet_world::stream::{Residency, StreamView, chunks_in_ball};
 
 /// Pressure above which the full radius falls by a chunk once it has held for
 /// [`PRESSURE_HIGH_FRAMES`] frames.
@@ -189,9 +190,67 @@ impl Deferrals {
     }
 }
 
+/// `view` with its sweep toward the key light (ADR-0119), for [`Streamer::set_view`]: the
+/// coarsest far level's chunks that can shadow what the view holds fill before the finer
+/// levels. `toward` is the unit direction to the key light, `None` while none is up;
+/// `top_span` the voxels between the world's lowest ground and its highest top, the tallest
+/// shadow's caster; `far_limit` the far field's limit in voxels. The reach is the shadow's
+/// length on the ground, `top_span` over the tangent of the light's elevation, at most
+/// `far_limit`. With no light, a light at or under the horizon, or no reach, `view` as it is.
+///
+/// [`Streamer::set_view`]: svet_world::stream::Streamer::set_view
+pub fn key_light_sweep(
+    view: StreamView,
+    toward: Option<[f32; 3]>,
+    top_span: f32,
+    far_limit: f32,
+) -> StreamView {
+    let Some([x, y, z]) = toward else {
+        return view;
+    };
+    let reach = (top_span * x.hypot(y) / z.max(1.0e-6)).min(far_limit);
+    if z <= 0.0 || reach.is_nan() || reach < 1.0 {
+        return view;
+    }
+    let q = |v: f32| (v * 16384.0).round() as i32;
+    view.with_sweep([x, y, z].map(q), reach as u32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The sweep's reach is the top span over the light's tangent, capped at the far limit;
+    /// no light, a light under the horizon and a light overhead leave the view as it is.
+    #[test]
+    fn the_sweep_reaches_a_shadow_s_length_up_to_the_far_limit() {
+        let view = StreamView::new([16384, 0, 0], 8192);
+        let at = |deg: f32| {
+            let e = deg.to_radians();
+            Some([-e.cos(), 0.0, e.sin()])
+        };
+        let q = |deg: f32| at(deg).map(|d| d.map(|v| (v * 16384.0).round() as i32));
+        let swept = |deg: f32, reach| view.with_sweep(q(deg).expect("a light"), reach);
+        assert_eq!(
+            key_light_sweep(view, at(45.0), 400.0, 3000.0),
+            swept(45.0, 400)
+        );
+        assert_eq!(
+            key_light_sweep(view, at(30.0), 400.0, 3000.0),
+            swept(30.0, 692)
+        );
+        assert_eq!(
+            key_light_sweep(view, at(5.0), 400.0, 3000.0),
+            swept(5.0, 3000)
+        );
+        assert_eq!(key_light_sweep(view, None, 400.0, 3000.0), view);
+        assert_eq!(key_light_sweep(view, at(-10.0), 400.0, 3000.0), view);
+        assert_eq!(
+            key_light_sweep(view, Some([0.0, 0.0, 1.0]), 400.0, 3000.0),
+            view
+        );
+        assert_eq!(key_light_sweep(view, at(45.0), 0.0, 3000.0), view);
+    }
 
     /// The fly-through's residency: full detail to 16 chunks, mips to 24, one of hysteresis.
     const DEFAULTS: Residency = Residency {

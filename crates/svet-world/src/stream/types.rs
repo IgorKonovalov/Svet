@@ -1,0 +1,251 @@
+//! Public configuration, event, counter and error types of [`super::Streamer`].
+
+use super::clip::StreamView;
+use super::workers::Prepared;
+use crate::clip::{CLIP_LEVELS, ClipCoord, ClipResidency};
+use crate::coords::ChunkCoord;
+use crate::persist::{PersistConfig, SpillError};
+
+/// The most evictions and demotions one [`super::Streamer::poll`] performs under the store's write
+/// lock, and so the most evictions its events carry from the sweep. A sweep that finds more
+/// (a focus jump, new radii) performs the first this many in the sweep's order and leaves the
+/// rest resident for the next polls: such a chunk lingers outside its band for a few polls,
+/// and nothing that reads the bands sees it.
+pub const EVICT_PER_POLL: usize = 256;
+
+/// The keep's cap a streamer starts with ([`super::Streamer::set_keep_cap_bytes`]): 512 MiB.
+pub const DEFAULT_KEEP_CAP_BYTES: u64 = 512 << 20;
+
+/// Residency radii in chunks, and the hysteresis applied past each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Residency {
+    /// The full-resolution ball's radius, in chunks.
+    pub r_full: i32,
+    /// The LOD-only ball's radius (at least `r_full`), in chunks.
+    pub r_lod: i32,
+    /// Chunks past each radius a resident chunk is kept to.
+    pub hysteresis: i32,
+    /// The far field's clip levels, or none.
+    pub clip: Option<ClipResidency>,
+}
+
+impl Residency {
+    pub(super) fn full2(&self) -> i64 {
+        i64::from(self.r_full).pow(2)
+    }
+
+    pub(super) fn lod2(&self) -> i64 {
+        i64::from(self.r_lod.max(self.r_full)).pow(2)
+    }
+
+    pub(super) fn keep_full2(&self) -> i64 {
+        i64::from(self.r_full + self.hysteresis).pow(2)
+    }
+
+    pub(super) fn keep_lod2(&self) -> i64 {
+        i64::from(self.r_lod.max(self.r_full) + self.hysteresis).pow(2)
+    }
+}
+
+/// A streamer's residency, workers and persistence.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StreamConfig {
+    /// The residency radii.
+    pub residency: Residency,
+    /// Worker threads; at least one is started.
+    pub workers: usize,
+    /// Where edited chunks go when they leave residency.
+    pub persist: PersistConfig,
+}
+
+/// The tier a chunk is resident in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Tier {
+    /// Every voxel, in the world's store: edits, queries and raycasts see it.
+    Full,
+    /// Only its mips, in [`crate::World::lod`]: drawn by the mirror, invisible to edits and queries.
+    LodOnly,
+}
+
+/// A failure the streamer reports instead of acting on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum StreamError {
+    /// Writing or reading `coord`'s spill file failed. On a failed write the chunk stays in
+    /// RAM; on a failed read it stays non-resident and the file is left in place.
+    Spill {
+        /// The chunk whose spill file failed.
+        coord: ChunkCoord,
+        /// What failed.
+        kind: SpillError,
+    },
+}
+
+impl std::fmt::Display for StreamError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Spill { coord, kind } => write!(f, "chunk {:?}: {kind}", coord.0),
+        }
+    }
+}
+
+impl std::error::Error for StreamError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Spill { kind, .. } => Some(kind),
+        }
+    }
+}
+
+/// What one `poll` (or `wait_idle`) changed.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StreamEvents {
+    /// Chunks inserted, with their tier, in insertion order. A promotion is a `Full` load of
+    /// a LOD-only chunk.
+    pub loaded: Vec<(ChunkCoord, Tier)>,
+    /// Full chunks that became LOD-only.
+    pub demoted: Vec<ChunkCoord>,
+    /// Chunks removed from residency.
+    pub evicted: Vec<ChunkCoord>,
+    /// Failures met, such as a spill that did not write.
+    pub errors: Vec<StreamError>,
+    /// For each chunk in `loaded` as `Full`, the `update` calls between the one that first
+    /// wanted it full and its insertion.
+    pub latency_ticks: Vec<u32>,
+    /// For each chunk in `loaded` as `Full`, in the same order, its take ordinal: the n-th
+    /// full job a worker took since the streamer started carries n (the first is 1). The
+    /// workers take jobs in the queue's order and may finish them in another, so `loaded`'s
+    /// order is the completion order and this is the take order.
+    pub taken: Vec<u64>,
+    /// The hook's results ([`super::Streamer::set_prep`]) for chunks in `loaded` as `Full`, in the
+    /// same order; a chunk loaded before the hook was set has none.
+    pub prepared: Vec<(ChunkCoord, Prepared)>,
+    /// Clip chunks inserted into the world, in insertion order.
+    pub clip_loaded: Vec<ClipCoord>,
+    /// For each clip chunk in `clip_loaded`, the `update` calls between the one that first
+    /// wanted it and its insertion; its level is the coordinate's.
+    pub clip_latency_ticks: Vec<u32>,
+    /// The hook's results ([`super::ChunkPrep::prepare_clip`]) for clip chunks in `clip_loaded`, in
+    /// the same order; one the overlay rewrote before insertion has none.
+    pub clip_prepared: Vec<(ClipCoord, Prepared)>,
+    /// Clip chunks removed from the world.
+    pub clip_evicted: Vec<ClipCoord>,
+    /// Resident clip chunks the edit overlay rewrote, ascending; a clip chunk in `clip_loaded`
+    /// of the same poll took the overlay before insertion and is not named here.
+    pub clip_patched: Vec<ClipCoord>,
+    /// The view the clip jobs' order is keyed for ([`super::Streamer::set_view`]): a mirror's order.
+    pub view: Option<StreamView>,
+    /// The clip levels' ball radius in clip chunks of each level ([`ClipResidency::r_clip`]),
+    /// `None` with no clip level streamed: a mirror's set of the clip chunks each level holds
+    /// at rest, the ball about the level's focus chunk (a focus full chunk shifted right by
+    /// the level).
+    pub clip_ball: Option<i32>,
+}
+
+impl StreamEvents {
+    pub(super) fn append(&mut self, mut other: StreamEvents) {
+        self.loaded.append(&mut other.loaded);
+        self.demoted.append(&mut other.demoted);
+        self.evicted.append(&mut other.evicted);
+        self.errors.append(&mut other.errors);
+        self.latency_ticks.append(&mut other.latency_ticks);
+        self.taken.append(&mut other.taken);
+        self.prepared.append(&mut other.prepared);
+        self.clip_loaded.append(&mut other.clip_loaded);
+        self.clip_latency_ticks
+            .append(&mut other.clip_latency_ticks);
+        self.clip_prepared.append(&mut other.clip_prepared);
+        self.clip_evicted.append(&mut other.clip_evicted);
+        self.clip_patched.append(&mut other.clip_patched);
+        self.view = other.view;
+        self.clip_ball = other.clip_ball;
+    }
+
+    /// Whether nothing changed.
+    pub fn is_empty(&self) -> bool {
+        self.loaded.is_empty()
+            && self.demoted.is_empty()
+            && self.evicted.is_empty()
+            && self.errors.is_empty()
+            && self.clip_loaded.is_empty()
+            && self.clip_evicted.is_empty()
+            && self.clip_patched.is_empty()
+    }
+}
+
+/// Counters for callers that measure the streamer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StreamStats {
+    /// `update` calls so far.
+    pub ticks: u64,
+    /// Chunks resident at full resolution.
+    pub resident_full: usize,
+    /// Chunks resident LOD-only.
+    pub resident_lod: usize,
+    /// Jobs queued and not yet taken by a worker.
+    pub queued: usize,
+    /// Load and demotion jobs queued or running.
+    pub in_flight: usize,
+    /// Chunks generated from the source over the streamer's life, for either tier.
+    pub generated_chunks: u64,
+    /// Chunks taken back from persistence over the streamer's life.
+    pub restored_chunks: u64,
+    /// Persisted chunks held in RAM, and their bytes.
+    pub persisted_ram_chunks: usize,
+    /// The bytes of the persisted chunks held in RAM.
+    pub persisted_ram_bytes: u64,
+    /// Persisted chunks held in spill files.
+    pub spilled_chunks: usize,
+    /// Persisted RAM exceeds `PersistConfig::ram_cap_bytes`.
+    pub persist_over_cap: bool,
+    /// Resident clip chunks per level, level 1 first.
+    pub resident_clip: [usize; CLIP_LEVELS as usize],
+    /// Clip jobs queued and not yet taken by a worker.
+    pub queued_clip: usize,
+    /// Clip jobs queued or running.
+    pub clip_in_flight: usize,
+    /// Clip chunks generated by the source's coarse path over the streamer's life.
+    pub generated_clip: u64,
+    /// The source's coarse path answered `Unsupported`: the clip levels stay empty.
+    pub far_field_unsupported: bool,
+    /// Edit overlay entries (edited chunks' mips under the far field's rule), and their bytes.
+    pub overlay_entries: usize,
+    /// The bytes of the edit overlay entries.
+    pub overlay_bytes: u64,
+    /// Chunks in the keep, and their bytes by the persistence accounting.
+    pub kept_chunks: usize,
+    /// The bytes of the chunks in the keep.
+    pub kept_bytes: u64,
+    /// Full loads taken from the keep over the streamer's life, counted in neither
+    /// `generated_chunks` nor `restored_chunks`.
+    pub promoted_from_keep: u64,
+}
+
+/// What one [`super::Streamer::update`] did, counted: no clock is read. A caller that times the call
+/// reads these beside its time ([`super::Streamer::last_update`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UpdateCounts {
+    /// Whether the focus stayed, stepped or jumped.
+    pub kind: UpdateKind,
+    /// The queued jobs taken off the queue, to be re-keyed or dropped.
+    pub drained: u64,
+    /// A step's chunks evaluated: the drained jobs' and the full and LOD balls' entering and
+    /// leaving shells', their union; 0 for a jump, which evaluates every wanted chunk.
+    pub eval: u64,
+    /// The jobs queued after the update.
+    pub jobs_after: u64,
+    /// The far field's jobs its clip levels' refocus queued.
+    pub clip_queued: u64,
+}
+
+/// Whether an update kept the focus chunks, stepped the single focus one chunk, or jumped.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UpdateKind {
+    /// The focus chunks did not change.
+    #[default]
+    Same,
+    /// The single focus moved one chunk.
+    Step,
+    /// The focus moved any other way.
+    Jump,
+}

@@ -378,10 +378,9 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
     // arm (B with `column_prior`) steps `frames` frames after a reset and reads, over the
     // read pixels, the mean light over `pi` and the source words.
     let mut f = frame(&device, &queue, DIG_SIZE, ShadowWalk::Full);
-    // Arm A is the sky ray, seeded.
+    // Arm A is the default no-record path (without column_prior).
     f.set_lighting(Lighting {
         sky_rays: 1,
-        no_record_hold: svet_render::settings::NoRecordHold::Seeded,
         ..f.lighting()
     });
     f.set_sky(Some(uniform));

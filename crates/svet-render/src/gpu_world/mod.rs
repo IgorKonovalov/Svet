@@ -505,8 +505,10 @@ impl GpuWorld {
             cfg.record_chunks.unwrap_or(n as u64) + u64::from(cfg.clip_records),
         );
         let (cfg_clip_window, cfg_clip_edge) = (cfg.clip_window, far::clip_edge(&cfg));
+        // The levels' entries, then a level tile's absent mark per clip chunk column.
         let clip_entries = if cfg.clip_window > 0 {
-            3 * (far::clip_edge(&cfg) as usize).pow(3)
+            let w = far::clip_edge(&cfg) as usize;
+            3 * w.pow(3) + 3 * w.pow(2)
         } else {
             0
         };

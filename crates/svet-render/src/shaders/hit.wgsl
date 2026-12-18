@@ -317,13 +317,13 @@ fn window_term_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit, n: vec3<f32>)
             top = column_height(textureLoad(column_map, c, 0).x);
         }
         if (found && top - p.z <= f32(COLUMN_CELL)) {
-            let s = lit_read(p, nf, d, 0u, h.t, vec3<f32>(0.0, 0.0, 1.0)).n;
+            let s = lit_read(p, nf, d, 0u, h.t, vec3<f32>(0.0, 0.0, 1.0), 0.0).n;
             out = select(normalize(mix(n, s, w)), s, w >= 1.0);
         }
     }
     let b = term_handoff(h.t);
     if (b > 0.0) {
-        out = normalize(mix(out, lit_read(p, nf, d, 1u, h.t, vec3<f32>(0.0, 0.0, 1.0)).n, b));
+        out = normalize(mix(out, lit_read(p, nf, d, 1u, h.t, vec3<f32>(0.0, 0.0, 1.0), 0.0).n, b));
     }
     return out;
 }
