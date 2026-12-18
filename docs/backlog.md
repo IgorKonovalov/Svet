@@ -10,7 +10,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 |---|---|---|
 | [Next up](#next-up) | [`backlog/next-up.md`](backlog/next-up.md) | Ripe items whose pick-up condition is met |
 | [Look and light](#look-and-light) | [`backlog/look-and-light.md`](backlog/look-and-light.md) | Sky, sun term, bake quality, exposure, water, haze |
-| [Performance and the frame](#performance-and-the-frame) | [`backlog/performance-and-frame.md`](backlog/performance-and-frame.md) | Audit Unit E, shaders, far raster, sync, startup, arms |
+| [Performance and the frame](#performance-and-the-frame) | [`backlog/performance-and-frame.md`](backlog/performance-and-frame.md) | Shaders, far raster, sync, startup, arms |
 | [World, streaming and structures](#world-streaming-and-structures) | [`backlog/world-and-streaming.md`](backlog/world-and-streaming.md) | Audit Unit G, forest, castle, mountains, far rings |
 | [Entities](#entities) | [`backlog/entities.md`](backlog/entities.md) | Placement, smooth crawl, pathfinding, crowd scaling |
 | [Tooling, tests and process](#tooling-tests-and-process) | [`backlog/tooling-and-process.md`](backlog/tooling-and-process.md) | CPU test binaries, soak, README stills, CLI, docs, editor |
@@ -98,13 +98,12 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Performance and the frame
 
-- [Mirror sync, light-range allocator & frame CPU stutter](backlog/performance-and-frame.md#mirror-sync-light-range-allocator-and-frame-cpu-stutter-owner-2026-12-17) (12-17) — Audit Unit E (Wave 2 after 0149)
 - [Portable on RENOIR misses 33.3 ms while loading](backlog/performance-and-frame.md#portable-on-the-baseline-igpu-misses-its-333-ms-line-while-the-view-loads-renoir-2026-12-16) (12-16) — next RENOIR night batch
 - [Release `overflow-checks` reading in headless crates](backlog/performance-and-frame.md#release-overflow-checks-in-the-headless-crates-one-reading-of-its-cost-owner-2026-12-15) (12-15) — next exclusive timed batch
 - [Landing fade tap costs `gpu:temporal` +0.15 ms](backlog/performance-and-frame.md#the-landing-fades-code-in-the-tap-costs-gputemporal-015-ms-at-rest-plan-0131s-close-2026-12-15) (12-15) — temporal perf track
 - [Hit pass without far field over 3.0 ms outdoors](backlog/performance-and-frame.md#the-hit-pass-with-no-far-field-reads-over-its-30-ms-line-outdoors-on-the-rtx-2026-12-05) (12-05) — hit perf track
 - [Far raster half of RENOIR march in ruins](backlog/performance-and-frame.md#the-far-raster-is-half-the-renoirs-march-in-the-ruins-at-portable-plan-0139-phase-1-2026-12-13) (12-13) — RENOIR night batch / far range
-- [Far-field column tiles dominate sync while filling](backlog/performance-and-frame.md#the-far-fields-column-tiles-are-its-syncs-largest-cost-while-filling-plan-0139-phase-6-2026-12-13) (12-13) — Audit Unit E (`sync_far`)
+- [Far-field column tiles dominate sync while filling](backlog/performance-and-frame.md#the-far-fields-column-tiles-are-its-syncs-largest-cost-while-filling-plan-0139-phase-6-2026-12-13) (12-13) — unchanged-texel skip left for next far-field plan (Plan 0151 cut queue/mips)
 - [Start wait for far ground on slow source](backlog/performance-and-frame.md#the-starts-wait-for-the-far-ground-on-a-slow-source-plan-0139-owner-answer-10-2026-12-13) (12-13) — far-field sync batching / ruins coarse column sharing (Plan 0150 cut ruins band/halo/site cost)
 - [Ruins far levels fill for minutes](backlog/performance-and-frame.md#the-ruins-far-levels-fill-for-minutes-owner-2026-12-15) (12-15) — re-read after Plan 0150; far-field follow-up
 - [Per-level far fill time after first frame](backlog/performance-and-frame.md#each-far-levels-fill-time-after-the-first-frame-plan-0033s-close-2026-12-11) (12-11) — next far-field reading

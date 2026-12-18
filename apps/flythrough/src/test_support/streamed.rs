@@ -139,12 +139,11 @@ pub fn streamed_with(
         let mut enc = device.create_command_encoder(&Default::default());
         gpu.sync(&world, &mut enc).expect("the mirror fits");
         queue.submit([enc.finish()]);
+        frame.light_mut().sync_residency(&streamer);
         let view = QueueView {
             eye: camera.position.to_array(),
             forward: camera.basis().0.to_array(),
-            resident: Some(svet_render::bake::ResidentFn::of_chunks(
-                streamer.full_chunks(),
-            )),
+            resident: Some(svet_render::bake::ResidentFn::tracked()),
             samples: None,
             hold: Some(residency.r_full + gpu.light_radius() + 1),
             half_angle: {

@@ -120,9 +120,9 @@ pub fn held_images(gpu: &GpuWorld) -> usize {
     gpu.images.held.len()
 }
 
-/// The free slots of bin `k`, in the order they will be reused last-first.
-pub fn free_slots(gpu: &GpuWorld, k: usize) -> &[u32] {
-    &gpu.pool.bins[k].free
+/// The freed slots of bin `k` (`slot < hwm`, in pages still owned by bin `k`), ascending.
+pub fn free_slots(gpu: &GpuWorld, k: usize) -> Vec<u32> {
+    gpu.pool.free_slots(k)
 }
 
 /// Record index of `coord`, if it is mirrored.
@@ -206,6 +206,11 @@ pub fn shadow_notes(gpu: &GpuWorld) -> String {
 /// window's entries.
 pub fn clip_table_base(gpu: &GpuWorld) -> u32 {
     gpu.clip_table_base()
+}
+
+/// Pending far-field clip uploads plus dirty far-field column tiles, in O(1).
+pub fn far_pending(gpu: &GpuWorld) -> u64 {
+    gpu.far_pending()
 }
 
 /// The far field's counts (`GpuWorld::set_far`): what it holds, waits on and has moved; none

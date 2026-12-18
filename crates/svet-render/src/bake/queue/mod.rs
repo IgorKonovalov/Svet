@@ -470,16 +470,26 @@ pub struct BakeQueue {
     /// provisional block or job keeps the older stamp, the one its block may have been baked
     /// under.
     pub(super) provisional_stamps: ChunkMap<u64>,
+    /// Full chunks resident in the streamer, kept on the bake side from
+    /// [`Arrival::Residency`] deltas so the streamer's `Arc<HashSet>` is never shared across
+    /// threads (Plan 0151 Phase 1).
+    pub(super) resident_full: ChunkSet,
 }
 
 /// Whether every chunk whose box lies within `lr` chunks of `coord`'s (the candidate table's
 /// reach) is mirrored full and current, or known empty: in a bounded world (`resident` `None`) a
 /// chunk the mirror does not wait to upload; in a streamed one a chunk resident full whose
 /// record is current. And every column over the reach is final ([`reach_columns_final`]).
-pub(super) fn reach_ready(run: &BakeRun<'_>, coord: ChunkCoord, lr: i32, view: &QueueView) -> bool {
-    let held = held_by_streamer(view.eye, view.lod_radius, view.resident_fn());
+pub(super) fn reach_ready(
+    run: &BakeRun<'_>,
+    coord: ChunkCoord,
+    lr: i32,
+    view: &QueueView,
+    resident_full: &ChunkSet,
+) -> bool {
+    let held = held_by_streamer(view.eye, view.lod_radius, view.resident.is_some());
     let held = held.as_ref().map(|h| h as &dyn Fn(ChunkCoord) -> bool);
-    reach_of(run, coord, lr, view.resident_fn(), true) == Reach::Ready
+    reach_of(run, coord, lr, view.resident.as_ref(), resident_full, true) == Reach::Ready
         && reach_columns_final(coord, lr, |x, y| run.mirror.column_final(x, y, held))
 }
 
@@ -564,7 +574,7 @@ pub fn finality_blockers(
     lr: i32,
     view: &QueueView,
 ) -> Vec<(ChunkCoord, bool)> {
-    let held = held_by_streamer(view.eye, view.lod_radius, view.resident_fn());
+    let held = held_by_streamer(view.eye, view.lod_radius, view.resident.is_some());
     let w = gpu.window();
     let mut out = Vec::new();
     reach_columns_final(coord, lr, |x, y| {
@@ -597,9 +607,9 @@ pub fn reach_crosses(coord: ChunkCoord, eye: [i32; 3], lr: i32, r_full: i32) -> 
 pub(super) fn held_by_streamer(
     eye: [f32; 3],
     lod_radius: Option<i32>,
-    resident: Option<&dyn Fn(ChunkCoord) -> bool>,
+    streamed: bool,
 ) -> Option<impl Fn(ChunkCoord) -> bool> {
-    let r = lod_radius.filter(|_| resident.is_some())?;
+    let r = lod_radius.filter(|_| streamed)?;
     let e = eye.map(|v| (v.floor() as i32).div_euclid(64));
     Some(move |c: ChunkCoord| {
         (0..3).map(|k| i64::from(c.0[k] - e[k]).pow(2)).sum::<i64>() <= i64::from(r).pow(2)
@@ -718,7 +728,13 @@ impl BakeQueue {
             job_partial: Default::default(),
             partial_checked: Default::default(),
             partial_due: Default::default(),
+            resident_full: Default::default(),
         }
+    }
+
+    /// Whether `c` is in the bake-side delta-fed full-residency set.
+    pub(crate) fn is_resident_full(&self, c: ChunkCoord) -> bool {
+        self.resident_full.contains(&c.0)
     }
 
     /// Whether `c` is a candidate ([`BakeQueue::pool`]): its class and whether its block is
@@ -888,7 +904,7 @@ impl BakeQueue {
         lr: i32,
         view: &QueueView,
     ) -> Option<ChunkCoord> {
-        let held = held_by_streamer(view.eye, view.lod_radius, view.resident_fn());
+        let held = held_by_streamer(view.eye, view.lod_radius, view.resident.is_some());
         let held = held.as_ref().map(|h| h as &dyn Fn(ChunkCoord) -> bool);
         let memo = &mut self.columns_final;
         reach_columns_first(coord, lr, |x, y| {

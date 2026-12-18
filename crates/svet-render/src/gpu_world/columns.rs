@@ -517,29 +517,48 @@ pub(super) fn mip_bytes(w: u32, h: u32) -> u64 {
         .sum()
 }
 
-/// A tile's mips of maxima: mip `m` (1 to [`COLUMN_MIPS`] - 1) of `32 >> m` texels an edge,
-/// each the largest of its four texels of mip `m - 1`, x fastest.
-pub(super) fn tile_mips(texels: &[i32; SHEET_CELLS]) -> Vec<Vec<i32>> {
-    let mut mips = Vec::with_capacity(COLUMN_MIPS as usize - 1);
-    let mut prev: Vec<i32> = texels.to_vec();
-    let mut e = COLUMN_CELLS as usize;
-    for _ in 1..COLUMN_MIPS {
+/// Total texels across mips `1..COLUMN_MIPS` of a 32 x 32 column tile: 256 + 64 + 16 + 4 + 1.
+pub(super) const TILE_MIP_TEXELS: usize = 341;
+
+/// Slice bounds into `[i32; TILE_MIP_TEXELS]` for mips `1..COLUMN_MIPS`: mip `m` (1-based)
+/// occupies `TILE_MIP_OFFSETS[m - 1]..TILE_MIP_OFFSETS[m]`.
+pub(super) const TILE_MIP_OFFSETS: [usize; COLUMN_MIPS as usize] = [0, 256, 320, 336, 340, 341];
+
+/// A tile's mips of maxima packed on the stack with zero heap allocations: mip `m` (1 to
+/// [`COLUMN_MIPS`] - 1) of `32 >> m` texels an edge lies at
+/// `TILE_MIP_OFFSETS[m - 1]..TILE_MIP_OFFSETS[m]`, each texel the largest of its four texels of
+/// mip `m - 1`, x fastest.
+pub(super) fn tile_mips(texels: &[i32; SHEET_CELLS]) -> [i32; TILE_MIP_TEXELS] {
+    let mut out = [COLUMN_NONE; TILE_MIP_TEXELS];
+    {
+        let e = COLUMN_CELLS as usize;
         let h = e / 2;
-        let next: Vec<i32> = (0..h * h)
-            .map(|i| {
-                let (x, y) = (2 * (i % h), 2 * (i / h));
-                [(x, y), (x + 1, y), (x, y + 1), (x + 1, y + 1)]
-                    .map(|(a, b)| prev[a + e * b])
-                    .into_iter()
-                    .max()
-                    .unwrap_or(COLUMN_NONE)
-            })
-            .collect();
-        mips.push(next.clone());
-        prev = next;
-        e = h;
+        for y in 0..h {
+            for x in 0..h {
+                let (ax, ay) = (2 * x, 2 * y);
+                out[x + h * y] = texels[ax + e * ay]
+                    .max(texels[ax + 1 + e * ay])
+                    .max(texels[ax + e * (ay + 1)])
+                    .max(texels[ax + 1 + e * (ay + 1)]);
+            }
+        }
     }
-    mips
+    for m in 2..COLUMN_MIPS as usize {
+        let e = (COLUMN_CELLS as usize) >> (m - 1);
+        let h = e / 2;
+        let prev_off = TILE_MIP_OFFSETS[m - 2];
+        let next_off = TILE_MIP_OFFSETS[m - 1];
+        for y in 0..h {
+            for x in 0..h {
+                let (ax, ay) = (2 * x, 2 * y);
+                out[next_off + x + h * y] = out[prev_off + ax + e * ay]
+                    .max(out[prev_off + ax + 1 + e * ay])
+                    .max(out[prev_off + ax + e * (ay + 1)])
+                    .max(out[prev_off + ax + 1 + e * (ay + 1)]);
+            }
+        }
+    }
+    out
 }
 
 /// Writes a tile's texels at texel `origin` of mip 0 of `texture`'s layer `layer`, and its
@@ -553,8 +572,10 @@ fn write_tile(
 ) {
     let per = COLUMN_CELLS as u32;
     write_texels(queue, texture, origin, layer, 0, [per, per], texels);
-    for (m, mip) in tile_mips(texels).iter().enumerate() {
-        let m = m as u32 + 1;
+    let mips = tile_mips(texels);
+    for m in 1..COLUMN_MIPS {
+        let idx = m as usize - 1;
+        let mip = &mips[TILE_MIP_OFFSETS[idx]..TILE_MIP_OFFSETS[idx + 1]];
         let o = origin.map(|v| v >> m);
         write_texels(queue, texture, o, layer, m, [per >> m, per >> m], mip);
     }
@@ -820,12 +841,55 @@ mod tests {
         t[1 + COLUMN_CELLS as usize] = 9;
         t[SHEET_CELLS - 1] = 3;
         let mips = tile_mips(&t);
-        assert_eq!(mips.len(), COLUMN_MIPS as usize - 1);
-        assert_eq!(mips[0].len(), 16 * 16);
-        assert_eq!(mips[0][0], 9, "texels 0, 1, 32 and 33");
-        assert_eq!(mips[0][1], COLUMN_NONE);
-        assert_eq!(mips[0][16 * 16 - 1], 3);
-        assert_eq!(mips.last().map(|m| m.as_slice()), Some(&[9][..]));
+        assert_eq!(mips.len(), TILE_MIP_TEXELS);
+        let mip1 = &mips[TILE_MIP_OFFSETS[0]..TILE_MIP_OFFSETS[1]];
+        assert_eq!(mip1.len(), 16 * 16);
+        assert_eq!(mip1[0], 9, "texels 0, 1, 32 and 33");
+        assert_eq!(mip1[1], COLUMN_NONE);
+        assert_eq!(mip1[16 * 16 - 1], 3);
+        let last = &mips[TILE_MIP_OFFSETS[4]..TILE_MIP_OFFSETS[5]];
+        assert_eq!(last, &[9]);
+    }
+
+    /// `tile_mips` produces the exact 2x2-maximum pyramid over all 5 mip levels (`341` texels)
+    /// into a fixed stack array (`[i32; 341]`, zero heap allocations) for seeded tiles mixing
+    /// `COLUMN_NONE`, negative heights and positive heights.
+    #[test]
+    fn tile_mips_stack_matches_reference_maxima() {
+        let mut h = 0x517c_c1b7_2722_0a95u64;
+        let mut next = || {
+            h ^= h << 13;
+            h ^= h >> 7;
+            h ^= h << 17;
+            h
+        };
+        let mut base = [COLUMN_NONE; SHEET_CELLS];
+        for t in &mut base {
+            let r = next();
+            if r % 4 != 0 {
+                *t = (r % 2000) as i32 - 1000;
+            }
+        }
+        let mips: [i32; TILE_MIP_TEXELS] = tile_mips(&base);
+        let mut prev: &[i32] = &base;
+        let mut prev_side = COLUMN_CELLS as usize;
+        for m in 0..5 {
+            let side = prev_side / 2;
+            let got = &mips[TILE_MIP_OFFSETS[m]..TILE_MIP_OFFSETS[m + 1]];
+            assert_eq!(got.len(), side * side, "mip {}", m + 1);
+            for y in 0..side {
+                for x in 0..side {
+                    let i = |dx, dy| (2 * y + dy) * prev_side + (2 * x + dx);
+                    let want = prev[i(0, 0)]
+                        .max(prev[i(1, 0)])
+                        .max(prev[i(0, 1)])
+                        .max(prev[i(1, 1)]);
+                    assert_eq!(got[y * side + x], want, "mip {} at ({x}, {y})", m + 1);
+                }
+            }
+            prev = got;
+            prev_side = side;
+        }
     }
 
     /// A uniform solid clip chunk's every texel is its top voxel's z, absolute: level 2 at chunk

@@ -181,6 +181,9 @@ impl Run {
         }
         mirror.set_focus(voxel_of(camera.position));
         let stream = self.stream.as_ref();
+        if let Some(s) = stream {
+            frame.light_mut().sync_residency(&s.streamer);
+        }
         let view = svet_render::bake::QueueView {
             samples: Some(PRE_ROLL_SAMPLES),
             ..svet_runtime::light::queue_view(
@@ -390,7 +393,7 @@ impl Run {
             f.level,
             ms_since(f.began),
             f.syncs,
-            svet_render::debug::far_stats(mirror).map_or(0, |s| s.pending),
+            mirror.far_pending(),
             ms_since(self.start)
         );
         self.restore_sync_budget(mirror);

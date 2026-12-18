@@ -27,6 +27,10 @@ pub struct PassTimer {
     /// Nanoseconds per timestamp tick.
     pub(super) period_ns: f32,
     pub(super) passes: u32,
+    /// Bit `i` set when pass `i` took timestamp writes since the last [`PassTimer::resolve`];
+    /// [`PassTimer::resolve`] copies only contiguous written runs so unwritten queries are never
+    /// passed to `resolve_query_set` (`VUID-vkCmdCopyQueryPoolResults-None-08752`, Plan 0151 Phase 5).
+    pub(super) written: std::sync::atomic::AtomicU32,
     /// Reads that waited on the GPU so far ([`PassTimer::read_all_ms`]).
     pub(super) blocking_reads: std::sync::atomic::AtomicU64,
 }
@@ -39,13 +43,21 @@ impl PassTimer {
         Self::with_passes(device, queue, 1)
     }
 
-    /// A timer of `passes` passes, such as [`Frame::encode`]'s [`FRAME_PASSES`]; `None` as
-    /// [`PassTimer::new`].
+    /// A timer of `passes` passes (`<= 32`), such as [`Frame::encode`]'s [`FRAME_PASSES`]; `None`
+    /// as [`PassTimer::new`].
     pub fn with_passes(device: &wgpu::Device, queue: &wgpu::Queue, passes: u32) -> Option<Self> {
+        assert!(
+            passes <= 32,
+            "PassTimer supports at most 32 passes, got {passes}"
+        );
         if !device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
             return None;
         }
-        let bytes = 2 * QUERY_BYTES * u64::from(passes);
+        let ring_bytes = 2 * QUERY_BYTES * u64::from(passes);
+        // Each contiguous written run `[start..end)` resolves at 256-byte aligned offset
+        // `start * QUERY_RESOLVE_BUFFER_ALIGNMENT` so disjoint runs never collide and satisfy wgpu
+        // resolve alignment.
+        let resolve_bytes = u64::from(passes).max(1) * wgpu::QUERY_RESOLVE_BUFFER_ALIGNMENT;
         Some(Self {
             device: device.clone(),
             queries: device.create_query_set(&wgpu::QuerySetDescriptor {
@@ -55,14 +67,15 @@ impl PassTimer {
             }),
             resolve: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("pass timer resolve"),
-                size: bytes,
+                size: resolve_bytes,
                 usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             }),
-            ring: ReadbackRing::new(device, "pass timer readback", bytes),
+            ring: ReadbackRing::new(device, "pass timer readback", ring_bytes),
             handed: std::sync::atomic::AtomicU64::new(0),
             period_ns: queue.get_timestamp_period(),
             passes,
+            written: std::sync::atomic::AtomicU32::new(0),
             blocking_reads: std::sync::atomic::AtomicU64::new(0),
         })
     }
@@ -87,6 +100,8 @@ impl PassTimer {
     /// The timestamp writes for a compute pass timed as pass `i`.
     pub fn writes_at(&self, i: u32) -> wgpu::ComputePassTimestampWrites<'_> {
         assert!(i < self.passes, "pass {i} of {}", self.passes);
+        self.written
+            .fetch_or(1u32 << i, std::sync::atomic::Ordering::Relaxed);
         wgpu::ComputePassTimestampWrites {
             query_set: &self.queries,
             beginning_of_pass_write_index: Some(2 * i),
@@ -97,6 +112,8 @@ impl PassTimer {
     /// The timestamp writes for a render pass timed as pass `i`.
     pub fn render_writes_at(&self, i: u32) -> wgpu::RenderPassTimestampWrites<'_> {
         assert!(i < self.passes, "pass {i} of {}", self.passes);
+        self.written
+            .fetch_or(1u32 << i, std::sync::atomic::Ordering::Relaxed);
         wgpu::RenderPassTimestampWrites {
             query_set: &self.queries,
             beginning_of_pass_write_index: Some(2 * i),
@@ -106,19 +123,56 @@ impl PassTimer {
 
     /// The timestamp writes for a render pass timed as pass 0, such as the HUD overlay's.
     pub fn render_writes(&self) -> wgpu::RenderPassTimestampWrites<'_> {
-        wgpu::RenderPassTimestampWrites {
-            query_set: &self.queries,
-            beginning_of_pass_write_index: Some(0),
-            end_of_pass_write_index: Some(1),
-        }
+        self.render_writes_at(0)
     }
 
-    /// Records the resolve of every timestamp and their copy into the ring; call after the
-    /// timed passes, in the same or a later encoder, and submit it before the next read.
+    /// Records the resolve of every written timestamp run and their copy into the ring; unwritten
+    /// slots read back as `0.0 ms` without resolving unwritten queries. Call after the timed
+    /// passes, in the same or a later encoder, and submit it before the next read.
     pub fn resolve(&self, encoder: &mut wgpu::CommandEncoder) {
-        let n = 2 * self.passes;
-        encoder.resolve_query_set(&self.queries, 0..n, &self.resolve, 0);
-        self.ring.copy(encoder, &self.resolve, 0);
+        let mask = self.written.swap(0, std::sync::atomic::Ordering::Relaxed);
+        let mut runs = [(0u32, 0u32); 32];
+        let mut n_runs = 0usize;
+        let mut i = 0u32;
+        while i < self.passes {
+            if mask & (1u32 << i) == 0 {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < self.passes && mask & (1u32 << i) != 0 {
+                i += 1;
+            }
+            let dst = u64::from(start) * wgpu::QUERY_RESOLVE_BUFFER_ALIGNMENT;
+            encoder.resolve_query_set(&self.queries, (2 * start)..(2 * i), &self.resolve, dst);
+            runs[n_runs] = (start, i);
+            n_runs += 1;
+        }
+        let all_mask = ((1u64 << self.passes) - 1) as u32;
+        self.ring.copy_with(encoder, |enc, dst_buf| {
+            if mask != all_mask {
+                enc.clear_buffer(dst_buf, 0, None);
+            }
+            for &(start, end) in &runs[..n_runs] {
+                let src_off = u64::from(start) * wgpu::QUERY_RESOLVE_BUFFER_ALIGNMENT;
+                let dst_off = u64::from(2 * start) * QUERY_BYTES;
+                let len = u64::from(2 * (end - start)) * QUERY_BYTES;
+                enc.copy_buffer_to_buffer(&self.resolve, src_off, dst_buf, dst_off, len);
+            }
+        });
+    }
+
+    fn collect_all_ms_aged(&self) -> Option<(Vec<f64>, u64)> {
+        let (ms, age) = self.ring.collect_with(|b| self.to_ms(b))?;
+        let next = self.ring.lock().copies - age;
+        let handed = self
+            .handed
+            .fetch_max(next, std::sync::atomic::Ordering::Relaxed);
+        (next > handed).then_some((ms, age))
+    }
+
+    fn collect_ms(&self) -> Option<f64> {
+        self.collect_all_ms_aged().map(|(ms, _)| ms[0])
     }
 
     /// Milliseconds of pass 0 of the last resolve, waiting; see [`PassTimer::read_all_ms`].
@@ -169,5 +223,38 @@ impl PassTimer {
         t.chunks(2)
             .map(|p| p[1].saturating_sub(p[0]) as f64 * f64::from(self.period_ns) / 1.0e6)
             .collect()
+    }
+
+    /// Coalesces `frame`'s exposure readback and the optional frame and HUD pass timers behind
+    /// one non-blocking `device.poll(PollType::Poll)` (Plan 0151 Phase 5). When `exact_frame` is
+    /// true, waits for `frame_timer`'s newest resolve instead. Returns `(exposure, pass_ms,
+    /// pass_age, hud_ms)`.
+    pub fn poll_readbacks(
+        frame: &Frame,
+        frame_timer: Option<&PassTimer>,
+        hud_timer: Option<&PassTimer>,
+        exact_frame: bool,
+    ) -> (Option<ExposureReadout>, Option<Vec<f64>>, u64, Option<f64>) {
+        frame.exposure.request_readout_maps();
+        if !exact_frame && let Some(t) = frame_timer {
+            t.ring.request_maps();
+        }
+        if let Some(t) = hud_timer {
+            t.ring.request_maps();
+        }
+        let _ = frame.device.poll(wgpu::PollType::Poll);
+        let exposure = frame.exposure.collect_readout();
+        let (passes, age) = match frame_timer.and_then(|t| {
+            if exact_frame {
+                Some((t.read_all_ms(), 0))
+            } else {
+                t.collect_all_ms_aged()
+            }
+        }) {
+            Some((ms, age)) => (Some(ms), age),
+            None => (None, 0),
+        };
+        let hud_ms = hud_timer.and_then(PassTimer::collect_ms);
+        (exposure, passes, age, hud_ms)
     }
 }

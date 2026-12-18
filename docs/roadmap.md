@@ -1192,6 +1192,27 @@ against the baked store: no probe or store term takes sun or sky light.
   `[gpu]` sum by `-0.305` to `-1.502 ms` (`-5.1%` to `-12.7%`) across all five scenes and drops
   frame-target VRAM `-4.15 MB` Floor / `-16.59 MB` High (`+0` knobs; eight RADV RENOIR cells queued
   in the night batch).
+- **Mirror sync, light ranges and frame CPU** ([Plan 0151](plans/done/0151-mirror-sync-light-ranges-and-frame-cpu.md),
+  closed 2026-12-18; no ADR; Audit Unit E): `Streamer::commit_residency` moves `Residency` and LOD
+  map updates outside `world.store.write_lock()` and feeds incremental `(loaded_full, left_full)`
+  deltas to `BakeQueue::resident_full` (`Arc::strong_count == 1`, zero 17k-entry `HashSet` CoW
+  clones); `PoolAlloc` replaces free-list `Vec` scans with per-page `[u64; 64]` free-slot bitsets
+  and `BTreeSet<u32>` non-full pages (`O(1)` `spare_in_page`/`alloc`/`free_slot`/`release_page`);
+  `BINS` prepends `1` (`64 B`) so `upload_clip_record` stores 1-unit opaque masks and 0-unit solid
+  sentinels (`-75.3%` unit / `-77.3%` outdoor / `-94.0%` ruins clip-record mirror VRAM, `-92.0` to
+  `-209.7 MB` settled mirror live VRAM, `-517` to `-933 MB` peak RSS) while splitting `SyncStats::far_us`,
+  dropping `m.quads.clone()`, probing only entering clip slabs (`World::clips_in_window`), keeping
+  `dirty_columns` in a persistent `BTreeSet`, stack-allocating `tile_mips` (`[i32; 341]`), and
+  exposing `O(1)` `GpuWorld::far_pending()`; `gpu_world/lights/ranges.rs` replaces unbinned
+  First-Fit + 3D farthest-first eviction (and deletes `gpu_world/fit.rs`) with quarter-step binned
+  Best-Fit, 1D-contiguous `d > d2` sliding-window eviction (`-77.7%` seeded flight eviction churn,
+  `-93.4%` cave `light_fit_steps` p99), and cached `ChunkLights`; untimed `Frame::encode` coalesces
+  compute dispatches into `1–2` `ComputePass`es, `PassTimer` resolves only written timestamp runs
+  at 256 B alignment, `PassTimer::poll_readbacks` coalesces post-submit readbacks to one
+  `device.poll`, and no-op `write_far_sun`, `counters` clears and unchanged `HudOverlay` uploads
+  are skipped (`+0` knobs). RTX 3080 Laptop ABBA (`a8109e53` vs `e04bee86`, Floor 1920x1080) cuts
+  `update + poll + sync` p99 `-6.4%` outdoor / `-21.3%` ruins / `-4.2%` cave (max `-29.8%` / `-28.4%`)
+  and `frame` self-time `-7.7%` outdoor / `-10.7%` cave.
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two

@@ -11,8 +11,8 @@ pub const UNIT_WORDS: usize = 16;
 /// `units_per_shard` is a multiple of. 256 KiB.
 pub const PAGE_UNITS: u32 = 4096;
 /// The slot sizes, in units, that pages are binned by; a brick's slot takes the smallest that
-/// holds it.
-pub const BINS: [u32; 10] = [2, 3, 4, 6, 8, 12, 16, 20, 24, 36];
+/// holds it. Bin `1` (`64 B`) holds 1-bit opaque masks for clip records (Plan 0151 Phase 3).
+pub const BINS: [u32; 11] = [1, 2, 3, 4, 6, 8, 12, 16, 20, 24, 36];
 /// How many bins there are.
 pub const BIN_COUNT: usize = BINS.len();
 /// Storage buffers the pool is sharded over: every frame shader binds all four.

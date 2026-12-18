@@ -44,6 +44,15 @@ impl std::ops::Deref for QueueRead<'_> {
 }
 
 impl QueueRead<'_> {
+    /// Whether `c` is in the lockstep queue's delta-fed full-residency set (`false` when the
+    /// books live on the bake thread).
+    pub(crate) fn is_resident_full(&self, c: ChunkCoord) -> bool {
+        match self.src {
+            Source::Live { queue, .. } => queue.is_resident_full(c),
+            Source::Books(_) => false,
+        }
+    }
+
     /// The queue's dig trace ([`BakeQueue::dig_trace`]); with the bake thread on, the one its
     /// newest books taken carry under [`BakeQueue::trace_digs`] (empty without it).
     pub fn dig_trace(&self) -> DigTrace {

@@ -362,7 +362,7 @@ impl Frame {
             world,
             &uni.p.views[0],
             self.state.look.view == ViewMode::Steps,
-            timer.zip(raster).map(|(t, i)| t.render_writes_at(i as u32)),
+            timer.zip(raster).map(|(t, i)| (t, i as u32)),
         );
         self.record(encoder, &uni, &binds, timer, walk);
     }
@@ -575,8 +575,19 @@ impl Frame {
                 Res::Tex(self.far.hit_inputs()[1]),
             ],
         );
-        // The store's counters: missing, brick reads, coarse reads.
-        encoder.clear_buffer(&self.baked.counters, 0, None);
+        // Clear the store's counters only while `COUNT_STORE` is enabled, or once when turned off.
+        if self.baked.count_store {
+            encoder.clear_buffer(&self.baked.counters, 0, None);
+            self.baked
+                .counters_dirty
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        } else if self
+            .baked
+            .counters_dirty
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            encoder.clear_buffer(&self.baked.counters, 0, None);
+        }
         let light_bind = self.binds.io(
             device,
             self.pipes.layout(P_LIGHT),
@@ -841,8 +852,11 @@ impl Frame {
         [gradient, atrous]
     }
 
-    /// Records each pass of `passes` in [`FRAME_PASSES`] order (an empty one only under a
-    /// timer), the composite's capture after the composite, and the exposure pass last.
+    /// Records each pass of `passes` in [`FRAME_PASSES`] order, the composite's capture after
+    /// the composite, and the exposure pass last. Untimed encodes coalesce consecutive compute
+    /// dispatches (including exposure) into one `ComputePass`, splitting only around encoder-level
+    /// texture copies; timed encodes skip 0-dispatch passes so `PassTimer::resolve` resolves only
+    /// written timestamp pairs (Plan 0151 Phase 5).
     fn record_passes<'a>(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -853,48 +867,115 @@ impl Frame {
         let device = &self.device;
         let queue = &self.queue;
         let t = &self.targets;
-        for (i, dispatches) in passes.enumerate() {
-            // An empty slot is still recorded under a timer, so every timestamp pair is written.
-            if FRAME_PASSES[i] == BLOOM_PASSES[0] {
-                self.copy_tone_input(encoder);
-            }
-            if dispatches.is_empty() && timer.is_none() {
-                continue;
-            }
-            // The far raster pass wrote its own timestamps when it drew.
-            if FRAME_PASSES[i] == "far raster" && self.far.recorded() {
-                continue;
-            }
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some(FRAME_PASSES[i]),
-                timestamp_writes: timer.map(|t| t.writes_at(i as u32)),
-            });
-            for d in dispatches.iter() {
-                d.record(&mut pass);
-            }
-            drop(pass);
-            if FRAME_PASSES[i] == "composite"
-                && self.up.fsr.is_none()
-                && let Some(capture) = &self.composite_capture
-            {
-                encoder.copy_texture_to_texture(
-                    t.output.as_image_copy(),
-                    capture.as_image_copy(),
-                    capture.size(),
-                );
-            }
-        }
         let exposure_pass = FRAME_PASSES.len() as u32 - 1;
-        self.exposure.encode(
-            device,
-            queue,
-            encoder,
-            [&t.tiles, &self.sky.irradiance],
-            &self.exposure_uniform(p),
-            timer
-                .filter(|t| t.passes() > exposure_pass)
-                .map(|t| t.writes_at(exposure_pass)),
-        );
+        let mut pass_count = 0u32;
+        if let Some(timer) = timer {
+            for (i, dispatches) in passes.enumerate() {
+                if FRAME_PASSES[i] == BLOOM_PASSES[0] {
+                    self.copy_tone_input(encoder);
+                }
+                if dispatches.is_empty() {
+                    continue;
+                }
+                // The far raster pass wrote its own timestamps when it drew.
+                if FRAME_PASSES[i] == "far raster" && self.far.recorded() {
+                    continue;
+                }
+                pass_count += 1;
+                let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                    label: Some(FRAME_PASSES[i]),
+                    timestamp_writes: Some(timer.writes_at(i as u32)),
+                });
+                for d in dispatches.iter() {
+                    d.record(&mut pass);
+                }
+                drop(pass);
+                if FRAME_PASSES[i] == "composite"
+                    && self.up.fsr.is_none()
+                    && let Some(capture) = &self.composite_capture
+                {
+                    encoder.copy_texture_to_texture(
+                        t.output.as_image_copy(),
+                        capture.as_image_copy(),
+                        capture.size(),
+                    );
+                }
+            }
+            pass_count += 1;
+            self.exposure.encode(
+                device,
+                queue,
+                encoder,
+                [&t.tiles, &self.sky.irradiance],
+                &self.exposure_uniform(p),
+                (timer.passes() > exposure_pass).then(|| timer.writes_at(exposure_pass)),
+            );
+        } else {
+            let exp_bind = self.exposure.prepare(
+                device,
+                queue,
+                [&t.tiles, &self.sky.irradiance],
+                &self.exposure_uniform(p),
+            );
+            let want_tone_copy = self.up.tone_input.is_some() && self.up.fsr.is_some();
+            let want_capture = self.up.fsr.is_none() && self.composite_capture.is_some();
+            let mut tone_copied = false;
+            let mut iter = passes.enumerate().peekable();
+            loop {
+                let mut do_tone_copy = false;
+                let mut do_capture = false;
+                let mut done = false;
+                {
+                    pass_count += 1;
+                    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                        label: Some("frame compute"),
+                        timestamp_writes: None,
+                    });
+                    loop {
+                        let Some(&(i, _)) = iter.peek() else {
+                            self.exposure.dispatch(&mut pass, &exp_bind);
+                            done = true;
+                            break;
+                        };
+                        if want_tone_copy && !tone_copied && FRAME_PASSES[i] == BLOOM_PASSES[0] {
+                            do_tone_copy = true;
+                            tone_copied = true;
+                            break;
+                        }
+                        let (i, dispatches) = iter.next().expect("peeked above");
+                        if dispatches.is_empty()
+                            || (FRAME_PASSES[i] == "far raster" && self.far.recorded())
+                        {
+                            continue;
+                        }
+                        for d in dispatches.iter() {
+                            d.record(&mut pass);
+                        }
+                        if want_capture && FRAME_PASSES[i] == "composite" {
+                            do_capture = true;
+                            break;
+                        }
+                    }
+                }
+                if do_tone_copy {
+                    self.copy_tone_input(encoder);
+                }
+                if do_capture && let Some(capture) = &self.composite_capture {
+                    encoder.copy_texture_to_texture(
+                        t.output.as_image_copy(),
+                        capture.as_image_copy(),
+                        capture.size(),
+                    );
+                }
+                if done {
+                    break;
+                }
+            }
+            self.exposure.finish(encoder);
+        }
+        self.state
+            .compute_passes
+            .store(pass_count, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The probe passes' bind groups (the volume's, and the gather's) when the channel runs,

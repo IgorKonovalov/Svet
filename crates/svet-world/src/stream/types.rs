@@ -249,3 +249,30 @@ pub enum UpdateKind {
     /// The focus moved any other way.
     Jump,
 }
+
+/// A reader's position in a [`super::Streamer`]'s full-residency change log
+/// ([`super::Streamer::full_residency_delta`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FullResidencyCursor {
+    pub(super) id: u64,
+    pub(super) seq: u64,
+}
+
+/// What changed in a [`super::Streamer`]'s [`Tier::Full`] residency set since a
+/// [`FullResidencyCursor`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum FullResidencyDelta {
+    /// Nothing changed since the cursor.
+    #[default]
+    Empty,
+    /// Incremental changes since the cursor: chunks that entered `Tier::Full` (`loaded_full`) and
+    /// chunks that left `Tier::Full` (`left_full`, via eviction or demotion), disjoint and sorted.
+    Delta {
+        /// Chunks now resident in `Tier::Full`.
+        loaded_full: Vec<ChunkCoord>,
+        /// Chunks that left `Tier::Full`.
+        left_full: Vec<ChunkCoord>,
+    },
+    /// Initial sync or log overflow: replace the tracked full set with these sorted coordinates.
+    Whole(Vec<ChunkCoord>),
+}

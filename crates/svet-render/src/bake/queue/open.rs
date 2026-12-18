@@ -470,7 +470,13 @@ impl BakeQueue {
         let mut not_ready = 0;
         for i in 0..take {
             let (_, c) = in_view[i * n / take.max(1)];
-            not_ready += u64::from(!reach_ready(run, ChunkCoord(c), lr, view));
+            not_ready += u64::from(!reach_ready(
+                run,
+                ChunkCoord(c),
+                lr,
+                view,
+                &self.resident_full,
+            ));
         }
         self.stats.view_reach = [take as u64, not_ready];
     }
@@ -739,7 +745,7 @@ impl BakeQueue {
                 .collect()
         });
         let eye = view.eye.map(|v| (v / 64.0).floor() as i32);
-        let held = held_by_streamer(view.eye, view.lod_radius, view.resident_fn());
+        let held = held_by_streamer(view.eye, view.lod_radius, view.resident.is_some());
         let held = held.as_ref().map(|h| h as &dyn Fn(ChunkCoord) -> bool);
         let bands = view.focal_px.map(|focal_px| Bands {
             focal_px,

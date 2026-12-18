@@ -159,8 +159,9 @@ fn slots_take_the_smallest_bin_that_holds_them() {
     assert_eq!(UNIT_BYTES, 64);
     assert_eq!(PAGE_BYTES, 256 << 10);
     assert_eq!(RECORD_BYTES, 2112);
-    assert_eq!(BINS, [2, 3, 4, 6, 8, 12, 16, 20, 24, 36]);
+    assert_eq!(BINS, [1, 2, 3, 4, 6, 8, 12, 16, 20, 24, 36]);
     for (units, bin) in [
+        (1, 1),
         (2, 2),
         (3, 3),
         (4, 4),
@@ -173,6 +174,7 @@ fn slots_take_the_smallest_bin_that_holds_them() {
     ] {
         assert_eq!(BINS[bin_of(units)], bin, "{units} units");
     }
+    assert_eq!(slots_per_page(bin_of(1)), 4096);
     assert_eq!(slots_per_page(bin_of(3)), 1365);
     assert_eq!(slots_per_page(bin_of(20)), 204);
     // The payload by class code.

@@ -193,7 +193,7 @@ pub(crate) struct FarState {
     prepared: ClipMeshes,
     /// Per level, per clip chunk column: the sheets of its clip chunks by chunk height.
     sheets: [ColumnSheets; 3],
-    dirty_columns: HashSet<(u8, [i32; 2])>,
+    dirty_columns: BTreeSet<(u8, [i32; 2])>,
     /// Columns whose drawn clip chunk changed in this sync (Plan 0145 Phase 5): flushed in the
     /// same sync ahead of the time-budgeted `dirty_columns` backlog.
     urgent_columns: HashSet<(u8, [i32; 2])>,
@@ -459,6 +459,14 @@ impl GpuWorld {
             .is_some_and(|f| f.held.contains_key(&at) && !f.pending.contains(&at))
     }
 
+    /// Pending far-field clip uploads plus dirty far-field column tiles, in O(1)
+    /// (matches `FarStats::pending` without scanning `held`).
+    pub fn far_pending(&self) -> u64 {
+        self.far
+            .as_ref()
+            .map_or(0, |f| (f.pending.len() + f.dirty_columns.len()) as u64)
+    }
+
     /// The far field's counts: what it holds, waits on, and has moved
     /// (`debug::far_stats`).
     pub(crate) fn far_stats(&self) -> Option<FarStats> {
@@ -584,7 +592,7 @@ impl GpuWorld {
             held_back: HashSet::new(),
             prepared: std::mem::take(&mut self.clip_meshes),
             sheets: Default::default(),
-            dirty_columns: HashSet::new(),
+            dirty_columns: BTreeSet::new(),
             urgent_columns: HashSet::new(),
             table,
             table_dirty,
@@ -729,7 +737,6 @@ impl GpuWorld {
         profiling::scope!("mirror sync: far scroll");
         let w = clip_edge(&self.cfg);
         let focus = self.window.focus.0;
-        let mut coords: Option<Vec<ClipCoord>> = None;
         for k in 1..=far.levels {
             let l = usize::from(k) - 1;
             let n = 1i32 << k;
@@ -764,14 +771,8 @@ impl GpuWorld {
                     }
                 }
             }
-            let all = coords.get_or_insert_with(|| world.clip_coords());
-            for &at in all.iter() {
-                if at.level == k
-                    && in_window(at.chunk.0, min, w)
-                    && !(was && in_window(at.chunk.0, old, w))
-                {
-                    far.pend(at);
-                }
+            for at in world.clips_in_window(k, min, w, was.then_some(old)) {
+                far.pend(at);
             }
         }
     }
@@ -864,26 +865,38 @@ impl GpuWorld {
                 Err(_) => return Err(Refusal::Records),
             },
         };
-        let quads = match &*chunk {
+        enum ClipQuads {
+            Prepared(std::sync::Arc<ClipMesh>),
+            Owned(Vec<[u32; 2]>),
+            Uniform([[u32; 2]; 6]),
+            Empty,
+        }
+        let quads_holder = match &*chunk {
             ClipChunk::Cells(_) => match far.prepared.remove(&at) {
                 Some(m) => {
                     far.stats.worker_meshes += 1;
-                    m.quads.clone()
+                    ClipQuads::Prepared(m)
                 }
                 None => {
                     far.stats.meshed += 1;
-                    mesh_alone(world, &chunk)
+                    ClipQuads::Owned(mesh_alone(world, &chunk))
                 }
             },
             ClipChunk::Uniform(m) if !shows_a_side(entry) && uniform_drawn(far, at, w) => {
-                uniform_quads(*m).to_vec()
+                ClipQuads::Uniform(uniform_quads(*m))
             }
-            ClipChunk::Uniform(_) => Vec::new(),
+            ClipChunk::Uniform(_) => ClipQuads::Empty,
+        };
+        let quads: &[[u32; 2]] = match &quads_holder {
+            ClipQuads::Prepared(m) => &m.quads,
+            ClipQuads::Owned(v) => v,
+            ClipQuads::Uniform(u) => u,
+            ClipQuads::Empty => &[],
         };
         let slot = slot_of(at, w);
         let draws = !quads.is_empty();
         if draws {
-            if !self.write_draw(far, at, slot, &quads) {
+            if !self.write_draw(far, at, slot, quads) {
                 self.free_clip_record(entry);
                 return Err(Refusal::Quads);
             }
@@ -1010,8 +1023,10 @@ impl GpuWorld {
         }
     }
 
-    /// One `Cells` clip chunk's record and slots, as a full chunk's; returns its
-    /// table entry. On a failure what it took is freed.
+    /// One `Cells` clip chunk's record and 1-unit (`64 B`) opaque-mask slots (`far_sun.wgsl`'s
+    /// `record_cell_solid` reads only per-cell opacity): all-empty bricks write `0`, all-opaque
+    /// bricks (including multi-material solid bricks) write sentinel `1` (`0` pool units), and
+    /// mixed surface bricks take 1 unit from `bin_of(1)`. On a failure what it took is freed.
     fn upload_clip_record(
         &mut self,
         ch: &svet_world::layout::Chunk,
@@ -1021,11 +1036,25 @@ impl GpuWorld {
         let rec = self.recs.alloc(self.pool.layout.reserved_records)?;
         let base = rec as usize * RECORD_WORDS;
         self.recs.entries[base..base + RECORD_WORDS].fill(0);
+        let k = bin_of(1);
         for i in 0..CHUNK_BRICKS {
-            if let Err(e) = self.upload_brick(base + ENTRY_WORD + i, ch.brick(i), enc, st) {
-                self.free_record(rec);
-                return Err(e);
-            }
+            let entry = match self.mats.clip_brick_mask(ch.brick(i)) {
+                ClipBrickMask::AllEmpty => 0,
+                ClipBrickMask::AllOpaque => 1,
+                ClipBrickMask::Mask(words) => match self.pool.alloc(k) {
+                    Ok(u) => {
+                        self.stage(k, u, &words, enc, st);
+                        st.bytes += UNIT_BYTES;
+                        st.bricks += 1;
+                        FULL_BIT | (1 << CLASS_SHIFT) | u
+                    }
+                    Err(e) => {
+                        self.free_record(rec);
+                        return Err(e);
+                    }
+                },
+            };
+            self.recs.entries[base + ENTRY_WORD + i] = entry;
         }
         let empty = self.recs.write_bits(base);
         self.stage_record(rec, enc, st);

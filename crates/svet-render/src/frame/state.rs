@@ -278,6 +278,8 @@ pub(super) struct FrameState {
     pub(super) lights: LightsState,
     /// The a-trous dispatches the last encode recorded ([`Frame::atrous_dispatches`]).
     pub(super) atrous_dispatches: std::sync::atomic::AtomicU32,
+    /// Compute pass scopes opened by `record_passes` in the last encode ([`crate::debug::compute_passes`]).
+    pub(super) compute_passes: std::sync::atomic::AtomicU32,
     /// The light table's chunks, chosen again only when what they are chosen from changes.
     pub(super) light_near: std::sync::Mutex<LightNear>,
 }
@@ -361,6 +363,7 @@ impl FrameState {
             hit_walk: Default::default(),
             lights: LightsState::new(device),
             atrous_dispatches: std::sync::atomic::AtomicU32::new(0),
+            compute_passes: std::sync::atomic::AtomicU32::new(0),
             light_near: std::sync::Mutex::default(),
         }
     }

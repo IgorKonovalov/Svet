@@ -245,7 +245,7 @@ impl Run {
         let whole = st.resident_clip[..usize::from(clip.levels)]
             .iter()
             .all(|&n| n >= ball);
-        let pending = svet_render::debug::far_stats(&gfx.mirror).map_or(0, |f| f.pending);
+        let pending = gfx.mirror.far_pending();
         if whole && st.queued_clip == 0 && st.clip_in_flight == 0 && pending == 0 {
             self.far_filled = true;
             println!(

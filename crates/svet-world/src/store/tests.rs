@@ -138,6 +138,86 @@ fn the_world_holds_clip_chunks() {
     assert_eq!(at.full_chunks(), ChunkExtent::new([-8, 8, 8], [0, 16, 16]));
 }
 
+/// `World::clips_in_window` matches a filtered `World::clip_coords` across empty, sparse
+/// (`entering > clips.len()`) and dense (`entering <= clips.len()`) worlds, single-axis and
+/// diagonal window shifts, and level isolation, in exact ascending `ClipCoord` order.
+#[test]
+fn clips_in_window_matches_clip_coords_across_moves_and_exclusions() {
+    let w = World::new(&MaterialTable::new());
+    let empty_chunk = Arc::new(ClipChunk::Uniform(AIR));
+    let reference = |world: &World, level: u8, min: [i32; 3], edge: i32, ex: Option<[i32; 3]>| {
+        let in_box =
+            |c: [i32; 3], lo: [i32; 3]| (0..3).all(|a| c[a] >= lo[a] && c[a] - lo[a] < edge);
+        world
+            .clip_coords()
+            .into_iter()
+            .filter(|at| {
+                at.level == level
+                    && in_box(at.chunk.0, min)
+                    && !ex.is_some_and(|old| in_box(at.chunk.0, old))
+            })
+            .collect::<Vec<_>>()
+    };
+
+    assert!(w.clips_in_window(1, [0, 0, 0], 4, None).is_empty());
+    assert!(w.clips_in_window(1, [0, 0, 0], 0, None).is_empty());
+
+    // Sparse world: `entering > clips.len()` takes the map-scan branch.
+    for (level, c) in [
+        (1, [-2, 0, 1]),
+        (1, [1, 2, 0]),
+        (1, [2, 2, 2]),
+        (2, [1, 2, 0]),
+    ] {
+        w.insert_clip(ClipCoord::new(level, c), Arc::clone(&empty_chunk));
+    }
+    for (min, edge, ex) in [
+        ([-2, -2, -2], 5, None),
+        ([-1, -1, -1], 5, Some([-2, -2, -2])),
+        ([0, 0, 0], 4, Some([0, 0, 0])),
+    ] {
+        assert_eq!(
+            w.clips_in_window(1, min, edge, ex),
+            reference(&w, 1, min, edge, ex),
+            "sparse min={min:?} edge={edge} ex={ex:?}"
+        );
+    }
+
+    // Populate 600 clip chunks across levels 1 and 2 so both 1-axis shifts (`entering = 25`)
+    // and whole-window probes (`entering = 125`) take the slab-probe branch (`entering <= len`).
+    for x in -5..5i32 {
+        for y in -5..5i32 {
+            for z in -3..3i32 {
+                if (x + y + z).rem_euclid(2) == 0 {
+                    w.insert_clip(ClipCoord::new(1, [x, y, z]), Arc::clone(&empty_chunk));
+                }
+                if (x + y + z).rem_euclid(3) == 0 {
+                    w.insert_clip(ClipCoord::new(2, [x, y, z]), Arc::clone(&empty_chunk));
+                }
+            }
+        }
+    }
+    for level in [1u8, 2] {
+        for (min, edge, ex) in [
+            ([-2, -2, -2], 5, None),
+            ([-1, -2, -2], 5, Some([-2, -2, -2])),
+            ([-2, -1, -2], 5, Some([-2, -2, -2])),
+            ([-2, -2, -1], 5, Some([-2, -2, -2])),
+            ([-2, -2, -3], 5, Some([-2, -2, -2])),
+            ([0, 1, -1], 5, Some([-1, -1, -2])),
+            ([3, 3, 1], 5, Some([-2, -2, -2])),
+            ([-2, -2, -2], 5, Some([-2, -2, -2])),
+        ] {
+            let got = w.clips_in_window(level, min, edge, ex);
+            let want = reference(&w, level, min, edge, ex);
+            assert_eq!(
+                got, want,
+                "dense level={level} min={min:?} edge={edge} ex={ex:?}"
+            );
+        }
+    }
+}
+
 // The store's write lock against edits.
 
 /// Rows 0 (air), 1..=5 (plain), with 4 flagged indestructible.

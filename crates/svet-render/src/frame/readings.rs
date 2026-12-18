@@ -218,6 +218,15 @@ pub fn atrous_dispatches(frame: &Frame) -> u32 {
         .load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// The `ComputePass` scopes opened by `Frame::encode`'s pass recorder (including exposure) on the
+/// last encode (Plan 0151 Phase 5).
+pub fn compute_passes(frame: &Frame) -> u32 {
+    frame
+        .state
+        .compute_passes
+        .load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Bind groups the frame's passes created so far, FSR 2's and the exposure pass's
 /// included: a pass takes its group back while what it binds is unchanged, so an encode
 /// whose targets, buffers and passes the last two encodes also had creates none.

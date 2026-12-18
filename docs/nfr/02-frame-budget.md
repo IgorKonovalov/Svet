@@ -1946,3 +1946,25 @@ Frame-target VRAM (`frame bytes`): Floor (960 x 540 internal -> 1920 x 1080) 506
 to `Rgba16Float` and removing FSR 2's unused `luma_mip5` and `auto_exposure` textures. RADV RENOIR
 night batch (8 cells: Portable 1280 x 720 and Floor 1920 x 1080, forest and ruins, base `1887e55e`
 and tip `6ad8000c`, `--settle-far --frames 600 --sync-ms 0`) queued in `.git/svet-night-queue`.
+
+## Mirror sync, light ranges and frame CPU (Plan 0151)
+
+Interleaved ABBA (`a8109e53` vs merged tip `e04bee86`, 12 cells, 0 failed/void), release with
+`--features profiler`, ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB at P0
+1740-1755 MHz, 30-frame warmup), 1920 x 1080 `Profile::Floor`, `--path <scene> --path-mode bench
+--frames 1800 --report --profiler-dump` (`--settle-far` on `outdoor` and `ruins`), exclusive perf
+lock (`live/p5-abba/`). `outdoor` ran uncapped (1-min load 2.66-3.10); `ruins` (load 6.30-7.93)
+and `cave` (load 3.19-5.45) ran under the workstation CPU cap `3301/4683 MHz` (loaded: indicative;
+quiet uncapped re-read owed). Note `--path` runs with `PassTimer` enabled (timed empty-pass skips
++ single `device.poll`); untimed `1-2` `ComputePass` coalescing is verified by `gpu_frame`. Full
+readings live in [`docs/plans/logs/0151.md`](../plans/logs/0151.md).
+
+| scene (2-pair ABBA means) | `cpu_ms` p50 / p99 (ms) | `wall_ms` p50 / p99 (ms) | `update + poll + sync` p99 / max (ms) | `sync_us` p99 (us) | `alloc_us` / `far_us` p99 (us) | `light_place_us` p99 (us) | `frame` self 240f (ms; p50) |
+|---|---|---|---|---|---|---|---|
+| Floor `outdoor` | `12.17/42.67 -> 11.81/41.23` | `19.35/53.87 -> 18.84/51.48` | `21.19/45.31 -> 19.84/31.82` | `17,751 -> 17,145` | `11,138/n/a -> 4,492/6,668` | `27 -> 27` | `61.22 -> 56.51` (`0.088 -> 0.084`) |
+| Floor `ruins` (capped) | `9.44/54.44 -> 9.16/48.29` | `17.77/67.01 -> 17.63/58.92` | `32.47/59.22 -> 25.54/42.41` | `25,376 -> 22,134` | `18,784/n/a -> 4,659/8,620` | `47 -> 50` | `96.01 -> 99.02` (`0.111 -> 0.101`) |
+| Floor `cave` (capped) | `9.68/37.91 -> 9.60/37.19` | `14.05/43.39 -> 13.86/42.39` | `19.94/29.15 -> 19.09/29.20` | `16,175 -> 15,167` | `4,912/n/a -> 4,900/1` | `1,431 -> 1,415` | `74.82 -> 66.83` (`0.110 -> 0.097`) |
+
+In `--path cave` (non-evicting), `light_fit_steps` p99 dropped from `2,019` to `134` (`-93.4%`),
+`light_free_ranges` p50/p99 from `2,089/2,503` to `565/710` (`-73.0%/-71.6%`), and `belt_copies`
+p99 dropped `-11.9%` (`outdoor`), `-18.0%` (`ruins`) and `-9.2%` (`cave`).

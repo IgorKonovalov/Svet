@@ -13,10 +13,11 @@ pub(super) fn reach_of(
     run: &BakeRun<'_>,
     coord: ChunkCoord,
     lr: i32,
-    resident: Option<&dyn Fn(ChunkCoord) -> bool>,
+    resident: Option<&ResidentFn>,
+    resident_full: &ChunkSet,
     first: bool,
 ) -> Reach {
-    reach_walk_of(run, coord, lr, resident, first).0
+    reach_walk_of(run, coord, lr, resident, resident_full, first).0
 }
 
 /// [`reach_of`] with the chunk its verdict stops at: the chunk waiting to upload under
@@ -26,7 +27,8 @@ fn reach_walk_of(
     run: &BakeRun<'_>,
     coord: ChunkCoord,
     lr: i32,
-    resident: Option<&dyn Fn(ChunkCoord) -> bool>,
+    resident: Option<&ResidentFn>,
+    resident_full: &ChunkSet,
     first: bool,
 ) -> (Reach, Option<ChunkCoord>) {
     let gpu = run.mirror;
@@ -37,7 +39,11 @@ fn reach_walk_of(
         coord,
         lr,
         |n| gpu.is_pending(n),
-        |n| resident.is_none_or(|res| res(n) && gpu.is_mirrored(n) && !gpu.is_lod(n)),
+        |n| {
+            resident.is_none_or(|res| {
+                res.holds_with(n, resident_full) && gpu.is_mirrored(n) && !gpu.is_lod(n)
+            })
+        },
         first,
     )
 }
@@ -101,7 +107,7 @@ impl BakeQueue {
         run: &BakeRun<'_>,
         coord: ChunkCoord,
         lr: i32,
-        resident: Option<&dyn Fn(ChunkCoord) -> bool>,
+        resident: Option<&ResidentFn>,
         first: bool,
     ) -> (Reach, Option<ChunkCoord>) {
         if resident.is_none() && run.mirror.pending_chunks() == 0 {
@@ -113,13 +119,14 @@ impl BakeQueue {
             // A streamer's residency can move a frame ahead of the mirror; a bounded world's
             // verdict reads the mirror alone.
             debug_assert!(
-                resident.is_some() || v == reach_of(run, coord, lr, resident, walked_first),
+                resident.is_some()
+                    || v == reach_of(run, coord, lr, resident, &self.resident_full, walked_first),
                 "the cached reach of {coord:?}"
             );
             return (v, at);
         }
         self.stats.reach_checks += 1;
-        let (v, at) = reach_walk_of(run, coord, lr, resident, first);
+        let (v, at) = reach_walk_of(run, coord, lr, resident, &self.resident_full, first);
         self.reach_cache.insert(coord.0, (v, first, at));
         (v, at)
     }
@@ -154,8 +161,13 @@ impl BakeQueue {
         let mode = self
             .reach_mode
             .for_band(self.band_of(coord.0) == Band::Near);
-        let (reach, at) =
-            self.reach_cached(run, coord, lr, view.resident_fn(), mode == ReachMode::Full);
+        let (reach, at) = self.reach_cached(
+            run,
+            coord,
+            lr,
+            view.resident.as_ref(),
+            mode == ReachMode::Full,
+        );
         let crosses = view
             .full_radius
             .is_some_and(|r| reach_crosses(coord, eye, lr, r));

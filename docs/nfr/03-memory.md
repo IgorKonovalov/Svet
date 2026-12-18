@@ -546,3 +546,25 @@ forest's vista, headless, exclusive perf lock, load 3.05): `pool_quads` capacity
 level tables 1 245 876 B, **714.3 MB** against the raised budget of 0.72 GB reserved (the
 quads alone with the columns and tables: 552.0 + 156.1 + 1.2 = 709.3 MB). The live bytes above
 were read with the pool at 57.0 million and are not read again.
+
+## Clip-record 1-unit masks and mirror live VRAM (Plan 0151)
+
+Settled mirror live VRAM (`flythrough --headless --adapter NVIDIA --profile floor --render
+1920x1080 --hud --settle-far --frames 10 --lamp off`, `a8109e53` vs `e04bee86`, ROG Zephyrus G15
+GA503QS, RTX 3080 Laptop 8 GB, exclusive perf lock, `live/p5-vram/`): prepending `1` to `BINS`
+and uploading 1-unit (`64 B`) 1-bit opaque masks (and `0`-unit solid sentinels) for `ClipChunk::Cells`
+in `upload_clip_record` cuts clip-record mirror VRAM by `77-94%` with bit-identical far-field
+quad counts (`44,473` clips x 3 levels).
+
+| scene | `full residency` mirror live | settled `mirror` live | clip-record mirror delta | `gpu pool` live slots (unit frac) | `peak RSS` |
+|---|---|---|---|---|---|
+| `outdoor` base (`a8109e53`) | 325.64 MB | 432.68 MB | 107.04 MB | 1,911,910 (0.095) | 5,192.1 MB |
+| `outdoor` tip (`e04bee86`) | 316.32 MB | **340.65 MB** (-92.03 MB, -21.3%) | **24.33 MB** (-82.71 MB, -77.3%) | 1,816,743 (0.067) | **4,641.8 MB** (-550.3 MB) |
+| `ruins` base (`a8109e53`) | 221.54 MB | 440.21 MB | 218.67 MB | 1,522,746 (0.097) | 4,974.9 MB |
+| `ruins` tip (`e04bee86`) | 217.31 MB | **230.52 MB** (-209.69 MB, -47.6%) | **13.20 MB** (-205.47 MB, -94.0%) | 962,140 (0.033) | **4,123.1 MB** (-851.9 MB) |
+
+In the 1,800-frame ABBA flights (`live/p5-abba/`), process peak RSS dropped `5,230.7 -> 4,713.7 MB`
+(`-517.1 MB`, `-9.9%`) on `outdoor` and `4,770.1 -> 3,837.3 MB` (`-932.8 MB`, `-19.6%`) on `ruins`.
+Unit-level outdoor clip-record pool units (`flythrough::gpu_far_field::clip`, llvmpipe, seed 1,
+`r_clip = 4`) fell from `60,538` units (`3,783 KiB`) to `14,925` units (`932 KiB`, `-75.3%`,
+`2,832` solid multi-material bricks at `0` units).

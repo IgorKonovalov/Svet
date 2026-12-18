@@ -93,7 +93,6 @@ mod columns;
 mod emitters;
 pub(crate) mod far;
 mod feed;
-mod fit;
 mod format;
 mod image;
 mod lights;
@@ -200,14 +199,15 @@ impl std::error::Error for GpuWorldError {}
 ///
 /// The `*_us` fields split the sync's wall time on the render thread by stage, in
 /// microseconds, read on the wall clock: every moment between the sync's start and its return
-/// is in exactly one of `select_us`, `size_us`, `pack_us`, `light_us`, `copy_us` and
-/// `alloc_us`, so they sum to the sync's wall. `select_us`: the window's moves, the feed's pull
+/// is in exactly one of `select_us`, `size_us`, `pack_us`, `light_us`, `copy_us`, `alloc_us`
+/// and `far_us`, so they sum to the sync's wall. `select_us`: the window's moves, the feed's pull
 /// and the walk of the pending set; `size_us`: `need`, a chunk's solid masks and slot sizes,
 /// at selection and again as the upload's backstop; `pack_us`: a stage no sync laps, 0;
 /// `light_us`: `light_place_us` plus `light_note_us`; `copy_us`: the records' and table's runs
 /// and the staging-belt copies; `alloc_us`: the upload's brick loop (each brick's slot words
 /// packed, its slot allocated and staged, the emitter rescan set filled), the
-/// chunk locks, the allocator's fit and frees, and each record's entries and table entry.
+/// chunk locks, the allocator's fit and frees, and each record's entries and table entry;
+/// `far_us`: the far field's scroll, free entries, clip uploads, meshing and column flushes.
 /// The clock is read per pass, chunk or record, never per brick (`clock_reads`).
 /// `lock_us` is the part of `select_us` and `alloc_us` spent acquiring chunk locks, the one
 /// wait on other threads (a worker or the bake reading the chunk).
@@ -239,11 +239,13 @@ pub struct SyncStats {
     pub copy_us: u64,
     /// The upload's brick loop, chunk locks, allocator and record entries, in microseconds.
     pub alloc_us: u64,
+    /// The far field's scroll, free entries, clip uploads, meshing and column flushes, in microseconds.
+    pub far_us: u64,
     /// The part of `select_us` and `alloc_us` spent acquiring chunk locks, in microseconds.
     pub lock_us: u64,
     /// The stage clock's span, from its first read to its last: the time the stages split.
-    /// Each stage is truncated to whole microseconds on its own, so the seven stages
-    /// (`light_us` holds two) sum to at most this and less than 7 us under it.
+    /// Each stage is truncated to whole microseconds on its own, so the eight stages
+    /// (`light_us` holds two) sum to at most this and less than 8 us under it.
     pub span_us: u64,
     /// Bricks inserted into the written records' emitter rescan sets, repeats counted: a
     /// written brick and each of its face neighbours inside the chunk, in a record that emits.
@@ -776,12 +778,7 @@ impl GpuWorld {
             units: BINS[k],
             live: self.pool.bins[k].live,
             spare: self.pool.bins[k].available(k),
-            pages: self
-                .pool
-                .page_bin
-                .iter()
-                .filter(|b| **b == Some(k as u8))
-                .count() as u32,
+            pages: self.pool.bins[k].pages,
         })
     }
 
@@ -986,9 +983,9 @@ impl GpuWorld {
             self.upload(&mut short, enc, &mut st)
         };
         if result.is_ok() {
-            // The far field after the near window's chunks (Plan 0033 brief 4a), in the same
-            // stages: its records and slots are the near's, its quads its own pool's.
-            self.lap(Stage::Alloc);
+            // The far field after the near window's chunks (Plan 0033 brief 4a), timed in its
+            // own stage (Plan 0151 Phase 3).
+            self.lap(Stage::Far);
             self.sync_far(world, enc, &mut st);
         }
         if result.is_ok()

@@ -258,10 +258,9 @@ impl Frame {
         Some((key, body.angular_radius))
     }
 
-    /// Writes the pass's uniforms for `world` under the key light at `dir` of disc radius
-    /// `radius` (radians); stales every stamped tile when the far field's levels or far limit
-    /// changed since the last write.
-    fn write_far_sun(&self, world: &GpuWorld, dir: [f32; 3], radius: f32) {
+    /// Invalidates stamped sun-term tiles when the far field's levels or far limit changed since
+    /// the last check.
+    fn sync_far_sun_reads(&self, world: &GpuWorld) {
         let fs = &self.far_sun;
         let reads = self.far.sun_reads(world);
         let mut seen = fs
@@ -272,6 +271,12 @@ impl Frame {
             world.sun_terms().invalidate();
         }
         *seen = Some(reads);
+    }
+
+    /// Writes the pass's uniforms for `world` under the key light at `dir` of disc radius
+    /// `radius` (radians); called only when at least one sun-term tile is due to dispatch.
+    fn write_far_sun_uniforms(&self, world: &GpuWorld, dir: [f32; 3], radius: f32) {
+        let fs = &self.far_sun;
         let e = world.window();
         // The store's normals read the mirror (`layer_solid`): no skips or masks, a LOD-only
         // chunk at level 1.
@@ -468,10 +473,11 @@ impl Frame {
         let eye = [f64::from(eye[0]), f64::from(eye[1])];
         let mut run = SunTermRun::default();
         if let Some((k, radius)) = key {
-            self.write_far_sun(world, k.dir, radius);
+            self.sync_far_sun_reads(world);
             let mut sun = world.sun_terms();
             let tiles = sun.due(Some(&k), eye);
             if !tiles.is_empty() {
+                self.write_far_sun_uniforms(world, k.dir, radius);
                 let keep = sun.keeps_geometry(&tiles);
                 self.dispatch_far_sun(encoder, world, &tiles, &keep);
                 sun.stamp(&tiles, k.dir);
@@ -498,7 +504,8 @@ impl Frame {
         let Some((k, radius)) = self.sun_key() else {
             return SunTermRun::default();
         };
-        self.write_far_sun(world, k.dir, radius);
+        self.sync_far_sun_reads(world);
+        self.write_far_sun_uniforms(world, k.dir, radius);
         let eye = [f64::from(eye[0]), f64::from(eye[1])];
         let n = world.sun_terms().drain(Some(&k), eye, |tiles, keep| {
             let mut enc = self

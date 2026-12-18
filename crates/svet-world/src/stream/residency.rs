@@ -3,11 +3,19 @@
 //! sweep's evictions and demotions. The queue's methods write a plain job vector, which the
 //! facade passes in under the queue's lock, so every decision here runs without a thread.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use super::{EVICT_PER_POLL, Residency, Tier, unit_step};
+use super::{EVICT_PER_POLL, FullResidencyCursor, FullResidencyDelta, Residency, Tier, unit_step};
 use crate::coords::{ChunkCoord, VoxelCoord};
+
+/// Monotonic per-instance id for [`ResidencyPlan`]'s full-residency change log.
+static NEXT_FULL_ID: AtomicU64 = AtomicU64::new(1);
+
+/// Maximum retained entries in [`ResidencyPlan::full_log`] before older deltas roll over to
+/// [`FullResidencyDelta::Whole`].
+const FULL_LOG_CAP: usize = 65_536;
 
 /// A job's queue key: smaller runs first. Full loads sort before LOD loads; among full loads,
 /// those inside the priority footprint before those outside it (ADR-0104). `outside` is false
@@ -120,6 +128,15 @@ pub(super) struct ResidencyPlan {
     /// ([`super::Streamer::full_chunks`]) is a reference count, and a change copies the set
     /// only while a snapshot is still held.
     pub(super) full: Arc<HashSet<ChunkCoord>>,
+    /// Per-instance id and monotonic change log for [`super::Streamer::full_residency_delta`],
+    /// allowing consumers (such as the bake thread) to maintain their own full set from deltas
+    /// without cloning `full`'s `Arc`.
+    full_id: u64,
+    full_seq: u64,
+    full_log_base: u64,
+    full_log: VecDeque<(u64, ChunkCoord, bool)>,
+    #[cfg(test)]
+    pub(super) on_residency_mutate: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Chunks with a load or demotion job queued or running, and the tier it produces.
     pub(super) in_flight: HashMap<ChunkCoord, Tier>,
     pub(super) load_failed: HashSet<ChunkCoord>,
@@ -160,6 +177,12 @@ impl ResidencyPlan {
             resident: HashMap::new(),
             resident_full: 0,
             full: Arc::default(),
+            full_id: NEXT_FULL_ID.fetch_add(1, Ordering::Relaxed),
+            full_seq: 0,
+            full_log_base: 0,
+            full_log: VecDeque::new(),
+            #[cfg(test)]
+            on_residency_mutate: None,
             in_flight: HashMap::new(),
             load_failed: HashSet::new(),
             wanted_since: HashMap::new(),
@@ -516,28 +539,90 @@ impl ResidencyPlan {
         lists
     }
 
-    /// Makes `coord` resident in `tier`, keeping the full count.
+    /// Records one transition into (`entered = true`) or out of (`entered = false`) `Tier::Full`.
+    fn record_full_change(&mut self, coord: ChunkCoord, entered: bool) {
+        self.full_seq += 1;
+        self.full_log.push_back((self.full_seq, coord, entered));
+        if self.full_log.len() > FULL_LOG_CAP
+            && let Some((evicted_seq, _, _)) = self.full_log.pop_front()
+        {
+            self.full_log_base = evicted_seq;
+        }
+    }
+
+    /// Pulls the `Tier::Full` changes since `cursor` and advances it, reading `self.full`
+    /// without cloning its `Arc`.
+    pub(super) fn full_residency_delta(
+        &self,
+        cursor: &mut FullResidencyCursor,
+    ) -> FullResidencyDelta {
+        if cursor.id == self.full_id && cursor.seq == self.full_seq {
+            return FullResidencyDelta::Empty;
+        }
+        if cursor.id == self.full_id && cursor.seq >= self.full_log_base {
+            let start = (cursor.seq - self.full_log_base) as usize;
+            let mut net: BTreeMap<ChunkCoord, bool> = BTreeMap::new();
+            for &(_, coord, entered) in self.full_log.range(start..) {
+                net.insert(coord, entered);
+            }
+            cursor.seq = self.full_seq;
+            if net.is_empty() {
+                return FullResidencyDelta::Empty;
+            }
+            let mut loaded_full = Vec::new();
+            let mut left_full = Vec::new();
+            for (coord, entered) in net {
+                if entered {
+                    loaded_full.push(coord);
+                } else {
+                    left_full.push(coord);
+                }
+            }
+            return FullResidencyDelta::Delta {
+                loaded_full,
+                left_full,
+            };
+        }
+        cursor.id = self.full_id;
+        cursor.seq = self.full_seq;
+        let mut coords: Vec<ChunkCoord> = self.full.iter().copied().collect();
+        coords.sort_unstable();
+        FullResidencyDelta::Whole(coords)
+    }
+
+    /// Makes `coord` resident in `tier`, keeping the full count and full-residency delta log.
     pub(super) fn set_resident(&mut self, coord: ChunkCoord, tier: Tier) {
+        #[cfg(test)]
+        if let Some(cb) = &self.on_residency_mutate {
+            cb();
+        }
         let old = self.resident.insert(coord, tier);
         self.resident_full += usize::from(tier == Tier::Full);
         self.resident_full -= usize::from(old == Some(Tier::Full));
         match (old == Some(Tier::Full), tier == Tier::Full) {
             (false, true) => {
                 Arc::make_mut(&mut self.full).insert(coord);
+                self.record_full_change(coord, true);
             }
             (true, false) => {
                 Arc::make_mut(&mut self.full).remove(&coord);
+                self.record_full_change(coord, false);
             }
             _ => {}
         }
     }
 
-    /// Makes `coord` not resident, keeping the full count.
+    /// Makes `coord` not resident, keeping the full count and full-residency delta log.
     pub(super) fn unset_resident(&mut self, coord: ChunkCoord) {
+        #[cfg(test)]
+        if let Some(cb) = &self.on_residency_mutate {
+            cb();
+        }
         let old = self.resident.remove(&coord);
         self.resident_full -= usize::from(old == Some(Tier::Full));
         if old == Some(Tier::Full) {
             Arc::make_mut(&mut self.full).remove(&coord);
+            self.record_full_change(coord, false);
         }
     }
 }

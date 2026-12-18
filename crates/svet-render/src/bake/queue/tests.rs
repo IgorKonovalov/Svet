@@ -47,10 +47,10 @@ fn a_chunk_absent_high_in_a_column_holds_the_bake() {
     });
     assert!(read.borrow().contains(&[2, 1]));
     assert!(!read.borrow().contains(&[far.0[0], far.0[1]]));
-    let held = held_by_streamer([32.0, 32.0, 32.0], Some(3), Some(&|_| true)).expect("streamed");
+    let held = held_by_streamer([32.0, 32.0, 32.0], Some(3), true).expect("streamed");
     assert!(held(ChunkCoord([3, 0, 0])) && !held(ChunkCoord([3, 1, 0])));
     assert!(
-        held_by_streamer([0.0; 3], Some(3), None).is_none(),
+        held_by_streamer([0.0; 3], Some(3), false).is_none(),
         "a bounded world"
     );
 }
@@ -67,8 +67,7 @@ fn every_chunk_in_reach_bakes_under_the_wait() {
     let coord = ChunkCoord([0, 0, 0]);
     let lr = 2;
     let eye = [32.0, 32.0, 32.0];
-    let resident = |_: ChunkCoord| true;
-    let held = held_by_streamer(eye, Some(3), Some(&resident)).expect("streamed");
+    let held = held_by_streamer(eye, Some(3), true).expect("streamed");
     let top = ChunkCoord([2, 1, 5]);
     assert!(!held(top), "the column's top lies beyond the sphere");
     let absent = ChunkCoord([1, 1, 1]);

@@ -850,3 +850,130 @@ fn the_interior_split_is_bit_identical_and_caches_binds() {
         assert_eq!(hs, SLOPE_SPLIT_HASHES, "slope_world shifted after split");
     }
 }
+
+/// Plan 0151 Phase 3: on the outdoor hills scene (`ForestSource` + `OutdoorSource` across clip
+/// levels 1..=3), clip records allocate 0 pool units for solid multi-material bricks and 1 unit
+/// (`64 B`) in `bin_of(1)` for mixed surface bricks, cutting clip-record pool units by `>= 50%`
+/// compared to legacy full-brick `slot_units` packing.
+#[test]
+fn outdoor_clip_records_drop_pool_units_by_over_half() {
+    use flythrough::outdoor::{BASE_Z, MAX_RISE, OutdoorSource, Spawn};
+    use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+    use svet_render::internals::{BINS, UNIT_BYTES, bin_of, slot_units};
+    use svet_world::layout::Brick;
+    use svet_world::lod::ClipChunk;
+
+    let mats = flythrough::outdoor_materials();
+    let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Sparse, LEAF_FILL);
+    let (eye, _) = source.base().spawn(Spawn::Outside);
+    let r_clip = 4;
+    let rise = MAX_RISE as i32;
+    let z_bounds = |e: i32| {
+        [
+            (BASE_Z - rise).div_euclid(e) - 1,
+            (BASE_Z + rise).div_euclid(e) + 1,
+        ]
+    };
+    let world = World::new(&mats);
+    for k in 1..=3u8 {
+        let e = 64 << k;
+        let at = eye.0.map(|v| v.div_euclid(e));
+        let z = z_bounds(e);
+        let lo = [at[0] - r_clip, at[1] - r_clip, z[0]];
+        let hi = [at[0] + r_clip + 1, at[1] + 1, z[1] + 1];
+        world.generate_clip(k, ChunkExtent::new(lo, hi), MipRule::Half, &source, 4);
+    }
+
+    let mut legacy_units = 0u64;
+    let mut solid_multi_bricks = 0u64;
+    let mut mixed_bricks = 0u64;
+    let is_translucent = |m: MaterialId| mats.is_translucent(m);
+    for at in world.clip_coords() {
+        let Some(chunk) = world.clip(at) else {
+            continue;
+        };
+        let ClipChunk::Cells(cells) = chunk.as_ref() else {
+            continue;
+        };
+        for b in cells.bricks() {
+            let Brick::Full(p) = b else { continue };
+            legacy_units += u64::from(BINS[bin_of(slot_units(p, is_translucent))]);
+            let mut opaque = 0u32;
+            for i in 0..512 {
+                let m = p.get(i);
+                if m != svet_world::AIR && !is_translucent(m) {
+                    opaque += 1;
+                }
+            }
+            if opaque == 512 {
+                solid_multi_bricks += 1;
+            } else if opaque > 0 {
+                mixed_bricks += 1;
+            }
+        }
+    }
+    assert!(
+        legacy_units > 0 && mixed_bricks > 0,
+        "outdoor clip world has Cells chunks with Full bricks: legacy={legacy_units} mixed={mixed_bricks}"
+    );
+
+    let (Some((device, queue)),) = (software_device(128 << 20),) else {
+        return;
+    };
+    let cfg = GpuWorldConfig {
+        budget_bytes: 128 << 20,
+        clip_window: r_clip + 1,
+        clip_records: 3 * 4096,
+        clip_quads: 4 << 20,
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(ChunkExtent::new([0, 0, 0], [1, 1, 1])))
+    };
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+    gpu.set_focus(eye);
+    gpu.set_far(3, [96.0, 192.0, 384.0, 1024.0]);
+    while svet_render::test_support::sync_now(&mut gpu, &world)
+        .expect("outdoor clip records fit")
+        .pending_chunks
+        > 0
+        || svet_render::debug::far_pending(&gpu) > 0
+    {}
+    let far = svet_render::debug::far_stats(&gpu).expect("far field set");
+    assert_eq!(far.deferred_syncs, 0, "all outdoor clip chunks mirrored");
+    assert_eq!(
+        svet_render::debug::far_pending(&gpu),
+        far.pending,
+        "O(1) far_pending matches far_stats().pending"
+    );
+
+    let new_units = gpu.live_units();
+    let bins = gpu.bin_stats();
+    let k1 = bin_of(1);
+    assert_eq!(
+        u64::from(bins[k1].live),
+        new_units,
+        "every clip-record unit lives in bin_of(1) (64 B): {bins:?}"
+    );
+    for (k, b) in bins.iter().enumerate() {
+        if k != k1 {
+            assert_eq!(
+                b.live, 0,
+                "no clip record allocates in bin {k} ({} units)",
+                b.units
+            );
+        }
+    }
+    assert_eq!(
+        new_units, mixed_bricks,
+        "only mixed-opacity bricks allocate 1 unit; solid multi-material ({solid_multi_bricks}) take 0"
+    );
+    let drop_pct = 100.0 * (1.0 - new_units as f64 / legacy_units as f64);
+    println!(
+        "outdoor clip-record pool units: legacy={legacy_units} ({} KiB) -> new={new_units} \
+         ({} KiB), -{drop_pct:.1}% (mixed={mixed_bricks}, solid_multi={solid_multi_bricks})",
+        legacy_units * UNIT_BYTES / 1024,
+        new_units * UNIT_BYTES / 1024
+    );
+    assert!(
+        new_units * 2 <= legacy_units,
+        "expected >= 50% clip-record pool unit reduction: legacy={legacy_units}, new={new_units} (-{drop_pct:.1}%)"
+    );
+}

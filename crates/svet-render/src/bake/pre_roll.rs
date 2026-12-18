@@ -9,7 +9,7 @@
 
 use svet_world::{ChunkCoord, World};
 
-use crate::bake::{BakeError, QueueView, reach_footprint, reach_owed};
+use crate::bake::{BakeError, QueueView, reach_footprint, reach_owed_with};
 use crate::frame::Frame;
 use crate::gpu_world::GpuWorld;
 
@@ -211,7 +211,13 @@ impl PreRoll {
                 self.footprint = Some((lr, reach_footprint(&self.cfg.near, lr)));
             }
             let fp = self.footprint.as_ref().map_or(&[][..], |(_, f)| f);
-            self.reach = (reach_owed(fp, view.resident.as_ref()), fp.len());
+            let q = frame.light().bake_queue();
+            self.reach = (
+                reach_owed_with(fp, view.resident.as_ref(), |c| {
+                    q.is_some_and(|q| q.is_resident_full(c))
+                }),
+                fp.len(),
+            );
         }
         let st = frame
             .light()

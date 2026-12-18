@@ -963,27 +963,27 @@ fn sky_row(modes: &crate::hud::Modes, pass_ms: Option<&[f64]>) -> Option<hud::Sk
     })
 }
 
-/// The frame timer's newest pass set: waiting for this frame's when `exact`, else the newest
-/// finished without waiting (`None` with nothing new). Hands it, with its age in resolves and
-/// the live queue's last step, to the profiler's GPU lanes.
-pub(crate) fn read_passes(
+/// Coalesces exposure, frame-timer and HUD-timer readbacks behind one non-blocking `device.poll`
+/// (Plan 0151 Phase 5). When `exact` is true, waits for the frame timer's newest set instead.
+pub(crate) fn poll_frame_readbacks(
+    frame: &svet_render::Frame,
     timer: Option<&svet_render::PassTimer>,
+    hud_timer: Option<&svet_render::PassTimer>,
     exact: bool,
     queue: Option<&svet_render::bake::QueueStats>,
-) -> Option<Vec<f64>> {
-    let read = timer.and_then(|t| {
-        if exact {
-            Some((t.read_all_ms(), 0))
-        } else {
-            t.try_read_all_ms_aged()
-        }
-    });
+) -> (
+    Option<svet_render::exposure::ExposureReadout>,
+    Option<Vec<f64>>,
+    Option<f64>,
+) {
+    let (exposure, pass_ms, age, hud_ms) =
+        svet_render::PassTimer::poll_readbacks(frame, timer, hud_timer, exact);
     crate::profiler::gpu::hand_over(crate::profiler::gpu::HandOver {
         resolved: timer.is_some(),
-        set: read.as_ref().map(|(ms, age)| (ms.as_slice(), *age)),
+        set: pass_ms.as_deref().map(|ms| (ms, age)),
         bake: queue.map(|s| (s.steps, s.read_submits, s.ms)),
     });
-    read.map(|(ms, _)| ms)
+    (exposure, pass_ms, hud_ms)
 }
 
 /// The backdrop under a stats page's `text` (its rows and the banner's under them): from the

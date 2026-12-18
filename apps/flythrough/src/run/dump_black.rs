@@ -116,8 +116,7 @@ impl Run {
         let view = svet_render::bake::QueueView {
             eye: self.fly.camera.position.to_array(),
             forward: self.fly.camera.basis().0.to_array(),
-            resident: stream
-                .map(|s| svet_render::bake::ResidentFn::of_chunks(s.streamer.full_chunks())),
+            resident: stream.map(|_| svet_render::bake::ResidentFn::tracked()),
             samples: None,
             hold: None,
             half_angle: 1.0,

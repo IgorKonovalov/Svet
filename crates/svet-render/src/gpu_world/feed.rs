@@ -243,36 +243,18 @@ impl GpuWorld {
         }
     }
 
-    /// Frees record `rec`'s slots to their bins (a page whose last slot goes is released)
-    /// and the record to the free list, its words zeroed.
+    /// Frees record `rec`'s slots to their pages' free bitsets (releasing any emptied page in
+    /// O(1) bitset work) and returns the record to the free list with its words zeroed.
     pub(super) fn free_record(&mut self, rec: u32) {
         let base = rec as usize * RECORD_WORDS;
-        let mut slots = Vec::new();
-        let mut emptied = Vec::new();
         for i in base + ENTRY_WORD..base + RECORD_WORDS {
             let e = self.recs.entries[i];
             if e & FULL_BIT == 0 {
                 continue;
             }
-            let u = e & UNIT_MASK;
-            if self.pool.unlive(u) {
-                emptied.push(u / PAGE_UNITS);
-            }
-            slots.push(u);
+            self.pool.free_slot(e & UNIT_MASK);
         }
         self.recs.entries[base..base + RECORD_WORDS].fill(0);
-        for p in emptied {
-            self.pool.release_page(p);
-        }
-        // Slots of a released page are not listed. The rest are pushed highest first, so the
-        // next allocations pop them in ascending order and the chunk that reuses them is
-        // written in long runs.
-        slots.retain(|u| self.pool.page_bin[(u / PAGE_UNITS) as usize].is_some());
-        slots.sort_unstable_by(|a, b| b.cmp(a));
-        for u in slots {
-            let k = self.pool.page_bin[(u / PAGE_UNITS) as usize].expect("held above") as usize;
-            self.pool.bins[k].free.push(u);
-        }
         self.recs.free.push(rec);
     }
 }

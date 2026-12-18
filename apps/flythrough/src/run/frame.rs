@@ -14,7 +14,9 @@ use crate::profiler::scoped;
 use crate::run::Run;
 use crate::run::fade::{FADE_DIGS, FADE_END, FadeSample, fade_lamp, fade_report};
 use crate::run::hud_feed::Overlay;
-use crate::run::hud_feed::{SAMPLES, Samples, crack_shares, print_moving_exposure, read_passes};
+use crate::run::hud_feed::{
+    SAMPLES, Samples, crack_shares, poll_frame_readbacks, print_moving_exposure,
+};
 use crate::run::hud_lines::{
     band_census_line, belt_line, bins_line, key_ray_steps, key_steps_line, probe_passes_ms,
     shadow_steps_line, steps_line, window_line,
@@ -594,7 +596,9 @@ impl Run {
         if let Some(t) = timer {
             t.resolve(&mut enc);
         }
-        gfx.frame.light().copy_store_stats(&mut enc);
+        if gfx.frame.light().counts_store() {
+            gfx.frame.light().copy_store_stats(&mut enc);
+        }
         gfx.frame.advance();
         let (p, tgt) = (&gfx.presenter, gfx.frame.target());
         scoped!("present encode", p.encode(&mut enc, tgt, surface));
@@ -622,7 +626,23 @@ impl Run {
             mark(format_args!("frame {}: submitted", self.frame));
         }
         let cpu_ms = ms_since(t0);
-        self.hud.exposure = gfx.frame.exposure_readout();
+        if self.frame == 0 {
+            wait_first_frame(gpu, self.start, self.recorder.as_mut());
+        }
+        // Coalesce exposure, frame timer and HUD timer readbacks into one `device.poll`.
+        // `--lamp-toggle` and `--fade-reading` wait for this frame's pass times.
+        let exact = self.args.light.lamp_toggle.is_some() || self.args.light.fade_reading;
+        let (exposure, pass_ms, hud_ms) = scoped!(
+            "frame readbacks",
+            poll_frame_readbacks(
+                &gfx.frame,
+                timer,
+                hud_timer,
+                exact,
+                self.queue.stats.as_ref()
+            )
+        );
+        self.hud.exposure = exposure;
         self.modes.set_readout(self.hud.exposure);
         print_moving_exposure(
             &mut self.exposure_print,
@@ -630,18 +650,8 @@ impl Run {
             self.hud.exposure,
             ms_since(self.start),
         );
-
-        if self.frame == 0 {
-            wait_first_frame(gpu, self.start, self.recorder.as_mut());
-        }
-        // The timers hand over their newest finished set without waiting (a frame or two old),
-        // `None` on a frame with nothing new. `--lamp-toggle` and `--fade-reading` file each set
-        // under the frame that drew it, so they wait for this frame's.
-        let exact = self.args.light.lamp_toggle.is_some() || self.args.light.fade_reading;
-        let pass_ms = read_passes(timer, exact, self.queue.stats.as_ref());
         budget::passes(pass_ms.as_deref());
         let gpu_ms = pass_ms.as_ref().map(|p| p.iter().sum::<f64>());
-        let hud_ms = hud_timer.and_then(|t| t.try_read_ms());
         self.hud.run.push(cpu_ms, stream_ms, gpu_ms);
         self.queue.push_frame(self.frame, dt, cpu_ms);
         // A benchmark's frames count from its flight: none while it waits for the far field.

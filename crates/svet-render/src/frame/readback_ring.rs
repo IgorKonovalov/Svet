@@ -82,6 +82,18 @@ impl ReadbackRing {
         src: &wgpu::Buffer,
         offset: u64,
     ) -> Option<u64> {
+        self.copy_with(encoder, |enc, dst| {
+            enc.copy_buffer_to_buffer(src, offset, dst, 0, self.size);
+        })
+    }
+
+    /// Picks a free (or oldest unmapped) slot and lets `fill` populate it on `encoder`. Returns
+    /// the copy's index, or `None` when every slot is mapping.
+    pub(crate) fn copy_with(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        fill: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::Buffer),
+    ) -> Option<u64> {
         let mut st = self.lock();
         st.collect();
         let at = st.copies;
@@ -100,10 +112,24 @@ impl ReadbackRing {
             .iter()
             .position(|s| matches!(s.phase, RingPhase::Idle))
             .or(oldest_copied)?;
-        encoder.copy_buffer_to_buffer(src, offset, &st.slots[slot].buffer, 0, self.size);
+        fill(encoder, &st.slots[slot].buffer);
         st.slots[slot].phase = RingPhase::Copied(at);
         st.copies += 1;
         Some(at)
+    }
+
+    /// Asks every copied slot to map, without polling the device (caller coalesces a single
+    /// `device.poll(PollType::Poll)` across rings, then calls [`Self::collect_with`]).
+    pub(crate) fn request_maps(&self) {
+        self.lock().request_maps();
+    }
+
+    /// Collects finished maps and returns `f` of the newest copy collected so far with its age in
+    /// copies; does not poll the device.
+    pub(crate) fn collect_with<T>(&self, f: impl FnOnce(&[u8]) -> T) -> Option<(T, u64)> {
+        let mut st = self.lock();
+        st.collect();
+        st.newest_with(f)
     }
 
     /// Asks the copied slots to map, polls `device` without waiting, collects the finished
@@ -114,11 +140,9 @@ impl ReadbackRing {
         device: &wgpu::Device,
         f: impl FnOnce(&[u8]) -> T,
     ) -> Option<(T, u64)> {
-        let mut st = self.lock();
-        st.request_maps();
+        self.request_maps();
         let _ = device.poll(wgpu::PollType::Poll);
-        st.collect();
-        st.newest_with(f)
+        self.collect_with(f)
     }
 
     /// As [`ReadbackRing::try_read`], but waits for the GPU first, so the newest copy is the

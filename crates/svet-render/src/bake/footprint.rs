@@ -22,10 +22,28 @@ pub(crate) fn reach_footprint(near: &[ChunkCoord], lr: i32) -> Vec<ChunkCoord> {
     out
 }
 
+/// The chunks of `footprint` a streamed world does not hold full yet (`resident`, or `tracked`
+/// when `resident` is [`ResidentFn::tracked`]); 0 for a bounded world (`None`), whose mirror
+/// holds every chunk it has.
+pub(crate) fn reach_owed_with(
+    footprint: &[ChunkCoord],
+    resident: Option<&ResidentFn>,
+    tracked: impl Fn(ChunkCoord) -> bool,
+) -> usize {
+    resident.map_or(0, |r| {
+        if r.is_tracked() {
+            footprint.iter().filter(|&&c| !tracked(c)).count()
+        } else {
+            footprint.iter().filter(|&&c| !r.holds(c)).count()
+        }
+    })
+}
+
 /// The chunks of `footprint` a streamed world does not hold full yet (`resident`); 0 for a
 /// bounded world (`None`), whose mirror holds every chunk it has.
+#[cfg(test)]
 pub(crate) fn reach_owed(footprint: &[ChunkCoord], resident: Option<&ResidentFn>) -> usize {
-    resident.map_or(0, |r| footprint.iter().filter(|&&c| !r.holds(c)).count())
+    reach_owed_with(footprint, resident, |_| false)
 }
 
 #[cfg(test)]
