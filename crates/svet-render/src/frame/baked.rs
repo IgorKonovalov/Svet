@@ -94,6 +94,9 @@ pub(super) struct BakeLink {
     pub(super) knobs: crate::settings::QueueSettings,
     /// Whether the temporal pass counts the store's reads ([`LightStoreMut::set_count_store`]).
     pub(super) count_store: bool,
+    /// Whether `counters` has been written since the last clear, so turning `count_store` off
+    /// clears it once and then skips `clear_buffer` on every subsequent frame.
+    pub(super) counters_dirty: std::sync::atomic::AtomicBool,
     /// The store's five read counters (`counters` in `temporal.wgsl`): missing, brick reads,
     /// coarse reads, fallback, still black.
     pub(super) counters: wgpu::Buffer,
@@ -171,6 +174,7 @@ impl BakeLink {
             world_bind: None,
             knobs: crate::settings::QueueSettings::default(),
             count_store: false,
+            counters_dirty: std::sync::atomic::AtomicBool::new(false),
             counters: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("store counters"),
                 size: COUNTER_BYTES,

@@ -1369,6 +1369,164 @@ fn manual_exposure_zero_size_and_world_swap_guards() {
     }
 }
 
+/// Plan 0151 Phase 5: untimed `Frame::encode` opens 1 `ComputePass` without bloom/capture and
+/// at most 2 with bloom (`tone_input` / FSR 2) or `composite_capture`, producing bit-identical
+/// output to timed `Frame::encode`. Timed `Frame::encode` skips 0-dispatch passes and
+/// `PassTimer::resolve` resolves only written contiguous query runs with zero validation errors,
+/// returning `0.0 ms` for unwritten slots (even after a pass turns on and off across frames).
+#[test]
+fn untimed_encode_coalesces_compute_passes_and_timed_skips_empty_passes() {
+    let Some((device, queue)) = timed_device() else {
+        return;
+    };
+    let gpu = mirrored(&device, &queue);
+    let light = LightSettings::default();
+    let cam = camera();
+
+    // 1) Untimed without bloom/capture -> 1 ComputePass.
+    let mut untimed = Frame::new(&device, &queue, 32, 32);
+    let p = untimed.params(&gpu, &cam, &light);
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    untimed.encode(&mut enc, &gpu, &p, None);
+    queue.submit([enc.finish()]);
+    assert_eq!(
+        svet_render::debug::compute_passes(&untimed),
+        1,
+        "untimed encode without bloom/capture opens 1 ComputePass"
+    );
+    let untimed_px = svet_render::debug::read_rgba8(&device, &queue, untimed.target());
+
+    // 2) Untimed with composite_capture -> <= 2 ComputePasses (exact 2).
+    untimed.set_composite_capture(true);
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    untimed.encode(&mut enc, &gpu, &p, None);
+    queue.submit([enc.finish()]);
+    assert_eq!(
+        svet_render::debug::compute_passes(&untimed),
+        2,
+        "untimed encode with composite_capture opens 2 ComputePasses"
+    );
+
+    // 3) Untimed with FSR 2 + bloom (no tone_input -> 1; with tone_input -> 2).
+    let mut fsr = Frame::with_sizes(&device, &queue, [32, 32], [32, 32]);
+    fsr.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+        svet_render::settings::Fsr2Settings::default(),
+    ));
+    let mut s = fsr.settings();
+    s.bloom_strength = 0.08;
+    fsr.apply_settings(&s);
+    let p_fsr = fsr.params(&gpu, &cam, &light);
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    fsr.encode(&mut enc, &gpu, &p_fsr, None);
+    queue.submit([enc.finish()]);
+    assert!(
+        svet_render::debug::compute_passes(&fsr) <= 2,
+        "untimed FSR 2 + bloom opens <= 2 ComputePasses (got {})",
+        svet_render::debug::compute_passes(&fsr)
+    );
+    let tone_tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("test tone_input"),
+        size: wgpu::Extent3d {
+            width: 32,
+            height: 32,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    });
+    fsr.set_tone_input(Some(tone_tex));
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    fsr.encode(&mut enc, &gpu, &p_fsr, None);
+    queue.submit([enc.finish()]);
+    assert_eq!(
+        svet_render::debug::compute_passes(&fsr),
+        2,
+        "untimed FSR 2 + tone_input opens 2 ComputePasses"
+    );
+
+    // 4) Timed encode skips 0-dispatch passes, matches untimed pixels bit-identically, and
+    // returns 0.0 ms for unwritten slots without query-resolve validation errors.
+    let Some(timer) = svet_render::PassTimer::with_passes(
+        &device,
+        &queue,
+        svet_render::FRAME_PASSES.len() as u32,
+    ) else {
+        return;
+    };
+    let mut timed = Frame::new(&device, &queue, 32, 32);
+    let p_t = timed.params(&gpu, &cam, &light);
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    timed.encode(&mut enc, &gpu, &p_t, Some(&timer));
+    timer.resolve(&mut enc);
+    queue.submit([enc.finish()]);
+    let timed_passes = svet_render::debug::compute_passes(&timed);
+    assert!(
+        timed_passes < svet_render::FRAME_PASSES.len() as u32,
+        "timed encode must skip 0-dispatch passes (opened {timed_passes} of {})",
+        svet_render::FRAME_PASSES.len()
+    );
+    let timed_px = svet_render::debug::read_rgba8(&device, &queue, timed.target());
+    assert_eq!(
+        untimed_px, timed_px,
+        "coalesced untimed encode must match timed encode bit-identically"
+    );
+    let ms1 = timer.read_all_ms();
+    assert_eq!(ms1.len(), svet_render::FRAME_PASSES.len());
+    let idx = |name: &str| {
+        svet_render::FRAME_PASSES
+            .iter()
+            .position(|&n| n == name)
+            .expect("known pass")
+    };
+    for skipped in [
+        "far raster",
+        "gradient",
+        "probes",
+        "gather",
+        "bloom threshold",
+        "fsr2 tone",
+    ] {
+        assert_eq!(
+            ms1[idx(skipped)],
+            0.0,
+            "skipped pass `{skipped}` must read 0.0 ms"
+        );
+    }
+
+    // 5) Toggle gradient pass ON for one frame, then OFF again: unwritten slot must clear back to
+    // 0.0 ms rather than reading stale ring timestamps.
+    let mut st = timed.settings();
+    let prev_history = st.lighting.history;
+    st.lighting.history = svet_render::settings::HistoryKill::Gradient;
+    timed.apply_settings(&st);
+    timed.advance();
+    let p_on = timed.params(&gpu, &cam, &light);
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    timed.encode(&mut enc, &gpu, &p_on, Some(&timer));
+    timer.resolve(&mut enc);
+    queue.submit([enc.finish()]);
+    let _ms_on = timer.read_all_ms();
+
+    st.lighting.history = prev_history;
+    timed.apply_settings(&st);
+    timed.advance();
+    let p_off = timed.params(&gpu, &cam, &light);
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    timed.encode(&mut enc, &gpu, &p_off, Some(&timer));
+    timer.resolve(&mut enc);
+    queue.submit([enc.finish()]);
+    let ms_off = timer.read_all_ms();
+    assert_eq!(
+        ms_off[idx("gradient")],
+        0.0,
+        "turned-off pass must return 0.0 ms, not stale timestamps"
+    );
+}
+
 /// Readings run by hand: `cargo nextest run -p svet-render --run-ignored only -E
 /// 'test(=reading::<name>)'`; the soak and full tiers leave this module out by its name.
 mod reading {

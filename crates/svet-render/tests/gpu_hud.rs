@@ -480,6 +480,61 @@ fn a_tile_draws_in_its_cells() {
     assert_eq!(px3(x0 + 96, y0), CLEAR, "past the block");
 }
 
+/// Plan 0151 Phase 5: repeating unchanged `HudOverlay` updates (`set_lines`, `set_samples`,
+/// `set_origin`, `set_pick`, `set_scale`) issues `0` `queue.write_buffer` calls and `0` extra
+/// CPU allocations; mutating any input resumes uploading.
+#[test]
+fn unchanged_hud_updates_issue_zero_buffer_writes() {
+    let Some((device, queue)) = software_device() else {
+        return;
+    };
+    let mut hud = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 1);
+    let text = "fps 60.0  frame 16.6 ms\nqueue idle\n";
+    let colors = [HudColor::White, HudColor::White];
+    let samples = [12.0f32, 14.5, 16.0, 15.2];
+
+    hud.set_lines(text, &colors);
+    hud.set_samples(&samples, 33.3);
+    hud.set_origin(8, 12);
+    hud.set_pick(Some(2));
+    hud.set_scale(2);
+    let after_first = hud.buffer_writes();
+    let allocs_first = hud.allocations();
+    assert!(after_first > 0, "initial updates must upload buffers");
+
+    for _ in 0..10 {
+        hud.set_lines(text, &colors);
+        hud.set_samples(&samples, 33.3);
+        hud.set_origin(8, 12);
+        hud.set_pick(Some(2));
+        hud.set_scale(2);
+    }
+    assert_eq!(
+        hud.buffer_writes(),
+        after_first,
+        "unchanged HudOverlay updates must issue 0 write_buffer calls"
+    );
+    assert_eq!(hud.allocations(), allocs_first);
+
+    // Changing text uploads once, then repeating skips again.
+    hud.set_lines("fps 59.0  frame 16.9 ms\nqueue idle\n", &colors);
+    assert_eq!(hud.buffer_writes(), after_first + 1);
+    hud.set_lines("fps 59.0  frame 16.9 ms\nqueue idle\n", &colors);
+    assert_eq!(hud.buffer_writes(), after_first + 1);
+
+    // Changing samples uploads samples only (params unchanged), then skips on repeat.
+    hud.set_samples(&[12.0, 14.5, 16.0, 18.0], 33.3);
+    assert_eq!(hud.buffer_writes(), after_first + 2);
+    hud.set_samples(&[12.0, 14.5, 16.0, 18.0], 33.3);
+    assert_eq!(hud.buffer_writes(), after_first + 2);
+
+    // Changing origin/pick/scale each upload params once.
+    hud.set_origin(16, 12);
+    hud.set_pick(None);
+    hud.set_scale(1);
+    assert_eq!(hud.buffer_writes(), after_first + 5);
+}
+
 /// Readings: measurement tests that print numbers and assert nothing a tier runs. Each is
 /// `#[ignore]`d and run by hand, `cargo nextest run -p <package> --run-ignored only -E
 /// 'test(=reading::<name>)'`; the soak and full tiers leave this module out by its name.

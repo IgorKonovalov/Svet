@@ -105,6 +105,11 @@ pub const NAMES: &[Name] = &[
         "the frame's command buffer handed to the GPU queue",
     ),
     scope(
+        "frame readbacks",
+        Frame,
+        "post-submit exposure and pass-timer readbacks coalesced behind one device.poll",
+    ),
+    scope(
         "present encode",
         Frame,
         "the presenter pass that draws the frame onto the window's surface",

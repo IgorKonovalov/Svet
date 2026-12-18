@@ -203,8 +203,17 @@ pub struct HudOverlay {
     rows: u32,
     /// The CPU copy of the rows being written, reused between calls.
     staging: Vec<u32>,
+    /// Mirror of the cell words currently on the GPU (`rows * GRID_COLS`), reused between calls
+    /// to skip unchanged `cells` uploads (Plan 0151 Phase 5).
+    last_cells: Vec<u32>,
+    /// Mirror of the samples currently on the GPU, pre-allocated to `MAX_SAMPLES`.
+    last_samples: Vec<f32>,
+    /// Mirror of the uniform block currently on the GPU.
+    last_params: Params,
     /// Times `staging` grew its allocation.
     allocations: u32,
+    /// Total `queue.write_buffer` calls issued by the overlay (Plan 0151 Phase 5).
+    buffer_writes: u64,
 }
 
 impl HudOverlay {
@@ -268,19 +277,20 @@ impl HudOverlay {
             }
             b
         };
+        let init_params = Params {
+            scale,
+            sample_count: 0,
+            ceiling_ms: 1.0,
+            line_px: NO_LINE,
+            guide_px: NO_LINE,
+            pick: NO_LINE,
+            origin: [0, 0],
+        };
         let params = buffer(
             "hud params",
             size_of::<Params>() as u64,
             wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            Some(bytemuck::bytes_of(&Params {
-                scale,
-                sample_count: 0,
-                ceiling_ms: 1.0,
-                line_px: NO_LINE,
-                guide_px: NO_LINE,
-                pick: NO_LINE,
-                origin: [0, 0],
-            })),
+            Some(bytemuck::bytes_of(&init_params)),
         );
         let cells = buffer(
             "hud cells",
@@ -347,8 +357,24 @@ impl HudOverlay {
             origin: [0, 0],
             rows: 0,
             staging: Vec::new(),
+            last_cells: Vec::with_capacity((GRID_COLS * GRID_ROWS) as usize),
+            last_samples: Vec::with_capacity(MAX_SAMPLES),
+            last_params: init_params,
             allocations: 0,
+            buffer_writes: 0,
         }
+    }
+
+    /// Writes `self.params` only when its encoded bytes differ from the last upload.
+    fn write_params_if_changed(&mut self) {
+        let next = self.params();
+        if bytemuck::bytes_of(&next) == bytemuck::bytes_of(&self.last_params) {
+            return;
+        }
+        self.last_params = next;
+        self.queue
+            .write_buffer(&self.params, 0, bytemuck::bytes_of(&next));
+        self.buffer_writes += 1;
     }
 
     /// Target pixels per glyph pixel along each axis, as given to [`HudOverlay::new`] or
@@ -366,19 +392,20 @@ impl HudOverlay {
             return;
         }
         self.scale = scale;
-        self.queue
-            .write_buffer(&self.params, 0, bytemuck::bytes_of(&self.params()));
+        self.write_params_if_changed();
     }
 
     /// Starts the grid's first cell at target pixel (`x`, `y`) from the next draw on: the
     /// cells move with it, nothing shows above or left of it, and the draw covers only the
     /// target from there, so a corner's row costs no fullscreen pass; the strip keeps its place
-    /// at the target's edges, shown only inside that area. Writes the uniform block.
+    /// at the target's edges, shown only inside that area. Writes the uniform block only when
+    /// changed.
     pub fn set_origin(&mut self, x: u32, y: u32) {
+        if self.origin == [x, y] {
+            return;
+        }
         self.origin = [x, y];
-        let params = self.params();
-        self.queue
-            .write_buffer(&self.params, 0, bytemuck::bytes_of(&params));
+        self.write_params_if_changed();
     }
 
     /// The uniform block for the current scale, sample count, ceiling and pick.
@@ -405,17 +432,26 @@ impl HudOverlay {
 
     /// Picks sample `pick` of the strip (its index in the last [`Self::set_samples`]'
     /// slice after the cut to `MAX_SAMPLES`), or none: the picked sample's bar draws yellow
-    /// and the strip's height above it grey, a cursor over the bars. Writes the uniform block.
+    /// and the strip's height above it grey, a cursor over the bars. Writes the uniform block
+    /// only when changed.
     pub fn set_pick(&mut self, pick: Option<usize>) {
-        self.pick = pick.map_or(NO_LINE, |p| p.min(MAX_SAMPLES) as u32);
-        self.queue
-            .write_buffer(&self.params, 0, bytemuck::bytes_of(&self.params()));
+        let next = pick.map_or(NO_LINE, |p| p.min(MAX_SAMPLES) as u32);
+        if self.pick == next {
+            return;
+        }
+        self.pick = next;
+        self.write_params_if_changed();
     }
 
     /// The CPU allocations the overlay has made: each time its staging copy of the rows grew.
     /// Rows that fit the cells already staged allocate nothing.
     pub fn allocations(&self) -> u32 {
         self.allocations
+    }
+
+    /// Total `queue.write_buffer` calls issued by this overlay (unchanged updates issue 0).
+    pub fn buffer_writes(&self) -> u64 {
+        self.buffer_writes
     }
 
     /// Replaces the text with `rows`, all white, from the top-left cell.
@@ -463,6 +499,7 @@ impl HudOverlay {
         }
         self.queue
             .write_buffer(&self.atlas, u64::from(index) * len as u64, rgba);
+        self.buffer_writes += 1;
     }
 
     /// Replaces the text with `rows`, each in its colour, from the top-left cell. A row past
@@ -492,9 +529,13 @@ impl HudOverlay {
             }
         }
         paint.apply(&mut self.staging[..(n * GRID_COLS) as usize]);
-        if written > 0 {
+        let active = (n * GRID_COLS) as usize;
+        if written > 0 && (written != n || self.staging.as_slice() != self.last_cells.as_slice()) {
             self.queue
                 .write_buffer(&self.cells, 0, bytemuck::cast_slice(&self.staging));
+            self.buffer_writes += 1;
+            self.last_cells.clear();
+            self.last_cells.extend_from_slice(&self.staging[..active]);
         }
         self.rows = n;
     }
@@ -509,12 +550,17 @@ impl HudOverlay {
         let shown = ceiling_ms > 0.0 && ceiling_ms.is_finite();
         self.sample_count = if shown { samples.len() as u32 } else { 0 };
         self.ceiling_ms = if shown { ceiling_ms } else { 0.0 };
-        if !samples.is_empty() {
+        if !samples.is_empty()
+            && bytemuck::cast_slice::<f32, u8>(samples)
+                != bytemuck::cast_slice::<f32, u8>(&self.last_samples)
+        {
             self.queue
                 .write_buffer(&self.samples, 0, bytemuck::cast_slice(samples));
+            self.buffer_writes += 1;
+            self.last_samples.clear();
+            self.last_samples.extend_from_slice(samples);
         }
-        self.queue
-            .write_buffer(&self.params, 0, bytemuck::bytes_of(&self.params()));
+        self.write_params_if_changed();
     }
 
     /// Records the overlay onto `view`, a `width` x `height` target, into `encoder`; what the

@@ -349,7 +349,7 @@ impl FarField {
         world: &GpuWorld,
         v: &View,
         counting: bool,
-        writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
+        timer: Option<(&PassTimer, u32)>,
     ) {
         self.recorded
             .store(false, std::sync::atomic::Ordering::Relaxed);
@@ -403,7 +403,7 @@ impl FarField {
                 }),
                 stencil_ops: None,
             }),
-            timestamp_writes: writes,
+            timestamp_writes: timer.map(|(t, i)| t.render_writes_at(i)),
             occlusion_query_set: None,
             multiview_mask: None,
         });

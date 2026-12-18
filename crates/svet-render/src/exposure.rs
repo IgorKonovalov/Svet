@@ -589,19 +589,18 @@ impl ExposurePass {
     /// free ring slot.
     /// Slots copied by an earlier encode are asked to map first: every encode's commands are
     /// submitted before the next encode.
-    pub(crate) fn encode(
+    /// Prepares the uniform and bind group for the exposure dispatch.
+    pub(crate) fn prepare(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        encoder: &mut wgpu::CommandEncoder,
         [tiles, sky_e]: [&wgpu::Buffer; 2],
         uniform: &ExposureUniform,
-        timestamp_writes: Option<wgpu::ComputePassTimestampWrites<'_>>,
-    ) {
+    ) -> wgpu::BindGroup {
         use crate::gpu_util::Res;
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(uniform));
         self.binds.tick();
-        let bind = self.binds.io(
+        self.binds.io(
             device,
             &self.layout,
             &[
@@ -610,16 +609,18 @@ impl ExposurePass {
                 Res::Buf(tiles),
                 Res::Buf(sky_e),
             ],
-        );
-        {
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("exposure"),
-                timestamp_writes,
-            });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &bind, &[]);
-            pass.dispatch_workgroups(1, 1, 1);
-        }
+        )
+    }
+
+    /// Dispatches the exposure shader inside an open `ComputePass`.
+    pub(crate) fn dispatch(&self, pass: &mut wgpu::ComputePass<'_>, bind: &wgpu::BindGroup) {
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, bind, &[]);
+        pass.dispatch_workgroups(1, 1, 1);
+    }
+
+    /// Copies the updated exposure state to the uniform copy and the readback ring.
+    pub(crate) fn finish(&self, encoder: &mut wgpu::CommandEncoder) {
         let bytes = size_of::<ExposureState>() as u64;
         encoder.copy_buffer_to_buffer(&self.state, 0, &self.state_uniform, 0, bytes);
         let mut ring = self
@@ -639,16 +640,42 @@ impl ExposurePass {
         ring.encodes += 1;
     }
 
-    /// The newest state a ring slot has finished mapping, after a non-blocking poll; slots
-    /// copied before the last encode are asked to map first.
-    pub(crate) fn readout(&self, device: &wgpu::Device) -> Option<ExposureReadout> {
+    pub(crate) fn encode(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        inputs: [&wgpu::Buffer; 2],
+        uniform: &ExposureUniform,
+        timestamp_writes: Option<wgpu::ComputePassTimestampWrites<'_>>,
+    ) {
+        let bind = self.prepare(device, queue, inputs, uniform);
+        {
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("exposure"),
+                timestamp_writes,
+            });
+            self.dispatch(&mut pass, &bind);
+        }
+        self.finish(encoder);
+    }
+
+    /// Requests async maps for prior exposure readback slots without polling the device.
+    pub(crate) fn request_readout_maps(&self) {
         let mut ring = self
             .ring
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let last = ring.encodes.saturating_sub(1);
         ring.request_maps(last);
-        let _ = device.poll(wgpu::PollType::Poll);
+    }
+
+    /// Collects finished exposure readback slots without polling the device.
+    pub(crate) fn collect_readout(&self) -> Option<ExposureReadout> {
+        let mut ring = self
+            .ring
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut newest: Option<ExposureReadout> = ring.latest;
         for slot in &mut ring.slots {
             let Phase::Mapping(done) = &slot.phase else {
@@ -676,6 +703,14 @@ impl ExposurePass {
         }
         ring.latest = newest;
         newest
+    }
+
+    /// The newest state a ring slot has finished mapping, after a non-blocking poll; slots
+    /// copied before the last encode are asked to map first.
+    pub(crate) fn readout(&self, device: &wgpu::Device) -> Option<ExposureReadout> {
+        self.request_readout_maps();
+        let _ = device.poll(wgpu::PollType::Poll);
+        self.collect_readout()
     }
 }
 
