@@ -208,3 +208,23 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
     bare **5.7 s** (**10,136 chunks/s**, 1.58x–1.91x faster vs Plan 0114's 9.0–10.9 s);
     `--overgrown` **67.5 s** (**856 chunks/s**, 2.11x–2.50x faster vs Plan 0114's 142.4–168.9 s).
   - Full figures and bit-identical proof hashes: [Plan 0150's readings log](../plans/logs/0150.md).
+
+## Mirror sync, delta bake residency and `PoolAlloc` bitsets in flight (Plan 0151)
+
+- **Flight streaming and mirror sync ABBA (`a8109e53` vs `e04bee86`, 2026-12-18, ROG Zephyrus G15
+  GA503QS, Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, Floor 1920 x 1080, `--path <scene> --path-mode
+  bench --frames 1800 --report --profiler-dump`, `--settle-far` on `outdoor`/`ruins`, exclusive
+  perf lock, `live/p5-abba/`):**
+  - `outdoor` (load `2.66-3.10`, uncapped): `update + poll + sync` p99 `21.19 -> 19.84 ms`
+    (`-6.4%`, max `45.31 -> 31.82 ms`, `-29.8%`); `sync_us` p99 `17,751 -> 17,145 us` (`-3.4%`);
+    `alloc_us` p99 `11,138 -> 4,492 us` (`-59.7%`, with `far_us` p99 `6,668 us` split out);
+    `belt_copies` p99 `948 -> 835` (`-11.9%`); `over_33ms` `129 -> 114.5` (`-11.2%`).
+  - `ruins` (load `6.30-7.93`, CPU capped `3301/4683 MHz`: loaded, indicative):
+    `update + poll + sync` p99 `32.47 -> 25.54 ms` (`-21.3%`, max `59.22 -> 42.41 ms`, `-28.4%`);
+    `sync_us` p99 `25,376 -> 22,134 us` (`-12.8%`); `alloc_us` p99 `18,784 -> 4,659 us`
+    (`-75.2%`, with `far_us` p99 `8,620 us` split out); `belt_copies` p99 `827 -> 678` (`-18.0%`);
+    `over_33ms` `403 -> 349` (`-13.4%`).
+  - `cave` (load `3.19-5.45`, CPU capped `3301/4683 MHz`: loaded, indicative):
+    `update + poll + sync` p99 `19.94 -> 19.09 ms` (`-4.2%`); `sync_us` p99 `16,175 -> 15,167 us`
+    (`-6.2%`); `belt_copies` p99 `1,566 -> 1,422` (`-9.2%`).
+  - Full tables and `tree.txt` breakdowns: [Plan 0151's readings log](../plans/logs/0151.md).
