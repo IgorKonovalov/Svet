@@ -125,7 +125,7 @@ rustflags = ["-C", "linker=clang", "-C", "link-arg=-fuse-ld=mold"]
 | 2: Shared `flythrough::test_support` `.rlib`, `mold`, `default-members` and `[profile.default]` `heavy-cpu` | dev | done |
 | 3: `scripts/test-changed.mjs` target filtering, conditional `wasm` clippy, strict `--binaries` and tip-only `sole` | dev | done |
 | 4: `scripts/lane.sh` and `scripts/close-plan.mjs` | dev | done |
-| 5: Gate-script hardening and `docs/nfr.md` section 7 readings | dev | not started |
+| 5: Gate-script hardening and `docs/nfr.md` section 7 readings | dev | done |
 
 ### Notes
 
@@ -133,12 +133,14 @@ rustflags = ["-C", "linker=clang", "-C", "link-arg=-fuse-ld=mold"]
 - Phase 1: `crates/svet-render/src/test_support.rs` shares one process-wide `OnceLock<wgpu::Instance>` in `adapters()` because `wgpu` 30 compares `wgpu::Device` by `DeviceId` alone (ignoring the owning `Instance`), so separate `Instance`s in multi-device tests collided on `DeviceId(0, 1)`.
 - Phase 1: `apps/flythrough/tests/gpu_far_field/filter.rs` (outside Phase 1's file list, same crate `flythrough`) gates the lavapipe-exact pixel count `BESIDE = 539` on `!hardware_named()`, asserting `beside > 0` on hardware (RTX read 504 with 0 differing composites) while keeping `beside >= 539` unchanged on lavapipe.
 - Phase 2: `apps/flythrough/examples/{bake,settle,strip}.rs` (outside Phase 2's file list, same crate `flythrough`) replaced `#[path = "../tests/support/mod.rs"] mod support;` with `use flythrough::test_support as support;`; `apps/flythrough/tests/gpu_queue.rs` moved its local inherent `impl Q` onto a local `RowExt` trait for orphan-rule compliance; `apps/flythrough/src/test_support/fixtures.rs` resolves `target/test-fixtures` via `CARGO_TARGET_DIR` / `current_exe()` instead of `env!("CARGO_TARGET_TMPDIR")` (unset in library targets); `crates/svet-render/tests/surface.rs` (same crate `svet-render`) treats `#[cfg(any(test, feature = "test-support"))]` directory modules as test code; `scripts/check-test-clocks.mjs` treats `test-support`-gated modules as test code and follows `test_support` imports so `src/test_support/` stays scanned and `gpu_queue`/`gpu_shutdown` reach `wait_bake_step`.
+- Pre-close merge (`2e752aa5`, `main` at `be87b5b4`, Plan 0145 close): updated Plan 0145's new `apps/flythrough/tests/gpu_load_light.rs` from `mod support;` to `use flythrough::test_support as support;`.
+- Phase 5: `scripts/check-determinism.mjs` restricts `sin`/`cos`/`exp`/`powf`/`sqrt` matching to call sites (`(?=\s*\()`) so `apps/terrain/src/erosion.rs`'s integer `i64` locals `cos`/`sin` are not flagged as floats; warm Lavapipe `--workspace --profile gate` wall time is left for close review's authoritative run (lane rule 4 forbids `--profile gate` in dev).
 
 ### Close triggers
 
-- **Public API changed:** none (`svet_render::debug` test-cache helpers only if signature adjusted)
-- **Budget readings:** `docs/nfr.md` section 7 (`quick`, `gpu`, `gate` and `Frame::new` startup pipeline count)
-- **Tip check:** pending
+- **Public API changed:** none (`svet_render::debug` unchanged; `svet-script-wasm` root surface newly pinned in `scripts/check-surface.mjs`)
+- **Budget readings:** `docs/nfr.md` section 7 and `docs/nfr/07-startup-and-build.md` (Ryzen 9 5900HS, RTX 3080 Laptop & llvmpipe Mesa 26.2.5; startup pipelines `13 -> 6`, Lavapipe `PipelineCache` warm read `84 B`, incremental `quick` compile `55.55 s` / `10.84 s` after clippy + `97.54 s` CPU run = `153.92 s`, 1-binary RTX `lane.sh phase gpu_no_record` `239.32 s` with `3.59 s` compile + `73.61 s` RTX run; warm Lavapipe `gate` pending close review)
+- **Tip check:** exit 0 (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets --features flythrough/wasm,flythrough/profiler,flythrough/far-read -- -D warnings`, `cargo deny check`, `node scripts/ci-cheap.mjs` 20/20, `node --test "scripts/*.test.mjs"` 117/117; authoritative `--workspace --profile gate` and `--sole` belong to close review)
 - **Outstanding `human` phases:** none
 
 ## Followups

@@ -649,3 +649,20 @@ The runs and their stamps: `docs/plans/logs/0141.md`, Phase 3.
 | The same on Plan 0139's tip | 696, 28 988 | 0, 8498 |
 | Fill lines with a far hit on no computed sun cell | 0 of 191 | 0 of 94 |
 | The scope `hit` settled at the pose, against the tip before Phase 2 (three pairs) | 1.241 against 1.294 ms | 2.802 against 2.731 ms |
+
+## Gate and test-build speed (Plan 0147)
+
+2026-12-18, `2e752aa5` (Phases 1–4 + Plan 0145 merged from `main`, plus Phase 5 script hardening),
+dev reference (AMD Ryzen 9 5900HS, 16 threads, 30 GiB), RTX 3080 Laptop and llvmpipe (Mesa 26.2.5),
+`lane-run.sh 12 16G` (`mold` + `sccache`, 2 lanes in `.git/svet-lane-count`). Both timed runs were
+**loaded and CPU-capped at 3.30/4.68 GHz** (`CAPPED max 3301/4683 MHz`), so wall figures are
+indicative. Full logs in `live/p5-inc-quick.log`, `live/p5-rtx-phase.log` and
+[Plan 0147's readings log](../plans/logs/0147.md).
+
+| Reading | Conditions & lock | Result |
+|---|---|---|
+| Startup compute pipelines (`Frame::new` / `Frame::with_threads`, `ee08f1fb`) | RTX 3080 Laptop & llvmpipe Mesa 26.2.5 | **6** (`5` in `pipeline_build_times` + `exposure`), down from 13 |
+| Lavapipe `PipelineCache` (`a_software_adapter_uses_the_pipeline_cache`, `ee08f1fb`) | llvmpipe Mesa 26.2.5, `shared` lock | Cold write 84 B; fresh device reads **84 B** (`> 0 B`) |
+| Incremental `quick` on 1-file `svet-render` touch (`test-changed.mjs --profile quick`) | No lock; load 18.12 -> 14.42, CAPPED 3.30 GHz | **55.55 s** compile+link (0 `gpu_*`, 0 examples) + **97.54 s** run (987 passed, 43 skipped, 11 `heavy-cpu` serial) = **153.92 s** wall |
+| 1-binary RTX `scripts/lane.sh phase gpu_no_record` on 1-file `svet-render` touch | `rtx` perf lock for GPU step; load 11.55 -> 11.43, CAPPED 3.30 GHz | **239.32 s** wall (clippy 6 crates w/o `wasm` 41.54 s; `quick` compile 10.84 s + run 101.30 s; doctests 0.19 s compile; `gpu_no_record` compile **3.59 s** + RTX run **73.61 s**, 5/5 passed) |
+| Warm Lavapipe `--workspace --profile gate` | Exclusive perf lock (close review) | Pending close review's authoritative `--workspace --profile gate` run (lane rule 4) |

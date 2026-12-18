@@ -19,15 +19,9 @@ mod defects {
         #[test]
         #[ignore = "reading"]
         fn the_hills_at_dusk_held() {
-            let wait = std::env::var("SVET_HELD_WAIT").as_deref() != Ok("0");
-            let reach = match std::env::var("SVET_HELD_REACH").as_deref() {
-                Ok("partial") => svet_render::bake::ReachMode::Partial,
-                _ => svet_render::bake::ReachMode::Full,
-            };
-            let frames: u32 = std::env::var("SVET_HELD_FRAMES")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(1800);
+            let wait = true;
+            let reach = svet_render::bake::ReachMode::Full;
+            let frames: u32 = 1800;
             let reads = hills_at_dusk(wait, reach, frames);
             let under = reads.iter().find(|r| r.black < 576).map(|r| r.frame);
             println!(

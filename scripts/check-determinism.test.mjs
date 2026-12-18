@@ -145,3 +145,24 @@ test("an_env_read_after_a_use_is_a_finding_and_env_macros_are_not", () => {
     "crates/svet-net/src/lib.rs:4 -> an environment read `env::args`",
   ]);
 });
+
+test("wasm_assets_terrain_and_ruins_are_scanned_with_visual_and_cfg_test_exemptions", () => {
+  const got = withTree(
+    {
+      "crates/svet-script-wasm/src/host.rs": "pub fn f() -> f32 { 1.0 }\n",
+      "crates/svet-assets/src/rig.rs": "pub fn r() { std::thread::spawn(|| ()); }\n",
+      "crates/svet-assets/src/vox.rs": "pub fn color() -> f32 { 0.5 }\n",
+      "apps/terrain/src/erosion.rs": "pub fn wave(cos: i64) -> i64 { cos }\n#[cfg(test)]\nmod tests { fn t() -> f32 { 0.5 } }\n",
+      "apps/terrain/src/relief.rs": "pub fn shade() -> f32 { 0.25 }\n",
+      "apps/ruins/src/canyon.rs": "pub fn h() { let _ = std::env::var(\"X\"); }\n",
+      "apps/ruins/src/preview.rs": "pub fn png() -> f32 { 0.5 }\n",
+    },
+    (root) => scan(root).findings.map(format),
+  );
+  assert.deepEqual(got, [
+    "apps/ruins/src/canyon.rs:1 -> an environment read `std::env`",
+    "crates/svet-assets/src/rig.rs:1 -> a thread spawn `thread::spawn` without the determinism marker",
+    "crates/svet-script-wasm/src/host.rs:1 -> floating point `f32`",
+    "crates/svet-script-wasm/src/host.rs:1 -> a float literal `1.0`",
+  ]);
+});

@@ -3,9 +3,11 @@
 // Run: node --test scripts/check-budgets.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { resolve } from "node:path";
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { execFileSync } from "node:child_process";
-import { REPO_ROOT, check, counts, withoutTests } from "./check-budgets.mjs";
+import { BASE_CEILINGS, REPO_ROOT, check, counts, structFields, withoutTests } from "./check-budgets.mjs";
 
 const FIXTURE = resolve(REPO_ROOT, "scripts/fixtures/budgets");
 
@@ -46,6 +48,55 @@ test("a_count_over_its_cap_exits_1_and_prints_the_table", () => {
 test("a_cfg_test_item_is_blanked_to_its_closing_brace", () => {
   const text = 'a\n#[cfg(test)]\nmod tests {\n    fn f() { "--x" }\n}\nb\n#[cfg(test)]\nmod more;\nc';
   assert.equal(withoutTests(text), "a\n\n\n\n\nb\n\n\nc");
+});
+
+test("braces_in_comments_and_literals_do_not_skew_without_tests_or_struct_fields", () => {
+  const src = [
+    "fn before() {}",
+    "#[cfg(test)]",
+    "mod tests {",
+    '    const S: &str = "}}}";',
+    '    const R: &str = r#"}}}"#;',
+    "    const C: char = '}';",
+    "    // }}} unbalanced in comment",
+    "    /* {{{ nested /* }}} */ }}} */",
+    '    fn f() { Flag::switch(&["--not-counted"]); }',
+    "}",
+    'const AFTER: &str = "--kept";',
+  ].join("\n");
+  const out = withoutTests(src);
+  assert.ok(!out.includes("--not-counted"), out);
+  assert.ok(out.includes("--kept"), out);
+
+  const dir = mkdtempSync(join(tmpdir(), "check-budgets-struct-"));
+  try {
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "s.rs"),
+      [
+        "pub struct Sample {",
+        '    /// doc with } at start',
+        "    pub a: u32,",
+        '    /* block comment with\n}\n    pub fake: u32,\n    */',
+        '    #[doc = "}}"]',
+        "    pub b: u32,",
+        "}",
+        "    pub outside: u32,",
+      ].join("\n"),
+    );
+    assert.equal(structFields(dir, "s.rs", "Sample"), 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a_budget_base_over_its_pinned_ceiling_is_a_finding", () => {
+  const tightened = { ...BASE_CEILINGS, "flythrough flags": 2 };
+  const { findings } = check(FIXTURE, tightened);
+  assert.ok(
+    findings.includes("flythrough flags -> base 3 exceeds its pinned ceiling 2"),
+    JSON.stringify(findings),
+  );
 });
 
 test("the_repository_is_within_its_caps_and_every_counter_reads_something", () => {

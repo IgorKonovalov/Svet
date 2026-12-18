@@ -1014,7 +1014,7 @@ mod reading {
     #[test]
     #[ignore = "reading"]
     fn the_measures() {
-        let var = std::env::var("SVET_MEASURE").unwrap_or_else(|_| "T-a".into());
+        let var = std::env::var("SVET_WOBBLE_SPEC").unwrap_or_else(|_| "T-a".into());
         let mut got: HashMap<String, Measured> = HashMap::new();
         for name in var.split(',') {
             if name == "control" {

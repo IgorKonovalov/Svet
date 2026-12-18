@@ -238,7 +238,7 @@ mod flicker {
             let (mut rig, cam) = support::terms::hills_rig()?;
             let cam = pitched(&cam, -30.0);
             let mut s = strip_frame(&mut rig, split_sky(), &cam);
-            let arm = std::env::var("SVET_HOLE_ARM").unwrap_or_else(|_| "no-pool".into());
+            let arm = std::env::var("SVET_OUTDOOR_ARM").unwrap_or_else(|_| "no-pool".into());
             s.frame.light_mut().set_light_hooks(svet_render::settings::LightHooks {
                 pool: !arm.ends_with("no-pool"),
                 seed_stale_f: arm.starts_with("seed-f"),
@@ -457,7 +457,7 @@ mod flicker {
             };
             let cam = pitched(&cam, -30.0);
             let mut s = strip_frame(&mut rig, split_sky(), &cam);
-            let arm = std::env::var("SVET_HOLE_ARM").unwrap_or_else(|_| "no-pool".into());
+            let arm = std::env::var("SVET_OUTDOOR_ARM").unwrap_or_else(|_| "no-pool".into());
             s.frame.light_mut().set_light_hooks(svet_render::settings::LightHooks {
                 pool: !arm.ends_with("no-pool"),
                 key_off: arm == "key-off",
@@ -538,8 +538,7 @@ mod flicker {
                 v.iter().sum::<f64>() / v.len().max(1) as f64
             };
             println!(
-                "reading: hole band arm {arm} at {}: the a-trous pass {:.3} ms still, {:.3} ms from N to the landing + F ({})",
-                std::env::var("SVET_SPLIT_TIME").unwrap_or_else(|_| "12:00".into()),
+                "reading: hole band arm {arm} at 12:00: the a-trous pass {:.3} ms still, {:.3} ms from N to the landing + F ({})",
                 ms(0..MEAN_FRAMES),
                 ms(MEAN_FRAMES..(MEAN_FRAMES + landing + F).min(shots.len())),
                 rig.adapter
@@ -592,10 +591,9 @@ mod flicker {
                     .map(|t| format!("{t:?} {:.2} %", 100.0 * c[t.index()] as f64 / px.max(1) as f64))
                     .collect();
                 println!(
-                    "reading: hole band at {}, {name}: {px} px; landing at N + {landing}; pairs N..N+4 over 4: {over} px-pairs, \
+                    "reading: hole band at 12:00, {name}: {px} px; landing at N + {landing}; pairs N..N+4 over 4: {over} px-pairs, \
                      cast {:.1} %, pair at the seed's age {:.1} %, history age 0 {:.1} %, sources [{}]; \
                      seeded at N {seeded} lighting px, mean |seed - settled| {:.4}; rule 3 classes [{}] ({})",
-                    std::env::var("SVET_SPLIT_TIME").unwrap_or_else(|_| "12:00".into()),
                     pc(cast),
                     pc(seed),
                     pc(age0),
@@ -697,10 +695,7 @@ mod flicker {
                     .expect("the queue runs")
                     .expect("the queue's step")
             };
-            let settle_n: u32 = std::env::var("SVET_SPLIT_SETTLE")
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(STREAM_SETTLE);
+            let settle_n: u32 = STREAM_SETTLE;
             for n in 0..settle_n {
                 let q = tick(&mut rig, &mut s.frame, &cam);
                 s.run(&rig, &cam);
@@ -1012,20 +1007,9 @@ mod flicker {
             std::fs::write(dir.join("tables.txt"), text).expect("the tables");
         }
 
-        /// The split's sky: noon, or the clock at `SVET_SPLIT_TIME` (`HH:MM`).
+        /// The split's sky (noon).
         fn split_sky() -> svet_render::sky::Sky {
-            let minutes = std::env::var("SVET_SPLIT_TIME").ok().and_then(|t| {
-                let (h, m) = t.split_once(':')?;
-                Some(h.parse::<f64>().ok()? * 60.0 + m.parse::<f64>().ok()?)
-            });
-            match minutes {
-                Some(minutes) => flythrough::daylight::Clock {
-                    minutes,
-                    ..Default::default()
-                }
-                .sky(flythrough::outdoor::BASE_Z as f32),
-                None => noon(),
-            }
+            noon()
         }
 
         /// The frames [`flicker_dig_streamed`] runs before its split.
@@ -1317,7 +1301,7 @@ mod flicker {
         #[test]
         #[ignore = "reading"]
         fn flicker_castle() {
-            if let Ok(v) = std::env::var("SVET_CASTLE_ARM") {
+            if let Ok(v) = std::env::var("SVET_OUTDOOR_ARM") {
                 let (arm, pin) = v.split_once(':').map_or((v.as_str(), None), |(a, e)| {
                     (a, Some(e.parse::<f32>().expect("an exposure")))
                 });

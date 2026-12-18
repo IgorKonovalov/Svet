@@ -22,10 +22,11 @@ mod first_fade {
         fn first_landing_traces() {
             use std::collections::{BTreeSet, VecDeque};
             use support::rules::{F, MEAN_FRAMES, T_FADE, TraceClass, trace_classes};
-            let env = |k: &str, d: &str| std::env::var(k).unwrap_or_else(|_| d.into());
-            let scene = env("SVET_FADE_SCENE", "hills");
-            let frames: usize = env("SVET_FADE_FRAMES", "1200").parse().expect("a count");
-            let rigged = match scene.as_str() {
+            let spec = std::env::var("SVET_OUTDOOR_ARM").unwrap_or_else(|_| "hills".into());
+            let (scene, frames) = spec.split_once('/').map_or((spec.as_str(), 1200usize), |(s, n)| {
+                (s, n.parse().expect("a count"))
+            });
+            let rigged = match scene {
                 "tunnel" => support::terms::tunnel_rig().map(|(r, [_, (_, cam)])| (r, cam)),
                 _ => support::terms::hills_rig(),
             };

@@ -319,6 +319,13 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   `node scripts/test-times.mjs <log>` names them from a run logged with `--status-level pass`.
   CI's walls, **accepted by the owner 2026-11-13**: Linux 15 min 6 s, Windows 18 min 47 s warm
   (393ed45).
+  Plan 0147 (2026-12-18, `2e752aa5`, Ryzen 9 5900HS, CAPPED 3.30/4.68 GHz, loaded, indicative):
+  incremental `quick` on a 1-file `svet-render` touch compiled in **55.55 s** standalone (**10.84 s**
+  after clippy) with zero `gpu_*` or example targets and ran 987 CPU tests in **97.54 s** (**153.92 s**
+  wall, load 18.12 -> 14.42); 1-binary RTX `scripts/lane.sh phase gpu_no_record` compiled `gpu_no_record`
+  in **3.59 s** and ran 5/5 tests in **73.61 s** (**239.32 s** end-to-end phase wall, load 11.55 -> 11.43);
+  warm Lavapipe `gate` wall time pending close review's authoritative `--workspace --profile gate` run
+  ([the readings file](nfr/07-startup-and-build.md#gate-and-test-build-speed-plan-0147)).
 - **The weekly soak** (owner, 2026-12-01: off CI, since a hosted 4-vCPU runner could not finish
   it): `scripts/soak-night.sh` runs the soak tier of main's tip on the dev reference, in a
   worktree of its own, under the perf lock and a memory cap (its header has the steps and the
@@ -334,8 +341,11 @@ Every reading is in [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   only when the owner asks; the soak tier has no budget. `soak.yml` has no schedule and runs the
   tier on CI only when dispatched by hand.
 - **Pipeline creation**, one compute pipeline per pass: no budget, part of time to first frame.
-  Cold sum 1396 ms on the RTX, 458 ms on the RADV iGPU, 299 ms on lavapipe (ce62f0c); 2508 ms on
-  Windows WARP under DXC, 76.6 s under FXC (f3ed4a3). `cargo run -p svet-render --release
+  `Frame::new` / `Frame::with_threads` build **6** startup compute pipelines (down from 13; default-off
+  passes, `FarField` and `FarSun` init lazily via `OnceLock`; Plan 0147, `ee08f1fb`), with
+  `wgpu::PipelineCache` enabled on `DeviceType::Cpu` (llvmpipe Mesa 26.2.5 reads warm cache bytes across
+  fresh devices). Cold sum 1396 ms on the RTX, 458 ms on the RADV iGPU, 299 ms on lavapipe (ce62f0c);
+  2508 ms on Windows WARP under DXC, 76.6 s under FXC (f3ed4a3). `cargo run -p svet-render --release
   --example pipeline_times`.
 - **Shader reload** (`flythrough --watch-shaders`, Plan 0092): no budget, a stall of the frame by
   design. `Reloaded::ms` for a source new to the driver's cache, three each, on 0fb706b1, loaded

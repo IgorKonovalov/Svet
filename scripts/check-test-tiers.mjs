@@ -9,14 +9,18 @@
 // lavapipe without the perf lock, on every dev phase of every lane. Nothing in nextest notices.
 // This gate does.
 //
-// A test file is GPU when it, or a `support` module it declares (`mod support;`), names a
-// device entry point. Two more kinds of test binary are scanned, by their `#[cfg(test)]` items
-// alone (their other code runs as the program, not under the test harness): an example a
-// manifest marks `test = true`, whose name must carry the prefix too, and a binary crate's
-// `src/main.rs` with the modules it declares, whose binary is named after its package and so
-// cannot carry it: a device there is always a finding. The entry points:
+// A test file is GPU when it (or any submodule under `tests/<stem>/**/*.rs`), a `support`
+// module it declares (`mod support;`), or a GPU helper/submodule it imports from
+// `<pkg>::test_support` names a device entry point. Two more kinds of test binary are scanned,
+// by their `#[cfg(test)]` items alone (their other code runs as the program, not under the test
+// harness): an example a manifest marks `test = true`, whose name must carry the prefix too,
+// and a binary crate's `src/main.rs` with the modules it declares, whose binary is named after
+// its package and so cannot carry it: a device there is always a finding. The entry points:
 //
 //   software_device    the tests' shared helper that opens the software adapter
+//   reading_device     the readings' adapter helper
+//   adapter_device     explicit adapter helper
+//   SceneRig           shared GPU test rig in flythrough::test_support
 //   wgpu::Instance     opening an instance directly
 //   request_adapter    asking an instance for an adapter
 //   fn device(         a crate-local `device()` helper, or a call to one: `device()`
@@ -33,10 +37,11 @@
 // sit inside a `mod reading` block, a measurement run by hand that soak and full leave out by
 // `test(/(^|::)reading::/)`. Any other ignored test would run in the soak tier unasked.
 //
-// A file under a crate's or app's `tests/` (its `support/` included) names at most
-// ENV_CAP distinct `SVET_*` environment variables, counted as string literals outside comments,
-// so a wrapper (`env`, `env_or`, `on_off`, `list`) does not hide one. A reading with more
-// switches than that is a tool: an example whose flags print under `--help` (Plan 0045).
+// Each test binary under a crate's or app's `tests/` (its root `tests/<stem>.rs` plus every
+// `tests/<stem>/**/*.rs` submodule tree) names at most ENV_CAP distinct `SVET_*` environment
+// variables, counted as string literals outside comments, so splitting into submodules or using
+// a wrapper (`env`, `env_or`, `on_off`, `list`) does not hide one. A reading with more switches
+// than that is a tool: an example whose flags print under `--help` (Plan 0045).
 //
 // The profiles are read too: the `lavapipe` override's filter must be `binary(/^gpu_/)`, the
 // `quick` and `ci-windows` profiles' default-filter `not binary(/^gpu_/)`, the `gpu` profile's
@@ -72,6 +77,9 @@ const ENV_CAP = 4;
 
 const ENTRY_POINTS = [
   /\bsoftware_device\b/,
+  /\breading_device\b/,
+  /\badapter_device\b/,
+  /\bSceneRig\b/,
   /\bwgpu::Instance\b/,
   /\brequest_adapter\b/,
   /\bfn device\s*\(|\bdevice\(\)/,
@@ -256,17 +264,104 @@ const manifestOf = (dir) => {
   if (!manifests.has(dir)) manifests.set(dir, manifest(dir));
   return manifests.get(dir);
 };
+/** For a package `dir` with `src/test_support/`, find whether its root (`mod.rs`/`shared.rs`)
+ * reaches a GPU device and which named submodules under `src/test_support/` reach a GPU device. */
+function testSupportGpuInfo(dir) {
+  const prefix = `${dir}/src/test_support/`;
+  const supportFiles = files.filter((p) => p.startsWith(prefix) && p.endsWith(".rs"));
+  if (supportFiles.length === 0) return null;
+  const subTexts = new Map();
+  let rootGpu = false;
+  for (const f of supportFiles) {
+    const rest = f.slice(prefix.length);
+    const seg = rest.split("/")[0].replace(/\.rs$/, "");
+    const src = code(f);
+    if (seg === "mod" || seg === "shared") {
+      if (reachesDevice(src)) rootGpu = true;
+    } else if (seg !== "unit") {
+      subTexts.set(seg, (subTexts.get(seg) ?? "") + "\n" + src);
+    }
+  }
+  const gpuSubs = new Set();
+  for (const [sub, src] of subTexts) {
+    if (reachesDevice(src)) gpuSubs.add(sub);
+  }
+  // Propagate transitive `super::<gpu_sub>` references between test_support submodules.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [sub, src] of subTexts) {
+      if (gpuSubs.has(sub)) continue;
+      for (const g of gpuSubs) {
+        if (new RegExp(`\\bsuper::${g}\\b`).test(src)) {
+          gpuSubs.add(sub);
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+  // Public items declared directly in `shared.rs` that use GPU devices (re-exported at root).
+  const rootHelpers = new Set([
+    "software_device",
+    "reading_device",
+    "adapter_device",
+    "has_software_adapter",
+    "SceneRig",
+    "bake_around",
+  ]);
+  return { rootGpu, gpuSubs, rootHelpers };
+}
+
+/** Whether `src` imports a GPU helper or GPU submodule from `<crateIdent>::test_support`. */
+function usesTestSupportGpu(src, crateIdent, info) {
+  if (!info) return false;
+  const esc = crateIdent.replace(/[-]/g, "_");
+  // Whole-module import (`use flythrough::test_support as support;` or `use flythrough::test_support::*;` or `use flythrough::test_support;`).
+  const whole = new RegExp(`\\buse\\s+${esc}::test_support\\s*(?:as\\s+\\w+;|;|::\\*;)`);
+  if (info.rootGpu && whole.test(src)) return true;
+  // Braced import `use flythrough::test_support::{a, b::c};`
+  const braced = new RegExp(`\\buse\\s+${esc}::test_support::\\{([^}]*)\\}`, "g");
+  for (const m of src.matchAll(braced)) {
+    for (const item of m[1].split(",")) {
+      const head = item.trim().split(/::|\s+as\s+/)[0].trim();
+      if (head === "self" && info.rootGpu) return true;
+      if (info.gpuSubs.has(head) || info.rootHelpers.has(head)) return true;
+    }
+  }
+  // Direct path or single use: `flythrough::test_support::<ident>`
+  const direct = new RegExp(`\\b${esc}::test_support::([A-Za-z_][A-Za-z0-9_]*)`, "g");
+  for (const m of src.matchAll(direct)) {
+    const head = m[1];
+    if (info.gpuSubs.has(head) || info.rootHelpers.has(head)) return true;
+  }
+  return false;
+}
+
+const supportInfoCache = new Map();
+const supportInfoOf = (dir) => {
+  if (!supportInfoCache.has(dir)) supportInfoCache.set(dir, testSupportGpuInfo(dir));
+  return supportInfoCache.get(dir);
+};
+
 for (const file of testFiles.sort()) {
   const dir = file.split("/").slice(0, 2).join("/");
   const { name: pkg, tests } = manifestOf(dir);
   const rel = file.slice(dir.length + 1);
-  const bin = tests.get(rel) ?? rel.slice("tests/".length, -".rs".length);
+  const stem = rel.slice("tests/".length, -".rs".length);
+  const bin = tests.get(rel) ?? stem;
   if (bin.startsWith(PREFIX)) continue;
-  let gpuFile = reachesDevice(code(file));
-  if (!gpuFile && /^\s*(pub\s+)?mod\s+support\s*;/m.test(code(file))) {
+  const subPrefix = `${dir}/tests/${stem}/`;
+  const binFiles = [file, ...files.filter((p) => p.startsWith(subPrefix) && p.endsWith(".rs"))];
+  const combined = binFiles.map(code).join("\n");
+  let gpuFile = reachesDevice(combined);
+  if (!gpuFile && /^\s*(pub\s+)?mod\s+support\s*;/m.test(combined)) {
     for (const s of [`${dir}/tests/support/mod.rs`, `${dir}/tests/support.rs`]) {
       if (files.includes(s) && reachesDevice(code(s))) gpuFile = true;
     }
+  }
+  if (!gpuFile && pkg) {
+    if (usesTestSupportGpu(combined, pkg, supportInfoOf(dir))) gpuFile = true;
   }
   if (gpuFile) {
     findings.push(
@@ -333,14 +428,24 @@ for (const file of files.filter((p) => /^(crates|apps)\/.*\.rs$/.test(p)).sort()
   }
 }
 
-// Every file under a `tests/` directory: at most ENV_CAP distinct `SVET_*` names.
-let envFiles = 0;
+// Every test binary under a `tests/` directory (`tests/<stem>.rs` plus `tests/<stem>/**/*.rs`):
+// at most ENV_CAP distinct `SVET_*` names across the binary's entire tree.
+const envByBinary = new Map();
 for (const file of files.filter((p) => /^(crates|apps)\/[^/]+\/tests\/.*\.rs$/.test(p)).sort()) {
-  const names = new Set([...code(file).matchAll(/"(SVET_[A-Z0-9_]+)"/g)].map((m) => m[1]));
+  const m = /^((?:crates|apps)\/[^/]+\/tests\/)([^/]+?)(?:\.rs|\/.*)$/.exec(file);
+  if (!m) continue;
+  const rootFile = `${m[1]}${m[2]}.rs`;
+  const key = files.includes(rootFile) ? rootFile : `${m[1]}${m[2]}/`;
+  const set = envByBinary.get(key) ?? new Set();
+  for (const hit of code(file).matchAll(/"(SVET_[A-Z0-9_]+)"/g)) set.add(hit[1]);
+  envByBinary.set(key, set);
+}
+let envFiles = 0;
+for (const [key, names] of [...envByBinary.entries()].sort(([a], [b]) => a.localeCompare(b))) {
   if (names.size > 0) envFiles++;
   if (names.size > ENV_CAP) {
     findings.push(
-      `${file} -> names ${names.size} SVET_* environment variables, over the cap of ${ENV_CAP}: a reading with more switches is an example with flags (${[...names].sort().join(", ")})`,
+      `${key} -> names ${names.size} SVET_* environment variables, over the cap of ${ENV_CAP}: a reading with more switches is an example with flags (${[...names].sort().join(", ")})`,
     );
   }
 }

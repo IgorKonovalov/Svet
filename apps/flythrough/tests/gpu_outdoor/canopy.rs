@@ -522,7 +522,7 @@ mod canopy {
                 let off = LightHooks::default();
                 let refr = hold_capped(&rig, &cam, &mut r, off, REFERENCE_HISTORY, REFERENCE_HISTORY, REFERENCE, None);
                 let phase = r.steps % phases;
-                let only: Option<usize> = std::env::var("SVET_CANOPY_ARM").ok().and_then(|v| v.parse().ok());
+                let only: Option<usize> = std::env::var("SVET_OUTDOOR_ARM").ok().and_then(|v| v.parse().ok());
                 for (i, (frames, key)) in [(128, key_cap), (512, 256), (512, 64)].into_iter().enumerate() {
                     if only.is_some_and(|o| o != i) {
                         continue;

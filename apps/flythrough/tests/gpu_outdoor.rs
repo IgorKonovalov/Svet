@@ -1060,11 +1060,7 @@ mod reading {
     #[test]
     #[ignore = "reading"]
     fn the_underground_eye() {
-        let r = std::env::var("SVET_UNDER_R")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(3);
-        underground_eye(r);
+        underground_eye(3);
     }
 
     /// What [`underground_eye`] read: the near-eye baked visibility's mean per face (within 6
@@ -1217,15 +1213,9 @@ mod reading {
     #[test]
     #[ignore = "reading"]
     fn the_underground_eye_streamed() {
-        let env = |k: &str, d: i32| {
-            std::env::var(k)
-                .ok()
-                .and_then(|v| v.parse().ok())
-                .unwrap_or(d)
-        };
         underground_streamed(
-            env("SVET_UNDER_R", 6),
-            env("SVET_UNDER_RAYS", 1) as u32,
+            6,
+            1,
             &[1, 3, 10, 30, 60, 120, 240, 480, 720, 960, 1440, 1920],
             false,
         );
