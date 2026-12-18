@@ -375,7 +375,7 @@ impl World {
         let store = ChunkStore::new();
         // Each thread generates disjoint chunks into the store; no chunk's voxels read another's.
         // determinism: results independent of thread order, asserted by
-        // tests/edits.rs::results_do_not_depend_on_generation_thread_count
+        // tests/cpu/edits.rs::results_do_not_depend_on_generation_thread_count
         std::thread::scope(|s| {
             let workers: Vec<_> = (0..threads)
                 .map(|t| {
@@ -383,7 +383,7 @@ impl World {
                     // Named so a profiler or a debugger reads it (the OS copies the spawner's
                     // name to an unnamed thread).
                     // determinism: results independent of thread order, asserted by
-                    // tests/edits.rs::results_do_not_depend_on_generation_thread_count
+                    // tests/cpu/edits.rs::results_do_not_depend_on_generation_thread_count
                     std::thread::Builder::new()
                         .name(format!("world gen {t}"))
                         .spawn_scoped(s, move || {

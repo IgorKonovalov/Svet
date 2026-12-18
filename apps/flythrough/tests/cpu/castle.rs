@@ -1,0 +1,392 @@
+//! `--castle`: the generated castle goes through the `.vox` writer, the parser, the palette
+//! map and `StampedSource` over the hall, and the world it makes holds the castle's parts.
+
+use flythrough::castle::{self, IRON, ORIGIN, STONE, TORCH, TRIM};
+use flythrough::cave::{HallSource, ROCK};
+use svet_world::{
+    AIR, ChunkCoord, MaterialId, StampedSource, VoxelCoord, WorldSource, layout::BRICK_VOXELS,
+    layout::Chunk,
+};
+
+/// The castle's models: one per stage of each tile that holds a voxel of it (the corona's
+/// chain puts fittings in an upper tile).
+const PLACEMENTS: usize = 66;
+
+/// The castle's source the way `--castle` builds it: generated, encoded, parsed, mapped.
+fn source(file: &svet_assets::VoxFile) -> StampedSource<HallSource> {
+    let bytes = svet_assets::encode(file);
+    let parsed = svet_assets::VoxFile::parse(&bytes).expect("the castle parses");
+    assert_eq!(&parsed, file, "the castle round-trips through its bytes");
+    flythrough::hall_castle_source(
+        1,
+        castle::castle_prefabs(&parsed).expect("every index is mapped"),
+    )
+}
+
+/// The material at world voxel `p`, from the chunk holding it.
+fn at(src: &impl WorldSource, p: [i32; 3]) -> MaterialId {
+    let p = VoxelCoord(p);
+    let mut c = Chunk::default();
+    src.chunk(p.chunk(), &mut c);
+    c.brick(p.brick_slot()).get(p.index_in_brick())
+}
+
+/// World voxel of castle-local `(u, v, w)`.
+fn world(l: [i32; 3]) -> [i32; 3] {
+    [0, 1, 2].map(|k| ORIGIN[k] + l[k])
+}
+
+/// The chunks the castle's box meets: x 2..=11, y -5..=5, z -2..=6.
+fn castle_chunks() -> Vec<ChunkCoord> {
+    let mut out = Vec::new();
+    for z in -2..=6 {
+        for y in -5..=5 {
+            for x in 2..=11 {
+                out.push(ChunkCoord([x, y, z]));
+            }
+        }
+    }
+    out
+}
+
+/// Voxels of `m` over `chunks`.
+fn count(src: &impl WorldSource, chunks: &[ChunkCoord], m: MaterialId) -> u64 {
+    let mut n = 0;
+    for &coord in chunks {
+        let mut c = Chunk::default();
+        src.chunk(coord, &mut c);
+        for b in c.bricks() {
+            n += (0..BRICK_VOXELS).filter(|&i| b.get(i) == m).count() as u64;
+        }
+    }
+    n
+}
+
+#[test]
+fn the_castle_encodes_to_the_same_bytes_on_any_thread_count() {
+    let a = svet_assets::encode(&castle::castle_vox_on(1));
+    let b = svet_assets::encode(&castle::castle_vox_on(4));
+    assert_eq!(a.len(), b.len());
+    assert!(a == b, "the castle's bytes depend on the thread count");
+    assert_eq!(svet_assets::encode(&castle::castle_vox_on(4)), b);
+}
+
+#[test]
+fn the_tiles_cover_the_box_in_27_models_of_at_most_256() {
+    let t = castle::tiles();
+    assert_eq!(t.len(), 27);
+    assert!(t.iter().all(|t| t.size.iter().all(|&s| s <= 256)));
+    let total: usize = t.iter().map(castle::Tile::len).sum();
+    assert_eq!(total, 600 * 600 * 550);
+    assert!(t.iter().all(|t| t.len() % 64 == 0));
+    assert_eq!(t.iter().filter(|t| t.dungeon()).count(), 9);
+}
+
+/// The hall's gate shot is the cave's spawn pocket.
+#[test]
+fn the_hall_gate_is_the_cave_spawn() {
+    assert_eq!(
+        castle::Site::HALL.gate_eye,
+        flythrough::cave::UNBOUNDED_SPAWN.0
+    );
+}
+
+/// The gate, the wall beside it, the spawn's air and the rock under the floor, and every
+/// stone voxel the generator lists lands in the world as castle stone.
+#[test]
+#[ignore = "soak"]
+fn the_castle_stands_in_the_hall_with_its_gate_facing_the_spawn() {
+    let file = castle::castle_vox();
+    let src = source(&file);
+    let stone = castle::material(STONE);
+    // The gate arch's centre: 10 voxels into the wall, 3 m up.
+    assert_eq!(at(&src, [132 + 60 + 10, 32, 12 + 30]), AIR);
+    assert_eq!(world([70, 300, 30]), [202, 32, 42]);
+    // The curtain wall 120 voxels to the side of the gate, clear of its towers.
+    assert_eq!(at(&src, [202, 152, 42]), stone);
+    assert_eq!(at(&src, [32, 32, 32]), AIR, "the spawn");
+    assert_eq!(at(&src, [32, 32, 0]), ROCK, "under the hall floor");
+    // A torch on each side of the arch.
+    for v in castle::GATE_TORCH_V {
+        assert_eq!(at(&src, world([44, v + 1, 41])), castle::material(TORCH));
+    }
+    let listed = castle::index_counts(&file)[usize::from(STONE)];
+    assert!(listed > 0);
+    assert_eq!(count(&src, &castle_chunks(), stone), listed);
+}
+
+/// `--source outdoor --castle` at seed 1 (Plan 0120 Phases 1 and 6, the crusader fortress),
+/// built from the tiles that meet the outer gate's threshold and the nave's centre column
+/// only: the hill under every column of the fortress's box is no lower than the box's bottom
+/// (the fill and the glacis meet it); under the threshold is the castle's stone row and over
+/// it air; the nave's centre column is air from the floor to the vault's underside,
+/// which is stone or trim; and a column 32 voxels outside the cleared box is the plain hills'
+/// voxel for voxel.
+#[test]
+fn the_castle_stands_on_the_hill() {
+    use flythrough::outdoor::OutdoorSource;
+    let hills = OutdoorSource::new(1);
+    let site = castle::Site::hills(|x, y| hills.height(x, y));
+    let floor = site.origin[2];
+    let (lo, hi) = (site.fortress.box_lo(), site.fortress.box_hi());
+    for v in lo[1]..hi[1] {
+        for u in lo[0]..hi[0] {
+            let [x, y, _] = site.world([u, v, 0]);
+            let h = hills.height(x, y);
+            assert!(
+                h >= floor - 100,
+                "({u}, {v}): the hill at {h}, the floor at {floor}"
+            );
+        }
+    }
+    let (gu, gv) = (castle::OUTER[0], castle::GATE[1]);
+    let [nu, nv] = castle::NAVE_CENTER;
+    let vault = castle::vault_underside(nu, nv);
+    let gate = site.tiles_meeting(site.world([gu, gv, -1]), site.world([gu + 1, gv + 1, 1]));
+    let nave = site.tiles_meeting(
+        site.world([nu, nv, 0]),
+        site.world([nu + 1, nv + 1, vault + 1]),
+    );
+    let file = castle::fortress_vox_where(site.fortress, 4, |t| gate(t) || nave(t));
+    let table = flythrough::outdoor_castle_materials();
+    let stone = castle::stone_row(&table).expect("the castle's rows");
+    let placements = castle::castle_prefabs_on(&file, &site, stone).expect("every index is mapped");
+    let src = flythrough::castle_stamped(hills, &site, stone, placements);
+    assert_eq!(castle::material_from(stone, STONE), stone);
+    assert_eq!(
+        at(&src, site.world([gu, gv, -1])),
+        stone,
+        "under the threshold"
+    );
+    assert_eq!(at(&src, site.world([gu, gv, 0])), AIR, "over the threshold");
+    assert_eq!(at(&src, site.gate_eye), AIR, "the gate shot's eye");
+    let [x, y, _] = site.world([nu, nv, 0]);
+    let mut col = vec![0; vault as usize + 1];
+    src.column([x, y], floor..floor + vault + 1, &mut col);
+    assert!(col[..vault as usize].iter().all(|&m| m == AIR), "{col:?}");
+    let top = col[vault as usize];
+    let trim = castle::material_from(stone, TRIM);
+    assert!(top == stone || top == trim, "the vault's underside: {top}");
+    let ([x, _, _], _) = site.clear_box();
+    let (x, y) = (x - 32, site.world([gu, gv, 0])[1]);
+    let z = floor - 200..floor + 500;
+    let (mut stamped, mut plain) = (vec![0; 700], vec![0; 700]);
+    src.column([x, y], z.clone(), &mut stamped);
+    hills.column([x, y], z, &mut plain);
+    assert!(stamped == plain, "the column outside the box");
+}
+
+/// The cave's castle fits its hall (Plan 0120 Phase 6): the hall site's box over the floor
+/// lies inside the hall's air before its noise on every axis, its box under the floor inside
+/// the rock plinth, and no part of the hall's list comes from the crusader fortress's file.
+#[test]
+fn the_cave_castle_fits_the_hall() {
+    use flythrough::cave::{HALL_HI, HALL_LO, PLINTH_BOTTOM};
+    let site = castle::Site::HALL;
+    assert_eq!(site.fortress, castle::Fortress::Hall);
+    let (lo, hi) = (site.fortress.box_lo(), site.fortress.box_hi());
+    let (a, b) = (site.world([lo[0], lo[1], 0]), site.world(hi));
+    for k in 0..3 {
+        assert!(
+            HALL_LO[k] <= a[k] && b[k] <= HALL_HI[k],
+            "axis {k}: {a:?}..{b:?}"
+        );
+    }
+    assert!(site.world(lo)[2] >= PLINTH_BOTTOM, "the dungeon's bottom");
+    assert_eq!(site.world([0, 0, 0])[2], HALL_LO[2], "the floor");
+    let files = castle::part_files(castle::Fortress::Hall);
+    assert!(
+        files.iter().all(|f| !f.ends_with("fortress.rs")),
+        "{files:?}"
+    );
+    let crusader = castle::part_files(castle::Fortress::Crusader);
+    assert!(
+        crusader.iter().any(|f| f.ends_with("fortress.rs")),
+        "{crusader:?}"
+    );
+}
+
+/// The castle crate's sources are integer only.
+#[test]
+fn the_castle_generator_holds_no_floating_point() {
+    let files = [
+        ("lib.rs", include_str!("../../../castle/src/lib.rs")),
+        ("church.rs", include_str!("../../../castle/src/church.rs")),
+        (
+            "fortress.rs",
+            include_str!("../../../castle/src/fortress.rs"),
+        ),
+        ("hall.rs", include_str!("../../../castle/src/hall.rs")),
+        ("palette.rs", include_str!("../../../castle/src/palette.rs")),
+        ("parts.rs", include_str!("../../../castle/src/parts.rs")),
+        ("shots.rs", include_str!("../../../castle/src/shots.rs")),
+        ("tiles.rs", include_str!("../../../castle/src/tiles.rs")),
+    ];
+    for (name, src) in files {
+        for t in ["f32", "f64"] {
+            assert!(!src.contains(t), "{name} names {t}");
+        }
+    }
+}
+
+/// Voxel probes of every part: the nave, its vault's rib, the rose window's glass, a cell's
+/// bars, the stair, the crypt, the rock around the dungeon and the gate's torches; and the
+/// kept prefabs' sizes and bytes.
+#[test]
+#[ignore = "soak"]
+fn the_whole_castle_holds_its_parts() {
+    let file = castle::castle_vox();
+    let placements = castle::castle_prefabs(&file).expect("every index is mapped");
+    // Each kept prefab has its tile's size.
+    let sizes: Vec<usize> = file
+        .models
+        .iter()
+        .map(|m| m.size.iter().map(|&s| s as usize).product())
+        .collect();
+    let lens: Vec<usize> = placements.iter().map(|(p, _, _)| p.len()).collect();
+    assert_eq!(lens, sizes);
+    let bytes = castle::prefab_bytes(placements.iter().map(|(p, _, _)| &**p));
+    let dense = castle::dense_prefab_bytes(placements.iter().map(|(p, _, _)| &**p));
+    let want: u64 = sizes
+        .iter()
+        .map(|&n| 2 * n as u64 + 8 * (n as u64).div_ceil(64))
+        .sum();
+    assert_eq!(dense, want);
+    assert!(bytes < dense, "{bytes} B in bricks against {dense} dense");
+    println!(
+        "castle: {} models over the 27 tiles, {bytes} prefab bytes ({dense} dense)",
+        file.models.len()
+    );
+    // Each model is a stage of one tile, cropped to its voxels: within a tile's 256 an axis.
+    assert!(file.models.iter().all(|m| m.size.iter().all(|&s| s <= 256)));
+    let src = flythrough::hall_castle_source(1, placements);
+    let m = castle::material;
+    let probe = |l: [i32; 3]| at(&src, world(l));
+    assert_eq!(probe([230, 300, 100]), AIR, "the nave under the vault");
+    let rib = castle::vault_underside(190, 300);
+    assert_eq!(
+        probe([190, 300, rib]),
+        m(TRIM),
+        "a transverse rib's crown over the nave's axis"
+    );
+    assert_eq!(probe([190, 300, rib - 1]), AIR, "under the rib");
+    assert_eq!(
+        probe([142, 310, 178]),
+        m(castle::GLASS_RED),
+        "the west rose's inner ring, an odd sixteenth: red"
+    );
+    assert_eq!(probe([350, 300, 404]), AIR, "the lantern's oculus");
+    assert_eq!(
+        probe([350, 270, 404]),
+        m(STONE),
+        "the lantern's roof by the oculus"
+    );
+    assert_eq!(probe([246, 437, -90]), m(IRON), "a cell's bar");
+    assert_eq!(probe([247, 437, -90]), AIR, "between two bars");
+    assert_eq!(probe([200, 450, -50]), AIR, "the stair's axis");
+    assert_eq!(probe([185, 448, -50]), m(STONE), "a step beside it");
+    assert_eq!(probe([345, 285, -80]), AIR, "the crypt's central bays");
+    assert_eq!(
+        probe([360, 300, -80]),
+        m(STONE),
+        "the crypt's middle pillar"
+    );
+    assert_eq!(
+        probe([161, 450, -50]),
+        ROCK,
+        "10 voxels outside the stair's lining"
+    );
+    for v in castle::GATE_TORCH_V {
+        assert_eq!(probe([44, v + 1, 41]), m(TORCH));
+    }
+}
+
+/// Every shot of the hall's castle has its eye in air with at least 10 voxels of air along
+/// each axis both ways.
+#[test]
+#[ignore = "soak"]
+fn every_shot_has_room_around_its_eye() {
+    let file = castle::castle_vox();
+    let src = flythrough::hall_castle_source(1, castle::castle_prefabs(&file).unwrap());
+    for shot in castle::CastleShot::ALL
+        .into_iter()
+        .filter(|s| s.on(castle::Fortress::Hall))
+    {
+        let (eye, _, _) = shot.pose();
+        assert_eq!(at(&src, eye), AIR, "{shot:?}");
+        for k in 0..3 {
+            for d in (-10..=10).filter(|&d| d != 0) {
+                let mut p = eye;
+                p[k] += d;
+                assert_eq!(at(&src, p), AIR, "{shot:?} at {p:?}");
+            }
+        }
+    }
+    assert_eq!(
+        castle::CastleShot::Gate.pose().0,
+        [32, 32, 32],
+        "the gate is the spawn"
+    );
+}
+
+/// Plan 0083 Phase 6 done-when 7: the castle's scene loaded under the castle's map (index 8,
+/// the dungeon's written air, as air: `castle::dungeon_map`) gives the placements whose
+/// prefabs, corners and turns are the ones `--castle`'s hall stamps, in order; the structures
+/// library's castle map against `--castle`'s table is that map with the plinth written as
+/// stone (`castle::dungeon_map_on` at a site that writes it); a castle entry before its build
+/// is grey and reads `castle: building`.
+#[test]
+fn the_castle_loads_through_the_scene() {
+    let file = castle::castle_vox();
+    // The two mappings of the castle's models side by side: each is seconds in a test build.
+    let (scene, hall) = std::thread::scope(|s| {
+        let scene = s.spawn(|| {
+            svet_assets::VoxScene::load(
+                &file,
+                &castle::dungeon_map(),
+                svet_assets::SceneOptions::default(),
+            )
+        });
+        let hall = castle::castle_prefabs(&file).expect("mapped");
+        (scene.join().unwrap().expect("the castle loads"), hall)
+    });
+    // One model per stage of each tile that holds it: the plinth and the dungeon's walls under
+    // all 9 dungeon tiles, and each stage above the floor in each tile that holds it.
+    assert_eq!(scene.placements.len(), PLACEMENTS);
+    assert_eq!(hall.len(), PLACEMENTS);
+    // The layers read back by name: the stages, in stage order, each holding the placements of
+    // the models the writer put on it.
+    let names: Vec<&str> = scene.layers.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, castle::Stage::ALL.map(castle::Stage::name));
+    let stages = castle::model_stages(&file);
+    for (stage, (_, held)) in castle::Stage::ALL.into_iter().zip(&scene.layers) {
+        let want: Vec<usize> = (0..stages.len())
+            .filter(|&k| stages[k] == Some(stage))
+            .collect();
+        assert_eq!(held, &want, "{stage:?}");
+    }
+    for (&(i, o, r), (p, at, rot)) in scene.placements.iter().zip(&hall) {
+        assert_eq!(scene.prefabs[i].id(), p.id());
+        assert_eq!([0, 1, 2].map(|k| o.0[k] + ORIGIN[k]), at.0);
+        assert_eq!(r, *rot);
+    }
+    let table = flythrough::castle_materials(&flythrough::cave_materials());
+    let map = flythrough::structures::castle_map(&table).expect("the castle's rows");
+    // A placed castle stands on its own plinth: the map of a site that writes it.
+    let dungeon = castle::dungeon_map_on(&castle::Site::hills(|_, _| 0), castle::MATERIAL_BASE);
+    for i in 0..=255u8 {
+        assert_eq!(map.get(i), dungeon.get(i), "index {i}");
+    }
+
+    let base = flythrough::walker::with_walker(&flythrough::cave_materials());
+    let dir = std::path::Path::new(flythrough::structures::LIBRARY);
+    let mut table = base.clone();
+    flythrough::structures::add_library_rows(dir, None, &mut table);
+    let mut m = flythrough::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
+    m.structures = flythrough::structures::Library::load(dir, &table, &base);
+    let j = m.structures.entries.len() - 1;
+    let mut row = String::new();
+    flythrough::structures::words::write_item(&m, j, &mut row, 60);
+    assert_eq!(row, "castle: building");
+    assert!(flythrough::structures::words::gray(&m, j));
+}

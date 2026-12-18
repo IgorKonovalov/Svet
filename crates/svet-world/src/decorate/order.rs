@@ -75,7 +75,7 @@ pub fn order_check<S: WorldSource + Sync + ?Sized>(
     let mut threaded = BTreeMap::new();
     // Each thread hashes disjoint chunks; the hashes are compared by coordinate.
     // determinism: results independent of thread order, asserted by
-    // tests/decorate.rs::decoration_is_the_same_in_any_chunk_order
+    // tests/cpu/decorate.rs::decoration_is_the_same_in_any_chunk_order
     std::thread::scope(|s| {
         let workers: Vec<_> = (0..threads)
             .map(|t| {

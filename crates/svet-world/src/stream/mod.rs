@@ -160,7 +160,7 @@ impl Streamer {
                 // which poll applies a result follows the finishing order, the settled
                 // residency does not.
                 // determinism: results independent of thread order, asserted by
-                // tests/stream.rs::residency_hash_does_not_depend_on_worker_count
+                // tests/cpu/stream.rs::residency_hash_does_not_depend_on_worker_count
                 std::thread::Builder::new()
                     .name(format!("stream {k}"))
                     .spawn(move || worker(&shared, &*source, &tx))
