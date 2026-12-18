@@ -1233,12 +1233,13 @@ fn composite_precomputed_open_cam_and_flag_any_marks() {
 }
 
 /// Plan 0149 Phase 5: `Exposure::Manual(0.0)` and `Exposure::Manual(f32::NAN)` clamp to finite
-/// positive values, `[0, 0]` `Frame::new` / `Frame::set_sizes` clamp to `1`, and swapping to a
-/// different `GpuWorld` automatically resets temporal and upscaler history.
+/// positive values (`>= 1e-6`) while physical noon-sky `Exposure::Manual(5e-5)` stays unclamped,
+/// `[0, 0]` `Frame::new` / `Frame::set_sizes` clamp to `1`, and swapping to a different
+/// `GpuWorld` automatically resets temporal and upscaler history.
 #[test]
 fn manual_exposure_zero_size_and_world_swap_guards() {
-    use svet_render::exposure::Exposure;
-    use svet_render::settings::{Fsr2Settings, UpscalerKind};
+    use svet_render::exposure::{Exposure, ExposureState};
+    use svet_render::settings::{Fsr2Settings, ToneMap, UpscalerKind};
 
     let Some((device, queue)) = device() else {
         return;
@@ -1257,31 +1258,97 @@ fn manual_exposure_zero_size_and_world_swap_guards() {
     );
     let gpu_b = mirror_of(&device, &queue, &world_b);
 
-    // 1. `[0, 0]` construction and `set_sizes` clamp cleanly to `1` without panicking.
-    let mut tiny = Frame::new(&device, &queue, 0, 0);
-    assert_eq!(tiny.target().width(), 1);
-    assert_eq!(tiny.target().height(), 1);
-    tiny.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
-    tiny.set_sizes([0, 0], [0, 0]);
-    assert_eq!(tiny.internal_size(), [1, 1]);
-    assert_eq!(tiny.target().width(), 1);
-    assert_eq!(tiny.target().height(), 1);
-    tiny.render_once(&gpu_a, &camera(), &LightSettings::at_eye());
+    // 1. `[0, 0]` construction clamps cleanly to `1` without panicking.
+    let mut frame = Frame::new(&device, &queue, 0, 0);
+    assert_eq!(frame.target().width(), 1);
+    assert_eq!(frame.target().height(), 1);
 
-    // 2. `Exposure::Manual(0.0)` and `Exposure::Manual(f32::NAN)` produce finite pixels under
-    //    both native and FSR 2 paths.
-    let mut frame = Frame::with_sizes(&device, &queue, [32, 24], [48, 36]);
+    // 2. Swapping `GpuWorld` without calling `reset_history()` triggers an automatic reset.
+    //    Capture a baseline frame on `gpu_b` before `frame` has ever seen `gpu_a`.
+    frame.resize(16, 12);
+    frame.set_lighting(Lighting {
+        exposure: Exposure::Manual(1.0),
+        light_history_far: true,
+        ..Lighting::default()
+    });
+    frame.render_once(&gpu_b, &camera(), &LightSettings::at_eye());
+    let fresh_img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+
+    for _ in 0..3 {
+        frame.render_once(&gpu_a, &camera(), &LightSettings::at_eye());
+    }
+    let before_restarts = svet_render::debug::history_restarts(&frame);
+    let (hist_before, _) = svet_render::debug::last_encoded_flags(&frame);
+    assert_eq!(hist_before & 3, 3, "history valid on third frame of gpu_a");
+
+    // Render one frame against `gpu_b` without manual `reset_history()`.
+    frame.render_once(&gpu_b, &camera(), &LightSettings::at_eye());
+    let after_restarts = svet_render::debug::history_restarts(&frame);
+    let (hist_after, _) = svet_render::debug::last_encoded_flags(&frame);
+    assert_eq!(
+        after_restarts,
+        before_restarts + 1,
+        "world swap must increment history_restarts"
+    );
+    assert_eq!(
+        hist_after & 3,
+        0,
+        "world swap must clear temporal and upscaler history bits"
+    );
+    let swapped_img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    assert_eq!(
+        swapped_img, fresh_img,
+        "swapped GpuWorld frame must match fresh history-reset frame"
+    );
+
+    // 3. `[0, 0]` `set_sizes` under FSR 2 clamps cleanly to `1` without panicking.
     frame.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+    frame.set_sizes([0, 0], [0, 0]);
+    assert_eq!(frame.internal_size(), [1, 1]);
+    assert_eq!(frame.target().width(), 1);
+    assert_eq!(frame.target().height(), 1);
+    frame.render_once(&gpu_a, &camera(), &LightSettings::at_eye());
+
+    // 4. Physical noon-sky `Exposure::Manual(5e-5)` stays unclamped, while `0.0`, negative and
+    //    non-finite values clamp to finite `>= 1e-6` and produce finite pixels under FSR 2.
+    frame.set_sizes([16, 12], [24, 18]);
+    frame.set_lighting(Lighting {
+        exposure: Exposure::Manual(5e-5),
+        tone_map: ToneMap::Identity,
+        ..Lighting::default()
+    });
+    assert_eq!(
+        frame.lighting().manual_exposure(),
+        5e-5,
+        "physical noon-sky Exposure::Manual(5e-5) must not be clamped"
+    );
+    frame.render_once(&gpu_a, &camera(), &LightSettings::at_eye());
+    let state = ExposureState::from_bytes(&svet_render::debug::read_buffer(
+        &device,
+        &queue,
+        svet_render::debug::exposure_state(&frame),
+        0,
+        28,
+    ));
+    assert_eq!(
+        state.current, 5e-5,
+        "GPU exposure state must preserve Exposure::Manual(5e-5) unclamped"
+    );
     for bad in [0.0f32, -1.0, f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        let l = Lighting {
+            exposure: Exposure::Manual(bad),
+            ..Lighting::default()
+        };
+        assert!(
+            l.manual_exposure().is_finite() && l.manual_exposure() >= 1e-6,
+            "manual_exposure({bad}) must clamp to finite >= 1e-6"
+        );
+    }
+    for bad in [0.0f32, f32::NAN] {
         frame.set_lighting(Lighting {
             exposure: Exposure::Manual(bad),
             ..Lighting::default()
         });
-        assert!(
-            frame.lighting().manual_exposure().is_finite()
-                && frame.lighting().manual_exposure() >= 1e-4,
-            "manual_exposure({bad}) must clamp to finite >= 1e-4"
-        );
         frame.render_once(&gpu_a, &camera(), &LightSettings::at_eye());
         let fsr = frame.fsr2().expect("FSR 2 runs");
         for (name, tex) in [
@@ -1300,50 +1367,6 @@ fn manual_exposure_zero_size_and_world_swap_guards() {
             );
         }
     }
-
-    // 3. Swapping `GpuWorld` without calling `reset_history()` triggers an automatic reset.
-    let mut swap = Frame::new(&device, &queue, 32, 24);
-    swap.set_lighting(Lighting {
-        exposure: Exposure::Manual(1.0),
-        light_history_far: true,
-        ..Lighting::default()
-    });
-    for _ in 0..3 {
-        swap.render_once(&gpu_a, &camera(), &LightSettings::at_eye());
-    }
-    let before_restarts = svet_render::debug::history_restarts(&swap);
-    let (hist_before, _) = svet_render::debug::last_encoded_flags(&swap);
-    assert_eq!(hist_before & 3, 3, "history valid on third frame of gpu_a");
-
-    // Render one frame against `gpu_b` without manual `reset_history()`.
-    swap.render_once(&gpu_b, &camera(), &LightSettings::at_eye());
-    let after_restarts = svet_render::debug::history_restarts(&swap);
-    let (hist_after, _) = svet_render::debug::last_encoded_flags(&swap);
-    assert_eq!(
-        after_restarts,
-        before_restarts + 1,
-        "world swap must increment history_restarts"
-    );
-    assert_eq!(
-        hist_after & 3,
-        0,
-        "world swap must clear temporal and upscaler history bits"
-    );
-
-    // Confirm the swapped frame matches a fresh frame rendered on `gpu_b` with no prior history.
-    let mut fresh = Frame::new(&device, &queue, 32, 24);
-    fresh.set_lighting(Lighting {
-        exposure: Exposure::Manual(1.0),
-        light_history_far: true,
-        ..Lighting::default()
-    });
-    fresh.render_once(&gpu_b, &camera(), &LightSettings::at_eye());
-    let swapped_img = svet_render::debug::read_rgba8(&device, &queue, swap.target());
-    let fresh_img = svet_render::debug::read_rgba8(&device, &queue, fresh.target());
-    assert_eq!(
-        swapped_img, fresh_img,
-        "swapped GpuWorld frame must match fresh history-reset frame"
-    );
 }
 
 /// Readings run by hand: `cargo nextest run -p svet-render --run-ignored only -E

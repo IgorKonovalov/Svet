@@ -21,7 +21,7 @@ fn fnv(bytes: &[u8]) -> u64 {
 }
 
 /// The image of seed [`SEED`] on lavapipe.
-const IMAGE_HASH: u64 = 0x76fc_5bc1_b191_b048;
+const IMAGE_HASH: u64 = 0xfce5_1c7a_c8c9_4532;
 
 /// The room under its panel at 320 x 180 on lavapipe: the image's mean luma (Rec. 709 weights
 /// over the stored bytes) is over 8 of 255, its centre pixel is not black (the colour a ray

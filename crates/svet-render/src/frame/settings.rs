@@ -993,11 +993,11 @@ impl Lighting {
             }
     }
 
-    /// The manual exposure clamped to finite `>= 1e-4`, or `1.0` for non-finite / auto
+    /// The manual exposure clamped to finite `>= 1e-6`, or `1.0` for non-finite / auto
     /// (Plan 0149 Phase 5).
     pub fn manual_exposure(&self) -> f32 {
         match self.exposure {
-            Exposure::Manual(e) if e.is_finite() => e.max(1e-4),
+            Exposure::Manual(e) if e.is_finite() => e.max(1e-6),
             Exposure::Manual(_) | Exposure::Auto(_) => 1.0,
         }
     }

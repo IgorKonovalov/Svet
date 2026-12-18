@@ -498,7 +498,7 @@ fn exposure_now() -> f32 {
 // The ratio of this frame's exposure to the last frame's: a pass that reads a value an earlier
 // frame stored pre-exposed multiplies it by this (its square for a second moment).
 fn exposure_ratio() -> f32 {
-    return exposure_now() / max(exposure_state.previous, 1e-4);
+    return exposure_now() / max(exposure_state.previous, 1e-6);
 }
 
 // Every store into an rgba16float HDR target is at most this (ADR-0033), and a second moment is
