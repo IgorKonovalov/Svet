@@ -448,13 +448,6 @@ fn the_light_hooks_flag_seeds_the_modes_and_the_line_names_them() {
     let mut words = String::new();
     m.write_diag(&mut words);
     assert!(words.contains("light hooks keyoff+skyalways, "), "{words}");
-    let b = parse(&["--light-hooks", "skydirsoff,skygradoff"]).expect("parses");
-    let mb = b.start_modes(0.0);
-    assert!(mb.diag.hooks.sky_grad_off && mb.diag.hooks.sky_dirs_off);
-    let mut words = String::new();
-    mb.write_diag(&mut words);
-    assert!(
-        words.contains("light hooks skygradoff+skydirsoff, "),
-        "{words}"
-    );
+    assert!(parse(&["--light-hooks", "skygradoff"]).is_err());
+    assert!(parse(&["--light-hooks", "skydirsoff"]).is_err());
 }

@@ -169,14 +169,6 @@ pub(crate) const LIGHTING2_KEY_COVER_RAY: u32 = 1 << 5;
 /// toward the key light at a cube face the far estimate answers.
 pub(crate) const LIGHTING2_ENTITY_SUN: u32 = 1 << 14;
 
-/// `Params::lighting2` bit, a reading hook ([`super::LightHooks::sky_grad_off`]): `sky_baked_term`
-/// skips `gradient27_normal` and uses a tilted synthetic normal so the direction reads still run.
-pub(crate) const LIGHTING2_HOOK_SKY_GRAD_OFF: u32 = 1 << 15;
-
-/// `Params::lighting2` bit, a reading hook ([`super::LightHooks::sky_dirs_off`]): `sky_baked_term`
-/// runs `gradient27_normal` but skips the extra `store_sky_visibility` direction reads.
-pub(crate) const LIGHTING2_HOOK_SKY_DIRS_OFF: u32 = 1 << 16;
-
 impl super::Lighting {
     /// The bits of `Params::lighting2`.
     pub fn flags2(&self) -> u32 {

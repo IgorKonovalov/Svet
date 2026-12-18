@@ -679,7 +679,7 @@ bytes live at its end; `null` for a run that waited for none); `settle` is how `
 | `--bloom-threshold Y` | The exposed luminance the bloom's knee is centred on, 0.1 to 16; named on the look row when not 1 [1] |
 | `--bloom-knee K` | The knee's half width, 0 to 4: nothing below `Y - K`, all above `Y + K`, a quadratic between; named on the look row when not 0.5 [0.5] |
 | `--bloom-strength S` | The share of the thresholded energy the halo adds back, 0 to 1; named on the look row when not 0.08 [0.08] |
-| `--light-hooks NAME[,NAME]` | The light passes' reading hooks (a reading lever): `keyoff` casts no key light ray, `skyalways` casts the sky ray whatever the record, `skygradoff` skips `gradient27_normal` in `sky_baked_term`, `skydirsoff` skips extra direction reads in `sky_baked_term`; the lighting row names the set ones, `light hooks keyoff+skyalways` [none] |
+| `--light-hooks NAME[,NAME]` | The light passes' reading hooks (a reading lever): `keyoff` casts no key light ray, `skyalways` casts the sky ray whatever the record; the lighting row names the set ones, `light hooks keyoff+skyalways` [none] |
 
 `F4` (or the menu's `profile` entry, on the upscaler page) cycles the profiles in the window:
 the next one's translucent layers, lamp bounce, light cap, internal scale and bake slice apply

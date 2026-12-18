@@ -348,7 +348,7 @@ fn store_key_visibility(head: StoreHead, v: vec3<i32>, face: u32, n: vec3<f32>) 
 // queued for the chunk (its summary not SKY_STALE); else, with LIGHTING_HOOK_COLUMN_PRIOR, the
 // column's answer held (`column_estimate`), or where the face holds the no-record value
 // (`no_record_holds`: the face in the open or where no sky ray is drawn,
-// `drawn` false, walk.wgsl's `sky_ray_drawn`) that value (`no_record_value`) where the chunk's
+// `drawn` false, mirror.wgsl's `sky_ray_drawn`) that value (`no_record_value`) where the chunk's
 // summary is not stale; 0 in
 // y for none (the light pass casts the sky ray), and under the `black` and `parent` modes.
 // shade.wgsl's `sky_chained` is the same test.
@@ -393,11 +393,7 @@ fn sky_baked_term(head: StoreHead, v: vec3<i32>, face: u32, vis: f32, rec: HitRe
     var n = rec.n;
     var term = vis * sky_open_by_normal(n);
     if ((params.lighting & LIGHTING_SKY_SMOOTHED) != 0u && rec.axis >= 0) {
-        if ((params.lighting2 & LIGHTING2_HOOK_SKY_GRAD_OFF) != 0u) {
-            n = normalize(nf + vec3<f32>(0.5, 0.5, 0.5));
-        } else {
-            n = gradient27_normal(Hit(true, v, rec.axis, rec.t, rec.material), nf);
-        }
+        n = gradient27_normal(Hit(true, v, rec.axis, rec.t, rec.material), nf);
         var sum = vec3<f32>(0.0);
         var weight = 0.0;
         for (var a = 0u; a < 3u; a++) {
@@ -407,7 +403,7 @@ fn sky_baked_term(head: StoreHead, v: vec3<i32>, face: u32, vis: f32, rec: HitRe
             }
             let dir = 2u * a + select(0u, 1u, n[a] > 0.0);
             var r = vec2<f32>(vis, 1.0);
-            if (dir != face && (params.lighting2 & LIGHTING2_HOOK_SKY_DIRS_OFF) == 0u) {
+            if (dir != face) {
                 r = store_sky_visibility(head, v, dir);
             }
             sum += r.x * sky_open_irradiance(dir) * (w * r.y);

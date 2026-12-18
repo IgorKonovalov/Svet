@@ -43,15 +43,9 @@ pub struct LightHooks {
     pub far_lit: bool,
     /// A clip level's hit takes material 1.
     pub far_material: bool,
-    /// A near walk's hit whose far normal weighs in (`walk.wgsl` `far_normal_weight` over 0)
+    /// A near walk's hit whose far normal weighs in (`mirror.wgsl` `far_normal_weight` over 0)
     /// takes the normal +z: the window's half of the normal held (`far_normal_up` the clip's).
     pub far_window_up: bool,
-    /// `sky_baked_term` skips `gradient27_normal` and uses a tilted synthetic normal (Plan 0143
-    /// Phase 2 spike, removed in Phase 4).
-    pub sky_grad_off: bool,
-    /// `sky_baked_term` runs `gradient27_normal` but skips extra `store_sky_visibility` reads
-    /// (Plan 0143 Phase 2 spike, removed in Phase 4).
-    pub sky_dirs_off: bool,
 }
 
 impl LightHooks {
@@ -62,8 +56,6 @@ impl LightHooks {
             (self.far_lit, LIGHTING2_HOOK_FAR_LIT),
             (self.far_material, LIGHTING2_HOOK_FAR_MATERIAL),
             (self.far_window_up, LIGHTING2_HOOK_FAR_WINDOW_UP),
-            (self.sky_grad_off, LIGHTING2_HOOK_SKY_GRAD_OFF),
-            (self.sky_dirs_off, LIGHTING2_HOOK_SKY_DIRS_OFF),
         ]
         .into_iter()
         .filter(|&(on, _)| on)

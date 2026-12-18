@@ -1,5 +1,6 @@
-// The voxel walk over the brick-map mirror: the DDA, `descend`, `lookup`, `march`, the
-// translucent walk's cells, and the hit's shading normals.
+// The voxel walk over the brick-map mirror: the stateful DDA (`Walk`), `descend`, `lookup`,
+// `march`, the translucent walk's cells, and the hit's shading normals (`mirror.wgsl` holds the
+// stateless column, LOD, and `gradient27_normal` queries).
 //
 // A pixel takes the first view whose rectangle holds it (the first when none does). Its ray
 // runs from the view's origin along `fwd + right x - up y`, x and y moving linearly across the
