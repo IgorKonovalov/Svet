@@ -23,8 +23,9 @@ use crate::vox::{MAX_PLACEMENTS, Node, VoxError, VoxFile, VoxModel};
 /// world's default `edit_axis_max`.
 pub const MAX_SCALE: u32 = 4;
 
-/// Maximum scaled non-skip voxels across all unique prefabs loaded in one [`VoxScene::load`].
-const MAX_TOTAL_VOXELS: u64 = 32 * 1024 * 1024;
+/// Maximum scaled non-skip voxels across all unique prefabs loaded in one [`VoxScene::load`]
+/// (room for large multi-tile scenes like the castle while blocking `256^3 * 4^3` bombs).
+const MAX_TOTAL_VOXELS: u64 = 128 * 1024 * 1024;
 
 /// Why a scene did not load.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -431,7 +432,11 @@ fn model_prefab(
 
     let size = model.size.map(|v| v * k);
     if scaled_non_skip == 0 {
-        return Ok(Prefab::uniform([0, 0, 0], AIR));
+        let bricks: u64 = size.iter().map(|&s| u64::from(s.div_ceil(8))).product();
+        if bricks > 65_536 {
+            return Ok(Prefab::uniform([0, 0, 0], AIR));
+        }
+        return Ok(SparseBricks::new([0; 3], size).prefab([0; 3], size));
     }
     if populated.is_empty()
         && let Some(bg) = slot[0]
