@@ -2,6 +2,40 @@
 
 Test gate, soak, README stills, CLI, documentation and editor entries from [`../backlog.md`](../backlog.md). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
+## Refresh README.md and curate its image set (owner, 2026-12-18)
+
+From the 2026-12-18 independent README review: tighten the root [`README.md`](../../README.md)
+visuals from 19 images to 10–11 high-signal stills and fix stale commands, prerequisites and
+framing.
+
+- **Image set (19 -> 10–11 curated images):**
+  - **Keep (6):** `castle-skyline.webp` (Hero Banner base candidate), `castle.webp`,
+    `castle-candles.webp` (move from Audio to Lighting), `ruins-lake.webp`,
+    `ruins-canyon.webp`, and `spider-walk.webp` (move from Simulation to Entities).
+  - **Re-shoot (3):** `banner.webp` (retire the frozen Nov 29 Plan 0081 lollipop-tree binary),
+    `dig.webp` (wider, better-lit crater without harsh white blowout), and `hall.webp` (switch
+    from dark `--shot crystals` to `--shot hall`).
+  - **Cut from README (9):** delete 8 from `docs/images/` and `docs/images/shots.json`
+    (`lamp-cave`, `canopy`, `sunrise`, `mist-forest`, `ruins-facade`, `chapel`, `skylight`,
+    `walkers`); drop `walker-walk.webp` from the README while keeping the file for
+    [`docs/entities.md`](../entities.md); remove the bottom Gallery section.
+  - **Add (2):** `woods-dawn.webp` (new entry in `shots.json`: grown woods/biomes, mist and 1 km
+    far field) and optional `editor.webp` (`svet-editor --source ruins`, windowed capture in
+    `frozen`, or keep `hud.webp`).
+- **Text and factual drift fixes:**
+  - Add prerequisites: Linux (`clang`, `mold`, Vulkan, Wayland/X11, ALSA, `udev`), Windows
+    (Vulkan/DX12), pinned Rust `1.97`, and explicit no-macOS support note.
+  - Fix the stale Entities `--eye` (`190,384,218,0,-65`), qualify or fix the `shoot-images.mjs`
+    claim, and clarify `F3` (`--features profiler` vs `profiler-tracy`).
+  - Add grown woods (`--tree-form grown --woods biomes`) and `svet-editor` commands to
+    Quickstart plus a compact Workspace Crates table; move Features and visuals ahead of the
+    80-line code block.
+  - Clarify the RTX perf line (`Floor` profile, FSR 2, 1080p; GTX 1660 baseline) and
+    Lavapipe/WARP on `one_frame`; use `Fixed3::voxels(...)` in the snippet; point the wishlist
+    text-authoring link to [ADR-0072](../adrs/0072-designer-authoring-is-a-layered-text-stack-text-files-a-separate-compiler-an-optional-editor.md).
+
+**Pick up:** after the 2026-12-17 audit waves finish, alongside the post-audit smoke window.
+
 ## The quick tier never builds the logic component (orchestrator, 2026-12-16)
 
 `c6311e8b` (the decoders chore) dropped `export_logic!` from `apps/flythrough/logic/src/lib.rs`;
