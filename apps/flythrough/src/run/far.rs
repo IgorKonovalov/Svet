@@ -121,6 +121,22 @@ pub(crate) fn stream_view(
     StreamView::new(f.to_array().map(q), q(half.cos()))
 }
 
+/// [`stream_view`] over `frame`'s output with the key light's sweep (ADR-0119;
+/// `svet_runtime::streaming::key_light_sweep`): the key light of the frame's sky, and `reach`
+/// the scene's top span (`Args::top_span`) and the far limit, the switch's last term. What
+/// every stage sets as the streamer's view, so the casters' order holds from the first on.
+pub(crate) fn swept_view(
+    camera: &svet_render::Camera,
+    frame: &svet_render::Frame,
+    margin_deg: f32,
+    (top_span, far_limit): (f32, f32),
+) -> StreamView {
+    let view = stream_view(camera, frame.output_size(), margin_deg);
+    let key = frame.sky().and_then(|s| s.key_light());
+    let toward = key.map(|(_, body)| body.direction);
+    svet_runtime::streaming::key_light_sweep(view, toward, top_span, far_limit)
+}
+
 /// Mirror bytes the far field adds to the run's reservation for its records and their slots
 /// (the census reads 0.135 to 0.184 GB for three levels); its quad pool is reserved apart
 /// ([`CLIP_QUADS`]).

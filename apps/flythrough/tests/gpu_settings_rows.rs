@@ -73,7 +73,7 @@ const INERT: &[(&str, Why)] = &[
     (
         "lighting.sky_history",
         Why::Absent(
-            "a sky ray drawn where the far keeps the light history: a seeded no-record face",
+            "a sky ray drawn where the far keeps the light history: a covered unbaked face or stale dig",
         ),
     ),
     (
@@ -193,7 +193,6 @@ const LIVE_UNDER: &[(&str, Arrange)] = &[
         "lighting.key_cover",
         |s| s.look.far_normal = [0.0, 0.0],
     ),
-    ("lighting.sky_history", seeded),
     // An entity's own emissive sample with the far normal off, at one jitter phase: under the
     // far normal the entity's own light alone leaves the flip under `MIN_PIXELS` (17 pixels),
     // and FSR 2's accumulation over the default 8 phases spreads the flip's few pixels under
@@ -204,11 +203,6 @@ const LIVE_UNDER: &[(&str, Arrange)] = &[
         s.fsr2.jitter_phases = Some(1)
     }),
 ];
-
-/// The seeded no-record hold: a face with no record casts its sky ray.
-fn seeded(s: &mut RenderSettings) {
-    s.lighting.no_record_hold = svet_render::settings::NoRecordHold::Seeded;
-}
 
 /// The walk's world and its view.
 struct Fixture {
@@ -438,7 +432,7 @@ fn differing(a: &[u8], b: &[u8]) -> usize {
 /// the walk cannot disagree. The defaults' image repeats to the byte from a reset, before and
 /// after the walk, and each `live_under` image after its row's (key far baked, the far normal
 /// off), so a difference is the row's and not the order of the walk's. Each `LIVE_UNDER` row (the far normal off,
-/// the seeded no-record hold, an entity's own light at one jitter phase), listed in `INERT` as `Why::Absent`, is
+/// an entity's own light at one jitter phase), listed in `INERT` as `Why::Absent`, is
 /// walked the same way: from the defaults with its
 /// arrangement set, its flip changes at least `MIN_PIXELS` pixels and the reference repeats to
 /// the byte after, so a row absent from this frame is still shown to act.
@@ -572,7 +566,7 @@ mod reading {
     type Named = (&'static str, Arrange);
 
     /// The arrangements each row is read under: the defaults, key far baked, the far rest's
-    /// history off, the seeded no-record hold, an entity's own light, the far normal off, and
+    /// history off, an entity's own light, the far normal off, and
     /// key far baked with the far normal off.
     const ARRANGEMENTS: &[Named] = &[
         ("defaults", |_| {}),
@@ -580,7 +574,6 @@ mod reading {
             s.lighting.key_far = svet_render::settings::KeyFar::Baked
         }),
         ("far history off", far_off),
-        ("seeded", seeded),
         ("entity light own", own),
         ("far normal off", near),
         ("key far baked, far normal off", |s| {
@@ -598,10 +591,6 @@ mod reading {
         ("own, far history off", |s| {
             own(s);
             far_off(s)
-        }),
-        ("own, seeded", |s| {
-            own(s);
-            seeded(s)
         }),
     ];
 

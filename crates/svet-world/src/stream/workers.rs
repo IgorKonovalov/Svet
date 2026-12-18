@@ -389,8 +389,9 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
 impl Queue {
     /// The next load or clip job in the workers' order (ADR-0116), each queue nearest first
     /// inside a class: the full loads inside the priority footprint (ADR-0104), the coarsest
-    /// level's clip jobs in view, the other full loads, the finer levels' clip jobs in view
-    /// (coarser first), the LOD-only loads, the clip jobs out of view (coarser first). The
+    /// level's clip jobs in view, the other full loads, the coarsest level's casters under a
+    /// swept view (ADR-0119), the finer levels' clip jobs in view (coarser first), the
+    /// LOD-only loads, the clip jobs out of view (coarser first). The
     /// coarsest level alone goes ahead of full loads: it is drawn under a full chunk that
     /// has not landed, and a finer level is not.
     fn take(&mut self) -> Option<Work> {

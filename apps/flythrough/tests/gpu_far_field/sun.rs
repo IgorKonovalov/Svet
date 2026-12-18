@@ -1668,3 +1668,198 @@ fn a_far_hit_with_no_sun_cell_reads_its_horizon() {
     println!("released and drained: hash {hash:#018x}");
     assert_eq!(hash, NO_CELL_SETTLED_HASH, "the settled display");
 }
+
+/// Plan 0145 Phase 4's cliff: the plane `z < 0`, rock under z 256 where `x + y / 2 >= 300` (a
+/// face 27 degrees off the grid, so its level-3 cells step along it), and a wall in front of
+/// it, x 192..208 under z 120, whose shadow line crosses the cliff.
+#[derive(Clone, Copy)]
+struct Cliff;
+
+impl Cliff {
+    const TOP: i32 = 256;
+    const WALL: ([i32; 2], i32) = ([192, 208], 120);
+
+    fn solid(v: [i32; 3]) -> bool {
+        v[2] < 0
+            || (v[2] < Self::TOP && v[0] + v[1].div_euclid(2) >= 300)
+            || (v[2] < Self::WALL.1 && (Self::WALL.0[0]..Self::WALL.0[1]).contains(&v[0]))
+    }
+
+    /// The one material of the full chunk at `lo` when it has one.
+    fn plain(lo: [i32; 3]) -> Option<MaterialId> {
+        let hi = lo.map(|v| v + 63);
+        let wall = lo[0] < Self::WALL.0[1] && hi[0] >= Self::WALL.0[0] && lo[2] < Self::WALL.1;
+        if hi[2] < 0 || (hi[2] < Self::TOP && lo[0] + lo[1].div_euclid(2) >= 300) {
+            Some(GROUND)
+        } else if lo[2] >= 0 && !wall && (lo[2] >= Self::TOP || hi[0] + hi[1].div_euclid(2) < 300) {
+            Some(svet_world::AIR)
+        } else {
+            None
+        }
+    }
+}
+
+impl svet_world::WorldSource for Cliff {
+    fn chunk(&self, coord: svet_world::ChunkCoord, out: &mut svet_world::layout::Chunk) {
+        svet_world::FnSource(|v| {
+            if Self::solid(v) {
+                GROUND
+            } else {
+                svet_world::AIR
+            }
+        })
+        .chunk(coord, out);
+    }
+
+    fn coarse_chunk(
+        &self,
+        at: svet_world::lod::ClipCoord,
+        rule: MipRule,
+        out: &mut svet_world::layout::Chunk,
+    ) -> svet_world::lod::ClipFill {
+        for full in at.full_chunks().coords() {
+            match Self::plain(full.min_voxel().0) {
+                Some(m) => svet_world::lod::write_uniform(out, at, full, m),
+                None => {
+                    let mut chunk = svet_world::layout::Chunk::default();
+                    self.chunk(full, &mut chunk);
+                    let mips = svet_world::lod::ChunkMips::build_with(&chunk, rule);
+                    svet_world::lod::write_mips(out, at, full, &mips);
+                }
+            }
+        }
+        svet_world::lod::ClipFill::Cells
+    }
+}
+
+/// The sun of the cliff's test: 31 degrees up, from -x and 21 degrees toward +y.
+const CLIFF_SUN: [f32; 3] = [-0.8, 0.3, 0.52];
+
+/// The cliff's lit pixels of one frame, by pixel row: the level-3 hits on the cliff's face
+/// (off the plane and under the cliff's top by 8 voxels) at least 32 voxels over the wall's
+/// shadow line at their column, each with its pixel's x and its key value.
+fn cliff_lit_rows(px: &[KeyPx]) -> Vec<Vec<(u32, f32)>> {
+    let len = CLIFF_SUN.iter().map(|v| v * v).sum::<f32>().sqrt();
+    let s = CLIFF_SUN.map(|v| v / len);
+    (0..HEIGHT)
+        .map(|y| {
+            (0..WIDTH)
+                .filter_map(|x| {
+                    let k = &px[(y * WIDTH + x) as usize];
+                    // The wall's top edge at x 208 seen from the hit toward the sun.
+                    let run = (k.p[0] - Cliff::WALL.0[1] as f32) / -s[0];
+                    let line = Cliff::WALL.1 as f32 - run * s[2];
+                    let on = k.found
+                        && k.level == 3
+                        && k.p[2] > 8.0
+                        && k.p[2] < Cliff::TOP as f32 - 8.0
+                        && k.p[0] > 240.0
+                        && k.p[2] > line + 32.0;
+                    on.then(|| (x, key_slot(k.slot).expect("a key value")))
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Plan 0145 Phase 4: a stand-in cell shows no column stripe. [`Cliff`] with level 3 alone
+/// generated past a near store of one chunk around the eye, so the cliff 300 voxels away is
+/// level 3's cells inside level 3's start (1408). From 260 voxels up, looking down at the
+/// cliff's face over the wall's shadow line through a 20 degree lens (a lighting pixel is 1.2
+/// voxels there, under the cell's 8), no two neighbouring pixels of a row on the lit side
+/// differ in key value by more than 0.05, and the lit side's key mean is within 0.05 of 0.644,
+/// the cliff's wall read with the store's wall sample on its riser (the architect's code
+/// reading of Plan 0145 Phase 4, RTX): a read that darkens the stand-in (a footprint of two
+/// cells read 0.385) or keeps the up mean's normal on a riser (0.724) fails.
+///
+/// Read on the tree before the phase (RTX, `0c5cbd72`): the largest step 0.195, 1813 of 45 493
+/// pairs over 0.05; with it, 0.096 and 862 (Plan 0145 Phase 4, the readings log).
+#[test]
+#[ignore = "soak"]
+fn a_stand_in_cell_shows_no_column_stripe() {
+    let world = World::generate(
+        ChunkExtent::new([-1, -1, -1], [1, 1, 5]),
+        &Cliff,
+        &cave_table(),
+    );
+    world.generate_clip(
+        3,
+        ChunkExtent::new([-1, -1, -1], [2, 1, 1]),
+        MipRule::Half,
+        &Cliff,
+        4,
+    );
+    let eye = [0.5, 0.5, 260.5];
+    let place = Place {
+        focus: VoxelCoord(eye.map(|v| v as i32)),
+        levels: 3,
+        clip_window: 8,
+        clip_records: 2048,
+        budget: 256 << 20,
+    };
+    let Some(mut rig) = rig_at(&world, true, &place, [96.0, 704.0, 1408.0, 3072.0]) else {
+        return;
+    };
+    let len = CLIFF_SUN.iter().map(|v| v * v).sum::<f32>().sqrt();
+    set_sun_dir(&mut rig, CLIFF_SUN.map(|v| v / len));
+    let camera = svet_render::Camera {
+        pitch: -(130.0f32 / 300.0).atan(),
+        vfov: 20f32.to_radians(),
+        ..camera_looking_x(eye)
+    };
+    let px = key_frame(&mut rig, &camera, 4);
+    let rows = cliff_lit_rows(&px);
+    let (mut pairs, mut worst, mut sum, mut n) = (0usize, (0.0f32, 0u32, 0u32), 0.0f32, 0usize);
+    let mut over = 0usize;
+    for (y, row) in rows.iter().enumerate() {
+        n += row.len();
+        sum += row.iter().map(|p| p.1).sum::<f32>();
+        for w in row.windows(2).filter(|w| w[1].0 == w[0].0 + 1) {
+            pairs += 1;
+            let step = (w[1].1 - w[0].1).abs();
+            over += usize::from(step > 0.05);
+            if step > worst.0 {
+                worst = (step, w[0].0, y as u32);
+            }
+        }
+    }
+    let least = rows
+        .iter()
+        .flatten()
+        .map(|p| p.1)
+        .fold(f32::INFINITY, f32::min);
+    let most = rows.iter().flatten().map(|p| p.1).fold(0.0, f32::max);
+    println!(
+        "cliff: {n} lit pixels, key mean {:.3}, least {least:.3}, largest {most:.3}; {pairs} neighbour pairs, {over} over 0.05, the largest step {:.3} at pixel ({}, {})",
+        sum / n.max(1) as f32,
+        worst.0,
+        worst.1,
+        worst.2
+    );
+    for y in (0..HEIGHT as usize).step_by(30) {
+        let line: Vec<String> = rows[y].iter().map(|p| format!("{:.2}", p.1)).collect();
+        println!("row {y}: {}", line.join(" "));
+    }
+    let around: Vec<String> = rows[worst.2 as usize]
+        .iter()
+        .filter(|p| p.0.abs_diff(worst.1) <= 12)
+        .map(|p| format!("{}:{:.3}", p.0, p.1))
+        .collect();
+    println!("the worst step's row {}: {}", worst.2, around.join(" "));
+    assert!(
+        pairs >= 2000,
+        "rig fault: {pairs} neighbour pairs on the lit side"
+    );
+    assert!(
+        worst.0 <= 0.05,
+        "a step of {:.3} between two neighbours at pixel ({}, {}); {over} of {pairs} pairs over 0.05",
+        worst.0,
+        worst.1,
+        worst.2
+    );
+    let mean = sum / n as f32;
+    assert!(
+        (0.594..=0.694).contains(&mean),
+        "the lit side's key mean {mean:.3}, not within 0.05 of 0.644"
+    );
+}

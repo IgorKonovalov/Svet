@@ -541,10 +541,11 @@ impl Run {
         mut r: Residency,
         l: &mut Loading,
     ) -> Stage {
+        let reach = (self.args.top_span(), self.live_switch()[3]);
         let Some(stream) = self.stream.as_mut() else {
             return self.enter_pre_roll(gfx, l);
         };
-        let view = super::far::stream_view(&self.fly.camera, gfx.frame.output_size(), 0.0);
+        let view = super::far::swept_view(&self.fly.camera, &gfx.frame, 0.0, reach);
         stream.streamer.set_view(Some(view));
         let mirror = &mut gfx.mirror;
         stream.streamer.update(&[self.spawn]);

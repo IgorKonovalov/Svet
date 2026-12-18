@@ -355,6 +355,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // The sky's term (ADR-0070) where no ray was cast: a face's baked visibility, else the
         // missing-light chain's, coloured by the sky now. An entity keeps its sky rays.
         if (!on_entity && sky_on()) {
+            // Whether the light pass draws the sky ray here (walk.wgsl's `sky_ray_drawn`): a
+            // covered no-record face holds its value where it draws none.
+            let drawn = sky_ray_drawn();
             var rv = store_sky_visibility(head, store_voxel(rec.p, nf), face);
             // A dig's face whose direction its cell shares with a face the dig kept: the held
             // dig value kept beside the record (`store_dig_held`), shown as a record's with no
@@ -373,13 +376,14 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (rv.y > 0.0) {
                 estimate = rv.x;
                 rec_face = true;
-            } else if (!no_record_held()) {
-                // The seeded hold: the reset pair's seed is the no-record value.
+            } else if (!no_record_holds(rec.p, nf, drawn)) {
+                // The seeded hold, or a covered face under the held one (ADR-0118): the reset
+                // pair's seed is the no-record value.
                 estimate = no_record_value(head, rec_voxel >> vec3<u32>(6u), face, rec.p, nf).x;
             }
             var sv = rv;
             if (sv.y == 0.0) {
-                sv = store_sky_fallback(head, store_voxel(rec.p, nf), face, rec.p, nf);
+                sv = store_sky_fallback(head, store_voxel(rec.p, nf), face, rec.p, nf, drawn);
             }
             if (COUNT_STORE) {
                 source = sky_source(head, store_voxel(rec.p, nf), face, rec.p, nf, rv.y > 0.0, sv.y > 0.0, sky_cast);
@@ -451,7 +455,8 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // The heaviest tap's weight and its key slot, unblended.
     var slot_w = 0.0;
     var slot_y = 0.0;
-    let hist = light_history_at(gid.xy, rec);
+    let hist = light_history_at(gid.xy, rec)
+        || (sky_cast && stored && !on_entity && !rec_face && (params.history & 1u) != 0u);
     if (rec.found && hist && !in_edit(rec.p)) {
         let vi = view_of(gid.xy);
         if (!rec.entity && rec.axis >= 0 && normal_mode() == NORMAL_FACE
@@ -752,7 +757,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             // The handoff: toward level 1's lit value, so at its start both sides hold one.
             let ray = pixel_ray(gid.xy);
             let nf = shadow_normal_of(rec, ray.d);
-            let lr = lit_read(rec.p, nf, ray.d, 1u, rec.t, sky.key_dir);
+            let lr = lit_read(rec.p, nf, ray.d, 1u, rec.t, sky.key_dir, 0.0);
             var far_lit = lr.lit;
             if (!lr.found) {
                 far_lit *= key_walk_visibility(rec.p, nf, 1u);

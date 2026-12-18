@@ -171,6 +171,19 @@ pub struct SunTermCauses {
     pub invalidate: [u64; 2],
 }
 
+/// A tile's state in the stale set's books (a reading, `debug::sun_term_state`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SunTileState {
+    /// Its layer is not placed, or the layer's window does not hold its column.
+    Absent,
+    /// Resident and never computed: no stamp, or its slot moved to another column.
+    NeverComputed,
+    /// Computed and marked stale: the pass has not written it since.
+    Stale,
+    /// Computed under its stamp's key light, not stale.
+    Computed,
+}
+
 const CAUSE_OWN: u8 = 1;
 const CAUSE_STRIP: u8 = 4;
 const CAUSE_TURN: u8 = 16;
@@ -233,8 +246,24 @@ impl SunTerms {
     /// column's upload or drop; the next [`SunTerms::mark`] with the sun up stales its strip.
     /// A tile outside its layer's window is not resident and is ignored, and a write of the
     /// texels the tile last held (by [`super::columns::texels_version`]) marks nothing: the
-    /// pass would store the same bytes.
-    pub(crate) fn written(&mut self, tile: SunTile, texels: &[i32; SHEET_CELLS]) {
+    /// pass would store the same bytes. A tile whose texels changed is not computed from the
+    /// write on (Plan 0145 Phase 5): no pixel reads its last walk against the new tops, and
+    /// the pass serves it among the never computed. Whether the texels changed (the caller
+    /// clears the tile's store).
+    pub(crate) fn written(&mut self, tile: SunTile, texels: &[i32; SHEET_CELLS]) -> bool {
+        self.written_marked(tile, texels, false)
+    }
+
+    /// [`SunTerms::written`] of a level tile with its absent mark (`GpuWorld::column_marked`):
+    /// the mark is part of the version compared, so a mark's change resets the tile and stales
+    /// its strip as a tops write does (the horizon walk reads a coarser level over a marked
+    /// tile).
+    pub(crate) fn written_marked(
+        &mut self,
+        tile: SunTile,
+        texels: &[i32; SHEET_CELLS],
+        marked: bool,
+    ) -> bool {
         let tops = texels
             .iter()
             .filter(|&&t| t != COLUMN_NONE)
@@ -242,17 +271,27 @@ impl SunTerms {
                 Some(a.map_or([t, t], |[lo, hi]| [lo.min(t), hi.max(t)]))
             });
         let l = &mut self.layers[usize::from(tile.layer)];
-        if let Some(i) = l.resident(tile.col) {
-            let v = super::columns::texels_version(texels);
-            let k = usize::from(tile.layer != NEAR);
-            self.causes.writes[k] += 1;
-            if l.versions[i] == v {
-                self.causes.writes_same[k] += 1;
-                return;
-            }
-            l.versions[i] = v;
+        let Some(i) = l.resident(tile.col) else {
+            return false;
+        };
+        let v = super::columns::texels_version(texels);
+        let v = if marked {
+            (v ^ 0x9E37_79B9_7F4A_7C15).max(1)
+        } else {
+            v
+        };
+        let k = usize::from(tile.layer != NEAR);
+        self.causes.writes[k] += 1;
+        if l.versions[i] == v {
+            self.causes.writes_same[k] += 1;
+            return false;
         }
+        l.versions[i] = v;
+        l.stamps[i] = 0;
+        l.set_stale(i, false);
+        l.causes[i] = 0;
         self.written_tops(tile, tops);
+        true
     }
 
     /// [`SunTerms::written`] from the tile's lowest and highest top, `None` for no top.
@@ -520,6 +559,23 @@ impl SunTerms {
         out
     }
 
+    /// `tile`'s state in the books and the highest top last written to it (`None` for no
+    /// top, or an absent tile).
+    pub(crate) fn state(&self, tile: SunTile) -> (SunTileState, Option<i32>) {
+        let l = &self.layers[usize::from(tile.layer)];
+        let Some(i) = l.resident(tile.col) else {
+            return (SunTileState::Absent, None);
+        };
+        let state = if l.stamps[i] == 0 {
+            SunTileState::NeverComputed
+        } else if l.is_stale(i) {
+            SunTileState::Stale
+        } else {
+            SunTileState::Computed
+        };
+        (state, (l.highs[i] != COLUMN_NONE).then_some(l.highs[i]))
+    }
+
     /// `layer`'s window: its first column and its size in tiles, x and y; `None` before it is
     /// placed.
     pub(crate) fn window(&self, layer: u8) -> Option<([i32; 2], [i32; 2])> {
@@ -640,14 +696,13 @@ mod tests {
         assert!(t.stale().is_empty());
 
         // Level 1's tile (10, 5) rises to 1000 over a lowest top of 0: the sweep is 2000
-        // voxels, x in [-720, 1408).
-        t.written(
-            SunTile {
-                layer: 1,
-                col: [10, 5],
-            },
-            &tops(0, 1000),
-        );
+        // voxels, x in [-720, 1408). The written tile itself is not computed from the write on
+        // (Plan 0145 Phase 5), so it is not among the stale.
+        let written = SunTile {
+            layer: 1,
+            col: [10, 5],
+        };
+        assert!(t.written(written, &tops(0, 1000)));
         assert_eq!(t.lowest_held(), Some(0));
         t.mark(Some(&k));
         let mut want = tiles(1, -6..=10, 5);
@@ -659,9 +714,11 @@ mod tests {
         });
         want.extend(tiles(2, -3..=5, 2));
         want.extend(tiles(3, -2..=2, 1));
+        want.retain(|w| *w != written);
         let want = sorted(want);
-        assert_eq!(want.len(), 38);
+        assert_eq!(want.len(), 37);
         assert_eq!(sorted(t.stale()), want);
+        assert_eq!(t.state(written).0, SunTileState::NeverComputed);
 
         // The turn: every tile stamped, step 3 degrees.
         let mut t = SunTerms::new([51, 51], 47);
@@ -689,7 +746,8 @@ mod tests {
         assert!(t.due(Some(&down), eye).is_empty());
 
         // A near tile written at x in [1280, 1344), row 10 (y in [640, 704)), same top:
-        // 33 near tiles x -12 to 20 and its 7 others; no level tile.
+        // 33 near tiles x -12 to 20 and its 7 others; no level tile. The written tile itself
+        // is not computed from the write on (Plan 0145 Phase 5), so it is not among the stale.
         let mut t = SunTerms::new([51, 51], 47);
         t.place(NEAR, [-25, -25]);
         for layer in 1..=3 {
@@ -711,9 +769,15 @@ mod tests {
             layer: NEAR,
             col: [21, 10],
         });
+        let written = SunTile {
+            layer: NEAR,
+            col: [20, 10],
+        };
+        want.retain(|w| *w != written);
         let want = sorted(want);
-        assert_eq!(want.len(), 40);
+        assert_eq!(want.len(), 39);
         assert_eq!(sorted(t.stale()), want);
+        assert_eq!(t.state(written).0, SunTileState::NeverComputed);
         // The written tile's 3 x 3 bake their geometry again; its strip keeps it.
         let keeps = t.keeps_geometry(&want);
         for (tile, keep) in want.iter().zip(&keeps) {
@@ -723,7 +787,8 @@ mod tests {
     }
 
     /// Plan 0033 brief 7c bar 2: a near tile written again with the texels it holds marks
-    /// nothing; one top raised by 1 marks its 9 and its strip, as the first write did.
+    /// nothing; one top raised by 1 marks its 8 neighbours and its strip, as the first write did,
+    /// and the tile itself is not computed from the write on (Plan 0145 Phase 5).
     #[test]
     fn a_write_of_equal_tops_marks_nothing() {
         let k = key(0.0);
@@ -761,9 +826,31 @@ mod tests {
             layer: NEAR,
             col: [21, 10],
         });
+        want.retain(|w| *w != tile);
         let want = sorted(want);
-        assert_eq!(want.len(), 40);
+        assert_eq!(want.len(), 39);
         assert_eq!(sorted(t.stale()), want);
+        assert_eq!(t.state(tile).0, SunTileState::NeverComputed);
+
+        // A level tile's absent mark is part of its version: equal tops and mark leave it
+        // computed; clearing the mark alone resets it to never computed.
+        t.drain(Some(&k), eye, |_, _| {});
+        let level_tile = SunTile {
+            layer: 1,
+            col: [10, 5],
+        };
+        assert!(t.written_marked(level_tile, &held, true));
+        t.drain(Some(&k), eye, |_, _| {});
+        assert!(!t.written_marked(level_tile, &held, true));
+        t.mark(Some(&k));
+        assert!(t.stale().is_empty());
+        assert_eq!(t.state(level_tile).0, SunTileState::Computed);
+        assert!(t.written_marked(level_tile, &held, false));
+        t.mark(Some(&k));
+        assert_eq!(t.state(level_tile).0, SunTileState::NeverComputed);
+        assert!(!t.stale().contains(&level_tile));
+        let c = t.causes();
+        assert_eq!((c.writes[1], c.writes_same[1]), (3, 1));
     }
 
     /// Plan 0141 Phase 2: the hit pass's walk flag. Unplaced books hold none; placed, every

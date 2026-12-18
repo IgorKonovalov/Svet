@@ -274,6 +274,26 @@ fn the_upload_order_is_in_view_then_coarsest_then_ring() {
     order.sort();
     assert_eq!(order, [near3, far3, far1, near1, back3, back1]);
 
+    // A sweep toward -x of 4096 voxels (ADR-0119): the coarsest level's chunk behind is a
+    // caster, after the coarsest in view and before level 1's; level 1's behind stays out.
+    let swept: OrderAt = (
+        [0; 3],
+        switch,
+        Some(view.with_sweep([-16384, 0, 0], 4096)),
+        3,
+    );
+    let (cast3, out1) = (key(3, [-5, 0, 0], swept), key(1, [-9, 0, 0], swept));
+    assert_eq!((cast3.0, cast3.2, out1.0), (false, true, true));
+    let mut order = [
+        out1,
+        key(1, [8, 0, 0], swept),
+        cast3,
+        key(3, [4, 0, 0], swept),
+    ];
+    order.sort();
+    assert_eq!(order, [far3, cast3, far1, back1]);
+    assert_eq!(key(3, [-5, 0, 0], swept).3, back3.3);
+
     let none: OrderAt = ([0; 3], switch, None, 3);
     assert!(!key(3, [-5, 0, 0], none).0 && !key(1, [-9, 0, 0], none).0);
     let two: OrderAt = ([0; 3], switch, Some(view), 2);

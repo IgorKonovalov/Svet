@@ -748,36 +748,26 @@ fn the_aerial_flag_takes_a_haze_peak() {
     assert_eq!(back.media.on(horizon).haze, 300.0);
 }
 
-/// Plan 0124 Phase 7: `--no-record-hold` reaches the lighting, held unless named (the
-/// default), which the lighting row leaves out; `seeded` shows there in the flag's words (`no
-/// record hold seeded, `), and the debug page's `no record hold` flips it, its row and the
-/// lighting row naming the new hold; a flag off the default is named in the start banner and
-/// the queue row in its own words; an unknown hold is refused, and `--no-record-sky` is no flag.
+/// Plan 0145 Phase 6: `--no-record-hold` and `--no-record-sky` are refused, there is no
+/// `no record hold` toggle, and a flag off the default is named in the start banner and the
+/// queue row in its own words.
 #[test]
-fn the_no_record_hold_reaches_the_lighting_and_the_row() {
+fn the_no_record_hold_flag_is_refused_and_start_banner_names_flags() {
     use crate::hud::HudRow;
-    use svet_render::settings::NoRecordHold;
     let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert_eq!(r.start_lighting().no_record_hold, NoRecordHold::Held);
     assert!(
         !r.start_modes(0.0)
             .row(HudRow::Lighting)
             .contains("no record hold")
     );
     assert!(parse_args_from(argv(&["--no-record-sky", "parents"])).is_err());
-    assert!(parse_args_from(argv(&["--no-record-hold", "both"])).is_err());
-    let tog = crate::toggles::TOGGLES
-        .iter()
-        .find(|t| t.name == "no record hold")
-        .expect("the no record hold toggle");
-    let mut m = parse_args_from(argv(&["--source", "outdoor"]))
-        .unwrap()
-        .start_modes(0.0);
-    (tog.flip)(&mut m, 0.0);
-    assert_eq!(m.lighting.no_record_hold, NoRecordHold::Seeded);
-    assert_eq!((tog.get)(&m), "no record hold seeded");
-    let row = m.row(HudRow::Lighting);
-    assert!(row.contains("no record hold seeded, "), "{row}");
+    assert!(parse_args_from(argv(&["--no-record-hold", "held"])).is_err());
+    assert!(parse_args_from(argv(&["--no-record-hold", "seeded"])).is_err());
+    assert!(
+        !crate::toggles::TOGGLES
+            .iter()
+            .any(|t| t.name == "no record hold")
+    );
     let window = parse_args_from(argv(&[
         "--source",
         "outdoor",
@@ -789,22 +779,14 @@ fn the_no_record_hold_reaches_the_lighting_and_the_row() {
         "sizes",
         "--full-first",
         "2",
-        "--no-record-hold",
-        "seeded",
     ]))
     .unwrap();
-    assert_eq!(window.start_lighting().no_record_hold, NoRecordHold::Seeded);
     let banner = window
         .start_modes(0.0)
         .banner(0.0)
         .expect("shows at the start");
     let text = banner.replace('\n', ", ") + &window.start_modes(0.0).row(HudRow::Queue);
-    for words in [
-        "tree form grown",
-        "woods sizes",
-        "full first 2",
-        "no record hold seeded",
-    ] {
+    for words in ["tree form grown", "woods sizes", "full first 2"] {
         assert!(text.contains(words), "{words}: {banner}");
     }
 }

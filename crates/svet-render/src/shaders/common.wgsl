@@ -29,7 +29,9 @@
 //   3  storage  chunk_table    [wrapped chunk]u32 record index in bits 0..29, bit 29 set when
 //                              the record's brick bits are all clear, bit 30 set for a LOD
 //                              record (entries 0..64 mip level 1, 64..72 level 2, 72 level 3);
-//                              0xFFFFFFFF when absent
+//                              0xFFFFFFFF when absent; past the near window's entries the
+//                              clip levels' (far_field.wgsl), then a level tile's absent
+//                              mark per clip chunk column (key_horizon.wgsl)
 //   4  storage  materials      [id][4 x vec4]: albedo rgb + roughness, emission rgb + flag bits,
 //                              2 spare + opacity + 1 spare, 4 spare
 //   7  storage  brick_pool1    pool shard 1

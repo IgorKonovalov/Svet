@@ -71,9 +71,6 @@ pub struct OutdoorArgs {
     /// `--entity-sun-shadow off|hard`: an entity's key shadow on a world face
     /// (`Lighting::entity_sun_shadow`).
     pub(crate) entity_sun_shadow: svet_render::settings::EntitySunShadow,
-    /// `--no-record-hold held|seeded`: a no-record face's sky value held with no sky ray, or the ray seeded from it
-    /// (`Lighting::no_record_hold`).
-    pub(crate) no_record_hold: svet_render::settings::NoRecordHold,
 }
 
 impl OutdoorArgs {
@@ -218,6 +215,21 @@ impl super::Args {
             })
             .flatten();
         lake.map_or(crate::outdoor::BASE_Z, |l| l.level + 1) as f32
+    }
+
+    /// The scene's top span in voxels, the far fill's sweep toward the key light reaches by
+    /// it (ADR-0119; `svet_runtime::streaming::key_light_sweep`): the ruins canyon's raw
+    /// heights with its tallest structure, the outdoor hills' relief, and 0 (no sweep) for a
+    /// scene with no far field.
+    pub(crate) fn top_span(&self) -> f32 {
+        match self.mode {
+            RunMode::Ruins => {
+                let (lo, hi) = ruins::Canyon::new(self.seed).z_range();
+                (hi - lo + ruins::MAX_HEIGHT) as f32
+            }
+            m if m.is_outdoor() => crate::outdoor::TOP_SPAN as f32,
+            _ => 0.0,
+        }
     }
 }
 
@@ -564,20 +576,6 @@ fn key_face_flags() -> Vec<Flag<Parsing>> {
             |p: &mut Parsing, v| {
                 p.args.outdoor.key_cover =
                     v.named(svet_render::settings::KeyCover::from_name, "off or ray")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--no-record-hold"],
-            "held|seeded",
-            "the sky visibility a face whose chunk holds no record shows (ADR-0103: the \
-                 parents' records, then the graded column horizon), held with no sky ray \
-                 until the record lands, or the sky ray cast and seeded from it [held]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.no_record_hold = v.named(
-                    svet_render::settings::NoRecordHold::from_name,
-                    "held or seeded",
-                )?;
                 Ok(())
             },
         ),

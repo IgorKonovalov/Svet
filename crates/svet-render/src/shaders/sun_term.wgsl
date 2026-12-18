@@ -305,16 +305,22 @@ struct LitRead {
 };
 
 // One layer's bilinear read at a hit at `p` with face normal `nf` seen along `d`, the sun
-// toward `l`, a footprint `fp` voxels, the record's face `face` voxels on an edge. Per tap the
+// toward `l`, a footprint `fp` voxels, the record's face `face` voxels on an edge. The taps
+// sit half a cell of the layer back along `nf` from the hit, or at the hit with `at_hit` (a
+// stand-in record's read, `lit_read`). Per tap the
 // five classes' lit values and weights (area times the view's cosine) are summed, then one
 // divide; mixed toward the record's own face's class by `clamp(log2(face / fp), 0, 1)`. A tap
-// over no top or not computed weighs nothing; `found` false where none weighs.
-fn lit_layer(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, l: vec3<f32>, fp: f32, face: f32, layer: u32) -> LitRead {
+// over no top or not computed weighs nothing; where the tap holding the point itself is not
+// computed, the layer is not read (`found` false), so a cleared tile does not take a neighbour's
+// store across its edge.
+fn lit_layer(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, l: vec3<f32>, fp: f32, face: f32, layer: u32, at_hit: bool) -> LitRead {
     let e = f32(COLUMN_CELL << layer);
-    let x = (p - nf * (0.5 * f32(1u << min(layer, 3u)))).xy / e;
+    let back = select(0.5 * f32(1u << min(layer, 3u)), 0.0, at_hit);
+    let x = (p - nf * back).xy / e;
     let q = x - 0.5;
     let b = vec2<i32>(floor(q));
     let f = q - floor(q);
+    let own_o = select(vec2<i32>(0), vec2<i32>(1), f >= vec2<f32>(0.5));
     let v = -d;
     let own = store_class(nf);
     var sg = 0.0;
@@ -327,7 +333,13 @@ fn lit_layer(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, l: vec3<f32>, fp: f32, f
     for (var i = 0; i < 4; i++) {
         let o = vec2<i32>(i & 1, i >> 1);
         let t = sun_tap((b + o) * i32(e), layer);
-        if (!t.s.found || t.top < -1.0e8) {
+        if (!t.s.found) {
+            if (all(o == own_o)) {
+                return LitRead(max(dot(nf, l), 0.0), nf, false);
+            }
+            continue;
+        }
+        if (t.top < -1.0e8) {
             continue;
         }
         found = true;
@@ -388,24 +400,30 @@ fn lit_layer(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, l: vec3<f32>, fp: f32, f
 // bilinear (`lit_layer`) in the finest layer whose map cell spans a lighting pixel at the hit
 // (`light_px_voxels`, no upscaler's mip bias), mixed toward the next coarser over the octave,
 // through level 3 and its two mips; a layer where no tap weighs reads the next coarser. The
-// record's face is a cell of layer `first` (a voxel near). The cosine is on `lsun`, the live
-// sun's direction (the shading normal does not depend on it). Where no layer weighs, `found`
-// is false and `lit` the cosine alone: a reader of `lit` multiplies it by the horizon walk at
-// the hit (`key_walk_visibility`, key_horizon.wgsl).
-fn lit_read(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, first: u32, dist: f32, lsun: vec3<f32>) -> LitRead {
-    let fp = light_px_voxels(dist);
+// record's face is a cell of layer `first` (a voxel near). The footprint is at least `least`
+// voxels: a record's own cell where its level stands in for a finer one that has not arrived
+// (far_field.wgsl), so the read weighs no own class and no line finer than the cell, and its
+// taps sit at the hit, not back along the face normal (the only term of such a read that
+// follows the face normal, which jumps where neighbour pixels hit a stepped face's sides); 0
+// elsewhere. The cosine is on `lsun`, the live sun's direction (the shading normal does not
+// depend on it). Where no layer weighs, `found` is false and `lit` the cosine alone: a reader
+// of `lit` multiplies it by the horizon walk at the hit (`key_walk_visibility`,
+// key_horizon.wgsl).
+fn lit_read(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, first: u32, dist: f32, lsun: vec3<f32>, least: f32) -> LitRead {
+    let fp = max(light_px_voxels(dist), least);
     let face = f32(1u << first);
     let u = log2(fp / f32(COLUMN_CELL));
     let top = select(first, 5u, far.levels >= 3u);
     var l = min(u32(max(ceil(u), f32(first))), top);
     let w = select(clamp(u - f32(l) + 1.0, 0.0, 1.0), 0.0, l >= top);
-    var r = lit_layer(p, nf, d, lsun, fp, face, l);
+    let at_hit = least > 0.0;
+    var r = lit_layer(p, nf, d, lsun, fp, face, l, at_hit);
     while (!r.found && l < top) {
         l += 1u;
-        r = lit_layer(p, nf, d, lsun, fp, face, l);
+        r = lit_layer(p, nf, d, lsun, fp, face, l, at_hit);
     }
     if (w > 0.0 && l < top) {
-        let c = lit_layer(p, nf, d, lsun, fp, face, l + 1u);
+        let c = lit_layer(p, nf, d, lsun, fp, face, l + 1u, at_hit);
         if (c.found) {
             r.lit = mix(r.lit, c.lit, w);
             r.n = normalize(mix(r.n, c.n, w) + vec3<f32>(0.0, 0.0, 1.0e-6));
@@ -419,12 +437,18 @@ fn lit_read(p: vec3<f32>, nf: vec3<f32>, d: vec3<f32>, first: u32, dist: f32, ls
 // at the point by the shadow line (`store_line_frac`); an up face whose point lies over a map cell
 // under its column's top is inside the heightfield (an overhang's floor), 0; where no layer
 // holds a computed cell, the horizon walk at the hit (`key_walk_visibility`, key_horizon.wgsl).
+// A near hit (`first` 0) over a near cell not computed walks at once: its tile's tops were
+// written since its walk (`SunTerms::written`), and a coarser layer's up-face test reads a
+// level cell's top beside a step as an overhang.
 fn store_own_visibility(p: vec3<f32>, nf: vec3<f32>, first: u32) -> f32 {
     let x = vec2<i32>(floor((p - nf * (0.5 * f32(1u << first))).xy));
     let k = store_class(nf);
     for (var layer = first; layer <= max(far.levels, first); layer++) {
         let t = sun_tap(x, layer);
         if (!t.s.found) {
+            if (layer == 0u) {
+                return key_walk_visibility(p, nf, first);
+            }
             continue;
         }
         if (k == 0u && t.top > p.z + f32(COLUMN_CELL) * t.cell + 0.5) {

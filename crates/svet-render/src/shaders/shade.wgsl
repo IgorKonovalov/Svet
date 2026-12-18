@@ -25,10 +25,12 @@
 //                                        read for `sky_baked`
 //   5  storage texture   vis_out         rgba8unorm: the sky rays' visibility sample (ADR-0070,
 //                                        `sky_visibility_sample`) in r where the temporal
-//                                        pass reads it (`sky_sample_read`, else 0), and 1 in a
-//                                        where the sky rays stand; 0 where none do (no sky,
-//                                        `sky_rays` 0, a miss, the cutaway, the steps view, or a
-//                                        face with a fresh baked visibility, `sky_baked`). The
+//                                        pass reads it (`sky_sample_read`, or a close unbaked
+//                                        store face under `Params::history` bit 0, else 0), and
+//                                        1 in a where the sky rays stand; 0 where none do (no
+//                                        sky, `sky_rays` 0, a miss, the cutaway, the steps
+//                                        view, or a face with a fresh baked visibility,
+//                                        `sky_baked`). The
 //                                        key light's visibility sample (`key_visibility`) in g
 //                                        and 1 in b where the key light falls on the face, else
 //                                        0 in both; KEY_FROM_STORE in b and 0 in g where it
@@ -135,11 +137,14 @@ fn key_from_store(rec: HitRecord, view: View) -> bool {
 // no-record prior's sky visibility instead of the sky rays: its cell holds no record of the
 // direction baked under a sky and is not stale, under the `neighbor` or `chain` mode, and its
 // chunk's own summary holds the direction baked under a sky and not SKY_STALE (no dig job is
-// queued for the chunk), or LIGHTING_HOOK_COLUMN_PRIOR holds the column's answer, or a held
-// no-record arm (`NoRecordHold::Held`) holds its value where the summary is not SKY_STALE. A
-// face neighbour's summary does not answer the sky for the default arm. temporal.wgsl's
-// `store_sky_fallback` reads the value by the same test.
-fn sky_chained(v: vec3<i32>, face: u32) -> bool {
+// queued for the chunk), or LIGHTING_HOOK_COLUMN_PRIOR holds the column's answer, or the
+// no-record prior holds its value where the summary is not SKY_STALE and
+// the hit `p` lifted SEED_LIFT along the face normal `nf` is not under its own column's top
+// (ADR-0118; a covered face takes the sky rays) or the pass draws no sky ray at the face
+// (`drawn` false, walk.wgsl's `sky_ray_drawn`).
+// A face neighbour's summary does not answer the sky for the default arm. store_read.wgsl's
+// `store_sky_fallback` reads the value by the same test (`no_record_holds`).
+fn sky_chained(v: vec3<i32>, face: u32, p: vec3<f32>, nf: vec3<f32>, drawn: bool) -> bool {
     let mode = (light_store[STORE_FLAGS] >> 2u) & 3u;
     if (mode == 0u || mode == 2u || sky_stale(v)) {
         return false;
@@ -147,17 +152,18 @@ fn sky_chained(v: vec3<i32>, face: u32) -> bool {
     if ((params.lighting & LIGHTING_HOOK_COLUMN_PRIOR) != 0u) {
         return true;
     }
-    let held = (params.lighting2 & LIGHTING2_NO_RECORD_HELD) != 0u;
     let block = light_block(v >> vec3<u32>(6u));
-    if (block == 0u) {
-        return held;
+    if (block != 0u) {
+        let rec = block + STORE_SUMMARY_AT;
+        let vis = light_store[rec + VIS_WORD + 1u];
+        if ((vis & SKY_STALE) != 0u) {
+            return false;
+        }
+        if (((light_store[rec + 6u] >> (16u + face)) & 1u) != 0u && (vis & VIS_BAKED) != 0u) {
+            return true;
+        }
     }
-    let rec = block + STORE_SUMMARY_AT;
-    let vis = light_store[rec + VIS_WORD + 1u];
-    if ((vis & SKY_STALE) != 0u) {
-        return false;
-    }
-    return held || (((light_store[rec + 6u] >> (16u + face)) & 1u) != 0u && (vis & VIS_BAKED) != 0u);
+    return !drawn || !under_own_column(p + nf * SEED_LIFT);
 }
 
 // Chunk `c`'s block in the light pass's store binding; 0 for none or outside the table.
@@ -325,11 +331,15 @@ fn shade_px(gid: vec3<u32>) {
                     vis = vec4<f32>(0.0, kv * key_levels_visibility(rec.p, ns), 1.0, 0.0);
                 }
             }
-            let baked = reads_store(rec) && (sky_baked(sv, sf) || sky_chained(sv, sf))
+            let drawn = sky_ray_drawn();
+            let face_baked = reads_store(rec) && sky_baked(sv, sf);
+            let baked = reads_store(rec)
+                && (face_baked || sky_chained(sv, sf, rec.p, ns, drawn))
                 && (params.lighting & LIGHTING_HOOK_SKY_RAY_ALWAYS) == 0u;
             if (!baked && sky_on() && sky.sky_rays > 0u) {
                 var open = 0.0;
-                if (sky_sample_read(rec, view_here)) {
+                if (sky_sample_read(rec, view_here)
+                    || (reads_store(rec) && !face_baked && !sky_stale(sv) && (params.history & 1u) != 0u)) {
                     open = sky_visibility_sample(rec, ns, gid.xy);
                 }
                 vis = vec4<f32>(open, vis.y, vis.z, 1.0);

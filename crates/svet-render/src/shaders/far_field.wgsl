@@ -29,6 +29,12 @@ const CLIP_UNIFORM_BIT: u32 = 0x80000000u;
 override FAR_WALK: bool = true;
 const FAR_FOUND_BIT: u32 = 0x80000000u;
 
+// A level's raster starts this many of its cells in front of its start along a ray
+// (`frame/far_field.rs`'s OVERLAP: 16 voxels times level 1's cell, 8 cells at any level):
+// nearer than that a level's record shows only where the finer level's clip chunk is not
+// mirrored.
+const FAR_LEAD_CELLS: f32 = 8.0;
+
 // The hit flags' level bits (hitrec.wgsl's HIT_LEVEL_SHIFT reads them).
 const FAR_LEVEL_SHIFT: u32 = 7u;
 
@@ -96,7 +102,11 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     let key = select(vec3<f32>(0.0, 0.0, 1.0), params.far_key.xyz, params.far_key.w > 0.0);
     let p = o + d * h.t;
     let nf = face_normal(d, h);
-    let lr = lit_read(p, nf, d, f.level, h.t, key);
+    // A record of level 2 or 3 nearer than its level's raster start stands in for a finer
+    // level that has not arrived: its read's footprint is its own cell at least.
+    let cell = f32(1u << f.level);
+    let stand_in = f.level >= 2u && h.t < far.switch_t[f.level - 1u] - FAR_LEAD_CELLS * cell;
+    let lr = lit_read(p, nf, d, f.level, h.t, key, select(0.0, cell, stand_in));
     var n = lr.n;
     // No computed sun cell under the hit: the horizon walk its cell's pass would take, the
     // levels part alone (a far hit's level is 1 to 3).
