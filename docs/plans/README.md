@@ -26,7 +26,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | Amendment owed: cut at its spike, arm A before arm B. |
 | [0146](0146-a-video-showcase-offline-path-takes.md) | A video showcase: offline path takes | approved 12-16 | M7, ADR-0120. Starts after 0145 and the 12-17 audit units land; script `docs/showcase-script.md`. Knob: +1 flag. |
 | [0151](0151-mirror-sync-light-ranges-and-frame-cpu.md) | Mirror sync, light ranges and frame CPU | approved 12-18 | Audit Unit E: Residency CoW off write_lock, PoolAlloc bitsets, 1-unit clip masks, 1D light eviction, single ComputePass/poll. Wave 2 after 0149. No knob. |
-| [0152](0152-runtime-boundary-editor-decoupling-and-shader-overrides.md) | Runtime boundary, editor decoupling and shader overrides | draft 12-18 | Audit Unit G: edit/stream/far/settle + inspect/profiler in svet-runtime, svet-editor decoupled from flythrough, WGSL overrides, far.rs split. Wave 3 after 0151. No knob. |
+| [0152](0152-runtime-boundary-editor-decoupling-and-shader-overrides.md) | Runtime boundary, editor decoupling and shader overrides | approved 12-18 | Audit Unit G: runtime edit/far/settle + inspect/profiler, editor decoupled, WGSL overrides, far.rs split. Wave 3 after 0151. No knob. |
 <!-- roster:end -->
 
 ## Sequence
