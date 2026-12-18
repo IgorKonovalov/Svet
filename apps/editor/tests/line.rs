@@ -69,3 +69,48 @@ fn the_lines_parse_into_the_tree_and_a_glance() {
     tree.take(&parse("ok\ta\ta off"));
     assert_eq!(tree.entries[0].words, "a off");
 }
+
+/// An empty `files` response (`end` with zero `Line::File` rows) clears stale `tree.files`,
+/// while unrelated `tree`, `scene` and `rows` ends leave `tree.files` intact.
+#[test]
+fn an_empty_files_response_clears_stale_files() {
+    let mut tree = Tree::default();
+    tree.begin("files");
+    tree.take(&parse("file\tmodel\ta.rig"));
+    tree.take(&parse("file\tstructure\tb.vox"));
+    tree.take(&parse("end"));
+    assert_eq!(
+        tree.files,
+        [
+            ("model".into(), "a.rig".into()),
+            ("structure".into(), "b.vox".into()),
+        ]
+    );
+
+    // Non-files responses ending in `end` keep `tree.files`.
+    tree.begin("rows\tstats");
+    tree.take(&parse("end"));
+    assert_eq!(tree.files.len(), 2);
+
+    // An empty `files` response clears `tree.files`.
+    tree.begin("files");
+    tree.take(&parse("end"));
+    assert!(tree.files.is_empty(), "{:?}", tree.files);
+
+    // Through Model::ask as well.
+    struct EmptyFiles;
+    impl svet_editor::link::Link for EmptyFiles {
+        fn send(&mut self, line: &str) -> Vec<String> {
+            if line == "files" {
+                vec!["end".into()]
+            } else {
+                vec!["file\tmodel\tc.rig".into(), "end".into()]
+            }
+        }
+    }
+    let mut model = svet_editor::ui::Model::default();
+    model.ask("files\tall", &mut EmptyFiles);
+    assert_eq!(model.tree.files, [("model".into(), "c.rig".into())]);
+    model.ask("files", &mut EmptyFiles);
+    assert!(model.tree.files.is_empty(), "{:?}", model.tree.files);
+}

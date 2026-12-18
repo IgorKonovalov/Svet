@@ -334,7 +334,7 @@ fn castle_refuses_the_level_the_vault_and_the_room() {
     let chapel = format!("{}/chapel/chapel.vox", crate::structures::LIBRARY);
     let a = parse_args_from(argv(&["--vox", &chapel, "--source", "outdoor"])).unwrap();
     assert!(a.mode.is_outdoor() && a.vox.is_some());
-    let table = crate::setup::base_table(&a, &crate::setup::materials(&a));
+    let table = crate::setup::base_table(&a, &crate::setup::materials(&a).expect("materials"));
     let spawn = crate::setup::vox_anchor(&a);
     let hills = crate::outdoor::OutdoorSource::new(1);
     assert_eq!(spawn, hills.spawn(Default::default()).0);

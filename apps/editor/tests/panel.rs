@@ -424,3 +424,18 @@ fn a_full_inspector_keeps_its_width() {
         "searching"
     );
 }
+
+/// `first_number` and `range_of` parse scientific notation without splitting exponents or
+/// consuming non-exponent letters and `..` range separators.
+#[test]
+fn first_number_parses_scientific_notation() {
+    use svet_editor::ui::settings::{first_number, range_of};
+    assert_eq!(first_number("bias 1e-3"), Some(1e-3));
+    assert_eq!(first_number("-2.5E+4"), Some(-2.5e4));
+    assert_eq!(first_number("exposure +0.58 EV"), Some(0.58));
+    assert_eq!(first_number("scale 10em"), Some(10.0));
+    assert_eq!(first_number("no audio"), None);
+    assert_eq!(first_number("nan inf -inf"), None);
+    assert_eq!(range_of("1e-3 m..2.5E+4 m"), Some((1e-3, 2.5e4)));
+    assert_eq!(range_of("0.1..4"), Some((0.1, 4.0)));
+}

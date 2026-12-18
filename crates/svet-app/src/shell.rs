@@ -2,7 +2,7 @@
 //! creates the `wgpu` device and surface on first resume, and hands each frame to an [`App`].
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
@@ -11,6 +11,7 @@ use winit::keyboard::PhysicalKey;
 use winit::window::{CursorGrabMode, Window, WindowId};
 
 use crate::input::Input;
+pub use crate::pacing::Pacing;
 
 /// What the shell created for the app: the device, its queue and the surface's state.
 pub struct Gpu {
@@ -174,65 +175,6 @@ impl Default for ShellConfig {
     }
 }
 
-/// When the shell starts the next frame.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Pacing {
-    /// Request the next frame as soon as the event loop is idle (`ControlFlow::Poll`), with
-    /// no frame callback: the next frame does not wait for the compositor to show this one.
-    #[default]
-    Unthrottled,
-    /// Request the next frame as soon as the event loop is idle, but ask the compositor for a
-    /// frame callback before each present (`Window::pre_present_notify`). On Wayland winit
-    /// delivers no redraw while that callback is outstanding, so the next frame starts only
-    /// after the compositor showed this one.
-    Compositor,
-    /// Start a frame at most `hz` times a second: the loop sleeps
-    /// (`ControlFlow::WaitUntil`) until `1 / hz` after the last frame started. `hz` 0 is
-    /// treated as 1. Each present also asks for a frame callback, as [`Pacing::Compositor`].
-    Cap {
-        /// Frames a second at most; 0 reads as 1.
-        hz: u32,
-    },
-}
-
-impl Pacing {
-    /// When the frame after one started at `last_start` may start; `None` for at once.
-    pub fn next_deadline(self, last_start: Instant) -> Option<Instant> {
-        match self {
-            Pacing::Unthrottled | Pacing::Compositor => None,
-            Pacing::Cap { hz } => {
-                Some(last_start + Duration::from_micros(1_000_000 / u64::from(hz.max(1))))
-            }
-        }
-    }
-
-    /// Whether the shell asks the compositor for a frame callback before each present.
-    pub fn frame_callback(self) -> bool {
-        match self {
-            Pacing::Unthrottled => false,
-            Pacing::Compositor | Pacing::Cap { .. } => true,
-        }
-    }
-
-    /// The mode's word: `free`, `compositor` or `cap` (without its rate).
-    pub fn word(self) -> &'static str {
-        match self {
-            Pacing::Unthrottled => "free",
-            Pacing::Compositor => "compositor",
-            Pacing::Cap { .. } => "cap",
-        }
-    }
-
-    /// The mode a word names: `free` ([`Pacing::Unthrottled`]) or `compositor`.
-    pub fn from_word(word: &str) -> Option<Self> {
-        match word {
-            "free" => Some(Pacing::Unthrottled),
-            "compositor" => Some(Pacing::Compositor),
-            _ => None,
-        }
-    }
-}
-
 /// The present mode `wgpu` configures for a `requested` one among the surface's `offered`
 /// modes: the requested mode when offered, else for `AutoVsync` the first offered of
 /// `FifoRelaxed` and `Fifo`, for `AutoNoVsync` of `Immediate`, `Mailbox` and `Fifo`
@@ -293,11 +235,7 @@ pub fn run<A: App>(config: ShellConfig, app: A) -> Result<(), ShellError> {
             "no frame callback"
         }
     );
-    event_loop.set_control_flow(match config.pacing {
-        Pacing::Unthrottled | Pacing::Compositor => ControlFlow::Poll,
-        // `about_to_wait` sets the deadline once a frame has started.
-        Pacing::Cap { .. } => ControlFlow::Wait,
-    });
+    event_loop.set_control_flow(config.pacing.control_flow());
     let started = config.start.unwrap_or_else(now);
     let mut shell = Shell {
         started,
@@ -307,8 +245,10 @@ pub fn run<A: App>(config: ShellConfig, app: A) -> Result<(), ShellError> {
         state: None,
         input: Input::default(),
         last_frame: None,
+        next_deadline: None,
         times: ShellTimes::default(),
         cursor: Cursor::Grabbed,
+        gate: WindowGate::new([1, 1]),
         error: None,
     };
     let ran = event_loop.run_app(&mut shell);
@@ -589,6 +529,65 @@ struct State {
     gpu: Gpu,
 }
 
+/// Focus and surface-size gate for window events, cursor re-grab and minimized-window skips.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct WindowGate {
+    focused: bool,
+    size: [u32; 2],
+}
+
+impl WindowGate {
+    pub(crate) fn new(size: [u32; 2]) -> Self {
+        Self {
+            focused: true,
+            size,
+        }
+    }
+
+    /// Whether either physical surface dimension is zero (minimized / iconified).
+    pub(crate) fn is_minimized(&self) -> bool {
+        self.size[0] == 0 || self.size[1] == 0
+    }
+
+    /// Updates focus state: losing focus releases held inputs; regaining focus requests a
+    /// cursor re-grab when `lock_cursor` is enabled and the app wants [`Cursor::Grabbed`].
+    pub(crate) fn on_focus(
+        &mut self,
+        focused: bool,
+        input: &mut Input,
+        lock_cursor: bool,
+        cursor: Cursor,
+    ) -> Option<Cursor> {
+        self.focused = focused;
+        if !focused {
+            input.release_all();
+            return None;
+        }
+        (lock_cursor && cursor == Cursor::Grabbed).then_some(Cursor::Grabbed)
+    }
+
+    /// Whether raw `DeviceEvent::MouseMotion` should reach [`Input`].
+    pub(crate) fn accept_mouse_motion(&self, cursor: Cursor) -> bool {
+        self.focused && cursor == Cursor::Grabbed
+    }
+
+    /// Records a resize event; returns `true` when the new size is non-zero and configurable.
+    pub(crate) fn on_resize(&mut self, size: [u32; 2]) -> bool {
+        self.size = size;
+        !self.is_minimized()
+    }
+
+    /// Whether a surface `Outdated`/`Lost` error should reconfigure the swapchain given the
+    /// window's current physical `live_size`. Zero-sized / minimized windows skip reconfigure.
+    pub(crate) fn should_reconfigure(&mut self, live_size: [u32; 2]) -> bool {
+        if live_size[0] == 0 || live_size[1] == 0 {
+            self.size = live_size;
+            return false;
+        }
+        !self.is_minimized()
+    }
+}
+
 struct Shell<A> {
     /// What the `start-up:` lines are timed from ([`ShellConfig::start`]).
     started: Instant,
@@ -599,11 +598,15 @@ struct Shell<A> {
     state: Option<State>,
     input: Input,
     last_frame: Option<Instant>,
+    /// Next frame start deadline for [`Pacing::Cap`], advanced in phase without wake-up drift.
+    next_deadline: Option<Instant>,
     /// The spans the next [`App::shell_times`] hands over: the acquires since the last frame
     /// and the last present.
     times: ShellTimes,
     /// The pointer's hold the shell last applied ([`App::cursor`]).
     cursor: Cursor,
+    /// Window focus and minimized/size gate.
+    gate: WindowGate,
     error: Option<ShellError>,
 }
 
@@ -611,7 +614,7 @@ struct Shell<A> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Raw {
     Key(crate::KeyCode, ElementState),
-    Button(crate::MouseButton),
+    Button(crate::MouseButton, ElementState),
     Scroll(f32),
 }
 
@@ -623,11 +626,7 @@ impl Raw {
                 PhysicalKey::Code(code) => Some(Self::Key(code, event.state)),
                 PhysicalKey::Unidentified(_) => None,
             },
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button,
-                ..
-            } => Some(Self::Button(*button)),
+            WindowEvent::MouseInput { state, button, .. } => Some(Self::Button(*button, *state)),
             WindowEvent::MouseWheel { delta, .. } => Some(Self::Scroll(match delta {
                 MouseScrollDelta::LineDelta(_, y) => *y,
                 MouseScrollDelta::PixelDelta(p) => p.y as f32 / 40.0,
@@ -637,15 +636,16 @@ impl Raw {
     }
 }
 
-/// Feeds `raw` into `input` unless the app's [`App::window_event`] `consumed` it.
+/// Feeds `raw` into `input` unless the app's [`App::window_event`] `consumed` it. Key and
+/// mouse-button releases always reach `input` even when `consumed` is `true`, so a held key or
+/// button never sticks if an overlay captures focus before release.
 pub(crate) fn deliver(input: &mut Input, raw: Raw, consumed: bool) {
-    if consumed {
-        return;
-    }
     match raw {
-        Raw::Key(code, ElementState::Pressed) => input.key_down(code),
         Raw::Key(code, ElementState::Released) => input.key_up(code),
-        Raw::Button(button) => input.button_down(button),
+        Raw::Button(button, ElementState::Released) => input.button_up(button),
+        _ if consumed => {}
+        Raw::Key(code, ElementState::Pressed) => input.key_down(code),
+        Raw::Button(button, ElementState::Pressed) => input.button_down(button),
         Raw::Scroll(lines) => input.add_scroll(lines),
     }
 }
@@ -848,21 +848,31 @@ impl<A: App> Shell<A> {
         let Some(state) = self.state.as_mut() else {
             return;
         };
+        let live = state.window.inner_size();
+        if !self.gate.should_reconfigure([live.width, live.height]) {
+            return;
+        }
         let ta = now();
         let acquired = state.surface.get_current_texture();
         self.times.acquire_ms += ms_since(ta);
         let texture = match acquired {
             wgpu::CurrentSurfaceTexture::Success(t)
             | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-            wgpu::CurrentSurfaceTexture::Timeout | wgpu::CurrentSurfaceTexture::Occluded => return,
-            _ => {
-                state.surface.configure(&state.gpu.device, &state.config);
+            wgpu::CurrentSurfaceTexture::Timeout
+            | wgpu::CurrentSurfaceTexture::Occluded
+            | wgpu::CurrentSurfaceTexture::Validation => return,
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                let live = state.window.inner_size();
+                if self.gate.should_reconfigure([live.width, live.height]) {
+                    state.surface.configure(&state.gpu.device, &state.config);
+                }
                 return;
             }
         };
         let t = now();
         let dt = self.last_frame.map_or(0.0, |last| (t - last).as_secs_f32());
         self.last_frame = Some(t);
+        self.next_deadline = self.config.pacing.advance_deadline(self.next_deadline, t);
         let view = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
@@ -901,6 +911,7 @@ impl<A: App> ApplicationHandler for Shell<A> {
         }
         match self.create(event_loop) {
             Ok(state) => {
+                self.gate = WindowGate::new(state.gpu.size);
                 self.splash(&state);
                 self.app.init(&state.gpu);
                 self.mark("app initialised");
@@ -929,18 +940,35 @@ impl<A: App> ApplicationHandler for Shell<A> {
                 event_loop.exit();
             }
             WindowEvent::Resized(size) => {
-                if let Some(state) = self.state.as_mut()
-                    && size.width > 0
-                    && size.height > 0
-                {
-                    state.config.width = size.width;
-                    state.config.height = size.height;
-                    state.surface.configure(&state.gpu.device, &state.config);
-                    state.gpu.size = [size.width, size.height];
-                    self.app.resized(&state.gpu);
+                let was_minimized = self.gate.is_minimized();
+                if self.gate.on_resize([size.width, size.height]) {
+                    if let Some(state) = self.state.as_mut() {
+                        state.config.width = size.width;
+                        state.config.height = size.height;
+                        state.surface.configure(&state.gpu.device, &state.config);
+                        state.gpu.size = [size.width, size.height];
+                        self.app.resized(&state.gpu);
+                        if was_minimized {
+                            self.next_deadline = None;
+                            event_loop.set_control_flow(self.config.pacing.control_flow());
+                            state.window.request_redraw();
+                        }
+                    }
+                } else {
+                    event_loop.set_control_flow(ControlFlow::Wait);
                 }
             }
-            WindowEvent::Focused(false) => self.input.release_all(),
+            WindowEvent::Focused(focused) => {
+                if let Some(cursor) = self.gate.on_focus(
+                    focused,
+                    &mut self.input,
+                    self.config.lock_cursor,
+                    self.cursor,
+                ) && let Some(state) = self.state.as_ref()
+                {
+                    grab(&state.window, cursor);
+                }
+            }
             WindowEvent::RedrawRequested => self.redraw(event_loop),
             _ => {}
         }
@@ -948,7 +976,7 @@ impl<A: App> ApplicationHandler for Shell<A> {
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
         if let DeviceEvent::MouseMotion { delta } = event
-            && self.cursor == Cursor::Grabbed
+            && self.gate.accept_mouse_motion(self.cursor)
         {
             self.input.add_mouse_delta(delta.0, delta.1);
         }
@@ -962,10 +990,11 @@ impl<A: App> ApplicationHandler for Shell<A> {
         let Some(state) = &self.state else {
             return;
         };
-        let deadline = self
-            .last_frame
-            .and_then(|last| self.config.pacing.next_deadline(last));
-        match deadline {
+        if self.gate.is_minimized() {
+            event_loop.set_control_flow(ControlFlow::Wait);
+            return;
+        }
+        match self.next_deadline {
             Some(at) if now() < at => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
             _ => state.window.request_redraw(),
         }
@@ -973,195 +1002,5 @@ impl<A: App> ApplicationHandler for Shell<A> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Plan 0138 Phase 1: a key press the app's hook answers "consumed" leaves `Input` with
-    /// no key down; the same press not consumed sets it. A consumed release leaves a held key
-    /// held, which is why an app that takes the keys releases them itself.
-    #[test]
-    fn a_consumed_event_never_reaches_the_input() {
-        let press = Raw::Key(crate::KeyCode::KeyW, ElementState::Pressed);
-        let mut input = Input::default();
-        deliver(&mut input, press, true);
-        assert!(!input.held(crate::KeyCode::KeyW));
-        assert!(!input.pressed(crate::KeyCode::KeyW));
-        deliver(&mut input, press, false);
-        assert!(input.held(crate::KeyCode::KeyW));
-        assert!(input.pressed(crate::KeyCode::KeyW));
-        let release = Raw::Key(crate::KeyCode::KeyW, ElementState::Released);
-        deliver(&mut input, release, true);
-        assert!(input.held(crate::KeyCode::KeyW));
-        deliver(&mut input, release, false);
-        assert!(!input.held(crate::KeyCode::KeyW));
-        let mut input = Input::default();
-        deliver(&mut input, Raw::Button(crate::MouseButton::Left), true);
-        deliver(&mut input, Raw::Scroll(2.0), true);
-        assert!(!input.clicked(crate::MouseButton::Left));
-        assert_eq!(input.scroll(), 0.0);
-        deliver(&mut input, Raw::Button(crate::MouseButton::Left), false);
-        deliver(&mut input, Raw::Scroll(2.0), false);
-        assert!(input.clicked(crate::MouseButton::Left));
-        assert_eq!(input.scroll(), 2.0);
-    }
-
-    #[test]
-    fn the_default_config_presents_unthrottled_without_vsync() {
-        let c = ShellConfig::default();
-        assert_eq!(c.present_mode, wgpu::PresentMode::AutoNoVsync);
-        assert_eq!(c.power_preference, wgpu::PowerPreference::HighPerformance);
-        assert!(!c.prefer_srgb);
-        assert_eq!(c.pacing, Pacing::Unthrottled);
-    }
-
-    /// `--adapter`'s pick on a fixture list: a substring in any case, the short names
-    /// `SVET_TEST_ADAPTER` takes (`rtx`, `radeon`, `fallback`, `lavapipe`), the first match
-    /// winning; a name nothing matches is refused with words naming it and every adapter.
-    #[test]
-    fn an_adapter_that_matches_nothing_is_refused() {
-        let names = [
-            "NVIDIA GeForce RTX 3080 Laptop GPU",
-            "AMD Radeon Graphics (RADV RENOIR)",
-            "llvmpipe (LLVM 19.1.7, 256 bits)",
-            "AMD Radeon Graphics (RADV RENOIR) copy",
-        ]
-        .map(str::to_owned);
-        assert_eq!(pick_adapter(&names, "Radeon"), Ok(1));
-        assert_eq!(pick_adapter(&names, "radeon"), Ok(1));
-        assert_eq!(pick_adapter(&names, "RADV"), Ok(1));
-        assert_eq!(pick_adapter(&names, "rtx"), Ok(0));
-        assert_eq!(pick_adapter(&names, "NVIDIA"), Ok(0));
-        assert_eq!(pick_adapter(&names, "llvmpipe"), Ok(2));
-        assert_eq!(pick_adapter(&names, "lavapipe"), Ok(2));
-        assert_eq!(pick_adapter(&names, "Fallback"), Ok(2));
-        let warp = ["Microsoft Basic Render Driver".to_owned()];
-        assert_eq!(pick_adapter(&warp, "fallback"), Ok(0));
-        assert!(pick_adapter(&warp, "lavapipe").is_err());
-        let refused = pick_adapter(&names, "Intel").unwrap_err();
-        assert!(refused.contains("\"Intel\""), "{refused}");
-        for n in &names {
-            assert!(refused.contains(n.as_str()), "{refused}");
-        }
-        assert!(pick_adapter(&[], "rtx").is_err());
-    }
-
-    #[test]
-    fn a_60_hz_cap_waits_16_666_us_after_the_last_frame_start() {
-        let start = now();
-        let next = Pacing::Cap { hz: 60 }.next_deadline(start);
-        assert_eq!(next, Some(start + Duration::from_micros(16_666)));
-        assert_eq!(Pacing::Unthrottled.next_deadline(start), None);
-        assert_eq!(Pacing::Compositor.next_deadline(start), None);
-    }
-
-    /// `free` requests no frame callback; `compositor`, the shell's earlier behaviour, does,
-    /// and so does a cap. The words round-trip; anything else is refused.
-    #[test]
-    fn free_pacing_requests_no_frame_callback() {
-        assert!(!Pacing::Unthrottled.frame_callback());
-        assert!(Pacing::Compositor.frame_callback());
-        assert!(Pacing::Cap { hz: 60 }.frame_callback());
-        assert_eq!(Pacing::from_word("free"), Some(Pacing::Unthrottled));
-        assert_eq!(Pacing::from_word("compositor"), Some(Pacing::Compositor));
-        assert_eq!(Pacing::from_word("vsync"), None);
-        assert_eq!(Pacing::from_word("Free"), None);
-        for p in [Pacing::Unthrottled, Pacing::Compositor] {
-            assert_eq!(Pacing::from_word(p.word()), Some(p));
-        }
-        assert_eq!(Pacing::Cap { hz: 60 }.word(), "cap");
-    }
-
-    /// The granted mode follows wgpu-core's fallback: no vsync prefers `Immediate`, then
-    /// `Mailbox`, then `Fifo`; vsync prefers `FifoRelaxed`, then `Fifo`; a concrete mode is
-    /// granted only when offered.
-    #[test]
-    fn the_granted_present_mode_follows_wgpu_s_fallback() {
-        use wgpu::PresentMode as P;
-        let all = [P::Fifo, P::FifoRelaxed, P::Immediate, P::Mailbox];
-        assert_eq!(
-            granted_present_mode(P::AutoNoVsync, &all),
-            Some(P::Immediate)
-        );
-        assert_eq!(
-            granted_present_mode(P::AutoNoVsync, &[P::Fifo, P::Mailbox]),
-            Some(P::Mailbox)
-        );
-        assert_eq!(
-            granted_present_mode(P::AutoNoVsync, &[P::Fifo]),
-            Some(P::Fifo)
-        );
-        assert_eq!(
-            granted_present_mode(P::AutoVsync, &all),
-            Some(P::FifoRelaxed)
-        );
-        assert_eq!(
-            granted_present_mode(P::AutoVsync, &[P::Fifo]),
-            Some(P::Fifo)
-        );
-        assert_eq!(granted_present_mode(P::Mailbox, &[P::Fifo]), None);
-        assert_eq!(granted_present_mode(P::Fifo, &[P::Fifo]), Some(P::Fifo));
-    }
-
-    /// An 8-bit UNORM format of the preferred encoding wins wherever it is offered, ahead of
-    /// a 10-bit or a half-float format listed first; without one, the other encoding's 8-bit
-    /// pair, then a fixed-point format, and a float format only when nothing else is offered.
-    #[test]
-    fn the_surface_format_prefers_8_bit_unorm_of_the_preferred_encoding() {
-        use wgpu::TextureFormat as F;
-        let windows_like = [
-            F::Rgba16Float,
-            F::Rgb10a2Unorm,
-            F::Bgra8UnormSrgb,
-            F::Bgra8Unorm,
-        ];
-        assert_eq!(
-            pick_surface_format(&windows_like, false),
-            Some(F::Bgra8Unorm)
-        );
-        assert_eq!(
-            pick_surface_format(&windows_like, true),
-            Some(F::Bgra8UnormSrgb)
-        );
-        let linux_like = [F::Bgra8UnormSrgb, F::Bgra8Unorm, F::Rgba8Unorm];
-        assert_eq!(pick_surface_format(&linux_like, false), Some(F::Bgra8Unorm));
-        assert_eq!(
-            pick_surface_format(&[F::Rgba8Unorm], false),
-            Some(F::Rgba8Unorm)
-        );
-        assert_eq!(
-            pick_surface_format(&[F::Rgba16Float, F::Rgba8UnormSrgb], false),
-            Some(F::Rgba8UnormSrgb)
-        );
-        assert_eq!(
-            pick_surface_format(&[F::Rgba16Float, F::Rgb10a2Unorm], false),
-            Some(F::Rgb10a2Unorm)
-        );
-        assert_eq!(
-            pick_surface_format(&[F::Rgba16Float, F::Rgb10a2Unorm], true),
-            Some(F::Rgb10a2Unorm)
-        );
-        assert_eq!(
-            pick_surface_format(&[F::Rgba16Float], false),
-            Some(F::Rgba16Float)
-        );
-        assert_eq!(pick_surface_format(&[], false), None);
-    }
-
-    /// `Srgb` is asked for whenever the format offers it; otherwise the backend picks.
-    #[test]
-    fn the_color_space_is_srgb_when_offered() {
-        use wgpu::SurfaceColorSpaces as S;
-        assert_eq!(
-            surface_color_space(S::SRGB | S::EXTENDED_SRGB_LINEAR),
-            wgpu::SurfaceColorSpace::Srgb
-        );
-        assert_eq!(
-            surface_color_space(S::EXTENDED_SRGB_LINEAR),
-            wgpu::SurfaceColorSpace::Auto
-        );
-        assert_eq!(
-            surface_color_space(S::empty()),
-            wgpu::SurfaceColorSpace::Auto
-        );
-    }
-}
+#[path = "shell_tests.rs"]
+mod tests;

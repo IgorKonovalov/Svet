@@ -120,7 +120,7 @@ struct Climb {
 | 2: Wasm fuel pre-charge, `Server` input caps, WASI timer cleanup and `.vox` / asset bounds | dev | done (see Notes on `corrupt_seed_0`/`2` & `svet-dst` dev-deps) |
 | 3: `svet-audio` `Hrtf::nearest` panic fix, FDN `NaN` guard and turning crossfade LUT | dev | done (see Notes on `output_hash.rs` pin & capped bench) |
 | 4: `svet-sim` and `svet-entity` bounds, parapet climb, crease stability and spider `Boxes` reuse | dev | done (see Notes on surface/room hashes & capped 64-entity reading) |
-| 5: `svet-app` window, focus and input fixes, `svet-editor` parsing and `setup.rs` error return | dev | not started |
+| 5: `svet-app` window, focus and input fixes, `svet-editor` parsing and `setup.rs` error return | dev | done (see Notes on `svet-app`/`flythrough` plumbing) |
 
 ### Notes
 
@@ -128,12 +128,13 @@ struct Climb {
 - Phase 2: `Server::resimulate`'s trailing-unemitted-ops check caught 1 previously silent corrupt-log case each in `svet-dst::corrupt` `corrupt_seed_0` (`[8, 0, 1, 0], 39`) and `corrupt_seed_2` (`[7, 0, 1, 0], 29`); `svet-assets` and `svet-audio` were added as `svet-dst` `[dev-dependencies]` (updating `scripts/test-changed.test.mjs`'s `rdeps(svet-assets)` pin to match the live dep graph). Follow-up fix in `crates/svet-assets/src/scene.rs`: raised `MAX_TOTAL_VOXELS` from `32M` to `128M` for multi-tile scenes like the castle and preserved empty prefab `size` when `bricks <= 65_536`.
 - Phase 3: exact `f64` compile-time `CROSSFADE_256` differs from glibc `cosf` by 1 ULP (`5.96e-8`) at `i = 154`; cross-platform energies and sample probes in `crates/svet-audio/tests/output_hash.rs` stayed bit-unchanged while the Linux FNV-1a pin moved `0x0bb1_bae2_e686_a53f` -> `0x0d8b_e480_6834_b873`. Mixer bench (`live/p3-mixer-bench.log`) ran loaded and CPU-capped (`3301/4683 MHz`): static `0.7015 ms`, turning `1.1187 ms` (delta `0.4172 ms` vs `0.4544 ms` at `c85bac5`); uncapped quiet re-read remains owed.
 - Phase 4: controller course hash in `crates/svet-sim/tests/course.rs` stayed unchanged; `SurfaceMover`'s graze/crease filter moved the surface course pin (`0x5c53_16e8_432b_4ce4` -> `0x673c_da05_c9d4_a7bd`) and `apps/flythrough/tests/wander.rs`'s room course pin (`0x5be3_dd0e_5eb9_8d53` -> `0xb387_7ad0_496e_a419`). 64-entity reading (`live/p4-entities-64.log`, loaded + CPU-capped `3301/4683 MHz`): room walkers p50 `322.2 us`, spiders `3364.8 us` (post-`edc2326e` slide loop); showcase 64 spiders `tick 2761 us`, frame CPU p50 `4.144 ms` (vs `5.535 ms` at `e1894054`); uncapped quiet re-read remains owed. Also touched `crates/svet-sim/src/sweep.rs` (`bounded` visibility + `sweep_in` clamp) and `crates/svet-entity/src/set.rs` (domain/saturating AABB guard), both inside plan crates.
+- Phase 5: split `crates/svet-app/src/shell.rs` (`1,006` lines, < 1,050) by extracting `shell_tests.rs` and `pacing.rs`; also updated `crates/svet-app/src/input.rs` (`button_up`/`button_held`), `apps/editor/src/ui/mod.rs` (`Tree::begin` before reply loop), and `flythrough`'s `app.rs`/`run/switch.rs`/`entities/library.rs`/`structures/library.rs` callers of `setup::*` `Result` returns (all inside plan crates; zero `process::exit` in `setup.rs`).
 
 ### Close triggers
 
-- **Public API changed:** error return types on internal `flythrough::setup` helpers; any `Server` input-cap config or `ResimError` variant if exposed (`check-surface.mjs --write-pins` only if a public root type moves)
-- **Budget readings:** `docs/nfr.md` section 8 (64-spider locomotion tick) and section 9 (32-voice turning HRTF block)
-- **Tip check:** pending
+- **Public API changed:** `svet_app::Input::{button_up, button_held}` added (crate root unchanged, `check-surface.mjs` exit 0); `svet_editor::tree::Tree::begin` added; `flythrough::setup::flythrough` and `entities::library::table_of_args` return `Result<_, String>` (`try_library_text` added).
+- **Budget readings:** `docs/nfr.md` section 8 (64-spider locomotion tick, `live/p4-entities-64.log`, ROG GA503QS Ryzen 9 5900HS + RTX 3080 Laptop, loaded + CPU-capped 3.30/4.68 GHz) and section 9 (32-voice turning HRTF block, `live/p3-mixer-bench.log`, same box, loaded + CPU-capped 3.30/4.68 GHz).
+- **Tip check:** Phase 5 narrowed quick (`-p svet-app -p svet-editor -p flythrough`), workspace + `svet-editor` clippy (`-D warnings`, CI features), doctests, `cargo fmt --all --check`, `cargo deny check`, and `node scripts/ci-cheap.mjs` (20/20) all exit 0 at Phase 5 commit (ready for pre-close merge & close review).
 - **Outstanding `human` phases:** none
 
 ## Followups

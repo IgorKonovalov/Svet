@@ -710,24 +710,21 @@ fn escape_leaves_a_structure_slot() {
 /// the castle's prefabs are mapped to that table, not added to it), so its table is read
 /// there and the castle is not built.
 fn table_of_run(flags: &[&str]) -> MaterialTable {
+    use crate::app::Pending;
     if flags.contains(&"--castle") {
-        let args = crate::cli::parse_args_from(crate::test_support::argv(flags)).expect("parses");
-        return crate::setup::world_table(&args, &crate::setup::materials(&args));
+        let a = crate::cli::parse_args_from(crate::test_support::argv(flags)).expect("parses");
+        return crate::setup::world_table(&a, &crate::setup::materials(&a).expect("materials"));
     }
     let mut v = flags.to_vec();
     v.extend(["--workers", "1"]);
-    let mut args = crate::cli::parse_args_from(crate::test_support::argv(&v)).expect("parses");
-    let (_, pending) = crate::setup::build_world(&mut args, &crate::edits::Failure::default());
+    let mut a = crate::cli::parse_args_from(crate::test_support::argv(&v)).expect("parses");
+    let (_, pending) =
+        crate::setup::build_world(&mut a, &crate::edits::Failure::default()).expect("w");
     match pending {
-        crate::app::Pending::Stream(b) => b.0.materials().clone(),
-        crate::app::Pending::StreamBuilding(h) => h.join().expect("built").0.materials().clone(),
-        crate::app::Pending::Level(h) => h
-            .join()
-            .expect("generated")
-            .expect("a world")
-            .materials()
-            .clone(),
-        crate::app::Pending::Failed => panic!("{flags:?}: no world"),
+        Pending::Stream(b) => b.0.materials().clone(),
+        Pending::StreamBuilding(h) => h.join().unwrap().unwrap().0.materials().clone(),
+        Pending::Level(h) => h.join().unwrap().unwrap().materials().clone(),
+        Pending::Failed => panic!("{flags:?}: no world"),
     }
 }
 
@@ -738,7 +735,7 @@ fn assert_maps_the_structures(flags: &[&str]) {
     let cave = st::Library::load(Path::new(st::LIBRARY), &world_table(), &base_table());
     let table = table_of_run(flags);
     let args = crate::cli::parse_args_from(crate::test_support::argv(flags)).unwrap();
-    let base = crate::setup::base_table(&args, &crate::setup::materials(&args));
+    let base = crate::setup::base_table(&args, &crate::setup::materials(&args).expect("materials"));
     let lib = st::Library::load(Path::new(st::LIBRARY), &table, &base);
     assert_eq!(lib.entries.len(), cave.entries.len(), "{flags:?}");
     for (e, c) in lib.entries.iter().zip(&cave.entries) {
@@ -1086,7 +1083,7 @@ fn assert_spider_builds(flags: &[&str], own: bool) {
     let showcase = ["crystal", "amethyst", "ember"].map(|n| id_of(n).unwrap());
     let line = library::start_line(&lib, &args, &table);
     if own {
-        let scene = crate::setup::materials(&args).len();
+        let scene = crate::setup::materials(&args).expect("materials").len();
         assert!(
             showcase.iter().all(|&i| i < scene),
             "{flags:?}: {showcase:?}"
