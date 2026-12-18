@@ -162,6 +162,9 @@ CI runs the gate on every push on Linux and Windows ([`ci.yml`](../.github/workf
 the list; Windows runs the CPU tests and DX12 pipeline creation on WARP). Locally:
 
 ```sh
+scripts/lane.sh phase [gpu_a,gpu_b]              # fmt, narrowed clippy/quick/doctests, optional RTX gpu_*
+scripts/lane.sh soak-one <pkg> <binary> <test>   # one ignored soak/reading test under the perf lock
+scripts/lane.sh tip                              # sole tests in reach and scripts/ci-cheap.mjs
 node scripts/test-changed.mjs --profile quick    # the crates a change touched, no GPU
 node scripts/test-changed.mjs --profile gpu --binaries gpu_one_frame   # named GPU binaries, on the RTX
 node scripts/test-changed.mjs --profile gpu --binaries gpu_one_frame --adapter lavapipe   # the same, goldens compared
@@ -232,7 +235,8 @@ is read are in
 Work is plan-driven. A design question becomes an ADR when there is a rejected alternative worth
 remembering ([`docs/adrs/`](adrs/README.md)), then a phased plan in
 [`docs/plans/`](plans/README.md), then code. Decisions are recorded once and cited by number; a
-closed plan moves to `docs/plans/done/`. The [changelog](../CHANGELOG.md) entry and the version
+closed plan moves to `docs/plans/done/` via `node scripts/close-plan.mjs NNNN` (which rewrites
+relative links, drops the active-roster row and runs the four doc gates). The [changelog](../CHANGELOG.md) entry and the version
 bump are written at a release tag, from the plans closed since the last one. The
 milestones are in the [roadmap](roadmap.md), the budgets every plan states its numbers against
 in [`docs/nfr.md`](nfr.md), and parked ideas in the [backlog](backlog.md).

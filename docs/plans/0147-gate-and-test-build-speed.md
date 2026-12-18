@@ -124,7 +124,7 @@ rustflags = ["-C", "linker=clang", "-C", "link-arg=-fuse-ld=mold"]
 | 1: Lavapipe and per-device `PipelineCache`, lazy passes and the five RTX fixes | dev | done |
 | 2: Shared `flythrough::test_support` `.rlib`, `mold`, `default-members` and `[profile.default]` `heavy-cpu` | dev | done |
 | 3: `scripts/test-changed.mjs` target filtering, conditional `wasm` clippy, strict `--binaries` and tip-only `sole` | dev | done |
-| 4: `scripts/lane.sh` and `scripts/close-plan.mjs` | dev | not started |
+| 4: `scripts/lane.sh` and `scripts/close-plan.mjs` | dev | done |
 | 5: Gate-script hardening and `docs/nfr.md` section 7 readings | dev | not started |
 
 ### Notes
