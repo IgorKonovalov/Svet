@@ -98,15 +98,19 @@ if giants push the first frame past 3 s; a size weight per region kind (some kin
 Minecraft's snow biomes run larger than its deserts). Grass per region is Plan 0127's. **Pick
 up:** by the owner's word.
 
-## The carved canyon's rock reads less red than the reference (owner, 2026-12-05)
+## Overall canyon look and strata against Grand Canyon (USA) reference (owner, 2026-12-05, 2026-12-18)
 
-At Plan 0123's second canyon window the owner took the carved canyon ("so much better, still
-need work") and found its rock beds less red than their reference photos
-(`docs/references/local/canyon/`). The bed rows are `apps/ruins/assets/materials.txt`'s
-`rock-*` rows, drawn per seed by the basin's bed table. **What it takes:** the reference beside a
-still of the `overlook` and `canyon` shots at noon, then the rows' colours tuned at a window.
-Plan 0114's window (2026-12-08) took the colours as they are ("colors are fine"). **Pick up:**
-any look pass over the ruins.
+At Plan 0123's second canyon window (2026-12-05) the carved canyon's rock beds
+(`apps/ruins/assets/materials.txt` `rock-*` rows) read less red than reference photos
+(`docs/references/local/canyon/`; Plan 0114's 2026-12-08 window accepted the interim palette).
+In the 2026-12-18 early spin on `--source ruins`, the owner asked for a dedicated pass on the
+overall canyon look using the **Grand Canyon (USA)** as the visual reference: horizontal sedimentary
+strata bands, stepped cliff/talus relief, natural warm/red palette variation, erosion character and
+dramatic shadow framing so the canyon feels large-scale and close to nature. **What it takes:**
+reference stills of the Grand Canyon beside `overlook` and `canyon` shots across sun angles, tuning
+basin relief/terrace curves, strata bed thicknesses and `rock-*` rows in a look window (paired with
+[canyon shadows and profile shimmer](look-and-light.md#canyon-shadows-f4-profile-shimmer-and-per-profile-discrepancies-owner-2026-12-18)).
+**Pick up:** post-audit ruins look pass.
 
 ## Rivers and lakes by drainage at generation (2026-12-02)
 

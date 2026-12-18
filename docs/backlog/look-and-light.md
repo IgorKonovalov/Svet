@@ -2,6 +2,18 @@
 
 Lighting, sky, far-field look, exposure, water and atmosphere entries from [`../backlog.md`](../backlog.md). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
+## Canyon shadows, `F4` profile shimmer and per-profile discrepancies (owner, 2026-12-18)
+
+In the 2026-12-18 early spin on `0143 + 0149 + 0150 + 0151` (`--source ruins` and `--castle`),
+shadows in the ruins canyon read poorly, noticeable shimmer appears on some render profiles when
+cycling `F4`, and different profiles exhibit distinct visual artefacts. Likely interacts with the
+far-cliff sky-visibility seam, `sun_term` wall clamping and internal-resolution / FSR 2 profile
+steps. **What it takes:** a side-by-side headless rehearsal strip and window comparison across all
+four `F4` profiles (`Portable`, `Floor`, `High`, `Rich`) at fixed canyon poses, isolating each
+profile's shadow and shimmer mechanism before fixing them together. **Pick up:** post-audit look
+track, before [Plan 0146](../plans/0146-a-video-showcase-offline-path-takes.md) or paired with the
+[Grand Canyon ruins look pass](world-and-streaming.md#overall-canyon-look-and-strata-against-grand-canyon-usa-reference-owner-2026-12-05-2026-12-18).
+
 ## Level-1 sun term clamps tall trunk heights to 30 voxels (`STORE_AREA_MAX`) (Plan 0145 Phase 7, 2026-12-17)
 
 In Plan 0145's live window on grown woods (`~/Work/svet-live-archive/owner-stills/plan-0145/0145-trunk-dist-1-far.jpg`

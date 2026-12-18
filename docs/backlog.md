@@ -58,6 +58,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Look and light
 
+- [Canyon shadows, `F4` profile shimmer & profile discrepancies](backlog/look-and-light.md#canyon-shadows-f4-profile-shimmer-and-per-profile-discrepancies-owner-2026-12-18) (12-18) — post-audit look track (before 0146 / ruins look pass)
 - [Level-1 sun term clamps tall trunks to 30 voxels](backlog/look-and-light.md#level-1-sun-term-clamps-tall-trunk-heights-to-30-voxels-store_area_max-plan-0145-phase-7-2026-12-17) (12-17) — far-to-near sun matching
 - [Far-field cliffs past `r_full` read 1.0 sky vis](backlog/look-and-light.md#far-field-cliffs-past-r_full-read-10-sky-visibility-no-local-ao-or-canyon-horizon-plan-0145-phase-7-2026-12-17) (12-17) — next far lighting plan
 - [Absent column shows neighbour faces while loading](backlog/look-and-light.md#an-absent-column-shows-its-neighbours-faces-through-the-hole-before-it-lands-plan-0145-phase-1-2026-12-16) (12-16) — if load hole shows
@@ -136,7 +137,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Far-field cut readings](backlog/world-and-streaming.md#the-far-fields-cut-readings-the-strip-re-read-the-exit-line-the-forest-tables-owner-2026-12-09) (12-09) — only if window asks
 - [Horizon past 2 km (clip levels > 4)](backlog/world-and-streaming.md#a-horizon-past-2-km-clip-levels-beyond-the-fourth-2026-12-02) (12-02) — future far-field plan
 - [Biomes beyond planting](backlog/world-and-streaming.md#biomes-beyond-the-planting-owner-2026-12-02) (12-02) — on owner request
-- [Carved canyon rock less red than reference](backlog/world-and-streaming.md#the-carved-canyons-rock-reads-less-red-than-the-reference-owner-2026-12-05) (12-05) — next ruins look pass
+- [Overall canyon look & strata (Grand Canyon USA reference)](backlog/world-and-streaming.md#overall-canyon-look-and-strata-against-grand-canyon-usa-reference-owner-2026-12-05-2026-12-18) (12-05, 12-18) — post-audit ruins look pass
 - [Rivers and lakes by generation drainage](backlog/world-and-streaming.md#rivers-and-lakes-by-drainage-at-generation-2026-12-02) (12-02) — terrain/water follow-up
 - [Consumer-side node graph for terrain rules](backlog/world-and-streaming.md#a-node-graph-for-terrain-rules-consumer-side-owner-2026-11-29) (11-29) — multi-biome consumer tool
 - [Two-stage world source (shape, then slope)](backlog/world-and-streaming.md#a-two-stage-world-source-shape-then-decorate-by-slope) (11-19) — terrain recipes
