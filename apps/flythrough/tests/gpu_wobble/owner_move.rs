@@ -398,16 +398,16 @@ mod reading {
     #[test]
     #[ignore = "reading"]
     fn the_owners_move() {
-        let pose_name = std::env::var("SVET_POSE").unwrap_or_else(|_| "terraces".into());
-        let mv = std::env::var("SVET_MOVE").unwrap_or_else(|_| "owner".into());
+        let spec = std::env::var("SVET_WOBBLE_SPEC").unwrap_or_else(|_| "terraces/owner".into());
+        let (pose_name, mv) = spec.split_once('/').unwrap_or((spec.as_str(), "owner"));
         let pose = POSES
             .iter()
             .find(|p| p.name == pose_name)
-            .expect("SVET_POSE names a pose");
+            .expect("SVET_WOBBLE_SPEC names a pose");
         let arm = Arm::parse();
         let cam0 = camera_of(pose.eye, pose.yaw, pose.pitch);
         let n_app = (APPROACH_VOX / (FLY_VOX_S / 60.0)).round() as usize;
-        let (start, cams, _) = path(&cam0, &mv, FLY_T, n_app);
+        let (start, cams, _) = path(&cam0, mv, FLY_T, n_app);
         let Some(mut rig) = pose_rig(pose, &cams, &start) else {
             return;
         };
@@ -425,7 +425,7 @@ mod reading {
             "the fly {fly} of {FLY_T} frames, the approach {app} of {n_app} (clear of solids by \
              {CLEAR_VOX} voxels)"
         );
-        let (start, cams, segs) = path(&cam0, &mv, fly, app);
+        let (start, cams, segs) = path(&cam0, mv, fly, app);
         let is_calm = arm.name.starts_with("calm")
             && !arm.name.contains("native")
             && arm

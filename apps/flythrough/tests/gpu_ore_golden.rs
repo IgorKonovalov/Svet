@@ -4,7 +4,7 @@
 //! `BEACON_FAR_POSE`. The rows' emission is the material file's (`ORE_DIM_EMISSION`,
 //! `ORE_EMISSION`, `ORE_BEACON_EMISSION`). `SVET_BLESS=1` rewrites the golden.
 
-mod support;
+use flythrough::test_support as support;
 
 use support::stillness::{VeinLevel, vein_level_three};
 use support::*;

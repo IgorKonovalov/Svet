@@ -30,7 +30,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            pkg-config libxkbcommon-dev libwayland-dev libasound2-dev libudev-dev
+            clang mold pkg-config libxkbcommon-dev libwayland-dev libasound2-dev libudev-dev
       - uses: Swatinem/rust-cache@v2
         with:
           key: release

@@ -1,6 +1,6 @@
 //! Emissive voxels as light samples, on the software adapter (lavapipe).
 
-mod support;
+use flythrough::test_support as support;
 
 use flythrough::cave_materials;
 use support::*;

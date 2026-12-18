@@ -3,7 +3,7 @@
 //! upscaler bypassed, scale 1) agree byte for byte, so the section sits ahead of the variant
 //! select. Lavapipe.
 
-mod support;
+use flythrough::test_support as support;
 
 use support::media::Outdoor;
 use svet_render::LightSettings;

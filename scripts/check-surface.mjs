@@ -47,11 +47,12 @@ const CRATES = [
   "svet-assets",
   "svet-audio",
   "svet-net",
+  "svet-script-wasm",
   "svet-app",
 ];
 
-/** Re-exported dependencies two crates may share. */
-const SHARED_EXEMPT = new Set(["wgpu", "winit", "glam"]);
+/** Re-exported dependencies and shared re-exports two crates may share. */
+const SHARED_EXEMPT = new Set(["wgpu", "winit", "glam", "LogicError"]);
 
 /** Root names two crates may share, each owed to a later rename. Empty: no two consumer crates
  * share a root name. */
@@ -124,6 +125,11 @@ const PINS = {
     "Channel", "Client", "ClientInput", "ClientWorld", "Endpoint", "Event", "Host", "Logic",
     "LogicError", "NoLogic", "ResimError", "Server", "TickOutput", "TickReport", "WorldHost",
     "cells_in", "max_changed_cells", "mem_pair", "message",
+  ],
+  // 6
+  "svet-script-wasm": [
+    "ANSWER_APPLIED", "ANSWER_REFUSED", "ANSWER_UNDECODABLE", "LogicError", "decode_answer",
+    "encode_answer",
   ],
   // 24
   "svet-app": [

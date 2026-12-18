@@ -5,7 +5,6 @@ use super::*;
 use svet_render::internals::UNIT_BYTES;
 use svet_render::test_support::FrameSetters;
 use svet_render::{Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow, wgpu};
-use svet_world::*;
 
 /// The showcase's `hall` shot at the golden's size after `frames` frames at the
 /// fly-through's defaults (indirect light on at the default probe spacing, FSR 2 at its default
@@ -38,15 +37,15 @@ pub fn showcase_hall_with(
     settings: Option<svet_render::RenderSettings>,
     colors: &[(u16, svet_render::settings::MaterialColor)],
 ) -> Option<(Vec<u8>, u64)> {
-    use flythrough::showcase::{SHOTS, ShowcaseSource};
+    use crate::showcase::{SHOTS, ShowcaseSource};
     let source = ShowcaseSource::new(1);
     let world = World::generate(source.extent(), &source, table);
-    let look = flythrough::LookPreset::DEFAULT;
-    let pool = flythrough::level_pool_units(&world) * UNIT_BYTES;
+    let look = crate::LookPreset::DEFAULT;
+    let pool = crate::level_pool_units(&world) * UNIT_BYTES;
     let (device, queue) = software_device(pool)?;
     let chunks = world.extent().len() as u64;
     let cfg = GpuWorldConfig {
-        budget_bytes: flythrough::level_mirror_budget(&world, chunks),
+        budget_bytes: crate::level_mirror_budget(&world, chunks),
         light_radius: 19,
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
@@ -82,8 +81,8 @@ pub fn showcase_hall_with(
         lamp: false,
         lamp_bounce: true,
         exposure: svet_render::exposure::Exposure::Manual(shot.exposure_milli as f32 / 1000.0),
-        store_read: flythrough::DEFAULT_STORE_READ,
-        light_weights: flythrough::DEFAULT_LIGHT_WEIGHTS,
+        store_read: crate::DEFAULT_STORE_READ,
+        light_weights: crate::DEFAULT_LIGHT_WEIGHTS,
         ..svet_render::settings::Lighting::default()
     });
     frame.set_look(svet_render::settings::LookSettings {

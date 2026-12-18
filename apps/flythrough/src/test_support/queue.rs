@@ -3,7 +3,7 @@
 
 use super::SyncNow;
 use super::cave_table;
-use flythrough::cave::{ORE, ROCK};
+use crate::cave::{ORE, ROCK};
 use std::collections::BTreeMap;
 use svet_render::test_support::{FrameSetters, LightSetters};
 use svet_render::{BakeSettings, bake::QueueStats};

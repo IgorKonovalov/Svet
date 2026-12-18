@@ -9,7 +9,7 @@
 //! This binary reads the records and the step: the fades, the reach, eviction, digs and emitters, a
 //! full pool, the step's stages and the flight's opening order.
 
-mod support;
+use flythrough::test_support as support;
 
 use support::SyncNow;
 use support::queue::*;

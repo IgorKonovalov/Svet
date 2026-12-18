@@ -8,15 +8,14 @@ use super::*;
 /// indexed by it.
 pub(super) type HitPair = [wgpu::ComputePipeline; 2];
 
-/// The hit pass: `hit.wgsl`'s `main`, one primary ray per pixel into the hit buffer. It comes
-/// as two pairs: with `ENTITIES` false (`entity.wgsl`), built with the frame and dispatched
-/// while no entity part is drawn, and with it true, taken by [`Marcher::set_entities`] at
-/// start-up or else built on the first frame that draws a part (a driver may take seconds over
-/// the entity walk). Each pair holds the pipeline with `FAR_WALK` false and the one with it
-/// true, built together. The steps view takes it with `COUNT_STEPS` on ([`Marcher::get`]),
-/// which keeps `ENTITIES` and `FAR_WALK` at their defaults.
+/// The hit pass: `hit.wgsl`'s `main`, one primary ray per pixel into the hit buffer. Its
+/// `ENTITIES`-false, `FAR_WALK`-false pipeline is built with the frame; its `FAR_WALK`-true
+/// companion builds on its first active encode. Its `ENTITIES`-true pair is taken by
+/// [`Marcher::set_entities`] at start-up or else built on the first frame that draws a part (a
+/// driver may take seconds over the entity walk). The steps view takes it with `COUNT_STEPS` on
+/// ([`Marcher::get`]), which keeps `ENTITIES` and `FAR_WALK` at their defaults.
 pub(crate) struct Marcher {
-    bare: HitPair,
+    bare: [OnceLock<wgpu::ComputePipeline>; 2],
     entities: OnceLock<HitPair>,
     pub(super) out_layout: wgpu::BindGroupLayout,
     /// The pipeline with `COUNT_STEPS` on, built on its first use.
@@ -45,11 +44,15 @@ impl Marcher {
         )
     }
 
-    /// The hit pass over `out_layout` ([`Marcher::layout`]) with its `ENTITIES`-false
-    /// pair `bare` ([`Marcher::build_one`] builds each).
-    pub(super) fn from_parts(out_layout: wgpu::BindGroupLayout, bare: HitPair) -> Self {
+    /// The hit pass over `out_layout` ([`Marcher::layout`]) with its `ENTITIES`-false,
+    /// `FAR_WALK`-false pipeline `bare` ([`Marcher::build_one`] builds it); `FAR_WALK`-true
+    /// builds lazily on first use.
+    pub(super) fn from_parts(
+        out_layout: wgpu::BindGroupLayout,
+        bare: wgpu::ComputePipeline,
+    ) -> Self {
         Self {
-            bare,
+            bare: [OnceLock::from(bare), OnceLock::new()],
             entities: OnceLock::new(),
             out_layout,
             counting: OnceLock::new(),
@@ -57,22 +60,29 @@ impl Marcher {
         }
     }
 
-    /// Takes a reload's pairs (`None` keeps one as it is) and the modules later builds join;
-    /// the counting variant builds again on its next use.
+    /// Takes a reload's rebuilt pipelines (`None` keeps a slot as it is) and the modules later
+    /// builds join; the counting variant builds again on its next use.
     pub(super) fn swap(
         &mut self,
-        bare: Option<HitPair>,
+        bare: [Option<wgpu::ComputePipeline>; 2],
         entities: Option<HitPair>,
         overrides: &ModuleOverrides,
     ) {
-        if let Some(pipe) = bare {
-            self.bare = pipe;
+        for (slot, pipe) in self.bare.iter_mut().zip(bare) {
+            if let Some(p) = pipe {
+                *slot = OnceLock::from(p);
+            }
         }
         if let Some(pipe) = entities {
             self.entities = OnceLock::from(pipe);
         }
         self.counting = OnceLock::new();
         self.overrides.clone_from(overrides);
+    }
+
+    /// Whether the `ENTITIES`-false, `FAR_WALK`-true pipeline is built.
+    pub(super) fn bare_walk_built(&self) -> bool {
+        self.bare[1].get().is_some()
     }
 
     /// Whether the `ENTITIES`-true pair is built.
@@ -111,8 +121,8 @@ impl Marcher {
                 )
             });
         }
-        let pair = if entities {
-            self.entities.get_or_init(|| {
+        if entities {
+            let pair = self.entities.get_or_init(|| {
                 [false, true].map(|w| {
                     Self::build_one(
                         device,
@@ -122,11 +132,19 @@ impl Marcher {
                         &self.overrides,
                     )
                 })
-            })
+            });
+            &pair[usize::from(walk)]
         } else {
-            &self.bare
-        };
-        &pair[usize::from(walk)]
+            self.bare[usize::from(walk)].get_or_init(|| {
+                Self::build_one(
+                    device,
+                    world_layout,
+                    &self.out_layout,
+                    (false, walk),
+                    &self.overrides,
+                )
+            })
+        }
     }
 
     /// The hit pass's pipeline over `world_layout` and `out_layout`, with `ENTITIES` and

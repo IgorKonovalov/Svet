@@ -13,7 +13,7 @@
 //! wait for an idle stream would not return); from the landing on each frame waits for the
 //! stream's idle, so the column's second part lands whole in one frame.
 
-mod support;
+use flythrough::test_support as support;
 
 use std::sync::{Arc, Condvar, Mutex};
 use support::{HEIGHT, WIDTH};

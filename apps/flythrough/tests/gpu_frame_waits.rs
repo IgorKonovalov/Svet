@@ -2,7 +2,7 @@
 //! bake queue's line due counts every read that waits for the GPU (the pass timers' and the
 //! store's counters'), and prints the count on its `frames:` line at exit.
 
-mod support;
+use flythrough::test_support as support;
 
 use std::process::Command;
 

@@ -51,7 +51,7 @@ pub const STILL_BAKE: (i32, u32) = (1, 64);
 
 /// The still cameras and their pinned exposures, one definition shared with the binary's
 /// `--pose`.
-pub use flythrough::{PATCH_POSE, Pose, VEIN_POSE};
+pub use crate::{PATCH_POSE, Pose, VEIN_POSE};
 
 /// The level (seed 1, the ore emissive) mirrored whole on the software adapter before the run,
 /// so no upload lands inside it; the world is kept for edits and the adapter's name for the
@@ -95,25 +95,23 @@ pub fn vein_level_kinds_on(
     device: impl FnOnce(u64) -> Option<(wgpu::Device, wgpu::Queue, String)>,
     three: bool,
 ) -> Option<VeinLevel> {
-    let base = flythrough::cave_materials();
-    let table = flythrough::with_emissive_ore(&if three {
-        flythrough::with_ore_kind_rows(&base)
+    let base = crate::cave_materials();
+    let table = crate::with_emissive_ore(&if three {
+        crate::with_ore_kind_rows(&base)
     } else {
         base
     });
     let kinds = if three {
-        flythrough::cave::OreKinds::three(&table).expect("the kinds' rows")
+        crate::cave::OreKinds::three(&table).expect("the kinds' rows")
     } else {
-        flythrough::cave::OreKinds::ONE
+        crate::cave::OreKinds::ONE
     };
-    let source = flythrough::cave::CaveSource::new(
-        1,
-        ChunkExtent::new([0, 0, 0], flythrough::cave::LEVEL_CHUNKS),
-    )
-    .with_ore_kinds(kinds);
+    let source =
+        crate::cave::CaveSource::new(1, ChunkExtent::new([0, 0, 0], crate::cave::LEVEL_CHUNKS))
+            .with_ore_kinds(kinds);
     let (writer, _) = World::generate(source.extent, &source, &table).into_writer();
     let world = std::sync::Arc::clone(writer.world());
-    let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
+    let pool = crate::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
     let (device, queue, adapter) = device(pool)?;
     let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
@@ -140,7 +138,7 @@ pub fn vein_level_kinds_on(
 pub fn outdoor_level_on(
     device: impl FnOnce(u64) -> Option<(wgpu::Device, wgpu::Queue, String)>,
 ) -> Option<(VeinLevel, VoxelCoord)> {
-    use flythrough::outdoor::{OutdoorSource, Spawn};
+    use crate::outdoor::{OutdoorSource, Spawn};
     let source = OutdoorSource::new(1);
     let (eye, _) = source.spawn(Spawn::Outside);
     let c = eye.chunk().0;
@@ -149,10 +147,9 @@ pub fn outdoor_level_on(
         [c[0] - r, c[1] - r, c[2] - r / 2],
         [c[0] + r + 1, c[1] + r + 1, c[2] + r / 2 + 1],
     );
-    let (writer, _) =
-        World::generate(extent, &source, &flythrough::outdoor_materials()).into_writer();
+    let (writer, _) = World::generate(extent, &source, &crate::outdoor_materials()).into_writer();
     let world = std::sync::Arc::clone(writer.world());
-    let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
+    let pool = crate::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
     let (device, queue, adapter) = device(pool)?;
     let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,

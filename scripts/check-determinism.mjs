@@ -7,11 +7,12 @@
 // `clippy.toml` bans the wall clock.
 //
 // Read: the tracked `.rs` files under `crates/svet-world/src`, `crates/svet-net/src`,
-// `crates/svet-sim/src` and `crates/svet-entity/src`, plus the fly-through's generation
-// sources (FLY_GENERATION below). Comments and string and char literals are blanked first, so
-// a doc line or a message naming a token is not a use. Not read, being not deterministic:
-// svet-render, svet-audio, and svet-runtime (ADR-0107: its rules read the GPU mirror's
-// occupancy, which follows the adapter's reservation).
+// `crates/svet-sim/src`, `crates/svet-entity/src`, `crates/svet-script-wasm/src`,
+// `crates/svet-assets/src`, `apps/terrain/src` and `apps/ruins/src`, plus the fly-through's
+// generation sources (FLY_GENERATION below). Comments, string/char literals and `#[cfg(test)]`
+// blocks are blanked first, so a doc line, message or unit test naming a token is not a use.
+// Not read, being not deterministic: svet-render, svet-audio, and svet-runtime (ADR-0107: its
+// rules read the GPU mirror's occupancy, which follows the adapter's reservation).
 //
 // The rules, each site reported as `file:line -> what`:
 //
@@ -55,18 +56,28 @@ import { execFileSync } from "node:child_process";
 export const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SEEDED = resolve(REPO_ROOT, "scripts", "fixtures");
 
-const CRATES = ["svet-world", "svet-net", "svet-sim", "svet-entity"].map((c) => `crates/${c}/`);
-const FLOAT_CRATES = [
-  "crates/svet-world/src/",
-  "crates/svet-sim/src/",
-  "crates/svet-entity/src/",
-  "crates/svet-net/src/",
+const CRATES = [
+  "crates/svet-world/",
+  "crates/svet-net/",
+  "crates/svet-sim/",
+  "crates/svet-entity/",
+  "crates/svet-script-wasm/",
+  "crates/svet-assets/",
+  "apps/terrain/",
+  "apps/ruins/",
 ];
-// Albedo, census statistics and the residency's ratios are not edit math.
+const FLOAT_CRATES = CRATES.map((c) => `${c}src/`);
+// Albedo, census statistics, residency ratios and visual/preview modules are not integer edit/gen math.
 const FLOAT_EXEMPT = [
   "crates/svet-world/src/material.rs",
   "crates/svet-world/src/census.rs",
   "crates/svet-world/src/stream/",
+  "crates/svet-assets/src/vox.rs",
+  "crates/svet-assets/src/materials.rs",
+  "crates/svet-assets/src/rows.rs",
+  "crates/svet-assets/src/sines.rs",
+  "apps/terrain/src/relief.rs",
+  "apps/ruins/src/preview.rs",
 ];
 // The fly-through's world generation: its vectors are pinned in apps/flythrough/tests/determinism.rs.
 const FLY_GENERATION = [
@@ -92,7 +103,7 @@ const SPAWN = [
   /\brayon\b/g,
 ];
 const ENV = /\bstd::env\b|(?<![\w:])env::\w+/g;
-const FLOAT_WORD = /\b(?:f32|f64|sin|cos|exp|powf|sqrt)\b/g;
+const FLOAT_WORD = /\b(?:f32|f64|(?:sin|cos|exp|powf|sqrt)(?=\s*\())\b/g;
 const FLOAT_LITERAL =
   /(?<![\w.])\d[\d_]*(?:\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?(?:_?f(?:32|64))?|[eE][+-]?\d[\d_]*(?:_?f(?:32|64))?|_?f(?:32|64))(?!\w)/g;
 const MARKER = /determinism: results independent of thread order, asserted by (\S+?)::(\w+)/;
@@ -256,6 +267,29 @@ function sortedAfter(src, at) {
   return new RegExp(`\\b${m[1]}\\s*\\.\\s*sort\\w*\\s*\\(`).test(rest);
 }
 
+/** Blank every `#[cfg(test)]` item in already-`blanked` source `src`, keeping newlines so
+ * line numbers are unchanged. */
+export function blankCfgTests(src) {
+  const out = src.split("");
+  const attr = /#\[\s*cfg\s*\(\s*test\s*\)\s*\]/g;
+  let m;
+  while ((m = attr.exec(src))) {
+    let i = m.index + m[0].length;
+    let depth = 0;
+    let opened = false;
+    for (; i < src.length; i++) {
+      const ch = src[i];
+      if (ch === "{") (depth++, (opened = true));
+      else if (ch === "}" && --depth <= 0 && opened) break;
+      else if (ch === ";" && !opened) break;
+    }
+    const end = Math.min(src.length, i + 1);
+    for (let k = m.index; k < end; k++) if (out[k] !== "\n") out[k] = " ";
+    attr.lastIndex = end;
+  }
+  return out.join("");
+}
+
 /** Every finding of `root`, sorted by file and line, and the number of files read. */
 export function scan(root = REPO_ROOT) {
   const files = trackedFiles(root).filter((f) => f.endsWith(".rs"));
@@ -265,9 +299,9 @@ export function scan(root = REPO_ROOT) {
     (FLOAT_CRATES.some((c) => f.startsWith(c)) && !FLOAT_EXEMPT.some((e) => f === e || (e.endsWith("/") && f.startsWith(e))));
   const crateOf = (f) => CRATES.find((c) => f.startsWith(c));
   const crateSrc = new Map(
-    files.filter(inCrateSrc).map((f) => [f, blanked(readFileSync(resolve(root, f), "utf8"))]),
+    files.filter(inCrateSrc).map((f) => [f, blankCfgTests(blanked(readFileSync(resolve(root, f), "utf8")))]),
   );
-  // `type` aliases of a `RandomState` map or set, across the four crates.
+  // `type` aliases of a `RandomState` map or set, across the scanned crates.
   const aliases = [];
   for (const src of crateSrc.values()) {
     for (const m of src.matchAll(/\btype\s+(\w+)\s*(?:<[^=;]*>)?\s*=\s*/g)) {
@@ -292,7 +326,7 @@ export function scan(root = REPO_ROOT) {
     if (!crate && !floats) continue;
     read++;
     const text = readFileSync(resolve(root, file), "utf8");
-    const src = blanked(text);
+    const src = crateSrc.get(file) ?? blankCfgTests(blanked(text));
     const lines = text.split("\n");
     const seen = new Set();
     // One spawn finding per line: `thread::Builder::new().spawn(` matches two patterns.

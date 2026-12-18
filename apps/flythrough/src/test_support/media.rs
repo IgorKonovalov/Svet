@@ -1,8 +1,8 @@
 //! The outdoor hills of seed 1 around the spawn outside the cave mouth, mirrored whole over a
 //! fixed window, at noon: the rig of the media's tests (ADR-0030).
 
-use flythrough::daylight::Clock;
-use flythrough::outdoor::{BASE_Z, OutdoorSource, Spawn};
+use crate::daylight::Clock;
+use crate::outdoor::{BASE_Z, OutdoorSource, Spawn};
 use svet_render::test_support::FrameSetters;
 use svet_render::{
     Camera, Frame, GpuWorld, GpuWorldConfig, MirrorWindow, exposure::Exposure, settings::Lighting,
@@ -29,8 +29,8 @@ impl Outdoor {
             [c[0] - r, c[1] - r, c[2] - 1],
             [c[0] + r + 1, c[1] + r + 1, c[2] + 2],
         );
-        let world = World::generate(extent, &source, &flythrough::outdoor_materials());
-        let pool = flythrough::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
+        let world = World::generate(extent, &source, &crate::outdoor_materials());
+        let pool = crate::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
         let (device, queue) = super::software_device(pool)?;
         let cfg = GpuWorldConfig {
             budget_bytes: 256 << 20,
@@ -47,7 +47,7 @@ impl Outdoor {
         {}
         let p = eye.0.map(|v| v as f32 + 0.5);
         let d = facing.map(|v| v as f32);
-        let camera = flythrough::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]]);
+        let camera = crate::camera_looking_at(p, [p[0] + d[0], p[1] + d[1], p[2] + d[2]]);
         Some(Self {
             device,
             queue,
@@ -63,7 +63,7 @@ impl Outdoor {
         f.set_lighting(Lighting {
             lamp: false,
             exposure: Exposure::Manual(ex),
-            ..flythrough::default_lighting()
+            ..crate::default_lighting()
         });
         let noon = Clock {
             minutes: 720.0,

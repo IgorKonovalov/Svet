@@ -3,7 +3,7 @@
 //! the adapter's reservation), keeps its full radius. The CPU twin, which the gate tiers run, is
 //! `svet-runtime`'s `a_record_term_a_smaller_radius_cannot_lower_keeps_the_radius`.
 
-mod support;
+use flythrough::test_support as support;
 
 use std::process::Command;
 

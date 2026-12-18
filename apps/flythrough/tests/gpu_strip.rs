@@ -3,7 +3,7 @@
 //! lamp's still frame and the pan's one-pixel shift. The strip itself is a reading, the
 //! `strip` example (`cargo run -p flythrough --example strip -- --help`).
 
-mod support;
+use flythrough::test_support as support;
 
 use support::aliasing::{self, Hits, Mask};
 use svet_render::test_support::FrameSetters;

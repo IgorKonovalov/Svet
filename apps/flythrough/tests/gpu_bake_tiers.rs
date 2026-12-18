@@ -7,7 +7,7 @@
 //! brick direction, no coarse pass); the rigs are `support::queue`'s, the view's focal length
 //! the fly-through's at 1080p (70 degrees vertical) and the far-normal band `[2, 6]` px a voxel.
 
-mod support;
+use flythrough::test_support as support;
 
 use support::queue::*;
 use svet_render::test_support::{FrameSetters, LightSetters};

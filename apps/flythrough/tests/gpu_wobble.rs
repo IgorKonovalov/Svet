@@ -52,7 +52,7 @@ mod measure;
 mod owner_move;
 #[path = "gpu_wobble/planted.rs"]
 mod planted;
-mod support;
+use flythrough::test_support as support;
 #[path = "gpu_wobble/terraces.rs"]
 mod terraces;
 #[path = "gpu_wobble/vegetation.rs"]
@@ -1146,10 +1146,7 @@ mod reading {
     #[ignore = "reading"]
     fn the_eye_across_a_stop() {
         let arm = Arm::parse();
-        let fly_n: usize = std::env::var("SVET_EYE_FLY")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(20);
+        let fly_n: usize = 20;
         let Some((mut rig, cam0)) = forest_rig(8) else {
             return;
         };

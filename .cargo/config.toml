@@ -1,0 +1,5 @@
+# Use clang + mold on Linux x86_64 for fast test-binary linking (Plan 0147 Phase 2).
+# Identical token sequence to lane-run.sh's RUSTFLAGS so Cargo fingerprints and sccache
+# keys match across lane-run.sh and direct cargo invocations.
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "linker=clang", "-C", "link-arg=-fuse-ld=mold"]

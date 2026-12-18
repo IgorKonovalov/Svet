@@ -7,7 +7,7 @@
 //! Every world here is the buried rig's 7 x 7 x 7 chunks at test counts; the rigs are
 //! `support::queue`'s.
 
-mod support;
+use flythrough::test_support as support;
 
 use std::collections::BTreeMap;
 use svet_render::test_support::{FrameSetters, LightSetters};

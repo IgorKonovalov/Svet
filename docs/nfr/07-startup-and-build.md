@@ -225,6 +225,7 @@ notes below the table are the readings as recorded, in the same order.
 | 2026-12-08 | Plan 0092 | `1319688d` | 1966 | 2523.1 | 7.49 at the start, 12.64 at the end, shared lock beside other lanes' gates, loaded | over 19 min by 1383 s, indicative, not a reading against the line; 237 tests over 10 s, none the plan's (`gpu_reload` 9.7 s) |
 | 2026-12-13 | Plan 0136 | `3be38be6` | 2046 | 2078.2 | 6.74 at the start, 6.53 at the end, shared lock, CPU capped at 3.30 GHz, loaded | over 19 min by 938 s, indicative, not a reading against the line; 185 tests over 10 s; the plan's four `gpu_far_field` `filter` tests 24.2 to 37.7 s |
 | 2026-12-14 | Plan 0141 | `d46851a7` | 2093 | 2432.0 | 15.4 at the start, 7.45 at the end, shared lock beside Plan 0142's lane, loaded | over 19 min by 1292 s, indicative, not a reading against the line; 205 tests over 10 s; the plan's `a_far_hit_with_no_sun_cell_reads_its_horizon` 38.5 s, its soak mark owed |
+| 2026-12-18 | Plan 0147 | `f784d820` | 2121 | 1580.5 | 3.11 at the start, 2.14 at the end, exclusive lock, CPU capped at 3.30 GHz | over 19 min at 3.30 GHz cap (~1113 s full-clock equivalent, down 498 s vs Plan 0136's 2078.2 s at the same cap); 132 tests over 10 s (none new from Plan 0147) |
 
 ### The readings as recorded
 
@@ -649,3 +650,20 @@ The runs and their stamps: `docs/plans/logs/0141.md`, Phase 3.
 | The same on Plan 0139's tip | 696, 28 988 | 0, 8498 |
 | Fill lines with a far hit on no computed sun cell | 0 of 191 | 0 of 94 |
 | The scope `hit` settled at the pose, against the tip before Phase 2 (three pairs) | 1.241 against 1.294 ms | 2.802 against 2.731 ms |
+
+## Gate and test-build speed (Plan 0147)
+
+2026-12-18, `2e752aa5` (Phases 1–4 + Plan 0145 merged from `main`, plus Phase 5 script hardening),
+dev reference (AMD Ryzen 9 5900HS, 16 threads, 30 GiB), RTX 3080 Laptop and llvmpipe (Mesa 26.2.5),
+`lane-run.sh 12 16G` (`mold` + `sccache`, 2 lanes in `.git/svet-lane-count`). Both timed runs were
+**loaded and CPU-capped at 3.30/4.68 GHz** (`CAPPED max 3301/4683 MHz`), so wall figures are
+indicative. Full logs in `live/p5-inc-quick.log`, `live/p5-rtx-phase.log` and
+[Plan 0147's readings log](../plans/logs/0147.md).
+
+| Reading | Conditions & lock | Result |
+|---|---|---|
+| Startup compute pipelines (`Frame::new` / `Frame::with_threads`, `ee08f1fb`) | RTX 3080 Laptop & llvmpipe Mesa 26.2.5 | **6** (`5` in `pipeline_build_times` + `exposure`), down from 13 |
+| Lavapipe `PipelineCache` (`a_software_adapter_uses_the_pipeline_cache`, `ee08f1fb`) | llvmpipe Mesa 26.2.5, `shared` lock | Cold write 84 B; fresh device reads **84 B** (`> 0 B`) |
+| Incremental `quick` on 1-file `svet-render` touch (`test-changed.mjs --profile quick`) | No lock; load 18.12 -> 14.42, CAPPED 3.30 GHz | **55.55 s** compile+link (0 `gpu_*`, 0 examples) + **97.54 s** run (987 passed, 43 skipped, 11 `heavy-cpu` serial) = **153.92 s** wall |
+| 1-binary RTX `scripts/lane.sh phase gpu_no_record` on 1-file `svet-render` touch | `rtx` perf lock for GPU step; load 11.55 -> 11.43, CAPPED 3.30 GHz | **239.32 s** wall (clippy 6 crates w/o `wasm` 41.54 s; `quick` compile 10.84 s + run 101.30 s; doctests 0.19 s compile; `gpu_no_record` compile **3.59 s** + RTX run **73.61 s**, 5/5 passed) |
+| Warm Lavapipe `--workspace --profile gate` (`f784d820`) | Exclusive perf lock, `LANE_SLOT=gpu`, `lane-run.sh auto`, llvmpipe Mesa 26.2.5; load 3.11 -> 2.14, CAPPED 3.30 GHz | **1580.492 s** nextest wall (26m 20.5s; `74 s` build -> `1656.3 s` total), **2,121/2,121 passed** (329 skipped), 66.9 min serial, 132 over 10 s (~1,113 s full-clock equivalent; -498 s vs Plan 0136's `2078.2 s` at 3.30 GHz cap) |

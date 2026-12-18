@@ -1,7 +1,7 @@
 //! The probe volume (ADR-0023) as ADR-0043's lamp-bounce channel, on the software adapter
 //! (lavapipe): the gather over preset probes, and the update fed by the headlamp alone.
 
-mod support;
+use flythrough::test_support as support;
 
 use support::*;
 use svet_render::GpuWorld;

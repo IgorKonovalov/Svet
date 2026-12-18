@@ -1,7 +1,7 @@
 //! `ruins_lake.png`: the ruins demo world's `lake` shot at the Floor profile on the software
 //! adapter (lavapipe), 320 x 180, blessed with `SVET_BLESS=1`.
 
-mod support;
+use flythrough::test_support as support;
 
 use support::{HEIGHT, SyncNow, WIDTH, assert_golden_ssim, software_device};
 use svet_render::exposure::{AutoExposure, Exposure};

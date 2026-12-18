@@ -3,8 +3,8 @@
 //! 1 with the lamp off, and its floor hits. Not the emissive light-sample mirror's
 //! (`gpu_lights.rs`).
 
-use flythrough::cave::ROCK;
-use flythrough::cave_materials;
+use crate::cave::ROCK;
+use crate::cave_materials;
 use svet_render::test_support::FrameSetters;
 use svet_render::{
     Camera, Frame, LightSettings,

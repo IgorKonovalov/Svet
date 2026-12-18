@@ -7,7 +7,7 @@
 //! outdoor auto exposure, `--trees sparse` at `LEAF_FILL` unless a test names another).
 //! Lavapipe, 320 x 180, blessed with `SVET_BLESS=1`.
 
-mod support;
+use flythrough::test_support as support;
 
 use flythrough::daylight::{BODY_RADIUS_DEG, Clock};
 use flythrough::outdoor::{BASE_Z, GRASS, OutdoorSource, SOIL, Spawn};

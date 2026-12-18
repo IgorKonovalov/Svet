@@ -511,7 +511,7 @@ mod reading {
     #[test]
     #[ignore = "reading"]
     fn the_fsr2_stages_after_the_turn() {
-        let specs = std::env::var("SVET_WOBBLE_FSR").unwrap_or_else(|_| {
+        let specs = std::env::var("SVET_WOBBLE_SPEC").unwrap_or_else(|_| {
             "calm;calm,scale=1.3;calm,scale=1;calm,phases=8;calm,phases=32;calm,farn=2/6;\
              albedo;albedo,scale=1"
                 .into()
@@ -532,7 +532,7 @@ mod reading {
     #[test]
     #[ignore = "reading"]
     fn the_far_flips_by_term() {
-        let specs = std::env::var("SVET_WOBBLE_TERMS")
+        let specs = std::env::var("SVET_WOBBLE_SPEC")
             .unwrap_or_else(|_| "calm;calm,keyoff;albedo;calm,normals".into());
         let Some((mut rig, cam0)) = forest_rig(8) else {
             return;

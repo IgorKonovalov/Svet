@@ -14,10 +14,7 @@ use svet_net::{Client, Event, Server, mem_pair};
 use svet_world::hash::Fnv1a;
 use svet_world::*;
 
-#[path = "support/fixtures.rs"]
-mod fixtures;
-#[path = "support/vectors.rs"]
-mod vectors;
+use flythrough::test_support::{fixtures, vectors};
 use vectors::{dig_inputs, hash_result, vector_ops};
 
 const SEED: u64 = 0x5EED_0001;

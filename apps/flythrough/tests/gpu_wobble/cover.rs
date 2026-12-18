@@ -295,7 +295,7 @@ mod reading {
         // `SVET_COVER=<pose>[+<arm spec>]`: the arm (`Arm::from_spec`, `default` unless given)
         // the frames are rendered under; the port's check reads the CPU march
         // (`Columns::horizon`).
-        let var = std::env::var("SVET_COVER").unwrap_or_else(|_| "w3".into());
+        let var = std::env::var("SVET_WOBBLE_SPEC").unwrap_or_else(|_| "w3".into());
         let (pose, spec) = var.split_once('+').unwrap_or((&var, "default"));
         let pose = pose.to_owned();
         let tag = if spec == "default" {

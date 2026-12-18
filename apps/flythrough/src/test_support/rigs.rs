@@ -8,7 +8,6 @@ use svet_render::{
     Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow, Presenter,
     settings::UpscalerKind, wgpu,
 };
-use svet_world::*;
 
 #[allow(
     unused_imports,
@@ -26,11 +25,9 @@ pub const SETTLE: u32 = 32;
 /// The level the fly-through generates with `--level --seed 1`, its ore emissive (the
 /// fly-through's default), and its spawn pose.
 pub fn level() -> (World, svet_render::Camera) {
-    let source = flythrough::cave::CaveSource::new(
-        1,
-        ChunkExtent::new([0, 0, 0], flythrough::cave::LEVEL_CHUNKS),
-    );
-    let table = flythrough::with_emissive_ore(&flythrough::cave_materials());
+    let source =
+        crate::cave::CaveSource::new(1, ChunkExtent::new([0, 0, 0], crate::cave::LEVEL_CHUNKS));
+    let table = crate::with_emissive_ore(&crate::cave_materials());
     let world = World::generate(source.extent, &source, &table);
     let camera = camera_looking_x(source.spawn().0.map(|v| v as f32 + 0.5));
     (world, camera)
@@ -41,7 +38,7 @@ pub fn level_rig(
     world: &World,
     camera: &svet_render::Camera,
 ) -> Option<(wgpu::Device, wgpu::Queue, GpuWorld)> {
-    let pool = flythrough::level_pool_units(world) * svet_render::internals::UNIT_BYTES;
+    let pool = crate::level_pool_units(world) * svet_render::internals::UNIT_BYTES;
     let (device, queue) = software_device(pool)?;
     let cfg = GpuWorldConfig {
         budget_bytes: 256 << 20,
@@ -535,7 +532,7 @@ pub fn lamp_term(lamp: &svet_render::Light, light_floor: f32, p: [f32; 3], n: [f
 
 /// The cave's table plus a translucent red glass row (opacity 0.5), and the glass's id.
 pub fn glass_table() -> (MaterialTable, MaterialId) {
-    let mut t = flythrough::cave_materials();
+    let mut t = crate::cave_materials();
     let glass = t.push(Material {
         albedo: [0.9, 0.1, 0.1],
         flags: MaterialFlags::TRANSLUCENT,
@@ -564,7 +561,7 @@ pub fn translucent_world() -> std::sync::Arc<World> {
         );
         writer.apply(&op).expect("the box is resident");
     };
-    fill([44, 0, 0], [46, 128, 128], flythrough::cave::ROCK);
+    fill([44, 0, 0], [46, 128, 128], crate::cave::ROCK);
     fill([36, 56, 56], [38, 72, 72], glass);
     world
 }
@@ -756,7 +753,7 @@ pub fn lamp_reading(
     if !full {
         return r;
     }
-    let ore = flythrough::cave::ORE;
+    let ore = crate::cave::ORE;
     let mut dim = settled(false, 0);
     dim.set_emission_scale(ore, 0.25);
     for _ in 0..64 {
@@ -921,7 +918,7 @@ pub fn still_vein_flicker_with(
     let (mut writer, _residency) = World::generate(
         source.extent,
         &source,
-        &flythrough::with_emissive_ore(&flythrough::cave_materials()),
+        &crate::with_emissive_ore(&crate::cave_materials()),
     )
     .into_writer();
     let world = std::sync::Arc::clone(writer.world());

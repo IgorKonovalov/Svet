@@ -11,8 +11,7 @@ use flythrough::{LogicChoice, Mode as Replay, cave_materials, replay_file_with};
 use svet_net::{Client, Event, Logic, Server, mem_pair};
 use svet_world::*;
 
-#[path = "support/vectors.rs"]
-mod vectors;
+use flythrough::test_support::vectors;
 use vectors::dig_inputs;
 
 const SEED: u64 = 0x5EED_0001;

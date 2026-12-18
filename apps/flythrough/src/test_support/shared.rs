@@ -1,31 +1,12 @@
 //! Shared fixtures for the GPU tests: the software adapter, the golden scene, PNG files and
 //! image comparisons.
-#![allow(dead_code, reason = "shared across test binaries; each uses a subset")]
-
-pub mod aliasing;
-pub mod bake;
-pub mod baked;
-pub mod cover;
-pub mod defects;
-pub mod lights;
-pub mod look;
-pub mod media;
-pub mod queue;
-pub mod rigs;
-pub mod rules;
-pub mod settle;
-pub mod showcase;
-pub mod stillness;
-pub mod streamed;
-pub mod terms;
-pub mod wobble;
 
 use std::path::PathBuf;
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_world::lod::ChunkMips;
 
-use flythrough::cave::CaveSource;
-use flythrough::cave_materials;
+use crate::cave::CaveSource;
+use crate::cave_materials;
 use svet_render::{Camera, GpuWorldError, SyncStats, wgpu};
 use svet_world::*;
 
@@ -313,7 +294,7 @@ pub fn assert_golden_ssim(name: &str, rgba: &[u8], floor: f64) {
 
 // ---- The surface-look harness (tests/gpu_look.rs) ----
 
-use flythrough::cave::ROCK;
+use crate::cave::ROCK;
 use svet_render::glam::Vec3;
 use svet_render::{
     Frame, GpuWorld, GpuWorldConfig, LightSettings,
@@ -673,5 +654,5 @@ pub fn differing_bytes(a: &[u8], b: &[u8]) -> usize {
 
 /// The cave's materials with the ore emissive: the table the bake and queue tests light.
 pub fn cave_table() -> MaterialTable {
-    flythrough::with_emissive_ore(&flythrough::cave_materials())
+    crate::with_emissive_ore(&crate::cave_materials())
 }

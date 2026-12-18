@@ -2,24 +2,34 @@
 //! input its build reads: nextest runs each test in a process of its own, so a fixture shared
 //! across tests is built once per key, not once per binary. A file lock orders the tests that
 //! ask at once (the first builds, the rest wait and read); a file whose key differs, or that
-//! does not decode, is rebuilt. Taken by `#[path]`, apart from the GPU fixtures of `mod.rs`.
+//! does not decode, is rebuilt.
 //!
 //! The trap: the key must hold every input, the code included. [`source_key`] hashes the
 //! source files a build runs through; a file the build reaches that the caller leaves out of
 //! its list lets a stale fixture pass.
-#![allow(dead_code, reason = "shared across test binaries; each uses a subset")]
 
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 
 use svet_world::hash::Fnv1a;
 
-/// `target/test-fixtures/`, beside nextest's `target/tmp/`.
+/// `target/test-fixtures/`, under `CARGO_TARGET_DIR` when set, else beside the running test
+/// binary's profile directory (`<target>/<profile>/deps/<binary>`), falling back to the
+/// workspace's `target/test-fixtures`.
 pub fn dir() -> PathBuf {
-    Path::new(env!("CARGO_TARGET_TMPDIR"))
-        .parent()
-        .expect("the target directory")
-        .join("test-fixtures")
+    if let Some(target) = std::env::var_os("CARGO_TARGET_DIR") {
+        return PathBuf::from(target).join("test-fixtures");
+    }
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(parent) = exe.ancestors().find(|p| {
+            p.file_name()
+                .is_some_and(|n| n == "deps" || n == "examples")
+        })
+        && let Some(target) = parent.parent().and_then(Path::parent)
+    {
+        return target.join("test-fixtures");
+    }
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/test-fixtures")
 }
 
 /// The FNV-1a hash of the files under `paths` (each a file or a directory read recursively,

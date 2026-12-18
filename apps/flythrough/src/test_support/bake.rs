@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use svet_render::test_support::FrameSetters;
 
-use flythrough::cave::{ORE, ROCK};
+use crate::cave::{ORE, ROCK};
 use svet_render::{
     BakeSettings, Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
     exposure::Exposure, settings::Lighting, wgpu,

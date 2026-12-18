@@ -1,13 +1,11 @@
 //! The grown items the planted tests share, cached on disk (`fixtures.rs`): the class set
-//! [`flythrough::trees::grown::build_classes`] gives, and single rows of
-//! [`flythrough::trees::species::grow_row`]. An item round-trips whole: its prefab, anchor,
-//! weight, drape, rest, footing, remaps and far copies. Taken by `#[path]` beside
-//! `fixtures.rs` (as `mod fixtures`).
-#![allow(dead_code, reason = "shared across test binaries; each uses a subset")]
+//! [`crate::trees::grown::build_classes`] gives, and single rows of
+//! [`crate::trees::species::grow_row`]. An item round-trips whole: its prefab, anchor,
+//! weight, drape, rest, footing, remaps and far copies.
 
 use std::sync::Arc;
 
-use flythrough::trees::grown::{self, Built};
+use crate::trees::grown::{self, Built};
 use svet_world::grow::{GrowEnd, Node, Skeleton};
 use svet_world::plant::{Drape, FarCopy, Item};
 use svet_world::wire::{Reader, WireError, Writer};
@@ -61,7 +59,7 @@ pub fn rows(index: usize, seeds: std::ops::Range<u64>) -> Vec<Item> {
         |b| decode_items(&mut Reader::new(b)).ok(),
         || {
             seeds
-                .map(|s| flythrough::trees::species::grow_row(s, index, 0))
+                .map(|s| crate::trees::species::grow_row(s, index, 0))
                 .collect()
         },
     )
@@ -248,7 +246,7 @@ pub fn same_item(a: &Item, b: &Item) -> bool {
 #[test]
 fn a_fixture_is_rebuilt_when_its_key_changes() {
     use std::cell::Cell;
-    let root = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("fixture-key-test");
+    let root = fixtures::dir().join(format!("fixture-key-test-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let (src, cache) = (root.join("src"), root.join("cache"));
     std::fs::create_dir_all(src.join("sub")).unwrap();
@@ -293,7 +291,7 @@ fn a_fixture_is_rebuilt_when_its_key_changes() {
 /// tree with its palette remaps, and a log (it rests), each with its far copies.
 #[test]
 fn a_grown_item_round_trips_through_the_cache() {
-    use flythrough::trees::grown::{SHRUB, TREES, grow_log, grow_species, remap_small};
+    use crate::trees::grown::{SHRUB, TREES, grow_log, grow_species, remap_small};
     let tree = remap_small(1, vec![grow_species(1, &TREES[0], 0, 0)]);
     let items: Vec<_> = [grow_species(1, &SHRUB, 3, 0), grow_log(1, 0)]
         .into_iter()

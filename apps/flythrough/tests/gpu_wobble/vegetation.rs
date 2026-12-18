@@ -300,11 +300,11 @@ pub(super) mod reading {
     #[test]
     #[ignore = "reading"]
     fn vegetation_pan() {
-        let arms = std::env::var("SVET_VEG")
+        let spec = std::env::var("SVET_WOBBLE_SPEC")
             .unwrap_or_else(|_| "bare,classic,blob0,blob32,blob64,thinned64".into());
-        let profile = std::env::var("SVET_VEG_PROFILE").unwrap_or_else(|_| "floor".into());
+        let (arms, profile) = spec.split_once('@').unwrap_or((spec.as_str(), "floor"));
         let mut arm = Arm::from_spec("default");
-        match profile.as_str() {
+        match profile {
             "floor" => {}
             "portable" => arm.out = [1280, 720],
             other => panic!("unknown profile {other}: floor or portable"),
@@ -319,7 +319,7 @@ pub(super) mod reading {
             let rig = &mut rig;
             let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("../../live/vegetation")
-                .join(&profile)
+                .join(profile)
                 .join(name);
             std::fs::create_dir_all(&dir).unwrap();
             let mut f = frame_for(rig, &arm);
