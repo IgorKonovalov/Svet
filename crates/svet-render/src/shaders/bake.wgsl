@@ -4,8 +4,8 @@
 // bindings (group 0), candidates (`draw_candidates`, `face_point`) and shadow ray (`shadowed`)
 // it uses, with two of their reads
 // replaced in the bake's module (`bake::bake_source`): the candidate table comes from the entry's
-// job slot (`bake_table_slot`, the job's `bake::job_table`) and the LOD walk's camera chunk is the
-// job's chunk (`bake_origin_chunk`). So one dispatch serves faces of many jobs. The CPU keeps the
+// job slot (`light_table_at`, the job's `bake::job_table`) and the LOD walk's camera chunk is the
+// job's chunk (`lod_origin_chunk`). So one dispatch serves faces of many jobs. The CPU keeps the
 // running sums and decides each face's stop (`bake::run`); this pass only returns each entry's
 // round of sums, which the CPU may read back frames after the submit (`bake::JobLoop`).
 //
@@ -123,11 +123,11 @@ const TABLE_SLOT: u32 = 1026u;
 // The entry's slot, set by `bake_round` before any sample.
 var<private> bake_slot: u32;
 
-fn bake_table_slot(i: u32) -> vec4<u32> {
+fn light_table_at(i: u32) -> vec4<u32> {
     return tables[bake_slot * TABLE_SLOT + i];
 }
 
-fn bake_origin_chunk() -> vec3<i32> {
+fn lod_origin_chunk() -> vec3<i32> {
     return bitcast<vec3<i32>>(tables[bake_slot * TABLE_SLOT + TABLE_SLOT - 1u].xyz);
 }
 

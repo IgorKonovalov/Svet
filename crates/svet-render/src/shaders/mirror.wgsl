@@ -84,12 +84,12 @@ fn slot_word(unit: u32, word: u32) -> u32 {
 }
 
 // The mip level a LOD-only chunk is walked at: forced, or by its squared chunk distance to the
-// camera's chunk (`Params.cam_chunk_*`, the chunk of view 0's origin).
+// LOD origin chunk (`lod_origin_chunk`, supplied by `lod_origin_camera.wgsl` or `bake.wgsl`).
 fn lod_level(chunk: vec3<i32>) -> u32 {
     if (params.forced_level != 0u) {
         return params.forced_level;
     }
-    let d = chunk - vec3<i32>(params.cam_chunk_x, params.cam_chunk_y, params.cam_chunk_z);
+    let d = chunk - lod_origin_chunk();
     let d2 = dot(d, d);
     if (d2 <= params.lod1_r2) {
         return 1u;

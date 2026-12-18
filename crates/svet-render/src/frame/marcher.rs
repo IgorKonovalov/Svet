@@ -113,7 +113,7 @@ impl Marcher {
                 pipeline_over(
                     device,
                     "hit counting",
-                    (HIT_MODULES, false),
+                    HIT_MODULES,
                     &self.overrides,
                     &[Some(world_layout), Some(&self.out_layout)],
                     "main",
@@ -161,7 +161,7 @@ impl Marcher {
         pipeline_over(
             device,
             Self::label(arm),
-            (HIT_MODULES, false),
+            HIT_MODULES,
             overrides,
             &[Some(world_layout), Some(out_layout)],
             "main",
@@ -180,7 +180,7 @@ impl Marcher {
         checked_pipeline(
             device,
             Self::label(arm),
-            &compose_over(HIT_MODULES, false, overrides),
+            &compose_over(HIT_MODULES, overrides),
             &[Some(world_layout), Some(out_layout)],
             "main",
             &Self::constants(arm),

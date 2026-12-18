@@ -5,12 +5,12 @@
 use super::*;
 use crate::gpu_world::{DrawChunk, MeshPool};
 
-/// The raster pass's own source; [`raster_source`] puts the prelude before it.
-const FAR_RASTER_WGSL: &str = include_str!("../shaders/far_raster.wgsl");
+/// The raster pass's modules after the prelude.
+const FAR_RASTER_MODULES: &[&str] = &[FAR_RASTER_WGSL];
 
 /// The raster pass's source: the prelude (`ABSENT`), then `far_raster.wgsl`.
 pub(crate) fn raster_source() -> String {
-    super::compose::compose(&[FAR_RASTER_WGSL])
+    super::compose::compose(FAR_RASTER_MODULES)
 }
 
 /// The far uniform, as `common.wgsl` declares it.
@@ -78,6 +78,8 @@ pub(crate) struct FarField {
     /// `[counting][ring_clip]` pipelines: `ring_clip = false` disables `discard` for Early-Z on
     /// frustum-interior chunks (Plan 0149 Phase 1).
     pipelines: [[std::sync::OnceLock<wgpu::RenderPipeline>; 2]; 2],
+    /// The modules a reload swapped in, which lazy raster pipeline builds join.
+    overrides: ModuleOverrides,
     pub(crate) counter: wgpu::Buffer,
     targets: Option<RasterTargets>,
     /// Attachment `TextureView`s created across [`FarField::fit`] calls (0 on steady frames).
@@ -157,6 +159,14 @@ fn texture(
     })
 }
 
+/// One rebuilt far-raster pipeline variant ([`FarField::rebuild`]).
+pub(super) struct RebuiltRaster {
+    counting: bool,
+    ring_clip: bool,
+    pub(super) label: &'static str,
+    pipeline: wgpu::RenderPipeline,
+}
+
 impl FarField {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let buffer = |label, size: u64, usage| {
@@ -189,6 +199,7 @@ impl FarField {
             pipelines: std::array::from_fn(|_| {
                 [std::sync::OnceLock::new(), std::sync::OnceLock::new()]
             }),
+            overrides: ModuleOverrides::new(),
             counter: buffer(
                 "far fragments",
                 16,
@@ -421,7 +432,9 @@ impl FarField {
                 return;
             }
             let pipeline = self.pipelines[usize::from(counting)][usize::from(ring_clip)]
-                .get_or_init(|| raster_pipeline(device, &self.layout, counting, ring_clip));
+                .get_or_init(|| {
+                    raster_pipeline_over(device, &self.layout, counting, ring_clip, &self.overrides)
+                });
             pass.set_pipeline(pipeline);
             for d in list {
                 let l = usize::from(d.level) - 1;
@@ -449,6 +462,64 @@ impl FarField {
             .drawn
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = drawn;
+    }
+
+    /// Rebuilds every built far-raster pipeline variant under `overrides` inside a validation
+    /// error scope when `changed` touches `far_raster.wgsl`.
+    pub(super) fn rebuild(
+        &self,
+        device: &wgpu::Device,
+        changed: &[&'static str],
+        overrides: &ModuleOverrides,
+    ) -> Result<Vec<RebuiltRaster>, String> {
+        if !joins(FAR_RASTER_MODULES, changed) {
+            return Ok(Vec::new());
+        }
+        let composed = compose_over(FAR_RASTER_MODULES, overrides);
+        let mut out = Vec::new();
+        for counting in [false, true] {
+            for ring_clip in [false, true] {
+                if self.pipelines[usize::from(counting)][usize::from(ring_clip)]
+                    .get()
+                    .is_some()
+                {
+                    let label = raster_label(counting, ring_clip);
+                    let pipeline = checked_raster_pipeline(
+                        device,
+                        &self.layout,
+                        label,
+                        &composed,
+                        counting,
+                        ring_clip,
+                    )?;
+                    out.push(RebuiltRaster {
+                        counting,
+                        ring_clip,
+                        label,
+                        pipeline,
+                    });
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Swaps in rebuilt far-raster pipelines and stores `overrides` for later lazy builds.
+    pub(super) fn swap(&mut self, rebuilt: Vec<RebuiltRaster>, overrides: &ModuleOverrides) {
+        for r in rebuilt {
+            self.pipelines[usize::from(r.counting)][usize::from(r.ring_clip)] =
+                std::sync::OnceLock::from(r.pipeline);
+        }
+        self.overrides.clone_from(overrides);
+    }
+}
+
+fn raster_label(counting: bool, ring_clip: bool) -> &'static str {
+    match (counting, ring_clip) {
+        (false, false) => "far raster",
+        (false, true) => "far raster clip",
+        (true, false) => "far raster counting",
+        (true, true) => "far raster counting clip",
     }
 }
 
@@ -489,20 +560,21 @@ pub fn far_raster_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
     raster_pipeline(device, &raster_layout(device), false, true)
 }
 
-/// The raster pass's pipeline, counting its fragments with `count` and applying per-fragment
-/// ring clipping (`discard`) when `ring_clip` is true.
-fn raster_pipeline(
+/// The raster pass's pipeline built from `source` (`counting` and `ring_clip` override constants).
+fn raster_pipeline_from(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
+    label: &str,
+    source: &str,
     count: bool,
     ring_clip: bool,
 ) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("far raster"),
-        source: wgpu::ShaderSource::Wgsl(raster_source().into()),
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
     });
     let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("far raster"),
+        label: Some(label),
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
@@ -519,7 +591,7 @@ fn raster_pipeline(
     };
     let cache = crate::gpu_util::pipeline_cache_for(device);
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("far raster"),
+        label: Some(label),
         layout: Some(&pl),
         vertex: wgpu::VertexState {
             module: &module,
@@ -556,6 +628,61 @@ fn raster_pipeline(
         multiview_mask: None,
         cache: cache.as_ref(),
     })
+}
+
+fn raster_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    count: bool,
+    ring_clip: bool,
+) -> wgpu::RenderPipeline {
+    raster_pipeline_from(
+        device,
+        layout,
+        raster_label(count, ring_clip),
+        &raster_source(),
+        count,
+        ring_clip,
+    )
+}
+
+fn checked_raster_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    label: &str,
+    composed: &Composed,
+    count: bool,
+    ring_clip: bool,
+) -> Result<wgpu::RenderPipeline, String> {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let pipe = raster_pipeline_from(device, layout, label, &composed.source, count, ring_clip);
+    match pollster::block_on(scope.pop()) {
+        None => Ok(pipe),
+        Some(e) => Err(locate_message(composed, label, &e.to_string())),
+    }
+}
+
+fn raster_pipeline_over(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    count: bool,
+    ring_clip: bool,
+    overrides: &ModuleOverrides,
+) -> wgpu::RenderPipeline {
+    if touches(FAR_RASTER_MODULES, overrides) {
+        let composed = compose_over(FAR_RASTER_MODULES, overrides);
+        if let Ok(pipe) = checked_raster_pipeline(
+            device,
+            layout,
+            raster_label(count, ring_clip),
+            &composed,
+            count,
+            ring_clip,
+        ) {
+            return pipe;
+        }
+    }
+    raster_pipeline(device, layout, count, ring_clip)
 }
 
 /// The clip transform of view `v` on a target `size` pixels: the inverse of `pixel_ray_offset`

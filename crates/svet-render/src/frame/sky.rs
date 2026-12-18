@@ -136,6 +136,8 @@ pub(super) struct SkyState {
     /// The sky-view pass adds the multiple-scattering term ([`Frame::set_sky_multiscatter`]).
     multiscatter: bool,
     pipes: OnceLock<SkyPipes>,
+    /// The modules a reload swapped in, which lazy sky pipeline builds join.
+    overrides: ModuleOverrides,
     /// The change rule's key: the last encode with history's.
     keys: Mutex<Option<SkyKey>>,
     /// The last encode with history raised [`LIGHTING_SKY_CHANGED`].
@@ -170,6 +172,7 @@ impl SkyState {
             dirty: AtomicBool::new(false),
             multiscatter: true,
             pipes: OnceLock::new(),
+            overrides: ModuleOverrides::new(),
             keys: Mutex::new(None),
             changed: AtomicBool::new(false),
             aerial: false,
@@ -219,11 +222,65 @@ impl SkyState {
                 .iter()
                 .zip(&layouts)
                 .map(|((label, modules, entry), layout)| {
-                    compute_pipeline(device, label, compose(modules), &[Some(layout)], entry)
+                    pipeline_over(
+                        device,
+                        label,
+                        modules,
+                        &self.overrides,
+                        &[Some(layout)],
+                        entry,
+                        &[],
+                    )
                 })
                 .collect();
             SkyPipes { layouts, pipes }
         })
+    }
+
+    /// Rebuilds every built sky LUT pipeline that joins a module of `changed` under `overrides`,
+    /// inside a validation error scope.
+    pub(super) fn rebuild(
+        &self,
+        device: &wgpu::Device,
+        changed: &[&'static str],
+        overrides: &ModuleOverrides,
+    ) -> Result<Vec<(usize, &'static str, wgpu::ComputePipeline)>, String> {
+        let Some(p) = self.pipes.get() else {
+            return Ok(Vec::new());
+        };
+        let mut out = Vec::new();
+        for (i, &(label, modules, entry)) in SKY_PASSES.iter().enumerate() {
+            if joins(modules, changed) {
+                let pipe = checked_pipeline(
+                    device,
+                    label,
+                    &compose_over(modules, overrides),
+                    &[Some(&p.layouts[i])],
+                    entry,
+                    &[],
+                )?;
+                out.push((i, label, pipe));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Swaps in rebuilt sky LUT pipelines and stores `overrides` for later lazy builds; marks the
+    /// transmittance and multiple-scattering LUTs dirty when either pass was rebuilt.
+    pub(super) fn swap(
+        &mut self,
+        rebuilt: Vec<(usize, &'static str, wgpu::ComputePipeline)>,
+        overrides: &ModuleOverrides,
+    ) {
+        if let Some(p) = self.pipes.get_mut() {
+            for (i, _, pipe) in rebuilt {
+                p.pipes[i] = pipe;
+                if i < 2 {
+                    self.dirty.store(true, Ordering::Relaxed);
+                }
+            }
+        }
+        self.overrides.clone_from(overrides);
     }
 
     /// The change rule at an encode with history: whether the sky jumped since the last one

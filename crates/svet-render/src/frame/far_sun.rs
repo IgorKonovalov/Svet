@@ -11,12 +11,29 @@
 //! is copied first into a scratch texture the pass reads it back from; a second dispatch writes
 //! the two mips over level 3 of the batch's level-3 tiles.
 
-use super::compose::{COMMON_WGSL, HITREC_WGSL, MIRROR_WGSL, SUN_TERM_WGSL, WALK_WGSL, compose};
+use super::compose::{
+    COMMON_WGSL, HITREC_WGSL, LOD_ORIGIN_CAMERA_WGSL, MIRROR_WGSL, SUN_TERM_WGSL, WALK_WGSL,
+    compose,
+};
 use super::*;
 use crate::gpu_world::sun_term::{FAR_SUN_TILES, SunKey, SunTile};
 use crate::sky::SkyUniform;
 
 const FAR_SUN_WGSL: &str = include_str!("../shaders/far_sun.wgsl");
+
+/// The modules the far sun term passes compose after the prelude.
+pub(super) const FAR_SUN_MODULES: &[&str] = &[
+    COMMON_WGSL,
+    MIRROR_WGSL,
+    LOD_ORIGIN_CAMERA_WGSL,
+    WALK_WGSL,
+    HITREC_WGSL,
+    SKY_ATMOSPHERE_WGSL,
+    SKY_WGSL,
+    SUN_TERM_WGSL,
+    KEY_HORIZON_WGSL,
+    FAR_SUN_WGSL,
+];
 
 /// The map cells of a tile along each axis over a workgroup's edge: a tile's workgroups along
 /// x and y.
@@ -27,17 +44,7 @@ const KEPT_ROW: u32 = 16;
 
 /// The pass's source as its pipeline composes it.
 pub(super) fn far_sun_source() -> String {
-    compose(&[
-        COMMON_WGSL,
-        MIRROR_WGSL,
-        WALK_WGSL,
-        HITREC_WGSL,
-        SKY_ATMOSPHERE_WGSL,
-        SKY_WGSL,
-        SUN_TERM_WGSL,
-        KEY_HORIZON_WGSL,
-        FAR_SUN_WGSL,
-    ])
+    compose(FAR_SUN_MODULES)
 }
 
 /// What the sun term's pass wrote in the last frame that ran it, or in a drain.
@@ -57,6 +64,8 @@ pub(crate) struct FarSun {
     /// The store's mips over level 3 (`far_sun_mips`) and its group 1's layout.
     mips: std::sync::OnceLock<wgpu::ComputePipeline>,
     mips_layout: wgpu::BindGroupLayout,
+    /// The modules a reload swapped in, which lazy pipeline builds join.
+    overrides: ModuleOverrides,
     /// The kept tiles' store as last written, a 32 x 32 block a batch slot.
     kept: std::sync::OnceLock<wgpu::Texture>,
     tiles: wgpu::Buffer,
@@ -177,6 +186,7 @@ impl FarSun {
             layouts: [world, own],
             mips: std::sync::OnceLock::new(),
             mips_layout,
+            overrides: ModuleOverrides::new(),
             kept: std::sync::OnceLock::new(),
             tiles: buffer(
                 "far sun tiles",
@@ -197,26 +207,84 @@ impl FarSun {
 
     fn main_pipeline(&self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
         self.pipeline.get_or_init(|| {
-            compute_pipeline(
+            pipeline_over(
                 device,
                 "far sun",
-                far_sun_source(),
+                FAR_SUN_MODULES,
+                &self.overrides,
                 &[Some(&self.layouts[0]), Some(&self.layouts[1])],
                 "far_sun",
+                &[],
             )
         })
     }
 
     fn mips_pipeline(&self, device: &wgpu::Device) -> &wgpu::ComputePipeline {
         self.mips.get_or_init(|| {
-            compute_pipeline(
+            pipeline_over(
                 device,
                 "far sun mips",
-                far_sun_source(),
+                FAR_SUN_MODULES,
+                &self.overrides,
                 &[Some(&self.layouts[0]), Some(&self.mips_layout)],
                 "far_sun_mips",
+                &[],
             )
         })
+    }
+
+    /// Rebuilds the built far-sun pipelines under `overrides` inside a validation error scope when
+    /// `changed` touches any of [`FAR_SUN_MODULES`].
+    pub(super) fn rebuild(
+        &self,
+        device: &wgpu::Device,
+        changed: &[&'static str],
+        overrides: &ModuleOverrides,
+    ) -> Result<(Option<wgpu::ComputePipeline>, Option<wgpu::ComputePipeline>), String> {
+        if !joins(FAR_SUN_MODULES, changed) {
+            return Ok((None, None));
+        }
+        let composed = compose_over(FAR_SUN_MODULES, overrides);
+        let main = if self.pipeline.get().is_some() {
+            Some(checked_pipeline(
+                device,
+                "far sun",
+                &composed,
+                &[Some(&self.layouts[0]), Some(&self.layouts[1])],
+                "far_sun",
+                &[],
+            )?)
+        } else {
+            None
+        };
+        let mips = if self.mips.get().is_some() {
+            Some(checked_pipeline(
+                device,
+                "far sun mips",
+                &composed,
+                &[Some(&self.layouts[0]), Some(&self.mips_layout)],
+                "far_sun_mips",
+                &[],
+            )?)
+        } else {
+            None
+        };
+        Ok((main, mips))
+    }
+
+    /// Swaps in rebuilt far-sun pipelines and stores `overrides` for later lazy builds.
+    pub(super) fn swap(
+        &mut self,
+        rebuilt: (Option<wgpu::ComputePipeline>, Option<wgpu::ComputePipeline>),
+        overrides: &ModuleOverrides,
+    ) {
+        if let Some(p) = rebuilt.0 {
+            self.pipeline = std::sync::OnceLock::from(p);
+        }
+        if let Some(p) = rebuilt.1 {
+            self.mips = std::sync::OnceLock::from(p);
+        }
+        self.overrides.clone_from(overrides);
     }
 
     fn kept(&self, device: &wgpu::Device) -> &wgpu::Texture {

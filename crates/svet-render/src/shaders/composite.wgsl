@@ -15,7 +15,8 @@
 //                                        output (a -1 where the texel passed around it), or
 //                                        with the filter off the temporal pass's accumulated
 //                                        emissive part
-//   4  storage texture   target_tex      rgba8unorm output
+//   4  storage texture   target_tex      rgba8unorm (composite_target_ldr.wgsl) or rgba16float
+//                                        (composite_target_hdr.wgsl) output
 //   5  texture_2d<f32>   light_pos_in    the hit positions the light was shaded at (the hit buffer)
 //   6  texture_2d<u32>   light_info_in   their hit records
 //   7  texture_2d<f32>   indirect_in     the probe gather's indirect irradiance on the
@@ -80,10 +81,10 @@ fn crack_color(found: bool, shaded: vec3<f32>, layer: vec4<f32>) -> vec3<f32> {
 @group(2) @binding(1) var hit_info_in: texture_2d<u32>;
 @group(2) @binding(2) var layer_in: texture_2d<f32>;
 @group(2) @binding(3) var irradiance_in: texture_2d<f32>;
-@group(2) @binding(4) var target_tex: texture_storage_2d<rgba8unorm, write>;
-// The shaded view stores linear radiance before exposure instead of `display` of it: FSR 2's
-// variant of this pass (frame/upscale.rs) sets this true and declares `target_tex` rgba16float.
-const HDR_TARGET: bool = false;
+// Binding 4 (`target_tex`) is declared by `composite_target_ldr.wgsl` (rgba8unorm) or
+// `composite_target_hdr.wgsl` (rgba16float). The shaded view stores linear radiance before
+// exposure instead of `display` of it when FSR 2's variant overrides `HDR_TARGET` to true.
+override HDR_TARGET: bool = false;
 @group(2) @binding(5) var light_pos_in: texture_2d<f32>;
 @group(2) @binding(6) var light_info_in: texture_2d<u32>;
 @group(2) @binding(7) var indirect_in: texture_2d<f32>;

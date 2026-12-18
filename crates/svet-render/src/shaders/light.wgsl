@@ -30,12 +30,12 @@
 // gradient passes, off in the probe rays and the bake, which see no entity.
 override ENTITY_SHADOWS: bool = false;
 
-// The frame's candidate table (ADR-0025), in light_samples from `params.light_table_base`:
-// a header slot (count, total weight as f32 bits), then per entry the start and length of an
-// emitter chunk's range and the cumulative weight up to and including it (f32 bits), in
-// chunk-coordinate order, for the chunks within the light radius of the camera.
+// The candidate table (ADR-0025): a header slot (count, total weight as f32 bits), then per entry
+// the start and length of an emitter chunk's range and the cumulative weight up to and including it
+// (f32 bits), in chunk-coordinate order. `light_table_at` is supplied by `light_table_frame.wgsl`
+// or `bake.wgsl`.
 fn table_slot(i: u32) -> vec4<u32> {
-    return bitcast<vec4<u32>>(light_samples[params.light_table_base + i]);
+    return light_table_at(i);
 }
 
 // A uniform point of face `face` of voxel `v`, from `rand` at pixel `px` (dimensions 0 and 1;
