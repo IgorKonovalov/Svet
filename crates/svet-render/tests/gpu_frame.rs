@@ -373,11 +373,12 @@ fn a_resize_builds_both_parities_once() {
     );
 }
 
-/// The compute pipelines a new frame builds: 13, read across `Frame::new` on lavapipe, the
-/// frame's own with no upscaler (FSR 2 builds its pipelines when it is selected), the hit
-/// pass's two arms, the sun term's pass and its store's mips among them; and no timed pass of the frame is an `upscale` or a `sharpen` pass.
+/// The compute pipelines a new frame builds: 6, read across `Frame::new` on lavapipe, the
+/// frame's own with no upscaler (FSR 2 and default-off passes build when selected), the hit
+/// pass's base arm and exposure among them; and no timed pass of the frame is an `upscale` or a
+/// `sharpen` pass.
 #[test]
-fn a_new_frame_builds_thirteen_pipelines_and_no_upscale_or_sharpen_pass() {
+fn a_new_frame_builds_six_pipelines_and_no_upscale_or_sharpen_pass() {
     for pass in ["upscale", "sharpen"] {
         assert!(
             !svet_render::FRAME_PASSES.contains(&pass),
@@ -391,15 +392,14 @@ fn a_new_frame_builds_thirteen_pipelines_and_no_upscale_or_sharpen_pass() {
     let _frame = Frame::new(&device, &queue, 64, 48);
     let built = svet_render::debug::compute_pipelines_created() - made;
     println!("Frame::new built {built} compute pipelines");
-    assert_eq!(built, 13);
+    assert_eq!(built, 6);
 }
 
 /// A frame whose start-up pipelines are created on 4 threads renders the first frame of the
 /// one-chunk floor byte for byte as one created on 1 does, and both create the same pipelines
-/// once each: the 13 a new frame builds (by the process's pipeline count across each
-/// creation; 10 of them the start-up build's, the hit pass's two (`FAR_WALK` false and true)
-/// and every non-lazy pass of the table, the others the exposure pass's and the sun term's
-/// two), each listed in `pipeline_build_times` under a
+/// once each: the 6 a new frame builds (by the process's pipeline count across each
+/// creation; 5 of them the start-up build's: `hit`, `temporal`, `variance`, `atrous`,
+/// `composite`, the other the exposure pass's), each listed in `pipeline_build_times` under a
 /// label of its own. The entity set's build is left out: on lavapipe it takes the test past
 /// the soak line.
 #[test]
@@ -425,12 +425,11 @@ fn the_passes_built_on_four_threads_are_the_passes_built_on_one() {
             2,
             "the listers the consumer's workers leave"
         );
-        assert_eq!(created, 13, "{threads} threads: the frame's creation");
-        // The 13 less the exposure pass's and the sun term's two, which the frame builds beside
-        // the table.
+        assert_eq!(created, 6, "{threads} threads: the frame's creation");
+        // The 6 less the exposure pass's, which the frame builds beside the table.
         assert_eq!(
             svet_render::debug::pipeline_build_times(&frame).len(),
-            10,
+            5,
             "{threads} threads"
         );
         let mut labels: Vec<&str> = svet_render::debug::pipeline_build_times(&frame)
@@ -452,7 +451,10 @@ fn the_passes_built_on_four_threads_are_the_passes_built_on_one() {
     let (one_labels, one) = build(1);
     let (four_labels, four) = build(4);
     assert_eq!(four_labels, one_labels);
-    assert_eq!(one_labels.len(), 10);
+    assert_eq!(
+        one_labels,
+        ["atrous", "composite", "hit", "temporal", "variance"]
+    );
     assert!(one.iter().any(|&b| b != 0), "the first frame is not blank");
     assert!(four == one, "the first frames differ");
 }
@@ -528,7 +530,13 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
     };
     let mut frame = Frame::new(&device, &queue, 1280, 720);
     let before = frame.frame_bytes();
-    let pool = 128u64 << 20;
+    let pool = frame
+        .lighting()
+        .bake_pool_bytes
+        .min(device.limits().max_storage_buffer_binding_size);
+    if !svet_render::test_support::hardware_named() {
+        assert_eq!(pool, 128u64 << 20);
+    }
     println!("frame_bytes at 1280x720: {before} B before the store, pool {pool} B");
     let base = with_direct_inventory(1280, 720) + VIS_PAIR;
     assert_eq!(base, 164_342_312);
@@ -691,33 +699,41 @@ fn a_frame_reads_the_voxel_size_from_the_mirror_it_encodes() {
     assert_eq!(sky, 0.05, "the sky's metres per voxel");
 }
 
-/// The test devices' pipeline cache skips a software adapter: no cache file is named for it,
-/// none is open after its device opens, the renderer builds through no cache, and a write-back
-/// writes nothing (Plan 0094 Phase 2a bar 4, the gate's half; a software driver's cache holds
-/// no compiled code, 84 B of data on llvmpipe).
+/// The test devices' pipeline cache covers a software adapter when the adapter supports
+/// `Features::PIPELINE_CACHE` (Plan 0147 Phase 1): `pipeline_cache_file` returns `Some(...)`,
+/// a cold `Frame::new` writes non-empty cache bytes, and a second device reads those warm bytes
+/// (`> 0 B`).
 #[test]
-fn a_software_adapter_opens_no_pipeline_cache() {
+fn a_software_adapter_uses_the_pipeline_cache() {
     use svet_render::test_support::{
-        device_on, open_pipeline_cache_file, pipeline_cache_file, pipeline_cache_root,
-        software_adapter, write_back_pipeline_cache,
+        device_on, open_pipeline_cache_file, pipeline_cache_file, software_adapter,
+        write_back_pipeline_cache,
     };
     let Some(adapter) = software_adapter() else {
         return;
     };
-    let key = wgpu::util::pipeline_cache_key(&adapter.get_info());
-    let dir = pipeline_cache_root().zip(key).map(|(r, k)| r.join(k));
-    let files = || {
-        dir.as_ref()
-            .and_then(|d| std::fs::read_dir(d).ok())
-            .map_or(0, Iterator::count)
-    };
-    let before = files();
-    assert_eq!(pipeline_cache_file(&adapter), None);
-    let (_device, _queue) = device_on(&adapter, 16 << 20, wgpu::Features::empty());
-    assert_eq!(open_pipeline_cache_file(), None);
-    assert!(svet_render::debug::pipeline_cache_data().is_none());
+    if !adapter.features().contains(wgpu::Features::PIPELINE_CACHE) {
+        assert_eq!(pipeline_cache_file(&adapter), None);
+        return;
+    }
+    let file = pipeline_cache_file(&adapter).expect("CPU adapter with PIPELINE_CACHE has a file");
+    let (device, queue) = device_on(&adapter, 16 << 20, wgpu::Features::empty());
+    assert_eq!(open_pipeline_cache_file().as_ref(), Some(&file));
+    let _frame = Frame::new(&device, &queue, 64, 48);
+    let data = svet_render::debug::pipeline_cache_data(&device)
+        .expect("CPU adapter pipeline cache returns data");
+    assert!(!data.is_empty(), "cache data is non-empty after Frame::new");
     write_back_pipeline_cache();
-    assert_eq!(files(), before, "files under {dir:?}");
+    assert_eq!(open_pipeline_cache_file(), None);
+    let written = std::fs::read(&file).expect("cache file written back");
+    assert!(!written.is_empty(), "written cache file is non-empty");
+    let (device2, queue2) = device_on(&adapter, 16 << 20, wgpu::Features::empty());
+    assert_eq!(open_pipeline_cache_file().as_ref(), Some(&file));
+    let _frame2 = Frame::new(&device2, &queue2, 64, 48);
+    let warm = svet_render::debug::pipeline_cache_data(&device2)
+        .expect("second device pipeline cache returns data");
+    assert!(!warm.is_empty(), "second device cache data is non-empty");
+    write_back_pipeline_cache();
 }
 
 /// The test devices' pipeline cache pays on a hardware adapter (Plan 0094 Phase 2a bar 4, the
@@ -869,13 +885,13 @@ mod reading {
                         fallback: true,
                     })
                 };
-                svet_render::debug::set_pipeline_cache(Some(cache));
+                svet_render::debug::set_pipeline_cache(&device, Some(cache));
                 let t = std::time::Instant::now();
                 let f = Frame::with_sizes(&device, &queue, [853, 480], [1280, 720]);
                 f.prepare_entities();
                 let ms = t.elapsed().as_secs_f64() * 1e3;
-                let out = svet_render::debug::pipeline_cache_data();
-                svet_render::debug::set_pipeline_cache(None);
+                let out = svet_render::debug::pipeline_cache_data(&device);
+                svet_render::debug::set_pipeline_cache(&device, None);
                 (ms, out)
             };
             let (cold, data) = build(None);

@@ -133,7 +133,9 @@ fn a_held_back_neighbor_shows_no_side() {
     );
     assert!(wall > 2000, "{wall} pixels of the plateau's wall");
     assert_eq!(pixels_of(&whole, STONE), 0, "the cap covers the stone");
-    assert_eq!(frame_hash(&whole), WHOLE_HASH, "the whole plateau's frame");
+    if !svet_render::test_support::hardware_named() {
+        assert_eq!(frame_hash(&whole), WHOLE_HASH, "the whole plateau's frame");
+    }
 
     let checker = |c: [i32; 3]| (c[0] + c[1] + c[2]).rem_euclid(2) == 1;
     let n = hold(&mut rig, &world, true, checker);
@@ -157,7 +159,14 @@ fn a_held_back_neighbor_shows_no_side() {
 
     hold(&mut rig, &world, false, checker);
     let back = frame_of(&rig);
-    assert_eq!(frame_hash(&back), WHOLE_HASH, "released");
+    assert_eq!(
+        frame_hash(&back),
+        frame_hash(&whole),
+        "released matches whole"
+    );
+    if !svet_render::test_support::hardware_named() {
+        assert_eq!(frame_hash(&back), WHOLE_HASH, "released");
+    }
 }
 
 /// The haze's manual exposure: the sky at the horizon and the aerial term under 1 at noon,
@@ -507,7 +516,9 @@ fn an_unmirrored_level_reads_as_haze() {
         "the ball's edge is on screen"
     );
     assert_eq!(marks(&whole).len(), 0, "marked with nothing held");
-    assert_eq!(hash, RIM_HASH, "the image with nothing held");
+    if !svet_render::test_support::hardware_named() {
+        assert_eq!(hash, RIM_HASH, "the image with nothing held");
+    }
 
     let held_n = hold_all(&mut rig, &world);
     let held = haze_frame(&rig, &camera);

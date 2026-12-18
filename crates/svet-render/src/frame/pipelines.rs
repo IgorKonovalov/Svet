@@ -217,7 +217,7 @@ pub(crate) const PASSES: [PassSpec; 16] = [
         constants: &[("ENTITY_SHADOWS", 1.0)],
         groups: &[W, E, E, Group::Own(&[Io::Float, Io::Uint, Io::Float, F16])],
         arms: false,
-        lazy: false,
+        lazy: true,
     },
     PassSpec {
         label: "variance",
@@ -322,7 +322,7 @@ pub(crate) const PASSES: [PassSpec; 16] = [
         constants: &[],
         groups: &[W, E, Group::Own(&[Io::Float, Io::Uint, F16]), Group::Probes],
         arms: false,
-        lazy: false,
+        lazy: true,
     },
     // The probe update's two dispatches (`probe_update.wgsl`).
     PassSpec {
@@ -332,7 +332,7 @@ pub(crate) const PASSES: [PassSpec; 16] = [
         constants: &[],
         groups: &[W, E, E, Group::Probes],
         arms: false,
-        lazy: false,
+        lazy: true,
     },
     PassSpec {
         label: "probe_blend",
@@ -341,7 +341,7 @@ pub(crate) const PASSES: [PassSpec; 16] = [
         constants: &[],
         groups: &[W, E, E, Group::Probes],
         arms: false,
-        lazy: false,
+        lazy: true,
     },
     // The light pass with `ENTITIES` false (`entity.wgsl`): the frame's light pass while no
     // entity part is drawn ([`Frame::light_pipeline`]), built on its first use or by
@@ -470,9 +470,8 @@ impl Pipelines {
         let probe_layout = probe_layout(device);
         let built: [OnceLock<wgpu::ComputePipeline>; PASSES.len()] =
             std::array::from_fn(|_| OnceLock::new());
-        let bare: [OnceLock<wgpu::ComputePipeline>; 2] = Default::default();
-        let jobs: Vec<Job> = [Job::Hit(false, false), Job::Hit(false, true)]
-            .into_iter()
+        let bare: OnceLock<wgpu::ComputePipeline> = OnceLock::new();
+        let jobs: Vec<Job> = std::iter::once(Job::Hit(false, false))
             .chain(
                 (0..PASSES.len())
                     .filter(|&p| !PASSES[p].lazy)
@@ -488,7 +487,7 @@ impl Pipelines {
                     (entities, walk),
                     &NO_OVERRIDES,
                 );
-                let _ = bare[usize::from(walk)].set(pipe);
+                let _ = bare.set(pipe);
             }
             Job::Pass(p) => {
                 built[p].get_or_init(|| {
@@ -498,7 +497,7 @@ impl Pipelines {
             }
             Job::CompositeHdr => {}
         });
-        let bare = bare.map(|b| b.into_inner().expect("the hit jobs ran"));
+        let bare = bare.into_inner().expect("the hit job ran");
         Self {
             world_layout,
             hit: Marcher::from_parts(hit_layout, bare),
@@ -624,7 +623,10 @@ impl Pipelines {
         };
         let mut jobs: Vec<Job> = Vec::new();
         if joins(HIT_MODULES) {
-            jobs.extend([Job::Hit(false, false), Job::Hit(false, true)]);
+            jobs.push(Job::Hit(false, false));
+            if self.hit.bare_walk_built() {
+                jobs.push(Job::Hit(false, true));
+            }
             if self.hit.entities_built() {
                 jobs.extend([Job::Hit(true, false), Job::Hit(true, true)]);
             }
@@ -689,18 +691,21 @@ impl Pipelines {
         rebuilt: Rebuilt,
         overrides: ModuleOverrides,
     ) -> Option<wgpu::ComputePipeline> {
-        let mut hit: [[Option<wgpu::ComputePipeline>; 2]; 2] = Default::default();
+        let mut bare: [Option<wgpu::ComputePipeline>; 2] = Default::default();
+        let mut entities: [Option<wgpu::ComputePipeline>; 2] = Default::default();
         let mut hdr = None;
         for (job, pipe) in rebuilt.jobs.into_iter().zip(rebuilt.pipes) {
             match job {
-                Job::Hit(entities, walk) => {
-                    hit[usize::from(entities)][usize::from(walk)] = Some(pipe);
-                }
+                Job::Hit(false, walk) => bare[usize::from(walk)] = Some(pipe),
+                Job::Hit(true, walk) => entities[usize::from(walk)] = Some(pipe),
                 Job::Pass(p) => self.built[p] = OnceLock::from(pipe),
                 Job::CompositeHdr => hdr = Some(pipe),
             }
         }
-        let [bare, entities] = hit.map(|[b, w]| b.zip(w).map(|(b, w)| [b, w]));
+        let entities = entities[0]
+            .take()
+            .zip(entities[1].take())
+            .map(|(b, w)| [b, w]);
         self.hit.swap(bare, entities, &overrides);
         self.overrides = overrides;
         hdr

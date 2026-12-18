@@ -344,9 +344,10 @@ impl Frame {
             slot.store(v, std::sync::atomic::Ordering::Relaxed);
         }
         self.encode_far_sun(encoder, world, uni.p.views[0].origin);
-        // The hit pass's far walk while a sun cell of a placed layer is never computed, read
-        // after the sun term's step.
-        let walk = world.sun_terms().any_never_computed();
+        // The hit pass's far walk while the far field is active and some sun cell of a placed
+        // layer is never computed, read after the sun term's step (`far_field.wgsl` only runs
+        // `FAR_WALK` inside `far_hit_record`, after `if (!far_on()) return`).
+        let walk = self.far.on && world.far().is_some() && world.sun_terms().any_never_computed();
         self.state
             .hit_walk
             .store(walk, std::sync::atomic::Ordering::Relaxed);
