@@ -476,3 +476,75 @@ fn turning_past_a_hum_keeps_its_phase_and_level_steady_within_a_block() {
     assert!(phase < 0.2, "phase moved {phase} rad within a block");
     assert!(level < 0.25, "level moved {level} dB within a block");
 }
+
+/// Plan 0148 Phase 3: `Hrtf::nearest` and `Mixer::render` handle extreme and non-finite
+/// positions without panicking and produce finite stereo samples; `Hrtf::load` rejects
+/// non-finite `az`/`el` angles with `Err(AudioError::Pack(_))`.
+#[test]
+fn extreme_and_non_finite_positions_never_panic_and_load_rejects_bad_angles() {
+    let hrtf = Hrtf::sadie2_d2();
+    let cases = [
+        [1e25f32, -1e25, 1e25],
+        [f32::INFINITY; 3],
+        [f32::NEG_INFINITY; 3],
+        [f32::NAN; 3],
+    ];
+    for d in cases {
+        assert!(hrtf.nearest(d) < hrtf.len(), "nearest({d:?})");
+        assert!(
+            hrtf.nearest_brute_force(d) < hrtf.len(),
+            "nearest_brute_force({d:?})"
+        );
+    }
+
+    let mut mixer = Mixer::new(hrtf, 0.1);
+    let sound = Sound::new(vec![0.5f32; 4 * BLOCK]);
+    for (k, &pos) in cases.iter().enumerate() {
+        let id = VoiceId(k as u32 + 1);
+        mixer.apply(Command::Play(
+            id,
+            sound.clone(),
+            PlaySettings {
+                looping: true,
+                ..PlaySettings::at(pos)
+            },
+        ));
+    }
+    let mut out = vec![0.0f32; 2 * BLOCK];
+    for _ in 0..4 {
+        mixer.render(&mut out, BLOCK);
+        assert!(
+            out.iter().all(|s| s.is_finite()),
+            "mixer produced non-finite output on extreme/non-finite positions"
+        );
+    }
+
+    // `Hrtf::load` rejects non-finite azimuth or elevation with `AudioError::Pack`.
+    let make_pack = |az: f32, el: f32| {
+        let mut bytes = Vec::new();
+        bytes.extend_from_slice(b"VXEH");
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&RATE.to_le_bytes());
+        bytes.extend_from_slice(&4u32.to_le_bytes());
+        bytes.extend_from_slice(&1u32.to_le_bytes());
+        bytes.extend_from_slice(&az.to_le_bytes());
+        bytes.extend_from_slice(&el.to_le_bytes());
+        for _ in 0..8 {
+            bytes.extend_from_slice(&0.25f32.to_le_bytes());
+        }
+        bytes
+    };
+    assert!(Hrtf::load(&make_pack(0.0, 0.0)).is_ok());
+    for (az, el) in [
+        (f32::NAN, 0.0),
+        (0.0, f32::NAN),
+        (f32::INFINITY, 0.0),
+        (0.0, f32::NEG_INFINITY),
+    ] {
+        let err = Hrtf::load(&make_pack(az, el)).unwrap_err();
+        assert!(
+            matches!(err, AudioError::Pack(_)),
+            "({az}, {el}) -> {err:?}"
+        );
+    }
+}

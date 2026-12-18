@@ -14,10 +14,11 @@ use crate::{BLOCK, RATE, length, normalize_or, sub};
 /// sample; a step of `1e-7` is 140 dB under a unit gain.
 const SETTLE_WITHIN: f32 = 1e-7;
 
-/// `x`, or `target` when `x` is within [`SETTLE_WITHIN`] of it.
+/// `x`, or `target` when `x` is non-finite or within [`SETTLE_WITHIN`] of it.
 #[inline]
 fn settle(x: f32, target: f32) -> f32 {
-    if (x - target).abs() < SETTLE_WITHIN {
+    let target = if target.is_finite() { target } else { 0.0 };
+    if !x.is_finite() || (x - target).abs() < SETTLE_WITHIN {
         target
     } else {
         x
@@ -45,25 +46,43 @@ impl Mixer {
         for v in &mut self.voices {
             let rel = frame.local(sub(v.params.position, self.listener.position));
             let d = length(rel) * self.meters_per_voxel;
-            let dist_gain = v.acoustic.gain / d.max(1.0);
-            let target_gain = v.params.gain * dist_gain;
+            let dist_gain = if d.is_finite() && v.acoustic.gain.is_finite() {
+                v.acoustic.gain / d.max(1.0)
+            } else {
+                0.0
+            };
+            let own_gain_target = if v.params.gain.is_finite() {
+                v.params.gain
+            } else {
+                0.0
+            };
+            let target_gain = own_gain_target * dist_gain;
             let dir = normalize_or(rel, [1.0, 0.0, 0.0]);
             let dry = &mut self.dry[..n];
             // The taps read the delay line until their longest delay has passed; the direct
             // path's FIR rings for its length. The buses ring out on their own.
             let tail = v.tap_tail().max(self.spatializer.ring_frames());
             v.read(dry, tail);
+            for s in dry.iter_mut() {
+                if !s.is_finite() {
+                    *s = 0.0;
+                }
+            }
             v.since_acoustics = v.since_acoustics.saturating_add(n as u32);
-            let delay_to = if self.mix.direct_delay {
-                (d / SPEED_OF_SOUND * RATE as f32).min(MAX_DELAY_FRAMES as f32)
+            let delay_to = if self.mix.direct_delay && d.is_finite() {
+                (d / SPEED_OF_SOUND * RATE as f32).clamp(0.0, MAX_DELAY_FRAMES as f32)
             } else {
                 0.0
             };
             if !v.started {
                 v.gain = target_gain;
                 v.dist_gain = dist_gain;
-                v.own_gain = v.params.gain;
-                v.send = v.acoustic.send;
+                v.own_gain = own_gain_target;
+                v.send = if v.acoustic.send.is_finite() {
+                    v.acoustic.send
+                } else {
+                    0.0
+                };
                 v.direct_delay = delay_to;
             }
             let echo_start = write_echo(v, dry, &mut self.sends, k);
@@ -144,15 +163,24 @@ fn write_echo(v: &mut Voice, dry: &[f32], sends: &mut [f32], k: f32) -> usize {
     let runs = wrap[..first].iter_mut().chain(&mut head[..n - first]);
     // The tail's send: the same own-gained signal times the smoothed send.
     let (mut og, mut send) = (v.own_gain, v.send);
-    let send_to = v.acoustic.send;
+    let own_to = if v.params.gain.is_finite() {
+        v.params.gain
+    } else {
+        0.0
+    };
+    let send_to = if v.acoustic.send.is_finite() {
+        v.acoustic.send
+    } else {
+        0.0
+    };
     for ((r, &s), t) in runs.zip(dry.iter()).zip(sends.iter_mut()) {
-        og += (v.params.gain - og) * k;
+        og += (own_to - og) * k;
         send += (send_to - send) * k;
         *r = s * og;
         *t += s * og * send;
     }
     // Settled at the block's edge, as every smoother is: none rests in subnormals.
-    v.own_gain = settle(og, v.params.gain);
+    v.own_gain = settle(og, own_to);
     v.send = settle(send, send_to);
     v.echo_pos = (echo_start + n) % len;
     echo_start
@@ -214,10 +242,13 @@ fn lowpass(v: &mut Voice, dry: &mut [f32], k: f32) {
     let target_a = lowpass_coefficient(v.acoustic.cutoff_hz);
     if v.lowpass_a < 1.0 || target_a < 1.0 {
         let mut a = v.lowpass_a;
-        let mut y = v.lowpass;
+        let mut y = flush(v.lowpass);
         for s in dry.iter_mut() {
             a += (target_a - a) * k;
             y += a * (*s - y);
+            if !y.is_finite() {
+                y = 0.0;
+            }
             *s = y;
         }
         // Within float reach of the bypass, take it.

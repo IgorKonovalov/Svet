@@ -832,3 +832,79 @@ fn rapid_handovers_zero_no_more_than_two_blocks_of_lines_per_block() {
         clears.max_zeroed
     );
 }
+
+/// Plan 0148 Phase 3: injecting a block containing `f32::NAN` and `f32::INFINITY` into
+/// `Mixer` with reverb active produces finite output and recovers to clean finite reverb
+/// decay on subsequent finite blocks.
+#[test]
+fn nan_and_inf_blocks_do_not_poison_mixer_or_reverb() {
+    let mut m = Mixer::new(Hrtf::sadie2_d2(), 0.1);
+    m.apply(Command::SetRoom(RoomTargets {
+        t60_s: 1.5,
+        mean_free_path_m: 8.0,
+        energy: 1.0,
+    }));
+
+    // Poisoned one-shot voice containing NaN and +/-Inf samples.
+    let mut bad = vec![0.0f32; BLOCK];
+    bad[0] = f32::NAN;
+    bad[1] = f32::INFINITY;
+    bad[2] = f32::NEG_INFINITY;
+    bad[3] = 0.5;
+    m.apply(Command::Play(
+        VoiceId(1),
+        Sound::new(bad),
+        PlaySettings::at([4.0, 0.0, 0.0]),
+    ));
+    m.apply(Command::SetAcoustics(
+        VoiceId(1),
+        AcousticTargets {
+            send: 1.0,
+            gain: 1.0,
+            ..AcousticTargets::default()
+        },
+    ));
+    let mut out = vec![0.0f32; 2 * BLOCK];
+    for _ in 0..8 {
+        m.render(&mut out, BLOCK);
+        assert!(out.iter().all(|s| s.is_finite()), "non-finite output");
+    }
+
+    // Follow with a clean finite impulse and verify the reverb produces clean finite decay.
+    let mut impulse = vec![0.0f32; BLOCK];
+    impulse[0] = 1.0;
+    m.apply(Command::Play(
+        VoiceId(2),
+        Sound::new(impulse),
+        PlaySettings {
+            direct: false,
+            ..PlaySettings::at([4.0, 0.0, 0.0])
+        },
+    ));
+    m.apply(Command::SetAcoustics(
+        VoiceId(2),
+        AcousticTargets {
+            send: 1.0,
+            gain: 1.0,
+            ..AcousticTargets::default()
+        },
+    ));
+    let mut tail_energy = 0.0f64;
+    for b in 0..40 {
+        m.render(&mut out, BLOCK);
+        assert!(
+            out.iter().all(|s| s.is_finite()),
+            "block {b}: non-finite after recovery"
+        );
+        if b >= 4 {
+            tail_energy += out
+                .iter()
+                .map(|&s| f64::from(s) * f64::from(s))
+                .sum::<f64>();
+        }
+    }
+    assert!(
+        tail_energy > 1e-4,
+        "expected clean finite reverb decay, got energy {tail_energy}"
+    );
+}

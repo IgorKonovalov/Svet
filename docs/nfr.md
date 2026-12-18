@@ -392,8 +392,10 @@ read by the paired protocol of ADR-0020 (both builds aligned, alternated in one 
 
 - **Mixer callback, 32 HRTF voices, one 256-frame block:** static at most 0.6 ms, turning at
   most 1.0 ms (the proposals since Plan 0020): **missed** 0.690 and 1.144 ms (c85bac5, loaded;
-  aligned 0.657 and 1.110), accepted by the owner 2026-10-21 as recorded misses; a quiet re-read
-  is owed, then a mixer optimisation if it stays over. `cargo bench -p svet-audio --bench mixer`.
+  aligned 0.657 and 1.110), accepted by the owner 2026-10-21 as recorded misses; Plan 0148
+  Phase 3 (`CROSSFADE_256` LUT) read 0.702 and 1.119 ms (loaded, CPU-capped at 3.30/4.68 GHz;
+  turning-minus-static delta 0.417 ms vs 0.454 ms at c85bac5); an uncapped quiet re-read is
+  owed, then a mixer optimisation if it stays over. `cargo bench -p svet-audio --bench mixer`.
   Silent voices cost no more than fresh ones since Plan 0052 (1.17 ms at 64 voices, 14f3841).
 - **`Acoustics::update`, 32 sources with a 16-ray fan slice:** at most 1.1 ms: **met** 0.737 ms
   (c85bac5, loaded). `cargo bench -p flythrough --bench acoustics`.

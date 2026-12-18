@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use crate::hrtf::Hrtf;
+use crate::reverb::flush;
 use crate::{BLOCK, Listener, cross, dot, normalize_or};
 
 /// One source as the [`Spatializer`] places it, borrowed from a voice or a bus.
@@ -117,10 +118,17 @@ fn spatialize(
         for (ear, y) in old.iter_mut().enumerate() {
             convolve(input, hrtf.reversed(from, ear), &mut y[..n]);
         }
-        for (i, f) in out.chunks_exact_mut(2).enumerate() {
-            let w = crossfade_weight(i, n);
-            f[0] += old[0][i] + (new[0][i] - old[0][i]) * w;
-            f[1] += old[1][i] + (new[1][i] - old[1][i]) * w;
+        if n == BLOCK {
+            for (i, (f, &w)) in out.chunks_exact_mut(2).zip(&CROSSFADE_256).enumerate() {
+                f[0] += old[0][i] + (new[0][i] - old[0][i]) * w;
+                f[1] += old[1][i] + (new[1][i] - old[1][i]) * w;
+            }
+        } else {
+            for (i, f) in out.chunks_exact_mut(2).enumerate() {
+                let w = crossfade_weight(i, n);
+                f[0] += old[0][i] + (new[0][i] - old[0][i]) * w;
+                f[1] += old[1][i] + (new[1][i] - old[1][i]) * w;
+            }
         }
     }
     history.copy_from_slice(&input[n..]);
@@ -136,8 +144,43 @@ fn pan(gains: &mut [f32; 2], target: [f32; 2], k: f32, block: &[f32], out: &mut 
         f[0] += s * gl;
         f[1] += s * gr;
     }
-    *gains = [gl, gr];
+    *gains = [flush(gl), flush(gr)];
 }
+
+/// Compile-time `cos(x)` on `[0, pi]` accurate to full `f64` precision (10-term Taylor series
+/// on `[0, pi/2]` via `cos(pi - u) = -cos(u)`).
+const fn cos_f64(x: f64) -> f64 {
+    let half_pi = std::f64::consts::FRAC_PI_2;
+    let (u, sign) = if x > half_pi {
+        (std::f64::consts::PI - x, -1.0)
+    } else {
+        (x, 1.0)
+    };
+    let u2 = u * u;
+    let mut term = 1.0;
+    let mut sum = 1.0;
+    let mut k = 1;
+    while k <= 10 {
+        let denom = ((2 * k - 1) * (2 * k)) as f64;
+        term = -term * u2 / denom;
+        sum += term;
+        k += 1;
+    }
+    sign * sum
+}
+
+/// Precomputed raised-cosine crossfade weights for the standard 256-frame audio block,
+/// matching `0.5 - 0.5 * (PI * (i + 1) / 257.0).cos()` with zero runtime `cos()` calls.
+pub(crate) const CROSSFADE_256: [f32; BLOCK] = {
+    let mut lut = [0.0f32; BLOCK];
+    let mut i = 0;
+    while i < BLOCK {
+        let angle = std::f64::consts::PI * (i + 1) as f64 / (BLOCK + 1) as f64;
+        lut[i] = (0.5 - 0.5 * cos_f64(angle)) as f32;
+        i += 1;
+    }
+    lut
+};
 
 /// Weight of the new filter at frame `i` of an `n`-frame crossfade: a raised cosine from
 /// `0.5 - 0.5 cos(pi / (n + 1))` up to `0.5 + 0.5 cos(pi / (n + 1))`, symmetric about the
@@ -254,5 +297,27 @@ mod tests {
             worst = worst.max(rel);
         }
         println!("convolve against f64, {TAPS} taps x {BLOCK}: worst relative error {worst:e}");
+    }
+
+    /// Plan 0148 Phase 3: `CROSSFADE_256[i]` matches `0.5 - 0.5 * (PI * (i + 1) / 257.0).cos()`
+    /// (both exact `f64` and `crossfade_weight(i, BLOCK)`) within `1e-7` for every `i in 0..256`.
+    #[test]
+    fn crossfade_256_lut_matches_raised_cosine_within_1e_7() {
+        for (i, &got) in CROSSFADE_256.iter().enumerate() {
+            let exact = (0.5
+                - 0.5 * (std::f64::consts::PI * (i + 1) as f64 / (BLOCK + 1) as f64).cos())
+                as f32;
+            let diff_exact = (got - exact).abs();
+            assert!(
+                diff_exact <= 1e-7,
+                "CROSSFADE_256[{i}] = {got}, exact {exact}, diff {diff_exact:e}",
+            );
+            let scalar = crossfade_weight(i, BLOCK);
+            let diff_scalar = (got - scalar).abs();
+            assert!(
+                diff_scalar <= 1e-7,
+                "CROSSFADE_256[{i}] = {got}, scalar {scalar}, diff {diff_scalar:e}",
+            );
+        }
     }
 }

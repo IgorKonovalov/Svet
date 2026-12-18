@@ -118,7 +118,7 @@ struct Climb {
 |---|---|---|
 | 1: `svet-world` pending stamps in far and LOD streaming, `CellCoord` bounds and race test | dev | done (see Notes on `find_unsupported` return type) |
 | 2: Wasm fuel pre-charge, `Server` input caps, WASI timer cleanup and `.vox` / asset bounds | dev | done (see Notes on `corrupt_seed_0`/`2` & `svet-dst` dev-deps) |
-| 3: `svet-audio` `Hrtf::nearest` panic fix, FDN `NaN` guard and turning crossfade LUT | dev | not started |
+| 3: `svet-audio` `Hrtf::nearest` panic fix, FDN `NaN` guard and turning crossfade LUT | dev | done (see Notes on `output_hash.rs` pin & capped bench) |
 | 4: `svet-sim` and `svet-entity` bounds, parapet climb, crease stability and spider `Boxes` reuse | dev | not started |
 | 5: `svet-app` window, focus and input fixes, `svet-editor` parsing and `setup.rs` error return | dev | not started |
 
@@ -126,6 +126,7 @@ struct Climb {
 
 - Phase 1: `find_unsupported` returns `Vec<Region>` (not `Result<_, EditError>`) and `tests/collapse.rs::a_changed_cell_on_the_edge_of_the_range_has_no_neighbor_past_it` requires edge `i32` cells to run without error; `support.rs` avoids `i32` overflow via `i64` boundary-anchor bounds and saturating `measure` math while `Op::Drop`/`Op::Remove`/`Op::Pile` reject out-of-range `CellCoord`s with `Err(EditError::OutOfRange { what: Field::Coord })`.
 - Phase 2: `Server::resimulate`'s trailing-unemitted-ops check caught 1 previously silent corrupt-log case each in `svet-dst::corrupt` `corrupt_seed_0` (`[8, 0, 1, 0], 39`) and `corrupt_seed_2` (`[7, 0, 1, 0], 29`); `svet-assets` and `svet-audio` were added as `svet-dst` `[dev-dependencies]` (updating `scripts/test-changed.test.mjs`'s `rdeps(svet-assets)` pin to match the live dep graph).
+- Phase 3: exact `f64` compile-time `CROSSFADE_256` differs from glibc `cosf` by 1 ULP (`5.96e-8`) at `i = 154`; cross-platform energies and sample probes in `crates/svet-audio/tests/output_hash.rs` stayed bit-unchanged while the Linux FNV-1a pin moved `0x0bb1_bae2_e686_a53f` -> `0x0d8b_e480_6834_b873`. Mixer bench (`live/p3-mixer-bench.log`) ran loaded and CPU-capped (`3301/4683 MHz`): static `0.7015 ms`, turning `1.1187 ms` (delta `0.4172 ms` vs `0.4544 ms` at `c85bac5`); uncapped quiet re-read remains owed.
 
 ### Close triggers
 
