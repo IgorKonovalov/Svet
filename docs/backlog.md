@@ -11,7 +11,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 | [Next up](#next-up) | [`backlog/next-up.md`](backlog/next-up.md) | Ripe items whose pick-up condition is met |
 | [Look and light](#look-and-light) | [`backlog/look-and-light.md`](backlog/look-and-light.md) | Sky, sun term, bake quality, exposure, water, haze |
 | [Performance and the frame](#performance-and-the-frame) | [`backlog/performance-and-frame.md`](backlog/performance-and-frame.md) | Audit Units D & E, shaders, far raster, sync, startup, arms |
-| [World, streaming and structures](#world-streaming-and-structures) | [`backlog/world-and-streaming.md`](backlog/world-and-streaming.md) | Audit Units F & G, forest, castle, mountains, far rings |
+| [World, streaming and structures](#world-streaming-and-structures) | [`backlog/world-and-streaming.md`](backlog/world-and-streaming.md) | Audit Unit G, forest, castle, mountains, far rings |
 | [Entities](#entities) | [`backlog/entities.md`](backlog/entities.md) | Placement, smooth crawl, pathfinding, crowd scaling |
 | [Tooling, tests and process](#tooling-tests-and-process) | [`backlog/tooling-and-process.md`](backlog/tooling-and-process.md) | CPU test binaries, soak, README stills, CLI, docs, editor |
 | [Close-review leftovers, by plan](#close-review-leftovers-by-plan) | [`backlog/close-review-leftovers.md`](backlog/close-review-leftovers.md) | Non-blocking close-review items by closed plan |
@@ -107,8 +107,8 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Hit pass without far field over 3.0 ms outdoors](backlog/performance-and-frame.md#the-hit-pass-with-no-far-field-reads-over-its-30-ms-line-outdoors-on-the-rtx-2026-12-05) (12-05) — hit perf track
 - [Far raster half of RENOIR march in ruins](backlog/performance-and-frame.md#the-far-raster-is-half-the-renoirs-march-in-the-ruins-at-portable-plan-0139-phase-1-2026-12-13) (12-13) — Audit Unit D / far range
 - [Far-field column tiles dominate sync while filling](backlog/performance-and-frame.md#the-far-fields-column-tiles-are-its-syncs-largest-cost-while-filling-plan-0139-phase-6-2026-12-13) (12-13) — Audit Unit E (`sync_far`)
-- [Start wait for far ground on slow source](backlog/performance-and-frame.md#the-starts-wait-for-the-far-ground-on-a-slow-source-plan-0139-owner-answer-10-2026-12-13) (12-13) — Audit Unit F (`Ruins`)
-- [Ruins far levels fill for minutes](backlog/performance-and-frame.md#the-ruins-far-levels-fill-for-minutes-owner-2026-12-15) (12-15) — Audit Unit F (`Ruins`)
+- [Start wait for far ground on slow source](backlog/performance-and-frame.md#the-starts-wait-for-the-far-ground-on-a-slow-source-plan-0139-owner-answer-10-2026-12-13) (12-13) — far-field sync batching / ruins coarse column sharing (Plan 0150 cut ruins band/halo/site cost)
+- [Ruins far levels fill for minutes](backlog/performance-and-frame.md#the-ruins-far-levels-fill-for-minutes-owner-2026-12-15) (12-15) — re-read after Plan 0150; far-field follow-up
 - [Per-level far fill time after first frame](backlog/performance-and-frame.md#each-far-levels-fill-time-after-the-first-frame-plan-0033s-close-2026-12-11) (12-11) — next far-field reading
 - [Smaller `gpu_far_field` rigs under 10 s](backlog/performance-and-frame.md#smaller-far-rigs-under-the-10-s-line-plan-0033s-close-2026-12-11) (12-11) — next `gpu_far_field` touch
 - [Build LOD shell from coarse path](backlog/performance-and-frame.md#a-lod-chunk-is-a-full-generation-mipped-the-lod-shell-from-the-coarse-path-2026-12-02) (12-02) — clip/LOD shell unify
@@ -125,16 +125,15 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Unpicked arms expiry list](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15) (12-15) — checked every close
 - [Budget lines over with no owner](backlog/performance-and-frame.md#budget-lines-over-with-no-owner) (11-10) — frame ledger refresh
 - [Plan 0117 sync throughput and worker refocus](backlog/performance-and-frame.md#plan-0117s-followups-the-syncs-throughput-and-the-refocus-on-the-workers-2026-12-02) (12-02) — with fast-flight upload
-- [Settled start slow on `--source ruins`](backlog/performance-and-frame.md#settled-start-never-settles-on---source-ruins-2026-12-08) (12-08) — Audit Unit F
+- [Settled start slow on `--source ruins`](backlog/performance-and-frame.md#settled-start-never-settles-on---source-ruins-2026-12-08) (12-08) — re-read after Plan 0150; LOD shell residency
 - [Fast flight outruns generation at 30 m/s](backlog/performance-and-frame.md#fast-flight-outruns-generation-at-30-ms-owners-windows-2026-12-05-and-2026-12-06) (12-05) — 30 m/s window check
 - [Mirror uploads fraction of 30 m/s flight](backlog/performance-and-frame.md#the-streamed-mirror-uploads-a-fraction-of-what-a-fast-flight-lands-2026-12-04) (12-04) — paired with 30 m/s entry
 
 ## World, streaming and structures
 
-- [World generation and audio SIMD throughput](backlog/world-and-streaming.md#world-generation-and-audio-simd-throughput-owner-2026-12-17) (12-17) — Audit Unit F (Wave 2 CPU)
 - [`WorldRuntime` in `svet-runtime` & `svet-inspect` split](backlog/world-and-streaming.md#worldruntime-coordinator-in-svet-runtime-and-svet-inspect-decoupling-owner-2026-12-17) (12-17) — Audit Unit G (Wave 3 after E)
 - [One forest: pick grown trees, remove classic](backlog/world-and-streaming.md#one-forest-the-grown-trees-picked-at-a-window-classic-removed-owner-2026-12-04) (12-04) — world lane #1
-- [Stamped castle's far field](backlog/world-and-streaming.md#a-stamped-castles-far-field-the-hills-past-the-castle-owner-2026-12-15) (12-15) — world lane #2 (+ Unit F)
+- [Stamped castle's far field](backlog/world-and-streaming.md#a-stamped-castles-far-field-the-hills-past-the-castle-owner-2026-12-15) (12-15) — world lane #2 (intersecting castle coarse path; disjoint fast path landed in Plan 0150)
 - [Mountains with 1.5 km relief](backlog/world-and-streaming.md#the-mountains-15-km-of-relief-a-new-plan-owner-2026-12-15) (12-15) — world lane #3
 - [Far range past 1 km by pixel footprint](backlog/world-and-streaming.md#a-range-past-1-km-levels-and-radii-by-pixel-footprint-more-octaves-owner-2026-12-08) (12-08) — after core world lane
 - [Far-field cut readings](backlog/world-and-streaming.md#the-far-fields-cut-readings-the-strip-re-read-the-exit-line-the-forest-tables-owner-2026-12-09) (12-09) — only if window asks

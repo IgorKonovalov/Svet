@@ -27,7 +27,6 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0143](0143-the-smoothed-sky-normal-computed-once.md) | The smoothed sky normal, computed once | approved 12-15 | M10. Amended 12-17 per audit Unit C; ready for Wave 2. No knob. |
 | [0146](0146-a-video-showcase-offline-path-takes.md) | A video showcase: offline path takes | approved 12-16 | M7, ADR-0120. Starts after 0145 and the 12-17 audit units land; script `docs/showcase-script.md`. Knob: +1 flag. |
 | [0149](0149-lossless-shader-post-and-far-raster-cuts.md) | Lossless shader, post and far-raster cuts | approved 12-18 | Audit Unit D: sign-major/Early-Z far raster, temporal/store/post/FSR2 cuts, shader NaN guards. Wave 2 after 0143. No knob. |
-| [0150](0150-world-generation-and-audio-simd-throughput.md) | World generation and audio SIMD throughput | approved 12-18 | Audit Unit F: Ruins band/halo/site caches, StampedSource fast paths, tree/mip/castle cuts, SIMD HRTF. Wave 2 after 0148, no GPU lock. No knob. |
 <!-- roster:end -->
 
 ## Sequence
@@ -54,9 +53,9 @@ track takes the GPU lock and the owner's windows, so it runs one plan at a time.
        `far_pending()`, `lights.rs` binned 1D eviction, `Residency` CoW outside `write_lock`,
        single `ComputePass`/`poll`).
      - **CPU throughput (no GPU lock, parallel with GPU perf):**
-       [`0150`](0150-world-generation-and-audio-simd-throughput.md) (Unit F: `Ruins`
+       [`0150`](done/0150-world-generation-and-audio-simd-throughput.md) (Unit F: `Ruins`
        `canyon.band` and halo/site caches, `StampedSource` delegation, `--woods sizes` parallel
-       clusters, `ChunkMips` stack arrays, 8-frame SIMD HRTF convolution).
+       clusters, `ChunkMips` stack arrays, 8-frame SIMD HRTF convolution — **closed 2026-12-18**).
    - **Wave 3 (architecture boundary, once Unit E merges):** **Unit G** (`WorldRuntime` 4-way
      edit invalidation and far/settle glue in `svet-runtime`, `svet-inspect` decoupled from
      `flythrough`, WGSL `override`s replacing `.replace()` surgery, `gpu_world/far.rs` split).

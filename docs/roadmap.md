@@ -765,6 +765,20 @@ a cheap query.
   `svet-app`/`svet-editor`/`flythrough` fix focus, minimized reconfigures, release delivery,
   phase-locked `Pacing::Cap`, empty `files` clearing, scientific notation and `setup.rs` `Result`
   returns.
+- World generation and audio SIMD throughput
+  ([Plan 0150](plans/done/0150-world-generation-and-audio-simd-throughput.md), closed 2026-12-18, no ADR):
+  `Ruins` gains level-0 `canyon.band` early-outs on `Bounded::chunk`/`halo` and `RuinsSource::halo`,
+  thread-local `Halo` pooling (`decorate/halo.rs`), a 16-entry per-worker `SiteCache`, Z-culled
+  drape laying in `PlantedSource`, and `SITE_OFFSETS` on `Moss`/`Stain` (cutting overgrown canyon
+  residency 2.1x-2.5x bit-identically); `StampedSource` indexes placements in a flat AABB BVH so
+  disjoint `halo`, `column`, `coarse_chunk` and `coarse_halo` delegate straight to `base`;
+  `--woods sizes` pre-builds species crown clusters in parallel and tiles `levels_tiled` over
+  non-cubic bounds stopping at depth `n` (5.53x faster, `611.5 ms` on 4 threads); `ChunkMips`
+  short-circuits uniform chunks and packs on the stack with zero `Box` allocations; `apps/castle`
+  flattens `tile_voxels` into CSR and skips unused `.vox` encode/parse on default `--castle`
+  startup; and `svet-audio` tiles 8-frame dual-ear SIMD HRTF convolution with two-slice echo rings
+  (`375.99 us` static / `633.88 us` turning for 32 voices, both under §9's 0.6 / 1.0 ms proposals
+  even while CPU-capped at 3.30 GHz; uncapped re-read owed).
 - The interface is one editor window: `svet-editor`, egui panels around the fly-through's run
   in one process, the line protocol as the agents' way in
   ([Plan 0138](plans/done/0138-one-editor-window-around-the-fly-through.md), closed

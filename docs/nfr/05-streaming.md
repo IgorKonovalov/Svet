@@ -195,3 +195,16 @@
   378 to 385 MiB at 60 s, about 1 960 promotions a second taken from it.
 
 Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
+
+## Ruins band early-outs, halo/site caches and `SITE_OFFSETS` (Plan 0150)
+
+- **Overgrown canyon chunk and residency generation (Plan 0150 Phase 4, 2026-12-18, `d20568ba`,
+  Ryzen 9 5900HS, release, exclusive perf lock, loaded and CPU-capped at `3301 / 4683 MHz`:
+  indicative; uncapped quiet re-read owed):**
+  - `decor_cost time --scene canyon` (64 chunks `[43,19,3]..[47,23,7]`): plain **0.005 ms** vs
+    1.35 ms NFR §5 baseline (**270x** via level-0 `canyon.band` early-out), halo **0.023 ms**,
+    whole overgrown **1.737 ms** vs 5.92–5.95 ms (**3.4x**).
+  - `decor_cost residency --scene canyon --workers 4` (57,777 chunks: 17,077 full + 40,700 LOD):
+    bare **5.7 s** (**10,136 chunks/s**, 1.58x–1.91x faster vs Plan 0114's 9.0–10.9 s);
+    `--overgrown` **67.5 s** (**856 chunks/s**, 2.11x–2.50x faster vs Plan 0114's 142.4–168.9 s).
+  - Full figures and bit-identical proof hashes: [Plan 0150's readings log](../plans/logs/0150.md).
