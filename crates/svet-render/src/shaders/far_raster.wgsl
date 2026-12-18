@@ -75,6 +75,9 @@ struct FarField {
 @group(0) @binding(5) var<uniform> far: FarField;
 
 override COUNT_FRAGMENTS: bool = false;
+// When false, every fragment lies strictly inside `[switch_t[k - 1], end_t[k - 1])`: no `discard`
+// runs, letting hardware Early-Z reject occluded fragments (Plan 0149 Phase 1).
+override RING_CLIP: bool = true;
 
 // The depth of the near plane, one voxel.
 const RASTER_NEAR: f32 = 1.0;
@@ -169,19 +172,21 @@ fn clip_mirrored(k: u32, p: vec3<f32>) -> bool {
 
 @fragment
 fn fs(in: VOut) -> FOut {
-    let k = (in.rec >> 19u) & 3u;
-    let dist = length(in.world - raster.origin.xyz);
-    if (dist >= raster.end_t[k - 1u]) {
-        discard;
-    }
-    if (dist < raster.switch_t[k - 1u]) {
-        // Inside the start, the finer level's clip chunk under the face (half a cell into the
-        // solid side, off the chunk's boundary) covers it unless it has not arrived.
-        let face = (in.rec >> 16u) & 7u;
-        let n = select(-1.0, 1.0, (face & 1u) == 1u);
-        let inward = select(vec3<f32>(0.0), vec3<f32>(-n * f32(1u << (k - 1u))), vec3<u32>(0u, 1u, 2u) == vec3<u32>(face / 2u));
-        if (k == 1u || clip_mirrored(k - 1u, in.world + inward)) {
+    if (RING_CLIP) {
+        let k = (in.rec >> 19u) & 3u;
+        let dist = length(in.world - raster.origin.xyz);
+        if (dist >= raster.end_t[k - 1u]) {
             discard;
+        }
+        if (dist < raster.switch_t[k - 1u]) {
+            // Inside the start, the finer level's clip chunk under the face (half a cell into the
+            // solid side, off the chunk's boundary) covers it unless it has not arrived.
+            let face = (in.rec >> 16u) & 7u;
+            let n = select(-1.0, 1.0, (face & 1u) == 1u);
+            let inward = select(vec3<f32>(0.0), vec3<f32>(-n * f32(1u << (k - 1u))), vec3<u32>(0u, 1u, 2u) == vec3<u32>(face / 2u));
+            if (k == 1u || clip_mirrored(k - 1u, in.world + inward)) {
+                discard;
+            }
         }
     }
     if (COUNT_FRAGMENTS) {

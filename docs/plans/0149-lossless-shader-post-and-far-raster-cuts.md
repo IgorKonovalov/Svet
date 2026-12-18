@@ -1,6 +1,6 @@
 # 0149: Lossless shader, post and far-raster cuts
 
-> **Status:** approved, 2026-12-18
+> **Status:** in-progress, 2026-12-18
 > **Milestone:** M10 — Engine polish & audit Wave 2
 > **ADRs:** ADR-0004, ADR-0023, ADR-0034, ADR-0055, ADR-0102, ADR-0117
 > **Runs:** Wave 2 on the GPU lock, after [0143](done/0143-the-smoothed-sky-normal-computed-once.md) merges; ahead of Audit Unit E.
@@ -117,7 +117,11 @@ None yet.
 
 ## Implementation log
 
-*(Filled by `dev`.)*
+- **Phase 1:** done. Sign-major run order (`slot = 3 * dir + axis`, 14 / 8 = 1.75 octant runs), per-level front-to-back `RING_CLIP = false` interior / `RING_CLIP = true` boundary split, cached `RasterTargets` views and `BindCache` far-raster bind group, and `QuadRanges` `i32::MAX / 4` cap. Deviations: none (reversed-Z depth store remains `StoreOp::Discard`; bit-identity verified across `color`, `hit_positions`/`hit_records`, and `far_raster_plane`/`far_raster_record`, which uniquely fix the depth winner per pixel).
+
+### Notes
+
+- Phase 1: `FarField::encode` draws per level (`1 -> 2 -> 3`, interior front-to-back then boundary front-to-back) so exact depth ties in ring overlap bands stay bit-identical to the finer-level-first `BTreeMap` order.
 
 ## Followups
 

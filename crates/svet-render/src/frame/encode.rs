@@ -357,6 +357,7 @@ impl Frame {
         let raster = FRAME_PASSES.iter().position(|&n| n == "far raster");
         self.far.encode(
             &self.device,
+            &self.binds,
             encoder,
             world,
             &uni.p.views[0],

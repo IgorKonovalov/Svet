@@ -101,9 +101,9 @@ fn mesh_chunk_rows(
     let rows = solid_rows(chunk, &opaque);
     // Each direction's exposed faces, slice by slice: `faces[s][v]` bit `u`.
     let mut faces = vec![[0u64; N]; N];
-    for axis in 0..3 {
-        let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-        for dir in 0..2 {
+    for dir in 0..2 {
+        for axis in 0..3 {
+            let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
             let face = face_only.then_some((axis, if dir == 0 { 7 } else { 0 }));
             let nb = beside(axis, dir).map(|c| solid_rows_of(&c, &opaque, face));
             for f in faces.iter_mut() {
@@ -199,28 +199,39 @@ fn merge(chunk: &ClipChunk, faces: &[[u64; N]], axis: usize, dir: usize, out: &m
     }
 }
 
-/// The six directions of `quads` in face order: the end of each direction's quads from the
-/// first, and its plane in cells along its axis, a `+` direction's lowest face plane (64 with
-/// no quad) and a `-` direction's highest (0 with none). The quads' face bits must not
-/// descend, as [`mesh_chunk`] emits them.
+/// Sign-major run slot of 3-bit quad face `face = 2 * axis + dir`: `[-X, -Y, -Z, +X, +Y, +Z]`,
+/// i.e. `3 * dir + axis`. Keeping the three `-` directions contiguous and the three `+`
+/// directions contiguous merges octant draws from 2.5 to 1.75 runs/chunk (Plan 0149 Phase 1).
+pub(crate) const fn run_slot(face: usize) -> usize {
+    3 * (face & 1) + face / 2
+}
+
+/// The six directions of `quads` in sign-major run order (`slot = 3 * dir + axis`,
+/// `[-X, -Y, -Z, +X, +Y, +Z]`): the end of each direction's quads from the first, and its
+/// plane in cells along its axis, a `+` direction's lowest face plane (64 with no quad) and a
+/// `-` direction's highest (0 with none). The quads' run slots must not descend, as
+/// [`mesh_chunk`] emits them.
 pub(crate) fn directions(quads: &[[u32; 2]]) -> ([u32; 6], [u32; 6]) {
     let mut ends = [0u32; 6];
-    let mut plane = [0, 64, 0, 64, 0, 64];
+    let mut plane = [0, 0, 0, 64, 64, 64];
     let mut last = 0;
     for q in quads {
         let face = ((q[0] >> 18) & 7) as usize;
-        debug_assert!(last <= face && face < 6, "face {face} after {last}");
-        last = face;
-        ends[face] += 1;
-        let at = ((q[0] >> (6 * (face / 2))) & 63) + (face as u32 & 1);
-        plane[face] = if face % 2 == 1 {
-            plane[face].min(at)
+        let slot = run_slot(face);
+        debug_assert!(last <= slot && face < 6, "slot {slot} after {last}");
+        last = slot;
+        ends[slot] += 1;
+        let axis = face / 2;
+        let dir = face & 1;
+        let at = ((q[0] >> (6 * axis)) & 63) + dir as u32;
+        plane[slot] = if dir == 1 {
+            plane[slot].min(at)
         } else {
-            plane[face].max(at)
+            plane[slot].max(at)
         };
     }
-    for f in 1..6 {
-        ends[f] += ends[f - 1];
+    for s in 1..6 {
+        ends[s] += ends[s - 1];
     }
     (ends, plane)
 }
@@ -308,32 +319,41 @@ mod tests {
         (q[0] >> 18) & 7
     }
 
-    /// A seeded `Cells` clip chunk's quads come in face order: the face bits never descend,
-    /// every direction holds quads, and [`directions`]' six ends partition the range, each
-    /// part one face's quads, with each direction's plane its faces' lowest (`+`) or highest
-    /// (`-`) in cells.
+    /// A seeded `Cells` clip chunk's quads come in sign-major run order (`slot = 3 * dir + axis`):
+    /// the run slots never descend, every direction holds quads, and [`directions`]' six ends
+    /// partition the range, each part one face's quads (3-bit `face = 2 * axis + dir`), with
+    /// each direction's plane its faces' lowest (`+`) or highest (`-`) in cells.
     #[test]
     fn a_meshs_quads_ascend_by_face() {
         let opaque = |m: MaterialId| m != 0 && m != 4;
         let mut quads = Vec::new();
         mesh_chunk(&seeded_cells(99), |_, _| None, opaque, &mut quads);
-        assert!(quads.windows(2).all(|w| face(&w[0]) <= face(&w[1])));
+        assert!(
+            quads
+                .windows(2)
+                .all(|w| run_slot(face(&w[0]) as usize) <= run_slot(face(&w[1]) as usize))
+        );
         let (ends, plane) = directions(&quads);
         assert_eq!(ends[5] as usize, quads.len());
         let mut from = 0;
-        for f in 0..6 {
-            let part = &quads[from as usize..ends[f] as usize];
-            assert!(!part.is_empty(), "direction {f} has no quad");
-            assert!(part.iter().all(|q| face(q) == f as u32), "direction {f}");
-            let along = part.iter().map(|q| (q[0] >> (6 * (f / 2))) & 63);
-            let want = if f % 2 == 1 {
+        for s in 0..6 {
+            let (axis, dir) = (s % 3, s / 3);
+            let want_face = (2 * axis + dir) as u32;
+            let part = &quads[from as usize..ends[s] as usize];
+            assert!(!part.is_empty(), "slot {s} (face {want_face}) has no quad");
+            assert!(
+                part.iter().all(|q| face(q) == want_face),
+                "slot {s} (face {want_face})"
+            );
+            let along = part.iter().map(|q| (q[0] >> (6 * axis)) & 63);
+            let want = if dir == 1 {
                 along.min().expect("quads") + 1
             } else {
                 along.max().expect("quads")
             };
-            assert_eq!(plane[f], want, "direction {f}'s plane");
-            from = ends[f];
+            assert_eq!(plane[s], want, "slot {s}'s plane");
+            from = ends[s];
         }
-        assert_eq!(directions(&[]), ([0; 6], [0, 64, 0, 64, 0, 64]));
+        assert_eq!(directions(&[]), ([0; 6], [0, 0, 0, 64, 64, 64]));
     }
 }

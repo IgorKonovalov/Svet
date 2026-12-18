@@ -212,9 +212,10 @@ pub fn bind_groups_built(frame: &Frame) -> u64 {
     frame.binds.built().0 + frame.exposure.binds_built().0
 }
 
-/// Texture views the frame's bind groups created so far ([`bind_groups_built`]).
+/// Texture views the frame's bind groups and far-raster targets created so far
+/// ([`bind_groups_built`]).
 pub fn views_built(frame: &Frame) -> u64 {
-    frame.binds.built().1 + frame.exposure.binds_built().1
+    frame.binds.built().1 + frame.exposure.binds_built().1 + frame.far.views_built()
 }
 
 /// The restarts of the temporal history so far: each [`Frame::reset_history`] (a size, an
