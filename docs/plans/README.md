@@ -26,7 +26,6 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0116](0116-planted-content-a-spaced-scatter-of-any-prefab-grown-trees-roots-and-logs-and-their-far-copies.md) | Planted content: a scatter of any prefab, grown trees with roots and logs, far copies | in-progress | Phase 6b retired on window 0142b (ADR-0091 Alternative F not tried); closes after its branch merges. |
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | Amendment owed: cut at its spike, arm A before arm B. |
 | [0143](0143-the-smoothed-sky-normal-computed-once.md) | The smoothed sky normal, computed once | approved 12-15 | M10. Amendment owed before start (12-17 audit): lazy hit `surface_normal`, `popcnt` stencil, drop `Walk` from `temporal`. No knob. |
-| [0145](0145-stable-light-while-the-world-loads.md) | Stable light while the world loads | in-progress | M10, ADR-0118, 0119. Phases 1, 2 done; 2b, 3 to 5 amended 12-16 on its branch. No knob. |
 | [0146](0146-a-video-showcase-offline-path-takes.md) | A video showcase: offline path takes | approved 12-16 | M7, ADR-0120. Starts after 0145 and the 12-17 audit units land; script `docs/showcase-script.md`. Knob: +1 flag. |
 <!-- roster:end -->
 
@@ -43,7 +42,6 @@ track takes the GPU lock and the owner's windows, so it runs one plan at a time.
 
 1. **Finish what is currently in progress (no mid-lane detours):**
    - `0116` (merge branch `plan-0116`, Phase 3b, and close),
-   - `0145` (finish Phases 2b and 3 to 5 on its branch, and close),
    - the process chores already in flight (soak-green, harness, runner library, dev chore).
 2. **Next, before any unstarted feature or showcase plan — the [2026-12-17 deep audit](../reviews/2026-12-17-deep-audit.md) (Units A to G) and [tests/processes review](../reviews/2026-12-17-tests-and-processes.md):**
    - **Wave 1 (no GPU lock, parallel):** **Unit A** (gate and test-build speed: `heavy-cpu` on

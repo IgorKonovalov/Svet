@@ -136,8 +136,8 @@ the status.
 | [0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md) | The editor is one window: egui panels around the fly-through's run in one process, and the line protocol stays the agents' way in | accepted (Plan 0138; Outcome 2026-12-12) |
 | [0116](0116-the-far-field-fills-coarsest-level-first-and-in-view-first-and-draws-no-face-beside-an-absent-clip-chunk.md) | The far field fills coarsest level first and in view first, and draws no face beside an absent clip chunk | accepted 12-13 (Plan 0139), Outcome; see 0119 |
 | [0117](0117-an-entity-shadows-a-world-face-by-an-entity-only-walk-toward-the-sun.md) | An entity shadows a world face by an entity-only walk toward the sun | accepted 2026-12-13 (Plan 0140), Outcome |
-| [0118](0118-a-covered-face-with-no-record-traces-its-sky-the-held-value-stays-in-the-open.md) | A covered face with no record traces its sky; the held value stays in the open | accepted 12-15 (Plan 0145); supersedes part of 0103 |
-| [0119](0119-the-coarsest-levels-casters-toward-the-key-light-fill-before-finer-levels-in-view.md) | The coarsest level's casters toward the key light fill before finer levels in view | accepted 12-15 (Plan 0145), Outcome 12-16; supersedes part of 0116 |
+| [0118](0118-a-covered-face-with-no-record-traces-its-sky-the-held-value-stays-in-the-open.md) | A covered face with no record traces its sky; the held value stays in the open | accepted 2026-12-18 (Plan 0145), Outcome; supersedes part of 0103 |
+| [0119](0119-the-coarsest-levels-casters-toward-the-key-light-fill-before-finer-levels-in-view.md) | The coarsest level's casters toward the key light fill before finer levels in view | accepted 2026-12-18 (Plan 0145), Outcome; supersedes part of 0116 |
 | [0120](0120-a-video-take-is-a-headless-path-run-with-every-frame-settled.md) | A video take is a headless path run with every frame settled | accepted (Plan 0146) |
 <!-- roster:end -->
 

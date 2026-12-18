@@ -1114,6 +1114,17 @@ against the baked store: no probe or store term takes sun or sky light.
   reserved VRAM reads 714.6 to 715.9 MB inside the 0.72 GB budget. Its closing chore deleted the
   seven closed-plan `far-read` rig files (including `reference.rs`), leaving `far_shadow.rs` (for
   Plan 0145) and `far_read.rs`'s `steps`, `meshes`, `still` and `census` arms.
+- **Stable light while the world loads** ([Plan 0145](plans/done/0145-stable-light-while-the-world-loads.md),
+  closed 2026-12-18; ADR-0118 and ADR-0119 accepted with Outcomes): covered faces with no sky
+  record trace and accumulate sky rays at every distance under `light_history_far` (open faces
+  stay held, and `--no-record-hold` / `NoRecordHold` leave), coarsest-level casters toward the
+  key light fill before finer levels (`StreamView::with_sweep`, `key_light_sweep`) while the
+  horizon walk falls through marked absent level tiles, stand-in far records read at their own
+  cell footprint with `store_geometry` falling back to the inner column on stepped risers, and
+  changed near/level sun-term tiles reset and clear while `flush_far` drains `urgent_columns`
+  for newly drawn clip chunks in the same sync. At rest zero pixels regress (`gpu:atrous` ABBA
+  `+0.001 ms` on RTX 3080 Laptop, High; Floor rest `gpu:light` 0.29 to 0.72 ms, denoise 1.36 to
+  1.89 ms; RENOIR Portable forest and ruins queued in the night batch).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two

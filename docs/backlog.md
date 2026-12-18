@@ -243,13 +243,6 @@ plan (owner, 2026-12-16): pick up after it, or when the owner asks for a trailer
 
 ## Taken by open plans and ADRs
 
-- **The grown woods' light on load** and **the ruins' far shading while loading** (owner,
-  windows 0142b and 0142a, 2026-12-14):
-  [Plan 0145](plans/0145-stable-light-while-the-world-loads.md) with ADR-0118 and ADR-0119
-  (drafts, 2026-12-15), from
-  [the light-on-load spike](reviews/2026-12-15-light-on-load-spike.md). Stills:
-  `owner-stills/plan-0142/0142a-img22.png` and `0142b-img23.png` to `img28.png`, and the
-  spike's in `owner-stills/spike-light-on-load/`, in the live archive.
 - **Tall grass, wind and variety; Finer than 10 cm where it shows; Plan 0115's rich forms
   `Leaf` and `Hang`; the wind of "Methods worth copying"; grass per region**:
   [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md)
@@ -957,7 +950,6 @@ Plans 0133, 0136 and 0140 point here); an arm leaves the list with its code.
   words `entity light world` are in `gpu_hud_golden`'s `mode_banner.png`, so the arm leaves
   with that golden blessed again; no other golden moves with it (lavapipe, that day). The
   removal as a patch, with the re-blessed banner: `~/Work/svet-live-archive/chore-arms/entity-light/`.
-- **With Plan 0145's Phase 6, not a date:** `NoRecordHold::Seeded` (its "What this removes").
 - **After 2026-12-22, the sky and key light** (`frame/settings/sky_light.rs`):
   `Penumbra::Approach`, `KeyFar::Baked` (the bake's key rays go with it; ADR-0082's
   mid-range question), `KeyFarMix::Blend`, `SkyNormal::Face`, `KeyCover::Ray`.
