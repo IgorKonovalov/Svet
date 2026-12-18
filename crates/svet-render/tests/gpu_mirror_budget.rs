@@ -757,19 +757,46 @@ fn first_sync_light_hash(device: &wgpu::Device, queue: &wgpu::Queue) -> (u64, u6
     queue.submit([enc.finish()]);
     assert_eq!(s.chunks, 64);
     assert!(s.rescan_inserts > s.bricks, "{} inserts", s.rescan_inserts);
+    let sample_bytes = svet_render::internals::LIGHT_SAMPLE_BYTES as usize;
     let span = u64::from(svet_render::debug::light_span(&gpu))
         * svet_render::internals::LIGHT_SAMPLE_BYTES;
     let bytes = svet_render::debug::read_buffer(device, queue, gpu.light_buffer(), 0, span);
-    let mut chunks: Vec<_> = gpu.light_chunks().collect();
-    chunks.sort_by_key(|c| c.0.0);
+    let mut by_start: Vec<_> = gpu.light_chunks().collect();
+    by_start.sort_by_key(|c| c.1);
+    // Quarter-step binning leaves zero-filled padding between each chunk's `[start..start+len)`
+    // slice and the next chunk's start; verify every padding byte is zero and hash the packed
+    // per-chunk sample bytes + unbinned offsets so the original `FIRST_SYNC_LIGHT_HASH` still
+    // defends emitter scan order bit-for-bit.
+    let mut cursor = 0usize;
+    let mut packed_starts = std::collections::HashMap::new();
+    let mut packed_off = 0u32;
     let mut h = 0xcbf2_9ce4_8422_2325_u64;
     let mut eat = |b: &[u8]| {
         for &x in b {
             h = (h ^ u64::from(x)).wrapping_mul(0x0100_0000_01b3);
         }
     };
-    eat(&bytes);
-    for (c, start, len, power) in &chunks {
+    for &(c, start, len, _) in &by_start {
+        let lo = start as usize * sample_bytes;
+        let hi = (start + len) as usize * sample_bytes;
+        assert!(lo >= cursor, "overlapping light ranges");
+        assert!(
+            bytes[cursor..lo].iter().all(|&b| b == 0),
+            "non-zero padding before {c:?}"
+        );
+        eat(&bytes[lo..hi]);
+        packed_starts.insert(c, packed_off);
+        packed_off += len;
+        cursor = hi;
+    }
+    assert!(
+        bytes[cursor..].iter().all(|&b| b == 0),
+        "non-zero trailing padding"
+    );
+    let mut chunks = by_start;
+    chunks.sort_by_key(|c| c.0.0);
+    for (c, _, len, power) in &chunks {
+        let start = packed_starts[c];
         for v in c.0 {
             eat(&v.to_le_bytes());
         }

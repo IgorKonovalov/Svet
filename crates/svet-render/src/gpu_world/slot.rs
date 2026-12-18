@@ -288,8 +288,7 @@ impl GpuWorld {
         if every && let Some(l) = self.lights.chunks.get_mut(&coord) {
             // The emitter bit of the chunk's light note may change; the walks and the
             // ready answers read no lists of a placed, clean chunk.
-            if !l.bricks.is_empty() {
-                l.bricks.clear();
+            if l.clear_bricks() {
                 self.lights.noted.push(coord);
             }
         }

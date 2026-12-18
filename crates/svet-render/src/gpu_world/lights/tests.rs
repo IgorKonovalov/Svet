@@ -32,27 +32,27 @@ fn replay(linear: bool) -> (Vec<String>, Vec<u32>, u64, u64) {
         ]);
         if rand(10) == 0 {
             // A dropped chunk: forgotten now, freed at the next sync.
-            if let Some((s, n)) = r.forget(c) {
-                words[s as usize..(s + n) as usize].fill(0);
-                r.free_range((s, n));
+            if let Some(rel) = r.forget(c) {
+                words[rel.start as usize..(rel.start + rel.cap) as usize].fill(0);
+                r.free_range((rel.start, rel.cap));
             }
             continue;
         }
-        if let Some((s, n)) = r.release(c) {
-            words[s as usize..(s + n) as usize].fill(0);
+        if let Some(rel) = r.release(c) {
+            words[rel.start as usize..(rel.start + rel.cap) as usize].fill(0);
         }
         let n = 1 + rand(400) as u32;
         let mut evicted = Vec::new();
         let at = r.place(c, n, c.distance2(focus), focus, &mut evicted, &mut st);
-        for (_, (s, n)) in &evicted {
-            words[*s as usize..(*s + *n) as usize].fill(0);
+        for (_, rel) in &evicted {
+            words[rel.start as usize..(rel.start + rel.cap) as usize].fill(0);
         }
         evictions += evicted.len() as u64;
-        if let Some(s) = at {
+        if let PlaceOutcome::Placed(s) = at {
             words[s as usize..(s + n) as usize].fill(tag(c));
             placed += 1;
         }
-        let mut held: Vec<_> = r.placed().collect();
+        let mut held: Vec<_> = r.placed_ranges().collect();
         held.sort_unstable_by_key(|&(c, _)| c.0);
         log.push(format!(
             "{step}: {at:?} evicted {evicted:?} held {held:?} free {:?} high {}",
@@ -175,10 +175,10 @@ impl Mock {
     }
 
     fn release(&mut self, c: ChunkCoord) -> bool {
-        let Some((s, n)) = self.r.release(c) else {
+        let Some(rel) = self.r.release(c) else {
             return false;
         };
-        self.words[s as usize..(s + n) as usize].fill(0);
+        self.words[rel.start as usize..(rel.start + rel.cap) as usize].fill(0);
         true
     }
 
@@ -189,8 +189,7 @@ impl Mock {
         let f = self.focus;
         let mut far: Vec<ChunkCoord> = self
             .r
-            .placed()
-            .map(|(c, _)| c)
+            .placed_coords()
             .filter(|c| c.distance2(f) > (radius + 1) * (radius + 1))
             .collect();
         far.sort_unstable_by_key(|c| c.0);
@@ -219,7 +218,7 @@ impl Mock {
     /// The placed ranges, free ranges, high-water mark, waiting and dirty chunks, the
     /// refusals and a hash of the words.
     fn state(&self) -> String {
-        let mut held: Vec<_> = self.r.placed().collect();
+        let mut held: Vec<_> = self.r.placed_ranges().collect();
         held.sort_unstable_by_key(|&(c, _)| c.0);
         let mut wait: Vec<_> = self.wait.iter().map(|c| c.0).collect();
         wait.sort_unstable();
@@ -239,14 +238,14 @@ impl Mock {
 }
 
 impl WriteWalk for Mock {
-    fn write(&mut self, coord: ChunkCoord, d2: i64) -> Option<u64> {
+    fn write(&mut self, coord: ChunkCoord, d2: i64) -> WriteOutcome {
         let rewrite = self.release(coord);
         let Some(&n) = self.lists.get(&coord) else {
-            return Some(0);
+            return WriteOutcome::Wrote(0);
         };
         if n == 0 {
             self.lists.remove(&coord);
-            return Some(0);
+            return WriteOutcome::Wrote(0);
         }
         if rewrite && self.refused_this_walk {
             self.rewrites_after_refusal += 1;
@@ -256,22 +255,25 @@ impl WriteWalk for Mock {
         let at = self
             .r
             .place(coord, n, d2, self.focus, &mut evicted, &mut self.st);
-        for (v, (s, len)) in evicted {
-            self.words[s as usize..(s + len) as usize].fill(0);
+        for (v, rel) in evicted {
+            self.words[rel.start as usize..(rel.start + rel.cap) as usize].fill(0);
             self.wait.insert(v);
             self.evictions += 1;
             self.churn.evicted(v, self.sync);
         }
-        let Some(s) = at else {
-            self.refused += 1;
-            self.refused_this_walk = true;
-            self.churn.refused(n, &self.r, &mut self.st);
-            return None;
+        let s = match at {
+            PlaceOutcome::Placed(s) => s,
+            PlaceOutcome::Refused { any_far } => {
+                self.refused += 1;
+                self.refused_this_walk = true;
+                self.churn.refused(n, &self.r, &mut self.st);
+                return WriteOutcome::Refused { any_far };
+            }
         };
         self.words[s as usize..(s + n) as usize].fill(tag(coord));
         self.placed += 1;
         self.churn.written(coord, self.sync, rewrite, &mut self.st);
-        Some(u64::from(n))
+        WriteOutcome::Wrote(u64::from(n))
     }
 
     fn fits(&self, n: u32) -> bool {
@@ -347,7 +349,7 @@ fn refusing_replay(linear: bool, full: bool) -> Refusing {
     let mut log = Vec::new();
     for step in 0..600 {
         m.focus = ChunkCoord([step / 4, 0, 0]);
-        let mut held: Vec<ChunkCoord> = m.r.placed().map(|(c, _)| c).collect();
+        let mut held: Vec<ChunkCoord> = m.r.placed_coords().collect();
         held.sort_unstable_by_key(|c| c.0);
         for _ in 0..3 {
             if held.is_empty() {
@@ -388,17 +390,16 @@ fn preplace(m: &mut Mock, c: ChunkCoord, n: u32) {
     let mut evicted = Vec::new();
     let at =
         m.r.place(c, n, c.distance2(m.focus), m.focus, &mut evicted, &mut m.st);
-    assert!(at.is_some() && evicted.is_empty());
+    assert!(matches!(at, PlaceOutcome::Placed(_)) && evicted.is_empty());
 }
 
-/// One walk (radius 12) on a full buffer of 1 000 samples with no free run: five placed
-/// chunks of 200 samples each between 11 and 13 chunks out, ten wanted chunks of 200 at 1
-/// to 10 chunks along +z (with `dirty`, the fifth far chunk's place taken by a placed chunk
+/// One walk (radius 12) on a full buffer of 1 120 samples (5 x `bin_len(200)`) with no free run:
+/// five placed chunks of 200 samples each between 11 and 13 chunks out, ten wanted chunks of 200
+/// at 1 to 10 chunks along +z (with `dirty`, the fifth far chunk's place taken by a placed chunk
 /// at the fifth wanted chunk's distance, ordered after it, rewritten at `dirty` samples).
-/// With `u6_small` the sixth wanted chunk takes 100 samples. The place calls, refusals,
-/// refusals without a place call, and the end state.
+/// With `u6_small` the sixth wanted chunk takes 100 samples (`bin_len(100) = 112`).
 fn full_buffer_walk(full: bool, dirty: Option<u32>, u6_small: bool) -> (u64, u64, u64, String) {
-    let mut m = Mock::new(1_000, false, full);
+    let mut m = Mock::new(1_120, false, full);
     let far = [[0, 0, 11], [1, 0, 11], [0, 0, 12], [1, 0, 12], [0, 1, 12]].map(ChunkCoord);
     let d = ChunkCoord([5, 0, 0]);
     for (i, c) in far.iter().enumerate() {
@@ -466,20 +467,46 @@ fn written_again_at(again: u64) -> (u64, u64, u64) {
     let focus = ChunkCoord([0; 3]);
     let (a, b) = (ChunkCoord([3, 0, 0]), ChunkCoord([2, 0, 0]));
     let mut evicted = Vec::new();
-    assert_eq!(r.place(a, 60, 9, focus, &mut evicted, &mut st), Some(0));
+    assert_eq!(
+        r.place(a, 60, 9, focus, &mut evicted, &mut st),
+        PlaceOutcome::Placed(0)
+    );
     churn.written(a, 1, false, &mut st);
     churn.end_sync(1, &r, &mut st);
-    assert_eq!(r.place(b, 60, 4, focus, &mut evicted, &mut st), Some(0));
-    assert_eq!(evicted, [(a, (0, 60))]);
+    assert_eq!(
+        r.place(b, 60, 4, focus, &mut evicted, &mut st),
+        PlaceOutcome::Placed(0)
+    );
+    assert_eq!(
+        evicted,
+        [(
+            a,
+            Released {
+                start: 0,
+                len: 60,
+                cap: 64
+            }
+        )]
+    );
     churn.evicted(a, 2);
     churn.written(b, 2, false, &mut st);
     churn.end_sync(2, &r, &mut st);
-    assert_eq!(r.release(b), Some((0, 60)));
+    assert_eq!(
+        r.release(b),
+        Some(Released {
+            start: 0,
+            len: 60,
+            cap: 64
+        })
+    );
     for sync in 3..again {
         churn.end_sync(sync, &r, &mut st);
     }
     let mut st = SyncStats::default();
-    assert!(r.place(a, 60, 9, focus, &mut evicted, &mut st).is_some());
+    assert!(matches!(
+        r.place(a, 60, 9, focus, &mut evicted, &mut st),
+        PlaceOutcome::Placed(_)
+    ));
     churn.written(a, again, false, &mut st);
     (st.light_replaced, st.light_rewritten, st.light_first)
 }
@@ -528,7 +555,7 @@ fn the_churn_counts_split_every_written_chunk() {
         let c = near(focus, &mut rand);
         m.lists.insert(c, 1 + rand(300) as u32);
         let held: Vec<ChunkCoord> = {
-            let mut h: Vec<_> = m.r.placed().map(|(c, _)| c).collect();
+            let mut h: Vec<_> = m.r.placed_coords().collect();
             h.sort_unstable_by_key(|c| c.0);
             h
         };
@@ -573,20 +600,27 @@ fn the_churn_counts_split_every_written_chunk() {
     );
 }
 
-/// Today's placement before the victim scan: while no run holds `n`, the farthest placed chunk
-/// beyond `d2` is released. The start and the victims, on a copy of the ranges.
+/// Farthest-first eviction loop oracle on a copy of `Ranges`: while no free run holds `cap`,
+/// releases the farthest placed chunk beyond `d2`.
 fn farthest_first(
     mut r: Ranges,
     n: u32,
     d2: i64,
     focus: ChunkCoord,
 ) -> (Option<u32>, Vec<ChunkCoord>) {
+    let cap = ranges::bin_len(n, u32::MAX);
     let (mut steps, mut victims) = (0, Vec::new());
     loop {
-        if let Some(start) = r.alloc(n, &mut steps) {
+        if let Some(start) = r.alloc(cap, &mut steps) {
             return (Some(start), victims);
         }
-        let Some(v) = r.victim(focus, d2, &mut steps) else {
+        let Some(v) = r
+            .placed_coords()
+            .map(|c| (c.distance2(focus), c.0, c))
+            .filter(|&(d, _, _)| d > d2)
+            .max()
+            .map(|(_, _, c)| c)
+        else {
             return (None, victims);
         };
         r.release(v);
@@ -594,17 +628,17 @@ fn farthest_first(
     }
 }
 
-/// Plan 0117 Phase 4b (1): the farthest chunk holds 10 samples between two placed ranges, the
-/// second farthest 40 beside a free run of 30; a writer of 60 nearer than both. The farthest-
-/// first loop releases both (the 10 frees no run of 60; the 40 merged with the 30 frees 70);
-/// the scan releases only the 40, the 10 stays placed, the writer at the freed run's start.
+/// Plan 0117 Phase 4b (1): the farthest chunk holds 12 samples between two placed ranges, the
+/// second farthest 40 beside a free run of 32; a writer of 64 nearer than both. The farthest-
+/// first loop releases both (the 12 frees no run of 64; the 40 merged with the 32 frees 72);
+/// the 1D window releases only the 40, the 12 stays placed, the writer at the freed run's start.
 #[test]
 fn the_victim_is_the_one_whose_release_makes_the_fit() {
     let focus = ChunkCoord([0; 3]);
-    let mut r = Ranges::new(200);
+    let mut r = Ranges::new(208);
     let mut st = SyncStats::default();
     let mut evicted = Vec::new();
-    let (p1, far10, p2, gap, s40, p3) = (
+    let (p1, far12, p2, gap, s40, p3) = (
         ChunkCoord([1, 0, 0]),
         ChunkCoord([10, 0, 0]),
         ChunkCoord([0, 1, 0]),
@@ -614,39 +648,56 @@ fn the_victim_is_the_one_whose_release_makes_the_fit() {
     );
     for (c, n, at) in [
         (p1, 20, 0),
-        (far10, 10, 20),
-        (p2, 20, 30),
-        (gap, 30, 50),
-        (s40, 40, 80),
-        (p3, 80, 120),
+        (far12, 12, 20),
+        (p2, 24, 32),
+        (gap, 32, 56),
+        (s40, 40, 88),
+        (p3, 80, 128),
     ] {
         assert_eq!(
             r.place(c, n, c.distance2(focus), focus, &mut evicted, &mut st),
-            Some(at)
+            PlaceOutcome::Placed(at)
         );
     }
     assert!(evicted.is_empty());
-    assert_eq!(r.release(gap), Some((50, 30)));
-    assert_eq!(r.high(), 200);
+    assert_eq!(
+        r.release(gap),
+        Some(Released {
+            start: 56,
+            len: 32,
+            cap: 32
+        })
+    );
+    assert_eq!(r.high(), 208);
     let writer = ChunkCoord([2, 0, 0]);
     assert_eq!(
-        farthest_first(r.clone(), 60, 4, focus),
-        (Some(50), vec![far10, s40])
+        farthest_first(r.clone(), 64, 4, focus),
+        (Some(56), vec![far12, s40])
     );
     assert_eq!(
-        r.place(writer, 60, 4, focus, &mut evicted, &mut st),
-        Some(50)
+        r.place(writer, 64, 4, focus, &mut evicted, &mut st),
+        PlaceOutcome::Placed(56)
     );
-    assert_eq!(evicted, [(s40, (80, 40))]);
-    assert_eq!(r.get(far10), Some((20, 10)));
-    assert_eq!(r.get(writer), Some((50, 60)));
-    assert_eq!(r.free_ranges(), [(110, 10)]);
+    assert_eq!(
+        evicted,
+        [(
+            s40,
+            Released {
+                start: 88,
+                len: 40,
+                cap: 40
+            }
+        )]
+    );
+    assert_eq!(r.get(far12), Some((20, 12)));
+    assert_eq!(r.get(writer), Some((56, 64)));
+    assert_eq!(r.free_ranges(), [(120, 8)]);
 }
 
 /// Plan 0117 Phase 4b (2): 2 000 seeded placements and releases on a 4 096-sample buffer,
 /// lengths 1 to 64, the writers at random distances. Each placement succeeds exactly when the
 /// farthest-first loop does on a copy, with at most as many victims, every one farther than the
-/// writer; after each step no two placed ranges overlap and the free samples, the placed ones
+/// writer; after each step no two placed ranges overlap and the free samples, the placed caps
 /// and the headroom sum to 4 096.
 #[test]
 fn the_scanned_victim_places_as_the_farthest_first_loop_with_no_more_victims() {
@@ -676,7 +727,11 @@ fn the_scanned_victim_places_as_the_farthest_first_loop_with_no_more_victims() {
             let (want, oracle) = farthest_first(r.clone(), n, d2, focus);
             let mut evicted = Vec::new();
             let at = r.place(c, n, d2, focus, &mut evicted, &mut st);
-            assert_eq!(at.is_some(), want.is_some(), "step {step}");
+            assert_eq!(
+                matches!(at, PlaceOutcome::Placed(_)),
+                want.is_some(),
+                "step {step}"
+            );
             assert!(evicted.len() <= oracle.len(), "step {step}");
             assert!(
                 evicted.iter().all(|(v, _)| v.distance2(focus) > d2),
@@ -684,18 +739,19 @@ fn the_scanned_victim_places_as_the_farthest_first_loop_with_no_more_victims() {
             );
             placements += 1;
             fewer += u32::from(evicted.len() < oracle.len());
-            refused += u32::from(at.is_none());
+            refused += u32::from(!matches!(at, PlaceOutcome::Placed(_)));
             evictions += evicted.len() as u64;
         }
-        let mut held: Vec<(u32, u32)> = r.placed().map(|(_, x)| x).collect();
+        let mut held: Vec<(u32, u32)> =
+            r.placed_ranges().map(|(_, (s, _, cap))| (s, cap)).collect();
         held.sort_unstable();
         assert!(
             held.windows(2).all(|w| w[0].0 + w[0].1 <= w[1].0),
             "step {step}"
         );
-        let live: u64 = held.iter().map(|&(_, l)| u64::from(l)).sum();
+        let live_caps: u64 = held.iter().map(|&(_, cap)| u64::from(cap)).sum();
         assert_eq!(
-            r.free_samples() + live + u64::from(SAMPLES - r.high()),
+            r.free_samples() + live_caps + u64::from(SAMPLES - r.high()),
             u64::from(SAMPLES),
             "step {step}"
         );
@@ -704,4 +760,51 @@ fn the_scanned_victim_places_as_the_farthest_first_loop_with_no_more_victims() {
         "{placements} placements, {evictions} evictions, {fewer} with fewer victims, {refused} refused"
     );
     assert!(placements > 1_000 && evictions > 100 && fewer > 0 && refused > 0);
+}
+
+/// Plan 0151 Phase 4: clean `ChunkLights` caches `(Box<[LightSample]>, total, power)`, matches
+/// `thin_samples` bit-identically, reuses the exact allocation on repeat reads, and invalidates
+/// on brick mutation or clear.
+#[test]
+fn chunk_lights_caches_samples_total_and_power() {
+    let emit_lum = [0.0f32, 2.5, 7.25];
+    let make = |mat: u32, faces: u32, i: i32| LightSample {
+        voxel: [i, i + 1, i + 2],
+        material_faces: mat | (faces << 16),
+    };
+    let mut cl = ChunkLights::default();
+    let b0: Vec<LightSample> = (0..10).map(|i| make(1, 0b00_0011, i)).collect();
+    let b5: Vec<LightSample> = (10..25).map(|i| make(2, 0b11_1111, i)).collect();
+    cl.set_brick(0, b0.clone());
+    cl.set_brick(5, b5.clone());
+    assert_eq!(cl.total, 25);
+
+    let all: Vec<LightSample> = [b0.as_slice(), b5.as_slice()].concat();
+    let expected_power: f32 = all
+        .iter()
+        .map(|s| emit_lum[usize::from(s.material())] * s.faces().count_ones() as f32)
+        .sum();
+    let expected_thinned = thin_samples(all, 10);
+
+    let (ptr1, power1, len1) = {
+        let (s, p) = cl.samples(10, &emit_lum);
+        assert_eq!(s, expected_thinned.as_slice());
+        assert_eq!(p.to_bits(), expected_power.to_bits());
+        (s.as_ptr(), p, s.len())
+    };
+    // Second read returns the exact same cached buffer without rebuilding.
+    let (s2, p2) = cl.samples(10, &emit_lum);
+    assert_eq!(s2.as_ptr(), ptr1);
+    assert_eq!(s2.len(), len1);
+    assert_eq!(p2.to_bits(), power1.to_bits());
+
+    // Mutating a brick updates `total` and invalidates the cache.
+    cl.set_brick(0, vec![make(2, 0b00_0001, 99)]);
+    assert_eq!(cl.total, 16);
+    let (s3, _) = cl.samples(10, &emit_lum);
+    assert_eq!(s3[0], make(2, 0b00_0001, 99));
+
+    assert!(cl.clear_bricks());
+    assert_eq!(cl.total, 0);
+    assert!(!cl.clear_bricks());
 }

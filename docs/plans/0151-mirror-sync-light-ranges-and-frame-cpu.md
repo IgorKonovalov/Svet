@@ -116,6 +116,7 @@ None yet.
 | Phase 1 | done | `Streamer::full_chunks()` kept returning `Arc<HashSet<ChunkCoord>>` (public API preserved); added `Streamer::full_residency_delta`, `Streamer::full_chunks_strong_count`, `ResidentFn::tracked`, `LightStoreMut::sync_residency` |
 | Phase 2 | done | `debug::free_slots` returns `Vec<u32>` (previously-handed-out free slots per page bitset, ascending) instead of `&[u32]` |
 | Phase 3 | done | Added `World::clips_in_window` slab-probe helper; `SyncStats::far_us` placed as 7th stage in `report::SYNC_FIELDS` (`SYNC_N = 37`); outdoor hills clip-record pool units `-75.3%` (`60,538 -> 14,925`, `2,832` solid multi-material bricks at 0 units) |
+| Phase 4 | done | Extracted `gpu_world/lights/ranges.rs` and removed `gpu_world/fit.rs`; `first_sync_light_hash` verifies zero-padded binned gaps and hashes packed chunk ranges against the original pinned hash `0x5f031da4af1f6c46`; seeded flight churn `-77.7%` evicted / `-75.1%` written / `-95.6%` replaced |
 
 ## Followups
 

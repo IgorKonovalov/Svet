@@ -93,7 +93,6 @@ mod columns;
 mod emitters;
 pub(crate) mod far;
 mod feed;
-mod fit;
 mod format;
 mod image;
 mod lights;
