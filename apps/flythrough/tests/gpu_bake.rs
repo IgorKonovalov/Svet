@@ -1596,3 +1596,4 @@ mod reading {
 }
 
 include!("gpu_bake/glass.rs");
+include!("gpu_bake/residency.rs");

@@ -45,7 +45,8 @@ pub struct StreamedView<'a> {
 }
 
 /// The view a frame steps the queue under: `camera` drawn at `size` output pixels and, on a
-/// streamed world, the chunks resident full, the samples' ranges held to the full radius plus
+/// streamed world, delta-fed full residency ([`ResidentFn::tracked`], kept current by
+/// `svet_render::LightStoreMut::sync_residency`), the samples' ranges held to the full radius plus
 /// the light radius and a chunk, and the streamer's full and LOD radii. The samples are the
 /// caller's (`QueueView::samples`).
 pub fn queue_view(camera: &Camera, size: [u32; 2], stream: Option<StreamedView<'_>>) -> QueueView {
@@ -55,7 +56,7 @@ pub fn queue_view(camera: &Camera, size: [u32; 2], stream: Option<StreamedView<'
     };
     let r = s.streamer.config().residency;
     QueueView {
-        resident: Some(ResidentFn::of_chunks(s.streamer.full_chunks())),
+        resident: Some(ResidentFn::tracked()),
         hold: Some(s.r_full + s.light_radius + 1),
         full_radius: Some(s.r_full),
         lod_radius: Some(r.r_lod.max(r.r_full)),

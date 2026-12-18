@@ -676,10 +676,11 @@ mod flicker {
                     .sync(&rig.world, &mut enc)
                     .expect("the mirror fits");
                 rig.queue.submit([enc.finish()]);
+                f.light_mut().sync_residency(&st);
                 let view = QueueView {
                     eye: cam.position.to_array(),
                     forward: cam.basis().0.to_array(),
-                    resident: Some(svet_render::bake::ResidentFn::of_chunks(st.full_chunks())),
+                    resident: Some(svet_render::bake::ResidentFn::tracked()),
                     samples: None,
                     hold: Some(residency.r_full + rig.gpu.light_radius() + 1),
                     half_angle: {

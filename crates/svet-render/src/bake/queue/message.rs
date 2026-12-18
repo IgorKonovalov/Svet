@@ -6,37 +6,59 @@ use std::collections::HashSet;
 use super::shadow::ShadowNotes;
 use super::*;
 
-/// Which chunks a streamed world holds full, as owned data the step reads on whichever thread
-/// runs it: a snapshot of the streamer's full tier ([`ResidentFn::of_chunks`]) or a rule of its
-/// own ([`ResidentFn::of_rule`], a rig's).
+/// Internal backing of [`ResidentFn`].
 #[derive(Clone)]
-pub struct ResidentFn(Arc<dyn Fn(ChunkCoord) -> bool + Send + Sync>);
+enum ResidentKind {
+    /// Read from [`BakeQueue::resident_full`], maintained by [`Arrival::Residency`] deltas.
+    Tracked,
+    /// Read from a caller-provided predicate or snapshot.
+    Rule(Arc<dyn Fn(ChunkCoord) -> bool + Send + Sync>),
+}
+
+/// Which chunks a streamed world holds full, as owned data the step reads on whichever thread
+/// runs it: the queue's delta-fed residency set ([`ResidentFn::tracked`]), a snapshot of the
+/// streamer's full tier ([`ResidentFn::of_chunks`]), or a rule of its own
+/// ([`ResidentFn::of_rule`], a rig's).
+#[derive(Clone)]
+pub struct ResidentFn(ResidentKind);
 
 impl ResidentFn {
+    /// Reads full-chunk residency from the bake queue's own delta-fed set
+    /// ([`crate::LightStoreMut::sync_residency`]), avoiding per-frame `Arc<HashSet>` sharing.
+    pub fn tracked() -> Self {
+        Self(ResidentKind::Tracked)
+    }
+
     /// The chunks of `full` (the streamer's `full_chunks`, a shared snapshot).
     pub fn of_chunks(full: Arc<HashSet<ChunkCoord>>) -> Self {
-        Self(Arc::new(move |c| full.contains(&c)))
+        Self(ResidentKind::Rule(Arc::new(move |c| full.contains(&c))))
     }
 
     /// The chunks `rule` holds.
     pub fn of_rule(rule: impl Fn(ChunkCoord) -> bool + Send + Sync + 'static) -> Self {
-        Self(Arc::new(rule))
+        Self(ResidentKind::Rule(Arc::new(rule)))
     }
 
-    /// Whether `c` is resident full.
+    /// Whether `c` is resident full (for [`ResidentFn::of_chunks`] and [`ResidentFn::of_rule`];
+    /// [`ResidentFn::tracked`] requires the bake queue's delta-fed set and returns `false` here).
     pub fn holds(&self, c: ChunkCoord) -> bool {
-        (self.0)(c)
+        match &self.0 {
+            ResidentKind::Tracked => false,
+            ResidentKind::Rule(f) => f(c),
+        }
     }
 
-    pub(crate) fn as_fn(&self) -> &dyn Fn(ChunkCoord) -> bool {
-        &*self.0
+    /// Whether `c` is resident full, reading `tracked` when [`ResidentFn::tracked`] is active.
+    pub(crate) fn holds_with(&self, c: ChunkCoord, tracked: &ChunkSet) -> bool {
+        match &self.0 {
+            ResidentKind::Tracked => tracked.contains(&c.0),
+            ResidentKind::Rule(f) => f(c),
+        }
     }
-}
 
-impl QueueView {
-    /// [`QueueView::resident`] as the walks read it.
-    pub(crate) fn resident_fn(&self) -> Option<&dyn Fn(ChunkCoord) -> bool> {
-        self.resident.as_ref().map(ResidentFn::as_fn)
+    /// Whether this reads from the queue's delta-fed residency set.
+    pub(crate) fn is_tracked(&self) -> bool {
+        matches!(self.0, ResidentKind::Tracked)
     }
 }
 
@@ -64,6 +86,8 @@ pub(crate) enum Arrival {
     Box([[i32; 3]; 2]),
     /// The stream workers' prepared masks.
     Masks(Vec<(ChunkCoord, Arc<PreparedMasks>)>),
+    /// Incremental (or initial whole) full-chunk residency updates from the streamer.
+    Residency(svet_world::stream::FullResidencyDelta),
     /// A knob set.
     Set(KnobSet),
 }
@@ -130,6 +154,13 @@ impl Inbox {
         if !masks.is_empty() {
             self.waiting.masked.extend(masks.iter().map(|(c, _)| c.0));
             self.arrivals.push(Arrival::Masks(masks));
+        }
+    }
+
+    /// A full-residency delta into the next message.
+    pub(crate) fn push_residency(&mut self, delta: svet_world::stream::FullResidencyDelta) {
+        if !matches!(delta, svet_world::stream::FullResidencyDelta::Empty) {
+            self.arrivals.push(Arrival::Residency(delta));
         }
     }
 
@@ -251,7 +282,31 @@ impl BakeQueue {
             match a {
                 Arrival::Box([min, max]) => self.take_box(min, max),
                 Arrival::Masks(m) => self.take_masks(m, materials),
+                Arrival::Residency(delta) => self.take_residency(delta),
                 Arrival::Set(set) => set(self),
+            }
+        }
+    }
+
+    /// Applies one full-residency delta to the bake-side set.
+    fn take_residency(&mut self, delta: svet_world::stream::FullResidencyDelta) {
+        use svet_world::stream::FullResidencyDelta;
+        match delta {
+            FullResidencyDelta::Empty => {}
+            FullResidencyDelta::Delta {
+                loaded_full,
+                left_full,
+            } => {
+                for c in loaded_full {
+                    self.resident_full.insert(c.0);
+                }
+                for c in left_full {
+                    self.resident_full.remove(&c.0);
+                }
+            }
+            FullResidencyDelta::Whole(coords) => {
+                self.resident_full.clear();
+                self.resident_full.extend(coords.into_iter().map(|c| c.0));
             }
         }
     }

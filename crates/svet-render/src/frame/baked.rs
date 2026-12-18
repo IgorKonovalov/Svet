@@ -74,6 +74,9 @@ pub(super) struct BakeLink {
     /// The render half's mailbox (ADR-0083): edits, stream results and knob sets since the last
     /// message, and what the messages not yet answered carried.
     pub(super) inbox: crate::bake::Inbox,
+    /// Cursor into the streamer's full-residency delta log ([`LightStoreMut::sync_residency`]),
+    /// reset when a new queue starts.
+    pub(super) residency_cursor: svet_world::stream::FullResidencyCursor,
     /// The live queue's messages so far: the next one's frame is this plus one.
     pub(super) messages: u64,
     /// The render half's write lists waiting to apply (ADR-0083); in lockstep with no cap a
@@ -159,6 +162,7 @@ impl BakeLink {
             dig_boxes: Vec::new(),
             queue: None,
             inbox: crate::bake::Inbox::default(),
+            residency_cursor: svet_world::stream::FullResidencyCursor::default(),
             messages: 0,
             lists: crate::bake::Lists::default(),
             issuer: crate::bake::Issuer::timed(),
@@ -762,6 +766,7 @@ impl<'a> LightStoreMut<'a> {
         self.frame.baked.issuer = crate::bake::Issuer::timed();
         // A new queue reads no arrival made for the old one; its messages count from 1.
         self.frame.baked.inbox = crate::bake::Inbox::default();
+        self.frame.baked.residency_cursor = svet_world::stream::FullResidencyCursor::default();
         self.frame.baked.messages = 0;
         let mut q = crate::bake::BakeQueue::new(settings, slice);
         let k = &mut self.frame.baked.knobs;
@@ -864,6 +869,17 @@ impl<'a> LightStoreMut<'a> {
         if self.frame.queue_running() && !prepared.is_empty() {
             self.frame.baked.inbox.push_masks(prepared);
         }
+    }
+
+    /// Pulls incremental full-residency deltas from `streamer` into the live queue's next
+    /// message without cloning the streamer's `Arc<HashSet<ChunkCoord>>`. Call before stepping
+    /// a queue whose [`crate::bake::QueueView::resident`] uses [`crate::bake::ResidentFn::tracked`].
+    pub fn sync_residency(&mut self, streamer: &svet_world::Streamer) {
+        if !self.frame.queue_running() {
+            return;
+        }
+        let delta = streamer.full_residency_delta(&mut self.frame.baked.residency_cursor);
+        self.frame.baked.inbox.push_residency(delta);
     }
 
     /// One frame of the live queue, ahead of the encode: the light-sample ranges held out to

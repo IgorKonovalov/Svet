@@ -225,6 +225,7 @@ impl Rig {
     fn step(&mut self) -> svet_render::bake::QueueStats {
         self.far_pending = debug::far_stats(&self.gpu).map_or(0, |f| f.pending);
         self.tick();
+        self.frame.light_mut().sync_residency(&self.streamer);
         let view = svet_runtime::light::queue_view(
             &self.camera,
             self.frame.output_size(),

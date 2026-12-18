@@ -377,6 +377,9 @@ impl Run {
         };
         let dt = begun.interval_ms;
         let stream = self.stream.as_ref();
+        if let Some(s) = stream {
+            gfx.frame.light_mut().sync_residency(&s.streamer);
+        }
         let view = svet_runtime::light::queue_view(
             &self.fly.camera,
             gfx.frame.output_size(),

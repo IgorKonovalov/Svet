@@ -50,6 +50,8 @@
 
 mod clip;
 mod residency;
+#[cfg(test)]
+mod residency_tests;
 mod types;
 mod workers;
 
@@ -60,8 +62,8 @@ pub use residency::QueuePlan;
 #[cfg(feature = "bench-internals")]
 pub use residency::{ShiftBench, ShiftRun};
 pub use types::{
-    DEFAULT_KEEP_CAP_BYTES, EVICT_PER_POLL, Residency, StreamConfig, StreamError, StreamEvents,
-    StreamStats, Tier, UpdateCounts, UpdateKind,
+    DEFAULT_KEEP_CAP_BYTES, EVICT_PER_POLL, FullResidencyCursor, FullResidencyDelta, Residency,
+    StreamConfig, StreamError, StreamEvents, StreamStats, Tier, UpdateCounts, UpdateKind,
 };
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -753,35 +755,49 @@ impl Streamer {
         let mut removed = Vec::new();
         let mut demoting = Vec::new();
         let mut placed = Vec::new();
-        if !inserts.is_empty() || !evict.is_empty() || !demote.is_empty() {
+        let mut inserted_coords = Vec::with_capacity(inserts.len());
+        let needs_store_lock = !inserts.is_empty()
+            || !demote.is_empty()
+            || evict.iter().any(|(_, tier)| *tier == Tier::Full);
+        if needs_store_lock {
             let mut map = world.store.write_lock();
-            let mut pending = crate::store::lock(&world.store.pending);
-            for (coord, chunk) in inserts {
-                if !pending.list.is_empty()
-                    && pending.apply(coord, &mut crate::store::write(&chunk))
-                {
-                    placed.push(coord);
+            if !inserts.is_empty() {
+                let mut pending = crate::store::lock(&world.store.pending);
+                for (coord, chunk) in inserts {
+                    if !pending.list.is_empty()
+                        && pending.apply(coord, &mut crate::store::write(&chunk))
+                    {
+                        placed.push(coord);
+                    }
+                    map.insert(coord, chunk);
+                    inserted_coords.push(coord);
                 }
-                map.insert(coord, chunk);
-                self.plan.set_resident(coord, Tier::Full);
-                // A promotion: the insert moved the chunk's index entry to `Full`.
-                world.drop_lod(coord);
             }
             for &(coord, tier) in &evict {
-                if tier == Tier::Full {
-                    if let Some(chunk) = map.remove(coord) {
-                        removed.push((coord, chunk));
-                    }
-                } else {
-                    world.remove_lod(coord);
+                if tier == Tier::Full
+                    && let Some(chunk) = map.remove(coord)
+                {
+                    removed.push((coord, chunk));
                 }
-                self.plan.unset_resident(coord);
             }
             for &coord in &demote {
                 if let Some(chunk) = map.take(coord) {
                     demoting.push((coord, chunk));
                 }
             }
+        }
+        // Outside `world.store.write_lock()`: plan residency updates and LOD-map writes never
+        // hold the global chunk-store write lock (Plan 0151 Phase 1).
+        for coord in inserted_coords {
+            self.plan.set_resident(coord, Tier::Full);
+            // A promotion: the insert moved the chunk's index entry to `Full`.
+            world.drop_lod(coord);
+        }
+        for &(coord, tier) in &evict {
+            if tier != Tier::Full {
+                world.remove_lod(coord);
+            }
+            self.plan.unset_resident(coord);
         }
         // Outside the map lock: persisting reads each chunk's flag under its own lock.
         for (coord, chunk) in removed {
@@ -897,6 +913,18 @@ impl Streamer {
     /// while the streamer moves on; it costs a reference count until the next change.
     pub fn full_chunks(&self) -> std::sync::Arc<std::collections::HashSet<ChunkCoord>> {
         self.plan.full.clone()
+    }
+
+    /// Pulls the [`Tier::Full`] residency changes since `cursor` and advances it, without
+    /// cloning the streamer's `Arc<HashSet<ChunkCoord>>`.
+    pub fn full_residency_delta(&self, cursor: &mut FullResidencyCursor) -> FullResidencyDelta {
+        self.plan.full_residency_delta(cursor)
+    }
+
+    /// Current strong reference count of the streamer's internal `full` set (`1` when no
+    /// external snapshot from [`Streamer::full_chunks`] is held).
+    pub fn full_chunks_strong_count(&self) -> usize {
+        Arc::strong_count(&self.plan.full)
     }
 
     /// Whether `coord` is held by persistence, in RAM or in a spill file.

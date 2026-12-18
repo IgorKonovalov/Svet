@@ -77,6 +77,7 @@ impl Frame {
         b.lists = Lists::default();
         b.unissued.clear();
         b.leftover = None;
+        b.residency_cursor = svet_world::stream::FullResidencyCursor::default();
         b.failed = Some(e);
     }
 

@@ -95,6 +95,7 @@ pub fn run(
             light_radius: gpu.light_radius(),
         };
         let view = queue_view(&camera, frame.output_size(), Some(streamed));
+        frame.light_mut().sync_residency(&streamer);
         let stats = frame.light_mut().bake_queue_step(&mut gpu, &world, &view);
         step.end(stats.transpose()?.as_ref(), now_ms);
         let lit = matches!(frame.light().store_holds(here.chunk()), Some((true, _)));
