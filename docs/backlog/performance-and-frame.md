@@ -1,6 +1,6 @@
 # Backlog: Performance and the frame
 
-GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0110`, `0156`, `0158`, `0161`, `0168`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0110`, `0156`, `0158`, `0161`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Portable on the baseline iGPU misses its 33.3 ms line while the view loads (RENOIR, 2026-12-16, updated 2026-12-19)
 

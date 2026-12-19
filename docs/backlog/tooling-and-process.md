@@ -1,11 +1,11 @@
 # Backlog: Tooling, tests and process
 
-CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0090`, `0146`, `0157`, `0158`, `0164`, `0165`, `0168`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0090`, `0146`, `0157`, `0158`, `0164`, `0165`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Residual CLI topic split and app-dependency edges (2026-12-02, updated 2026-12-19)
 
 Plan 0152 decoupled `svet-editor` from `flythrough` and renamed/split `svet-render` frame internals. Left from `2026-12-02-codebase-health.md` §2: splitting `apps/flythrough/src/cli/{mod,flags}.rs` cleanly by topic, removing `svet-script-wasm`'s dev-dependency on app crate `flythrough-logic` (using a minimal guest fixture), and narrowing `svet-tester` so it does not link the entire `flythrough` rlib just for scene metadata.
-**Pick up:** next idle chore or CLI refactor after [Plan 0158](../plans/0158-settings-split-and-expired-arm-removal.md) and [Plan 0168](../plans/0168-dead-rigs-walker-and-doc-gate-cleanup.md) finish deleting flags.
+**Pick up:** next idle chore or CLI refactor after [Plan 0158](../plans/0158-settings-split-and-expired-arm-removal.md) finishes deleting flags ([Plan 0168](../plans/done/0168-dead-rigs-walker-and-doc-gate-cleanup.md) closed 2026-12-19).
 
 ## `llvmpipe` on CI is built from the pinned Mesa 26.2.6 tarball (2026-11-08)
 
