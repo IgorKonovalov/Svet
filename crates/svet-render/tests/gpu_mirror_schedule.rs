@@ -108,9 +108,8 @@ fn run(
     streamer.update(&[focus_voxel(focus)]);
     gpu.set_focus(focus_voxel(focus));
     let sync = |gpu: &mut GpuWorld, r: &mut Reading, at: &str| {
-        let st = gpu
-            .sync_now(&world, device, queue)
-            .map_err(|e| format!("seed {seed} {at}: sync failed: {e}"))?;
+        let st =
+            sync_now(gpu, &world).map_err(|e| format!("seed {seed} {at}: sync failed: {e}"))?;
         r.syncs += 1;
         r.carried += u64::from(st.pending_chunks > 0);
         r.time_deferred += st.time_deferred_chunks;
@@ -178,8 +177,7 @@ fn run(
     let mut oracle =
         GpuWorld::with_config(device, queue, small(MirrorWindow::Follow { side: SIDE }));
     oracle.set_focus(focus_voxel(focus));
-    let st = oracle
-        .sync_now(&world, device, queue)
+    let st = sync_now(&mut oracle, &world)
         .map_err(|e| format!("seed {seed}: the oracle's sync failed: {e}"))?;
     assert_eq!(st.pending_chunks, 0, "an unbudgeted sync leaves nothing");
     let n =

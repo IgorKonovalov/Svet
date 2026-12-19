@@ -37,8 +37,7 @@ fn render_lit(
     let full = world.stats().full_bricks as u64;
     let (device, queue) = software_device((full + 4096) * 512)?;
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(world, &device, &queue)
-        .expect("mirror fits the adapter");
+    sync_now(&mut gpu, world).expect("mirror fits the adapter");
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
     frame.set_lighting(svet_render::settings::Lighting {
         filter,
@@ -368,8 +367,7 @@ fn goldens_match_bit_exactly_over_one_and_several_shards() {
                 ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
             },
         );
-        gpu.sync_now(&world, &device, &queue)
-            .expect("mirror fits the adapter");
+        sync_now(&mut gpu, &world).expect("mirror fits the adapter");
         let shards = gpu.shards_in_use();
         pages = gpu.pages_issued();
         println!("max_shard_units {max_shard_units:?}: {pages} pages over {shards} shards");
@@ -421,8 +419,7 @@ fn render_walk(
     walk: ShadowWalk,
 ) -> Vec<Vec<u8>> {
     let mut gpu = GpuWorld::new(device, queue, world.extent());
-    gpu.sync_now(world, device, queue)
-        .expect("mirror fits the adapter");
+    sync_now(&mut gpu, world).expect("mirror fits the adapter");
     let mut frame = Frame::new(device, queue, WIDTH, HEIGHT);
     frame.set_lighting(svet_render::settings::Lighting {
         shadow_walk: walk,
@@ -778,8 +775,7 @@ fn an_asymmetric_view_renders_the_left_half_of_the_symmetric_one() {
         return;
     };
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(&world, &device, &queue)
-        .expect("mirror fits the adapter");
+    sync_now(&mut gpu, &world).expect("mirror fits the adapter");
     let camera = scene_camera();
     let light = LightSettings::default();
     // Unfiltered: the filter's neighbourhoods differ along the half view's right edge.
@@ -874,9 +870,7 @@ fn settled_dark_cave(table: &MaterialTable) -> Option<(WorldWriter, LookRig)> {
         vein_camera().position.to_array().map(|c| c.floor() as i32),
     ));
     for _ in 0..4 {
-        rig.gpu
-            .sync_now(&world, &rig.device, &rig.queue)
-            .expect("mirror fits the adapter");
+        sync_now(&mut rig.gpu, &world).expect("mirror fits the adapter");
     }
     // The store the cube faces read: the chunks around the camera's.
     let eye = vein_camera().position.to_array().map(|c| c.floor() as i32);
@@ -970,7 +964,7 @@ fn carve_reading(
     let r = writer.apply(carve).expect("the carve applies");
     let aabb = r.aabb.expect("the carve removes rock");
     let world = std::sync::Arc::clone(writer.world());
-    rig.gpu.sync_now(&world, &rig.device, &rig.queue).unwrap();
+    sync_now(&mut rig.gpu, &world).unwrap();
     rig.frame.invalidate(aabb.0.0, aabb.1.0);
     let camera = vein_camera();
     rig.frame
@@ -1416,8 +1410,7 @@ fn the_lighting_targets_are_scale_free() {
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
-    gpu.sync_now(&world, &device, &queue)
-        .expect("mirror fits the adapter");
+    sync_now(&mut gpu, &world).expect("mirror fits the adapter");
     let emitters: Vec<MaterialId> = world
         .materials()
         .rows()
@@ -1639,118 +1632,4 @@ fn lights_box_golden_holds_two_colored_lights() {
         "lights_box: {:.4} % of pixels differ",
         f * 100.0
     );
-}
-
-/// Readings: measurement tests that print numbers and assert nothing a tier runs. Each is
-/// `#[ignore]`d and run by hand, `cargo nextest run -p <package> --run-ignored only -E
-/// 'test(=reading::<name>)'`; the soak and full tiers leave this module out by its name.
-mod reading {
-    use super::*;
-
-    /// The cavity rig of `fsr2.png` (FSR 2 at sharpening 0.5), its image after `frames`
-    /// frames.
-    fn cavity_after(frames: u32) -> Option<Vec<u8>> {
-        let world = cavity_world();
-        let rig = LookRig::new(&world, None)?;
-        let mut frame =
-            Frame::with_sizes(&rig.device, &rig.queue, UPSCALED_INTERNAL, UPSCALED_OUTPUT);
-        frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
-            svet_render::settings::Fsr2Settings {
-                sharpness: 0.5,
-                ..Default::default()
-            },
-        ));
-        for _ in 0..frames {
-            frame.render_once(&rig.gpu, &cavity_camera(), &LightSettings::default());
-        }
-        Some(svet_render::debug::read_rgba8(
-            &rig.device,
-            &rig.queue,
-            frame.target(),
-        ))
-    }
-
-    /// Per pixel the largest channel difference of `a` and `b`: its p99, its mean and the share
-    /// over 4.
-    fn diff_stats(a: &[u8], b: &[u8]) -> (u8, f64, f64) {
-        let mut d: Vec<u8> = a
-            .chunks(4)
-            .zip(b.chunks(4))
-            .map(|(p, q)| (0..3).map(|k| p[k].abs_diff(q[k])).max().unwrap_or(0))
-            .collect();
-        let n = d.len().max(1);
-        let mean = d.iter().map(|v| f64::from(*v)).sum::<f64>() / n as f64;
-        let over = 100.0 * d.iter().filter(|v| **v > 4).count() as f64 / n as f64;
-        d.sort_unstable();
-        (d[(n * 99 / 100).min(n - 1)], mean, over)
-    }
-
-    /// Plan 0094 Phase 3 bar 5: the upscaled golden the still camera's own tap moves, read
-    /// for magnitude and direction with the settle off: this tree's 32-frame image against the
-    /// golden on disk, and each of the two against this tree's 512-frame image of the same rig
-    /// (the reference). Lavapipe, where the goldens were blessed.
-    #[test]
-    #[ignore = "reading"]
-    fn the_moved_upscaled_goldens() {
-        {
-            let name = "fsr2.png";
-            let Some(new) = cavity_after(32) else {
-                return;
-            };
-            let Some(reference) = cavity_after(512) else {
-                return;
-            };
-            let (old, _, _) = read_png(&golden_path(name));
-            let (p, m, o) = diff_stats(&new, &old);
-            let (pn, mn, on) = diff_stats(&new, &reference);
-            let (po, mo, oo) = diff_stats(&old, &reference);
-            println!(
-                "reading: {name}: new against old p99 {p} mean {m:.3} over 4 {o:.3} %; \
-                 against the 512-frame reference: new p99 {pn} mean {mn:.3} over 4 {on:.3} %, \
-                 old p99 {po} mean {mo:.3} over 4 {oo:.3} %"
-            );
-        }
-    }
-
-    /// The steps view from the outside camera at 1920 x 1080 on the high-performance adapter:
-    /// mean and p99 steps per ray (red channel, clamped at 255). A reading, not a check: run with
-    /// `--ignored` on the machine being measured.
-    #[test]
-    #[ignore = "a diagnostic reading on the high-performance adapter; run by hand with --ignored"]
-    fn cutaway_steps_from_outside_the_level_at_1080p() {
-        let world = seed_1_level();
-        let pool_bytes = flythrough::level_pool_units(&world) * UNIT_BYTES;
-        let Some((device, queue, adapter)) =
-            svet_render::test_support::high_performance_device(pool_bytes, wgpu::Features::empty())
-        else {
-            return;
-        };
-        let cfg = GpuWorldConfig {
-            budget_bytes: 256 << 20,
-            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
-        };
-        let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
-        gpu.sync_now(&world, &device, &queue)
-            .expect("mirror fits the adapter");
-        let (w, h) = (1920, 1080);
-        let mut frame = Frame::new(&device, &queue, w, h);
-        for cutaway in [false, true] {
-            frame.set_look(svet_render::settings::LookSettings {
-                view: svet_render::settings::ViewMode::Steps,
-                cutaway,
-                ..cutaway_look()
-            });
-            frame.render(&gpu, &outside_level_camera(), &LightSettings::default());
-            let px = svet_render::debug::read_rgba8(&device, &queue, frame.target());
-            let hist = svet_render::debug::StepHistogram::from_rgba8(&px, w as usize);
-            let saturated = px.chunks(4).filter(|p| p[0] == 255).count();
-            println!(
-                "{} at {w}x{h}, cutaway {cutaway}: steps per ray mean {:.2} p99 {}, rays at the 255 clamp {saturated} of {}",
-                adapter,
-                hist.mean_steps(),
-                hist.p99_steps(),
-                w * h
-            );
-        }
-    }
 }

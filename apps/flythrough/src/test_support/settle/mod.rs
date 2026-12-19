@@ -61,7 +61,7 @@ mod runs;
 pub use flicker::*;
 pub use runs::*;
 
-/// The display size with the upscaler at the fly-through's default scale 1.5 over `SIZE`.
+/// The display size with FSR 2 at scale 1.5 over `SIZE`.
 pub const OUTPUT: [u32; 2] = [288, 162];
 /// Frames a run settles still before its event.
 pub const SETTLE: usize = 1024;
@@ -118,8 +118,8 @@ pub const VEIN_FLIGHT: ([f32; 3], [f32; 3]) =
     ([882.7914, 733.9575, 192.81197], [727.5, 644.3, 208.5]);
 
 /// A run's light: the lamp, indirect light, the eye adaptation (`Auto`, the fly-through's
-/// eye) or the pose's pinned exposure, and the upscaler at 1.5 (the fly-through's default:
-/// FSR 2, sharpening 0.5, over `LookPreset::DEFAULT`) or the frame at scale 1 with no upscaler.
+/// eye) or the pose's pinned exposure, and FSR 2 at scale 1.5 (sharpening 0.5, over
+/// `LookPreset::DEFAULT`) or the frame at scale 1 with no upscaler.
 /// `probe_freeze` and `probe_move` override the lamp channel's
 /// freeze count and moving-lamp blend (`h_move`); `None` keeps the renderer's defaults.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -956,10 +956,7 @@ pub fn reset_world(level: &mut VeinLevel) {
     level.gpu = svet_render::GpuWorld::with_config(&level.device, &level.queue, cfg);
     level.gpu.set_focus(source.spawn());
     for _ in 0..4 {
-        level
-            .gpu
-            .sync_now(&level.world, &level.device, &level.queue)
-            .expect("mirror fits the adapter");
+        sync_now(&mut level.gpu, &level.world).expect("mirror fits the adapter");
     }
 }
 
@@ -1011,10 +1008,7 @@ fn dig(level: &mut VeinLevel, frame: &mut Frame, px: &Pixels, far: bool) -> ([i3
         ))
         .expect("the carve applies");
     let (min, max) = r.aabb.expect("the carve changes voxels");
-    level
-        .gpu
-        .sync_now(&level.world, &level.device, &level.queue)
-        .expect("mirror fits");
+    sync_now(&mut level.gpu, &level.world).expect("mirror fits");
     frame.invalidate(min.0, max.0);
     println!(
         "dig at {v:?}, {dist:.1} voxels from the eye: box {:?} to {:?}, {} voxels changed",

@@ -65,7 +65,7 @@ pub fn showcase_hall_with(
         }
         last = Some(gpu.light_samples());
     }
-    // The fly-through's default upscaler: FSR 2 at internal scale 1.5 with sharpening 0.5.
+    // FSR 2 at internal scale 1.5 with sharpening 0.5 unless settings override the scale.
     let output = [WIDTH, HEIGHT];
     let scale = settings
         .as_ref()

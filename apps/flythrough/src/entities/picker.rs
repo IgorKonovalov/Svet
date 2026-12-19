@@ -9,9 +9,8 @@ use svet_entity::{EntityId, Model, Pose};
 use svet_render::entities::MAX_ENTITIES;
 use svet_world::MaterialTable;
 
-use super::library::{BUILTIN_NAME, Source, cut, extent, model_of};
+use super::library::{Source, cut, extent, model_of};
 use super::mover::{Mover, Stance};
-use super::walker::pose;
 use super::{FrameGhost, Placed, Walkers};
 use crate::hud::Modes;
 use crate::viewer::placed;
@@ -29,30 +28,30 @@ pub fn reason_at(m: &Modes, i: usize) -> Option<usize> {
 }
 
 /// Entry `i`'s row after its selection mark, at most `width` bytes: `<name> <n> parts <x> x
-/// <y> x <z> m` (its size standing in its rest pose), `<name> built-in`, or for an entry in
-/// error its name and the error from [`reason_at`] (the name drawn grey, the reason red).
+/// <y> x <z> m` (its size standing in its rest pose), or for an entry in error its name and
+/// the error from [`reason_at`] (the name drawn grey, the reason red).
 pub fn write_item(m: &Modes, i: usize, text: &mut String, width: usize) {
     let lib = &m.walkers.library;
-    let row = match lib.entries.get(i) {
-        None => format!("{BUILTIN_NAME:<10} built-in"),
-        Some(e) => match (e.error(), &e.source) {
-            (Some(err), _) => format!("{:<10} {err}", e.name),
-            (None, Ok(Source::Rig(v))) => match &v.loaded {
-                Some(l) => {
-                    let s = extent(&l.model, &l.rest).map(|v| v / 10.0);
-                    format!(
-                        "{:<10} {:>2} parts  {:.1} x {:.1} x {:.1} m",
-                        e.name,
-                        l.model.parts().len(),
-                        s[0],
-                        s[1],
-                        s[2]
-                    )
-                }
-                None => format!("{:<10} not built", e.name),
-            },
-            (None, _) => format!("{:<10} built-in", e.name),
+    let Some(e) = lib.entries.get(i) else {
+        return;
+    };
+    let row = match (e.error(), &e.source) {
+        (Some(err), _) => format!("{:<10} {err}", e.name),
+        (None, Ok(Source::Rig(v))) => match &v.loaded {
+            Some(l) => {
+                let s = extent(&l.model, &l.rest).map(|v| v / 10.0);
+                format!(
+                    "{:<10} {:>2} parts  {:.1} x {:.1} x {:.1} m",
+                    e.name,
+                    l.model.parts().len(),
+                    s[0],
+                    s[1],
+                    s[2]
+                )
+            }
+            None => format!("{:<10} not built", e.name),
         },
+        (None, Err(err)) => format!("{:<10} {err}", e.name),
     };
     text.push_str(&cut(row, width));
 }
@@ -87,14 +86,13 @@ pub fn full_words() -> String {
 }
 
 impl Walkers {
-    /// Stands the ghost of `entry` (`None` the built-in walker) at `stance`: moved there when
-    /// it already shows that entry (a body's mover stood anew, its wander kept), else placed
-    /// anew (the old one removed). With [`MAX_ENTITIES`] placed there is no ghost and the
-    /// words say the set is full.
+    /// Stands the ghost of `entry` at `stance`: moved there when it already shows that entry
+    /// (a body's mover stood anew, its wander kept), else placed anew (the old one removed).
+    /// With [`MAX_ENTITIES`] placed there is no ghost and the words say the set is full.
     pub fn show_preview(
         &mut self,
         table: &MaterialTable,
-        entry: Option<usize>,
+        entry: usize,
         stance: Stance,
     ) -> Result<(), String> {
         if self.placed.len() >= MAX_ENTITIES {
@@ -107,11 +105,17 @@ impl Walkers {
         {
             if (p.feet, p.yaw) != (feet, yaw) {
                 (p.feet, p.yaw) = (feet, yaw);
-                let rig = entry
-                    .and_then(|i| self.library.entries[i].viewer())
-                    .and_then(|v| Some((v.loaded.as_ref()?, v.body)));
-                let now = match (rig, &mut p.mover) {
-                    (Some((l, Some(body))), Some(m)) => {
+                let Some((l, body)) = self
+                    .library
+                    .entries
+                    .get(entry)
+                    .and_then(|e| e.viewer())
+                    .and_then(|v| Some((v.loaded.as_ref()?, v.body)))
+                else {
+                    return Ok(());
+                };
+                let now = match (body, &mut p.mover) {
+                    (Some(body), Some(m)) => {
                         let parts = p.play.poses(l).0;
                         let wander = m.wander;
                         let (up, fwd) = (stance.up, stance.forward);
@@ -119,8 +123,7 @@ impl Walkers {
                         m.wander = wander;
                         m.now.clone()
                     }
-                    (Some((l, _)), _) => placed(&p.play.poses(l).0, feet, yaw),
-                    (None, _) => pose(feet, yaw, 0.0),
+                    _ => placed(&p.play.poses(l).0, feet, yaw),
                 };
                 let _ = self.set.set_pose(p.id, now);
             }
@@ -207,7 +210,7 @@ impl Walkers {
     /// The ghost's clip `step` clips on (faded into), and its entry's with it, so the next
     /// ghost starts on it: the banner's words.
     pub fn ghost_clip(&mut self, step: i32) -> String {
-        let Some(i) = self.preview.as_ref().and_then(|p| p.entry) else {
+        let Some(i) = self.preview.as_ref().map(|p| p.entry) else {
             return "no clip: no rig in placement".to_owned();
         };
         let e = &mut self.library.entries[i];
@@ -230,19 +233,19 @@ impl Walkers {
     /// Pauses or plays the ghost's clip: the banner's words.
     pub fn ghost_pause(&mut self) -> String {
         match self.preview.as_mut() {
-            Some(p) if p.entry.is_some() => format!("ghost {}", p.play.toggle_pause()),
-            _ => "no clip: no rig in placement".to_owned(),
+            Some(p) => format!("ghost {}", p.play.toggle_pause()),
+            None => "no clip: no rig in placement".to_owned(),
         }
     }
 
-    /// The size of entry `entry`'s model (`None` the built-in walker) standing in its rest
-    /// pose, in voxels along x, y and z; zero for one with no model.
-    pub fn extent_of(&self, entry: Option<usize>, table: &MaterialTable) -> [f32; 3] {
-        let model = match entry {
-            Some(i) => self.library.entries.get(i).and_then(|e| model_of(e, table)),
-            None => super::library::builtin_model(table),
-        };
-        model.map_or([0.0; 3], |(m, rest)| extent(&m, &rest))
+    /// The size of entry `entry`'s model standing in its rest pose, in voxels along x, y and z;
+    /// zero for one with no model.
+    pub fn extent_of(&self, entry: usize, table: &MaterialTable) -> [f32; 3] {
+        self.library
+            .entries
+            .get(entry)
+            .and_then(|e| model_of(e, table))
+            .map_or([0.0; 3], |(m, rest)| extent(&m, &rest))
     }
 
     /// Removes the placed entity under the crosshair ([`Walkers::aimed`]; the ghost is not

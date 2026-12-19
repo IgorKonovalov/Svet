@@ -75,7 +75,7 @@ fn sync_uploads_dirty_bricks_once() {
 
     let mut gpu =
         GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(world.extent())));
-    let first = gpu.sync_now(&world, &device, &queue).unwrap();
+    let first = sync_now(&mut gpu, &world).unwrap();
     assert_eq!(first.bricks, 256);
     assert_eq!(first.chunks, 4);
     assert_eq!(gpu.live_bricks(), 256);
@@ -95,7 +95,7 @@ fn sync_uploads_dirty_bricks_once() {
     // The feed holds nothing past the mirror's cursor: an idle sync pulls nothing, visits no
     // chunk and writes nothing.
     let before = svet_render::debug::bytes_written(&gpu);
-    let second = gpu.sync_now(&world, &device, &queue).unwrap();
+    let second = sync_now(&mut gpu, &world).unwrap();
     assert_eq!(second.pulled_changes, 0);
     assert_eq!(second.bytes, 0);
     assert_eq!(second.chunks_visited, 0);
@@ -193,7 +193,7 @@ fn a_collapsed_brick_frees_its_slot_for_the_next_expansion() {
     let world = std::sync::Arc::clone(writer.world());
     let mut gpu =
         GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(world.extent())));
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let unit0 = gpu.entry(ChunkCoord([0, 0, 0]), 0).unwrap() & UNIT_MASK;
     let k = bin_of(2);
 
@@ -206,7 +206,7 @@ fn a_collapsed_brick_frees_its_slot_for_the_next_expansion() {
         ))
         .unwrap();
     assert_eq!(r.changed_from, [(1, 192)]);
-    let s = gpu.sync_now(&world, &device, &queue).unwrap();
+    let s = sync_now(&mut gpu, &world).unwrap();
     assert_eq!(s.bricks, 0);
     assert_eq!(gpu.entry(ChunkCoord([0, 0, 0]), 0), Some(0));
     assert_eq!(svet_render::debug::free_slots(&gpu, k), [unit0]);
@@ -222,7 +222,7 @@ fn a_collapsed_brick_frees_its_slot_for_the_next_expansion() {
         ))
         .unwrap();
     assert_eq!(r.changed_from, [(0, 1)]);
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert_eq!(
         gpu.entry(ChunkCoord([1, 0, 0]), target),
         Some(FULL_BIT | 1 << CLASS_SHIFT | unit0)
@@ -262,7 +262,7 @@ fn an_edit_in_an_empty_chunk_toggles_its_empty_bit() {
     let world = std::sync::Arc::clone(writer.world());
     let mut gpu =
         GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(world.extent())));
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let (floor, air) = (ChunkCoord([0, 0, 0]), ChunkCoord([0, 0, 1]));
     let rec = svet_render::debug::record_index(&gpu, air).unwrap();
     assert_eq!(table_entry(&device, &queue, &gpu, air), rec | EMPTY_BIT);
@@ -272,7 +272,7 @@ fn an_edit_in_an_empty_chunk_toggles_its_empty_bit() {
     );
 
     fill_voxel(&mut writer, [5, 6, 70], 1);
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert_eq!(table_entry(&device, &queue, &gpu, air), rec);
 
     let r = writer
@@ -283,7 +283,7 @@ fn an_edit_in_an_empty_chunk_toggles_its_empty_bit() {
         ))
         .unwrap();
     assert_eq!(r.changed_from, [(1, 1)]);
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert_eq!(table_entry(&device, &queue, &gpu, air), rec | EMPTY_BIT);
     assert_eq!(svet_render::debug::record_index(&gpu, air), Some(rec));
 }
@@ -333,7 +333,7 @@ fn bricks_past_sixteen_materials_store_their_ids_beside_planar_neighbors() {
     let (many, two) = (ChunkCoord([0, 0, 0]), ChunkCoord([1, 0, 0]));
     let mut gpu =
         GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(world.extent())));
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let rb = Readback::new(&device, &queue, &gpu);
     assert_eq!(rb.assert_chunk(&gpu, &world, many).len(), 512);
     for slot in 0..512 {
@@ -383,15 +383,15 @@ fn belt_copies_count_the_belts_allocations_of_a_sync() {
     let world = std::sync::Arc::clone(writer.world());
     let mut gpu =
         GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(world.extent())));
-    let first = gpu.sync_now(&world, &device, &queue).unwrap();
+    let first = sync_now(&mut gpu, &world).unwrap();
     assert_eq!((first.chunks, first.bricks), (3, 192));
     assert_eq!(first.belt_copies, first.writes);
     assert_eq!(first.belt_copies, 4);
     fill_voxel(&mut writer, [3, 1, 3], 1);
-    let edit = gpu.sync_now(&world, &device, &queue).unwrap();
+    let edit = sync_now(&mut gpu, &world).unwrap();
     assert_eq!(edit.bricks, 1);
     assert_eq!((edit.belt_copies, edit.writes), (2, 2));
-    let idle = gpu.sync_now(&world, &device, &queue).unwrap();
+    let idle = sync_now(&mut gpu, &world).unwrap();
     assert_eq!(idle.belt_copies, 0);
 }
 
@@ -407,11 +407,11 @@ fn submitted_syncs_reuse_one_belt_chunk() {
     let mut gpu =
         GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(world.extent())));
     assert_eq!(gpu.belt_chunks(), 0);
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert_eq!(gpu.belt_chunks(), 1);
     for x in 0..8 {
         fill_voxel(&mut writer, [x * 3, 1, 3], 1);
-        let st = gpu.sync_now(&world, &device, &queue).unwrap();
+        let st = sync_now(&mut gpu, &world).unwrap();
         assert_eq!(st.bricks, 1, "edit {x}");
         assert_eq!(gpu.belt_chunks(), 1, "edit {x}");
     }
@@ -456,7 +456,7 @@ fn a_brick_gaining_a_material_moves_to_the_next_bin_in_one_sync() {
     assert_eq!(r.changed_from, [(0, 16 * 8 * 2)]);
     let mut gpu =
         GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(world.extent())));
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let before = gpu.entry(c, 0).unwrap();
     assert_eq!(class_of(before), 2);
     assert_eq!(slot_units_of(&gpu, before), 3);
@@ -464,7 +464,7 @@ fn a_brick_gaining_a_material_moves_to_the_next_bin_in_one_sync() {
     assert!(svet_render::debug::free_slots(&gpu, three).is_empty());
 
     fill_voxel(&mut writer, [3, 3, 7], 3);
-    let st = gpu.sync_now(&world, &device, &queue).unwrap();
+    let st = sync_now(&mut gpu, &world).unwrap();
     assert_eq!((st.chunks, st.bricks), (1, 1));
     let after = gpu.entry(c, 0).unwrap();
     assert_eq!(class_of(after), 3, "two planes");
@@ -556,8 +556,6 @@ fn records_past_the_binding_fail_and_leave_the_mirror_untouched() {
     partial_then_empty(
         &mut gpu,
         &world,
-        &device,
-        &queue,
         1985,
         212,
         svet_render::GpuWorldError::RecordsTooLarge {
@@ -582,8 +580,6 @@ fn records_past_the_binding_fail_and_leave_the_mirror_untouched() {
     partial_then_empty(
         &mut gpu,
         &world,
-        &device,
-        &queue,
         1000,
         1197,
         svet_render::GpuWorldError::RecordsTooLarge {
@@ -686,8 +682,6 @@ fn a_world_past_four_shards_fails_and_leaves_the_mirror_untouched() {
     partial_then_empty(
         &mut gpu,
         &world,
-        &device,
-        &queue,
         10,
         26,
         svet_render::GpuWorldError::PoolTooLarge {
@@ -759,7 +753,7 @@ fn bin_churn_reuses_empty_pages_and_moves_no_live_brick() {
         .collect();
     let mut gpu = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Follow { side: 7 }));
     gpu.set_focus(VoxelCoord([2 * 64 + 1, 64 + 1, 1]));
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let entries = |gpu: &GpuWorld| -> Vec<Option<u32>> {
         stable
             .iter()
@@ -784,7 +778,7 @@ fn bin_churn_reuses_empty_pages_and_moves_no_live_brick() {
                     .insert(c, held.remove(&c).unwrap());
             }
         }
-        let st = gpu.sync_now(&world, &device, &queue).unwrap();
+        let st = sync_now(&mut gpu, &world).unwrap();
         assert_eq!(st.pending_chunks, 0);
         for &c in &churn {
             assert_eq!(gpu.is_lod(c), lod, "round {round} {c:?}");
@@ -836,7 +830,7 @@ fn an_emptied_page_is_issued_to_another_bin() {
     assert_eq!(coords.len(), 8);
     let mut gpu =
         GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(world.extent())));
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let three = bin_of(3);
     assert_eq!(gpu.bin_stats()[three].live, 8 * 512);
     assert_eq!(gpu.pages_issued(), 4);
@@ -857,7 +851,7 @@ fn an_emptied_page_is_issued_to_another_bin() {
         evicted: coords.clone(),
         ..StreamEvents::default()
     });
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert_eq!(gpu.live_bricks(), 0);
     assert_eq!(gpu.free_pages(), [0, 1, 2, 3]);
     assert_eq!(gpu.spare_units(), 0);
@@ -874,7 +868,7 @@ fn an_emptied_page_is_issued_to_another_bin() {
         let chunk = mixed.store().get(c).unwrap();
         world.insert_lod(c, Arc::new(ChunkMips::build(&chunk.read().unwrap())));
     }
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let rb = Readback::new(&device, &queue, &gpu);
     let mut mip_slots = 0;
     for &c in &coords {
@@ -899,7 +893,7 @@ fn an_emptied_page_is_issued_to_another_bin() {
         world.remove_lod(c);
         world.store().write_lock().insert(c, chunk);
     }
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert_eq!(gpu.live_bricks(), 8 * 512);
     assert_eq!(gpu.pages_issued(), 4, "no page was added");
     assert!(gpu.free_pages().is_empty());
@@ -963,7 +957,7 @@ fn every_staged_slot_decodes_to_its_brick() {
     let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &Seeded256, &t);
     let mut gpu =
         GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(world.extent())));
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let rb = Readback::new(&device, &queue, &gpu);
     let coord = ChunkCoord([0, 0, 0]);
     rb.assert_chunk(&gpu, &world, coord);
@@ -1011,7 +1005,7 @@ fn one_slot(
         table,
     );
     let mut gpu = GpuWorld::with_config(device, queue, small(MirrorWindow::Fixed(world.extent())));
-    gpu.sync_now(&world, device, queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let e = gpu.entry(ChunkCoord([0, 0, 0]), 0).unwrap();
     let units = u64::from(slot_units_of(&gpu, e));
     let bytes = slot_bytes(device, queue, &gpu, e & UNIT_MASK, 0, units * UNIT_BYTES);

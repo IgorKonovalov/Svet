@@ -17,7 +17,7 @@
 //                                      (ADR-0047): its reflected light `R * face_light` before
 //                                      exposure in rgb, the luminance of its transmittance in a
 //                                      (FSR 2's reactive mask reads it); in the steps view the
-//                                      primary ray's counters instead; in the cracks view 0
+//                                      primary ray's counters instead
 //   5  storage texture  transmit_out   r32uint: the translucent solid's transmittance `T(L)` per
 //                                      channel as rgb9e5 (`t9e5_pack`), 1 where none is in front
 //   6  storage  glass_store            the store (`bake::Store`, temporal.wgsl's `store`), read
@@ -278,9 +278,6 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // The primary ray's cost: its loop iterations, its storage loads and the pool loads
         // among them, each clamped at 255. No translucent walk in this view.
         layer = vec4<f32>(vec3<f32>(counts), 1.0);
-    } else if (view == VIEW_CRACKS) {
-        // The voxel walk has no leak. No translucent walk in this view.
-        layer = vec4<f32>(0.0, 0.0, 0.0, 1.0);
     } else if (translucent_seen) {
         info.w |= HIT_TRANSLUCENT;
         let glass = translucent_march(o, d, t_end, view != VIEW_ALBEDO);

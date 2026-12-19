@@ -316,17 +316,6 @@ mod reading {
         terraces_on(&mut rig, cam0, "");
     }
 
-    /// [`terraces`] at window W3's pose ([`w3_rig`]), written to
-    /// `live/wobble/terraces/w3-<arm>.txt`.
-    #[test]
-    #[ignore = "reading"]
-    fn terraces_w3() {
-        let Some((mut rig, cam0)) = w3_rig() else {
-            return;
-        };
-        terraces_on(&mut rig, cam0, "w3-");
-    }
-
     /// The protocol on `rig` from `cam0`, its files named `<prefix><arm>`.
     fn terraces_on(rig: &mut Rig, cam0: Camera, prefix: &str) {
         let arm = Arm::parse();

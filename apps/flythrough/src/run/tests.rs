@@ -364,39 +364,23 @@ fn the_default_look_is_the_windows_pick() {
     );
 }
 
-/// `--store-read` and `--light-weights` parse their two modes and refuse anything else;
+/// `--store-read` parses its two modes and refuses anything else;
 /// `Comma` and `Semicolon` change the banner's text and the aliasing row's to each mode.
 #[test]
 fn the_store_read_toggle_shows_in_the_banner() {
     use svet_render::settings::{LightWeights, StoreRead};
-    for (flag, modes) in [
-        ("--store-read", ["face", "normal"]),
-        ("--light-weights", ["normal", "face"]),
-    ] {
-        for m in modes {
-            let a = parse_args_from(argv(&[flag, m])).expect("a mode parses");
-            let l = a.start_lighting();
-            assert_eq!(
-                if flag == "--store-read" {
-                    l.store_read.name()
-                } else {
-                    l.light_weights.name()
-                },
-                m
-            );
-        }
-        let what = if flag == "--store-read" {
-            "face or normal"
-        } else {
-            "normal or face"
-        };
-        for bad in ["x", "Face", ""] {
-            assert_eq!(
-                parse_args_from(argv(&[flag, bad])).err().as_deref(),
-                Some(format!("{flag} takes {what}, not {bad}").as_str()),
-                "{flag} {bad}"
-            );
-        }
+    for m in ["face", "normal"] {
+        let a = parse_args_from(argv(&["--store-read", m])).expect("a mode parses");
+        assert_eq!(a.start_lighting().store_read.name(), m);
+    }
+    for bad in ["x", "Face", ""] {
+        assert_eq!(
+            parse_args_from(argv(&["--store-read", bad]))
+                .err()
+                .as_deref(),
+            Some(format!("--store-read takes face or normal, not {bad}").as_str()),
+            "--store-read {bad}"
+        );
     }
     let d = parse_args_from(argv(&[])).expect("parses");
     assert_eq!(
@@ -512,24 +496,6 @@ fn the_banner_names_the_queue_order_and_its_weights() {
     use svet_render::bake::{QueueOrder, Refine};
     let order = |args: &[&str]| parse_args_from(argv(args)).map(|a| a.queue_order());
     assert_eq!(
-        order(&["--queue-order", "distance"]),
-        Ok(QueueOrder::Distance)
-    );
-    assert_eq!(
-        order(&["--queue-order", "score", "--queue-weights", "1.5,3"]),
-        Ok(QueueOrder::Score {
-            angle: 1.5,
-            refine: Refine::Weight(3.0)
-        })
-    );
-    assert_eq!(
-        order(&["--queue-weights", "4,tier"]),
-        Ok(QueueOrder::Score {
-            angle: 4.0,
-            refine: Refine::Tier
-        })
-    );
-    assert_eq!(
         order(&[]),
         Ok(QueueOrder::Score {
             angle: A,
@@ -537,21 +503,10 @@ fn the_banner_names_the_queue_order_and_its_weights() {
         })
     );
     assert_eq!(order(&[]), Ok(QueueOrder::default()));
-    for bad in [
-        &["--queue-order", "near"][..],
-        &["--queue-weights", "4"],
-        &["--queue-weights", "x,2"],
-        &["--queue-weights", "-1,2"],
-        &["--queue-weights", "4,0"],
-        &["--queue-weights", "4,flat"],
-    ] {
-        assert!(order(bad).is_err(), "{bad:?}");
-    }
 }
 
-/// `--queue-withdraw` parses `on` and `off` and refuses the rest; `Quote` toggles the
-/// withdrawal, the banner and the HUD's queue row saying so in the same frame; the row
-/// shows the withdrawn count from the queue's counters.
+/// `Quote` toggles the withdrawal, the banner and the HUD's queue row saying so in the same frame;
+/// the row shows the withdrawn count from the queue's counters.
 #[test]
 fn the_banner_names_the_withdrawal() {
     let mut run = bare_run(carved_rock());
@@ -581,11 +536,6 @@ fn the_banner_names_the_withdrawal() {
         row.starts_with("in view: 0 waiting (0 coarse), drain 0.0 s, withdrawn 7, step 0.00 ms (render 0.00, movable 0.00); "),
         "{row}"
     );
-    let w =
-        |v: &str| parse_args_from(argv(&["--queue-withdraw", v])).map(|a| a.bake.queue_withdraw);
-    assert_eq!(w("on"), Ok(true));
-    assert_eq!(w("off"), Ok(false));
-    assert!(w("yes").is_err());
     assert!(parse_args_from(argv(&[])).unwrap().bake.queue_withdraw);
 }
 
@@ -651,10 +601,4 @@ fn the_banner_names_the_missing_light() {
     }
     let f = |args: &[&str]| parse_args_from(argv(args)).map(|a| a.bake.missing_light);
     assert_eq!(f(&[]), Ok(MissingLight::Chain));
-    for m in MissingLight::ALL {
-        assert_eq!(f(&["--missing-light", m.name()]), Ok(m));
-    }
-    for bad in ["nearest", "parents", "on", ""] {
-        assert!(f(&["--missing-light", bad]).is_err(), "{bad}");
-    }
 }

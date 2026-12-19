@@ -48,11 +48,9 @@ mod streaming;
 pub mod structures;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
-pub mod thin_rig;
 pub mod toggles;
 pub mod trees;
 pub mod viewer;
-pub use entities::walker;
 pub use flythrough_logic as logic;
 
 pub use census::*;

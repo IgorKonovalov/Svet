@@ -1,7 +1,6 @@
 //! Plan 0083 Phase 2: the fly-through's material file reloaded with no device.
 
 use flythrough::materials::{CASTLE_ROWS, RESTART_WORDS, Reload, Selection, load, reload};
-use flythrough::setup::CrispRows;
 
 /// The castle's file text with `edit` applied to the line starting `from`.
 fn edited(text: &str, from: &str, to: &str) -> String {
@@ -24,7 +23,7 @@ fn a_field_change_reloads_and_a_shape_change_waits() {
         .chain(&flythrough::cave::ORE_KIND_ROWS)
         .copied()
         .collect();
-    let selection = Selection::cave_and(&extra, &[], true, CrispRows::None);
+    let selection = Selection::cave_and(&extra, true);
     // The running table: the castle scene's rows, then rows the start added after them.
     let mut running = selection.compose(&file).unwrap();
     running.push(svet_world::Material::named("walker"));

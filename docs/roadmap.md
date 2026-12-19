@@ -1235,6 +1235,21 @@ against the baked store: no probe or store term takes sun or sky light.
   (ADR-0055 `Rebuild`), and resets `SunTerms` layers `1..=3` inside `GpuWorld::set_far` (`+0`
   knobs; RTX 3080 Floor `light+temp` `-0.028` to `+0.090 ms <= +0.15 ms`, Denoise `1.032–1.397 ms <= 2.0 ms`;
   8-cell RADV RENOIR night batch queued; near-field overhanging-crown trunk shadow moves to Plan 0156).
+- **Dead rigs, walker and doc-gate cleanup**
+  ([Plan 0168](plans/done/0168-dead-rigs-walker-and-doc-gate-cleanup.md), **closed 2026-12-19**; no
+  ADR): removed `MaterialFlags::CRISP`, `ViewMode::Cracks`, `--thin-rig`, `--seam-rig`,
+  `--band-census`, `Stage::Field`, `SyncStats::pack_us` and duplicate `SyncNow` traits; deleted the
+  built-in procedural walker (`apps/flythrough/src/entities/walker.rs`, `Pick::Builtin`,
+  `Source::Builtin`, `walk_pose`, `with_walker`), migrating tests onto `assets/entities/walker/walker.rig`
+  with clean missing-library diagnostics; replaced per-batch `bake list <n>` thread spawns with
+  `BatchPool` (`list faces` `-20.4%` total / `-40.6%` p99, `queue step B` p50 `7.242 -> 5.898 ms`,
+  p99 `14.463 -> 8.181 ms` on RTX cave); pruned 150 uncited reading tests and 11 unused rig flags
+  (`-15` flags total, `scripts/budgets.json` cap lowered `191 -> 176`); hardened
+  `check-determinism.mjs` (`apps/castle/src/` glob, `mul_add` and float `min`/`max` bans) and
+  `test-changed.mjs` (`apps/flythrough/logic/` `wasm32-wasip2` component check); trimmed
+  `docs/flythrough.md` (`17,699 -> 3,373` words) and `docs/nfr.md` (`9,172 -> 4,083` words) with
+  automated `scripts/check-nfr-words.mjs` (`<= 5,500` words) in CI (`-1,435` Rust code, `-16,273`
+  Rust test, `-17` WGSL).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two

@@ -436,8 +436,6 @@ pub struct HudStats {
     pub format_us: u32,
     /// The steps view's reading of the last frame, while that view is on.
     pub steps: Option<StepsSample>,
-    /// The cracks view's reading of the last frame, while that view is on.
-    pub cracks: Option<svet_render::debug::CrackShares>,
     /// The mirror's pressure against its reservation; `None` hides its row.
     pub pressure: Option<Pressure>,
     /// The gamepad row; `None` (no pad source in this run) hides it.
@@ -558,12 +556,6 @@ pub struct Pressure {
     pub r_full: Option<[i32; 2]>,
 }
 
-/// The cracks row: the field walk's leaks' share of the hit pixels, in percent:
-/// `cracks leaks 0.31 %`.
-pub fn cracks_row(c: &svet_render::debug::CrackShares) -> String {
-    format!("cracks leaks {:.2} %", 100.0 * c.leak_share())
-}
-
 /// What the steps view read for one frame: the mean, p99 and block-max mean of steps per
 /// ray, and the mean storage loads and pool loads per ray.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -640,7 +632,6 @@ impl HudStats {
             cutaway: None,
             format_us: 6,
             steps: None,
-            cracks: None,
             pressure: None,
             pad: None,
             lighting: None,
@@ -810,14 +801,6 @@ impl HudStats {
                     s.mean_pool_reads,
                     KeySteps(s.key)
                 ),
-            )?;
-        }
-        if let Some(c) = self.cracks {
-            row(
-                out,
-                PERF,
-                HudColor::White,
-                format_args!("{}", cracks_row(&c)),
             )?;
         }
         if let Some(p) = &self.pad {

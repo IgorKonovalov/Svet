@@ -7,7 +7,7 @@ use svet_world::lod::ChunkMips;
 
 use crate::cave::CaveSource;
 use crate::cave_materials;
-use svet_render::{Camera, GpuWorldError, SyncStats, wgpu};
+use svet_render::{Camera, wgpu};
 use svet_world::*;
 
 /// A scoped thread's result, its panic re-raised on the caller's thread with its own message.
@@ -21,28 +21,7 @@ pub fn joined<T>(h: std::thread::ScopedJoinHandle<'_, T>) -> T {
 pub const WIDTH: u32 = 320;
 pub const HEIGHT: u32 = 180;
 
-/// A sync outside a frame (`svet_render::test_support::sync_now`): records into an encoder of
-/// its own, submits it and waits for the copies, so the belt's chunks come back before the next
-/// sync.
-pub trait SyncNow {
-    fn sync_now(
-        &mut self,
-        world: &World,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-    ) -> Result<SyncStats, GpuWorldError>;
-}
-
-impl SyncNow for GpuWorld {
-    fn sync_now(
-        &mut self,
-        world: &World,
-        _device: &wgpu::Device,
-        _queue: &wgpu::Queue,
-    ) -> Result<SyncStats, GpuWorldError> {
-        svet_render::test_support::sync_now(self, world)
-    }
-}
+pub use svet_render::test_support::sync_now;
 
 /// A device on the software Vulkan adapter (lavapipe), or `None` with a printed skip when the
 /// machine has none. Goldens are blessed on lavapipe, so no other adapter stands in for it:
@@ -557,8 +536,7 @@ impl LookRig {
             GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
         });
         let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
-        gpu.sync_now(world, &device, &queue)
-            .expect("mirror fits the adapter");
+        sync_now(&mut gpu, world).expect("mirror fits the adapter");
         let frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
         Self {
             device,

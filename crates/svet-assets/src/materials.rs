@@ -16,8 +16,8 @@
 //!
 //! A `material` line opens a row; the statements under it, until the next `material`, set its
 //! fields: `color #rrggbb` or `albedo r g b`, `roughness`, `emission r g b`, `opacity`,
-//! `hardness`, `acoustic A T R`, `payload <u64>` and `flags` with any of `indestructible`,
-//! `translucent` and `crisp`. A field left out keeps `Material::named`'s default. Rows take
+//! `hardness`, `acoustic A T R`, `payload <u64>` and `flags` with any of `indestructible`
+//! and `translucent`. A field left out keeps `Material::named`'s default. Rows take
 //! ids in file order from 1; air is row 0 and is not written. Every error names its line.
 
 use std::fmt::Write as _;
@@ -51,10 +51,9 @@ fn err(line: usize, message: impl Into<String>) -> MaterialFileError {
 }
 
 /// The flag words and their bits, in the order [`MaterialFile::canonical`] writes them.
-const FLAGS: [(&str, MaterialFlags); 3] = [
+const FLAGS: [(&str, MaterialFlags); 2] = [
     ("indestructible", MaterialFlags::INDESTRUCTIBLE),
     ("translucent", MaterialFlags::TRANSLUCENT),
-    ("crisp", MaterialFlags::CRISP),
 ];
 
 /// A parsed material file: its rows in file order, which take ids 1, 2, ... in a table.
@@ -169,9 +168,7 @@ impl MaterialFile {
                         let (_, bit) = FLAGS.iter().find(|(n, _)| n == t).ok_or_else(|| {
                             err(
                                 line,
-                                format!(
-                                    "unknown flag `{t}`: one of indestructible, translucent, crisp"
-                                ),
+                                format!("unknown flag `{t}`: one of indestructible, translucent"),
                             )
                         })?;
                         f = f | *bit;

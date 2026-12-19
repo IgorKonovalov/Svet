@@ -351,7 +351,7 @@ pub(super) fn three_in_a_row(run: &mut Run) -> Vec<svet_entity::EntityId> {
     let ids = [-12.0, 0.5, 12.0].map(|y| {
         run.modes
             .walkers
-            .place_entry(&table, Some(walker), [20.0, y, -8.0], 0.0)
+            .place_entry(&table, walker, [20.0, y, -8.0], 0.0)
             .expect("placed")
     });
     run.modes.walkers.newest.extend([true; 3]);
@@ -394,7 +394,7 @@ fn the_caps_hold_with_a_ghost() {
         let feet = [(i % 8) as f32 * 6.0, (i / 8) as f32 * 6.0 - 24.0, -8.0];
         run.modes
             .walkers
-            .place_entry(&table, Some(walker), feet, 0.0)
+            .place_entry(&table, walker, feet, 0.0)
             .expect("placed");
     }
     frame_keys(&mut run, &wheel_down());
@@ -434,33 +434,4 @@ fn the_tester_has_no_picker_and_an_entry_in_error_refuses() {
     );
     assert!(run.modes.walkers.belt.on);
     assert!(run.modes.walkers.placed.is_empty() && run.modes.walkers.preview.is_none());
-}
-
-mod reading {
-    use super::*;
-
-    /// The belt's format time (`Run::belt_rows` over the stats rows at 1280 x 720) over 60
-    /// frames in placement mode with the walker's ghost standing; printed, not asserted. Run
-    /// by hand: `--run-ignored only -E 'test(=run::picker_belt_tests::reading::the_belt_formats)'`.
-    #[test]
-    #[ignore = "a reading"]
-    fn the_belt_formats() {
-        let mut run = picker_run();
-        frame_keys(&mut run, &wheel_down());
-        let mut us: Vec<u32> = (0..60)
-            .map(|_| {
-                frame_keys(&mut run, &Input::default());
-                run.hud.text.clear();
-                run.hud.colors.clear();
-                let t = crate::now();
-                run.belt_rows([1280, 720], false).expect("in the mode");
-                ((crate::now() - t).as_secs_f64() * 1e6) as u32
-            })
-            .collect();
-        us.sort_unstable();
-        println!(
-            "belt format_us over 60 frames: median {} min {} max {}",
-            us[30], us[0], us[59]
-        );
-    }
 }

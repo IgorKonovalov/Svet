@@ -1,8 +1,6 @@
-//! The stats HUD's and the exit report's free line formatters: probe, field, band, pool, belt,
+//! The stats HUD's and the exit report's free line formatters: probe, pool, belt,
 //! shadow-ray, steps and look lines, and the banner's row colours.
 
-use crate::app::ms_since;
-use crate::now;
 use crate::run::hud_feed::SAMPLES;
 use crate::{LookPreset, percentile};
 use svet_render::debug::StepHistogram;
@@ -52,35 +50,6 @@ pub(crate) fn window_line(every: u32, ms: &[Vec<f64>; 2]) -> String {
         ms[0].len(),
         tail(&ms[1]),
         ms[1].len()
-    )
-}
-
-/// The band census (`flythrough::band_census`) over the chunks `mirror` holds full, against
-/// the mirror's live bytes.
-pub(crate) fn band_census_line(world: &svet_world::World, mirror: &GpuWorld) -> String {
-    let chunks: Vec<svet_world::ChunkCoord> = world
-        .store()
-        .coords()
-        .into_iter()
-        .filter(|&c| mirror.is_mirrored(c) && !mirror.is_lod(c))
-        .collect();
-    let t = now();
-    let cs = crate::band_census(world, &chunks);
-    format!(
-        "band census over {} full chunks in {:.0} ms: band voxels {} solid, {} air; band bricks {} Full, {} uniform solid, {} uniform air ({} in all); Full bricks with a surface voxel {}, of them band {}; bytes packed {}, dense {}; mirror {} B live",
-        chunks.len(),
-        ms_since(t),
-        cs.solid_voxels,
-        cs.air_voxels,
-        cs.full_bricks,
-        cs.solid_bricks,
-        cs.air_bricks,
-        cs.bricks(),
-        cs.surface_full_bricks,
-        cs.surface_full_band_bricks,
-        cs.packed_bytes,
-        cs.dense_bytes,
-        mirror.mirror_bytes()
     )
 }
 

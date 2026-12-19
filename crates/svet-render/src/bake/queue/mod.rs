@@ -2,6 +2,7 @@
 
 use super::*;
 
+mod batch_pool;
 mod books;
 mod box_signal;
 mod digs;
@@ -353,6 +354,9 @@ pub struct BakeQueue {
     pub(in crate::bake) box_signal: Option<BoxSignal>,
     /// The listing pool, with the bake thread on ([`lister::Lister`]); `None` in lockstep.
     pub(in crate::bake) lister: Option<lister::Lister>,
+    /// Standing reusable worker pool for synchronous multi-chunk batch listing, digs and censuses
+    /// (`list.rs`, `open.rs`, `digs.rs`; Plan 0168 Phase 3).
+    pub(in crate::bake) list_pool: batch_pool::BatchPool,
     /// The candidates in the listing pool's hands, by chunk.
     pub(in crate::bake) listing: std::collections::HashMap<[i32; 3], lister::Listing>,
     /// The last listing sent's number.
@@ -679,6 +683,7 @@ impl BakeQueue {
             laps: Laps::new(StepStart::now()),
             box_signal: None,
             lister: None,
+            list_pool: batch_pool::BatchPool::new(batch_pool::BatchPool::default_workers()),
             listing: Default::default(),
             listing_seq: 0,
             fill: Default::default(),
@@ -1049,6 +1054,15 @@ impl BakeQueue {
         let open = self.lp.open.iter().map(|j| j.coord);
         open.chain(self.lp.pending.iter().map(|j| j.coord))
             .collect()
+    }
+
+    /// Standing batch-listing pool readings `(threads_spawned, batches_run)` (Plan 0168 Phase 3).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn list_pool_stats(&self) -> (usize, u64) {
+        (
+            self.list_pool.threads_spawned(),
+            self.list_pool.batches_run(),
+        )
     }
 
     /// [`face_classes`] of `materials`, made again only when a row's translucency changed.

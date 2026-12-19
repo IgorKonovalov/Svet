@@ -127,9 +127,7 @@ fn chapel_golden() {
     });
     rig.gpu.set_focus(VoxelCoord(eye));
     for _ in 0..4 {
-        rig.gpu
-            .sync_now(&world, &rig.device, &rig.queue)
-            .expect("mirror fits the adapter");
+        sync_now(&mut rig.gpu, &world).expect("mirror fits the adapter");
     }
     rig.bake_around(&world, eye, 2, 64);
     for _ in 0..FRAMES {

@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 const execFileAsync = promisify(execFile);
 import {
   binariesMapped, binariesNaming, buildCommand, changedItems, ciClippyFeatures, crossReads, enclosingItems, gpuTargets, guestsMissing, lastCommit, pickBinaries, planRuns, publicItems, readMetadata,
-  GOLDENS, pickAdapter, readOwnFiles, REQUIRE_SOFTWARE, runEnv, selectPackages, soleCommand, soleTests, TEST_ADAPTER, withDependents,
+  GOLDENS, pickAdapter, readOwnFiles, REQUIRE_SOFTWARE, runEnv, selectPackages, soleCommand, soleTests, TEST_ADAPTER, wasmLogicCommands, withDependents,
 } from "./test-changed.mjs";
 
 const metadata = readMetadata();
@@ -525,4 +525,29 @@ test("a_head_without_a_parent_takes_no_files_and_a_second_commit_takes_its_own",
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("touching_flythrough_logic_triggers_wasm_component_build_and_export_verification", () => {
+  const logicFiles = new Set(["apps/flythrough/logic/src/lib.rs"]);
+  const quick = planRuns({ metadata, files: logicFiles, profile: "quick" });
+  assert.equal(quick.runs.length, 3);
+  assert.deepEqual(quick.runs[1], [
+    "rustc", "-p", "flythrough-logic", "--target", "wasm32-wasip2", "--release",
+    "--features", "component", "--crate-type", "cdylib",
+  ]);
+  assert.deepEqual(quick.runs[2], [
+    "nextest", "run", "-p", "flythrough", "--features", "wasm", "--profile", "quick",
+    "--test", "component", "-E", "binary(component)", "--no-fail-fast",
+  ]);
+
+  const clippy = planRuns({ metadata, files: logicFiles, clippy: true });
+  assert.equal(clippy.runs.length, 2);
+  assert.deepEqual(clippy.runs[1], [
+    "clippy", "-p", "flythrough-logic", "--features", "component", "--target", "wasm32-wasip2", "--", "-D", "warnings",
+  ]);
+
+  // Unrelated changes do not trigger wasm32-wasip2 builds.
+  const other = planRuns({ metadata, files: new Set(["crates/svet-sim/src/body.rs"]), profile: "quick" });
+  assert.equal(other.runs.length, 1);
+  assert.deepEqual(wasmLogicCommands({ files: new Set(["apps/flythrough/src/main.rs"]), profile: "quick" }), []);
 });

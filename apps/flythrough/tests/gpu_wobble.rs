@@ -12,20 +12,7 @@
 //! maps go under `live/wobble/<arm>/`.
 //!
 //! The readings (each `#[ignore = "reading"]`, run by name) and the variables that spec them:
-//! - `reading::wobble`, `reading::the_wobble_table_over_the_arm_set`: `SVET_WOBBLE`;
-//! - `reading::the_eye_across_a_stop`: `SVET_WOBBLE`, `SVET_EYE_FLY`;
-//! - `coarse::reading::coarse_hold`, `terraces::reading::terraces` and `terraces_w3`:
-//!   `SVET_WOBBLE`;
-//! - `fsr::reading::the_fsr2_stages_after_the_turn`: `SVET_WOBBLE_FSR`;
-//!   `fsr::reading::the_far_flips_by_term`: `SVET_WOBBLE_TERMS`;
-//! - `cover::reading::sun_under_cover`: `SVET_COVER`; its cover arms' reading `cover_arms`:
-//!   `SVET_COVER_ARMS`;
-//! - `owner_move::reading::the_owners_move`: `SVET_POSE`, `SVET_MOVE`, `SVET_WOBBLE`;
-//! - `clips::reading::the_owners_move_as_a_clip`: `SVET_CLIP=<subject>:<arm>[:<stem>[:<opts>]]`
-//!   (opts `keys` writes the `.keys` that `measure` scores, `pin<N>` pins the exposure);
-//! - `measure::reading::the_measures` (CPU, no device): `SVET_MEASURE=<clip>,..|control`;
-//! - `planted::reading::planted_pan`: `SVET_PLANTED=classic,grown`;
-//! - `vegetation::reading::vegetation_pan`: `SVET_VEG=<arm>,..`, `SVET_VEG_PROFILE`.
+//! - `reading::wobble`, `terraces::reading::terraces`: `SVET_WOBBLE`.
 //!
 //! The soak test `the_defaults_hold_still_at_rest_and_the_far_holds` asserts; everything else
 //! reads.
@@ -36,27 +23,9 @@
     reason = "a reading rig: its arms leave fields unread, its runs time themselves"
 )]
 
-#[path = "gpu_wobble/clips.rs"]
-mod clips;
-#[path = "gpu_wobble/coarse.rs"]
-mod coarse;
-#[path = "gpu_wobble/cover.rs"]
-mod cover;
-#[path = "gpu_wobble/fsr.rs"]
-mod fsr;
-#[path = "gpu_wobble/keys.rs"]
-mod keys;
-#[path = "gpu_wobble/measure.rs"]
-mod measure;
-#[path = "gpu_wobble/owner_move.rs"]
-mod owner_move;
-#[path = "gpu_wobble/planted.rs"]
-mod planted;
 use flythrough::test_support as support;
 #[path = "gpu_wobble/terraces.rs"]
 mod terraces;
-#[path = "gpu_wobble/vegetation.rs"]
-mod vegetation;
 
 use std::path::{Path, PathBuf};
 use svet_render::test_support::{FrameSetters, LightSetters};
@@ -1133,126 +1102,6 @@ fn hold_series(seg: &Segment, cls: &[u8], still_far_max: f64) -> f64 {
 
 mod reading {
     use super::*;
-
-    /// Plan 0097 Phase 3d bar 1: the auto exposure across a stop on the wobble rig's forest
-    /// (`forest_rig(8)`, the `SVET_WOBBLE` arm, `default` unset): 120 settle frames at the
-    /// spawn and the shared settle on until the census is whole, a fly of `SVET_EYE_FLY` frames (20 unset) at the arm's speed, the stop held 30.
-    /// Per frame from the fly's last to stop +29: the exposure the frame used (`previous`,
-    /// log2) and its step from the frame before, the next frame's (`current`), the adapted and
-    /// metered levels, the exposure's target (`key / 2^metered`), the metered sky share,
-    /// which bound sets `current`, and the display's near pixels over 4 levels against
-    /// the frame before. `SVET_TEST_ADAPTER` picks the adapter.
-    #[test]
-    #[ignore = "reading"]
-    fn the_eye_across_a_stop() {
-        let arm = Arm::parse();
-        let fly_n: usize = 20;
-        let Some((mut rig, cam0)) = forest_rig(8) else {
-            return;
-        };
-        let rig = &mut rig;
-        println!(
-            "the eye across a stop, arm {} on {}, fly {fly_n}",
-            arm.name, rig.adapter
-        );
-        let cam0 = Camera {
-            pitch: arm.pitch.to_radians(),
-            yaw: cam0.yaw + arm.yaw.to_radians(),
-            ..cam0
-        };
-        let f = frame_for(rig, &arm);
-        let a = match f.lighting().exposure {
-            svet_render::exposure::Exposure::Auto(a) => a,
-            svet_render::exposure::Exposure::Manual(_) => panic!("the rig's exposure is auto"),
-        };
-        let mut s = Stepper::new(rig, f);
-        for _ in 0..SETTLE {
-            queue_step(rig, &mut s.frame, &cam0);
-            s.run(rig, &cam0);
-        }
-        support::baked::settle(rig, &mut s.frame, &cam0, 0, "eye");
-        let step = arm.speed_m_s / 60.0;
-        let mut cams: Vec<(String, Camera)> = (1..=fly_n)
-            .map(|k| (format!("fly {k}"), moved(&cam0, step * k as f32)))
-            .collect();
-        let cam1 = cams.last().unwrap().1;
-        cams.extend((0..30).map(|k| (format!("stop +{k}"), cam1)));
-        let mut last: Option<(Vec<u8>, f64)> = None;
-        let mut max_step = (0.0f64, String::new());
-        for (i, (label, cam)) in cams.iter().enumerate() {
-            queue_step(rig, &mut s.frame, cam);
-            let shot = s.step(rig, cam);
-            let f = &s.frame;
-            let st =
-                svet_render::exposure::ExposureState::from_bytes(&svet_render::debug::read_buffer(
-                    &rig.device,
-                    &rig.queue,
-                    svet_render::debug::exposure_state(f),
-                    0,
-                    28,
-                ));
-            let gw = svet_render::debug::light_hit_positions(f).width() as usize;
-            let cls = classes(&shot.hits, &shot.source, gw, cam.position.to_array());
-            let y = lumas(&shot.display);
-            let used = f64::from(st.previous).log2();
-            let (near, d) = match &last {
-                Some((p, u)) => (change_by_class(p, &y, &cls, 4)[1].0, used - u),
-                None => (0.0, 0.0),
-            };
-            if i > 0 && d.abs() > max_step.0 {
-                max_step = (d.abs(), label.clone());
-            }
-            let target =
-                f64::from(a.key * a.compensation_ev.exp2()).log2() - f64::from(st.adapted_log2);
-            let goal =
-                f64::from(a.key * a.compensation_ev.exp2()).log2() - f64::from(st.metered_log2);
-            let cur = f64::from(st.current).log2();
-            let bound = if (cur - f64::from(a.min).log2()).abs() < 1e-4 {
-                "min"
-            } else if (cur - f64::from(a.max).log2()).abs() < 1e-4 {
-                "max"
-            } else {
-                "adapted"
-            };
-            if i + 1 >= fly_n && i < fly_n + 16 || i + 1 == cams.len() {
-                println!(
-                    "eye {label}: used {used:+.4} step {d:+.4} EV, next {cur:+.4}, adapted {:+.4} (key/2^a {target:+.4}), metered {:+.4} (goal {goal:+.4}), sky {:.5}, bound {bound}, near over 4 {near:.2} %",
-                    st.adapted_log2, st.metered_log2, st.sky,
-                );
-            }
-            last = Some((y, used));
-        }
-        println!(
-            "eye: the largest one-frame step of the exposure used {:.4} EV at {}; the rate's {:.4} EV",
-            max_step.0,
-            max_step.1,
-            f64::from(a.rate_ev_s) / 60.0
-        );
-    }
-
-    /// Plan 0095 Phase 10's soak reading, run by hand: the rig's protocol ([`wobble_on`]) for
-    /// Plan 0098 Phase 1's arm set `default`, `albedo`, `calm` and `calm,native` (the last with
-    /// no upscaler, at 1080p native), no drain, on one forest (`r` 8) at 1080p through FSR 2 at
-    /// 1.5: each arm's rows printed with the queue's depth and the far's key source split, and
-    /// the stop +0 near of each in one row, so a later plan re-reads the wobble with the same
-    /// instrument. Nothing is asserted: the claim it carried (the near does not go on settling
-    /// after a stop, at most `albedo`'s plus 2 points) is asserted with the queue stopped and the
-    /// exposure pinned, where nothing lands and the exposure takes no step, by
-    /// [`super::the_defaults_hold_still_at_rest_and_the_far_holds`]. `SVET_TEST_ADAPTER` picks
-    /// the adapter (the RTX by hand; unset, lavapipe).
-    #[test]
-    #[ignore = "reading"]
-    fn the_wobble_table_over_the_arm_set() {
-        let Some((mut rig, cam0)) = forest_rig(8) else {
-            return;
-        };
-        let mut near = Vec::new();
-        for spec in ["default", "albedo", "calm", "calm,native"] {
-            near.push((spec, wobble_on(&mut rig, cam0, &Arm::from_spec(spec)).near0));
-        }
-        let row: Vec<String> = near.iter().map(|(a, v)| format!("{a} {v:.2} %")).collect();
-        println!("stop +0 near on {}: {}", rig.adapter, row.join(", "));
-    }
 
     #[test]
     #[ignore = "reading"]

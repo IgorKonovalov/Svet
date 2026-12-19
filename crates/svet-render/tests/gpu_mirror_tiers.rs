@@ -82,7 +82,7 @@ fn a_following_window_mirrors_the_streamed_residency() {
     let ev = s.wait_idle(&mut res);
     gpu.apply_events(&ev);
     gpu.set_focus(focus);
-    let st = gpu.sync_now(&world, &device, &queue).unwrap();
+    let st = sync_now(&mut gpu, &world).unwrap();
     assert_eq!(gpu.allocated_bytes(), reserved);
     assert_pressure(&gpu);
     assert_eq!(st.chunks, 33);
@@ -122,7 +122,7 @@ fn a_following_window_mirrors_the_streamed_residency() {
     assert_units_accounted(&gpu);
 
     gpu.set_focus(focus);
-    let st = gpu.sync_now(&world, &device, &queue).unwrap();
+    let st = sync_now(&mut gpu, &world).unwrap();
     assert_eq!(st.pending_chunks, 0);
     // The window moved by three chunks; nothing was created or resized.
     assert_eq!(gpu.allocated_bytes(), reserved);
@@ -191,7 +191,7 @@ fn lod_records_decode_to_the_mips_and_demotion_frees_the_full_slots() {
         let ev = s.wait_idle(&mut res);
         gpu.apply_events(&ev);
         gpu.set_focus(focus);
-        gpu.sync_now(&world, &device, &queue).unwrap();
+        sync_now(gpu, &world).unwrap();
         ev
     };
     step(&mut s, &mut gpu, VoxelCoord([0, 0, 0]));
@@ -268,7 +268,7 @@ fn a_plain_demotion_fits_a_full_pool() {
         },
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert_eq!(gpu.live_bricks(), 4096);
     assert_eq!(gpu.pages_issued(), 4);
     assert_eq!(gpu.reserved_units(), 4 * 4096);
@@ -278,9 +278,7 @@ fn a_plain_demotion_fits_a_full_pool() {
         to_lod(&world, x, &own);
     }
     world.insert_lod(ChunkCoord([8, 0, 0]), mixed[8].clone());
-    let st = gpu
-        .sync_now(&world, &device, &queue)
-        .expect("the demotions free slots first");
+    let st = sync_now(&mut gpu, &world).expect("the demotions free slots first");
     assert_eq!(st.chunks, 9);
     assert_eq!(gpu.live_bricks(), mixed[8].full_bricks() as u32);
     let rb = Readback::new(&device, &queue, &gpu);
@@ -320,7 +318,7 @@ fn a_dug_chunk_uploads_ahead_of_farther_promotions() {
         },
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert_eq!(gpu.live_bricks(), 64 + 4 * 512);
     assert_eq!(gpu.pages_issued(), 3);
 
@@ -336,7 +334,7 @@ fn a_dug_chunk_uploads_ahead_of_farther_promotions() {
         world.remove_lod(c);
         world.store().write_lock().insert(c, chunk);
     }
-    let st = gpu.sync_now(&world, &device, &queue).unwrap();
+    let st = sync_now(&mut gpu, &world).unwrap();
     assert_eq!(st.chunks, 4);
     assert_eq!(st.deferred_chunks, 2);
     let rb = Readback::new(&device, &queue, &gpu);
@@ -377,7 +375,7 @@ fn a_demotion_behind_a_deferred_chunk_still_uploads() {
         },
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert_eq!(gpu.live_bricks(), 5 * 512);
     assert_eq!(gpu.pages_issued(), 2);
     assert_eq!(gpu.bin_stats()[bin_of(3)].spare, 2 * 1365 - 5 * 512);
@@ -387,14 +385,14 @@ fn a_demotion_behind_a_deferred_chunk_still_uploads() {
     for x in 4..6 {
         to_lod(&world, x, &own[x as usize]);
     }
-    let st = gpu.sync_now(&world, &device, &queue).unwrap();
+    let st = sync_now(&mut gpu, &world).unwrap();
     assert_eq!((st.chunks, st.deferred_chunks), (2, 1));
     assert!(gpu.is_lod(ChunkCoord([0, 0, 0])), "the promotion waits");
     let rb = Readback::new(&device, &queue, &gpu);
     for x in 4..6 {
         rb.assert_lod(&gpu, &world, ChunkCoord([x, 0, 0]));
     }
-    let st = gpu.sync_now(&world, &device, &queue).unwrap();
+    let st = sync_now(&mut gpu, &world).unwrap();
     assert_eq!((st.chunks, st.deferred_chunks), (1, 0));
     let rb = Readback::new(&device, &queue, &gpu);
     rb.assert_chunk(&gpu, &world, ChunkCoord([0, 0, 0]));
@@ -420,14 +418,14 @@ fn a_chunk_full_in_between_comes_back_with_its_new_mips() {
         GpuWorldConfig::new(MirrorWindow::Fixed(world.extent())),
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert!(gpu.is_lod(c));
     assert_eq!(gpu.live_bricks(), 0, "a checkerboard's mips take no slot");
 
     world.remove_lod(c);
     to_full(&world, 0, &chunks);
     to_lod(&world, 0, &mixed[0]);
-    let st = gpu.sync_now(&world, &device, &queue).unwrap();
+    let st = sync_now(&mut gpu, &world).unwrap();
     assert_eq!(st.chunks, 1);
     assert!(gpu.is_lod(c));
     assert_eq!(gpu.live_bricks(), mixed[0].full_bricks() as u32);
@@ -455,7 +453,7 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
     // The unbudgeted order's last chunk, from an unedited mirror.
     let probe_world = fresh();
     let mut probe = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(extent)));
-    probe.sync_now(&probe_world, &device, &queue).unwrap();
+    sync_now(&mut probe, &probe_world).unwrap();
     let last = *probe_world
         .store()
         .coords()
@@ -478,7 +476,7 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
     edit(&mut whole_writer);
     let whole_world = Arc::clone(whole_writer.world());
     let mut whole = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(extent)));
-    whole.sync_now(&whole_world, &device, &queue).unwrap();
+    sync_now(&mut whole, &whole_world).unwrap();
 
     let mut split_writer = fresh().into_writer().0;
     let split_world = Arc::clone(split_writer.world());
@@ -491,7 +489,7 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
         },
     );
     split.set_sync_clock(stepping_clock(step, SyncPoint::Uploaded));
-    let s = split.sync_now(&split_world, &device, &queue).unwrap();
+    let s = sync_now(&mut split, &split_world).unwrap();
     assert_eq!((s.chunks, s.sized_chunks, s.pending_chunks), (8, 64, 56));
     assert_eq!(
         svet_render::debug::record_index(&split, last),
@@ -499,14 +497,14 @@ fn a_chunk_edited_while_deferred_uploads_its_edited_words() {
         "the edited chunk is still deferred"
     );
     edit(&mut split_writer);
-    let s = split.sync_now(&split_world, &device, &queue).unwrap();
+    let s = sync_now(&mut split, &split_world).unwrap();
     assert_eq!(
         (s.sized_chunks, s.kept_sizes),
         (1, 55),
         "only the edited chunk is sized again"
     );
     while split.pending_chunks() > 0 {
-        split.sync_now(&split_world, &device, &queue).unwrap();
+        sync_now(&mut split, &split_world).unwrap();
     }
     let coords = whole_world.store().coords();
     let order = |gpu: &GpuWorld| -> Vec<Option<u32>> {
@@ -612,7 +610,7 @@ fn a_column_lowest_top_changes_only_with_a_named_chunk() {
         let ev = s.wait_idle(&mut res);
         gpu.apply_events(&ev);
         gpu.set_focus(focus);
-        let st = gpu.sync_now(&world, &device, &queue).unwrap();
+        let st = sync_now(&mut gpu, &world).unwrap();
         assert_eq!(st.pending_chunks, 0, "{at}");
         let (named, some) = read(&gpu, &mut kept, at);
         assert_eq!(
@@ -629,7 +627,7 @@ fn a_column_lowest_top_changes_only_with_a_named_chunk() {
             .collect();
         for dz in [64, 0] {
             gpu.set_focus(VoxelCoord([focus.0[0], focus.0[1], focus.0[2] + dz]));
-            let st = gpu.sync_now(&world, &device, &queue).unwrap();
+            let st = sync_now(&mut gpu, &world).unwrap();
             assert_eq!(st.pending_chunks, 0, "{at} dz {dz}");
             let (named, _) = read(&gpu, &mut kept, &format!("{at} dz {dz}"));
             assert_eq!(named, Some(Vec::new()), "{at} dz {dz}: no chunk named");
@@ -787,7 +785,7 @@ fn the_level_tables_follow_the_focus() {
     let mut readings = Vec::new();
     for x in [0, 20 * 128] {
         gpu.set_focus(VoxelCoord([x, 0, 20]));
-        gpu.sync_now(&world, &device, &queue).expect("fits");
+        sync_now(&mut gpu, &world).expect("fits");
         let s = svet_render::debug::far_stats(&gpu).expect("the far field is set");
         assert_eq!(s.pending, 0);
         let min = [x / 128 - r, -r, -r];
@@ -848,14 +846,14 @@ fn the_far_fields_meshing_stops_at_the_syncs_time_budget() {
     for x in [0, 20 * 128] {
         let focus = VoxelCoord([x, 0, 20]);
         whole.set_focus(focus);
-        whole.sync_now(&world, &device, &queue).expect("fits");
+        sync_now(&mut whole, &world).expect("fits");
         let want = svet_render::debug::far_stats(&whole).expect("the far field is set");
         assert_eq!(want.pending, 0);
         split.set_focus(focus);
         let mut last = svet_render::debug::far_stats(&split).expect("the far field is set");
         let mut syncs = 0;
         loop {
-            split.sync_now(&world, &device, &queue).expect("fits");
+            sync_now(&mut split, &world).expect("fits");
             syncs += 1;
             let s = svet_render::debug::far_stats(&split).expect("the far field is set");
             assert!(
@@ -933,8 +931,8 @@ fn a_uniform_solid_chunk_draws_six_fixed_quads_beside_cells() {
     gpu.set_focus(VoxelCoord([0, 0, 20]));
     let step = |gpu: &mut GpuWorld, hold: bool| {
         svet_render::debug::hold_clip(gpu, over, hold);
-        gpu.sync_now(&world, &device, &queue).expect("fits");
-        gpu.sync_now(&world, &device, &queue).expect("fits");
+        sync_now(gpu, &world).expect("fits");
+        sync_now(gpu, &world).expect("fits");
         svet_render::debug::far_stats(gpu).expect("the far field is set")
     };
     let held = step(&mut gpu, true);
@@ -1011,8 +1009,8 @@ fn a_uniform_solid_chunk_draws_six_fixed_quads_beside_translucent() {
     gpu.set_focus(VoxelCoord([0, 0, 20]));
     let step = |gpu: &mut GpuWorld, hold: bool| {
         svet_render::debug::hold_clip(gpu, over, hold);
-        gpu.sync_now(&world, &device, &queue).expect("fits");
-        gpu.sync_now(&world, &device, &queue).expect("fits");
+        sync_now(gpu, &world).expect("fits");
+        sync_now(gpu, &world).expect("fits");
         svet_render::debug::far_stats(gpu).expect("the far field is set")
     };
     let held = step(&mut gpu, true);
@@ -1085,14 +1083,14 @@ fn the_far_fields_column_tiles_stop_at_the_syncs_time_budget() {
     for x in [0, 20 * 128] {
         let focus = VoxelCoord([x, 0, 20]);
         whole.set_focus(focus);
-        whole.sync_now(&world, &device, &queue).expect("fits");
+        sync_now(&mut whole, &world).expect("fits");
         let want = svet_render::debug::far_stats(&whole).expect("the far field is set");
         assert_eq!(want.pending, 0);
         split.set_focus(focus);
         let mut last = svet_render::debug::far_stats(&split).expect("the far field is set");
         let (mut syncs, mut written) = (0, 0);
         loop {
-            split.sync_now(&world, &device, &queue).expect("fits");
+            sync_now(&mut split, &world).expect("fits");
             syncs += 1;
             let s = svet_render::debug::far_stats(&split).expect("the far field is set");
             let n = s.columns_written - last.columns_written;
@@ -1182,9 +1180,9 @@ fn clip_chunks_streamed_before_the_far_field_keep_their_worker_meshes() {
     );
     gpu.apply_events(&ev);
     gpu.set_focus(focus);
-    gpu.sync_now(&world, &device, &queue).expect("fits");
+    sync_now(&mut gpu, &world).expect("fits");
     gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
-    gpu.sync_now(&world, &device, &queue).expect("fits");
+    sync_now(&mut gpu, &world).expect("fits");
     let st = svet_render::debug::far_stats(&gpu).expect("the far field is set");
     assert_eq!(st.pending, 0);
     assert!(st.cells[0] > 0, "{st:?}");
@@ -1241,7 +1239,7 @@ fn the_mirror_uploads_what_the_events_view_holds_first() {
         gpu.set_focus(focus);
         // The near window first, so the far field's sync starts with no byte spent.
         for _ in 0..8 {
-            gpu.sync_now(&world, &device, &queue).expect("fits");
+            sync_now(&mut gpu, &world).expect("fits");
         }
         assert_eq!(gpu.pending_chunks(), 0);
         gpu.set_far(1, [96.0, f32::MAX, f32::MAX, 1.0e9]);
@@ -1249,7 +1247,7 @@ fn the_mirror_uploads_what_the_events_view_holds_first() {
             view,
             ..StreamEvents::default()
         });
-        gpu.sync_now(&world, &device, &queue).expect("fits");
+        sync_now(&mut gpu, &world).expect("fits");
         let mirrored = |at| svet_render::debug::clip_mirrored(&gpu, at);
         assert!(
             mirrored(first) && !mirrored(second),
@@ -1257,7 +1255,7 @@ fn the_mirror_uploads_what_the_events_view_holds_first() {
             mirrored(first),
             mirrored(second)
         );
-        gpu.sync_now(&world, &device, &queue).expect("fits");
+        sync_now(&mut gpu, &world).expect("fits");
         assert!(svet_render::debug::clip_mirrored(&gpu, second));
     }
 }
@@ -1297,7 +1295,7 @@ fn uniform_air_entries_take_none_of_a_syncs_time_budget() {
             },
         );
         gpu.set_focus(VoxelCoord([32, 32, r * 128 + 64]));
-        gpu.sync_now(world, &device, &queue).expect("fits");
+        sync_now(&mut gpu, world).expect("fits");
         assert_eq!(gpu.pending_chunks(), 0);
         gpu.set_sync_budget_time(Some(5 * step));
         gpu.set_sync_clock(stepping_clock(step, SyncPoint::Uploaded));
@@ -1308,8 +1306,8 @@ fn uniform_air_entries_take_none_of_a_syncs_time_budget() {
     let stats = |gpu: &GpuWorld| svet_render::debug::far_stats(gpu).expect("the far field is set");
     let mut cells = Vec::new();
     for sync in 0..6 {
-        bare.sync_now(&row, &device, &queue).expect("fits");
-        full.sync_now(&window, &device, &queue).expect("fits");
+        sync_now(&mut bare, &row).expect("fits");
+        sync_now(&mut full, &window).expect("fits");
         let (b, f) = (stats(&bare), stats(&full));
         assert_eq!(f.cells[0], b.cells[0], "sync {sync}: {f:?} against {b:?}");
         assert_eq!((b.air[0], b.free), (0, 0), "sync {sync}: {b:?}");
@@ -1377,8 +1375,7 @@ fn a_drawn_clip_chunks_column_flushes_in_the_same_sync_under_budget() {
     for at in [c1, c2] {
         svet_render::debug::hold_clip(&mut gpu, at, true);
     }
-    gpu.sync_now(&world, &device, &queue)
-        .expect("initial sync fits");
+    sync_now(&mut gpu, &world).expect("initial sync fits");
     let mut frame = Frame::new(&device, &queue, 16, 16);
     frame.set_sky(Some(Sky::new(
         Body::sun([0.2, -0.3, 0.93]),
@@ -1417,8 +1414,7 @@ fn a_drawn_clip_chunks_column_flushes_in_the_same_sync_under_budget() {
     let step = std::time::Duration::from_millis(1);
     gpu.set_sync_budget_time(Some(2 * step));
     gpu.set_sync_clock(stepping_clock(step, SyncPoint::Uploaded));
-    gpu.sync_now(&world, &device, &queue)
-        .expect("budgeted sync fits");
+    sync_now(&mut gpu, &world).expect("budgeted sync fits");
 
     for (at, p) in [(c1, p1), (c2, p2)] {
         assert!(
@@ -1442,8 +1438,7 @@ fn a_drawn_clip_chunks_column_flushes_in_the_same_sync_under_budget() {
     );
     // The backlog drains over later syncs, one column per sync under the exhausted budget.
     for _ in 0..backlog.len() {
-        gpu.sync_now(&world, &device, &queue)
-            .expect("backlog sync fits");
+        sync_now(&mut gpu, &world).expect("backlog sync fits");
     }
     assert_eq!(
         svet_render::debug::far_stats(&gpu).unwrap().pending,
@@ -1528,9 +1523,7 @@ fn clip_records_use_1_unit_masks_and_0_unit_solid_sentinels_and_report_far_us() 
     gpu.set_focus(VoxelCoord([64, 64, 64]));
     gpu.set_far(1, [64.0, f32::MAX, f32::MAX, 1.0e9]);
 
-    let stats = gpu
-        .sync_now(&world, &device, &queue)
-        .expect("clip sync fits");
+    let stats = sync_now(&mut gpu, &world).expect("clip sync fits");
     assert_eq!(svet_render::debug::far_pending(&gpu), 0);
     assert_eq!(
         svet_render::debug::far_pending(&gpu),
@@ -1542,7 +1535,6 @@ fn clip_records_use_1_unit_masks_and_0_unit_solid_sentinels_and_report_far_us() 
     );
     let stage_sum = stats.select_us
         + stats.size_us
-        + stats.pack_us
         + stats.light_us
         + stats.copy_us
         + stats.alloc_us

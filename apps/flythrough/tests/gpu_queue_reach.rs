@@ -11,8 +11,8 @@
 
 use flythrough::test_support as support;
 
-use support::SyncNow;
 use support::queue::*;
+use support::sync_now;
 use svet_render::test_support::{FrameSetters, LightSetters};
 
 use flythrough::cave::{ORE, ROCK};
@@ -1096,18 +1096,14 @@ fn row_n(n: i64, syncs: usize, setup: Setup) -> Option<Q> {
         },
     )?;
     for _ in 1..syncs {
-        q.gpu
-            .sync_now(&q.world, &q.device, &q.queue)
-            .expect("the mirror fits");
+        sync_now(&mut q.gpu, &q.world).expect("the mirror fits");
     }
     Some(q)
 }
 
 /// Mirrors one chunk: one sync at the rig's budget.
 fn sync_one(q: &mut Q) {
-    q.gpu
-        .sync_now(&q.world, &q.device, &q.queue)
-        .expect("the mirror fits");
+    sync_now(&mut q.gpu, &q.world).expect("the mirror fits");
 }
 
 /// Nine chunks in a row, chunks 7 and 8 waiting to upload: once the queue has baked chunks 0

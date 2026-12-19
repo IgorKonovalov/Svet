@@ -49,8 +49,7 @@ pub fn level_rig(
         camera.position.to_array().map(|c| c.floor() as i32),
     ));
     for _ in 0..4 {
-        gpu.sync_now(world, &device, &queue)
-            .expect("mirror fits the adapter");
+        sync_now(&mut gpu, world).expect("mirror fits the adapter");
     }
     Some((device, queue, gpu))
 }
@@ -342,8 +341,7 @@ pub fn stripe_rig() -> Option<StripeRig> {
         &queue,
         GpuWorldConfig::new(MirrorWindow::Fixed(world.extent())),
     );
-    gpu.sync_now(&world, &device, &queue)
-        .expect("mirror fits the adapter");
+    sync_now(&mut gpu, &world).expect("mirror fits the adapter");
     Some(StripeRig { device, queue, gpu })
 }
 
@@ -935,7 +933,7 @@ pub fn still_vein_flicker_with(
     );
     gpu.set_focus(VoxelCoord([264, 120, 376]));
     for _ in 0..4 {
-        gpu.sync_now(&world, &device, &queue).unwrap();
+        sync_now(&mut gpu, &world).unwrap();
     }
     let mut frame = frame_of(&device, &queue, internal, output);
     set_kind(&mut frame, kind);

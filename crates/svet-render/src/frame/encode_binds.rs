@@ -81,7 +81,7 @@ impl Frame {
                 Res::Tex(&t.pair[c]),
             ],
         );
-        // The filter runs in the shaded and cracks views unless switched off; the variance pass
+        // The filter runs in the shaded view unless switched off; the variance pass
         // writes `filter[0]` and the iterations ping-pong, ending in `filter[n % 2]`.
         let (filtering, variance_bind, atrous_binds) = self.filter_binds();
         let out = self.output_binds(filtering);

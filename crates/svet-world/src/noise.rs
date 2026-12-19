@@ -455,42 +455,4 @@ mod tests {
         }
         assert!(largest >= 16384, "the largest value seen is {largest}");
     }
-
-    /// Readings, run by hand: `--run-ignored only -E 'test(=noise::tests::reading::range_and_slope)'`.
-    mod reading {
-        use super::*;
-
-        /// The largest `|value|` and gradient magnitude per cell over 10^6 seeded samples at
-        /// cells `2^5` and `2^10`, against 32767 and `MAX_SLOPE`.
-        #[test]
-        #[ignore = "reading"]
-        fn range_and_slope() {
-            for cell_log2 in [5u32, 10] {
-                let n = GradientNoise::new(0x0123, cell_log2);
-                let mut rng = SplitMix64(0x0123_0005);
-                let (mut value, mut slope2) = (0i32, 0i128);
-                for _ in 0..1_000_000 {
-                    let p = [0, 1].map(|_| rng.range(-1 << 24, 1 << 24) as i32);
-                    let s = n.sample2(p);
-                    value = value.max(s.value.abs());
-                    let g2 = s.grad.map(|g| i128::from(g).pow(2));
-                    slope2 = slope2.max(((g2[0] + g2[1]) << (2 * cell_log2)) >> 32);
-                }
-                println!(
-                    "cell 2^{cell_log2}: largest |value| {value} of 32767, largest slope {} \
-                     of MAX_SLOPE {} noise units per cell",
-                    slope2.isqrt(),
-                    GradientNoise::MAX_SLOPE
-                );
-                let value3 = (0..1_000_000)
-                    .map(|_| {
-                        let p = [0, 1, 2].map(|_| rng.range(-1 << 24, 1 << 24) as i32);
-                        n.sample3(p).value.abs()
-                    })
-                    .max()
-                    .unwrap_or(0);
-                println!("cell 2^{cell_log2}, 3D: largest |value| {value3} of 32767");
-            }
-        }
-    }
 }

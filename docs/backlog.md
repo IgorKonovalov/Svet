@@ -34,7 +34,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - **Scene B dig-5 fresh-hole flash, dirty-neighbour bake parity (`[2, 0, 0]`) and causal stepper device-poll drain**: [Plan 0165](plans/0165-fresh-hole-dig-landing-and-bake-parity.md).
 - **Mountains with `1.5 km` relief, spatial-hash dithered snowlines and `erosion.rs`/`bound.rs` decision**: [Plan 0166](plans/0166-mountains-with-kilometre-relief.md).
 - **Endless 7-hue crystal cave scene and hue-keeping luminance-shoulder tone map**: [Plan 0167](plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md).
-- **Field-look `CRISP` dead readers, built-in walker removal, standing `bake list` pool, uncited reading-test pruning, `check-determinism.mjs` castle glob/`mul_add`, `quick` Wasm check, `flythrough.md` `--help` trim and `nfr.md` word-cap gate**: [Plan 0168](plans/0168-dead-rigs-walker-and-doc-gate-cleanup.md).
 - **Showcase videos, white frame-0 headless exposure seed and clean ground entity staging**: [Plan 0146](plans/0146-a-video-showcase-offline-path-takes.md).
 - **Opaque `Material::metallic`, NDF-filtered GGX `spec` target and `Rich` glossy reflection march ([ADR-0128](adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md))**: [Plan 0173](plans/0173-opaque-metallic-and-ggx-specular-shading.md).
 - **Near-camera toroidal GPU sub-voxel vegetation ring (`5 cm` vs `2.5 cm`), meadow wildflowers, wind, entity bending, 3D canopy leaf fringes, hanging vines and crown wind ([ADR-0129](adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md))**: [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](plans/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md).
@@ -113,7 +112,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Tooling, tests and process
 
-- [Residual CLI topic split and app-dependency edges](backlog/tooling-and-process.md#residual-cli-topic-split-and-app-dependency-edges-2026-12-02-updated-2026-12-19) (12-02) — after Plans 0158 & 0168
+- [Residual CLI topic split and app-dependency edges](backlog/tooling-and-process.md#residual-cli-topic-split-and-app-dependency-edges-2026-12-02-updated-2026-12-19) (12-02) — after Plan 0158
 - [CI `llvmpipe` Mesa 26.2.6 tarball note](backlog/tooling-and-process.md#llvmpipe-on-ci-is-built-from-the-pinned-mesa-2626-tarball-2026-11-08) (11-08) — drop when runner ships Mesa >= 26.2.6
 - [Run-to-run RTX variance & wall-paced pre-roll](backlog/tooling-and-process.md#run-to-run-rtx-pixel-variance-and-wall-paced-headless-pre-roll-2026-11-26) (11-26) — if test turns flaky
 - [Windows draws 2–3x darker than Linux](backlog/tooling-and-process.md#windows-draws-23x-darker-than-linux-on-the-laptop-display-2026-11-15) (11-15) — next Windows boot check

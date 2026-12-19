@@ -240,7 +240,7 @@ pub fn fire_five(rig: &Rig, cam: &Camera, yaws: [f32; 5], down: f32) -> crate::l
 /// A 10-voxel box carved at the first solid voxel along `cam`'s view: applied, mirrored and
 /// handed to the frame's queue. Returns the box.
 pub fn dig_ahead(rig: &mut Rig, f: &mut Frame, cam: &Camera) -> ([i64; 3], [i64; 3]) {
-    use super::SyncNow;
+    use super::sync_now;
     let eye = cam.position.to_array();
     let fwd = cam.basis().0.to_array();
     let t = march(&rig.world, eye, fwd, 400.0).expect("the view hits ground");
@@ -251,9 +251,7 @@ pub fn dig_ahead(rig: &mut Rig, f: &mut Frame, cam: &Camera) -> ([i64; 3], [i64;
         .apply(&super::queue::box_op(min, max, svet_world::Mode::Carve))
         .expect("the dig is resident");
     let (lo, hi) = r.aabb.expect("the dig changed voxels");
-    rig.gpu
-        .sync_now(&rig.world, &rig.device, &rig.queue)
-        .expect("the mirror fits");
+    sync_now(&mut rig.gpu, &rig.world).expect("the mirror fits");
     f.invalidate(lo.0, hi.0);
     (min, max)
 }
@@ -599,7 +597,7 @@ pub fn dig_along_timed(
     f: &mut Frame,
     cam: &Camera,
 ) -> Option<(([i64; 3], [i64; 3]), f64)> {
-    use super::SyncNow;
+    use super::sync_now;
     #[allow(clippy::disallowed_methods, reason = "a reading times the edit's wall")]
     let clock = std::time::Instant::now;
     use svet_world::{EditOp, FIXED_ONE, Fixed3, Mode};
@@ -626,9 +624,7 @@ pub fn dig_along_timed(
         .expect("the dig is resident");
     let op_ms = clock().duration_since(t0).as_secs_f64() * 1e3;
     let (lo, hi) = r.aabb?;
-    rig.gpu
-        .sync_now(&rig.world, &rig.device, &rig.queue)
-        .expect("the mirror fits");
+    sync_now(&mut rig.gpu, &rig.world).expect("the mirror fits");
     let t1 = clock();
     f.invalidate(lo.0, hi.0);
     let ms = op_ms + clock().duration_since(t1).as_secs_f64() * 1e3;

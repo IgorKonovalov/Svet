@@ -39,7 +39,8 @@ pub fn shade(grad: [f64; 2]) -> u8 {
     let n = [-grad[0], -grad[1], 1.0];
     let len = (n[0] * n[0] + n[1] * n[1] + 1.0).sqrt();
     let cos = (n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]) / len;
-    (cos.max(0.0) * 255.0).round() as u8
+    let clamped = if cos > 0.0 { cos } else { 0.0 };
+    (clamped * 255.0).round() as u8
 }
 
 /// The hills' gradient at a column, voxels per voxel, from [`fbm2`]'s analytic Q16 gradient.
@@ -159,7 +160,7 @@ pub fn parse_curve(text: &str) -> Result<Curve, String> {
 pub fn plot(curve: &Curve, lo: i32, hi: i32, w: u32, h: u32) -> Relief {
     let (wu, hu) = (w.max(2) as usize, h.max(2) as usize);
     let (min, max) = curve.range(lo, hi);
-    let span = |a: i32, b: i32| (f64::from(b) - f64::from(a)).max(1.0);
+    let span = |a: i32, b: i32| f64::from((b - a).max(1));
     let row = |v: i32| {
         hu - 1 - ((f64::from(v - min) / span(min, max) * (hu - 1) as f64) as usize).min(hu - 1)
     };

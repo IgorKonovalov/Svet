@@ -15,7 +15,7 @@ use crate::run::fade::{FADE_DIGS, FADE_END, FadeSample, fade_report};
 pub(crate) use crate::run::frame_prepare::tester_filter;
 use crate::run::frame_prepare::wait_first_frame;
 use crate::run::hud_feed::{SAMPLES, Samples, poll_frame_readbacks, print_moving_exposure};
-use crate::run::hud_lines::{band_census_line, bins_line, probe_passes_ms};
+use crate::run::hud_lines::{bins_line, probe_passes_ms};
 use crate::run::loading::fade_loading;
 use crate::run::slow_frames::Mark;
 use std::time::Instant;
@@ -173,9 +173,6 @@ impl Run {
                 stream.rule.r_full()
             );
             println!("{}", bins_line(&gfx.mirror));
-            if self.args.look.band_census {
-                println!("{}", band_census_line(&self.world, &gfx.mirror));
-            }
         }
         Ok(())
     }

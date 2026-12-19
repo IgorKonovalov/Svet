@@ -209,6 +209,10 @@ jobs:
         run: node scripts/check-index-rows.mjs
       - name: Index rows self-test
         run: node scripts/check-index-rows.mjs --self-test
+      - name: NFR word cap
+        run: node scripts/check-nfr-words.mjs
+      - name: NFR word cap self-test
+        run: node scripts/check-nfr-words.mjs --self-test
       - name: Test tiers
         run: node scripts/check-test-tiers.mjs
       - name: Test clocks

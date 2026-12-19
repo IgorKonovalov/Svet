@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use flythrough::entities::library::with_entity_materials;
 use flythrough::viewer::Viewer;
-use flythrough::{cave, cave_materials, entities, walker};
+use flythrough::{cave, cave_materials, entities};
 use svet_assets::{Rig, VoxText, encode};
 use svet_entity::{blend, sample};
 use svet_world::MaterialTable;
@@ -65,7 +66,7 @@ fn assets() -> PathBuf {
 }
 
 fn table() -> MaterialTable {
-    walker::with_walker(&cave_materials())
+    with_entity_materials(&cave_materials())
 }
 
 /// The sample walker opened and built against the fly-through's table.
@@ -142,7 +143,7 @@ fn the_sample_assets_are_in_step() {
     let mut walkers = entities::Walkers::default().with_viewer(Some(built()));
     assert!(walkers.place(&table(), [10.0, 0.0, 2.0], [0.0, 0.0, 2.0]));
     let p = walkers.placed[0].clone();
-    assert_eq!(p.entry, Some(0));
+    assert_eq!(p.entry, 0);
     let (model, pose) = walkers.set.get(p.id).expect("placed");
     assert!(Arc::ptr_eq(model, &l.model) || **model == *l.model);
     assert_eq!(
@@ -373,133 +374,6 @@ fn a_reload_hands_back_the_old_handle() {
     assert_eq!(pool.used_bytes(), live);
 }
 
-/// Readings, run by hand (`--run-ignored only -E 'test(=reading::<name>)'`, under the perf
-/// lock, `--release` for the figure). They print and assert nothing.
-mod reading {
-    use std::sync::Arc;
-
-    use svet_entity::{Clip, Key, Model, Part, Pose, Quat, Track, sample};
-    use svet_render::DisplayPose;
-    use svet_world::{Fixed3, Prefab};
-
-    /// Plan 0078 Phase 2's reading: the CPU time of a reload's pool step for the sample walker,
-    /// `free_model` of the old model plus the upload of the new (the bookkeeping and the
-    /// volumes' words, no device: the mirror's `write_buffer` copy is not in it); the median of
-    /// 1000, in ms. The two models differ in the parts that hold an eye.
-    #[test]
-    #[ignore = "reading"]
-    fn the_reload_pool_step_cost() {
-        use svet_render::internals::VolumePool;
-        use svet_render::settings::BuildSettings;
-
-        let dir = super::assets();
-        let rig = std::fs::read_to_string(dir.join("walker.rig")).expect("rig reads");
-        let vox = std::fs::read(dir.join("walker.vox")).expect("vox reads");
-        let t = super::table();
-        let build = |text: &str| {
-            let mut v = super::built();
-            v.reload(text, &vox, &t).expect("builds");
-            v.loaded.expect("built").model
-        };
-        let models = [
-            build(&rig),
-            build(&rig.replace("material 185 walker_eye", "material 185 walker")),
-        ];
-        let mut pool = VolumePool::new(BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
-        let mut live = pool.upload(&models[0], &t).expect("room").handle;
-        let mut ms = Vec::new();
-        for k in 1..=1000usize {
-            let t0 = flythrough::now();
-            let next = pool.upload(&models[k % 2], &t).expect("room").handle;
-            pool.free_model(live).expect("live");
-            ms.push(flythrough::now().duration_since(t0).as_secs_f64() * 1e3);
-            live = next;
-        }
-        ms.sort_by(f64::total_cmp);
-        println!(
-            "reload pool step, median of 1000: {:.4} ms (min {:.4}, max {:.4})",
-            ms[500], ms[0], ms[999]
-        );
-    }
-
-    /// Done-when 6: `sample` at two ticks and `DisplayPose::between` for 64 entities of 16 parts
-    /// (a chain, each part on the one before, every part keyed), each entity at its own tick;
-    /// the median of 200 frames of all 64, in ms.
-    #[test]
-    #[ignore = "reading"]
-    fn the_sample_and_compose_cost_at_64_sixteen_part_entities() {
-        let parts: Vec<Part> = (0..16)
-            .map(|k| Part {
-                volume: Arc::new(Prefab::new([4; 3], vec![1; 64], None)),
-                parent: (k > 0).then(|| k as u8 - 1),
-                pivot: [512, 512, 0],
-                detail: 2,
-                coarse: 1,
-            })
-            .collect();
-        let model = Model::new(parts).expect("sixteen parts");
-        let mut rest = Pose::rest(&model);
-        for p in rest.parts.iter_mut().skip(1) {
-            p.t = [0, 0, 512];
-        }
-        let turn = |s: i16| Quat([16000, s, 0, 0]).normalized();
-        let tracks = (0..16u8)
-            .map(|part| Track {
-                part,
-                keys: vec![
-                    Key {
-                        tick: 0,
-                        t: [0; 3],
-                        q: turn(3000),
-                    },
-                    Key {
-                        tick: 20,
-                        t: [0, 0, 64],
-                        q: turn(-3000),
-                    },
-                    Key {
-                        tick: 40,
-                        t: [0; 3],
-                        q: turn(3000),
-                    },
-                ],
-            })
-            .collect();
-        let clip = Clip::new(&model, 40, true, tracks).expect("the clip");
-        // Per frame: all 64 entities' two samples, then all 64 compositions, timed apart.
-        let (mut sampling, mut composing) = (Vec::new(), Vec::new());
-        let mut kept = 0usize;
-        for frame in 0..200u64 {
-            let t0 = flythrough::now();
-            let poses: Vec<(Pose, Pose)> = (0..64u64)
-                .map(|e| {
-                    let tick = frame + 7 * e;
-                    let mut a = sample(&model, &rest, &clip, tick);
-                    let mut b = sample(&model, &rest, &clip, tick + 1);
-                    a.root = Fixed3([e as i64 * 4096, 0, 0]);
-                    b.root = a.root;
-                    (a, b)
-                })
-                .collect();
-            let t1 = flythrough::now();
-            for (a, b) in &poses {
-                kept += DisplayPose::between(&model, a, b, 0.5).expect("fits").len();
-            }
-            let t2 = flythrough::now();
-            sampling.push(t1.duration_since(t0).as_secs_f64() * 1e3);
-            composing.push(t2.duration_since(t1).as_secs_f64() * 1e3);
-        }
-        for v in [&mut sampling, &mut composing] {
-            v.sort_by(f64::total_cmp);
-        }
-        println!(
-            "64 x 16 parts a frame, median of 200: sample x2 {:.4} ms (min {:.4}), \
-             DisplayPose::between {:.4} ms (min {:.4}) ({kept} parts)",
-            sampling[100], sampling[0], composing[100], composing[0]
-        );
-    }
-}
-
 /// Plan 0083 Phase 1 done-when 4: `walker.rig` with its `material` lines removed builds once
 /// the start has added the `.vox`'s palette rows to the table, and every part voxel carries
 /// the palette row of its `.vox` index; the HUD row names the rows added.
@@ -591,7 +465,10 @@ fn library_copy(tag: &str) -> (PathBuf, MaterialTable) {
             std::fs::copy(from.join(&f), dir.join(&f)).expect("copied");
         }
     }
-    (dir, walker::with_walker(&flythrough::showcase_materials()))
+    (
+        dir,
+        with_entity_materials(&flythrough::showcase_materials()),
+    )
 }
 
 /// The index of the library entry `name`.
@@ -617,18 +494,14 @@ fn each_entity_plays_its_own_clip() {
     w.poll_viewer(0.0, &t);
     let i = entry(&w, "walker");
     w.library.selected = i;
-    let a = w
-        .place_entry(&t, Some(i), [0.0, 0.0, 2.0], 0.0)
-        .expect("placed");
+    let a = w.place_entry(&t, i, [0.0, 0.0, 2.0], 0.0).expect("placed");
     let v = w.library.entries[i].viewer_mut().expect("a rig");
     assert_eq!(
         v.cycle(1),
         "clip walk",
         "the entry's clip for the next placement"
     );
-    let b = w
-        .place_entry(&t, Some(i), [30.0, 0.0, 2.0], 0.0)
-        .expect("placed");
+    let b = w.place_entry(&t, i, [30.0, 0.0, 2.0], 0.0).expect("placed");
     let floor = svet_world::World::generate(
         svet_world::ChunkExtent::new([-1, -1, -1], [1, 1, 1]),
         &svet_world::FnSource(|p: [i32; 3]| if p[2] < 2 { cave::ROCK } else { 0 }),
@@ -677,11 +550,9 @@ fn a_reload_moves_only_its_own_entry() {
         assert_eq!(w.poll_viewer(0.0, &t), None, "both build");
         let (wi, si) = (entry(&w, "walker"), entry(&w, "spider"));
         assert_eq!(w.library.entries[wi].flagged, merged);
-        let walker_id = w
-            .place_entry(&t, Some(wi), [0.0, 0.0, 2.0], 0.0)
-            .expect("walker");
+        let walker_id = w.place_entry(&t, wi, [0.0, 0.0, 2.0], 0.0).expect("walker");
         let spider_id = w
-            .place_entry(&t, Some(si), [90.0, 0.0, 2.0], 0.0)
+            .place_entry(&t, si, [90.0, 0.0, 2.0], 0.0)
             .expect("spider");
         let old_walker = w.set.get(walker_id).expect("walker").0.clone();
         let (spider_model, spider_pose) = {
@@ -728,8 +599,7 @@ fn the_clip_keys_follow_the_aim() {
     w.poll_viewer(0.0, &t);
     let i = entry(&w, "walker");
     for x in [0.0, 30.0, 60.0] {
-        w.place_entry(&t, Some(i), [x, 0.0, 2.0], 0.0)
-            .expect("placed");
+        w.place_entry(&t, i, [x, 0.0, 2.0], 0.0).expect("placed");
     }
     // Looking along +y at the second's torso from 20 voxels in front of it.
     let origin = Fixed3([30 * 256, -20 * 256, 10 * 256]);
@@ -783,12 +653,11 @@ fn a_full_pool_refuses_one_entry_and_keeps_the_rest() {
     assert!(wb < sb, "{wb} {sb}");
 
     let mut pool = Bookkeeping::new(wb + sb / 2);
-    w.place_entry(&t, Some(wi), [0.0, 0.0, 2.0], 0.0)
-        .expect("walker");
+    w.place_entry(&t, wi, [0.0, 0.0, 2.0], 0.0).expect("walker");
     w.newest.push(true);
     assert_eq!(sync_models(&mut w, &mut pool, &t), None);
     let before = (w.placed.clone(), w.set.len(), w.newest.clone());
-    w.place_entry(&t, Some(si), [90.0, 0.0, 2.0], 0.0)
+    w.place_entry(&t, si, [90.0, 0.0, 2.0], 0.0)
         .expect("spider placed");
     w.newest.push(true);
     let words = sync_models(&mut w, &mut pool, &t).expect("the refusal's words");
@@ -820,11 +689,10 @@ fn a_full_pool_refuses_one_entry_and_keeps_the_rest() {
     let tail = sb - fb / 2;
     let mut pool = Bookkeeping::new(fb + wb + tail);
     let h = pool.upload(&filler, &t).expect("room").handle;
-    w.place_entry(&t, Some(wi), [0.0, 0.0, 2.0], 0.0)
-        .expect("walker");
+    w.place_entry(&t, wi, [0.0, 0.0, 2.0], 0.0).expect("walker");
     assert_eq!(sync_models(&mut w, &mut pool, &t), None);
     pool.free_model(h).expect("freed");
-    w.place_entry(&t, Some(si), [90.0, 0.0, 2.0], 0.0)
+    w.place_entry(&t, si, [90.0, 0.0, 2.0], 0.0)
         .expect("spider");
     assert_eq!(
         sync_models(&mut w, &mut pool, &t).as_deref(),

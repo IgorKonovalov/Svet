@@ -902,7 +902,7 @@ fn still_frame(device: &wgpu::Device, queue: &wgpu::Queue, fsr: bool) -> Frame {
 }
 
 /// Step A's rig on `f` ([`still_frame`]) at `rays` sky rays under `Sky::uniform(1.0)` (`None`:
-/// the headlamp and no sky), filter on, the default lighting tier, manual `exposure`, the
+/// the headlamp and no sky), filter on, manual `exposure`, the
 /// history and the upscaler's dropped first: after `frames` settle frames, the mean and the
 /// 99th percentile of the per-pixel change of the displayed image (the largest channel, in
 /// levels of 255) between consecutive frames over `frames` frames, and the first frame's mean
@@ -1131,7 +1131,6 @@ fn closed_box_reads_no_sky(x0: f32) {
 }
 
 // The readings' module, `reading`, kept in its own file for the file-size cap.
-include!("gpu_sun/reading.rs");
 include!("gpu_sun/dig.rs");
 include!("gpu_sun/history.rs");
 include!("gpu_sun/key.rs");
@@ -1350,8 +1349,81 @@ fn a_provisional_bake_is_caught_up() {
     assert_eq!(got, want, "the end state is the wait's");
 }
 
+/// The slab rig's frame-to-frame change in the penumbra band: 16 x 16 slab 20 voxels over the
+/// floor, camera 8 voxels up looking straight down, 128 x 128 internal under FSR 2 at 1.5 to
+/// 192 x 192, filter on.
+fn penumbra_band(radius_deg: Option<f32>, exposure: f32) -> Option<(f64, f64, f64)> {
+    let (device, queue) = device()?;
+    let slab =
+        |p: [i32; 3]| p[2] == FLOOR + 20 && (24..40).contains(&p[0]) && (24..40).contains(&p[1]);
+    let world = floor_world([1, 1, 1], slab);
+    let gpu = mirror(&device, &queue, &world, None);
+    let cam = Camera {
+        position: Vec3::new(40.0, 32.0, FLOOR as f32 + 8.0),
+        yaw: FRAC_PI_2,
+        pitch: -FRAC_PI_2 + 1e-4,
+        vfov: 2.0 * 2f32.atan(),
+    };
+    let mut f = Frame::with_sizes(&device, &queue, [128, 128], [192, 192]);
+    f.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+        svet_render::settings::Fsr2Settings::default(),
+    ));
+    f.set_lighting(Lighting {
+        lamp: radius_deg.is_none(),
+        exposure: Exposure::Manual(exposure),
+        sky_rays: 0,
+        ..Lighting::default()
+    });
+    f.set_sky(radius_deg.map(|r| {
+        let mut s = sky(dir(90.0, 0.0), dir(-90.0, 0.0), [[1.0; 3], [0.0; 3]]);
+        s.sun.angular_radius = r.to_radians();
+        s
+    }));
+    let light = LightSettings::default();
+    for _ in 0..64 {
+        f.render_once(&gpu, &cam, &light);
+    }
+    let band: Vec<usize> = (0..192usize * 192)
+        .filter(|&i| {
+            let (x, y) = ((i % 192) as f32, (i / 192) as f32);
+            let (vx, vy) = (40.0 + (x + 0.5 - 96.0) / 6.0, 32.0 + (y + 0.5 - 96.0) / 6.0);
+            (vx - 40.0).abs() <= 1.5 && (26.0..38.0).contains(&vy)
+        })
+        .collect();
+    let read = |f: &Frame| svet_render::debug::read_rgba8(&device, &queue, f.target());
+    let mut last = read(&f);
+    let level = band
+        .iter()
+        .map(|&i| f64::from(last[4 * i + 1]))
+        .sum::<f64>()
+        / band.len() as f64;
+    let mut changes = Vec::new();
+    for _ in 0..64 {
+        f.render_once(&gpu, &cam, &light);
+        let now = read(&f);
+        for &i in &band {
+            let d = (0..3)
+                .map(|k| now[4 * i + k].abs_diff(last[4 * i + k]))
+                .max()
+                .unwrap_or(0);
+            changes.push(f64::from(d));
+        }
+        last = now;
+    }
+    changes.sort_by(f64::total_cmp);
+    let mean = changes.iter().sum::<f64>() / changes.len() as f64;
+    Some((mean, changes[changes.len() * 99 / 100], level))
+}
+
+fn penumbra_band_pinned(radius_deg: Option<f32>) -> Option<(f32, f64, f64, f64)> {
+    let (_, _, level) = penumbra_band(radius_deg, 1.0)?;
+    let ex = ((118.0 / level.max(1.0)) as f32).powf(2.2);
+    let (mean, p99, level) = penumbra_band(radius_deg, ex)?;
+    Some((ex, mean, p99, level))
+}
+
 /// Plan 0086 Phase 19 bar 1 (Phase 6 bar 2): the key light's visibility on the pair's running
-/// mean holds the penumbra still. `reading::penumbra_band_pinned` (the 16 x 16 slab 20 voxels
+/// mean holds the penumbra still. `penumbra_band_pinned` (the 16 x 16 slab 20 voxels
 /// over the floor, FSR 2 at 1.5 over 128 x 128, each run's exposure pinned so the band's mean
 /// level is near 118): after 64 frames, the p99 frame-to-frame change over the penumbra band's
 /// display pixels under a zenith sun of 3 degrees is at or under 4 levels (ADR-0076's starting
@@ -1361,12 +1433,10 @@ fn a_provisional_bake_is_caught_up() {
 #[test]
 #[ignore = "soak"]
 fn the_penumbra_holds_still_on_the_long_history() {
-    let Some((ex_sun, mean_sun, p99_sun, level_sun)) = reading::penumbra_band_pinned(Some(3.0))
-    else {
+    let Some((ex_sun, mean_sun, p99_sun, level_sun)) = penumbra_band_pinned(Some(3.0)) else {
         return;
     };
-    let Some((ex_lamp, mean_lamp, p99_lamp, level_lamp)) = reading::penumbra_band_pinned(None)
-    else {
+    let Some((ex_lamp, mean_lamp, p99_lamp, level_lamp)) = penumbra_band_pinned(None) else {
         return;
     };
     println!(

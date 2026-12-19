@@ -561,30 +561,6 @@ fn face_record(f: &Frame, h: [f32; 4], eye: [f32; 3]) -> Option<f32> {
     svet_render::internals::record_visibility(block.get(at..at + w)?, face)
 }
 
-/// The `+z` record of the voxel under floor hit `h` (a face at integral z) in `f`'s store:
-/// its sky visibility for `+z` and whether it is `SKY_STALE`; `None` where no record holds the
-/// direction under a sky.
-fn up_record(f: &Frame, h: [f32; 4]) -> Option<(f32, bool)> {
-    let v = [h[0].floor() as i32, h[1].floor() as i32, h[2].round() as i32 - 1];
-    let block = f.light().store().block_words(ChunkCoord(v.map(|c| c.div_euclid(64))))?;
-    let l = v.map(|c| c.rem_euclid(64));
-    let b = l.map(|c| c / 8);
-    let dir = block[(b[0] + 8 * (b[1] + 8 * b[2])) as usize];
-    if dir == 0 {
-        return None;
-    }
-    let cell = svet_render::BakeSettings::default().cell as i32;
-    let n = 8 / cell;
-    let c = l.map(|k| (k % 8) / cell);
-    let sub = (c[0] + n * (c[1] + n * c[2])) as usize;
-    let w = svet_render::internals::BRICK_WORDS;
-    let end = (dir >> 11) as usize;
-    let at = end - w * (n * n * n) as usize + w * sub;
-    let rec = &block[at..at + w];
-    svet_render::internals::record_visibility(rec, 5)
-        .map(|vis| (vis, svet_render::internals::record_sky_stale(rec)))
-}
-
 /// row (2 x 1 x 2 chunks), the column of chunk (0, 0, 0) baked under `Sky::uniform(1.0)`, so the
 /// floor's neighbour (1, 0, 0) holds no block and waits in the pool; the live
 /// queue at the fly-through's settings. A 10-voxel rock box stamped into the air chunk

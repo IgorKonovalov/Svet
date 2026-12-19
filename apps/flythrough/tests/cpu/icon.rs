@@ -5,8 +5,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use flythrough::entities::icon::{ICON_PX, icon};
+use flythrough::entities::library::with_entity_materials;
 use flythrough::entities::{self, library};
-use flythrough::{cave_materials, showcase_materials, walker};
+use flythrough::{cave_materials, showcase_materials};
 use svet_entity::Model;
 use svet_world::MaterialTable;
 
@@ -82,7 +83,7 @@ fn shades(px: &[u8], table: &MaterialTable) -> Vec<u32> {
 /// [`the_spider_icon_is_fixed`]'s).
 #[test]
 fn the_walker_icon_is_fitted_and_fixed() {
-    let table = walker::with_walker(&cave_materials());
+    let table = with_entity_materials(&cave_materials());
     let w = model_of(&table, "walker").expect("the walker builds");
     let px = icon(&w, &table).expect("an icon");
     let n = ICON_PX as usize;
@@ -146,7 +147,7 @@ fn the_walker_icon_is_fitted_and_fixed() {
 /// walker's rows) the spider's icon hashes to its fixed vector.
 #[test]
 fn the_spider_icon_is_fixed() {
-    let show = walker::with_walker(&showcase_materials());
+    let show = with_entity_materials(&showcase_materials());
     let spider = model_of(&show, "spider").expect("the spider builds on the showcase");
     let hash = fnv(&icon(&spider, &show).expect("an icon"));
     println!("spider icon hash {hash:#018x}");
@@ -155,41 +156,3 @@ fn the_spider_icon_is_fixed() {
 
 const WALKER_ICON: u64 = 0xcd07_06e0_5e4b_9c08;
 const SPIDER_ICON: u64 = 0xf1ab_3d3a_97e5_0c96;
-
-/// The icon's CPU time per entry, release build, by wall clock; with `SVET_ICON_DIR` set,
-/// each icon's raw RGBA8 bytes written there as `<name>.rgba`. A reading: it prints and
-/// asserts nothing.
-mod reading {
-    use super::*;
-
-    #[test]
-    #[ignore = "reading"]
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "a reading of the CPU's time, by wall clock"
-    )]
-    fn the_icon_time_per_entry() {
-        let show = walker::with_walker(&showcase_materials());
-        for (name, m) in models(&show) {
-            let Some(m) = m else { continue };
-            let mut ms = Vec::new();
-            for _ in 0..9 {
-                let t = std::time::Instant::now();
-                std::hint::black_box(icon(&m, &show));
-                ms.push(t.elapsed().as_secs_f64() * 1e3);
-            }
-            ms.sort_by(f64::total_cmp);
-            if let (Ok(dir), Some(px)) = (std::env::var("SVET_ICON_DIR"), icon(&m, &show)) {
-                let path = Path::new(&dir).join(format!("{name}.rgba"));
-                std::fs::write(&path, px).expect("the icon's file");
-            }
-            println!(
-                "{name}: {} parts, icon median {:.2} ms, min {:.2}, max {:.2} (9 runs)",
-                m.parts().len(),
-                ms[4],
-                ms[0],
-                ms[8]
-            );
-        }
-    }
-}

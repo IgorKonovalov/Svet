@@ -12,7 +12,7 @@ use crate::profiler::budget::{self, Budget, budget_scope};
 use crate::profiler::scoped;
 use crate::run::Run;
 use crate::run::fade::fade_lamp;
-use crate::run::hud_feed::{Overlay, SAMPLES, Samples, crack_shares};
+use crate::run::hud_feed::{Overlay, SAMPLES, Samples};
 use crate::run::hud_lines::{
     belt_line, key_ray_steps, key_steps_line, shadow_steps_line, steps_line, window_line,
 };
@@ -102,13 +102,6 @@ impl Run {
                 key: key_ray_steps(&key).map(|(_, [mean, p99, _, _])| [mean as f32, p99 as f32]),
                 ..hud::StepsSample::from_histogram(&h)
             });
-        }
-        self.hud.cracks = None;
-        if hud
-            && self.modes.look.view == ViewMode::Cracks
-            && let Some(gfx) = &self.gfx
-        {
-            self.hud.cracks = Some(crack_shares(gpu, &gfx.frame));
         }
         self.hud.window.cols = (gpu.size[0] / (8 * crate::run::hud_feed::HUD_SCALE)) as usize;
         // The menu draws at its panel's glyph scale; the stats and the banner at the HUD's.
@@ -317,7 +310,7 @@ impl Run {
         self.hud.run.slow.mark(Mark::Encode);
     }
 
-    /// `--frames`' readings at the exit: the walk's foot, the coarse grid, the cracks or steps
+    /// `--frames`' readings at the exit: the walk's foot, the coarse grid, the steps
     /// view's line, the mirror's belt, the lamp toggle's windows and the stats HUD's rows; then
     /// `--still` and `--mode-text`'s files.
     pub(super) fn print_exit_readings(&mut self, gpu: &Gpu) {
@@ -334,11 +327,6 @@ impl Run {
         }
         if self.coarse.is_some() {
             println!("{}", self.coarse_line());
-        }
-        if self.modes.look.view == ViewMode::Cracks
-            && let Some(gfx) = &self.gfx
-        {
-            println!("{}", hud::cracks_row(&crack_shares(gpu, &gfx.frame)));
         }
         if self.modes.look.view == ViewMode::Steps
             && let Some(gfx) = &self.gfx

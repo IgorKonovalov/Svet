@@ -114,7 +114,7 @@ pub fn place_badge(
 }
 
 /// The value part of an entry's `words`: the words after the label (`lamp off` gives `off`
-/// for `lamp`), else the words whole (`lighting half` for `lighting resolution`).
+/// for `lamp`), else the words whole (`store normal` for `store read`).
 pub fn value_of<'a>(label: &str, words: &'a str) -> &'a str {
     words
         .strip_prefix(label)
@@ -255,10 +255,7 @@ mod tests {
     #[test]
     fn a_change_names_the_profiles_value_while_off_it() {
         assert_eq!(value_of("lamp", "lamp off"), "off");
-        assert_eq!(
-            value_of("lighting resolution", "lighting half"),
-            "lighting half"
-        );
+        assert_eq!(value_of("store read", "store normal"), "store normal");
         assert_eq!(
             change_words("shadows", "shadows off", Some("shadows on")),
             "shadows: off (profile: on)"

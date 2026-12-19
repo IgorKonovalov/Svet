@@ -108,7 +108,7 @@
 // Tests: `node --test scripts/test-changed.test.mjs`.
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, readdirSync, existsSync } from "node:fs";
 import { dirname, posix, resolve, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -654,8 +654,26 @@ export function buildCommand({ metadata, files, profile = "quick", binaries, pic
   return { args, notes };
 }
 
-// The ordered cargo runs for a change: the primary tier/clippy pass (unless `soleOnly`) and,
-// for non-clippy `--sole` or `gate` runs, the sole-test pass. Returns `{ runs, notes }`.
+// Extra cargo runs to build and verify `flythrough-logic` as a wasm32-wasip2 component whenever
+// `apps/flythrough/logic/` changes (Plan 0168 Phase 4): catches dropped `export_logic!` or
+// component-only regressions in `quick`/`gate`/`--clippy` before CI.
+export function wasmLogicCommands({ files, profile = "quick", clippy = false, soleOnly = false, passthrough = [] }) {
+  if (soleOnly) return [];
+  const touched = [...files].some((f) => f.startsWith("apps/flythrough/logic/"));
+  if (!touched) return [];
+  if (clippy) {
+    return [["clippy", "-p", "flythrough-logic", "--features", "component", "--target", "wasm32-wasip2", "--", "-D", "warnings"]];
+  }
+  if (!["quick", "gate"].includes(profile)) return [];
+  return [
+    ["rustc", "-p", "flythrough-logic", "--target", "wasm32-wasip2", "--release", "--features", "component", "--crate-type", "cdylib"],
+    ["nextest", "run", "-p", "flythrough", "--features", "wasm", "--profile", "quick", "--test", "component", "-E", "binary(component)", ...failFast(passthrough)],
+  ];
+}
+
+// The ordered cargo runs for a change: the primary tier/clippy pass (unless `soleOnly`),
+// wasm32-wasip2 component verification when `apps/flythrough/logic/` changed, and, for non-clippy
+// `--sole` or `gate` runs, the sole-test pass. Returns `{ runs, notes }`.
 export function planRuns({
   metadata,
   files,
@@ -686,6 +704,11 @@ export function planRuns({
     notes.push(...buildNotes);
     if (!args) return { runs, notes };
     runs.push(args);
+  }
+  const wasmRuns = wasmLogicCommands({ files, profile, clippy, soleOnly, passthrough });
+  if (wasmRuns.length) {
+    notes.push("apps/flythrough/logic changed: verifying wasm32-wasip2 component build and exports");
+    runs.push(...wasmRuns);
   }
   const runSole = !clippy && (soleOnly || profile === "gate");
   const second = runSole ? soleCommand({ metadata, files, profile, sole, adapter, passthrough, root }) : null;
@@ -905,10 +928,24 @@ function main(argv) {
   }
   let status = 0;
   for (const args of runs) {
+    const isWasmTarget = args.includes("wasm32-wasip2");
+    const runEnvForStep = isWasmTarget
+      ? Object.fromEntries(Object.entries(env).filter(([k]) => k !== "RUSTFLAGS" && k !== "CARGO_ENCODED_RUSTFLAGS"))
+      : env;
     console.error(`test-changed: ${shown}cargo ${args.join(" ")}`);
     if (dryRun) continue;
-    const run = spawnSync("cargo", args, { cwd: ROOT, stdio: "inherit", env });
-    if ((run.status ?? 1) !== 0 && status === 0) status = run.status ?? 1;
+    const run = spawnSync("cargo", args, { cwd: ROOT, stdio: "inherit", env: runEnvForStep });
+    if ((run.status ?? 1) !== 0) {
+      if (status === 0) status = run.status ?? 1;
+      continue;
+    }
+    if (isWasmTarget && args[0] === "rustc" && args.includes("flythrough-logic")) {
+      const targetDir = process.env.CARGO_TARGET_DIR || resolve(ROOT, "target");
+      const src = resolve(targetDir, "wasm32-wasip2/release/flythrough_logic.wasm");
+      const dstDir = resolve(ROOT, "target/guests");
+      mkdirSync(dstDir, { recursive: true });
+      copyFileSync(src, resolve(dstDir, "flythrough-logic.wasm"));
+    }
   }
   process.exit(status);
 }

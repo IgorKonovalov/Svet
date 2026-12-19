@@ -948,49 +948,4 @@ mod tests {
             }
         });
     }
-
-    mod reading {
-        use super::*;
-
-        /// The bricks of the 32 mouth chunks' inner boxes under the vines (each box's brick
-        /// cover): how many the grown box and the per-brick test call near, and how many each
-        /// builds per voxel. Deterministic; run by hand with `--nocapture`.
-        #[test]
-        #[ignore = "reading"]
-        fn near_bricks_of_the_mouth() {
-            let s = OutdoorSource::new(1);
-            let source = crate::outdoor::vines::vined(s, 1);
-            let pass = source.pass();
-            let (mut bricks, mut boxed, mut clear, mut carve) = (0u64, 0u64, 0u64, 0u64);
-            let (mut old_built, mut new_built) = (0u64, 0u64);
-            for c in mouth_chunks(&s) {
-                let (min, size) = pass.inner_box(c);
-                let (lo, cover) = brick_cover(&Halo::with_box(min, size));
-                for bz in (0..cover[2]).step_by(BRICK_EDGE as usize) {
-                    for by in (0..cover[1]).step_by(BRICK_EDGE as usize) {
-                        for bx in (0..cover[0]).step_by(BRICK_EDGE as usize) {
-                            let b = [lo[0] + bx, lo[1] + by, lo[2] + bz];
-                            let hi = b.map(|v| v + BRICK_EDGE - 1);
-                            let h = s.brick_heights(b);
-                            bricks += 1;
-                            if s.near_carve(b, hi) {
-                                boxed += 1;
-                                let r = s.brick_reach(b);
-                                clear += u64::from(r.clear);
-                                carve += u64::from(r.carve);
-                            }
-                            let mut v = [AIR; BRICK_VOXELS];
-                            old_built +=
-                                u64::from(s.brick_voxels_grown_box(b, &h, &mut v).is_none());
-                            new_built += u64::from(s.brick_voxels(b, &h, &mut v).is_none());
-                        }
-                    }
-                }
-            }
-            println!(
-                "mouth inner boxes: {bricks} bricks; near: grown box {boxed}, per brick {clear} \
-                 (carve {carve}); built per voxel: grown box {old_built}, per brick {new_built}"
-            );
-        }
-    }
 }

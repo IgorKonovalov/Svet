@@ -5,9 +5,9 @@
 
 use std::path::{Path, PathBuf};
 
-use flythrough::entities::library::{self, LINE_BYTES, Library, Source, scan};
+use flythrough::entities::library::{self, LINE_BYTES, Library, scan};
 use flythrough::viewer::Viewer;
-use flythrough::{cave_materials, showcase_materials, walker};
+use flythrough::{cave_materials, showcase_materials};
 use svet_world::MaterialTable;
 
 fn committed() -> PathBuf {
@@ -15,11 +15,11 @@ fn committed() -> PathBuf {
 }
 
 fn cave_table() -> MaterialTable {
-    walker::with_walker(&cave_materials())
+    library::with_entity_materials(&cave_materials())
 }
 
 fn showcase_table() -> MaterialTable {
-    walker::with_walker(&showcase_materials())
+    library::with_entity_materials(&showcase_materials())
 }
 
 /// The committed walker's rig, its `.vox` line naming `<name>.vox`, with line `n` (1-based)
@@ -124,7 +124,7 @@ fn the_committed_library_builds() {
 }
 
 /// Phase 1 done-when 3: `--model x.rig` over a library of `a` lists `x` then `a`, `x`
-/// selected; a library that does not exist gives the built-in walker and a note.
+/// selected; a library that does not exist returns empty entries and a diagnostic note.
 #[test]
 fn the_model_flag_comes_first() {
     let dir = scratch_library("model");
@@ -140,8 +140,7 @@ fn the_model_flag_comes_first() {
     assert!(lib.flagged().is_some_and(|v| v.name == "x"));
 
     let none = scan(&dir.join("no-such-library"));
-    assert_eq!(names(&none), [library::BUILTIN_NAME]);
-    assert!(matches!(none.entries[0].source, Ok(Source::Builtin)));
+    assert!(none.entries.is_empty());
     assert_eq!(none.notes.len(), 1);
     assert!(
         none.notes[0].contains("no-such-library"),

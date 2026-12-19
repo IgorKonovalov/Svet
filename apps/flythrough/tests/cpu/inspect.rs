@@ -457,7 +457,6 @@ fn every_row() -> flythrough::hud::HudStats {
         modes: "source level\nlighting lamp off".to_owned(),
         cutaway: Some("slab"),
         steps: Some(Default::default()),
-        cracks: Some(Default::default()),
         pressure: Some(Pressure {
             pressure: 0.5,
             budget_bytes: 3_221_225_472,

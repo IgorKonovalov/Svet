@@ -167,7 +167,6 @@ pub const SYNC_FIELDS: [&str; SYNC_N] = [
     "sync_us",
     "select_us",
     "size_us",
-    "pack_us",
     "light_us",
     "copy_us",
     "alloc_us",
@@ -204,10 +203,10 @@ pub const SYNC_FIELDS: [&str; SYNC_N] = [
 ];
 
 /// Entries of [`SYNC_FIELDS`].
-pub const SYNC_N: usize = 37;
+pub const SYNC_N: usize = 36;
 
 /// The first of [`SYNC_FIELDS`]' light counters, and their short names on the `sync:` line.
-const LIGHT_FIELDS: usize = 14;
+const LIGHT_FIELDS: usize = 13;
 const LIGHT_NAMES: [&str; 10] = [
     "bricks",
     "emitter bricks",
@@ -226,7 +225,6 @@ pub fn sync_values(s: &SyncStats) -> [f64; SYNC_N] {
     let stages = [
         s.select_us,
         s.size_us,
-        s.pack_us,
         s.light_us,
         s.copy_us,
         s.alloc_us,
@@ -237,12 +235,12 @@ pub fn sync_values(s: &SyncStats) -> [f64; SYNC_N] {
     for (k, &x) in stages.iter().enumerate() {
         v[k + 1] = x as f64;
     }
-    v[8] = s.packed_bricks as f64;
-    v[9] = s.lock_us as f64;
-    v[10] = s.light_place_us as f64;
-    v[11] = s.light_note_us as f64;
-    v[12] = s.rescan_inserts as f64;
-    v[13] = s.clock_reads as f64;
+    v[7] = s.packed_bricks as f64;
+    v[8] = s.lock_us as f64;
+    v[9] = s.light_place_us as f64;
+    v[10] = s.light_note_us as f64;
+    v[11] = s.rescan_inserts as f64;
+    v[12] = s.clock_reads as f64;
     for (k, x) in [
         s.light_bricks,
         s.light_emitter_bricks,
@@ -382,27 +380,27 @@ impl SyncSeries {
             "sync p50/p99 {:.0}/{:.0} us over {} syncs:",
             f[0].p50, f[0].p99, p.frames
         );
-        for k in 1..8 {
+        for k in 1..7 {
             let name = SYNC_FIELDS[k].trim_end_matches("_us");
             let _ = write!(out, " {name} {:.0}/{:.0}", f[k].p50, f[k].p99);
-            out.push(if k < 7 { ',' } else { ';' });
+            out.push(if k < 6 { ',' } else { ';' });
         }
         let _ = write!(
             out,
             " light place {:.0}/{:.0}, note {:.0}/{:.0}; packed bricks {:.0}/{:.0}; lock wait \
              {:.0}/{:.0}; rescan inserts {:.0}/{:.0}; clock reads {:.0}/{:.0}",
-            f[10].p50,
-            f[10].p99,
-            f[11].p50,
-            f[11].p99,
-            f[8].p50,
-            f[8].p99,
             f[9].p50,
             f[9].p99,
+            f[10].p50,
+            f[10].p99,
+            f[7].p50,
+            f[7].p99,
+            f[8].p50,
+            f[8].p99,
+            f[11].p50,
+            f[11].p99,
             f[12].p50,
-            f[12].p99,
-            f[13].p50,
-            f[13].p99
+            f[12].p99
         );
         out.push_str("; light counters p50/p99:");
         for (k, name) in LIGHT_NAMES.iter().enumerate() {
@@ -418,16 +416,16 @@ impl SyncSeries {
         }
         if let Some(w) = self.slowest {
             let _ = write!(out, "; slowest {:.0} us:", w[0]);
-            for k in 1..8 {
+            for k in 1..7 {
                 let name = SYNC_FIELDS[k].trim_end_matches("_us");
                 let _ = write!(out, " {name} {:.0}", w[k]);
-                out.push(if k < 7 { ',' } else { ';' });
+                out.push(if k < 6 { ',' } else { ';' });
             }
             let _ = write!(
                 out,
                 " light place {:.0}, note {:.0}; packed bricks {:.0}; lock wait {:.0}; rescan \
                  inserts {:.0}; light",
-                w[10], w[11], w[8], w[9], w[12]
+                w[9], w[10], w[7], w[8], w[11]
             );
             for (k, name) in LIGHT_NAMES.iter().enumerate() {
                 let sep = if k == 0 { "" } else { "," };

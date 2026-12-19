@@ -9,7 +9,6 @@ use crate::castle;
 use crate::fly::CutawayMode;
 use crate::hud;
 use crate::path::{CameraPath, PathMode};
-use crate::setup::CrispRows;
 
 use crate::{LogicChoice, LookPreset};
 use svet_app::Pacing;
@@ -23,7 +22,7 @@ pub(crate) struct Parsing {
 }
 
 /// The flags as given whose meaning depends on others: the world flags (`--level`,
-/// `--source`, `--room`, the rigs) that settle into one [`super::RunMode`], the flags whose
+/// `--source`, `--room`) that settle into one [`super::RunMode`], the flags whose
 /// default depends on the source, and the look's part flags, applied to the `--look` preset
 /// after every flag is read.
 #[derive(Default)]
@@ -32,8 +31,6 @@ pub(crate) struct Given {
     pub(crate) showcase: bool,
     pub(crate) outdoor: bool,
     pub(crate) ruins: bool,
-    pub(crate) thin_rig: bool,
-    pub(crate) seam_rig: bool,
     /// `--room`: the cube's edge in voxels.
     pub(crate) room: Option<i32>,
     /// `--shot NAME`, resolved once the source is known.
@@ -144,18 +141,6 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
                 part(t).store_read = v.named(
                     svet_render::settings::StoreRead::from_name,
                     "face or normal",
-                )?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--light-weights"],
-            "normal|face",
-            "the normal the light's filters compare",
-            move |t, v| {
-                part(t).light_weights = v.named(
-                    svet_render::settings::LightWeights::from_name,
-                    "normal or face",
                 )?;
                 Ok(())
             },
@@ -478,16 +463,6 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
             "the bounded level (as --source level)",
             |p: &mut Parsing| p.given.level = true,
         ),
-        Flag::switch(
-            &["--thin-rig"],
-            "the bounded thin-feature scene",
-            |p: &mut Parsing| p.given.thin_rig = true,
-        ),
-        Flag::switch(
-            &["--seam-rig"],
-            "the bounded seam scene",
-            |p: &mut Parsing| p.given.seam_rig = true,
-        ),
         Flag::value(
             &["--room"],
             "METERS",
@@ -572,16 +547,6 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
                 Ok(())
             },
         ),
-        Flag::value(
-            &["--crisp"],
-            "none|rock|all",
-            "the table rows marked crisp",
-            |p: &mut Parsing, v| {
-                p.args.look.crisp =
-                    CrispRows::named(v.text).ok_or_else(|| v.takes("none, rock or all"))?;
-                Ok(())
-            },
-        ),
     ]
 }
 
@@ -607,21 +572,14 @@ fn look_flags() -> Vec<Flag<Parsing>> {
                 Ok(())
             },
         ),
-        Flag::switch(
-            &["--band-census"],
-            "print the field surface's band census",
-            |p: &mut Parsing| {
-                p.args.look.band_census = true;
-            },
-        ),
         Flag::value(
             &["--view"],
             "VIEW",
-            "shaded, normals, hitmask, steps, cracks or albedo",
+            "shaded, normals, hitmask, steps or albedo",
             |p: &mut Parsing, v| {
                 p.args.look.view = v.named(
                     ViewMode::from_name,
-                    "shaded, normals, hitmask, steps, cracks or albedo",
+                    "shaded, normals, hitmask, steps or albedo",
                 )?;
                 Ok(())
             },
@@ -773,32 +731,12 @@ fn light_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
-            &["--adaptation"],
-            "eye|symmetric|instant",
-            "the auto exposure's preset",
-            |p: &mut Parsing, v| {
-                p.given.adaptation = true;
-                p.args.light.adaptation =
-                    v.named(hud::Adaptation::from_name, "eye, symmetric or instant")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--exposure-comp"],
             "EV",
             "the auto exposure's compensation in EV, -4 to 4 [0]",
             |p: &mut Parsing, v| {
                 p.args.light.exposure_comp =
                     Some(v.parse_if(|n: &f32| (-4.0..=4.0).contains(n), "-4 to 4")?);
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--adapt"],
-            "LIGHT,CONE,ROD,FLOOR",
-            "the preset's time constants and cone floor",
-            |p: &mut Parsing, v| {
-                p.args.light.adapt = Some(super::parse::parse_adapt(v.text)?);
                 Ok(())
             },
         ),
@@ -868,15 +806,6 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
-            &["--missing-light"],
-            "black|neighbor|parent|chain",
-            "what a face with no baked value reads (ADR-0053)",
-            |p: &mut Parsing, v| {
-                p.args.bake.missing_light = v.parse::<svet_render::settings::MissingLight>()?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--reach"],
             "full|partial",
             "whether a near-band chunk waits for its whole light reach (mid and far: partial)",
@@ -890,24 +819,13 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
 
 /// The light store's and the live queue's rows after the queue's own.
 fn bake_tail_flags() -> Vec<Flag<Parsing>> {
-    vec![
-        Flag::value(
-            &["--dig-reach"],
-            "on|off",
-            "a dig re-bakes the chunks within the light radius",
-            |p: &mut Parsing, v| {
-                p.args.bake.dig_reach = v.on_off()?;
-                Ok(())
-            },
-        ),
-        Flag::switch(
-            &["--read-missing"],
-            "read the store's no-value count while a dig waits",
-            |p: &mut Parsing| {
-                p.args.bake.read_missing = true;
-            },
-        ),
-    ]
+    vec![Flag::switch(
+        &["--read-missing"],
+        "read the store's no-value count while a dig waits",
+        |p: &mut Parsing| {
+            p.args.bake.read_missing = true;
+        },
+    )]
 }
 
 /// The removed flags, each refused with its message; `--help` lists none.

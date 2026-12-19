@@ -5,7 +5,7 @@
 use flythrough::test_support as support;
 
 use support::stillness::*;
-use svet_render::settings::{HistoryKill, Lighting};
+use svet_render::settings::Lighting;
 use svet_render::test_support::FrameSetters;
 
 /// The off frame at which `the_vein_wall_patches_are_counted` halves the emission, inside
@@ -125,64 +125,6 @@ fn the_vein_wall_holds_still_with_bloom() {
                 .luma_flicker
                 .expect("the composite reads its luma");
             assert!(l <= 0.06, "{name}: luma flicker {l:.3} over 0.06");
-        }
-    }
-}
-
-/// One variant of the sweep: a `;`-separated list in `STILL_SWEEP`, each a `,`-separated list
-/// of `key=value`: `pose` (patch, vein or both; default both), `cand` (candidates), `read`
-/// (the table's read, on or off), `kill` (edits or gradient) and `size` (`WxH`). Unset keys keep `Lighting::default()`.
-fn variant(spec: &str) -> (Vec<Pose>, Lighting, [u32; 2]) {
-    let mut lit = Lighting::default();
-    let mut poses = vec![PATCH_POSE, VEIN_POSE];
-    let mut size = SIZE;
-    for kv in spec.split(',').map(str::trim).filter(|s| !s.is_empty()) {
-        let (k, v) = kv.split_once('=').expect("key=value");
-        match k {
-            "pose" => {
-                poses = match v {
-                    "patch" => vec![PATCH_POSE],
-                    "vein" => vec![VEIN_POSE],
-                    _ => vec![PATCH_POSE, VEIN_POSE],
-                }
-            }
-            "cand" => lit.candidates = v.parse().expect("cand"),
-            "kill" => lit.history = HistoryKill::from_name(v).expect("kill"),
-            "size" => {
-                let (w, h) = v.split_once('x').expect("WxH");
-                size = [w.parse().expect("W"), h.parse().expect("H")];
-            }
-            _ => panic!("unknown sweep key {k}"),
-        }
-    }
-    (poses, lit, size)
-}
-
-/// Readings: measurement tests that print numbers and assert nothing a tier runs. Each is
-/// `#[ignore]`d and run by hand, `cargo nextest run -p <package> --run-ignored only -E
-/// 'test(=reading::<name>)'`; the soak and full tiers leave this module out by its name.
-mod reading {
-    use super::*;
-
-    /// The statistics of each variant in `STILL_SWEEP` (see `variant`), printed as `reading:`
-    /// lines; with it unset, the default at both poses and at 384 x 216 at the patch pose.
-    #[test]
-    #[ignore = "a sweep: run by hand with STILL_SWEEP"]
-    fn emissive_patch_sweep() {
-        let Some(mut level) = vein_level() else {
-            return;
-        };
-        let specs =
-            std::env::var("STILL_SWEEP").unwrap_or_else(|_| ";pose=patch,size=384x216".into());
-        for spec in specs.split(';') {
-            let (poses, lit, size) = variant(spec);
-            for pose in poses {
-                let name = format!(
-                    "{} [{spec}] {}x{} cand {}",
-                    pose.name, size[0], size[1], lit.candidates,
-                );
-                run(&mut level, &pose, lit, size).print(&name);
-            }
         }
     }
 }

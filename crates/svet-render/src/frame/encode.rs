@@ -384,7 +384,7 @@ impl Frame {
             .state
             .lights
             .slots(params, self.state.lighting.lamp_bounce);
-        // The probe passes run in the shaded and cracks views outside the cutaway, with the
+        // The probe passes run in the shaded view outside the cutaway, with the
         // lamp's bounce on and a light flagged to bounce within the bounce reach of the volume
         // (or a preset volume, whose updates are off).
         let presets = self.probe.volume.get().is_some_and(|v| !v.updates());

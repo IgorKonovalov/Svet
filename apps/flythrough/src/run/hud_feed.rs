@@ -162,7 +162,6 @@ impl Run {
         };
         s.rss_bytes = h.rss_bytes;
         s.steps = h.steps;
-        s.cracks = h.cracks;
         s.camera = pos.to_array();
         s.cutaway = self.modes.look.cutaway.then_some(self.modes.cutaway.name());
         s.chunk = voxel_of(pos).chunk().0;

@@ -26,33 +26,7 @@ pub fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
     svet_render::test_support::any_device(16 << 20, wgpu::Features::empty())
 }
 
-/// A sync outside a frame: records into an encoder of its own, submits it and waits for the
-/// copies, so the belt's chunks come back before the next sync.
-pub trait SyncNow {
-    fn sync_now(
-        &mut self,
-        world: &World,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-    ) -> Result<svet_render::SyncStats, svet_render::GpuWorldError>;
-}
-
-impl SyncNow for GpuWorld {
-    fn sync_now(
-        &mut self,
-        world: &World,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-    ) -> Result<svet_render::SyncStats, svet_render::GpuWorldError> {
-        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-        let r = self.sync(world, &mut enc);
-        queue.submit([enc.finish()]);
-        device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .expect("device poll after a sync");
-        r
-    }
-}
+pub use svet_render::test_support::sync_now;
 
 /// The budget the tests' mirrors reserve unless a test says otherwise: 64 MiB.
 pub const SMALL_BUDGET: u64 = 64 << 20;
@@ -415,13 +389,11 @@ pub fn limits(binding: u64, buffer: u64, storage_buffers: u32) -> wgpu::Limits {
 pub fn partial_then_empty(
     gpu: &mut GpuWorld,
     world: &World,
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
     uploaded: usize,
     deferred: u64,
     err: svet_render::GpuWorldError,
 ) {
-    let st = gpu.sync_now(world, device, queue).unwrap();
+    let st = sync_now(gpu, world).unwrap();
     assert_eq!(gpu.mirrored_chunks(), uploaded);
     assert_eq!(st.chunks, uploaded as u64);
     assert_eq!(st.deferred_chunks, deferred);
@@ -442,7 +414,7 @@ pub fn partial_then_empty(
         );
     }
     let (bytes, live) = (svet_render::debug::bytes_written(gpu), gpu.live_units());
-    assert_eq!(gpu.sync_now(world, device, queue).unwrap_err(), err);
+    assert_eq!(sync_now(gpu, world).unwrap_err(), err);
     assert_eq!(svet_render::debug::bytes_written(gpu), bytes);
     assert_eq!(gpu.mirrored_chunks(), uploaded);
     assert_eq!(gpu.live_units(), live);
@@ -504,7 +476,7 @@ pub fn pages_taken(device: &wgpu::Device, queue: &wgpu::Queue, world: &World) ->
     let cfg = small(MirrorWindow::Fixed(world.extent()));
     let mut probe = GpuWorld::with_config(device, queue, cfg);
     probe.set_focus(VoxelCoord([1, 1, 1]));
-    probe.sync_now(world, device, queue).unwrap();
+    sync_now(&mut probe, world).unwrap();
     probe.pages_issued()
 }
 

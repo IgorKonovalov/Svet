@@ -4,12 +4,12 @@
 use std::path::{Path, PathBuf};
 
 use flythrough::entities::belt::Item;
+use flythrough::entities::library::with_entity_materials;
 use flythrough::entities::{self, library};
 use flythrough::hud::Modes;
 use flythrough::hud::menu::{
     Activated, MENU_COLS, MENU_ROWS, Menu, PageId, RouteInput, RunView, step, taken,
 };
-use flythrough::walker;
 use svet_app::{Input, KeyCode};
 use svet_render::{hud::HudColor, settings::Lighting};
 
@@ -44,7 +44,7 @@ fn library_abs(tag: &str) -> library::Library {
         std::fs::copy(from.join(&f), dir.join(&f)).expect("copied");
     }
     let mut lib = library::scan(&dir);
-    lib.build(&walker::with_walker(&flythrough::showcase_materials()));
+    lib.build(&with_entity_materials(&flythrough::showcase_materials()));
     lib
 }
 
@@ -71,7 +71,7 @@ fn the_picker_draws_its_rows() {
     assert_eq!(order, [0, 2, 1]);
     m.walkers.belt.fill(&order, &[]);
     m.walkers
-        .refresh_icons(&walker::with_walker(&flythrough::showcase_materials()));
+        .refresh_icons(&with_entity_materials(&flythrough::showcase_materials()));
     m.walkers.icons.wait();
     let mut menu = Menu::default();
     menu.open_entities(1);
@@ -141,7 +141,7 @@ fn cell_colors(text: &str, colors: &[HudColor], paint: &entities::belt::Paint) -
 /// reason red the same way.
 #[test]
 fn an_entry_in_error_reads_its_reason_red() {
-    let table = walker::with_walker(&flythrough::cave_materials());
+    let table = with_entity_materials(&flythrough::cave_materials());
     let mut lib = library::scan(Path::new(library::DEFAULT_DIR));
     lib.build(&table);
     let spider = lib

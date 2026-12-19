@@ -489,7 +489,7 @@ pub fn placed(pose: &Pose, feet: [f32; 3], yaw: f32) -> Pose {
 pub fn place_into(out: &mut Pose, pose: &Pose, feet: [f32; 3], yaw: f32) {
     out.parts.clone_from(&pose.parts);
     out.root = svet_world::Fixed3(feet.map(|v| (v * 256.0).round() as i64));
-    out.root_q = crate::walker::turn(2, yaw);
+    out.root_q = crate::entities::turn(2, yaw);
 }
 
 #[cfg(test)]
@@ -498,8 +498,9 @@ mod tests {
 
     #[test]
     fn a_material_name_reads_underscores_as_spaces() {
-        let t = crate::walker::with_walker(&crate::cave_materials());
-        let (body, eye) = crate::walker::rows(&t).expect("the walker's rows");
+        let t = crate::entities::library::with_entity_materials(&crate::cave_materials());
+        let body = material(&t, "walker").expect("walker row");
+        let eye = material(&t, "walker eye").expect("walker eye row");
         assert_eq!(material(&t, "walker"), Some(body));
         assert_eq!(material(&t, "walker_eye"), Some(eye));
         assert_eq!(material(&t, "walker eye"), Some(eye));
@@ -538,7 +539,7 @@ mod tests {
                 .expect("stamped");
         };
         save(&rig, 5);
-        let table = crate::walker::with_walker(&crate::cave_materials());
+        let table = crate::entities::library::with_entity_materials(&crate::cave_materials());
         let world = svet_world::World::generate(
             svet_world::ChunkExtent::new([-1, -1, -1], [1, 1, 1]),
             &svet_world::UniformSource(ROCK),

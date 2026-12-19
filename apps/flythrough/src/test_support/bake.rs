@@ -16,7 +16,7 @@ use svet_world::{
     World, WorldWriter,
 };
 
-use super::{SyncNow, cave_table};
+use super::{cave_table, sync_now};
 
 /// `world` mirrored whole, a frame over it, and the device they live on.
 pub struct Rig {
@@ -73,8 +73,7 @@ pub fn rig_with(
     };
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     for _ in 0..2 {
-        gpu.sync_now(&world, &device, &queue)
-            .expect("the mirror fits");
+        sync_now(&mut gpu, &world).expect("the mirror fits");
     }
     let frame = make(&device, &queue);
     Some(Rig {
@@ -129,9 +128,7 @@ impl Rig {
     ) -> (svet_render::bake::DigReport, [[i32; 3]; 2]) {
         let r = self.writer.apply(op).expect("the dig is resident");
         let (min, max) = r.aabb.expect("the dig changed voxels");
-        self.gpu
-            .sync_now(&self.world, &self.device, &self.queue)
-            .expect("the mirror fits");
+        sync_now(&mut self.gpu, &self.world).expect("the mirror fits");
         self.frame.invalidate(min.0, max.0);
         let report = self
             .frame
@@ -156,8 +153,7 @@ impl Rig {
     pub fn fresh_bake(&self, piece: ChunkExtent, settings: &BakeSettings) -> (GpuWorld, Frame) {
         let mut gpu = GpuWorld::with_config(&self.device, &self.queue, self.cfg);
         for _ in 0..2 {
-            gpu.sync_now(&self.world, &self.device, &self.queue)
-                .expect("the mirror fits");
+            sync_now(&mut gpu, &self.world).expect("the mirror fits");
         }
         let mut frame = new_frame(&self.device, &self.queue, [16, 16]);
         frame

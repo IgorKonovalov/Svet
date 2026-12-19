@@ -221,7 +221,7 @@ fn shade(@builtin(global_invocation_id) gid: vec3<u32>) {
 // The light pass at lighting pixel `gid.xy`.
 fn shade_px(gid: vec3<u32>) {
     let view = view_mode();
-    if (gid.x >= params.size.x || gid.y >= params.size.y || (view != VIEW_SHADED && view != VIEW_STEPS && view != VIEW_CRACKS)) {
+    if (gid.x >= params.size.x || gid.y >= params.size.y || (view != VIEW_SHADED && view != VIEW_STEPS)) {
         return;
     }
     let px = vec2<i32>(gid.xy);

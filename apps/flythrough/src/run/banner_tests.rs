@@ -89,9 +89,9 @@ fn the_banner_names_the_slice() {
     }
 }
 
-/// `F9` cycles the views shaded, normals, hitmask, steps, cracks, albedo, shaded; each
-/// press shows the banner, which names the view (`view cracks`) unless it is shaded;
-/// `--view cracks` parses.
+/// `F9` cycles the views shaded, normals, hitmask, steps, albedo, shaded; each
+/// press shows the banner, which names the view (`view steps`) unless it is shaded;
+/// `--view steps` parses.
 #[test]
 fn f9_cycles_the_views_and_the_banner_names_them() {
     let mut run = bare_run(carved_rock());
@@ -105,8 +105,8 @@ fn f9_cycles_the_views_and_the_banner_names_them() {
         let banner = run.banner().expect("a press shows the banner");
         let named = banner
             .lines()
-            .any(|l| l.split(", ").any(|p| p == "view cracks"));
-        assert_eq!(named, run.modes.look.view == ViewMode::Cracks, "{banner}");
+            .any(|l| l.split(", ").any(|p| p == "view steps"));
+        assert_eq!(named, run.modes.look.view == ViewMode::Steps, "{banner}");
         if run.modes.look.view != ViewMode::Shaded {
             let want = format!("view {}", run.modes.look.view.name());
             assert!(banner.contains(&want), "{banner}");
@@ -115,12 +115,9 @@ fn f9_cycles_the_views_and_the_banner_names_them() {
         }
         seen.push(run.modes.look.view.name());
     }
-    assert_eq!(
-        seen,
-        ["normals", "hitmask", "steps", "cracks", "albedo", "shaded"]
-    );
-    let a = parse_args_from(argv(&["--view", "cracks"])).expect("parses");
-    assert_eq!(a.look.view, ViewMode::Cracks);
+    assert_eq!(seen, ["normals", "hitmask", "steps", "albedo", "shaded"]);
+    let a = parse_args_from(argv(&["--view", "steps"])).expect("parses");
+    assert_eq!(a.look.view, ViewMode::Steps);
 }
 
 /// With the castle, the menu's `next castle shot` moves the camera to the next shot's pose
@@ -485,7 +482,7 @@ fn the_clip_keys_name_the_clip_and_the_pause() {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/entities/walker/walker.rig");
     let mut viewer = crate::viewer::Viewer::open(&path, None).expect("walker.rig opens");
-    let table = crate::walker::with_walker(&crate::cave_materials());
+    let table = crate::entities::library::with_entity_materials(&crate::cave_materials());
     assert_eq!(viewer.build_pending(&table), None);
     run.modes.walkers = std::mem::take(&mut run.modes.walkers).with_viewer(Some(viewer));
     let mut input = Input::default();

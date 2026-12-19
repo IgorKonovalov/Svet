@@ -85,7 +85,7 @@ fn an_emissive_cube_holds_its_exposed_voxels_as_samples() {
         &queue,
         GpuWorldConfig::new(MirrorWindow::Fixed(ChunkExtent::new([0, 0, 0], [1, 1, 1]))),
     );
-    let st = gpu.sync_now(&world, &device, &queue).unwrap();
+    let st = sync_now(&mut gpu, &world).unwrap();
     println!(
         "cube: {} samples, {} bricks scanned, {} us",
         gpu.light_samples(),
@@ -109,7 +109,7 @@ fn an_emissive_cube_holds_its_exposed_voxels_as_samples() {
     }
 
     writer.apply(&box_op([2; 3], [3; 3], Mode::Carve)).unwrap();
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert_eq!(gpu.light_samples(), 55);
     // The old range was zeroed and the new one written in the same sync's encoder, in that
     // order: the samples read back, none of them zero.
@@ -130,7 +130,7 @@ fn an_emissive_cube_holds_its_exposed_voxels_as_samples() {
             },
         ))
         .unwrap();
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert_eq!(gpu.light_samples(), 0);
     assert_eq!(gpu.light_range(coord), None);
 
@@ -145,7 +145,7 @@ fn an_emissive_cube_holds_its_exposed_voxels_as_samples() {
             },
         ))
         .unwrap();
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let range = gpu.light_range(coord).expect("the chunk has a range again");
     assert_eq!(range.1, 55);
     // A range zeroed by one sync and refilled by a later one reads back the new samples.
@@ -160,7 +160,7 @@ fn an_emissive_cube_holds_its_exposed_voxels_as_samples() {
     });
     assert_eq!(gpu.light_samples(), 0);
     assert_eq!(gpu.light_range(coord), None);
-    let _ = gpu.sync_now(&world, &device, &queue);
+    let _ = sync_now(&mut gpu, &world);
     assert_eq!(
         svet_render::debug::light_span(&gpu),
         0,
@@ -215,7 +215,7 @@ fn a_chunk_over_the_cap_keeps_every_kth_sample() {
             ..GpuWorldConfig::new(MirrorWindow::Fixed(extent))
         },
     );
-    uncapped.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut uncapped, &world).unwrap();
     assert_eq!(uncapped.light_samples(), 10_000);
     let all = read_samples(&device, &queue, &uncapped, (0, 10_000));
 
@@ -228,7 +228,7 @@ fn a_chunk_over_the_cap_keeps_every_kth_sample() {
             ..GpuWorldConfig::new(MirrorWindow::Fixed(extent))
         },
     );
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert_eq!(gpu.light_samples(), 5000);
     let kept = read_samples(&device, &queue, &gpu, (0, 5000));
     let every_second: Vec<LightSample> = all.iter().step_by(2).copied().collect();
@@ -284,7 +284,7 @@ fn an_emissive_ceiling_gives_the_analytic_irradiance_at_the_floor_center() {
             GpuWorldConfig::new(MirrorWindow::Fixed(world.extent())),
         );
         gpu.set_focus(VoxelCoord([32, 32, 25]));
-        gpu.sync_now(&world, &device, &queue).unwrap();
+        sync_now(&mut gpu, &world).unwrap();
         println!(
             "{name}: {} light samples over a span of {}",
             gpu.light_samples(),
@@ -389,9 +389,7 @@ fn dig_held_frames() -> Option<(Vec<Vec<Option<f32>>>, f32)> {
         ))
         .expect("the carve is resident");
     let aabb = r.aabb.expect("the carve removes rock");
-    q.gpu
-        .sync_now(&q.world, &q.device, &q.queue)
-        .expect("the mirror fits");
+    sync_now(&mut q.gpu, &q.world).expect("the mirror fits");
     q.frame.invalidate(aabb.0.0, aabb.1.0);
     let st = q.step();
     assert!(st.digs > 0, "the dig is in flight after its step: {st:?}");
@@ -526,14 +524,14 @@ fn light_ranges_follow_the_radius_and_evict_the_farthest() {
     };
     let at = |x: i32| VoxelCoord([x * 64 + 32, 32, 32]);
     gpu.set_focus(at(7));
-    let st = gpu.sync_now(&world, &device, &queue).unwrap();
+    let st = sync_now(&mut gpu, &world).unwrap();
     assert_eq!(ranged(&gpu), [7]);
     assert_eq!(st.light_oldest_wait, 0);
-    let st = gpu.sync_now(&world, &device, &queue).unwrap();
+    let st = sync_now(&mut gpu, &world).unwrap();
     assert_eq!(ranged(&gpu), [6, 7]);
     assert_eq!(st.light_oldest_wait, 1, "chunk 5 has waited one sync");
     assert_eq!(gpu.light_samples(), 4096);
-    let st2 = gpu.sync_now(&world, &device, &queue).unwrap();
+    let st2 = sync_now(&mut gpu, &world).unwrap();
     assert_eq!(ranged(&gpu), [6, 7]);
     assert_eq!(
         st2.light_refused, 1,
@@ -544,20 +542,20 @@ fn light_ranges_follow_the_radius_and_evict_the_farthest() {
     gpu.set_focus(at(4));
     let mut evicted = 0;
     for _ in 0..4 {
-        evicted += gpu.sync_now(&world, &device, &queue).unwrap().light_evicted;
+        evicted += sync_now(&mut gpu, &world).unwrap().light_evicted;
     }
     assert_eq!(ranged(&gpu), [3, 4]);
     assert_eq!(evicted, 2, "7, then 6");
 
     gpu.set_focus(at(0));
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let r = ranged(&gpu);
     println!("from chunk 0, one sync: {r:?}");
     assert!(!r.contains(&4), "chunk 4 lies beyond the radius plus one");
     // One chunk per sync, nearest first: chunk 0 had its range on that sync, chunk 1 (one
     // nearer chunk waiting before it) has it on the next, evicting chunk 3.
     assert!(r.contains(&0), "{r:?}");
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert_eq!(ranged(&gpu), [0, 1]);
 }
 
@@ -578,7 +576,7 @@ fn lamp_cave(
     let mut rig = LookRig::new(&world, None)?;
     rig.gpu.set_focus(VoxelCoord([264, 120, 376]));
     for _ in 0..4 {
-        rig.gpu.sync_now(&world, &rig.device, &rig.queue).unwrap();
+        sync_now(&mut rig.gpu, &world).unwrap();
     }
     // The library's default keeps no light history (`Lighting::light_history_far` off), so
     // under both modes each frame shows its own light.
@@ -726,7 +724,7 @@ fn an_emission_step_settles_within_eleven_frames() {
     let (table, glow, _) = glow_table();
     let world = ceiling_box(&table, glow);
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let camera = svet_render::Camera {
         position: [32.0, 32.0, 29.0].into(),
         yaw: 0.0,

@@ -10,7 +10,7 @@ use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::ROCK;
 use flythrough::cave_materials;
-use flythrough::walker;
+use flythrough::entities::{self, library};
 use support::bake::{Rig, rig_on};
 use svet_entity::{EntityId, EntitySet, Model, Part, Pose, Quat};
 use svet_render::glam::Vec3;
@@ -26,9 +26,9 @@ const H: u32 = 108;
 /// The part's red: albedo (0.8, 0.2, 0.2).
 const RED: [f32; 3] = [0.8, 0.2, 0.2];
 
-/// The cave's rows, the walker's two and a red row.
+/// The cave's rows, the sample entities' rows and a red row.
 fn table() -> (MaterialTable, MaterialId) {
-    let mut t = walker::with_walker(&cave_materials());
+    let mut t = library::with_entity_materials(&cave_materials());
     let red = t.push(Material {
         albedo: RED,
         ..Material::named("red")
@@ -316,7 +316,7 @@ fn a_turned_bar_shows_its_turned_silhouette() {
     // Camera right is -y; the bar's near face is at x 106.
     let right = pixel_of(&camera, [106.0, 26.0, 26.0]);
     let above = pixel_of(&camera, [106.0, 32.0, 32.0]);
-    let quarter = walker::turn(0, std::f32::consts::FRAC_PI_2);
+    let quarter = entities::turn(0, std::f32::consts::FRAC_PI_2);
     for (name, q, at_right, at_above) in [
         ("level", Quat::IDENTITY, unorm(RED), rock),
         ("turned", quarter, rock, unorm(RED)),
@@ -344,10 +344,9 @@ fn the_picture_and_the_query_name_the_same_part() {
     };
     albedo_view(&mut rig);
     let camera = level_camera(84.0, 9.0);
-    let (body, eye) = walker::rows(rig.world.materials()).expect("the walker's rows");
-    let model = Arc::new(walker::model(body, eye));
-    let mut pose = walker::pose([104.0, 32.0, 2.0], 0.5, 0.4);
-    pose.root_q = walker::turn(0, 0.35) * pose.root_q;
+    let (model, stride) = library::load_walker_clip(rig.world.materials(), "walk", 10);
+    let mut pose = flythrough::viewer::placed(&stride, [104.0, 32.0, 2.0], 0.5);
+    pose.root_q = entities::turn(0, 0.35) * pose.root_q;
     let (set, _) = draw(&mut rig, &[(model, pose)]);
     rig.step(&camera);
     let rec = svet_render::debug::read_rgba16u(
@@ -409,7 +408,6 @@ fn the_caps_count_what_they_drop() {
         return;
     };
     let (t, red) = table();
-    let (body, eye) = walker::rows(&t).expect("the walker's rows");
     let one = Arc::new(Prefab::new([1; 3], vec![red], None));
     let parts = |n: usize| {
         let p = |_| Part {
@@ -421,10 +419,10 @@ fn the_caps_count_what_they_drop() {
         };
         Arc::new(Model::new((0..n).map(p).collect()).expect("parts"))
     };
-    let walker = Arc::new(walker::model(body, eye));
+    let (walker, _) = library::load_walker(&t);
     for (name, model, count, drawn, drawn_parts, over) in [
         ("one-part", parts(1), 65, 64, 64, 1),
-        ("walkers", walker.clone(), 40, 40, 160, 0),
+        ("walkers", walker.clone(), 40, 40, 240, 0),
         ("four-part", parts(4), 129, 64, 256, 65),
         ("sixteen-part", parts(16), 40, 32, 512, 8),
     ] {
@@ -473,10 +471,13 @@ fn walker_albedo_golden() {
     };
     albedo_view(&mut rig);
     let camera = level_camera(84.0, 9.0);
-    let (body, eye) = walker::rows(rig.world.materials()).expect("the walker's rows");
-    let model = Arc::new(walker::model(body, eye));
+    let (model, rest) = library::load_walker(rig.world.materials());
     let feet = [104.0, 32.0, 2.0];
-    let pose = walker::pose(feet, walker::facing(feet, camera.position.to_array()), 0.0);
+    let pose = flythrough::viewer::placed(
+        &rest,
+        feet,
+        entities::facing(feet, camera.position.to_array()),
+    );
     draw(&mut rig, &[(model, pose)]);
     rig.step(&camera);
     assert_golden_sized("walker_albedo.png", &rig.display());
@@ -679,7 +680,7 @@ fn an_entity_face_is_lit_by_its_own_normal() {
         ("level", Quat::IDENTITY, [0.0, 0.0, 1.0], 9.40),
         (
             "turned 45",
-            walker::turn(0, std::f32::consts::FRAC_PI_4),
+            entities::turn(0, std::f32::consts::FRAC_PI_4),
             [0.0, -sn, cn],
             6.65,
         ),
@@ -862,10 +863,13 @@ fn walker_shadow_golden() {
         pitch: -0.35,
         vfov: 1.2,
     };
-    let (body, eye) = walker::rows(rig.world.materials()).expect("the walker's rows");
-    let model = Arc::new(walker::model(body, eye));
+    let (model, stride) = library::load_walker_clip(rig.world.materials(), "walk", 10);
     let feet = [100.0, 32.0, 2.0];
-    let pose = walker::pose(feet, walker::facing(feet, camera.position.to_array()), 0.5);
+    let pose = flythrough::viewer::placed(
+        &stride,
+        feet,
+        entities::facing(feet, camera.position.to_array()),
+    );
     draw(&mut rig, &[(model, pose)]);
     for _ in 0..8 {
         rig.step(&camera);
@@ -895,7 +899,7 @@ fn walker_walk_golden() {
     let l = viewer.loaded.clone().expect("built");
     let walk = &l.clips.iter().find(|(n, _)| n == "walk").expect("walk").1;
     let feet = [100.0, 32.0, 2.0];
-    let yaw = walker::facing(feet, camera.position.to_array());
+    let yaw = entities::facing(feet, camera.position.to_array());
     let at10 = svet_entity::sample(&l.model, &l.rest, walk, 10);
     let pose = flythrough::viewer::placed(&at10, feet, yaw);
     draw(&mut rig, &[(l.model.clone(), pose)]);
@@ -1440,7 +1444,7 @@ fn fsr2_motion_follows_a_moving_part() {
     let step = 10f32.to_radians();
     let (mut set, id, h) = place_on(&mut rig, &bar, posed(&bar, c, Quat::IDENTITY));
     for k in 0..4 {
-        set.set_pose(id, posed(&bar, c, walker::turn(0, step * k as f32)))
+        set.set_pose(id, posed(&bar, c, entities::turn(0, step * k as f32)))
             .expect("the pose fits");
         rig.frame.set_entities(&set, &[(id, h)]);
         support::lights::step(&mut rig, &camera);
@@ -1738,5 +1742,4 @@ fn entity_bytes_are_in_the_inventory() {
 }
 
 // The readings' module, `reading`, kept in its own file for the file-size cap.
-include!("gpu_entities/reading.rs");
 include!("gpu_entities/sun.rs");

@@ -84,18 +84,13 @@ const FLY_GENERATION = [
   "apps/flythrough/src/cave.rs",
   "apps/flythrough/src/outdoor.rs",
   "apps/flythrough/src/trees.rs",
-  "apps/castle/src/lib.rs",
-  "apps/castle/src/church.rs",
-  "apps/castle/src/fortress.rs",
-  "apps/castle/src/palette.rs",
-  "apps/castle/src/parts.rs",
-  "apps/castle/src/shots.rs",
-  "apps/castle/src/tiles.rs",
   "apps/flythrough/src/showcase/mod.rs",
   "apps/flythrough/src/showcase/field.rs",
   "apps/flythrough/src/showcase/source.rs",
   "apps/flythrough/src/showcase/tests.rs",
 ];
+// Directory prefixes whose tracked `.rs` files are all integer-only generation sources.
+const FLY_GENERATION_DIRS = ["apps/castle/src/"];
 
 const SPAWN = [
   /\bthread::(?:spawn|scope|Builder)\b/g,
@@ -106,6 +101,11 @@ const ENV = /\bstd::env\b|(?<![\w:])env::\w+/g;
 const FLOAT_WORD = /\b(?:f32|f64|(?:sin|cos|exp|powf|sqrt)(?=\s*\())\b/g;
 const FLOAT_LITERAL =
   /(?<![\w.])\d[\d_]*(?:\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?(?:_?f(?:32|64))?|[eE][+-]?\d[\d_]*(?:_?f(?:32|64))?|_?f(?:32|64))(?!\w)/g;
+// Cross-target non-deterministic float operations, banned even in FLOAT_EXEMPT files:
+// `mul_add` (FMA vs non-FMA rounding) and IEEE-754 signed-zero-ambiguous float `min`/`max`.
+const MUL_ADD = /\bmul_add\s*\(/g;
+const FLOAT_MINMAX =
+  /\bf(?:32|64)::(?:min|max)\b|\.\s*(?:min|max)\s*\(\s*[+-]?\d[\d_]*(?:\.\d[\d_]*(?:[eE][+-]?\d[\d_]*)?(?:_?f(?:32|64))?|[eE][+-]?\d[\d_]*(?:_?f(?:32|64))?|_?f(?:32|64))\s*\)/g;
 const MARKER = /determinism: results independent of thread order, asserted by (\S+?)::(\w+)/;
 const HASH_MARKER = /determinism: hash order not read/;
 const HASH_ITER = /(\.\s*)?\b(\w+)\s*\)?\s*\.\s*(iter|iter_mut|keys|values|values_mut|drain|into_iter|into_keys|into_values)\s*\(/g;
@@ -296,6 +296,7 @@ export function scan(root = REPO_ROOT) {
   const inCrateSrc = (f) => CRATES.some((c) => f.startsWith(c) && f.slice(c.length).startsWith("src/"));
   const floatScope = (f) =>
     FLY_GENERATION.includes(f) ||
+    FLY_GENERATION_DIRS.some((d) => f.startsWith(d)) ||
     (FLOAT_CRATES.some((c) => f.startsWith(c)) && !FLOAT_EXEMPT.some((e) => f === e || (e.endsWith("/") && f.startsWith(e))));
   const crateOf = (f) => CRATES.find((c) => f.startsWith(c));
   const crateSrc = new Map(
@@ -384,6 +385,10 @@ export function scan(root = REPO_ROOT) {
     if (floats) {
       for (const m of src.matchAll(FLOAT_WORD)) add(m.index, `floating point \`${m[0]}\``);
       for (const m of src.matchAll(FLOAT_LITERAL)) add(m.index, `a float literal \`${m[0]}\``);
+    }
+    for (const m of src.matchAll(MUL_ADD)) add(m.index, "non-deterministic FMA `mul_add`");
+    for (const m of src.matchAll(FLOAT_MINMAX)) {
+      add(m.index, `signed-zero-ambiguous float min/max \`${m[0].trim()}\``);
     }
   }
   findings.sort((a, b) => (a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1));

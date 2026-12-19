@@ -77,7 +77,7 @@ pub fn streamed_with(
     s: Streamed,
     mut each: impl FnMut(u32, &svet_render::wgpu::Device, &svet_render::wgpu::Queue, &mut Frame),
 ) -> Vec<StreamedRead> {
-    use super::SyncNow;
+    use super::sync_now;
     use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, bake::QueueView};
     use svet_world::{StreamConfig, Streamer, World, persist::PersistConfig, stream::Residency};
     let mut out = Vec::new();
@@ -120,8 +120,7 @@ pub fn streamed_with(
     streamer.update(&[eye]);
     gpu.apply_events(&streamer.wait_idle(&mut res));
     gpu.set_focus(eye);
-    gpu.sync_now(&world, &device, &queue)
-        .expect("the mirror fits");
+    sync_now(&mut gpu, &world).expect("the mirror fits");
     streamer.set_radii(residency.r_full, residency.r_lod);
     let mut frame = streamed_frame(&device, &queue, &gpu, &s, residency.r_full);
     let camera = s.camera;

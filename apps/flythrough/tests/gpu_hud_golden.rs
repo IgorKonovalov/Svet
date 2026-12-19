@@ -97,8 +97,7 @@ fn render_overlay(
     let full = world.stats().full_bricks as u64;
     let (device, queue) = software_device((full + 4096) * 512)?;
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(&world, &device, &queue)
-        .expect("mirror fits the adapter");
+    sync_now(&mut gpu, &world).expect("mirror fits the adapter");
     let marcher = svet_render::Frame::new(&device, &queue, WIDTH, HEIGHT);
     marcher.render(&gpu, &scene_camera(), &LightSettings::at_eye());
     let march = svet_render::debug::read_rgba8(&device, &queue, marcher.target());
@@ -398,7 +397,8 @@ fn menu_over_the_carved_view() {
 fn the_belt_and_the_chooser_over_the_carved_view() {
     use flythrough::entities::{self, belt, library};
     use flythrough::hud::menu::{Menu, PageId, Panel, RunView, place};
-    let table = flythrough::walker::with_walker(&flythrough::showcase_materials());
+    let table =
+        flythrough::entities::library::with_entity_materials(&flythrough::showcase_materials());
     let mut m = flythrough::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
     let lib = library::scan(std::path::Path::new(library::DEFAULT_DIR));
     m.walkers = entities::Walkers::default().with_library(lib);
@@ -493,7 +493,7 @@ fn the_structures_chooser() {
     use flythrough::entities::{self, belt, library};
     use flythrough::hud::menu::{Menu, PageId, Panel, RunView, place};
     use flythrough::structures as st;
-    let base = flythrough::walker::with_walker(&flythrough::cave_materials());
+    let base = flythrough::entities::library::with_entity_materials(&flythrough::cave_materials());
     let mut table = base.clone();
     let dir = std::path::Path::new(st::LIBRARY);
     st::add_library_rows(dir, None, &mut table);
@@ -671,69 +671,4 @@ fn the_profiler_page_frozen_on_a_spike() {
     // The glance's red row, the state's yellow row and the picked bar, the red line.
     let count = |rgb: [u8; 3]| img.chunks(4).filter(|p| p[..3] == rgb).count();
     assert!(count([255, 204, 0]) > 0 && count([255, 64, 64]) > 0);
-}
-
-/// Readings run by hand (`--run-ignored only -E 'test(=reading::<name>)'`).
-mod reading {
-    use super::*;
-    use flythrough::hud::menu::{Menu, PageId, Panel, RunView, place};
-
-    /// The open menu's rows through the overlay over 61 frames, on the root page and on the
-    /// palette with one letter typed, placed in a 2530 x 1378 window's panel with the
-    /// readout and drawn over their backdrop at the panel's scale: the overlay's allocation
-    /// count after the first frame and after the last, and each page's formatting time
-    /// (`Menu::write` and `menu::place`, as the HUD's `format_us` times them) as the median
-    /// of the 60 later frames, in microseconds.
-    #[test]
-    #[ignore = "reading: the menu's overlay allocations and format time"]
-    fn menu_allocations_and_format_time() {
-        let Some((device, queue, adapter)) = reading_device(1 << 20) else {
-            return;
-        };
-        let mut overlay = HudOverlay::new(&device, &queue, wgpu::TextureFormat::Rgba8Unorm, 2);
-        let m = flythrough::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
-        let v = RunView::default();
-        let (mut text, mut colors) = (String::new(), Vec::new());
-        let (mut placed, mut placed_colors) = (String::new(), Vec::new());
-        let panel = Panel::of(2530, 1378);
-        overlay.set_scale(panel.scale);
-        let readout = "fps 59.9  frame 16.7 ms p99 16.7";
-        for (name, filter) in [("root", ""), ("palette l", "l")] {
-            let mut menu = Menu::default();
-            menu.open_at(PageId::Root);
-            for c in filter.chars() {
-                menu.input(flythrough::hud::menu::MenuInput::Type(c), &m, &v);
-            }
-            let mut us = Vec::with_capacity(60);
-            let mut first = 0;
-            for frame in 0..61 {
-                let t = flythrough::now();
-                menu.write(&m, &v, &mut text, &mut colors);
-                let backdrop = place(
-                    &text,
-                    &colors,
-                    panel,
-                    readout,
-                    &mut placed,
-                    &mut placed_colors,
-                );
-                let took = (flythrough::now() - t).as_secs_f64() * 1e6;
-                overlay.set_lines_over(&placed, &placed_colors, backdrop);
-                if frame == 0 {
-                    first = overlay.allocations();
-                } else {
-                    us.push(took);
-                }
-            }
-            us.sort_by(f64::total_cmp);
-            println!(
-                "menu {name} on {adapter}: overlay allocations {first} after the first frame, \
-                 {} after 61; format median {:.1} us, max {:.1} us, {} rows",
-                overlay.allocations(),
-                us[us.len() / 2],
-                us[us.len() - 1],
-                text.lines().count()
-            );
-        }
-    }
 }
