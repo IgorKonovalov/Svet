@@ -195,7 +195,7 @@ fn approach_probe(v: vec3<i32>, q: vec3<f32>, t: f32, d: vec3<f32>) {
     var probes = array<vec3<i32>, 4>(v + eb, v - eb, v + ec, v - ec);
     for (var i = 0; i < 4; i++) {
         let p = probes[i];
-        let c = lookup_walk(p, true);
+        let c = lookup_walk(p, true, false);
         if (c.size != 0) {
             continue;
         }
@@ -255,6 +255,10 @@ fn brick_styled(entry: u32, bit: u32) -> bool {
 // shadow ray, leaving the first and last COARSE_MARGIN voxels to the full walk so the
 // blocks the ray starts and ends in do not shadow it.
 var<private> coarse_span: vec2<f32> = vec2<f32>(3.0e38, -3.0e38);
+
+// Distance along a shadow ray beyond which a non-translucent, non-absorbing Full brick is
+// treated as solid at 8^3 brick granularity without reading its pool mask (Plan 0156).
+var<private> brick_coarse_t: f32 = 3.0e38;
 
 // Whether `march` resolves its hit's material. The shadow rays (`shadowed`), which read only
 // `found`, clear it around their `march` and restore it.
@@ -563,7 +567,7 @@ fn cell_material(c: Cell) -> u32 {
 // Full brick has no bit in the opaque mask (with the mask tests off its opaque bit is read
 // alone).
 fn lookup(v: vec3<i32>) -> Cell {
-    var c = lookup_walk(v, false);
+    var c = lookup_walk(v, false, false);
     if (c.size == 0) {
         c.material = cell_material(c);
         c.full = ABSENT;
@@ -573,15 +577,16 @@ fn lookup(v: vec3<i32>) -> Cell {
 
 // Whether voxel `v` is solid to the opaque walk: `lookup(v).size == 0` without the material.
 fn solid_at(v: vec3<i32>) -> bool {
-    return lookup_walk(v, false).size == 0;
+    return lookup_walk(v, false, false).size == 0;
 }
 
 // The opaque walk's cell at `v`, a Full brick's solid voxel's material unread (see `Cell`),
 // or with `coarse` the coarse shadow walk's cell: a Full brick's voxel in a 2^3 block with a
 // set opaque bit is solid without a pool read (the block's other voxels too), so the walk
-// reads chunk bits, brick bits and one mask line per brick and never a voxel. Without the
-// masks flag the coarse walk is the full one.
-fn lookup_walk(v: vec3<i32>, coarse: bool) -> Cell {
+// reads chunk bits, brick bits and one mask line per brick and never a voxel. With
+// `brick_coarse`, any non-translucent non-absorbing Full brick stops at 8^3 brick scale with
+// no pool read (Plan 0156). Without the masks flag the coarse walk is the full one.
+fn lookup_walk(v: vec3<i32>, coarse: bool, brick_coarse: bool) -> Cell {
     let dsc = descend(v);
     if (dsc.size != 0) {
         return Cell(dsc.size, 0u, ABSENT, 0u, 0, dsc.resident);
@@ -598,6 +603,9 @@ fn lookup_walk(v: vec3<i32>, coarse: bool) -> Cell {
             return Cell(brick, 0u, ABSENT, 0u, 0, true);
         }
         return Cell(0, entry & MATERIAL_MASK, ABSENT, 0u, brick, false);
+    }
+    if (brick_coarse && (entry & TRANSLUCENT_BIT) == 0u && !walk.brick_absorb) {
+        return Cell(0, 0u, ABSENT, 0u, 8 * cell, false);
     }
     let unit = entry & UNIT_MASK;
     let masked = skips && (params.flags & FLAG_MASKS) != 0u;
@@ -809,7 +817,7 @@ fn march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, cutaway: bool) -> Hit {
             march_end = o + d * min(t_limit, near_limit);
             return miss;
         }
-        let c = lookup_walk(v, t >= coarse_span.x && t <= coarse_span.y);
+        let c = lookup_walk(v, t >= coarse_span.x && t <= coarse_span.y, t >= brick_coarse_t);
         if (sky_rule && c.size != 0 && !c.air) {
             // An absent chunk (an empty cell that is not a resident chunk's).
             march_end = o + d * t;

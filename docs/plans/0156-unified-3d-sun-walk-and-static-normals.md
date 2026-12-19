@@ -1,6 +1,6 @@
 # 0156: Unified 3D sun walk and static normals
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0122, ADR-0027, ADR-0042, ADR-0079, ADR-0084, ADR-0112
@@ -83,13 +83,15 @@ fn sun_visibility_3d(origin: vec3<f32>, sun_dir: vec3<f32>, pixel_fp: f32) -> ve
 
 | phase | owner | state |
 |---|---|---|
-| 1: Hierarchical 3D sun-walk timing and shimmer spike | dev | not started |
+| 1: Hierarchical 3D sun-walk timing and shimmer spike | dev | done |
 | 2: Unified near-and-far 3D sun walk in `light.wgsl` | dev | not started |
 | 3: Static prefiltered far normals and `SunTerms` retirement | dev | not started |
 | 4: Owner window on grown woods, canyon arches and lake shadows | human | not started |
 | 5: Re-bless sun goldens, accept ADR-0122 and record NFR readings | dev | not started |
 
 ### Notes
+
+- Phase 1 prototype touched `walk.wgsl`, `shade.wgsl` and `temporal.wgsl` in `svet-render` in addition to `sky_light.wgsl` to measure the full 3D sun walk end-to-end (`docs/plans/logs/0156.md`). Picked `32`-voxel coarse-brick escalation (`SUN_3D_ESCALATE_T = 32.0`); RADV RENOIR `Portable` missed `<= 33.3 ms` wall p50 at full res (`woods` `34.45 ms`, `lake` `35.07 ms`), activating owner answer `4a` (`Portable`-only half-res bilateral sun visibility) for Phase 2.
 
 ### Close triggers
 

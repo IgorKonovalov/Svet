@@ -304,36 +304,9 @@ fn shade_px(gid: vec3<u32>) {
             // reached the sky goes to the temporal pass too, which keeps its running mean.
             let sv = store_voxel(rec.p, ns);
             let sf = store_face(rec.axis, ns);
-            let key_falls = any(key_light_at(rec.p, n) > vec3<f32>(0.0))
-                && (params.lighting & LIGHTING_HOOK_KEY_OFF) == 0u;
-            if (rec.level > 0u && !reads_store(rec)) {
-                // A far record casts no key ray: the temporal pass reads its cell's sun term
-                // (`term_key_visibility`).
-                if (key_falls) {
-                    vis = vec4<f32>(0.0, 0.0, KEY_FROM_STORE, 0.0);
-                }
-            } else if (key_from_store(rec, view_here)) {
-                if (key_falls) {
-                    vis = vec4<f32>(0.0, 0.0, KEY_FROM_STORE, 0.0);
-                    let c = key_cover_near(rec, ns, view_here);
-                    // The entities' share (ADR-0117): the near cover's answer times it, else
-                    // the share alone under its own tag where an entity takes any.
-                    var share = 1.0;
-                    if (c != 0.0) {
-                        share = entity_sun_factor(sky_origin(rec.p, ns), KEY_RAY_LEN);
-                    }
-                    if (c >= 0.0) {
-                        vis = vec4<f32>(0.0, c * share, KEY_COVER, 0.0);
-                    } else if (share < 1.0) {
-                        vis = vec4<f32>(0.0, share, KEY_ENTITY, 0.0);
-                    }
-                }
-            } else {
-                let kv = key_visibility(rec.p, n, ns, gid.xy, key_approach_at(rec));
-                // The ray ends at the window's face: past it the clip levels' horizon.
-                if (kv >= 0.0) {
-                    vis = vec4<f32>(0.0, kv * key_levels_visibility(rec.p, ns), 1.0, 0.0);
-                }
+            let kv3 = sun_visibility_3d(rec, ns);
+            if (kv3 >= 0.0) {
+                vis = vec4<f32>(0.0, kv3, KEY_COVER, 0.0);
             }
             let drawn = sky_ray_drawn();
             let face_baked = reads_store(rec) && sky_baked(sv, sf);
