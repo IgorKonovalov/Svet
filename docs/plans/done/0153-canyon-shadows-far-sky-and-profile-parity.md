@@ -1,6 +1,6 @@
 # 0153: Canyon shadows, far-cliff sky and profile parity
 
-> **Status:** in-progress, 2026-12-19
+> **Status:** done, 2026-12-19 (PASS)
 > **Created:** 2026-12-19
 > **Milestone:** M9 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0055, ADR-0070, ADR-0090, ADR-0095, ADR-0112, ADR-0113
@@ -126,7 +126,11 @@ let zc = select(z_hi, max(z_hi, t.top - h + r), s.area[k - 1u] < STORE_AREA_MAX)
 
 - **Public API changed:** none
 - **Budget readings:** `docs/nfr.md` §2 Lighting (`0.085-0.102 ms` Floor RTX) & Denoise (`1.032-1.397 ms` Floor RTX, `light+temp` delta `-0.028` to `+0.090 ms <= +0.15 ms`, ROG Zephyrus G15 GA503QS, RTX 3080 Laptop 8 GB, ABBA `3544bd38` vs `a55c9d9b`); 8 RADV RENOIR cells queued in `.git/svet-night-queue` against refreshed `live/bin/flythrough-p5`
-- **Tip check:** tip check exit 0 at `f06bf5e6`
+- **Tip check:** authoritative close verification at `82913fca` (lavapipe: `2,166/2,166` default gate, `16/16` `svet-editor`, `7/7` sole, `53/53` area soak incl. `fsr2_at_scale_1` `ES 1.309 <= 1.328` / `GE 0.00570 >= 0.00558`; RTX: `93/93`; doctests, clippy, fmt, deny, `20/20` `ci-cheap.mjs`)
 - **Outstanding `human` phases:** none (Phase 4 verdict recorded 2026-12-19, owner 1a)
 
 ## Followups
+
+- Post-merge night batch: drain the 8 RADV RENOIR cells queued in `.git/svet-night-queue` against `live/bin/flythrough-base` (`3544bd38`) and `live/bin/flythrough-p5` (`82913fca`) and file their readings into `docs/nfr.md` §2 and `docs/nfr/02-frame-budget.md`.
+- Near-field giant trunk shadow under overhanging crowns (Defect B) moves to Plan 0156 ([ADR-0122](../../adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md), owner Decision 1a/2a).
+- Post-polish `shots.json` README gallery re-shoot moves to Plan 0157.

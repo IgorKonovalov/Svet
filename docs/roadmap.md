@@ -1223,6 +1223,18 @@ against the baked store: no probe or store term takes sun or sky light.
   `fsr2`, `far_raster`, `far_sun`, `sky` and `exposure`, and split `gpu_world/far/`, `frame/` and
   `apps/flythrough/src/run/` so every file sits below `1,050` lines (`+0` knobs, zero golden
   diffs).
+- **Canyon shadows, far-cliff sky and profile parity**
+  ([Plan 0153](plans/done/0153-canyon-shadows-far-sky-and-profile-parity.md), **closed
+  2026-12-19**; no ADR): skips `sun_term.wgsl::store_frac`'s lower wall clamp on saturated
+  (`STORE_AREA_MAX`) tall walls so 10-bit shadow lines reach deep canyon bases, replaces far
+  out-of-window `column_map` clamping with deterministic `level_columns` horizon and concavity sky
+  occlusion (`far_sky_horizon`, folded into `accum` with geometric-normal vertical-cliff guard),
+  fades `Rich`'s `color.ao_ramp` smoothly to base albedo across `switch_t[0]`, stabilizes still-camera
+  temporal and FSR 2 Halton-jitter accumulation across all five `F4` profiles while preserving
+  native 1:1 edge sharpness (`ES 1.309 <= 1.328`), pins live `clip.levels` during `F4` cycling
+  (ADR-0055 `Rebuild`), and resets `SunTerms` layers `1..=3` inside `GpuWorld::set_far` (`+0`
+  knobs; RTX 3080 Floor `light+temp` `-0.028` to `+0.090 ms <= +0.15 ms`, Denoise `1.032–1.397 ms <= 2.0 ms`;
+  8-cell RADV RENOIR night batch queued; near-field overhanging-crown trunk shadow moves to Plan 0156).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two

@@ -19,7 +19,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Taken by open plans and ADRs
 
-- **Canyon shadows, `F4` profile shimmer, `STORE_AREA_MAX` trunk clamp, far-cliff `1.0` sky vis and far jitter attribution**: [Plan 0153](plans/0153-canyon-shadows-far-sky-and-profile-parity.md) (closing).
 - **Grand Canyon strata/palette, `HAZE_PEAK` calibration, 1 km horizon haze fade and ruins `outdoor_styles` guard**: [Plan 0154](plans/0154-grand-canyon-strata-relief-and-haze-depth.md).
 - **Castle daylight glass ([ADR-0121](adrs/0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md)), shadowed haze light shafts, dawn blotches/stripes, `castle_sun_nave_golden` fireflies, closed-hall sky glow and `cutaway_level.png` re-bless**: [Plan 0155](plans/0155-castle-daylight-glass-haze-shafts-and-interior-light.md).
 - **Unified 3D sun shadow walk ([ADR-0122](adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md)), giant-trunk settled sun, ruins-lake shadow strip, night `FAR_WALK` removal and distant wall streaks**: [Plan 0156](plans/0156-unified-3d-sun-walk-and-static-normals.md).
