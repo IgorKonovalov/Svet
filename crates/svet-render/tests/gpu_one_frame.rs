@@ -20,9 +20,9 @@ fn fnv(bytes: &[u8]) -> u64 {
     })
 }
 
-/// The image of seed [`SEED`] on lavapipe (Plan 0153 Phase 3: still-camera temporal/FSR 2
-/// accumulation, mean luma 138.13/255, centre `[89, 73, 54, 255]`).
-const IMAGE_HASH: u64 = 0x1d19_7835_30cf_0ac1;
+/// The image of seed [`SEED`] on lavapipe (Plan 0153 close fix: still-camera temporal/FSR 2
+/// accumulation with restored 1:1 variance box, mean luma 138.16/255, centre `[86, 71, 53, 255]`).
+const IMAGE_HASH: u64 = 0x4a76_36f7_21b6_e166;
 
 /// The room under its panel at 320 x 180 on lavapipe: the image's mean luma (Rec. 709 weights
 /// over the stored bytes) is over 8 of 255, its centre pixel is not black (the colour a ray
