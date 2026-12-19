@@ -1,6 +1,6 @@
 # 0167: Endless crystal cave and hue-keeping tone map
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M2 and M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0025, ADR-0033, ADR-0046, ADR-0083, ADR-0096

@@ -1,6 +1,6 @@
 # 0165: Fresh-hole dig landing and bake parity
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M2 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0046, ADR-0076, ADR-0083, ADR-0108

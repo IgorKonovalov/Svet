@@ -1,6 +1,6 @@
 # 0162: Smooth spider crawl support surface
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M3 and M6 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0050, ADR-0062

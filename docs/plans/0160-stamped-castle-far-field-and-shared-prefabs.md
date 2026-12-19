@@ -1,6 +1,6 @@
 # 0160: Stamped castle far field and shared prefabs
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0028, ADR-0066, ADR-0091, ADR-0095

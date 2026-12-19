@@ -1,6 +1,6 @@
 # 0157: README redesign and post-polish still refresh
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M7 and M9 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0001, ADR-0054, ADR-0115

@@ -1,6 +1,6 @@
 # 0158: Settings split and expired-arm removal
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0055, ADR-0057, ADR-0058

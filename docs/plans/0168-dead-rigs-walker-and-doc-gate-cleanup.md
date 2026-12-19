@@ -1,6 +1,6 @@
 # 0168: Dead rigs, walker and doc-gate cleanup
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M1 to M10 codebase and harness hygiene in `docs/roadmap.md`
 > **Related ADRs:** ADR-0001, ADR-0054, ADR-0105, ADR-0109

@@ -1,6 +1,6 @@
 # 0161: View-ordered streaming and atomic parent-hold
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M1 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0003, ADR-0028, ADR-0095, ADR-0116, ADR-0119

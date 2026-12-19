@@ -28,19 +28,19 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0153](0153-canyon-shadows-far-sky-and-profile-parity.md) | Canyon shadows, far-cliff sky and profile parity | approved 12-19 | M9, Look Polish (`v0.99.0`). Closing in `plan-0153`. +0 knobs. |
 | [0154](0154-grand-canyon-strata-relief-and-haze-depth.md) | Grand Canyon strata, relief and haze depth | approved 12-19 | M9, Look Polish (`v0.99.0`). Phases 1–2 done in `plan-0154`; GPU Phases 3–5 after 0153 merges. +0 knobs. |
 | [0155](0155-castle-daylight-glass-haze-shafts-and-interior-light.md) | Castle daylight glass, haze shafts and interior light | approved 12-19 | M9, ADR-0121 (proposed). Phase 1 beside 0156 Phase 1; Phases 2–6 after 0156 merges. +0 knobs. |
-| [0156](0156-unified-3d-sun-walk-and-static-normals.md) | Unified 3D sun walk and static normals | draft 12-19 | M10, ADR-0122 (proposed). Spike beside 0155 Phase 1; retires `SunTerms` & `KeyFar` before 0155 Phase 2. -5 fields. |
-| [0157](0157-readme-redesign-and-post-polish-still-refresh.md) | README redesign and post-polish still refresh | draft 12-19 | M7/M9. After 0153–0156 merge, ahead of `v0.99.0` and 0146. +0 knobs. |
-| [0158](0158-settings-split-and-expired-arm-removal.md) | Settings split and expired-arm removal | draft 12-19 | M7, Tools lane after 2026-12-22 (ahead of 0073). Removes `EntityLight::Own` & Dec-22 arms. -14+ rows. |
+| [0156](0156-unified-3d-sun-walk-and-static-normals.md) | Unified 3D sun walk and static normals | approved 12-19 | M10, ADR-0122 (proposed). Spike beside 0155 Phase 1; retires `SunTerms` & `KeyFar` before 0155 Phase 2. -5 fields. |
+| [0157](0157-readme-redesign-and-post-polish-still-refresh.md) | README redesign and post-polish still refresh | approved 12-19 | M7/M9. After 0153–0156 merge, ahead of `v0.99.0` and 0146. +0 knobs. |
+| [0158](0158-settings-split-and-expired-arm-removal.md) | Settings split and expired-arm removal | approved 12-19 | M7, Tools lane after 2026-12-22 (ahead of 0073). Removes `EntityLight::Own` & Dec-22 arms. -14+ rows. |
 | [0159](0159-one-forest-grown-trees-and-foliage-normals.md) | One forest: pines, tree species, foliage normals | draft 12-19 | M10, World lane #1 (window after 0156). Pines/birch/willow/oak, grown default, drops `Classic`. -1+ flag. |
-| [0160](0160-stamped-castle-far-field-and-shared-prefabs.md) | Stamped castle far field and shared prefabs | draft 12-19 | M7/M10, World lane #2 after 0159. Shared `(Arc<Prefab>, Rot)` & `--castle --far-field on`. +0 knobs. |
-| [0161](0161-view-ordered-streaming-and-atomic-parent-hold.md) | View-ordered streaming and atomic parent-hold | draft 12-19 | M1/M10, Streaming lane after 0156. View-ordered `Tier::Full`, level-1 parent-hold, `30 m/s` flight. +0 knobs. |
-| [0162](0162-smooth-spider-crawl-support-surface.md) | Smooth spider crawl support surface | draft 12-19 | M3/M6, Entities lane. Fixed-point eased `SurfaceMover` over 10 cm risers. +0 knobs. |
-| [0163](0163-rigs-over-16-parts-and-entity-sockets.md) | Rigs over 16 parts and entity sockets | draft 12-19 | M6, ADR-0123 (proposed). Per-part AABB culling (`MAX_PARTS = 32`) & fixed-point sockets. +0 knobs. |
-| [0164](0164-editor-idle-throttle-and-worldgen-overlays.md) | Editor idle throttle and worldgen overlays | draft 12-19 | M7, Tools lane. `1 Hz` settled throttle, `egui` GPU timer, warm rehearsals, A/B & contour views. +0 knobs. |
-| [0165](0165-fresh-hole-dig-landing-and-bake-parity.md) | Fresh-hole dig landing and bake parity | draft 12-19 | M2, Soak lane. Fixes `fresh_hole` B dig-5 flash & `[2, 0, 0]` dirty-neighbour bake parity. +0 knobs. |
-| [0166](0166-mountains-with-kilometre-relief.md) | Mountains with kilometre relief | draft 12-19 | M10, World lane #3 after 0160. `1.5 km` relief on 3 clip levels; decides `erosion.rs`/`bound.rs`. +0 knobs. |
-| [0167](0167-endless-crystal-cave-and-hue-keeping-tone-map.md) | Endless crystal cave and hue-keeping tone map | draft 12-19 | M2/M7, Look/Demo lane after 0146. `--source crystals` stress scene & hue-keeping shoulder. +0 knobs. |
-| [0168](0168-dead-rigs-walker-and-doc-gate-cleanup.md) | Dead rigs, walker and doc-gate cleanup | draft 12-19 | M1–M10, Idle CPU lane anytime. Removes `CRISP`, builtin walker, uncited readings; caps `nfr.md`. -5+ flags. |
+| [0160](0160-stamped-castle-far-field-and-shared-prefabs.md) | Stamped castle far field and shared prefabs | approved 12-19 | M7/M10, World lane #2 after 0159. Shared `(Arc<Prefab>, Rot)` & `--castle --far-field on`. +0 knobs. |
+| [0161](0161-view-ordered-streaming-and-atomic-parent-hold.md) | View-ordered streaming and atomic parent-hold | approved 12-19 | M1/M10, Streaming lane after 0156. View-ordered `Tier::Full`, level-1 parent-hold, `30 m/s` flight. +0 knobs. |
+| [0162](0162-smooth-spider-crawl-support-surface.md) | Smooth spider crawl support surface | approved 12-19 | M3/M6, Entities lane. Fixed-point eased `SurfaceMover` over 10 cm risers. +0 knobs. |
+| [0163](0163-rigs-over-16-parts-and-entity-sockets.md) | Rigs over 16 parts and entity sockets | approved 12-19 | M6, ADR-0123 (proposed). Per-part AABB culling (`MAX_PARTS = 32`) & fixed-point sockets. +0 knobs. |
+| [0164](0164-editor-idle-throttle-and-worldgen-overlays.md) | Editor idle throttle and worldgen overlays | approved 12-19 | M7, Tools lane. `1 Hz` settled throttle, `egui` GPU timer, warm rehearsals, A/B & contour views. +0 knobs. |
+| [0165](0165-fresh-hole-dig-landing-and-bake-parity.md) | Fresh-hole dig landing and bake parity | approved 12-19 | M2, Soak lane. Fixes `fresh_hole` B dig-5 flash & `[2, 0, 0]` dirty-neighbour bake parity. +0 knobs. |
+| [0166](0166-mountains-with-kilometre-relief.md) | Mountains with kilometre relief | approved 12-19 | M10, World lane #3 after 0160. `1.5 km` relief on 3 clip levels; decides `erosion.rs`/`bound.rs`. +0 knobs. |
+| [0167](0167-endless-crystal-cave-and-hue-keeping-tone-map.md) | Endless crystal cave and hue-keeping tone map | approved 12-19 | M2/M7, Look/Demo lane after 0146. `--source crystals` stress scene & hue-keeping shoulder. +0 knobs. |
+| [0168](0168-dead-rigs-walker-and-doc-gate-cleanup.md) | Dead rigs, walker and doc-gate cleanup | approved 12-19 | M1–M10, Idle CPU lane anytime. Removes `CRISP`, builtin walker, uncited readings; caps `nfr.md`. -5+ flags. |
 <!-- roster:end -->
 
 ## Sequence

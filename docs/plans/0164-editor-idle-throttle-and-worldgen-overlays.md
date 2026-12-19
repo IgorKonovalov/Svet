@@ -1,6 +1,6 @@
 # 0164: Editor idle throttle and worldgen overlays
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0077, ADR-0107, ADR-0115

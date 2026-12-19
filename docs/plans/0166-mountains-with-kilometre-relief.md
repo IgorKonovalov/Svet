@@ -1,6 +1,6 @@
 # 0166: Mountains with kilometre relief
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0028, ADR-0095, ADR-0097, ADR-0102, ADR-0122

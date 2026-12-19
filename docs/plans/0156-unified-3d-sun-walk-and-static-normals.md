@@ -1,6 +1,6 @@
 # 0156: Unified 3D sun walk and static normals
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0122, ADR-0027, ADR-0042, ADR-0079, ADR-0084, ADR-0112

@@ -1,6 +1,6 @@
 # 0163: Rigs over 16 parts and entity sockets
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M6 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0123, ADR-0050, ADR-0051, ADR-0078, ADR-0117
