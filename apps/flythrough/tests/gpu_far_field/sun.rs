@@ -1566,8 +1566,9 @@ const NO_CELL_EL: f32 = 15.0;
 
 /// The display of [`wall_world`] from [`ground_camera`] under the sun [`NO_CELL_EL`] up from
 /// +x with the sun term drained: the fnv hash of its rgba bytes on lavapipe, every sun cell
-/// computed, so no pixel takes the no-cell walk (Plan 0141 Phase 2).
-const NO_CELL_SETTLED_HASH: u64 = 0x682b_f51d_a596_74e0;
+/// computed, so no pixel takes the no-cell walk (Plan 0141 Phase 2; updated for Plan 0153 folded
+/// `level_columns` far sky and still-camera temporal blending).
+const NO_CELL_SETTLED_HASH: u64 = 0xfdaa_c40e_7c61_1580;
 
 /// Plan 0141 Phase 2: a far hit with no sun cell reads its horizon. [`wall_world`] under the
 /// sun [`NO_CELL_EL`] up from +x, the sun term's pass held (`debug::hold_sun_term`) so no tile
@@ -1861,5 +1862,117 @@ fn a_stand_in_cell_shows_no_column_stripe() {
     assert!(
         (0.594..=0.694).contains(&mean),
         "the lit side's key mean {mean:.3}, not within 0.05 of 0.644"
+    );
+}
+
+/// Plan 0153 Phase 2: a far canyon floor and wall past `switch_t[0]` flanked by taller
+/// `level_columns` walls reads strictly lower sky visibility (`<= 0.70`) than an open plateau
+/// (`>= 0.95`). Uses `Sky::uniform(1.0)` and a compact single-clip-level world (< 9 s lavapipe).
+#[test]
+fn far_canyon_reads_lower_sky_visibility_than_open_plateau() {
+    use svet_render::sky::Sky;
+    let source = PlaneBoxSource::new(GROUND)
+        .with_box([128, -128, 0], [384, -32, 160], GROUND)
+        .with_box([128, 32, 0], [384, 128, 160], GROUND);
+    let world = World::generate(
+        ChunkExtent::new([-1, -1, -1], [1, 1, 1]),
+        &source,
+        &cave_table(),
+    );
+    world.generate_clip(
+        1,
+        ChunkExtent::new([-3, -1, -1], [3, 1, 2]),
+        MipRule::Half,
+        &source,
+        4,
+    );
+    let eye = [0.5f32, 0.5, 40.5];
+    let Some((device, queue)) = software_device(64 << 20) else {
+        return;
+    };
+    let switch = [64.0, f32::MAX, f32::MAX, 1.0e9];
+    let cfg = GpuWorldConfig {
+        budget_bytes: 64 << 20,
+        clip_window: 8,
+        clip_records: 256,
+        clip_quads: 1 << 16,
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
+    };
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+    gpu.set_focus(VoxelCoord(eye.map(|v| v as i32)));
+    gpu.set_far(1, switch);
+    while svet_render::test_support::sync_now(&mut gpu, &world)
+        .expect("the mirror fits")
+        .pending_chunks
+        > 0
+        || svet_render::debug::far_stats(&gpu).is_some_and(|s| s.pending > 0)
+    {}
+    let mut frame = Frame::new(&device, &queue, 64, 36);
+    frame.set_far_field(true, switch);
+    svet_render::debug::set_far_seam(&mut frame, 0.0, 0.0);
+    frame.set_lighting(svet_render::settings::Lighting {
+        lamp: false,
+        filter: false,
+        sky_rays: 1,
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
+        ..svet_render::settings::Lighting::default()
+    });
+    frame.set_sky(Some(Sky::uniform(1.0)));
+    let sample_sky = |frame: &mut Frame, yaw: f32| -> (Vec<f32>, Vec<f32>) {
+        let cam = svet_render::Camera {
+            yaw,
+            pitch: -0.2,
+            ..camera_looking_x(eye)
+        };
+        frame.reset_history();
+        frame.render_once(&gpu, &cam, &LightSettings::default());
+        use svet_render::debug::{
+            hit_positions, hit_records, read_rgba16f, read_rgba16u, read_rgba32f, visibility_pair,
+        };
+        let pos = read_rgba32f(&device, &queue, hit_positions(frame));
+        let info = read_rgba16u(&device, &queue, hit_records(frame));
+        let pair = read_rgba16f(&device, &queue, visibility_pair(frame));
+        let (mut floor, mut wall) = (Vec::new(), Vec::new());
+        for ((p, r), g) in pos.iter().zip(&info).zip(&pair) {
+            if r[3] & 1 == 0 || (r[3] >> 7) & 3 == 0 || p[3] < switch[0] + 64.0 {
+                continue;
+            }
+            let n = svet_render::test_support::octa16_normal(r[0], r[1]);
+            if p[2].abs() < 2.0 && n[2] > 0.8 {
+                if ((160.0..360.0).contains(&p[0]) && p[1].abs() < 28.0)
+                    || ((-360.0..-128.0).contains(&p[0]) && p[1].abs() < 100.0)
+                {
+                    floor.push(g[0]);
+                }
+            } else if (160.0..360.0).contains(&p[0])
+                && (12.0..140.0).contains(&p[2])
+                && n[1].abs() > 0.6
+            {
+                wall.push(g[0]);
+            }
+        }
+        (floor, wall)
+    };
+    let (canyon_floor, canyon_wall) = sample_sky(&mut frame, 0.0);
+    let (plateau_floor, _) = sample_sky(&mut frame, std::f32::consts::PI);
+    let mean = |v: &[f32]| v.iter().copied().sum::<f32>() / v.len().max(1) as f32;
+    let (cf, cw, pf) = (
+        mean(&canyon_floor),
+        mean(&canyon_wall),
+        mean(&plateau_floor),
+    );
+    println!(
+        "far sky visibility: canyon floor {cf:.3} ({} px), canyon wall {cw:.3} ({} px), open plateau {pf:.3} ({} px)",
+        canyon_floor.len(),
+        canyon_wall.len(),
+        plateau_floor.len()
+    );
+    assert!(canyon_floor.len() >= 15 && canyon_wall.len() >= 30 && plateau_floor.len() >= 30);
+    assert!(cf <= 0.70, "canyon floor sky {cf:.3} > 0.70");
+    assert!(cw <= 0.45, "canyon wall sky {cw:.3} > 0.45");
+    assert!(pf >= 0.95, "open plateau sky {pf:.3} < 0.95");
+    assert!(
+        cf < pf,
+        "canyon floor {cf:.3} not strictly below plateau {pf:.3}"
     );
 }

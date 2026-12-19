@@ -38,21 +38,21 @@ We keep all terrain rules strictly in `apps/terrain` and `apps/ruins` (preservin
 
 ### Phase 3: Post-0153 canyon sun-angle and `--aerial` haze rehearsal sheets
 - **Owner skill:** dev
-- **What:** After Plan 0153 merges, render settled headless contact sheets (`overlook`, `canyon`, `cliff`, `lake` at `08:00`, `10:00`, `16:30` and `17:15` low-sun alpenglow) comparing three `--aerial` haze peaks (`300`, `120`, `50`) over the new Grand Canyon strata against the owner's 4 reference photos in `~/Work/svet-live-archive/owner-stills/plan-0154/ref-grand-canyon-{1..4}*.jpg`, logging fill and frame timings in `docs/plans/logs/0154.md`.
+- **What:** After Plan 0153 merges, render settled headless contact sheets (`overlook`, `canyon`, `cliff`, `lake` at `08:00`, `10:00`, `16:30` and `17:15` low-sun alpenglow) comparing three `--aerial` haze peaks (`300`, `120`, `50`) over the new Grand Canyon strata against the owner's 4 reference photos in `~/Work/svet-live-archive/owner-stills/plan-0154/ref-grand-canyon-{1..4}*.jpg` and checking the 1 km far-field horizon fade, logging fill and frame timings in `docs/plans/logs/0154.md`.
 - **Files touched:** `docs/plans/logs/0154.md`
-- **Done when:** Contact sheets for all three `--aerial` arms (`300`, `120`, `50`) across the four shots and four sun hours (`08:00`, `10:00`, `16:30`, `17:15`) are rendered under `perf-lock.sh rtx`, inspected for blown/black/hole artifacts (plus compared against the archived Grand Canyon references), and logged with `Ruins` generation/frame timings in `docs/plans/logs/0154.md` (exploration phase: every arm goes to the Phase 4 window).
+- **Done when:** Contact sheets for all three `--aerial` arms (`300`, `120`, `50`) across the four shots and four sun hours (`08:00`, `10:00`, `16:30`, `17:15`) are rendered under `perf-lock.sh rtx`, inspected for blown/black/hole artifacts and 1 km far-limit hard-edge visibility at `overlook` (plus compared against the archived Grand Canyon references), and logged with `Ruins` generation/frame timings in `docs/plans/logs/0154.md` (exploration phase: every arm goes to the Phase 4 window).
 
 ### Phase 4: Owner look window on Grand Canyon strata and haze peak
 - **Owner skill:** human
-- **What:** Inspect the Phase 3 contact sheets and fly `--source ruins` (`overlook`, `canyon`, `cliff`, `lake`, cycling time of day and `--aerial 300|120|50`) in a live Linux window to pick the rock palette/strata tuning and default `HAZE_PEAK`.
+- **What:** Inspect the Phase 3 contact sheets and fly `--source ruins` (`overlook`, `canyon`, `cliff`, `lake`, cycling time of day and `--aerial 300|120|50`) in a live Linux window to pick the rock palette/strata tuning, default `HAZE_PEAK`, and whether the 1 km far limit needs an end-haze ramp.
 - **Files touched:** `docs/plans/logs/0154.md`
-- **Done when:** The owner picks the final strata/palette adjustments (if any) and the default `HAZE_PEAK` value in `docs/plans/logs/0154.md`.
+- **Done when:** The owner picks the final strata/palette adjustments (if any), the default `HAZE_PEAK` value, and any 1 km far-limit haze fade in `docs/plans/logs/0154.md`.
 
 ### Phase 5: Lock picked `HAZE_PEAK`, re-bless ruins goldens and refresh README stills
 - **Owner skill:** dev
-- **What:** Set `apps/flythrough/src/hud/media.rs::HAZE_PEAK` to the Phase 4 pick (updating CLI/HUD unit tests if it moved from `300.0`), re-bless affected `ruins` / outdoor lavapipe goldens, re-shoot `ruins-canyon.webp` and `ruins-lake.webp` (`scripts/shoot-images.mjs` + `--check`), and record NFR §5/§2 readings.
-- **Files touched:** `apps/flythrough/src/hud/media.rs`, `apps/flythrough/src/cli/tests/outdoor.rs`, `apps/flythrough/tests/goldens/`, `docs/images/ruins-canyon.webp`, `docs/images/ruins-lake.webp`, `docs/images/shots.json`, `docs/flythrough.md`, `docs/nfr.md`, `docs/plans/logs/0154.md`, `docs/backlog/world-and-streaming.md`, `docs/backlog/look-and-light.md`, `docs/backlog.md`
-- **Done when:** `node scripts/shoot-images.mjs --only ruins-canyon,ruins-lake` and `--check` pass (`11/11`); lavapipe workspace gate (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`) and `gpu_far_field` ruins tests pass; `Ruins` chunk generation throughput and RTX Floor ruins frame timings are recorded in `docs/plans/logs/0154.md` and `docs/nfr.md`; and `ci-cheap.mjs` (20/20) exits 0.
+- **What:** Set `apps/flythrough/src/hud/media.rs::HAZE_PEAK` (and any picked far-limit fade), guard `outdoor_styles` off `--source ruins` in `run/tables.rs`, re-bless affected `ruins` / outdoor lavapipe goldens, re-shoot `ruins-canyon.webp` and `ruins-lake.webp`, and record NFR §5/§2 readings.
+- **Files touched:** `apps/flythrough/src/hud/media.rs`, `apps/flythrough/src/run/tables.rs`, `apps/flythrough/src/cli/tests/outdoor.rs`, `apps/flythrough/tests/goldens/`, `docs/images/ruins-canyon.webp`, `docs/images/ruins-lake.webp`, `docs/images/shots.json`, `docs/flythrough.md`, `docs/nfr.md`, `docs/plans/logs/0154.md`, `docs/backlog/world-and-streaming.md`, `docs/backlog/look-and-light.md`, `docs/backlog.md`
+- **Done when:** `run/tables.rs` applies `outdoor_styles` only to outdoor hills scenes (not `--source ruins`); `node scripts/shoot-images.mjs --only ruins-canyon,ruins-lake` and `--check` pass (`11/11`); lavapipe workspace gate (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`) and `gpu_far_field` ruins tests pass; `Ruins` chunk generation throughput and RTX Floor ruins frame timings are recorded in `docs/plans/logs/0154.md` and `docs/nfr.md`; and `ci-cheap.mjs` (20/20) exits 0.
 
 ## Data shapes
 
@@ -90,6 +90,7 @@ let bed = self.basin().beds().at(dip_z);
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-19 | architect | 3–5 | Fold 1 km far-field horizon haze-fade check at `overlook` and guard `outdoor_styles` off `--source ruins` (`run/tables.rs`, owner backlog sweep). |
 | 2026-12-19 | orchestrator (owner) | 3 | Added `17:15` low-sun alpenglow hour to Phase 3 contact sheets and linked the owner's 4 Grand Canyon reference photos (`~/Work/svet-live-archive/owner-stills/plan-0154/ref-grand-canyon-{1..4}*.jpg`). |
 
 ## Implementation log

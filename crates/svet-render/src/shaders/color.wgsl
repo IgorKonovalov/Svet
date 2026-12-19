@@ -318,10 +318,28 @@ fn color_on(m: u32) -> bool {
         || (color_flag(FLAG_COLOR_GRAIN) && row_grains(m));
 }
 
-// Material `m`'s albedo `base` at a hit at `p` on the face of voxel `v` with normal `nf`, the
-// voxel spanning `px` output pixels, under the layers `color_on` finds: the ramp's colour in
-// place of `base` where it is on, times the speckle's factor (faded by `px`) and the grain's,
-// then the drift.
+// Distance handoff weight for `ao_ramp` across `[s - band, s)` (Plan 0153 Phase 3): 1 before
+// the dissolve band, smoothly fading to 0 at `s` so `Rich`'s near-only `ao_ramp` blends
+// cleanly to the base albedo (neutral factor 1.0) across `switch_t[0]`.
+fn ao_ramp_handoff(t: f32, s: f32, band: f32) -> f32 {
+    if (band <= 0.0 || s <= 0.0) {
+        return 1.0;
+    }
+    return 1.0 - smoothstep(s - band, s, t);
+}
+
+// Frame-level `ao_ramp` handoff weight at ray distance `t`: 1 when no far field is drawn.
+fn ao_ramp_fade(t: f32) -> f32 {
+    if (far.levels == 0u) {
+        return 1.0;
+    }
+    return ao_ramp_handoff(t, params.far_seam.x, params.far_seam.y);
+}
+
+// Material `m`'s albedo `base` at a hit at `p` (distance `t` along its ray) on the face of
+// voxel `v` with normal `nf`, the voxel spanning `px` output pixels, under the layers
+// `color_on` finds: the ramp's colour blended toward `base` across `params.far_seam`
+// (`ao_ramp_fade`), times the speckle's factor (faded by `px`) and the grain's, then the drift.
 // A caller tests `color_on` first; with it false the albedo is `base`.
 fn colored_albedo(
     base: vec3<f32>,
@@ -330,10 +348,14 @@ fn colored_albedo(
     p: vec3<f32>,
     nf: vec3<f32>,
     px: f32,
+    t: f32,
 ) -> vec3<f32> {
     var c = base;
     if (color_flag(FLAG_COLOR_RAMP) && row_ramps(m)) {
-        c = ao_ramp_at(m, v, p, nf);
+        let rw = ao_ramp_fade(t);
+        if (rw > 0.0) {
+            c = mix(base, ao_ramp_at(m, v, p, nf), rw);
+        }
     }
     if (color_flag(FLAG_COLOR_SPECKLE)) {
         let a = color_word(m, 1u) * footprint_fade(px, SPECKLE_FADE_LO, SPECKLE_FADE_HI);

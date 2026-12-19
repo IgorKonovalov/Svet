@@ -63,7 +63,7 @@ plan that implements them (see [`adrs/README.md`](adrs/README.md)).
 | Harness | Ritmolux-style: ADRs, phased plans, architect/dev skills, deny hooks, CI gates | CLAUDE.md + ADRs only |
 | Surface look (added 2026-10-16; decided 2026-11-01) | honest cubes (`face`) are the default and meet M2's goal, and the field surface, an opt-in look until 2026-12-13, left the tree with Plan 0133 (ADR-0109; the tag `archive/field-look` keeps it; ADR-0041, Plan 0054's close). The requirement as first set, kept as history: smooth and natural rock, not visible cubes, with the Sibenik cathedral figure of Laine & Karras 2010 (ESVO, Figure 1) as the quality reference: not photorealism, but that level of believable surface and soft light; the mechanism (per-voxel normal smoothing, per-voxel contour planes in the GPU mirror, procedural per-material surface detail, or another) is chosen by measurement after M1, balancing image, frame cost and simplicity | photorealism; the smooth surface as the default, on frame cost (owner, Plan 0054 answers 13 and 14). As first set: a blocky aesthetic; committing to ESVO-style contours before anything is on screen |
 | VR readiness (added 2026-10-16) | PC VR is a possible later target, so the renderer keeps three doors open from M2 on: a view is an asymmetric frustum (origin, basis, four tangent half-angles) and the frame renders N views, not one camera with a symmetric field of view; lighting is view-independent or shareable across views where the cost is equal; presentation is decoupled from the window surface. Actual VR support (OpenXR, 90 Hz, two eyes) is an unscheduled milestone with its own hardware floor, never a promise on the baseline GPU. See "Unscheduled: PC VR" below | building OpenXR support now; standalone headsets (mobile GPU, Android); treating VR as a mode of the baseline budget |
-| Physics (added 2026-10-16) | **voxel dynamics, not a rigid-body engine.** Collapse is emergent and authoritative: `svet-world` answers which region lost its connection to the anchor after an edit, and deterministic ops decide what the world looks like afterwards. Fall damage is a controller event. Debris and falling pieces may be animated client-side by a rigid-body library as a cosmetic layer that never writes to the world. Revises M8 and the consumer's "scripted collapse only" wording | a general physics engine (`rapier`) in the authoritative world; scripted-only collapse; no collapse at all |
+| Physics (added 2026-10-16; revised 2026-12-19, [ADR-0127](adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)) | **full-stack three-tier engine physics.** Tier 1 (`svet-world`): active-brick cellular dynamics ([ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)) plus structural load/shear overhang failure and voxel-fine `Detach`. Tier 2 (`svet-physics`, deterministic `i64`/`i128` fixed point): compound brick-box rigid bodies, persistent 4-point SAT contact manifolds, warm-started Sequential Impulses, joints/ragdolls, two-way `svet-sim` character pushing and platform riding, swept CCD projectiles and Archimedes fluid buoyancy, with two body lifecycles (`Prop` sleeps off-grid permanently and stays carvable; `Debris` bakes back into world bricks via a 128-body sleeping LRU ring) and a widened `512`-body / `2048`-part sparse `4^3`-block `EntityMirror` (`32 MiB`). Tier 3 (`svet-render`): client-only `f32` WGSL compute micro-rubble and effects collided against `mirror.wgsl`. Supersedes the 2026-10-16 connectivity-only vertical drop ([ADR-0008](adrs/0008-collapse-as-capped-support-flood-and-rigid-vertical-drop.md)) and draft [ADR-0098](adrs/0098-collapse-is-rigid-bodies-in-fixed-point-detached-by-the-flood-fractured-by-seed-and-settled-back-into-voxels.md) ([Plan 0172](plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) starts the track) | leaving physics to the game layer or an external float engine (`rapier`, `avian`); collapse-only shell raycasts with mandatory grid settling; scripted-only collapse |
 | Floor, profiles and scene scale (added 2026-10-17) | the GTX 1660-class floor of `nfr.md` §1 stays the 60 fps gate at 1080p with an upscaler; a named **portable profile** (Switch-2-class: about 1.7 to 3 TFLOPS, 68 to 102 GB/s, 9 GB shared) is a target of the quality settings (internal resolution, full-detail radius, translucent layers, lighting tier), at 720p and 30 to 60 fps; 120 fps is welcome where a fast machine reaches it through a performance profile, not a gate. Lighting has two tiers: direct light by one shadow ray per light at half resolution with blur and temporal reprojection on the floor, ReSTIR direct lighting where the budget allows, and, under ADR-0046 (accepted 2026-11-09, Plan 0059), emissive direct light from a per-chunk brick-level store baked at load and at edit, with no screen history; under ADR-0043, emissive indirect off and the probes a lamp-bounce channel (amended at Plans 0057's and 0059's closes; the rest of this row is the floor's plan). Glass, water and lava are translucent voxels in the brick map; mist, smoke and fire are a separate coarse volume. Open-sky and kilometre-scale scenes are in scope, so the far-field clipmap is a scheduled plan, not a maybe. The brick representation that serves all of this is ADR-0012 | Switch 1 (about 0.4 TFLOPS, 25.6 GB/s shared, no public graphics API for `wgpu`); raising the floor to the dev laptop; 120 fps as a budget; media as voxels in the brick map |
 | Baseline card (added 2026-10-21) | the GTX 1660-class card is **not acquired**. The floor stays the gate on paper, read as a projection from two readings taken on the dev box: the NVIDIA card (the dev reference) and the AMD Cezanne iGPU on RADV, named in `nfr.md` §1 as the **slow adapter** (about the portable profile's class, below the floor's). From Plan 0028 on, every render plan's close takes its GPU readings on both adapters and labels each by its adapter | buying or borrowing a GTX 1660 before M2 closes; projections from the NVIDIA card alone |
 | Outdoors (added 2026-10-22) | outdoors is a general engine capability (M10): a Hillaire atmosphere with a time of day the game sets, the sun's shadow as one per-pixel ray, a far-field clipmap to about 1 km, liquid surfaces on translucent voxels with flow later, volumetric clouds, and weather as cosmetic client state; terrain stays the game's source | a testbed-only showcase; near radius plus fog as the horizon; precomputed or analytic skies; shadow maps or heightmaps for the sun; a 2.5D cloud layer; weather written as voxels |
@@ -786,7 +786,7 @@ a cheap query.
   owner's window 0118a) and cuts Plan 0073 to its settings file. The bare fly-through keeps
   its `Tab` menu and `F2` pages for testers and runs without the editor.
 
-### M8: Volumetrics, debris and collapse (collapse shipped; volumetrics and debris open)
+### M8: Volumetrics, full-stack physics and debris (initial collapse shipped; full-stack physics in progress, volumetrics open)
 
 - Dust, fog, mist and smoke as a separate coarse volume (a froxel grid or a per-brick density
   grid, marched at half resolution with a fixed step count and composited over the opaque
@@ -813,22 +813,15 @@ a cheap query.
   it passes through and crushes the non-indestructible voxels of cells under the query's
   `solid_min`, so a region the query detaches falls instead of wedging on a sliver, and
   `World::pile_rubble` (op kind 6) puts the crushed volume back as rubble on the landed piece.
-- **Stress (open; owner's call, 2026-10-17):** overhangs fail by span and weight, not only
-  when the support query finds them disconnected. The owner's windowed test of v0.12.0
-  found collapse rarely triggers in the cave, because a cell one eighth solid still bears
-  load and a thin bridge holds an overhang up. Needs an ADR revising ADR-0008's
-  connectivity-only rule (the alternatives include tuning the load-bearing threshold, which
-  the owner did not choose) and its own plan; not drafted.
-- **Cosmetic rigid bodies**: a client-side layer, in its own optional crate, that animates the
-  pieces of a collapsed region with a rigid-body library (`rapier` or similar) between the
-  server's "region R fell at tick T" and the landed result, then fades the pieces into the
-  authoritative world. It never writes to `svet-world` and nothing deterministic reads it.
+- **Full-stack engine physics (revised 2026-12-19, [ADR-0127](adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), superseding draft [ADR-0098](adrs/0098-collapse-is-rigid-bodies-in-fixed-point-detached-by-the-flood-fractured-by-seed-and-settled-back-into-voxels.md)):** staged across six slices starting with [Plan 0172](plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) (`svet-physics` fixed-point compound brick-box solver, persistent 4-point SAT manifolds, warm-started Sequential Impulses, island sleeping, `Prop` off-grid sleeping vs `Debris` 128-body LRU grid settle, and `512`-body / `2048`-part sparse `EntityMirror`), followed by slices 2–6 in [`backlog/world-and-streaming.md`](backlog/world-and-streaming.md) (local-space `Prop` carving, seeded impact fracture and WGSL compute micro-rubble; material tensile/shear structural overhang stress and voxel-fine `Detach`; two-way `svet-sim` character pushing/riding/carrying and swept CCD projectiles; hinges, sliders, ropes and `svet-entity` ragdolls; and [ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) cellular powders/liquids/reactions coupled with rigid-body buoyancy). Replaces the old client-side `rapier` cosmetic-body sketch and connectivity-only collapse as the engine's physics model while keeping `Op::Drop` on the wire for existing saves.
 - **Headless proof:** carving the single pillar under a 3 × 3 cell slab returns that slab as
   one unsupported region with its exact material counts; the drop op lands it on the floor
-  with every voxel in place and the same hash on both CI arms.
-- **ADRs expected:** voxel dynamics versus a physics engine (the rejected alternatives are a
-  general rigid-body engine in the authoritative world, scripted-only collapse, and rotating
-  pieces): ADR-0008, accepted at Plan 0009's close.
+  with every voxel in place and the same hash on both CI arms (Plan 0009), and under Plan 0172
+  compound rigid bodies tumble down voxel slopes, stack without toppling, sleep at `0` active
+  islands and replay bit-identically across `svet_net::mem_pair()` and `LogFile`.
+- **ADRs expected:** ADR-0008 (accepted at Plan 0009's close); ADR-0094 (proposed, cellular
+  voxel dynamics); ADR-0127 (proposed with Plan 0172, full-stack three-tier engine physics,
+  superseding draft ADR-0098).
 
 ### M9: Networking
 
@@ -1230,6 +1223,18 @@ against the baked store: no probe or store term takes sun or sky light.
   `fsr2`, `far_raster`, `far_sun`, `sky` and `exposure`, and split `gpu_world/far/`, `frame/` and
   `apps/flythrough/src/run/` so every file sits below `1,050` lines (`+0` knobs, zero golden
   diffs).
+- **Canyon shadows, far-cliff sky and profile parity**
+  ([Plan 0153](plans/done/0153-canyon-shadows-far-sky-and-profile-parity.md), **closed
+  2026-12-19**; no ADR): skips `sun_term.wgsl::store_frac`'s lower wall clamp on saturated
+  (`STORE_AREA_MAX`) tall walls so 10-bit shadow lines reach deep canyon bases, replaces far
+  out-of-window `column_map` clamping with deterministic `level_columns` horizon and concavity sky
+  occlusion (`far_sky_horizon`, folded into `accum` with geometric-normal vertical-cliff guard),
+  fades `Rich`'s `color.ao_ramp` smoothly to base albedo across `switch_t[0]`, stabilizes still-camera
+  temporal and FSR 2 Halton-jitter accumulation across all five `F4` profiles while preserving
+  native 1:1 edge sharpness (`ES 1.309 <= 1.328`), pins live `clip.levels` during `F4` cycling
+  (ADR-0055 `Rebuild`), and resets `SunTerms` layers `1..=3` inside `GpuWorld::set_far` (`+0`
+  knobs; RTX 3080 Floor `light+temp` `-0.028` to `+0.090 ms <= +0.15 ms`, Denoise `1.032–1.397 ms <= 2.0 ms`;
+  8-cell RADV RENOIR night batch queued; near-field overhanging-crown trunk shadow moves to Plan 0156).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two

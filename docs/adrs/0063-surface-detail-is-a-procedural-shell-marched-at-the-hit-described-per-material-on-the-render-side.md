@@ -1,6 +1,6 @@
 # ADR-0063: Surface detail is a procedural shell marched at the hit, described per material on the render side, cosmetic and client-only
 
-> **Status:** proposed
+> **Status:** superseded by [ADR-0129](0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md) (never accepted; Plan 0081 dropped 2026-12-03)
 > **Re-read 2026-11-17 (architect, Plan 0081's re-read):** the style's index does not ride the
 > material row's spare lane (the rows are the mirror's, not the frame's); it lives in the
 > `Frame`-owned per-material style word Plan 0086 Phase 2 introduces with `SHADOW_AS_BRICK`,

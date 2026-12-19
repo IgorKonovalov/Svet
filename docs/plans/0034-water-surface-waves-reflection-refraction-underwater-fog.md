@@ -712,7 +712,10 @@ _(Facts for the architect. No recommendations, and no suggested version bump.)_
 - Flowing liquids: a deterministic spread-and-level simulation in `svet-world` with a passable collision class (the
   owner's "flow later").
 - A flow field on liquid surfaces: flow-aligned waves, a river's slope, risers shaded as surface, the vector read by
-  floating bodies; a plan after Phase 9's window (the backlog's "Flowing water on screen").
+  floating bodies; Water 2 plan after Water 1's ruins-lake window (folded from backlog 2026-12-19).
+- Four-corner bilinear chunk water and climate tints (28 B per chunk: 12 B RGB climate + 16 B premultiplied RGBA water
+  tint at the 4 XZ corners, owned by generation and untouched by edits, interpolated in the shader so one `u16` water or
+  foliage row grades clear-to-muddy or across regions; folded into Water 1 / biome pass 2026-12-19).
 - The followups Risks and Decision 3 name: the liquid's depth in the bake's shadow test, `liquid_mul` folded into
   `transmit`, a distance roughness for faded waves, shadow rays for list lights at a reflected hit, liquid interfaces on
   secondary rays. Caustics on underwater floors, from the same wave sum.

@@ -339,3 +339,7 @@ alias hf = f16;
 ### Close triggers
 
 ## Followups
+
+- Folded for the pre-lane amendment (2026-12-19): judge per-change wins by RTX ABBA scope ratios with RENOIR as one
+  Portable night batch at close (owner answer 8a), and specialize or hoist the landing-fade tap code (`+0.15 ms`
+  `gpu:temporal` at rest from Plan 0131) via WGSL `override` when no table word is fading.

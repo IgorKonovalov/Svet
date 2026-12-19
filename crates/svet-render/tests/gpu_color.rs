@@ -490,3 +490,55 @@ fn the_grain_fades_to_nothing_below_the_band() {
         "the grain spans {least} to {most}, not the amplitude's range"
     );
 }
+
+/// Probes `ao_ramp_handoff(t, s, band)` in `color.wgsl`: each input is `(t, s, band, 0)`.
+const RAMP_HANDOFF_PROBE: &str = "
+@group(1) @binding(0) var<storage, read> probe_in: array<vec4<f32>>;
+@group(1) @binding(1) var<storage, read_write> probe_out: array<f32>;
+
+@compute @workgroup_size(64, 1, 1)
+fn probe(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i >= arrayLength(&probe_out)) {
+        return;
+    }
+    let a = probe_in[i];
+    probe_out[i] = ao_ramp_handoff(a.x, a.y, a.z);
+}
+";
+
+/// Plan 0153 Phase 3: `Rich`'s `color.ao_ramp` handoff weight fades smoothly from `1.0` at
+/// `s - band` to `0.0` at `s` (`switch_t[0]`), blending `ao_ramp` smoothly to neutral `1.0`
+/// (base albedo) across the dissolve band and holding `1.0` when `band == 0`.
+#[test]
+fn ao_ramp_fades_smoothly_to_base_across_switch_t0() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (s, band) = (864.0f32, 128.0f32);
+    let input: &[[f32; 4]] = &[
+        [s - band - 64.0, s, band, 0.0],
+        [s - band, s, band, 0.0],
+        [s - 0.75 * band, s, band, 0.0],
+        [s - 0.50 * band, s, band, 0.0],
+        [s - 0.25 * band, s, band, 0.0],
+        [s, s, band, 0.0],
+        [s + 200.0, s, band, 0.0],
+        // No dissolve band: stays 1.0 everywhere.
+        [s + 200.0, s, 0.0, 0.0],
+    ];
+    let got = probe(&device, &queue, RAMP_HANDOFF_PROBE, input, input.len());
+    println!("ao_ramp_handoff across [{}, {}]: {got:?}", s - band, s);
+    assert!((got[0] - 1.0).abs() < 1e-6, "before band: {}", got[0]);
+    assert!((got[1] - 1.0).abs() < 1e-6, "at band start: {}", got[1]);
+    assert!((got[3] - 0.5).abs() < 1e-5, "at band midpoint: {}", got[3]);
+    assert!(got[5].abs() < 1e-6, "at switch_t[0]: {}", got[5]);
+    assert!(got[6].abs() < 1e-6, "past switch_t[0]: {}", got[6]);
+    assert!((got[7] - 1.0).abs() < 1e-6, "with band=0: {}", got[7]);
+    for w in got[1..=5].windows(2) {
+        assert!(
+            w[0] > w[1],
+            "ao_ramp_handoff not strictly decreasing across dissolve band: {got:?}"
+        );
+    }
+}

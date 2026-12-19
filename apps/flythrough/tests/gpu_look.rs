@@ -236,6 +236,124 @@ fn the_far_normal_is_face_up_close_and_gradient27_far() {
     assert!(from_gradient > hits(&blend) / 4, "{from_gradient}");
 }
 
+/// Plan 0153 Phase 3: cycling all five `Profile::ALL` variants (`Floor`, `Portable`,
+/// `Performance`, `High`, `Rich`) at one canyon pose produces finite, non-black, non-flickering
+/// frames on lavapipe (< 8 s).
+#[test]
+fn cycling_all_five_profiles_at_canyon_pose_is_finite_and_stable() {
+    use svet_render::settings::{MaterialColor, RenderScale};
+    use svet_render::sky::Sky;
+    use svet_render::{Camera, Frame, GpuWorld, Profile, RenderSettings};
+    use svet_world::{AIR, ChunkExtent, FnSource, World};
+
+    let rock = flythrough::cave::ROCK;
+    let world = World::generate(
+        ChunkExtent::new([-1, -1, -1], [2, 1, 1]),
+        &FnSource(move |v: [i32; 3]| {
+            if v[2] < 0 || (v[0] >= 16 && (v[1] <= -18 || v[1] >= 18) && v[2] < 48) {
+                rock
+            } else {
+                AIR
+            }
+        }),
+        &cave_table(),
+    );
+    let Some((device, queue)) = software_device(64 << 20) else {
+        return;
+    };
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
+    svet_render::test_support::sync_now(&mut gpu, &world).expect("sync");
+    let out = [128u32, 72];
+    let mut frame = Frame::with_sizes(&device, &queue, [64, 36], out);
+    frame.set_sky(Some(Sky::uniform(1.0)));
+    frame.set_material_colors(&[(
+        rock,
+        MaterialColor {
+            seed: 7,
+            speckle: 0.08,
+            ramp: [[0.18, 0.17, 0.16], [0.36, 0.34, 0.32], [0.50, 0.48, 0.46]],
+            ramp_t: [0.4, 0.85],
+            ..MaterialColor::default()
+        },
+    )]);
+    let cam = Camera {
+        position: [4.5, 0.5, 16.5].into(),
+        yaw: 0.0,
+        pitch: -0.25,
+        vfov: 70f32.to_radians(),
+    };
+    support::bake_around(&mut gpu, &mut frame, &world, [16, 0, 16], 2, 16);
+    let mut means = Vec::new();
+    for profile in Profile::ALL {
+        let mut s = RenderSettings::profile(profile);
+        s.lighting.lamp = false;
+        s.lighting.exposure = svet_render::exposure::Exposure::Manual(0.4);
+        s.aerial = false;
+        let internal = match s.scale {
+            RenderScale::One => out,
+            RenderScale::OneHalf => [out[0] * 2 / 3, out[1] * 2 / 3],
+            RenderScale::Two => [out[0] / 2, out[1] / 2],
+        };
+        frame.set_sizes(internal, out);
+        frame.apply_settings(&s);
+        let mut prev = Vec::new();
+        let mut last_chg = 0.0f64;
+        for f in 0..10 {
+            frame.render_once(&gpu, &cam, &LightSettings::default());
+            let img = frame.read_rgba8();
+            if f >= 8 {
+                let n = (out[0] * out[1]) as usize;
+                let chg = (0..n)
+                    .filter(|&i| {
+                        (0..3)
+                            .map(|c| img[4 * i + c].abs_diff(prev[4 * i + c]))
+                            .max()
+                            .unwrap_or(0)
+                            > 4
+                    })
+                    .count();
+                last_chg = 100.0 * chg as f64 / n as f64;
+            }
+            prev = img;
+        }
+        let non_black = prev
+            .chunks_exact(4)
+            .filter(|p| p[0] > 0 || p[1] > 0 || p[2] > 0)
+            .count();
+        let mean = prev
+            .chunks_exact(4)
+            .map(|p| (f64::from(p[0]) + f64::from(p[1]) + f64::from(p[2])) / (3.0 * 255.0))
+            .sum::<f64>()
+            / (out[0] * out[1]) as f64;
+        println!(
+            "profile {}: mean {mean:.4}, non_black {non_black}, rest_chg {last_chg:.2}%",
+            profile.name()
+        );
+        assert!(
+            mean.is_finite() && mean > 0.05 && mean < 0.98,
+            "{}: {mean}",
+            profile.name()
+        );
+        assert!(
+            non_black > (out[0] * out[1]) as usize / 2,
+            "{}",
+            profile.name()
+        );
+        assert!(
+            last_chg <= 5.0,
+            "{}: rest frame change {last_chg:.2}% > 5%",
+            profile.name()
+        );
+        means.push(mean);
+    }
+    let lo = means.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = means.iter().copied().fold(0.0f64, f64::max);
+    assert!(
+        hi - lo <= 0.15,
+        "profile mean luminance spread too wide: {means:?}"
+    );
+}
+
 /// The comparison table's image metrics, one line per mode, in one run:
 /// `cargo nextest run -p flythrough --test gpu_look --run-ignored only --no-capture -E
 /// 'test(=every_mode)'`.

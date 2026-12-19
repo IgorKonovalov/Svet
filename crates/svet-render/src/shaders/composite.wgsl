@@ -155,6 +155,10 @@ fn composite(
     @builtin(workgroup_id) wid: vec3<u32>,
     @builtin(num_workgroups) groups: vec3<u32>,
 ) {
+    // Uniform-control-flow read of `far` so llvmpipe shares its descriptor across lanes.
+    if (far.levels > 3u) {
+        return;
+    }
     if (sky_on() && (sky.flags & SKY_AERIAL) != 0u) {
         let vi = lane >> 4u;
         let ti = lane & 15u;
@@ -271,6 +275,7 @@ fn hit_albedo(rec: HitRecord, px: vec2<i32>) -> vec3<f32> {
         rec.p,
         nf,
         voxel_output_px(vec2<u32>(px), rec.t),
+        rec.t,
     );
 }
 

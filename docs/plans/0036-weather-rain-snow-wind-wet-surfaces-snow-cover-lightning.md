@@ -661,6 +661,8 @@ _(Facts for the architect. No recommendations, and no suggested version bump.)_
 
 ## Followups
 
+- Relative humidity as the haze's driver (time-of-day humidity curve, aerosol growth, boundary-layer top and dawn
+  valley pooling driving `WeatherState.haze`; folded from backlog into the weather/clouds redraft 2026-12-19).
 - Rain audio in `svet-audio`: a hiss bed whose level follows the rain rate and the listener's shelter, read on the CPU
   as an upward ray fan through the material table (ADR-0015's way).
 - Rain rings on Plan 0034's liquid surfaces, splashes on open ground, drips at drip lines.

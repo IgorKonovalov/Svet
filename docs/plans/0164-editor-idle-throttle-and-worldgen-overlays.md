@@ -1,0 +1,94 @@
+# 0164: Editor idle throttle and worldgen overlays
+
+> **Status:** approved, 2026-12-19
+> **Created:** 2026-12-19
+> **Milestone:** M7 in `docs/roadmap.md`
+> **Related ADRs:** ADR-0077, ADR-0107, ADR-0115
+> **Runs:** Tools lane, after or beside Plan 0158 and Plan 0073
+
+## TL;DR
+
+Make `svet-editor` and window rehearsals fast and laptop-friendly: throttle `svet-editor` redraws to input/dirty-only (`1 Hz` glance heartbeat) once camera, simulation tick, streaming and bake queue settle so an open editor idles silently without contending for the GPU, time `egui`'s GPU pass for `docs/nfr.md` §2, add warm `--pre-roll near` pipeline priming to `scripts/rehearse-window.mjs`, and add top-down contour and A/B split worldgen inspection overlays in `svet-editor`.
+
+## Context & decision
+
+Following Plan 0138 (`svet-editor`) and Plan 0152 (`InspectApp` decoupling), three high-leverage workflow improvements stand out: (1) an open `svet-editor` currently redraws at `60 Hz` continuously even when nothing in the scene or UI moves, heating the laptop and colliding with background lanes; (2) `scripts/rehearse-window.mjs` cold-starts headless runs under `--pre-roll full`, masking real `--pre-roll near` window load behaviour and rebuilding pipelines per shot; and (3) tuning terrain/biomes lacks top-down elevation-contour and A/B split-screen comparison views inside the editor, while `egui`'s own GPU pass lacks a `PassTimer` reading in `docs/nfr.md` §2.
+
+- **Rejected:** throttling `svet-editor` while the bake thread, streamer or simulation tick still has pending work (redraw throttling engages strictly when `settled && !input_dirty`).
+- **Rejected:** changing `--headless`'s default `--pre-roll full` (would disturb every existing golden test; `rehearse-window.mjs` warms pipelines once and explicitly passes `--pre-roll near`).
+
+## Implementation phases
+
+### Phase 1: `svet-editor` settled idle-draw throttle and `egui` GPU pass timer
+- **Owner skill:** dev
+- **What:** Throttle `svet-editor` frame rendering to `ControlFlow::WaitUntil` (`1 Hz` heartbeat, waking immediately on `winit` input or `InspectApp` dirty state) whenever camera, tick, streamer and bake queue are settled, and record `egui-wgpu` GPU pass ms alongside bare `flythrough` in `docs/nfr.md` §2.
+- **Files touched:** `crates/svet-app/src/shell.rs`, `apps/editor/src/app.rs`, `apps/editor/tests/cpu.rs`, `apps/editor/tests/gpu_editor.rs`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/plans/logs/0164.md`
+- **Done when:** In `apps/editor/tests/cpu.rs` (`< 2 s`), a settled `InspectApp` with no input schedules `<= 2` redraws over `1.5 s` of simulated idle time and wakes on the exact frame an input or inspect command arrives; `gpu_editor` (`< 25 s` on lavapipe, doc comment updated) verifies non-zero `egui` GPU timer readout; and quiet uncapped RTX 3080 ABBA pairs record `svet-editor` vs bare `flythrough` CPU and GPU p50 in `docs/nfr.md` §2.
+
+### Phase 2: Warm `--pre-roll near` mode and multi-shot batching in `rehearse-window.mjs`
+- **Owner skill:** dev
+- **What:** Update `scripts/rehearse-window.mjs` to prime driver pipeline caches once before multi-shot batches, default window rehearsals and load strips to `--pre-roll near` on warm runs, and support A/B split-sheet comparison generation without cold-booting per cell.
+- **Files touched:** `scripts/rehearse-window.mjs`, `scripts/rehearse-window.test.mjs`, `docs/development.md`, `docs/plans/logs/0164.md`
+- **Done when:** `node --test scripts/rehearse-window.test.mjs` (`< 2 s`, replacing stale `--key-far ray` fixture strings) asserts warm primer execution, `--pre-roll near` forwarding on rehearsal runs, and A/B split composition; `docs/development.md` documents the warm rehearsal flow.
+
+### Phase 3: Top-down elevation/contour and A/B split worldgen inspection overlays in `svet-editor`
+- **Owner skill:** dev
+- **What:** Add an editor viewport overlay bar in `apps/editor` (backed by `svet-inspect` commands) offering a top-down elevation/contour map view and a draggable A/B vertical split slider comparing a pinned reference capture against the live viewport.
+- **Files touched:** `crates/svet-runtime/src/inspect/`, `apps/flythrough/src/inspect/`, `apps/editor/src/ui/`, `apps/editor/src/app.rs`, `apps/editor/tests/cpu.rs`, `apps/editor/tests/gpu_editor.rs`
+- **Done when:** `apps/editor/tests/cpu.rs` (`< 2 s`) and `gpu_editor` (`< 25 s` on lavapipe) verify pinning reference frame A, dragging the A/B split divider to `0.5` (left half matching A, right half live B), and toggling the top-down contour inspection view, while `cargo test -p svet-editor --no-default-features` stays `flythrough`-free.
+
+### Phase 4: Owner window on `svet-editor` idle throttle and worldgen overlays
+- **Owner skill:** human
+- **What:** Launch `svet-editor` on Linux over `--source ruins` and `--source outdoor`, verify GPU idle drop when hands-off after settle, and test the A/B split slider and top-down worldgen contour view.
+- **Files touched:** `docs/plans/logs/0164.md`
+- **Done when:** The owner confirms `svet-editor` idles quietly at rest and approves the worldgen inspection controls.
+
+## Data shapes
+
+```rust
+// illustrative: settled idle predicate on InspectApp in apps/editor/src/app.rs
+fn is_settled(&self) -> bool // true when camera still, tick held/idle, streamer & bake drained
+```
+
+## Budgets
+
+- **`docs/nfr.md` §2 `svet-editor` overhead (`+0.3..1.0 ms` CPU, `< +0.3 ms` GPU active; `< 2 %` GPU idle when settled):** Active overhead measured by 2-pair uncapped interleaved ABBA on RTX 3080 (`ruins` path, Floor `1920x1080`, `egui` GPU timer enabled); settled idle redraw rate (`1 Hz`) verified in Phase 1 and Phase 4.
+
+## Risks & open questions
+
+- **Wayland frame callbacks when throttled:** Ensure `winit` `Window::request_redraw()` is driven by `ControlFlow::WaitUntil(Instant + 1s)` when settled and switches cleanly back to continuous redraw on any pointer motion, key press or `InspectApp` state mutation.
+
+## What this plan does NOT do
+
+- Does not add voxel sculpting brushes, material belts or undo gizmos (`docs/backlog/later-apps.md`, separate editor-tools plan).
+
+## What this removes
+
+- Removes continuous `60 Hz` idle GPU redraws in settled `svet-editor` windows, cold single-run `--pre-roll full` defaults in `rehearse-window.mjs`, and stale `--key-far ray` strings in `rehearse-window.test.mjs`.
+
+**Knob growth:** `+0` flags, `+0` render settings rows, `+0` `Lighting` fields, `+0` `AutoExposure` fields.
+
+## Amendments
+
+| date | who | phase | what changed |
+|---|---|---|---|
+
+## Implementation log
+
+| phase | owner | state |
+|---|---|---|
+| 1: `svet-editor` settled idle-draw throttle and `egui` GPU pass timer | dev | not started |
+| 2: Warm `--pre-roll near` mode and multi-shot batching in `rehearse-window.mjs` | dev | not started |
+| 3: Top-down elevation/contour and A/B split worldgen inspection overlays in `svet-editor` | dev | not started |
+| 4: Owner window on `svet-editor` idle throttle and worldgen overlays | human | not started |
+
+### Notes
+
+### Close triggers
+
+- **Public API changed:** `svet_editor::app::InspectApp::is_settled` (default `false`)
+- **Budget readings:** `docs/nfr.md` §2 quiet uncapped `svet-editor` CPU and GPU timer ABBA pair on RTX 3080
+- **Tip check:** pending
+- **Outstanding `human` phases:** Phase 4
+
+## Followups

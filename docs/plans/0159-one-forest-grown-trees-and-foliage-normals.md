@@ -1,0 +1,101 @@
+# 0159: One forest: pines, tree species, foliage normals
+
+> **Status:** approved, 2026-12-19
+> **Created:** 2026-12-19
+> **Milestone:** M10 in `docs/roadmap.md`
+> **Related ADRs:** ADR-0042, ADR-0090, ADR-0091, ADR-0101, ADR-0114
+> **Runs:** World lane #1 (Phase 1 is CPU-only; Phase 3 window runs after Plan 0156 merges 3D crown sun shadows)
+
+## TL;DR
+
+Expand the grown forest beyond generic cones and lobes with distinct **pine variants** (high-crowned umbrella/Scots pine with bare red-bark trunks and flat needle pads, open-whorl lodgepole pine, twisted scrub pine) and **recognizable broadleaf species** (white-bark silver birch, negative-tropism weeping willow, wide buttressed ancient oak), trial per-crown shade variation and rounded `gradient27` foliage normals, pick `--woods sizes` vs `biomes` in one live window, and remove `TreeForm::Classic`.
+
+## Context & decision
+
+Today `apps/flythrough/src/trees/species.rs` defines only five rows (`tall/giant broadleaf`, upright spruce-like `tall/giant conifer`, `columnar`) and `biomes.rs` fills `ConiferStand` with a single uniform spruce cone (`tall: [0, 1, 0]`). Because `svet_world::grow` already supports `Lobed`, `Tiered` and `Columnar` `Revolved`/`Shell` envelopes, signed Z `tropism`, lean, root drapes and custom tip-blob aspect ratios in deterministic integer math, we can author true pine silhouettes and distinct deciduous species in `apps/flythrough` with zero `crates/svet-world` changes, while Plan 0150's `611.5 ms` parallel cluster builder gives ample headroom under `docs/nfr.md` §7's `3.0 s` startup budget.
+
+- **Rejected:** adding species names or botanical rules inside `crates/svet-world` (keeps `svet-world` game-agnostic; species rows live in `apps/flythrough/src/trees/`).
+- **Rejected:** keeping `TreeForm::Classic` alongside the expanded grown species library (doubles tree flags and tests after grown trees become the default).
+- **Rejected:** applying `gradient27_normal` to rock or masonry up close (restricted via material style bit to `ALL_LEAF_ROWS` only).
+
+## Implementation phases
+
+### Phase 1: Pine variants and birch, willow and spreading-oak species rows
+- **Owner skill:** dev
+- **What:** Add deterministic integer species rows and leaf/bark palettes (`ALL_LEAF_ROWS`) for Scots/umbrella pine (high bare `BARK_RED` trunk, flat `[4, 4, 1]` needle pads), lodgepole slim pine, twisted scrub pine, silver birch (`BARK_PALE`, airy crown), weeping willow (downward tropism, `[2, 2, 4]` hanging curtains) and spreading buttressed oak across `species.rs`, `grown.rs` and `biomes.rs`.
+- **Files touched:** `apps/flythrough/src/outdoor.rs`, `apps/flythrough/src/scene.rs`, `apps/flythrough/src/trees/species.rs`, `apps/flythrough/src/trees/grown.rs`, `apps/flythrough/src/trees/biomes.rs`, `apps/flythrough/tests/planted/`
+- **Done when:** Every new pine and deciduous row builds deterministically across thread counts with non-empty porous far copies (`apps/flythrough/tests/planted/`, `< 4 s`), `outdoor_styles` derives leaf IDs from `ALL_LEAF_ROWS` instead of hardcoded `8..=25`, `ConiferStand`, `MixedWood`, `Glade` and `Scrub` plant distinct multi-species mixes, and 4-thread `build_classes` stays `< 1.5 s` (`docs/nfr.md` §7 `< 3.0 s` line, zero GPU lock).
+
+### Phase 2: Per-crown shade variation and foliage smooth-normal trial arm
+- **Owner skill:** dev
+- **What:** Add seeded per-crown leaf-palette shade variation in `trees/` and a per-material foliage smooth-normal style bit applying stateless `gradient27_normal` (`mirror.wgsl`) on `ALL_LEAF_ROWS`, logging RTX ABBA frame costs and multi-species contact sheets (`ConiferStand` pines, `MixedWood` birch/oak, `Glade` willow) in `docs/plans/logs/0159.md`.
+- **Files touched:** `crates/svet-render/src/shaders/hit.wgsl`, `crates/svet-render/src/shaders/mirror.wgsl`, `crates/svet-render/tests/gpu_look.rs`, `apps/flythrough/src/trees/`, `apps/flythrough/src/scene.rs`, `docs/plans/logs/0159.md`
+- **Done when:** `gpu_look` (`< 5 s` on lavapipe) verifies foliage-styled voxel clumps shade with smooth rounded normals while adjacent rock/bark cubes keep crisp face normals, and RTX 3080 Floor/High ABBA timings plus contact sheets for all new pine and deciduous species are logged in `docs/plans/logs/0159.md`.
+
+### Phase 3: Owner window on pine stands, tree species, `sizes` vs `biomes` and foliage normals
+- **Owner skill:** human
+- **What:** Inspect the Phase 2 species sheets and fly one live Linux window across pine stands, mixed birch/oak woods, willow glades and giant groves (`--woods sizes` vs `biomes`, flat vs smooth foliage normals at `09:00` and `16:30`).
+- **Files touched:** `docs/plans/logs/0159.md`
+- **Done when:** The owner records the picked species tuning/weights, the default forest mode (`sizes` or `biomes`), and whether smooth foliage normals ship on (all profiles or `Rich`-only) or leave.
+
+### Phase 4: Lock grown-forest default, remove `TreeForm::Classic` and re-pin vectors
+- **Owner skill:** dev
+- **What:** Apply the Phase 3 picks, make grown trees the default, delete `TreeForm::Classic`, `--tree-form` and unpicked `--woods` / foliage-normal arms, re-pin determinism vectors and lavapipe outdoor goldens, lower `scripts/budgets.json` flag caps, and record NFR readings.
+- **Files touched:** `apps/flythrough/src/trees.rs`, `apps/flythrough/src/trees/`, `apps/flythrough/src/cli/`, `apps/flythrough/tests/determinism.rs`, `apps/flythrough/tests/planted/`, `apps/flythrough/tests/goldens/`, `docs/flythrough.md`, `docs/nfr.md`, `scripts/budgets.json`, `docs/plans/logs/0159.md`
+- **Done when:** `TreeForm` and `--tree-form` are deleted (`check-budgets.mjs` flag cap lowered by `>= 1`); cross-platform determinism hashes and `gpu_outdoor_golden` (`< 8 s` on lavapipe) pass on the grown multi-species default; RTX 3080 and RADV RENOIR startup (§7), prefab/far-quad VRAM (§3) and frame (§2) figures are recorded in `docs/nfr.md`; and workspace gate + `ci-cheap.mjs` (20/20) exit 0.
+
+## Data shapes
+
+```rust
+// illustrative: new pine and deciduous species rows in apps/flythrough/src/trees/species.rs
+// - TALL_PINE: Form::Lobed, crown_from: 160/256, BARK_RED, flat pads cluster [9, 9, 2], blob [4, 4, 1]
+// - SLIM_PINE: Form::Tiered, narrow open whorls, crown_from: 110/256, BARK_RED
+// - BIRCH:     Form::Lobed, slender cap (3, 5), BARK_PALE, droop tropism (-140, -40), blob [2, 2, 2]
+// - WILLOW:    Form::Lobed, wide arch, BARK_GRAY, weeping tropism (-460, -280), curtain blob [2, 2, 4]
+// - SPREADING_OAK: Form::Lobed, wide radius, heavy buttress roots Some((45, 68)), lean 10
+```
+
+## Budgets
+
+- **`docs/nfr.md` §7 Startup (`< 3.0 s`), §3 Memory (`<= 0.72 GB` far pool) & §2 Primary rays (`<= 3.0 ms` RTX Floor):** Adding 4–5 tall/small species rows keeps 4-thread `build_classes` under `~1.2–1.5 s` (up from `611.5 ms` in Plan 0150) and prefab table RAM under `~95 MB`; Phase 1 and Phase 4 measure startup ms, prefab RAM, live far-pool quads (`<= 69.0 M` capacity) and RTX/RENOIR frame times.
+
+## Risks & open questions
+
+- **Far-field porous quad density with denser willow/pine crowns:** Check live far-quad counts (`mesh_bytes`) at `vista` under `--woods biomes` and `sizes` in Phase 1 so new species stay comfortably inside the `69.0 M` quad pool.
+- **Hardcoded leaf material ID ranges:** Ensure every place testing leaf rows (`is_leaf`, `outdoor_styles`) reads `ALL_LEAF_ROWS` so new pine, birch and willow palettes receive porous far-copy and shadow/normal styles consistently.
+
+## What this plan does NOT do
+
+- Does not add understorey tall-grass blades or wildflower meadows (that is Plan 0127).
+- Does not add giant fungal mushroom regions (`docs/backlog/next-up.md`, separate content slice).
+
+## What this removes
+
+- Removes `TreeForm::Classic`, classic cylinder/sphere `build_tree`, `--tree-form`, unpicked `--woods` variants, hardcoded `8..=25` leaf-ID assumptions, and any unpicked Phase 2 exploration arm.
+
+**Knob growth:** `-1` to `-2` flags (`--tree-form` removed), `+0` render settings rows, `+0` `Lighting` fields, `+0` `AutoExposure` fields.
+
+## Amendments
+
+| date | who | phase | what changed |
+|---|---|---|---|
+
+## Implementation log
+
+| phase | owner | state |
+|---|---|---|
+| 1: Pine variants and birch, willow and spreading-oak species rows | dev | not started |
+| 2: Per-crown shade variation and foliage smooth-normal trial arm | dev | not started |
+| 3: Owner window on pine stands, tree species, `sizes` vs `biomes` and foliage normals | human | not started |
+| 4: Lock grown-forest default, remove `TreeForm::Classic` and re-pin vectors | dev | not started |
+
+### Notes
+
+### Close triggers
+
+- **Public API changed:** none in `crates/*` (`apps/flythrough` drops `--tree-form` and expands `species::ROWS`)
+- **Budget readings:** `docs/nfr.md` §2, §3, §5 and §7 multi-species grown-forest readings on RTX 3080 and RADV RENOIR
+- **Tip check:** pending
+- **Outstanding `human` phases:** Phase 3
+
+## Followups

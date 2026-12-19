@@ -6,6 +6,92 @@ under it. **Nothing is picked up from here directly:** an idea that becomes want
 to the backlog first, as a new dated entry that names this file. Links inside the entries are
 relative to `docs/`, as in the backlog.
 
+## Archived 2026-12-19 (backlog review)
+
+### Look and light
+
+#### The distant land as a cubemap from a grid-snapped origin (owner, 2026-12-13)
+
+From "Texel Splatting" (D. Ebert, arXiv 2603.14587): capture distant scenery past the far-field clip levels into a grid-snapped cubemap with Bayer-dithered cell transitions so camera rotation cannot shimmer.
+
+*Archived 2026-12-19: alternative far path conditioned on persistent far shimmer after Plans 0137/0139; Plans 0153 and 0156 address far-cliff sky and 3D sun parity directly on the clipmap.*
+
+#### Other worlds' skies: the Moon, Mars, Titan, inside Saturn's clouds (owner, 2026-12-06)
+
+Atmosphere presets in `.rig` grammar (airless Moon, Mars dust, Titan haze) and multi-deck gas-giant skies (second sun, planetary rings, internal lightning, vortex storms) on top of `svet_render::sky::Atmosphere`.
+
+*Archived 2026-12-19: no near milestone or consumer use until volumetric clouds and the night sky (`Plan 0037`) ship.*
+
+#### Mirrors, lenses and a turning lighthouse (owner, 2026-12-03)
+
+Generalising `Plan 0034` liquid reflection and refraction rays to solid material rows (per-row specular share and index of refraction) plus volumetric spot-light beams in air.
+
+*Archived 2026-12-19: waits on `Plan 0034` reflection phases and has no first-consumer requirement (`Plan 0155` covers daylight shafts).*
+
+#### Moving water drawn through a cosmetic GPU height field over the liquid voxels (2026-12-02)
+
+A render-side virtual-pipe height-field skin around the camera relaxing toward mirrored liquid voxels within one voxel, driving normals, Rich slab silhouettes, foam and flow vectors without writing voxels.
+
+*Archived 2026-12-19: explicitly deferred past M10 alongside ADR-0094 chunk-scale dynamics.*
+
+### Performance and the frame
+
+#### A CPU-drawn first frame before the device (2026-11-16)
+
+Attaching a CPU-filled `wl_shm` / GDI splash buffer before `wgpu` instance and device creation (`0.3–0.4 s` on RTX).
+
+*Archived 2026-12-19: GPU loading frame appears in 0.3–0.4 s and no tester has reported a blank start.*
+
+#### A beam prepass, or a distance value per brick (near field) (2026-12-01)
+
+A 1/8-resolution coarse depth prepass or 3-bit mirror-side Chebyshev brick distance to skip empty near-field space.
+
+*Archived 2026-12-19: after Plans 0143 and 0149, `gpu:hit` reads `0.52–1.55 ms` on RTX Floor and `3.30–4.78 ms` on RENOIR Portable.*
+
+#### The shader toolchain spike: `spirv-opt`, subgroups and `hit_pos` narrowing (2026-10-31)
+
+Comparing naga SPIR-V against `spirv-opt -O` and subgroups on the walk, and narrowing `hit_pos` from `rgba32float` (pipeline `override` constants landed in Plan 0152 Phase 4, and `Rgba16Float` HDR handoff landed in Plan 0149 Phase 3).
+
+*Archived 2026-12-19: two of three items landed in Plans 0149 and 0152; `Plan 0110` covers remaining shader math and `f16`.*
+
+#### Consolidating all `gpu_*` integration tests into one binary (2026-12-01)
+
+Folding the `tests/gpu_*.rs` binaries into one or two executables to shrink `target/` writes.
+
+*Archived 2026-12-19: Plan 0147 landed `mold`, `libflythrough.rlib` `test-support`, CPU binary consolidation and per-target `test-changed.mjs` filtering, eliminating the build/link bottleneck without breaking per-binary GPU filtering.*
+
+### World, entities and later apps
+
+#### <a id="hundreds-or-thousands-of-entities"></a>Hundreds or thousands of entities (2026-11-16)
+
+Distance-tiered merged entity tracing or rasterised crowd rendering beyond `MAX_ENTITIES = 64` and `MAX_ENTITY_PARTS = 512` (reversing ADR-0050).
+
+*Archived 2026-12-19: no near consumer needs more than 64 simultaneous entities on screen.*
+
+#### A node graph for terrain rules, consumer side (owner, 2026-11-29)
+
+A text node-graph format compiling noise, curves, splines and biome fields into deterministic integer `WorldSource` code under ADR-0072.
+
+*Archived 2026-12-19: unscheduled consumer-side authoring tool; awaits ADR-0072.*
+
+#### Designer authoring: level and logic text, a separate compiler, an editor over the text (2026-11-17)
+
+ADR-0072's five-layer text-first authoring and `tools/` compiler to Wasm logic components, parked until destruction, physics and water settle.
+
+*Archived 2026-12-19: unscheduled post-polish milestone tracked by proposed ADR-0072.*
+
+#### A documentation site and project page / WebGPU demo (2026-10-16, 2026-11-11, 2026-12-03)
+
+Public documentation site (`mdBook` / Starlight + `rustdoc`) and static project showcase page followed later by a standalone WebGPU demo app once domain and hosting exist.
+
+*Archived 2026-12-19: explicitly parked until the owner sets up a domain or asks for a public site.*
+
+#### Pre-audit loaded-reading close leftovers (`0044`–`0126`, Nov–Dec 2026)
+
+Quiet re-read notes from Plans `0044`, `0071`, `0091`, `0096`, `0098`, `0099`, `0100`, `0101`, `0102`, `0105`, `0106`, `0107`, `0108`, `0109`, `0111`, `0112`, `0113`, `0114`, `0115`, `0117`, `0119`, `0121`, `0122`, `0124`, `0125`, `0126` and `0128` that were taken on pre-audit trees and superseded by the post-0147..0152 NFR baselines and active plans `0156`–`0168`.
+
+*Archived 2026-12-19: superseded by Audit Wave (`0143`, `0147`–`0152`) baselines; live code and test items were promoted or folded into Plans `0084`, `0085`, `0154`, `0164`, `0165` and `0168`.*
+
 ## Archived 2026-12-03 (backlog review)
 
 The review is [`reviews/2026-12-03-backlog-review.md`](reviews/2026-12-03-backlog-review.md).
