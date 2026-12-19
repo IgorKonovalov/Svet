@@ -1,6 +1,6 @@
 # 0127: Sub-voxel meadow grass, wildflowers, wind and bending
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-03
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0129, ADR-0013, ADR-0076, ADR-0090, ADR-0101

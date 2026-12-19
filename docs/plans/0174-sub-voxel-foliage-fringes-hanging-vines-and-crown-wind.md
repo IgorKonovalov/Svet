@@ -1,6 +1,6 @@
 # 0174: Sub-voxel foliage fringes, hanging vines and crown wind
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0129, ADR-0076, ADR-0090, ADR-0101

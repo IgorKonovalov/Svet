@@ -1,6 +1,6 @@
 # 0173: Opaque metallic and GGX specular shading
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M2 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0128, ADR-0044, ADR-0046, ADR-0065, ADR-0090, ADR-0113
