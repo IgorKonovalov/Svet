@@ -27,10 +27,16 @@ pub(crate) enum FarRead {
     /// The far field's and the mirror's counts (the idle line) at the first frame from FROM on
     /// with the streamer's near jobs done and the mirror holding nothing to upload.
     Census(u32),
+    /// Per-term attribution over 16 rest + 16 pan frames from FROM (Plan 0153 Phase 1).
+    Attrib(u32),
+    /// Per-term attribution cycling Floor, Performance, High and Rich in one settled run
+    /// (Plan 0153 Phase 1).
+    AttribCycle(u32),
 }
 
 impl FarRead {
-    /// `KIND,FROM`: `still`, `steps`, `shadow`, `meshes` or `census`, and the first frame read.
+    /// `KIND,FROM`: `still`, `steps`, `shadow`, `meshes`, `census`, `attrib` or `attrib-f4`,
+    /// and the first frame read.
     pub(crate) fn parse(v: &str) -> Option<Self> {
         let (kind, from) = v.split_once(',')?;
         let from = from.trim().parse().ok()?;
@@ -40,6 +46,8 @@ impl FarRead {
             "shadow" => Some(Self::Shadow(from)),
             "meshes" => Some(Self::Meshes(from)),
             "census" => Some(Self::Census(from)),
+            "attrib" => Some(Self::Attrib(from)),
+            "attrib-f4" => Some(Self::AttribCycle(from)),
             _ => None,
         }
     }
@@ -50,7 +58,9 @@ impl FarRead {
             | Self::Steps(f)
             | Self::Shadow(f)
             | Self::Meshes(f)
-            | Self::Census(f) => f,
+            | Self::Census(f)
+            | Self::Attrib(f)
+            | Self::AttribCycle(f) => f,
         }
     }
 }
@@ -59,13 +69,12 @@ impl FarRead {
 pub(crate) fn far_read_flag() -> Flag<Parsing> {
     Flag::value(
         &["--far-read"],
-        "still|steps|shadow|meshes|census,FROM",
+        "still|steps|shadow|meshes|census|attrib|attrib-f4,FROM",
         "a far field reading from run frame FROM to the last",
         |p: &mut Parsing, v| {
-            p.args.far_read = Some(
-                FarRead::parse(v.text)
-                    .ok_or_else(|| v.takes("still|steps|shadow|meshes|census,FROM"))?,
-            );
+            p.args.far_read = Some(FarRead::parse(v.text).ok_or_else(|| {
+                v.takes("still|steps|shadow|meshes|census|attrib|attrib-f4,FROM")
+            })?);
             Ok(())
         },
     )
@@ -94,6 +103,8 @@ pub(crate) struct FarReading {
     sun: [u64; 3],
     /// The sun term's stale causes at the last frame, for the per-frame line.
     sun_causes: svet_render::debug::SunTermCauses,
+    /// Running state for [`FarRead::Attrib`] (Plan 0153 Phase 1).
+    attrib: Option<AttribState>,
     done: bool,
 }
 
@@ -203,6 +214,14 @@ impl Run {
             return;
         }
         if self.meshes_step(frame) {
+            return;
+        }
+        if let Some(FarRead::Attrib(from)) = self.args.far_read {
+            self.attrib_driver(gpu, frame, from, false);
+            return;
+        }
+        if let Some(FarRead::AttribCycle(from)) = self.args.far_read {
+            self.attrib_driver(gpu, frame, from, true);
             return;
         }
         let (Some(read), Some(gfx)) = (self.args.far_read, self.gfx.as_mut()) else {
@@ -320,8 +339,11 @@ impl Run {
                 }
                 r.done = frame >= last;
             }
-            // The meshes and census readings returned above.
-            FarRead::Meshes(_) | FarRead::Census(_) => {}
+            // The meshes, census and attrib readings returned above.
+            FarRead::Meshes(_)
+            | FarRead::Census(_)
+            | FarRead::Attrib(_)
+            | FarRead::AttribCycle(_) => {}
         }
     }
 
@@ -588,6 +610,449 @@ fn rest_dump(
     }
 }
 
+/// Consecutive frame pairs [`FarRead::Attrib`] collects per stage.
+const ATTRIB_PAIRS: u32 = 16;
+/// Warm-up frames after a profile switch before rest measurement.
+const ATTRIB_REST_WARMUP: u32 = 24;
+/// Warm-up frames after enabling pan before pan measurement.
+const ATTRIB_PAN_WARMUP: u32 = 8;
+/// Slow yaw pan speed in degrees per second for [`FarRead::Attrib`].
+const ATTRIB_PAN_DEG_S: f32 = 4.0;
+
+/// One frame's internal- and output-resolution snapshots for [`FarRead::Attrib`].
+struct AttribPrev {
+    display: Vec<u8>,
+    records: Vec<[u16; 4]>,
+    direct_lum: Vec<f32>,
+    accum_lum: Vec<f32>,
+    filtered_lum: Vec<f32>,
+    pair_sky: Vec<f32>,
+    pair_key: Vec<(f32, u8)>,
+    vis_sky: Vec<(f32, bool)>,
+}
+
+/// Running sums for [`FarRead::Attrib`]: `[near (level 0), far (levels 1..3)]`.
+#[derive(Default)]
+struct AttribState {
+    prev: Option<AttribPrev>,
+    disp_pairs: [[u64; 2]; 6],
+    /// `[pairs, changed]` per region (`0` near, `1` far) for:
+    /// 0 direct, 1 accum, 2 filtered, 3 sky_pair, 4 sky_raw, 5 sun_term,
+    /// 6 hit_mat, 7 hit_norm, 8 region_flip, 9 age_reset.
+    term: [[[u64; 2]; 2]; 10],
+    /// `[count, lum_sum, sky_sum, key_sum, key_hi, key_lo, sky_cast]` for:
+    /// 0 near, 1 far, 2 L1, 3 L2, 4 L3, 5 pre_seam, 6 dissolve, 7 post_seam.
+    bands: [[f64; 7]; 8],
+    /// Display linear luminance `[count, lum_sum]` for the same 8 bands.
+    disp_bands: [[f64; 2]; 8],
+    /// Per-pass GPU time sums in ms (aligned with `FRAME_PASSES`) and sample count.
+    pass_sum: Vec<f64>,
+    pass_n: u64,
+    frames: u32,
+    /// Multi-stage driver state: saved starting yaw, profile step, pan flag, stage start frame.
+    base_yaw: Option<f32>,
+    step: u32,
+    pan: bool,
+    stage_from: u32,
+}
+
+impl Run {
+    /// Drives rest + slow-yaw-pan attribution (and optional F4 profile cycling over Floor,
+    /// Performance, High, Rich) inside one settled run (Plan 0153 Phase 1).
+    fn attrib_driver(&mut self, gpu: &Gpu, frame: u32, from: u32, cycle: bool) {
+        if self.far_reading.done {
+            return;
+        }
+        let base_yaw = self.fly.camera.yaw;
+        let st = self.far_reading.attrib.get_or_insert_with(|| AttribState {
+            base_yaw: Some(base_yaw),
+            stage_from: from,
+            ..AttribState::default()
+        });
+        let stage_from = st.stage_from;
+        if frame < stage_from {
+            return;
+        }
+        let Some(gfx) = self.gfx.as_mut() else {
+            return;
+        };
+        let records = svet_render::debug::read_rgba16u(
+            &gpu.device,
+            &gpu.queue,
+            svet_render::debug::hit_records(&gfx.frame),
+        );
+        let switch = self.far_step.switch();
+        let pass_ms = self.hud.pass_ms.as_deref();
+        let profile = self.args.profile.name();
+        let mode = if st.pan { "pan4" } else { "rest" };
+        let finished = st.sample_frame(
+            &gfx.frame, gpu, &records, switch, pass_ms, profile, mode, stage_from, frame,
+        );
+        if !finished {
+            return;
+        }
+        let saved_yaw = st.base_yaw.unwrap_or(base_yaw);
+        if !st.pan {
+            st.reset_accum(true, frame + 1 + ATTRIB_PAN_WARMUP);
+            self.fly.camera.yaw = saved_yaw;
+            self.modes.pan = Some(crate::hud::Pan::new(
+                ATTRIB_PAN_DEG_S,
+                crate::app::ms_since(self.start),
+            ));
+            return;
+        }
+        self.modes.pan = None;
+        self.fly.camera.yaw = saved_yaw;
+        let max_steps = if cycle { 4 } else { 1 };
+        if st.step + 1 >= max_steps {
+            self.far_reading.done = true;
+            self.args.frames = Some(frame + 1);
+            return;
+        }
+        st.step += 1;
+        let next_step = st.step;
+        st.reset_accum(false, frame + 1 + ATTRIB_REST_WARMUP);
+        // Floor -> (skip Portable) -> Performance -> High -> Rich.
+        self.cycle_profile();
+        if next_step == 1 && self.args.profile == svet_render::Profile::Portable {
+            self.cycle_profile();
+        }
+    }
+}
+
+impl AttribState {
+    fn reset_accum(&mut self, pan: bool, stage_from: u32) {
+        self.prev = None;
+        self.disp_pairs = [[0; 2]; 6];
+        self.term = [[[0; 2]; 2]; 10];
+        self.bands = [[0.0; 7]; 8];
+        self.disp_bands = [[0.0; 2]; 8];
+        self.pass_sum.clear();
+        self.pass_n = 0;
+        self.frames = 0;
+        self.pan = pan;
+        self.stage_from = stage_from;
+    }
+
+    #[allow(clippy::too_many_arguments, reason = "diagnostic reading step")]
+    fn sample_frame(
+        &mut self,
+        f: &svet_render::Frame,
+        gpu: &Gpu,
+        records: &[[u16; 4]],
+        switch: [f32; 4],
+        pass_ms: Option<&[f64]>,
+        profile: &str,
+        mode: &str,
+        from: u32,
+        frame: u32,
+    ) -> bool {
+        let (device, queue) = (&gpu.device, &gpu.queue);
+        let output = f.output_size();
+        let internal = f.internal_size();
+        let display = f.read_rgba8();
+        let disp_lum = linear_luminance(&display);
+        let pos =
+            svet_render::debug::read_rgba32f(device, queue, svet_render::debug::hit_positions(f));
+        let direct = svet_render::debug::read_rgba16f(
+            device,
+            queue,
+            svet_render::debug::direct_accumulated(f),
+        );
+        let accum =
+            svet_render::debug::read_rgba16f(device, queue, svet_render::debug::accumulated(f));
+        let filtered =
+            svet_render::debug::read_rgba16f(device, queue, svet_render::debug::filtered(f));
+        let pair =
+            svet_render::debug::read_rgba16f(device, queue, svet_render::debug::visibility_pair(f));
+        let vis = svet_render::debug::read_rgba8(
+            device,
+            queue,
+            svet_render::debug::visibility_samples(f),
+        );
+        let moments =
+            svet_render::debug::read_rgba16f(device, queue, svet_render::debug::moments(f));
+        let direct_lum: Vec<f32> = direct.iter().map(|&c| rgb_lum(c)).collect();
+        let accum_lum: Vec<f32> = accum.iter().map(|&c| rgb_lum(c)).collect();
+        let filtered_lum: Vec<f32> = filtered.iter().map(|&c| rgb_lum(c)).collect();
+        let pair_sky: Vec<f32> = pair.iter().map(|c| c[0]).collect();
+        let pair_key: Vec<(f32, u8)> = pair.iter().map(|c| decode_key_slot(c[1])).collect();
+        let vis_sky: Vec<(f32, bool)> = vis
+            .chunks_exact(4)
+            .map(|p| (f32::from(p[0]) / 255.0, p[3] > 127))
+            .collect();
+        self.frames += 1;
+        if let Some(ms) = pass_ms {
+            if self.pass_sum.len() < ms.len() {
+                self.pass_sum.resize(ms.len(), 0.0);
+            }
+            for (s, &v) in self.pass_sum.iter_mut().zip(ms) {
+                *s += v;
+            }
+            self.pass_n += 1;
+        }
+        let s0 = switch[0];
+        let mut add_disp = |idx: usize, l: f32| {
+            self.disp_bands[idx][0] += 1.0;
+            self.disp_bands[idx][1] += f64::from(l);
+        };
+        for y in 0..output[1] {
+            for x in 0..output[0] {
+                let oi = (y * output[0] + x) as usize;
+                let ix = ((x as f32 + 0.5) * internal[0] as f32 / output[0] as f32) as u32;
+                let iy = ((y as f32 + 0.5) * internal[1] as f32 / output[1] as f32) as u32;
+                let ii = (iy * internal[0] + ix) as usize;
+                let reg = region(records[ii]);
+                if reg == 0 {
+                    add_disp(0, disp_lum[oi]);
+                } else if (1..4).contains(&reg) {
+                    add_disp(1, disp_lum[oi]);
+                    add_disp(usize::from(reg) + 1, disp_lum[oi]);
+                }
+                if reg < 4
+                    && let Some(b) = seam_band(pos[ii][3], s0)
+                {
+                    add_disp(b, disp_lum[oi]);
+                }
+                if let Some(prev) = &self.prev {
+                    let d = (0..3)
+                        .map(|c| display[4 * oi + c].abs_diff(prev.display[4 * oi + c]))
+                        .max()
+                        .unwrap_or(0);
+                    let p = &mut self.disp_pairs[usize::from(reg)];
+                    p[0] += 1;
+                    p[1] += u64::from(d > 2);
+                }
+            }
+        }
+        for i in 0..records.len() {
+            let reg = region(records[i]);
+            if reg >= 4 {
+                continue;
+            }
+            let nf = usize::from(reg > 0);
+            let mut add_band = |idx: usize| {
+                let b = &mut self.bands[idx];
+                b[0] += 1.0;
+                b[1] += f64::from(direct_lum[i]);
+                b[2] += f64::from(pair_sky[i]);
+                b[3] += f64::from(pair_key[i].0);
+                b[4] += f64::from(u8::from(pair_key[i].0 > 0.90));
+                b[5] += f64::from(u8::from(pair_key[i].0 < 0.10));
+                b[6] += f64::from(u8::from(vis_sky[i].1));
+            };
+            add_band(nf);
+            if reg > 0 {
+                add_band(usize::from(reg) + 1);
+            }
+            if let Some(b) = seam_band(pos[i][3], s0) {
+                add_band(b);
+            }
+            if let Some(prev) = &self.prev {
+                let preg = region(prev.records[i]);
+                let mut bump = |k: usize, ch: bool| {
+                    self.term[k][nf][0] += 1;
+                    self.term[k][nf][1] += u64::from(ch);
+                };
+                bump(0, lum_changed(direct_lum[i], prev.direct_lum[i]));
+                bump(1, lum_changed(accum_lum[i], prev.accum_lum[i]));
+                bump(2, lum_changed(filtered_lum[i], prev.filtered_lum[i]));
+                bump(3, (pair_sky[i] - prev.pair_sky[i]).abs() > 0.01);
+                if vis_sky[i].1 && prev.vis_sky[i].1 {
+                    bump(4, (vis_sky[i].0 - prev.vis_sky[i].0).abs() > 0.01);
+                }
+                bump(
+                    5,
+                    (pair_key[i].0 - prev.pair_key[i].0).abs() > 0.01
+                        || pair_key[i].1 != prev.pair_key[i].1,
+                );
+                bump(6, records[i][2] != prev.records[i][2]);
+                let n0 = decode_octa(records[i][0], records[i][1]);
+                let n1 = decode_octa(prev.records[i][0], prev.records[i][1]);
+                bump(7, n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2] < 0.98);
+                bump(8, reg != preg);
+                bump(9, moments[i][2] < 1.5);
+            }
+        }
+        self.prev = Some(AttribPrev {
+            display,
+            records: records.to_vec(),
+            direct_lum,
+            accum_lum,
+            filtered_lum,
+            pair_sky,
+            pair_key,
+            vis_sky,
+        });
+        if frame >= from + ATTRIB_PAIRS {
+            attrib_print(self, profile, mode, internal, output, s0, from, frame);
+            return true;
+        }
+        false
+    }
+}
+
+fn rgb_lum(c: [f32; 4]) -> f32 {
+    0.2126 * c[0].max(0.0) + 0.7152 * c[1].max(0.0) + 0.0722 * c[2].max(0.0)
+}
+
+fn lum_changed(a: f32, b: f32) -> bool {
+    (a - b).abs() > 0.01f32.max(0.02 * a.max(b))
+}
+
+fn decode_key_slot(y: f32) -> (f32, u8) {
+    let e = 1.0 / 512.0;
+    if (-e..=1.0 + e).contains(&y) {
+        return (y.clamp(0.0, 1.0), 0);
+    }
+    if (-2.0 - e..=-1.0 + e).contains(&y) {
+        return ((-1.0 - y).clamp(0.0, 1.0), 1);
+    }
+    if (2.0 - e..=3.0 + e).contains(&y) {
+        return ((y - 2.0).clamp(0.0, 1.0), 2);
+    }
+    if (4.0 - e..=5.0 + e).contains(&y) {
+        return ((y - 4.0).clamp(0.0, 1.0), 3);
+    }
+    (0.0, 4)
+}
+
+fn decode_octa(u: u16, v: u16) -> [f32; 3] {
+    let f = |x: u16| (f32::from(x as i16) / 32767.0).clamp(-1.0, 1.0);
+    let (mut ox, mut oy) = (f(u), f(v));
+    let oz = 1.0 - ox.abs() - oy.abs();
+    if oz < 0.0 {
+        let (nx, ny) = (
+            (1.0 - oy.abs()) * if ox >= 0.0 { 1.0 } else { -1.0 },
+            (1.0 - ox.abs()) * if oy >= 0.0 { 1.0 } else { -1.0 },
+        );
+        (ox, oy) = (nx, ny);
+    }
+    let len = (ox * ox + oy * oy + oz * oz).sqrt().max(1e-6);
+    [ox / len, oy / len, oz / len]
+}
+
+fn seam_band(t: f32, s0: f32) -> Option<usize> {
+    if s0 <= 0.0 {
+        return None;
+    }
+    if t >= s0 - 256.0 && t < s0 - 128.0 {
+        Some(5)
+    } else if t >= s0 - 128.0 && t < s0 {
+        Some(6)
+    } else if t >= s0 && t < s0 + 256.0 {
+        Some(7)
+    } else {
+        None
+    }
+}
+
+fn pct(p: [u64; 2]) -> f64 {
+    if p[0] == 0 {
+        0.0
+    } else {
+        100.0 * p[1] as f64 / p[0] as f64
+    }
+}
+
+#[allow(clippy::too_many_arguments, reason = "diagnostic summary formatter")]
+fn attrib_print(
+    st: &AttribState,
+    profile: &str,
+    mode: &str,
+    internal: [u32; 2],
+    output: [u32; 2],
+    s0: f32,
+    from: u32,
+    frame: u32,
+) {
+    let far_disp = st.disp_pairs[1..4]
+        .iter()
+        .fold([0u64; 2], |a, p| [a[0] + p[0], a[1] + p[1]]);
+    println!(
+        "far read attrib profile={profile} mode={mode} internal={}x{} output={}x{} switch0={s0:.0} frames={from}..={frame}:",
+        internal[0], internal[1], output[0], output[1]
+    );
+    println!(
+        "  disp_chg%: near={:.3} far={:.3} (L1={:.3} L2={:.3} L3={:.3} sky={:.3})",
+        pct(st.disp_pairs[0]),
+        pct(far_disp),
+        pct(st.disp_pairs[1]),
+        pct(st.disp_pairs[2]),
+        pct(st.disp_pairs[3]),
+        pct(st.disp_pairs[4]),
+    );
+    let names = [
+        "direct", "accum", "filtered", "sky_pair", "sky_raw", "sun_term", "hit_mat", "hit_norm",
+        "reg_flip", "age_rst",
+    ];
+    for (k, tag) in [(0, "near"), (1, "far")] {
+        let mut s = format!("  term_chg%({tag}):");
+        for (i, name) in names.iter().enumerate() {
+            s += &format!(" {name}={:.3}", pct(st.term[i][k]));
+        }
+        println!("{s}");
+    }
+    let bnames = [
+        "near",
+        "far",
+        "L1",
+        "L2",
+        "L3",
+        "pre_seam",
+        "dissolve",
+        "post_seam",
+    ];
+    for (i, name) in bnames.iter().enumerate() {
+        let db = st.disp_bands[i];
+        let b = st.bands[i];
+        let dn = db[0].max(1.0);
+        let n = b[0].max(1.0);
+        println!(
+            "  band({name}): disp_lum={:.5} (px={:.0}) dir_lum={:.4} sky={:.3} key={:.3} key>0.9={:.1}% key<0.1={:.1}% sky_cast={:.1}%",
+            db[1] / dn,
+            db[0] / f64::from(st.frames.max(1)),
+            b[1] / n,
+            b[2] / n,
+            b[3] / n,
+            100.0 * b[4] / n,
+            100.0 * b[5] / n,
+            100.0 * b[6] / n,
+        );
+    }
+    if st.pass_n > 0 {
+        let d = st.pass_n as f64;
+        let ms = |name: &str| {
+            svet_render::FRAME_PASSES
+                .iter()
+                .position(|&p| p == name)
+                .and_then(|i| st.pass_sum.get(i))
+                .map_or(0.0, |&v| v / d)
+        };
+        let sum_prefix = |pre: &str| -> f64 {
+            svet_render::FRAME_PASSES
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.starts_with(pre))
+                .filter_map(|(i, _)| st.pass_sum.get(i))
+                .sum::<f64>()
+                / d
+        };
+        let total: f64 = st.pass_sum.iter().sum::<f64>() / d;
+        println!(
+            "  gpu_ms: total={total:.3} far_raster={:.3} hit={:.3} light={:.3} temporal={:.3} atrous={:.3} composite={:.3} fsr2={:.3} bloom={:.3}",
+            ms("far raster"),
+            ms("hit"),
+            ms("light"),
+            ms("temporal"),
+            ms("atrous"),
+            ms("composite"),
+            sum_prefix("fsr2"),
+            sum_prefix("bloom"),
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -600,6 +1065,11 @@ mod tests {
         assert_eq!(FarRead::parse("shadow,8"), Some(FarRead::Shadow(8)));
         assert_eq!(FarRead::parse("meshes,30"), Some(FarRead::Meshes(30)));
         assert_eq!(FarRead::parse("census,0"), Some(FarRead::Census(0)));
+        assert_eq!(FarRead::parse("attrib,16"), Some(FarRead::Attrib(16)));
+        assert_eq!(
+            FarRead::parse("attrib-f4,16"),
+            Some(FarRead::AttribCycle(16))
+        );
         for gone in [
             "band,30",
             "fill,0",
