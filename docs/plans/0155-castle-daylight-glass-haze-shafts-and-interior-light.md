@@ -1,6 +1,6 @@
 # 0155: Castle daylight glass, haze shafts and interior light
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M9 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0030, ADR-0047, ADR-0070, ADR-0090, ADR-0118, ADR-0121

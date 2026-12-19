@@ -27,7 +27,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0146](0146-a-video-showcase-offline-path-takes.md) | A video showcase: offline path takes | approved 12-16 | M7, ADR-0120. Starts after the Look Polish wave (`v0.99.0`); script `docs/showcase-script.md`. Knob: +1 flag. |
 | [0153](0153-canyon-shadows-far-sky-and-profile-parity.md) | Canyon shadows, far-cliff sky and profile parity | approved 12-19 | M9, Look Polish wave (`v0.99.0`). Spike-first `F4` parity, `sun_term` tall-wall shadows, `level_columns` far sky. +0 knobs. |
 | [0154](0154-grand-canyon-strata-relief-and-haze-depth.md) | Grand Canyon strata, relief and haze depth | approved 12-19 | M9, Look Polish wave (`v0.99.0`). CPU Phases 1–2 parallel with 0153; GPU sheet/window after 0153 merges. +0 knobs. |
-| [0155](0155-castle-daylight-glass-haze-shafts-and-interior-light.md) | Castle daylight glass, haze shafts and interior light | draft 12-19 | M9, ADR-0121 (proposed), Look Polish (`v0.99.0`). After 0153: daylight glass, shadowed haze shafts, `castle_sun_nave` fireflies. +0 knobs. |
+| [0155](0155-castle-daylight-glass-haze-shafts-and-interior-light.md) | Castle daylight glass, haze shafts and interior light | approved 12-19 | M9, ADR-0121 (proposed), Look Polish (`v0.99.0`). After 0153: daylight glass, shadowed haze shafts, `castle_sun_nave` fireflies. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence
@@ -72,9 +72,9 @@ track takes the GPU lock and the owner's windows, so it runs one plan at a time.
      [`0154`](0154-grand-canyon-strata-relief-and-haze-depth.md) (approved 12-19: Grand Canyon
      strata, stepped cliff/talus relief, warm rock palette and shared `HAZE_PEAK` pick; CPU Phases
      1–2 run in parallel with `0153`, GPU sheet/window after `0153` merges) →
-     [`0155`](0155-castle-daylight-glass-haze-shafts-and-interior-light.md) (draft 12-19, ADR-0121
-     proposed: daylight-transmitting stained glass, shadowed aerial haze shafts, dawn vault blotches
-     and `castle_sun_nave_golden` unbaked-interior sky-ray fireflies).
+     [`0155`](0155-castle-daylight-glass-haze-shafts-and-interior-light.md) (approved 12-19,
+     ADR-0121 proposed: daylight-transmitting stained glass, shadowed aerial haze shafts, dawn vault
+     blotches and `castle_sun_nave_golden` unbaked-interior sky-ray fireflies).
    - **Showcase and remaining look track (serial, one window each):** `0146` (the video showcase) →
      water 1 (`0034` redrafted, the ruins lake) → `0127`'s spike → clouds 1 → the stars half of
      `0037` → water 2, clouds 2, the aurora and the night light, the weather.
