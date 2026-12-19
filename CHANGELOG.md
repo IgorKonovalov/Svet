@@ -5,62 +5,114 @@ One entry per release, written at its tag together with the version bump in `Car
 act on. Up to 0.96.0 an entry was written at each plan's close. Format: [Keep a Changelog](https://keepachangelog.com/),
 SemVer 0.x (any minor may break the API until 1.0).
 
-## [Unreleased]
+## [0.98.0] - 2026-12-19
 
-- **Breaking (`svet-render`):** two unpicked arms are gone. `NormalMode::Trilinear8` (the
-  2 x 2 x 2 gradient normal; `Face` and `Gradient27` stay). `settings::NoRecordSky` with
-  `Lighting::no_record_sky` and the row `lighting.no_record_sky`: a face with no sky record
-  shows its parents' records, then the graded horizon, what `Parents`, the default, read;
-  `Binary`, the column test, is gone. A struct literal that names the field drops it; no
-  image moves.
-- **Removed (`flythrough`):** `--look trilinear8` (and the preset in `N`'s cycle,
-  `LookPreset::TRILINEAR8`), and `--no-record-sky` with the debug page's `no record sky`
-  entry; the lighting row and the banner name the hold alone, `no record hold seeded`.
-- **Removed (`flythrough`):** eighteen flags nothing passed: `--bench-at`, `--young-filter`,
-  `--light-cap`, `--loading-fade`, `--sky-history`, `--key-history`, `--key-cap`,
-  `--light-samples`, `--landing-fade`, `--queue-rule-audit`, `--color-drift-amount`,
+Everything merged since 0.97.0, one entry for the release: stable load light (Plan 0145),
+far-raster facing and Early-Z draws (Plans 0144, 0149), planted drape culling (Plan 0116), and
+all seven units A–G of the 2026-12-17 deep audit (Plans 0143, 0147, 0148, 0149, 0150, 0151,
+0152).
+
+- **Changed (`svet-render`, `svet-world`, `svet-runtime`, ADR-0118, ADR-0119, Plan 0145):**
+  covered faces with no sky record trace and accumulate sky rays at every distance under
+  `light_history_far` while open faces hold their graded answer; coarsest-level casters toward
+  the key light fill before finer levels (`StreamView::{with_sweep, sweeps_clip}`,
+  `svet_runtime::streaming::key_light_sweep`), the far sun-term walk falls through marked absent
+  level tiles, stand-in far records read at their own cell footprint, and changed sun-term tiles
+  reset and clear in the same sync. Unbaked covered outdoor and `castle_sun_ward` goldens moved.
+- **Breaking (`svet-render`, Plan 0145 and post-0.97.0 removals):** four unpicked look and sky
+  settings are gone: `NormalMode::Trilinear8` (`Face` and `Gradient27` stay),
+  `settings::NoRecordSky` (`Lighting::no_record_sky`, `lighting.no_record_sky`),
+  `settings::NoRecordHold` (`Lighting::no_record_hold`, `lighting.no_record_hold`, superseded by
+  ADR-0118's covered-ray / open-held split), and `FarSunStep` (`LookSettings::far_sun_step`,
+  `look.far_sun_step`; the far sun term takes `Lighting::key_step`). Four unused `Lighting`
+  fields also leave (`probe_rays`, `probe_slices`, `landing_fade`, `key_cap` and their
+  `RenderSettings::FIELDS` rows; `Lighting::rays`, `slices` and `MAX_PROBE_RAYS` become the
+  constants `Lighting::PROBE_RAYS` and `PROBE_SLICES`). A struct literal that names any removed
+  field drops it.
+- **Breaking (`svet-render`, Plans 0147, 0149, 0151):** `FSR2_PASSES` (`[&str; 8]`) and
+  `FRAME_PASSES` (`[&str; 26]`) drop the dead `"spd tail"` / `"fsr2 spd tail"` pass;
+  `internals::BINS` (`[u32; 11]`) prepends `1` for 1-unit (`64 B`) clip-record opaque masks and
+  0-unit solid sentinels; `SyncStats::far_us` splits far-field sync time out of `alloc_us`;
+  `debug::free_slots` returns `Vec<u32>`; and `debug::{set_pipeline_cache, pipeline_cache_data}`
+  take `device: &wgpu::Device`.
+- **Removed (`svet-render`, `svet-runtime`):** the live queue's rule audit (`bake::RuleAudit`,
+  `bake::AuditDiffer`, `BakeQueue::rule_audit`, `QueueStats::rule_audit`), the bake thread's
+  `LightStoreMut::set_bake_depth` and `set_bake_slots`, and unread public symbols
+  `internals::{MARCH_WGSL, PALETTE_ENTRIES, STORE_COARSE_READS}`, `debug::MarchTimer` (use
+  `PassTimer`), `debug::gradient_strata`, `EntityMirror::{pool_free_bytes,
+  pool_largest_free_bytes}` (use `EntityMirror::pool()`), and `startup::Stages::load_progress`.
+- **Added (`svet-runtime`, `svet-render`, ADR-0107, Plan 0152):** promoted
+  `GpuWorld::{far_stats, far_pending, clip_mirrored, far_unmirrored_in_view}` and `FarStats` to
+  stable methods (`+0` root names on `svet-render`), and added composable borrow-based runtime
+  glue in `svet-runtime`: `edit::{note_edit, EditTargets, EditNotes}` (4-way edit invalidation),
+  `streaming::{step_world, WorldStep, WorldStepResult, RadiusChange, pressure_radii}`,
+  `far::{FarStep, FarStepDelta, far_levels, clip_residency, switch_t, stream_view, swept_view,
+  far_mirror_config}`, `startup::{Settle, Watch, FarRead, settled_after, settle_progress_mark}`,
+  the game-agnostic `inspect` line protocol (`Server`, `Session`, `Host`, `Glance`, `Roles`,
+  `Hold`), and feature-gated `profiler` (`PuffinCollector`, `PuffinDump`, `alloc::Counting`).
+- **Changed (`apps/editor`, ADR-0115, Plans 0147, 0148, 0152):** `svet_editor::app::Editor<A:
+  InspectApp>` is generic over `InspectApp: App`, with its `flythrough` dependency gated behind
+  default feature `flythrough` (`default-features = false` drops `flythrough`); `apps/editor`
+  leaves `Cargo.toml` `default-members` (build with `-p svet-editor` or `--workspace`), clears
+  stale `Tree.files` on empty responses, and parses scientific-notation numbers.
+- **Changed (`svet-render`, Plans 0143, 0144, 0147, 0149, 0151, 0152):** `far_raster` joins
+  facing directions in sign-major octant runs (`WHOLE_UNDER` 4096) over a shared `u32` quad
+  index buffer and draws interior clip chunks front-to-back with Early-Z on; `hit` computes
+  `window_term_normal` lazily, `mirror.wgsl` assembles stateless cross-brick 27-bit
+  `gradient27_normal` masks with `countOneBits`, and `temporal` drops `WALK_WGSL` and
+  `ENTITY_WGSL` while sharing 2 x 2 `store_read` directory taps; `r.color` narrows to
+  `Rgba16Float`, `atrous` and `bloom` tile in workgroup memory, `mirror.wgsl`/`walk.wgsl` use
+  division-free `shard_magic`, `PoolAlloc` uses per-page `[u64; 64]` bitsets, light ranges use
+  quarter-step binned Best-Fit and 1D sliding-window eviction, `BakeQueue::sync_residency`
+  consumes `Streamer::full_residency_delta` (`ResidentFn::tracked`), untimed `Frame::encode`
+  coalesces compute dispatches into `1–2` `ComputePass`es with a single `device.poll`
+  (`PassTimer::poll_readbacks`), software adapters (`DeviceType::Cpu`) enable
+  `wgpu::PipelineCache` with lazy default-off passes, and WGSL `override` constants
+  (`HDR_TARGET`, `WALK_ARMS`) replace text surgery while extending `Frame::reload_shaders` to
+  `fsr2`, `far_raster`, `far_sun`, `sky` and `exposure`. Added `BakeError::Device`, shader `NaN`
+  guards, `Exposure::Manual` clamped `>= 1e-6`, `bake::Store` capped below `2^30` words, `[0, 0]`
+  `Frame` sizes clamped to `1`, and automatic history reset on `GpuWorld` swap.
+- **Changed (`svet-world`, ADR-0091, Plans 0116, 0148, 0150, 0151):** `plant::{Cut, XyBox,
+  lay_in}` culls planted drapes to chunks their XY/Z boxes reach; `StampedSource` delegates
+  disjoint `fill` and `fill_clip` queries through a spatial AABB BVH, `ChunkMips` packs on the
+  stack, and `Prefab` builds non-cubic mip bounds; pending stamps peek into `Tier::LodOnly` and
+  notify `Streamer::note_edits` on `Full` promotion so stamped structures appear in LOD and far
+  clips; `Streamer::commit_residency` updates residency and LOD maps outside
+  `world.store.write_lock()` (`World::clips_in_window`); `solid_gradient`, support and collapse
+  ops enforce `i64`/`CellCoord` bounds, `ChunkExtent::{size, len}` saturate, and
+  `WireError::PrefabSize` refuses zero or out-of-range prefab dimensions.
+- **Breaking (`svet-net`, Plan 0148 and post-0.97.0 hardening):** `Server::resimulate` takes a
+  final `max_tick` parameter and returns `Result<OpLog, ResimError>` (non-exhaustive), refusing
+  tick limits, descending ticks, boundary mismatches, duplicate boundaries, trailing unemitted
+  ops and exhausted sequence numbers instead of panicking; `Server::tick` caps per-client
+  (`256 KiB`) and per-tick (`1 MiB`) input bytes, and `Client` treats `u32::MAX` as terminal.
+- **Changed (`svet-script-wasm`, `svet-assets`, `svet-dst`, Plan 0148):** `wasmtime` and
+  `wasmtime-wasi` bump to `=50.0.5` (`RUSTSEC-2026-0691..0693`), `WorkRates::apply_bound`
+  pre-charges op and region fuel before `Host::apply` mutates the world, and WASI `ready_timer`
+  closes its `Ready` resource on subscribe error; `VoxScene::load` builds sparse `Prefab`s
+  (`MAX_TOTAL_VOXELS` 128M, `i64` placement bounds), `Rig::parse` caps part counts before graph
+  walks, `MaterialFile::parse` caps rows at `u16::MAX`, and `svet_dst::corrupt` exercises all
+  asset, audio, save and wire decoders.
+- **Changed (`svet-audio`, `svet-sim`, `svet-entity`, `svet-app`, Plans 0148, 0150):**
+  `svet-audio` runs 8-frame dual-ear SIMD HRTF convolution and two-slice echo rings (`-45%`
+  32-voice mixer time), compile-time 256-frame raised-cosine turning crossfades, and non-finite
+  float guards across `Hrtf::{load, nearest}` and the reverb FDN; `svet-sim` clamps `sweep*`
+  deltas to `2^31` fixed units, bounds `CharacterController` `wish` and clears 1-voxel parapet
+  lips, and reuses `SurfaceMover` `Boxes` scratch while suppressing shallow side-wall hijack and
+  concave crease ping-pong; `ComposedPose` normalizes root and child `root_q` identically and
+  `EntitySet::raycast` guards `i128` overflow; `svet-app` adds `Input::{button_held, button_up}`,
+  delivers releases through overlays, gates raw mouse motion on focus, skips swapchain work
+  while minimized or zero-sized, and phase-locks `Pacing::Cap` deadlines.
+- **Removed & changed (`flythrough`, `ruins`, `castle`, workspace):** removed `--look
+  trilinear8`, `--no-record-sky`, `--no-record-hold`, eighteen unused flags (`--bench-at`,
+  `--young-filter`, `--light-cap`, `--loading-fade`, `--sky-history`, `--key-history`,
+  `--key-cap`, `--light-samples`, `--landing-fade`, `--queue-rule-audit`, `--color-drift-amount`,
   `--probe-rays`, `--probe-slices`, `--atrous-iterations`, `--lights-bounce`, `--sync-budget`,
-  `--bake-depth` and `--bake-slots`. With them go `run.json`'s `queue.rule_audit` object,
-  the `rule audit` clause of the `bake queue:` line and the debug page's `landing fade`
-  entry.
-- **Breaking (`svet-render`):** four lighting settings are gone, each fixed at what its default
-  was: `Lighting::probe_rays` and `probe_slices` (64 rays, one probe in 8; `Lighting::rays`,
-  `slices` and `MAX_PROBE_RAYS` are now the constants `Lighting::PROBE_RAYS` and
-  `PROBE_SLICES`), `Lighting::landing_fade` (off: a landing block's sky visibilities change
-  in the frame it lands; a dig's held record still fades them) and `Lighting::key_cap` (no
-  cap on a key ray or on the entities' sun walk). Their rows leave `RenderSettings::FIELDS`:
-  `lighting.probe_rays`, `lighting.probe_slices`, `lighting.landing_fade` and
-  `lighting.key_cap`. A struct literal that names one drops the field; no image moves.
-- **Removed (`svet-render`):** the live queue's rule audit (`bake::RuleAudit`,
-  `bake::AuditDiffer`, `BakeQueue::rule_audit`, `QueueStats::rule_audit`) and the bake
-  thread's two reading knobs, `LightStoreMut::set_bake_depth` and `set_bake_slots`; the
-  thread runs at `bake::THREAD_DEPTH` and `bake::THREAD_SLOTS`. `RuleMissed`'s counts by
-  exclusion read 0: the audit's branch was their last feed.
-- **Breaking (`svet-net`):** `Server::resimulate` takes a last parameter, `max_tick`, and
-  returns `Result<OpLog, ResimError>`. A save's last tick is a number in the file and its idle
-  ticks are in neither log, so the caller states the last tick it accepts (`u64::MAX` for logs
-  it wrote itself) and a later one is `ResimError::TickLimit` before any tick runs. Logs no
-  session wrote are refused instead of panicking: ticks that descend (`TickOrder`), a boundary
-  below the seq the re-run reached (`Differs`), seqs past `u32::MAX` (`SeqSpace`).
-- **Added (`svet-net`):** `ResimError` (non-exhaustive).
-- **Added (`svet-world`):** `WireError::PrefabSize`: `Prefab::decode`, `Prefab::decode_dense`
-  and through them `LogFile::decode` refuse a prefab record with a dimension of zero or past
-  `i32::MAX`. A match on `WireError` already needs a wildcard arm (it is non-exhaustive).
-- **Changed (`svet-net`):** a `Client` that takes the seq `u32::MAX` treats every later
-  announcement as a duplicate (seqs do not wrap) instead of overflowing; `Server::tick`
-  panics with its own message when a session's seqs are spent.
-- **Changed (`svet-world`, `svet-sim`):** `ChunkExtent::size` and `len` saturate for an
-  extent wider than `i32`; the support query gives a cell on the edge of the `i32` range no
-  neighbour past it; `sweep`, `sweep_with_stats` and `sweep_sphere` clamp each delta component
-  to 2^31 fixed units, the bound their documentation named.
-- **Removed (`svet-render`, `svet-runtime`):** public names nothing read:
-  `internals::MARCH_WGSL`, `internals::PALETTE_ENTRIES`, `internals::STORE_COARSE_READS`,
-  `debug::MarchTimer` (an alias: name `PassTimer`), `debug::gradient_strata`,
-  `EntityMirror::pool_free_bytes` and `pool_largest_free_bytes` (`EntityMirror::pool()`
-  gives the `VolumePool` that answers both) and `startup::Stages::load_progress`.
-- **Added (`svet-render`):** `BakeError::Device`, the message of a device poll that failed
-  while a bake waited on a read-back. A one-shot bake and a lockstep queue step return it;
-  before, the wait ignored the error and polled again without end.
+  `--bake-depth`, `--bake-slots`), `run.json`'s `queue.rule_audit`, and seven closed-plan
+  `far-read` rig files (`report::SYNC_FIELDS` adds `far_us`); `Ruins` adds canyon band early-outs
+  and thread-local halo/site caches, `--woods sizes` grows tree-crown clusters in parallel, and
+  `castle` flattens foundation/roof tiles; `README.md` and `docs/images/` refresh to the curated
+  11-image set.
 
 ## [0.97.0] - 2026-12-15
 
