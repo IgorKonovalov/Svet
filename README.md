@@ -378,7 +378,7 @@ For a full loop with streaming, creatures, lights and sound, read [the fly-throu
 - [Networking over QUIC, with late join from a seed and the log](docs/roadmap.md#m9-networking)
 - [Lua for client-side scripts](docs/roadmap.md)
 - [Sand, fire and flowing liquids at chunk scale](docs/adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)
-- [Hundreds of creatures at once](docs/backlog/entities.md#hundreds-or-thousands-of-entities)
+- [Hundreds of creatures at once](docs/backlog-archive.md#hundreds-or-thousands-of-entities)
 - [Levels and logic written as text, then compiled](docs/adrs/0072-designer-authoring-is-a-layered-text-stack-text-files-a-separate-compiler-an-optional-editor.md)
 
 ## Development

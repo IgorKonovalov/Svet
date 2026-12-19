@@ -291,5 +291,8 @@ pub struct Wind {                              // settings::Wind, Phase 4
 
 ## Followups
 
+- Folded for the spike amendment (2026-12-19): cut the plan at its spike (build and judge arm A 10 cm blades before
+  building arm B 5 cm fine grid, owner answer 6a), and check near grass-slope contour dot rings and low-sun slope moire
+  at the `--spawn meadow` baseline pose.
 - The ADR at the Phase 2 verdict (the fine layer, or a passable class).
 - Fire as fine cosmetic voxels (the backlog's "Flames made of real voxels") if arm B wins.

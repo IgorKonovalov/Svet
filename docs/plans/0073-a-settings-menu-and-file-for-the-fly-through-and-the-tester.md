@@ -350,7 +350,8 @@ the phases above are left as written; this adds to **Phase 3**'s rows.
 
 ## Followups
 
-- Plan 0071's render example, or a later one, shows a consumer serialising `RenderSettings`
-  itself (owner, 2026-11-12); the backlog carries it.
+- Folded into this plan's 3-phase rewrite (2026-12-19): join the field table to `svet_runtime::inspect`'s `tree` / `set`
+  seam for `svet-editor`, and show a consumer serialising `RenderSettings` in or beside `svet-render`'s compiled render
+  example.
 - If a second consumer writes the same field table, a superseding ADR may move it into the engine
   (ADR-0058, Alternative A).

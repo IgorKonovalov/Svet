@@ -86,9 +86,6 @@ Open misses:
 - Primary rays and lighting (RENOIR, outdoors): below the floor's class; Portable is its profile,
   the forest's light pass has no lever left in the shipped settings (Plan 0096's "What this plan
   does NOT do"); the perf plan's.
-- Denoise outdoors (RTX): the temporal pass at the render resolution, 3.0 to 3.2 ms over 960 x 540
-  against the 2.0 ms line; disclosed and not tuned by Plan 0136. The pass or the line moves at the
-  owner's word; the backlog's "Plan 0136's leftovers". The wall line at ratio 2 is owed a reading.
 - Upscale (RENOIR): FSR 2's cost at 1080p output; Portable is its profile.
 - In view landed (RTX forest) and the submits fed: the tiered order (ADR-0048, kept by Plan 0099's
   ruling) and a bake step longer than a frame; the backlog's "The bake thread's feed on the RTX".

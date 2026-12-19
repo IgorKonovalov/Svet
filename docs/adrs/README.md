@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0122.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0124.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -140,6 +140,8 @@ the status.
 | [0119](0119-the-coarsest-levels-casters-toward-the-key-light-fill-before-finer-levels-in-view.md) | The coarsest level's casters toward the key light fill before finer levels in view | accepted 2026-12-18 (Plan 0145), Outcome; supersedes part of 0116 |
 | [0120](0120-a-video-take-is-a-headless-path-run-with-every-frame-settled.md) | A video take is a headless path run with every frame settled | accepted (Plan 0146) |
 | [0121](0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md) | Translucent glass transmits coloured daylight and reflects sky and store light | proposed (Plan 0155) |
+| [0122](0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md) | Direct sun shadows are a unified 3D hierarchical walk with sun-invariant prefiltered normals | proposed (Plan 0156) |
+| [0123](0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md) | Per-part leaf culling lifts MAX_PARTS to 32 and sockets pose child entities | proposed (Plan 0163) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

@@ -585,6 +585,10 @@ each. Empty is fine.)_
 
 ## Followups
 
+- Folded for the `0085a` / `0085b` split redraft (2026-12-19): drop unused `MirrorPool::queue` in
+  `crates/svet-runtime/src/entity_pool.rs` (Plan 0129 close), fix 1-frame missing entity sun shadow after
+  `Frame::reset_history` (Plan 0140 close), and reuse Plan 0084's `StampPolicy::IntoAir` in `0085b` instead of a second
+  into-air mechanism (owner answer 9a, 2026-12-15).
 - Plan 0077's re-read (architect, before its lane or at this plan's): the picker's clip row
   gains a `variant < base >` row, whichever lane is later.
 - Plan 0082's re-read against this plan: the bake's inverse under a scale, and a scaled case

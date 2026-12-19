@@ -3,8 +3,8 @@
 > **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M9 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0030, ADR-0047, ADR-0070, ADR-0090, ADR-0118, ADR-0121
-> **Runs:** serial on the GPU lock, after Plan 0153 merges
+> **Related ADRs:** ADR-0030, ADR-0047, ADR-0070, ADR-0090, ADR-0118, ADR-0121, ADR-0122
+> **Runs:** Phase 1 runs in parallel with Plan 0156 Phase 1; Phases 2–6 run on the GPU lock after Plan 0156's near 3D sun walk merges (owner 3a, 2026-12-19)
 
 ## TL;DR
 
@@ -47,15 +47,15 @@ Phase 1 runs a diagnostic spike at the castle poses to separate dawn apse blotch
 
 ### Phase 5: Owner castle window across dawn, noon and dusk
 - **Owner skill:** human
-- **What:** Rehearse a dawn/noon/dusk castle sheet (`scripts/rehearse-window.mjs`) and run one live Linux window (`--source outdoor --castle` across `apse`, `nave`, `crossing`, `ward`, `approach`, `skyline` at `06:30`, `12:00`, `18:30`, plus cave `--castle-shot crossing`) verifying glass, light shafts and interior light.
+- **What:** Rehearse a dawn/noon/dusk castle sheet (`scripts/rehearse-window.mjs`) and run one live Linux window (`--source outdoor --castle` across `apse`, `nave`, `crossing`, `ward`, `approach`, `skyline`, plus cave `--castle-shot crossing` and tunnel mouth) verifying glass, shafts, closed-hall provisional sky glow and interior light.
 - **Files touched:** `docs/plans/logs/0155.md`
-- **Done when:** Rehearsal sheet cells pass automated sanity checks and the owner confirms in the live Linux window that stained glass looks like daylight-backed glass from inside and dark sky-reflecting glass from outside, sunlit haze no longer leaks through walls or church roofs, light shafts read naturally, and dawn interiors are clean.
+- **Done when:** Rehearsal sheet cells pass automated sanity checks and the owner confirms in the live Linux window that stained glass looks like daylight-backed glass from inside and dark sky-reflecting glass from outside, sunlit haze and closed-hall provisional sky glow no longer leak indoors, light shafts read naturally, and dawn interiors and cave mouth are clean.
 
 ### Phase 6: Re-bless castle goldens, refresh README stills and record NFR readings
 - **Owner skill:** dev
-- **What:** Remove any temporary Phase 1 diagnostic hooks, accept ADR-0121, re-bless `castle_sun_nave_golden`, `castle_sun_ward_golden`, `castle_gate_golden`, `portable_profile_golden` and `translucent` goldens on lavapipe, refresh `castle.webp`, `castle-skyline.webp` and `castle-candles.webp` (`shoot-images.mjs --check`), and record RTX 3080 and RENOIR NFR §2 timings.
+- **What:** Remove temporary Phase 1 hooks, accept ADR-0121, re-bless `castle_sun_nave_golden`, `castle_sun_ward_golden`, `castle_gate_golden`, `cutaway_level_golden`, `portable_profile_golden` and `translucent` goldens on lavapipe, refresh `castle*.webp` (`shoot-images.mjs --check`), and record RTX 3080 and RENOIR NFR §2 timings.
 - **Files touched:** `apps/flythrough/tests/goldens/`, `crates/svet-render/tests/goldens/`, `docs/images/castle.webp`, `docs/images/castle-skyline.webp`, `docs/images/castle-candles.webp`, `docs/images/shots.json`, `docs/adrs/0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md`, `docs/adrs/README.md`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/plans/logs/0155.md`, `docs/backlog/look-and-light.md`, `docs/backlog.md`
-- **Done when:** All tests in `gpu_castle_golden` (including previously held `castle_sun_nave_golden` soak) and `gpu_translucent` pass at `0.0000 %` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe; `node scripts/shoot-images.mjs --check` passes (`11/11`); RTX 3080 Floor (`1920x1080`) frame cost stays within `docs/nfr.md` §2 Lighting (`<= 4.0 ms`), Denoise (`<= 2.0 ms`) and Post (`<= 3.0 ms`) budgets (and Rich shaft march within Rich's `6.0 ms` rich-forms budget); RENOIR night cells are filed or queued; and workspace gate + `ci-cheap.mjs` (20/20) exit 0.
+- **Done when:** All tests in `gpu_castle_golden` (including previously held `castle_sun_nave_golden` soak), `cutaway_level_golden` (committed byte match) and `gpu_translucent` pass at `0.0000 %` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe; `node scripts/shoot-images.mjs --check` passes (`11/11`); RTX 3080 Floor (`1920x1080`) frame cost stays within `docs/nfr.md` §2 Lighting (`<= 4.0 ms`), Denoise (`<= 2.0 ms`) and Post (`<= 3.0 ms`) budgets (and Rich shaft march within Rich's `6.0 ms` rich-forms budget); RENOIR night cells are filed or queued; and workspace gate + `ci-cheap.mjs` (20/20) exit 0.
 
 ## Data shapes
 
@@ -97,6 +97,7 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-19 | architect | Runs, 5–6 | Sequence Phases 2–6 after Plan 0156's near 3D sun walk (owner 3a); fold closed-hall sky-glow / `cave_mouth` window check and `cutaway_level.png` byte re-bless. |
 
 ## Implementation log
 

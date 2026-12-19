@@ -445,3 +445,7 @@ _(Facts for the architect. No recommendations, and no suggested version bump.)_
 - **Outstanding `human` phases:** which, or none
 
 ## Followups
+
+- Folded for the pre-lane amendment (2026-12-19): update `Part.coarse` formulas and add a scaled coarse-part test, drop
+  removed `--lighting` flags, split `crates/svet-assets/src/rig.rs` under the 1,200-line cap, and verify entity sun
+  shadows (`ADR-0117`, including frame 0 after a history reset).

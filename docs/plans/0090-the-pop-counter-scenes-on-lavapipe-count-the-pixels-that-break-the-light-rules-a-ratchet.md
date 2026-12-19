@@ -421,5 +421,8 @@ each. Empty is fine.)_
 
 ## Followups
 
+- Folded for the soak-tier redraft (2026-12-19): add a stamped `--source outdoor --castle` scene (eye inside at noon,
+  counting rule breaks over settle; the old key-mean fade-in half is void since near light history and `KeyFar::Ray`
+  left), and gate continuation on Phase 1 proving bit-stable lavapipe counts across 3 runs (owner answer 11a).
 - A pop grouping by connected size on screen, if the owner's eye and the counts disagree.
 - The counter's scenes on the RTX as readings beside lavapipe's, once per release.
