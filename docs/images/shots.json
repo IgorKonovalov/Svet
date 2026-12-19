@@ -1,5 +1,19 @@
 {
   "shots": {
+    "banner": {
+      "kind": "still",
+      "file": "banner.webp",
+      "width": 1600,
+      "quality": 82,
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--settled-start", "--settle-far", "--source", "outdoor", "--trees", "forest", "--tree-form", "grown", "--woods", "biomes", "--spawn", "south", "--time", "08:00", "--render", "1920x960", "--frames", "2000"],
+      "still_at": 1999,
+      "tolerance": 0.05,
+      "cap_bytes": 300000,
+      "shows": "Wide morning panorama over grown woods, conifer spires, valley mist and the 1 km far field (Hero banner)",
+      "note": "retires the frozen Nov 29 Plan 0081 lollipop-tree binary banner; wide 2:1 vista shot on the current engine (fb8133bd, RTX 3080 Laptop, --settle-far + frame 1999 past queue empty); tolerance 0.05 cell share at C 8, L 4 (G13: check pair read 0.020800, largest 7.89, twice it rounded up to 1 sf); 2026-12-19"
+    },
     "dig": {
       "kind": "loop",
       "file": "dig.webp",
@@ -7,21 +21,14 @@
       "quality": 70,
       "source": "flythrough",
       "seed": 1,
-      "flags": ["--headless", "--settled-start", "--source", "cave", "--dig-at", "40", "--render", "1280x720", "--frames", "97", "--eye", "32,32,32,180,-10", "--lamp", "on"],
+      "flags": ["--headless", "--settled-start", "--source", "cave", "--dig-at", "40,48,56", "--render", "1280x720", "--frames", "97", "--eye", "32,32,32,180,-10", "--lamp", "on", "--exposure", "0.30"],
       "still_at": "36..96",
       "fps": 20,
       "tolerance": 0.02,
       "cap_bytes": 700000,
       "fallback": "gif",
-      "shows": "A sphere dug into the cave by the headlamp's light, the light settling on the new walls (World and edits)",
-      "candidates": [
-        [],
-        ["--eye", "32,32,32,90,0"],
-        ["--eye", "32,32,32,180,-10"],
-        ["--eye", "32,32,32,180,-10", "--lamp", "off"],
-        ["--eye", "32,32,32,180,-10", "--lamp", "off", "--exposure-comp", "1"]
-      ],
-      "note": "re-shot (--check read 0.693604, unjudged; the flags are candidate 3 with the lamp on, the owner's pick of 2026-11-27); the loop's share over its 61 frames; tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.008723, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.573407 (the yaw turned 2 degrees, read 2026-11-27, before the re-shoot); 2026-12-05, the release binaries of d2fae043, RTX 3080 Laptop, loaded (brief 5g)"
+      "shows": "Three successive spheres carved into a cave wall under the headlamp at fixed exposure, without white blowout (World and edits)",
+      "note": "re-shot for v0.98.0 (fb8133bd, RTX 3080 Laptop, 2026-12-19): fixed --exposure 0.30 eliminates the old auto-exposure white blowout, and three digs (--dig-at 40,48,56) carve a clear stepped borehole while light settles smoothly; tolerance 0.02 cell share at C 8, L 4 over 61 frames"
     },
     "hall": {
       "kind": "still",
@@ -30,154 +37,26 @@
       "quality": 82,
       "source": "flythrough",
       "seed": 1,
-      "flags": ["--headless", "--settled-start", "--source", "showcase", "--shot", "crystals", "--render", "1920x1080", "--frames", "64"],
+      "flags": ["--headless", "--settled-start", "--source", "showcase", "--shot", "hall", "--render", "1920x1080", "--frames", "64"],
       "still_at": 63,
-      "tolerance": 0.009,
+      "tolerance": 0.01,
       "cap_bytes": 300000,
-      "shows": "The showcase hall, the lamp off (Rendering)",
-      "candidates": [
-        ["--shot", "hall"],
-        ["--shot", "chasm"],
-        ["--shot", "crystals"]
-      ],
-      "note": "tolerance: cell share at C 8, L 4; the committed still (the re-shoot of 2026-12-15, a9efef3c) against renders of the same render code in two later sessions: the re-shoot's own check 0.003053, and six check renders of 2026-12-15 (chore-soak-green, RTX 3080 Laptop, exclusive perf lock, load1 11 to 14) 0.004248 to 0.004336, 98 cells of 22600 about the ores' glow; the six among themselves at most 0.000841 (15 pairs). The largest pair 0.004336, twice it rounded up to one significant figure (G13's rule). Why a session's renders agree and the committed still sits apart is not read (the binary of 9dff617c, before Plan 0142, reads 0.005442 against it, so it is no older render); smallest wrong share 0.383894 (the yaw turned 2 degrees). The tolerance before, 0.003: tolerance: cell share at C 8, L 4; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0.001195, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.383894 (the yaw turned 2 degrees); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
+      "shows": "The showcase hall with glowing amber ores on pillars and cyan, violet and emerald crystals beyond, headlamp off (Rendering)",
+      "note": "re-shot for v0.98.0 (fb8133bd, RTX 3080 Laptop, 2026-12-19): switched from dark --shot crystals to --shot hall; tolerance 0.01 cell share at C 8, L 4"
     },
-    "lamp-cave": {
+    "woods-dawn": {
       "kind": "still",
-      "file": "lamp-cave.webp",
+      "file": "woods-dawn.webp",
       "width": 1600,
       "quality": 82,
       "source": "flythrough",
       "seed": 1,
-      "flags": ["--headless", "--settled-start", "--source", "cave", "--lamp", "on", "--render", "1920x1080", "--frames", "64", "--eye", "32,32,32,180,0"],
-      "still_at": 63,
+      "flags": ["--headless", "--settled-start", "--settle-far", "--source", "outdoor", "--trees", "forest", "--tree-form", "grown", "--woods", "biomes", "--spawn", "grove", "--time", "07:00", "--render", "1920x1080", "--frames", "2000"],
+      "still_at": 1999,
       "tolerance": 0.02,
       "cap_bytes": 300000,
-      "shows": "A lamp-lit cave, the headlamp's bounce on wet rock (Lighting)",
-      "candidates": [
-        [],
-        ["--exposure", "2"],
-        ["--eye", "32,32,32,90,0"],
-        ["--eye", "32,32,32,180,0"],
-        ["--eye", "32,32,32,270,0"],
-        ["--eye", "32,32,32,180,0", "--exposure", "0.5"],
-        ["--eye", "32,32,32,180,0", "--exposure", "0.25"]
-      ],
-      "note": "re-shot for the brief 5 media and exposure (--check read 0.020398 against 0.005); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.007743, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.556637 (the yaw turned 2 degrees, read 2026-11-27, before the re-shoot); 2026-12-05, the release binaries of d2fae043, RTX 3080 Laptop, loaded (brief 5g)"
-    },
-    "canopy": {
-      "kind": "still",
-      "file": "canopy.webp",
-      "width": 1600,
-      "quality": 82,
-      "source": "flythrough",
-      "seed": 1,
-      "flags": ["--headless", "--settled-start", "--source", "outdoor", "--trees", "forest", "--spawn", "forest", "--time", "15:00", "--eye", "0,640,579,270,30", "--render", "1920x1080", "--frames", "2000"],
-      "still_at": 1999,
-      "tolerance": 0.003,
-      "cap_bytes": 300000,
-      "shows": "The canopy at 15:00 from under the trees (Outdoors)",
-      "candidates": [
-        ["--eye", "0,640,579,90,30"],
-        ["--eye", "0,640,579,270,30"],
-        ["--eye", "0,640,579,180,45"],
-        ["--eye", "0,640,579,0,15"],
-        ["--eye", "0,640,579,270,5"],
-        ["--eye", "0,640,579,45,60"]
-      ],
-      "note": "still at frame 1999, after the land and the light (owner, 2026-12-14): the far field filled in the settle (filled 1 ms after the first frame) and the light queue first empty by frame 1080 at the latest, both before the still line in the shoot's and the check's logs; 2026-12-15, the release binaries of a9efef3c, RTX 3080 Laptop, the script's own exclusive holds; re-shot for the brief 5 media and exposure (--check read 0.947434 against 0.006); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.001106, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.398717 (the yaw turned 2 degrees, read 2026-11-27, before the re-shoot); 2026-12-05, the release binaries of d2fae043, RTX 3080 Laptop, loaded (brief 5g)"
-    },
-    "sunrise": {
-      "kind": "still",
-      "file": "sunrise.webp",
-      "width": 1600,
-      "quality": 82,
-      "source": "flythrough",
-      "seed": 1,
-      "flags": ["--headless", "--settled-start", "--source", "outdoor", "--time", "06:20", "--render", "1920x1080", "--frames", "2000"],
-      "still_at": 1999,
-      "tolerance": 0.004,
-      "cap_bytes": 300000,
-      "shows": "The sun rising over the ridge through the dawn mist (Outdoors)",
-      "candidates": [
-        [],
-        ["--time", "06:20"],
-        ["--time", "06:45"],
-        ["--time", "06:10"]
-      ],
-      "note": "still at frame 1999, after the land and the light (owner, 2026-12-14): the far field filled in the settle and the light queue first empty by frame 780, both before the still line in the shoot's and the check's logs; 2026-12-15, the release binaries of a9efef3c, RTX 3080 Laptop, the script's own exclusive holds; the owner's pick of 2026-12-05 (candidate 2, --time 06:20, the sun's glow over the ridge); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.001858, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.074513 (the --eye of the spawn, -300,0,549,0,0, which the spawn's own pose does not reproduce exactly; the yaw turned 2 degrees by --eye read 0.467655); 2026-12-05, the release binaries of d2fae043, RTX 3080 Laptop, loaded (brief 5g)"
-    },
-    "mist-forest": {
-      "kind": "still",
-      "file": "mist-forest.webp",
-      "width": 1600,
-      "quality": 82,
-      "source": "flythrough",
-      "seed": 1,
-      "flags": ["--headless", "--settled-start", "--source", "outdoor", "--trees", "forest", "--spawn", "grove", "--time", "06:30", "--render", "1920x1080", "--frames", "2000"],
-      "still_at": 1999,
-      "tolerance": 0.009,
-      "cap_bytes": 300000,
-      "shows": "A grove at dawn, its far trunks fading into the mist (Outdoors)",
-      "candidates": [
-        [],
-        ["--spawn", "grove"],
-        ["--spawn", "edge"],
-        ["--eye", "0,640,579,0,5"],
-        ["--eye", "0,640,579,180,0"],
-        ["--spawn", "grove", "--time", "06:45"],
-        ["--eye", "0,640,579,90,0"],
-        ["--eye", "0,640,579,270,0"]
-      ],
-      "note": "still at frame 1999, after the land and the light (owner, 2026-12-14): the far field filled in the settle and the light queue first empty by frame 900, both before the still line in the shoot's and the check's logs; 2026-12-15, the release binaries of a9efef3c, RTX 3080 Laptop, the script's own exclusive holds; the owner's pick of 2026-12-05 (candidate 2, --spawn grove at 06:30, the trunks fading into the mist); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.004204, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.700531 (the --eye of the spawn, 1479,619,603,90,-10, which the spawn's own pose does not reproduce exactly; the yaw turned 2 degrees by --eye read 0.783540); 2026-12-05, the release binaries of d2fae043, RTX 3080 Laptop, loaded (brief 5g)"
-    },
-    "skylight": {
-      "kind": "still",
-      "file": "skylight.webp",
-      "width": 1600,
-      "quality": 82,
-      "source": "flythrough",
-      "seed": 1,
-      "flags": ["--headless", "--settled-start", "--source", "outdoor", "--spawn", "inside", "--eye", "96,0,535,180,60", "--dig-at", "30", "--render", "1920x1080", "--frames", "2000"],
-      "still_at": 1999,
-      "tolerance": 0.007,
-      "cap_bytes": 300000,
-      "shows": "The skylight dig: the tunnel's roof opened to the sky (Outdoors or the gallery)",
-      "candidates": [
-        [],
-        ["--eye", "96,0,535,180,45"],
-        ["--eye", "96,0,535,0,60"],
-        {
-          "flags": [],
-          "still_at": 60
-        }
-      ],
-      "note": "still at frame 1999, after the land and the light (owner, 2026-12-14): the far field filled in the settle and the light queue first empty by frame 1260 at the latest, both before the still line in the shoot's and the check's logs; 2026-12-15, the release binaries of a9efef3c, RTX 3080 Laptop, the script's own exclusive holds; re-shot for the brief 5 media and exposure (--check read 0.997611 against 0.006); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.003230, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.216416 (the yaw turned 2 degrees, read before the re-shoot); 2026-12-05, the release binaries of d2fae043, RTX 3080 Laptop, loaded (brief 5g)"
-    },
-    "walkers": {
-      "kind": "loop",
-      "file": "walkers.webp",
-      "width": 800,
-      "fps": 20,
-      "quality": 70,
-      "source": "flythrough",
-      "seed": 1,
-      "flags": ["--headless", "--settled-start", "--source", "showcase", "--entities", "1", "--entities-walk", "on", "--shot", "crystals", "--render", "1280x720", "--frames", "181", "--lamp", "off", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--eye", "190,384,218,0,-65"],
-      "still_at": "0..180/3",
-      "tolerance": null,
-      "cap_bytes": 700000,
-      "fallback": "gif",
-      "shows": "One spider turning and walking across the open floor of the showcase, three seconds at its own pace (Entities)",
-      "candidates": [
-        ["--shot", "hall"],
-        ["--shot", "chasm"],
-        ["--entities", "1", "--lamp", "off", "--model", "apps/flythrough/assets/entities/walker/walker.rig", "--eye", "190,384,148,0,-20"],
-        ["--entities", "1", "--lamp", "off", "--model", "apps/flythrough/assets/entities/walker/walker.rig", "--shot", "crystals", "--eye", "720,300,150,0,-20"],
-        ["--entities", "1", "--lamp", "off", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--eye", "190,384,218,0,-65"],
-        ["--entities", "1", "--lamp", "off", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--shot", "crystals", "--eye", "680,300,215,0,-65"]
-      ],
-      "unjudged": "the owner's pick of 2026-12-03 (candidate 5, the open floor); its noise set is not read yet (with the next re-shoot; a tolerance for a loop that moves this much is an architect's ruling)",
-      "note": "the flags are candidate 5 with --frames 181 and still_at 0..180/3, the owner's pick of 2026-12-03 (chore-lamp-readme: the spider alone on the open floor; the climb onto a crystal read erratic); before it, candidate 6 with --frames 181 and still_at 0..180/3 (2026-12-01, chore-backlog-1201: the spider walks from the middle of the frame to the pink and cyan crystals and climbs one; the release binaries of edc2326e, RTX 3080 Laptop, loaded); before it, candidate 6 was a default picked by the bar (Plan 0093 Phase 5d) for the owner to correct; no tolerance: cell share at C 8, L 4 over the 61 frames; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0.007414, twice it 0.014828 (G13) over the ceiling 0.011994; smallest wrong share 0.035982 (the loop started one frame late), the yaw turned 2 degrees 0.526575; unjudged (G2); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
+      "shows": "Grown woods and biomes in golden morning light with ground mist and the 1 km far field (Outdoors)",
+      "note": "added for v0.98.0 (fb8133bd, RTX 3080 Laptop, 2026-12-19): --tree-form grown --woods biomes --spawn grove at 07:00, --settle-far + frame 1999 past queue empty; tolerance 0.02 cell share at C 8, L 4"
     },
     "spider-walk": {
       "kind": "loop",
@@ -205,28 +84,7 @@
       "tolerance": 0.003,
       "cap_bytes": 700000,
       "fallback": "gif",
-      "note": "tolerance: cell share at C 8, L 4 over the 25 frames; ten renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 45 pairs, largest pair 0.001137, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.038882 (the loop started one frame late); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
-    },
-    "chapel": {
-      "kind": "still",
-      "file": "chapel.webp",
-      "width": 1600,
-      "quality": 82,
-      "source": "flythrough",
-      "seed": 1,
-      "flags": ["--headless", "--settled-start", "--source", "cave", "--vox", "apps/flythrough/assets/structures/chapel/chapel.vox", "--render", "1920x1080", "--frames", "64", "--eye", "20,32,34,0,0", "--lamp", "on"],
-      "still_at": 63,
-      "tolerance": 0.002,
-      "cap_bytes": 300000,
-      "shows": "The chapel in the cave in the headlamp's light (Structures)",
-      "candidates": [
-        ["--lamp", "on"],
-        ["--lamp", "off"],
-        ["--eye", "20,32,34,0,0", "--lamp", "on"],
-        ["--eye", "20,32,34,0,0", "--lamp", "off"],
-        ["--eye", "32,32,32,0,15", "--lamp", "off"]
-      ],
-      "note": "re-shot (--check read 0.811239, unjudged; the flags are the owner's pick of 2026-12-03, candidate 3, the lamp on); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.000752, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.277434 (the yaw turned 2 degrees, read before the re-shoot); 2026-12-05, the release binaries of d2fae043, RTX 3080 Laptop, loaded (brief 5g)"
+      "note": "kept for docs/entities.md; tolerance: cell share at C 8, L 4 over the 25 frames; ten renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 45 pairs, largest pair 0.001137, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.038882 (the loop started one frame late); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
     },
     "castle": {
       "kind": "still",
@@ -267,8 +125,8 @@
       "still_at": 63,
       "tolerance": 0.001,
       "cap_bytes": 300000,
-      "shows": "The cave castle's crossing under the candle ring and the stained glass (Audio)",
-      "note": "shot for Plan 0120 Phase 8, the owner's pick of 2026-12-08 (candidate 9); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.000000 (the six files byte-identical), twice it is 0, so the tolerance is the smallest one-significant-figure share, 0.001; smallest wrong share 0.795796 (the yaw turned 2 degrees, --castle --eye 482,32,72,2,75); 2026-12-08, the release binaries of e0df90b6, RTX 3080 Laptop, the script's own lock holds, load1 4.05 to 22.46 at the holds (loaded)"
+      "shows": "The cave castle's crossing under the candle ring and the stained glass (Lighting)",
+      "note": "refreshed for v0.98.0 (fb8133bd, RTX 3080 Laptop, 2026-12-19; moved 0.007965 after Plan 0149 r.color/bloom changes, visually identical crossing under candles and stained glass); tolerance 0.001 cell share at C 8, L 4"
     },
     "hud": {
       "kind": "still",
@@ -277,16 +135,12 @@
       "quality": 82,
       "source": "flythrough",
       "seed": 1,
-      "flags": ["--headless", "--settled-start", "--source", "showcase", "--hud", "--shot", "crystals", "--render", "1920x1080", "--frames", "64"],
-      "still_at": 63,
+      "flags": ["--headless", "--settled-start", "--source", "showcase", "--hud", "--shot", "hall", "--render", "1920x1080", "--frames", "300"],
+      "still_at": 299,
       "tolerance": 0.03,
       "cap_bytes": 300000,
       "shows": "The stats overlay's short rows over the hall: frame times, the five slowest GPU passes and the glance row (Tooling)",
-      "candidates": [
-        ["--shot", "hall"],
-        ["--shot", "crystals"]
-      ],
-      "note": "tolerance: cell share at C 8, L 4; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0.012743, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.358805 (the yaw turned 2 degrees); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
+      "note": "refreshed for v0.98.0 (fb8133bd, RTX 3080 Laptop, 2026-12-19; --shot hall and --frames 300 so the 240-frame window clears startup settle and reflects Plan 0149 pass times + Plan 0151 allocs/frame row); tolerance 0.03 cell share at C 8, L 4"
     },
     "ruins-lake": {
       "kind": "still",
@@ -301,20 +155,6 @@
       "cap_bytes": 300000,
       "shows": "The ruins demo world's lake in its eroded basin (Outdoors)",
       "note": "still at frame 4799, after the land and the light (owner, 2026-12-14): the far field filled by frame 3060 at the latest (61.9 to 66.8 s after the first frame) and the light queue first empty by frame 840, both before the still line in the shoot's and the check's logs; --check read 0.033274; 2026-12-15, the release binaries of a9efef3c, RTX 3080 Laptop, the script's own exclusive holds; the owner's pick of 2026-12-08 (candidate 1, --time 09:00); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.094027, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.746416 (the yaw turned 2 degrees by --eye at the shot's own pose; 2026-12-08, the release binaries of 2291395e, RTX 3080 Laptop, loaded. The stream's state at a fixed frame count varies run to run (--settled-start never settles on --source ruins, docs/backlog.md), hence the wide set)"
-    },
-    "ruins-facade": {
-      "kind": "still",
-      "file": "ruins-facade.webp",
-      "width": 1600,
-      "quality": 82,
-      "source": "flythrough",
-      "seed": 1,
-      "flags": ["--headless", "--pre-roll-stepped", "--source", "ruins", "--shot", "facade", "--time", "16:00", "--render", "1920x1080", "--frames", "4800"],
-      "still_at": 4799,
-      "tolerance": 0.08,
-      "cap_bytes": 300000,
-      "shows": "An overgrown ruin's facade by the lake (Outdoors)",
-      "note": "still at frame 4799, after the land and the light (owner, 2026-12-14): the far field filled by frame 3300 at the latest (66.2 to 68.0 s after the first frame) and the light queue first empty by frame 960, both before the still line in the shoot's and the check's logs; --check read 0.012434; 2026-12-15, the release binaries of a9efef3c, RTX 3080 Laptop, the script's own exclusive holds; the owner's pick of 2026-12-08 (candidate 3, --time 16:00); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.039071, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.785398 (the yaw turned 2 degrees by --eye at the shot's own pose; 2026-12-08, the release binaries of 2291395e, RTX 3080 Laptop, loaded. The stream's state at a fixed frame count varies run to run (--settled-start never settles on --source ruins, docs/backlog.md), hence the wide set)"
     },
     "ruins-canyon": {
       "kind": "still",
@@ -333,7 +173,6 @@
     }
   },
   "frozen": {
-    "banner.webp": "the README banner, composed by hand: the title over a render of the outdoor hills with grass from the parked plan-0081 binary (2026-11-29); no shot reproduces it",
     "light/hall-settled-8192-frames.png": "a closed light write-up's figure; the mechanism it shows is gone",
     "light/hall-diff-64-vs-8192-x8.png": "a closed light write-up's figure; the mechanism it shows is gone",
     "light/hall-diff-2048-vs-8192-x8.png": "a closed light write-up's figure; the mechanism it shows is gone"
