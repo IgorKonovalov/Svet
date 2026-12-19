@@ -2,8 +2,8 @@
   "_about": "Knob caps read by scripts/check-budgets.mjs, set at the 2026-12-04 counts and set again at Plan 0133's close (2026-12-13) to the counts its removals left and at Plan 0136's close (2026-12-13) to its; line growth is read weekly with scripts/loc.mjs, not capped. A raise lifts cap and adds \"raised\": \"<date> <reason>, <who>\"; see the script header.",
   "budgets": {
     "flythrough flags": {
-      "base": 183,
-      "cap": 184,
+      "base": 172,
+      "cap": 173,
       "raised": "2026-12-12 Plan 0140's knob-growth line (--entity-sun-shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 212 and 225 to its count and that line, again 2026-12-13 at Plan 0136's close from 207 and 208 (--lighting left), and 2026-12-15 at Plan 0142's close from 206 and 208 to its count, 207 (--far-canopy left, the owner's +1 of 2026-12-13 for Plan 0137 returned); lowered 2026-12-15 by the flag-removal chore to its count, and 2026-12-16 by the unpicked-arms chore to its count, 188 (--no-record-sky left); cap raised 2026-12-16 to 189 by Plan 0146's knob-growth line (--take), owner; base and cap lowered 2026-12-17 at Plan 0145 Phase 6 by 1 to 187 and 188 (--no-record-hold left); lowered 2026-12-19 at Plan 0168 Phase 1 by 4 to 183 and 184 (--thin-rig, --seam-rig, --crisp, --band-census left)"
     },
     "render settings rows": {

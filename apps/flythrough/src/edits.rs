@@ -318,13 +318,13 @@ mod tests {
 
     use std::sync::Arc;
 
-    use crate::cave::{CaveSource, LEVEL_CHUNKS, ROCK, vault};
+    use crate::cave::{ROCK, vault};
 
     use crate::logic::DigInput;
     use crate::logic::STAMP_VERB;
     use crate::now;
 
-    use crate::{LogicChoice, RESIDENCY, ScrollSteps, cave_materials};
+    use crate::{LogicChoice, ScrollSteps, cave_materials};
 
     use svet_net::{Event, LogicError};
 
@@ -332,10 +332,8 @@ mod tests {
     use crate::cave::SHELL;
     use svet_world::{
         ChunkCoord, ChunkExtent, CoarseGrid, EditOp, EditResult, FIXED_ONE, Fixed3, MaterialId,
-        Mode, OpResult, StreamConfig, Streamer, WalkableMap, World, persist::PersistConfig,
+        Mode, OpResult, WalkableMap, World,
     };
-
-    use crate::percentile;
 
     use crate::test_support::{applied, native_net, net_tick};
 
@@ -860,98 +858,6 @@ mod tests {
         assert_eq!(*net.server.coarse(), CoarseGrid::build(&world));
         let (lines, _) = net_tick(&mut net, &[DigInput::Crumble]);
         assert_eq!(lines, ["collapse: drop unsupported regions"]);
-    }
-
-    /// Readings: measurement tests that print numbers and assert nothing a tier runs. Each is
-    /// `#[ignore]`d and run by hand, `cargo nextest run -p flythrough --lib --run-ignored only
-    /// -E 'test(=edits::tests::reading::<name>)'`; the soak and full tiers leave this module out
-    /// by its name.
-    mod reading {
-        use super::*;
-
-        /// The support query after digs from the spawn of the seed-1 level, one along each axis
-        /// at the default radius, through the logic, printed. Run with `cargo nextest run --release
-        /// -p flythrough --lib --run-ignored only --no-capture -E
-        /// 'test(=edits::tests::reading::a_dig_in_the_level_prints_the_query)'`.
-        #[test]
-        #[ignore = "a reading on the generated level, run in release"]
-        fn a_dig_in_the_level_prints_the_query() {
-            let source = CaveSource::new(1, ChunkExtent::new([0, 0, 0], LEVEL_CHUNKS));
-            let (writer, _) =
-                World::generate(source.extent, &source, &cave_materials()).into_writer();
-            let mut net = native_net(writer);
-            let origin = svet_world::center_of_voxel(source.spawn());
-            let f = FIXED_ONE;
-            for dir in [
-                [f, 0, 0],
-                [-f, 0, 0],
-                [0, f, 0],
-                [0, -f, 0],
-                [0, 0, f],
-                [0, 0, -f],
-            ] {
-                let t = now();
-                let (lines, _) = net_tick(
-                    &mut net,
-                    &[DigInput::Dig {
-                        origin,
-                        dir,
-                        radius: DIG_RADIUS,
-                    }],
-                );
-                println!("dig {dir:?}: tick {:.3} ms; {lines:?}", ms_since(t));
-            }
-        }
-
-        /// The cost of one `World::stats` call on the streamed cave at its spawn after full
-        /// residency, median of 10, which sets [`HUD_STATS_EVERY`]. Run by hand in release:
-        /// `cargo nextest run --release -p flythrough --lib --run-ignored only -E
-        /// 'test(=edits::tests::reading::world_stats_call_on_the_streamed_world_at_full_residency)'`.
-        #[test]
-        #[ignore = "a timing reading, run by hand in release"]
-        fn world_stats_call_on_the_streamed_world_at_full_residency() {
-            let source = CaveSource::unbounded(1);
-            let spawn = source.spawn();
-            let (_, mut res) = World::new(&cave_materials()).into_writer();
-            let world = Arc::clone(res.world());
-            let workers = crate::setup::default_workers();
-            let mut streamer = Streamer::new(
-                Arc::new(source),
-                StreamConfig {
-                    residency: RESIDENCY,
-                    workers,
-                    persist: PersistConfig::default(),
-                },
-            );
-            loop {
-                streamer.update(&[spawn]);
-                let _ = streamer.poll(&mut res);
-                let st = streamer.stats();
-                if st.ticks > 1 && st.in_flight == 0 && st.queued == 0 {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-            let mut ms: Vec<f64> = (0..10)
-                .map(|_| {
-                    let t = now();
-                    std::hint::black_box(world.stats());
-                    ms_since(t)
-                })
-                .collect();
-            let s = world.stats();
-            let st = streamer.stats();
-            println!(
-                "world stats call: median {:.3} ms of 10 (min {:.3}, max {:.3}); {} chunks, {} full bricks; streamer {} full, {} lod",
-                percentile(&mut ms, 50.0),
-                ms[0],
-                ms[9],
-                s.chunks,
-                s.full_bricks,
-                st.resident_full,
-                st.resident_lod
-            );
-        }
     }
 
     #[test]

@@ -146,18 +146,6 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
             },
         ),
         Flag::value(
-            &["--light-weights"],
-            "normal|face",
-            "the normal the light's filters compare",
-            move |t, v| {
-                part(t).light_weights = v.named(
-                    svet_render::settings::LightWeights::from_name,
-                    "normal or face",
-                )?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--filter"],
             "on|off",
             "the a-trous filter runs",
@@ -743,32 +731,12 @@ fn light_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
-            &["--adaptation"],
-            "eye|symmetric|instant",
-            "the auto exposure's preset",
-            |p: &mut Parsing, v| {
-                p.given.adaptation = true;
-                p.args.light.adaptation =
-                    v.named(hud::Adaptation::from_name, "eye, symmetric or instant")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--exposure-comp"],
             "EV",
             "the auto exposure's compensation in EV, -4 to 4 [0]",
             |p: &mut Parsing, v| {
                 p.args.light.exposure_comp =
                     Some(v.parse_if(|n: &f32| (-4.0..=4.0).contains(n), "-4 to 4")?);
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--adapt"],
-            "LIGHT,CONE,ROD,FLOOR",
-            "the preset's time constants and cone floor",
-            |p: &mut Parsing, v| {
-                p.args.light.adapt = Some(super::parse::parse_adapt(v.text)?);
                 Ok(())
             },
         ),
@@ -838,15 +806,6 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
             },
         ),
         Flag::value(
-            &["--missing-light"],
-            "black|neighbor|parent|chain",
-            "what a face with no baked value reads (ADR-0053)",
-            |p: &mut Parsing, v| {
-                p.args.bake.missing_light = v.parse::<svet_render::settings::MissingLight>()?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--reach"],
             "full|partial",
             "whether a near-band chunk waits for its whole light reach (mid and far: partial)",
@@ -860,24 +819,13 @@ fn bake_flags() -> Vec<Flag<Parsing>> {
 
 /// The light store's and the live queue's rows after the queue's own.
 fn bake_tail_flags() -> Vec<Flag<Parsing>> {
-    vec![
-        Flag::value(
-            &["--dig-reach"],
-            "on|off",
-            "a dig re-bakes the chunks within the light radius",
-            |p: &mut Parsing, v| {
-                p.args.bake.dig_reach = v.on_off()?;
-                Ok(())
-            },
-        ),
-        Flag::switch(
-            &["--read-missing"],
-            "read the store's no-value count while a dig waits",
-            |p: &mut Parsing| {
-                p.args.bake.read_missing = true;
-            },
-        ),
-    ]
+    vec![Flag::switch(
+        &["--read-missing"],
+        "read the store's no-value count while a dig waits",
+        |p: &mut Parsing| {
+            p.args.bake.read_missing = true;
+        },
+    )]
 }
 
 /// The removed flags, each refused with its message; `--help` lists none.

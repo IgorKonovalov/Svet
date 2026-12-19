@@ -201,3 +201,98 @@ fn delta_residency_matches_lockstep_and_threaded_across_loads_demotions_eviction
         assert_eq!(a, b, "lockstep vs threaded mismatch at {focus:?}");
     }
 }
+
+/// Plan 0168 Phase 3: running a 240-frame streamed bake session spawns `<= N` standing
+/// `bake list` worker threads once at queue init and reuses them across openings and censuses
+/// without spawning additional OS threads.
+#[test]
+fn standing_bake_list_pool_reuses_threads_over_240_streamed_steps() {
+    use svet_render::bake::QueueView;
+    use svet_world::VoxelCoord;
+    use svet_world::stream::Residency;
+
+    let Some((device, queue)) =
+        svet_render::test_support::software_device(128 << 20, wgpu::Features::empty())
+    else {
+        return;
+    };
+    let radii = Residency {
+        r_full: 2,
+        r_lod: 3,
+        hysteresis: 0,
+        clip: None,
+    };
+    let mut arm = DeltaArm::new(&device, &queue, radii, false);
+    let max_threads = svet_render::ThreadPlan::here(None).logical.clamp(1, 8);
+    let (threads_init, batches_init) = arm
+        .frame
+        .light_mut()
+        .bake_queue_mut()
+        .expect("queue")
+        .list_pool_stats();
+    assert_eq!(batches_init, 0);
+    assert!(
+        threads_init <= max_threads,
+        "spawned {threads_init} > {max_threads}"
+    );
+
+    for step in 0..240i32 {
+        let focus = VoxelCoord([32 + step * 4, 32, 24]);
+        if step % 40 == 0 {
+            arm.streamer.update(&[focus]);
+            let ev = arm.streamer.wait_idle(&mut arm.res);
+            arm.gpu.apply_events(&ev);
+            arm.frame
+                .light_mut()
+                .take_prepared(&ev.prepared, &arm.world);
+            arm.gpu.set_focus(focus);
+            svet_render::test_support::sync_now(&mut arm.gpu, &arm.world).expect("mirror fits");
+            arm.frame.light_mut().sync_residency(&arm.streamer);
+        }
+        let eye = [focus.0[0] as f32, focus.0[1] as f32, focus.0[2] as f32];
+        let view = QueueView {
+            eye,
+            forward: [1.0, 0.0, 0.0],
+            resident: Some(svet_render::bake::ResidentFn::tracked()),
+            samples: Some(64),
+            hold: Some(4),
+            half_angle: 1.0,
+            frustum: None,
+            full_radius: Some(radii.r_full),
+            lod_radius: Some(radii.r_lod),
+            focal_px: None,
+        };
+        if step == 120 {
+            let _ = arm
+                .frame
+                .light_mut()
+                .bake_queue_mut()
+                .expect("queue")
+                .listing_census(&arm.gpu, &arm.world, &view);
+        }
+        let _ = arm
+            .frame
+            .light_mut()
+            .bake_queue_step(&mut arm.gpu, &arm.world, &view)
+            .expect("bake step")
+            .expect("queue step");
+        device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll");
+    }
+
+    let (threads_after, batches_after) = arm
+        .frame
+        .light_mut()
+        .bake_queue_mut()
+        .expect("queue")
+        .list_pool_stats();
+    assert_eq!(
+        threads_after, threads_init,
+        "standing pool must not spawn extra threads after init"
+    );
+    assert!(
+        batches_after > 0,
+        "240-frame streamed bake should dispatch multi-chunk batches on the standing pool"
+    );
+}

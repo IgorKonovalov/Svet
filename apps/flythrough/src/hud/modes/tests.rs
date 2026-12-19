@@ -433,21 +433,17 @@ fn the_diagnosis_switches_name_their_mode_in_the_banner() {
     assert_eq!(m.lighting, start.lighting);
 }
 
-/// `--light-hooks` seeds the hooks the frame takes from the modes each frame, and the line
-/// names the set ones in the flag's words: `light hooks keyoff+skyalways`; none, no words.
+/// Light hooks on `Modes` format into the diagnostic line: `light hooks keyoff+skyalways`; none, no words.
 #[test]
 fn the_light_hooks_flag_seeds_the_modes_and_the_line_names_them() {
     let parse = |a: &[&str]| crate::cli::parse_args_from(crate::test_support::argv(a));
-    let none = parse(&[]).expect("parses").start_modes(0.0);
+    let mut m = parse(&[]).expect("parses").start_modes(0.0);
     let mut words = String::new();
-    none.write_diag(&mut words);
+    m.write_diag(&mut words);
     assert!(!words.contains("light hooks"), "{words}");
-    let a = parse(&["--light-hooks", "skyalways,keyoff"]).expect("parses");
-    let m = a.start_modes(0.0);
-    assert!(m.diag.hooks.key_off && m.diag.hooks.sky_ray_always);
+    m.diag.hooks.key_off = true;
+    m.diag.hooks.sky_ray_always = true;
     let mut words = String::new();
     m.write_diag(&mut words);
     assert!(words.contains("light hooks keyoff+skyalways, "), "{words}");
-    assert!(parse(&["--light-hooks", "skygradoff"]).is_err());
-    assert!(parse(&["--light-hooks", "skydirsoff"]).is_err());
 }

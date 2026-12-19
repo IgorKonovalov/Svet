@@ -952,30 +952,6 @@ fn fsr2_keeps_its_still_sharpness_on_a_whole_pixel_pan() {
     );
 }
 
-/// The 2 x 2 downsample of `big` (twice `OUTPUT`) averaged in linear light: each channel's
-/// bytes decoded by 2.2, the four averaged, encoded again.
-fn downsample_2x2_linear(big: &[u8]) -> Vec<u8> {
-    let [w, h] = OUTPUT.map(|n| n as usize);
-    (0..w * h * 4)
-        .map(|i| {
-            let (px, k) = (i / 4, i % 4);
-            if k == 3 {
-                return 255;
-            }
-            let (x, y) = (px % w, px / w);
-            let at = |xx: usize, yy: usize| {
-                (f64::from(big[(yy * 2 * w + xx) * 4 + k]) / 255.0).powf(2.2)
-            };
-            let m = (at(2 * x, 2 * y)
-                + at(2 * x + 1, 2 * y)
-                + at(2 * x, 2 * y + 1)
-                + at(2 * x + 1, 2 * y + 1))
-                / 4.0;
-            (m.powf(1.0 / 2.2) * 255.0).round() as u8
-        })
-        .collect()
-}
-
 /// Per-pass readings of FSR 2 on a pan of the stripe wall: after 32 still frames, 64 frames
 /// translating at `PAN_PX` output pixels a frame, at `dist` and scale 1.5, sharpening 0;
 /// over the middle half, frame by frame: the output's gradient energy, the depth clip and the
@@ -1061,14 +1037,6 @@ fn fsr2_pan_per_pass_readings() {
 }
 
 // ---- Lights, flicker and shadow motion ----
-
-/// FSR 2 with the reactive mask's translucent weight `translucent`, sharpening 0.
-fn fsr2_reactive(translucent: f32) -> UpscalerKind {
-    UpscalerKind::Fsr2(svet_render::settings::Fsr2Settings {
-        reactive_translucent: translucent,
-        ..Default::default()
-    })
-}
 
 /// A sweeping headlamp and a lamp switched off reach FSR 2's image about as fast as Plan
 /// 0024's frame: on the level at the spawn pose with a still camera, at scale 1 and 1.5 (384 x
@@ -1649,140 +1617,5 @@ fn fsr2_leaves_no_trail_behind_a_light_in_flight() {
     match frames {
         [Some(r), Some(s)] => assert!(s <= r + 2, "{s} against {r} + 2"),
         other => panic!("did not settle: {other:?}"),
-    }
-}
-
-/// Readings: measurement tests that print numbers and assert nothing a tier runs. Each is
-/// `#[ignore]`d and run by hand, `cargo nextest run -p <package> --run-ignored only -E
-/// 'test(=reading::<name>)'`; the soak and full tiers leave this module out by its name.
-mod reading {
-    use super::*;
-
-    /// A still camera on the level (Plan 0024's defaults, 32 frames, scale 1.5), against the
-    /// 2 x 2 supersampled render averaged in linear light: FSR 2's and the bilinear blit's
-    /// mean absolute difference per channel, and each image's distance from the render
-    /// averaged in display bytes, with its mean signed difference.
-    #[test]
-    #[ignore = "reading"]
-    fn fsr2_from_the_linear_supersampled_render_on_a_still_camera() {
-        let (world, camera) = level();
-        let Some((device, queue, gpu)) = level_rig(&world, &camera) else {
-            return;
-        };
-        let light = LightSettings::default();
-        let big = OUTPUT.map(|n| 2 * n);
-        let mut fsr = frame_of(&device, &queue, INTERNAL, OUTPUT);
-        fsr.set_upscaler_kind(fsr2_kind());
-        let mut low = frame_of(&device, &queue, INTERNAL, INTERNAL);
-        let mut ssaa = frame_of(&device, &queue, big, big);
-        for _ in 0..SETTLE {
-            for f in [&mut fsr, &mut low, &mut ssaa] {
-                f.render_once(&gpu, &camera, &light);
-            }
-        }
-        let big_img = svet_render::debug::read_rgba8(&device, &queue, ssaa.target());
-        let truth = downsample_2x2_linear(&big_img);
-        let display_truth = downsample_2x2(&big_img, OUTPUT);
-        let mean = |m: [f64; 3]| m.iter().sum::<f64>() / 3.0;
-        let images = [
-            (
-                "FSR",
-                svet_render::debug::read_rgba8(&device, &queue, fsr.target()),
-            ),
-            (
-                "bilinear",
-                blit_texture(&device, &queue, low.target(), OUTPUT),
-            ),
-        ];
-        let [f, b] = [0, 1].map(|i| mean(mad(&images[i].1, &truth)));
-        println!(
-            "level, {SETTLE} frames, from 2 x 2 supersampled in linear light: FSR {f:.3}, bilinear {b:.3}"
-        );
-        for (name, img) in &images {
-            let signed: f64 = img
-                .chunks(4)
-                .zip(display_truth.chunks(4))
-                .map(|(p, q)| {
-                    (0..3)
-                        .map(|k| f64::from(p[k]) - f64::from(q[k]))
-                        .sum::<f64>()
-                        / 3.0
-                })
-                .sum::<f64>()
-                / (img.len() / 4) as f64;
-            println!(
-                "  {name}: from it averaged in display bytes {:.3}, mean signed difference {signed:+.3}",
-                mean(mad(img, &display_truth))
-            );
-        }
-    }
-
-    /// A reading, no bar: the lamp, flicker and wobble rigs under FSR 2 for each reactive-mask
-    /// tuning tried (the translucent weight). Run with `--ignored`.
-    #[test]
-    #[ignore = "a diagnostic reading of the reactive mask's tuning; run by hand with --ignored"]
-    fn fsr2_reactive_tuning_readings() {
-        let (world, camera) = level();
-        let Some((device, queue, gpu)) = level_rig(&world, &camera) else {
-            return;
-        };
-        let boundary = shadow_boundary(&device, &queue, &gpu, &camera);
-        for translucent in [1.0, 0.6] {
-            let kind = fsr2_reactive(translucent);
-            let label = format!("translucent {translucent}");
-            lamp_readings(kind, &label, false);
-            let (m, o) = still_vein_flicker(kind).unwrap();
-            println!(
-                "[{label}] flicker at 1.5: {m:.4}/255, {:.4} % over 4/255",
-                o * 100.0
-            );
-            for pipe in [Pipe::U1, Pipe::U15] {
-                let (a, e, i) = wobble(&device, &queue, &gpu, &camera, pipe, kind, &boundary);
-                println!(
-                    "[{label}] {pipe:?}: wobble {a:.3}/255, at the boundary {e:.3}/255, its input there {:.3}/255",
-                    i.unwrap_or(f64::NAN)
-                );
-            }
-        }
-    }
-
-    /// The colour grain on the still vein (Plan 0112 Phase 4): the grain on at its default
-    /// band with the ore's row at grain 0.2, then every cave row at 0.2, against no colour row;
-    /// FSR 2's two figures each, and the share of the last frame's pixels the grain moved.
-    #[test]
-    #[ignore = "reading"]
-    fn the_grain_on_the_still_vein() {
-        use flythrough::cave::{ORE, ROCK, SHELL};
-        let row = svet_render::settings::MaterialColor {
-            seed: 7,
-            grain: 0.2,
-            ..Default::default()
-        };
-        let run = |ids: &[u16]| {
-            let rows: Vec<_> = ids.iter().map(|&m| (m, row)).collect();
-            let layers = svet_render::settings::ColorLayers {
-                grain: !rows.is_empty(),
-                ..Default::default()
-            };
-            still_vein_flicker_with(fsr2_kind(), |f: &mut Frame| {
-                f.set_color(layers);
-                f.set_material_colors(&rows);
-            })
-            .unwrap()
-        };
-        let (_, _, base) = run(&[]);
-        for (label, ids) in [
-            ("off", &[][..]),
-            ("ore", &[ORE]),
-            ("cave", &[ROCK, ORE, SHELL]),
-        ] {
-            let (m, o, last) = run(ids);
-            let moved = last.chunks(4).zip(base.chunks(4)).filter(|p| p.0 != p.1);
-            println!(
-                "still vein, grain {label}: {m:.4}/255, {:.4} % over 4/255, {:.3} % of pixels moved",
-                o * 100.0,
-                moved.count() as f64 * 100.0 / (base.len() / 4) as f64
-            );
-        }
     }
 }

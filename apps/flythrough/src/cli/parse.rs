@@ -473,22 +473,6 @@ pub(crate) fn parse_exposure(v: &str) -> Result<Option<f32>, String> {
         ))
 }
 
-/// `--adapt LIGHT,CONE,ROD,FLOOR`: three time constants in seconds and a cone floor, each
-/// finite and not negative.
-pub(crate) fn parse_adapt(v: &str) -> Result<[f32; 4], String> {
-    let bad =
-        || format!("--adapt takes LIGHT,CONE,ROD,FLOOR: four numbers, none negative, not {v}");
-    let parts: Vec<f32> = v
-        .split(',')
-        .map(|p| p.trim().parse::<f32>().map_err(|_| bad()))
-        .collect::<Result<_, _>>()?;
-    let a: [f32; 4] = parts.try_into().map_err(|_| bad())?;
-    if a.iter().any(|x| !x.is_finite() || *x < 0.0) {
-        return Err(bad());
-    }
-    Ok(a)
-}
-
 pub(crate) fn parse_residency(v: &str) -> Result<Residency, String> {
     let err = || format!("--residency takes R_FULL,R_LOD (e.g. 14,22), not {v}");
     let (full, lod) = v.split_once(',').ok_or_else(err)?;

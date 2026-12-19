@@ -21,9 +21,9 @@ impl BakeQueue {
         self.box_signal.as_ref().is_some_and(BoxSignal::waits)
     }
 
-    /// Lists `batch`'s chunks (across scoped threads when there are several) and pushes their
-    /// jobs in the batch's order ([`BakeQueue::push_listed`]); a chunk the pool refuses waits,
-    /// and once a box waits ([`BakeQueue::box_waits`]) the rest wait. Empties `batch`.
+    /// Lists `batch`'s chunks (across the standing listing pool when there are several) and pushes
+    /// their jobs in the batch's order ([`BakeQueue::push_listed`]); a chunk the pool refuses
+    /// waits, and once a box waits ([`BakeQueue::box_waits`]) the rest wait. Empties `batch`.
     pub(in crate::bake) fn push_batch(
         &mut self,
         run: &BakeRun<'_>,
@@ -32,36 +32,9 @@ impl BakeQueue {
         classes: &[u8],
         batch: &mut Vec<(u8, [i32; 3])>,
     ) -> Result<Pushed, BakeError> {
-        let listed: Vec<(ChunkFaces, bool)> = if batch.len() == 1 {
-            vec![self.list(run.world, ChunkCoord(batch[0].1), classes)]
-        } else {
-            let threads = std::thread::available_parallelism()
-                .map_or(4, std::num::NonZero::get)
-                .clamp(1, 16);
-            let per = batch.len().div_ceil(threads);
-            let this = &*self;
-            std::thread::scope(|scope| {
-                let handles: Vec<_> = batch
-                    .chunks(per)
-                    .enumerate()
-                    .map(|(k, part)| {
-                        crate::threads::spawn_scoped_named(
-                            scope,
-                            format!("bake list {k}"),
-                            move || {
-                                part.iter()
-                                    .map(|&(_, c)| this.list(run.world, ChunkCoord(c), classes))
-                                    .collect::<Vec<_>>()
-                            },
-                        )
-                    })
-                    .collect();
-                handles
-                    .into_iter()
-                    .flat_map(|h| h.join().expect("a listing thread panicked"))
-                    .collect()
-            })
-        };
+        let listed: Vec<(ChunkFaces, bool)> = self.list_pool.par_map(batch, |&(_, c)| {
+            self.list(run.world, ChunkCoord(c), classes)
+        });
         let mut out = Pushed::default();
         for ((class, c), l) in batch.drain(..).zip(listed) {
             // A box waiting: the candidates listed and not pushed stay in the pool.

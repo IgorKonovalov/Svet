@@ -467,22 +467,9 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
     ]
 }
 
-/// The section's flags of the sky's light at a hit: the sky rays, their history, the penumbra,
-/// the baked term's normal.
+/// The section's flags of the sky's light at a hit: the penumbra, the baked term's normal.
 fn sky_light_flags() -> Vec<Flag<Parsing>> {
     vec![
-        Flag::value(
-            &["--sky-rays"],
-            "N",
-            "cosine-weighted sky rays a lighting pixel casts where no baked sky visibility \
-                 is fresh, 0 (bake only) to 4 [1]",
-            |p: &mut Parsing, v| {
-                let max = svet_render::settings::MAX_SKY_RAYS;
-                p.args.outdoor.sky_rays =
-                    Some(v.parse_if(|n: &u32| (0..=max).contains(n), "0 to 4")?);
-                Ok(())
-            },
-        ),
         Flag::value(
             &["--penumbra"],
             "disc|approach",
