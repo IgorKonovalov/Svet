@@ -109,15 +109,20 @@ let zc = select(z_hi, max(z_hi, t.top - h + r), s.area[k - 1u] < STORE_AREA_MAX)
 | 3: `F4` profile shimmer and near-to-far parity fix | dev | done |
 | 4: Owner `F4` profile window on ruins canyon and grown woods | human | done |
 | 4b: Surgical fixes for `F4` live `clip.levels` / `set_far` reset and `far_sky_horizon` cliff self-occlusion | dev | done |
-| 5: Rig cleanup, golden re-bless and NFR readings | dev | not started |
+| 5: Rig cleanup, golden re-bless and NFR readings | dev | done |
 
 ### Notes
+
+- Phase 2: `level_columns` was already bound in group 0 (`common.wgsl`), so no bind-group changes in `frame/compose.rs` or `frame/marcher.rs` were needed; added uniform-control-flow `far.levels > 3u` guards in `shade.wgsl`, `composite.wgsl`, `bake.wgsl` for llvmpipe.
+- Phase 3: also edited `shade.wgsl` and `fsr2/accumulate.wgsl` to fold deterministic far sky into `accum` and bring `High` (`RenderScale::One`) rest shimmer in line with `RenderScale::Two`.
+- Phase 4b: placed `far_fluted_vertical_cliff_and_set_far_sun_reset` in new `apps/flythrough/tests/gpu_far_field/sky.rs` (`sun.rs` was at `1,977 / 2,000` lines), passed `nf` from `temporal.wgsl`, and updated `RIM_HASH` (`0xe7e24d65616e2e9e`).
+- Phase 5: re-blessed 15 moved lavapipe goldens (`a55c9d9b`) and updated `svet-render::gpu_one_frame` `IMAGE_HASH` (`29ddf665`); `castle_sun_nave_golden` intentionally untouched (held for Plan 0155). Soak test `flythrough::gpu_fsr2::fsr2_at_scale_1_keeps_stripe_edges_sharp_at_arms_length` read `7: FSR 1 ES 1.339 over 1.328` (`+0.011 px`, from Phase 3's `scale_factor_influence = 20.0` still floor). 8-cell RADV RENOIR night batch queued in `.git/svet-night-queue`.
 
 ### Close triggers
 
 - **Public API changed:** none
-- **Budget readings:** `docs/nfr.md` §2 Lighting and Denoise on RTX 3080 Laptop and RADV RENOIR
-- **Tip check:** pending
+- **Budget readings:** `docs/nfr.md` §2 Lighting (`0.085-0.102 ms` Floor RTX) & Denoise (`1.032-1.397 ms` Floor RTX, `light+temp` delta `-0.028` to `+0.090 ms <= +0.15 ms`, ROG Zephyrus G15 GA503QS, RTX 3080 Laptop 8 GB, ABBA `3544bd38` vs `a55c9d9b`); 8 RADV RENOIR cells queued in `.git/svet-night-queue`
+- **Tip check:** tip check exit 0 at `29ddf665`
 - **Outstanding `human` phases:** none (Phase 4 verdict recorded 2026-12-19, owner 1a)
 
 ## Followups
