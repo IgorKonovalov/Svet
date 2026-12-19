@@ -1,6 +1,6 @@
 # 0154: Grand Canyon strata, relief and haze depth
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M9 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0030, ADR-0073, ADR-0110
@@ -95,7 +95,7 @@ let bed = self.basin().beds().at(dip_z);
 
 | phase | owner | state |
 |---|---|---|
-| 1: Grand Canyon stratigraphic beds, stepped cliff-bench relief and talus | dev | not started |
+| 1: Grand Canyon stratigraphic beds, stepped cliff-bench relief and talus | dev | done |
 | 2: Stratigraphic sub-lamination, gentle dip and Grand Canyon rock palette | dev | not started |
 | 3: Post-0153 canyon sun-angle and `--aerial` haze rehearsal sheets | dev | not started |
 | 4: Owner look window on Grand Canyon strata and haze peak | human | not started |

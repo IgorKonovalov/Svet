@@ -25,7 +25,7 @@
 //!   cells lets each level cut channels of its own scale. The routing is refreshed once in
 //!   [`ROUTE_EVERY`] passes;
 //! - **the talus:** two sweeps, forward and back, in which no cell may stand over a
-//!   neighbour by more than its bed's rise ([`Beds`]: hard beds 76 degrees, soft 45).
+//!   neighbour by more than its bed's rise ([`Beds`]: hard beds 77 degrees, soft 38).
 //!
 //! After the last pass a cell no channel reached may not top the median of its eight
 //! neighbours by over half a metre (twice), then the talus is relaxed to a fixed point on
@@ -72,16 +72,18 @@ const ROUTE_EVERY: usize = 4;
 pub const PASSES: [usize; 3] = [100, 30, 8];
 /// The stream power's `K` with the time step, Q16.
 const K: i64 = 2000;
-/// A hard and a soft bed's erodibility, Q8 (0.35 and 1.6).
-const ERODIBILITY: [i64; 2] = [90, 410];
+/// A hard and a soft bed's erodibility, Q8 (0.28 and 1.72: strong cliff-bench contrast).
+const ERODIBILITY: [i64; 2] = [72, 440];
 /// The area a gully's head drains, in cells of the level: a coarse level channels only the
 /// larger catchments, and each finer level adds the gullies of its own scale.
 const HEAD: i64 = 200;
-/// A hard and a soft bed's thickness range, voxels.
-const HARD: (i64, i64) = (40, 250);
-const SOFT: (i64, i64) = (30, 150);
-/// A hard and a soft bed's talus rise per unit of run, Q8 (4.0, 76 degrees; 1.0, 45).
-const TALUS: [i64; 2] = [1024, 256];
+/// Massive cliff-forming hard beds (caprock, redwall-scale), stepped ledge hard beds
+/// (Supai-scale) and recessed soft shale slope-formers, thickness range in voxels.
+const HARD_MASSIVE: (i64, i64) = (110, 210);
+const HARD_LEDGE: (i64, i64) = (50, 105);
+const SOFT: (i64, i64) = (45, 145);
+/// A hard and a soft bed's talus rise per unit of run, Q8 (4.5, 77 degrees; 0.78, 38 degrees).
+const TALUS: [i64; 2] = [1152, 200];
 /// The trunk's half-width, voxels.
 const TRUNK_HALF: i32 = 300;
 /// The trunk's fall eastward, voxels per 1,000 voxels.
@@ -92,7 +94,7 @@ const RIM_RISE: [i32; 2] = [12, 60];
 /// with the square, so the trunk crosses any size).
 const MEANDER: [(u32, i64); 2] = [(13, 1300), (12, 550)];
 /// How much steeper a hard bed stands in [`Beds::sharpen`] than the height it is given.
-pub const CLIFF: i32 = 4;
+pub const CLIFF: i32 = 5;
 /// The most a needle tops its neighbours' median, voxels.
 const NEEDLE: i32 = 5;
 /// `1 / sqrt(2)`, Q16.
@@ -138,10 +140,18 @@ impl Beds {
         let mut rng = SplitMix64(mix64(seed ^ 0xBED5_0000_0000_0000));
         let count = rng.range(12, 16) as usize;
         let first_hard = rng.next_u64() & 1 == 0;
+        let first_massive = rng.next_u64() & 1 == 0;
+        let mut hard_index = 0usize;
         let mut beds: Vec<Bed> = Vec::with_capacity(count);
         for i in 0..count {
             let hard = (i % 2 == 0) == first_hard;
-            let (lo, hi) = if hard { HARD } else { SOFT };
+            let (lo, hi) = if hard {
+                let massive = hard_index.is_multiple_of(2) == first_massive;
+                hard_index += 1;
+                if massive { HARD_MASSIVE } else { HARD_LEDGE }
+            } else {
+                SOFT
+            };
             let prev = beds.last().copied();
             let mut thickness = rng.range(lo, hi) as i32;
             while prev.is_some_and(|p| (p.thickness - thickness).abs() < 5) {
@@ -197,6 +207,14 @@ impl Beds {
     /// The bed holding voxel height `z`.
     pub fn at(&self, z: i32) -> Bed {
         self.beds[usize::from(self.index[z.rem_euclid(self.period) as usize])]
+    }
+
+    /// The bed holding voxel height `z`, and `z`'s offset from that bed's foot
+    /// (`0..bed.thickness`).
+    pub fn at_with_offset(&self, z: i32) -> (Bed, i32) {
+        let r = z.rem_euclid(self.period);
+        let i = usize::from(self.index[r as usize]);
+        (self.beds[i], r - self.feet[i])
     }
 
     /// The beds of one period, bottom up.

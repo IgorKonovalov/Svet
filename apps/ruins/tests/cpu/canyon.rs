@@ -52,13 +52,13 @@ fn canyon(seed: u64) -> Canyon {
 /// The lower layer's chunks of the extent on a checkerboard (`x + y` even), ascending, and
 /// their hashes at seed 1: the first lake lies on the basin's floor.
 const VECTOR: [([i32; 3], u64); 8] = [
-    ([20, 20, -10], 0xba1940d35288baee),
-    ([20, 22, -10], 0x1e6bf1495b740791),
-    ([21, 19, -10], 0xd9e626f330708a38),
+    ([20, 20, -10], 0x6e2a288a66762567),
+    ([20, 22, -10], 0x9f754315201930c9),
+    ([21, 19, -10], 0x61b25a511b5e1f59),
     ([21, 21, -10], 0xf25ef05057a62761),
-    ([22, 20, -10], 0xd62b202672d3fa98),
+    ([22, 20, -10], 0x3db12592a09ffc59),
     ([22, 22, -10], 0x6910d49753e6a325),
-    ([23, 19, -10], 0xe1621d88dadd1a53),
+    ([23, 19, -10], 0x99f42fcc7e8c311b),
     ([23, 21, -10], 0x6910d49753e6a325),
 ];
 
@@ -242,7 +242,7 @@ fn the_carved_columns_are_pinned() {
         }
     }
     println!("carved columns {:#018x}", h.finish());
-    assert_eq!(h.finish(), 0x7e88_fc49_d3a1_0936);
+    assert_eq!(h.finish(), 0xfc42_1d6d_95d2_666c);
 }
 
 #[test]
@@ -360,4 +360,112 @@ fn the_preview_draws_the_source() {
         })
         .expect("a step in the region");
     assert_eq!(pixel("slope.png", x, y), vec![d.min(255) as u8]);
+}
+
+/// Exhaustive 64 x 64 (= 4,096) column grid across the basin, walls, lakes and blend margin:
+/// `Canyon::band` encloses every sampled `Column::ground` and `Column::surface()`.
+#[test]
+fn canyon_band_encloses_4096_column_grid() {
+    for seed in [1u64, 2] {
+        let canyon = canyon(seed);
+        let b = basin(seed);
+        let [ox, oy] = b.spec().origin;
+        let side = (b.spec().cells as i32 - 1) * b.spec().cell;
+        // Sample 64 x 64 columns straddling the entire basin and beyond its blend edge.
+        let step = (side + 640) / 63;
+        let start = [ox - 320, oy - 320];
+        let mut columns = Columns::new(&canyon);
+        let mut checked = 0usize;
+        for gy in 0..64 {
+            for gx in 0..64 {
+                let p = [start[0] + gx * step, start[1] + gy * step];
+                let c = columns.column(p[0], p[1]);
+                let (slo, shi) = canyon.band(p, p);
+                assert!(
+                    slo <= c.ground && c.surface() <= shi,
+                    "seed {seed} single {p:?}: {c:?} outside {slo}..={shi}"
+                );
+                let tile_lo = p.map(|v| v.div_euclid(CHUNK_EDGE) * CHUNK_EDGE);
+                let tile_hi = tile_lo.map(|v| v + CHUNK_EDGE - 1);
+                let (tlo, thi) = canyon.band(tile_lo, tile_hi);
+                assert!(
+                    tlo <= c.ground && c.surface() <= thi,
+                    "seed {seed} tile {p:?}: {c:?} outside {tlo}..={thi}"
+                );
+                checked += 1;
+            }
+        }
+        assert_eq!(checked, 4096);
+    }
+}
+
+/// `RuinsSource::coarse_chunk` (`fill_clip`) across clip levels 1..=3 is bit-identical in
+/// ascending, descending and 4-thread parallel order.
+#[test]
+fn coarse_clip_is_the_same_in_any_order() {
+    use svet_world::lod::{ClipCoord, ClipFill, MipRule};
+
+    let source = source();
+    let lake = source
+        .canyon
+        .first_lake()
+        .expect("seed 1 has a lake near the origin");
+    let mut ats = Vec::new();
+    for level in 1..=3u8 {
+        let span = CHUNK_EDGE << level;
+        let c = [lake.center[0], lake.center[1], lake.level].map(|v| v.div_euclid(span));
+        for dz in -1..=1 {
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    ats.push(ClipCoord::new(level, [c[0] + dx, c[1] + dy, c[2] + dz]));
+                }
+            }
+        }
+    }
+    let clip_hash = |at: ClipCoord| -> (u8, u64) {
+        let mut out = Chunk::default();
+        match source.coarse_chunk(at, MipRule::Half, &mut out) {
+            ClipFill::Uniform(m) => (1, u64::from(m)),
+            ClipFill::Cells => {
+                let mut h = Fnv1a::default();
+                for b in out.bricks() {
+                    for i in 0..BRICK_VOXELS {
+                        h.write(&b.get(i).to_le_bytes());
+                    }
+                }
+                (2, h.finish())
+            }
+            ClipFill::Unsupported => panic!("{at:?}: unsupported"),
+        }
+    };
+    let ascending: Vec<(u8, u64)> = ats.iter().map(|&at| clip_hash(at)).collect();
+    let mut descending: Vec<(u8, u64)> = ats.iter().rev().map(|&at| clip_hash(at)).collect();
+    descending.reverse();
+    assert_eq!(ascending, descending);
+
+    let threaded: Vec<(u8, u64)> = std::thread::scope(|s| {
+        let runs: Vec<_> = ats
+            .chunks(ats.len().div_ceil(4))
+            .map(|run| {
+                s.spawn(move || {
+                    run.iter()
+                        .rev()
+                        .map(|&at| clip_hash(at))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        runs.into_iter()
+            .flat_map(|r| {
+                let mut v = r.join().expect("worker");
+                v.reverse();
+                v
+            })
+            .collect()
+    });
+    assert_eq!(ascending, threaded);
+    assert!(
+        ascending.iter().any(|&(kind, _)| kind == 2),
+        "test exercises non-uniform clip chunks"
+    );
 }
