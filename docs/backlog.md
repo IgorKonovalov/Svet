@@ -58,6 +58,8 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Look and light
 
+- [Far-field contact GTAO with plane-distance bilateral filter](backlog/look-and-light.md#far-field-contact-gtao-with-plane-distance-bilateral-filter-owner-2026-12-19) (12-19) — after Option B 3D sun walk
+- [Four-corner bilinear chunk climate and water tints](backlog/look-and-light.md#four-corner-bilinear-chunk-climate-and-water-tints-owner-2026-12-19) (12-19) — next biome / Water 1 pass
 - [Canyon shadows, `F4` profile shimmer & profile discrepancies](backlog/look-and-light.md#canyon-shadows-f4-profile-shimmer-and-per-profile-discrepancies-owner-2026-12-18) (12-18) — post-audit look track (before 0146 / ruins look pass)
 - [Level-1 sun term clamps tall trunks to 30 voxels](backlog/look-and-light.md#level-1-sun-term-clamps-tall-trunk-heights-to-30-voxels-store_area_max-plan-0145-phase-7-2026-12-17) (12-17) — far-to-near sun matching
 - [Far-field cliffs past `r_full` read 1.0 sky vis](backlog/look-and-light.md#far-field-cliffs-past-r_full-read-10-sky-visibility-no-local-ao-or-canyon-horizon-plan-0145-phase-7-2026-12-17) (12-17) — next far lighting plan
@@ -129,6 +131,9 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## World, streaming and structures
 
+- [Sparse far-detail records and analytical far cliff strata](backlog/world-and-streaming.md#sparse-far-detail-records-and-analytical-far-cliff-strata-owner-2026-12-19) (12-19) — castle far field / > 1 km range
+- [Sibling-geometry streaming priority and atomic parent-hold](backlog/world-and-streaming.md#sibling-geometry-streaming-priority-and-atomic-parent-hold-fallback-owner-2026-12-19) (12-19) — streaming order / load holes
+- [Spatial-hash dithered slopes and `no_libm` hardening](backlog/world-and-streaming.md#spatial-hash-dithered-slope-transitions-and-no_libm-determinism-hardening-owner-2026-12-19) (12-19) — next terrain / determinism chore
 - [One forest: pick grown trees, remove classic](backlog/world-and-streaming.md#one-forest-the-grown-trees-picked-at-a-window-classic-removed-owner-2026-12-04) (12-04) — world lane #1
 - [Stamped castle's far field](backlog/world-and-streaming.md#a-stamped-castles-far-field-the-hills-past-the-castle-owner-2026-12-15) (12-15) — world lane #2 (intersecting castle coarse path; disjoint fast path landed in Plan 0150)
 - [Mountains with 1.5 km relief](backlog/world-and-streaming.md#the-mountains-15-km-of-relief-a-new-plan-owner-2026-12-15) (12-15) — world lane #3
@@ -154,6 +159,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Tooling, tests and process
 
 - [Redesign README on Bonsai + Voxelize layout for v0.99.0](backlog/tooling-and-process.md#redesign-readmemd-on-bonsai-and-voxelize-layout-for-v0990-owner-2026-12-19) (12-19) — after Look Polish wave (0153–0155)
+- [Editor idle-draw throttle, warm capture & worldgen overlays](backlog/tooling-and-process.md#editor-idle-draw-throttle-warm-capture-daemon-and-worldgen-overlays-owner-2026-12-19) (12-19) — next `svet-editor` / rehearsal pass
 - [Quick tier skips building logic component](backlog/tooling-and-process.md#the-quick-tier-never-builds-the-logic-component-orchestrator-2026-12-16) (12-16) — next tooling chore
 - [Reading-test census and removal chore](backlog/tooling-and-process.md#a-census-of-the-reading-tests-then-a-removal-chore-owner-2026-12-15) (12-15) — after first green weekly soak
 - [Warm `--pre-roll near` for rehearsals and strips](backlog/tooling-and-process.md#rehearsals-and-load-strips-start-as-a-window-does---pre-roll-near-the-second-run-owner-2026-12-15) (12-15) — `rehearse-window.mjs` chore
@@ -192,6 +198,8 @@ Full per-plan notes in [`backlog/close-review-leftovers.md`](backlog/close-revie
 
 ## Later apps
 
+- [Layered integer-SDF/noise brushes with surface-paint mode](backlog/later-apps.md#layered-integer-sdf-and-noise-brushes-with-surface-paint-mode-owner-2026-12-19) (12-19) — editor tools & ADR-0072 authoring
+- [Multiplayer replication patterns for `svet-net` M9](backlog/later-apps.md#multiplayer-replication-patterns-for-svet-net-m9-owner-2026-12-19) (12-19) — `svet-net` M9 (`svet-dst` tested)
 - [ADR-0007 missing Plan 0089's two wire messages](backlog/later-apps.md#adr-0007-does-not-name-plan-0089s-two-wire-messages) (12-01) — next `svet-net` architect pass
 - [In-window menu future beside inspector](backlog/later-apps.md#the-in-window-menus-future-beside-the-inspector-owner-2026-12-01) (12-01) — after editor settles
 - [Designer authoring: level/logic text & compiler](backlog/later-apps.md#designer-authoring-level-and-logic-text-a-separate-compiler-an-editor-over-the-text) (11-17) — ADR-0072 (unscheduled)

@@ -2,6 +2,21 @@
 
 World generation, terrain, far-field rings, runtime boundary and stamping entries from [`../backlog.md`](../backlog.md). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
+## Sparse far-detail records and analytical far cliff strata (owner, 2026-12-19)
+
+From the 2026-12-19 teardown of `voxelize/voxelize` (`packages/core/src/core/world/far-terrain.ts`): (a) pre-culled sparse 8-byte detail records per far tile preserve thin 1-2 voxel landmark silhouettes (castle crenellations, spires, bridges, thin roofs) that coarse downsampling otherwise drops; (b) analytical world-space strata in the far shader automatically fade contrast as band width approaches 1 pixel.
+**Pick up:** alongside the stamped castle's far field or far-range past 1 km plans.
+
+## Sibling-geometry streaming priority and atomic parent-hold fallback (owner, 2026-12-19)
+
+From the 2026-12-19 teardown of `scallyw4g/bonsai` (`src/engine/world.cpp` `ComputePriorityIndex`, `DrawOctreeRecursive`): boost streaming priority for chunks adjacent to non-uniform surface chunks (filling visible geometry ahead of empty sky/deep rock) and keep rendering the coarser parent clip level until all finer child chunks land, eliminating load holes where an absent column exposes neighbour faces.
+**Pick up:** with the next streaming-order or far-field load-hole pass.
+
+## Spatial-hash dithered slope transitions and `no_libm` determinism hardening (owner, 2026-12-19)
+
+From the 2026-12-19 teardown of `scallyw4g/bonsai` (`cliffy_hills.fragmentshader`) and `voxelize/voxelize` (`crates/gen/src/landscape/kit/no_libm.rs`, `stages.rs` `dithered_biome`): compare continuous slope/biome transition weights against a deterministic integer world-position hash to break up hard material-swap terraces at 10 cm voxel scale, and harden `scripts/check-determinism.mjs` to also reject `mul_add` and signed-zero-ambiguous float `min`/`max` across deterministic worldgen crates.
+**Pick up:** on the next `apps/terrain` or determinism-gate chore.
+
 ## One forest: the grown trees picked at a window, classic removed (owner, 2026-12-04)
 
 [Engine review](../reviews/2026-12-04-overcomplication-engine.md) finding 8, question 8 (a): two

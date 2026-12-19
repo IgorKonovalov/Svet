@@ -7,6 +7,11 @@ Test gate, soak, README stills, CLI, documentation and editor entries from [`../
 Rewrite root [`README.md`](../../README.md) after the Look Polish wave (Plans `0153`–`0155`) lands its upgraded Grand Canyon and stained-glass castle stills, drawing layout cues from `scallyw4g/bonsai` and `voxelize/voxelize`: centered header with badges and jump links, pre-built `svet-tester` GitHub Releases downloads ahead of `cargo run`, concrete physical-scale hook (10 cm voxels, 1 km sightlines, deterministic edits), 5-second ASCII workspace architecture diagram, scannable `Feature Sets` bullets paired with 2-column HTML `<table>` image grids and italic captions, headless/agent tooling callout (`--headless --inspect`, `svet-dst`, `--profiler-dump`, `svet-editor`), and a concise `AI Disclosure` section.
 **Pick up:** after Plans `0153`–`0155` land their updated stills, ahead of `v0.99.0`.
 
+## Editor idle-draw throttle, warm capture daemon and worldgen overlays (owner, 2026-12-19)
+
+From the 2026-12-19 teardown of `voxelize/voxelize` (`packages/viewer`, `packages/agent`): throttle `svet-editor` redraws to dirty-only or 1 Hz when camera and world are settled so an open editor does not spin laptop fans or contend with GPU lanes; add a warm idle-TTL capture mode for `scripts/rehearse-window.mjs` to avoid cold-booting per shot; and add orthographic top-down/contour and A/B split capture modes for worldgen inspection.
+**Pick up:** with the next `svet-editor` or rehearsal-tooling pass.
+
 ## The quick tier never builds the logic component (orchestrator, 2026-12-16)
 
 `c6311e8b` (the decoders chore) dropped `export_logic!` from `apps/flythrough/logic/src/lib.rs`;

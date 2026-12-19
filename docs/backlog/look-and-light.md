@@ -2,6 +2,16 @@
 
 Lighting, sky, far-field look, exposure, water and atmosphere entries from [`../backlog.md`](../backlog.md). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
+## Far-field contact GTAO with plane-distance bilateral filter (owner, 2026-12-19)
+
+From the 2026-12-19 teardown of `scallyw4g/bonsai` (`shaders/Ao.fragmentshader`, `Lighting.fragmentshader` `FilterAmbientOcclusion`): horizon-based screen-space GTAO over the existing hit buffer, filtered by a 4x4 bilateral kernel weighted by `dot(N, Ns)^16` and plane distance `|dot(Delta, N)| / (2 * PixelFootprint)` so 90-degree voxel corners stay crisp without cross-face bleed. Gated to far or unbaked pixels past `r_full`, it adds immediate canyon crevice grounding with zero `svet-world` or bake-store changes.
+**Pick up:** after Option B's unified 3D sun walk lands, if far-field cliffs still need extra local crease grounding.
+
+## Four-corner bilinear chunk climate and water tints (owner, 2026-12-19)
+
+From the 2026-12-19 teardown of `voxelize/voxelize` (`server/world/voxels/chunk.rs` `biome_tints` & `water_tints`): 28 bytes per chunk (12 B RGB climate tint + 16 B premultiplied RGBA water tint at the 4 XZ corners, owned by generation and untouched by edits) smoothly bilinear-interpolated in the shader. Lets a single `grass`, `foliage` or `water` `u16` material row grade smoothly across regions (ADR-0101) and clear-to-muddy rivers without duplicating material rows or adding per-voxel bits.
+**Pick up:** with the next biome or Water 1 (`Plan 0034` redrafted) pass.
+
 ## Canyon shadows, `F4` profile shimmer and per-profile discrepancies (owner, 2026-12-18)
 
 In the 2026-12-18 early spin on `0143 + 0149 + 0150 + 0151` (`--source ruins` and `--castle`),

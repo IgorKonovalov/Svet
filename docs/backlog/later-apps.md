@@ -2,6 +2,16 @@
 
 Authoring, full editor tools, project site and video showcase entries from [`../backlog.md`](../backlog.md). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
+## Layered integer-SDF and noise brushes with surface-paint mode (owner, 2026-12-19)
+
+From the 2026-12-19 teardown of `scallyw4g/bonsai` (`docs/editor.md`, `shaders/terrain/world_edit.fragmentshader`, `src/engine/world.cpp` `InitOctreeNode`): composable pure-integer CSG primitives (hollow, rounded, torus, cylinder) + integer-noise masks with a separate surface-only `replace-material` mode (paint moss, scorch or ore onto existing voxels without changing geometry), attached by AABB to streaming chunks so large authored edits apply lazily without forcing non-resident chunks to load.
+**Pick up:** with the hand-building editor tools and ADR-0072 text authoring.
+
+## Multiplayer replication patterns for `svet-net` M9 (owner, 2026-12-19)
+
+From the 2026-12-19 teardown of `voxelize/voxelize` (`server/world/replication/{motion,interest}.rs`, `held-server-updates.ts`, `lag_comp.rs`): quantized `Eq`-checked binary motion lane (aligning with `svet-entity` fixed-point + Q14 poses to suppress sub-precision chatter), hysteresis-banded enter/leave interest management, client-side `HeldServerUpdates` buffer for edits arriving before a streaming chunk lands, and game-agnostic tick-anchored lag compensation (`resolve_ray_at_tick` / `resolve_volume_at_tick`).
+**Pick up:** when `svet-net` M9 multiplayer work starts (testable directly in `svet-dst`).
+
 ## ADR-0007 does not name Plan 0089's two wire messages
 
 Owed from the 2026-12-01 review (m5): Plan 0089 added `Message::Boundary` and `Message::Start`;
