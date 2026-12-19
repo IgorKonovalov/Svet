@@ -473,6 +473,87 @@ fn biomes_vector() {
     assert_eq!(got, BIOMES_VECTOR);
 }
 
+/// Plan 0154 Phase 2: cross-seed determinism vector for `--source ruins` (`ruins::vegetated`
+/// on `RuinsSource::standalone`, 256-cell test basin) across seeds 1 and 2: pins both
+/// full-detail wall chunks and level-1..=3 clip chunks and verifies reverse/threaded order.
+#[test]
+fn ruins_vector() {
+    use svet_world::decorate::chunk_hash;
+    use svet_world::lod::MipRule;
+
+    let mut seeds_out = Vec::new();
+    for seed in [1u64, 2] {
+        let mut base = ruins::RuinsSource::standalone(seed);
+        base.canyon.cells = 256;
+        let world = ruins::vegetated(base);
+        let lake = base.canyon.first_lake().expect("seed has a lake");
+        let c = [lake.center[0], lake.center[1] - 400, lake.level + 64]
+            .map(|v| v.div_euclid(CHUNK_EDGE));
+        let coords: Vec<ChunkCoord> = (0..2)
+            .flat_map(|dy| (0..2).map(move |dx| ChunkCoord([c[0] + dx, c[1] + dy, c[2]])))
+            .collect();
+        let mut h = Fnv1a::default();
+        let mut direct = Vec::with_capacity(coords.len());
+        for &cc in &coords {
+            let mut ch = Chunk::default();
+            world.chunk(cc, &mut ch);
+            let ch_hash = chunk_hash(&ch);
+            h.write(&ch_hash.to_le_bytes());
+            direct.push(ch_hash);
+        }
+        // Reverse order on separate threads must match.
+        let threaded: Vec<u64> = std::thread::scope(|s| {
+            let handles: Vec<_> = coords
+                .iter()
+                .rev()
+                .map(|&cc| {
+                    let world = &world;
+                    s.spawn(move || {
+                        let mut ch = Chunk::default();
+                        world.chunk(cc, &mut ch);
+                        chunk_hash(&ch)
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .rev()
+                .map(|j| j.join().unwrap())
+                .collect()
+        });
+        assert_eq!(direct, threaded, "seed {seed}: thread order differs");
+
+        for level in 1..=3u8 {
+            let span = CHUNK_EDGE << level;
+            let at = ClipCoord::new(
+                level,
+                [lake.center[0], lake.center[1] - 400, lake.level + 64].map(|v| v.div_euclid(span)),
+            );
+            let mut clip = Chunk::default();
+            match world.coarse_chunk(at, MipRule::Half, &mut clip) {
+                ClipFill::Uniform(m) => {
+                    h.write(&[1u8]);
+                    h.write(&m.to_le_bytes());
+                }
+                ClipFill::Cells => {
+                    h.write(&[2u8]);
+                    h.write(&chunk_hash(&clip).to_le_bytes());
+                }
+                ClipFill::Unsupported => panic!("{at:?}: unsupported"),
+            }
+        }
+        seeds_out.push(h.finish());
+    }
+    println!(
+        "ruins_vector: seed 1 = {:#018x}, seed 2 = {:#018x}",
+        seeds_out[0], seeds_out[1]
+    );
+    assert_ne!(seeds_out[0], seeds_out[1], "seeds 1 and 2 must differ");
+    assert_eq!(seeds_out, RUINS_VECTOR);
+}
+
+const RUINS_VECTOR: [u64; 2] = [0xa19e_c23d_02d3_ec77, 0xb1de_7bb3_5067_11a9];
+
 const BIOMES_VECTOR: [u64; 11] = [
     0xd478_ccb9_ed51_ec3c,
     0xd406_59c9_616f_e2b7,

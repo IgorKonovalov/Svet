@@ -285,13 +285,13 @@ fn every_shot_stands_in_air() {
 /// a plant (foliage or flower), each with the FNV-1a hash of its voxels.
 const DEMO_VECTOR: [([i32; 3], u64); 8] = [
     ([18, 15, -10], 0xd0922adc4403ca7e),
-    ([19, 15, -10], 0x50c1555ecd16e260),
+    ([19, 15, -10], 0x65046ad6d511a398),
     ([20, 15, -10], 0x10c42aeb95b44008),
-    ([21, 15, -10], 0x9934ef3abf20d320),
+    ([21, 15, -10], 0xeb1c39fcad2cdcef),
     ([18, 16, -10], 0xabcb2a7efa00ddf0),
     ([19, 16, -10], 0x0ee6b790e9435eb5),
-    ([20, 16, -10], 0x19a75b8e9f964aaa),
-    ([21, 16, -10], 0xea347b00c5befc6f),
+    ([20, 16, -10], 0x3042f5ad543edb1a),
+    ([21, 16, -10], 0x76011d797813bc4f),
 ];
 
 /// The picks' world is pinned: [`DEMO_VECTOR`]'s chunks hash as written, and together they
@@ -460,12 +460,12 @@ fn ruins_3d_box_hashes_match_baseline() {
          veg_halo={:#018x} col={:#018x} coarse={:#018x}",
         got[0], got[1], got[2], got[3], got[4], got[5]
     );
-    assert_eq!(got[0], 0xed604e5694151706, "veg chunk hash");
-    assert_eq!(got[1], 0x9f220ec7efa97633, "raw chunk hash");
-    assert_eq!(got[2], 0xfad8f408c03b3e65, "raw halo hash");
-    assert_eq!(got[3], 0xd4e8313f00ed516c, "veg halo hash");
-    assert_eq!(got[4], 0x40da14a3a9c03929, "column hash");
-    assert_eq!(got[5], 0xc92b390f3a43ebe5, "coarse_chunk hash");
+    assert_eq!(got[0], 0xdff3d5bc75a5c904, "veg chunk hash");
+    assert_eq!(got[1], 0x3abcc6d06fe16a21, "raw chunk hash");
+    assert_eq!(got[2], 0xe5ac4b84ea454ac7, "raw halo hash");
+    assert_eq!(got[3], 0x764d626f8889661b, "veg halo hash");
+    assert_eq!(got[4], 0x9f36f63153eb9ac6, "column hash");
+    assert_eq!(got[5], 0xfc9814f5dfd34307, "coarse_chunk hash");
 
     // Verify level-0 Bounded early-outs skip the stack on deep-stone and sky chunks/halos.
     let counted = ruins::Bounded::new(src, Counted(world.stack().clone(), AtomicUsize::new(0)));

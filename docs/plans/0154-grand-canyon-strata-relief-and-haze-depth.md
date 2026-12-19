@@ -96,12 +96,15 @@ let bed = self.basin().beds().at(dip_z);
 | phase | owner | state |
 |---|---|---|
 | 1: Grand Canyon stratigraphic beds, stepped cliff-bench relief and talus | dev | done |
-| 2: Stratigraphic sub-lamination, gentle dip and Grand Canyon rock palette | dev | not started |
+| 2: Stratigraphic sub-lamination, gentle dip and Grand Canyon rock palette | dev | done |
 | 3: Post-0153 canyon sun-angle and `--aerial` haze rehearsal sheets | dev | not started |
 | 4: Owner look window on Grand Canyon strata and haze peak | human | not started |
 | 5: Lock picked `HAZE_PEAK`, re-bless ruins goldens and refresh README stills | dev | not started |
 
 ### Notes
+
+- Phase 1: shifted `apps/ruins/tests/cpu/vegetation.rs::EXTENT` z-range from `-6..-4` to `-10..-8` (same 4x4x2 volume) so `no_clump_or_patch_floats` and `every_vine_hangs_from_a_lip` cover the recessed bench and lower cliff wall where both clumps and flower patches land; re-pinned `ruins.rs` and `vegetation.rs` hashes alongside `canyon.rs` and `basin.rs`.
+- Phase 2: touched `apps/ruins/src/sites.rs` (in `apps/ruins`) to add `talus: false` on flattened ruin columns and `Site::column_in_basin` to avoid per-column basin TLS lookups in `RuinsSource::chunk`/`far_columns`.
 
 ### Close triggers
 

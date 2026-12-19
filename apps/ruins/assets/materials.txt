@@ -2,11 +2,11 @@
 # `assets/materials.txt` documents it). The source names its rows by these names
 # (`ruins::Rows`), so their order is free; a scene appends them after its own rows.
 
-# The canyon's rock and the floors' and lake beds' sand.
+# The canyon's weathered sandstone masonry and desert wash sand.
 material stone
-  color #8a8178
+  color #9b8570
 material sand
-  color #b9a37d
+  color #c99d73
 
 # The overgrowth's rows: moss on open tops, stain under mossed lips, small foliage.
 material moss
@@ -22,19 +22,21 @@ material water
   flags translucent
   opacity 0.5
 
-# The carved canyon's beds (ruins::canyon::ROCK_ROWS), in the order the bed table indexes.
+# The carved canyon's Grand Canyon strata (ruins::canyon::ROCK_ROWS), indexed by bed role:
+# Redwall/Supai terracotta-red, Supai/Tapeats rust-orange, Kaibab sunlit buff, Coconino
+# pale cream-buff caprock, Hermit deep iron-oxide maroon shale, Bright Angel warm talus tan.
 material rock-red
-  color #a5573a
+  color #b54830
 material rock-orange
-  color #c27d4e
+  color #cf6d3b
 material rock-buff
-  color #d4ae85
+  color #dbb684
 material rock-cream
-  color #e2cdb0
+  color #ead4b0
 material rock-maroon
-  color #7d4030
+  color #782c24
 material rock-tan
-  color #a98468
+  color #b07a57
 
 # The vegetation's flower patches (ruins::vegetation).
 material flower

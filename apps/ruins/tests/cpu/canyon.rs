@@ -53,12 +53,12 @@ fn canyon(seed: u64) -> Canyon {
 /// their hashes at seed 1: the first lake lies on the basin's floor.
 const VECTOR: [([i32; 3], u64); 8] = [
     ([20, 20, -10], 0x6e2a288a66762567),
-    ([20, 22, -10], 0x9f754315201930c9),
-    ([21, 19, -10], 0x61b25a511b5e1f59),
+    ([20, 22, -10], 0x29ace5d85fe6d691),
+    ([21, 19, -10], 0xc706c1e409ca5dc9),
     ([21, 21, -10], 0xf25ef05057a62761),
     ([22, 20, -10], 0x3db12592a09ffc59),
     ([22, 22, -10], 0x6910d49753e6a325),
-    ([23, 19, -10], 0x99f42fcc7e8c311b),
+    ([23, 19, -10], 0x22358256cc49365c),
     ([23, 21, -10], 0x6910d49753e6a325),
 ];
 
@@ -468,4 +468,253 @@ fn coarse_clip_is_the_same_in_any_order() {
         ascending.iter().any(|&(kind, _)| kind == 2),
         "test exercises non-uniform clip chunks"
     );
+}
+
+/// Full-detail `WorldSource::chunk` (`fill`) and coarse `WorldSource::coarse_chunk`
+/// (`fill_clip`) agree on every bed, dip, sub-lamination, talus and sand material at the
+/// coarse cell's test voxel across clip levels 1..=3.
+#[test]
+fn fill_and_coarse_clip_agree_on_bed_materials() {
+    use std::collections::{BTreeSet, HashMap};
+    use svet_world::BRICK_EDGE;
+    use svet_world::layout::{brick_slot, index_in_brick};
+    use svet_world::lod::{ClipCoord, ClipFill, MipRule};
+
+    let mut source = RuinsSource::standalone(1);
+    source.canyon.cells = CELLS;
+    source.ruins = false;
+    let lake = source.canyon.first_lake().expect("seed 1 has a lake");
+    // Columns spanning canyon floor, south mid-wall, and upper caprock rim (where Coconino
+    // cream-buff caprock sits over z = 340..640) so all six rock strata, dip, sub-lamination,
+    // talus and deep stone are verified between `chunk` and `coarse_chunk`.
+    let cols_xy = [
+        (
+            lake.center[0].div_euclid(CHUNK_EDGE),
+            (lake.center[1] - 600).div_euclid(CHUNK_EDGE),
+        ),
+        (
+            (lake.center[0] + 1000).div_euclid(CHUNK_EDGE),
+            (lake.center[1] + 1400).div_euclid(CHUNK_EDGE),
+        ),
+    ];
+    let cz_range = -11..=11;
+    let mut full: HashMap<ChunkCoord, Chunk> = HashMap::new();
+    let mut get_full = |p: [i32; 3]| -> svet_world::MaterialId {
+        let cc = ChunkCoord(p.map(|v| v.div_euclid(CHUNK_EDGE)));
+        let ch = full.entry(cc).or_insert_with(|| {
+            let mut c = Chunk::default();
+            source.chunk(cc, &mut c);
+            c
+        });
+        let l = p.map(|v| v.rem_euclid(CHUNK_EDGE));
+        ch.brick(brick_slot(l.map(|v| v / BRICK_EDGE)))
+            .get(index_in_brick(l.map(|v| v % BRICK_EDGE)))
+    };
+
+    let mut seen = BTreeSet::new();
+    let mut compared = 0usize;
+    let mut talus_seen = 0usize;
+    for level in 1..=3u8 {
+        let e = 1i32 << level;
+        let span = CHUNK_EDGE << level;
+        let z0 = (cz_range.start() * CHUNK_EDGE).div_euclid(span);
+        let z1 = (cz_range.end() * CHUNK_EDGE).div_euclid(span);
+        for &(cx0, cy0) in &cols_xy {
+            let x_clip = (cx0 * CHUNK_EDGE).div_euclid(span);
+            let y_clip = (cy0 * CHUNK_EDGE).div_euclid(span);
+            for z_clip in z0..=z1 {
+                let at = ClipCoord::new(level, [x_clip, y_clip, z_clip]);
+                let mut out = Chunk::default();
+                let fill = source.coarse_chunk(at, MipRule::Half, &mut out);
+                for lz in (0..CHUNK_EDGE).step_by(2) {
+                    for ly in (0..CHUNK_EDGE).step_by(8) {
+                        for lx in (0..CHUNK_EDGE).step_by(8) {
+                            let got = match fill {
+                                ClipFill::Uniform(m) => m,
+                                ClipFill::Cells => out
+                                    .brick(brick_slot([lx / 8, ly / 8, lz / 8]))
+                                    .get(index_in_brick([lx % 8, ly % 8, lz % 8])),
+                                ClipFill::Unsupported => panic!("{at:?}: unsupported"),
+                            };
+                            let cmin = at.chunk.0.map(|v| v * CHUNK_EDGE);
+                            let tx = (cmin[0] + lx) * e + e / 2 - 1;
+                            let ty = (cmin[1] + ly) * e + e / 2 - 1;
+                            let zl = (cmin[2] + lz) * e;
+                            let col = source.canyon.column(tx, ty);
+                            let tz = col.coarse_z(zl, e);
+                            let want = get_full([tx, ty, tz]);
+                            assert_eq!(
+                                got, want,
+                                "level {level} {at:?} local [{lx},{ly},{lz}] test [{tx},{ty},{tz}]: \
+                                 coarse={got} full={want}"
+                            );
+                            seen.insert(got);
+                            talus_seen += usize::from(
+                                col.talus
+                                    && tz <= col.ground
+                                    && tz > col.ground - ruins::canyon::TALUS_DEPTH,
+                            );
+                            compared += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!(
+        "agreed on {compared} cells across levels 1..=3, materials {seen:?}, talus {talus_seen}"
+    );
+    assert!(compared > 10_000);
+    assert!(talus_seen > 0, "canyon wall exercises soft-slope talus");
+    for (i, &r) in source.rows.rock.iter().enumerate() {
+        assert!(
+            seen.contains(&r),
+            "rock row {i} ({}) must appear in the canyon wall",
+            ruins::ROW_NAMES[6 + i]
+        );
+    }
+    assert!(seen.contains(&source.rows.stone), "deep stone appears");
+}
+
+/// Cross-seed determinism hashes of full-detail chunks and clip chunks across seeds 1 and 2,
+/// verifying both exact reproducibility and distinct geometry/strata per seed.
+#[test]
+fn cross_seed_ruins_hashes_are_pinned() {
+    use svet_world::lod::{ClipCoord, ClipFill, MipRule};
+
+    let mut hashes = Vec::new();
+    for seed in [1u64, 2] {
+        let mut src = RuinsSource::standalone(seed);
+        src.canyon.cells = CELLS;
+        let lake = src.canyon.first_lake().expect("seed has a lake");
+        let c = [lake.center[0], lake.center[1] - 400, lake.level + 128]
+            .map(|v| v.div_euclid(CHUNK_EDGE));
+        let mut h = Fnv1a::default();
+        for dz in -1..=1 {
+            for dy in 0..=1 {
+                for dx in 0..=1 {
+                    let ch = chunk_hash(&src, ChunkCoord([c[0] + dx, c[1] + dy, c[2] + dz]));
+                    h.write(&ch.to_le_bytes());
+                }
+            }
+        }
+        for level in 1..=3u8 {
+            let span = CHUNK_EDGE << level;
+            let cc = [lake.center[0], lake.center[1] - 400, lake.level + 128]
+                .map(|v| v.div_euclid(span));
+            let at = ClipCoord::new(level, cc);
+            let mut out = Chunk::default();
+            match src.coarse_chunk(at, MipRule::Half, &mut out) {
+                ClipFill::Uniform(m) => {
+                    h.write(&[1u8]);
+                    h.write(&m.to_le_bytes());
+                }
+                ClipFill::Cells => {
+                    h.write(&[2u8]);
+                    for b in out.bricks() {
+                        for i in 0..BRICK_VOXELS {
+                            h.write(&b.get(i).to_le_bytes());
+                        }
+                    }
+                }
+                ClipFill::Unsupported => panic!("{at:?}: unsupported"),
+            }
+        }
+        hashes.push(h.finish());
+    }
+    println!(
+        "cross_seed_ruins: seed 1 = {:#018x}, seed 2 = {:#018x}",
+        hashes[0], hashes[1]
+    );
+    assert_ne!(
+        hashes[0], hashes[1],
+        "distinct seeds produce distinct worlds"
+    );
+    assert_eq!(hashes[0], 0x2a23_f2bb_6748_57e4, "seed 1 ruins hash");
+    assert_eq!(hashes[1], 0x4f25_0213_2b34_4d36, "seed 2 ruins hash");
+}
+
+#[test]
+fn preview_section_and_surface_encode_clean_pngs() {
+    let source = source();
+    let table = materials();
+    let lake = source.canyon.first_lake().expect("a lake");
+    let [cx, cy] = lake.center;
+    let sec = preview::section_png(&source, &table, [cx, cy - 600, -700], 200, 150, 6, true);
+    let (px, ch, w) = decode(&sec);
+    assert_eq!((w, ch), (200, 3));
+    assert_eq!(px.len(), 200 * 150 * 3);
+    // Top row is sky blue, bottom row is stratified rock (not all black or one flat color).
+    assert_eq!(&px[0..3], &[172, 206, 232]);
+    let distinct: std::collections::BTreeSet<[u8; 3]> =
+        px.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    assert!(
+        distinct.len() >= 5,
+        "section shows sky + multiple rock strata, got {} colors",
+        distinct.len()
+    );
+
+    let surf = preview::surface_png(&source, &table, [cx - 600, cy - 600, 150, 150], 8);
+    let (spx, sch, sw) = decode(&surf);
+    assert_eq!((sw, sch), (150, 3));
+    assert_eq!(spx.len(), 150 * 150 * 3);
+}
+
+mod reading {
+    use super::*;
+
+    /// Renders CPU slice, vertical cross-section and top-down surface PNGs into
+    /// `live/p2-preview/` and prints wall-clock render time (`< 2 s` budget, no GPU).
+    #[test]
+    #[ignore = "a reading: render Phase 2 CPU preview slices to live/p2-preview/"]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a reading times CPU preview generation and writes inspection PNGs"
+    )]
+    fn render_p2_previews() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../live/p2-preview");
+        std::fs::create_dir_all(&dir).expect("create live/p2-preview");
+        let source = RuinsSource::standalone(1);
+        let table = materials();
+        // Pre-build the shared 1024-cell basin before timing the slice render.
+        let _ = source.canyon.basin();
+        let lake = source.canyon.first_lake().expect("seed 1 lake");
+        let [cx, cy] = lake.center;
+
+        let t = std::time::Instant::now();
+        // Horizontal slice cutting through the lower canyon walls and lake shoreline.
+        let region = [cx - 256, cy - 256, 512, 512];
+        let p = preview::draw(&source, &table, region, lake.level - 2);
+        p.write(&dir).expect("write preview pngs");
+        let draw_ms = t.elapsed().as_secs_f64() * 1e3;
+
+        let t2 = std::time::Instant::now();
+        // Full-canyon N-S cross-section spanning south plateau rim -> canyon walls -> lake ->
+        // north rim (4,800 voxels wide, 1,600 voxels tall, step 4 -> 1200 x 400 px).
+        let sec_ns =
+            preview::section_png(&source, &table, [cx, cy - 2400, -760], 1200, 400, 4, true);
+        std::fs::write(dir.join("section_ns.png"), &sec_ns).expect("write section_ns");
+        // E-W cross-section along the south canyon wall showing gentle stratigraphic dip (~2 deg).
+        let sec_ew = preview::section_png(
+            &source,
+            &table,
+            [cx - 2400, cy - 1600, -760],
+            1200,
+            400,
+            4,
+            false,
+        );
+        std::fs::write(dir.join("section_ew.png"), &sec_ew).expect("write section_ew");
+        // Top-down shaded surface maps covering 1.6 km and 400 m around the lake & canyon walls.
+        let surf = preview::surface_png(&source, &table, [cx - 8000, cy - 8000, 512, 512], 32);
+        std::fs::write(dir.join("surface_wide.png"), &surf).expect("write surface_wide");
+        let surf_near = preview::surface_png(&source, &table, [cx - 2048, cy - 2048, 512, 512], 8);
+        std::fs::write(dir.join("surface_near.png"), &surf_near).expect("write surface_near");
+        let extra_ms = t2.elapsed().as_secs_f64() * 1e3;
+        println!(
+            "p2-preview: draw (512x512) = {draw_ms:.1} ms, sections + surfaces = {extra_ms:.1} ms \
+             (total {:.1} ms)",
+            draw_ms + extra_ms
+        );
+    }
 }

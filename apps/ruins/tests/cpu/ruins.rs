@@ -174,13 +174,13 @@ fn chunk_hash(source: &RuinsSource, c: [i32; 3]) -> u64 {
 /// The first 8 chunks of the two-ruin window's 4 x 4 x 4 (ascending, x fastest) whose box
 /// meets a held structure's box, and their hashes at seed 1 on a basin of 512 cells.
 const RUIN_VECTOR: [([i32; 3], u64); 8] = [
-    ([20, 16, -10], 0x38823c9f87d4e1e4),
-    ([20, 17, -10], 0xc8c7665c598291e5),
-    ([19, 18, -10], 0xf74b705196e76dc4),
-    ([20, 18, -10], 0xcd5b851b740bccdd),
-    ([19, 19, -10], 0xdde38062057963cd),
-    ([20, 19, -10], 0xa3ba196298acd77a),
-    ([20, 16, -9], 0xba57d8b05a2e76e4),
+    ([20, 16, -10], 0x00b3366899800e37),
+    ([20, 17, -10], 0x5656e8454fd781e5),
+    ([19, 18, -10], 0x1a973b871c474bb8),
+    ([20, 18, -10], 0x58c679fa65530ab5),
+    ([19, 19, -10], 0x615d42e95a253fdd),
+    ([20, 19, -10], 0x046cbc321889d5d2),
+    ([20, 16, -9], 0xac30b302b9ab5fe7),
     ([20, 17, -9], 0x108ad1dd7d2a2374),
 ];
 
