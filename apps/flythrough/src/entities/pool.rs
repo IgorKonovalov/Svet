@@ -51,34 +51,27 @@ impl ModelPool for Bookkeeping {
 /// The banner's words for a pool [`sync_models`] cleared and filled again.
 pub const POOL_RESET: &str = "entity pool reset";
 
-/// The walkers as the recovery's [`ModelSet`]. A pass of [`sync_models`]: the built-in walker's model while one is placed, and each
-/// entry's rig while an instance of it is placed (`--model`'s once built, placed or not),
-/// uploaded when not yet; then each replaced model freed once its entry's new one is in. The
-/// first refusal and whose it was (`None` the built-in walker's, else the entry's index).
+/// The walkers as the recovery's [`ModelSet`]. A pass of [`sync_models`]: each entry's rig
+/// while an instance of it is placed (`--model`'s once built, placed or not), uploaded when
+/// not yet; then each replaced model freed once its entry's new one is in. The first refusal
+/// and its entry index.
 impl ModelSet for Walkers {
-    type Owner = Option<usize>;
+    type Owner = usize;
 
     fn upload_needed(
         &mut self,
         pool: &mut impl ModelPool,
         table: &MaterialTable,
-    ) -> Result<(), (Option<usize>, EntityUploadError)> {
-        if self.handle.is_none()
-            && self.all().any(|p| p.entry.is_none())
-            && let Some(model) = self.model(table)
-        {
-            self.handle =
-                Some(upload_or_free_stale(self, pool, &model, table).map_err(|e| (None, e))?);
-        }
+    ) -> Result<(), (usize, EntityUploadError)> {
         for i in 0..self.library.entries.len() {
             let e = &self.library.entries[i];
             let Some(v) = e.viewer() else { continue };
-            let used = e.flagged || self.all().any(|p| p.entry == Some(i));
+            let used = e.flagged || self.all().any(|p| p.entry == i);
             let Some(l) = v.loaded.as_ref().filter(|_| v.handle.is_none() && used) else {
                 continue;
             };
             let model = l.model.clone();
-            let h = upload_or_free_stale(self, pool, &model, table).map_err(|e| (Some(i), e))?;
+            let h = upload_or_free_stale(self, pool, &model, table).map_err(|e| (i, e))?;
             if let Some(v) = self.library.entries[i].viewer_mut() {
                 v.handle = Some(h);
             }
@@ -127,7 +120,6 @@ impl ModelSet for Walkers {
     }
 
     fn forget_handles(&mut self) {
-        self.handle = None;
         self.frame_stale.clear();
         if let Some(f) = self.frame.as_mut() {
             f.handle = None;
@@ -157,8 +149,7 @@ pub fn sync_models(
     let mut words = synced.reset.then(|| POOL_RESET.to_owned());
     match synced.refused {
         None => {}
-        Some((None, e)) => println!("walker: {e}"),
-        Some((Some(i), e)) => {
+        Some((i, e)) => {
             let entry = &mut walkers.library.entries[i];
             let (name, flagged) = (entry.name.clone(), entry.flagged);
             if flagged {
@@ -181,11 +172,11 @@ pub fn sync_models(
 /// Removes entry `i`'s placed instances, which the pool refused: the set is as it was before
 /// they were placed, and `4`'s list loses as many entities from its newest end.
 fn refuse_entry(walkers: &mut Walkers, i: usize) {
-    if walkers.preview.as_ref().is_some_and(|p| p.entry == Some(i)) {
+    if walkers.preview.as_ref().is_some_and(|p| p.entry == i) {
         walkers.clear_preview();
     }
     let mut gone = 0;
-    while let Some(k) = walkers.placed.iter().rposition(|p| p.entry == Some(i)) {
+    while let Some(k) = walkers.placed.iter().rposition(|p| p.entry == i) {
         walkers.remove_at(k);
         gone += 1;
     }

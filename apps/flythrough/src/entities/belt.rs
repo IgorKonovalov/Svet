@@ -9,7 +9,7 @@
 
 use svet_render::hud::{HudBox, HudColor, HudTile};
 
-use super::library::BUILTIN_NAME;
+use super::library::WALKER_NAME;
 use crate::hud::Modes;
 
 /// What a belt slot holds: an entities library entry, or a structures library entry
@@ -379,7 +379,7 @@ fn lowest_column(
 }
 
 /// The entities in the belt's order: [`super::library::Library::order`] with the walker's
-/// entry ([`BUILTIN_NAME`]) moved to the front, after `--model`'s when there is one.
+/// entry ([`WALKER_NAME`]) moved to the front, after `--model`'s when there is one.
 pub fn entity_order(lib: &super::library::Library) -> Vec<usize> {
     let mut order = lib.order();
     let flagged = order
@@ -388,7 +388,7 @@ pub fn entity_order(lib: &super::library::Library) -> Vec<usize> {
         .count();
     if let Some(at) = order
         .iter()
-        .position(|&i| lib.entries[i].name == BUILTIN_NAME)
+        .position(|&i| lib.entries[i].name == WALKER_NAME)
         .filter(|&at| at >= flagged)
     {
         let w = order.remove(at);
@@ -419,7 +419,7 @@ fn name_words(m: &Modes, out: &mut String) -> (HudColor, Option<usize>) {
         }
         Some(Item::Entity(i)) => match lib.entries.get(i) {
             None => {
-                out.push_str(BUILTIN_NAME);
+                out.push_str(WALKER_NAME);
                 (HudColor::Yellow, None)
             }
             Some(e) => match e.error() {
@@ -444,7 +444,7 @@ fn slot_words(m: &Modes, i: Item) -> &str {
             .library
             .entries
             .get(i)
-            .map_or(BUILTIN_NAME, |e| e.name.as_str()),
+            .map_or("", |e| e.name.as_str()),
         Item::Structure(j) => m.structures.entries.get(j).map_or("", |e| e.name.as_str()),
     };
     let mut end = name.len().min(SLOT_COLS - 2);

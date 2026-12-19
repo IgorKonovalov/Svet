@@ -36,9 +36,9 @@ pub(super) fn rock_box(table: &MaterialTable, x_end: i64) -> WorldWriter {
     writer
 }
 
-/// The cave's table with the walker's rows.
+/// The cave's table with the sample entities' rows.
 pub(super) fn cave_table() -> MaterialTable {
-    crate::walker::with_walker(&crate::cave_materials())
+    library::with_entity_materials(&crate::cave_materials())
 }
 
 /// A run in `writer`'s world with the committed library built against its table.
@@ -144,7 +144,7 @@ fn the_wheel_and_the_digits_enter_the_mode() {
     let w = &run.modes.walkers;
     assert!(w.belt.on);
     assert_eq!((w.belt.selected, w.belt.entry()), (0, Some(walker)));
-    assert_eq!(w.preview.as_ref().and_then(|p| p.entry), Some(walker));
+    assert_eq!(w.preview.as_ref().map(|p| p.entry), Some(walker));
     assert_eq!(run.modes.dig_radius, radius);
 
     frame_keys(&mut run, &wheel_down());
@@ -331,7 +331,7 @@ fn the_chooser_fills_the_belt_and_hands_over() {
     let w = &run.modes.walkers;
     assert!(w.belt.on);
     assert_eq!((w.belt.selected, w.belt.entry()), (0, Some(walker)));
-    assert_eq!(w.preview.as_ref().and_then(|p| p.entry), Some(walker));
+    assert_eq!(w.preview.as_ref().map(|p| p.entry), Some(walker));
     assert_eq!(run.chooser_belt([1280, 720]), None, "closed");
 
     frame_keys(&mut run, &pressed(KeyCode::Backquote));
@@ -342,7 +342,7 @@ fn the_chooser_fills_the_belt_and_hands_over() {
     frame_keys(&mut run, &pressed(KeyCode::Enter));
     let w = &run.modes.walkers;
     assert!(w.belt.on && !run.menu.is_open());
-    assert_eq!(w.preview.as_ref().and_then(|p| p.entry), Some(walker));
+    assert_eq!(w.preview.as_ref().map(|p| p.entry), Some(walker));
 }
 
 /// Done-when 4 of Plan 0083 Phase 7d: with the structures library in the belt (walker,
@@ -472,7 +472,7 @@ fn the_ghost_stands_by_the_rule() {
     let ex = run
         .modes
         .walkers
-        .extent_of(Some(entry(&run, "walker")), &cave_table());
+        .extent_of(entry(&run, "walker"), &cave_table());
     assert!(ex[2] > ex[0].max(ex[1]) && ex[2] * 1.5 < 30.0, "{ex:?}");
     run.modes.walkers.belt.end();
     let feet = ghost_feet(&mut run, "walker", [0.0, 0.0, 9.0], 0.0);
@@ -491,11 +491,11 @@ fn the_ghost_stands_by_the_rule() {
         "{feet:?} {want:?}"
     );
 
-    let table = crate::walker::with_walker(&crate::showcase_materials());
+    let table = library::with_entity_materials(&crate::showcase_materials());
     let mut run = run_in(rock_box(&table, 120));
     let spider = entry(&run, "spider");
     assert!(run.modes.walkers.library.entries[spider].error().is_none());
-    let ex = run.modes.walkers.extent_of(Some(spider), &table);
+    let ex = run.modes.walkers.extent_of(spider, &table);
     let near = 1.5 * ex[0].max(ex[1]).max(ex[2]);
     assert!((near - 103.5).abs() < 1.0, "{ex:?}");
     let feet = ghost_feet(&mut run, "spider", [0.0, 0.0, 9.0], -40.0);
@@ -516,7 +516,7 @@ fn the_ghost_stands_by_the_rule() {
 /// ground body turned about `+z` only.
 #[test]
 fn a_spider_placed_on_a_wall_is_on_the_wall() {
-    let table = crate::walker::with_walker(&crate::showcase_materials());
+    let table = library::with_entity_materials(&crate::showcase_materials());
     let mut run = run_in(rock_box(&table, 120));
     assert!(!run.modes.walkers.walking);
     let hit = [120 * FIXED_ONE, 0, 9 * FIXED_ONE];
@@ -541,10 +541,7 @@ fn a_spider_placed_on_a_wall_is_on_the_wall() {
     let (_, s) = steps.iter().find(|(id, _)| *id == g.id).expect("ticked");
     assert!(s.on_surface && s.moved == Fixed3::default(), "{s:?}");
 
-    let ex = run
-        .modes
-        .walkers
-        .extent_of(Some(entry(&run, "walker")), &table);
+    let ex = run.modes.walkers.extent_of(entry(&run, "walker"), &table);
     let feet = ghost_feet(&mut run, "walker", [0.0, 0.0, 9.0], 0.0);
     let want = [120.0 - 0.5 * ex[0].max(ex[1]), 0.0, -8.0];
     assert!(
@@ -590,13 +587,13 @@ fn a_click_places_and_the_mode_stays() {
     let eye = run.fly.camera.position.to_array();
     let w = &run.modes.walkers;
     let p = &w.placed[1];
-    let turned = p.yaw - crate::walker::facing(p.feet, eye);
+    let turned = p.yaw - crate::entities::facing(p.feet, eye);
     assert!(
         (turned - std::f32::consts::FRAC_PI_2).abs() < 1e-4,
         "{turned}"
     );
     let n = w.preview.as_ref().expect("a ghost");
-    let turned = n.yaw - crate::walker::facing(n.feet, eye);
+    let turned = n.yaw - crate::entities::facing(n.feet, eye);
     assert!(
         (turned - std::f32::consts::FRAC_PI_2).abs() < 1e-4,
         "{turned}"

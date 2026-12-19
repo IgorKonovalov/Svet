@@ -10,7 +10,7 @@ use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::ROCK;
 use flythrough::entities::{self, library};
-use flythrough::{showcase_materials, walker};
+use flythrough::showcase_materials;
 use support::bake::rig_on;
 use svet_render::glam::Vec3;
 use svet_render::{Camera, settings::ViewMode};
@@ -45,7 +45,7 @@ fn instance_at(rec: &[[u16; 4]], i: usize) -> Option<u16> {
 /// pool holds the two models' distinct volumes' bytes exactly.
 #[test]
 fn two_models_draw_from_one_mirror() {
-    let table = walker::with_walker(&showcase_materials());
+    let table = library::with_entity_materials(&showcase_materials());
     let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [3, 2, 1]),
         &UniformSource(ROCK),
@@ -79,10 +79,10 @@ fn two_models_draw_from_one_mirror() {
     };
     let (wi, si) = (index(&w, "walker"), index(&w, "spider"));
     let walker_id = w
-        .place_entry(&table, Some(wi), [100.0, 40.0, 2.0], 0.0)
+        .place_entry(&table, wi, [100.0, 40.0, 2.0], 0.0)
         .expect("walker");
     let spider_id = w
-        .place_entry(&table, Some(si), [110.0, 88.0, 2.0], 0.0)
+        .place_entry(&table, si, [110.0, 88.0, 2.0], 0.0)
         .expect("spider");
     let camera = Camera {
         position: [40.0, 64.0, 14.0].into(),
@@ -163,7 +163,7 @@ struct Marked {
 /// The two walkers at `feet` on one rig: a frame drawn with no mark, then one with the first
 /// walker marked by `mark`.
 fn two_walkers(feet: [[f32; 3]; 2], mark: svet_render::Mark) -> Option<[Marked; 2]> {
-    let table = walker::with_walker(&showcase_materials());
+    let table = library::with_entity_materials(&showcase_materials());
     let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [3, 2, 1]),
         &UniformSource(ROCK),
@@ -199,7 +199,7 @@ fn two_walkers(feet: [[f32; 3]; 2], mark: svet_render::Mark) -> Option<[Marked; 
     };
     let eye = camera.position.to_array();
     let ids = feet.map(|f| {
-        w.place_entry(&table, Some(wi), f, walker::facing(f, eye))
+        w.place_entry(&table, wi, f, entities::facing(f, eye))
             .expect("walker")
     });
     assert_eq!(
@@ -436,7 +436,7 @@ mod reading {
     #[test]
     #[ignore = "reading"]
     fn the_composite_cost_with_marks() {
-        let table = walker::with_walker(&showcase_materials());
+        let table = library::with_entity_materials(&showcase_materials());
         let (mut writer, _residency) = World::generate(
             ChunkExtent::new([0, 0, 0], [3, 2, 1]),
             &UniformSource(ROCK),
@@ -494,7 +494,7 @@ mod reading {
             .iter()
             .map(|&y| {
                 let f = [80.0, y, 2.0];
-                w.place_entry(&table, Some(wi), f, walker::facing(f, eye))
+                w.place_entry(&table, wi, f, entities::facing(f, eye))
                     .expect("walker")
             })
             .collect();

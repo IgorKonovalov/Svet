@@ -114,8 +114,7 @@ pub(crate) fn shell_config(args: &Args, size: [u32; 2], pace: svet_app::Pacing) 
 /// The scene's material table from the material file (`--materials`, or
 /// `assets/materials.txt`; `crate::materials`): the cave's rows with the ore emissive unless
 /// `--emissive-ore off`, the castle's under `--castle`, the outdoor hills' under
-/// `--source outdoor`, the rigs' wood under the thin and seam rigs, the showcase's under the
-/// showcase.
+/// `--source outdoor`, the showcase's under the showcase.
 pub(crate) fn materials(args: &Args) -> Result<MaterialTable, String> {
     let (file, _) = crate::materials::load(args.materials.as_deref())?;
     let mut t = crate::materials::selection(args).compose(&file)?;
@@ -138,7 +137,7 @@ pub(crate) fn ore_kinds(args: &Args, table: &MaterialTable) -> OreKinds {
         })
 }
 
-/// `table` with the walker's rows, then a row for each palette entry of `--model`'s and
+/// `table` with a row for each palette entry of `--model`'s and
 /// `--vox`'s `.vox` (ADR-0065), then the structures library's rows
 /// (`structures::add_library_rows`), then each row the entities library's rigs name in their
 /// `material` lines that the table lacks, from the material file by name
@@ -173,7 +172,7 @@ pub(crate) fn table_before_entities(args: &Args, table: &MaterialTable) -> Mater
 
 /// [`world_table`] before the structures library's rows.
 pub(crate) fn base_table(args: &Args, table: &MaterialTable) -> MaterialTable {
-    let mut t = crate::walker::with_walker(table);
+    let mut t = table.clone();
     if let Some(path) = &args.model {
         crate::viewer::palette_rows(path, &mut t, svet_assets::DEFAULT_EMISSION_FACTOR);
     }
@@ -270,7 +269,7 @@ pub(crate) fn model_rows_added(args: &Args) -> usize {
     let (Some(path), Ok(base)) = (&args.model, materials(args)) else {
         return 0;
     };
-    let mut t = crate::walker::with_walker(&base);
+    let mut t = base.clone();
     crate::viewer::palette_rows(path, &mut t, svet_assets::DEFAULT_EMISSION_FACTOR)
 }
 

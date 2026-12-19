@@ -388,7 +388,7 @@ impl Stance {
         turn: f32,
     ) -> Self {
         if up[2] > 0.5 {
-            return Self::floor(point, crate::walker::facing(point, eye) + turn);
+            return Self::floor(point, super::facing(point, eye) + turn);
         }
         let dot = |a: [f32; 3], b: [f32; 3]| (0..3).map(|k| a[k] * b[k]).sum::<f32>();
         let along = |v: [f32; 3]| {

@@ -22,7 +22,7 @@ fn chapel_dir() -> PathBuf {
 /// parse is an entry in error with its reason.
 #[test]
 fn the_library_lists_every_structure() {
-    let base = flythrough::walker::with_walker(&cave_materials());
+    let base = flythrough::entities::library::with_entity_materials(&cave_materials());
     let dir = PathBuf::from(structures::LIBRARY);
     let mut table = base.clone();
     assert_eq!(structures::add_library_rows(&dir, None, &mut table), [255]);
@@ -308,7 +308,8 @@ mod reading {
     fn structure_readings() {
         let ms = |t: std::time::Instant| flythrough::now().duration_since(t).as_secs_f64() * 1e3;
         let dir = std::path::Path::new(flythrough::structures::LIBRARY);
-        let base = flythrough::walker::with_walker(&flythrough::cave_materials());
+        let base =
+            flythrough::entities::library::with_entity_materials(&flythrough::cave_materials());
         let t = flythrough::now();
         let mut table = base.clone();
         let rows = flythrough::structures::add_library_rows(dir, None, &mut table);

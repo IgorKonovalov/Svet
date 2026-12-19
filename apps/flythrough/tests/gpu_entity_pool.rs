@@ -10,8 +10,9 @@ use std::time::{Duration, SystemTime};
 use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::ROCK;
+use flythrough::cave_materials;
+use flythrough::entities::{self, library};
 use flythrough::viewer::{Loaded, Viewer};
-use flythrough::{cave_materials, entities, walker};
 use support::bake::{Rig, rig_on};
 use svet_assets::{VoxText, encode};
 use svet_entity::{Model, Part, Pose};
@@ -28,9 +29,9 @@ const H: u32 = 108;
 /// The red row's albedo.
 const RED: [f32; 3] = [0.8, 0.2, 0.2];
 
-/// The cave's rows, the walker's two and a red row.
+/// The cave's rows, the sample entities' rows and a red row.
 fn table() -> (MaterialTable, MaterialId) {
-    let mut t = walker::with_walker(&cave_materials());
+    let mut t = library::with_entity_materials(&cave_materials());
     let red = t.push(Material {
         albedo: RED,
         ..Material::named("red")
@@ -221,18 +222,18 @@ fn twenty_reloads_hold_the_pool_at_one_model() {
     let body = t
         .rows()
         .iter()
-        .find(|m| m.name == walker::BODY_ROW)
+        .find(|m| m.name == "walker")
         .expect("the body row")
         .albedo;
     let center = pixel_of(&camera, [106.0, 32.0, 11.0]);
     near("the torso", rgb(&img, center), unorm(body));
 }
 
-/// Plan 0078 Phase 2 done-when 4: a pool of 13 984 B (the walker twice and a 16-voxel cube
-/// once) holding a walker-sized filler at word 0, the viewer's one-voxel model after it and
-/// the built-in walker after that; the filler freed. The viewer's reload to a 16-voxel cube
-/// is refused, freeing the old model leaves a 5224 B hole under the 5672 B the cube needs
-/// with 9828 B free, so `feed` resets: the banner reads `entity pool reset`, the cube is
+/// Plan 0078 Phase 2 done-when 4: a pool sized to `walker_bytes + cube_bytes` holding a
+/// filler at word 0, the viewer's one-voxel model after it and the library walker after that;
+/// the filler freed. The viewer's reload to a 16-voxel cube is refused, freeing the old model
+/// leaves a front hole and a tail hole each smaller than the cube with total free bytes equal
+/// to the cube's size, so `feed` resets: the banner reads `entity pool reset`, the cube is
 /// uploaded, and both placed walkers are drawn on the next frame with none over.
 #[test]
 fn a_fragmented_pool_resets_and_the_walkers_stay() {
@@ -240,20 +241,34 @@ fn a_fragmented_pool_resets_and_the_walkers_stay() {
         return;
     };
     let t = rig.world.materials().clone();
-    let (body, eye) = walker::rows(&t).expect("the walker's rows");
-    let mut mirror = EntityMirror::new(&rig.device, &rig.queue, 13_984);
-    // The walker with its rows swapped: the built-in walker's shape, none of its prefabs.
-    let filler = mirror
-        .upload_model(&walker::model(eye, body), &t)
-        .expect("room");
-    let old = mirror
-        .upload_model(&block([1; 3], red, 1), &t)
-        .expect("room");
+    let (walker_model, _) = library::load_walker(&t);
+    let wb = library::pool_bytes(&walker_model);
+    let filler_model = block([10; 3], red, 1);
+    let old_model = block([1; 3], red, 1);
+    let cube = block([16; 3], red, 1);
+    let fb = library::pool_bytes(&filler_model);
+    let ob = library::pool_bytes(&old_model);
+    let cb = library::pool_bytes(&cube);
+    assert!(fb + ob < cb, "front hole smaller than cube");
+    let mut mirror = EntityMirror::new(&rig.device, &rig.queue, wb + cb);
+    let filler = mirror.upload_model(&filler_model, &t).expect("room");
+    let old = mirror.upload_model(&old_model, &t).expect("room");
     rig.frame.set_entity_mirror(mirror);
 
     let camera = level_camera(86.0, 11.0);
     let eye_at = camera.position.to_array();
-    let mut w = entities::Walkers::default();
+    let mut walker_viewer = Viewer::open(&assets().join("walker.rig"), None).expect("opens");
+    assert_eq!(walker_viewer.build_pending(&t), None);
+    let lib = library::Library {
+        entries: vec![library::Entry {
+            name: "walker".to_owned(),
+            source: Ok(library::Source::Rig(Box::new(walker_viewer))),
+            flagged: false,
+        }],
+        notes: Vec::new(),
+        selected: 0,
+    };
+    let mut w = entities::Walkers::default().with_library(lib);
     assert!(w.place(&t, [106.0, 26.0, 2.0], eye_at));
     assert!(w.place(&t, [106.0, 38.0, 2.0], eye_at));
     assert_eq!(
@@ -262,14 +277,6 @@ fn a_fragmented_pool_resets_and_the_walkers_stay() {
     );
     rig.step(&camera);
     assert_eq!((w.drawn, w.over), (2, 0));
-    assert_eq!(
-        rig.frame
-            .entity_mirror()
-            .pool()
-            .part_words(w.handle.expect("uploaded")),
-        Some(vec![1306, 1733, 2059, 2059]),
-        "the walker after the filler (1039 words) and the one-voxel model (267)"
-    );
     rig.frame
         .entity_mirror_mut()
         .free_model(filler)
@@ -278,7 +285,8 @@ fn a_fragmented_pool_resets_and_the_walkers_stay() {
     let mut viewer = Viewer::open(&assets().join("walker.rig"), None).expect("opens");
     assert_eq!(viewer.build_pending(&t), None);
     let built = viewer.loaded.clone().expect("built");
-    let cube = block([16; 3], red, 1);
+    viewer.name = "cube".to_owned();
+    viewer.rig_path = PathBuf::from("cube.rig");
     viewer.loaded = Some(Loaded {
         model: cube.clone(),
         part_names: vec!["cube".into()],
@@ -287,14 +295,18 @@ fn a_fragmented_pool_resets_and_the_walkers_stay() {
         rate: built.rate,
     });
     (viewer.handle, viewer.stale) = (None, Some(old));
-    w = w.with_viewer(Some(viewer));
+    w.library = w.library.with_model(viewer);
+    // Keep placed entries pointing at the walker entry (shifted by 1 after with_model).
+    for p in &mut w.placed {
+        p.entry += 1;
+    }
     let words = entities::feed(&mut w, &rig.world, eye_at, &mut rig.frame, &rig.queue);
     assert_eq!(words.as_deref(), Some(entities::POOL_RESET));
     let v = w.viewer().expect("viewer");
     assert!(v.handle.is_some(), "the cube is uploaded");
     assert_eq!(v.stale, None);
     let m = rig.frame.entity_mirror();
-    assert_eq!(m.pool_used_bytes(), 4156 + 5672);
+    assert_eq!(m.pool_used_bytes(), wb + cb);
     rig.step(&camera);
     let m = rig.frame.entity_mirror();
     assert_eq!((m.entities_drawn(), m.entities_over_cap()), (2, 0));
@@ -614,7 +626,6 @@ fn a_reload_keeps_the_picture_steady() {
         return;
     };
     let t = rig.world.materials().clone();
-    let (body, eye) = walker::rows(&t).expect("the walker's rows");
     rig.frame
         .set_lights(&[Light::point([100.0, 32.0, 30.0], 1200.0)]);
     // The a-trous filter off: a pixel whose history the material change restarts takes its
@@ -623,10 +634,14 @@ fn a_reload_keeps_the_picture_steady() {
     let mut lighting = rig.frame.lighting();
     lighting.filter = false;
     rig.frame.set_lighting(lighting);
-    let walker_model = Arc::new(walker::model(body, eye));
+    let (walker_model, rest) = library::load_walker(&t);
     let camera = level_camera(86.0, 9.0);
     let feet = [106.0, 32.0, 2.0];
-    let pose = walker::pose(feet, walker::facing(feet, camera.position.to_array()), 0.0);
+    let pose = flythrough::viewer::placed(
+        &rest,
+        feet,
+        entities::facing(feet, camera.position.to_array()),
+    );
     let mut set = EntitySet::new();
     let (id, h) = place(&mut rig, &mut set, &walker_model, pose.clone());
     for _ in 0..24 {
@@ -640,7 +655,7 @@ fn a_reload_keeps_the_picture_steady() {
     let still = differing(&settled, &n, 1).len();
     println!("frame to frame with nothing replaced: {still} pixels differ by more than 1/255");
 
-    let same = Arc::new(walker::model(body, eye));
+    let (same, _) = library::load_walker(&t);
     let h2 = rig
         .frame
         .entity_mirror_mut()
@@ -659,9 +674,10 @@ fn a_reload_keeps_the_picture_steady() {
     assert!(moved.is_empty(), "{} pixels differ", moved.len());
 
     let mut parts = same.parts().to_vec();
+    let torso_size = parts[0].volume.size();
     parts[0].volume = Arc::new(Prefab::new(
-        walker::TORSO,
-        vec![red; (walker::TORSO[0] * walker::TORSO[1] * walker::TORSO[2]) as usize],
+        torso_size,
+        vec![red; (torso_size[0] * torso_size[1] * torso_size[2]) as usize],
         None,
     ));
     let red_torso = Arc::new(Model::new(parts).expect("the walker's parts"));
@@ -709,7 +725,9 @@ fn the_last_walkers_ghost_leaves_the_tree() {
     let t = rig.world.materials().clone();
     let camera = level_camera(86.0, 11.0);
     let eye_at = camera.position.to_array();
-    let mut w = entities::Walkers::default();
+    let mut lib = library::scan(Path::new(library::DEFAULT_DIR));
+    let _ = lib.build(&t);
+    let mut w = entities::Walkers::default().with_library(lib);
     assert!(w.place(&t, [106.0, 32.0, 2.0], eye_at));
     for _ in 0..2 {
         entities::feed(&mut w, &rig.world, eye_at, &mut rig.frame, &rig.queue);

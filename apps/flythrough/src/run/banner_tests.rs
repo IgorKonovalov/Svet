@@ -482,7 +482,7 @@ fn the_clip_keys_name_the_clip_and_the_pause() {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/entities/walker/walker.rig");
     let mut viewer = crate::viewer::Viewer::open(&path, None).expect("walker.rig opens");
-    let table = crate::walker::with_walker(&crate::cave_materials());
+    let table = crate::entities::library::with_entity_materials(&crate::cave_materials());
     assert_eq!(viewer.build_pending(&table), None);
     run.modes.walkers = std::mem::take(&mut run.modes.walkers).with_viewer(Some(viewer));
     let mut input = Input::default();

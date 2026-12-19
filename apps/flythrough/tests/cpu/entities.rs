@@ -4,8 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
+use flythrough::entities::library::with_entity_materials;
 use flythrough::viewer::{Viewer, material};
-use flythrough::{RUBBLE, cave, showcase, showcase_materials, walker};
+use flythrough::{RUBBLE, cave, showcase, showcase_materials};
 use svet_assets::{Rig, VoxFile, VoxText, encode, rig::RigBody};
 use svet_world::MaterialTable;
 
@@ -13,10 +14,10 @@ fn library() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/entities")
 }
 
-/// The showcase's table with the walker's rows: the table the clip recorder and
+/// The showcase's table with the sample entities' rows: the table the clip recorder and
 /// `--source showcase --model` draw an entry under.
 fn showcase_table() -> MaterialTable {
-    walker::with_walker(&showcase_materials())
+    with_entity_materials(&showcase_materials())
 }
 
 /// The library's entries by directory name, sorted.
@@ -81,7 +82,8 @@ fn the_spider_has_its_rows_parts_and_clips() {
     let path = library().join("spider/spider.rig");
     let rig = Rig::parse(&std::fs::read_to_string(&path).expect("reads")).expect("parses");
     let t = showcase_table();
-    let (body_row, eye_row) = walker::rows(&t).expect("the walker's rows");
+    let body_row = material(&t, "walker").expect("walker row");
+    let eye_row = material(&t, "walker eye").expect("walker eye row");
     let mapped: Vec<(u8, Option<svet_world::MaterialId>)> = rig
         .materials
         .iter()
@@ -129,7 +131,7 @@ fn the_spider_has_its_rows_parts_and_clips() {
 
     let mut cave_only = Viewer::open(&path, None).expect("opens");
     let e = cave_only
-        .build_pending(&walker::with_walker(&flythrough::cave_materials()))
+        .build_pending(&with_entity_materials(&flythrough::cave_materials()))
         .expect("the cave's table has no crystal row");
     assert!(e.contains("unknown material `crystal`"), "{e}");
 }

@@ -100,6 +100,8 @@ fn a_table_file_round_trips() {
             "flower violet",
             "ore dim",
             "ore beacon",
+            "walker",
+            "walker eye",
         ]
     );
     let text = file.canonical();

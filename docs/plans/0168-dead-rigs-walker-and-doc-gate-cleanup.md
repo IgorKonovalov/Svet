@@ -76,13 +76,14 @@ No new public types; `MaterialFlags::CRISP` (`svet-world`), `Stage::Field` (`sve
 | phase | owner | state |
 |---|---|---|
 | 1: Remove field-look dead readers, unify `SyncNow` and clean stale comments | dev | done |
-| 2: Remove built-in procedural walker and scripted `f32` circle | dev | not started |
+| 2: Remove built-in procedural walker and scripted `f32` circle | dev | done |
 | 3: Standing `bake list` worker pool and uncited reading-test / rig-flag pruning | dev | not started |
 | 4: Determinism & Wasm gates, `flythrough.md` `--help` trim and `nfr.md` word-cap gate | dev | not started |
 
 ### Notes
 
 - Phase 1: Removing `SyncNow` and `MaterialFlags::CRISP`/`ViewMode::Cracks`/`SyncStats::pack_us` also touched test and example call sites inside `crates/svet-render/tests/`, `crates/svet-world/tests/`, `crates/svet-assets/tests/`, `apps/flythrough/tests/`, `apps/flythrough/examples/`, and `apps/flythrough/assets/materials.txt` (all within crates/apps named by Phase 1); `apps/castle/tests/palette.rs` lives at `apps/castle/tests/cpu/palette.rs`.
+- Phase 2: Moved `walker` and `walker eye` material rows into `apps/flythrough/assets/materials.txt` (removing `with_walker`; entity rig rows now append via `setup::world_table`), updated `crates/svet-assets/tests/cpu/materials.rs`, and re-blessed `walker_albedo.png`, `walker_shadow.png`, and `walker_sun_shadow.png` on lavapipe for the 6-part `assets/entities/walker/walker.rig`.
 
 ### Close triggers
 

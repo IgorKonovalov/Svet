@@ -51,7 +51,6 @@ pub mod test_support;
 pub mod toggles;
 pub mod trees;
 pub mod viewer;
-pub use entities::walker;
 pub use flythrough_logic as logic;
 
 pub use census::*;

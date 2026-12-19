@@ -26,7 +26,7 @@ pub(super) use super::structure_belt_tests::stamps;
 
 /// The cave's table with the walker's rows: the table before the library's rows.
 pub(super) fn base_table() -> MaterialTable {
-    crate::walker::with_walker(&crate::cave_materials())
+    crate::entities::library::with_entity_materials(&crate::cave_materials())
 }
 
 /// [`base_table`] with the structures library's rows (`structures::add_library_rows`).
@@ -514,11 +514,12 @@ const SPIDER_ROWS: [&str; 9] = [
 
 /// Phase 7b done-when 4 on the world `flags` start: the committed entities library built
 /// against the run's table loads `spider` with no error; the rig's nine `material` lines name
-/// [`SPIDER_ROWS`], each a row of the table; `crystal`, `amethyst` and `ember` are the table's
-/// last three rows (after the structures library's) and the start-up line says `+3 rows`, or,
-/// with `own`, rows of the scene's own selection and `+0 rows`; a run on a world of that table
-/// fills the belt's slot 1 with the walker and slot 2 with the spider (it builds) and the
-/// spider's icon is made.
+/// [`SPIDER_ROWS`], each a row of the table; `crystal`, `amethyst`, `ember`, `walker` and
+/// `walker_eye` are the table's last five rows (after the structures library's) and the start-up
+/// line says `+5 rows`, or, with `own`, `crystal`, `amethyst` and `ember` are rows of the
+/// scene's own selection and only `walker` and `walker_eye` are appended (`+2 rows`); a run on a
+/// world of that table fills the belt's slot 1 with the walker and slot 2 with the spider (it
+/// builds) and the spider's icon is made.
 fn assert_spider_builds(flags: &[&str], own: bool) {
     let table = table_of_run(flags);
     let args = crate::cli::parse_args_from(crate::test_support::argv(flags)).unwrap();
@@ -541,18 +542,21 @@ fn assert_spider_builds(flags: &[&str], own: bool) {
         assert!(id_of(n).is_some(), "{flags:?}: no `{n}` row");
     }
     let showcase = ["crystal", "amethyst", "ember"].map(|n| id_of(n).unwrap());
+    let walker = ["walker", "walker_eye"].map(|n| id_of(n).unwrap());
     let line = library::start_line(&lib, &args, &table);
+    let n = table.len();
     if own {
         let scene = crate::setup::materials(&args).expect("materials").len();
         assert!(
             showcase.iter().all(|&i| i < scene),
             "{flags:?}: {showcase:?}"
         );
-        assert_eq!(line, "entities: 2 entries, +0 rows");
+        assert_eq!(walker, [n - 2, n - 1], "{flags:?}");
+        assert_eq!(line, "entities: 2 entries, +2 rows");
     } else {
-        let n = table.len();
-        assert_eq!(showcase, [n - 3, n - 2, n - 1], "{flags:?}");
-        assert_eq!(line, "entities: 2 entries, +3 rows");
+        assert_eq!(showcase, [n - 5, n - 4, n - 3], "{flags:?}");
+        assert_eq!(walker, [n - 2, n - 1], "{flags:?}");
+        assert_eq!(line, "entities: 2 entries, +5 rows");
     }
 
     let mut run = bare_run(rock_box(&table));

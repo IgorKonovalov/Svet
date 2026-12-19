@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
+use flythrough::entities::library::with_entity_materials;
 use flythrough::viewer::Viewer;
-use flythrough::{cave, cave_materials, entities, walker};
+use flythrough::{cave, cave_materials, entities};
 use svet_assets::{Rig, VoxText, encode};
 use svet_entity::{blend, sample};
 use svet_world::MaterialTable;
@@ -65,7 +66,7 @@ fn assets() -> PathBuf {
 }
 
 fn table() -> MaterialTable {
-    walker::with_walker(&cave_materials())
+    with_entity_materials(&cave_materials())
 }
 
 /// The sample walker opened and built against the fly-through's table.
@@ -142,7 +143,7 @@ fn the_sample_assets_are_in_step() {
     let mut walkers = entities::Walkers::default().with_viewer(Some(built()));
     assert!(walkers.place(&table(), [10.0, 0.0, 2.0], [0.0, 0.0, 2.0]));
     let p = walkers.placed[0].clone();
-    assert_eq!(p.entry, Some(0));
+    assert_eq!(p.entry, 0);
     let (model, pose) = walkers.set.get(p.id).expect("placed");
     assert!(Arc::ptr_eq(model, &l.model) || **model == *l.model);
     assert_eq!(
@@ -591,7 +592,10 @@ fn library_copy(tag: &str) -> (PathBuf, MaterialTable) {
             std::fs::copy(from.join(&f), dir.join(&f)).expect("copied");
         }
     }
-    (dir, walker::with_walker(&flythrough::showcase_materials()))
+    (
+        dir,
+        with_entity_materials(&flythrough::showcase_materials()),
+    )
 }
 
 /// The index of the library entry `name`.
@@ -617,18 +621,14 @@ fn each_entity_plays_its_own_clip() {
     w.poll_viewer(0.0, &t);
     let i = entry(&w, "walker");
     w.library.selected = i;
-    let a = w
-        .place_entry(&t, Some(i), [0.0, 0.0, 2.0], 0.0)
-        .expect("placed");
+    let a = w.place_entry(&t, i, [0.0, 0.0, 2.0], 0.0).expect("placed");
     let v = w.library.entries[i].viewer_mut().expect("a rig");
     assert_eq!(
         v.cycle(1),
         "clip walk",
         "the entry's clip for the next placement"
     );
-    let b = w
-        .place_entry(&t, Some(i), [30.0, 0.0, 2.0], 0.0)
-        .expect("placed");
+    let b = w.place_entry(&t, i, [30.0, 0.0, 2.0], 0.0).expect("placed");
     let floor = svet_world::World::generate(
         svet_world::ChunkExtent::new([-1, -1, -1], [1, 1, 1]),
         &svet_world::FnSource(|p: [i32; 3]| if p[2] < 2 { cave::ROCK } else { 0 }),
@@ -677,11 +677,9 @@ fn a_reload_moves_only_its_own_entry() {
         assert_eq!(w.poll_viewer(0.0, &t), None, "both build");
         let (wi, si) = (entry(&w, "walker"), entry(&w, "spider"));
         assert_eq!(w.library.entries[wi].flagged, merged);
-        let walker_id = w
-            .place_entry(&t, Some(wi), [0.0, 0.0, 2.0], 0.0)
-            .expect("walker");
+        let walker_id = w.place_entry(&t, wi, [0.0, 0.0, 2.0], 0.0).expect("walker");
         let spider_id = w
-            .place_entry(&t, Some(si), [90.0, 0.0, 2.0], 0.0)
+            .place_entry(&t, si, [90.0, 0.0, 2.0], 0.0)
             .expect("spider");
         let old_walker = w.set.get(walker_id).expect("walker").0.clone();
         let (spider_model, spider_pose) = {
@@ -728,8 +726,7 @@ fn the_clip_keys_follow_the_aim() {
     w.poll_viewer(0.0, &t);
     let i = entry(&w, "walker");
     for x in [0.0, 30.0, 60.0] {
-        w.place_entry(&t, Some(i), [x, 0.0, 2.0], 0.0)
-            .expect("placed");
+        w.place_entry(&t, i, [x, 0.0, 2.0], 0.0).expect("placed");
     }
     // Looking along +y at the second's torso from 20 voxels in front of it.
     let origin = Fixed3([30 * 256, -20 * 256, 10 * 256]);
@@ -783,12 +780,11 @@ fn a_full_pool_refuses_one_entry_and_keeps_the_rest() {
     assert!(wb < sb, "{wb} {sb}");
 
     let mut pool = Bookkeeping::new(wb + sb / 2);
-    w.place_entry(&t, Some(wi), [0.0, 0.0, 2.0], 0.0)
-        .expect("walker");
+    w.place_entry(&t, wi, [0.0, 0.0, 2.0], 0.0).expect("walker");
     w.newest.push(true);
     assert_eq!(sync_models(&mut w, &mut pool, &t), None);
     let before = (w.placed.clone(), w.set.len(), w.newest.clone());
-    w.place_entry(&t, Some(si), [90.0, 0.0, 2.0], 0.0)
+    w.place_entry(&t, si, [90.0, 0.0, 2.0], 0.0)
         .expect("spider placed");
     w.newest.push(true);
     let words = sync_models(&mut w, &mut pool, &t).expect("the refusal's words");
@@ -820,11 +816,10 @@ fn a_full_pool_refuses_one_entry_and_keeps_the_rest() {
     let tail = sb - fb / 2;
     let mut pool = Bookkeeping::new(fb + wb + tail);
     let h = pool.upload(&filler, &t).expect("room").handle;
-    w.place_entry(&t, Some(wi), [0.0, 0.0, 2.0], 0.0)
-        .expect("walker");
+    w.place_entry(&t, wi, [0.0, 0.0, 2.0], 0.0).expect("walker");
     assert_eq!(sync_models(&mut w, &mut pool, &t), None);
     pool.free_model(h).expect("freed");
-    w.place_entry(&t, Some(si), [90.0, 0.0, 2.0], 0.0)
+    w.place_entry(&t, si, [90.0, 0.0, 2.0], 0.0)
         .expect("spider");
     assert_eq!(
         sync_models(&mut w, &mut pool, &t).as_deref(),

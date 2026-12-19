@@ -351,7 +351,7 @@ pub(super) fn three_in_a_row(run: &mut Run) -> Vec<svet_entity::EntityId> {
     let ids = [-12.0, 0.5, 12.0].map(|y| {
         run.modes
             .walkers
-            .place_entry(&table, Some(walker), [20.0, y, -8.0], 0.0)
+            .place_entry(&table, walker, [20.0, y, -8.0], 0.0)
             .expect("placed")
     });
     run.modes.walkers.newest.extend([true; 3]);
@@ -394,7 +394,7 @@ fn the_caps_hold_with_a_ghost() {
         let feet = [(i % 8) as f32 * 6.0, (i / 8) as f32 * 6.0 - 24.0, -8.0];
         run.modes
             .walkers
-            .place_entry(&table, Some(walker), feet, 0.0)
+            .place_entry(&table, walker, feet, 0.0)
             .expect("placed");
     }
     frame_keys(&mut run, &wheel_down());

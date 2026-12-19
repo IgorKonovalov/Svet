@@ -378,7 +378,7 @@ fn the_castle_loads_through_the_scene() {
         assert_eq!(map.get(i), dungeon.get(i), "index {i}");
     }
 
-    let base = flythrough::walker::with_walker(&flythrough::cave_materials());
+    let base = flythrough::entities::library::with_entity_materials(&flythrough::cave_materials());
     let dir = std::path::Path::new(flythrough::structures::LIBRARY);
     let mut table = base.clone();
     flythrough::structures::add_library_rows(dir, None, &mut table);

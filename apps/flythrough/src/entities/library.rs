@@ -3,9 +3,9 @@
 //! `entities/` in the assets folder (`crate::assets`); `--library-dir DIR` points elsewhere and `--model x.rig`
 //! adds that rig as an entry ahead of the library's, selected. An entry whose files do not
 //! read or parse, or whose rig does not build against the world's table, stays in the list
-//! with its error and cannot be placed. A missing or empty library gives the built-in walker
-//! (`super::walker`) as its one entry, so a run from an unpacked tester archive still places
-//! something. `flythrough --library` prints the list ([`library_text`]) and exits.
+//! with its error and cannot be placed. A missing or empty library holds no entries and carries
+//! a diagnostic note saying why. `flythrough --library` prints the list ([`library_text`]) and
+//! exits.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -19,14 +19,56 @@ use crate::viewer::Viewer;
 /// `--library-dir` names another: this folder in a dev build.
 pub const DEFAULT_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/entities");
 
-/// The built-in walker's entry name.
-pub const BUILTIN_NAME: &str = "walker";
+/// The default walker entry's name (ordered first on the belt after `--model`).
+pub const WALKER_NAME: &str = "walker";
+
+/// Path to the committed sample walker rig (`assets/entities/walker/walker.rig`).
+pub fn walker_rig_path() -> PathBuf {
+    PathBuf::from(DEFAULT_DIR).join("walker/walker.rig")
+}
+
+/// Appends the sample entities' rows (`walker`, `walker eye`) from `assets/materials.txt` to
+/// `base` when missing, so tests and tools loading `walker.rig` or `spider.rig` directly can
+/// build against any scene table.
+pub fn with_entity_materials(base: &MaterialTable) -> MaterialTable {
+    let mut t = base.clone();
+    let file = svet_assets::MaterialFile::parse(crate::materials::BUILT_IN)
+        .expect("built-in materials parse");
+    crate::materials::append_named(&mut t, &file, ["walker", "walker eye"]);
+    t
+}
+
+/// Loads `assets/entities/walker/walker.rig` and builds it against `table`, returning its
+/// model and rest pose.
+pub fn load_walker(table: &MaterialTable) -> (std::sync::Arc<Model>, Pose) {
+    let mut viewer = Viewer::open(&walker_rig_path(), None).expect("walker.rig opens");
+    assert_eq!(viewer.build_pending(table), None, "walker.rig builds");
+    let l = viewer.loaded.expect("walker.rig loaded");
+    (l.model, l.rest)
+}
+
+/// Loads `assets/entities/walker/walker.rig` against `table`, sampling `clip` at `tick`.
+pub fn load_walker_clip(
+    table: &MaterialTable,
+    clip: &str,
+    tick: u32,
+) -> (std::sync::Arc<Model>, Pose) {
+    let mut viewer =
+        Viewer::open(&walker_rig_path(), Some(clip.to_owned())).expect("walker.rig opens");
+    assert_eq!(viewer.build_pending(table), None, "walker.rig builds");
+    let l = viewer.loaded.expect("walker.rig loaded");
+    let (_, c) = l
+        .clips
+        .iter()
+        .find(|(n, _)| n == clip)
+        .expect("walker clip");
+    let pose = svet_entity::sample(&l.model, &l.rest, c, tick.into());
+    (l.model, pose)
+}
 
 /// Where an entry's model comes from.
 #[derive(Clone, Debug)]
 pub enum Source {
-    /// The walker made in code ([`super::walker::model`]).
-    Builtin,
     /// A rig and its `.vox`, loaded and polled by their own viewer.
     Rig(Box<Viewer>),
 }
@@ -61,7 +103,6 @@ impl Entry {
         match &self.source {
             Err(e) => Some(e),
             Ok(Source::Rig(v)) => v.failed(),
-            Ok(Source::Builtin) => None,
         }
     }
 }
@@ -75,19 +116,10 @@ pub struct Library {
     pub selected: usize,
 }
 
-/// The built-in walker's entry.
-fn builtin() -> Entry {
-    Entry {
-        name: BUILTIN_NAME.to_owned(),
-        source: Ok(Source::Builtin),
-        flagged: false,
-    }
-}
-
 /// The library at `dir`: one entry per subdirectory `<name>/` holding `<name>.rig`, in name
 /// order, each rig read and parsed (built later, against the world's table); a subdirectory
-/// with no such rig is a note. A directory that does not read, or holds no entry, gives the
-/// built-in walker and a note saying why.
+/// with no such rig is a note. A directory that does not read, or holds no entry, returns an
+/// empty library with a diagnostic note saying why.
 pub fn scan(dir: &Path) -> Library {
     let mut lib = Library::default();
     let mut names: Vec<String> = match std::fs::read_dir(dir) {
@@ -98,10 +130,9 @@ pub fn scan(dir: &Path) -> Library {
             .collect(),
         Err(e) => {
             lib.notes.push(format!(
-                "library {}: {e}; the built-in walker",
+                "entities library {} not found ({e}); pass --library-dir or --model",
                 dir.display()
             ));
-            lib.entries.push(builtin());
             return lib;
         }
     };
@@ -122,23 +153,14 @@ pub fn scan(dir: &Path) -> Library {
     }
     if lib.entries.is_empty() {
         lib.notes.push(format!(
-            "library {}: no entry; the built-in walker",
+            "entities library {} holds no rigs; pass --library-dir or --model",
             dir.display()
         ));
-        lib.entries.push(builtin());
     }
     lib
 }
 
 impl Library {
-    /// The built-in walker alone: the library of a run that scanned none.
-    pub fn builtin() -> Self {
-        Self {
-            entries: vec![builtin()],
-            ..Self::default()
-        }
-    }
-
     /// `--model`'s viewer as the library's flagged entry, selected: the scanned entry of the
     /// same rig file (the two paths equal once canonicalised, each the literal path when it
     /// does not canonicalise) takes `--model`'s viewer in place and keeps its name and place;
@@ -226,27 +248,12 @@ impl Library {
     }
 }
 
-/// An entry's model and rest pose (root at the origin): the built-in walker's from `table`'s
-/// walker rows, a built rig's; `None` for an entry in error or a table without the rows.
-pub fn model_of(e: &Entry, table: &MaterialTable) -> Option<(std::sync::Arc<Model>, Pose)> {
-    match e.source.as_ref().ok()? {
-        Source::Builtin => {
-            let (body, eye) = super::walker::rows(table)?;
-            Some((
-                std::sync::Arc::new(super::walker::model(body, eye)),
-                super::walker::pose([0.0; 3], 0.0, 0.0),
-            ))
-        }
-        Source::Rig(v) => {
-            let l = v.loaded.as_ref()?;
-            Some((l.model.clone(), l.rest.clone()))
-        }
-    }
-}
-
-/// The built-in walker's model and rest pose from `table`'s walker rows ([`model_of`]).
-pub fn builtin_model(table: &MaterialTable) -> Option<(std::sync::Arc<Model>, Pose)> {
-    model_of(&builtin(), table)
+/// An entry's model and rest pose (root at the origin): a built rig's; `None` for an entry in
+/// error or not built yet.
+pub fn model_of(e: &Entry, _table: &MaterialTable) -> Option<(std::sync::Arc<Model>, Pose)> {
+    let Source::Rig(v) = e.source.as_ref().ok()?;
+    let l = v.loaded.as_ref()?;
+    Some((l.model.clone(), l.rest.clone()))
 }
 
 /// The size of `model` standing in `pose`, in world voxels along x, y and z: the box around

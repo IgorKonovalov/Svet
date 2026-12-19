@@ -397,7 +397,8 @@ fn menu_over_the_carved_view() {
 fn the_belt_and_the_chooser_over_the_carved_view() {
     use flythrough::entities::{self, belt, library};
     use flythrough::hud::menu::{Menu, PageId, Panel, RunView, place};
-    let table = flythrough::walker::with_walker(&flythrough::showcase_materials());
+    let table =
+        flythrough::entities::library::with_entity_materials(&flythrough::showcase_materials());
     let mut m = flythrough::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
     let lib = library::scan(std::path::Path::new(library::DEFAULT_DIR));
     m.walkers = entities::Walkers::default().with_library(lib);
@@ -492,7 +493,7 @@ fn the_structures_chooser() {
     use flythrough::entities::{self, belt, library};
     use flythrough::hud::menu::{Menu, PageId, Panel, RunView, place};
     use flythrough::structures as st;
-    let base = flythrough::walker::with_walker(&flythrough::cave_materials());
+    let base = flythrough::entities::library::with_entity_materials(&flythrough::cave_materials());
     let mut table = base.clone();
     let dir = std::path::Path::new(st::LIBRARY);
     st::add_library_rows(dir, None, &mut table);

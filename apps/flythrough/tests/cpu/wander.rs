@@ -8,9 +8,10 @@ use std::path::Path;
 
 use flythrough::entities::Walkers;
 use flythrough::entities::library;
+use flythrough::entities::library::with_entity_materials;
 use flythrough::entities::mover::{Mover, Stance};
+use flythrough::showcase_materials;
 use flythrough::viewer::material;
-use flythrough::{showcase_materials, walker};
 use svet_entity::{EntityId, Pose};
 use svet_sim::SurfaceEvent;
 use svet_world::hash::Fnv1a;
@@ -23,7 +24,7 @@ const TICKS: u32 = 1500;
 
 /// The showcase's table with the walker's rows, the table the library builds under.
 fn table() -> MaterialTable {
-    walker::with_walker(&showcase_materials())
+    with_entity_materials(&showcase_materials())
 }
 
 /// Whether voxel `p` is solid in the room: a `64^3` box of rock `[0, 64)^3` whose interior
@@ -104,7 +105,7 @@ fn course() -> (World, MaterialTable, Walkers) {
         let i = if k < 8 { wi } else { si };
         let yaw = (pts.draw() % 360) as f32;
         let stance = Stance::floor(pts.floor_point(), yaw.to_radians());
-        w.place_at(&t, Some(i), stance).expect("placed");
+        w.place_at(&t, i, stance).expect("placed");
     }
     assert!(w.placed.iter().all(|p| p.mover.is_some()));
     w.walking = true;
@@ -238,7 +239,7 @@ fn a_dig_under_a_wandering_walker_drops_it() {
             forward: [0.0, -1.0, 0.0],
             yaw: 0.0,
         };
-        let sid = w.place_at(&t, Some(si), up).expect("placed");
+        let sid = w.place_at(&t, si, up).expect("placed");
         let s = w.tick(&world);
         let s = s.iter().find(|(i, _)| *i == sid).expect("ticked").1;
         assert!(
@@ -291,7 +292,7 @@ fn a_wandering_spider_travels_in_the_showcase() {
         .t as f32
         / 256.0;
     let feet = [ring[0], ring[1], ring[2] - drop];
-    w.place_entry(&t, Some(si), feet, walker::facing(feet, eye))
+    w.place_entry(&t, si, feet, flythrough::entities::facing(feet, eye))
         .expect("placed");
     w.walking = true;
     let mut path = Vec::new();
@@ -328,7 +329,7 @@ mod reading {
             for _ in 0..64 {
                 let yaw = (pts.draw() % 360) as f32;
                 let stance = Stance::floor(pts.floor_point(), yaw.to_radians());
-                w.place_at(&t, Some(i), stance).expect("placed");
+                w.place_at(&t, i, stance).expect("placed");
             }
             w.walking = true;
             for _ in 0..300 {

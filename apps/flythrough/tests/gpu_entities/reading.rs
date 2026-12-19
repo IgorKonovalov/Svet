@@ -37,9 +37,9 @@ mod reading {
     }
 
     fn walker_at(rig: &Rig, feet: [f32; 3], eye: [f32; 3]) -> (Arc<Model>, Pose) {
-        let (body, e) = walker::rows(rig.world.materials()).expect("the walker's rows");
-        let pose = walker::pose(feet, walker::facing(feet, eye), 0.0);
-        (Arc::new(walker::model(body, e)), pose)
+        let (model, rest) = library::load_walker(rig.world.materials());
+        let pose = flythrough::viewer::placed(&rest, feet, entities::facing(feet, eye));
+        (model, pose)
     }
 
     /// Phase 3 done-when 7, the fallback: a still walker beside a world emitter (a 4 x 4 x 8
@@ -157,7 +157,7 @@ mod reading {
         // The run's table: the walker's rows, then the rows the library's rigs name.
         let args = flythrough::cli::parse_args_from(["--source", "outdoor"].map(str::to_owned))
             .expect("parses");
-        let mut table = walker::with_walker(&flythrough::outdoor_materials());
+        let mut table = library::with_entity_materials(&flythrough::outdoor_materials());
         let (file, _) = flythrough::materials::load(None).expect("the material file");
         let wanted: Vec<String> = library::rig_material_names(&args)
             .into_iter()
@@ -281,8 +281,7 @@ mod reading {
         let Some((mut rig, adapter)) = reading_rig(entity_box(&t)) else {
             return;
         };
-        let (body, eye) = walker::rows(rig.world.materials()).expect("the walker's rows");
-        let model = Arc::new(walker::model(body, eye));
+        let (model, rest) = library::load_walker(rig.world.materials());
         let h = rig
             .frame
             .entity_mirror_mut()
@@ -299,7 +298,7 @@ mod reading {
         let ids: Vec<EntityId> = feet
             .iter()
             .map(|&f| {
-                set.insert(model.clone(), walker::pose(f, 0.0, 0.0))
+                set.insert(model.clone(), flythrough::viewer::placed(&rest, f, 0.0))
                     .expect("fits")
             })
             .collect();
@@ -308,15 +307,17 @@ mod reading {
         let mut set_ms = Vec::new();
         for r in 0..rounds {
             for (k, &id) in ids.iter().enumerate() {
-                let swing = 0.5 * ((r + k) as f32 * 0.1).sin();
-                set.set_pose(id, walker::pose(feet[k], 0.01 * r as f32, swing))
-                    .expect("fits");
+                set.set_pose(
+                    id,
+                    flythrough::viewer::placed(&rest, feet[k], 0.01 * (r + k) as f32),
+                )
+                .expect("fits");
             }
             let t0 = std::time::Instant::now();
             rig.frame.set_entities(&set, &list);
             set_ms.push(t0.elapsed().as_secs_f64() * 1e3);
         }
-        assert_eq!(rig.frame.entity_mirror().parts_drawn(), 256);
+        assert_eq!(rig.frame.entity_mirror().parts_drawn(), 384);
         set_ms.sort_by(f64::total_cmp);
         let mean = set_ms.iter().sum::<f64>() / rounds as f64;
         // Seeded rays from above the ring's centre, spread over the lower hemisphere.
@@ -350,14 +351,13 @@ mod reading {
     }
 
     /// The grain reading's walker `k` of eight at `frame`: walking, a 6-voxel circle at 1 m/s
-    /// about its centre in a 2 x 4 grid, legs swinging; still, its pose at frame 0.
-    fn grain_pose(k: usize, frame: usize, walking: bool) -> Pose {
+    /// about its centre in a 2 x 4 grid; still, its pose at frame 0.
+    fn grain_pose(rest: &Pose, k: usize, frame: usize, walking: bool) -> Pose {
         let c = [104.0 + 12.0 * (k / 4) as f32, 14.0 + 12.0 * (k % 4) as f32];
         let time = if walking { frame as f32 / 60.0 } else { 0.0 };
-        let a = 0.7 * k as f32 + time * walker::WALK_SPEED / 6.0;
+        let a = 0.7 * k as f32 + time * 10.0 / 6.0;
         let feet = [c[0] + 6.0 * a.cos(), c[1] + 6.0 * a.sin(), 2.0];
-        let swing = walker::WALK_SWING * (std::f32::consts::TAU * (time + 0.13 * k as f32)).sin();
-        walker::pose(feet, a, if walking { swing } else { 0.0 })
+        flythrough::viewer::placed(rest, feet, a)
     }
 
     /// One measured frame of the grain reading. At the internal size: the walkers' pixels, the
@@ -422,6 +422,7 @@ mod reading {
     fn grain_run(
         rig: &mut Rig,
         model: &Arc<Model>,
+        rest: &Pose,
         (offset, walking): (u32, bool),
         kind: Option<svet_render::settings::UpscalerKind>,
         light: svet_render::EntityLight,
@@ -451,7 +452,7 @@ mod reading {
         let mut set = EntitySet::new();
         let ids: Vec<EntityId> = (0..8)
             .map(|k| {
-                set.insert(model.clone(), grain_pose(k, 0, walking))
+                set.insert(model.clone(), grain_pose(rest, k, 0, walking))
                     .expect("fits")
             })
             .collect();
@@ -459,7 +460,8 @@ mod reading {
         let mut shots = Vec::new();
         for f in 0..128 {
             for (k, &id) in ids.iter().enumerate() {
-                set.set_pose(id, grain_pose(k, f, walking)).expect("fits");
+                set.set_pose(id, grain_pose(rest, k, f, walking))
+                    .expect("fits");
             }
             rig.frame.set_entities(&set, &list);
             rig.step(&camera);
@@ -520,8 +522,7 @@ mod reading {
         let Some((mut rig, adapter)) = reading_rig(writer) else {
             return;
         };
-        let (body, eye) = walker::rows(rig.world.materials()).expect("the walker's rows");
-        let model = Arc::new(walker::model(body, eye));
+        let (model, rest) = library::load_walker(rig.world.materials());
         let kinds = [None, Some(support::rigs::fsr2_kind())];
         let lights = [svet_render::EntityLight::Own, svet_render::EntityLight::World];
         // The still output-size runs' filtered means per walker pixel, `own` then `world`.
@@ -529,8 +530,8 @@ mod reading {
         for (kind, filter) in kinds.into_iter().flat_map(|k| lights.map(|y| (k, y))) {
             let name = kind.map_or("output size", |k| k.name());
             for walking in [false, true] {
-                let a = grain_run(&mut rig, &model, (0, walking), kind, filter);
-                let b = grain_run(&mut rig, &model, (1008, walking), kind, filter);
+                let a = grain_run(&mut rig, &model, &rest, (0, walking), kind, filter);
+                let b = grain_run(&mut rig, &model, &rest, (1008, walking), kind, filter);
                 if kind.is_none() && !walking {
                     still.push(
                         (0..a[0].ent.len())
