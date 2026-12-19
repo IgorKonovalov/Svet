@@ -430,11 +430,13 @@ fn far_sector_integral(c: f32, nz: f32, t0: f32, t1: f32) -> f32 {
 }
 
 // Deterministic coarse horizon and alcove sky visibility from `level_columns` for a far hit at
-// `p` with unit shading normal `n` at clip level `level` (Plan 0153 Phase 2): lifts out of the
-// hit's own column cell, checks overhead alcove/canopy cover, and evaluates 8 azimuths over two
-// contiguous mip rings (`mip 3` and `mip 5`, starting at least 2 map cells outward with quarter-
-// box distance bias and a small slope bias so open plateaus and convex ridges read >= 0.95).
-fn far_sky_horizon(p: vec3<f32>, n: vec3<f32>, level: u32) -> f32 {
+// `p` with unit shading normal `n`, pure geometric face normal `nf` and clip level `level`
+// (Plan 0153 Phases 2 and 4b): lifts along `nf` out of the hit's own column cell, checks overhead
+// canopy/overhang cover on horizontal faces only (so fluted vertical cliffs never self-trip
+// `COVER_CAP`), and evaluates 8 azimuths over two non-overlapping mip rings (`mip 2` at
+// `6 * map_cell` and `mip 4` at `26 * map_cell`), skipping backward/parallel azimuths on vertical
+// walls so open cliffs never self-occlude while canyon floors/alcoves stay darkened.
+fn far_sky_horizon(p: vec3<f32>, n: vec3<f32>, nf: vec3<f32>, level: u32) -> f32 {
     let open_frac = clamp(0.5 * (1.0 + n.z), 0.0, 1.0);
     if (open_frac <= 0.0 || far.levels == 0u || far.window <= 0
         || (params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) != 0u) {
@@ -443,22 +445,30 @@ fn far_sky_horizon(p: vec3<f32>, n: vec3<f32>, level: u32) -> f32 {
     let k0 = clamp(level, 1u, far.levels);
     let cell_vox = f32(1u << k0);
     let map_cell = f32(COLUMN_CELL << k0);
+    let is_wall = abs(nf.z) < 0.5;
+    let lift_xy = map_cell + 0.5 * cell_vox;
     let q = vec3<f32>(
-        p.x + n.x * (map_cell + 0.5 * cell_vox),
-        p.y + n.y * (map_cell + 0.5 * cell_vox),
-        p.z + max(n.z, 0.0) * cell_vox + 0.5 * cell_vox,
+        p.x + nf.x * lift_xy,
+        p.y + nf.y * lift_xy,
+        p.z + select(max(nf.z, 0.0) * cell_vox + 0.5 * cell_vox, 0.5 * cell_vox, is_wall),
     );
-    let own_h = far_col_height(k0, vec2<i32>(floor(q.xy)), 0u);
-    let cover = select(1.0, clamp(1.0 - (own_h - q.z) / (2.0 * map_cell), COVER_CAP, 1.0), own_h > q.z);
+    var cover = 1.0;
+    if (!is_wall) {
+        let own_h = far_col_height(k0, vec2<i32>(floor(q.xy)), 0u);
+        cover = select(1.0, clamp(1.0 - (own_h - q.z) / (2.0 * map_cell), COVER_CAP, 1.0), own_h > q.z);
+    }
     let d0 = 6.0 * map_cell;
     let d1 = 26.0 * map_cell;
-    let deff0 = 8.0 * map_cell;
-    let deff1 = 34.0 * map_cell;
+    let deff0 = 7.0 * map_cell;
+    let deff1 = 30.0 * map_cell;
     var open_sum = 0.0;
     var vis_sum = 0.0;
     for (var k = 0u; k < 8u; k++) {
         let phi = f32(k) * (0.25 * PI);
         let u = vec2<f32>(cos(phi), sin(phi));
+        if (is_wall && dot(u, nf.xy) <= 0.25) {
+            continue;
+        }
         let c = dot(u, n.xy);
         var t_min = 0.0;
         var t_max = 0.5 * PI;
@@ -476,8 +486,8 @@ fn far_sky_horizon(p: vec3<f32>, n: vec3<f32>, level: u32) -> f32 {
         if (ok <= 1.0e-5) {
             continue;
         }
-        let h0 = far_col_height(k0, vec2<i32>(floor(q.xy + u * d0)), 3u);
-        let h1 = far_col_height(k0, vec2<i32>(floor(q.xy + u * d1)), 5u);
+        let h0 = far_col_height(k0, vec2<i32>(floor(q.xy + u * d0)), 2u);
+        let h1 = far_col_height(k0, vec2<i32>(floor(q.xy + u * d1)), 4u);
         let tan_h = max(max((h0 - q.z) / deff0, (h1 - q.z) / deff1) - 0.04, 0.0);
         let th = atan(tan_h);
         open_sum += ok;

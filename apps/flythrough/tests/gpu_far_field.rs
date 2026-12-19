@@ -14,6 +14,8 @@ mod clip;
 mod filter;
 #[path = "gpu_far_field/golden.rs"]
 mod golden;
+#[path = "gpu_far_field/sky.rs"]
+mod sky;
 #[path = "gpu_far_field/start.rs"]
 mod start;
 #[path = "gpu_far_field/sun.rs"]
