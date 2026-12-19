@@ -475,9 +475,9 @@ fn rim_camera() -> Camera {
 }
 
 /// The frame of [`plateau_world`] from [`RIM_EYE`] with nothing held, under [`haze_rig`]:
-/// the fnv hash of its rgba bytes on lavapipe, read on Plan 0139's tip (the tree before Plan
-/// 0141 Phase 5) under this test's rig.
-const RIM_HASH: u64 = 0x7bd1_735e_1d40_f9de;
+/// the fnv hash of its rgba bytes on lavapipe (Plan 0153 Phases 2–4b: `level_columns` far sky
+/// occlusion folded into `accum` with geometric-normal cliff guard).
+const RIM_HASH: u64 = 0xe7e2_4d65_616e_2e9e;
 
 /// Plan 0141 Phase 5: the plateau seen from over its rim, the far field on, the far limit
 /// [`HAZE_LIMIT`]. With nothing held, 0 pixels are marked and the image is [`RIM_HASH`]'s,

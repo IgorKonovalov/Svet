@@ -157,6 +157,10 @@ fn bake_round(
     @builtin(workgroup_id) wid: vec3<u32>,
     @builtin(local_invocation_index) lane: u32,
 ) {
+    // Uniform-control-flow read of `far` so llvmpipe shares its descriptor across lanes.
+    if (far.levels > 3u) {
+        return;
+    }
     let at = wid.y * BAKE_ROW + wid.x;
     if (at >= job.count) {
         return;

@@ -270,7 +270,9 @@ fn store_class(nf: vec3<f32>) -> u32 {
 // voxels: the up class its top's; a wall's (the mips' premultiplied) the fraction times the
 // share of the footprint's height on the wall that lies above the shadow line, the footprint
 // centred at `z` clamped inside the wall's extent (a wall shorter than the footprint is read
-// whole), with a ramp of at least half a layer cell either side.
+// whole; a wall whose 4-bit `area` saturated at `STORE_AREA_MAX` skips the lower clamp so the
+// 10-bit shadow `line` shades hits below `t.top - h`, Plan 0153 Phase 2), with a ramp of at
+// least half a layer cell either side.
 fn store_frac(t: SunTap, k: u32, z: f32, fp: f32) -> f32 {
     let s = t.s;
     if (k == 0u || k > 4u || s.depth >= TERM_DEPTH_ALL) {
@@ -278,7 +280,8 @@ fn store_frac(t: SunTap, k: u32, z: f32, fp: f32) -> f32 {
     }
     let h = s.area[k - 1u] * t.cell;
     let r = 0.5 * min(fp, h);
-    let zc = clamp(z, t.top - h + r, t.top - r);
+    let z_hi = min(z, t.top - r);
+    let zc = select(z_hi, max(z_hi, t.top - h + r), s.area[k - 1u] < STORE_AREA_MAX);
     let rr = max(r, 0.5 * t.cell);
     let line = t.top - (f32(s.depth) + 0.5) * t.cell;
     return s.frac * clamp((zc + rr - line) / (2.0 * rr), 0.0, 1.0);
