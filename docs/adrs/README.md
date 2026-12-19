@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0124.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0127.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -142,6 +142,9 @@ the status.
 | [0121](0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md) | Translucent glass transmits coloured daylight and reflects sky and store light | proposed (Plan 0155) |
 | [0122](0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md) | Direct sun shadows are a unified 3D hierarchical walk with sun-invariant prefiltered normals | proposed (Plan 0156) |
 | [0123](0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md) | Per-part leaf culling lifts MAX_PARTS to 32 and sockets pose child entities | proposed (Plan 0163) |
+| [0124](0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md) | Editor viewport interaction is RMB-fly with a free pointer, UV-cropped resize and embedded HUD suppression | proposed (Plan 0169) |
+| [0125](0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md) | Runtime vox import appends rows to a fixed-capacity material slab without reloading the world | proposed (Plan 0170) |
+| [0126](0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md) | svet-editor hosts an in-process frame profiler tab over PuffinCollector and PassTimer beside profiler-tracy | proposed (Plan 0171) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded
