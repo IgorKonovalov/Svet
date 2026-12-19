@@ -190,7 +190,8 @@ pub fn surface_png(
             // Sun from SE at ~38 deg elevation so N/W cliff faces cast crisp shading.
             let inv = 1.0 / (dx * dx + dy * dy + 1.0).sqrt();
             let ndotl = (-dx * 0.55 + dy * 0.55 + 0.63) * inv;
-            let shade = (0.38 + 0.72 * ndotl.max(0.0)).clamp(0.32, 1.15);
+            let lit = if ndotl > 0.0 { ndotl } else { 0.0 };
+            let shade = (0.38 + 0.72 * lit).clamp(0.32, 1.15);
             let px = 3 * (i + wu * (hu - 1 - j));
             for k in 0..3 {
                 rgb[px + k] = (f32::from(color[k]) * shade).clamp(0.0, 255.0) as u8;

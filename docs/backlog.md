@@ -86,7 +86,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Long pre-roll fills worker 64 MiB image cap & start race](backlog/performance-and-frame.md#a-long-pre-roll-fills-the-workers-64-mib-image-cap-and-a-start-race-2026-12-02) (12-02) — worker pool eviction
 - [Bake thread feed vs frame on RTX](backlog/performance-and-frame.md#the-bake-threads-feed-on-the-rtx-the-step-against-the-frame-2026-11-26) (11-26) — next `BakeQueue` throughput pass
 - [Work off the render thread](backlog/performance-and-frame.md#work-off-the-render-thread-2026-11-26) (11-26) — acoustics worker, tick thread, async source switch
-- [Cold first start, warm cave pre-roll and loading stutter](backlog/performance-and-frame.md#start-up-cold-first-start-warm-cave-pre-roll-and-loading-stutter-2026-11-16-to-2026-12-18) (11-16) — before next tester archive
+- [Cold first start, warm cave pre-roll and loading stutter](backlog/performance-and-frame.md#start-up-cold-first-start-warm-cave-pre-roll-and-loading-stutter-2026-11-16-to-2026-12-19) (11-16) — before next tester archive
 - [Small residencies (`3,4` hang, `2,3` settle)](backlog/performance-and-frame.md#small-residencies---residency-34-hang-and-23--46-pre-roll-cap-2026-11-20) (11-20) — before `r_full < 6` use
 - [Unpicked arms expiry ledger](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15) (12-15) — checked every close
 - [Frame ledger refresh and worker refocus](backlog/performance-and-frame.md#frame-ledger-refresh-and-worker-refocus-2026-11-10-2026-12-02) (11-10) — next full NFR §2 sweep
