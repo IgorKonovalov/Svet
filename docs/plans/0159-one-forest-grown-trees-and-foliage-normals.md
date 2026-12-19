@@ -1,6 +1,6 @@
 # 0159: One forest: pines, tree species, foliage normals
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0042, ADR-0090, ADR-0091, ADR-0101, ADR-0114
