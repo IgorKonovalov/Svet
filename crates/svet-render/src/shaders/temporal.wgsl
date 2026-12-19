@@ -625,13 +625,16 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             accum = vec4<f32>(e_new, 0.0);
             h_accum = h.xyz;
             // The direct part keeps no history in motion (`still_n == 0`). While still
-            // (`still_n > 0`) with no light/sky reset, entity motion or gradient trigger, decay
-            // the blend weight as `1 / min(still_n + 1, 32)` so 8-phase FSR 2 jitter converges
-            // cleanly across all F4 profiles instead of oscillating at `ALPHA` (Plan 0153 Phase 3).
+            // (`still_n > 0`) with no light/sky reset or entity motion, decay the blend weight as
+            // `1 / min(still_n + 1, 32)` so 8-phase FSR 2 jitter converges cleanly across all F4
+            // profiles instead of oscillating at `ALPHA`; only a real gradient kill (`> ALPHA`)
+            // overrides the decay so sub-`ALPHA` jitter noise does not create a cliff at `0.0`
+            // (Plan 0153 close fix).
             let still_n = f32(params.history >> 16u);
             var a_d = max(a, 1.0 / (still_n + 1.0));
-            if (still_n > 0.0 && !reset && !fresh && grad_lambda <= 0.0) {
-                a_d = 1.0 / min(still_n + 1.0, 32.0);
+            if (still_n > 0.0 && !reset && !fresh) {
+                let s = 1.0 / min(still_n + 1.0, 32.0);
+                a_d = select(s, max(s, grad_lambda), grad_lambda > ALPHA);
                 still_blend = a_d;
             }
             acc_direct = mix(hd, direct, a_d);
