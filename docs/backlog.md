@@ -86,6 +86,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Glass lit by sky behind it](backlog/look-and-light.md#glass-lit-by-the-sky-behind-it-not-self-lit-owner-2026-12-08) (12-08) — castle root light fixes
 - [Blotchy dim-interior indirect light at dawn](backlog/look-and-light.md#blotchy-indirect-light-in-a-dim-interior-and-on-walls-at-dawn-owner-2026-12-08) (12-08) — castle root light fixes
 - [Smeared stripes over church side windows](backlog/look-and-light.md#smeared-stripes-over-the-churchs-side-windows-owner-2026-12-08) (12-08) — castle root light fixes
+- [Unbaked-nave sky-ray fireflies (`castle_sun_nave_golden`)](backlog/look-and-light.md#unbaked-roofed-interior-sky-ray-fireflies-in-castle_sun_nave_golden-soak-2026-12-19) (12-19) — Look Polish wave (`v0.99.0`, intentionally un-blessed)
 - [Per-source indirect light](backlog/look-and-light.md#per-source-indirect-light-2026-10-22-reaffirmed-2026-11-04) (10-22) — when consumer torches need bounce
 - [World-space light grid past 16 lights](backlog/look-and-light.md#more-than-sixteen-lights-a-world-space-light-grid-2026-11-10) (11-10) — when scene exceeds 16 lights
 - [Flowing water field, waves and river slope](backlog/look-and-light.md#flowing-water-on-screen-a-flow-field-flow-aligned-waves-a-rivers-slope-2026-12-02) (12-02) — water 2

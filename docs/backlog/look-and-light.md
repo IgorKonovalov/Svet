@@ -338,6 +338,18 @@ jambs stretched by the denoise or the upscaler's history at a grazing angle. It 
 the glass stops emitting. **What it takes:** read in the outline's spike with the glass both
 ways; a fix only if it stays.
 
+## Unbaked roofed-interior sky-ray fireflies in `castle_sun_nave_golden` (soak, 2026-12-19)
+
+After Plan 0145 Phase 8 removed the `far_normal_weight >= 1.0` cutoff on unbaked covered faces,
+`castle_sun_ward_golden` improved sharply (eliminating pitch-black unbaked towers; re-blessed ahead
+of `v0.98.0`), while `castle_sun_nave_golden` (an unbaked roofed church interior past radius 1
+around `eye`) stopped reading fake bright open-sky column light on the right wall but now shows
+sparse blue stochastic sky-ray fireflies on the dark center wall under the rose window until the
+bake queue lands on it (`live/castle-check/before-nave.png` vs `after-nave.png`).
+`castle_sun_nave_golden` stays intentionally un-blessed until the fireflies are resolved. **What it
+takes:** firefly clamping or variance gating on unbaked covered-face sky rays in dark interiors.
+**Pick up:** Look Polish wave (`v0.99.0`), alongside the castle root light fixes above.
+
 ## Per-source indirect light (2026-10-22, reaffirmed 2026-11-04)
 
 The owner wants bounce light only from some sources ("fire on a stick or fire in a dungeon"; the
