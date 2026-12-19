@@ -58,6 +58,9 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Look and light
 
+- [Opaque metallic and GGX specular shading](backlog/look-and-light.md#opaque-metallic-and-ggx-specular-shading-owner-2026-12-19) (12-19) — GPU `roughness` + `metallic` GGX & store/sky reflection
+- [Projected world-space decals without material-row multiplication](backlog/look-and-light.md#projected-world-space-decals-without-material-row-multiplication-owner-2026-12-19) (12-19) — OBB scorch/blood/crack decal ring in `composite`
+- [Tree-crown and hanging-vine wind sway](backlog/look-and-light.md#tree-crown-and-hanging-vine-wind-sway-owner-2026-12-19) (12-19) — world foliage/vine wind after Plans 0159 & 0127
 - [Far-field contact GTAO with plane-distance bilateral filter](backlog/look-and-light.md#far-field-contact-gtao-with-plane-distance-bilateral-filter-owner-2026-12-19) (12-19) — after Plan 0156 if far cliffs need crease grounding
 - [Scene look presets and golden-hour atmosphere grade](backlog/look-and-light.md#scene-look-presets-and-golden-hour-atmosphere-grade-archreon-2026-12-01) (12-01) — after Plans 0154, 0159 & 0073
 - [Fallback mean leaking into entity/glass border pixels](backlog/look-and-light.md#a-fallbacks-mean-can-take-a-store-pixels-light-architect-2026-12-07) (12-07) — only if border tint shows
@@ -93,6 +96,10 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## World, streaming and structures
 
 - [Full-stack engine physics slices 2–6 (`ADR-0127`)](backlog/world-and-streaming.md#full-stack-engine-physics-slices-26-adr-0127-owner-2026-12-19) (12-19) — local `Prop` carving, fracture + WGSL micro-rubble, structural stress, player coupling + CCD, joints/ragdolls, cellular + buoyancy after Plan 0172
+- [Physics-to-audio contact, scrape and fracture event sink](backlog/world-and-streaming.md#physics-to-audio-contact-scrape-and-fracture-event-sink-owner-2026-12-19) (12-19) — non-authoritative `ContactEvent` buffer for foley & particles
+- [Sub-voxel detail (`5 cm` and `2.5 cm`) on off-grid physics props](backlog/world-and-streaming.md#sub-voxel-detail-5-cm-and-25-cm-on-off-grid-physics-props-owner-2026-12-19) (12-19) — `detail: 1 | 2 | 4` on `svet-physics` `BodyKind::Prop`
+- [3D spline stamps for tunnels, roads and riverbeds](backlog/world-and-streaming.md#3d-spline-stamps-for-tunnels-roads-and-riverbeds-owner-2026-12-19) (12-19) — fixed-point spline segments in `StampedSource` BVH
+- [Compacted world save snapshots and op-log checkpoints](backlog/world-and-streaming.md#compacted-world-save-snapshots-and-op-log-checkpoints-owner-2026-12-19) (12-19) — packed dirty-chunk + `Prop` archive + op-log tail cursor
 - [Sparse far-detail records and analytical far cliff strata](backlog/world-and-streaming.md#sparse-far-detail-records-and-analytical-far-cliff-strata-owner-2026-12-19) (12-19) — >1 km landmarks & sub-pixel strata fade
 - [Far range past 1 km by pixel footprint (`CLIP_LEVELS > 3`)](backlog/world-and-streaming.md#a-range-past-1-km-pixel-footprint-clip-octaves-beyond-level-3-owner-2026-12-02-2026-12-08) (12-08) — after Plan 0166 mountains window
 - [Far-field cut readings](backlog/world-and-streaming.md#the-far-fields-cut-readings-owner-2026-12-09) (12-09) — only if window asks
@@ -103,7 +110,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Entities
 
-- [Pathfinding over coarse grid and walkable map](backlog/entities.md#pathfinding-over-the-coarse-grid-and-the-walkable-map-2026-11-18) (11-18) — when consumer needs AI navigation
+- [Pathfinding over coarse grid and walkable map](backlog/entities.md#pathfinding-over-the-coarse-grid-and-the-walkable-map-2026-11-18-updated-2026-12-19) (11-18) — clearance classes, breach costs & jump links for AI navigation
 
 ## Tooling, tests and process
 
@@ -128,5 +135,6 @@ Live technical items in [`backlog/close-review-leftovers.md`](backlog/close-revi
 - [Layered integer-SDF/noise brushes with surface-paint mode](backlog/later-apps.md#layered-integer-sdf-and-noise-brushes-with-surface-paint-mode-owner-2026-12-19) (12-19) — editor sculpting tools
 - [Hand-building belt, ghost preview, brushes and undo](backlog/later-apps.md#building-by-hand-material-belt-ghost-brush-preview-brushes-and-undo-archreon-2026-12-01) (12-01) — editor's first tool after Plan 0164
 - [Full editor placing interface and asset browser](backlog/later-apps.md#full-editor-placing-interface-and-asset-browser-owner-2026-11-18-2026-12-11) (11-18) — multi-round `svet-editor` evolution
+- [Heightmap import and greedy-meshed glTF/OBJ export](backlog/later-apps.md#heightmap-import-and-greedy-meshed-gltf-and-obj-export-in-svet-assets-owner-2026-12-19) (12-19) — 16-bit heightfields & DCC mesh export in `svet-assets`
 - [Multiplayer replication patterns for `svet-net` M9](backlog/later-apps.md#multiplayer-replication-patterns-for-svet-net-m9-owner-2026-12-19) (12-19) — `svet-net` M9 (`svet-dst` tested)
 - [ADR-0007 missing Plan 0089's two wire messages](backlog/later-apps.md#adr-0007-does-not-name-plan-0089s-two-wire-messages-2026-12-01) (12-01) — next `svet-net` architect pass
