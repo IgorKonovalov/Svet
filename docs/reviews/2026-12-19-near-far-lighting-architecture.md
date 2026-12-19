@@ -235,3 +235,12 @@ Replace both `sun_term` (direct sun) and the 4-way sky visibility split (`LightS
 5. **Direct-sun shadow edge style under Option B:** Deterministic 1-ray center-of-disc 3D sun shadows eliminate temporal smearing and `approach_on`'s `+6.6 ms` RENOIR cost, leaving crisp voxel/cell edges smoothed by FSR 2's 8 jitter phases. Is that the right baseline, or do you require soft sun penumbrae in the same plan?
    - **(Recommended)** Ship deterministic 1-ray center-of-disc 3D sun shadows first (FSR 2 anti-aliased, zero noise/smear), and evaluate a cheap screen-space shadow soften for `High`/`Rich` only if live windows call for softer edges.
    - Alternative: Require soft distance-dependent sun penumbrae in `Plan 0156` from day one (increases shader complexity and RENOIR budget pressure).
+
+## Owner answers (2026-12-19)
+
+All five questions answered **recommended (`1a`–`5a`)**:
+- **1a:** Add surgical Phase 3.5 to Plan 0153 (Defect A `F4` live `clip.levels` + `GpuWorld::set_far` `SunTerms` reset, Defect C `far_sky_horizon` vertical-cliff self-occlusion) and land Plan 0153 now; near-field giant trunk sunlight (Defect B) moves to Option B.
+- **2a:** Run the 1-day measured RTX 3080 + RADV RENOIR spike for **Option B** (unified 3D hierarchical sun walk `level 0..3` + decoupled sun-invariant prefiltered normals), then draft `ADR-0122` + `Plan 0156`.
+- **3a:** Run Plan 0155 Phase 1 (attribution spike) in parallel with Option B's 1-day spike, and land Option B's near 3D sun walk before Plan 0155 Phases 2–3.
+- **4a:** If full-res 3D sun rays exceed `33.3 ms` on RADV RENOIR `Portable`, use a `Portable`-only half-res sun-visibility-only ray with depth/normal bilateral upsample.
+- **5a:** Ship deterministic 1-ray center-of-disc 3D sun shadows first (FSR 2 anti-aliased); evaluate screen-space soften on `High`/`Rich` later only if windows ask.
