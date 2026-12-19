@@ -1,26 +1,16 @@
 # Backlog: Look and light
 
-Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0153`–`0156`, `0165`, `0167`, `0034`–`0037`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0127`, `0153`–`0156`, `0165`, `0167`, `0173`, `0174`, `0034`–`0037`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Far-field contact GTAO with plane-distance bilateral filter (owner, 2026-12-19)
 
 From the 2026-12-19 teardown of `scallyw4g/bonsai` (`shaders/Ao.fragmentshader`, `Lighting.fragmentshader` `FilterAmbientOcclusion`): horizon-based screen-space GTAO over the hit buffer, filtered by a `4x4` bilateral kernel weighted by `dot(N, Ns)^16` and plane distance `|dot(Delta, N)| / (2 * PixelFootprint)` so 90-degree voxel corners stay crisp. Gated to far or unbaked pixels past `r_full`, it adds canyon crevice grounding with zero `svet-world` or `LightStore` changes.
 **Pick up:** after [Plan 0156](../plans/0156-unified-3d-sun-walk-and-static-normals.md) lands, if far cliffs still want stronger local crevice grounding.
 
-## Opaque metallic and GGX specular shading (owner, 2026-12-19)
-
-`Material::roughness` (including `.vox` `_metal` rows) is staged in `materials[id][0].w` alongside spare floats in `materials[id][2..3]`, yet no WGSL shader reads `roughness`, `Material` carries no `metallic` scalar, and `composite.wgsl` shades every opaque hit as pure matte Lambertian (`albedo * tint * E / PI`). Add `metallic: f32` to `Material`, `.materials` and `.vox` `_metal` (`1.0`), evaluate NDF-filtered GGX microfacet specular (`kaplanyan-2016-ndf-filtering.pdf` to suppress sub-pixel cube/FSR 2 sparkle) from the sun/moon key light, headlamp and analytic list lights (`ADR-0044`), and reflect directional `bake::Store` / sky hemisphere radiance along `reflect(d, n)` so indoor metals (`diffuse = (1 - metallic) * albedo = 0`) never turn black (also reused by [Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) wet surfaces).
-**Pick up:** candidate look plan now (moves to `Taken by open plans` once drafted).
-
 ## Projected world-space decals without material-row multiplication (owner, 2026-12-19)
 
 Transient scorch, blood, crack, impact and chalk marks cannot multiply `MaterialTable` rows (`stone x {clean, cracked, charred, bloody}`) or mutate `svet-world` hashes and `bake::Store` blocks. Maintain a bounded ring buffer of oriented world-space decal boxes (`pos, basis, half_extents, pattern_id, albedo/roughness delta, fade`) evaluated in `composite.wgsl` against `hit_pos_in` and `hit_info_in` with zero `svet-world` writes.
 **Pick up:** when `voxel-roguelite` combat/destruction or `svet-editor` needs transient surface marks beyond `replace-material` paint.
-
-## Tree-crown and hanging-vine wind sway (owner, 2026-12-19)
-
-[Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) sways near-camera grass and flowers only, leaving world-voxel tree crowns ([Plan 0159](../plans/0159-one-forest-grown-trees-and-foliage-normals.md)) and hanging vines (`--vines`) rigid. Extend `settings::Wind` (`0` offset at `strength = 0`) to foliage- and vine-flagged material rows via coherent world-space ray/cluster shear with `prev_world` motion vectors (or sub-voxel canopy leaves if vegetation sub-voxels extend to crowns).
-**Pick up:** after Plans `0159` and `0127` land, or folded into the sub-voxel vegetation plan.
 
 ## Scene look presets and golden-hour atmosphere grade (Archreon, 2026-12-01)
 

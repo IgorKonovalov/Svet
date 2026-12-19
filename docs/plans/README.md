@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0173.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0175.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -23,7 +23,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0085](0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md) | Entity variants (hide, swap, remap) from the `.rig`, a clip that holds, a posed entity stamped into the world | approved | ADR-0068, 0069 (proposed). Redraft at its turn: 0085a variants (`MirrorPool::queue` drop), 0085b bake. |
 | [0090](0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md) | The pop counter: fixed scenes on lavapipe count the pixels that break each light rule, by source; a baseline that only falls | approved | ADR-0076. Redraft after 0165: soak tier, bit-stable counts or retire. |
 | [0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) | The math hot paths, measured then cut: shader math and f16 by adapter | approved 11-27 | ADR-0088. Amendment owed: RTX ABBA ratio + landing-fade `override` tap, RENOIR one batch at close. |
-| [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | Amendment owed: cut at its spike, arm A before arm B. |
+| [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Sub-voxel meadow grass, wildflowers, wind and bending | draft 12-19 | M10, ADR-0129 (proposed). After 0158: toroidal GPU sub-brick ring (`5 cm` vs `2.5 cm`), wind & entity bend. +2 flags. |
 | [0146](0146-a-video-showcase-offline-path-takes.md) | A video showcase: offline path takes | approved 12-16 | M7, ADR-0120. After Look Polish (`v0.99.0`); includes frame-0 exposure seed & ground entities. +1 flag. |
 | [0153](0153-canyon-shadows-far-sky-and-profile-parity.md) | Canyon shadows, far-cliff sky and profile parity | approved 12-19 | M9, Look Polish (`v0.99.0`). Closing in `plan-0153`. +0 knobs. |
 | [0154](0154-grand-canyon-strata-relief-and-haze-depth.md) | Grand Canyon strata, relief and haze depth | approved 12-19 | M9, Look Polish (`v0.99.0`). Phases 1–2 done in `plan-0154`; GPU Phases 3–5 after 0153 merges. +0 knobs. |
@@ -45,6 +45,8 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0170](0170-live-vox-import-and-3d-ghost-placement.md) | Live vox import and 3D ghost placement | approved 12-19 | M6/M7, ADR-0125 (proposed). After 0169: 4096-row runtime materials, `.vox` browser/drag-drop & 3D ghost stamp/prop. +0 knobs. |
 | [0171](0171-in-editor-performance-profiler-tab-and-tracy-support.md) | In-editor performance profiler tab and Tracy support | approved 12-19 | M7, ADR-0126 (proposed). After 0169: 240f stacked graph, spike freeze, mini-timeline, scope tree & `profiler-tracy`. +0 knobs. |
 | [0172](0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) | Fixed-point rigid-body solver and sparse body pool | approved 12-19 | M8, ADR-0127 (proposed). Physics #1 after Look Polish: `svet-physics` SAT/SI solver, `Prop`/`Debris` & `512`-body sparse pool. +0 knobs. |
+| [0173](0173-opaque-metallic-and-ggx-specular-shading.md) | Opaque metallic and GGX specular shading | draft 12-19 | M2/M10, ADR-0128 (proposed). After 0158: `Material::metallic`, light-pass `spec` target & `Rich` glossy ray. +0 knobs. |
+| [0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) | Sub-voxel foliage fringes, hanging vines and crown wind | draft 12-19 | M10, ADR-0129 (proposed). After 0127 & 0159: 3D leaf tufts, hanging vines, crown wind & `Rich` dapple. +1 flag. |
 <!-- roster:end -->
 
 ## Sequence
@@ -59,7 +61,7 @@ Current order as of 2026-12-19 (following completion of all seven [2026-12-17 de
    - [`0168`](0168-dead-rigs-walker-and-doc-gate-cleanup.md) (`CRISP`/field-look dead readers, builtin walker removal, standing `bake list` pool, uncited reading-test pruning, `check-determinism.mjs` castle glob/`mul_add`, `flythrough.md` `--help` trim, `nfr.md` word-cap gate).
    - [`0165`](0165-fresh-hole-dig-landing-and-bake-parity.md) (`fresh_hole` B dig-5 flash & dug-chunk neighbour bake parity, turning the weekly soak 100% green).
 3. **Showcase & remaining Look track (serial, one window each):**
-   - [`0146`](0146-a-video-showcase-offline-path-takes.md) (offline showcase video takes) → [`0167`](0167-endless-crystal-cave-and-hue-keeping-tone-map.md) (`--source crystals` & hue-keeping tone map) → Water 1 (`0034` redrafted, ruins lake + 4-corner tints) → `0127`'s meadow spike → Clouds 1 (from closed `0035`'s cloud notes) → Stars half of `0037` → Water 2, Clouds 2, Aurora/night light, Weather (`0036`).
+   - [`0146`](0146-a-video-showcase-offline-path-takes.md) (offline showcase video takes) → [`0173`](0173-opaque-metallic-and-ggx-specular-shading.md) (opaque metallic & GGX specular, [ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md)) → [`0167`](0167-endless-crystal-cave-and-hue-keeping-tone-map.md) (`--source crystals` & hue-keeping tone map) → Water 1 (`0034` redrafted, ruins lake + 4-corner tints) → [`0127`](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) (sub-voxel meadow grass, wildflowers, wind & entity bending, [ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)) → [`0174`](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) (sub-voxel foliage fringes, hanging vines & crown wind, after `0159`) → Clouds 1 (from closed `0035`'s cloud notes) → Stars half of `0037` → Water 2, Clouds 2, Aurora/night light, Weather (`0036`).
 4. **World & Streaming tracks:**
    - [`0159`](0159-one-forest-grown-trees-and-foliage-normals.md) (One forest: `TreeForm::Grown` default, `Classic` removed, foliage normals) → [`0160`](0160-stamped-castle-far-field-and-shared-prefabs.md) (shared rotated prefabs & `--castle --far-field on`) → [`0161`](0161-view-ordered-streaming-and-atomic-parent-hold.md) (view-ordered `Tier::Full`, atomic level-1 parent-hold, `30 m/s` flight) → [`0166`](0166-mountains-with-kilometre-relief.md) (`1.5 km` mountains).
 5. **Tools & Editor track:**

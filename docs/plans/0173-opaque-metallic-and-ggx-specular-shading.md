@@ -1,0 +1,106 @@
+# 0173: Opaque metallic and GGX specular shading
+
+> **Status:** draft, 2026-12-19
+> **Created:** 2026-12-19
+> **Milestone:** M2 and M10 in `docs/roadmap.md`
+> **Related ADRs:** ADR-0128, ADR-0044, ADR-0046, ADR-0065, ADR-0090, ADR-0113
+> **Runs:** after Look Polish (`0153`–`0157`) and Plan 0158
+
+## TL;DR
+
+Activate `Material::roughness` on the GPU and add `Material::metallic` (`0.0..=1.0`) across `svet-world`, `svet-assets` (`.materials` and `.vox` `_metal`) and `svet-render` ([ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md)): `shade.wgsl` writes NDF-filtered GGX list-light glints, directional `bake::Store` / sky reflections, and `Profile::Rich`'s single short glossy reflection march (`roughness <= 0.35`) into a render-res `rgba16float` `spec` target bypassing `atrous`, while `composite.wgsl` enforces `(1 - metallic)` diffuse energy conservation and adds settled sun/moon key GGX. The first thing seen is glinting gold mosaics and ironwork in `--castle-shot crossing` and faceted crystals in `--source showcase --shot hall` (`+0` knobs).
+
+## Context & decision
+
+`Material::roughness` is already staged in `materials[id][0].w` alongside spare floats in `materials[id][2..3]`, yet every opaque hit currently shades as pure matte Lambertian and `.vox` `_metal` imports read as flat paint. Per [ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md), we pack `metallic` into `materials[id][2].x`, isolate view-dependent GGX and `Rich` reflection rays in a render-res `spec` target out of `shade.wgsl` so `temporal` and `atrous` neither ghost nor blur sharp highlights, and tune castle gold/iron plus showcase crystals as visible proofs.
+
+## Implementation phases
+
+### Phase 1: `Material::metallic`, `.materials`, `.vox` `_metal` and analytic GGX skeleton
+- **Owner skill:** dev
+- **What:** Add `metallic: f32` to `Material`, `.materials`, `.vox` `_metal` (`1.0`) and `materials[id][2].x`; bind render-res `spec` (`rgba16float`) from `shade.wgsl` to `composite.wgsl`; implement screen-footprint NDF-filtered GGX for shadowed list lights and settled sun/moon key light with `(1 - metallic)` diffuse scaling.
+- **Files touched:** `crates/svet-world/src/material.rs`, `crates/svet-assets/src/materials.rs`, `crates/svet-assets/src/rows.rs`, `crates/svet-assets/tests/cpu/materials.rs`, `crates/svet-render/src/gpu_world/format.rs`, `crates/svet-render/src/gpu_world/stage.rs`, `crates/svet-render/src/frame/targets.rs`, `crates/svet-render/src/frame/encode_binds.rs`, `crates/svet-render/src/shaders/common.wgsl`, `crates/svet-render/src/shaders/shade.wgsl`, `crates/svet-render/src/shaders/composite.wgsl`, `crates/svet-render/tests/gpu_metallic.rs`
+- **Done when:** `crates/svet-assets/tests/cpu/materials.rs` (`< 1 s`) round-trips `metallic` in `.materials` and maps `.vox` `_metal` to `metallic == 1.0`; in `gpu_metallic` (`< 7 s` on lavapipe), a matte `roughness = 1.0, metallic = 0.0` wall matches diffuse baseline within `1/255`, a `metallic = 1.0, roughness = 0.2` gold block produces a tinted highlight (`R > G > B`, `> 3x` off-axis luminance) at the mirror angle to an unshadowed spot light, and an occluder drops that highlight to `0`.
+
+### Phase 2: Directional `bake::Store` / sky reflection and `Rich` glossy march
+- **Owner skill:** dev
+- **What:** Add directional `bake::Store` and open-sky hemisphere reflection along `reflect(d, n)` in `shade.wgsl` so unlit indoor metals never turn black, and under `Profile::Rich` trace one short deterministic glossy reflection ray (`roughness <= 0.35`) shaded from `light_store` and `sky`.
+- **Files touched:** `crates/svet-render/src/shaders/shade.wgsl`, `crates/svet-render/src/shaders/light.wgsl`, `crates/svet-render/src/frame/settings.rs`, `crates/svet-render/tests/gpu_metallic.rs`
+- **Done when:** In `gpu_metallic` (`< 8 s` on lavapipe), a `metallic = 1.0, roughness = 0.25` block in a closed room lit solely by baked emissive ore reads `> 12/255` tinted radiance on `Floor` (`0` extra rays in `VIEW_STEPS`), and on `Rich` reflects an adjacent cyan emitter column in its mirror half while keeping `0` frame-to-frame pixel drift at a still camera (`FSR 2` off).
+
+### Phase 3: Castle gold/iron and showcase/crystals material tuning and readings
+- **Owner skill:** dev
+- **What:** Author `metallic` and `roughness` on `apps/castle` gold mosaic, iron grates/doors and polished stone rows plus `apps/flythrough` `showcase` ore and crystal rows, and log RTX 3080 (`Floor`/`Rich`) and RADV RENOIR (`Portable`) ABBA timings and motion stillness readings in `docs/plans/logs/0173.md`.
+- **Files touched:** `apps/castle/assets/materials.txt`, `apps/castle/src/palette.rs`, `apps/flythrough/src/showcase/`, `docs/plans/logs/0173.md`
+- **Done when:** CPU material-table tests for `castle` and `flythrough` pass (`< 1 s`), and `docs/plans/logs/0173.md` records 2-pair RTX 3080 ABBA (`Floor` and `Rich` at 1080p), RADV RENOIR (`Portable` at 720p), frame-target VRAM delta, and FSR 2 slow-pan highlight stability tables across `castle` (`crossing`, `nave`, `approach`) and `showcase` (`hall`).
+
+### Phase 4: Owner window on castle mosaics, ironwork and showcase crystals
+- **Owner skill:** human
+- **What:** Inspect `--castle-shot crossing`, `--source outdoor --castle` and `--source showcase --shot hall` on Linux across `Floor` and `Rich`, judging gold mosaic sheen, iron highlights, crystal facets, `Rich` local reflections and NDF stillness in flight.
+- **Files touched:** `docs/plans/logs/0173.md`
+- **Done when:** The owner approves the metallic and roughness values, NDF filter curve, and `Floor` vs `Rich` reflection look in the live window (or names material/roughness tweaks applied before Phase 5).
+
+### Phase 5: Re-bless affected goldens and file NFR §2/§3 readings
+- **Owner skill:** dev
+- **What:** Apply any Phase 4 tuning tweaks, accept `ADR-0128`, re-bless moved `castle` and `showcase` goldens on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, mark affected `shots.json` rows in `docs/backlog.md`, and update `docs/nfr.md` and `docs/nfr/02-frame-budget.md`.
+- **Files touched:** `apps/flythrough/tests/goldens/`, `crates/svet-render/tests/goldens/`, `docs/adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md`, `docs/adrs/README.md`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/backlog.md`, `docs/backlog/look-and-light.md`, `docs/plans/logs/0173.md`
+- **Done when:** `gpu_metallic`, `gpu_castle_golden` and `gpu_showcase_golden` pass at `0.0000 %` on lavapipe; RTX 3080 `Floor` holds `docs/nfr.md` §2 Lighting (`<= 4.0 ms`) and Post (`<= 3.0 ms`) lines and `Rich` stays within §2's `6.0 ms` rich-forms budget; frame-target VRAM delta (`~2.1 MB` Floor) is filed in §3; and full `gate` + `ci-cheap.mjs` exit 0.
+
+## Data shapes
+
+```rust
+// illustrative: crates/svet-world/src/material.rs & gpu_world/format.rs
+pub struct Material {
+    // existing fields ...
+    pub roughness: f32, // 0.0..=1.0, staged in materials[id][0].w
+    pub metallic: f32,  // 0.0..=1.0, staged in materials[id][2].x (+0 B row size)
+}
+```
+
+## Budgets
+
+- **`docs/nfr.md` §2 Lighting (`<= 4.0 ms` Floor), Upscale/Post (`<= 3.0 ms` Floor) & Rich forms (`<= 6.0 ms` Rich):** Measured via 2-pair interleaved ABBA on RTX 3080 Laptop (`Floor` & `Rich` 1080p across `castle`, `showcase`, `forest` and `ruins`) and one RADV RENOIR `Portable` 720p batch. Expected cost: `~0.10–0.20 ms` Floor (`0` extra rays), `~0.40–0.80 ms` Rich on metal-heavy views.
+- **`docs/nfr.md` §3 Memory (`<= 1.5 GB` frame targets):** One render-res `rgba16float` `spec` texture (`+0.92 MB` Portable, `+2.07 MB` Floor/Rich, `+8.29 MB` High), `+0 B` material or mirror storage buffers.
+
+## Risks & open questions
+
+- **Sub-pixel highlight shimmer under FSR 2 jitter:** Clamping `alpha_eff >= sqrt(roughness^4 + variance_px)` by screen-space normal variance and `voxel_output_px` widens grazing/distant highlights before they undersample; Phase 3's slow-pan reading verifies zero new fireflies.
+- **Self-intersection on `Rich` glossy rays at `[2, 6]` smoothed normals:** Offset the reflection ray origin along the geometric entry face normal `shadow_normal_of(rec, ray.d)` (matching `shade.wgsl::shadow_origin`) and reject `dot(R, nf) <= 0.0` so smoothed normals never trace into their own voxel.
+
+## What this plan does NOT do
+
+- Does not trace multi-sample stochastic rough-cone reflections or add a temporal reflection denoiser (`ADR-0082` keeps zero screen history).
+- Does not add solid refractive lenses or volumetric spotlight beams (`docs/backlog-archive.md`).
+- Does not implement weather wetness maps (`Plan 0036` reuses `roughness` and `spec_out` when it runs).
+
+## What this removes
+
+- Eliminates the unused-on-GPU state of `Material::roughness` (`materials[id][0].w`) and matte-Lambertian fallback on `.vox` `_metal` imports.
+
+**Knob growth:** `+0` flags, `+0` render settings rows, `+0` `Lighting` fields, `+0` `AutoExposure` fields.
+
+## Amendments
+
+| date | who | phase | what changed |
+|---|---|---|---|
+
+## Implementation log
+
+| phase | owner | state |
+|---|---|---|
+| 1: `Material::metallic`, `.materials`, `.vox` `_metal` and analytic GGX skeleton | dev | not started |
+| 2: Directional `bake::Store` / sky reflection and `Rich` glossy march | dev | not started |
+| 3: Castle gold/iron and showcase/crystals material tuning and readings | dev | not started |
+| 4: Owner window on castle mosaics, ironwork and showcase crystals | human | not started |
+| 5: Re-bless affected goldens and file NFR §2/§3 readings | dev | not started |
+
+### Notes
+
+### Close triggers
+
+- **Public API changed:** `svet_world::Material::metallic` (`f32`, default `0.0`), `.materials` `metallic` keyword in `svet-assets`
+- **Budget readings:** `docs/nfr.md` §2 Lighting, Post and Rich forms + §3 frame-target VRAM on RTX 3080 Laptop and RADV RENOIR
+- **Tip check:** pending
+- **Outstanding `human` phases:** Phase 4
+
+## Followups
