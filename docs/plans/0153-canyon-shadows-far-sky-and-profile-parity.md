@@ -46,7 +46,13 @@ We first build a test-only / `far-read` diagnostic spike (Phase 1) that measures
 - **Owner skill:** human
 - **What:** Rehearse a 5-profile sheet (`scripts/rehearse-window.mjs`) and run one live Linux window cycling `F4` (`Floor`, `Portable`, `Performance`, `High`, `Rich`) in `--source ruins` (`canyon`, `cliff`, `overlook` at `09:00` and `16:30`) and grown woods (`--tree-form grown --woods sizes --spawn vista`).
 - **Files touched:** `docs/plans/logs/0153.md`
-- **Done when:** Rehearsal stills are inspected (`0` NaN/black/blown cells) and the owner confirms in the live Linux window that canyon shadows hold depth into the far field, giant trunks do not flip brightness across `switch_t[0]`, and cycling `F4` shows clean parity without objectionable shimmer.
+- **Done when:** Rehearsal stills are inspected (`0` NaN/black/blown cells) and the owner records the live `F4` verdict (2026-12-19: `0153-p4-1..6` archived; owner approved Decision 1a in `docs/reviews/2026-12-19-near-far-lighting-architecture.md` — fix Defects A and C in Phase 4b and hand Defect B's near-field overhanging-crown trunk shadow to Option B's 3D sun-walk plan).
+
+### Phase 4b: Surgical fixes for `F4` live `clip.levels` / `set_far` reset and `far_sky_horizon` cliff self-occlusion
+- **Owner skill:** dev
+- **What:** Keep `apps/flythrough/src/run/far.rs` (`live_switch`, `far_live_step`) pinned to the live streamer's `clip.levels` during `F4` cycling (respecting `ADR-0055` `Rebuild`), reset `SunTerms` layers `1..=3` (`stamps`, `versions`, `stale`) inside `GpuWorld::set_far` when recreating `level_columns`/`level_store`, and fix `pair.wgsl::far_sky_horizon` vertical-cliff self-occlusion (`own_h` step along pure `nf` and `mip 3` cliff-rim overlap).
+- **Files touched:** `apps/flythrough/src/run/far.rs`, `crates/svet-render/src/gpu_world/far/sync.rs`, `crates/svet-render/src/gpu_world/sun_term.rs`, `crates/svet-render/src/shaders/pair.wgsl`, `apps/flythrough/tests/gpu_far_field/sun.rs`, `apps/flythrough/tests/gpu_look.rs`, `docs/plans/logs/0153.md`
+- **Done when:** Cycling `F4` across `Floor -> Portable -> Performance -> High` triggers zero `set_far` stalls (`gpu_look` / unit test), calling `GpuWorld::set_far` cleanly resets `SunTerms` layers `1..=3` so `any_never_computed` and `written_marked` stay exact (unit test), `far_sky_horizon` on a sunlit vertical fluted cliff no longer drops ambient sky to `COVER_CAP` (`gpu_far_field` `< 9 s` lavapipe + headless RTX before/after still inspection), and `ci-cheap.mjs` exits 0.
 
 ### Phase 5: Rig cleanup, golden re-bless and NFR readings
 - **Owner skill:** dev
@@ -92,6 +98,7 @@ let zc = select(z_hi, max(z_hi, t.top - h + r), s.area[k - 1u] < STORE_AREA_MAX)
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-19 | orchestrator (owner 1a) | 4 / 4b | Added Phase 4b for Defect A (`F4` live `clip.levels` + `GpuWorld::set_far` `SunTerms` reset) and Defect C (`far_sky_horizon` vertical-cliff self-occlusion); handed Defect B (near-field giant trunk shadow under overhanging crowns) to Option B's 3D sun-walk plan (`docs/reviews/2026-12-19-near-far-lighting-architecture.md`). |
 
 ## Implementation log
 
@@ -100,7 +107,8 @@ let zc = select(z_hi, max(z_hi, t.top - h + r), s.area[k - 1u] < STORE_AREA_MAX)
 | 1: Multi-profile canyon shadow and shimmer attribution spike | dev | done |
 | 2: Unclamped tall-wall `sun_term` shadows and `level_columns` far sky occlusion | dev | done |
 | 3: `F4` profile shimmer and near-to-far parity fix | dev | done |
-| 4: Owner `F4` profile window on ruins canyon and grown woods | human | not started |
+| 4: Owner `F4` profile window on ruins canyon and grown woods | human | done |
+| 4b: Surgical fixes for `F4` live `clip.levels` / `set_far` reset and `far_sky_horizon` cliff self-occlusion | dev | not started |
 | 5: Rig cleanup, golden re-bless and NFR readings | dev | not started |
 
 ### Notes
@@ -110,6 +118,6 @@ let zc = select(z_hi, max(z_hi, t.top - h + r), s.area[k - 1u] < STORE_AREA_MAX)
 - **Public API changed:** none
 - **Budget readings:** `docs/nfr.md` §2 Lighting and Denoise on RTX 3080 Laptop and RADV RENOIR
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none (Phase 4 verdict recorded 2026-12-19, owner 1a)
 
 ## Followups
