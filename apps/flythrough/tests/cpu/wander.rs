@@ -308,3 +308,421 @@ fn a_wandering_spider_travels_in_the_showcase() {
     }
     assert!(path.iter().all(|&p| p >= 10.0), "voxels a second: {path:?}");
 }
+
+/// Angle in degrees between two 3D vectors (diagnostics only).
+fn vec_angle_deg(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let la = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+    let lb = (b[0] * b[0] + b[1] * b[1] + b[2] * b[2]).sqrt();
+    if la == 0.0 || lb == 0.0 {
+        return 0.0;
+    }
+    (dot / (la * lb)).clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+/// Angle in degrees between two Q14 quaternions (shortest arc).
+fn quat_angle_deg(a: svet_entity::Quat, b: svet_entity::Quat) -> f64 {
+    let dot: f64 = (0..4)
+        .map(|k| f64::from(a.0[k]) * f64::from(b.0[k]))
+        .sum::<f64>()
+        .abs();
+    let na = (0..4)
+        .map(|k| f64::from(a.0[k]).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    let nb = (0..4)
+        .map(|k| f64::from(b.0[k]).powi(2))
+        .sum::<f64>()
+        .sqrt();
+    if na == 0.0 || nb == 0.0 {
+        return 0.0;
+    }
+    2.0 * (dot / (na * nb)).clamp(0.0, 1.0).acos().to_degrees()
+}
+
+/// Angle in degrees between two `part_to_world` rotation matrices (scaled by `detail` = 2).
+fn xform_angle_deg(a: &[[f32; 4]; 3], b: &[[f32; 4]; 3], detail: f64) -> f64 {
+    let mut trace = 0.0f64;
+    for r in 0..3 {
+        for c in 0..3 {
+            trace += f64::from(a[r][c]) * detail * f64::from(b[r][c]) * detail;
+        }
+    }
+    ((trace - 1.0) * 0.5).clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+/// Builds the outdoor hills table with the spider rig's extra material rows.
+fn outdoor_spider_table() -> MaterialTable {
+    let mut t = with_entity_materials(&flythrough::outdoor_materials());
+    let mfile = svet_assets::MaterialFile::parse(flythrough::materials::BUILT_IN)
+        .expect("built-in materials parse");
+    flythrough::materials::append_named(&mut t, &mfile, ["crystal", "amethyst", "ember"]);
+    t
+}
+
+/// Builds a 5x5x3 chunk patch of `OutdoorSource::new(1)` around the steepest nearby hillside
+/// near `Spawn::Outside`, returning `(world, table, start_xyz, slope_sign, slope_dz)`.
+fn outdoor_hills_patch() -> (World, MaterialTable, [i32; 3], f32, i32) {
+    use flythrough::outdoor::{OutdoorSource, Spawn};
+    use svet_world::CHUNK_EDGE;
+
+    let t = outdoor_spider_table();
+    let src = OutdoorSource::new(1);
+    let (eye, _) = src.spawn(Spawn::Outside);
+    let mut best_xy = [eye.0[0], eye.0[1]];
+    let mut best_slope = 0i32;
+    for dx in (-40..=40).step_by(8) {
+        for dy in (-40..=40).step_by(8) {
+            let (x, y) = (eye.0[0] + dx, eye.0[1] + dy);
+            let dz = (src.height(x + 24, y) - src.height(x, y)).abs();
+            if dz > best_slope {
+                best_slope = dz;
+                best_xy = [x, y];
+            }
+        }
+    }
+    let [sx, sy] = best_xy;
+    let sz = src.height(sx, sy);
+    let slope_sign = if src.height(sx + 24, sy) >= sz {
+        1.0f32
+    } else {
+        -1.0f32
+    };
+    let cx = sx.div_euclid(CHUNK_EDGE);
+    let cy = sy.div_euclid(CHUNK_EDGE);
+    let cz = sz.div_euclid(CHUNK_EDGE);
+    let world = World::generate(
+        ChunkExtent::new([cx - 2, cy - 2, cz - 1], [cx + 3, cy + 3, cz + 2]),
+        &src,
+        &t,
+    );
+    (world, t, [sx, sy, sz], slope_sign, best_slope)
+}
+
+fn spawn_hills_spider(
+    world: &World,
+    t: &MaterialTable,
+    start: [i32; 3],
+    slope_sign: f32,
+    wandering: bool,
+) -> Walkers {
+    let mut w = walkers(t);
+    let si = entry(&w, "spider");
+    let feet = [
+        start[0] as f32 + 0.5,
+        start[1] as f32 + 0.5,
+        (start[2] + 1) as f32,
+    ];
+    let stance = Stance {
+        point: feet,
+        up: [0.0, 0.0, 1.0],
+        forward: [slope_sign, 0.0, 0.0],
+        yaw: if slope_sign > 0.0 {
+            std::f32::consts::FRAC_PI_2
+        } else {
+            -std::f32::consts::FRAC_PI_2
+        },
+    };
+    w.place_at(t, si, stance).expect("spider placed");
+    w.walking = wandering;
+    for _ in 0..4 {
+        w.tick(world);
+    }
+    w
+}
+
+fn trace_hills_ticks(
+    world: &World,
+    w: &mut Walkers,
+    walk_clip: &svet_entity::Clip,
+    start: [i32; 3],
+    best_slope: i32,
+) -> Vec<bool> {
+    use flythrough::entities::mover::walk_tick;
+
+    let mut hist = [0u32; 6];
+    let (mut center_dwell, mut center_rev, mut root_dwell, mut root_rev) = (0u32, 0u32, 0u32, 0u32);
+    let (mut max_cz, mut max_cddz, mut max_rz, mut max_rddz) = (0i64, 0i64, 0i64, 0i64);
+    let (mut max_n_deg, mut max_sn_deg, mut max_q_deg) = (0.0f64, 0.0f64, 0.0f64);
+    let (mut n_gt5, mut sn_gt5, mut q_gt5) = (0u32, 0u32, 0u32);
+    let (mut clip_stalls, mut clip_jumps_gt1, mut max_clip_delta, mut idle_fade_ticks) =
+        (0u32, 0u32, 0u64, 0u32);
+    let (mut concave, mut convex, mut detached) = (0u32, 0u32, 0u32);
+
+    let init_m = w.placed[0].mover.as_ref().expect("mover");
+    let mut prev_st = *init_m.surface().expect("surface");
+    let mut prev_pose = init_m.now.clone();
+    let mut prev_clip_t = walk_tick(init_m.distance, walk_clip).unwrap_or(0);
+    let (mut prev_cdz, mut prev_rdz): (Option<i64>, Option<i64>) = (None, None);
+    let mut tick_root_reversed = Vec::with_capacity(300);
+
+    for tick in 0..300u32 {
+        let step = w.tick(world)[0].1;
+        assert!(!step.embedded, "tick {tick}: embedded");
+        let m = w.placed[0].mover.as_ref().expect("mover");
+        let st = *m.surface().expect("surface");
+        let pose = m.now.clone();
+        let mv = step.moved.0;
+        let len = ((mv[0] * mv[0] + mv[1] * mv[1] + mv[2] * mv[2]) as f64).sqrt() as i64;
+        hist[match len {
+            0 => 0,
+            1..=31 => 1,
+            32..=59 => 2,
+            60..=67 => 3,
+            68..=127 => 4,
+            _ => 5,
+        }] += 1;
+        let f_dir = prev_st.forward;
+        let f_len = ((f_dir[0] * f_dir[0] + f_dir[1] * f_dir[1] + f_dir[2] * f_dir[2]) as f64)
+            .sqrt()
+            .max(1.0);
+        let c_fwd = (mv[0] * f_dir[0] + mv[1] * f_dir[1] + mv[2] * f_dir[2]) as f64 / f_len;
+        center_dwell += u32::from(c_fwd <= 0.0);
+        center_rev += u32::from(c_fwd < 0.0);
+        let r_mv = [0, 1, 2].map(|k| pose.root.0[k] - prev_pose.root.0[k]);
+        let r_fwd = (r_mv[0] * f_dir[0] + r_mv[1] * f_dir[1] + r_mv[2] * f_dir[2]) as f64 / f_len;
+        root_dwell += u32::from(r_fwd <= 0.0);
+        root_rev += u32::from(r_fwd < 0.0);
+        tick_root_reversed.push(r_fwd < 0.0);
+
+        max_cz = max_cz.max(mv[2].abs());
+        if let Some(p) = prev_cdz {
+            max_cddz = max_cddz.max((mv[2] - p).abs());
+        }
+        prev_cdz = Some(mv[2]);
+        max_rz = max_rz.max(r_mv[2].abs());
+        if let Some(p) = prev_rdz {
+            max_rddz = max_rddz.max((r_mv[2] - p).abs());
+        }
+        prev_rdz = Some(r_mv[2]);
+
+        let ndeg = vec_angle_deg(
+            prev_st.normal.map(|v| v as f64),
+            st.normal.map(|v| v as f64),
+        );
+        let sdeg = vec_angle_deg(
+            prev_st.smooth_normal.map(|v| v as f64),
+            st.smooth_normal.map(|v| v as f64),
+        );
+        let qdeg = quat_angle_deg(prev_pose.root_q, pose.root_q);
+        max_n_deg = max_n_deg.max(ndeg);
+        max_sn_deg = max_sn_deg.max(sdeg);
+        max_q_deg = max_q_deg.max(qdeg);
+        n_gt5 += u32::from(ndeg > 5.0);
+        sn_gt5 += u32::from(sdeg > 5.0);
+        q_gt5 += u32::from(qdeg > 5.0);
+        match step.event {
+            Some(SurfaceEvent::Concave) => concave += 1,
+            Some(SurfaceEvent::Convex) => convex += 1,
+            Some(SurfaceEvent::Detached) => detached += 1,
+            _ => {}
+        }
+        let clip_t = walk_tick(m.distance, walk_clip).unwrap_or(0);
+        let clip_d = clip_t.saturating_sub(prev_clip_t);
+        clip_stalls += u32::from(clip_d == 0);
+        clip_jumps_gt1 += u32::from(clip_d > 1);
+        max_clip_delta = max_clip_delta.max(clip_d);
+        idle_fade_ticks += u32::from(m.still > 0);
+        prev_clip_t = clip_t;
+        prev_st = st;
+        prev_pose = pose;
+    }
+
+    eprintln!(
+        "HILLS_TICK [start=({},{},{}) slope={best_slope}/24] \
+         hist={hist:?} center(dwell={center_dwell},rev={center_rev},max_dz={max_cz},max_ddz={max_cddz}) \
+         root(dwell={root_dwell},rev={root_rev},max_dz={max_rz},max_ddz={max_rddz}) \
+         ang(n={max_n_deg:.2}[gt5={n_gt5}],sn={max_sn_deg:.2}[gt5={sn_gt5}],q={max_q_deg:.2}[gt5={q_gt5}]) \
+         clip(stalls={clip_stalls},gt1={clip_jumps_gt1},max_d={max_clip_delta},idle={idle_fade_ticks}) \
+         events(concave={concave},convex={convex},det={detached})",
+        start[0], start[1], start[2]
+    );
+    tick_root_reversed
+}
+
+fn transform_point(xf: &[[f32; 4]; 3], local: [f32; 3]) -> [f64; 3] {
+    std::array::from_fn(|r| {
+        f64::from(xf[r][3])
+            + (0..3)
+                .map(|c| f64::from(xf[r][c]) * f64::from(local[c]))
+                .sum::<f64>()
+    })
+}
+
+fn trace_hills_display_rate(
+    world: &World,
+    w: &mut Walkers,
+    model: &svet_entity::Model,
+    body_pivot: [f32; 3],
+    hz: u32,
+    tick_root_reversed: &[bool],
+) {
+    use svet_render::DisplayPose;
+
+    let local_root = [body_pivot[0], body_pivot[1], body_pivot[2] - 25.0];
+    let init_ticks = w.placed[0].mover.as_ref().expect("mover").ticks;
+    let frames = hz * 5;
+    let dt = 1.0f32 / hz as f32;
+    let mut prev_xf: Option<[[f32; 4]; 3]> = None;
+    let mut prev_root_p: Option<[f64; 3]> = None;
+    let mut prev_body_p: Option<[f64; 3]> = None;
+    let mut prev_ticks = init_ticks;
+    let (mut total_frames, mut root_dwell, mut root_rev, mut body_rev) = (0u32, 0u32, 0u32, 0u32);
+    let (mut rev_on_root_rev, mut rev_on_mono) = (0u32, 0u32);
+    let (mut max_step, mut max_dz, mut max_ang) = (0.0f64, 0.0f64, 0.0f64);
+
+    for _ in 0..frames {
+        w.tick_movers(dt, world);
+        let alpha = w.ticker.alpha();
+        let m = w.placed[0].mover.as_ref().expect("mover");
+        let dp = DisplayPose::between(model, &m.prev, &m.now, alpha).expect("fits");
+        let xf = dp.part_to_world(0).expect("body part");
+        let rp = transform_point(&xf, local_root);
+        let bp = transform_point(&xf, body_pivot);
+        let f_dir = m.surface().expect("surface").forward;
+        let f_len = ((f_dir[0] * f_dir[0] + f_dir[1] * f_dir[1] + f_dir[2] * f_dir[2]) as f64)
+            .sqrt()
+            .max(1.0);
+        let cur_ticks = m.ticks;
+        let elapsed_prev = prev_ticks.saturating_sub(init_ticks) as usize;
+        let elapsed_cur = cur_ticks.saturating_sub(init_ticks) as usize;
+        if let (Some(prp), Some(pbp), Some(pxf)) = (prev_root_p, prev_body_p, prev_xf) {
+            total_frames += 1;
+            let dr = [0, 1, 2].map(|k| rp[k] - prp[k]);
+            let db = [0, 1, 2].map(|k| bp[k] - pbp[k]);
+            let step_len = (dr[0] * dr[0] + dr[1] * dr[1] + dr[2] * dr[2]).sqrt();
+            let r_fwd =
+                (dr[0] * f_dir[0] as f64 + dr[1] * f_dir[1] as f64 + dr[2] * f_dir[2] as f64)
+                    / f_len;
+            let b_fwd =
+                (db[0] * f_dir[0] as f64 + db[1] * f_dir[1] as f64 + db[2] * f_dir[2] as f64)
+                    / f_len;
+            max_step = max_step.max(step_len);
+            max_dz = max_dz.max(dr[2].abs());
+            max_ang = max_ang.max(xform_angle_deg(&pxf, &xf, 2.0));
+            root_dwell += u32::from(r_fwd <= 1e-6);
+            body_rev += u32::from(b_fwd < -1e-6);
+            if r_fwd < -1e-6 {
+                root_rev += 1;
+                let lo = elapsed_prev.saturating_sub(1);
+                let hi = elapsed_cur.min(tick_root_reversed.len());
+                if (lo..hi).any(|i| tick_root_reversed.get(i).copied().unwrap_or(false)) {
+                    rev_on_root_rev += 1;
+                } else {
+                    rev_on_mono += 1;
+                }
+            }
+        }
+        prev_ticks = cur_ticks;
+        prev_root_p = Some(rp);
+        prev_body_p = Some(bp);
+        prev_xf = Some(xf);
+    }
+    let ticks_seen = prev_ticks.saturating_sub(init_ticks);
+    assert!(
+        (298..=302).contains(&ticks_seen),
+        "{hz} Hz: expected ~300 ticks, got {ticks_seen}"
+    );
+    eprintln!(
+        "HILLS_DISPLAY [{hz} Hz, frames={total_frames}, ticks={ticks_seen}] \
+         root_dwell={root_dwell} root_rev={root_rev} body_rev={body_rev} \
+         (on_root_rev_tick={rev_on_root_rev}, on_monotonic_tick={rev_on_mono}) \
+         max_root_step={max_step:.3}vox max_root_dz={max_dz:.3}vox max_ang={max_ang:.2}deg"
+    );
+}
+
+fn trace_flat_display_control(t: &MaterialTable, model: &svet_entity::Model, body_pivot: [f32; 3]) {
+    use svet_render::DisplayPose;
+
+    let rock = material(t, "rock").expect("rock row");
+    let flat = World::generate(
+        ChunkExtent::new([-1, -1, -1], [2, 2, 1]),
+        &FnSource(|p: [i32; 3]| if p[2] < 0 { rock } else { AIR }),
+        t,
+    );
+    let local_root = [body_pivot[0], body_pivot[1], body_pivot[2] - 25.0];
+    for hz in [50u32, 60u32, 120u32] {
+        let mut w = walkers(t);
+        let si = entry(&w, "spider");
+        let stance = Stance {
+            point: [0.5, 0.5, 0.0],
+            up: [0.0, 0.0, 1.0],
+            forward: [1.0, 0.0, 0.0],
+            yaw: std::f32::consts::FRAC_PI_2,
+        };
+        w.place_at(t, si, stance).expect("placed");
+        w.walking = true;
+        for _ in 0..4 {
+            w.tick(&flat);
+        }
+        let frames = hz * 3;
+        let dt = 1.0f32 / hz as f32;
+        let mut prev_rp: Option<[f64; 3]> = None;
+        let (mut dwell, mut rev) = (0u32, 0u32);
+        let (mut min_fwd, mut max_fwd) = (f64::MAX, f64::MIN);
+        for _ in 0..frames {
+            w.tick_movers(dt, &flat);
+            let alpha = w.ticker.alpha();
+            let m = w.placed[0].mover.as_ref().expect("mover");
+            let dp = DisplayPose::between(model, &m.prev, &m.now, alpha).expect("fits");
+            let rp = transform_point(&dp.part_to_world(0).expect("body"), local_root);
+            let f_dir = m.surface().expect("surface").forward;
+            let f_len = ((f_dir[0] * f_dir[0] + f_dir[1] * f_dir[1] + f_dir[2] * f_dir[2]) as f64)
+                .sqrt()
+                .max(1.0);
+            if let Some(prp) = prev_rp {
+                let dr = [0, 1, 2].map(|k| rp[k] - prp[k]);
+                let fwd =
+                    (dr[0] * f_dir[0] as f64 + dr[1] * f_dir[1] as f64 + dr[2] * f_dir[2] as f64)
+                        / f_len;
+                min_fwd = min_fwd.min(fwd);
+                max_fwd = max_fwd.max(fwd);
+                dwell += u32::from(fwd <= 1e-6);
+                rev += u32::from(fwd < -1e-6);
+            }
+            prev_rp = Some(rp);
+        }
+        eprintln!(
+            "FLAT_DISPLAY [{hz} Hz, frames={}] dwell={dwell} rev={rev} fwd=[{min_fwd:.4},{max_fwd:.4}]vox",
+            frames - 1
+        );
+        assert_eq!(dwell, 0, "flat {hz} Hz: unexpected dwell");
+        assert_eq!(rev, 0, "flat {hz} Hz: unexpected reversal");
+    }
+}
+
+/// Plan 0162 Phase 1: deterministic 300-tick outdoor hills spider crawl trace comparing per-tick
+/// `SurfaceMover` / `Mover::root()` states with per-frame `DisplayPose::between` poses at
+/// `50 Hz`, `60 Hz` and `120 Hz`, isolating riser-step jerk vs `DisplayPose` tick pairing.
+#[test]
+fn outdoor_hills_spider_crawl_and_display_blend_trace() {
+    let (world, t, start, slope_sign, best_slope) = outdoor_hills_patch();
+    let mut w_tick = spawn_hills_spider(&world, &t, start, slope_sign, true);
+    let si = entry(&w_tick, "spider");
+    let loaded = w_tick.library.entries[si]
+        .viewer()
+        .and_then(|v| v.loaded.as_ref())
+        .expect("spider loaded")
+        .clone();
+    let walk_clip = loaded
+        .clips
+        .iter()
+        .find(|(n, _)| n == "walk")
+        .map(|(_, c)| c.clone())
+        .expect("walk clip");
+    let body_pivot = loaded.model.parts()[0].pivot.map(|v| v as f32 / 256.0);
+
+    let tick_root_reversed = trace_hills_ticks(&world, &mut w_tick, &walk_clip, start, best_slope);
+    for hz in [50u32, 60u32, 120u32] {
+        let mut w = spawn_hills_spider(&world, &t, start, slope_sign, true);
+        trace_hills_display_rate(
+            &world,
+            &mut w,
+            &loaded.model,
+            body_pivot,
+            hz,
+            &tick_root_reversed,
+        );
+    }
+    trace_flat_display_control(&t, &loaded.model, body_pivot);
+}

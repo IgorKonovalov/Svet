@@ -1,6 +1,6 @@
 # 0162: Smooth spider crawl support surface
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M3 and M6 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0050, ADR-0062
@@ -75,11 +75,13 @@ struct SupportEase {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Headless hills crawl trace and jerk attribution | dev | not started |
+| 1: Headless hills crawl trace and jerk attribution | dev | done |
 | 2: Fixed-point eased support surface and monotonic frame interpolation | dev | not started |
 | 3: Owner window on spiders crawling across hills | human | not started |
 
 ### Notes
+
+- Phase 1 test paths: `crates/svet-sim/tests/cpu/surface.rs` and `apps/flythrough/tests/cpu/wander.rs` (consolidated under `tests/cpu.rs` in both crates rather than standalone `crates/svet-sim/tests/surface.rs` / `apps/flythrough/tests/cpu.rs`).
 
 ### Close triggers
 
