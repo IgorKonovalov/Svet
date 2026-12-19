@@ -644,7 +644,11 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // LIGHTING_HOOK_SEED_STALE_F where the face's record is stale, the ray cast at it), the
     // column's or the seeded no-record value (`no_record_value`) at SEED_COLUMN.
     var pair = seed;
-    if (sky_cast) {
+    let far_rec = rec.level > 0u && !reads_store(rec);
+    if (sky_cast && far_rec) {
+        let fs = far_sky_horizon(rec.p, rec.n, rec.level);
+        pair = vec4<f32>(fs, 0.0, fs, f32(max(sky.sky_history, 1u)));
+    } else if (sky_cast) {
         let stale_f = rec_face && (params.lighting & LIGHTING_HOOK_SEED_STALE_F) != 0u;
         let seed_age = select(select(SEED_AGE, FADE_F, stale_f), SEED_COLUMN, !rec_face);
         let pair_reset = !accepted || floor(hp.w + 0.5) < 1.0

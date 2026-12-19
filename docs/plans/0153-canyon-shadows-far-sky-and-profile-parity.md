@@ -98,7 +98,7 @@ let zc = select(z_hi, max(z_hi, t.top - h + r), s.area[k - 1u] < STORE_AREA_MAX)
 | phase | owner | state |
 |---|---|---|
 | 1: Multi-profile canyon shadow and shimmer attribution spike | dev | done |
-| 2: Unclamped tall-wall `sun_term` shadows and `level_columns` far sky occlusion | dev | not started |
+| 2: Unclamped tall-wall `sun_term` shadows and `level_columns` far sky occlusion | dev | done |
 | 3: `F4` profile shimmer and near-to-far parity fix | dev | not started |
 | 4: Owner `F4` profile window on ruins canyon and grown woods | human | not started |
 | 5: Rig cleanup, golden re-bless and NFR readings | dev | not started |

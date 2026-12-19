@@ -211,6 +211,10 @@ fn sky_stale(v: vec3<i32>) -> bool {
 
 @compute @workgroup_size(8, 8, 1)
 fn shade(@builtin(global_invocation_id) gid: vec3<u32>) {
+    // Uniform-control-flow read of `far` so llvmpipe shares its descriptor across lanes.
+    if (far.levels > 3u) {
+        return;
+    }
     shade_px(gid);
 }
 
@@ -338,7 +342,10 @@ fn shade_px(gid: vec3<u32>) {
                 && (params.lighting & LIGHTING_HOOK_SKY_RAY_ALWAYS) == 0u;
             if (!baked && sky_on() && sky.sky_rays > 0u) {
                 var open = 0.0;
-                if (sky_sample_read(rec, view_here)
+                if (rec.level > 0u && !reads_store(rec)) {
+                    // Far records evaluate deterministic level_columns horizon sky occlusion
+                    // in the temporal pass (Plan 0153 Phase 2), casting no near-window sky ray.
+                } else if (sky_sample_read(rec, view_here)
                     || (reads_store(rec) && !face_baked && !sky_stale(sv) && (params.history & 1u) != 0u)) {
                     open = sky_visibility_sample(rec, ns, gid.xy);
                 }
