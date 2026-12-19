@@ -301,4 +301,7 @@ _(Facts for the architect. No recommendations, and no suggested version bump.)_
 
 ## Followups
 
-_(Empty at draft time.)_
+- Folded for the pre-lane amendment (2026-12-19): (1) `foundation on|off` under a snapped structure as an `IntoAir`
+  footprint fill down to terrain; (2) blit pending placements into a newly loaded chunk before taking `store.write_lock()`
+  in `commit_residency` and drop placements wholly outside a finite `World::extent` at stamp time (Plan 0083 close);
+  (3) add a unit test refusing duplicate 64-bit prefab IDs in `register_prefab` (Plan 0130 close).

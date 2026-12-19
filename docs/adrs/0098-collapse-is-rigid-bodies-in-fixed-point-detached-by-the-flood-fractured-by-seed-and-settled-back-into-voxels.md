@@ -1,7 +1,6 @@
 # ADR-0098: Collapse is rigid bodies in fixed point, detached by the support flood, stepped by the server tick, fractured by seed and settled back into voxels; chips and dust are the client's
 
-> **Status:** proposed (draft, 2026-12-01; the plan follows M10, beside ADR-0094's plan, owner
-> 2026-12-01)
+> **Status:** superseded by [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md) (never accepted; replaced 2026-12-19 by full-stack three-tier engine physics)
 > **Date:** 2026-12-01
 > **Related plan(s):** none yet. **Supersedes in part:**
 > [ADR-0008](0008-collapse-as-capped-support-flood-and-rigid-vertical-drop.md)'s collapse

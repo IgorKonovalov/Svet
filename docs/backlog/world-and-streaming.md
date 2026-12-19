@@ -1,147 +1,67 @@
 # Backlog: World, streaming and structures
 
-World generation, terrain, far-field rings, runtime boundary and stamping entries from [`../backlog.md`](../backlog.md). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+World generation, physics slices 2–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0154`, `0159`, `0160`, `0161`, `0166`, `0172`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
-## One forest: the grown trees picked at a window, classic removed (owner, 2026-12-04)
+## Full-stack engine physics slices 2–6 (`ADR-0127`, owner, 2026-12-19)
 
-[Engine review](../reviews/2026-12-04-overcomplication-engine.md) finding 8, question 8 (a): two
-tree forms and three woods modes are live and none was picked. **What it takes:** an owner
-window on the grown forest (`sizes` against `biomes`), the pick made the default, then the
-classic form and the unpicked modes removed with their flags and tests. **Pick up:** first
-on the world lane, as one new plan with Plan 0116's Phase 8, once 0116 closes (its roots fix
-merges with branch `plan-0116`).
+Follow-on plans on the Physics track after [Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) ([ADR-0127](../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)):
+1. **Physics 2 — Local `Prop` carving, chunk persistence, seeded fracture and GPU micro-rubble:** `Op::CarveBody` in local body space (splitting disconnected components into child `Prop`s), host-chunk disk spill for sleeping `Prop`s, seeded impact plane fracture + powder spill on `Debris`, and Tier 3 WGSL compute micro-rubble chips colliding against `mirror.wgsl`.
+2. **Physics 3 — Structural overhang stress and voxel-fine detachment:** Material tensile/shear load capacity on the coarse grid (overhangs and cantilevers fail under their own weight) plus bounded seed-voxel `Detach` so felling notches cut tree trunks cleanly without lifting 0.8 m floor bricks.
+3. **Physics 4 — Two-way `svet-sim` character coupling and swept CCD projectiles:** Characters push waking bodies, inherit linear/angular surface velocity when riding moving or rotating bodies, carry/throw `Prop`s via spring/weld constraints, and fire fast swept-box/ray CCD projectiles without tunneling.
+4. **Physics 5 — Joints, mechanisms and `svet-entity` ragdolls:** Fixed-point distance/rope, ball-socket, hinge (angle limits + motor), slider/prismatic and breakable constraints, plus clip-to-ragdoll handoff over `svet-entity` rigs.
+5. **Physics 6 — Cellular materials and rigid-body fluid buoyancy:** [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) active-brick `Powder`, `Liquid`, `Decay` and reaction pair step coupled with Archimedes submerged-brick buoyancy and linear/angular fluid drag on `svet-physics` bodies.
+**Pick up:** sequentially after `Plan 0172` closes, parallel on CPU lanes after `v0.99.0` Look Polish (`0153`–`0157`).
 
-## A stamped castle's far field: the hills past the castle (owner, 2026-12-15)
+## Physics-to-audio contact, scrape and fracture event sink (owner, 2026-12-19)
 
-`castle-skyline` (docs/images/shots.json) shows flat haze past the near slopes: a source wrapped
-by a stamped castle (and `--vox`) answers `ClipFill::Unsupported` (`Args::coarse_path` in
-`apps/flythrough/src/cli/parse.rs`), so `--far-field on` reserves its pool and never fills. **What
-it takes:** a coarse path through the stamp wrapper (the castle's prefab cells over the hills'
-own), a plan in the far-field area; then `castle-skyline` takes `--far-field on`, a still past the
-fill, and a judged tolerance, and the tester's menu takes the `castle-sun` scene back (out of
-`Scene::TESTER` since 2026-12-15; its path and air test stay). **Pick up:** second on the world lane, after one forest (the
-Sequence of 2026-12-15).
+`svet-audio` models voxel ray occlusion and room reverb while [Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) solves rigid-body impulses, but neither emits material-pair contact telemetry for Teardown-style procedural impact, slide/scrape, roll and fracture foley (or Tier 3 GPU spark/dust bursts). Expose a non-authoritative per-tick buffer of `ContactEvent { pos: Fixed3, normal_impulse, tangent_speed, mat_a: MaterialId, mat_b: MaterialId, kind }` drained after `BodyWorld::step` outside wire hashes.
+**Pick up:** fold into Physics 2 right after `Plan 0172` lands, or wire when `voxel-roguelite` hooks physics foley into `svet-audio`.
 
-## The mountains: 1.5 km of relief, a new plan (owner, 2026-12-15)
+## Sub-voxel detail (5 cm and 2.5 cm) on off-grid physics props (owner, 2026-12-19)
 
-Plan 0123 closed at Part A; its Part B (Phases 7 to 9 in
-[the closed plan](../plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md),
-kept as notes) is a new two-day plan: a mountain source on `GradientNoise` and `Curve`,
-written against three clip levels and the shipped haze and mist, at most three arms a
-question, one owner window. **Unread:** whether the far raster's column tiles and the key
-horizon hold 1.5 km of relief; the column bound's wasted chunks (ADR-0102's Outcome).
-**Its close decides** `apps/terrain/src/erosion.rs` and `bound.rs`, which no scene calls: they
-leave there if unused. Also from 0123's followups: snow by altitude as a decoration rule;
-`check-determinism.mjs` over `apps/ruins` and `apps/terrain`. **Pick up:** at its turn on the
-world lane (`plans/README.md`, the Sequence).
+`svet_entity::Part::detail` ([ADR-0078](../adrs/0078-an-entity-part-has-a-grain-a-detail-finer-than-a-world-voxel-or-a-coarse-factor-of-world-voxels-per-model-voxel.md)) already raycasts and traces `2x` (`5 cm`) and `4x` (`2.5 cm`) volumes in `entity.wgsl`, whereas [Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)'s `RigidBody` assumes `1` body voxel = `1` world voxel (`10 cm`). Carry `detail: u8` (`1, 2, 4`) on `BodyKind::Prop` (scaling `LocalBox` extents by `FIXED_ONE / detail` in OBB SAT and inertia) so physical tools, weapons, lanterns, doors and clutter run at `2.5–5 cm` fidelity inside a `10 cm` world with zero shader changes.
+**Pick up:** Physics 2 (`Op::CarveBody` / prop persistence) after `Plan 0172`, or earlier if sub-voxel authoring covers props.
 
-## A range past 1 km: levels and radii by pixel footprint, more octaves (owner, 2026-12-08)
+## 3D spline stamps for tunnels, roads and riverbeds (owner, 2026-12-19)
 
-The owner's reference is another voxel engine drawing 32 km with no visible shimmer. Plan 0033's
-footprint study (`docs/plans/logs/0033.md`, "Footprint study (2026-12-08)", its section 3 (b) and
-"The reference engine") reads its range as octaves, not radius: with each level's radius sized
-to the pixel's footprint (about 17 clip chunks at a 1080-line frame against today's 22) every
-octave costs the same, so 1.5 km is four levels, 6 km six, 49 km nine. All arithmetic, nothing
-measured. **What it takes:** a new ADR over ADR-0028's radius clause; the level count past
-three (`CLIP_LEVELS`, the hit flags' level bits, the column tiles, deeper mips); the radius
-following the profile's internal frame; VRAM and generation against `docs/nfr.md` sections 3
-and 5. Takes in the entry below. **From Plan 0033's shortened path (owner, 2026-12-09), nothing
-read:** the cost of a longer reach (larger radii and a fourth level for every profile, on the
-raster's pool: VRAM and the far raster's time per step against the control; the 374.5 MiB the
-march held on the canyon is what it may spend) and Rich's fourth level to about 2 km as a
-candidate setting, the owner's pick in a window. **Pick up:** a plan of its own after Plan 0033
-closes; its first phase reads that cost, from Phase 7's pick of the switch.
-**Takes Plan 0123's Phase 8b** (owner, 2026-12-15, at that plan's close at Part A): the
-mountains seen whole, the owner's window on 1.5 km of relief at the longer range, with the
-relief picked in `15,000..=20,000` voxels there. It needs the mountains' plan closed first.
+`StampedSource` places discrete 24-rotated `Prefab` boxes, whereas peer engines (Voxel Plugin 2.0, Enshrouded) author winding caves, dungeon corridors, roads, walls and river channels as continuous 3D splines across streaming chunks. Add a deterministic fixed-point piecewise cubic/Catmull-Rom 3D spline primitive (per-point radius, cross-section profile and carve/fill/surface-replace policy) decomposed into segment AABBs inside `StampedSource`'s flat BVH so disjoint chunks pay zero cost.
+**Pick up:** when `voxel-roguelite` dungeon corridors, `apps/ruins` paths or `Water 2` riverbeds need continuous spline carving or stamping.
 
-## The far field's cut readings: the strip re-read, the exit line, the forest tables (owner, 2026-12-09)
+## Compacted world save snapshots and op-log checkpoints (owner, 2026-12-19)
 
-Plan 0033's shortened path cut three reading items no pick waited on; each as written is in
-`docs/plans/logs/0033.md` ("Moved from the plan, 2026-12-09 (the shortened path)" and
-"2026-12-05"). The strip re-read: the ring's hard edge against a per-chunk fade, and MSAA 4x on
-the far prepass against none. The per-level exit line: ground pixels, their mean luminance and
-the fallback pixels per hit level, with a fallback mark in the hit flags. The forest under a low
-sun: five configurations per adapter and the far-tree shadow ratio per level; the owner judges
-the far forest by eye. **What it takes:** each is a rig and one batch under the lock. **Pick
-up:** only if the owner's Phase 9 window names the ring's edge, late far chunks or the far
-forest's cost as a defect.
+`persist.rs` writes one process-cache spill file per evicted chunk (`"not a save format"`), while `LogFile` replays every op from tick 0 (`10,000` carves = `61 ms`), which will not scale to multi-hour campaigns once `ADR-0094` cellular ticks and `ADR-0127` `BodyStep` ops accumulate. Add an atomic, compressed checkpoint archive packing dirty chunks (`Packed` bricks), sleeping `svet-physics` `Prop` state, `MaterialTable` rows and the op-log tail cursor (`tick`), paired with the version migration entry below.
+**Pick up:** before `voxel-roguelite` or `svet-editor` ships persistent multi-session world saves.
 
-## A horizon past 2 km: clip levels beyond the fourth (2026-12-02)
+## Sparse far-detail records and analytical far cliff strata (owner, 2026-12-19)
 
-From the micro voxel landscapes review (trait 2): 3 km mountains seen whole. Plan 0033 draws
-three levels to about 1 km; the fourth, once a Rich candidate, is the entry above's. **What it
-takes:** a fifth level (3.2 m cells, about 4.5 km), deeper mips, the VRAM per level against
-`docs/nfr.md` section 3. **Wanted by** the mountains' plan (the entry "The mountains" above; Plan
-0123's "Amended 2026-12-02 (owner)" lists the needs and projects the VRAM). **Pick up:** a plan of its own,
-drafted at Plan 0033's brief 0 verdict, landing after 0033 closes.
+From the 2026-12-19 teardown of `voxelize/voxelize` (`packages/core/src/core/world/far-terrain.ts`): (a) pre-culled sparse 8-byte detail records per far tile to preserve thin 1–2 voxel landmark silhouettes at kilometre distances beyond standard coarse mips; (b) analytical world-space strata in the far shader that automatically fade contrast toward the mean bed colour as band width drops below 1 pixel. ([Plan 0160](../plans/0160-stamped-castle-far-field-and-shared-prefabs.md) covers castle coarse-mip composition out to 1 km; pick this up if >1 km range drops thin spires or far canyon strata alias.)
+
+## A range past 1 km: pixel-footprint clip octaves beyond level 3 (owner, 2026-12-02, 2026-12-08)
+
+Consolidates "A range past 1 km" and "A horizon past 2 km": sizing each clip level's radius to pixel footprint (~17 clip chunks at 1080p vs 22 today) keeps per-octave cost constant so 4 levels reach `~1.5–2 km`, 5 levels `~4.5 km`, and 6 levels `~6 km` (seeing `1.5 km`-relief mountains whole, Plan 0123 Phase 8b). Requires an ADR amending `ADR-0028`, widening `CLIP_LEVELS` (`3 -> 4..6`), `hit_info` level bits and `level_columns`, plus evicting `MeshPool` quads outside `far_limit` or under resident finer chunks (`Plan 0152` followup) to stay inside `docs/nfr.md` §3's VRAM budget.
+**Pick up:** after [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md)'s mountain window judges whether 1 km horizontal reach is too short.
+
+## The far field's cut readings (owner, 2026-12-09)
+
+Three optional reading rigs deferred from Plan 0033's shortened path (`docs/plans/logs/0033.md`): per-chunk ring-edge fade vs MSAA 4x on the far prepass, per-level ground/fallback pixel exit summary, and 5-arm low-sun far-forest cost table.
+**Pick up:** only if a future far-field window calls out ring-edge stepping or far-forest cost.
 
 ## Biomes beyond the planting (owner, 2026-12-02)
 
-Plan 0122 gave `svet_world::regions` (ADR-0101) and region kinds that set the trees and the
-ground's top row. Left: terrain shape per region (with the node graph below); climate fields
-biasing a site's kind; Plan 0114's ruin sites on `Regions`; a consumer-side cache of grown items
-if giants push the first frame past 3 s; a size weight per region kind (some kinds larger, as
-Minecraft's snow biomes run larger than its deserts). Grass per region is Plan 0127's. **Pick
-up:** by the owner's word.
+Extensions on top of `svet_world::regions` (`ADR-0101`, Plan 0122): per-region terrain relief shaping, climate fields biasing ruin/structure site placement (`apps/ruins` sites migrated onto `Regions`), and per-region-kind Voronoi size weights (so alpine/snow regions span wider territories than rare groves).
+**Pick up:** when the owner asks for multi-biome world variety beyond [Plan 0159](../plans/0159-one-forest-grown-trees-and-foliage-normals.md) and [Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md).
 
-## Overall canyon look and strata against Grand Canyon (USA) reference (owner, 2026-12-05, 2026-12-18)
+## Rivers and lakes by drainage at generation (owner, 2026-12-02)
 
-At Plan 0123's second canyon window (2026-12-05) the carved canyon's rock beds
-(`apps/ruins/assets/materials.txt` `rock-*` rows) read less red than reference photos
-(`docs/references/local/canyon/`; Plan 0114's 2026-12-08 window accepted the interim palette).
-In the 2026-12-18 early spin on `--source ruins`, the owner asked for a dedicated pass on the
-overall canyon look using the **Grand Canyon (USA)** as the visual reference: horizontal sedimentary
-strata bands, stepped cliff/talus relief, natural warm/red palette variation, erosion character and
-dramatic shadow framing so the canyon feels large-scale and close to nature. **What it takes:**
-reference stills of the Grand Canyon beside `overlook` and `canyon` shots across sun angles, tuning
-basin relief/terrace curves, strata bed thicknesses and `rock-*` rows in a look window (paired with
-[canyon shadows and profile shimmer](look-and-light.md#canyon-shadows-f4-profile-shimmer-and-per-profile-discrepancies-owner-2026-12-18)).
-**Pick up:** post-audit ruins look pass.
+Consumer-side integer drainage simulation over a coarse tiled height grid (with fixed border conditions so chunks generate in any order) producing downhill riverbeds, lakes and waterfalls, and feeding per-column liquid flow vectors into `Water 2` ([Plan 0034](../plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md) followup). No hydrology rules in `crates/svet-world` beyond an optional generic coarse-grid drainage helper.
+**Pick up:** alongside `Water 2` after `Plan 0034` Water 1 (the ruins lake) lands.
 
-## Rivers and lakes by drainage at generation (2026-12-02)
+## Two-stage world source helper and hot-reloaded terrain parameters (2026-11-19, 2026-12-02)
 
-From [the micro voxel rivers review](../reviews/2026-12-02-micro-voxel-rivers-look.md) (water 1).
-MishMash's description: rivers, lakes and waterfalls come from "a terrain physics simulation",
-so rivers always flow downhill and erode a bed. A river is global, while our chunks generate
-alone and in any order. **What it takes:** a coarse drainage map built in integers over a
-coarse height grid, once per world or per large tile with fixed borders, read by chunks as they
-read noise. It lives in the consumer's source ("terrain stays the game's source"), with at most
-a `svet-world` helper. It feeds the flow field (Look and light). **Pick up:** with the terrain
-noise entries or Plan 0114's lake. **Owner-decided, 2026-12-02:** generation lives in the
-consumer's source; the engine adds only the flow field on liquids and perhaps a coarse drainage
-helper in `svet-world`. No engine hydrology module.
-## A node graph for terrain rules, consumer side (owner, 2026-11-29)
+What remains after Plan 0123 shipped `svet_world::Curve`: a generic shape-then-slope-decorate `WorldSource` helper and a hot-reloadable terrain-parameters text file in `apps/flythrough` (or `svet-editor`) for rapid live relief tuning without recompiling Rust.
+**Pick up:** alongside [Plan 0164](../plans/0164-editor-idle-throttle-and-worldgen-overlays.md)'s worldgen overlays or [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md) if live curve editing speeds tuning.
 
-Terrain rules authored as nodes (noise, shaping, splines, biome fields) and evaluated in code: gap
-6 of `docs/references/procedural-terrain-and-vegetation.md` (parameter fields owned by the
-consumer, not biomes in the engine) and ADR-0072's authoring goal (text, then a compiler, then
-WASM). **What it takes:** a text graph format that compiles to a deterministic integer source, so
-the engine stays rule-free. The coarse volume preview (a source's density as a volume) belongs
-with it; Plan 0114 Phase 1 ships the slice previews. **Pick up:** after the demo (Plan 0114) needs
-more than one biome.
-## A two-stage world source: shape, then decorate by slope
+## Versioned saves and logs, migrated on load (2026-10-20)
 
-From another voxel engine (2026-11-19): shape (solid or air, with colour), take the gradient,
-then decorate with the surface normal in hand (cliff rock on steep faces, grass on flat ground),
-tuned in a hot-reloaded playground. **What it takes:** a `WorldSource` helper in `svet-world`, on
-the CPU, and a reloadable parameters file in the fly-through. The part to copy first: the
-noise-to-value remap through a polyline (a table of `(in, out)` points, integer-friendly) and a
-small visualizer that draws the curve while it is edited; terrace, plateau and cliff come from
-that one remap. **Pick up:** with Plan 0114's canyon or Plan 0113's rules by shape, which are the
-same idea. **Partly taken 2026-12-02 by [Plan 0123](../plans/done/0123-terrain-primitives-gradient-noise-a-curve-and-erosion-proved-on-the-canyon-then-a-mountain-trial.md)** (approved): the remap as `svet_world::Curve`,
-its plot in the relief example, and decoration by slope in the mountain source. Left here: the
-`WorldSource` helper and the hot-reloaded parameters file.
-## A foundation under a snapped structure
-
-Parked 2026-11-19 (Plan 0083's window 83c: the castle's ghost floated over the hills). The snap
-takes one column (the lowest), so on a slope one side is sunk or floats. A foundation that fills
-the footprint's columns from the base down to the terrain is a stamp that writes into air only,
-which Plan 0084's write policy (ADR-0067) gives. **Pick up** when 0084 lands: `foundation on|off`
-beside `clear box`, the fill in the structure's most-used row, as a third stamp of the click.
-## Versioned saves and logs, migrated on load
-
-Our spill and log files refuse any other version (`persist.rs`, `wire.rs`). **What it takes:** pure
-migration functions in `svet-world`, one per version step, each tested on fixed vectors. Size S to
-M. **Pick up before** the first consumer ships a save or a recorded log that must survive an
-engine upgrade.
+`persist.rs` and `wire.rs` currently reject spill and op-log files from older format versions. Add pure, deterministic per-version migration functions in `svet-world` tested against committed binary vectors.
+**Pick up:** before `voxel-roguelite` ships player saves or replays that must survive engine upgrades.

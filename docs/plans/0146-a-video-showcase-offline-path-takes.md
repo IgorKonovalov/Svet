@@ -99,12 +99,8 @@ flowchart LR
 
 ### Phase 1: the take, walking skeleton
 - **Owner skill:** dev
-- **What:** `--take DIR` as the Decision says, with its refusals (no `--headless`, no
-  `--path`, `--path-mode tour`, `--still-at`, a window); `--frames N` cuts a take short.
-  `run.json` gains `take`: `frames`, `wall_s`, `settle_steps` per frame, `residency` (a hash
-  of the resident chunk and clip-chunk set per frame). A temporary two-second `TAKES` entry
-  through the ruins proves it; Phase 2 replaces it.
-- **Files touched:** `apps/flythrough/src/cli/still.rs`, `apps/flythrough/src/cli/flags.rs`,
+- **What:** `--take DIR` with its refusals (`--headless`, `--path`, `--path-mode tour`, `--still-at`, window), `--frames N`, `run.json` `take` fields (`frames`, `wall_s`, `settle_steps`, `residency`), and seeding `AutoExposure` before `frame-00000.png` so settled headless frame 0 is never white.
+- **Files touched:** `crates/svet-render/src/exposure.rs`, `apps/flythrough/src/cli/still.rs`, `apps/flythrough/src/cli/flags.rs`,
   `apps/flythrough/src/run/tour.rs`, `apps/flythrough/src/run/settle.rs`,
   `apps/flythrough/src/run/still.rs`, `apps/flythrough/src/path.rs`,
   `apps/flythrough/src/report.rs`, `apps/flythrough/src/cli/tests/still.rs`,
@@ -116,7 +112,7 @@ flowchart LR
     `10.0` and an 8.0 s path takes 481 frames (`0..=480`).
   - GPU, `gpu_path` (lavapipe, estimated 10 s, a guess: soak-marked if the first run reads
     over the soak line): `--take` on the showcase path with `--frames 6 --render 160x90`
-    writes exactly `frame-00000.png` to `frame-00005.png`, `run.json`'s `take.frames` is 6
+    writes exactly `frame-00000.png` to `frame-00005.png`, `frame-00000.png` has adapted non-white mean luminance (`< 220 / 255`, matching `frame-00005.png` within `10 %`), `run.json`'s `take.frames` is 6
     and every `settle_steps` entry is at least 3 (`IDLE_STEPS`).
   - Reading on the RTX (exact bar): the two-second ruins take run twice at 1920 x 1080
     gives 121 PNGs each and equal `take.residency` arrays; `record-clip.sh --input DIR
@@ -126,10 +122,7 @@ flowchart LR
 
 ### Phase 2: the shot paths and the take entries
 - **Owner skill:** dev
-- **What:** the script's take shots as `TAKES` tables (keys framed by `--eye` stills) and
-  `take` entries in `docs/images/shots.json`, which `shoot-images.mjs --takes [--only ID]`
-  renders one per lock hold, encodes and deletes the frames of (`--check` skips takes); and
-  `record-screen.sh --audio`, the default output kept as AAC (a script option, no knob).
+- **What:** `TAKES` shot tables (including clean ground-level entity staging in view for the `entities` segment, replacing awkward woods spider placement) and `take` entries in `docs/images/shots.json` for `shoot-images.mjs --takes [--only ID]`, plus `record-screen.sh --audio` keeping default AAC output.
 - **Files touched:** `apps/flythrough/src/path.rs` (or `path/takes.rs`),
   `apps/flythrough/tests/path.rs`, `docs/images/shots.json`, `scripts/shoot-images.mjs`,
   `scripts/shoot-images.test.mjs`, `scripts/record-screen.sh`, `scripts/record-clip.sh`,
@@ -252,6 +245,7 @@ field.
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-19 | architect | 1–2 | Fold white frame-0 headless exposure seed before `frame-00000.png` and clean ground entity staging for the showcase entities segment (owner backlog sweep). |
 
 ## Implementation log
 
