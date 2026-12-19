@@ -9,11 +9,16 @@ Plan 0131's post-merge RENOIR cell (main `5988e562`, outdoor, Portable 1280 x 72
 column read 24.0 forest and 28.4 hills at `cde2e966`, 2026-11-26), 32.99 ms over the whole
 path, 2,052 of 4,283 frames over 33.3 ms. The GPU frame p50 is 27.7 ms; `gpu:temporal` 7.1 ms,
 `gpu:far raster` 7.6 ms and `gpu:hit` 3.6 ms carry it. No base cell was read, so the landing
-fade's share of `temporal` here is unknown (its RTX cost is 0.15 ms at rest). Readings:
-`docs/plans/logs/0131.md`, "RENOIR, post-merge". **What it takes:** one RENOIR bisect cell per
-merge since `cde2e966` that moved `temporal` or the far raster (Plans 0136, 0137, 0142, 0131),
-in a night batch, then the perf plans (0143, 0144) read their RENOIR cells against this.
-**Pick up:** the next night batch; Plan 0144's close names its RENOIR effect on the far raster.
+fade's share of `temporal` here is unknown (its RTX cost is 0.15 ms at rest). Readings: `docs/plans/logs/0131.md`, "RENOIR, post-merge". **Post-0144/0143/0149 night batch
+(`f42e3c63`, 2026-12-19, Portable 1280 x 720 `--settle-far --frames 600`, uncapped, load 3.0 to
+5.5):** settled ("after") wall p50 now **meets** 33.3 ms in both forest (**25.17 ms**, `[gpu]` sum
+**21.68 ms**: `temporal` 2.28, `far raster` 11.09, `hit` 3.30) and ruins (**22.79 ms**, `[gpu]`
+sum **19.41 ms**: `temporal` 3.27, `far raster` 5.09, `hit` 4.78), and ruins `while in view waits`
+meets at **31.57 ms**; **still over budget** while tier-2 `in view` refines in forest (**36.65 ms**
+wall p50 across 349 frames: frame CPU 8.79 ms + Portable's 6.0 ms bake drain slice + `far raster`
+11.09 ms), and an un-pre-rolled `--path outdoor` flight re-read after Plans 0149 and 0151 remains
+owed. **Pick up:** quiet `--path outdoor` RENOIR flight re-read, plus sub-pixel porous far-copy
+quad cuts or Portable bake-slice tuning if forest loading stays over 33.3 ms.
 
 ## Release `overflow-checks` in the headless crates: one reading of its cost (owner, 2026-12-15)
 
@@ -66,9 +71,13 @@ adapters) and leave run1's level (its log, Phase 5). Plan 0144's facing directio
 1920 x 1080 to 1.958 ms at Floor forest (`gpu:hit` 0.797, GPU sum 6.71; 3 834 389, 805 154 and
 856 262 quads drawn at levels 1 to 3; High forest 2.007, `hit` 2.282, GPU sum 13.56), 1.175 ms at
 Floor hills (`hit` 1.447, GPU sum 6.77; 1 578 057, 820 355 and 865 202 quads) and 1.054 ms at
-Floor ruins (`hit` 1.662, GPU sum 7.31; 1 149 871, 1 080 789 and 1 230 918 quads); the four
-RENOIR Portable and Floor forest and ruins cells are queued in the night batch
-(`docs/plans/logs/0144.md`, Phase 3). **Pick up:** with the plan that takes "A
+Floor ruins (`hit` 1.662, GPU sum 7.31; 1 149 871, 1 080 789 and 1 230 918 quads). On RADV RENOIR
+(uncapped, `c0d67757` -> Plan 0149 `f42e3c63`, `docs/plans/logs/0144.md` and `0149.md`), Portable
+720p ruins `gpu:far raster` drops from 14.11 ms (`6a9242bf`, 853 x 480) to **5.129 -> 5.089 ms**
+(`hit` 4.779, `[gpu]` sum 19.412 ms, 26 % of GPU frame) and Floor 1080p ruins from 14.63 to
+**7.426 -> 7.372 ms**, while porous tree copies hold Portable and Floor forest `far raster` at
+**11.093** and **11.624 ms** (51 % of Portable forest's 21.680 ms GPU frame). **Pick up:** with
+the plan that takes "A
 range past 1 km", or the next budget pass on the far raster.
 
 ## The far field's column tiles are its sync's largest cost while filling (Plan 0139 Phase 6, 2026-12-13)

@@ -1163,7 +1163,8 @@ against the baked store: no probe or store term takes sun or sky light.
   changed near/level sun-term tiles reset and clear while `flush_far` drains `urgent_columns`
   for newly drawn clip chunks in the same sync. At rest zero pixels regress (`gpu:atrous` ABBA
   `+0.001 ms` on RTX 3080 Laptop, High; Floor rest `gpu:light` 0.29 to 0.72 ms, denoise 1.36 to
-  1.89 ms; RENOIR Portable forest and ruins queued in the night batch).
+  1.89 ms; RENOIR Portable 720p `gpu:light` 2.25 ms forest `sizes` vista and 1.73 ms ruins, `[gpu]`
+  sum 25.06 and 29.19 ms).
 - **The smoothed sky normal, computed once** ([Plan 0143](plans/done/0143-the-smoothed-sky-normal-computed-once.md),
   closed 2026-12-18; no ADR): `hit.wgsl`'s `window_term_normal` evaluates `term_handoff` and the
   near-map store normal lazily before calling `surface_normal` (fixing the `0 < w < 1`
@@ -1174,8 +1175,9 @@ against the baked store: no probe or store term takes sun or sky light.
   walk: Walk`) and `ENTITY_WGSL`. Zero goldens move and zero knobs are added; RTX 3080 Laptop
   Floor `gpu:temporal + gpu:hit` ABBA drops 0.391 to 0.616 ms forest, 0.713 to 0.753 ms ruins and
   0.154 to 0.160 ms cave, bringing Floor Denoise (`--settle-far`) to 1.237 ms forest, 1.304 hills,
-  1.349 ruins and 0.482 cave (High forest 3.606 ms, loaded: indicative; eight RADV RENOIR
-  Portable/Floor forest and ruins cells queued in the night batch).
+  1.349 ruins and 0.482 cave (High forest 3.606 ms, loaded: indicative; RADV RENOIR `gpu:temporal +
+  gpu:hit` down `-3.92` to `-12.53 ms` across Portable and Floor forest and ruins, Portable keeping
+  default `SkyNormal::Smoothed`).
 - **Lossless shader, post and far-raster cuts** ([Plan 0149](plans/done/0149-lossless-shader-post-and-far-raster-cuts.md),
   closed 2026-12-18; no ADR): far-raster runs reorder sign-major (`3 * dir + axis`, `1.75` octant
   runs/chunk), interior clip chunks render front-to-back with `RING_CLIP = false` (Early-Z on),
@@ -1190,8 +1192,9 @@ against the baked store: no probe or store term takes sun or sky light.
   (`>= 1e-6`), FSR 2 `NaN`, `Store` (`< 2^30` words), `MeshPool` (`i32::MAX / 4`), `[0, 0]` size
   and `GpuWorld::id` swap hazards. RTX 3080 Laptop ABBA (`1887e55e` vs `6ad8000c`, 1920x1080) cuts
   `[gpu]` sum by `-0.305` to `-1.502 ms` (`-5.1%` to `-12.7%`) across all five scenes and drops
-  frame-target VRAM `-4.15 MB` Floor / `-16.59 MB` High (`+0` knobs; eight RADV RENOIR cells queued
-  in the night batch).
+  frame-target VRAM `-1.84 MB` Portable / `-4.15 MB` Floor / `-16.59 MB` High (`+0` knobs; RADV
+  RENOIR `[gpu]` sum `-3.87` to `-10.32 ms`, `-15.2%` to `-19.7%` across Portable 720p and Floor
+  1080p forest and ruins).
 - **Mirror sync, light ranges and frame CPU** ([Plan 0151](plans/done/0151-mirror-sync-light-ranges-and-frame-cpu.md),
   closed 2026-12-18; no ADR; Audit Unit E): `Streamer::commit_residency` moves `Residency` and LOD
   map updates outside `world.store.write_lock()` and feeds incremental `(loaded_full, left_full)`

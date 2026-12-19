@@ -98,11 +98,11 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Performance and the frame
 
-- [Portable on RENOIR misses 33.3 ms while loading](backlog/performance-and-frame.md#portable-on-the-baseline-igpu-misses-its-333-ms-line-while-the-view-loads-renoir-2026-12-16) (12-16) — next RENOIR night batch
+- [Portable on RENOIR misses 33.3 ms while loading](backlog/performance-and-frame.md#portable-on-the-baseline-igpu-misses-its-333-ms-line-while-the-view-loads-renoir-2026-12-16) (12-16) — post-0149 settled 22.8–25.2 ms met; forest refine 36.7 ms & `--path outdoor` flight open
 - [Release `overflow-checks` reading in headless crates](backlog/performance-and-frame.md#release-overflow-checks-in-the-headless-crates-one-reading-of-its-cost-owner-2026-12-15) (12-15) — next exclusive timed batch
 - [Landing fade tap costs `gpu:temporal` +0.15 ms](backlog/performance-and-frame.md#the-landing-fades-code-in-the-tap-costs-gputemporal-015-ms-at-rest-plan-0131s-close-2026-12-15) (12-15) — temporal perf track
 - [Hit pass without far field over 3.0 ms outdoors](backlog/performance-and-frame.md#the-hit-pass-with-no-far-field-reads-over-its-30-ms-line-outdoors-on-the-rtx-2026-12-05) (12-05) — hit perf track
-- [Far raster half of RENOIR march in ruins](backlog/performance-and-frame.md#the-far-raster-is-half-the-renoirs-march-in-the-ruins-at-portable-plan-0139-phase-1-2026-12-13) (12-13) — RENOIR night batch / far range
+- [Far raster half of RENOIR march in ruins](backlog/performance-and-frame.md#the-far-raster-is-half-the-renoirs-march-in-the-ruins-at-portable-plan-0139-phase-1-2026-12-13) (12-13) — post-0144/0149 Portable ruins 5.09 ms; forest porous copies 11.09 ms / far range open
 - [Far-field column tiles dominate sync while filling](backlog/performance-and-frame.md#the-far-fields-column-tiles-are-its-syncs-largest-cost-while-filling-plan-0139-phase-6-2026-12-13) (12-13) — unchanged-texel skip left for next far-field plan (Plan 0151 cut queue/mips)
 - [Start wait for far ground on slow source](backlog/performance-and-frame.md#the-starts-wait-for-the-far-ground-on-a-slow-source-plan-0139-owner-answer-10-2026-12-13) (12-13) — far-field sync batching / ruins coarse column sharing (Plan 0150 cut ruins band/halo/site cost)
 - [Ruins far levels fill for minutes](backlog/performance-and-frame.md#the-ruins-far-levels-fill-for-minutes-owner-2026-12-15) (12-15) — re-read after Plan 0150; far-field follow-up

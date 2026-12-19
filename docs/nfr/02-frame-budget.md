@@ -1902,6 +1902,30 @@ accepted the +0.15 ms (2026-12-15); the backlog's "The landing fade's code in th
 `gpu:temporal` 0.15 ms at rest" names the way back. Not read: RADV RENOIR (a night cell after
 the merge).
 
+## Facing far-raster draws and stable load light on RENOIR (Plans 0144 and 0145)
+
+Post-merge RADV RENOIR night batch (`live/0144-p3/` at `c0d67757`, and `live/0145-p6-nfr/` at Plan
+0145 Phase 6 tip on `fe64538d`), release with `--features profiler`, ROG Zephyrus G15 GA503QS
+(Ryzen 9 5900HS uncapped, AMD Radeon Graphics `RADV RENOIR` Mesa `26.2.5-arch1.1`, 30-frame
+warmup), `--settle-far --frames 600 --sync-ms 0`, exclusive perf lock, 1-minute load 1.77 to 3.35
+(loaded: indicative). Portable renders `640 x 360` internal to `1280 x 720` (2 far clip levels,
+bloom off); Floor renders `960 x 540` internal to `1920 x 1080` (3 far clip levels, bloom on).
+Per-pass figures are `thread gpu` `self_p50` ms over the dump's last 240 frames:
+
+| batch, profile, scene | load (1m) | `far raster` (ms) | `hit` (ms) | `light` (ms) | `temporal` (ms) | `atrous` (ms) | `composite` (ms) | `bloom` (ms) | `fsr2` (ms) | `[gpu]` sum (ms) | wall p50 wait / after (ms) |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 0144 Portable forest | 3.27->2.41 | 11.091 | 4.619 | 0.297 | 7.302 | 1.334 | 1.299 | 0.000 | 3.126 | 29.475 | 43.88 / 33.52 |
+| 0144 Portable ruins | 2.29->3.35 | 5.129 | 6.957 | 1.766 | 9.529 | 1.331 | 0.790 | 0.000 | 3.139 | 29.048 | 41.22 / 32.35 |
+| 0144 Floor forest | 3.16->1.77 | 11.643 | 8.453 | 0.665 | 14.818 | 3.042 | 2.924 | 4.202 | 7.202 | 53.374 | 58.76 / - |
+| 0144 Floor ruins | 1.77->3.12 | 7.426 | 17.714 | 1.911 | 21.498 | 3.087 | 1.709 | 4.190 | 7.258 | 65.218 | 70.37 / - |
+| 0145 Portable forest (`sizes` vista) | 2.87->2.14 | 6.703 | 5.593 | 2.253 | 4.856 | 1.282 | 0.834 | 0.000 | 3.129 | 25.058 | 36.57 / 28.12 |
+| 0145 Portable ruins | 2.14->3.15 | 5.137 | 6.961 | 1.733 | 9.685 | 1.328 | 0.798 | 0.000 | 3.141 | 29.190 | 41.51 / 32.53 |
+
+Against Plan 0142's RADV Floor figures (`5216b71c`), Plan 0144 halves `gpu:far raster` on RENOIR
+from `22.95` to `11.643 ms` in forest (`-49.3%`) and from `14.63` to `7.426 ms` in ruins (`-49.2%`),
+while Portable 720p ruins `far raster` drops from Plan 0139's `14.11 ms` (`6a9242bf`, 853 x 480) to
+`5.129 ms`.
+
 ## The smoothed sky normal, computed once (Plan 0143)
 
 Merged tip `e20cd213` (lazy `window_term_normal`, 6x `countOneBits` + C2 cross-brick border
@@ -1920,9 +1944,29 @@ load 2.53 to 8.29 (loaded: indicative). Phase 1 and Phase 3 ABBA pairs live in
 | Floor cave | 0.209 | 0.273 | 0.482 | 0.492 | - | 3.093 |
 | High forest | 2.566 | 1.040 | 3.606 | 2.035 | 1.982 | 11.434 |
 
-RADV RENOIR night batch (8 cells: Portable 1280 x 720 and Floor 1920 x 1080, forest and ruins,
-tip and `--sky-normal face`, `--settle-far --frames 600 --still-at 599`) queued in
-`.git/svet-night-queue` on `live/bin/flythrough-p5` (`e20cd213`).
+RADV RENOIR night batch (`live/0143-p5/`, `e20cd213`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS
+uncapped, `RADV RENOIR` Mesa `26.2.5-arch1.1`, `--settle-far --frames 600 --sync-ms 0 --still-at
+599`, exclusive perf lock, 1-minute load 1.28 to 4.17, loaded: indicative), comparing default
+`SkyNormal::Smoothed` (`tip`) against `--sky-normal face` (`face`):
+
+| profile, scene, arm | load (1m) | `gpu:temporal` (ms) | `gpu:atrous` (ms) | Denoise sum (ms) | `gpu:hit` (ms) | `gpu:far raster` (ms) | `[gpu]` sum (ms) | wall p50 wait / after (ms) |
+|---|---|---|---|---|---|---|---|---|
+| Portable forest `tip` (`smoothed`) | 2.90->2.75 | 4.392 | 1.331 | 5.723 | 3.609 | 11.095 | 25.542 | 40.17 / 29.02 |
+| Portable forest `face` | 2.75->2.45 | 2.313 (-2.079) | 1.331 | 3.644 | 3.617 | 11.089 | 23.474 (-2.068) | 37.93 / 26.84 |
+| Portable ruins `tip` (`smoothed`) | 2.25->3.62 | 5.977 | 1.328 | 7.305 | 5.136 | 5.132 | 23.673 | 36.14 / 27.02 |
+| Portable ruins `face` | 3.33->4.17 | 3.507 (-2.470) | 1.328 | 4.835 | 5.146 | 5.133 | 21.221 (-2.452) | 33.32 / 24.57 |
+| Floor forest `tip` (`smoothed`) | 3.83->1.95 | 8.807 | 3.056 | 11.863 | 7.162 | 11.642 | 46.087 | 51.74 / - |
+| Floor forest `face` | 1.95->1.39 | 4.465 (-4.342) | 3.042 | 7.507 | 7.161 | 11.642 | 41.718 (-4.369) | 47.25 / - |
+| Floor ruins `tip` (`smoothed`) | 1.28->3.28 | 13.450 | 3.046 | 16.496 | 13.233 | 7.429 | 52.654 | 58.33 / - |
+| Floor ruins `face` | 3.02->3.71 | 8.117 (-5.333) | 3.042 | 11.159 | 13.236 | 7.432 | 47.301 (-5.353) | 53.07 / - |
+
+Against Plan 0144 (`c0d67757`), Plan 0143 cuts RENOIR `gpu:temporal + gpu:hit` with `Smoothed` on
+by `-3.920 ms` (Portable forest), `-5.373 ms` (Portable ruins), `-7.302 ms` (Floor forest) and
+`-12.529 ms` (Floor ruins). Portable keeps `SkyNormal::Smoothed` as its default: Plan 0149 below
+halves Portable's remaining `Smoothed` `gpu:temporal` again to `2.279 ms` forest and `3.269 ms`
+ruins (settled wall p50 `25.17` and `22.79 ms`, under `33.3 ms`), whereas `--sky-normal face`
+shifts `60.0%` of Portable forest pixels by `> 4/255` (`13.0% > 16/255`, `MAD = 5.31/255`,
+`max = 100/255`) with stair-stepped slope and canopy shading.
 
 ## Lossless shader, post and far-raster cuts (Plan 0149)
 
@@ -1941,11 +1985,21 @@ indicative). Full pass-by-pass deltas and failed `atrous.wgsl` 12 KiB tiling att
 | High forest | 1.731 | 1.968 | 0.292 | 2.327 | 1.044 | 0.533 | 0.420 | 1.790 | 10.349 | -1.502 (-12.7%) |
 | Floor cave | - | 0.517 | 0.117 | 0.231 | 0.277 | 0.110 | 0.464 | 1.143 | 2.882 | -0.305 (-9.6%) |
 
-Frame-target VRAM (`frame bytes`): Floor (960 x 540 internal -> 1920 x 1080) 506.32 -> 502.17 MB
-(-4.15 MB); High (1920 x 1080 internal) 893.79 -> 877.20 MB (-16.59 MB) from narrowing `r.color`
-to `Rgba16Float` and removing FSR 2's unused `luma_mip5` and `auto_exposure` textures. RADV RENOIR
-night batch (8 cells: Portable 1280 x 720 and Floor 1920 x 1080, forest and ruins, base `1887e55e`
-and tip `6ad8000c`, `--settle-far --frames 600 --sync-ms 0`) queued in `.git/svet-night-queue`.
+Frame-target VRAM (`frame bytes`): Portable (640 x 360 internal -> 1280 x 720) 379.27 -> 377.43 MB
+(-1.84 MB); Floor (960 x 540 internal -> 1920 x 1080) 506.32 -> 502.17 MB (-4.15 MB); High
+(1920 x 1080 internal) 893.79 -> 877.20 MB (-16.59 MB) from narrowing `r.color` to `Rgba16Float`
+and removing FSR 2's unused `luma_mip5` and `auto_exposure` textures.
+
+RADV RENOIR night batch (`live/0149-p5/`, base `1887e55e` vs merged tip `f42e3c63`, 8 cells, ROG
+Zephyrus G15 GA503QS, Ryzen 9 5900HS uncapped, `RADV RENOIR` Mesa `26.2.5-arch1.1`, `--settle-far
+--frames 600 --sync-ms 0`, exclusive perf lock, 1-minute load 1.65 to 5.47, loaded: indicative):
+
+| profile, scene (`base -> p5`) | `far raster` (ms) | `hit` (ms) | `light` (ms) | `temporal` (ms) | `atrous` (ms) | `composite` (ms) | `bloom` (ms) | `fsr2` (ms) | `[gpu]` sum (ms) | wall p50 wait / after (ms) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Portable forest | 11.095 -> 11.093 | 3.618 -> 3.295 (-0.323) | 0.297 -> 0.298 | 4.391 -> 2.279 (-2.112) | 1.332 -> 0.840 (-0.492) | 1.297 -> 0.513 (-0.784) | - | 3.114 -> 2.955 (-0.159) | 25.551 -> 21.680 (**-3.871, -15.2%**) | 39.99/29.03 -> 36.65/25.17 |
+| Portable ruins | 5.134 -> 5.089 (-0.045) | 5.147 -> 4.779 (-0.368) | 1.741 -> 1.656 (-0.085) | 5.976 -> 3.269 (-2.707) | 1.330 -> 0.844 (-0.486) | 0.798 -> 0.410 (-0.388) | - | 3.143 -> 2.959 (-0.184) | 23.676 -> 19.412 (**-4.264, -18.0%**) | 35.89/27.04 -> 31.57/22.79 |
+| Floor forest | 11.640 -> 11.624 | 7.161 -> 6.549 (-0.612) | 0.658 -> 0.664 | 8.801 -> 4.486 (-4.315) | 3.045 -> 1.927 (-1.118) | 2.925 -> 1.141 (-1.784) | 4.195 -> 3.362 (-0.833) | 7.197 -> 6.810 (-0.387) | 46.039 -> 36.979 (**-9.060, -19.7%**) | 51.60 -> 42.56 |
+| Floor ruins | 7.428 -> 7.372 (-0.056) | 13.237 -> 12.379 (-0.858) | 1.897 -> 1.832 (-0.065) | 13.444 -> 7.300 (-6.144) | 3.037 -> 1.924 (-1.113) | 1.714 -> 0.917 (-0.797) | 4.207 -> 3.363 (-0.844) | 7.244 -> 6.805 (-0.439) | 52.625 -> 42.307 (**-10.318, -19.6%**) | 58.32 -> 47.78 |
 
 ## Mirror sync, light ranges and frame CPU (Plan 0151)
 
