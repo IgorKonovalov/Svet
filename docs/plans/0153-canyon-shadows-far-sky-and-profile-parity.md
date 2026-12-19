@@ -1,0 +1,115 @@
+# 0153: Canyon shadows, far-cliff sky and profile parity
+
+> **Status:** draft, 2026-12-19
+> **Created:** 2026-12-19
+> **Milestone:** M9 in `docs/roadmap.md`
+> **Related ADRs:** ADR-0055, ADR-0070, ADR-0090, ADR-0095, ADR-0112, ADR-0113
+> **Runs:** serial on the GPU lock; Plan 0154's CPU phases (1–2) run in parallel
+
+## TL;DR
+
+Eliminate the three rendering defects degrading canyon and forest depth across `F4` profiles: deep canyon shadows and giant trunks snapping sunlit past `switch_t[0]` (`sun_term.wgsl`'s 4-bit `STORE_AREA_MAX` wall clamp), far cliffs reading `1.0` open sky with no canyon-wall horizon or concavity occlusion (`above_column` clamping to `r_full`), and per-profile shimmer and contrast jumps when cycling `F4` (`Floor`, `Portable`, `Performance`, `High`, `Rich`). Phase 1 splits the `F4` discrepancies by render term at fixed poses before locking Phase 3's parity fix, followed by one Linux `F4` window check and `+0` permanent knobs.
+
+## Context & decision
+
+In the 2026-12-17 and 2026-12-18 windows (`--source ruins` and grown woods), canyon shadows read washed out, cycling `F4` introduced profile-dependent shimmer and near-to-far contrast jumps, far cliffs showed a bright seam past `switch_t[0]` (`864` voxels at `r_full = 16`, `608` at `Portable` `r_full = 12`), and tall trunks switched from sunlit at level 1 to shaded at level 0. Live code inspection names two deterministic shader causes and one multi-profile interaction:
+1. `store_pack` (`sun_term.wgsl:91, 162`) saturates wall height at `STORE_AREA_MAX = 15.0` cells (`30..120` voxels across levels `1..3`), and `store_frac` (`sun_term.wgsl:281`) unconditionally clamps `z` upward to `t.top - h + r`, lifting every shaded hit on a taller cliff or 300-voxel trunk above a deeper shadow `line` (`s.depth`, 10 bits).
+2. Past `switch_t[0]`, `!reads_store(rec)` holds: `sky_ray_open` (`light.wgsl:152`) misses the near mirror immediately and calls `above_column` (`mirror.wgsl:67`), wrapping `column_map` to the near window and returning `1.0` sky visibility with zero opposite-wall horizon or alcove occlusion, even though `level_columns` (`u32` clip-column heights out to 1 km) is already resident on `GpuWorld`.
+3. Cycling `F4` (`Profile::ALL` in `crates/svet-render/src/settings.rs`: `Floor`, `Portable`, `Performance`, `High`, `Rich`) shifts `r_full` (`16` vs `12`), internal scale (`RenderScale::Two` 8-phase FSR 2 jitter vs `High`'s `RenderScale::One`), far levels (`3` vs `2`), and `Rich`'s near-only `color.ao_ramp = true`.
+
+We first build a test-only / `far-read` diagnostic spike (Phase 1) that measures per-term rest jitter and near/far luminance jumps across all five `F4` profiles at fixed canyon and grown-woods poses. Phase 2 fixes `store_frac` on saturated walls (`area >= STORE_AREA_MAX`) and evaluates coarse clip-column horizon / concavity sky occlusion from `level_columns` outside `in_near`. Phase 3 resolves the dominant `F4` profile shimmer and `Rich` `ao_ramp` / `Portable` `switch_t[0]` seam mechanisms identified by Phase 1. Phase 4 runs one Linux `F4` window check, and Phase 5 re-blesses moved goldens and records RTX and RENOIR NFR §2 readings.
+
+- **Rejected:** widening `STORE_AREA_MAX` in `sun_term.wgsl`'s 128-bit `Rgba32Uint` texel (`126` of `128` bits are already allocated across `frac`, 10-bit `depth`, `4 x 4` `area`, `3 x 7` `up` and `4 x 18` `walls`; skipping the lower clamp when `area == STORE_AREA_MAX` uses the existing 10-bit `depth` losslessly).
+- **Rejected:** marching full 3D clip bricks per pixel in `sky_ray` (`level_columns` already stores exact per-level top heights in L1 texture cache with bounded O(1) horizon taps).
+
+## Implementation phases
+
+### Phase 1: Multi-profile canyon shadow and shimmer attribution spike
+- **Owner skill:** dev
+- **What:** Add a `far-read`-gated or integration-test diagnostic rig that dumps per-term (`composite`, `direct`, `sky`/indirect, `temporal`, `sun_term`) rest-frame pixel-change shares and near/far cliff luminance across all five `F4` profiles (`Floor`, `Portable`, `Performance`, `High`, `Rich`) at fixed ruins (`canyon`, `cliff`, `overlook`) and grown-woods (`vista`) poses into `docs/plans/logs/0153.md`.
+- **Files touched:** `apps/flythrough/src/run/far_read.rs`, `apps/flythrough/tests/gpu_far_field.rs`, `docs/plans/logs/0153.md`
+- **Done when:** Running the spike on RTX logs the 5-profile x 4-pose attribution table (16 settled rest frames and a slow yaw pan) in `docs/plans/logs/0153.md`, isolating the exact millisecond and pixel-flicker shares of `sun_term`, far sky, FSR 2 `RenderScale::Two` jitter, `Portable`'s `switch_t[0] = 608` boundary and `Rich`'s `color.ao_ramp`, with `+0` default CLI flags (`check-budgets.mjs` exits 0).
+
+### Phase 2: Unclamped tall-wall `sun_term` shadows and `level_columns` far sky occlusion
+- **Owner skill:** dev
+- **What:** Stop `store_frac` (`sun_term.wgsl`) from clamping `z` upward to `t.top - h + r` when `s.area[k - 1u] >= STORE_AREA_MAX`, and evaluate `level_columns` coarse horizon and alcove sky occlusion for hits and `sky_ray_open` endpoints outside the near `column_map` window.
+- **Files touched:** `crates/svet-render/src/shaders/sun_term.wgsl`, `crates/svet-render/src/shaders/mirror.wgsl`, `crates/svet-render/src/shaders/light.wgsl`, `crates/svet-render/src/shaders/pair.wgsl`, `crates/svet-render/src/frame/compose.rs`, `crates/svet-render/src/frame/marcher.rs`, `crates/svet-render/tests/gpu_sun.rs`, `apps/flythrough/tests/gpu_far_field/sun.rs`
+- **Done when:** In `gpu_sun` (`< 6 s` on lavapipe), a 200-voxel cliff at level 1 whose shadow `line` sits 60 voxels below `t.top` shades hits at `z = t.top - 120` at `<= 0.05` key visibility instead of `1.0` while keeping a 10-voxel wall's `store_frac` unchanged; in `gpu_far_field` (`< 9 s` on lavapipe), a far canyon floor/wall past `switch_t[0]` flanked by taller `level_columns` walls reads strictly lower sky visibility (`<= 0.70`) than an open plateau (`>= 0.95`), reducing the near/far cliff luminance jump at `ruins --shot cliff`. Keep `crates/svet-render/src/gpu_world/columns.rs` (`1,130` lines) below `1,200` lines (splitting `columns/` if touched).
+
+### Phase 3: `F4` profile shimmer and near-to-far parity fix
+- **Owner skill:** dev
+- **What:** Fix the dominant `F4` profile shimmer and cross-profile discrepancy mechanisms named by Phase 1's table (including `Rich`'s `color.ao_ramp` distance handoff into `switch_t[0]` and `RenderScale::Two` far-record temporal sky/albedo variance stabilization across `Floor`, `Portable`, `Performance` and `Rich` vs `High`).
+- **Files touched:** `crates/svet-render/src/shaders/color.wgsl`, `crates/svet-render/src/shaders/composite.wgsl`, `crates/svet-render/src/shaders/temporal.wgsl`, `crates/svet-render/src/shaders/pair.wgsl`, `crates/svet-render/tests/gpu_color.rs`, `apps/flythrough/tests/gpu_look.rs`, `docs/plans/logs/0153.md`
+- **Done when:** Re-running Phase 1's 5-profile table in `docs/plans/logs/0153.md` reduces rest-frame far shimmer (`out-of-range` / pixel-change share) on `RenderScale::Two` profiles (`Floor`, `Portable`, `Performance`, `Rich`) toward `High`, eliminates `Rich`'s hard `ao_ramp` step at `switch_t[0]` (`gpu_color` asserts `ao_ramp` fades smoothly to `1.0` across the dissolve band, `< 5 s` on lavapipe), and `gpu_look` verifies cycling all five `Profile::ALL` variants at one canyon pose produces finite, non-flickering frames (`< 8 s` on lavapipe).
+
+### Phase 4: Owner `F4` profile window on ruins canyon and grown woods
+- **Owner skill:** human
+- **What:** Rehearse a 5-profile sheet (`scripts/rehearse-window.mjs`) and run one live Linux window cycling `F4` (`Floor`, `Portable`, `Performance`, `High`, `Rich`) in `--source ruins` (`canyon`, `cliff`, `overlook` at `09:00` and `16:30`) and grown woods (`--tree-form grown --woods sizes --spawn vista`).
+- **Files touched:** `docs/plans/logs/0153.md`
+- **Done when:** Rehearsal stills are inspected (`0` NaN/black/blown cells) and the owner confirms in the live Linux window that canyon shadows hold depth into the far field, giant trunks do not flip brightness across `switch_t[0]`, and cycling `F4` shows clean parity without objectionable shimmer.
+
+### Phase 5: Rig cleanup, golden re-bless and NFR readings
+- **Owner skill:** dev
+- **What:** Remove any temporary Phase 1 diagnostic code not needed by regression tests, re-bless moved `gpu_far_field` and `gpu_outdoor_golden` baselines on lavapipe with inspected diff sheets, and record RTX 3080 ABBA and RADV RENOIR night-batch timings in `docs/nfr.md` §2 and `docs/nfr/02-frame-budget.md`.
+- **Files touched:** `apps/flythrough/src/run/far_read.rs`, `apps/flythrough/tests/goldens/`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/plans/logs/0153.md`, `docs/backlog/look-and-light.md`, `docs/backlog.md`
+- **Done when:** Every moved golden is re-blessed on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe with visual diff verification; RTX 3080 Floor (`1920x1080`) `gpu:light + gpu:temporal` stays within `+0.15 ms` of base (and Denoise remains `<= 2.0 ms` outdoors); RENOIR Portable/Floor forest and ruins cells are recorded or queued in `.git/svet-night-queue`; and workspace gate + `ci-cheap.mjs` (20/20) exit 0.
+
+## Data shapes
+
+```wgsl
+// illustrative: sun_term.wgsl saturated-wall height handling in store_frac
+let h = s.area[k - 1u] * t.cell;
+let r = 0.5 * min(fp, h);
+let z_hi = min(z, t.top - r);
+let zc = select(z_hi, max(z_hi, t.top - h + r), s.area[k - 1u] < STORE_AREA_MAX);
+```
+
+## Budgets
+
+- **`docs/nfr.md` §2 Lighting (`<= 4.0 ms` Floor RTX) & Denoise (`<= 2.0 ms` Floor RTX):** Bounded `level_columns` horizon taps (`<= 4–8` L1 `u32` texture loads on far pixels only) add `<= 0.10–0.15 ms` on RTX 3080 Floor and `<= 0.4 ms` on RADV RENOIR Portable. Measured by 2-pair interleaved ABBA (`--settle-far --frames 600 --sync-ms 0 --profiler-dump`) across Floor forest, hills and ruins plus High forest on RTX 3080 Laptop, and one RENOIR Portable/Floor night batch.
+- **`docs/nfr.md` §3 Memory:** `+0 B` VRAM (`level_columns` is already allocated and populated inside the 156.1 MB column-tile budget).
+
+## Risks & open questions
+
+- **Over-darkening open far ridges:** Coarse `level_columns` cells (`20/40/80 cm`) average a cell's top; self-occlusion must step at least one target level cell outward along each horizon azimuth and bias by half a cell slope so convex ridges still read `~1.0` sky.
+- **Pipeline bind-group limits in `P_LIGHT`:** Check `P_LIGHT`'s sampled/storage texture count against `device.rs` baseline limits before adding `level_columns`; if `P_LIGHT` is at a stage cap, compute the coarse far-sky horizon factor in `P_TEMPORAL` (which already binds `level_columns` via `sun_term.wgsl`!) and combine there.
+- **File-size cap:** `crates/svet-render/src/gpu_world/columns.rs` is `1,130` lines (`check-file-size.mjs` cap `1,200`); split submodules if any Rust column code is added.
+
+## What this plan does NOT do
+
+- Does not reshape the ruins canyon terrain, strata thicknesses, rock palette or default `HAZE_PEAK` (that is Plan 0154).
+- Does not change castle stained-glass transmittance, shadowed aerial haze shafts or interior `castle_sun_nave_golden` fireflies (that is Plan 0155).
+- Does not add a fourth clip level past 1 km (`docs/backlog/world-and-streaming.md`).
+
+## What this removes
+
+- Removes the unconditional `t.top - h + r` lower clamp on saturated (`STORE_AREA_MAX`) walls in `sun_term.wgsl::store_frac` and the near-window `column_map` wrap fallback for far sky checks outside `in_near`.
+- Retires any temporary Phase 1 diagnostic hooks in Phase 5 before close.
+
+**Knob growth:** `+0` flags, `+0` render settings rows, `+0` `Lighting` fields, `+0` `AutoExposure` fields.
+
+## Amendments
+
+| date | who | phase | what changed |
+|---|---|---|---|
+
+## Implementation log
+
+| phase | owner | state |
+|---|---|---|
+| 1: Multi-profile canyon shadow and shimmer attribution spike | dev | not started |
+| 2: Unclamped tall-wall `sun_term` shadows and `level_columns` far sky occlusion | dev | not started |
+| 3: `F4` profile shimmer and near-to-far parity fix | dev | not started |
+| 4: Owner `F4` profile window on ruins canyon and grown woods | human | not started |
+| 5: Rig cleanup, golden re-bless and NFR readings | dev | not started |
+
+### Notes
+
+### Close triggers
+
+- **Public API changed:** none
+- **Budget readings:** `docs/nfr.md` §2 Lighting and Denoise on RTX 3080 Laptop and RADV RENOIR
+- **Tip check:** pending
+- **Outstanding `human` phases:** Phase 4
+
+## Followups
