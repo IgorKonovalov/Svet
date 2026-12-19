@@ -76,18 +76,19 @@ struct SupportEase {
 | phase | owner | state |
 |---|---|---|
 | 1: Headless hills crawl trace and jerk attribution | dev | done |
-| 2: Fixed-point eased support surface and monotonic frame interpolation | dev | not started |
+| 2: Fixed-point eased support surface and monotonic frame interpolation | dev | done |
 | 3: Owner window on spiders crawling across hills | human | not started |
 
 ### Notes
 
 - Phase 1 test paths: `crates/svet-sim/tests/cpu/surface.rs` and `apps/flythrough/tests/cpu/wander.rs` (consolidated under `tests/cpu.rs` in both crates rather than standalone `crates/svet-sim/tests/surface.rs` / `apps/flythrough/tests/cpu.rs`).
+- Phase 2 pinned course hash updates: `crates/svet-sim/tests/cpu/course.rs` (`0x237e_2b6c_79ea_ce6a`) and `apps/flythrough/tests/cpu/wander.rs` (`0x7671_8431_50f9_6148`) re-blessed for fixed-point support easing. `apps/flythrough/src/entities/placed.rs` required no edits because Phase 1 proved `DisplayPose::between` and `Walkers::refresh_displays` are strictly monotonic on flat terrain; variable-rate monotonicity coverage was added in `apps/flythrough/src/entities/tick.rs`.
 
 ### Close triggers
 
-- **Public API changed:** none (or `SurfaceMover` tuning constants if exposed)
-- **Budget readings:** `docs/nfr.md` §8 `surface` bench and 64-spider tick reading on Ryzen 9 5900HS
-- **Tip check:** pending
+- **Public API changed:** none
+- **Budget readings:** `docs/nfr.md` §8 `cargo bench -p svet-sim --bench surface` on AMD Ryzen 9 5900HS (exclusive perf lock, uncapped `4683/4683 MHz`, loaded `2.54 -> 3.03`): `0.662 us` flat floor, `1.104 us` cube edge (`<= 20 us` budget met); 64-spider headless showcase reading deferred to close
+- **Tip check:** pending Phase 3 (Phase 2 `check-determinism.mjs`, `lane.sh phase`, workspace `clippy`, `fmt`, and `ci-cheap.mjs` all exit 0)
 - **Outstanding `human` phases:** Phase 3
 
 ## Followups

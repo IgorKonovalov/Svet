@@ -135,7 +135,7 @@ fn mover(w: &Walkers, id: EntityId) -> &Mover {
 }
 
 /// Done-when 1: every tick's poses over the room's course hash to the pinned constant (blessed
-/// on Linux again with Plan 0148 Phase 4's side-wall graze and concave crease filter).
+/// on Linux again with Plan 0162 Phase 2's fixed-point support easing).
 #[test]
 fn the_room_course_hashes_to_the_pinned_constant() {
     let (world, _, mut w) = course();
@@ -146,7 +146,7 @@ fn the_room_course_hashes_to_the_pinned_constant() {
             feed_pose(&mut h, &p.mover.as_ref().expect("a mover").now);
         }
     }
-    assert_eq!(h.finish(), 0xb387_7ad0_496e_a419, "the room course's hash");
+    assert_eq!(h.finish(), 0x7671_8431_50f9_6148, "the room course's hash");
 }
 
 /// Done-when 2: over the same course no tick embeds a body, every walker's foot stays inside
@@ -537,6 +537,15 @@ fn trace_hills_ticks(
          events(concave={concave},convex={convex},det={detached})",
         start[0], start[1], start[2]
     );
+    // Plan 0162 Phase 2: eased support surface eliminates root dwell/reversal and cuts peak
+    // normal snap (> 90%) and root vertical jerk (> 80%) on rolling outdoor hills.
+    assert_eq!(center_dwell, 0, "hills center dwell");
+    assert_eq!(center_rev, 0, "hills center reversal");
+    assert_eq!(root_dwell, 0, "hills root dwell");
+    assert_eq!(root_rev, 0, "hills root reversal");
+    assert!(max_n_deg <= 5.0, "hills max_n_deg {max_n_deg:.2}");
+    assert!(max_sn_deg <= 2.0, "hills max_sn_deg {max_sn_deg:.2}");
+    assert!(max_rddz <= 60, "hills max_root_ddz {max_rddz}");
     tick_root_reversed
 }
 
@@ -629,6 +638,9 @@ fn trace_hills_display_rate(
          (on_root_rev_tick={rev_on_root_rev}, on_monotonic_tick={rev_on_mono}) \
          max_root_step={max_step:.3}vox max_root_dz={max_dz:.3}vox max_ang={max_ang:.2}deg"
     );
+    assert_eq!(root_dwell, 0, "hills {hz} Hz display root dwell");
+    assert_eq!(root_rev, 0, "hills {hz} Hz display root reversal");
+    assert_eq!(body_rev, 0, "hills {hz} Hz display body reversal");
 }
 
 fn trace_flat_display_control(t: &MaterialTable, model: &svet_entity::Model, body_pivot: [f32; 3]) {

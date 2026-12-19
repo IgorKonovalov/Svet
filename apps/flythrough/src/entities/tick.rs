@@ -124,6 +124,37 @@ mod tests {
         assert_eq!(t.p50_us(), Some(89.0));
     }
 
+    /// Plan 0162 Phase 2: across arbitrary fixed (`50`, `60`, `120`, `144 Hz`) and jittery
+    /// variable frame intervals, the effective draw clock `ticks + alpha` advances strictly
+    /// monotonically with no backward step.
+    #[test]
+    fn the_accumulator_draw_clock_is_monotonic_at_variable_frame_rates() {
+        let patterns: [(&str, &[f32]); 4] = [
+            ("50 Hz", &[1.0 / 50.0]),
+            ("60 Hz", &[1.0 / 60.0]),
+            ("144 Hz", &[1.0 / 144.0]),
+            (
+                "jittery 45-144 Hz",
+                &[1.0 / 45.0, 1.0 / 144.0, 1.0 / 59.94, 1.0 / 90.0, 1.0 / 50.0],
+            ),
+        ];
+        for (label, dts) in patterns {
+            let mut t = Ticker::default();
+            let mut total_ticks = 0u64;
+            let mut prev_clock = 0.0f64;
+            for i in 0..300 {
+                let dt = dts[i % dts.len()];
+                total_ticks += u64::from(t.owe(dt));
+                let clock = total_ticks as f64 + f64::from(t.alpha());
+                assert!(
+                    clock > prev_clock,
+                    "{label} frame {i}: non-monotonic draw clock {prev_clock} -> {clock}"
+                );
+                prev_clock = clock;
+            }
+        }
+    }
+
     /// Plan 0079 Phase 4 done-when 6: once a mover has ticked the entities row gains `tick
     /// <us>` (the last second's median, rounded), then `wander` while the wander is on.
     #[test]
