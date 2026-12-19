@@ -153,6 +153,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Tooling, tests and process
 
+- [Redesign README on Bonsai + Voxelize layout for v0.99.0](backlog/tooling-and-process.md#redesign-readmemd-on-bonsai-and-voxelize-layout-for-v0990-owner-2026-12-19) (12-19) — after Look Polish wave (0153–0155)
 - [Quick tier skips building logic component](backlog/tooling-and-process.md#the-quick-tier-never-builds-the-logic-component-orchestrator-2026-12-16) (12-16) — next tooling chore
 - [Reading-test census and removal chore](backlog/tooling-and-process.md#a-census-of-the-reading-tests-then-a-removal-chore-owner-2026-12-15) (12-15) — after first green weekly soak
 - [Warm `--pre-roll near` for rehearsals and strips](backlog/tooling-and-process.md#rehearsals-and-load-strips-start-as-a-window-does---pre-roll-near-the-second-run-owner-2026-12-15) (12-15) — `rehearse-window.mjs` chore
