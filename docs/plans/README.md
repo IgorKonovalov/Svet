@@ -25,7 +25,6 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) | The math hot paths, measured then cut: shader math and f16 by adapter | approved 11-27 | ADR-0088. Amendment owed: ABBA ratio on the RTX, the RENOIR one batch at the close. |
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | Amendment owed: cut at its spike, arm A before arm B. |
 | [0146](0146-a-video-showcase-offline-path-takes.md) | A video showcase: offline path takes | approved 12-16 | M7, ADR-0120. Starts after 0145 and the 12-17 audit units land; script `docs/showcase-script.md`. Knob: +1 flag. |
-| [0152](0152-runtime-boundary-editor-decoupling-and-shader-overrides.md) | Runtime boundary, editor decoupling and shader overrides | approved 12-18 | Audit Unit G: runtime edit/far/settle + inspect/profiler, editor decoupled, WGSL overrides, far.rs split. Wave 3 after 0151. No knob. |
 <!-- roster:end -->
 
 ## Sequence
@@ -58,11 +57,11 @@ track takes the GPU lock and the owner's windows, so it runs one plan at a time.
        [`0150`](done/0150-world-generation-and-audio-simd-throughput.md) (Unit F: `Ruins`
        `canyon.band` and halo/site caches, `StampedSource` delegation, `--woods sizes` parallel
        clusters, `ChunkMips` stack arrays, 8-frame SIMD HRTF convolution — **closed 2026-12-18**).
-   - **Wave 3 (architecture boundary, once Unit E merges):**
-     [`0152`](0152-runtime-boundary-editor-decoupling-and-shader-overrides.md) (Unit G:
+   - **Wave 3 (architecture boundary — all 7 audit units A–G complete):**
+     [`0152`](done/0152-runtime-boundary-editor-decoupling-and-shader-overrides.md) (Unit G:
      `svet-runtime` 4-way edit invalidation, stream/far/settle parts and `inspect`/`profiler`,
      `svet-editor` decoupled from `flythrough`, WGSL `override`s replacing `.replace()` surgery,
-     `gpu_world/far.rs` and `frame/pipelines.rs` split).
+     `gpu_world/far.rs` and `frame/pipelines.rs` split — **closed 2026-12-19**).
 3. **After the audit units close — resume the feature, showcase and tool tracks:**
    - **Look and showcase track (serial, one window each):** `0146` (the video showcase) → the
      castle's root light fixes → water 1 (`0034` redrafted, the ruins lake) → `0127`'s spike →

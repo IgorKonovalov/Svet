@@ -1,9 +1,9 @@
 # 0152: Runtime boundary, editor decoupling and shader overrides
 
-> **Status:** in-progress, 2026-12-18
+> **Status:** done, 2026-12-19
 > **Milestone:** M10 — Engine polish & audit Wave 3
 > **ADRs:** ADR-0001, ADR-0093, ADR-0107, ADR-0115
-> **Runs:** Wave 3 architecture boundary lane, after [0151](done/0151-mirror-sync-light-ranges-and-frame-cpu.md) merges; closes the [2026-12-17 deep audit](../reviews/2026-12-17-deep-audit.md) units before [0146](0146-a-video-showcase-offline-path-takes.md).
+> **Runs:** Wave 3 architecture boundary lane, after [0151](0151-mirror-sync-light-ranges-and-frame-cpu.md) merges; closes the [2026-12-17 deep audit](../../reviews/2026-12-17-deep-audit.md) units before [0146](../0146-a-video-showcase-offline-path-takes.md).
 
 ## Goal
 
@@ -11,7 +11,7 @@ Promote multi-crate world/far-field/settle runtime glue and the game-agnostic `s
 protocol + profiler collector out of `apps/flythrough` into `crates/svet-runtime` so external
 consumers (`voxel-roguelite`) and `svet-editor` no longer copy or link the testbed, eliminate
 fragile `.replace()` WGSL text surgery in `svet-render`, and split near-cap hot files
-([2026-12-17 deep audit](../reviews/2026-12-17-deep-audit.md) section 3). Every phase preserves
+([2026-12-17 deep audit](../../reviews/2026-12-17-deep-audit.md) section 3). Every phase preserves
 rendered output and wire behaviour bit-for-bit and adds zero knobs.
 
 ## Phases
@@ -20,7 +20,7 @@ rendered output and wire behaviour bit-for-bit and adds zero knobs.
 
 **Owner skill:** `dev`
 
-**What:** Promote `far_stats`, `clip_mirrored` and `far_unmirrored_in_view` from `svet_render::debug` to stable methods on `GpuWorld`. Add composable borrow-based `svet_runtime::edit::note_edit` (4-way `CoarseGrid`, `WalkableMap`, `Streamer::note_edits`, `Frame::invalidate`) and `svet_runtime::streaming::step_world`, rewiring `apps/flythrough` and `crates/svet-runtime/examples/streamed.rs` (plus [docs/consumer-guide.md](../consumer-guide.md)).
+**What:** Promote `far_stats`, `clip_mirrored` and `far_unmirrored_in_view` from `svet_render::debug` to stable methods on `GpuWorld`. Add composable borrow-based `svet_runtime::edit::note_edit` (4-way `CoarseGrid`, `WalkableMap`, `Streamer::note_edits`, `Frame::invalidate`) and `svet_runtime::streaming::step_world`, rewiring `apps/flythrough` and `crates/svet-runtime/examples/streamed.rs` (plus [docs/consumer-guide.md](../../consumer-guide.md)).
 
 **Done when:**
 - A `svet-runtime` integration test exercises `edit::note_edit` and `streaming::step_world` end-to-end on a streamed world edit, asserting `CoarseGrid`, `WalkableMap`, `Streamer` clip overlay and `Frame` edit invalidation all update together.
@@ -93,7 +93,7 @@ pub trait InspectApp: svet_app::App {
 
 ## Budgets
 
-Against [docs/nfr.md](../nfr.md) sections 2 (frame time), 7 (build/startup) and 10 (maintainability / file caps):
+Against [docs/nfr.md](../../nfr.md) sections 2 (frame time), 7 (build/startup) and 10 (maintainability / file caps):
 
 - **Frame & GPU cost (section 2):** `0.00 ms` regression — WGSL `override` constants (`HDR_TARGET`, `WALK_ARMS`) and static 3-line module hooks fold at pipeline creation identically to the old text replacements.
 - **Consumer & editor build graph (section 7):** an external game embedding `svet-editor` with `default-features = false` drops `apps/flythrough` (`~58k` LOC + `castle`, `ruins`, `terrain`, `gilrs`, `svet-audio`, `svet-net`) from its editor dependency graph while keeping single-window `egui-wgpu` rendering (ADR-0115).
@@ -103,11 +103,11 @@ Against [docs/nfr.md](../nfr.md) sections 2 (frame time), 7 (build/startup) and 
 
 - **ADR-0107 composable parts (no framework loop owner):** Every new `svet-runtime` item (`edit::note_edit`, `streaming::step_world`, `far::*`, `startup::Settle`, `inspect::Session`) must borrow its inputs and return values rather than owning `World`, `Frame` or the event loop (ADR-0107 Alternative B remains rejected).
 - **WGSL `texture_storage_2d` format typing:** In WGSL, storage texture formats (`rgba8unorm` vs `rgba16float`) are type tokens and cannot be parameterized by an `override`. Phase 4 pairs `override HDR_TARGET: bool` with two 1-line `@group(2) @binding(4) var target_tex` declaration modules (`composite_target_ldr.wgsl` and `composite_target_hdr.wgsl`) so zero `.replacen` calls remain.
-- **Guide & surface gates:** Updating `crates/svet-runtime/examples/streamed.rs` requires updating its verbatim quote in [docs/consumer-guide.md](../consumer-guide.md) (`check-guide-examples.mjs`) and refreshing `svet-runtime`'s pin list in `scripts/check-surface.mjs --write-pins`.
+- **Guide & surface gates:** Updating `crates/svet-runtime/examples/streamed.rs` requires updating its verbatim quote in [docs/consumer-guide.md](../../consumer-guide.md) (`check-guide-examples.mjs`) and refreshing `svet-runtime`'s pin list in `scripts/check-surface.mjs --write-pins`.
 
 ## What this plan does NOT do
 
-- Evicting `MeshPool` quads outside the `far_limit` sphere or under finer resident clip levels — kept separate from this behavior-preserving boundary refactor and parked for the World-track far-field range plan ([world-and-streaming.md](../backlog/world-and-streaming.md)).
+- Evicting `MeshPool` quads outside the `far_limit` sphere or under finer resident clip levels — kept separate from this behavior-preserving boundary refactor and parked for the World-track far-field range plan ([world-and-streaming.md](../../backlog/world-and-streaming.md)).
 - Promoting testbed-specific entity walker/spider showcase glue, audio probe ray schedules or deterministic replay CLI commands into `svet-runtime` — games own their entity and audio loops (ADR-0001, ADR-0107).
 - Adding a new workspace crate (`inspect` and `profiler` live in `svet-runtime`, keeping the crate count unchanged).
 
@@ -144,9 +144,10 @@ None yet.
 - **Public API changed:** `svet-render`: `GpuWorld::{far_stats, far_pending, clip_mirrored, far_unmirrored_in_view}` (zero new root names, `55` pinned); `Frame::reload_shaders` extended to `fsr2`, `far_raster`, `far_sun`, `sky` and `exposure`. `svet-runtime`: root modules `edit`, `far`, `inspect` (pins `5 -> 8` in `scripts/check-surface.mjs`, zero shared root names), feature-gated `profiler` (`#[cfg(feature = "profiler")]`), `streaming::{step_world, WorldStep, WorldStepResult, pressure_radii}`, and `startup::{Settle, Watch, FarRead, SETTLE_STALL, FAR_STALL_SYNCS, IDLE_STEPS, settled_after, settle_progress_mark}`. `svet-editor`: `InspectApp`, `Editor<A: InspectApp>`, default feature `flythrough` (`--no-default-features` drops `flythrough`).
 - **Budget readings:** `docs/plans/logs/0152.md` (ROG GA503QS, Ryzen 9 5900HS, RTX 3080 Laptop 8 GB; pure boundary/override/split refactor, `+0` knobs; `loc.mjs` delta vs `main` `cc269d77`: `+1,250` Rust code, `+1,059` Rust test, `+213` comment, `+10` WGSL, test:code `0.75`; max file lines: `gpu_world/far/` `525`, `frame/` `1,020`, `flythrough/src/run/` `1,037`).
 - **Tip check:** `tip check exit 0 at 2e03f56d` (`scripts/lane.sh phase --since main`, workspace clippy with `flythrough/wasm,profiler,far-read`, `svet-editor` clippy/test/build with `--no-default-features` and default features, `cargo fmt --all --check`, `cargo deny check`, `node scripts/ci-cheap.mjs` `20/20`; Phase 4 GPU binaries `132/132` RTX and `131/131` lavapipe; `--profile gate` left for fresh close reviewer).
+- **Close review (2026-12-19, fresh session, CLOSED at `75ff487d`):** Zero stopping findings, zero major findings (one non-blocking doc-link nit in `apps/editor/src/app.rs:5`). Workspace gate `2205/2205` passed (`1218.2s`, lavapipe), sole gate `7/7` passed (`58.1s`), `svet-editor` standalone (`--no-default-features`) `9/9` passed with zero `flythrough` edges, `svet-editor` gate `16/16` passed, area soak `7/7` passed (`318.8s`, including `gpu_editor` and `gpu_inspect`), RTX check `56/56` passed (`58.3s`), doctests `21/21` passed (`2` ignored), clippy/fmt/deny/`ci-cheap.mjs` (`20/20`) all green.
 - **Outstanding `human` phases:** none
 
 ## Followups
 
-- **[0146](0146-a-video-showcase-offline-path-takes.md) and post-audit tracks:** once `0151` and `0152` close, all seven units (A–G) of the [2026-12-17 deep audit](../reviews/2026-12-17-deep-audit.md) are complete and the feature, showcase and world tracks resume.
+- **[0146](../0146-a-video-showcase-offline-path-takes.md) and post-audit tracks:** once `0151` and `0152` close, all seven units (A–G) of the [2026-12-17 deep audit](../../reviews/2026-12-17-deep-audit.md) are complete and the feature, showcase and world tracks resume.
 - **Far-field `MeshPool` sphere-corner and covered-level trimming:** evaluate alongside the World-track far-field range plan (`A range past 1 km`).
