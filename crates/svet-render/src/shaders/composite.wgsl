@@ -275,6 +275,7 @@ fn hit_albedo(rec: HitRecord, px: vec2<i32>) -> vec3<f32> {
         rec.p,
         nf,
         voxel_output_px(vec2<u32>(px), rec.t),
+        rec.t,
     );
 }
 

@@ -459,7 +459,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // moments' blend weights and the moments' history, for the pair's term (1, 1 and none at a
     // reset pixel).
     var hp = vec4<f32>(0.0);
+    var h_accum = vec3<f32>(0.0);
     var accepted = false;
+    var still_blend = 1.0;
     var a_direct = 1.0;
     var a_mom = 1.0;
     var m_hist = vec2<f32>(0.0);
@@ -595,11 +597,12 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 a_emissive = max(a_emissive, ALPHA);
             }
             var a = max(ALPHA, 1.0 / (age + 1.0));
+            var grad_lambda = 0.0;
             if ((params.lighting & LIGHTING_GRADIENT) != 0u) {
                 // Where the lamp's light changed, the new sample weighs as much as the change.
-                let lambda = clamp(GRADIENT_GAIN * gradient_at(q + 0.5), 0.0, 1.0);
-                a = max(a, lambda);
-                age = floor(age * (1.0 - lambda) + 0.5);
+                grad_lambda = clamp(GRADIENT_GAIN * gradient_at(q + 0.5), 0.0, 1.0);
+                a = max(a, grad_lambda);
+                age = floor(age * (1.0 - grad_lambda) + 0.5);
             }
             // The moments blend at `a` but at a fresh pixel: a moving part's every pixel is
             // fresh while it moves, and moments taken as they are hold no variance, which shuts
@@ -620,13 +623,17 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             // history, so a store face's light reprojected onto it when it turned far is not held.
             let e_new = select(e_fallback, sample.xyz, stored || rec.level > 0u);
             accum = vec4<f32>(e_new, 0.0);
-            // The direct part keeps no history in motion, as at every nearer pixel: it is the key
-            // (the horizon or a far record's centre ray, functions of the hit) and a light's, and
-            // a blend would carry only what slid under the camera. While the view is still
-            // (`still`, bits 16..32) the history is the footprint's own and the blend averages
-            // the jitter: its weight is 1 / (still + 1) down to `a`. The pair, the moments and
-            // the age keep theirs.
-            let a_d = max(a, 1.0 / (f32(params.history >> 16u) + 1.0));
+            h_accum = h.xyz;
+            // The direct part keeps no history in motion (`still_n == 0`). While still
+            // (`still_n > 0`) with no light/sky reset, entity motion or gradient trigger, decay
+            // the blend weight as `1 / min(still_n + 1, 32)` so 8-phase FSR 2 jitter converges
+            // cleanly across all F4 profiles instead of oscillating at `ALPHA` (Plan 0153 Phase 3).
+            let still_n = f32(params.history >> 16u);
+            var a_d = max(a, 1.0 / (still_n + 1.0));
+            if (still_n > 0.0 && !reset && !fresh && grad_lambda <= 0.0) {
+                a_d = 1.0 / min(still_n + 1.0, 32.0);
+                still_blend = a_d;
+            }
             acc_direct = mix(hd, direct, a_d);
             moments = mix(m.xy, vec2<f32>(l, l * l), a_moments);
             a_direct = a_d;
@@ -645,9 +652,23 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // column's or the seeded no-record value (`no_record_value`) at SEED_COLUMN.
     var pair = seed;
     let far_rec = rec.level > 0u && !reads_store(rec);
-    if (sky_cast && far_rec) {
+    var t_sky = vec3<f32>(0.0);
+    if (far_rec && sky_on() && sky.sky_rays > 0u) {
+        // Deterministic level_columns horizon sky folded into `accum` (`vis.a == 0`) so its
+        // normal-weighted irradiance averages cleanly with `h_accum` across 8-phase jitter at
+        // rest and matches near stored pixels across the dissolve band (Plan 0153 Phase 3).
         let fs = far_sky_horizon(rec.p, rec.n, rec.level);
-        pair = vec4<f32>(fs, 0.0, fs, f32(max(sky.sky_history, 1u)));
+        let t_far = fs * sky_open_by_normal_in(sky_e, rec.n) * exposure_now();
+        let far_sky_share = select(1.0, wr, ramp.sky);
+        let far_acc = ramp_store + t_far * far_sky_share;
+        let sky_val = select(fs, mix(hp.x, fs, still_blend), still_blend < 1.0);
+        pair = vec4<f32>(sky_val, 0.0, fs, f32(max(sky.sky_history, 1u)));
+        accum = vec4<f32>(select(far_acc, mix(h_accum, far_acc, still_blend), still_blend < 1.0), accum.w);
+        t_sky = t_far * far_sky_share;
+    } else if (far_rec) {
+        if (wr < 1.0) {
+            accum = vec4<f32>(accum.xyz + ramp_store, accum.w);
+        }
     } else if (sky_cast) {
         let stale_f = rec_face && (params.lighting & LIGHTING_HOOK_SEED_STALE_F) != 0u;
         let seed_age = select(select(SEED_AGE, FADE_F, stale_f), SEED_COLUMN, !rec_face);
@@ -670,22 +691,28 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     if (no_ray) {
         let t_nr = sky_baked_term(store_head(), nr_voxel, nr_face, pair.x, rec, nr_nf);
-        accum = vec4<f32>(accum.xyz + t_nr * exposure_now(), accum.w);
+        let cur_acc = accum.xyz + t_nr * exposure_now();
+        let fading = pair.w > seed.w + 0.5 || hp.w > seed.w + 0.5;
+        let em_chg = (params.lighting & LIGHTING_EMISSION_CHANGED) != 0u;
+        let avg_nr = still_blend < 1.0 && !fading && !em_chg && !on_entity;
+        accum = vec4<f32>(select(cur_acc, mix(h_accum, cur_acc, still_blend), avg_nr), accum.w);
     }
-    var t_sky = sky_pair_term(sky_e, pair.x, vis.a, rec.n);
-    if (wr < 1.0) {
-        // Where the store holds no sky answer the far term's share comes back by the stored
-        // part, so the callers' `wr` leaves the sum whole.
-        if (!ramp.sky) {
-            ramp_store += t_sky * (1.0 - wr);
+    if (!far_rec) {
+        t_sky = sky_pair_term(sky_e, pair.x, vis.a, rec.n);
+        if (wr < 1.0) {
+            // Where the store holds no sky answer the far term's share comes back by the stored
+            // part, so the callers' `wr` leaves the sum whole.
+            if (!ramp.sky) {
+                ramp_store += t_sky * (1.0 - wr);
+            }
+            t_sky *= wr;
+            accum = vec4<f32>(accum.xyz + ramp_store, accum.w);
         }
-        t_sky *= wr;
-        accum = vec4<f32>(accum.xyz + ramp_store, accum.w);
     }
     // The moments' w: 0 a pixel the filter takes whole, 1 a stored pixel or a far record in the
     // ramp (its stored part passes around the filter), 2 a stored pixel whose pair's sky term
     // passes around it too.
-    var kind = select(0.0, 1.0, stored || wr < 1.0);
+    var kind = select(select(0.0, 1.0, stored || wr < 1.0), 2.0, far_rec && sky_on() && sky.sky_rays > 0u);
     if (sky_cast && rec_face && sky_on() && (params.lighting & LIGHTING_HOOK_SKY_RAY_ALWAYS) == 0u
         && pair.w >= f32(max(sky.sky_history, 1u))) {
         // A stale ring face whose pair holds the record's estimate: its term in the baked
