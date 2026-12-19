@@ -21,7 +21,7 @@ use svet_world::stream::Residency;
 
 use std::sync::Arc;
 use svet_dst::stream_steps::{NoiseSource, Schedule, focus_voxel, table};
-use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, SyncStats, bake::ChunkWork, wgpu};
+use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, SyncStats, bake::ChunkWork};
 use svet_world::*;
 
 /// The following window's side in chunks.
@@ -60,25 +60,16 @@ impl Seen {
     }
 }
 
-fn sync(
-    gpu: &mut GpuWorld,
-    world: &World,
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    seen: &mut Seen,
-    at: &str,
-) -> SyncStats {
-    let st = gpu
-        .sync_now(world, device, queue)
-        .unwrap_or_else(|e| panic!("{at}: sync failed: {e}"));
+fn sync(gpu: &mut GpuWorld, world: &World, seen: &mut Seen, at: &str) -> SyncStats {
+    let st = sync_now(gpu, world).unwrap_or_else(|e| panic!("{at}: sync failed: {e}"));
     seen.note(&st);
     st
 }
 
 /// Syncs `gpu` until a sync leaves nothing unread and nothing pending.
-fn drain(gpu: &mut GpuWorld, world: &World, d: &wgpu::Device, q: &wgpu::Queue, seen: &mut Seen) {
+fn drain(gpu: &mut GpuWorld, world: &World, seen: &mut Seen) {
     for _ in 0..DRAIN_SYNCS {
-        let st = sync(gpu, world, d, q, seen, "the drain");
+        let st = sync(gpu, world, seen, "the drain");
         if st.unread_changes == 0 && st.pending_chunks == 0 {
             assert_eq!(
                 svet_render::debug::feed_backlog(gpu, world),
@@ -159,14 +150,7 @@ fn two_mirrors_on_one_world_each_drain_to_a_fresh_upload() {
             }
             gpu.set_focus(focus_voxel(focus));
             if k == 0 || frame % 2 == 0 {
-                sync(
-                    gpu,
-                    &world,
-                    &device,
-                    &queue,
-                    &mut seen[k],
-                    &format!("frame {frame}"),
-                );
+                sync(gpu, &world, &mut seen[k], &format!("frame {frame}"));
             }
         }
     }
@@ -176,15 +160,13 @@ fn two_mirrors_on_one_world_each_drain_to_a_fresh_upload() {
     loaded_after_move += ev.loaded.len();
     views[0].apply_events(&ev);
     for (k, gpu) in views.iter_mut().enumerate() {
-        drain(gpu, &world, &device, &queue, &mut seen[k]);
+        drain(gpu, &world, &mut seen[k]);
     }
 
     let mut oracle =
         GpuWorld::with_config(&device, &queue, small(MirrorWindow::Follow { side: SIDE }));
     oracle.set_focus(focus_voxel(focus));
-    let st = oracle
-        .sync_now(&world, &device, &queue)
-        .expect("the oracle's sync");
+    let st = sync_now(&mut oracle, &world).expect("the oracle's sync");
     assert_eq!((st.pending_chunks, st.unread_changes), (0, 0));
     for (k, gpu) in views.iter().enumerate() {
         let n = compare_mirrors(&device, &queue, gpu, &oracle)

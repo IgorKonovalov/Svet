@@ -4,7 +4,6 @@ use crate::hud::{self, Cadence, FrameStats, HudStats, WorldSample};
 use crate::now;
 use crate::percentile;
 use crate::report::{Series, SyncSeries};
-use svet_app::Gpu;
 use svet_render::{SyncStats, hud::HudColor, settings::NormalMode};
 
 /// Frames the readings (`Enter`) average over.
@@ -190,8 +189,6 @@ pub(crate) struct Hud {
     pub(crate) store: Option<svet_render::bake::StoreStats>,
     /// The last frame's steps view, read back while that view and the HUD are on.
     pub(crate) steps: Option<hud::StepsSample>,
-    /// The last frame's cracks view, read back while that view and the HUD are on.
-    pub(crate) cracks: Option<svet_render::debug::CrackShares>,
     /// The exposure state as last read back (`Frame::exposure_readout`), a few frames late.
     pub(crate) exposure: Option<svet_render::exposure::ExposureReadout>,
     pub(crate) format_us: u32,
@@ -301,7 +298,6 @@ impl Hud {
             live_probes: None,
             store: None,
             steps: None,
-            cracks: None,
             exposure: None,
             format_us: 0,
             page_bytes: hud::page_bytes(),
@@ -367,25 +363,6 @@ impl Hud {
             self.pick = None;
         }
     }
-}
-
-/// The cracks view's shares of the frame `frame` last rendered, read back from its hit pass's
-/// layers and records: a blocking copy of each.
-pub(crate) fn crack_shares(
-    gpu: &Gpu,
-    frame: &svet_render::Frame,
-) -> svet_render::debug::CrackShares {
-    let layers = svet_render::debug::read_rgba16f(
-        &gpu.device,
-        &gpu.queue,
-        svet_render::debug::layers(frame),
-    );
-    let records = svet_render::debug::read_rgba16u(
-        &gpu.device,
-        &gpu.queue,
-        svet_render::debug::hit_records(frame),
-    );
-    svet_render::debug::CrackShares::from_layers(&layers, &records)
 }
 
 /// The mirror's far field bytes live: its quads (8 B each), level tables and column tiles.

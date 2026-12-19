@@ -1,6 +1,6 @@
 # 0168: Dead rigs, walker and doc-gate cleanup
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress
 > **Created:** 2026-12-19
 > **Milestone:** M1 to M10 codebase and harness hygiene in `docs/roadmap.md`
 > **Related ADRs:** ADR-0001, ADR-0054, ADR-0105, ADR-0109
@@ -75,12 +75,14 @@ No new public types; `MaterialFlags::CRISP` (`svet-world`), `Stage::Field` (`sve
 
 | phase | owner | state |
 |---|---|---|
-| 1: Remove field-look dead readers, unify `SyncNow` and clean stale comments | dev | not started |
+| 1: Remove field-look dead readers, unify `SyncNow` and clean stale comments | dev | done |
 | 2: Remove built-in procedural walker and scripted `f32` circle | dev | not started |
 | 3: Standing `bake list` worker pool and uncited reading-test / rig-flag pruning | dev | not started |
 | 4: Determinism & Wasm gates, `flythrough.md` `--help` trim and `nfr.md` word-cap gate | dev | not started |
 
 ### Notes
+
+- Phase 1: Removing `SyncNow` and `MaterialFlags::CRISP`/`ViewMode::Cracks`/`SyncStats::pack_us` also touched test and example call sites inside `crates/svet-render/tests/`, `crates/svet-world/tests/`, `crates/svet-assets/tests/`, `apps/flythrough/tests/`, `apps/flythrough/examples/`, and `apps/flythrough/assets/materials.txt` (all within crates/apps named by Phase 1); `apps/castle/tests/palette.rs` lives at `apps/castle/tests/cpu/palette.rs`.
 
 ### Close triggers
 

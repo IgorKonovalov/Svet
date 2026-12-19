@@ -1,8 +1,8 @@
 //! Start-up as stages of steps (ADR-0059): the pipelines built ahead of the first world frame
 //! (the frame's own and the entity set, [`svet_render::Frame::prepare_entities`]), the level's
 //! first upload or the streamed world's near residency, the light pre-roll
-//! ([`svet_render::bake::PreRoll`]), the far ground when the run draws a far field (the
-//! coarsest clip level in view, ADR-0116) and the field's initial fill.
+//! ([`svet_render::bake::PreRoll`]) and the far ground when the run draws a far field (the
+//! coarsest clip level in view, ADR-0116).
 //! Under `--loading-screen off` [`Run::load_all`] steps them to the end inside `init`; under
 //! `on` the pipelines build on a worker thread ([`Build`]) while the frame loop keeps drawing,
 //! and each frame spends `--load-slice` of wall time on steps (or waiting on the worker), then
@@ -16,7 +16,6 @@ use crate::cli::{Args, PreRollMode, RunMode};
 use crate::edits::voxel_of;
 use crate::now;
 use crate::run::hud_feed::HUD_SCALE;
-use crate::run::hud_lines::band_census_line;
 use crate::run::queue::PRE_ROLL_SAMPLES;
 use crate::run::{
     ARMS_SET, ARMS_UNITS, BUILD_UNITS, ENTITY_SET, GfxPlan, Run, build_gfx, timed_prepare,
@@ -300,8 +299,6 @@ pub(crate) fn scene_title(args: &Args) -> String {
         RunMode::Outdoor => args.outdoor.source_words().to_owned(),
         RunMode::Ruins => format!("ruins {}", args.ruins_shot),
         RunMode::Room(edge) => format!("room of {edge} voxels"),
-        RunMode::ThinRig => "thin rig".to_owned(),
-        RunMode::SeamRig => "seam rig".to_owned(),
     }
 }
 
@@ -344,7 +341,6 @@ impl Run {
             stage,
             progress: Stages::new(
                 streamed,
-                false,
                 self.light_arms_at_start(),
                 self.far_ground_level().is_some(),
             ),
@@ -601,14 +597,8 @@ impl Run {
         self.enter_pre_roll(gfx, l)
     }
 
-    /// Loading's end: the band census and the loading lines.
+    /// Loading's end: the loading lines.
     fn end_loading(&mut self, loading: &Loading) {
-        if let Some(gfx) = self.gfx.as_ref()
-            && self.args.look.band_census
-            && self.stream.is_none()
-        {
-            println!("{}", band_census_line(&self.world, &gfx.mirror));
-        }
         let longest = loading
             .longest
             .iter()
@@ -861,9 +851,9 @@ mod tests {
             Stage::Near,
             Stage::Coarse,
         ];
-        assert_eq!(Stages::list(true, false, false, false), near);
+        assert_eq!(Stages::list(true, false, false), near);
         assert_eq!(
-            Stages::list(true, false, false, true),
+            Stages::list(true, false, true),
             [near.as_slice(), &[Stage::Far]].concat(),
         );
         assert_eq!(super::FAR, "streaming the far ground");

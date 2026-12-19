@@ -412,10 +412,6 @@ pub enum ViewMode {
     /// The composited albedo, unlit and linear: each translucent layer's `albedo × opacity`
     /// front to back over the opaque hit's albedo; black on a miss.
     Albedo,
-    /// The walk's leaks over the shaded image without its translucent layers: the composite
-    /// paints red a pixel whose [`crate::debug::layers`] r is 1 (see [`CrackShares`]). The voxel
-    /// walk has no leak, so the hit pass writes 0 there. Every pass of the shaded view runs.
-    Cracks = 5,
 }
 
 named_enum!(ViewMode {
@@ -423,7 +419,6 @@ named_enum!(ViewMode {
     Normals => "normals",
     HitMask => "hitmask",
     Steps => "steps",
-    Cracks => "cracks",
     Albedo => "albedo",
 });
 
@@ -437,60 +432,7 @@ impl ViewMode {
     /// Whether the frame lights this view as the shaded one: the light, probe, filter,
     /// gradient and meter passes run.
     pub fn shades(self) -> bool {
-        matches!(self, Self::Shaded | Self::Cracks)
-    }
-}
-
-/// The share of a cracks-view frame's hit pixels that are leaks ([`ViewMode::Cracks`]), read
-/// from the hit pass's outputs.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct CrackShares {
-    /// Hit pixels.
-    pub hits: u64,
-    /// Hit pixels that are leaks.
-    pub leaks: u64,
-}
-
-impl CrackShares {
-    /// From [`crate::debug::layers`] (`rgba16float`, the leak in r) and [`crate::debug::hit_records`]
-    /// (`rgba16uint`, bit 0 of a's flags set on a hit) as [`crate::readback::read_rgba16f`]
-    /// and [`crate::readback::read_rgba16u`] return them, one texel per pixel.
-    pub fn from_layers(layers: &[[f32; 4]], records: &[[u16; 4]]) -> Self {
-        let mut s = Self::default();
-        for (l, r) in layers.iter().zip(records) {
-            if r[3] & 1 == 0 {
-                continue;
-            }
-            s.hits += 1;
-            s.leaks += u64::from(l[0] > 0.5);
-        }
-        s
-    }
-
-    /// Whether a pixel is a leak (`None` on a miss), decoded from a cracks-view image without
-    /// an upscaler (`rgba8unorm`, the composite's colours: a miss black, a leak red, any other
-    /// hit every channel in 4..=124).
-    pub fn decode_rgba8(p: &[u8]) -> Option<bool> {
-        match (p[0], p[1], p[2]) {
-            (0, 0, 0) => None,
-            (255, 0, 0) => Some(true),
-            _ => Some(false),
-        }
-    }
-
-    /// [`CrackShares`] of a cracks-view image (see [`CrackShares::decode_rgba8`]).
-    pub fn from_rgba8(pixels: &[u8]) -> Self {
-        let mut s = Self::default();
-        for leak in pixels.chunks_exact(4).filter_map(Self::decode_rgba8) {
-            s.hits += 1;
-            s.leaks += u64::from(leak);
-        }
-        s
-    }
-
-    /// The leaks' share of the hit pixels, 0 with none.
-    pub fn leak_share(&self) -> f64 {
-        self.leaks as f64 / self.hits.max(1) as f64
+        self == Self::Shaded
     }
 }
 

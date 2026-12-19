@@ -3,7 +3,7 @@
 
 use flythrough::test_support as support;
 
-use support::{HEIGHT, SyncNow, WIDTH, assert_golden_ssim, software_device};
+use support::{HEIGHT, WIDTH, assert_golden_ssim, software_device, sync_now};
 use svet_render::exposure::{AutoExposure, Exposure};
 use svet_render::test_support::FrameSetters;
 use svet_render::{Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow, wgpu};
@@ -56,8 +56,7 @@ fn lake_image() -> Option<Vec<u8>> {
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(VoxelCoord(shot.eye));
     // Until every chunk is mirrored: an absent chunk is air, and sky to a lighting ray.
-    while gpu
-        .sync_now(&world, &device, &queue)
+    while sync_now(&mut gpu, &world)
         .expect("the mirror fits")
         .pending_chunks
         > 0

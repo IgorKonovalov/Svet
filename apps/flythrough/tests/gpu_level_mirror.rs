@@ -6,7 +6,7 @@ use flythrough::test_support as support;
 
 use flythrough::cave::{CaveSource, LEVEL_CHUNKS};
 use flythrough::cave_materials;
-use support::SyncNow;
+use support::sync_now;
 use svet_render::debug::BELT_CHUNK_BYTES;
 use svet_render::internals::{
     ABSENT, BELT_KEEP_CHUNKS, BINS, BITS_WORDS, CLASS_MASK, CLASS_SHIFT, EMPTY_BIT, ENTRY_WORD,
@@ -54,7 +54,7 @@ fn the_first_sync_issues_at_most_three_writes_per_chunk() {
     };
     let mut gpu = GpuWorld::with_config(&device, &queue, level_config(&world));
     gpu.set_focus(source.spawn());
-    let st = gpu.sync_now(&world, &device, &queue).unwrap();
+    let st = sync_now(&mut gpu, &world).unwrap();
     println!(
         "first sync: {} writes, {} chunks, {} bricks, {} B",
         st.writes, st.chunks, st.bricks, st.bytes
@@ -128,7 +128,7 @@ fn every_budgeted_sync_writes_at_most_the_budget_plus_one_chunk() {
     let mut syncs = 0;
     let mut largest = 0;
     loop {
-        let st = gpu.sync_now(&world, &device, &queue).unwrap();
+        let st = sync_now(&mut gpu, &world).unwrap();
         syncs += 1;
         largest = largest.max(st.bytes);
         assert!(
@@ -183,7 +183,7 @@ fn syncs_past_one_belt_chunk_build_the_same_mirror() {
     };
     let mut whole = GpuWorld::with_config(&device, &queue, level_config(&world));
     whole.set_focus(source.spawn());
-    whole.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut whole, &world).unwrap();
     let expected = mirror_bytes(&device, &queue, &whole);
     drop(whole);
 
@@ -205,7 +205,7 @@ fn syncs_past_one_belt_chunk_build_the_same_mirror() {
     gpu.set_focus(source.spawn());
     let mut syncs = 0;
     loop {
-        let st = gpu.sync_now(&world, &device, &queue).unwrap();
+        let st = sync_now(&mut gpu, &world).unwrap();
         syncs += 1;
         if st.pending_chunks > 0 {
             assert!(
@@ -276,8 +276,7 @@ fn the_level_spreads_over_capped_shards() {
     assert_eq!(layout.units_per_shard, 64 * PAGE_UNITS);
     assert_eq!(layout.capacity(), 4 * u64::from(64 * PAGE_UNITS));
     gpu.set_focus(source.spawn());
-    gpu.sync_now(&world, &device, &queue)
-        .expect("no PoolTooLarge over four shards");
+    sync_now(&mut gpu, &world).expect("no PoolTooLarge over four shards");
     assert_eq!(gpu.live_bricks(), 383_608);
     assert_eq!(gpu.pages_issued(), 215);
     assert_eq!(gpu.shards_in_use(), 4);
@@ -352,8 +351,7 @@ fn the_default_mirror_over_the_level_holds_its_brick_slots_alone() {
         },
     );
     gpu.set_focus(source.spawn());
-    gpu.sync_now(&world, &device, &queue)
-        .expect("the level fits its default budget");
+    sync_now(&mut gpu, &world).expect("the level fits its default budget");
     println!("default mirror: {} live bricks", gpu.live_bricks());
     assert_eq!(gpu.live_bricks(), 383_608);
 }
@@ -369,7 +367,7 @@ fn the_level_s_brick_bits_and_empty_bits_match_its_bricks() {
     };
     let mut gpu = GpuWorld::with_config(&device, &queue, level_config(&world));
     gpu.set_focus(source.spawn());
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let words = |b: &wgpu::Buffer| -> Vec<u32> {
         svet_render::debug::read_buffer(&device, &queue, b, 0, b.size())
             .chunks_exact(4)
@@ -414,7 +412,7 @@ fn the_level_s_opaque_masks_are_its_solid_bits() {
     };
     let mut gpu = GpuWorld::with_config(&device, &queue, level_config(&world));
     gpu.set_focus(source.spawn());
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let bins = gpu.bin_stats();
     let units: u64 = bins
         .iter()

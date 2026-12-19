@@ -9,8 +9,7 @@
 //   1  texture_2d<u32>   hit_info_in     the hit pass's rgba16uint normal, material, flags
 //   2  texture_2d<f32>   layer_in        the hit pass's rgba16float translucent solid's
 //                                        reflected light before exposure in rgb (ADR-0047), or
-//                                        in the steps view its walk counters, in the cracks
-//                                        view the walk's leak (0: the voxel walk leaks none)
+//                                        in the steps view its walk counters
 //   3  texture_2d<f32>   irradiance_in   the irradiance at each hit, rgb: the filter's
 //                                        output (a -1 where the texel passed around it), or
 //                                        with the filter off the temporal pass's accumulated
@@ -58,24 +57,9 @@
 // `n * 0.5 + 0.5`, linear, and a miss as `shaded` does; `hitmask` white on a hit;
 // `steps` the counters over 255; `albedo` the hit's albedo through the solid's `T`, its
 // reflected share at unit light added; in the shaded and albedo views a world hit's albedo
-// takes the colour layers (`hit_albedo`);
-// `cracks` the walk's leaks over the shaded image without its layers (`crack_color`).
+// takes the colour layers (`hit_albedo`).
 // In the shaded and albedo views a marked entity's pixels mix toward its mark's colour by
 // its tint, and its outline replaces a pixel with the colour (`mark_at`).
-
-// The cracks view's colour of a pixel whose shaded display colour is `shaded`, from the hit
-// pass's leak in `layer.x`: a miss black; a leak red; any other hit `4/255 + 0.47 shaded` per
-// channel (4 to 124 of 255: never black, never a channel at 255). Each colour decodes back
-// (`svet_render::CrackShares::from_rgba8`).
-fn crack_color(found: bool, shaded: vec3<f32>, layer: vec4<f32>) -> vec3<f32> {
-    if (!found) {
-        return vec3<f32>(0.0);
-    }
-    if (layer.x > 0.5) {
-        return vec3<f32>(1.0, 0.0, 0.0);
-    }
-    return vec3<f32>(4.0 / 255.0) + 0.47 * clamp(shaded, vec3<f32>(0.0), vec3<f32>(1.0));
-}
 
 @group(2) @binding(0) var hit_pos_in: texture_2d<f32>;
 @group(2) @binding(1) var hit_info_in: texture_2d<u32>;
@@ -187,7 +171,7 @@ fn composite(
         }
         workgroupBarrier();
     }
-    if (lane == 0u && (view_mode() == VIEW_SHADED || view_mode() == VIEW_CRACKS)) {
+    if (lane == 0u && view_mode() == VIEW_SHADED) {
         meter_tiles[wid.y * groups.x + wid.x] = meter_sum[0];
     }
 }
@@ -473,14 +457,6 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         if ((params.flags & FLAG_FAR_LEVELS) != 0u && rec.level > 0u) {
             c *= select(vec3<f32>(0.45), vec3<f32>(1.0), vec3<u32>(1u, 2u, 3u) == vec3<u32>(rec.level));
         }
-    }
-    if (view == VIEW_CRACKS) {
-        // The palette in display values, as the normals view writes its colours: the
-        // upscalers copy a view other than shaded and FSR 2's tone pass stores it as it comes,
-        // so the leaks reach the window unchanged.
-        let k = crack_color(rec.found, display(c), layer);
-        textureStore(target_tex, px, vec4<f32>(k, 1.0));
-        return meter_of(c / ex, !rec.found);
     }
     if (rec.translucent) {
         c = layer.xyz * ex + t9e5_unpack(textureLoad(transmit_in, px, 0).x) * c;

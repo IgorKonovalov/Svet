@@ -643,13 +643,13 @@ mod flicker {
                 },
             );
             {
-                use support::SyncNow;
+                use support::sync_now;
                 let mut st = streamer.borrow_mut();
                 st.set_radii(1, 1);
                 st.update(&[eye]);
                 gpu.apply_events(&st.wait_idle(&mut res));
                 gpu.set_focus(eye);
-                gpu.sync_now(&world, &device, &queue).expect("the mirror fits");
+                sync_now(&mut gpu, &world).expect("the mirror fits");
                 st.set_radii(residency.r_full, residency.r_lod);
             }
             let mut rig = Rig {
@@ -1408,9 +1408,8 @@ mod flicker {
             settle(&mut rig, &mut s, &cam, 240);
             let t = std::time::Instant::now();
             let boxes = place(&mut rig.writer);
-            use support::SyncNow;
-            rig.gpu
-                .sync_now(&rig.world, &rig.device, &rig.queue)
+            use support::sync_now;
+            sync_now(&mut rig.gpu, &rig.world)
                 .expect("the mirror fits");
             for (a, b) in &boxes {
                 s.frame.invalidate(*a, *b);
@@ -1499,7 +1498,7 @@ mod flicker {
             eye: svet_world::VoxelCoord,
             pool: u64,
         ) -> Option<Rig> {
-            use support::SyncNow;
+            use support::sync_now;
             use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow};
             let (device, queue, adapter) = support::reading_device(pool)?;
             let (writer, _) = world.into_writer();
@@ -1510,8 +1509,7 @@ mod flicker {
             };
             let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
             gpu.set_focus(eye);
-            while gpu
-                .sync_now(&world, &device, &queue)
+            while sync_now(&mut gpu, &world)
                 .expect("the mirror fits")
                 .pending_chunks
                 > 0

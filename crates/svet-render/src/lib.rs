@@ -52,8 +52,8 @@ pub mod debug {
     pub use crate::bake::record::BRICK_CELL;
     pub use crate::bake::stages::{Regime, STEP_STAGES, StepStages, StepTally, WRITE_KINDS};
     pub use crate::bake::summary::{LightSummaries, ParentTable};
+    pub use crate::frame::input_views;
     pub use crate::frame::readings::*;
-    pub use crate::frame::{CrackShares, input_views};
     pub use crate::fsr2::Fsr2Stage;
     pub use crate::gpu_util::{compute_pipelines_created, pipeline_cache_data, set_pipeline_cache};
     pub use crate::gpu_world::readings::*;

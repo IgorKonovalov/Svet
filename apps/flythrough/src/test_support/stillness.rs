@@ -120,8 +120,7 @@ pub fn vein_level_kinds_on(
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(source.spawn());
     for _ in 0..4 {
-        gpu.sync_now(&world, &device, &queue)
-            .expect("mirror fits the adapter");
+        sync_now(&mut gpu, &world).expect("mirror fits the adapter");
     }
     Some(VeinLevel {
         device,
@@ -158,8 +157,7 @@ pub fn outdoor_level_on(
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(eye);
     // Until every chunk is mirrored: an absent chunk is air, and sky to a lighting ray.
-    while gpu
-        .sync_now(&world, &device, &queue)
+    while sync_now(&mut gpu, &world)
         .expect("mirror fits the adapter")
         .pending_chunks
         > 0

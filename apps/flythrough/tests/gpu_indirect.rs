@@ -417,7 +417,7 @@ fn the_lamp_furnace_reads_its_albedo_times_the_direct_mean() {
     };
     let world = dull_box_world();
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let mut f = lamp_furnace(&device, &queue);
     let lamp = svet_render::Light::headlamp(&f.camera, &f.light);
     let (mm, half_d, worst) = furnace_reading(&device, &queue, &gpu, &mut f, &lamp, "lamp");
@@ -438,7 +438,7 @@ fn a_flagged_lights_furnace_reads_its_albedo_times_the_analytic_direct_mean() {
     };
     let world = dull_box_world();
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let mut f = lamp_furnace(&device, &queue);
     f.frame.set_lighting(Lighting {
         lamp: false,
@@ -482,10 +482,10 @@ fn the_channel_holds_the_lamps_bounce_only() {
     };
     let (glow_world, _) = furnace_world();
     let mut glow = GpuWorld::new(&device, &queue, glow_world.extent());
-    glow.sync_now(&glow_world, &device, &queue).unwrap();
+    sync_now(&mut glow, &glow_world).unwrap();
     let dull_world = dull_box_world();
     let mut dull = GpuWorld::new(&device, &queue, dull_world.extent());
-    dull.sync_now(&dull_world, &device, &queue).unwrap();
+    sync_now(&mut dull, &dull_world).unwrap();
     // The three runs are independent, each on its own thread (`support::joined`).
     let (lit, dark) = std::thread::scope(|s| {
         let off = s.spawn(|| {
@@ -599,7 +599,7 @@ fn no_light_leaks_through_a_two_voxel_wall() {
         return;
     };
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let mut lit = FloorProbe::wall_lamp(&device, &queue, BOX_MIN[0]);
     let mut dark = FloorProbe::wall_lamp(&device, &queue, DARK_X0);
     lit.run(&gpu, 256);
@@ -625,7 +625,7 @@ fn an_inside_probe_s_texels_are_never_gathered() {
     };
     let (world, _) = furnace_world();
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let mut f = FloorProbe::wall_lamp(&device, &queue, BOX_MIN[0]);
     f.run(&gpu, 64);
     f.frame.probes_mut().set_updates(false);
@@ -765,7 +765,7 @@ fn a_hole_in_the_wall_lights_the_dark_box_and_filling_it_darkens_it_again() {
         return;
     };
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let mut lit = FloorProbe::wall_lamp(&device, &queue, BOX_MIN[0]);
     let mut dark = FloorProbe::wall_lamp(&device, &queue, DARK_X0);
     lit.run(&gpu, 256);
@@ -780,7 +780,7 @@ fn a_hole_in_the_wall_lights_the_dark_box_and_filling_it_darkens_it_again() {
             ))
             .unwrap();
         let (min, max) = r.aabb.expect("the edit changes voxels");
-        gpu.sync_now(&world, &device, &queue).unwrap();
+        sync_now(gpu, &world).unwrap();
         lit.frame.invalidate(min.0, max.0);
         dark.frame.invalidate(min.0, max.0);
         (min, max)
@@ -850,7 +850,7 @@ fn lamp_switch_run(frames: u32) -> Option<(f32, [SwitchSeries; 2])> {
     let world = dull_box_world();
     let (device, queue) = software_device(64 << 20)?;
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let mut f = FloorProbe::wall_lamp(&device, &queue, BOX_MIN[0]);
     let on = f.frame.lighting();
     f.run(&gpu, 256);
@@ -935,7 +935,7 @@ fn the_lamp_off_encodes_no_probe_pass() {
     };
     let world = dull_box_world();
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let mut f = FloorProbe::wall_lamp(&device, &queue, BOX_MIN[0]);
     let timer = svet_render::PassTimer::with_passes(&device, &queue, FRAME_PASSES.len() as u32);
     let slot = |name: &str| FRAME_PASSES.iter().position(|&n| n == name).expect(name);
@@ -999,7 +999,7 @@ fn no_light_change_opens_no_window() {
     };
     let (world, _) = furnace_world();
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let mut f = FloorProbe::wall_lamp(&device, &queue, BOX_MIN[0]);
     f.frame.set_lighting(Lighting {
         lamp_reach: 0.0,
@@ -1065,7 +1065,7 @@ fn a_lamp_switch_drops_the_lamp_s_direct_history() {
         return;
     };
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let mut f = FloorProbe::new(&device, &queue, BOX_MIN[0]);
     f.camera.position.z = 32.0;
     let on = Lighting {
@@ -1115,7 +1115,7 @@ fn bounce_box() -> Option<(
     let world = std::sync::Arc::clone(support::lights::light_box().world());
     let (device, queue) = software_device(128 << 20)?;
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     Some((device, queue, gpu))
 }
 
@@ -1408,9 +1408,7 @@ fn a_flagged_list_light_lights_what_it_does_not_see() {
         ))
         .expect("resident");
     for _ in 0..2 {
-        rig.gpu
-            .sync_now(&rig.world, &rig.device, &rig.queue)
-            .expect("fits");
+        sync_now(&mut rig.gpu, &rig.world).expect("fits");
     }
     let far = svet_render::Camera {
         position: [120.0, 32.0, 45.0].into(),

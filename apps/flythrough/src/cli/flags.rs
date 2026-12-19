@@ -9,7 +9,6 @@ use crate::castle;
 use crate::fly::CutawayMode;
 use crate::hud;
 use crate::path::{CameraPath, PathMode};
-use crate::setup::CrispRows;
 
 use crate::{LogicChoice, LookPreset};
 use svet_app::Pacing;
@@ -23,7 +22,7 @@ pub(crate) struct Parsing {
 }
 
 /// The flags as given whose meaning depends on others: the world flags (`--level`,
-/// `--source`, `--room`, the rigs) that settle into one [`super::RunMode`], the flags whose
+/// `--source`, `--room`) that settle into one [`super::RunMode`], the flags whose
 /// default depends on the source, and the look's part flags, applied to the `--look` preset
 /// after every flag is read.
 #[derive(Default)]
@@ -32,8 +31,6 @@ pub(crate) struct Given {
     pub(crate) showcase: bool,
     pub(crate) outdoor: bool,
     pub(crate) ruins: bool,
-    pub(crate) thin_rig: bool,
-    pub(crate) seam_rig: bool,
     /// `--room`: the cube's edge in voxels.
     pub(crate) room: Option<i32>,
     /// `--shot NAME`, resolved once the source is known.
@@ -478,16 +475,6 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
             "the bounded level (as --source level)",
             |p: &mut Parsing| p.given.level = true,
         ),
-        Flag::switch(
-            &["--thin-rig"],
-            "the bounded thin-feature scene",
-            |p: &mut Parsing| p.given.thin_rig = true,
-        ),
-        Flag::switch(
-            &["--seam-rig"],
-            "the bounded seam scene",
-            |p: &mut Parsing| p.given.seam_rig = true,
-        ),
         Flag::value(
             &["--room"],
             "METERS",
@@ -572,16 +559,6 @@ fn scene_flags() -> Vec<Flag<Parsing>> {
                 Ok(())
             },
         ),
-        Flag::value(
-            &["--crisp"],
-            "none|rock|all",
-            "the table rows marked crisp",
-            |p: &mut Parsing, v| {
-                p.args.look.crisp =
-                    CrispRows::named(v.text).ok_or_else(|| v.takes("none, rock or all"))?;
-                Ok(())
-            },
-        ),
     ]
 }
 
@@ -607,21 +584,14 @@ fn look_flags() -> Vec<Flag<Parsing>> {
                 Ok(())
             },
         ),
-        Flag::switch(
-            &["--band-census"],
-            "print the field surface's band census",
-            |p: &mut Parsing| {
-                p.args.look.band_census = true;
-            },
-        ),
         Flag::value(
             &["--view"],
             "VIEW",
-            "shaded, normals, hitmask, steps, cracks or albedo",
+            "shaded, normals, hitmask, steps or albedo",
             |p: &mut Parsing, v| {
                 p.args.look.view = v.named(
                     ViewMode::from_name,
-                    "shaded, normals, hitmask, steps, cracks or albedo",
+                    "shaded, normals, hitmask, steps or albedo",
                 )?;
                 Ok(())
             },

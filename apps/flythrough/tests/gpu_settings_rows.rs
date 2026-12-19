@@ -229,7 +229,7 @@ const ENTITY_AT: [f32; 3] = [56.0, 24.0, 14.0];
 /// block inside the shelter, another ore block outside; a rock entity standing on the grass in
 /// the sun; the camera inside looking out through the opening, slightly down.
 fn fixture() -> Option<Fixture> {
-    use support::SyncNow;
+    use support::sync_now;
     let mut table = flythrough::with_emissive_ore(&flythrough::outdoor_materials());
     let glass = table.push(Material {
         albedo: [0.2, 0.5, 0.9],
@@ -277,8 +277,7 @@ fn fixture() -> Option<Fixture> {
     };
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(svet_world::VoxelCoord([10, 32, 14]));
-    while gpu
-        .sync_now(&world, &device, &queue)
+    while sync_now(&mut gpu, &world)
         .expect("the mirror fits")
         .pending_chunks
         > 0

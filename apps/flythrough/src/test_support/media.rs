@@ -38,9 +38,8 @@ impl Outdoor {
         };
         let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
         gpu.set_focus(eye);
-        use super::SyncNow;
-        while gpu
-            .sync_now(&world, &device, &queue)
+        use super::sync_now;
+        while sync_now(&mut gpu, &world)
             .expect("the mirror fits")
             .pending_chunks
             > 0
@@ -56,7 +55,7 @@ impl Outdoor {
         })
     }
 
-    /// A frame of the support's size at noon, the lamp off, the full lighting tier, manual
+    /// A frame of the support's size at noon, the lamp off, manual
     /// exposure `ex` and the aerial perspective `aerial`.
     pub fn frame(&self, aerial: bool, ex: f32) -> Frame {
         let mut f = Frame::new(&self.device, &self.queue, super::WIDTH, super::HEIGHT);

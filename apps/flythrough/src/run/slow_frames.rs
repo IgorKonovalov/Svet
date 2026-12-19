@@ -32,9 +32,8 @@ pub(crate) const SPIKES_KEPT: usize = 256;
 
 /// The mirror sync's stage names in [`FrameStages::sync_parts`]' order (`SyncStats`' `_us`
 /// fields): `place` and `note` are `light place` and `light note`.
-pub(crate) const SYNC_PARTS: [&str; 8] = [
-    "select", "size", "pack", "place", "note", "copy", "alloc", "lock",
-];
+pub(crate) const SYNC_PARTS: [&str; 7] =
+    ["select", "size", "place", "note", "copy", "alloc", "lock"];
 /// The bake thread's render laps in [`FrameStages::laps`]' order (`svet_render::LightStore::bake_render_laps`
 /// without its total).
 pub(crate) const LAPS: [&str; 7] = ["build", "take", "issue", "apply", "collect", "send", "wait"];
@@ -60,7 +59,7 @@ pub(crate) struct FrameStages {
     /// The poll's events applied to the mirror and the frame (`events`).
     pub(crate) events: f64,
     pub(crate) sync: f64,
-    pub(crate) sync_parts: [f64; 8],
+    pub(crate) sync_parts: [f64; 7],
     /// Bricks the sync packed on the render thread.
     pub(crate) bricks: u64,
     /// The sync's staged runs (one belt copy each, `SyncStats::writes`) and the column-map
@@ -143,7 +142,6 @@ impl FrameStages {
             s[4],
             s[5],
             s[6],
-            s[7],
             self.sync_other(),
             l[0],
             l[1],
@@ -238,14 +236,13 @@ fn update_counts(u: &UpdateCounts) -> String {
 }
 
 /// The leaf stages the summary compares, in the line's order.
-pub(crate) const LEAVES: [&str; 27] = [
+pub(crate) const LEAVES: [&str; 26] = [
     "acquire",
     "update",
     "poll",
     "events",
     "select",
     "size",
-    "pack",
     "place",
     "note",
     "copy",
@@ -488,7 +485,6 @@ impl FrameStages {
             let us = [
                 s.select_us,
                 s.size_us,
-                s.pack_us,
                 s.light_place_us,
                 s.light_note_us,
                 s.copy_us,
@@ -616,9 +612,9 @@ mod tests {
 
     /// A frame whose named stages sum to 31.5 ms, at `wall`, its largest stage `alloc`.
     fn frame(n: u32, wall: f64) -> FrameStages {
-        let mut sync_parts = [0.0; 8];
-        sync_parts[6] = 12.0; // alloc
-        sync_parts[5] = 3.0; // copy
+        let mut sync_parts = [0.0; 7];
+        sync_parts[5] = 12.0; // alloc
+        sync_parts[4] = 3.0; // copy
         FrameStages {
             frame: n,
             at_s: 2.5,
@@ -662,7 +658,7 @@ mod tests {
         assert_eq!(f.named(), 31.5);
         assert_eq!(
             f.line(),
-            "slow frame: 9 at 2.5 s, wall 40.000 ms: acquire 0.500, update 0.250 (step, 12 drained, 340 eval, 25 jobs, 3 clip), poll 1.000 (7 chunks, 5 evicted, 3 demoted), events 0.250, sync 16.000 (select 0.000, size 0.000, pack 0.000, place 0.000, note 0.000, copy 3.000, alloc 12.000, lock 0.000, other 1.000; 900 bricks, 41 writes, 17 tiles, 39 belt copies), queue 6.000 (build 4.000, take 0.500, issue 0.500, apply 0.250 (300 writes, 2 calls, 98304 bytes; 3 lists, 1 whole; waiting 4 lists, 5000 bytes), collect 0.250, send 0.000, wait 0.000, other 0.500), prepare 2.000, encode 3.000, submit 0.500, after 1.000, present 1.000, rest 8.500; switches 2, faults 300 minor 0 major"
+            "slow frame: 9 at 2.5 s, wall 40.000 ms: acquire 0.500, update 0.250 (step, 12 drained, 340 eval, 25 jobs, 3 clip), poll 1.000 (7 chunks, 5 evicted, 3 demoted), events 0.250, sync 16.000 (select 0.000, size 0.000, place 0.000, note 0.000, copy 3.000, alloc 12.000, lock 0.000, other 1.000; 900 bricks, 41 writes, 17 tiles, 39 belt copies), queue 6.000 (build 4.000, take 0.500, issue 0.500, apply 0.250 (300 writes, 2 calls, 98304 bytes; 3 lists, 1 whole; waiting 4 lists, 5000 bytes), collect 0.250, send 0.000, wait 0.000, other 0.500), prepare 2.000, encode 3.000, submit 0.500, after 1.000, present 1.000, rest 8.500; switches 2, faults 300 minor 0 major"
         );
 
         // A frame of exactly 33.3 ms is not slow: no line, and only every frame's counters.
@@ -675,7 +671,7 @@ mod tests {
         // rest (a 120 ms wall); filed out of order, printed in frame order.
         let mut s = SlowFrames::default();
         let mut b = frame(30, 34.0);
-        b.sync_parts[6] = 1.0;
+        b.sync_parts[5] = 1.0;
         b.sync = 5.0;
         b.encode = 14.0;
         s.file(frame(20, 40.0));

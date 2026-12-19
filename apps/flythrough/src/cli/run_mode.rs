@@ -1,7 +1,7 @@
-//! Which world a run opens: `--source`, `--room` and the rigs.
+//! Which world a run opens: `--source` and `--room`.
 
-/// The world a run builds; the flags that pick one (`--source`, `--level`, `--room`,
-/// `--thin-rig`, `--seam-rig`) exclude each other.
+/// The world a run builds; the flags that pick one (`--source`, `--level`, `--room`) exclude
+/// each other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RunMode {
     /// The streamed cave (the default), with the castle or the vault if asked.
@@ -16,10 +16,6 @@ pub enum RunMode {
     Ruins,
     /// A closed cube of air of this edge in voxels inside 2 m of rock.
     Room(i32),
-    /// The bounded thin-feature scene.
-    ThinRig,
-    /// The bounded seam scene.
-    SeamRig,
 }
 
 impl RunMode {
@@ -50,7 +46,7 @@ impl RunMode {
         matches!(self, RunMode::Cave | RunMode::Outdoor | RunMode::Ruins)
     }
 
-    /// The `--source` value naming this world; `None` for a room or a rig.
+    /// The `--source` value naming this world; `None` for a room.
     pub fn source_name(self) -> Option<&'static str> {
         match self {
             RunMode::Cave => Some("cave"),
@@ -58,16 +54,8 @@ impl RunMode {
             RunMode::Showcase => Some("showcase"),
             RunMode::Outdoor => Some("outdoor"),
             RunMode::Ruins => Some("ruins"),
-            RunMode::Room(_) | RunMode::ThinRig | RunMode::SeamRig => None,
+            RunMode::Room(_) => None,
         }
-    }
-
-    pub(crate) fn is_thin_rig(self) -> bool {
-        self == RunMode::ThinRig
-    }
-
-    pub(crate) fn is_seam_rig(self) -> bool {
-        self == RunMode::SeamRig
     }
 
     /// The room's edge in voxels, for [`RunMode::Room`].

@@ -156,10 +156,8 @@ fn vegetation_rig(form: Form, r: i32) -> Option<(Rig, Camera, usize)> {
                 .map(|&(_, n)| n as usize)
                 .sum::<usize>();
         }
-        use support::SyncNow;
-        while rig
-            .gpu
-            .sync_now(&rig.world, &rig.device, &rig.queue)
+        use support::sync_now;
+        while sync_now(&mut rig.gpu, &rig.world)
             .expect("the mirror fits")
             .pending_chunks
             > 0

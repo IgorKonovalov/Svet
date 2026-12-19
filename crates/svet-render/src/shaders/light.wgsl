@@ -21,7 +21,7 @@
 // In the cutaway view a hit takes the hemisphere term `PI (0.3 + 0.7 (0.5 + 0.5 n.z))`
 // instead, with no lamp, no emission and no shadow ray. Every shadow ray takes the frame's
 // shadow walk (`shadowed`): the full walk, or the coarse walk that treats any 2^3 block with a
-// set opaque bit as solid. Only the shaded and cracks views read this pass's irradiance; the
+// set opaque bit as solid. Only the shaded view reads this pass's irradiance; the
 // steps view reads its shadow-ray counters; every other view skips the pass.
 
 @group(0) @binding(10) var<storage, read> light_samples: array<vec4<i32>>;

@@ -299,7 +299,7 @@ mod reading {
         svet_render::Camera,
     )> {
         use flythrough::trees::{TRUNK_SINK, TreeShape, build_tree};
-        use support::SyncNow;
+        use support::sync_now;
         use svet_render::{Camera, GpuWorld, GpuWorldConfig, MirrorWindow, glam::Vec3};
         use svet_world::{AIR, ChunkExtent, FnSource, World};
         let shape = TreeShape {
@@ -339,8 +339,7 @@ mod reading {
                     &queue,
                     GpuWorldConfig::new(MirrorWindow::Fixed(w.extent())),
                 );
-                while gpu
-                    .sync_now(w, &device, &queue)
+                while sync_now(&mut gpu, w)
                     .expect("the mirror fits")
                     .pending_chunks
                     > 0
@@ -486,7 +485,7 @@ mod reading {
     fn reads_the_far_ground_while_the_stream_fills() {
         use flythrough::outdoor::{OutdoorSource, Spawn};
         use std::sync::Arc;
-        use support::SyncNow;
+        use support::sync_now;
         use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow, settings::LodSettings};
         use svet_world::{
             StreamConfig, Streamer, World, persist::PersistConfig, stream::Residency,
@@ -531,8 +530,7 @@ mod reading {
         let ev = streamer.wait_idle(&mut res);
         gpu.apply_events(&ev);
         gpu.set_focus(eye);
-        gpu.sync_now(&world, &device, &queue)
-            .expect("the mirror fits");
+        sync_now(&mut gpu, &world).expect("the mirror fits");
         streamer.set_radii(residency.r_full, residency.r_lod);
         let mut stream = |gpu: &mut GpuWorld| {
             streamer.update(&[eye]);
@@ -616,7 +614,7 @@ mod reading {
     #[ignore = "reading"]
     fn the_tunnel_under_one_sky_ray() {
         use flythrough::outdoor::{BASE_Z, OutdoorSource, Spawn};
-        use support::SyncNow;
+        use support::sync_now;
         use svet_render::sky::Sky;
         use svet_render::{Camera, GpuWorld, GpuWorldConfig, MirrorWindow, settings::UpscalerKind};
         use svet_world::{ChunkExtent, World};
@@ -641,8 +639,7 @@ mod reading {
         );
         gpu.set_focus(eye);
         // Until every chunk is mirrored: an absent chunk is air, and sky to a lighting ray.
-        while gpu
-            .sync_now(&world, &device, &queue)
+        while sync_now(&mut gpu, &world)
             .expect("the mirror fits")
             .pending_chunks
             > 0

@@ -902,7 +902,7 @@ fn still_frame(device: &wgpu::Device, queue: &wgpu::Queue, fsr: bool) -> Frame {
 }
 
 /// Step A's rig on `f` ([`still_frame`]) at `rays` sky rays under `Sky::uniform(1.0)` (`None`:
-/// the headlamp and no sky), filter on, the default lighting tier, manual `exposure`, the
+/// the headlamp and no sky), filter on, manual `exposure`, the
 /// history and the upscaler's dropped first: after `frames` settle frames, the mean and the
 /// 99th percentile of the per-pixel change of the displayed image (the largest channel, in
 /// levels of 255) between consecutive frames over `frames` frames, and the first frame's mean

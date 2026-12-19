@@ -113,7 +113,7 @@ mod dig_depth {
         /// mirrored and handed to the frame. Returns the changed voxels' bounds and the capsule's
         /// end (voxels).
         fn dig(rig: &mut Rig, f: &mut svet_render::Frame, cam: &Camera, radius: i64) -> Option<([i64; 3], [i64; 3], [f32; 3])> {
-            use support::SyncNow;
+            use support::sync_now;
             use svet_world::{EditOp, FIXED_ONE, Fixed3, Mode};
             let one = FIXED_ONE as f32;
             let origin = cam.position.to_array().map(|v| (v * one).floor() as i64);
@@ -126,7 +126,7 @@ mod dig_depth {
                 .apply(&EditOp::capsule(Fixed3(origin), end, radius * FIXED_ONE, Mode::Carve))
                 .expect("the dig is resident");
             let (lo, hi) = r.aabb?;
-            rig.gpu.sync_now(&rig.world, &rig.device, &rig.queue).expect("the mirror fits");
+            sync_now(&mut rig.gpu, &rig.world).expect("the mirror fits");
             f.invalidate(lo.0, hi.0);
             Some((lo.0.map(i64::from), hi.0.map(i64::from), end.0.map(|v| v as f32 / one)))
         }

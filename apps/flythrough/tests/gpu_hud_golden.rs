@@ -97,8 +97,7 @@ fn render_overlay(
     let full = world.stats().full_bricks as u64;
     let (device, queue) = software_device((full + 4096) * 512)?;
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(&world, &device, &queue)
-        .expect("mirror fits the adapter");
+    sync_now(&mut gpu, &world).expect("mirror fits the adapter");
     let marcher = svet_render::Frame::new(&device, &queue, WIDTH, HEIGHT);
     marcher.render(&gpu, &scene_camera(), &LightSettings::at_eye());
     let march = svet_render::debug::read_rgba8(&device, &queue, marcher.target());

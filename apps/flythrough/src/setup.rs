@@ -274,68 +274,6 @@ pub(crate) fn model_rows_added(args: &Args) -> usize {
     crate::viewer::palette_rows(path, &mut t, svet_assets::DEFAULT_EMISSION_FACTOR)
 }
 
-/// `--crisp`: which rows of the fly-through's table carry `MaterialFlags::CRISP` (a testbed
-/// switch for the field surface's cost lever): none added, the cave's rock row, or every row
-/// that is not translucent. Rows the table marks crisp itself (the thin rig's wood) stay crisp.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CrispRows {
-    #[default]
-    None,
-    Rock,
-    All,
-}
-
-impl CrispRows {
-    pub(crate) fn named(name: &str) -> Option<Self> {
-        match name {
-            "none" => Some(Self::None),
-            "rock" => Some(Self::Rock),
-            "all" => Some(Self::All),
-            _ => None,
-        }
-    }
-
-    /// `table` with this choice's rows marked crisp.
-    pub(crate) fn apply(self, table: &MaterialTable) -> MaterialTable {
-        if self == Self::None {
-            return table.clone();
-        }
-        let mut t = MaterialTable::new();
-        for (id, row) in table.rows().iter().enumerate().skip(1) {
-            let mut row = row.clone();
-            let pick = match self {
-                Self::None => false,
-                Self::Rock => id == usize::from(crate::cave::ROCK),
-                Self::All => !row.is_translucent(),
-            };
-            if pick {
-                row.flags = row.flags | svet_world::MaterialFlags::CRISP;
-            }
-            t.push(row);
-        }
-        t
-    }
-
-    /// The crisp rows of `table` by name, for the start-up line.
-    pub(crate) fn line(table: &MaterialTable) -> String {
-        let names: Vec<&str> = table
-            .rows()
-            .iter()
-            .enumerate()
-            .filter(|&(id, _)| table.is_crisp(id as svet_world::MaterialId))
-            .map(|(_, m)| m.name.as_str())
-            .collect();
-        format!(
-            "world crisp rows: {}",
-            if names.is_empty() {
-                "none".to_owned()
-            } else {
-                names.join(", ")
-            }
-        )
-    }
-}
-
 /// Where `--castle` stands for `args`: on the hills of `args.seed` under `--source outdoor`,
 /// else in the cave's hall.
 pub(crate) fn castle_site(args: &Args) -> castle::Site {
@@ -386,10 +324,6 @@ pub(crate) fn start_camera(args: &Args, spawn: VoxelCoord) -> Camera {
         shot_camera(&args.shot)
     } else if let Some(pose) = args.pose {
         pose.camera()
-    } else if args.mode.is_thin_rig() {
-        crate::thin_rig_camera()
-    } else if args.mode.is_seam_rig() {
-        crate::seam_rig_camera()
     } else if args.mode.is_outdoor() {
         outdoor_camera(args)
     } else if args.mode.is_ruins() {
@@ -608,30 +542,6 @@ fn source_world(args: &mut Args, failure: &Failure) -> Result<(VoxelCoord, Pendi
     let seed = args.seed;
     if let Some(path) = args.replay.clone() {
         replay_world(args, &path, failure)
-    } else if args.mode.is_thin_rig() {
-        let source = crate::thin_rig::ThinRig {
-            wood: crate::THIN_RIG_WOOD,
-        };
-        let table = world_table(args, &materials(args)?);
-        println!(
-            "thin rig: a 5-voxel trunk on a floor with free one-, two- and three-voxel rods, a \
-             diagonal branch and two sheets of wood, {:?} chunks",
-            source.extent().max.0
-        );
-        let generation = spawn_gen(move || Ok(World::generate(source.extent(), &source, &table)));
-        Ok((source.spawn(), Pending::Level(generation)))
-    } else if args.mode.is_seam_rig() {
-        let source = crate::thin_rig::SeamRig {
-            crisp: crate::THIN_RIG_WOOD,
-        };
-        let table = world_table(args, &materials(args)?);
-        println!(
-            "seam rig: a rock wall with an 8 x 8 wood inlay flush in its face and a wood L on the \
-             rock floor, {:?} chunks",
-            source.extent().max.0
-        );
-        let generation = spawn_gen(move || Ok(World::generate(source.extent(), &source, &table)));
-        Ok((source.spawn(), Pending::Level(generation)))
     } else if let Some(edge) = args.mode.room() {
         let source = RoomSource::new(edge);
         let table = world_table(args, &materials(args)?);

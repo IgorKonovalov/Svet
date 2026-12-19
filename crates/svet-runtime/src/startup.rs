@@ -303,13 +303,11 @@ pub enum Stage {
     Coarse,
     /// A streamed world's far ground ([`far_ground`]).
     Far,
-    /// The field's initial fill.
-    Field,
 }
 
 impl Stage {
     /// Every stage, in order.
-    pub const ALL: [Stage; 8] = [
+    pub const ALL: [Stage; 7] = [
         Stage::Pipelines,
         Stage::Arms,
         Stage::Upload,
@@ -317,7 +315,6 @@ impl Stage {
         Stage::Near,
         Stage::Coarse,
         Stage::Far,
-        Stage::Field,
     ];
 
     /// The stage's name, as a loading frame shows it.
@@ -330,19 +327,17 @@ impl Stage {
             Stage::Near => "lighting the near chunks",
             Stage::Coarse => "lighting the coarse pass",
             Stage::Far => "streaming the far ground",
-            Stage::Field => "filling the field",
         }
     }
 
     /// The stage's weight: its share of the loading time on the RTX 3080 Laptop, headless at
     /// 1280 x 720. The streamed cave's and the castle's near residency about 5 % and the
     /// showcase's upload 2 %, the near chunks' light 23 to 30 % (63 % on the showcase), the
-    /// coarse pass 66 to 72 % (boxed at 5 s; 28 % on the showcase), the field's fill under 1 %
-    /// in the default look. Ahead of them the pipelines: the frame's creation and the entity
-    /// set, about 6 s each when the driver compiles them, 0.2 to 0.3 s from a warm shader
-    /// cache; the weight is the compiled case's, against the other stages' sum of about 1. The
-    /// light pass arms: 18.2 s read cold against the pipelines' about 12 s. The far ground: a
-    /// guess, the near residency's share.
+    /// coarse pass 66 to 72 % (boxed at 5 s; 28 % on the showcase). Ahead of them the
+    /// pipelines: the frame's creation and the entity set, about 6 s each when the driver
+    /// compiles them, 0.2 to 0.3 s from a warm shader cache; the weight is the compiled
+    /// case's, against the other stages' sum of about 1. The light pass arms: 18.2 s read cold
+    /// against the pipelines' about 12 s. The far ground: a guess, the near residency's share.
     pub const fn weight(self) -> f32 {
         match self {
             Stage::Pipelines => 1.6,
@@ -352,7 +347,6 @@ impl Stage {
             Stage::Near => 0.30,
             Stage::Coarse => 0.63,
             Stage::Far => 0.05,
-            Stage::Field => 0.02,
         }
     }
 
@@ -374,19 +368,18 @@ pub struct Progress {
 
 /// The stages a start loads through and how far it is: the pipelines, the arms when the
 /// settings at start pick one, the level's upload or the streamed near residency, the
-/// pre-roll's near chunks and coarse pass, the far ground when the streamed world draws a far
-/// field, and the field's fill when the start is in the field. A stage fills its weight by its count; a stage that ends fills all of it.
+/// pre-roll's near chunks and coarse pass, and the far ground when the streamed world draws a far
+/// field. A stage fills its weight by its count; a stage that ends fills all of it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stages {
     progress: LoadProgress,
 }
 
 impl Stages {
-    /// The stages of a `streamed` start (else a bounded level's), with the field's fill
-    /// (`field`), the arms' build (`arms`) and, streamed, the far ground (`far`), at the
-    /// start of the first.
-    pub fn new(streamed: bool, field: bool, arms: bool, far: bool) -> Self {
-        let named: Vec<(&'static str, f32)> = Self::list(streamed, field, arms, far)
+    /// The stages of a `streamed` start (else a bounded level's), with the arms' build
+    /// (`arms`) and, streamed, the far ground (`far`), at the start of the first.
+    pub fn new(streamed: bool, arms: bool, far: bool) -> Self {
+        let named: Vec<(&'static str, f32)> = Self::list(streamed, arms, far)
             .into_iter()
             .map(|s| (s.name(), s.weight()))
             .collect();
@@ -396,7 +389,7 @@ impl Stages {
     }
 
     /// The stages [`Stages::new`] loads through, in order.
-    pub fn list(streamed: bool, field: bool, arms: bool, far: bool) -> Vec<Stage> {
+    pub fn list(streamed: bool, arms: bool, far: bool) -> Vec<Stage> {
         let mut v = vec![Stage::Pipelines];
         if arms {
             v.push(Stage::Arms);
@@ -409,9 +402,6 @@ impl Stages {
         v.extend([Stage::Near, Stage::Coarse]);
         if streamed && far {
             v.push(Stage::Far);
-        }
-        if field {
-            v.push(Stage::Field);
         }
         v
     }
@@ -529,10 +519,10 @@ mod tests {
     #[test]
     fn a_level_steps_through_its_stages() {
         assert_eq!(
-            Stages::list(false, false, false, false),
+            Stages::list(false, false, false),
             [Stage::Pipelines, Stage::Upload, Stage::Near, Stage::Coarse]
         );
-        let mut s = Stages::new(false, false, false, false);
+        let mut s = Stages::new(false, false, false);
         at(&s, Some(Stage::Pipelines), 0.0);
         s.set(10, Some(21));
         at(&s, Some(Stage::Pipelines), 10.0 / 21.0 * 1.6 / 2.56);
@@ -557,24 +547,23 @@ mod tests {
         at(&s, None, 1.0);
     }
 
-    /// A streamed start in the field with an arm picked at start (weights 1.6, 2.4, 0.05, 0.30,
-    /// 0.63, 0.02; 5.0 in all): the build's units into the arms, the near residency of the 33
-    /// chunks within squared distance 4, the pre-roll, the field's fill, then the end.
+    /// A streamed start with an arm picked at start (weights 1.6, 2.4, 0.05, 0.30, 0.63; 4.98 in
+    /// all): the build's units into the arms, the near residency of the 33 chunks within squared
+    /// distance 4, the pre-roll, then the end.
     #[test]
     fn a_streamed_start_steps_through_its_stages() {
         assert_eq!(
-            Stages::list(true, true, true, false),
+            Stages::list(true, true, false),
             [
                 Stage::Pipelines,
                 Stage::Arms,
                 Stage::Residency,
                 Stage::Near,
                 Stage::Coarse,
-                Stage::Field
             ]
         );
         assert_eq!(
-            Stages::list(true, false, false, false),
+            Stages::list(true, false, false),
             [
                 Stage::Pipelines,
                 Stage::Residency,
@@ -582,56 +571,51 @@ mod tests {
                 Stage::Coarse
             ]
         );
-        let mut s = Stages::new(true, true, true, false);
+        let mut s = Stages::new(true, true, false);
         s.set(21, Some(21));
-        at(&s, Some(Stage::Pipelines), 1.6 / 5.0);
+        at(&s, Some(Stage::Pipelines), 1.6 / 4.98);
         s.enter(Stage::Arms);
         s.set(15, Some(30));
-        at(&s, Some(Stage::Arms), 2.8 / 5.0);
+        at(&s, Some(Stage::Arms), 2.8 / 4.98);
         s.enter(Stage::Arms);
         s.next();
-        at(&s, Some(Stage::Residency), 4.0 / 5.0);
+        at(&s, Some(Stage::Residency), 4.0 / 4.98);
         let near = near_chunks(ChunkCoord([3, -2, 5]));
         assert_eq!(near.len(), 33);
         assert_eq!(near[0], ChunkCoord([1, -2, 5]));
         s.set(near.len() as u64, Some(near.len() as u64));
-        at(&s, Some(Stage::Residency), 4.05 / 5.0);
+        at(&s, Some(Stage::Residency), 4.05 / 4.98);
         s.enter(Stage::Near);
         s.set(27, Some(27));
-        at(&s, Some(Stage::Near), 4.35 / 5.0);
+        at(&s, Some(Stage::Near), 4.35 / 4.98);
         s.enter(Stage::Coarse);
         s.set_coarse(400, 400, 0.1);
-        at(&s, Some(Stage::Coarse), 4.98 / 5.0);
-        s.enter(Stage::Coarse);
-        s.next();
-        at(&s, Some(Stage::Field), 4.98 / 5.0);
+        at(&s, Some(Stage::Coarse), 1.0);
         s.finish();
         at(&s, None, 1.0);
     }
 
     /// A streamed start that draws a far field waits for the far ground after the pre-roll
-    /// and before the field's fill (ADR-0116); a bounded level has no such stage. Its count
-    /// fills its weight (0.05 of 2.63 with the pipelines, the near residency, the near
-    /// chunks and the coarse pass).
+    /// (ADR-0116); a bounded level has no such stage. Its count fills its weight (0.05 of 2.63
+    /// with the pipelines, the near residency, the near chunks and the coarse pass).
     #[test]
     fn a_far_start_waits_for_the_far_ground_after_the_pre_roll() {
         assert_eq!(
-            Stages::list(true, true, false, true),
+            Stages::list(true, false, true),
             [
                 Stage::Pipelines,
                 Stage::Residency,
                 Stage::Near,
                 Stage::Coarse,
                 Stage::Far,
-                Stage::Field
             ]
         );
         assert_eq!(
-            Stages::list(false, false, false, true),
-            Stages::list(false, false, false, false)
+            Stages::list(false, false, true),
+            Stages::list(false, false, false)
         );
         assert_eq!(Stage::named("streaming the far ground"), Some(Stage::Far));
-        let mut s = Stages::new(true, false, false, true);
+        let mut s = Stages::new(true, false, true);
         s.enter(Stage::Coarse);
         s.next();
         at(&s, Some(Stage::Far), 2.58 / 2.63);

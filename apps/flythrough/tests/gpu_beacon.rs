@@ -85,8 +85,7 @@ mod reading {
         let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
         gpu.set_focus(source.spawn());
         for _ in 0..4 {
-            gpu.sync_now(&world, &device, &queue)
-                .expect("mirror fits the adapter");
+            sync_now(&mut gpu, &world).expect("mirror fits the adapter");
         }
         Some(Level {
             device,
@@ -686,7 +685,7 @@ mod reading {
             );
             gpu.set_focus(source.spawn());
             for _ in 0..4 {
-                gpu.sync_now(&world, &device, &queue).expect("fits");
+                sync_now(&mut gpu, &world).expect("fits");
             }
             let mut count = std::collections::BTreeMap::<[i32; 3], [u64; 3]>::new();
             for (c, _, list) in debug::emitter_lists(&gpu) {

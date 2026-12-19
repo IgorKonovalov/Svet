@@ -7,8 +7,8 @@
 # rock and ore, then its seven glowing rows (crystal, amethyst, ember, jade, citrine, rose,
 # sapphire); `--castle` adds the castle's rows (apps/castle/assets/materials.txt, joined to
 # this file's rows by name); the outdoor hills add grass, soil, bark and
-# the three leaf rows, then the species' leaf and bark rows; the thin and seam rigs add rig
-# wood; the cave and the level then add ore dim and ore beacon under `--ore-kinds three`.
+# the three leaf rows, then the species' leaf and bark rows; the cave and the level then
+# add ore dim and ore beacon under `--ore-kinds three`.
 # `--emissive-ore off` clears the ores' emission. The file is read again once a second while
 # the window is open: a change
 # of colour, roughness, opacity or emission shows; a row added, removed or renamed, or a row
@@ -37,11 +37,6 @@ material amethyst
 material ember
   albedo 0.6 0.22 0.1
   emission 1.0 0.12 0.03
-
-# The thin and seam rigs' wood, drawn as cubes under the field look.
-material rig wood
-  albedo 0.45 0.3 0.16
-  flags crisp
 
 # The outdoor hills (--source outdoor).
 material grass

@@ -12,7 +12,7 @@ use flythrough::test_support as support;
 use flythrough::daylight::{BODY_RADIUS_DEG, Clock};
 use flythrough::outdoor::{BASE_Z, GRASS, OutdoorSource, SOIL, Spawn};
 use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
-use support::{HEIGHT, SyncNow, WIDTH, assert_golden, fraction_differing, software_device};
+use support::{HEIGHT, WIDTH, assert_golden, fraction_differing, software_device, sync_now};
 use svet_render::sky::{Body, Sky};
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
@@ -68,8 +68,7 @@ impl Empty {
             &queue,
             GpuWorldConfig::new(MirrorWindow::Fixed(world.extent())),
         );
-        gpu.sync_now(&world, &device, &queue)
-            .expect("the mirror fits");
+        sync_now(&mut gpu, &world).expect("the mirror fits");
         let frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
         Some(Self {
             device,
@@ -231,8 +230,7 @@ impl Hills {
         let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
         gpu.set_focus(eye);
         // Until every chunk is mirrored: an absent chunk is air, and sky to a lighting ray.
-        while gpu
-            .sync_now(&world, &device, &queue)
+        while sync_now(&mut gpu, &world)
             .expect("the mirror fits")
             .pending_chunks
             > 0

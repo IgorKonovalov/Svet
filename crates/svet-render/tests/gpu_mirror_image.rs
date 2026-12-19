@@ -162,9 +162,9 @@ impl Arm {
     }
 
     /// Syncs until nothing is pending.
-    fn sync(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+    fn sync(&mut self) {
         loop {
-            let st = self.gpu.sync_now(&self.world, device, queue).unwrap();
+            let st = sync_now(&mut self.gpu, &self.world).unwrap();
             self.stats.push(st);
             if st.pending_chunks == 0 {
                 break;
@@ -241,7 +241,7 @@ fn the_mirror_is_byte_identical_whichever_thread_packed() {
     for focus in [VoxelCoord([0, 0, 0]), VoxelCoord([192, 0, 0])] {
         for arm in [&mut inline, &mut workers] {
             arm.stream(focus);
-            arm.sync(&device, &queue);
+            arm.sync();
         }
         assert_same_bytes(&device, &queue, &inline.gpu, &workers.gpu);
         assert!(workers.gpu.light_samples() > 0, "the world holds emitters");
@@ -292,8 +292,8 @@ fn a_promoted_and_a_demoted_record_are_byte_identical_whichever_thread_packed() 
         let used_before = workers.total(|s| s.images_used);
         let mut syncs = 0;
         loop {
-            let a = sync_line(&mut inline, &device, &queue);
-            let b = sync_line(&mut workers, &device, &queue);
+            let a = sync_line(&mut inline);
+            let b = sync_line(&mut workers);
             assert_eq!(a, b, "focus {focus:?}: (error, written, deferred, pending)");
             assert!(!b.0, "focus {focus:?}: a sync failed");
             assert_same_bytes(&device, &queue, &inline.gpu, &workers.gpu);
@@ -346,8 +346,8 @@ fn a_promoted_and_a_demoted_record_are_byte_identical_whichever_thread_packed() 
 
 /// What one sync of an arm did, for comparing two arms' syncs: whether it returned an error,
 /// records written, chunks deferred and chunks pending after it.
-fn sync_line(arm: &mut Arm, device: &wgpu::Device, queue: &wgpu::Queue) -> (bool, u64, u64, u64) {
-    let r = arm.gpu.sync_now(&arm.world, device, queue);
+fn sync_line(arm: &mut Arm) -> (bool, u64, u64, u64) {
+    let r = sync_now(&mut arm.gpu, &arm.world);
     let st = r.as_ref().copied().unwrap_or_default();
     arm.stats.push(st);
     (
@@ -381,8 +381,8 @@ fn a_deferred_chunk_with_an_image_is_deferred_whole() {
         assert!(loaded > 10, "{loaded} images");
         let mut lines = Vec::new();
         for _ in 0..3 {
-            let a = sync_line(&mut inline, &device, &queue);
-            let b = sync_line(&mut workers, &device, &queue);
+            let a = sync_line(&mut inline);
+            let b = sync_line(&mut workers);
             assert_eq!(a, b, "{pages} pages: (error, written, deferred, pending)");
             lines.push(b);
             assert_same_bytes(&device, &queue, &inline.gpu, &workers.gpu);
@@ -440,7 +440,7 @@ fn an_edited_chunk_ignores_its_image() {
                 .sum::<u64>()
                 > 1000
         );
-        arm.sync(&device, &queue);
+        arm.sync();
     }
     assert_same_bytes(&device, &queue, &inline.gpu, &workers.gpu);
     assert_eq!(workers.total(|s| s.images_edited), 1);
@@ -465,7 +465,7 @@ fn an_image_under_other_flags_is_ignored() {
     let mut workers = Arm::new(&device, &queue, Packing::Workers, &other);
     for arm in [&mut inline, &mut workers] {
         arm.stream(VoxelCoord([0, 0, 0]));
-        arm.sync(&device, &queue);
+        arm.sync();
     }
     assert_same_bytes(&device, &queue, &inline.gpu, &workers.gpu);
     let chunks = workers.total(|s| s.chunks);

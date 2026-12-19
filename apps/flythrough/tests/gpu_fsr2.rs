@@ -126,8 +126,7 @@ fn off_after_fsr2_renders_the_goldens_byte_for_byte() {
         return;
     };
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(&world, &device, &queue)
-        .expect("mirror fits the adapter");
+    sync_now(&mut gpu, &world).expect("mirror fits the adapter");
     let plain = Frame::new(&device, &queue, WIDTH, HEIGHT);
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
     frame.set_upscaler_kind(fsr2_kind());
@@ -191,8 +190,7 @@ fn mirrored(world: &svet_world::World) -> Option<(wgpu::Device, wgpu::Queue, Gpu
     let full = world.stats().full_bricks as u64;
     let (device, queue) = software_device(((full + 4096) * 512).max(64 << 20))?;
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(world, &device, &queue)
-        .expect("mirror fits the adapter");
+    sync_now(&mut gpu, world).expect("mirror fits the adapter");
     Some((device, queue, gpu))
 }
 
@@ -352,7 +350,7 @@ fn the_reactive_mask_marks_edits_and_translucency() {
         frame.render_once(&gpu, &camera, &light);
     }
     let (aabb, t) = carve_in_view(&mut writer, &camera);
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     frame.invalidate(aabb.0.0, aabb.1.0);
     frame.render_once(&gpu, &camera, &light);
     let pos = svet_render::debug::read_rgba32f(
@@ -587,7 +585,7 @@ fn a_carve_leaves_no_ghost_under_fsr2() {
         }
     }
     let (aabb, t) = carve_in_view(&mut writer, &camera);
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     for f in [&mut kept, &mut reset] {
         f.invalidate(aabb.0.0, aabb.1.0);
     }

@@ -22,7 +22,7 @@ use crate::report::Recorder;
 use crate::run::fade::FadeSample;
 use crate::run::hud_feed::{HUD_SCALE, Hud, Samples};
 use crate::run::queue::QueueRun;
-use crate::setup::{CrispRows, Gfx};
+use crate::setup::Gfx;
 use crate::streaming::{STREAM_POOL_BYTES, Stream};
 use crate::{ScrollSteps, chunk_ram, level_mirror_budget, mips_ram};
 use std::sync::Arc;
@@ -461,7 +461,6 @@ impl Run {
         let plan = self.gfx_plan(gpu);
         println!("{}", self.modes.upscaler.line());
         println!("{}", self.modes.line());
-        println!("{}", CrispRows::line(self.world.materials()));
         let screen = self.args.loading.screen_on(self.args.headless);
         if screen {
             let build = loading::Build::spawn(gpu, plan);

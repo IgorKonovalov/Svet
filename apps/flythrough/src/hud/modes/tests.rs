@@ -359,7 +359,7 @@ fn the_banner_names_each_look_preset() {
     );
 }
 
-/// `F9`'s view shows on the banner after the look's words, `view cracks`, from the press
+/// `F9`'s view shows on the banner after the look's words, `view steps`, from the press
 /// for `BANNER_MS`; the shaded view adds nothing.
 #[test]
 fn the_banner_names_the_view() {
@@ -367,13 +367,13 @@ fn the_banner_names_the_view() {
     let mut m = Modes::new(svet_render::settings::Lighting::default(), 0.0);
     let lighting = m.banner(0.0).expect("the banner shows at the start");
     m.show_look(&crate::LookPreset::GRADIENT27, [0.0; 2], 0.0);
-    m.show_view(ViewMode::Cracks, 5000.0);
+    m.show_view(ViewMode::Steps, 5000.0);
     assert_eq!(
         m.banner(5000.0).as_deref(),
         Some(
             format!(
                 "{}\n{lighting}",
-                wrap(&["look gradient27", "far normal off", "view cracks"]).join("\n")
+                wrap(&["look gradient27", "far normal off", "view steps"]).join("\n")
             )
             .as_str()
         )

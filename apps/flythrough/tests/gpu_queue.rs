@@ -12,8 +12,8 @@
 
 use flythrough::test_support as support;
 
-use support::SyncNow;
 use support::queue::*;
+use support::sync_now;
 use svet_render::test_support::LightSetters;
 
 use flythrough::cave::{ORE, ROCK};
@@ -202,9 +202,7 @@ impl RowExt for Q {
             .expect("the source holds the chunk");
         let chunk = chunk.read().expect("the chunk's lock").clone();
         self.world.store().insert(c, chunk);
-        self.gpu
-            .sync_now(&self.world, &self.device, &self.queue)
-            .expect("the mirror fits");
+        sync_now(&mut self.gpu, &self.world).expect("the mirror fits");
     }
 
     fn step_until_coarse(&mut self, c: ChunkCoord) {

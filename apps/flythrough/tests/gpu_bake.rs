@@ -82,7 +82,7 @@ fn a_baked_face_ignores_the_sky() {
 #[test]
 #[ignore = "soak"]
 fn a_baked_face_is_the_same_with_the_far_field_on_and_off() {
-    use support::SyncNow;
+    use support::sync_now;
     use svet_render::test_support::FrameOnce;
     use svet_render::{GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow};
     use svet_world::lod::{MipRule, PlaneBoxSource};
@@ -111,8 +111,7 @@ fn a_baked_face_is_the_same_with_the_far_field_on_and_off() {
         gpu.set_focus(svet_world::VoxelCoord([x as i32, 28, 70]));
         gpu.set_far(levels, [96.0, f32::MAX, f32::MAX, 1.0e9]);
         for _ in 0..2 {
-            gpu.sync_now(&world, &device, &queue)
-                .expect("the mirror fits");
+            sync_now(&mut gpu, &world).expect("the mirror fits");
         }
         let far = svet_render::debug::far_stats(&gpu);
         let held = far

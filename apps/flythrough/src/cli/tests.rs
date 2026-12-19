@@ -792,7 +792,7 @@ fn internal_scale_and_sharpen_parse_and_refuse_unknown_values() {
 
 /// `--upscaler` picks the frame's upscaler and scale: `off` is scale 1 whatever
 /// `--internal-scale` says; FSR 2 takes `--internal-scale` and `--sharpen`. Without it the
-/// scale decides: no flag is `fsr2` at 1.5 with sharpening 0.5; `--internal-scale 1` is
+/// scale decides: no flag is `fsr2` at 2 with sharpening 0.5; `--internal-scale 1` is
 /// `off`.
 #[test]
 fn upscaler_picks_the_kind_and_scale() {

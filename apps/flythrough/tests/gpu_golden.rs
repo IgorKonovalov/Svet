@@ -37,8 +37,7 @@ fn render_lit(
     let full = world.stats().full_bricks as u64;
     let (device, queue) = software_device((full + 4096) * 512)?;
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(world, &device, &queue)
-        .expect("mirror fits the adapter");
+    sync_now(&mut gpu, world).expect("mirror fits the adapter");
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
     frame.set_lighting(svet_render::settings::Lighting {
         filter,
@@ -368,8 +367,7 @@ fn goldens_match_bit_exactly_over_one_and_several_shards() {
                 ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
             },
         );
-        gpu.sync_now(&world, &device, &queue)
-            .expect("mirror fits the adapter");
+        sync_now(&mut gpu, &world).expect("mirror fits the adapter");
         let shards = gpu.shards_in_use();
         pages = gpu.pages_issued();
         println!("max_shard_units {max_shard_units:?}: {pages} pages over {shards} shards");
@@ -421,8 +419,7 @@ fn render_walk(
     walk: ShadowWalk,
 ) -> Vec<Vec<u8>> {
     let mut gpu = GpuWorld::new(device, queue, world.extent());
-    gpu.sync_now(world, device, queue)
-        .expect("mirror fits the adapter");
+    sync_now(&mut gpu, world).expect("mirror fits the adapter");
     let mut frame = Frame::new(device, queue, WIDTH, HEIGHT);
     frame.set_lighting(svet_render::settings::Lighting {
         shadow_walk: walk,
@@ -778,8 +775,7 @@ fn an_asymmetric_view_renders_the_left_half_of_the_symmetric_one() {
         return;
     };
     let mut gpu = GpuWorld::new(&device, &queue, world.extent());
-    gpu.sync_now(&world, &device, &queue)
-        .expect("mirror fits the adapter");
+    sync_now(&mut gpu, &world).expect("mirror fits the adapter");
     let camera = scene_camera();
     let light = LightSettings::default();
     // Unfiltered: the filter's neighbourhoods differ along the half view's right edge.
@@ -874,9 +870,7 @@ fn settled_dark_cave(table: &MaterialTable) -> Option<(WorldWriter, LookRig)> {
         vein_camera().position.to_array().map(|c| c.floor() as i32),
     ));
     for _ in 0..4 {
-        rig.gpu
-            .sync_now(&world, &rig.device, &rig.queue)
-            .expect("mirror fits the adapter");
+        sync_now(&mut rig.gpu, &world).expect("mirror fits the adapter");
     }
     // The store the cube faces read: the chunks around the camera's.
     let eye = vein_camera().position.to_array().map(|c| c.floor() as i32);
@@ -970,7 +964,7 @@ fn carve_reading(
     let r = writer.apply(carve).expect("the carve applies");
     let aabb = r.aabb.expect("the carve removes rock");
     let world = std::sync::Arc::clone(writer.world());
-    rig.gpu.sync_now(&world, &rig.device, &rig.queue).unwrap();
+    sync_now(&mut rig.gpu, &world).unwrap();
     rig.frame.invalidate(aabb.0.0, aabb.1.0);
     let camera = vein_camera();
     rig.frame
@@ -1416,8 +1410,7 @@ fn the_lighting_targets_are_scale_free() {
         ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
     };
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
-    gpu.sync_now(&world, &device, &queue)
-        .expect("mirror fits the adapter");
+    sync_now(&mut gpu, &world).expect("mirror fits the adapter");
     let emitters: Vec<MaterialId> = world
         .materials()
         .rows()
@@ -1730,8 +1723,7 @@ mod reading {
             ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
         };
         let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
-        gpu.sync_now(&world, &device, &queue)
-            .expect("mirror fits the adapter");
+        sync_now(&mut gpu, &world).expect("mirror fits the adapter");
         let (w, h) = (1920, 1080);
         let mut frame = Frame::new(&device, &queue, w, h);
         for cutaway in [false, true] {

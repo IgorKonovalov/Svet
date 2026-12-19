@@ -2,7 +2,7 @@
 //! fly-in, a lamp toggle, a dig and a fast yaw, the dots a turn, a flight or a dig leaves, the
 //! world-keyed flicker, the probes inside rock, the lamp channel's reach, step and freeze, and
 //! the frame's cost in flight, on the level's ore veins at `stillness`'s poses, on the
-//! fly-through's default look (`LookPreset::DEFAULT`, FSR 2 at 1.5).
+//! look (`LookPreset::DEFAULT`, FSR 2 at 1.5).
 //!
 //! `cargo run --release -p flythrough --example settle -- --read NAME[,NAME...] [FLAGS]`.
 //! Each reading prints lines and asserts nothing; `--help` lists the readings and the flags.
@@ -19,7 +19,7 @@ use flythrough::test_support as support;
 use flythrough::cli::table::{Flag, Section, Table, Val};
 use support::settle::*;
 use support::stillness::{Pose, VEIN_POSE, VeinLevel, vein_level_on};
-use support::{SyncNow, adapter_device, stillness};
+use support::{adapter_device, stillness, sync_now};
 use svet_render::glam::Vec3;
 use svet_render::test_support::FrameSetters;
 use svet_render::{Camera, Frame, LightSettings, exposure::Exposure, settings::Lighting};
@@ -1144,9 +1144,7 @@ fn lamp_reach_readings(args: &Args) {
         },
     );
     for _ in 0..2 {
-        box_gpu
-            .sync_now(&box_world, device, queue)
-            .expect("the mirror fits");
+        sync_now(&mut box_gpu, &box_world).expect("the mirror fits");
     }
     let spawn = spawn_pose(VEIN_POSE.exposure).camera();
     for (name, gpu, camera) in [
