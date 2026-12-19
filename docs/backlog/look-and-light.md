@@ -2,6 +2,11 @@
 
 Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0127`, `0153`–`0156`, `0165`, `0167`, `0173`, `0174`, `0034`–`0037`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
+## Circular shadow band at `switch_t[0]` on sheer canyon walls (owner, 2026-12-19, window `0154`)
+
+In window `0154` looking down a sheer vertical ruins cliff (`~/Work/svet-live-archive/owner-stills/plan-0154/0154-p4-sheer-cliff-switch-t0-and-rock-floor.jpg`), a dark circular shadow arc runs along the near/coarse `switch_t[0]` dissolve boundary: fine level-0 faces inside the arc read shadowed while the same vertical wall past `switch_t[0]` (coarse level 1) reads bright sunlit (`SunTerms` / `KeyFar::Column` near-vs-far disagreement on tall walls).
+**Pick up:** verify eliminated in [Plan 0156](../plans/0156-unified-3d-sun-walk-and-static-normals.md) Phase 2/4 once both near and coarse faces share the unified 3D hierarchical sun walk.
+
 ## Far-field contact GTAO with plane-distance bilateral filter (owner, 2026-12-19)
 
 From the 2026-12-19 teardown of `scallyw4g/bonsai` (`shaders/Ao.fragmentshader`, `Lighting.fragmentshader` `FilterAmbientOcclusion`): horizon-based screen-space GTAO over the hit buffer, filtered by a `4x4` bilateral kernel weighted by `dot(N, Ns)^16` and plane distance `|dot(Delta, N)| / (2 * PixelFootprint)` so 90-degree voxel corners stay crisp. Gated to far or unbaked pixels past `r_full`, it adds canyon crevice grounding with zero `svet-world` or `LightStore` changes.
