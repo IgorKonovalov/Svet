@@ -78,13 +78,14 @@ No new public types; `MaterialFlags::CRISP` (`svet-world`), `Stage::Field` (`sve
 | 1: Remove field-look dead readers, unify `SyncNow` and clean stale comments | dev | done |
 | 2: Remove built-in procedural walker and scripted `f32` circle | dev | done |
 | 3: Standing `bake list` worker pool and uncited reading-test / rig-flag pruning | dev | done |
-| 4: Determinism & Wasm gates, `flythrough.md` `--help` trim and `nfr.md` word-cap gate | dev | not started |
+| 4: Determinism & Wasm gates, `flythrough.md` `--help` trim and `nfr.md` word-cap gate | dev | done |
 
 ### Notes
 
 - Phase 1: Removing `SyncNow` and `MaterialFlags::CRISP`/`ViewMode::Cracks`/`SyncStats::pack_us` also touched test and example call sites inside `crates/svet-render/tests/`, `crates/svet-world/tests/`, `crates/svet-assets/tests/`, `apps/flythrough/tests/`, `apps/flythrough/examples/`, and `apps/flythrough/assets/materials.txt` (all within crates/apps named by Phase 1); `apps/castle/tests/palette.rs` lives at `apps/castle/tests/cpu/palette.rs`.
 - Phase 2: Moved `walker` and `walker eye` material rows into `apps/flythrough/assets/materials.txt` (removing `with_walker`; entity rig rows now append via `setup::world_table`), updated `crates/svet-assets/tests/cpu/materials.rs`, and re-blessed `walker_albedo.png`, `walker_shadow.png`, and `walker_sun_shadow.png` on lavapipe for the 6-part `assets/entities/walker/walker.rig`.
 - Phase 3: Kept `apps/flythrough/src/run/far_read.rs` (`--far-read`) because open Plan 0153 cites it; pruned 150 uncited reading tests (keeping the 5 open-plan-cited readings: `the_underground_eye`, `the_underground_eye_streamed`, `the_dig_flash`, `wobble`, `terraces`) plus dead `flythrough::census::brick_counts`, and removed 11 unused testbed rig flags (`scripts/budgets.json` `flythrough flags` `183/184 -> 172/173`).
+- Phase 4: Replaced two float `.max()` calls in `apps/terrain/src/relief.rs` flagged by the new `FLOAT_MINMAX` determinism ban; updated `apps/flythrough/tests/cpu/castle.rs::the_castle_generator_holds_no_floating_point` (moved from `apps/castle/tests/`) to walk `apps/castle/src/` dynamically; wired `scripts/check-nfr-words.mjs` (`<= 5,500` words) into `.github/workflows/ci.yml` and `scripts/ci-cheap.mjs`.
 
 ### Close triggers
 

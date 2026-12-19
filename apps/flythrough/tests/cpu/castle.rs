@@ -206,27 +206,30 @@ fn the_cave_castle_fits_the_hall() {
     );
 }
 
-/// The castle crate's sources are integer only.
+/// Every `.rs` source under `apps/castle/src/` is integer only.
 #[test]
 fn the_castle_generator_holds_no_floating_point() {
-    let files = [
-        ("lib.rs", include_str!("../../../castle/src/lib.rs")),
-        ("church.rs", include_str!("../../../castle/src/church.rs")),
-        (
-            "fortress.rs",
-            include_str!("../../../castle/src/fortress.rs"),
-        ),
-        ("hall.rs", include_str!("../../../castle/src/hall.rs")),
-        ("palette.rs", include_str!("../../../castle/src/palette.rs")),
-        ("parts.rs", include_str!("../../../castle/src/parts.rs")),
-        ("shots.rs", include_str!("../../../castle/src/shots.rs")),
-        ("tiles.rs", include_str!("../../../castle/src/tiles.rs")),
-    ];
-    for (name, src) in files {
-        for t in ["f32", "f64"] {
-            assert!(!src.contains(t), "{name} names {t}");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../castle/src");
+    let mut count = 0usize;
+    let mut stack = vec![dir];
+    while let Some(d) = stack.pop() {
+        for entry in std::fs::read_dir(&d).expect("apps/castle/src") {
+            let path = entry.expect("dir entry").path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+                count += 1;
+                let src = std::fs::read_to_string(&path).expect("castle source");
+                for t in ["f32", "f64", "mul_add"] {
+                    assert!(!src.contains(t), "{} names {t}", path.display());
+                }
+            }
         }
     }
+    assert!(
+        count >= 8,
+        "expected castle sources under apps/castle/src/, read {count}"
+    );
 }
 
 /// Voxel probes of every part: the nave, its vault's rib, the rose window's glass, a cell's

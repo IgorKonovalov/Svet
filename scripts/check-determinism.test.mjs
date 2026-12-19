@@ -166,3 +166,29 @@ test("wasm_assets_terrain_and_ruins_are_scanned_with_visual_and_cfg_test_exempti
     "crates/svet-script-wasm/src/host.rs:1 -> a float literal `1.0`",
   ]);
 });
+
+test("castle_src_glob_catches_new_files_and_bans_mul_add_and_float_minmax", () => {
+  const got = withTree(
+    {
+      "apps/castle/src/new_wing.rs": "pub fn tower() -> f32 { 1.5 }\n",
+      "apps/castle/src/clean.rs": "pub fn keep(a: i32, b: i32) -> i32 { a.min(b).max(0) }\n",
+      "apps/terrain/src/relief.rs": [
+        "pub fn fma(a: f64, b: f64, c: f64) -> f64 {", // 1
+        "    let x = a.mul_add(b, c);", //                 2
+        "    let y = f64::min(x, 0.0);", //                3
+        "    let z = y.max(-0.0);", //                     4
+        "    let ok = (1i32).max(0).min(255);", //         5
+        "    z + f64::from(ok)", //                        6
+        "}", //                                            7
+      ].join("\n"),
+    },
+    (root) => scan(root).findings.map(format),
+  );
+  assert.deepEqual(got, [
+    "apps/castle/src/new_wing.rs:1 -> floating point `f32`",
+    "apps/castle/src/new_wing.rs:1 -> a float literal `1.5`",
+    "apps/terrain/src/relief.rs:2 -> non-deterministic FMA `mul_add`",
+    "apps/terrain/src/relief.rs:3 -> signed-zero-ambiguous float min/max `f64::min`",
+    "apps/terrain/src/relief.rs:4 -> signed-zero-ambiguous float min/max `.max(-0.0)`",
+  ]);
+});
