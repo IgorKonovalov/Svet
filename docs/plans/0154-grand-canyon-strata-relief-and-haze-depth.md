@@ -46,13 +46,19 @@ We keep all terrain rules strictly in `apps/terrain` and `apps/ruins` (preservin
 - **Owner skill:** human
 - **What:** Inspect the Phase 3 contact sheets and fly `--source ruins` (`overlook`, `canyon`, `cliff`, `lake`, cycling time of day and `--aerial 300|120|50`) in a live Linux window to pick the rock palette/strata tuning, default `HAZE_PEAK`, and whether the 1 km far limit needs an end-haze ramp.
 - **Files touched:** `docs/plans/logs/0154.md`
-- **Done when:** The owner picks the final strata/palette adjustments (if any), the default `HAZE_PEAK` value, and any 1 km far-limit haze fade in `docs/plans/logs/0154.md`.
+- **Done when:** The owner picks the final strata/palette adjustments (if any), the default `HAZE_PEAK` value, and any 1 km far-limit haze fade in `docs/plans/logs/0154.md` (2026-12-19, `live/session0154.log`: picked global `HAZE_PEAK = 50` keeping `--aerial N` configurable, 1 km far-limit edge fine as-is, and requested Phase 4b to align strata/turf/cliff rock with `ref-grand-canyon-{1..4}`).
 
-### Phase 5: Lock picked `HAZE_PEAK`, re-bless ruins goldens and refresh README stills
+### Phase 4b: Grand Canyon reference fixes — sheer-cliff `rock_floor`, arid scrub and clean canyon floor
 - **Owner skill:** dev
-- **What:** Set `apps/flythrough/src/hud/media.rs::HAZE_PEAK` (and any picked far-limit fade), guard `outdoor_styles` off `--source ruins` in `run/tables.rs`, re-bless affected `ruins` / outdoor lavapipe goldens, re-shoot `ruins-canyon.webp` and `ruins-lake.webp`, and record NFR §5/§2 readings.
-- **Files touched:** `apps/flythrough/src/hud/media.rs`, `apps/flythrough/src/run/tables.rs`, `apps/flythrough/src/cli/tests/outdoor.rs`, `apps/flythrough/tests/goldens/`, `docs/images/ruins-canyon.webp`, `docs/images/ruins-lake.webp`, `docs/images/shots.json`, `docs/flythrough.md`, `docs/nfr.md`, `docs/plans/logs/0154.md`, `docs/backlog/world-and-streaming.md`, `docs/backlog/look-and-light.md`, `docs/backlog.md`
-- **Done when:** `run/tables.rs` applies `outdoor_styles` only to outdoor hills scenes (not `--source ruins`); `node scripts/shoot-images.mjs --only ruins-canyon,ruins-lake` and `--check` pass (`11/11`); lavapipe workspace gate (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`) and `gpu_far_field` ruins tests pass; `Ruins` chunk generation throughput and RTX Floor ruins frame timings are recorded in `docs/plans/logs/0154.md` and `docs/nfr.md`; and `ci-cheap.mjs` (20/20) exits 0.
+- **What:** Fix the three visual gaps surfaced by Phase 3–4 against `~/Work/svet-live-archive/owner-stills/plan-0154/ref-grand-canyon-{1..4}*.jpg` purely inside `apps/ruins` (integer deterministic): (1) extend stratified `Canyon::rock` down sheer cliffs instead of cutting off to uniform grey `stone` `48` voxels below `dry_band.0` (`overlook` foreground cliff), (2) dial bright lush `turf`/hanging `vine` coverage back to sparse dark olive-sage arid desert scrub on rim terraces and talus seams so `85–95 %` of the canyon is exposed rock, and (3) cover flat canyon-floor benches in cohesive warm desert sand/talus wash (eliminating `dip_z` floor checkerboards) while warming `rock-cream` slightly so sunlit caprock doesn't clip chalk-white. Re-render a settled `--aerial 50` comparison sheet (`overlook`, `canyon`, `cliff`, `lake` at `08:00`, `10:00`, `16:30`, `17:15`) for quick visual sign-off before Phase 5.
+- **Files touched:** `apps/ruins/src/canyon.rs`, `apps/ruins/src/vegetation.rs`, `apps/ruins/src/lib.rs`, `apps/ruins/assets/materials.txt`, `apps/ruins/tests/cpu.rs`, `apps/ruins/tests/cpu/vegetation.rs`, `apps/flythrough/tests/cpu.rs`, `docs/plans/logs/0154.md`
+- **Done when:** Sheer foreground cliffs (`overlook`) show continuous strata all the way down (zero blocky `stone` tile steps), canyon rock dominates (`>= 85 %` exposed rock with sparse muted desert scrub), flat canyon floor shows cohesive sand/talus wash (no `dip_z` patch checkerboard), `full` vs `coarse_chunk` agreement & determinism hashes pass (`check-determinism.mjs` exit 0, CPU throughput within `5 %`), and the `--aerial 50` `4x4` RTX sheet is visually verified against `ref-grand-canyon-{1..4}` and shown to the owner before Phase 5.
+
+### Phase 5: Lock `HAZE_PEAK = 50`, re-bless ruins goldens and record NFR readings
+- **Owner skill:** dev
+- **What:** Set `apps/flythrough/src/hud/media.rs::HAZE_PEAK` to `50.0` (keeping `--aerial N` and API configurable, updating CLI/HUD unit tests), guard `outdoor_styles` off `--source ruins` in `run/tables.rs`, re-bless affected `ruins` / outdoor / aerial lavapipe goldens, refresh `ruins-canyon.webp` and `ruins-lake.webp` (plus any moved `shots.json` images if needed; full README redesign stays in Plan 0157), and record NFR §5/§2 readings.
+- **Files touched:** `apps/flythrough/src/hud/media.rs`, `apps/flythrough/src/run/tables.rs`, `apps/flythrough/src/cli/tests/outdoor.rs`, `apps/flythrough/tests/goldens/`, `docs/images/`, `docs/flythrough.md`, `docs/nfr.md`, `docs/plans/logs/0154.md`, `docs/backlog/world-and-streaming.md`, `docs/backlog/look-and-light.md`, `docs/backlog.md`
+- **Done when:** `run/tables.rs` applies `outdoor_styles` only to outdoor hills scenes (not `--source ruins`); `HAZE_PEAK == 50.0` with `--aerial N` override verified; lavapipe workspace gate (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`) and `gpu_far_field` ruins tests pass; `Ruins` chunk generation throughput and RTX Floor ruins frame timings are recorded in `docs/plans/logs/0154.md` and `docs/nfr.md` (`<= 5,500` words); and `ci-cheap.mjs` exits 0.
 
 ## Data shapes
 
@@ -92,6 +98,7 @@ let bed = self.basin().beds().at(dip_z);
 |---|---|---|---|
 | 2026-12-19 | architect | 3–5 | Fold 1 km far-field horizon haze-fade check at `overlook` and guard `outdoor_styles` off `--source ruins` (`run/tables.rs`, owner backlog sweep). |
 | 2026-12-19 | orchestrator (owner) | 3 | Added `17:15` low-sun alpenglow hour to Phase 3 contact sheets and linked the owner's 4 Grand Canyon reference photos (`~/Work/svet-live-archive/owner-stills/plan-0154/ref-grand-canyon-{1..4}*.jpg`). |
+| 2026-12-19 | orchestrator (owner) | 4 / 4b / 5 | Recorded Phase 4 window verdict (`HAZE_PEAK = 50`, 1 km rim edge fine as-is) and added Phase 4b for the three Grand Canyon reference fixes (`rock_floor` sheer-cliff cutoff, arid desert scrub vs lush green turf/vines, cohesive canyon-floor wash + warmer caprock). |
 
 ## Implementation log
 
@@ -100,8 +107,9 @@ let bed = self.basin().beds().at(dip_z);
 | 1: Grand Canyon stratigraphic beds, stepped cliff-bench relief and talus | dev | done |
 | 2: Stratigraphic sub-lamination, gentle dip and Grand Canyon rock palette | dev | done |
 | 3: Post-0153 canyon sun-angle and `--aerial` haze rehearsal sheets | dev | done |
-| 4: Owner look window on Grand Canyon strata and haze peak | human | not started |
-| 5: Lock picked `HAZE_PEAK`, re-bless ruins goldens and refresh README stills | dev | not started |
+| 4: Owner look window on Grand Canyon strata and haze peak | human | done |
+| 4b: Grand Canyon reference fixes — sheer-cliff `rock_floor`, arid scrub and clean canyon floor | dev | not started |
+| 5: Lock `HAZE_PEAK = 50`, re-bless ruins goldens and record NFR readings | dev | not started |
 
 ### Notes
 
@@ -114,6 +122,6 @@ let bed = self.basin().beds().at(dip_z);
 - **Public API changed:** `apps/terrain::Beds` / `apps/ruins::canyon` constants (app-internal demo crates only; `+0` `crates/*` public API changes)
 - **Budget readings:** `docs/nfr.md` §5 ruins fill/settle time and §2 RTX Floor ruins frame reading
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none (Phase 4 verdict recorded 2026-12-19; quick visual check of Phase 4b `--aerial 50` sheet before Phase 5)
 
 ## Followups
