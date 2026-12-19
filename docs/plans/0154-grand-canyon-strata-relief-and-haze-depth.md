@@ -38,9 +38,9 @@ We keep all terrain rules strictly in `apps/terrain` and `apps/ruins` (preservin
 
 ### Phase 3: Post-0153 canyon sun-angle and `--aerial` haze rehearsal sheets
 - **Owner skill:** dev
-- **What:** After Plan 0153 merges, render settled headless contact sheets (`overlook`, `canyon`, `cliff`, `lake` at `08:00`, `10:00` and `16:30`) comparing three `--aerial` haze peaks (`300`, `120`, `50`) over the new Grand Canyon strata, logging fill and frame timings in `docs/plans/logs/0154.md`.
+- **What:** After Plan 0153 merges, render settled headless contact sheets (`overlook`, `canyon`, `cliff`, `lake` at `08:00`, `10:00`, `16:30` and `17:15` low-sun alpenglow) comparing three `--aerial` haze peaks (`300`, `120`, `50`) over the new Grand Canyon strata against the owner's 4 reference photos in `~/Work/svet-live-archive/owner-stills/plan-0154/ref-grand-canyon-{1..4}*.jpg`, logging fill and frame timings in `docs/plans/logs/0154.md`.
 - **Files touched:** `docs/plans/logs/0154.md`
-- **Done when:** Contact sheets for all three `--aerial` arms (`300`, `120`, `50`) across the four shots and three sun hours are rendered under `perf-lock.sh rtx`, inspected for blown/black/hole artifacts, and logged with `Ruins` generation/frame timings in `docs/plans/logs/0154.md` (exploration phase: every arm goes to the Phase 4 window).
+- **Done when:** Contact sheets for all three `--aerial` arms (`300`, `120`, `50`) across the four shots and four sun hours (`08:00`, `10:00`, `16:30`, `17:15`) are rendered under `perf-lock.sh rtx`, inspected for blown/black/hole artifacts (plus compared against the archived Grand Canyon references), and logged with `Ruins` generation/frame timings in `docs/plans/logs/0154.md` (exploration phase: every arm goes to the Phase 4 window).
 
 ### Phase 4: Owner look window on Grand Canyon strata and haze peak
 - **Owner skill:** human
@@ -90,6 +90,7 @@ let bed = self.basin().beds().at(dip_z);
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-19 | orchestrator (owner) | 3 | Added `17:15` low-sun alpenglow hour to Phase 3 contact sheets and linked the owner's 4 Grand Canyon reference photos (`~/Work/svet-live-archive/owner-stills/plan-0154/ref-grand-canyon-{1..4}*.jpg`). |
 
 ## Implementation log
 
