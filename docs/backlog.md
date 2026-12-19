@@ -153,7 +153,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Tooling, tests and process
 
-- [Refresh README and curate its image set](backlog/tooling-and-process.md#refresh-readmemd-and-curate-its-image-set-owner-2026-12-18) (12-18) — after 12-17 audit waves + smoke window
 - [Quick tier skips building logic component](backlog/tooling-and-process.md#the-quick-tier-never-builds-the-logic-component-orchestrator-2026-12-16) (12-16) — next tooling chore
 - [Reading-test census and removal chore](backlog/tooling-and-process.md#a-census-of-the-reading-tests-then-a-removal-chore-owner-2026-12-15) (12-15) — after first green weekly soak
 - [Warm `--pre-roll near` for rehearsals and strips](backlog/tooling-and-process.md#rehearsals-and-load-strips-start-as-a-window-does---pre-roll-near-the-second-run-owner-2026-12-15) (12-15) — `rehearse-window.mjs` chore
