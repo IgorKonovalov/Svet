@@ -44,7 +44,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0169](0169-editor-smoothness-rmb-focus-hud-and-inspector.md) | Editor smoothness, RMB focus, HUD and inspector | approved 12-19 | M7, ADR-0124 (proposed). Tools lane after 0164: RMB-fly, settled resize, HUD pills, sliders & hierarchy. +0 knobs. |
 | [0170](0170-live-vox-import-and-3d-ghost-placement.md) | Live vox import and 3D ghost placement | approved 12-19 | M6/M7, ADR-0125 (proposed). After 0169: 4096-row runtime materials, `.vox` browser/drag-drop & 3D ghost stamp/prop. +0 knobs. |
 | [0171](0171-in-editor-performance-profiler-tab-and-tracy-support.md) | In-editor performance profiler tab and Tracy support | approved 12-19 | M7, ADR-0126 (proposed). After 0169: 240f stacked graph, spike freeze, mini-timeline, scope tree & `profiler-tracy`. +0 knobs. |
-| [0172](0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) | Fixed-point rigid-body solver and sparse body pool | draft 12-19 | M8, ADR-0127 (proposed). Physics #1 after Look Polish: `svet-physics` SAT/SI solver, `Prop`/`Debris` & `512`-body sparse pool. +0 knobs. |
+| [0172](0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) | Fixed-point rigid-body solver and sparse body pool | approved 12-19 | M8, ADR-0127 (proposed). Physics #1 after Look Polish: `svet-physics` SAT/SI solver, `Prop`/`Debris` & `512`-body sparse pool. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence

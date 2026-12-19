@@ -1,6 +1,6 @@
 # 0172: Fixed-point rigid-body solver and sparse body pool
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0127, ADR-0007, ADR-0050, ADR-0060, ADR-0069, ADR-0073
