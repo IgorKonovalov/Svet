@@ -90,8 +90,8 @@ No new public types; `MaterialFlags::CRISP` (`svet-world`), `Stage::Field` (`sve
 ### Close triggers
 
 - **Public API changed:** `svet_world::MaterialFlags::CRISP`, `svet_runtime::startup::Stage::Field`, `svet_render::ViewMode::Cracks`, `svet_render::SyncStats::pack_us` removed
-- **Budget readings:** `scripts/loc.mjs`, `scripts/check-budgets.mjs` and `light queue: step` CPU reading in `docs/plans/logs/0168.md`
-- **Tip check:** pending
+- **Budget readings:** `scripts/loc.mjs` (`-1,435` Rust code, `-16,273` Rust test, `-17` WGSL, `-19,501` words across `docs/flythrough.md` and `docs/nfr.md`), `scripts/check-budgets.mjs` (`flythrough flags 172/173`, `-15`), and `light queue: step` / `list faces` before/after RTX CPU readings in `docs/plans/logs/0168.md`
+- **Tip check:** exit 0 at `60e97cf9` (`lane.sh phase --since main`, `svet-editor` default + `--no-default-features`, workspace `clippy -D warnings`, `fmt`, `deny`, `ci-cheap.mjs` `22/22`); authoritative `--profile gate` and `--sole` left for fresh close reviewer
 - **Outstanding `human` phases:** none
 
 ## Followups
