@@ -116,13 +116,17 @@ let zc = select(z_hi, max(z_hi, t.top - h + r), s.area[k - 1u] < STORE_AREA_MAX)
 - Phase 2: `level_columns` was already bound in group 0 (`common.wgsl`), so no bind-group changes in `frame/compose.rs` or `frame/marcher.rs` were needed; added uniform-control-flow `far.levels > 3u` guards in `shade.wgsl`, `composite.wgsl`, `bake.wgsl` for llvmpipe.
 - Phase 3: also edited `shade.wgsl` and `fsr2/accumulate.wgsl` to fold deterministic far sky into `accum` and bring `High` (`RenderScale::One`) rest shimmer in line with `RenderScale::Two`.
 - Phase 4b: placed `far_fluted_vertical_cliff_and_set_far_sun_reset` in new `apps/flythrough/tests/gpu_far_field/sky.rs` (`sun.rs` was at `1,977 / 2,000` lines), passed `nf` from `temporal.wgsl`, and updated `RIM_HASH` (`0xe7e24d65616e2e9e`).
-- Phase 5: re-blessed 15 moved lavapipe goldens (`a55c9d9b`) and updated `svet-render::gpu_one_frame` `IMAGE_HASH` (`29ddf665`); `castle_sun_nave_golden` intentionally untouched (held for Plan 0155). Soak test `flythrough::gpu_fsr2::fsr2_at_scale_1_keeps_stripe_edges_sharp_at_arms_length` read `7: FSR 1 ES 1.339 over 1.328` (`+0.011 px`, from Phase 3's `scale_factor_influence = 20.0` still floor). 8-cell RADV RENOIR night batch queued in `.git/svet-night-queue`.
+- Phase 5: re-blessed 15 moved lavapipe goldens (`a55c9d9b`) and updated `svet-render::gpu_one_frame` `IMAGE_HASH` (`29ddf665`); `castle_sun_nave_golden` intentionally untouched (held for Plan 0155). 8-cell RADV RENOIR night batch queued in `.git/svet-night-queue`.
+- Close fix (Findings 2 & 3, `350ad048`): restored AMD's `scale_factor_influence` formula in `fsr2/accumulate.wgsl` while keeping still-camera accumulation weight when clamping at `box_scale_t == 0` (`fsr2_at_scale_1` passes lavapipe at `ES 1.309 px <= 1.328`, `GE 0.00570 >= 0.00558`; `High` rest change `< 1.0%` on RTX `ruins`), and replaced `temporal.wgsl`'s `grad_lambda <= 0.0` cliff with a `grad_lambda > ALPHA` override (`lighting.history` back to `0` pixels changed in `gpu_settings_rows`).
+- Close fix (Finding 4, `91691872`): updated `a_far_record_keeps_no_light_from_the_store{,_small}` to check post-visit far pixels past `s + ramp` against their matching pre-visit folded `t_far` baseline (`r.kept = (0, 0, None)`, `bar 10 = 1.0000` on lavapipe).
+- Close fix (Findings 1 & 5 + goldens, `4d3e929a`): updated pinned lavapipe hashes in `svet-render::gpu_frame`, `svet-render::gpu_one_frame` (`0x4a76_36f7_21b6_e166`) and `gpu_far_field::sun` (`NO_CELL_SETTLED_HASH = 0xfdaa_c40e_7c61_1580`), and re-blessed + verified unblessed (`0.0000 %`) the 10 PNG goldens moved by `350ad048`.
+- Close fix (nit, `f06bf5e6`): switched `apps/flythrough/src/run/hud_feed.rs` to `self.live_levels().min(clip.levels)` and refreshed `live/bin/flythrough-p5`.
 
 ### Close triggers
 
 - **Public API changed:** none
-- **Budget readings:** `docs/nfr.md` §2 Lighting (`0.085-0.102 ms` Floor RTX) & Denoise (`1.032-1.397 ms` Floor RTX, `light+temp` delta `-0.028` to `+0.090 ms <= +0.15 ms`, ROG Zephyrus G15 GA503QS, RTX 3080 Laptop 8 GB, ABBA `3544bd38` vs `a55c9d9b`); 8 RADV RENOIR cells queued in `.git/svet-night-queue`
-- **Tip check:** tip check exit 0 at `29ddf665`
+- **Budget readings:** `docs/nfr.md` §2 Lighting (`0.085-0.102 ms` Floor RTX) & Denoise (`1.032-1.397 ms` Floor RTX, `light+temp` delta `-0.028` to `+0.090 ms <= +0.15 ms`, ROG Zephyrus G15 GA503QS, RTX 3080 Laptop 8 GB, ABBA `3544bd38` vs `a55c9d9b`); 8 RADV RENOIR cells queued in `.git/svet-night-queue` against refreshed `live/bin/flythrough-p5`
+- **Tip check:** tip check exit 0 at `f06bf5e6`
 - **Outstanding `human` phases:** none (Phase 4 verdict recorded 2026-12-19, owner 1a)
 
 ## Followups
