@@ -10,7 +10,7 @@ use svet_render::test_support::FrameSetters;
 
 use flythrough::cave::ROCK;
 use flythrough::entities::{self, library};
-use flythrough::{showcase_materials, walker};
+use flythrough::showcase_materials;
 use support::bake::rig_on;
 use svet_render::glam::Vec3;
 use svet_render::{Camera, settings::ViewMode};
@@ -45,7 +45,7 @@ fn instance_at(rec: &[[u16; 4]], i: usize) -> Option<u16> {
 /// pool holds the two models' distinct volumes' bytes exactly.
 #[test]
 fn two_models_draw_from_one_mirror() {
-    let table = walker::with_walker(&showcase_materials());
+    let table = library::with_entity_materials(&showcase_materials());
     let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [3, 2, 1]),
         &UniformSource(ROCK),
@@ -79,10 +79,10 @@ fn two_models_draw_from_one_mirror() {
     };
     let (wi, si) = (index(&w, "walker"), index(&w, "spider"));
     let walker_id = w
-        .place_entry(&table, Some(wi), [100.0, 40.0, 2.0], 0.0)
+        .place_entry(&table, wi, [100.0, 40.0, 2.0], 0.0)
         .expect("walker");
     let spider_id = w
-        .place_entry(&table, Some(si), [110.0, 88.0, 2.0], 0.0)
+        .place_entry(&table, si, [110.0, 88.0, 2.0], 0.0)
         .expect("spider");
     let camera = Camera {
         position: [40.0, 64.0, 14.0].into(),
@@ -163,7 +163,7 @@ struct Marked {
 /// The two walkers at `feet` on one rig: a frame drawn with no mark, then one with the first
 /// walker marked by `mark`.
 fn two_walkers(feet: [[f32; 3]; 2], mark: svet_render::Mark) -> Option<[Marked; 2]> {
-    let table = walker::with_walker(&showcase_materials());
+    let table = library::with_entity_materials(&showcase_materials());
     let (mut writer, _residency) = World::generate(
         ChunkExtent::new([0, 0, 0], [3, 2, 1]),
         &UniformSource(ROCK),
@@ -199,7 +199,7 @@ fn two_walkers(feet: [[f32; 3]; 2], mark: svet_render::Mark) -> Option<[Marked; 
     };
     let eye = camera.position.to_array();
     let ids = feet.map(|f| {
-        w.place_entry(&table, Some(wi), f, walker::facing(f, eye))
+        w.place_entry(&table, wi, f, entities::facing(f, eye))
             .expect("walker")
     });
     assert_eq!(
@@ -418,108 +418,4 @@ fn marks_hold_two_touching_instances_apart() {
     }
     println!("{shared} shared edge pixels");
     assert!(shared > 0, "the walkers touch on screen");
-}
-
-/// Readings, run by hand (`--run-ignored only -E 'test(=reading::<name>)'`), on the adapter
-/// `SVET_TEST_ADAPTER` names (unset: lavapipe). They print and assert nothing.
-mod reading {
-    use super::*;
-    use svet_render::{
-        FRAME_PASSES, GpuWorld, GpuWorldConfig, MirrorWindow, PassTimer,
-        settings::{Fsr2Settings, UpscalerKind},
-    };
-
-    /// Plan 0077 Phase 6's reading (ADR-0074): the composite pass's GPU time at 1920 x 1080
-    /// output under FSR 2 at 1.5 (1280 x 720 internal), the shaded view, four library walkers
-    /// in the rock box, with no mark, one marked and four marked; the median and the p90 of
-    /// 64 frames after 16 warm-up frames.
-    #[test]
-    #[ignore = "reading"]
-    fn the_composite_cost_with_marks() {
-        let table = walker::with_walker(&showcase_materials());
-        let (mut writer, _residency) = World::generate(
-            ChunkExtent::new([0, 0, 0], [3, 2, 1]),
-            &UniformSource(ROCK),
-            &table,
-        )
-        .into_writer();
-        let world = std::sync::Arc::clone(writer.world());
-        writer
-            .apply(&EditOp::box_(
-                Fixed3([2, 2, 2].map(|v: i64| v * FIXED_ONE)),
-                Fixed3([190, 126, 62].map(|v: i64| v * FIXED_ONE)),
-                Mode::Carve,
-            ))
-            .expect("the box is resident");
-        let Some((device, queue, adapter)) = support::reading_device(64 << 20) else {
-            return;
-        };
-        let cfg = GpuWorldConfig {
-            budget_bytes: 64 << 20,
-            ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
-        };
-        let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
-        for _ in 0..2 {
-            svet_render::test_support::sync_now(&mut gpu, &world).expect("fits");
-        }
-        let mut frame = svet_render::Frame::with_sizes(&device, &queue, [1280, 720], [1920, 1080]);
-        frame.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
-        frame.set_lighting(support::lights::box_lighting());
-        frame.set_dt(1.0 / 60.0);
-        let Some(timer) = PassTimer::with_passes(&device, &queue, FRAME_PASSES.len() as u32) else {
-            println!("{adapter}: no timestamp queries");
-            return;
-        };
-        let slot = FRAME_PASSES
-            .iter()
-            .position(|&n| n == "composite")
-            .expect("composite");
-        let lib = library::scan(&Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/entities"));
-        let mut w = entities::Walkers::default().with_library(lib);
-        assert_eq!(w.poll_viewer(0.0, &table), None, "the library builds");
-        let wi = w
-            .library
-            .entries
-            .iter()
-            .position(|e| e.name == "walker")
-            .expect("walker");
-        let camera = Camera {
-            position: [40.0, 64.0, 14.0].into(),
-            yaw: 0.0,
-            pitch: 0.0,
-            vfov: 1.2,
-        };
-        let eye = camera.position.to_array();
-        let ids: Vec<_> = [52.0, 60.0, 68.0, 76.0]
-            .iter()
-            .map(|&y| {
-                let f = [80.0, y, 2.0];
-                w.place_entry(&table, Some(wi), f, walker::facing(f, eye))
-                    .expect("walker")
-            })
-            .collect();
-        for n in [0usize, 1, 4] {
-            let marks: Vec<_> = ids[..n].iter().map(|&id| (id, BLUE_MARK)).collect();
-            let mut ms = Vec::new();
-            for k in 0..80 {
-                entities::feed(&mut w, &world, eye, &mut frame, &queue);
-                frame.entity_mirror_mut().set_marks(&marks);
-                frame.advance();
-                let params = frame.params(&gpu, &camera, &svet_render::LightSettings::default());
-                let mut enc = device.create_command_encoder(&Default::default());
-                frame.encode(&mut enc, &gpu, &params, Some(&timer));
-                timer.resolve(&mut enc);
-                queue.submit([enc.finish()]);
-                let t = timer.read_all_ms()[slot];
-                if k >= 16 {
-                    ms.push(t);
-                }
-            }
-            ms.sort_by(f64::total_cmp);
-            println!(
-                "{adapter}: {n} marked of 4 walkers, composite median {:.4} ms, p90 {:.4} ms (64 frames, 1280 x 720 internal, FSR 2 to 1920 x 1080)",
-                ms[32], ms[57]
-            );
-        }
-    }
 }

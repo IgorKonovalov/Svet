@@ -52,8 +52,7 @@ fn level() -> Option<Level> {
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(source.spawn());
     for _ in 0..4 {
-        gpu.sync_now(&world, &device, &queue)
-            .expect("mirror fits the adapter");
+        sync_now(&mut gpu, &world).expect("mirror fits the adapter");
     }
     Some(Level {
         device,
@@ -216,81 +215,4 @@ fn the_curve_facing_a_vein_follows_the_stepped_model() {
     let (p, yaw, pitch) = VEIN_POSE;
     let states = lamp_off_states(&level, &camera(p, yaw, pitch), Exposure::Auto(curve_eye()));
     check_curve("vein", &states);
-}
-
-/// Readings run by hand (`--run-ignored only -E 'test(=reading::<name>)'`).
-mod reading {
-    use super::*;
-
-    /// The first voxel the view ray of `pose` enters within 200 voxels: its material and
-    /// distance, as a CPU raycast on the level's world.
-    fn view_hit(world: &World, pose: ([f32; 3], f32, f32)) -> Option<(MaterialId, f32)> {
-        let (p, yaw, pitch) = pose;
-        let (yaw, pitch) = (yaw.to_radians(), pitch.to_radians());
-        let d = [
-            yaw.cos() * pitch.cos(),
-            yaw.sin() * pitch.cos(),
-            pitch.sin(),
-        ];
-        let origin = Fixed3(p.map(|v| (v * 256.0) as i64));
-        let dir = d.map(|v| (v * 256.0) as i64);
-        let hit = world.raycast(origin, dir, 256 * 200).expect("in range")?;
-        Some((hit.material, hit.t as f32 / 256.0))
-    }
-
-    /// The lamp-off meter along the vein's approach: from `VEIN_POSE`'s position stepped back
-    /// 3.5 voxels along its heading (the pose before 2026-12-03) to it, the view ray's first
-    /// voxel (a CPU raycast) and the metered level after 300 frames with the lamp off (the
-    /// eye's auto exposure, as the vein test runs), against `max`'s
-    /// meter.
-    #[test]
-    #[ignore = "reading"]
-    fn vein_meter() {
-        let source = flythrough::cave::CaveSource::new(
-            1,
-            ChunkExtent::new([0, 0, 0], flythrough::cave::LEVEL_CHUNKS),
-        );
-        let world = World::generate(
-            source.extent,
-            &source,
-            &flythrough::with_emissive_ore(&flythrough::cave_materials()),
-        );
-        let Some(level) = level() else {
-            return;
-        };
-        let eye = AutoExposure::eye();
-        println!(
-            "max's meter {:.3} EV",
-            f64::from(eye.key).log2() - f64::from(eye.max).log2()
-        );
-        let (p, yaw, pitch) = VEIN_POSE;
-        let d = [yaw.to_radians().cos(), yaw.to_radians().sin(), 0.0];
-        for back in [3.5f32, 2.0, 0.5, 0.0] {
-            let at = [0, 1, 2].map(|k| p[k] - back * d[k]);
-            let mut frame = Frame::new(&level.device, &level.queue, 128, 72);
-            frame.set_lighting(Lighting {
-                lamp: false,
-                lamp_bounce: true,
-                exposure: Exposure::Auto(eye),
-                ..Lighting::default()
-            });
-            frame.set_dt(1.0 / 60.0);
-            let cam = camera(at, yaw, pitch);
-            for _ in 0..300 {
-                frame.render_once(&level.gpu, &cam, &LightSettings::default());
-            }
-            let s = ExposureState::from_bytes(&svet_render::debug::read_buffer(
-                &level.device,
-                &level.queue,
-                svet_render::debug::exposure_state(&frame),
-                0,
-                28,
-            ));
-            println!(
-                "{back} voxels back: {at:.2?}, view hit {:?}, lamp-off meter {:.3} EV",
-                view_hit(&world, (at, yaw, pitch)),
-                s.metered_log2
-            );
-        }
-    }
 }

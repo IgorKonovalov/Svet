@@ -26,7 +26,7 @@ pub struct Rig {
 
 /// `world` mirrored whole (an absent chunk is sky to a lighting ray) with the focus at `eye`.
 pub fn mirrored(world: svet_world::World, eye: svet_world::VoxelCoord) -> Option<Rig> {
-    use super::SyncNow;
+    use super::sync_now;
     use svet_render::{GpuWorld, GpuWorldConfig, MirrorWindow};
     let pool = crate::level_pool_units(&world) * svet_render::internals::UNIT_BYTES;
     let (device, queue, adapter) = super::reading_device(pool)?;
@@ -38,8 +38,7 @@ pub fn mirrored(world: svet_world::World, eye: svet_world::VoxelCoord) -> Option
     };
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(eye);
-    while gpu
-        .sync_now(&world, &device, &queue)
+    while sync_now(&mut gpu, &world)
         .expect("the mirror fits")
         .pending_chunks
         > 0

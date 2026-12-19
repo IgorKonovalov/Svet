@@ -5,7 +5,6 @@ use crate::castle;
 use crate::cave;
 use crate::logic::RUBBLE;
 use crate::showcase;
-use crate::thin_rig;
 use std::sync::Arc;
 use svet_audio::Listener;
 use svet_render::Camera;
@@ -178,69 +177,12 @@ pub fn listener(camera: &Camera) -> Listener {
     }
 }
 
-/// The material the [`thin_rig`] scene's branches, rods and sheets are made of, after the cave's
-/// rows: the rig's "wood".
-pub const THIN_RIG_WOOD: MaterialId = 5;
-
-/// `table` (the cave's rows) with the thin rig's wood appended at [`THIN_RIG_WOOD`], a crisp
-/// row ([`MaterialFlags::CRISP`]).
-pub fn with_wood(table: &MaterialTable) -> MaterialTable {
-    with_wood_flags(table, MaterialFlags::CRISP)
-}
-
-/// [`with_wood`] with the wood's row carrying `flags` (`MaterialFlags::empty()` for smooth wood).
-pub fn with_wood_flags(table: &MaterialTable, flags: MaterialFlags) -> MaterialTable {
-    let mut t = table.clone();
-    let wood = Material {
-        albedo: [0.45, 0.30, 0.16],
-        flags,
-        ..Material::named("rig wood")
-    };
-    assert_eq!(
-        t.push(wood),
-        THIN_RIG_WOOD,
-        "the wood follows the cave's rows"
-    );
-    t
-}
-
 /// A camera at `eye` looking at `target` (voxel units), 70 degrees vertical field of view.
 pub fn camera_looking_at(eye: [f32; 3], target: [f32; 3]) -> Camera {
     let d = [0, 1, 2].map(|k| target[k] - eye[k]);
     let len = d.iter().map(|v| v * v).sum::<f32>().sqrt();
     Camera {
         position: eye.into(),
-        yaw: d[1].atan2(d[0]),
-        pitch: (d[2] / len).asin(),
-        vfov: 70f32.to_radians(),
-    }
-}
-
-/// The seam rig's camera: at its spawn's centre, looking +y head-on at the wall's inlay.
-pub fn seam_rig_camera() -> Camera {
-    let eye = thin_rig::SeamRig {
-        crisp: THIN_RIG_WOOD,
-    }
-    .spawn()
-    .0
-    .map(|v| v as f32 + 0.5);
-    camera_looking_at(eye, [eye[0], thin_rig::WALL_Y[0] as f32, eye[2]])
-}
-
-/// The thin rig's camera: on -y in front of the trunk, at its spawn's centre, looking +y and
-/// slightly down at the features' middle.
-pub fn thin_rig_camera() -> Camera {
-    let eye = thin_rig::ThinRig {
-        wood: THIN_RIG_WOOD,
-    }
-    .spawn()
-    .0;
-    let p = eye.map(|v| v as f32 + 0.5);
-    let target = [64.5f32, 64.5, 90.0];
-    let d = [0, 1, 2].map(|k| target[k] - p[k]);
-    let len = d.iter().map(|v| v * v).sum::<f32>().sqrt();
-    Camera {
-        position: p.into(),
         yaw: d[1].atan2(d[0]),
         pitch: (d[2] / len).asin(),
         vfov: 70f32.to_radians(),
@@ -750,28 +692,27 @@ mod tests {
     }
 
     /// The material file reproduces every table the scenes were written with in Rust, row for
-    /// row: the cave's (its ore plain and emissive), the castle's, the showcase's, the rigs'
-    /// wood and the outdoor hills', each through the selection its scene takes; and each scene's id constants name
-    /// the file's rows.
+    /// row: the cave's (its ore plain and emissive), the castle's, the showcase's and the
+    /// outdoor hills', each through the selection its scene takes; and each scene's id constants
+    /// name the file's rows.
     #[test]
     fn the_material_file_reproduces_the_rust_tables() {
         use crate::materials::{
-            CASTLE_ROWS, OUTDOOR_ROWS, RIG_ROWS, SHOWCASE_BASE_ROWS, SHOWCASE_ROWS, Selection, load,
+            CASTLE_ROWS, OUTDOOR_ROWS, SHOWCASE_BASE_ROWS, SHOWCASE_ROWS, Selection, load,
         };
-        use crate::setup::CrispRows;
         let (file, _) = load(None).expect("the material file loads");
-        let compose = |extra: &[&'static str], after: &[&'static str], ore: bool| {
-            Selection::cave_and(extra, after, ore, CrispRows::None)
+        let compose = |extra: &[&'static str], ore: bool| {
+            Selection::cave_and(extra, ore)
                 .compose(&file)
                 .expect("composes")
         };
-        assert_eq!(compose(&[], &[], false), cave_materials());
+        assert_eq!(compose(&[], false), cave_materials());
         assert_eq!(
-            compose(&cave::ORE_KIND_ROWS, &[], false),
+            compose(&cave::ORE_KIND_ROWS, false),
             with_ore_kind_rows(&cave_materials())
         );
         // The kinds' rows emit with the ore, and `--emissive-ore off` clears all three.
-        let lit = compose(&cave::ORE_KIND_ROWS, &[], true);
+        let lit = compose(&cave::ORE_KIND_ROWS, true);
         let kinds = cave::OreKinds::three(&lit).expect("the kinds' rows");
         assert_eq!(kinds.ids, [5, cave::ORE, 6]);
         assert_eq!(
@@ -781,24 +722,15 @@ mod tests {
         let emission = |id| lit.get(id).map(|m| m.emission);
         assert_eq!(emission(kinds.ids[0]), Some(ORE_DIM_EMISSION));
         assert_eq!(emission(kinds.ids[2]), Some(ORE_BEACON_EMISSION));
+        assert_eq!(compose(&[], true), with_emissive_ore(&cave_materials()));
         assert_eq!(
-            compose(&[], &[], true),
-            with_emissive_ore(&cave_materials())
-        );
-        assert_eq!(
-            compose(&CASTLE_ROWS, &[], true),
+            compose(&CASTLE_ROWS, true),
             castle_materials(&with_emissive_ore(&cave_materials()))
         );
         let showcase = |ore: bool| {
-            Selection::base_and(
-                &SHOWCASE_BASE_ROWS,
-                &[],
-                &SHOWCASE_ROWS,
-                ore,
-                CrispRows::None,
-            )
-            .compose(&file)
-            .expect("composes")
+            Selection::base_and(&SHOWCASE_BASE_ROWS, &SHOWCASE_ROWS, ore)
+                .compose(&file)
+                .expect("composes")
         };
         assert_eq!(showcase(true), showcase_materials());
         let mut dark = MaterialTable::new();
@@ -811,19 +743,12 @@ mod tests {
         }
         assert_eq!(showcase(false), dark);
         assert_eq!(
-            compose(&RIG_ROWS, &[], true),
-            with_wood(&with_emissive_ore(&cave_materials()))
-        );
-        assert_eq!(
-            compose(&OUTDOOR_ROWS, &[], true),
+            compose(&OUTDOOR_ROWS, true),
             with_emissive_ore(&outdoor_materials())
         );
         let mut hills_castle = OUTDOOR_ROWS.to_vec();
         hills_castle.extend_from_slice(&CASTLE_ROWS);
-        assert_eq!(
-            compose(&hills_castle, &[], true),
-            outdoor_castle_materials()
-        );
+        assert_eq!(compose(&hills_castle, true), outdoor_castle_materials());
         // The ids the scenes write voxels with name the file's rows.
         let id = |n: &str| file.row(n).map(|(id, _)| id);
         assert_eq!(id("rock"), Some(cave::ROCK));
@@ -844,18 +769,13 @@ mod tests {
         {
             assert_eq!(leaves.get(m).map(|r| r.name.as_str()), Some(n));
         }
-        let castle = compose(&CASTLE_ROWS, &[], true);
+        let castle = compose(&CASTLE_ROWS, true);
         for (i, n) in castle::ROW_INDICES.into_iter().zip(CASTLE_ROWS) {
             assert_eq!(
                 castle.get(castle::material(i)).map(|m| m.name.as_str()),
                 Some(n)
             );
         }
-        let rig = compose(&RIG_ROWS, &[], true);
-        assert_eq!(
-            rig.get(THIN_RIG_WOOD).map(|m| m.name.as_str()),
-            Some("rig wood")
-        );
         // The built-in copy is the file, joined to the castle's rows.
         assert_eq!(
             crate::materials::with_castle_rows(

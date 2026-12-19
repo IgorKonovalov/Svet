@@ -9,7 +9,7 @@
 
 use svet_render::hud::{HudBox, HudColor, HudTile};
 
-use super::library::BUILTIN_NAME;
+use super::library::WALKER_NAME;
 use crate::hud::Modes;
 
 /// What a belt slot holds: an entities library entry, or a structures library entry
@@ -379,7 +379,7 @@ fn lowest_column(
 }
 
 /// The entities in the belt's order: [`super::library::Library::order`] with the walker's
-/// entry ([`BUILTIN_NAME`]) moved to the front, after `--model`'s when there is one.
+/// entry ([`WALKER_NAME`]) moved to the front, after `--model`'s when there is one.
 pub fn entity_order(lib: &super::library::Library) -> Vec<usize> {
     let mut order = lib.order();
     let flagged = order
@@ -388,7 +388,7 @@ pub fn entity_order(lib: &super::library::Library) -> Vec<usize> {
         .count();
     if let Some(at) = order
         .iter()
-        .position(|&i| lib.entries[i].name == BUILTIN_NAME)
+        .position(|&i| lib.entries[i].name == WALKER_NAME)
         .filter(|&at| at >= flagged)
     {
         let w = order.remove(at);
@@ -419,7 +419,7 @@ fn name_words(m: &Modes, out: &mut String) -> (HudColor, Option<usize>) {
         }
         Some(Item::Entity(i)) => match lib.entries.get(i) {
             None => {
-                out.push_str(BUILTIN_NAME);
+                out.push_str(WALKER_NAME);
                 (HudColor::Yellow, None)
             }
             Some(e) => match e.error() {
@@ -444,7 +444,7 @@ fn slot_words(m: &Modes, i: Item) -> &str {
             .library
             .entries
             .get(i)
-            .map_or(BUILTIN_NAME, |e| e.name.as_str()),
+            .map_or("", |e| e.name.as_str()),
         Item::Structure(j) => m.structures.entries.get(j).map_or("", |e| e.name.as_str()),
     };
     let mut end = name.len().min(SLOT_COLS - 2);
@@ -843,85 +843,5 @@ mod tests {
         let before = full.clone();
         assert_eq!(full.assign(1, it('B')), None);
         assert_eq!(full, before);
-    }
-}
-
-#[cfg(test)]
-mod reading {
-    use super::*;
-
-    /// The ground snap's cost on the outdoor hills (seed 1): the castle's box (600 x 600 x 500)
-    /// stood from the outdoor spawn's eye at 16 yaws, 15 degrees down, over a generated block
-    /// of 37 x 37 x 7 chunks around it (the castle's footprint inside it at every yaw); per re-stand the downward casts and the wall time
-    /// (median and max of 20 a yaw), the columns that find no ground within 10 m, and the base
-    /// against the free stand's height (the aim's hit). Printed, not asserted.
-    /// Run by hand under the perf lock:
-    /// `--run-ignored only -E 'test(=entities::belt::reading::the_snap_costs)'`.
-    #[test]
-    #[ignore = "a reading"]
-    fn the_snap_costs() {
-        use crate::outdoor::{OutdoorSource, Spawn};
-        use svet_world::{CHUNK_EDGE, ChunkExtent, World};
-        let source = OutdoorSource::new(1);
-        let (eye, _) = source.spawn(Spawn::Outside);
-        let c = eye.0.map(|v| v.div_euclid(CHUNK_EDGE));
-        // The aim's reach and the castle's diagonal past it, every way: 1150 voxels.
-        let lo = [c[0] - 18, c[1] - 18, c[2] - 5];
-        let hi = [c[0] + 19, c[1] + 19, c[2] + 2];
-        let t = crate::now();
-        let world = World::generate(
-            ChunkExtent::new(lo, hi),
-            &source,
-            &crate::outdoor_materials(),
-        );
-        println!(
-            "snap reading: {} chunks generated in {:.1} s",
-            (0..3).map(|k| hi[k] - lo[k]).product::<i32>(),
-            (crate::now() - t).as_secs_f64()
-        );
-        let run = crate::test_support::bare_run(world.into_writer().0);
-        let eye = eye.0.map(|v| v as f32 + 0.5);
-        let castle = [600.0, 600.0, 500.0];
-        let pitch = (-15f32).to_radians();
-        for i in 0..16 {
-            let yaw = (i as f32 * 22.5).to_radians();
-            let fwd = [
-                pitch.cos() * yaw.cos(),
-                pitch.cos() * yaw.sin(),
-                pitch.sin(),
-            ];
-            let (downs, misses) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
-            let cast = |o: [f32; 3], d: [f32; 3], m: f32| {
-                let hit = run.cast_world(o, d, m);
-                if d == [0.0, 0.0, -1.0] {
-                    downs.set(downs.get() + 1);
-                    misses.set(misses.get() + usize::from(hit.is_none()));
-                }
-                hit
-            };
-            let free = stand_box(eye, fwd, castle, Snap::Free, cast);
-            let mut ms = Vec::with_capacity(20);
-            let mut corner = [0.0; 3];
-            for _ in 0..20 {
-                downs.set(0);
-                misses.set(0);
-                let t = crate::now();
-                corner = stand_box(eye, fwd, castle, Snap::Ground, cast);
-                ms.push((crate::now() - t).as_secs_f64() * 1e3);
-            }
-            ms.sort_by(f64::total_cmp);
-            println!(
-                "snap reading: yaw {:5.1}: {} downward casts ({} miss), {:.3} ms median, {:.3} ms max; \
-                 base {:.1}, the free stand's z {:.1}, the ground under the eye {}",
-                i as f32 * 22.5,
-                downs.get(),
-                misses.get(),
-                ms[10],
-                ms[19],
-                corner[2],
-                free[2],
-                source.height(eye[0] as i32, eye[1] as i32)
-            );
-        }
     }
 }

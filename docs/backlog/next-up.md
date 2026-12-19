@@ -4,7 +4,7 @@ Entries from [`../backlog.md`](../backlog.md) whose pick-up condition is met and
 
 ## A second round of lean reviews, after the open lanes land (owner, 2026-12-05)
 
-"It feels that there is a lot more to cut. We need to keep engine and development lean." Once the current Look Polish and cleanup wave (`0153`–`0158`, `0168`) lands, fresh reviewers that wrote none of the code audit three areas against the Dec 4 and Dec 17 reviews: mechanisms/knobs/tests nobody reads, build time and `target/` footprint per lane, and documentation/log length — each producing numbered owner questions with recommended answers and net line deltas.
+"It feels that there is a lot more to cut. We need to keep engine and development lean." Once the current Look Polish and cleanup wave (`0154`–`0158`; `0153` and `0168` closed) lands, fresh reviewers that wrote none of the code audit three areas against the Dec 4 and Dec 17 reviews: mechanisms/knobs/tests nobody reads, build time and `target/` footprint per lane, and documentation/log length — each producing numbered owner questions with recommended answers and net line deltas.
 
 ## A read-only chunk handle: the last write path past the world's writer (Plan 0132 close, 2026-12-05)
 

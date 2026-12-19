@@ -25,7 +25,7 @@ use support::bake::{
     rig_on, stair_cameras, stair_frame, staircase, test_counts, within,
 };
 use support::rigs::tone_bytes;
-use support::{SyncNow, cave_table};
+use support::{cave_table, sync_now};
 use svet_render::{
     BakeSettings, Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
     exposure::Exposure, internals::UNIT_BYTES, settings::Lighting, wgpu,
@@ -312,8 +312,7 @@ fn read_rig(scene: Scene, eye: [f32; 3], adapter: &str) -> ReadRig {
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(svet_world::VoxelCoord(eye.map(|v| v as i32)));
     for _ in 0..8 {
-        gpu.sync_now(&world, &device, &queue)
-            .expect("the mirror fits the adapter");
+        sync_now(&mut gpu, &world).expect("the mirror fits the adapter");
     }
     let mut frame = Frame::new(&device, &queue, 16, 16);
     frame.set_lighting(Lighting {
@@ -431,8 +430,7 @@ fn view_rig(view: &ReadView, size: [u32; 2], adapter: &str) -> (ReadRig, ChunkEx
     let (_, center_eye, radius) = file_of(view);
     gpu.set_focus(svet_world::VoxelCoord(view.eye.map(|v| v as i32)));
     for _ in 0..8 {
-        gpu.sync_now(&world, &device, &queue)
-            .expect("the mirror fits the adapter");
+        sync_now(&mut gpu, &world).expect("the mirror fits the adapter");
     }
     let mut frame = Frame::new(&device, &queue, size[0], size[1]);
     frame.set_lighting(reference_lighting(false));
@@ -675,9 +673,7 @@ fn glass_readings(args: &Args) {
             Mode::Fill(glass),
         ))
         .expect("the pane is resident");
-    rig.gpu
-        .sync_now(&rig.world, &rig.device, &rig.queue)
-        .expect("the mirror fits");
+    sync_now(&mut rig.gpu, &rig.world).expect("the mirror fits");
     let placed: u32 = r.changed_from.iter().map(|(_, n)| n).sum();
     let bake_ms = brick_bake(&mut rig, &view);
     for _ in 0..64 {
@@ -831,9 +827,7 @@ fn queue_dig_readings(args: &Args) {
     let applied = rig.writer.apply(&op).expect("the carve applies");
     let (min, max) = applied.aabb.expect("the carve changed voxels");
     let dug = [min.0, max.0];
-    rig.gpu
-        .sync_now(&rig.world, &rig.device, &rig.queue)
-        .expect("the mirror fits");
+    sync_now(&mut rig.gpu, &rig.world).expect("the mirror fits");
     let ring = svet_render::internals::dig_ring(&[dug], piece);
     log.line(&format!(
     "queue dig: carve at {:?} ({:.1} voxels from the eye), box {:?}..{:?}, ring {} bricks in {} chunks",
@@ -894,8 +888,7 @@ fn fresh_piece(
     let mut gpu = GpuWorld::with_config(&rig.device, &rig.queue, cfg);
     gpu.set_focus(svet_world::VoxelCoord(eye.map(|v| v as i32)));
     for _ in 0..8 {
-        gpu.sync_now(&rig.world, &rig.device, &rig.queue)
-            .expect("the mirror fits");
+        sync_now(&mut gpu, &rig.world).expect("the mirror fits");
     }
     let mut fresh_frame = Frame::new(&rig.device, &rig.queue, 16, 16);
     fresh_frame.set_lighting(Lighting {

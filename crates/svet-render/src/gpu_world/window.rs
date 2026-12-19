@@ -209,8 +209,6 @@ pub(super) enum Stage {
     Select,
     /// `need`: a chunk's solid masks and slot sizes.
     Size,
-    /// A stage no sync laps ([`SyncStats::pack_us`]).
-    Pack,
     /// Per sync and per record: the light-sample ranges' rebuild and writes, the dropped
     /// ranges' flush and each record's emissive check.
     LightPlace,
@@ -225,7 +223,7 @@ pub(super) enum Stage {
 }
 
 /// Stages of [`Stage`].
-const STAGES: usize = 8;
+const STAGES: usize = 7;
 
 /// The sync's wall time split by [`Stage`]: each switch ([`StageClock::lap`]) adds the time
 /// since the last switch to the stage it leaves, so the stages of one sync sum to the time
@@ -291,7 +289,6 @@ impl StageClock {
         let us = |s: Stage| self.ns[s as usize] / 1000;
         st.select_us = us(Stage::Select);
         st.size_us = us(Stage::Size);
-        st.pack_us = us(Stage::Pack);
         st.light_place_us = us(Stage::LightPlace);
         st.light_note_us = us(Stage::LightNote);
         st.light_us = st.light_place_us + st.light_note_us;

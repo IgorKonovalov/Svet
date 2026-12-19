@@ -20,14 +20,14 @@ impl Run {
         w.belt.fill(&order, &structures);
     }
 
-    /// An item's name: an entity's (the built-in walker past the entries) or a structure's.
+    /// An item's name: an entity's or a structure's.
     pub(super) fn item_name(&self, item: belt::Item) -> String {
         let lib = &self.modes.walkers.library;
         match item {
             belt::Item::Entity(i) => lib
                 .entries
                 .get(i)
-                .map_or(crate::entities::library::BUILTIN_NAME, |e| &e.name)
+                .map_or("", |e| e.name.as_str())
                 .to_owned(),
             belt::Item::Structure(j) => self
                 .modes
@@ -95,8 +95,7 @@ impl Run {
             return w.clear_preview();
         };
         let entry = match w.pick_at(i) {
-            Pick::Builtin => None,
-            Pick::Rig(i) => Some(i),
+            Pick::Rig(i) => i,
             Pick::Refused(why) => {
                 w.clear_preview();
                 return self.say_once(why);
@@ -105,7 +104,7 @@ impl Run {
         let table = self.world.materials();
         let w = &self.modes.walkers;
         let extent = w.extent_of(entry, table);
-        let body = entry.and_then(|i| w.library.entries.get(i)?.viewer()?.body);
+        let body = w.library.entries.get(entry).and_then(|e| e.viewer()?.body);
         let kind = match body {
             Some(svet_assets::rig::RigBody::Surface { .. }) => belt::Stand::Surface,
             _ => belt::Stand::Floor,
@@ -268,8 +267,8 @@ impl Run {
                 Some(_) => {
                     w.newest.push(true);
                     let p = w.placed.last().expect("just placed");
-                    let e = p.entry.and_then(|i| w.library.entries.get(i));
-                    let name = e.map_or(crate::entities::library::BUILTIN_NAME, |e| &e.name);
+                    let e = w.library.entries.get(p.entry);
+                    let name = e.map_or("", |e| e.name.as_str());
                     let clip = e
                         .and_then(|e| e.viewer())
                         .and_then(|v| p.play.clip_name(v.loaded.as_ref()?));

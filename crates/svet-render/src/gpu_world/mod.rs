@@ -199,10 +199,10 @@ impl std::error::Error for GpuWorldError {}
 ///
 /// The `*_us` fields split the sync's wall time on the render thread by stage, in
 /// microseconds, read on the wall clock: every moment between the sync's start and its return
-/// is in exactly one of `select_us`, `size_us`, `pack_us`, `light_us`, `copy_us`, `alloc_us`
+/// is in exactly one of `select_us`, `size_us`, `light_us`, `copy_us`, `alloc_us`
 /// and `far_us`, so they sum to the sync's wall. `select_us`: the window's moves, the feed's pull
 /// and the walk of the pending set; `size_us`: `need`, a chunk's solid masks and slot sizes,
-/// at selection and again as the upload's backstop; `pack_us`: a stage no sync laps, 0;
+/// at selection and again as the upload's backstop;
 /// `light_us`: `light_place_us` plus `light_note_us`; `copy_us`: the records' and table's runs
 /// and the staging-belt copies; `alloc_us`: the upload's brick loop (each brick's slot words
 /// packed, its slot allocated and staged, the emitter rescan set filled), the
@@ -225,8 +225,6 @@ pub struct SyncStats {
     pub entering_looked_up: u64,
     /// Sizing chunks' solid masks and slots, in microseconds.
     pub size_us: u64,
-    /// A stage no sync laps: 0.
-    pub pack_us: u64,
     /// The light-sample work, `light_place_us` plus `light_note_us`, in microseconds.
     pub light_us: u64,
     /// The per-sync part of `light_us`: the light-sample ranges' release, rebuild and writes,
@@ -244,8 +242,8 @@ pub struct SyncStats {
     /// The part of `select_us` and `alloc_us` spent acquiring chunk locks, in microseconds.
     pub lock_us: u64,
     /// The stage clock's span, from its first read to its last: the time the stages split.
-    /// Each stage is truncated to whole microseconds on its own, so the eight stages
-    /// (`light_us` holds two) sum to at most this and less than 8 us under it.
+    /// Each stage is truncated to whole microseconds on its own, so the seven stages
+    /// (`light_us` holds two) sum to at most this and less than 7 us under it.
     pub span_us: u64,
     /// Bricks inserted into the written records' emitter rescan sets, repeats counted: a
     /// written brick and each of its face neighbours inside the chunk, in a record that emits.

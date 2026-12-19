@@ -956,42 +956,6 @@ fn a_long_diagonal_capsule_allocates_spans_only_for_the_brick_rows_it_reaches() 
     assert_eq!(world.voxel_hash(), 0x2b8d_1391_b1a8_0d45);
 }
 
-#[test]
-fn the_crisp_flag_is_a_row_property_only() {
-    assert!(!Material::named("rock").flags.contains(MaterialFlags::CRISP));
-    let mut t = test_table();
-    assert!((0..=5).all(|id| !t.is_crisp(id)));
-    let wood = t.push(Material {
-        flags: MaterialFlags::CRISP,
-        ..Material::named("wood")
-    });
-    assert!(t.is_crisp(wood));
-    assert!(!t.is_crisp(wood + 1));
-
-    // The same carve on two worlds differing only in material 3's CRISP flag.
-    let mut crisp = test_table();
-    let mut rows: Vec<Material> = crisp.rows()[1..].to_vec();
-    rows[2].flags = rows[2].flags | MaterialFlags::CRISP;
-    crisp = MaterialTable::new();
-    for m in rows {
-        crisp.push(m);
-    }
-    assert!(crisp.is_crisp(3));
-    let source = FnSource(|v: [i32; 3]| if v[2] < 3 { 3 } else { 0 });
-    let (mut smooth_world_writer, _residency) =
-        World::generate(test_extent(), &source, &test_table()).into_writer();
-    let smooth_world = std::sync::Arc::clone(smooth_world_writer.world());
-    let (mut crisp_world_writer, _residency) =
-        World::generate(test_extent(), &source, &crisp).into_writer();
-    let crisp_world = std::sync::Arc::clone(crisp_world_writer.world());
-    let op = sphere10(Mode::Carve);
-    let a = smooth_world_writer.apply(&op).unwrap();
-    let b = crisp_world_writer.apply(&op).unwrap();
-    assert_eq!(a, b);
-    assert!(!a.changed_from.is_empty());
-    assert_eq!(world_hash(&smooth_world), world_hash(&crisp_world));
-}
-
 /// Two carves on one chunk between two pulls give a reader one chunk to upload: the change
 /// feed (`World::changes`) holds the chunk once, and its bricks are the union of what each
 /// carve changes alone on a fresh world, so the one upload carries both.

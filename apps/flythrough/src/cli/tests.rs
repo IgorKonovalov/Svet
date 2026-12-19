@@ -192,11 +192,8 @@ fn logic_selects_native_or_the_component() {
     }
 }
 
-/// `--exposure` takes `auto` (the default) or a positive number; `--adaptation` a preset
-/// (eye by default; read in the level, where no source sets a ceiling); `--adapt` four
-/// numbers replacing the preset's constants and floor; `--metering` centre (the default) or
-/// average. Each refuses anything else: `--adapt` with three numbers, a negative constant or a
-/// negative floor.
+/// `--exposure` takes `auto` (the default) or a positive number; `--metering` centre (the
+/// default) or average.
 #[test]
 fn exposure_flags_parse_and_refuse_bad_values() {
     let d = parse_args_from(argv(&["--level"])).unwrap();
@@ -204,31 +201,11 @@ fn exposure_flags_parse_and_refuse_bad_values() {
         d.start_lighting().exposure,
         Exposure::Auto(AutoExposure::eye())
     );
-    let a = parse_args_from(argv(&[
-        "--exposure",
-        "2.5",
-        "--adaptation",
-        "symmetric",
-        "--adapt",
-        "0.1,0.5,2,0.01",
-        "--metering",
-        "average",
-    ]))
-    .unwrap();
+    let a = parse_args_from(argv(&["--exposure", "2.5", "--metering", "average"])).unwrap();
     assert_eq!(a.start_lighting().exposure, Exposure::Manual(2.5));
-    assert_eq!(a.light.adaptation, hud::Adaptation::Symmetric);
     let auto = a.start_auto();
-    assert_eq!(
-        [auto.tau_light, auto.tau_cone, auto.tau_rod, auto.cone_floor],
-        [0.1, 0.5, 2.0, 0.01]
-    );
     assert_eq!(auto.metering, Metering::Average);
     assert_eq!(auto.key, 0.18);
-    let i = parse_args_from(argv(&["--level", "--adaptation", "instant"]));
-    assert_eq!(
-        i.unwrap().start_lighting().exposure,
-        Exposure::Auto(AutoExposure::instant())
-    );
     for (args, err) in [
         (
             &["--exposure", "bright"][..],
@@ -237,22 +214,6 @@ fn exposure_flags_parse_and_refuse_bad_values() {
         (
             &["--exposure", "0"],
             "--exposure takes auto or a positive number, not 0",
-        ),
-        (
-            &["--adaptation", "cat"],
-            "--adaptation takes eye, symmetric or instant, not cat",
-        ),
-        (
-            &["--adapt", "0.15,1,4"],
-            "--adapt takes LIGHT,CONE,ROD,FLOOR: four numbers, none negative, not 0.15,1,4",
-        ),
-        (
-            &["--adapt", "0.15,-1,4,0.01"],
-            "--adapt takes LIGHT,CONE,ROD,FLOOR: four numbers, none negative, not 0.15,-1,4,0.01",
-        ),
-        (
-            &["--adapt", "0.15,1,4,-0.01"],
-            "--adapt takes LIGHT,CONE,ROD,FLOOR: four numbers, none negative, not 0.15,1,4,-0.01",
         ),
         (
             &["--metering", "spot"],
@@ -565,8 +526,6 @@ fn the_outdoor_source_and_its_flags_parse() {
         svet_render::sky::Body::sun([0.0, 0.0, 1.0]).angular_radius,
         svet_render::sky::SUN_ANGULAR_RADIUS
     );
-    let r = parse_args_from(argv(&["--source", "outdoor", "--sky-rays", "4"])).unwrap();
-    assert_eq!(r.start_lighting().sky_rays, 4);
     assert_eq!(
         parse_args_from(argv(&["--source", "outdoor"]))
             .unwrap()
@@ -574,17 +533,6 @@ fn the_outdoor_source_and_its_flags_parse() {
             .sky_rays,
         1
     );
-    // --sky-rays 0 is bake only, and the banner names it.
-    let r = parse_args_from(argv(&["--source", "outdoor", "--sky-rays", "0"])).unwrap();
-    assert_eq!(r.start_lighting().sky_rays, 0);
-    let line = r.start_modes(0.0).line();
-    assert!(line.contains("sky rays 0,"), "{line}");
-    for bad in ["5", "x"] {
-        assert!(
-            parse_args_from(argv(&["--sky-rays", bad])).is_err(),
-            "{bad}"
-        );
-    }
     for flag in ["--sun-radius", "--moon-radius"] {
         for bad in ["0", "11", "x"] {
             assert!(parse_args_from(argv(&[flag, bad])).is_err(), "{flag} {bad}");
@@ -592,7 +540,7 @@ fn the_outdoor_source_and_its_flags_parse() {
     }
     assert!(parse_args_from(argv(&["--day-length", "0"])).is_err());
     assert!(parse_args_from(argv(&["--sky", "maybe"])).is_err());
-    // The outdoor start exposure, unless `--exposure` or `--adaptation` is given.
+    // The outdoor start exposure, unless `--exposure` is given.
     let outdoor = AutoExposure {
         min: 1e-4,
         max: 16.0,
@@ -603,10 +551,6 @@ fn the_outdoor_source_and_its_flags_parse() {
     assert_eq!(
         start(&["--source", "outdoor", "--exposure", "1"]),
         Exposure::Manual(1.0)
-    );
-    assert_eq!(
-        start(&["--source", "outdoor", "--adaptation", "eye"]),
-        Exposure::Auto(AutoExposure::eye())
     );
     assert_eq!(start(&["--level"]), Exposure::Auto(AutoExposure::eye()));
     for extra in [&["--vault"][..], &["--room", "12"], &["--level"]] {
@@ -792,7 +736,7 @@ fn internal_scale_and_sharpen_parse_and_refuse_unknown_values() {
 
 /// `--upscaler` picks the frame's upscaler and scale: `off` is scale 1 whatever
 /// `--internal-scale` says; FSR 2 takes `--internal-scale` and `--sharpen`. Without it the
-/// scale decides: no flag is `fsr2` at 1.5 with sharpening 0.5; `--internal-scale 1` is
+/// scale decides: no flag is `fsr2` at 2 with sharpening 0.5; `--internal-scale 1` is
 /// `off`.
 #[test]
 fn upscaler_picks_the_kind_and_scale() {

@@ -1,10 +1,10 @@
 //! The placed entities: the set the frame draws, each placement's model and playback, the
-//! built-in walkers' walk and eye lights, and the HUD row and banner words they give.
+//! walkers' eye lights, and the HUD row and banner words they give.
 
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use svet_entity::{EntityId, EntitySet, Model, Pose};
+use svet_entity::{EntityId, EntitySet, Model, Pose, Q14_ONE, Quat};
 
 use crate::viewer::{Loaded, Play, Viewer, placed};
 use svet_render::{
@@ -13,35 +13,56 @@ use svet_render::{
 };
 use svet_world::MaterialTable;
 
-use super::library::{Library, Source};
+use super::library::{Library, WALKER_NAME};
 use super::mover::{Mover, Stance};
-use super::walker::{
-    EYE_LIGHT_AT, EYE_LIGHT_COLOR, EYE_LIGHT_INTENSITY, FLOOR_SEARCH, RING_RADIUS, WALK_RADIUS,
-    WALK_SPEED, WALK_STRIDES, WALK_SWING, facing, model, pose, rows,
-};
+
+/// A walker's eye light: warm, intensity 150, casting shadows, not bouncing.
+pub const EYE_LIGHT_COLOR: [f32; 3] = [1.0, 0.7, 0.4];
+pub const EYE_LIGHT_INTENSITY: f32 = 150.0;
+/// Where the eye light sits in the head's space, in 1/256 model voxel: between the eyes'
+/// centres in x and z, one model voxel in front of the face (a light inside the head would be
+/// shadowed by it).
+pub const EYE_LIGHT_AT: [i32; 3] = [3 * 256, -256, 896];
+/// The ring `--entities` places entities on: 3 m around the spawn.
+pub const RING_RADIUS: f32 = 30.0;
+/// How far down from the ring's points an entity looks for the floor, in voxels.
+pub(crate) const FLOOR_SEARCH: i64 = 200;
+
+/// A turn of `angle` radians about axis `axis` (0 x, 1 y, 2 z) in Q14.
+pub fn turn(axis: usize, angle: f32) -> Quat {
+    let (s, c) = (0.5 * angle).sin_cos();
+    let mut q = [(c * Q14_ONE as f32).round() as i16, 0, 0, 0];
+    q[1 + axis] = (s * Q14_ONE as f32).round() as i16;
+    Quat(q)
+}
+
+/// The yaw that turns a model at `at` to face `eye` (its front is -y at yaw 0).
+pub fn facing(at: [f32; 3], eye: [f32; 3]) -> f32 {
+    let (dx, dy) = (eye[0] - at[0], eye[1] - at[1]);
+    // -y turned by yaw about z is (sin yaw, -cos yaw).
+    dx.atan2(-dy)
+}
 
 /// How far the ghost's shaded colour mixes toward the ghost colour (ADR-0074).
 pub const GHOST_TINT: f32 = 0.35;
 
-/// One placed entity: its id, where it stands and which way it faces when placed, the walk's
-/// clock then (a built-in walker's), its library entry (`None` for the built-in walker), its
-/// own playback of that entry's clips, and its mover when the entry's rig has a body (its
-/// pose then follows the mover's state; `feet` and `yaw` stay the placement's record).
+/// One placed entity: its id, where it stands and which way it faces when placed, its library
+/// entry, its own playback of that entry's clips, and its mover when the entry's rig has a
+/// body (its pose then follows the mover's state; `feet` and `yaw` stay the placement's
+/// record).
 #[derive(Clone, Debug)]
 pub struct Placed {
     pub id: EntityId,
     pub feet: [f32; 3],
     pub yaw: f32,
-    pub since: f32,
-    pub entry: Option<usize>,
+    pub entry: usize,
     pub play: Play,
     pub mover: Option<Mover>,
 }
 
 impl PartialEq for Placed {
     fn eq(&self, o: &Self) -> bool {
-        (self.id, self.feet, self.yaw, self.since, self.entry)
-            == (o.id, o.feet, o.yaw, o.since, o.entry)
+        (self.id, self.feet, self.yaw, self.entry) == (o.id, o.feet, o.yaw, o.entry)
             && (self.play.clip, self.play.paused, self.play.ticks)
                 == (o.play.clip, o.play.paused, o.play.ticks)
             && self.mover == o.mover
@@ -61,25 +82,21 @@ pub struct FrameGhost {
     pub corner: [i32; 3],
 }
 
-/// What a placement takes: the built-in walker, a library entry's rig, or why the selected
-/// entry cannot be placed.
+/// What a placement takes: a library entry's rig, or why the selected entry cannot be placed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pick {
-    Builtin,
     Rig(usize),
     Refused(String),
 }
 
 /// The testbed's entities: the set the frame draws, the placements in order, the library
-/// they are placed from, the built-in walker's model and its handle once uploaded, the entity
-/// under the crosshair, and the counts the frame drew last. Two are equal when they place the
-/// same entities alike (the set follows from the placements).
+/// they are placed from, the entity under the crosshair, and the counts the frame drew last.
+/// Two are equal when they place the same entities alike (the set follows from the
+/// placements).
 #[derive(Clone, Debug, Default)]
 pub struct Walkers {
     pub set: EntitySet,
     pub placed: Vec<Placed>,
-    model: Option<Arc<Model>>,
-    pub handle: Option<ModelHandle>,
     /// `--entities N`'s ring, placed on the first frame that has the world.
     pub ring: u32,
     /// What `4` removes, newest last: `true` an entity, `false` a light.
@@ -91,19 +108,16 @@ pub struct Walkers {
     /// them; 0 and 0 before.
     pub pool_used: u64,
     pub pool_total: u64,
-    /// Whether placed built-in walkers carry their eye lights (on by default).
+    /// Whether placed walker rigs carry their eye lights (on by default).
     pub eye_lights_off: bool,
-    /// Whether the wander is on (off by default): every body wanders and the built-in walkers
-    /// walk their circle.
+    /// Whether the wander is on (off by default): every body wanders.
     pub walking: bool,
     /// The movers' tick ([`super::tick`]).
     pub ticker: super::tick::Ticker,
     /// The run's seed and the placements made so far: each mover's wander stream.
     pub seed: u64,
     placements: u64,
-    /// Seconds walked: the walk's clock, held while the walk is off.
-    pub clock: f32,
-    /// The entities library: an empty one places the built-in walker.
+    /// The entities library; an empty library refuses placements with a diagnostic notice.
     pub library: Library,
     /// Each entry's still icon, made off the frame thread (`super::icon`).
     pub icons: super::icon::Icons,
@@ -137,11 +151,11 @@ pub struct Walkers {
 impl PartialEq for Walkers {
     fn eq(&self, o: &Self) -> bool {
         (self.placed == o.placed)
-            && (self.handle, self.ring, &self.newest) == (o.handle, o.ring, &o.newest)
+            && (self.ring, &self.newest) == (o.ring, &o.newest)
             && (self.drawn, self.parts, self.over) == (o.drawn, o.parts, o.over)
             && (self.pool_used, self.pool_total) == (o.pool_used, o.pool_total)
             && self.eye_lights_off == o.eye_lights_off
-            && (self.walking, self.clock) == (o.walking, o.clock)
+            && self.walking == o.walking
             && (self.library.selected, self.aimed) == (o.library.selected, o.aimed)
             && self.belt == o.belt
     }
@@ -156,23 +170,13 @@ impl Walkers {
         }
     }
 
-    /// No entity yet; `ring` placed on the ring once the world is there, the built-in
-    /// walkers walking from the first frame when `walking` (`--entities-walk`).
+    /// No entity yet; `ring` placed on the ring once the world is there, wandering from the
+    /// first frame when `walking` (`--entities-walk`).
     pub fn with_ring_walking(ring: u32, walking: bool) -> Self {
         Self {
             walking,
             ..Self::with_ring(ring)
         }
-    }
-
-    /// The built-in walker's model, built on first use from `table`'s walker rows; `None`
-    /// without them.
-    pub fn model(&mut self, table: &MaterialTable) -> Option<Arc<Model>> {
-        if self.model.is_none() {
-            let (body, eye) = rows(table)?;
-            self.model = Some(Arc::new(model(body, eye)));
-        }
-        self.model.clone()
     }
 
     /// These entities wandering on `seed`'s streams.
@@ -202,23 +206,24 @@ impl Walkers {
         self.library.flagged_mut()
     }
 
-    /// What a placement of the selected entry takes: the built-in walker with no library.
+    /// What a placement of the selected entry takes, or a diagnostic refusal when the library
+    /// has no usable entry.
     pub fn pick(&self) -> Pick {
         self.pick_at(self.library.selected)
     }
 
-    /// What a placement of library entry `i` takes: the built-in walker past the entries.
+    /// What a placement of library entry `i` takes, or a diagnostic refusal past the entries.
     pub fn pick_at(&self, i: usize) -> Pick {
         let Some(e) = self.library.entries.get(i) else {
-            return Pick::Builtin;
+            let why = self.library.notes.first().cloned().unwrap_or_else(|| {
+                "entities library has no entries; pass --library-dir or --model".to_owned()
+            });
+            return Pick::Refused(why);
         };
         if let Some(err) = e.error() {
             return Pick::Refused(format!("{}: {err}", e.name));
         }
-        match e.source {
-            Ok(Source::Builtin) => Pick::Builtin,
-            _ => Pick::Rig(i),
-        }
+        Pick::Rig(i)
     }
 
     /// Places the selected entry with its feet at `feet`, facing `eye`; whether it placed.
@@ -238,8 +243,7 @@ impl Walkers {
             println!("{e}");
         }
         let entry = match self.pick() {
-            Pick::Builtin => None,
-            Pick::Rig(i) => Some(i),
+            Pick::Rig(i) => i,
             Pick::Refused(why) => return Err(why),
         };
         self.place_entry(table, entry, feet, facing(feet, eye))
@@ -249,48 +253,38 @@ impl Walkers {
     pub fn place_entry(
         &mut self,
         table: &MaterialTable,
-        entry: Option<usize>,
+        entry: usize,
         feet: [f32; 3],
         yaw: f32,
     ) -> Result<EntityId, String> {
         self.place_at(table, entry, Stance::floor(feet, yaw))
     }
 
-    /// Places `entry` (`None` the built-in walker) at `stance`: a rig at its entry's selected
-    /// clip's tick 0, on a playback of its own, with a mover standing there when the rig has a
-    /// body ([`Mover::new`]), else stood at the point turned the yaw.
+    /// Places library entry `entry` at `stance`: its rig at its entry's selected clip's tick
+    /// 0, on a playback of its own, with a mover standing there when the rig has a body
+    /// ([`Mover::new`]), else stood at the point turned the yaw.
     pub fn place_at(
         &mut self,
-        table: &MaterialTable,
-        entry: Option<usize>,
+        _table: &MaterialTable,
+        entry: usize,
         stance: Stance,
     ) -> Result<EntityId, String> {
         let (feet, yaw) = (stance.point, stance.yaw);
         let index = self.placements;
-        let (model, pose, play, mover) = match entry {
-            None => {
-                let model = self
-                    .model(table)
-                    .ok_or("walker: no walker rows in this world's table")?;
-                (model, pose(feet, yaw, 0.0), Play::default(), None)
+        let e = self.library.entries.get(entry).ok_or("no such entry")?;
+        let v = e.viewer().ok_or_else(|| format!("{}: not a rig", e.name))?;
+        let Some(l) = &v.loaded else {
+            return Err(format!("model {}: not built", e.name));
+        };
+        let play = Play::start(l, v.play.clip);
+        let now = play.poses(l).0;
+        let (model, pose, mover) = match v.body {
+            Some(body) => {
+                let (up, fwd) = (stance.up, stance.forward);
+                let m = Mover::new(body, feet, up, fwd, (self.seed, index), now);
+                (l.model.clone(), m.now.clone(), Some(m))
             }
-            Some(i) => {
-                let e = self.library.entries.get(i).ok_or("no such entry")?;
-                let v = e.viewer().ok_or_else(|| format!("{}: not a rig", e.name))?;
-                let Some(l) = &v.loaded else {
-                    return Err(format!("model {}: not built", e.name));
-                };
-                let play = Play::start(l, v.play.clip);
-                let now = play.poses(l).0;
-                match v.body {
-                    Some(body) => {
-                        let (up, fwd) = (stance.up, stance.forward);
-                        let m = Mover::new(body, feet, up, fwd, (self.seed, index), now);
-                        (l.model.clone(), m.now.clone(), play, Some(m))
-                    }
-                    None => (l.model.clone(), placed(&now, feet, yaw), play, None),
-                }
-            }
+            None => (l.model.clone(), placed(&now, feet, yaw), None),
         };
         let id = self.set.insert(model, pose).map_err(|e| e.to_string())?;
         self.placements += 1;
@@ -298,7 +292,6 @@ impl Walkers {
             id,
             feet,
             yaw,
-            since: self.clock,
             entry,
             play,
             mover,
@@ -342,8 +335,8 @@ impl Walkers {
             else {
                 continue;
             };
-            for p in (self.placed.iter_mut().chain(self.preview.iter_mut()))
-                .filter(|p| p.entry == Some(i))
+            for p in
+                (self.placed.iter_mut().chain(self.preview.iter_mut())).filter(|p| p.entry == i)
             {
                 let name = p.play.clip_name(&old).map(str::to_owned);
                 p.play.rebind(name.as_deref(), l);
@@ -385,13 +378,9 @@ impl Walkers {
         self.placed.iter().chain(self.preview.iter())
     }
 
-    /// The uploaded handle placement `p` is drawn under: its entry's, or the built-in
-    /// walker's.
+    /// The uploaded handle placement `p` is drawn under.
     fn handle_of(&self, p: &Placed) -> Option<ModelHandle> {
-        match p.entry {
-            None => self.handle,
-            Some(i) => self.library.entries.get(i)?.viewer()?.handle,
-        }
+        self.library.entries.get(p.entry)?.viewer()?.handle
     }
 
     /// The frame's list: every placed entity under its model's uploaded handle, those whose
@@ -402,12 +391,11 @@ impl Walkers {
             .collect()
     }
 
-    /// Refreshes each listed entity's drawn parts ([`Walkers::displays`]): a built-in walker
-    /// as the set poses it, a body between its mover's last two ticks at the tick's fraction
-    /// ([`super::tick::Ticker::alpha`]), any other rig instance between its own clip's two
-    /// ticks around now ([`svet_render::DisplayPose::between_into`]). The list and each entry's storage are kept
-    /// across frames, so built-in walkers allocate nothing per entity; a rig instance samples
-    /// its own two poses.
+    /// Refreshes each listed entity's drawn parts ([`Walkers::displays`]): a body between its
+    /// mover's last two ticks at the tick's fraction ([`super::tick::Ticker::alpha`]), any
+    /// other rig instance between its own clip's two ticks around now
+    /// ([`svet_render::DisplayPose::between_into`]). The list and each entry's storage are
+    /// kept across frames.
     pub fn refresh_displays(&mut self) {
         let mut n = 0;
         let alpha = self.ticker.alpha();
@@ -418,7 +406,7 @@ impl Walkers {
                 .get(k)
                 .or(self.preview.as_ref())
                 .expect("k < total");
-            let Some((model, pose)) = self.set.get(p.id) else {
+            let Some((model, _pose)) = self.set.get(p.id) else {
                 continue;
             };
             let Some(handle) = self.handle_of(p) else {
@@ -430,10 +418,10 @@ impl Walkers {
             }
             let slot = &mut self.displays[n];
             (slot.0, slot.1) = (p.id, handle);
-            let fits = match (p.entry, &p.mover) {
-                (_, Some(m)) => slot.2.between_into(model, &m.prev, &m.now, alpha),
-                (Some(i), None) => {
-                    let Some(l) = self.library.entries[i]
+            let fits = match &p.mover {
+                Some(m) => slot.2.between_into(model, &m.prev, &m.now, alpha),
+                None => {
+                    let Some(l) = self.library.entries[p.entry]
                         .viewer()
                         .and_then(|v| v.loaded.as_ref())
                     else {
@@ -447,7 +435,6 @@ impl Walkers {
                     crate::viewer::place_into(sb, &b, p.feet, p.yaw);
                     slot.2.between_into(model, sa, sb, alpha)
                 }
-                (None, None) => slot.2.of_into(model, pose),
             };
             n += usize::from(fits);
         }
@@ -491,15 +478,20 @@ impl Walkers {
         &self.displays[..self.shown]
     }
 
-    /// Each placed built-in walker's eye light, in placement order, while they are on: the
-    /// frame takes those that fit the list's free slots.
+    /// Each placed walker rig's eye light, in placement order, while they are on: the frame
+    /// takes those that fit the list's free slots.
     pub fn eye_lights(&self) -> Vec<svet_render::Light> {
         if self.eye_lights_off {
             return Vec::new();
         }
         self.placed
             .iter()
-            .filter(|p| p.entry.is_none())
+            .filter(|p| {
+                self.library
+                    .entries
+                    .get(p.entry)
+                    .is_some_and(|e| e.name == WALKER_NAME)
+            })
             .filter_map(|p| {
                 let (model, pose) = self.set.get(p.id)?;
                 let at = pose.part_point(model, 1, EYE_LIGHT_AT)?;
@@ -532,41 +524,10 @@ impl Walkers {
         }
     }
 
-    /// Where walker `p` stands at `clock` seconds of walk, its yaw and its legs' swing: on a
-    /// circle of [`WALK_RADIUS`] through where it was placed, walking anticlockwise (seen from
-    /// above) at [`WALK_SPEED`] and facing along the circle, its legs swinging [`WALK_SWING`]
-    /// either way at [`WALK_STRIDES`]. The circle's centre lies [`WALK_RADIUS`] to the
-    /// walker's left as placed, so at the clock it was placed (`since`) it stands at its feet,
-    /// faces its yaw and has its legs together: the walk starts where it stands. Walkers placed
-    /// facing different ways start at different angles on their circles, so a ring does not
-    /// walk in step.
-    pub fn walk_pose(p: &Placed, clock: f32) -> ([f32; 3], f32, f32) {
-        let t = clock - p.since;
-        // The front at yaw y is (sin y, -cos y); anticlockwise about a centre at angle a from
-        // it the motion is (-sin a, cos a), the front when a = y + pi.
-        let a0 = p.yaw + std::f32::consts::PI;
-        let center = [
-            p.feet[0] - WALK_RADIUS * a0.cos(),
-            p.feet[1] - WALK_RADIUS * a0.sin(),
-        ];
-        let turned = t * WALK_SPEED / WALK_RADIUS;
-        let a = a0 + turned;
-        let feet = [
-            center[0] + WALK_RADIUS * a.cos(),
-            center[1] + WALK_RADIUS * a.sin(),
-            p.feet[2],
-        ];
-        let yaw = p.yaw + turned;
-        let swing = WALK_SWING * (std::f32::consts::TAU * WALK_STRIDES * t).sin();
-        (feet, yaw, swing)
-    }
-
     /// Advances by `dt` seconds: each rig's own clip (the viewer's row and the next
     /// placement's) and every rig instance's, posing it at its clip's tick now (a body's
     /// pose is its mover's, set at the movers' tick, [`Walkers::tick_movers`]; the ghost's
-    /// mover never ticks and holds its state on this clip); and the walk while it is on,
-    /// posing every placed built-in walker ([`Walkers::walk_pose`]); while it is off the
-    /// walkers hold their poses.
+    /// mover never ticks and holds its state on this clip).
     pub fn step(&mut self, dt: f32) {
         for e in &mut self.library.entries {
             if let Some(v) = e.viewer_mut() {
@@ -576,9 +537,11 @@ impl Walkers {
         let ghost_at = self.placed.len();
         let all = self.placed.iter_mut().chain(self.preview.iter_mut());
         for (k, p) in all.enumerate() {
-            let Some(i) = p.entry else { continue };
-            let Some(l) = self.library.entries[i]
-                .viewer()
+            let Some(l) = self
+                .library
+                .entries
+                .get(p.entry)
+                .and_then(|e| e.viewer())
                 .and_then(|v| v.loaded.as_ref())
             else {
                 continue;
@@ -597,15 +560,6 @@ impl Walkers {
             };
             let _ = self.set.set_pose(p.id, pose);
         }
-        if !self.walking {
-            return;
-        }
-        self.clock += dt;
-        for p in self.placed.iter().filter(|p| p.entry.is_none()) {
-            let (feet, yaw, swing) = Self::walk_pose(p, self.clock);
-            // A walker's pose has its four parts, so it always fits its model.
-            let _ = self.set.set_pose(p.id, pose(feet, yaw, swing));
-        }
     }
 
     /// The placement the clip keys act on: the aimed entity's, else the newest.
@@ -618,7 +572,7 @@ impl Walkers {
     /// The target's entry name and built rig, when it is a rig's instance.
     fn target_rig(&self) -> Option<(usize, &str, &Loaded)> {
         let k = self.target()?;
-        let e = &self.library.entries[self.placed[k].entry?];
+        let e = self.library.entries.get(self.placed[k].entry)?;
         Some((k, e.name.as_str(), e.viewer()?.loaded.as_ref()?))
     }
 
@@ -740,28 +694,66 @@ impl Walkers {
 
 #[cfg(test)]
 mod tests {
+    use super::super::library::{self, load_walker, walker_rig_path, with_entity_materials};
     use super::super::sync_models;
-    use super::super::walker::{WALK_RADIUS, WALK_SWING, model, pose, rows, with_walker};
     use super::*;
-    use svet_entity::Q14_ONE;
+
+    fn walker_walkers(table: &MaterialTable) -> Walkers {
+        let mut viewer = Viewer::open(&walker_rig_path(), Some("walk".into())).expect("opens");
+        assert_eq!(viewer.build_pending(table), None);
+        Walkers::default().with_viewer(Some(viewer))
+    }
+
+    #[test]
+    fn a_walker_faces_the_eye() {
+        // At yaw 0 the front is -y: an eye at -y gives yaw 0, one at +x a quarter turn.
+        assert!(facing([0.0; 3], [0.0, -5.0, 0.0]).abs() < 1e-6);
+        let q = facing([0.0; 3], [5.0, 0.0, 0.0]);
+        assert!((q - std::f32::consts::FRAC_PI_2).abs() < 1e-6, "{q}");
+    }
+
+    #[test]
+    fn missing_library_returns_clean_diagnostic_without_panicking() {
+        let table = with_entity_materials(&MaterialTable::new());
+        let missing = std::path::Path::new("/nonexistent/svet-no-such-library-0168");
+        let lib = library::scan(missing);
+        assert!(lib.entries.is_empty());
+        assert_eq!(lib.notes.len(), 1);
+        assert!(
+            lib.notes[0].contains("svet-no-such-library-0168"),
+            "{:?}",
+            lib.notes
+        );
+
+        let mut w = Walkers::with_ring(4).with_library(lib);
+        let err = w
+            .place_selected(&table, [0.0; 3], [0.0, -9.0, 0.0])
+            .expect_err("missing library refuses placement");
+        assert!(err.contains("svet-no-such-library-0168"), "{err}");
+
+        // `--entities 4` ring placement reports cleanly and places zero entities.
+        w.place_ring(&table, [0.0; 3], |_, _| Some(0.0));
+        assert!(w.placed.is_empty());
+        assert_eq!(w.ring, 0);
+    }
 
     #[test]
     fn the_hud_row_and_the_banner_count_the_walkers() {
-        let table = with_walker(&MaterialTable::new());
-        let mut w = Walkers::default();
+        let table = with_entity_materials(&MaterialTable::new());
+        let mut w = walker_walkers(&table);
         assert!(w.place(&table, [0.0; 3], [0.0, -9.0, 0.0]));
         assert!(w.place(&table, [9.0, 0.0, 0.0], [0.0, -9.0, 0.0]));
-        (w.drawn, w.parts, w.over) = (2, 8, 0);
+        (w.drawn, w.parts, w.over) = (2, 12, 0);
         let mut row = String::new();
         w.write_row(&mut row);
-        assert_eq!(row, "entities 2/64 parts 8/512 over 0");
+        assert_eq!(row, "entities 2/64 parts 12/512 over 0");
         assert_eq!(w.count_words(), "entities 2/64");
         w.remove_newest();
         assert_eq!(w.placed.len(), 1);
         assert_eq!(w.set.len(), 1);
     }
 
-    /// Plan 0078 Phase 3 done-when 4: the instance table's write over 64 walking walkers
+    /// Plan 0078 Phase 3 done-when 4: the instance table's write over 64 walkers
     /// allocates nothing after the first of 101 writes (the walkers' display poses refreshed in
     /// place between them; the mirror's `set_entity_displays` is this write and two
     /// `write_buffer` calls).
@@ -771,8 +763,8 @@ mod tests {
         use crate::test_support::counting;
         use svet_render::internals::EntityInstances;
 
-        let table = with_walker(&crate::cave_materials());
-        let mut w = Walkers::default();
+        let table = with_entity_materials(&crate::cave_materials());
+        let mut w = walker_walkers(&table);
         for i in 0..64 {
             let feet = [(i % 8) as f32 * 20.0, (i / 8) as f32 * 20.0, 2.0];
             assert!(w.place(&table, feet, [0.0, -9.0, 2.0]));
@@ -795,41 +787,47 @@ mod tests {
         }
         assert!(bytes[0] > 0, "the first write grows the scratch");
         assert_eq!(bytes[1..], [0; 100]);
-        assert_eq!((inst.entities_drawn(), inst.parts_drawn()), (64, 256));
-        assert!(inst.entities_moved());
+        assert_eq!((inst.entities_drawn(), inst.parts_drawn()), (64, 384));
     }
 
-    /// Plan 0078 Phase 2 done-when 2: with the walker uploaded the row reads `pool 5/8192 KB`
-    /// (4156 B rounded up), and `pool 0/8192 KB` once the pool is cleared and read again.
+    /// Plan 0078 Phase 2 done-when 2: with the walker uploaded the row shows the pool bytes
+    /// rounded up to KB, and `pool 0/8192 KB` once the pool is cleared and read again.
     #[test]
     fn the_hud_row_shows_the_pool() {
         use super::super::Bookkeeping;
 
-        let table = with_walker(&MaterialTable::new());
-        let mut w = Walkers::default();
+        let table = with_entity_materials(&MaterialTable::new());
+        let (model, _) = load_walker(&table);
+        let want_bytes = library::pool_bytes(&model);
+        let want_kb = want_bytes.div_ceil(1024);
+        let mut w = walker_walkers(&table);
         assert!(w.place(&table, [0.0; 3], [0.0, -9.0, 0.0]));
-        (w.drawn, w.parts, w.over) = (1, 4, 0);
+        (w.drawn, w.parts, w.over) = (1, 6, 0);
         let mut pool =
             Bookkeeping::new(svet_render::settings::BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
         assert_eq!(sync_models(&mut w, &mut pool, &table), None);
-        assert_eq!(pool.0.used_bytes(), 4156);
+        assert_eq!(pool.0.used_bytes(), want_bytes);
         let row = |w: &Walkers| {
             let mut row = String::new();
             w.write_row(&mut row);
             row
         };
-        assert_eq!(row(&w), "entities 1/64 parts 4/512 over 0 pool 5/8192 KB");
+        assert_eq!(
+            row(&w),
+            format!("entities 1/64 parts 6/512 over 0 pool {want_kb}/8192 KB")
+        );
         pool.0.clear();
         assert_eq!(sync_models(&mut w, &mut pool, &table), None);
-        assert_eq!(row(&w), "entities 1/64 parts 4/512 over 0 pool 0/8192 KB");
+        assert_eq!(row(&w), "entities 1/64 parts 6/512 over 0 pool 0/8192 KB");
     }
 
     /// `` ` `` shows the count in the banner (`run::keys` passes it to `show_lights`), and the HUD's
     /// mode block gains the walkers' row once one is placed.
     #[test]
     fn the_banner_names_the_walkers_after_the_key() {
-        let table = with_walker(&MaterialTable::new());
-        let mut m = crate::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
+        let table = with_entity_materials(&MaterialTable::new());
+        let mut m = crate::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0)
+            .with_walkers(walker_walkers(&table));
         let mut rows = String::new();
         m.write_rows(&mut rows);
         assert!(!rows.contains("entities"), "no walker, no row");
@@ -844,162 +842,23 @@ mod tests {
                 .lines()
                 .any(|l| l == "entities 2/64")
         );
-        (m.walkers.drawn, m.walkers.parts) = (2, 8);
+        (m.walkers.drawn, m.walkers.parts) = (2, 12);
         let mut rows = String::new();
         m.write_rows(&mut rows);
         assert!(
             rows.lines()
-                .any(|l| l == "entities 2/64 parts 8/512 over 0"),
+                .any(|l| l == "entities 2/64 parts 12/512 over 0"),
             "{rows}"
         );
-    }
-
-    /// The menu's `wander` sets the built-in walkers walking and names the mode in the banner;
-    /// the HUD row gains `wander`. A walker walks a 2 m circle from where it stands, facing along it, its legs
-    /// swinging 30 degrees either way; off, it holds its pose.
-    #[test]
-    fn the_walk_key_names_its_mode_and_walks_the_circle() {
-        let table = with_walker(&MaterialTable::new());
-        let mut m = crate::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
-        assert!(m.walkers.place(&table, [50.0, 40.0, 2.0], [50.0, 0.0, 8.0]));
-        let words = m.walkers.toggle_walk();
-        assert_eq!(words, "wander on");
-        m.show_lights(words.to_owned(), 5.0);
-        assert!(m.banner(5.0).unwrap().lines().any(|l| l == "wander on"));
-        (m.walkers.drawn, m.walkers.parts) = (1, 4);
-        let mut rows = String::new();
-        m.write_rows(&mut rows);
-        assert!(
-            rows.lines()
-                .any(|l| l == "entities 1/64 parts 4/512 over 0 wander"),
-            "{rows}"
-        );
-        // Facing -y (yaw 0) the walker's left is +x: the circle's centre is 2 m that way.
-        let center = [50.0 + WALK_RADIUS, 40.0];
-        let mut swings = Vec::new();
-        for _ in 0..240 {
-            m.walkers.step(1.0 / 60.0);
-            let p = m.walkers.placed[0].clone();
-            let (feet, yaw, swing) = Walkers::walk_pose(&p, m.walkers.clock);
-            let r = ((feet[0] - center[0]).powi(2) + (feet[1] - center[1]).powi(2)).sqrt();
-            assert!((r - WALK_RADIUS).abs() < 1e-3, "radius {r}");
-            assert_eq!(feet[2], 2.0);
-            // Facing along the circle: the front is perpendicular to the radius.
-            let front = [yaw.sin(), -yaw.cos()];
-            let along = (front[0] * (feet[0] - center[0]) + front[1] * (feet[1] - center[1])) / r;
-            assert!(along.abs() < 1e-3, "facing {along}");
-            swings.push(swing);
-            let (_, pose_now) = m.walkers.set.get(p.id).unwrap();
-            assert_eq!(*pose_now, pose(feet, yaw, swing));
-        }
-        let most = swings.iter().fold(0f32, |a, s| a.max(s.abs()));
-        assert!((most - WALK_SWING).abs() < 0.01, "swing {most}");
-        assert!((m.walkers.clock - 4.0).abs() < 1e-4);
-        assert_eq!(m.walkers.toggle_walk(), "wander off");
-        let held = m.walkers.set.get(m.walkers.placed[0].id).unwrap().1.clone();
-        m.walkers.step(1.0 / 60.0);
-        assert_eq!(m.walkers.set.get(m.walkers.placed[0].id).unwrap().1, &held);
-        let mut rows = String::new();
-        m.write_rows(&mut rows);
-        assert!(
-            rows.lines()
-                .any(|l| l == "entities 1/64 parts 4/512 over 0")
-        );
-    }
-
-    /// The distance between two poses' roots, in world voxels, and the angle between their
-    /// root turns, in radians.
-    fn apart(a: &Pose, b: &Pose) -> (f32, f32) {
-        let d = (0..3)
-            .map(|i| ((a.root.0[i] - b.root.0[i]) as f32 / 256.0).powi(2))
-            .sum::<f32>()
-            .sqrt();
-        let q = |p: &Pose| p.root_q.0.map(|v| f32::from(v) / Q14_ONE as f32);
-        let (qa, qb) = (q(a), q(b));
-        let dot = (0..4).map(|i| qa[i] * qb[i]).sum::<f32>().abs().min(1.0);
-        (d, 2.0 * dot.acos())
-    }
-
-    /// The walk starts where a walker stands and stops where it is: its first step moves it
-    /// one step's length (1/60 s at 1 m/s, a sixth of a voxel), not across the circle; a
-    /// stop holds it there, and walking again goes on from there; a walker placed mid-walk
-    /// starts from where it was placed.
-    #[test]
-    fn the_walk_starts_where_the_walker_stands_and_stops_where_it_is() {
-        let table = with_walker(&MaterialTable::new());
-        let mut w = Walkers::default();
-        let step = WALK_SPEED / 60.0;
-        // A step turns a walker 1/120 rad; the angle read back from two Q14 turns is good to
-        // a few hundredths (acos near 1), against the half turn a misplaced start makes.
-        let near = |d: f32, turn: f32| d <= step * 1.01 + 1.0 / 256.0 && turn < 0.05;
-        // Four ways of facing, so the centre's side is checked for each.
-        for (i, eye) in [
-            [50.0, 0.0, 8.0],
-            [90.0, 40.0, 8.0],
-            [50.0, 80.0, 8.0],
-            [0.0, 40.0, 8.0],
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            assert!(w.place(&table, [50.0 + 100.0 * i as f32, 40.0, 2.0], eye));
-        }
-        let placed: Vec<Pose> = w
-            .placed
-            .iter()
-            .map(|p| w.set.get(p.id).unwrap().1.clone())
-            .collect();
-        w.toggle_walk();
-        let mut last = placed.clone();
-        for frame in 0..120 {
-            w.step(1.0 / 60.0);
-            for (k, p) in w.placed.iter().enumerate() {
-                let now = w.set.get(p.id).unwrap().1;
-                let (d, turn) = apart(now, &last[k]);
-                assert!(
-                    near(d, turn),
-                    "walker {k} frame {frame}: moved {d} turned {turn}"
-                );
-                last[k] = now.clone();
-            }
-        }
-        w.toggle_walk();
-        let stopped: Vec<Pose> = w
-            .placed
-            .iter()
-            .map(|p| w.set.get(p.id).unwrap().1.clone())
-            .collect();
-        for _ in 0..30 {
-            w.step(1.0 / 60.0);
-        }
-        for (k, p) in w.placed.iter().enumerate() {
-            assert_eq!(w.set.get(p.id).unwrap().1, &stopped[k], "walker {k} held");
-        }
-        w.toggle_walk();
-        w.step(1.0 / 60.0);
-        for (k, p) in w.placed.iter().enumerate() {
-            let (d, turn) = apart(w.set.get(p.id).unwrap().1, &stopped[k]);
-            assert!(
-                near(d, turn),
-                "walker {k} on again: moved {d} turned {turn}"
-            );
-        }
-        // A walker placed while the clock reads 2 s starts from where it stands.
-        assert!(w.place(&table, [10.0, 300.0, 2.0], [10.0, 0.0, 8.0]));
-        let new = w.placed.last().cloned().unwrap();
-        let at = w.set.get(new.id).unwrap().1.clone();
-        w.step(1.0 / 60.0);
-        let (d, turn) = apart(w.set.get(new.id).unwrap().1, &at);
-        assert!(near(d, turn), "placed mid-walk: moved {d} turned {turn}");
-        assert!(d > 0.5 * step, "placed mid-walk: it walks ({d})");
     }
 
     /// `F12` flips the eye lights and names the mode in the banner; on, each walker carries one
     /// warm shadowing light in front of its eyes, none bouncing.
     #[test]
     fn the_eye_light_key_names_its_mode() {
-        let table = with_walker(&MaterialTable::new());
-        let mut m = crate::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0);
+        let table = with_entity_materials(&MaterialTable::new());
+        let mut m = crate::hud::Modes::new(svet_render::settings::Lighting::default(), 0.0)
+            .with_walkers(walker_walkers(&table));
         // Facing -y: the eye at -y of the feet.
         assert!(m.walkers.place(&table, [10.0, 20.0, 2.0], [10.0, 0.0, 8.0]));
         let lights = m.walkers.eye_lights();
@@ -1013,9 +872,9 @@ mod tests {
             l.flags,
             svet_render::Light::ON | svet_render::Light::SHADOWS
         );
-        // Legs 4, torso 6 and 1.75 up the head in world voxels over the feet; the face is 1.5
-        // voxels in front of the feet's centre, the light half a voxel past it.
-        assert_eq!(l.pos, [10.0, 18.0, 13.75]);
+        // Legs 6, torso 6 and 1.75 up the head in world voxels over the feet (walker.rig);
+        // the face is 1.5 voxels in front of the feet's centre, the light half a voxel past it.
+        assert_eq!(l.pos, [10.0, 18.0, 15.75]);
         let words = m.walkers.toggle_eye_lights();
         m.show_lights(words.to_owned(), 5.0);
         assert!(
@@ -1029,45 +888,17 @@ mod tests {
     }
 
     /// Refreshing the drawn parts allocates nothing per entity once its storage has grown:
-    /// eight built-in walkers allocate nothing from the second refresh on, and each holds its
-    /// set pose's parts; the library walker's instances, each with a body, draw between their
-    /// movers' two poses and allocate nothing either, one instance or four.
+    /// the library walker's instances, each with a body, draw between their movers' two poses
+    /// and allocate nothing, one instance or four.
     #[test]
     fn refreshing_the_displays_allocates_nothing_per_entity() {
         use crate::test_support::counting;
-        use svet_render::DisplayPose;
 
-        let table = with_walker(&crate::cave_materials());
-        let mut w = Walkers::default();
-        for i in 0..8 {
-            assert!(w.place(&table, [i as f32 * 20.0, 0.0, 2.0], [0.0, -9.0, 2.0]));
-        }
-        // Two handles of a pool of the walker's model and one of the viewer's.
+        let table = with_entity_materials(&crate::cave_materials());
+        let (model, _) = load_walker(&table);
         let mut pool = svet_render::internals::VolumePool::new(1 << 20);
-        let (body, eye) = rows(&table).unwrap();
-        let mut handle = || pool.upload(&model(body, eye), &table).unwrap().handle;
-        let (h0, h1) = (handle(), handle());
-        w.handle = Some(h0);
-        w.toggle_walk();
-        let mut bytes = Vec::new();
-        for _ in 0..4 {
-            w.step(1.0 / 60.0);
-            let before = counting::bytes();
-            w.refresh_displays();
-            bytes.push(counting::bytes() - before);
-        }
-        assert!(bytes[0] > 0, "the first refresh grows the storage");
-        assert_eq!(bytes[1..], [0; 3]);
-        assert_eq!(w.displays().len(), 8);
-        for (p, (id, h, d)) in w.placed.iter().zip(w.displays()) {
-            let (model, pose) = w.set.get(p.id).unwrap();
-            assert_eq!((*id, *h), (p.id, h0));
-            assert_eq!(Some(d), DisplayPose::of(model, pose).as_ref());
-        }
-
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("assets/entities/walker/walker.rig");
-        let mut viewer = crate::viewer::Viewer::open(&path, Some("walk".into())).expect("opens");
+        let h1 = pool.upload(&model, &table).unwrap().handle;
+        let mut viewer = Viewer::open(&walker_rig_path(), Some("walk".into())).expect("opens");
         assert_eq!(viewer.build_pending(&table), None);
         viewer.handle = Some(h1);
         let mut w = Walkers::default().with_viewer(Some(viewer));

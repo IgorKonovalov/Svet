@@ -2023,6 +2023,23 @@ In `--path cave` (non-evicting), `light_fit_steps` p99 dropped from `2,019` to `
 `light_free_ranges` p50/p99 from `2,089/2,503` to `565/710` (`-73.0%/-71.6%`), and `belt_copies`
 p99 dropped `-11.9%` (`outdoor`), `-18.0%` (`ruins`) and `-9.2%` (`cave`).
 
+## The editor's frame against the bare fly-through (Plan 0138)
+
+Moved from `docs/nfr.md` section 2 (Plan 0168). `svet-editor` (ADR-0115) vs the bare fly-through
+with the view maximised, same source, path, profile and render size (guess of `+0.3` to `1.0 ms`
+CPU, under `+0.3 ms` GPU), as main-thread and GPU frame p50 ratios.
+
+- Two interleaved pairs, ruins path first 2000 frames at 1920 x 1080, Floor, exclusive perf lock,
+  load 15-27, CPU 79-95 C (`9e9a4d23`, loaded): CPU `1.14` and `1.00`, GPU `1.15` and `1.15`; the
+  bare runs alone read `28.5` and `17.3 ms` CPU, so the pairs sit inside the control's spread.
+  With panels shown at 1920 x 1080: CPU `1.18` and `0.87`, GPU `1.18` and `1.18`.
+- Third pair, read whole after the close (load 5-8, CPU 72-90 C, CPU under the stale 3.30 GHz
+  cap): CPU `0.94`, GPU `1.00`; panels CPU `0.96`, GPU `1.02`. egui's own CPU scopes read
+  `+0.45 ms` (`pass`) and `+0.13 ms` (`tessellate`) p50 with the panels. The GPU p50 sums the
+  run's own pass timers; egui's pass has no timer, so its GPU cost is unattributed.
+- Close ruling (Plan 0138, 2026-12-12): no miss, since a third control run can only widen the
+  spread; a quiet, uncapped re-read with a timer on egui's pass is owed (`docs/backlog.md`).
+
 ## Canyon shadows, far sky and profile parity (Plan 0153)
 
 Interleaved ABBA (`3544bd38` vs merged tip `a55c9d9b`, 16 cells, 0 failed/void), release with

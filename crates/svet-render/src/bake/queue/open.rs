@@ -721,28 +721,9 @@ impl BakeQueue {
         chunks.sort_unstable();
         chunks.dedup();
         let lr = gpu.light_radius();
-        let threads = std::thread::available_parallelism()
-            .map_or(4, std::num::NonZero::get)
-            .clamp(1, 16);
-        let per = chunks.len().div_ceil(threads).max(1);
-        let this = &*self;
-        let faces: Vec<bool> = std::thread::scope(|scope| {
-            let handles: Vec<_> = chunks
-                .chunks(per)
-                .enumerate()
-                .map(|(k, part)| {
-                    let classes = classes.as_slice();
-                    crate::threads::spawn_scoped_named(scope, format!("bake open {k}"), move || {
-                        part.iter()
-                            .map(|&c| this.list(world, ChunkCoord(c), classes).0.faces() > 0)
-                            .collect::<Vec<_>>()
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .flat_map(|h| h.join().expect("a census thread panicked"))
-                .collect()
+        let classes = classes.as_slice();
+        let faces: Vec<bool> = self.list_pool.par_map(&chunks, |&c| {
+            self.list(world, ChunkCoord(c), classes).0.faces() > 0
         });
         let eye = view.eye.map(|v| (v / 64.0).floor() as i32);
         let held = held_by_streamer(view.eye, view.lod_radius, view.resident.is_some());

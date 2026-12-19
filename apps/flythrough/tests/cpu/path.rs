@@ -538,21 +538,21 @@ fn the_window_input_reads_into_controls() {
 }
 
 /// A report written from a fixed series of syncs: 3 in the warm-up with every stage at 9000
-/// us, then 100 whose `pack_us` runs 1 to 100 in a shuffled order (`(37 k mod 100) + 1`),
-/// `size_us` 2 k + 2 for the same k, the other four stages 1 us each and `packed_bricks`
-/// 10 k, `lock_us` k mod 7. `run.json`'s `streaming` holds the 100 measured syncs only: `pack_us` p50 50, p95 95,
-/// p99 99, max 100; `size_us` p50 100 (the 50th of 2..=200 step 2); `sync_us` p50 154 (the
-/// sum's 50th: 3 k + 4 of k = 50; the lock wait is inside the stages, not added);
-/// `packed_bricks` p50 500 and max 1000; `lock_us` max 6. The fields past the six stages
-/// (not in `sync_us`'s sum): `light_place_us` k mod 3 (max 2), `light_note_us` 3 k (p50 150),
-/// `rescan_inserts` 7 k (p99 693, max 700), `clock_reads` 40 + k mod 5 (p50 42, max 44).
+/// us, then 100 whose `alloc_us` runs 1 to 100 in a shuffled order (`(37 k mod 100) + 1`),
+/// `size_us` 2 k for the same k, `select_us`/`light_us`/`copy_us` 1 us each, `far_us` 2 us,
+/// `packed_bricks` 10 k, `lock_us` k mod 7. `run.json`'s `streaming` holds the 100 measured
+/// syncs only: `alloc_us` p50 50, p95 95, p99 99, max 100; `size_us` p50 100 (the 50th of
+/// 2..=200 step 2); `sync_us` p50 155 (the sum's 50th: 3 k + 5 of k = 50; the lock wait is
+/// inside the stages, not added); `packed_bricks` p50 500 and max 1000; `lock_us` max 6. The
+/// fields past the six stages (not in `sync_us`'s sum): `light_place_us` k mod 3 (max 2),
+/// `light_note_us` 3 k (p50 150), `rescan_inserts` 7 k (p99 693, max 700), `clock_reads` 40 +
+/// k mod 5 (p50 42, max 44).
 #[test]
 fn run_json_carries_the_streaming_stages() {
     let mut rec = Recorder::for_path(10.0);
     let warm = svet_render::SyncStats {
         select_us: 9000,
         size_us: 9000,
-        pack_us: 9000,
         light_us: 9000,
         copy_us: 9000,
         alloc_us: 9000,
@@ -567,10 +567,9 @@ fn run_json_carries_the_streaming_stages() {
         let s = svet_render::SyncStats {
             select_us: 1,
             size_us: 2 * k,
-            pack_us: k,
             light_us: 1,
             copy_us: 1,
-            alloc_us: 1,
+            alloc_us: k,
             far_us: 2,
             packed_bricks: 10 * k,
             lock_us: k % 7,
@@ -629,18 +628,17 @@ fn run_json_carries_the_streaming_stages() {
             .unwrap_or_else(|| panic!("{path:?} is not a number"))
     };
     assert_eq!(num(&["streaming", "frames"]), 100.0);
-    assert_eq!(num(&["streaming", "pack_us", "p50"]), 50.0);
-    assert_eq!(num(&["streaming", "pack_us", "p95"]), 95.0);
-    assert_eq!(num(&["streaming", "pack_us", "p99"]), 99.0);
-    assert_eq!(num(&["streaming", "pack_us", "max"]), 100.0);
+    assert_eq!(num(&["streaming", "alloc_us", "p50"]), 50.0);
+    assert_eq!(num(&["streaming", "alloc_us", "p95"]), 95.0);
+    assert_eq!(num(&["streaming", "alloc_us", "p99"]), 99.0);
+    assert_eq!(num(&["streaming", "alloc_us", "max"]), 100.0);
     assert_eq!(num(&["streaming", "size_us", "p50"]), 100.0);
     assert_eq!(num(&["streaming", "select_us", "max"]), 1.0);
     assert_eq!(num(&["streaming", "light_us", "p99"]), 1.0);
     assert_eq!(num(&["streaming", "copy_us", "p50"]), 1.0);
-    assert_eq!(num(&["streaming", "alloc_us", "max"]), 1.0);
     assert_eq!(num(&["streaming", "far_us", "p50"]), 2.0);
-    assert_eq!(num(&["streaming", "sync_us", "p50"]), 156.0);
-    assert_eq!(num(&["streaming", "sync_us", "max"]), 306.0);
+    assert_eq!(num(&["streaming", "sync_us", "p50"]), 155.0);
+    assert_eq!(num(&["streaming", "sync_us", "max"]), 305.0);
     assert_eq!(num(&["streaming", "packed_bricks", "p50"]), 500.0);
     assert_eq!(num(&["streaming", "packed_bricks", "max"]), 1000.0);
     assert_eq!(num(&["streaming", "lock_us", "max"]), 6.0);
@@ -726,7 +724,7 @@ fn the_sync_line_names_its_slowest_sync() {
                     light rewritten 0/0, light first 0/0, light free samples 0/0, light longest \
                     free 0/0, light refused free 0/0, light demand 0/0, pulled changes 0/0, \
                     unread changes 0/0";
-    let slowest = "; slowest 40000 us: select 5000, size 8000, pack 0, light 20000, copy 1000, \
+    let slowest = "; slowest 40000 us: select 5000, size 8000, light 20000, copy 1000, \
                    alloc 6000, far 0; light place 12000, note 8000; packed bricks 4; lock wait 6; \
                    rescan inserts 3000; light bricks 900, emitter bricks 640, fresh records 12, \
                    chunks written 9, samples 16384, evicted 120, refused 3, fit steps 61000, \

@@ -568,3 +568,19 @@ In the 1,800-frame ABBA flights (`live/p5-abba/`), process peak RSS dropped `5,2
 Unit-level outdoor clip-record pool units (`flythrough::gpu_far_field::clip`, llvmpipe, seed 1,
 `r_clip = 4`) fell from `60,538` units (`3,783 KiB`) to `14,925` units (`932 KiB`, `-75.3%`,
 `2,832` solid multi-material bricks at `0` units).
+
+## Shared quad index buffer (Plan 0144) and `Rgba16Float` frame targets (Plan 0149)
+
+Moved from `docs/nfr.md` section 3 (Plan 0168).
+
+- **Plan 0144 (`c0d67757`, ROG GA503QS, Ryzen 9 5900HS, RTX 3080 Laptop 8 GB):** shared `u32`
+  quad index buffer (24 B per quad of the largest uploaded mesh, inside `mesh_bytes`; 64-cell
+  bound 18.9 MB). Forest (Floor and High): `mesh_bytes` 558.6 MB (index buffer 1 574 352 B for
+  65 598 quads), far reserved 715.9 MB, live pool 41.40 M quads, far live 490.1 MB, mirror live
+  487.8 MB, world live total 977.9 MB. Hills: `mesh_bytes` 557.5 MB (index buffer 536 376 B for
+  22 349 quads), far reserved 714.8 MB, live pool 15.00 M quads. Ruins: `mesh_bytes` 557.3 MB
+  (index buffer 326 088 B for 13 587 quads), far reserved 714.6 MB, live pool 25.90 M quads.
+- **Plan 0149 (`6ad8000c`, RTX 3080 Laptop 8 GB):** narrowing `r.color` to `Rgba16Float` and
+  removing `luma_mip5` and `auto_exposure` cut frame-target VRAM to 377.4 MB at Portable 720p
+  (-1.84 MB from 379.3), 502.2 MB at Floor 1080p (-4.15 MB from 506.3), and 877.2 MB at High
+  1080p (-16.59 MB from 893.8).

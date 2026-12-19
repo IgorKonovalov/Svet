@@ -11,7 +11,7 @@
 //! `--autopilot`, `--room` or `--castle`. `--source outdoor` streams the outdoor hills
 //! (`flythrough::outdoor`) under a sky whose time of day the run's clock keeps
 //! (`flythrough::daylight`): `--spawn`, `--time`, `--day-length`, `--sky`; it does not take
-//! `--level`, `--castle`, `--vault`, `--room` or a rig. `--source ruins` streams the ruins demo
+//! `--level`, `--castle`, `--vault` or `--room`. `--source ruins` streams the ruins demo
 //! world (the `ruins` crate: a canyon carved by erosion, with lakes) under the same sky,
 //! started at its `lake` shot; it takes what the outdoor hills refuse less `--spawn`. The
 //! menu's `source` entry switches it in process,
@@ -24,11 +24,11 @@
 //! `--exposure` is given; the banner shows `pose vein` until the camera first moves.
 //!
 //! `flythrough [--seed N] [--level] [--pose vein|patch] [--source cave|level|showcase|outdoor|ruins] [--spawn outside|inside] [--time HH:MM] [--day-length S] [--sky on|off] [--shot NAME] [--vault] [--castle] [--castle-out PATH]
-//! [--castle-shot gate|nave|window|dungeon|crossing|apse|aisle|exterior|ward|ramp|wall|loggia] [--walk] [--render WxH] [--frames N] [--bench N]
+//! [--castle-shot gate|nave|window|dungeon|crossing|apse|aisle|exterior|ward|ramp|wall|loggia|approach|skyline] [--walk] [--render WxH] [--frames N] [--bench N]
 //! [--autopilot] [--census] [--sync-ms MS] [--workers N] [--mirror-pack inline|workers] [--mirror-budget MIB] [--residency R_FULL,R_LOD]
-//! [--headless] [--look PRESET] [--far-normal LO,HI] [--band-census] [--view VIEW]
+//! [--headless] [--look PRESET] [--far-normal LO,HI] [--view VIEW]
 //! [--translucent-layers N] [--hud] [--save PATH] [--replay PATH] [--logic native|wasm[=PATH]]
-//! [--audio] [--audio-debug] [--room METRES] [--room-line] [--thin-rig] [--seam-rig] [--absorption A] [--mic]
+//! [--audio] [--audio-debug] [--room METRES] [--room-line] [--absorption A] [--mic]
 //! [--echo-db DB] [--tail-db DB] [--predelay-ms MS] [--tail-glide] [--direct-delay]
 //! [--flat-mix] [--pad on|off] [--emissive-ore on|off] [--ore-kinds one|three] [--beacon-lights 0|1|2] [--beacon-light-intensity F] [--beacon-share P] [--lamp on|off] [--lamp-toggle N]
 //! [--lamp-kelvin K|white] [--fade-reading]
@@ -63,11 +63,11 @@
 //! the mode and its exposure in EV, the stats HUD's exposure row adds the metered scene and the
 //! settled exposure, and stdout prints that row every half second while the exposure moves.
 //! `--render` fixes the frame's output resolution (the window scales it); `--internal-scale`
-//! renders at the output size divided by it on each edge under FSR 2 (default 1.5: 720p for
+//! renders at the output size divided by it on each edge under FSR 2 (default 2: 540p for
 //! 1080p); `--sharpen S` sets FSR 2's RCAS sharpening, 0 to 1 (default 0.5, 0 off);
 //! `--upscaler off|fsr2` picks the upscaler: `off` renders at the output size, unjittered,
 //! `fsr2` FSR 2 (ADR-0034) at `--internal-scale` with its own jitter; without it the upscaler
-//! is `off` at `--internal-scale 1`, else `fsr2`, so no flag starts in `fsr2` at 1.5.
+//! is `off` at `--internal-scale 1`, else `fsr2`, so no flag starts in `fsr2` at 2.
 //! `--upscaler own` and `--jitter` are refused: the engine's own upscaler is removed. The
 //! quality setting is FSR 2 at scale 1 with the far normal scaled to the same voxels,
 //! `--upscaler fsr2 --internal-scale 1 --far-normal 3,9` (about twice the default's march). In
@@ -112,10 +112,9 @@
 //! face mode's shading normal toward the 27-count gradient where a voxel spans fewer than `HI`
 //! pixels, all the way at `LO` (`LookSettings::far_normal`); the banner and the look line show it
 //! in face mode, `far normal off` in the others, and the menu's `look` leaves it alone. `--view`
-//! starts in a view (`shaded`, `normals`, `hitmask`, `steps`, `cracks`, `albedo`; with
-//! `--frames`, `steps` prints the last frame's mean and p99 steps per ray on exit, and `cracks`
-//! its leaks' share); `F9` cycles the views in that order, the banner naming the view
-//! and the stats HUD adding the cracks view's shares row (`svet_render::settings::ViewMode::Cracks`);
+//! starts in a view (`shaded`, `normals`, `hitmask`, `steps`, `albedo`; with
+//! `--frames`, `steps` prints the last frame's mean and p99 steps per ray on exit);
+//! `F9` cycles the views in that order, the banner naming the view;
 //! `--translucent-layers` sets how many translucent voxels are composited in front of the opaque
 //! hit (default 4, 0 ignores them). `--emissive-ore off` keeps the ore dark (by default it
 //! glows, `flythrough::ORE_EMISSION`, and lights the cave through the light pass's emissive
@@ -269,27 +268,12 @@
 //! whenever the listener's room fan completes (the readings, `Enter`, and `--audio-debug` print it too). Without
 //! `--audio`, `--room-line` runs the room fan with no output device: its block clock never
 //! advances, so a fan completes 8 frames after the start or after a 1 m move.
-//!
-//! `--thin-rig` runs in the bounded thin-feature scene (`flythrough::thin_rig`: a trunk on a
-//! floor with free one-, two- and three-voxel rods, a diagonal branch and two sheets of the
-//! rig's wood), from a camera in front of the trunk; not with `--level`, `--source showcase`,
-//! `--castle`, `--autopilot`, `--vault`, `--room`, `--save` or `--replay`. The wood's row is
-//! crisp (`MaterialFlags::CRISP`).
-//!
-//! `--seam-rig` runs in the bounded seam scene (`flythrough::thin_rig::SeamRig`: a flat rock
-//! wall with an 8 x 8 inlay of the rig's wood set flush in its face, and an L of two wood
-//! slabs on the rock floor), from a camera facing the wall; the same restrictions as
-//! `--thin-rig`, and the wood's row crisp the same way.
-//!
-//! `--crisp none|rock|all` (default none) marks rows of the table crisp when it is built: the
-//! cave's rock row, or every row that is not translucent. Start-up prints `world crisp rows: ...`.
 
 use crate::audio::Mix;
 use crate::castle;
 use crate::fly::CutawayMode;
 use crate::hud::{self};
 use crate::path::{CameraPath, PathMode};
-use crate::setup::CrispRows;
 use crate::showcase::Shot;
 use crate::{LogicChoice, LookPreset};
 use svet_app::Pacing;
@@ -422,12 +406,6 @@ pub struct LookArgs {
     pub(crate) translucent_layers: u32,
     /// `--cutaway`: the cutaway view's start state.
     pub(crate) cutaway: CutawayMode,
-    /// `--crisp`: the rows of the table marked `MaterialFlags::CRISP` when it is built.
-    pub(crate) crisp: CrispRows,
-    /// `--band-census`: print the field surface's band census (`flythrough::band_census`) over
-    /// the chunks mirrored full after the level's first fill, or at the stream's full
-    /// residency.
-    pub(crate) band_census: bool,
     /// `--internal-scale 1|1.5|2`: the output size over the internal size, on each edge.
     pub(crate) internal_scale: RenderScale,
     /// `--sharpen S`: FSR 2's sharpening strength, 0 to 1.

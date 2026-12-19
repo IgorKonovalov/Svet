@@ -276,7 +276,6 @@ const VIEW_NORMALS: u32 = 1u;
 const VIEW_HITMASK: u32 = 2u;
 const VIEW_STEPS: u32 = 3u;
 const VIEW_ALBEDO: u32 = 4u;
-const VIEW_CRACKS: u32 = 5u;
 
 // Params.lighting bits are the prelude's LIGHTING_* (frame/settings.rs). Among them:
 // LIGHTING_AUTO_EXPOSURE, the exposure is automatic (this frame's is the state's `current`, not

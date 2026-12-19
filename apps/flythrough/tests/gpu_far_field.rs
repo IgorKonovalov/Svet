@@ -795,8 +795,8 @@ fn lum3(c: [f32; 3]) -> f64 {
 }
 
 /// The lighting grid of `frame`'s last frame at `size` (full) over `light` (the grid): each
-/// lighting pixel's level and normal are those of the full pixel of its block whose hit it took
-/// (`composite.wgsl`'s `downsample`), found by its position.
+/// lighting pixel's level and normal are those of the full pixel of its block whose hit it took,
+/// found by its position.
 fn lit_pixels(rig: &FarRig, frame: &Frame, size: [u32; 2], light: [u32; 2]) -> Vec<LitPx> {
     use svet_render::debug::{read_float, read_rgba16u, read_rgba32f};
     let (d, q) = (&rig.device, &rig.queue);

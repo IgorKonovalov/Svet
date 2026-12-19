@@ -3,8 +3,8 @@
 //!
 //! Each scene takes the file's rows by name in its own order ([`Selection`]), so the ids the
 //! scenes have always used hold: the cave's four rows (the showcase's own rock and ore in
-//! place of rock and ore), then the showcase's, the castle's, the outdoor hills' or the rigs'
-//! wood. A reload rewrites the GPU rows' fields and re-bakes the chunks holding a
+//! place of rock and ore), then the showcase's, the castle's or the outdoor hills'. A reload
+//! rewrites the GPU rows' fields and re-bakes the chunks holding a
 //! row whose emission moved; a reload that adds, removes or renames a row, or changes a row's
 //! flags or whether it emits, takes effect at the next start. The wall clock read here is the
 //! testbed's, never a crate's.
@@ -14,8 +14,6 @@ use std::time::SystemTime;
 
 use svet_assets::MaterialFile;
 use svet_world::{MaterialId, MaterialTable};
-
-use crate::setup::CrispRows;
 
 /// The material file in the source tree. A run reads `materials.txt` in
 /// [`crate::assets::root`] unless `--materials` names another: this path in a dev build.
@@ -69,8 +67,6 @@ pub const OUTDOOR_ROWS: [&str; 30] = [
     "flower yellow",
     "flower violet",
 ];
-/// The thin and seam rigs' row after the cave's.
-pub const RIG_ROWS: [&str; 1] = ["rig wood"];
 
 /// Seconds between two reads of the file's modified time.
 pub const POLL_SECONDS: f64 = 1.0;
@@ -82,43 +78,25 @@ pub const RESTART_WORDS: &str = "materials: shape changed, restart";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Selection {
     pub names: Vec<&'static str>,
-    /// Rows after `names` that `crisp` leaves alone (the showcase's).
-    pub after_crisp: Vec<&'static str>,
     /// `--emissive-ore`: off clears the ore rows' emission (the ore's and, when selected,
     /// [`crate::cave::ORE_KIND_ROWS`]').
     pub emissive_ore: bool,
-    /// `--crisp`'s rows.
-    pub crisp: CrispRows,
 }
 
 impl Selection {
-    /// The cave's rows followed by `extra`, then `after_crisp`.
-    pub fn cave_and(
-        extra: &[&'static str],
-        after_crisp: &[&'static str],
-        emissive_ore: bool,
-        crisp: CrispRows,
-    ) -> Self {
-        Self::base_and(&CAVE_ROWS, extra, after_crisp, emissive_ore, crisp)
+    /// The cave's rows followed by `extra`.
+    pub fn cave_and(extra: &[&'static str], emissive_ore: bool) -> Self {
+        Self::base_and(&CAVE_ROWS, extra, emissive_ore)
     }
 
     /// `base` (the four rows at the cave's ids, the ore's second, each named in the table by
-    /// the cave's name, so a rig's `rock` is the scene's rock) followed by `extra`, then
-    /// `after_crisp`.
-    pub fn base_and(
-        base: &[&'static str; 4],
-        extra: &[&'static str],
-        after_crisp: &[&'static str],
-        emissive_ore: bool,
-        crisp: CrispRows,
-    ) -> Self {
+    /// the cave's name, so a rig's `rock` is the scene's rock) followed by `extra`.
+    pub fn base_and(base: &[&'static str; 4], extra: &[&'static str], emissive_ore: bool) -> Self {
         let mut names = base.to_vec();
         names.extend_from_slice(extra);
         Self {
             names,
-            after_crisp: after_crisp.to_vec(),
             emissive_ore,
-            crisp,
         }
     }
 
@@ -145,10 +123,6 @@ impl Selection {
         let mut t = MaterialTable::new();
         for (i, &n) in self.names.iter().enumerate() {
             t.push(row(n, (i < CAVE_ROWS.len()).then_some(i))?);
-        }
-        let mut t = self.crisp.apply(&t);
-        for &n in &self.after_crisp {
-            t.push(row(n, None)?);
         }
         Ok(t)
     }
@@ -388,29 +362,20 @@ pub fn ore_kinds_apply(args: &crate::cli::Args) -> bool {
 }
 
 /// The selection `args` names: the cave's rows, then the castle's under `--castle` (after the
-/// outdoor hills' under `--source outdoor`), the hills' under `--source outdoor`, the rigs'
-/// wood under the thin and seam rigs, then the ore's kinds' rows ([`ore_kinds_apply`]); under
-/// the showcase its own base rows and then its glowing rows (after `--crisp`). Under the ruins
-/// the cave's rows alone: the ruins' own rows follow from their crate's file
-/// (`setup::materials`).
+/// outdoor hills' under `--source outdoor`), the hills' under `--source outdoor`, then the
+/// ore's kinds' rows ([`ore_kinds_apply`]); under the showcase its own base rows and then its
+/// glowing rows. Under the ruins the cave's rows alone: the ruins' own rows follow from their
+/// crate's file (`setup::materials`).
 pub fn selection(args: &crate::cli::Args) -> Selection {
     if args.mode.is_showcase() {
-        return Selection::base_and(
-            &SHOWCASE_BASE_ROWS,
-            &[],
-            &SHOWCASE_ROWS,
-            args.light.emissive_ore,
-            args.look.crisp,
-        );
+        return Selection::base_and(&SHOWCASE_BASE_ROWS, &SHOWCASE_ROWS, args.light.emissive_ore);
     }
-    let (extra, after): (&[&'static str], &[&'static str]) = if args.mode.is_outdoor() {
-        (&OUTDOOR_ROWS, &[])
+    let extra: &[&'static str] = if args.mode.is_outdoor() {
+        &OUTDOOR_ROWS
     } else if args.castle {
-        (&CASTLE_ROWS, &[])
-    } else if args.mode.is_thin_rig() || args.mode.is_seam_rig() {
-        (&RIG_ROWS, &[])
+        &CASTLE_ROWS
     } else {
-        (&[], &[])
+        &[]
     };
     let mut extra = extra.to_vec();
     if args.castle && args.mode.is_outdoor() {
@@ -421,7 +386,7 @@ pub fn selection(args: &crate::cli::Args) -> Selection {
     if ore_kinds_apply(args) {
         extra.extend_from_slice(&crate::cave::ORE_KIND_ROWS);
     }
-    Selection::cave_and(&extra, after, args.light.emissive_ore, args.look.crisp)
+    Selection::cave_and(&extra, args.light.emissive_ore)
 }
 
 /// The watch `args` ask for: the file the world started from, when it is a file on disk. The

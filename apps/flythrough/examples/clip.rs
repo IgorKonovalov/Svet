@@ -516,7 +516,7 @@ fn stage(args: &Args, world: &World) -> Result<([f32; 3], f32, Camera), String> 
         }
     };
     let facing = args.facing.map_or_else(
-        || flythrough::walker::facing(feet, shot_eye),
+        || flythrough::entities::facing(feet, shot_eye),
         f32::to_radians,
     );
     let camera = match args.at {
@@ -538,7 +538,7 @@ fn main() -> Result<(), String> {
     }
     let mut viewer = Viewer::open(&args.rig, args.clip.clone())?;
     let (world, _, light_radius) = still::build_world(args.source, args.seed, |t| {
-        flythrough::walker::with_walker(&t)
+        flythrough::entities::library::with_entity_materials(&t)
     });
     let light_radius = args.light.radius.unwrap_or(light_radius);
     if let Some(e) = viewer.build_pending(world.materials()) {

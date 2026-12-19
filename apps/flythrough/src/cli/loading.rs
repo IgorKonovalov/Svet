@@ -19,14 +19,9 @@ pub(crate) struct LoadingArgs {
     /// `--pre-roll-stepped`: the pre-roll waits on the device before each step and has no
     /// box and no cap, so its outcome does not depend on the machine's pace. Headless only.
     pub(crate) pre_roll_stepped: bool,
-    /// `--pipeline-threads N` as given: the start-up build creates its pipelines on `N` scoped
-    /// threads (`svet_render::Frame::with_threads`), 1 to [`MAX_PIPELINE_THREADS`];
-    /// `None` unset, which takes [`svet_render::ThreadPlan`]'s ([`super::Args::thread_plan`]).
+    /// Start-up pipeline thread override (`None` takes `ThreadPlan`'s default).
     pub(crate) pipeline_threads: Option<usize>,
 }
-
-/// The most threads `--pipeline-threads` takes (the engine's start-up build's cap).
-pub(crate) const MAX_PIPELINE_THREADS: usize = 8;
 
 impl Default for LoadingArgs {
     fn default() -> Self {
@@ -96,29 +91,15 @@ pub(crate) fn sections() -> [Section<Parsing>; 2] {
 
 /// The loading screen's rows.
 pub(crate) fn loading_flags() -> Vec<Flag<Parsing>> {
-    vec![
-        Flag::value(
-            &["--loading-screen"],
-            "on|off",
-            "step the start-up and the in-process rebuilds behind loading frames [on in a window, off headless]",
-            |p: &mut Parsing, v| {
-                p.args.loading.screen = Some(v.on_off()?);
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--pipeline-threads"],
-            "N",
-            "create the start-up pipelines (the frame's, the entity set's, the light pass arms') on N threads, 1 to 8 [4 on 16 or more logical CPUs, else 2]",
-            |p: &mut Parsing, v| {
-                p.args.loading.pipeline_threads = Some(v.parse_if(
-                    |n: &usize| (1..=MAX_PIPELINE_THREADS).contains(n),
-                    "a thread count from 1 to 8",
-                )?);
-                Ok(())
-            },
-        ),
-    ]
+    vec![Flag::value(
+        &["--loading-screen"],
+        "on|off",
+        "step the start-up and the in-process rebuilds behind loading frames [on in a window, off headless]",
+        |p: &mut Parsing, v| {
+            p.args.loading.screen = Some(v.on_off()?);
+            Ok(())
+        },
+    )]
 }
 
 /// The diagnostics' rows: flags for tests and readings.
@@ -181,11 +162,7 @@ mod tests {
         assert!(parse_args_from(argv(&["--load-slice", "inf"])).is_err());
     }
 
-    /// `--pipeline-threads` takes 1 to 8; unset it is the thread plan's, 2 below 16 logical CPUs
-    /// and 4 from 16 on, in a window and headless alike, and the thread plan's listers follow
-    /// `--workers` whatever it is; 0, 9 and a word are refused. The `start-up:` line names
-    /// the count (`1 thread`, `4 threads`), the build, its pipelines with their times in build
-    /// order, and its wall time.
+    /// The thread plan's defaults (2 below 16 logical CPUs, 4 from 16 on) and `start-up:` line.
     #[test]
     fn the_pipeline_threads_take_one_to_eight_and_the_start_up_line_names_them() {
         let threads = |a: &[&str]| {
@@ -196,30 +173,9 @@ mod tests {
                 })
             })
         };
-        // Unset: the thread plan's (2 below 16 logical CPUs, 4 from 16 on); the workers and
-        // the listers are the thread plan's for the workers chosen, whatever the pipeline count.
         assert_eq!(threads(&[]), Ok([(2, 4, 2), (4, 8, 6)]));
         assert_eq!(threads(&["--headless"]), Ok([(2, 4, 2), (4, 8, 6)]));
-        assert_eq!(
-            threads(&["--workers", "6", "--pipeline-threads", "3"]),
-            Ok([(3, 6, 1), (3, 6, 8)])
-        );
-        for n in 1..=8 {
-            assert_eq!(
-                threads(&["--pipeline-threads", &n.to_string()]),
-                Ok([(n, 4, 2), (n, 8, 6)])
-            );
-            assert_eq!(
-                threads(&["--headless", "--pipeline-threads", &n.to_string()]),
-                Ok([(n, 4, 2), (n, 8, 6)])
-            );
-        }
-        for bad in ["0", "9", "four", "-1"] {
-            let Err(e) = threads(&["--pipeline-threads", bad]) else {
-                panic!("--pipeline-threads {bad} parsed");
-            };
-            assert!(e.contains("from 1 to 8"), "{bad}: {e}");
-        }
+        assert_eq!(threads(&["--workers", "6"]), Ok([(2, 6, 1), (4, 6, 8)]));
         let times = [
             ("hit", 310.4),
             ("hit entities", 295.0),

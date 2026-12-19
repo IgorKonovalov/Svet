@@ -1,11 +1,11 @@
 # Backlog: Tooling, tests and process
 
-CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0090`, `0146`, `0157`, `0158`, `0164`, `0165`, `0168`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0090`, `0146`, `0157`, `0158`, `0164`, `0165`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Residual CLI topic split and app-dependency edges (2026-12-02, updated 2026-12-19)
 
 Plan 0152 decoupled `svet-editor` from `flythrough` and renamed/split `svet-render` frame internals. Left from `2026-12-02-codebase-health.md` §2: splitting `apps/flythrough/src/cli/{mod,flags}.rs` cleanly by topic, removing `svet-script-wasm`'s dev-dependency on app crate `flythrough-logic` (using a minimal guest fixture), and narrowing `svet-tester` so it does not link the entire `flythrough` rlib just for scene metadata.
-**Pick up:** next idle chore or CLI refactor after [Plan 0158](../plans/0158-settings-split-and-expired-arm-removal.md) and [Plan 0168](../plans/0168-dead-rigs-walker-and-doc-gate-cleanup.md) finish deleting flags.
+**Pick up:** next idle chore or CLI refactor after [Plan 0158](../plans/0158-settings-split-and-expired-arm-removal.md) finishes deleting flags ([Plan 0168](../plans/done/0168-dead-rigs-walker-and-doc-gate-cleanup.md) closed 2026-12-19).
 
 ## `llvmpipe` on CI is built from the pinned Mesa 26.2.6 tarball (2026-11-08)
 
@@ -56,3 +56,18 @@ A post-composite depth-tested line-segment pass in `svet-render` fed an app-owne
 
 `svet-editor` already provides the `svet-inspect` console (`Plan 0138`); bare `flythrough` kept its `Tab` overlay palette (`window 0138a`) without `winit` `KeyEvent::text` argument entry (`set time 21:00`).
 **Pick up:** if the owner wants slash/protocol typing inside bare `flythrough` without opening `svet-editor`.
+
+## Publish core crates to `crates.io` and `docs.rs` (owner, 2026-12-19)
+
+Workspace crates are git-only today, leaving Svet invisible on `crates.io`, `docs.rs`, `lib.rs` and `arewegameyet.rs`. Add package metadata (`description`, `repository`, `readme`, `keywords`, `categories`), verify `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` and `cargo publish --dry-run` in topological order (`svet-world` through `svet-render`, `svet-app`, `svet-runtime`), and cut the first published `0.x` release once the `v0.99.0` API stabilizes.
+**Pick up:** after [Plan 0157](../plans/0157-readme-redesign-and-post-polish-still-refresh.md) (`v0.99.0`) and [Plan 0158](../plans/0158-settings-split-and-expired-arm-removal.md) (settings split) land.
+
+## Best-effort macOS / Metal compilation and smoke target (owner, 2026-12-19)
+
+`ADR-0001` targets Linux Vulkan and Windows Vulkan/DX12 only, which blocks Apple Silicon developers from casually running Svet even though `wgpu` targets Metal natively. Keep Linux/Windows as the performance gates, add a best-effort macOS CI build + Metal compatibility pass (verify `wgpu` bind-group/storage limits, WGSL Metal translation, and `svet-app`/`svet-audio` build assumptions), and document macOS prerequisites (amending `ADR-0001`'s platform row if taken).
+**Pick up:** ahead of `crates.io` / public devlog outreach once `v0.99.0` settles.
+
+## Contributor onboarding: `CONTRIBUTING.md`, Discussions and starter issues (owner, 2026-12-19)
+
+Root `README.md` currently lists no community channel or contribution guide for external visitors. Add a concise `CONTRIBUTING.md` (prerequisites, `scripts/ci-cheap.mjs`, conventional commits, crate ownership), link GitHub Discussions or Discord from `README.md`, and maintain a small set of self-contained starter issues.
+**Pick up:** alongside [Plan 0157](../plans/0157-readme-redesign-and-post-polish-still-refresh.md) or before the first public video devlog push.

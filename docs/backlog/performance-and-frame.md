@@ -1,6 +1,6 @@
 # Backlog: Performance and the frame
 
-GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0110`, `0156`, `0158`, `0161`, `0168`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0110`, `0156`, `0158`, `0161`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Portable on the baseline iGPU misses its 33.3 ms line while the view loads (RENOIR, 2026-12-16, updated 2026-12-19)
 
@@ -49,10 +49,11 @@ Three parked items from `2026-11-26-work-off-the-render-thread.md`:
 - Run server tick, Wasm logic and entity movers on a dedicated tick thread when the first consumer decouples tick rate from render frames.
 - Run live `--source` world switches asynchronously off the render thread so the window stays responsive during rebuilds.
 
-## Start-up: cold first start, warm cave pre-roll and loading stutter (2026-11-16 to 2026-12-18)
+## Start-up: cold first start, warm cave pre-roll and loading stutter (2026-11-16 to 2026-12-19)
 
 Plan 0147 cut startup compute pipelines from `13` to `6` via `OnceLock`, and Plan 0150 cut `--woods sizes` to `611 ms` and `--castle` to `1.54 s`. Still open in `docs/nfr.md` §7: cold NVIDIA driver first-compile (`light` pipeline ~19 s cold), warm `--source cave` under `near` (`4.5 s` vs `3.0 s` line), and `70–140 ms` bake-step frame intervals during the loading screen.
-**Pick up:** before packaging the next public `svet-tester` release archive if startup feels slow.
+- **First-move stagger right after window open (owner, 2026-12-19, window `0154`):** trying to move immediately after a live window opens causes one large stagger/freeze, after which flight is smooth. Unattributed: candidates are initial streaming/bake drain still saturating CPU/GPU (`full residency ~30 s`), first focus-chunk/frustum rescore + `sync`/`far_raster` burst on first camera motion, or first-frame `dt`/mouse-grab hitch. Capture a headless `--profiler-dump` with an early move/pan (`--pan 4` at frame 10 without `--settle-far`) to pinpoint the exact spike scope.
+**Pick up:** alongside [Plan 0161](../plans/0161-view-ordered-streaming-and-atomic-parent-hold.md) (streaming/startup) or before packaging the next public `svet-tester` release archive.
 
 ## Small residencies: `--residency 3,4` hang and `2,3` / `4,6` pre-roll cap (2026-11-20)
 

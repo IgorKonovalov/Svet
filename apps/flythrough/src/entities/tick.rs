@@ -84,9 +84,10 @@ impl Walkers {
         let mut out = Vec::new();
         for p in &mut self.placed {
             let Some(m) = p.mover.as_mut() else { continue };
-            let Some(l) = p
-                .entry
-                .and_then(|i| self.library.entries.get(i))
+            let Some(l) = self
+                .library
+                .entries
+                .get(p.entry)
                 .and_then(|e| e.viewer())
                 .and_then(|v| v.loaded.as_ref())
             else {

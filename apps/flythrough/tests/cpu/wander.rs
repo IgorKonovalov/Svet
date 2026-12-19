@@ -8,9 +8,10 @@ use std::path::Path;
 
 use flythrough::entities::Walkers;
 use flythrough::entities::library;
+use flythrough::entities::library::with_entity_materials;
 use flythrough::entities::mover::{Mover, Stance};
+use flythrough::showcase_materials;
 use flythrough::viewer::material;
-use flythrough::{showcase_materials, walker};
 use svet_entity::{EntityId, Pose};
 use svet_sim::SurfaceEvent;
 use svet_world::hash::Fnv1a;
@@ -23,7 +24,7 @@ const TICKS: u32 = 1500;
 
 /// The showcase's table with the walker's rows, the table the library builds under.
 fn table() -> MaterialTable {
-    walker::with_walker(&showcase_materials())
+    with_entity_materials(&showcase_materials())
 }
 
 /// Whether voxel `p` is solid in the room: a `64^3` box of rock `[0, 64)^3` whose interior
@@ -104,7 +105,7 @@ fn course() -> (World, MaterialTable, Walkers) {
         let i = if k < 8 { wi } else { si };
         let yaw = (pts.draw() % 360) as f32;
         let stance = Stance::floor(pts.floor_point(), yaw.to_radians());
-        w.place_at(&t, Some(i), stance).expect("placed");
+        w.place_at(&t, i, stance).expect("placed");
     }
     assert!(w.placed.iter().all(|p| p.mover.is_some()));
     w.walking = true;
@@ -238,7 +239,7 @@ fn a_dig_under_a_wandering_walker_drops_it() {
             forward: [0.0, -1.0, 0.0],
             yaw: 0.0,
         };
-        let sid = w.place_at(&t, Some(si), up).expect("placed");
+        let sid = w.place_at(&t, si, up).expect("placed");
         let s = w.tick(&world);
         let s = s.iter().find(|(i, _)| *i == sid).expect("ticked").1;
         assert!(
@@ -291,7 +292,7 @@ fn a_wandering_spider_travels_in_the_showcase() {
         .t as f32
         / 256.0;
     let feet = [ring[0], ring[1], ring[2] - drop];
-    w.place_entry(&t, Some(si), feet, walker::facing(feet, eye))
+    w.place_entry(&t, si, feet, flythrough::entities::facing(feet, eye))
         .expect("placed");
     w.walking = true;
     let mut path = Vec::new();
@@ -306,46 +307,4 @@ fn a_wandering_spider_travels_in_the_showcase() {
         *path.last_mut().expect("a second") += len / 256.0;
     }
     assert!(path.iter().all(|&p| p >= 10.0), "voxels a second: {path:?}");
-}
-
-mod reading {
-    use super::*;
-
-    /// The movers' CPU a tick (`Walkers::tick`: every mover, its probe and its pose) with 64
-    /// walkers, then 64 spiders, wandering the room from seeded floor points: 300 ticks to
-    /// spread out, then the median, p99 and max of 600 ticks timed one by one. Run by hand,
-    /// release: `cargo nextest run --release -p flythrough --run-ignored only -E
-    /// 'test(=reading::the_tick_cost_at_64)' --no-capture`.
-    #[test]
-    #[ignore = "reading"]
-    fn the_tick_cost_at_64() {
-        for name in ["walker", "spider"] {
-            let t = table();
-            let world = room(&t);
-            let mut w = walkers(&t);
-            let i = entry(&w, name);
-            let mut pts = Points(64);
-            for _ in 0..64 {
-                let yaw = (pts.draw() % 360) as f32;
-                let stance = Stance::floor(pts.floor_point(), yaw.to_radians());
-                w.place_at(&t, Some(i), stance).expect("placed");
-            }
-            w.walking = true;
-            for _ in 0..300 {
-                w.tick(&world);
-            }
-            let mut us: Vec<f64> = (0..600)
-                .map(|_| {
-                    let at = flythrough::now();
-                    w.tick(&world);
-                    (flythrough::now() - at).as_secs_f64() * 1e6
-                })
-                .collect();
-            us.sort_by(f64::total_cmp);
-            println!(
-                "{name} x64 tick: p50 {:.1} us, p99 {:.1} us, max {:.1} us over 600 ticks",
-                us[299], us[593], us[599]
-            );
-        }
-    }
 }

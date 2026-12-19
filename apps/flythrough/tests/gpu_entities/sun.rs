@@ -278,10 +278,13 @@ fn walker_sun_shadow_golden() {
         pitch: -0.35,
         vfov: 1.2,
     };
-    let (body, eye) = walker::rows(rig.world.materials()).expect("the walker's rows");
-    let model = Arc::new(walker::model(body, eye));
+    let (model, stride) = library::load_walker_clip(rig.world.materials(), "walk", 10);
     let feet = [100.0, 32.0, 2.0];
-    let pose = walker::pose(feet, walker::facing(feet, camera.position.to_array()), 0.5);
+    let pose = flythrough::viewer::placed(
+        &stride,
+        feet,
+        entities::facing(feet, camera.position.to_array()),
+    );
     draw(&mut rig, &[(model, pose)]);
     for _ in 0..8 {
         rig.step(&camera);

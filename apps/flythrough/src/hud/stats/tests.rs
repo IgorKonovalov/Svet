@@ -232,30 +232,6 @@ fn the_steps_row_prints_the_last_frame_s_sample() {
     );
 }
 
-/// The cracks row appears only with a cracks sample, before the format row, and reads the
-/// leaks' share in percent of the hit pixels.
-#[test]
-fn the_cracks_row_prints_the_last_frame_s_shares() {
-    let stats = HudStats {
-        cracks: Some(svet_render::debug::CrackShares {
-            hits: 2000,
-            leaks: 6,
-        }),
-        ..HudStats::default()
-    };
-    let lines = stats.to_string();
-    let lines: Vec<&str> = lines.lines().collect();
-    assert_eq!(lines[lines.len() - 2], "cracks leaks 0.30 %");
-    assert!(lines[lines.len() - 1].starts_with("format "));
-    assert!(
-        !HudStats::default()
-            .to_string()
-            .lines()
-            .any(|l| l.starts_with("cracks ")),
-        "no row without a sample"
-    );
-}
-
 /// The cutaway row follows the camera row while the view is on, and is absent otherwise.
 #[test]
 fn the_cutaway_row_shows_while_the_view_is_on() {

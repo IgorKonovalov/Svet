@@ -11,7 +11,6 @@ use crate::cli::{
 use crate::fly::CutawayMode;
 use crate::outdoor::Spawn;
 use crate::path::{PATH_SEED, PathMode, Scene};
-use crate::setup::CrispRows;
 use crate::showcase::SHOTS;
 use crate::streaming::SYNC_MS;
 use crate::trees::TreeDensity;
@@ -153,8 +152,6 @@ impl Args {
                 view: ViewMode::Shaded,
                 translucent_layers: LookSettings::default().translucent_layers,
                 cutaway: CutawayMode::Auto,
-                crisp: CrispRows::None,
-                band_census: false,
                 internal_scale: DEFAULT_SCALE,
                 sharpen: DEFAULT_SHARPEN,
                 pan: None,
@@ -204,29 +201,19 @@ impl Args {
 
 /// The world the world flags pick, refusing two that exclude each other.
 fn run_mode(g: &Given) -> Result<RunMode, String> {
-    if g.thin_rig && g.seam_rig {
-        return Err("--thin-rig and --seam-rig are two scenes; pick one".to_owned());
-    }
     if g.showcase && g.room.is_some() {
         return Err(SHOWCASE_REFUSES.to_owned());
     }
     if g.room.is_some() && g.level {
         return Err(ROOM_REFUSES.to_owned());
     }
-    if (g.thin_rig || g.seam_rig) && (g.level || g.showcase || g.room.is_some()) {
-        return Err(RIGS_REFUSE.to_owned());
-    }
-    if g.outdoor && (g.level || g.room.is_some() || g.thin_rig || g.seam_rig) {
+    if g.outdoor && (g.level || g.room.is_some()) {
         return Err(super::outdoor::OUTDOOR_REFUSES.to_owned());
     }
-    if g.ruins && (g.level || g.room.is_some() || g.thin_rig || g.seam_rig) {
+    if g.ruins && (g.level || g.room.is_some()) {
         return Err(RUINS_REFUSES.to_owned());
     }
-    Ok(if g.thin_rig {
-        RunMode::ThinRig
-    } else if g.seam_rig {
-        RunMode::SeamRig
-    } else if let Some(edge) = g.room {
+    Ok(if let Some(edge) = g.room {
         RunMode::Room(edge)
     } else if g.showcase {
         RunMode::Showcase
@@ -242,13 +229,11 @@ fn run_mode(g: &Given) -> Result<RunMode, String> {
 }
 
 const RUINS_REFUSES: &str = "--source ruins builds its own canyon; it does not take --level, \
-     --castle, --vault, --room, --thin-rig, --seam-rig, --save or --replay";
+     --castle, --vault, --room, --save or --replay";
 const SHOWCASE_REFUSES: &str = "--source showcase builds its own bounded hall; it does not take \
      --save, --replay, --vault, --autopilot, --room or --castle";
 const ROOM_REFUSES: &str = "--room builds its own world; it does not take --level, --autopilot, \
      --vault, --save or --replay";
-const RIGS_REFUSE: &str = "--thin-rig and --seam-rig build their own world; they do not take \
-     --level, --source showcase, --castle, --autopilot, --vault, --room, --save or --replay";
 
 impl Args {
     /// The start values the source (`self.mode`, and its shot) gives the flags left unset: the
@@ -337,11 +322,6 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     if mode.room().is_some() && (args.autopilot || args.vault || saves) {
         return Err(ROOM_REFUSES.to_owned());
     }
-    if matches!(mode, RunMode::ThinRig | RunMode::SeamRig)
-        && (args.castle || args.autopilot || args.vault || saves)
-    {
-        return Err(RIGS_REFUSE.to_owned());
-    }
     if args.castle && (mode.is_level() || args.vault || mode.room().is_some()) {
         return Err(
             "--castle stands in the streamed cave or on the outdoor hills; it does not take \
@@ -429,11 +409,7 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
         }
     } else if args.mode.is_ruins() {
         Some(Scene::Ruins)
-    } else if args.mode.is_level()
-        || args.mode.room().is_some()
-        || args.mode.is_thin_rig()
-        || args.mode.is_seam_rig()
-    {
+    } else if args.mode.is_level() || args.mode.room().is_some() {
         None
     } else {
         Some(Scene::Cave)
@@ -495,22 +471,6 @@ pub(crate) fn parse_exposure(v: &str) -> Result<Option<f32>, String> {
         .ok_or(format!(
             "--exposure takes auto or a positive number, not {v}"
         ))
-}
-
-/// `--adapt LIGHT,CONE,ROD,FLOOR`: three time constants in seconds and a cone floor, each
-/// finite and not negative.
-pub(crate) fn parse_adapt(v: &str) -> Result<[f32; 4], String> {
-    let bad =
-        || format!("--adapt takes LIGHT,CONE,ROD,FLOOR: four numbers, none negative, not {v}");
-    let parts: Vec<f32> = v
-        .split(',')
-        .map(|p| p.trim().parse::<f32>().map_err(|_| bad()))
-        .collect::<Result<_, _>>()?;
-    let a: [f32; 4] = parts.try_into().map_err(|_| bad())?;
-    if a.iter().any(|x| !x.is_finite() || *x < 0.0) {
-        return Err(bad());
-    }
-    Ok(a)
 }
 
 pub(crate) fn parse_residency(v: &str) -> Result<Residency, String> {

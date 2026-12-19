@@ -1,6 +1,6 @@
 # 0168: Dead rigs, walker and doc-gate cleanup
 
-> **Status:** approved, 2026-12-19
+> **Status:** done, 2026-12-19 (PASS)
 > **Created:** 2026-12-19
 > **Milestone:** M1 to M10 codebase and harness hygiene in `docs/roadmap.md`
 > **Related ADRs:** ADR-0001, ADR-0054, ADR-0105, ADR-0109
@@ -75,18 +75,23 @@ No new public types; `MaterialFlags::CRISP` (`svet-world`), `Stage::Field` (`sve
 
 | phase | owner | state |
 |---|---|---|
-| 1: Remove field-look dead readers, unify `SyncNow` and clean stale comments | dev | not started |
-| 2: Remove built-in procedural walker and scripted `f32` circle | dev | not started |
-| 3: Standing `bake list` worker pool and uncited reading-test / rig-flag pruning | dev | not started |
-| 4: Determinism & Wasm gates, `flythrough.md` `--help` trim and `nfr.md` word-cap gate | dev | not started |
+| 1: Remove field-look dead readers, unify `SyncNow` and clean stale comments | dev | done |
+| 2: Remove built-in procedural walker and scripted `f32` circle | dev | done |
+| 3: Standing `bake list` worker pool and uncited reading-test / rig-flag pruning | dev | done |
+| 4: Determinism & Wasm gates, `flythrough.md` `--help` trim and `nfr.md` word-cap gate | dev | done |
 
 ### Notes
+
+- Phase 1: Removing `SyncNow` and `MaterialFlags::CRISP`/`ViewMode::Cracks`/`SyncStats::pack_us` also touched test and example call sites inside `crates/svet-render/tests/`, `crates/svet-world/tests/`, `crates/svet-assets/tests/`, `apps/flythrough/tests/`, `apps/flythrough/examples/`, and `apps/flythrough/assets/materials.txt` (all within crates/apps named by Phase 1); `apps/castle/tests/palette.rs` lives at `apps/castle/tests/cpu/palette.rs`.
+- Phase 2: Moved `walker` and `walker eye` material rows into `apps/flythrough/assets/materials.txt` (removing `with_walker`; entity rig rows now append via `setup::world_table`), updated `crates/svet-assets/tests/cpu/materials.rs`, and re-blessed `walker_albedo.png`, `walker_shadow.png`, and `walker_sun_shadow.png` on lavapipe for the 6-part `assets/entities/walker/walker.rig`.
+- Phase 3: Kept `apps/flythrough/src/run/far_read.rs` (`--far-read`) because open Plan 0153 cites it; pruned 150 uncited reading tests (keeping the 5 open-plan-cited readings: `the_underground_eye`, `the_underground_eye_streamed`, `the_dig_flash`, `wobble`, `terraces`) plus dead `flythrough::census::brick_counts`, and removed 11 unused testbed rig flags (`scripts/budgets.json` `flythrough flags` `183/184 -> 172/173`).
+- Phase 4: Replaced two float `.max()` calls in `apps/terrain/src/relief.rs` flagged by the new `FLOAT_MINMAX` determinism ban; updated `apps/flythrough/tests/cpu/castle.rs::the_castle_generator_holds_no_floating_point` (moved from `apps/castle/tests/`) to walk `apps/castle/src/` dynamically; wired `scripts/check-nfr-words.mjs` (`<= 5,500` words) into `.github/workflows/ci.yml` and `scripts/ci-cheap.mjs`.
 
 ### Close triggers
 
 - **Public API changed:** `svet_world::MaterialFlags::CRISP`, `svet_runtime::startup::Stage::Field`, `svet_render::ViewMode::Cracks`, `svet_render::SyncStats::pack_us` removed
-- **Budget readings:** `scripts/loc.mjs`, `scripts/check-budgets.mjs` and `light queue: step` CPU reading in `docs/plans/logs/0168.md`
-- **Tip check:** pending
+- **Budget readings:** `scripts/loc.mjs` (`-1,435` Rust code, `-16,273` Rust test, `-17` WGSL, `-19,501` words across `docs/flythrough.md` and `docs/nfr.md`), `scripts/check-budgets.mjs` (`flythrough flags 172/173`, `-15`), and `light queue: step` / `list faces` before/after RTX CPU readings in `docs/plans/logs/0168.md`
+- **Tip check:** exit 0 at `60e97cf9` (`lane.sh phase --since main`, `svet-editor` default + `--no-default-features`, workspace `clippy -D warnings`, `fmt`, `deny`, `ci-cheap.mjs` `22/22`); authoritative `--profile gate` and `--sole` left for fresh close reviewer
 - **Outstanding `human` phases:** none
 
 ## Followups

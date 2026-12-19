@@ -194,52 +194,30 @@ impl BakeQueue {
         dug: &[([i32; 3], Vec<u16>)],
         classes: &Arc<Vec<u8>>,
     ) -> Vec<(ChunkFaces, Held, Vec<HeldPart>, u64)> {
-        let threads = std::thread::available_parallelism()
-            .map_or(4, std::num::NonZero::get)
-            .clamp(1, 16);
-        let per = dug.len().div_ceil(threads).max(1);
         let (cell, hold, traced) = (self.settings.cell, self.dig_store_hold, self.trace_held);
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = dug
-                .chunks(per)
-                .enumerate()
-                .map(|(k, part)| {
-                    crate::threads::spawn_scoped_named(scope, format!("bake digs {k}"), move || {
-                        part.iter()
-                            .map(|(c, near)| {
-                                let faces = self.list(run.world, ChunkCoord(*c), classes).0;
-                                let mut trace = Vec::new();
-                                let mut ns = 0u64;
-                                let held = if hold {
-                                    let mut solid =
-                                        Opaque::about(run.world, &classes[..], *c, near, cell);
-                                    let t = stopwatch();
-                                    let held = held_cells(
-                                        &mut solid,
-                                        words,
-                                        boxes,
-                                        *c,
-                                        &faces,
-                                        near,
-                                        cell,
-                                        traced.then_some(&mut trace),
-                                    );
-                                    ns = u64::try_from(stopwatch().duration_since(t).as_nanos())
-                                        .unwrap_or(u64::MAX);
-                                    held
-                                } else {
-                                    Vec::new()
-                                };
-                                (faces, held, trace, ns)
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .flat_map(|h| h.join().expect("a listing thread panicked"))
-                .collect()
+        self.list_pool.par_map(dug, |(c, near)| {
+            let faces = self.list(run.world, ChunkCoord(*c), classes).0;
+            let mut trace = Vec::new();
+            let mut ns = 0u64;
+            let held = if hold {
+                let mut solid = Opaque::about(run.world, &classes[..], *c, near, cell);
+                let t = stopwatch();
+                let held = held_cells(
+                    &mut solid,
+                    words,
+                    boxes,
+                    *c,
+                    &faces,
+                    near,
+                    cell,
+                    traced.then_some(&mut trace),
+                );
+                ns = u64::try_from(stopwatch().duration_since(t).as_nanos()).unwrap_or(u64::MAX);
+                held
+            } else {
+                Vec::new()
+            };
+            (faces, held, trace, ns)
         })
     }
 

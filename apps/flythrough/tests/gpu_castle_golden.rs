@@ -101,9 +101,7 @@ fn gate_image(world: &svet_world::World, profile: Option<svet_render::Profile>) 
     };
     rig.gpu.set_focus(VoxelCoord(eye));
     for _ in 0..4 {
-        rig.gpu
-            .sync_now(world, &rig.device, &rig.queue)
-            .expect("mirror fits the adapter");
+        sync_now(&mut rig.gpu, world).expect("mirror fits the adapter");
     }
     // The store the cube faces read: the chunks around the eye's.
     rig.bake_around(world, eye, 1, 64);
@@ -184,9 +182,7 @@ fn sun_image(
     use support::*;
     use svet_render::exposure::{AutoExposure, Exposure};
     let mut rig = LookRig::new(world, None)?;
-    while rig
-        .gpu
-        .sync_now(world, &rig.device, &rig.queue)
+    while sync_now(&mut rig.gpu, world)
         .expect("mirror fits the adapter")
         .pending_chunks
         > 0

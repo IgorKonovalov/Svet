@@ -264,13 +264,12 @@ fn spawn() -> Worker {
 
 impl super::Walkers {
     /// Takes the icons made since the last call, then asks for the icon of every entry whose
-    /// model is built and not yet pictured (the built-in walker's from `table`): an icon
-    /// asked for in one call arrives at a later one.
+    /// model is built and not yet pictured: an icon asked for in one call arrives at a later
+    /// one.
     pub fn refresh_icons(&mut self, table: &MaterialTable) {
         self.icons.poll();
         for i in 0..self.library.entries.len() {
             let model = match &self.library.entries[i].source {
-                Ok(super::library::Source::Builtin) => self.model(table),
                 Ok(super::library::Source::Rig(v)) => v.loaded.as_ref().map(|l| l.model.clone()),
                 Err(_) => None,
             };

@@ -1,8 +1,8 @@
 //! The live queue's shared rigs: the hand-built box worlds, the stepped frame and the store
 //! read-backs both `gpu_queue` binaries take.
 
-use super::SyncNow;
 use super::cave_table;
+use super::sync_now;
 use crate::cave::{ORE, ROCK};
 use std::collections::BTreeMap;
 use svet_render::test_support::{FrameSetters, LightSetters};
@@ -156,8 +156,7 @@ pub fn rig(writer: WorldWriter, setup: &Setup) -> Option<Q> {
     };
     let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
     gpu.set_focus(VoxelCoord(setup.eye.map(|v| v.floor() as i32)));
-    gpu.sync_now(&world, &device, &queue)
-        .expect("the mirror fits");
+    sync_now(&mut gpu, &world).expect("the mirror fits");
     let mut frame = new_frame(&device, &queue, setup.pool_bytes);
     frame
         .light_mut()
@@ -194,9 +193,7 @@ impl Q {
         if sync {
             self.gpu
                 .set_focus(VoxelCoord(eye.map(|v| v.floor() as i32)));
-            self.gpu
-                .sync_now(&self.world, &self.device, &self.queue)
-                .expect("the mirror fits");
+            sync_now(&mut self.gpu, &self.world).expect("the mirror fits");
         }
         let view = QueueView {
             eye,
@@ -299,8 +296,7 @@ impl Q {
             self.camera.position.to_array().map(|v| v.floor() as i32),
         ));
         for _ in 0..2 {
-            gpu.sync_now(&self.world, &self.device, &self.queue)
-                .expect("the mirror fits");
+            sync_now(&mut gpu, &self.world).expect("the mirror fits");
         }
         let mut frame = new_frame(&self.device, &self.queue, 16 << 20);
         let extent = self.world.extent();
@@ -315,9 +311,7 @@ impl Q {
     pub fn edit(&mut self, op: &EditOp) {
         let r = self.writer.apply(op).expect("the edit is resident");
         let (min, max) = r.aabb.expect("the edit changed voxels");
-        self.gpu
-            .sync_now(&self.world, &self.device, &self.queue)
-            .expect("the mirror fits");
+        sync_now(&mut self.gpu, &self.world).expect("the mirror fits");
         self.frame.invalidate(min.0, max.0);
     }
 

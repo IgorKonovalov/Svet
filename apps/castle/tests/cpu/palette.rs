@@ -67,7 +67,7 @@ fn voxels(file: &svet_assets::VoxFile) -> Vec<([i32; 3], u8, Option<Stage>)> {
 /// `index_counts` over the stages equals the whole's, and no voxel is in two stages.
 #[test]
 fn the_stages_partition_the_castle() {
-    // The keep, its west tower and spire: castle-local u 250..500, v 180..404, w 0..400.
+    // The church's tiles: castle-local u 250..500, v 180..404, w 0..400.
     let church = |t: &Tile| {
         let hi = [0, 1, 2].map(|k| t.lo[k] + t.size[k] as i32);
         t.lo[0] < 500 && 250 < hi[0] && t.lo[1] < 404 && 180 < hi[1] && t.lo[2] >= 0

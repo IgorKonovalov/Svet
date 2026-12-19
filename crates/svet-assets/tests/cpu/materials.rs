@@ -62,7 +62,6 @@ fn a_table_file_round_trips() {
     assert_eq!(
         names,
         [
-            "rig wood",
             "grass",
             "soil",
             "bark",
@@ -101,6 +100,8 @@ fn a_table_file_round_trips() {
             "flower violet",
             "ore dim",
             "ore beacon",
+            "walker",
+            "walker eye",
         ]
     );
     let text = file.canonical();
@@ -126,7 +127,7 @@ material a b  # a comment
   hardness 4
   acoustic 0.1 0.6 0
   payload 18446744073709551615
-  flags indestructible translucent crisp
+  flags indestructible translucent
 material plain
 ";
     let file = MaterialFile::parse(text).unwrap();
@@ -139,7 +140,7 @@ material plain
     );
     assert_eq!(a.acoustic, [0.1, 0.6, 0.0]);
     assert_eq!(a.payload, u64::MAX);
-    assert_eq!(a.flags, MaterialFlags(7));
+    assert_eq!(a.flags, MaterialFlags(3));
     assert_eq!(file.rows[1], Material::named("plain"));
     assert_eq!(MaterialFile::parse(&file.canonical()).unwrap(), file);
 }

@@ -218,7 +218,7 @@ fn the_exposure_rate_reaches_the_run() {
 #[test]
 fn an_arm_picked_at_start_is_built_while_loading() {
     let stages = |r: &crate::cli::Args| {
-        svet_runtime::startup::Stages::list(true, false, r.light_arms_at_start(), false)
+        svet_runtime::startup::Stages::list(true, r.light_arms_at_start(), false)
             .into_iter()
             .map(svet_runtime::startup::Stage::name)
             .collect::<Vec<_>>()
@@ -437,8 +437,6 @@ fn the_cave_in_a_window_pre_rolls_full_and_the_outdoor_hills_near() {
         RunMode::Showcase,
         RunMode::Outdoor,
         RunMode::Room(32),
-        RunMode::ThinRig,
-        RunMode::SeamRig,
     ];
     for mode in modes {
         let window = if mode == RunMode::Outdoor {

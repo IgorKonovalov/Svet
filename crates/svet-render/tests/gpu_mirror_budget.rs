@@ -47,8 +47,6 @@ fn a_world_past_the_budget_fails_and_leaves_the_mirror_untouched() {
     partial_then_empty(
         &mut gpu,
         &world,
-        &device,
-        &queue,
         10,
         26,
         svet_render::GpuWorldError::PoolTooLarge {
@@ -72,7 +70,7 @@ fn a_world_past_the_budget_fails_and_leaves_the_mirror_untouched() {
             ..GpuWorldConfig::new(MirrorWindow::Fixed(fits.extent()))
         },
     );
-    let st = gpu.sync_now(&fits, &device, &queue).unwrap();
+    let st = sync_now(&mut gpu, &fits).unwrap();
     assert_eq!(st.bricks, 4096);
     assert_eq!(gpu.pool_units(), gpu.reserved_units());
     assert_eq!(gpu.bin_stats()[bin_of(3)].spare, 4 * 1365 - 4096);
@@ -104,7 +102,7 @@ fn pressure_follows_the_units_when_they_run_out() {
         (gpu.reserved_units(), gpu.reserved_records()),
         (6 * 4096, 40)
     );
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let (units, records) = pressure_terms(&gpu);
     assert_eq!(units, 23_040.0 / 24_576.0);
     assert!(units > 0.9 && records < 0.5, "{units} {records}");
@@ -141,7 +139,7 @@ fn pressure_follows_the_records_when_they_run_out() {
     assert_eq!(gpu.allocated_bytes(), gpu.shard_layout().reserved_bytes());
     assert!(gpu.allocated_bytes() <= budget);
     assert!(budget - gpu.allocated_bytes() < PAGE_BYTES + PLACEHOLDER_BYTES);
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     let (units, records) = pressure_terms(&gpu);
     assert_eq!(units, 0.0);
     assert_eq!(records, 37.0 / 40.0);
@@ -172,14 +170,14 @@ fn a_selection_past_the_reservation_net_of_its_frees_still_fails_untouched() {
         },
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert_eq!(gpu.bin_stats()[bin_of(3)].spare, 4 * 1365 - 5120);
     let own = Arc::new(ChunkMips::build(&chunks[0].read().unwrap()));
     to_lod(&world, 0, &own);
     for x in 10..12 {
         to_full(&world, x, &chunks);
     }
-    let st = gpu.sync_now(&world, &device, &queue).unwrap();
+    let st = sync_now(&mut gpu, &world).unwrap();
     assert_eq!(
         (st.chunks, st.deferred_chunks, st.pending_chunks),
         (2, 1, 1)
@@ -193,7 +191,7 @@ fn a_selection_past_the_reservation_net_of_its_frees_still_fails_untouched() {
         gpu.mirrored_chunks(),
         gpu.live_units(),
     );
-    let err = gpu.sync_now(&world, &device, &queue).unwrap_err();
+    let err = sync_now(&mut gpu, &world).unwrap_err();
     assert_eq!(
         err,
         svet_render::GpuWorldError::PoolTooLarge {
@@ -259,7 +257,7 @@ fn one_page_short_uploads_the_nearest_and_defers_the_rest_untouched() {
         },
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert_eq!(gpu.pages_issued(), mip_pages);
     let mips_before = gpu.live_bricks();
     let rb = Readback::new(&device, &queue, &gpu);
@@ -271,7 +269,7 @@ fn one_page_short_uploads_the_nearest_and_defers_the_rest_untouched() {
         world.remove_lod(ChunkCoord([x, 0, 0]));
         to_full(&world, x, &chunks);
     }
-    let st = gpu.sync_now(&world, &device, &queue).unwrap();
+    let st = sync_now(&mut gpu, &world).unwrap();
     assert_eq!(st.chunks, 5);
     assert_eq!(st.deferred_chunks, 3);
     assert_eq!(st.pending_chunks, 3);
@@ -302,7 +300,7 @@ fn one_page_short_uploads_the_nearest_and_defers_the_rest_untouched() {
         let own = Arc::new(ChunkMips::build(&checker[x as usize].read().unwrap()));
         to_lod(&world, x, &own);
     }
-    let st = gpu.sync_now(&world, &device, &queue).unwrap();
+    let st = sync_now(&mut gpu, &world).unwrap();
     assert_eq!(st.deferred_chunks, 0);
     assert_eq!(st.pending_chunks, 0);
     let rb = Readback::new(&device, &queue, &gpu);
@@ -339,7 +337,7 @@ fn a_chunk_whose_bricks_move_past_the_pool_is_deferred_whole() {
     );
     let c = ChunkCoord([0, 0, 0]);
     gpu.set_focus(VoxelCoord([1, 1, 1]));
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert_eq!(gpu.pages_issued(), 2);
     let live = gpu.live_units();
     assert_eq!(live, 64 * 2 + 1024 * 3);
@@ -364,7 +362,7 @@ fn a_chunk_whose_bricks_move_past_the_pool_is_deferred_whole() {
         assert_eq!(r.changed_from, [(0, 64 * 64)]);
     }
     let written = svet_render::debug::bytes_written(&gpu);
-    let err = gpu.sync_now(&world, &device, &queue).unwrap_err();
+    let err = sync_now(&mut gpu, &world).unwrap_err();
     assert_eq!(
         svet_render::debug::bytes_written(&gpu),
         written,
@@ -418,7 +416,7 @@ fn a_page_the_sync_allocated_into_is_not_credited_free() {
         },
     );
     gpu.set_focus(VoxelCoord([1, 1, 1]));
-    gpu.sync_now(&world, &device, &queue).unwrap();
+    sync_now(&mut gpu, &world).unwrap();
     assert_eq!(gpu.live_bricks(), 3 * 512);
     assert_eq!(gpu.pages_issued(), 2);
 
@@ -456,9 +454,7 @@ fn a_page_the_sync_allocated_into_is_not_credited_free() {
         .filter(|b| b.class() == Some(PackedClass::Mask))
         .count();
     assert!(small_mips > 0, "x = 4's mips need 2-unit slots");
-    let st = gpu
-        .sync_now(&world, &device, &queue)
-        .expect("x = 4 waits; the rest uploads");
+    let st = sync_now(&mut gpu, &world).expect("x = 4 waits; the rest uploads");
     assert_eq!((st.chunks, st.deferred_chunks), (2, 1));
     assert!(!gpu.is_mirrored(ChunkCoord([4, 0, 0])));
     assert_eq!(gpu.pending_chunks(), 1);
@@ -489,7 +485,7 @@ fn a_sync_stops_at_its_time_budget() {
 
     let whole_world = fresh();
     let mut whole = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(extent)));
-    let s = whole.sync_now(&whole_world, &device, &queue).unwrap();
+    let s = sync_now(&mut whole, &whole_world).unwrap();
     assert_eq!(s.chunks, 64);
     assert_eq!(s.time_deferred_chunks, 0);
     assert_eq!(s.pending_chunks, 0);
@@ -519,7 +515,7 @@ fn a_sync_stops_at_its_time_budget() {
         },
     );
     split.set_sync_clock(stepping_clock(step, SyncPoint::Uploaded));
-    let s = split.sync_now(&split_world, &device, &queue).unwrap();
+    let s = sync_now(&mut split, &split_world).unwrap();
     assert_eq!(s.chunks, 8, "8 chunks in 8 steps");
     assert_eq!(s.time_deferred_chunks, 56);
     assert_eq!(s.deferred_chunks, 0, "none deferred for space");
@@ -531,7 +527,7 @@ fn a_sync_stops_at_its_time_budget() {
         first_n(8),
         "the nearest 8, as the whole sync ordered them"
     );
-    let s = split.sync_now(&split_world, &device, &queue).unwrap();
+    let s = sync_now(&mut split, &split_world).unwrap();
     assert_eq!(s.chunks, 8);
     assert_eq!(s.time_deferred_chunks, 48);
     assert_eq!(
@@ -543,7 +539,7 @@ fn a_sync_stops_at_its_time_budget() {
     assert_eq!(held, first_n(16), "the second sync starts with the 9th");
     let mut syncs = 2;
     while split.pending_chunks() > 0 {
-        split.sync_now(&split_world, &device, &queue).unwrap();
+        sync_now(&mut split, &split_world).unwrap();
         syncs += 1;
     }
     assert_eq!(syncs, 8);
@@ -579,7 +575,7 @@ fn a_sync_spent_while_sizing_keeps_what_it_sized() {
 
     let whole_world = fresh();
     let mut whole = GpuWorld::with_config(&device, &queue, small(MirrorWindow::Fixed(extent)));
-    let s = whole.sync_now(&whole_world, &device, &queue).unwrap();
+    let s = sync_now(&mut whole, &whole_world).unwrap();
     assert_eq!((s.chunks, s.sized_chunks, s.kept_sizes), (64, 64, 0));
     let coords = whole_world.store().coords();
     let order = |gpu: &GpuWorld| -> Vec<Option<u32>> {
@@ -599,14 +595,14 @@ fn a_sync_spent_while_sizing_keeps_what_it_sized() {
         },
     );
     split.set_sync_clock(stepping_clock(step, SyncPoint::Sized));
-    let s = split.sync_now(&split_world, &device, &queue).unwrap();
+    let s = sync_now(&mut split, &split_world).unwrap();
     assert_eq!(s.sized_chunks, 8, "sizing stops once the budget is spent");
     assert_eq!(s.kept_sizes, 0);
     assert_eq!(s.chunks, 1, "the first sized chunk is written");
     assert_eq!(s.time_deferred_chunks, 7, "the rest of what was sized");
     assert_eq!(s.deferred_chunks, 0);
     assert_eq!(s.pending_chunks, 63);
-    let s = split.sync_now(&split_world, &device, &queue).unwrap();
+    let s = sync_now(&mut split, &split_world).unwrap();
     assert_eq!(
         (s.sized_chunks, s.kept_sizes),
         (8, 7),
@@ -617,7 +613,7 @@ fn a_sync_spent_while_sizing_keeps_what_it_sized() {
     let mut syncs = 2;
     let mut last = s;
     while split.pending_chunks() > 0 {
-        last = split.sync_now(&split_world, &device, &queue).unwrap();
+        last = sync_now(&mut split, &split_world).unwrap();
         assert!(last.sized_chunks <= 8);
         sized += last.sized_chunks;
         syncs += 1;
@@ -639,11 +635,11 @@ fn a_sync_spent_while_sizing_keeps_what_it_sized() {
     assert!(read(split.records()) == read(whole.records()));
 }
 
-/// The first sync of a 4 x 4 x 4 chunk world of [`Mixed`] bricks: its six stages
-/// (`select_us` to `alloc_us`, on the mirror's stage clock) sum to the clock's own span
+/// The first sync of a 4 x 4 x 4 chunk world of [`Mixed`] bricks: its stages
+/// (`select_us` to `far_us`, on the mirror's stage clock) sum to the clock's own span
 /// (`span_us`, its first read to its last) within a tick, the microsecond each of the seven
 /// stages is truncated to (at most the span, less than 7 us under it), so every stage the sync
-/// ran is in one of them (`pack_us` is a stage no sync laps, 0); `light_us` is its
+/// ran is in one of them; `light_us` is its
 /// two parts' sum, and `packed_bricks` is the world's `Full` brick count (each packed once on
 /// the render thread). The wall around the call is printed, not compared.
 #[test]
@@ -673,7 +669,6 @@ fn the_sync_stages_sum_to_its_wall() {
     let stages = [
         s.select_us,
         s.size_us,
-        s.pack_us,
         s.light_us,
         s.copy_us,
         s.alloc_us,
