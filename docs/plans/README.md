@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0172.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0173.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -44,6 +44,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0169](0169-editor-smoothness-rmb-focus-hud-and-inspector.md) | Editor smoothness, RMB focus, HUD and inspector | approved 12-19 | M7, ADR-0124 (proposed). Tools lane after 0164: RMB-fly, settled resize, HUD pills, sliders & hierarchy. +0 knobs. |
 | [0170](0170-live-vox-import-and-3d-ghost-placement.md) | Live vox import and 3D ghost placement | approved 12-19 | M6/M7, ADR-0125 (proposed). After 0169: 4096-row runtime materials, `.vox` browser/drag-drop & 3D ghost stamp/prop. +0 knobs. |
 | [0171](0171-in-editor-performance-profiler-tab-and-tracy-support.md) | In-editor performance profiler tab and Tracy support | approved 12-19 | M7, ADR-0126 (proposed). After 0169: 240f stacked graph, spike freeze, mini-timeline, scope tree & `profiler-tracy`. +0 knobs. |
+| [0172](0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) | Fixed-point rigid-body solver and sparse body pool | draft 12-19 | M8, ADR-0127 (proposed). Physics #1 after Look Polish: `svet-physics` SAT/SI solver, `Prop`/`Debris` & `512`-body sparse pool. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence
@@ -65,6 +66,8 @@ Current order as of 2026-12-19 (following completion of all seven [2026-12-17 de
    - [`0158`](0158-settings-split-and-expired-arm-removal.md) (after `2026-12-22`: expire unpicked arms & split debug levers, freeing ~15+ settings caps) → [`0073`](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) (`settings.toml` + `tree` join) → [`0164`](0164-editor-idle-throttle-and-worldgen-overlays.md) (`svet-editor` idle throttle, warm rehearsals & worldgen overlays) → [`0169`](0169-editor-smoothness-rmb-focus-hud-and-inspector.md) (RMB-fly, UV-cropped splitter resize, embedded HUD pills, sliders/dropdowns & live hierarchy, [ADR-0124](../adrs/0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md)) → [`0170`](0170-live-vox-import-and-3d-ghost-placement.md) (live `.vox` import & 3D ghost stamp/prop, [ADR-0125](../adrs/0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md)) → [`0171`](0171-in-editor-performance-profiler-tab-and-tracy-support.md) (built-in `Profiler` dock tab & `profiler-tracy`, [ADR-0126](../adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md)); [`0090`](0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md) redrafted after `0165`.
 6. **Entities & remaining GPU math perf:**
    - [`0162`](0162-smooth-spider-crawl-support-surface.md) (smooth `SurfaceMover` crawl) → [`0163`](0163-rigs-over-16-parts-and-entity-sockets.md) (`MAX_PARTS = 32` & sockets, [ADR-0123](../adrs/0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md)) → [`0082`](0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md) → `0085a` → [`0084`](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md) → `0085b`; [`0110`](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) amended.
+7. **Full-Stack Physics track (headless CPU parallel after Look Polish `v0.99.0`, ahead of late M10 weather/clouds):**
+   - [`0172`](0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) (Physics 1: `svet-physics` compound brick-box SAT/SI solver, `Prop`/`Debris` LRU & `512`-body sparse pool, [ADR-0127](../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)) → Physics 2–6 in [`backlog/world-and-streaming.md`](../backlog/world-and-streaming.md) (local `Prop` carving, fracture & WGSL micro-rubble; structural stress & voxel-fine `Detach`; character coupling & CCD projectiles; joints & ragdolls; [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) cellular fluids & buoyancy).
 
 ## Conventions
 

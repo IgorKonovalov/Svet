@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0127.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0128.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -26,7 +26,7 @@ the status.
 | [0005](0005-vertical-cylinder-collision-by-integer-conservative-advancement.md) | Character collision as a vertical cylinder swept by integer conservative advancement | accepted |
 | [0006](0006-hrtf-source-and-audio-thread-model.md) | SADIE II HRTFs in a packed f32 format, time-domain FIR, mixer on the device callback | accepted |
 | [0007](0007-server-op-log-byte-channel-shared-and-owned-clients.md) | Server-owned op log replayed from seed, a byte channel, and a client that shares the world in solo play | accepted |
-| [0008](0008-collapse-as-capped-support-flood-and-rigid-vertical-drop.md) | Collapse as a capped support flood on the coarse grid and rigid vertical drop ops, not a rigid-body engine | accepted; drop clause amended by ADR-0016; partly superseded by ADR-0098 (proposed) |
+| [0008](0008-collapse-as-capped-support-flood-and-rigid-vertical-drop.md) | Collapse as a capped support flood on the coarse grid and rigid vertical drop ops, not a rigid-body engine | accepted; drop clause amended by ADR-0016; partly superseded by ADR-0127 (proposed) |
 | [0009](0009-testbed-hud-as-embedded-bitmap-font-overlay-pass.md) | The testbed HUD is an embedded 8 × 8 bitmap font drawn in one overlay pass, with no UI library | accepted |
 | [0010](0010-game-logic-as-a-component-behind-a-logic-trait.md) | The game's server logic is a component behind a `Logic` trait, developed natively and shipped as WebAssembly; Lua is deferred | accepted |
 | [0011](0011-contour-planes-in-attribute-pages-with-procedural-detail.md) | Smooth surfaces from per-voxel contour planes in attribute pages of the brick pool, with procedural per-material detail | accepted; contour surface superseded by ADR-0041, detail removed by Plan 0055 |
@@ -116,7 +116,7 @@ the status.
 | [0095](0095-the-far-fields-clip-levels-are-rasterised-as-meshes-into-a-depth-prepass-that-bounds-the-compute-march.md) | The far field's clip levels are rasterised as meshes into a depth prepass that bounds the compute march; the near field and every secondary ray stay marched | accepted 12-11 (0033), Outcome |
 | [0096](0096-bloom-is-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md) | Bloom is a dual-filter chain over the upscaled image, after FSR 2 and before the tone arithmetic; a level count is the form | accepted (Plan 0119) |
 | [0097](0097-decoration-is-a-seeded-pull-pass-in-a-source-wrapper-over-a-haloed-neighbourhood-with-rules-the-consumer-supplies.md) | Decoration is a seeded pull pass in a source wrapper over a halo'd neighbourhood, with rules the consumer supplies | accepted (Plan 0113) |
-| [0098](0098-collapse-is-rigid-bodies-in-fixed-point-detached-by-the-flood-fractured-by-seed-and-settled-back-into-voxels.md) | Collapse is rigid bodies in fixed point: detached, stepped, fractured by seed, settled back into voxels; chips and dust are the client's | proposed, draft (plan after M10) |
+| [0098](0098-collapse-is-rigid-bodies-in-fixed-point-detached-by-the-flood-fractured-by-seed-and-settled-back-into-voxels.md) | Collapse is rigid bodies in fixed point: detached, stepped, fractured by seed, settled back into voxels; chips and dust are the client's | superseded by ADR-0127 (never accepted) |
 | [0099](0099-the-profilers-deep-view-is-tracy-behind-an-app-feature-and-the-window-keeps-a-stat-row-a-2-s-strip-and-a-freeze-key.md) | The profiler's deep view is Tracy behind an app feature; the window keeps a stat row, a 2 s strip and a freeze key | accepted 2026-12-01 (Plan 0091); supersedes ADR-0092 |
 | [0100](0100-a-decoration-pass-reads-a-halo-shaped-by-what-its-rules-declare-and-chunks-share-no-cache-of-inner-voxels.md) | A decoration pass reads a halo shaped by what its rules declare, and chunks share no cache of inner voxels | accepted 2026-12-03 (Plan 0121), Outcome |
 | [0101](0101-regions-are-seeded-sites-on-a-warped-jittered-lattice-and-what-a-region-plants-is-the-consumers-mix.md) | Regions are seeded sites on a warped jittered lattice, and what a region plants is the consumer's mix | accepted 2026-12-03, Outcome (Plan 0122) |
@@ -145,6 +145,7 @@ the status.
 | [0124](0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md) | Editor viewport interaction is RMB-fly with a free pointer, UV-cropped resize and embedded HUD suppression | proposed (Plan 0169) |
 | [0125](0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md) | Runtime vox import appends rows to a fixed-capacity material slab without reloading the world | proposed (Plan 0170) |
 | [0126](0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md) | svet-editor hosts an in-process frame profiler tab over PuffinCollector and PassTimer beside profiler-tracy | proposed (Plan 0171) |
+| [0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md) | Engine physics is a three-tier fixed-point solver with compound manifolds, two body lifecycles and GPU micro-rubble | proposed (Plan 0172) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

@@ -1,6 +1,16 @@
 # Backlog: World, streaming and structures
 
-World generation, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0154`, `0159`, `0160`, `0161`, `0166`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+World generation, physics slices 2–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0154`, `0159`, `0160`, `0161`, `0166`, `0172`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+
+## Full-stack engine physics slices 2–6 (`ADR-0127`, owner, 2026-12-19)
+
+Follow-on plans on the Physics track after [Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) ([ADR-0127](../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)):
+1. **Physics 2 — Local `Prop` carving, chunk persistence, seeded fracture and GPU micro-rubble:** `Op::CarveBody` in local body space (splitting disconnected components into child `Prop`s), host-chunk disk spill for sleeping `Prop`s, seeded impact plane fracture + powder spill on `Debris`, and Tier 3 WGSL compute micro-rubble chips colliding against `mirror.wgsl`.
+2. **Physics 3 — Structural overhang stress and voxel-fine detachment:** Material tensile/shear load capacity on the coarse grid (overhangs and cantilevers fail under their own weight) plus bounded seed-voxel `Detach` so felling notches cut tree trunks cleanly without lifting 0.8 m floor bricks.
+3. **Physics 4 — Two-way `svet-sim` character coupling and swept CCD projectiles:** Characters push waking bodies, inherit linear/angular surface velocity when riding moving or rotating bodies, carry/throw `Prop`s via spring/weld constraints, and fire fast swept-box/ray CCD projectiles without tunneling.
+4. **Physics 5 — Joints, mechanisms and `svet-entity` ragdolls:** Fixed-point distance/rope, ball-socket, hinge (angle limits + motor), slider/prismatic and breakable constraints, plus clip-to-ragdoll handoff over `svet-entity` rigs.
+5. **Physics 6 — Cellular materials and rigid-body fluid buoyancy:** [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) active-brick `Powder`, `Liquid`, `Decay` and reaction pair step coupled with Archimedes submerged-brick buoyancy and linear/angular fluid drag on `svet-physics` bodies.
+**Pick up:** sequentially after `Plan 0172` closes, parallel on CPU lanes after `v0.99.0` Look Polish (`0153`–`0157`).
 
 ## Sparse far-detail records and analytical far cliff strata (owner, 2026-12-19)
 
