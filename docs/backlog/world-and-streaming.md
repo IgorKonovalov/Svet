@@ -1,6 +1,36 @@
 # Backlog: World, streaming and structures
 
-World generation, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0154`, `0159`, `0160`, `0161`, `0166`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+World generation, physics slices 2–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0154`, `0159`, `0160`, `0161`, `0166`, `0172`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+
+## Full-stack engine physics slices 2–6 (`ADR-0127`, owner, 2026-12-19)
+
+Follow-on plans on the Physics track after [Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) ([ADR-0127](../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)):
+1. **Physics 2 — Local `Prop` carving, chunk persistence, seeded fracture and GPU micro-rubble:** `Op::CarveBody` in local body space (splitting disconnected components into child `Prop`s), host-chunk disk spill for sleeping `Prop`s, seeded impact plane fracture + powder spill on `Debris`, and Tier 3 WGSL compute micro-rubble chips colliding against `mirror.wgsl`.
+2. **Physics 3 — Structural overhang stress and voxel-fine detachment:** Material tensile/shear load capacity on the coarse grid (overhangs and cantilevers fail under their own weight) plus bounded seed-voxel `Detach` so felling notches cut tree trunks cleanly without lifting 0.8 m floor bricks.
+3. **Physics 4 — Two-way `svet-sim` character coupling and swept CCD projectiles:** Characters push waking bodies, inherit linear/angular surface velocity when riding moving or rotating bodies, carry/throw `Prop`s via spring/weld constraints, and fire fast swept-box/ray CCD projectiles without tunneling.
+4. **Physics 5 — Joints, mechanisms and `svet-entity` ragdolls:** Fixed-point distance/rope, ball-socket, hinge (angle limits + motor), slider/prismatic and breakable constraints, plus clip-to-ragdoll handoff over `svet-entity` rigs.
+5. **Physics 6 — Cellular materials and rigid-body fluid buoyancy:** [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) active-brick `Powder`, `Liquid`, `Decay` and reaction pair step coupled with Archimedes submerged-brick buoyancy and linear/angular fluid drag on `svet-physics` bodies.
+**Pick up:** sequentially after `Plan 0172` closes, parallel on CPU lanes after `v0.99.0` Look Polish (`0153`–`0157`).
+
+## Physics-to-audio contact, scrape and fracture event sink (owner, 2026-12-19)
+
+`svet-audio` models voxel ray occlusion and room reverb while [Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) solves rigid-body impulses, but neither emits material-pair contact telemetry for Teardown-style procedural impact, slide/scrape, roll and fracture foley (or Tier 3 GPU spark/dust bursts). Expose a non-authoritative per-tick buffer of `ContactEvent { pos: Fixed3, normal_impulse, tangent_speed, mat_a: MaterialId, mat_b: MaterialId, kind }` drained after `BodyWorld::step` outside wire hashes.
+**Pick up:** fold into Physics 2 right after `Plan 0172` lands, or wire when `voxel-roguelite` hooks physics foley into `svet-audio`.
+
+## Sub-voxel detail (5 cm and 2.5 cm) on off-grid physics props (owner, 2026-12-19)
+
+`svet_entity::Part::detail` ([ADR-0078](../adrs/0078-an-entity-part-has-a-grain-a-detail-finer-than-a-world-voxel-or-a-coarse-factor-of-world-voxels-per-model-voxel.md)) already raycasts and traces `2x` (`5 cm`) and `4x` (`2.5 cm`) volumes in `entity.wgsl`, whereas [Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)'s `RigidBody` assumes `1` body voxel = `1` world voxel (`10 cm`). Carry `detail: u8` (`1, 2, 4`) on `BodyKind::Prop` (scaling `LocalBox` extents by `FIXED_ONE / detail` in OBB SAT and inertia) so physical tools, weapons, lanterns, doors and clutter run at `2.5–5 cm` fidelity inside a `10 cm` world with zero shader changes.
+**Pick up:** Physics 2 (`Op::CarveBody` / prop persistence) after `Plan 0172`, or earlier if sub-voxel authoring covers props.
+
+## 3D spline stamps for tunnels, roads and riverbeds (owner, 2026-12-19)
+
+`StampedSource` places discrete 24-rotated `Prefab` boxes, whereas peer engines (Voxel Plugin 2.0, Enshrouded) author winding caves, dungeon corridors, roads, walls and river channels as continuous 3D splines across streaming chunks. Add a deterministic fixed-point piecewise cubic/Catmull-Rom 3D spline primitive (per-point radius, cross-section profile and carve/fill/surface-replace policy) decomposed into segment AABBs inside `StampedSource`'s flat BVH so disjoint chunks pay zero cost.
+**Pick up:** when `voxel-roguelite` dungeon corridors, `apps/ruins` paths or `Water 2` riverbeds need continuous spline carving or stamping.
+
+## Compacted world save snapshots and op-log checkpoints (owner, 2026-12-19)
+
+`persist.rs` writes one process-cache spill file per evicted chunk (`"not a save format"`), while `LogFile` replays every op from tick 0 (`10,000` carves = `61 ms`), which will not scale to multi-hour campaigns once `ADR-0094` cellular ticks and `ADR-0127` `BodyStep` ops accumulate. Add an atomic, compressed checkpoint archive packing dirty chunks (`Packed` bricks), sleeping `svet-physics` `Prop` state, `MaterialTable` rows and the op-log tail cursor (`tick`), paired with the version migration entry below.
+**Pick up:** before `voxel-roguelite` or `svet-editor` ships persistent multi-session world saves.
 
 ## Sparse far-detail records and analytical far cliff strata (owner, 2026-12-19)
 

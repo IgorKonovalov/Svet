@@ -19,7 +19,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Taken by open plans and ADRs
 
-- **Canyon shadows, `F4` profile shimmer, `STORE_AREA_MAX` trunk clamp, far-cliff `1.0` sky vis and far jitter attribution**: [Plan 0153](plans/0153-canyon-shadows-far-sky-and-profile-parity.md) (closing).
 - **Grand Canyon strata/palette, `HAZE_PEAK` calibration, 1 km horizon haze fade and ruins `outdoor_styles` guard**: [Plan 0154](plans/0154-grand-canyon-strata-relief-and-haze-depth.md).
 - **Castle daylight glass ([ADR-0121](adrs/0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md)), shadowed haze light shafts, dawn blotches/stripes, `castle_sun_nave_golden` fireflies, closed-hall sky glow and `cutaway_level.png` re-bless**: [Plan 0155](plans/0155-castle-daylight-glass-haze-shafts-and-interior-light.md).
 - **Unified 3D sun shadow walk ([ADR-0122](adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md)), giant-trunk settled sun, ruins-lake shadow strip, night `FAR_WALK` removal and distant wall streaks**: [Plan 0156](plans/0156-unified-3d-sun-walk-and-static-normals.md).
@@ -31,15 +30,17 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - **Smooth fixed-point support surface for sporadic spider crawl**: [Plan 0162](plans/0162-smooth-spider-crawl-support-surface.md).
 - **Models over 16 parts (`MAX_PARTS = 32` via per-part AABB culling) and entity sockets ([ADR-0123](adrs/0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md))**: [Plan 0163](plans/0163-rigs-over-16-parts-and-entity-sockets.md).
 - **`svet-editor` idle-draw throttle, `egui` GPU timer, warm `--pre-roll near` rehearsals and worldgen contour / A/B overlays**: [Plan 0164](plans/0164-editor-idle-throttle-and-worldgen-overlays.md).
+- **`svet-editor` RMB-fly navigation, UV-cropped splitter resize, embedded HUD pills, sliders/dropdowns & live hierarchy ([ADR-0124](adrs/0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md)), live `.vox` import & 3D ghost placement ([ADR-0125](adrs/0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md)), and in-editor `Profiler` dock tab + `profiler-tracy` ([ADR-0126](adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md))**: [Plan 0169](plans/0169-editor-smoothness-rmb-focus-hud-and-inspector.md), [Plan 0170](plans/0170-live-vox-import-and-3d-ghost-placement.md), [Plan 0171](plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md).
 - **Scene B dig-5 fresh-hole flash, dirty-neighbour bake parity (`[2, 0, 0]`) and causal stepper device-poll drain**: [Plan 0165](plans/0165-fresh-hole-dig-landing-and-bake-parity.md).
 - **Mountains with `1.5 km` relief, spatial-hash dithered snowlines and `erosion.rs`/`bound.rs` decision**: [Plan 0166](plans/0166-mountains-with-kilometre-relief.md).
 - **Endless 7-hue crystal cave scene and hue-keeping luminance-shoulder tone map**: [Plan 0167](plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md).
 - **Field-look `CRISP` dead readers, built-in walker removal, standing `bake list` pool, uncited reading-test pruning, `check-determinism.mjs` castle glob/`mul_add`, `quick` Wasm check, `flythrough.md` `--help` trim and `nfr.md` word-cap gate**: [Plan 0168](plans/0168-dead-rigs-walker-and-doc-gate-cleanup.md).
 - **Showcase videos, white frame-0 headless exposure seed and clean ground entity staging**: [Plan 0146](plans/0146-a-video-showcase-offline-path-takes.md).
-- **Tall grass, 5 cm cosmetic blades, wind, variety and grass-slope dot/moire baseline check**: [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md).
+- **Opaque `Material::metallic`, NDF-filtered GGX `spec` target and `Rich` glossy reflection march ([ADR-0128](adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md))**: [Plan 0173](plans/0173-opaque-metallic-and-ggx-specular-shading.md).
+- **Near-camera toroidal GPU sub-voxel vegetation ring (`5 cm` vs `2.5 cm`), meadow wildflowers, wind, entity bending, 3D canopy leaf fringes, hanging vines and crown wind ([ADR-0129](adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md))**: [Plan 0127](plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](plans/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md).
 - **Shader math, `f16` and landing-fade `override` tap specialization**: [Plan 0110](plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md).
 - **Liquid surfaces, 4-corner bilinear chunk water/climate tints and Water 2 flow field** ([Plan 0034](plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md)); **weather haze and humidity driver** ([Plan 0036](plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)); **night sky** ([Plan 0037](plans/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md)); **settings file, consumer example and `tree` join** ([Plan 0073](plans/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)); **squash/stretch, staged structures + snapped foundation, entity variants + `MirrorPool::queue` cleanup, and stamped castle pop counter** ([0082](plans/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md), [0084](plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md), [0085](plans/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md), [0090](plans/0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md)).
-- **Chunk-scale dynamics** ([ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)) and **rigid-body collapse** ([ADR-0098](adrs/0098-collapse-is-rigid-bodies-in-fixed-point-detached-by-the-flood-fractured-by-seed-and-settled-back-into-voxels.md)): after M10.
+- **Full-stack engine physics Slice 1 — fixed-point compound rigid-body solver, `Prop`/`Debris` lifecycles and sparse `512`-body `EntityMirror`** ([ADR-0127](adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)): [Plan 0172](plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md). Slices 2–6 and **chunk-scale cellular dynamics** ([ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)) follow on the Physics track (`backlog/world-and-streaming.md`).
 
 ## Standing close-review lists
 
@@ -57,6 +58,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Look and light
 
+- [Projected world-space decals without material-row multiplication](backlog/look-and-light.md#projected-world-space-decals-without-material-row-multiplication-owner-2026-12-19) (12-19) — OBB scorch/blood/crack decal ring in `composite`
 - [Far-field contact GTAO with plane-distance bilateral filter](backlog/look-and-light.md#far-field-contact-gtao-with-plane-distance-bilateral-filter-owner-2026-12-19) (12-19) — after Plan 0156 if far cliffs need crease grounding
 - [Scene look presets and golden-hour atmosphere grade](backlog/look-and-light.md#scene-look-presets-and-golden-hour-atmosphere-grade-archreon-2026-12-01) (12-01) — after Plans 0154, 0159 & 0073
 - [Fallback mean leaking into entity/glass border pixels](backlog/look-and-light.md#a-fallbacks-mean-can-take-a-store-pixels-light-architect-2026-12-07) (12-07) — only if border tint shows
@@ -91,6 +93,11 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## World, streaming and structures
 
+- [Full-stack engine physics slices 2–6 (`ADR-0127`)](backlog/world-and-streaming.md#full-stack-engine-physics-slices-26-adr-0127-owner-2026-12-19) (12-19) — local `Prop` carving, fracture + WGSL micro-rubble, structural stress, player coupling + CCD, joints/ragdolls, cellular + buoyancy after Plan 0172
+- [Physics-to-audio contact, scrape and fracture event sink](backlog/world-and-streaming.md#physics-to-audio-contact-scrape-and-fracture-event-sink-owner-2026-12-19) (12-19) — non-authoritative `ContactEvent` buffer for foley & particles
+- [Sub-voxel detail (`5 cm` and `2.5 cm`) on off-grid physics props](backlog/world-and-streaming.md#sub-voxel-detail-5-cm-and-25-cm-on-off-grid-physics-props-owner-2026-12-19) (12-19) — `detail: 1 | 2 | 4` on `svet-physics` `BodyKind::Prop`
+- [3D spline stamps for tunnels, roads and riverbeds](backlog/world-and-streaming.md#3d-spline-stamps-for-tunnels-roads-and-riverbeds-owner-2026-12-19) (12-19) — fixed-point spline segments in `StampedSource` BVH
+- [Compacted world save snapshots and op-log checkpoints](backlog/world-and-streaming.md#compacted-world-save-snapshots-and-op-log-checkpoints-owner-2026-12-19) (12-19) — packed dirty-chunk + `Prop` archive + op-log tail cursor
 - [Sparse far-detail records and analytical far cliff strata](backlog/world-and-streaming.md#sparse-far-detail-records-and-analytical-far-cliff-strata-owner-2026-12-19) (12-19) — >1 km landmarks & sub-pixel strata fade
 - [Far range past 1 km by pixel footprint (`CLIP_LEVELS > 3`)](backlog/world-and-streaming.md#a-range-past-1-km-pixel-footprint-clip-octaves-beyond-level-3-owner-2026-12-02-2026-12-08) (12-08) — after Plan 0166 mountains window
 - [Far-field cut readings](backlog/world-and-streaming.md#the-far-fields-cut-readings-owner-2026-12-09) (12-09) — only if window asks
@@ -101,7 +108,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Entities
 
-- [Pathfinding over coarse grid and walkable map](backlog/entities.md#pathfinding-over-the-coarse-grid-and-the-walkable-map-2026-11-18) (11-18) — when consumer needs AI navigation
+- [Pathfinding over coarse grid and walkable map](backlog/entities.md#pathfinding-over-the-coarse-grid-and-the-walkable-map-2026-11-18-updated-2026-12-19) (11-18) — clearance classes, breach costs & jump links for AI navigation
 
 ## Tooling, tests and process
 
@@ -126,5 +133,6 @@ Live technical items in [`backlog/close-review-leftovers.md`](backlog/close-revi
 - [Layered integer-SDF/noise brushes with surface-paint mode](backlog/later-apps.md#layered-integer-sdf-and-noise-brushes-with-surface-paint-mode-owner-2026-12-19) (12-19) — editor sculpting tools
 - [Hand-building belt, ghost preview, brushes and undo](backlog/later-apps.md#building-by-hand-material-belt-ghost-brush-preview-brushes-and-undo-archreon-2026-12-01) (12-01) — editor's first tool after Plan 0164
 - [Full editor placing interface and asset browser](backlog/later-apps.md#full-editor-placing-interface-and-asset-browser-owner-2026-11-18-2026-12-11) (11-18) — multi-round `svet-editor` evolution
+- [Heightmap import and greedy-meshed glTF/OBJ export](backlog/later-apps.md#heightmap-import-and-greedy-meshed-gltf-and-obj-export-in-svet-assets-owner-2026-12-19) (12-19) — 16-bit heightfields & DCC mesh export in `svet-assets`
 - [Multiplayer replication patterns for `svet-net` M9](backlog/later-apps.md#multiplayer-replication-patterns-for-svet-net-m9-owner-2026-12-19) (12-19) — `svet-net` M9 (`svet-dst` tested)
 - [ADR-0007 missing Plan 0089's two wire messages](backlog/later-apps.md#adr-0007-does-not-name-plan-0089s-two-wire-messages-2026-12-01) (12-01) — next `svet-net` architect pass

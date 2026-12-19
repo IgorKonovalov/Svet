@@ -366,6 +366,25 @@ impl SunTerms {
         }
     }
 
+    /// Resets clip-level books (`1..=3`) when `GpuWorld::set_far` drops or reallocates
+    /// `level_columns` and `level_store` (Plan 0153 Phase 4b): forgets every far slot's stamp,
+    /// version hash, top, stale bit and cause so `any_never_computed()` holds for active placed
+    /// layers and `written_marked()` never skips staling re-uploaded identical tops; unplaces
+    /// inactive layers (`> levels`), drops queued far writes, and invalidates stamped near tiles.
+    pub(crate) fn reset_far(&mut self, levels: u8) {
+        for k in 1..LAYERS {
+            let l = &mut self.layers[k];
+            for i in 0..l.stamps.len() {
+                l.forget(i);
+            }
+            if k > usize::from(levels) {
+                l.min = None;
+            }
+        }
+        self.pending.retain(|t, _| t.layer == NEAR);
+        self.invalidate();
+    }
+
     /// Stales the tiles a write of `tile` reaches, its strip swept from top `high`.
     fn mark_write(&mut self, tile: SunTile, high: i32, key: &SunKey) {
         let from_level = u8::from(tile.layer != NEAR);
@@ -890,5 +909,53 @@ mod tests {
         assert!(t.any_never_computed(), "whatever the key");
         t.drain(Some(&k), eye, |_, _| {});
         assert!(!t.any_never_computed(), "the scrolled column stamped");
+    }
+
+    /// Plan 0153 Phase 4b: `reset_far` clears stamps, versions and stale bits across clip layers
+    /// `1..=3` so `any_never_computed()` becomes true immediately, `written_marked()` returns
+    /// `true` for re-uploaded identical tops and stales down-sun near tiles, and dropping to 0
+    /// levels unplaces all far layers while invalidating near tiles.
+    #[test]
+    fn reset_far_clears_far_layers_and_forces_rewrite_on_identical_tops() {
+        let k = key(0.0);
+        let eye = [0.0; 2];
+        let mut t = SunTerms::new([7, 7], 5);
+        t.place(NEAR, [-3, -3]);
+        for layer in 1..=3 {
+            t.place(layer, [-2, -2]);
+        }
+        let tile = SunTile {
+            layer: 1,
+            col: [1, 0],
+        };
+        let held = tops(0, 500);
+        assert!(t.written_marked(tile, &held, false));
+        t.drain(Some(&k), eye, |_, _| {});
+        assert!(!t.any_never_computed());
+        assert!(t.stale().is_empty());
+        assert!(!t.written_marked(tile, &held, false));
+
+        // 3 -> 2 transition: layers 1..=2 stay placed and uncomputed, layer 3 unplaced, near stale.
+        t.reset_far(2);
+        assert!(t.any_never_computed(), "active placed layers uncomputed");
+        assert_eq!(t.uncomputed(), 2 * 25);
+        assert_eq!(t.window(3), None, "inactive level 3 unplaced");
+        assert_eq!(t.state(tile).0, SunTileState::NeverComputed);
+        assert_eq!(t.stale().len(), 49, "all near tiles invalidated");
+        assert!(
+            t.written_marked(tile, &held, false),
+            "re-uploaded identical tops must not be skipped after reset_far"
+        );
+        t.drain(Some(&k), eye, |_, _| {});
+        assert!(!t.any_never_computed());
+
+        // 2 -> 0 transition: all far layers unplaced, no far tiles left uncomputed, near stale.
+        t.reset_far(0);
+        assert!(!t.any_never_computed());
+        assert_eq!(t.uncomputed(), 0);
+        for layer in 1..=3 {
+            assert_eq!(t.window(layer), None);
+        }
+        assert_eq!(t.stale().len(), 49);
     }
 }

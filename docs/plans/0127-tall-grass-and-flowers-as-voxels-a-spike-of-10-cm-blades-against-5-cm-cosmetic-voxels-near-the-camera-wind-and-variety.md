@@ -1,298 +1,118 @@
-# 0127: Tall grass and flowers as voxels: a spike of 10 cm blades against 5 cm cosmetic voxels near the camera, then wind with a direction and noise, variety, and the rich leaf and strand forms
+# 0127: Sub-voxel meadow grass, wildflowers, wind and bending
 
-> **Status:** approved (owner, 2026-12-03)
-> **Approval:** backlog review Q1 (a): on the look track where the tall-grass plan stood; Q2
-> and Q3 answered, see "Owner's answers 2026-12-03" below. Drafted 2026-12-03 by the backlog
-> review. Phases 3 to 7 are provisional: the architect rewrites them, and writes the ADR the
-> pick needs, after the Phase 2 window.
-> **Created:** 2026-12-03, from the backlog's "Tall grass, wind and variety" and "Finer than 10
-> cm where it shows" (owner, 2026-11-29, 2026-12-01 and 2026-12-03), and Plan 0115's Phase 6
-> (the rich forms `Leaf` and `Hang`, moved here by the owner on 2026-12-01).
-> **Milestone:** M10: Outdoors in [`docs/roadmap.md`](../roadmap.md).
-> **Related ADRs:** [ADR-0090](../adrs/0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md)
-> (floor and rich forms, the Rich profile's budget),
-> [ADR-0097](../adrs/0097-decoration-is-a-seeded-pull-pass-in-a-source-wrapper-over-a-haloed-neighbourhood-with-rules-the-consumer-supplies.md)
-> and ADR-0100 (the decoration pass and its halo), ADR-0101 (regions and the planted mix),
-> ADR-0076 (the light rules: rest, fades), ADR-0063 (the detail layer of Plan 0081, whose
-> drawn blades are dropped). An ADR is owed at the Phase 2 verdict (see Decision).
-> **Replaces:** [Plan 0081](done/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md),
-> dropped by the owner on 2026-12-03 (its drawn blades looked bad and were cut at every edge).
-> Its readings stay in `docs/plans/logs/0081.md` at the local tag `archive/plan-0081`
-> (`8e8198f4`; the branch was deleted 2026-12-03, backlog review Q6 (a)); Phase 1 reads them
-> first.
-> **Runs:** on the look track where the 2026-12-01 sequence names "the tall-grass plan": after
-> Plan 0115's Phases 3 to 5, which show what growth as voxels gives. Drafted on pre-0125 code
-> (main `77d4f7f4`); every identifier, flag and path below is in Plan 0125's post-merge form:
-> American identifiers and flags (`color`, `--color-*`), the renderer's regrouped root
-> (`svet_render::settings::*` for the settings' field types), the scale read from the mirror
-> (`world.voxel_size()`), and `FrameInput` for the frame's uniform block.
+> **Status:** approved, 2026-12-19
+> **Created:** 2026-12-03
+> **Milestone:** M10 in `docs/roadmap.md`
+> **Related ADRs:** ADR-0129, ADR-0013, ADR-0076, ADR-0090, ADR-0101
+> **Runs:** after Look Polish (`0153`–`0157`) and Plan 0158, ahead of Plan 0174
 
 ## TL;DR
 
-Grass and flowers become voxels, never drawn shapes cut at a face. The plan opens with a spike
-that renders one meadow two ways: **arm A**, blades of 10 cm world voxels (columns one voxel
-wide, 2 to 6 tall, in two or three hues a patch) placed by a decoration rule; **arm B**, blades
-of 5 cm **cosmetic** voxels that exist only in a ring around the camera, generated on the
-render side from a seeded rule over the grass row's top faces, with no collision, edit,
-acoustic or navigation role. The owner picks between them at a window, with the readings beside
-him. Then a wind field with a direction, a strength and gust noise sways the picked blades;
-variety comes from hue per patch, density noise, bare patches and a mix of kinds (short, tall,
-flowers of one or two voxels in five colours) per region kind; and Plan 0115's rich forms
-`Leaf` and `Hang` land in the picked form. The first thing seen: `flythrough --source outdoor
---spawn meadow --grass blades` and `--grass fine` at the same pose.
+Build `svet-render`'s cosmetic near-camera sub-voxel vegetation ring ([ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)) for meadow grass and wildflowers with zero `svet-world` memory, collision or network cost: Phase 1 spikes `5 cm` (`2x`, `16^3`/brick) against `2.5 cm` (`4x`, `32^3`/brick) sub-bricks inside a `64^3`-brick toroidal GPU directory with smooth distance taper over `[R - 2 m, R]`, the owner picks the grain and radius in Phase 2, and Phases 3–6 add patch variety, five-hue wildflowers, directional gust wind (`settings::Wind`) with FSR 2 motion vectors, and entity push-bending trails. The first thing seen is `flythrough --source outdoor --spawn meadow --grass 5cm` and `--grass 2.5cm` toggled live in the window.
 
-## Context & problem
+## Context & decision
 
-- The owner parked Plan 0081 on 2026-11-29 and dropped it on 2026-12-03. Its blades were
-  drawn above a face and found only within the cells near a ray's hit, so they were cut at
-  every edge (flat tops at the next step, crests against the sky, a dug hole's side), and the
-  cut moved with the view. His notes at its windows still hold: stronger wind (8,3 over 3,1)
-  with a direction and noise, "too uniform", the far grass wobbles, clumps and patches
-  "flicker a bit".
-- Two witnesses show grass as voxels never cut: iolite's "in action" video (thick blades of
-  real voxels) and the micro voxel landscapes video (one-voxel columns in two or three hues a
-  patch; `docs/reviews/2026-12-02-micro-voxel-landscapes-look.md`, trait 7). Archreon's blades
-  are one 5 cm voxel wide and its flowers one or two voxels; at our 10 cm a one-voxel blade is
-  twice as wide and a flower is one cube (the backlog's "Finer than 10 cm where it shows").
-- The owner's direction of 2026-12-03 for the finer option: the fine voxels may be cosmetic
-  (no collision, edits, acoustics or navigation, so a slim record and no world queries) and
-  exist only within a view distance of the camera (a ring, not the world).
-- World voxels collide: `MaterialFlags` has `INDESTRUCTIBLE`, `TRANSLUCENT` and `CRISP` and no
-  class that collision skips (`crates/svet-world/src/material.rs`), so arm A's 60 cm blades
-  would stop the character controller (`svet-sim`) and the walkers. Arm A either accepts that,
-  keeps its blades to a step height, or needs a passable class: an engine decision.
-- Cost lines: the Floor hit line (the march alone meets it); the Rich forms line, 6.0 ms on the
-  RTX 3080 Laptop (`docs/nfr.md` section 2), of which the colour layers' AO ramp and the bloom
-  hold about 1 to 1.5 ms; generation per chunk (Plan 0121's decoration readings: a vined chunk
-  read 10.6x a bare one, which is why the vines are off by default).
-
-## Decision
-
-Grass is voxels, and the spike decides which voxels. The plan does not commit to a storage
-mechanism before the window, because the two arms differ in where the cost lands: arm A in the
-world (generation, mirror bytes, collision), arm B in a new render-side layer (its own buffer,
-march and fade). Both arms are built only as far as a fair comparison needs, behind a
-`--grass off|blades|fine` setting; the losing arm is removed in Phase 3. **At the verdict the
-architect writes the ADR the pick needs:** for arm B, the cosmetic fine layer (its storage, how
-the march enters it, the ring's fade, and that no deterministic reader sees it); for arm A, a
-passable material class if the owner wants blades taller than a step. We rejected **Plan
-0081's drawn blades** (the owner's verdict), **entity parts at a finer grain** for grass
-(`MAX_ENTITIES` caps them a frame; a meadow is millions of blades), and **a finer world grid
-everywhere** (8x the voxels for every query, edit and byte of the mirror, for a cosmetic need).
-
-## Architecture diagram
-
-```mermaid
-flowchart LR
-    subgraph consumer[apps/flythrough]
-      rule[grass rule per region kind] --> src[outdoor source]
-    end
-    subgraph world[svet-world]
-      src --> deco[decoration pass] --> store[chunk store]
-    end
-    subgraph render[svet-render]
-      store --> mirror[GPU mirror] --> march[hit pass]
-      mirror -. arm B .-> fine[fine ring: 5 cm cosmetic voxels near the camera]
-      fine --> march
-      wind[wind field: direction, strength, gusts] --> march
-      march --> light[light, composite, FSR 2]
-    end
-```
-
-## Owner's answers 2026-12-03
-
-From `docs/reviews/2026-12-03-backlog-review.md`'s questions; the plan is approved in its slot
-(Q1 (a)).
-
-- **Q2 (a): both spike arms are built** far enough to compare at one window. Arm B (5 cm
-  cosmetic voxels) is exploration code in `svet-render`, removed at Phase 3 if arm A (10 cm
-  blades) wins.
-- **Q3 (a): if arm A wins, grass may stand taller than a step.** It gets a passable material
-  class that collision and the walkable map skip, recorded in an ADR of its own (in
-  `svet-world`) written at that point, before Phase 3. Phase 1 builds arm A's columns at 2 to
-  6 voxels as drafted, so the window sees the tall form.
-- **2026-12-13: entities bend the grass** (the owner, from Dylearn's stylized grass demo, MIT,
-  github.com/DylearnDev/Dylearn-3D-Pixel-Art-Grass-Demo). Phase 4 gains it; the architect
-  sizes it when Phases 3 to 7 are rewritten.
+Plan 0081's face-local drawn blades clipped at every step edge, while `10 cm` world-voxel columns read blocky at arm's length and require a passable collision class across `svet-world` and `svet-sim`. Per [ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md) (owner interview, 2026-12-19), we drop the `10 cm` world-blade arm, populate a fixed-reservation sparse sub-brick bitmask pool lazily on the GPU around the camera, march occupied bricks inline in `hit.wgsl` with local ray wind/entity shear, and leave 3D canopy fringes and hanging vines to follow-on [Plan 0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md).
 
 ## Implementation phases
 
-### Phase 1: the meadow two ways (exploration, the spike)
+### Phase 1: Toroidal sub-voxel ring spike — `5 cm` (`2x`) vs `2.5 cm` (`4x`) meadow
 - **Owner skill:** dev
-- **What:** read `docs/plans/logs/0081.md` at `archive/plan-0081` first (its wind, density and stillness
-  readings). Then build both arms at one meadow, static (no wind yet):
-  - **A meadow pose.** `--spawn meadow`: open ground on the hills with the grass row's top
-    faces in view from 1 m to 40 m, at 15:00, lamp off.
-  - **Arm A, `--grass blades`.** A decoration rule in the fly-through's outdoor source: above a
-    grass-row top voxel with air above, a column of 2 to 6 grass voxels by a seeded integer
-    hash of the column, in one of three hue rows chosen per 1.6 m patch. The predicate reads
-    the column and its top neighbour only (no search, unlike the vines' anchor).
-  - **Arm B, `--grass fine`.** A render-side prototype in `svet-render`: for each mirrored brick
-    whose top faces hold the grass row within a ring of radius `R` around the camera (16 m to
-    start), a fine occupancy grid of 16 x 16 x 16 cells (5 cm at our scale, `voxel_size() / 2`)
-    filled by a compute pass from a seeded hash of world position (blades 4 to 12 fine cells
-    tall, three hues); the hit pass, on a hit at a grass top face or on entering such a brick's
-    air above it, walks the fine grid before it continues. Beyond `R` the fine blades fade out
-    by distance over 2 m (rule 3: a fade, never a step).
-- **Files touched:** new `apps/flythrough/src/outdoor/grass.rs`, `apps/flythrough/src/outdoor.rs`,
-  `apps/flythrough/src/cli/*` (`--grass`, `--spawn meadow`), new
-  `crates/svet-render/src/fine/` and `crates/svet-render/src/shaders/fine.wgsl` (arm B,
-  exploration), `crates/svet-render/src/settings.rs` (a `grass` field, inert until set),
-  `docs/plans/logs/0127.md`.
-- **Done when:**
-  1. `the_grass_rule_is_the_same_in_any_chunk_order` (CPU, under 3 s): `decorate::order_check`
-     over the meadow's 4 x 4 x 2 chunks is `Ok`, and a fixed hash of those chunks holds on both
-     CI arms.
-  2. `a_fine_blade_grid_is_a_function_of_its_brick` (CPU, under 1 s): the CPU reference of arm
-     B's fill for three fixed bricks gives a pinned hash, and the same brick at two camera
-     positions inside the ring gives the same grid.
-  3. The readings log holds, per arm, on the RTX at Floor and Rich (1080p) and the RENOIR at
-     Portable (720p): the hit pass's scope and the frame from the `--profiler-dump` tree, three
-     quiet rounds gated by `quiet-gate.sh`; arm A's generation time a chunk and the mirror's
-     bytes against `--grass off`; arm B's ring bytes (the arithmetic first: a 16 m ring covers
-     about 804 m^2, about 1 257 brick columns of 0.64 m^2, so about 2 500 fine bricks at one
-     or two a column; at one bit a cell, 512 B a brick, about 1.3 MB; at one byte a cell for
-     the hue, about 10 MB) read against the guess; the share of pixels that change at rest
-     over 120 frames under FSR 2 (rule 1) at 2 m, 10 m and 30 m; stills at the same three
-     distances from both arms and `off`, side by side.
-- **Not here:** wind, variety beyond three hues, flowers, `Leaf`, `Hang`, image tests.
+- **What:** Build the `64^3`-brick toroidal directory, fixed-budget sub-brick pool, lazy GPU fill/dig-clear pass, `[R - 2 m, R]` height taper and inline bitmask DDA in `svet-render` behind `--grass off|5cm|2.5cm` at `--spawn meadow`, logging RTX/RENOIR timings, VRAM and stillness tables in `docs/plans/logs/0127.md`.
+- **Files touched:** `crates/svet-render/src/subvoxel/`, `crates/svet-render/src/shaders/subvoxel_fill.wgsl`, `crates/svet-render/src/shaders/subvoxel_walk.wgsl`, `crates/svet-render/src/shaders/hit.wgsl`, `crates/svet-render/src/settings/`, `crates/svet-render/src/frame/`, `apps/flythrough/src/outdoor.rs`, `apps/flythrough/src/cli/`, `docs/plans/logs/0127.md`
+- **Done when:** CPU reference tests (`< 1 s`) pin brick-coordinate invariance across camera moves and edit-box slot clearing; `--grass off|5cm|2.5cm` displays its active arm in the HUD banner; and `docs/plans/logs/0127.md` records quiet RTX (`Floor`/`Rich` 1080p) and RENOIR (`Portable` 720p) `gpu:hit` timings, pool live/reserved bytes, 120-frame FSR 2 rest-change shares and 2 m / 10 m / 20 m stills (exploration: no pre-window pick bar).
 
-### Phase 2: the owner's window: blades or fine
+### Phase 2: Owner window — `5 cm` vs `2.5 cm` grain and ring radius
 - **Owner skill:** human
-- **What:** the owner flies the meadow under both arms (`--grass blades` and `--grass fine`,
-  toggled live with the banner showing the arm), with the Phase 1 sheet beside him. He picks
-  the arm; for arm B, the ring's radius. For arm A the height is answered ahead ("Owner's
-  answers 2026-12-03", Q3): taller than a step, through a passable class. He also says whether flowers and `Leaf`/`Hang` follow
-  the same pick.
-- **Done when:** the picks are in the readings log, quoted. The architect then rewrites Phases 3
-  to 7 to the pick and writes the ADR the pick needs, before Phase 3 starts.
+- **What:** Fly `--spawn meadow` on hills and `--source ruins` on Linux toggling `--grass 5cm` and `--grass 2.5cm` live alongside the Phase 1 readings sheet, picking the sub-voxel grain, default ring radius `R`, and `Portable` profile default.
+- **Files touched:** `docs/plans/logs/0127.md`
+- **Done when:** The owner's grain, radius and profile picks are recorded in `docs/plans/logs/0127.md`.
 
-### Phase 3: the picked arm made whole, the other removed (provisional)
+### Phase 3: Delete unpicked grain, add patch variety and five-hue wildflowers
 - **Owner skill:** dev
-- **What:** the losing arm's code goes. Arm A: the rule moves under the region kinds (ADR-0101's
-  mix) with the hue rows in the material file. Arm B: the fine layer's storage as the ADR
-  records it, its upload only for bricks entering the ring, its march entered from the hit
-  pass, its distance fade, and its absence from every `svet-world` query by construction (no
-  type in `svet-world` names it).
-- **Done when (provisional):** arm B: a GPU probe test (`gpu_fine`, under 5 s on lavapipe) that
-  a blade's top fine cell at wind 0 is where the CPU reference puts it, and that the ring's
-  bytes stay under the ADR's bound as the camera crosses 64 m; arm A: the generation time a
-  chunk with grass within the bound the ADR sets.
+- **What:** Remove the unpicked grain arm, add seeded patch-density/bare-ground noise, `2–3` grass hues per patch and `5`-hue wildflower stalks driven by `ADR-0101` region kinds on hills and `ruins`, and log updated `Floor`/`Rich`/`Portable` readings in `docs/plans/logs/0127.md`.
+- **Files touched:** `crates/svet-render/src/subvoxel/`, `crates/svet-render/src/shaders/subvoxel_fill.wgsl`, `crates/svet-render/src/shaders/subvoxel_walk.wgsl`, `apps/flythrough/src/outdoor.rs`, `apps/ruins/src/`, `docs/plans/logs/0127.md`
+- **Done when:** Only the picked grain remains in `svet-render`; CPU hash tests pin flower/patch variety determinism (`< 1 s`); `the_rich_profile_differs_from_floor_only_in_its_listed_fields` passes; and hills + `ruins` readings are logged (exploration).
 
-### Phase 4: wind with a direction and noise (exploration, provisional)
+### Phase 4: Directional gust wind, FSR 2 motion vectors and entity push-bending
 - **Owner skill:** dev
-- **What:** `settings::Wind { direction_deg, strength, gust_scale_m, gust_speed }`, a stateless
-  function of world position and the frame's time (seeded value noise for gusts; the same
-  function Plan 0036's weather drives later). A blade bends by a shear that grows with height
-  above its root (zero at the root, so it never leaves its column's footprint by more than its
-  height times the bend); the hit pass reads the bent position. At strength 0 nothing moves
-  (rule 1). Readings: the share of pixels changing a frame at strengths 0, 3 and 8, near and at
-  30 m (the far wobble Plan 0081 saw), and the hit pass's added cost. **Entities bend the
-  grass** (owner, 2026-12-13): each drawn entity writes a push (away from its footprint,
-  falling with distance) into a small field that follows the camera; the field fades back over
-  a second or so, and a blade's shear adds the field's push to the wind's. No world edit, no
-  gameplay: any entity pushes. Readings add the field's cost and a walker's trail in a meadow.
-- **Done when:** a CPU test that the wind function at strength 0 is zero everywhere and is the
-  same for the same (position, time) on both CI arms; a test that a blade beside a placed
-  entity leans away from it and returns upright once the entity leaves and the fade ends; the
-  readings table in the log.
+- **What:** Add stateless `settings::Wind { direction_deg, strength, gust_scale_m, gust_speed }` (`0` at `strength = 0`), previous-frame wind hit offset for FSR 2 reprojection, and a decaying camera-centered entity push texture so walking creatures bend grass aside along their trail.
+- **Files touched:** `crates/svet-render/src/settings/`, `crates/svet-render/src/subvoxel/push.rs`, `crates/svet-render/src/shaders/subvoxel_walk.wgsl`, `crates/svet-render/src/shaders/hit.wgsl`, `crates/svet-render/src/shaders/fsr2/`, `apps/flythrough/src/cli/`, `docs/plans/logs/0127.md`
+- **Done when:** CPU unit tests (`< 1 s`) assert exact zero shear everywhere at `strength = 0` and push-away lean + decay recovery when an entity crosses a cell; wind mode shows in the menu/HUD; and `docs/plans/logs/0127.md` logs motion/stillness and `gpu:hit` readings at strengths `0, 3, 8` and with walking spiders (exploration).
 
-### Phase 5: variety, flowers and the rich forms (exploration, provisional)
-- **Owner skill:** dev
-- **What:** hue per patch (two or three hues a patch, patches by seeded noise), density by
-  noise with bare patches, a mix of kinds per region kind (short, tall, flowers of one or two
-  voxels in five colours); then `Leaf` (small leaves on the foliage rows' faces) and `Hang`
-  (strands under the vine rows' down faces) from Plan 0115's Phase 6, in the picked form. Their
-  cost at Rich is read against Plan 0115's estimate (about 2 to 3 ms on the RTX for drawn
-  forms; voxel forms are read, not assumed).
-- **Done when:** `the_rich_profile_differs_from_floor_only_in_its_listed_fields` (Plan 0112)
-  holds with the new switches; the readings table holds the cost at Rich on the hills and the
-  ruins.
-
-### Phase 6: the owner's window: wind, variety, flowers, leaves and strands
+### Phase 5: Owner window — wind gusts, wildflower mix and entity trails
 - **Owner skill:** human
-- **What:** the owner flies the hills and the ruins at Floor and Rich and picks the wind's
-  default strength and gusts, the density and patch size, the flower share, and whether `Leaf`
-  and `Hang` stay on at Rich.
-- **Done when:** the picks are in the readings log.
+- **What:** Fly meadow, forest glades and `ruins` with walking entities across `Floor` and `Rich` on Linux, picking default wind strength/gusts, wildflower density and entity trail recovery speed.
+- **Files touched:** `docs/plans/logs/0127.md`
+- **Done when:** The owner approves the live meadow look and locks default wind, variety and trail parameters in `docs/plans/logs/0127.md`.
 
-### Phase 7: the picks as tests and the cost per profile
+### Phase 6: Lavapipe goldens, stillness & dig-clear gates, and NFR §2/§3 readings
 - **Owner skill:** dev
-- **What:** the defaults; goldens `meadow.png` (wind 0) and `vegetation_rich.png` on lavapipe
-  (SSIM 0.98); a stillness test at wind 0 (no pixel moves over 16 frames with FSR 2 off);
-  the cost per profile in `docs/nfr/02-frame-budget.md`; `docs/flythrough.md` for the flags.
-- **Done when:** both goldens pass (`gpu_outdoor_golden`, about 6 s each on lavapipe); the
-  stillness test passes (`gpu_grass`, under 8 s); the cost table names the form per profile on
-  both adapters.
+- **What:** Apply Phase 5 defaults, accept `ADR-0129` (marking `ADR-0063` superseded), bless `meadow.png` (`wind = 0`) and `meadow_flowers_rich.png` on lavapipe, add `gpu_subvoxel_grass` stillness and dig-clear tests, and file NFR §2/§3 readings and `flythrough.md` flags.
+- **Files touched:** `crates/svet-render/tests/gpu_subvoxel_grass.rs`, `apps/flythrough/tests/gpu_outdoor_golden.rs`, `apps/flythrough/tests/goldens/`, `docs/adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md`, `docs/adrs/0063-surface-detail-is-a-procedural-shell-marched-at-the-hit-described-per-material-on-the-render-side.md`, `docs/adrs/README.md`, `docs/flythrough.md`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/plans/logs/0127.md`
+- **Done when:** In `gpu_subvoxel_grass` (`< 8 s` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe), `wind = 0` with `FSR 2` off produces `0` changed pixels across 16 frames and carving a grass floor brick removes all sub-voxels above it on the dig frame; `meadow.png` and `meadow_flowers_rich.png` pass on lavapipe; NFR §2/§3 readings on RTX 3080 and RADV RENOIR are filed; and `gate` + `ci-cheap.mjs` exit 0.
 
 ## Data shapes
 
 ```rust
-// illustrative, post-0125 names
-pub enum Grass { Off, Blades, Fine }          // settings::Grass, Phase 1; one arm left at Phase 3
-pub struct Wind {                              // settings::Wind, Phase 4
-    pub direction_deg: f32,                    // where the wind blows toward, from +x
-    pub strength: f32,                         // 0 = still (rule 1)
-    pub gust_scale_m: f32,                     // the noise's cell
-    pub gust_speed: f32,                       // the noise's drift, m/s
+// illustrative: crates/svet-render/src/settings/
+pub enum Grass { Off, On } // Off | Cm5 | Cm2_5 during Phase 1-2 spike; Off | On from Phase 3
+pub struct Wind {
+    pub direction_deg: f32,
+    pub strength: f32,     // 0.0 = bit-still (ADR-0076 rule 1)
+    pub gust_scale_m: f32,
+    pub gust_speed: f32,
 }
 ```
 
 ## Budgets
 
-- **Floor hit line and frame** (`docs/nfr.md` section 2): read per arm in Phase 1 and for the
-  pick in Phase 7, on the RTX at 1080p and the RENOIR at 720p, from the profiler dump's hit pass
-  scope.
-- **Rich forms, 6.0 ms:** the fine layer or the blades' extra march, wind and the rich forms at
-  Rich, against what the colour layers and the bloom already hold.
-- **Memory** (section 3): arm A's mirror bytes over the hills' residency; arm B's ring, against
-  the arithmetic in Phase 1.
-- **Generation** (section 5): arm A's time a chunk against Plan 0121's readings.
+- **`docs/nfr.md` §2 Primary rays (`<= 3.0 ms` Floor `hit + far raster`) & Rich forms (`<= 6.0 ms` Rich):** Measured via quiet RTX 3080 ABBA (`Floor` & `Rich` 1080p) and RADV RENOIR (`Portable` 720p) on `meadow`, `outdoor` forest and `ruins`.
+- **`docs/nfr.md` §3 Memory (`<= 1.5 GB` misc VRAM, `+0 B` world RAM/VRAM):** Fixed up-front reservation `<= 26 MiB` (`1 MiB` `64^3` toroidal directory + `<= 24 MiB` sub-brick pool + `64 KiB` entity-push texture), never reallocating in the frame (`ADR-0013`).
+- **`docs/nfr.md` §5 Streaming & §6 Determinism:** `0.00 ms` chunk generation impact and `0` world hash changes (`svet-world` untouched).
 
 ## Risks & open questions
 
-- **Collision (arm A):** world blades collide. A passable class touches `svet-world`'s queries,
-  `svet-sim`, the walkable map and audio: its own ADR if arm A wins (owner, Q3).
-- **Stillness:** one-voxel blades are sub-pixel at 30 m; under FSR 2's jitter they can sparkle
-  as the tree crowns do (the backlog's "Sunlit tree crowns sparkle"). Phase 1 reads it at three
-  distances before anything is picked.
-- **The ring's edge (arm B):** a fade by distance is rule 3; a visible band at `R` is the likely
-  complaint. The Phase 1 stills show it.
-- **Determinism:** arm A is world data (integer hash, order check, CI vectors). Arm B is
-  render-only and seeded, so it is the same frame to frame but no server reads it.
-- **Far field:** one-voxel blades vanish from the mips by the half rule, as a strand does (Plan
-  0115); the meadow far away is its top row's colour. Plan 0033's render half owns the far look.
+- **`4x` (`2.5 cm`) pool density and RENOIR grazing march cost:** At `4x`, a `32^3` sub-brick holds `8x` the cells of `2x` (`16^3`); `4^3` macro-occupancy masks skip empty upper air in one `u64` read, and Phase 1 measures both grains directly on RADV RENOIR before Phase 2 picks.
+- **Distance-ring seam at `R`:** Tapering blade height smoothly to `0` across `[R - 2 m, R]` while matching blade base hues to the underlying `hit_albedo` colour layer avoids a hard ring boundary (`ADR-0076` rule 3).
 
 ## What this plan does NOT do
 
-- Trees, crowns and their far form (Plans 0116, 0122; the backlog's distant-trees entries).
-- Grass that is cut, trampled or burned (the dynamics of ADR-0094).
-- Wind for trees or water (Plan 0036's weather drives this plan's field later).
-- Plan 0081's caps and pebbles; nothing of its drawn layer comes back.
+- Does not add 3D tree-crown leaf fringes, hanging vines/moss strands or canopy wind sway (follow-on [Plan 0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md)).
+- Does not make individual grass blades physical, burnable or harvestable per blade (`ADR-0094` cellular fire operates on `10 cm` host bricks).
+
+## What this removes
+
+- Drops `Plan 0127`'s earlier `10 cm` world-column arm (avoiding a `PASSABLE` collision class in `svet-world` and `svet-sim`), supersedes proposed `ADR-0063` (Plan 0081's dropped drawn shell), and deletes the unpicked Phase 1 grain arm in Phase 3.
+
+**Knob growth:** `+2` flags (`--grass`, `--wind`), `+5` render settings rows (`grass`, `wind.direction_deg`, `wind.strength`, `wind.gust_scale_m`, `wind.gust_speed`), `+0` `Lighting` fields, `+0` `AutoExposure` fields (drawn after `Plan 0158` frees `-14+` rows).
+
+## Amendments
+
+| date | who | phase | what changed |
+|---|---|---|---|
+| 2026-12-19 | architect | all | Drop `10 cm` world-blade arm per owner interview; commit to `ADR-0129` toroidal GPU sub-brick ring (`5 cm` vs `2.5 cm` spike) and split 3D foliage/vines into Plan 0174. |
 
 ## Implementation log
 
-> Written by `dev`: one row per phase as its commit lands, then the close block. Readings,
-> attempts and resume notes go to `docs/plans/logs/0127.md`.
-
-| phase | owner | state | commit |
-|---|---|---|---|
-| 1: the meadow two ways | dev | not started | |
-| 2: the owner's window: blades or fine | human | not started | |
-| 3: the picked arm made whole | dev | not started | |
-| 4: wind | dev | not started | |
-| 5: variety, flowers, rich forms | dev | not started | |
-| 6: the owner's window | human | not started | |
-| 7: the picks as tests | dev | not started | |
+| phase | owner | state |
+|---|---|---|
+| 1: Toroidal sub-voxel ring spike — `5 cm` (`2x`) vs `2.5 cm` (`4x`) meadow | dev | not started |
+| 2: Owner window — `5 cm` vs `2.5 cm` grain and ring radius | human | not started |
+| 3: Delete unpicked grain, add patch variety and five-hue wildflowers | dev | not started |
+| 4: Directional gust wind, FSR 2 motion vectors and entity push-bending | dev | not started |
+| 5: Owner window — wind gusts, wildflower mix and entity trails | human | not started |
+| 6: Lavapipe goldens, stillness & dig-clear gates, and NFR §2/§3 readings | dev | not started |
 
 ### Notes
 
 ### Close triggers
 
+- **Public API changed:** `svet_render::settings::{Grass, Wind}` fields on `RenderSettings`
+- **Budget readings:** `docs/nfr.md` §2 `gpu:hit` / Rich forms and §3 misc VRAM on RTX 3080 Laptop and RADV RENOIR
+- **Tip check:** pending
+- **Outstanding `human` phases:** Phase 2, Phase 5
+
 ## Followups
 
-- Folded for the spike amendment (2026-12-19): cut the plan at its spike (build and judge arm A 10 cm blades before
-  building arm B 5 cm fine grid, owner answer 6a), and check near grass-slope contour dot rings and low-sun slope moire
-  at the `--spawn meadow` baseline pose.
-- The ADR at the Phase 2 verdict (the fine layer, or a passable class).
-- Fire as fine cosmetic voxels (the backlog's "Flames made of real voxels") if arm B wins.
+- [Plan 0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md): 3D sub-voxel canopy leaf fringes, hanging vines/moss and tree-crown wind sway over the same `ADR-0129` pool and `Wind` field.

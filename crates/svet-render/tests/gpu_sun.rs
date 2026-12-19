@@ -1447,3 +1447,158 @@ fn the_penumbra_holds_still_on_the_long_history() {
         "p99 {p99_sun} against T_still 4 (the lamp's {p99_lamp})"
     );
 }
+
+/// Plan 0153 Phase 2: `sun_term.wgsl::store_frac` skips the `t.top - h + r` lower clamp when a
+/// wall's 4-bit `area` saturated at `STORE_AREA_MAX`, so a 200-voxel cliff at level 1 whose
+/// shadow `line` sits 60 voxels below `t.top` shades hits at `z = t.top - 120` at `<= 0.05`
+/// instead of `1.0`, while a 10-voxel wall (`area < STORE_AREA_MAX`) keeps its clamped
+/// `store_frac` unchanged.
+#[test]
+fn saturated_tall_wall_store_frac_respects_deep_shadow_line() {
+    use wgpu::util::DeviceExt;
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let sun_term = svet_render::SHADER_MODULES
+        .iter()
+        .find(|(n, _)| *n == "sun_term.wgsl")
+        .expect("sun_term.wgsl in SHADER_MODULES")
+        .1;
+    let mirror = svet_render::SHADER_MODULES
+        .iter()
+        .find(|(n, _)| *n == "mirror.wgsl")
+        .expect("mirror.wgsl in SHADER_MODULES")
+        .1;
+    let common = svet_render::SHADER_MODULES
+        .iter()
+        .find(|(n, _)| *n == "common.wgsl")
+        .expect("common.wgsl in SHADER_MODULES")
+        .1;
+    // Reuse a compiled pipeline source's prelude constants (`shader_sources` includes the prelude).
+    let prelude = svet_render::internals::shader_sources()
+        .into_iter()
+        .next()
+        .expect("at least one shader")
+        .source
+        .lines()
+        .take_while(|l| l.starts_with("//") || l.starts_with("const "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let probe = r#"
+@group(1) @binding(0) var<storage, read> cases: array<vec4<f32>>;
+@group(1) @binding(1) var<storage, read_write> results: array<f32>;
+
+fn lod_origin_chunk() -> vec3<i32> {
+    return vec3<i32>(0);
+}
+
+fn key_walk_visibility(p: vec3<f32>, nf: vec3<f32>, first: u32) -> f32 {
+    return 1.0;
+}
+
+@compute @workgroup_size(64, 1, 1)
+fn probe(@builtin(global_invocation_id) gid: vec3<u32>) {
+    let i = gid.x;
+    if (i >= arrayLength(&results)) {
+        return;
+    }
+    // Each case is two vec4<f32>:
+    //   [0]: (top, cell, area, depth)
+    //   [1]: (frac, z, fp, 0)
+    let a = cases[2u * i];
+    let b = cases[2u * i + 1u];
+    var s = store_none();
+    s.found = true;
+    s.frac = b.x;
+    s.depth = u32(a.w);
+    s.area = vec4<f32>(a.z, 0.0, 0.0, 0.0);
+    let tap = SunTap(s, vec4<u32>(0u), a.x, a.y);
+    results[i] = store_frac(tap, 1u, b.y, b.z);
+}
+"#;
+    let source = format!("{prelude}\n{common}\n{mirror}\n{sun_term}\n{probe}");
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("sun_term store_frac probe"),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("sun_term store_frac probe"),
+        layout: None,
+        module: &module,
+        entry_point: Some("probe"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    // Level 1 (`cell = 2.0`), `t.top = 200.0`, shadow line 60 vox below top (`depth = 30`,
+    // `line = 200 - 30.5 * 2 = 139`).
+    let cases: &[[f32; 4]] = &[
+        // 0: 200-voxel cliff (saturated area = 15), hit at z = t.top - 120 = 80, fp = 8.
+        [200.0, 2.0, 15.0, 30.0],
+        [1.0, 80.0, 8.0, 0.0],
+        // 1: same tall cliff, wide footprint fp = 32, hit at z = 80.
+        [200.0, 2.0, 15.0, 30.0],
+        [1.0, 80.0, 32.0, 0.0],
+        // 2: same tall cliff, lit upper hit at z = t.top - 10 = 190, fp = 8.
+        [200.0, 2.0, 15.0, 30.0],
+        [1.0, 190.0, 8.0, 0.0],
+        // 3: 10-voxel wall (area = 5 < 15), same line at 139, hit at z = 80 -> stays clamped
+        //    to [t.top - 10 + 4, t.top - 4] = [194, 196], fully above line (1.0).
+        [200.0, 2.0, 5.0, 30.0],
+        [1.0, 80.0, 8.0, 0.0],
+        // 4: 10-voxel wall (area = 5 < 15), shadow line 5 vox below top (depth = 2, line = 195),
+        //    hit at z = 192, fp = 4 -> zc = 192, rr = 2, (192 + 2 - 195) / 4 = 0.0 -> wait:
+        //    let's pick z = 194, fp = 4 -> zc = 194, rr = 2, (194 + 2 - 195) / 4 = 0.25.
+        [200.0, 2.0, 5.0, 2.0],
+        [1.0, 194.0, 4.0, 0.0],
+    ];
+    let n = cases.len() / 2;
+    let in_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("cases"),
+        contents: bytemuck::cast_slice(cases),
+        usage: wgpu::BufferUsages::STORAGE,
+    });
+    let out_buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("results"),
+        size: (n * 4) as u64,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        mapped_at_creation: false,
+    });
+    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("probe"),
+        layout: &pipeline.get_bind_group_layout(1),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: in_buf.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: out_buf.as_entire_binding(),
+            },
+        ],
+    });
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    {
+        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(1, &bind, &[]);
+        pass.dispatch_workgroups(1, 1, 1);
+    }
+    queue.submit([enc.finish()]);
+    let bytes = debug::read_buffer(&device, &queue, &out_buf, 0, (n * 4) as u64);
+    let got: &[f32] = bytemuck::cast_slice(&bytes);
+    println!("store_frac cases: {got:?}");
+    assert!(got[0] <= 0.05, "tall cliff fp=8 shaded hit: {}", got[0]);
+    assert!(got[1] <= 0.05, "tall cliff fp=32 shaded hit: {}", got[1]);
+    assert!(got[2] >= 0.95, "tall cliff upper lit hit: {}", got[2]);
+    assert!(
+        (got[3] - 1.0).abs() < 1e-5,
+        "10-voxel wall stays clamped above deep line: {}",
+        got[3]
+    );
+    assert!(
+        (got[4] - 0.25).abs() < 1e-4,
+        "10-voxel wall ramp unchanged: {}",
+        got[4]
+    );
+}

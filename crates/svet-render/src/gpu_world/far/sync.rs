@@ -20,8 +20,12 @@ impl GpuWorld {
             f.switch = switch;
             return;
         }
+        let had_far = self.far.is_some();
         if let Some(old) = self.far.take() {
             self.drop_far(old);
+        }
+        if had_far || levels > 0 {
+            self.sun_terms().reset_far(levels);
         }
         if levels == 0 {
             return;

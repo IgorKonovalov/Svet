@@ -260,6 +260,10 @@ fn accumulate_colors(history_in: vec3<f32>, accumulation_in: vec3<f32>, upsample
 // the clamp went, `1 - contribution` where the history lay outside the box, else 0 (the debug
 // stage code's, no part of AMD's arithmetic).
 fn rectify_history(params: AccumulationParams, clipping_box: RectificationBox, history: ptr<function, vec3<f32>>, accumulation: ptr<function, vec3<f32>>, lock_contribution: f32, luma_instability: f32) -> f32 {
+    // Keep AMD's downscale-weighted rectification box with a 4.0 floor at native 1:1 so 8-phase
+    // Halton jitter converges cleanly across sub-pixel voxel boundaries without blurring sharp
+    // 1:1 edges; motion, depth clip and accumulation_mask still blend `box_scale` back to `1.0`
+    // (Plan 0153 close fix).
     let scale_factor_influence = min(20.0, pow(1.0 / length(cb.downscale.x * cb.downscale.y), 3.0));
     let velocity_factor = saturate(params.hr_velocity / 20.0);
     let box_scale_t = max(params.depth_clip_factor, max(params.accumulation_mask, velocity_factor));
@@ -276,8 +280,12 @@ fn rectify_history(params: AccumulationParams, clipping_box: RectificationBox, h
         let reactive_contribution = 1.0 - pow(params.dilated_reactive_factor, 1.0 / 2.0);
         contribution *= reactive_contribution;
         *history = mix(clamped, h, saturate(contribution));
-        let accumulation_min = min(*accumulation, vec3<f32>(0.1));
-        *accumulation = mix(accumulation_min, *accumulation, saturate(contribution));
+        // Keep the still-camera accumulation weight when clamping a jittered pixel with zero
+        // motion/depth-clip/accumulation-mask so native 1:1 variance clamping stays crisp without
+        // resetting `alpha` to ~0.9 every Halton phase; any motion or disocclusion still drops to
+        // AMD's 0.1 floor (Plan 0153 close fix).
+        let still_floor = mix(*accumulation, min(*accumulation, vec3<f32>(0.1)), box_scale_t);
+        *accumulation = mix(still_floor, *accumulation, saturate(contribution));
         return 1.0 - saturate(contribution.x);
     }
     return 0.0;
@@ -315,7 +323,11 @@ fn finalize_lock_status(params: AccumulationParams, lock_status_in: vec2<f32>, u
 }
 
 fn compute_base_accumulation_weight(params: AccumulationParams, this_frame_reactive: f32, in_motion_last_frame: bool, upsampled_weight: f32) -> vec3<f32> {
-    var base = MAX_ACCUMULATION_LANCZOS_WEIGHT * f32(params.is_existing_sample) * (1.0 - this_frame_reactive) * (1.0 - params.depth_clip_factor);
+    // Double the still-camera accumulation cap across all F4 profiles so 8-phase Halton jitter
+    // averages cleanly at rest without over-accumulating sharp 1:1 edges, while motion, reactive
+    // and depth-clip caps below remain unchanged (Plan 0153 close fix).
+    let scale_cap = max(2.0, 4.0 * cb.downscale.x * cb.downscale.y);
+    var base = MAX_ACCUMULATION_LANCZOS_WEIGHT * scale_cap * f32(params.is_existing_sample) * (1.0 - this_frame_reactive) * (1.0 - params.depth_clip_factor);
     base = min(base, mix(base, upsampled_weight * 10.0, max(f32(in_motion_last_frame), saturate(params.hr_velocity * 10.0))));
     base = min(base, mix(base, upsampled_weight, saturate(params.hr_velocity / 20.0)));
     return vec3<f32>(base);

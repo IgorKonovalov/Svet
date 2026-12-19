@@ -14,6 +14,8 @@ mod clip;
 mod filter;
 #[path = "gpu_far_field/golden.rs"]
 mod golden;
+#[path = "gpu_far_field/sky.rs"]
+mod sky;
 #[path = "gpu_far_field/start.rs"]
 mod start;
 #[path = "gpu_far_field/sun.rs"]
@@ -868,8 +870,11 @@ struct PassReading {
     /// The first frame of the flight back whose every patch pixel is [`past_s`]: its index,
     /// its patch pixels and those whose age is over 1.
     back: Option<(usize, usize, usize)>,
-    /// Over every frame, the pixels at level 1 or more at `t >= s + ramp` whose accumulated
-    /// rgb is not 0; those of them aged `FALLBACK_CAP` or more; the first frame with one.
+    /// Over every post-visit frame (and rest frames at A after frame 0), the pixels at level 1 or
+    /// more at `t >= s + ramp` whose accumulated rgb differs from the pre-visit `t_far` baseline
+    /// at the matching camera pose (Plan 0153 folds deterministic far sky into `accum`, so any
+    /// drift marks leaked near-store light); those of them aged `FALLBACK_CAP` or more; the first
+    /// frame with one.
     kept: (usize, usize, Option<usize>),
     /// Over every frame, the patch's [`past_s`] pixels at `t < s + ramp` (the ramp) and those
     /// of them whose accumulated rgb is 0.
@@ -1026,14 +1031,17 @@ fn far_pass(
         Scene::Walled => [FADE_F + 4; 3],
     };
     let pre = if scene == Scene::Walled { rests[1] } else { 0 };
-    let mut path: Vec<([f32; 3], u8)> = vec![(at(70), 5); pre];
-    path.extend(std::iter::repeat_n((a, 0), rests[0]));
-    path.extend((1..=70).map(|k| (at(k), 1)));
-    path.extend(std::iter::repeat_n((at(70), 2), rests[1]));
-    path.extend((0..70).rev().map(|k| (at(k), 3)));
-    path.extend(std::iter::repeat_n((a, 4), rests[2]));
+    let mut path: Vec<([f32; 3], u8, usize)> = vec![(at(70), 5, 70); pre];
+    path.extend(std::iter::repeat_n((a, 0, 0), rests[0]));
+    path.extend((1..=70).map(|k| (at(k), 1, k as usize)));
+    path.extend(std::iter::repeat_n((at(70), 2, 70), rests[1]));
+    path.extend((0..70).rev().map(|k| (at(k), 3, k as usize)));
+    path.extend(std::iter::repeat_n((a, 4, 0), rests[2]));
     let grid = svet_render::debug::accumulated(&frame).size();
     let light = [grid.width, grid.height];
+    let mut base_rest: Vec<Vec<[f32; 3]>> = Vec::with_capacity(rests[0]);
+    let mut base_flight: Vec<Option<Vec<[f32; 3]>>> = vec![None; 71];
+    let mut phase4_i = 0usize;
     let mut r = PassReading {
         inside: (usize::MAX, 0, 0),
         turn_in: None,
@@ -1047,7 +1055,7 @@ fn far_pass(
         lum: 0.0,
     };
     let (mut inside_lum, mut inside_n, mut direct_max) = (0.0, 0usize, 0.0f64);
-    for (i, &(eye, phase)) in path.iter().enumerate() {
+    for (i, &(eye, phase, k)) in path.iter().enumerate() {
         let camera = svet_render::Camera {
             pitch: -0.2,
             ..camera_looking_x(if pass { eye } else { a })
@@ -1068,13 +1076,42 @@ fn far_pass(
             continue;
         }
         let ramp_end = SWITCH_1 + ramp;
-        for x in px
-            .iter()
-            .filter(|x| past_s(x) && x.p[3] >= ramp_end && x.acc != [0.0; 3])
-        {
-            r.kept.0 += 1;
-            r.kept.1 += usize::from(x.age >= FALLBACK_CAP);
-            r.kept.2.get_or_insert(i);
+        // Record the pre-visit deterministic `t_far` baseline on the initial rest at A (`phase 0`)
+        // and each step of the flight in (`phase 1`), before the patch enters the near store. On
+        // the flight back (`phase 3`, matching `still_n = 0` at eye `k`) and return rest at A
+        // (`phase 4`, matching `still_n` at eye A), every far pixel past `s + ramp` must match its
+        // pre-visit baseline within f16 rounding (`1e-4`), proving zero near-store light leaked
+        // across the seam.
+        if phase == 0 {
+            base_rest.push(px.iter().map(|x| x.acc).collect());
+        } else if phase == 1 && pass {
+            base_flight[k] = Some(px.iter().map(|x| x.acc).collect());
+        } else if phase == 3 || phase == 4 {
+            let base: &[[f32; 3]] = if !pass {
+                base_rest.last().expect("pre-visit rest baseline")
+            } else if phase == 3 {
+                if k == 0 {
+                    &base_rest[0]
+                } else {
+                    base_flight[k]
+                        .as_deref()
+                        .expect("pre-visit flight baseline recorded for pose")
+                }
+            } else {
+                let idx = (phase4_i + 1).min(base_rest.len() - 1);
+                phase4_i += 1;
+                &base_rest[idx]
+            };
+            for (idx, x) in px.iter().enumerate() {
+                if past_s(x)
+                    && x.p[3] >= ramp_end
+                    && (0..3).any(|c| (x.acc[c] - base[idx][c]).abs() > 1e-4)
+                {
+                    r.kept.0 += 1;
+                    r.kept.1 += usize::from(x.age >= FALLBACK_CAP);
+                    r.kept.2.get_or_insert(i);
+                }
+            }
         }
         let patch: Vec<&LitPx> = px.iter().filter(|x| on_patch(x.p)).collect();
         direct_max = direct_max.max(r.tally(i, &patch, ramp_end));
@@ -1157,9 +1194,10 @@ fn assert_bites(r: &PassReading, min_patch: usize) {
 }
 
 /// Asserts brief 11h's bars 8 and 9 and brief 11i's bar 13 on [`far_pass`] under
-/// [`Scene::Away`] at `size` with the ramp `ramp`: bar 8 ([`assert_bites`]); on every frame
-/// every hit at level 1 or more at `t >= s + ramp` has accumulated rgb 0, every patch pixel in
-/// the ramp has accumulated rgb over 0 and every patch pixel has direct rgb 0.
+/// [`Scene::Away`] at `size` with the ramp `ramp`: bar 8 ([`assert_bites`]); on the flight back
+/// and return rest at A every hit at level 1 or more at `t >= s + ramp` matches its pre-visit
+/// `t_far` baseline (zero near-store light leaked into `accum`), every patch pixel in the ramp has
+/// accumulated rgb over 0 and every patch pixel has direct rgb 0.
 fn assert_far_pass(size: [u32; 2], ramp: f32, min_patch: usize) -> Option<PassReading> {
     let r = far_pass(size, ramp, Default::default(), true, Scene::Away)?;
     assert_bites(&r, min_patch);
@@ -1185,9 +1223,10 @@ fn assert_far_pass(size: [u32; 2], ramp: f32, min_patch: usize) -> Option<PassRe
 /// the 64-voxel ramp: a far record keeps no light from its time in the store, and the store's
 /// light has no history. After a pass from A in to a rest with the shaded patch inside `s`
 /// (store pixels, accumulated over 0) and back to A, no pixel hit at level 1 or more past the
-/// ramp holds accumulated light on any frame, though at least half the patch's pixels past `s`
-/// took the store pixels' histories; in the ramp the store's share is the accumulated part,
-/// and no patch pixel's direct part (no key term on the shaded patch) holds light.
+/// ramp deviates from its pre-visit folded `t_far` baseline on the way back or after returning,
+/// though at least half the patch's pixels past `s` took the store pixels' histories; in the ramp
+/// the store's share is the accumulated part, and no patch pixel's direct part (no key term on
+/// the shaded patch) holds light.
 ///
 /// About 21 s on lavapipe: a soak test.
 #[test]

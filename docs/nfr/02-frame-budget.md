@@ -2039,3 +2039,24 @@ CPU, under `+0.3 ms` GPU), as main-thread and GPU frame p50 ratios.
   run's own pass timers; egui's pass has no timer, so its GPU cost is unattributed.
 - Close ruling (Plan 0138, 2026-12-12): no miss, since a third control run can only widen the
   spread; a quiet, uncapped re-read with a timer on egui's pass is owed (`docs/backlog.md`).
+
+## Canyon shadows, far sky and profile parity (Plan 0153)
+
+Interleaved ABBA (`3544bd38` vs merged tip `a55c9d9b`, 16 cells, 0 failed/void), release with
+`--features profiler`, ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS uncapped, RTX 3080 Laptop 8 GB
+driver `615.78.08` at P0 1545-1755 MHz, 30-frame warmup), 1920 x 1080, `--settle-far --frames
+600 --sync-ms 0 --profiler-dump`, exclusive perf lock, 1-minute load 1.85 to 7.04 (loaded:
+indicative). Full Phase 1/3 attribution tables and Phase 4b verification live in
+[`docs/plans/logs/0153.md`](../plans/logs/0153.md).
+
+| scene | `far raster` (ms) | `hit` (ms) | `light` (ms) | `temporal` (ms) | `atrous` (ms) | `light+temp` delta | Denoise (`temp+atrous`) | `[gpu]` sum (ms) | delta vs `3544bd38` |
+|---|---|---|---|---|---|---|---|---|---|
+| Floor forest | 2.152 | 0.767 | 0.102 (+0.004) | 0.877 (+0.086) | 0.276 (-0.001) | +0.090 | 1.153 | 6.252 | +0.225 |
+| Floor hills | 1.153 | 1.266 | 0.099 (-0.089) | 0.755 (+0.061) | 0.277 (-0.001) | -0.028 | 1.032 | 5.865 | +0.166 |
+| Floor ruins | 1.026 | 1.285 | 0.085 (-0.178) | 1.123 (+0.169) | 0.273 (-0.024) | -0.009 | 1.397 | 5.538 | -0.013 |
+| High forest | 1.548 | 1.945 | 0.290 (+0.000) | 2.592 (+0.286) | 1.044 (+0.000) | +0.286 | 3.636 | 10.433 | +0.294 |
+
+Every Floor scene stays within `+0.15 ms` for `gpu:light + gpu:temporal` (`-0.028` to `+0.090 ms`)
+and well below `2.0 ms` for Denoise (`1.032` to `1.397 ms`). The 8-cell RADV RENOIR night batch
+(`radv-{portable,floor}-{forest,ruins}-{base,p5}`, `3544bd38` vs `a55c9d9b`) is queued in
+`.git/svet-night-queue` for overnight drain.

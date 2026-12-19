@@ -1016,34 +1016,35 @@ fn temporal_lossless_cuts_match_baseline_and_drop_store_reads() {
         "frame 2 reads {r2} for {non_sky} non-sky px"
     );
     if !svet_render::test_support::hardware_named() {
-        // Lavapipe baselines (accum, direct, pair, moments; Plan 0149 Phase 2).
+        // Lavapipe baselines (accum, direct, pair, moments; Plan 0153 folded far sky and
+        // still-camera temporal decay; direct hashes remain bit-identical to Plan 0149 Phase 2).
         assert_eq!(
             h0,
             [
-                0xda91_3d88_ba24_9779,
+                0x45ba_30fc_08e7_4ddd,
                 0x3ba3_03fb_e1fe_c352,
-                0xecaf_014f_68bd_4530,
-                0x84ee_9fbe_e1d0_c4b0,
+                0x88ab_086d_8612_0240,
+                0xbafc_4960_f96d_8750,
             ],
             "frame 0 outputs shifted"
         );
         assert_eq!(
             h1,
             [
-                0xda91_3d88_ba24_9779,
+                0x45ba_30fc_08e7_4ddd,
                 0x3ba3_03fb_e1fe_c352,
-                0x781c_ed49_918a_1ac1,
-                0x9dd9_66b3_fc8d_9254,
+                0xffff_8d4b_1c77_b191,
+                0x414a_f00a_1f4d_13f4,
             ],
             "frame 1 outputs shifted"
         );
         assert_eq!(
             h2,
             [
-                0xb0e7_286b_771e_3e1f,
+                0x9d76_4c46_0b65_53e0,
                 0x63e7_27ff_70a8_9803,
-                0xe33d_bd3a_61d2_b9fb,
-                0x0cd7_e60c_fb4f_ba47,
+                0x8e94_3552_1e04_56eb,
+                0x6282_7fd2_b081_cec7,
             ],
             "frame 2 outputs shifted"
         );

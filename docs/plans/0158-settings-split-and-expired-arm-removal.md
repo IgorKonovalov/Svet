@@ -29,7 +29,7 @@ Today `scripts/budgets.json` sits at `84 / 84` settings rows and `31 / 31` `Ligh
 - **Owner skill:** dev
 - **What:** Turn the seven expired single-value `lighting.*` rows (`light_history_far`, `sky_rays`, `sky_history`, `key_history`, `candidates`, `sky_bounce`, `column_wait`) into module constants, unify `Lighting::default()` with `Floor`'s shipped values, and isolate remaining diagnostic hooks outside `PROFILE_PICKS` and `docs/consumer-guide.md`.
 - **Files touched:** `crates/svet-render/src/settings.rs`, `crates/svet-render/src/settings/fields.rs`, `crates/svet-render/src/settings/picks.rs`, `crates/svet-render/src/frame/settings.rs`, `apps/flythrough/src/scene.rs`, `docs/consumer-guide.md`, `docs/flythrough.md`, `scripts/budgets.json`
-- **Done when:** `Lighting::default()` equals `RenderSettings::profile(Profile::Floor).lighting` (`settings::tests`, `< 1 s`); `EntitySunShadow::Off` and `Profile::Performance` remain intact; `scripts/budgets.json` caps are lowered to the new exact counts; and `node scripts/ci-cheap.mjs` + `gpu_golden` (`< 8 s` on lavapipe) exit 0 with zero golden diffs.
+- **Done when:** `Lighting::default()` equals `RenderSettings::profile(Profile::Floor).lighting` (`settings::tests`, `< 1 s`); `EntitySunShadow::Off` and `Profile::Performance` remain intact; `scripts/budgets.json` `base` and `cap` are lowered by the exact removed counts (preserving approved open-plan headroom for `0146`, `0127` and `0174`); and `node scripts/ci-cheap.mjs` + `gpu_golden` (`< 8 s` on lavapipe) exit 0 with zero golden diffs.
 
 ## Data shapes
 

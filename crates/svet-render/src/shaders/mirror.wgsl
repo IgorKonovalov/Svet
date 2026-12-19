@@ -49,13 +49,42 @@ fn payload_units(entry: u32) -> u32 {
 const COLUMN_CELL: i32 = 2;
 const COLUMN_CELLS: i32 = 32;
 
-// The column map's top at `p`'s voxel column, the column clamped into the window's footprint
-// (a ray that leaves the window's side reads the edge column).
+// The finest clip level's mip-0 column top at world voxel column `x` (`level_columns`), or
+// `COLUMN_NONE` (`-2^31`) where no clip level window holds `x` (Plan 0153 Phase 2). Scalar
+// right-shifts keep NVIDIA Vulkan codegen safe.
+fn level_column_top(x: vec2<i32>) -> i32 {
+    let w = far.window;
+    if (far.levels == 0u || w <= 0) {
+        return -2147483647 - 1;
+    }
+    for (var k = 1u; k <= far.levels; k++) {
+        let s = 6u + k;
+        let chunk = vec2<i32>(x.x >> s, x.y >> s);
+        let rel = chunk - clip_min(k).xy;
+        if (any(rel < vec2<i32>(0)) || any(rel >= vec2<i32>(w))) {
+            continue;
+        }
+        let tile = ((chunk % w) + w) % w;
+        let base = vec2<i32>(chunk.x << s, chunk.y << s);
+        let cs = k + 1u;
+        let local = vec2<i32>((x.x - base.x) >> cs, (x.y - base.y) >> cs);
+        return textureLoad(level_columns, tile * COLUMN_CELLS + local, i32(k - 1u), 0).x;
+    }
+    return -2147483647 - 1;
+}
+
+// The column map's top at `p`'s voxel column: inside the near window reads `column_map`; outside
+// it reads `level_columns` when clip levels are placed (Plan 0153 Phase 2), else clamps into the
+// near window's footprint.
 fn column_top(p: vec3<f32>) -> i32 {
     let lo = params.window_min.xy * 64;
     let hi = (params.window_min.xy + params.window_size.xy) * 64 - vec2<i32>(1);
-    let x = clamp(vec2<i32>(floor(p.xy)), lo, hi);
-    let c = x >> vec2<u32>(6u);
+    let raw = vec2<i32>(floor(p.xy));
+    if ((any(raw < lo) || any(raw > hi)) && far.levels > 0u) {
+        return level_column_top(raw);
+    }
+    let x = clamp(raw, lo, hi);
+    let c = vec2<i32>(x.x >> 6u, x.y >> 6u);
     let w = params.window_size.xy;
     let tile = ((c % w) + w) % w;
     let local = (x - c * 64) / COLUMN_CELL;

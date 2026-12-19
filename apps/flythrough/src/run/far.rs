@@ -79,19 +79,30 @@ impl Run {
         svet_runtime::far::far_mirror_config(cfg, self.args.profile)
     }
 
-    /// The streamer's live `r_full` and the far field's `r_clip`: the switch's radii.
-    fn live_radii(&self) -> (i32, i32) {
+    /// The streamer's live `r_full`, `r_clip` and clip `levels`: the `Rebuild` residency set at
+    /// start-up (ADR-0055). Live `F4` profile cycling never changes them while running.
+    fn live_far_residency(&self) -> (i32, i32, u8) {
         let r = self
             .stream
             .as_ref()
             .map_or(self.args.residency, |s| s.streamer.config().residency);
-        (r.r_full, r.clip.map_or(R_CLIP, |c| c.r_clip))
+        let levels = r
+            .clip
+            .map(|c| c.levels)
+            .or_else(|| self.modes.far.as_ref().map(|f| f.levels))
+            .unwrap_or_else(|| far_levels(self.args.profile));
+        (r.r_full, r.clip.map_or(R_CLIP, |c| c.r_clip), levels)
     }
 
-    /// The switch the frame takes now: [`switch_t`] at the live radii.
+    /// The live clip levels held by the streamer (or start-up far mode), untouched by `F4`.
+    pub(crate) fn live_levels(&self) -> u8 {
+        self.live_far_residency().2
+    }
+
+    /// The switch the frame takes now: [`switch_t`] at the live radii and live clip levels.
     pub(crate) fn live_switch(&self) -> [f32; 4] {
-        let (r_full, r_clip) = self.live_radii();
-        switch_t(r_full, r_clip, far_levels(self.args.profile))
+        let (r_full, r_clip, levels) = self.live_far_residency();
+        switch_t(r_full, r_clip, levels)
     }
 
     /// The switch at the live radii handed to the mirror before each sync (the order of its
@@ -107,8 +118,8 @@ impl Run {
         if !self.far_placed {
             return;
         }
+        let levels = self.live_levels();
         let switch = self.live_switch();
-        let levels = far_levels(self.args.profile);
         let first_ms = self.stream.as_ref().and_then(|s| s.tally.first_ms);
         let streamer = self
             .stream
@@ -202,7 +213,7 @@ impl Run {
     /// Hands the far field's levels to the mirror, whose syncs from now on take the clip
     /// chunks the stream generates around the eye; the frame's switch with them.
     pub(crate) fn set_far(&mut self, gfx: &mut Gfx) {
-        let levels = far_levels(self.args.profile);
+        let levels = self.live_levels();
         let switch = self.live_switch();
         gfx.mirror.set_far(levels, switch);
     }
@@ -498,6 +509,80 @@ mod tests {
                 "{yaw} {pitch}: {met} meet the frame, {} in the cone, {wide} with the margin",
                 bare.len()
             );
+        }
+    }
+
+    /// Plan 0153 Phase 4b: cycling `F4` across all five `Profile::ALL` variants (`Floor`,
+    /// `Portable`, `Performance`, `High`, `Rich`) keeps live `clip.levels` and `live_switch()`
+    /// pinned to the streamer's `Rebuild` residency (ADR-0055), triggering zero `set_far`
+    /// rebuilds whether the session started on `Floor` (3 levels) or `Portable` (2 levels).
+    #[test]
+    fn cycling_f4_keeps_live_clip_levels_and_switch_unchanged() {
+        use svet_render::Profile;
+        use svet_world::persist::PersistConfig;
+        use svet_world::stream::{Residency, StreamConfig, Streamer};
+
+        for (start_profile, want_levels, r_full) in [
+            (Profile::Floor, 3u8, 16i32),
+            (Profile::Portable, 2u8, 12i32),
+        ] {
+            let mut run = bare_run(carved_rock());
+            run.args.profile = start_profile;
+            let clip = clip_residency(start_profile);
+            assert_eq!(clip.levels, want_levels);
+            let residency = Residency {
+                r_full,
+                r_lod: r_full,
+                hysteresis: 1,
+                clip: Some(clip),
+            };
+            run.args.residency = residency;
+            run.modes.far = Some(far_row(&run.args));
+            let table = crate::scene::cave_materials();
+            let (_, res) = svet_world::World::new(&table).into_writer();
+            let source = svet_world::lod::PlaneBoxSource::new(crate::cave::ROCK);
+            let streamer = Streamer::new(
+                std::sync::Arc::new(source),
+                StreamConfig {
+                    residency,
+                    workers: 1,
+                    persist: PersistConfig::default(),
+                },
+            );
+            run.stream = Some(crate::streaming::Stream::new(
+                streamer,
+                res,
+                1,
+                svet_render::ImageHook::new(&table, svet_render::Packing::Inline, 0),
+            ));
+
+            let want_switch = switch_t(r_full, clip.r_clip, want_levels);
+            assert_eq!(run.live_levels(), want_levels);
+            assert_eq!(run.live_switch(), want_switch);
+
+            let mut seen_profiles = vec![run.args.profile];
+            for _ in 0..Profile::ALL.len() {
+                run.cycle_profile();
+                seen_profiles.push(run.args.profile);
+                assert_eq!(
+                    run.live_levels(),
+                    want_levels,
+                    "F4 to {:?} changed live_levels from {start_profile:?}",
+                    run.args.profile
+                );
+                assert_eq!(
+                    run.live_switch(),
+                    want_switch,
+                    "F4 to {:?} changed live_switch from {start_profile:?}",
+                    run.args.profile
+                );
+            }
+            for p in Profile::ALL {
+                assert!(
+                    seen_profiles.contains(&p),
+                    "F4 cycle missed {p:?}: {seen_profiles:?}"
+                );
+            }
         }
     }
 }

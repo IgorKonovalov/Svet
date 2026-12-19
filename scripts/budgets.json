@@ -3,13 +3,13 @@
   "budgets": {
     "flythrough flags": {
       "base": 172,
-      "cap": 173,
-      "raised": "2026-12-12 Plan 0140's knob-growth line (--entity-sun-shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 212 and 225 to its count and that line, again 2026-12-13 at Plan 0136's close from 207 and 208 (--lighting left), and 2026-12-15 at Plan 0142's close from 206 and 208 to its count, 207 (--far-canopy left, the owner's +1 of 2026-12-13 for Plan 0137 returned); lowered 2026-12-15 by the flag-removal chore to its count, and 2026-12-16 by the unpicked-arms chore to its count, 188 (--no-record-sky left); cap raised 2026-12-16 to 189 by Plan 0146's knob-growth line (--take), owner; base and cap lowered 2026-12-17 at Plan 0145 Phase 6 by 1 to 187 and 188 (--no-record-hold left); lowered 2026-12-19 at Plan 0168 Phase 1 by 4 to 183 and 184 (--thin-rig, --seam-rig, --crisp, --band-census left)"
+      "cap": 176,
+      "raised": "2026-12-19 Plans 0127 (+2: --grass, --wind) and 0174 (+1: --foliage-detail) knob-growth lines (slotted after Plan 0158 removes 12-16 flags; +1 from Plan 0146 --take retained), owner; base and cap lowered 2026-12-19 by 15 at Plan 0168 (4 in Phase 1, 11 in Phase 3)"
     },
     "render settings rows": {
       "base": 84,
-      "cap": 84,
-      "raised": "2026-12-12 Plan 0140's knob-growth line (lighting.entity_sun_shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 99 and 104 to its count and that line, again 2026-12-13 at Plan 0136's close from 92 and 93 (lighting.resolution left), and 2026-12-15 at Plan 0142's close from 91 and 92 to its count, 91 (fsr2.reactive_light left), 2026-12-15 by the flag-removal chore to 87 (lighting.probe_rays, probe_slices, landing_fade and key_cap left), 2026-12-16 by chore-soak-green's merge to 86 (look.far_sun_step left, expired at Plan 0139's close), 2026-12-16 by the unpicked-arms chore to 85 (lighting.no_record_sky left), and 2026-12-17 at Plan 0145 Phase 6 to its count, 84 (lighting.no_record_hold left)"
+      "cap": 90,
+      "raised": "2026-12-19 Plans 0127 (+5: grass, wind.*) and 0174 (+1: foliage_detail) knob-growth lines (slotted after Plan 0158 removes 14-18 rows), owner"
     },
     "Lighting fields": {
       "base": 31,

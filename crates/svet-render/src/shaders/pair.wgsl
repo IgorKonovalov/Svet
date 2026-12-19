@@ -392,6 +392,111 @@ fn horizon_sky(p: vec3<f32>, nf: vec3<f32>) -> f32 {
     return clamp(sum, 0.0, 1.0);
 }
 
+// Clip-column height (`top + 1`, `-1e9` for empty/outside) at world column `x`, preferring
+// clip level `k_pref` at mip `mip_pref` (falling back to coarser clip levels with matched
+// box size). Scalar right-shifts keep NVIDIA Vulkan codegen safe (Plan 0153 Phase 2).
+fn far_col_height(k_pref: u32, x: vec2<i32>, mip_pref: u32) -> f32 {
+    let w = far.window;
+    if (far.levels == 0u || w <= 0) {
+        return -1.0e9;
+    }
+    for (var k = k_pref; k <= far.levels; k++) {
+        let cs = 6u + k;
+        let chunk = vec2<i32>(x.x >> cs, x.y >> cs);
+        let rel = chunk - clip_min(k).xy;
+        if (any(rel < vec2<i32>(0)) || any(rel >= vec2<i32>(w))) {
+            continue;
+        }
+        let m = min(mip_pref - min(mip_pref, k - k_pref), 5u);
+        let tile = ((chunk % w) + w) % w;
+        let base = vec2<i32>(chunk.x << cs, chunk.y << cs);
+        let ls = k + 1u + m;
+        let local = vec2<i32>((x.x - base.x) >> ls, (x.y - base.y) >> ls);
+        let cells = COLUMN_CELLS >> m;
+        let top = textureLoad(level_columns, tile * cells + local, i32(k - 1u), i32(m)).x;
+        return select(f32(top) + 1.0, -1.0e9, top == -2147483647 - 1);
+    }
+    return -1.0e9;
+}
+
+// Analytic cosine-weighted elevation integral of `(c cos t + nz sin t) cos t` over `[t0, t1]`.
+fn far_sector_integral(c: f32, nz: f32, t0: f32, t1: f32) -> f32 {
+    if (t1 <= t0) {
+        return 0.0;
+    }
+    let i_c2 = 0.5 * (t1 - t0) + 0.25 * (sin(2.0 * t1) - sin(2.0 * t0));
+    let i_sc = 0.5 * (cos(t0) * cos(t0) - cos(t1) * cos(t1));
+    return max(c * i_c2 + nz * i_sc, 0.0);
+}
+
+// Deterministic coarse horizon and alcove sky visibility from `level_columns` for a far hit at
+// `p` with unit shading normal `n`, pure geometric face normal `nf` and clip level `level`
+// (Plan 0153 Phases 2 and 4b): lifts along `nf` out of the hit's own column cell, checks overhead
+// canopy/overhang cover on horizontal faces only (so fluted vertical cliffs never self-trip
+// `COVER_CAP`), and evaluates 8 azimuths over two non-overlapping mip rings (`mip 2` at
+// `6 * map_cell` and `mip 4` at `26 * map_cell`), skipping backward/parallel azimuths on vertical
+// walls so open cliffs never self-occlude while canyon floors/alcoves stay darkened.
+fn far_sky_horizon(p: vec3<f32>, n: vec3<f32>, nf: vec3<f32>, level: u32) -> f32 {
+    let open_frac = clamp(0.5 * (1.0 + n.z), 0.0, 1.0);
+    if (open_frac <= 0.0 || far.levels == 0u || far.window <= 0
+        || (params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) != 0u) {
+        return open_frac;
+    }
+    let k0 = clamp(level, 1u, far.levels);
+    let cell_vox = f32(1u << k0);
+    let map_cell = f32(COLUMN_CELL << k0);
+    let is_wall = abs(nf.z) < 0.5;
+    let lift_xy = map_cell + 0.5 * cell_vox;
+    let q = vec3<f32>(
+        p.x + nf.x * lift_xy,
+        p.y + nf.y * lift_xy,
+        p.z + select(max(nf.z, 0.0) * cell_vox + 0.5 * cell_vox, 0.5 * cell_vox, is_wall),
+    );
+    var cover = 1.0;
+    if (!is_wall) {
+        let own_h = far_col_height(k0, vec2<i32>(floor(q.xy)), 0u);
+        cover = select(1.0, clamp(1.0 - (own_h - q.z) / (2.0 * map_cell), COVER_CAP, 1.0), own_h > q.z);
+    }
+    let d0 = 6.0 * map_cell;
+    let d1 = 26.0 * map_cell;
+    let deff0 = 7.0 * map_cell;
+    let deff1 = 30.0 * map_cell;
+    var open_sum = 0.0;
+    var vis_sum = 0.0;
+    for (var k = 0u; k < 8u; k++) {
+        let phi = f32(k) * (0.25 * PI);
+        let u = vec2<f32>(cos(phi), sin(phi));
+        if (is_wall && dot(u, nf.xy) <= 0.25) {
+            continue;
+        }
+        let c = dot(u, n.xy);
+        var t_min = 0.0;
+        var t_max = 0.5 * PI;
+        if (n.z >= 0.0) {
+            if (c < 0.0) {
+                t_min = atan2(-c, max(n.z, 1.0e-5));
+            }
+        } else {
+            if (c <= 0.0) {
+                continue;
+            }
+            t_max = atan2(c, -n.z);
+        }
+        let ok = far_sector_integral(c, n.z, t_min, t_max);
+        if (ok <= 1.0e-5) {
+            continue;
+        }
+        let h0 = far_col_height(k0, vec2<i32>(floor(q.xy + u * d0)), 2u);
+        let h1 = far_col_height(k0, vec2<i32>(floor(q.xy + u * d1)), 4u);
+        let tan_h = max(max((h0 - q.z) / deff0, (h1 - q.z) / deff1) - 0.04, 0.0);
+        let th = atan(tan_h);
+        open_sum += ok;
+        vis_sum += far_sector_integral(c, n.z, max(t_min, th), t_max);
+    }
+    let ratio = select(1.0, vis_sum / open_sum, open_sum > 1.0e-5);
+    return clamp(open_frac * cover * ratio, 0.0, 1.0);
+}
+
 // Whether voxel `v` lies in a held dig box (the boxes the frame keeps for a dig after its kill
 // boxes, edits.wgsl, from the edit's frame until the live queue holds no dig and a fade's frames
 // more) dilated by one voxel: the voxel test the CPU's
