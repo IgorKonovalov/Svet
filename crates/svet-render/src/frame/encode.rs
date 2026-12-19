@@ -81,32 +81,32 @@ pub(super) enum Keep {
 
 /// What an encode's uniform stage hands on: the frame's parameters as the passes read them,
 /// the edit boxes it took, and the probe channel's state this frame.
-struct Uniforms<'a> {
-    p: Params,
-    boxes: Vec<[[i32; 3]; 2]>,
-    volume: Option<&'a ProbeVolume>,
-    probe_update: bool,
-    probe_restart: bool,
-    light_window: bool,
+pub(super) struct Uniforms<'a> {
+    pub(super) p: Params,
+    pub(super) boxes: Vec<[[i32; 3]; 2]>,
+    pub(super) volume: Option<&'a ProbeVolume>,
+    pub(super) probe_update: bool,
+    pub(super) probe_restart: bool,
+    pub(super) light_window: bool,
     /// The bouncing lights that moved since the last encode: their position before (`None`
     /// for one new to its slot) and now.
-    moves: Vec<(Option<[f32; 3]>, [f32; 3])>,
+    pub(super) moves: Vec<(Option<[f32; 3]>, [f32; 3])>,
     /// The bouncing lights' positions.
-    bouncing: Vec<[f32; 3]>,
+    pub(super) bouncing: Vec<[f32; 3]>,
 }
 
 /// The encode's bind groups.
-struct Binds<'a> {
-    world_bind: wgpu::BindGroup,
+pub(super) struct Binds<'a> {
+    pub(super) world_bind: wgpu::BindGroup,
     /// The mirror's voxel edge in metres ([`GpuWorld::voxel_size`]).
-    voxel_size: f32,
-    hit_bind: wgpu::BindGroup,
-    light_bind: wgpu::BindGroup,
-    temporal_bind: wgpu::BindGroup,
-    filtering: bool,
-    variance_bind: wgpu::BindGroup,
-    atrous_binds: Vec<wgpu::BindGroup>,
-    out: OutputBinds<'a>,
+    pub(super) voxel_size: f32,
+    pub(super) hit_bind: wgpu::BindGroup,
+    pub(super) light_bind: wgpu::BindGroup,
+    pub(super) temporal_bind: wgpu::BindGroup,
+    pub(super) filtering: bool,
+    pub(super) variance_bind: wgpu::BindGroup,
+    pub(super) atrous_binds: Vec<wgpu::BindGroup>,
+    pub(super) out: OutputBinds<'a>,
 }
 
 /// The chunk (64 voxels to an edge) holding `view`'s origin, the LOD walk's reference for
@@ -553,96 +553,6 @@ impl Frame {
         edits.held = h.dig_held.len().min(MAX_EDITS - at) as u32;
     }
 
-    /// The encode's bind groups of the hit, light and temporal passes, of the filter and of
-    /// the output passes. Clears the store's counters.
-    fn bind_groups(&self, encoder: &mut wgpu::CommandEncoder, world: &GpuWorld) -> Binds<'_> {
-        let device = &self.device;
-        let t = &self.targets;
-        let world_bind = self.world_bind(world);
-        let (c, q) = (self.cur, self.cur ^ 1);
-        let rec = &t.hit_info[c];
-        let hit_bind = self.binds.io_at(
-            device,
-            &self.pipes.hit.out_layout,
-            &[0, 1, 2, 5, 6, 7, 8],
-            &[
-                Res::Tex(&t.hit_pos[c]),
-                Res::Tex(rec),
-                Res::Tex(&t.layer),
-                Res::Tex(&t.transmit),
-                Res::Buf(&self.baked.pool),
-                Res::Tex(self.far.hit_inputs()[0]),
-                Res::Tex(self.far.hit_inputs()[1]),
-            ],
-        );
-        // Clear the store's counters only while `COUNT_STORE` is enabled, or once when turned off.
-        if self.baked.count_store {
-            encoder.clear_buffer(&self.baked.counters, 0, None);
-            self.baked
-                .counters_dirty
-                .store(true, std::sync::atomic::Ordering::Relaxed);
-        } else if self
-            .baked
-            .counters_dirty
-            .swap(false, std::sync::atomic::Ordering::Relaxed)
-        {
-            encoder.clear_buffer(&self.baked.counters, 0, None);
-        }
-        let light_bind = self.binds.io(
-            device,
-            self.pipes.layout(P_LIGHT),
-            &[
-                Res::Tex(&t.hit_pos[c]),
-                Res::Tex(&t.hit_info[c]),
-                Res::Tex(&t.irradiance),
-                Res::Tex(&t.direct),
-                Res::Buf(&self.baked.pool),
-                Res::Tex(&t.vis),
-            ],
-        );
-        let temporal_bind = self.binds.io(
-            device,
-            self.pipes.layout(P_TEMPORAL),
-            &[
-                Res::Tex(&t.hit_pos[c]),
-                Res::Tex(&t.hit_info[c]),
-                Res::Tex(&t.hit_pos[q]),
-                Res::Tex(&t.hit_info[q]),
-                Res::Tex(&t.irradiance),
-                Res::Tex(&t.accum[q]),
-                Res::Tex(&t.moments[q]),
-                Res::Tex(&t.accum[c]),
-                Res::Tex(&t.moments[c]),
-                Res::Buf(&self.state.edits),
-                Res::Tex(&t.strata),
-                Res::Buf(&self.baked.pool),
-                Res::Buf(&self.baked.counters),
-                Res::Tex(&t.direct),
-                Res::Tex(&t.direct_accum[q]),
-                Res::Tex(&t.direct_accum[c]),
-                Res::Buf(&self.sky.irradiance),
-                Res::Tex(&t.vis),
-                Res::Tex(&t.pair[q]),
-                Res::Tex(&t.pair[c]),
-            ],
-        );
-        // The filter runs in the shaded and cracks views unless switched off; the variance pass
-        // writes `filter[0]` and the iterations ping-pong, ending in `filter[n % 2]`.
-        let (filtering, variance_bind, atrous_binds) = self.filter_binds();
-        let out = self.output_binds(filtering);
-        Binds {
-            world_bind,
-            voxel_size: world.voxel_size(),
-            hit_bind,
-            light_bind,
-            temporal_bind,
-            filtering,
-            variance_bind,
-            atrous_binds,
-            out,
-        }
-    }
-
     /// The encode's record stage: FSR 2's inputs, the dispatches of every pass, the frame's
     /// parameters written, each pass recorded in [`FRAME_PASSES`] order, and the exposure.
     fn record(
@@ -976,142 +886,6 @@ impl Frame {
         self.state
             .compute_passes
             .store(pass_count, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// The probe passes' bind groups (the volume's, and the gather's) when the channel runs,
-    /// with the update list and the probe uniform written, and the update list's length.
-    fn probe_binds(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        uni: &Uniforms<'_>,
-        p: &mut Params,
-    ) -> (Option<wgpu::BindGroup>, Option<wgpu::BindGroup>, u32) {
-        let device = &self.device;
-        let queue = &self.queue;
-        let t = &self.targets;
-        let c = self.cur;
-        let Uniforms {
-            volume,
-            probe_update,
-            probe_restart,
-            light_window,
-            ref moves,
-            ref bouncing,
-            ref boxes,
-            ..
-        } = *uni;
-        let mut updates = 0;
-        self.probe
-            .traced_rays
-            .store(0, std::sync::atomic::Ordering::Relaxed);
-        self.probe
-            .light_window
-            .store(light_window, std::sync::atomic::Ordering::Relaxed);
-        let probe_bind = volume.map(|volume| {
-            p.lighting |= LIGHTING_INDIRECT;
-            if probe_update {
-                let slices = if light_window {
-                    crate::probes::WINDOW_SLICES
-                } else {
-                    crate::probes::SLICES
-                };
-                let origin = volume.origin_for(p.views[0].origin);
-                let touched: Vec<[i32; 3]> = boxes
-                    .iter()
-                    .flat_map(|&[min, max]| volume.touched(origin, min, max))
-                    .collect();
-                if probe_restart {
-                    let base = u64::from(volume.state_base()) * 4;
-                    encoder.clear_buffer(volume.data(), base, Some(volume.state_bytes()));
-                    volume.forget_reach();
-                }
-                let reach = self.state.lighting.lamp_reach;
-                let near = |w: [i32; 3], at: [f32; 3]| {
-                    let q = volume.probe_position(w);
-                    let d2: f32 = (0..3).map(|k| (q[k] - at[k]).powi(2)).sum();
-                    reach <= 0.0 || d2 <= reach * reach
-                };
-                // A probe is marked moved when a bouncing light that moved lies within the
-                // bounce reach of it, before or after the move; it is listed while a bouncing
-                // light lies within the reach.
-                let moved = |w: [i32; 3]| {
-                    moves
-                        .iter()
-                        .any(|&(was, at)| near(w, at) || was.is_some_and(|b| near(w, b)))
-                };
-                let list = volume.update_list(origin, p.frame, slices, &touched, moved, |w| {
-                    bouncing.iter().any(|&at| near(w, at))
-                });
-                queue.write_buffer(volume.scratch(), 0, bytemuck::cast_slice(&list));
-                updates = list.len() as u32;
-            }
-            self.probe.traced_rays.store(
-                u64::from(updates) * u64::from(crate::probes::RAYS_PER_PROBE),
-                std::sync::atomic::Ordering::Relaxed,
-            );
-            self.write_probe_uniform(volume, p, updates);
-            self.binds.io(
-                device,
-                &self.pipes.probe_layout,
-                &[
-                    Res::Buf(volume.data()),
-                    Res::Buf(volume.scratch()),
-                    Res::Buf(volume.uniform()),
-                ],
-            )
-        });
-        let gather_bind = probe_bind.is_some().then(|| {
-            self.binds.io(
-                device,
-                self.pipes.layout(P_GATHER),
-                &[
-                    Res::Tex(&t.hit_pos[c]),
-                    Res::Tex(&t.hit_info[c]),
-                    Res::Tex(&t.indirect),
-                ],
-            )
-        });
-        (probe_bind, gather_bind, updates)
-    }
-
-    /// The exposure pass's parameters for the frame `p`.
-    pub(super) fn exposure_uniform(&self, p: &Params) -> ExposureUniform {
-        let metering = match self.state.lighting.exposure {
-            Exposure::Auto(a) => a.metering,
-            Exposure::Manual(_) => self.metering,
-        };
-        let (strength, sigma) = metering.params();
-        let meter = self.state.look.view.shades();
-        let mut mode = if meter { EX_METER } else { 0 };
-        if let Exposure::Auto(_) = self.state.lighting.exposure {
-            mode |= EX_AUTO;
-            if meter
-                && self
-                    .reset_exposure
-                    .swap(false, std::sync::atomic::Ordering::Relaxed)
-            {
-                mode |= EX_RESET;
-            }
-        }
-        let mut rects = [[0.0; 4]; 2];
-        for (r, v) in rects.iter_mut().zip(&p.views) {
-            *r = v.rect.map(|x| x as f32);
-        }
-        let mut u = ExposureUniform {
-            tiles: self.targets.tile_counts(),
-            view_count: p.view_count,
-            mode,
-            rects,
-            manual: self.state.lighting.manual_exposure(),
-            strength,
-            sigma,
-            dt: self.dt,
-            ..ExposureUniform::default()
-        };
-        if let Exposure::Auto(a) = &self.state.lighting.exposure {
-            u.set_auto(a, self.sky.sky.is_some());
-        }
-        u
     }
 
     /// Encodes the frame `input` describes over `world` alone, with no history, and submits

@@ -48,13 +48,16 @@ pub(crate) mod far_read;
 pub(crate) mod far_shadow;
 pub(crate) mod flight_trace;
 pub(crate) mod frame;
+pub(crate) mod frame_prepare;
 pub(crate) mod hold;
 pub(crate) mod hud_feed;
 pub(crate) mod hud_lines;
 pub(crate) mod hud_notes;
+pub(crate) mod hud_state;
 pub(crate) mod keys;
 pub(crate) mod loading;
 pub(crate) mod pilot;
+pub(crate) mod placement;
 pub(crate) mod profile;
 pub(crate) mod queue;
 pub(crate) mod settle;
@@ -681,13 +684,21 @@ impl Drop for Run {
 }
 
 #[cfg(test)]
+mod banner_tests;
+#[cfg(test)]
 mod hud_live_tests;
 #[cfg(test)]
 mod inert_tests;
 #[cfg(test)]
+mod menu_edit_tests;
+#[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
+mod picker_belt_tests;
+#[cfg(test)]
 mod picker_tests;
+#[cfg(test)]
+mod structure_belt_tests;
 #[cfg(test)]
 mod structure_limit_tests;
 #[cfg(test)]

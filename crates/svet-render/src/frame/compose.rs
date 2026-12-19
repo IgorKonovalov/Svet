@@ -644,7 +644,7 @@ mod tests {
     /// [`compose`]'s.
     #[test]
     fn an_override_composes_in_place_and_its_lines_locate() {
-        let spec = &PASSES[super::super::pipelines::P_COMPOSITE];
+        let spec = &PASSES[super::super::pass_specs::P_COMPOSITE];
         assert_eq!(
             compose_over(spec.modules, &NO_OVERRIDES).source,
             spec.source()
@@ -673,7 +673,7 @@ mod tests {
     /// line numbers with zero arm-offset drift (Plan 0152 Phase 4).
     #[test]
     fn walk_lines_past_arms_locate_without_drift() {
-        let spec = &PASSES[super::super::pipelines::P_LIGHT];
+        let spec = &PASSES[super::super::pass_specs::P_LIGHT];
         let c = compose_over(spec.modules, &NO_OVERRIDES);
         let needle = "if (approach_on && size <= APPROACH_CELL) {";
         let own = WALK_WGSL
@@ -814,7 +814,7 @@ mod tests {
     /// `WALK_ARMS` to true; `walk.wgsl` carries no `arms:begin`/`arms:end` markers.
     #[test]
     fn the_default_light_pipelines_compile_no_arm() {
-        use super::super::pipelines::{
+        use super::super::pass_specs::{
             P_LIGHT, P_LIGHT_ARMS, P_LIGHT_BARE, P_LIGHT_BARE_ARMS, P_LIGHT_STEPS,
         };
         assert!(WALK_WGSL.contains("override WALK_ARMS: bool = false;"));
@@ -852,7 +852,7 @@ mod tests {
     /// (Plan 0143 Phase 3).
     #[test]
     fn temporal_links_neither_walk_nor_entity() {
-        use super::super::pipelines::{P_TEMPORAL, P_TEMPORAL_COUNTING};
+        use super::super::pass_specs::{P_TEMPORAL, P_TEMPORAL_COUNTING};
         for p in [P_TEMPORAL, P_TEMPORAL_COUNTING] {
             assert!(
                 !PASSES[p].modules.contains(&WALK_WGSL),
