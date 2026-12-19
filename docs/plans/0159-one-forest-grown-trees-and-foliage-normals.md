@@ -1,65 +1,77 @@
-# 0159: One forest: grown trees and foliage normals
+# 0159: One forest: pines, tree species, foliage normals
 
 > **Status:** draft, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0042, ADR-0090, ADR-0091, ADR-0101, ADR-0114
-> **Runs:** World lane #1 (CPU/tree prep runs anytime; Phase 3 window runs after Plan 0156 merges 3D crown sun shadows)
+> **Runs:** World lane #1 (Phase 1 is CPU-only; Phase 3 window runs after Plan 0156 merges 3D crown sun shadows)
 
 ## TL;DR
 
-Retire the legacy procedural `TreeForm::Classic` spheres-on-cylinders forest, trial per-crown autumn/green shade variation and an opt-in smooth `gradient27` shading normal on foliage material rows so leaf clumps read rounded rather than blocky up close, let the owner pick between `--woods sizes` and `--woods biomes` (and the foliage normal) in one live window, and remove `TreeForm::Classic`, `--tree-form` and the unpicked `--woods` modes.
+Expand the grown forest beyond generic cones and lobes with distinct **pine variants** (high-crowned umbrella/Scots pine with bare red-bark trunks and flat needle pads, open-whorl lodgepole pine, twisted scrub pine) and **recognizable broadleaf species** (white-bark silver birch, negative-tropism weeping willow, wide buttressed ancient oak), trial per-crown shade variation and rounded `gradient27` foliage normals, pick `--woods sizes` vs `biomes` in one live window, and remove `TreeForm::Classic`.
 
 ## Context & decision
 
-Plan 0116 closed on `2026-12-17` with grown trees, pruned root drapes and porous far copies, and Plan 0150 cut 4-thread `--woods sizes` startup from `3.38 s` to `611.5 ms` (`docs/nfr.md` §7 met), leaving no performance blocker to making `TreeForm::Grown` the sole testbed forest. Before deleting `Classic`, we bundle two small `Next up` look trials into the same forest window: per-crown palette shade variation in the tree grower and a per-material foliage normal style bit (`MATERIAL_SMOOTH_FOLIAGE`) that applies `gradient27_normal` on leaf rows without softening rock faces.
+Today `apps/flythrough/src/trees/species.rs` defines only five rows (`tall/giant broadleaf`, upright spruce-like `tall/giant conifer`, `columnar`) and `biomes.rs` fills `ConiferStand` with a single uniform spruce cone (`tall: [0, 1, 0]`). Because `svet_world::grow` already supports `Lobed`, `Tiered` and `Columnar` `Revolved`/`Shell` envelopes, signed Z `tropism`, lean, root drapes and custom tip-blob aspect ratios in deterministic integer math, we can author true pine silhouettes and distinct deciduous species in `apps/flythrough` with zero `crates/svet-world` changes, while Plan 0150's `611.5 ms` parallel cluster builder gives ample headroom under `docs/nfr.md` §7's `3.0 s` startup budget.
 
-- **Rejected:** keeping both `TreeForm::Classic` and `TreeForm::Grown` indefinitely (doubles tree tests, CLI flags and maintenance after the owner already picked grown trees on `2026-12-02`).
-- **Rejected:** enabling `gradient27_normal` globally on rock and architecture near the camera (already rejected as plastic-looking and `+1.5 ms` in ADR-0042; restricting to foliage rows limits work to leaf hits).
+- **Rejected:** adding species names or botanical rules inside `crates/svet-world` (keeps `svet-world` game-agnostic; species rows live in `apps/flythrough/src/trees/`).
+- **Rejected:** keeping `TreeForm::Classic` alongside the expanded grown species library (doubles tree flags and tests after grown trees become the default).
+- **Rejected:** applying `gradient27_normal` to rock or masonry up close (restricted via material style bit to `ALL_LEAF_ROWS` only).
 
 ## Implementation phases
 
-### Phase 1: Per-crown shade variation and foliage smooth-normal trial arm
+### Phase 1: Pine variants and birch, willow and spreading-oak species rows
 - **Owner skill:** dev
-- **What:** Add deterministic seeded per-crown leaf-row shade variation to `apps/flythrough/src/trees/grown.rs` (`sizes` and `biomes`) and a material style bit applying stateless `gradient27_normal` (`mirror.wgsl`) on foliage rows at all distances, logging ABBA hit/temporal costs in `docs/plans/logs/0159.md`.
-- **Files touched:** `crates/svet-render/src/shaders/hit.wgsl`, `crates/svet-render/src/shaders/mirror.wgsl`, `crates/svet-render/tests/gpu_look.rs`, `apps/flythrough/src/trees/grown.rs`, `apps/flythrough/src/scene.rs`, `docs/plans/logs/0159.md`
-- **Done when:** Seeded crown variation is deterministic across thread orders (`apps/flythrough` CPU test, `< 3 s`), `gpu_look` verifies a foliage-styled sphere of cubes shades with smooth non-axis normals while adjacent rock faces keep crisp cube normals (`< 5 s` on lavapipe), and RTX Floor/High forest ABBA timings are logged in `docs/plans/logs/0159.md`.
+- **What:** Add deterministic integer species rows and leaf/bark palettes (`ALL_LEAF_ROWS`) for Scots/umbrella pine (high bare `BARK_RED` trunk, flat `[4, 4, 1]` needle pads), lodgepole slim pine, twisted scrub pine, silver birch (`BARK_PALE`, airy crown), weeping willow (downward tropism, `[2, 2, 4]` hanging curtains) and spreading buttressed oak across `species.rs`, `grown.rs` and `biomes.rs`.
+- **Files touched:** `apps/flythrough/src/outdoor.rs`, `apps/flythrough/src/scene.rs`, `apps/flythrough/src/trees/species.rs`, `apps/flythrough/src/trees/grown.rs`, `apps/flythrough/src/trees/biomes.rs`, `apps/flythrough/tests/planted/`
+- **Done when:** Every new pine and deciduous row builds deterministically across thread counts with non-empty porous far copies (`apps/flythrough/tests/planted/`, `< 4 s`), `outdoor_styles` derives leaf IDs from `ALL_LEAF_ROWS` instead of hardcoded `8..=25`, `ConiferStand`, `MixedWood`, `Glade` and `Scrub` plant distinct multi-species mixes, and 4-thread `build_classes` stays `< 1.5 s` (`docs/nfr.md` §7 `< 3.0 s` line, zero GPU lock).
 
-### Phase 2: Owner window on `sizes` vs `biomes` and rounded foliage clumps
+### Phase 2: Per-crown shade variation and foliage smooth-normal trial arm
+- **Owner skill:** dev
+- **What:** Add seeded per-crown leaf-palette shade variation in `trees/` and a per-material foliage smooth-normal style bit applying stateless `gradient27_normal` (`mirror.wgsl`) on `ALL_LEAF_ROWS`, logging RTX ABBA frame costs and multi-species contact sheets (`ConiferStand` pines, `MixedWood` birch/oak, `Glade` willow) in `docs/plans/logs/0159.md`.
+- **Files touched:** `crates/svet-render/src/shaders/hit.wgsl`, `crates/svet-render/src/shaders/mirror.wgsl`, `crates/svet-render/tests/gpu_look.rs`, `apps/flythrough/src/trees/`, `apps/flythrough/src/scene.rs`, `docs/plans/logs/0159.md`
+- **Done when:** `gpu_look` (`< 5 s` on lavapipe) verifies foliage-styled voxel clumps shade with smooth rounded normals while adjacent rock/bark cubes keep crisp face normals, and RTX 3080 Floor/High ABBA timings plus contact sheets for all new pine and deciduous species are logged in `docs/plans/logs/0159.md`.
+
+### Phase 3: Owner window on pine stands, tree species, `sizes` vs `biomes` and foliage normals
 - **Owner skill:** human
-- **What:** Rehearse contact sheets (`--woods sizes` vs `--woods biomes`, flat vs smooth foliage normals, close canopy, trunk-under-crown and `vista` at `09:00` and `16:30`) and fly one live Linux window to pick the default forest mode and foliage normal.
+- **What:** Inspect the Phase 2 species sheets and fly one live Linux window across pine stands, mixed birch/oak woods, willow glades and giant groves (`--woods sizes` vs `biomes`, flat vs smooth foliage normals at `09:00` and `16:30`).
 - **Files touched:** `docs/plans/logs/0159.md`
-- **Done when:** The owner records the picked default forest mode (`sizes` or `biomes`), whether both or one stays, and whether foliage smooth normals ship on by default (all profiles or `Rich`-only) or leave.
+- **Done when:** The owner records the picked species tuning/weights, the default forest mode (`sizes` or `biomes`), and whether smooth foliage normals ship on (all profiles or `Rich`-only) or leave.
 
-### Phase 3: Make grown forest the default, remove `TreeForm::Classic` and re-pin vectors
+### Phase 4: Lock grown-forest default, remove `TreeForm::Classic` and re-pin vectors
 - **Owner skill:** dev
-- **What:** Apply the Phase 2 picks, delete `TreeForm::Classic`, `--tree-form` and any unpicked `--woods` arms (plus the foliage-normal arm if rejected), re-pin `outdoor` / forest determinism hashes and lavapipe goldens, and lower `scripts/budgets.json` flag count.
+- **What:** Apply the Phase 3 picks, make grown trees the default, delete `TreeForm::Classic`, `--tree-form` and unpicked `--woods` / foliage-normal arms, re-pin determinism vectors and lavapipe outdoor goldens, lower `scripts/budgets.json` flag caps, and record NFR readings.
 - **Files touched:** `apps/flythrough/src/trees.rs`, `apps/flythrough/src/trees/`, `apps/flythrough/src/cli/`, `apps/flythrough/tests/determinism.rs`, `apps/flythrough/tests/planted/`, `apps/flythrough/tests/goldens/`, `docs/flythrough.md`, `docs/nfr.md`, `scripts/budgets.json`, `docs/plans/logs/0159.md`
-- **Done when:** `TreeForm` and `--tree-form` are gone (`check-budgets.mjs` cap lowered by `>= 1` flag); cross-platform determinism vectors and `gpu_outdoor_golden` (`< 8 s` on lavapipe) pass on the grown default; RTX 3080 and RADV RENOIR forest startup, VRAM (§3) and frame (§2) readings are recorded in `docs/nfr.md`; and workspace gate + `ci-cheap.mjs` (20/20) exit 0.
+- **Done when:** `TreeForm` and `--tree-form` are deleted (`check-budgets.mjs` flag cap lowered by `>= 1`); cross-platform determinism hashes and `gpu_outdoor_golden` (`< 8 s` on lavapipe) pass on the grown multi-species default; RTX 3080 and RADV RENOIR startup (§7), prefab/far-quad VRAM (§3) and frame (§2) figures are recorded in `docs/nfr.md`; and workspace gate + `ci-cheap.mjs` (20/20) exit 0.
 
 ## Data shapes
 
-```wgsl
-// illustrative: per-material foliage smooth-normal style bit in hit.wgsl
-let smooth_foliage = (material_style(h.material) & STYLE_SMOOTH_NORMAL) != 0u;
+```rust
+// illustrative: new pine and deciduous species rows in apps/flythrough/src/trees/species.rs
+// - TALL_PINE: Form::Lobed, crown_from: 160/256, BARK_RED, flat pads cluster [9, 9, 2], blob [4, 4, 1]
+// - SLIM_PINE: Form::Tiered, narrow open whorls, crown_from: 110/256, BARK_RED
+// - BIRCH:     Form::Lobed, slender cap (3, 5), BARK_PALE, droop tropism (-140, -40), blob [2, 2, 2]
+// - WILLOW:    Form::Lobed, wide arch, BARK_GRAY, weeping tropism (-460, -280), curtain blob [2, 2, 4]
+// - SPREADING_OAK: Form::Lobed, wide radius, heavy buttress roots Some((45, 68)), lean 10
 ```
 
 ## Budgets
 
-- **`docs/nfr.md` §2 Primary rays (`<= 3.0 ms` RTX Floor), §3 Memory & §7 Startup (`< 3.0 s`):** `--woods sizes` already builds in `611.5 ms` on 4 threads (Plan 0150) and holds `53.9 MB` RAM (`docs/nfr.md` §3). Phase 1 measures foliage smooth-normal delta via RTX ABBA (`<= 0.15 ms` Floor `gpu:hit`, or gated to `Rich`'s `6.0 ms` budget if higher), and Phase 3 logs RTX + RENOIR Portable forest cells.
+- **`docs/nfr.md` §7 Startup (`< 3.0 s`), §3 Memory (`<= 0.72 GB` far pool) & §2 Primary rays (`<= 3.0 ms` RTX Floor):** Adding 4–5 tall/small species rows keeps 4-thread `build_classes` under `~1.2–1.5 s` (up from `611.5 ms` in Plan 0150) and prefab table RAM under `~95 MB`; Phase 1 and Phase 4 measure startup ms, prefab RAM, live far-pool quads (`<= 69.0 M` capacity) and RTX/RENOIR frame times.
 
 ## Risks & open questions
 
-- **Soak and golden tests assuming `Classic` tree positions at `seed 1`:** `gpu_outdoor`, `gpu_wobble` and `determinism.rs` tests using default `--source outdoor` trees must be audited and re-pinned cleanly in Phase 3 without loosening stability bars.
+- **Far-field porous quad density with denser willow/pine crowns:** Check live far-quad counts (`mesh_bytes`) at `vista` under `--woods biomes` and `sizes` in Phase 1 so new species stay comfortably inside the `69.0 M` quad pool.
+- **Hardcoded leaf material ID ranges:** Ensure every place testing leaf rows (`is_leaf`, `outdoor_styles`) reads `ALL_LEAF_ROWS` so new pine, birch and willow palettes receive porous far-copy and shadow/normal styles consistently.
 
 ## What this plan does NOT do
 
-- Does not add tall grass blades, flowers or wind (that is Plan 0127).
-- Does not add fungal giant-mushroom regions (`docs/backlog/next-up.md`, separate content slice).
+- Does not add understorey tall-grass blades or wildflower meadows (that is Plan 0127).
+- Does not add giant fungal mushroom regions (`docs/backlog/next-up.md`, separate content slice).
 
 ## What this removes
 
-- Removes `TreeForm::Classic`, `build_tree` classic procedural cylinders/spheres, `--tree-form`, unpicked `--woods` variants (`first` / whichever loses), and any unpicked Phase 1 exploration arm.
+- Removes `TreeForm::Classic`, classic cylinder/sphere `build_tree`, `--tree-form`, unpicked `--woods` variants, hardcoded `8..=25` leaf-ID assumptions, and any unpicked Phase 2 exploration arm.
 
 **Knob growth:** `-1` to `-2` flags (`--tree-form` removed), `+0` render settings rows, `+0` `Lighting` fields, `+0` `AutoExposure` fields.
 
@@ -72,17 +84,18 @@ let smooth_foliage = (material_style(h.material) & STYLE_SMOOTH_NORMAL) != 0u;
 
 | phase | owner | state |
 |---|---|---|
-| 1: Per-crown shade variation and foliage smooth-normal trial arm | dev | not started |
-| 2: Owner window on `sizes` vs `biomes` and rounded foliage clumps | human | not started |
-| 3: Make grown forest the default, remove `TreeForm::Classic` and re-pin vectors | dev | not started |
+| 1: Pine variants and birch, willow and spreading-oak species rows | dev | not started |
+| 2: Per-crown shade variation and foliage smooth-normal trial arm | dev | not started |
+| 3: Owner window on pine stands, tree species, `sizes` vs `biomes` and foliage normals | human | not started |
+| 4: Lock grown-forest default, remove `TreeForm::Classic` and re-pin vectors | dev | not started |
 
 ### Notes
 
 ### Close triggers
 
-- **Public API changed:** none in `crates/*` (`apps/flythrough` CLI drops `--tree-form`)
-- **Budget readings:** `docs/nfr.md` §2, §3, §5 and §7 grown-forest default readings on RTX 3080 and RADV RENOIR
+- **Public API changed:** none in `crates/*` (`apps/flythrough` drops `--tree-form` and expands `species::ROWS`)
+- **Budget readings:** `docs/nfr.md` §2, §3, §5 and §7 multi-species grown-forest readings on RTX 3080 and RADV RENOIR
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 2
+- **Outstanding `human` phases:** Phase 3
 
 ## Followups

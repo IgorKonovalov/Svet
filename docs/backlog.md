@@ -25,7 +25,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - **Unified 3D sun shadow walk ([ADR-0122](adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md)), giant-trunk settled sun, ruins-lake shadow strip, night `FAR_WALK` removal and distant wall streaks**: [Plan 0156](plans/0156-unified-3d-sun-walk-and-static-normals.md).
 - **Root `README.md` Bonsai/Voxelize `v0.99.0` redesign and full `shots.json` gallery re-shoot**: [Plan 0157](plans/0157-readme-redesign-and-post-polish-still-refresh.md).
 - **Shipped settings split from debug levers, `EntityLight::Own` and `2026-12-22` unpicked-arm sweep**: [Plan 0158](plans/0158-settings-split-and-expired-arm-removal.md).
-- **One forest (`TreeForm::Grown` default, `Classic` removal, per-crown shade variation and rounded foliage normals)**: [Plan 0159](plans/0159-one-forest-grown-trees-and-foliage-normals.md).
+- **One forest (pines, birch, willow and spreading-oak species, `TreeForm::Grown` default, `Classic` removal, per-crown shade variation and rounded foliage normals)**: [Plan 0159](plans/0159-one-forest-grown-trees-and-foliage-normals.md).
 - **Stamped castle far field, thin-roof coarse mips and shared `(Arc<Prefab>, Rot)` placements**: [Plan 0160](plans/0160-stamped-castle-far-field-and-shared-prefabs.md).
 - **View-ordered `Tier::Full` streaming, frame-first jump cone, atomic parent-hold load-hole fix, coalesced `far columns` sync and `30 m/s` flight**: [Plan 0161](plans/0161-view-ordered-streaming-and-atomic-parent-hold.md).
 - **Smooth fixed-point support surface for sporadic spider crawl**: [Plan 0162](plans/0162-smooth-spider-crawl-support-surface.md).
