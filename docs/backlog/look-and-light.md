@@ -81,3 +81,8 @@ Bounce light restricted to chosen sources (torches, campfires, dungeon braziers;
 
 `ADR-0044` caps analytic list lights at `MAX_LIGHTS = 16` (`0.17 ms`/light RTX, `1.54 ms`/light RENOIR). Scaling to dozens of glowing entities or flares starts with hysteretic top-16 importance selection, then a camera-centered world-space cell bitmask grid (amending `ADR-0044`).
 **Pick up:** when a scene requires more than 16 simultaneous analytic lights.
+
+## General gameplay VFX particles and game-HUD compositing hook (owner, 2026-12-19)
+
+`ADR-0127` Slice 2 covers GPU micro-rubble and projected decals sit above, while games also need general cosmetic particles (sparks, embers, dust puffs, muzzle flashes) and a documented way to composite custom 2D game UI over `Presenter`. Extend the client-side `f32` GPU particle buffer with a game-fed spawn list for emissive/small-voxel/billboard VFX and document a `Presenter` overlay pass in `docs/consumer-guide.md`.
+**Pick up:** alongside `ADR-0127` Physics Slice 2 (GPU micro-rubble) or when the playable starter-game example needs gameplay VFX and HUD compositing.

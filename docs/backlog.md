@@ -74,6 +74,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Local game-writable smoke and valley fog volume](backlog/look-and-light.md#smoke-and-valley-fog-a-game-writable-local-media-volume-wanted-owner-2026-12-02) (12-02) — M8 media volume after Clouds
 - [Per-source indirect light](backlog/look-and-light.md#per-source-indirect-light-2026-10-22-reaffirmed-2026-11-04) (10-22) — when consumer torches need bounce
 - [World-space light grid past 16 lights](backlog/look-and-light.md#more-than-sixteen-lights-a-world-space-light-grid-2026-11-10) (11-10) — when scene exceeds 16 analytic lights
+- [General gameplay VFX particles and HUD compositing hook](backlog/look-and-light.md#general-gameplay-vfx-particles-and-game-hud-compositing-hook-owner-2026-12-19) (12-19) — client GPU particle emitters + `Presenter` UI pass
 
 ## Performance and the frame
 
@@ -123,6 +124,9 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Per-job reserve/retire profiler spans](backlog/tooling-and-process.md#per-job-reserve-to-retire-profiler-spans-2026-11-19) (11-19) — streaming latency diagnostics
 - [World-space debug lines and boxes](backlog/tooling-and-process.md#world-space-debug-lines-boxes-and-voxel-highlights-2026-11-19) (11-19) — M7 debug views
 - [Typed protocol command line in bare `flythrough`](backlog/tooling-and-process.md#typed-protocol-command-line-in-the-bare-flythrough-window-2026-12-02-2026-12-12) (12-02) — optional non-editor console
+- [Publish core crates to `crates.io` and `docs.rs`](backlog/tooling-and-process.md#publish-core-crates-to-cratesio-and-docsrs-owner-2026-12-19) (12-19) — package metadata, `cargo doc` & first published `0.x`
+- [Best-effort macOS / Metal build and smoke target](backlog/tooling-and-process.md#best-effort-macos--metal-compilation-and-smoke-target-owner-2026-12-19) (12-19) — Apple Silicon reach without making Metal a perf gate
+- [Contributor onboarding: `CONTRIBUTING.md` and Discussions](backlog/tooling-and-process.md#contributor-onboarding-contributingmd-discussions-and-starter-issues-owner-2026-12-19) (12-19) — community links and starter issues
 
 ## Close-review leftovers, by plan
 
@@ -136,3 +140,8 @@ Live technical items in [`backlog/close-review-leftovers.md`](backlog/close-revi
 - [Heightmap import and greedy-meshed glTF/OBJ export](backlog/later-apps.md#heightmap-import-and-greedy-meshed-gltf-and-obj-export-in-svet-assets-owner-2026-12-19) (12-19) — 16-bit heightfields & DCC mesh export in `svet-assets`
 - [Multiplayer replication patterns for `svet-net` M9](backlog/later-apps.md#multiplayer-replication-patterns-for-svet-net-m9-owner-2026-12-19) (12-19) — `svet-net` M9 (`svet-dst` tested)
 - [ADR-0007 missing Plan 0089's two wire messages](backlog/later-apps.md#adr-0007-does-not-name-plan-0089s-two-wire-messages-2026-12-01) (12-01) — next `svet-net` architect pass
+- [Playable minimal starter game example with ECS and HUD](backlog/later-apps.md#playable-minimal-starter-game-example-with-ecs-and-game-hud-owner-2026-12-19) (12-19) — cohesive `~500–800` LOC template over `svet-runtime`
+- [Browser WebGPU demo app and public documentation site](backlog/later-apps.md#browser-webgpu-demo-app-and-public-documentation-site-owner-2026-12-19) (12-19) — separate bounded Wasm/WebGPU demo + `rustdoc` site
+- [Technical video devlog series and showcase clips](backlog/later-apps.md#technical-video-devlog-series-and-short-form-showcase-clips-owner-2026-12-19) (12-19) — YouTube devlogs & short clips on Plan 0146 `--take`
+- [Mesh-to-prefab voxelizer (`glTF` / `OBJ` import)](backlog/later-apps.md#mesh-to-prefab-voxelizer-gltf--obj-import-in-svet-assets-owner-2026-12-19) (12-19) — deterministic offline mesh voxelization in `svet-assets`
+- [Hot-reloaded client scripting (`svet-script-lua`)](backlog/later-apps.md#hot-reloaded-client-scripting-with-svet-script-lua-mlua-owner-2026-12-19) (12-19) — `mlua` client hooks for rapid prototyping & mods
