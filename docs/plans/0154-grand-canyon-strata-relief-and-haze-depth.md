@@ -1,6 +1,6 @@
 # 0154: Grand Canyon strata, relief and haze depth
 
-> **Status:** draft, 2026-12-19
+> **Status:** approved, 2026-12-19
 > **Created:** 2026-12-19
 > **Milestone:** M9 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0030, ADR-0073, ADR-0110

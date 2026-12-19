@@ -25,8 +25,8 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0110](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) | The math hot paths, measured then cut: shader math and f16 by adapter | approved 11-27 | ADR-0088. Amendment owed: ABBA ratio on the RTX, the RENOIR one batch at the close. |
 | [0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) | Tall grass and flowers as voxels: 10 cm blades against 5 cm cosmetic voxels near the camera, wind, variety | approved 12-03 | Amendment owed: cut at its spike, arm A before arm B. |
 | [0146](0146-a-video-showcase-offline-path-takes.md) | A video showcase: offline path takes | approved 12-16 | M7, ADR-0120. Starts after the Look Polish wave (`v0.99.0`); script `docs/showcase-script.md`. Knob: +1 flag. |
-| [0153](0153-canyon-shadows-far-sky-and-profile-parity.md) | Canyon shadows, far-cliff sky and profile parity | draft 12-19 | M9, Look Polish wave (`v0.99.0`). Spike-first `F4` parity, `sun_term` tall-wall shadows, `level_columns` far sky. +0 knobs. |
-| [0154](0154-grand-canyon-strata-relief-and-haze-depth.md) | Grand Canyon strata, relief and haze depth | draft 12-19 | M9, Look Polish wave (`v0.99.0`). CPU Phases 1–2 parallel with 0153; GPU sheet/window after 0153 merges. +0 knobs. |
+| [0153](0153-canyon-shadows-far-sky-and-profile-parity.md) | Canyon shadows, far-cliff sky and profile parity | approved 12-19 | M9, Look Polish wave (`v0.99.0`). Spike-first `F4` parity, `sun_term` tall-wall shadows, `level_columns` far sky. +0 knobs. |
+| [0154](0154-grand-canyon-strata-relief-and-haze-depth.md) | Grand Canyon strata, relief and haze depth | approved 12-19 | M9, Look Polish wave (`v0.99.0`). CPU Phases 1–2 parallel with 0153; GPU sheet/window after 0153 merges. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence
@@ -66,13 +66,14 @@ track takes the GPU lock and the owner's windows, so it runs one plan at a time.
      `gpu_world/far.rs` and `frame/pipelines.rs` split — **closed 2026-12-19**).
 3. **After `v0.98.0` (all seven audit units A–G closed) — Look Polish wave (`v0.99.0`), then showcase, feature and tool tracks:**
    - **Look Polish wave (`v0.99.0`, serial on GPU lock / windows, CPU terrain in parallel):**
-     [`0153`](0153-canyon-shadows-far-sky-and-profile-parity.md) (canyon shadows, `sun_term`
-     tall-wall fix, `level_columns` far-cliff sky occlusion and `F4` five-profile parity) +
-     [`0154`](0154-grand-canyon-strata-relief-and-haze-depth.md) (Grand Canyon strata, stepped
-     cliff/talus relief, warm rock palette and `HAZE_PEAK` pick; CPU Phases 1–2 run in parallel
-     with `0153`, GPU sheet/window after `0153` merges) → castle root light fixes (`0155`, drafted
-     once `0153` starts: daylight-transmitting stained glass, shadowed aerial haze shafts, dawn
-     vault blotches and `castle_sun_nave_golden` unbaked-interior sky-ray fireflies).
+     [`0153`](0153-canyon-shadows-far-sky-and-profile-parity.md) (approved 12-19: canyon shadows,
+     `sun_term` tall-wall fix, `level_columns` far-cliff sky occlusion and `F4` five-profile parity) +
+     [`0154`](0154-grand-canyon-strata-relief-and-haze-depth.md) (approved 12-19: Grand Canyon
+     strata, stepped cliff/talus relief, warm rock palette and shared `HAZE_PEAK` pick; CPU Phases
+     1–2 run in parallel with `0153`, GPU sheet/window after `0153` merges) → castle root light
+     fixes (`0155`, drafted once `0153` starts: daylight-transmitting stained glass, shadowed aerial
+     haze shafts, dawn vault blotches and `castle_sun_nave_golden` unbaked-interior sky-ray
+     fireflies).
    - **Showcase and remaining look track (serial, one window each):** `0146` (the video showcase) →
      water 1 (`0034` redrafted, the ruins lake) → `0127`'s spike → clouds 1 → the stars half of
      `0037` → water 2, clouds 2, the aurora and the night light, the weather.
