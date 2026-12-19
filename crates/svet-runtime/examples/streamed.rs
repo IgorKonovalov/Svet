@@ -14,7 +14,7 @@ use svet_render::bake::{ChunkWork, Slice, queue_settings};
 use svet_render::{Camera, DevicePreference, Frame, GpuWorld, GpuWorldConfig, MirrorWindow};
 use svet_render::{glam::Vec3, wgpu};
 use svet_runtime::light::{QueueStep, StreamedView, queue_view};
-use svet_runtime::streaming::{PressureTerms, RadiusRule};
+use svet_runtime::streaming::{RadiusRule, WorldStep, step_world};
 use svet_runtime::tick::FixedStep;
 use svet_world::stream::Residency;
 use svet_world::{AIR, FnSource, Material, MaterialTable, StreamConfig, Streamer, World};
@@ -75,19 +75,25 @@ pub fn run(
         // is one period, so one tick.
         for _tick in 0..fixed.advance(fixed.period_us()) {}
         let now_ms = f64::from(f) * 1e3 / 60.0;
-        streamer.update(&[here]);
-        let ev = streamer.poll(&mut residency);
-        gpu.apply_events(&ev);
-        frame.light_mut().take_prepared(&ev.prepared, &world);
-        gpu.set_focus(here);
         let mut enc = device.create_command_encoder(&Default::default());
-        gpu.sync(&world, &mut enc)?;
+        let stepped = step_world(
+            WorldStep {
+                world: &world,
+                streamer: &mut streamer,
+                residency: &mut residency,
+                mirror: &mut gpu,
+                frame: Some(&mut frame),
+                rule: Some(&mut rule),
+                deferrals: None,
+            },
+            here,
+            None,
+            &mut enc,
+        );
+        stepped.sync?;
         queue.submit([enc.finish()]);
         // A window's present polls the device; headless, the loop does, so the queue's reads land.
         device.poll(wgpu::PollType::Poll)?;
-        if let Some(r_full) = rule.step(PressureTerms::of(&gpu)) {
-            streamer.set_radii(r_full, radii.r_lod);
-        }
         step.begin(now_ms, None);
         let streamed = StreamedView {
             streamer: &streamer,

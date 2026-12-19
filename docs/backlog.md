@@ -11,7 +11,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 | [Next up](#next-up) | [`backlog/next-up.md`](backlog/next-up.md) | Ripe items whose pick-up condition is met |
 | [Look and light](#look-and-light) | [`backlog/look-and-light.md`](backlog/look-and-light.md) | Sky, sun term, bake quality, exposure, water, haze |
 | [Performance and the frame](#performance-and-the-frame) | [`backlog/performance-and-frame.md`](backlog/performance-and-frame.md) | Shaders, far raster, sync, startup, arms |
-| [World, streaming and structures](#world-streaming-and-structures) | [`backlog/world-and-streaming.md`](backlog/world-and-streaming.md) | Audit Unit G, forest, castle, mountains, far rings |
+| [World, streaming and structures](#world-streaming-and-structures) | [`backlog/world-and-streaming.md`](backlog/world-and-streaming.md) | Forest, castle, mountains, far rings, terrain |
 | [Entities](#entities) | [`backlog/entities.md`](backlog/entities.md) | Placement, smooth crawl, pathfinding, crowd scaling |
 | [Tooling, tests and process](#tooling-tests-and-process) | [`backlog/tooling-and-process.md`](backlog/tooling-and-process.md) | CPU test binaries, soak, README stills, CLI, docs, editor |
 | [Close-review leftovers, by plan](#close-review-leftovers-by-plan) | [`backlog/close-review-leftovers.md`](backlog/close-review-leftovers.md) | Non-blocking close-review items by closed plan |
@@ -128,7 +128,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## World, streaming and structures
 
-- [`WorldRuntime` in `svet-runtime` & `svet-inspect` split](backlog/world-and-streaming.md#worldruntime-coordinator-in-svet-runtime-and-svet-inspect-decoupling-owner-2026-12-17) (12-17) — Audit Unit G (Wave 3 after E)
 - [One forest: pick grown trees, remove classic](backlog/world-and-streaming.md#one-forest-the-grown-trees-picked-at-a-window-classic-removed-owner-2026-12-04) (12-04) — world lane #1
 - [Stamped castle's far field](backlog/world-and-streaming.md#a-stamped-castles-far-field-the-hills-past-the-castle-owner-2026-12-15) (12-15) — world lane #2 (intersecting castle coarse path; disjoint fast path landed in Plan 0150)
 - [Mountains with 1.5 km relief](backlog/world-and-streaming.md#the-mountains-15-km-of-relief-a-new-plan-owner-2026-12-15) (12-15) — world lane #3

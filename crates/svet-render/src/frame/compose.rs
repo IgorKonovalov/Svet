@@ -31,6 +31,13 @@ use svet_world::MaterialFlags;
 
 pub(crate) const COMMON_WGSL: &str = include_str!("../shaders/common.wgsl");
 pub(crate) const MIRROR_WGSL: &str = include_str!("../shaders/mirror.wgsl");
+pub(crate) const LOD_ORIGIN_CAMERA_WGSL: &str = include_str!("../shaders/lod_origin_camera.wgsl");
+pub(crate) const LIGHT_TABLE_FRAME_WGSL: &str = include_str!("../shaders/light_table_frame.wgsl");
+pub(crate) const COMPOSITE_TARGET_LDR_WGSL: &str =
+    include_str!("../shaders/composite_target_ldr.wgsl");
+pub(crate) const COMPOSITE_TARGET_HDR_WGSL: &str =
+    include_str!("../shaders/composite_target_hdr.wgsl");
+pub(crate) const FAR_RASTER_WGSL: &str = include_str!("../shaders/far_raster.wgsl");
 pub(crate) const WALK_WGSL: &str = include_str!("../shaders/walk.wgsl");
 pub(crate) const HITREC_WGSL: &str = include_str!("../shaders/hitrec.wgsl");
 pub(crate) const HIT_WGSL: &str = include_str!("../shaders/hit.wgsl");
@@ -47,6 +54,7 @@ pub(crate) const SHADE_WGSL: &str = include_str!("../shaders/shade.wgsl");
 pub(crate) const HIT_MODULES: &[&str] = &[
     COMMON_WGSL,
     MIRROR_WGSL,
+    LOD_ORIGIN_CAMERA_WGSL,
     WALK_WGSL,
     HITREC_WGSL,
     ENTITY_WGSL,
@@ -206,13 +214,7 @@ pub(crate) fn prelude() -> String {
 
 /// A pass's source: [`prelude`] then `modules`, joined by newlines.
 pub(crate) fn compose(modules: &[&str]) -> String {
-    join(modules, false, &NO_OVERRIDES).source
-}
-
-/// [`compose`] keeping the walk's default-off arms: the lines from each `// arms:begin` to its
-/// `// arms:end` (`walk.wgsl`'s absorbing step), which [`compose`] leaves out.
-pub(crate) fn compose_arms(modules: &[&str]) -> String {
-    join(modules, true, &NO_OVERRIDES).source
+    join_with_header(prelude(), modules, &NO_OVERRIDES).source
 }
 
 /// A module's text read from disk, keyed by its file name under `src/shaders/`
@@ -222,22 +224,39 @@ pub type ModuleOverrides = std::collections::BTreeMap<String, String>;
 /// No module overridden: every source composes its built-in modules.
 pub(crate) static NO_OVERRIDES: ModuleOverrides = ModuleOverrides::new();
 
-/// Every WGSL module a compute pipeline's source joins, by its file name under `src/shaders/`,
+/// Every WGSL module a composed pipeline's source joins, by its file name under `src/shaders/`,
 /// with its built-in text: the frame's and the hit pass's, the sky's, the bake's, the far sun
-/// term's, FSR 2's and the exposure's. A module is matched to its name by its
+/// term's, the far raster's, FSR 2's and the exposure's. A module is matched to its name by its
 /// text, so `compose_over` can take a module's override by name. The HUD's, the present
-/// pass's, the loading screen's, the bloom's and the far field's raster sources join no module
-/// and are not listed; FSR 2's `motion.wgsl`,
-/// `reconstruct_previous_depth.wgsl` and `depth_clip.wgsl` are listed, though their passes
-/// join them pre-concatenated.
+/// pass's, the loading screen's and the bloom's sources join no module and are not listed.
 pub const SHADER_MODULES: &[(&str, &str)] = &[
     ("common.wgsl", include_str!("../shaders/common.wgsl")),
     ("mirror.wgsl", include_str!("../shaders/mirror.wgsl")),
+    (
+        "lod_origin_camera.wgsl",
+        include_str!("../shaders/lod_origin_camera.wgsl"),
+    ),
+    (
+        "light_table_frame.wgsl",
+        include_str!("../shaders/light_table_frame.wgsl"),
+    ),
+    (
+        "composite_target_ldr.wgsl",
+        include_str!("../shaders/composite_target_ldr.wgsl"),
+    ),
+    (
+        "composite_target_hdr.wgsl",
+        include_str!("../shaders/composite_target_hdr.wgsl"),
+    ),
     ("walk.wgsl", include_str!("../shaders/walk.wgsl")),
     ("hitrec.wgsl", include_str!("../shaders/hitrec.wgsl")),
     ("entity.wgsl", include_str!("../shaders/entity.wgsl")),
     ("sun_term.wgsl", include_str!("../shaders/sun_term.wgsl")),
     ("far_field.wgsl", include_str!("../shaders/far_field.wgsl")),
+    (
+        "far_raster.wgsl",
+        include_str!("../shaders/far_raster.wgsl"),
+    ),
     ("hit.wgsl", include_str!("../shaders/hit.wgsl")),
     ("light.wgsl", include_str!("../shaders/light.wgsl")),
     ("emissive.wgsl", include_str!("../shaders/emissive.wgsl")),
@@ -340,6 +359,13 @@ pub(crate) fn touches(modules: &[&str], overrides: &ModuleOverrides) -> bool {
             .any(|m| module_name(m).is_some_and(|n| overrides.contains_key(n)))
 }
 
+/// Whether `modules` joins any file named in `changed`.
+pub(crate) fn joins(modules: &[&str], changed: &[&'static str]) -> bool {
+    modules
+        .iter()
+        .any(|m| module_name(m).is_some_and(|n| changed.contains(&n)))
+}
+
 /// A pass's source composed under overrides ([`compose_over`]) and the line each module
 /// starts at in it.
 pub(crate) struct Composed {
@@ -351,53 +377,38 @@ pub(crate) struct Composed {
 
 impl Composed {
     /// The module and its own line (from 1) at line `line` of the source; `None` in the
-    /// prelude or in a module the table does not list. A line of `walk.wgsl` past its arm in
-    /// a source without the arms ([`compose`]) reads short by the arm's lines.
+    /// prelude/header or in a module the table does not list.
     pub(crate) fn locate(&self, line: usize) -> Option<(&'static str, usize)> {
         let &(start, name) = self.starts.iter().rev().find(|(s, _)| *s <= line)?;
         Some((name?, line - start + 1))
     }
 }
 
-/// [`compose`] (or [`compose_arms`] with `arms`) taking each module [`SHADER_MODULES`] names
-/// from `overrides` where it holds one, the built-in text otherwise.
-pub(crate) fn compose_over(modules: &[&str], arms: bool, overrides: &ModuleOverrides) -> Composed {
-    join(modules, arms, overrides)
+/// [`compose`] taking each module [`SHADER_MODULES`] names from `overrides` where it holds one,
+/// the built-in text otherwise.
+pub(crate) fn compose_over(modules: &[&str], overrides: &ModuleOverrides) -> Composed {
+    join_with_header(prelude(), modules, overrides)
 }
 
-fn join(modules: &[&str], arms: bool, overrides: &ModuleOverrides) -> Composed {
-    let mut s = prelude();
+/// Joins `header` and `modules` by newlines, taking each module [`SHADER_MODULES`] names from
+/// `overrides` where it holds one and recording every module's starting line for [`Composed::locate`].
+pub(crate) fn join_with_header(
+    mut s: String,
+    modules: &[&str],
+    overrides: &ModuleOverrides,
+) -> Composed {
     let mut starts = Vec::with_capacity(modules.len());
     let (mut lines, mut counted) = (0, 0);
     for m in modules {
         s.push('\n');
         lines += s[counted..].matches('\n').count();
         counted = s.len();
-        let name = if overrides.is_empty() {
-            None
-        } else {
-            module_name(m)
-        };
-        let m = name
+        let name = module_name(m);
+        let text = name
             .and_then(|n| overrides.get(n))
             .map_or(*m, String::as_str);
         starts.push((lines + 1, name));
-        if arms || !m.contains(ARMS_BEGIN) {
-            s.push_str(m);
-            continue;
-        }
-        let mut inside = false;
-        for line in m.lines() {
-            let t = line.trim_start();
-            if t.starts_with(ARMS_BEGIN) {
-                inside = true;
-            } else if t.starts_with(ARMS_END) {
-                inside = false;
-            } else if !inside {
-                s.push_str(line);
-                s.push('\n');
-            }
-        }
+        s.push_str(text);
     }
     Composed { source: s, starts }
 }
@@ -439,10 +450,6 @@ pub(crate) fn locate_message(composed: &Composed, label: &str, message: &str) ->
         }
     }
 }
-
-/// The markers of a default-off arm's lines in a module ([`compose_arms`]).
-const ARMS_BEGIN: &str = "// arms:begin";
-const ARMS_END: &str = "// arms:end";
 
 /// One pipeline's source as the renderer composes it.
 pub struct ShaderSource {
@@ -582,8 +589,8 @@ mod tests {
         assert!(failed.is_empty(), "{}", failed.join("\n"));
     }
 
-    /// [`SHADER_MODULES`] lists every file under `src/shaders/` but the five sources that
-    /// join no module, each text as the file holds it, and every module a composed source
+    /// [`SHADER_MODULES`] lists every file under `src/shaders/` but the four standalone sources
+    /// that join no module, each text as the file holds it, and every module a composed source
     /// joins by its text.
     #[test]
     fn the_module_table_lists_every_composed_file() {
@@ -593,13 +600,7 @@ mod tests {
             .map(|(n, t)| ((*n).to_string(), (*t).to_string()))
             .collect();
         let mut expected = files.clone();
-        for alone in [
-            "hud.wgsl",
-            "present.wgsl",
-            "loading.wgsl",
-            "bloom.wgsl",
-            "far_raster.wgsl",
-        ] {
+        for alone in ["hud.wgsl", "present.wgsl", "loading.wgsl", "bloom.wgsl"] {
             assert!(expected.remove(alone).is_some(), "{alone} is a file");
         }
         assert_eq!(listed, expected);
@@ -613,6 +614,29 @@ mod tests {
             }
         }
         assert!(HIT_MODULES.iter().all(|m| module_name(m).is_some()));
+        assert!(
+            COMPOSITE_HDR_MODULES
+                .iter()
+                .all(|m| module_name(m).is_some())
+        );
+        for (label, modules, _) in &SKY_PASSES {
+            assert!(
+                modules.iter().all(|m| module_name(m).is_some()),
+                "{label} joins an unlisted module"
+            );
+        }
+        for spec in &crate::fsr2::FSR2_PIPES {
+            assert!(
+                spec.modules.iter().all(|m| module_name(m).is_some()),
+                "{} joins an unlisted module",
+                spec.label
+            );
+        }
+        assert!(
+            super::far_sun::FAR_SUN_MODULES
+                .iter()
+                .all(|m| module_name(m).is_some())
+        );
     }
 
     /// An override replaces its module by name, [`Composed::locate`] maps a line of the
@@ -620,14 +644,14 @@ mod tests {
     /// [`compose`]'s.
     #[test]
     fn an_override_composes_in_place_and_its_lines_locate() {
-        let spec = &PASSES[super::super::pipelines::P_COMPOSITE];
+        let spec = &PASSES[super::super::pass_specs::P_COMPOSITE];
         assert_eq!(
-            compose_over(spec.modules, false, &NO_OVERRIDES).source,
+            compose_over(spec.modules, &NO_OVERRIDES).source,
             spec.source()
         );
         let text = "fn a() {}\nfn b() {}\n".to_string();
         let o = ModuleOverrides::from([("composite.wgsl".to_string(), text.clone())]);
-        let c = compose_over(spec.modules, false, &o);
+        let c = compose_over(spec.modules, &o);
         assert!(c.source.ends_with(&text));
         assert!(!c.source.contains(COMPOSITE_WGSL));
         let line = c.source.lines().count();
@@ -642,6 +666,33 @@ mod tests {
         assert_eq!(
             m,
             "composite.wgsl:2: error\nin pass composite\n\nerror\n   ┌─ composite.wgsl:2:3"
+        );
+    }
+
+    /// [`Composed::locate`] maps lines of `walk.wgsl` past `WALK_ARMS` to their exact 1-based
+    /// line numbers with zero arm-offset drift (Plan 0152 Phase 4).
+    #[test]
+    fn walk_lines_past_arms_locate_without_drift() {
+        let spec = &PASSES[super::super::pass_specs::P_LIGHT];
+        let c = compose_over(spec.modules, &NO_OVERRIDES);
+        let needle = "if (approach_on && size <= APPROACH_CELL) {";
+        let own = WALK_WGSL
+            .lines()
+            .position(|l| l.contains(needle))
+            .expect("needle in walk.wgsl")
+            + 1;
+        let composed_line = c
+            .source
+            .lines()
+            .position(|l| l.contains(needle))
+            .expect("needle in composed light source")
+            + 1;
+        assert_eq!(c.locate(composed_line), Some(("walk.wgsl", own)));
+        let last_own = WALK_WGSL.lines().count();
+        let walk_start = composed_line - (own - 1);
+        assert_eq!(
+            c.locate(walk_start + last_own - 1),
+            Some(("walk.wgsl", last_own))
         );
     }
 
@@ -689,8 +740,28 @@ mod tests {
                 homes.entry(name).or_default().push(path.clone());
             }
         }
-        let twice: Vec<_> = homes.into_iter().filter(|(_, h)| h.len() > 1).collect();
-        assert!(twice.is_empty(), "defined in more than one file: {twice:?}");
+        let twice: Vec<(String, Vec<String>)> =
+            homes.into_iter().filter(|(_, h)| h.len() > 1).collect();
+        let expected = vec![
+            (
+                "light_table_at".to_string(),
+                vec![
+                    "bake.wgsl".to_string(),
+                    "light_table_frame.wgsl".to_string(),
+                ],
+            ),
+            (
+                "lod_origin_chunk".to_string(),
+                vec![
+                    "bake.wgsl".to_string(),
+                    "lod_origin_camera.wgsl".to_string(),
+                ],
+            ),
+        ];
+        assert_eq!(
+            twice, expected,
+            "only the mutually-exclusive bake/frame adapter hooks may share a function name"
+        );
     }
 
     #[test]
@@ -738,25 +809,27 @@ mod tests {
         assert!(p.contains("const MATERIAL_TRANSLUCENT: u32 = 2u;"));
     }
 
-    /// The light pass's default pipelines compile the approach probes' call (the near's pick,
-    /// ADR-0079) and not the walk's default-off arm, the absorbing step's sum, which the arms'
-    /// variants, the steps view and the bake keep; the markers pair up in `walk.wgsl`.
+    /// The light pass's default pipelines leave `WALK_ARMS` false (the absorbing step folds out at
+    /// pipeline creation, Plan 0152 Phase 4), while the arms variants and steps view override
+    /// `WALK_ARMS` to true; `walk.wgsl` carries no `arms:begin`/`arms:end` markers.
     #[test]
     fn the_default_light_pipelines_compile_no_arm() {
-        use super::super::pipelines::{
+        use super::super::pass_specs::{
             P_LIGHT, P_LIGHT_ARMS, P_LIGHT_BARE, P_LIGHT_BARE_ARMS, P_LIGHT_STEPS,
         };
+        assert!(WALK_WGSL.contains("override WALK_ARMS: bool = false;"));
+        assert!(!WALK_WGSL.contains("arms:begin") && !WALK_WGSL.contains("arms:end"));
         let (approach, absorb) = ("approach_cell(o, d, t, exit.t)", "absorb_tau += 0.001");
         for p in [P_LIGHT, P_LIGHT_BARE] {
             let src = PASSES[p].source();
             assert!(
-                !src.contains(absorb),
-                "{} compiles {absorb}",
+                src.contains(approach),
+                "{} lacks {approach}",
                 PASSES[p].label
             );
             assert!(
-                src.contains(approach),
-                "{} lacks {approach}",
+                !PASSES[p].constants.iter().any(|(k, _)| *k == "WALK_ARMS"),
+                "{} enables WALK_ARMS",
                 PASSES[p].label
             );
         }
@@ -765,21 +838,21 @@ mod tests {
             for a in [approach, absorb] {
                 assert!(src.contains(a), "{} lacks {a}", PASSES[p].label);
             }
+            assert!(
+                PASSES[p].constants.contains(&("WALK_ARMS", 1.0)),
+                "{} lacks WALK_ARMS = 1.0",
+                PASSES[p].label
+            );
         }
         let bake = crate::bake::bake_source();
         assert!(bake.contains(absorb), "the bake lacks the absorbing step");
-        let (b, e) = (
-            WALK_WGSL.matches(ARMS_BEGIN).count(),
-            WALK_WGSL.matches(ARMS_END).count(),
-        );
-        assert_eq!((b, e), (1, 1), "walk.wgsl's arms markers");
     }
 
     /// The temporal passes link neither `walk.wgsl` (`var<private> walk: Walk`) nor `entity.wgsl`
     /// (Plan 0143 Phase 3).
     #[test]
     fn temporal_links_neither_walk_nor_entity() {
-        use super::super::pipelines::{P_TEMPORAL, P_TEMPORAL_COUNTING};
+        use super::super::pass_specs::{P_TEMPORAL, P_TEMPORAL_COUNTING};
         for p in [P_TEMPORAL, P_TEMPORAL_COUNTING] {
             assert!(
                 !PASSES[p].modules.contains(&WALK_WGSL),

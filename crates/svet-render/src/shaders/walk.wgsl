@@ -136,11 +136,11 @@ var<private> skip_origin_cell: bool = false;
 // solid (APPROACH_SKIP_ABSORB). Clear for every other walk.
 var<private> approach_on: bool = false;
 
-// The absorbing step in `march` sits between `arms:begin` and `arms:end` lines: `compose`
-// leaves it out of every source but those `compose_arms` builds (the light pass's arms
-// variants, its steps view and the bake), so the default light pipelines do not compile it
-// (Plan 0094 Phase 2a); there `absorb_on` is never read. The approach probes' call is in every
-// source: the approach penumbra is the near's pick (ADR-0079).
+// Whether the absorbing step in `march` is active: false in the default light pipelines, true in
+// the arms variants, the steps view and the bake (folded at pipeline creation, Plan 0152 Phase 4).
+// The approach probes' call is in every source: the approach penumbra is the near's pick
+// (ADR-0079).
+override WALK_ARMS: bool = false;
 
 var<private> approach_tan: f32;
 
@@ -823,19 +823,19 @@ fn march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, cutaway: bool) -> Hit {
                 passing = false;
             }
         }
-        // arms:begin (the absorbing step: compiled only where `compose_arms` keeps it)
-        if (size == 0 && absorb_on && walk.brick_absorb) {
-            let style = material_style(cell_material(c));
-            if ((style & STYLE_ABSORB) != 0u) {
-                size = max(c.through, 1);
-                let x = exit_cell(o, d, inv, v, size).t - t;
-                absorb_tau += 0.001 * f32(style >> STYLE_SIGMA_SHIFT) * x;
-                if (absorb_tau > ABSORB_TAU_MAX) {
-                    return Hit(true, v, axis, t, 0u);
+        if (WALK_ARMS) {
+            if (size == 0 && absorb_on && walk.brick_absorb) {
+                let style = material_style(cell_material(c));
+                if ((style & STYLE_ABSORB) != 0u) {
+                    size = max(c.through, 1);
+                    let x = exit_cell(o, d, inv, v, size).t - t;
+                    absorb_tau += 0.001 * f32(style >> STYLE_SIGMA_SHIFT) * x;
+                    if (absorb_tau > ABSORB_TAU_MAX) {
+                        return Hit(true, v, axis, t, 0u);
+                    }
                 }
             }
         }
-        // arms:end
         if (size == 0 && skip_origin_cell && step == 0u) {
             size = 1;
         }

@@ -19,12 +19,7 @@ pub fn kind(e: &Entry) -> &'static str {
 
 /// `text` as one field: a tab or a line break in it becomes a space, so it cannot split the
 /// line; an empty field is `-`.
-pub fn field(text: &str) -> String {
-    if text.is_empty() {
-        return "-".to_owned();
-    }
-    text.replace(['\t', '\n', '\r'], " ")
-}
+pub use svet_runtime::inspect::field;
 
 /// The `entry` row of `e` at `m` and `v`: `entry GROUP LABEL KIND WORDS KEYS RANGE NEEDS`,
 /// tab-separated, `-` for no keys, no range or nothing needed.

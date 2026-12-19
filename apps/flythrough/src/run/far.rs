@@ -12,12 +12,13 @@ use super::Run;
 use crate::cli::flags::Parsing;
 use crate::cli::table::Flag;
 use crate::setup::Gfx;
-use svet_world::lod::{CLIP_LEVELS, ClipResidency};
-use svet_world::stream::StreamView;
-
-/// Each level's ball radius in its clip chunks (`ClipResidency::default`'s): the switch
-/// distances' and the far limit's.
-pub(crate) const R_CLIP: i32 = 22;
+#[cfg(test)]
+use svet_runtime::far::{CLIP_RECORDS, FAR_BUDGET};
+pub(crate) use svet_runtime::far::{
+    R_CLIP, VIEW_MARGIN_DEG, clip_residency, far_levels, stream_view, swept_view, switch_t,
+};
+#[cfg(test)]
+use svet_world::lod::CLIP_LEVELS;
 
 /// `--far-field`, `--settle-far`, and `--far-read` under the feature `far-read`.
 pub(crate) fn far_flags() -> Vec<Flag<Parsing>> {
@@ -55,25 +56,6 @@ pub(crate) fn far_flags() -> Vec<Flag<Parsing>> {
     flags
 }
 
-/// The clip levels drawn under `profile`: two at Portable, as `docs/nfr.md` reads that adapter.
-pub(crate) fn far_levels(profile: svet_render::Profile) -> u8 {
-    if profile == svet_render::Profile::Portable {
-        2
-    } else {
-        CLIP_LEVELS
-    }
-}
-
-/// The streamer's far field under `profile`: [`far_levels`] levels of radius [`R_CLIP`], under
-/// `ClipResidency`'s default rule (`MipRule::Half`).
-pub(crate) fn clip_residency(profile: svet_render::Profile) -> ClipResidency {
-    ClipResidency {
-        levels: far_levels(profile),
-        r_clip: R_CLIP,
-        ..ClipResidency::default()
-    }
-}
-
 /// The banner's far row at the start of a run under `args`: on, its levels and far limit at
 /// [`R_CLIP`].
 pub(crate) fn far_row(args: &crate::cli::Args) -> crate::hud::FarRow {
@@ -85,75 +67,6 @@ pub(crate) fn far_row(args: &crate::cli::Args) -> crate::hud::FarRow {
     }
 }
 
-/// Where levels 1 to 3 start along a ray and the far limit, voxels: `s_k - w_k / 2` with
-/// `s_1 = (r_full - 2) 64`, `s_k = (r_clip - 2) 64 2^(k - 1)` and `w_k = 64 2^(k - 1)`; the
-/// limit `(r_clip - 2) 64 2^levels`, past which level `levels` is not guaranteed.
-pub(crate) fn switch_t(r_full: i32, r_clip: i32, levels: u8) -> [f32; 4] {
-    let s = |k: u32, r: i32| ((r - 2) * 64 * (1 << (k - 1))) as f32 - (32 << (k - 1)) as f32;
-    let mut out = [f32::MAX; 4];
-    out[0] = s(1, r_full);
-    for k in 2..=u32::from(levels) {
-        out[k as usize - 1] = s(k, r_clip);
-    }
-    out[3] = ((r_clip - 2) * 64 * (1 << levels)) as f32;
-    out
-}
-
-/// The turn the frame loop's fill order is widened by past the frame's corner, degrees: over
-/// the step a turn keys the order again at (`StreamView::STEP_COS`, 8 degrees).
-pub(crate) const VIEW_MARGIN_DEG: f32 = 10.0;
-
-/// What the far field's fill order looks toward under `camera` drawing `size` pixels: a cone
-/// along the camera's forward that holds the frame's corners, widened by `margin_deg`: the
-/// frame loop and the HUD pass [`VIEW_MARGIN_DEG`], the loading's stages none (the camera does
-/// not turn while loading, and a start waits for every chunk its cone holds). The streamer
-/// takes it, and the mirror from its events (ADR-0116).
-pub(crate) fn stream_view(
-    camera: &svet_render::Camera,
-    size: [u32; 2],
-    margin_deg: f32,
-) -> StreamView {
-    let (f, _, _) = camera.basis();
-    let ty = (camera.vfov / 2.0).tan();
-    let tx = ty * size[0] as f32 / size[1].max(1) as f32;
-    let half = (tx.hypot(ty).atan() + margin_deg.to_radians()).min(std::f32::consts::PI);
-    let q = |v: f32| (v * 16384.0).round() as i32;
-    StreamView::new(f.to_array().map(q), q(half.cos()))
-}
-
-/// [`stream_view`] over `frame`'s output with the key light's sweep (ADR-0119;
-/// `svet_runtime::streaming::key_light_sweep`): the key light of the frame's sky, and `reach`
-/// the scene's top span (`Args::top_span`) and the far limit, the switch's last term. What
-/// every stage sets as the streamer's view, so the casters' order holds from the first on.
-pub(crate) fn swept_view(
-    camera: &svet_render::Camera,
-    frame: &svet_render::Frame,
-    margin_deg: f32,
-    (top_span, far_limit): (f32, f32),
-) -> StreamView {
-    let view = stream_view(camera, frame.output_size(), margin_deg);
-    let key = frame.sky().and_then(|s| s.key_light());
-    let toward = key.map(|(_, body)| body.direction);
-    svet_runtime::streaming::key_light_sweep(view, toward, top_span, far_limit)
-}
-
-/// Mirror bytes the far field adds to the run's reservation for its records and their slots
-/// (the census reads 0.135 to 0.184 GB for three levels); its quad pool is reserved apart
-/// ([`CLIP_QUADS`]).
-const FAR_BUDGET: u64 = 256 << 20;
-
-/// Quads the mirror's pool reserves a level, the three levels sharing one pool: the trees'
-/// porous copies (`trees::CANOPY_RULE`) take at most 55.22 million in the pool's ranges, under
-/// the grown woods' biomes from the vista at High (the forest's spawn 45.39, its vista 45.27,
-/// the grown form 25.83, the hills 13.46, the ruins 11.41; Plan 0142 Phase 5's census and its
-/// tip), so three levels hold that and a quarter more: 69 million, 552 MB, past a 128 MiB
-/// storage binding (an adapter that binds no more holds the pool to its binding).
-const CLIP_QUADS: u32 = 23_000_000;
-
-/// `Cells` clip chunks the mirror's records hold a level: brief 0's placement held 3241 to
-/// 3921 a level.
-const CLIP_RECORDS: u32 = 4096;
-
 impl Run {
     /// `cfg` with the far field's level windows, records and quads under `--far-field`.
     pub(crate) fn far_config(
@@ -163,15 +76,7 @@ impl Run {
         if !self.args.far_draw {
             return cfg;
         }
-        let c = clip_residency(self.args.profile);
-        let levels = u32::from(c.levels);
-        svet_render::GpuWorldConfig {
-            budget_bytes: cfg.budget_bytes + FAR_BUDGET,
-            clip_window: c.r_clip + c.hysteresis,
-            clip_records: CLIP_RECORDS * levels,
-            clip_quads: CLIP_QUADS * levels,
-            ..cfg
-        }
+        svet_runtime::far::far_mirror_config(cfg, self.args.profile)
     }
 
     /// The streamer's live `r_full` and the far field's `r_clip`: the switch's radii.
@@ -191,8 +96,8 @@ impl Run {
 
     /// The switch at the live radii handed to the mirror before each sync (the order of its
     /// clip uploads), and to the frame when the menu's `far field` entry changed it
-    /// (`Run::far_applied`) or the switch moved (`Run::far_switch`: the radii): the draw list,
-    /// the dissolve and the near march's limit follow.
+    /// (`Run::far_step`) or the switch moved (the radii): the draw list, the dissolve and the
+    /// near march's limit follow.
     pub(crate) fn far_live_step(&mut self) {
         let Some(row) = self.modes.far.as_ref() else {
             return;
@@ -202,56 +107,37 @@ impl Run {
         if !self.far_placed {
             return;
         }
-        self.far_fill_line();
         let switch = self.live_switch();
         let levels = far_levels(self.args.profile);
+        let first_ms = self.stream.as_ref().and_then(|s| s.tally.first_ms);
+        let streamer = self
+            .stream
+            .as_ref()
+            .filter(|_| first_ms.is_some())
+            .map(|s| &s.streamer);
         let Some(gfx) = self.gfx.as_mut() else {
             return;
         };
-        gfx.mirror.set_far(levels, switch);
+        let delta = self.far_step.step(
+            on,
+            levels,
+            switch,
+            streamer,
+            &mut gfx.mirror,
+            &mut gfx.frame,
+        );
         svet_render::debug::set_far_levels_view(&mut gfx.frame, levels_view);
-        if on == self.far_applied && switch == self.far_switch {
-            return;
-        }
-        gfx.frame.set_far_field(on, switch);
-        if on != self.far_applied {
-            println!("far field: {}", if on { "on" } else { "off" });
-        }
-        if switch != self.far_switch {
-            println!("far field: switch {switch:?}");
-        }
-        self.far_applied = on;
-        self.far_switch = switch;
-    }
-
-    /// After the first frame, once: `far field: filled N ms after the first frame` when every
-    /// level's ball is resident and mirrored (no clip job queued or in flight, nothing
-    /// pending in the mirror's far field).
-    fn far_fill_line(&mut self) {
-        let (Some(stream), Some(gfx)) = (self.stream.as_ref(), self.gfx.as_ref()) else {
-            return;
-        };
-        let (Some(first), Some(clip)) = (
-            stream.tally.first_ms,
-            stream.streamer.config().residency.clip,
-        ) else {
-            return;
-        };
-        if self.far_filled {
-            return;
-        }
-        let st = stream.streamer.stats();
-        let ball = svet_world::stream::chunks_in_ball(clip.r_clip) as usize;
-        let whole = st.resident_clip[..usize::from(clip.levels)]
-            .iter()
-            .all(|&n| n >= ball);
-        let pending = gfx.mirror.far_pending();
-        if whole && st.queued_clip == 0 && st.clip_in_flight == 0 && pending == 0 {
-            self.far_filled = true;
+        if let (Some(ball), Some(first)) = (delta.just_filled, first_ms) {
             println!(
                 "far field: filled {:.0} ms after the first frame (every level's ball of {ball} mirrored)",
                 crate::app::ms_since(self.start) - first
             );
+        }
+        if let Some(now_on) = delta.toggled {
+            println!("far field: {}", if now_on { "on" } else { "off" });
+        }
+        if let Some(next_switch) = delta.switch_changed {
+            println!("far field: switch {next_switch:?}");
         }
     }
 
@@ -276,7 +162,7 @@ impl Run {
 
     /// A tester benchmark's wait for the far field, a frame: the benchmark's flight, clock and
     /// recorded frames start once every level's ball is generated and mirrored
-    /// ([`Run::far_fill_line`]) or the wait has lasted `path::FAR_WAIT_MAX_S`, so its frame
+    /// (`FarStep::filled`) or the wait has lasted `path::FAR_WAIT_MAX_S`, so its frame
     /// times read the flight over a whole far field and not the fill's work. The wait's end
     /// prints a line and goes to the report (`far_fill`); a tour starts at once. Whether the
     /// start is held this frame.
@@ -285,7 +171,7 @@ impl Run {
             return false;
         }
         let since = self.far_wait_s();
-        let Some(timed_out) = crate::path::far_wait_over(self.far_filled, since) else {
+        let Some(timed_out) = crate::path::far_wait_over(self.far_step.filled(), since) else {
             return true;
         };
         let fill = crate::report::FarFill {
@@ -294,7 +180,7 @@ impl Run {
             bytes: self
                 .gfx
                 .as_ref()
-                .and_then(|g| svet_render::debug::far_stats(&g.mirror))
+                .and_then(|g| g.mirror.far_stats())
                 .map_or(0, |f| super::hud_feed::far_live_bytes(&f)),
         };
         println!(
@@ -325,9 +211,8 @@ impl Run {
     /// arriving, and runs the sun term's refresh over what is mirrored; prints its rows.
     pub(crate) fn place_far(&mut self, gfx: &mut Gfx) {
         self.far_placed = true;
-        self.far_applied = true;
         let switch = self.live_switch();
-        self.far_switch = switch;
+        self.far_step.place(switch);
         gfx.frame.set_far_field(true, switch);
         // The sun term (ADR-0112) run to empty under the clock's sun, so the first frame reads
         // every tile: the frame takes its sky here, before the loop's first frame sets it.
@@ -354,7 +239,7 @@ impl Run {
         }
         println!(
             "far field: on, switch {switch:?}, {:?}, frame bytes {}",
-            svet_render::debug::far_stats(&gfx.mirror),
+            gfx.mirror.far_stats(),
             gfx.frame.frame_bytes()
         );
     }
@@ -434,7 +319,7 @@ mod tests {
 
     /// Plan 0033 Phase 8 bar 2 (brief 4b): with the far field on, a pressure step forced by the
     /// rule (`PRESSURE_HIGH_FRAMES` frames of a full pool) lowers `r_full` from 7 to 6 and sets
-    /// `r_lod` to the new `r_full` ([`crate::run::frame::pressure_radii`]); the streamer holds no
+    /// `r_lod` to the new `r_full` (`svet_runtime::streaming::pressure_radii`); the streamer holds no
     /// LOD-only chunk before the step or after it settles, the full tier smaller after.
     #[test]
     fn the_pressure_rule_keeps_the_ring_empty() {
@@ -481,7 +366,7 @@ mod tests {
         let r_full = (0..1000)
             .find_map(|_| rule.step(full))
             .expect("the rule steps down");
-        let (r_full, r_lod) = crate::run::frame::pressure_radii(s.config().residency, r_full);
+        let (r_full, r_lod) = svet_runtime::streaming::pressure_radii(s.config().residency, r_full);
         assert_eq!((r_full, r_lod), (6, 6));
         s.set_radii(r_full, r_lod);
         s.update(&focus);

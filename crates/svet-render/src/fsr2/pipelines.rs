@@ -1,8 +1,10 @@
 //! FSR 2's pipelines and their layouts, and the bind groups and dispatches of one frame.
 
 use super::*;
+use crate::ModuleOverrides;
 use crate::frame::{
-    COMMON_WGSL, EDITS_WGSL, ENTITY_WGSL, HITREC_WGSL, SKY_ATMOSPHERE_WGSL, SKY_WGSL, compose,
+    COMMON_WGSL, Composed, EDITS_WGSL, ENTITY_WGSL, HITREC_WGSL, NO_OVERRIDES, SKY_ATMOSPHERE_WGSL,
+    SKY_WGSL, checked_pipeline, compose_over, join_with_header, joins, touches,
 };
 
 /// One FSR pass: its group-1 layout (group 2 for ours) and pipeline.
@@ -99,35 +101,40 @@ impl Fsr2Binds {
 }
 
 /// Which groups an FSR 2 pass binds: ours read the frame's world at group 0 and the pass's at
-/// 2, composed after the prelude and the frame's modules it names ([`compose`]); AMD's read the
-/// constants at 0 and the pass's at 1, after FSR 2's common parts ([`fsr2_source`]).
+/// 2, composed after the prelude ([`compose_over`]); AMD's read the constants at 0 and the
+/// pass's at 1, after `const HDR: bool = true;` ([`join_with_header`]).
 #[derive(Clone, Copy)]
 pub(crate) enum Side {
-    Ours(&'static [&'static str]),
+    Ours,
     Amd,
 }
 
-/// One FSR 2 pass: its label, its WGSL, its entry point, whose groups it binds, and its own
-/// bindings.
+/// One FSR 2 pass: its label, the WGSL modules its source joins in order, its entry point, whose
+/// groups it binds, and its own bindings.
 pub(crate) struct FsrPassSpec {
     pub(crate) label: &'static str,
-    pub(crate) source: &'static str,
+    pub(crate) modules: &'static [&'static str],
     pub(crate) entry: &'static str,
     pub(crate) side: Side,
     pub(crate) io: &'static [(u32, Io)],
 }
 
 impl FsrPassSpec {
-    /// The pass's composed source.
-    pub(crate) fn composed(&self) -> String {
+    /// The pass's composed source with `overrides`.
+    pub(crate) fn compose_with(&self, overrides: &ModuleOverrides) -> Composed {
         match self.side {
-            Side::Ours(modules) => {
-                let mut all = modules.to_vec();
-                all.push(self.source);
-                compose(&all)
-            }
-            Side::Amd => fsr2_source(self.source, true),
+            Side::Ours => compose_over(self.modules, overrides),
+            Side::Amd => join_with_header(
+                "const HDR: bool = true;".to_string(),
+                self.modules,
+                overrides,
+            ),
         }
+    }
+
+    /// The pass's built-in composed source.
+    pub(crate) fn composed(&self) -> String {
+        self.compose_with(&NO_OVERRIDES).source
     }
 }
 
@@ -142,16 +149,17 @@ const RGBA16F: Io = Io::Store(wgpu::TextureFormat::Rgba16Float);
 pub(crate) const FSR2_PIPES: [FsrPassSpec; 8] = [
     FsrPassSpec {
         label: "fsr2 input",
-        source: FSR2_INPUT_WGSL,
-        entry: "fsr2_input",
-        side: Side::Ours(&[
+        modules: &[
             COMMON_WGSL,
             HITREC_WGSL,
             ENTITY_WGSL,
             EDITS_WGSL,
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
-        ]),
+            FSR2_INPUT_WGSL,
+        ],
+        entry: "fsr2_input",
+        side: Side::Ours,
         io: &[
             (0, Io::Float),
             (1, Io::Uint),
@@ -165,21 +173,25 @@ pub(crate) const FSR2_PIPES: [FsrPassSpec; 8] = [
     },
     FsrPassSpec {
         label: "fsr2 tone",
-        source: FSR2_TONE_WGSL,
+        modules: &[COMMON_WGSL, FSR2_TONE_WGSL],
         entry: "tone",
-        side: Side::Ours(&[COMMON_WGSL]),
+        side: Side::Ours,
         io: &[(0, Io::Float), (1, RGBA8)],
     },
     FsrPassSpec {
         label: "fsr2 luminance pyramid",
-        source: FSR2_LUMINANCE_PYRAMID_WGSL,
+        modules: &[FSR2_COMMON_WGSL, FSR2_LUMINANCE_PYRAMID_WGSL],
         entry: "spd_mips",
         side: Side::Amd,
         io: &[(0, Io::Float), (1, R32F)],
     },
     FsrPassSpec {
         label: "fsr2 reconstruct previous depth",
-        source: FSR2_RECONSTRUCT_WGSL,
+        modules: &[
+            FSR2_COMMON_WGSL,
+            FSR2_MOTION_WGSL,
+            FSR2_RECONSTRUCT_ONLY_WGSL,
+        ],
         entry: "reconstruct_and_dilate",
         side: Side::Amd,
         io: &[
@@ -195,7 +207,11 @@ pub(crate) const FSR2_PIPES: [FsrPassSpec; 8] = [
     },
     FsrPassSpec {
         label: "fsr2 depth clip",
-        source: FSR2_DEPTH_CLIP_WGSL,
+        modules: &[
+            FSR2_COMMON_WGSL,
+            FSR2_MOTION_WGSL,
+            FSR2_DEPTH_CLIP_ONLY_WGSL,
+        ],
         entry: "depth_clip",
         side: Side::Amd,
         io: &[
@@ -214,14 +230,14 @@ pub(crate) const FSR2_PIPES: [FsrPassSpec; 8] = [
     },
     FsrPassSpec {
         label: "fsr2 lock",
-        source: FSR2_LOCK_WGSL,
+        modules: &[FSR2_COMMON_WGSL, FSR2_LOCK_WGSL],
         entry: "compute_lock",
         side: Side::Amd,
         io: &[(0, Io::Float), (1, Io::Storage), (2, Io::Storage)],
     },
     FsrPassSpec {
         label: "fsr2 accumulate",
-        source: FSR2_ACCUMULATE_WGSL,
+        modules: &[FSR2_COMMON_WGSL, FSR2_ACCUMULATE_WGSL],
         entry: "accumulate",
         side: Side::Amd,
         io: &[
@@ -242,7 +258,7 @@ pub(crate) const FSR2_PIPES: [FsrPassSpec; 8] = [
     },
     FsrPassSpec {
         label: "fsr2 rcas",
-        source: FSR2_RCAS_WGSL,
+        modules: &[FSR2_COMMON_WGSL, FSR2_RCAS_WGSL],
         entry: "rcas",
         side: Side::Amd,
         io: &[(0, Io::Float), (1, Io::Float), (2, RGBA8), (3, Io::Float)],
@@ -258,6 +274,7 @@ impl Fsr2 {
         render: [u32; 2],
         display: [u32; 2],
         settings: Fsr2Settings,
+        overrides: &ModuleOverrides,
     ) -> Self {
         let cb_layout = io_layout(device, "fsr2 constants", &[Io::Uniform]);
         let [
@@ -272,11 +289,22 @@ impl Fsr2 {
         ] = FSR2_PIPES.each_ref().map(|spec| {
             let layout = io_layout_at(device, spec.label, spec.io);
             let groups = match spec.side {
-                Side::Ours(_) => vec![Some(world_layout), None, Some(&layout)],
+                Side::Ours => vec![Some(world_layout), None, Some(&layout)],
                 Side::Amd => vec![Some(&cb_layout), Some(&layout)],
             };
-            let pipeline =
-                compute_pipeline(device, spec.label, spec.composed(), &groups, spec.entry);
+            let pipeline = if touches(spec.modules, overrides)
+                && let Ok(p) = checked_pipeline(
+                    device,
+                    spec.label,
+                    &spec.compose_with(overrides),
+                    &groups,
+                    spec.entry,
+                    &[],
+                ) {
+                p
+            } else {
+                compute_pipeline(device, spec.label, spec.composed(), &groups, spec.entry)
+            };
             Pass { layout, pipeline }
         });
         // COPY_SRC: `debug::encoded_voxel_size` reads the constants back.
@@ -309,6 +337,73 @@ impl Fsr2 {
             debug: false,
             stages: false,
             pre_exposure: std::sync::Mutex::new(1.0),
+        }
+    }
+
+    fn pass(&self, i: usize) -> &Pass {
+        match i {
+            0 => &self.input,
+            1 => &self.tone,
+            2 => &self.spd_mips,
+            3 => &self.reconstruct,
+            4 => &self.depth_clip,
+            5 => &self.lock,
+            6 => &self.accumulate,
+            7 => &self.rcas,
+            _ => unreachable!("FSR2_PIPES has 8 passes"),
+        }
+    }
+
+    fn pass_mut(&mut self, i: usize) -> &mut Pass {
+        match i {
+            0 => &mut self.input,
+            1 => &mut self.tone,
+            2 => &mut self.spd_mips,
+            3 => &mut self.reconstruct,
+            4 => &mut self.depth_clip,
+            5 => &mut self.lock,
+            6 => &mut self.accumulate,
+            7 => &mut self.rcas,
+            _ => unreachable!("FSR2_PIPES has 8 passes"),
+        }
+    }
+
+    /// Rebuilds every FSR 2 pipeline that joins a module of `changed` under `overrides` inside a
+    /// validation error scope.
+    pub(crate) fn rebuild(
+        &self,
+        device: &wgpu::Device,
+        world_layout: &wgpu::BindGroupLayout,
+        changed: &[&'static str],
+        overrides: &ModuleOverrides,
+    ) -> Result<Vec<(usize, &'static str, wgpu::ComputePipeline)>, String> {
+        let mut out = Vec::new();
+        for (i, spec) in FSR2_PIPES.iter().enumerate() {
+            if !joins(spec.modules, changed) {
+                continue;
+            }
+            let layout = &self.pass(i).layout;
+            let groups = match spec.side {
+                Side::Ours => vec![Some(world_layout), None, Some(layout)],
+                Side::Amd => vec![Some(&self.cb_layout), Some(layout)],
+            };
+            let pipe = checked_pipeline(
+                device,
+                spec.label,
+                &spec.compose_with(overrides),
+                &groups,
+                spec.entry,
+                &[],
+            )?;
+            out.push((i, spec.label, pipe));
+        }
+        Ok(out)
+    }
+
+    /// Swaps in rebuilt FSR 2 pipelines ([`Fsr2::rebuild`]).
+    pub(crate) fn swap(&mut self, rebuilt: Vec<(usize, &'static str, wgpu::ComputePipeline)>) {
+        for (i, _, pipe) in rebuilt {
+            self.pass_mut(i).pipeline = pipe;
         }
     }
 }

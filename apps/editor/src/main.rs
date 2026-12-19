@@ -5,7 +5,7 @@
 /// the fly-through's binary.
 #[cfg(feature = "profiler")]
 #[global_allocator]
-static ALLOC: flythrough::profiler::alloc::Counting = flythrough::profiler::alloc::Counting;
+static ALLOC: svet_runtime::profiler::Counting = svet_runtime::profiler::Counting;
 
 fn main() {
     flythrough::app::main_as("svet-editor", |fly| {

@@ -520,35 +520,40 @@ mod collect {
 
     impl Ring {
         fn push(&mut self, frame: &puffin::FrameData) {
-            for s in &frame.scope_delta {
-                self.scopes.insert(Arc::clone(s));
-            }
             if self.paused {
+                for s in &frame.scope_delta {
+                    self.scopes.insert(Arc::clone(s));
+                }
                 feed().1.clear();
                 marks().clear();
                 counters().clear();
                 return;
             }
-            // Without puffin's `packing` feature a frame is kept unpacked: the read cannot fail.
-            let Ok(data) = frame.unpacked();
-            let (start_ns, end_ns) = data.range_ns();
-            let mut scopes = Vec::new();
-            for (info, stream) in &data.thread_streams {
-                let tid = match self.threads.iter().position(|t| t == info) {
-                    Some(i) => i,
-                    None => {
-                        self.threads.push(info.clone());
-                        self.threads.len() - 1
-                    }
-                };
-                let reader = puffin::Reader::from_start(&stream.stream);
-                self.read(&stream.stream, reader, tid as u32, 0, &mut scopes);
-            }
+            let (start_ns, end_ns, raw) = svet_runtime::profiler::unpack_puffin_frame(
+                &mut self.scopes,
+                &mut self.threads,
+                frame,
+            );
+            let scopes = raw
+                .into_iter()
+                .map(|s| ScopeRecord {
+                    tid: s.tid,
+                    name: s.name,
+                    cat: match s.cat {
+                        svet_runtime::profiler::ScopeCategory::Engine => Category::Engine,
+                        svet_runtime::profiler::ScopeCategory::Wgpu => Category::Wgpu,
+                        svet_runtime::profiler::ScopeCategory::App => Category::App,
+                    },
+                    start_ns: s.start_ns,
+                    end_ns: s.end_ns,
+                    depth: s.depth,
+                })
+                .collect();
             if self.frames.len() == RING {
                 self.frames.pop_front();
             }
             self.frames.push_back(FrameRecord {
-                index: data.frame_index(),
+                index: frame.frame_index(),
                 start_ns,
                 end_ns,
                 scopes,
@@ -570,40 +575,6 @@ mod collect {
             let first = self.frames.front().map_or(0, |f| f.start_ns);
             while self.marks.front().is_some_and(|m| m.at_ns < first) {
                 self.marks.pop_front();
-            }
-        }
-
-        /// Reads the scopes `reader` yields at `depth`, each followed by its children.
-        fn read(
-            &self,
-            stream: &puffin::Stream,
-            reader: puffin::Reader<'_>,
-            tid: u32,
-            depth: u32,
-            out: &mut Vec<ScopeRecord>,
-        ) {
-            for scope in reader {
-                let Ok(scope) = scope else {
-                    // A malformed stream ends this level's reading; what was read stays.
-                    return;
-                };
-                let (name, cat) = match self.scopes.fetch_by_id(&scope.id) {
-                    Some(d) => (d.name().to_string(), Category::of_file(&d.file_path)),
-                    None => (format!("scope {}", scope.id.0), Category::App),
-                };
-                out.push(ScopeRecord {
-                    tid,
-                    name,
-                    cat,
-                    start_ns: scope.record.start_ns,
-                    end_ns: scope.record.stop_ns(),
-                    depth,
-                });
-                if let Ok(children) =
-                    puffin::Reader::with_offset(stream, scope.child_begin_position)
-                {
-                    self.read(stream, children, tid, depth + 1, out);
-                }
             }
         }
     }

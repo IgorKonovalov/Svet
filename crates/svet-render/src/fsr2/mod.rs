@@ -36,6 +36,16 @@ pub const FSR2_TONE_WGSL: &str = include_str!("../shaders/fsr2/tone.wgsl");
 pub const FSR2_LUMINANCE_PYRAMID_WGSL: &str =
     include_str!("../shaders/fsr2/luminance_pyramid.wgsl");
 
+/// Shared motion-vector helper for FSR 2's reconstruct and depth-clip passes.
+pub(crate) const FSR2_MOTION_WGSL: &str = include_str!("../shaders/fsr2/motion.wgsl");
+
+/// FSR 2's reconstruct-previous-depth module without `motion.wgsl`.
+pub(crate) const FSR2_RECONSTRUCT_ONLY_WGSL: &str =
+    include_str!("../shaders/fsr2/reconstruct_previous_depth.wgsl");
+
+/// FSR 2's depth-clip module without `motion.wgsl`.
+pub(crate) const FSR2_DEPTH_CLIP_ONLY_WGSL: &str = include_str!("../shaders/fsr2/depth_clip.wgsl");
+
 /// FSR 2's reconstruct-previous-depth pass, compiled after `FSR2_COMMON_WGSL`.
 pub const FSR2_RECONSTRUCT_WGSL: &str = concat!(
     include_str!("../shaders/fsr2/motion.wgsl"),

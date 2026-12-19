@@ -1,407 +1,8 @@
-//! The frame's passes: one table ([`PASSES`]) names each pass's modules, entry point,
-//! constants and bind groups, and [`Pipelines`] builds their layouts and pipelines from it.
+//! Pipeline creation, lazy build helpers and group layouts for [`PASSES`].
 
 use std::sync::OnceLock;
 
 use super::*;
-
-/// A bind group of a pass, at its index in [`PassSpec::groups`].
-#[derive(Clone, Copy)]
-pub(crate) enum Group {
-    /// The world's group: the frame's parameters, the mirror and the lights.
-    World,
-    /// An index the pass does not bind.
-    Empty,
-    /// The pass's own bindings, numbered from 0.
-    Own(&'static [Io]),
-    /// The pass's own bindings at explicit binding numbers.
-    OwnAt(&'static [(u32, Io)]),
-    /// The layout of the pass at that index of [`PASSES`].
-    SharedWith(usize),
-    /// The probe volume's buffers and uniform.
-    Probes,
-}
-
-/// One frame pass: its label, the WGSL modules its source joins in order, its entry point, its
-/// pipeline-overridable constants, its bind groups from index 0, whether its source keeps the
-/// walk's default-off arms ([`compose_arms`]), and whether its pipeline is built on its first
-/// use rather than with the frame.
-pub(crate) struct PassSpec {
-    pub(crate) label: &'static str,
-    pub(crate) modules: &'static [&'static str],
-    pub(crate) entry: &'static str,
-    pub(crate) constants: &'static [(&'static str, f64)],
-    pub(crate) groups: &'static [Group],
-    pub(crate) arms: bool,
-    pub(crate) lazy: bool,
-}
-
-impl PassSpec {
-    /// The pass's source: the prelude and its modules ([`compose`], or [`compose_arms`] for a
-    /// pass that keeps the walk's default-off arms).
-    pub(crate) fn source(&self) -> String {
-        if self.arms {
-            compose_arms(self.modules)
-        } else {
-            compose(self.modules)
-        }
-    }
-}
-
-const F16: Io = Io::Store(wgpu::TextureFormat::Rgba16Float);
-const W: Group = Group::World;
-const E: Group = Group::Empty;
-
-pub(super) const P_TEMPORAL: usize = 0;
-pub(super) const P_TEMPORAL_COUNTING: usize = 1;
-pub(super) const P_LIGHT: usize = 2;
-pub(super) const P_GRADIENT: usize = 3;
-pub(super) const P_VARIANCE: usize = 4;
-pub(super) const P_ATROUS: usize = 5;
-pub(super) const P_COMPOSITE: usize = 6;
-pub(super) const P_GATHER: usize = 7;
-pub(super) const P_PROBE_TRACE: usize = 8;
-pub(super) const P_PROBE_BLEND: usize = 9;
-pub(super) const P_LIGHT_BARE: usize = 10;
-pub(super) const P_LIGHT_STEPS: usize = 11;
-pub(super) const P_LIGHT_ARMS: usize = 12;
-pub(super) const P_LIGHT_BARE_ARMS: usize = 13;
-pub(super) const P_SKY_AERIAL: usize = 14;
-pub(super) const P_SKY_AERIAL_BRUTE: usize = 15;
-
-/// The aerial-perspective passes' modules (`sky_aerial.wgsl`).
-const SKY_AERIAL: &[&str] = &[COMMON_WGSL, SKY_ATMOSPHERE_WGSL, SKY_WGSL, SKY_AERIAL_WGSL];
-
-/// The probe update's modules: its trace and blend share one source.
-const PROBE_UPDATE: &[&str] = &[
-    COMMON_WGSL,
-    MIRROR_WGSL,
-    WALK_WGSL,
-    HITREC_WGSL,
-    ENTITY_WGSL,
-    LIGHT_WGSL,
-    EMISSIVE_WGSL,
-    PROBE_GATHER_WGSL,
-    PROBE_UPDATE_WGSL,
-];
-
-/// The light pass's modules, in each of its variants: the sky's join it alone of the passes
-/// that compile `light.wgsl`, so the bake, the probe and the gradient passes take no sky term.
-const LIGHT_MODULES: &[&str] = &[
-    COMMON_WGSL,
-    MIRROR_WGSL,
-    WALK_WGSL,
-    HITREC_WGSL,
-    ENTITY_WGSL,
-    LIGHT_WGSL,
-    EMISSIVE_WGSL,
-    SKY_ATMOSPHERE_WGSL,
-    SKY_WGSL,
-    SKY_LIGHT_WGSL,
-    SUN_TERM_WGSL,
-    KEY_HORIZON_WGSL,
-    SHADE_WGSL,
-];
-
-/// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
-/// ([`composite_hdr_source`]), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 16] = [
-    PassSpec {
-        label: "temporal",
-        modules: &[
-            COMMON_WGSL,
-            MIRROR_WGSL,
-            HITREC_WGSL,
-            EDITS_WGSL,
-            SKY_ATMOSPHERE_WGSL,
-            SKY_WGSL,
-            PAIR_WGSL,
-            SUN_TERM_WGSL,
-            KEY_HORIZON_WGSL,
-            STORE_READ_WGSL,
-            TEMPORAL_WGSL,
-        ],
-        entry: "temporal",
-        constants: &[],
-        groups: &[
-            W,
-            E,
-            Group::Own(&[
-                Io::Float,
-                Io::Uint,
-                Io::Float,
-                Io::Uint,
-                Io::Float,
-                Io::Float,
-                Io::Float,
-                F16,
-                F16,
-                Io::Uniform,
-                Io::Float,
-                Io::ReadStorage,
-                Io::Storage,
-                Io::Float,
-                Io::Float,
-                F16,
-                Io::ReadStorage,
-                Io::Float,
-                Io::Float,
-                F16,
-            ]),
-        ],
-        arms: false,
-        lazy: false,
-    },
-    // The temporal pass with `COUNT_STORE` on, built on the first encode that counts
-    // ([`LightStoreMut::set_count_store`]).
-    PassSpec {
-        label: "temporal counting",
-        modules: &[
-            COMMON_WGSL,
-            MIRROR_WGSL,
-            HITREC_WGSL,
-            EDITS_WGSL,
-            SKY_ATMOSPHERE_WGSL,
-            SKY_WGSL,
-            PAIR_WGSL,
-            SUN_TERM_WGSL,
-            KEY_HORIZON_WGSL,
-            STORE_READ_WGSL,
-            TEMPORAL_WGSL,
-        ],
-        entry: "temporal",
-        constants: &[("COUNT_STORE", 1.0)],
-        groups: &[W, E, Group::SharedWith(P_TEMPORAL)],
-        arms: false,
-        lazy: true,
-    },
-    // The light pass (`shade`) that walks the entities, built by
-    // [`Pipelines::prepare_entities`] or else on the first encode that runs it.
-    PassSpec {
-        label: "light",
-        modules: LIGHT_MODULES,
-        entry: "shade",
-        constants: &[("ENTITY_SHADOWS", 1.0)],
-        groups: &[
-            W,
-            E,
-            Group::Own(&[
-                Io::Float,
-                Io::Uint,
-                F16,
-                F16,
-                Io::ReadStorage,
-                Io::Store(wgpu::TextureFormat::Rgba8Unorm),
-            ]),
-        ],
-        arms: false,
-        lazy: true,
-    },
-    PassSpec {
-        label: "gradient",
-        modules: &[
-            COMMON_WGSL,
-            MIRROR_WGSL,
-            WALK_WGSL,
-            HITREC_WGSL,
-            ENTITY_WGSL,
-            LIGHT_WGSL,
-            EMISSIVE_WGSL,
-            GRADIENT_WGSL,
-        ],
-        entry: "gradient",
-        constants: &[("ENTITY_SHADOWS", 1.0)],
-        groups: &[W, E, E, Group::Own(&[Io::Float, Io::Uint, Io::Float, F16])],
-        arms: false,
-        lazy: true,
-    },
-    PassSpec {
-        label: "variance",
-        modules: &[
-            COMMON_WGSL,
-            HITREC_WGSL,
-            SKY_ATMOSPHERE_WGSL,
-            SKY_WGSL,
-            ATROUS_WGSL,
-        ],
-        entry: "variance",
-        constants: &[],
-        groups: &[
-            W,
-            E,
-            Group::OwnAt(&[
-                (0, Io::Float),
-                (1, Io::Uint),
-                (2, Io::Float),
-                (3, Io::Float),
-                (4, F16),
-                (9, Io::Float),
-                (10, Io::Float),
-                (11, Io::Float),
-                (12, Io::ReadStorage),
-            ]),
-        ],
-        arms: false,
-        lazy: false,
-    },
-    PassSpec {
-        label: "atrous",
-        modules: &[
-            COMMON_WGSL,
-            HITREC_WGSL,
-            SKY_ATMOSPHERE_WGSL,
-            SKY_WGSL,
-            ATROUS_WGSL,
-        ],
-        entry: "atrous",
-        constants: &[],
-        groups: &[
-            W,
-            E,
-            Group::OwnAt(&[
-                (0, Io::Float),
-                (1, Io::Uint),
-                (2, Io::Float),
-                (5, F16),
-                (6, Io::Uniform),
-                (7, Io::Float),
-                (8, Io::Float),
-                (10, Io::Float),
-            ]),
-        ],
-        arms: false,
-        lazy: false,
-    },
-    PassSpec {
-        label: "composite",
-        modules: &[
-            COMMON_WGSL,
-            MIRROR_WGSL,
-            WALK_WGSL,
-            HITREC_WGSL,
-            SKY_ATMOSPHERE_WGSL,
-            SKY_WGSL,
-            crate::color::COLOR_WGSL,
-            COMPOSITE_WGSL,
-        ],
-        entry: "composite",
-        constants: &[],
-        groups: &[
-            W,
-            E,
-            Group::Own(&[
-                Io::Float,
-                Io::Uint,
-                Io::Float,
-                Io::Float,
-                Io::Store(wgpu::TextureFormat::Rgba8Unorm),
-                Io::Float,
-                Io::Uint,
-                Io::Float,
-                Io::Storage,
-                Io::Uint,
-                Io::Float,
-                Io::Float,
-                Io::Float,
-                Io::ReadStorage,
-                Io::ReadStorage,
-                Io::Float,
-            ]),
-        ],
-        arms: false,
-        lazy: false,
-    },
-    PassSpec {
-        label: "gather",
-        modules: &[COMMON_WGSL, HITREC_WGSL, PROBE_GATHER_WGSL],
-        entry: "gather",
-        constants: &[],
-        groups: &[W, E, Group::Own(&[Io::Float, Io::Uint, F16]), Group::Probes],
-        arms: false,
-        lazy: true,
-    },
-    // The probe update's two dispatches (`probe_update.wgsl`).
-    PassSpec {
-        label: "probe_trace",
-        modules: PROBE_UPDATE,
-        entry: "probe_trace",
-        constants: &[],
-        groups: &[W, E, E, Group::Probes],
-        arms: false,
-        lazy: true,
-    },
-    PassSpec {
-        label: "probe_blend",
-        modules: PROBE_UPDATE,
-        entry: "probe_blend",
-        constants: &[],
-        groups: &[W, E, E, Group::Probes],
-        arms: false,
-        lazy: true,
-    },
-    // The light pass with `ENTITIES` false (`entity.wgsl`): the frame's light pass while no
-    // entity part is drawn ([`Frame::light_pipeline`]), built on its first use or by
-    // [`Pipelines::prepare_entities`].
-    PassSpec {
-        label: "light (no entities)",
-        modules: LIGHT_MODULES,
-        entry: "shade",
-        constants: &[("ENTITIES", 0.0)],
-        groups: &[W, E, Group::SharedWith(P_LIGHT)],
-        arms: false,
-        lazy: true,
-    },
-    // The light pass with `COUNT_STEPS` on, for the steps view, built on its first use.
-    PassSpec {
-        label: "light counting",
-        modules: LIGHT_MODULES,
-        entry: "shade",
-        constants: &[("COUNT_STEPS", 1.0)],
-        groups: &[W, E, Group::SharedWith(P_LIGHT)],
-        arms: true,
-        lazy: true,
-    },
-    // The light pass with the walk's default-off arm (the absorbing step: [`compose_arms`]),
-    // built when it is picked ([`Frame::light_pipeline`]).
-    PassSpec {
-        label: "light (arms)",
-        modules: LIGHT_MODULES,
-        entry: "shade",
-        constants: &[("ENTITY_SHADOWS", 1.0)],
-        groups: &[W, E, Group::SharedWith(P_LIGHT)],
-        arms: true,
-        lazy: true,
-    },
-    PassSpec {
-        label: "light (no entities, arms)",
-        modules: LIGHT_MODULES,
-        entry: "shade",
-        constants: &[("ENTITIES", 0.0)],
-        groups: &[W, E, Group::SharedWith(P_LIGHT)],
-        arms: true,
-        lazy: true,
-    },
-    // The aerial-perspective volume, built while a sky is set and the aerial perspective on,
-    // and its brute-force variant (`sky_aerial.wgsl`).
-    PassSpec {
-        label: "sky aerial",
-        modules: SKY_AERIAL,
-        entry: "sky_aerial",
-        constants: &[],
-        groups: &[W, E, Group::Own(&[Io::Float, F16, Io::Float])],
-        arms: false,
-        lazy: true,
-    },
-    PassSpec {
-        label: "sky aerial brute",
-        modules: SKY_AERIAL,
-        entry: "sky_aerial_brute",
-        constants: &[],
-        groups: &[W, E, Group::SharedWith(P_SKY_AERIAL)],
-        arms: false,
-        lazy: true,
-    },
-];
 
 /// Every frame pass's layout and pipeline, built from [`PASSES`], with the world's and the
 /// probe volume's group layouts and the hit pass.
@@ -612,13 +213,9 @@ impl Pipelines {
         overrides: &ModuleOverrides,
         hdr: Option<&wgpu::BindGroupLayout>,
     ) -> Result<Rebuilt, ShaderError> {
-        let joins = |modules: &[&str]| {
-            modules
-                .iter()
-                .any(|m| module_name(m).is_some_and(|n| changed.contains(&n)))
-        };
+        let joins_changed = |modules: &[&str]| joins(modules, changed);
         let mut jobs: Vec<Job> = Vec::new();
-        if joins(HIT_MODULES) {
+        if joins_changed(HIT_MODULES) {
             jobs.push(Job::Hit(false, false));
             if self.hit.bare_walk_built() {
                 jobs.push(Job::Hit(false, true));
@@ -629,10 +226,10 @@ impl Pipelines {
         }
         jobs.extend(
             (0..PASSES.len())
-                .filter(|&p| joins(PASSES[p].modules) && self.built[p].get().is_some())
+                .filter(|&p| joins_changed(PASSES[p].modules) && self.built[p].get().is_some())
                 .map(Job::Pass),
         );
-        if hdr.is_some() && joins(PASSES[P_COMPOSITE].modules) {
+        if hdr.is_some() && joins_changed(COMPOSITE_HDR_MODULES) {
             jobs.push(Job::CompositeHdr);
         }
         let out: Vec<OnceLock<Result<wgpu::ComputePipeline, String>>> =
@@ -721,35 +318,6 @@ impl Rebuilt {
     }
 }
 
-/// What [`Frame::reload_shaders`] swapped in: each rebuilt pipeline's label, in build order,
-/// and the reload's wall time in ms (the stall of the frame it ran in).
-#[derive(Debug, Clone)]
-pub struct Reloaded {
-    /// The rebuilt pipelines' labels; empty when no module's text changed.
-    pub passes: Vec<&'static str>,
-    /// The reload's wall time in ms.
-    pub ms: f64,
-}
-
-/// A reload that did not compile: the modules whose text changed, and wgpu's message for the
-/// first pipeline that failed, led by `file:line: ` where naga names a line
-/// (`locate_message`). The frame keeps drawing with its old pipelines.
-#[derive(Debug, Clone)]
-pub struct ShaderError {
-    /// The file names of the modules whose text changed.
-    pub modules: Vec<String>,
-    /// wgpu's message, located in its module.
-    pub message: String,
-}
-
-impl std::fmt::Display for ShaderError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.message)
-    }
-}
-
-impl std::error::Error for ShaderError {}
-
 /// Each job's label beside its time.
 fn labeled(jobs: &[Job], ms: &[f64]) -> Vec<(&'static str, f64)> {
     jobs.iter()
@@ -806,7 +374,7 @@ fn build_pass(
     pipeline_over(
         device,
         spec.label,
-        (spec.modules, spec.arms),
+        spec.modules,
         overrides,
         groups,
         spec.entry,
@@ -825,33 +393,33 @@ fn try_build_pass(
     checked_pipeline(
         device,
         spec.label,
-        &compose_over(spec.modules, spec.arms, overrides),
+        &compose_over(spec.modules, overrides),
         groups,
         spec.entry,
         spec.constants,
     )
 }
 
-/// The pipeline over `modules` (with the walk's arms or not) as [`compute_pipeline_with`]
-/// builds it. When `overrides` holds one of the modules the source joins it, built inside an
-/// error scope ([`checked_pipeline`]); if that does not compile, the built-in source is built
-/// instead, so a pass first used after a reload never meets the uncaptured-error handler.
+/// The pipeline over `modules` as [`compute_pipeline_with`] builds it. When `overrides` holds one
+/// of the modules the source joins it, built inside an error scope ([`checked_pipeline`]); if that
+/// does not compile, the built-in source is built instead, so a pass first used after a reload
+/// never meets the uncaptured-error handler.
 pub(super) fn pipeline_over(
     device: &wgpu::Device,
     label: &str,
-    (modules, arms): (&[&str], bool),
+    modules: &[&str],
     overrides: &ModuleOverrides,
     layouts: &[Option<&wgpu::BindGroupLayout>],
     entry: &str,
     constants: &[(&str, f64)],
 ) -> wgpu::ComputePipeline {
     if touches(modules, overrides) {
-        let composed = compose_over(modules, arms, overrides);
+        let composed = compose_over(modules, overrides);
         if let Ok(pipe) = checked_pipeline(device, label, &composed, layouts, entry, constants) {
             return pipe;
         }
     }
-    let source = compose_over(modules, arms, &NO_OVERRIDES).source;
+    let source = compose_over(modules, &NO_OVERRIDES).source;
     compute_pipeline_with(device, label, source, layouts, entry, constants)
 }
 
@@ -859,7 +427,7 @@ pub(super) fn pipeline_over(
 /// thread-local: wgpu's message, located in its module ([`locate_message`]), on an error.
 /// Native wgpu reports a module's or a pipeline's validation error as the call returns, so
 /// the scope's future is ready when it is popped.
-pub(super) fn checked_pipeline(
+pub(crate) fn checked_pipeline(
     device: &wgpu::Device,
     label: &str,
     composed: &Composed,
@@ -920,7 +488,7 @@ fn run_jobs(threads: usize, count: usize, job: impl Fn(usize) + Sync) -> Vec<f64
     clippy::disallowed_methods,
     reason = "a start-up build reports each pipeline's wall time, a reading; nothing branches on it"
 )]
-fn stopwatch() -> std::time::Instant {
+pub(super) fn stopwatch() -> std::time::Instant {
     std::time::Instant::now()
 }
 
@@ -928,57 +496,11 @@ fn stopwatch() -> std::time::Instant {
     clippy::disallowed_methods,
     reason = "a start-up build reports each pipeline's wall time, a reading; nothing branches on it"
 )]
-fn ms_since(t: std::time::Instant) -> f64 {
+pub(super) fn ms_since(t: std::time::Instant) -> f64 {
     t.elapsed().as_secs_f64() * 1e3
 }
 
 impl Frame {
-    /// Rebuilds, from `modules` (each module's text by its file name, [`SHADER_MODULES`]),
-    /// every built pipeline of the frame that joins a module whose text differs from the one
-    /// in force: the hit pass, the passes of the frame's table and the composite's FSR 2
-    /// variant. A name the table does not list is ignored, and a module absent from `modules`
-    /// takes its built-in text. Each pipeline is created inside a validation error scope: on a
-    /// clean build every rebuilt pipeline is swapped in, on an error none is and the frame
-    /// draws on with its old pipelines. A layout or binding stays Rust's: a module that
-    /// declares a binding its pass's layout lacks is an error. The bake's, FSR 2's, the
-    /// sky's LUT passes', the field's, the exposure's, the far sun term's and the far field
-    /// raster's pipelines are not rebuilt. The frame
-    /// stalls for the build.
-    pub fn reload_shaders(&mut self, modules: &ModuleOverrides) -> Result<Reloaded, ShaderError> {
-        let start = stopwatch();
-        let next: ModuleOverrides = SHADER_MODULES
-            .iter()
-            .filter_map(|(name, text)| {
-                let m = modules.get(*name).filter(|m| m.as_str() != *text)?;
-                Some(((*name).to_string(), m.clone()))
-            })
-            .collect();
-        let now = self.pipes.overrides();
-        let changed: Vec<&'static str> = SHADER_MODULES
-            .iter()
-            .map(|(name, _)| *name)
-            .filter(|name| now.get(*name) != next.get(*name))
-            .collect();
-        if changed.is_empty() {
-            return Ok(Reloaded {
-                passes: Vec::new(),
-                ms: ms_since(start),
-            });
-        }
-        let hdr = self.up.composite_hdr.as_ref().map(|(layout, _)| layout);
-        let rebuilt = self.pipes.rebuild(&self.device, &changed, &next, hdr)?;
-        let passes = rebuilt.labels();
-        if let Some(pipe) = self.pipes.swap(rebuilt, next)
-            && let Some((_, old)) = self.up.composite_hdr.as_mut()
-        {
-            *old = pipe;
-        }
-        Ok(Reloaded {
-            passes,
-            ms: ms_since(start),
-        })
-    }
-
     /// Group 0 of the frame's shaders over `world`.
     pub(super) fn world_bind(&self, world: &GpuWorld) -> wgpu::BindGroup {
         let device = &self.device;

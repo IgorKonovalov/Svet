@@ -27,188 +27,48 @@ use crate::edits::voxel_of;
 use crate::now;
 use crate::run::Run;
 use crate::run::queue::{PRE_ROLL_DRAIN_MS, drain_idle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use svet_app::Gpu;
 use svet_render::wgpu;
-
-/// Wall time the settle goes on with no counter of the work moving before it fails: a bound on
-/// a stage that waits for something that never comes, not a reading of how long a settle
-/// takes (the ruins at High take about 76 s of steps to residency on the RTX 3080 Laptop,
-/// each moving).
-pub(crate) const SETTLE_STALL: Duration = Duration::from_secs(30);
-
-/// Steps in a row, with the streamer and the near mirror idle, whose sync deferred the far
-/// field's uploads and uploaded none, before the settle stops waiting for the far field: a
-/// step's sync retries the deferred chunks, so a pool with room clears a stall in one.
-pub(crate) const FAR_STALL_SYNCS: u32 = 64;
-
-/// Queue steps in a row that must read idle, residency full on each: a step that opens no job
-/// may be followed by one that lists a chunk the last sync made ready.
-pub(crate) const IDLE_STEPS: u32 = 3;
-
-/// The settle between steps.
-#[derive(Debug, Default)]
-pub(crate) struct Settle {
-    /// Steps while residency was not full, and steps of the queue after it was.
-    residency_steps: u64,
-    queue_steps: u64,
-    /// Queue steps in a row read idle.
-    idle_run: u32,
-    began: Option<Instant>,
-    watch: Watch,
-    /// The far field's pending chunks when it stalled; residency then leaves it out.
-    far_stalled: Option<u64>,
-}
-
-impl Settle {
-    fn steps(&self) -> u64 {
-        self.residency_steps + self.queue_steps
-    }
-}
-
-/// The far field after a step's sync, as [`Watch::far_stalled`] reads it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct FarRead {
-    /// Nothing queued or in flight on the streamer, near or clip, and no near chunk pending on
-    /// the mirror.
-    pub(crate) idle: bool,
-    /// Clip chunks, remeshes and column tiles waiting on the mirror.
-    pub(crate) pending: u64,
-    /// Clip chunks uploaded since the mirror started.
-    pub(crate) uploaded: u64,
-    /// Syncs whose clip uploads stopped at a full record list or quad pool.
-    pub(crate) deferred_syncs: u64,
-}
-
-/// What the settle has seen move: the last progress mark and when it changed, and the far
-/// field's last read with its run of stalled steps.
-#[derive(Debug, Default)]
-pub(crate) struct Watch {
-    mark: Vec<u64>,
-    moved_at: Option<Instant>,
-    far: Option<FarRead>,
-    far_run: u32,
-}
-
-impl Watch {
-    /// Whether nothing has moved for [`SETTLE_STALL`] at `now`, given the step's `mark`: any
-    /// change of it from the last step's is progress and starts the wait again.
-    pub(crate) fn stuck(&mut self, mark: &[u64], now: Instant) -> bool {
-        if self.moved_at.is_none() || self.mark != mark {
-            self.mark.clear();
-            self.mark.extend_from_slice(mark);
-            self.moved_at = Some(now);
-            return false;
-        }
-        self.moved_at
-            .is_some_and(|at| now.saturating_duration_since(at) >= SETTLE_STALL)
-    }
-
-    /// Whether the far field has stalled after the step that read `r`: the streamer and the
-    /// near mirror idle, chunks pending, the sync deferred (its count up since the last step)
-    /// and nothing uploaded, on [`FAR_STALL_SYNCS`] steps in a row.
-    pub(crate) fn far_stalled(&mut self, r: FarRead) -> bool {
-        let stalled = self.far.is_some_and(|last| {
-            r.idle
-                && r.pending > 0
-                && r.deferred_syncs > last.deferred_syncs
-                && r.uploaded == last.uploaded
-        });
-        self.far = Some(r);
-        self.far_run = if stalled { self.far_run + 1 } else { 0 };
-        self.far_run >= FAR_STALL_SYNCS
-    }
-}
-
-/// Whether the settle ends after a queue step: `idle` (the step's queue read idle, or the run
-/// has no queue) on [`IDLE_STEPS`] steps in a row, counted in `run`.
-pub(crate) fn settled_after(run: &mut u32, idle: bool) -> bool {
-    *run = if idle { *run + 1 } else { 0 };
-    *run >= IDLE_STEPS
-}
+use svet_runtime::startup::settle_progress_mark;
+pub(crate) use svet_runtime::startup::{FAR_STALL_SYNCS, FarRead, SETTLE_STALL, Settle};
+#[cfg(test)]
+use svet_runtime::startup::{IDLE_STEPS, Watch, settled_after};
 
 impl Run {
     /// Whether the streamed world is fully resident now (always on the bounded level, whose
     /// upload ended before the pre-roll); the far field counts under `--settle-far` unless
-    /// `far_stalled`.
-    pub(crate) fn resident_now(&self, far_stalled: bool) -> bool {
+    /// `s.far_stalled.is_some()`.
+    pub(crate) fn resident_now(&self, s: &Settle) -> bool {
         let (Some(stream), Some(gfx)) = (self.stream.as_ref(), self.gfx.as_ref()) else {
             return true;
         };
-        let far_idle = |st: &svet_world::stream::StreamStats| {
-            !self.args.settle_far
-                || far_stalled
-                || (st.queued_clip == 0 && st.clip_in_flight == 0 && gfx.mirror.far_pending() == 0)
-        };
-        stream
-            .stats
-            .is_some_and(|st| st.in_flight == 0 && st.queued == 0 && far_idle(&st))
-            && gfx.mirror.pending_chunks() == 0
+        s.resident_now(stream.stats, &gfx.mirror, self.args.settle_far)
     }
 
-    /// The counters a step of the settle moves when it or the workers do work: the streamer's
-    /// generations, residents and queues, the mirror's pending chunks, the far field's pending
-    /// and written counts, and the queue's baked chunks, samples and open work.
+    /// The counters a step of the settle moves when it or the workers do work.
     fn progress_mark(&self) -> Vec<u64> {
-        let mut m = Vec::with_capacity(24);
-        if let Some(st) = self.stream.as_ref().and_then(|s| s.stats) {
-            m.extend([
-                st.generated_chunks,
-                st.restored_chunks,
-                st.generated_clip,
-                st.resident_full as u64,
-                st.resident_lod as u64,
-                st.queued as u64,
-                st.in_flight as u64,
-                st.queued_clip as u64,
-                st.clip_in_flight as u64,
-            ]);
-            m.extend(st.resident_clip.iter().map(|&n| n as u64));
-        }
-        if let Some(gfx) = self.gfx.as_ref() {
-            m.push(gfx.mirror.pending_chunks() as u64);
-            if let Some(f) = svet_render::debug::far_stats(&gfx.mirror) {
-                m.extend([f.pending, f.uploaded, f.meshed, f.columns_written]);
-            }
-        }
-        if let Some(q) = self.queue.stats {
-            m.extend([
-                q.baked,
-                q.total_samples,
-                q.jobs,
-                q.coarse,
-                q.provisional,
-                q.depth,
-            ]);
-        }
-        m
+        settle_progress_mark(
+            self.stream.as_ref().and_then(|s| s.stats.as_ref()),
+            self.gfx.as_ref().map(|g| &g.mirror),
+            self.queue.stats.as_ref(),
+        )
     }
 
-    /// The far field as [`Watch::far_stalled`] reads it; `None` without `--settle-far` or a
-    /// far field.
+    /// The far field as [`svet_runtime::startup::Watch::far_stalled`] reads it; `None` without
+    /// `--settle-far` or a far field.
     fn far_read(&self) -> Option<FarRead> {
         if !self.args.settle_far {
             return None;
         }
         let st = self.stream.as_ref()?.stats?;
         let gfx = self.gfx.as_ref()?;
-        let f = svet_render::debug::far_stats(&gfx.mirror)?;
-        Some(FarRead {
-            idle: st.queued == 0
-                && st.in_flight == 0
-                && st.queued_clip == 0
-                && st.clip_in_flight == 0
-                && gfx.mirror.pending_chunks() == 0,
-            pending: f.pending,
-            uploaded: f.uploaded,
-            deferred_syncs: f.deferred_syncs,
-        })
+        FarRead::from_mirror(&st, &gfx.mirror)
     }
 
     /// `settled far: levels 2023 2023 2023 of 2023`, `unsettled, N deferred (pool full)` first
-    /// when the far field stalled with `N` chunks pending ([`Watch::far_stalled`]),
-    /// `unsettled` first when a level holds fewer clip chunks than its ball; `None` with no far
-    /// field streamed.
+    /// when the far field stalled with `N` chunks pending, `unsettled` first when a level holds
+    /// fewer clip chunks than its ball; `None` with no far field streamed.
     fn settled_far_line(&self, far_stalled: Option<u64>) -> Option<String> {
         let stream = self.stream.as_ref()?;
         let clip = stream.streamer.config().residency.clip?;
@@ -225,7 +85,7 @@ impl Run {
             "settled far: {state}levels {resident:?} of {ball}, mirror {:?}",
             self.gfx
                 .as_ref()
-                .and_then(|g| svet_render::debug::far_stats(&g.mirror))
+                .and_then(|g| g.mirror.far_stats())
                 .map(|f| (f.cells, f.solid, f.air, f.quads, f.pool_quads))
         ))
     }
@@ -276,22 +136,15 @@ impl Run {
                 return self.end_settle();
             }
         }
-        if s.far_stalled.is_none()
-            && let Some(r) = self.far_read()
-            && s.watch.far_stalled(r)
-        {
+        if let Some(pending) = s.check_far_stall(self.far_read()) {
             println!(
-                "settled far: stalled after {} steps, {} pending deferred on {FAR_STALL_SYNCS} syncs in a row with nothing uploaded (pool full); settling the rest",
-                s.steps(),
-                r.pending
+                "settled far: stalled after {} steps, {pending} pending deferred on {FAR_STALL_SYNCS} syncs in a row with nothing uploaded (pool full); settling the rest",
+                s.steps()
             );
-            s.far_stalled = Some(r.pending);
         }
-        let far_stalled = s.far_stalled.is_some();
-        if !self.resident_now(far_stalled) {
+        if !self.resident_now(s) {
             gpu.queue.submit([enc.finish()]);
-            s.residency_steps += 1;
-            s.idle_run = 0;
+            s.note_residency_step();
             // The streamer's workers run meanwhile; the step yields to them as the near
             // residency's does.
             std::thread::sleep(Duration::from_millis(1));
@@ -299,8 +152,8 @@ impl Run {
         }
         let enc = self.step_bake_queue(gpu, enc);
         gpu.queue.submit([enc.finish()]);
-        s.queue_steps += 1;
         if self.queue.failed {
+            s.queue_steps += 1;
             self.failure
                 .set("settled start: the bake queue failed".to_owned());
             self.settle_end = Some("failed");
@@ -311,7 +164,7 @@ impl Run {
             .as_ref()
             .is_some_and(|g| g.frame.light().bake_queue().is_some());
         let idle = !has_queue || self.queue.stats.is_some_and(|st| drain_idle(&st));
-        if !settled_after(&mut s.idle_run, idle && self.resident_now(far_stalled)) {
+        if !s.note_queue_step(idle && self.resident_now(s)) {
             return false;
         }
         // The sun term (ADR-0112) run to empty again: the tops the residency wrote after the
@@ -335,11 +188,7 @@ impl Run {
         }
         // The far field's uploads a step (Plan 0139 Phase 1's reading).
         #[cfg(feature = "far-read")]
-        if let Some(f) = self
-            .gfx
-            .as_ref()
-            .and_then(|g| svet_render::debug::far_stats(&g.mirror))
-        {
+        if let Some(f) = self.gfx.as_ref().and_then(|g| g.mirror.far_stats()) {
             println!(
                 "far read settle: {} steps, uploads {} ({:.2} a step), meshed on the render thread {}, columns {}, syncs stopped [time, bytes] {:?}, deferred {}",
                 s.steps(),
@@ -351,7 +200,7 @@ impl Run {
                 f.deferred_syncs
             );
         }
-        self.settle_end = Some(if far_stalled {
+        self.settle_end = Some(if s.far_stalled.is_some() {
             "far unsettled"
         } else {
             "settled"

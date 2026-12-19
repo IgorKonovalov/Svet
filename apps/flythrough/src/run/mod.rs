@@ -48,13 +48,16 @@ pub(crate) mod far_read;
 pub(crate) mod far_shadow;
 pub(crate) mod flight_trace;
 pub(crate) mod frame;
+pub(crate) mod frame_prepare;
 pub(crate) mod hold;
 pub(crate) mod hud_feed;
 pub(crate) mod hud_lines;
 pub(crate) mod hud_notes;
+pub(crate) mod hud_state;
 pub(crate) mod keys;
 pub(crate) mod loading;
 pub(crate) mod pilot;
+pub(crate) mod placement;
 pub(crate) mod profile;
 pub(crate) mod queue;
 pub(crate) mod settle;
@@ -122,15 +125,8 @@ pub(crate) struct Run {
     pub(crate) fade: Vec<FadeSample>,
     /// Whether the far field is placed in the mirror (`--far-field`).
     pub(crate) far_placed: bool,
-    /// Whether the frame draws the far field as last set: the menu's entry changes
-    /// `modes.far`, and the run sets the frame's when they differ.
-    pub(crate) far_applied: bool,
-    /// The levels' starts and the far limit the frame holds as last set (`run::far`'s
-    /// `Run::live_switch`): the live radii's.
-    pub(crate) far_switch: [f32; 4],
-    /// Whether every far level's ball has been read mirrored after the first frame (its
-    /// `far field: filled` line printed).
-    pub(crate) far_filled: bool,
+    /// Per-frame far-field state: applied on/off flag, live switch distances and first fill.
+    pub(crate) far_step: svet_runtime::far::FarStep,
     /// `--far-read`'s running sums.
     #[cfg(feature = "far-read")]
     pub(crate) far_reading: far_read::FarReading,
@@ -688,13 +684,21 @@ impl Drop for Run {
 }
 
 #[cfg(test)]
+mod banner_tests;
+#[cfg(test)]
 mod hud_live_tests;
 #[cfg(test)]
 mod inert_tests;
 #[cfg(test)]
+mod menu_edit_tests;
+#[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
+mod picker_belt_tests;
+#[cfg(test)]
 mod picker_tests;
+#[cfg(test)]
+mod structure_belt_tests;
 #[cfg(test)]
 mod structure_limit_tests;
 #[cfg(test)]

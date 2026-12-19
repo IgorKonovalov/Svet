@@ -12,7 +12,6 @@
 pub mod files;
 pub mod roles;
 pub mod scene;
-pub mod server;
 pub mod session;
 pub mod tree;
 mod verbs;
@@ -20,8 +19,10 @@ mod verbs;
 #[cfg(all(test, feature = "profiler"))]
 mod tests;
 
-pub use server::Server;
-pub use session::{Glance, Host, Session, Sink};
+pub use session::Sink;
+pub use svet_runtime::inspect::{
+    DEFAULT_PORT, Glance, Host, Roles, Server, Session, default_addr, parse_addr, server,
+};
 
 use crate::cli::flags::Parsing;
 use crate::cli::table::{Flag, Section};
@@ -29,6 +30,7 @@ use crate::hud::Modes;
 use crate::hud::menu::{Activated, RunView};
 use crate::hud::pages::Page;
 use crate::run::Run;
+use session::{MenuHost, impl_menu_host_as_inspect_host};
 use std::net::SocketAddr;
 use svet_render::hud::HudColor;
 
@@ -36,31 +38,10 @@ use svet_render::hud::HudColor;
 /// ADR-0115).
 pub const TESTER_REFUSAL: &str = "--tester opens no port; it does not take --inspect";
 
-/// The port `--inspect` opens with no address.
-pub const DEFAULT_PORT: u16 = 8586;
-
 /// `--inspect`: the address to open.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct InspectArgs {
     pub addr: Option<SocketAddr>,
-}
-
-/// The default address, `127.0.0.1:8586`.
-pub fn default_addr() -> SocketAddr {
-    SocketAddr::from(([127, 0, 0, 1], DEFAULT_PORT))
-}
-
-/// `ADDR` as a loopback socket address: `IP:PORT`, the IP a loopback one.
-pub fn parse_addr(text: &str) -> Result<SocketAddr, String> {
-    let addr: SocketAddr = text
-        .parse()
-        .map_err(|e| format!("\"{text}\" is no IP:PORT ({e})"))?;
-    if !addr.ip().is_loopback() {
-        return Err(format!(
-            "{addr} is not loopback; the inspector listens on 127.0.0.1 only"
-        ));
-    }
-    Ok(addr)
 }
 
 /// The inspector's rows of `--help`.
@@ -132,7 +113,7 @@ impl Run {
     }
 }
 
-impl Host for Run {
+impl MenuHost for Run {
     fn modes(&self) -> &Modes {
         &self.modes
     }
@@ -194,6 +175,8 @@ impl Host for Run {
         (paused, tick + u64::from(steps))
     }
 }
+
+impl_menu_host_as_inspect_host!(Run);
 
 #[cfg(test)]
 mod tester_tests {

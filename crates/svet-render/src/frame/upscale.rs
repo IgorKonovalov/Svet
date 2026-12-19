@@ -22,45 +22,33 @@ pub(crate) fn jitter_at(frame: u32, phases: u32) -> [f32; 2] {
     [halton(i, 2) - 0.5, halton(i, 3) - 0.5]
 }
 
-/// The source of the composite's variant for FSR 2: `HDR_TARGET` set and the target
-/// rgba16float, linear radiance before exposure in the shaded view.
+/// The modules of the composite's FSR 2 variant: the composite's, swapping
+/// `composite_target_ldr.wgsl` for `composite_target_hdr.wgsl` (`rgba16float`).
+pub(super) const COMPOSITE_HDR_MODULES: &[&str] = &[
+    COMMON_WGSL,
+    MIRROR_WGSL,
+    LOD_ORIGIN_CAMERA_WGSL,
+    WALK_WGSL,
+    HITREC_WGSL,
+    SKY_ATMOSPHERE_WGSL,
+    SKY_WGSL,
+    crate::color::COLOR_WGSL,
+    COMPOSITE_TARGET_HDR_WGSL,
+    COMPOSITE_WGSL,
+];
+
+/// Pipeline-overridable constants for the composite's FSR 2 variant (`HDR_TARGET = true`).
+const COMPOSITE_HDR_CONSTANTS: &[(&str, f64)] = &[("HDR_TARGET", 1.0)];
+
+/// The source of the composite's variant for FSR 2: `target_tex` declared `rgba16float` before
+/// `composite.wgsl` (whose pipeline overrides `HDR_TARGET = true`).
 pub fn composite_hdr_source() -> String {
-    hdr_variant(COMPOSITE_WGSL).expect("composite.wgsl declares its HDR flag and its target once")
+    format!("{COMPOSITE_TARGET_HDR_WGSL}\n{COMPOSITE_WGSL}")
 }
 
-/// `composite`'s text (`composite.wgsl`, built in or read from disk) as the FSR 2 variant, or
-/// `None` when it does not declare its HDR flag and its target once each.
-fn hdr_variant(composite: &str) -> Option<String> {
-    let flag = "const HDR_TARGET: bool = false;";
-    let target = "var target_tex: texture_storage_2d<rgba8unorm, write>;";
-    if composite.matches(flag).count() != 1 || composite.matches(target).count() != 1 {
-        return None;
-    }
-    Some(
-        composite
-            .replacen(flag, "const HDR_TARGET: bool = true;", 1)
-            .replacen(
-                target,
-                "var target_tex: texture_storage_2d<rgba16float, write>;",
-                1,
-            ),
-    )
-}
-
-/// [`composite_hdr_source`] composed as the composite is: the prelude, `common.wgsl`,
-/// `mirror.wgsl`, `walk.wgsl` (the colour ramp's `solid_at`), `hitrec.wgsl`, the sky's modules
-/// and `color.wgsl` first.
+/// [`COMPOSITE_HDR_MODULES`] composed after the prelude.
 pub(crate) fn composite_hdr_compose() -> String {
-    compose(&[
-        COMMON_WGSL,
-        MIRROR_WGSL,
-        WALK_WGSL,
-        HITREC_WGSL,
-        SKY_ATMOSPHERE_WGSL,
-        SKY_WGSL,
-        crate::color::COLOR_WGSL,
-        &composite_hdr_source(),
-    ])
+    compose(COMPOSITE_HDR_MODULES)
 }
 
 /// The composite's FSR 2 variant's own group layout (the composite's, the target
@@ -99,17 +87,14 @@ pub(super) fn composite_hdr_pass(
     overrides: &ModuleOverrides,
 ) -> (wgpu::BindGroupLayout, wgpu::ComputePipeline) {
     let layout = composite_hdr_layout(device);
-    if touches(PASSES[P_COMPOSITE].modules, overrides)
-        && let Ok(pipeline) = try_composite_hdr(device, world_layout, &layout, overrides)
-    {
-        return (layout, pipeline);
-    }
-    let pipeline = compute_pipeline(
+    let pipeline = pipeline_over(
         device,
         "composite hdr",
-        composite_hdr_compose(),
+        COMPOSITE_HDR_MODULES,
+        overrides,
         &[Some(world_layout), None, Some(&layout)],
         "composite",
+        COMPOSITE_HDR_CONSTANTS,
     );
     (layout, pipeline)
 }
@@ -122,23 +107,13 @@ pub(super) fn try_composite_hdr(
     layout: &wgpu::BindGroupLayout,
     overrides: &ModuleOverrides,
 ) -> Result<wgpu::ComputePipeline, String> {
-    let composite = overrides
-        .get("composite.wgsl")
-        .map_or(COMPOSITE_WGSL, String::as_str);
-    let hdr = hdr_variant(composite).ok_or_else(|| {
-        "composite.wgsl: the FSR 2 variant needs `const HDR_TARGET: bool = false;` and the \
-         rgba8unorm `target_tex` declared once each"
-            .to_string()
-    })?;
-    let mut with_hdr = overrides.clone();
-    with_hdr.insert("composite.wgsl".to_string(), hdr);
     checked_pipeline(
         device,
         "composite hdr",
-        &compose_over(PASSES[P_COMPOSITE].modules, false, &with_hdr),
+        &compose_over(COMPOSITE_HDR_MODULES, overrides),
         &[Some(world_layout), None, Some(layout)],
         "composite",
-        &[],
+        COMPOSITE_HDR_CONSTANTS,
     )
 }
 
@@ -169,6 +144,7 @@ impl Frame {
                         self.up.requested,
                         self.output,
                         s,
+                        self.pipes.overrides(),
                     ));
                 }
                 if self.up.composite_hdr.is_none() {

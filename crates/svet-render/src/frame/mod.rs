@@ -25,6 +25,7 @@ mod bloom;
 mod compose;
 mod dispatch;
 mod encode;
+mod encode_binds;
 pub(crate) mod far_field;
 pub(crate) mod far_sun;
 pub use self::far_sun::SunTermRun;
@@ -32,10 +33,12 @@ mod light_store;
 mod lights;
 mod marcher;
 mod output_binds;
+mod pass_specs;
 mod pipelines;
 mod probe_channel;
 mod readback_ring;
 pub(crate) mod readings;
+mod reload;
 mod settings;
 mod sky;
 mod state;
@@ -52,10 +55,11 @@ pub use self::encode::*;
 pub use self::light_store::{LightStore, LightStoreMut};
 pub use self::lights::*;
 pub(crate) use self::marcher::*;
+pub(crate) use self::pass_specs::*;
 pub(crate) use self::pipelines::*;
-pub use self::pipelines::{Reloaded, ShaderError};
 use self::probe_channel::*;
 use self::readback_ring::*;
+pub use self::reload::{Reloaded, ShaderError};
 pub use self::settings::*;
 use self::sky::SkyState;
 pub use self::sky::media_probe_source;
@@ -126,6 +130,15 @@ impl Frame {
     /// clones of `device` and `queue`, which every later call uses (ADR-0105).
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue, width: u32, height: u32) -> Self {
         Self::with_sizes(device, queue, [width, height], [width, height])
+    }
+
+    /// The last far raster pass's view and ring bounds, for [`GpuWorld::far_unmirrored_in_view`].
+    pub(crate) fn last_far_view(&self) -> Option<far_field::RasterView> {
+        *self
+            .far
+            .last_view
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// A frame for an image presented at `output` pixels that renders at `internal` pixels

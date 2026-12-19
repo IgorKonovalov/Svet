@@ -550,9 +550,14 @@ fn main() {
 the game calls from its own loop (ADR-0107); none owns the loop, a window or an input, and a
 game with its own rule for one part keeps the others:
 
-- **`streaming`:** `RadiusRule` lowers the streamed full radius while the mirror's pool stays
-  full (`PressureTerms::of` reads the mirror) and raises it back when the pressure falls;
-  the game hands each change to `Streamer::set_radii`.
+- **`edit`:** `note_edit` keeps a `CoarseGrid`, a `WalkableMap`, a `Streamer`'s far-field clip
+  overlay and a `Frame`'s temporal history and light-store dig inbox current with an applied
+  `EditResult` through borrowed `EditTargets`.
+- **`streaming`:** `step_world` runs one frame's update, poll, event apply, focus, mirror sync,
+  deferral tracking and pressure-radius adjustment over borrowed `WorldStep` parts; `RadiusRule`
+  lowers the streamed full radius while the mirror's pool stays full (`PressureTerms::of` reads
+  the mirror) and raises it back when the pressure falls (`pressure_radii` keeps the LOD ring
+  empty under a far field).
 - **`light`:** `queue_view` builds the view the live light queue steps under each frame
   (`LightStoreMut::bake_queue_step`), and `QueueStep` holds the interval between steps and the
   drain, which bakes the view at a larger slice while the game holds the camera.
@@ -566,12 +571,12 @@ game with its own rule for one part keeps the others:
 
 The example, `crates/svet-runtime/examples/streamed.rs`, streams a world around a still camera
 headless and stops when the camera's chunk is resident and lit. Its frame, in order: the fixed
-step's ticks; `Streamer::update` and `poll`; `GpuWorld::apply_events`, `take_prepared` and
-`set_focus`; `GpuWorld::sync`, submitted, and a device poll (a window's present does it);
-`RadiusRule::step` on `PressureTerms::of`, its change handed to `Streamer::set_radii`;
-`QueueStep::begin`, `queue_view`, `bake_queue_step` and `QueueStep::end`. A game's frame adds its
-own encode and present after the queue's step. The file is not quoted here: it is past the
-guide's cap for a quote, and `tests/gpu_runtime_example.rs` runs it on the software adapter.
+step's ticks; `streaming::step_world` (update, poll, `GpuWorld::apply_events`, `take_prepared`,
+`set_focus`, `GpuWorld::sync` and `RadiusRule::step`), submitted, and a device poll (a window's
+present does it); `QueueStep::begin`, `queue_view`, `bake_queue_step` and `QueueStep::end`. A
+game's frame adds its own encode and present after the queue's step. The file is not quoted
+here: it is past the guide's cap for a quote, and `tests/gpu_runtime_example.rs` runs it on the
+software adapter.
 
 What the game asks:
 

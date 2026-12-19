@@ -42,9 +42,12 @@ pub(crate) mod contract {
 }
 pub(crate) use contract::*;
 
+/// The exposure pass's modules after the prelude.
+const EXPOSURE_MODULES: &[&str] = &[EXPOSURE_WGSL];
+
 /// The exposure pass's composed source: the prelude, then [`EXPOSURE_WGSL`].
 pub(crate) fn exposure_source() -> String {
-    crate::frame::compose(&[EXPOSURE_WGSL])
+    crate::frame::compose(EXPOSURE_MODULES)
 }
 
 /// Pixels on a meter tile's edge: the composite's workgroup.
@@ -558,6 +561,34 @@ impl ExposurePass {
 
     pub(crate) fn state(&self) -> &wgpu::Buffer {
         &self.state
+    }
+
+    /// Rebuilds the exposure pipeline under `overrides` inside a validation error scope when
+    /// `changed` touches `exposure.wgsl`.
+    pub(crate) fn rebuild(
+        &self,
+        device: &wgpu::Device,
+        changed: &[&'static str],
+        overrides: &crate::ModuleOverrides,
+    ) -> Result<Option<wgpu::ComputePipeline>, String> {
+        if !crate::frame::joins(EXPOSURE_MODULES, changed) {
+            return Ok(None);
+        }
+        let composed = crate::frame::compose_over(EXPOSURE_MODULES, overrides);
+        crate::frame::checked_pipeline(
+            device,
+            "exposure",
+            &composed,
+            &[Some(&self.layout)],
+            "exposure",
+            &[],
+        )
+        .map(Some)
+    }
+
+    /// Swaps in a rebuilt exposure pipeline ([`ExposurePass::rebuild`]).
+    pub(crate) fn swap(&mut self, pipeline: wgpu::ComputePipeline) {
+        self.pipeline = pipeline;
     }
 
     /// Writes a new pass's state and its copy the frame passes read.

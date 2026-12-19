@@ -1213,6 +1213,20 @@ against the baked store: no probe or store term takes sun or sky light.
   are skipped (`+0` knobs). RTX 3080 Laptop ABBA (`a8109e53` vs `e04bee86`, Floor 1920x1080) cuts
   `update + poll + sync` p99 `-6.4%` outdoor / `-21.3%` ruins / `-4.2%` cave (max `-29.8%` / `-28.4%`)
   and `frame` self-time `-7.7%` outdoor / `-10.7%` cave.
+- **Runtime boundary, editor decoupling and shader overrides**
+  ([Plan 0152](plans/done/0152-runtime-boundary-editor-decoupling-and-shader-overrides.md), **closed
+  2026-12-19**, Audit Unit G — completes all seven units A–G of the
+  [2026-12-17 deep audit](reviews/2026-12-17-deep-audit.md)): promoted `GpuWorld::{far_stats,
+  far_pending, clip_mirrored, far_unmirrored_in_view}` (`+0` root names on `svet-render`), added
+  composable borrow-based `svet_runtime::edit::note_edit`, `streaming::step_world`, `far::*`,
+  `startup::{Settle, Watch, FarRead}`, game-agnostic `inspect` protocol and feature-gated
+  `profiler` collector (ADR-0107), decoupled `svet_editor::app::Editor<A: InspectApp>` from
+  `flythrough` (`--no-default-features` drops `flythrough` completely, ADR-0115), replaced all
+  WGSL `.replace()`/`.replacen()` and `ARMS_BEGIN`/`ARMS_END` stripping with `override` constants
+  (`HDR_TARGET`, `WALK_ARMS`) and static adapter modules while extending `Frame::reload_shaders` to
+  `fsr2`, `far_raster`, `far_sun`, `sky` and `exposure`, and split `gpu_world/far/`, `frame/` and
+  `apps/flythrough/src/run/` so every file sits below `1,050` lines (`+0` knobs, zero golden
+  diffs).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two

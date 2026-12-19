@@ -1,18 +1,22 @@
 //! Start-up as stages of steps (ADR-0059): the stage order and weights a loading bar fills
 //! ([`Stages`], [`Stage`], [`Progress`]), the near chunks a streamed start waits for
 //! ([`near_chunks`]), the light pre-roll's limits ([`pre_roll_limits`]), the far ground a
-//! streamed start with a far field waits for ([`far_ground`], ADR-0116) and the pipelines' build
-//! on a worker thread ([`Build`]), which a game that builds them on its own thread skips. The
-//! steps themselves are the game's: `GpuWorld::sync`, the streamer's poll,
+//! streamed start with a far field waits for ([`far_ground`], ADR-0116), headless settle and
+//! stall detection ([`Settle`], [`Watch`], [`FarRead`], [`settled_after`]) and the pipelines'
+//! build on a worker thread ([`Build`]), which a game that builds them on its own thread skips.
+//! The steps themselves are the game's: `GpuWorld::sync`, the streamer's poll,
 //! `svet_render::bake::PreRoll::step`.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
+use svet_render::GpuWorld;
+use svet_render::bake::QueueStats;
 use svet_render::loading::LoadProgress;
 use svet_world::lod::ClipCoord;
-use svet_world::stream::StreamView;
+use svet_world::stream::{StreamStats, StreamView};
 use svet_world::{ChunkCoord, VoxelCoord};
 
 /// The pre-roll's cap on its step time, in milliseconds.
@@ -24,6 +28,208 @@ pub const NEAR_D2: i32 = 4;
 
 /// The coarse stage's count: thousandths of the larger of its chunks passed and its box spent.
 pub const COARSE_UNITS: u64 = 1000;
+
+/// Wall time a headless settle goes on with no progress counter moving before it fails: a bound
+/// on a stage waiting for something that never arrives, not a reading of how long settling takes.
+pub const SETTLE_STALL: Duration = Duration::from_secs(30);
+
+/// Consecutive steps, with the streamer and near mirror idle, whose sync deferred far-field
+/// uploads and uploaded none before [`Watch::far_stalled`] stops waiting for the far field.
+pub const FAR_STALL_SYNCS: u32 = 64;
+
+/// Consecutive idle queue steps (with full residency on each) required before [`settled_after`]
+/// ends a headless settle.
+pub const IDLE_STEPS: u32 = 3;
+
+/// The far field after a settle step's sync, as [`Watch::far_stalled`] reads it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FarRead {
+    /// Nothing queued or in flight on the streamer (near or clip) and no near chunk pending on
+    /// the mirror.
+    pub idle: bool,
+    /// Clip chunks, remeshes and column tiles waiting on the mirror.
+    pub pending: u64,
+    /// Clip chunks uploaded since the mirror started.
+    pub uploaded: u64,
+    /// Syncs whose clip uploads stopped at a full record list or quad pool.
+    pub deferred_syncs: u64,
+}
+
+impl FarRead {
+    /// Builds a [`FarRead`] from the latest streamer and mirror counters; `None` when `mirror`
+    /// has no active far field.
+    pub fn from_mirror(st: &StreamStats, mirror: &GpuWorld) -> Option<Self> {
+        let f = mirror.far_stats()?;
+        Some(Self {
+            idle: st.queued == 0
+                && st.in_flight == 0
+                && st.queued_clip == 0
+                && st.clip_in_flight == 0
+                && mirror.pending_chunks() == 0,
+            pending: f.pending,
+            uploaded: f.uploaded,
+            deferred_syncs: f.deferred_syncs,
+        })
+    }
+}
+
+/// What a headless settle has seen move: the last progress mark and when it changed, and the
+/// far field's last read with its run of stalled steps.
+#[derive(Debug, Default)]
+pub struct Watch {
+    mark: Vec<u64>,
+    moved_at: Option<Instant>,
+    far: Option<FarRead>,
+    far_run: u32,
+}
+
+impl Watch {
+    /// Whether nothing has moved for [`SETTLE_STALL`] at `now`, given the step's `mark`: any
+    /// change from the previous step's mark is progress and resets the stall clock.
+    pub fn stuck(&mut self, mark: &[u64], now: Instant) -> bool {
+        if self.moved_at.is_none() || self.mark != mark {
+            self.mark.clear();
+            self.mark.extend_from_slice(mark);
+            self.moved_at = Some(now);
+            return false;
+        }
+        self.moved_at
+            .is_some_and(|at| now.saturating_duration_since(at) >= SETTLE_STALL)
+    }
+
+    /// Whether the far field has stalled after the step reading `r`: the streamer and near
+    /// mirror idle, chunks pending, the sync deferred (its count up since the last step) and
+    /// nothing uploaded, on [`FAR_STALL_SYNCS`] steps in a row.
+    pub fn far_stalled(&mut self, r: FarRead) -> bool {
+        let stalled = self.far.is_some_and(|last| {
+            r.idle
+                && r.pending > 0
+                && r.deferred_syncs > last.deferred_syncs
+                && r.uploaded == last.uploaded
+        });
+        self.far = Some(r);
+        self.far_run = if stalled { self.far_run + 1 } else { 0 };
+        self.far_run >= FAR_STALL_SYNCS
+    }
+}
+
+/// Whether a headless settle ends after a queue step: `idle` on [`IDLE_STEPS`] steps in a row,
+/// counted in `run`.
+pub fn settled_after(run: &mut u32, idle: bool) -> bool {
+    *run = if idle { *run + 1 } else { 0 };
+    *run >= IDLE_STEPS
+}
+
+/// Builds the progress counter vector [`Watch::stuck`] compares across settle steps: streamer
+/// generation/residency/queue counters, mirror near/far counters and bake-queue progress.
+pub fn settle_progress_mark(
+    stream: Option<&StreamStats>,
+    mirror: Option<&GpuWorld>,
+    queue: Option<&QueueStats>,
+) -> Vec<u64> {
+    let mut m = Vec::with_capacity(24);
+    if let Some(st) = stream {
+        m.extend([
+            st.generated_chunks,
+            st.restored_chunks,
+            st.generated_clip,
+            st.resident_full as u64,
+            st.resident_lod as u64,
+            st.queued as u64,
+            st.in_flight as u64,
+            st.queued_clip as u64,
+            st.clip_in_flight as u64,
+        ]);
+        m.extend(st.resident_clip.iter().map(|&n| n as u64));
+    }
+    if let Some(mirror) = mirror {
+        m.push(mirror.pending_chunks() as u64);
+        if let Some(f) = mirror.far_stats() {
+            m.extend([f.pending, f.uploaded, f.meshed, f.columns_written]);
+        }
+    }
+    if let Some(q) = queue {
+        m.extend([
+            q.baked,
+            q.total_samples,
+            q.jobs,
+            q.coarse,
+            q.provisional,
+            q.depth,
+        ]);
+    }
+    m
+}
+
+/// Headless settle state carried between steps (ADR-0107): tracks step counts, consecutive
+/// idle queue steps, stall detection and far-field pool-full fallback without owning the loop.
+#[derive(Debug, Default)]
+pub struct Settle {
+    /// Steps while residency was not yet full.
+    pub residency_steps: u64,
+    /// Steps of the live bake queue after residency filled.
+    pub queue_steps: u64,
+    /// Consecutive queue steps read idle with full residency.
+    pub idle_run: u32,
+    /// When the settle began, recorded by the caller on the first step.
+    pub began: Option<Instant>,
+    /// General progress and far-field stall detector.
+    pub watch: Watch,
+    /// Pending far chunks when the far field stalled; residency stops waiting on it once set.
+    pub far_stalled: Option<u64>,
+}
+
+impl Settle {
+    /// Total settle steps taken (`residency_steps + queue_steps`).
+    pub fn steps(&self) -> u64 {
+        self.residency_steps + self.queue_steps
+    }
+
+    /// Whether a streamed world's residency is full now; waits on the far field too when
+    /// `far_wait` is true and [`Self::far_stalled`] is `None`.
+    pub fn resident_now(
+        &self,
+        stream_stats: Option<StreamStats>,
+        mirror: &GpuWorld,
+        far_wait: bool,
+    ) -> bool {
+        let far_idle = |st: &StreamStats| {
+            !far_wait
+                || self.far_stalled.is_some()
+                || (st.queued_clip == 0 && st.clip_in_flight == 0 && mirror.far_pending() == 0)
+        };
+        stream_stats.is_some_and(|st| st.in_flight == 0 && st.queued == 0 && far_idle(&st))
+            && mirror.pending_chunks() == 0
+    }
+
+    /// Notes one far-field reading; returns `Some(pending)` once when the far field first
+    /// stalls on [`FAR_STALL_SYNCS`] consecutive deferred empty syncs.
+    pub fn check_far_stall(&mut self, read: Option<FarRead>) -> Option<u64> {
+        if self.far_stalled.is_some() {
+            return None;
+        }
+        let r = read?;
+        if self.watch.far_stalled(r) {
+            self.far_stalled = Some(r.pending);
+            Some(r.pending)
+        } else {
+            None
+        }
+    }
+
+    /// Records one residency-waiting step and clears `idle_run`.
+    pub fn note_residency_step(&mut self) {
+        self.residency_steps += 1;
+        self.idle_run = 0;
+    }
+
+    /// Records one bake-queue step and returns `true` when `idle` has held for [`IDLE_STEPS`]
+    /// consecutive steps.
+    pub fn note_queue_step(&mut self, idle: bool) -> bool {
+        self.queue_steps += 1;
+        settled_after(&mut self.idle_run, idle)
+    }
+}
 
 /// The pre-roll's coarse box and cap in milliseconds of work: `stepped`, no box and no cap (the
 /// pre-roll ends by its chunks alone); `coarse` off, a box of 0 ms (it ends at the step after
@@ -482,5 +688,86 @@ mod tests {
         assert!(b.finished());
         assert_eq!(b.units(), 7);
         assert_eq!(b.join(), None);
+    }
+
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "unit tests build synthetic Instant offsets for Watch::stuck"
+    )]
+    fn test_now() -> Instant {
+        Instant::now()
+    }
+
+    const STEP: Duration = Duration::from_micros(1800);
+
+    /// `settled_after` ends on the third idle step in a row; any busy step restarts the count.
+    #[test]
+    fn settled_after_requires_consecutive_idle_steps() {
+        assert_eq!(IDLE_STEPS, 3);
+        let mut run = 0;
+        assert!(!settled_after(&mut run, true));
+        assert!(!settled_after(&mut run, true));
+        assert!(!settled_after(&mut run, false));
+        assert_eq!(run, 0);
+        assert!(!settled_after(&mut run, true));
+        assert!(!settled_after(&mut run, true));
+        assert!(settled_after(&mut run, true));
+    }
+
+    /// Moving progress counters keep `Watch::stuck` false past 50,000 steps; stasis for
+    /// `SETTLE_STALL` flips it true, and a move resets the timer.
+    #[test]
+    fn watch_stuck_tracks_progress_and_stall_duration() {
+        assert_eq!(SETTLE_STALL, Duration::from_secs(30));
+        let t0 = test_now();
+        let mut w = Watch::default();
+        for i in 0..60_000_u64 {
+            assert!(!w.stuck(&[i / 3, 17_077, 0], t0 + STEP * i as u32));
+        }
+
+        let mut w = Watch::default();
+        let mark = [5, 17_077, 40_700];
+        assert!(!w.stuck(&mark, t0));
+        assert!(!w.stuck(&mark, t0 + SETTLE_STALL - STEP));
+        assert!(!w.stuck(&[6, 17_077, 40_700], t0 + SETTLE_STALL));
+        assert!(!w.stuck(&[6, 17_077, 40_700], t0 + 2 * SETTLE_STALL - STEP));
+        assert!(w.stuck(&[6, 17_077, 40_700], t0 + 2 * SETTLE_STALL));
+    }
+
+    /// `Watch::far_stalled` fires on the `FAR_STALL_SYNCS`th consecutive deferred empty sync
+    /// while idle; any busy streamer or landed upload resets the run.
+    #[test]
+    fn watch_far_stalled_detects_full_pool_and_resets_on_progress() {
+        assert_eq!(FAR_STALL_SYNCS, 64);
+        let mut w = Watch::default();
+        let read = |k: u64| FarRead {
+            idle: true,
+            pending: 5406,
+            uploaded: 131_000,
+            deferred_syncs: 2241 + k,
+        };
+        assert!(!w.far_stalled(read(0)));
+        for k in 1..u64::from(FAR_STALL_SYNCS) {
+            assert!(!w.far_stalled(read(k)), "step {k}");
+        }
+        assert!(w.far_stalled(read(u64::from(FAR_STALL_SYNCS))));
+
+        let mut w = Watch::default();
+        let mut r = FarRead {
+            idle: true,
+            pending: 900,
+            uploaded: 100,
+            deferred_syncs: 0,
+        };
+        assert!(!w.far_stalled(r));
+        for k in 1..=10 * u64::from(FAR_STALL_SYNCS) {
+            r.deferred_syncs += 1;
+            match k % 10 {
+                0 => r.idle = false,
+                5 => r.uploaded += 1,
+                _ => r.idle = true,
+            }
+            assert!(!w.far_stalled(r), "step {k}");
+        }
     }
 }

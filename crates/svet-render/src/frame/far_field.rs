@@ -5,12 +5,12 @@
 use super::*;
 use crate::gpu_world::{DrawChunk, MeshPool};
 
-/// The raster pass's own source; [`raster_source`] puts the prelude before it.
-const FAR_RASTER_WGSL: &str = include_str!("../shaders/far_raster.wgsl");
+/// The raster pass's modules after the prelude.
+const FAR_RASTER_MODULES: &[&str] = &[FAR_RASTER_WGSL];
 
 /// The raster pass's source: the prelude (`ABSENT`), then `far_raster.wgsl`.
 pub(crate) fn raster_source() -> String {
-    super::compose::compose(&[FAR_RASTER_WGSL])
+    super::compose::compose(FAR_RASTER_MODULES)
 }
 
 /// The far uniform, as `common.wgsl` declares it.
@@ -78,6 +78,8 @@ pub(crate) struct FarField {
     /// `[counting][ring_clip]` pipelines: `ring_clip = false` disables `discard` for Early-Z on
     /// frustum-interior chunks (Plan 0149 Phase 1).
     pipelines: [[std::sync::OnceLock<wgpu::RenderPipeline>; 2]; 2],
+    /// The modules a reload swapped in, which lazy raster pipeline builds join.
+    overrides: ModuleOverrides,
     pub(crate) counter: wgpu::Buffer,
     targets: Option<RasterTargets>,
     /// Attachment `TextureView`s created across [`FarField::fit`] calls (0 on steady frames).
@@ -157,6 +159,14 @@ fn texture(
     })
 }
 
+/// One rebuilt far-raster pipeline variant ([`FarField::rebuild`]).
+pub(super) struct RebuiltRaster {
+    counting: bool,
+    ring_clip: bool,
+    pub(super) label: &'static str,
+    pipeline: wgpu::RenderPipeline,
+}
+
 impl FarField {
     pub(crate) fn new(device: &wgpu::Device) -> Self {
         let buffer = |label, size: u64, usage| {
@@ -189,6 +199,7 @@ impl FarField {
             pipelines: std::array::from_fn(|_| {
                 [std::sync::OnceLock::new(), std::sync::OnceLock::new()]
             }),
+            overrides: ModuleOverrides::new(),
             counter: buffer(
                 "far fragments",
                 16,
@@ -421,7 +432,9 @@ impl FarField {
                 return;
             }
             let pipeline = self.pipelines[usize::from(counting)][usize::from(ring_clip)]
-                .get_or_init(|| raster_pipeline(device, &self.layout, counting, ring_clip));
+                .get_or_init(|| {
+                    raster_pipeline_over(device, &self.layout, counting, ring_clip, &self.overrides)
+                });
             pass.set_pipeline(pipeline);
             for d in list {
                 let l = usize::from(d.level) - 1;
@@ -449,6 +462,64 @@ impl FarField {
             .drawn
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = drawn;
+    }
+
+    /// Rebuilds every built far-raster pipeline variant under `overrides` inside a validation
+    /// error scope when `changed` touches `far_raster.wgsl`.
+    pub(super) fn rebuild(
+        &self,
+        device: &wgpu::Device,
+        changed: &[&'static str],
+        overrides: &ModuleOverrides,
+    ) -> Result<Vec<RebuiltRaster>, String> {
+        if !joins(FAR_RASTER_MODULES, changed) {
+            return Ok(Vec::new());
+        }
+        let composed = compose_over(FAR_RASTER_MODULES, overrides);
+        let mut out = Vec::new();
+        for counting in [false, true] {
+            for ring_clip in [false, true] {
+                if self.pipelines[usize::from(counting)][usize::from(ring_clip)]
+                    .get()
+                    .is_some()
+                {
+                    let label = raster_label(counting, ring_clip);
+                    let pipeline = checked_raster_pipeline(
+                        device,
+                        &self.layout,
+                        label,
+                        &composed,
+                        counting,
+                        ring_clip,
+                    )?;
+                    out.push(RebuiltRaster {
+                        counting,
+                        ring_clip,
+                        label,
+                        pipeline,
+                    });
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Swaps in rebuilt far-raster pipelines and stores `overrides` for later lazy builds.
+    pub(super) fn swap(&mut self, rebuilt: Vec<RebuiltRaster>, overrides: &ModuleOverrides) {
+        for r in rebuilt {
+            self.pipelines[usize::from(r.counting)][usize::from(r.ring_clip)] =
+                std::sync::OnceLock::from(r.pipeline);
+        }
+        self.overrides.clone_from(overrides);
+    }
+}
+
+fn raster_label(counting: bool, ring_clip: bool) -> &'static str {
+    match (counting, ring_clip) {
+        (false, false) => "far raster",
+        (false, true) => "far raster clip",
+        (true, false) => "far raster counting",
+        (true, true) => "far raster counting clip",
     }
 }
 
@@ -489,20 +560,21 @@ pub fn far_raster_pipeline(device: &wgpu::Device) -> wgpu::RenderPipeline {
     raster_pipeline(device, &raster_layout(device), false, true)
 }
 
-/// The raster pass's pipeline, counting its fragments with `count` and applying per-fragment
-/// ring clipping (`discard`) when `ring_clip` is true.
-fn raster_pipeline(
+/// The raster pass's pipeline built from `source` (`counting` and `ring_clip` override constants).
+fn raster_pipeline_from(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
+    label: &str,
+    source: &str,
     count: bool,
     ring_clip: bool,
 ) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("far raster"),
-        source: wgpu::ShaderSource::Wgsl(raster_source().into()),
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
     });
     let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("far raster"),
+        label: Some(label),
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
@@ -519,7 +591,7 @@ fn raster_pipeline(
     };
     let cache = crate::gpu_util::pipeline_cache_for(device);
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("far raster"),
+        label: Some(label),
         layout: Some(&pl),
         vertex: wgpu::VertexState {
             module: &module,
@@ -556,6 +628,61 @@ fn raster_pipeline(
         multiview_mask: None,
         cache: cache.as_ref(),
     })
+}
+
+fn raster_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    count: bool,
+    ring_clip: bool,
+) -> wgpu::RenderPipeline {
+    raster_pipeline_from(
+        device,
+        layout,
+        raster_label(count, ring_clip),
+        &raster_source(),
+        count,
+        ring_clip,
+    )
+}
+
+fn checked_raster_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    label: &str,
+    composed: &Composed,
+    count: bool,
+    ring_clip: bool,
+) -> Result<wgpu::RenderPipeline, String> {
+    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let pipe = raster_pipeline_from(device, layout, label, &composed.source, count, ring_clip);
+    match pollster::block_on(scope.pop()) {
+        None => Ok(pipe),
+        Some(e) => Err(locate_message(composed, label, &e.to_string())),
+    }
+}
+
+fn raster_pipeline_over(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    count: bool,
+    ring_clip: bool,
+    overrides: &ModuleOverrides,
+) -> wgpu::RenderPipeline {
+    if touches(FAR_RASTER_MODULES, overrides) {
+        let composed = compose_over(FAR_RASTER_MODULES, overrides);
+        if let Ok(pipe) = checked_raster_pipeline(
+            device,
+            layout,
+            raster_label(count, ring_clip),
+            &composed,
+            count,
+            ring_clip,
+        ) {
+            return pipe;
+        }
+    }
+    raster_pipeline(device, layout, count, ring_clip)
 }
 
 /// The clip transform of view `v` on a target `size` pixels: the inverse of `pixel_ray_offset`
@@ -793,180 +920,5 @@ pub fn haze_walk(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The haze walk's bound: from any point of the focus chunk's coarsest clip chunk (the
-    /// window's centre) along a seeded spread of directions, with every entry present and no
-    /// stop, a walk leaves the window before its cap of twice the window's edge, and with the
-    /// chunk it starts in absent it marks at step 0.
-    #[test]
-    fn the_haze_walk_leaves_the_window_inside_its_cap() {
-        for (k, r) in [(1u8, 16), (3, 22), (3, 4)] {
-            let w = 2 * r + 1;
-            let span = (64u32 << k) as f32;
-            let min = [-r; 3];
-            let mut seed = 0x9e37_79b9_u64;
-            let mut next = || {
-                seed ^= seed << 13;
-                seed ^= seed >> 7;
-                seed ^= seed << 17;
-                (seed >> 40) as f32 / (1u64 << 24) as f32
-            };
-            let mut most = 0;
-            for _ in 0..20_000 {
-                let o = [next(), next(), next()].map(|v| v * span);
-                let d = [next(), next(), next()].map(|v| v * 2.0 - 1.0);
-                let n = d.iter().map(|v| v * v).sum::<f32>().sqrt();
-                if n < 1e-3 {
-                    continue;
-                }
-                let d = d.map(|v| v / n);
-                let (marked, steps) = haze_walk(o, d, f32::MAX, (k, w, min), |_| 0);
-                assert!(!marked);
-                assert!(steps < 2 * w as u32, "{steps} steps of {w} along {d:?}");
-                most = most.max(steps);
-                let all_absent = |_| crate::gpu_world::ABSENT;
-                assert_eq!(
-                    haze_walk(o, d, f32::MAX, (k, w, min), all_absent),
-                    (true, 0)
-                );
-            }
-            assert!(
-                most > w as u32,
-                "a diagonal crosses more than an edge: {most}"
-            );
-        }
-    }
-
-    /// A chunk at level 1 with `n` quads in each sign-major slot (`[-X, -Y, -Z, +X, +Y, +Z]`);
-    /// on every axis its `-` faces' highest plane is at 110 and its `+` faces' lowest at 100.
-    fn chunk_of(n: [u32; 6]) -> DrawChunk {
-        let mut ends = n;
-        for s in 1..6 {
-            ends[s] += ends[s - 1];
-        }
-        DrawChunk {
-            first: 40,
-            ends,
-            plane: [110.0, 110.0, 110.0, 100.0, 100.0, 100.0],
-            slot: 0,
-            level: 1,
-            chunk: [0; 3],
-            min: [100.0; 3],
-            max: [110.0; 3],
-        }
-    }
-
-    fn runs(d: &DrawChunk, eye: [f32; 3], all: bool) -> Vec<(u32, u32)> {
-        let mut out = Vec::new();
-        facing_runs(d, eye, if all { u32::MAX } else { 0 }, |a, b| {
-            out.push((a, b))
-        });
-        out
-    }
-
-    /// The directions drawn from an eye in sign-major run order (`slot = 3 * dir + axis`): off a
-    /// corner the three toward it, joined where adjacent, averaging `14 / 8 = 1.75` runs across
-    /// the 8 octants (down from `2.5` in axis-major order); between the two planes of an axis
-    /// both of its directions; a direction is kept to one cell (2 voxels at level 1) behind its
-    /// plane and no further; an empty direction joins its neighbours; all six are one run, and so
-    /// is a chunk of fewer quads than the count it is drawn whole under.
-    #[test]
-    fn the_runs_drawn_are_the_directions_toward_the_eye() {
-        // Sign-major slots: 0:-X(1), 1:-Y(2), 2:-Z(3), 3:+X(4), 4:+Y(5), 5:+Z(6)
-        // Ends: [1, 3, 6, 10, 15, 21]
-        let d = chunk_of([1, 2, 3, 4, 5, 6]);
-        assert_eq!(runs(&d, [0.0; 3], false), [(0, 6)]);
-        assert_eq!(runs(&d, [200.0; 3], false), [(6, 21)]);
-        assert_eq!(runs(&d, [200.0, 0.0, 0.0], false), [(1, 10)]);
-        assert_eq!(
-            runs(&d, [0.0, 200.0, 0.0], false),
-            [(0, 1), (3, 6), (10, 15)]
-        );
-        assert_eq!(runs(&d, [0.0, 105.0, 0.0], false), [(0, 6), (10, 15)]);
-        assert_eq!(runs(&d, [105.0; 3], false), [(0, 21)]);
-        assert_eq!(runs(&d, [0.0; 3], true), [(0, 21)]);
-        // One cell behind a plane: `+x` (slot 3) at 100 is kept from past 98, `-x` (slot 0) at
-        // 110 to under 112.
-        assert_eq!(runs(&d, [98.5, 0.0, 0.0], false), [(0, 10)]);
-        assert_eq!(runs(&d, [98.0, 0.0, 0.0], false), [(0, 6)]);
-        assert_eq!(runs(&d, [111.5, 200.0, 200.0], false), [(0, 1), (6, 21)]);
-        assert_eq!(runs(&d, [112.0, 200.0, 200.0], false), [(6, 21)]);
-        // All 8 octants: 4 octants merge to 1 run, 2 to 2 runs, 2 to 3 runs -> 14 / 8 = 1.75.
-        let mut octant_runs = 0usize;
-        for sx in [0.0, 200.0] {
-            for sy in [0.0, 200.0] {
-                for sz in [0.0, 200.0] {
-                    octant_runs += runs(&d, [sx, sy, sz], false).len();
-                }
-            }
-        }
-        assert_eq!(octant_runs, 14, "14 / 8 = 1.75 runs per octant");
-        // Gap: slots 0:-X(1), 2:-Z(3), 5:+Z(6) -> ends [1, 1, 4, 4, 4, 10]
-        let gap = chunk_of([1, 0, 3, 0, 0, 6]);
-        assert_eq!(runs(&gap, [0.0; 3], false), [(0, 4)]);
-        assert_eq!(runs(&gap, [200.0; 3], false), [(4, 10)]);
-        let mut whole = Vec::new();
-        facing_runs(&gap, [200.0; 3], 11, |a, b| whole.push((a, b)));
-        assert_eq!(whole, [(0, 10)]);
-        assert_eq!(runs(&chunk_of([0; 6]), [0.0; 3], true), []);
-    }
-
-    /// `partition_visible` puts chunks strictly inside `[start, end)` into `interior` sorted
-    /// front-to-back by `near` and puts boundary-crossing chunks into `boundary`.
-    #[test]
-    fn visible_chunks_split_interior_front_to_back_and_boundary() {
-        let v = View {
-            origin: [0.0, 0.0, 0.0],
-            right: [0.0, -1.0, 0.0],
-            up: [0.0, 0.0, 1.0],
-            fwd: [1.0, 0.0, 0.0],
-            tan_left: 1.0,
-            tan_right: 1.0,
-            tan_up: 1.0,
-            tan_down: 1.0,
-            aspect: 1.0,
-            rect: [0, 0, 64, 64],
-            unit_scale: 1.0,
-            unit_offset: 0.0,
-            jitter: [0.0, 0.0],
-            ..View::default()
-        };
-        let bounds = (
-            [100.0, 400.0, 800.0, 2000.0],
-            [450.0, 900.0, 2000.0, 2000.0],
-        );
-        let ru = raster_uniform(&v, [64, 64], bounds);
-        let mk = |slot: u32, x0: f32, x1: f32| DrawChunk {
-            slot,
-            min: [x0, -10.0, -10.0],
-            max: [x1, 10.0, 10.0],
-            ..chunk_of([1; 6])
-        };
-        let chunks = [
-            mk(1, 50.0, 150.0),  // crosses start=100 -> boundary
-            mk(2, 300.0, 350.0), // interior, near=300
-            mk(3, 150.0, 200.0), // interior, near=150
-            mk(4, 420.0, 500.0), // crosses end=450 -> boundary
-            mk(5, 500.0, 600.0), // past end=450 -> culled
-        ];
-        let vis = partition_visible(chunks.into_iter(), &ru, bounds, |_, _| true);
-        let int_slots: Vec<u32> = vis.interior[0].iter().map(|d| d.slot).collect();
-        let bnd_slots: Vec<u32> = vis.boundary[0].iter().map(|d| d.slot).collect();
-        assert_eq!(int_slots, [3, 2], "interior sorted front-to-back by near");
-        assert_eq!(bnd_slots, [1, 4], "boundary sorted front-to-back by near");
-    }
-
-    /// The raster pass's source parses and validates under naga.
-    #[test]
-    fn the_raster_source_validates() {
-        let module = wgpu::naga::front::wgsl::parse_str(&raster_source()).expect("parses");
-        wgpu::naga::valid::Validator::new(
-            wgpu::naga::valid::ValidationFlags::all(),
-            wgpu::naga::valid::Capabilities::default(),
-        )
-        .validate(&module)
-        .expect("validates");
-    }
-}
+#[path = "far_field_tests.rs"]
+mod tests;

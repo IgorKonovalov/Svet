@@ -1,35 +1,33 @@
-//! The socket: a listener thread accepting loopback clients, a reader thread per client
-//! sending its lines to the frame loop, and one writer thread sending the replies back. The
-//! frame loop drains the lines where it reads input ([`Server::serve`]) and hands each to its
-//! client's [`Session`]; the threads sleep on their sockets and take no core.
+//! Loopback TCP server for `svet-inspect`: a listener thread accepting loopback clients, a
+//! reader thread per client forwarding lines to the frame loop, and one writer thread sending
+//! replies back. The frame loop drains lines via [`Server::serve`] and hands each to its
+//! client's [`Session`].
 
 use super::session::{Glance, Host, Session};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, channel, sync_channel};
 
-/// The lines the writer's channel holds: a full channel drops a stream's line, never a reply.
+/// Lines the writer's channel holds: a full channel drops a stream line, never a reply.
 pub const REPLY_LINES: usize = 64;
 
-/// A client, numbered from 0 in the order it connected.
+/// A client, numbered from 0 in connection order.
 pub type ClientId = u64;
 
-/// What a client's reader hands the frame loop.
 enum Event {
     Open,
     Line(String),
     Closed,
 }
 
-/// What the frame loop and the listener hand the writer.
 enum Out {
     Open(ClientId, TcpStream),
     Line(ClientId, String),
     Close(ClientId),
 }
 
-/// The server the frame loop drains: the clients' sessions, the channels to the threads and
-/// a reused reply buffer.
+/// The server the frame loop drains: client sessions, channel handles, and a reused reply
+/// buffer.
 pub struct Server {
     addr: SocketAddr,
     events: Receiver<(ClientId, Event)>,
@@ -39,7 +37,10 @@ pub struct Server {
 }
 
 impl Server {
-    /// Binds `addr` (port 0 takes a free one) and starts the listener and the writer.
+    /// Binds `addr` (port 0 picks a free port) and spawns the listener and writer threads.
+    ///
+    /// # Errors
+    /// Returns any socket bind or thread spawn I/O error.
     pub fn bind(addr: impl ToSocketAddrs) -> std::io::Result<Self> {
         let listener = TcpListener::bind(addr)?;
         let addr = listener.local_addr()?;
@@ -61,26 +62,25 @@ impl Server {
         })
     }
 
-    /// The address bound, with the port port 0 took.
+    /// The bound socket address (including the OS-assigned port when bound to port 0).
     pub fn addr(&self) -> SocketAddr {
         self.addr
     }
 
-    /// The clients connected and not yet gone, as the frame loop has seen them.
+    /// Connected clients not yet closed, as seen by the frame loop.
     pub fn clients(&self) -> usize {
         self.sessions.len()
     }
 
-    /// Answers every line the clients sent since the last call, in order, over `host`.
+    /// Answers every line clients sent since the last call, in order, over `host`.
     pub fn serve(&mut self, host: &mut dyn Host) {
         while let Ok((id, event)) = self.events.try_recv() {
             self.take(id, event, host);
         }
     }
 
-    /// Waits for the clients' next event (a connect, a line or a close), then answers it and
-    /// every one behind it as [`Server::serve`] does; returns the events taken. The tests'
-    /// step: it waits on the channel, never on a clock.
+    /// Blocks for the next client event (connect, line or close), then drains any queued behind
+    /// it as [`Server::serve`] does; returns the count of events handled.
     pub fn serve_next(&mut self, host: &mut dyn Host) -> usize {
         let Ok((id, event)) = self.events.recv() else {
             return 0;
@@ -103,7 +103,6 @@ impl Server {
                 };
                 s.handle(&line, host, &mut self.lines);
                 for l in self.lines.drain(..) {
-                    // A reply waits for room; the writer gone means the process is ending.
                     let _ = self.out.send(Out::Line(id, l));
                 }
             }
@@ -114,9 +113,8 @@ impl Server {
         }
     }
 
-    /// The watched streams' lines for this frame (`glance` none on a frame with no figures,
-    /// `notice` the window's notice and when it was set), dropped for a client while the
-    /// writer's channel is full.
+    /// Emits watched-stream lines for this frame, dropping stream lines if the writer channel
+    /// is full.
     pub fn frame(&mut self, glance: Option<&Glance>, notice: Option<(&str, f64)>) {
         for (id, s) in &mut self.sessions {
             s.frame(glance, notice, &mut self.lines);

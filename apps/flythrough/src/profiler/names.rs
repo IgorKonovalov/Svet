@@ -888,6 +888,7 @@ mod tests {
         let mut files = Vec::new();
         sources(&app.join("src"), &mut files);
         sources(&app.join("../../crates/svet-render/src"), &mut files);
+        sources(&app.join("../../crates/svet-runtime/src"), &mut files);
         let (mut scopes, mut budgets, mut counters) = (0, 0, 0);
         // This file's own table and scan name the tokens in strings.
         files.retain(|f| !f.ends_with("profiler/names.rs"));

@@ -145,48 +145,20 @@ pub(crate) struct BakePipeline {
     pub(super) bind: wgpu::BindGroup,
 }
 
-/// The light pass's table read, which the bake's module reads from the face's slot instead.
-pub(super) const TABLE_READ: &str =
-    "return bitcast<vec4<u32>>(light_samples[params.light_table_base + i]);";
-
-/// The LOD walk's camera chunk, which the bake's module takes from the face's job instead.
-pub(super) const LOD_ORIGIN: &str =
-    "let d = chunk - vec3<i32>(params.cam_chunk_x, params.cam_chunk_y, params.cam_chunk_z);";
-
-pub(super) fn replace_once(source: &str, from: &str, to: &str) -> String {
-    assert_eq!(
-        source.matches(from).count(),
-        1,
-        "the bake's module replaces `{from}` once"
-    );
-    source.replace(from, to)
-}
-
 /// The bake's module: the prelude, the walk's modules and the light pass's with the emissive
-/// estimator, with the candidate table and the LOD walk's camera chunk read from the face's job
-/// slot (`bake_table_slot` in `light.wgsl`'s table read, `bake_origin_chunk` in `mirror.wgsl`'s
-/// `lod_level`), so one dispatch serves faces of many jobs; then bake.wgsl.
+/// estimator, then `bake.wgsl`, which provides `light_table_at` and `lod_origin_chunk` from the
+/// entry's job slot so one dispatch serves faces of many jobs.
 pub(crate) fn bake_source() -> String {
     use crate::frame::{
-        COMMON_WGSL, EMISSIVE_WGSL, ENTITY_WGSL, HITREC_WGSL, MIRROR_WGSL, WALK_WGSL, compose_arms,
+        COMMON_WGSL, EMISSIVE_WGSL, ENTITY_WGSL, HITREC_WGSL, MIRROR_WGSL, WALK_WGSL, compose,
     };
-    let mirror = replace_once(
-        MIRROR_WGSL,
-        LOD_ORIGIN,
-        "let d = chunk - bake_origin_chunk();",
-    );
-    let light = replace_once(
-        crate::internals::LIGHT_WGSL,
-        TABLE_READ,
-        "return bake_table_slot(i);",
-    );
-    compose_arms(&[
+    compose(&[
         COMMON_WGSL,
-        &mirror,
+        MIRROR_WGSL,
         WALK_WGSL,
         HITREC_WGSL,
         ENTITY_WGSL,
-        &light,
+        crate::internals::LIGHT_WGSL,
         EMISSIVE_WGSL,
         BAKE_WGSL,
     ])
@@ -221,7 +193,11 @@ impl BakePipeline {
             bake_source(),
             &[Some(world_layout), None, None, Some(&layout)],
             "bake_round",
-            &[("RAND_HASHED", 1.0), ("EMISSION_UNIT", 1.0)],
+            &[
+                ("RAND_HASHED", 1.0),
+                ("EMISSION_UNIT", 1.0),
+                ("WALK_ARMS", 1.0),
+            ],
         );
         let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bake"),
@@ -299,11 +275,17 @@ pub(crate) fn job_table(world: &GpuWorld, coord: ChunkCoord) -> LightTableUnifor
 mod tests {
     use super::*;
 
-    /// The bake's module, with the table and LOD reads replaced, parses and validates.
+    /// The bake's module resolves `light_table_at` and `lod_origin_chunk` through `bake.wgsl`
+    /// (not the frame's camera/table adapter modules), parses and validates.
     #[test]
     fn the_bake_module_reads_the_entrys_job() {
         let source = bake_source();
-        assert!(!source.contains(TABLE_READ) && !source.contains(LOD_ORIGIN));
+        assert!(!source.contains("params.light_table_base"));
+        assert!(!source.contains("params.cam_chunk_x"));
+        assert!(source.contains("fn light_table_at(i: u32) -> vec4<u32> {\n    return tables["));
+        assert!(source.contains(
+            "fn lod_origin_chunk() -> vec3<i32> {\n    return bitcast<vec3<i32>>(tables["
+        ));
         let module = wgpu::naga::front::wgsl::parse_str(&source)
             .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
         wgpu::naga::valid::Validator::new(

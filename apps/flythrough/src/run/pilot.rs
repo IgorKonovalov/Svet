@@ -224,16 +224,13 @@ impl Run {
                 p.far_least[k] = p.far_least[k].min(st.resident_clip[k]);
             }
         }
-        if let Some(f) = svet_render::debug::far_stats(&gfx.mirror) {
+        if let Some(f) = gfx.mirror.far_stats() {
             p.far_peak_live = p.far_peak_live.max(far_live_bytes(&f));
             p.far_peak_pending = p.far_peak_pending.max(f.pending);
             p.far_pending.push(f.pending as f64);
-            p.far_holes
-                .push(f64::from(svet_render::debug::far_unmirrored_in_view(
-                    &gfx.frame,
-                    &gfx.mirror,
-                    &self.world,
-                )));
+            p.far_holes.push(f64::from(
+                gfx.mirror.far_unmirrored_in_view(&gfx.frame, &self.world),
+            ));
         }
         p.peak_mirror = p.peak_mirror.max(gfx.mirror.mirror_bytes());
         p.peak_allocated = p.peak_allocated.max(gfx.mirror.allocated_bytes());
@@ -409,7 +406,7 @@ fn far_lines(
     };
     let n = usize::from(clip.levels);
     let ball = svet_world::stream::chunks_in_ball(clip.r_clip);
-    let far = svet_render::debug::far_stats(&gfx.mirror).unwrap_or_default();
+    let far = gfx.mirror.far_stats().unwrap_or_default();
     println!(
         "autopilot: far levels resident {:?} of {ball} at the end, least {:?} over the flight; far live peak {} B (now {} B); far pending p50 {:.0}, p95 {:.0}, peak {} over the flight (now {})",
         &st.resident_clip[..n],

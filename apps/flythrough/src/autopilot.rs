@@ -96,7 +96,7 @@ pub(crate) struct Autopilot {
     /// The mirror's far pending count at each flight frame.
     pub(crate) far_pending: Vec<f64>,
     /// Per flight frame: the far field's clip chunks the frame's view would draw that wait
-    /// for an upload (`debug::far_unmirrored_in_view`).
+    /// for an upload (`GpuWorld::far_unmirrored_in_view`).
     pub(crate) far_holes: Vec<f64>,
 }
 

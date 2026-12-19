@@ -1,10 +1,12 @@
 //! The streamed world's answer to the mirror's pressure (ADR-0013): the full radius a
-//! [`RadiusRule`] holds between a floor and the configured radius, and the [`Deferrals`] a
-//! game counts from its syncs; and the fill order's sweep toward the key light
-//! ([`key_light_sweep`], ADR-0119).
+//! [`RadiusRule`] holds between a floor and the configured radius, the [`Deferrals`] a game
+//! counts from its syncs, one frame's [`step_world`] update/poll/apply/sync/pressure pass, and
+//! the fill order's sweep toward the key light ([`key_light_sweep`], ADR-0119).
 
-use svet_render::GpuWorld;
+use std::time::Instant;
+use svet_render::{Frame, GpuWorld, GpuWorldError, SyncStats, wgpu};
 use svet_world::stream::{Residency, StreamView, chunks_in_ball};
+use svet_world::{StreamEvents, Streamer, VoxelCoord, World};
 
 /// Pressure above which the full radius falls by a chunk once it has held for
 /// [`PRESSURE_HIGH_FRAMES`] frames.
@@ -214,6 +216,175 @@ pub fn key_light_sweep(
     }
     let q = |v: f32| (v * 16384.0).round() as i32;
     view.with_sweep([x, y, z].map(q), reach as u32)
+}
+
+/// The `(r_full, r_lod)` pair a pressure step to `r_full` sets on a streamer at `r`: under the
+/// far field (`r.clip.is_some()`) the LOD-only ring stays empty (`r_lod == r_full` so level 1
+/// starts right at the full edge), else `r.r_lod`.
+pub fn pressure_radii(r: Residency, r_full: i32) -> (i32, i32) {
+    let r_lod = if r.clip.is_some() { r_full } else { r.r_lod };
+    (r_full, r_lod)
+}
+
+/// A full-radius adjustment applied by [`step_world`] when [`RadiusRule::step`] triggers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RadiusChange {
+    /// The streamer's full radius before the change, in chunks.
+    pub prev_r_full: i32,
+    /// The new full radius applied to the streamer, in chunks.
+    pub r_full: i32,
+    /// The LOD radius paired with `r_full` via [`pressure_radii`], in chunks.
+    pub r_lod: i32,
+}
+
+/// Borrowed subsystems stepped together by [`step_world`] (ADR-0107): nothing here owns the
+/// world, streamer, mirror, frame or loop.
+pub struct WorldStep<'a> {
+    /// The world whose chunks `streamer` populates and `mirror` reads.
+    pub world: &'a World,
+    /// The chunk streamer updated around `focus` and polled this frame.
+    pub streamer: &'a mut Streamer,
+    /// The world's residency writer capability handed to `Streamer::poll`.
+    pub residency: &'a mut svet_world::Residency,
+    /// The GPU mirror receiving stream events, focus updates and sync commands.
+    pub mirror: &'a mut GpuWorld,
+    /// When set, receives `StreamEvents::prepared` light-prep work via `take_prepared`.
+    pub frame: Option<&'a mut Frame>,
+    /// When set, stepped on the post-sync mirror pressure and applied via `Streamer::set_radii`.
+    pub rule: Option<&'a mut RadiusRule>,
+    /// When set, notes this sync's deferred chunks and streak length.
+    pub deferrals: Option<&'a mut Deferrals>,
+}
+
+/// Result of one [`step_world`] call: the stream events, the mirror sync result, per-stage
+/// CPU times (`[update, poll, apply_events, sync]` in ms), and the mirror-pressure readings.
+pub struct WorldStepResult {
+    /// Events returned by `Streamer::poll`.
+    pub events: StreamEvents,
+    /// Result of `GpuWorld::sync`.
+    pub sync: Result<SyncStats, GpuWorldError>,
+    /// CPU milliseconds for `[update, poll, apply_events, sync]`.
+    pub stages_ms: [f64; 4],
+    /// Wall CPU milliseconds from `update` start through `sync` end.
+    pub total_ms: f64,
+    /// Post-sync mirror pressure terms (`PressureTerms::of(mirror)`).
+    pub terms: PressureTerms,
+    /// Post-sync `mirror.pressure()`.
+    pub pressure: f32,
+    /// True when this sync deferred chunks (or failed empty) and `deferrals` had `syncs == 0`.
+    pub first_deferral: bool,
+    /// The radius rule's `r_full` before stepping it this frame, when `rule` was supplied.
+    pub prev_r_full: Option<i32>,
+    /// Streak length ended by a clean sync when `deferrals` was supplied.
+    pub ended_streak: Option<u64>,
+    /// Set when `rule` changed the streamer's radius this frame.
+    pub radius_change: Option<RadiusChange>,
+}
+
+#[allow(
+    clippy::disallowed_methods,
+    reason = "svet-runtime is render/frame telemetry, not deterministic simulation; no sim reads stage timings"
+)]
+fn stage_now() -> Instant {
+    Instant::now()
+}
+
+#[allow(
+    clippy::disallowed_methods,
+    reason = "svet-runtime is render/frame telemetry, not deterministic simulation; no sim reads stage timings"
+)]
+fn stage_ms_since(t: Instant) -> f64 {
+    t.elapsed().as_secs_f64() * 1e3
+}
+
+/// Runs one frame's streamed world update in order: optional `Streamer::set_view`,
+/// `Streamer::update`, `Streamer::poll`, `GpuWorld::apply_events`, optional
+/// `LightStoreMut::take_prepared`, `GpuWorld::set_focus`, `GpuWorld::sync`, optional
+/// [`Deferrals::note`] and optional [`RadiusRule::step`] -> `Streamer::set_radii`.
+///
+/// The caller owns and submits `encoder` and handles any presentation, logging or HUD updates.
+pub fn step_world(
+    step: WorldStep<'_>,
+    focus: VoxelCoord,
+    view: Option<StreamView>,
+    encoder: &mut wgpu::CommandEncoder,
+) -> WorldStepResult {
+    let WorldStep {
+        world,
+        streamer,
+        residency,
+        mirror,
+        frame,
+        rule,
+        deferrals,
+    } = step;
+    if let Some(v) = view {
+        streamer.set_view(Some(v));
+    }
+    let t0 = stage_now();
+    {
+        profiling::scope!("stream: request chunks");
+        streamer.update(&[focus]);
+    }
+    let update_ms = stage_ms_since(t0);
+    let tp = stage_now();
+    let events = {
+        profiling::scope!("stream: take arrivals");
+        streamer.poll(residency)
+    };
+    let poll_ms = stage_ms_since(tp);
+    let ta = stage_now();
+    mirror.apply_events(&events);
+    if let Some(frame) = frame {
+        frame.light_mut().take_prepared(&events.prepared, world);
+    }
+    mirror.set_focus(focus);
+    let apply_ms = stage_ms_since(ta);
+    let ts = stage_now();
+    let sync = mirror.sync(world, encoder);
+    let sync_ms = stage_ms_since(ts);
+    let total_ms = stage_ms_since(t0);
+
+    let (deferred, empty) = match &sync {
+        Ok(s) => (s.deferred_chunks, false),
+        Err(_) => (mirror.pending_chunks() as u64, true),
+    };
+    let terms = PressureTerms::of(mirror);
+    let pressure = mirror.pressure();
+    let prev_r_full = rule.as_ref().map(|r| r.r_full());
+    let first_deferral =
+        (deferred > 0 || empty) && deferrals.as_ref().is_some_and(|d| d.syncs == 0);
+    let ended_streak = deferrals.and_then(|d| {
+        d.note(
+            deferred,
+            empty,
+            [f64::from(pressure), terms.pool, terms.record],
+        )
+    });
+    let radius_change = rule.and_then(|r| {
+        let next = r.step(terms)?;
+        let cur = streamer.config().residency;
+        let (r_full, r_lod) = pressure_radii(cur, next);
+        streamer.set_radii(r_full, r_lod);
+        Some(RadiusChange {
+            prev_r_full: cur.r_full,
+            r_full,
+            r_lod,
+        })
+    });
+
+    WorldStepResult {
+        events,
+        sync,
+        stages_ms: [update_ms, poll_ms, apply_ms, sync_ms],
+        total_ms,
+        terms,
+        pressure,
+        first_deferral,
+        prev_r_full,
+        ended_streak,
+        radius_change,
+    }
 }
 
 #[cfg(test)]

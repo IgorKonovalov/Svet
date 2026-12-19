@@ -144,11 +144,13 @@ fn the_readings_keep_each_pages_last_answer() {
 
 /// The link that records each line it hands on, to a session over a sink at a plain run's
 /// start state (the session's `Host`, as the run is in the window).
+#[cfg(feature = "flythrough")]
 struct Seen {
     inner: svet_editor::link::Over<flythrough::inspect::Sink>,
     lines: Vec<String>,
 }
 
+#[cfg(feature = "flythrough")]
 impl Seen {
     fn new() -> Self {
         let args = flythrough::cli::parse_args_from(Vec::<String>::new()).expect("parses");
@@ -160,6 +162,7 @@ impl Seen {
     }
 }
 
+#[cfg(feature = "flythrough")]
 impl svet_editor::link::Link for Seen {
     fn send(&mut self, line: &str) -> Vec<String> {
         self.lines.push(line.to_owned());
@@ -181,6 +184,7 @@ fn words(model: &svet_editor::ui::Model, label: &str) -> String {
 /// Plan 0138 Phase 1: the panel model's click on `lamp` hands `flip<TAB>lamp` to the session;
 /// the reply is `ok` with the lamp's new words, the tree takes them, and `get<TAB>lamp` then
 /// reads `on`. A plain run starts with the lamp off.
+#[cfg(feature = "flythrough")]
 #[test]
 fn a_panel_flip_is_the_menus_enter() {
     use svet_editor::link::Link;
@@ -201,6 +205,7 @@ fn a_panel_flip_is_the_menus_enter() {
 /// Plan 0138 Phase 2: a number field typed to `0.7` hands `set<TAB>dig radius<TAB>0.7`; the
 /// reply is `ok` with the new words and `get` reads `0.7 m`. A value outside the range answers
 /// `err` naming the range, which the panel shows, and the entry keeps its value.
+#[cfg(feature = "flythrough")]
 #[test]
 fn a_typed_number_is_the_entrys_set() {
     use svet_editor::link::Link;
@@ -243,6 +248,7 @@ fn a_typed_number_is_the_entrys_set() {
 
 /// Plan 0138 Phase 3: a click's line and its reply are the console's last two rows, and the
 /// panels' own refresh (`tree`, `scene`, the pages) leaves the console alone.
+#[cfg(feature = "flythrough")]
 #[test]
 fn the_console_shows_what_the_panel_sent() {
     let mut link = Seen::new();
@@ -257,6 +263,7 @@ fn the_console_shows_what_the_panel_sent() {
 
 /// Plan 0138 Phase 3: `flip<TAB>lamp` typed in the console and the panel's click on `lamp` hand
 /// the session the same line, and two runs from one start read the same `get` after them.
+#[cfg(feature = "flythrough")]
 #[test]
 fn a_typed_line_is_a_panel_click() {
     use svet_editor::link::Link;
@@ -328,6 +335,7 @@ fn the_maximized_view_is_the_window() {
 /// Plan 0138 Phase 6: every entry a plain run's `tree` answers is drawn by an inspector state
 /// reachable from the hierarchy (a node selected, then one of its groups opened from the
 /// group row) and by the search (its label typed). Selecting a node opens its first group.
+#[cfg(feature = "flythrough")]
 #[test]
 fn the_panels_cover_the_tree() {
     let mut link = Seen::new();
@@ -389,6 +397,7 @@ fn the_panels_cover_the_tree() {
 /// open in turn and the search over all of them: in `gpu_editor`'s layout (640 x 360, a
 /// 24-point bar, a 120-point status bar, a 256-point inspector) the scene's rect stays
 /// `[0, 24, 384, 216]`, so no row pushes the panel past the window's edge.
+#[cfg(feature = "flythrough")]
 #[test]
 fn a_full_inspector_keeps_its_width() {
     use svet_editor::chrome::{Chrome, Layout};
@@ -438,4 +447,124 @@ fn first_number_parses_scientific_notation() {
     assert_eq!(first_number("nan inf -inf"), None);
     assert_eq!(range_of("1e-3 m..2.5E+4 m"), Some((1e-3, 2.5e4)));
     assert_eq!(range_of("0.1..4"), Some((0.1, 4.0)));
+}
+
+/// Plan 0152 Phase 3: an external game embeds `svet_editor::app::Editor<A>` over its own
+/// `InspectApp` + `svet_runtime::inspect::Host` without linking `flythrough`.
+#[test]
+fn external_inspect_app_embeds_editor_without_flythrough() {
+    use svet_app::{App, Flow, Gpu, Input};
+    use svet_editor::app::{Editor, InspectApp};
+    use svet_editor::link::{Link, Over};
+    use svet_render::wgpu;
+    use svet_runtime::inspect::{Glance, Hello, Hold, Host, Roles, Session, err};
+
+    #[derive(Default)]
+    struct GameHost {
+        torch: bool,
+        paused: bool,
+        tick: u64,
+    }
+
+    impl Host for GameHost {
+        fn hello(&self) -> Hello {
+            Hello {
+                app: "external-game",
+                label: "external-game",
+                version: "0.1.0",
+                pages: &["notice"],
+            }
+        }
+
+        fn tree(&mut self, out: &mut Vec<String>) {
+            let state = if self.torch { "on" } else { "off" };
+            out.push(format!("entry\tgear\ttorch\tflip\ttorch {state}\tF\t-\t-"));
+        }
+
+        fn flip(&mut self, label: Option<&str>) -> String {
+            if label == Some("torch") {
+                self.torch = !self.torch;
+                let state = if self.torch { "on" } else { "off" };
+                format!("ok\ttorch\ttorch {state}")
+            } else {
+                err(2, "unknown entry")
+            }
+        }
+
+        fn hold(&mut self, hold: Hold) -> (bool, u64) {
+            self.paused = hold != Hold::Play;
+            self.tick += u64::from(hold == Hold::Step);
+            (self.paused, self.tick)
+        }
+    }
+
+    #[derive(Default)]
+    struct GameApp {
+        host: GameHost,
+    }
+
+    impl App for GameApp {
+        fn init(&mut self, _gpu: &Gpu) {}
+
+        fn frame(
+            &mut self,
+            _gpu: &Gpu,
+            _input: &Input,
+            _dt: f32,
+            _surface: &wgpu::TextureView,
+        ) -> Flow {
+            Flow::Continue
+        }
+    }
+
+    impl InspectApp for GameApp {
+        fn inspect_line(&mut self, session: &mut Session, line: &str, out: &mut Vec<String>) {
+            session.handle(line, &mut self.host, out);
+        }
+
+        fn glance(&self, dt: f32) -> Option<Glance> {
+            Some(Glance {
+                frame_ms: dt * 1e3,
+                main_ms: 1.0,
+                bake_ms: None,
+                gpu_ms: None,
+            })
+        }
+
+        fn held(&self) -> Option<(bool, u64)> {
+            Some((self.host.paused, self.host.tick))
+        }
+
+        fn camera_basis(&self) -> Option<[[f32; 3]; 3]> {
+            Some([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+        }
+
+        fn notice(&self) -> Option<&str> {
+            None
+        }
+
+        fn roles(&self) -> Roles {
+            Roles {
+                toolbar: &["torch"],
+                wheel: &[],
+                menus: &[("Run", &[])],
+                fixed_keys: &[("F", "toggle torch")],
+            }
+        }
+    }
+
+    // Construct `Editor<GameApp>` directly without `flythrough`.
+    let editor = Editor::new(GameApp::default());
+    assert!(!editor.view_has_input());
+
+    // Drive `svet_editor::ui::Model` over `Over<GameHost>`.
+    let mut link = Over::new(GameHost::default());
+    let mut model = svet_editor::ui::Model::default();
+    model.refresh(&mut link);
+    assert_eq!(words(&model, "torch"), "torch off");
+    let reply = model.click("torch", &mut link).expect("torch entry");
+    assert_eq!(reply, ["ok\ttorch\ttorch on"]);
+    assert_eq!(words(&model, "torch"), "torch on");
+    assert_eq!(link.send("pause"), ["ok\tpaused\t0"]);
+    assert_eq!(link.send("step"), ["ok\tpaused\t1"]);
 }

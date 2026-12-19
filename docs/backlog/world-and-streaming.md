@@ -2,19 +2,6 @@
 
 World generation, terrain, far-field rings, runtime boundary and stamping entries from [`../backlog.md`](../backlog.md). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
-## `WorldRuntime` coordinator in `svet-runtime` and `svet-inspect` decoupling (owner, 2026-12-17)
-
-Unit G of [the deep code audit](../reviews/2026-12-17-deep-audit.md) (section 3, widening
-[the weekly review of 2026-12-15](../reviews/2026-12-15-weekly.md)'s finding 5): `apps/flythrough`
-holds `58,732` lines of Rust while `svet-runtime` holds `654`, and `apps/editor` links
-`flythrough` directly so it cannot inspect `voxel-roguelite`. **What it takes:** promote a
-`WorldRuntime` coordinator into `svet-runtime` (streaming+mirror step, atomic 4-way edit
-invalidation across `CoarseGrid`, `Streamer::note_edits`, `Frame::invalidate` and `mirror.sync`,
-plus `far.rs` policy, `settle.rs` and stable names for the three `debug` reads); extract the
-`inspect/` line protocol and `profiler/` dump so `svet-editor` attaches to any consumer; replace
-`.replace()` WGSL string surgery with `override`s/modules and split `gpu_world/far.rs`. **Pick
-up:** after Unit E settles on the Perf track.
-
 ## One forest: the grown trees picked at a window, classic removed (owner, 2026-12-04)
 
 [Engine review](../reviews/2026-12-04-overcomplication-engine.md) finding 8, question 8 (a): two
