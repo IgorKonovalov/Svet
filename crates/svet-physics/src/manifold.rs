@@ -899,3 +899,82 @@ pub(crate) fn generate_world_manifolds(
         }
     }
 }
+
+/// Generates compound OBB-vs-OBB contact manifolds between two bodies (`body_a.id < body_b.id`),
+/// grouping coplanar sub-box hits into at most 4 points per distinct contact normal direction.
+pub(crate) fn generate_body_body_manifolds(
+    body_a: &crate::solver::RigidBody,
+    rot_a: &Mat3Q30,
+    body_b: &crate::solver::RigidBody,
+    rot_b: &Mat3Q30,
+    out: &mut Vec<Manifold>,
+) {
+    if body_a.boxes.is_empty() || body_b.boxes.is_empty() {
+        return;
+    }
+    let obbs_a: Vec<(Obb, [i64; 3], [i64; 3])> = body_a
+        .boxes
+        .iter()
+        .map(|&lb| {
+            let obb = Obb::from_local(body_a.pos, rot_a, lb);
+            let (lo, hi) = obb.world_aabb();
+            (obb, lo, hi)
+        })
+        .collect();
+    let obbs_b: Vec<(Obb, [i64; 3], [i64; 3])> = body_b
+        .boxes
+        .iter()
+        .map(|&lb| {
+            let obb = Obb::from_local(body_b.pos, rot_b, lb);
+            let (lo, hi) = obb.world_aabb();
+            (obb, lo, hi)
+        })
+        .collect();
+
+    struct Group {
+        normal: [i64; 3],
+        points: Vec<ContactPoint>,
+    }
+    let mut groups: Vec<Group> = Vec::new();
+    let cos_thresh = i128::from(Q30_ONE) * 252 / 256;
+
+    for (ai, (oa, alo, ahi)) in obbs_a.iter().enumerate() {
+        for (bi, (ob, blo, bhi)) in obbs_b.iter().enumerate() {
+            if (0..3).any(|k| ahi[k] < blo[k] || alo[k] > bhi[k]) {
+                continue;
+            }
+            let tag = ((ai as u64) << 12) | (bi as u64 + 1);
+            let Some(raw) = sat_obb_obb(oa, ob, tag) else {
+                continue;
+            };
+            if let Some(g) = groups
+                .iter_mut()
+                .find(|g| shr_round(dot64(g.normal, raw.normal), Q30_SHIFT) >= cos_thresh)
+            {
+                g.points.extend_from_slice(&raw.points[..raw.len]);
+            } else {
+                groups.push(Group {
+                    normal: raw.normal,
+                    points: raw.points[..raw.len].to_vec(),
+                });
+            }
+        }
+    }
+
+    let friction = combine_friction(body_a.friction, body_b.friction);
+    let restitution = combine_restitution(body_a.restitution, body_b.restitution);
+    for g in groups {
+        let (points, len) = reduce_contacts(&g.points, g.normal);
+        if len > 0 {
+            out.push(Manifold {
+                body_a: Some(body_a.id),
+                body_b: body_b.id,
+                normal: g.normal,
+                friction,
+                restitution,
+                points,
+                len,
+            });
+        }
+    }
+}

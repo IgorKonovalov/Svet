@@ -39,6 +39,7 @@ pub use surface::{
     SurfaceSettings, SurfaceState, probe_ahead,
 };
 pub use sweep::{
-    MAX_SWEEP_ITERATIONS, Sweep, distance2, distance2_with_stats, overlaps, sphere_overlaps, sweep,
-    sweep_sphere, sweep_with_stats,
+    MAX_SWEEP_ITERATIONS, Occupancy, Sweep, distance2, distance2_with_stats, overlaps,
+    overlaps_with_occupancy, sphere_overlaps, sweep, sweep_sphere, sweep_with_occupancy,
+    sweep_with_stats,
 };

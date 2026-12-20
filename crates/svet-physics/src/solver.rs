@@ -4,7 +4,7 @@
 
 use svet_entity::Quat;
 use svet_world::fixed::isqrt;
-use svet_world::{FIXED_ONE, Fixed3, World};
+use svet_world::{FIXED_ONE, Fixed3, MaterialId, World};
 
 use crate::manifold::{Manifold, Obb, WorldBox, generate_world_manifolds, warm_start_manifolds};
 use crate::shape::{
@@ -52,6 +52,8 @@ pub struct RigidBody {
     pub friction: u8,
     /// Surface restitution in `1/256` units (`0..=255`).
     pub restitution: u8,
+    /// Dominant solid material of the source prefab, used by proxy occupancy overlays.
+    pub dominant_material: MaterialId,
     /// Content id of the prefab backing this body.
     pub prefab_id: u64,
     /// Whether this body is asleep (`0` solver cost).
@@ -85,6 +87,7 @@ impl RigidBody {
             bound_radius: shape.bound_radius,
             friction: shape.friction,
             restitution: shape.restitution,
+            dominant_material: shape.dominant_material,
             prefab_id,
             sleeping: false,
             sleep_ticks: 0,

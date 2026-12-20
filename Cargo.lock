@@ -3458,6 +3458,7 @@ name = "svet-physics"
 version = "0.98.0"
 dependencies = [
  "criterion",
+ "svet-audio",
  "svet-entity",
  "svet-sim",
  "svet-world",

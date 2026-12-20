@@ -9,16 +9,22 @@
 // reaches a result breaks determinism. Each allowed site sorts or folds order-free.
 #![deny(clippy::iter_over_hash_type)]
 
+mod broadphase;
+mod island;
 mod manifold;
+mod proxy;
 mod shape;
 mod solver;
+mod world;
 
 pub use manifold::{ContactPoint, Manifold};
+pub use proxy::PropProxy;
 pub use shape::{
     ANG_ONE, BodyShape, LocalBox, Mat3Q30, Q30_ONE, QUAT_Q30_IDENTITY, Tensor3, integrate_quat_q30,
     quat_q14_to_q30, quat_q30_from_axis_angle, quat_q30_matrix, quat_q30_to_q14, rotate_q30,
 };
 pub use solver::{RigidBody, SolverSettings, SolverStats, step_world_bodies};
+pub use world::{BodyWorld, MAX_SLEEPING_DEBRIS};
 
 /// Identifier of one rigid body in a physics world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]

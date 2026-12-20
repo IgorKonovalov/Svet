@@ -37,7 +37,8 @@ mod stream;
 mod voice;
 
 pub use acoustics::{
-    Acoustics, BlockClock, Occlusion, Reflection, RoomEstimate, occlusion, reflections,
+    Acoustics, BlockClock, Occlusion, Reflection, RoomEstimate, occlusion, occlusion_with,
+    reflections,
 };
 #[cfg(feature = "test-support")]
 pub use acoustics::{reflection_directions, reflection_keep, room_directions, taps};

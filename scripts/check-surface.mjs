@@ -90,13 +90,14 @@ const PINS = {
   "svet-runtime": [
     "edit", "entity_pool", "far", "inspect", "light", "startup", "streaming", "tick",
   ],
-  // 29
+  // 32
   "svet-sim": [
     "Ahead", "Body", "CharacterController", "CharacterState", "Contact", "ControllerSettings",
     "MAX_CONTACTS", "MAX_MOVE_SWEEPS", "MAX_SWEEP_ITERATIONS", "MoveInput", "MoveResult",
-    "SLIDE_LIFT", "Sphere", "SurfaceEvent", "SurfaceInput", "SurfaceMover", "SurfaceResult",
-    "SurfaceSettings", "SurfaceState", "Sweep", "arc", "distance2", "distance2_with_stats",
-    "overlaps", "probe_ahead", "sphere_overlaps", "sweep", "sweep_sphere", "sweep_with_stats",
+    "Occupancy", "SLIDE_LIFT", "Sphere", "SurfaceEvent", "SurfaceInput", "SurfaceMover",
+    "SurfaceResult", "SurfaceSettings", "SurfaceState", "Sweep", "arc", "distance2",
+    "distance2_with_stats", "overlaps", "overlaps_with_occupancy", "probe_ahead",
+    "sphere_overlaps", "sweep", "sweep_sphere", "sweep_with_occupancy", "sweep_with_stats",
   ],
   // 26
   "svet-entity": [
@@ -112,13 +113,14 @@ const PINS = {
     "VoxModel", "VoxScene", "VoxText", "VoxTextError", "encode", "palette_row", "resolve_existing",
     "rig", "srgb_to_linear", "vox", "voxtext",
   ],
-  // 33
+  // 34
   "svet-audio": [
     "AcousticTargets", "Acoustics", "AudioError", "BLOCK", "BlockClock", "Command", "Hrtf",
     "Listener", "Microphone", "MixSettings", "Mixer", "Occlusion", "Output", "OutputStats",
     "PlaySettings", "RATE", "Recycler", "Reflection", "ReverbSettings", "RoomCurve",
     "RoomEstimate", "RoomTargets", "Sound", "StreamMonitor", "StreamReader", "StreamWriter",
-    "TailLines", "Tap", "VoiceId", "VoiceStream", "occlusion", "reflections", "tuning",
+    "TailLines", "Tap", "VoiceId", "VoiceStream", "occlusion", "occlusion_with", "reflections",
+    "tuning",
   ],
   // 19
   "svet-net": [

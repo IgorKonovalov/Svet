@@ -8,7 +8,7 @@
 
 use svet_entity::{Q14_ONE, Quat};
 use svet_world::fixed::{FIXED_HALF, isqrt};
-use svet_world::{AIR, FIXED_ONE, MaterialTable, Prefab};
+use svet_world::{AIR, FIXED_ONE, MaterialId, MaterialTable, Prefab};
 
 /// Fixed-point unit for `Q30` quaternions, rotation matrix entries and unit normals (`2^30`).
 pub const Q30_ONE: i64 = 1 << 30;
@@ -86,6 +86,8 @@ pub struct BodyShape {
     pub friction: u8,
     /// Mass-weighted average restitution in `1/256` units (`0..=255`).
     pub restitution: u8,
+    /// Most frequent non-air material in the prefab (lower id on tie), for proxy occupancy.
+    pub dominant_material: MaterialId,
     /// Bounding sphere radius around [`Self::com_local`], in `1/256` voxel.
     pub bound_radius: i64,
 }
@@ -101,6 +103,8 @@ impl BodyShape {
         let mut fric_num: i128 = 0;
         let mut rest_num: i128 = 0;
         let mut solid_voxels: u32 = 0;
+        let mut mat_counts: std::collections::BTreeMap<MaterialId, u32> =
+            std::collections::BTreeMap::new();
 
         for z in 0..size[2] {
             for y in 0..size[1] {
@@ -111,6 +115,7 @@ impl BodyShape {
                     if mat == AIR {
                         continue;
                     }
+                    *mat_counts.entry(mat).or_insert(0) += 1;
                     let row = materials.get(mat);
                     let d = i128::from(row.map_or(1000u16, |m| m.density).max(1));
                     let f = i128::from(row.map_or(128u8, |m| m.friction));
@@ -139,6 +144,12 @@ impl BodyShape {
         ];
         let friction = div_round(fric_num, mass_sum).clamp(0, 255) as u8;
         let restitution = div_round(rest_num, mass_sum).clamp(0, 255) as u8;
+        let dominant_material = mat_counts
+            .into_iter()
+            .fold((AIR, 0u32), |(best_m, best_c), (m, c)| {
+                if c > best_c { (m, c) } else { (best_m, best_c) }
+            })
+            .0;
 
         // Accumulate 12 * I_local in mass * fixed^2 to keep every per-voxel cube exact.
         let mut i12 = [[0i128; 3]; 3];
@@ -207,6 +218,7 @@ impl BodyShape {
             solid_voxels,
             friction,
             restitution,
+            dominant_material,
             bound_radius,
         })
     }
