@@ -5,6 +5,7 @@ A Rust voxel engine for worlds you dig, ray-marched on the GPU.
 [![CI](https://github.com/IgorKonovalov/Svet/actions/workflows/ci.yml/badge.svg)](https://github.com/IgorKonovalov/Svet/actions/workflows/ci.yml)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![Release](https://img.shields.io/github/v/release/IgorKonovalov/Svet)](https://github.com/IgorKonovalov/Svet/releases)
+[![X: @svet_voxel](https://img.shields.io/badge/X-@svet__voxel-black.svg?logo=x)](https://x.com/svet_voxel)
 
 ![Wide morning vista over grown voxel woods, conifer spires, valley mist and hills stretching out a kilometre into the far field under a clear blue sky](docs/images/banner.webp)
 

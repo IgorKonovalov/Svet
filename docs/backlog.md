@@ -52,8 +52,10 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Look and light
 
+- [Diffuse chromatic sky bleed and metric glass thickness](backlog/look-and-light.md#diffuse-chromatic-sky-bleed-and-per-centimetre-optical-thickness-on-translucent-glass-owner-2026-12-20) (12-20) — RGB sky tint for sunless windows + `voxel_size`-scaled `glass_tint`
 - [Projected world-space decals without material-row multiplication](backlog/look-and-light.md#projected-world-space-decals-without-material-row-multiplication-owner-2026-12-19) (12-19) — OBB scorch/blood/crack decal ring in `composite`
 - [Shader `NaN`/`Inf` regression ratchet on lavapipe](backlog/look-and-light.md#shader-naninf-regression-ratchet-on-lavapipe-owner-2026-12-20) (12-20) — degenerate-scene finite-texel gate across HDR, history and output buffers
+- [Sunset ground-mist sun bloom through shadowed walls](backlog/look-and-light.md#sunset-ground-mist-sun-bloom-through-shadowed-walls-owner-2026-12-20) (12-20) — `composite.wgsl` `sun_gate` `1e-3` threshold fires unshadowed Mie mist bloom behind walls
 - [Far-field contact GTAO with plane-distance bilateral filter](backlog/look-and-light.md#far-field-contact-gtao-with-plane-distance-bilateral-filter-owner-2026-12-19) (12-19) — after Plan 0156 if far cliffs need crease grounding
 - [Scene look presets and golden-hour atmosphere grade](backlog/look-and-light.md#scene-look-presets-and-golden-hour-atmosphere-grade-archreon-2026-12-01) (12-01) — after Plans 0159 & 0073 (0154 closed)
 - [Fallback mean leaking into entity/glass border pixels](backlog/look-and-light.md#a-fallbacks-mean-can-take-a-store-pixels-light-architect-2026-12-07) (12-07) — only if border tint shows
@@ -138,11 +140,13 @@ Live technical items in [`backlog/close-review-leftovers.md`](backlog/close-revi
 - [Hand-building belt, ghost preview, brushes and undo](backlog/later-apps.md#building-by-hand-material-belt-ghost-brush-preview-brushes-and-undo-archreon-2026-12-01) (12-01) — editor's first tool after Plan 0164
 - [Full editor placing interface and asset browser](backlog/later-apps.md#full-editor-placing-interface-and-asset-browser-owner-2026-11-18-2026-12-11) (11-18) — multi-round `svet-editor` evolution
 - [Editor setting tooltips and illustrated user manual](backlog/later-apps.md#editor-setting-tooltips-and-illustrated-user-manual-owner-2026-12-20) (12-20) — hover explanations for every Inspector setting + `docs/editor.md` with screenshots and examples
+- [Unified editor and engine tool modes and exit UX](backlog/later-apps.md#unified-editor-and-engine-tool-modes-and-exit-ux-owner-2026-12-20) (12-20) — coherent active-tool state machine & unambiguous exit key across `svet-editor` and bare `flythrough`
 - [Heightmap import and greedy-meshed glTF/OBJ export](backlog/later-apps.md#heightmap-import-and-greedy-meshed-gltf-and-obj-export-in-svet-assets-owner-2026-12-19) (12-19) — 16-bit heightfields & DCC mesh export in `svet-assets`
 - [Multiplayer replication patterns for `svet-net` M9](backlog/later-apps.md#multiplayer-replication-patterns-for-svet-net-m9-owner-2026-12-19) (12-19) — `svet-net` M9 (`svet-dst` tested)
 - [ADR-0007 missing Plan 0089's two wire messages](backlog/later-apps.md#adr-0007-does-not-name-plan-0089s-two-wire-messages-2026-12-01) (12-01) — next `svet-net` architect pass
 - [Playable minimal starter game example with ECS and HUD](backlog/later-apps.md#playable-minimal-starter-game-example-with-ecs-and-game-hud-owner-2026-12-19) (12-19) — cohesive `~500–800` LOC template over `svet-runtime`
 - [Browser WebGPU demo app and public documentation site](backlog/later-apps.md#browser-webgpu-demo-app-and-public-documentation-site-owner-2026-12-19) (12-19) — separate bounded Wasm/WebGPU demo + `rustdoc` site
-- [Technical video devlog series and showcase clips](backlog/later-apps.md#technical-video-devlog-series-and-short-form-showcase-clips-owner-2026-12-19) (12-19) — YouTube devlogs & manual X/Twitter short clips (separate engine profile) on Plan 0146 `--take`
+- [Technical video devlog series and showcase clips](backlog/later-apps.md#technical-video-devlog-series-and-short-form-showcase-clips-owner-2026-12-19) (12-19) — YouTube devlogs & manual `@svet_voxel` X/Twitter short clips on Plan 0146 `--take`
 - [Mesh-to-prefab voxelizer (`glTF` / `OBJ` import)](backlog/later-apps.md#mesh-to-prefab-voxelizer-gltf--obj-import-in-svet-assets-owner-2026-12-19) (12-19) — deterministic offline mesh voxelization in `svet-assets`
 - [Hot-reloaded client scripting (`svet-script-lua`)](backlog/later-apps.md#hot-reloaded-client-scripting-with-svet-script-lua-mlua-owner-2026-12-19) (12-19) — `mlua` client hooks for rapid prototyping & mods
+- [Pre-fire Notre-Dame de Paris flagship showcase at `5 cm` voxels](backlog/later-apps.md#pre-fire-notre-dame-de-paris-flagship-showcase-at-5-cm-voxels-owner-2026-12-20) (12-20) — streamed Île de la Cité, walkable *"La Forêt"* oak trusses & orthophoto stained glass
