@@ -1,6 +1,6 @@
 # Backlog: Look and light
 
-Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0127`, `0153`–`0156`, `0165`, `0167`, `0173`, `0174`, `0034`–`0037`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0127`, `0155`–`0156`, `0165`, `0167`, `0173`, `0174`, `0034`–`0037`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Circular shadow band at `switch_t[0]` on sheer canyon walls (owner, 2026-12-19, window `0154`)
 
@@ -24,8 +24,8 @@ Transient scorch, blood, crack, impact and chalk marks cannot multiply `Material
 
 ## Scene look presets and golden-hour atmosphere grade (Archreon, 2026-12-01)
 
-Archreon's look leans heavily on per-scene atmosphere presets: golden-hour aerial backlight, a 4x angular sun disc option, five wildflower accent hues (paired with Plan 0127), water absorbing red first (Plan 0034), and one look file per scene layered over `ADR-0055` profiles (Plan 0073). Per-crown foliage shade variation is taken by [Plan 0159](../plans/0159-one-forest-grown-trees-and-foliage-normals.md) and canyon haze peak by [Plan 0154](../plans/0154-grand-canyon-strata-relief-and-haze-depth.md).
-**Pick up:** owner look window once `0154`, `0159` and `0073` land.
+Archreon's look leans heavily on per-scene atmosphere presets: golden-hour aerial backlight, a 4x angular sun disc option, five wildflower accent hues (paired with Plan 0127), water absorbing red first (Plan 0034), and one look file per scene layered over `ADR-0055` profiles (Plan 0073). Per-crown foliage shade variation is taken by [Plan 0159](../plans/0159-one-forest-grown-trees-and-foliage-normals.md); canyon haze peak (`HAZE_PEAK = 50.0`) landed in [Plan 0154](../plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md) (humidity driver stays open for [Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)).
+**Pick up:** owner look window once `0159` and `0073` land.
 
 ## A fallback's mean can take a store pixel's light (architect, 2026-12-07)
 
@@ -55,7 +55,7 @@ Looking down a freshly dug forest pit (`2026-11-27-pit-mouth-exposure.png`), aut
 ## A black band between the forest canopy and the sky, seen from 20 m up (2026-11-26, 2026-12-06)
 
 Seen at 20 m above the sunset forest (`logs/0093.md` candidate 9) and over the carved canyon horizon (`logs/0123.md`). Unattributed between residency edge, far-normal band and sky horizon term.
-**Pick up:** re-check after Plans `0153`, `0154` and `0156` merge; run a horizon term-split strip if still visible.
+**Pick up:** re-check after Plan `0156` merges (`0153` and `0154` closed); run a horizon term-split strip if still visible.
 
 ## Mip exposure at a chunk face (Plan 0113 Phase 4, 2026-12-01)
 

@@ -1,6 +1,6 @@
 # 0154: Grand Canyon strata, relief and haze depth
 
-> **Status:** in-progress, 2026-12-19
+> **Status:** done, 2026-12-20
 > **Created:** 2026-12-19
 > **Milestone:** M9 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0030, ADR-0073, ADR-0110
@@ -127,3 +127,7 @@ let bed = self.basin().beds().at(dip_z);
 - **Outstanding `human` phases:** none (Phase 4 verdict recorded 2026-12-19; owner authorized Phase 4b -> Phase 5 overnight)
 
 ## Followups
+
+- **README gallery & hero selection ([Plan 0157](../0157-readme-redesign-and-post-polish-still-refresh.md)):** `1080p` Phase 4b hero candidates (`hero_overlook_1715.png`, `hero_canyon_1630.png`, `hero_lake_1000.png`) and the 5 unrelated non-outdoor `docs/images/*.webp` shots (`dig`, `spider-walk`, `walker-walk`, `castle-candles`, `hud`) wait for Plan 0157's post-polish README redesign.
+- **Humidity-driven `HAZE_PEAK` ([Plan 0036](../0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)):** `--aerial N` and `Media::haze_peak` stay configurable (`HAZE_PEAK = 50.0` default) so Weather can modulate haze density with humidity/clouds.
+- **Window `0154` findings:** first-move startup stagger (`docs/backlog/performance-and-frame.md`), sheer-cliff `switch_t[0]` shadow band (`Plan 0156`), and black sky with live aerial glow after `1 off profile` (`docs/backlog/look-and-light.md`).

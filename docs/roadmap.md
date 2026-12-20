@@ -1250,6 +1250,21 @@ against the baked store: no probe or store term takes sun or sky light.
   `docs/flythrough.md` (`17,699 -> 3,373` words) and `docs/nfr.md` (`9,172 -> 4,083` words) with
   automated `scripts/check-nfr-words.mjs` (`<= 5,500` words) in CI (`-1,435` Rust code, `-16,273`
   Rust test, `-17` WGSL).
+- **Grand Canyon strata, relief and haze depth**
+  ([Plan 0154](plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md), **closed
+  2026-12-20**; no ADR): reshaped `--source ruins` purely in `apps/terrain` and `apps/ruins`
+  (`+0` `crates/*` changes, pure integer deterministic math) with alternating massive/ledge hard
+  cliff-formers and soft shale slope-formers (`ERODIBILITY`, `TALUS`, `CLIFF = 5`), ~2 deg
+  integer stratigraphic dip, thin-bed sub-lamination with stack/halo LUTs, soft-slope talus
+  scree, sheer-cliff `Canyon::rock_floor` continuity, sparse arid olive-sage desert scrub
+  (`~85–95%` exposed rock), cohesive warm sandy canyon-floor wash and iron-oxide red/terracotta/
+  cream-buff rock palette; calibrated global `HAZE_PEAK = 50.0` (keeping `--aerial N` and
+  `Media::haze_peak` configurable for Weather's humidity driver), guarded `outdoor_styles` off
+  `--source ruins` (`run/tables.rs`), re-blessed `media_dawn.png` and `ruins_lake.png` on
+  lavapipe and refreshed the six affected outdoor/ruins `docs/images/*.webp` (`+0` knobs;
+  `decor_cost time --scene canyon` `1.707 ms`, `-1.7%` vs Plan 0150; RTX 3080 Laptop Floor
+  `1920x1080` ruins `march GPU` p50 `5.331 ms` `canyon` / `5.117 ms` `overlook`, far live quads
+  `-13.0%` to `-13.6%`, loaded: indicative).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two

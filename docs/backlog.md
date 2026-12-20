@@ -19,7 +19,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Taken by open plans and ADRs
 
-- **Grand Canyon strata/palette, `HAZE_PEAK` calibration, 1 km horizon haze fade and ruins `outdoor_styles` guard**: [Plan 0154](plans/0154-grand-canyon-strata-relief-and-haze-depth.md).
 - **Castle daylight glass ([ADR-0121](adrs/0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md)), shadowed haze light shafts, dawn blotches/stripes, `castle_sun_nave_golden` fireflies, closed-hall sky glow and `cutaway_level.png` re-bless**: [Plan 0155](plans/0155-castle-daylight-glass-haze-shafts-and-interior-light.md).
 - **Unified 3D sun shadow walk ([ADR-0122](adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md)), giant-trunk settled sun, ruins-lake shadow strip, night `FAR_WALK` removal and distant wall streaks**: [Plan 0156](plans/0156-unified-3d-sun-walk-and-static-normals.md).
 - **Root `README.md` Bonsai/Voxelize `v0.99.0` redesign and full `shots.json` gallery re-shoot**: [Plan 0157](plans/0157-readme-redesign-and-post-polish-still-refresh.md).
@@ -59,13 +58,13 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 - [Projected world-space decals without material-row multiplication](backlog/look-and-light.md#projected-world-space-decals-without-material-row-multiplication-owner-2026-12-19) (12-19) — OBB scorch/blood/crack decal ring in `composite`
 - [Far-field contact GTAO with plane-distance bilateral filter](backlog/look-and-light.md#far-field-contact-gtao-with-plane-distance-bilateral-filter-owner-2026-12-19) (12-19) — after Plan 0156 if far cliffs need crease grounding
-- [Scene look presets and golden-hour atmosphere grade](backlog/look-and-light.md#scene-look-presets-and-golden-hour-atmosphere-grade-archreon-2026-12-01) (12-01) — after Plans 0154, 0159 & 0073
+- [Scene look presets and golden-hour atmosphere grade](backlog/look-and-light.md#scene-look-presets-and-golden-hour-atmosphere-grade-archreon-2026-12-01) (12-01) — after Plans 0159 & 0073 (0154 closed)
 - [Fallback mean leaking into entity/glass border pixels](backlog/look-and-light.md#a-fallbacks-mean-can-take-a-store-pixels-light-architect-2026-12-07) (12-07) — only if border tint shows
 - [Narrow far-normal band stalls bake queue](backlog/look-and-light.md#a-narrow-far-normal-band-stalls-the-bake-queue-architect-2026-12-06) (12-06) — next `bake/queue/tiers.rs` touch
 - [Parent sky mean mixes covered and open faces](backlog/look-and-light.md#a-parents-sky-mean-mixes-covered-and-open-faces-plan-0124-phase-7-2026-12-05) (12-05) — only if dim rooms show after Plan 0155
 - [One-second FSR 2 history settle after turn](backlog/look-and-light.md#a-second-of-settling-after-a-turn-fsr-2s-history-owner-2026-11-26) (11-26) — if named in window
 - [Exposure at pit mouth and dug interiors](backlog/look-and-light.md#the-exposure-at-a-pits-mouth-and-how-dug-interiors-should-look-owner-2026-11-20-2026-12-04) (11-20) — re-check under partial compensation
-- [Black band between canopy and sky at 20 m](backlog/look-and-light.md#a-black-band-between-the-forest-canopy-and-the-sky-seen-from-20-m-up-2026-11-26-2026-12-06) (11-26) — re-check after Plans 0153–0156
+- [Black band between canopy and sky at 20 m](backlog/look-and-light.md#a-black-band-between-the-forest-canopy-and-the-sky-seen-from-20-m-up-2026-11-26-2026-12-06) (11-26) — re-check after Plans 0155–0156 (0153–0154 closed)
 - [Mip exposure at chunk boundary face](backlog/look-and-light.md#mip-exposure-at-a-chunk-face-plan-0113-phase-4-2026-12-01) (12-01) — thin surface mips
 - [Fired list-lights visibility grain](backlog/look-and-light.md#the-fired-lights-grain-list-lights-visibility-on-a-running-mean-2026-11-18) (11-18) — when consumer fires flares
 - [`Uniform` emitter brick emits no light samples](backlog/look-and-light.md#a-uniform-emitter-brick-gives-no-light-samples-2026-11-13) (11-13) — solid `>= 8^3` emitters / lava
