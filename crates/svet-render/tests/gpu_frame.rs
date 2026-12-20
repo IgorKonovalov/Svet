@@ -512,15 +512,19 @@ const EXPOSURE_BUFFERS: u64 = 2 * 28 + 112 + 3 * 256;
 
 /// The visibility pair (two `rgba16float` targets, 8 B a lighting pixel each) and the light
 /// pass's visibility samples (`rgba8unorm`, 4 B) at 1280 x 720 (ADR-0070).
+/// The visibility pair (two `rgba16float` targets, 16 B a pixel) and the light pass's
+/// visibility samples (`rgba8unorm`, 4 B a pixel) at 1280 x 720, plus the half-res `sun_half`
+/// target (`rgba8unorm`, 4 B per 2x2 tile, 921 600 B, Plan 0156 Phase 2).
 const VIS_PAIR: u64 = (2 * 8 + 4) * 1280 * 720;
+const SUN_HALF: u64 = 4 * (1280 / 2) * (720 / 2);
 
 fn software() -> Option<(wgpu::Device, wgpu::Queue)> {
     svet_render::test_support::software_device(64 << 20, wgpu::Features::empty())
 }
 
 /// `frame_bytes` of a frame at 1280 x 720 with no upscaler (`Frame` alone) is its inventory
-/// (`with_direct_inventory` and `VIS_PAIR`: no emissive history, no reservoir) before the
-/// store's pool is allocated: 164 342 312 B. The live queue's start allocates the pool at
+/// (`with_direct_inventory`, `VIS_PAIR` and `SUN_HALF`: no emissive history, no reservoir) before
+/// the store's pool is allocated: 165 263 912 B. The live queue's start allocates the pool at
 /// `Lighting::bake_pool_bytes` (256 MiB) under the adapter's storage binding, 128 MiB on
 /// lavapipe (134 217 728 B).
 #[test]
@@ -538,8 +542,8 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
         assert_eq!(pool, 128u64 << 20);
     }
     println!("frame_bytes at 1280x720: {before} B before the store, pool {pool} B");
-    let base = with_direct_inventory(1280, 720) + VIS_PAIR;
-    assert_eq!(base, 164_342_312);
+    let base = with_direct_inventory(1280, 720) + VIS_PAIR + SUN_HALF;
+    assert_eq!(base, 165_263_912);
     assert_eq!(before, base);
     let world = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
@@ -587,7 +591,7 @@ fn frame_bytes_hold_the_visibility_pair() {
     assert_eq!(VIS_PAIR, 18_432_000);
     assert_eq!(
         frame.frame_bytes(),
-        with_direct_inventory(1280, 720) + VIS_PAIR
+        with_direct_inventory(1280, 720) + VIS_PAIR + SUN_HALF
     );
 }
 
@@ -637,7 +641,10 @@ fn frame_bytes_hold_the_direct_pair() {
         frame.frame_bytes()
     );
     assert_eq!(direct, 22_118_400);
-    assert_eq!(frame.frame_bytes(), without_direct + direct + VIS_PAIR);
+    assert_eq!(
+        frame.frame_bytes(),
+        without_direct + direct + VIS_PAIR + SUN_HALF
+    );
 }
 
 /// At scale 1.5 under FSR 2 for a 384 x 216 output the hit pass runs on 256 x 144 pixels and
@@ -1016,35 +1023,35 @@ fn temporal_lossless_cuts_match_baseline_and_drop_store_reads() {
         "frame 2 reads {r2} for {non_sky} non-sky px"
     );
     if !svet_render::test_support::hardware_named() {
-        // Lavapipe baselines (accum, direct, pair, moments; Plan 0153 folded far sky and
-        // still-camera temporal decay; direct hashes remain bit-identical to Plan 0149 Phase 2).
+        // Lavapipe baselines (accum, direct, pair, moments; Plan 0156 unified 3D sun walk and
+        // static far normals: frame 0 and still frame 1 match bit-for-bit with zero fade lag).
         assert_eq!(
             h0,
             [
-                0x45ba_30fc_08e7_4ddd,
-                0x3ba3_03fb_e1fe_c352,
-                0x88ab_086d_8612_0240,
-                0xbafc_4960_f96d_8750,
+                0x3df8_20d7_e235_2f60,
+                0xb3aa_3104_df07_0329,
+                0x6bdf_7cc0_226f_c492,
+                0xeb12_f153_973c_d72d,
             ],
             "frame 0 outputs shifted"
         );
         assert_eq!(
             h1,
             [
-                0x45ba_30fc_08e7_4ddd,
-                0x3ba3_03fb_e1fe_c352,
-                0xffff_8d4b_1c77_b191,
-                0x414a_f00a_1f4d_13f4,
+                0x3df8_20d7_e235_2f60,
+                0xb3aa_3104_df07_0329,
+                0x6bdf_7cc0_226f_c492,
+                0xeb12_f153_973c_d72d,
             ],
             "frame 1 outputs shifted"
         );
         assert_eq!(
             h2,
             [
-                0x9d76_4c46_0b65_53e0,
-                0x63e7_27ff_70a8_9803,
-                0x8e94_3552_1e04_56eb,
-                0x6282_7fd2_b081_cec7,
+                0x38bb_d42e_c0d1_2b4e,
+                0x47c8_5cc1_2581_b357,
+                0x25f1_32f2_27ea_0099,
+                0x5b31_1ecd_9a68_5a85,
             ],
             "frame 2 outputs shifted"
         );
