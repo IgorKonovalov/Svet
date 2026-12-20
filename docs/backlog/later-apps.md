@@ -15,17 +15,17 @@ Interactive voxel authoring tools for `svet-editor` / `flythrough` (zero gamepla
 ## Full editor placing interface and asset browser (owner, 2026-11-18, 2026-12-11)
 
 Remaining multi-round `svet-editor` (`egui`, `ADR-0115`) items after [Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md) and [Plans 0169](../plans/done/0169-editor-smoothness-rmb-focus-hud-and-inspector.md)–[0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md) (which take RMB edit/latch focus, live `.vox` import/asset browser & 3D ghost placement, and the `Profiler` dock tab): 3D viewport transform/snapping gizmos on already-placed entities/lights, clearance/operation preview, and symmetry/copy-as-prefab extraction from world regions.
-**Pick up:** one focused two-day `svet-editor` plan per round after [Plan 0170](../plans/0170-live-vox-import-and-3d-ghost-placement.md), guided by owner interviews.
+**Pick up:** one focused two-day `svet-editor` plan per round after [Plan 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md), guided by owner interviews.
 
 ## Editor setting tooltips and illustrated user manual (owner, 2026-12-20)
 
 Every setting, toggle, slider and action in `svet-editor`'s Inspector and top bar should show a concise hover tooltip explaining what it changes, its units/tradeoffs and any preconditions (sourced directly from `svet-inspect` / `toggles` metadata so tooltips never drift from the code), paired with an extensive `docs/editor.md` guide featuring screenshots, workflow walkthroughs and runnable examples (importing `.vox` assets, placing lights/entities/structures, worldgen contour/A-B overlays, and reading the `Profiler` tab).
-**Pick up:** right after [Plans 0170](../plans/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md) settle the core `svet-editor` UI.
+**Pick up:** right after [Plans 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md) settle the core `svet-editor` UI.
 
 ## Unified editor and engine tool modes and exit UX (owner, 2026-12-20)
 
 Placement and editing modes (entity placement, structure stamping, light placement, carve/dig, and camera flight) grew incrementally and need one coherent, intuitive tool state machine across both `svet-editor` and bare `flythrough`: an explicit active-tool indicator, one consistent unambiguous cancel/exit key inside the viewport, predictable transitions between tools and flight, and clean mode handoffs.
-**Pick up:** dedicated `/architect` interview + focused editor-UX plan right after [Plans 0170](../plans/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md).
+**Pick up:** dedicated `/architect` interview + focused editor-UX plan right after [Plans 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md).
 
 ## Heightmap import and greedy-meshed glTF and OBJ export in svet-assets (owner, 2026-12-19)
 

@@ -1,6 +1,6 @@
 # 0170: Live vox import and 3D ghost placement
 
-> **Status:** in-progress, 2026-12-20
+> **Status:** done, 2026-12-20 (PASS)
 > **Created:** 2026-12-19
 > **Milestone:** M6/M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0125, ADR-0124, ADR-0065, ADR-0066, ADR-0106, ADR-0115
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Import any MagicaVoxel `.vox` model directly inside a running `svet-editor` session—via `File -> Import .vox...` (`egui` file browser with `.vox` preview), OS drag-and-drop onto the window, or `import\t<path>`—with zero world reload: append new `.vox` palette and `MATL` glass/emission rows live into an append-only `MAX_MATERIALS = 4096` slab (`256 KiB` pre-sized GPU buffer), add the asset and its rendered voxel icon to the Project/Assets panel (with optional copy to `assets/structures/`), and place it immediately in the 3D viewport via a live ghost preview either as stamped world voxels (`Op::Stamp`) or as a rigid `svet-entity` prop ([ADR-0125](../adrs/0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md)).
+Import any MagicaVoxel `.vox` model directly inside a running `svet-editor` session—via `File -> Import .vox...` (`egui` file browser with `.vox` preview), OS drag-and-drop onto the window, or `import\t<path>`—with zero world reload: append new `.vox` palette and `MATL` glass/emission rows live into an append-only `MAX_MATERIALS = 4096` slab (`256 KiB` pre-sized GPU buffer), add the asset and its rendered voxel icon to the Project/Assets panel (with optional copy to `assets/structures/`), and place it immediately in the 3D viewport via a live ghost preview either as stamped world voxels (`Op::Stamp`) or as a rigid `svet-entity` prop ([ADR-0125](../../adrs/0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md)).
 
 ## Context & decision
 
-Today, double-clicking a `.vox` in `svet-editor` fires `open\t<path>`, tearing down and restarting the entire world because `World`'s `MaterialTable` and `GpuWorld`'s material buffer are frozen at startup (`setup::world_table`), and there is no way to browse or drop external `.vox` files into a live scene. Per [ADR-0125](../adrs/0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md), `WorldWriter` and `GpuWorld` gain append-only runtime material rows up to `MAX_MATERIALS = 4096` (`256 KiB` VRAM), and `svet-editor` drives live zero-reload `.vox` import and 3D ghost placement (World Stamp or Entity Prop) over one `import` protocol verb with zero external dialog dependencies.
+Today, double-clicking a `.vox` in `svet-editor` fires `open\t<path>`, tearing down and restarting the entire world because `World`'s `MaterialTable` and `GpuWorld`'s material buffer are frozen at startup (`setup::world_table`), and there is no way to browse or drop external `.vox` files into a live scene. Per [ADR-0125](../../adrs/0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md), `WorldWriter` and `GpuWorld` gain append-only runtime material rows up to `MAX_MATERIALS = 4096` (`256 KiB` VRAM), and `svet-editor` drives live zero-reload `.vox` import and 3D ghost placement (World Stamp or Entity Prop) over one `import` protocol verb with zero external dialog dependencies.
 
 ## Implementation phases
 
@@ -110,7 +110,7 @@ pub enum PlaceAs {
 
 - **Public API changed:** `svet_world::{MAX_MATERIALS, WorldWriter::append_materials}`, `svet_render::GpuWorld` appendable material upload
 - **Budget readings:** `docs/nfr.md` §3 `GpuWorld` material buffer (`256 KiB`), §4 live `.vox` import + stamp latency reading on RTX 3080
-- **Tip check:** exit 0 at `5e498efc` (`gpu_mirror` 3/3 + `gpu_shader_portability` 2/2 on RTX & llvmpipe, `gpu_editor` on llvmpipe including soak test, `clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `ci-cheap.mjs` 22/22; workspace `quick` 1812/1816 with 4 `flythrough` library-roster fails solely from untracked Phase 4 `apps/flythrough/assets/structures/lantern_shrine/`)
+- **Tip check:** exit 0 at `a94812f7` / `64f1b37d` (full workspace gate `2241/2241`, `svet-editor` gate `35/35`, `--sole` `7/7`, `gpu_mirror` `4/4` + `gpu_shader_portability` `2/2` on RTX & llvmpipe, `gpu_editor` soak `2/2` on RTX & llvmpipe, `svet-world` + `flythrough` lib `529/529`, `--no-default-features`, doctests, `clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `cargo deny check`, `ci-cheap.mjs` `22/22`)
 - **Outstanding `human` phases:** none (Phase 4 approved 2026-12-20 with Phase 3b wireframe thinning tweak and unified modes UX filed in `docs/backlog/later-apps.md`)
 
 ## Followups

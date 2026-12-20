@@ -1,8 +1,8 @@
 # ADR-0125: Runtime vox import appends rows to a fixed-capacity material slab without reloading the world
 
-> **Status:** proposed
+> **Status:** accepted, 2026-12-20
 > **Date:** 2026-12-19
-> **Related plan(s):** [Plan 0170](../plans/0170-live-vox-import-and-3d-ghost-placement.md). Refines [ADR-0065](0065-materials-are-data-a-table-file-in-the-rig-grammar-and-every-vox-palette-entry-becomes-a-row.md), [ADR-0066](0066-a-large-prefab-is-stored-as-bricks-and-its-stamp-is-a-placement-the-world-finishes-as-chunks-arrive.md), [ADR-0106](0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) and [ADR-0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md).
+> **Related plan(s):** [Plan 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md). Refines [ADR-0065](0065-materials-are-data-a-table-file-in-the-rig-grammar-and-every-vox-palette-entry-becomes-a-row.md), [ADR-0066](0066-a-large-prefab-is-stored-as-bricks-and-its-stamp-is-a-placement-the-world-finishes-as-chunks-arrive.md), [ADR-0106](0106-the-world-is-written-through-a-writer-it-was-moved-into-and-each-reader-follows-its-changes-by-its-own-cursor.md) and [ADR-0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md).
 
 ## Context
 
@@ -41,4 +41,8 @@ Use `rfd` instead of an `egui` directory browser. Rejected because on Linux `rfd
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above. Dated. Never rewrite the body.)_
+Accepted 2026-12-20 on Plan 0170's close (`64f1b37d` / `a94812f7`):
+- `World::materials()` returns `RwLockReadGuard<'_, MaterialTable>` while `WorldWriter::append_materials` (bridged through `Server::append_materials` in `svet-net`) appends up to `MAX_MATERIALS = 4096` atomically without mutating existing rows `0..len`. `LogFile` bumped to format `4` (`materials: Vec<Material>`, bit-exact `f32::to_bits`, keeping format 1–3 decode compatibility).
+- `GpuWorld` pre-allocates the `256 KiB` (`4096 × 64 B`) material buffer once and syncs material flags before chunk uploads so newly appended emissive and translucent rows render and enter `BakeQueue` immediately with zero buffer reallocation and zero bind-group rebuilds.
+- `structures::missing_rows` filters to palette indices actually referenced by `.vox` voxels so runtime imports do not waste slab slots on unused palette entries.
+- Shared semi-transparent 3D ghosts, screen-consistent hairline wireframe bounding boxes (both 12-edge `<= 64` and 8-corner `> 64` `CORNER_ARM = 32`), red carve silhouettes, and wall light placement previews (Analytic point light and stamped 3×3×3 Emissive voxel lamp) landed in `svet-render` (`entity.wgsl` / `hit.wgsl`) and `flythrough`, giving bare `flythrough` and `svet-editor` identical visuals; `svet_runtime::inspect::Roles::placement` drives the editor's contextual placement bar and tab-switch auto-exit without naming host entries.
