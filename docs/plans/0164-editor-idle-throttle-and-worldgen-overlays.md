@@ -1,6 +1,6 @@
 # 0164: Editor idle throttle and worldgen overlays
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress, 2026-12-20
 > **Created:** 2026-12-19
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0077, ADR-0107, ADR-0115
@@ -77,12 +77,15 @@ fn is_settled(&self) -> bool // true when camera still, tick held/idle, streamer
 
 | phase | owner | state |
 |---|---|---|
-| 1: `svet-editor` settled idle-draw throttle and `egui` GPU pass timer | dev | not started |
+| 1: `svet-editor` settled idle-draw throttle and `egui` GPU pass timer | dev | done |
 | 2: Warm `--pre-roll near` mode and multi-shot batching in `rehearse-window.mjs` | dev | not started |
 | 3: Top-down elevation/contour and A/B split worldgen inspection overlays in `svet-editor` | dev | not started |
 | 4: Owner window on `svet-editor` idle throttle and worldgen overlays | human | not started |
 
 ### Notes
+
+- Phase 1 deviation (files inside plan-named crates): added `Flythrough::is_settled` (`apps/flythrough/src/app.rs`, `apps/flythrough/src/run/{frame,hold,mod}.rs`, `apps/flythrough/src/test_support/unit.rs`) and `svet_app::shell::{RedrawPlan, plan_redraw}` + unit tests (`crates/svet-app/src/shell_tests.rs`) so `svet-editor` over `flythrough` implements `InspectApp::is_settled` and CPU tests drive the real shell scheduler directly.
+- Phase 1 ABBA ran under workstation CPU cap (`3301/4683 MHz`, 1-min load `7.21-8.99`) and is labelled loaded/capped indicative in `docs/nfr.md` §2 and `docs/nfr/02-frame-budget.md`.
 
 ### Close triggers
 

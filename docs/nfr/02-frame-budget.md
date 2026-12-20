@@ -2039,6 +2039,20 @@ CPU, under `+0.3 ms` GPU), as main-thread and GPU frame p50 ratios.
   run's own pass timers; egui's pass has no timer, so its GPU cost is unattributed.
 - Close ruling (Plan 0138, 2026-12-12): no miss, since a third control run can only widen the
   spread; a quiet, uncapped re-read with a timer on egui's pass is owed (`docs/backlog.md`).
+- Plan 0164 Phase 1 (`egui-wgpu` `PassTimer` enabled, 2-pair interleaved ABBA `fly-1`/`ed-1`/`ed-2`/`fly-2`
+  at 1920 x 1080 `Profile::Floor`, `--source ruins --path ruins --path-mode bench --settle-far
+  --frames 600 --report --profiler-dump`, 30-frame P0 warmup, exclusive perf lock, ROG Zephyrus
+  G15 GA503QS, Ryzen 9 5900HS CPU-capped `3301/4683 MHz`, RTX 3080 Laptop 8 GB driver `615.78.08`
+  P0 `1545-1755 MHz`, 1-minute load `7.21-8.99`, loaded/capped: indicative, 2026-12-20;
+  [`docs/plans/logs/0164.md`](../plans/logs/0164.md)):
+  - `flythrough` (`run.json` 479 flight frames): wall p50 `22.279` / `22.305` ms (mean `22.292`),
+    CPU p50 `13.260` / `13.241` ms (mean `13.251`), march GPU p50 `5.530` / `5.541` ms (mean `5.536`).
+  - `svet-editor` (panels shown): wall p50 `22.851` / `22.845` ms (mean `22.848`, **`+0.556 ms`**),
+    CPU p50 `13.329` / `12.832` ms (mean `13.081`; `profile-top` egui CPU scopes `0.416` ms `pass`
+    + `0.156` ms `tessellate` = **`+0.57 ms`** p50), march GPU p50 `5.543` / `5.544` ms (mean `5.544`),
+    **`egui` GPU pass `PassTimer` p50 `0.039` / `0.039` ms (p99 `0.070` / `0.062` ms over 599 samples)**,
+    total GPU delta `+0.047 ms` (well under `< +0.3 ms`). Quiet uncapped re-read still owed when
+    the box is quiet.
 
 ## Canyon shadows, far sky and profile parity (Plan 0153)
 

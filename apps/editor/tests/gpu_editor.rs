@@ -1,11 +1,14 @@
-//! The editor's frame on the software adapter (Plan 0138 Phase 1): the run renders into the
-//! scene panel's target and the panels are drawn around it into the surface, the scene's
-//! texels reaching the surface as written.
+//! The editor's GPU tests on the software adapter (lavapipe):
+//! - `egui_gpu_timer_reads_nonzero_ms` (Plan 0164 Phase 1, `< 25 s` on lavapipe): runs `Editor`
+//!   over a minimal `InspectApp` and verifies non-zero `egui-wgpu` GPU `PassTimer` readout.
+//! - `the_scene_rect_is_the_runs_target` (Plan 0138 Phase 1, soak): renders `Flythrough` into
+//!   the scene panel's target and checks the scene's texels reach the surface byte for byte.
 
 use flythrough::app::Flythrough;
-use svet_app::{App, Gpu, Input};
-use svet_editor::app::{Editor, Layout};
+use svet_app::{App, Flow, Gpu, Input};
+use svet_editor::app::{Editor, InspectApp, Layout};
 use svet_render::wgpu;
+use svet_runtime::inspect::{Glance, Session};
 
 /// The surface: 640 x 360, `Rgba8Unorm` as the headless shell makes it.
 const SIZE: [u32; 2] = [640, 360];
@@ -179,4 +182,141 @@ fn the_scene_rect_is_the_runs_target() {
     let (px, py) = (x + w + 4, y + h / 2);
     let at = ((py * SIZE[0] + px) * 4) as usize;
     assert_eq!(composed[at..at + 4], editor.panel_fill());
+    let egui_ms = editor
+        .read_egui_gpu_ms()
+        .expect("egui GPU pass timer on lavapipe");
+    assert!(
+        egui_ms > 0.0 && egui_ms.is_finite(),
+        "expected non-zero finite egui GPU pass time, got {egui_ms}"
+    );
+}
+
+/// Lightweight `InspectApp` clearing the offscreen scene texture to a solid colour so GPU editor
+/// tests verify `egui-wgpu` timing and compositing without building a full voxel world.
+struct SolidApp {
+    color: wgpu::Color,
+}
+
+impl App for SolidApp {
+    fn init(&mut self, _gpu: &Gpu) {}
+
+    fn frame(&mut self, gpu: &Gpu, _input: &Input, _dt: f32, surface: &wgpu::TextureView) -> Flow {
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("solid scene"),
+            });
+        {
+            let _pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("solid scene"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: surface,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(self.color),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+        }
+        gpu.queue.submit([enc.finish()]);
+        Flow::Continue
+    }
+}
+
+impl InspectApp for SolidApp {
+    fn inspect_line(&mut self, _session: &mut Session, _line: &str, out: &mut Vec<String>) {
+        out.push("ok".to_owned());
+    }
+
+    fn glance(&self, dt: f32) -> Option<Glance> {
+        Some(Glance {
+            frame_ms: dt * 1e3,
+            main_ms: 0.5,
+            bake_ms: None,
+            gpu_ms: None,
+        })
+    }
+
+    fn held(&self) -> Option<(bool, u64)> {
+        Some((true, 0))
+    }
+
+    fn camera_basis(&self) -> Option<[[f32; 3]; 3]> {
+        None
+    }
+
+    fn notice(&self) -> Option<&str> {
+        None
+    }
+
+    fn is_settled(&self) -> bool {
+        true
+    }
+}
+
+/// Plan 0164 Phase 1: `Editor` instruments the `egui-wgpu` render pass with `PassTimer` and
+/// reads back a finite, non-zero GPU pass duration on lavapipe (`< 25 s`).
+#[test]
+fn egui_gpu_timer_reads_nonzero_ms() {
+    let Some(adapter) = svet_render::test_support::software_adapter() else {
+        return;
+    };
+    let mut editor = Editor::new(SolidApp {
+        color: wgpu::Color {
+            r: 0.1,
+            g: 0.3,
+            b: 0.6,
+            a: 1.0,
+        },
+    });
+    let (features, limits) = editor.device_request(&adapter);
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: features,
+        required_limits: limits,
+        ..Default::default()
+    }))
+    .expect("a device");
+    assert!(
+        device.features().contains(wgpu::Features::TIMESTAMP_QUERY),
+        "software adapter (lavapipe) must expose TIMESTAMP_QUERY for egui GPU pass timing"
+    );
+    let gpu = Gpu {
+        adapter,
+        device,
+        queue,
+        surface_format: FORMAT,
+        surface_color_space: None,
+        size: SIZE,
+    };
+    editor.init(&gpu);
+    let surface = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("surface"),
+        size: wgpu::Extent3d {
+            width: SIZE[0],
+            height: SIZE[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = surface.create_view(&wgpu::TextureViewDescriptor::default());
+    let input = Input::default();
+    for _ in 0..FRAMES {
+        editor.frame(&gpu, &input, 1.0 / 60.0, &view);
+    }
+    let ms = editor
+        .read_egui_gpu_ms()
+        .expect("egui PassTimer should be active");
+    assert!(
+        ms > 0.0 && ms.is_finite(),
+        "expected non-zero finite egui GPU pass duration, got {ms}"
+    );
+    assert_eq!(editor.egui_gpu_ms(), Some(ms));
 }

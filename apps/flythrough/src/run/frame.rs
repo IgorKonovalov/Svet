@@ -262,6 +262,13 @@ impl Run {
         if self.frame == 0 {
             self.write_start_text();
         }
+        let cam_still = self.prev_camera == Some(self.fly.camera);
+        self.prev_camera = Some(self.fly.camera);
+        if cam_still {
+            self.still_frames = self.still_frames.saturating_add(1);
+        } else {
+            self.still_frames = 0;
+        }
         let drawn = self.frame;
         self.far_live_step();
         let flow = self.draw(gpu, surface, t0, dt);
@@ -692,5 +699,70 @@ impl Run {
             return Flow::Exit;
         }
         Flow::Continue
+    }
+
+    /// Whether camera, simulation tick, streamer and bake queue have settled so a host shell
+    /// (such as `svet-editor`) may throttle redraws to a 1 Hz glance heartbeat.
+    pub(crate) fn is_settled(&self) -> bool {
+        const SETTLED_STILL_FRAMES: u32 = 32;
+        if self.loading.is_some()
+            || self.switch
+            || self.retree
+            || self.failure.is_some()
+            || self.player.is_some()
+            || self.pilot.is_some()
+            || self.args.glide.is_some()
+            || self.modes.pan.is_some()
+            || self.still_frames < SETTLED_STILL_FRAMES
+            || self.held.has_pending_steps()
+        {
+            return false;
+        }
+        if !self.held.paused()
+            && (self.modes.clock.running
+                || self.modes.pulse
+                || self.modes.walkers.walking
+                || !self.modes.walkers.placed.is_empty()
+                || self.modes.lights.lights.iter().any(|l| l.flight.is_some())
+                || self.structure_placed.is_some())
+        {
+            return false;
+        }
+        let Some(gfx) = self.gfx.as_ref() else {
+            return false;
+        };
+        if let Some(stream) = self.stream.as_ref() {
+            let Some(st) = stream.stats else {
+                return false;
+            };
+            if st.queued > 0 || st.in_flight > 0 || gfx.mirror.pending_chunks() > 0 {
+                return false;
+            }
+            if self.far_placed && stream.streamer.config().residency.clip.is_some() {
+                if st.queued_clip > 0 || st.clip_in_flight > 0 {
+                    return false;
+                }
+                if let Some(f) = gfx.mirror.far_stats()
+                    && f.pending > 0
+                    && f.deferred_syncs < u64::from(svet_runtime::startup::FAR_STALL_SYNCS)
+                {
+                    return false;
+                }
+            }
+        } else if gfx.mirror.pending_chunks() > 0 {
+            return false;
+        }
+        if self.queue.step.draining() {
+            return false;
+        }
+        if gfx.frame.light().bake_queue().is_some()
+            && !self
+                .queue
+                .stats
+                .is_some_and(|st| crate::run::queue::drain_idle(&st))
+        {
+            return false;
+        }
+        true
     }
 }
