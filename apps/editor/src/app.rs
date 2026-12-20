@@ -4,12 +4,14 @@
 //! panel at one texel per pixel. A panel's click is a protocol line answered over the run in
 //! process ([`Flythrough::inspect_line`]).
 //!
-//! The input: while the panels have it, the shell's hook hands every event to egui and keeps
-//! keys, buttons and the wheel from the run, and the cursor is free. `Tab` or a click in the
-//! scene panel gives the view the input (the cursor grabbed, the keys the run's); `Esc` or
-//! `Tab` gives it back.
+//! The input (ADR-0124, Plan 0169 Phase 4b): pointer starts free over panels and the 3D scene.
+//! Clicking LMB inside the bare 3D viewport (outside panels, splitters, popups and overlay pills)
+//! focuses and grabs mouse+keyboard into the engine (`Esc` or `Tab` returns to `Cursor::Free`).
+//! Holding RMB inside the bare viewport also works for temporary flight (`WASD`/`QE`, wheel speed)
+//! until RMB release; holding MMB pans. Entering `F11` maximised view locks focus into the engine
+//! (`Tab` stays locked, `Esc` or `F11` exits back to the editor with `Cursor::Free`).
 
-use crate::chrome::{Chrome, glance_words};
+use crate::chrome::{Chrome, ViewInput, glance_words};
 pub use crate::chrome::{Layout, snap};
 use crate::link::Link;
 use crate::ui::overlay::{OverlayState, ViewportTextures, render_contour_rgba};
@@ -49,6 +51,16 @@ pub trait InspectApp: App {
     fn is_settled(&self) -> bool {
         false
     }
+    /// Monotonic generation bumped when host settings, scene hierarchy, or files change so
+    /// [`Editor`] skips redundant `tree`/`scene` protocol refreshes on clean frames (ADR-0124).
+    fn state_generation(&self) -> u64 {
+        0
+    }
+    /// Tells the hosted app whether it is embedded inside an editor window (ADR-0124) so it
+    /// suppresses duplicate bitmap HUD/meter/menu overlays in favour of `egui` viewport pills.
+    fn set_embedded(&mut self, embedded: bool) {
+        let _ = embedded;
+    }
 }
 
 #[cfg(feature = "flythrough")]
@@ -80,6 +92,14 @@ impl InspectApp for flythrough::app::Flythrough {
     fn is_settled(&self) -> bool {
         flythrough::app::Flythrough::is_settled(self)
     }
+
+    fn state_generation(&self) -> u64 {
+        flythrough::app::Flythrough::state_generation(self)
+    }
+
+    fn set_embedded(&mut self, embedded: bool) {
+        flythrough::app::Flythrough::set_embedded(self, embedded);
+    }
 }
 
 /// The run's offscreen target, at the scene panel's size, and its texture in egui.
@@ -100,6 +120,23 @@ const SCENE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT
 const REF_SCENE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDING
     .union(wgpu::TextureUsages::COPY_DST)
     .union(wgpu::TextureUsages::COPY_SRC);
+
+/// Window-free viewport input event routed through [`Editor::handle_viewport_event`], shared
+/// between [`App::window_event`] and CPU tests (ADR-0124).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ViewportEvent {
+    CursorMoved(egui::Pos2),
+    MouseButton {
+        button: MouseButton,
+        state: ElementState,
+    },
+    Key {
+        code: KeyCode,
+        state: ElementState,
+    },
+    Scroll,
+    Focused(bool),
+}
 
 /// The editor: any [`InspectApp`], its protocol session, and egui's state.
 pub struct Editor<A> {
@@ -126,6 +163,15 @@ pub struct Editor<A> {
     ref_scene: Option<Scene>,
     /// Rasterized top-down elevation/contour map texture managed by `egui`.
     contour_tex: Option<egui::TextureHandle>,
+    /// Window scale factor (`pixels_per_point`) supplied before `init` and on DPI changes so
+    /// `scene_guess_scaled` matches Frame 1's `scene_px` without reallocating (ADR-0124).
+    scale_factor: f32,
+    /// Latest pointer position in logical points (updated immediately on `CursorMoved`).
+    pointer_pos: Option<egui::Pos2>,
+    /// Last `InspectApp::state_generation` synchronized into `chrome.model.tree`/`scene`.
+    last_state_gen: Option<u64>,
+    /// Whether the `Readings` tab was open on the previous frame (polls immediately on open).
+    readings_was_open: bool,
     /// The size the run was last told of (its `init` or `resized`).
     run_size: [u32; 2],
     /// The scene panel's rect in pixels, `[x, y, w, h]`, from the last layout.
@@ -175,19 +221,6 @@ fn is_input(event: &WindowEvent) -> bool {
     )
 }
 
-/// The key `event` presses, if any (a repeat counts).
-fn pressed(event: &WindowEvent) -> Option<KeyCode> {
-    match event {
-        WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-            match event.physical_key {
-                PhysicalKey::Code(c) => Some(c),
-                PhysicalKey::Unidentified(_) => None,
-            }
-        }
-        _ => None,
-    }
-}
-
 impl<A: InspectApp> Editor<A> {
     /// The editor around `app`, in the default layout.
     pub fn new(app: A) -> Self {
@@ -195,7 +228,8 @@ impl<A: InspectApp> Editor<A> {
     }
 
     /// The editor around `app` in `layout`.
-    pub fn with_layout(app: A, layout: Layout) -> Self {
+    pub fn with_layout(mut app: A, layout: Layout) -> Self {
+        app.set_embedded(true);
         let roles = app.roles();
         Self {
             app,
@@ -216,6 +250,10 @@ impl<A: InspectApp> Editor<A> {
             scene: None,
             ref_scene: None,
             contour_tex: None,
+            scale_factor: 1.0,
+            pointer_pos: None,
+            last_state_gen: None,
+            readings_was_open: false,
             run_size: [0, 0],
             scene_px: [0, 0, 0, 0],
             release: false,
@@ -223,6 +261,93 @@ impl<A: InspectApp> Editor<A> {
             egui_repaint_now: false,
             frames: 0,
         }
+    }
+
+    /// Sets the window scale factor (`pixels_per_point`) used for HiDPI initial target sizing.
+    pub fn set_scale_factor(&mut self, scale_factor: f32) {
+        if scale_factor.is_finite() && scale_factor > 0.0 {
+            self.scale_factor = scale_factor;
+        }
+    }
+
+    /// Initializes `run_size` using the HiDPI startup guess (`scene_guess_scaled`) for CPU-only
+    /// layout tests that mirror [`App::init`].
+    pub fn init_layout_for(&mut self, surface_size: [u32; 2]) -> [u32; 2] {
+        let size = self
+            .chrome
+            .layout
+            .scene_guess_scaled(surface_size, self.scale_factor);
+        self.run_size = size;
+        size
+    }
+
+    /// The size in physical pixels the hosted app was last initialised or resized to.
+    pub fn run_size(&self) -> [u32; 2] {
+        self.run_size
+    }
+
+    /// Whether a resizable panel splitter is currently being dragged.
+    pub fn splitter_dragging(&self) -> bool {
+        self.chrome.splitter_dragging
+    }
+
+    /// Toggles `F11` pure fullscreen view (hides all panels and viewport pills and locks engine
+    /// focus on entry; restores chrome and `Cursor::Free` on exit).
+    pub fn toggle_full(&mut self) {
+        let was_active = self.chrome.view_input.active();
+        self.chrome.toggle_full();
+        if self.chrome.view_input.active() {
+            self.clear_egui_focus();
+        } else if was_active {
+            self.release = true;
+        }
+        self.input_dirty = true;
+    }
+
+    /// Exits `F11` maximised view if active, restoring editor chrome and `Cursor::Free`.
+    pub fn exit_full(&mut self) {
+        if !self.chrome.full {
+            return;
+        }
+        self.chrome.set_full(false);
+        self.release = true;
+        self.input_dirty = true;
+    }
+
+    /// Surrenders any focused `egui` widget (such as a search box) when the 3D viewport takes
+    /// focus so returning to the editor does not leave a stale text-edit focus.
+    fn clear_egui_focus(&self) {
+        self.ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
+    }
+
+    /// Whether `F11` pure fullscreen view is active.
+    pub fn is_full(&self) -> bool {
+        self.chrome.full
+    }
+
+    /// Toggles viewport overlay pills outside `F11`.
+    pub fn set_pills_visible(&mut self, visible: bool) {
+        self.chrome.hide_pills = !visible;
+        self.input_dirty = true;
+    }
+
+    /// Interactive viewport pill rects painted on the last frame (in logical points).
+    pub fn pill_rects(&self) -> &[egui::Rect] {
+        &self.chrome.pill_rects
+    }
+
+    /// Top-right timing pill rect painted on the last frame, if visible (in logical points).
+    pub fn timing_pill_rect(&self) -> Option<egui::Rect> {
+        self.chrome.timing_pill_rect
+    }
+
+    /// Top-right axis gizmo bounding rect painted on the last frame, if visible (in logical points).
+    pub fn gizmo_rect(&self) -> Option<egui::Rect> {
+        self.chrome.gizmo_rect
     }
 
     /// The scene panel's rect in pixels, `[x, y, w, h]`, from the last frame's layout.
@@ -258,12 +383,23 @@ impl<A: InspectApp> Editor<A> {
 
     /// Whether the view has the input.
     pub fn view_has_input(&self) -> bool {
-        self.chrome.view
+        self.chrome.view_input.active()
+    }
+
+    /// Current viewport input mode (`Free`, `RmbFly`, `MmbPan`, or `Latched`).
+    pub fn view_input(&self) -> ViewInput {
+        self.chrome.view_input
     }
 
     /// The panels' model.
     pub fn model(&self) -> &Model {
         &self.chrome.model
+    }
+
+    /// Mutably borrow the panels' model (marks input dirty).
+    pub fn model_mut(&mut self) -> &mut Model {
+        self.input_dirty = true;
+        &mut self.chrome.model
     }
 
     /// Borrow the hosted [`InspectApp`].
@@ -460,7 +596,67 @@ impl<A: InspectApp> Editor<A> {
         }
     }
 
-    /// Sends `lines` over the run, then the tree's ask when one is due.
+    /// Runs one `egui` layout pass and sends any panel commands without touching a GPU device,
+    /// returning `Some([w, h])` when `fit_scene` would reallocate and invoke `InspectApp::resized`
+    /// (suppressed mid-splitter-drag and committed on pointer release, ADR-0124).
+    pub fn step_ui_cpu(
+        &mut self,
+        raw: egui::RawInput,
+        surface_size: [u32; 2],
+        dt: f32,
+    ) -> Option<[u32; 2]> {
+        let textures = ViewportTextures {
+            scene_size: (self.run_size[0] > 0 && self.run_size[1] > 0).then_some(self.run_size),
+            ..ViewportTextures::default()
+        };
+        let (mut full, send, _, egui_repaint_now) =
+            self.run_ui_pass(raw, textures, surface_size, dt);
+        full.textures_delta.clear();
+        self.send(&send);
+        let target = [self.scene_px[2], self.scene_px[3]];
+        let resize = (!self.chrome.splitter_dragging && self.run_size != target).then(|| {
+            self.run_size = target;
+            target
+        });
+        self.note_frame_drawn(egui_repaint_now, !send.is_empty());
+        resize
+    }
+
+    /// Shared `egui` UI layout pass used by both [`App::frame`] and [`Self::step_ui_cpu`].
+    fn run_ui_pass(
+        &mut self,
+        raw: egui::RawInput,
+        textures: ViewportTextures,
+        surface_size: [u32; 2],
+        dt: f32,
+    ) -> (egui::FullOutput, Vec<String>, bool, bool) {
+        let ctx = self.ctx.clone();
+        let mut send = Vec::new();
+        let mut overlay_changed = false;
+        let c = &mut self.chrome;
+        c.glance = self.app.glance(dt).as_ref().map(glance_words);
+        c.held = self.app.held();
+        c.basis = self.app.camera_basis();
+        if let Some(n) = self.app.notice()
+            && c.model.log.lines.last().is_none_or(|(_, last)| last != n)
+        {
+            let at = ctx.input(|i| i.time);
+            c.model.log.push(at, n);
+        }
+        let full = ctx.run_ui(raw, |ui| {
+            (send, self.scene_px, overlay_changed) =
+                self.chrome.panels_with_overlays(ui, textures, surface_size);
+        });
+        let egui_repaint_now = full
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .is_some_and(|v| v.repaint_delay.is_zero());
+        (full, send, overlay_changed, egui_repaint_now)
+    }
+
+    /// Sends `lines` over the run, then refreshes `tree`/`scene` only when host state changed
+    /// (`state_generation()`) or a command ran, and polls `rows\t*` only while `Readings` is open
+    /// (ADR-0124).
     fn send(&mut self, lines: &[String]) {
         let mut link = RunLink {
             app: &mut self.app,
@@ -476,8 +672,190 @@ impl<A: InspectApp> Editor<A> {
                     .map_or(String::new(), |r| r.replace('\t', " "))
             );
         }
-        if !lines.is_empty() || self.frames.is_multiple_of(TREE_EVERY_FRAMES) {
-            self.chrome.model.refresh(&mut link);
+        let state_gen = link.app.state_generation();
+        let dirty = !lines.is_empty() || self.last_state_gen != Some(state_gen);
+        if dirty && self.chrome.model.refresh_tree_and_scene(&mut link) {
+            self.last_state_gen = Some(link.app.state_generation());
+        }
+        let readings_open =
+            self.chrome.model.readings_open() && !self.chrome.full && self.chrome.layout.dock > 0.0;
+        if readings_open {
+            if !self.readings_was_open || dirty || self.frames.is_multiple_of(TREE_EVERY_FRAMES) {
+                self.chrome.model.refresh_readings(&mut link);
+            }
+            self.readings_was_open = true;
+        } else {
+            self.readings_was_open = false;
+        }
+    }
+
+    /// Guard width in logical points around resizable panel seams so splitter grabs can never
+    /// trigger viewport LMB/RMB focus.
+    fn splitter_guard_pt(&self) -> f32 {
+        self.ctx.global_style().interaction.resize_grab_radius_side + 3.0
+    }
+
+    /// Whether `pos` (in logical points) lies inside the bare 3D scene viewport and strictly
+    /// outside all `egui` panels, splitter handles, popups, floating windows, viewport pills and
+    /// overlay controls (Plan 0169 Phase 4b).
+    fn pointer_in_scene(&self, pos: egui::Pos2) -> bool {
+        let ppp = self.ctx.pixels_per_point().max(f32::EPSILON);
+        let [x, y, w, h] = self.scene_px.map(|v| v as f32 / ppp);
+        let rect = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h));
+        if !rect.contains(pos) {
+            return false;
+        }
+        if self.chrome.splitter_dragging
+            || self.chrome.pointer_in_viewport_ui(pos)
+            || self
+                .chrome
+                .pointer_in_splitter_margin(pos, rect, self.splitter_guard_pt())
+        {
+            return false;
+        }
+        if self.ctx.egui_is_using_pointer() || egui::Popup::is_any_open(&self.ctx) {
+            return false;
+        }
+        if let Some(layer) = self.ctx.layer_id_at(pos)
+            && layer.order != egui::Order::Background
+        {
+            return false;
+        }
+        true
+    }
+
+    /// Routes one normalized viewport event through the LMB-focus / RMB-hold / MMB-pan /
+    /// `Tab`-latch / `F11`-maximised state machine (ADR-0124, Plan 0169 Phase 4b). Returns
+    /// `Some(consumed)` when handled without forwarding to `egui`, or `None` when `egui` should
+    /// receive it and `is_input` decides.
+    pub fn handle_viewport_event(&mut self, event: ViewportEvent) -> Option<bool> {
+        self.input_dirty = true;
+        match event {
+            ViewportEvent::CursorMoved(pos) => {
+                self.pointer_pos = Some(pos);
+                return None;
+            }
+            ViewportEvent::Focused(false) => {
+                if self.chrome.view_input.active() {
+                    if !self.chrome.full {
+                        self.chrome.view_input = ViewInput::Free;
+                    }
+                    self.release = true;
+                }
+                return None;
+            }
+            ViewportEvent::Focused(true) => return None,
+            ViewportEvent::Key {
+                code: KeyCode::F11,
+                state: ElementState::Pressed,
+            } => {
+                self.toggle_full();
+                return Some(true);
+            }
+            ViewportEvent::Key {
+                code: KeyCode::Escape,
+                state: ElementState::Pressed,
+            } if self.chrome.full => {
+                self.exit_full();
+                return Some(true);
+            }
+            _ => {}
+        }
+
+        match self.chrome.view_input {
+            ViewInput::RmbFly => {
+                if matches!(
+                    event,
+                    ViewportEvent::MouseButton {
+                        button: MouseButton::Right,
+                        state: ElementState::Released,
+                    } | ViewportEvent::Key {
+                        code: KeyCode::Escape,
+                        state: ElementState::Pressed,
+                    }
+                ) {
+                    self.chrome.view_input = ViewInput::Free;
+                    self.release = true;
+                    return Some(true);
+                }
+                Some(false)
+            }
+            ViewInput::MmbPan => {
+                if matches!(
+                    event,
+                    ViewportEvent::MouseButton {
+                        button: MouseButton::Middle,
+                        state: ElementState::Released,
+                    } | ViewportEvent::Key {
+                        code: KeyCode::Escape,
+                        state: ElementState::Pressed,
+                    }
+                ) {
+                    self.chrome.view_input = ViewInput::Free;
+                    self.release = true;
+                    return Some(true);
+                }
+                Some(false)
+            }
+            ViewInput::Latched => {
+                if let ViewportEvent::Key {
+                    code,
+                    state: ElementState::Pressed,
+                } = event
+                {
+                    if code == KeyCode::Tab && self.chrome.full {
+                        // In `F11` maximised view, `Tab` must not unfocus or open a hidden menu.
+                        return Some(true);
+                    }
+                    if matches!(code, KeyCode::Escape | KeyCode::Tab) {
+                        self.chrome.view_input = ViewInput::Free;
+                        self.release = true;
+                        return Some(true);
+                    }
+                }
+                Some(false)
+            }
+            ViewInput::Free => {
+                let pos = self
+                    .pointer_pos
+                    .or_else(|| self.ctx.input(|i| i.pointer.latest_pos()));
+                let in_scene = pos.is_some_and(|p| self.pointer_in_scene(p));
+                match event {
+                    ViewportEvent::MouseButton {
+                        button: MouseButton::Left,
+                        state: ElementState::Pressed,
+                    } if in_scene => {
+                        self.chrome.view_input = ViewInput::Latched;
+                        self.clear_egui_focus();
+                        // Consume the focus-entry click so focusing the viewport does not dig.
+                        Some(true)
+                    }
+                    ViewportEvent::MouseButton {
+                        button: MouseButton::Right,
+                        state: ElementState::Pressed,
+                    } if in_scene => {
+                        self.chrome.view_input = ViewInput::RmbFly;
+                        // Forward RMB down so `Fly::update` sees `button_held(Right)` for wheel
+                        // fly-speed scaling.
+                        Some(false)
+                    }
+                    ViewportEvent::MouseButton {
+                        button: MouseButton::Middle,
+                        state: ElementState::Pressed,
+                    } if in_scene => {
+                        self.chrome.view_input = ViewInput::MmbPan;
+                        Some(false)
+                    }
+                    ViewportEvent::Key {
+                        code: KeyCode::Tab,
+                        state: ElementState::Pressed,
+                    } if !self.ctx.egui_wants_keyboard_input() => {
+                        self.chrome.view_input = ViewInput::Latched;
+                        Some(true)
+                    }
+                    _ => None,
+                }
+            }
         }
     }
 
@@ -556,6 +934,10 @@ impl<A: InspectApp> App for Editor<A> {
         self.app.splash(gpu, surface)
     }
 
+    fn set_scale_factor(&mut self, scale_factor: f32) {
+        Editor::set_scale_factor(self, scale_factor);
+    }
+
     fn init(&mut self, gpu: &Gpu) {
         // Dithering off and nearest sampling: the scene's texels reach the surface as the run
         // wrote them.
@@ -565,7 +947,10 @@ impl<A: InspectApp> App for Editor<A> {
             egui_wgpu::RendererOptions::PREDICTABLE,
         ));
         self.egui_timer = PassTimer::new(&gpu.device, &gpu.queue);
-        let size = self.chrome.layout.scene_guess(gpu.size);
+        let size = self
+            .chrome
+            .layout
+            .scene_guess_scaled(gpu.size, self.scale_factor);
         self.run_size = size;
         self.app.init(&scene_gpu(gpu, size));
         self.fit_scene(gpu, size);
@@ -592,67 +977,77 @@ impl<A: InspectApp> App for Editor<A> {
     }
 
     fn window_event(&mut self, window: &Window, event: &WindowEvent) -> bool {
-        let winit = self.winit.get_or_insert_with(|| {
-            egui_winit::State::new(
+        if self.winit.is_none() {
+            self.winit = Some(egui_winit::State::new(
                 self.ctx.clone(),
                 egui::ViewportId::ROOT,
                 window,
                 Some(window.scale_factor() as f32),
                 None,
                 None,
-            )
-        });
+            ));
+        }
         if matches!(event, WindowEvent::RedrawRequested) {
-            if let Some(p) = self.platform.take() {
-                winit.handle_platform_output(window, p);
+            if let Some(winit) = self.winit.as_mut() {
+                if let Some(p) = self.platform.take() {
+                    winit.handle_platform_output(window, p);
+                }
+                self.raw = Some(winit.take_egui_input(window));
             }
-            self.raw = Some(winit.take_egui_input(window));
             return false;
         }
         self.input_dirty = true;
-        let key = pressed(event);
-        if key == Some(KeyCode::F11) {
-            self.chrome.toggle_full();
-            return true;
-        }
-        if self.chrome.view {
-            if matches!(key, Some(KeyCode::Escape | KeyCode::Tab)) {
-                self.chrome.view = false;
-                self.release = true;
-                return true;
+        let ppp = window.scale_factor() as f32;
+        let mapped = match event {
+            WindowEvent::CursorMoved { position, .. } => {
+                let scale = if ppp > 0.0 { ppp } else { 1.0 };
+                Some(ViewportEvent::CursorMoved(egui::pos2(
+                    position.x as f32 / scale,
+                    position.y as f32 / scale,
+                )))
             }
-            if !is_input(event) {
+            WindowEvent::MouseInput { state, button, .. } => Some(ViewportEvent::MouseButton {
+                button: *button,
+                state: *state,
+            }),
+            WindowEvent::KeyboardInput { event, .. } => match event.physical_key {
+                PhysicalKey::Code(code) => Some(ViewportEvent::Key {
+                    code,
+                    state: event.state,
+                }),
+                PhysicalKey::Unidentified(_) => None,
+            },
+            WindowEvent::MouseWheel { .. } => Some(ViewportEvent::Scroll),
+            WindowEvent::Focused(focused) => Some(ViewportEvent::Focused(*focused)),
+            _ => None,
+        };
+        if let Some(ve) = mapped
+            && let Some(consumed) = self.handle_viewport_event(ve)
+        {
+            if !consumed
+                && !is_input(event)
+                && let Some(winit) = self.winit.as_mut()
+            {
+                let _ = winit.on_window_event(window, event);
+            }
+            return consumed;
+        }
+        if self.chrome.view_input.active() {
+            if !is_input(event)
+                && let Some(winit) = self.winit.as_mut()
+            {
                 let _ = winit.on_window_event(window, event);
             }
             return false;
         }
-        let click = matches!(
-            event,
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Left,
-                ..
-            }
-        );
-        let ppp = self.ctx.pixels_per_point();
-        let [x, y, w, h] = self.scene_px.map(|v| v as f32 / ppp);
-        let in_scene = self.ctx.input(|i| i.pointer.latest_pos()).is_some_and(|p| {
-            egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h)).contains(p)
-                && !self.chrome.overlay.pointer_in_controls(p)
-        });
-        // A field being typed in (the console's) keeps its `Tab`.
-        let tab = key == Some(KeyCode::Tab) && !self.ctx.egui_wants_keyboard_input();
-        let click = click && in_scene;
-        if tab || click {
-            self.chrome.view = true;
-            return true;
+        if let Some(winit) = self.winit.as_mut() {
+            let _ = winit.on_window_event(window, event);
         }
-        let _ = winit.on_window_event(window, event);
         is_input(event)
     }
 
     fn cursor(&self) -> Cursor {
-        if self.chrome.view {
+        if self.chrome.view_input.active() {
             Cursor::Grabbed
         } else {
             Cursor::Free
@@ -673,39 +1068,24 @@ impl<A: InspectApp> App for Editor<A> {
             )),
             ..Default::default()
         });
-        let ctx = self.ctx.clone();
         let textures = ViewportTextures {
             scene: self.scene.as_ref().map(|s| s.id),
+            scene_size: self.scene.as_ref().map(|s| s.size),
             reference: self.ref_scene.as_ref().map(|s| s.id),
             contour: self.contour_tex.as_ref().map(egui::TextureHandle::id),
         };
-        let mut send = Vec::new();
-        let mut overlay_changed = false;
-        let c = &mut self.chrome;
-        c.glance = self.app.glance(dt).as_ref().map(glance_words);
-        c.held = self.app.held();
-        c.basis = self.app.camera_basis();
-        if let Some(n) = self.app.notice()
-            && c.model.log.lines.last().is_none_or(|(_, last)| last != n)
-        {
-            let at = ctx.input(|i| i.time);
-            c.model.log.push(at, n);
-        }
-        let full = ctx.run_ui(raw, |ui| {
-            (send, self.scene_px, overlay_changed) =
-                self.chrome.panels_with_overlays(ui, textures, gpu.size);
-        });
-        let egui_repaint_now = full
-            .viewport_output
-            .get(&egui::ViewportId::ROOT)
-            .is_some_and(|v| v.repaint_delay.is_zero());
+        let (full, send, overlay_changed, egui_repaint_now) =
+            self.run_ui_pass(raw, textures, gpu.size, dt);
         self.send(&send);
         let [_, _, w, h] = self.scene_px;
-        self.fit_scene(gpu, [w, h]);
+        if self.scene.is_none() || !self.chrome.splitter_dragging {
+            self.fit_scene(gpu, [w, h]);
+        }
         let flow = match &self.scene {
             Some(s) => {
                 let view = s.view.clone();
-                self.app.frame(&scene_gpu(gpu, [w, h]), input, dt, &view)
+                let size = s.size;
+                self.app.frame(&scene_gpu(gpu, size), input, dt, &view)
             }
             None => Flow::Continue,
         };

@@ -112,6 +112,12 @@ pub struct Flythrough {
     /// A switch begun after the last frame ([`Flythrough::begin_switch`]): the next run's
     /// arguments and whether only the trees changed; done at the start of the next frame.
     pub(crate) switching: Option<(Args, bool)>,
+    /// Floor for [`Run::state_gen`] across source switches so every new run advances the
+    /// generation seen by [`svet_editor`].
+    pub(crate) state_gen_base: u64,
+    /// Embedded inside an editor shell (ADR-0124): suppresses bitmap `HudOverlay`, `fps_meter`,
+    /// and in-engine `Tab` menu so the editor renders all viewport chrome in `egui`.
+    pub(crate) embedded: bool,
 }
 
 impl Flythrough {
@@ -170,6 +176,13 @@ impl Flythrough {
             None
         };
         let light = self.args.headlamp(&world);
+        let next_gen = self
+            .run
+            .as_ref()
+            .map_or(self.state_gen_base, |r| r.state_gen)
+            .wrapping_add(1)
+            .max(1);
+        self.state_gen_base = next_gen;
         self.run = Some(Run {
             start: self.start,
             failure: self.failure.clone(),
@@ -254,6 +267,8 @@ impl Flythrough {
             flight: None,
             prev_camera: None,
             still_frames: 0,
+            state_gen: next_gen,
+            embedded: self.embedded,
         });
     }
 
@@ -296,10 +311,67 @@ impl Flythrough {
         self.run.as_ref()?.glance(dt)
     }
 
+    /// Overrides the default pacing when `--pace` was not explicitly passed on the CLI
+    /// (ADR-0124: `svet-editor` defaults active frames to `Pacing::Compositor`).
+    pub fn set_default_pace(&mut self, pace: svet_app::Pacing) {
+        if !self.args.pace_set {
+            self.args.pace = pace;
+        }
+    }
+
+    /// The resolved frame pacing for the windowed shell.
+    pub fn pacing(&self) -> svet_app::Pacing {
+        self.args.pace
+    }
+
+    /// Monotonic generation counter bumped whenever run settings, scene hierarchy, or placements
+    /// change (`0` before the run exists).
+    pub fn state_generation(&self) -> u64 {
+        self.run.as_ref().map_or(0, |r| r.state_gen)
+    }
+
+    /// Marks the fly-through as embedded inside an editor window (ADR-0124), suppressing bitmap
+    /// `HudOverlay`, `fps_meter`, and the in-engine `Tab` menu overlay.
+    pub fn set_embedded(&mut self, embedded: bool) {
+        self.embedded = embedded;
+        if let Some(run) = self.run.as_mut() {
+            run.embedded = embedded;
+            if embedded {
+                run.menu.close();
+            }
+        }
+    }
+
+    /// The pre-HUD rendered scene target (`Frame::target()`), once the GPU objects exist.
+    pub fn frame_target(&self) -> Option<&wgpu::Texture> {
+        self.run.as_ref()?.gfx.as_ref().map(|g| g.frame.target())
+    }
+
     /// Whether camera, simulation tick, streamer and bake queue are settled so `svet-editor`
     /// may throttle idle redraws to a 1 Hz glance heartbeat.
     pub fn is_settled(&self) -> bool {
         self.switching.is_none() && self.run.as_ref().is_some_and(Run::is_settled)
+    }
+
+    /// Starts a bounded (`--level`) [`Run`] on the CPU without opening a window or GPU device,
+    /// for headless editor and `svet-inspect` integration tests (Plan 0169 Phase 4b).
+    pub fn start_cpu_run(&mut self) -> Result<(), String> {
+        if self.run.is_some() {
+            return Ok(());
+        }
+        match self.pending.take() {
+            Some(Pending::Level(handle)) => {
+                let world = handle
+                    .join()
+                    .map_err(|_| "level generator thread panicked".to_owned())??;
+                self.start_run(world, None);
+                Ok(())
+            }
+            other => {
+                self.pending = other;
+                Err("start_cpu_run requires a bounded --level pending world".to_owned())
+            }
+        }
     }
 
     /// The streamed run, its world's build joined first when it is still on its thread.

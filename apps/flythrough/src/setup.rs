@@ -961,6 +961,8 @@ pub fn flythrough(start: Instant, mut args: Args) -> Result<Flythrough, String> 
         failure,
         splash: None,
         switching: None,
+        state_gen_base: 0,
+        embedded: false,
     })
 }
 

@@ -227,23 +227,33 @@ removed it instead of an unknown-flag error. `--help` lists only active flags.
 
 ## The editor and its protocol
 
-`svet-editor` (`apps/editor`, ADR-0115) wraps the fly-through in one egui window: menu and toolbar
-on top, scene hierarchy on the left, live viewport with glance row and axis gizmo in the centre,
-searchable inspector on the right, dock (`Project`, `Console`, `Log`, `Readings`) below, and a
-status bar at the bottom. It takes every fly-through flag and adds none:
+`svet-editor` (`apps/editor`, ADR-0115, ADR-0124) wraps the fly-through in one egui window: menu
+and toolbar on top, live scene hierarchy on the left, viewport with toggleable `egui` pills
+(top-left Source/Profile/View dropdowns, top-right FPS/CPU/Bake/GPU timing pill + overlay bar +
+axis gizmo, bottom placement belt bar) in the centre, searchable inspector on the right, dock
+(`Project`, `Console`, `Log`, `Readings`) below, and a status bar at the bottom. Active frames
+default to `Pacing::Compositor` (unless `--pace` overrides) and throttle to a 1 Hz heartbeat once
+settled. It takes every fly-through flag and adds none:
 
 ```sh
 cargo run --release -p svet-editor -- --source ruins
 cargo run --release -p svet-editor -- --source ruins --inspect   # also open agent port
 ```
 
-- **Inspector:** shows every group from `tree` with a search box; selecting a scene node opens its
-  groups. Unavailable entries are greyed with their reason on hover.
-- **View input:** click in the view or press `Tab` to send mouse/keys to the run; `Esc` or `Tab`
-  returns focus to panels. `F11` maximises the view.
-- **Toolbar and console:** the toolbar exposes source, profile, view mode, play/pause, single-tick
-  step and camera moves. Every panel click sends a protocol line answered in the same frame and
-  echoed in the Console tab (where typed lines support `Tab` completion).
+- **Inspector & Hierarchy:** shows every group from `tree` with a search box, `egui::Slider` /
+  `DragValue` numeric controls and `egui::ComboBox` dropdowns for multi-state entries. The Scene
+  Hierarchy lists live child nodes for placed entities, active analytic lights and stamped
+  structures (click to select, double-click or `Focus` to aim the camera). Unavailable entries are
+  greyed with their reason on hover. Panel splitter drags UV-crop the held offscreen target and
+  commit resize on release; `Model::refresh` updates only when host state changes and polls `rows`
+  only while `Readings` is open.
+- **View input:** pointer starts free (`Cursor::Free`), leaving Left-Click unconsumed for viewport
+  tools. Hold RMB over the viewport to fly (`WASD`/`QE` move, scroll wheel adjusts fly speed), hold
+  MMB to pan, or press `Tab` (outside text edits) for hands-free latched flight (`Esc` or `Tab`
+  returns pointer). `F11` hides both side panels and viewport pills for a 100 % pure viewport.
+- **Toolbar and console:** the toolbar and viewport pills expose source, profile, view mode,
+  play/pause, single-tick step and belt controls. Every panel action sends a protocol line answered
+  in the same frame and echoed in the Console tab (where typed lines support `Tab` completion).
 
 `--inspect [ADDR]` exposes the same UTF-8 tab-separated (`\t`) line protocol on loopback
 (`127.0.0.1:8586` by default) in both `flythrough` and `svet-editor`. Replies start with a verb;
@@ -253,14 +263,15 @@ formats and `nc` examples.
 | Verb | Does |
 |------|------|
 | `hello\t1` | Protocol/run versions and available `rows` pages |
-| `tree` | Every menu entry: group, label, kind (`flip`, `number`, `action`), words, keys, range, needs |
-| `scene` | Scene hierarchy nodes and the `tree` groups each opens |
+| `tree` | Every menu entry: group, label, kind (`flip`, `number`, `action`), words, keys, range, needs, optional trailing pipe-separated choices |
+| `scene` | Scene hierarchy nodes (including live entity, light and structure children) and the `tree` groups each opens |
+| `focus\tID` | Aim the camera at and select a live `scene` instance node (`entity-N`, `light-N`, `structure-N`) |
 | `files[\tDIR]` | Loadable files (`scene`, `model`, `materials`) and camera paths |
 | `open\tPATH` | Restart the run with that file or camera path |
 | `get\tLABEL` | Read an entry's current words |
 | `flip\tLABEL` | Toggle or step a switch/cycle |
 | `step\tLABEL\t+1` / `-1` | Step a numeric entry |
-| `set\tLABEL\tWORDS` | Move an entry until it reads `WORDS`, or error with valid states/range |
+| `set\tLABEL\tWORDS` | Move an entry until it reads `WORDS` (or nearest step for numeric slider values), or error with valid states/range |
 | `act\tLABEL` | Trigger an action entry |
 | `pause` / `play` / `step` | Hold, resume or advance one tick |
 | `watch\tglance` / `watch\tnotices` | Stream per-frame glance or notice updates (`unwatch` stops) |

@@ -8,7 +8,7 @@
 
 use crate::line::{EntryRow, Kind};
 use crate::ui::bottom::Tab;
-use crate::ui::overlay::{OverlayState, ViewportTextures};
+use crate::ui::overlay::{OVERLAY_BAR_HEIGHT, OverlayState, ViewportTextures};
 use crate::ui::{Model, settings};
 use svet_runtime::inspect::{Glance, Roles, VERSION};
 
@@ -51,9 +51,53 @@ impl Layout {
     /// The scene panel's size in pixels in a window of `size` at one pixel per point, before
     /// the first layout reads it.
     pub fn scene_guess(&self, size: [u32; 2]) -> [u32; 2] {
-        let w = (size[0] as f32 - self.left - self.right).max(1.0);
-        let h = (size[1] as f32 - self.top - self.tools - self.bottom - self.dock).max(1.0);
-        [w as u32, h as u32]
+        self.scene_guess_scaled(size, 1.0)
+    }
+
+    /// The scene panel's size in physical pixels in a window of `size` at `scale_factor` pixels
+    /// per point (ADR-0124), matching [`snap`] on Frame 1 so HiDPI startup does not reallocate.
+    pub fn scene_guess_scaled(&self, size: [u32; 2], scale_factor: f32) -> [u32; 2] {
+        let ppp = if scale_factor.is_finite() && scale_factor > 0.0 {
+            scale_factor
+        } else {
+            1.0
+        };
+        let screen_w_pt = size[0] as f32 / ppp;
+        let screen_h_pt = size[1] as f32 / ppp;
+        let rect = egui::Rect::from_min_max(
+            egui::pos2(self.left, self.top + self.tools),
+            egui::pos2(
+                (screen_w_pt - self.right).max(self.left),
+                (screen_h_pt - self.bottom - self.dock).max(self.top + self.tools),
+            ),
+        );
+        let [_, _, w, h] = snap(rect, ppp, size);
+        [w, h]
+    }
+}
+
+/// How the 3D scene viewport currently holds pointer and keyboard input (ADR-0124, Plan 0169
+/// Phase 4b).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewInput {
+    /// Free pointer for `egui` panels, splitters, pills and toolbar controls.
+    #[default]
+    Free,
+    /// Right mouse button held over the scene viewport: temporary mouselook + `WASD`/`QE` + wheel
+    /// speed until RMB release.
+    RmbFly,
+    /// Middle mouse button held over the scene viewport: camera pan until MMB release.
+    MmbPan,
+    /// Focused/latched engine input (LMB click in bare viewport, `Tab` latch, or `F11` maximized):
+    /// grabbed cursor + `WASD`/mouse active until `Esc` or `Tab` (`F11` disables `Tab` unfocus and
+    /// exits maximized on `Esc`).
+    Latched,
+}
+
+impl ViewInput {
+    /// Whether the viewport currently owns the grabbed cursor and flight input.
+    pub fn active(self) -> bool {
+        self != Self::Free
     }
 }
 
@@ -64,10 +108,12 @@ pub struct Chrome {
     pub layout: Layout,
     /// Host-supplied UI role hints (toolbar, wheel, main menus and fixed key rows).
     pub roles: Roles,
-    /// Whether the view has the input rather than the panels.
-    pub view: bool,
-    /// `F11`: the scene takes the whole window.
+    /// How the 3D viewport currently holds pointer and keyboard input.
+    pub view_input: ViewInput,
+    /// `F11`: the scene takes the whole window with all panels and viewport pills hidden.
     pub full: bool,
+    /// User toggle (`View -> viewport pills`) hiding viewport overlay pills outside `F11`.
+    pub hide_pills: bool,
     /// The last line a panel sent and its first reply.
     pub status: String,
     /// The run's last frame's glance row.
@@ -80,10 +126,18 @@ pub struct Chrome {
     pub keys: bool,
     /// Viewport inspection overlays (top-down contour map and A/B vertical split).
     pub overlay: OverlayState,
+    /// Interactive viewport pill rects painted this frame (kept out of RMB/MMB flight capture).
+    pub pill_rects: Vec<egui::Rect>,
+    /// Top-right FPS/CPU/Bake/GPU timing pill rect painted this frame, if visible.
+    pub timing_pill_rect: Option<egui::Rect>,
+    /// Axis gizmo bounding rect painted this frame, if visible.
+    pub gizmo_rect: Option<egui::Rect>,
+    /// Whether any resizable panel splitter (`dock`, `scene`, `inspector`) is currently being
+    /// dragged; suppresses offscreen target reallocation until pointer release (ADR-0124).
+    pub splitter_dragging: bool,
 }
 
-/// The glance row's words: the frame, the main thread, the bake thread and the GPU in
-/// milliseconds, and the frames per second.
+/// Compact glance timing pill words: FPS, main-thread CPU, bake step and GPU in milliseconds.
 pub fn glance_words(g: &Glance) -> String {
     let opt = |v: Option<f32>| v.map_or_else(|| "-".to_owned(), |v| format!("{v:.1}"));
     let fps = if g.frame_ms > 0.0 {
@@ -92,8 +146,7 @@ pub fn glance_words(g: &Glance) -> String {
         0.0
     };
     format!(
-        "{:.1} ms  main {:.1}  bake {}  gpu {}  {fps:.0} fps",
-        g.frame_ms,
+        "{fps:.0} fps | CPU {:.1} | Bake {} | GPU {} ms",
         g.main_ms,
         opt(g.bake_ms),
         opt(g.gpu_ms)
@@ -121,9 +174,51 @@ fn sized(panel: egui::Panel, size: f32, resizable: bool) -> egui::Panel {
 }
 
 impl Chrome {
-    /// `F11`: the scene takes the whole window, or gives the panels back.
+    /// Sets `F11` maximised pure view: entering locks focus/grab into the engine, exiting restores
+    /// the editor chrome with a free cursor (Plan 0169 Phase 4b).
+    pub fn set_full(&mut self, full: bool) {
+        if self.full == full {
+            return;
+        }
+        self.full = full;
+        self.view_input = if full {
+            ViewInput::Latched
+        } else {
+            ViewInput::Free
+        };
+    }
+
+    /// `F11`: the scene takes the whole window (hiding panels and viewport pills and locking
+    /// engine focus), or restores them with a free cursor.
     pub fn toggle_full(&mut self) {
-        self.full = !self.full;
+        self.set_full(!self.full);
+    }
+
+    /// Whether viewport overlay pills, overlay bar, and axis gizmo are drawn this frame.
+    pub fn pills_visible(&self) -> bool {
+        !self.full && !self.hide_pills
+    }
+
+    /// Whether `pos` (in logical points) hits any viewport pill or overlay control.
+    pub fn pointer_in_viewport_ui(&self, pos: egui::Pos2) -> bool {
+        self.overlay.pointer_in_controls(pos) || self.pill_rects.iter().any(|r| r.contains(pos))
+    }
+
+    /// Whether `pos` (in logical points) lies within `guard_pt` of any resizable panel splitter
+    /// seam bordering `scene_rect`, keeping splitter grabs immune to viewport LMB/RMB focus.
+    pub fn pointer_in_splitter_margin(
+        &self,
+        pos: egui::Pos2,
+        scene_rect: egui::Rect,
+        guard_pt: f32,
+    ) -> bool {
+        if self.full || !self.layout.resizable || guard_pt <= 0.0 {
+            return false;
+        }
+        let near_left = self.layout.left > 0.0 && (pos.x - scene_rect.min.x).abs() <= guard_pt;
+        let near_right = self.layout.right > 0.0 && (scene_rect.max.x - pos.x).abs() <= guard_pt;
+        let near_bottom = self.layout.dock > 0.0 && (scene_rect.max.y - pos.y).abs() <= guard_pt;
+        near_left || near_right || near_bottom
     }
 
     /// The run's hold in words: `playing, tick N` or `paused at tick N`.
@@ -164,6 +259,10 @@ impl Chrome {
         screen: [u32; 2],
     ) -> (Vec<String>, [u32; 4], bool) {
         let mut send = Vec::new();
+        self.splitter_dragging = false;
+        self.pill_rects.clear();
+        self.timing_pill_rect = None;
+        self.gizmo_rect = None;
         if !self.full {
             self.sides(ui, &mut send);
         }
@@ -178,24 +277,137 @@ impl Chrome {
                     egui::pos2(px[0] as f32 / ppp, px[1] as f32 / ppp),
                     egui::vec2(px[2] as f32 / ppp, px[3] as f32 / ppp),
                 );
+                let mut textures = textures;
+                if !self.splitter_dragging {
+                    // Outside an active splitter drag, `fit_scene` commits `[px[2], px[3]]`
+                    // before `paint` runs so the texture matches `r` 1:1 on this frame.
+                    textures.scene_size = None;
+                }
                 overlay_changed |= self
                     .overlay
                     .paint_viewport(ui, r, px, ppp, textures, self.basis);
-                if let Some(g) = &self.glance {
-                    let at = ui.max_rect().left_top() + egui::vec2(6.0, 4.0);
-                    let font = egui::FontId::monospace(13.0);
-                    ui.painter()
-                        .text(at, egui::Align2::LEFT_TOP, g, font, egui::Color32::WHITE);
+                if self.pills_visible() {
+                    overlay_changed |= self.draw_viewport_pills(ui, r, &mut send);
+                } else {
+                    self.overlay.last_bar_rect = None;
                 }
-                if let Some(b) = self.basis {
-                    gizmo(ui.painter(), ui.max_rect(), b);
-                }
-                overlay_changed |= self.overlay.draw_bar(ui, r);
             });
-        if self.keys {
+        if self.keys && !self.full {
             self.keys_window(ui);
         }
         (send, px, overlay_changed)
+    }
+
+    /// Draws the toggleable `egui` viewport pills over `r` (ADR-0124, Plan 0169 Phase 4b):
+    /// top-right FPS/CPU/Bake/GPU timing pill + overlay bar + axis gizmo, and bottom placement
+    /// belt bar from `roles.wheel`. (`source / profile / view` live exclusively in the top bar.)
+    fn draw_viewport_pills(
+        &mut self,
+        ui: &mut egui::Ui,
+        r: egui::Rect,
+        send: &mut Vec<String>,
+    ) -> bool {
+        const PILL_PAD: f32 = 6.0;
+        let pill_bg = egui::Color32::from_rgba_unmultiplied(16, 18, 24, 210);
+        let pill_stroke =
+            egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(90, 98, 115, 140));
+        let pill_frame = egui::Frame::NONE
+            .fill(pill_bg)
+            .stroke(pill_stroke)
+            .corner_radius(6.0)
+            .inner_margin(egui::Margin::symmetric(6, 2));
+
+        // 1. Top-right timing pill (FPS | CPU | Bake | GPU).
+        let mut right_top_y = r.min.y + PILL_PAD;
+        if let Some(g) = &self.glance {
+            let font = egui::FontId::monospace(12.0);
+            let galley = ui
+                .painter()
+                .layout_no_wrap(g.clone(), font, egui::Color32::WHITE);
+            let pad = egui::vec2(7.0, 3.0);
+            let pill_size = galley.size() + pad * 2.0;
+            let pill_rect = egui::Rect::from_min_size(
+                egui::pos2((r.max.x - PILL_PAD - pill_size.x).max(r.min.x), right_top_y),
+                pill_size,
+            );
+            ui.painter().rect(
+                pill_rect,
+                6.0,
+                pill_bg,
+                pill_stroke,
+                egui::StrokeKind::Inside,
+            );
+            ui.painter()
+                .galley(pill_rect.min + pad, galley, egui::Color32::WHITE);
+            self.timing_pill_rect = Some(pill_rect);
+            self.pill_rects.push(pill_rect);
+            right_top_y = pill_rect.max.y + 4.0;
+        }
+
+        // 3. Top-right overlay controls (Pin A, A/B Split, Top-down) right below timing pill.
+        let bar_rect = egui::Rect::from_min_max(
+            egui::pos2(r.min.x, right_top_y),
+            egui::pos2(
+                (r.max.x - PILL_PAD).max(r.min.x),
+                (right_top_y + OVERLAY_BAR_HEIGHT).min(r.max.y),
+            ),
+        );
+        let overlay_changed = self.overlay.draw_bar_in(ui, bar_rect);
+        right_top_y = bar_rect.max.y + 4.0;
+
+        // 4. Top-right axis gizmo under the timing pill and overlay bar.
+        if let Some(b) = self.basis {
+            let center = egui::pos2(
+                (r.max.x - 36.0).max(r.min.x + 36.0),
+                (right_top_y + 32.0).min(r.max.y - 36.0),
+            );
+            gizmo(ui.painter(), center, b);
+            self.gizmo_rect = Some(egui::Rect::from_center_size(center, egui::vec2(68.0, 68.0)));
+        }
+
+        // 5. Bottom placement belt bar (host's `roles.wheel`).
+        let wheel_entries: Vec<EntryRow> = self
+            .roles
+            .wheel
+            .iter()
+            .filter_map(|label| {
+                self.model
+                    .tree
+                    .entries
+                    .iter()
+                    .find(|e| e.label == *label)
+                    .cloned()
+            })
+            .collect();
+        if !wheel_entries.is_empty() && r.height() > 64.0 {
+            let bar_w = (r.width() - 24.0).clamp(80.0, 320.0);
+            let bar_h = 24.0;
+            let belt_rect = egui::Rect::from_min_size(
+                egui::pos2(r.center().x - bar_w * 0.5, r.max.y - bar_h - PILL_PAD),
+                egui::vec2(bar_w, bar_h),
+            );
+            let mut child = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(belt_rect)
+                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
+            );
+            let inner = pill_frame.show(&mut child, |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.spacing_mut().button_padding = egui::vec2(5.0, 1.0);
+                for e in &wheel_entries {
+                    if ui
+                        .small_button(&e.words)
+                        .on_hover_text("placement belt")
+                        .clicked()
+                    {
+                        send.push(settings::press(e));
+                    }
+                }
+            });
+            self.pill_rects.push(inner.response.rect);
+        }
+
+        overlay_changed
     }
 
     /// Every panel but the scene.
@@ -216,17 +428,29 @@ impl Chrome {
         egui::Panel::bottom("status")
             .exact_size(l.bottom)
             .resizable(false)
+            .frame(
+                egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(8, 1)),
+            )
             .show(ui, |ui| self.model.draw_status(ui, &self.status));
         if l.dock > 0.0 {
-            sized(egui::Panel::bottom("dock"), l.dock, l.resizable)
-                .show(ui, |ui| send.extend(self.model.draw_dock(ui)));
+            sized(egui::Panel::bottom("dock"), l.dock, l.resizable).show(ui, |ui| {
+                ui.set_min_height(ui.available_height());
+                send.extend(self.model.draw_dock(ui));
+            });
+            self.splitter_dragging |= panel_resize_dragged(ui, "dock");
         }
         if l.left > 0.0 {
-            sized(egui::Panel::left("scene"), l.left, l.resizable)
-                .show(ui, |ui| self.model.draw_scene(ui));
+            sized(egui::Panel::left("scene"), l.left, l.resizable).show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                send.extend(self.model.draw_scene(ui));
+            });
+            self.splitter_dragging |= panel_resize_dragged(ui, "scene");
         }
-        sized(egui::Panel::right("inspector"), l.right, l.resizable)
-            .show(ui, |ui| send.extend(self.model.draw(ui)));
+        sized(egui::Panel::right("inspector"), l.right, l.resizable).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            send.extend(self.model.draw(ui));
+        });
+        self.splitter_dragging |= panel_resize_dragged(ui, "inspector");
     }
 
     /// The main menu: File, the fly-through's menus, Help; then the input hint.
@@ -263,8 +487,32 @@ impl Chrome {
                     .iter()
                     .filter(|e| e.kind == Kind::Action && groups.contains(&e.group.as_str()))
                 {
-                    if ui.button(&e.words).on_hover_text(&e.keys).clicked() {
-                        send.push(settings::press(e));
+                    let enabled = e.needs.is_none();
+                    if !e.choices.is_empty() {
+                        ui.add_enabled_ui(enabled, |ui| {
+                            ui.menu_button(&e.label, |ui| {
+                                for choice in &e.choices {
+                                    if ui.button(choice).clicked() {
+                                        send.push(settings::set_choice(e, choice));
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        })
+                        .response
+                        .on_disabled_hover_text(e.needs.as_deref().unwrap_or_default());
+                    } else {
+                        let resp = ui
+                            .add_enabled(enabled, egui::Button::new(&e.words))
+                            .on_disabled_hover_text(e.needs.as_deref().unwrap_or_default());
+                        let resp = if !e.keys.is_empty() {
+                            resp.on_hover_text(&e.keys)
+                        } else {
+                            resp
+                        };
+                        if resp.clicked() {
+                            send.push(settings::press(e));
+                        }
                     }
                 }
             });
@@ -274,16 +522,26 @@ impl Chrome {
             ui.weak(format!("svet-inspect protocol {VERSION}"));
         });
         ui.separator();
-        ui.weak(if self.view {
-            "the view has the input: Esc or Tab gives it back"
-        } else {
-            "Tab or a click in the view gives it the input"
+        ui.weak(match self.view_input {
+            ViewInput::Free => {
+                "Click view to focus (Esc/Tab frees), or hold RMB to fly, MMB to pan"
+            }
+            ViewInput::RmbFly => "Flying (RMB): WASD/QE move, wheel speed, release RMB to stop",
+            ViewInput::MmbPan => "Panning (MMB): drag to pan, release MMB to stop",
+            ViewInput::Latched => "Viewport focused: WASD/mouse active, Esc or Tab returns pointer",
         });
     }
 
-    /// The View menu's own row: the maximised view.
+    /// The View menu's own rows: maximised pure view and viewport pills toggle.
     fn view_items(&mut self, ui: &mut egui::Ui) {
-        ui.checkbox(&mut self.full, "the view maximised (F11)");
+        let mut full = self.full;
+        if ui.checkbox(&mut full, "the view maximised (F11)").changed() {
+            self.set_full(full);
+        }
+        let mut show_pills = !self.hide_pills;
+        if ui.checkbox(&mut show_pills, "viewport pills").changed() {
+            self.hide_pills = !show_pills;
+        }
         ui.separator();
     }
 
@@ -298,18 +556,33 @@ impl Chrome {
         ui.separator();
     }
 
-    /// The toolbar: each of `TOOLBAR`'s entries as a button with its words, the hold, and the
-    /// wheel's moves.
+    /// The toolbar: the single `source / profile / view` dropdowns (`roles.toolbar`) and the
+    /// run's hold controls (placement belt stays in the bottom viewport pill, Plan 0169 Phase 4b).
     fn toolbar(&mut self, ui: &mut egui::Ui, send: &mut Vec<String>) {
-        let find = |label: &str| -> Option<&EntryRow> {
-            self.model.tree.entries.iter().find(|e| e.label == label)
-        };
-        for label in self.roles.toolbar {
-            if let Some(e) = find(label)
-                && ui.button(&e.words).on_hover_text(&e.keys).clicked()
-            {
-                send.push(settings::press(e));
-            }
+        let entries: Vec<EntryRow> = self
+            .roles
+            .toolbar
+            .iter()
+            .filter_map(|label| {
+                self.model
+                    .tree
+                    .entries
+                    .iter()
+                    .find(|e| e.label == *label)
+                    .cloned()
+            })
+            .collect();
+        for e in &entries {
+            let enabled = e.needs.is_none();
+            ui.add_enabled_ui(enabled, |ui| {
+                if !e.choices.is_empty() {
+                    settings::draw_combo(ui, e, "toolbar_combo", false, send);
+                } else if ui.button(&e.words).on_hover_text(&e.keys).clicked() {
+                    send.push(settings::press(e));
+                }
+            })
+            .response
+            .on_disabled_hover_text(e.needs.as_deref().unwrap_or_default());
         }
         ui.separator();
         ui.monospace(self.run_words());
@@ -324,17 +597,6 @@ impl Chrome {
         }
         if ui.button("step one tick").clicked() {
             send.push("step".to_owned());
-        }
-        ui.separator();
-        for label in self.roles.wheel {
-            if let Some(e) = find(label)
-                && ui
-                    .button(&e.words)
-                    .on_hover_text("the wheel's move")
-                    .clicked()
-            {
-                send.push(settings::press(e));
-            }
         }
     }
 
@@ -365,17 +627,25 @@ impl Chrome {
     }
 }
 
-/// The world's axes as the camera sees them, in `rect`'s bottom-left corner: x red, y green,
-/// z blue, each the axis's reach along the view's right and up.
-fn gizmo(painter: &egui::Painter, rect: egui::Rect, [_, right, up]: [[f32; 3]; 3]) {
-    let center = rect.left_bottom() + egui::vec2(36.0, -36.0);
+/// Whether `egui`'s internal resize handle for the panel named `name` is actively being dragged.
+fn panel_resize_dragged(ui: &egui::Ui, name: &str) -> bool {
+    let resize_id = ui
+        .scope_id()
+        .with_salt(egui::IdSalt::new(name))
+        .with("__resize");
+    ui.ctx().dragged_id() == Some(resize_id)
+}
+
+/// The world's axes as the camera sees them around `center`: x red, y green, z blue, each the
+/// axis's reach along the view's right and up.
+fn gizmo(painter: &egui::Painter, center: egui::Pos2, [_, right, up]: [[f32; 3]; 3]) {
     let axes = [
         ("x", egui::Color32::from_rgb(230, 70, 70)),
         ("y", egui::Color32::from_rgb(90, 200, 90)),
         ("z", egui::Color32::from_rgb(90, 130, 240)),
     ];
     for (i, (name, color)) in axes.into_iter().enumerate() {
-        let tip = center + egui::vec2(right[i], -up[i]) * 26.0;
+        let tip = center + egui::vec2(right[i], -up[i]) * 24.0;
         painter.line_segment([center, tip], egui::Stroke::new(2.0, color));
         let font = egui::FontId::monospace(11.0);
         painter.text(tip, egui::Align2::CENTER_CENTER, name, font, color);

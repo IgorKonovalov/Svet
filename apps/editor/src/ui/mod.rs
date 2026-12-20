@@ -43,6 +43,8 @@ pub struct Model {
     pub log: log::Log,
     /// The bottom panels' state: the open tab, the console's input, the glance's place.
     pub bottom: bottom::Bottom,
+    /// Whether `hello` and `files` have completed against a live run.
+    hello_done: bool,
 }
 
 impl Model {
@@ -52,7 +54,30 @@ impl Model {
         let replies = self.ask(line, link);
         self.console.push(format!("> {line}"));
         self.console.extend(replies.iter().cloned());
+        if let Some(page) = self.activated_readings_page(line, &replies) {
+            self.bottom.tab = bottom::Tab::Readings;
+            self.readings.focus_page = Some(page);
+        }
         replies
+    }
+
+    /// Detects when an `act` command enabled one of the host's readings pages (e.g. `<page> page`
+    /// -> `ok\t<page> page\t... on`), so the embedded editor opens the `Readings` dock tab and
+    /// promotes that page even though the host's bitmap HUD overlay is suppressed.
+    fn activated_readings_page(&self, line: &str, replies: &[String]) -> Option<String> {
+        let label = line.strip_prefix("act\t")?;
+        let head = label.strip_suffix(" page")?;
+        let turned_on = replies
+            .iter()
+            .any(|r| r.starts_with("ok\t") && r.ends_with(" on"));
+        if !turned_on {
+            return None;
+        }
+        if let Some(page) = self.pages.iter().find(|p| p.as_str() == head) {
+            return Some(page.clone());
+        }
+        // Any other `<name> page` action still opens Readings on the first advertised page.
+        self.pages.first().cloned()
     }
 
     /// Sends `line` over `link` without the console (the panels' own refresh): each reply into
@@ -76,18 +101,44 @@ impl Model {
         replies
     }
 
+    /// Whether the `Readings` dock tab is currently active.
+    pub fn readings_open(&self) -> bool {
+        self.bottom.tab == bottom::Tab::Readings
+    }
+
+    /// Asks `link` for `hello` + `files` (once a run is ready) and `tree` + `scene`, skipping
+    /// `rows\t*` queries. Returns `false` if the host replied `err\t1\tno run yet` so the caller
+    /// retries on the next frame once startup finishes.
+    pub fn refresh_tree_and_scene(&mut self, link: &mut dyn Link) -> bool {
+        if !self.hello_done {
+            let hello = format!("hello\t{}", svet_runtime::inspect::VERSION);
+            let replies = self.ask(&hello, link);
+            if replies.iter().any(|r| r == "err\t1\tno run yet") {
+                return false;
+            }
+            self.hello_done = true;
+            self.ask("files", link);
+        }
+        let tree_replies = self.ask("tree", link);
+        if tree_replies.iter().any(|r| r == "err\t1\tno run yet") {
+            return false;
+        }
+        self.ask("scene", link);
+        true
+    }
+
+    /// Polls `rows\t<page>` for every page announced by `hello`.
+    pub fn refresh_readings(&mut self, link: &mut dyn Link) {
+        for p in self.pages.clone() {
+            self.ask(&format!("rows\t{p}"), link);
+        }
+    }
+
     /// Asks `link` for the tree, the scene and each page again; the first time also `hello`
     /// (for the pages) and `files`.
     pub fn refresh(&mut self, link: &mut dyn Link) {
-        if self.pages.is_empty() {
-            let hello = format!("hello\t{}", svet_runtime::inspect::VERSION);
-            self.ask(&hello, link);
-            self.ask("files", link);
-        }
-        self.ask("tree", link);
-        self.ask("scene", link);
-        for p in self.pages.clone() {
-            self.ask(&format!("rows\t{p}"), link);
+        if self.refresh_tree_and_scene(link) {
+            self.refresh_readings(link);
         }
     }
 
@@ -150,8 +201,22 @@ impl Model {
         }
     }
 
-    /// Draws the hierarchy into `ui`: each node indented under its parent; a click selects it.
-    pub fn draw_scene(&mut self, ui: &mut egui::Ui) {
+    /// Picks `choice` on a `ComboBox` entry labelled `label` (`set\t<label>\t<choice>`).
+    pub fn pick_choice(
+        &mut self,
+        label: &str,
+        choice: &str,
+        link: &mut dyn Link,
+    ) -> Option<Vec<String>> {
+        let line =
+            settings::set_choice(self.tree.entries.iter().find(|e| e.label == label)?, choice);
+        Some(self.send(&line, link))
+    }
+
+    /// Draws the hierarchy into `ui`: each node indented under its parent; a click selects it
+    /// and a double-click (or the `Focus` button on a selected leaf instance) sends `focus\t<id>`.
+    pub fn draw_scene(&mut self, ui: &mut egui::Ui) -> Vec<String> {
+        let mut send = Vec::new();
         let nodes = &self.tree.nodes;
         let depth = |n: &crate::line::NodeRow| {
             let mut n = n;
@@ -167,13 +232,23 @@ impl Model {
             d
         };
         let mut picked = None;
+        let mut focus_id = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             for n in nodes {
+                let d = depth(n);
                 ui.horizontal(|ui| {
-                    ui.add_space(14.0 * depth(n) as f32);
+                    ui.add_space(14.0 * d as f32);
                     let on = self.selected.as_deref() == Some(n.id.as_str());
-                    if ui.selectable_label(on, &n.label).clicked() {
+                    let resp = ui.selectable_label(on, &n.label);
+                    if resp.clicked() {
                         picked = Some(n.id.clone());
+                    }
+                    if resp.double_clicked() && d >= 2 {
+                        picked = Some(n.id.clone());
+                        focus_id = Some(n.id.clone());
+                    }
+                    if on && d >= 2 && ui.small_button("Focus").clicked() {
+                        focus_id = Some(n.id.clone());
                     }
                 });
             }
@@ -181,6 +256,10 @@ impl Model {
         if let Some(id) = picked {
             self.select(&id);
         }
+        if let Some(id) = focus_id {
+            send.push(format!("focus\t{id}"));
+        }
+        send
     }
 
     /// A plain click on the entry labelled `label` ([`settings::click`]'s line, sent over

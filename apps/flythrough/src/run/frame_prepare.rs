@@ -78,7 +78,7 @@ impl Run {
         crate::profiler::counters::frame(&self.hud.sync.0, self.queue.stats.as_ref(), placed);
         self.pilot_sample();
         let overlay = Overlay::of(self.args.tester, self.menu.is_open(), self.hud.visible);
-        let hud = overlay == Overlay::Stats;
+        let hud = !self.embedded && overlay == Overlay::Stats;
         if self.hud.cadence.due(hud) {
             self.sample_world();
             self.sample_probes(gpu);
@@ -104,52 +104,54 @@ impl Run {
             });
         }
         self.hud.window.cols = (gpu.size[0] / (8 * crate::run::hud_feed::HUD_SCALE)) as usize;
-        // The menu draws at its panel's glyph scale; the stats and the banner at the HUD's.
-        let scale = match overlay {
-            Overlay::Menu => menu::panel_scale(gpu.size[0], gpu.size[1]),
-            Overlay::Stats | Overlay::Banner => crate::run::hud_feed::HUD_SCALE,
-        };
-        if let Some(gfx) = self.gfx.as_mut() {
-            gfx.hud.set_scale(scale);
-            for (i, rgba) in self.modes.walkers.icons.uploads() {
-                gfx.hud.set_tile(i, &rgba);
-            }
-        }
-        match overlay {
-            Overlay::Stats => self.update_hud(gpu),
-            Overlay::Menu => {
-                self.write_menu();
-                let backdrop = self.place_menu(gpu.size);
-                let belt = self.chooser_belt(gpu.size);
-                if let Some(gfx) = self.gfx.as_mut() {
-                    let h = &self.hud;
-                    let boxes = [backdrop, belt.unwrap_or(backdrop)];
-                    let paint = h.paint.with(&boxes);
-                    gfx.hud
-                        .set_lines_painted(&h.overlay, &h.overlay_colors, paint);
-                    gfx.hud.set_samples(&[], 0.0);
+        if !self.embedded {
+            // The menu draws at its panel's glyph scale; the stats and the banner at the HUD's.
+            let scale = match overlay {
+                Overlay::Menu => menu::panel_scale(gpu.size[0], gpu.size[1]),
+                Overlay::Stats | Overlay::Banner => crate::run::hud_feed::HUD_SCALE,
+            };
+            if let Some(gfx) = self.gfx.as_mut() {
+                gfx.hud.set_scale(scale);
+                for (i, rgba) in self.modes.walkers.icons.uploads() {
+                    gfx.hud.set_tile(i, &rgba);
                 }
             }
-            // With the stats HUD off the overlay draws the mode banner alone while it shows.
-            Overlay::Banner => {
-                self.write_banner();
-                // The stats' colours are free with the HUD off: the banner's go there.
-                self.banner_colors_from(0);
-                let belt = self.belt_rows(gpu.size, true);
-                if let Some(gfx) = self.gfx.as_mut() {
-                    let (text, colors) = (&self.hud.banner, &self.hud.colors);
-                    match belt {
-                        Some(b) => {
-                            let paint = self.hud.paint.with(std::slice::from_ref(&b));
-                            gfx.hud.set_lines_painted(text, colors, paint)
-                        }
-                        None => gfx.hud.set_lines(text, colors),
+            match overlay {
+                Overlay::Stats => self.update_hud(gpu),
+                Overlay::Menu => {
+                    self.write_menu();
+                    let backdrop = self.place_menu(gpu.size);
+                    let belt = self.chooser_belt(gpu.size);
+                    if let Some(gfx) = self.gfx.as_mut() {
+                        let h = &self.hud;
+                        let boxes = [backdrop, belt.unwrap_or(backdrop)];
+                        let paint = h.paint.with(&boxes);
+                        gfx.hud
+                            .set_lines_painted(&h.overlay, &h.overlay_colors, paint);
+                        gfx.hud.set_samples(&[], 0.0);
                     }
-                    gfx.hud.set_samples(&[], 0.0);
+                }
+                // With the stats HUD off the overlay draws the mode banner alone while it shows.
+                Overlay::Banner => {
+                    self.write_banner();
+                    // The stats' colours are free with the HUD off: the banner's go there.
+                    self.banner_colors_from(0);
+                    let belt = self.belt_rows(gpu.size, true);
+                    if let Some(gfx) = self.gfx.as_mut() {
+                        let (text, colors) = (&self.hud.banner, &self.hud.colors);
+                        match belt {
+                            Some(b) => {
+                                let paint = self.hud.paint.with(std::slice::from_ref(&b));
+                                gfx.hud.set_lines_painted(text, colors, paint)
+                            }
+                            None => gfx.hud.set_lines(text, colors),
+                        }
+                        gfx.hud.set_samples(&[], 0.0);
+                    }
                 }
             }
+            self.set_meter(gpu);
         }
-        self.set_meter(gpu);
         if let Some(n) = self.args.light.lamp_toggle
             && self.frame > 0
             && self.frame.is_multiple_of(n)

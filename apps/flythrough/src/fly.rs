@@ -7,7 +7,7 @@
 //! reads `((m - DEAD_ZONE) / (1 - DEAD_ZONE))^2` along the stick's direction, so the move
 //! stick sets the speed and the look stick the turn rate.
 
-use svet_app::{Axis, Input, KeyCode, PadButton};
+use svet_app::{Axis, Input, KeyCode, MouseButton, PadButton};
 use svet_render::glam::{Vec2, Vec3};
 use svet_render::{Camera, settings::LookSettings};
 use svet_sim::{CharacterController, CharacterState, ControllerSettings, MoveInput, overlaps};
@@ -20,6 +20,12 @@ const PITCH_LIMIT: f32 = 1.55;
 /// Flight speed in voxels per second (3 m/s), and the factor `Shift` multiplies it by.
 const SPEED: f32 = 30.0;
 const BOOST: f32 = 4.0;
+/// Bounds and per-wheel-step factor for editor RMB-hold scroll speed adjustment (ADR-0124).
+const MIN_SPEED_SCALE: f32 = 0.1;
+const MAX_SPEED_SCALE: f32 = 10.0;
+const SPEED_WHEEL_STEP: f32 = 1.15;
+/// Voxels of camera pan per unit of relative mouse motion during middle-button drag.
+const PAN_PER_COUNT: f32 = 0.08;
 /// A stick deflection under this reads 0.
 pub const DEAD_ZONE: f32 = 0.15;
 /// Radians per second the look stick turns at full deflection.
@@ -30,6 +36,8 @@ pub struct Fly {
     pub camera: Camera,
     /// `R3` latched boost; it lets go once the move stick returns inside the dead zone.
     boost: bool,
+    /// Multiplicative fly speed scale adjusted by mouse wheel while RMB is held (ADR-0124).
+    speed_scale: f32,
 }
 
 impl Fly {
@@ -37,16 +45,50 @@ impl Fly {
         Self {
             camera,
             boost: false,
+            speed_scale: 1.0,
+        }
+    }
+
+    /// Current multiplicative fly speed scale (`1.0` default, clamped to `0.1..=10.0`).
+    #[cfg(test)]
+    pub fn speed_scale(&self) -> f32 {
+        self.speed_scale
+    }
+
+    /// Scales flight speed by `scroll_lines` of wheel motion, clamped to `0.1..=10.0`.
+    pub fn adjust_speed(&mut self, scroll_lines: f32) {
+        if scroll_lines.is_finite() && scroll_lines != 0.0 {
+            self.speed_scale = (self.speed_scale * SPEED_WHEEL_STEP.powf(scroll_lines))
+                .clamp(MIN_SPEED_SCALE, MAX_SPEED_SCALE);
         }
     }
 
     /// Turns by the frame's mouse motion and look stick and moves over `dt` seconds by the
     /// held keys and the move stick: `W`/`S` or the stick's y along the view, `A`/`D` or its x
-    /// sideways, `Space`/`C` or `R1`/`L1` up and down in world z. Keys move at [`SPEED`], the
-    /// stick at `SPEED` times its response; `Shift` held or `R3` latched multiplies by
-    /// [`BOOST`].
+    /// sideways, `Space`/`C`, `E`/`Q` or `R1`/`L1` up and down in world z. Keys move at
+    /// `SPEED * speed_scale`, the stick at that speed times its response; `Shift` held or `R3`
+    /// latched multiplies by [`BOOST`]. Holding RMB lets the scroll wheel scale flight speed;
+    /// holding MMB (without RMB) pans along the camera's right/up axes.
+    #[cfg(test)]
     pub fn update(&mut self, input: &Input, dt: f32) {
-        look(&mut self.camera, input, dt);
+        self.update_with_qe(input, dt, true);
+    }
+
+    /// As [`Self::update`], gating `Q`/`E` vertical flight on `allow_qe` so placement mode keeps
+    /// `E` bound to placing the ghost.
+    pub fn update_with_qe(&mut self, input: &Input, dt: f32, allow_qe: bool) {
+        let rmb = input.button_held(MouseButton::Right);
+        if rmb && input.scroll() != 0.0 {
+            self.adjust_speed(input.scroll());
+        }
+        if input.button_held(MouseButton::Middle) && !rmb {
+            let [dx, dy] = input.mouse_delta();
+            let (_, right, up) = self.camera.basis();
+            let pan = PAN_PER_COUNT * self.speed_scale;
+            self.camera.position += (-right * dx as f32 + up * dy as f32) * pan;
+        } else {
+            look(&mut self.camera, input, dt);
+        }
         if input.pad_pressed(PadButton::R3) {
             self.boost = true;
         } else if stick(input, Axis::MoveX, Axis::MoveY) == Vec2::ZERO {
@@ -54,16 +96,23 @@ impl Fly {
         }
         let c = &mut self.camera;
         let (forward, right, _) = c.basis();
+        let qe = if allow_qe {
+            axis(input, KeyCode::KeyE, KeyCode::KeyQ)
+        } else {
+            0.0
+        };
         let up = axis(input, KeyCode::Space, KeyCode::KeyC)
+            + qe
             + f32::from(u8::from(input.pad_held(PadButton::R1)))
             - f32::from(u8::from(input.pad_held(PadButton::L1)));
         let wish = forward * move_axis(input, KeyCode::KeyW, KeyCode::KeyS, Axis::MoveY)
             + right * move_axis(input, KeyCode::KeyD, KeyCode::KeyA, Axis::MoveX)
             + Vec3::Z * up.clamp(-1.0, 1.0);
+        let base = SPEED * self.speed_scale;
         let speed = if input.held(KeyCode::ShiftLeft) || self.boost {
-            SPEED * BOOST
+            base * BOOST
         } else {
-            SPEED
+            base
         };
         c.position += wish.clamp_length_max(1.0) * speed * dt;
     }
@@ -721,5 +770,47 @@ mod tests {
         input.add_mouse_delta(0.0, -1.0e6);
         f.update(&input, 0.0);
         assert_eq!(f.camera.pitch, PITCH_LIMIT);
+    }
+
+    /// Plan 0169 Phase 2: `E`/`Q` rise/descend in world z, scroll wheel while RMB is held adjusts
+    /// fly speed within bounds, and middle-drag pans along camera right/up without turning.
+    #[test]
+    fn qe_vertical_wheel_speed_and_mmb_pan() {
+        let mut f = fly();
+        let mut input = Input::default();
+        input.key_down(KeyCode::KeyE);
+        f.update(&input, 0.1);
+        assert!((f.camera.position.z - 3.0).abs() < 1e-4);
+        input.key_up(KeyCode::KeyE);
+        input.key_down(KeyCode::KeyQ);
+        f.update(&input, 0.2);
+        assert!((f.camera.position.z + 3.0).abs() < 1e-4);
+        input.key_up(KeyCode::KeyQ);
+
+        // Holding RMB + scroll up scales flight speed above 1.0.
+        input.button_down(MouseButton::Right);
+        input.add_scroll(2.0);
+        f.update(&input, 0.0);
+        assert!(f.speed_scale() > 1.2);
+        let scaled = f.speed_scale();
+        input.end_frame();
+        input.key_down(KeyCode::KeyW);
+        let x0 = f.camera.position.x;
+        f.update(&input, 0.1);
+        assert!(((f.camera.position.x - x0) - 3.0 * scaled).abs() < 1e-3);
+        input.key_up(KeyCode::KeyW);
+        input.button_up(MouseButton::Right);
+
+        // Middle-drag pans camera position without rotating yaw or pitch.
+        let mut pan_fly = fly();
+        let mut pan_in = Input::default();
+        pan_in.button_down(MouseButton::Middle);
+        pan_in.add_mouse_delta(50.0, 25.0);
+        pan_fly.update(&pan_in, 0.0);
+        assert_eq!(pan_fly.camera.yaw, 0.0);
+        assert_eq!(pan_fly.camera.pitch, 0.0);
+        let (_, right, up) = pan_fly.camera.basis();
+        let expected = (-right * 50.0 + up * 25.0) * PAN_PER_COUNT;
+        assert!((pan_fly.camera.position - expected).length() < 1e-4);
     }
 }
