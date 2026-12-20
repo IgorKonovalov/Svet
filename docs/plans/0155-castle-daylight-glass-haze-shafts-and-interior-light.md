@@ -123,7 +123,7 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
 | 4: Unbaked-nave sky firefly clamp and dawn interior indirect stability | dev | done |
 | 4b: Eliminate 8-voxel interior wall shadow blobs and polish morning stained-glass light and shafts | dev | done |
 | 4c: Noise-free stained-glass projections, smooth dialed-back shafts, and doorway/oculus mist continuity | dev | done |
-| 5: Owner castle window across dawn, noon and dusk | human | not started |
+| 5: Owner castle window across dawn, noon and dusk | human | done |
 | 6: Re-bless castle goldens, refresh README stills and record NFR readings | dev | not started |
 
 ### Notes
@@ -145,6 +145,8 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
 - **Public API changed:** none (`crates/*` public surface unchanged; `ADR-0121` extends shader behaviour of existing `MaterialFlags::TRANSLUCENT` and `Material::opacity`)
 - **Budget readings:** `docs/nfr.md` §2 Lighting, Denoise, Post and Rich forms on RTX 3080 Laptop and RADV RENOIR
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 5
+- **Outstanding `human` phases:** none (Phase 5 re-check passed on Linux RTX 3080, 2026-12-20; golden-portal nave shaft hero noted for Plan `0157` README)
 
 ## Followups
+
+- Sunset ground-mist Mie bloom through shadowed walls (`composite.wgsl` `sun_gate` `1e-3` threshold; `owner-stills/plan-0155/0155-p5-4c-sunset-haze-through-wall.jpg`) filed in `docs/backlog/look-and-light.md`.
