@@ -91,6 +91,8 @@ Today `apps/flythrough/src/trees/species.rs` defines only five rows (`tall/giant
 
 ### Notes
 
+- Owner visual reference (2026-12-20): *Building a ray-traced voxel engine from scratch | Devlog 1* (`https://www.youtube.com/watch?v=O-r5DVO7_iE`) — visual inspiration for tree silhouettes and natural colour palette.
+
 ### Close triggers
 
 - **Public API changed:** none in `crates/*` (`apps/flythrough` drops `--tree-form` and expands `species::ROWS`)

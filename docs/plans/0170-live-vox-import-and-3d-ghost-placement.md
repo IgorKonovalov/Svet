@@ -89,6 +89,8 @@ pub enum PlaceAs {
 
 ### Notes
 
+- Owner visual reference (2026-12-20): *Building a ray-traced voxel engine from scratch | Devlog 1* (`https://www.youtube.com/watch?v=O-r5DVO7_iE`, especially around `01:50`) — reference for live light placement preview on walls and overall placing/removing UX.
+
 ### Close triggers
 
 - **Public API changed:** `svet_world::{MAX_MATERIALS, WorldWriter::append_materials}`, `svet_render::GpuWorld` appendable material upload
