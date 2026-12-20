@@ -1,0 +1,105 @@
+# 0179: Notre-Dame stained glass, bespoke sculptures and tour
+
+> **Status:** draft, 2026-12-20
+> **Created:** 2026-12-20
+> **Milestone:** M6, M7 and M10 in `docs/roadmap.md`
+> **Related ADRs:** ADR-0132, ADR-0131, ADR-0121, ADR-0125, ADR-0128
+> **Runs:** after Plan 0178
+
+## TL;DR
+
+Complete the pre-April-2019 `5 cm` Notre-Dame flagship showcase ([ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)): project rectified public-domain/CC0 orthophotos of the `12.9 m` West, North and South Rose Windows and *grisaille*/coloured lancets into a `192`-row `TRANSLUCENT` stained-glass palette (`PackedClass::Wide` bricks casting both direct RGB sun beams and [ADR-0131](../adrs/0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md) sunless North Rose cobalt sky bleed), stamp compact in-repo `.vox` sculptures and liturgical furnishings via [Plan 0160](0160-stamped-castle-far-field-and-shared-prefabs.md) shared `(Arc<Prefab>, Rot)` placements, plant grown Île de la Cité trees, and ship `--path notre-dame` (`+0` knobs).
+
+## Context & decision
+
+Slices 1–2 ([Plans 0177](0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0178](0178-notre-dame-la-foret-trusses-roof-and-fleche.md)) establish the `5 cm` Gothic stone shell, *"La Forêt"* trusses, lead roof and `96 m` *flèche*. Slice 3 adds the two remaining hybrid layers from [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)—CC0/public-domain orthophoto-projected `TRANSLUCENT` stained glass (`PackedClass::Wide` over `Plan 0170`'s `4,096`-row material capacity) and compact bespoke `.vox` sculptures/furnishings (`< 5 MiB` total)—plus grown trees ([Plan 0159](0159-one-forest-grown-trees-and-foliage-normals.md)), deterministic `--path notre-dame` benchmarks/takes, and lavapipe goldens.
+
+## Implementation phases
+
+### Phase 1: Public-domain/CC0 rose and lancet stained-glass projection (`192` `TRANSLUCENT` rows)
+- **Owner skill:** dev
+- **What:** Commit compact RLE stained-glass colour maps (`< 128 KiB`) and `assets/SOURCES.md` (`CC0`/public-domain provenance) for the West, North and South Roses plus choir/nave lancets, mapping `192` `MaterialFlags::TRANSLUCENT` rows (`PackedClass::Wide`) behind Slice 1's stone bar tracery and dark lead cames (`--shot north-rose|south-rose`).
+- **Files touched:** `apps/notre-dame/assets/SOURCES.md`, `apps/notre-dame/assets/glass/`, `apps/notre-dame/assets/materials.txt`, `apps/notre-dame/src/glass.rs`, `apps/notre-dame/src/tracery.rs`, `apps/notre-dame/src/shots.rs`, `apps/notre-dame/tests/cpu/glass.rs`, `apps/flythrough/tests/gpu_notre_dame.rs`
+- **Done when:** `apps/notre-dame/tests/cpu/glass.rs` (`< 2 s`) verifies `<= 256` total scene materials (`<= MAX_MATERIALS`), `PackedClass::Wide` brick packing on multi-hue rose panes, and zero opaque emitter flags on glass rows; in `gpu_notre_dame` (`< 9 s` on lavapipe), noon south sun through `south-rose` projects multi-hue RGB patches (`R > 2.0 * B` on ruby petals, `B > 2.0 * R` on sapphire medallions) while sunless `north-rose` bakes `B > 1.8 * R` cobalt sky bleed onto north-transept stone reveals.
+
+### Phase 2: Bespoke in-repo `.vox` sculptures, copper apostles and candlelit furnishings
+- **Owner skill:** dev
+- **What:** Author and stamp compact in-repo `.vox` assets (`< 5 MiB` total) via shared `(Arc<Prefab>, Rot)` placements: West Portal tympana, `28` *Galerie des Rois* statues, `16` verdigris-copper *flèche* apostles/evangelists, chimera gallery gargoyles, Cavaillé-Coll organ, choir stalls, high altar *Pietà*, and candlelit nave chandeliers (`--shot organ|chimeras|choir`).
+- **Files touched:** `apps/notre-dame/assets/prefabs/`, `apps/notre-dame/src/furnishings.rs`, `apps/notre-dame/src/sculptures.rs`, `apps/notre-dame/src/shots.rs`, `apps/notre-dame/src/lib.rs`, `apps/notre-dame/tests/cpu/sculptures.rs`
+- **Done when:** `sculptures.rs` (`< 3 s`) asserts total committed `.vox` prefab bytes `< 5 MiB`, unique `Arc<Prefab>` reuse across repeated kings/chimeras/stalls/chandeliers (`< 16 MiB` runtime `Prefab` RAM), `metallic` verdigris rows on the `16` spire statues, and emissive wax-flame rows on chandeliers/votives illuminating `choir` at `--time 22:00`.
+
+### Phase 3: Grown Île de la Cité trees, `--path notre-dame` tour and NFR §2/§3/§5/§7 batch
+- **Owner skill:** dev
+- **What:** Plant grown broadleaf/willow trees (`Plan 0159`) in Square Jean-XXIII and along Seine quays, wire deterministic `--path notre-dame` (`bench` and `tour` from Parvis through Nave, Roses, *"La Forêt"* and *Flèche* to Quai), add `gpu_notre_dame_golden.rs`, and log RTX 3080 and RADV RENOIR NFR readings.
+- **Files touched:** `apps/notre-dame/src/island.rs`, `apps/flythrough/src/paths.rs`, `apps/flythrough/src/cli/`, `apps/flythrough/tests/gpu_notre_dame_golden.rs`, `docs/flythrough.md`, `docs/plans/logs/0179.md`
+- **Done when:** `--path notre-dame` passes air-clearance and determinism checks (`< 3 s`), `gpu_notre_dame_golden` renders deterministic lavapipe stills (`< 9 s` gate test for `north-rose` bounded rig; full streamed `parvis`/`nave` marked `#[ignore = "soak"]` if `> 10 s` on lavapipe), and `docs/plans/logs/0179.md` logs full RTX 3080 (`Floor`, `High`, `Rich`) and RADV RENOIR (`Portable`) frame, VRAM, RAM and flight-sync p99 tables.
+
+### Phase 4: Owner flagship showcase window across day, golden hour and candlelit night
+- **Owner skill:** human
+- **What:** Fly, walk (`F5`) and run `--path notre-dame --path-mode tour` on Linux across `parvis`, `nave`, `north-rose`, `south-rose`, `organ`, `choir`, `forest`, `fleche`, `chimeras` and `quai` at noon, `17:30` golden hour and `22:00` candlelit night across `Floor` and `Rich`.
+- **Files touched:** `docs/plans/logs/0179.md`
+- **Done when:** The owner approves the stained-glass rose shafts, sunless North Rose cobalt sky bleed, candlelit choir and chandeliers, sculptures, grown park trees, and `60 fps` flight smoothness.
+
+### Phase 5: Apply window polish, accept `ADR-0132`, bless goldens and file `nfr.md` standings
+- **Owner skill:** dev
+- **What:** Apply any Phase 4 palette/glass/candle tuning, accept `ADR-0132`, bless `gpu_notre_dame_golden` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, record `notre-dame` gallery stills under `docs/backlog.md` ("The README's images"), and update `docs/nfr.md` and `docs/nfr/02-frame-budget.md` / `03-memory.md`.
+- **Files touched:** `apps/notre-dame/`, `apps/flythrough/tests/goldens/`, `docs/adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md`, `docs/adrs/README.md`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/backlog.md`, `docs/plans/logs/0179.md`
+- **Done when:** `gpu_notre_dame` and `gpu_notre_dame_golden` pass at `0.0000 %` on lavapipe, workspace gate and `ci-cheap.mjs` (`22/22`) exit 0, and `docs/nfr.md` §2/§3/§5/§7 record the `5 cm` Notre-Dame flagship standings on RTX 3080 Laptop and RADV RENOIR.
+
+## Data shapes
+
+```rust
+// illustrative: apps/notre-dame/src/glass.rs (compact radial rose orthophoto lookup)
+pub struct RosePlate {
+    pub radius_vox: i32,       // 129 voxels = 6.45 m radius (12.9 m diameter)
+    pub grid_edge: u16,        // 258 x 258 quantized glass-row indices (RLE in repo)
+    pub base_material: MaterialId, // first of 192 TRANSLUCENT stained-glass rows
+}
+```
+
+## Budgets
+
+- **`docs/nfr.md` §2 Frame (`<= 16.6 ms` RTX `Floor` & `Rich`, `<= 33.3 ms` RENOIR `Portable`):** `PackedClass::Wide` bricks (`18` units = `1,152 B`) occur only inside the thin stained-glass window planes (`< 3 %` of cathedral `Full` bricks), while `walk.saw_translucent` gates `tlookup` to glazed rays (`<= 40 cm` metric cap, `ADR-0131`). Chandeliers use baked `bake::Store` wax-flame emitters rather than exceeding `MAX_LIGHTS = 16` analytic shadow rays.
+- **`docs/nfr.md` §3 Memory & Repo size:** Committed `.vox` + RLE glass assets stay `< 5 MiB` total in git; shared `(Arc<Prefab>, Rot)` placements add `< 16 MiB` RAM; total `r_full = 32` world mirror stays `< 1.1 GB <= 3.0 GB` VRAM and `< 2.1 GB <= 4.0 GB` RAM.
+
+## Risks & open questions
+
+- **Public-domain/CC0 orthophoto provenance:** Every rose/lancet source image must be pre-1929 public domain (e.g., Lassus/Viollet-le-Duc chromolithographs and early French *Monuments Historiques* glass plates) or explicit `CC0` / `Wikimedia` PD-old scans documented by URL, author, year and license in `apps/notre-dame/assets/SOURCES.md`; zero `CC-BY-NC` or unverified web scrapes.
+- **Emitter candidate concentration from dozens of nave chandelier candles:** Keep chandelier flame voxel counts compact (`1–2` exposed flame voxels per candle cluster, `ADR-0025` near-emitter power-over-distance table) so `bake::Store` converges cleanly within `BAKE_SE = 0.5` levels without starving `BakeQueue`.
+
+## What this plan does NOT do
+
+- Does not add liturgical organ audio synthesis or bell peal soundtracks (`svet-audio` provides general HRTF/reverb; audio assets stay out of scope unless asked).
+- Does not add crowds of walking NPC visitors (`svet-entity` pathfinding over `walkable` grids remains in `docs/backlog/entities.md`).
+
+## What this removes
+
+- Replaces Slice 1's unglazed/placeholder rose and lancet apertures with full polychrome `TRANSLUCENT` stained glass and lead cames.
+
+**Knob growth:** `+0` flags, `+0` render settings rows, `+0` `Lighting` fields, `+0` `AutoExposure` fields.
+
+## Amendments
+
+| date | who | phase | what changed |
+|---|---|---|---|
+
+## Implementation log
+
+| phase | owner | state |
+|---|---|---|
+| 1: Public-domain/CC0 rose and lancet stained-glass projection (`192` `TRANSLUCENT` rows) | dev | not started |
+| 2: Bespoke in-repo `.vox` sculptures, copper apostles and candlelit furnishings | dev | not started |
+| 3: Grown Île de la Cité trees, `--path notre-dame` tour and NFR §2/§3/§5/§7 batch | dev | not started |
+| 4: Owner flagship showcase window across day, golden hour and candlelit night | human | not started |
+| 5: Apply window polish, accept `ADR-0132`, bless goldens and file `nfr.md` standings | dev | not started |
+
+### Notes
+
+### Close triggers
+
+- **Public API changed:** none in `crates/*` (`--path notre-dame` and new `--shot` names in `apps/flythrough` / `apps/notre-dame`)
+- **Budget readings:** `docs/nfr.md` §2 (`Floor`, `High`, `Rich`, `Portable`), §3 (`r_full = 32` VRAM/RAM), §5 (`--path notre-dame` flight sync p99) and §7 (warm startup) on RTX 3080 Laptop and RADV RENOIR
+- **Tip check:** pending
+- **Outstanding `human` phases:** Phase 4
+
+## Followups

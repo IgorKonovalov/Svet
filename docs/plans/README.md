@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0176.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0180.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -39,6 +39,10 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0173](0173-opaque-metallic-and-ggx-specular-shading.md) | Opaque metallic and GGX specular shading | approved 12-19 | M2/M10, ADR-0128 (proposed). After 0158: `Material::metallic`, light-pass `spec` target & `Rich` glossy ray. +0 knobs. |
 | [0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) | Sub-voxel foliage fringes, hanging vines and crown wind | approved 12-19 | M10, ADR-0129 (proposed). After 0127 & 0159: 3D leaf tufts, hanging vines, crown wind & `Rich` dapple. +1 flag. |
 | [0175](0175-macos-metal-build-ci-and-tester-archive.md) | macOS Metal build, CI and tester archive | approved 12-20 | M7, ADR-0130 (proposed). Tools/CI lane: Metal backend, Naga MSL gate, macOS `ci.yml` & `aarch64`/`x86_64` tester archives. +0 knobs. |
+| [0176](0176-five-centimetre-world-readiness-and-chromatic-sky-bleed.md) | Five-centimetre world readiness and chromatic sky bleed | draft 12-20 | M2/M3/M10, ADR-0131 (proposed). After 0155 & 0170: `0.05 m` scale sweep, metric `glass_tint` & 6-face `TINT_WORD` sky bleed. +0 knobs. |
+| [0177](0177-notre-dame-5-cm-site-and-gothic-masonry.md) | Notre-Dame 5 cm site and Gothic masonry | draft 12-20 | M7/M10, ADR-0132 (proposed). After 0176, 0160, 0159 & 0034: `--source notre-dame`, Île de la Cité & `33 m`/`69 m` stone shell. +0 knobs. |
+| [0178](0178-notre-dame-la-foret-trusses-roof-and-fleche.md) | Notre-Dame La Foret trusses, roof and fleche | draft 12-20 | M7/M10, ADR-0132 (proposed). After 0177 & 0173: walkable 13th-c. oak trusses, `metallic` lead roof & `96 m` 1859 *flèche*. +0 knobs. |
+| [0179](0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) | Notre-Dame stained glass, bespoke sculptures and tour | draft 12-20 | M6/M7/M10, ADR-0132 (proposed). After 0178: CC0 rose/lancet `TRANSLUCENT` glass, shared `.vox` sculptures & `--path notre-dame`. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence
@@ -63,6 +67,8 @@ Current order as of 2026-12-19 (following completion of all seven [2026-12-17 de
    - [`0162`](done/0162-smooth-spider-crawl-support-surface.md) (closed 12-20: fixed-point Q14 support easing on `SurfaceMover`) → [`0163`](done/0163-rigs-over-16-parts-and-entity-sockets.md) (closed 12-20: `MAX_PARTS = 32`, per-part AABB culling & fixed-point sockets, [ADR-0123](../adrs/0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md) accepted) → [`0082`](0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md) → `0085a` → [`0084`](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md) → `0085b`; [`0110`](0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md) amended.
 7. **Full-Stack Physics track (headless CPU parallel after Look Polish `v0.99.0`, ahead of late M10 weather/clouds):**
    - [`0172`](0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) (Physics 1: `svet-physics` compound brick-box SAT/SI solver, `Prop`/`Debris` LRU & `512`-body sparse pool, [ADR-0127](../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)) → Physics 2–6 in [`backlog/world-and-streaming.md`](../backlog/world-and-streaming.md) (local `Prop` carving, fracture & WGSL micro-rubble; structural stress & voxel-fine `Detach`; character coupling & CCD projectiles; joints & ragdolls; [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) cellular fluids & buoyancy).
+8. **5 cm Engine Readiness & Pre-Fire Notre-Dame Flagship Showcase (`draft`, awaiting owner approval):**
+   - [`0176`](0176-five-centimetre-world-readiness-and-chromatic-sky-bleed.md) (`5 cm` metric readiness across `svet-sim`/`svet-render`/`flythrough`, per-cm `glass_tint`, and 6-face baked chromatic sky bleed in `TINT_WORD` retiring dead `KeyFar` bake words, [ADR-0131](../adrs/0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md); after `0155` & `0170`) → [`0177`](0177-notre-dame-5-cm-site-and-gothic-masonry.md) (`apps/notre-dame` Île de la Cité + Seine basin and full `5 cm` Gothic stone shell, [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md); after `0176`, `0160`, `0159` & Water 1 `0034`) → [`0178`](0178-notre-dame-la-foret-trusses-roof-and-fleche.md) (walkable *"La Forêt"* oak trusses, `metallic` lead roof & `96 m` 1859 *flèche*; after `0177` & `0173`) → [`0179`](0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (CC0 rose/lancet `TRANSLUCENT` stained glass, bespoke shared `.vox` sculptures/furnishings & `--path notre-dame`).
 
 ## Conventions
 
