@@ -12,6 +12,7 @@ import {
   applyPairs,
   carvedLine,
   commandOf,
+  composeAbSplit,
   diffFacts,
   encodePng,
   hintKeys,
@@ -24,8 +25,10 @@ import {
   parseCli,
   parseList,
   parseRecords,
+  primerCommand,
   readPpm,
   readRunner,
+  rehearseBatch,
   sheet,
   spawnable,
   tokenize,
@@ -55,7 +58,7 @@ test("a list gives each line a run with its flags, before and dig", () => {
       "# a comment",
       "",
       "base --source outdoor --time 12:00",
-      `ray --source outdoor --key-far ray before=base dig=30,40`,
+      `face --source outdoor --sky-normal face before=base dig=30,40`,
       "base --hud",
     ].join("\n"),
   );
@@ -70,7 +73,7 @@ test("a list gives each line a run with its flags, before and dig", () => {
   });
   assert.equal(runs[1].before, "base");
   assert.equal(runs[1].dig, "30,40");
-  assert.deepEqual(runs[1].args, ["--source", "outdoor", "--key-far", "ray"]);
+  assert.deepEqual(runs[1].args, ["--source", "outdoor", "--sky-normal", "face"]);
   assert.equal(runs[2].name, "run3", "a repeated name is renamed");
 });
 
@@ -83,13 +86,13 @@ test("a run's name is its label's first word", () => {
 
 test("the recorder's records parse: label, count, program, flags", () => {
   const rec = (label, ...words) => `${label}\0${words.length}\0${words.map((w) => `${w}\0`).join("")}`;
-  const buf = Buffer.from(rec("1. Base", "live/bin/f", "--hud", "--sun", "10,180") + rec("2. Ray", "live/bin/f", "--key-far", "ray") + rec("x", "--a"));
+  const buf = Buffer.from(rec("1. Base", "live/bin/f", "--hud", "--sun", "10,180") + rec("2. Face", "live/bin/f", "--sky-normal", "face") + rec("x", "--a"));
   const runs = parseRecords(buf);
   assert.deepEqual(
     runs.map((r) => [r.name, r.program, r.args]),
     [
       ["1", "live/bin/f", ["--hud", "--sun", "10,180"]],
-      ["2", "live/bin/f", ["--key-far", "ray"]],
+      ["2", "live/bin/f", ["--sky-normal", "face"]],
       ["x", null, ["--a"]],
     ],
   );
@@ -114,7 +117,7 @@ test("a runner script read through the lib's list mode gives its runs, with vari
         `source ${LIB}`,
         'run "1. Noon base" "look at the slope" "$BIN" $NOON',
         'note "Run 1: what"',
-        'run "2. Noon ray" "the ray arm\\n  second line" "$BIN" $NOON --key-far ray --label "two words"',
+        'run "2. Noon face" "the face arm\\n  second line" "$BIN" $NOON --sky-normal face --label "two words"',
         "live_end",
         "echo never",
       ].join("\n"),
@@ -124,12 +127,12 @@ test("a runner script read through the lib's list mode gives its runs, with vari
       runs.map((r) => [r.name, r.label, r.program, r.args]),
       [
         ["1", "1. Noon base", bin, ["--source", "outdoor", "--time", "12:00", "--hud"]],
-        ["2", "2. Noon ray", bin, ["--source", "outdoor", "--time", "12:00", "--hud", "--key-far", "ray", "--label", "two words"]],
+        ["2", "2. Noon face", bin, ["--source", "outdoor", "--time", "12:00", "--hud", "--sky-normal", "face", "--label", "two words"]],
       ],
     );
     assert.ok(!fs.existsSync(path.join(dir, "fixture.log")), "list mode writes no session log");
     if (fs.readFileSync(LIB, "utf8").includes("LIVE_HINTS")) {
-      assert.deepEqual(runs.map((r) => r.hint), ["look at the slope", "the ray arm\\n  second line"]);
+      assert.deepEqual(runs.map((r) => r.hint), ["look at the slope", "the face arm\\n  second line"]);
     }
     applyPairs(runs, "before", ["2=1"]);
     applyPairs(runs, "dig", ["1=30"]);
@@ -141,17 +144,22 @@ test("a runner script read through the lib's list mode gives its runs, with vari
   }
 });
 
-test("a run's command keeps its flags, drops the rehearsal's own and adds them", () => {
-  const opts = { adapter: "llvmpipe", frames: 30, render: "320x180" };
+test("a run's command keeps its flags, drops the rehearsal's own and forwards --pre-roll near on warm runs", () => {
+  const opts = { adapter: "llvmpipe", frames: 30, render: "320x180", warm: true };
   const run = { name: "a", args: ["--hud", "--adapter", "RTX", "--frames", "9", "--headless", "--sun", "10,180"], dig: "5" };
   assert.deepEqual(commandOf(run, opts, "out"), [
     "--hud", "--sun", "10,180",
     "--headless", "--adapter", "llvmpipe", "--frames", "30", "--render", "320x180",
+    "--pre-roll", "near",
     "--dig-at", "5", "--still", path.join("out", "a.ppm"), "--mode-text", path.join("out", "a.txt"),
   ]);
-  const own = commandOf({ name: "b", args: ["--render", "64x36"], dig: null }, opts, "o");
+  const own = commandOf({ name: "b", args: ["--render", "64x36", "--pre-roll", "full"], dig: null }, opts, "o");
   assert.equal(own.filter((w) => w === "--render").length, 1);
   assert.equal(own[own.indexOf("--render") + 1], "64x36");
+  assert.equal(own.filter((w) => w === "--pre-roll").length, 1);
+  assert.equal(own[own.indexOf("--pre-roll") + 1], "full");
+  const cold = commandOf({ name: "cold", args: ["--source", "ruins"], dig: null }, { ...opts, warm: false }, "o");
+  assert.equal(cold.includes("--pre-roll"), false, "--cold skips the --pre-roll near default");
   assert.throws(() => commandOf({ name: "c", args: ["--dig-at", "3"], dig: "4" }, opts, "o"), /dig=/);
 });
 
@@ -254,7 +262,7 @@ Session:
   --headless        render offscreen
 Outdoors and the sky:
   --sun EL,AZ       the sun
-  --key-far baked|column|ray   the key far
+  --sky-normal smoothed|face   the sky normal
 Look:
   --look PRESET     the look
   --far-normal A,B  the far normal
@@ -263,14 +271,14 @@ Lighting:
 `;
 
 test("the mode flags are the help's mode sections, minus the world's", () => {
-  assert.deepEqual([...modeFlags(HELP)].sort(), ["--far-normal", "--key-far", "--lamp-bounce", "--look"]);
+  assert.deepEqual([...modeFlags(HELP)].sort(), ["--far-normal", "--lamp-bounce", "--look", "--sky-normal"]);
 });
 
 test("a flag is named when the mode text holds its words and its one-word value", () => {
   const checked = modeFlags(HELP);
-  const text = "banner (first frame):\nkey far column, look face\nmodes:\nfar normal 8..12\n";
-  assert.deepEqual(unnamedFlags(["--key-far", "column", "--far-normal", "8,12", "--frames", "3"], text, checked), []);
-  assert.deepEqual(unnamedFlags(["--key-far", "ray"], text, checked), ["--key-far ray"]);
+  const text = "banner (first frame):\nsky normal face, look contour\nmodes:\nfar normal 8..12\n";
+  assert.deepEqual(unnamedFlags(["--sky-normal", "face", "--far-normal", "8,12", "--frames", "3"], text, checked), []);
+  assert.deepEqual(unnamedFlags(["--sky-normal", "smoothed"], text, checked), ["--sky-normal smoothed"]);
   assert.deepEqual(unnamedFlags(["--look", "field", "--sun", "10,180"], text, checked), ["--look field"]);
   assert.deepEqual(unnamedFlags(["--lamp-bounce", "off"], text, checked), ["--lamp-bounce off"]);
 });
@@ -282,9 +290,9 @@ test("the sheet's loud lines: no still, one colour, the same picture, an unnamed
   const results = [
     ok("base"),
     ok("same", { before: "base", diff: { count: 0, share: 0 } }),
-    ok("differs", { before: "base", diff: { count: 2, share: 0.5 } }),
+    ok("differs", { before: "base", diff: { count: 2, share: 0.5 }, splitFile: "differs-vs-base.png" }),
     ok("flat", { image: flat, facts: imageFacts(flat) }),
-    ok("quiet", { unnamed: ["--key-far ray"] }),
+    ok("quiet", { unnamed: ["--sky-normal face"] }),
     { name: "broken", label: "broken", command: "f broken", failure: "exit 101", args: [] },
     ok("orphan", { before: "broken" }),
     ok("dug", { dig: "5", carved: "carved: rock 4169 (2 chunks, 0.25 ms)" }),
@@ -294,7 +302,7 @@ test("the sheet's loud lines: no still, one colour, the same picture, an unnamed
   assert.deepEqual(loud, [
     "same: the same picture as base (0 pixels, 0.0 %, under the floor 0.100 %)",
     "flat: the still is all one colour",
-    "quiet: the mode text does not name --key-far ray",
+    "quiet: the mode text does not name --sky-normal face",
     "broken: no still (exit 101)",
     "orphan: its before run broken has no still",
     "missed: the scripted dig carved nothing (carved: nothing (0 chunks, 0.02 ms))",
@@ -302,7 +310,7 @@ test("the sheet's loud lines: no still, one colour, the same picture, an unnamed
   const md = sheet({ adapter: "llvmpipe" }, results, loud);
   assert.match(md, /^# Window rehearsal\n\n- adapter: llvmpipe\n/);
   assert.match(md, /- \*\*LOUD\*\* same: the same picture as base/);
-  assert.match(md, /## differs\n[\s\S]*!\[differs\]\(differs.png\)[\s\S]*- against base: 2 pixels differ \(50.0 %\)/);
+  assert.match(md, /## differs\n[\s\S]*!\[differs\]\(differs.png\)[\s\S]*- against base: 2 pixels differ \(50.0 %\)[\s\S]*!\[differs vs base\]\(differs-vs-base.png\)/);
   assert.match(md, /## dug\n[\s\S]*- the dig: carved: rock 4169/);
   assert.match(md, /## broken\n[\s\S]*- no still: exit 101 \(see broken.log\)/);
   assert.ok(!md.includes("STATSROW"), "the stats rows stay in the .txt");
@@ -392,4 +400,100 @@ test("the runner-keys fixture bites: exit 1 and exactly runs 3 to 6 loud", () =>
       "",
     ].join("\n"),
   );
+});
+
+test("warm multi-shot batches prime pipelines once, forward --pre-roll near, and compose A/B split sheets", () => {
+  const parsed = parseCli(["--adapter", "rtx", "--out", "o", "--list", "l", "--bin", "b"]);
+  assert.equal(parsed.warm, true);
+  assert.equal(parsed.split, 0.5);
+  assert.equal(parseCli(["--adapter", "rtx", "--out", "o", "--list", "l", "--bin", "b", "--cold"]).warm, false);
+  assert.equal(parseCli(["--adapter", "rtx", "--out", "o", "--list", "l", "--bin", "b", "--split", "0.25"]).split, 0.25);
+  assert.throws(() => parseCli(["--adapter", "rtx", "--out", "o", "--list", "l", "--bin", "b", "--split", "1"]), /bad --split/);
+
+  // Primer strips settle/dig/pre-roll overrides and runs 1 frame with --pre-roll near.
+  const pArgs = primerCommand(
+    { name: "a", args: ["--source", "ruins", "--settle-far", "--dig-at", "5", "--pre-roll", "full"] },
+    { adapter: "rtx", render: "640x360" },
+  );
+  assert.deepEqual(pArgs, [
+    "--source", "ruins", "--headless", "--adapter", "rtx", "--frames", "1", "--render", "640x360", "--pre-roll", "near",
+  ]);
+
+  // Direct A/B split composition: left matches A, divider at cut, right matches B.
+  const imgA = image(10, 4, () => [20, 40, 60]);
+  const imgB = image(10, 4, () => [200, 180, 160]);
+  const split = composeAbSplit(imgA, imgB, 0.5);
+  assert.equal(split.cut, 5);
+  for (let y = 0; y < 4; y++) {
+    for (let x = 0; x < 5; x++) {
+      const i = (y * 10 + x) * 3;
+      assert.deepEqual([...split.data.subarray(i, i + 3)], [20, 40, 60], `left (${x},${y})`);
+    }
+    const d = (y * 10 + 5) * 3;
+    assert.deepEqual([...split.data.subarray(d, d + 3)], [255, 220, 64], `divider (5,${y})`);
+    for (let x = 6; x < 10; x++) {
+      const i = (y * 10 + x) * 3;
+      assert.deepEqual([...split.data.subarray(i, i + 3)], [200, 180, 160], `right (${x},${y})`);
+    }
+  }
+  assert.equal(composeAbSplit(imgA, image(4, 4, () => [0, 0, 0]), 0.5), null);
+
+  // Batch execution: warm multi-shot batch primes once, forwards --pre-roll near, and writes A/B split PNG.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "rehearse-warm-"));
+  try {
+    const runs = parseList("base --source ruins\ncand --source ruins --sky-normal face before=base\n");
+    const calls = [];
+    const opts = { adapter: "rtx", out: tmp, bin: "live/bin/f", frames: 30, render: "320x180", tolerance: 2, warm: true, split: 0.5 };
+    const batch = rehearseBatch(runs, opts, {
+      checkLive: () => null,
+      log: () => {},
+      runPrimer: (firstRun, o) => {
+        const args = primerCommand(firstRun, o);
+        calls.push({ kind: "primer", name: firstRun.name, args });
+        return { secs: "0.2", failure: null };
+      },
+      exec: (run, o) => {
+        const args = commandOf(run, o, o.out);
+        calls.push({ kind: "cell", name: run.name, args });
+        const img = run.name === "base" ? imgA : imgB;
+        return { ...run, command: args.join(" "), secs: "0.3", image: img, facts: imageFacts(img), unnamed: [] };
+      },
+    });
+    assert.equal(batch.stopped, null);
+    assert.equal(batch.primed, true);
+    assert.deepEqual(
+      calls.map((c) => `${c.kind}:${c.name}`),
+      ["primer:base", "cell:base", "cell:cand"],
+      "warm primer runs once before multi-shot cells and A/B split adds zero extra runs",
+    );
+    for (const c of calls.filter((x) => x.kind === "cell")) {
+      const idx = c.args.indexOf("--pre-roll");
+      assert.ok(idx >= 0 && c.args[idx + 1] === "near", `${c.name} forwards --pre-roll near`);
+    }
+    const cand = batch.results[1];
+    assert.equal(cand.splitFile, "cand-vs-base.png");
+    assert.ok(fs.existsSync(path.join(tmp, "cand-vs-base.png")));
+
+    // Cold batch skips warm primer and omits --pre-roll near.
+    const coldCalls = [];
+    const coldBatch = rehearseBatch(runs, { ...opts, warm: false }, {
+      checkLive: () => null,
+      log: () => {},
+      writeSplit: false,
+      runPrimer: () => {
+        coldCalls.push("primer");
+        return { secs: "0.0", failure: null };
+      },
+      exec: (run, o) => {
+        const args = commandOf(run, o, o.out);
+        coldCalls.push(`cell:${run.name}:${args.includes("--pre-roll")}`);
+        const img = run.name === "base" ? imgA : imgB;
+        return { ...run, command: args.join(" "), secs: "0.1", image: img, facts: imageFacts(img), unnamed: [] };
+      },
+    });
+    assert.equal(coldBatch.primed, false);
+    assert.deepEqual(coldCalls, ["cell:base:false", "cell:cand:false"]);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
 });

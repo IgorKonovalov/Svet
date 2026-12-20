@@ -78,7 +78,7 @@ fn is_settled(&self) -> bool // true when camera still, tick held/idle, streamer
 | phase | owner | state |
 |---|---|---|
 | 1: `svet-editor` settled idle-draw throttle and `egui` GPU pass timer | dev | done |
-| 2: Warm `--pre-roll near` mode and multi-shot batching in `rehearse-window.mjs` | dev | not started |
+| 2: Warm `--pre-roll near` mode and multi-shot batching in `rehearse-window.mjs` | dev | done |
 | 3: Top-down elevation/contour and A/B split worldgen inspection overlays in `svet-editor` | dev | not started |
 | 4: Owner window on `svet-editor` idle throttle and worldgen overlays | human | not started |
 
