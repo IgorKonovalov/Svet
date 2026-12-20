@@ -248,8 +248,6 @@ fn the_root_and_a_group_draw_their_rows() {
         ("ore pulse off", ""),
         ("exposure manual", ""),
         ("store read face", ""),
-        ("key far column", ""),
-        ("key far mix step", ""),
         ("light weights normal", ""),
         // The media's defaults: haze x50 (with no sky, no share of it named).
         ("aerial: haze x50  needs --sky on", ""),
@@ -263,9 +261,9 @@ fn the_root_and_a_group_draw_their_rows() {
     want.push(String::new());
     want.push("Enter acts  Esc back  Tab closes  type to search".to_owned());
     assert_eq!(text, want.join("\n"));
-    let mut want_colors = vec![HudColor::White; 18];
+    let mut want_colors = vec![HudColor::White; 16];
     want_colors[1] = HudColor::Yellow;
-    want_colors[12] = HudColor::Gray;
+    want_colors[10] = HudColor::Gray;
     assert_eq!(colors, want_colors);
 }
 
@@ -847,53 +845,17 @@ fn a_held_arrow_repeats() {
     assert!(menu.editing());
 }
 
-/// The `key far` row cycles baked, column and back, its words naming each, and the banner
-/// names the one that is not the default (column).
-#[test]
-fn the_key_far_row_cycles_its_two_sources() {
-    let t = toggle("key far");
-    let mut m = modes(false);
-    m.sky = true;
-    let mut seen = Vec::new();
-    for _ in 0..3 {
-        press(t, &mut m, 1.0);
-        seen.push(m.lighting.key_far);
-        let mut words = String::new();
-        m.write_key_far(&mut words);
-        assert_eq!(
-            words,
-            match m.lighting.key_far {
-                svet_render::settings::KeyFar::Column => String::new(),
-                k => format!("key far {}, ", k.name()),
-            }
-        );
-    }
-    use svet_render::settings::KeyFar;
-    assert_eq!(seen, [KeyFar::Baked, KeyFar::Column, KeyFar::Baked]);
-}
-
-/// Plan 0100 Phase 9: over each profile's lighting the `key cover` row reads the profile's
-/// value (`off`), and a whole cycle visits only the values that stand (no `ray-record`, no
-/// `record`) and returns to the profile's; no `key at` or `key horizon` row stands.
+/// No retired key-horizon toggle rows stand in `TOGGLES`.
 #[test]
 fn the_key_rows_start_at_the_profiles_and_cycle_the_standing_values() {
-    use svet_render::{Profile, RenderSettings};
-    for name in ["key at", "key horizon"] {
+    for name in [
+        "key at",
+        "key horizon",
+        "key far",
+        "key far mix",
+        "key cover",
+        "penumbra",
+    ] {
         assert!(TOGGLES.iter().all(|t| t.name != name), "{name}");
-    }
-    for p in Profile::ALL {
-        let mut m = Modes::new(RenderSettings::profile(p).lighting, 0.0);
-        {
-            let (name, cycle) = ("key cover", ["key cover off", "key cover ray"]);
-            let t = toggle(name);
-            let mut seen = vec![(t.get)(&m)];
-            for _ in 1..cycle.len() {
-                press(t, &mut m, 1.0);
-                seen.push((t.get)(&m));
-            }
-            assert_eq!(seen, cycle, "{} under {}", name, p.name());
-            press(t, &mut m, 1.0);
-            assert_eq!((t.get)(&m), cycle[0], "{} under {}", name, p.name());
-        }
     }
 }

@@ -143,10 +143,8 @@ fn far_fluted_vertical_cliff_and_set_far_sun_reset() {
         uncomp_after > 0,
         "set_far must reset active far SunTerms to uncomputed (got {uncomp_after})"
     );
-    assert!(
-        stale_after > 0,
-        "set_far must invalidate stamped near SunTerms (got {stale_after})"
-    );
+    // Plan 0156 Phase 3 retired near_store: there are no near SunTerms tiles to mark stale.
+    assert_eq!(stale_after, 0, "near_store is retired (got {stale_after})");
     assert_eq!(
         sun_term_state(&gpu, 2, [192, 0]).0,
         svet_render::debug::SunTileState::Absent,

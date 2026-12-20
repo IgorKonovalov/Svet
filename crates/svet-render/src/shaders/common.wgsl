@@ -224,14 +224,19 @@ struct FarField {
 // COLUMN_MIPS mips of maxima.
 @group(0) @binding(21) var level_columns: texture_2d_array<i32>;
 
-// The prefiltered store (ADR-0112, `GpuWorld::sun_store`): per map cell of the clip levels'
-// column tiles (level k's in layer k - 1) and of the near column map, as they are addressed, and
-// the two mips over level 3 (mips 0 and 1 of 24, level 3's addressing shifted by 1 and 2): the
-// parts of the key's lit value linear in the surface (sun_term.wgsl reads them, far_sun.wgsl
-// writes them).
-@group(0) @binding(22) var level_store: texture_2d_array<u32>;
+// The column map's texel for a column with no opaque voxel (`gpu_world::COLUMN_NONE`).
+const COLUMN_NONE_I: i32 = -2147483647 - 1;
 
-@group(0) @binding(23) var near_store: texture_2d<u32>;
+// A column texel's height: its top plus 1, -1e9 for a column with no opaque voxel.
+fn column_height(top: i32) -> f32 {
+    return select(f32(top) + 1.0, -1.0e9, top == COLUMN_NONE_I);
+}
+
+// Static sun-invariant prefiltered far normals (ADR-0122, `GpuWorld::sun_store`): per map cell
+// of clip levels 1..=3 (level k in layer k - 1), and the two mips over level 3 (mips 0 and 1
+// of binding 24, level 3's addressing shifted by 1 and 2), packed in rg32uint (`sun_term.wgsl`
+// reads them, `far_sun.wgsl` writes them).
+@group(0) @binding(22) var level_store: texture_2d_array<u32>;
 
 @group(0) @binding(24) var level_store_mips: texture_2d<u32>;
 

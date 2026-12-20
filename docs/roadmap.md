@@ -54,7 +54,7 @@ plan that implements them (see [`adrs/README.md`](adrs/README.md)).
 | GPU path | `wgpu` + WGSL, DDA ray marching in compute, own denoiser and upscaler. Amended 2026-11-03 (Plan 0055, ADR-0034's Outcome): the FSR 2.2.1 port in WGSL is the default upscaler at 1.5, ours is opt-in | native Vulkan + hardware RT; `wgpu` with a native escape hatch |
 | Engine shape | library workspace, no framework, optional thin `winit` shell | Bevy plugins; a full framework with its own ECS and loop |
 | World model | streaming unbounded from day one; full detail hundreds of meters at 10 cm, LOD to about 1 km; voxel size one scalar per world | bounded volumes only; kilometers at full detail; multi-resolution voxels |
-| Platforms | Linux + Windows, 2019 mid-range desktop GPU baseline, 6 GB VRAM | + macOS; RTX/RDNA2-only |
+| Platforms | Linux + Windows, 2019 mid-range desktop GPU baseline, 6 GB VRAM. Amended 2026-12-20 ([ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md), [Plan 0175](plans/0175-macos-metal-build-ci-and-tester-archive.md)): macOS on Metal (`aarch64` and `x86_64`) joins as a compilation, CI and unsigned `svet-tester` target without a frame-time gate | + macOS as a frame-time gate; RTX/RDNA2-only |
 | First milestone | a fly-through with digging, built on a headless world crate that is tested without a window | headless-only first; sound graybox first |
 | API surface | Rust crates by git dependency, plus scripting: **WASM (wasmtime) for deterministic server logic, Lua (mlua) for client-side scripts** | Rust only; a C ABI; a single runtime for both |
 | Logic as a component (added 2026-10-16, ADR-0010) | the game's whole server logic implements one `Logic` trait (inputs in, edits and queries through a `Host` handle, opaque bytes out); the same crate links natively for development and ships as a WebAssembly component; the logic produces a level layout and the engine's parallel generator turns it into voxels; Lua is deferred | an engine-owned loop with script hooks; native-only logic; Lua for server logic; generation inside the component |
@@ -1298,6 +1298,22 @@ against the baked store: no probe or store term takes sun or sky light.
   `decor_cost time --scene canyon` `1.707 ms`, `-1.7%` vs Plan 0150; RTX 3080 Laptop Floor
   `1920x1080` ruins `march GPU` p50 `5.331 ms` `canyon` / `5.117 ms` `overlook`, far live quads
   `-13.0%` to `-13.6%`, loaded: indicative).
+- **Unified 3D sun walk and static normals**
+  ([Plan 0156](plans/done/0156-unified-3d-sun-walk-and-static-normals.md), **closed 2026-12-20**;
+  ADR-0122 accepted with Outcome, superseding ADR-0079, ADR-0084 and ADR-0112): replaced the 2D
+  heightfield `KeyFar::Column` horizon walk and sun-coupled `SunTerms` tile cache with one
+  stateless 1-ray center-of-disc 3D hierarchical sun walk (`level 0 -> 1 -> 2 -> 3`, `32`-voxel
+  coarse-brick escalation, honouring `walk.saw_translucent` and `STYLE_ABSORB` foliage, plus
+  `Portable`-only half-res depth/normal bilateral `sun_half.wgsl` at `+0` knobs), decoupled
+  footprint-filtered far normals into static `Rg32Uint` `level_store` (`0` dispatches across 60°
+  sun turns), and retired `near_store`, `Marcher`'s `FAR_WALK` arm, `bake::bake_key_of`,
+  `Penumbra`, `KeyFar`, `KeyFarMix`, `KeyCover`, `Lighting::key_step` and 4 CLI flags (`-4` flags,
+  `-5` settings rows, `-5` `Lighting` fields, `-97.81 MiB` `GpuWorld` VRAM Floor/High / `-80.96 MiB`
+  Portable, `-1,158` `loc.mjs` functional LOC). Owner window confirmed dappled sun on giant trunks
+  with zero `switch_t[0]` flips, ruins lake azimuth band and cliff shadow arcs gone; RTX 3080
+  Laptop Floor `gpu:light` `0.843 / 1.766 / 2.208 ms` (`<= 4.0 ms`), Denoise `0.913–1.171 ms`
+  (`<= 2.0 ms`), RADV RENOIR Portable settled wall p50 `26.32 ms` forest / `23.61 ms` ruins
+  (`<= 33.3 ms`, loaded: indicative).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two

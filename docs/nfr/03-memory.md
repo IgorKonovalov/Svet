@@ -584,3 +584,26 @@ Moved from `docs/nfr.md` section 3 (Plan 0168).
   removing `luma_mip5` and `auto_exposure` cut frame-target VRAM to 377.4 MB at Portable 720p
   (-1.84 MB from 379.3), 502.2 MB at Floor 1080p (-4.15 MB from 506.3), and 877.2 MB at High
   1080p (-16.59 MB from 893.8).
+
+## Static prefiltered far normals and `SunTerms` retirement (Plan 0156)
+
+Paired readings (`main` `05ff1594` vs Phase 5 tip `696a9ef8`, ROG Zephyrus G15 GA503QS, RTX 3080
+Laptop 8 GB `live/p5-rtx-abba/` and RADV RENOIR `live/p5-radv/`, `--settle-far`, 2026-12-20;
+Phase 3 breakdown in [`docs/plans/logs/0156.md`](../plans/logs/0156.md)):
+
+- **`GpuWorld` VRAM saved (`-97.81 MiB` on Floor/High, `-80.96 MiB` on Portable):** narrowing
+  `level_store` from `Rgba32Uint` to `Rg32Uint` cuts `FarStats::column_bytes` from `156,070,268 B`
+  to `96,126,844 B` (`-59,943,424 B` / `-57.17 MiB`), dropping `far levels` live VRAM by `57 MiB`
+  across every outdoor scene (`forest` `465 -> 408 MiB`, `hills` `264 -> 207 MiB`, `ruins`
+  `310 -> 253 MiB` on Floor/High; `forest` `431 -> 374 MiB`, `ruins` `263 -> 205 MiB` on
+  Portable). Deleting `near_store` reclaims an additional `-42,614,784 B` (`-40.64 MiB`,
+  `1632x1632 Rgba32Uint`) on Floor/High and `-24,920,064 B` (`-23.77 MiB`, `1248x1248`) on
+  Portable, for **`-102,558,208 B` (`-97.81 MiB`)** total `GpuWorld` VRAM saved on Floor/High
+  (exceeding the `>= 80 MiB` target) and reducing far reserved VRAM from `714.3-715.9 MB` to
+  `~654.4-656.0 MB` (against the `0.72 GB` far-field budget).
+- **Frame targets (`frame targets` line, `+Targets::sun_half`, `-FarSun::kept`):** adding half-res
+  `Rgba8Unorm` `Targets::sun_half` adds `+230,400 B` (`+0.22 MiB`, `377,428,980 -> 377,659,380 B`)
+  on Portable 720p, `+518,400 B` (`+0.49 MiB`, `529,796,420 -> 530,314,820 B`) on Floor 1080p,
+  and `+2,073,600 B` (`+1.98 MiB`, `904,820,660 -> 906,894,260 B`) on High 1080p (and `+921,600 B`,
+  `164,342,312 -> 165,263,912 B` at `1280x720` in `svet-render::gpu_frame`), while retiring
+  `FarSun::kept` saves `-2,097,152 B` (`-2.00 MiB`) of pass scratch VRAM.

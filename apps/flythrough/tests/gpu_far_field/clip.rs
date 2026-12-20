@@ -96,7 +96,7 @@ fn hold(rig: &mut FarRig, world: &World, on: bool, pick: impl Fn([i32; 3]) -> bo
 /// pixel of a whole plateau (Plan 0139 Phase 2). The far limit is 1e9, so the misses just
 /// under the horizon at the frame's sides walk out of the finite world into clip chunks it
 /// never holds and carry the far haze (Plan 0141 Phase 5): 500 records marked.
-const WHOLE_HASH: u64 = 0x9477_4685_c571_c7d3;
+const WHOLE_HASH: u64 = 0x6c80_dd2f_a12f_20f7;
 
 /// Plan 0139 Phase 2: the plateau seen from the side. With nothing held, no pixel is stone
 /// (the cap covers it) and the frame is [`WHOLE_HASH`]'s, exact. With every
@@ -119,6 +119,7 @@ fn a_held_back_neighbor_shows_no_side() {
     let Some(mut rig) = rig_at(&world, true, &place, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9]) else {
         return;
     };
+    rig.frame.drain_sun_terms(&rig.gpu, EYE);
     let whole = frame_of(&rig);
     let wall = whole
         .0
@@ -158,6 +159,7 @@ fn a_held_back_neighbor_shows_no_side() {
     assert_eq!(pixels_of(&held, STONE), 0, "a side beside an absent chunk");
 
     hold(&mut rig, &world, false, checker);
+    rig.frame.drain_sun_terms(&rig.gpu, EYE);
     let back = frame_of(&rig);
     assert_eq!(
         frame_hash(&back),
@@ -475,9 +477,8 @@ fn rim_camera() -> Camera {
 }
 
 /// The frame of [`plateau_world`] from [`RIM_EYE`] with nothing held, under [`haze_rig`]:
-/// the fnv hash of its rgba bytes on lavapipe (Plan 0153 Phases 2–4b: `level_columns` far sky
-/// occlusion folded into `accum` with geometric-normal cliff guard).
-const RIM_HASH: u64 = 0xe7e2_4d65_616e_2e9e;
+/// the fnv hash of its rgba bytes on lavapipe (Plan 0156 unified 3D sun walk and static normals).
+const RIM_HASH: u64 = 0x07fb_e8f0_1229_733c;
 
 /// Plan 0141 Phase 5: the plateau seen from over its rim, the far field on, the far limit
 /// [`HAZE_LIMIT`]. With nothing held, 0 pixels are marked and the image is [`RIM_HASH`]'s,
@@ -787,12 +788,12 @@ fn split_hashes(rig: &FarRig, camera: &Camera) -> (u64, u64, u64) {
 /// (Plan 0149 Phase 1).
 const THREE_SPLIT_HASHES: (u64, u64, u64) = (
     0xfad7_c3ab_98aa_7721,
-    0xf2c1_eea6_a052_c713,
+    0x4f2d_73c4_0b29_56a3,
     0x7c3a_8bd3_4146_592d,
 );
 const SLOPE_SPLIT_HASHES: (u64, u64, u64) = (
-    0x0b03_4ed8_f26c_6203,
-    0xbd90_3789_1fe2_c528,
+    0xae5e_8501_58e4_8ce8,
+    0x2ba2_50dd_d594_d3c3,
     0xaebb_188a_d437_8499,
 );
 

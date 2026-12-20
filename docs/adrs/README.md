@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0130.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0131.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -97,12 +97,12 @@ the status.
 | [0076](0076-light-stability-rules-world-history-per-source-a-fade-per-transition-and-a-ratcheted-pop-counter.md) | A still world gives a still image: six light-stability rules, a world-space history per source, a fade per transition, and a pop counter that only ratchets down | proposed (Plan 0090) |
 | [0077](0077-frame-profiling-through-the-profiling-facade-with-puffin-behind-an-app-feature.md) | Frame profiling goes through the `profiling` facade, collected by puffin behind an app feature | accepted (Plan 0091), Outcome 2026-12-01 |
 | [0078](0078-an-entity-part-has-a-grain-a-detail-finer-than-a-world-voxel-or-a-coarse-factor-of-world-voxels-per-model-voxel.md) | An entity part has a grain: a detail finer than a world voxel, or a coarse factor of world voxels per model voxel | accepted (Plan 0083 Phase 7b, 2026-11-19) |
-| [0079](0079-the-key-lights-visibility-is-read-with-no-screen-history-the-record-or-the-column-maps-horizon-at-the-far-a-deterministic-penumbra-near.md) | The key light's visibility is read with no screen history: the record, else the horizon far; a deterministic penumbra near | accepted (0095), Outcome; see 0084 |
+| [0079](0079-the-key-lights-visibility-is-read-with-no-screen-history-the-record-or-the-column-maps-horizon-at-the-far-a-deterministic-penumbra-near.md) | The key light's visibility is read with no screen history: the record, else the horizon far; a deterministic penumbra near | superseded by 0122 |
 | [0080](0080-the-live-queue-bakes-what-the-image-reads-a-record-by-rule-a-tier-by-size-on-screen-and-a-drain-slice.md) | The live queue bakes what the image reads: a record by rule, a sample tier by size on screen, a slice that drains what is in view | accepted (Plan 0096), Outcome; ADR-0085 |
 | [0081](0081-the-sky-anchor-holds-by-the-sky-over-the-cameras-floor-or-in-view-and-releases-where-both-are-absent.md) | The sky anchor holds by the sky over the camera's floor or by the sky in view, and releases only where both are absent, by at most a lift over the daylight anchor | accepted, Outcomes 0097, 0128 |
 | [0082](0082-the-light-pass-keeps-no-screen-history-by-default-and-reads-smooth-sources-to-the-mid-range.md) | The light pass keeps no screen history by default and reads smooth sources to the mid range | accepted 2026-11-24 (Plan 0098), with an Outcome (added to at Plan 0105's close) |
 | [0083](0083-the-live-bake-queue-runs-on-a-bake-thread-the-render-thread-applies-its-write-lists-and-issues-its-submits.md) | The live bake queue runs on a bake thread; the render thread applies its write lists and issues its submits | accepted 2026-11-26 (Plan 0099), Outcome; extends ADR-0017 |
-| [0084](0084-the-key-lights-visibility-on-a-world-face-is-fixed-per-face-the-columns-horizon-where-lit-a-cover-source-where-shadowed.md) | A baked key ray ending under a column's top is not lit; a cover source only adds light and is a setting, off | accepted 2026-11-25 (Plan 0100), Outcome; supersedes part of 0079 |
+| [0084](0084-the-key-lights-visibility-on-a-world-face-is-fixed-per-face-the-columns-horizon-where-lit-a-cover-source-where-shadowed.md) | A baked key ray ending under a column's top is not lit; a cover source only adds light and is a setting, off | superseded by 0122 |
 | [0085](0085-the-zero-record-is-ruled-on-the-mirror-as-it-stands-exact-by-the-re-list-not-by-the-columns-finality.md) | The zero record is ruled on the mirror as it stands: exact by the re-list, not by the columns' finality | accepted 2026-11-26, Outcome (Plan 0101); supersedes one sentence of ADR-0080 rule 1 |
 | [0086](0086-fsr-2-is-the-only-upscaler-the-upscaler-of-our-own-is-removed.md) | FSR 2 is the engine's only upscaler; the upscaler of our own is removed | accepted 2026-11-25, Outcome (Plan 0102); supersedes ADR-0024 and ADR-0034's opt-in clause |
 | [0087](0087-the-renderers-pipeline-cache-is-the-drivers-through-wgpu-as-bytes-the-consumer-keeps.md) | The renderer's pipeline cache is the driver's, through wgpu, as bytes the consumer keeps | withdrawn 2026-12-15, never accepted (Plan 0103 retired unbuilt) |
@@ -130,7 +130,7 @@ the status.
 | [0109](0109-the-light-pass-keeps-one-path-the-screen-history-the-field-look-and-the-per-second-bake-budget-leave-the-tree.md) | The light pass keeps one path: the screen history, the field look and the per-second bake budget leave the tree | accepted 2026-12-13 (Plan 0133), Outcome; supersedes 0052 and four clauses |
 | [0110](0110-a-bounded-simulated-basin-sampled-by-columns.md) | A bounded, simulated basin, sampled by columns | accepted 2026-12-05 (Plan 0123 Part A, Outcome) |
 | [0111](0111-an-lod-load-keeps-its-chunk-for-promotion.md) | An LOD load keeps its chunk for promotion | accepted at Plan 0135's close, 2026-12-06 (Outcome: the cap a `Streamer` setter) |
-| [0112](0112-the-key-lights-horizon-is-stored-per-column-cell-and-refreshed-on-a-sun-step-or-a-tops-write.md) | The key light's horizon is stored per column cell and refreshed on a sun step or a tops write | accepted 2026-12-11 (Plan 0033), Outcome |
+| [0112](0112-the-key-lights-horizon-is-stored-per-column-cell-and-refreshed-on-a-sun-step-or-a-tops-write.md) | The key light's horizon is stored per column cell and refreshed on a sun step or a tops write | superseded by ADR-0122 (Plan 0156, 2026-12-20); accepted (Plan 0033) |
 | [0113](0113-lighting-runs-at-the-render-resolution-fsr-2-is-the-one-upscaler-and-prefiltered-light-passes-around-the-spatial-filter.md) | Lighting runs at the render resolution: FSR 2 is the one upscaler, and prefiltered light passes around the spatial filter | accepted 2026-12-13 (Plan 0136), Outcome |
 | [0114](0114-a-pixel-shades-from-prefiltered-surface-cells-at-its-footprint.md) | A pixel shades from prefiltered surface cells at its footprint; its sample decides only the hit | accepted in part 2026-12-15 (Plan 0142): porous far copies; surface cells rejected, Outcome |
 | [0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md) | The editor is one window: egui panels around the fly-through's run in one process, and the line protocol stays the agents' way in | accepted (Plan 0138; Outcome 2026-12-12) |
@@ -140,7 +140,7 @@ the status.
 | [0119](0119-the-coarsest-levels-casters-toward-the-key-light-fill-before-finer-levels-in-view.md) | The coarsest level's casters toward the key light fill before finer levels in view | accepted 2026-12-18 (Plan 0145), Outcome; supersedes part of 0116 |
 | [0120](0120-a-video-take-is-a-headless-path-run-with-every-frame-settled.md) | A video take is a headless path run with every frame settled | accepted (Plan 0146) |
 | [0121](0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md) | Translucent glass transmits coloured daylight and reflects sky and store light | proposed (Plan 0155) |
-| [0122](0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md) | Direct sun shadows are a unified 3D hierarchical walk with sun-invariant prefiltered normals | proposed (Plan 0156) |
+| [0122](0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md) | Direct sun shadows are a unified 3D hierarchical walk with sun-invariant prefiltered normals | accepted 2026-12-20 (Plan 0156), Outcome; supersedes 0079, 0084, 0112 |
 | [0123](0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md) | Per-part leaf culling lifts MAX_PARTS to 32 and sockets pose child entities | accepted 2026-12-20 (Plan 0163), Outcome |
 | [0124](0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md) | Editor viewport interaction is RMB-fly with a free pointer, UV-cropped resize and embedded HUD suppression | proposed (Plan 0169) |
 | [0125](0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md) | Runtime vox import appends rows to a fixed-capacity material slab without reloading the world | proposed (Plan 0170) |
@@ -148,6 +148,7 @@ the status.
 | [0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md) | Engine physics is a three-tier fixed-point solver with compound manifolds, two body lifecycles and GPU micro-rubble | proposed (Plan 0172) |
 | [0128](0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md) | Opaque metallic and GGX specular shading use a dedicated light-pass specular target and Rich glossy reflection march | proposed (Plan 0173) |
 | [0129](0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md) | Near-camera sub-voxel vegetation is a cosmetic toroidal GPU sub-brick pool marched with ray-shear wind | proposed (Plans 0127, 0174) |
+| [0130](0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md) | macOS on Metal is a shipped build and unsigned tester target without a frame-time gate | proposed (Plan 0175) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

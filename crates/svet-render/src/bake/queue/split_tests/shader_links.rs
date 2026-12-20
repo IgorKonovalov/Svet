@@ -6,7 +6,6 @@
 use super::keys_sun as sun;
 use super::shader_fade::{is_free, pool_word};
 use super::*;
-use crate::settings::KeyFar;
 
 const FAR: [i32; 3] = [2, 0, 0];
 
@@ -20,7 +19,7 @@ fn first_landing(lit: bool) -> (Rig, [u32; BRICK_WORDS], [u64; 4]) {
     rig.half.glow = true;
     if lit {
         rig.view.sky = crate::bake::job::BAKE_SKY_ON;
-        rig.view.key = crate::bake::bake_key_of(KeyFar::Baked, sun(10.0));
+        rig.view.key = sun(10.0);
     }
     rig.until("chunks 0 and 1 settle", |r| {
         r.read().empty() && r.queue.shader_fades.len() == 0
@@ -338,7 +337,7 @@ fn a_landing_on_a_running_fade_starts_from_what_is_shown() {
     assert_starts_from_shown(&rig, &chain, coarse_at, shape);
 
     // The sun turns: the three key re-bakes are read back 2 frames after the refinement.
-    rig.view.key = crate::bake::bake_key_of(KeyFar::Baked, sun(20.0));
+    rig.view.key = sun(20.0);
     rig.step();
     assert_eq!(rig.read().stats().keys_baked, 0);
     rig.step();
@@ -733,7 +732,7 @@ fn a_fade_running_into_a_standing_frame_keeps_its_clock() {
     // The sun turns as the frame starts to stand: the key re-bakes land in standing steps.
     let (mut rig, coarse, fine, s) = refade_three_on();
     rig.half.hold = false;
-    rig.view.key = crate::bake::bake_key_of(KeyFar::Baked, sun(20.0));
+    rig.view.key = sun(20.0);
     let refaded = rig.read().stats().landings[LANDED_REFADED];
     for _ in 0..5 {
         step_at(&mut rig, s + 3);

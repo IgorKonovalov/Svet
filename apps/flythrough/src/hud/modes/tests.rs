@@ -393,20 +393,13 @@ fn the_banner_names_the_view() {
 #[test]
 fn the_diagnosis_switches_name_their_mode_in_the_banner() {
     use crate::toggles::TOGGLES;
-    let mut m = Modes::new(
-        svet_render::settings::Lighting {
-            penumbra: crate::DEFAULT_PENUMBRA,
-            ..svet_render::settings::Lighting::default()
-        },
-        0.0,
-    );
+    let mut m = Modes::new(svet_render::settings::Lighting::default(), 0.0);
     m.sky = true;
     let start = m.clone();
     assert_eq!(start.diag, Diag::default());
     let line = |m: &Modes, t: f64| m.banner(t).map(|b| b.replace('\n', ", "));
     let mut t = 10_000.0;
     for (name, row, word) in [
-        ("penumbra", "penumbra approach", "penumbra approach, "),
         ("sky normal", "sky normal face", "sky normal face, "),
         ("filter", "filter off", "filter off"),
         ("key jitter", "key jitter off", "key jitter off, "),

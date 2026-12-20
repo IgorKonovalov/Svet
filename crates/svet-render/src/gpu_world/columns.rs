@@ -24,8 +24,6 @@ use std::collections::{HashMap, HashSet};
 
 use svet_world::{ChunkCoord, layout::Brick};
 
-use super::sun_term::{NEAR, SunTerms, SunTile};
-
 /// A map cell's edge in voxels.
 pub const COLUMN_CELL: i32 = 2;
 /// A chunk's footprint in map cells, per axis.
@@ -43,8 +41,6 @@ pub(super) type Sheet = Box<[u8; SHEET_CELLS]>;
 
 pub(super) struct ColumnMap {
     texture: wgpu::Texture,
-    /// The near map's prefiltered store (ADR-0112, [`store_texture`]): a texel per texel of mip 0.
-    store: wgpu::Texture,
     sheets: ColumnSheets,
 }
 
@@ -85,16 +81,8 @@ impl ColumnMap {
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let store = store_texture(
-            device,
-            "near sun store",
-            [texture.width(), texture.height()],
-            1,
-            1,
-        );
         Self {
             texture,
-            store,
             sheets: ColumnSheets::new(tiles),
         }
     }
@@ -103,36 +91,18 @@ impl ColumnMap {
         &self.texture
     }
 
-    /// The near map's prefiltered store's texture.
-    pub(super) fn store(&self) -> &wgpu::Texture {
-        &self.store
-    }
-
-    /// The texture's bytes, its mips with it, and the near store's.
+    /// The texture's bytes, its mips with it.
     pub(super) fn bytes(&self) -> u64 {
-        mip_bytes(self.texture.width(), self.texture.height()) + texture_bytes(&self.store)
+        mip_bytes(self.texture.width(), self.texture.height())
     }
 
     /// Writes the tiles of the dirty columns inside the window, and of every tile slot that
-    /// now names another column, whose store texels it clears to not computed. Places the
-    /// sun term's near layer at the window and records each tile written in `sun`. Returns
-    /// the tiles written.
-    pub(super) fn flush(
-        &mut self,
-        queue: &wgpu::Queue,
-        min: [i32; 3],
-        size: [i32; 3],
-        sun: &mut SunTerms,
-    ) -> usize {
-        sun.place(NEAR, [min[0], min[1]]);
-        let (texture, store) = (&self.texture, &self.store);
+    /// now names another column. Returns the tiles written.
+    pub(super) fn flush(&mut self, queue: &wgpu::Queue, min: [i32; 3], size: [i32; 3]) -> usize {
+        let texture = &self.texture;
         self.sheets
-            .flush_with(min, size, |tile, col, fresh, texels| {
+            .flush_with(min, size, |tile, _col, _fresh, texels| {
                 write_tile(queue, texture, tile, 0, texels);
-                // A tile whose tops changed is not computed until its walk is written again.
-                if sun.written(SunTile { layer: NEAR, col }, texels) || fresh {
-                    clear_store_tile(queue, store, tile, 0);
-                }
             })
     }
 }
@@ -340,13 +310,13 @@ pub(super) fn level_texture(device: &wgpu::Device, edge: u32) -> wgpu::Texture {
     })
 }
 
-/// The bytes of a texture of four bytes a texel (`r32uint`, `r32sint`) or of the store's 16
-/// (`rgba32uint`), its mips with it.
+/// The bytes of a texture of four bytes a texel (`r32uint`, `r32sint`), eight bytes (`rg32uint`),
+/// or sixteen (`rgba32uint`), its mips with it.
 pub(super) fn texture_bytes(t: &wgpu::Texture) -> u64 {
-    let texel = if t.format() == wgpu::TextureFormat::Rgba32Uint {
-        16
-    } else {
-        4
+    let texel = match t.format() {
+        wgpu::TextureFormat::Rgba32Uint => 16,
+        wgpu::TextureFormat::Rg32Uint => 8,
+        _ => 4,
     };
     (0..t.mip_level_count())
         .map(|m| u64::from((t.width() >> m).max(1)) * u64::from((t.height() >> m).max(1)) * texel)
@@ -354,10 +324,9 @@ pub(super) fn texture_bytes(t: &wgpu::Texture) -> u64 {
         * u64::from(t.depth_or_array_layers())
 }
 
-/// A prefiltered store texture (ADR-0112): `rgba32uint`, `side` texels, `layers` layers, `mips`
-/// mips, written by the sun term's pass (`far_sun.wgsl`) and read by the frame's passes. A
-/// texel is a map cell's store (`sun_term.wgsl` documents the bits); 0, as created, is not
-/// computed.
+/// A static prefiltered far-normal store texture (ADR-0122, Plan 0156 Phase 3): `rg32uint`
+/// (8 bytes/texel), `side` texels, `layers` layers, `mips` mips, written by `far_sun.wgsl` and
+/// read by `sun_term.wgsl`; 0, as created, is not computed.
 pub(super) fn store_texture(
     device: &wgpu::Device,
     label: &str,
@@ -375,7 +344,7 @@ pub(super) fn store_texture(
         mip_level_count: mips,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba32Uint,
+        format: wgpu::TextureFormat::Rg32Uint,
         usage: wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::STORAGE_BINDING
             | wgpu::TextureUsages::COPY_SRC
@@ -384,8 +353,8 @@ pub(super) fn store_texture(
     })
 }
 
-/// The clip levels' store ([`store_texture`]): three layers of [`level_texture`]'s mip 0's
-/// size and addressing; and the two mips over level 3, a texture of two mips of half that.
+/// The clip levels' static normal store ([`store_texture`]): three layers of [`level_texture`]'s
+/// mip 0's size and addressing, and the two mips over level 3.
 pub(super) fn level_store_textures(device: &wgpu::Device, edge: u32) -> [wgpu::Texture; 2] {
     let side = if edge > 0 {
         edge * COLUMN_CELLS as u32
@@ -393,8 +362,14 @@ pub(super) fn level_store_textures(device: &wgpu::Device, edge: u32) -> [wgpu::T
         4
     };
     [
-        store_texture(device, "level sun store", [side, side], 3, 1),
-        store_texture(device, "level sun store mips", [side / 2, side / 2], 1, 2),
+        store_texture(device, "level normal store", [side, side], 3, 1),
+        store_texture(
+            device,
+            "level normal store mips",
+            [side / 2, side / 2],
+            1,
+            2,
+        ),
     ]
 }
 
@@ -408,8 +383,8 @@ fn clear_store_rect(
     mip: u32,
     per: u32,
 ) {
-    const ZEROS: [u8; SHEET_CELLS * 16] = [0u8; SHEET_CELLS * 16];
-    let bytes = (per * per * 16) as usize;
+    const ZEROS: [u8; SHEET_CELLS * 8] = [0u8; SHEET_CELLS * 8];
+    let bytes = (per * per * 8) as usize;
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: store,
@@ -424,7 +399,7 @@ fn clear_store_rect(
         &ZEROS[..bytes],
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(per * 16),
+            bytes_per_row: Some(per * 8),
             rows_per_image: Some(per),
         },
         wgpu::Extent3d {

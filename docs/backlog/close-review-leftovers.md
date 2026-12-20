@@ -8,7 +8,7 @@ Live, non-blocking technical follow-ups from closed plans that are not yet claim
 
 ## Plan 0140 (2026-12-13)
 
-- **Entity sun-walk micro-levers (`logs/0140.md`):** (1) skipping `entity_sun_walk` where terrain sun visibility is already `0` (re-evaluate on top of [Plan 0156](../plans/0156-unified-3d-sun-walk-and-static-normals.md)'s 3D sun walk); (2) optional low-sun entity shadow ray length cap; (3) first-hit early exit for list-light shadow rays and `sky_shadowed` (`entity_fresh` impact check). **Pick up:** with [Plan 0163](../plans/done/0163-rigs-over-16-parts-and-entity-sockets.md) if entity light-pass cost warrants further cuts beyond per-part AABB culling.
+- **Entity sun-walk micro-levers (`logs/0140.md`):** (1) skipping `entity_sun_walk` where terrain sun visibility is already `0` (re-evaluate on top of [Plan 0156](../plans/done/0156-unified-3d-sun-walk-and-static-normals.md)'s 3D sun walk); (2) optional low-sun entity shadow ray length cap; (3) first-hit early exit for list-light shadow rays and `sky_shadowed` (`entity_fresh` impact check). **Pick up:** with [Plan 0163](../plans/done/0163-rigs-over-16-parts-and-entity-sockets.md) if entity light-pass cost warrants further cuts beyond per-part AABB culling.
 
 ## Plan 0136 (2026-12-13)
 

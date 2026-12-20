@@ -20,7 +20,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Taken by open plans and ADRs
 
 - **Castle daylight glass ([ADR-0121](adrs/0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md)), shadowed haze light shafts, dawn blotches/stripes, `castle_sun_nave_golden` fireflies, closed-hall sky glow and `cutaway_level.png` re-bless**: [Plan 0155](plans/0155-castle-daylight-glass-haze-shafts-and-interior-light.md).
-- **Unified 3D sun shadow walk ([ADR-0122](adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md)), giant-trunk settled sun, ruins-lake shadow strip, night `FAR_WALK` removal and distant wall streaks**: [Plan 0156](plans/0156-unified-3d-sun-walk-and-static-normals.md).
 - **Root `README.md` Bonsai/Voxelize `v0.99.0` redesign and full `shots.json` gallery re-shoot**: [Plan 0157](plans/0157-readme-redesign-and-post-polish-still-refresh.md).
 - **Shipped settings split from debug levers, `EntityLight::Own` and `2026-12-22` unpicked-arm sweep**: [Plan 0158](plans/0158-settings-split-and-expired-arm-removal.md).
 - **One forest (pines, birch, willow and spreading-oak species, `TreeForm::Grown` default, `Classic` removal, per-crown shade variation and rounded foliage normals)**: [Plan 0159](plans/0159-one-forest-grown-trees-and-foliage-normals.md).
@@ -35,10 +34,11 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - **Shader math, `f16` and landing-fade `override` tap specialization**: [Plan 0110](plans/0110-the-math-hot-paths-measured-then-cut-shader-math-f16-and-the-integer-root.md).
 - **Liquid surfaces, 4-corner bilinear chunk water/climate tints and Water 2 flow field** ([Plan 0034](plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md)); **weather haze and humidity driver** ([Plan 0036](plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)); **night sky** ([Plan 0037](plans/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md)); **settings file, consumer example and `tree` join** ([Plan 0073](plans/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)); **squash/stretch, staged structures + snapped foundation, entity variants + `MirrorPool::queue` cleanup, and stamped castle pop counter** ([0082](plans/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md), [0084](plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md), [0085](plans/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md), [0090](plans/0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md)).
 - **Full-stack engine physics Slice 1 — fixed-point compound rigid-body solver, `Prop`/`Debris` lifecycles and sparse `512`-body `EntityMirror`** ([ADR-0127](adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)): [Plan 0172](plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md). Slices 2–6 and **chunk-scale cellular dynamics** ([ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)) follow on the Physics track (`backlog/world-and-streaming.md`).
+- **macOS Metal build, Naga MSL portability gate, `macos-latest` CI arm and unsigned `aarch64`/`x86_64` `svet-tester` archives** ([ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md)): [Plan 0175](plans/0175-macos-metal-build-ci-and-tester-archive.md).
 
 ## Standing close-review lists
 
-- **Unpicked arms** ([full entry](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15)) — `EntityLight::Own` and all `2026-12-22` arms are scheduled for removal in [Plan 0156](plans/0156-unified-3d-sun-walk-and-static-normals.md) and [Plan 0158](plans/0158-settings-split-and-expired-arm-removal.md); `EntitySunShadow::Off` is permanent.
+- **Unpicked arms** ([full entry](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15)) — `EntityLight::Own` and remaining `2026-12-22` arms are scheduled for removal in [Plan 0158](plans/0158-settings-split-and-expired-arm-removal.md) (sun arms retired in Plan `0156`); `EntitySunShadow::Off` is permanent.
 - **The README's images** — tracked by [Plan 0157](plans/0157-readme-redesign-and-post-polish-still-refresh.md) ahead of `v0.99.0`.
 
 ## Next up
@@ -53,6 +53,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Look and light
 
 - [Projected world-space decals without material-row multiplication](backlog/look-and-light.md#projected-world-space-decals-without-material-row-multiplication-owner-2026-12-19) (12-19) — OBB scorch/blood/crack decal ring in `composite`
+- [Shader `NaN`/`Inf` regression ratchet on lavapipe](backlog/look-and-light.md#shader-naninf-regression-ratchet-on-lavapipe-owner-2026-12-20) (12-20) — degenerate-scene finite-texel gate across HDR, history and output buffers
 - [Far-field contact GTAO with plane-distance bilateral filter](backlog/look-and-light.md#far-field-contact-gtao-with-plane-distance-bilateral-filter-owner-2026-12-19) (12-19) — after Plan 0156 if far cliffs need crease grounding
 - [Scene look presets and golden-hour atmosphere grade](backlog/look-and-light.md#scene-look-presets-and-golden-hour-atmosphere-grade-archreon-2026-12-01) (12-01) — after Plans 0159 & 0073 (0154 closed)
 - [Fallback mean leaking into entity/glass border pixels](backlog/look-and-light.md#a-fallbacks-mean-can-take-a-store-pixels-light-architect-2026-12-07) (12-07) — only if border tint shows
@@ -73,6 +74,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Performance and the frame
 
 - [Portable on RENOIR misses 33.3 ms while forest refines](backlog/performance-and-frame.md#portable-on-the-baseline-igpu-misses-its-333-ms-line-while-the-view-loads-renoir-2026-12-16-updated-2026-12-19) (12-16) — settled met `22.8–25.2 ms`; forest refine & `--path outdoor` flight open
+- [GPU device-lost and uncaptured-error handling](backlog/performance-and-frame.md#gpu-device-lost-and-uncaptured-error-handling-owner-2026-12-20) (12-20) — `wgpu` callbacks and typed error recovery in `svet-render` / `svet-app`
 - [Release `overflow-checks` reading in headless crates](backlog/performance-and-frame.md#release-overflow-checks-in-the-headless-crates-one-reading-of-its-cost-owner-2026-12-15) (12-15) — next exclusive timed batch
 - [Outdoor primary rays + porous far raster on RTX & RENOIR](backlog/performance-and-frame.md#outdoor-primary-rays--porous-far-raster-on-rtx-and-renoir-2026-12-05-updated-2026-12-19) (12-05) — porous quad count past level 1
 - [Smaller `gpu_far_field` rigs under 10 s](backlog/performance-and-frame.md#smaller-gpu_far_field-rigs-under-the-10-s-gate-line-plan-0033-close-2026-12-11) (12-11) — with Plans 0160 / 0161
@@ -119,8 +121,12 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [World-space debug lines and boxes](backlog/tooling-and-process.md#world-space-debug-lines-boxes-and-voxel-highlights-2026-11-19) (11-19) — M7 debug views
 - [Typed protocol command line in bare `flythrough`](backlog/tooling-and-process.md#typed-protocol-command-line-in-the-bare-flythrough-window-2026-12-02-2026-12-12) (12-02) — optional non-editor console
 - [Publish core crates to `crates.io` and `docs.rs`](backlog/tooling-and-process.md#publish-core-crates-to-cratesio-and-docsrs-owner-2026-12-19) (12-19) — package metadata, `cargo doc` & first published `0.x`
-- [Best-effort macOS / Metal build and smoke target](backlog/tooling-and-process.md#best-effort-macos--metal-compilation-and-smoke-target-owner-2026-12-19) (12-19) — Apple Silicon reach without making Metal a perf gate
 - [Contributor onboarding: `CONTRIBUTING.md` and Discussions](backlog/tooling-and-process.md#contributor-onboarding-contributingmd-discussions-and-starter-issues-owner-2026-12-19) (12-19) — community links and starter issues
+- [Coverage-guided fuzzing (`cargo-fuzz`) on decoders and boundaries](backlog/tooling-and-process.md#coverage-guided-fuzzing-cargo-fuzz-on-decoders-and-boundaries-owner-2026-12-20) (12-20) — nocturnal fuzzing + pinned crash corpus in CI for `.vox`, logs, wire, audio and Wasm edges
+- [Miri and ThreadSanitizer checks on `unsafe` and concurrent paths](backlog/tooling-and-process.md#miri-and-threadsanitizer-checks-on-unsafe-and-concurrent-paths-owner-2026-12-20) (12-20) — Miri on production `unsafe` sites and weekly TSan in soak on streaming and audio rings
+- [Workspace-wide `cargo doc -D warnings` gate in CI](backlog/tooling-and-process.md#workspace-wide-cargo-doc--d-warnings-gate-in-ci-owner-2026-12-20) (12-20) — widen CI rustdoc check from `svet-render` to all library crates
+- [Enforce `clippy::allow_attributes_without_reason` workspace-wide](backlog/tooling-and-process.md#enforce-clippyallow_attributes_without_reason-workspace-wide-owner-2026-12-20) (12-20) — require explicit `reason = "..."` on every `#[allow(...)]`
+- [Deduplicate `CLIP_UNIFORM_BIT` and prune unused `svet_render::internals` exports](backlog/tooling-and-process.md#deduplicate-clip_uniform_bit-and-prune-unused-svet_renderinternals-exports-owner-2026-12-20) (12-20) — single WGSL prelude constant and white-box export sweep
 
 ## Close-review leftovers, by plan
 

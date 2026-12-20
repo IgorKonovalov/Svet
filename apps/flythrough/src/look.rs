@@ -86,10 +86,6 @@ pub const DEFAULT_STORE_READ: svet_render::settings::StoreRead =
 pub const DEFAULT_LIGHT_WEIGHTS: svet_render::settings::LightWeights =
     svet_render::settings::LightWeights::Face;
 
-/// The key light's penumbra the fly-through starts with without `--penumbra`: the library's,
-/// one ray a frame toward a random point of the disc (ADR-0082: window W1's pick).
-pub const DEFAULT_PENUMBRA: svet_render::settings::Penumbra = svet_render::settings::Penumbra::Disc;
-
 /// The lighting the fly-through's flags start from: the library's `Lighting::default()` read
 /// with [`DEFAULT_STORE_READ`], [`DEFAULT_LIGHT_WEIGHTS`] and the far light history on (every
 /// profile's, `Lighting::light_history_far`). The fly-through's flag defaults

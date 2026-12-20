@@ -475,7 +475,6 @@ mod tests {
     /// every profile's is none) and no output hint without `--profile`.
     fn fly_through(p: Profile, hint: bool) -> RenderSettings {
         let mut s = RenderSettings::profile(p);
-        s.lighting.penumbra = crate::DEFAULT_PENUMBRA;
         s.lighting.lamp = false;
         s.bake_thread = true;
         s.build.sync_budget_time = Some(std::time::Duration::from_millis(6));
