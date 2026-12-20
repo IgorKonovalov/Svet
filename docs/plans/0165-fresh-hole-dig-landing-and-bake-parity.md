@@ -68,7 +68,7 @@ No public types change; `BakeQueue` internal edit-generation tracking ensures ne
 | phase | owner | state |
 |---|---|---|
 | 1: Attribution of scene B dig-5 flash and chunk `[2, 0, 0]` bake mismatch | dev | done |
-| 2: Fix dig-5 held-to-landed handover and dirty-neighbour bake parity | dev | not started |
+| 2: Fix dig-5 held-to-landed handover and dirty-neighbour bake parity | dev | done |
 | 3: Rig stepper device-poll drain and causal `the_underground_eye_streamed` check | dev | not started |
 
 ### Notes

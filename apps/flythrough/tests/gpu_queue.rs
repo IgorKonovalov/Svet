@@ -556,11 +556,16 @@ fn a_dig_is_never_withdrawn() {
     assert!(q.q().jobs().contains(&one), "the dig's job stays");
     assert!(q.q().tracks(one).contains(&"dig_open"));
     q.settle();
-    assert_eq!(
-        q.blocks().get(&one.0),
-        q.fresh().get(&one.0),
-        "the dig's chunk against a one-shot bake of the edited world"
-    );
+    let got = q.blocks();
+    let fresh = q.fresh();
+    for x in 0..8 {
+        let c = [x, 0, 0];
+        assert_eq!(
+            got.get(&c),
+            fresh.get(&c),
+            "chunk {c:?} against a one-shot bake of the edited world"
+        );
+    }
 }
 
 /// A 4 x 4 chunk floor of 32^3 rock blocks at 4096 samples a brick direction (a job of about
