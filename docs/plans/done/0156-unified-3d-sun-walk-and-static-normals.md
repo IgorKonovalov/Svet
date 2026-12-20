@@ -1,6 +1,6 @@
 # 0156: Unified 3D sun walk and static normals
 
-> **Status:** in-progress, 2026-12-19
+> **Status:** done, 2026-12-20
 > **Created:** 2026-12-19
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0122, ADR-0027, ADR-0042, ADR-0079, ADR-0084, ADR-0112
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Replace the 2D heightfield `KeyFar::Column` horizon walk and stateful `SunTerms` tile cache (`near_store` + `level_store`) with one stateless 1-ray center-of-disc 3D hierarchical sun walk across near bricks and clip levels `1..3` ([ADR-0122](../adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md)), decoupling prefiltered far surface normals so they never invalidate with sun movement. Giant trunks under crowns, canyon arches, lake shadows and roofed stained-glass church naves receive true 3D direct sun shadows with seamless `switch_t[0]` parity, reclaiming `~80–136 MiB` VRAM and `5` `Lighting` fields.
+Replace the 2D heightfield `KeyFar::Column` horizon walk and stateful `SunTerms` tile cache (`near_store` + `level_store`) with one stateless 1-ray center-of-disc 3D hierarchical sun walk across near bricks and clip levels `1..3` ([ADR-0122](../../adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md)), decoupling prefiltered far surface normals so they never invalidate with sun movement. Giant trunks under crowns, canyon arches, lake shadows and roofed stained-glass church naves receive true 3D direct sun shadows with seamless `switch_t[0]` parity, reclaiming `~80–136 MiB` VRAM and `5` `Lighting` fields.
 
 ## Context & decision
 
-As established in [`2026-12-19-near-far-lighting-architecture.md`](../reviews/2026-12-19-near-far-lighting-architecture.md) (owner answers `1a–5a`) and [ADR-0122](../adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md), 2D column-top shadows permanently black out giant trunks beneath canopies, canyon overhangs and roofed windows while causing load lag, night `FAR_WALK` overhead, stepped-wall horizon streaks and ruins-lake shadow bands. Phase 1 runs the measured RTX 3080 and RADV RENOIR escalation spike (`16 / 32 / 64`-voxel coarse-brick handoff and `--pan 4` shimmer check) before Phases 2–3 land the unified 3D walk (plus `Portable` half-res bilateral sun visibility if needed) and retire `SunTerms`.
+As established in [`2026-12-19-near-far-lighting-architecture.md`](../../reviews/2026-12-19-near-far-lighting-architecture.md) (owner answers `1a–5a`) and [ADR-0122](../../adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md), 2D column-top shadows permanently black out giant trunks beneath canopies, canyon overhangs and roofed windows while causing load lag, night `FAR_WALK` overhead, stepped-wall horizon streaks and ruins-lake shadow bands. Phase 1 runs the measured RTX 3080 and RADV RENOIR escalation spike (`16 / 32 / 64`-voxel coarse-brick handoff and `--pan 4` shimmer check) before Phases 2–3 land the unified 3D walk (plus `Portable` half-res bilateral sun visibility if needed) and retire `SunTerms`.
 
 ## Implementation phases
 

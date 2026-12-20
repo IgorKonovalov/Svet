@@ -12,7 +12,7 @@ Build the mountain demo scene ([Plan 0123](done/0123-terrain-primitives-gradient
 
 ## Context & decision
 
-Plan 0123 closed cleanly at Part A on `2026-12-15` (owner question 5a), deferring Part B to a standalone two-day plan written against the shipped three clip levels (`1 km` horizontal radius), calibrated aerial haze/mist, and [Plan 0156](0156-unified-3d-sun-walk-and-static-normals.md)'s 3D sun shadows. We also fold spatial-hash dithered slope/altitude material transitions (`scallyw4g/bonsai` / `voxelize` teardown, `2026-12-19`) so snowline and scree boundaries avoid horizontal 10 cm terraces, and settle `erosion.rs` and `bound.rs` at close so zero uncalled terrain modules linger in `apps/terrain`.
+Plan 0123 closed cleanly at Part A on `2026-12-15` (owner question 5a), deferring Part B to a standalone two-day plan written against the shipped three clip levels (`1 km` horizontal radius), calibrated aerial haze/mist, and [Plan 0156](done/0156-unified-3d-sun-walk-and-static-normals.md)'s 3D sun shadows. We also fold spatial-hash dithered slope/altitude material transitions (`scallyw4g/bonsai` / `voxelize` teardown, `2026-12-19`) so snowline and scree boundaries avoid horizontal 10 cm terraces, and settle `erosion.rs` and `bound.rs` at close so zero uncalled terrain modules linger in `apps/terrain`.
 
 - **Rejected:** waiting on a 4th/5th clip-level extension first (owner answer 5a: prove 1.5 km relief on 3 clip levels first; far-range past 1 km follows only if the mountain window asks for longer sightlines).
 - **Rejected:** floating-point noise or platform `libm` calls (`check-determinism.mjs` enforces integer-only math across `apps/terrain/`).

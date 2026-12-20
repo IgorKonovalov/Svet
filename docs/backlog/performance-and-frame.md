@@ -1,6 +1,6 @@
 # Backlog: Performance and the frame
 
-GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0110`, `0156`, `0158`, `0161`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0110`, `0158`, `0161`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Portable on the baseline iGPU misses its 33.3 ms line while the view loads (RENOIR, 2026-12-16, updated 2026-12-19)
 
@@ -63,7 +63,7 @@ Headless runs at tiny residencies (`--residency 3,4`, or `2,3` / `4,6 --near 0`)
 ## Unpicked arms, each with the date it leaves by (owner, 2026-12-15)
 
 Standing close-review expiry ledger (`2026-12-15-weekly.md` question 2a):
-- **Scheduled for removal in [Plan 0156](../plans/0156-unified-3d-sun-walk-and-static-normals.md) & [Plan 0158](../plans/0158-settings-split-and-expired-arm-removal.md) (after `2026-12-22`):** `EntityLight::Own`, `Penumbra::Approach`, `KeyFar::Baked` (+ `KeyFar::Column`), `KeyFarMix::Blend`, `SkyNormal::Face`, `KeyCover::Ray`, `FarSunStep::Disc`, `ShadowWalk::Full`, `StoreRead::Normal`, `LightWeights::Face`, `YoungFilter::Edges`, `HistoryKill::Gradient` (`gradient.wgsl`, strata target, `--history`), and off-default rows `light_history_far`, `sky_rays`, `sky_history`, `key_history`, `candidates`, `sky_bounce`, `column_wait`.
+- **Scheduled for removal in [Plan 0158](../plans/0158-settings-split-and-expired-arm-removal.md) (after `2026-12-22`):** `EntityLight::Own`, `SkyNormal::Face`, `ShadowWalk::Full`, `StoreRead::Normal`, `LightWeights::Face`, `YoungFilter::Edges`, `HistoryKill::Gradient` (`gradient.wgsl`, strata target, `--history`), and off-default rows `light_history_far`, `sky_rays`, `sky_history`, `key_history`, `candidates`, `sky_bounce`, `column_wait` (`Penumbra`, `KeyFar`, `KeyFarMix`, `KeyCover` and `FarSunStep` retired by [Plan 0156](../plans/done/0156-unified-3d-sun-walk-and-static-normals.md)).
 - **Never expires:** `EntitySunShadow::Off` (slow-adapter switch, Plan 0140 answer 4a).
 
 ## Frame ledger refresh and worker refocus (2026-11-10, 2026-12-02)
