@@ -27,7 +27,7 @@ Across Plans `0134`–`0156`, default `Floor` upscaling, porous far trees, Grand
 
 ### Phase 2: Root `README.md` redesign on Bonsai and Voxelize layout
 - **Owner skill:** dev
-- **What:** Rewrite root `README.md` with a centered hero, badges and jump links (including a slot for Svet's separate X/Twitter account once registered), `svet-tester` download callout ahead of `cargo run`, physical-scale hook (`10 cm` voxels, `1 km` clipmap, deterministic ops), ASCII crate diagram, 2-column `<table>` feature galleries, agent/CLI workflow, and concise AI disclosure.
+- **What:** Rewrite root `README.md` with a centered hero, badges and jump links (including `@svet_voxel` at `https://x.com/svet_voxel`), `svet-tester` download callout ahead of `cargo run`, physical-scale hook (`10 cm` voxels, `1 km` clipmap, deterministic ops), ASCII crate diagram, 2-column `<table>` feature galleries, agent/CLI workflow, and concise AI disclosure.
 - **Files touched:** `README.md`, `crates/svet-world/src/lib.rs` (if doc-test links reference `README.md` headings), `docs/plans/logs/0157.md`
 - **Done when:** `node scripts/check-doc-links.mjs`, `node scripts/check-comment-hygiene.mjs`, `node scripts/check-index-rows.mjs` and `cargo test --workspace --doc` exit 0, every image referenced in `README.md` resolves to a verified `docs/images/*.webp` entry, and `README.md` stays concise (`<= 1,400` words).
 
@@ -65,7 +65,7 @@ No Rust or WGSL types change; `docs/images/shots.json` keeps its existing schema
 
 | date | who | phase | what changed |
 |---|---|---|---|
-| 2026-12-20 | owner | 2 | Reserve a badge/link slot for Svet's separate X/Twitter engine account in the `README.md` header row. |
+| 2026-12-20 | owner | 2 | Include the X/Twitter badge/link for Svet's separate engine account (`@svet_voxel`, `https://x.com/svet_voxel`) in the `README.md` header row. |
 
 ## Implementation log
 
