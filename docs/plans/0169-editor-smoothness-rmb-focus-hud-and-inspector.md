@@ -40,6 +40,12 @@ Following Plan 0138 and Plan 0152, `svet-editor` feels laggy and modal because d
 - **Files touched:** `apps/flythrough/src/inspect/tree.rs`, `apps/flythrough/src/inspect/scene.rs`, `apps/flythrough/src/inspect/verbs.rs`, `apps/editor/src/line.rs`, `apps/editor/src/ui/settings.rs`, `apps/editor/src/ui/mod.rs`, `apps/editor/tests/cpu/line.rs`, `apps/editor/tests/cpu/panel.rs`, `docs/flythrough.md`, `docs/nfr.md`, `docs/plans/logs/0169.md`
 - **Done when:** In `apps/editor/tests/cpu/panel.rs` (`< 2 s`), dragging a ranged `Number` slider or picking a `ComboBox` option sends `set\t<label>\t<value>`, spawning 2 entities and 1 light adds 3 selectable instance nodes under `entities` and `lights` in `scene`, and `cargo test -p svet-editor --no-default-features` compiles cleanly without `flythrough`; RTX 3080 ABBA records `svet-editor` CPU/GPU p50 and `allocs/frame` in `docs/nfr.md` §2.
 
+### Phase 4b: Owner Phase 5 UX fixes, unfocused background loading and exhaustive button audit
+- **Owner skill:** dev
+- **What:** Apply the 7 owner findings from the first Phase 5 live window (`owner-stills/plan-0169/0169-p5-{duplicate-toolbar-and-belt,choose-entity-inspector}.png`): (1) LMB click inside the 3D viewport (outside `egui` panels, splitters and overlay widgets) focuses and grabs mouse+keyboard into the engine (`Esc`/`Tab` releases; RMB-hold also works; splitters/panels never hijack focus); (2) remove duplicated `source / profile / view` viewport pill, keeping the single dropdown set in the top bar; (3) remove `belt next` / `belt before` from the permanent top toolbar; (4) replace legacy bitmap-overlay `choose an entity` and `choose a structure` Inspector buttons with real `egui` picker menus/dropdowns listing available entities and structures; (5) in maximized (`F11`) view, keep focus locked in the engine, disable `Tab` unfocusing while maximized, and make `Esc` exit maximized view back to the editor with a free cursor; (6) audit and wire/gate every toolbar and Inspector control against a real `Flythrough` host so zero enabled buttons are silent no-ops; and (7) prevent `Pacing::Compositor` / Wayland frame-callback starvation from pausing startup loading, streaming or baking when the window is unfocused (`!settled && !focused`).
+- **Files touched:** `crates/svet-app/src/shell.rs`, `crates/svet-app/tests/cpu/shell.rs`, `apps/flythrough/src/inspect/`, `apps/editor/src/app.rs`, `apps/editor/src/chrome.rs`, `apps/editor/src/ui/`, `apps/editor/tests/cpu/panel.rs`, `apps/editor/tests/gpu_editor.rs`, `docs/plans/logs/0169.md`
+- **Done when:** CPU tests (`< 2 s`) verify LMB viewport click grabs while splitter drags stay unhijacked, top bar has the single `source / profile / view` dropdowns and no `belt next`/`belt before`, `entities`/`structures` tabs present real `egui` entity/structure pickers, `F11` maximized ignores `Tab` unfocus and exits on `Esc`, an exhaustive test (`every_editor_inspector_entry_is_wired_or_disabled`) exercises every toolbar and Inspector entry on a real `Flythrough` host with `0` enabled silent no-ops, `shell` tests prove `!settled && !focused` keeps scheduling frames without stalling on compositor callbacks while settled idle stays `1 Hz`, `gpu_editor` + `svet-editor --no-default-features` + `ci-cheap.mjs` (`22/22`) pass, and `live/session0169.sh` is rebuilt and re-rehearsed for Phase 5 re-check.
+
 ### Phase 5: Owner window on `svet-editor` smoothness, RMB navigation and HUD pills
 - **Owner skill:** human
 - **What:** Run `svet-editor --source ruins` and `--source outdoor` on Linux, test splitter resizing, RMB-hold flight + `Tab` latch, `egui` viewport pills, `F11` pure view, Inspector sliders/dropdowns and live Scene Hierarchy selection.
@@ -88,6 +94,7 @@ pub enum Widget<'a> {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-20 | orchestrator (owner) | 4b / 5 | Recorded owner Phase 5 window findings (LMB click-to-focus viewport with immune splitters, single top-bar `source/profile/view`, drop toolbar `belt next/before`, real `egui` entity/structure pickers, `F11` maximized locks `Tab` and exits on `Esc`, exhaustive button-wiring test, and unfocused Wayland background loading fix) as Phase 4b before Phase 5 re-check and close. |
 
 ## Implementation log
 
@@ -97,6 +104,7 @@ pub enum Widget<'a> {
 | 2: RMB-hold flight, `Tab` latch and dirty-driven `Model::refresh` | dev | done |
 | 3: Embedded bitmap-HUD suppression, `egui` viewport pills and pure `F11` | dev | done |
 | 4: Sliders, `ComboBox` choices and live Scene Hierarchy instances | dev | done |
+| 4b: Owner Phase 5 UX fixes, unfocused background loading and exhaustive button audit | dev | not started |
 | 5: Owner window on `svet-editor` smoothness, RMB navigation and HUD pills | human | not started |
 
 ### Notes
