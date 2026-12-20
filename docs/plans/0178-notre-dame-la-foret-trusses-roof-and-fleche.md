@@ -1,6 +1,6 @@
 # 0178: Notre-Dame La Foret trusses, roof and fleche
 
-> **Status:** draft, 2026-12-20
+> **Status:** approved, 2026-12-20
 > **Created:** 2026-12-20
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0132, ADR-0121, ADR-0128

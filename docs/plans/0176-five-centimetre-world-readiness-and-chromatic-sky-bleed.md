@@ -1,6 +1,6 @@
 # 0176: Five-centimetre world readiness and chromatic sky bleed
 
-> **Status:** draft, 2026-12-20
+> **Status:** approved, 2026-12-20
 > **Created:** 2026-12-20
 > **Milestone:** M2, M3 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0131, ADR-0005, ADR-0046, ADR-0070, ADR-0108, ADR-0121, ADR-0122

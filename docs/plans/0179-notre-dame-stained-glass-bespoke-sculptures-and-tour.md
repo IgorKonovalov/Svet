@@ -1,6 +1,6 @@
 # 0179: Notre-Dame stained glass, bespoke sculptures and tour
 
-> **Status:** draft, 2026-12-20
+> **Status:** approved, 2026-12-20
 > **Created:** 2026-12-20
 > **Milestone:** M6, M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0132, ADR-0131, ADR-0121, ADR-0125, ADR-0128

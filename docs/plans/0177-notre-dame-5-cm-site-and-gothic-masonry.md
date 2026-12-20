@@ -1,6 +1,6 @@
 # 0177: Notre-Dame 5 cm site and Gothic masonry
 
-> **Status:** draft, 2026-12-20
+> **Status:** approved, 2026-12-20
 > **Created:** 2026-12-20
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0132, ADR-0003, ADR-0028, ADR-0095, ADR-0122
