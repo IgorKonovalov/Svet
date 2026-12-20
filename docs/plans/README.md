@@ -43,8 +43,8 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0177](0177-notre-dame-5-cm-site-and-gothic-masonry.md) | Notre-Dame 5 cm site and Gothic masonry | approved 12-20 | M7/M10, ADR-0132 (proposed). After 0176, 0160, 0159 & 0034: `--source notre-dame`, Île de la Cité & `33 m`/`69 m` stone shell. +0 knobs. |
 | [0178](0178-notre-dame-la-foret-trusses-roof-and-fleche.md) | Notre-Dame La Foret trusses, roof and fleche | approved 12-20 | M7/M10, ADR-0132 (proposed). After 0177 & 0173: walkable 13th-c. oak trusses, `metallic` lead roof & `96 m` 1859 *flèche*. +0 knobs. |
 | [0179](0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) | Notre-Dame stained glass, bespoke sculptures and tour | approved 12-20 | M6/M7/M10, ADR-0132 (proposed). After 0178: CC0 rose/lancet `TRANSLUCENT` glass, shared `.vox` sculptures & `--path notre-dame`. +0 knobs. |
-| [0180](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) | Temporal froxel volumetrics, valley fog and shafts | draft 12-20 | M8/M10, ADR-0133 (proposed). After 0155 & 0176: temporal 3D froxels, valley fog, light halos, `MediaVolume`; retires `SkyLuts::shaft`. +1 row/flag. |
-| [0181](0181-volumetric-fire-plumes-and-editor-media-placement.md) | Volumetric fire plumes and editor media placement | draft 12-20 | M7/M8, ADR-0133 (proposed). After 0180 & 0170: blackbody fire & smoke plumes, ceiling deflection, `ThermalEmitter` & editor media placement. +0 knobs. |
+| [0180](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) | Temporal froxel volumetrics, valley fog and shafts | approved 12-20 | M8/M10, ADR-0133 (proposed). After 0155 & 0176: temporal 3D froxels, valley fog, light halos, `MediaVolume`; retires `SkyLuts::shaft`. +1 row/flag. |
+| [0181](0181-volumetric-fire-plumes-and-editor-media-placement.md) | Volumetric fire plumes and editor media placement | approved 12-20 | M7/M8, ADR-0133 (proposed). After 0180 & 0170: blackbody fire & smoke plumes, ceiling deflection, `ThermalEmitter` & editor media placement. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence

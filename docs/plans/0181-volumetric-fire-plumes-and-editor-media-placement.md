@@ -1,6 +1,6 @@
 # 0181: Volumetric fire plumes and editor media placement
 
-> **Status:** draft, 2026-12-20
+> **Status:** approved, 2026-12-20
 > **Created:** 2026-12-20
 > **Milestone:** M7 and M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0133, ADR-0044, ADR-0107, ADR-0115, ADR-0124, ADR-0125

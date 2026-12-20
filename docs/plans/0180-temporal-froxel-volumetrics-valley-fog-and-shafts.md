@@ -1,6 +1,6 @@
 # 0180: Temporal froxel volumetrics, valley fog and shafts
 
-> **Status:** draft, 2026-12-20
+> **Status:** approved, 2026-12-20
 > **Created:** 2026-12-20
 > **Milestone:** M8 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0133, ADR-0026, ADR-0030, ADR-0044, ADR-0055, ADR-0076, ADR-0090, ADR-0121, ADR-0122, ADR-0131
