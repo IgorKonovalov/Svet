@@ -78,7 +78,7 @@ No Rust or WGSL types change; `docs/images/shots.json` keeps its existing schema
 ### Notes
 
 - Owner note from Plan 0162 Phase 3 (2026-12-20): reshoot / add an outdoor smooth-crawling spider shot for the README once `shots.json` is refreshed in Phase 1.
-- Owner note from Plan 0155 Phase 5 (2026-12-20): add the cave/night castle nave-looking-toward-candlelit-apse-chandelier shot (`~/Work/svet-live-archive/owner-stills/plan-0155/0155-p5-run7-cave-castle-hero.jpg`) as a README still in Phase 1.
+- Owner note from Plan 0155 Phase 5 (2026-12-20): add the cave/night castle nave-looking-toward-candlelit-apse-chandelier shot (`~/Work/svet-live-archive/owner-stills/plan-0155/0155-p5-run7-cave-castle-hero.jpg`) and the sunset/morning golden-portal nave shaft shot (`~/Work/svet-live-archive/owner-stills/plan-0155/0155-p5-4c-golden-portal-shaft-hero.jpg`) as README stills in Phase 1.
 
 ### Close triggers
 
