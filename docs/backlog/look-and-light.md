@@ -1,6 +1,6 @@
 # Backlog: Look and light
 
-Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0127`, `0155`, `0167`, `0173`, `0174`, `0176`, `0034`–`0037`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0127`, `0155`, `0167`, `0173`, `0174`, `0176`, `0180`, `0181`, `0034`–`0037`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Black sky with live aerial sun glow after a live setting toggle (`1 off profile`) (owner, 2026-12-19, window `0154`)
 
@@ -72,11 +72,6 @@ Shooting moving dynamic flares (`1`–`6`) in dark caves produces `25–28` leve
 Seeded per-light intensity variation across non-cave test scenes (`ADR-0044`), parked behind Plan 0126's ore beacons (done) and the Windows swapchain/display brightness check (`tooling-and-process.md`).
 **Pick up:** after comparing Windows and Linux pixel screenshots on the dev laptop.
 
-## Smoke and valley fog: a game-writable local media volume (wanted, owner 2026-12-02)
-
-A coarse local density and emission volume near the camera (and/or per region) that a game writes (smoke, steam, dungeon mist, volumetric/voxel fire with dynamic ember glow) plus height-and-hollow valley fog, sampled in `composite` / aerial media without touching `bake::Store` (`M8` volumetrics, paired ADR beside `ADR-0030`; visual reference: Archreon Labs Devlog 1 `https://www.youtube.com/watch?v=O-r5DVO7_iE`).
-**Pick up:** owner asked on 2026-12-20 to draft a plan (next local volumetric-fog `/architect` pass); can build on Plan `0155`'s shadowed shaft pass (`SkyLuts::shaft`) and settle beside Clouds 1 / Weather (`Plan 0036`).
-
 ## Per-source indirect light (2026-10-22, reaffirmed 2026-11-04)
 
 Bounce light restricted to chosen sources (torches, campfires, dungeon braziers; headlamp direct-only). `Plan 0058` added `LightFlags::BOUNCE` for analytic list lights; left is a per-emissive-material bounce flag and `ADR-0043`'s probe-channel redesign (including cave-mouth sun bounce).
@@ -96,8 +91,3 @@ Bounce light restricted to chosen sources (torches, campfires, dungeon braziers;
 
 Normal showcase goldens do not exercise degenerate inputs (`all-black`, `unit-white`, `Exposure::Manual(0.0)`, sky-only border taps, rapid turns) where `0.0 / 0.0` divisions can permanently poison FSR 2 or temporal light history (`2026-12-17-deep-audit.md` §2.1). Add a compact `gpu_*` lavapipe test rendering those extremes and asserting zero non-finite (`NaN`/`Inf`) texels across HDR, history and output buffers.
 **Pick up:** next `svet-render` shader or test-hygiene chore.
-
-## Sunset ground-mist sun bloom through shadowed walls (owner, 2026-12-20)
-
-Looking at a low sunset behind a solid wall (`~/Work/svet-live-archive/owner-stills/plan-0155/0155-p5-4c-sunset-haze-through-wall.jpg`), `composite.wgsl` (`mist_light_gated`) snaps `sun_gate` to `1.0` whenever `rec.t > max_v` (`64 m`) or a small sliver of sunlit air near the camera makes `luminance(shaft) >= 1e-3`, pasting unshadowed analytical Mie forward-scatter bloom onto the shadowed wall face. Move shadowed mist Mie scatter into the 3D-shadowed `shaft` march (or weight `sun_gate` by the shadowed-vs-unshadowed ratio across the ray) instead of a binary `1e-3` threshold.
-**Pick up:** next aerial/mist or local volumetric-fog pass (local volumetric-fog pass / Clouds 1).

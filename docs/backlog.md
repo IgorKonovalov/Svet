@@ -37,6 +37,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - **macOS Metal build, Naga MSL portability gate, `macos-latest` CI arm and unsigned `aarch64`/`x86_64` `svet-tester` archives** ([ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md)): [Plan 0175](plans/0175-macos-metal-build-ci-and-tester-archive.md).
 - **`5 cm` world metric readiness, per-cm `glass_tint` optical density and 6-face baked chromatic sky bleed** ([ADR-0131](adrs/0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md)): [Plan 0176](plans/0176-five-centimetre-world-readiness-and-chromatic-sky-bleed.md) (`draft`).
 - **Pre-fire Notre-Dame de Paris `5 cm` flagship showcase (`apps/notre-dame`: Île de la Cité, Gothic stone shell, walkable *"La Forêt"* oak trusses, `96 m` *flèche*, CC0 orthophoto stained glass and shared `.vox` sculptures)** ([ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)): [Plans 0177](plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0179](plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (`draft`).
+- **Local participating media (temporal world-meter 3D froxel scattering, drifting cathedral shafts, hollow valley fog, sunset wall-mist bloom fix, game-writable `MediaVolume`s, blackbody volumetric fire plumes and `svet-editor` placement)** ([ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)): [Plan 0180](plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) and [Plan 0181](plans/0181-volumetric-fire-plumes-and-editor-media-placement.md) (`draft`).
 
 ## Standing close-review lists
 
@@ -56,7 +57,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 - [Projected world-space decals without material-row multiplication](backlog/look-and-light.md#projected-world-space-decals-without-material-row-multiplication-owner-2026-12-19) (12-19) — OBB scorch/blood/crack decal ring in `composite`
 - [Shader `NaN`/`Inf` regression ratchet on lavapipe](backlog/look-and-light.md#shader-naninf-regression-ratchet-on-lavapipe-owner-2026-12-20) (12-20) — degenerate-scene finite-texel gate across HDR, history and output buffers
-- [Sunset ground-mist sun bloom through shadowed walls](backlog/look-and-light.md#sunset-ground-mist-sun-bloom-through-shadowed-walls-owner-2026-12-20) (12-20) — `composite.wgsl` `sun_gate` `1e-3` threshold fires unshadowed Mie mist bloom behind walls
 - [Far-field contact GTAO with plane-distance bilateral filter](backlog/look-and-light.md#far-field-contact-gtao-with-plane-distance-bilateral-filter-owner-2026-12-19) (12-19) — after Plan 0156 if far cliffs need crease grounding
 - [Scene look presets and golden-hour atmosphere grade](backlog/look-and-light.md#scene-look-presets-and-golden-hour-atmosphere-grade-archreon-2026-12-01) (12-01) — after Plans 0159 & 0073 (0154 closed)
 - [Fallback mean leaking into entity/glass border pixels](backlog/look-and-light.md#a-fallbacks-mean-can-take-a-store-pixels-light-architect-2026-12-07) (12-07) — only if border tint shows
@@ -69,7 +69,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Fired list-lights visibility grain](backlog/look-and-light.md#the-fired-lights-grain-list-lights-visibility-on-a-running-mean-2026-11-18) (11-18) — when consumer fires flares
 - [`Uniform` emitter brick emits no light samples](backlog/look-and-light.md#a-uniform-emitter-brick-gives-no-light-samples-2026-11-13) (11-13) — solid `>= 8^3` emitters / lava
 - [Darker scenes and seed-varied light intensity](backlog/look-and-light.md#darker-scenes-and-light-intensity-varied-by-seed-2026-11-15) (11-15) — after Windows brightness check
-- [Local game-writable smoke and valley fog volume](backlog/look-and-light.md#smoke-and-valley-fog-a-game-writable-local-media-volume-wanted-owner-2026-12-02) (12-02) — M8 media volume after Clouds
 - [Per-source indirect light](backlog/look-and-light.md#per-source-indirect-light-2026-10-22-reaffirmed-2026-11-04) (10-22) — when consumer torches need bounce
 - [World-space light grid past 16 lights](backlog/look-and-light.md#more-than-sixteen-lights-a-world-space-light-grid-2026-11-10) (11-10) — when scene exceeds 16 analytic lights
 - [General gameplay VFX particles and HUD compositing hook](backlog/look-and-light.md#general-gameplay-vfx-particles-and-game-hud-compositing-hook-owner-2026-12-19) (12-19) — client GPU particle emitters + `Presenter` UI pass
