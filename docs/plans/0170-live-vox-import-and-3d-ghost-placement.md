@@ -101,7 +101,7 @@ pub enum PlaceAs {
 
 - **Public API changed:** `svet_world::{MAX_MATERIALS, WorldWriter::append_materials}`, `svet_render::GpuWorld` appendable material upload
 - **Budget readings:** `docs/nfr.md` §3 `GpuWorld` material buffer (`256 KiB`), §4 live `.vox` import + stamp latency reading on RTX 3080
-- **Tip check:** pending
+- **Tip check:** exit 0 at `09a9f3bf` (`test-changed --profile quick --since main`, `svet-editor --no-default-features`, `gpu_mirror` RTX + lavapipe, `gpu_editor` RTX + lavapipe, `clippy`, `fmt`, `cargo deny`, `ci-cheap.mjs` 22/22)
 - **Outstanding `human` phases:** Phase 4
 
 ## Followups
