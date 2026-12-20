@@ -441,3 +441,162 @@ fn wireframe_bounding_box_edges_render_as_thin_hairlines_at_near_and_mid_range()
         "mid-range vertical edge should remain visible as a 1..=3 px hairline (hits at cols {mid_left_hits:?})"
     );
 }
+
+/// Builds an 8-corner wireframe bounding-box entity matching `frame_parts` (`size > 64`,
+/// `CORNER_ARM = 32`).
+fn wireframe_corner_box_model(size: [u32; 3], mat: MaterialId) -> svet_entity::Model {
+    const CORNER_ARM: u32 = 32;
+    let arm = size.map(|v| v.min(CORNER_ARM));
+    let mut parts = Vec::with_capacity(8);
+    for c in 0..8u32 {
+        let side = [0, 1, 2].map(|k| (c >> k) & 1);
+        let corner = [0, 1, 2].map(|k| side[k] * (arm[k] - 1));
+        let volume = Prefab::from_fn(arm, |l| {
+            let on = (0..3).filter(|&k| l[k] == corner[k]).count();
+            (on >= 2).then_some(mat)
+        });
+        let at = [0, 1, 2].map(|k| side[k] * (size[k] - arm[k]));
+        parts.push(svet_entity::Part {
+            volume: Arc::new(volume),
+            parent: None,
+            pivot: at.map(|v| -(v as i32) * FIXED_ONE as i32),
+            detail: 1,
+            coarse: 1,
+        });
+    }
+    svet_entity::Model::new(parts).expect("8-corner wireframe model")
+}
+
+/// Plan 0170 Phase 3b: 8-corner wireframe bounding boxes for `> 64` structures (`32 x 32 x 32`
+/// corner parts matching `frame_parts`) render outer corner edges as crisp 1..=3 px translucent
+/// hairlines while leaving the interior of each 1-voxel corner arm transparent to the wall behind.
+#[test]
+fn wireframe_large_box_8_corners_render_as_thin_hairlines() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (writer, _residency) = base_world().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
+    sync_world(&device, &queue, &mut gpu, &world);
+
+    let w = 128u32;
+    let h = 128u32;
+    let mut frame = Frame::new(&device, &queue, w, h);
+    frame.set_lighting(Lighting {
+        tone_map: ToneMap::Identity,
+        ..Lighting::default()
+    });
+    frame.set_look(LookSettings {
+        view: ViewMode::Albedo,
+        translucent_layers: 2,
+        ..LookSettings::default()
+    });
+
+    let wire = wireframe_corner_box_model([80, 80, 80], GRAY);
+    let handle = frame
+        .entity_mirror_mut()
+        .upload_model(&wire, &world.materials())
+        .expect("upload 8-corner wireframe box");
+    let pose = svet_entity::Pose {
+        root: Fixed3([20 * FIXED_ONE, 30 * FIXED_ONE, 30 * FIXED_ONE]),
+        ..svet_entity::Pose::rest(&wire)
+    };
+    let display = svet_render::DisplayPose::of(&wire, &pose).expect("display pose");
+    let wire_id = svet_entity::EntityId(3);
+    frame
+        .entity_mirror_mut()
+        .set_ghosts(&[(wire_id, [0.92, 0.96, 1.0, 0.68])]);
+    frame.set_entity_displays([(wire_id, handle, &display)]);
+
+    let lamp = LightSettings::at_eye();
+    let px_at = |buf: &[u8], col: u32, row: u32| -> [u8; 4] {
+        let i = ((row * w + col) * 4) as usize;
+        [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
+    };
+
+    // Near distance (`t = 10` to front face x = 20): camera looks into corner 0 (`[20..52,
+    // 30..62, 30..62]`). With forward +X and up +Z, screen-right is -Y, so the front vertical
+    // outer corner arm at `y = 30.0` projects to col ~93 (1-voxel arm interior `y = 30.5` at
+    // col ~88) and the front horizontal outer corner arm at `z = 30.0` projects to row ~93
+    // (arm interior `z = 30.5` at row ~88).
+    let near_cam = Camera {
+        position: Vec3::new(10.0, 32.5, 32.5),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 1.0,
+    };
+    frame.render(&gpu, &near_cam, &lamp);
+    let near_img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    let mid_row = h / 2;
+    let mid_col = w / 2;
+    let center = px_at(&near_img, mid_col, mid_row);
+    assert_rgb(
+        center,
+        [0.5, 0.5, 0.5],
+        "8-corner box interior shows grey wall",
+    );
+
+    let right_edge_hits: Vec<u32> = (84..100)
+        .filter(|&col| {
+            let p = px_at(&near_img, col, mid_row);
+            p[0] > center[0] + 25 && p[2] > center[2] + 25 && p[0] < 248
+        })
+        .collect();
+    assert!(
+        !right_edge_hits.is_empty() && right_edge_hits.len() <= 3,
+        "8-corner vertical outer edge should be a crisp 1..=3 px translucent hairline (hits at cols {right_edge_hits:?})"
+    );
+    // Interior of the 1-voxel corner arm (`y = 30.5`, col ~88) must pass cleanly through to the
+    // grey wall behind it (if `WIRE_CORNER_MAX` were too small, solid DDA would hit here).
+    let arm_interior = px_at(&near_img, 88, mid_row);
+    assert_rgb(
+        arm_interior,
+        [0.5, 0.5, 0.5],
+        "interior of 1-voxel vertical corner arm passes through to grey wall",
+    );
+
+    let bottom_edge_hits: Vec<u32> = (84..100)
+        .filter(|&row| {
+            let p = px_at(&near_img, mid_col, row);
+            p[0] > center[0] + 25 && p[2] > center[2] + 25 && p[0] < 248
+        })
+        .collect();
+    assert!(
+        !bottom_edge_hits.is_empty() && bottom_edge_hits.len() <= 3,
+        "8-corner horizontal outer edge should be a crisp 1..=3 px translucent hairline (hits at rows {bottom_edge_hits:?})"
+    );
+    let bottom_arm_interior = px_at(&near_img, mid_col, 88);
+    assert_rgb(
+        bottom_arm_interior,
+        [0.5, 0.5, 0.5],
+        "interior of 1-voxel horizontal corner arm passes through to grey wall",
+    );
+
+    // Medium distance (`t = 30`): outer corner edge (`y = 30.0`, col ~74) remains a crisp
+    // 1..=3 px hairline.
+    let mid_cam = Camera {
+        position: Vec3::new(-10.0, 32.5, 32.5),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 1.0,
+    };
+    frame.render(&gpu, &mid_cam, &lamp);
+    let mid_img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    let mid_center = px_at(&mid_img, mid_col, mid_row);
+    assert_rgb(
+        mid_center,
+        [0.5, 0.5, 0.5],
+        "8-corner mid-range center shows grey wall",
+    );
+    let mid_right_hits: Vec<u32> = (68..78)
+        .filter(|&col| {
+            let p = px_at(&mid_img, col, mid_row);
+            p[0] > mid_center[0] + 25 && p[2] > mid_center[2] + 25 && p[0] < 248
+        })
+        .collect();
+    assert!(
+        !mid_right_hits.is_empty() && mid_right_hits.len() <= 3,
+        "8-corner mid-range vertical edge should remain a crisp 1..=3 px hairline (hits at cols {mid_right_hits:?})"
+    );
+}

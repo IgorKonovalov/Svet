@@ -181,6 +181,86 @@ fn import_vox_live_zero_reload_stamps_and_spawns_ray_pickable_prop() {
     let _ = std::fs::remove_file(&vox_path);
 }
 
+/// Plan 0170 close review fixes: `import` accepts ASCII case-insensitive `.VOX` extensions and
+/// guards `copy = true` with canonical-path equality so importing a relative or symlinked alias of
+/// the destination file never truncates the source `.vox`.
+#[test]
+fn import_vox_accepts_uppercase_extension_and_skips_self_copy_truncation() {
+    let base = std::env::temp_dir().join(format!("svet-import-edge-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let src = write_test_vox("edge_src");
+    let orig_bytes = std::fs::read(&src).expect("read fixture vox");
+
+    let mut run = bare_run(carved_rock());
+    run.args.structures_dir = Some(base.clone());
+    let mut s = Session::default();
+    let mut out = Vec::new();
+
+    // 1. Uppercase `.VOX` extension is accepted.
+    let upper = base.join("upper_box.VOX");
+    std::fs::create_dir_all(&base).expect("create temp structures dir");
+    std::fs::write(&upper, &orig_bytes).expect("write uppercase .VOX");
+    s.handle(&format!("import\t{}", upper.display()), &mut run, &mut out);
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert!(
+        out[0].starts_with("ok\timport\tupper_box\t"),
+        "uppercase .VOX should import cleanly: {}",
+        out[0]
+    );
+
+    // 2. Non-canonical path pointing to the exact destination must not truncate on `copy`.
+    let dst_dir = base.join("same_box");
+    std::fs::create_dir_all(&dst_dir).expect("create same_box dir");
+    let dst = dst_dir.join("same_box.vox");
+    std::fs::write(&dst, &orig_bytes).expect("write dst .vox");
+    let alias = dst_dir.join("..").join("same_box").join("same_box.vox");
+    assert_ne!(dst, alias);
+    out.clear();
+    s.handle(
+        &format!("import\t{}\tcopy", alias.display()),
+        &mut run,
+        &mut out,
+    );
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert!(
+        out[0].starts_with("ok\timport\tsame_box\t"),
+        "relative alias self-copy should succeed: {}",
+        out[0]
+    );
+    assert_eq!(
+        std::fs::read(&dst).expect("read dst after alias import"),
+        orig_bytes,
+        "self-copy via non-canonical path must not truncate source .vox"
+    );
+
+    // 3. Symlink pointing to the destination must also skip self-copy truncation.
+    #[cfg(unix)]
+    {
+        let link = base.join("same_box.vox");
+        std::os::unix::fs::symlink(&dst, &link).expect("symlink to dst");
+        out.clear();
+        s.handle(
+            &format!("import\t{}\tcopy", link.display()),
+            &mut run,
+            &mut out,
+        );
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(
+            out[0].starts_with("ok\timport\tsame_box\t"),
+            "symlink self-copy should succeed: {}",
+            out[0]
+        );
+        assert_eq!(
+            std::fs::read(&dst).expect("read dst after symlink import"),
+            orig_bytes,
+            "self-copy via symlink must not truncate source .vox"
+        );
+    }
+
+    let _ = std::fs::remove_file(&src);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// Plan 0170 Phase 2 (2026-12-20): live 3D wall placement preview for both Analytic point light
 /// and Emissive voxel lamp, `None` exit-placement choice, and red carve silhouette in carve mode.
 #[test]

@@ -21,9 +21,9 @@ impl MaterialFlags {
     pub const INDESTRUCTIBLE: Self = Self(1);
     /// The renderer's opaque walk passes through voxels of this material and composites them
     /// at `Material::opacity`; every other reader (collision, the coarse grid, collapse, the
-    /// raycast) treats them as solid. The class is a table property, fixed for the world's
-    /// life: `World::materials` hands out a shared reference and nothing mutates the table
-    /// after `World::generate`.
+    /// raycast) treats them as solid. The class is an append-only table property (`ADR-0125`):
+    /// `WorldWriter::append_materials` may append new rows at runtime, while existing rows
+    /// `0..len` and their `TRANSLUCENT` flag remain immutable for the world's life.
     pub const TRANSLUCENT: Self = Self(2);
 
     /// No flag set.

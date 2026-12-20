@@ -233,6 +233,8 @@ struct GhostHit {
 const WIRE_PX: f32 = 1.4;
 const WIRE_MIN_W: f32 = 0.04;
 const WIRE_MAX_W: f32 = 0.35;
+// Maximum per-axis extent (in voxels) of an 8-corner wireframe part (`CORNER_ARM = 32`).
+const WIRE_CORNER_MAX: i32 = 32;
 
 // Whether instance `base` has an axis-aligned unit-scale `world_to_part` linear transform.
 fn entity_is_axis_aligned_unit(base: u32) -> bool {
@@ -298,10 +300,7 @@ fn entity_wire_bar(
 fn entity_wire_corner(
     base: u32,
     size: vec3<i32>,
-    box_lo: vec3<f32>,
-    box_hi: vec3<f32>,
-    p_lo: vec3<f32>,
-    p_hi: vec3<f32>,
+    high_side: vec3<bool>,
     o: vec3<f32>,
     d: vec3<f32>,
     limit: f32,
@@ -317,15 +316,23 @@ fn entity_wire_corner(
     if (coarse.t0 > coarse.t1 || coarse.t1 <= 0.0 || t_start >= limit) {
         return miss;
     }
-    let t_mid = 0.5 * (t_start + min(coarse.t1, limit));
-    let w = clamp(t_mid * pixel_angle * WIRE_PX, WIRE_MIN_W, WIRE_MAX_W);
-    let high_side = (p_lo + p_hi) > (box_lo + box_hi);
-    let clo = select(vec3<f32>(0.0), fsize - vec3<f32>(w), high_side);
-    let chi = select(vec3<f32>(w), fsize, high_side);
+    let alo_1 = select(vec3<f32>(0.0), fsize - vec3<f32>(1.0), high_side);
+    let ahi_1 = select(vec3<f32>(1.0), fsize, high_side);
     var best_t = limit;
     var found = false;
     for (var axis = 0; axis < 3; axis++) {
         let mask = axis_mask(axis);
+        let arm_lo = select(alo_1, vec3<f32>(0.0), mask);
+        let arm_hi = select(ahi_1, fsize, mask);
+        let arm_span = entity_span(po, inv, arm_lo, arm_hi);
+        let arm_start = max(arm_span.t0, 0.0);
+        if (arm_span.t0 > arm_span.t1 || arm_span.t1 <= 0.0 || arm_start >= best_t) {
+            continue;
+        }
+        let arm_t = select(0.5 * min(arm_span.t1, best_t), arm_span.t0, arm_span.t0 > 0.0);
+        let w = clamp(arm_t * pixel_angle * WIRE_PX, WIRE_MIN_W, WIRE_MAX_W);
+        let clo = select(vec3<f32>(0.0), fsize - vec3<f32>(w), high_side);
+        let chi = select(vec3<f32>(w), fsize, high_side);
         let blo = select(clo, vec3<f32>(0.0), mask);
         let bhi = select(chi, fsize, mask);
         let span = entity_span(po, inv, blo, bhi);
@@ -441,20 +448,41 @@ fn entity_ghost_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, pixel_angle: f32
                     }
                     continue;
                 }
-                if (wire_corners && k >= wire_first && all(size <= vec3<i32>(8)) && aligned) {
+                if (wire_corners && k >= wire_first && all(size <= vec3<i32>(WIRE_CORNER_MAX)) && aligned) {
                     let p_lo = entity_aligned_origin(base);
                     let p_hi = p_lo + vec3<f32>(size);
                     let touches = all(min(abs(p_lo - box_lo), abs(p_hi - box_hi)) < vec3<f32>(0.5));
                     if (touches) {
                         let vol = entity_data[base + 24u];
                         let occ = vol + entity_data[vol + 3u];
-                        let high_side = (p_lo + p_hi) > (box_lo + box_hi);
+                        var high_side = (p_lo + p_hi) > (box_lo + box_hi);
+                        let tied = abs((p_lo + p_hi) - (box_lo + box_hi)) < vec3<f32>(0.5);
+                        if (any(tied)) {
+                            var lo_cnt = vec3<u32>(0u);
+                            var hi_cnt = vec3<u32>(0u);
+                            for (var c = 0u; c < 8u; c++) {
+                                let sx = i32(c & 1u);
+                                let sy = i32((c >> 1u) & 1u);
+                                let sz = i32((c >> 2u) & 1u);
+                                let p = vec3<i32>(
+                                    sx * (size.x - 1),
+                                    sy * (size.y - 1),
+                                    sz * (size.z - 1),
+                                );
+                                let bi = u32(p.x + size.x * (p.y + size.y * p.z));
+                                if (entity_bit(occ, bi)) {
+                                    lo_cnt += vec3<u32>(u32(sx == 0), u32(sy == 0), u32(sz == 0));
+                                    hi_cnt += vec3<u32>(u32(sx != 0), u32(sy != 0), u32(sz != 0));
+                                }
+                            }
+                            high_side = select(high_side, hi_cnt > lo_cnt, tied);
+                        }
                         let opp = select(size - vec3<i32>(1), vec3<i32>(0), high_side);
                         let oi = u32(opp.x + size.x * (opp.y + size.y * opp.z));
                         let hollow = !all(size >= vec3<i32>(2)) || !entity_bit(occ, oi);
                         if (hollow) {
                             let h = entity_wire_corner(
-                                base, size, box_lo, box_hi, p_lo, p_hi, o, d, part_limit, pixel_angle,
+                                base, size, high_side, o, d, part_limit, pixel_angle,
                             );
                             if (h.found) {
                                 best = GhostHit(true, true, min(h.t, best.t), h.material, flags);

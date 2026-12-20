@@ -107,7 +107,11 @@ impl Run {
         if !path.is_file() {
             return Err(format!("no file {path_str}"));
         }
-        if path.extension().and_then(|e| e.to_str()) != Some("vox") {
+        if !path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("vox"))
+        {
             return Err(format!("{path_str}: expected a .vox file"));
         }
         let file = crate::structures::read(path)?;
@@ -144,7 +148,12 @@ impl Run {
             std::fs::create_dir_all(&dst_dir)
                 .map_err(|e| format!("copy to {}: {e}", dst_dir.display()))?;
             let dst = dst_dir.join(format!("{name}.vox"));
-            if dst != path {
+            let same = dst.exists()
+                && std::fs::canonicalize(&dst)
+                    .ok()
+                    .zip(std::fs::canonicalize(path).ok())
+                    .is_some_and(|(a, b)| a == b);
+            if !same {
                 std::fs::copy(path, &dst).map_err(|e| format!("copy to {}: {e}", dst.display()))?;
             }
         }
