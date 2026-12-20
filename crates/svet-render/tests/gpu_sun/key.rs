@@ -76,10 +76,9 @@ fn far_level_at(px: &[(usize, f32, f32, u8)], row: usize, x: f32) -> f64 {
     f64::from(a.1 + t * (c.1 - a.1)) * 255.0
 }
 
-/// Bar: with no record, an open floor under a sun at elevation 40 reads the horizon's key
-/// visibility 255 at every floor pixel, and a floor under a rock slab 10 voxels up (z 26..28,
-/// x and y 8..64) reads 0 at every floor pixel more than 12 voxels inside the slab's edge, each
-/// with no key ray cast (the sample's b 64, KEY_FROM_STORE).
+/// Bar: with no record, an open floor under a sun at elevation 40 reads 3D sun visibility `>= 0.99`
+/// at every floor pixel, and a floor under a rock slab 10 voxels up (z 26..28, x and y 8..64) reads
+/// `<= 0.01` at every floor pixel well inside the slab's shadow (ADR-0122).
 #[test]
 #[ignore = "soak"]
 fn the_far_horizon_reads_an_open_floor_lit_and_a_roofed_one_dark() {

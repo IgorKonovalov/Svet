@@ -402,6 +402,8 @@ impl Frame {
 
     /// Runs the static far-normal pass until no dirty clip-level tile of `world` remains for an
     /// eye at `eye` (voxels). Sun-invariant: works even before any sky or sun is configured.
+    /// Requires the far field to be enabled on this frame (`Frame::set_far_field(true, ...)`) and
+    /// resident on `world`; returns `SunTermRun::default()` otherwise.
     pub fn drain_sun_terms(&self, world: &GpuWorld, eye: [f32; 3]) -> SunTermRun {
         profiling::scope!("far sun term: drain");
         if !self.far.on || world.far().is_none() {

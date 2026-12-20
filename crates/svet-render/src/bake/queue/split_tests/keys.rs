@@ -1,6 +1,7 @@
-//! The bake's key rays and the queue's key-only re-bakes under each `key_far` (ADR-0079): drawn
-//! under `key far baked` alone, the one setting whose light pass reads the baked key words
-//! ([`crate::bake::bake_key_of`]); under the others a record's key words stay 0.
+//! The bake queue's key-ray and key-only re-bake scheduling (ADR-0079): when `BakeRun::key` /
+//! `View::key` is `None` no key rays are planned and a record's key words stay 0; when `Some`
+//! key rays and turn-triggered key-only re-bakes run (live shading uses the 3D sun walk of
+//! ADR-0122; queue key-ray internals remain tested here).
 
 use super::*;
 use crate::bake::job::BAKE_SKY_ON;

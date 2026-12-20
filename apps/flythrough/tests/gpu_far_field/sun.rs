@@ -371,12 +371,10 @@ fn near_wall_world() -> World {
     )
 }
 
-/// Plan 0033 Phase 6 bar 6: a caster past 512 voxels shadows inside the window. The ground
-/// pixels with hit x in [0, 60) see the wall's top edge at a tangent of 1.11 to 1.24: their key
-/// visibility (the column horizon: the camera stands back, so each face is under 6 pixels)
-/// reads 0 on all of them under the sun 45 degrees up from +x and non-zero on all at 55 degrees
-/// (1.43). A tangent read at the step's distance (796) reads 0.80; the march to 512 voxels
-/// reads none.
+/// Plan 0033 Phase 6 bar 6 (updated for ADR-0122): a caster past 512 voxels shadows inside the
+/// window. The ground pixels with hit x in [0, 60) see the wall's top edge at a tangent of 1.11 to
+/// 1.24: their unified 3D sun visibility (`visibility_pair.g` in `[0.0, 1.0]`) reads `<= 0.02` on
+/// all of them under the sun 45 degrees up from +x and `>= 0.85` on all at 55 degrees (1.43).
 ///
 /// About 14 s on lavapipe: a soak test.
 #[test]
@@ -409,28 +407,34 @@ fn a_caster_past_512_voxels_shadows_inside_the_window() {
                     && near(x.n, [0.0, 0.0, 1.0])
             })
             .collect();
-        let horizon = ground
+        let in_range = ground
             .iter()
-            .filter(|x| (2.0..=3.0).contains(&x.slot))
+            .filter(|x| (0.0..=1.0).contains(&x.slot))
             .count();
-        let lit = ground
-            .iter()
-            .filter(|x| key_slot(x.slot).is_some_and(|v| v > 0.0))
-            .count();
+        let shadowed_px = ground.iter().filter(|x| x.slot <= 0.02).count();
+        let lit = ground.iter().filter(|x| x.slot >= 0.85).count();
         println!(
-            "sun {el}: ground px in x 0..60 {}, horizon-tagged {horizon}, lit {lit}",
+            "sun {el}: ground px in x 0..60 {}, in [0,1] {in_range}, shadowed {shadowed_px}, lit {lit}",
             ground.len()
         );
         assert!(ground.len() > 200, "{} ground pixels", ground.len());
         assert_eq!(
-            horizon,
+            in_range,
             ground.len(),
-            "every pixel's key the column horizon"
+            "every pixel's key visibility in [0.0, 1.0]"
         );
         if shadowed {
-            assert_eq!(lit, 0, "lit ground pixels at {el} degrees");
+            assert_eq!(
+                shadowed_px,
+                ground.len(),
+                "shadowed ground pixels at {el} degrees (lit {lit})"
+            );
         } else {
-            assert_eq!(lit, ground.len(), "lit ground pixels at {el} degrees");
+            assert_eq!(
+                lit,
+                ground.len(),
+                "lit ground pixels at {el} degrees (shadowed {shadowed_px})"
+            );
         }
     }
 }

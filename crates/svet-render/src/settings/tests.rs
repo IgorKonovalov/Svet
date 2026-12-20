@@ -344,9 +344,6 @@ fn a_changed_value_names_its_field() {
     assert_eq!(row(&a, "output_hint"), "Some([1920, 1080])");
 }
 
-/// Plan 0100 Phase 6: `lighting.key_cover` is a row of its own, applied live, and every profile
-/// holds `off`, the image before the setting (Plan 0100 Phase 9 kept it); its test value is
-/// `ray`.
 #[test]
 fn the_build_settings_give_the_mirror_config_they_were_read_from() {
     // `BuildSettings::default` reads `GpuWorldConfig::default`, and the `From` writes the same

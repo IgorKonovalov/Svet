@@ -84,29 +84,10 @@
 // pair. The ray's term joins no screen history: its luminance joins the
 // moments, and the filter's input (atrous.wgsl `variance`) or, with the filter off, the
 // composite adds it from this frame's pair (`sky_pair_term`, sky.wgsl).
-// The key light's term is `key_light_at(p, n)` times its visibility's running mean in the
-// pair's g (`key_mean`): over the direct part's history age capped at `key_history`, reset
-// where the direct part's history resets (no accepted taps, an edit box, a fresh pixel) and on
-// the sky-change bit, but not on a change of the list of lights; no clamp (the term is
-// bounded); at a far record (level over 0) the store's lit value (ADR-0112, `lit_read`: the
-// visibility times the cosine), no ray and no history, in its slot tagged as the horizon's.
-// It joins the direct part at the direct part's blend weight. A traced source's value (the cast
-// ray's sample and the near cover, from the light pass; the record here) is times the clip
-// levels' horizon past the window (`key_levels_visibility`); the horizon, its near map cell's
-// store, holds the levels already. Over the handoff's band (`term_handoff`) a window hit's
-// visibility times its cosine mixes toward level 1's lit value. A cube
-// face's far estimate (ADR-0079) is the store's fresh baked key
-// visibility (`store_key_visibility`: bilinear over the 2 x 2 cells, mixed over the shading
-// normal's directions as the smoothed sky term; never under LIGHTING_KEY_COLUMN), else the
-// column map's horizon toward the sun (`key_horizon_at`). Where the light pass cast no
-// key ray (the sample's b KEY_FROM_STORE: the far normal's weight `w` at 1, or at least one
-// half under LIGHTING_KEY_STEP) the visibility is that estimate with no screen history, a
-// switch of its source riding one fade (`key_far_fade`, the pair's g tagged by the source);
-// elsewhere the mean, seeded from the estimate at a reset, blended toward it by `w`
-// (LIGHTING_KEY_STEP: none below one half). Under `key_approach_at` a cast sample
-// is the closest-approach visibility of the disc's centre ray, a function of the hit alone,
-// taken as it is with no mean and nothing for a reset to restart; the pair's g holds it where
-// `w` is 0, and inside the band the far estimate with its landing's fade.
+// The key light's term (ADR-0122) is `key_light_at(p, n)` times the unified 3D sun visibility
+// sample in `vis.y` whenever `vis.z` is set by the light pass (both near and far hits, stateless
+// with no key-visibility history). The raw visibility in `[0.0, 1.0]` is stored in `pair.y`, and
+// its radiance joins `acc_direct` at the direct part's blend weight `a_direct`.
 //
 // A cube face's emissive part (`reads_store`) is its brick record's value for its direction
 // (`store_brick_value`; with Params.lighting bit 14, where the shading normal is not the face

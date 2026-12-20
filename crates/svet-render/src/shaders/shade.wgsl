@@ -30,19 +30,11 @@
 //                                        1 in a where the sky rays stand; 0 where none do (no
 //                                        sky, `sky_rays` 0, a miss, the cutaway, the steps
 //                                        view, or a face with a fresh baked visibility,
-//                                        `sky_baked`). The
-//                                        key light's visibility sample (`key_visibility`) in g
-//                                        and 1 in b where the key light falls on the face, else
-//                                        0 in both; KEY_FROM_STORE in b and 0 in g where it
-//                                        falls on the face and the temporal pass's far estimate
-//                                        answers it with no ray (`key_from_store`); KEY_COVER
-//                                        in b and the near cover source's value in g where
-//                                        that also answers (`key_cover_near`); the key
-//                                        light is not in
-//                                        `direct_out`; where the far estimate answers
-//                                        the key light, b KEY_FROM_STORE, or KEY_COVER with
-//                                        the near cover's answer in g, or KEY_ENTITY with the
-//                                        entities' share in g (ADR-0117)
+//                                        `sky_baked`). The unified 3D sun visibility sample
+//                                        (`sun_visibility_3d`, or `sun_visibility_bilateral` when
+//                                        `LIGHTING2_SUN_HALF_RES` is active, ADR-0122) in g and
+//                                        `KEY_COVER` in b where the key light falls on the face,
+//                                        else 0 in both; the key light is not in `direct_out`
 //   6  texture_2d<f32>   sun_half_in     Portable half-res 3D sun visibility (sun_half.wgsl)
 //
 @group(2) @binding(0) var hit_pos_in: texture_2d<f32>;
@@ -278,9 +270,9 @@ fn shade_px(gid: vec3<u32>) {
         // The cost of each hit's shadow rays toward the lights in reach, lit or not, in the
         // frame's shadow walk: their loop iterations, storage loads and pool loads summed
         // (unclamped), and in a the rays cast; 0 where none is cast.
-        // The key light's shadow ray, cast as `key_visibility` casts it where the key light
-        // reaches the hit (the approach penumbra's probes in its loads): its loop iterations,
-        // storage loads and pool loads, and 1 in a; 0 where none is cast.
+        // The key light's 3D shadow walk (`sun_visibility_3d`, ADR-0122) where the key light
+        // reaches the hit: its loop iterations, storage loads and pool loads, and 1 in a; 0 where
+        // none is cast.
         var counts = vec4<f32>(0.0);
         var key = vec4<f32>(0.0);
         if (rec.found && (params.flags & FLAG_CUTAWAY) == 0u) {
@@ -335,11 +327,11 @@ fn shade_px(gid: vec3<u32>) {
             e = PI * lights_lit_rgb(rec.p, n, ns);
             let view_here = params.views[view_of(gid.xy)];
             set_ray_lift(rec, view_here);
-            // The key light's visibility sample (sky_light.wgsl) goes to the temporal pass, which
-            // keeps its running mean and adds the key light by it; where the store answers it
-            // (`key_from_store`) no ray is cast and the temporal pass reads its far estimate. The sky
-            // rays run where the hit's face holds no fresh baked visibility; their share that
-            // reached the sky goes to the temporal pass too, which keeps its running mean.
+            // The unified 3D key-light visibility sample (`sun_visibility_3d` or
+            // `sun_visibility_bilateral`, ADR-0122) goes to the temporal pass in `vis.y` (with
+            // `KEY_COVER` in `vis.z`), which writes it raw into `pair.y` and adds `key_light_at`.
+            // The sky rays run where the hit's face holds no fresh baked visibility; their share
+            // that reached the sky goes to the temporal pass too, which keeps its running mean.
             let sv = store_voxel(rec.p, ns);
             let sf = store_face(rec.axis, ns);
             var kv3 = -1.0;
