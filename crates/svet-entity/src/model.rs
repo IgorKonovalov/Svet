@@ -9,7 +9,7 @@ use svet_world::hash::Fnv1a;
 use svet_world::fixed::isqrt;
 
 /// Parts a model holds at most.
-pub const MAX_PARTS: usize = 16;
+pub const MAX_PARTS: usize = 32;
 /// A part volume's largest edge, in model voxels.
 pub const MAX_EDGE: u32 = 64;
 /// A part's largest [`Part::coarse`]: 16 x [`MAX_EDGE`] is 1024 world voxels a side.

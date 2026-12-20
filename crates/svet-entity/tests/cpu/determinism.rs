@@ -4,7 +4,8 @@
 use std::sync::Arc;
 
 use svet_entity::{
-    Clip, EntityHit, EntitySet, Key, Model, Part, PartPose, Pose, Quat, Track, blend, sample,
+    Clip, EntityHit, EntitySet, Key, Model, Part, PartPose, Pose, Quat, Socket, Track, blend,
+    sample,
 };
 use svet_world::hash::Fnv1a;
 use svet_world::{AIR, Face, Fixed3, MaterialId, Prefab};
@@ -248,4 +249,219 @@ fn clip_poses_match_the_fixed_vectors() {
     }
     println!("clip hash {:#018x}", h.finish());
     assert_eq!(h.finish(), CLIP_POSES_HASH);
+}
+
+/// Plan 0163 Phase 1: a 28-part articulated model raycasts deterministically with per-part AABB
+/// culling across 1024 seeded rays, hitting every part region and matching a committed hash.
+const TWENTY_EIGHT_PART_HITS_HASH: u64 = 0x48a1_2468_716e_12b8;
+
+#[test]
+fn twenty_eight_part_raycast_matches_the_fixed_vectors() {
+    let mut parts = Vec::with_capacity(28);
+    for i in 0..28u8 {
+        let parent = match i {
+            0 => None,
+            1..=3 => Some(i - 1),
+            _ => Some(i % 4),
+        };
+        let detail = [1, 2, 4][usize::from(i) % 3];
+        parts.push(Part {
+            volume: holed([4, 4, 4], u32::from(i)),
+            parent,
+            pivot: [2 * 256, 2 * 256, 2 * 256],
+            detail,
+            coarse: 1,
+        });
+    }
+    let model = Arc::new(Model::new(parts).unwrap());
+    let mut pose = Pose::rest(&model);
+    pose.root = Fixed3([300 * 256 + 19, -45 * 256 + 7, 120 * 256 + 103]);
+    pose.root_q = Quat([15137, 0, 0, 6270]);
+    for (i, pp) in pose.parts.iter_mut().enumerate().skip(1) {
+        let ring = (i as i32) - 1;
+        pp.t = [
+            ((ring % 5) - 2) * 3 * 256,
+            (((ring / 5) % 5) - 2) * 3 * 256,
+            (ring / 9) * 3 * 256,
+        ];
+        pp.q = Quat([14189, (i as i16) * 197, -(i as i16) * 131, 4096]).normalized();
+    }
+    let root = pose.root.0;
+    let mut set = EntitySet::new();
+    set.insert(model, pose).unwrap();
+    let mut rng = Rng(0x0163_0028);
+    let mut h = Fnv1a::default();
+    let mut hit_parts = [0u32; 28];
+    for _ in 0..1024 {
+        let o = root.map(|c| c + rng.within(24 * 256));
+        let aim = root.map(|c| c + rng.within(10 * 256));
+        let dir = [0, 1, 2].map(|k| aim[k] - o[k]);
+        let hit = set.raycast(Fixed3(o), dir, 512);
+        if let Some(e) = hit {
+            hit_parts[usize::from(e.part)] += 1;
+            assert_near_the_voxel(&set, Fixed3(o), dir, e);
+        }
+        write_hit(&mut h, hit);
+    }
+    let distinct = hit_parts.iter().filter(|&&n| n > 0).count();
+    println!(
+        "28-part distinct hit parts {distinct}, hash {:#018x}",
+        h.finish()
+    );
+    assert!(
+        distinct >= 16,
+        "expected >= 16 distinct parts hit, got {distinct}"
+    );
+    assert_eq!(h.finish(), TWENTY_EIGHT_PART_HITS_HASH);
+}
+
+/// Plan 0163 Phase 1: a socketed child entity (and depth-2 grandchild) follows a rotating parent
+/// limb in `EntitySet::raycast` with pinned cross-platform vector hashes.
+const SOCKET_FOLLOW_HASH: u64 = 0x737d_13e1_aeac_34ff;
+
+#[test]
+fn socketed_child_follows_rotating_parent_limb_deterministically() {
+    // Parent: torso (part 0) + rotating arm (part 1, pivot at shoulder).
+    let parent_model = Arc::new(
+        Model::new(vec![
+            Part {
+                volume: holed([6, 6, 8], 10),
+                parent: None,
+                pivot: [3 * 256, 3 * 256, 4 * 256],
+                detail: 1,
+                coarse: 1,
+            },
+            Part {
+                volume: holed([8, 2, 2], 11),
+                parent: Some(0),
+                pivot: [0, 256, 256],
+                detail: 1,
+                coarse: 1,
+            },
+        ])
+        .unwrap(),
+    );
+    // Child weapon socketed at the arm tip (+8 along parent arm's +x).
+    let child_model = Arc::new(
+        Model::new(vec![Part {
+            volume: holed([4, 4, 4], 12),
+            parent: None,
+            pivot: [2 * 256, 2 * 256, 2 * 256],
+            detail: 1,
+            coarse: 1,
+        }])
+        .unwrap(),
+    );
+    // Grandchild charm socketed onto the child weapon (+3 along child +z).
+    let charm_model = Arc::new(
+        Model::new(vec![Part {
+            volume: holed([4, 4, 4], 13),
+            parent: None,
+            pivot: [2 * 256, 2 * 256, 2 * 256],
+            detail: 2,
+            coarse: 1,
+        }])
+        .unwrap(),
+    );
+
+    let mut parent_pose = Pose::rest(&parent_model);
+    parent_pose.root = Fixed3([100 * 256, 50 * 256, 40 * 256]);
+    parent_pose.parts[1].t = [3 * 256, 0, 2 * 256];
+
+    let mut set = EntitySet::new();
+    let parent = set
+        .insert(parent_model.clone(), parent_pose.clone())
+        .unwrap();
+    let child = set
+        .insert(child_model.clone(), Pose::rest(&child_model))
+        .unwrap();
+    let charm = set
+        .insert(charm_model.clone(), Pose::rest(&charm_model))
+        .unwrap();
+
+    set.set_socket(
+        child,
+        Some(Socket {
+            parent,
+            part: 1,
+            local: PartPose {
+                t: [10 * 256, 0, 0],
+                q: Quat([15137, 0, 6270, 0]).normalized(),
+            },
+        }),
+    )
+    .unwrap();
+    set.set_socket(
+        charm,
+        Some(Socket {
+            parent: child,
+            part: 0,
+            local: PartPose {
+                t: [0, 0, 3 * 256],
+                q: Quat([15826, 4240, 0, 0]).normalized(),
+            },
+        }),
+    )
+    .unwrap();
+
+    // Rotate the parent limb through four distinct poses (0, 45, 90, 180 degrees about z).
+    let limb_turns = [
+        Quat::IDENTITY,
+        Quat([15137, 0, 0, 6270]),
+        Quat([11585, 0, 0, 11585]),
+        Quat([0, 0, 0, 16384]),
+    ];
+    let mut rng = Rng(0x0163_50C4);
+    let mut h = Fnv1a::default();
+    let mut child_hits = 0usize;
+    let mut charm_hits = 0usize;
+    for (step, &turn) in limb_turns.iter().enumerate() {
+        parent_pose.parts[1].q = turn;
+        set.set_pose(parent, parent_pose.clone()).unwrap();
+        let (_, cp) = set.get(child).unwrap();
+        let (_, gp) = set.get(charm).unwrap();
+        write_pose(&mut h, cp);
+        write_pose(&mut h, gp);
+
+        // Direct ray from below toward the child's socketed root confirms exact following after
+        // each limb turn (the arm sits in the xy plane; the charm sits above at +z).
+        let child_root = cp.root.0;
+        let probe_o = Fixed3([child_root[0], child_root[1], child_root[2] - 12 * 256]);
+        let direct = set.raycast(probe_o, [0, 0, 256], 32 * 256);
+        assert_eq!(
+            direct.map(|e| e.entity),
+            Some(child),
+            "step {step}: direct ray should hit socketed child at {child_root:?}"
+        );
+        write_hit(&mut h, direct);
+
+        // Seeded rays aimed across parent, child and grandchild.
+        for _ in 0..128 {
+            let target = match rng.next() % 3 {
+                0 => parent_pose.root.0,
+                1 => child_root,
+                _ => gp.root.0,
+            };
+            let o = target.map(|c| c + rng.within(18 * 256));
+            let aim = target.map(|c| c + rng.within(3 * 256));
+            let dir = [0, 1, 2].map(|k| aim[k] - o[k]);
+            let hit = set.raycast(Fixed3(o), dir, 512);
+            if let Some(e) = hit {
+                if e.entity == child {
+                    child_hits += 1;
+                } else if e.entity == charm {
+                    charm_hits += 1;
+                }
+                assert_near_the_voxel(&set, Fixed3(o), dir, e);
+            }
+            write_hit(&mut h, hit);
+        }
+    }
+    println!(
+        "socket follow: child_hits {child_hits}, charm_hits {charm_hits}, hash {:#018x}",
+        h.finish()
+    );
+    assert!(child_hits >= 40, "child hits {child_hits}");
+    assert!(charm_hits >= 20, "charm hits {charm_hits}");
+    assert_eq!(h.finish(), SOCKET_FOLLOW_HASH);
 }

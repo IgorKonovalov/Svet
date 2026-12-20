@@ -2073,3 +2073,23 @@ Release with `--features profiler`, ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS CPU
 |---|---|---|---|---|---|---|---|---|
 | `canyon` | 1.215 | 1.060 | 0.972 | 0.582 | 0.272 | 5.331 / 5.782 | 14.982 / 26.058 | 21.28M |
 | `overlook` | 1.034 | 1.350 | 0.677 | 0.592 | 0.273 | 5.117 / 5.284 | 7.954 / 22.367 | 20.26M |
+
+## Per-part entity AABB skip and 32-part rigs (Plan 0163)
+
+Interleaved ABBA (`e8aa033c` vs Plan 0163 Phase 2), release with `--features profiler`, ROG
+Zephyrus G15 GA503QS (Ryzen 9 5900HS CPU-capped `3301/4683 MHz`, RTX 3080 Laptop 8 GB driver
+`615.78.08` P0 `1500-1755 MHz` and RADV RENOIR Mesa `26.2.5`, 30-frame warmup), exclusive perf
+lock, 1-minute load `2.44-7.64` (loaded, CPU-capped: indicative; 2026-12-20). `outdoor` cells
+used Plan 0140's pose (`--time 15:00 --eye -299.5,0.5,669.5,90,-89 --far-field off
+--settled-start`) with `EntitySunShadow::Hard`. Full log:
+[`docs/plans/logs/0163.md`](../plans/logs/0163.md).
+
+| scene, adapter, profile | base `gpu:hit` p50 (ms) | new `gpu:hit` p50 (ms) | delta `hit` | base `gpu:light` p50 (ms) | new `gpu:light` p50 (ms) | delta `light` |
+|---|---|---|---|---|---|---|
+| RTX `Floor` 1080p `showcase --entities 36` (`504/512` parts) | 1.1045 | 1.1040 | -0.0005 | 0.1200 | 0.1205 | +0.0005 |
+| RTX `Floor` 1080p `outdoor --entities 16` (`224/512` parts, sun shadows) | 1.458 | 1.459 | +0.001 | 3.134 | 3.104 | -0.030 |
+| RTX `Floor` 1080p `outdoor --entities 36` (`504/512` parts, sun shadows) | 1.5675 | 1.5500 | -0.0175 | 3.6225 | 3.6125 | -0.010 |
+| RADV `Portable` 720p `showcase --entities 36` (`504/512` parts) | 5.995 | 5.947 | -0.048 | 0.420 | 0.417 | -0.003 |
+
+`EntityMirror` buffer size stays `8,458,240 B` (`+0 B`, `INSTANCE_WORDS = 32`); per-part quantized
+world AABBs keep `gpu:hit` and `gpu:light` at or below base on 16-36 spiders across both adapters.

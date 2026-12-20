@@ -256,19 +256,19 @@ fn scene_of(prefabs: Vec<Prefab>, placements: Vec<(usize, [i32; 3], Rot)>) -> Vo
 }
 
 /// The coarse icon model at one voxel a voxel: a 3 x 2 x 2 prefab of twelve materials under
-/// each of the 24 turns, in a 4 x 6 grid 4 voxels apart (24 parts, over the model's 16, so
-/// `scene_model` makes none), reads back every placement's voxels as `Prefab::rotated` turns
-/// them, and nothing else.
+/// each of the 24 turns (plus 9 repeats for 33 placements, over `MAX_PARTS = 32`, so
+/// `scene_model` makes none), in a 6 x 6 grid 4 voxels apart, reads back every placement's
+/// voxels as `Prefab::rotated` turns them, and nothing else.
 #[test]
 fn the_coarse_icon_turns_as_the_stamp() {
     let p = Prefab::from_fn([3, 2, 2], |l| Some((1 + l[0] + 3 * l[1] + 6 * l[2]) as u16));
     let turns: Vec<Rot> = Rot::all().collect();
     assert_eq!(turns.len(), 24);
-    let placements: Vec<_> = (0..24)
-        .map(|i| (0, [4 * (i % 4), 4 * (i / 4), 0], turns[i as usize]))
+    let placements: Vec<_> = (0..33)
+        .map(|i| (0, [4 * (i % 6), 4 * (i / 6), 0], turns[(i as usize) % 24]))
         .collect();
     let scene = scene_of(vec![p.clone()], placements.clone());
-    assert!(st::scene_model(&scene).is_none(), "24 parts fit no model");
+    assert!(st::scene_model(&scene).is_none(), "33 parts fit no model");
     let model = st::icon_model(&scene).expect("a coarse model");
     assert_eq!(model.parts().len(), 1);
     let v = &model.parts()[0].volume;
