@@ -337,32 +337,33 @@ fn mist_light_gated(h_m: f32, d: vec3<f32>, sun_gate: f32) -> vec3<f32> {
     return j;
 }
 
-// Depth-aware bilateral upsample of `shaft_in` (quarter-res near 3D-shadowed volumetric
-// shafts, Plan 0155 Phase 3): returns unpacked `shaft_rgb * view_scale` so foreground
-// silhouettes never bleed shafts from deeper air behind them.
+// Depth-aware 3x3 bilateral upsample of `shaft_in` (quarter-res near 3D-shadowed volumetric
+// shafts, Plan 0155 Phases 3 & 4b): returns unpacked `shaft_rgb * view_scale`, smoothing
+// 4x4 Bayer jitter across beams while keeping foreground silhouettes leak-free.
 fn shaft_at(px: vec2<i32>, t_vox: f32) -> vec3<f32> {
     let dim = vec2<i32>(textureDimensions(shaft_in));
     let uv = (vec2<f32>(px) + 0.5) / vec2<f32>(params.size);
     let p = uv * vec2<f32>(dim) - 0.5;
-    let base = vec2<i32>(floor(p));
-    let f = p - floor(p);
+    let center = vec2<i32>(round(p));
     let t_ref = min(t_vox, shaft_max_vox());
     var sum = vec3<f32>(0.0);
     var w_sum = 0.0;
     var fallback = vec3<f32>(0.0);
     var fw_sum = 0.0;
-    for (var i = 0; i < 4; i++) {
-        let o = vec2<i32>(i & 1, i >> 1);
-        let q = clamp(base + o, vec2<i32>(0), dim - vec2<i32>(1));
-        let s = textureLoad(shaft_in, q, 0);
-        let sp = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
-        let scale = min(t_ref / max(s.w, 1e-3), 1.0);
-        fallback += s.xyz * (sp * scale);
-        fw_sum += sp;
-        let dt = abs(s.w - t_ref) / max(8.0, 0.15 * max(t_ref, 1.0));
-        let w = sp * exp(-dt * dt);
-        sum += s.xyz * w;
-        w_sum += w;
+    for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+            let q = clamp(center + vec2<i32>(dx, dy), vec2<i32>(0), dim - vec2<i32>(1));
+            let s = textureLoad(shaft_in, q, 0);
+            let off = vec2<f32>(center + vec2<i32>(dx, dy)) - p;
+            let sp = exp(-0.45 * dot(off, off));
+            let scale = min(t_ref / max(s.w, 1e-3), 1.0);
+            fallback += s.xyz * (sp * scale);
+            fw_sum += sp;
+            let dt = abs(s.w - t_ref) / max(14.0, 0.20 * max(t_ref, 1.0));
+            let w = sp * exp(-dt * dt);
+            sum += s.xyz * w;
+            w_sum += w;
+        }
     }
     let rgb = select(fallback / max(fw_sum, 1e-6), sum / w_sum, w_sum > 1e-4);
     return rgb / SHAFT_PACK_SCALE;

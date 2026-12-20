@@ -65,7 +65,7 @@ pub(crate) fn zero_block(
                     snapshots: Vec::new(),
                     done: true,
                     sky_n: u32::from(sky),
-                    sky_open: 0,
+                    sky_open: 0.0,
                     key_n: u32::from(key.is_some()),
                     key_open: 0,
                     key_only: false,

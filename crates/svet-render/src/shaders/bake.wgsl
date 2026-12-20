@@ -93,8 +93,8 @@ struct BakeFace {
     ray_len: f32,
     // In: the entry's job slot in `tables`.
     slot: u32,
-    // Out: the round's sky rays that reached the sky.
-    sky_open: u32,
+    // Out: the round's continuous transmittance sum of sky rays that reached the sky.
+    sky_open: f32,
     // In: the face's samples below this index draw a sky ray.
     sky_n: u32,
     // Out: the round's key light rays that reached the light's disc.
@@ -146,7 +146,7 @@ var<workgroup> red_best_at: array<u32, 64>;
 var<workgroup> red_material: array<u32, 64>;
 var<workgroup> red_rays: array<u32, 64>;
 var<workgroup> red_len: array<f32, 64>;
-var<workgroup> red_sky: array<u32, 64>;
+var<workgroup> red_sky: array<f32, 64>;
 var<workgroup> red_key: array<u32, 64>;
 var<workgroup> red_samples: u32;
 // The entry's sky ray normal, lane 0's `gradient27_normal`.
@@ -193,7 +193,7 @@ fn bake_round(
     var best_material = 0u;
     var rays = 0u;
     var ray_len = 0.0;
-    var sky_open = 0u;
+    var sky_open = 0.0;
     var key_open = 0u;
     let key_dir = vec3<f32>(job.key_dir_x, job.key_dir_y, job.key_dir_z);
     let key_faces = job.key != 0u && dot(nf, key_dir) > 0.0;
@@ -224,11 +224,9 @@ fn bake_round(
                 sky_styles,
                 sky_end,
             );
-            // A ray through SHADOW_ABSORB materials counts as open with probability its
-            // transmittance, so the count's expectation is the transmitted share.
-            if (tr >= 1.0 || (tr > 0.0 && rand(px, BAKE_SKY_DIM + 2u) < tr)) {
-                sky_open += 1u;
-            }
+            // Accumulate continuous transmittance directly (no Russian roulette) so low-transmittance
+            // stained glass and foliage do not inject Bernoulli coin-flip variance (Plan 0155 Phase 4b).
+            sky_open += clamp(tr, 0.0, 1.0);
         }
         if (key_faces && f.first + s < f.key_n) {
             let d = disc_direction(key_dir, job.key_radius, rand(px, BAKE_KEY_DIM), rand(px, BAKE_KEY_DIM + 1u));

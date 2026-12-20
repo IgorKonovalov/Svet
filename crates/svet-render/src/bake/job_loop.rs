@@ -925,7 +925,7 @@ impl JobCtx<'_, '_> {
                     } else {
                         0
                     },
-                    sky_open: 0,
+                    sky_open: 0.0,
                     key_n,
                     key_open: 0,
                     key_only,

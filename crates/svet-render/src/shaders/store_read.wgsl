@@ -163,24 +163,25 @@ fn store_link_byte(link: StoreLink, rec: u32, word: u32, face: u32) -> vec2<f32>
 
 // Direction `face`'s visibility byte, in [0, 1], of the record at `rec`'s word pair `word`
 // (VIS_WORD or KEY_WORD) through its block's fade (`store_link_byte`); outside a fade, and
-// where the bytes do not mix, the record's own byte.
+// where the bytes do not mix, the record's own byte. Sky bytes (`VIS_WORD`) are stored
+// perceptually (`sqrt(v)`, Plan 0155 Phase 4b) so dark interiors keep 255x finer resolution
+// and decode back to linear via `v * v`; key bytes (`KEY_WORD`) remain linear.
 fn store_byte(fade: StoreFade, rec: u32, word: u32, face: u32) -> f32 {
-    let to = f32((store[rec + word + face / 4u] >> (8u * (face % 4u))) & 255u) / 255.0;
-    if (fade.t >= 1.0) {
-        return to;
-    }
-    let was = store_link_byte(fade.link, rec, word, face);
-    if (was.y == 0.0) {
-        return to;
-    }
-    var x = was.x;
-    if (fade.t2 < 1.0) {
-        let was2 = store_link_byte(fade.link2, rec + fade.link.delta, word, face);
-        if (was2.y > 0.0) {
-            x = mix(was2.x, x, fade.t2);
+    var out = f32((store[rec + word + face / 4u] >> (8u * (face % 4u))) & 255u) / 255.0;
+    if (fade.t < 1.0) {
+        let was = store_link_byte(fade.link, rec, word, face);
+        if (was.y > 0.0) {
+            var x = was.x;
+            if (fade.t2 < 1.0) {
+                let was2 = store_link_byte(fade.link2, rec + fade.link.delta, word, face);
+                if (was2.y > 0.0) {
+                    x = mix(was2.x, x, fade.t2);
+                }
+            }
+            out = mix(x, out, fade.t);
         }
     }
-    return mix(x, to, fade.t);
+    return select(out, out * out, word == VIS_WORD);
 }
 
 // Cell `c`'s (world cells of 1 << `head.shift` voxels) record's first word in x, 0 where its
@@ -351,6 +352,17 @@ fn sky_baked_term(head: StoreHead, v: vec3<i32>, face: u32, vis: f32, rec: HitRe
     let b = params.sky_bounce;
     if (b > 0.0) {
         term = (1.0 - b) * term + b * sky_cell_mean(head, v, n) * sky_open_by_normal(n);
+    }
+    // Warm sunlit reveal/floor bounce on sheltered interior walls (`vis < 0.35`) when the sun is
+    // above the horizon (Plan 0155 Phase 4b): warms dawn/morning interiors naturally without
+    // changing open outdoor terrain (`vis >= 0.38`), dusk twilight, or cave lighting, and adds
+    // zero storage/column reads.
+    if ((sky.flags & SKY_KEY) != 0u && sky.key_dir.z > 0.02 && vis > 0.0 && vis < 0.38) {
+        let interior_w = 1.0 - smoothstep(0.16, 0.38, vis);
+        let sun_elev = smoothstep(0.02, 0.18, sky.key_dir.z);
+        let sun_i = sky.key_e * transmittance(sky_altitude(rec.p), sky.key_dir.z);
+        let dir_w = 0.45 + 0.55 * max(dot(n, -sky.key_dir), 0.0);
+        term += vis * interior_w * sun_elev * (0.065 * dir_w) * sun_i;
     }
     return term;
 }

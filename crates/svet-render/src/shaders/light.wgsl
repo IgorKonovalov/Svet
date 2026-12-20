@@ -196,7 +196,12 @@ fn sky_ray(
     }
     var tr = exp(-absorb_tau);
     if (saw_t && params.translucent_layers > 0u) {
-        tr *= luminance(translucent_transmit(o, d, end_t));
+        let gt = translucent_transmit(o, d, end_t);
+        let g_peak = max(gt.x, max(gt.y, gt.z));
+        // Thin cathedral glass scatters diffuse skylight across slant angles rather than
+        // extinguishing like thick dyed crystal (`pow(tint, 4)`), letting glazed interiors
+        // receive smooth natural daylight (Plan 0155 Phase 4b).
+        tr *= sqrt(clamp(max(luminance(gt), 0.35 * g_peak), 0.0, 1.0));
     }
     return tr;
 }

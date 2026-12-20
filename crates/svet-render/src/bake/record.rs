@@ -174,13 +174,27 @@ pub const SKY_BAKE_RAYS: u32 = 256;
 /// (a guess: the binomial standard deviation at a half open sky is 1/16).
 pub(crate) const SKY_FAR_RAYS: u32 = 64;
 
+/// Encodes a linear sky visibility in `[0, 1]` to a perceptual `u8` (`round(sqrt(v) * 255)`):
+/// gives 255x finer resolution in dark interiors (`0 -> 0.004` spans 16 levels instead of a
+/// single `0/1` cliff) while keeping `+0 B` store size and exact `0`/`1` endpoints (Plan 0155
+/// Phase 4b).
+pub(crate) fn encode_sky_byte(v: f32) -> u32 {
+    (v.clamp(0.0, 1.0).sqrt() * 255.0).round() as u32
+}
+
+/// Decodes a perceptual sky visibility byte (`encode_sky_byte`) back to linear `[0, 1]`.
+pub(crate) fn decode_sky_byte(b: u32) -> f32 {
+    let x = (b & 255) as f32 / 255.0;
+    x * x
+}
+
 /// Direction `face`'s sky visibility in [0, 1] of record `r`, `None` where it was baked with no
 /// sky or lacks the direction.
 pub fn record_visibility(r: &[u32], face: usize) -> Option<f32> {
     if r[VIS_WORD + 1] & VIS_BAKED == 0 || (r[6] >> (16 + face)) & 1 == 0 {
         return None;
     }
-    Some(((r[VIS_WORD + face / 4] >> (8 * (face % 4))) & 255) as f32 / 255.0)
+    Some(decode_sky_byte(r[VIS_WORD + face / 4] >> (8 * (face % 4))))
 }
 
 /// The first key word's bits that mark, in a record whose [`KEY_BAKED`] is clear (no key reader
@@ -198,7 +212,7 @@ pub fn record_dig_visibility(r: &[u32], face: usize) -> Option<f32> {
         return Some(v);
     }
     let marked = r[KEY_WORD + 1] & KEY_BAKED == 0 && (r[KEY_WORD] & DIG_HELD) >> face & 1 != 0;
-    marked.then(|| ((r[VIS_WORD + face / 4] >> (8 * (face % 4))) & 255) as f32 / 255.0)
+    marked.then(|| decode_sky_byte(r[VIS_WORD + face / 4] >> (8 * (face % 4))))
 }
 
 /// Whether record `r`'s visibilities are marked `SKY_STALE` (a dig's ring before its
@@ -207,20 +221,24 @@ pub fn record_sky_stale(r: &[u32]) -> bool {
     r[VIS_WORD + 1] & SKY_STALE != 0
 }
 
-/// The two visibility words of six fractions in [0, 1] (rounded to `u8`), with [`VIS_BAKED`].
+/// The two visibility words of six fractions in [0, 1] (perceptually encoded via
+/// [`encode_sky_byte`]), with [`VIS_BAKED`].
 pub(crate) fn visibility_words(v: [f32; 6]) -> [u32; 2] {
-    let b = v.map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u32);
+    let b = v.map(encode_sky_byte);
     [
         b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24,
         b[4] | b[5] << 8 | VIS_BAKED,
     ]
 }
 
-/// The two key visibility words (ADR-0079) of six fractions in [0, 1], rounded to `u8` as
-/// [`visibility_words`], with [`KEY_BAKED`].
+/// The two key visibility words (ADR-0079) of six fractions in [0, 1], linearly rounded to `u8`,
+/// with [`KEY_BAKED`].
 pub(crate) fn key_words(v: [f32; 6]) -> [u32; 2] {
-    let [a, b] = visibility_words(v);
-    [a, (b & !VIS_BAKED) | KEY_BAKED]
+    let b = v.map(|x| (x.clamp(0.0, 1.0) * 255.0).round() as u32);
+    [
+        b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24,
+        b[4] | b[5] << 8 | KEY_BAKED,
+    ]
 }
 
 /// A key-only re-bake's record (ADR-0079): `kept` with each cell's two key visibility words
@@ -437,11 +455,72 @@ pub(super) fn brick_record(
     out
 }
 
+struct SmoothGrid<'a> {
+    grid: usize,
+    sigma_y: f32,
+    cell_idx: &'a [u32],
+    vals: &'a [[f32; 6]],
+    masks: &'a [u8],
+}
+
+/// Bilateral 3x3x3 smooth for one cell's six sky visibilities in `sqrt(v)` space (coplanar and
+/// 1-cell diagonally stepped vault/arch neighbors; skips directly stacked parallel walls).
+fn smooth_sky_cell(g: &SmoothGrid<'_>, c: [usize; 3], mask: u8, yc_all: [f32; 6]) -> [f32; 6] {
+    let flat = |p: [usize; 3]| p[0] + g.grid * (p[1] + g.grid * p[2]);
+    let mut out = yc_all;
+    for (f, out_y) in out.iter_mut().enumerate() {
+        if (mask >> f) & 1 == 0 {
+            continue;
+        }
+        let yc = yc_all[f];
+        let axis = f / 2;
+        let ta = (axis + 1) % 3;
+        let tb = (axis + 2) % 3;
+        let mut sum = 0.0f32;
+        let mut w_sum = 0.0f32;
+        for dn in -1i32..=1 {
+            for db in -1i32..=1 {
+                for da in -1i32..=1 {
+                    let manh = da.abs() + db.abs();
+                    if dn != 0 && manh == 0 {
+                        continue;
+                    }
+                    let mut nc = [c[0] as i32, c[1] as i32, c[2] as i32];
+                    nc[axis] += dn;
+                    nc[ta] += da;
+                    nc[tb] += db;
+                    if nc.iter().any(|&v| v < 0 || v >= g.grid as i32) {
+                        continue;
+                    }
+                    let nid = g.cell_idx[flat([nc[0] as usize, nc[1] as usize, nc[2] as usize])];
+                    if nid == u32::MAX || (g.masks[nid as usize] >> f) & 1 == 0 {
+                        continue;
+                    }
+                    let yn = g.vals[nid as usize][f];
+                    let spatial = match (dn == 0, manh) {
+                        (true, 0) => 1.0f32,
+                        (true, 1) => 0.7,
+                        (true, _) => 0.45,
+                        (false, 1) => 0.35,
+                        (false, _) => 0.2,
+                    };
+                    let diff = (yn - yc) / g.sigma_y;
+                    let w = spatial * (-diff * diff).exp();
+                    sum += w * yn;
+                    w_sum += w;
+                }
+            }
+        }
+        *out_y = if w_sum > 0.0 { sum / w_sum } else { yc };
+    }
+    out
+}
+
 /// Edge-preserving 3D bilateral smooth of newly baked sky visibilities within one chunk block
-/// (Plan 0155 Phase 4): blends same-direction coplanar neighbors and 1-cell diagonally stepped
-/// vault/arch neighbors (never directly stacked `da == 0 && db == 0` parallel walls) using a
-/// binomial-variance range sigma, suppressing low-visibility vault blotches while preserving
-/// uniform 0/1 regions and sharp doorway/roof visibility jumps.
+/// (Plan 0155 Phases 4 & 4b): operates in `f32` variance-stabilized `sqrt(v)` space across two
+/// passes (avoiding intermediate `u8` quantization) over same-direction coplanar and 1-cell
+/// diagonally stepped vault/arch neighbors (never directly stacked `da == 0 && db == 0` parallel
+/// walls), eliminating dark-interior 8-voxel shadow blobs while preserving sharp doorway edges.
 pub(super) fn smooth_block_sky(
     block: &mut [u32],
     cell: u32,
@@ -452,104 +531,110 @@ pub(super) fn smooth_block_sky(
     let side = (8 / cell.max(1)) as usize;
     let grid = 8 * side;
     let cells = side * side * side;
+    // In variance-stabilized `y = sqrt(p)` space, binomial standard deviation is approximately
+    // `sqrt((1 - p) / (4 * n_eff))`, nearly constant across both dark interiors and sunlit walls.
     let n_eff = if coarse_or_far { 24.0f32 } else { 64.0f32 };
-    let sigma_floor = if coarse_or_far { 0.14f32 } else { 0.10f32 };
+    let sigma_y = if coarse_or_far {
+        0.24f32
+    } else {
+        (2.4 / (2.0 * n_eff.sqrt())).max(0.14)
+    };
     let rec_offset = |blk: &[u32], c: [usize; 3]| -> Option<usize> {
         let b = [c[0] / side, c[1] / side, c[2] / side];
-        let slot = b[0] + 8 * (b[1] + 8 * b[2]);
-        let dir = blk[slot];
+        let dir = blk[b[0] + 8 * (b[1] + 8 * b[2])];
         if dir == 0 {
             return None;
         }
         let run = (dir >> 11) as usize;
         let l = [c[0] % side, c[1] % side, c[2] % side];
-        let sub = l[0] + side * (l[1] + side * l[2]);
-        Some(run - BRICK_WORDS * cells + BRICK_WORDS * sub)
+        Some(run - BRICK_WORDS * cells + BRICK_WORDS * (l[0] + side * (l[1] + side * l[2])))
     };
-    for _ in 0..2 {
-        let src = block.to_vec();
-        for &(slot, _) in bricks {
-            if kept_bricks.contains_key(&slot) {
-                continue;
+    // Index every cell with a valid baked sky record into a compact `f32` `sqrt(v)` buffer so
+    // passes never re-quantize through `u8`.
+    let mut cell_idx = vec![u32::MAX; grid * grid * grid];
+    let mut vals: Vec<[f32; 6]> = Vec::new();
+    let mut masks: Vec<u8> = Vec::new();
+    let mut offs: Vec<usize> = Vec::new();
+    let mut coords: Vec<[usize; 3]> = Vec::new();
+    let mut editable: Vec<usize> = Vec::new();
+    let flat = |c: [usize; 3]| c[0] + grid * (c[1] + grid * c[2]);
+    for slot in 0..CHUNK_BRICKS {
+        if block[slot] == 0 {
+            continue;
+        }
+        let b = [slot % 8, (slot / 8) % 8, slot / 64];
+        for lz in 0..side {
+            for ly in 0..side {
+                for lx in 0..side {
+                    let c = [b[0] * side + lx, b[1] * side + ly, b[2] * side + lz];
+                    let Some(off) = rec_offset(block, c) else {
+                        continue;
+                    };
+                    let rec = &block[off..off + BRICK_WORDS];
+                    if rec[VIS_WORD + 1] & VIS_BAKED == 0 || record_sky_stale(rec) {
+                        continue;
+                    }
+                    let mask = ((rec[6] >> 16) & 63) as u8;
+                    if mask == 0 {
+                        continue;
+                    }
+                    let y = std::array::from_fn(|f| {
+                        if (mask >> f) & 1 != 0 {
+                            ((rec[VIS_WORD + f / 4] >> (8 * (f % 4))) & 255) as f32 / 255.0
+                        } else {
+                            0.0
+                        }
+                    });
+                    let id = vals.len();
+                    cell_idx[flat(c)] = id as u32;
+                    vals.push(y);
+                    masks.push(mask);
+                    offs.push(off);
+                    coords.push(c);
+                }
             }
-            let s = usize::from(slot);
-            let b = [s % 8, (s / 8) % 8, s / 64];
-            for lz in 0..side {
-                for ly in 0..side {
-                    for lx in 0..side {
-                        let c = [b[0] * side + lx, b[1] * side + ly, b[2] * side + lz];
-                        let Some(off) = rec_offset(&src, c) else {
-                            continue;
-                        };
-                        let rec = &src[off..off + BRICK_WORDS];
-                        if rec[VIS_WORD + 1] & VIS_BAKED == 0 || record_sky_stale(rec) {
-                            continue;
-                        }
-                        let mut smoothed = [0.0f32; 6];
-                        let mut any_dir = false;
-                        for (f, out_v) in smoothed.iter_mut().enumerate() {
-                            let Some(vc) = record_visibility(rec, f) else {
-                                continue;
-                            };
-                            any_dir = true;
-                            let axis = f / 2;
-                            let ta = (axis + 1) % 3;
-                            let tb = (axis + 2) % 3;
-                            let sigma = sigma_floor
-                                .max(3.5 * (vc.max(0.02) * (1.0 - vc).max(0.02) / n_eff).sqrt());
-                            let mut sum = 0.0f32;
-                            let mut w_sum = 0.0f32;
-                            for dn in -1i32..=1 {
-                                for db in -1i32..=1 {
-                                    for da in -1i32..=1 {
-                                        let manh = da.abs() + db.abs();
-                                        if dn != 0 && manh == 0 {
-                                            continue;
-                                        }
-                                        let mut nc = [c[0] as i32, c[1] as i32, c[2] as i32];
-                                        nc[axis] += dn;
-                                        nc[ta] += da;
-                                        nc[tb] += db;
-                                        if nc.iter().any(|&v| v < 0 || v >= grid as i32) {
-                                            continue;
-                                        }
-                                        let ncu = [nc[0] as usize, nc[1] as usize, nc[2] as usize];
-                                        let Some(noff) = rec_offset(&src, ncu) else {
-                                            continue;
-                                        };
-                                        let nrec = &src[noff..noff + BRICK_WORDS];
-                                        if record_sky_stale(nrec) {
-                                            continue;
-                                        }
-                                        let Some(vn) = record_visibility(nrec, f) else {
-                                            continue;
-                                        };
-                                        let spatial = match (dn == 0, manh) {
-                                            (true, 0) => 1.0f32,
-                                            (true, 1) => 0.6,
-                                            (true, _) => 0.35,
-                                            (false, 1) => 0.35,
-                                            (false, _) => 0.2,
-                                        };
-                                        let diff = (vn - vc) / sigma;
-                                        let w = spatial * (-diff * diff).exp();
-                                        sum += w * vn;
-                                        w_sum += w;
-                                    }
-                                }
-                            }
-                            *out_v = if w_sum > 0.0 { sum / w_sum } else { vc };
-                        }
-                        if any_dir {
-                            let flags = rec[VIS_WORD + 1] & !0xFFFF;
-                            let [w0, w1] = visibility_words(smoothed);
-                            block[off + VIS_WORD] = w0;
-                            block[off + VIS_WORD + 1] = (w1 & 0xFFFF) | flags;
-                        }
+        }
+    }
+    for &(slot, _) in bricks {
+        if kept_bricks.contains_key(&slot) {
+            continue;
+        }
+        let s = usize::from(slot);
+        let b = [s % 8, (s / 8) % 8, s / 64];
+        for lz in 0..side {
+            for ly in 0..side {
+                for lx in 0..side {
+                    let id = cell_idx[flat([b[0] * side + lx, b[1] * side + ly, b[2] * side + lz])];
+                    if id != u32::MAX {
+                        editable.push(id as usize);
                     }
                 }
             }
         }
+    }
+    if editable.is_empty() {
+        return;
+    }
+    let mut next = vals.clone();
+    for _ in 0..2 {
+        let sg = SmoothGrid {
+            grid,
+            sigma_y,
+            cell_idx: &cell_idx,
+            vals: &vals,
+            masks: &masks,
+        };
+        for &id in &editable {
+            next[id] = smooth_sky_cell(&sg, coords[id], masks[id], vals[id]);
+        }
+        std::mem::swap(&mut vals, &mut next);
+    }
+    for &id in &editable {
+        let off = offs[id];
+        let flags = block[off + VIS_WORD + 1] & !0xFFFF;
+        let b = vals[id].map(|y| (y.clamp(0.0, 1.0) * 255.0).round() as u32);
+        block[off + VIS_WORD] = b[0] | b[1] << 8 | b[2] << 16 | b[3] << 24;
+        block[off + VIS_WORD + 1] = b[4] | b[5] << 8 | flags;
     }
 }
 
@@ -581,12 +666,17 @@ mod tests {
     fn the_visibility_words_round_trip_by_direction() {
         let mut r = [0u32; BRICK_WORDS];
         r[6] = 0b11_1111 << 16;
-        let v = [0.0, 0.5, 1.0, 0.25, 0.75, 0.2];
+        let v = [0.0, 0.001, 0.004, 0.25, 0.75, 1.0];
         r[VIS_WORD..VIS_WORD + 2].copy_from_slice(&visibility_words(v));
         for (f, x) in v.iter().enumerate() {
             let got = record_visibility(&r, f).expect("baked with a sky");
-            assert!((got - x).abs() <= 0.5 / 255.0 + 1e-6, "{f}: {got} {x}");
+            let max_err = (x.sqrt() / 255.0) + 1.0 / (255.0 * 255.0) + 1e-6;
+            assert!((got - x).abs() <= max_err, "{f}: {got} {x}");
         }
+        // Dark-interior visibilities below 1/255 stay distinct and nonzero under perceptual
+        // `sqrt` encoding (no binary 0/1 cliff).
+        assert!(record_visibility(&r, 1).unwrap() > 0.0005);
+        assert!(record_visibility(&r, 2).unwrap() > record_visibility(&r, 1).unwrap() * 2.0);
         r[6] = 1 << 16;
         assert_eq!(
             record_visibility(&r, 1),
@@ -716,6 +806,45 @@ mod tests {
         assert!(
             door > 0.80,
             "sharp sunlit doorway jump should stay preserved: {door}"
+        );
+    }
+
+    #[test]
+    fn smooth_block_sky_lifts_dark_interior_zero_holes_without_blurring_doorway() {
+        let mut block = vec![0u32; BLOCK_HEAD_WORDS as usize];
+        let mut bricks = Vec::new();
+        let mut push_brick = |bx: usize, by: usize, bz: usize, vis_neg_x: f32| {
+            let slot = (bx + 8 * (by + 8 * bz)) as u16;
+            let mut rec = [0u32; BRICK_WORDS];
+            rec[6] = 1 << 16;
+            rec[VIS_WORD..VIS_WORD + 2]
+                .copy_from_slice(&visibility_words([vis_neg_x, 0.0, 0.0, 0.0, 0.0, 0.0]));
+            block.extend_from_slice(&rec);
+            block[usize::from(slot)] = ((block.len() as u32) << 11) | 1;
+            bricks.push((slot, vec![]));
+        };
+        // 3x3 flat interior wall at bx = 4 with a 0.0 drop-out at the center surrounded by 0.003,
+        // plus an adjacent sunlit doorway at by = 4, bz = 2 (0.85).
+        for by in 1..=3 {
+            for bz in 1..=3 {
+                let v = if by == 2 && bz == 2 { 0.0 } else { 0.003 };
+                push_brick(4, by, bz, v);
+            }
+        }
+        push_brick(4, 4, 2, 0.85);
+        let kept = std::collections::HashMap::new();
+        smooth_block_sky(&mut block, BRICK_CELL, &bricks, &kept, false);
+        let center_run = (block[4 + 8 * (2 + 8 * 2)] >> 11) as usize;
+        let center = record_visibility(&block[center_run - BRICK_WORDS..center_run], 0).unwrap();
+        let door_run = (block[4 + 8 * (4 + 8 * 2)] >> 11) as usize;
+        let door = record_visibility(&block[door_run - BRICK_WORDS..door_run], 0).unwrap();
+        assert!(
+            center > 0.001,
+            "isolated 0.0 hole on dark flat interior wall must lift smoothly: {center}"
+        );
+        assert!(
+            door > 0.80,
+            "sharp sunlit doorway jump beside dark wall must stay preserved: {door}"
         );
     }
 }

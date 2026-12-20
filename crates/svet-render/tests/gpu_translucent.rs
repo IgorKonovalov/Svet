@@ -427,3 +427,130 @@ fn daylight_glass_transmits_sun_reflects_sky_stays_dark_at_midnight_and_skips_tl
         "ray crossing a TRANSLUCENT_BIT brick must run tlookup when layers > 0: l0={glass_0:?} l4={glass_4:?}"
     );
 }
+
+/// Plan 0155 Phase 4b regression: a flat interior stone wall lit solely by diffuse skylight
+/// through opposite 2-voxel stained-glass clerestory windows (with an exterior buttress behind
+/// the wall) must bake smooth nonzero `store_sky` across every 8-voxel brick with zero
+/// pitch-black quantization holes or zig-zag drops under interior auto-exposure.
+#[test]
+fn glazed_interior_wall_has_no_eight_voxel_black_blobs() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let hall = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(|v: [i32; 3]| {
+            let [x, y, z] = v;
+            // Exterior buttress & partition behind the flat interior east wall (x = 52..55).
+            if (54..=59).contains(&x)
+                && (20..=44).contains(&y)
+                && (8..=40).contains(&z)
+                && y % 12 < 4
+            {
+                return GRAY;
+            }
+            if !(8..=53).contains(&x) || !(8..=55).contains(&y) || !(8..=55).contains(&z) {
+                return AIR;
+            }
+            let on_shell =
+                x == 8 || x == 9 || x == 52 || x == 53 || y == 8 || y == 55 || z == 8 || z == 55;
+            if !on_shell {
+                return AIR;
+            }
+            // 2-voxel stained-glass clerestory along the west wall (x = 8..=9, z = 34..=48).
+            if (x == 8 || x == 9) && (14..=49).contains(&y) && (34..=48).contains(&z) {
+                RED
+            } else {
+                GRAY
+            }
+        }),
+        &table(),
+    );
+    let mut gpu = sync_world(&device, &queue, &hall);
+    let mut frame = Frame::new(&device, &queue, 64, 48);
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: true,
+        exposure: Exposure::Auto(AutoExposure::instant()),
+        tone_map: ToneMap::Aces,
+        ..Lighting::default()
+    });
+    // Low dusk/morning sun from behind the east wall so the interior east wall is lit purely
+    // by diffuse skylight through the opposite stained-glass clerestory.
+    frame.set_sky(Some(dir_sky(0.25, [0.8, 0.7, 0.6])));
+    let bake_settings = svet_render::BakeSettings {
+        brick_samples: 256,
+        ..Default::default()
+    };
+    frame
+        .light_mut()
+        .bake_until(&mut gpu, &hall, hall.extent(), &bake_settings, &mut |_| {})
+        .expect("bake hall");
+    let cam = Camera {
+        position: Vec3::new(22.5, 32.0, 26.0),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 0.9,
+    };
+    for _ in 0..8 {
+        frame.render_once(&gpu, &cam, &LightSettings::default());
+    }
+    // Check baked sky visibility across every 8-voxel brick on the flat east wall (x = 52 -> bx=6,
+    // face 0 = -x, by in 2..=5, bz in 2..=5).
+    let block = frame
+        .light()
+        .store()
+        .block_words(ChunkCoord([0, 0, 0]))
+        .expect("baked chunk block");
+    let mut grid = [[0.0f32; 4]; 4];
+    for (iy, by) in (2..=5usize).enumerate() {
+        for (iz, bz) in (2..=5usize).enumerate() {
+            let slot = 6 + 8 * (by + 8 * bz);
+            let dir = block[slot];
+            assert_ne!(dir, 0, "wall brick (6,{by},{bz}) missing record");
+            let run = (dir >> 11) as usize;
+            let rec = &block[run - svet_render::internals::BRICK_WORDS..run];
+            let v = svet_render::internals::record_visibility(rec, 0)
+                .expect("wall brick must have baked -x sky visibility");
+            assert!(
+                v > 0.001,
+                "flat glazed-interior wall brick (6,{by},{bz}) dropped to pitch-black sky vis {v}"
+            );
+            grid[iy][iz] = v;
+        }
+    }
+    for iy in 0..4 {
+        for iz in 0..4 {
+            let a = grid[iy][iz];
+            for (dy, dz) in [(1usize, 0usize), (0, 1)] {
+                if iy + dy < 4 && iz + dz < 4 {
+                    let b = grid[iy + dy][iz + dz];
+                    let ratio = a.max(b) / a.min(b);
+                    assert!(
+                        ratio < 3.0,
+                        "adjacent flat wall bricks jumped by {ratio:.2}x ({a:.5} vs {b:.5}); grid={grid:?}"
+                    );
+                }
+            }
+        }
+    }
+    // Check rendered center wall ROI has zero pitch-black pixels (< 4/255 luma).
+    let img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    let mut dark = 0usize;
+    let mut total = 0usize;
+    for y in 12..36 {
+        for x in 16..48 {
+            let o = (y * 64 + x) * 4;
+            let luma =
+                0.2126 * img[o] as f32 + 0.7152 * img[o + 1] as f32 + 0.0722 * img[o + 2] as f32;
+            total += 1;
+            if luma < 4.0 {
+                dark += 1;
+            }
+        }
+    }
+    assert_eq!(
+        dark, 0,
+        "interior wall ROI had {dark}/{total} pitch-black pixels (< 4/255)"
+    );
+}

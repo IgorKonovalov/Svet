@@ -15,34 +15,35 @@ material castle iron
   albedo 0.18 0.18 0.2
   roughness 0.5
 # The stained glass: six translucent non-emitting rows (ADR-0121), transmitting coloured
-# daylight and reflecting sky and interior store light.
+# daylight and reflecting sky and interior store light. Warm cathedral jewel tones keep
+# secondary channels alive so ACES rolls backlit panes smoothly instead of clipping neon.
 material castle glass
-  albedo 0.2 0.3 0.85
+  albedo 0.22 0.36 0.82
   flags translucent
-  opacity 0.75
+  opacity 0.62
 material castle torch
   albedo 1.0 0.7 0.3
   emission 3.0 1.7 0.6
 material castle glass red
-  albedo 0.8 0.12 0.1
+  albedo 0.84 0.22 0.14
   flags translucent
-  opacity 0.75
+  opacity 0.62
 material castle glass amber
-  albedo 0.9 0.6 0.15
+  albedo 0.94 0.68 0.22
   flags translucent
-  opacity 0.75
+  opacity 0.58
 material castle glass green
-  albedo 0.15 0.65 0.25
+  albedo 0.24 0.68 0.32
   flags translucent
-  opacity 0.75
+  opacity 0.62
 material castle glass violet
-  albedo 0.5 0.2 0.8
+  albedo 0.56 0.24 0.76
   flags translucent
-  opacity 0.75
+  opacity 0.64
 material castle glass azure
-  albedo 0.2 0.7 0.85
+  albedo 0.26 0.66 0.82
   flags translucent
-  opacity 0.75
+  opacity 0.60
 material castle candle
   albedo 1.0 0.85 0.5
   emission 2.5 1.6 0.6

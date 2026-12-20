@@ -158,6 +158,9 @@ fn glass_store_cell(c: vec3<i32>, face: u32, shift: u32, want_sky: bool) -> Glas
             }
         }
     }
+    if (has_sky) {
+        sky_out.x = sky_out.x * sky_out.x;
+    }
     return GlassStoreSample(vec4<f32>(x * emission_scale[tail & 0xFFFFu], 1.0), sky_out);
 }
 
@@ -239,7 +242,21 @@ fn glass_reflected(
     let m_albedo = materials[m * 4u].xyz;
     let m_opacity = clamp(materials[m * 4u + 2u].z, 0.0, 1.0);
     let scatter = (1.0 - r) * (0.28 * m_opacity) * m_albedo * e_local * (1.0 / PI);
-    return spec + scatter;
+    // Backlit cathedral-glass forward sun scatter (Plan 0155 Phase 4b): when looking from inside
+    // out through sunlit stained glass (`above_column` open on the far side of the pane and sun
+    // behind the glass), diffuse sunlight adds warm directional glow toward the sun while
+    // exterior panes looking into a dark church at dusk or cave panes receive zero.
+    var backlit = vec3<f32>(0.0);
+    if (has_sky && (sky.flags & SKY_KEY) != 0u && sky.key_dir.z > 0.02) {
+        let back_cos = dot(-nf, sky.key_dir);
+        if (back_cos > 0.0 && above_column(p - nf * 4.0)) {
+            let fwd = max(dot(normalize(d), sky.key_dir), 0.0);
+            let lobe = 0.18 + 0.82 * fwd * fwd * fwd;
+            let key_i = sky.key_e * transmittance(sky_altitude(p), sky.key_dir.z);
+            backlit = (1.0 - r) * m_opacity * m_albedo * key_i * (back_cos * lobe * 0.14 / PI);
+        }
+    }
+    return spec + scatter + backlit;
 }
 
 // The translucent walk: along `o + d t` for `0 <= t < t_end` (the opaque hit's `t`, or BIG on
@@ -281,7 +298,16 @@ fn translucent_march(o: vec3<f32>, d: vec3<f32>, t_end: f32, lit: bool) -> Glass
                 }
             }
             let seg = max(min(min(exit.t, t_end) - t, cap - len), 0.0);
-            out.transmit *= pow(material_glass_tint(c.material), vec3<f32>(seg));
+            var eff_seg = seg;
+            if (lit) {
+                // Subtle per-voxel mouth-blown antique glass density variation in shaded view
+                // (never in albedo view) so panes have jewel-like tonal depth instead of flat fills.
+                let hv = hash_u32(
+                    bitcast<u32>(v.x) ^ hash_u32(bitcast<u32>(v.y) ^ hash_u32(bitcast<u32>(v.z))),
+                );
+                eff_seg *= mix(0.84, 1.18, f32(hv >> 8u) / 16777216.0);
+            }
+            out.transmit *= pow(material_glass_tint(c.material), vec3<f32>(eff_seg));
             len += seg;
             if (len >= cap) {
                 return out;

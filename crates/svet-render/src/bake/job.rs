@@ -36,8 +36,8 @@ pub(super) struct FaceState {
     pub(super) done: bool,
     /// Its samples below this index each draw a sky ray (ADR-0070); 0 under no sky.
     pub(super) sky_n: u32,
-    /// Of those read back, the rays that reached the sky.
-    pub(super) sky_open: u32,
+    /// Of those read back, the continuous transmittance sum of rays that reached the sky.
+    pub(super) sky_open: f64,
     /// Its samples below this index each draw a key light ray (ADR-0079); 0 with no key light.
     pub(super) key_n: u32,
     /// Of those read back, the rays that reached the key light's disc.
@@ -54,7 +54,7 @@ impl FaceState {
     /// The share of its sky rays read back that reached the sky; `None` with none drawn.
     pub(super) fn sky_fraction(&self) -> Option<f64> {
         let drawn = self.n.min(self.sky_n);
-        (drawn > 0).then(|| f64::from(self.sky_open) / f64::from(drawn))
+        (drawn > 0).then(|| (self.sky_open / f64::from(drawn)).clamp(0.0, 1.0))
     }
 
     /// The share of its key light rays read back that reached the disc; `None` with none drawn.
@@ -140,7 +140,7 @@ impl FaceState {
             self.best = best;
             self.material = out[14] as u16;
         }
-        self.sky_open += out[18];
+        self.sky_open += f64::from(f32::from_bits(out[18]));
         self.key_open += out[20];
         self.n += samples;
     }
