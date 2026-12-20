@@ -17,6 +17,11 @@ Interactive voxel authoring tools for `svet-editor` / `flythrough` (zero gamepla
 Remaining multi-round `svet-editor` (`egui`, `ADR-0115`) items after [Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md) and [Plans 0169](../plans/0169-editor-smoothness-rmb-focus-hud-and-inspector.md)–[0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md) (which take RMB edit/latch focus, live `.vox` import/asset browser & 3D ghost placement, and the `Profiler` dock tab): 3D viewport transform/snapping gizmos on already-placed entities/lights, clearance/operation preview, and symmetry/copy-as-prefab extraction from world regions.
 **Pick up:** one focused two-day `svet-editor` plan per round after [Plan 0170](../plans/0170-live-vox-import-and-3d-ghost-placement.md), guided by owner interviews.
 
+## Editor setting tooltips and illustrated user manual (owner, 2026-12-20)
+
+Every setting, toggle, slider and action in `svet-editor`'s Inspector and top bar should show a concise hover tooltip explaining what it changes, its units/tradeoffs and any preconditions (sourced directly from `svet-inspect` / `toggles` metadata so tooltips never drift from the code), paired with an extensive `docs/editor.md` guide featuring screenshots, workflow walkthroughs and runnable examples (importing `.vox` assets, placing lights/entities/structures, worldgen contour/A-B overlays, and reading the `Profiler` tab).
+**Pick up:** right after [Plans 0170](../plans/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md) settle the core `svet-editor` UI.
+
 ## Heightmap import and greedy-meshed glTF and OBJ export in svet-assets (owner, 2026-12-19)
 
 `svet-assets` imports `.vox`, `.rig`, `.materials` and `.voxtext` only (`backlog-archive.md` holds mesh-to-prefab voxelization), whereas peer tools (Avoyd, GVOX, `godot_voxel`) also ingest 16-bit heightfields and export carved structures as polygon meshes for DCC round-tripping. Add a deterministic 16-bit PNG/raw heightmap loader feeding `WorldSource` / `Curve` and an offline binary-greedy-meshed `.obj` / minimal `.gltf` exporter over any `Prefab` or `ChunkExtent`.
