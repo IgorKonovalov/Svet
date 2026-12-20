@@ -92,7 +92,7 @@ pub enum PlaceAs {
 - Owner visual reference (2026-12-20): *Building a ray-traced voxel engine from scratch | Devlog 1* (`https://www.youtube.com/watch?v=O-r5DVO7_iE`, especially around `01:50`) — reference for live light placement preview on walls and overall placing/removing UX.
 - Owner placement UX decisions (2026-12-20):
   1. Light placement offers **both** light types — pick **Analytic point light** (editable/selectable in Scene Hierarchy) or **Emissive voxel lamp** (stamped world voxels entering `bake::Store`) first, then aim and place on any wall/surface.
-  2. Preview visual language: **translucent wireframe bounding box + semi-transparent ghost** for placing lights, entities and structures, and a **semi-transparent red silhouette** for carving/removing voxels.
+  2. Preview visual language: **translucent wireframe bounding box + semi-transparent ghost** for placing lights, entities and structures, and a **semi-transparent red silhouette** for carving/removing voxels — implemented in the shared `flythrough`/`svet-render` path so bare `flythrough` windows get the exact same previews as `svet-editor`.
 
 ### Close triggers
 
