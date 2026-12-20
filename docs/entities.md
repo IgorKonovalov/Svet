@@ -3,7 +3,8 @@
 An entity is a voxel model on rigid parts that moves without touching the world's voxels: a
 creature, a door, a prop that swings. The decisions are ADR-0050 (posed voxel volumes in their
 own pool, traced after the world march), ADR-0051 (rigs and clips as text files, sampled in
-fixed point by tick) and ADR-0117 (the sun's shadow on the world). The code: `svet-entity`
+fixed point by tick), ADR-0117 (the sun's shadow on the world) and ADR-0123 (per-part world-AABB
+culling up to 32 parts and fixed-point entity-to-part sockets). The code: `svet-entity`
 (models, poses, clips, the ray query), `svet-assets` (`.vox`, `.voxtext` and `.rig` to a
 model), `svet-render` (the GPU mirror and tracing) and the fly-through's viewer
 (`apps/flythrough/src/viewer.rs`).
@@ -57,7 +58,7 @@ parts a frame (the rest are counted and not drawn).
 ### The `.rig` file
 
 The rig is a text file beside its `.vox`, one statement a line, `#` a comment. The format's
-reference is the module doc of `crates/svet-assets/src/rig.rs`; in short:
+reference is the module doc of `crates/svet-assets/src/rig/mod.rs`; in short:
 
 ```text
 vox walker.vox                     # the .vox, relative to the rig
@@ -99,10 +100,23 @@ of sines, never the platform's `sin`. A viewer draws between two ticks:
 `svet_render::DisplayPose::between` blends the two ticks' placements in `f32` for the frame
 only, and every query reads the integer tick's pose.
 
+### Entity sockets
+
+Equipment, clothing and sub-assemblies attach to animated parent limbs as separate entities via
+`EntitySet::set_socket(child, Some(Socket { parent, part, local }))` (ADR-0123). `EntitySet`
+resolves socketed child roots deterministically in fixed point in parent-first topological order
+whenever the parent pose, model or socket changes, rejecting self-loops, cycles and chain depths
+over 4 with `PoseError::SocketCycle`. Because `EntitySet::get` returns each socketed child's
+resolved world pose, `EntitySet::raycast`, `EntityMirror::set_entities`, GPU outlines (ADR-0074),
+sun shadows (ADR-0117) and previous-frame motion vectors follow the parent limb automatically with
+no model rebuilding or pool re-upload.
+
 ### Drawn, lit, shadowed and queried
 
 The renderer keeps the parts' volumes in an entity pool beside the world's bricks and a small
-tree over the entities' boxes, rebuilt each frame. A primary ray marches the world, then walks
+tree over the entities' boxes, rebuilt each frame, with each instance carrying a quantized
+per-part world AABB inside its existing 32-word record (`+0 B` VRAM) so primary, shadow and
+sun-shadow walks skip non-intersected limbs before `world_to_part` local DDA (ADR-0123). A primary ray marches the world, then walks
 the tree with the world's hit as its limit, and keeps the nearer hit; the list lights' shadow
 rays do the same, so an entity casts the list lights' shadows. It casts the sun's (or the
 moon's) shadow on the world too: a world face's sunlight comes from the column map or the

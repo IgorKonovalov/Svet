@@ -72,8 +72,8 @@ fn source() -> RuinsSource {
 }
 
 /// The 4 x 4 x 2 chunks the bars run over, at seed 1: x `[1152, 1408)`, y `[832, 1088)`, z
-/// `[-384, -256)`, beside the first lake on the basin's floor, where every rule writes.
-const EXTENT: ([i32; 3], [i32; 3]) = ([18, 13, -6], [22, 17, -4]);
+/// `[-640, -512)`, beside the first lake on the basin's floor, where every rule writes.
+const EXTENT: ([i32; 3], [i32; 3]) = ([18, 13, -10], [22, 17, -8]);
 
 fn extent() -> ChunkExtent {
     ChunkExtent::new(EXTENT.0, EXTENT.1)

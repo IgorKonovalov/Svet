@@ -599,9 +599,13 @@ impl WorldRig {
         );
     }
 
-    /// One frame of the rig's camera lit by `light` ([`Frame::render_once`]).
+    /// One frame of the rig's camera lit by `light` ([`Frame::render_once`]), followed by a
+    /// device wait so queued readbacks advance as in the windowed loop.
     pub fn step(&mut self, light: &LightSettings) {
         self.frame.render_once(&self.gpu, &self.camera, light);
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("device poll");
     }
 
     /// An rgba8 target read back, rows top to bottom.

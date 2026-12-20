@@ -289,6 +289,9 @@ impl Rig {
     pub fn step(&mut self, camera: &Camera) {
         self.frame
             .render_once(&self.gpu, camera, &LightSettings::default());
+        self.device
+            .poll(svet_render::wgpu::PollType::wait_indefinitely())
+            .expect("device poll");
     }
 
     pub fn display(&self) -> Vec<u8> {

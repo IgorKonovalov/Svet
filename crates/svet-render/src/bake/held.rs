@@ -222,7 +222,14 @@ pub(crate) fn openness(
         let s2 = (r as f32 + 0.5) / HELD_RINGS as f32;
         let (st, ct) = (s2.sqrt(), (1.0 - s2).sqrt());
         for k in 0..HELD_AZ {
-            let a = (k as f32 + 0.5 * (r & 1) as f32) * std::f32::consts::TAU / HELD_AZ as f32;
+            // Vertical faces (`f < 4`) shift azimuths off the horizon (`a = pi/2, 3*pi/2`) so
+            // exactly half the rays (6 of 12) rise cleanly above `d[2] == 0`.
+            let shift = if f < 4 {
+                0.5 - 0.25 * (r & 1) as f32
+            } else {
+                0.5 * (r & 1) as f32
+            };
+            let a = (k as f32 + shift) * std::f32::consts::TAU / HELD_AZ as f32;
             let d = [0, 1, 2].map(|i| n[i] * ct + (t[i] * a.cos() + b[i] * a.sin()) * st);
             let at = |i: i32| [0, 1, 2].map(|q| (c[q] + d[q] * i as f32).floor() as i32);
             let mut hit = d[2] <= 0.0;
@@ -505,7 +512,31 @@ pub(crate) fn held_cells(
                         .and_then(|r| any_visibility(r, 5))
                         .map(|v| (v, HeldBase::Above(k)))
                 })
-                .or(summary_up.map(|v| (v, HeldBase::Summary)));
+                .or(summary_up.map(|v| (v, HeldBase::Summary)))
+                .or_else(|| {
+                    // A whole dig into an unbaked chunk has no record above or own summary;
+                    // borrow the mean up visibility from baked horizontal neighbour cells across
+                    // chunk borders (if any), still modulated by `depth_form(reach)`.
+                    if words.contains_key(&c) {
+                        return None;
+                    }
+                    let (mut sum, mut count) = (0.0f32, 0u32);
+                    for dy in -1..=1 {
+                        for dx in -1..=1 {
+                            if dx == 0 && dy == 0 {
+                                continue;
+                            }
+                            if let Some(v) = (0..HELD_CELLS).find_map(|k| {
+                                cell_record(words, [g[0] + dx, g[1] + dy, g[2] + k], cell, record)
+                                    .and_then(|r| any_visibility(r, 5))
+                            }) {
+                                sum += v;
+                                count += 1;
+                            }
+                        }
+                    }
+                    (count > 0).then(|| (sum / count as f32, HeldBase::Summary))
+                });
             // No record within the walk and no summary (a chunk that held no block, under the
             // walk's reach) is no base: the dig's faces hold 0, which errs dark, and the kept
             // faces are read as any cell's.
@@ -519,8 +550,16 @@ pub(crate) fn held_cells(
                     by_dir[usize::from(key & 7)].push(lv);
                 }
             }
-            // A face the dig made: inside a box dilated by one voxel.
-            let dug = |lv: &[i32; 3]| {
+            // A face the dig made: for a direction with an existing baked record (`own_f`), only
+            // faces whose solid voxel or empty neighbour lies inside an edit box were exposed or
+            // placed by the dig (untouched rim faces on the 1-voxel outer border keep `own_f`).
+            // Without an existing record, keep the dilated-box classification.
+            let in_box = |p: [i32; 3]| {
+                boxes
+                    .iter()
+                    .any(|[lo, hi]| (0..3).all(|k| (lo[k]..=hi[k]).contains(&p[k])))
+            };
+            let dug_dilated = |lv: &[i32; 3]| {
                 boxes.iter().any(|[lo, hi]| {
                     (0..3).all(|k| (lo[k] - 1..=hi[k] + 1).contains(&(gb[k] * 8 + lv[k])))
                 })
@@ -541,10 +580,16 @@ pub(crate) fn held_cells(
                     continue;
                 }
                 let own_f = own.and_then(|r| any_visibility(r, f));
-                // A face outside every box dilated by one voxel held its record's value and
-                // only gained sky by the dig; the rest are the dig's faces.
-                let (old, new): (Vec<[i32; 3]>, Vec<[i32; 3]>) =
-                    list.iter().partition(|lv| !dug(lv));
+                let nf = face_normal(f).map(|x| x as i32);
+                let (old, new): (Vec<[i32; 3]>, Vec<[i32; 3]>) = if own_f.is_some() {
+                    list.iter().partition(|lv| {
+                        let v = [0, 1, 2].map(|k| gb[k] * 8 + lv[k]);
+                        let o = [0, 1, 2].map(|k| v[k] + nf[k]);
+                        !(in_box(v) || in_box(o))
+                    })
+                } else {
+                    list.iter().partition(|lv| !dug_dilated(lv))
+                };
                 faced |= 1 << f;
                 if !old.is_empty() && own_f.is_none() {
                     // A kept face its old record holds no sky value for: the direction takes

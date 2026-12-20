@@ -1500,3 +1500,4 @@ fn a_sealed_pit_takes_no_sky_light_after_its_rebake() {
 
 include!("gpu_bake/glass.rs");
 include!("gpu_bake/residency.rs");
+include!("gpu_bake/dig_parity.rs");

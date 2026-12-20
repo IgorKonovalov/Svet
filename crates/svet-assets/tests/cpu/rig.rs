@@ -4,8 +4,9 @@
 use svet_assets::{
     PaletteRows, Rig, RigError, Slot, VoxFile, VoxMap, VoxModel, VoxText, encode, rig::RigBody,
 };
-use svet_entity::{Quat, sample};
-use svet_world::{AIR, Material, MaterialId, MaterialTable};
+use svet_entity::{EntitySet, Quat, sample};
+use svet_world::hash::Fnv1a;
+use svet_world::{AIR, Fixed3, Material, MaterialId, MaterialTable};
 
 const SAMPLE: &str = "\
 # illustrative
@@ -528,18 +529,89 @@ fn a_material_line_wins_over_the_palette() {
     let _ = Slot::Unset;
 }
 
-/// Plan 0148 Phase 2: `Rig::parse` checks `MAX_PARTS = 16` before `check_names` runs O(P^3)
-/// parent-cycle walks.
+/// Plan 0148 Phase 2 / Plan 0163 Phase 1: `Rig::parse` checks `MAX_PARTS = 32` before
+/// `check_names` runs O(P^3) parent-cycle walks.
 #[test]
 fn rig_parse_refuses_more_than_max_parts_before_graph_walk() {
     use std::fmt::Write as _;
     let mut text = String::from("vox a.vox\n");
-    // 500 cyclic parts: rejected on part 17 during parse, never reaching O(P^3) walk.
+    // 500 cyclic parts: rejected on part 33 during parse, never reaching O(P^3) walk.
     for i in 0..500 {
         let parent = (i + 1) % 500;
         let _ = writeln!(text, "part p{i} model 0 parent p{parent} pivot 0 0 0");
     }
     let err = Rig::parse(&text).unwrap_err();
-    assert_eq!(err.line, Some(18), "rejected on 17th part (line 18): {err}");
-    assert!(err.message.contains("16"), "{err}");
+    assert_eq!(err.line, Some(34), "rejected on 33rd part (line 34): {err}");
+    assert!(err.message.contains("32"), "{err}");
+}
+
+/// Plan 0163 Phase 1: a 28-part `.rig` model loads, animates and raycasts deterministically.
+const TWENTY_EIGHT_PART_RIG_HASH: u64 = 0xbf2b_64c4_a780_7b35;
+
+#[test]
+fn twenty_eight_part_rig_loads_animates_and_raycasts_deterministically() {
+    use std::fmt::Write as _;
+    let vox = three_node_vox();
+    let mut text = String::from("vox walker.vox\nrate 30\nmaterial 9 glow_amber\n");
+    text.push_str("part p0 node torso pivot 4 6 3 detail 2\n");
+    for i in 1..28usize {
+        let parent = match i {
+            1..=3 => i - 1,
+            _ => i % 4,
+        };
+        let node = ["torso", "head", "leg"][i % 3];
+        let ax = ((i as i32 % 5) - 2) * 4;
+        let ay = (((i as i32 / 5) % 5) - 2) * 4;
+        let az = (i as i32 / 9) * 4;
+        let _ = writeln!(
+            text,
+            "part p{i} node {node} parent p{parent} at {ax} {ay} {az} pivot 1.5 1.5 1.5 detail 2"
+        );
+    }
+    text.push_str("clip dance ticks 20 loop\n");
+    for i in (0..28usize).step_by(3) {
+        let deg = ((i as i32 % 4) + 1) * 15;
+        let _ = writeln!(text, "key 0 p{i} rot z {deg}");
+        let _ = writeln!(text, "key 10 p{i} rot z -{deg} rot x 20");
+        let _ = writeln!(text, "key 20 p{i} rot z {deg}");
+    }
+    let rig = Rig::parse(&text).unwrap();
+    assert_eq!(rig.parts.len(), 28);
+    let built = rig.build_mapped(&vox, &lookup, &mut no_palette).unwrap();
+    assert_eq!(built.model.parts().len(), 28);
+    let model = std::sync::Arc::new(built.model);
+    let (_, clip) = &built.clips[0];
+    let mut set = EntitySet::new();
+    let id = set.insert(model.clone(), built.rest.clone()).unwrap();
+
+    let mut h = Fnv1a::default();
+    let mut hits = 0usize;
+    for tick in [0u64, 5, 10, 15] {
+        let mut pose = sample(&model, &built.rest, clip, tick);
+        pose.root = Fixed3([64 * 256, 64 * 256, 32 * 256]);
+        set.set_pose(id, pose).unwrap();
+        let (_, resolved) = set.get(id).unwrap();
+        let composed = resolved.compose(&model).unwrap();
+        // Cast a ray toward every part's world pivot so all 28 parts are exercised.
+        for p in 0..28usize {
+            let target = composed.part_point(p, model.parts()[p].pivot).unwrap().0;
+            let origin = Fixed3([target[0] - 32 * 256, target[1], target[2]]);
+            let hit = set.raycast(origin, [256, 0, 0], 64 * 256);
+            match hit {
+                Some(e) => {
+                    hits += 1;
+                    h.write(&[1, e.part]);
+                    h.write(&e.voxel);
+                    h.write(&e.t.to_le_bytes());
+                }
+                None => h.write(&[0]),
+            }
+        }
+    }
+    println!("28-part rig: hits {hits}, hash {:#018x}", h.finish());
+    assert!(
+        hits >= 80,
+        "expected >= 80 hits across 112 rays, got {hits}"
+    );
+    assert_eq!(h.finish(), TWENTY_EIGHT_PART_RIG_HASH);
 }

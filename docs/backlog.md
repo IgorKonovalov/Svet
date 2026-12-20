@@ -19,7 +19,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Taken by open plans and ADRs
 
-- **Grand Canyon strata/palette, `HAZE_PEAK` calibration, 1 km horizon haze fade and ruins `outdoor_styles` guard**: [Plan 0154](plans/0154-grand-canyon-strata-relief-and-haze-depth.md).
 - **Castle daylight glass ([ADR-0121](adrs/0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md)), shadowed haze light shafts, dawn blotches/stripes, `castle_sun_nave_golden` fireflies, closed-hall sky glow and `cutaway_level.png` re-bless**: [Plan 0155](plans/0155-castle-daylight-glass-haze-shafts-and-interior-light.md).
 - **Unified 3D sun shadow walk ([ADR-0122](adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md)), giant-trunk settled sun, ruins-lake shadow strip, night `FAR_WALK` removal and distant wall streaks**: [Plan 0156](plans/0156-unified-3d-sun-walk-and-static-normals.md).
 - **Root `README.md` Bonsai/Voxelize `v0.99.0` redesign and full `shots.json` gallery re-shoot**: [Plan 0157](plans/0157-readme-redesign-and-post-polish-still-refresh.md).
@@ -28,10 +27,8 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - **Stamped castle far field, thin-roof coarse mips and shared `(Arc<Prefab>, Rot)` placements**: [Plan 0160](plans/0160-stamped-castle-far-field-and-shared-prefabs.md).
 - **View-ordered `Tier::Full` streaming, frame-first jump cone, atomic parent-hold load-hole fix, coalesced `far columns` sync and `30 m/s` flight**: [Plan 0161](plans/0161-view-ordered-streaming-and-atomic-parent-hold.md).
 - **Smooth fixed-point support surface for sporadic spider crawl**: [Plan 0162](plans/0162-smooth-spider-crawl-support-surface.md).
-- **Models over 16 parts (`MAX_PARTS = 32` via per-part AABB culling) and entity sockets ([ADR-0123](adrs/0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md))**: [Plan 0163](plans/0163-rigs-over-16-parts-and-entity-sockets.md).
 - **`svet-editor` idle-draw throttle, `egui` GPU timer, warm `--pre-roll near` rehearsals and worldgen contour / A/B overlays**: [Plan 0164](plans/0164-editor-idle-throttle-and-worldgen-overlays.md).
 - **`svet-editor` RMB-fly navigation, UV-cropped splitter resize, embedded HUD pills, sliders/dropdowns & live hierarchy ([ADR-0124](adrs/0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md)), live `.vox` import & 3D ghost placement ([ADR-0125](adrs/0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md)), and in-editor `Profiler` dock tab + `profiler-tracy` ([ADR-0126](adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md))**: [Plan 0169](plans/0169-editor-smoothness-rmb-focus-hud-and-inspector.md), [Plan 0170](plans/0170-live-vox-import-and-3d-ghost-placement.md), [Plan 0171](plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md).
-- **Scene B dig-5 fresh-hole flash, dirty-neighbour bake parity (`[2, 0, 0]`) and causal stepper device-poll drain**: [Plan 0165](plans/0165-fresh-hole-dig-landing-and-bake-parity.md).
 - **Mountains with `1.5 km` relief, spatial-hash dithered snowlines and `erosion.rs`/`bound.rs` decision**: [Plan 0166](plans/0166-mountains-with-kilometre-relief.md).
 - **Endless 7-hue crystal cave scene and hue-keeping luminance-shoulder tone map**: [Plan 0167](plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md).
 - **Showcase videos, white frame-0 headless exposure seed and clean ground entity staging**: [Plan 0146](plans/0146-a-video-showcase-offline-path-takes.md).
@@ -59,13 +56,13 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 - [Projected world-space decals without material-row multiplication](backlog/look-and-light.md#projected-world-space-decals-without-material-row-multiplication-owner-2026-12-19) (12-19) — OBB scorch/blood/crack decal ring in `composite`
 - [Far-field contact GTAO with plane-distance bilateral filter](backlog/look-and-light.md#far-field-contact-gtao-with-plane-distance-bilateral-filter-owner-2026-12-19) (12-19) — after Plan 0156 if far cliffs need crease grounding
-- [Scene look presets and golden-hour atmosphere grade](backlog/look-and-light.md#scene-look-presets-and-golden-hour-atmosphere-grade-archreon-2026-12-01) (12-01) — after Plans 0154, 0159 & 0073
+- [Scene look presets and golden-hour atmosphere grade](backlog/look-and-light.md#scene-look-presets-and-golden-hour-atmosphere-grade-archreon-2026-12-01) (12-01) — after Plans 0159 & 0073 (0154 closed)
 - [Fallback mean leaking into entity/glass border pixels](backlog/look-and-light.md#a-fallbacks-mean-can-take-a-store-pixels-light-architect-2026-12-07) (12-07) — only if border tint shows
 - [Narrow far-normal band stalls bake queue](backlog/look-and-light.md#a-narrow-far-normal-band-stalls-the-bake-queue-architect-2026-12-06) (12-06) — next `bake/queue/tiers.rs` touch
 - [Parent sky mean mixes covered and open faces](backlog/look-and-light.md#a-parents-sky-mean-mixes-covered-and-open-faces-plan-0124-phase-7-2026-12-05) (12-05) — only if dim rooms show after Plan 0155
 - [One-second FSR 2 history settle after turn](backlog/look-and-light.md#a-second-of-settling-after-a-turn-fsr-2s-history-owner-2026-11-26) (11-26) — if named in window
 - [Exposure at pit mouth and dug interiors](backlog/look-and-light.md#the-exposure-at-a-pits-mouth-and-how-dug-interiors-should-look-owner-2026-11-20-2026-12-04) (11-20) — re-check under partial compensation
-- [Black band between canopy and sky at 20 m](backlog/look-and-light.md#a-black-band-between-the-forest-canopy-and-the-sky-seen-from-20-m-up-2026-11-26-2026-12-06) (11-26) — re-check after Plans 0153–0156
+- [Black band between canopy and sky at 20 m](backlog/look-and-light.md#a-black-band-between-the-forest-canopy-and-the-sky-seen-from-20-m-up-2026-11-26-2026-12-06) (11-26) — re-check after Plans 0155–0156 (0153–0154 closed)
 - [Mip exposure at chunk boundary face](backlog/look-and-light.md#mip-exposure-at-a-chunk-face-plan-0113-phase-4-2026-12-01) (12-01) — thin surface mips
 - [Fired list-lights visibility grain](backlog/look-and-light.md#the-fired-lights-grain-list-lights-visibility-on-a-running-mean-2026-11-18) (11-18) — when consumer fires flares
 - [`Uniform` emitter brick emits no light samples](backlog/look-and-light.md#a-uniform-emitter-brick-gives-no-light-samples-2026-11-13) (11-13) — solid `>= 8^3` emitters / lava
@@ -86,7 +83,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Long pre-roll fills worker 64 MiB image cap & start race](backlog/performance-and-frame.md#a-long-pre-roll-fills-the-workers-64-mib-image-cap-and-a-start-race-2026-12-02) (12-02) — worker pool eviction
 - [Bake thread feed vs frame on RTX](backlog/performance-and-frame.md#the-bake-threads-feed-on-the-rtx-the-step-against-the-frame-2026-11-26) (11-26) — next `BakeQueue` throughput pass
 - [Work off the render thread](backlog/performance-and-frame.md#work-off-the-render-thread-2026-11-26) (11-26) — acoustics worker, tick thread, async source switch
-- [Cold first start, warm cave pre-roll and loading stutter](backlog/performance-and-frame.md#start-up-cold-first-start-warm-cave-pre-roll-and-loading-stutter-2026-11-16-to-2026-12-18) (11-16) — before next tester archive
+- [Cold first start, warm cave pre-roll and loading stutter](backlog/performance-and-frame.md#start-up-cold-first-start-warm-cave-pre-roll-and-loading-stutter-2026-11-16-to-2026-12-19) (11-16) — before next tester archive
 - [Small residencies (`3,4` hang, `2,3` settle)](backlog/performance-and-frame.md#small-residencies---residency-34-hang-and-23--46-pre-roll-cap-2026-11-20) (11-20) — before `r_full < 6` use
 - [Unpicked arms expiry ledger](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15) (12-15) — checked every close
 - [Frame ledger refresh and worker refocus](backlog/performance-and-frame.md#frame-ledger-refresh-and-worker-refocus-2026-11-10-2026-12-02) (11-10) — next full NFR §2 sweep
@@ -118,7 +115,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Windows draws 2–3x darker than Linux](backlog/tooling-and-process.md#windows-draws-23x-darker-than-linux-on-the-laptop-display-2026-11-15) (11-15) — next Windows boot check
 - [Gamepad support in window](backlog/tooling-and-process.md#the-menu-with-a-gamepad-in-a-window-2026-11-16) (11-16) — next gamepad session
 - [`F9` steps view drops window to ~14 fps](backlog/tooling-and-process.md#the-f9-steps-view-drops-the-window-to-14-fps-2026-11-21) (11-21) — M7 debug views
-- [Forest dig at depth checked on RTX alone](backlog/tooling-and-process.md#forest-dig-at-depth-checked-on-rtx-alone-2026-11-27) (11-27) — soak coverage after Plan 0165
+- [Forest dig at depth checked on RTX alone](backlog/tooling-and-process.md#forest-dig-at-depth-checked-on-rtx-alone-2026-11-27) (11-27) — soak coverage (Plan 0165 closed)
 - [`svet-dst` storm shrink fails under heavy load](backlog/tooling-and-process.md#svet-dsts-storm-shrink-fails-under-heavy-parallel-load-plan-0129-close-2026-12-05) (12-05) — before next `svet-dst` plan
 - [Per-job reserve/retire profiler spans](backlog/tooling-and-process.md#per-job-reserve-to-retire-profiler-spans-2026-11-19) (11-19) — streaming latency diagnostics
 - [World-space debug lines and boxes](backlog/tooling-and-process.md#world-space-debug-lines-boxes-and-voxel-highlights-2026-11-19) (11-19) — M7 debug views

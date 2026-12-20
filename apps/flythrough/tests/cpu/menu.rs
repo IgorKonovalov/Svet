@@ -249,8 +249,8 @@ fn the_root_and_a_group_draw_their_rows() {
         ("exposure manual", ""),
         ("store read face", ""),
         ("light weights normal", ""),
-        // The media's defaults: haze x300 (with no sky, no share of it named).
-        ("aerial: haze x300  needs --sky on", ""),
+        // The media's defaults: haze x50 (with no sky, no share of it named).
+        ("aerial: haze x50  needs --sky on", ""),
         ("young filter: young luma", ""),
         ("entity light world", ""),
         ("entity sun shadow hard", "O"),
