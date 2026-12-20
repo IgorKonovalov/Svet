@@ -104,7 +104,7 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
 | phase | owner | state |
 |---|---|---|
 | 1: Castle dawn blotch, window-smear and nave-firefly attribution spike | dev | done |
-| 2: Daylight-transmitting stained glass (ADR-0121) | dev | not started |
+| 2: Daylight-transmitting stained glass (ADR-0121) | dev | done |
 | 3: Shadowed aerial haze and window light shafts | dev | not started |
 | 4: Unbaked-nave sky firefly clamp and dawn interior indirect stability | dev | not started |
 | 5: Owner castle window across dawn, noon and dusk | human | not started |
@@ -118,6 +118,7 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
   - `castle_sun_nave_golden` dark center wall (`SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, `320x180`, 64 frames): `223` isolated `> 3x` median blue fireflies (`emit`) / `1,063` (`trans`), traced to single `s = 1.0` rays landing at `n0 <= SKY_SHORT (8)` (skipping `FIREFLY_K`, `total age drops = 0`) leaving `r ~ 1/66 = 0.0152` locked in by low `moments` variance `v = 0.0004..0.0008` in `atrous`.
   - Cave `--castle-shot crossing` under trial `TRANSLUCENT` glass drops windows to near-black voids (`disp 0.952 -> 0.071`, `glass_reflected = 0.0000`) with `HIT_TRANSLUCENT` over-set on air-grazing `walk.saw_translucent` rays (`hit.wgsl:281-285`); Phase 2 should gate `HIT_TRANSLUCENT` on `entered` and check cave glass readability (rough-glass diffuse scatter or backing torches).
   - Phase 1 stops cleanly here pending Plan 0156's near 3D sun walk merge into `main` (owner 3a).
+- **Phase 2 deviations:** Shared `glass_tint`/`material_glass_tint` placed in `common.wgsl` and `translucent_transmit` in `walk.wgsl` so `hit.wgsl`, `sky_light.wgsl`, `light.wgsl`, and `bake.wgsl` share one path; `sun_half.wgsl` updated for RGB transmittance; `frame/compose.rs`, `frame/marcher.rs`, `frame/encode_binds.rs` bind `sky_e` into `hit.wgsl`; `crates/svet-assets/tests/cpu/materials.rs` updated for `castle glass` `TRANSLUCENT` + zero emission; `HIT_TRANSLUCENT` gated on `glass.entered` and opacity-weighted rough-glass scatter of local/store light added to `glass_reflected` for cave/candle readability.
 
 ### Close triggers
 

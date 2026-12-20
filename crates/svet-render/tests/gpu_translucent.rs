@@ -7,8 +7,10 @@ use support::device;
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
     Camera, Frame, GpuWorld, LightSettings,
+    exposure::{AutoExposure, Exposure},
     glam::Vec3,
     settings::{Lighting, LookSettings, ToneMap, ViewMode},
+    sky::{Body, SUN_ANGULAR_RADIUS, Sky},
     wgpu,
 };
 use svet_world::*;
@@ -102,19 +104,22 @@ fn assert_rgb(px: [u8; 4], rgb: [f32; 3], what: &str) {
 
 const EYE: [f32; 3] = [10.5, 32.5, 32.5];
 
-/// The red row's transmittance through one voxel (ADR-0047), `0.8 * (0.5 + 0.5 * albedo /
-/// max(albedo))` of its albedo `[1, 0, 0]`.
-const TINT: [f32; 3] = [0.8, 0.4, 0.4];
+/// The red row's transmittance through one voxel (ADR-0121):
+/// `pow(clamp(albedo, 0.02, 0.98), mix(0.25, 1.25, opacity))` for `[1, 0, 0]` at opacity 0.5.
+fn tint_of(albedo: [f32; 3], opacity: f32) -> [f32; 3] {
+    let d = 0.25 + (1.25 - 0.25) * opacity.clamp(0.0, 1.0);
+    albedo.map(|c| c.clamp(0.02, 0.98).powf(d))
+}
 
 /// Schlick's reflected share of the entry face at normal view, `F0` 0.04: the +x ray meets the
 /// face at `cos = 1`, so `R = F0`.
 const R: f32 = 0.04;
 
 /// The albedo view's pixel behind `len` voxels of red in front of the grey wall (albedo 0.5):
-/// `R * face_light + T(len) * gray` with `T(len) = TINT^len` per channel. The albedo view runs
+/// `R * face_light + T(len) * gray` with `T(len) = tint^len` per channel. The albedo view runs
 /// the filter unlit, so `face_light` is 1 there, not the lamp's term.
 fn filtered(len: i32) -> [f32; 3] {
-    TINT.map(|t| R + t.powi(len) * 0.5)
+    tint_of([1.0, 0.0, 0.0], 0.5).map(|t| R + t.powi(len) * 0.5)
 }
 
 /// Through the red wall at x = 20 to the grey wall at x = 40, the albedo view filters by the
@@ -216,5 +221,209 @@ fn a_uniform_translucent_brick_is_air_to_the_opaque_walk_and_layers_to_the_secon
         pixel(&device, &queue, &slab, EYE, ViewMode::Albedo, 4),
         filtered(4),
         "a 16-voxel red slab, 4 layers",
+    );
+}
+
+fn sync_world(device: &wgpu::Device, queue: &wgpu::Queue, world: &World) -> GpuWorld {
+    let mut gpu = GpuWorld::new(device, queue, world.extent());
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    gpu.sync(world, &mut enc).expect("sync");
+    queue.submit([enc.finish()]);
+    gpu
+}
+
+fn dir_sky(sun_z: f32, sun_e: [f32; 3]) -> Sky {
+    let body = |direction, illuminance| Body {
+        direction,
+        illuminance,
+        angular_radius: SUN_ANGULAR_RADIUS,
+    };
+    Sky {
+        altitude_zero_z: 16.0,
+        ..Sky::new(
+            body([0.0, 0.0, sun_z], sun_e),
+            body([0.0, 0.0, -1.0], [0.0; 3]),
+        )
+    }
+}
+
+fn skylight_world() -> World {
+    World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(|v: [i32; 3]| {
+            if v[2] == 16 {
+                GRAY
+            } else if v[2] == 36 {
+                if (24..40).contains(&v[0]) && (24..40).contains(&v[1]) {
+                    RED
+                } else {
+                    GRAY
+                }
+            } else {
+                AIR
+            }
+        }),
+        &table(),
+    )
+}
+
+fn facade_world() -> World {
+    World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(|v: [i32; 3]| {
+            if (32..=56).contains(&v[0]) && (16..=48).contains(&v[1]) && (16..=48).contains(&v[2]) {
+                let on_wall = v[0] == 32
+                    || v[0] == 56
+                    || v[1] == 16
+                    || v[1] == 48
+                    || v[2] == 16
+                    || v[2] == 48;
+                if v[0] == 32 && (24..=40).contains(&v[1]) && (24..=40).contains(&v[2]) {
+                    RED
+                } else if on_wall {
+                    GRAY
+                } else {
+                    AIR
+                }
+            } else {
+                AIR
+            }
+        }),
+        &table(),
+    )
+}
+
+/// ADR-0121 / Plan 0155 Phase 2:
+/// 1. Noon sunlight through a red pane tints the floor behind it (`R > 2.5 * G` and `R > 2.5 * B`).
+/// 2. Midnight exterior glass without torches reads `< 3/255` instead of glowing.
+/// 3. Daytime exterior glass reflects nonzero sky Fresnel sheen.
+/// 4. Sun rays crossing zero `TRANSLUCENT_BIT` bricks execute `0` `tlookup` steps.
+#[test]
+fn daylight_glass_transmits_sun_reflects_sky_stays_dark_at_midnight_and_skips_tlookup_when_absent()
+{
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let noon_sky = dir_sky(1.0, [1.0, 1.0, 1.0]);
+    let midnight_sky = dir_sky(-1.0, [0.0; 3]);
+
+    // 1) Noon sun through a red skylight pane tints the grey floor beneath it.
+    let gpu_sky = sync_world(&device, &queue, &skylight_world());
+    let mut frame = Frame::new(&device, &queue, 4, 4);
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        sky_rays: 0,
+        exposure: Exposure::Manual(2.0),
+        tone_map: ToneMap::Identity,
+        ..Lighting::default()
+    });
+    frame.set_sky(Some(noon_sky));
+    let floor_cam = Camera {
+        position: Vec3::new(32.5, 32.5, 24.5),
+        yaw: 0.0,
+        pitch: -1.45,
+        vfov: 0.8,
+    };
+    frame.render_once(&gpu_sky, &floor_cam, &LightSettings::default());
+    let tinted_px = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    let [r, g, b] = [
+        tinted_px[0] as f32,
+        tinted_px[1] as f32,
+        tinted_px[2] as f32,
+    ];
+    assert!(
+        r > 40.0 && r > 2.5 * g && r > 2.5 * b,
+        "floor under red pane should be tinted red (R > 2.5*G and R > 2.5*B), got [{r}, {g}, {b}]"
+    );
+
+    // 2 & 3) Exterior red glass pane facing open sky in front of a dark enclosed room.
+    let gpu_fac = sync_world(&device, &queue, &facade_world());
+    let ext_cam = Camera {
+        position: Vec3::new(20.5, 32.5, 32.5),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 0.4,
+    };
+    frame.reset_history();
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        sky_rays: 0,
+        exposure: Exposure::Auto(AutoExposure::instant()),
+        tone_map: ToneMap::Aces,
+        ..Lighting::default()
+    });
+    frame.set_sky(Some(midnight_sky));
+    for _ in 0..4 {
+        frame.render_once(&gpu_fac, &ext_cam, &LightSettings::default());
+    }
+    let midnight_px = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    assert!(
+        midnight_px[0] < 3 && midnight_px[1] < 3 && midnight_px[2] < 3,
+        "midnight exterior glass without torches must read < 3/255, got {:?}",
+        &midnight_px[..4]
+    );
+
+    frame.reset_history();
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        sky_rays: 0,
+        exposure: Exposure::Manual(4.0),
+        tone_map: ToneMap::Identity,
+        ..Lighting::default()
+    });
+    frame.set_sky(Some(noon_sky));
+    frame.set_look(LookSettings {
+        translucent_layers: 4,
+        ..LookSettings::default()
+    });
+    frame.render_once(&gpu_fac, &ext_cam, &LightSettings::default());
+    let day_glass_px = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    frame.set_look(LookSettings {
+        translucent_layers: 0,
+        ..LookSettings::default()
+    });
+    frame.render_once(&gpu_fac, &ext_cam, &LightSettings::default());
+    let day_noglass_px = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    let glass_max = day_glass_px[0].max(day_glass_px[1]).max(day_glass_px[2]);
+    let noglass_max = day_noglass_px[0]
+        .max(day_noglass_px[1])
+        .max(day_noglass_px[2]);
+    assert!(
+        glass_max >= 3 && glass_max > noglass_max,
+        "daytime exterior glass must reflect nonzero sky Fresnel sheen: glass={:?}, no_glass={:?}",
+        &day_glass_px[..4],
+        &day_noglass_px[..4]
+    );
+
+    // 4) Sun rays crossing zero TRANSLUCENT_BIT bricks execute 0 tlookup steps.
+    let plain_floor = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(|v: [i32; 3]| if v[2] == 16 { GRAY } else { AIR }),
+        &table(),
+    );
+    let gpu_plain = sync_world(&device, &queue, &plain_floor);
+    let key_steps = |frame: &mut Frame, gpu: &GpuWorld, layers: u32| -> [f32; 4] {
+        frame.set_look(LookSettings {
+            view: ViewMode::Steps,
+            translucent_layers: layers,
+            ..LookSettings::default()
+        });
+        frame.render_once(gpu, &floor_cam, &LightSettings::default());
+        svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct(frame))[0]
+    };
+    let plain_0 = key_steps(&mut frame, &gpu_plain, 0);
+    let plain_4 = key_steps(&mut frame, &gpu_plain, 4);
+    assert_eq!(
+        plain_0, plain_4,
+        "ray crossing zero TRANSLUCENT_BIT bricks must execute 0 tlookup steps: l0={plain_0:?} l4={plain_4:?}"
+    );
+    let glass_0 = key_steps(&mut frame, &gpu_sky, 0);
+    let glass_4 = key_steps(&mut frame, &gpu_sky, 4);
+    assert!(
+        glass_4[0] > glass_0[0],
+        "ray crossing a TRANSLUCENT_BIT brick must run tlookup when layers > 0: l0={glass_0:?} l4={glass_4:?}"
     );
 }

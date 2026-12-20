@@ -216,29 +216,25 @@ fn every_window_cell_is_glass_or_tracery() {
     assert!(open > 0);
 }
 
-/// Phase 4 done-when 2: the six glass rows emit (each channel at least zero, one above) and
-/// their chromaticities are pairwise distinct: the index of the largest channel and the ratio
-/// of the other two (the first in r, g, b order over the second), in 256ths. Opaque: the
-/// composite adds no emission for a translucent voxel.
+/// The six glass rows are non-emitting `TRANSLUCENT` rows (ADR-0121) whose albedos have
+/// pairwise distinct chromaticities: the index of the largest channel and the ratio of the
+/// other two (the first in r, g, b order over the second), in 256ths.
 #[test]
-fn the_glass_rows_emit_in_six_hues() {
+fn the_glass_rows_are_translucent_in_six_hues() {
     let file = castle::material_file();
     let mut seen: Vec<(usize, i64)> = Vec::new();
     for i in GLASSES {
         let name = castle::row_name(i).expect("a glass row");
         let (_, m) = file.row(name).expect("the row is in the file");
         assert!(
-            m.emission.iter().all(|&c| c >= 0.0) && m.emission.iter().any(|&c| c > 0.0),
-            "{name}: {:?}",
-            m.emission
+            m.flags.contains(svet_world::MaterialFlags::TRANSLUCENT),
+            "{name} must be TRANSLUCENT"
         );
-        assert!(
-            !m.flags.contains(svet_world::MaterialFlags::TRANSLUCENT),
-            "{name}"
-        );
-        let e = m.emission.map(|c| (c * 256.0).round() as i64);
-        let top = (0..3).max_by_key(|&k| e[k]).expect("three channels");
-        let rest: Vec<i64> = (0..3).filter(|&k| k != top).map(|k| e[k]).collect();
+        assert_eq!(m.emission, [0.0; 3], "{name} must not self-emit");
+        assert!(m.opacity > 0.0, "{name} opacity {}", m.opacity);
+        let a = m.albedo.map(|c| (c * 256.0).round() as i64);
+        let top = (0..3).max_by_key(|&k| a[k]).expect("three channels");
+        let rest: Vec<i64> = (0..3).filter(|&k| k != top).map(|k| a[k]).collect();
         let ratio = rest[0] * 256 / rest[1].max(1);
         assert!(
             !seen.contains(&(top, ratio)),

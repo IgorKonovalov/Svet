@@ -22,6 +22,8 @@
 //                                      channel as rgb9e5 (`t9e5_pack`), 1 where none is in front
 //   6  storage  glass_store            the store (`bake::Store`, temporal.wgsl's `store`), read
 //                                      only: a translucent entry face's brick record
+//   9  storage  glass_sky_e            `E_sky` per direction (ADR-0121), read only: live sky
+//                                      irradiance reflected off exterior translucent panes
 
 @group(1) @binding(0) var hit_pos_out: texture_storage_2d<rgba32float, write>;
 
@@ -32,6 +34,8 @@
 @group(1) @binding(5) var transmit_out: texture_storage_2d<r32uint, write>;
 
 @group(1) @binding(6) var<storage, read> glass_store: array<u32>;
+
+@group(1) @binding(9) var<storage, read> glass_sky_e: array<vec4<f32>, 6>;
 
 // What direction `face` of the record at `rec` of the fading block at `block` fades from
 // (store_read.wgsl's `store_link_rgb` over this binding): the same word of the block it
@@ -48,12 +52,33 @@ fn glass_store_from(block: u32, rec: u32, face: u32) -> vec3<f32> {
     return t9e5_unpack(glass_store[chain + face]);
 }
 
-// temporal.wgsl's `store_cell` over `glass_store`: cell `c`'s value for direction `face` times its
-// material's emission scale now in rgb, 1 in a; 0 where its brick has no record or the cell no
-// face of that direction.
-fn glass_store_cell(c: vec3<i32>, face: u32, shift: u32) -> vec4<f32> {
+// Combined emissive irradiance and baked sky visibility read from `glass_store` (ADR-0121).
+struct GlassStoreSample {
+    value: vec4<f32>,
+    sky: vec2<f32>,
+};
+
+fn glass_store_sky_from(block: u32, rec: u32, face: u32, vis_fade: bool) -> vec2<f32> {
+    if (!vis_fade) {
+        return vec2<f32>(0.0);
+    }
+    let old_block = glass_store[block + STORE_FADE_FROM];
+    let old = select(block + STORE_FADE_CHAIN, rec - block + old_block, old_block != 0u);
+    let a = glass_store[old + VIS_WORD + 1u];
+    let b = glass_store[rec + VIS_WORD + 1u];
+    if ((a & b & VIS_BAKED) == 0u || ((a | b) & SKY_STALE) != 0u) {
+        return vec2<f32>(0.0);
+    }
+    let byte = (glass_store[old + VIS_WORD + face / 4u] >> (8u * (face % 4u))) & 255u;
+    return vec2<f32>(f32(byte) / 255.0, 1.0);
+}
+
+// temporal.wgsl's `store_cell` and `store_sky_cell` over `glass_store`: cell `c`'s emissive
+// value times emission scale in `value.xyz` (1 in `value.w`) and baked sky visibility in
+// `sky.x` (1 in `sky.y`). Scalar right-shifts keep NVIDIA Vulkan codegen safe.
+fn glass_store_cell(c: vec3<i32>, face: u32, shift: u32, want_sky: bool) -> GlassStoreSample {
     let per = 3u - shift;
-    let b = c >> vec3<u32>(per);
+    let b = vec3<i32>(c.x >> per, c.y >> per, c.z >> per);
     let origin = vec3<i32>(
         i32(glass_store[STORE_ORIGIN]),
         i32(glass_store[STORE_ORIGIN + 1u]),
@@ -64,19 +89,19 @@ fn glass_store_cell(c: vec3<i32>, face: u32, shift: u32) -> vec4<f32> {
         i32(glass_store[STORE_SIZE + 1u]),
         i32(glass_store[STORE_SIZE + 2u]),
     );
-    let w = (b >> vec3<u32>(3u)) - origin;
+    let w = vec3<i32>(b.x >> 3u, b.y >> 3u, b.z >> 3u) - origin;
     if (any(w < vec3<i32>(0)) || any(w >= size)) {
-        return vec4<f32>(0.0);
+        return GlassStoreSample(vec4<f32>(0.0), vec2<f32>(0.0));
     }
     let word = glass_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))];
     let block = word & TABLE_FIRST;
     if (block == 0u) {
-        return vec4<f32>(0.0);
+        return GlassStoreSample(vec4<f32>(0.0), vec2<f32>(0.0));
     }
     let s = b & vec3<i32>(7);
     let dir = glass_store[block + u32(s.x + 8 * (s.y + 8 * s.z))];
     if (dir == 0u) {
-        return vec4<f32>(0.0);
+        return GlassStoreSample(vec4<f32>(0.0), vec2<f32>(0.0));
     }
     let n = 1 << per;
     let l = c & vec3<i32>(n - 1);
@@ -85,46 +110,79 @@ fn glass_store_cell(c: vec3<i32>, face: u32, shift: u32) -> vec4<f32> {
     let rec = block + (dir >> 11u) - BRICK_WORDS * cells + BRICK_WORDS * sub;
     let tail = glass_store[rec + 6u];
     if (((tail >> (16u + face)) & 1u) == 0u) {
-        return vec4<f32>(0.0);
+        return GlassStoreSample(vec4<f32>(0.0), vec2<f32>(0.0));
     }
     var x = t9e5_unpack(glass_store[rec + face]);
-    // The block's landing fade (ADR-0108): store_read.wgsl's `store_fade` and `store_rgb` over
-    // this binding.
+    var sky_out = vec2<f32>(0.0);
+    let has_sky = want_sky && (glass_store[rec + VIS_WORD + 1u] & VIS_BAKED) != 0u;
+    if (has_sky) {
+        let sb = (glass_store[rec + VIS_WORD + face / 4u] >> (8u * (face % 4u))) & 255u;
+        sky_out = vec2<f32>(f32(sb) / 255.0, 1.0);
+    }
+    // The block's landing fade (ADR-0108): store_read.wgsl's `store_fade`, `store_rgb` and
+    // `store_byte` over this binding.
     if ((word & TABLE_FADING) != 0u) {
         let fade_at = glass_store[block + STORE_FADE_AT];
-        let t = store_fade_weight(fade_at, glass_store[block + STORE_FADE_SHAPE]);
+        let shape = glass_store[block + STORE_FADE_SHAPE];
+        let t = store_fade_weight(fade_at, shape);
         if (t < 1.0) {
             var was = glass_store_from(block, rec, face);
             let old = glass_store[block + STORE_FADE_FROM];
+            var t2 = 1.0;
             if (old != 0u) {
-                let t2 = store_link_weight(glass_store[old + STORE_FADE_AT],
+                t2 = store_link_weight(glass_store[old + STORE_FADE_AT],
                     glass_store[old + STORE_FADE_SHAPE], fade_at);
                 if (t2 < 1.0) {
                     was = mix(glass_store_from(old, rec - block + old, face), was, t2);
                 }
             }
             x = mix(was, x, t);
+            if (has_sky) {
+                let was_sky = glass_store_sky_from(block, rec, face, (shape & STORE_FADE_VIS) != 0u);
+                if (was_sky.y > 0.0) {
+                    var sv = was_sky.x;
+                    if (old != 0u && t2 < 1.0) {
+                        let shape2 = glass_store[old + STORE_FADE_SHAPE];
+                        let was2 = glass_store_sky_from(
+                            old,
+                            rec - block + old,
+                            face,
+                            (shape2 & STORE_FADE_VIS) != 0u,
+                        );
+                        if (was2.y > 0.0) {
+                            sv = mix(was2.x, sv, t2);
+                        }
+                    }
+                    sky_out.x = mix(sv, sky_out.x, t);
+                }
+            }
         }
     }
-    return vec4<f32>(x * emission_scale[tail & 0xFFFFu], 1.0);
+    return GlassStoreSample(vec4<f32>(x * emission_scale[tail & 0xFFFFu], 1.0), sky_out);
 }
 
-// temporal.wgsl's `store_brick_value` over `glass_store`, in rgb alone: face `face` of voxel `v`,
+// temporal.wgsl's `store_brick_value_and_sky` over `glass_store`: face `face` of voxel `v`,
 // bilinear over the 2 x 2 cells that have the direction, else its own cell's, else 0.
-fn glass_store_value(v: vec3<i32>, face: u32) -> vec3<f32> {
+fn glass_store_value_and_sky(v: vec3<i32>, face: u32, want_sky: bool) -> GlassStoreSample {
     let shift = select(3u, 2u, (glass_store[STORE_FLAGS] & 2u) != 0u);
     var sum = vec3<f32>(0.0);
     var weight = 0.0;
+    var sky_sum = 0.0;
+    var sky_w = 0.0;
     for (var i = 0; i < 4; i++) {
         let tap = store_tap(v, face, shift, i);
-        let r = glass_store_cell(tap.cell, face, shift);
-        sum += r.xyz * (tap.w * r.w);
-        weight += tap.w * r.w;
+        let r = glass_store_cell(tap.cell, face, shift, want_sky);
+        sum += r.value.xyz * (tap.w * r.value.w);
+        weight += tap.w * r.value.w;
+        sky_sum += r.sky.x * (tap.w * r.sky.y);
+        sky_w += tap.w * r.sky.y;
     }
+    let own_cell = vec3<i32>(v.x >> shift, v.y >> shift, v.z >> shift);
     if (weight > 0.0) {
-        return sum / weight;
+        let sky_val = select(vec2<f32>(0.0), vec2<f32>(sky_sum / sky_w, 1.0), sky_w > 0.0);
+        return GlassStoreSample(vec4<f32>(sum / weight, 1.0), sky_val);
     }
-    return glass_store_cell(v >> vec3<u32>(shift), face, shift).xyz;
+    return glass_store_cell(own_cell, face, shift, want_sky);
 }
 
 // What a translucent solid in front of a hit leaves to the composite (ADR-0047): the pixel is
@@ -134,25 +192,28 @@ struct Glass {
     reflected: vec3<f32>,
     // `T(L)` per channel.
     transmit: vec3<f32>,
+    // True only when `translucent_march` actually entered a translucent voxel.
+    entered: bool,
 };
 
 // Schlick's Fresnel of a dielectric at F0 0.04.
 const GLASS_F0: f32 = 0.04;
 
-// A translucent row's transmittance through one voxel, per channel, from its albedo alone:
-// `0.8 * (0.5 + 0.5 * albedo / max(albedo))`.
-fn glass_tint(albedo: vec3<f32>) -> vec3<f32> {
-    let top = max(max(albedo.x, max(albedo.y, albedo.z)), 1e-6);
-    return 0.8 * (0.5 + 0.5 * albedo / top);
-}
-
-// The reflected share of the entry face of translucent voxel `v`, entered at `o + d t` across
-// `axis`: Schlick's `R` at the view angle times `face_light = E / PI`, untinted. `E` is the face's
-// brick record (`glass_store_value`, the read an opaque face's temporal pass makes) plus the
-// list of lights' `PI * intensity * cone * n.l / dist^2` in reach with no shadow ray (the
-// headlamp sits at the eye, whose ray reached the face; a list light behind a wall shows). Unlit (`lit` false, the albedo view)
-// `face_light` is 1.
-fn glass_reflected(o: vec3<f32>, d: vec3<f32>, t: f32, v: vec3<i32>, axis: i32, lit: bool) -> vec3<f32> {
+// The reflected and rough-scattered share of the entry face of translucent voxel `v` (material
+// `m`), entered at `o + d t` across `axis` (ADR-0047, ADR-0121): Schlick's `R` at the view
+// angle times `(E_store + E_lights + E_sky) / PI`, plus an opacity-weighted albedo-tinted
+// diffuse scatter of local/store light `(E_store + E_lights)` so stained glass stays readable
+// under interior candles without glowing at midnight outdoors. Unlit (`lit` false, the albedo
+// view) `face_light` is 1.
+fn glass_reflected(
+    o: vec3<f32>,
+    d: vec3<f32>,
+    t: f32,
+    v: vec3<i32>,
+    axis: i32,
+    m: u32,
+    lit: bool,
+) -> vec3<f32> {
     let nf = select(vec3<f32>(0.0), vec3<f32>(-sign(d[axis])), axis_mask(axis));
     let c = 1.0 - min(abs(dot(normalize(d), nf)), 1.0);
     let c2 = c * c;
@@ -160,19 +221,35 @@ fn glass_reflected(o: vec3<f32>, d: vec3<f32>, t: f32, v: vec3<i32>, axis: i32, 
     if (!lit) {
         return vec3<f32>(r);
     }
-    var e = glass_store_value(v, store_face(axis, nf));
-    e += lights_on_glass(o + d * t, nf);
-    return r * e * (1.0 / PI);
+    let p = o + d * t;
+    let face = store_face(axis, nf);
+    let has_sky = sky_on();
+    let gs = glass_store_value_and_sky(v, face, has_sky);
+    var e_local = gs.value.xyz + lights_on_glass(p, nf);
+    var e_sky = vec3<f32>(0.0);
+    if (has_sky) {
+        var sv = gs.sky.x;
+        if (gs.sky.y <= 0.0) {
+            let open = nf.z > -0.5 && above_column(p + nf * (f32(COLUMN_CELL) + 0.5));
+            sv = select(0.0, select(0.5, 1.0, nf.z > 0.5), open);
+        }
+        e_sky = sv * sky_open_irradiance_in(glass_sky_e, face);
+    }
+    let spec = r * (e_local + e_sky) * (1.0 / PI);
+    let m_albedo = materials[m * 4u].xyz;
+    let m_opacity = clamp(materials[m * 4u + 2u].z, 0.0, 1.0);
+    let scatter = (1.0 - r) * (0.28 * m_opacity) * m_albedo * e_local * (1.0 / PI);
+    return spec + scatter;
 }
 
 // The translucent walk: along `o + d t` for `0 <= t < t_end` (the opaque hit's `t`, or BIG on
 // a miss), the same DDA as `march` over `tlookup`'s cells. It sums the path length `L` through the
 // translucent voxels it enters, up to `params.translucent_layers` voxels of length, and filters
-// by it per voxel's row: `T *= glass_tint(albedo)^segment`. The first translucent voxel's entry
-// face reflects (`glass_reflected`); a ray that starts inside a translucent voxel has no entry
-// face and reflects nothing.
+// by it per voxel's row: `T *= glass_tint(albedo, opacity)^segment` (ADR-0121). The first
+// translucent voxel's entry face reflects (`glass_reflected`); a ray that starts inside a
+// translucent voxel has no entry face and reflects nothing.
 fn translucent_march(o: vec3<f32>, d: vec3<f32>, t_end: f32, lit: bool) -> Glass {
-    var out = Glass(vec3<f32>(0.0), vec3<f32>(1.0));
+    var out = Glass(vec3<f32>(0.0), vec3<f32>(1.0), false);
     let bmin_i = params.window_min * 64;
     let bmax_i = (params.window_min + params.window_size) * 64;
     let inv = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));
@@ -198,12 +275,13 @@ fn translucent_march(o: vec3<f32>, d: vec3<f32>, t_end: f32, lit: bool) -> Glass
         if (c.size == 0) {
             if (!entered) {
                 entered = true;
+                out.entered = true;
                 if (axis >= 0) {
-                    out.reflected = glass_reflected(o, d, t, v, axis, lit);
+                    out.reflected = glass_reflected(o, d, t, v, axis, c.material, lit);
                 }
             }
             let seg = max(min(min(exit.t, t_end) - t, cap - len), 0.0);
-            out.transmit *= pow(glass_tint(materials[c.material * 4u].xyz), vec3<f32>(seg));
+            out.transmit *= pow(material_glass_tint(c.material), vec3<f32>(seg));
             len += seg;
             if (len >= cap) {
                 return out;
@@ -279,10 +357,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         // among them, each clamped at 255. No translucent walk in this view.
         layer = vec4<f32>(vec3<f32>(counts), 1.0);
     } else if (translucent_seen) {
-        info.w |= HIT_TRANSLUCENT;
         let glass = translucent_march(o, d, t_end, view != VIEW_ALBEDO);
-        transmit = glass.transmit;
-        layer = vec4<f32>(glass.reflected, luminance(glass.transmit));
+        if (glass.entered) {
+            info.w |= HIT_TRANSLUCENT;
+            transmit = glass.transmit;
+            layer = vec4<f32>(glass.reflected, luminance(glass.transmit));
+        }
     }
     textureStore(hit_pos_out, px, pos);
     textureStore(hit_info_out, px, info);

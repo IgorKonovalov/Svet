@@ -224,12 +224,21 @@ fn bake_round(
         }
         if (key_faces && f.first + s < f.key_n) {
             let d = disc_direction(key_dir, job.key_radius, rand(px, BAKE_KEY_DIM), rand(px, BAKE_KEY_DIM + 1u));
+            let ko = shadow_origin(p, nf);
             absorb_on = sky_styles;
             absorb_tau = 0.0;
-            let lit = sky_ray_open(shadow_origin(p, nf), d, job.radius, sky_coarse, sky_styles, sky_end);
+            let lit = sky_ray_open(ko, d, job.radius, sky_coarse, sky_styles, sky_end);
+            let saw_t = walk.saw_translucent;
+            let end_t = min(max(dot(march_end - ko, d), 0.0), job.radius);
             absorb_on = false;
-            if (lit && (absorb_tau == 0.0 || rand(px, BAKE_KEY_DIM + 2u) < exp(-absorb_tau))) {
-                key_open += 1u;
+            if (lit) {
+                var tr = exp(-absorb_tau);
+                if (saw_t && params.translucent_layers > 0u) {
+                    tr *= luminance(translucent_transmit(ko, d, end_t));
+                }
+                if (tr >= 1.0 || (tr > 0.0 && rand(px, BAKE_KEY_DIM + 2u) < tr)) {
+                    key_open += 1u;
+                }
             }
         }
         if (key_only) {

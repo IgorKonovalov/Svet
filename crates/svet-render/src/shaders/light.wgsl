@@ -187,12 +187,18 @@ fn sky_ray(
     absorb_on = styles;
     absorb_tau = 0.0;
     let open = sky_ray_open(o, d, len, coarse, styles, end_is_sky);
+    let saw_t = walk.saw_translucent;
+    let end_t = min(max(dot(march_end - o, d), 0.0), len);
     absorb_on = false;
     skip_origin_cell = false;
     if (!open || (ENTITY_SHADOWS && entity_march(o, d, len).found)) {
         return 0.0;
     }
-    return exp(-absorb_tau);
+    var tr = exp(-absorb_tau);
+    if (saw_t && params.translucent_layers > 0u) {
+        tr *= luminance(translucent_transmit(o, d, end_t));
+    }
+    return tr;
 }
 
 // A unit direction drawn uniformly over the solid angle of the disc of angular radius `r`

@@ -6,8 +6,8 @@
 // Bindings, group 2:
 //   0  texture_2d<f32>   hit_pos_in     the hit pass's rgba32float position + t
 //   1  texture_2d<u32>   hit_info_in    the hit pass's rgba16uint normal, material, flags
-//   2  storage texture   sun_half_out   rgba8unorm: r = visibility in [0, 1], g = 1 when traced
-//                                       on a sun-facing hit else 0
+//   2  storage texture   sun_half_out   rgba8unorm: rgb = sun transmittance in [0, 1]^3
+//                                       (ADR-0121), a = 1 when traced on a sun-facing hit else 0
 
 @group(2) @binding(0) var hit_pos_in: texture_2d<f32>;
 
@@ -32,8 +32,8 @@ fn sun_half(@builtin(global_invocation_id) gid: vec3<u32>) {
         let ns = shadow_normal_of(rec, ray.d);
         set_ray_lift(rec, params.views[view_of(px_u)]);
         let kv3 = sun_visibility_3d(rec, ns);
-        if (kv3 >= 0.0) {
-            out = vec4<f32>(kv3, 1.0, 0.0, 0.0);
+        if (kv3.x >= 0.0) {
+            out = vec4<f32>(kv3.xyz, 1.0);
         }
     }
     textureStore(sun_half_out, vec2<i32>(gid.xy), out);
