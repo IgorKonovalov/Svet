@@ -1,14 +1,18 @@
 //! The editor's GPU tests on the software adapter (lavapipe):
 //! - `egui_gpu_timer_reads_nonzero_ms` (Plan 0164 Phase 1, `< 25 s` on lavapipe): runs `Editor`
 //!   over a minimal `InspectApp` and verifies non-zero `egui-wgpu` GPU `PassTimer` readout.
+//! - `overlays_pin_ab_split_and_top_down_contour_on_lavapipe` (Plan 0164 Phase 3, `< 25 s` on
+//!   lavapipe): verifies pinning reference frame A, splitting at `0.5` (left = A, right = live B),
+//!   and toggling the top-down elevation/contour map view.
 //! - `the_scene_rect_is_the_runs_target` (Plan 0138 Phase 1, soak): renders `Flythrough` into
 //!   the scene panel's target and checks the scene's texels reach the surface byte for byte.
 
 use flythrough::app::Flythrough;
 use svet_app::{App, Flow, Gpu, Input};
 use svet_editor::app::{Editor, InspectApp, Layout};
+use svet_editor::ui::overlay::DIVIDER_COLOR;
 use svet_render::wgpu;
-use svet_runtime::inspect::{Glance, Session};
+use svet_runtime::inspect::{ElevationGrid, Glance, Host, Session};
 
 /// The surface: 640 x 360, `Rgba8Unorm` as the headless shell makes it.
 const SIZE: [u32; 2] = [640, 360];
@@ -191,10 +195,35 @@ fn the_scene_rect_is_the_runs_target() {
     );
 }
 
-/// Lightweight `InspectApp` clearing the offscreen scene texture to a solid colour so GPU editor
-/// tests verify `egui-wgpu` timing and compositing without building a full voxel world.
+struct SolidHost;
+
+impl Host for SolidHost {
+    fn contour(&mut self, size: u32, step: u32) -> Option<ElevationGrid> {
+        let mut heights = Vec::with_capacity((size * size) as usize);
+        let mut z_max = 0;
+        for y in 0..size {
+            for x in 0..size {
+                let z = ((x + y) * 3) as i32;
+                z_max = z_max.max(z);
+                heights.push(Some(z));
+            }
+        }
+        Some(ElevationGrid {
+            size,
+            step,
+            origin: [-32, -32],
+            range: [0, z_max],
+            heights,
+        })
+    }
+}
+
+/// Lightweight `InspectApp` clearing the offscreen scene texture to a solid colour and answering
+/// `svet-inspect` `contour` queries so GPU editor tests verify `egui-wgpu` timing and overlays
+/// without building a full voxel world.
 struct SolidApp {
     color: wgpu::Color,
+    host: SolidHost,
 }
 
 impl App for SolidApp {
@@ -227,8 +256,8 @@ impl App for SolidApp {
 }
 
 impl InspectApp for SolidApp {
-    fn inspect_line(&mut self, _session: &mut Session, _line: &str, out: &mut Vec<String>) {
-        out.push("ok".to_owned());
+    fn inspect_line(&mut self, session: &mut Session, line: &str, out: &mut Vec<String>) {
+        session.handle(line, &mut self.host, out);
     }
 
     fn glance(&self, dt: f32) -> Option<Glance> {
@@ -271,6 +300,7 @@ fn egui_gpu_timer_reads_nonzero_ms() {
             b: 0.6,
             a: 1.0,
         },
+        host: SolidHost,
     });
     let (features, limits) = editor.device_request(&adapter);
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
@@ -319,4 +349,138 @@ fn egui_gpu_timer_reads_nonzero_ms() {
         "expected non-zero finite egui GPU pass duration, got {ms}"
     );
     assert_eq!(editor.egui_gpu_ms(), Some(ms));
+}
+
+/// Plan 0164 Phase 3: pinning reference frame A, splitting at `0.5` (left half matches pinned A,
+/// right half matches live B, divider drawn at midpoint), and toggling the top-down contour view
+/// on lavapipe (`< 25 s`).
+#[test]
+fn overlays_pin_ab_split_and_top_down_contour_on_lavapipe() {
+    let Some(adapter) = svet_render::test_support::software_adapter() else {
+        return;
+    };
+    let blue = wgpu::Color {
+        r: 0.1,
+        g: 0.3,
+        b: 0.6,
+        a: 1.0,
+    };
+    let orange = wgpu::Color {
+        r: 0.9,
+        g: 0.5,
+        b: 0.1,
+        a: 1.0,
+    };
+    let layout = Layout {
+        top: 24.0,
+        tools: 0.0,
+        bottom: 24.0,
+        dock: 0.0,
+        left: 0.0,
+        right: 200.0,
+        resizable: false,
+    };
+    let mut editor = Editor::with_layout(
+        SolidApp {
+            color: blue,
+            host: SolidHost,
+        },
+        layout,
+    );
+    let (features, limits) = editor.device_request(&adapter);
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: features,
+        required_limits: limits,
+        ..Default::default()
+    }))
+    .expect("a device");
+    let gpu = Gpu {
+        adapter,
+        device,
+        queue,
+        surface_format: FORMAT,
+        surface_color_space: None,
+        size: SIZE,
+    };
+    editor.init(&gpu);
+    let surface = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("surface"),
+        size: wgpu::Extent3d {
+            width: SIZE[0],
+            height: SIZE[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = surface.create_view(&wgpu::TextureViewDescriptor::default());
+    let input = Input::default();
+
+    // Frame 1: settle layout and pin BLUE as reference frame A.
+    editor.frame(&gpu, &input, 1.0 / 60.0, &view);
+    editor.overlay_mut().pin_reference();
+    editor.frame(&gpu, &input, 1.0 / 60.0, &view);
+    assert!(editor.overlay().pinned);
+    let [sx, sy, sw, sh] = editor.scene_rect();
+    assert!(sw >= 200 && sh >= 100);
+    let ref_tex = editor.reference_texture().expect("pinned reference A");
+    let ref_bytes = read(&gpu, ref_tex, [sw, sh]);
+    let blue_px = [ref_bytes[0], ref_bytes[1], ref_bytes[2], ref_bytes[3]];
+
+    // Frame 3: switch live scene B to ORANGE with A/B split at 0.5.
+    editor.app_mut().color = orange;
+    editor.overlay_mut().set_split(0.5);
+    editor.frame(&gpu, &input, 1.0 / 60.0, &view);
+    let live_bytes = read(&gpu, editor.scene_texture().expect("live B"), [sw, sh]);
+    let orange_px = [live_bytes[0], live_bytes[1], live_bytes[2], live_bytes[3]];
+    assert_ne!(blue_px, orange_px);
+
+    let composed = read(&gpu, &surface, SIZE);
+    let pixel_at = |buf: &[u8], px_x: u32, px_y: u32| -> [u8; 4] {
+        let i = ((px_y * SIZE[0] + px_x) * 4) as usize;
+        [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
+    };
+    let mid_y = sy + sh / 2;
+    assert_eq!(
+        pixel_at(&composed, sx + sw / 4, mid_y),
+        blue_px,
+        "left half must match pinned reference A"
+    );
+    assert_eq!(
+        pixel_at(&composed, sx + (3 * sw) / 4, mid_y),
+        orange_px,
+        "right half must match live viewport B"
+    );
+    assert_eq!(
+        pixel_at(&composed, sx + sw / 2, mid_y),
+        DIVIDER_COLOR.to_array(),
+        "vertical split divider must be drawn at midpoint"
+    );
+
+    // Frame 4: toggle top-down elevation/contour map view.
+    editor.overlay_mut().contour_size = 16;
+    editor.overlay_mut().contour_step = 4;
+    editor.overlay_mut().set_contour(true);
+    editor.frame(&gpu, &input, 1.0 / 60.0, &view);
+    assert!(editor.overlay().grid.is_some());
+    let contour_buf = read(&gpu, &surface, SIZE);
+    let mut colors = std::collections::BTreeSet::new();
+    for cy in (OVERLAY_TOP + 4)..(sh - 4) {
+        for cx in 4..(sw - 4) {
+            colors.insert(pixel_at(&contour_buf, sx + cx, sy + cy));
+        }
+    }
+    assert!(
+        colors.len() >= 4,
+        "expected multi-band top-down contour map in viewport, got {} colors",
+        colors.len()
+    );
+    assert!(
+        !colors.contains(&orange_px),
+        "contour view must replace the live solid-orange viewport"
+    );
 }

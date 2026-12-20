@@ -79,19 +79,20 @@ fn is_settled(&self) -> bool // true when camera still, tick held/idle, streamer
 |---|---|---|
 | 1: `svet-editor` settled idle-draw throttle and `egui` GPU pass timer | dev | done |
 | 2: Warm `--pre-roll near` mode and multi-shot batching in `rehearse-window.mjs` | dev | done |
-| 3: Top-down elevation/contour and A/B split worldgen inspection overlays in `svet-editor` | dev | not started |
+| 3: Top-down elevation/contour and A/B split worldgen inspection overlays in `svet-editor` | dev | done |
 | 4: Owner window on `svet-editor` idle throttle and worldgen overlays | human | not started |
 
 ### Notes
 
 - Phase 1 deviation (files inside plan-named crates): added `Flythrough::is_settled` (`apps/flythrough/src/app.rs`, `apps/flythrough/src/run/{frame,hold,mod}.rs`, `apps/flythrough/src/test_support/unit.rs`) and `svet_app::shell::{RedrawPlan, plan_redraw}` + unit tests (`crates/svet-app/src/shell_tests.rs`) so `svet-editor` over `flythrough` implements `InspectApp::is_settled` and CPU tests drive the real shell scheduler directly.
 - Phase 1 ABBA ran under workstation CPU cap (`3301/4683 MHz`, 1-min load `7.21-8.99`) and is labelled loaded/capped indicative in `docs/nfr.md` §2 and `docs/nfr/02-frame-budget.md`.
+- Phase 3 deviation (file inside plan-named crate): updated `apps/editor/src/chrome.rs` (`Chrome::overlay` and `Chrome::panels_with_overlays`) alongside `apps/editor/src/ui/overlay.rs` to draw the right-aligned viewport overlay bar inside `OVERLAY_TOP`, the draggable A/B vertical split, and the top-down contour map without changing `Chrome::panels`'s existing signature.
 
 ### Close triggers
 
-- **Public API changed:** `svet_editor::app::InspectApp::is_settled` (default `false`)
-- **Budget readings:** `docs/nfr.md` §2 quiet uncapped `svet-editor` CPU and GPU timer ABBA pair on RTX 3080
-- **Tip check:** pending
+- **Public API changed:** `svet_editor::app::InspectApp::is_settled` (default `false`), `svet_app::App::idle_redraw_interval` (default `None`), `svet_app::shell::{RedrawPlan, plan_redraw}`, `svet_runtime::inspect::{ElevationGrid, Host::contour, CONTOUR_DEFAULT_SIZE, CONTOUR_DEFAULT_STEP}`
+- **Budget readings:** `docs/nfr.md` §2 RTX 3080 ABBA (`live/p1-abba/`, Floor 1080p `ruins`, loaded/capped): wall `+0.56 ms`, egui CPU `+0.57 ms`, `egui` GPU `PassTimer` `0.039 ms` p50 (`0.062-0.070 ms` p99), total GPU `+0.047 ms`
+- **Tip check:** exit 0 (Phases 1-3; Phase 4 human pending)
 - **Outstanding `human` phases:** Phase 4
 
 ## Followups

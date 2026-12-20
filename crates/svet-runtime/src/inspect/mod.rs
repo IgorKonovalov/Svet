@@ -11,7 +11,8 @@ pub mod session;
 
 pub use server::{ClientId, REPLY_LINES, Server};
 pub use session::{
-    Glance, Hello, Hold, Host, REPLIES, Roles, STREAMS, Session, VERBS, VERSION, err, field,
+    CONTOUR_DEFAULT_SIZE, CONTOUR_DEFAULT_STEP, ElevationGrid, Glance, Hello, Hold, Host, REPLIES,
+    Roles, STREAMS, Session, VERBS, VERSION, err, field,
 };
 
 use std::net::SocketAddr;

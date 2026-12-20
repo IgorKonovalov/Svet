@@ -8,6 +8,7 @@
 
 use crate::line::{EntryRow, Kind};
 use crate::ui::bottom::Tab;
+use crate::ui::overlay::{OverlayState, ViewportTextures};
 use crate::ui::{Model, settings};
 use svet_runtime::inspect::{Glance, Roles, VERSION};
 
@@ -77,6 +78,8 @@ pub struct Chrome {
     pub basis: Option<[[f32; 3]; 3]>,
     /// The Help menu's keys window is open.
     pub keys: bool,
+    /// Viewport inspection overlays (top-down contour map and A/B vertical split).
+    pub overlay: OverlayState,
 }
 
 /// The glance row's words: the frame, the main thread, the bake thread and the GPU in
@@ -141,24 +144,43 @@ impl Chrome {
         scene: Option<egui::TextureId>,
         screen: [u32; 2],
     ) -> (Vec<String>, [u32; 4]) {
+        let (send, px, _) = self.panels_with_overlays(
+            ui,
+            ViewportTextures {
+                scene,
+                ..ViewportTextures::default()
+            },
+            screen,
+        );
+        (send, px)
+    }
+
+    /// As [`Self::panels`], with optional pinned reference `A` and top-down contour map textures.
+    /// Returns `(send, scene_px, overlay_changed)`.
+    pub fn panels_with_overlays(
+        &mut self,
+        ui: &mut egui::Ui,
+        textures: ViewportTextures,
+        screen: [u32; 2],
+    ) -> (Vec<String>, [u32; 4], bool) {
         let mut send = Vec::new();
         if !self.full {
             self.sides(ui, &mut send);
         }
         let mut px = [0; 4];
+        let mut overlay_changed = false;
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
                 let ppp = ui.ctx().pixels_per_point();
                 px = snap(ui.max_rect(), ppp, screen);
-                if let Some(id) = scene {
-                    let r = egui::Rect::from_min_size(
-                        egui::pos2(px[0] as f32 / ppp, px[1] as f32 / ppp),
-                        egui::vec2(px[2] as f32 / ppp, px[3] as f32 / ppp),
-                    );
-                    let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-                    ui.painter().image(id, r, uv, egui::Color32::WHITE);
-                }
+                let r = egui::Rect::from_min_size(
+                    egui::pos2(px[0] as f32 / ppp, px[1] as f32 / ppp),
+                    egui::vec2(px[2] as f32 / ppp, px[3] as f32 / ppp),
+                );
+                overlay_changed |= self
+                    .overlay
+                    .paint_viewport(ui, r, px, ppp, textures, self.basis);
                 if let Some(g) = &self.glance {
                     let at = ui.max_rect().left_top() + egui::vec2(6.0, 4.0);
                     let font = egui::FontId::monospace(13.0);
@@ -168,11 +190,12 @@ impl Chrome {
                 if let Some(b) = self.basis {
                     gizmo(ui.painter(), ui.max_rect(), b);
                 }
+                overlay_changed |= self.overlay.draw_bar(ui, r);
             });
         if self.keys {
             self.keys_window(ui);
         }
-        (send, px)
+        (send, px, overlay_changed)
     }
 
     /// Every panel but the scene.
