@@ -1,8 +1,8 @@
 # ADR-0123: Per-part leaf culling lifts MAX_PARTS to 32 and sockets pose child entities
 
-> **Status:** proposed
+> **Status:** accepted, 2026-12-20
 > **Date:** 2026-12-19
-> **Related plan(s):** [Plan 0163](../plans/0163-rigs-over-16-parts-and-entity-sockets.md)
+> **Related plan(s):** [Plan 0163](../plans/done/0163-rigs-over-16-parts-and-entity-sockets.md)
 
 ## Context
 
@@ -38,4 +38,4 @@ Construct an internal multi-level tree per entity on CPU or GPU each tick. Rejec
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above. Dated. Never rewrite the body.)_
+- **2026-12-20 (Plan 0163 close):** Accepted. `EntityMirror` kept `INSTANCE_WORDS = 32` (`8,458,240 B`, `+0 B` VRAM) by packing each part's `size` into word `28` and its leaf-relative `u16` quantized world AABB into words `29..32`. `ComposedPose` stores `Vec<PartFrame>` rather than a fixed-size array, and variant hidden-part bitmasks (`u32`) wait for Plan 0085.

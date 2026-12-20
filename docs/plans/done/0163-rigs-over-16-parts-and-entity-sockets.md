@@ -1,6 +1,6 @@
 # 0163: Rigs over 16 parts and entity sockets
 
-> **Status:** in-progress, 2026-12-20
+> **Status:** done, 2026-12-20 (PASS)
 > **Created:** 2026-12-19
 > **Milestone:** M6 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0123, ADR-0050, ADR-0051, ADR-0078, ADR-0117
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Add per-part world-AABB ray rejection in `svet-entity` and `entity.wgsl` so `MAX_PARTS` rises cleanly from `16` to `32` without regressing per-pixel trace cost, and add fixed-point entity-to-part sockets (`Socket { parent, part, local }`) across `EntitySet` so clothing, weapons and vehicle sub-models attach to animated parts with exact ray picking and GPU shadows ([ADR-0123](../adrs/0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md)).
+Add per-part world-AABB ray rejection in `svet-entity` and `entity.wgsl` so `MAX_PARTS` rises cleanly from `16` to `32` without regressing per-pixel trace cost, and add fixed-point entity-to-part sockets (`Socket { parent, part, local }`) across `EntitySet` so clothing, weapons and vehicle sub-models attach to animated parts with exact ray picking and GPU shadows ([ADR-0123](../../adrs/0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md)).
 
 ## Context & decision
 
-External evaluator character and vehicle rigs (`GitHub issue #1`) require `24–32` independent parts and modular sub-models attached to animated limbs. Per [ADR-0123](../adrs/0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md), per-part world-AABB slab rejection keeps leaf traversal fast up to `MAX_PARTS = 32` inside the existing `512`-instance pool, while sockets compose child `EntityId` roots deterministically from parent part frames in topological order without merging or re-uploading `.rig` models.
+External evaluator character and vehicle rigs (`GitHub issue #1`) require `24–32` independent parts and modular sub-models attached to animated limbs. Per [ADR-0123](../../adrs/0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md), per-part world-AABB slab rejection keeps leaf traversal fast up to `MAX_PARTS = 32` inside the existing `512`-instance pool, while sockets compose child `EntityId` roots deterministically from parent part frames in topological order without merging or re-uploading `.rig` models.
 
 ## Implementation phases
 

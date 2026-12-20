@@ -141,7 +141,7 @@ the status.
 | [0120](0120-a-video-take-is-a-headless-path-run-with-every-frame-settled.md) | A video take is a headless path run with every frame settled | accepted (Plan 0146) |
 | [0121](0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md) | Translucent glass transmits coloured daylight and reflects sky and store light | proposed (Plan 0155) |
 | [0122](0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md) | Direct sun shadows are a unified 3D hierarchical walk with sun-invariant prefiltered normals | proposed (Plan 0156) |
-| [0123](0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md) | Per-part leaf culling lifts MAX_PARTS to 32 and sockets pose child entities | proposed (Plan 0163) |
+| [0123](0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md) | Per-part leaf culling lifts MAX_PARTS to 32 and sockets pose child entities | accepted 2026-12-20 (Plan 0163), Outcome |
 | [0124](0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md) | Editor viewport interaction is RMB-fly with a free pointer, UV-cropped resize and embedded HUD suppression | proposed (Plan 0169) |
 | [0125](0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md) | Runtime vox import appends rows to a fixed-capacity material slab without reloading the world | proposed (Plan 0170) |
 | [0126](0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md) | svet-editor hosts an in-process frame profiler tab over PuffinCollector and PassTimer beside profiler-tracy | proposed (Plan 0171) |
