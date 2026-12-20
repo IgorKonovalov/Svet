@@ -64,7 +64,7 @@ Consumer-side integer drainage simulation over a coarse tiled height grid (with 
 ## Two-stage world source helper and hot-reloaded terrain parameters (2026-11-19, 2026-12-02)
 
 What remains after Plan 0123 shipped `svet_world::Curve`: a generic shape-then-slope-decorate `WorldSource` helper and a hot-reloadable terrain-parameters text file in `apps/flythrough` (or `svet-editor`) for rapid live relief tuning without recompiling Rust.
-**Pick up:** alongside [Plan 0164](../plans/0164-editor-idle-throttle-and-worldgen-overlays.md)'s worldgen overlays or [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md) if live curve editing speeds tuning.
+**Pick up:** alongside [Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md)'s worldgen overlays or [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md) if live curve editing speeds tuning.
 
 ## Versioned saves and logs, migrated on load (2026-10-20)
 

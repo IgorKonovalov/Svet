@@ -57,7 +57,7 @@ perf lock, quiet unless marked loaded. Full history:
 | Frame profiler overhead: off within spread; `profiler` < 0.2 ms CPU p50 at ~300 scopes/frame (guess) | 0.2 | off met; on: level +0.09 ms (227 scopes, met), cave +0.52 ms (4522 scopes, inside spread), loaded, indicative (`ea5b2fb8`); quiet re-read owed (`docs/backlog.md`) | not read |
 | Live queue step (`light queue: step`) | 1.0 | met in 4/6 runs at 0.76-1.01 ms (`ed3097f6`, load < 2); level 0.117 ms p50 (`ea5b2fb8`); Plan 0131 cave glide 1.55-1.69 ms/frame (`beeec1dc`, loaded, CPU 88-90 C: indicative); Plan 0168 `BatchPool` (`31146136`, RTX cave 240f) cut `list faces` total `-20.4%` (`833 -> 663 ms`, p99 `-40.6%`) and `queue step B` p50 `7.24 -> 5.90 ms`, p99 `14.46 -> 8.18 ms` | not read |
 | Streamed cave main-thread frame mean (`--source cave --glide 300`, bake thread on) | 16.6 | 16.14-16.67 ms quiet (`a094dfa2`); Plan 0131 frame CPU p50 14.6-15.2 ms, wall p50 27.5-28.0 (`beeec1dc`, loaded, GPU clock unsteady: indicative) | not read |
-| `svet-editor` vs bare fly-through (ADR-0115; +0.3–1.0 ms CPU, < +0.3 ms GPU; < 2 % GPU idle) | | Plan 0164 ABBA (`--path ruins --settle-far`, Floor 1080p, loaded/capped: indicative): wall +0.56 ms, egui CPU +0.57 ms, `egui` GPU `PassTimer` **0.039 ms p50** (p99 0.062–0.070 ms), total GPU +0.047 ms; quiet uncapped re-read owed | not read |
+| `svet-editor` vs bare fly-through (ADR-0115; +0.3–1.0 ms CPU, < +0.3 ms GPU; < 2 % GPU idle) | | Plan 0164 ABBA (`4d8a57fd`, `--path ruins --settle-far`, Floor 1080p, loaded/capped: indicative): wall +0.56 ms, egui CPU +0.57 ms, `egui` GPU `PassTimer` **0.039 ms p50** (p99 0.062–0.070 ms), total GPU +0.047 ms; quiet uncapped re-read owed | not read |
 
 Open misses:
 

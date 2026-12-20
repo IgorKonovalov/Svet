@@ -1,6 +1,6 @@
 # 0164: Editor idle throttle and worldgen overlays
 
-> **Status:** in-progress, 2026-12-20
+> **Status:** done, 2026-12-20 (close review PASS)
 > **Created:** 2026-12-19
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0077, ADR-0107, ADR-0115
@@ -101,7 +101,11 @@ fn is_settled(&self) -> bool // true when camera still, tick held/idle, streamer
 
 - **Public API changed:** `svet_editor::app::InspectApp::is_settled` (default `false`), `svet_app::App::idle_redraw_interval` (default `None`), `svet_app::shell::{RedrawPlan, plan_redraw}`, `svet_runtime::inspect::{ElevationGrid, Host::contour, CONTOUR_DEFAULT_SIZE, CONTOUR_DEFAULT_STEP}`
 - **Budget readings:** `docs/nfr.md` §2 RTX 3080 ABBA (`live/p1-abba/`, Floor 1080p `ruins`, loaded/capped): wall `+0.56 ms`, egui CPU `+0.57 ms`, `egui` GPU `PassTimer` `0.039 ms` p50 (`0.062-0.070 ms` p99), total GPU `+0.047 ms`
-- **Tip check:** exit 0 (Phases 1-4b)
+- **Tip check:** exit 0 — close review (`2b477e80`): `2240/2240` workspace gate (`1565.8 s`, 0 > 60 s), `21/21` `svet-editor` gate (`13.8 s`), `6/6` sole (`70.0 s`), `1/1` `gpu_editor` soak (`10.9 s`), `11/11` `svet-editor --no-default-features`, workspace `--no-default-features` check, `20` doctests, clippy, fmt, deny, `22/22` `ci-cheap.mjs`
 - **Outstanding `human` phases:** none (Phase 4 findings recorded 2026-12-20; UX items handed to Plan `0169`)
 
 ## Followups
+
+- **Phase 4 owner UX findings (splitter focus hijack, embedded engine `Tab` menu, duplicate bitmap/egui HUDs):** tracked in [Plan 0169](../0169-editor-smoothness-rmb-focus-hud-and-inspector.md) (ADR-0124).
+- **Quiet uncapped RTX 3080 ABBA re-read for `svet-editor` vs bare `flythrough`:** noted in `docs/nfr.md` §2 (Phase 1 ABBA ran under CPU cap `3301/4683 MHz`, load `7.21-8.99`).
+- **Non-blocking close-review nits:** `streamed_ruins_editor_settles_and_throttles_idle_redraws` ran `13.64 s` on lavapipe (under its `< 15 s` Phase 4b target, over the general `10 s` soak line); `Editor::egui_gpu_samples` (`apps/editor/src/app.rs`) appends per drawn frame and can move to a fixed ring buffer in [Plan 0171](../0171-in-editor-performance-profiler-tab-and-tracy-support.md).

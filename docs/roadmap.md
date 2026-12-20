@@ -807,6 +807,17 @@ a cheap query.
   2026-12-12, ADR-0115). It replaces Plan 0118's separate inspector (abandoned after the
   owner's window 0118a) and cuts Plan 0073 to its settings file. The bare fly-through keeps
   its `Tab` menu and `F2` pages for testers and runs without the editor.
+- Editor idle throttle, `egui` GPU timing, warm rehearsals and worldgen overlays
+  ([Plan 0164](plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md), closed 2026-12-20, no
+  ADR): `svet-app::shell::plan_redraw` and `InspectApp::is_settled` throttle a settled
+  `svet-editor` to a `1 Hz` `ControlFlow::WaitUntil` heartbeat (allowing settled coarse tiers in
+  `Run::is_settled` while waking immediately on input or inspect), `egui-wgpu`'s pass is timed
+  with `PassTimer` (`0.039 ms` p50 GPU on RTX Floor 1080p `ruins`, loaded/capped indicative),
+  `scripts/rehearse-window.mjs` primes driver pipelines once with `--pre-roll near` and composes
+  A/B split sheets without re-booting, and `svet-editor` adds a `svet-inspect` `contour` top-down
+  elevation map and draggable A/B vertical split while staying `flythrough`-free under
+  `--no-default-features`. Phase 4's three UX findings (splitter focus hijack, embedded engine
+  `Tab` menu, duplicate HUDs) carry forward to Plan 0169.
 
 ### M8: Volumetrics, full-stack physics and debris (initial collapse shipped; full-stack physics in progress, volumetrics open)
 

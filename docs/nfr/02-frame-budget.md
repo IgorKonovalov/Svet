@@ -2039,7 +2039,7 @@ CPU, under `+0.3 ms` GPU), as main-thread and GPU frame p50 ratios.
   run's own pass timers; egui's pass has no timer, so its GPU cost is unattributed.
 - Close ruling (Plan 0138, 2026-12-12): no miss, since a third control run can only widen the
   spread; a quiet, uncapped re-read with a timer on egui's pass is owed (`docs/backlog.md`).
-- Plan 0164 Phase 1 (`egui-wgpu` `PassTimer` enabled, 2-pair interleaved ABBA `fly-1`/`ed-1`/`ed-2`/`fly-2`
+- Plan 0164 Phase 1 (`4d8a57fd`, `egui-wgpu` `PassTimer` enabled, 2-pair interleaved ABBA `fly-1`/`ed-1`/`ed-2`/`fly-2`
   at 1920 x 1080 `Profile::Floor`, `--source ruins --path ruins --path-mode bench --settle-far
   --frames 600 --report --profiler-dump`, 30-frame P0 warmup, exclusive perf lock, ROG Zephyrus
   G15 GA503QS, Ryzen 9 5900HS CPU-capped `3301/4683 MHz`, RTX 3080 Laptop 8 GB driver `615.78.08`
