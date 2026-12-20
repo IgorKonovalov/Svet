@@ -24,13 +24,13 @@ Today, double-clicking a `.vox` in `svet-editor` fires `open\t<path>`, tearing d
 
 ### Phase 2: `import` verb, live structure/entity-prop registration and 3D ghost placement
 - **Owner skill:** dev
-- **What:** Add `import\t<path>[\tcopy]` to `svet-inspect` and `flythrough`: parse the `.vox` with `svet-assets`, deduplicate or append its `PaletteRows` live via `WorldWriter`, register it in the live asset library (optionally copying into `assets/structures/<name>/<name>.vox`), render its icon, render 3D entity/structure placement ghosts semi-transparently (and add a live 3D surface marker/preview for light placement on walls), and support placing the 3D ghost on Left-Click either as `Op::Stamp` world voxels or as a placed `svet-entity` prop.
+- **What:** Add `import\t<path>[\tcopy]` to parse `.vox` files, append new `PaletteRows` live via `WorldWriter`, register the asset with its rendered icon, show semi-transparent wireframe 3D ghosts (and wall placement previews for analytic lights and voxel lamps, plus red carve silhouettes), and place on LMB as `Op::Stamp` or a `svet-entity` prop.
 - **Files touched:** `apps/flythrough/src/structures/library.rs`, `apps/flythrough/src/structures/mod.rs`, `apps/flythrough/src/run/placement.rs`, `apps/flythrough/src/inspect/files.rs`, `apps/flythrough/src/inspect/verbs.rs`, `apps/flythrough/src/inspect/tests.rs`
 - **Done when:** In `apps/flythrough/src/inspect/tests.rs` (`< 2 s`), sending `import\t<fixture.vox>` on a live `Run` keeps `run.frame > 0` (zero world teardown/restart), appends the `.vox`'s new palette rows, selects its 3D ghost, stamps exact voxel counts into the world in Stamp mode (`Op::Stamp`), and spawns a ray-pickable `EntityId` in Prop mode (`< 2 s`).
 
 ### Phase 3: In-editor `.vox` file browser, OS drag-and-drop and viewport placement bar
 - **Owner skill:** dev
-- **What:** Build the zero-dependency `egui` `File -> Import .vox...` modal (directory navigation, `.vox` search filter, dimensions/placements/palette preview, "Copy to project `assets/structures/`" checkbox), handle `WindowEvent::DroppedFile` / `HoveredFile` drop-zone overlay, fix Project-tab `.vox` clicks to import/select rather than restart the world, expose Stamp-vs-Prop, Rotate (`90 deg`), Scale (`1..=4`), Snap and Clear-box controls in the `egui` placement bar, and fold the Plan `0169` Phase 5 placement UX tweaks: remove the floating bottom `belt next | belt before` viewport pill (and Inspector `belt next`/`before` rows) when embedded, turn clip selection into a `ComboBox` dropdown, add a `None` / exit-placement choice in entity & structure pickers, and auto-exit active placement mode when switching Inspector tabs (e.g. `entities` -> `lights`).
+- **What:** Add the `egui` `File -> Import .vox...` modal, `DroppedFile` overlay, non-restarting Project `.vox` clicks, and placement bar (Stamp/Prop, Rotate, Scale, Snap, Clear-box, light-type picker). Fold Plan `0169` Phase 5 UX tweaks: drop embedded bottom/Inspector `belt next`/`before`, add clip `ComboBox`, `None` exit-placement choice, and auto-exit placement on Inspector tab switches.
 - **Files touched:** `crates/svet-app/src/shell.rs`, `apps/editor/src/app.rs`, `apps/editor/src/chrome.rs`, `apps/editor/src/ui/import.rs`, `apps/editor/src/ui/bottom.rs`, `apps/editor/tests/cpu/panel.rs`, `apps/editor/tests/gpu_editor.rs`, `docs/flythrough.md`, `docs/nfr.md`, `docs/plans/logs/0170.md`
 - **Done when:** In `apps/editor/tests/cpu/panel.rs` (`< 2 s`), dropping a `.vox` path via `WindowEvent::DroppedFile` and confirming the `Import .vox` modal both emit `import\t<path>` and activate the placement bar; in `gpu_editor` (`< 25 s` on lavapipe, `#[ignore = "soak"]`; RTX per-phase), importing a multi-color `.vox` and Left-Clicking in the viewport stamps the model and renders its new palette colors in `scene_texture` without resetting the scene.
 
@@ -90,6 +90,9 @@ pub enum PlaceAs {
 ### Notes
 
 - Owner visual reference (2026-12-20): *Building a ray-traced voxel engine from scratch | Devlog 1* (`https://www.youtube.com/watch?v=O-r5DVO7_iE`, especially around `01:50`) — reference for live light placement preview on walls and overall placing/removing UX.
+- Owner placement UX decisions (2026-12-20):
+  1. Light placement offers **both** light types — pick **Analytic point light** (editable/selectable in Scene Hierarchy) or **Emissive voxel lamp** (stamped world voxels entering `bake::Store`) first, then aim and place on any wall/surface.
+  2. Preview visual language: **translucent wireframe bounding box + semi-transparent ghost** for placing lights, entities and structures, and a **semi-transparent red silhouette** for carving/removing voxels.
 
 ### Close triggers
 
