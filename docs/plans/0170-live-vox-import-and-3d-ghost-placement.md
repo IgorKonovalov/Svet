@@ -92,7 +92,7 @@ pub enum PlaceAs {
 | 1: Append-only runtime `MaterialTable` in `svet-world` and `256 KiB` slab in `svet-render` | dev | done |
 | 2: `import` verb, live structure/entity-prop registration and 3D ghost placement | dev | done |
 | 3: In-editor `.vox` file browser, OS drag-and-drop and viewport placement bar | dev | done |
-| 3b: Finer translucent wireframe bounding-box edges | dev | not started |
+| 3b: Finer translucent wireframe bounding-box edges | dev | done |
 | 4: Owner window on live `.vox` import and placement | human | done |
 
 ### Notes

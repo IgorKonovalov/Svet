@@ -308,3 +308,136 @@ fn semi_transparent_ghost_and_wireframe_blend_without_casting_shadows() {
         "wireframe/light ghost should blend semi-transparently toward white (plain={plain:?}, got={wire_px:?})"
     );
 }
+
+/// Builds a 12-part wireframe bounding-box entity matching `frame_model` (`size <= 64`).
+fn wireframe_box_model(size: [u32; 3], mat: MaterialId) -> svet_entity::Model {
+    let mut parts = Vec::with_capacity(12);
+    for axis in 0..3 {
+        let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
+        for (ea, eb) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            let mut dims = [1; 3];
+            dims[axis] = size[axis];
+            let mut at = [0; 3];
+            at[a] = ea * (size[a] - 1);
+            at[b] = eb * (size[b] - 1);
+            parts.push(svet_entity::Part {
+                volume: Arc::new(Prefab::uniform(dims, mat)),
+                parent: None,
+                pivot: at.map(|v| -(v as i32) * FIXED_ONE as i32),
+                detail: 1,
+                coarse: 1,
+            });
+        }
+    }
+    svet_entity::Model::new(parts).expect("12-edge wireframe model")
+}
+
+/// Plan 0170 Phase 3b: 12-edge placement wireframe bounding boxes render as crisp ~1–2 px
+/// translucent hairlines at both near (`t = 10`) and medium (`t = 30`) distances, leaving the
+/// interior of each 1-voxel edge bar transparent to the grey wall behind it.
+#[test]
+fn wireframe_bounding_box_edges_render_as_thin_hairlines_at_near_and_mid_range() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (writer, _residency) = base_world().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
+    sync_world(&device, &queue, &mut gpu, &world);
+
+    let w = 128u32;
+    let h = 128u32;
+    let mut frame = Frame::new(&device, &queue, w, h);
+    frame.set_lighting(Lighting {
+        tone_map: ToneMap::Identity,
+        ..Lighting::default()
+    });
+    frame.set_look(LookSettings {
+        view: ViewMode::Albedo,
+        translucent_layers: 2,
+        ..LookSettings::default()
+    });
+
+    let wire = wireframe_box_model([5, 5, 5], GRAY);
+    let handle = frame
+        .entity_mirror_mut()
+        .upload_model(&wire, &world.materials())
+        .expect("upload 12-edge wireframe box");
+    let pose = svet_entity::Pose {
+        root: Fixed3([20 * FIXED_ONE, 30 * FIXED_ONE, 30 * FIXED_ONE]),
+        ..svet_entity::Pose::rest(&wire)
+    };
+    let display = svet_render::DisplayPose::of(&wire, &pose).expect("display pose");
+    let wire_id = svet_entity::EntityId(2);
+    frame
+        .entity_mirror_mut()
+        .set_ghosts(&[(wire_id, [0.92, 0.96, 1.0, 0.68])]);
+    frame.set_entity_displays([(wire_id, handle, &display)]);
+
+    let lamp = LightSettings::at_eye();
+    let px_at = |buf: &[u8], col: u32, row: u32| -> [u8; 4] {
+        let i = ((row * w + col) * 4) as usize;
+        [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
+    };
+
+    // Near distance (`t = 10` voxels to front face at x = 20): a 1-voxel bar spans ~12 px, while
+    // the thinned hairline spans only ~1–3 px right at the outer edge (`y = 30.0` / `y = 35.0`).
+    let near_cam = Camera {
+        position: Vec3::new(10.0, 32.5, 32.5),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 1.0,
+    };
+    frame.render(&gpu, &near_cam, &lamp);
+    let near_img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    let mid_row = h / 2;
+    let center = px_at(&near_img, w / 2, mid_row);
+    assert_rgb(center, [0.5, 0.5, 0.5], "hollow box center shows grey wall");
+
+    // Scan left half of middle row across the front vertical edge (`y = 30.0`, col ~34) and
+    // verify the edge is thin (1..=3 brightened pixels) rather than a ~12 px solid bar.
+    let left_edge_hits: Vec<u32> = (28..44)
+        .filter(|&col| {
+            let p = px_at(&near_img, col, mid_row);
+            p[0] > center[0] + 25 && p[2] > center[2] + 25 && p[0] < 248
+        })
+        .collect();
+    assert!(
+        !left_edge_hits.is_empty() && left_edge_hits.len() <= 3,
+        "near front vertical edge should be a crisp 1..=3 px translucent hairline (hits at cols {left_edge_hits:?})"
+    );
+    // Interior of the 1-voxel edge bar (`y = 30.5`, col ~40) must remain unoccluded grey wall.
+    let bar_interior = px_at(&near_img, 40, mid_row);
+    assert_rgb(
+        bar_interior,
+        [0.5, 0.5, 0.5],
+        "interior of 1-voxel edge bar passes through to grey wall",
+    );
+
+    // Medium distance (`t = 30` voxels to front face at x = 20): edge stays visible (1..=3 px)
+    // without vanishing.
+    let mid_cam = Camera {
+        position: Vec3::new(-10.0, 32.5, 32.5),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 1.0,
+    };
+    frame.render(&gpu, &mid_cam, &lamp);
+    let mid_img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    let mid_center = px_at(&mid_img, w / 2, mid_row);
+    assert_rgb(
+        mid_center,
+        [0.5, 0.5, 0.5],
+        "mid-range center shows grey wall",
+    );
+    let mid_left_hits: Vec<u32> = (50..60)
+        .filter(|&col| {
+            let p = px_at(&mid_img, col, mid_row);
+            p[0] > mid_center[0] + 25 && p[2] > mid_center[2] + 25 && p[0] < 248
+        })
+        .collect();
+    assert!(
+        !mid_left_hits.is_empty() && mid_left_hits.len() <= 3,
+        "mid-range vertical edge should remain visible as a 1..=3 px hairline (hits at cols {mid_left_hits:?})"
+    );
+}
