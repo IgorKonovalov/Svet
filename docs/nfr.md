@@ -245,7 +245,7 @@ Open misses:
 |---|---|---|---|
 | Controller tick, one body | 20 µs | met 2.60 µs (`b94622a`) | `cargo bench -p svet-sim --bench controller` |
 | Sweep, one body, one contact | 26.3 µs (accepted by owner 2026-10-17) | met 26.3 µs (`b94622a`) | same bench, `1000 sweeps of the F2 wall case` |
-| Surface mover tick, flat face (ADR-0062) | 20 µs (proposal) | met 0.43 µs (`22d62f05`, loaded) | `cargo bench -p svet-sim --bench surface` |
+| Surface mover tick, flat face (ADR-0062) | 20 µs (proposal) | met 0.662 µs flat / 1.104 µs cube edge (`b5a45c1f`, Plan 0162 Phase 2, uncapped, loaded) | `cargo bench -p svet-sim --bench surface` |
 | `World::solid_gradient` at `half` 6 | 5 µs (proposal) | met 0.92 µs (`26f63d9b`, loaded) | `cargo bench -p svet-world --bench gradient` |
 | Locomotion of 64 entities / tick | 1.5 ms / tick (guess) | met 0.322 ms room walkers; missed 2.761 ms showcase spiders (frame CPU 4.144 ms, Plan 0148, loaded + capped 3.30 GHz; uncapped re-read owed) | HUD `tick <us>`, `--entities 64 --entities-walk on --headless` |
 | Coarse grid update after r=1 m carve | 50 µs | met 13.5 µs (`b94622a`); 12.2-14.9 on server (`a9014d0`, loaded) | `cargo bench -p svet-world --bench coarse` |

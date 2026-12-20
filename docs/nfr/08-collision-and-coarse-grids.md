@@ -84,3 +84,12 @@ runs):**
   (36 drawn, 28 over the part cap; still over the 1.5 ms guess under the 3.30 GHz cap), frame
   CPU p50 **4.144 ms** (down from 5.535 ms at `e1894054`), wall p50 9.225 ms, march GPU p50
   4.302 ms. An uncapped quiet re-read remains owed.
+
+## Plan 0162 Phase 2: fixed-point support easing on `SurfaceMover`
+
+- **Surface mover tick** (`cargo bench -p svet-sim --bench surface`, criterion median (low,
+  high), AMD Ryzen 9 5900HS laptop, Linux, exclusive perf lock, uncapped `4683/4683 MHz`,
+  loaded indicative: load `2.54 -> 3.03`, Plan 0162 Phase 2 over `5593c795`): one tick attached
+  on the F1 floor **661.79 ns** (659.44, 664.41; **0.662 µs**); one tick rounding the cube's
+  edge **1.104 µs** (1.100, 1.109); one `probe_ahead` on F2 **227.85 ns** (227.10, 228.59).
+  All well under the 20 µs proposal.

@@ -692,6 +692,14 @@ a cheap query.
   holds; a posed entity baked onto the world grid and stamped through the op log, so a corpse
   is part of the map (Plan 0085, approved 2026-11-16; ADR-0068, ADR-0069).
   Per-entity voxel damage stays out (`docs/backlog.md`).
+- Smooth spider crawl support surface:
+  [Plan 0162](plans/done/0162-smooth-spider-crawl-support-surface.md) (**closed 2026-12-20**; no new
+  ADR, `+0` knobs): deterministic Q14 fixed-point support easing in `svet_sim::SurfaceMover`
+  across 1–2 voxel terrain risers with zero floats and zero solid-voxel penetration, eliminating
+  dwell/reversal stalls on 1-in-3 staircases and outdoor hills while cutting peak single-tick
+  normal snaps by `96.8 %` and vertical jerk by `65–94 %` (`0.662 us` flat / `1.104 us` cube
+  edge, `<= 20 us` NFR §8), verified monotonic across `50/60/120 Hz` `DisplayPose::between` and
+  approved by eye on outdoor hills.
 - Rigs over 16 parts and entity sockets:
   [Plan 0163](plans/done/0163-rigs-over-16-parts-and-entity-sockets.md) (**closed 2026-12-20**;
   ADR-0123 accepted, Outcome): `MAX_PARTS` raised from `16` to `32` via conservative per-part
