@@ -97,7 +97,6 @@ const LIGHT_MODULES: &[&str] = &[
     SKY_ATMOSPHERE_WGSL,
     SKY_WGSL,
     SKY_LIGHT_WGSL,
-    SUN_TERM_WGSL,
     KEY_HORIZON_WGSL,
     SHADE_WGSL,
 ];
@@ -116,8 +115,6 @@ const SUN_HALF_MODULES: &[&str] = &[
     SKY_ATMOSPHERE_WGSL,
     SKY_WGSL,
     SKY_LIGHT_WGSL,
-    SUN_TERM_WGSL,
-    KEY_HORIZON_WGSL,
     SUN_HALF_WGSL,
 ];
 
@@ -135,7 +132,6 @@ pub(crate) const PASSES: [PassSpec; 20] = [
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
             PAIR_WGSL,
-            SUN_TERM_WGSL,
             KEY_HORIZON_WGSL,
             STORE_READ_WGSL,
             TEMPORAL_WGSL,
@@ -183,7 +179,6 @@ pub(crate) const PASSES: [PassSpec; 20] = [
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
             PAIR_WGSL,
-            SUN_TERM_WGSL,
             KEY_HORIZON_WGSL,
             STORE_READ_WGSL,
             TEMPORAL_WGSL,

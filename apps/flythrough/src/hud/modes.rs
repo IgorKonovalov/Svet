@@ -43,10 +43,6 @@ pub enum ModeKey {
     YoungFilter,
     /// An entity's emissive light, its own sample or the store's.
     EntityLight,
-    /// The menu's: the key light's far visibility from the store or the ray (ADR-0079).
-    KeyFar,
-    /// The menu's: the store's key visibility blended or stepped in the far normal's band.
-    KeyFarMix,
 }
 
 /// The auto exposure's preset, as `--adaptation` names it.
@@ -641,22 +637,6 @@ impl Modes {
                     }
                 }
             }
-            ModeKey::KeyFar => {
-                l.key_far = match l.key_far {
-                    svet_render::settings::KeyFar::Baked => svet_render::settings::KeyFar::Column,
-                    svet_render::settings::KeyFar::Column => svet_render::settings::KeyFar::Baked,
-                }
-            }
-            ModeKey::KeyFarMix => {
-                l.key_far_mix = match l.key_far_mix {
-                    svet_render::settings::KeyFarMix::Blend => {
-                        svet_render::settings::KeyFarMix::Step
-                    }
-                    svet_render::settings::KeyFarMix::Step => {
-                        svet_render::settings::KeyFarMix::Blend
-                    }
-                }
-            }
             ModeKey::LightWeights => {
                 l.light_weights = match l.light_weights {
                     svet_render::settings::LightWeights::Normal => {
@@ -747,15 +727,8 @@ impl Modes {
             let _ = write!(out, ", sky rays {}, ", l.sky_rays);
             super::media::write_media_words(out, self.aerial, &self.media, self.sun_z());
             out.push_str(self.leaf_shadow.words());
-            self.write_key_far(out);
             if l.entity_sun_shadow != svet_render::settings::EntitySunShadow::default() {
                 let _ = write!(out, "entity sun shadow {}, ", l.entity_sun_shadow.name());
-            }
-            if l.key_cover != svet_render::settings::KeyCover::default() {
-                let _ = write!(out, "key cover {}, ", l.key_cover.name());
-            }
-            if l.penumbra != crate::DEFAULT_PENUMBRA {
-                let _ = write!(out, "penumbra {}, ", l.penumbra.name());
             }
             if l.sky_normal != svet_render::settings::SkyNormal::default() {
                 let _ = write!(out, "sky normal {}, ", l.sky_normal.name());
@@ -1034,6 +1007,5 @@ impl std::fmt::Display for LampWords {
 }
 
 mod exposure;
-mod sky_words;
 #[cfg(test)]
 mod tests;

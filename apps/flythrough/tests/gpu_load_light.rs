@@ -1381,9 +1381,6 @@ fn landed_level_column(
         }
     }
     frame.render_once(&gpu, &camera, &LightSettings::default());
-    if !top_first {
-        assert!(debug::hit_walks(frame), "FAR_WALK on while never computed");
-    }
     let held_hits = debug::read_rgba32f(device, queue, debug::light_hit_positions(frame));
     let held_info = debug::read_rgba16u(device, queue, debug::hit_records(frame));
     let held_pair = debug::read_rgba16f(device, queue, debug::visibility_pair(frame));

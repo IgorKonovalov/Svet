@@ -126,28 +126,12 @@ var<private> styled_from: vec3<i32>;
 // hitting it, so a one-voxel stair casts no shadow on its own tread.
 var<private> skip_origin_cell: bool = false;
 
-// Set around the key light's centre ray under the approach penumbra (sky_light.wgsl's
-// `key_sample`, LIGHTING_PENUMBRA_APPROACH): in each empty cell of edge at most APPROACH_CELL
-// (a brick's, so the empty brick beside an occupied one is probed), at points about
-// APPROACH_REACH apart along the ray past `t` APPROACH_T0 (at most four a cell), `march`
-// probes the four voxels APPROACH_REACH across `d`'s dominant axis on the coarse walk and
-// keeps in `approach_min` the smallest ratio of the distance from the point to a solid
-// probe's 2^3 block to `t approach_tan`, a voxel of a SHADOW_ABSORB material not counting as
-// solid (APPROACH_SKIP_ABSORB). Clear for every other walk.
-var<private> approach_on: bool = false;
-
 // Whether the absorbing step in `march` is active: false in the default light pipelines, true in
 // the arms variants, the steps view and the bake (folded at pipeline creation, Plan 0152 Phase 4).
-// The approach probes' call is in every source: the approach penumbra is the near's pick
-// (ADR-0079).
 override WALK_ARMS: bool = false;
 
-var<private> approach_tan: f32;
-
-var<private> approach_min: f32;
-
 // Set around a key or sky ray while some material's style word is set (sky_light.wgsl's
-// `sky_shadowed` and light.wgsl's `sky_ray`): in a brick holding a material with
+// `sun_visibility_3d` and light.wgsl's `sky_ray`): in a brick holding a material with
 // SHADOW_ABSORB, `march` steps through a solid voxel of such a material rather than hitting it,
 // adding its sigma times the ray's length through the voxel's cell to `absorb_tau`; the ray's
 // transmittance is `exp(-absorb_tau)`. Past ABSORB_TAU_MAX the ray counts as blocked. The coarse
@@ -159,58 +143,6 @@ var<private> absorb_tau: f32;
 
 // The optical depth at which an absorbing ray stops as blocked: a transmittance of 3.4e-4.
 const ABSORB_TAU_MAX: f32 = 8.0;
-
-const APPROACH_CELL: i32 = 8;
-const APPROACH_T0: f32 = 4.0;
-const APPROACH_REACH: i32 = 2;
-// Whether the approach probes pass voxels of a SHADOW_ABSORB material (ADR-0079); a reading
-// compares a build with it false.
-const APPROACH_SKIP_ABSORB: bool = true;
-
-// `march`'s approach probes along the ray `o + d t` over the empty cell it crosses from `t0` to
-// `t1` (see `approach_on`).
-fn approach_cell(o: vec3<f32>, d: vec3<f32>, t0: f32, t1: f32) {
-    let ta = max(t0, APPROACH_T0);
-    if (t1 <= ta) {
-        return;
-    }
-    let n = clamp(ceil((t1 - ta) / f32(APPROACH_REACH)), 1.0, 4.0);
-    for (var j = 0.0; j < n; j += 1.0) {
-        let t = ta + (j + 0.5) * (t1 - ta) / n;
-        let q = o + d * t;
-        approach_probe(vec3<i32>(floor(q)), q, t, d);
-    }
-}
-
-// The approach probes at voxel `v` holding the ray's point `q` at `t`, `d` the ray's direction.
-fn approach_probe(v: vec3<i32>, q: vec3<f32>, t: f32, d: vec3<f32>) {
-    let a = abs(d);
-    let k = select(select(2, 1, a.y >= a.z), 0, a.x >= a.y && a.x >= a.z);
-    let b = (k + 1) % 3;
-    let c = (k + 2) % 3;
-    // Whole-vector selects, not `eb[b] = ...`: FXC rejects a store to a runtime-chosen
-    // component.
-    let eb = select(vec3<i32>(0), vec3<i32>(APPROACH_REACH), vec3<i32>(0, 1, 2) == vec3<i32>(b));
-    let ec = select(vec3<i32>(0), vec3<i32>(APPROACH_REACH), vec3<i32>(0, 1, 2) == vec3<i32>(c));
-    var probes = array<vec3<i32>, 4>(v + eb, v - eb, v + ec, v - ec);
-    for (var i = 0; i < 4; i++) {
-        let p = probes[i];
-        let c = lookup_walk(p, true, false);
-        if (c.size != 0) {
-            continue;
-        }
-        // A voxel of a SHADOW_ABSORB material is no near miss: the ray's transmittance carries
-        // its shadow. In a brick holding one the coarse walk is off (`brick_absorb`), so the
-        // cell is the voxel's own.
-        if (APPROACH_SKIP_ABSORB && walk.brick_absorb
-            && (material_style(cell_material(c)) & STYLE_ABSORB) != 0u) {
-            continue;
-        }
-        let lo = vec3<f32>(p & vec3<i32>(-2));
-        let gap = max(lo - q, vec3<f32>(0.0)) + max(q - (lo + 2.0), vec3<f32>(0.0));
-        approach_min = min(approach_min, length(gap) / (t * approach_tan));
-    }
-}
 
 // The material style word's bit (`frame::SHADOW_AS_BRICK`): a shadow ray stops at a brick
 // holding the material.
@@ -855,9 +787,6 @@ fn march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, cutaway: bool) -> Hit {
             return Hit(true, v, axis, t, m);
         }
         let exit = exit_cell(o, d, inv, v, size);
-        if (approach_on && size <= APPROACH_CELL) {
-            approach_cell(o, d, t, exit.t);
-        }
         t = exit.t;
         v = exit.v;
         axis = exit.axis;

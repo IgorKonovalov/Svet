@@ -290,12 +290,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(transmit_out, px, vec4<u32>(t9e5_pack(transmit), 0u, 0u, 0u));
 }
 
-// A window hit's shading normal under the prefiltered store (ADR-0112), in face mode: over the
-// handoff's band (`term_handoff`) toward level 1's (`lit_read` from level 1), returning it
-// directly at `b >= 1.0`; where the far normal's weight `w` is over 0 and the hit lies within one
-// map cell under its column's top with a computed cell in the near map, the store's normal there
-// (`lit_read` from the near map) blended from `nf` by `w` in place of the gradient's. Elsewhere
-// the walk's (`surface_normal`), only evaluated when not overwritten.
+// A window hit's shading normal in face mode (ADR-0122): over the handoff's band
+// (`term_handoff`) blends toward level 1's static prefiltered normal (`far_normal_read`),
+// returning it directly at `b >= 1.0`; elsewhere the walk's `surface_normal`.
 fn window_term_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit) -> vec3<f32> {
     if (h.axis < 0 || normal_mode() != NORMAL_FACE) {
         return surface_normal(v, o, d, h);
@@ -304,32 +301,11 @@ fn window_term_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit) -> vec3<f32> 
     let p = o + d * h.t;
     let b = term_handoff(h.t);
     if (b >= 1.0) {
-        return lit_read(p, nf, d, 1u, h.t, vec3<f32>(0.0, 0.0, 1.0), 0.0).n;
+        return far_normal_read(p, nf, d, 1u, h.t, 0.0);
     }
-    var out = nf;
-    let w = far_normal_weight(v, h.t);
-    var used_near = false;
-    if (w > 0.0 && (params.lighting2 & LIGHTING2_HOOK_FAR_WINDOW_UP) == 0u) {
-        // The own cell's computed bit and top alone: `lit_read` reads its store.
-        let x = vec2<i32>(floor((p - nf * 0.5).xy));
-        var found = false;
-        var top = -1.0e9;
-        if (in_near(x)) {
-            let c = near_texel(x);
-            found = (textureLoad(near_store, c, 0).x & 1u) != 0u;
-            top = column_height(textureLoad(column_map, c, 0).x);
-        }
-        if (found && top - p.z <= f32(COLUMN_CELL)) {
-            let s = lit_read(p, nf, d, 0u, h.t, vec3<f32>(0.0, 0.0, 1.0), 0.0).n;
-            out = select(normalize(mix(nf, s, w)), s, w >= 1.0);
-            used_near = true;
-        }
-    }
-    if (!used_near && w > 0.0) {
-        out = surface_normal(v, o, d, h);
-    }
+    var out = surface_normal(v, o, d, h);
     if (b > 0.0) {
-        out = normalize(mix(out, lit_read(p, nf, d, 1u, h.t, vec3<f32>(0.0, 0.0, 1.0), 0.0).n, b));
+        out = normalize(mix(out, far_normal_read(p, nf, d, 1u, h.t, 0.0), b));
     }
     return out;
 }

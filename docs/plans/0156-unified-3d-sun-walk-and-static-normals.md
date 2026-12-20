@@ -85,13 +85,15 @@ fn sun_visibility_3d(origin: vec3<f32>, sun_dir: vec3<f32>, pixel_fp: f32) -> ve
 |---|---|---|
 | 1: Hierarchical 3D sun-walk timing and shimmer spike | dev | done |
 | 2: Unified near-and-far 3D sun walk in `light.wgsl` | dev | done |
-| 3: Static prefiltered far normals and `SunTerms` retirement | dev | not started |
+| 3: Static prefiltered far normals and `SunTerms` retirement | dev | done |
 | 4: Owner window on grown woods, canyon arches and lake shadows | human | not started |
 | 5: Re-bless sun goldens, accept ADR-0122 and record NFR readings | dev | not started |
 
 ### Notes
 
 - Phase 1 prototype touched `walk.wgsl`, `shade.wgsl` and `temporal.wgsl` in `svet-render` in addition to `sky_light.wgsl` to measure the full 3D sun walk end-to-end (`docs/plans/logs/0156.md`). Picked `32`-voxel coarse-brick escalation (`SUN_3D_ESCALATE_T = 32.0`); RADV RENOIR `Portable` missed `<= 33.3 ms` wall p50 at full res (`woods` `34.45 ms`, `lake` `35.07 ms`), activating owner answer `4a` (`Portable`-only half-res bilateral sun visibility) for Phase 2.
+- Phase 2 landed the 32-voxel hierarchical 3D sun walk plus `sun_half.wgsl` + depth/normal bilateral upsample gated on `Portable` (`+0` knobs). RADV RENOIR `Portable` now clears `<= 33.3 ms` settled across `ruins canyon` (`25.47 ms`), `ruins lake` (`25.67 ms`), and `woods sizes vista` (`31.82 ms`).
+- Phase 3 decoupled `level_store` (`Rgba32Uint -> Rg32Uint` with even-span `STORE_AXIS_M = 15.0` normal packing) from sun direction (`0` far-normal dispatches across 60° sun turn), deleted `near_store`, `Marcher`'s `FAR_WALK` arm, `bake::bake_key_of`, `Penumbra`, `KeyFar`, `KeyFarMix`, `KeyCover`, `Lighting::key_step` and their 4 CLI flags (`-97.81 MiB` `GpuWorld` VRAM on `outdoor`/`ruins`, `-4,242` net lines vs `main`, `scripts/budgets.json` lowered and passing).
 
 ### Close triggers
 

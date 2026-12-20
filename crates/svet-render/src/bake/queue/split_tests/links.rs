@@ -3,7 +3,6 @@
 
 use super::keys_sun as sun;
 use super::*;
-use crate::settings::KeyFar;
 
 const FAR: [i32; 3] = [2, 0, 0];
 
@@ -21,7 +20,7 @@ fn landings_on_a_running_fade_are_counted_by_depth() {
     let mut rig = Rig::sized(None, 3, 2);
     rig.queue.coarse_samples = 16;
     rig.view.sky = crate::bake::job::BAKE_SKY_ON;
-    rig.view.key = crate::bake::bake_key_of(KeyFar::Baked, sun(10.0));
+    rig.view.key = sun(10.0);
     rig.until("chunks 0 and 1 settle", |r| {
         r.read().empty() && r.queue.shader_fades.len() == 0
     });
@@ -62,7 +61,7 @@ fn landings_on_a_running_fade_are_counted_by_depth() {
 
     // The sun turns 10 degrees after the refinement's frame: chunks 0 and 1's key re-bakes
     // land 2 frames after it; chunk 2's, a third link, is held.
-    rig.view.key = crate::bake::bake_key_of(KeyFar::Baked, sun(20.0));
+    rig.view.key = sun(20.0);
     rig.step();
     assert_eq!(rig.read().stats().keys_baked, 0);
     rig.step();

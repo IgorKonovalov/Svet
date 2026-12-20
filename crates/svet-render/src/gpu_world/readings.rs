@@ -54,10 +54,10 @@ pub fn column_map_bytes(gpu: &GpuWorld) -> u64 {
     gpu.columns.bytes()
 }
 
-/// The prefiltered store's textures (ADR-0112 as revised): the near map's, the clip levels'
-/// (three layers) and the two mips over level 3 (one texture of two mips), `rgba32uint`,
-/// readable by copy (their bits are `sun_term.wgsl`'s `Store`).
-pub fn sun_store_textures(gpu: &GpuWorld) -> [&wgpu::Texture; 3] {
+/// The static prefiltered far-normal store's textures (ADR-0122): the clip levels' (three
+/// layers) and the two mips over level 3 (one texture of two mips), `rg32uint`, readable by
+/// copy (`sun_term.wgsl`'s `Store`).
+pub fn sun_store_textures(gpu: &GpuWorld) -> [&wgpu::Texture; 2] {
     gpu.sun_store()
 }
 

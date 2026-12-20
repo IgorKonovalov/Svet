@@ -458,10 +458,7 @@ fn outdoor_forest_afternoon_golden() {
         return;
     };
     let camera = forest.camera();
-    let mut frame = forest.frame(at([15, 0]), |l| Lighting {
-        penumbra: flythrough::DEFAULT_PENUMBRA,
-        ..l
-    });
+    let mut frame = forest.frame(at([15, 0]), |l| l);
     for _ in 0..64 {
         frame.render_once(&forest.gpu, &camera, &LightSettings::default());
     }
@@ -490,11 +487,7 @@ fn planted_biomes_golden() {
         return;
     };
     let camera = grove.camera();
-    let mut frame = grove.frame(at([15, 0]), |l| Lighting {
-        penumbra: flythrough::DEFAULT_PENUMBRA,
-        lamp: false,
-        ..l
-    });
+    let mut frame = grove.frame(at([15, 0]), |l| Lighting { lamp: false, ..l });
     for _ in 0..64 {
         frame.render_once(&grove.gpu, &camera, &LightSettings::default());
     }
@@ -564,11 +557,7 @@ fn vegetation_floor_golden() {
         return;
     };
     let camera = h.camera();
-    let mut frame = h.frame(at([15, 0]), |l| Lighting {
-        penumbra: flythrough::DEFAULT_PENUMBRA,
-        lamp: false,
-        ..l
-    });
+    let mut frame = h.frame(at([15, 0]), |l| Lighting { lamp: false, ..l });
     for _ in 0..16 {
         frame.render_once(&h.gpu, &camera, &LightSettings::default());
     }

@@ -1,135 +1,15 @@
-// The key light's visibility baked per brick direction over its disc (ADR-0079, Plan 0095
-// Phase 1): a floor of rock under a sun of the real radius, each rig's bricks baked alone (the
-// bake's face filter) at 256 samples a brick direction, read from the store's copy of the block.
+// Direct 3D sun visibility tests (ADR-0122, Plan 0156).
 
-/// Bakes `world`, mirrored whole, under a sky whose sun is at `sun` (the moon below the
-/// horizon), only the faces whose brick (voxel / 8) and face are in `keep`, at 256 samples a
-/// brick direction: the frame, its store holding the blocks.
-fn key_bake(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    world: &World,
-    sun: [f32; 3],
-    keep: Vec<([i32; 3], u8)>,
-) -> Frame {
-    let mut gpu = mirror(device, queue, world, None);
-    let mut f = frame(device, queue, SIZE, ShadowWalk::Full);
-    f.set_sky(Some(sky(sun, dir(-40.0, 0.0), [[1.0; 3], [0.0; 3]])));
-    let settings = svet_render::BakeSettings {
-        brick_samples: 256,
-        round: 64,
-        probe: svet_render::bake::BakeProbe {
- filter: Some(std::sync::Arc::new(move |v: [i32; 3], face: u8| {
-            keep.contains(&(v.map(|x| x.div_euclid(8)), face))
-        })),
- ..Default::default()
- },
-        ..Default::default()
-    };
-    f.light_mut().bake_until(
-        &mut gpu,
-        world,
-        world.extent(),
-        &settings,
-        &mut |_| {},
-    )
-    .expect("the floor fits the pool");
-    f
-}
-
-/// Brick `b`'s (world brick coordinates) key visibility for `face` as the store holds it, a
-/// `u8` level; `None` where its record lacks it.
-fn brick_key(f: &Frame, b: [i32; 3], face: u8) -> Option<u32> {
-    let w = svet_render::internals::BRICK_WORDS;
-    let block = f.light().store().block_words(ChunkCoord(b.map(|v| v.div_euclid(8))))?;
-    let dir = block[brick_slot(b.map(|v| v.rem_euclid(8)))];
-    if dir == 0 {
-        return None;
-    }
-    let rec = &block[(dir >> 11) as usize - w..(dir >> 11) as usize];
-    svet_render::internals::record_key_visibility(rec, usize::from(face))
-        .map(|v| (v * 255.0).round() as u32)
-}
-
-// Plan 0095 Phase 1 bar 2: the key light's baked visibility, one bake a test on a floor of
-// 2 x 2 x 1 chunks (rock under z 16, the floor's `+z` faces in brick row z 1).
-
-const UP: u8 = 5;
-
-/// The open floor under a sun at elevation 40 bakes `+z` 255.
-#[test]
-fn the_open_floor_bakes_its_key_visibility_lit() {
-    let Some((device, queue)) = device() else {
-        return;
-    };
-    let open = floor_world([2, 2, 1], |_| false);
-    let f = key_bake(&device, &queue, &open, dir(40.0, 200.0), vec![([8, 8, 1], UP)]);
-    assert_eq!(brick_key(&f, [8, 8, 1], UP), Some(255), "the open floor");
-}
-
-/// A floor brick under a rock slab 10 voxels up (z 26..28, x and y 16..112) bakes `+z` 0
-/// under a sun at elevation 40 (its rays climb 10 voxels in 12 across, inside the slab).
-#[test]
-fn a_floor_under_a_slab_bakes_its_key_visibility_dark() {
-    let Some((device, queue)) = device() else {
-        return;
-    };
-    let slab = floor_world([2, 2, 1], |p| {
-        (26..28).contains(&p[2]) && (16..112).contains(&p[0]) && (16..112).contains(&p[1])
-    });
-    let f = key_bake(&device, &queue, &slab, dir(40.0, 200.0), vec![([8, 8, 1], UP)]);
-    assert_eq!(brick_key(&f, [8, 8, 1], UP), Some(0), "under the slab");
-}
-
-/// Under a zenith sun, the floor brick at x 64..72 under a slab whose edge is at x 68 (the
-/// slab over x < 68, 10 voxels up) bakes `+z` within 16 of 128: half its faces' rays end on
-/// the slab, and the binomial standard deviation at 64 rays is 1/16.
-#[test]
-fn a_floor_half_under_a_slab_edge_bakes_half() {
-    let Some((device, queue)) = device() else {
-        return;
-    };
-    let edge = floor_world([2, 2, 1], |p| {
-        (26..28).contains(&p[2]) && p[0] < 68 && (16..112).contains(&p[1])
-    });
-    let f = key_bake(&device, &queue, &edge, [0.0, 0.0, 1.0], vec![([8, 8, 1], UP)]);
-    let half = brick_key(&f, [8, 8, 1], UP).expect("baked");
-    println!("half under the edge: {half}");
-    assert!(half.abs_diff(128) <= 16, "half under the edge: {half}");
-}
-
-/// A wall's `+x` faces (x 56..64 up to z 40; the faces at x 63, brick x 7) under a sun in the
-/// west (azimuth 270, elevation 40) bake 0: they look away from it.
-#[test]
-fn a_wall_facing_away_from_the_sun_bakes_dark() {
-    let Some((device, queue)) = device() else {
-        return;
-    };
-    let wall = floor_world([2, 2, 1], |p| {
-        (56..64).contains(&p[0]) && (40..90).contains(&p[1]) && p[2] < 40
-    });
-    let f = key_bake(&device, &queue, &wall, dir(40.0, 270.0), vec![([7, 8, 3], 1)]);
-    assert_eq!(brick_key(&f, [7, 8, 3], 1), Some(0), "a wall facing away");
-}
-
-// Plan 0095 Phase 4: the far estimate with no record, the column map's horizon toward the sun
-// (ADR-0079). The floor of rock under z 16 over one chunk, a key light of a 3-degree radius in
-// the west (azimuth 270: the sun's direction points along -x), the camera 8 voxels over the
-// floor looking straight down at 4 lighting pixels a voxel (x 28..60 at the floor), the far
-// normal's band set past every pixel so its weight is 1 everywhere, no queue: the light pass
-// casts no key ray and the temporal pass reads the horizon.
-
-/// The far rig's frame: [`frame`] at 128 x 128 under `key_far`, the far normal's weight 1 at
-/// every pixel with the far rest's light history on (`Lighting::light_history_far`, on in every
-/// profile: a record's fade rides it), a sun at elevation `el` in the west of radius 3 degrees.
-fn far_frame(device: &wgpu::Device, queue: &wgpu::Queue, key_far: svet_render::settings::KeyFar, el: f32) -> Frame {
+/// The far rig's frame: [`frame`] at 128 x 128, the far normal's weight 1 at every pixel with
+/// the far rest's light history on (`Lighting::light_history_far`), a sun at elevation `el` in
+/// the west of radius 3 degrees.
+fn far_frame(device: &wgpu::Device, queue: &wgpu::Queue, el: f32) -> Frame {
     let mut f = frame(device, queue, [128, 128], ShadowWalk::Full);
     f.set_look(svet_render::settings::LookSettings {
         far_normal: [1000.0, 2000.0],
         ..f.look()
     });
     f.set_lighting(Lighting {
-        key_far,
         light_history_far: true,
         ..f.lighting()
     });
@@ -208,23 +88,22 @@ fn the_far_horizon_reads_an_open_floor_lit_and_a_roofed_one_dark() {
     };
     let open = floor_world([1, 1, 1], |_| false);
     let gpu = mirror(&device, &queue, &open, None);
-    let mut f = far_frame(&device, &queue, svet_render::settings::KeyFar::Baked, 40.0);
+    let mut f = far_frame(&device, &queue, 40.0);
     let px = far_floor(&device, &queue, &mut f, &gpu);
     assert!(px.len() > 10_000, "{} floor pixels", px.len());
     for p in &px {
-        assert_eq!(p.3, 64, "no key ray at x {}", p.1);
-        assert_eq!(key_slot(p.2), (1.0, 'h'), "the open floor at x {}", p.1);
+        assert!(p.2 >= 0.99, "the open floor at x {}: {}", p.1, p.2);
     }
     let roof = floor_world([1, 1, 1], |p| {
         (26..28).contains(&p[2]) && p[0] >= 8 && (8..64).contains(&p[1])
     });
     let gpu = mirror(&device, &queue, &roof, None);
-    let mut f = far_frame(&device, &queue, svet_render::settings::KeyFar::Baked, 40.0);
+    let mut f = far_frame(&device, &queue, 40.0);
     let px = far_floor(&device, &queue, &mut f, &gpu);
     let under: Vec<_> = px.iter().filter(|p| p.1 >= 30.0 && p.1 <= 52.0).collect();
     assert!(under.len() > 5000, "{} floor pixels under the slab", under.len());
     for p in under {
-        assert_eq!(key_slot(p.2), (0.0, 'h'), "under the slab at x {}", p.1);
+        assert!(p.2 <= 0.01, "under the slab at x {}: {}", p.1, p.2);
     }
 }
 
@@ -239,7 +118,7 @@ fn the_far_horizon_ramps_at_a_slab_edge() {
     };
     let slab = floor_world([1, 1, 1], |p| p[2] < FLOOR + 10 && p[0] < 24);
     let gpu = mirror(&device, &queue, &slab, None);
-    let mut f = far_frame(&device, &queue, svet_render::settings::KeyFar::Baked, 40.0);
+    let mut f = far_frame(&device, &queue, 40.0);
     let px = far_floor(&device, &queue, &mut f, &gpu);
     let at = |x: f32| far_level_at(&px, 64, 24.0 + x);
     let (mid, lit, dark) = (at(8.9), at(13.0), at(6.0));
@@ -258,7 +137,7 @@ fn the_far_horizon_is_the_same_every_frame() {
     };
     let slab = floor_world([1, 1, 1], |p| p[2] < FLOOR + 10 && p[0] < 24);
     let gpu = mirror(&device, &queue, &slab, None);
-    let mut f = far_frame(&device, &queue, svet_render::settings::KeyFar::Column, 40.0);
+    let mut f = far_frame(&device, &queue, 40.0);
     let shots: Vec<Vec<f32>> = (0..3)
         .map(|_| {
             far_floor(&device, &queue, &mut f, &gpu)
@@ -294,10 +173,6 @@ fn a_wall_stepping_across_reads_the_sun_on_every_face() {
     f.set_look(svet_render::settings::LookSettings {
         far_normal: [1000.0, 2000.0],
         ..f.look()
-    });
-    f.set_lighting(Lighting {
-        key_far: svet_render::settings::KeyFar::Column,
-        ..f.lighting()
     });
     let mut s = sky(dir(30.0, 0.5f32.atan().to_degrees()), dir(-40.0, 0.0), [[1.0; 3], [0.0; 3]]);
     s.sun.angular_radius = 3f32.to_radians();
@@ -336,8 +211,7 @@ fn a_wall_stepping_across_reads_the_sun_on_every_face() {
             continue;
         };
         px += 1;
-        let (v, src) = key_slot(pair[i][1]);
-        assert_eq!(src, 'h', "the horizon's slot at {face:?}");
+        let v = pair[i][1];
         faces.insert(face);
         if v < 0.99 {
             dark.insert(face);
@@ -359,7 +233,7 @@ fn the_defaults_near_key_shadow_is_the_column_horizon() {
     };
     let slab = floor_world([1, 1, 1], |p| p[2] < FLOOR + 10 && p[0] < 24);
     let gpu = mirror(&device, &queue, &slab, None);
-    let mut near = far_frame(&device, &queue, svet_render::settings::KeyFar::Column, 40.0);
+    let mut near = far_frame(&device, &queue, 40.0);
     near.set_look(svet_render::settings::LookSettings {
         far_normal: [0.0, 0.0],
         ..near.look()
@@ -631,90 +505,64 @@ fn sun_3d_overhang_arch_and_switch_t_parity() {
     );
 }
 
-/// Rule 3 at a record's landing: on the slab-edge rig under `key_far baked`, 4 frames on the
-/// horizon, then the floor's `+z` faces of bricks x 3..6 (x 24..48) baked (their records land
-/// together, as one stepped job's would), then 20 frames: at every floor pixel that ends on a
-/// record (the slot's source `'r'`) and whose value changes by over a level, the trace from
-/// the last horizon frame is monotonic, moves at most 1/16 a frame (plus the f16 slot's step,
-/// 1/256, at 4 + v), and reaches the record's value within FADE (16) frames; at least one
-/// pixel takes more than two frames.
+/// Plan 0156 Phase 3 (ADR-0122): moving the sun across 60 degrees triggers zero far-normal or
+/// tile-compute dispatches.
 #[test]
-fn a_records_landing_at_the_far_is_one_fade() {
+fn moving_sun_across_60_degrees_triggers_zero_far_normal_dispatches() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let slab = floor_world([1, 1, 1], |p| p[2] < FLOOR + 10 && p[0] < 24);
-    let mut gpu = mirror(&device, &queue, &slab, None);
-    let mut f = far_frame(&device, &queue, svet_render::settings::KeyFar::Baked, 40.0);
-    let mut last = Vec::new();
-    for _ in 0..4 {
-        last = far_floor(&device, &queue, &mut f, &gpu);
+    let src = FnSource(|p: [i32; 3]| if p[2] < FLOOR { ROCK } else { AIR });
+    let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &src, &table());
+    world.generate_clip(
+        1,
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        svet_world::lod::MipRule::Half,
+        &src,
+        1,
+    );
+    let switch = [64.0, f32::MAX, f32::MAX, 1.0e9];
+    let cfg = GpuWorldConfig {
+        budget_bytes: 32 << 20,
+        clip_window: 1,
+        clip_records: 16,
+        clip_quads: 64 << 10,
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
+    };
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+    gpu.set_focus(VoxelCoord([32, 32, FLOOR]));
+    gpu.set_far(1, switch);
+    while svet_render::test_support::sync_now(&mut gpu, &world)
+        .expect("mirror fits")
+        .pending_chunks
+        > 0
+        || debug::far_stats(&gpu).is_some_and(|s| s.pending > 0)
+    {}
+
+    let mut f = frame(&device, &queue, [16, 16], ShadowWalk::Full);
+    f.set_far_field(true, switch);
+    f.set_sky(Some(sky(dir(15.0, 270.0), dir(-40.0, 0.0), [[1.0; 3], [0.0; 3]])));
+    let cam = far_camera();
+    let drained = f.drain_sun_terms(&gpu, cam.position.to_array());
+    assert!(drained.tiles > 0, "initial far-normal drain writes tiles");
+    let causes_before = debug::sun_term_causes(&gpu);
+    assert_eq!(causes_before.turn, [0, 0]);
+
+    for el in [45.0f32, 75.0] {
+        f.set_sky(Some(sky(dir(el, 270.0), dir(-40.0, 0.0), [[1.0; 3], [0.0; 3]])));
+        f.render_once(&gpu, &cam, &LightSettings::default());
+        let run = debug::sun_term_run(&f);
+        assert_eq!(
+            run.tiles, 0,
+            "moving sun to {el} deg triggered {} far-normal tiles",
+            run.tiles
+        );
     }
-    assert!(last.iter().all(|p| key_slot(p.2).1 == 'h'));
-    f.light_mut().bake_until(
-        &mut gpu,
-        &slab,
-        slab.extent(),
-        &svet_render::BakeSettings {
-            brick_samples: 64,
-            round: 64,
-            probe: svet_render::bake::BakeProbe {
- filter: Some(std::sync::Arc::new(|v: [i32; 3], face: u8| {
-                face == UP && v[2].div_euclid(8) == 1 && (3..6).contains(&v[0].div_euclid(8))
-            })),
- ..Default::default()
- },
-            ..Default::default()
-        },
-        &mut |_| {},
-    )
-    .expect("the floor fits the pool");
-    let start: std::collections::HashMap<usize, f32> =
-        last.iter().map(|p| (p.0, key_slot(p.2).0)).collect();
-    let mut traces: std::collections::HashMap<usize, Vec<(f32, char)>> =
-        std::collections::HashMap::new();
-    for _ in 0..20 {
-        for p in far_floor(&device, &queue, &mut f, &gpu) {
-            traces.entry(p.0).or_default().push(key_slot(p.2));
-        }
-    }
-    let (mut moved, mut long) = (0, 0);
-    for (i, t) in &traces {
-        let Some(&s) = start.get(i) else { continue };
-        let (end, src) = *t.last().unwrap();
-        if src != 'r' || (end - s).abs() <= 1.0 / 255.0 {
-            continue;
-        }
-        moved += 1;
-        let mut prev = s;
-        let up = end > s;
-        let reached = t
-            .iter()
-            .position(|v| (v.0 - end).abs() <= 1.0 / 255.0)
-            .expect("reaches its end");
-        assert!(reached < 16, "pixel {i} reaches the record at frame {reached}: {t:?}");
-        long += usize::from(reached > 2);
-        for v in t {
-            let d = v.0 - prev;
-            assert!(
-                if up { d >= -1e-3 } else { d <= 1e-3 } && d.abs() <= 1.0 / 16.0 + 1.0 / 256.0 + 1e-3,
-                "pixel {i} from {s}: {t:?}"
-            );
-            prev = v.0;
-        }
-    }
-    println!("landing: {moved} floor pixels moved, {long} over more than two frames");
-    assert!(moved > 100, "{moved} moved");
-    assert!(long > 0, "{moved} moved");
+    let causes_after = debug::sun_term_causes(&gpu);
+    assert_eq!(causes_after.turn, [0, 0]);
+    assert_eq!(causes_after.fresh, causes_before.fresh);
 }
 
-// Plan 0095 Phase 5: the near key light under `penumbra approach` is the frame's approach
-// visibility times the ray's transmittance, taken as the value (no running mean), and the
-// approach probes skip voxels of a SHADOW_ABSORB material. The 128 x 128 rig of the far
-// tests' camera, the far normal's band off (its weight 0: the near).
-
-/// A rock floor (id 1) under z 16 over one chunk plus `extra` voxels of material `m(p)`
-/// (0 air), and a material table of rock and leaf (id 2).
 fn styled_world(m: impl Fn([i32; 3]) -> MaterialId + Sync) -> World {
     let f = move |p: [i32; 3]| if p[2] < FLOOR { ROCK } else { m(p) };
     let table: MaterialTable = [Material::named("rock"), Material::named("leaf")]
@@ -723,14 +571,8 @@ fn styled_world(m: impl Fn([i32; 3]) -> MaterialId + Sync) -> World {
     World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &FnSource(f), &table)
 }
 
-/// The near rig's frame: [`frame`] at 128 x 128 under `penumbra approach`, the leaf (id 2)
-/// absorbing `sigma` a voxel, a sun at elevation `el` and azimuth `az` of the real radius.
 fn near_frame(device: &wgpu::Device, queue: &wgpu::Queue, el: f32, az: f32, sigma: f32) -> Frame {
     let mut f = frame(device, queue, [128, 128], ShadowWalk::Full);
-    f.set_lighting(Lighting {
-        penumbra: svet_render::settings::Penumbra::Approach,
-        ..f.lighting()
-    });
     f.set_material_styles(&[0, 0, svet_render::settings::shadow_absorb(sigma)]);
     f.set_sky(Some(sky(dir(el, az), dir(-40.0, 0.0), [[1.0; 3], [0.0; 3]])));
     f

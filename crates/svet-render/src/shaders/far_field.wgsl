@@ -1,6 +1,7 @@
-// The far field in the hit pass (ADR-0028, ADR-0095): the raster record's read, its shading
-// normal from the prefiltered store (sun_term.wgsl's `lit_read`), and the dissolve at level 1's start. Composed after
-// walk.wgsl and sun_term.wgsl into the hit pass alone: no other walk takes the far field.
+// The far field in the hit pass (ADR-0028, ADR-0095, ADR-0122): the raster record's read, its
+// static prefiltered shading normal (`sun_term.wgsl`'s `far_normal_read`), and the dissolve at
+// level 1's start. Composed after walk.wgsl and sun_term.wgsl into the hit pass alone: no other
+// walk takes the far field.
 //
 // The far uniform (group 0, binding 20) and `clip_min` are common.wgsl's.
 // Group 1 (the hit pass's outputs):
@@ -22,11 +23,6 @@
 
 const CLIP_UNIFORM_BIT: u32 = 0x80000000u;
 
-// Whether `far_hit_record` walks the key's horizon where no sun cell is computed. The driver
-// sizes the kernel's registers for the walk whether a pixel takes it or not, so the frame
-// keeps a pipeline with it folded out and takes this one only while some sun cell of a placed
-// layer is never computed (`SunTerms::any_never_computed`).
-override FAR_WALK: bool = true;
 const FAR_FOUND_BIT: u32 = 0x80000000u;
 
 // A level's raster starts this many of its cells in front of its start along a ray
@@ -97,24 +93,14 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
         return out;
     }
     var h = f.hit;
-    // The store's one read (ADR-0112) at the pixel's footprint under the key light: the shading
-    // normal and the key's lit value, kept in the record for the temporal pass.
-    let key = select(vec3<f32>(0.0, 0.0, 1.0), params.far_key.xyz, params.far_key.w > 0.0);
+    // Static sun-invariant prefiltered shading normal (ADR-0122) at the pixel's footprint.
     let p = o + d * h.t;
     let nf = face_normal(d, h);
     // A record of level 2 or 3 nearer than its level's raster start stands in for a finer
     // level that has not arrived: its read's footprint is its own cell at least.
     let cell = f32(1u << f.level);
     let stand_in = f.level >= 2u && h.t < far.switch_t[f.level - 1u] - FAR_LEAD_CELLS * cell;
-    let lr = lit_read(p, nf, d, f.level, h.t, key, select(0.0, cell, stand_in));
-    var n = lr.n;
-    // No computed sun cell under the hit: the horizon walk its cell's pass would take, the
-    // levels part alone (a far hit's level is 1 to 3).
-    var lit_v = lr.lit;
-    if (FAR_WALK && !lr.found) {
-        lit_v *= key_walk_levels_visibility(p, nf, f.level);
-    }
-    let lit = u32(round(clamp(lit_v, 0.0, 1.0) * HIT_LIT_MAX));
+    var n = far_normal_read(p, nf, d, f.level, h.t, select(0.0, cell, stand_in));
     // The reading hooks (LightHooks): the face's normal and the cell's material held fixed.
     if ((params.lighting2 & LIGHTING2_HOOK_FAR_NORMAL_UP) != 0u) {
         h.axis = 2;
@@ -123,8 +109,7 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     if ((params.lighting2 & LIGHTING2_HOOK_FAR_MATERIAL) != 0u) {
         h.material = 1u;
     }
-    let flags = HIT_FOUND | (u32(h.axis + 1) << HIT_AXIS_SHIFT) | (f.level << FAR_LEVEL_SHIFT)
-        | (lit << HIT_LIT_SHIFT);
+    let flags = HIT_FOUND | (u32(h.axis + 1) << HIT_AXIS_SHIFT) | (f.level << FAR_LEVEL_SHIFT);
     out.pos = vec4<f32>(o + d * h.t, h.t);
     out.info = vec4<u32>(octa16_encode(n), h.material, flags);
     out.found = true;

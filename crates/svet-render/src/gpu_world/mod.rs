@@ -552,14 +552,11 @@ impl GpuWorld {
             clip_meshes: Default::default(),
             level_columns: columns::level_texture(device, 0),
             level_store: columns::level_store_textures(device, 0),
-            sun: std::sync::Mutex::new(sun_term::SunTerms::new(
-                [window_size[0].max(1), window_size[1].max(1)],
-                if cfg_clip_window > 0 {
-                    cfg_clip_edge
-                } else {
-                    0
-                },
-            )),
+            sun: std::sync::Mutex::new(sun_term::SunTerms::new(if cfg_clip_window > 0 {
+                cfg_clip_edge
+            } else {
+                0
+            })),
         }
     }
 
@@ -674,17 +671,12 @@ impl GpuWorld {
         &self.level_columns
     }
 
-    /// The prefiltered store (ADR-0112; `sun_term.wgsl` documents the bits, 0 not computed):
-    /// the near map's (`rgba32uint`, the column map's mip 0's size and addressing), the clip
-    /// levels' (three layers, level `k`'s in layer `k - 1`, of [`GpuWorld::level_columns`]'
-    /// mip 0's size and addressing) and the two mips over level 3 (a texture of
-    /// two mips, half the levels' size).
-    pub(crate) fn sun_store(&self) -> [&wgpu::Texture; 3] {
-        [
-            self.columns.store(),
-            &self.level_store[0],
-            &self.level_store[1],
-        ]
+    /// The static prefiltered far-normal store (ADR-0122; `sun_term.wgsl` documents the 64-bit
+    /// `rg32uint` packing, 0 not computed): the clip levels' (three layers, level `k`'s in layer
+    /// `k - 1`, of [`GpuWorld::level_columns`]' mip 0's size and addressing) and the two mips
+    /// over level 3.
+    pub(crate) fn sun_store(&self) -> [&wgpu::Texture; 2] {
+        [&self.level_store[0], &self.level_store[1]]
     }
 
     /// The sun term's stale set, locked.
@@ -1015,13 +1007,9 @@ impl GpuWorld {
         }
         self.flush_records(enc, &mut st);
         self.flush_table(enc, &mut st);
-        let sun = self
-            .sun
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        st.column_tiles =
-            self.columns
-                .flush(&self.queue, self.window.min, self.window.size, sun) as u64;
+        st.column_tiles = self
+            .columns
+            .flush(&self.queue, self.window.min, self.window.size) as u64;
 
         st.pending_chunks = self.window.pending.len() as u64;
         st.light_free_ranges = self.lights.ranges.free_count() as u64;

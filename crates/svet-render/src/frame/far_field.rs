@@ -322,13 +322,6 @@ impl FarField {
         u
     }
 
-    /// The far uniform's levels and the far limit's bits, as [`FarField::uniform_for`] writes
-    /// them: what the sun term's walks read of the far field.
-    pub(crate) fn sun_reads(&self, world: &GpuWorld) -> (u32, u32) {
-        let u = self.uniform_for(world);
-        (u.levels, u.switch_t[3].to_bits())
-    }
-
     /// The dissolve's words for `Params::far_seam`: level 1's start, the band and the ramp,
     /// and the far limit (the composite's haze, `composite.wgsl`), while a resident far field
     /// is drawn; all 0 (off) otherwise.

@@ -180,32 +180,6 @@ fn sky_sample_read(rec: HitRecord, view: View) -> bool {
     return (params.history & 1u) != 0u && far_normal_weight(view, rec.t) >= 1.0;
 }
 
-// Whether the light pass leaves the key light's visibility at cube face hit `rec` of view
-// `view` to the temporal pass's far estimate, with no ray (ADR-0079: the record
-// where fresh, else the column map's horizon; the horizon alone under
-// LIGHTING_KEY_COLUMN), where the far normal's weight is 1 (at least one half under
-// LIGHTING_KEY_STEP). Also at every distance where a cast sample would be shown nowhere
-// (ADR-0082): a frame whose history is valid (`Params::history` bit 1; a pixel the far branch
-// below does not take reads no light history, `light_history_at`), no sky jump and no
-// approach penumbra's ray at the face (`key_approach_at`: none at a cube face under
-// LIGHTING_KEY_COLUMN). There the temporal
-// pass's key branch resets at every pixel, and a reset mean under the far estimate is its
-// seed, the far estimate itself, which the no-ray branch shows too (`key_mean`, `key_far_fade`
-// with no history taken). A frame whose history is invalid clears the bit, so it casts as it
-// would without this clause, and a slot the far's history reads next frame is never left by it.
-fn key_from_store(rec: HitRecord, view: View) -> bool {
-    if (!reads_store(rec)) {
-        return false;
-    }
-    let no_history = (params.history & 2u) != 0u;
-    if (no_history && (params.lighting & LIGHTING_SKY_CHANGED) == 0u
-        && !key_approach_at(rec)) {
-        return true;
-    }
-    let at = select(1.0, 0.5, (params.lighting & LIGHTING_KEY_STEP) != 0u);
-    return far_normal_weight(view, rec.t) >= at;
-}
-
 // Whether face `face` of voxel `v`, whose own cell holds no fresh baked visibility, takes the
 // no-record prior's sky visibility instead of the sky rays: its cell holds no record of the
 // direction baked under a sky and is not stale, under the `neighbor` or `chain` mode, and its
@@ -332,21 +306,12 @@ fn shade_px(gid: vec3<u32>) {
                 rays += 1u;
             }
             counts = vec4<f32>(f32(steps), f32(storage), f32(pool), f32(rays));
-            if (any(key_light_at(rec.p, rec.n) > vec3<f32>(0.0)) && rec.level == 0u
-                && !key_from_store(rec, params.views[view_of(gid.xy)])) {
-                var d = disc_direction(sky.key_dir, sky.key_radius, rand(gid.xy, KEY_DIM), rand(gid.xy, KEY_DIM + 1u));
-                let approach = key_approach_at(rec);
-                if (approach) {
-                    d = sky.key_dir;
-                    approach_tan = max(tan(sky.key_radius), 1.0e-4);
-                    approach_min = 1.0;
-                }
+            let ns = shadow_normal_of(rec, ray.d);
+            if (any(key_light_at(rec.p, rec.n) > vec3<f32>(0.0))) {
                 set_ray_lift(rec, params.views[view_of(gid.xy)]);
                 walk_steps = 0u;
                 loads = 0u;
-                approach_on = approach;
-                sky_shadowed(o + ray_lift, d, KEY_RAY_LEN);
-                approach_on = false;
+                sun_visibility_3d(rec, ns);
                 key = vec4<f32>(f32(walk_steps), f32(counted_loads()), f32(counted_pool_reads()), 1.0);
             }
         }

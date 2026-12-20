@@ -208,16 +208,11 @@ fn every_profile_holds_the_color_picks() {
 /// (`light_history_far`), which the library's default leaves off.
 #[test]
 fn every_profile_holds_the_calm_picks() {
-    use crate::frame::{KeyFar, KeyFarMix, Penumbra};
-    let picks = |l: &Lighting| (l.key_far, l.key_far_mix, l.penumbra);
-    let calm = (KeyFar::Column, KeyFarMix::Step, Penumbra::Disc);
     let l = Lighting::default();
-    assert_eq!(picks(&l), calm);
     assert!(!l.light_history_far);
     assert_eq!(DEFAULT_FAR_NORMAL, [4.0, 8.0]);
     for p in Profile::ALL {
         let s = RenderSettings::profile(p);
-        assert_eq!(picks(&s.lighting), calm, "{}", p.name());
         assert_eq!(s.look.far_normal, DEFAULT_FAR_NORMAL, "{}", p.name());
         assert!(s.lighting.light_history_far, "{}", p.name());
     }
@@ -352,31 +347,6 @@ fn a_changed_value_names_its_field() {
 /// Plan 0100 Phase 6: `lighting.key_cover` is a row of its own, applied live, and every profile
 /// holds `off`, the image before the setting (Plan 0100 Phase 9 kept it); its test value is
 /// `ray`.
-#[test]
-fn the_key_cover_row_is_live_and_every_profile_is_off() {
-    assert_eq!(
-        RenderSettings::FIELDS
-            .iter()
-            .filter(|&&(n, _)| n == "lighting.key_cover")
-            .map(|&(_, c)| c)
-            .collect::<Vec<_>>(),
-        [ApplyClass::Live]
-    );
-    for p in Profile::ALL {
-        let s = RenderSettings::profile(p);
-        assert_eq!(
-            s.lighting.key_cover,
-            crate::frame::KeyCover::Off,
-            "{}",
-            p.name()
-        );
-        let t = s
-            .with_test_value("lighting.key_cover")
-            .expect("a test value");
-        assert_eq!(t.lighting.key_cover, crate::frame::KeyCover::Ray);
-    }
-}
-
 #[test]
 fn the_build_settings_give_the_mirror_config_they_were_read_from() {
     // `BuildSettings::default` reads `GpuWorldConfig::default`, and the `From` writes the same

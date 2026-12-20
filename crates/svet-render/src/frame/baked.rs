@@ -295,7 +295,7 @@ impl Frame {
             let lighting = &self.state.lighting;
             let settings = crate::bake::StepSettings {
                 column_wait: lighting.column_wait,
-                key_step: lighting.key_step,
+                key_step: crate::frame::DEFAULT_KEY_STEP,
                 dig_store_hold: true,
                 shader_frame: self.state.frame,
                 far_normal: self.state.look.far_normal,
@@ -395,15 +395,10 @@ impl Frame {
             }
     }
 
-    /// The key light the bake's key rays aim at (ADR-0079): the sky's key light above the
-    /// horizon, its direction and angular radius, under `key far baked` alone
-    /// ([`crate::bake::bake_key_of`]); `None` with no sky, none up, or another `key_far`.
+    /// The key light the bake's key rays aim at: `None` (ADR-0122: direct sun shadows are
+    /// traced in 3D, never baked into the light store).
     pub(super) fn bake_key(&self) -> Option<([f32; 3], f32)> {
-        let (_, body) = self.sky.sky.as_ref()?.key_light()?;
-        crate::bake::bake_key_of(
-            self.state.lighting.key_far,
-            Some((body.direction, body.angular_radius)),
-        )
+        None
     }
 
     /// The frame parameters a bake dispatches with: no view but the LOD walk's camera chunk,

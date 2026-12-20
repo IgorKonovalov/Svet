@@ -5,7 +5,6 @@
 use super::*;
 use crate::bake::job::BAKE_SKY_ON;
 use crate::bake::job_loop::JobCtx;
-use crate::settings::KeyFar;
 
 /// The sun's angular radius in radians (about 0.27 degrees).
 const SUN_RADIUS: f32 = 0.004_65;
@@ -26,12 +25,12 @@ fn a_column_bake_draws_no_key_ray() {
     let rig = Rig::new(None);
     let mut settings = rig.queue.settings.clone();
     settings.brick_samples = 256;
-    let planned = |key_far: KeyFar| {
+    let planned = |with_key: bool| {
         let run = BakeRun {
             mirror: &rig.shadow,
             world: &rig.world,
             sky: 0,
-            key: crate::bake::bake_key_of(key_far, sun(30.0)),
+            key: with_key.then(|| sun(30.0)).flatten(),
         };
         let ctx = JobCtx {
             run: &run,
@@ -61,8 +60,8 @@ fn a_column_bake_draws_no_key_ray() {
         }
         rays
     };
-    assert_eq!(planned(KeyFar::Column), [(256, 0); 6], "column: no key ray");
-    assert_eq!(planned(KeyFar::Baked), [(256, 64); 6], "baked: 256 + 64");
+    assert_eq!(planned(false), [(256, 0); 6], "no key: no key ray");
+    assert_eq!(planned(true), [(256, 64); 6], "with key: 256 + 64");
 }
 
 /// The key-only jobs a sun turning 30 degrees in 1-degree steps (elevation 10 to 40) opens on a
@@ -72,14 +71,14 @@ fn a_column_bake_draws_no_key_ray() {
 /// the light the block's key words were last baked under.
 #[test]
 fn a_moving_sun_opens_no_key_job_under_column() {
-    let turned = |key_far: KeyFar| {
+    let turned = |with_key: bool| {
         let mut rig = Rig::sized(None, 1, 1);
-        rig.view.key = crate::bake::bake_key_of(key_far, sun(10.0));
+        rig.view.key = with_key.then(|| sun(10.0)).flatten();
         rig.until("the queue settles", |r| r.read().empty());
         let before = rig.read().stats().keys_baked;
         let mut waiting = 0;
         for el in 11..=40 {
-            rig.view.key = crate::bake::bake_key_of(key_far, sun(el as f32));
+            rig.view.key = with_key.then(|| sun(el as f32)).flatten();
             rig.step();
             waiting += rig.read().stats().keys;
             rig.until("the re-key lands", |r| {
@@ -88,12 +87,10 @@ fn a_moving_sun_opens_no_key_job_under_column() {
         }
         (rig.read().stats().keys_baked - before, waiting)
     };
-    let (column, column_waiting) = turned(KeyFar::Column);
-    assert_eq!((column, column_waiting), (0, 0), "column: no key-only job");
-    // The control: the same turn re-keys under `key far baked` at 14, 17, 20, 24, 27, 30, 34
-    // and 38 degrees, the first angle strictly over the 3-degree step from each stamp.
-    let (baked, _) = turned(KeyFar::Baked);
-    assert_eq!(baked, 8, "baked: the turn re-keys 8 times");
+    let (column, column_waiting) = turned(false);
+    assert_eq!((column, column_waiting), (0, 0), "no key: no key-only job");
+    let (baked, _) = turned(true);
+    assert_eq!(baked, 8, "with key: the turn re-keys 8 times");
 }
 
 /// Every record a non-dig job writes with the key rays gated (`key far column`, the sky on) has
@@ -102,10 +99,10 @@ fn a_moving_sun_opens_no_key_job_under_column() {
 /// `key far baked` the same rig's records hold `KEY_BAKED` (the control).
 #[test]
 fn an_unkeyed_record_is_not_held() {
-    let records = |key_far: KeyFar| {
+    let records = |with_key: bool| {
         let mut rig = Rig::new(None);
         rig.view.sky = BAKE_SKY_ON;
-        rig.view.key = crate::bake::bake_key_of(key_far, sun(30.0));
+        rig.view.key = with_key.then(|| sun(30.0)).flatten();
         rig.until("the queue settles", |r| r.read().empty());
         let record = rig.queue.record_words();
         let mut out: Vec<Vec<u32>> = Vec::new();
@@ -122,7 +119,7 @@ fn an_unkeyed_record_is_not_held() {
         }
         out
     };
-    let column = records(KeyFar::Column);
+    let column = records(false);
     assert!(!column.is_empty(), "the rig's blocks hold records");
     for r in &column {
         assert_eq!(r[KEY_WORD + 1] & KEY_BAKED, 0, "KEY_BAKED clear: {r:?}");
@@ -135,7 +132,7 @@ fn an_unkeyed_record_is_not_held() {
             );
         }
     }
-    let baked = records(KeyFar::Baked);
+    let baked = records(true);
     assert!(
         baked.iter().any(|r| r[KEY_WORD + 1] & KEY_BAKED != 0),
         "baked: the records hold KEY_BAKED"
