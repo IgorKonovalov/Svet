@@ -105,7 +105,7 @@ pub enum Widget<'a> {
 | 3: Embedded bitmap-HUD suppression, `egui` viewport pills and pure `F11` | dev | done |
 | 4: Sliders, `ComboBox` choices and live Scene Hierarchy instances | dev | done |
 | 4b: Owner Phase 5 UX fixes, unfocused background loading and exhaustive button audit | dev | done |
-| 5: Owner window on `svet-editor` smoothness, RMB navigation and HUD pills | human | not started |
+| 5: Owner window on `svet-editor` smoothness, RMB navigation and HUD pills | human | done |
 
 ### Notes
 
@@ -120,6 +120,8 @@ pub enum Widget<'a> {
 - **Public API changed:** `svet_editor::app::InspectApp::{set_embedded, state_generation}`, `svet_editor::app::Editor::exit_full`, `svet_editor::chrome::Chrome::{set_full, pointer_in_splitter_margin}`, `svet_app::shell::{UNFOCUSED_ACTIVE_INTERVAL, should_request_frame_callback, plan_redraw_for_focus}`
 - **Budget readings:** `docs/nfr.md` §2 RTX 3080 ABBA `svet-editor` CPU/GPU p50 and steady-state `allocs/frame`
 - **Tip check:** exit 0 at Phase 4b (`test-changed --profile quick --since main`, `svet-editor --no-default-features` 18/18, `svet-editor --test cpu` 28/28, `svet-app --test cpu` 4/4, `gpu_editor` 3/3 + soak 1/1 on lavapipe & RTX, `gpu_hud_golden` 7/7 on lavapipe, workspace `clippy -D warnings`, `cargo fmt --check`, `cargo deny check`, `ci-cheap.mjs` 22/22)
-- **Outstanding `human` phases:** Phase 5
+- **Outstanding `human` phases:** none (Phase 5 re-check passed on Linux RTX 3080, 2026-12-20; 5 placement UX tweaks handed to Plan `0170`)
 
 ## Followups
+
+- Handed to [Plan 0170](0170-live-vox-import-and-3d-ghost-placement.md) (owner 2026-12-20, `owner-stills/plan-0169/0169-p5-bottom-belt-pill.png`): remove the floating bottom `belt next | belt before` viewport pill (and Inspector `belt next`/`before` entries) in `svet-editor`, make clip selection a `ComboBox` dropdown, add a `None` / exit-placement choice + auto-exit placement mode when switching Inspector tabs (e.g. `entities` -> `lights`), render 3D entity/structure placement ghosts semi-transparent, and show a live 3D surface placement marker/preview when placing lights on walls.
