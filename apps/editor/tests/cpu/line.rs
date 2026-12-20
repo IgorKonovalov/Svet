@@ -30,6 +30,7 @@ fn the_lines_parse_into_the_tree_and_a_glance() {
                 keys: "F7".into(),
                 range: String::new(),
                 needs: None,
+                choices: Vec::new(),
             },
             EntryRow {
                 group: "g one".into(),
@@ -39,6 +40,7 @@ fn the_lines_parse_into_the_tree_and_a_glance() {
                 keys: String::new(),
                 range: "0.1 m..4 m".into(),
                 needs: None,
+                choices: Vec::new(),
             },
             EntryRow {
                 group: "g two".into(),
@@ -48,6 +50,7 @@ fn the_lines_parse_into_the_tree_and_a_glance() {
                 keys: "pad East".into(),
                 range: String::new(),
                 needs: Some("needs --x".into()),
+                choices: Vec::new(),
             },
         ]
     );
@@ -113,4 +116,26 @@ fn an_empty_files_response_clears_stale_files() {
     assert_eq!(model.tree.files, [("model".into(), "c.rig".into())]);
     model.ask("files", &mut EmptyFiles);
     assert!(model.tree.files.is_empty(), "{:?}", model.tree.files);
+}
+
+/// Plan 0169 Phase 4: `entry` lines accept an optional 9th tab field of pipe-separated enum
+/// choices while remaining backward-compatible with 8-field `entry` lines.
+#[test]
+fn entry_parses_optional_pipe_separated_choices() {
+    let Line::Entry(with_choices) =
+        parse("entry\tlook\tlook\tflip\tlook face\tF7\t-\t-\tface|smooth|corner")
+    else {
+        panic!("expected Entry");
+    };
+    assert_eq!(with_choices.choices, ["face", "smooth", "corner"]);
+
+    let Line::Entry(plain) = parse("entry\tlook\tlamp\tflip\tlamp off\tL\t-\t-") else {
+        panic!("expected Entry");
+    };
+    assert!(plain.choices.is_empty());
+
+    let Line::Entry(dash_choices) = parse("entry\tlook\tlamp\tflip\tlamp off\tL\t-\t-\t-") else {
+        panic!("expected Entry");
+    };
+    assert!(dash_choices.choices.is_empty());
 }

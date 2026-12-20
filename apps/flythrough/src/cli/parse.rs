@@ -70,6 +70,7 @@ impl Args {
             render: None,
             frames: None,
             pace: Pacing::Unthrottled,
+            pace_set: false,
             bench: 0,
             mode: RunMode::Cave,
             shot: SHOTS[0],

@@ -80,6 +80,7 @@ impl Run {
     /// order, withdrawal, budget, full-first radius, missing light and reach, kept in `args`
     /// for the frame and the readings.
     pub(crate) fn apply_modes(&mut self, before: &hud::Modes) {
+        self.bump_state_gen();
         // The badge counts the fields off the profile again on the next frame.
         self.hud.window.off_profile = None;
         // The bloom's settings: the frame takes them each frame; the notice names the change.
@@ -162,6 +163,7 @@ impl Run {
     /// flip that leaves the row as it was says its line in the notice), a number stepped, an
     /// action run as its bind runs it, or an unavailable entry's reason said.
     pub(crate) fn menu_act(&mut self, a: Activated) {
+        self.bump_state_gen();
         match a {
             Activated::Toggle(t) => {
                 let before = self.modes.clone();
@@ -267,7 +269,11 @@ impl Run {
         let placing = self.modes.walkers.belt.on;
         self.toggle_keys(input);
         let now = ms_since(self.start);
-        let lines = self.scroll.add(input.scroll());
+        let lines = if input.button_held(MouseButton::Right) {
+            0
+        } else {
+            self.scroll.add(input.scroll())
+        };
         if lines != 0 {
             self.fill_belt();
             let belt = &mut self.modes.walkers.belt;
@@ -282,7 +288,7 @@ impl Run {
         let l2 = trigger_pressed(&mut self.triggers[0], input.axis(Axis::TriggerL));
         let (left, right) = (
             input.clicked(MouseButton::Left),
-            input.clicked(MouseButton::Right),
+            !self.embedded && input.clicked(MouseButton::Right),
         );
         if placing {
             for (s, &k) in BELT_KEYS.iter().enumerate() {
@@ -327,6 +333,7 @@ impl Run {
 
     /// Runs `act`: the run's method an action's bind and its menu entry both call.
     pub(crate) fn act(&mut self, act: Act) {
+        self.bump_state_gen();
         // An action may move a setting: the badge counts again on the next frame.
         self.hud.window.off_profile = None;
         match act {

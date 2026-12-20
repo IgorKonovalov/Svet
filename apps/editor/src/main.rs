@@ -8,7 +8,8 @@
 static ALLOC: svet_runtime::profiler::Counting = svet_runtime::profiler::Counting;
 
 fn main() {
-    flythrough::app::main_as("svet-editor", |fly| {
+    flythrough::app::main_as("svet-editor", |mut fly| {
+        fly.set_default_pace(svet_app::Pacing::Compositor);
         flythrough::app::run_as(fly, "svet-editor", svet_editor::app::Editor::new)
     });
 }

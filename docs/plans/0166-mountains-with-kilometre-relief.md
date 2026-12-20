@@ -78,6 +78,8 @@ let is_snow = snow_weight_q8 > h;
 
 ### Notes
 
+- Owner visual reference (2026-12-20): Archreon Labs generated terrain (`https://www.youtube.com/watch?v=wHqeuCw6fSI`) — alpine snow-capped ridges above a continuous conifer-carpeted valley; scatter dense far-field conifer canopy height into the clip map so distant valley forests seamlessly meet near-camera grown pines from Plan `0159`.
+
 ### Close triggers
 
 - **Public API changed:** none in `crates/*` (`apps/terrain::MountainSource`, `flythrough --source mountains`)

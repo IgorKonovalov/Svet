@@ -818,6 +818,17 @@ a cheap query.
   elevation map and draggable A/B vertical split while staying `flythrough`-free under
   `--no-default-features`. Phase 4's three UX findings (splitter focus hijack, embedded engine
   `Tab` menu, duplicate HUDs) carry forward to Plan 0169.
+- Editor smoothness, viewport focus, embedded HUD suppression and inspector widgets
+  ([Plan 0169](plans/done/0169-editor-smoothness-rmb-focus-hud-and-inspector.md), closed 2026-12-20,
+  ADR-0124 accepted with Outcome): `svet-editor` defaults active frames to `Pacing::Compositor`
+  (with a `~30 Hz` unfocused `!settled` Wayland fallback and `1 Hz` settled idle sleep), starts
+  with `Cursor::Free` and immediate event-time cursor grab/release, UV-crops the held offscreen
+  scene target during splitter drags until mouse-up, suppresses `Flythrough`'s bitmap HUD via
+  `InspectApp::set_embedded(true)` in favour of `egui` pills and pure `F11` maximized lock, gates
+  `Model::refresh` on host `state_generation()`, and upgrades the Inspector and Scene Hierarchy to
+  `egui::Slider`/`DragValue`, `ComboBox` choices, entity/structure pickers and live instance focus
+  nodes (`+0.50 ms` egui CPU scopes and `0.042 ms` p50 `egui` GPU `PassTimer` on RTX Floor 1080p
+  `ruins`, loaded indicative). Five placement UX tweaks hand forward to Plan 0170.
 
 ### M8: Volumetrics, full-stack physics and debris (initial collapse shipped; full-stack physics in progress, volumetrics open)
 

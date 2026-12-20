@@ -207,7 +207,7 @@ impl Run {
         if self.frame > 0 {
             self.hud.frames.record(dt);
             self.hud.run.wall_ms.push(f64::from(dt) * 1e3);
-            if !self.args.headless {
+            if !self.args.headless && !self.embedded {
                 let h = &mut self.hud;
                 h.meter
                     .tick(f64::from(dt) * 1e3, h.run.wall_ms.newest_first());
@@ -294,6 +294,16 @@ impl Run {
     /// `Select`) shows or hides the stats overlay. Gives what passes on to the rest of the
     /// frame, and `Flow::Exit` when `Esc` ended the run.
     pub(crate) fn key_step<'a>(&mut self, input: &'a Input) -> (Passed<'a>, Option<Flow>) {
+        if self.embedded {
+            // Embedded in `svet-editor` (ADR-0124): suppress the in-engine `Tab` menu, `F2`
+            // bitmap stats overlay, and `Esc` quit prompt; keep `Esc` ending placement mode.
+            self.menu.close();
+            self.sync_ghost();
+            if input.pressed(KeyCode::Escape) && self.modes.walkers.belt.on {
+                self.end_placement("placement off");
+            }
+            return (Passed::All(input), None);
+        }
         let pass = if self.args.tester {
             if input.pressed(KeyCode::F1)
                 && tester_action(TesterInput::Key(KeyCode::F1)) == Some(TesterAction::Help)
@@ -415,7 +425,9 @@ impl Run {
                     println!("{line}");
                 }
             }
-            None => self.fly.update(input, dt),
+            None => self
+                .fly
+                .update_with_qe(input, dt, !self.modes.walkers.belt.on),
         }
         if let Some(p) = &self.modes.pan {
             self.fly.camera.yaw += p.yaw(dt);
@@ -592,9 +604,9 @@ impl Run {
         gfx.frame.advance();
         let (p, tgt) = (&gfx.presenter, gfx.frame.target());
         scoped!("present encode", p.encode(&mut enc, tgt, surface));
-        // The overlay draws on every frame: the stats HUD, or with it off the banner, whose
-        // live queue row always shows.
-        {
+        // The overlay draws on every frame outside embedded editor mode (ADR-0124): the stats
+        // HUD, or with it off the banner, whose live queue row always shows.
+        if !self.embedded {
             let [w, h] = gpu.size;
             gfx.hud.encode_timed(
                 &mut enc,

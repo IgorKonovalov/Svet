@@ -106,6 +106,6 @@ fn is_settled(&self) -> bool // true when camera still, tick held/idle, streamer
 
 ## Followups
 
-- **Phase 4 owner UX findings (splitter focus hijack, embedded engine `Tab` menu, duplicate bitmap/egui HUDs):** tracked in [Plan 0169](../0169-editor-smoothness-rmb-focus-hud-and-inspector.md) (ADR-0124).
+- **Phase 4 owner UX findings (splitter focus hijack, embedded engine `Tab` menu, duplicate bitmap/egui HUDs):** tracked in [Plan 0169](0169-editor-smoothness-rmb-focus-hud-and-inspector.md) (ADR-0124).
 - **Quiet uncapped RTX 3080 ABBA re-read for `svet-editor` vs bare `flythrough`:** noted in `docs/nfr.md` §2 (Phase 1 ABBA ran under CPU cap `3301/4683 MHz`, load `7.21-8.99`).
 - **Non-blocking close-review nits:** `streamed_ruins_editor_settles_and_throttles_idle_redraws` ran `13.64 s` on lavapipe (under its `< 15 s` Phase 4b target, over the general `10 s` soak line); `Editor::egui_gpu_samples` (`apps/editor/src/app.rs`) appends per drawn frame and can move to a fixed ring buffer in [Plan 0171](../0171-in-editor-performance-profiler-tab-and-tracy-support.md).

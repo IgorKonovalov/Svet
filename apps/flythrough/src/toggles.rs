@@ -382,7 +382,8 @@ pub static ACTIONS: &[Action] = &[
         "remove the newest",
         Lights,
         Act::Remove,
-        [Bind::Key(KEY_REMOVE)]
+        [Bind::Key(KEY_REMOVE)],
+        Some(Needs::Removable)
     ),
     action!(
         "fire a light",
@@ -408,7 +409,13 @@ pub static ACTIONS: &[Action] = &[
         Act::BeltStep(-1),
         [Bind::Pad(PadButton::DpadLeft)]
     ),
-    action!("turn the ghost", Entities, Act::Turn, [Bind::Key(KEY_TURN)]),
+    action!(
+        "turn the ghost",
+        Entities,
+        Act::Turn,
+        [Bind::Key(KEY_TURN)],
+        Some(Needs::Placing)
+    ),
     action!("choose a structure", Structures, Act::StructurePicker, []),
     action!(
         "remove aimed entity",
@@ -657,7 +664,7 @@ pub static TOGGLES: &[Toggle] = &[
         press: Press::Menu,
         name: "far normal",
         group: Group::Look,
-        needs: None,
+        needs: Some(Needs::FaceNormals),
         number: None,
         row: HudRow::Look,
         get: |m| crate::LookPreset::far_normal_words(m.look.normal_mode, m.look.far_normal),
@@ -873,7 +880,7 @@ pub static TOGGLES: &[Toggle] = &[
         press: Press::Menu,
         name: "bounce",
         group: Group::Lights,
-        needs: None,
+        needs: Some(Needs::Light),
         number: None,
         row: HudRow::Lights,
         get: lights_words,

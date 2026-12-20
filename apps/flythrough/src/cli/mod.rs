@@ -575,6 +575,8 @@ pub struct Args {
     pub(crate) frames: Option<u32>,
     /// `--pace`: whether the window waits for the compositor's frame callback.
     pub(crate) pace: Pacing,
+    /// Whether `--pace` was passed explicitly on the command line.
+    pub(crate) pace_set: bool,
     pub(crate) bench: u32,
     /// The world the run builds.
     pub(crate) mode: RunMode,

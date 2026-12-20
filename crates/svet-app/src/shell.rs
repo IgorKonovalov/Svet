@@ -70,6 +70,13 @@ pub trait App {
         false
     }
 
+    /// Called once the window exists, before [`init`](Self::init), and on monitor DPI changes,
+    /// with the window's scale factor (`window.scale_factor() as f32`). Not called without a
+    /// window.
+    fn set_scale_factor(&mut self, scale_factor: f32) {
+        let _ = scale_factor;
+    }
+
     /// Called once the device exists, before the first frame.
     fn init(&mut self, gpu: &Gpu);
 
@@ -120,6 +127,46 @@ pub trait App {
     }
 }
 
+/// Tracks the cursor hold applied to the window so [`Shell`] honours [`App::cursor`] at window
+/// creation and immediately after every [`App::window_event`] transition instead of waiting for
+/// the next redraw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CursorState {
+    lock_cursor: bool,
+    applied: Cursor,
+}
+
+impl CursorState {
+    /// Initializes cursor state at window creation from `lock_cursor` and `app.cursor()`.
+    /// Returns `Some(Cursor::Grabbed)` only when both `lock_cursor` is true and `app.cursor()`
+    /// requests [`Cursor::Grabbed`]; an app starting with [`Cursor::Free`] stays unlocked.
+    pub fn initial<A: App + ?Sized>(lock_cursor: bool, app: &A) -> (Self, Option<Cursor>) {
+        let want = app.cursor();
+        let state = Self {
+            lock_cursor,
+            applied: want,
+        };
+        let apply = (lock_cursor && want == Cursor::Grabbed).then_some(Cursor::Grabbed);
+        (state, apply)
+    }
+
+    /// The last cursor mode reported by the app.
+    pub fn current(&self) -> Cursor {
+        self.applied
+    }
+
+    /// Reconciles the applied cursor mode with `app.cursor()` immediately after a window event
+    /// or before a frame. Returns `Some(new_cursor)` when the OS window grab must change.
+    pub fn sync<A: App + ?Sized>(&mut self, app: &A) -> Option<Cursor> {
+        let want = app.cursor();
+        if want == self.applied {
+            return None;
+        }
+        self.applied = want;
+        self.lock_cursor.then_some(want)
+    }
+}
+
 /// What the shell's `about_to_wait` schedules for the next frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RedrawPlan {
@@ -127,6 +174,24 @@ pub enum RedrawPlan {
     RedrawNow(ControlFlow),
     /// Sleep until `at` (`ControlFlow::WaitUntil`) without requesting a redraw yet.
     WaitUntil(Instant),
+}
+
+/// Fallback frame interval (~30 Hz) used while the window is unfocused and the app is still
+/// actively loading, streaming or baking (`idle_redraw_interval().is_none()`), avoiding Wayland
+/// compositor frame-callback starvation without spinning unthrottled (Plan 0169 Phase 4b).
+pub const UNFOCUSED_ACTIVE_INTERVAL: Duration = Duration::from_millis(33);
+
+/// Whether the shell should call `Window::pre_present_notify()` before presenting a frame.
+/// Skipped when the window is unfocused so Wayland compositors that stop delivering
+/// `wl_surface.frame` callbacks to unfocused windows cannot pause background loading, streaming
+/// or baking (Plan 0169 Phase 4b).
+pub fn should_request_frame_callback(
+    pacing: Pacing,
+    focused: bool,
+    idle_interval: Option<Duration>,
+) -> bool {
+    let _ = idle_interval;
+    pacing.frame_callback() && focused
 }
 
 /// Decides whether `about_to_wait` requests a redraw now or sleeps until a deadline.
@@ -141,12 +206,47 @@ pub fn plan_redraw(
     idle_interval: Option<Duration>,
     wake_now: bool,
 ) -> RedrawPlan {
+    plan_redraw_for_focus(
+        now,
+        last_frame,
+        next_deadline,
+        pacing,
+        idle_interval,
+        wake_now,
+        true,
+    )
+}
+
+/// Focus-aware redraw scheduler used by [`Shell::about_to_wait`] (Plan 0169 Phase 4b).
+/// While unfocused and unsettled (`!focused && idle_interval.is_none()`) under compositor-paced
+/// modes, schedules a ~30 Hz (`UNFOCUSED_ACTIVE_INTERVAL`) `WaitUntil` fallback instead of
+/// blocking on compositor frame callbacks so loading, streaming and baking finish in the
+/// background. Once settled (`idle_interval == Some(interval)`), keeps the `1 Hz` idle sleep.
+pub fn plan_redraw_for_focus(
+    now: Instant,
+    last_frame: Option<Instant>,
+    next_deadline: Option<Instant>,
+    pacing: Pacing,
+    idle_interval: Option<Duration>,
+    wake_now: bool,
+    focused: bool,
+) -> RedrawPlan {
     if let Some(interval) = idle_interval {
         if wake_now {
             return RedrawPlan::RedrawNow(pacing.control_flow());
         }
         if let Some(last) = last_frame {
             let at = last + interval;
+            if now < at {
+                return RedrawPlan::WaitUntil(at);
+            }
+        }
+        return RedrawPlan::RedrawNow(ControlFlow::Wait);
+    }
+    if !focused && pacing.frame_callback() {
+        if let Some(last) = last_frame {
+            let fallback = last + UNFOCUSED_ACTIVE_INTERVAL;
+            let at = next_deadline.map_or(fallback, |d| d.max(fallback));
             if now < at {
                 return RedrawPlan::WaitUntil(at);
             }
@@ -284,6 +384,7 @@ pub fn run<A: App>(config: ShellConfig, app: A) -> Result<(), ShellError> {
     );
     event_loop.set_control_flow(config.pacing.control_flow());
     let started = config.start.unwrap_or_else(now);
+    let (cursor, _) = CursorState::initial(config.lock_cursor, &app);
     let mut shell = Shell {
         started,
         presented: false,
@@ -294,7 +395,7 @@ pub fn run<A: App>(config: ShellConfig, app: A) -> Result<(), ShellError> {
         last_frame: None,
         next_deadline: None,
         times: ShellTimes::default(),
-        cursor: Cursor::Grabbed,
+        cursor,
         gate: WindowGate::new([1, 1]),
         wake_now: false,
         error: None,
@@ -592,6 +693,11 @@ impl WindowGate {
         }
     }
 
+    /// Whether the window currently has OS focus.
+    pub(crate) fn is_focused(&self) -> bool {
+        self.focused
+    }
+
     /// Whether either physical surface dimension is zero (minimized / iconified).
     pub(crate) fn is_minimized(&self) -> bool {
         self.size[0] == 0 || self.size[1] == 0
@@ -652,7 +758,7 @@ struct Shell<A> {
     /// and the last present.
     times: ShellTimes,
     /// The pointer's hold the shell last applied ([`App::cursor`]).
-    cursor: Cursor,
+    cursor: CursorState,
     /// Window focus and minimized/size gate.
     gate: WindowGate,
     /// Input or window-state change arrived since the last drawn frame; wakes an idle sleep.
@@ -850,8 +956,10 @@ impl<A: App> Shell<A> {
             caps.present_modes
         );
 
-        if self.config.lock_cursor {
-            grab(&window, Cursor::Grabbed);
+        let (cursor, apply) = CursorState::initial(self.config.lock_cursor, &self.app);
+        self.cursor = cursor;
+        if let Some(mode) = apply {
+            grab(&window, mode);
         }
 
         let info = adapter.get_info();
@@ -886,9 +994,8 @@ impl<A: App> Shell<A> {
         if !self.app.splash(&state.gpu, &view) {
             return;
         }
-        if self.config.pacing.frame_callback() {
-            state.window.pre_present_notify();
-        }
+        // Skip `pre_present_notify` on the one-shot splash frame so switching workspaces during
+        // `App::init` never leaves the first world redraw waiting on a Wayland frame callback.
         state.gpu.queue.present(texture);
         self.presented = true;
         self.mark("first frame presented (the splash)");
@@ -927,19 +1034,16 @@ impl<A: App> Shell<A> {
         let view = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let cursor = self.app.cursor();
-        if cursor != self.cursor {
-            self.cursor = cursor;
-            if self.config.lock_cursor {
-                grab(&state.window, cursor);
-            }
+        if let Some(mode) = self.cursor.sync(&self.app) {
+            grab(&state.window, mode);
         }
         self.app.poll(&mut self.input);
         self.app.shell_times(std::mem::take(&mut self.times));
         let flow = self.app.frame(&state.gpu, &self.input, dt, &view);
         self.input.end_frame();
         let tp = now();
-        if self.config.pacing.frame_callback() {
+        let idle = self.app.idle_redraw_interval();
+        if should_request_frame_callback(self.config.pacing, self.gate.is_focused(), idle) {
             state.window.pre_present_notify();
         }
         state.gpu.queue.present(texture);
@@ -963,6 +1067,8 @@ impl<A: App> ApplicationHandler for Shell<A> {
         match self.create(event_loop) {
             Ok(state) => {
                 self.gate = WindowGate::new(state.gpu.size);
+                self.app
+                    .set_scale_factor(state.window.scale_factor() as f32);
                 self.splash(&state);
                 self.app.init(&state.gpu);
                 self.mark("app initialised");
@@ -984,7 +1090,13 @@ impl<A: App> ApplicationHandler for Shell<A> {
             self.wake_now = true;
         }
         let consumed = match self.state.as_ref() {
-            Some(state) => self.app.window_event(&state.window, &event),
+            Some(state) => {
+                let consumed = self.app.window_event(&state.window, &event);
+                if let Some(mode) = self.cursor.sync(&self.app) {
+                    grab(&state.window, mode);
+                }
+                consumed
+            }
             None => false,
         };
         if let Some(raw) = Raw::of(&event) {
@@ -1015,12 +1127,15 @@ impl<A: App> ApplicationHandler for Shell<A> {
                     event_loop.set_control_flow(ControlFlow::Wait);
                 }
             }
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.app.set_scale_factor(scale_factor as f32);
+            }
             WindowEvent::Focused(focused) => {
                 if let Some(cursor) = self.gate.on_focus(
                     focused,
                     &mut self.input,
                     self.config.lock_cursor,
-                    self.cursor,
+                    self.cursor.current(),
                 ) && let Some(state) = self.state.as_ref()
                 {
                     grab(&state.window, cursor);
@@ -1033,7 +1148,7 @@ impl<A: App> ApplicationHandler for Shell<A> {
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
         if let DeviceEvent::MouseMotion { delta } = event
-            && self.gate.accept_mouse_motion(self.cursor)
+            && self.gate.accept_mouse_motion(self.cursor.current())
         {
             self.input.add_mouse_delta(delta.0, delta.1);
             self.wake_now = true;
@@ -1052,13 +1167,14 @@ impl<A: App> ApplicationHandler for Shell<A> {
             event_loop.set_control_flow(ControlFlow::Wait);
             return;
         }
-        let plan = plan_redraw(
+        let plan = plan_redraw_for_focus(
             now(),
             self.last_frame,
             self.next_deadline,
             self.config.pacing,
             self.app.idle_redraw_interval(),
             self.wake_now,
+            self.gate.is_focused(),
         );
         match plan {
             RedrawPlan::WaitUntil(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),

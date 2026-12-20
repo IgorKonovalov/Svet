@@ -270,6 +270,7 @@ fn run_flags() -> Vec<Flag<Parsing>> {
             "wait for the compositor's frame callback or not",
             |p: &mut Parsing, v| {
                 p.args.pace = v.named(Pacing::from_word, "free or compositor")?;
+                p.args.pace_set = true;
                 Ok(())
             },
         ),

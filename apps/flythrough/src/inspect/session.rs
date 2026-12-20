@@ -38,6 +38,18 @@ pub(crate) trait MenuHost {
     fn page(&mut self, page: Page, text: &mut String, colors: &mut Vec<HudColor>);
     fn open(&mut self, kind: super::files::Kind, value: &str) -> Result<(), String>;
     fn hold(&mut self, hold: Hold) -> (bool, u64);
+    /// Switches the world source directly by name (`cave`, `outdoor`, `ruins`, `showcase`).
+    fn open_source(&mut self, _name: &str) -> Result<(), String> {
+        Err("source switching not supported".to_owned())
+    }
+    /// Focuses/selects a live scene hierarchy node by id (`entity-N`, `light-N`, `structure-N`).
+    fn focus(&mut self, _id: &str) -> Result<String, String> {
+        Err("focus not supported".to_owned())
+    }
+    /// Monotonic generation bumped when host settings, scene hierarchy, or placements mutate.
+    fn state_generation(&self) -> u64 {
+        0
+    }
     fn contour(&self, _size: u32, _step: u32) -> Option<ElevationGrid> {
         None
     }
@@ -98,6 +110,10 @@ macro_rules! impl_menu_host_as_inspect_host {
                 $crate::inspect::session::flythrough_hello()
             }
 
+            fn state_generation(&self) -> u64 {
+                $crate::inspect::session::MenuHost::state_generation(self)
+            }
+
             fn tree(&mut self, out: &mut Vec<String>) {
                 $crate::inspect::session::menu_tree(self, out);
             }
@@ -152,6 +168,20 @@ macro_rules! impl_menu_host_as_inspect_host {
                 step: u32,
             ) -> Option<$crate::inspect::session::ElevationGrid> {
                 $crate::inspect::session::MenuHost::contour(self, size, step)
+            }
+
+            fn focus(&mut self, id: Option<&str>) -> String {
+                match id {
+                    Some(id) => match $crate::inspect::session::MenuHost::focus(self, id) {
+                        Ok(words) => format!(
+                            "ok\tfocus\t{}\t{}",
+                            $crate::inspect::tree::field(id),
+                            $crate::inspect::tree::field(&words)
+                        ),
+                        Err(why) => $crate::inspect::session::err(2, why),
+                    },
+                    None => $crate::inspect::session::err(2, "focus needs a node id"),
+                }
             }
         }
     };
@@ -213,7 +243,23 @@ impl MenuHost for Sink {
                 }
             }
             Activated::Action(act) => self.acts.push(act),
-            Activated::Refused(_) | Activated::Choose { .. } | Activated::Assign { .. } => {}
+            Activated::Choose { item } => {
+                if !self.modes.walkers.belt.filled() {
+                    let structures = self.modes.structures.order();
+                    let order = crate::entities::belt::entity_order(&self.modes.walkers.library);
+                    self.modes.walkers.belt.fill(&order, &structures);
+                }
+                let belt = &mut self.modes.walkers.belt;
+                let s = match belt.slot_of(item) {
+                    Some(s) => s,
+                    None => {
+                        belt.assign(belt.selected, item);
+                        belt.selected
+                    }
+                };
+                belt.select(s, self.now_ms);
+            }
+            Activated::Refused(_) | Activated::Assign { .. } => {}
         }
     }
 
