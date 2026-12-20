@@ -22,6 +22,11 @@ Remaining multi-round `svet-editor` (`egui`, `ADR-0115`) items after [Plan 0164]
 Every setting, toggle, slider and action in `svet-editor`'s Inspector and top bar should show a concise hover tooltip explaining what it changes, its units/tradeoffs and any preconditions (sourced directly from `svet-inspect` / `toggles` metadata so tooltips never drift from the code), paired with an extensive `docs/editor.md` guide featuring screenshots, workflow walkthroughs and runnable examples (importing `.vox` assets, placing lights/entities/structures, worldgen contour/A-B overlays, and reading the `Profiler` tab).
 **Pick up:** right after [Plans 0170](../plans/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md) settle the core `svet-editor` UI.
 
+## Unified editor and engine tool modes and exit UX (owner, 2026-12-20)
+
+Placement and editing modes (entity placement, structure stamping, light placement, carve/dig, and camera flight) grew incrementally and need one coherent, intuitive tool state machine across both `svet-editor` and bare `flythrough`: an explicit active-tool indicator, one consistent unambiguous cancel/exit key inside the viewport, predictable transitions between tools and flight, and clean mode handoffs.
+**Pick up:** dedicated `/architect` interview + focused editor-UX plan right after [Plans 0170](../plans/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md).
+
 ## Heightmap import and greedy-meshed glTF and OBJ export in svet-assets (owner, 2026-12-19)
 
 `svet-assets` imports `.vox`, `.rig`, `.materials` and `.voxtext` only (`backlog-archive.md` holds mesh-to-prefab voxelization), whereas peer tools (Avoyd, GVOX, `godot_voxel`) also ingest 16-bit heightfields and export carved structures as polygon meshes for DCC round-tripping. Add a deterministic 16-bit PNG/raw heightmap loader feeding `WorldSource` / `Curve` and an offline binary-greedy-meshed `.obj` / minimal `.gltf` exporter over any `Prefab` or `ChunkExtent`.
