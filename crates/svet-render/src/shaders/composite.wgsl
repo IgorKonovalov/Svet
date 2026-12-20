@@ -295,46 +295,54 @@ fn media(c: vec3<f32>, ap: vec4<f32>, h_m: f32, d: vec3<f32>, t_m: f32, ex: f32,
     return o;
 }
 
-// A miss's distance under the mist: past any hit, so a level or downward ray under its base
-// never leaves it.
-const MIST_FAR_M: f32 = 1e5;
-
-// The mist's optical depth from altitude `h_m` metres along zenith cosine `dz` over `t_m`
-// metres: the density `sky.mist.x` under its base `sky.mist.z`, falling by `e` each falloff
-// `sky.mist.y` over it. The path splits at the base plane: the share `below` under it at the
-// full density, the rest from heights `u0` to `u1` over the base in closed form,
-// `L exp(-u0 / F) (1 - exp(-x)) / x` with `x = (u1 - u0) / F`.
-fn mist_depth(h_m: f32, dz: f32, t_m: f32) -> f32 {
-    let f = sky.mist.y;
-    let a = h_m - sky.mist.z;
-    let lo = min(a, a + dz * t_m);
-    let hi = max(a, a + dz * t_m);
-    let below = select(select(0.0, 1.0, lo < 0.0), clamp(-lo / (hi - lo), 0.0, 1.0), hi > lo);
-    let u0 = max(lo, 0.0);
-    let x = (max(hi, 0.0) - u0) / f;
-    let tail = select(1.0 - 0.5 * x, (1.0 - exp(-x)) / x, x > 1e-3);
-    return sky.mist.x * t_m * (below + (1.0 - below) * exp(-u0 / f) * tail);
-}
-
 // The light the mist at altitude `h_m` metres scatters toward the camera along `d`, per unit
 // of its optical depth (albedo one), not pre-exposed: the sky's mean radiance over the upper
 // hemisphere (`E_sky` up over pi), and the key light through the atmosphere and the mist's
 // own slant depth toward it, by Henyey-Greenstein at the mist's g. No terrain shadows it.
-fn mist_light(h_m: f32, d: vec3<f32>) -> vec3<f32> {
-    return mist_light_gated(h_m, d, 1.0);
+fn mist_sun_only(h_m: f32, d: vec3<f32>) -> vec3<f32> {
+    if ((sky.flags & SKY_KEY) == 0u) {
+        return vec3<f32>(0.0);
+    }
+    let l = sky.key_dir;
+    let g = sky.mist.w;
+    let k = 1.0 + g * g - 2.0 * g * dot(d, l);
+    let phase = (1.0 - g * g) / (4.0 * PI * k * sqrt(k));
+    let slant = exp(-mist_depth(h_m, l.z, MIST_FAR_M));
+    return sky.key_e * transmittance(h_m, l.z) * slant * phase;
 }
 
-fn mist_light_gated(h_m: f32, d: vec3<f32>, sun_gate: f32) -> vec3<f32> {
-    var j = sky_e[5].xyz / PI;
-    if ((sky.flags & SKY_KEY) != 0u && sun_gate > 0.0) {
-        let l = sky.key_dir;
-        let g = sky.mist.w;
-        let k = 1.0 + g * g - 2.0 * g * dot(d, l);
-        let phase = (1.0 - g * g) / (4.0 * PI * k * sqrt(k));
-        let slant = exp(-mist_depth(h_m, l.z, MIST_FAR_M));
-        j += sky.key_e * transmittance(h_m, l.z) * slant * phase * sun_gate;
+fn mist_light(h_m: f32, d: vec3<f32>) -> vec3<f32> {
+    return sky_e[5].xyz / PI + mist_sun_only(h_m, d);
+}
+
+// Column shadow gate for ground-mist direct sun scatter beyond `SHAFT_MAX_M` (`64 m`), stopping
+// sunset forward-scatter bloom onto shadowed walls/cliffs past the near shaft march range.
+fn far_mist_sun_gate(r: Ray, rec: HitRecord, max_v: f32) -> f32 {
+    if (!rec.found || sky.key_dir.z <= 0.0) {
+        return select(0.0, 1.0, sky.key_dir.z > 0.0);
     }
-    return j;
+    let t_far = min(rec.t, 4000.0);
+    let p_mid = r.o + r.d * (0.5 * (max_v + t_far));
+    let denom = dot(sky.key_dir, rec.n);
+    if (denom < -0.05) {
+        let u_plane = dot(rec.p - p_mid, rec.n) / denom;
+        if (u_plane > 0.0 && u_plane < 2000.0) {
+            let q = p_mid + sky.key_dir * (u_plane + 2.0);
+            let top = column_top_if_loaded(q);
+            if (top != COLUMN_NONE_I && f32(top) + 1.0 > q.z) {
+                return 0.0;
+            }
+        }
+    }
+    let dists = array<f32, 3>(32.0, 128.0, 512.0);
+    for (var i = 0; i < 3; i++) {
+        let q = p_mid + sky.key_dir * dists[i];
+        let top = column_top_if_loaded(q);
+        if (top != COLUMN_NONE_I && f32(top) + 1.0 > q.z) {
+            return 0.0;
+        }
+    }
+    return 1.0;
 }
 
 // Depth-aware 3x3 bilateral upsample of `shaft_in` (quarter-res near 3D-shadowed volumetric
@@ -427,8 +435,9 @@ fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
     }
     let brute = (sky.flags & SKY_AERIAL_BRUTE) != 0u;
     let max_v = shaft_max_vox();
+    let shaft_active = !brute && (sky.flags & SKY_KEY) != 0u && (rec.found || (t_ap > 0.0 && r.d.z < 0.0));
     var shaft = vec3<f32>(0.0);
-    if (!brute && t_ap > 0.0 && (sky.flags & SKY_KEY) != 0u) {
+    if (shaft_active && t_ap > 0.0) {
         shaft = shaft_at(px, select(max_v, rec.t, rec.found));
     }
     // When an outdoor camera looks into a roofed interior (doorway, porch, cave mouth), only
@@ -483,15 +492,24 @@ fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
         }
         o = o * mix(1.0, ap.a, w) + ap.xyz * (w * ex / sky.view_scale);
     }
-    if (any(shaft > vec3<f32>(0.0))) {
-        o += shaft * (ex / sky.view_scale);
-    }
     if (w > 0.0 && t > 0.0 && sky.mist.x > 0.0) {
         let tr = mix(1.0, exp(-mist_depth(h, r.d.z, t)), w);
         let u = h - sky.mist.z + min(r.d.z * t, 0.0);
-        let near_key = !brute && rec.found && rec.t <= max_v && (sky.flags & SKY_KEY) != 0u;
-        let sun_gate = select(1.0, clamp(luminance(shaft) / 1e-3, 0.0, 1.0), near_key);
-        o = o * tr + (1.0 - tr) * mist_light_gated(sky.mist.z + max(u, 0.0), r.d, sun_gate) * ex;
+        if (shaft_active) {
+            o = o * tr + (1.0 - tr) * (sky_e[5].xyz / PI) * ex;
+            if (t > SHAFT_MAX_M) {
+                let tr_near = mix(1.0, exp(-mist_depth(h, r.d.z, SHAFT_MAX_M)), w);
+                let far_gate = far_mist_sun_gate(r, rec, max_v);
+                if (far_gate > 0.0) {
+                    o += max(tr_near - tr, 0.0) * mist_sun_only(sky.mist.z + max(u, 0.0), r.d) * (far_gate * ex);
+                }
+            }
+        } else {
+            o = o * tr + (1.0 - tr) * mist_light(sky.mist.z + max(u, 0.0), r.d) * ex;
+        }
+    }
+    if (any(shaft > vec3<f32>(0.0))) {
+        o += shaft * (ex / sky.view_scale);
     }
     return o;
 }
@@ -504,18 +522,40 @@ fn far_haze(px: vec2<i32>, d: vec3<f32>, ex: f32) -> vec3<f32> {
     let flat = vec2<f32>(d.x, d.y);
     let hz = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(normalize(flat), 0.0), dot(flat, flat) > 0.0);
     let o = pixel_ray(vec2<u32>(px)).o;
+    let h_m = sky_altitude(o);
     let t_m = params.far_seam.w * sky.voxel_size;
     var ap = vec4<f32>(0.0, 0.0, 0.0, 1.0);
     let brute = (sky.flags & SKY_AERIAL_BRUTE) != 0u;
+    var shaft = vec3<f32>(0.0);
     if (brute) {
         ap = textureLoad(aerial_in, px, 0);
     } else if (t_m > 0.0) {
         ap = aerial_at(aerial_in, aerial_uv(d), t_m);
         if ((sky.flags & SKY_KEY) != 0u) {
-            ap = vec4<f32>(ap.xyz + shaft_at(px, shaft_max_vox()), ap.a);
+            shaft = shaft_at(px, shaft_max_vox());
         }
     }
-    return media(sky_radiance(hz) * ex, ap, sky_altitude(o), d, t_m, ex, 1.0);
+    var out = sky_radiance(hz) * ex;
+    if ((sky.flags & SKY_AERIAL) != 0u) {
+        out = out * ap.a + ap.xyz * (ex / sky.view_scale);
+    }
+    if (sky.mist.x > 0.0) {
+        let tr = exp(-mist_depth(h_m, d.z, t_m));
+        let u = h_m - sky.mist.z + min(d.z * t_m, 0.0);
+        if (!brute && t_m > 0.0 && (sky.flags & SKY_KEY) != 0u) {
+            out = out * tr + (1.0 - tr) * (sky_e[5].xyz / PI) * ex;
+            if (t_m > SHAFT_MAX_M) {
+                let tr_near = exp(-mist_depth(h_m, d.z, SHAFT_MAX_M));
+                out += max(tr_near - tr, 0.0) * mist_sun_only(sky.mist.z + max(u, 0.0), d) * ex;
+            }
+        } else {
+            out = out * tr + (1.0 - tr) * mist_light(sky.mist.z + max(u, 0.0), d) * ex;
+        }
+    }
+    if (any(shaft > vec3<f32>(0.0))) {
+        out += shaft * (ex / sky.view_scale);
+    }
+    return out;
 }
 
 // Writes pixel `px`'s colour; returns its meter term in the shaded view, else zero.

@@ -73,6 +73,23 @@ fn level_column_top(x: vec2<i32>) -> i32 {
     return -2147483647 - 1;
 }
 
+// The column map's top at `p`'s voxel column if that column is loaded (near `column_map` inside
+// the mirror window, else `level_columns` in far clip levels), or `COLUMN_NONE_I` when unloaded
+// without clamping to the near window's edge (Plan 0155).
+fn column_top_if_loaded(p: vec3<f32>) -> i32 {
+    let lo = params.window_min.xy * 64;
+    let hi = (params.window_min.xy + params.window_size.xy) * 64 - vec2<i32>(1);
+    let raw = vec2<i32>(floor(p.xy));
+    if (all(raw >= lo) && all(raw <= hi)) {
+        let c = vec2<i32>(raw.x >> 6u, raw.y >> 6u);
+        let w = params.window_size.xy;
+        let tile = ((c % w) + w) % w;
+        let local = (raw - c * 64) / COLUMN_CELL;
+        return textureLoad(column_map, tile * COLUMN_CELLS + local, 0).x;
+    }
+    return level_column_top(raw);
+}
+
 // The column map's top at `p`'s voxel column: inside the near window reads `column_map`; outside
 // it reads `level_columns` when clip levels are placed (Plan 0153 Phase 2), else clamps into the
 // near window's footprint.

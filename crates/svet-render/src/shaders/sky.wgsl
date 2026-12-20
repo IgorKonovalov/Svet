@@ -117,6 +117,27 @@ fn key_light_at(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     return sky.key_e * transmittance(sky_altitude(p), l.z) * max(dot(n, l), 0.0);
 }
 
+// A miss's distance under the mist: past any hit, so a level or downward ray under its base
+// never leaves it.
+const MIST_FAR_M: f32 = 1e5;
+
+// The mist's optical depth from altitude `h_m` metres along zenith cosine `dz` over `t_m`
+// metres: the density `sky.mist.x` under its base `sky.mist.z`, falling by `e` each falloff
+// `sky.mist.y` over it. The path splits at the base plane: the share `below` under it at the
+// full density, the rest from heights `u0` to `u1` over the base in closed form,
+// `L exp(-u0 / F) (1 - exp(-x)) / x` with `x = (u1 - u0) / F`.
+fn mist_depth(h_m: f32, dz: f32, t_m: f32) -> f32 {
+    let f = sky.mist.y;
+    let a = h_m - sky.mist.z;
+    let lo = min(a, a + dz * t_m);
+    let hi = max(a, a + dz * t_m);
+    let below = select(select(0.0, 1.0, lo < 0.0), clamp(-lo / (hi - lo), 0.0, 1.0), hi > lo);
+    let u0 = max(lo, 0.0);
+    let x = (max(hi, 0.0) - u0) / f;
+    let tail = select(1.0 - 0.5 * x, (1.0 - exp(-x)) / x, x > 1e-3);
+    return sky.mist.x * t_m * (below + (1.0 - below) * exp(-u0 / f) * tail);
+}
+
 // The aerial-perspective volume (sky_aerial.wgsl, ADR-0030): the prelude's AERIAL_XY x
 // AERIAL_XY froxels over view 0's frustum by AERIAL_XY depth slices, slice k ending at
 // AERIAL_DEPTH_KM ((k + 1) / AERIAL_XY)^2; an atlas whose slice k spans x from AERIAL_XY k.

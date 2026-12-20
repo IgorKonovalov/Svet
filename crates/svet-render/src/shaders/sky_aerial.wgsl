@@ -38,19 +38,16 @@ fn point_in_window(w: vec3<f32>) -> bool {
     return all(w >= bmin) && all(w < bmax);
 }
 
-// Fast 6-tap clip-level column shadow check along `d_sun` beyond `p` when far clip levels
-// are active, catching mountain/terrain occlusion out to ~2 km.
+// Fast 6-tap column shadow check along `d_sun` beyond `p`, checking both the near mirror
+// column map and far clip levels without clamping past loaded bounds.
 fn far_sun_vis_column(p: vec3<f32>, d_sun: vec3<f32>) -> f32 {
     if (d_sun.z <= 0.0) {
         return 0.0;
     }
-    if (far.levels == 0u) {
-        return 1.0;
-    }
     let dists = array<f32, 6>(32.0, 96.0, 224.0, 480.0, 1024.0, 2048.0);
     for (var i = 0; i < 6; i++) {
         let q = p + d_sun * dists[i];
-        let top = level_column_top(vec2<i32>(floor(q.xy)));
+        let top = column_top_if_loaded(q);
         if (top != COLUMN_NONE_I && f32(top) + 1.0 > q.z) {
             return 0.0;
         }
@@ -82,12 +79,11 @@ fn aerial_sun_vis(w: vec3<f32>, d_sun: vec3<f32>) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     if (point_in_window(w)) {
-        let max_v = min(shaft_max_vox(), 192.0);
         march_material = false;
         coarse_span = vec2<f32>(0.0, BIG);
         brick_coarse_t = 8.0;
         sky_rule = true;
-        let hit0 = march(w, d_sun, max_v, false).found;
+        let hit0 = march(w, d_sun, BIG, false).found;
         sky_rule = false;
         brick_coarse_t = BIG;
         coarse_span = vec2<f32>(BIG, -BIG);
@@ -97,7 +93,7 @@ fn aerial_sun_vis(w: vec3<f32>, d_sun: vec3<f32>) -> vec3<f32> {
         }
         let saw_t = walk.saw_translucent;
         let end_w = march_end;
-        let end0 = min(max(dot(end_w - w, d_sun), 0.0), max_v);
+        let end0 = max(dot(end_w - w, d_sun), 0.0);
         if (far_sun_vis_column(end_w, d_sun) <= 0.0) {
             return vec3<f32>(0.0);
         }
@@ -263,15 +259,36 @@ fn sky_shaft(@builtin(global_invocation_id) gid: vec3<u32>) {
     let dust_elev = smoothstep(0.02, 0.22, sky.key_dir.z);
     let indoor_scatter = sky.key_e * transmittance(max(h_mid, 0.0) * 1000.0, sky.key_dir.z)
         * dust_phase * (0.0010 * dust_elev * step_m) * sky.view_scale;
+    // Near ground-mist direct sun scatter (0..SHAFT_MAX_M): integrated with the same 3D
+    // `aerial_sun_vis` walk as near haze so low sunset mist never blooms through shadowed walls.
+    let has_mist = sky.mist.x > 0.0;
+    var mist_sun_base = vec3<f32>(0.0);
+    if (has_mist) {
+        let gm = sky.mist.w;
+        let km = 1.0 + gm * gm - 2.0 * gm * cos_t;
+        let mist_phase = (1.0 - gm * gm) / (4.0 * PI * km * sqrt(km));
+        mist_sun_base = sky.key_e * transmittance(max(h_mid, 0.0) * 1000.0, sky.key_dir.z)
+            * mist_phase * sky.view_scale;
+    }
     let step_tv = exp(-m.extinction * dt_km);
     var acc_l = vec3<f32>(0.0);
     var tv = vec3<f32>(1.0);
+    var mist_tv = 1.0;
     for (var i = 0u; i < n; i++) {
         let t_vox = (f32(i) + bayer) * step_vox;
         let w = ray.o + d * t_vox;
+        let out_w = aerial_point_outdoors(w);
+        var d_tau = 0.0;
+        var step_mist_tv = 1.0;
+        var h_w = 0.0;
+        if (has_mist && out_w) {
+            h_w = sky_altitude(w);
+            let above_m = max(h_w - sky.mist.z, 0.0);
+            d_tau = sky.mist.x * exp(-above_m / sky.mist.y) * step_m;
+            step_mist_tv = exp(-d_tau);
+        }
         let vis = aerial_sun_vis(w, sky.key_dir);
         if (any(vis > vec3<f32>(0.0))) {
-            let out_w = aerial_point_outdoors(w);
             let peak = max(vis.x, max(vis.y, vis.z));
             let trough = min(vis.x, min(vis.y, vis.z));
             let chroma = clamp((peak - trough) / max(peak, 1e-4), 0.0, 1.0);
@@ -282,9 +299,15 @@ fn sky_shaft(@builtin(global_invocation_id) gid: vec3<u32>) {
                 out_w,
             );
             let local_s = select(step_scatter + indoor_scatter, step_scatter, out_w);
-            acc_l += tv * local_s * shaft_vis;
+            acc_l += tv * mist_tv * local_s * shaft_vis;
+            if (has_mist && out_w && d_tau > 0.0) {
+                let slant = exp(-mist_depth(max(h_w, sky.mist.z), sky.key_dir.z, MIST_FAR_M));
+                let one_m = select(1.0 - step_mist_tv, d_tau * (1.0 - 0.5 * d_tau), d_tau < 0.01);
+                acc_l += tv * mist_tv * one_m * mist_sun_base * slant * vis;
+            }
         }
         tv *= step_tv;
+        mist_tv *= step_mist_tv;
     }
     let packed = clamp(acc_l * SHAFT_PACK_SCALE, vec3<f32>(0.0), vec3<f32>(HDR_MAX));
     textureStore(aerial_out, vec2<i32>(gid.xy), vec4<f32>(packed, t_end));
