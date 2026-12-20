@@ -252,6 +252,8 @@ impl Flythrough {
             opened: None,
             retree: false,
             flight: None,
+            prev_camera: None,
+            still_frames: 0,
         });
     }
 
@@ -292,6 +294,12 @@ impl Flythrough {
     /// time in seconds); `None` before the run or on its first frame.
     pub fn glance(&self, dt: f32) -> Option<crate::inspect::Glance> {
         self.run.as_ref()?.glance(dt)
+    }
+
+    /// Whether camera, simulation tick, streamer and bake queue are settled so `svet-editor`
+    /// may throttle idle redraws to a 1 Hz glance heartbeat.
+    pub fn is_settled(&self) -> bool {
+        self.switching.is_none() && self.run.as_ref().is_some_and(Run::is_settled)
     }
 
     /// The streamed run, its world's build joined first when it is still on its thread.

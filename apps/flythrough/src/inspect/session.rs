@@ -11,7 +11,7 @@ use crate::toggles::{Act, press};
 use svet_render::hud::HudColor;
 
 pub use svet_runtime::inspect::session::{
-    Glance, Hello, Hold, Host, REPLIES, Roles, STREAMS, Session, VERBS, VERSION, err,
+    ElevationGrid, Glance, Hello, Hold, Host, REPLIES, Roles, STREAMS, Session, VERBS, VERSION, err,
 };
 
 /// The pages `rows` answers for the fly-through.
@@ -38,6 +38,9 @@ pub(crate) trait MenuHost {
     fn page(&mut self, page: Page, text: &mut String, colors: &mut Vec<HudColor>);
     fn open(&mut self, kind: super::files::Kind, value: &str) -> Result<(), String>;
     fn hold(&mut self, hold: Hold) -> (bool, u64);
+    fn contour(&self, _size: u32, _step: u32) -> Option<ElevationGrid> {
+        None
+    }
 }
 
 pub(crate) fn menu_tree(host: &dyn MenuHost, out: &mut Vec<String>) {
@@ -141,6 +144,14 @@ macro_rules! impl_menu_host_as_inspect_host {
 
             fn hold(&mut self, hold: $crate::inspect::session::Hold) -> (bool, u64) {
                 $crate::inspect::session::MenuHost::hold(self, hold)
+            }
+
+            fn contour(
+                &mut self,
+                size: u32,
+                step: u32,
+            ) -> Option<$crate::inspect::session::ElevationGrid> {
+                $crate::inspect::session::MenuHost::contour(self, size, step)
             }
         }
     };

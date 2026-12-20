@@ -12,13 +12,19 @@
 use crate::chrome::{Chrome, glance_words};
 pub use crate::chrome::{Layout, snap};
 use crate::link::Link;
+use crate::ui::overlay::{OverlayState, ViewportTextures, render_contour_rgba};
 use crate::ui::{Model, TREE_EVERY_FRAMES};
+use std::time::Duration;
 use svet_app::winit::event::{ElementState, MouseButton, WindowEvent};
 use svet_app::winit::keyboard::{KeyCode, PhysicalKey};
 use svet_app::winit::window::Window;
-use svet_app::{App, Cursor, Flow, Gpu, Input, ShellTimes};
-use svet_render::wgpu;
+use svet_app::{App, Axis, Cursor, Flow, Gpu, Input, PadButton, ShellTimes};
+use svet_render::{PassTimer, wgpu};
 use svet_runtime::inspect::{Glance, Roles, Session};
+
+/// Redraw interval used by [`Editor`] when the hosted app is settled and no input is pending
+/// (1 Hz glance heartbeat).
+pub const IDLE_HEARTBEAT: Duration = Duration::from_secs(1);
 
 /// Application seam wrapped by [`Editor`] (ADR-0115): any [`svet_app::App`] speaking the
 /// `svet-inspect` line protocol can be hosted inside the editor window without linking
@@ -37,6 +43,11 @@ pub trait InspectApp: App {
     /// Static editor UI role hints (toolbar, wheel, main menus, fixed key rows).
     fn roles(&self) -> Roles {
         Roles::default()
+    }
+    /// Whether the hosted app is settled (camera still, tick held/idle, streamer and bake queue
+    /// drained) so the editor may throttle redraws to [`IDLE_HEARTBEAT`]. Defaults to `false`.
+    fn is_settled(&self) -> bool {
+        false
     }
 }
 
@@ -65,6 +76,10 @@ impl InspectApp for flythrough::app::Flythrough {
     fn roles(&self) -> Roles {
         flythrough::inspect::roles::ROLES
     }
+
+    fn is_settled(&self) -> bool {
+        flythrough::app::Flythrough::is_settled(self)
+    }
 }
 
 /// The run's offscreen target, at the scene panel's size, and its texture in egui.
@@ -78,6 +93,12 @@ struct Scene {
 /// The scene target's uses: the run renders into it, egui samples it, a test reads it back.
 const SCENE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT
     .union(wgpu::TextureUsages::TEXTURE_BINDING)
+    .union(wgpu::TextureUsages::COPY_SRC);
+
+/// Pinned reference capture texture's uses: GPU copy destination from the live scene, sampled by
+/// egui for the A/B vertical split overlay, and readable by tests.
+const REF_SCENE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDING
+    .union(wgpu::TextureUsages::COPY_DST)
     .union(wgpu::TextureUsages::COPY_SRC);
 
 /// The editor: any [`InspectApp`], its protocol session, and egui's state.
@@ -94,13 +115,27 @@ pub struct Editor<A> {
     /// The last frame's cursor shape and other window requests, applied at the next redraw.
     platform: Option<egui::PlatformOutput>,
     renderer: Option<egui_wgpu::Renderer>,
+    /// GPU timestamp timer around `egui-wgpu`'s render pass when `TIMESTAMP_QUERY` is available.
+    egui_timer: Option<PassTimer>,
+    /// Most recent resolved `egui-wgpu` GPU pass duration in milliseconds.
+    egui_gpu_ms: Option<f64>,
+    /// Resolved `egui-wgpu` GPU pass samples collected over the session for exit summaries.
+    egui_gpu_samples: Vec<f64>,
     scene: Option<Scene>,
+    /// Pinned reference capture (`A`) for the A/B vertical split comparison overlay.
+    ref_scene: Option<Scene>,
+    /// Rasterized top-down elevation/contour map texture managed by `egui`.
+    contour_tex: Option<egui::TextureHandle>,
     /// The size the run was last told of (its `init` or `resized`).
     run_size: [u32; 2],
     /// The scene panel's rect in pixels, `[x, y, w, h]`, from the last layout.
     scene_px: [u32; 4],
     /// Set when the view gave the input back: the next poll releases the keys the run holds.
     release: bool,
+    /// Pending input, window event, or inspect command since the last settled frame.
+    input_dirty: bool,
+    /// Whether `egui` asked for an immediate repaint (zero delay) on the last frame.
+    egui_repaint_now: bool,
     frames: u64,
 }
 
@@ -175,10 +210,17 @@ impl<A: InspectApp> Editor<A> {
             raw: None,
             platform: None,
             renderer: None,
+            egui_timer: None,
+            egui_gpu_ms: None,
+            egui_gpu_samples: Vec::new(),
             scene: None,
+            ref_scene: None,
+            contour_tex: None,
             run_size: [0, 0],
             scene_px: [0, 0, 0, 0],
             release: false,
+            input_dirty: true,
+            egui_repaint_now: false,
             frames: 0,
         }
     }
@@ -191,6 +233,22 @@ impl<A: InspectApp> Editor<A> {
     /// The run's offscreen target, once the first frame made it.
     pub fn scene_texture(&self) -> Option<&wgpu::Texture> {
         self.scene.as_ref().map(|s| &s.texture)
+    }
+
+    /// The pinned reference capture `A` texture, once captured.
+    pub fn reference_texture(&self) -> Option<&wgpu::Texture> {
+        self.ref_scene.as_ref().map(|s| &s.texture)
+    }
+
+    /// Viewport overlay state (top-down contour map and A/B vertical split).
+    pub fn overlay(&self) -> &OverlayState {
+        &self.chrome.overlay
+    }
+
+    /// Mutably borrow the viewport overlay state (marks the editor dirty so the next frame draws).
+    pub fn overlay_mut(&mut self) -> &mut OverlayState {
+        self.input_dirty = true;
+        &mut self.chrome.overlay
     }
 
     /// The panels' fill, as the bytes of a pixel the panels cover and draw nothing on.
@@ -206,6 +264,67 @@ impl<A: InspectApp> Editor<A> {
     /// The panels' model.
     pub fn model(&self) -> &Model {
         &self.chrome.model
+    }
+
+    /// Borrow the hosted [`InspectApp`].
+    pub fn app(&self) -> &A {
+        &self.app
+    }
+
+    /// Mutably borrow the hosted [`InspectApp`].
+    pub fn app_mut(&mut self) -> &mut A {
+        &mut self.app
+    }
+
+    /// Most recent non-blocking `egui-wgpu` GPU pass duration in milliseconds.
+    pub fn egui_gpu_ms(&self) -> Option<f64> {
+        self.egui_gpu_ms
+    }
+
+    /// Blocking readback of the latest resolved `egui-wgpu` GPU pass duration in milliseconds.
+    /// Returns `None` when the device lacks `TIMESTAMP_QUERY` or no pass has been timed yet.
+    pub fn read_egui_gpu_ms(&mut self) -> Option<f64> {
+        let timer = self.egui_timer.as_ref()?;
+        let ms = timer.read_ms();
+        self.egui_gpu_ms = Some(ms);
+        self.egui_gpu_samples.push(ms);
+        Some(ms)
+    }
+
+    /// Whether the editor is currently eligible to throttle redraws to [`IDLE_HEARTBEAT`].
+    pub fn is_idle_throttled(&self) -> bool {
+        self.frames > 0 && !self.input_dirty && !self.egui_repaint_now && self.app.is_settled()
+    }
+
+    /// Marks the editor dirty on input or external mutation so the next redraw runs immediately.
+    pub fn mark_input_dirty(&mut self) {
+        self.input_dirty = true;
+    }
+
+    /// Sends one `svet-inspect` command line directly into the hosted app and wakes the editor
+    /// out of idle throttling so the next frame renders immediately.
+    pub fn send_inspect_line(&mut self, line: &str) -> Vec<String> {
+        self.input_dirty = true;
+        let mut link = RunLink {
+            app: &mut self.app,
+            session: &mut self.session,
+        };
+        let replies = self.chrome.model.send(line, &mut link);
+        self.chrome.status = format!(
+            "{}  ->  {}",
+            line.replace('\t', " "),
+            replies
+                .first()
+                .map_or(String::new(), |r| r.replace('\t', " "))
+        );
+        replies
+    }
+
+    /// Records completion of one drawn frame for idle-throttle state tracking.
+    pub fn note_frame_drawn(&mut self, egui_repaint_now: bool, sent_commands: bool) {
+        self.egui_repaint_now = egui_repaint_now;
+        self.input_dirty = sent_commands;
+        self.frames += 1;
     }
 
     /// Makes the scene target `size` (the first, or a new size), registered with egui under
@@ -256,6 +375,91 @@ impl<A: InspectApp> Editor<A> {
         }
     }
 
+    /// Copies the current live scene texture into `self.ref_scene` on the GPU as reference A.
+    fn capture_reference(&mut self, gpu: &Gpu) {
+        let (Some(renderer), Some(scene)) = (self.renderer.as_mut(), self.scene.as_ref()) else {
+            return;
+        };
+        let size = scene.size;
+        if self.ref_scene.as_ref().is_none_or(|r| r.size != size) {
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("editor reference A"),
+                size: wgpu::Extent3d {
+                    width: size[0],
+                    height: size[1],
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: gpu.surface_format,
+                usage: REF_SCENE_USAGE,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let filter = wgpu::FilterMode::Nearest;
+            let id = match &self.ref_scene {
+                Some(old) => {
+                    renderer.update_egui_texture_from_wgpu_texture(
+                        &gpu.device,
+                        &view,
+                        filter,
+                        old.id,
+                    );
+                    old.id
+                }
+                None => renderer.register_native_texture(&gpu.device, &view, filter),
+            };
+            self.ref_scene = Some(Scene {
+                texture,
+                view,
+                id,
+                size,
+            });
+        }
+        let Some(ref_scene) = self.ref_scene.as_ref() else {
+            return;
+        };
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("pin reference A"),
+            });
+        enc.copy_texture_to_texture(
+            scene.texture.as_image_copy(),
+            ref_scene.texture.as_image_copy(),
+            wgpu::Extent3d {
+                width: size[0],
+                height: size[1],
+                depth_or_array_layers: 1,
+            },
+        );
+        gpu.queue.submit([enc.finish()]);
+        self.chrome.overlay.pinned = true;
+        self.chrome.overlay.pin_requested = false;
+    }
+
+    /// Queries the hosted app via `svet-inspect` `contour` and uploads the rasterized top-down
+    /// elevation/contour map into `self.contour_tex`.
+    fn refresh_contour(&mut self) {
+        let cmd = self.chrome.overlay.contour_command();
+        let mut out = Vec::new();
+        self.app.inspect_line(&mut self.session, &cmd, &mut out);
+        if self.chrome.overlay.apply_contour_reply(&out)
+            && let Some(grid) = &self.chrome.overlay.grid
+        {
+            let (w, h, rgba) = render_contour_rgba(grid, self.chrome.overlay.contour_interval);
+            let img = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+            self.contour_tex = Some(self.ctx.load_texture(
+                "editor_contour_map",
+                img,
+                egui::TextureOptions::NEAREST,
+            ));
+        } else {
+            self.contour_tex = None;
+        }
+    }
+
     /// Sends `lines` over the run, then the tree's ask when one is due.
     fn send(&mut self, lines: &[String]) {
         let mut link = RunLink {
@@ -303,6 +507,7 @@ impl<A: InspectApp> Editor<A> {
             });
         let uploads =
             renderer.update_buffers(&gpu.device, &gpu.queue, &mut encoder, &prims, &screen);
+        let timestamp_writes = self.egui_timer.as_ref().map(PassTimer::render_writes);
         {
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("editor panels"),
@@ -315,12 +520,22 @@ impl<A: InspectApp> Editor<A> {
                         store: wgpu::StoreOp::Store,
                     },
                 })],
+                timestamp_writes,
                 ..Default::default()
             });
             renderer.render(&mut pass.forget_lifetime(), &prims, &screen);
         }
+        if let Some(timer) = &self.egui_timer {
+            timer.resolve(&mut encoder);
+        }
         gpu.queue
             .submit(uploads.into_iter().chain(std::iter::once(encoder.finish())));
+        if let Some(timer) = &self.egui_timer
+            && let Some(ms) = timer.try_read_ms()
+        {
+            self.egui_gpu_ms = Some(ms);
+            self.egui_gpu_samples.push(ms);
+        }
         for id in &full.textures_delta.free {
             renderer.free_texture(id);
         }
@@ -332,7 +547,9 @@ impl<A: InspectApp> Editor<A> {
 
 impl<A: InspectApp> App for Editor<A> {
     fn device_request(&mut self, adapter: &wgpu::Adapter) -> (wgpu::Features, wgpu::Limits) {
-        self.app.device_request(adapter)
+        let (mut features, limits) = self.app.device_request(adapter);
+        features |= adapter.features() & wgpu::Features::TIMESTAMP_QUERY;
+        (features, limits)
     }
 
     fn splash(&mut self, gpu: &Gpu, surface: &wgpu::TextureView) -> bool {
@@ -347,6 +564,7 @@ impl<A: InspectApp> App for Editor<A> {
             gpu.surface_format,
             egui_wgpu::RendererOptions::PREDICTABLE,
         ));
+        self.egui_timer = PassTimer::new(&gpu.device, &gpu.queue);
         let size = self.chrome.layout.scene_guess(gpu.size);
         self.run_size = size;
         self.app.init(&scene_gpu(gpu, size));
@@ -358,6 +576,15 @@ impl<A: InspectApp> App for Editor<A> {
             input.release_all();
         }
         self.app.poll(input);
+        let active = input.mouse_delta() != [0.0, 0.0]
+            || input.scroll() != 0.0
+            || Axis::ALL.iter().any(|&a| input.axis(a) != 0.0)
+            || PadButton::ALL
+                .iter()
+                .any(|&b| input.pad_held(b) || input.pad_pressed(b));
+        if active {
+            self.input_dirty = true;
+        }
     }
 
     fn shell_times(&mut self, times: ShellTimes) {
@@ -382,6 +609,7 @@ impl<A: InspectApp> App for Editor<A> {
             self.raw = Some(winit.take_egui_input(window));
             return false;
         }
+        self.input_dirty = true;
         let key = pressed(event);
         if key == Some(KeyCode::F11) {
             self.chrome.toggle_full();
@@ -410,6 +638,7 @@ impl<A: InspectApp> App for Editor<A> {
         let [x, y, w, h] = self.scene_px.map(|v| v as f32 / ppp);
         let in_scene = self.ctx.input(|i| i.pointer.latest_pos()).is_some_and(|p| {
             egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h)).contains(p)
+                && !self.chrome.overlay.pointer_in_controls(p)
         });
         // A field being typed in (the console's) keeps its `Tab`.
         let tab = key == Some(KeyCode::Tab) && !self.ctx.egui_wants_keyboard_input();
@@ -431,6 +660,11 @@ impl<A: InspectApp> App for Editor<A> {
     }
 
     fn frame(&mut self, gpu: &Gpu, input: &Input, dt: f32, surface: &wgpu::TextureView) -> Flow {
+        if self.chrome.overlay.contour_on
+            && (self.chrome.overlay.contour_dirty || self.contour_tex.is_none())
+        {
+            self.refresh_contour();
+        }
         // Headless, the panels see a screen of the target's size at one pixel per point.
         let raw = self.raw.take().unwrap_or_else(|| egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
@@ -440,8 +674,13 @@ impl<A: InspectApp> App for Editor<A> {
             ..Default::default()
         });
         let ctx = self.ctx.clone();
-        let scene = self.scene.as_ref().map(|s| s.id);
+        let textures = ViewportTextures {
+            scene: self.scene.as_ref().map(|s| s.id),
+            reference: self.ref_scene.as_ref().map(|s| s.id),
+            contour: self.contour_tex.as_ref().map(egui::TextureHandle::id),
+        };
         let mut send = Vec::new();
+        let mut overlay_changed = false;
         let c = &mut self.chrome;
         c.glance = self.app.glance(dt).as_ref().map(glance_words);
         c.held = self.app.held();
@@ -453,8 +692,13 @@ impl<A: InspectApp> App for Editor<A> {
             c.model.log.push(at, n);
         }
         let full = ctx.run_ui(raw, |ui| {
-            (send, self.scene_px) = self.chrome.panels(ui, scene, gpu.size);
+            (send, self.scene_px, overlay_changed) =
+                self.chrome.panels_with_overlays(ui, textures, gpu.size);
         });
+        let egui_repaint_now = full
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .is_some_and(|v| v.repaint_delay.is_zero());
         self.send(&send);
         let [_, _, w, h] = self.scene_px;
         self.fit_scene(gpu, [w, h]);
@@ -465,8 +709,32 @@ impl<A: InspectApp> App for Editor<A> {
             }
             None => Flow::Continue,
         };
+        let captured = self.chrome.overlay.pin_requested;
+        if captured {
+            self.capture_reference(gpu);
+        }
         self.paint(gpu, surface, full);
-        self.frames += 1;
+        let pending_overlay = overlay_changed
+            || captured
+            || (self.chrome.overlay.contour_on && self.chrome.overlay.contour_dirty);
+        self.note_frame_drawn(egui_repaint_now, !send.is_empty() || pending_overlay);
+        if flow == Flow::Exit {
+            if self.egui_gpu_samples.is_empty() && self.egui_timer.is_some() {
+                let _ = self.read_egui_gpu_ms();
+            }
+            if !self.egui_gpu_samples.is_empty() {
+                let mut sorted = self.egui_gpu_samples.clone();
+                sorted.sort_by(f64::total_cmp);
+                let n = sorted.len();
+                let p50 = sorted[n / 2];
+                let p99 = sorted[(n - 1) * 99 / 100];
+                println!("egui GPU pass: p50 {p50:.3} ms, p99 {p99:.3} ms ({n} samples)");
+            }
+        }
         flow
+    }
+
+    fn idle_redraw_interval(&self) -> Option<Duration> {
+        self.is_idle_throttled().then_some(IDLE_HEARTBEAT)
     }
 }

@@ -212,6 +212,23 @@ and its reading in [`docs/nfr/07-startup-and-build.md`](nfr/07-startup-and-build
 [`docs/nfr.md`](nfr.md) section 7 has the steps. [`soak.yml`](../.github/workflows/soak.yml)
 has no schedule and runs the same tier on CI only when dispatched by hand from the Actions tab.
 
+## Window rehearsals
+
+Before opening an interactive live session, [`scripts/rehearse-window.mjs`](../scripts/rehearse-window.mjs)
+renders each run of a session runner (`--runner`) or list file (`--list`) headless, encodes the
+stills, verifies mode flags and key hints, and writes an `index.md` sheet:
+
+```sh
+node scripts/rehearse-window.mjs --adapter rtx --out live/rehearse --runner live/session1.sh
+```
+
+On warm multi-shot runs (the default; pass `--cold` to disable), the rehearsal runs one lightweight
+1-frame primer (`--pre-roll near --frames 1`) before the first cell so driver pipeline caches stay
+hot across the batch, forwards `--pre-roll near` to each cell that does not pass its own
+`--pre-roll` (keeping `flythrough --headless`'s own default `--pre-roll full` untouched for golden
+tests), and composes A/B split-screen comparison PNGs (`<run>-vs-<before>.png`, divider set by
+`--split`, default `0.5`) directly from the rendered stills without cold-booting per cell.
+
 ## The README's images
 
 Every image the README shows is a row of [`docs/images/shots.json`](images/shots.json): the

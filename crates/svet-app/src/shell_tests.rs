@@ -300,3 +300,78 @@ fn the_color_space_is_srgb_when_offered() {
         wgpu::SurfaceColorSpace::Auto
     );
 }
+
+/// Idle redraw throttling sleeps via `WaitUntil(last_frame + interval)`, fires a 1 Hz heartbeat
+/// once the interval elapses, wakes immediately on input (`wake_now`), and returns to continuous
+/// pacing when `idle_interval` is `None`.
+#[test]
+fn idle_redraw_plan_sleeps_until_heartbeat_and_wakes_on_input() {
+    let t0 = now();
+    let hz1 = Duration::from_secs(1);
+
+    // First frame before any `last_frame` redraws immediately.
+    assert_eq!(
+        plan_redraw(t0, None, None, Pacing::Compositor, Some(hz1), false),
+        RedrawPlan::RedrawNow(ControlFlow::Wait)
+    );
+    // Mid-interval with no input sleeps until `t0 + 1s`.
+    assert_eq!(
+        plan_redraw(
+            t0 + Duration::from_millis(200),
+            Some(t0),
+            None,
+            Pacing::Compositor,
+            Some(hz1),
+            false
+        ),
+        RedrawPlan::WaitUntil(t0 + hz1)
+    );
+    // Input (`wake_now = true`) wakes immediately and restores the pacing's control flow.
+    assert_eq!(
+        plan_redraw(
+            t0 + Duration::from_millis(200),
+            Some(t0),
+            None,
+            Pacing::Compositor,
+            Some(hz1),
+            true
+        ),
+        RedrawPlan::RedrawNow(ControlFlow::Poll)
+    );
+    // Heartbeat fires once `t0 + 1s` is reached.
+    assert_eq!(
+        plan_redraw(
+            t0 + hz1,
+            Some(t0),
+            None,
+            Pacing::Compositor,
+            Some(hz1),
+            false
+        ),
+        RedrawPlan::RedrawNow(ControlFlow::Wait)
+    );
+    // Active app (`idle_interval = None`) follows normal pacing and cap deadlines.
+    let cap_at = t0 + Duration::from_millis(16);
+    assert_eq!(
+        plan_redraw(
+            t0 + Duration::from_millis(5),
+            Some(t0),
+            Some(cap_at),
+            Pacing::Cap { hz: 60 },
+            None,
+            false
+        ),
+        RedrawPlan::WaitUntil(cap_at)
+    );
+    assert_eq!(
+        plan_redraw(
+            t0 + Duration::from_millis(20),
+            Some(t0),
+            Some(cap_at),
+            Pacing::Cap { hz: 60 },
+            None,
+            false
+        ),
+        RedrawPlan::RedrawNow(ControlFlow::Wait)
+    );
+}

@@ -1,6 +1,6 @@
 # 0164: Editor idle throttle and worldgen overlays
 
-> **Status:** approved, 2026-12-19
+> **Status:** done, 2026-12-20 (close review PASS)
 > **Created:** 2026-12-19
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0077, ADR-0107, ADR-0115
@@ -41,7 +41,13 @@ Following Plan 0138 (`svet-editor`) and Plan 0152 (`InspectApp` decoupling), thr
 - **Owner skill:** human
 - **What:** Launch `svet-editor` on Linux over `--source ruins` and `--source outdoor`, verify GPU idle drop when hands-off after settle, and test the A/B split slider and top-down worldgen contour view.
 - **Files touched:** `docs/plans/logs/0164.md`
-- **Done when:** The owner confirms `svet-editor` idles quietly at rest and approves the worldgen inspection controls.
+- **Done when:** The owner confirms `svet-editor` idles quietly at rest and approves the worldgen inspection controls (2026-12-20, `live/session0164.log` & `owner-stills/plan-0164/0164-p4-editor-focus-and-dual-hud.jpg`: owner approved closing after fixing live idle throttle, handing splitter focus hijack, embedded engine menu, and duplicate HUDs to Plan `0169`; `session0164.log` showed `120–150 fps` 80 s after `bake queue: empty`, triggering Phase 4b).
+
+### Phase 4b: Fix live `Flythrough::is_settled` and `Editor::is_idle_throttled` engagement
+- **Owner skill:** dev
+- **What:** Diagnose why `svet-editor` stayed at `120–150 fps` in `live/session0164.log` (`bake queue: empty`, `depth 0`, `jobs 0`, `0` in-view waiting, `0` pending chunks) and fix `Run::is_settled` (`apps/flythrough/src/run/frame.rs`), `Editor::is_idle_throttled` (`apps/editor/src/app.rs`), and/or `shell.rs` so a real settled `svet-editor` over streamed `ruins`/`outdoor` engages `1 Hz` `ControlFlow::WaitUntil` cleanly when idle (without stalling active bake, streaming, or input/UI response).
+- **Files touched:** `apps/flythrough/src/run/frame.rs`, `apps/editor/src/app.rs`, `crates/svet-app/src/shell.rs`, `apps/editor/tests/gpu_editor.rs`, `docs/plans/logs/0164.md`
+- **Done when:** A real streamed `Flythrough` wrapped in `Editor` (`apps/editor/tests/gpu_editor.rs` or `apps/flythrough/tests/cpu.rs`, `< 15 s` on lavapipe) transitions `is_settled() == true` and `is_idle_throttled() == true` after settling on `ruins`/`outdoor` (even when out-of-view chunks remain coarse or `depth == 0 && jobs == 0 && in_view_waiting == 0`), drops to `<= 2` redraws per `1.5 s` of simulated idle time, wakes immediately on input/inspect, and `ci-cheap.mjs` (`22/22`) exits 0.
 
 ## Data shapes
 
@@ -72,23 +78,34 @@ fn is_settled(&self) -> bool // true when camera still, tick held/idle, streamer
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-20 | orchestrator (owner) | 4 / 4b | Recorded Phase 4 window findings (3 editor UX issues handed to Plan `0169`) and added Phase 4b after `live/session0164.log` showed `120–150 fps` 80 s after `bake queue: empty`, to fix live `Flythrough::is_settled` / `Editor::is_idle_throttled` engagement before close. |
 
 ## Implementation log
 
 | phase | owner | state |
 |---|---|---|
-| 1: `svet-editor` settled idle-draw throttle and `egui` GPU pass timer | dev | not started |
-| 2: Warm `--pre-roll near` mode and multi-shot batching in `rehearse-window.mjs` | dev | not started |
-| 3: Top-down elevation/contour and A/B split worldgen inspection overlays in `svet-editor` | dev | not started |
-| 4: Owner window on `svet-editor` idle throttle and worldgen overlays | human | not started |
+| 1: `svet-editor` settled idle-draw throttle and `egui` GPU pass timer | dev | done |
+| 2: Warm `--pre-roll near` mode and multi-shot batching in `rehearse-window.mjs` | dev | done |
+| 3: Top-down elevation/contour and A/B split worldgen inspection overlays in `svet-editor` | dev | done |
+| 4: Owner window on `svet-editor` idle throttle and worldgen overlays | human | done |
+| 4b: Fix live `Flythrough::is_settled` and `Editor::is_idle_throttled` engagement | dev | done |
 
 ### Notes
 
+- Phase 1 deviation (files inside plan-named crates): added `Flythrough::is_settled` (`apps/flythrough/src/app.rs`, `apps/flythrough/src/run/{frame,hold,mod}.rs`, `apps/flythrough/src/test_support/unit.rs`) and `svet_app::shell::{RedrawPlan, plan_redraw}` + unit tests (`crates/svet-app/src/shell_tests.rs`) so `svet-editor` over `flythrough` implements `InspectApp::is_settled` and CPU tests drive the real shell scheduler directly.
+- Phase 1 ABBA ran under workstation CPU cap (`3301/4683 MHz`, 1-min load `7.21-8.99`) and is labelled loaded/capped indicative in `docs/nfr.md` §2 and `docs/nfr/02-frame-budget.md`.
+- Phase 3 deviation (file inside plan-named crate): updated `apps/editor/src/chrome.rs` (`Chrome::overlay` and `Chrome::panels_with_overlays`) alongside `apps/editor/src/ui/overlay.rs` to draw the right-aligned viewport overlay bar inside `OVERLAY_TOP`, the draggable A/B vertical split, and the top-down contour map without changing `Chrome::panels`'s existing signature.
+- Phase 4b deviation (file inside plan-named crate): reworded one doc comment in `apps/editor/src/ui/overlay.rs` (`used to fetch` -> `that fetches`) to satisfy `check-comment-hygiene.mjs`.
+
 ### Close triggers
 
-- **Public API changed:** `svet_editor::app::InspectApp::is_settled` (default `false`)
-- **Budget readings:** `docs/nfr.md` §2 quiet uncapped `svet-editor` CPU and GPU timer ABBA pair on RTX 3080
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Public API changed:** `svet_editor::app::InspectApp::is_settled` (default `false`), `svet_app::App::idle_redraw_interval` (default `None`), `svet_app::shell::{RedrawPlan, plan_redraw}`, `svet_runtime::inspect::{ElevationGrid, Host::contour, CONTOUR_DEFAULT_SIZE, CONTOUR_DEFAULT_STEP}`
+- **Budget readings:** `docs/nfr.md` §2 RTX 3080 ABBA (`live/p1-abba/`, Floor 1080p `ruins`, loaded/capped): wall `+0.56 ms`, egui CPU `+0.57 ms`, `egui` GPU `PassTimer` `0.039 ms` p50 (`0.062-0.070 ms` p99), total GPU `+0.047 ms`
+- **Tip check:** exit 0 — close review (`2b477e80`): `2240/2240` workspace gate (`1565.8 s`, 0 > 60 s), `21/21` `svet-editor` gate (`13.8 s`), `6/6` sole (`70.0 s`), `1/1` `gpu_editor` soak (`10.9 s`), `11/11` `svet-editor --no-default-features`, workspace `--no-default-features` check, `20` doctests, clippy, fmt, deny, `22/22` `ci-cheap.mjs`
+- **Outstanding `human` phases:** none (Phase 4 findings recorded 2026-12-20; UX items handed to Plan `0169`)
 
 ## Followups
+
+- **Phase 4 owner UX findings (splitter focus hijack, embedded engine `Tab` menu, duplicate bitmap/egui HUDs):** tracked in [Plan 0169](../0169-editor-smoothness-rmb-focus-hud-and-inspector.md) (ADR-0124).
+- **Quiet uncapped RTX 3080 ABBA re-read for `svet-editor` vs bare `flythrough`:** noted in `docs/nfr.md` §2 (Phase 1 ABBA ran under CPU cap `3301/4683 MHz`, load `7.21-8.99`).
+- **Non-blocking close-review nits:** `streamed_ruins_editor_settles_and_throttles_idle_redraws` ran `13.64 s` on lavapipe (under its `< 15 s` Phase 4b target, over the general `10 s` soak line); `Editor::egui_gpu_samples` (`apps/editor/src/app.rs`) appends per drawn frame and can move to a fixed ring buffer in [Plan 0171](../0171-in-editor-performance-profiler-tab-and-tracy-support.md).
