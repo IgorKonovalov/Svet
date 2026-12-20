@@ -1,6 +1,6 @@
 # 0162: Smooth spider crawl support surface
 
-> **Status:** in-progress, 2026-12-19
+> **Status:** done, 2026-12-20 (PASS)
 > **Created:** 2026-12-19
 > **Milestone:** M3 and M6 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0050, ADR-0062
@@ -77,7 +77,7 @@ struct SupportEase {
 |---|---|---|
 | 1: Headless hills crawl trace and jerk attribution | dev | done |
 | 2: Fixed-point eased support surface and monotonic frame interpolation | dev | done |
-| 3: Owner window on spiders crawling across hills | human | not started |
+| 3: Owner window on spiders crawling across hills | human | done |
 
 ### Notes
 
@@ -87,8 +87,10 @@ struct SupportEase {
 ### Close triggers
 
 - **Public API changed:** none
-- **Budget readings:** `docs/nfr.md` §8 `cargo bench -p svet-sim --bench surface` on AMD Ryzen 9 5900HS (exclusive perf lock, uncapped `4683/4683 MHz`, loaded `2.54 -> 3.03`): `0.662 us` flat floor, `1.104 us` cube edge (`<= 20 us` budget met); 64-spider headless showcase reading deferred to close
-- **Tip check:** pending Phase 3 (Phase 2 `check-determinism.mjs`, `lane.sh phase`, workspace `clippy`, `fmt`, and `ci-cheap.mjs` all exit 0)
-- **Outstanding `human` phases:** Phase 3
+- **Budget readings:** `docs/nfr.md` §8 `cargo bench -p svet-sim --bench surface` on AMD Ryzen 9 5900HS (exclusive perf lock, uncapped `4683/4683 MHz`, loaded `2.54 -> 3.03`, commit `b5a45c1f`): `0.662 us` flat floor, `1.104 us` cube edge (`<= 20 us` budget met); 64-spider headless showcase reading remains tracked as an owed uncapped re-read in `docs/nfr.md` §8
+- **Tip check:** exit 0 on `8d8fc507` (post-`main` merge): workspace `--profile gate` `2233/2233` passed (`0` over `60 s`, `1560.2s`), `-p svet-editor --profile gate` (`16/16`), `--sole --since main` (`7/7`), `--workspace --no-default-features`, doctests (`workspace` + `svet-world`), `clippy`, `fmt`, `deny`, `check-determinism.mjs`, `check-budgets.mjs` (`+0` knobs), `ci-cheap.mjs` (`22/22`)
+- **Outstanding `human` phases:** none (Phase 3 PASS on 2026-12-20, `live/session0162.log`)
 
 ## Followups
+
+- Reshoot / add an outdoor smooth-crawling spider shot for the README in [Plan 0157](../0157-readme-redesign-and-post-polish-still-refresh.md) (owner note, Phase 3 window 2026-12-20).

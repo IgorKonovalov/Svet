@@ -76,6 +76,8 @@ No Rust or WGSL types change; `docs/images/shots.json` keeps its existing schema
 
 ### Notes
 
+- Owner note from Plan 0162 Phase 3 (2026-12-20): reshoot / add an outdoor smooth-crawling spider shot for the README once `shots.json` is refreshed in Phase 1.
+
 ### Close triggers
 
 - **Public API changed:** none
