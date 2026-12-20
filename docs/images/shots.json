@@ -12,7 +12,7 @@
       "tolerance": 0.05,
       "cap_bytes": 300000,
       "shows": "Wide morning panorama over grown woods, conifer spires, valley mist and the 1 km far field (Hero banner)",
-      "note": "refreshed for Plan 0154 Phase 5 (HAZE_PEAK = 50.0, RTX 3080 Laptop, 2026-12-20; --check cell share 0.027700 <= 0.05); wide 2:1 vista over grown woods, conifer spires, valley mist and 1 km far field (--settle-far + frame 1999); tolerance 0.05 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, shadowed aerial haze/mist and daylight glass, RTX 3080 Laptop, 2026-12-20; --check cell share 0.033750 <= 0.05); wide 2:1 vista over grown woods, conifer spires, valley mist and 1 km far field (--settle-far + frame 1999); tolerance 0.05 cell share at C 8, L 4"
     },
     "dig": {
       "kind": "loop",
@@ -28,7 +28,7 @@
       "cap_bytes": 700000,
       "fallback": "gif",
       "shows": "Three successive spheres carved into a cave wall under the headlamp at fixed exposure, without white blowout (World and edits)",
-      "note": "re-shot for v0.98.0 (fb8133bd, RTX 3080 Laptop, 2026-12-19): fixed --exposure 0.30 eliminates the old auto-exposure white blowout, and three digs (--dig-at 40,48,56) carve a clear stepped borehole while light settles smoothly; tolerance 0.02 cell share at C 8, L 4 over 61 frames"
+      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, RTX 3080 Laptop, 2026-12-20; --check cell share 0.000000 <= 0.02): fixed --exposure 0.30 eliminates auto-exposure white blowout, three digs (--dig-at 40,48,56) over 61 frames (36..96); tolerance 0.02 cell share at C 8, L 4"
     },
     "hall": {
       "kind": "still",
@@ -56,7 +56,7 @@
       "tolerance": 0.02,
       "cap_bytes": 300000,
       "shows": "Grown woods and biomes in golden morning light with ground mist and the 1 km far field (Outdoors)",
-      "note": "refreshed for Plan 0154 Phase 5 (HAZE_PEAK = 50.0, RTX 3080 Laptop, 2026-12-20; --check cell share 0.013628 <= 0.02): --tree-form grown --woods biomes --spawn grove at 07:00, --settle-far + frame 1999; tolerance 0.02 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, shadowed dawn mist and outdoor-air fraction, RTX 3080 Laptop, 2026-12-20; --check cell share 0.013363 <= 0.02): --tree-form grown --woods biomes --spawn grove at 07:00, --settle-far + frame 1999; tolerance 0.02 cell share at C 8, L 4"
     },
     "spider-walk": {
       "kind": "loop",
@@ -98,7 +98,7 @@
       "tolerance": 0.04,
       "cap_bytes": 300000,
       "shows": "The crusader fortress's cypress way at noon, from the outer gate (Structures)",
-      "note": "refreshed for Plan 0154 Phase 5 (HAZE_PEAK = 50.0, RTX 3080 Laptop, 2026-12-20; --check cell share 0.005000 <= 0.04): still at frame 1999 past light queue empty; tolerance 0.04 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, daylight glass and shadowed haze, RTX 3080 Laptop, 2026-12-20; --check cell share 0.015575 <= 0.04): still at frame 1999 past light queue empty; tolerance 0.04 cell share at C 8, L 4"
     },
     "castle-skyline": {
       "kind": "still",
@@ -112,7 +112,7 @@
       "tolerance": 0.02,
       "cap_bytes": 300000,
       "shows": "The fortress and the church's spires over the hills at dusk (Structures)",
-      "note": "refreshed for Plan 0154 Phase 5 (HAZE_PEAK = 50.0, RTX 3080 Laptop, 2026-12-20; --check cell share 0.006726 <= 0.02): still at frame 1999 past light queue empty; tolerance 0.02 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, dark sky-reflecting stained glass and shadowed twilight mist, RTX 3080 Laptop, 2026-12-20; --check cell share 0.007788 <= 0.02): still at frame 1999 past light queue empty; tolerance 0.02 cell share at C 8, L 4"
     },
     "castle-candles": {
       "kind": "still",
@@ -126,7 +126,7 @@
       "tolerance": 0.001,
       "cap_bytes": 300000,
       "shows": "The cave castle's crossing under the candle ring and the stained glass (Lighting)",
-      "note": "refreshed for v0.98.0 (fb8133bd, RTX 3080 Laptop, 2026-12-19; moved 0.007965 after Plan 0149 r.color/bloom changes, visually identical crossing under candles and stained glass); tolerance 0.001 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, non-emitting TRANSLUCENT stained glass under candle ring, RTX 3080 Laptop, 2026-12-20; --check cell share 0.000000 <= 0.001); tolerance 0.001 cell share at C 8, L 4"
     },
     "hud": {
       "kind": "still",
@@ -140,7 +140,7 @@
       "tolerance": 0.03,
       "cap_bytes": 300000,
       "shows": "The stats overlay's short rows over the hall: frame times, the five slowest GPU passes and the glance row (Tooling)",
-      "note": "refreshed for v0.98.0 (fb8133bd, RTX 3080 Laptop, 2026-12-19; --shot hall and --frames 300 so the 240-frame window clears startup settle and reflects Plan 0149 pass times + Plan 0151 allocs/frame row); tolerance 0.03 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, RTX 3080 Laptop, 2026-12-20; --check cell share 0.009690 <= 0.03): --shot hall and --frames 300 past startup settle; tolerance 0.03 cell share at C 8, L 4"
     },
     "ruins-lake": {
       "kind": "still",
@@ -154,7 +154,7 @@
       "tolerance": 0.2,
       "cap_bytes": 300000,
       "shows": "The ruins demo world's lake in its eroded basin (Outdoors)",
-      "note": "refreshed for Plan 0154 Phase 5 (RTX 3080 Laptop, 2026-12-20): switched from obsolete --pre-roll-stepped (which hung in infinite coarse pre-roll once all 17,077 full chunks loaded before near settled) to --settle-far --frames 1200 so all three far-field levels and the bake queue settle cleanly before frame 1199; tolerance 0.2 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, shadowed aerial haze/mist, RTX 3080 Laptop, 2026-12-20; --check cell share 0.018451 <= 0.2): --settle-far --frames 1200 so all three far-field levels and the bake queue settle cleanly before frame 1199; tolerance 0.2 cell share at C 8, L 4"
     },
     "ruins-canyon": {
       "kind": "still",
@@ -169,7 +169,7 @@
       "unjudged": "six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.106637, twice it rounded up (0.3) over the ceiling 0.213923, a third of the smallest wrong share 0.641770 (the yaw turned 2 degrees by --eye at the shot's own pose); 2026-12-08",
       "cap_bytes": 300000,
       "shows": "A canyon of the ruins demo world, its rock beds in their own colours (Outdoors)",
-      "note": "refreshed for Plan 0154 Phase 5 (Grand Canyon strata, desert wash floor, arid scrub and HAZE_PEAK = 50.0; RTX 3080 Laptop, 2026-12-20; --check cell share 0.020398, unjudged): still at frame 4799 after far field and light settle"
+      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, shadowed aerial haze/mist, RTX 3080 Laptop, 2026-12-20; --check cell share 0.014248, unjudged): still at frame 4799 after far field and light settle"
     }
   },
   "frozen": {
