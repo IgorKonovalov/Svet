@@ -74,8 +74,8 @@ Seeded per-light intensity variation across non-cave test scenes (`ADR-0044`), p
 
 ## Smoke and valley fog: a game-writable local media volume (wanted, owner 2026-12-02)
 
-A coarse local density volume near the camera (and/or per region) that a game writes (smoke, steam, dungeon mist) plus height-and-hollow valley fog, sampled in `composite` / aerial media without touching `bake::Store` (`M8` volumetrics, paired ADR beside `ADR-0030`).
-**Pick up:** after Clouds 1 and Weather (`Plan 0036`) settle outdoor media slots.
+A coarse local density and emission volume near the camera (and/or per region) that a game writes (smoke, steam, dungeon mist, volumetric/voxel fire with dynamic ember glow) plus height-and-hollow valley fog, sampled in `composite` / aerial media without touching `bake::Store` (`M8` volumetrics, paired ADR beside `ADR-0030`; visual reference: Archreon Labs Devlog 1 `https://www.youtube.com/watch?v=O-r5DVO7_iE`).
+**Pick up:** owner asked on 2026-12-20 to draft a plan (Plan `0176` / ADR `0131` next `/architect` pass); can build on Plan `0155`'s shadowed shaft pass (`SkyLuts::shaft`) and settle beside Clouds 1 / Weather (`Plan 0036`).
 
 ## Per-source indirect light (2026-10-22, reaffirmed 2026-11-04)
 
