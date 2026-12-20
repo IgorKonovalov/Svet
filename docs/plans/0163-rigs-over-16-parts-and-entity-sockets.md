@@ -1,6 +1,6 @@
 # 0163: Rigs over 16 parts and entity sockets
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress, 2026-12-20
 > **Created:** 2026-12-19
 > **Milestone:** M6 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0123, ADR-0050, ADR-0051, ADR-0078, ADR-0117
@@ -70,10 +70,12 @@ pub struct Socket {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Per-part world-AABB culling, `MAX_PARTS = 32` and sockets in `svet-entity` | dev | not started |
+| 1: Per-part world-AABB culling, `MAX_PARTS = 32` and sockets in `svet-entity` | dev | done |
 | 2: GPU per-part AABB skip in `entity.wgsl` and socket rendering | dev | not started |
 
 ### Notes
+
+- Phase 1: split `crates/svet-assets/src/rig.rs` into `crates/svet-assets/src/rig/{mod,parse,build}.rs` (310/631/239 lines) for `check-file-size.mjs` headroom; updated `apps/flythrough/src/run/structure_tests.rs::the_coarse_icon_turns_as_the_stamp` from 24 to 33 placements so `scene_model` still rejects over `MAX_PARTS = 32`; test paths live under `tests/cpu/` (`crates/svet-entity/tests/cpu/{raycast,determinism}.rs`, `crates/svet-assets/tests/cpu/rig.rs`); added read-only getters `ComposedPose::part_aabb` and `EntitySet::socket`.
 
 ### Close triggers
 

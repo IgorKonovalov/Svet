@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use svet_entity::{EntitySet, Model, ModelError, Part, PartPose, Pose, Quat};
+use svet_entity::{
+    EntityId, EntitySet, MAX_PARTS, Model, ModelError, Part, PartPose, Pose, PoseError, Quat,
+    Socket,
+};
 use svet_world::{Face, Fixed3, MaterialId, Prefab};
 
 const STONE: MaterialId = 3;
@@ -222,7 +225,8 @@ fn a_ray_past_max_t_or_beside_the_box_hits_nothing() {
 }
 
 #[test]
-fn model_new_refuses_a_cycle_a_seventeenth_part_and_an_oversized_volume() {
+fn model_new_refuses_a_cycle_a_thirty_third_part_and_an_oversized_volume() {
+    assert_eq!(MAX_PARTS, 32);
     assert_eq!(
         Model::new(vec![cube_part(8, 1, Some(0))]),
         Err(ModelError::ParentCycle { part: 0, parent: 0 })
@@ -235,13 +239,13 @@ fn model_new_refuses_a_cycle_a_seventeenth_part_and_an_oversized_volume() {
         ]),
         Err(ModelError::ParentCycle { part: 1, parent: 2 })
     );
-    let seventeen = (0..17).map(|_| cube_part(2, 1, None)).collect();
+    let thirty_three = (0..33).map(|_| cube_part(2, 1, None)).collect();
     assert_eq!(
-        Model::new(seventeen),
-        Err(ModelError::TooManyParts { count: 17 })
+        Model::new(thirty_three),
+        Err(ModelError::TooManyParts { count: 33 })
     );
-    let sixteen: Vec<Part> = (0..16).map(|_| cube_part(2, 1, None)).collect();
-    assert!(Model::new(sixteen).is_ok());
+    let thirty_two: Vec<Part> = (0..32).map(|_| cube_part(2, 1, None)).collect();
+    assert!(Model::new(thirty_two).is_ok());
     let long = Arc::new(Prefab::new([65, 1, 1], vec![STONE; 65], None));
     let part = Part {
         volume: long,
@@ -383,4 +387,218 @@ fn out_of_domain_origins_and_dirs_return_none_without_overflow() {
     set.insert(model, far_pose).unwrap();
     let hit = set.raycast(ORIGIN, PLUS_X, 64 * 256).unwrap();
     assert_eq!(hit.t, NINE_AND_A_HALF);
+}
+
+/// Plan 0163 Phase 1: `EntitySet::set_socket` refuses self-loops, cycles and depths > 4 with
+/// `PoseError::SocketCycle`, refuses unknown entities and out-of-range parent parts, keeps the set
+/// unchanged on refusal, and detaches cleanly on `None`, `remove`, and shrinking `replace`.
+#[test]
+fn set_socket_enforces_acyclic_depth_bound_and_lifecycle() {
+    let one = Arc::new(Model::new(vec![cube_part(4, 1, None)]).unwrap());
+    let two = Arc::new(Model::new(vec![cube_part(4, 1, None), cube_part(4, 1, Some(0))]).unwrap());
+    let mut set = EntitySet::new();
+    let ids: Vec<EntityId> = (0..6)
+        .map(|i| {
+            let mut p = Pose::rest(&one);
+            p.root = Fixed3([i * 20 * 256, 0, 0]);
+            set.insert(one.clone(), p).unwrap()
+        })
+        .collect();
+    let [a, b, c, d, e, f] = [ids[0], ids[1], ids[2], ids[3], ids[4], ids[5]];
+    let sock = |parent: EntityId, part: u8| Socket {
+        parent,
+        part,
+        local: PartPose {
+            t: [4 * 256, 0, 0],
+            q: Quat::IDENTITY,
+        },
+    };
+
+    // Self-loop refused.
+    assert_eq!(
+        set.set_socket(a, Some(sock(a, 0))),
+        Err(PoseError::SocketCycle)
+    );
+    assert_eq!(set.socket(a), None);
+
+    // Unknown entity / parent and out-of-range part refused.
+    let ghost = EntityId(99);
+    assert_eq!(
+        set.set_socket(ghost, Some(sock(a, 0))),
+        Err(PoseError::UnknownEntity { entity: ghost })
+    );
+    assert_eq!(
+        set.set_socket(a, Some(sock(ghost, 0))),
+        Err(PoseError::UnknownEntity { entity: ghost })
+    );
+    assert_eq!(
+        set.set_socket(b, Some(sock(a, 1))),
+        Err(PoseError::PartCount {
+            expected: 1,
+            got: 2
+        })
+    );
+
+    // Build a valid depth-4 chain: e -> d -> c -> b -> a.
+    set.set_socket(b, Some(sock(a, 0))).unwrap();
+    // 2-cycle refused: a -> b.
+    assert_eq!(
+        set.set_socket(a, Some(sock(b, 0))),
+        Err(PoseError::SocketCycle)
+    );
+    set.set_socket(c, Some(sock(b, 0))).unwrap();
+    // 3-cycle refused: a -> c.
+    assert_eq!(
+        set.set_socket(a, Some(sock(c, 0))),
+        Err(PoseError::SocketCycle)
+    );
+    set.set_socket(d, Some(sock(c, 0))).unwrap();
+    set.set_socket(e, Some(sock(d, 0))).unwrap();
+    // Depth 5 refused: f -> e.
+    assert_eq!(
+        set.set_socket(f, Some(sock(e, 0))),
+        Err(PoseError::SocketCycle)
+    );
+    assert_eq!(set.socket(f), None);
+    // Moving `a` propagates through all 4 socket hops to `e`.
+    let mut pa = Pose::rest(&one);
+    pa.root = Fixed3([100 * 256, 0, 0]);
+    set.set_pose(a, pa).unwrap();
+    assert_eq!(set.get(e).unwrap().1.root, Fixed3([116 * 256, 0, 0]));
+
+    // Grafting a depth-2 subtree onto a depth-2 parent (total depth 5) is refused,
+    // while grafting onto a depth-1 parent (total depth 4) succeeds.
+    set.set_socket(d, None).unwrap(); // now chains are c -> b -> a (height 2) and e -> d (height 1)
+    assert_eq!(set.socket(d), None);
+    set.set_socket(f, Some(sock(e, 0))).unwrap(); // f -> e -> d (height 2)
+    assert_eq!(
+        set.set_socket(d, Some(sock(c, 0))),
+        Err(PoseError::SocketCycle),
+        "grafting height-2 subtree at depth 2 would reach depth 5"
+    );
+    set.set_socket(d, Some(sock(b, 0))).unwrap(); // f -> e -> d -> b -> a (depth 4)
+    assert_eq!(set.get(f).unwrap().1.root, Fixed3([116 * 256, 0, 0]));
+
+    // Removing a parent detaches its direct child cleanly.
+    set.remove(e).unwrap();
+    assert_eq!(set.socket(f), None);
+    assert_eq!(set.get(f).unwrap().1.root, Fixed3([116 * 256, 0, 0]));
+
+    // Replacing a parent with fewer parts detaches children on removed parts.
+    set.replace(a, two.clone(), Pose::rest(&two)).unwrap();
+    set.set_socket(b, Some(sock(a, 1))).unwrap();
+    assert_eq!(set.socket(b), Some(sock(a, 1)));
+    set.replace(a, one.clone(), Pose::rest(&one)).unwrap();
+    assert_eq!(set.socket(b), None);
+}
+
+/// Plan 0163 Phase 1: per-part world AABBs in `ComposedPose` contain every part voxel and never
+/// falsely reject a ray in `EntitySet::raycast`, across 32 rotated parts of mixed detail and
+/// coarse grain.
+#[test]
+fn per_part_aabb_culling_matches_unculled_single_part_raycasts() {
+    let mut parts = Vec::with_capacity(32);
+    for i in 0..32u8 {
+        let detail = [1, 2, 4][usize::from(i) % 3];
+        let coarse = if detail == 1 && i % 5 == 0 { 3 } else { 1 };
+        let edge = 4 + u32::from(i % 4) * 2;
+        parts.push(Part {
+            volume: solid(edge),
+            parent: (i > 0).then_some(i / 2),
+            pivot: [(edge as i32) * 128 + i32::from(i) * 17; 3],
+            detail,
+            coarse,
+        });
+    }
+    let model = Arc::new(Model::new(parts).unwrap());
+    let mut rng = Rng(0x0163_AABB);
+    let mut pose = Pose::rest(&model);
+    pose.root = Fixed3([200 * 256, -40 * 256, 80 * 256]);
+    pose.root_q = Quat([15137, 2000, -3000, 5000]).normalized();
+    for (i, pp) in pose.parts.iter_mut().enumerate() {
+        pp.t = [
+            ((i as i32 % 4) - 2) * 5 * 256,
+            (((i as i32 / 4) % 4) - 2) * 5 * 256,
+            (i as i32 / 16) * 6 * 256,
+        ];
+        pp.q = Quat([
+            (rng.unit() * 16384.0) as i16,
+            (rng.unit() * 16384.0) as i16,
+            (rng.unit() * 16384.0) as i16,
+            (rng.unit() * 16384.0) as i16,
+        ])
+        .normalized();
+    }
+    let composed = pose.compose(&model).unwrap();
+    assert_eq!(composed.part_aabb(32), None);
+    for (k, p) in model.parts().iter().enumerate() {
+        let [lo, hi] = composed.part_aabb(k).unwrap();
+        let sz = p.volume.size();
+        for corner in 0..8 {
+            let local = [0, 1, 2].map(|a| {
+                if (corner >> a) & 1 == 1 {
+                    sz[a] as i32 * 256
+                } else {
+                    0
+                }
+            });
+            let w = composed.part_point(k, local).unwrap();
+            for a in 0..3 {
+                assert!(
+                    lo.0[a] <= w.0[a] && w.0[a] < hi.0[a],
+                    "part {k} corner {corner} axis {a}: {} not in [{}, {})",
+                    w.0[a],
+                    lo.0[a],
+                    hi.0[a]
+                );
+            }
+        }
+    }
+
+    // Build both the 32-part entity and 32 standalone 1-part entities at identical world frames.
+    let mut multi = EntitySet::new();
+    multi.insert(model.clone(), pose.clone()).unwrap();
+    let mut singles = EntitySet::new();
+    for (k, p) in model.parts().iter().enumerate() {
+        let mut sp = p.clone();
+        sp.parent = None;
+        let sm = Arc::new(Model::new(vec![sp]).unwrap());
+        let mut solo = Pose::rest(&sm);
+        // Place the single-part entity at the exact composed frame of part k via a chain pose.
+        let mut chain = vec![k];
+        while let Some(par) = model.parts()[*chain.last().unwrap()].parent {
+            chain.push(usize::from(par));
+        }
+        let mut cur_q = pose.root_q.normalized();
+        let mut cur_p = pose.root.0;
+        for &idx in chain.iter().rev() {
+            let off = cur_q.rotate_vector(pose.parts[idx].t.map(i64::from));
+            cur_p = [0, 1, 2].map(|a| cur_p[a] + off[a]);
+            cur_q = cur_q * pose.parts[idx].q;
+        }
+        solo.root = Fixed3(cur_p);
+        solo.root_q = cur_q;
+        singles.insert(sm, solo).unwrap();
+    }
+
+    let mut hit_count = 0usize;
+    for _ in 0..512 {
+        let o = [0, 1, 2].map(|a| pose.root.0[a] + (rng.unit() * 40.0 * 256.0) as i64);
+        let aim = [0, 1, 2].map(|a| pose.root.0[a] + (rng.unit() * 20.0 * 256.0) as i64);
+        let dir = [0, 1, 2].map(|a| aim[a] - o[a]);
+        let hm = multi.raycast(Fixed3(o), dir, 1024);
+        let hs = singles.raycast(Fixed3(o), dir, 1024);
+        match (hm, hs) {
+            (Some(a), Some(b)) => {
+                hit_count += 1;
+                assert_eq!(
+                    (a.part, a.voxel, a.face, a.t),
+                    (b.entity.0 as u8, b.voxel, b.face, b.t)
+                );
+            }
+            (None, None) => {}
+            other => panic!("culled vs standalone mismatch: {other:?}"),
+        }
+    }
+    assert!(hit_count >= 128, "expected >= 128 hits, got {hit_count}");
 }
