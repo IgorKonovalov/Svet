@@ -110,7 +110,7 @@ fn ore_beacon_golden_orders_the_kinds() {
     let Some(mut level) = vein_level_three() else {
         return;
     };
-    let kinds = flythrough::cave::OreKinds::three(level.world.materials()).expect("three kinds");
+    let kinds = flythrough::cave::OreKinds::three(&level.world.materials()).expect("three kinds");
     let mut frame = beacon_frame(&mut level, false);
     let camera: Camera = flythrough::BEACON_POSE.camera();
     for _ in 0..STILL_FRAMES {

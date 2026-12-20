@@ -120,7 +120,7 @@ fn vein_still(
     let rec =
         svet_render::debug::read_rgba16u(device, queue, svet_render::debug::hit_records(&frame));
     // Every ore kind the level's table holds (the one row under `OreKinds::ONE`).
-    let ores = flythrough::cave::OreKinds::three(level.world.materials())
+    let ores = flythrough::cave::OreKinds::three(&level.world.materials())
         .map_or(vec![flythrough::cave::ORE], |k| k.ids.to_vec());
     let ore: Vec<bool> = (0..output[0] * output[1])
         .map(|i| {

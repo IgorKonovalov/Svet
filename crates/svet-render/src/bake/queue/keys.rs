@@ -133,7 +133,7 @@ impl BakeQueue {
             cands.truncate(KEY_OPENS);
         }
         cands.sort_unstable();
-        let classes = self.classes(run.world.materials());
+        let classes = self.classes(&run.world.materials());
         let record = self.record_words();
         let mut jobs = Vec::new();
         for (_, _, _, c) in cands {

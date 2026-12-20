@@ -81,7 +81,7 @@ pub enum Widget<'a> {
 
 ## What this plan does NOT do
 
-- Does not add `.vox` file import or runtime `MaterialTable` appending (that is [Plan 0170](../0170-live-vox-import-and-3d-ghost-placement.md)).
+- Does not add `.vox` file import or runtime `MaterialTable` appending (that is [Plan 0170](0170-live-vox-import-and-3d-ghost-placement.md)).
 - Does not add the in-editor `Profiler` dock tab or `profiler-tracy` feature (that is [Plan 0171](../0171-in-editor-performance-profiler-tab-and-tracy-support.md)).
 
 ## What this removes
@@ -124,4 +124,4 @@ pub enum Widget<'a> {
 
 ## Followups
 
-- Handed to [Plan 0170](../0170-live-vox-import-and-3d-ghost-placement.md) (owner 2026-12-20, `owner-stills/plan-0169/0169-p5-bottom-belt-pill.png`): remove the floating bottom `belt next | belt before` viewport pill (and Inspector `belt next`/`before` entries) in `svet-editor`, make clip selection a `ComboBox` dropdown, add a `None` / exit-placement choice + auto-exit placement mode when switching Inspector tabs (e.g. `entities` -> `lights`), render 3D entity/structure placement ghosts semi-transparent, and show a live 3D surface placement marker/preview when placing lights on walls.
+- Handed to [Plan 0170](0170-live-vox-import-and-3d-ghost-placement.md) (owner 2026-12-20, `owner-stills/plan-0169/0169-p5-bottom-belt-pill.png`): remove the floating bottom `belt next | belt before` viewport pill (and Inspector `belt next`/`before` entries) in `svet-editor`, make clip selection a `ComboBox` dropdown, add a `None` / exit-placement choice + auto-exit placement mode when switching Inspector tabs (e.g. `entities` -> `lights`), render 3D entity/structure placement ghosts semi-transparent, and show a live 3D surface placement marker/preview when placing lights on walls.

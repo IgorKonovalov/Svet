@@ -494,7 +494,7 @@ fn stamp_tally_agrees_with_apply_on_random_boxes() {
             for y in lo[1]..=hi[1] {
                 for x in lo[0]..=hi[0] {
                     let old = b.material_at([x, y, z]).unwrap();
-                    let new = edit_target(mode, old, b.materials());
+                    let new = edit_target(mode, old, &b.materials());
                     voxels.push(new);
                     if masked_all || new != old || rng.next_u64().is_multiple_of(3) {
                         mask[idx / 64] |= 1 << (idx % 64);

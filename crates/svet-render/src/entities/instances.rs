@@ -28,8 +28,9 @@ use super::alloc::RangeAlloc;
 use super::display::{DisplayPose, PartXform};
 use super::pool::{ModelHandle, VolumePool};
 use super::{
-    INSTANCE_MOVED, INSTANCE_WORD, INSTANCE_WORDS, LEAF_BIT, LEAF_MOVED, MARK_OUTLINE,
-    MARK_TINT_SHIFT, MAX_ENTITIES, MAX_ENTITY_PARTS, Mark, NODE_WORDS, TREE_HEADER_WORD,
+    INSTANCE_GHOST, INSTANCE_MOVED, INSTANCE_WORD, INSTANCE_WORDS, LEAF_BIT, LEAF_MOVED,
+    MARK_OUTLINE, MARK_TINT_SHIFT, MAX_ENTITIES, MAX_ENTITY_PARTS, Mark, NODE_WORDS,
+    TREE_HEADER_WORD,
 };
 
 /// Bits of an instance's slot in its word 25 and in the hit record's instance field.
@@ -102,6 +103,8 @@ pub struct EntityInstances {
     mark_words: Vec<u32>,
     /// True when at least one live slot carries an outline or non-zero tint.
     any_marks: bool,
+    /// Semi-transparent ghost styles (`[r, g, b, alpha]`) keyed by entity id (Plan 0170 Phase 2).
+    ghost_styles: Vec<(EntityId, [f32; 4])>,
 }
 
 impl Default for EntityInstances {
@@ -136,7 +139,15 @@ impl EntityInstances {
             marks: Vec::new(),
             mark_words: vec![0; 2 * MAX_ENTITY_PARTS],
             any_marks: false,
+            ghost_styles: Vec::new(),
         }
+    }
+
+    /// Sets semi-transparent ghost styles (`[r, g, b, alpha]`, `alpha > 0.0`) for the named
+    /// entities; packed into instance word 26 on the next [`EntityInstances::write`].
+    pub fn set_ghosts(&mut self, ghosts: &[(EntityId, [f32; 4])]) {
+        self.ghost_styles.clear();
+        self.ghost_styles.extend_from_slice(ghosts);
     }
 
     /// The marks drawn from now on, by entity (ADR-0074): kept, and each live slot's mark
@@ -365,6 +376,7 @@ impl EntityInstances {
         boxes.clear();
         *high = 0;
         let mut moved = false;
+        let mut any_ghosts = false;
         let mut parts = 0;
         for l in listed.iter() {
             let vols = pool.model(l.handle).expect("checked when listed");
@@ -373,6 +385,20 @@ impl EntityInstances {
                 .expect("allocated for every listed entity");
             let first = usize::from(run.first);
             let n = usize::from(l.count);
+            let ghost_word = self
+                .ghost_styles
+                .iter()
+                .find(|(id, rgba)| *id == l.id && rgba[3] > 0.0)
+                .map(|(_, rgba)| {
+                    let a = (rgba[3].clamp(0.0, 1.0) * 63.0).round() as u32;
+                    let r = (rgba[0].clamp(0.0, 1.0) * 255.0).round() as u32;
+                    let g = (rgba[1].clamp(0.0, 1.0) * 255.0).round() as u32;
+                    let b = (rgba[2].clamp(0.0, 1.0) * 255.0).round() as u32;
+                    INSTANCE_GHOST | (a << 2) | (r << 8) | (g << 16) | (b << 24)
+                })
+                .unwrap_or(0);
+            let is_ghost = ghost_word != 0;
+            any_ghosts |= is_ghost;
             let mut entity_moved = false;
             let mut bx = [[f32::MAX; 3], [f32::MIN; 3]];
             let mut part_boxes = [[[0.0f32; 3]; 2]; svet_entity::MAX_PARTS];
@@ -381,7 +407,7 @@ impl EntityInstances {
                 let vol = vols[k].1;
                 let s = &mut slots[first + k];
                 let before = if s.fresh { xf.part_to_world } else { s.prev };
-                let part_moved = before != xf.part_to_world;
+                let part_moved = !is_ghost && before != xf.part_to_world;
                 entity_moved |= part_moved;
                 let curr_box = PartXform::world_box(&xf.part_to_world, vol.size);
                 part_boxes[k] = curr_box;
@@ -400,7 +426,7 @@ impl EntityInstances {
                 w[24..29].copy_from_slice(&[
                     vol.word,
                     (first + k) as u32 | s.generation << INSTANCE_SLOT_BITS,
-                    u32::from(part_moved) * INSTANCE_MOVED,
+                    (u32::from(part_moved) * INSTANCE_MOVED) | ghost_word,
                     scale.to_bits(),
                     packed_size,
                 ]);
@@ -436,11 +462,12 @@ impl EntityInstances {
         for (i, n) in nodes.iter().enumerate() {
             tree[i * NODE_WORDS..(i + 1) * NODE_WORDS].copy_from_slice(n);
         }
-        tree[TREE_HEADER_WORD..TREE_HEADER_WORD + 4].copy_from_slice(&[
+        tree[TREE_HEADER_WORD..TREE_HEADER_WORD + 5].copy_from_slice(&[
             boxes.len() as u32,
             nodes.len() as u32,
             parts as u32,
             u32::from(moved),
+            u32::from(any_ghosts),
         ]);
         self.drawn = drawn;
         self.parts = parts;

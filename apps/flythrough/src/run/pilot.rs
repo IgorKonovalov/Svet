@@ -84,7 +84,7 @@ impl Run {
                     Ok(r) => {
                         println!(
                             "autopilot: {}",
-                            edit_line("carved", &r, self.world.materials(), 0.0)
+                            edit_line("carved", &r, &self.world.materials(), 0.0)
                         );
                         p.touched = r.touched;
                     }

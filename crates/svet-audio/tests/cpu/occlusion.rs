@@ -43,7 +43,7 @@ fn wall(x0: i32, x1: i32) -> impl Fn([i32; 3]) -> bool + Sync {
 }
 
 fn occ(world: &World) -> Occlusion {
-    occlusion(world, world.materials(), center(LISTENER), center(SOURCE))
+    occlusion(world, &world.materials(), center(LISTENER), center(SOURCE))
 }
 
 /// RMS over both channels of the last `TAIL` frames.
@@ -74,7 +74,7 @@ fn render(world: &World, freq: f32) -> f32 {
     acoustics.set_reflections(false);
     acoustics.update(
         world,
-        world.materials(),
+        &world.materials(),
         &listener,
         &[(id, center(SOURCE))],
         &mut |cmd| mixer.apply(cmd),
@@ -119,7 +119,7 @@ fn scaled_wall(k: i32, voxel_size: f32) -> Occlusion {
     )
     .with_voxel_size(voxel_size);
     let at = |x: i32| [(x * k) as f32 + 0.5, 128.5, 128.5];
-    occlusion(&world, world.materials(), at(50), at(200))
+    occlusion(&world, &world.materials(), at(50), at(200))
 }
 
 #[test]
@@ -215,7 +215,7 @@ fn probes_follow_movement_and_the_500_ms_cadence() {
         sent.clear();
         acoustics.update(
             &world,
-            world.materials(),
+            &world.materials(),
             listener,
             &[(id, source)],
             &mut |cmd| sent.push(cmd),

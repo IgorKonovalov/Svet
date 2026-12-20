@@ -349,7 +349,7 @@ fn new_frame(fx: &mut Fixture, s: &RenderSettings) -> Frame {
     f.set_dt(1.0 / 60.0);
     let h = f
         .entity_mirror_mut()
-        .upload_model(&fx.model, fx.world.materials())
+        .upload_model(&fx.model, &fx.world.materials())
         .expect("the pool has room");
     let (id, _, _) = fx.entities.iter().next().expect("the entity");
     let list = [(id, h)];

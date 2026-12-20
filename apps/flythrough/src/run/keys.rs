@@ -266,7 +266,8 @@ impl Run {
     /// `4` and `6` drop, remove and fire nothing and `East` knocks nothing. No digit enters
     /// the mode.
     pub(crate) fn handle_input(&mut self, input: &Input) {
-        let placing = self.modes.walkers.belt.on;
+        let placing_light = self.modes.light_place;
+        let placing = self.modes.walkers.belt.on || placing_light.is_some();
         self.toggle_keys(input);
         let now = ms_since(self.start);
         let lines = if input.button_held(MouseButton::Right) {
@@ -275,6 +276,7 @@ impl Run {
             self.scroll.add(input.scroll())
         };
         if lines != 0 {
+            self.modes.light_place = None;
             self.fill_belt();
             let belt = &mut self.modes.walkers.belt;
             if belt.on {
@@ -290,7 +292,14 @@ impl Run {
             input.clicked(MouseButton::Left),
             !self.embedded && input.clicked(MouseButton::Right),
         );
-        if placing {
+        if let Some(kind) = placing_light {
+            if left || r2 || input.pressed(KeyCode::KeyE) {
+                self.place_light_wall(kind);
+            }
+            if right || l2 || input.pad_pressed(PadButton::East) {
+                self.end_placement("light placement off");
+            }
+        } else if placing {
             for (s, &k) in BELT_KEYS.iter().enumerate() {
                 if input.pressed(k) {
                     self.modes.walkers.belt.select(s, now);
@@ -387,12 +396,14 @@ impl Run {
                     self.say("turn: in placement mode only");
                 }
             }
+            Act::LightPicker => self.cycle_light_place(),
             Act::DropLight
             | Act::Remove
             | Act::FireLight
             | Act::RemoveAimed
             | Act::WalkersWalk
             | Act::EyeLights
+            | Act::ClipSelect
             | Act::ClipBack
             | Act::ClipOn
             | Act::ClipPause => {
@@ -622,6 +633,7 @@ impl Run {
         let ghosts = [
             w.preview.as_ref().map(|p| p.id),
             w.frame.as_ref().map(|f| f.id),
+            w.overlay.as_ref().map(|o| o.id),
         ];
         w.aimed = w
             .set
@@ -697,6 +709,7 @@ impl Run {
                 }
             }
             Act::RemoveAimed => self.modes.walkers.remove_aimed(),
+            Act::ClipSelect => self.modes.walkers.cycle_clip(1),
             Act::ClipBack | Act::ClipOn | Act::ClipPause
                 if self.modes.walkers.belt.on && self.modes.walkers.preview.is_some() =>
             {

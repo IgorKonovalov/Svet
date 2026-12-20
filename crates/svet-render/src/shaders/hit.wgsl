@@ -284,6 +284,36 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         transmit = glass.transmit;
         layer = vec4<f32>(glass.reflected, luminance(glass.transmit));
     }
+    if (view != VIEW_STEPS) {
+        let v_info = params.views[view_of(gid.xy)];
+        let pixel_angle = (v_info.tan_up + v_info.tan_down) / max(f32(v_info.rect.w), 1.0);
+        let gh = entity_ghost_march(o, d, t_end, pixel_angle);
+        if (gh.found) {
+            let base_alpha = f32((gh.word >> 2u) & 63u) / 63.0;
+            let g_alpha = select(base_alpha, max(base_alpha, 0.62), gh.wire);
+            let g_tint = vec3<f32>(
+                f32((gh.word >> 8u) & 255u),
+                f32((gh.word >> 16u) & 255u),
+                f32((gh.word >> 24u) & 255u),
+            ) / 255.0;
+            let mat_alb = materials[gh.material * 4u].xyz;
+            let mat_em = materials[gh.material * 4u + 1u].xyz;
+            let body_srgb = clamp(mix(mat_alb + mat_em, g_tint, 0.5), vec3<f32>(0.0), vec3<f32>(1.0));
+            let wire_srgb = mix(g_tint, vec3<f32>(1.0), 0.55);
+            let g_srgb = select(body_srgb, wire_srgb, gh.wire);
+            var g_col = g_srgb;
+            if (view != VIEW_ALBEDO) {
+                let ex = max(exposure_now(), 0.05);
+                g_col = (g_srgb * g_srgb) / ex;
+            }
+            layer = vec4<f32>(
+                g_col * g_alpha + (1.0 - g_alpha) * layer.xyz,
+                layer.w * (1.0 - g_alpha),
+            );
+            transmit = transmit * (1.0 - g_alpha);
+            info.w |= HIT_TRANSLUCENT;
+        }
+    }
     textureStore(hit_pos_out, px, pos);
     textureStore(hit_info_out, px, info);
     textureStore(layer_out, px, layer);

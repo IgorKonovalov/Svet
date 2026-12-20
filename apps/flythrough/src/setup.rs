@@ -881,7 +881,7 @@ fn start_streaming(
     spawn: VoxelCoord,
     (pack, footprint): (svet_render::Packing, svet_world::stream::Footprint),
 ) -> Streamed {
-    let work = svet_render::bake::ChunkWork::new(world.materials());
+    let work = svet_render::bake::ChunkWork::new(&world.materials());
     work.images().set_packing(pack);
     let images = work.images().clone();
     streamer.set_prep(Some(Arc::new(ScopedPrep(work))));

@@ -24,10 +24,11 @@ fn main() -> std::io::Result<()> {
     let (ear, near, far) = ([30.5, 64.5, 64.5], [50.5, 40.5, 64.5], [90.5, 64.5, 64.5]);
 
     // The probes read the world's voxel size; the mixer is told it once.
-    let behind = occlusion(&world, world.materials(), ear, far);
+    let mats = world.materials();
+    let behind = occlusion(&world, &mats, ear, far);
     assert_eq!(behind.thickness_m, 0.5);
     assert!(behind.gain < 1.0 && behind.cutoff_hz < 4000.0);
-    assert_eq!(occlusion(&world, world.materials(), ear, near).gain, 1.0);
+    assert_eq!(occlusion(&world, &mats, ear, near).gain, 1.0);
 
     let mut mixer = Mixer::new(Hrtf::sadie2_d2(), world.voxel_size());
     let listener = Listener {
@@ -53,7 +54,7 @@ fn main() -> std::io::Result<()> {
             PlaySettings::at(at),
         ));
         let mut send = |c| mixer.apply(c);
-        acoustics.update(&world, world.materials(), &listener, &[(id, at)], &mut send);
+        acoustics.update(&world, &mats, &listener, &[(id, at)], &mut send);
         mixer.render(&mut out[k * half..(k + 1) * half], half / 2);
     }
     let peak = |s: &[f32]| s.iter().fold(0.0f32, |m, s| m.max(s.abs()));

@@ -102,6 +102,24 @@ fn explicit() -> VoxMap {
     m
 }
 
+/// Like [`explicit`], also skipping palette indices that no voxel in `file` references so
+/// runtime imports only append material rows actually used by the model (ADR-0125).
+fn used_explicit(file: &VoxFile) -> VoxMap {
+    let mut used = [false; 256];
+    for model in &file.models {
+        for &[_, _, _, idx] in &model.voxels {
+            used[usize::from(idx)] = true;
+        }
+    }
+    let mut m = explicit();
+    for idx in 1..=255u8 {
+        if !used[usize::from(idx)] {
+            m.set(idx, Slot::Skip);
+        }
+    }
+    m
+}
+
 /// Adds a row to `table` for each palette entry of `file` (ADR-0065): the rows added.
 pub fn add_rows(file: &VoxFile, table: &mut MaterialTable) -> usize {
     let mut rows = PaletteRows::new(table, svet_assets::DEFAULT_EMISSION_FACTOR);
@@ -109,10 +127,20 @@ pub fn add_rows(file: &VoxFile, table: &mut MaterialTable) -> usize {
     rows.added()
 }
 
+/// Returns only the new `Material` rows that `file`'s used voxels need beyond `table`
+/// (deduplicating against existing rows via [`PaletteRows`], ADR-0125) without mutating `table`.
+pub fn missing_rows(file: &VoxFile, table: &MaterialTable) -> Vec<svet_world::Material> {
+    let base_len = table.len();
+    let mut scratch = table.clone();
+    let mut rows = PaletteRows::new(&mut scratch, svet_assets::DEFAULT_EMISSION_FACTOR);
+    rows.resolve(file, &used_explicit(file));
+    scratch.rows()[base_len..].to_vec()
+}
+
 /// `file`'s scene at `scale`, each palette entry mapped to its row in `table` (added by
-/// [`add_rows`]).
+/// [`add_rows`] or [`missing_rows`]).
 pub fn scene(file: &VoxFile, table: &MaterialTable, scale: u32) -> Result<VoxScene, String> {
-    let map = resolve_existing(table, file, &explicit());
+    let map = resolve_existing(table, file, &used_explicit(file));
     VoxScene::load(
         file,
         &map,

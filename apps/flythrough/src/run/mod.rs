@@ -415,7 +415,7 @@ pub(crate) fn teardown_stage(what: &str, f: impl FnOnce()) {
 /// [`Run::pulse_ids`] of `world`: the dim, ore and beacon rows when its table holds the kinds'
 /// rows, else the ore row three times.
 pub(crate) fn pulse_ids(world: &World) -> [svet_world::MaterialId; 3] {
-    crate::cave::OreKinds::three(world.materials())
+    crate::cave::OreKinds::three(&world.materials())
         .unwrap_or(crate::cave::OreKinds::ONE)
         .ids
 }

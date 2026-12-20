@@ -960,11 +960,11 @@ impl GpuWorld {
             return Err(e);
         }
 
-        if !self.mats.written {
-            // The flags are read while staging slots; the rows are written below, once a sync
-            // writes anything.
+        {
+            // Keep material flags current before staging slots so newly appended translucent or
+            // emissive rows pack and register emitters in the same sync (ADR-0125).
             profiling::scope!("mirror sync: select chunks");
-            self.mats.read(world.materials());
+            self.mats.sync_flags(&world.materials());
         }
         let mut short = short;
         self.lap(Stage::Alloc);
@@ -988,11 +988,17 @@ impl GpuWorld {
             return Err(e);
         }
         self.lap(Stage::Copy);
-        if !self.mats.written {
-            profiling::scope!("mirror sync: belt copies");
-            let table = self.mats.rows_from.take();
-            self.write_materials(table.as_ref().unwrap_or(world.materials()), enc, &mut st);
-            self.mats.written = true;
+        {
+            let mats = world.materials();
+            if !self.mats.written || mats.len() as u64 > self.mats.rows {
+                profiling::scope!("mirror sync: belt copies");
+                let table = if !self.mats.written {
+                    self.mats.rows_from.take()
+                } else {
+                    None
+                };
+                self.write_materials(table.as_ref().unwrap_or(&mats), enc, &mut st);
+            }
         }
         self.lap(Stage::LightPlace);
         {

@@ -93,7 +93,7 @@ loaded indicative; details in `docs/nfr/02-frame-budget.md`):
 |---|---|---|
 | World in VRAM (full-detail ~100 m + LOD to ~1 km): live bytes vs reserved budget | 3 GB | met: Plan 0151 (`e04bee86`, RTX Floor 1080p `--settle-far`) settled mirror live **340.65 MB** outdoor sparse forest (-21.3%, clip delta 24.33 MB) and **230.52 MB** ruins (-47.6%, clip delta 13.20 MB); cave 503.0 MB (`5216b71c`). **Far field** (Plan 0033) has its own **0.72 GB reserved** budget (owner raise 2026-12-15): met; Plan 0156 (`696a9ef8`, `Rgba32Uint -> Rg32Uint` `level_store` + retired `near_store`) saves **-97.81 MiB** (`-102.56 MB`) `GpuWorld` VRAM on Floor/High (**-80.96 MiB** Portable), cutting far column tiles `156.1 -> 96.1 MB` (`far levels` live **408 MiB** forest, **207 MiB** hills, **253 MiB** ruins; far reserved **~654–656 MB**) |
 | World in RAM (resident chunks, edit persistence for paged-out chunks) | 4 GB | met: resident chunks 0.44 GB, process peak 0.97-1.01 GB (`8440aa9`); 1.24-1.33 GB with castle (`1474e59`); hills with keep 454 MiB kept, peak 2.57 GB (`3660be52`, loaded); Plan 0151 flight peak RSS 4 713.7 MB outdoor, 3 837.3 MB ruins (`e04bee86`) |
-| Everything else in VRAM (frame targets, history, entities, upscaler) | 1.5 GB | met: Plan 0156 (`696a9ef8`, `+Targets::sun_half` `Rgba8Unorm`) frame targets **377.7 MB** Portable 720p (`+0.23 MB`), **530.3 MB** Floor 1080p (`+0.52 MB`), **906.9 MB** High 1080p (`+2.07 MB`), offset by `-2.00 MiB` deleted `FarSun::kept`; baked store 11.0-13.6 MB (`b46cb3eb`); column map 10.7 MB |
+| Everything else in VRAM (frame targets, history, entities, upscaler) | 1.5 GB | met: Plan 0156 (`696a9ef8`, `+Targets::sun_half` `Rgba8Unorm`) frame targets **377.7 MB** Portable 720p (`+0.23 MB`), **530.3 MB** Floor 1080p (`+0.52 MB`), **906.9 MB** High 1080p (`+2.07 MB`), offset by `-2.00 MiB` deleted `FarSun::kept`; baked store 11.0-13.6 MB (`b46cb3eb`); column map 10.7 MB; Plan 0170 (`2013c007`, ADR-0125) pre-allocated `GpuWorld` material slab **256 KiB** (`4096 × 64 B`, `< 0.02 %` of 1.5 GB) |
 
 Read via fly-through's `frame targets`, `mirror` and `store` lines, `world_budget --chunks
 20,20,8 --census` / `--stream 16,24`, and `VmHWM`. Exceeding VRAM drops far chunks to LOD-only
@@ -119,7 +119,9 @@ Full readings: [`docs/nfr/04-edits.md`](nfr/04-edits.md).
   **241 / 138 ms**, `pool_full 0`, `unfaded 0`).
 - **Stamp cost:** 16³ prefab into rock < 100 µs (**met** 23.7-24.0 µs); 64³ all-written < 5 ms
   (**met** 3.86 ms; `dbb59413`; `cargo bench -p svet-world --bench stamp`). Castle's 21 runtime
-  stamps: 120.1 ms (`7a7a6f19`).
+  stamps: 120.1 ms (`7a7a6f19`). Live `.vox` import (`import\t<path>`, Plan 0170, RTX 3080 Laptop
+  debug build): parse + append +2 palette rows + ghost select **1.44 ms**, `1.2 m` stamp + GPU
+  sync + 4 frames **96.76 ms** (`docs/plans/logs/0170.md`).
 - **Collapse cost:** `find_unsupported` after r=10 carve < 1 ms (**met** 337-395 µs); 9-cell slab
   drop < 100 µs (**met** 78-82 µs); removal with rubble < 200 µs (**met** 154-160 µs); 4096-cell
   cube drop < 20 ms (**met** 7.4-8.7 ms; `7e42bbf`; `cargo bench -p svet-world --bench collapse`).

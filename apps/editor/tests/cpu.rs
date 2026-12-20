@@ -4,6 +4,8 @@
 mod line;
 #[path = "cpu/panel.rs"]
 mod panel;
+#[path = "cpu/placement.rs"]
+mod placement;
 #[path = "cpu/source.rs"]
 mod source;
 

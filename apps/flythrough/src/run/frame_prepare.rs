@@ -189,7 +189,7 @@ impl Run {
             return;
         }
         if self.modes.lights.beacons.is_none() {
-            let kinds = crate::setup::ore_kinds(&self.args, self.world.materials());
+            let kinds = crate::setup::ore_kinds(&self.args, &self.world.materials());
             let mut b = crate::beacons::Beacons::new(self.args.seed, kinds, n);
             if let Some(b) = b.as_mut() {
                 b.intensity = self.args.light.beacon_intensity;
@@ -233,6 +233,11 @@ impl Run {
         );
         self.step_beacons();
         let mut lights = self.modes.lights.list();
+        if let Some(preview_light) = self.light_preview_point()
+            && lights.len() < crate::lights::TestLights::cap(self.modes.lighting.lamp)
+        {
+            lights.push(preview_light);
+        }
         // The walkers' eye lights take the list's free slots, newest walkers last.
         let free =
             crate::lights::TestLights::cap(self.modes.lighting.lamp).saturating_sub(lights.len());
@@ -432,7 +437,7 @@ impl Run {
         let Some(w) = self.materials.as_mut() else {
             return;
         };
-        let Some(r) = w.poll(now_ms / 1000.0, self.world.materials()) else {
+        let Some(r) = w.poll(now_ms / 1000.0, &self.world.materials()) else {
             return;
         };
         let mut words = r.words();

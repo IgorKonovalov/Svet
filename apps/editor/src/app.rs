@@ -14,8 +14,10 @@
 use crate::chrome::{Chrome, ViewInput, glance_words};
 pub use crate::chrome::{Layout, snap};
 use crate::link::Link;
+use crate::ui::import::{ImportModal, import_command, is_vox_path};
 use crate::ui::overlay::{OverlayState, ViewportTextures, render_contour_rgba};
-use crate::ui::{Model, TREE_EVERY_FRAMES};
+use crate::ui::{ActivePlacement, Model, TREE_EVERY_FRAMES};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use svet_app::winit::event::{ElementState, MouseButton, WindowEvent};
 use svet_app::winit::keyboard::{KeyCode, PhysicalKey};
@@ -123,7 +125,7 @@ const REF_SCENE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDIN
 
 /// Window-free viewport input event routed through [`Editor::handle_viewport_event`], shared
 /// between [`App::window_event`] and CPU tests (ADR-0124).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum ViewportEvent {
     CursorMoved(egui::Pos2),
     MouseButton {
@@ -136,6 +138,9 @@ pub enum ViewportEvent {
     },
     Scroll,
     Focused(bool),
+    HoveredFile(PathBuf),
+    HoveredFileCanceled,
+    DroppedFile(PathBuf),
 }
 
 /// The editor: any [`InspectApp`], its protocol session, and egui's state.
@@ -400,6 +405,40 @@ impl<A: InspectApp> Editor<A> {
     pub fn model_mut(&mut self) -> &mut Model {
         self.input_dirty = true;
         &mut self.chrome.model
+    }
+
+    /// In-editor `File -> Import .vox...` modal state (Plan 0170 Phase 3).
+    pub fn import_modal(&self) -> &ImportModal {
+        &self.chrome.import
+    }
+
+    /// Mutably borrow the `Import .vox...` modal state (marks input dirty).
+    pub fn import_modal_mut(&mut self) -> &mut ImportModal {
+        self.input_dirty = true;
+        &mut self.chrome.import
+    }
+
+    /// OS file path currently hovering over the window during a drag-and-drop, if any.
+    pub fn hovered_file(&self) -> Option<&Path> {
+        self.chrome.hovered_file.as_deref()
+    }
+
+    /// Active contextual bottom placement bar rect painted on the last frame, if placement is active.
+    pub fn placement_bar_rect(&self) -> Option<egui::Rect> {
+        self.chrome.placement_bar_rect
+    }
+
+    /// Currently active 3D placement mode read from `roles.placement` and the tree, if any.
+    pub fn active_placement(&self) -> Option<ActivePlacement> {
+        self.chrome.model.active_placement(&self.chrome.roles)
+    }
+
+    /// Switches the open Inspector tab to `next`, returning any auto-exit placement command.
+    pub fn switch_inspector_group(&mut self, next: &str) -> Option<String> {
+        self.input_dirty = true;
+        self.chrome
+            .model
+            .switch_group(next.to_owned(), &self.chrome.roles)
     }
 
     /// Borrow the hosted [`InspectApp`].
@@ -706,6 +745,7 @@ impl<A: InspectApp> Editor<A> {
             return false;
         }
         if self.chrome.splitter_dragging
+            || self.chrome.import.open
             || self.chrome.pointer_in_viewport_ui(pos)
             || self
                 .chrome
@@ -745,6 +785,30 @@ impl<A: InspectApp> Editor<A> {
                 return None;
             }
             ViewportEvent::Focused(true) => return None,
+            ViewportEvent::HoveredFile(path) => {
+                self.chrome.hovered_file = Some(path);
+                return Some(true);
+            }
+            ViewportEvent::HoveredFileCanceled => {
+                self.chrome.hovered_file = None;
+                return Some(true);
+            }
+            ViewportEvent::DroppedFile(path) => {
+                self.chrome.hovered_file = None;
+                if is_vox_path(&path) {
+                    let cmd = import_command(&path, false);
+                    self.send(&[cmd]);
+                } else {
+                    let name = path
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| path.to_string_lossy().into_owned());
+                    let msg = format!("drop ignored: {name} is not a .vox file");
+                    self.chrome.status = msg.clone();
+                    self.chrome.model.last_err = Some(msg);
+                }
+                return Some(true);
+            }
             ViewportEvent::Key {
                 code: KeyCode::F11,
                 state: ElementState::Pressed,
@@ -1019,6 +1083,9 @@ impl<A: InspectApp> App for Editor<A> {
             },
             WindowEvent::MouseWheel { .. } => Some(ViewportEvent::Scroll),
             WindowEvent::Focused(focused) => Some(ViewportEvent::Focused(*focused)),
+            WindowEvent::HoveredFile(path) => Some(ViewportEvent::HoveredFile(path.clone())),
+            WindowEvent::HoveredFileCancelled => Some(ViewportEvent::HoveredFileCanceled),
+            WindowEvent::DroppedFile(path) => Some(ViewportEvent::DroppedFile(path.clone())),
             _ => None,
         };
         if let Some(ve) = mapped

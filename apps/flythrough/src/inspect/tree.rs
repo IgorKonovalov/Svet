@@ -64,19 +64,42 @@ pub fn choices(e: &Entry, m: &Modes, v: &RunView) -> Vec<String> {
             .iter()
             .filter_map(|mode| mode.source_name().map(str::to_owned))
             .collect(),
-        EntryKind::Action(a) if a.act == Act::Picker => m
-            .walkers
-            .library
-            .order()
-            .into_iter()
-            .filter_map(|i| m.walkers.library.entries.get(i).map(|e| e.name.clone()))
-            .collect(),
-        EntryKind::Action(a) if a.act == Act::StructurePicker => m
-            .structures
-            .order()
-            .into_iter()
-            .filter_map(|j| m.structures.entries.get(j).map(|e| e.name.clone()))
-            .collect(),
+        EntryKind::Action(a) if a.act == Act::Picker => {
+            let mut out = vec!["none".to_owned()];
+            out.extend(
+                m.walkers
+                    .library
+                    .order()
+                    .into_iter()
+                    .filter_map(|i| m.walkers.library.entries.get(i).map(|e| e.name.clone())),
+            );
+            out
+        }
+        EntryKind::Action(a) if a.act == Act::StructurePicker => {
+            let mut out = vec!["none".to_owned()];
+            out.extend(
+                m.structures
+                    .order()
+                    .into_iter()
+                    .filter_map(|j| m.structures.entries.get(j).map(|e| e.name.clone())),
+            );
+            out
+        }
+        EntryKind::Action(a) if a.act == Act::LightPicker => vec![
+            "none".to_owned(),
+            crate::lights::LightPlaceKind::Analytic.name().to_owned(),
+            crate::lights::LightPlaceKind::VoxelLamp.name().to_owned(),
+        ],
+        EntryKind::Action(a) if a.act == Act::ClipSelect => {
+            let w = &m.walkers;
+            w.preview
+                .as_ref()
+                .or_else(|| w.aimed.and_then(|id| w.placed.iter().find(|p| p.id == id)))
+                .or_else(|| w.placed.last())
+                .and_then(|p| w.library.entries.get(p.entry)?.viewer()?.loaded.as_ref())
+                .map(|l| l.clips.iter().map(|(n, _)| n.clone()).collect())
+                .unwrap_or_default()
+        }
         _ => Vec::new(),
     }
 }

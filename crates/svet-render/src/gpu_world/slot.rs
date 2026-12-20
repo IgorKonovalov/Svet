@@ -13,9 +13,11 @@ pub(super) struct MaterialFlags {
     pub(super) emit_lum: Vec<f32>,
     /// Whether each material is opaque (neither air nor `TRANSLUCENT`).
     pub(super) opaque: Vec<bool>,
-    /// Whether the rows are written, and how many: the rows `mirror_bytes` counts.
+    /// Whether the rows are written, how many are on the GPU (`mirror_bytes`), and how many rows
+    /// have been ingested into the flag tables above (`flags_read`).
     pub(super) written: bool,
     pub(super) rows: u64,
+    pub(super) flags_read: usize,
     /// Rows written in place of the world's table's at the first sync, from
     /// [`GpuWorld::rewrite_materials`] before it.
     pub(super) rows_from: Option<MaterialTable>,
@@ -61,6 +63,7 @@ impl MaterialFlags {
             opaque: vec![false; 1 << 16],
             written: false,
             rows: 0,
+            flags_read: 0,
             rows_from: None,
             key: Self::key_of(&[], &[], &[]),
         }
@@ -83,13 +86,25 @@ impl MaterialFlags {
 
     /// The flags of every row of `table`.
     pub(super) fn read(&mut self, table: &MaterialTable) {
-        for (id, m) in table.rows().iter().enumerate() {
+        self.flags_read = 0;
+        self.sync_flags(table);
+    }
+
+    /// Incrementally ingests flags for any rows appended to `table` past `self.flags_read`
+    /// (ADR-0125), updating `self.key` only when the row count grew.
+    pub(super) fn sync_flags(&mut self, table: &MaterialTable) {
+        let rows = table.rows();
+        if self.flags_read >= rows.len() {
+            return;
+        }
+        for (id, m) in rows.iter().enumerate().skip(self.flags_read) {
             self.translucent[id] = m.is_translucent();
             self.emissive[id] = m.emission.iter().any(|&e| e > 0.0);
             self.emit_lum[id] =
                 0.2126 * m.emission[0] + 0.7152 * m.emission[1] + 0.0722 * m.emission[2];
             self.opaque[id] = id != usize::from(AIR) && !m.is_translucent();
         }
+        self.flags_read = rows.len();
         self.key = Self::key_of(&self.translucent, &self.emissive, &self.opaque);
     }
 }

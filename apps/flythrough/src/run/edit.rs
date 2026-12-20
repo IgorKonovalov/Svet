@@ -41,7 +41,7 @@ impl Run {
         self.hud
             .stats
             .last_edit
-            .insert(edit_record(verb, r, self.world.materials(), ms))
+            .insert(edit_record(verb, r, &self.world.materials(), ms))
     }
 
     /// Keeps the coarse grid, walkable map, streamer clip overlay and frame history current with
@@ -237,17 +237,21 @@ impl Run {
             };
             for line in String::from_utf8_lossy(&bytes).lines() {
                 let DigEvent::Op { index, verb } = DigEvent::decode(line) else {
-                    match unsupported_line(self.world.materials(), line) {
+                    let unsup = unsupported_line(&self.world.materials(), line);
+                    match unsup {
                         Some(l) => {
                             if let Some(c) = self.coarse.as_mut() {
                                 c.query = Some(c.query.map_or(1, |n| n + 1));
                             }
                             self.say(l);
                         }
-                        None => match wedged_terminal_line(self.world.materials(), line) {
-                            Some(l) => self.say(l),
-                            None => self.say(line),
-                        },
+                        None => {
+                            let wedged = wedged_terminal_line(&self.world.materials(), line);
+                            match wedged {
+                                Some(l) => self.say(l),
+                                None => self.say(line),
+                            }
+                        }
                     }
                     continue;
                 };
@@ -292,7 +296,7 @@ impl Run {
                         // The logic's `drop refused` or `pile refused` line reports it.
                         Err(_) if verb == DROP_VERB || verb == PILE_VERB => {}
                         Ok(OpResult::Remove(r)) => {
-                            println!("{}", removed_line(self.world.materials(), &r));
+                            println!("{}", removed_line(&self.world.materials(), &r));
                             self.note_edit(verb, &r.edit_result(), ms);
                         }
                         Ok(r) => self.record_edit(verb, &r.edit_result(), ms),
@@ -383,11 +387,12 @@ impl Run {
         };
         let file = LogFile {
             seed: self.args.seed,
-            source_version: crate::setup::ore_kinds(&self.args, self.world.materials()).version(),
+            source_version: crate::setup::ore_kinds(&self.args, &self.world.materials()).version(),
             extent: self.world.extent(),
             ops: net.server.ops().clone(),
             inputs: net.server.inputs().clone(),
             prefabs: net.server.prefabs().subset(net.server.ops().prefab_ids()),
+            materials: self.world.appended_materials(),
         };
         println!("world hash 0x{:016x}", self.world.voxel_hash());
         let written = crate::write_log_file(path, &file);

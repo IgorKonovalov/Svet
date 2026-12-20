@@ -16,7 +16,7 @@ pub mod session;
 pub mod tree;
 mod verbs;
 
-#[cfg(all(test, feature = "profiler"))]
+#[cfg(test)]
 mod tests;
 
 pub use session::Sink;
@@ -126,6 +126,10 @@ impl MenuHost for Run {
 
     fn view(&self) -> RunView {
         self.run_view()
+    }
+
+    fn embedded(&self) -> bool {
+        self.embedded
     }
 
     /// The menu's activation, through [`Run::menu_act`]: what the menu's `Enter` does.
@@ -257,6 +261,23 @@ impl MenuHost for Run {
 
     fn state_generation(&self) -> u64 {
         self.state_gen
+    }
+
+    fn import_vox(&mut self, path: &str, copy: bool) -> Result<String, String> {
+        Run::import_vox(self, path, copy)
+    }
+
+    fn clear_placement(&mut self) {
+        self.end_placement("placement off");
+    }
+
+    fn set_light_place(&mut self, kind: Option<crate::lights::LightPlaceKind>) {
+        Run::set_light_place(self, kind);
+    }
+
+    fn set_clip(&mut self, name: &str) -> Result<String, String> {
+        self.bump_state_gen();
+        self.modes.walkers.select_clip(name)
     }
 
     /// Top-down elevation sample grid around the camera by casting vertical DDA rays through the

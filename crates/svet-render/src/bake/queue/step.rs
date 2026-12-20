@@ -43,7 +43,7 @@ impl BakeQueue {
             for stamp in landed {
                 self.shader_fades.stamped(store, stamp);
             }
-            self.take_message(frame, settings, arrivals, world.materials());
+            self.take_message(frame, settings, arrivals, &world.materials());
             // A light key changed: the candidates the lights refused are checked at the next
             // opening.
             if notes.lights.is_some() && self.blocked.lights_changed() > 0 {

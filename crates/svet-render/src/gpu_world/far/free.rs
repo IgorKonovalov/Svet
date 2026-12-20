@@ -50,9 +50,7 @@ impl GpuWorld {
             return false;
         }
         self.free_clip(far, at);
-        if !self.mats.written {
-            self.mats.read(world.materials());
-        }
+        self.mats.sync_flags(&world.materials());
         self.hold_clip_entry(far, at, &chunk, entry, false);
         far.stats.free += 1;
         true

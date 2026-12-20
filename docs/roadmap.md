@@ -829,6 +829,17 @@ a cheap query.
   `egui::Slider`/`DragValue`, `ComboBox` choices, entity/structure pickers and live instance focus
   nodes (`+0.50 ms` egui CPU scopes and `0.042 ms` p50 `egui` GPU `PassTimer` on RTX Floor 1080p
   `ruins`, loaded indicative). Five placement UX tweaks hand forward to Plan 0170.
+- Live `.vox` import, runtime material expansion and 3D ghost placement
+  ([Plan 0170](plans/done/0170-live-vox-import-and-3d-ghost-placement.md), closed 2026-12-20, ADR-0125
+  accepted with Outcome): `WorldWriter::append_materials` appends runtime palette rows up to
+  `MAX_MATERIALS = 4096` (`LogFile` format `4`, `256 KiB` pre-allocated `GpuWorld` material slab,
+  zero buffer reallocation or bind-group rebuilds); `import\t<path>[\tcopy]`, `File -> Import
+  .vox...` (`egui` browser + `.vox` metadata preview), OS drag-and-drop and Project-tab `.vox`
+  clicks import live without reloading the world (`1.44 ms` import on RTX 3080 debug build); shared
+  semi-transparent 3D ghosts, screen-consistent hairline wireframe bounding boxes (12-edge `<= 64`
+  and 8-corner `> 64`), red carve silhouettes, and live 3D wall light previews (Analytic point
+  light + stamped Emissive voxel lamp) run identically in `svet-editor` and bare `flythrough`,
+  with the 5 folded Plan `0169` placement UX tweaks shipped behind `Roles::placement`.
 
 ### M8: Volumetrics, full-stack physics and debris (initial collapse shipped; full-stack physics in progress, volumetrics open)
 

@@ -8,7 +8,116 @@
 //! samples (`--light-radius`, the emissive voxels' candidates).
 
 use std::fmt::Write as _;
+use std::sync::Arc;
+use svet_entity::{Model, Part};
 use svet_render::{Light, MAX_LIGHTS};
+use svet_world::{FIXED_ONE, Material, MaterialId, Prefab};
+
+/// Which kind of light wall/surface placement creates (Plan 0170 Phase 2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LightPlaceKind {
+    /// Dynamic analytic `svet_render::Light` (editable/selectable in Scene Hierarchy).
+    #[default]
+    Analytic,
+    /// Stamped compact emissive voxel lamp entering `bake::Store` immediately on the wall.
+    VoxelLamp,
+}
+
+impl LightPlaceKind {
+    /// Human-readable label shown in menus and inspector dropdowns.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Analytic => "analytic point light",
+            Self::VoxelLamp => "emissive voxel lamp",
+        }
+    }
+
+    /// Parses user/protocol text (`analytic`, `analytic point light`, `voxel lamp`, etc.).
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "analytic" | "analytic point light" | "point" | "point light" => Some(Self::Analytic),
+            "voxel" | "voxel lamp" | "emissive" | "emissive voxel lamp" | "lamp" => {
+                Some(Self::VoxelLamp)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Computes the aimed placement point and outward normal on a hit surface (or [`MISS_DROP`]
+/// ahead when the ray misses).
+pub fn aim_surface(
+    eye: [f32; 3],
+    fwd: [f32; 3],
+    hit: Option<(f32, [f32; 3])>,
+    gap: f32,
+) -> ([f32; 3], [f32; 3]) {
+    match hit {
+        Some((t, n)) => (add(add(eye, fwd, t), n, gap), n),
+        None => (add(eye, fwd, MISS_DROP), [-fwd[0], -fwd[1], -fwd[2]]),
+    }
+}
+
+/// Material row for a stamped emissive voxel lamp in `color_name` / `rgb`.
+pub fn lamp_material(color_name: &str, rgb: [f32; 3]) -> Material {
+    Material {
+        albedo: rgb,
+        roughness: 0.2,
+        emission: rgb.map(|c| c * 6.0),
+        ..Material::named(format!("voxel_lamp_{color_name}"))
+    }
+}
+
+/// Compact 3x3x3 chamfered emissive voxel lamp prefab (27 - 8 corners = 19 solid voxels).
+pub fn lamp_prefab(mat: MaterialId) -> Prefab {
+    Prefab::from_fn([3, 3, 3], |[x, y, z]| {
+        let edges = usize::from(x != 1) + usize::from(y != 1) + usize::from(z != 1);
+        (edges < 3).then_some(mat)
+    })
+}
+
+/// Glowing 3x3x3 chamfered voxel lamp core centered inside a 5x5x5 wireframe bounding box
+/// (root at box minimum corner `center - [2, 2, 2]`, Plan 0170 Phase 2).
+pub fn lamp_ghost_model(core_mat: MaterialId, wire_mat: MaterialId) -> Model {
+    let core = Part {
+        volume: Arc::new(lamp_prefab(core_mat)),
+        parent: None,
+        pivot: [-256, -256, -256],
+        detail: 1,
+        coarse: 1,
+    };
+    let mut parts = vec![core];
+    parts.extend(
+        crate::structures::frame_model([5, 5, 5], wire_mat)
+            .parts()
+            .iter()
+            .cloned(),
+    );
+    Model::new(parts).expect("lamp ghost fits a model")
+}
+
+/// Voxel sphere ghost matching the carve brush radius (`dig_radius` in fixed point, capped to
+/// entity `MAX_EDGE`) for the semi-transparent red carve silhouette (Plan 0170 Phase 2).
+pub fn carve_ghost_model(radius_fixed: i64, mat: MaterialId) -> (Model, i32) {
+    let r = ((radius_fixed.max(FIXED_ONE) + FIXED_ONE / 2) / FIXED_ONE).clamp(1, 20) as i32;
+    let side = (2 * r + 1) as u32;
+    let r2 = r * r;
+    let vol = Prefab::from_fn([side; 3], |[x, y, z]| {
+        let dx = x as i32 - r;
+        let dy = y as i32 - r;
+        let dz = z as i32 - r;
+        (dx * dx + dy * dy + dz * dz <= r2).then_some(mat)
+    });
+    let model = Model::new(vec![Part {
+        volume: Arc::new(vol),
+        parent: None,
+        pivot: [0; 3],
+        detail: 1,
+        coarse: 1,
+    }])
+    .expect("carve ghost fits a model");
+    (model, r)
+}
 
 /// A dropped or fired light's intensity (owner, 2026-11-14: half the headlamp's 1200), reaching
 /// 77.5 voxels at the default light floor.

@@ -165,7 +165,11 @@ pub(super) fn set(label: Option<&str>, want: Option<&str>, host: &mut dyn MenuHo
     };
     let is_picker = matches!(
         e.kind,
-        EntryKind::Action(a) if matches!(a.act, Act::Picker | Act::StructurePicker)
+        EntryKind::Action(a)
+            if matches!(
+                a.act,
+                Act::Picker | Act::StructurePicker | Act::LightPicker | Act::ClipSelect
+            )
     );
     if !is_picker && reads(&e, want, host) {
         return done(&e, host, &[]);
@@ -192,11 +196,22 @@ pub(super) fn set(label: Option<&str>, want: Option<&str>, host: &mut dyn MenuHo
         if a.act == Act::StructurePicker {
             return set_structure(&e, want, host);
         }
+        if a.act == Act::LightPicker {
+            return set_light_place(&e, want, host);
+        }
+        if a.act == Act::ClipSelect {
+            return set_clip(&e, want, host);
+        }
     }
     err(1, format!("{}, not set", kind(&e)))
 }
 
 fn set_entity(e: &Entry, want: &str, host: &mut dyn MenuHost) -> String {
+    if want.eq_ignore_ascii_case("none") || want.eq_ignore_ascii_case("off") {
+        host.clear_placement();
+        host.show(e.label, "placement off".to_owned());
+        return format!("ok\t{}\tnone", e.label);
+    }
     let found = host
         .modes()
         .walkers
@@ -234,6 +249,11 @@ fn set_entity(e: &Entry, want: &str, host: &mut dyn MenuHost) -> String {
 }
 
 fn set_structure(e: &Entry, want: &str, host: &mut dyn MenuHost) -> String {
+    if want.eq_ignore_ascii_case("none") || want.eq_ignore_ascii_case("off") {
+        host.clear_placement();
+        host.show(e.label, "placement off".to_owned());
+        return format!("ok\t{}\tnone", e.label);
+    }
     let found = host
         .modes()
         .structures
@@ -265,6 +285,37 @@ fn set_structure(e: &Entry, want: &str, host: &mut dyn MenuHost) -> String {
         .to_owned();
     host.show(e.label, format!("structure: {name}"));
     format!("ok\t{}\t{}", e.label, field(&name))
+}
+
+fn set_light_place(e: &Entry, want: &str, host: &mut dyn MenuHost) -> String {
+    if want.eq_ignore_ascii_case("none") || want.eq_ignore_ascii_case("off") {
+        host.set_light_place(None);
+        host.show(e.label, "light placement off".to_owned());
+        return format!("ok\t{}\tnone", e.label);
+    }
+    let Some(kind) = crate::lights::LightPlaceKind::parse(want) else {
+        return err(
+            3,
+            format!(
+                "no light kind \"{want}\"; available: none, {}, {}",
+                crate::lights::LightPlaceKind::Analytic.name(),
+                crate::lights::LightPlaceKind::VoxelLamp.name()
+            ),
+        );
+    };
+    host.set_light_place(Some(kind));
+    host.show(e.label, format!("place light: {}", kind.name()));
+    format!("ok\t{}\t{}", e.label, field(kind.name()))
+}
+
+fn set_clip(e: &Entry, want: &str, host: &mut dyn MenuHost) -> String {
+    match host.set_clip(want) {
+        Ok(name) => {
+            host.show(e.label, format!("clip: {name}"));
+            format!("ok\t{}\t{}", e.label, field(&name))
+        }
+        Err(why) => err(3, why),
+    }
 }
 
 fn profile_matches(e: &Entry, want: &str, host: &dyn MenuHost) -> bool {

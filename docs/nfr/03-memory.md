@@ -607,3 +607,11 @@ Phase 3 breakdown in [`docs/plans/logs/0156.md`](../plans/logs/0156.md)):
   and `+2,073,600 B` (`+1.98 MiB`, `904,820,660 -> 906,894,260 B`) on High 1080p (and `+921,600 B`,
   `164,342,312 -> 165,263,912 B` at `1280x720` in `svet-render::gpu_frame`), while retiring
   `FarSun::kept` saves `-2,097,152 B` (`-2.00 MiB`) of pass scratch VRAM.
+
+## Append-only `GpuWorld` material slab (Plan 0170, ADR-0125)
+
+- **Pre-allocated `MAX_MATERIALS = 4096` GPU material buffer (`2013c007`, ROG Zephyrus G15 GA503QS,
+  RTX 3080 Laptop 8 GB & llvmpipe Mesa 26.2.5, 2026-12-20; `crates/svet-render/tests/gpu_mirror.rs`):**
+  `GpuWorld` allocates `4096 × 64 B = 262,144 B` (`256 KiB`, `< 0.02 %` of §3's 1.5 GB budget) once
+  at mirror creation so runtime `.vox` imports append material rows via incremental `sync` writes
+  with zero buffer reallocation and zero bind-group rebuilds (`bind_groups_built` delta `0`).

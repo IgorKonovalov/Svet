@@ -636,7 +636,7 @@ fn an_edit_reads_unsettled_before_the_next_step() {
     eager.inbox.answered(1_000);
     eager
         .queue
-        .take_message(1_000, eager.settings, arrivals, eager.world.materials());
+        .take_message(1_000, eager.settings, arrivals, &eager.world.materials());
     let (w, e) = (waits.read(), eager.read());
     assert_eq!(w.digs_settled(), e.digs_settled());
     assert_eq!(w.boxes_waiting(), e.boxes_waiting());

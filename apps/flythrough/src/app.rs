@@ -142,18 +142,18 @@ impl Flythrough {
             .take()
             .expect("the logic is loaded once, in main");
         let mut net = Net::new(writer, logic, self.args.seed);
-        let vox_ops = match crate::setup::vox_ops(&self.args, world.materials()) {
+        let vox_ops = match crate::setup::vox_ops(&self.args, &world.materials()) {
             Ok(v) => v,
             Err(e) => {
                 self.failure.set(e);
                 return;
             }
         };
-        let structures = crate::structures::Library::of_args(&self.args, world.materials());
+        let structures = crate::structures::Library::of_args(&self.args, &world.materials());
         let entities = crate::entities::library::of_args(&self.args);
         println!(
             "{}",
-            crate::entities::library::start_line(&entities, &self.args, world.materials())
+            crate::entities::library::start_line(&entities, &self.args, &world.materials())
         );
         for p in vox_ops.iter().flat_map(|v| &v.prefabs) {
             // A scene's prefab named twice registers once; a collision is a 64-bit accident,

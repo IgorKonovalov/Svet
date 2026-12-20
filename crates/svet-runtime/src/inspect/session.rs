@@ -10,7 +10,7 @@ pub const VERSION: u32 = 1;
 /// The verbs a session answers, in the order an unknown verb's error names them.
 pub const VERBS: &[&str] = &[
     "hello", "tree", "scene", "get", "flip", "step", "set", "act", "watch", "unwatch", "rows",
-    "files", "open", "pause", "play", "contour", "focus",
+    "files", "open", "import", "pause", "play", "contour", "focus",
 ];
 
 /// The first words of the lines a session sends: the protocol's own vocabulary.
@@ -165,6 +165,9 @@ pub struct Roles {
     pub wheel: &'static [&'static str],
     /// Main menu sections between File and Help: `(menu_title, &[group_names])`.
     pub menus: &'static [(&'static str, &'static [&'static str])],
+    /// Contextual placement pickers and the control entry labels shown in the viewport placement
+    /// bar while that picker is active (non-`"none"`): `(picker_label, &[control_labels])`.
+    pub placement: &'static [(&'static str, &'static [&'static str])],
     /// Static key-binding help rows shown in the Help -> Keys window: `(key, description)`.
     pub fixed_keys: &'static [(&'static str, &'static str)],
 }
@@ -259,6 +262,12 @@ pub trait Host {
         err(2, "open not supported")
     }
 
+    /// Handles `import PATH [copy]`, importing a `.vox` live without reloading the world
+    /// (ADR-0125), returning `ok\timport\tNAME\tINDEX\t+ROWS` or an `err` line.
+    fn import(&mut self, _path: Option<&str>, _copy: bool) -> String {
+        err(2, "import not supported")
+    }
+
     /// Handles `get LABEL`, returning `value\tLABEL\tWORDS` or an `err` line.
     fn get(&mut self, _label: Option<&str>) -> String {
         err(2, "get not supported")
@@ -350,6 +359,11 @@ impl Session {
             "rows" => self.rows(arg(1), host, out),
             "files" => host.files(arg(1), out),
             "open" => out.push(host.open(arg(1))),
+            "import" => match arg(2) {
+                None => out.push(host.import(arg(1), false)),
+                Some("copy") => out.push(host.import(arg(1), true)),
+                Some(other) => out.push(err(2, format!("import: unexpected option \"{other}\""))),
+            },
             "contour" => self.contour(arg(1), arg(2), host, out),
             "focus" => out.push(host.focus(arg(1))),
             "" => out.push(err(1, format!("empty line; verbs: {}", VERBS.join(", ")))),
