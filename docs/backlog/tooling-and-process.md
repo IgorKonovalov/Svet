@@ -1,6 +1,6 @@
 # Backlog: Tooling, tests and process
 
-CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0090`, `0146`, `0157`, `0158`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0090`, `0146`, `0157`, `0158`, `0175`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Residual CLI topic split and app-dependency edges (2026-12-02, updated 2026-12-19)
 
@@ -61,11 +61,6 @@ A post-composite depth-tested line-segment pass in `svet-render` fed an app-owne
 
 Workspace crates are git-only today, leaving Svet invisible on `crates.io`, `docs.rs`, `lib.rs` and `arewegameyet.rs`. Add package metadata (`description`, `repository`, `readme`, `keywords`, `categories`), verify `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` and `cargo publish --dry-run` in topological order (`svet-world` through `svet-render`, `svet-app`, `svet-runtime`), and cut the first published `0.x` release once the `v0.99.0` API stabilizes.
 **Pick up:** after [Plan 0157](../plans/0157-readme-redesign-and-post-polish-still-refresh.md) (`v0.99.0`) and [Plan 0158](../plans/0158-settings-split-and-expired-arm-removal.md) (settings split) land.
-
-## Best-effort macOS / Metal compilation and smoke target (owner, 2026-12-19)
-
-`ADR-0001` targets Linux Vulkan and Windows Vulkan/DX12 only, which blocks Apple Silicon developers from casually running Svet even though `wgpu` targets Metal natively. Keep Linux/Windows as the performance gates, add a best-effort macOS CI build + Metal compatibility pass (verify `wgpu` bind-group/storage limits, WGSL Metal translation, and `svet-app`/`svet-audio` build assumptions), and document macOS prerequisites (amending `ADR-0001`'s platform row if taken).
-**Pick up:** ahead of `crates.io` / public devlog outreach once `v0.99.0` settles.
 
 ## Contributor onboarding: `CONTRIBUTING.md`, Discussions and starter issues (owner, 2026-12-19)
 

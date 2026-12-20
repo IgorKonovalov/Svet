@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0175.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0176.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -40,6 +40,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0172](0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) | Fixed-point rigid-body solver and sparse body pool | approved 12-19 | M8, ADR-0127 (proposed). Physics #1 after Look Polish: `svet-physics` SAT/SI solver, `Prop`/`Debris` & `512`-body sparse pool. +0 knobs. |
 | [0173](0173-opaque-metallic-and-ggx-specular-shading.md) | Opaque metallic and GGX specular shading | approved 12-19 | M2/M10, ADR-0128 (proposed). After 0158: `Material::metallic`, light-pass `spec` target & `Rich` glossy ray. +0 knobs. |
 | [0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) | Sub-voxel foliage fringes, hanging vines and crown wind | approved 12-19 | M10, ADR-0129 (proposed). After 0127 & 0159: 3D leaf tufts, hanging vines, crown wind & `Rich` dapple. +1 flag. |
+| [0175](0175-macos-metal-build-ci-and-tester-archive.md) | macOS Metal build, CI and tester archive | approved 12-20 | M7, ADR-0130 (proposed). Tools/CI lane: Metal backend, Naga MSL gate, macOS `ci.yml` & `aarch64`/`x86_64` tester archives. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence
@@ -53,6 +54,7 @@ Current order as of 2026-12-19 (following completion of all seven [2026-12-17 de
 2. **Idle CPU / Hygiene & Soak lanes (run in parallel with Look Polish without windows):**
    - [`0168`](done/0168-dead-rigs-walker-and-doc-gate-cleanup.md) (closed 12-19: `CRISP`/field-look dead readers, builtin walker removal, standing `bake list` pool, uncited reading-test pruning, `check-determinism.mjs` castle glob/`mul_add`, `flythrough.md` `--help` trim, `nfr.md` word-cap gate).
    - [`0165`](done/0165-fresh-hole-dig-landing-and-bake-parity.md) (closed 12-20: whole-dig ring-1 split & `held_whole` summary clearing, vertical-face azimuth shift, ring-3 in-flight stale parity, device-polled test steppers, causal `the_underground_eye_streamed`, weekly soak 100% green).
+   - [`0175`](0175-macos-metal-build-ci-and-tester-archive.md) (macOS Metal build, Naga MSL portability gate, `macos-latest` CI arm, and unsigned `macos-aarch64` / `macos-x86_64` `svet-tester` archives, [ADR-0130](../adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md)).
 3. **Showcase & remaining Look track (serial, one window each):**
    - [`0146`](0146-a-video-showcase-offline-path-takes.md) (offline showcase video takes) → [`0173`](0173-opaque-metallic-and-ggx-specular-shading.md) (opaque metallic & GGX specular, [ADR-0128](../adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md)) → [`0167`](0167-endless-crystal-cave-and-hue-keeping-tone-map.md) (`--source crystals` & hue-keeping tone map) → Water 1 (`0034` redrafted, ruins lake + 4-corner tints) → [`0127`](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) (sub-voxel meadow grass, wildflowers, wind & entity bending, [ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)) → [`0174`](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) (sub-voxel foliage fringes, hanging vines & crown wind, after `0159`) → Clouds 1 (from closed `0035`'s cloud notes) → Stars half of `0037` → Water 2, Clouds 2, Aurora/night light, Weather (`0036`).
 4. **World & Streaming tracks:**
