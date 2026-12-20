@@ -229,13 +229,12 @@ fn sky_shaft(@builtin(global_invocation_id) gid: vec3<u32>) {
         return;
     }
     let n = max(SHAFT_STEPS, 1u);
-    // Static 4x4 Bayer depth jitter distributes samples cleanly across the 3x3 bilateral upsample
-    // in `composite.wgsl` with zero temporal shimmer.
-    let bx = gid.x & 3u;
-    let by = gid.y & 3u;
-    let b0 = ((by & 1u) << 1u) | ((bx ^ by) & 1u);
-    let b1 = (((by >> 1u) & 1u) << 1u) | (((bx >> 1u) ^ (by >> 1u)) & 1u);
-    let bayer = (f32((b0 << 2u) | b1) + 0.5) / 16.0;
+    // Static 2x2 ordered depth dither (Plan 0155 Phase 4c): period-2 quarter-res offsets are
+    // cancelled exactly by `composite.wgsl::shaft_at`'s separable 3x3 box-bilinear upsample,
+    // eliminating 4x4 Bayer plaid and temporal shimmer.
+    let bx = gid.x & 1u;
+    let by = gid.y & 1u;
+    let bayer = (f32(((bx ^ by) << 1u) | by) + 0.5) / 4.0;
     let step_vox = t_end / f32(n);
     let step_m = step_vox * sky.voxel_size;
     let dt_km = step_m * 0.001;
@@ -252,10 +251,10 @@ fn sky_shaft(@builtin(global_invocation_id) gid: vec3<u32>) {
     let ks = body_scatter_split(sky_transmittance_lut, aerial_ms_lut, p_mid, rs_mid, d, sky.key_dir, sky.key_e, m);
     let ext = max(m.extinction, vec3<f32>(1e-9));
     let step_scatter = ks.direct * sky.view_scale * one_minus_exp(m.extinction * dt_km) / ext;
-    // Indoor dust-mote volumetric shaft scatter (Plan 0155 Phase 4b): applied ONLY at roofed
-    // indoor points (`!aerial_point_outdoors(w)`) where a real 3D sunbeam enters through an
-    // opening or stained-glass window (`vis > 0`), so outdoor haze and shadowed rooms change 0%
-    // while indoor stained-glass god-rays read luminously even across perpendicular viewing angles.
+    // Indoor dust-mote volumetric shaft scatter (Plan 0155 Phases 4b & 4c): applied ONLY at
+    // roofed indoor points (`!aerial_point_outdoors(w)`) where a real 3D sunbeam enters through
+    // an opening or stained-glass window (`vis > 0`), kept delicate so shafts read as luminous
+    // light in air rather than thick smoke.
     let cos_t = dot(d, sky.key_dir);
     let g_dust = 0.55;
     let k_dust = 1.0 + g_dust * g_dust - 2.0 * g_dust * cos_t;
@@ -263,7 +262,7 @@ fn sky_shaft(@builtin(global_invocation_id) gid: vec3<u32>) {
     let dust_phase = mix(1.0 / (4.0 * PI), hg_dust, 0.70);
     let dust_elev = smoothstep(0.02, 0.22, sky.key_dir.z);
     let indoor_scatter = sky.key_e * transmittance(max(h_mid, 0.0) * 1000.0, sky.key_dir.z)
-        * dust_phase * (0.0020 * dust_elev * step_m) * sky.view_scale;
+        * dust_phase * (0.0010 * dust_elev * step_m) * sky.view_scale;
     let step_tv = exp(-m.extinction * dt_km);
     var acc_l = vec3<f32>(0.0);
     var tv = vec3<f32>(1.0);
@@ -276,9 +275,9 @@ fn sky_shaft(@builtin(global_invocation_id) gid: vec3<u32>) {
             let peak = max(vis.x, max(vis.y, vis.z));
             let trough = min(vis.x, min(vis.y, vis.z));
             let chroma = clamp((peak - trough) / max(peak, 1e-4), 0.0, 1.0);
-            let glass_boost = 1.0 + 1.5 * chroma;
+            let glass_boost = 1.0 + 0.35 * chroma;
             let shaft_vis = select(
-                mix(vec3<f32>(luminance(vis)), vis, 0.88) * glass_boost,
+                mix(vec3<f32>(luminance(vis)), vis, 0.70) * glass_boost,
                 vis,
                 out_w,
             );

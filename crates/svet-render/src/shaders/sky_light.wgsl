@@ -231,28 +231,30 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
         let gt0 = translucent_transmit_dist(o0, d, end0);
         if (gt0.w >= 0.0 && any(gt0.xyz < vec3<f32>(0.9999))) {
             var gt = gt0.xyz;
-            // Frosted cathedral-glass cone softening (Plan 0155 Phase 4b): only on rays that
-            // genuinely crossed translucent stained glass (`0` cost on outdoor/non-glass pixels),
-            // blend 3 rotated tangent taps around the glass entry plane so projections soften
-            // naturally with distance instead of razor-sharp 1-voxel RGB rectangles.
+            // Deterministic frosted cathedral-glass cross softening (Plan 0155 Phase 4c): only on
+            // rays that crossed translucent stained glass (`0` cost on outdoor/non-glass pixels),
+            // blend 4 fixed orthogonal tangent taps around `d` with zero per-pixel randomness so
+            // wall/floor projections soften smoothly with zero RGB confetti grain.
             if (view_mode() != VIEW_STEPS) {
                 let a_ref = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(d.x) > 0.9);
                 let tx = normalize(cross(a_ref, d));
                 let ty = cross(d, tx);
-                let h_pos = bitcast<vec3<u32>>(vec3<i32>(floor(rec.p * 2.0)));
-                let frame_rot = select(0u, params.frame & 31u, (params.history & 1u) != 0u);
-                let h = hash_u32(h_pos.x ^ hash_u32(h_pos.y ^ hash_u32(h_pos.z)));
-                let phi0 = (f32(h >> 8u) / 16777216.0 + f32(frame_rot) * 0.381966) * (2.0 * PI);
                 let span = min(gt0.w + 6.0, end0);
-                let spread = 0.048;
+                let spread = 0.024;
                 let use_coarse = (params.lighting & LIGHTING_COARSE_SHADOW) != 0u;
-                var sum = gt0.xyz * 0.34;
+                var sum = gt0.xyz * 0.36;
                 brick_coarse_t = SUN_3D_ESCALATE_T;
-                for (var k = 0u; k < 3u; k++) {
-                    let ang = phi0 + f32(k) * (2.0 * PI / 3.0);
-                    let dk = normalize(d + spread * (cos(ang) * tx + sin(ang) * ty));
+                for (var k = 0u; k < 4u; k++) {
+                    let s = select(-spread, spread, (k & 1u) == 0u);
+                    let off = select(ty * s, tx * s, k < 2u);
+                    let dk = normalize(d + off);
                     if (!shadowed_walk(o0, dk, span, use_coarse)) {
-                        sum += 0.22 * translucent_transmit(o0, dk, span);
+                        let tap = select(
+                            vec3<f32>(1.0),
+                            translucent_transmit(o0, dk, span),
+                            walk.saw_translucent,
+                        );
+                        sum += 0.16 * tap;
                     }
                 }
                 brick_coarse_t = BIG;

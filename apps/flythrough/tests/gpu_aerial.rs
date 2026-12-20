@@ -420,4 +420,192 @@ mod shadowed_shafts {
         check_closed_room(&device, &queue, &mut frame, &table, stone, red_glass);
         check_window_shaft(&device, &queue, &mut frame, &table, stone, red_glass);
     }
+
+    fn oculus_doorway_hall(table: &MaterialTable, stone: MaterialId) -> World {
+        World::generate(
+            ChunkExtent::new([0, 0, 0], [2, 3, 2]),
+            &FnSource(move |p: [i32; 3]| {
+                if p[2] < 16 {
+                    return stone;
+                }
+                if !(24..=104).contains(&p[0])
+                    || !(48..=184).contains(&p[1])
+                    || !(16..=112).contains(&p[2])
+                {
+                    return AIR;
+                }
+                let on_shell = p[0] <= 26
+                    || p[0] >= 102
+                    || p[1] <= 50
+                    || p[1] >= 182
+                    || p[2] <= 18
+                    || p[2] >= 110;
+                if !on_shell {
+                    return AIR;
+                }
+                // Narrow circular lantern oculus (radius 16) in the roof at (64, 120).
+                if p[2] >= 110 {
+                    let dx = p[0] - 64;
+                    let dy = p[1] - 120;
+                    if dx * dx + dy * dy <= 16 * 16 {
+                        return AIR;
+                    }
+                }
+                // Open doorway in the south wall (y = 48..=50).
+                if p[1] <= 50 && (54..=74).contains(&p[0]) && (19..=64).contains(&p[2]) {
+                    return AIR;
+                }
+                stone
+            }),
+            table,
+        )
+    }
+
+    /// Plan 0155 Phase 4c regression:
+    /// 1. Standing indoors near an outer wall under heavy dawn mist, the floor directly under
+    ///    a narrow lantern oculus (`r = 16` voxels) must not pop pale-white vs `aerial=off`.
+    /// 2. Standing `1.8 m` outside an open doorway looking `15 m` deep into a roofed hall must
+    ///    not flood the interior with `15 m` of dawn mist, and crossing the threshold must be
+    ///    visually continuous.
+    #[test]
+    fn oculus_floor_and_doorway_mist_are_continuous() {
+        let Some((device, queue)) = support::software_device(128 << 20) else {
+            return;
+        };
+        let mut table = MaterialTable::new();
+        let stone = table.push(Material {
+            albedo: [0.35, 0.35, 0.35],
+            ..Material::named("stone")
+        });
+        let gpu = sync(&device, &queue, &oculus_doorway_hall(&table, stone));
+        let el = 4f32.to_radians();
+        let sun = [el.cos(), 0.0, el.sin()];
+        let sky = Sky {
+            altitude_zero_z: 16.0,
+            haze: 1.0,
+            mist: svet_render::sky::Mist {
+                density_per_km: 30.0,
+                falloff_m: 20.0,
+                base_m: 30.0,
+                g: 0.6,
+            },
+            ..Sky::new(Body::sun(sun), Body::moon(sun.map(|c| -c)))
+        };
+        let mut frame = Frame::new(&device, &queue, W as u32, H as u32);
+        frame.set_lighting(Lighting {
+            lamp: true,
+            filter: false,
+            sky_rays: 1,
+            exposure: Exposure::Manual(0.05),
+            tone_map: ToneMap::Aces,
+            ..Lighting::default()
+        });
+        frame.set_sky(Some(sky));
+
+        let render_pair = |f: &mut Frame, cam: &Camera, frames: usize| -> (Vec<u8>, Vec<u8>) {
+            f.reset_history();
+            set_aerial(f, true);
+            for _ in 0..frames {
+                f.render_once(&gpu, cam, &LightSettings::at_eye());
+            }
+            let on = svet_render::debug::read_rgba8(&device, &queue, f.target());
+            f.reset_history();
+            set_aerial(f, false);
+            for _ in 0..frames {
+                f.render_once(&gpu, cam, &LightSettings::at_eye());
+            }
+            let off = svet_render::debug::read_rgba8(&device, &queue, f.target());
+            (on, off)
+        };
+
+        // 1) Camera inside hall near west wall (open_cam ring pokes outside), looking down at the
+        //    porphyry-style floor directly under the lantern oculus.
+        let cam_oculus = Camera {
+            position: Vec3::new(34.5, 76.5, 58.5),
+            yaw: 1.0,
+            pitch: -0.58,
+            vfov: 0.8,
+        };
+        let (oc_on, oc_off) = render_pair(&mut frame, &cam_oculus, 2);
+        let mut oc_max_diff = 0u8;
+        for y in 10..28 {
+            for x in 16..48 {
+                let i = 4 * (y * W + x);
+                for k in 0..3 {
+                    oc_max_diff = oc_max_diff.max(oc_on[i + k].abs_diff(oc_off[i + k]));
+                }
+            }
+        }
+        println!("oculus floor max diff vs aerial off: {oc_max_diff}/255");
+        assert!(
+            oc_max_diff <= 2,
+            "floor under narrow lantern oculus must not pop white with mist indoors, got {oc_max_diff}/255"
+        );
+
+        // 2) Camera 1.8 m outside doorway looking 15 m deep into the hall vs stepping inside,
+        //    at realistic outdoor dawn exposure.
+        frame.set_lighting(Lighting {
+            lamp: true,
+            filter: false,
+            sky_rays: 0,
+            exposure: Exposure::Manual(0.002),
+            tone_map: ToneMap::Aces,
+            ..Lighting::default()
+        });
+        let roi_luma =
+            |img: &[u8], xs: std::ops::Range<usize>, ys: std::ops::Range<usize>| -> f32 {
+                let mut sum = 0.0f32;
+                let mut n = 0.0f32;
+                for y in ys {
+                    for x in xs.clone() {
+                        let i = 4 * (y * W + x);
+                        sum += 0.2126 * img[i] as f32
+                            + 0.7152 * img[i + 1] as f32
+                            + 0.0722 * img[i + 2] as f32;
+                        n += 1.0;
+                    }
+                }
+                sum / n
+            };
+        let cam_out = Camera {
+            position: Vec3::new(64.5, 30.5, 36.5),
+            yaw: std::f32::consts::FRAC_PI_2,
+            pitch: 0.0,
+            vfov: 0.8,
+        };
+        let (out_on, out_off) = render_pair(&mut frame, &cam_out, 1);
+        let out_delta =
+            (roi_luma(&out_on, 28..36, 14..22) - roi_luma(&out_off, 28..36, 14..22)).abs();
+        let wall_delta =
+            (roi_luma(&out_on, 6..14, 14..22) - roi_luma(&out_off, 6..14, 14..22)).abs();
+
+        let cam_thresh_out = Camera {
+            position: Vec3::new(64.5, 45.5, 36.5),
+            ..cam_out
+        };
+        frame.reset_history();
+        set_aerial(&mut frame, true);
+        frame.render_once(&gpu, &cam_thresh_out, &LightSettings::at_eye());
+        let tout_on = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+        let cam_thresh_in = Camera {
+            position: Vec3::new(64.5, 53.5, 36.5),
+            ..cam_out
+        };
+        frame.reset_history();
+        frame.render_once(&gpu, &cam_thresh_in, &LightSettings::at_eye());
+        let tin_on = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+        let thresh_jump =
+            (roi_luma(&tout_on, 28..36, 14..22) - roi_luma(&tin_on, 28..36, 14..22)).abs();
+        println!(
+            "doorway outside (1.8 m) interior delta={out_delta:.2}/255 (facade wall delta={wall_delta:.2}/255), threshold step jump={thresh_jump:.2}/255"
+        );
+        assert!(
+            out_delta <= wall_delta + 4.0 && out_delta < 18.0,
+            "looking through doorway from 1.8 m outside must not flood 15 m interior with mist: interior={out_delta:.2}/255 facade={wall_delta:.2}/255"
+        );
+        assert!(
+            thresh_jump < 4.0,
+            "crossing doorway threshold must have no abrupt mist pop, jump={thresh_jump:.2}/255"
+        );
+    }
 }

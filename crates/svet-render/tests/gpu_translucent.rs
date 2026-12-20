@@ -554,3 +554,101 @@ fn glazed_interior_wall_has_no_eight_voxel_black_blobs() {
         "interior wall ROI had {dark}/{total} pitch-black pixels (< 4/255)"
     );
 }
+
+/// Plan 0155 Phase 4c regression: deterministic frosted stained-glass sun projections produce
+/// bit-identical frames (zero temporal confetti shimmer), smooth uniform patches without
+/// salt-and-pepper RGB noise, and soft blending across adjacent red/blue pane boundaries.
+#[test]
+fn stained_glass_projection_is_deterministic_and_confetti_free() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut t = table();
+    let blue = t.push(Material {
+        albedo: [0.05, 0.15, 0.98],
+        flags: MaterialFlags::TRANSLUCENT,
+        opacity: 0.6,
+        ..Material::named("blue")
+    });
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |v: [i32; 3]| {
+            if v[2] == 16 {
+                GRAY
+            } else if v[2] == 48 {
+                if (20..44).contains(&v[0]) && (20..44).contains(&v[1]) {
+                    if v[0] < 32 { RED } else { blue }
+                } else {
+                    GRAY
+                }
+            } else {
+                AIR
+            }
+        }),
+        &t,
+    );
+    let gpu = sync_world(&device, &queue, &world);
+    let mut frame = Frame::new(&device, &queue, 32, 32);
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        sky_rays: 0,
+        exposure: Exposure::Manual(2.0),
+        tone_map: ToneMap::Identity,
+        ..Lighting::default()
+    });
+    frame.set_sky(Some(dir_sky(1.0, [1.0, 1.0, 1.0])));
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 36.0),
+        yaw: 0.0,
+        pitch: -1.56,
+        vfov: 0.9,
+    };
+    frame.render_once(&gpu, &cam, &LightSettings::default());
+    let f1 = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    frame.render_once(&gpu, &cam, &LightSettings::default());
+    let f2 = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    assert_eq!(
+        f1, f2,
+        "deterministic stained-glass sun taps must produce identical frames with zero shimmer"
+    );
+    // With yaw = 0 and pitch = -1.56, screen x runs along world -y (parallel to the x = 32
+    // red/blue seam) and screen y runs along world -x (across the seam). Along every constant-y
+    // row inside the patch, projections must be smooth without salt-and-pepper RGB confetti.
+    let px = |x: usize, y: usize| -> [u8; 3] {
+        let o = (y * 32 + x) * 4;
+        [f1[o], f1[o + 1], f1[o + 2]]
+    };
+    let mut max_step = 0u8;
+    let mut red_seen = false;
+    let mut blue_seen = false;
+    let mut blended_seen = false;
+    for y in 10..22 {
+        for x in 10..22 {
+            let c = px(x, y);
+            if c[0] > 80 && c[0] > 2 * c[2] {
+                red_seen = true;
+            }
+            if c[2] > 80 && c[2] > 2 * c[0] {
+                blue_seen = true;
+            }
+            if c[0] > 60 && c[2] > 60 {
+                blended_seen = true;
+            }
+            if x > 10 {
+                let prev = px(x - 1, y);
+                for k in 0..3 {
+                    max_step = max_step.max(c[k].abs_diff(prev[k]));
+                }
+            }
+        }
+    }
+    assert!(
+        red_seen && blue_seen && blended_seen,
+        "projection must show red, blue and softly blended seam (red={red_seen}, blue={blue_seen}, blend={blended_seen})"
+    );
+    assert!(
+        max_step <= 4,
+        "stained-glass patch had horizontal grain jump of {max_step}/255 (expected <= 4)"
+    );
+}
