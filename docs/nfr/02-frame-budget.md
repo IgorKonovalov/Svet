@@ -2093,3 +2093,42 @@ used Plan 0140's pose (`--time 15:00 --eye -299.5,0.5,669.5,90,-89 --far-field o
 
 `EntityMirror` buffer size stays `8,458,240 B` (`+0 B`, `INSTANCE_WORDS = 32`); per-part quantized
 world AABBs keep `gpu:hit` and `gpu:light` at or below base on 16-36 spiders across both adapters.
+
+## Unified 3D sun walk and static prefiltered far normals (Plan 0156)
+
+Interleaved 2-pair ABBA (`main` `05ff1594` vs Phase 5 tip `696a9ef8`, 16 cells, 0 failed/void,
+`live/p5-rtx-abba/`), release with `--features profiler`, ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS,
+RTX 3080 Laptop 8 GB driver `615.78.08` P0 `1530-1755 MHz`, 30-frame warmup), 1920 x 1080,
+`--settle-far --frames 600 --sync-ms 0 --lamp off --profiler-dump`, exclusive perf lock, 1-minute
+load `2.69-16.52` (`floor-forest` and `floor-hills` uncapped, `floor-ruins` and `high-forest`
+CPU-capped `3301/4683 MHz`: loaded, indicative; 2026-12-20). Note `floor-hills` `base` cells ran at
+higher initial load (`9.4-16.5`, CPU `90-96 C`) than `p5` (`4.4-9.4`), lowering all passes on `p5`
+including `fsr2` (`1.261 -> 1.003 ms`); `floor-forest`, `floor-ruins` and `high-forest` ran with
+matched `atrous` and `fsr2` clocks. Full log: [`docs/plans/logs/0156.md`](../plans/logs/0156.md).
+
+| scene (`05ff1594 -> 696a9ef8`) | `far raster` (ms) | `hit` (ms) | `light` (ms) | `temporal` (ms) | `atrous` (ms) | Denoise (`temp+atrous`) | `[gpu]` sum (ms) | delta `[gpu]` |
+|---|---|---|---|---|---|---|---|---|
+| Floor forest | 2.038 -> 2.099 | 0.726 -> 0.716 (-0.010) | 0.097 -> **0.843** | 0.835 -> 0.794 (-0.040) | 0.276 -> 0.276 | **1.070** (`<= 2.0`) | 5.977 -> 6.777 | +0.800 |
+| Floor hills | 1.394 -> 1.056 | 1.382 -> 0.958 (-0.425) | 0.097 -> **1.766** | 0.909 -> 0.639 (-0.270) | 0.276 -> 0.273 | **0.913** (`<= 2.0`) | 6.314 -> 6.485 | +0.171 |
+| Floor ruins | 0.937 -> 0.948 | 1.178 -> 0.976 (-0.202) | 0.082 -> **2.208** | 1.031 -> 0.897 (-0.134) | 0.273 -> 0.274 | **1.171** (`<= 2.0`) | 5.214 -> 7.017 | +1.803 |
+| High forest | 1.546 -> 1.628 | 1.944 -> 1.902 (-0.042) | 0.291 -> 2.196 | 2.578 -> 2.357 (-0.220) | 1.045 -> 1.044 | 3.401 | 10.409 -> 12.137 | +1.727 |
+
+Every RTX 3080 `Floor` scene meets §2 Lighting (`<= 4.0 ms`: `0.843-2.208 ms`) and §2 Denoise
+(`<= 2.0 ms`: `0.913-1.171 ms`), while deleting `Marcher`'s `FAR_WALK` arm and `SunTerms` reads
+cuts `gpu:hit` (`-0.202 ms` on ruins) and `gpu:temporal` (`-0.040` to `-0.220 ms`).
+
+RADV RENOIR paired batch (`live/p5-radv/`, `05ff1594` vs `696a9ef8`, 8 cells, 0 failed/void, ROG
+Zephyrus G15 GA503QS, Ryzen 9 5900HS CPU-capped `3301/4683 MHz`, `RADV RENOIR` Mesa `26.2.5`,
+`--settle-far --frames 600 --sync-ms 0 --lamp off --profiler-dump`, exclusive perf lock, 1-minute
+load `1.57-17.73`, loaded: indicative; 2026-12-20). `Portable` activates ADR-0122's half-res
+depth/normal bilateral sun visibility (`sun_half.wgsl`); `Floor` runs full-res 3D sun walk:
+
+| profile, scene (`base -> p5`) | `far raster` (ms) | `hit` (ms) | `light` (ms) | `temporal` (ms) | `atrous` (ms) | `[gpu]` sum (ms) | wall p50 wait / after (ms) |
+|---|---|---|---|---|---|---|---|
+| Portable forest (`1280x720`) | 11.126 -> 11.128 | 3.301 -> 3.220 (-0.081) | 0.305 -> 1.503 | 2.313 -> 2.097 (-0.216) | 0.844 -> 0.841 | 21.776 -> 22.680 (+0.904) | 38.12/25.35 -> 38.97/**26.32** |
+| Portable ruins (`1280x720`) | 4.805 -> 4.823 | 4.703 -> 4.607 (-0.096) | 0.315 -> 3.239 | 3.240 -> 2.894 (-0.346) | 0.855 -> 0.850 | 17.717 -> 20.203 (+2.486) | 30.81/21.63 -> **33.01**/**23.61** |
+| Floor forest (`1920x1080`) | 11.646 -> 11.626 | 6.561 -> 6.466 (-0.095) | 0.681 -> 6.660 | 4.551 -> 4.095 (-0.456) | 1.929 -> 1.926 | 37.137 -> 42.498 (+5.361) | 43.27/- -> 48.44/- |
+| Floor ruins (`1920x1080`) | 7.083 -> 7.086 | 11.880 -> 11.047 (-0.833) | 0.699 -> 23.446 | 7.246 -> 6.511 (-0.735) | 1.943 -> 1.947 | 40.348 -> 61.538 (+21.190) | 46.34/44.54 -> 67.43/65.89 |
+
+Both RADV RENOIR `Portable` scenes clear `<= 33.3 ms` settled wall p50 by `7.0-9.7 ms` (`26.32 ms`
+forest, `23.61 ms` ruins; `ruins` clears `<= 33.3 ms` even while tier-2 waits at `33.01 ms`).

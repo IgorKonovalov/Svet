@@ -86,20 +86,22 @@ fn sun_visibility_3d(origin: vec3<f32>, sun_dir: vec3<f32>, pixel_fp: f32) -> ve
 | 1: Hierarchical 3D sun-walk timing and shimmer spike | dev | done |
 | 2: Unified near-and-far 3D sun walk in `light.wgsl` | dev | done |
 | 3: Static prefiltered far normals and `SunTerms` retirement | dev | done |
-| 4: Owner window on grown woods, canyon arches and lake shadows | human | not started |
-| 5: Re-bless sun goldens, accept ADR-0122 and record NFR readings | dev | not started |
+| 4: Owner window on grown woods, canyon arches and lake shadows | human | done |
+| 5: Re-bless sun goldens, accept ADR-0122 and record NFR readings | dev | done |
 
 ### Notes
 
 - Phase 1 prototype touched `walk.wgsl`, `shade.wgsl` and `temporal.wgsl` in `svet-render` in addition to `sky_light.wgsl` to measure the full 3D sun walk end-to-end (`docs/plans/logs/0156.md`). Picked `32`-voxel coarse-brick escalation (`SUN_3D_ESCALATE_T = 32.0`); RADV RENOIR `Portable` missed `<= 33.3 ms` wall p50 at full res (`woods` `34.45 ms`, `lake` `35.07 ms`), activating owner answer `4a` (`Portable`-only half-res bilateral sun visibility) for Phase 2.
 - Phase 2 landed the 32-voxel hierarchical 3D sun walk plus `sun_half.wgsl` + depth/normal bilateral upsample gated on `Portable` (`+0` knobs). RADV RENOIR `Portable` now clears `<= 33.3 ms` settled across `ruins canyon` (`25.47 ms`), `ruins lake` (`25.67 ms`), and `woods sizes vista` (`31.82 ms`).
-- Phase 3 decoupled `level_store` (`Rgba32Uint -> Rg32Uint` with even-span `STORE_AXIS_M = 15.0` normal packing) from sun direction (`0` far-normal dispatches across 60° sun turn), deleted `near_store`, `Marcher`'s `FAR_WALK` arm, `bake::bake_key_of`, `Penumbra`, `KeyFar`, `KeyFarMix`, `KeyCover`, `Lighting::key_step` and their 4 CLI flags (`-97.81 MiB` `GpuWorld` VRAM on `outdoor`/`ruins`, `-4,242` net lines vs `main`, `scripts/budgets.json` lowered and passing).
+- Phase 3 decoupled `level_store` (`Rgba32Uint -> Rg32Uint` with even-span `STORE_AXIS_M = 15.0` normal packing) from sun direction (`0` far-normal dispatches across 60° sun turn), deleted `near_store`, `Marcher`'s `FAR_WALK` arm, `bake::bake_key_of`, `Penumbra`, `KeyFar`, `KeyFarMix`, `KeyCover`, `Lighting::key_step` and their 4 CLI flags (`-97.81 MiB` `GpuWorld` VRAM on `outdoor`/`ruins`, `scripts/budgets.json` lowered and passing).
+- Phase 4 owner live window (2026-12-20, `live/session0156.log`) passed across all 5 runs: grown woods (*"shadows look amazing and natural, very good"*, dappled sun & zero `switch_t[0]` flip), ruins canyon (*"all good"*, brief distant cliff line fades in a second), ruins overlook, lake and castle (*"rest - all good. great progress, it feels like shadow problem is gone finally. and performance is ok."*).
+- Phase 5 merged `main` (`05ff1594`) via `--no-ff` (`352561ac`), re-blessed 4 moved lavapipe goldens (`media_dawn`, `outdoor_forest_afternoon`, `vegetation_floor`, `ruins_lake`) and pinned baselines (`696a9ef8`, verified unblessed on lavapipe and `125/125` on RTX), recorded 16-cell RTX 3080 ABBA & 8-cell RADV RENOIR readings in `docs/nfr.md` / `docs/nfr/02-frame-budget.md` / `docs/nfr/03-memory.md`, and left ADR-0122 acceptance + authoritative `--profile gate`/`--sole` for the fresh close review. Deviation: `gpu_settings_rows` fixture sun elevation raised `35 -> 55 deg` so the shelter floor stays shaded under 3D sun rays (`bloom_*` and `fsr2.reactive_translucent` clear `>= MIN_PIXELS`).
 
 ### Close triggers
 
-- **Public API changed:** `svet_render::settings` retired `KeyFar`, `KeyFarMix`, `KeyCover`, `FarSunStep`
-- **Budget readings:** `docs/nfr.md` §2 Lighting/Denoise and §3 VRAM on RTX 3080 and RADV RENOIR
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Public API changed:** `svet_render::settings` retired `Penumbra`, `KeyFar`, `KeyFarMix`, `KeyCover`, `FarSunStep`, `Lighting::key_step`; `apps/flythrough` retired 4 CLI flags (`-4` flags, `-5` settings rows, `-5` `Lighting` fields, `check-budgets.mjs` exit 0)
+- **Budget readings:** ROG Zephyrus G15 (RTX 3080 Laptop 8 GB & RADV RENOIR, `05ff1594` vs `696a9ef8`, loaded/indicative): RTX `Floor` `gpu:light` `0.843 / 1.766 / 2.208 ms` (`<= 4.0 ms`), Denoise `1.070 / 0.913 / 1.171 ms` (`<= 2.0 ms`); RADV `Portable` settled wall p50 `26.32 ms` forest / `23.61 ms` ruins (`<= 33.3 ms`); `GpuWorld` VRAM `-97.81 MiB` Floor/High (`-80.96 MiB` Portable); `loc.mjs` functional LOC `-1,158` (`-2,116` raw functional lines, `-4,363` net code+tests vs `05ff1594`, clearing `>= 1,000`)
+- **Tip check:** exit 0 at `696a9ef8` (`scripts/lane.sh phase --since main`, `svet-editor` `--all-targets`/`--no-default-features`/`quick`, workspace `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `cargo deny check`, `node scripts/ci-cheap.mjs` `22/22`)
+- **Outstanding `human` phases:** none
 
 ## Followups
