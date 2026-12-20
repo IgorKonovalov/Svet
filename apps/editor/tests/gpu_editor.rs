@@ -28,11 +28,6 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// The frames drawn before the read: the run's first draws its loading screen; the third is
 /// the world's.
 const FRAMES: u32 = 3;
-/// The scene rows the glance row covers: drawn 4 points down in a 13-point monospace font.
-const OVERLAY_TOP: u32 = 24;
-/// The side of the bottom-left square the axis gizmo stays in: 26-point axes and their
-/// letters about a center 36 points in from the corner.
-const GIZMO: u32 = 72;
 
 /// The bytes of `texture` (`Rgba8Unorm`, `size`), rows tight.
 fn read(gpu: &Gpu, texture: &wgpu::Texture, size: [u32; 2]) -> Vec<u8> {
@@ -80,12 +75,64 @@ fn read(gpu: &Gpu, texture: &wgpu::Texture, size: [u32; 2]) -> Vec<u8> {
     out
 }
 
-/// One headless editor frame at 640 x 360 whose fixed panels leave a 384 x 216 scene panel
-/// (no hierarchy, a 256-point inspector, a 24-point bar and a 120-point status bar): the composed frame's
-/// scene rect equals the run's offscreen target read back in that frame, byte for byte, outside
-/// the glance row and the axis gizmo drawn over it (Plan 0138 Phase 6's pick), which change
-/// some pixel; and a pixel of the inspector's margin is the panels' fill. About 40 s on lavapipe (a guess from
-/// `gpu_inspect`'s 41 s for the same level), over the soak line.
+/// Verifies `composed` matches `target` outside `editor`'s recorded `egui` overlay rects and that
+/// the top-right timing pill paints visible pixels over `composed`.
+fn assert_composed_pills(
+    editor: &Editor<Flythrough>,
+    target: &[u8],
+    composed: &[u8],
+    [x, y, w, h]: [u32; 4],
+) {
+    let timing_rect = editor
+        .timing_pill_rect()
+        .expect("top-right timing pill must be drawn");
+    let mut overlay_rects: Vec<egui::Rect> = editor.pill_rects().to_vec();
+    if let Some(r) = editor.overlay().last_bar_rect {
+        overlay_rects.push(r);
+    }
+    if let Some(r) = editor.gizmo_rect() {
+        overlay_rects.push(r);
+    }
+    let mut differ = Vec::new();
+    let mut timing_changed = 0usize;
+    for row in 0..h {
+        let a = &target[(row * w * 4) as usize..((row + 1) * w * 4) as usize];
+        let start = (((y + row) * SIZE[0] + x) * 4) as usize;
+        let b = &composed[start..start + (w * 4) as usize];
+        for (col, (p, q)) in a.chunks(4).zip(b.chunks(4)).enumerate() {
+            if p != q {
+                let pt = egui::pos2((x + col as u32) as f32 + 0.5, (y + row) as f32 + 0.5);
+                if timing_rect.expand(2.0).contains(pt) {
+                    timing_changed += 1;
+                }
+                if !overlay_rects.iter().any(|r| r.expand(2.0).contains(pt)) {
+                    differ.push((col, row));
+                }
+            }
+        }
+    }
+    assert_eq!(
+        differ.len(),
+        0,
+        "scene pixels outside egui viewport overlays differed, first {:?}",
+        differ.iter().take(8).collect::<Vec<_>>()
+    );
+    assert!(
+        timing_changed > 0,
+        "egui top-right timing pill must draw pixels over the composed surface"
+    );
+}
+
+/// Plan 0169 Phase 3 (replaces Plan 0138's 24-row top skip hack):
+/// 1. With `InspectApp::set_embedded(true)`, the offscreen `scene_texture` contains zero bitmap
+///    `HudOverlay` glyphs across 100 % of pixels (exact byte-for-byte match against `frame_target`,
+///    with zero skipped rows).
+/// 2. `egui` draws the top-right timing pill over the composed surface, while pixels outside the
+///    recorded `egui` pill/overlay/gizmo rects match `scene_texture` byte for byte.
+/// 3. Toggling `F11` hides all panels and viewport pills so the composed surface matches the bare
+///    scene byte for byte across 100 % of `640 x 360` pixels.
+/// 4. Control check: switching `set_embedded(false)` restores `Flythrough`'s bitmap `HudOverlay`,
+///    making `scene_texture` differ from `frame_target`.
 #[test]
 #[ignore = "soak"]
 fn the_scene_rect_is_the_runs_target() {
@@ -96,8 +143,11 @@ fn the_scene_rect_is_the_runs_target() {
         [
             "--headless",
             "--level",
+            "--lamp",
+            "on",
+            "--hud",
             "--render",
-            "640x360",
+            "window",
             "--pre-roll",
             "off",
             "--near",
@@ -160,39 +210,54 @@ fn the_scene_rect_is_the_runs_target() {
     assert_eq!([x, y, w, h], [0, 24, 384, 216]);
     let scene = editor.scene_texture().expect("the scene target");
     assert_eq!([scene.width(), scene.height()], [w, h]);
+    let bare_frame = editor.app().frame_target().expect("bare frame target");
+    assert_eq!([bare_frame.width(), bare_frame.height()], [w, h]);
+
+    // 1. Zero bitmap HudOverlay glyphs across 100 % of scene_texture (no 24-row top skip).
     let target = read(&gpu, scene, [w, h]);
-    let composed = read(&gpu, &surface, SIZE);
-    // The overlays the picks draw over the view: the glance row along its top
-    // (`OVERLAY_TOP` rows) and the axis gizmo in its bottom-left corner (`GIZMO` square).
-    let overlay = |cx: u32, cy: u32| cy < OVERLAY_TOP || (cx < GIZMO && cy >= h - GIZMO);
-    let (mut differ, mut under) = (Vec::new(), 0);
-    for row in 0..h {
-        let a = &target[(row * w * 4) as usize..((row + 1) * w * 4) as usize];
-        let start = (((y + row) * SIZE[0] + x) * 4) as usize;
-        let b = &composed[start..start + (w * 4) as usize];
-        for (col, (p, q)) in a.chunks(4).zip(b.chunks(4)).enumerate() {
-            if p != q {
-                if overlay(col as u32, row) {
-                    under += 1;
-                } else {
-                    differ.push((col, row));
-                }
-            }
-        }
-    }
+    let bare = read(&gpu, bare_frame, [w, h]);
     assert_eq!(
-        differ.len(),
-        0,
-        "scene pixels outside the overlays that differ from the run's target, first {:?}",
-        differ.iter().take(8).collect::<Vec<_>>()
+        target, bare,
+        "embedded scene_texture must match bare pre-HUD frame byte for byte across 100% of pixels"
     );
-    assert!(under > 0, "the glance row and the gizmo draw over the view");
-    // The target holds a picture, not one colour.
     assert!(target.chunks(4).any(|p| p != &target[..4]));
-    // The inspector's left margin, halfway down the scene's height.
+
+    // 2. Composed surface shows the egui top-right timing pill and matches scene_texture outside
+    //    the recorded egui viewport pill/overlay/gizmo rects.
+    let composed = read(&gpu, &surface, SIZE);
+    assert_composed_pills(&editor, &target, &composed, [x, y, w, h]);
     let (px, py) = (x + w + 4, y + h / 2);
     let at = ((py * SIZE[0] + px) * 4) as usize;
     assert_eq!(composed[at..at + 4], editor.panel_fill());
+
+    // 3. F11 pure view: hides all panels and pills; composed matches bare scene across 100 % of pixels.
+    editor.toggle_full();
+    editor.frame(&gpu, &input, 1.0 / 60.0, &view);
+    assert_eq!(editor.scene_rect(), [0, 0, SIZE[0], SIZE[1]]);
+    assert!(editor.pill_rects().is_empty());
+    assert!(editor.timing_pill_rect().is_none());
+    let full_scene = read(&gpu, editor.scene_texture().expect("full scene"), SIZE);
+    let full_bare = read(&gpu, editor.app().frame_target().expect("full bare"), SIZE);
+    let full_composed = read(&gpu, &surface, SIZE);
+    assert_eq!(
+        full_scene, full_bare,
+        "F11 scene_texture must match bare frame"
+    );
+    assert_eq!(
+        full_composed, full_bare,
+        "F11 composed surface must match bare scene byte for byte across 100% of pixels"
+    );
+
+    // 4. Control proof: disabling embedded restores Flythrough's bitmap HudOverlay onto scene_texture.
+    editor.app_mut().set_embedded(false);
+    editor.frame(&gpu, &input, 1.0 / 60.0, &view);
+    let hud_scene = read(&gpu, editor.scene_texture().expect("hud scene"), SIZE);
+    let hud_bare = read(&gpu, editor.app().frame_target().expect("hud bare"), SIZE);
+    assert_ne!(
+        hud_scene, hud_bare,
+        "non-embedded Flythrough with --hud on must draw bitmap HudOverlay glyphs"
+    );
+
     let egui_ms = editor
         .read_egui_gpu_ms()
         .expect("egui GPU pass timer on lavapipe");
@@ -476,8 +541,8 @@ fn overlays_pin_ab_split_and_top_down_contour_on_lavapipe() {
     assert!(editor.overlay().grid.is_some());
     let contour_buf = read(&gpu, &surface, SIZE);
     let mut colors = std::collections::BTreeSet::new();
-    for cy in (OVERLAY_TOP + 4)..(sh - 4) {
-        for cx in 4..(sw - 4) {
+    for cy in (sh / 4)..((3 * sh) / 4) {
+        for cx in (sw / 4)..((3 * sw) / 4) {
             colors.insert(pixel_at(&contour_buf, sx + cx, sy + cy));
         }
     }

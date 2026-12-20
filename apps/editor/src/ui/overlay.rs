@@ -260,7 +260,6 @@ impl OverlayState {
     /// Draws the compact right-aligned viewport overlay bar inside the top `22 pt` strip of
     /// `scene_rect`. Returns `true` if any toggle or button mutated overlay state.
     pub fn draw_bar(&mut self, ui: &mut egui::Ui, scene_rect: egui::Rect) -> bool {
-        let mut changed = false;
         let bar_rect = egui::Rect::from_min_max(
             egui::pos2(scene_rect.min.x, scene_rect.min.y),
             egui::pos2(
@@ -268,6 +267,13 @@ impl OverlayState {
                 (scene_rect.min.y + OVERLAY_BAR_HEIGHT).min(scene_rect.max.y),
             ),
         );
+        self.draw_bar_in(ui, bar_rect)
+    }
+
+    /// Draws the compact right-aligned viewport overlay bar inside `bar_rect`. Returns `true` if
+    /// any toggle or button mutated overlay state.
+    pub fn draw_bar_in(&mut self, ui: &mut egui::Ui, bar_rect: egui::Rect) -> bool {
+        let mut changed = false;
         let mut child = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(bar_rect)

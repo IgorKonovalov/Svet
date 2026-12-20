@@ -115,6 +115,9 @@ pub struct Flythrough {
     /// Floor for [`Run::state_gen`] across source switches so every new run advances the
     /// generation seen by [`svet_editor`].
     pub(crate) state_gen_base: u64,
+    /// Embedded inside an editor shell (ADR-0124): suppresses bitmap `HudOverlay`, `fps_meter`,
+    /// and in-engine `Tab` menu so the editor renders all viewport chrome in `egui`.
+    pub(crate) embedded: bool,
 }
 
 impl Flythrough {
@@ -265,6 +268,7 @@ impl Flythrough {
             prev_camera: None,
             still_frames: 0,
             state_gen: next_gen,
+            embedded: self.embedded,
         });
     }
 
@@ -324,6 +328,23 @@ impl Flythrough {
     /// change (`0` before the run exists).
     pub fn state_generation(&self) -> u64 {
         self.run.as_ref().map_or(0, |r| r.state_gen)
+    }
+
+    /// Marks the fly-through as embedded inside an editor window (ADR-0124), suppressing bitmap
+    /// `HudOverlay`, `fps_meter`, and the in-engine `Tab` menu overlay.
+    pub fn set_embedded(&mut self, embedded: bool) {
+        self.embedded = embedded;
+        if let Some(run) = self.run.as_mut() {
+            run.embedded = embedded;
+            if embedded {
+                run.menu.close();
+            }
+        }
+    }
+
+    /// The pre-HUD rendered scene target (`Frame::target()`), once the GPU objects exist.
+    pub fn frame_target(&self) -> Option<&wgpu::Texture> {
+        self.run.as_ref()?.gfx.as_ref().map(|g| g.frame.target())
     }
 
     /// Whether camera, simulation tick, streamer and bake queue are settled so `svet-editor`

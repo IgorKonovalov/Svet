@@ -95,7 +95,7 @@ pub enum Widget<'a> {
 |---|---|---|
 | 1: Compositor pacing, immediate cursor grab, HiDPI sizing and UV-cropped splitter drag | dev | done |
 | 2: RMB-hold flight, `Tab` latch and dirty-driven `Model::refresh` | dev | done |
-| 3: Embedded bitmap-HUD suppression, `egui` viewport pills and pure `F11` | dev | not started |
+| 3: Embedded bitmap-HUD suppression, `egui` viewport pills and pure `F11` | dev | done |
 | 4: Sliders, `ComboBox` choices and live Scene Hierarchy instances | dev | not started |
 | 5: Owner window on `svet-editor` smoothness, RMB navigation and HUD pills | human | not started |
 
@@ -103,6 +103,7 @@ pub enum Widget<'a> {
 
 - Phase 1: also touched `apps/flythrough/src/cli/{mod,flags,parse}.rs` (track explicit `--pace` flag so `svet-editor` defaults to `Pacing::Compositor` unless `--pace` overrides), `apps/editor/src/main.rs` (apply `Pacing::Compositor` default), `apps/editor/src/ui/overlay.rs` (`viewport_uv_crop` + `ViewportTextures::scene_size`), and `apps/editor/tests/cpu.rs` (`ViewportTextures` field). Added `App::set_scale_factor` default method and `svet_app::shell::CursorState` helper so HiDPI scale factor reaches `Editor::init` before Frame 1 and `svet-app` tests verify immediate cursor transitions headlessly.
 - Phase 2: also touched `crates/svet-runtime/src/inspect/session.rs` (`Host::state_generation`), `apps/flythrough/src/{app,setup}.rs`, `apps/flythrough/src/run/{mod,frame,keys,placement}.rs`, `apps/flythrough/src/inspect/session.rs`, `apps/flythrough/src/hud/menu/mod.rs` and `apps/flythrough/tests/cpu/menu.rs` (`KeyQ` in `FIXED_KEYS`), `apps/flythrough/src/test_support/unit.rs` (`state_gen` field), and `apps/editor/src/chrome.rs` (`ViewInput` enum and menu bar hint).
+- Phase 3: also touched `apps/flythrough/src/{setup.rs,run/mod.rs,run/keys.rs,test_support/unit.rs}` (`embedded` field and RMB fill suppression when embedded) and `apps/editor/src/ui/overlay.rs` (`draw_bar_in` anchor below top-right timing pill).
 
 ### Close triggers
 

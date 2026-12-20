@@ -54,6 +54,11 @@ pub trait InspectApp: App {
     fn state_generation(&self) -> u64 {
         0
     }
+    /// Tells the hosted app whether it is embedded inside an editor window (ADR-0124) so it
+    /// suppresses duplicate bitmap HUD/meter/menu overlays in favour of `egui` viewport pills.
+    fn set_embedded(&mut self, embedded: bool) {
+        let _ = embedded;
+    }
 }
 
 #[cfg(feature = "flythrough")]
@@ -88,6 +93,10 @@ impl InspectApp for flythrough::app::Flythrough {
 
     fn state_generation(&self) -> u64 {
         flythrough::app::Flythrough::state_generation(self)
+    }
+
+    fn set_embedded(&mut self, embedded: bool) {
+        flythrough::app::Flythrough::set_embedded(self, embedded);
     }
 }
 
@@ -217,7 +226,8 @@ impl<A: InspectApp> Editor<A> {
     }
 
     /// The editor around `app` in `layout`.
-    pub fn with_layout(app: A, layout: Layout) -> Self {
+    pub fn with_layout(mut app: A, layout: Layout) -> Self {
+        app.set_embedded(true);
         let roles = app.roles();
         Self {
             app,
@@ -277,6 +287,38 @@ impl<A: InspectApp> Editor<A> {
     /// Whether a resizable panel splitter is currently being dragged.
     pub fn splitter_dragging(&self) -> bool {
         self.chrome.splitter_dragging
+    }
+
+    /// Toggles `F11` pure fullscreen view (hides all panels and viewport pills).
+    pub fn toggle_full(&mut self) {
+        self.chrome.toggle_full();
+        self.input_dirty = true;
+    }
+
+    /// Whether `F11` pure fullscreen view is active.
+    pub fn is_full(&self) -> bool {
+        self.chrome.full
+    }
+
+    /// Toggles viewport overlay pills outside `F11`.
+    pub fn set_pills_visible(&mut self, visible: bool) {
+        self.chrome.hide_pills = !visible;
+        self.input_dirty = true;
+    }
+
+    /// Interactive viewport pill rects painted on the last frame (in logical points).
+    pub fn pill_rects(&self) -> &[egui::Rect] {
+        &self.chrome.pill_rects
+    }
+
+    /// Top-right timing pill rect painted on the last frame, if visible (in logical points).
+    pub fn timing_pill_rect(&self) -> Option<egui::Rect> {
+        self.chrome.timing_pill_rect
+    }
+
+    /// Top-right axis gizmo bounding rect painted on the last frame, if visible (in logical points).
+    pub fn gizmo_rect(&self) -> Option<egui::Rect> {
+        self.chrome.gizmo_rect
     }
 
     /// The scene panel's rect in pixels, `[x, y, w, h]`, from the last frame's layout.
@@ -624,7 +666,7 @@ impl<A: InspectApp> Editor<A> {
         let ppp = self.ctx.pixels_per_point().max(f32::EPSILON);
         let [x, y, w, h] = self.scene_px.map(|v| v as f32 / ppp);
         egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h)).contains(pos)
-            && !self.chrome.overlay.pointer_in_controls(pos)
+            && !self.chrome.pointer_in_viewport_ui(pos)
             && !self.chrome.splitter_dragging
     }
 

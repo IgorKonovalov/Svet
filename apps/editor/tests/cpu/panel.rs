@@ -1140,3 +1140,133 @@ fn dirty_driven_refresh_skips_rows_and_redundant_tree_on_idle_frames() {
         3
     );
 }
+
+/// Plan 0169 Phase 3: `Editor::new` calls `InspectApp::set_embedded(true)`, viewport pills draw
+/// top-left toolbar, top-right timing pill + axis gizmo and bottom wheel bar without overlapping,
+/// and `F11` hides all panels and viewport pills.
+#[test]
+fn embedded_flag_viewport_pills_and_pure_f11() {
+    use svet_app::{App, Flow, Gpu, Input};
+    use svet_editor::app::{Editor, InspectApp};
+    use svet_runtime::inspect::{Glance, Roles, Session};
+
+    struct PillApp {
+        embedded: bool,
+    }
+
+    impl App for PillApp {
+        fn init(&mut self, _gpu: &Gpu) {}
+        fn frame(
+            &mut self,
+            _gpu: &Gpu,
+            _input: &Input,
+            _dt: f32,
+            _surface: &svet_render::wgpu::TextureView,
+        ) -> Flow {
+            Flow::Continue
+        }
+    }
+
+    impl InspectApp for PillApp {
+        fn inspect_line(&mut self, _session: &mut Session, line: &str, out: &mut Vec<String>) {
+            if line.starts_with("hello") {
+                out.push("ok\tsvet-inspect\t1\tpill-app\t0.1.0\t".to_owned());
+            } else if line == "tree" {
+                out.push("entry\tg0\tmode\tflip\tmode A\tM\t-\t-".to_owned());
+                out.push("entry\tg0\tslot next\taction\tslot +\t-\t-\t-".to_owned());
+                out.push("end".to_owned());
+            } else if line == "scene" || line == "files" {
+                out.push("end".to_owned());
+            }
+        }
+
+        fn glance(&self, _dt: f32) -> Option<Glance> {
+            Some(Glance {
+                frame_ms: 16.6,
+                main_ms: 1.4,
+                bake_ms: Some(0.3),
+                gpu_ms: Some(2.8),
+            })
+        }
+
+        fn held(&self) -> Option<(bool, u64)> {
+            Some((true, 0))
+        }
+
+        fn camera_basis(&self) -> Option<[[f32; 3]; 3]> {
+            Some([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
+        }
+
+        fn notice(&self) -> Option<&str> {
+            None
+        }
+
+        fn roles(&self) -> Roles {
+            Roles {
+                toolbar: &["mode"],
+                wheel: &["slot next"],
+                menus: &[],
+                fixed_keys: &[],
+            }
+        }
+
+        fn set_embedded(&mut self, embedded: bool) {
+            self.embedded = embedded;
+        }
+    }
+
+    let surface = [1280, 720];
+    let mut editor = Editor::new(PillApp { embedded: false });
+    assert!(
+        editor.app().embedded,
+        "Editor::new must call set_embedded(true)"
+    );
+    editor.init_layout_for(surface);
+    // Frame 0 refreshes tree; Frame 1 draws all three pills (top-left, top-right timing, bottom).
+    editor.step_ui_cpu(
+        raw_input(surface, 1.0, 0.0, Vec::new()),
+        surface,
+        1.0 / 60.0,
+    );
+    editor.step_ui_cpu(
+        raw_input(surface, 1.0, 0.02, Vec::new()),
+        surface,
+        1.0 / 60.0,
+    );
+    assert_eq!(editor.pill_rects().len(), 3);
+    assert!(editor.timing_pill_rect().is_some());
+    assert!(editor.gizmo_rect().is_some());
+    // Ensure no two viewport pills overlap.
+    let pills = editor.pill_rects();
+    for i in 0..pills.len() {
+        for j in (i + 1)..pills.len() {
+            assert!(
+                !pills[i].intersects(pills[j]),
+                "viewport pills {i} and {j} must not overlap: {:?} vs {:?}",
+                pills[i],
+                pills[j]
+            );
+        }
+    }
+
+    // F11 hides all side panels AND all viewport pills + gizmo.
+    editor.toggle_full();
+    editor.step_ui_cpu(
+        raw_input(surface, 1.0, 0.04, Vec::new()),
+        surface,
+        1.0 / 60.0,
+    );
+    assert_eq!(editor.scene_rect(), [0, 0, 1280, 720]);
+    assert!(editor.pill_rects().is_empty());
+    assert!(editor.timing_pill_rect().is_none());
+    assert!(editor.gizmo_rect().is_none());
+
+    // Restoring F11 brings panels and pills back.
+    editor.toggle_full();
+    editor.step_ui_cpu(
+        raw_input(surface, 1.0, 0.06, Vec::new()),
+        surface,
+        1.0 / 60.0,
+    );
+    assert_eq!(editor.pill_rects().len(), 3);
+}

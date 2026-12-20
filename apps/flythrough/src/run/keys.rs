@@ -288,7 +288,7 @@ impl Run {
         let l2 = trigger_pressed(&mut self.triggers[0], input.axis(Axis::TriggerL));
         let (left, right) = (
             input.clicked(MouseButton::Left),
-            input.clicked(MouseButton::Right),
+            !self.embedded && input.clicked(MouseButton::Right),
         );
         if placing {
             for (s, &k) in BELT_KEYS.iter().enumerate() {
