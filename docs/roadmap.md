@@ -575,6 +575,13 @@ work), and the light (real-time GI standing in for the baked occlusion).
   [Plan 0126](plans/done/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md)
   (closed 2026-12-03, v0.94.0; `apps/` only, no milestone of its own) gave the testbed cave's
   ore three brightnesses per vein, a rare beacon among them, lit by the same store and bloom.
+  [Plan 0165](plans/done/0165-fresh-hole-dig-landing-and-bake-parity.md) (**closed 2026-12-20**;
+  no new ADR, `+0` knobs) eliminated `fresh_hole` scene B dig 5's `D+3` white-ring flash via
+  whole-dig ring-1 splitting, `held_whole` summary clearing, vertical-face azimuth shift and
+  cross-border `up` borrowing, closed chunk `[2, 0, 0]` dirty-neighbour bake parity by marking
+  in-flight ring-3 neighbours stale, and added per-frame device polling across shared GPU test
+  steppers with causal `the_underground_eye_streamed` sky-gating coverage, turning the weekly
+  soak 100% green.
 - **Headless proof:** irradiance in a closed test box matches an analytic value within a stated
   tolerance; a carve invalidates exactly the touched history region.
 - **Visible proof:** golden images of a dark cave with one emissive vein, before and after a
@@ -685,7 +692,14 @@ a cheap query.
   holds; a posed entity baked onto the world grid and stamped through the op log, so a corpse
   is part of the map (Plan 0085, approved 2026-11-16; ADR-0068, ADR-0069).
   Per-entity voxel damage stays out (`docs/backlog.md`).
-- **ADRs:** ADR-0050 (entity representation; accepted at Plan 0062's close, with an Outcome), ADR-0051 (rigs and clips; accepted at Plan 0063's close, with an Outcome), ADR-0062 (surface locomotion as a kinematic sphere in `svet-sim`; accepted at Plan 0079's close, with an Outcome); ADR-0064 (a part's scale and its children) with Plan 0082; ADR-0068 (variants as recipes) and ADR-0069 (the bake and the stamp) with Plan 0085.
+- Rigs over 16 parts and entity sockets:
+  [Plan 0163](plans/done/0163-rigs-over-16-parts-and-entity-sockets.md) (**closed 2026-12-20**;
+  ADR-0123 accepted, Outcome): `MAX_PARTS` raised from `16` to `32` via conservative per-part
+  world-AABB slab culling in `EntitySet::raycast` and `entity.wgsl` (quantized into existing
+  instance words `29..32`, `+0 B` VRAM), and acyclic fixed-point entity-to-part sockets
+  (`Socket { parent, part, local }`, depth `<= 4`) in `EntitySet` with GPU hits, outlines and
+  sun shadows following animated parent limbs automatically.
+- **ADRs:** ADR-0050 (entity representation; accepted at Plan 0062's close, with an Outcome), ADR-0051 (rigs and clips; accepted at Plan 0063's close, with an Outcome), ADR-0062 (surface locomotion as a kinematic sphere in `svet-sim`; accepted at Plan 0079's close, with an Outcome); ADR-0123 (per-part leaf culling, `MAX_PARTS = 32` and entity sockets; accepted at Plan 0163's close, with an Outcome); ADR-0064 (a part's scale and its children) with Plan 0082; ADR-0068 (variants as recipes) and ADR-0069 (the bake and the stamp) with Plan 0085.
 
 ### M7: Tooling (in progress)
 
@@ -1250,6 +1264,21 @@ against the baked store: no probe or store term takes sun or sky light.
   `docs/flythrough.md` (`17,699 -> 3,373` words) and `docs/nfr.md` (`9,172 -> 4,083` words) with
   automated `scripts/check-nfr-words.mjs` (`<= 5,500` words) in CI (`-1,435` Rust code, `-16,273`
   Rust test, `-17` WGSL).
+- **Grand Canyon strata, relief and haze depth**
+  ([Plan 0154](plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md), **closed
+  2026-12-20**; no ADR): reshaped `--source ruins` purely in `apps/terrain` and `apps/ruins`
+  (`+0` `crates/*` changes, pure integer deterministic math) with alternating massive/ledge hard
+  cliff-formers and soft shale slope-formers (`ERODIBILITY`, `TALUS`, `CLIFF = 5`), ~2 deg
+  integer stratigraphic dip, thin-bed sub-lamination with stack/halo LUTs, soft-slope talus
+  scree, sheer-cliff `Canyon::rock_floor` continuity, sparse arid olive-sage desert scrub
+  (`~85–95%` exposed rock), cohesive warm sandy canyon-floor wash and iron-oxide red/terracotta/
+  cream-buff rock palette; calibrated global `HAZE_PEAK = 50.0` (keeping `--aerial N` and
+  `Media::haze_peak` configurable for Weather's humidity driver), guarded `outdoor_styles` off
+  `--source ruins` (`run/tables.rs`), re-blessed `media_dawn.png` and `ruins_lake.png` on
+  lavapipe and refreshed the six affected outdoor/ruins `docs/images/*.webp` (`+0` knobs;
+  `decor_cost time --scene canyon` `1.707 ms`, `-1.7%` vs Plan 0150; RTX 3080 Laptop Floor
+  `1920x1080` ruins `march GPU` p50 `5.331 ms` `canyon` / `5.117 ms` `overlook`, far live quads
+  `-13.0%` to `-13.6%`, loaded: indicative).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two

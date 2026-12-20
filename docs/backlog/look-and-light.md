@@ -1,6 +1,16 @@
 # Backlog: Look and light
 
-Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0127`, `0153`–`0156`, `0165`, `0167`, `0173`, `0174`, `0034`–`0037`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0127`, `0155`–`0156`, `0167`, `0173`, `0174`, `0034`–`0037`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+
+## Circular shadow band at `switch_t[0]` on sheer canyon walls (owner, 2026-12-19, window `0154`)
+
+In window `0154` looking down a sheer vertical ruins cliff (`~/Work/svet-live-archive/owner-stills/plan-0154/0154-p4-sheer-cliff-switch-t0-and-rock-floor.jpg`), a dark circular shadow arc runs along the near/coarse `switch_t[0]` dissolve boundary: fine level-0 faces inside the arc read shadowed while the same vertical wall past `switch_t[0]` (coarse level 1) reads bright sunlit (`SunTerms` / `KeyFar::Column` near-vs-far disagreement on tall walls).
+**Pick up:** verify eliminated in [Plan 0156](../plans/0156-unified-3d-sun-walk-and-static-normals.md) Phase 2/4 once both near and coarse faces share the unified 3D hierarchical sun walk.
+
+## Black sky with live aerial sun glow after a live setting toggle (`1 off profile`) (owner, 2026-12-19, window `0154`)
+
+In window `0154` Run 3 (`--source ruins --time 17:15 --aerial 50`, still `~/Work/svet-live-archive/owner-stills/plan-0154/0154-p4-black-sky-and-haze-glow.jpg`), changing one profile-tracked setting (`1 off profile` in HUD) turned the entire sky background pitch black (`#000000`) while `sky_aerial`'s forward-scatter sun glow and direct terrain lighting stayed bright. Points to `sky_view_lut` reading zero/NaN or not re-dispatching after a live `RenderSettings` / `Tab` mutation while `sky_on()` and `SKY_AERIAL` remain active.
+**Pick up:** sweep every profile-tracked `RenderSettings` row under `sky_on() + SKY_AERIAL` in a headless lavapipe test to reproduce and fix `SkyState` / `composite.wgsl` before `v0.99.0` (or alongside [Plan 0158](../plans/0158-settings-split-and-expired-arm-removal.md)).
 
 ## Far-field contact GTAO with plane-distance bilateral filter (owner, 2026-12-19)
 
@@ -14,8 +24,8 @@ Transient scorch, blood, crack, impact and chalk marks cannot multiply `Material
 
 ## Scene look presets and golden-hour atmosphere grade (Archreon, 2026-12-01)
 
-Archreon's look leans heavily on per-scene atmosphere presets: golden-hour aerial backlight, a 4x angular sun disc option, five wildflower accent hues (paired with Plan 0127), water absorbing red first (Plan 0034), and one look file per scene layered over `ADR-0055` profiles (Plan 0073). Per-crown foliage shade variation is taken by [Plan 0159](../plans/0159-one-forest-grown-trees-and-foliage-normals.md) and canyon haze peak by [Plan 0154](../plans/0154-grand-canyon-strata-relief-and-haze-depth.md).
-**Pick up:** owner look window once `0154`, `0159` and `0073` land.
+Archreon's look leans heavily on per-scene atmosphere presets: golden-hour aerial backlight, a 4x angular sun disc option, five wildflower accent hues (paired with Plan 0127), water absorbing red first (Plan 0034), and one look file per scene layered over `ADR-0055` profiles (Plan 0073). Per-crown foliage shade variation is taken by [Plan 0159](../plans/0159-one-forest-grown-trees-and-foliage-normals.md); canyon haze peak (`HAZE_PEAK = 50.0`) landed in [Plan 0154](../plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md) (humidity driver stays open for [Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)).
+**Pick up:** owner look window once `0159` and `0073` land.
 
 ## A fallback's mean can take a store pixel's light (architect, 2026-12-07)
 
@@ -45,7 +55,7 @@ Looking down a freshly dug forest pit (`2026-11-27-pit-mouth-exposure.png`), aut
 ## A black band between the forest canopy and the sky, seen from 20 m up (2026-11-26, 2026-12-06)
 
 Seen at 20 m above the sunset forest (`logs/0093.md` candidate 9) and over the carved canyon horizon (`logs/0123.md`). Unattributed between residency edge, far-normal band and sky horizon term.
-**Pick up:** re-check after Plans `0153`, `0154` and `0156` merge; run a horizon term-split strip if still visible.
+**Pick up:** re-check after Plan `0156` merges (`0153` and `0154` closed); run a horizon term-split strip if still visible.
 
 ## Mip exposure at a chunk face (Plan 0113 Phase 4, 2026-12-01)
 
@@ -81,3 +91,8 @@ Bounce light restricted to chosen sources (torches, campfires, dungeon braziers;
 
 `ADR-0044` caps analytic list lights at `MAX_LIGHTS = 16` (`0.17 ms`/light RTX, `1.54 ms`/light RENOIR). Scaling to dozens of glowing entities or flares starts with hysteretic top-16 importance selection, then a camera-centered world-space cell bitmask grid (amending `ADR-0044`).
 **Pick up:** when a scene requires more than 16 simultaneous analytic lights.
+
+## General gameplay VFX particles and game-HUD compositing hook (owner, 2026-12-19)
+
+`ADR-0127` Slice 2 covers GPU micro-rubble and projected decals sit above, while games also need general cosmetic particles (sparks, embers, dust puffs, muzzle flashes) and a documented way to composite custom 2D game UI over `Presenter`. Extend the client-side `f32` GPU particle buffer with a game-fed spawn list for emissive/small-voxel/billboard VFX and document a `Presenter` overlay pass in `docs/consumer-guide.md`.
+**Pick up:** alongside `ADR-0127` Physics Slice 2 (GPU micro-rubble) or when the playable starter-game example needs gameplay VFX and HUD compositing.

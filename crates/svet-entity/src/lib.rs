@@ -55,4 +55,4 @@ pub use clip::{Clip, ClipError, Fade, Key, Playback, Player, Track, blend, sampl
 pub use model::{MAX_COARSE, MAX_EDGE, MAX_PARTS, Model, ModelError, Part};
 pub use pose::{ComposeScratch, ComposedPose, PartPose, Pose, PoseError};
 pub use quat::{Q14_ONE, Quat};
-pub use set::{EntityHit, EntityId, EntitySet};
+pub use set::{EntityHit, EntityId, EntitySet, Socket};

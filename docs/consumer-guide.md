@@ -613,7 +613,7 @@ mapped", maps to these items:
 | Region change notifications, walkable space | `CellChange`, `WalkableMap` |
 | Collapse | `find_unsupported`, `Op::Drop`, `Op::Remove`, `Op::Pile` |
 | Background generation of the next level | `Streamer` |
-| Dynamic entities lit with the world | `svet-entity`, `svet-render`'s `EntityMirror` ([entities](entities.md)); no compiled example renders an entity yet, so `docs/entities.md` is the walk-through |
+| Dynamic entities lit with the world | `svet-entity` (up to `MAX_PARTS` = 32 parts, per-part AABB culling, `Socket` / `EntitySet::set_socket` attachments up to depth 4), `svet-render`'s `EntityMirror` ([entities](entities.md)); no compiled example renders an entity yet, so `docs/entities.md` is the walk-through |
 | `.vox` import | `svet-assets`: `VoxScene`, `VoxMap`, `MaterialFile` |
 
 Not in the engine yet: dust, smoke and debris (M8; the sky's haze and ground mist are in, as

@@ -276,7 +276,7 @@ impl Run {
         self.modes.clock.advance(self.held.clock_s(step, period));
         super::tables::set_sky_and_styles(
             &self.modes,
-            self.args.mode.is_outdoor(),
+            self.args.mode,
             &mut gfx.frame,
             &mut gfx.tables,
         );

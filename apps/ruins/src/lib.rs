@@ -162,7 +162,7 @@ impl RuinsSource {
                 .column(&self.canyon, p[0], p[1])
                 .material(p[2], &self.rows);
             let floor = self.canyon.rock_floor([p[0], p[1]], [p[0], p[1]]);
-            self.canyon.rock(m, p[2], floor, &self.rows)
+            self.canyon.rock_at(m, p[0], p[1], p[2], floor, &self.rows)
         })
     }
 
@@ -285,6 +285,7 @@ impl RuinsSource {
         let r1 = canyon::region_of(corners[0][1], corners[1][1]);
         let sites =
             self.far_sites((r0[1]..=r1[1]).flat_map(|y| (r0[0]..=r1[0]).map(move |x| [x, y])));
+        let basin = self.canyon.basin();
         let mut out = Vec::with_capacity((dim[0] * dim[1]) as usize);
         let mut floors = Floors::default();
         for cy in 0..dim[1] {
@@ -297,7 +298,7 @@ impl RuinsSource {
                     .expect("every region of the box is built");
                 out.push(FarColumn {
                     test: t,
-                    column: site.column(&self.canyon, t[0], t[1]),
+                    column: site.column_in_basin(&self.canyon, basin, t[0], t[1]),
                     ruin: site
                         .structures
                         .iter()
@@ -317,6 +318,7 @@ impl RuinsSource {
         let r1 = canyon::region_of(min[0] + size[0] - 1, min[1] + size[1] - 1);
         let sites =
             self.far_sites((r0[1]..=r1[1]).flat_map(|y| (r0[0]..=r1[0]).map(move |x| [x, y])));
+        let basin = self.canyon.basin();
         let mut out = Vec::with_capacity((size[0] * size[1]) as usize);
         let mut floors = Floors::default();
         for y in min[1]..min[1] + size[1] {
@@ -328,7 +330,7 @@ impl RuinsSource {
                     .expect("every region of the box is built");
                 out.push(FarColumn {
                     test: [x, y],
-                    column: site.column(&self.canyon, x, y),
+                    column: site.column_in_basin(&self.canyon, basin, x, y),
                     ruin: site.structures.iter().find(|s| s.flattens(x, y)).copied(),
                     rock: floors.at(&self.canyon, [x, y]),
                 });
@@ -338,24 +340,40 @@ impl RuinsSource {
     }
 
     /// The far path's cell at cell height `cz` (cells of `e` voxels) over `col`: stone where
-    /// the column's structure holds the test voxel, else [`Column::coarse`].
+    /// the column's structure holds the test voxel, else [`Column::coarse`] with stratigraphic
+    /// dip and sub-lamination at the test voxel.
     pub fn far_cell(&self, col: &FarColumn, cz: i32, e: i32) -> MaterialId {
+        self.far_cell_with_beds(col, cz, e, self.canyon.basin().beds())
+    }
+
+    #[inline]
+    fn far_cell_with_beds(
+        &self,
+        col: &FarColumn,
+        cz: i32,
+        e: i32,
+        beds: &terrain::Beds,
+    ) -> MaterialId {
         let zl = cz * e;
         if let Some(s) = &col.ruin
             && s.solid(col.test[0], col.test[1], zl + e / 2 - 1)
         {
             return self.rows.stone;
         }
-        let m = col.column.coarse(zl, e, &self.rows);
-        self.canyon
-            .rock(m, col.column.coarse_z(zl, e), col.rock, &self.rows)
+        let z = col.column.coarse_z(zl, e);
+        let m = col.column.material(z, &self.rows);
+        if m == self.rows.stone && z >= col.rock {
+            Canyon::rock_in_skin(beds, col.test[0], col.test[1], z, &self.rows)
+        } else {
+            m
+        }
     }
 
     /// The coarse brick of 8³ cells of `e` voxels whose lowest cell height is `cz0`, its cell
     /// columns `cols` (x fastest): air when every cell's test voxel is over every column's
     /// surface and structure, stone when every cell lies under every column's top solid cell
     /// and sand, else [`RuinsSource::far_cell`] per cell.
-    fn far_brick(&self, cols: &[FarColumn; 64], cz0: i32, e: i32) -> Brick {
+    fn far_brick(&self, cols: &[FarColumn; 64], cz0: i32, e: i32, beds: &terrain::Beds) -> Brick {
         let (low, high) = cols.iter().fold((i32::MAX, i32::MIN), |(lo, hi), c| {
             let top = c.ruin.map_or(i32::MIN, |s| s.top());
             (lo.min(c.column.ground), hi.max(c.column.surface()).max(top))
@@ -369,18 +387,25 @@ impl RuinsSource {
         if top <= low - e.max(canyon::SAND_DEPTH) && top < rock {
             return Brick::Uniform(self.rows.stone);
         }
-        Brick::from_fn(|l| self.far_cell(&cols[(l[0] + BRICK_EDGE * l[1]) as usize], cz0 + l[2], e))
+        Brick::from_fn(|l| {
+            self.far_cell_with_beds(
+                &cols[(l[0] + BRICK_EDGE * l[1]) as usize],
+                cz0 + l[2],
+                e,
+                beds,
+            )
+        })
     }
 
     /// The brick with minimum voxel `b`, the columns under it in `cols` (x fastest), the
-    /// structures of `site` that reach it in `ruins`.
+    /// structures of `site` that reach it in `ruins`, and the chunk's precomputed rock LUT.
     fn brick(
         &self,
         b: [i32; 3],
         cols: &[Column; 64],
         site: &Site,
         ruins: &[usize],
-        rock: i32,
+        lut: RockLut<'_>,
     ) -> Brick {
         let top = b[2] + BRICK_EDGE - 1;
         let (low, mut high) = cols.iter().fold((i32::MAX, i32::MIN), |(lo, hi), c| {
@@ -393,9 +418,39 @@ impl RuinsSource {
             return Brick::Uniform(AIR);
         }
         if top <= low {
-            let at = |z| self.canyon.rock(self.rows.stone, z, rock, &self.rows);
-            if top < rock || at(b[2]) == at(top) {
-                return Brick::Uniform(at(top));
+            if top < lut.floor {
+                return Brick::Uniform(self.rows.stone);
+            }
+            if b[2] >= lut.floor {
+                // DIP_X, DIP_Y >= 0, so the brick's dipped z range is bracketed by its min/max
+                // corners (at most 9 values across an 8^3 brick).
+                let i0 = (Canyon::dip_z(b[0], b[1], b[2]) - lut.dip_lo) as usize;
+                let i1 = (Canyon::dip_z(b[0] + BRICK_EDGE - 1, b[1] + BRICK_EDGE - 1, top)
+                    - lut.dip_lo) as usize;
+                let first = lut.rows[i0];
+                if lut.rows[i0 + 1..=i1].iter().all(|&m| m == first) {
+                    return Brick::Uniform(first);
+                }
+                if ruins.is_empty() {
+                    // Solid subsurface brick with no ruins: read directly from the precomputed
+                    // rock LUT without per-voxel ruin or column checks.
+                    let xy0 = Canyon::dip_z(b[0], b[1], 0);
+                    let xy1 = Canyon::dip_z(b[0] + BRICK_EDGE - 1, b[1] + BRICK_EDGE - 1, 0);
+                    if xy0 == xy1 {
+                        let base_i = (b[2] + xy0 - lut.dip_lo) as usize;
+                        return Brick::from_fn(|l| lut.rows[base_i + l[2] as usize]);
+                    }
+                    let mut xys = [0usize; 64];
+                    for ly in 0..BRICK_EDGE {
+                        for lx in 0..BRICK_EDGE {
+                            xys[(lx + BRICK_EDGE * ly) as usize] =
+                                (Canyon::dip_z(b[0] + lx, b[1] + ly, b[2]) - lut.dip_lo) as usize;
+                        }
+                    }
+                    return Brick::from_fn(|l| {
+                        lut.rows[xys[(l[0] + BRICK_EDGE * l[1]) as usize] + l[2] as usize]
+                    });
+                }
             }
         }
         Brick::from_fn(|l| {
@@ -407,9 +462,21 @@ impl RuinsSource {
                 return self.rows.stone;
             }
             let m = cols[(l[0] + BRICK_EDGE * l[1]) as usize].material(p[2], &self.rows);
-            self.canyon.rock(m, p[2], rock, &self.rows)
+            if m == self.rows.stone && p[2] >= lut.floor {
+                lut.rows[(Canyon::dip_z(p[0], p[1], p[2]) - lut.dip_lo) as usize]
+            } else {
+                m
+            }
         })
     }
+}
+
+/// Precomputed stratigraphic rock rows over a chunk's dipped-z span.
+#[derive(Clone, Copy)]
+struct RockLut<'a> {
+    floor: i32,
+    dip_lo: i32,
+    rows: &'a [MaterialId],
 }
 
 /// One cell column of the far path ([`RuinsSource::far_columns`]).
@@ -501,6 +568,7 @@ impl WorldSource for RuinsSource {
         if z_last <= low - deep && z_last < rock {
             return ClipFill::Uniform(self.rows.stone);
         }
+        let beds = self.canyon.basin().beds();
         let edge = CHUNK_EDGE as usize;
         for slot in 0..CHUNK_BRICKS {
             let bc = brick_of_slot(slot);
@@ -511,7 +579,7 @@ impl WorldSource for RuinsSource {
             });
             out.set_brick(
                 slot,
-                self.far_brick(&under, cmin[2] + bc[2] * BRICK_EDGE, e),
+                self.far_brick(&under, cmin[2] + bc[2] * BRICK_EDGE, e, beds),
             );
         }
         ClipFill::Cells
@@ -528,11 +596,12 @@ impl WorldSource for RuinsSource {
             return ClipFill::Cells;
         }
         let cols = self.far_columns([min[0], min[1]], [size[0], size[1]], e);
+        let beds = self.canyon.basin().beds();
         let w = size[0];
-        let mut one = Some(self.far_cell(&cols[0], min[2], e));
+        let mut one = Some(self.far_cell_with_beds(&cols[0], min[2], e, beds));
         out.fill_with(|c| {
             let col = &cols[(c[0] - min[0] + w * (c[1] - min[1])) as usize];
-            let m = self.far_cell(col, c[2], e);
+            let m = self.far_cell_with_beds(col, c[2], e, beds);
             one = one.filter(|&o| o == m);
             m
         });
@@ -565,15 +634,29 @@ impl WorldSource for RuinsSource {
             return;
         }
         let cols = self.far_columns_at(min, size);
+        let beds = self.canyon.basin().beds();
         let w = size[0];
         let rows = self.rows;
+        // Precompute the stratigraphic rock row over this halo's dipped-z span so the inner
+        // voxel loop avoids per-voxel modulo division.
+        let dip_lo = Canyon::dip_z(min[0], min[1], min[2]);
+        let dip_hi = Canyon::dip_z(far[0], far[1], top);
+        let span = (dip_hi - dip_lo + 1) as usize;
+        let rock_lut: Vec<MaterialId> = (0..span)
+            .map(|i| Canyon::rock_at_dip_z(beds, dip_lo + i as i32, &rows))
+            .collect();
         out.fill_with(|p| {
             let c = &cols[(p[0] - min[0] + w * (p[1] - min[1])) as usize];
             match &c.ruin {
                 Some(s) if s.solid(p[0], p[1], p[2]) => rows.stone,
-                _ => self
-                    .canyon
-                    .rock(c.column.material(p[2], &rows), p[2], c.rock, &rows),
+                _ => {
+                    let m = c.column.material(p[2], &rows);
+                    if m == rows.stone && p[2] >= c.rock {
+                        rock_lut[(Canyon::dip_z(p[0], p[1], p[2]) - dip_lo) as usize]
+                    } else {
+                        m
+                    }
+                }
             }
         });
     }
@@ -583,14 +666,19 @@ impl WorldSource for RuinsSource {
     fn column(&self, xy: [i32; 2], z: std::ops::Range<i32>, out: &mut [MaterialId]) {
         let [x, y] = xy;
         let floor = self.canyon.rock_floor(xy, xy);
+        let beds = self.canyon.basin().beds();
         self.with_site(x, y, |site| {
             let col = site.column(&self.canyon, x, y);
             for (m, zz) in out.iter_mut().zip(z) {
                 *m = if site.ruin([x, y, zz]) {
                     self.rows.stone
                 } else {
-                    self.canyon
-                        .rock(col.material(zz, &self.rows), zz, floor, &self.rows)
+                    let base = col.material(zz, &self.rows);
+                    if base == self.rows.stone && zz >= floor {
+                        Canyon::rock_in_skin(beds, x, y, zz, &self.rows)
+                    } else {
+                        base
+                    }
                 };
             }
         });
@@ -619,13 +707,28 @@ impl WorldSource for RuinsSource {
             }
             return;
         }
+        let basin = self.canyon.basin();
+        let beds = basin.beds();
+        // Precompute stratigraphic rock rows over this chunk's dipped-z span (<= 68 entries).
+        let dip_lo = Canyon::dip_z(base[0], base[1], base[2]);
+        let dip_hi = Canyon::dip_z(far[0], far[1], top);
+        let span = (dip_hi - dip_lo + 1) as usize;
+        let mut rock_lut = [self.rows.stone; 96];
+        for (i, slot) in rock_lut[..span].iter_mut().enumerate() {
+            *slot = Canyon::rock_at_dip_z(beds, dip_lo + i as i32, &self.rows);
+        }
+        let lut = RockLut {
+            floor: rock,
+            dip_lo,
+            rows: &rock_lut[..span],
+        };
         // A chunk lies inside one region (`canyon::REGION` is a multiple of its edge).
         self.with_site(base[0], base[1], |site| {
             let edge = CHUNK_EDGE as usize;
             let cols: Vec<Column> = (0..edge * edge)
                 .map(|i| {
                     let (x, y) = (base[0] + (i % edge) as i32, base[1] + (i / edge) as i32);
-                    site.column(&self.canyon, x, y)
+                    site.column_in_basin(&self.canyon, basin, x, y)
                 })
                 .collect();
             let near: Vec<usize> = (0..site.structures.len())
@@ -646,7 +749,7 @@ impl WorldSource for RuinsSource {
                         .copied()
                         .filter(|&i| meets(&site.structures[i], b, BRICK_EDGE)),
                 );
-                out.set_brick(slot, self.brick(b, &under, site, &ruins, rock));
+                out.set_brick(slot, self.brick(b, &under, site, &ruins, lut));
             }
         });
     }

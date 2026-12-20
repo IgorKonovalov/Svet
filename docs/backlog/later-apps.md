@@ -30,3 +30,28 @@ From the 2026-12-19 teardown of `voxelize/voxelize` (`server/world/replication/{
 ## ADR-0007 does not name Plan 0089's two wire messages (2026-12-01)
 
 Plan 0089 added `Message::Boundary` and `Message::Start` to `svet-net`, which accepted `ADR-0007` does not mention. Record an Outcome or companion M9 wire ADR at the start of the `svet-net` M9 pass.
+
+## Playable minimal starter game example with ECS and game HUD (owner, 2026-12-19)
+
+`apps/` holds visual testbeds and `svet-editor`, while `docs/consumer-guide.md` shows single-crate snippets rather than one cohesive playable loop. Add a compact (`~500–800` LOC) standalone starter game template wiring `svet-world`, `svet-render`, `svet-sim`, `svet-audio` and `svet-runtime` with a lightweight external ECS (`hecs` or `bevy_ecs`), an `egui` HUD composited over `Presenter`, entity encounters, win/lose flow and save/restart.
+**Pick up:** after `v0.99.0` and [Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md), or alongside the first `crates.io` release.
+
+## Browser WebGPU demo app and public documentation site (owner, 2026-12-19)
+
+Promoted back from [`../backlog-archive.md`](../backlog-archive.md) ("A documentation site and project page / WebGPU demo"): a clickable browser URL converts far more GitHub and devlog visitors than native release archives or a local toolchain build. Keep `apps/flythrough` native-first (`AGENTS.md`), and ship a separate bounded-world WebGPU/Wasm showcase app beside a static `rustdoc` + project showcase page once domain and hosting exist.
+**Pick up:** when public video devlogs and `crates.io` outreach start driving external traffic.
+
+## Technical video devlog series and short-form showcase clips (owner, 2026-12-19)
+
+Svet's internals (10 cm compute ray marcher, 1 km porous clipmap, WGSL FSR 2, deterministic integer edits + `svet-dst` shrinking, HRTF voxel acoustics and fixed-point rigid-body destruction) make strong 6–12 min technical YouTube devlogs and 15–30 s interactive clips. Use [Plan 0146](../plans/0146-a-video-showcase-offline-path-takes.md)'s deterministic `--take` captures, [Plan 0164](../plans/0164-editor-idle-throttle-and-worldgen-overlays.md) overlays and `F9` step views for clean A/B comparisons and live destruction footage.
+**Pick up:** right after [Plan 0157](../plans/0157-readme-redesign-and-post-polish-still-refresh.md) and [Plan 0146](../plans/0146-a-video-showcase-offline-path-takes.md) land, with follow-up episodes around Physics ([Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)) and Water ([Plan 0034](../plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md)).
+
+## Mesh-to-prefab voxelizer (`glTF` / `OBJ` import) in `svet-assets` (owner, 2026-12-19)
+
+Promoted back from [`../backlog-archive.md`](../backlog-archive.md) ("Sculptures: props voxelised from meshes"): `svet-assets` imports `.vox`, `.rig`, `.materials` and `.voxtext` only, forcing teams with existing 3D art to recreate assets from scratch. Add an offline deterministic mesh-to-`Prefab` voxelizer (`glTF`/`OBJ` via exterior flood fill or winding-number fill, colours quantized to the material palette; new dep requires an ADR).
+**Pick up:** alongside DCC export (`Heightmap import and greedy-meshed glTF and OBJ export`) or when `svet-editor` asset import expands past `.vox`.
+
+## Hot-reloaded client scripting with `svet-script-lua` (`mlua`) (owner, 2026-12-19)
+
+`docs/roadmap.md` reserves `svet-script-lua` (`mlua`) for client-side scripts alongside deterministic Wasm server logic (`svet-script-wasm`), currently deferred until a consumer asks. Adding sandboxed, hot-reloaded Lua hooks for UI, camera, audio triggers and rapid prototyping removes the Rust recompile cycle for modders and designers.
+**Pick up:** when a consumer game, starter template or modding story needs fast client-side iteration without Rust rebuilds.

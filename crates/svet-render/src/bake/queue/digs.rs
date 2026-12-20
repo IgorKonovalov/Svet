@@ -79,6 +79,7 @@ impl BakeQueue {
                     let e = self.digs.entry(c).or_default();
                     e.whole = true;
                     e.near = true;
+                    e.ring1.extend(near.iter().copied());
                     self.touched.insert(c);
                     self.faceless.remove(&c);
                     if self.holds_whole() {
@@ -92,6 +93,7 @@ impl BakeQueue {
             if let Some(open) = self.dig_open.get(&c) {
                 e.slots.extend(open.slots.iter().copied());
                 e.near |= open.near;
+                e.whole_rest |= open.whole_rest;
             }
             e.slots.extend(slots);
             e.ring1.extend(near.iter().copied());
@@ -159,8 +161,20 @@ impl BakeQueue {
         if !(lit && self.reach_ring) {
             return Ok(());
         }
-        let lr = run.mirror.light_radius();
-        for [min, max] in &boxes {
+        self.mark_reach_ring(store, &boxes, &in_job, run.mirror.light_radius());
+        Ok(())
+    }
+
+    /// Marks every chunk within light-radius `lr` of `boxes` so baked neighbours enter ring 3
+    /// (`self.reach`) and in-flight non-key jobs re-bake against the post-edit mirror.
+    fn mark_reach_ring(
+        &mut self,
+        store: &Store,
+        boxes: &[[[i32; 3]; 2]],
+        in_job: &std::collections::HashSet<[i32; 3]>,
+        lr: i32,
+    ) {
+        for [min, max] in boxes {
             let lo = min.map(|v| (v - 1).div_euclid(64));
             let hi = max.map(|v| (v + 1).div_euclid(64));
             for z in lo[2] - lr..=hi[2] + lr {
@@ -170,15 +184,22 @@ impl BakeQueue {
                         let gap2: i64 = (0..3)
                             .map(|k| i64::from((lo[k] - n[k]).max(n[k] - hi[k]).max(0)).pow(2))
                             .sum();
-                        if gap2 <= i64::from(lr).pow(2) && store.blocks.contains_key(&n) {
-                            self.reach.insert(n);
-                            self.touched.insert(n);
+                        if gap2 <= i64::from(lr).pow(2) {
+                            let live = in_job.contains(&n) && !self.keys.open.contains(&n);
+                            if live {
+                                self.stale.insert(n, self.lp.stamp);
+                            }
+                            if store.blocks.contains_key(&n) {
+                                self.reach.insert(n);
+                            }
+                            if live || store.blocks.contains_key(&n) {
+                                self.touched.insert(n);
+                            }
                         }
                     }
                 }
             }
         }
-        Ok(())
     }
 
     /// The dug chunks' listings, across threads (a `B` press touches tens of chunks, listed as
@@ -284,32 +305,7 @@ impl BakeQueue {
             let Some(mut d) = self.digs.remove(&c) else {
                 continue;
             };
-            // A ring-1 chunk's first job: its ring-1 bricks; the rest wait for its placing, and
-            // open from this listing (the box touched no brick of theirs). Only where the chunk
-            // already holds a block of the listing's size (the dig's provisional block took its
-            // place): the first job then lands into that place and frees its own, which the
-            // second takes, so the split asks the pool for no more than one job would. A chunk
-            // whose provisional block the pool refused re-bakes both rings in one job, as its
-            // landing must also free the old block before a second job of the new size fits.
-            let split = !d.whole
-                && !d.ring1.is_empty()
-                && d.ring1.len() < d.slots.len()
-                && self.listed.get(&c).is_some_and(|f| {
-                    store.blocks.get(&c).map(|b| b.1) == Some(layout(f, record).1)
-                });
-            if split {
-                let rest: std::collections::BTreeSet<u16> =
-                    d.slots.difference(&d.ring1).copied().collect();
-                self.digs.insert(
-                    c,
-                    DigChunk {
-                        slots: rest,
-                        ..DigChunk::default()
-                    },
-                );
-                d.slots = std::mem::take(&mut d.ring1);
-                d.ring1 = d.slots.clone();
-            }
+            let split = self.split_dig(store, c, &mut d, record);
             let coord = ChunkCoord(c);
             // A whole dig keeps no record: under `holds_whole` its block is the held one
             // `take_boxes` placed, which its job replaces whole.
@@ -361,6 +357,7 @@ impl BakeQueue {
                     self.stats.pool_full += 1;
                     if let Some(rest) = self.digs.remove(&c) {
                         d.slots.extend(rest.slots);
+                        d.whole_rest |= rest.whole_rest;
                     }
                     self.digs.insert(c, d);
                     self.touched.insert(c);
@@ -394,6 +391,66 @@ impl BakeQueue {
         }
         self.open_pushed(run, store, jobs, first);
         Ok(())
+    }
+
+    /// Splits a ring-1 dig chunk (baked or whole with a provisional block of matching size) so
+    /// ring-1 bricks open first and the remaining bricks wait in `self.digs` until it lands.
+    /// Returns `true` when split.
+    fn split_dig(&mut self, store: &Store, c: [i32; 3], d: &mut DigChunk, record: usize) -> bool {
+        let has_provisional = self
+            .listed
+            .get(&c)
+            .is_some_and(|f| store.blocks.get(&c).map(|b| b.1) == Some(layout(f, record).1));
+        if !has_provisional || d.ring1.is_empty() {
+            return false;
+        }
+        if d.whole {
+            if !self.holds_whole() {
+                return false;
+            }
+            let all_bricks: std::collections::BTreeSet<u16> = self
+                .listed
+                .get(&c)
+                .expect("checked above")
+                .bricks
+                .iter()
+                .map(|(slot, _)| *slot)
+                .collect();
+            let r1: std::collections::BTreeSet<u16> =
+                d.ring1.intersection(&all_bricks).copied().collect();
+            if r1.is_empty() || r1.len() >= all_bricks.len() {
+                return false;
+            }
+            let rest = all_bricks.difference(&r1).copied().collect();
+            self.digs.insert(
+                c,
+                DigChunk {
+                    slots: rest,
+                    whole_rest: true,
+                    ..DigChunk::default()
+                },
+            );
+            d.slots = r1.clone();
+            d.ring1 = r1;
+            d.whole = false;
+            return true;
+        }
+        if d.ring1.len() >= d.slots.len() {
+            return false;
+        }
+        let rest = d.slots.difference(&d.ring1).copied().collect();
+        self.digs.insert(
+            c,
+            DigChunk {
+                slots: rest,
+                whole_rest: d.whole_rest,
+                ..DigChunk::default()
+            },
+        );
+        d.slots = std::mem::take(&mut d.ring1);
+        d.ring1 = d.slots.clone();
+        d.whole_rest = false;
+        true
     }
 
     /// Puts the dig jobs [`BakeQueue::open_digs`] made (in its order, the `first` ring-1 jobs
@@ -505,6 +562,7 @@ impl BakeQueue {
                 e.ring1.extend(d.ring1);
                 e.near |= d.near;
                 e.whole |= d.whole;
+                e.whole_rest |= d.whole_rest;
             } else {
                 candidate = true;
             }

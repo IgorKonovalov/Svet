@@ -375,6 +375,7 @@ impl EntityInstances {
             let n = usize::from(l.count);
             let mut entity_moved = false;
             let mut bx = [[f32::MAX; 3], [f32::MIN; 3]];
+            let mut part_boxes = [[[0.0f32; 3]; 2]; svet_entity::MAX_PARTS];
             for k in 0..n {
                 let (xf, scale) = &placements[l.at as usize + k];
                 let vol = vols[k].1;
@@ -382,10 +383,9 @@ impl EntityInstances {
                 let before = if s.fresh { xf.part_to_world } else { s.prev };
                 let part_moved = before != xf.part_to_world;
                 entity_moved |= part_moved;
-                for b in [
-                    PartXform::world_box(&xf.part_to_world, vol.size),
-                    PartXform::world_box(&before, vol.size),
-                ] {
+                let curr_box = PartXform::world_box(&xf.part_to_world, vol.size);
+                part_boxes[k] = curr_box;
+                for b in [curr_box, PartXform::world_box(&before, vol.size)] {
                     for r in 0..3 {
                         bx[0][r] = bx[0][r].min(b[0][r]);
                         bx[1][r] = bx[1][r].max(b[1][r]);
@@ -396,16 +396,21 @@ impl EntityInstances {
                 for (j, v) in xf.world_to_part.iter().chain(&before).flatten().enumerate() {
                     w[j] = v.to_bits();
                 }
-                w[24..].copy_from_slice(&[
+                let packed_size = vol.size[0] | (vol.size[1] << 8) | (vol.size[2] << 16);
+                w[24..29].copy_from_slice(&[
                     vol.word,
                     (first + k) as u32 | s.generation << INSTANCE_SLOT_BITS,
                     u32::from(part_moved) * INSTANCE_MOVED,
                     scale.to_bits(),
-                    vol.size[0],
-                    vol.size[1],
-                    vol.size[2],
-                    0,
+                    packed_size,
                 ]);
+            }
+            // Quantize each part's current world AABB against the finalized entity leaf box (ADR-0123).
+            for (k, pb) in part_boxes.iter().enumerate().take(n) {
+                let w = &mut inst[(first + k) * INSTANCE_WORDS..(first + k + 1) * INSTANCE_WORDS];
+                for r in 0..3 {
+                    w[29 + r] = quantize_aabb_axis(bx[0][r], bx[1][r], pb[0][r], pb[1][r]);
+                }
             }
             run.bx = bx;
             *high = (*high).max(first + n);
@@ -493,6 +498,33 @@ impl EntityInstances {
     pub fn entities_moved(&self) -> bool {
         self.moved
     }
+}
+
+/// Quantizes a part's `[part_lo, part_hi]` axis interval conservatively into `(q_lo | q_hi << 16)`
+/// over `[leaf_lo, leaf_hi]`, padded slightly so GPU `f32` inverse-matrix rounding never rejects a
+/// boundary hit.
+fn quantize_aabb_axis(leaf_lo: f32, leaf_hi: f32, part_lo: f32, part_hi: f32) -> u32 {
+    let ext = leaf_hi - leaf_lo;
+    if ext <= 0.0 || !ext.is_finite() {
+        return 0xFFFF_0000;
+    }
+    let pad = 1e-4_f32.max(ext * 1e-5);
+    let lo_t = (part_lo - pad).max(leaf_lo);
+    let hi_t = (part_hi + pad).min(leaf_hi);
+    let mut q_lo = (((lo_t - leaf_lo) / ext) * 65535.0)
+        .floor()
+        .clamp(0.0, 65535.0) as u32;
+    let mut q_hi = (((hi_t - leaf_lo) / ext) * 65535.0)
+        .ceil()
+        .clamp(0.0, 65535.0) as u32;
+    let step = ext * (1.0 / 65535.0);
+    while q_lo > 0 && leaf_lo + step * (q_lo as f32) > lo_t {
+        q_lo -= 1;
+    }
+    while q_hi < 65535 && leaf_lo + step * (q_hi as f32) < hi_t {
+        q_hi += 1;
+    }
+    q_lo | (q_hi << 16)
 }
 
 /// Appends the subtree over `order`'s boxes to `nodes`, by median split on the longest axis

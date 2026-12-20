@@ -492,6 +492,7 @@ impl BakeQueue {
             job_count: &mut self.job_count,
             block_count: &mut self.block_count,
             job_eye: &mut self.job_eye,
+            digs: &self.digs,
             dig_open: &mut self.dig_open,
             keys_open: &mut self.keys.open,
             reach: &mut self.reach,
@@ -759,6 +760,7 @@ struct Placement<'a> {
     job_count: &'a mut std::collections::HashMap<[i32; 3], u32>,
     block_count: &'a mut super::books::BlockCounts,
     job_eye: &'a mut std::collections::HashMap<[i32; 3], u64>,
+    digs: &'a BTreeMap<[i32; 3], DigChunk>,
     dig_open: &'a mut std::collections::HashMap<[i32; 3], DigChunk>,
     keys_open: &'a mut std::collections::HashSet<[i32; 3]>,
     reach: &'a mut std::collections::BTreeSet<[i32; 3]>,
@@ -835,9 +837,15 @@ impl Placement<'_> {
             }
             return;
         }
-        // The job's block lands: a whole dig's summary is made from its baked cells again
-        // ([`Store::held_whole`]).
-        store.held_whole.remove(&coord.0);
+        // The job's block lands: a whole dig's summary is made from its baked cells again once
+        // its remaining unbaked bricks have landed too ([`Store::held_whole`]).
+        if !self
+            .digs
+            .get(&coord.0)
+            .is_some_and(|d| d.whole || d.whole_rest)
+        {
+            store.held_whole.remove(&coord.0);
+        }
         if let Some(e) = self.entered.get_mut(&coord.0) {
             let age = u32::try_from(self.steps - e.0).unwrap_or(u32::MAX);
             if !e.1 {
