@@ -84,7 +84,7 @@ fn sun_visibility_3d(origin: vec3<f32>, sun_dir: vec3<f32>, pixel_fp: f32) -> ve
 | phase | owner | state |
 |---|---|---|
 | 1: Hierarchical 3D sun-walk timing and shimmer spike | dev | done |
-| 2: Unified near-and-far 3D sun walk in `light.wgsl` | dev | not started |
+| 2: Unified near-and-far 3D sun walk in `light.wgsl` | dev | done |
 | 3: Static prefiltered far normals and `SunTerms` retirement | dev | not started |
 | 4: Owner window on grown woods, canyon arches and lake shadows | human | not started |
 | 5: Re-bless sun goldens, accept ADR-0122 and record NFR readings | dev | not started |

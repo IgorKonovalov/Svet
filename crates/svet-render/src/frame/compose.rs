@@ -48,6 +48,7 @@ pub(crate) const EDITS_WGSL: &str = include_str!("../shaders/edits.wgsl");
 pub(crate) const ENTITY_WGSL: &str = include_str!("../shaders/entity.wgsl");
 pub(crate) const SKY_LIGHT_WGSL: &str = include_str!("../shaders/sky_light.wgsl");
 pub(crate) const SHADE_WGSL: &str = include_str!("../shaders/shade.wgsl");
+pub(crate) const SUN_HALF_WGSL: &str = include_str!("../shaders/sun_half.wgsl");
 
 /// The hit pass's modules. The sky's and the key horizon's for `sun_term.wgsl`'s walk where
 /// no sun cell is computed (`key_walk_visibility`), all of their bindings in group 0.
@@ -124,6 +125,7 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_HOOK_KEY_OFF", LIGHTING_HOOK_KEY_OFF),
     ("LIGHTING2_KEY_COVER_RAY", LIGHTING2_KEY_COVER_RAY),
     ("LIGHTING2_ENTITY_SUN", LIGHTING2_ENTITY_SUN),
+    ("LIGHTING2_SUN_HALF_RES", LIGHTING2_SUN_HALF_RES),
     ("LIGHTING2_HOOK_FAR_NORMAL_UP", LIGHTING2_HOOK_FAR_NORMAL_UP),
     ("LIGHTING2_HOOK_FAR_LIT", LIGHTING2_HOOK_FAR_LIT),
     ("LIGHTING2_HOOK_FAR_MATERIAL", LIGHTING2_HOOK_FAR_MATERIAL),
@@ -285,6 +287,7 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     ),
     ("sky_light.wgsl", include_str!("../shaders/sky_light.wgsl")),
     ("shade.wgsl", include_str!("../shaders/shade.wgsl")),
+    ("sun_half.wgsl", include_str!("../shaders/sun_half.wgsl")),
     (
         "sky_atmosphere.wgsl",
         include_str!("../shaders/sky_atmosphere.wgsl"),

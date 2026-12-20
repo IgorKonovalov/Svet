@@ -169,6 +169,10 @@ pub(crate) const LIGHTING2_KEY_COVER_RAY: u32 = 1 << 5;
 /// toward the key light at a cube face the far estimate answers.
 pub(crate) const LIGHTING2_ENTITY_SUN: u32 = 1 << 14;
 
+/// `Params::lighting2` bit (`Profile::Portable`, ADR-0122): `sun_half.wgsl` traces 3D sun
+/// visibility at half internal resolution and `shade.wgsl` upsamples it bilaterally.
+pub(crate) const LIGHTING2_SUN_HALF_RES: u32 = 1 << 15;
+
 impl super::Lighting {
     /// The bits of `Params::lighting2`.
     pub fn flags2(&self) -> u32 {

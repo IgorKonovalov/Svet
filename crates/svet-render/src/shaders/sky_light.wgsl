@@ -167,6 +167,9 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> f32 {
         || (params.lighting & LIGHTING_HOOK_KEY_OFF) != 0u) {
         return -1.0;
     }
+    if (rec.level > 0u && (params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u) {
+        return 1.0;
+    }
     let d = sky.key_dir;
     let inv = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));
     let face_lit = dot(ns, d) > 0.0;
@@ -190,9 +193,16 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> f32 {
         sky_rule = false;
         absorb_on = false;
         skip_origin_cell = false;
-        if (hit0 || (ENTITY_SHADOWS && (params.lighting2 & LIGHTING2_ENTITY_SUN) != 0u
-            && entity_march(o0, d, KEY_RAY_LEN).found)) {
+        if (hit0) {
             return 0.0;
+        }
+        if (ENTITY_SHADOWS && (params.lighting2 & LIGHTING2_ENTITY_SUN) != 0u) {
+            entity_first_hit = true;
+            let e_hit = entity_march(o0, d, KEY_RAY_LEN).found;
+            entity_first_hit = false;
+            if (e_hit) {
+                return 0.0;
+            }
         }
         trans = exp(-absorb_tau);
         t_world = max(dot(march_end - o0, d), 0.0);

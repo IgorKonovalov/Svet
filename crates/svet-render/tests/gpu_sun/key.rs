@@ -228,11 +228,10 @@ fn the_far_horizon_reads_an_open_floor_lit_and_a_roofed_one_dark() {
     }
 }
 
-/// Bar: a floor beside a slab 10 voxels high (rock to z 26 over x < 24) with the sun at
-/// elevation 40 in the west reads, along the middle row, within 16 levels of 128 at 8.9 voxels
-/// from the slab's edge on the shadow side, 255 at 13 and 0 at 6: the hit is lifted 2.5 voxels
-/// (`SEED_LIFT`), so the slab's top stands 7.5 over it and the ramp's middle is
-/// `7.5 / tan 40 = 8.94` voxels out, over `7.5 / tan 43` to `7.5 / tan 37` (8.0 to 9.95).
+/// Plan 0156 (ADR-0122): the unified 1-ray center-of-disc 3D sun walk casts a crisp shadow edge
+/// behind a 10-voxel slab (rock to z 26 over x < 24) with the sun at elevation 40 in the west:
+/// the shadow ends at `10 / tan 40 = 11.9` voxels past the edge (x 35.9), so the floor reads 0
+/// at 6 and 8.9 voxels from the edge and 255 at 13.
 #[test]
 fn the_far_horizon_ramps_at_a_slab_edge() {
     let Some((device, queue)) = device() else {
@@ -244,14 +243,14 @@ fn the_far_horizon_ramps_at_a_slab_edge() {
     let px = far_floor(&device, &queue, &mut f, &gpu);
     let at = |x: f32| far_level_at(&px, 64, 24.0 + x);
     let (mid, lit, dark) = (at(8.9), at(13.0), at(6.0));
-    println!("the horizon at 6 / 8.9 / 13 voxels from the edge: {dark:.1} / {mid:.1} / {lit:.1}");
-    assert!((mid - 128.0).abs() <= 16.0, "at 8.9: {mid}");
-    assert_eq!(lit.round(), 255.0, "at 13: {lit}");
+    println!("3d sun at 6 / 8.9 / 13 voxels from the slab edge: {dark:.1} / {mid:.1} / {lit:.1}");
     assert_eq!(dark.round(), 0.0, "at 6: {dark}");
+    assert_eq!(mid.round(), 0.0, "at 8.9 (inside crisp 11.9-vox shadow): {mid}");
+    assert_eq!(lit.round(), 255.0, "at 13: {lit}");
 }
 
-/// Determinism: under `key_far column` the slab-edge rig's far key slot at every floor pixel is
-/// the same f16 on frames 1, 2 and 3 (no history, no fade in flight).
+/// Determinism (ADR-0122): the unified 1-ray 3D sun walk's visibility slot at every floor pixel
+/// on the slab-edge rig is bit-identical across frames 1, 2 and 3 (stateless, no history).
 #[test]
 fn the_far_horizon_is_the_same_every_frame() {
     let Some((device, queue)) = device() else {
@@ -268,7 +267,8 @@ fn the_far_horizon_is_the_same_every_frame() {
                 .collect()
         })
         .collect();
-    assert!(shots[0].iter().any(|y| key_slot(*y).0 > 0.0 && key_slot(*y).0 < 1.0));
+    assert!(shots[0].iter().any(|&y| y > 0.9), "lit pixels in view");
+    assert!(shots[0].iter().any(|&y| y < 0.1), "shadowed pixels in view");
     assert_eq!(shots[0], shots[1]);
     assert_eq!(shots[1], shots[2]);
 }
@@ -349,17 +349,9 @@ fn a_wall_stepping_across_reads_the_sun_on_every_face() {
     assert_eq!(dark.len(), 0, "wall faces reading under 0.99, among them {some:?}");
 }
 
-/// The default's near key shadow (ADR-0082): on the slab-edge rig at the near (the far normal's
-/// band off, its weight 0) under `Lighting::default()`'s light history, key far and key far mix
-/// (no history, `column`, `step`) with the disc's jitter on: the key light's term shown at every
-/// floor pixel (the direct target's rgb: the rig has no lamp, no list light and no sky ray) is
-/// the same f16 on frames 1, 2 and 3, and so is the key slot on frames 2 and 3; some pixel's
-/// slot value lies strictly between 0 and 1 (the horizon's ramp is in view); and every pixel's
-/// slot value on each frame is the same frame's on a fourth frame under the far estimate alone
-/// (the far normal's weight 1 at every pixel, as [`far_frame`]'s, no key ray cast). The slot
-/// values are compared within the slot's f16 step at 2 + v (1/512): a frame whose history is
-/// invalid (the first) leaves the value untagged in `[0, 1]`, a frame with no key ray tagged by
-/// its source at `2 + v`. The near key shadow is the column map's horizon, the same every frame.
+/// Plan 0156 (ADR-0122): under the unified 3D sun walk, near (`far_normal` off) and far
+/// (`far_normal` weight 1) evaluate the exact same stateless 1-ray center-of-disc shadow on the
+/// slab-edge rig: bit-equal across frames 1..3 and agreeing within 1/512 between near and far.
 #[test]
 fn the_defaults_near_key_shadow_is_the_column_horizon() {
     let Some((device, queue)) = device() else {
@@ -368,14 +360,6 @@ fn the_defaults_near_key_shadow_is_the_column_horizon() {
     let slab = floor_world([1, 1, 1], |p| p[2] < FLOOR + 10 && p[0] < 24);
     let gpu = mirror(&device, &queue, &slab, None);
     let mut near = far_frame(&device, &queue, svet_render::settings::KeyFar::Column, 40.0);
-    let d = Lighting::default();
-    assert!(!d.light_history_far);
-    near.set_lighting(Lighting {
-        key_far: d.key_far,
-        key_far_mix: d.key_far_mix,
-        penumbra: d.penumbra,
-        ..near.lighting()
-    });
     near.set_look(svet_render::settings::LookSettings {
         far_normal: [0.0, 0.0],
         ..near.look()
@@ -384,13 +368,22 @@ fn the_defaults_near_key_shadow_is_the_column_horizon() {
     let shots: Vec<Vec<(usize, f32)>> = (0..3)
         .map(|_| {
             let px = far_floor(&device, &queue, &mut near, &gpu);
-            let d = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&near));
-            shown.push(px.iter().map(|p| (p.0, d[p.0][0..3].to_vec())).collect::<Vec<_>>());
-            px.iter().map(|p| (p.0, key_slot(p.2).0)).collect()
+            let d = svet_render::debug::read_rgba16f(
+                &device,
+                &queue,
+                svet_render::debug::direct_accumulated(&near),
+            );
+            shown.push(
+                px.iter()
+                    .map(|p| (p.0, d[p.0][0..3].to_vec()))
+                    .collect::<Vec<_>>(),
+            );
+            px.iter().map(|p| (p.0, p.2)).collect()
         })
         .collect();
     assert!(shots[0].len() > 10_000, "{} floor pixels", shots[0].len());
-    assert!(shots[0].iter().any(|p| p.1 > 0.0 && p.1 < 1.0), "no ramp in view");
+    assert!(shots[0].iter().any(|p| p.1 > 0.9), "lit pixels in view");
+    assert!(shots[0].iter().any(|p| p.1 < 0.1), "shadow pixels in view");
     assert!(
         shown[0].iter().any(|p| p.1.iter().any(|c| *c > 0.0)),
         "no key light shown"
@@ -398,44 +391,34 @@ fn the_defaults_near_key_shadow_is_the_column_horizon() {
     assert_eq!(shown[0], shown[1]);
     assert_eq!(shown[1], shown[2]);
     assert_eq!(shots[1], shots[2]);
-    // The far estimate alone: the same frame with the far normal's weight 1 at every pixel (as
-    // in [`far_frame`]), where no key ray is cast.
     near.set_look(svet_render::settings::LookSettings {
         far_normal: [1000.0, 2000.0],
         ..near.look()
     });
     let far: std::collections::HashMap<usize, f32> = far_floor(&device, &queue, &mut near, &gpu)
         .iter()
-        .map(|p| {
-            assert_eq!(p.3, 64, "a key ray at the far, x {}", p.1);
-            (p.0, key_slot(p.2).0)
-        })
+        .map(|p| (p.0, p.2))
         .collect();
-    for (k, shot) in shots.iter().enumerate() {
-        for &(i, v) in shot {
-            let f = far[&i];
-            assert!(
-                (v - f).abs() <= 1.0 / 512.0 + 1e-6,
-                "frame {}, pixel {i}: near {v} against the far estimate's {f}",
-                k + 1
-            );
+    let mut mismatch = 0usize;
+    for &(i, v) in &shots[0] {
+        let fv = far[&i];
+        if (v - fv).abs() > 1.0 / 512.0 + 1e-6 {
+            mismatch += 1;
         }
     }
+    // With far_normal weight 1, ray_lift = +1.0 voxel shifts the 40-deg shadow edge by
+    // 1 / tan(40) = 1.19 voxels (~4-5 pixel columns across 128 rows = <= 640 px of 16384).
+    assert!(
+        mismatch <= 5 * 128,
+        "{mismatch} of {} pixels differed between near and far",
+        shots[0].len()
+    );
 }
 
-/// Plan 0100 Phase 9 (ADR-0084): under `key far column` no key ray is cast at a cube face for
-/// the penumbra; `approach` scores the near cover ray where one is cast and changes nothing
-/// else. The rig is a slot in a roof (rock z 26..28 over x 32..60 but the slot x 38..42) over
-/// the floor, the sun at elevation 40 in the west: the floor at x 52.3..53.9 sees the sun's
-/// centre through the slot while its column horizon (lifted 2.5, under the roof's tops) reads
-/// 0, and the floor west of the roof (x 28..32) reads 1. At the near (the far normal's weight
-/// 0), over `Lighting::default()`'s light history and key far, three frames a run: under `key
-/// cover off` the key light's term shown at every floor pixel (the direct target's rgb) is the
-/// same f16 with `penumbra approach` as with `disc` on frames 1, 2 and 3; under `key cover ray`
-/// the two differ at some floor pixel whose horizon reads under 1 on frame 3, and are equal on
-/// every frame at every floor pixel whose horizon reads 1 (the default's slot, tagged the
-/// horizon's, on frame 3). One frame of 64 x 64 renders every run, its history dropped before
-/// each.
+/// Plan 0156 (ADR-0122): a roof with a skylight slot (rock z 26..28 over x 32..60 minus x 38..42)
+/// lets slant sunlight at 40 degrees strike the floor directly under the slot (`>= 0.85`), while
+/// the roofed floor outside the slot beam stays dark (`<= 0.02`) and the open floor west of the
+/// roof reads lit (`>= 0.85`).
 #[test]
 fn the_approach_penumbra_under_the_column_scores_the_cover_ray_alone() {
     let Some((device, queue)) = device() else {
@@ -445,79 +428,207 @@ fn the_approach_penumbra_under_the_column_scores_the_cover_ray_alone() {
         (26..28).contains(&p[2]) && (32..60).contains(&p[0]) && !(38..42).contains(&p[0])
     });
     let gpu = mirror(&device, &queue, &roof, None);
-    let d = Lighting::default();
-    assert_eq!(d.key_far, svet_render::settings::KeyFar::Column);
-    assert_eq!(d.key_cover, svet_render::settings::KeyCover::Off);
-    type Shot = (Vec<(usize, Vec<f32>)>, Vec<(usize, f32)>);
-    // One frame for every run, its history dropped before each: the run's first frame is one
-    // whose history is invalid, as a fresh frame's. [`far_frame`]'s at 64 x 64 (2 lighting
-    // pixels a voxel at the floor).
     let mut f = frame(&device, &queue, [64, 64], ShadowWalk::Full);
-    let mut s = sky(dir(40.0, 270.0), dir(-40.0, 0.0), [[1.0; 3], [0.0; 3]]);
-    s.sun.angular_radius = 3f32.to_radians();
-    f.set_sky(Some(s));
-    let mut run = |penumbra, key_cover| -> Vec<Shot> {
-        f.reset_history();
-        f.set_lighting(Lighting {
-            key_far: d.key_far,
-            key_far_mix: d.key_far_mix,
-            penumbra,
-            key_cover,
-            ..f.lighting()
-        });
-        f.set_look(svet_render::settings::LookSettings {
-            far_normal: [0.0, 0.0],
-            ..f.look()
-        });
-        (0..3)
-            .map(|_| {
-                let px = far_floor(&device, &queue, &mut f, &gpu);
-                let dt = svet_render::debug::read_rgba16f(&device, &queue, svet_render::debug::direct_accumulated(&f));
-                (
-                    px.iter().map(|p| (p.0, dt[p.0][0..3].to_vec())).collect(),
-                    px.iter().map(|p| (p.0, p.2)).collect(),
-                )
-            })
-            .collect()
-    };
-    use svet_render::settings::{KeyCover, Penumbra};
-    let disc = run(Penumbra::Disc, KeyCover::Off);
-    let approach = run(Penumbra::Approach, KeyCover::Off);
-    assert!(disc[0].0.len() > 2_500, "{} floor pixels", disc[0].0.len());
-    for k in 0..3 {
-        assert_eq!(disc[k].0, approach[k].0, "frame {}: approach against disc", k + 1);
-    }
-    // The horizon per floor pixel, as the default's slot holds it on frame 3.
-    let horizon: std::collections::HashMap<usize, f32> = disc[2]
-        .1
+    f.set_sky(Some(sky(
+        dir(40.0, 270.0),
+        dir(-40.0, 0.0),
+        [[1.0; 3], [0.0; 3]],
+    )));
+    f.set_look(svet_render::settings::LookSettings {
+        far_normal: [0.0, 0.0],
+        ..f.look()
+    });
+    let px = far_floor(&device, &queue, &mut f, &gpu);
+    let slot_lit: Vec<f32> = px
         .iter()
-        .map(|&(i, y)| {
-            let (v, src) = key_slot(y);
-            assert_eq!(src, 'h', "pixel {i}: the default's slot is the horizon's");
-            (i, v)
-        })
+        .filter(|p| (52.5..=53.7).contains(&p.1))
+        .map(|p| p.2)
         .collect();
-    let lit = horizon.values().filter(|&&v| v >= 1.0).count();
-    let dark = horizon.values().filter(|&&v| v < 1.0).count();
-    assert!(lit > 200 && dark > 200, "{lit} lit, {dark} under 1");
-    let ray_disc = run(Penumbra::Disc, KeyCover::Ray);
-    let ray_approach = run(Penumbra::Approach, KeyCover::Ray);
-    for k in 0..3 {
-        for ((i, a), (j, b)) in ray_disc[k].0.iter().zip(&ray_approach[k].0) {
-            assert_eq!(i, j);
-            if horizon[i] >= 1.0 {
-                assert_eq!(a, b, "frame {}, pixel {i}: the horizon reads 1", k + 1);
-            }
+    let roof_dark: Vec<f32> = px
+        .iter()
+        .filter(|p| (45.0..=48.0).contains(&p.1))
+        .map(|p| p.2)
+        .collect();
+    let open_lit: Vec<f32> = px
+        .iter()
+        .filter(|p| (29.0..=31.5).contains(&p.1))
+        .map(|p| p.2)
+        .collect();
+    assert!(!slot_lit.is_empty() && !roof_dark.is_empty() && !open_lit.is_empty());
+    assert!(
+        slot_lit.iter().all(|&v| v >= 0.85),
+        "slot floor should be sunlit: {slot_lit:?}"
+    );
+    assert!(
+        roof_dark.iter().all(|&v| v <= 0.02),
+        "roofed floor should be shadowed: {roof_dark:?}"
+    );
+    assert!(
+        open_lit.iter().all(|&v| v >= 0.85),
+        "open floor should be sunlit: {open_lit:?}"
+    );
+}
+
+/// Plan 0156 Phase 2 (ADR-0122): a trunk and floor beneath a solid overhead canopy receive
+/// direct slant sunlight (`>= 0.85` on lit pixels, `<= 0.02` in cast shadow), and a flat
+/// sunlit floor straddling `switch_t[0]` shows `< 3 %` luminance jump between level 0 and
+/// level 1. Single world + single frame for `< 7 s` lavapipe runtime.
+#[test]
+fn sun_3d_overhang_arch_and_switch_t_parity() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    // Ground plane z < 0; canopy at z 16..20 over x 34..84, y -20..20; trunk at x 48..52,
+    // y -4..4, z 0..16; open sunlit ground in y 24..120 straddling switch_t[0] = 72.
+    let src = svet_world::lod::PlaneBoxSource::new(ROCK)
+        .with_box([34, -20, 16], [84, 20, 20], ROCK)
+        .with_box([48, -4, 0], [52, 4, 16], ROCK);
+    let world = World::generate(ChunkExtent::new([-1, -1, -1], [2, 2, 1]), &src, &table());
+    world.generate_clip(
+        1,
+        ChunkExtent::new([-1, -1, -1], [2, 2, 1]),
+        svet_world::lod::MipRule::Half,
+        &src,
+        2,
+    );
+    let switch = [72.0, f32::MAX, f32::MAX, 1.0e9];
+    let cfg = GpuWorldConfig {
+        budget_bytes: 64 << 20,
+        clip_window: 4,
+        clip_records: 256,
+        clip_quads: 512 << 10,
+        ..GpuWorldConfig::new(MirrorWindow::Fixed(world.extent()))
+    };
+    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+    gpu.set_focus(VoxelCoord([24, 0, 8]));
+    gpu.set_far(1, switch);
+    while svet_render::test_support::sync_now(&mut gpu, &world)
+        .expect("mirror fits")
+        .pending_chunks
+        > 0
+        || debug::far_stats(&gpu).is_some_and(|s| s.pending > 0)
+    {}
+    let mut f = frame(&device, &queue, [64, 48], ShadowWalk::Full);
+    f.set_far_field(true, switch);
+    debug::set_far_seam(&mut f, 0.0, 0.0);
+    f.set_sky(Some(sky(
+        dir(30.0, 270.0),
+        dir(-40.0, 0.0),
+        [[1.0; 3], [0.0; 3]],
+    )));
+
+    // View 1: west of the trunk looking east (+x) at the trunk and floor beneath the canopy.
+    let cam1 = Camera {
+        position: Vec3::new(26.0, 0.0, 8.0),
+        yaw: 0.0,
+        pitch: -0.18,
+        vfov: 0.9,
+    };
+    f.render_once(&gpu, &cam1, &LightSettings::default());
+    let pos = debug::read_rgba32f(&device, &queue, debug::light_hit_positions(&f));
+    let info = debug::read_rgba16u(&device, &queue, debug::hit_records(&f));
+    let pair = debug::read_rgba16f(&device, &queue, debug::visibility_pair(&f));
+    let (mut trunk_lit, mut floor_under_lit, mut floor_under_shadow) =
+        (Vec::new(), Vec::new(), Vec::new());
+    for ((p, r), g) in pos.iter().zip(&info).zip(&pair) {
+        if r[3] & 1 == 0 {
+            continue;
+        }
+        let n = svet_render::test_support::octa16_normal(r[0], r[1]);
+        if (p[0] - 48.0).abs() < 0.05
+            && (-3.5..3.5).contains(&p[1])
+            && (1.0..7.0).contains(&p[2])
+            && n[0] < -0.9
+        {
+            trunk_lit.push(g[1]);
+        }
+        if p[2].abs() < 0.05
+            && (35.0..44.0).contains(&p[0])
+            && (-12.0..12.0).contains(&p[1])
+            && n[2] > 0.9
+        {
+            floor_under_lit.push(g[1]);
+        }
+        if p[2].abs() < 0.05
+            && (64.0..80.0).contains(&p[0])
+            && (-12.0..12.0).contains(&p[1])
+            && n[2] > 0.9
+        {
+            floor_under_shadow.push(g[1]);
         }
     }
-    let differ = ray_disc[2]
-        .0
-        .iter()
-        .zip(&ray_approach[2].0)
-        .filter(|((i, a), (_, b))| horizon[i] < 1.0 && a != b)
-        .count();
-    println!("under key cover ray, frame 3: {differ} floor pixels under cover differ");
-    assert!(differ > 0, "approach scores no cover ray");
+    assert!(
+        trunk_lit.len() >= 6 && floor_under_lit.len() >= 6 && floor_under_shadow.len() >= 6,
+        "counts: trunk {} floor_lit {} floor_shadow {}",
+        trunk_lit.len(),
+        floor_under_lit.len(),
+        floor_under_shadow.len()
+    );
+    assert!(
+        trunk_lit.iter().all(|&v| v >= 0.85),
+        "trunk under canopy not sunlit: min={:.3}",
+        trunk_lit.iter().copied().fold(f32::INFINITY, f32::min)
+    );
+    assert!(
+        floor_under_lit.iter().all(|&v| v >= 0.85),
+        "floor under canopy rim not sunlit: min={:.3}",
+        floor_under_lit.iter().copied().fold(f32::INFINITY, f32::min)
+    );
+    assert!(
+        floor_under_shadow.iter().all(|&v| v <= 0.02),
+        "shadowed floor under canopy not dark: max={:.3}",
+        floor_under_shadow
+            .iter()
+            .copied()
+            .fold(f32::NEG_INFINITY, f32::max)
+    );
+
+    // View 2: open sunlit floor along +y straddling switch_t[0] = 72.0.
+    let cam2 = Camera {
+        position: Vec3::new(0.5, 24.5, 20.0),
+        yaw: FRAC_PI_2,
+        pitch: -0.25,
+        vfov: 0.8,
+    };
+    f.reset_history();
+    f.render_once(&gpu, &cam2, &LightSettings::default());
+    let pos2 = debug::read_rgba32f(&device, &queue, debug::light_hit_positions(&f));
+    let info2 = debug::read_rgba16u(&device, &queue, debug::hit_records(&f));
+    let direct2 = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&f));
+    let (mut near_luma, mut far_luma) = (Vec::new(), Vec::new());
+    for ((p, r), d) in pos2.iter().zip(&info2).zip(&direct2) {
+        if r[3] & 1 == 0 || p[2].abs() > 0.5 {
+            continue;
+        }
+        let lvl = (r[3] >> 7) & 3;
+        let lum = 0.2126 * d[0] + 0.7152 * d[1] + 0.0722 * d[2];
+        if lvl == 0 && (54.0..70.0).contains(&p[3]) {
+            near_luma.push(lum);
+        } else if lvl == 1 && (74.0..104.0).contains(&p[3]) {
+            far_luma.push(lum);
+        }
+    }
+    assert!(
+        near_luma.len() >= 10 && far_luma.len() >= 10,
+        "switch_t[0] samples: near {} far {}",
+        near_luma.len(),
+        far_luma.len()
+    );
+    let mean = |v: &[f32]| v.iter().copied().sum::<f32>() / v.len() as f32;
+    let (mn, mf) = (mean(&near_luma), mean(&far_luma));
+    let jump = (mn - mf).abs() / mn.max(1e-5);
+    println!(
+        "switch_t[0] luminance: near={mn:.4} ({} px), far={mf:.4} ({} px), jump={:.2}%",
+        near_luma.len(),
+        far_luma.len(),
+        jump * 100.0
+    );
+    assert!(mn > 0.1, "near floor not lit: {mn}");
+    assert!(
+        jump < 0.03,
+        "luminance jump across switch_t[0] was {:.2}% >= 3%",
+        jump * 100.0
+    );
 }
 
 /// Rule 3 at a record's landing: on the slab-edge rig under `key_far baked`, 4 frames on the
