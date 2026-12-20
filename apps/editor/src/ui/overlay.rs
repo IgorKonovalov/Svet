@@ -109,7 +109,7 @@ impl OverlayState {
         }
     }
 
-    /// Formats the `svet-inspect` command line used to fetch the top-down elevation grid.
+    /// Formats the `svet-inspect` command line that fetches the top-down elevation grid.
     pub fn contour_command(&self) -> String {
         format!("contour\t{}\t{}", self.contour_size, self.contour_step)
     }

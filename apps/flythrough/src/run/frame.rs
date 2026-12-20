@@ -755,14 +755,114 @@ impl Run {
         if self.queue.step.draining() {
             return false;
         }
-        if gfx.frame.light().bake_queue().is_some()
-            && !self
-                .queue
-                .stats
-                .is_some_and(|st| crate::run::queue::drain_idle(&st))
-        {
-            return false;
+        if let Some(q) = gfx.frame.light().bake_queue() {
+            let Some(st) = self.queue.stats else {
+                return false;
+            };
+            if !bake_queue_idle(&q, &st) {
+                return false;
+            }
         }
         true
+    }
+}
+
+/// Whether the live bake queue has no pending, open, fading, dig, reach, key-rebake or
+/// in-view-waiting work. Unlike [`svet_runtime::light::drain_idle`], this allows mid/far-band
+/// chunks that hold their band's target coarse record (`st.coarse > 0`) once the candidate pool
+/// and job loop are empty (`q.empty()` and `st.depth == 0`).
+fn bake_queue_idle(
+    q: &svet_render::bake::QueueRead<'_>,
+    st: &svet_render::bake::QueueStats,
+) -> bool {
+    q.empty() && bake_queue_stats_idle(st)
+}
+
+/// Pure [`QueueStats`] half of [`bake_queue_idle`], split out for direct unit testing.
+fn bake_queue_stats_idle(st: &svet_render::bake::QueueStats) -> bool {
+    st.depth == 0
+        && st.jobs == 0
+        && st.fading == 0
+        && st.digs == 0
+        && st.reach == 0
+        && st.keys == 0
+        && st.drain_waiting == 0
+}
+
+#[cfg(test)]
+mod idle_tests {
+    use super::bake_queue_stats_idle;
+    use svet_render::bake::QueueStats;
+
+    /// Plan 0164 Phase 4b: settled mid/far-band chunks permanently keep `st.coarse > 0`
+    /// (`count < near`) once they reach their band's target tier; `bake_queue_stats_idle`
+    /// must treat that as idle while still rejecting any pending, open, fading, dig, reach,
+    /// key-rebake or in-view-waiting work.
+    #[test]
+    fn bake_queue_stats_idle_allows_settled_coarse_and_blocks_active_work() {
+        let settled_ruins = QueueStats {
+            coarse: 317,
+            baked: 317,
+            ..QueueStats::default()
+        };
+        assert!(bake_queue_stats_idle(&settled_ruins));
+
+        let active_cases = [
+            (
+                "depth",
+                QueueStats {
+                    depth: 1,
+                    ..settled_ruins
+                },
+            ),
+            (
+                "jobs",
+                QueueStats {
+                    jobs: 1,
+                    ..settled_ruins
+                },
+            ),
+            (
+                "fading",
+                QueueStats {
+                    fading: 1,
+                    ..settled_ruins
+                },
+            ),
+            (
+                "digs",
+                QueueStats {
+                    digs: 1,
+                    ..settled_ruins
+                },
+            ),
+            (
+                "reach",
+                QueueStats {
+                    reach: 1,
+                    ..settled_ruins
+                },
+            ),
+            (
+                "keys",
+                QueueStats {
+                    keys: 1,
+                    ..settled_ruins
+                },
+            ),
+            (
+                "drain_waiting",
+                QueueStats {
+                    drain_waiting: 1,
+                    ..settled_ruins
+                },
+            ),
+        ];
+        for (name, st) in active_cases {
+            assert!(
+                !bake_queue_stats_idle(&st),
+                "active {name} must prevent idle settle"
+            );
+        }
     }
 }
