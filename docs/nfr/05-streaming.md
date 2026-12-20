@@ -228,3 +228,14 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
     `update + poll + sync` p99 `19.94 -> 19.09 ms` (`-4.2%`); `sync_us` p99 `16,175 -> 15,167 us`
     (`-6.2%`); `belt_copies` p99 `1,566 -> 1,422` (`-9.2%`).
   - Full tables and `tree.txt` breakdowns: [Plan 0151's readings log](../plans/logs/0151.md).
+
+## Grand Canyon strata, sheer-cliff `rock_floor` and arid scrub generation (Plan 0154)
+
+- **CPU generation throughput (2026-12-20, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS, release):**
+  - `decor_cost time --scene canyon` (64 chunks): `plain` median **0.007 ms**, `halo` median
+    **0.022 ms**, `whole` overgrown median **1.707 ms** (vs Plan 0150 `1.737 ms`, `-1.7%`).
+  - Phase 2 `ruins::reading::generation` (`1078` chunks, pre-Phase 4b): `canyon 144.3 ns/col`
+    (`+1.2%` vs `3544bd38`), `overgrown=true 6.627 ms/chunk` (`+2.3%` vs `3544bd38`); Phase 4b
+    sparse arid scrub lowered settled far-field live quads by `-13.0%` (`overlook` `23.29M ->
+    20.26M`) and `-13.6%` (`canyon` `24.64M -> 21.28M`).
+  - Full readings: [Plan 0154's readings log](../plans/logs/0154.md).
