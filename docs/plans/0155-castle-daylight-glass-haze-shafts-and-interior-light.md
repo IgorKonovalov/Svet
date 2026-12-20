@@ -45,6 +45,12 @@ Phase 1 runs a diagnostic spike at the castle poses to separate dawn apse blotch
 - **Files touched:** `crates/svet-render/src/shaders/pair.wgsl`, `crates/svet-render/src/shaders/temporal.wgsl`, `crates/svet-render/src/shaders/atrous.wgsl`, `crates/svet-render/tests/gpu_sun.rs`, `apps/flythrough/tests/gpu_no_record.rs`, `docs/plans/logs/0155.md`
 - **Done when:** At `castle_sun_nave_golden`'s pose (`bake_around(..., 1, 64)`, 64 frames on lavapipe), the unbaked dark center wall under the rose window exhibits `0` isolated blue firefly pixels (`> 3x` local `5x5` median luminance) while preserving smooth convergence on open outdoor slopes (`gpu_no_record` and `gpu_sun` `< 9 s` on lavapipe), and dawn `apse` vault mottling variance drops in Phase 1's metric table.
 
+### Phase 4b: Eliminate 8-voxel interior wall shadow blobs and polish morning stained-glass light and shafts
+- **Owner skill:** dev
+- **What:** Fix the two visual defects identified in the owner's Phase 5 window (`owner-stills/plan-0155/0155-p5-{run1-dawn-blotches-and-grey-light,run6-uneven-shadow-blobs}.jpg`) against the three archived stained-glass references (`owner-stills/plan-0155/ref-stained-glass-{morning-light,god-rays,cathedral-floor}.jpg`): (1) diagnose and eliminate the 8-voxel-aligned pitch-black and light/dark `bake::Store` shadow blobs across flat interior church walls (Runs 1 and 6 — check why adjacent 8-voxel brick cells read `0.0` or swing wildly on walls sharing a brick with buttresses/ribs/recesses or narrow sky openings, and fix cleanly in `bake`/`store_read`/`bake.wgsl` without breaking `gpu_castle_golden` or bake cost); (2) upgrade morning/daylight stained-glass interiors toward the three references: richer tonal stained-glass transmittance (no clipped flat neon polygons, keep exterior dusk dark and cave crossing Run 7 unchanged), visibly coloured volumetric shafts pouring through stained-glass lancets/rose windows (while keeping RTX Floor `sky_aerial` within budget), softer natural stained-glass projection falloff (sun-disc/frosted scatter instead of harsh razor-sharp voxel rectangles), and warm coloured bounce/reveal spill so morning interiors feel sunlit rather than cold grey stone.
+- **Files touched:** `crates/svet-render/src/bake/`, `crates/svet-render/src/shaders/{bake,store_read,hit,light,shade,sky_aerial,composite,common}.wgsl`, `apps/castle/assets/materials.txt`, `crates/svet-render/tests/gpu_translucent.rs`, `apps/flythrough/tests/gpu_aerial.rs`, `docs/plans/logs/0155.md`
+- **Done when:** Re-rehearsed Runs 1, 2 and 6 (`live/rehearse-0155-4b/`) show smooth interior stone walls with zero 8-voxel pitch-black zig-zag blobs (`0155-p5-run6`), richer non-neon morning/noon stained glass with coloured volumetric shafts and softer glowing wall/floor colour patches, warm sunlit reveals, and Run 5 (`dusk-approach`), Run 7 (`cave-crossing`) and Run 8 (`tunnel-mouth`) preserved; all `gpu_translucent`, `gpu_aerial`, `gpu_sun`, `gpu_no_record`, `gpu_shader_portability` tests pass on lavapipe (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`) and RTX (`NVIDIA 615.78.08`); `ci-cheap.mjs` (`22/22`) passes; and `live/session0155.sh` is rebuilt and staged for a short Runs 1/2/6 Phase 5 re-check.
+
 ### Phase 5: Owner castle window across dawn, noon and dusk
 - **Owner skill:** human
 - **What:** Rehearse a dawn/noon/dusk castle sheet (`scripts/rehearse-window.mjs`) and run one live Linux window (`--source outdoor --castle` across `apse`, `nave`, `crossing`, `ward`, `approach`, `skyline`, plus cave `--castle-shot crossing` and tunnel mouth) verifying glass, shafts, closed-hall provisional sky glow and interior light.
@@ -98,6 +104,7 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-19 | architect | Runs, 5–6 | Sequence Phases 2–6 after Plan 0156's near 3D sun walk (owner 3a); fold closed-hall sky-glow / `cave_mouth` window check and `cutaway_level.png` byte re-bless. |
+| 2026-12-20 | orchestrator (owner) | 4b / 5 | Recorded owner Phase 5 window verdict (Runs 2/4/5/7/8 passed, Run 7 cave hero noted for Plan `0157` README) and added Phase 4b to fix 8-voxel interior wall shadow blobs (`0155-p5-run{1,6}`) and polish morning stained-glass light, coloured shafts and softer wall/floor projections against `owner-stills/plan-0155/ref-stained-glass-*.jpg`. |
 
 ## Implementation log
 
@@ -107,6 +114,7 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
 | 2: Daylight-transmitting stained glass (ADR-0121) | dev | done |
 | 3: Shadowed aerial haze and window light shafts | dev | done |
 | 4: Unbaked-nave sky firefly clamp and dawn interior indirect stability | dev | done |
+| 4b: Eliminate 8-voxel interior wall shadow blobs and polish morning stained-glass light and shafts | dev | not started |
 | 5: Owner castle window across dawn, noon and dusk | human | not started |
 | 6: Re-bless castle goldens, refresh README stills and record NFR readings | dev | not started |
 
