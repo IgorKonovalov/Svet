@@ -280,11 +280,19 @@ fn a_whole_digs_block_answers_no_sky_outside_its_bricks() {
         summary_flags(&shown)
     );
 
-    // The job lands: the summary is made from baked cells.
+    // Ring 1 lands first (the split rest still waits unbaked, so the summary stays unbaked);
+    // once the remaining bricks land too, the summary is made from baked cells.
     let refaded = rig.queue.stats.landings[LANDED_REFADED];
     rig.half.hold = false;
-    rig.until("GROUND's job lands", |r| {
+    rig.until("GROUND's ring-1 job lands", |r| {
         r.queue.stats.landings[LANDED_REFADED] > refaded
+    });
+    assert!(
+        !fresh(&first_held) && rig.store.held_whole.contains(&GROUND),
+        "held_whole stays set while GROUND's remaining unbaked bricks wait"
+    );
+    rig.until("GROUND's remaining bricks land", |r| {
+        r.queue.digs.is_empty() && r.queue.dig_open.is_empty()
     });
     let landed = rig
         .store

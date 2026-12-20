@@ -1,6 +1,6 @@
 # Backlog: Tooling, tests and process
 
-CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0090`, `0146`, `0157`, `0158`, `0164`, `0165`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0090`, `0146`, `0157`, `0158`, `0164`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Residual CLI topic split and app-dependency edges (2026-12-02, updated 2026-12-19)
 
@@ -35,7 +35,7 @@ Enabling the `COUNT_STEPS` (`F9`) debug view on RTX dropped frame rate to ~14 fp
 ## Forest dig at depth checked on RTX alone (2026-11-27)
 
 Full-res streamed forest dig-at-depth (`Plan 0105`) was too heavy for debug lavapipe (`25.5 min`), leaving synthetic shaft/hole tests on CI lavapipe and full forest depth digs as manual RTX checks.
-**Pick up:** check whether post-0147 `PipelineCache` + quarter-res (`160x90`) lets a compact forest depth-dig test run inside `soak` (`< 60 s`) after [Plan 0165](../plans/0165-fresh-hole-dig-landing-and-bake-parity.md).
+**Pick up:** check whether post-0147 `PipelineCache` + quarter-res (`160x90`) lets a compact forest depth-dig test run inside `soak` (`< 60 s`) after [Plan 0165](../plans/done/0165-fresh-hole-dig-landing-and-bake-parity.md).
 
 ## `svet-dst`'s storm shrink fails under heavy parallel load (Plan 0129 close, 2026-12-05)
 
