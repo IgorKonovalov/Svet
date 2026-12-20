@@ -1743,3 +1743,4 @@ fn entity_bytes_are_in_the_inventory() {
 
 // The readings' module, `reading`, kept in its own file for the file-size cap.
 include!("gpu_entities/sun.rs");
+include!("gpu_entities/cull_and_sockets.rs");

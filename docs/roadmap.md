@@ -685,7 +685,14 @@ a cheap query.
   holds; a posed entity baked onto the world grid and stamped through the op log, so a corpse
   is part of the map (Plan 0085, approved 2026-11-16; ADR-0068, ADR-0069).
   Per-entity voxel damage stays out (`docs/backlog.md`).
-- **ADRs:** ADR-0050 (entity representation; accepted at Plan 0062's close, with an Outcome), ADR-0051 (rigs and clips; accepted at Plan 0063's close, with an Outcome), ADR-0062 (surface locomotion as a kinematic sphere in `svet-sim`; accepted at Plan 0079's close, with an Outcome); ADR-0064 (a part's scale and its children) with Plan 0082; ADR-0068 (variants as recipes) and ADR-0069 (the bake and the stamp) with Plan 0085.
+- Rigs over 16 parts and entity sockets:
+  [Plan 0163](plans/done/0163-rigs-over-16-parts-and-entity-sockets.md) (**closed 2026-12-20**;
+  ADR-0123 accepted, Outcome): `MAX_PARTS` raised from `16` to `32` via conservative per-part
+  world-AABB slab culling in `EntitySet::raycast` and `entity.wgsl` (quantized into existing
+  instance words `29..32`, `+0 B` VRAM), and acyclic fixed-point entity-to-part sockets
+  (`Socket { parent, part, local }`, depth `<= 4`) in `EntitySet` with GPU hits, outlines and
+  sun shadows following animated parent limbs automatically.
+- **ADRs:** ADR-0050 (entity representation; accepted at Plan 0062's close, with an Outcome), ADR-0051 (rigs and clips; accepted at Plan 0063's close, with an Outcome), ADR-0062 (surface locomotion as a kinematic sphere in `svet-sim`; accepted at Plan 0079's close, with an Outcome); ADR-0123 (per-part leaf culling, `MAX_PARTS = 32` and entity sockets; accepted at Plan 0163's close, with an Outcome); ADR-0064 (a part's scale and its children) with Plan 0082; ADR-0068 (variants as recipes) and ADR-0069 (the bake and the stamp) with Plan 0085.
 
 ### M7: Tooling (in progress)
 
