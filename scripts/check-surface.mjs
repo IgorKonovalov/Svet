@@ -98,12 +98,12 @@ const PINS = {
     "SurfaceSettings", "SurfaceState", "Sweep", "arc", "distance2", "distance2_with_stats",
     "overlaps", "probe_ahead", "sphere_overlaps", "sweep", "sweep_sphere", "sweep_with_stats",
   ],
-  // 25
+  // 26
   "svet-entity": [
     "Clip", "ClipError", "ComposeScratch", "ComposedPose", "EntityHit", "EntityId", "EntitySet",
     "Fade", "Key", "MAX_COARSE", "MAX_EDGE", "MAX_PARTS", "Model", "ModelError", "Part",
-    "PartPose", "Playback", "Player", "Pose", "PoseError", "Q14_ONE", "Quat", "Track", "blend",
-    "sample",
+    "PartPose", "Playback", "Player", "Pose", "PoseError", "Q14_ONE", "Quat", "Socket", "Track",
+    "blend", "sample",
   ],
   // 24
   "svet-assets": [

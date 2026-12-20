@@ -490,7 +490,17 @@ mod tests {
             for r in 0..3 {
                 want[12 + r * 4 + r] = scale.to_bits();
             }
-            want.extend([words[24], words[25], 0, scale.to_bits(), 2, 2, 2, 0]);
+            let packed_size = 2u32 | (2u32 << 8) | (2u32 << 16);
+            want.extend([
+                words[24],
+                words[25],
+                0,
+                scale.to_bits(),
+                packed_size,
+                0xFFFF_0000,
+                0xFFFF_0000,
+                0xFFFF_0000,
+            ]);
             assert_eq!(words, want, "detail {detail}");
             assert_eq!(words[25], 0, "slot 0, generation 0");
         }

@@ -39,6 +39,24 @@ fn entity_span(o: vec3<f32>, inv: vec3<f32>, lo: vec3<f32>, hi: vec3<f32>) -> Sp
     return Span(n[axis], min(min(f.x, f.y), f.z), axis);
 }
 
+// Branchless slab test for `o + d t` (`inv` = 1 / d) against box `[lo, hi]` before `limit`.
+// Used by the BVH node and per-part AABB skips, which do not need an entry face axis.
+fn entity_hits_box(
+    o: vec3<f32>,
+    inv: vec3<f32>,
+    lo: vec3<f32>,
+    hi: vec3<f32>,
+    limit: f32,
+) -> bool {
+    let a = (lo - o) * inv;
+    let b = (hi - o) * inv;
+    let n = min(a, b);
+    let f = max(a, b);
+    let t0 = max(max(n.x, n.y), n.z);
+    let t1 = min(min(f.x, f.y), f.z);
+    return t0 <= t1 && t1 >= 0.0 && t0 < limit;
+}
+
 // Bit `i` of the bit array from word `w`.
 fn entity_bit(w: u32, i: u32) -> bool {
     return ((entity_data[w + (i >> 5u)] >> (i & 31u)) & 1u) != 0u;
@@ -53,7 +71,12 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
     var miss = EntityHit(false, limit, k, vec3<f32>(0.0), 0u);
     let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
     let vol = entity_data[base + 24u];
-    let size = vec3<i32>(vec3<u32>(entity_data[base + 28u], entity_data[base + 29u], entity_data[base + 30u]));
+    let sz = entity_data[base + 28u];
+    let size = vec3<i32>(
+        i32(sz & 0xFFu),
+        i32((sz >> 8u) & 0xFFu),
+        i32((sz >> 16u) & 0xFFu),
+    );
     let po = entity_xform(base, o, 1.0);
     let pd = entity_xform(base, d, 0.0);
     let inv = select(vec3<f32>(BIG), 1.0 / pd, pd != vec3<f32>(0.0));
@@ -142,8 +165,7 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
         let w = stack[top] * ENTITY_NODE_WORDS;
         let lo = vec3<f32>(entity_f(w), entity_f(w + 1u), entity_f(w + 2u));
         let hi = vec3<f32>(entity_f(w + 3u), entity_f(w + 4u), entity_f(w + 5u));
-        let s = entity_span(o, inv, lo, hi);
-        if (s.t0 > s.t1 || s.t1 < 0.0 || s.t0 >= best.t) {
+        if (!entity_hits_box(o, inv, lo, hi, best.t)) {
             continue;
         }
         let a = entity_data[w + 6u];
@@ -154,7 +176,26 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
                 entity_fresh = true;
             }
             let count = b & ~ENTITY_LEAF_MOVED;
+            let leaf_ext = (hi - lo) * (1.0 / 65535.0);
             for (var k = first; k < first + count; k++) {
+                // Per-part world-AABB slab rejection before world_to_part DDA (ADR-0123).
+                let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
+                let ax = entity_data[base + 29u];
+                let ay = entity_data[base + 30u];
+                let az = entity_data[base + 31u];
+                let plo = lo + leaf_ext * vec3<f32>(
+                    f32(ax & 0xFFFFu),
+                    f32(ay & 0xFFFFu),
+                    f32(az & 0xFFFFu),
+                );
+                let phi = lo + leaf_ext * vec3<f32>(
+                    f32(ax >> 16u),
+                    f32(ay >> 16u),
+                    f32(az >> 16u),
+                );
+                if (!entity_hits_box(o, inv, plo, phi, best.t)) {
+                    continue;
+                }
                 let h = entity_part(k, o, d, best.t);
                 if (h.found && h.t < best.t) {
                     best = h;

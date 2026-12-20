@@ -71,17 +71,18 @@ pub struct Socket {
 | phase | owner | state |
 |---|---|---|
 | 1: Per-part world-AABB culling, `MAX_PARTS = 32` and sockets in `svet-entity` | dev | done |
-| 2: GPU per-part AABB skip in `entity.wgsl` and socket rendering | dev | not started |
+| 2: GPU per-part AABB skip in `entity.wgsl` and socket rendering | dev | done |
 
 ### Notes
 
 - Phase 1: split `crates/svet-assets/src/rig.rs` into `crates/svet-assets/src/rig/{mod,parse,build}.rs` (310/631/239 lines) for `check-file-size.mjs` headroom; updated `apps/flythrough/src/run/structure_tests.rs::the_coarse_icon_turns_as_the_stamp` from 24 to 33 placements so `scene_model` still rejects over `MAX_PARTS = 32`; test paths live under `tests/cpu/` (`crates/svet-entity/tests/cpu/{raycast,determinism}.rs`, `crates/svet-assets/tests/cpu/rig.rs`); added read-only getters `ComposedPose::part_aabb` and `EntitySet::socket`.
+- Phase 2: GPU entity tests live in `apps/flythrough/tests/gpu_entities.rs` (added submodule `apps/flythrough/tests/gpu_entities/cull_and_sockets.rs` rather than a new `crates/svet-render/tests/gpu_entities.rs`); updated `scripts/check-surface.mjs` pin (`svet-entity: +Socket`) and `docs/nfr/02-frame-budget.md`; on CPU-capped `3.30 GHz` lavapipe (`lanes=2`), `twenty_eight_part_and_socket_match_unculled_hits_outlines_and_sun_shadows` ran in `9.884 s` warm (below the `10 s` soak line, alongside `walker_sun_shadow_golden` at `9.115 s`, vs the plan's `< 7 s` target).
 
 ### Close triggers
 
-- **Public API changed:** `svet_entity::{MAX_PARTS = 32, Socket, EntitySet::set_socket, PoseError::SocketCycle}`
-- **Budget readings:** `docs/nfr.md` §2 RTX 3080 and RADV RENOIR entity `gpu:hit` and `gpu:light` ABBA readings
-- **Tip check:** pending
+- **Public API changed:** `svet_entity::{MAX_PARTS = 32, Socket, EntitySet::set_socket, EntitySet::socket, ComposedPose::part_aabb, PoseError::SocketCycle}` (`scripts/check-surface.mjs` pin updated for `+Socket`)
+- **Budget readings:** ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS CPU-capped `3.30 GHz`, RTX 3080 Laptop 8 GB driver `615.78.08`, RADV RENOIR Mesa `26.2.5`, exclusive perf lock, loaded: indicative; `docs/plans/logs/0163.md`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`): RTX `Floor` 1080p `showcase --entities 36` `gpu:hit` `1.1040 ms` (`-0.0005`), `gpu:light` `0.1205 ms` (`+0.0005`); `outdoor --entities 16` sun shadows `gpu:hit` `1.459 ms` (`+0.001`), `gpu:light` `3.104 ms` (`-0.030`); `outdoor --entities 36` sun shadows `gpu:hit` `1.5500 ms` (`-0.0175`), `gpu:light` `3.6125 ms` (`-0.010`); RADV `Portable` 720p `showcase --entities 36` `gpu:hit` `5.947 ms` (`-0.048`), `gpu:light` `0.417 ms` (`-0.003`); VRAM `EntityMirror::bytes() = 8,458,240 B` (`+0 B`); `check-budgets.mjs` `+0` knobs
+- **Tip check:** exit 0 (`lane.sh phase --since main`, `svet-editor` default + `--no-default-features`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `cargo deny check`, `ci-cheap.mjs` `22/22`, lavapipe + RTX `gpu_entities`); authoritative `--profile gate` and `--sole` left for close review; ADR-0123 ready for acceptance at close
 - **Outstanding `human` phases:** none
 
 ## Followups
