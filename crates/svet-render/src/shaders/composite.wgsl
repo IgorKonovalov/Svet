@@ -424,7 +424,7 @@ fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
     let vi = view_of(vec2<u32>(px));
     let cam_w = smoothstep(0.5, 0.9, open_cam_view[vi]);
     let hit_open = hit_open_weight(px, rec);
-    let w = select(1.0, max(hit_open, cam_w), rec.found);
+    var w = select(1.0, max(hit_open, cam_w), rec.found);
     let r = pixel_ray(vec2<u32>(px));
     let h = sky_altitude(r.o);
     var t_ap = rec.t * sky.voxel_size;
@@ -440,44 +440,32 @@ fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
     if (shaft_active && t_ap > 0.0) {
         shaft = shaft_at(px, select(max_v, rec.t, rec.found));
     }
-    // When an outdoor camera looks into a roofed interior (doorway, porch, cave mouth), only
-    // the outdoor air segment up to the first roof boundary carries outdoor aerial haze and
-    // ground mist. A forward quadratic scan followed by local bisection stops at the first roof
-    // entry without jumping over a nave roof into a distant oculus, keeping interiors fog-free
-    // and continuous across thresholds (Plan 0155 Phase 4c).
-    if (rec.found && hit_open < 1.0 && cam_w > 0.0) {
-        var t_out = 0.0;
-        if (above_column(r.o)) {
-            var lo = 0.0;
-            var hi = rec.t;
-            var hit_roof = false;
-            for (var k = 1u; k <= 8u; k++) {
-                let u = f32(k) / 8.0;
-                let probe_t = rec.t * (u * u);
-                if (!above_column(r.o + r.d * probe_t)) {
-                    hi = probe_t;
-                    hit_roof = true;
-                    break;
+    // When either endpoint lies under cover (`hit_open < 1` or `cam_w < 1`), integrate the
+    // wide-open outdoor air fraction along `0 .. rec.t` (requiring >= 3/4 surrounding upward
+    // taps open so narrow interior roof oculi are excluded): closed rooms and oculi read 0,
+    // doorways stay fog-free (`t_eff ~ t_doorway`), and looking out from under a forest canopy
+    // keeps smooth valley mist across both tree crowns and shaded trunks (Plan 0155 Phase 6).
+    if (rec.found && (hit_open < 1.0 || cam_w < 1.0)) {
+        var open_frac = 0.0;
+        for (var k = 0u; k < 8u; k++) {
+            let u = (f32(k) + 0.5) / 8.0;
+            let q = r.o + r.d * (rec.t * u);
+            if (above_column(q)) {
+                let c0 = select(0u, 1u, above_column(q + vec3<f32>(22.0, 0.0, 22.0)));
+                let c1 = select(0u, 1u, above_column(q + vec3<f32>(-22.0, 0.0, 22.0)));
+                let c2 = select(0u, 1u, above_column(q + vec3<f32>(0.0, 22.0, 22.0)));
+                let c3 = select(0u, 1u, above_column(q + vec3<f32>(0.0, -22.0, 22.0)));
+                if (c0 + c1 + c2 + c3 >= 3u) {
+                    open_frac += 0.125;
                 }
-                lo = probe_t;
-            }
-            if (hit_roof) {
-                for (var i = 0u; i < 4u; i++) {
-                    let mid = 0.5 * (lo + hi);
-                    if (above_column(r.o + r.d * mid)) {
-                        lo = mid;
-                    } else {
-                        hi = mid;
-                    }
-                }
-                t_out = 0.5 * (lo + hi);
-            } else {
-                t_out = rec.t;
             }
         }
-        let t_eff = mix(t_out, rec.t, hit_open) * sky.voxel_size;
+        let t_eff = rec.t * open_frac * sky.voxel_size;
         t = t_eff;
         t_ap = t_eff;
+        if (open_frac > 0.0) {
+            w = 1.0;
+        }
     }
     if (w <= 0.0 && all(shaft <= vec3<f32>(0.0))) {
         return c;
