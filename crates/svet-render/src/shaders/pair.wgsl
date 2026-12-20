@@ -45,6 +45,10 @@ fn column_estimate(p: vec3<f32>, n: vec3<f32>) -> f32 {
 // (`accepted`: the direct part's taps agreed and nothing resets it), its cap `sky.sky_history`.
 // A reset pair holds the estimate `e` alone in both means at age `seed_age` (SEED_AGE for a
 // record's value, SEED_COLUMN for the column's); this frame's sample joins from the next frame.
+// Keeps `b`'s denominator at `SKY_SHORT` so a lone dark-interior hit never triggers `!in_band`
+// age collapse, and past `SKY_SHORT` clamps single-sample in-band outliers while repeated hits
+// that leave the band (`!in_band`) stay unclamped so open slopes and porous canopies converge
+// quickly (Plan 0155 Phase 4).
 fn pair_step(s: f32, hp: vec4<f32>, accepted: bool, e: f32, seed_age: f32) -> vec4<f32> {
     let age = floor(hp.w + 0.5);
     if (!accepted || age < 1.0 || (params.lighting & LIGHTING_SKY_CHANGED) != 0u) {
@@ -52,11 +56,11 @@ fn pair_step(s: f32, hp: vec4<f32>, accepted: bool, e: f32, seed_age: f32) -> ve
     }
     let cap = f32(max(sky.sky_history, 1u));
     let n0 = min(age + 1.0, cap);
-    let b = hp.z + (s - hp.z) / min(n0, SKY_SHORT);
     let r = hp.x;
+    let b = hp.z + (s - hp.z) / SKY_SHORT;
     let in_band = abs(b - r) <= sky_band(r);
     var sc = s;
-    if (n0 > SKY_SHORT && (params.lighting & LIGHTING_HOOK_NO_CLAMP) == 0u) {
+    if (n0 > SKY_SHORT && in_band && (params.lighting & LIGHTING_HOOK_NO_CLAMP) == 0u) {
         sc = min(s, FIREFLY_K * max(r, b));
     }
     var n = n0;

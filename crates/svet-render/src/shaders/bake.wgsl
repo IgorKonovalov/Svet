@@ -204,13 +204,21 @@ fn bake_round(
         let px = vec2<u32>(stream, f.first + s);
         let p = face_point(v, face, px);
         if (sky_on && f.first + s < f.sky_n) {
+            // Cranley-Patterson shifted 2D R2 quasi-Monte-Carlo stratification over the
+            // hemisphere reduces binomial sky-visibility blotches on low-visibility vaults
+            // without extra bake rays (Plan 0155 Phase 4).
+            let s_idx = f32(f.first + s);
+            let u0 = f32(hash_u32(stream ^ 0x517CC1B7u) >> 8u) / 16777216.0;
+            let v0 = f32(hash_u32(stream ^ 0x6C62272Eu) >> 8u) / 16777216.0;
+            let su = fract(u0 + s_idx * 0.7548776662);
+            let sv = fract(v0 + s_idx * 0.5698402910);
             let tr = sky_ray(
                 p,
                 nf,
                 g,
                 LIFT,
-                rand(px, BAKE_SKY_DIM),
-                rand(px, BAKE_SKY_DIM + 1u),
+                su,
+                sv,
                 job.radius,
                 sky_coarse,
                 sky_styles,

@@ -1346,6 +1346,87 @@ fn a_provisional_bake_is_caught_up() {
     assert_eq!(got, want, "the end state is the wait's");
 }
 
+/// Plan 0155 Phase 4: a dark covered unbaked interior wall lit only through a narrow distant
+/// roof slit (rare single-sample sky hits under high indoor exposure) must exhibit `0` isolated
+/// firefly pixels (`> 3x` local `5x5` median luminance) after 64 frames once `pair_step` and
+/// the a-trous Bernoulli variance floor suppress single-ray spikes.
+#[test]
+fn unbaked_dark_interior_wall_has_no_isolated_sky_fireflies() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let room = |p: [i32; 3]| {
+        let [x, y, z] = p;
+        let in_box =
+            (8..56).contains(&x) && (8..56).contains(&y) && (FLOOR..FLOOR + 34).contains(&z);
+        if !in_box {
+            return false;
+        }
+        let wall = !(10..54).contains(&x) || !(10..54).contains(&y);
+        let roof = z >= FLOOR + 32;
+        let slit = roof && (31..33).contains(&x) && (12..14).contains(&y);
+        (wall || roof) && !slit
+    };
+    let world = floor_world([1, 1, 1], room);
+    let gpu = mirror(&device, &queue, &world, None);
+    let cam = Camera {
+        position: Vec3::new(32.0, 26.0, FLOOR as f32 + 12.0),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 60f32.to_radians(),
+    };
+    let size = [96u32, 54];
+    let mut f = Frame::new(&device, &queue, size[0], size[1]);
+    f.set_lighting(Lighting {
+        lamp: false,
+        filter: true,
+        exposure: Exposure::Manual(8.0),
+        sky_rays: 1,
+        ..Lighting::default()
+    });
+    f.set_sky(Some(sky(
+        dir(55.0, 180.0),
+        dir(-45.0, 0.0),
+        [[1.0; 3], [0.0; 3]],
+    )));
+    let light = LightSettings::default();
+    for _ in 0..64 {
+        f.render_once(&gpu, &cam, &light);
+    }
+    let img = debug::read_rgba8(&device, &queue, f.target());
+    let (w, h) = (size[0] as usize, size[1] as usize);
+    let luma = |x: usize, y: usize| {
+        let i = 4 * (y * w + x);
+        (0.2126 * f32::from(img[i])
+            + 0.7152 * f32::from(img[i + 1])
+            + 0.0722 * f32::from(img[i + 2]))
+            / 255.0
+    };
+    let mut fireflies = 0usize;
+    let mut nb = [0.0f32; 25];
+    for y in 4..(h - 4) {
+        for x in 12..(w - 12) {
+            let l = luma(x, y);
+            if l <= 0.06 {
+                continue;
+            }
+            let mut k = 0;
+            for dy in -2i32..=2 {
+                for dx in -2i32..=2 {
+                    nb[k] = luma((x as i32 + dx) as usize, (y as i32 + dy) as usize);
+                    k += 1;
+                }
+            }
+            nb.sort_by(f32::total_cmp);
+            if l > 3.0 * nb[12].max(0.015) {
+                fireflies += 1;
+            }
+        }
+    }
+    println!("dark unbaked interior wall fireflies (>3x 5x5 median): {fireflies}");
+    assert_eq!(fireflies, 0, "isolated sky fireflies on dark unbaked wall");
+}
+
 /// The slab rig's frame-to-frame change in the penumbra band: 16 x 16 slab 20 voxels over the
 /// floor, camera 8 voxels up looking straight down, 128 x 128 internal under FSR 2 at 1.5 to
 /// 192 x 192, filter on.
