@@ -1,0 +1,19 @@
+[package]
+name = "svet-physics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Headless, deterministic fixed-point rigid-body solver over svet-world bricks"
+
+[lints]
+workspace = true
+
+[dependencies]
+svet-entity.workspace = true
+svet-sim.workspace = true
+svet-world.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true

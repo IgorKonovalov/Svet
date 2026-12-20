@@ -1,6 +1,6 @@
 # 0172: Fixed-point rigid-body solver and sparse body pool
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress, 2026-12-20
 > **Created:** 2026-12-19
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0127, ADR-0007, ADR-0050, ADR-0060, ADR-0069, ADR-0073
@@ -124,13 +124,15 @@ pub struct RigidBody {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `svet-physics`, greedy brick-boxes and world SAT manifolds | dev | not started |
+| 1: Walking skeleton — `svet-physics`, greedy brick-boxes and world SAT manifolds | dev | done |
 | 2: Multi-body stacking, island sleeping, `Prop`/`Debris` LRU and proxy occupancy | dev | not started |
 | 3: `Dynamics` handler, wire op kinds, `svet-net` sync, `svet-dst` and 64-body bench | dev | not started |
 | 4: Sparse `4^3`-block `EntityMirror` (`512` bodies / `2048` parts) and `flythrough` testbed | dev | not started |
 | 5: Owner window on rigid-body props, stacking and terrain rolling | human | not started |
 
 ### Notes
+
+- Phase 1: material-file tests live in the consolidated `crates/svet-assets/tests/cpu/materials.rs` (rather than a standalone `crates/svet-assets/tests/materials.rs`); updated `scripts/test-changed.test.mjs` so its pinned `svet-sim` dependent list and CPU test target list include `svet-physics` and `solver`.
 
 ### Close triggers
 

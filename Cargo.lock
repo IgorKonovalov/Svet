@@ -3454,6 +3454,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "svet-physics"
+version = "0.98.0"
+dependencies = [
+ "criterion",
+ "svet-entity",
+ "svet-sim",
+ "svet-world",
+]
+
+[[package]]
 name = "svet-render"
 version = "0.98.0"
 dependencies = [

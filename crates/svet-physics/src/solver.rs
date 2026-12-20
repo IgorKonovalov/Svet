@@ -1,0 +1,857 @@
+//! Warm-started fixed-point Sequential Impulses solver with isotropic Coulomb friction,
+//! restitution, `<= 16:1` mass-ratio clamping, split-impulse stabilization and sleep detection
+//! (ADR-0127).
+
+use svet_entity::Quat;
+use svet_world::fixed::isqrt;
+use svet_world::{FIXED_ONE, Fixed3, World};
+
+use crate::manifold::{Manifold, Obb, WorldBox, generate_world_manifolds, warm_start_manifolds};
+use crate::shape::{
+    ANG_ONE, ANG_SHIFT, BodyShape, IMPULSE_SHIFT, INERTIA_TO_MASS_SHIFT, INV_INERTIA_SHIFT,
+    INV_MASS_SHIFT, LocalBox, Mat3Q30, Q30_ONE, Q30_SHIFT, Tensor3, cross64, cross128, div_round,
+    dot64, integrate_quat_q30, normalize_vec_q30, quat_q30_matrix, quat_q30_to_q14, shr_round,
+    tensor_mul_vec, world_inv_inertia,
+};
+use crate::{BodyId, BodyKind};
+
+/// Maximum effective solver mass ratio between two colliding dynamic bodies (Plan 0172).
+const MAX_MASS_RATIO: i64 = 16;
+/// Sub-unit velocity precision inside one solver step (`Fixed3 << 8` = `1/65536` voxel/tick),
+/// eliminating corner-impulse quantization deadbands on multi-point manifolds.
+const VEL_SUB_SHIFT: u32 = 8;
+
+/// One dynamic rigid body simulated in fixed point.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RigidBody {
+    /// Unique identifier of this body.
+    pub id: BodyId,
+    /// Lifecycle class: persistent off-grid [`BodyKind::Prop`] or LRU-settled [`BodyKind::Debris`].
+    pub kind: BodyKind,
+    /// World-space position of the center of mass, in `1/256` voxel.
+    pub pos: Fixed3,
+    /// Orientation quaternion in `Q30` (`[w, x, y, z]`), rounded to `Q14` for rendering.
+    pub rot_q30: [i32; 4],
+    /// Linear velocity in `1/256` voxel per tick.
+    pub lin_vel: Fixed3,
+    /// Angular velocity in `Q16` radians per tick (`65536 = 1 rad/tick`).
+    pub ang_vel: [i32; 3],
+    /// Greedy-merged solid sub-boxes relative to the center of mass.
+    pub boxes: Vec<LocalBox>,
+    /// Center of mass relative to the source prefab's minimum corner `(0, 0, 0)`, in `1/256` voxel.
+    pub com_local: [i64; 3],
+    /// Total integer mass.
+    pub mass: i64,
+    /// Inverse mass scaled by `2^48` (`0` for static/kinematic).
+    pub inv_mass: i64,
+    /// Local-space inverse inertia tensor scaled by `2^72 / (mass * fixed^2)`.
+    pub inv_inertia_local: Tensor3,
+    /// Bounding sphere radius around center of mass, in `1/256` voxel.
+    pub bound_radius: i64,
+    /// Surface friction in `1/256` units (`0..=255`).
+    pub friction: u8,
+    /// Surface restitution in `1/256` units (`0..=255`).
+    pub restitution: u8,
+    /// Content id of the prefab backing this body.
+    pub prefab_id: u64,
+    /// Whether this body is asleep (`0` solver cost).
+    pub sleeping: bool,
+    /// Consecutive ticks below sleep velocity thresholds.
+    pub sleep_ticks: u16,
+}
+
+impl RigidBody {
+    /// Constructs a rigid body from a precomputed [`BodyShape`].
+    pub fn from_shape(
+        id: BodyId,
+        kind: BodyKind,
+        prefab_id: u64,
+        shape: &BodyShape,
+        pos: Fixed3,
+        rot_q30: [i32; 4],
+    ) -> Self {
+        Self {
+            id,
+            kind,
+            pos,
+            rot_q30,
+            lin_vel: Fixed3([0; 3]),
+            ang_vel: [0; 3],
+            boxes: shape.boxes.clone(),
+            com_local: shape.com_local,
+            mass: shape.mass,
+            inv_mass: shape.inv_mass,
+            inv_inertia_local: shape.inv_inertia_local,
+            bound_radius: shape.bound_radius,
+            friction: shape.friction,
+            restitution: shape.restitution,
+            prefab_id,
+            sleeping: false,
+            sleep_ticks: 0,
+        }
+    }
+
+    /// Rounded `Q14` quaternion suitable for `svet_entity::Pose`.
+    pub fn quat_q14(&self) -> Quat {
+        quat_q30_to_q14(self.rot_q30)
+    }
+
+    /// Current `Q30` rotation matrix (`R`).
+    pub fn rotation_matrix(&self) -> Mat3Q30 {
+        quat_q30_matrix(self.rot_q30)
+    }
+
+    /// Tight world-space AABB `[min, max]` in `Fixed3`.
+    pub fn world_aabb(&self) -> ([i64; 3], [i64; 3]) {
+        if self.boxes.is_empty() {
+            return (self.pos.0, self.pos.0);
+        }
+        let rot = self.rotation_matrix();
+        let mut lo = [i64::MAX; 3];
+        let mut hi = [i64::MIN; 3];
+        for &lb in &self.boxes {
+            let (blo, bhi) = Obb::from_local(self.pos, &rot, lb).world_aabb();
+            for k in 0..3 {
+                lo[k] = lo[k].min(blo[k]);
+                hi[k] = hi[k].max(bhi[k]);
+            }
+        }
+        (lo, hi)
+    }
+
+    /// Wakes a sleeping body and resets its sleep counter.
+    pub fn wake(&mut self) {
+        self.sleeping = false;
+        self.sleep_ticks = 0;
+    }
+}
+
+/// Tuning parameters of the fixed-point Sequential Impulses solver.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SolverSettings {
+    /// Vertical (`Z`) acceleration per tick in `1/256` voxel/tick² (negative = downward).
+    pub gravity: i64,
+    /// Velocity Sequential Impulses iterations per tick.
+    pub velocity_iterations: u32,
+    /// Split-impulse position stabilization iterations per tick.
+    pub position_iterations: u32,
+    /// Linear damping per tick in `1/1024` units.
+    pub linear_damping: u16,
+    /// Angular damping per tick in `1/1024` units.
+    pub angular_damping: u16,
+    /// Maximum linear velocity component per tick (`1/256` voxel/tick).
+    pub max_linear_speed: i64,
+    /// Maximum angular velocity component per tick (`Q16` rad/tick).
+    pub max_angular_speed: i32,
+    /// Minimum approaching speed (`1/256` voxel/tick) before restitution applies.
+    pub restitution_threshold: i64,
+    /// Allowed penetration slop (`1/256` voxel) before split-impulse correction pushes back.
+    pub allowed_slop: i64,
+    /// Split-impulse correction factor in `1/256` units (`102` ≈ 0.4).
+    pub position_baumgarte: u16,
+    /// Maximum linear speed component (`1/256` voxel/tick) counted as calm for sleeping.
+    pub sleep_linear_threshold: i64,
+    /// Maximum angular speed component (`Q16` rad/tick) counted as calm for sleeping.
+    pub sleep_angular_threshold: i32,
+    /// Consecutive calm ticks required before entering sleep.
+    pub sleep_ticks: u16,
+}
+
+impl Default for SolverSettings {
+    fn default() -> Self {
+        Self {
+            gravity: -8,
+            velocity_iterations: 10,
+            position_iterations: 4,
+            linear_damping: 2,
+            angular_damping: 4,
+            max_linear_speed: 16 * FIXED_ONE,
+            max_angular_speed: ANG_ONE as i32,
+            restitution_threshold: 24,
+            allowed_slop: 1,
+            position_baumgarte: 128,
+            sleep_linear_threshold: 4,
+            sleep_angular_threshold: 256,
+            sleep_ticks: 24,
+        }
+    }
+}
+
+/// Work performed during one physics tick.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SolverStats {
+    /// Active (awake) bodies stepped this tick.
+    pub active_bodies: usize,
+    /// Active islands solved this tick.
+    pub active_islands: usize,
+    /// Contact points solved this tick (`0` when all bodies sleep).
+    pub contacts_solved: usize,
+}
+
+/// Precomputed solver state for one body during a tick.
+pub(crate) struct BodyWork {
+    pub inv_i_world: Tensor3,
+    pub lin_hi: [i64; 3],
+    pub ang: [i32; 3],
+    pub pseudo_lin_hi: [i64; 3],
+    pub pseudo_ang: [i32; 3],
+}
+
+/// Precomputed per-contact-point constraint row for velocity and split-impulse solves.
+#[derive(Clone, Copy)]
+struct PreparedPoint {
+    r_a: [i64; 3],
+    r_b: [i64; 3],
+    inv_m_a: i64,
+    inv_m_b: i64,
+    inv_i_a: Tensor3,
+    inv_i_b: Tensor3,
+    k_n: i128,
+    k_t1: i128,
+    k_t2: i128,
+    restitution_bias: i64,
+    pos_bias: i64,
+    pos_impulse: i128,
+}
+
+/// Precomputed constraint data for one manifold.
+struct PreparedManifold {
+    idx_a: Option<usize>,
+    idx_b: usize,
+    normal: [i64; 3],
+    t1: [i64; 3],
+    t2: [i64; 3],
+    friction: u8,
+    points: [PreparedPoint; 4],
+    len: usize,
+}
+
+/// Steps a slice of independent bodies against `world` only (Phase 1 entry point).
+pub fn step_world_bodies(
+    world: &World,
+    bodies: &mut [RigidBody],
+    manifolds: &mut Vec<Manifold>,
+    settings: &SolverSettings,
+) -> SolverStats {
+    let mut active_bodies = 0usize;
+    for b in bodies.iter_mut() {
+        if b.sleeping {
+            continue;
+        }
+        active_bodies += 1;
+        apply_gravity_and_damping(b, settings);
+    }
+    if active_bodies == 0 {
+        return SolverStats::default();
+    }
+
+    let mut next_manifolds = Vec::new();
+    let mut world_scratch: Vec<WorldBox> = Vec::new();
+    for b in bodies.iter() {
+        if b.sleeping {
+            continue;
+        }
+        let rot = b.rotation_matrix();
+        generate_world_manifolds(world, b, &rot, &mut world_scratch, &mut next_manifolds);
+    }
+    warm_start_manifolds(manifolds, &mut next_manifolds);
+
+    let pairs: Vec<(Option<usize>, usize)> = next_manifolds
+        .iter()
+        .map(|m| {
+            let ib = bodies.iter().position(|b| b.id == m.body_b).unwrap();
+            (None, ib)
+        })
+        .collect();
+
+    let contacts_solved = solve_manifolds(bodies, &mut next_manifolds, &pairs, settings);
+    for b in bodies.iter_mut() {
+        if b.sleeping {
+            continue;
+        }
+        update_single_body_sleep(b, settings);
+    }
+    *manifolds = next_manifolds;
+
+    SolverStats {
+        active_bodies,
+        active_islands: active_bodies,
+        contacts_solved,
+    }
+}
+
+/// Applies gravity, linear/angular damping and velocity clamps to one awake body.
+pub(crate) fn apply_gravity_and_damping(b: &mut RigidBody, settings: &SolverSettings) {
+    b.lin_vel.0[2] = b.lin_vel.0[2].saturating_add(settings.gravity);
+    let lin_keep = i64::from(1024u16.saturating_sub(settings.linear_damping));
+    let ang_keep = i64::from(1024u16.saturating_sub(settings.angular_damping));
+    for k in 0..3 {
+        // Truncate toward zero so small residual motion dies out cleanly.
+        b.lin_vel.0[k] = (b.lin_vel.0[k] * lin_keep) / 1024;
+        b.lin_vel.0[k] =
+            b.lin_vel.0[k].clamp(-settings.max_linear_speed, settings.max_linear_speed);
+        let av = (i64::from(b.ang_vel[k]) * ang_keep) / 1024;
+        b.ang_vel[k] = av.clamp(
+            -i64::from(settings.max_angular_speed),
+            i64::from(settings.max_angular_speed),
+        ) as i32;
+    }
+}
+
+/// Updates one body's calm tick counter and puts it to sleep once calm for `settings.sleep_ticks`.
+fn update_single_body_sleep(b: &mut RigidBody, settings: &SolverSettings) {
+    if is_body_calm(b, settings) {
+        b.sleep_ticks = b.sleep_ticks.saturating_add(1);
+        if b.sleep_ticks >= settings.sleep_ticks {
+            b.sleeping = true;
+            b.lin_vel = Fixed3([0; 3]);
+            b.ang_vel = [0; 3];
+        }
+    } else {
+        b.sleep_ticks = 0;
+    }
+}
+
+/// Whether `b`'s linear and angular speeds are within sleep thresholds.
+#[inline]
+pub(crate) fn is_body_calm(b: &RigidBody, settings: &SolverSettings) -> bool {
+    let lin_ok = b
+        .lin_vel
+        .0
+        .iter()
+        .all(|&v| v.abs() <= settings.sleep_linear_threshold);
+    let ang_ok = b
+        .ang_vel
+        .iter()
+        .all(|&w| w.abs() <= settings.sleep_angular_threshold);
+    lin_ok && ang_ok
+}
+
+/// Solves velocity constraints, warm-starting, split-impulse position stabilization and
+/// integrates positions/orientations for all awake bodies. Returns total contact points solved.
+pub(crate) fn solve_manifolds(
+    bodies: &mut [RigidBody],
+    manifolds: &mut [Manifold],
+    pairs: &[(Option<usize>, usize)],
+    settings: &SolverSettings,
+) -> usize {
+    let mut work: Vec<BodyWork> = bodies
+        .iter()
+        .map(|b| {
+            let rot = b.rotation_matrix();
+            let inv_i_world = if b.sleeping || b.inv_mass == 0 {
+                [[0; 3]; 3]
+            } else {
+                world_inv_inertia(&rot, &b.inv_inertia_local)
+            };
+            BodyWork {
+                inv_i_world,
+                lin_hi: b.lin_vel.0.map(|v| v << VEL_SUB_SHIFT),
+                ang: b.ang_vel,
+                pseudo_lin_hi: [0; 3],
+                pseudo_ang: [0; 3],
+            }
+        })
+        .collect();
+
+    let mut prepared: Vec<PreparedManifold> = Vec::with_capacity(manifolds.len());
+    let mut contacts_solved = 0usize;
+    for (m, &(idx_a, idx_b)) in manifolds.iter().zip(pairs.iter()) {
+        if m.len == 0 {
+            continue;
+        }
+        contacts_solved += m.len;
+        prepared.push(prepare_manifold(bodies, &work, m, idx_a, idx_b, settings));
+    }
+
+    // 1. Warm start from cached normal & tangent impulses.
+    for (pm, m) in prepared.iter().zip(manifolds.iter()) {
+        for pi in 0..pm.len {
+            let p = &pm.points[pi];
+            let c = &m.points[pi];
+            if c.normal_impulse != 0 {
+                apply_impulse_work(
+                    &mut work,
+                    pm.idx_a,
+                    pm.idx_b,
+                    p,
+                    pm.normal,
+                    c.normal_impulse,
+                );
+            }
+            if c.tangent_impulse[0] != 0 {
+                apply_impulse_work(
+                    &mut work,
+                    pm.idx_a,
+                    pm.idx_b,
+                    p,
+                    pm.t1,
+                    c.tangent_impulse[0],
+                );
+            }
+            if c.tangent_impulse[1] != 0 {
+                apply_impulse_work(
+                    &mut work,
+                    pm.idx_a,
+                    pm.idx_b,
+                    p,
+                    pm.t2,
+                    c.tangent_impulse[1],
+                );
+            }
+        }
+    }
+
+    // 2. Velocity Sequential Impulses iterations.
+    for _ in 0..settings.velocity_iterations {
+        for (pm, m) in prepared.iter().zip(manifolds.iter_mut()) {
+            solve_velocity_manifold(&mut work, pm, m);
+        }
+    }
+
+    // 3. Split-impulse position stabilization iterations (zero energy injection into lin/ang vel).
+    for _ in 0..settings.position_iterations {
+        for pm in &mut prepared {
+            solve_position_manifold(&mut work, pm);
+        }
+    }
+
+    // 4. Write solved velocities back and integrate positions/orientations.
+    for (b, w) in bodies.iter_mut().zip(work.iter()) {
+        if b.sleeping {
+            continue;
+        }
+        for k in 0..3 {
+            b.lin_vel.0[k] = shr_round(i128::from(w.lin_hi[k]), VEL_SUB_SHIFT) as i64;
+            let step = shr_round(
+                i128::from(w.lin_hi[k]) + i128::from(w.pseudo_lin_hi[k]),
+                VEL_SUB_SHIFT,
+            ) as i64;
+            b.pos.0[k] = b.pos.0[k].saturating_add(step);
+        }
+        b.ang_vel = w.ang;
+        let total_ang = [0, 1, 2].map(|k| {
+            i64::from(w.ang[k])
+                .saturating_add(i64::from(w.pseudo_ang[k]))
+                .clamp(-2 * ANG_ONE, 2 * ANG_ONE) as i32
+        });
+        b.rot_q30 = integrate_quat_q30(b.rot_q30, total_ang);
+    }
+
+    contacts_solved
+}
+
+/// Precomputes tangent basis, effective masses (with `<= 16:1` mass ratio clamp), and biases.
+fn prepare_manifold(
+    bodies: &[RigidBody],
+    work: &[BodyWork],
+    m: &Manifold,
+    idx_a: Option<usize>,
+    idx_b: usize,
+    settings: &SolverSettings,
+) -> PreparedManifold {
+    let (t1, t2) = tangent_basis(m.normal);
+    let (raw_im_a, raw_ii_a) = match idx_a {
+        Some(ia) if !bodies[ia].sleeping => (bodies[ia].inv_mass, work[ia].inv_i_world),
+        _ => (0, [[0; 3]; 3]),
+    };
+    let (raw_im_b, raw_ii_b) = if !bodies[idx_b].sleeping {
+        (bodies[idx_b].inv_mass, work[idx_b].inv_i_world)
+    } else {
+        (0, [[0; 3]; 3])
+    };
+    let (inv_m_a, inv_i_a, inv_m_b, inv_i_b) =
+        clamp_mass_ratio(raw_im_a, raw_ii_a, raw_im_b, raw_ii_b);
+
+    let dummy = PreparedPoint {
+        r_a: [0; 3],
+        r_b: [0; 3],
+        inv_m_a,
+        inv_m_b,
+        inv_i_a,
+        inv_i_b,
+        k_n: 1,
+        k_t1: 1,
+        k_t2: 1,
+        restitution_bias: 0,
+        pos_bias: 0,
+        pos_impulse: 0,
+    };
+    let mut points = [dummy, dummy, dummy, dummy];
+    for (pt_slot, c) in points.iter_mut().zip(m.points.iter()).take(m.len) {
+        let r_a = match idx_a {
+            Some(ia) => [0, 1, 2].map(|k| c.point.0[k] - bodies[ia].pos.0[k]),
+            None => [0; 3],
+        };
+        let r_b = [0, 1, 2].map(|k| c.point.0[k] - bodies[idx_b].pos.0[k]);
+        let k_n = eff_inv_mass(inv_m_a, &inv_i_a, r_a, inv_m_b, &inv_i_b, r_b, m.normal);
+        let k_t1 = eff_inv_mass(inv_m_a, &inv_i_a, r_a, inv_m_b, &inv_i_b, r_b, t1);
+        let k_t2 = eff_inv_mass(inv_m_a, &inv_i_a, r_a, inv_m_b, &inv_i_b, r_b, t2);
+
+        let v_rel = rel_vel_work(work, idx_a, idx_b, r_a, r_b);
+        let v_n = shr_round(dot64(v_rel, m.normal), Q30_SHIFT) as i64;
+        let rest_thresh_hi = settings.restitution_threshold << VEL_SUB_SHIFT;
+        let restitution_bias = if v_n < -rest_thresh_hi {
+            shr_round((-i128::from(v_n)) * i128::from(m.restitution), 8) as i64
+        } else {
+            0
+        };
+        let excess = (c.penetration - settings.allowed_slop).max(0);
+        let pos_bias = (shr_round(
+            (i128::from(excess) << VEL_SUB_SHIFT) * i128::from(settings.position_baumgarte),
+            8,
+        ) as i64)
+            .min((FIXED_ONE / 2) << VEL_SUB_SHIFT);
+
+        *pt_slot = PreparedPoint {
+            r_a,
+            r_b,
+            inv_m_a,
+            inv_m_b,
+            inv_i_a,
+            inv_i_b,
+            k_n,
+            k_t1,
+            k_t2,
+            restitution_bias,
+            pos_bias,
+            pos_impulse: 0,
+        };
+    }
+
+    PreparedManifold {
+        idx_a,
+        idx_b,
+        normal: m.normal,
+        t1,
+        t2,
+        friction: m.friction,
+        points,
+        len: m.len,
+    }
+}
+
+/// Clamps dynamic-dynamic effective solver inverse-mass ratio to `<= 16:1`, scaling the lighter
+/// body's effective inverse inertia by the same ratio so heavy-on-light stacks stay well-conditioned.
+fn clamp_mass_ratio(
+    im_a: i64,
+    ii_a: Tensor3,
+    im_b: i64,
+    ii_b: Tensor3,
+) -> (i64, Tensor3, i64, Tensor3) {
+    if im_a <= 0 || im_b <= 0 {
+        return (im_a, ii_a, im_b, ii_b);
+    }
+    let cap_a = im_b.saturating_mul(MAX_MASS_RATIO);
+    if im_a > cap_a {
+        let scaled_ii = scale_tensor(ii_a, i128::from(cap_a), i128::from(im_a));
+        return (cap_a, scaled_ii, im_b, ii_b);
+    }
+    let cap_b = im_a.saturating_mul(MAX_MASS_RATIO);
+    if im_b > cap_b {
+        let scaled_ii = scale_tensor(ii_b, i128::from(cap_b), i128::from(im_b));
+        return (im_a, ii_a, cap_b, scaled_ii);
+    }
+    (im_a, ii_a, im_b, ii_b)
+}
+
+/// Scales every entry of `t` by `num / den`.
+fn scale_tensor(t: Tensor3, num: i128, den: i128) -> Tensor3 {
+    let mut out = [[0i128; 3]; 3];
+    for r in 0..3 {
+        for c in 0..3 {
+            // Shift down if needed to prevent i128 overflow on extreme tensors.
+            let mut v = t[r][c];
+            let mut shift = 0u32;
+            while v.unsigned_abs() > (1u128 << 62) {
+                v >>= 1;
+                shift += 1;
+            }
+            out[r][c] = div_round(v * num, den) << shift;
+        }
+    }
+    out
+}
+
+/// Deterministic orthonormal tangent basis `(t1, t2)` perpendicular to unit normal `n` (`Q30`).
+fn tangent_basis(n: [i64; 3]) -> ([i64; 3], [i64; 3]) {
+    let ax = n[0].abs();
+    let ay = n[1].abs();
+    let az = n[2].abs();
+    let basis = if ax <= ay && ax <= az {
+        [Q30_ONE, 0, 0]
+    } else if ay <= az {
+        [0, Q30_ONE, 0]
+    } else {
+        [0, 0, Q30_ONE]
+    };
+    let t1_raw = cross64(n, basis).map(|c| shr_round(c, Q30_SHIFT));
+    let t1 = normalize_vec_q30(t1_raw).unwrap_or([Q30_ONE, 0, 0]);
+    let t2_raw = cross64(n, t1).map(|c| shr_round(c, Q30_SHIFT));
+    let t2 = normalize_vec_q30(t2_raw).unwrap_or([0, Q30_ONE, 0]);
+    (t1, t2)
+}
+
+/// Effective inverse mass `K = inv_m_a + inv_m_b + ang_a + ang_b` at scale `2^48 / mass`.
+fn eff_inv_mass(
+    inv_m_a: i64,
+    inv_i_a: &Tensor3,
+    r_a: [i64; 3],
+    inv_m_b: i64,
+    inv_i_b: &Tensor3,
+    r_b: [i64; 3],
+    dir: [i64; 3],
+) -> i128 {
+    let ang = |inv_i: &Tensor3, r: [i64; 3]| -> i128 {
+        let rn = cross64(r, dir).map(|c| shr_round(c, Q30_SHIFT));
+        let i_rn = tensor_mul_vec(inv_i, rn);
+        let i_rn_x_r = cross128(i_rn, r.map(i128::from));
+        let proj = i_rn_x_r[0] * i128::from(dir[0])
+            + i_rn_x_r[1] * i128::from(dir[1])
+            + i_rn_x_r[2] * i128::from(dir[2]);
+        shr_round(proj, Q30_SHIFT + INERTIA_TO_MASS_SHIFT).max(0)
+    };
+    let mut k = i128::from(inv_m_a) + i128::from(inv_m_b);
+    if inv_m_a > 0 {
+        k += ang(inv_i_a, r_a);
+    }
+    if inv_m_b > 0 {
+        k += ang(inv_i_b, r_b);
+    }
+    k.max(1)
+}
+
+/// Relative velocity `v_b(r_b) - v_a(r_a)` at contact point in `Fixed3 << VEL_SUB_SHIFT / tick`.
+#[inline]
+fn rel_vel_work(
+    work: &[BodyWork],
+    idx_a: Option<usize>,
+    idx_b: usize,
+    r_a: [i64; 3],
+    r_b: [i64; 3],
+) -> [i64; 3] {
+    let vb = point_vel_hi(work[idx_b].lin_hi, work[idx_b].ang, r_b);
+    let va = match idx_a {
+        Some(ia) => point_vel_hi(work[ia].lin_hi, work[ia].ang, r_a),
+        None => [0; 3],
+    };
+    [vb[0] - va[0], vb[1] - va[1], vb[2] - va[2]]
+}
+
+/// Velocity of a point at lever arm `r` (`Fixed3`) in `Fixed3 << VEL_SUB_SHIFT / tick`.
+#[inline]
+fn point_vel_hi(lin_hi: [i64; 3], ang: [i32; 3], r: [i64; 3]) -> [i64; 3] {
+    let wr = cross64(ang.map(i64::from), r);
+    let wr_shift = ANG_SHIFT - VEL_SUB_SHIFT;
+    [
+        lin_hi[0] + shr_round(wr[0], wr_shift) as i64,
+        lin_hi[1] + shr_round(wr[1], wr_shift) as i64,
+        lin_hi[2] + shr_round(wr[2], wr_shift) as i64,
+    ]
+}
+
+/// Applies impulse `j` (`Q16 * mass * Fixed3 / tick`) along unit `dir` (`Q30`) to solver work.
+fn apply_impulse_work(
+    work: &mut [BodyWork],
+    idx_a: Option<usize>,
+    idx_b: usize,
+    p: &PreparedPoint,
+    dir: [i64; 3],
+    j: i128,
+) {
+    let j_vec = [0, 1, 2].map(|k| shr_round(j * i128::from(dir[k]), Q30_SHIFT));
+    if let Some(ia) = idx_a
+        && p.inv_m_a > 0
+    {
+        let neg_j = j_vec.map(|c| -c);
+        apply_impulse_raw(
+            &mut work[ia].lin_hi,
+            &mut work[ia].ang,
+            p.inv_m_a,
+            &p.inv_i_a,
+            p.r_a,
+            neg_j,
+        );
+    }
+    if p.inv_m_b > 0 {
+        apply_impulse_raw(
+            &mut work[idx_b].lin_hi,
+            &mut work[idx_b].ang,
+            p.inv_m_b,
+            &p.inv_i_b,
+            p.r_b,
+            j_vec,
+        );
+    }
+}
+
+/// Applies vector impulse `j_vec` to `(lin_hi, ang)` given effective `(inv_m, inv_i, r)`.
+fn apply_impulse_raw(
+    lin_hi: &mut [i64; 3],
+    ang: &mut [i32; 3],
+    inv_m: i64,
+    inv_i: &Tensor3,
+    r: [i64; 3],
+    j_vec: [i128; 3],
+) {
+    let lin_shift = INV_MASS_SHIFT + IMPULSE_SHIFT - VEL_SUB_SHIFT;
+    for k in 0..3 {
+        let dv = shr_round(j_vec[k] * i128::from(inv_m), lin_shift) as i64;
+        lin_hi[k] = lin_hi[k].saturating_add(dv);
+    }
+    let torque = cross128(r.map(i128::from), j_vec);
+    // Avoid overflow when multiplying inv_i (~2^59) by extreme torque (~2^78).
+    let mut tq = torque;
+    let mut pre_shift = 0u32;
+    while tq.iter().any(|c| c.unsigned_abs() >= 1u128 << 64) {
+        tq = tq.map(|c| c >> 1);
+        pre_shift += 1;
+    }
+    let dw_raw = tensor_mul_vec(inv_i, tq);
+    let net_shift = INV_INERTIA_SHIFT.saturating_sub(pre_shift);
+    for k in 0..3 {
+        let dw = shr_round(dw_raw[k], net_shift);
+        let clamped =
+            (i128::from(ang[k]) + dw).clamp(-2 * i128::from(ANG_ONE), 2 * i128::from(ANG_ONE));
+        ang[k] = clamped as i32;
+    }
+}
+
+/// One Sequential Impulses velocity iteration over a prepared manifold.
+fn solve_velocity_manifold(work: &mut [BodyWork], pm: &PreparedManifold, m: &mut Manifold) {
+    let shift = INV_MASS_SHIFT + IMPULSE_SHIFT - VEL_SUB_SHIFT;
+    for pi in 0..pm.len {
+        let p = &pm.points[pi];
+        let c = &mut m.points[pi];
+
+        // Normal constraint.
+        let v_rel = rel_vel_work(work, pm.idx_a, pm.idx_b, p.r_a, p.r_b);
+        let v_n = shr_round(dot64(v_rel, pm.normal), Q30_SHIFT) as i64;
+        let num = i128::from(p.restitution_bias - v_n) << shift;
+        let dj = div_round(num, p.k_n);
+        let new_jn = (c.normal_impulse + dj).max(0);
+        let delta_jn = new_jn - c.normal_impulse;
+        c.normal_impulse = new_jn;
+        if delta_jn != 0 {
+            apply_impulse_work(work, pm.idx_a, pm.idx_b, p, pm.normal, delta_jn);
+        }
+
+        // Isotropic Coulomb friction cone across (t1, t2).
+        let max_f = shr_round(c.normal_impulse * i128::from(pm.friction), 8);
+        if max_f <= 0 {
+            continue;
+        }
+        let v_rel = rel_vel_work(work, pm.idx_a, pm.idx_b, p.r_a, p.r_b);
+        let vt1 = shr_round(dot64(v_rel, pm.t1), Q30_SHIFT) as i64;
+        let vt2 = shr_round(dot64(v_rel, pm.t2), Q30_SHIFT) as i64;
+        let dj1 = div_round((-i128::from(vt1)) << shift, p.k_t1);
+        let dj2 = div_round((-i128::from(vt2)) << shift, p.k_t2);
+        let (new_t1, new_t2) = clamp_friction_cone(
+            c.tangent_impulse[0] + dj1,
+            c.tangent_impulse[1] + dj2,
+            max_f,
+        );
+        let dt1 = new_t1 - c.tangent_impulse[0];
+        let dt2 = new_t2 - c.tangent_impulse[1];
+        c.tangent_impulse = [new_t1, new_t2];
+        if dt1 != 0 {
+            apply_impulse_work(work, pm.idx_a, pm.idx_b, p, pm.t1, dt1);
+        }
+        if dt2 != 0 {
+            apply_impulse_work(work, pm.idx_a, pm.idx_b, p, pm.t2, dt2);
+        }
+    }
+}
+
+/// Clamps `(tx, ty)` into the circular Coulomb friction cone of radius `max_f` without overflow.
+fn clamp_friction_cone(tx: i128, ty: i128, max_f: i128) -> (i128, i128) {
+    if max_f <= 0 {
+        return (0, 0);
+    }
+    let mut sx = tx.unsigned_abs();
+    let mut sy = ty.unsigned_abs();
+    let mut shift = 0u32;
+    while sx >= (1u128 << 62) || sy >= (1u128 << 62) {
+        sx >>= 1;
+        sy >>= 1;
+        shift += 1;
+    }
+    let mag = isqrt(sx * sx + sy * sy) << shift;
+    let limit = max_f.unsigned_abs();
+    if mag <= limit || mag == 0 {
+        return (tx, ty);
+    }
+    let scale_axis = |v: i128| -> i128 {
+        let mut num = v.unsigned_abs();
+        let mut den = mag;
+        let mut lim = limit;
+        while num >= (1u128 << 62) && lim >= (1u128 << 62) {
+            num >>= 1;
+            den >>= 1;
+        }
+        let mut s = 0u32;
+        while num.saturating_mul(lim) == u128::MAX || (num != 0 && lim > u128::MAX / num) {
+            lim >>= 1;
+            den >>= 1;
+            s += 1;
+            if s > 64 {
+                break;
+            }
+        }
+        let q = (num * lim).checked_div(den).unwrap_or(0);
+        if v < 0 { -(q as i128) } else { q as i128 }
+    };
+    (scale_axis(tx), scale_axis(ty))
+}
+
+/// One split-impulse pseudo-velocity iteration over a prepared manifold.
+fn solve_position_manifold(work: &mut [BodyWork], pm: &mut PreparedManifold) {
+    let shift = INV_MASS_SHIFT + IMPULSE_SHIFT - VEL_SUB_SHIFT;
+    for pi in 0..pm.len {
+        let p = &mut pm.points[pi];
+        if p.pos_bias <= 0 {
+            continue;
+        }
+        let vb = point_vel_hi(
+            work[pm.idx_b].pseudo_lin_hi,
+            work[pm.idx_b].pseudo_ang,
+            p.r_b,
+        );
+        let va = match pm.idx_a {
+            Some(ia) => point_vel_hi(work[ia].pseudo_lin_hi, work[ia].pseudo_ang, p.r_a),
+            None => [0; 3],
+        };
+        let rel = [vb[0] - va[0], vb[1] - va[1], vb[2] - va[2]];
+        let pv_n = shr_round(dot64(rel, pm.normal), Q30_SHIFT) as i64;
+        let dj = div_round(i128::from(p.pos_bias - pv_n) << shift, p.k_n);
+        let new_p = (p.pos_impulse + dj).max(0);
+        let delta = new_p - p.pos_impulse;
+        p.pos_impulse = new_p;
+        if delta == 0 {
+            continue;
+        }
+        let j_vec = [0, 1, 2].map(|k| shr_round(delta * i128::from(pm.normal[k]), Q30_SHIFT));
+        if let Some(ia) = pm.idx_a
+            && p.inv_m_a > 0
+        {
+            apply_impulse_raw(
+                &mut work[ia].pseudo_lin_hi,
+                &mut work[ia].pseudo_ang,
+                p.inv_m_a,
+                &p.inv_i_a,
+                p.r_a,
+                j_vec.map(|c| -c),
+            );
+        }
+        if p.inv_m_b > 0 {
+            apply_impulse_raw(
+                &mut work[pm.idx_b].pseudo_lin_hi,
+                &mut work[pm.idx_b].pseudo_ang,
+                p.inv_m_b,
+                &p.inv_i_b,
+                p.r_b,
+                j_vec,
+            );
+        }
+    }
+}

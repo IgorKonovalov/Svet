@@ -1,0 +1,901 @@
+//! Fixed-point OBB-vs-OBB / OBB-vs-world SAT narrowphase and 4-point Sutherland-Hodgman
+//! contact manifold generation (ADR-0127).
+
+use svet_world::fixed::isqrt;
+use svet_world::layout::{Brick, brick_slot};
+use svet_world::{AIR, BRICK_EDGE, CHUNK_EDGE, ChunkCoord, FIXED_ONE, Fixed3, MaterialId, World};
+
+use crate::BodyId;
+use crate::shape::{
+    LocalBox, Mat3Q30, Q30_ONE, Q30_SHIFT, cross64, div_round, dot64, greedy_merge_mask_8,
+    normalize_vec_q30, rotate_q30, shr_round,
+};
+
+/// Oriented bounding box in world `Fixed3` coordinates with `Q30` orthonormal axes.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Obb {
+    /// Center in world `1/256` voxel coordinates.
+    pub center: [i64; 3],
+    /// Local `+X, +Y, +Z` axes in world space, each unit length at [`Q30_ONE`].
+    pub axes: [[i64; 3]; 3],
+    /// Half-extents along each local axis, in `1/256` voxel.
+    pub half: [i64; 3],
+}
+
+impl Obb {
+    /// Transforms a body's [`LocalBox`] into world space.
+    pub(crate) fn from_local(pos: Fixed3, rot: &Mat3Q30, b: LocalBox) -> Self {
+        let off = rotate_q30(rot, b.center.map(i64::from));
+        let center = [pos.0[0] + off[0], pos.0[1] + off[1], pos.0[2] + off[2]];
+        let axes = [
+            [rot[0][0], rot[1][0], rot[2][0]],
+            [rot[0][1], rot[1][1], rot[2][1]],
+            [rot[0][2], rot[1][2], rot[2][2]],
+        ];
+        Self {
+            center,
+            axes,
+            half: b.half.map(i64::from),
+        }
+    }
+
+    /// Axis-aligned world box `[min, max]` in `Fixed3`.
+    pub(crate) fn from_aabb(min: [i64; 3], max: [i64; 3]) -> Self {
+        let half = [0, 1, 2].map(|k| (max[k] - min[k]) / 2);
+        let center = [0, 1, 2].map(|k| min[k] + half[k]);
+        Self {
+            center,
+            axes: [[Q30_ONE, 0, 0], [0, Q30_ONE, 0], [0, 0, Q30_ONE]],
+            half,
+        }
+    }
+
+    /// Tight world-space AABB `[min, max]` in `Fixed3`.
+    pub(crate) fn world_aabb(&self) -> ([i64; 3], [i64; 3]) {
+        let mut ext = [0i64; 3];
+        for (r, ext_r) in ext.iter_mut().enumerate() {
+            let s = i128::from(self.axes[0][r].abs()) * i128::from(self.half[0])
+                + i128::from(self.axes[1][r].abs()) * i128::from(self.half[1])
+                + i128::from(self.axes[2][r].abs()) * i128::from(self.half[2]);
+            *ext_r = ((s + i128::from(Q30_ONE) - 1) >> Q30_SHIFT) as i64;
+        }
+        (
+            [0, 1, 2].map(|k| self.center[k] - ext[k]),
+            [0, 1, 2].map(|k| self.center[k] + ext[k]),
+        )
+    }
+
+    /// Projected half-extent of this OBB onto unit axis `axis` (`Q30`), in `Fixed3`.
+    #[inline]
+    fn project_radius(&self, axis: [i64; 3]) -> i64 {
+        let mut acc = 0i128;
+        for k in 0..3 {
+            let d = shr_round(dot64(self.axes[k], axis).abs(), Q30_SHIFT);
+            acc += d * i128::from(self.half[k]);
+        }
+        shr_round(acc, Q30_SHIFT) as i64
+    }
+}
+
+/// One contact point inside a [`Manifold`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ContactPoint {
+    /// World-space contact position in `1/256` voxel.
+    pub point: Fixed3,
+    /// Penetration depth in `1/256` voxel (`>= 0`).
+    pub penetration: i64,
+    /// Stable feature identifier matching impulses across ticks for warm-starting.
+    pub feature_id: u64,
+    /// Accumulated normal impulse (`Q16 * mass * Fixed3 / tick`).
+    pub normal_impulse: i128,
+    /// Accumulated tangential friction impulses along the contact tangent basis `(t1, t2)`.
+    pub tangent_impulse: [i128; 2],
+}
+
+impl Default for ContactPoint {
+    fn default() -> Self {
+        Self {
+            point: Fixed3([0; 3]),
+            penetration: 0,
+            feature_id: 0,
+            normal_impulse: 0,
+            tangent_impulse: [0; 2],
+        }
+    }
+}
+
+/// Persistent up-to-4-point contact manifold between two bodies (or static world `None` and
+/// dynamic body `B`). The normal always points from `body_a` toward `body_b`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Manifold {
+    /// First body, or `None` when colliding with the static voxel world.
+    pub body_a: Option<BodyId>,
+    /// Second body (always dynamic).
+    pub body_b: BodyId,
+    /// Unit contact normal pointing from A toward B, in `Q30`.
+    pub normal: [i64; 3],
+    /// Combined Coulomb friction in `1/256` units (`0..=255`).
+    pub friction: u8,
+    /// Combined restitution in `1/256` units (`0..=255`).
+    pub restitution: u8,
+    /// Contact points (`0..self.len` are active).
+    pub points: [ContactPoint; 4],
+    /// Number of active contact points (`0..=4`).
+    pub len: usize,
+}
+
+impl Manifold {
+    /// Active contact points slice.
+    pub fn active_points(&self) -> &[ContactPoint] {
+        &self.points[..self.len]
+    }
+
+    /// Mutable active contact points slice.
+    pub fn active_points_mut(&mut self) -> &mut [ContactPoint] {
+        &mut self.points[..self.len]
+    }
+}
+
+/// World solid box merged from `svet-world` bricks with its physics surface properties.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct WorldBox {
+    /// Minimum corner in `Fixed3`.
+    pub min: [i64; 3],
+    /// Maximum corner in `Fixed3`.
+    pub max: [i64; 3],
+    /// Surface friction in `1/256` units.
+    pub friction: u8,
+    /// Surface restitution in `1/256` units.
+    pub restitution: u8,
+}
+
+/// Extracts greedy-merged solid boxes from `world` overlapping `[lo, hi]` (`Fixed3`), merged
+/// across brick boundaries for smooth face sliding.
+pub(crate) fn collect_world_boxes(
+    world: &World,
+    lo: [i64; 3],
+    hi: [i64; 3],
+    out: &mut Vec<WorldBox>,
+) {
+    out.clear();
+    let one = FIXED_ONE;
+    let vlo = lo.map(|v| v.div_euclid(one) - 1);
+    let vhi = hi.map(|v| (v - 1).div_euclid(one) + 1);
+    let ce = i64::from(CHUNK_EDGE);
+    let be = i64::from(BRICK_EDGE);
+    let clo = vlo.map(|v| v.div_euclid(ce));
+    let chi = vhi.map(|v| v.div_euclid(ce));
+    let materials = world.materials();
+
+    let mut raw: Vec<([i32; 3], [i32; 3], u8, u8)> = Vec::new();
+    let mat_props = |m: MaterialId| -> (u8, u8) {
+        materials
+            .get(m)
+            .map_or((128, 25), |r| (r.friction, r.restitution))
+    };
+
+    for cx in clo[0]..=chi[0] {
+        for cy in clo[1]..=chi[1] {
+            for cz in clo[2]..=chi[2] {
+                let cc = ChunkCoord([cx as i32, cy as i32, cz as i32]);
+                let Some(chunk_arc) = world.store().get(cc) else {
+                    continue;
+                };
+                let chunk = chunk_arc.read().unwrap_or_else(|e| e.into_inner());
+                let cv = [cx * ce, cy * ce, cz * ce];
+                let blo = [0, 1, 2].map(|k| ((vlo[k] - cv[k]).div_euclid(be)).clamp(0, 7));
+                let bhi = [0, 1, 2].map(|k| ((vhi[k] - cv[k]).div_euclid(be)).clamp(0, 7));
+                for bz in blo[2]..=bhi[2] {
+                    for by in blo[1]..=bhi[1] {
+                        for bx in blo[0]..=bhi[0] {
+                            let slot = brick_slot([bx as i32, by as i32, bz as i32]);
+                            let bv = [cv[0] + bx * be, cv[1] + by * be, cv[2] + bz * be];
+                            match chunk.brick(slot) {
+                                Brick::Uniform(AIR) => {}
+                                Brick::Uniform(m) => {
+                                    let (f, r) = mat_props(*m);
+                                    let bmin = [0, 1, 2].map(|k| bv[k].max(vlo[k]) as i32);
+                                    let bmax =
+                                        [0, 1, 2].map(|k| (bv[k] + be).min(vhi[k] + 1) as i32);
+                                    if (0..3).all(|k| bmin[k] < bmax[k]) {
+                                        raw.push((bmin, bmax, f, r));
+                                    }
+                                }
+                                full @ Brick::Full(_) => {
+                                    extract_full_brick(full, bv, vlo, vhi, &mat_props, &mut raw);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    merge_world_boxes_i32(&mut raw);
+    for (bmin, bmax, friction, restitution) in raw {
+        out.push(WorldBox {
+            min: bmin.map(|v| i64::from(v) * one),
+            max: bmax.map(|v| i64::from(v) * one),
+            friction,
+            restitution,
+        });
+    }
+}
+
+/// Extracts greedy-merged solid sub-boxes from one `Brick::Full` inside `[vlo, vhi]`.
+fn extract_full_brick(
+    full: &Brick,
+    bv: [i64; 3],
+    vlo: [i64; 3],
+    vhi: [i64; 3],
+    mat_props: &impl Fn(MaterialId) -> (u8, u8),
+    raw: &mut Vec<([i32; 3], [i32; 3], u8, u8)>,
+) {
+    let be = i64::from(BRICK_EDGE);
+    let elo = [0, 1, 2].map(|k| (vlo[k].max(bv[k]) - bv[k]) as u8);
+    let ehi = [0, 1, 2].map(|k| (vhi[k].min(bv[k] + be - 1) - bv[k]) as u8);
+    let mut mask = [0u8; 64];
+    let mut fric_sum: u32 = 0;
+    let mut rest_sum: u32 = 0;
+    let mut count: u32 = 0;
+    full.for_each_solid_in(elo, ehi, |i, m| {
+        let lx = i % 8;
+        let ly = (i / 8) % 8;
+        let lz = i / 64;
+        mask[lz * 8 + ly] |= 1u8 << lx;
+        let (f, r) = mat_props(m);
+        fric_sum += u32::from(f);
+        rest_sum += u32::from(r);
+        count += 1;
+    });
+    if count == 0 {
+        return;
+    }
+    let fric = (fric_sum / count) as u8;
+    let rest = (rest_sum / count) as u8;
+    let mut local_boxes = Vec::new();
+    greedy_merge_mask_8(&mut mask, [0, 0, 0], &mut local_boxes);
+    for [lo, hi] in local_boxes {
+        raw.push((
+            [
+                (bv[0] + i64::from(lo[0])) as i32,
+                (bv[1] + i64::from(lo[1])) as i32,
+                (bv[2] + i64::from(lo[2])) as i32,
+            ],
+            [
+                (bv[0] + i64::from(hi[0])) as i32,
+                (bv[1] + i64::from(hi[1])) as i32,
+                (bv[2] + i64::from(hi[2])) as i32,
+            ],
+            fric,
+            rest,
+        ));
+    }
+}
+
+/// Merges adjacent world boxes with matching `(friction, restitution)` along X, Y, Z.
+fn merge_world_boxes_i32(boxes: &mut Vec<([i32; 3], [i32; 3], u8, u8)>) {
+    if boxes.len() <= 1 {
+        return;
+    }
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for axis in 0..3usize {
+            let a1 = (axis + 1) % 3;
+            let a2 = (axis + 2) % 3;
+            boxes.sort_unstable_by_key(|b| {
+                (b.2, b.3, b.0[a1], b.1[a1], b.0[a2], b.1[a2], b.0[axis])
+            });
+            let mut write = 0usize;
+            for read in 0..boxes.len() {
+                let cur = boxes[read];
+                if write > 0 {
+                    let prev = &mut boxes[write - 1];
+                    if prev.2 == cur.2
+                        && prev.3 == cur.3
+                        && prev.0[a1] == cur.0[a1]
+                        && prev.1[a1] == cur.1[a1]
+                        && prev.0[a2] == cur.0[a2]
+                        && prev.1[a2] == cur.1[a2]
+                        && prev.1[axis] == cur.0[axis]
+                    {
+                        prev.1[axis] = cur.1[axis];
+                        changed = true;
+                        continue;
+                    }
+                }
+                boxes[write] = cur;
+                write += 1;
+            }
+            boxes.truncate(write);
+        }
+    }
+}
+
+/// Raw SAT output before manifold grouping and warm-start matching.
+#[derive(Clone, Debug)]
+pub(crate) struct RawContact {
+    pub normal: [i64; 3],
+    pub points: [ContactPoint; 4],
+    pub len: usize,
+}
+
+/// Tests two OBBs with 15-axis fixed-point SAT and clips up to 4 contact points.
+/// The returned normal points from `a` toward `b`.
+pub(crate) fn sat_obb_obb(a: &Obb, b: &Obb, tag: u64) -> Option<RawContact> {
+    let d = [
+        b.center[0] - a.center[0],
+        b.center[1] - a.center[1],
+        b.center[2] - a.center[2],
+    ];
+    let mut best_face_pen = i64::MAX;
+    let mut best_face_axis = 0usize;
+    let mut best_face_n = [0i64; 3];
+
+    // 6 face axes: A's 3 axes (0..3), then B's 3 axes (3..6).
+    for idx in 0..6usize {
+        let axis = if idx < 3 {
+            a.axes[idx]
+        } else {
+            b.axes[idx - 3]
+        };
+        let proj = shr_round(dot64(d, axis), Q30_SHIFT) as i64;
+        let pen = a.project_radius(axis) + b.project_radius(axis) - proj.abs();
+        if pen < 0 {
+            return None;
+        }
+        // Slight preference for A's face on exact tie (deterministic).
+        if pen < best_face_pen {
+            best_face_pen = pen;
+            best_face_axis = idx;
+            best_face_n = if proj < 0 { axis.map(|c| -c) } else { axis };
+        }
+    }
+
+    // 9 edge-edge cross axes (6..15).
+    let mut best_edge_pen = i64::MAX;
+    let mut best_edge_axis = 0usize;
+    let mut best_edge_n = [0i64; 3];
+    let min_cross = i128::from(Q30_ONE / 64);
+    let min_cross2 = min_cross * min_cross;
+    for i in 0..3usize {
+        for j in 0..3usize {
+            let raw = cross64(a.axes[i], b.axes[j]).map(|c| shr_round(c, Q30_SHIFT));
+            let len2 = raw[0] * raw[0] + raw[1] * raw[1] + raw[2] * raw[2];
+            if len2 < min_cross2 {
+                continue;
+            }
+            let Some(axis) = normalize_vec_q30(raw) else {
+                continue;
+            };
+            let proj = shr_round(dot64(d, axis), Q30_SHIFT) as i64;
+            let pen = a.project_radius(axis) + b.project_radius(axis) - proj.abs();
+            if pen < 0 {
+                return None;
+            }
+            if pen < best_edge_pen {
+                best_edge_pen = pen;
+                best_edge_axis = 6 + i * 3 + j;
+                best_edge_n = if proj < 0 { axis.map(|c| -c) } else { axis };
+            }
+        }
+    }
+
+    // Prefer face contacts over edge-edge unless edge-edge is strictly shallower by ~5% + 2.
+    let use_edge = best_edge_pen < i64::MAX
+        && i128::from(best_edge_pen) * 100 + 200 < i128::from(best_face_pen) * 95;
+    if use_edge {
+        let i = (best_edge_axis - 6) / 3;
+        let j = (best_edge_axis - 6) % 3;
+        let pt = edge_edge_contact(a, b, i, j, best_edge_n, best_edge_pen, tag);
+        let mut points = [ContactPoint::default(); 4];
+        points[0] = pt;
+        return Some(RawContact {
+            normal: best_edge_n,
+            points,
+            len: 1,
+        });
+    }
+
+    let (points, len) = clip_face_manifold(a, b, best_face_axis, best_face_n, tag);
+    if len == 0 {
+        return None;
+    }
+    Some(RawContact {
+        normal: best_face_n,
+        points,
+        len,
+    })
+}
+
+/// Computes the single closest-point contact between supporting edges `a.axes[i]` and `b.axes[j]`.
+fn edge_edge_contact(
+    a: &Obb,
+    b: &Obb,
+    i: usize,
+    j: usize,
+    normal: [i64; 3],
+    pen: i64,
+    tag: u64,
+) -> ContactPoint {
+    let support_mid = |obb: &Obb, edge_idx: usize, dir: [i64; 3]| -> [i64; 3] {
+        let mut p = obb.center;
+        for k in 0..3 {
+            if k == edge_idx {
+                continue;
+            }
+            let sign = if dot64(obb.axes[k], dir) >= 0 { 1 } else { -1 };
+            for (c, pc) in p.iter_mut().enumerate() {
+                *pc += sign
+                    * shr_round(
+                        i128::from(obb.axes[k][c]) * i128::from(obb.half[k]),
+                        Q30_SHIFT,
+                    ) as i64;
+            }
+        }
+        p
+    };
+    let pa = support_mid(a, i, normal);
+    let pb = support_mid(b, j, normal.map(|c| -c));
+    let da = a.axes[i];
+    let db = b.axes[j];
+    let ha = a.half[i];
+    let hb = b.half[j];
+    let r = [pa[0] - pb[0], pa[1] - pb[1], pa[2] - pb[2]];
+    let b_dot = shr_round(dot64(da, db), Q30_SHIFT);
+    let c_dot = shr_round(dot64(da, r), Q30_SHIFT);
+    let f_dot = shr_round(dot64(db, r), Q30_SHIFT);
+    let one = i128::from(Q30_ONE);
+    let denom = one * one - b_dot * b_dot;
+    let (s, t) = if denom > 0 {
+        let mut s =
+            div_round(b_dot * f_dot - one * c_dot, denom).clamp(-i128::from(ha), i128::from(ha));
+        let t_raw = div_round(b_dot * s + one * f_dot, one);
+        let t = t_raw.clamp(-i128::from(hb), i128::from(hb));
+        if t != t_raw {
+            s = div_round(b_dot * t - one * c_dot, one).clamp(-i128::from(ha), i128::from(ha));
+        }
+        (s, t)
+    } else {
+        (0, 0)
+    };
+    let ca = [0, 1, 2].map(|k| pa[k] + shr_round(s * i128::from(da[k]), Q30_SHIFT) as i64);
+    let cb = [0, 1, 2].map(|k| pb[k] + shr_round(t * i128::from(db[k]), Q30_SHIFT) as i64);
+    let mid = [0, 1, 2].map(|k| (ca[k] + cb[k]) / 2);
+    ContactPoint {
+        point: Fixed3(mid),
+        penetration: pen.max(0),
+        feature_id: (tag << 16) | (1u64 << 15) | ((i as u64) << 4) | (j as u64),
+        normal_impulse: 0,
+        tangent_impulse: [0; 2],
+    }
+}
+
+/// Vertex tagged with its clip feature id during Sutherland-Hodgman polygon clipping.
+#[derive(Clone, Copy)]
+struct ClipVert {
+    p: [i64; 3],
+    id: u32,
+}
+
+/// Clips the incident OBB face against the 4 side planes of the reference OBB face, keeping up
+/// to 4 maximal-spread penetrating contact points.
+fn clip_face_manifold(
+    a: &Obb,
+    b: &Obb,
+    best_axis: usize,
+    normal: [i64; 3],
+    tag: u64,
+) -> ([ContactPoint; 4], usize) {
+    let (ref_obb, inc_obb, ref_idx, ref_n) = if best_axis < 3 {
+        (a, b, best_axis, normal)
+    } else {
+        (b, a, best_axis - 3, normal.map(|c| -c))
+    };
+
+    let s1 = (ref_idx + 1) % 3;
+    let s2 = (ref_idx + 2) % 3;
+    let ref_c = [0, 1, 2].map(|k| {
+        ref_obb.center[k]
+            + shr_round(
+                i128::from(ref_n[k]) * i128::from(ref_obb.half[ref_idx]),
+                Q30_SHIFT,
+            ) as i64
+    });
+
+    // Find the incident face most anti-parallel to ref_n.
+    let mut inc_idx = 0usize;
+    let mut max_abs = -1i64;
+    let mut inc_sign = 1i64;
+    for k in 0..3 {
+        let d = shr_round(dot64(inc_obb.axes[k], ref_n), Q30_SHIFT) as i64;
+        if d.abs() > max_abs {
+            max_abs = d.abs();
+            inc_idx = k;
+            inc_sign = if d > 0 { -1 } else { 1 };
+        }
+    }
+    let inc_c = [0, 1, 2].map(|k| {
+        inc_obb.center[k]
+            + inc_sign
+                * shr_round(
+                    i128::from(inc_obb.axes[inc_idx][k]) * i128::from(inc_obb.half[inc_idx]),
+                    Q30_SHIFT,
+                ) as i64
+    });
+    let ia1 = (inc_idx + 1) % 3;
+    let ia2 = (inc_idx + 2) % 3;
+    let e1 = [0, 1, 2].map(|k| {
+        shr_round(
+            i128::from(inc_obb.axes[ia1][k]) * i128::from(inc_obb.half[ia1]),
+            Q30_SHIFT,
+        ) as i64
+    });
+    let e2 = [0, 1, 2].map(|k| {
+        shr_round(
+            i128::from(inc_obb.axes[ia2][k]) * i128::from(inc_obb.half[ia2]),
+            Q30_SHIFT,
+        ) as i64
+    });
+
+    let signs: [(i64, i64, u32); 4] = [(-1, -1, 0), (1, -1, 1), (1, 1, 2), (-1, 1, 3)];
+    let mut poly = [ClipVert { p: [0; 3], id: 0 }; 8];
+    let mut n_verts = 4usize;
+    for (idx, &(sx, sy, vid)) in signs.iter().enumerate() {
+        poly[idx] = ClipVert {
+            p: [0, 1, 2].map(|k| inc_c[k] + sx * e1[k] + sy * e2[k]),
+            id: (inc_idx as u32) << 4 | vid,
+        };
+    }
+
+    // Clip against the 4 side planes of the reference face.
+    let planes: [([i64; 3], i64, u32); 4] = [
+        (ref_obb.axes[s1], ref_obb.half[s1], 1),
+        (ref_obb.axes[s1].map(|c| -c), ref_obb.half[s1], 2),
+        (ref_obb.axes[s2], ref_obb.half[s2], 3),
+        (ref_obb.axes[s2].map(|c| -c), ref_obb.half[s2], 4),
+    ];
+    let mut scratch = [ClipVert { p: [0; 3], id: 0 }; 8];
+    for (plane_n, plane_d, plane_tag) in planes {
+        n_verts = clip_polygon_plane(
+            &poly[..n_verts],
+            ref_c,
+            plane_n,
+            plane_d,
+            plane_tag,
+            &mut scratch,
+        );
+        if n_verts == 0 {
+            return ([ContactPoint::default(); 4], 0);
+        }
+        poly[..n_verts].copy_from_slice(&scratch[..n_verts]);
+    }
+
+    // Filter vertices behind (or within 1 fixed unit of) the reference face plane.
+    let mut cands = [ContactPoint::default(); 8];
+    let mut n_cands = 0usize;
+    for v in &poly[..n_verts] {
+        let diff = [ref_c[0] - v.p[0], ref_c[1] - v.p[1], ref_c[2] - v.p[2]];
+        let pen = shr_round(dot64(diff, ref_n), Q30_SHIFT) as i64;
+        if pen >= -1 {
+            let clamped = pen.max(0);
+            // Place contact point halfway into the overlap along ref_n.
+            let half_pen = clamped / 2;
+            let pt = [0, 1, 2].map(|k| {
+                v.p[k] + shr_round(i128::from(ref_n[k]) * i128::from(half_pen), Q30_SHIFT) as i64
+            });
+            cands[n_cands] = ContactPoint {
+                point: Fixed3(pt),
+                penetration: clamped,
+                feature_id: (tag << 20) | ((best_axis as u64) << 12) | u64::from(v.id),
+                normal_impulse: 0,
+                tangent_impulse: [0; 2],
+            };
+            n_cands += 1;
+        }
+    }
+
+    reduce_contacts(&cands[..n_cands], normal)
+}
+
+/// Clips `input` against `dot(p - origin, plane_n) <= plane_d` (Sutherland-Hodgman).
+fn clip_polygon_plane(
+    input: &[ClipVert],
+    origin: [i64; 3],
+    plane_n: [i64; 3],
+    plane_d: i64,
+    plane_tag: u32,
+    out: &mut [ClipVert; 8],
+) -> usize {
+    let mut count = 0usize;
+    let n = input.len();
+    if n == 0 {
+        return 0;
+    }
+    let dist_of = |p: [i64; 3]| -> i64 {
+        let rel = [p[0] - origin[0], p[1] - origin[1], p[2] - origin[2]];
+        shr_round(dot64(rel, plane_n), Q30_SHIFT) as i64 - plane_d
+    };
+    let mut a = input[n - 1];
+    let mut da = dist_of(a.p);
+    for &b in input {
+        let db = dist_of(b.p);
+        let a_in = da <= 0;
+        let b_in = db <= 0;
+        if a_in && b_in {
+            if count < 8 {
+                out[count] = b;
+                count += 1;
+            }
+        } else if a_in != b_in {
+            let denom = i128::from(db) - i128::from(da);
+            let p = if denom != 0 {
+                let num = -i128::from(da);
+                let (num, denom) = if denom < 0 {
+                    (-num, -denom)
+                } else {
+                    (num, denom)
+                };
+                [0, 1, 2].map(|k| {
+                    a.p[k]
+                        + div_round((i128::from(b.p[k]) - i128::from(a.p[k])) * num, denom) as i64
+                })
+            } else {
+                a.p
+            };
+            let id = ((a.id & 0xFF) << 4) | plane_tag;
+            if count < 8 {
+                out[count] = ClipVert { p, id };
+                count += 1;
+            }
+            if b_in && count < 8 {
+                out[count] = b;
+                count += 1;
+            }
+        }
+        a = b;
+        da = db;
+    }
+    count
+}
+
+/// Reduces an arbitrary slice of candidate contact points to at most 4 well-spread points
+/// maximizing contact support area around the deepest penetration.
+pub(crate) fn reduce_contacts(
+    cands: &[ContactPoint],
+    normal: [i64; 3],
+) -> ([ContactPoint; 4], usize) {
+    let mut out = [ContactPoint::default(); 4];
+    if cands.is_empty() {
+        return (out, 0);
+    }
+    // Deduplicate near-identical points (within 2 fixed units = 1/128 voxel), keeping deeper.
+    let mut unique: Vec<ContactPoint> = Vec::with_capacity(cands.len());
+    for &c in cands {
+        if let Some(existing) = unique.iter_mut().find(|u| dist2(u.point.0, c.point.0) <= 4) {
+            if c.penetration > existing.penetration {
+                *existing = c;
+            }
+        } else {
+            unique.push(c);
+        }
+    }
+    if unique.len() <= 4 {
+        for (i, c) in unique.iter().enumerate() {
+            out[i] = *c;
+        }
+        return (out, unique.len());
+    }
+
+    // 1. Deepest point (deterministic tie-break by coordinates).
+    let i0 = (0..unique.len())
+        .max_by_key(|&i| (unique[i].penetration, unique[i].point.0))
+        .unwrap();
+    // 2. Farthest point from i0.
+    let i1 = (0..unique.len())
+        .filter(|&i| i != i0)
+        .max_by_key(|&i| {
+            (
+                dist2(unique[i].point.0, unique[i0].point.0),
+                unique[i].point.0,
+            )
+        })
+        .unwrap();
+    // 3. Point maximizing signed triangle area with (i0, i1) projected onto normal.
+    let signed_area = |a: [i64; 3], b: [i64; 3], c: [i64; 3]| -> i128 {
+        let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        let cr = cross64(ab, ac);
+        shr_round(
+            cr[0] * i128::from(normal[0])
+                + cr[1] * i128::from(normal[1])
+                + cr[2] * i128::from(normal[2]),
+            Q30_SHIFT,
+        )
+    };
+    let i2 = (0..unique.len())
+        .filter(|&i| i != i0 && i != i1)
+        .max_by_key(|&i| {
+            (
+                signed_area(unique[i0].point.0, unique[i1].point.0, unique[i].point.0).abs(),
+                unique[i].point.0,
+            )
+        })
+        .unwrap();
+    let area012 = signed_area(unique[i0].point.0, unique[i1].point.0, unique[i2].point.0);
+    // 4. Point maximizing quad area on the opposite side of triangle (i0, i1, i2).
+    let quad_score = |p: [i64; 3]| -> i128 {
+        let a = signed_area(unique[i0].point.0, unique[i1].point.0, p);
+        let b = signed_area(unique[i1].point.0, unique[i2].point.0, p);
+        let c = signed_area(unique[i2].point.0, unique[i0].point.0, p);
+        if area012 >= 0 {
+            (-a).max(0) + (-b).max(0) + (-c).max(0)
+        } else {
+            a.max(0) + b.max(0) + c.max(0)
+        }
+    };
+    let i3 = (0..unique.len())
+        .filter(|&i| i != i0 && i != i1 && i != i2)
+        .max_by_key(|&i| {
+            (
+                quad_score(unique[i].point.0),
+                dist2(unique[i].point.0, unique[i0].point.0),
+                unique[i].point.0,
+            )
+        })
+        .unwrap();
+
+    out[0] = unique[i0];
+    out[1] = unique[i1];
+    out[2] = unique[i2];
+    out[3] = unique[i3];
+    (out, 4)
+}
+
+/// Squared Euclidean distance between two `Fixed3` points in `u128`.
+#[inline]
+pub(crate) fn dist2(a: [i64; 3], b: [i64; 3]) -> u128 {
+    let dx = (a[0] - b[0]).unsigned_abs() as u128;
+    let dy = (a[1] - b[1]).unsigned_abs() as u128;
+    let dz = (a[2] - b[2]).unsigned_abs() as u128;
+    dx * dx + dy * dy + dz * dz
+}
+
+/// Combines two surface friction values via integer geometric mean (`0..=255`).
+#[inline]
+pub(crate) fn combine_friction(a: u8, b: u8) -> u8 {
+    isqrt(u128::from(a) * u128::from(b)) as u8
+}
+
+/// Combines two surface restitution values (`max`, standard in Box2D/Jolt).
+#[inline]
+pub(crate) fn combine_restitution(a: u8, b: u8) -> u8 {
+    a.max(b)
+}
+
+/// Transfers warm-start impulses from `prev` manifolds into `next` manifolds by matching
+/// `(body_a, body_b)` and `feature_id` (falling back to nearest contact point within `1/8` voxel).
+pub(crate) fn warm_start_manifolds(prev: &[Manifold], next: &mut [Manifold]) {
+    const MATCH_DIST2: u128 = 32 * 32; // 1/8 voxel
+    for m in next.iter_mut() {
+        let (body_a, body_b, normal) = (m.body_a, m.body_b, m.normal);
+        for p in m.active_points_mut() {
+            let mut matched: Option<(i128, [i128; 2])> = None;
+            let mut best_d2 = MATCH_DIST2 + 1;
+            for old in prev.iter() {
+                if old.body_a != body_a || old.body_b != body_b {
+                    continue;
+                }
+                let ndot = shr_round(dot64(old.normal, normal), Q30_SHIFT);
+                if ndot < (Q30_ONE * 240 / 256) as i128 {
+                    continue;
+                }
+                for op in old.active_points() {
+                    if op.feature_id == p.feature_id && op.feature_id != 0 {
+                        matched = Some((op.normal_impulse, op.tangent_impulse));
+                        best_d2 = 0;
+                        break;
+                    }
+                    let d2 = dist2(op.point.0, p.point.0);
+                    if d2 < best_d2 {
+                        best_d2 = d2;
+                        matched = Some((op.normal_impulse, op.tangent_impulse));
+                    }
+                }
+                if best_d2 == 0 {
+                    break;
+                }
+            }
+            if let Some((jn, jt)) = matched {
+                p.normal_impulse = jn;
+                p.tangent_impulse = jt;
+            }
+        }
+    }
+}
+
+/// Generates world-vs-body manifolds for one dynamic body, merging coplanar world-box hits
+/// into at most 4 points per distinct contact normal direction.
+pub(crate) fn generate_world_manifolds(
+    world: &World,
+    body: &crate::solver::RigidBody,
+    rot: &Mat3Q30,
+    world_scratch: &mut Vec<WorldBox>,
+    out: &mut Vec<Manifold>,
+) {
+    if body.boxes.is_empty() {
+        return;
+    }
+    let mut obbs: Vec<Obb> = Vec::with_capacity(body.boxes.len());
+    let mut total_min = [i64::MAX; 3];
+    let mut total_max = [i64::MIN; 3];
+    for &lb in &body.boxes {
+        let obb = Obb::from_local(body.pos, rot, lb);
+        let (lo, hi) = obb.world_aabb();
+        for k in 0..3 {
+            total_min[k] = total_min[k].min(lo[k]);
+            total_max[k] = total_max[k].max(hi[k]);
+        }
+        obbs.push(obb);
+    }
+    collect_world_boxes(world, total_min, total_max, world_scratch);
+    if world_scratch.is_empty() {
+        return;
+    }
+
+    // Group raw contacts by similar normal direction.
+    struct Group {
+        normal: [i64; 3],
+        friction: u8,
+        restitution: u8,
+        points: Vec<ContactPoint>,
+    }
+    let mut groups: Vec<Group> = Vec::new();
+    let cos_thresh = i128::from(Q30_ONE) * 252 / 256;
+
+    for (bi, obb) in obbs.iter().enumerate() {
+        let (olo, ohi) = obb.world_aabb();
+        for (wi, wb) in world_scratch.iter().enumerate() {
+            if (0..3).any(|k| ohi[k] < wb.min[k] || olo[k] > wb.max[k]) {
+                continue;
+            }
+            let wobb = Obb::from_aabb(wb.min, wb.max);
+            let tag = ((bi as u64) << 12) ^ (wi as u64 + 1);
+            let Some(raw) = sat_obb_obb(&wobb, obb, tag) else {
+                continue;
+            };
+            let fric = combine_friction(wb.friction, body.friction);
+            let rest = combine_restitution(wb.restitution, body.restitution);
+            if let Some(g) = groups
+                .iter_mut()
+                .find(|g| shr_round(dot64(g.normal, raw.normal), Q30_SHIFT) >= cos_thresh)
+            {
+                g.points.extend_from_slice(&raw.points[..raw.len]);
+            } else {
+                groups.push(Group {
+                    normal: raw.normal,
+                    friction: fric,
+                    restitution: rest,
+                    points: raw.points[..raw.len].to_vec(),
+                });
+            }
+        }
+    }
+
+    for g in groups {
+        let (points, len) = reduce_contacts(&g.points, g.normal);
+        if len > 0 {
+            out.push(Manifold {
+                body_a: None,
+                body_b: body.id,
+                normal: g.normal,
+                friction: g.friction,
+                restitution: g.restitution,
+                points,
+                len,
+            });
+        }
+    }
+}

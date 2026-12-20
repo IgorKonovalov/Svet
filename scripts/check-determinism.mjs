@@ -7,9 +7,9 @@
 // `clippy.toml` bans the wall clock.
 //
 // Read: the tracked `.rs` files under `crates/svet-world/src`, `crates/svet-net/src`,
-// `crates/svet-sim/src`, `crates/svet-entity/src`, `crates/svet-script-wasm/src`,
-// `crates/svet-assets/src`, `apps/terrain/src` and `apps/ruins/src`, plus the fly-through's
-// generation sources (FLY_GENERATION below). Comments, string/char literals and `#[cfg(test)]`
+// `crates/svet-sim/src`, `crates/svet-entity/src`, `crates/svet-physics/src`,
+// `crates/svet-script-wasm/src`, `crates/svet-assets/src`, `apps/terrain/src` and
+// `apps/ruins/src`, plus the fly-through's generation sources (FLY_GENERATION below). Comments, string/char literals and `#[cfg(test)]`
 // blocks are blanked first, so a doc line, message or unit test naming a token is not a use.
 // Not read, being not deterministic: svet-render, svet-audio, and svet-runtime (ADR-0107: its
 // rules read the GPU mirror's occupancy, which follows the adapter's reservation).
@@ -61,6 +61,7 @@ const CRATES = [
   "crates/svet-net/",
   "crates/svet-sim/",
   "crates/svet-entity/",
+  "crates/svet-physics/",
   "crates/svet-script-wasm/",
   "crates/svet-assets/",
   "apps/terrain/",
