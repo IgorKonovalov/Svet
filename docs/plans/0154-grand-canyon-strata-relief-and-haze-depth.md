@@ -109,7 +109,7 @@ let bed = self.basin().beds().at(dip_z);
 | 3: Post-0153 canyon sun-angle and `--aerial` haze rehearsal sheets | dev | done |
 | 4: Owner look window on Grand Canyon strata and haze peak | human | done |
 | 4b: Grand Canyon reference fixes — sheer-cliff `rock_floor`, arid scrub and clean canyon floor | dev | done |
-| 5: Lock `HAZE_PEAK = 50`, re-bless ruins goldens and record NFR readings | dev | not started |
+| 5: Lock `HAZE_PEAK = 50`, re-bless ruins goldens and record NFR readings | dev | done |
 
 ### Notes
 
@@ -117,12 +117,13 @@ let bed = self.basin().beds().at(dip_z);
 - Phase 2: touched `apps/ruins/src/sites.rs` (in `apps/ruins`) to add `talus: false` on flattened ruin columns and `Site::column_in_basin` to avoid per-column basin TLS lookups in `RuinsSource::chunk`/`far_columns`.
 - Phase 3: rendered 48 settled RTX stills (`4` shots x `4` hours x `--aerial 300|120|50`, `0` NaN/black/blown/hole artifacts), RTX `Floor` `1920x1080` profiler readings (`canyon` `march GPU p50 5.500 ms`, `overlook` `5.454 ms` at `1740 MHz P0`), and rehearsed `live/session0154.sh` (`3/3` ok, `0` loud). Flagged for Phase 4 owner judgment: bright green `turf`/`vine` coverage vs arid Grand Canyon references, `Canyon::rock_floor` 64-voxel tile grey `stone` cutoff on `overlook`'s right foreground cliff, and hard 1 km far-limit edge at `10:00` across all three `--aerial` arms.
 - Phase 4b: edited `apps/ruins/src/overgrowth.rs` (within `apps/ruins`, where `THRESHOLD`/`TUFT_ODDS`/`VINE_ODDS` live; plan named `vegetation.rs`), shifted `apps/ruins/tests/cpu/overgrowth.rs::EXTENT` z-range from `-6..-4` to `-10..-8` (same 4x4x2 basin-floor volume as `vegetation.rs::EXTENT`) so `the_sites_change_no_tuft_or_vine` anchors tufts under sparse arid scrub, and re-pinned determinism hashes in `apps/ruins/tests/cpu/` and `apps/flythrough/tests/cpu/determinism.rs`. Verified 19 settled `--aerial 50` RTX stills (`live/p4b-sheets/sheet-p4b-aerial50.png` + 3 `1080p` hero candidates in `live/p4b-sheets/heroes/`, `0/19` flagged).
+- Phase 5: passed `RunMode` into `run::tables::set_sky_and_styles` via `styles_for(mode, leaf_shadow)` (touching callers `apps/flythrough/src/run/{frame_prepare,far,loading/pre_roll}.rs`), updated `--aerial` help/menu text in `cli/outdoor.rs` and `tests/cpu/menu.rs`, re-blessed `media_dawn.png` and `ruins_lake.png` on lavapipe (unblessed pass), switched `ruins-lake` in `docs/images/shots.json` from obsolete `--pre-roll-stepped` (which hung past 300 s in infinite coarse pre-roll) to `--settled-start --settle-far --frames 1200`, and refreshed all 6 Plan 0154-affected outdoor/ruins `docs/images/*.webp` (`banner`, `woods-dawn`, `castle`, `castle-skyline`, `ruins-lake`, `ruins-canyon`; all 6 pass `--check`; 5 unrelated pre-existing drifted non-outdoor shots left for Plan 0157).
 
 ### Close triggers
 
-- **Public API changed:** `apps/terrain::Beds` / `apps/ruins::canyon` constants (app-internal demo crates only; `+0` `crates/*` public API changes)
-- **Budget readings:** `docs/nfr.md` §5 ruins fill/settle time and §2 RTX Floor ruins frame reading
-- **Tip check:** pending
-- **Outstanding `human` phases:** none (Phase 4 verdict recorded 2026-12-19; quick visual check of Phase 4b `--aerial 50` sheet before Phase 5)
+- **Public API changed:** `apps/terrain::Beds`, `apps/ruins::canyon` / `overgrowth`, `apps/flythrough::hud::HAZE_PEAK` (`300.0 -> 50.0`); `+0` `crates/*` public API changes
+- **Budget readings:** RTX 3080 Laptop (`docs/nfr.md` §2 & §5, `docs/nfr/02-frame-budget.md`, `docs/nfr/05-streaming.md`, `docs/plans/logs/0154.md`): `decor_cost time --scene canyon` `whole median 1.707 ms` (`-1.7%` vs Plan 0150); Floor `1920x1080` ruins `march GPU p50 5.331 ms` (`canyon`) / `5.117 ms` (`overlook`), far live quads `-13.0%` to `-13.6%` (`CPU-capped 3.30 GHz: loaded, indicative`)
+- **Tip check:** `tip check exit 0 at d283ddf2` (`scripts/lane.sh phase --since main`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `cargo deny check`, `node scripts/ci-cheap.mjs` 22/22, affected lavapipe GPU tests + `ruins_lake_golden` unblessed pass)
+- **Outstanding `human` phases:** none (Phase 4 verdict recorded 2026-12-19; owner authorized Phase 4b -> Phase 5 overnight)
 
 ## Followups
