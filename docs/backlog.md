@@ -52,6 +52,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Look and light
 
+- [Diffuse chromatic sky bleed and metric glass thickness](backlog/look-and-light.md#diffuse-chromatic-sky-bleed-and-per-centimetre-optical-thickness-on-translucent-glass-owner-2026-12-20) (12-20) — RGB sky tint for sunless windows + `voxel_size`-scaled `glass_tint`
 - [Projected world-space decals without material-row multiplication](backlog/look-and-light.md#projected-world-space-decals-without-material-row-multiplication-owner-2026-12-19) (12-19) — OBB scorch/blood/crack decal ring in `composite`
 - [Shader `NaN`/`Inf` regression ratchet on lavapipe](backlog/look-and-light.md#shader-naninf-regression-ratchet-on-lavapipe-owner-2026-12-20) (12-20) — degenerate-scene finite-texel gate across HDR, history and output buffers
 - [Far-field contact GTAO with plane-distance bilateral filter](backlog/look-and-light.md#far-field-contact-gtao-with-plane-distance-bilateral-filter-owner-2026-12-19) (12-19) — after Plan 0156 if far cliffs need crease grounding
@@ -146,3 +147,4 @@ Live technical items in [`backlog/close-review-leftovers.md`](backlog/close-revi
 - [Technical video devlog series and showcase clips](backlog/later-apps.md#technical-video-devlog-series-and-short-form-showcase-clips-owner-2026-12-19) (12-19) — YouTube devlogs & manual `@svet_voxel` X/Twitter short clips on Plan 0146 `--take`
 - [Mesh-to-prefab voxelizer (`glTF` / `OBJ` import)](backlog/later-apps.md#mesh-to-prefab-voxelizer-gltf--obj-import-in-svet-assets-owner-2026-12-19) (12-19) — deterministic offline mesh voxelization in `svet-assets`
 - [Hot-reloaded client scripting (`svet-script-lua`)](backlog/later-apps.md#hot-reloaded-client-scripting-with-svet-script-lua-mlua-owner-2026-12-19) (12-19) — `mlua` client hooks for rapid prototyping & mods
+- [Pre-fire Notre-Dame de Paris flagship showcase at `5 cm` voxels](backlog/later-apps.md#pre-fire-notre-dame-de-paris-flagship-showcase-at-5-cm-voxels-owner-2026-12-20) (12-20) — streamed Île de la Cité, walkable *"La Forêt"* oak trusses & orthophoto stained glass
