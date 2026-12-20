@@ -82,10 +82,10 @@ fn aerial_sun_vis(w: vec3<f32>, d_sun: vec3<f32>) -> vec3<f32> {
         return vec3<f32>(0.0);
     }
     if (point_in_window(w)) {
-        let max_v = shaft_max_vox();
+        let max_v = min(shaft_max_vox(), 384.0);
         march_material = false;
         coarse_span = vec2<f32>(0.0, BIG);
-        brick_coarse_t = 16.0;
+        brick_coarse_t = 8.0;
         sky_rule = true;
         let hit0 = march(w, d_sun, max_v, false).found;
         sky_rule = false;
@@ -151,11 +151,20 @@ fn aerial_step(
     if (!include_near_direct && (sky.flags & SKY_KEY) != 0u) {
         direct_share = clamp((s1 - shaft_km) / max(dt, 1e-6), 0.0, 1.0);
     }
+    let outdoors = select(0.0, 1.0, aerial_point_outdoors(w));
     var direct_vis = vec3<f32>(0.0);
     if (direct_share > 0.0) {
-        direct_vis = aerial_sun_vis(w, sky.key_dir) * direct_share;
+        // The 32x32x32 froxel volume (`!include_near_direct`) only carries direct scatter beyond
+        // `SHAFT_MAX_M` (64 m), where column + far terrain checks shadow mountains and roofs at
+        // zero 3D-walk cost; near 3D walls and stained glass are handled by `sky_shaft`.
+        if (include_near_direct) {
+            direct_vis = aerial_sun_vis(w, sky.key_dir) * direct_share;
+        } else if ((sky.flags & SKY_KEY) == 0u) {
+            direct_vis = vec3<f32>(direct_share);
+        } else if (outdoors > 0.0) {
+            direct_vis = vec3<f32>(far_sun_vis_column(w, sky.key_dir) * direct_share);
+        }
     }
-    let outdoors = select(0.0, 1.0, aerial_point_outdoors(w));
     let s = ((sun_s.direct + moon_s.direct) * direct_vis
         + (sun_s.ambient + moon_s.ambient) * outdoors) * sky.view_scale;
     let ext = max(m.extinction, vec3<f32>(1e-9));
@@ -220,26 +229,27 @@ fn sky_shaft(@builtin(global_invocation_id) gid: vec3<u32>) {
     let step_vox = t_end / f32(n);
     let dt_km = step_vox * sky.voxel_size * 0.001;
     let r0 = aerial_r();
+    // Over the 0..64 m shaft range altitude varies by < 0.064 km (well under the 1.2 km Mie
+    // scale height), so evaluate atmospheric medium and key scatter once at the segment midpoint.
+    let mid_km = 0.5 * t_end * sky.voxel_size * 0.001;
+    let p_mid = vec3<f32>(0.0, 0.0, r0) + d * mid_km;
+    let rs_mid = length(p_mid);
+    let h_mid = rs_mid - sky.bottom_radius;
+    var m = medium_at(h_mid);
+    m.extinction += (sky.haze - 1.0) * sky.mie_extinction * exp(-max(h_mid, 0.0) / sky.mie_scale_height);
+    m.mie *= sky.haze;
+    let ks = body_scatter_split(sky_transmittance_lut, aerial_ms_lut, p_mid, rs_mid, d, sky.key_dir, sky.key_e, m);
+    let ext = max(m.extinction, vec3<f32>(1e-9));
+    let step_scatter = ks.direct * sky.view_scale * one_minus_exp(m.extinction * dt_km) / ext;
+    let step_tv = exp(-m.extinction * dt_km);
     var acc_l = vec3<f32>(0.0);
     var tv = vec3<f32>(1.0);
     for (var i = 0u; i < n; i++) {
         let t_vox = (f32(i) + bayer) * step_vox;
         let w = ray.o + d * t_vox;
-        let s_km = t_vox * sky.voxel_size * 0.001;
-        let p = vec3<f32>(0.0, 0.0, r0) + d * s_km;
-        let rs = length(p);
-        let h = rs - sky.bottom_radius;
-        var m = medium_at(h);
-        m.extinction += (sky.haze - 1.0) * sky.mie_extinction * exp(-max(h, 0.0) / sky.mie_scale_height);
-        m.mie *= sky.haze;
         let vis = aerial_sun_vis(w, sky.key_dir);
-        if (any(vis > vec3<f32>(0.0))) {
-            let ks = body_scatter_split(sky_transmittance_lut, aerial_ms_lut, p, rs, d, sky.key_dir, sky.key_e, m);
-            let s = ks.direct * vis * sky.view_scale;
-            let ext = max(m.extinction, vec3<f32>(1e-9));
-            acc_l += tv * s * one_minus_exp(m.extinction * dt_km) / ext;
-        }
-        tv *= exp(-m.extinction * dt_km);
+        acc_l += tv * step_scatter * vis;
+        tv *= step_tv;
     }
     let packed = clamp(acc_l * SHAFT_PACK_SCALE, vec3<f32>(0.0), vec3<f32>(HDR_MAX));
     textureStore(aerial_out, vec2<i32>(gid.xy), vec4<f32>(packed, t_end));

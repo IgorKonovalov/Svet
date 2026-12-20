@@ -373,9 +373,11 @@ fn shaft_at(px: vec2<i32>, t_vox: f32) -> vec3<f32> {
 const OPEN_X0: f32 = 0.125;
 
 // The share of the sky that ends the unshadowed ambient media (ADR-0030, Plan 0155 Phase 3):
-// when both the camera and the hit lie under a closed roof (`!hit_above && !cam_above` with
-// `cam_open < 0.25`), returns 0 so translucent windows raising `pair.x` cannot paste exterior
-// haze onto indoor walls (real sunbeams through openings arrive via 3D-shadowed `shaft_in`).
+// when a hit lies under a closed roof (`!hit_above`), only an open outdoor camera
+// (`cam_open > 0.5`, looking into a doorway/porch from outside) carries outdoor media across
+// the exterior air segment; standing indoors under a skylight or oculus (`cam_open <= 0.5`)
+// returns 0 so exterior haze and dawn mist never flood indoor halls (real sunbeams through
+// openings arrive via 3D-shadowed `shaft_in`).
 fn open_weight(px: vec2<i32>, rec: HitRecord) -> f32 {
     if (!rec.found) {
         return 1.0;
@@ -384,13 +386,13 @@ fn open_weight(px: vec2<i32>, rec: HitRecord) -> f32 {
     let hit_above = above_column(hit_air);
     let vi = view_of(vec2<u32>(px));
     let cam_open = open_cam_view[vi];
-    if (!hit_above && !above_column(params.views[vi].origin) && cam_open < 0.25) {
-        return 0.0;
+    if (!hit_above) {
+        return smoothstep(0.5, 0.9, cam_open);
     }
-    var x = select(0.0, 1.0, hit_above);
+    var x = 1.0;
     let pair = textureLoad(pair_in, px, 0);
     x = select(x, pair.x, pair.a > 0.0);
-    let open_hit = select(0.0, smoothstep(OPEN_X0, 4.0 * OPEN_X0, x), hit_above);
+    let open_hit = smoothstep(OPEN_X0, 4.0 * OPEN_X0, x);
     if (open_hit >= 1.0) {
         return 1.0;
     }
@@ -439,9 +441,8 @@ fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
     if (w > 0.0 && sky.mist.x > 0.0) {
         let tr = mix(1.0, exp(-mist_depth(h, r.d.z, t)), w);
         let u = h - sky.mist.z + min(r.d.z * t, 0.0);
-        let near_shadowed = !brute && rec.found && rec.t <= max_v
-            && (sky.flags & SKY_KEY) != 0u && all(shaft <= vec3<f32>(0.0));
-        let sun_gate = select(1.0, 0.0, near_shadowed);
+        let near_key = !brute && rec.found && rec.t <= max_v && (sky.flags & SKY_KEY) != 0u;
+        let sun_gate = select(1.0, clamp(luminance(shaft) / 1e-3, 0.0, 1.0), near_key);
         o = o * tr + (1.0 - tr) * mist_light_gated(sky.mist.z + max(u, 0.0), r.d, sun_gate) * ex;
     }
     return o;

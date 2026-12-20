@@ -447,10 +447,13 @@ pub(super) fn smooth_block_sky(
     cell: u32,
     bricks: &[(u16, Vec<u16>)],
     kept_bricks: &std::collections::HashMap<u16, Vec<u32>>,
+    coarse_or_far: bool,
 ) {
     let side = (8 / cell.max(1)) as usize;
     let grid = 8 * side;
     let cells = side * side * side;
+    let n_eff = if coarse_or_far { 24.0f32 } else { 64.0f32 };
+    let sigma_floor = if coarse_or_far { 0.14f32 } else { 0.10f32 };
     let rec_offset = |blk: &[u32], c: [usize; 3]| -> Option<usize> {
         let b = [c[0] / side, c[1] / side, c[2] / side];
         let slot = b[0] + 8 * (b[1] + 8 * b[2]);
@@ -463,84 +466,86 @@ pub(super) fn smooth_block_sky(
         let sub = l[0] + side * (l[1] + side * l[2]);
         Some(run - BRICK_WORDS * cells + BRICK_WORDS * sub)
     };
-    let src = block.to_vec();
-    for &(slot, _) in bricks {
-        if kept_bricks.contains_key(&slot) {
-            continue;
-        }
-        let s = usize::from(slot);
-        let b = [s % 8, (s / 8) % 8, s / 64];
-        for lz in 0..side {
-            for ly in 0..side {
-                for lx in 0..side {
-                    let c = [b[0] * side + lx, b[1] * side + ly, b[2] * side + lz];
-                    let Some(off) = rec_offset(&src, c) else {
-                        continue;
-                    };
-                    let rec = &src[off..off + BRICK_WORDS];
-                    if rec[VIS_WORD + 1] & VIS_BAKED == 0 || record_sky_stale(rec) {
-                        continue;
-                    }
-                    let mut smoothed = [0.0f32; 6];
-                    let mut any_dir = false;
-                    for (f, out_v) in smoothed.iter_mut().enumerate() {
-                        let Some(vc) = record_visibility(rec, f) else {
+    for _ in 0..2 {
+        let src = block.to_vec();
+        for &(slot, _) in bricks {
+            if kept_bricks.contains_key(&slot) {
+                continue;
+            }
+            let s = usize::from(slot);
+            let b = [s % 8, (s / 8) % 8, s / 64];
+            for lz in 0..side {
+                for ly in 0..side {
+                    for lx in 0..side {
+                        let c = [b[0] * side + lx, b[1] * side + ly, b[2] * side + lz];
+                        let Some(off) = rec_offset(&src, c) else {
                             continue;
                         };
-                        any_dir = true;
-                        let axis = f / 2;
-                        let ta = (axis + 1) % 3;
-                        let tb = (axis + 2) % 3;
-                        let sigma =
-                            0.08_f32.max(3.5 * (vc.max(0.02) * (1.0 - vc).max(0.02) / 64.0).sqrt());
-                        let mut sum = 0.0f32;
-                        let mut w_sum = 0.0f32;
-                        for dn in -1i32..=1 {
-                            for db in -1i32..=1 {
-                                for da in -1i32..=1 {
-                                    let manh = da.abs() + db.abs();
-                                    if dn != 0 && manh == 0 {
-                                        continue;
+                        let rec = &src[off..off + BRICK_WORDS];
+                        if rec[VIS_WORD + 1] & VIS_BAKED == 0 || record_sky_stale(rec) {
+                            continue;
+                        }
+                        let mut smoothed = [0.0f32; 6];
+                        let mut any_dir = false;
+                        for (f, out_v) in smoothed.iter_mut().enumerate() {
+                            let Some(vc) = record_visibility(rec, f) else {
+                                continue;
+                            };
+                            any_dir = true;
+                            let axis = f / 2;
+                            let ta = (axis + 1) % 3;
+                            let tb = (axis + 2) % 3;
+                            let sigma = sigma_floor
+                                .max(3.5 * (vc.max(0.02) * (1.0 - vc).max(0.02) / n_eff).sqrt());
+                            let mut sum = 0.0f32;
+                            let mut w_sum = 0.0f32;
+                            for dn in -1i32..=1 {
+                                for db in -1i32..=1 {
+                                    for da in -1i32..=1 {
+                                        let manh = da.abs() + db.abs();
+                                        if dn != 0 && manh == 0 {
+                                            continue;
+                                        }
+                                        let mut nc = [c[0] as i32, c[1] as i32, c[2] as i32];
+                                        nc[axis] += dn;
+                                        nc[ta] += da;
+                                        nc[tb] += db;
+                                        if nc.iter().any(|&v| v < 0 || v >= grid as i32) {
+                                            continue;
+                                        }
+                                        let ncu = [nc[0] as usize, nc[1] as usize, nc[2] as usize];
+                                        let Some(noff) = rec_offset(&src, ncu) else {
+                                            continue;
+                                        };
+                                        let nrec = &src[noff..noff + BRICK_WORDS];
+                                        if record_sky_stale(nrec) {
+                                            continue;
+                                        }
+                                        let Some(vn) = record_visibility(nrec, f) else {
+                                            continue;
+                                        };
+                                        let spatial = match (dn == 0, manh) {
+                                            (true, 0) => 1.0f32,
+                                            (true, 1) => 0.6,
+                                            (true, _) => 0.35,
+                                            (false, 1) => 0.35,
+                                            (false, _) => 0.2,
+                                        };
+                                        let diff = (vn - vc) / sigma;
+                                        let w = spatial * (-diff * diff).exp();
+                                        sum += w * vn;
+                                        w_sum += w;
                                     }
-                                    let mut nc = [c[0] as i32, c[1] as i32, c[2] as i32];
-                                    nc[axis] += dn;
-                                    nc[ta] += da;
-                                    nc[tb] += db;
-                                    if nc.iter().any(|&v| v < 0 || v >= grid as i32) {
-                                        continue;
-                                    }
-                                    let ncu = [nc[0] as usize, nc[1] as usize, nc[2] as usize];
-                                    let Some(noff) = rec_offset(&src, ncu) else {
-                                        continue;
-                                    };
-                                    let nrec = &src[noff..noff + BRICK_WORDS];
-                                    if record_sky_stale(nrec) {
-                                        continue;
-                                    }
-                                    let Some(vn) = record_visibility(nrec, f) else {
-                                        continue;
-                                    };
-                                    let spatial = match (dn == 0, manh) {
-                                        (true, 0) => 1.0f32,
-                                        (true, 1) => 0.6,
-                                        (true, _) => 0.35,
-                                        (false, 1) => 0.35,
-                                        (false, _) => 0.2,
-                                    };
-                                    let diff = (vn - vc) / sigma;
-                                    let w = spatial * (-diff * diff).exp();
-                                    sum += w * vn;
-                                    w_sum += w;
                                 }
                             }
+                            *out_v = if w_sum > 0.0 { sum / w_sum } else { vc };
                         }
-                        *out_v = if w_sum > 0.0 { sum / w_sum } else { vc };
-                    }
-                    if any_dir {
-                        let flags = rec[VIS_WORD + 1] & !0xFFFF;
-                        let [w0, w1] = visibility_words(smoothed);
-                        block[off + VIS_WORD] = w0;
-                        block[off + VIS_WORD + 1] = (w1 & 0xFFFF) | flags;
+                        if any_dir {
+                            let flags = rec[VIS_WORD + 1] & !0xFFFF;
+                            let [w0, w1] = visibility_words(smoothed);
+                            block[off + VIS_WORD] = w0;
+                            block[off + VIS_WORD + 1] = (w1 & 0xFFFF) | flags;
+                        }
                     }
                 }
             }
@@ -695,7 +700,7 @@ mod tests {
         let spread = |xs: &[f32]| {
             xs.iter().copied().fold(0.0f32, f32::max) - xs.iter().copied().fold(1.0f32, f32::min)
         };
-        smooth_block_sky(&mut block, BRICK_CELL, &bricks, &kept);
+        smooth_block_sky(&mut block, BRICK_CELL, &bricks, &kept, false);
         let after: Vec<f32> = (0..4)
             .map(|i| {
                 let run = (block[i + 8 * (2 + 8 * i)] >> 11) as usize;
