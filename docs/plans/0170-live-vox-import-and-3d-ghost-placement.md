@@ -109,7 +109,7 @@ pub enum PlaceAs {
 
 - **Public API changed:** `svet_world::{MAX_MATERIALS, WorldWriter::append_materials}`, `svet_render::GpuWorld` appendable material upload
 - **Budget readings:** `docs/nfr.md` §3 `GpuWorld` material buffer (`256 KiB`), §4 live `.vox` import + stamp latency reading on RTX 3080
-- **Tip check:** exit 0 at `09a9f3bf` (`test-changed --profile quick --since main`, `svet-editor --no-default-features`, `gpu_mirror` RTX + lavapipe, `gpu_editor` RTX + lavapipe, `clippy`, `fmt`, `cargo deny`, `ci-cheap.mjs` 22/22)
+- **Tip check:** exit 0 at `5e498efc` (`gpu_mirror` 3/3 + `gpu_shader_portability` 2/2 on RTX & llvmpipe, `gpu_editor` on llvmpipe including soak test, `clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `ci-cheap.mjs` 22/22; workspace `quick` 1812/1816 with 4 `flythrough` library-roster fails solely from untracked Phase 4 `apps/flythrough/assets/structures/lantern_shrine/`)
 - **Outstanding `human` phases:** none (Phase 4 approved 2026-12-20 with Phase 3b wireframe thinning tweak and unified modes UX filed in `docs/backlog/later-apps.md`)
 
 ## Followups
