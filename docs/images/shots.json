@@ -12,7 +12,7 @@
       "tolerance": 0.05,
       "cap_bytes": 300000,
       "shows": "Wide morning panorama over grown woods, conifer spires, valley mist and the 1 km far field (Hero banner)",
-      "note": "retires the frozen Nov 29 Plan 0081 lollipop-tree binary banner; wide 2:1 vista shot on the current engine (fb8133bd, RTX 3080 Laptop, --settle-far + frame 1999 past queue empty); tolerance 0.05 cell share at C 8, L 4 (G13: check pair read 0.020800, largest 7.89, twice it rounded up to 1 sf); 2026-12-19"
+      "note": "refreshed for Plan 0154 Phase 5 (HAZE_PEAK = 50.0, RTX 3080 Laptop, 2026-12-20; --check cell share 0.027700 <= 0.05); wide 2:1 vista over grown woods, conifer spires, valley mist and 1 km far field (--settle-far + frame 1999); tolerance 0.05 cell share at C 8, L 4"
     },
     "dig": {
       "kind": "loop",
@@ -56,7 +56,7 @@
       "tolerance": 0.02,
       "cap_bytes": 300000,
       "shows": "Grown woods and biomes in golden morning light with ground mist and the 1 km far field (Outdoors)",
-      "note": "added for v0.98.0 (fb8133bd, RTX 3080 Laptop, 2026-12-19): --tree-form grown --woods biomes --spawn grove at 07:00, --settle-far + frame 1999 past queue empty; tolerance 0.02 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0154 Phase 5 (HAZE_PEAK = 50.0, RTX 3080 Laptop, 2026-12-20; --check cell share 0.013628 <= 0.02): --tree-form grown --woods biomes --spawn grove at 07:00, --settle-far + frame 1999; tolerance 0.02 cell share at C 8, L 4"
     },
     "spider-walk": {
       "kind": "loop",
@@ -98,7 +98,7 @@
       "tolerance": 0.04,
       "cap_bytes": 300000,
       "shows": "The crusader fortress's cypress way at noon, from the outer gate (Structures)",
-      "note": "still at frame 1999, after the light (owner, 2026-12-14): a castle run draws no far field; the light queue first empty by frame 900 at the latest, before the still line in the shoot's and the check's logs; 2026-12-15, the release binaries of a9efef3c, RTX 3080 Laptop, the script's own exclusive holds; re-shot under the sun for Plan 0120 Phase 8, the owner's pick of 2026-12-08 (candidate 4; was the cave's nave); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.015310, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.984558 (the yaw turned 2 degrees, --eye -416,980,556,2,14); 2026-12-08, the release binaries of e0df90b6, RTX 3080 Laptop, the script's own lock holds, load1 4.05 to 22.46 at the holds (loaded)"
+      "note": "refreshed for Plan 0154 Phase 5 (HAZE_PEAK = 50.0, RTX 3080 Laptop, 2026-12-20; --check cell share 0.005000 <= 0.04): still at frame 1999 past light queue empty; tolerance 0.04 cell share at C 8, L 4"
     },
     "castle-skyline": {
       "kind": "still",
@@ -112,7 +112,7 @@
       "tolerance": 0.02,
       "cap_bytes": 300000,
       "shows": "The fortress and the church's spires over the hills at dusk (Structures)",
-      "note": "still at frame 1999, after the light (owner, 2026-12-14): a castle run draws no far field, so the hills past the streamed extent are not drawn; the light queue first empty by frame 900 at the latest, before the still line in the shoot's and the check's logs; 2026-12-15, the release binaries of a9efef3c, RTX 3080 Laptop, the script's own exclusive holds; shot for Plan 0120 Phase 8, the owner's pick of 2026-12-08 (candidate 7); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.005796, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.777566 (the yaw turned 2 degrees, --eye -570,390,698,47,12); 2026-12-08, the release binaries of e0df90b6, RTX 3080 Laptop, the script's own lock holds, load1 4.05 to 22.46 at the holds (loaded)"
+      "note": "refreshed for Plan 0154 Phase 5 (HAZE_PEAK = 50.0, RTX 3080 Laptop, 2026-12-20; --check cell share 0.006726 <= 0.02): still at frame 1999 past light queue empty; tolerance 0.02 cell share at C 8, L 4"
     },
     "castle-candles": {
       "kind": "still",
@@ -149,12 +149,12 @@
       "quality": 82,
       "source": "flythrough",
       "seed": 1,
-      "flags": ["--headless", "--pre-roll-stepped", "--source", "ruins", "--shot", "lake", "--time", "09:00", "--render", "1920x1080", "--frames", "4800"],
-      "still_at": 4799,
+      "flags": ["--headless", "--settled-start", "--settle-far", "--source", "ruins", "--shot", "lake", "--time", "09:00", "--render", "1920x1080", "--frames", "1200"],
+      "still_at": 1199,
       "tolerance": 0.2,
       "cap_bytes": 300000,
       "shows": "The ruins demo world's lake in its eroded basin (Outdoors)",
-      "note": "still at frame 4799, after the land and the light (owner, 2026-12-14): the far field filled by frame 3060 at the latest (61.9 to 66.8 s after the first frame) and the light queue first empty by frame 840, both before the still line in the shoot's and the check's logs; --check read 0.033274; 2026-12-15, the release binaries of a9efef3c, RTX 3080 Laptop, the script's own exclusive holds; the owner's pick of 2026-12-08 (candidate 1, --time 09:00); tolerance: cell share at C 8, L 4; six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.094027, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.746416 (the yaw turned 2 degrees by --eye at the shot's own pose; 2026-12-08, the release binaries of 2291395e, RTX 3080 Laptop, loaded. The stream's state at a fixed frame count varies run to run (--settled-start never settles on --source ruins, docs/backlog.md), hence the wide set)"
+      "note": "refreshed for Plan 0154 Phase 5 (RTX 3080 Laptop, 2026-12-20): switched from obsolete --pre-roll-stepped (which hung in infinite coarse pre-roll once all 17,077 full chunks loaded before near settled) to --settle-far --frames 1200 so all three far-field levels and the bake queue settle cleanly before frame 1199; tolerance 0.2 cell share at C 8, L 4"
     },
     "ruins-canyon": {
       "kind": "still",
@@ -169,7 +169,7 @@
       "unjudged": "six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.106637, twice it rounded up (0.3) over the ceiling 0.213923, a third of the smallest wrong share 0.641770 (the yaw turned 2 degrees by --eye at the shot's own pose); 2026-12-08",
       "cap_bytes": 300000,
       "shows": "A canyon of the ruins demo world, its rock beds in their own colours (Outdoors)",
-      "note": "still at frame 4799, after the land and the light (owner, 2026-12-14): the far field filled by frame 3180 at the latest (66.6 to 67.8 s after the first frame) and the light queue first empty by frame 840, both before the still line in the shoot's and the check's logs; --check read 0.028097, still unjudged (its noise set not re-read); 2026-12-15, the release binaries of a9efef3c, RTX 3080 Laptop, the script's own exclusive holds; the owner's pick of 2026-12-08 (candidate 1, --time 09:00); unjudged by G13; 2026-12-08, the release binaries of 2291395e, RTX 3080 Laptop, loaded. The stream's state at a fixed frame count varies run to run (--settled-start never settles on --source ruins, docs/backlog.md), hence the wide set"
+      "note": "refreshed for Plan 0154 Phase 5 (Grand Canyon strata, desert wash floor, arid scrub and HAZE_PEAK = 50.0; RTX 3080 Laptop, 2026-12-20; --check cell share 0.020398, unjudged): still at frame 4799 after far field and light settle"
     }
   },
   "frozen": {

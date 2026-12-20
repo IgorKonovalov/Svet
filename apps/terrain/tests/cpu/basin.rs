@@ -22,8 +22,8 @@ fn the_basin_is_pinned() {
     let one = Basin::build(&spec(1), 6);
     let two = Basin::build(&spec(2), 6);
     println!("seed 1 {:#018x}, seed 2 {:#018x}", one.hash(), two.hash());
-    assert_eq!(one.hash(), 0x0788_322d_e7e4_927b);
-    assert_eq!(two.hash(), 0x40ec_8dc5_71a2_27af);
+    assert_eq!(one.hash(), 0x67d0_9b88_fd39_278c);
+    assert_eq!(two.hash(), 0x8f1d_7b78_b511_25c5);
     // Four builders racing, each on its own thread, and four callers of the shared store.
     let racing: Vec<(u64, u64)> = std::thread::scope(|s| {
         let runs: Vec<_> = (0..4)
@@ -91,5 +91,70 @@ fn every_cell_drains() {
         );
         println!("seed {seed}: the longest route {longest} cells, the least talus room {tightest}");
         assert_eq!(tightest, 0, "seed {seed}: some cell stands at its talus");
+    }
+}
+
+#[test]
+fn sharpen_is_monotone_and_bounded_per_bed() {
+    for seed in 1..=8u64 {
+        let beds = terrain::Beds::draw(seed, 6);
+        let period = beds.period();
+        assert!(period > 0, "seed {seed}: non-empty period");
+        let lo = -2 * period;
+        let hi = 2 * period;
+        let mut prev = beds.sharpen(lo);
+        for z in lo..=hi {
+            let (bed, off) = beds.at_with_offset(z);
+            assert_eq!(bed, beds.at(z), "seed {seed} z={z}");
+            assert!(
+                (0..bed.thickness).contains(&off),
+                "seed {seed} z={z}: offset {off} outside 0..{}",
+                bed.thickness
+            );
+            let foot = z - off;
+            let top = foot + bed.thickness;
+            let s = beds.sharpen(z);
+            assert!(
+                s >= prev,
+                "seed {seed} z={z}: sharpen not monotone ({s} < {prev})"
+            );
+            assert!(
+                z <= s && s <= top,
+                "seed {seed} z={z}: sharpen {s} outside [{z}, {top}]"
+            );
+            if off == 0 {
+                assert_eq!(s, foot, "seed {seed} z={z}: not fixed at bed foot");
+            }
+            if !bed.hard {
+                assert_eq!(s, z, "seed {seed} z={z}: soft bed shifted");
+            } else if off == bed.thickness - 1 {
+                assert_eq!(s, top, "seed {seed} z={z}: hard bed top not reached");
+            }
+            prev = s;
+        }
+    }
+}
+
+mod reading {
+    use super::*;
+
+    #[test]
+    #[ignore = "a reading: 1024-cell basin build time"]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a reading times the basin build wall clock"
+    )]
+    fn build_1024() {
+        let mut s = spec(1);
+        s.cells = 1024;
+        s.origin = [-10_230, -10_230];
+        let t = std::time::Instant::now();
+        let b = Basin::build(&s, 6);
+        let ms = t.elapsed().as_secs_f64() * 1e3;
+        println!(
+            "basin 1024 (seed 1): {ms:.1} ms, bytes {}, hash {:#018x}",
+            b.bytes(),
+            b.hash()
+        );
     }
 }

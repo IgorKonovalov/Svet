@@ -73,8 +73,9 @@ fn source() -> RuinsSource {
 }
 
 /// The 4 x 4 x 2 chunks the bars run over, at seed 1: x `[1152, 1408)`, y `[832, 1088)`, z
-/// `[-384, -256)`, beside the first lake on the basin's floor (the overgrowth's extent).
-const EXTENT: ([i32; 3], [i32; 3]) = ([18, 13, -6], [22, 17, -4]);
+/// `[-640, -512)`, beside the first lake on the basin's floor and lower cliff wall where
+/// clumps, flower patches and vines all land.
+const EXTENT: ([i32; 3], [i32; 3]) = ([18, 13, -10], [22, 17, -8]);
 
 fn extent() -> ChunkExtent {
     ChunkExtent::new(EXTENT.0, EXTENT.1)
@@ -283,14 +284,14 @@ fn every_shot_stands_in_air() {
 /// the first 8 chunks of the 4 x 4 x 2 window there (ascending, x fastest) that hold moss and
 /// a plant (foliage or flower), each with the FNV-1a hash of its voxels.
 const DEMO_VECTOR: [([i32; 3], u64); 8] = [
-    ([18, 15, -10], 0x24eef3cf2d24146f),
-    ([19, 15, -10], 0x588b51842ad789c8),
-    ([20, 15, -10], 0x6d652e316ffa73f7),
-    ([21, 15, -10], 0x0c2a598a4959441a),
-    ([18, 16, -10], 0x48dee7e65c9cdaea),
-    ([19, 16, -10], 0x8880ee1c29192129),
-    ([20, 16, -10], 0x7ab28d81908ac802),
-    ([21, 16, -10], 0x653ff3ea97cefa75),
+    ([18, 15, -10], 0x7fea8b85466a4a7c),
+    ([19, 15, -10], 0x0d781922064170ab),
+    ([21, 15, -10], 0x3f43d4a2a9d85d5a),
+    ([18, 16, -10], 0x4534be51221bf5b7),
+    ([19, 16, -10], 0x6f6d2962e7ced3ad),
+    ([20, 16, -10], 0x185e90bd4a0b7176),
+    ([18, 17, -10], 0x63a62eeaa0bbd4e0),
+    ([19, 17, -10], 0x761f4c897837ede1),
 ];
 
 /// The picks' world is pinned: [`DEMO_VECTOR`]'s chunks hash as written, and together they
@@ -446,12 +447,25 @@ fn ruins_3d_box_hashes_match_baseline() {
         }
     }
 
-    assert_eq!(h_veg_chunk.finish(), 0x636078814bb5cbed, "veg chunk hash");
-    assert_eq!(h_raw_chunk.finish(), 0xaa17c92813a68315, "raw chunk hash");
-    assert_eq!(h_raw_halo.finish(), 0x89c936d8a9401231, "raw halo hash");
-    assert_eq!(h_veg_halo.finish(), 0xcd5328cf03b20a1f, "veg halo hash");
-    assert_eq!(h_col.finish(), 0x0bca547739bad7e1, "column hash");
-    assert_eq!(h_coarse.finish(), 0x4ef9e58ad43692d2, "coarse_chunk hash");
+    let got = [
+        h_veg_chunk.finish(),
+        h_raw_chunk.finish(),
+        h_raw_halo.finish(),
+        h_veg_halo.finish(),
+        h_col.finish(),
+        h_coarse.finish(),
+    ];
+    println!(
+        "3d_box hashes: veg_chunk={:#018x} raw_chunk={:#018x} raw_halo={:#018x} \
+         veg_halo={:#018x} col={:#018x} coarse={:#018x}",
+        got[0], got[1], got[2], got[3], got[4], got[5]
+    );
+    assert_eq!(got[0], 0x3a7595e658de884c, "veg chunk hash");
+    assert_eq!(got[1], 0x60b925aaee1d4d9d, "raw chunk hash");
+    assert_eq!(got[2], 0xe5ac4b84ea454ac7, "raw halo hash");
+    assert_eq!(got[3], 0xc82238d0fdc567e8, "veg halo hash");
+    assert_eq!(got[4], 0x726b0a11f176e0fe, "column hash");
+    assert_eq!(got[5], 0x2272ff0682461ef2, "coarse_chunk hash");
 
     // Verify level-0 Bounded early-outs skip the stack on deep-stone and sky chunks/halos.
     let counted = ruins::Bounded::new(src, Counted(world.stack().clone(), AtomicUsize::new(0)));

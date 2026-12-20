@@ -48,6 +48,19 @@ const SHORE: i64 = 160;
 const MARGIN: i32 = LAKE_RADIUS[1] + BERM + 1;
 /// The sand over the canyon's floor and a lake's bed, in voxels.
 pub const SAND_DEPTH: i32 = 4;
+/// Soft-slope talus scree skin depth, voxels (at most [`SAND_DEPTH`] so deep-stone bounds hold).
+pub const TALUS_DEPTH: i32 = 3;
+const _: () = assert!(
+    TALUS_DEPTH <= SAND_DEPTH,
+    "talus skin stays within SAND_DEPTH of the surface"
+);
+/// Regional integer stratigraphic dip along +x and +y, divided by `1 << DIP_SHIFT`
+/// (2/64 east, 1/64 north: ~2 deg Colorado Plateau bedding dip).
+pub const DIP_X: i64 = 2;
+pub const DIP_Y: i64 = 1;
+pub const DIP_SHIFT: u32 = 6;
+/// Elevation above which massive hard beds favor Kaibab/Coconino cream-buff caprock.
+const CAPROCK_Z: i32 = BASE_Z - 260;
 /// The site hash's salt, so the sites do not repeat the terrain's noise.
 const SITE_SALT: u64 = 0x5172_0000_0000_0000;
 /// The terrain noise's salt.
@@ -78,18 +91,35 @@ const FINE: [Octave; 2] = [
 ];
 /// The fine octaves' largest excursion either way, voxels.
 pub const FINE_AMP: i32 = 9;
-/// A column is sand where the four cells it reads span at most this, voxels.
+/// A column is sand where the four cells it reads span at most this on lower benches, voxels.
 const SAND_SPAN: i32 = 6;
+/// Canyon-floor alluvial wash elevation ceiling and slope span: flat/gently rolling canyon
+/// floors under this height take cohesive warm desert sand instead of exposing dipped beds.
+const FLOOR_WASH_Z: i64 = (BASE_Z - CARVED_DEPTH + 200) as i64;
+const FLOOR_WASH_SPAN: i32 = 26;
+/// A dry soft-bed column below [`CAPROCK_Z`] takes a talus scree skin where its four cells
+/// span at most this (recessed shale benches and debris aprons, leaving flat plateau tops bare
+/// caprock).
+const TALUS_SPAN: i32 = 34;
+/// Horizontal margin around a 64-voxel tile in [`Canyon::rock_floor`], covering adjacent sheer
+/// cliff drops across tile boundaries up to clip level 3's 8-voxel cell step.
+const ROCK_TILE_PAD: i32 = 16;
 /// A column's beds are not sharpened where the four cells it reads span at most
-/// this (the plateau and the floors, soft slopes), voxels.
-const FLAT_SPAN: i32 = 30;
-/// They are sharpened in full where the span is at least this (a hard bed's wall), and in
+/// this (the plateau, the floors and soft shale benches), voxels.
+const FLAT_SPAN: i32 = 22;
+/// They are sharpened in full where the span is at least this (a hard bed's cliff wall), and in
 /// proportion between.
-const STEEP_SPAN: i32 = 60;
+const STEEP_SPAN: i32 = 50;
 /// The stone under the surface that shows its bed's row, voxels.
 pub const ROCK_SKIN: i32 = 48;
 /// The rock rows a bed may show ([`Rows::rock`]).
 pub const ROCK_ROWS: usize = 6;
+const ROCK_RED: usize = 0;
+const ROCK_ORANGE: usize = 1;
+const ROCK_BUFF: usize = 2;
+const ROCK_CREAM: usize = 3;
+const ROCK_MAROON: usize = 4;
+const ROCK_TAN: usize = 5;
 /// The fine octaves' salt.
 const FINE_SALT: u64 = 0xF14E_0000_0000_0000;
 /// The warp's salt.
@@ -181,12 +211,14 @@ pub struct Lake {
 }
 
 /// One column of the canyon: the top solid voxel's z, the top water voxel's z (`ground` when
-/// the column is dry) and whether its top [`SAND_DEPTH`] voxels are sand.
+/// the column is dry), whether its top [`SAND_DEPTH`] voxels are sand, and whether its top
+/// [`TALUS_DEPTH`] voxels are soft-slope talus scree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Column {
     pub ground: i32,
     pub water: i32,
     pub sand: bool,
+    pub talus: bool,
 }
 
 impl Column {
@@ -200,6 +232,8 @@ impl Column {
         if z <= self.ground {
             if self.sand && z > self.ground - SAND_DEPTH {
                 rows.sand
+            } else if self.talus && z > self.ground - TALUS_DEPTH {
+                rows.rock[ROCK_TAN]
             } else {
                 rows.stone
             }
@@ -330,14 +364,14 @@ impl Canyon {
         cells as i32 * CARVED_CELL / 16
     }
 
-    /// The raw height at `p` on `b` and whether the column is sand: the plain plateau
-    /// outside the square, the warped bilinear read plus the fine octaves inside, the two
-    /// blended over [`Canyon::blend`].
-    fn carved(&self, b: &Basin, p: [i32; 2]) -> (i64, bool) {
+    /// The raw height at `p` on `b` and whether the column is sand or soft-slope talus: the
+    /// plain plateau outside the square, the warped bilinear read plus the fine octaves inside,
+    /// the two blended over [`Canyon::blend`].
+    fn carved(&self, b: &Basin, p: [i32; 2]) -> (i64, bool, bool) {
         let w = b.weight(p, Self::blend(b.spec().cells as u32));
         let plain = || i64::from(b.spec().plain(p));
         if w == 0 {
-            return (plain(), false);
+            return (plain(), false, false);
         }
         let (q, _) = Warp {
             seed: self.seed ^ WARP_SALT,
@@ -347,17 +381,27 @@ impl Canyon {
         .warp2(p);
         let (h, span) = b.sample(q);
         let fine = fbm2(self.seed ^ FINE_SALT, &FINE, SHIFT, p).height >> 16;
-        let z = ((h >> 8) + fine) as i32;
-        // Sharpened only where the ground is steep: a hard bed held at its top over a flat
-        // plateau would read as one level lid.
+        let base = (h >> 8) as i32;
+        // Sharpened on the basin height before adding fine detail, and only where the ground
+        // is steep: a hard bed held at its top over a flat plateau would read as one level
+        // lid, and fine detail stays un-amplified along cliff lips.
         let t = (span - FLAT_SPAN).clamp(0, STEEP_SPAN - FLAT_SPAN);
-        let inner = i64::from(z + (b.beds().sharpen(z) - z) * t / (STEEP_SPAN - FLAT_SPAN));
+        let sharpened = base + (b.beds().sharpen(base) - base) * t / (STEEP_SPAN - FLAT_SPAN);
+        let inner = i64::from(sharpened) + fine;
         let raw = if w == 65536 {
             inner
         } else {
             (inner * w + plain() * (65536 - w)) >> 16
         };
-        (raw, span <= SAND_SPAN && w == 65536)
+        let sand = w == 65536
+            && ((raw <= FLOOR_WASH_Z && span <= FLOOR_WASH_SPAN)
+                || (raw <= FLOOR_WASH_Z + 160 && span <= SAND_SPAN));
+        let talus = w == 65536
+            && !sand
+            && raw < i64::from(CAPROCK_Z)
+            && span <= TALUS_SPAN
+            && !b.beds().at(Self::dip_z(p[0], p[1], raw as i32)).hard;
+        (raw, sand, talus)
     }
 
     /// The lowest and highest ground and surface of any column in the voxel rectangle
@@ -408,27 +452,149 @@ impl Canyon {
     }
 
     /// The lowest stone of the 64-voxel tiles over the voxel rectangle `min..=max` that shows
-    /// its bed's row: [`ROCK_SKIN`] under the lowest dry ground they can reach.
+    /// its bed's row: [`ROCK_SKIN`] under the lowest ground (including lake bowls and sheer
+    /// adjacent cliff drops) reachable within [`ROCK_TILE_PAD`] voxels of those tiles.
     pub fn rock_floor(&self, min: [i32; 2], max: [i32; 2]) -> i32 {
         let tile = |v: i32, up: bool| {
             v.div_euclid(CHUNK_EDGE) * CHUNK_EDGE + i32::from(up) * (CHUNK_EDGE - 1)
         };
-        self.dry_band(min.map(|v| tile(v, false)), max.map(|v| tile(v, true)))
-            .0
-            - ROCK_SKIN
+        self.band(
+            min.map(|v| tile(v, false) - ROCK_TILE_PAD),
+            max.map(|v| tile(v, true) + ROCK_TILE_PAD),
+        )
+        .0 - ROCK_SKIN
     }
 
-    /// The row voxel `z` of stone takes in a column whose [`Canyon::rock_floor`] is `floor`.
-    pub fn rock(&self, m: MaterialId, z: i32, floor: i32, rows: &Rows) -> MaterialId {
+    /// Voxel `z` shifted by the gentle regional integer stratigraphic dip at `(x, y)`.
+    #[inline]
+    pub fn dip_z(x: i32, y: i32, z: i32) -> i32 {
+        z + (((i64::from(x) * DIP_X + i64::from(y) * DIP_Y) >> DIP_SHIFT) as i32)
+    }
+
+    /// The stratigraphic rock row at dipped height `dip_z` inside the rock skin: Grand Canyon
+    /// elevation-stratified bed mapping plus thin-bed shale/sandstone sub-lamination.
+    #[inline]
+    pub(crate) fn rock_at_dip_z(beds: &terrain::Beds, dip_z: i32, rows: &Rows) -> MaterialId {
+        let (bed, off) = beds.at_with_offset(dip_z);
+        let primary = if dip_z >= CAPROCK_Z {
+            if bed.hard {
+                const CAP_HARD: [usize; 6] = [
+                    ROCK_CREAM,
+                    ROCK_CREAM,
+                    ROCK_BUFF,
+                    ROCK_BUFF,
+                    ROCK_CREAM,
+                    ROCK_ORANGE,
+                ];
+                CAP_HARD[usize::from(bed.row) % 6]
+            } else {
+                const CAP_SOFT: [usize; 6] = [
+                    ROCK_BUFF,
+                    ROCK_TAN,
+                    ROCK_MAROON,
+                    ROCK_BUFF,
+                    ROCK_TAN,
+                    ROCK_RED,
+                ];
+                CAP_SOFT[usize::from(bed.row) % 6]
+            }
+        } else if bed.hard {
+            const WALL_HARD: [usize; 6] = [
+                ROCK_RED,
+                ROCK_ORANGE,
+                ROCK_BUFF,
+                ROCK_RED,
+                ROCK_MAROON,
+                ROCK_ORANGE,
+            ];
+            WALL_HARD[usize::from(bed.row) % 6]
+        } else {
+            const WALL_SOFT: [usize; 6] = [
+                ROCK_MAROON,
+                ROCK_TAN,
+                ROCK_MAROON,
+                ROCK_RED,
+                ROCK_TAN,
+                ROCK_MAROON,
+            ];
+            WALL_SOFT[usize::from(bed.row) % 6]
+        };
+
+        // Thin-bed sub-lamination (4-8 voxel bands so clip levels stay continuous and most
+        // interior bricks remain uniform): crisp 8-voxel companion stringers every 48 voxels
+        // in soft shale benches, and 4-voxel bedding-plane parting seams at hard-cliff contacts
+        // and mid-cliff on massive hard beds.
+        let row = if !bed.hard {
+            if (off % 48) < 8 {
+                const SOFT_ALT: [usize; 6] = [
+                    ROCK_MAROON,
+                    ROCK_RED,
+                    ROCK_TAN,
+                    ROCK_BUFF,
+                    ROCK_RED,
+                    ROCK_MAROON,
+                ];
+                SOFT_ALT[primary]
+            } else {
+                primary
+            }
+        } else if off < 4 || (bed.thickness >= 120 && (80..84).contains(&off)) {
+            const HARD_SEAM: [usize; 6] = [
+                ROCK_MAROON,
+                ROCK_RED,
+                ROCK_TAN,
+                ROCK_BUFF,
+                ROCK_RED,
+                ROCK_MAROON,
+            ];
+            HARD_SEAM[primary]
+        } else {
+            primary
+        };
+        rows.rock[row]
+    }
+
+    /// Stratigraphic rock material for a stone voxel inside the rock skin at `(x, y, z)`.
+    #[inline]
+    pub(crate) fn rock_in_skin(
+        beds: &terrain::Beds,
+        x: i32,
+        y: i32,
+        z: i32,
+        rows: &Rows,
+    ) -> MaterialId {
+        Self::rock_at_dip_z(beds, Self::dip_z(x, y, z), rows)
+    }
+
+    /// The row voxel `(x, y, z)` of stone takes in a column whose [`Canyon::rock_floor`] is
+    /// `floor`: deep stone below `floor` stays `stone`; inside the rock skin, applies gentle
+    /// regional integer dip and thin-bed sub-lamination.
+    #[inline]
+    pub fn rock_at(
+        &self,
+        m: MaterialId,
+        x: i32,
+        y: i32,
+        z: i32,
+        floor: i32,
+        rows: &Rows,
+    ) -> MaterialId {
         if m != rows.stone || z < floor {
             return m;
         }
-        rows.rock[usize::from(self.basin().beds().at(z).row)]
+        Self::rock_in_skin(self.basin().beds(), x, y, z, rows)
+    }
+
+    /// The row voxel `z` of stone takes at `(0, 0, z)` when its [`Canyon::rock_floor`] is
+    /// `floor`.
+    pub fn rock(&self, m: MaterialId, z: i32, floor: i32, rows: &Rows) -> MaterialId {
+        self.rock_at(m, 0, 0, z, floor, rows)
     }
 
     /// The raw height of column `(x, y)` before the lakes, and whether it is sand.
     pub fn raw(&self, x: i32, y: i32) -> (i64, bool) {
-        self.carved(self.basin(), [x, y])
+        let (h, sand, _) = self.carved(self.basin(), [x, y]);
+        (h, sand)
     }
 
     /// The lake of region `r`, if its site holds one: the centre jittered at least `MARGIN`
@@ -470,9 +636,16 @@ impl Canyon {
         Some((center, radius))
     }
 
-    /// Column `(x, y)` under `lake`, the lake of its region ([`Canyon::lake`]).
-    pub fn column_in(&self, x: i32, y: i32, lake: Option<&Lake>) -> Column {
-        let (mut raw, mut sand) = self.raw(x, y);
+    /// Column `(x, y)` under `lake` using a pre-fetched `basin` (avoids per-column TLS lookup).
+    #[inline]
+    pub(crate) fn column_in_basin(
+        &self,
+        basin: &Basin,
+        x: i32,
+        y: i32,
+        lake: Option<&Lake>,
+    ) -> Column {
+        let (mut raw, mut sand, mut talus) = self.carved(basin, [x, y]);
         let mut level = None;
         if let Some(l) = lake {
             let d2 = (0..2)
@@ -487,6 +660,7 @@ impl Canyon {
                 raw = raw.min(bowl);
                 level = Some(l.level);
                 sand = true;
+                talus = false;
             } else if d2 < i64::from(l.radius + BERM).pow(2) {
                 raw = raw.max(lv);
             }
@@ -500,7 +674,13 @@ impl Canyon {
             ground,
             water,
             sand,
+            talus,
         }
+    }
+
+    /// Column `(x, y)` under `lake`, the lake of its region ([`Canyon::lake`]).
+    pub fn column_in(&self, x: i32, y: i32, lake: Option<&Lake>) -> Column {
+        self.column_in_basin(self.basin(), x, y, lake)
     }
 
     /// Column `(x, y)`, its region's lake looked up.

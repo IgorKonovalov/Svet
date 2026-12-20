@@ -42,16 +42,18 @@ use crate::{Rows, RuinsSource};
 
 /// The air an open top has straight above it, in voxels.
 pub const SKY: u8 = 4;
-/// The moss field's cell, as a power of two: 64 voxels (6.4 m).
+/// The moss field's cell, as a power of two: 64 voxels (6.4 m), grouping sparse arid desert
+/// scrub into natural pockets tucked onto rim terraces and talus seams.
 pub const FIELD_CELL_LOG2: u32 = 6;
-/// An open top is moss where the field is over this (the field spans `-32768..=32767`).
-pub const THRESHOLD: i64 = -4096;
+/// An open top is desert scrub where the field is over this (the field spans `-32768..=32767`);
+/// leaves ~85-90% of open tops (and ~90-93% of visible canyon surface) as bare rock and sand.
+pub const THRESHOLD: i64 = 6_500;
 /// The longest spill under a mossed lip, in voxels; a lip's is 1 to this, hashed.
 pub const SPILL_MAX: u8 = 3;
 /// A stain's depth under moss in voxels, inclusive; a column's is hashed in it.
 pub const STAIN: [u8; 2] = [3, 10];
-/// One mossed top in this many anchors a tuft, hashed.
-pub const TUFT_ODDS: u64 = 128;
+/// One mossed top in this many anchors a desert scrub tuft, hashed.
+pub const TUFT_ODDS: u64 = 32;
 /// The tufts' radii: a tuft of radius `r` is `2r + 1` voxels across and `r + 1` tall.
 pub const TUFT_RADII: [u32; 3] = [1, 2, 3];
 
@@ -64,8 +66,8 @@ pub const VINE_MAX: u32 = STAIN[1] as u32;
 pub const VINE_DRIFT: u8 = 3;
 /// Strands per length, hashed at the hanging point.
 pub const VINE_VARIANTS: usize = 4;
-/// One hanging point in this many hangs a vine, hashed.
-pub const VINE_ODDS: u64 = 8;
+/// One hanging point in this many hangs a sparse desert creeper vine, hashed.
+pub const VINE_ODDS: u64 = 48;
 
 /// Pass 1's reach: a spill reads its lip up to `SPILL_MAX - 1` above and the lip's sky over
 /// that; a tuft reads its footprint up to its width.

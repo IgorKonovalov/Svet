@@ -46,9 +46,17 @@ pub struct Site {
 }
 
 impl Site {
-    /// Column `(x, y)` of this site's region, flattened under its structures.
-    pub fn column(&self, canyon: &Canyon, x: i32, y: i32) -> Column {
-        let c = canyon.column_in(x, y, self.lake.as_ref());
+    /// Column `(x, y)` of this site's region, flattened under its structures, using a
+    /// pre-fetched `basin` to avoid per-column TLS lookups.
+    #[inline]
+    pub(crate) fn column_in_basin(
+        &self,
+        canyon: &Canyon,
+        basin: &terrain::Basin,
+        x: i32,
+        y: i32,
+    ) -> Column {
+        let c = canyon.column_in_basin(basin, x, y, self.lake.as_ref());
         match self.structures.iter().find(|s| s.flattens(x, y)) {
             Some(s) => {
                 let wet = self
@@ -58,10 +66,16 @@ impl Site {
                     ground: s.base,
                     water: wet.map_or(s.base, |l| l.level),
                     sand: false,
+                    talus: false,
                 }
             }
             None => c,
         }
+    }
+
+    /// Column `(x, y)` of this site's region, flattened under its structures.
+    pub fn column(&self, canyon: &Canyon, x: i32, y: i32) -> Column {
+        self.column_in_basin(canyon, canyon.basin(), x, y)
     }
 
     /// Whether a structure holds voxel `p`.

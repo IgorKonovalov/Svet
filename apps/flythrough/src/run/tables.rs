@@ -37,13 +37,25 @@ impl TableKey {
     }
 }
 
-/// The testbed's sky at `modes`' clock time (none with the sky off) and, on the outdoor source,
-/// its canopy's style (`--leaf-shadow`; other sources style nothing) on `frame`: what the bake
-/// reads, set by every frame and before the pre-roll's first bake. The style and colour tables
-/// are built only when their inputs differ from `tables`, the key they were last built from.
+/// Material style words for `mode`: [`crate::outdoor_styles`] applies to the outdoor hills
+/// alone (`RunMode::Outdoor`), never `--source ruins` or other scenes whose material tables
+/// assign different rows to the hills' leaf ids.
+pub(crate) fn styles_for(mode: crate::cli::RunMode, leaf: crate::LeafShadow) -> Vec<u32> {
+    if mode.is_outdoor() {
+        crate::outdoor_styles(leaf)
+    } else {
+        Vec::new()
+    }
+}
+
+/// The testbed's sky at `modes`' clock time (none with the sky off) and, on the outdoor hills
+/// alone (`RunMode::Outdoor`, never `--source ruins`), its canopy's style (`--leaf-shadow`) on
+/// `frame`: what the bake reads, set by every frame and before the pre-roll's first bake. The
+/// style and colour tables are built only when their inputs differ from `tables`, the key they
+/// were last built from.
 pub(crate) fn set_sky_and_styles(
     modes: &crate::hud::Modes,
-    outdoor: bool,
+    mode: crate::cli::RunMode,
     frame: &mut svet_render::Frame,
     tables: &mut Option<TableKey>,
 ) {
@@ -53,15 +65,12 @@ pub(crate) fn set_sky_and_styles(
             .on(modes.clock.sky(crate::outdoor::BASE_Z as f32))
     });
     frame.set_sky(sky);
+    let outdoor = mode.is_outdoor();
     if tables.as_ref().is_some_and(|k| k.matches(modes, outdoor)) {
         return;
     }
     *tables = Some(TableKey::of(modes, outdoor));
-    let styles = if outdoor {
-        crate::outdoor_styles(modes.leaf_shadow)
-    } else {
-        Vec::new()
-    };
+    let styles = styles_for(mode, modes.leaf_shadow);
     frame.set_material_styles(&styles);
     // The scene's colour rows while a layer is on, with the menu's amounts; none (the albedo
     // as it is) while all are off.
@@ -103,5 +112,49 @@ mod tests {
             key.matches(&m, true),
             "the sky is set every frame, not keyed"
         );
+    }
+
+    /// `styles_for` applies `outdoor_styles` only to outdoor hills (`--source outdoor`), never
+    /// to `--source ruins` or other scenes.
+    #[test]
+    fn outdoor_styles_applies_to_outdoor_hills_and_not_ruins() {
+        for leaf in ["brick", "absorb"] {
+            let outdoor = crate::cli::parse_args_from(crate::test_support::argv(&[
+                "--source",
+                "outdoor",
+                "--leaf-shadow",
+                leaf,
+            ]))
+            .expect("parses");
+            let ruins = crate::cli::parse_args_from(crate::test_support::argv(&[
+                "--source",
+                "ruins",
+                "--leaf-shadow",
+                leaf,
+            ]))
+            .expect("parses");
+            let expected = crate::outdoor_styles(outdoor.outdoor.leaf_shadow());
+            assert!(!expected.is_empty(), "{leaf} outdoor styles non-empty");
+            assert_eq!(
+                styles_for(outdoor.mode, outdoor.outdoor.leaf_shadow()),
+                expected,
+                "{leaf} applies on outdoor hills"
+            );
+            assert!(
+                styles_for(ruins.mode, ruins.outdoor.leaf_shadow()).is_empty(),
+                "{leaf} must not apply on --source ruins"
+            );
+        }
+        for other in [
+            crate::cli::RunMode::Cave,
+            crate::cli::RunMode::Level,
+            crate::cli::RunMode::Showcase,
+            crate::cli::RunMode::Ruins,
+        ] {
+            assert!(
+                styles_for(other, crate::LeafShadow::Brick).is_empty(),
+                "{other:?} must not receive outdoor_styles"
+            );
+        }
     }
 }

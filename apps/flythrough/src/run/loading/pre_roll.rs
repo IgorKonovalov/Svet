@@ -63,7 +63,7 @@ impl Run {
         // so a pre-rolled block holds its sky visibility and a column's finality marks it.
         crate::run::tables::set_sky_and_styles(
             &self.modes,
-            self.args.mode.is_outdoor(),
+            self.args.mode,
             &mut gfx.frame,
             &mut gfx.tables,
         );

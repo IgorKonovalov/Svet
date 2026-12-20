@@ -2060,3 +2060,16 @@ Every Floor scene stays within `+0.15 ms` for `gpu:light + gpu:temporal` (`-0.02
 and well below `2.0 ms` for Denoise (`1.032` to `1.397 ms`). The 8-cell RADV RENOIR night batch
 (`radv-{portable,floor}-{forest,ruins}-{base,p5}`, `3544bd38` vs `a55c9d9b`) is queued in
 `.git/svet-night-queue` for overnight drain.
+
+## Grand Canyon strata and `HAZE_PEAK = 50` ruins frame readings (Plan 0154)
+
+Release with `--features profiler`, ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS CPU-capped
+`3301/4683 MHz`, RTX 3080 Laptop 8 GB driver `615.78.08` at P0 `1680-1755 MHz`, 30-frame warmup),
+1920 x 1080 `Floor`, `--settle-far --lamp off --source ruins --seed 1 --time 10:00 --frames 300
+--sync-ms 0 --profiler-dump`, exclusive perf lock, 1-minute load `8.03-8.40` (loaded: indicative;
+2026-12-20). Full breakdown in [`docs/plans/logs/0154.md`](../plans/logs/0154.md).
+
+| shot | `hit` (ms) | `far raster` (ms) | `temporal` (ms) | `fsr2 accum` (ms) | `atrous` (ms) | `march GPU` p50 / p99 (ms) | wall p50 / p99 (ms) | far live quads |
+|---|---|---|---|---|---|---|---|---|
+| `canyon` | 1.215 | 1.060 | 0.972 | 0.582 | 0.272 | 5.331 / 5.782 | 14.982 / 26.058 | 21.28M |
+| `overlook` | 1.034 | 1.350 | 0.677 | 0.592 | 0.273 | 5.117 / 5.284 | 7.954 / 22.367 | 20.26M |
