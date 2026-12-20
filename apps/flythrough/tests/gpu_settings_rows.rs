@@ -82,14 +82,6 @@ const INERT: &[(&str, Why)] = &[
             "a hit that draws its own emissive sample: an entity under entity light own, the far normal off",
         ),
     ),
-    ("lighting.key_step", Why::Queue),
-    // The record's key visibility is baked under key far baked alone, by the live queue's
-    // key-only re-bake; the walk's one bake is the defaults', so every face reads the horizon.
-    ("lighting.key_far", Why::Queue),
-    (
-        "lighting.key_cover",
-        Why::Absent("a cube face inside the far normal's near: none spans 6 pixels at 96 wide"),
-    ),
     ("lod.r_full", Why::Absent("chunks past 16 from the camera")),
     ("lod.forced_level", Why::Absent("LOD mips in the mirror")),
     ("bake.slice", Why::Queue),
@@ -187,12 +179,6 @@ type Arrange = fn(&mut RenderSettings);
 /// `MIN_PIXELS` pixels there. Not `INERT_WHEN`: the condition is the frame's size and the
 /// camera's place, not a setting the window could mark.
 const LIVE_UNDER: &[(&str, Arrange)] = &[
-    (
-        // The far normal off: the cover ray is read at every cube face, the sheltered floor's
-        // among them, which the ray toward the sun leaves under the roof's edge.
-        "lighting.key_cover",
-        |s| s.look.far_normal = [0.0, 0.0],
-    ),
     // An entity's own emissive sample with the far normal off, at one jitter phase: under the
     // far normal the entity's own light alone leaves the flip under `MIN_PIXELS` (17 pixels),
     // and FSR 2's accumulation over the default 8 phases spreads the flip's few pixels under
@@ -334,10 +320,11 @@ fn the_walks_defaults_carry_the_sync_budget() {
     assert_eq!(flipped.build.sync_budget_time, None);
 }
 
-/// The sun 35 degrees up, east of south-east, behind the pillar.
+/// The sun 55 degrees up, east of south-east, behind the pillar (keeps the foreground shelter
+/// floor shaded under the roof under 3D sun rays while the outside grass and entity stay sunlit).
 fn sky() -> svet_render::sky::Sky {
     flythrough::daylight::Clock {
-        fixed_sun: Some([35.0, 100.0]),
+        fixed_sun: Some([55.0, 100.0]),
         ..flythrough::daylight::Clock::default()
     }
     .sky(8.0)

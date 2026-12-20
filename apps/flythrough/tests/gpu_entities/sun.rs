@@ -106,8 +106,8 @@ fn sun_frame(rig: &mut Rig, camera: &Camera) -> Vec<f32> {
 }
 
 /// Plan 0140 Phase 4: an 8-voxel cube 6 voxels over an open floor under the sun at 45
-/// degrees, the default `Lighting` (`KeyFar::Column`, `EntitySunShadow::Hard`): no key ray at
-/// a floor face, the entities' walk toward the disc's centre. On the [`SUN_FRAMES`]th frame
+/// degrees, the default `Lighting` (`EntitySunShadow::Hard`): the unified 3D sun walk (ADR-0122)
+/// plus the entities' walk toward the disc's centre. On the [`SUN_FRAMES`]th frame
 /// after a history reset, every floor pixel off the silhouette's one-pixel edge band reads a
 /// direct part of exactly 0 inside the block's silhouette projected along the sun, and
 /// outside it exactly the value of the same frame drawn with no entity (which is over 0). Off

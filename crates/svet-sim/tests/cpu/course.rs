@@ -138,7 +138,7 @@ type SurfaceStart = (&'static str, fn() -> svet_world::World, [i64; 3]);
 /// tick, turning left and right in 30-tick halves; at tick 300 a sphere of 3 voxels is carved
 /// under it; the smoothed normal is on. Every tick's state and result is hashed with FNV-1a
 /// 64; the constant is blessed on Linux and asserted on every CI arm (blessed again with
-/// Plan 0148 Phase 4's side-wall graze and concave crease filter).
+/// Plan 0162 Phase 2's fixed-point support easing).
 #[test]
 fn the_surface_course_hashes_to_the_pinned_constant() {
     let starts: [SurfaceStart; 6] = [
@@ -183,7 +183,7 @@ fn the_surface_course_hashes_to_the_pinned_constant() {
     }
     assert_eq!(
         h.finish(),
-        0x673c_da05_c9d4_a7bd,
+        0x237e_2b6c_79ea_ce6a,
         "surface course hash {:#018x}",
         h.finish()
     );

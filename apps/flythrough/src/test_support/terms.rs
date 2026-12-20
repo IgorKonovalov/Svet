@@ -243,11 +243,6 @@ pub fn run_cell(
         lamp: false,
         filter: cell.filter,
         sky_rays: if cell.term == "key" { 0 } else { 1 },
-        penumbra: if cell.approach {
-            svet_render::settings::Penumbra::Approach
-        } else {
-            svet_render::settings::Penumbra::Disc
-        },
         sky_normal: cell.sky_normal,
         sky_bounce: cell.sky_bounce,
         ..crate::default_lighting()
@@ -479,13 +474,11 @@ pub fn key_steps(
     cam: &svet_render::Camera,
     sky: svet_render::sky::Sky,
     leaf: crate::LeafShadow,
-    penumbra: svet_render::settings::Penumbra,
 ) -> (f64, f32, f64) {
     use svet_render::settings::{LookSettings, ViewMode};
     let mut f = Frame::new(&rig.device, &rig.queue, 320, 180);
     f.set_lighting(Lighting {
         lamp: false,
-        penumbra,
         ..crate::default_lighting()
     });
     f.set_look(LookSettings {

@@ -2,6 +2,11 @@
 
 World generation, physics slices 2–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0159`, `0160`, `0161`, `0166`, `0172`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
+## Grand Canyon ruins: calmer sun-bleached reds and sparse rim pines (owner, 2026-12-20)
+
+Reviewing Plan 0154's `1920x1080` Grand Canyon hero stills (`owner-stills/plan-0154/hero_{canyon_1630,overlook_1715,lake_1000}.png`), the redwall/supai red bands still read too saturated ("red is too red, can be calmer") and sparse small pines scattered on flat rim terraces and upper benches would strengthen real-world scale against `ref-grand-canyon-{3,4}`.
+**Pick up:** desaturate/dusty-shift the `rock-*` red rows in `apps/ruins/assets/materials.txt` before [Plan 0157](../plans/0157-readme-redesign-and-post-polish-still-refresh.md)'s gallery reshoot, and scatter small rim pines once [Plan 0159](../plans/0159-one-forest-grown-trees-and-foliage-normals.md) lands pine variants.
+
 ## Full-stack engine physics slices 2–6 (`ADR-0127`, owner, 2026-12-19)
 
 Follow-on plans on the Physics track after [Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) ([ADR-0127](../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)):
@@ -59,7 +64,7 @@ Consumer-side integer drainage simulation over a coarse tiled height grid (with 
 ## Two-stage world source helper and hot-reloaded terrain parameters (2026-11-19, 2026-12-02)
 
 What remains after Plan 0123 shipped `svet_world::Curve`: a generic shape-then-slope-decorate `WorldSource` helper and a hot-reloadable terrain-parameters text file in `apps/flythrough` (or `svet-editor`) for rapid live relief tuning without recompiling Rust.
-**Pick up:** alongside [Plan 0164](../plans/0164-editor-idle-throttle-and-worldgen-overlays.md)'s worldgen overlays or [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md) if live curve editing speeds tuning.
+**Pick up:** alongside [Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md)'s worldgen overlays or [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md) if live curve editing speeds tuning.
 
 ## Versioned saves and logs, migrated on load (2026-10-20)
 

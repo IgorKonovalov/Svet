@@ -678,3 +678,13 @@ indicative. Full logs in `live/p5-inc-quick.log`, `live/p5-rtx-phase.log` and
 | Incremental `quick` on 1-file `svet-render` touch (`test-changed.mjs --profile quick`) | No lock; load 18.12 -> 14.42, CAPPED 3.30 GHz | **55.55 s** compile+link (0 `gpu_*`, 0 examples) + **97.54 s** run (987 passed, 43 skipped, 11 `heavy-cpu` serial) = **153.92 s** wall |
 | 1-binary RTX `scripts/lane.sh phase gpu_no_record` on 1-file `svet-render` touch | `rtx` perf lock for GPU step; load 11.55 -> 11.43, CAPPED 3.30 GHz | **239.32 s** wall (clippy 6 crates w/o `wasm` 41.54 s; `quick` compile 10.84 s + run 101.30 s; doctests 0.19 s compile; `gpu_no_record` compile **3.59 s** + RTX run **73.61 s**, 5/5 passed) |
 | Warm Lavapipe `--workspace --profile gate` (`f784d820`) | Exclusive perf lock, `LANE_SLOT=gpu`, `lane-run.sh auto`, llvmpipe Mesa 26.2.5; load 3.11 -> 2.14, CAPPED 3.30 GHz | **1580.492 s** nextest wall (26m 20.5s; `74 s` build -> `1656.3 s` total), **2,121/2,121 passed** (329 skipped), 66.9 min serial, 132 over 10 s (~1,113 s full-clock equivalent; -498 s vs Plan 0136's `2078.2 s` at 3.30 GHz cap) |
+
+## Touch-area soak and dig-landing readings (Plan 0165)
+
+2026-12-20, `c86e9a1a` + Phase 3, dev reference (AMD Ryzen 9 5900HS, 16 threads, 30 GiB; CPU-capped `3301 / 4683 MHz`), RTX 3080 Laptop (NVIDIA 615.78.08) and llvmpipe (Mesa 26.2.5, `SVET_REQUIRE_SOFTWARE_ADAPTER=1`). Full breakdown in [Plan 0165's readings log](../plans/logs/0165.md).
+
+| Reading | Conditions & lock | Result |
+|---|---|---|
+| RTX 3080 `--dig-at` pair (12 digs, Floor 1080p, forest 15:00) | Exclusive perf lock, load `2.23 -> 3.57`, CAPPED 3.30 GHz (loaded, indicative) | Bake-thread `on` `less rest` p50 **12.874 ms** (in-view) / **13.606 ms** (after) vs lockstep `call` **21.374 / 18.349 ms**; rings 1+2 settle **241 / 138 ms** (`on`) vs **226.5 / 179.5 ms** (`off`); steady wall **7.57 ms** (`on`); round trip p50/p99/max **1/1/1** frames; `pool_full 0`, `unfaded 0` |
+| Lavapipe touch-area `gpu_bake` (`--profile soak --run-ignored all`) | `shared` perf lock, `LANE_SLOT=gpu`, load `7.08 -> 10.89`, CAPPED 3.30 GHz | **28/28 passed** in **135.310 s** (`a_dig_burst` 5.032 s, `a_dug_row_matches` 5.048 s, `two_sequential_frames` 8.397 s / ~5.91 s full-clock) |
+| Lavapipe touch-area `gpu_outdoor` (`--profile soak --run-ignored only`) | `shared` perf lock, `LANE_SLOT=gpu`, load `7.08 -> 10.89`, CAPPED 3.30 GHz | **12/12 passed** in **1477.376 s** (`0` red; `a_fresh_hole_holds_its_value_until_its_light_lands` PASS in 658.058 s 2-wide / 419.049 s solo; causal `the_underground_eye_streamed` PASS in 33.443 s / 29.435 s solo) |

@@ -46,6 +46,9 @@ pub enum PoseError {
         /// The id asked for.
         entity: EntityId,
     },
+    /// A socket attachment would close a cycle (including a self-loop) or exceed the maximum
+    /// socket chain depth (4).
+    SocketCycle,
 }
 
 impl std::fmt::Display for PoseError {
@@ -58,20 +61,67 @@ impl std::fmt::Display for PoseError {
                 )
             }
             Self::UnknownEntity { entity } => write!(f, "no entity {}", entity.0),
+            Self::SocketCycle => write!(
+                f,
+                "socket attachment forms a cycle or exceeds maximum depth 4"
+            ),
         }
     }
 }
 
 impl std::error::Error for PoseError {}
 
-/// A part's composed placement in the world: its pivot, its rotation and that rotation's
-/// matrix.
+/// A part's composed placement in the world: its pivot, its rotation, that rotation's matrix,
+/// and its tight conservative world AABB (`[lo, hi)`, in 1/256 world voxel).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PartFrame {
     /// The pivot in world fixed point, 1/256 voxel.
     pub pivot: [i64; 3],
     pub q: Quat,
     pub m: Mat3,
+    /// Conservative world-space AABB minimum, in 1/256 voxel.
+    pub lo: [i64; 3],
+    /// Conservative world-space AABB maximum (half-open), in 1/256 voxel.
+    pub hi: [i64; 3],
+}
+
+/// Tight conservative world AABB `[lo, hi)` in 1/256 world voxel for `part` placed at `(pivot, m)`.
+/// Strictly contains every world point that `part_raycast` maps into `[0, size)`, including Q14
+/// matrix rounding and integer-division margins.
+pub(crate) fn part_aabb_of(
+    part: &crate::model::Part,
+    pivot: [i64; 3],
+    m: &Mat3,
+) -> ([i64; 3], [i64; 3]) {
+    let size = part.volume.size();
+    let detail = i128::from(part.detail);
+    let coarse = i128::from(part.coarse);
+    let one = i128::from(Q14_ONE) * detail;
+    let rel_lo = [0, 1, 2].map(|c| -i128::from(part.pivot[c]));
+    let rel_hi = [0, 1, 2].map(|c| i128::from(size[c]) * 256 - i128::from(part.pivot[c]));
+    // Q14 entry rounding (<= 0.5/16384) bounds ||(M/16384)^(-T) - (M/16384)||_2 < 1/4096;
+    // L1/2048 + 4 strictly covers the inverse-matrix drift, division rounding and half-open hi.
+    let sum_abs: i128 = (0..3).map(|c| rel_lo[c].abs().max(rel_hi[c].abs())).sum();
+    let margin = (sum_abs * coarse) / (detail * 2048) + 4;
+    let mut lo = [0i64; 3];
+    let mut hi = [0i64; 3];
+    for r in 0..3 {
+        let mut s_lo: i128 = 0;
+        let mut s_hi: i128 = 0;
+        for c in 0..3 {
+            let mc = i128::from(m[r][c]);
+            let a = mc * rel_lo[c];
+            let b = mc * rel_hi[c];
+            s_lo += a.min(b);
+            s_hi += a.max(b);
+        }
+        let min_off = (s_lo * coarse).div_euclid(one) - margin;
+        let max_off = (s_hi * coarse + one - 1).div_euclid(one) + margin;
+        let p = i128::from(pivot[r]);
+        lo[r] = (p + min_off).clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
+        hi[r] = (p + max_off).clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
+    }
+    (lo, hi)
 }
 
 impl Pose {
@@ -144,6 +194,8 @@ impl Pose {
             pivot: self.root.0,
             q: root_q,
             m: root_q.matrix(),
+            lo: [0; 3],
+            hi: [0; 3],
         };
         for (part, pp) in model.parts().iter().zip(&self.parts) {
             let parent = match part.parent {
@@ -152,10 +204,15 @@ impl Pose {
             };
             let t = rotate(&parent.m, pp.t.map(i64::from));
             let q = parent.q * pp.q;
+            let pivot = [0, 1, 2].map(|k| parent.pivot[k].saturating_add(t[k]));
+            let m = q.matrix();
+            let (lo, hi) = part_aabb_of(part, pivot, &m);
             frames.push(PartFrame {
-                pivot: [0, 1, 2].map(|k| parent.pivot[k] + t[k]),
+                pivot,
                 q,
-                m: q.matrix(),
+                m,
+                lo,
+                hi,
             });
         }
     }
@@ -187,6 +244,14 @@ impl ComposedPose<'_> {
     /// The model the pose was composed for.
     pub fn model(&self) -> &Model {
         self.model
+    }
+
+    /// Part `part`'s tight conservative world-space AABB `[lo, hi]` in 1/256 world voxel
+    /// (half-open), holding every voxel of the part under this pose. `None` when the part is
+    /// past the model's end.
+    pub fn part_aabb(&self, part: usize) -> Option<[Fixed3; 2]> {
+        let f = self.frames.get(part)?;
+        Some([Fixed3(f.lo), Fixed3(f.hi)])
     }
 
     /// The world point of `local` in part `part`'s space, exactly as [`Pose::part_point`]
@@ -303,6 +368,8 @@ mod tests {
             pivot: pose.root.0,
             q: root_q,
             m: root_q.matrix(),
+            lo: [0; 3],
+            hi: [0; 3],
         };
         for &k in chain.iter().rev() {
             let pp = &pose.parts[k];
@@ -312,6 +379,8 @@ mod tests {
                 pivot: [0, 1, 2].map(|i| f.pivot[i] + t[i]),
                 q,
                 m: q.matrix(),
+                lo: [0; 3],
+                hi: [0; 3],
             };
         }
         let p = &model.parts()[part];

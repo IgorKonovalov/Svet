@@ -391,9 +391,17 @@ impl Store {
         let stamp = block[KEY_SUN_AT as usize];
         block[at..at + BRICK_WORDS].copy_from_slice(&s.unwrap_or_default());
         block[KEY_SUN_AT as usize] = stamp;
-        // A block whose cells hold a dig's stale visibilities, or a whole dig's provisional
-        // block: its summary waits for the bake too (the no-record prior does not read it).
-        if self.held_whole.contains(&c) || any_cell_stale(block, record) {
+        // A whole dig's provisional or ring-1-only block holds unbaked untouched bricks: clear
+        // VIS_BAKED and SKY_STALE on its summary so untouched faces keep the no-record prior
+        // (level 1/2 or horizon) instead of reading the dug bricks' summary or dropping to live
+        // sky rays, and do not push a partial summary into the parent chain.
+        if self.held_whole.contains(&c) {
+            block[at + VIS_WORD + 1] &= !(VIS_BAKED | SKY_STALE);
+            return None;
+        }
+        // A block whose cells hold a dig's stale visibilities: its summary waits for the bake too
+        // (the no-record prior does not read it).
+        if any_cell_stale(block, record) {
             mark_summary_stale(block);
         }
         s

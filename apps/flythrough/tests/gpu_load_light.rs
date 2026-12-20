@@ -1381,9 +1381,6 @@ fn landed_level_column(
         }
     }
     frame.render_once(&gpu, &camera, &LightSettings::default());
-    if !top_first {
-        assert!(debug::hit_walks(frame), "FAR_WALK on while never computed");
-    }
     let held_hits = debug::read_rgba32f(device, queue, debug::light_hit_positions(frame));
     let held_info = debug::read_rgba16u(device, queue, debug::hit_records(frame));
     let held_pair = debug::read_rgba16f(device, queue, debug::visibility_pair(frame));
@@ -1414,10 +1411,10 @@ fn landed_level_column(
 }
 
 /// Plan 0145 Phase 5's level twin of [`a_landed_column_keeps_its_sun`]: a clip-chunk column in
-/// the level-1 ring lands in two parts with the sun term's pass held over the second, both when
-/// level 1 alone is held (`lit_read` falls through to level 2) and when levels 1 to 3 all rise
-/// together (`level_store` and level 3's store mips are cleared, and `FAR_WALK` walks the live
-/// tops). In both orders no lit pixel reads under its settled value less 0.1.
+/// the level-1 ring lands in two parts with the far-normal pass held over the second, both when
+/// level 1 alone is held and when levels 1 to 3 all rise together (`level_store` and level 3's
+/// store mips are cleared; under ADR-0122 direct sun visibility comes from the stateless 3D sun
+/// walk over the live mirror). In both orders no lit pixel reads under its settled value less 0.1.
 ///
 /// Soak: four sun-term drains on lavapipe (69.6 s).
 #[test]

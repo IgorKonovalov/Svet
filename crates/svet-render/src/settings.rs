@@ -444,14 +444,9 @@ impl RenderSettings {
         ("lighting.sky_history", Live),
         ("lighting.key_history", Live),
         ("lighting.light_history_far", Live),
-        ("lighting.penumbra", Live),
-        ("lighting.key_far", Live),
-        ("lighting.key_far_mix", Live),
         ("lighting.sky_normal", Live),
         ("lighting.sky_bounce", Live),
         ("lighting.column_wait", Live),
-        ("lighting.key_step", Live),
-        ("lighting.key_cover", Live),
         ("lighting.entity_sun_shadow", Live),
         ("look.normal_mode", Live),
         ("look.view", Settle),
@@ -931,8 +926,8 @@ fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
 fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
     use crate::exposure::Exposure;
     use crate::frame::{
-        EntityLight, HistoryKill, KeyFar, KeyFarMix, LightWeights, Penumbra, ShadowWalk, SkyNormal,
-        StoreRead, ToneMap, YoungFilter,
+        EntityLight, HistoryKill, LightWeights, ShadowWalk, SkyNormal, StoreRead, ToneMap,
+        YoungFilter,
     };
     match name {
         "exposure" => {
@@ -949,18 +944,9 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
         "candidates" => l.candidates = if l.candidates == 4 { 8 } else { 4 },
         "shadow_walk" => other(&mut l.shadow_walk, ShadowWalk::Full, ShadowWalk::Coarse),
         "light_history_far" => flip(&mut l.light_history_far),
-        "penumbra" => other(&mut l.penumbra, Penumbra::Disc, Penumbra::Approach),
-        "key_far" => other(&mut l.key_far, KeyFar::Baked, KeyFar::Column),
-        "key_far_mix" => other(&mut l.key_far_mix, KeyFarMix::Blend, KeyFarMix::Step),
         "sky_normal" => other(&mut l.sky_normal, SkyNormal::Face, SkyNormal::Smoothed),
         "sky_bounce" => l.sky_bounce = if l.sky_bounce == 0.0 { 0.3 } else { 0.0 },
         "column_wait" => flip(&mut l.column_wait),
-        "key_step" => l.key_step = if l.key_step == 3.0 { 6.0 } else { 3.0 },
-        "key_cover" => other(
-            &mut l.key_cover,
-            crate::frame::KeyCover::Off,
-            crate::frame::KeyCover::Ray,
-        ),
         "entity_sun_shadow" => other(
             &mut l.entity_sun_shadow,
             crate::frame::EntitySunShadow::Off,

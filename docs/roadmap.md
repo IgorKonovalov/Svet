@@ -54,7 +54,7 @@ plan that implements them (see [`adrs/README.md`](adrs/README.md)).
 | GPU path | `wgpu` + WGSL, DDA ray marching in compute, own denoiser and upscaler. Amended 2026-11-03 (Plan 0055, ADR-0034's Outcome): the FSR 2.2.1 port in WGSL is the default upscaler at 1.5, ours is opt-in | native Vulkan + hardware RT; `wgpu` with a native escape hatch |
 | Engine shape | library workspace, no framework, optional thin `winit` shell | Bevy plugins; a full framework with its own ECS and loop |
 | World model | streaming unbounded from day one; full detail hundreds of meters at 10 cm, LOD to about 1 km; voxel size one scalar per world | bounded volumes only; kilometers at full detail; multi-resolution voxels |
-| Platforms | Linux + Windows, 2019 mid-range desktop GPU baseline, 6 GB VRAM | + macOS; RTX/RDNA2-only |
+| Platforms | Linux + Windows, 2019 mid-range desktop GPU baseline, 6 GB VRAM. Amended 2026-12-20 ([ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md), [Plan 0175](plans/0175-macos-metal-build-ci-and-tester-archive.md)): macOS on Metal (`aarch64` and `x86_64`) joins as a compilation, CI and unsigned `svet-tester` target without a frame-time gate | + macOS as a frame-time gate; RTX/RDNA2-only |
 | First milestone | a fly-through with digging, built on a headless world crate that is tested without a window | headless-only first; sound graybox first |
 | API surface | Rust crates by git dependency, plus scripting: **WASM (wasmtime) for deterministic server logic, Lua (mlua) for client-side scripts** | Rust only; a C ABI; a single runtime for both |
 | Logic as a component (added 2026-10-16, ADR-0010) | the game's whole server logic implements one `Logic` trait (inputs in, edits and queries through a `Host` handle, opaque bytes out); the same crate links natively for development and ships as a WebAssembly component; the logic produces a level layout and the engine's parallel generator turns it into voxels; Lua is deferred | an engine-owned loop with script hooks; native-only logic; Lua for server logic; generation inside the component |
@@ -575,6 +575,13 @@ work), and the light (real-time GI standing in for the baked occlusion).
   [Plan 0126](plans/done/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md)
   (closed 2026-12-03, v0.94.0; `apps/` only, no milestone of its own) gave the testbed cave's
   ore three brightnesses per vein, a rare beacon among them, lit by the same store and bloom.
+  [Plan 0165](plans/done/0165-fresh-hole-dig-landing-and-bake-parity.md) (**closed 2026-12-20**;
+  no new ADR, `+0` knobs) eliminated `fresh_hole` scene B dig 5's `D+3` white-ring flash via
+  whole-dig ring-1 splitting, `held_whole` summary clearing, vertical-face azimuth shift and
+  cross-border `up` borrowing, closed chunk `[2, 0, 0]` dirty-neighbour bake parity by marking
+  in-flight ring-3 neighbours stale, and added per-frame device polling across shared GPU test
+  steppers with causal `the_underground_eye_streamed` sky-gating coverage, turning the weekly
+  soak 100% green.
 - **Headless proof:** irradiance in a closed test box matches an analytic value within a stated
   tolerance; a carve invalidates exactly the touched history region.
 - **Visible proof:** golden images of a dark cave with one emissive vein, before and after a
@@ -685,7 +692,22 @@ a cheap query.
   holds; a posed entity baked onto the world grid and stamped through the op log, so a corpse
   is part of the map (Plan 0085, approved 2026-11-16; ADR-0068, ADR-0069).
   Per-entity voxel damage stays out (`docs/backlog.md`).
-- **ADRs:** ADR-0050 (entity representation; accepted at Plan 0062's close, with an Outcome), ADR-0051 (rigs and clips; accepted at Plan 0063's close, with an Outcome), ADR-0062 (surface locomotion as a kinematic sphere in `svet-sim`; accepted at Plan 0079's close, with an Outcome); ADR-0064 (a part's scale and its children) with Plan 0082; ADR-0068 (variants as recipes) and ADR-0069 (the bake and the stamp) with Plan 0085.
+- Smooth spider crawl support surface:
+  [Plan 0162](plans/done/0162-smooth-spider-crawl-support-surface.md) (**closed 2026-12-20**; no new
+  ADR, `+0` knobs): deterministic Q14 fixed-point support easing in `svet_sim::SurfaceMover`
+  across 1–2 voxel terrain risers with zero floats and zero solid-voxel penetration, eliminating
+  dwell/reversal stalls on 1-in-3 staircases and outdoor hills while cutting peak single-tick
+  normal snaps by `96.8 %` and vertical jerk by `65–94 %` (`0.662 us` flat / `1.104 us` cube
+  edge, `<= 20 us` NFR §8), verified monotonic across `50/60/120 Hz` `DisplayPose::between` and
+  approved by eye on outdoor hills.
+- Rigs over 16 parts and entity sockets:
+  [Plan 0163](plans/done/0163-rigs-over-16-parts-and-entity-sockets.md) (**closed 2026-12-20**;
+  ADR-0123 accepted, Outcome): `MAX_PARTS` raised from `16` to `32` via conservative per-part
+  world-AABB slab culling in `EntitySet::raycast` and `entity.wgsl` (quantized into existing
+  instance words `29..32`, `+0 B` VRAM), and acyclic fixed-point entity-to-part sockets
+  (`Socket { parent, part, local }`, depth `<= 4`) in `EntitySet` with GPU hits, outlines and
+  sun shadows following animated parent limbs automatically.
+- **ADRs:** ADR-0050 (entity representation; accepted at Plan 0062's close, with an Outcome), ADR-0051 (rigs and clips; accepted at Plan 0063's close, with an Outcome), ADR-0062 (surface locomotion as a kinematic sphere in `svet-sim`; accepted at Plan 0079's close, with an Outcome); ADR-0123 (per-part leaf culling, `MAX_PARTS = 32` and entity sockets; accepted at Plan 0163's close, with an Outcome); ADR-0064 (a part's scale and its children) with Plan 0082; ADR-0068 (variants as recipes) and ADR-0069 (the bake and the stamp) with Plan 0085.
 
 ### M7: Tooling (in progress)
 
@@ -785,6 +807,17 @@ a cheap query.
   2026-12-12, ADR-0115). It replaces Plan 0118's separate inspector (abandoned after the
   owner's window 0118a) and cuts Plan 0073 to its settings file. The bare fly-through keeps
   its `Tab` menu and `F2` pages for testers and runs without the editor.
+- Editor idle throttle, `egui` GPU timing, warm rehearsals and worldgen overlays
+  ([Plan 0164](plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md), closed 2026-12-20, no
+  ADR): `svet-app::shell::plan_redraw` and `InspectApp::is_settled` throttle a settled
+  `svet-editor` to a `1 Hz` `ControlFlow::WaitUntil` heartbeat (allowing settled coarse tiers in
+  `Run::is_settled` while waking immediately on input or inspect), `egui-wgpu`'s pass is timed
+  with `PassTimer` (`0.039 ms` p50 GPU on RTX Floor 1080p `ruins`, loaded/capped indicative),
+  `scripts/rehearse-window.mjs` primes driver pipelines once with `--pre-roll near` and composes
+  A/B split sheets without re-booting, and `svet-editor` adds a `svet-inspect` `contour` top-down
+  elevation map and draggable A/B vertical split while staying `flythrough`-free under
+  `--no-default-features`. Phase 4's three UX findings (splitter focus hijack, embedded engine
+  `Tab` menu, duplicate HUDs) carry forward to Plan 0169.
 
 ### M8: Volumetrics, full-stack physics and debris (initial collapse shipped; full-stack physics in progress, volumetrics open)
 
@@ -1265,6 +1298,22 @@ against the baked store: no probe or store term takes sun or sky light.
   `decor_cost time --scene canyon` `1.707 ms`, `-1.7%` vs Plan 0150; RTX 3080 Laptop Floor
   `1920x1080` ruins `march GPU` p50 `5.331 ms` `canyon` / `5.117 ms` `overlook`, far live quads
   `-13.0%` to `-13.6%`, loaded: indicative).
+- **Unified 3D sun walk and static normals**
+  ([Plan 0156](plans/done/0156-unified-3d-sun-walk-and-static-normals.md), **closed 2026-12-20**;
+  ADR-0122 accepted with Outcome, superseding ADR-0079, ADR-0084 and ADR-0112): replaced the 2D
+  heightfield `KeyFar::Column` horizon walk and sun-coupled `SunTerms` tile cache with one
+  stateless 1-ray center-of-disc 3D hierarchical sun walk (`level 0 -> 1 -> 2 -> 3`, `32`-voxel
+  coarse-brick escalation, honouring `walk.saw_translucent` and `STYLE_ABSORB` foliage, plus
+  `Portable`-only half-res depth/normal bilateral `sun_half.wgsl` at `+0` knobs), decoupled
+  footprint-filtered far normals into static `Rg32Uint` `level_store` (`0` dispatches across 60°
+  sun turns), and retired `near_store`, `Marcher`'s `FAR_WALK` arm, `bake::bake_key_of`,
+  `Penumbra`, `KeyFar`, `KeyFarMix`, `KeyCover`, `Lighting::key_step` and 4 CLI flags (`-4` flags,
+  `-5` settings rows, `-5` `Lighting` fields, `-97.81 MiB` `GpuWorld` VRAM Floor/High / `-80.96 MiB`
+  Portable, `-1,158` `loc.mjs` functional LOC). Owner window confirmed dappled sun on giant trunks
+  with zero `switch_t[0]` flips, ruins lake azimuth band and cliff shadow arcs gone; RTX 3080
+  Laptop Floor `gpu:light` `0.843 / 1.766 / 2.208 ms` (`<= 4.0 ms`), Denoise `0.913–1.171 ms`
+  (`<= 2.0 ms`), RADV RENOIR Portable settled wall p50 `26.32 ms` forest / `23.61 ms` ruins
+  (`<= 33.3 ms`, loaded: indicative).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two

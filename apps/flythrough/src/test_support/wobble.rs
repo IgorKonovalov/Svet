@@ -101,11 +101,8 @@ pub fn frame(rig: &Rig, arm: Arm) -> Frame {
     });
     f.set_material_styles(&crate::outdoor_styles(crate::LeafShadow::Voxel));
     let base = crate::default_lighting();
-    let (key_far, penumbra) = (base.key_far, crate::DEFAULT_PENUMBRA);
     f.set_lighting(svet_render::settings::Lighting {
         lamp: false,
-        key_far,
-        penumbra,
         exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
             min: crate::cli::OUTDOOR_MIN,
             ..svet_render::exposure::AutoExposure::default()

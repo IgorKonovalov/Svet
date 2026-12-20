@@ -22,39 +22,6 @@ fn the_sky_term_defaults_to_the_smoothed_normal() {
     );
 }
 
-/// `KeyFar::Column` sets its bit and `Baked` none, and `KeyFarMix::Step` the step bit under
-/// either; no other bit moves. The default is `Column`
-/// with `Step`; the names round-trip.
-#[test]
-fn the_key_far_arms_set_their_bits() {
-    use super::{KeyFar, KeyFarMix, LIGHTING_KEY_COLUMN, LIGHTING_KEY_STEP, Lighting};
-    let keys = LIGHTING_KEY_STEP | LIGHTING_KEY_COLUMN;
-    let at = |key_far, key_far_mix| {
-        Lighting {
-            key_far,
-            key_far_mix,
-            ..Lighting::default()
-        }
-        .flags()
-    };
-    let rest = at(KeyFar::Baked, KeyFarMix::Blend) & !keys;
-    assert_eq!(at(KeyFar::Baked, KeyFarMix::Blend), rest);
-    assert_eq!(at(KeyFar::Baked, KeyFarMix::Step), rest | LIGHTING_KEY_STEP);
-    assert_eq!(
-        at(KeyFar::Column, KeyFarMix::Blend),
-        rest | LIGHTING_KEY_COLUMN
-    );
-    assert_eq!(at(KeyFar::Column, KeyFarMix::Step), rest | keys);
-    assert_eq!(
-        (Lighting::default().key_far, Lighting::default().key_far_mix),
-        (KeyFar::Column, KeyFarMix::Step)
-    );
-    assert_eq!(KeyFar::ALL.map(KeyFar::name), ["baked", "column"]);
-    for k in KeyFar::ALL {
-        assert_eq!(KeyFar::from_name(k.name()), Some(k));
-    }
-}
-
 /// Plan 0086 Phase 25 (the 86d window's state): the key light's visibility mean holds 256
 /// frames by default and the sky's 64, each its own cap.
 #[test]
@@ -77,8 +44,8 @@ fn the_default_second_word_holds_the_sun_walk() {
 #[test]
 fn the_far_hooks_set_their_own_second_word_bits() {
     use super::{
-        KeyCover, LIGHTING2_HOOK_FAR_LIT, LIGHTING2_HOOK_FAR_MATERIAL,
-        LIGHTING2_HOOK_FAR_NORMAL_UP, LIGHTING2_HOOK_FAR_WINDOW_UP, LightHooks, Lighting,
+        LIGHTING2_HOOK_FAR_LIT, LIGHTING2_HOOK_FAR_MATERIAL, LIGHTING2_HOOK_FAR_NORMAL_UP,
+        LIGHTING2_HOOK_FAR_WINDOW_UP, LightHooks, Lighting,
     };
     let d = LightHooks::default();
     assert_eq!(d.bits2(), 0);
@@ -109,10 +76,7 @@ fn the_far_hooks_set_their_own_second_word_bits() {
     for h in one {
         assert_eq!(h.bits(), 0);
     }
-    let all = Lighting {
-        key_cover: KeyCover::Ray,
-        ..Lighting::default()
-    };
+    let all = Lighting::default();
     assert_eq!(
         all.flags2() & one.map(LightHooks::bits2).iter().fold(0, |a, b| a | b),
         0
@@ -145,30 +109,4 @@ fn the_entity_sun_shadow_arms_set_their_bits() {
     }
     assert_eq!(EntitySunShadow::Off.next(), EntitySunShadow::Hard);
     assert_eq!(EntitySunShadow::Hard.next(), EntitySunShadow::Off);
-}
-
-/// Plan 0100 Phase 6: `key_cover` is `off` by default, which sets no bit; `ray` sets its bit
-/// alone, and neither touches the first word; the names round-trip and `next` cycles; the
-/// withdrawn `ray-record` and `record` are no names.
-#[test]
-fn the_key_cover_off_sets_no_bit() {
-    use super::{KeyCover, LIGHTING2_KEY_COVER_RAY, Lighting};
-    let d = Lighting::default();
-    assert_eq!(d.key_cover, KeyCover::Off);
-    let bits = KeyCover::ALL.map(|key_cover| {
-        let l = Lighting { key_cover, ..d };
-        assert_eq!(l.flags(), d.flags());
-        l.flags2() ^ d.flags2()
-    });
-    assert_eq!(bits, [0, LIGHTING2_KEY_COVER_RAY]);
-    assert_eq!(KeyCover::ALL.map(KeyCover::name), ["off", "ray"]);
-    assert_eq!(KeyCover::from_name("ray-record"), None);
-    assert_eq!(KeyCover::from_name("record"), None);
-    for k in KeyCover::ALL {
-        assert_eq!(KeyCover::from_name(k.name()), Some(k));
-    }
-    assert_eq!(
-        KeyCover::ALL.map(KeyCover::next),
-        [KeyCover::Ray, KeyCover::Off]
-    );
 }

@@ -623,14 +623,6 @@ pub static TOGGLES: &[Toggle] = &[
         "store read {}",
         m.lighting.store_read.name()
     )),
-    lighting!("key far", KeyFar, |m| format!(
-        "key far {}",
-        m.lighting.key_far.name()
-    )),
-    lighting!("key far mix", KeyFarMix, |m| format!(
-        "key far mix {}",
-        m.lighting.key_far_mix.name()
-    )),
     lighting!("light weights", LightWeights, |m| format!(
         "weights {}",
         m.lighting.light_weights.name()
@@ -914,17 +906,6 @@ pub static TOGGLES: &[Toggle] = &[
         flip: |m, _| m.shadow_ray = !m.shadow_ray,
     },
     diag!(
-        "penumbra",
-        |m| format!("penumbra {}", m.lighting.penumbra.name()),
-        |m| {
-            use svet_render::settings::Penumbra;
-            m.lighting.penumbra = match m.lighting.penumbra {
-                Penumbra::Approach => Penumbra::Disc,
-                Penumbra::Disc => Penumbra::Approach,
-            };
-        }
-    ),
-    diag!(
         "sky normal",
         |m| format!("sky normal {}", m.lighting.sky_normal.name()),
         |m| {
@@ -983,11 +964,6 @@ pub static TOGGLES: &[Toggle] = &[
             m.banner_at = now;
         },
     },
-    diag!(
-        "key cover",
-        |m| format!("key cover {}", m.lighting.key_cover.name()),
-        |m| m.lighting.key_cover = m.lighting.key_cover.next()
-    ),
     Toggle {
         press: Press::Menu,
         name: "time",

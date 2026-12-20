@@ -31,6 +31,10 @@ impl Held {
         self.paused
     }
 
+    pub(crate) fn has_pending_steps(&self) -> bool {
+        self.steps > 0
+    }
+
     /// The frame's ticks: as many as `step` yields for `frame_us`, or while held the steps
     /// asked (the accumulator untouched, so `play` resumes with no burst).
     pub(crate) fn ticks(&mut self, step: &mut FixedStep, frame_us: u64) -> u32 {

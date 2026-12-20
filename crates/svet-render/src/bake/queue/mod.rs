@@ -23,7 +23,6 @@ mod tiers;
 
 pub(crate) use self::books::Books;
 pub(crate) use self::box_signal::{BoxSender, BoxSignal};
-pub(crate) use self::keys::key_turned;
 pub use self::message::ResidentFn;
 pub(crate) use self::message::{Arrival, FrameMessage, Inbox, StepSettings};
 pub use self::open::in_view_census;
@@ -115,13 +114,16 @@ pub(super) struct Pushed {
 /// A chunk's dig bricks (slots), and whether one of them is in ring 1, and those that are
 /// (`ring1`: the bricks a box dilated by one voxel touches, re-baked by a job of their own
 /// ahead of the rest). `whole`: a chunk the edit's box touched that held no block (a stamp
-/// into air), whose every listed brick is a dig brick, its slots filled at its opening.
+/// into air), whose every listed brick is a dig brick, its slots filled at its opening; when a
+/// whole dig splits its ring-1 bricks ahead of the rest, `whole_rest` marks the remaining bricks
+/// so `Store::held_whole` stays until they land.
 #[derive(Clone, Debug, Default)]
 pub(super) struct DigChunk {
     pub(super) slots: std::collections::BTreeSet<u16>,
     pub(super) ring1: std::collections::BTreeSet<u16>,
     pub(super) near: bool,
     pub(super) whole: bool,
+    pub(super) whole_rest: bool,
 }
 
 /// What the frame hands the queue's step.
@@ -408,7 +410,7 @@ pub struct BakeQueue {
     pub(super) columns_final: std::collections::HashMap<[i32; 2], Option<ChunkCoord>>,
     /// [`crate::settings::Lighting::column_wait`], set by the frame each step.
     pub column_wait: bool,
-    /// [`crate::settings::Lighting::key_step`] in degrees, set by the frame each step: a block re-bakes
+    /// Key re-bake step in degrees for the internal bake-queue test harness: a block re-bakes
     /// its key visibilities alone once the key light has turned past it and its disc's radius
     /// from the light they were baked under (`BakeQueue::mark_keys`).
     pub key_step: f32,

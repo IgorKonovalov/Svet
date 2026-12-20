@@ -37,15 +37,6 @@ pub struct OutdoorArgs {
     pub(crate) mist: Option<Option<crate::hud::MistPick>>,
     /// `--aerial N`: the haze's peak, times physical; unset, [`crate::hud::HAZE_PEAK`].
     pub(crate) haze_peak: Option<f32>,
-    /// `--penumbra disc|approach`: how the key light's shadow ray makes its penumbra; unset,
-    /// [`crate::DEFAULT_PENUMBRA`].
-    pub(crate) penumbra: Option<svet_render::settings::Penumbra>,
-    /// `--key-far baked|column`: where the key light's visibility comes from where a voxel is
-    /// small on screen (ADR-0079).
-    pub(crate) key_far: svet_render::settings::KeyFar,
-    /// `--key-far-mix blend|step`: how the store's key visibility joins the ray inside the far
-    /// normal's band.
-    pub(crate) key_far_mix: svet_render::settings::KeyFarMix,
     /// `--light-history-far on|off`: the light passes' screen history at the far normal's
     /// weight 1 alone (`Lighting::light_history_far`); unset, the renderer's default.
     pub(crate) light_history_far: Option<bool>,
@@ -65,9 +56,6 @@ pub struct OutdoorArgs {
     /// (`AutoExposure::strength`); unset, the preset's
     /// (`svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_STRENGTH`).
     pub(crate) exposure_strength: Option<f32>,
-    /// `--key-cover off|ray`: the source that adds the key light back where
-    /// the horizon reads shadow (`Lighting::key_cover`).
-    pub(crate) key_cover: svet_render::settings::KeyCover,
     /// `--entity-sun-shadow off|hard`: an entity's key shadow on a world face
     /// (`Lighting::entity_sun_shadow`).
     pub(crate) entity_sun_shadow: svet_render::settings::EntitySunShadow,
@@ -467,47 +455,10 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
     ]
 }
 
-/// The section's flags of the sky's light at a hit: the penumbra, the baked term's normal.
+/// The section's flags of the sky's light at a hit: the far light history and the baked term's
+/// normal.
 fn sky_light_flags() -> Vec<Flag<Parsing>> {
     vec![
-        Flag::value(
-            &["--penumbra"],
-            "disc|approach",
-            "the key light's penumbra: a ray to a random point of its disc a frame and its \
-                 running mean, or one ray to its centre scored by how close it passes the rock \
-                 beside it, taken as the value with no history [disc]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.penumbra = Some(v.named(
-                    svet_render::settings::Penumbra::from_name,
-                    "disc or approach",
-                )?);
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--key-far"],
-            "baked|column",
-            "the key light's visibility where a voxel is small on screen, with no ray and no \
-                 history: the store's baked value where fresh, else the column map's horizon \
-                 toward the sun; or the horizon alone [column]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.key_far =
-                    v.named(svet_render::settings::KeyFar::from_name, "baked or column")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--key-far-mix"],
-            "blend|step",
-            "inside the far normal's band under --key-far baked or column: the ray's mean \
-                 blended to the far estimate by the band's weight, or the estimate from its \
-                 half [step]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.key_far_mix =
-                    v.named(svet_render::settings::KeyFarMix::from_name, "blend or step")?;
-                Ok(())
-            },
-        ),
         Flag::value(
             &["--light-history-far"],
             "on|off",
@@ -537,36 +488,21 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
     ]
 }
 
-/// The section's flags of the key light on a cube face (Plan 0100): the source that adds it back
-/// under cover.
+/// The section's flags of the key light on a cube face: entity sun shadows.
 fn key_face_flags() -> Vec<Flag<Parsing>> {
-    vec![
-        Flag::value(
-            &["--entity-sun-shadow"],
-            "off|hard",
-            "an entity's shadow from the sun or moon on a world face: the light pass walks \
+    vec![Flag::value(
+        &["--entity-sun-shadow"],
+        "off|hard",
+        "an entity's shadow from the sun or moon on a world face: the light pass walks \
                  the entities alone toward the disc's centre and shows the silhouette [hard]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.entity_sun_shadow = v.named(
-                    svet_render::settings::EntitySunShadow::from_name,
-                    "off or hard",
-                )?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--key-cover"],
-            "off|ray",
-            "the source that adds the key light back on a cube face where its horizon reads \
-                 shadow, the larger of the two shown: one ray from the face's centre toward \
-                 the sun's disc centre, near [off]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.key_cover =
-                    v.named(svet_render::settings::KeyCover::from_name, "off or ray")?;
-                Ok(())
-            },
-        ),
-    ]
+        |p: &mut Parsing, v| {
+            p.args.outdoor.entity_sun_shadow = v.named(
+                svet_render::settings::EntitySunShadow::from_name,
+                "off or hard",
+            )?;
+            Ok(())
+        },
+    )]
 }
 
 /// The section's flags after the sky's light at a hit: the slow adapter's lever on the key

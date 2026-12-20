@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use svet_entity::{EntityId, EntitySet, Model, Part, Pose, PoseError};
+use svet_entity::{EntityId, EntitySet, Model, Part, PartPose, Pose, PoseError, Quat, Socket};
 use svet_render::internals::{EntityInstances, VolumePool};
 use svet_render::{ModelHandle, settings::BuildSettings};
 use svet_world::{Fixed3, Material, MaterialId, MaterialTable, Prefab};
@@ -281,4 +281,146 @@ fn a_removed_entity_leaves_a_ghost_leaf_once() {
     assert!(r.inst.walks(), "the last two leave ghosts");
     r.write();
     assert!(!r.inst.walks());
+}
+
+/// Plan 0163 Phase 2: quantized per-part world AABBs pack into words 29..32 with +0 B buffer
+/// growth, strictly bound each part's world box while skipping separated parts, and a socketed
+/// child entity's GPU instance tracks parent limb rotation with `INSTANCE_MOVED`.
+#[test]
+fn quantized_part_aabbs_and_socketed_child_instances() {
+    let mut r = Rig::new();
+    // 28-part model spread across a 3D grid so parts occupy small sub-boxes inside the leaf AABB.
+    let one = Arc::new(Prefab::new([2, 2, 2], vec![1; 8], None));
+    let mut ps = Vec::with_capacity(28);
+    for i in 0..28u8 {
+        ps.push(Part {
+            volume: one.clone(),
+            parent: (i > 0).then_some(0),
+            pivot: [256; 3],
+            detail: 1,
+            coarse: 1,
+        });
+    }
+    let model = Arc::new(Model::new(ps).expect("28 parts"));
+    let mut pose = Pose::rest(&model);
+    pose.root = Fixed3([40 * 256, 40 * 256, 20 * 256]);
+    for (i, pp) in pose.parts.iter_mut().enumerate().skip(1) {
+        pp.t = [
+            ((i as i32 % 4) * 8 - 12) * 256,
+            (((i as i32 / 4) % 4) * 8 - 12) * 256,
+            (i as i32 / 16) * 8 * 256,
+        ];
+    }
+    let h_parent = r.pool.upload(&model, &r.t).expect("room").handle;
+    let parent = r.set.insert(model.clone(), pose.clone()).expect("fits");
+    r.list.push((parent, h_parent));
+
+    // Socketed child entity attached to part 27 of the 28-part parent.
+    let child_model = parts(1, 2);
+    let h_child = r.pool.upload(&child_model, &r.t).expect("room").handle;
+    let child = r
+        .set
+        .insert(child_model.clone(), Pose::rest(&child_model))
+        .expect("fits");
+    r.set
+        .set_socket(
+            child,
+            Some(Socket {
+                parent,
+                part: 27,
+                local: PartPose {
+                    t: [4 * 256, 0, 0],
+                    q: Quat::IDENTITY,
+                },
+            }),
+        )
+        .expect("socket");
+    r.list.push((child, h_child));
+
+    r.write();
+    assert_eq!(r.inst.entities_drawn(), 2);
+    assert_eq!(r.inst.parts_drawn(), 29);
+
+    let (first, count) = r.run(parent);
+    assert_eq!(count, 28);
+    let leaf_box = r
+        .inst
+        .leaves()
+        .find(|&(_, f, _)| f == u32::from(first))
+        .expect("parent leaf")
+        .0;
+    let leaf_ext = [0, 1, 2].map(|a| (leaf_box[1][a] - leaf_box[0][a]) * (1.0 / 65535.0));
+    let words = r.inst.instance_words();
+    let display = svet_render::DisplayPose::of(&model, r.set.get(parent).unwrap().1).unwrap();
+    let mut volume_ratio_sum = 0.0f32;
+    let leaf_vol = (leaf_box[1][0] - leaf_box[0][0])
+        * (leaf_box[1][1] - leaf_box[0][1])
+        * (leaf_box[1][2] - leaf_box[0][2]);
+    for k in 0..28usize {
+        let base = (usize::from(first) + k) * 32;
+        let packed_sz = words[base + 28];
+        assert_eq!(
+            [
+                packed_sz & 0xFF,
+                (packed_sz >> 8) & 0xFF,
+                (packed_sz >> 16) & 0xFF
+            ],
+            [2, 2, 2]
+        );
+        let p2w = display.part_to_world(k).unwrap();
+        let mut plo = [0.0f32; 3];
+        let mut phi = [0.0f32; 3];
+        for a in 0..3 {
+            let w = words[base + 29 + a];
+            plo[a] = leaf_box[0][a] + leaf_ext[a] * (w & 0xFFFF) as f32;
+            phi[a] = leaf_box[0][a] + leaf_ext[a] * (w >> 16) as f32;
+        }
+        // Decoded AABB strictly contains all 8 corners of the part's world box.
+        for c in 0..8 {
+            let pt = [0, 1, 2].map(|a| if (c >> a) & 1 == 1 { 2.0f32 } else { 0.0 });
+            for a in 0..3 {
+                let w = p2w[a][3] + p2w[a][0] * pt[0] + p2w[a][1] * pt[1] + p2w[a][2] * pt[2];
+                assert!(
+                    plo[a] <= w && w <= phi[a],
+                    "part {k} axis {a}: {w} not in [{}, {}]",
+                    plo[a],
+                    phi[a]
+                );
+            }
+        }
+        volume_ratio_sum += (phi[0] - plo[0]) * (phi[1] - plo[1]) * (phi[2] - plo[2]) / leaf_vol;
+    }
+    // Each 2x2x2 part occupies a tiny fraction of the spread leaf box.
+    assert!(
+        volume_ratio_sum / 28.0 < 0.05,
+        "average part volume ratio too loose: {}",
+        volume_ratio_sum / 28.0
+    );
+
+    // Rotate parent part 27 by 90 degrees about z: child entity moves automatically and sets INSTANCE_MOVED.
+    let (c_first, _) = r.run(child);
+    let child_base = usize::from(c_first) * 32;
+    let before_t = [
+        f32::from_bits(words[child_base + 3]),
+        f32::from_bits(words[child_base + 7]),
+        f32::from_bits(words[child_base + 11]),
+    ];
+    pose.parts[27].q = Quat([11585, 0, 0, 11585]);
+    r.set.set_pose(parent, pose).expect("fits");
+    r.write();
+    let words2 = r.inst.instance_words();
+    assert_ne!(
+        words2[child_base + 26] & 1,
+        0,
+        "socketed child marked moved"
+    );
+    let after_t = [
+        f32::from_bits(words2[child_base + 3]),
+        f32::from_bits(words2[child_base + 7]),
+        f32::from_bits(words2[child_base + 11]),
+    ];
+    assert_ne!(
+        before_t, after_t,
+        "socketed child transform moved with parent limb"
+    );
 }

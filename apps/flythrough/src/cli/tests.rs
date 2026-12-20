@@ -947,13 +947,11 @@ fn the_start_lighting_is_the_shared_default_lighting() {
             exposure: base.exposure,
             lamp: base.lamp,
             lamp_bounce: base.lamp_bounce,
-            penumbra: base.penumbra,
             ..start
         },
         base
     );
     assert!(!start.lamp && start.lamp_bounce);
-    assert_eq!(start.penumbra, svet_render::settings::Penumbra::Disc);
     assert_eq!(
         (start.store_read, start.light_weights),
         (

@@ -1,11 +1,25 @@
-//! The editor's frame on the software adapter (Plan 0138 Phase 1): the run renders into the
-//! scene panel's target and the panels are drawn around it into the surface, the scene's
-//! texels reaching the surface as written.
+//! The editor's GPU tests on the software adapter (lavapipe):
+//! - `egui_gpu_timer_reads_nonzero_ms` (Plan 0164 Phase 1, `< 25 s` on lavapipe): runs `Editor`
+//!   over a minimal `InspectApp` and verifies non-zero `egui-wgpu` GPU `PassTimer` readout.
+//! - `overlays_pin_ab_split_and_top_down_contour_on_lavapipe` (Plan 0164 Phase 3, `< 25 s` on
+//!   lavapipe): verifies pinning reference frame A, splitting at `0.5` (left = A, right = live B),
+//!   and toggling the top-down elevation/contour map view.
+//! - `streamed_ruins_editor_settles_and_throttles_idle_redraws` (Plan 0164 Phase 4b, `< 15 s` on
+//!   lavapipe): drives a real streamed `Flythrough` (`--source ruins`) wrapped in `Editor`,
+//!   verifying `is_settled` and `is_idle_throttled` engage once residency and bake queue drain
+//!   (even while far/mid-band chunks hold coarse records), `plan_redraw` drops to `<= 2` redraws
+//!   per `1.5 s` of simulated idle time, and input / inspect commands wake immediately.
+//! - `the_scene_rect_is_the_runs_target` (Plan 0138 Phase 1, soak): renders `Flythrough` into
+//!   the scene panel's target and checks the scene's texels reach the surface byte for byte.
 
 use flythrough::app::Flythrough;
-use svet_app::{App, Gpu, Input};
-use svet_editor::app::{Editor, Layout};
+use std::time::{Duration, Instant};
+use svet_app::shell::{RedrawPlan, plan_redraw};
+use svet_app::{App, Flow, Gpu, Input, Pacing};
+use svet_editor::app::{Editor, IDLE_HEARTBEAT, InspectApp, Layout};
+use svet_editor::ui::overlay::DIVIDER_COLOR;
 use svet_render::wgpu;
+use svet_runtime::inspect::{ElevationGrid, Glance, Host, Session};
 
 /// The surface: 640 x 360, `Rgba8Unorm` as the headless shell makes it.
 const SIZE: [u32; 2] = [640, 360];
@@ -179,4 +193,565 @@ fn the_scene_rect_is_the_runs_target() {
     let (px, py) = (x + w + 4, y + h / 2);
     let at = ((py * SIZE[0] + px) * 4) as usize;
     assert_eq!(composed[at..at + 4], editor.panel_fill());
+    let egui_ms = editor
+        .read_egui_gpu_ms()
+        .expect("egui GPU pass timer on lavapipe");
+    assert!(
+        egui_ms > 0.0 && egui_ms.is_finite(),
+        "expected non-zero finite egui GPU pass time, got {egui_ms}"
+    );
+}
+
+struct SolidHost;
+
+impl Host for SolidHost {
+    fn contour(&mut self, size: u32, step: u32) -> Option<ElevationGrid> {
+        let mut heights = Vec::with_capacity((size * size) as usize);
+        let mut z_max = 0;
+        for y in 0..size {
+            for x in 0..size {
+                let z = ((x + y) * 3) as i32;
+                z_max = z_max.max(z);
+                heights.push(Some(z));
+            }
+        }
+        Some(ElevationGrid {
+            size,
+            step,
+            origin: [-32, -32],
+            range: [0, z_max],
+            heights,
+        })
+    }
+}
+
+/// Lightweight `InspectApp` clearing the offscreen scene texture to a solid colour and answering
+/// `svet-inspect` `contour` queries so GPU editor tests verify `egui-wgpu` timing and overlays
+/// without building a full voxel world.
+struct SolidApp {
+    color: wgpu::Color,
+    host: SolidHost,
+}
+
+impl App for SolidApp {
+    fn init(&mut self, _gpu: &Gpu) {}
+
+    fn frame(&mut self, gpu: &Gpu, _input: &Input, _dt: f32, surface: &wgpu::TextureView) -> Flow {
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("solid scene"),
+            });
+        {
+            let _pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("solid scene"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: surface,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(self.color),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+        }
+        gpu.queue.submit([enc.finish()]);
+        Flow::Continue
+    }
+}
+
+impl InspectApp for SolidApp {
+    fn inspect_line(&mut self, session: &mut Session, line: &str, out: &mut Vec<String>) {
+        session.handle(line, &mut self.host, out);
+    }
+
+    fn glance(&self, dt: f32) -> Option<Glance> {
+        Some(Glance {
+            frame_ms: dt * 1e3,
+            main_ms: 0.5,
+            bake_ms: None,
+            gpu_ms: None,
+        })
+    }
+
+    fn held(&self) -> Option<(bool, u64)> {
+        Some((true, 0))
+    }
+
+    fn camera_basis(&self) -> Option<[[f32; 3]; 3]> {
+        None
+    }
+
+    fn notice(&self) -> Option<&str> {
+        None
+    }
+
+    fn is_settled(&self) -> bool {
+        true
+    }
+}
+
+/// Plan 0164 Phase 1: `Editor` instruments the `egui-wgpu` render pass with `PassTimer` and
+/// reads back a finite, non-zero GPU pass duration on lavapipe (`< 25 s`).
+#[test]
+fn egui_gpu_timer_reads_nonzero_ms() {
+    let Some(adapter) = svet_render::test_support::software_adapter() else {
+        return;
+    };
+    let mut editor = Editor::new(SolidApp {
+        color: wgpu::Color {
+            r: 0.1,
+            g: 0.3,
+            b: 0.6,
+            a: 1.0,
+        },
+        host: SolidHost,
+    });
+    let (features, limits) = editor.device_request(&adapter);
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: features,
+        required_limits: limits,
+        ..Default::default()
+    }))
+    .expect("a device");
+    assert!(
+        device.features().contains(wgpu::Features::TIMESTAMP_QUERY),
+        "software adapter (lavapipe) must expose TIMESTAMP_QUERY for egui GPU pass timing"
+    );
+    let gpu = Gpu {
+        adapter,
+        device,
+        queue,
+        surface_format: FORMAT,
+        surface_color_space: None,
+        size: SIZE,
+    };
+    editor.init(&gpu);
+    let surface = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("surface"),
+        size: wgpu::Extent3d {
+            width: SIZE[0],
+            height: SIZE[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = surface.create_view(&wgpu::TextureViewDescriptor::default());
+    let input = Input::default();
+    for _ in 0..FRAMES {
+        editor.frame(&gpu, &input, 1.0 / 60.0, &view);
+    }
+    let ms = editor
+        .read_egui_gpu_ms()
+        .expect("egui PassTimer should be active");
+    assert!(
+        ms > 0.0 && ms.is_finite(),
+        "expected non-zero finite egui GPU pass duration, got {ms}"
+    );
+    assert_eq!(editor.egui_gpu_ms(), Some(ms));
+}
+
+/// Plan 0164 Phase 3: pinning reference frame A, splitting at `0.5` (left half matches pinned A,
+/// right half matches live B, divider drawn at midpoint), and toggling the top-down contour view
+/// on lavapipe (`< 25 s`).
+#[test]
+fn overlays_pin_ab_split_and_top_down_contour_on_lavapipe() {
+    let Some(adapter) = svet_render::test_support::software_adapter() else {
+        return;
+    };
+    let blue = wgpu::Color {
+        r: 0.1,
+        g: 0.3,
+        b: 0.6,
+        a: 1.0,
+    };
+    let orange = wgpu::Color {
+        r: 0.9,
+        g: 0.5,
+        b: 0.1,
+        a: 1.0,
+    };
+    let layout = Layout {
+        top: 24.0,
+        tools: 0.0,
+        bottom: 24.0,
+        dock: 0.0,
+        left: 0.0,
+        right: 200.0,
+        resizable: false,
+    };
+    let mut editor = Editor::with_layout(
+        SolidApp {
+            color: blue,
+            host: SolidHost,
+        },
+        layout,
+    );
+    let (features, limits) = editor.device_request(&adapter);
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: features,
+        required_limits: limits,
+        ..Default::default()
+    }))
+    .expect("a device");
+    let gpu = Gpu {
+        adapter,
+        device,
+        queue,
+        surface_format: FORMAT,
+        surface_color_space: None,
+        size: SIZE,
+    };
+    editor.init(&gpu);
+    let surface = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("surface"),
+        size: wgpu::Extent3d {
+            width: SIZE[0],
+            height: SIZE[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = surface.create_view(&wgpu::TextureViewDescriptor::default());
+    let input = Input::default();
+
+    // Frame 1: settle layout and pin BLUE as reference frame A.
+    editor.frame(&gpu, &input, 1.0 / 60.0, &view);
+    editor.overlay_mut().pin_reference();
+    editor.frame(&gpu, &input, 1.0 / 60.0, &view);
+    assert!(editor.overlay().pinned);
+    let [sx, sy, sw, sh] = editor.scene_rect();
+    assert!(sw >= 200 && sh >= 100);
+    let ref_tex = editor.reference_texture().expect("pinned reference A");
+    let ref_bytes = read(&gpu, ref_tex, [sw, sh]);
+    let blue_px = [ref_bytes[0], ref_bytes[1], ref_bytes[2], ref_bytes[3]];
+
+    // Frame 3: switch live scene B to ORANGE with A/B split at 0.5.
+    editor.app_mut().color = orange;
+    editor.overlay_mut().set_split(0.5);
+    editor.frame(&gpu, &input, 1.0 / 60.0, &view);
+    let live_bytes = read(&gpu, editor.scene_texture().expect("live B"), [sw, sh]);
+    let orange_px = [live_bytes[0], live_bytes[1], live_bytes[2], live_bytes[3]];
+    assert_ne!(blue_px, orange_px);
+
+    let composed = read(&gpu, &surface, SIZE);
+    let pixel_at = |buf: &[u8], px_x: u32, px_y: u32| -> [u8; 4] {
+        let i = ((px_y * SIZE[0] + px_x) * 4) as usize;
+        [buf[i], buf[i + 1], buf[i + 2], buf[i + 3]]
+    };
+    let mid_y = sy + sh / 2;
+    assert_eq!(
+        pixel_at(&composed, sx + sw / 4, mid_y),
+        blue_px,
+        "left half must match pinned reference A"
+    );
+    assert_eq!(
+        pixel_at(&composed, sx + (3 * sw) / 4, mid_y),
+        orange_px,
+        "right half must match live viewport B"
+    );
+    assert_eq!(
+        pixel_at(&composed, sx + sw / 2, mid_y),
+        DIVIDER_COLOR.to_array(),
+        "vertical split divider must be drawn at midpoint"
+    );
+
+    // Frame 4: toggle top-down elevation/contour map view.
+    editor.overlay_mut().contour_size = 16;
+    editor.overlay_mut().contour_step = 4;
+    editor.overlay_mut().set_contour(true);
+    editor.frame(&gpu, &input, 1.0 / 60.0, &view);
+    assert!(editor.overlay().grid.is_some());
+    let contour_buf = read(&gpu, &surface, SIZE);
+    let mut colors = std::collections::BTreeSet::new();
+    for cy in (OVERLAY_TOP + 4)..(sh - 4) {
+        for cx in 4..(sw - 4) {
+            colors.insert(pixel_at(&contour_buf, sx + cx, sy + cy));
+        }
+    }
+    assert!(
+        colors.len() >= 4,
+        "expected multi-band top-down contour map in viewport, got {} colors",
+        colors.len()
+    );
+    assert!(
+        !colors.contains(&orange_px),
+        "contour view must replace the live solid-orange viewport"
+    );
+}
+
+#[allow(
+    clippy::disallowed_methods,
+    reason = "anchor instant for simulated idle schedule verification"
+)]
+fn idle_anchor() -> Instant {
+    Instant::now()
+}
+
+/// Builds a real streamed `Flythrough` (`--source ruins --shot cliff`) wrapped in `Editor::new`
+/// on lavapipe (`160x90` render inside an `800x480` editor surface).
+fn init_streamed_ruins_editor(
+    adapter: wgpu::Adapter,
+) -> (Editor<Flythrough>, Gpu, wgpu::Texture, wgpu::TextureView) {
+    let args = flythrough::cli::parse_args_from(
+        [
+            "--headless",
+            "--source",
+            "ruins",
+            "--seed",
+            "1",
+            "--shot",
+            "cliff",
+            "--time",
+            "16:30",
+            "--lamp",
+            "off",
+            "--far-field",
+            "off",
+            "--residency",
+            "4,5",
+            "--light-radius",
+            "1",
+            "--pre-roll",
+            "off",
+            "--near",
+            "0",
+            "--coarse",
+            "16",
+            "--bake-slice",
+            "40,40,40",
+            "--queue-census",
+            "--render",
+            "160x90",
+            "--upscaler",
+            "off",
+        ]
+        .map(String::from)
+        .to_vec(),
+    )
+    .expect("ruins args parse");
+    let fly: Flythrough =
+        flythrough::setup::flythrough(flythrough::app::start_clock(), args).expect("flythrough");
+    let surface_size = [800, 480];
+    let mut editor = Editor::new(fly);
+    let (features, limits) = editor.device_request(&adapter);
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: features,
+        required_limits: limits,
+        ..Default::default()
+    }))
+    .expect("a device");
+    let gpu = Gpu {
+        adapter,
+        device,
+        queue,
+        surface_format: FORMAT,
+        surface_color_space: None,
+        size: surface_size,
+    };
+    editor.init(&gpu);
+    let surface = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("surface"),
+        size: wgpu::Extent3d {
+            width: surface_size[0],
+            height: surface_size[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = surface.create_view(&wgpu::TextureViewDescriptor::default());
+    (editor, gpu, surface, view)
+}
+
+/// Drives `plan_redraw` over `1.5 s` of simulated idle time on a settled `Editor`, asserting
+/// `<= 2` redraws (initial + 1 Hz heartbeat), `WaitUntil` mid-interval, and immediate wakes on
+/// both input and inspect commands.
+fn assert_idle_throttle_and_wakes(
+    editor: &mut Editor<Flythrough>,
+    gpu: &Gpu,
+    view: &wgpu::TextureView,
+) {
+    let input = Input::default();
+    let t0 = idle_anchor();
+    let step = Duration::from_millis(16);
+    let mut last_frame: Option<Instant> = None;
+    let mut redraws = 0u32;
+    for tick in 0..=94u32 {
+        let now = t0 + step * tick;
+        if now - t0 > Duration::from_millis(1500) {
+            break;
+        }
+        let plan = plan_redraw(
+            now,
+            last_frame,
+            None,
+            Pacing::Unthrottled,
+            editor.idle_redraw_interval(),
+            false,
+        );
+        if matches!(plan, RedrawPlan::RedrawNow(_)) {
+            redraws += 1;
+            let dt = last_frame.map_or(1.0 / 60.0, |prev| (now - prev).as_secs_f32());
+            last_frame = Some(now);
+            assert_eq!(editor.frame(gpu, &input, dt, view), Flow::Continue);
+            let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        }
+    }
+    assert!(
+        redraws <= 2,
+        "expected <= 2 redraws over 1.5 s settled idle on ruins, got {redraws}"
+    );
+    assert_eq!(redraws, 2);
+    assert!(editor.is_idle_throttled());
+    assert_eq!(editor.idle_redraw_interval(), Some(IDLE_HEARTBEAT));
+
+    // Mid-interval sleeps via WaitUntil, then wakes immediately on input.
+    let mid = last_frame.unwrap() + Duration::from_millis(200);
+    assert_eq!(
+        plan_redraw(
+            mid,
+            last_frame,
+            None,
+            Pacing::Unthrottled,
+            editor.idle_redraw_interval(),
+            false,
+        ),
+        RedrawPlan::WaitUntil(last_frame.unwrap() + IDLE_HEARTBEAT)
+    );
+    editor.mark_input_dirty();
+    assert!(!editor.is_idle_throttled());
+    assert_eq!(editor.idle_redraw_interval(), None);
+    assert!(matches!(
+        plan_redraw(
+            mid,
+            last_frame,
+            None,
+            Pacing::Unthrottled,
+            editor.idle_redraw_interval(),
+            false,
+        ),
+        RedrawPlan::RedrawNow(_)
+    ));
+    assert_eq!(editor.frame(gpu, &input, 0.2, view), Flow::Continue);
+    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    assert!(
+        editor.is_idle_throttled(),
+        "must return to idle throttle after handling input frame"
+    );
+
+    // Inspect command wakes immediately on that exact frame and confirms `in view: 0 waiting`.
+    let replies = editor.send_inspect_line("rows\tlight");
+    assert!(
+        replies
+            .iter()
+            .any(|line| line.contains("in view: 0 waiting")),
+        "expected settled light row with `in view: 0 waiting`, got {replies:?}"
+    );
+    assert!(!editor.is_idle_throttled());
+    assert_eq!(editor.idle_redraw_interval(), None);
+    assert!(matches!(
+        plan_redraw(
+            mid + Duration::from_millis(100),
+            Some(mid),
+            None,
+            Pacing::Unthrottled,
+            editor.idle_redraw_interval(),
+            false,
+        ),
+        RedrawPlan::RedrawNow(_)
+    ));
+    assert_eq!(editor.frame(gpu, &input, 0.1, view), Flow::Continue);
+    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    assert!(
+        editor.is_idle_throttled(),
+        "must return to idle throttle after inspect wake frame"
+    );
+}
+
+/// Plan 0164 Phase 4b: a real streamed `Flythrough` (`--source ruins`) wrapped in `Editor`
+/// stays unthrottled while streaming/baking, transitions `is_settled() == true` and
+/// `is_idle_throttled() == true` once residency and bake queue drain (even while mid/far-band
+/// chunks keep `coarse > 0` at their band's target tier), drops to `<= 2` redraws over `1.5 s`
+/// of simulated idle time, and wakes immediately on input or inspect commands (`< 15 s` on
+/// lavapipe).
+#[test]
+fn streamed_ruins_editor_settles_and_throttles_idle_redraws() {
+    let Some(adapter) = svet_render::test_support::software_adapter() else {
+        return;
+    };
+    let (mut editor, gpu, _surface, view) = init_streamed_ruins_editor(adapter);
+    let input = Input::default();
+
+    // Frame 1 must not engage idle throttling while streaming/baking is active.
+    assert_eq!(
+        editor.frame(&gpu, &input, 1.0 / 60.0, &view),
+        Flow::Continue
+    );
+    assert!(
+        !editor.app().is_settled(),
+        "frame 1 must not report settled while streaming/baking"
+    );
+    assert!(
+        !editor.is_idle_throttled(),
+        "editor must not throttle while streaming/baking"
+    );
+    assert_eq!(editor.idle_redraw_interval(), None);
+
+    // Step frames until the streamed ruins world and bake queue settle, confirming active baking
+    // holds off throttling past the 32-frame still-camera window.
+    let mut saw_unsettled_past_still_window = false;
+    let mut settled_at = None;
+    for frame in 2..=180u32 {
+        assert_eq!(
+            editor.frame(&gpu, &input, 1.0 / 60.0, &view),
+            Flow::Continue
+        );
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        if editor.app().is_settled() && editor.is_idle_throttled() {
+            settled_at = Some(frame);
+            break;
+        }
+        if frame > 32 {
+            saw_unsettled_past_still_window = true;
+            assert!(
+                !editor.is_idle_throttled(),
+                "editor must stay unthrottled while bake queue is still active (frame {frame})"
+            );
+            assert_eq!(editor.idle_redraw_interval(), None);
+        }
+    }
+    let settled_frame = settled_at.unwrap_or_else(|| {
+        let rows = editor.send_inspect_line("rows\tlight");
+        panic!(
+            "streamed ruins Editor did not settle within 180 frames: app.is_settled={}, editor.is_idle_throttled={}, light rows={rows:?}",
+            editor.app().is_settled(),
+            editor.is_idle_throttled(),
+        );
+    });
+    assert!(
+        settled_frame > 32 && saw_unsettled_past_still_window,
+        "ruins cliff must actively bake past the 32-frame still window before settling (settled at {settled_frame})"
+    );
+    assert!(editor.app().is_settled());
+    assert!(editor.is_idle_throttled());
+    assert_eq!(editor.idle_redraw_interval(), Some(IDLE_HEARTBEAT));
+
+    assert_idle_throttle_and_wakes(&mut editor, &gpu, &view);
 }

@@ -4,56 +4,6 @@
 use crate::cli::parse_args_from;
 use crate::test_support::argv;
 
-/// `--penumbra`: disc unless named (Plan 0098 Phase 4, the fly-through's `DEFAULT_PENUMBRA`),
-/// which the banner leaves out; approach reaches the lighting and the banner.
-#[test]
-fn penumbra_is_disc_unless_named() {
-    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert_eq!(
-        r.start_lighting().penumbra,
-        svet_render::settings::Penumbra::Disc
-    );
-    assert!(!r.start_modes(0.0).line().contains("penumbra"));
-    let r = parse_args_from(argv(&["--source", "outdoor", "--penumbra", "approach"])).unwrap();
-    assert_eq!(
-        r.start_lighting().penumbra,
-        svet_render::settings::Penumbra::Approach
-    );
-    assert!(r.start_modes(0.0).line().contains("penumbra approach, "));
-    assert!(parse_args_from(argv(&["--penumbra", "soft"])).is_err());
-}
-
-/// Plan 0095 Phases 2 and 4, the default Plan 0098 Phase 4's: `--key-far` is column with the
-/// step unless named, which the banner leaves out; `ray`, `baked` and `--key-far-mix blend`
-/// reach the lighting and the banner with a sky set.
-#[test]
-fn key_far_is_column_step_unless_named() {
-    use svet_render::settings::{KeyFar, KeyFarMix};
-    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    let l = r.start_lighting();
-    assert_eq!(
-        (l.key_far, l.key_far_mix),
-        (KeyFar::Column, KeyFarMix::Step)
-    );
-    assert!(!r.start_modes(0.0).line().contains("key far"));
-    let r = parse_args_from(argv(&["--source", "outdoor", "--key-far-mix", "blend"])).unwrap();
-    assert_eq!(r.start_lighting().key_far_mix, KeyFarMix::Blend);
-    assert!(
-        r.start_modes(0.0)
-            .line()
-            .contains("key far column, key far mix blend, ")
-    );
-    assert_eq!(
-        parse_args_from(argv(&["--source", "outdoor", "--key-far", "ray"])).err(),
-        Some("--key-far takes baked or column, not ray".to_owned())
-    );
-    let r = parse_args_from(argv(&["--source", "outdoor", "--key-far", "baked"])).unwrap();
-    assert_eq!(r.start_lighting().key_far, KeyFar::Baked);
-    assert!(r.start_modes(0.0).line().contains("key far baked, "));
-    assert!(parse_args_from(argv(&["--key-far", "far"])).is_err());
-    assert!(parse_args_from(argv(&["--key-far-mix", "fade"])).is_err());
-}
-
 /// `--sky-normal` and `--sky-bounce` reach the lighting and the banner; the defaults,
 /// smoothed and 0, are unnamed, and `face` is named.
 #[test]
@@ -223,42 +173,15 @@ fn an_arm_picked_at_start_is_built_while_loading() {
             .map(svet_runtime::startup::Stage::name)
             .collect::<Vec<_>>()
     };
-    let r = parse_args_from(argv(&["--source", "outdoor", "--penumbra", "disc"])).unwrap();
+    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
     assert!(!r.light_arms_at_start());
     assert!(!stages(&r).contains(&crate::run::loading::ARMS));
     let r = parse_args_from(argv(&["--source", "outdoor", "--sky", "off"])).unwrap();
     assert!(!r.light_arms_at_start());
-    for unpicked in [
-        &["--source", "outdoor", "--penumbra", "approach"][..],
-        &["--source", "outdoor"],
-    ] {
-        let r = parse_args_from(argv(unpicked)).unwrap();
-        assert!(!r.light_arms_at_start(), "{unpicked:?}");
-    }
-    for picked in [
-        &[
-            "--source",
-            "outdoor",
-            "--penumbra",
-            "disc",
-            "--leaf-shadow",
-            "absorb",
-        ][..],
-        &["--source", "outdoor", "--leaf-shadow", "absorb"],
-    ] {
-        let r = parse_args_from(argv(picked)).unwrap();
-        assert!(r.light_arms_at_start(), "{picked:?}");
-        assert_eq!(stages(&r)[1], crate::run::loading::ARMS, "{picked:?}");
-    }
-    let r = parse_args_from(argv(&[
-        "--source",
-        "outdoor",
-        "--penumbra",
-        "disc",
-        "--leaf-shadow",
-        "voxel",
-    ]))
-    .unwrap();
+    let r = parse_args_from(argv(&["--source", "outdoor", "--leaf-shadow", "absorb"])).unwrap();
+    assert!(r.light_arms_at_start());
+    assert_eq!(stages(&r)[1], crate::run::loading::ARMS);
+    let r = parse_args_from(argv(&["--source", "outdoor", "--leaf-shadow", "voxel"])).unwrap();
     assert!(!r.light_arms_at_start());
 }
 
@@ -469,13 +392,8 @@ fn the_cave_in_a_window_pre_rolls_full_and_the_outdoor_hills_near() {
 #[test]
 fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
     use crate::hud::HudRow;
-    use svet_render::settings::{KeyFar, KeyFarMix, Penumbra};
     let base = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
     let l = base.start_lighting();
-    assert_eq!(
-        (l.key_far, l.key_far_mix, l.penumbra),
-        (KeyFar::Column, KeyFarMix::Step, Penumbra::Disc)
-    );
     assert_eq!(base.start_look().far_normal, [4.0, 8.0]);
     assert!(l.light_history_far);
     let m = base.start_modes(0.0);
@@ -485,53 +403,39 @@ fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
         assert!(!banner.contains(word), "{word}: {banner}");
     }
 
-    let r = parse_args_from(argv(&[
-        "--source",
-        "outdoor",
-        "--key-far",
-        "baked",
-        "--key-far-mix",
-        "blend",
-        "--penumbra",
-        "approach",
-        "--far-normal",
-        "2,6",
-    ]))
-    .unwrap();
-    let k = r.start_lighting();
-    assert_eq!(
-        (k.key_far, k.key_far_mix, k.penumbra),
-        (KeyFar::Baked, KeyFarMix::Blend, Penumbra::Approach)
-    );
+    let r = parse_args_from(argv(&["--source", "outdoor", "--far-normal", "2,6"])).unwrap();
     assert_eq!(r.start_look().far_normal, [2.0, 6.0]);
-    let banner = r.start_modes(0.0).banner(0.0).unwrap().replace('\n', ", ");
-    assert!(
-        banner.contains("key far baked, key far mix blend, "),
-        "{banner}"
-    );
-    assert!(banner.contains("penumbra approach, "), "{banner}");
 
-    assert!(parse_args_from(argv(&["--source", "outdoor", "--calm"])).is_err());
-    assert!(parse_args_from(argv(&["--source", "outdoor", "--light-history", "on"])).is_err());
+    for retired in [
+        &["--source", "outdoor", "--calm"][..],
+        &["--source", "outdoor", "--light-history", "on"],
+        &["--source", "outdoor", "--key-far", "baked"],
+        &["--source", "outdoor", "--key-far-mix", "blend"],
+        &["--source", "outdoor", "--key-cover", "ray"],
+        &["--source", "outdoor", "--penumbra", "approach"],
+    ] {
+        assert!(parse_args_from(argv(retired)).is_err(), "{retired:?}");
+    }
 }
 
-/// No `--key-at` or `--key-horizon` flag stands (unknown arguments), and
-/// `--key-cover record` is refused by `--key-cover`'s own error, which names what it takes.
+/// Retired key-horizon flags fail to parse as unknown arguments.
 #[test]
 fn the_removed_key_settings_fail_to_parse() {
     let err = |a: &[&str]| parse_args_from(argv(a)).err();
-    assert_eq!(
-        err(&["--key-at", "face"]).as_deref(),
-        Some("unknown argument --key-at")
-    );
-    assert_eq!(
-        err(&["--key-horizon", "walk"]).as_deref(),
-        Some("unknown argument --key-horizon")
-    );
-    assert_eq!(
-        err(&["--key-cover", "record"]).as_deref(),
-        Some("--key-cover takes off or ray, not record")
-    );
+    for flag in [
+        "--key-at",
+        "--key-horizon",
+        "--key-far",
+        "--key-far-mix",
+        "--key-cover",
+        "--penumbra",
+    ] {
+        assert_eq!(
+            err(&[flag, "x"]).as_deref(),
+            Some(format!("unknown argument {flag}").as_str()),
+            "{flag}"
+        );
+    }
 }
 
 /// Plan 0140 Phase 4: `--entity-sun-shadow` is `hard` unless named, which the lighting row and
@@ -563,58 +467,6 @@ fn entity_sun_shadow_is_hard_unless_named() {
             parse_args_from(argv(&["--entity-sun-shadow", word])).err(),
             Some(format!("--entity-sun-shadow takes off or hard, not {word}"))
         );
-    }
-}
-
-/// Plan 0100 Phase 6: `--key-cover` is `off` unless named, which the lighting row and the banner
-/// leave out; `ray` reaches the lighting, the row and the banner; the withdrawn `ray-record`
-/// and `record` are refused; the debug page's `key cover` cycles the two and its row reads the
-/// value.
-#[test]
-fn key_cover_is_off_unless_named() {
-    use crate::hud::HudRow;
-    use svet_render::settings::KeyCover;
-    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert_eq!(r.start_lighting().key_cover, KeyCover::Off);
-    let m = r.start_modes(0.0);
-    assert!(!m.row(HudRow::Lighting).contains("key cover"));
-    assert!(!m.banner(0.0).unwrap().contains("key cover"));
-    {
-        let k = KeyCover::Ray;
-        let r = parse_args_from(argv(&["--source", "outdoor", "--key-cover", k.name()])).unwrap();
-        assert_eq!(r.start_lighting().key_cover, k);
-        let m = r.start_modes(0.0);
-        let want = format!("key cover {}, ", k.name());
-        let row = m.row(HudRow::Lighting);
-        assert!(row.contains(&want), "{row}");
-        let banner = m.banner(0.0).unwrap().replace('\n', ", ");
-        assert!(banner.contains(&want), "{banner}");
-    }
-    assert!(parse_args_from(argv(&["--key-cover", "both"])).is_err());
-    assert!(parse_args_from(argv(&["--key-cover", "ray-record"])).is_err());
-    assert!(parse_args_from(argv(&["--key-cover", "record"])).is_err());
-    let tog = crate::toggles::TOGGLES
-        .iter()
-        .find(|t| t.name == "key cover")
-        .unwrap();
-    let mut m = r.start_modes(0.0);
-    for want in ["key cover ray", "key cover off"] {
-        (tog.flip)(&mut m, 0.0);
-        assert_eq!((tog.get)(&m), want);
-    }
-}
-
-/// Plan 0100 Phase 9: every profile keeps `key cover` at its default (`off`), and `--profile`
-/// gives it as the profile holds it.
-#[test]
-fn the_profiles_keep_the_key_defaults() {
-    use svet_render::{Profile, RenderSettings, settings::KeyCover};
-    for p in Profile::ALL {
-        let want = RenderSettings::profile(p).lighting;
-        assert_eq!(want.key_cover, KeyCover::Off, "{}", p.name());
-        let r = parse_args_from(argv(&["--source", "outdoor", "--profile", p.name()])).unwrap();
-        let l = r.render_settings().lighting;
-        assert_eq!(l.key_cover, want.key_cover, "{}", p.name());
     }
 }
 

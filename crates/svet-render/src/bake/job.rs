@@ -156,21 +156,9 @@ pub(crate) struct BakeRun<'a> {
     /// The bake's sky rays (ADR-0070): 0 with no sky set, else [`BAKE_SKY_ON`] with the frame's
     /// coarse-shadow and shadow-style bits ([`BAKE_SKY_COARSE`], [`BAKE_SKY_STYLES`]).
     pub sky: u32,
-    /// The key light the bake draws its key rays toward (ADR-0079): its unit direction and
-    /// angular radius; `None` with no key light above the horizon, and the key words stay 0.
+    /// The key light the bake draws its key rays toward: `None` in production (ADR-0122: direct
+    /// sun shadows are traced in 3D, never baked into the light store).
     pub key: Option<([f32; 3], f32)>,
-}
-
-/// The key light a bake draws its key rays toward ([`BakeRun::key`]): the sky's `key` under
-/// [`crate::settings::KeyFar::Baked`] alone, the one setting whose light pass reads the baked
-/// key words; none under the others, so a record's key words stay 0
-/// ([`crate::bake::KEY_BAKED`] clear) and the queue opens no key-only re-bake. Switched to `Baked`, every block's sun stamp reads none and
-/// the re-key's scan marks it ([`crate::bake::queue`]'s `key_turned`).
-pub(crate) fn bake_key_of(
-    key_far: crate::settings::KeyFar,
-    key: Option<([f32; 3], f32)>,
-) -> Option<([f32; 3], f32)> {
-    key.filter(|_| key_far == crate::settings::KeyFar::Baked)
 }
 
 /// [`BakeRun::sky`]'s bits, `BakeJob.sky` in `bake.wgsl`.

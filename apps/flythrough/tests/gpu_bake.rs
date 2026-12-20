@@ -171,39 +171,6 @@ fn sun_sky(el: f32) -> svet_render::sky::Sky {
     )
 }
 
-/// Plan 0095 Phase 1 bar 3 (ADR-0046's identity rule for the key words, ADR-0079): the small box
-/// under a sun at elevation 40, under `key far baked` (the key words' one reader, which alone
-/// bakes them: Plan 0133 Phase 4): every record carries the key words (`KEY_BAKED`), and a
-/// second bake and one in batches of 7 faces read byte-equal blocks.
-#[test]
-fn the_key_words_bake_identically() {
-    let (writer, _) = small_box();
-    let Some(mut rig) = rig_on(writer, [16, 16], None) else {
-        return;
-    };
-    let counts = test_counts(256);
-    rig.frame.set_lighting(Lighting {
-        key_far: svet_render::settings::KeyFar::Baked,
-        ..rig.frame.lighting()
-    });
-    rig.frame.set_sky(Some(sun_sky(40.0)));
-    rig.bake(&counts);
-    let lit = rig.blocks();
-    let lit_records = records(&lit);
-    assert!(!lit_records.is_empty());
-    assert!(
-        lit_records.iter().all(|r| r[10] & (1 << 16) != 0),
-        "a record with no KEY_BAKED under a sun"
-    );
-    rig.bake(&counts);
-    assert_eq!(rig.blocks(), lit, "a second bake");
-    rig.bake(&BakeSettings {
-        batch_faces: 7,
-        ..counts.clone()
-    });
-    assert_eq!(rig.blocks(), lit, "batches of 7 faces");
-}
-
 /// Plan 0095 Phase 1 bar 3 (ADR-0070's no-sky form): the small box under the same sky with both
 /// bodies below the horizon (no key light): every record's emissive, tail and sky words equal
 /// those of the bake under the sun at elevation 40, and its two key words are zero.
@@ -1533,3 +1500,4 @@ fn a_sealed_pit_takes_no_sky_light_after_its_rebake() {
 
 include!("gpu_bake/glass.rs");
 include!("gpu_bake/residency.rs");
+include!("gpu_bake/dig_parity.rs");

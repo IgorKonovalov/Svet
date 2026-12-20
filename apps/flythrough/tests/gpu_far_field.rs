@@ -20,6 +20,8 @@ mod sky;
 mod start;
 #[path = "gpu_far_field/sun.rs"]
 mod sun;
+#[path = "gpu_far_field/sun_3d.rs"]
+mod sun_3d;
 use flythrough::test_support as support;
 
 use support::*;
