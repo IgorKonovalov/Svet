@@ -41,7 +41,13 @@ Following Plan 0138 (`svet-editor`) and Plan 0152 (`InspectApp` decoupling), thr
 - **Owner skill:** human
 - **What:** Launch `svet-editor` on Linux over `--source ruins` and `--source outdoor`, verify GPU idle drop when hands-off after settle, and test the A/B split slider and top-down worldgen contour view.
 - **Files touched:** `docs/plans/logs/0164.md`
-- **Done when:** The owner confirms `svet-editor` idles quietly at rest and approves the worldgen inspection controls.
+- **Done when:** The owner confirms `svet-editor` idles quietly at rest and approves the worldgen inspection controls (2026-12-20, `live/session0164.log` & `owner-stills/plan-0164/0164-p4-editor-focus-and-dual-hud.jpg`: owner approved closing after fixing live idle throttle, handing splitter focus hijack, embedded engine menu, and duplicate HUDs to Plan `0169`; `session0164.log` showed `120–150 fps` 80 s after `bake queue: empty`, triggering Phase 4b).
+
+### Phase 4b: Fix live `Flythrough::is_settled` and `Editor::is_idle_throttled` engagement
+- **Owner skill:** dev
+- **What:** Diagnose why `svet-editor` stayed at `120–150 fps` in `live/session0164.log` (`bake queue: empty`, `depth 0`, `jobs 0`, `0` in-view waiting, `0` pending chunks) and fix `Run::is_settled` (`apps/flythrough/src/run/frame.rs`), `Editor::is_idle_throttled` (`apps/editor/src/app.rs`), and/or `shell.rs` so a real settled `svet-editor` over streamed `ruins`/`outdoor` engages `1 Hz` `ControlFlow::WaitUntil` cleanly when idle (without stalling active bake, streaming, or input/UI response).
+- **Files touched:** `apps/flythrough/src/run/frame.rs`, `apps/editor/src/app.rs`, `crates/svet-app/src/shell.rs`, `apps/editor/tests/gpu_editor.rs`, `docs/plans/logs/0164.md`
+- **Done when:** A real streamed `Flythrough` wrapped in `Editor` (`apps/editor/tests/gpu_editor.rs` or `apps/flythrough/tests/cpu.rs`, `< 15 s` on lavapipe) transitions `is_settled() == true` and `is_idle_throttled() == true` after settling on `ruins`/`outdoor` (even when out-of-view chunks remain coarse or `depth == 0 && jobs == 0 && in_view_waiting == 0`), drops to `<= 2` redraws per `1.5 s` of simulated idle time, wakes immediately on input/inspect, and `ci-cheap.mjs` (`22/22`) exits 0.
 
 ## Data shapes
 
@@ -72,6 +78,7 @@ fn is_settled(&self) -> bool // true when camera still, tick held/idle, streamer
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-20 | orchestrator (owner) | 4 / 4b | Recorded Phase 4 window findings (3 editor UX issues handed to Plan `0169`) and added Phase 4b after `live/session0164.log` showed `120–150 fps` 80 s after `bake queue: empty`, to fix live `Flythrough::is_settled` / `Editor::is_idle_throttled` engagement before close. |
 
 ## Implementation log
 
@@ -80,7 +87,8 @@ fn is_settled(&self) -> bool // true when camera still, tick held/idle, streamer
 | 1: `svet-editor` settled idle-draw throttle and `egui` GPU pass timer | dev | done |
 | 2: Warm `--pre-roll near` mode and multi-shot batching in `rehearse-window.mjs` | dev | done |
 | 3: Top-down elevation/contour and A/B split worldgen inspection overlays in `svet-editor` | dev | done |
-| 4: Owner window on `svet-editor` idle throttle and worldgen overlays | human | not started |
+| 4: Owner window on `svet-editor` idle throttle and worldgen overlays | human | done |
+| 4b: Fix live `Flythrough::is_settled` and `Editor::is_idle_throttled` engagement | dev | not started |
 
 ### Notes
 
@@ -93,6 +101,6 @@ fn is_settled(&self) -> bool // true when camera still, tick held/idle, streamer
 - **Public API changed:** `svet_editor::app::InspectApp::is_settled` (default `false`), `svet_app::App::idle_redraw_interval` (default `None`), `svet_app::shell::{RedrawPlan, plan_redraw}`, `svet_runtime::inspect::{ElevationGrid, Host::contour, CONTOUR_DEFAULT_SIZE, CONTOUR_DEFAULT_STEP}`
 - **Budget readings:** `docs/nfr.md` §2 RTX 3080 ABBA (`live/p1-abba/`, Floor 1080p `ruins`, loaded/capped): wall `+0.56 ms`, egui CPU `+0.57 ms`, `egui` GPU `PassTimer` `0.039 ms` p50 (`0.062-0.070 ms` p99), total GPU `+0.047 ms`
 - **Tip check:** exit 0 (Phases 1-3; Phase 4 human pending)
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none (Phase 4 findings recorded 2026-12-20; UX items handed to Plan `0169`)
 
 ## Followups
