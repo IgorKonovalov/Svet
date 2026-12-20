@@ -51,9 +51,28 @@ impl Layout {
     /// The scene panel's size in pixels in a window of `size` at one pixel per point, before
     /// the first layout reads it.
     pub fn scene_guess(&self, size: [u32; 2]) -> [u32; 2] {
-        let w = (size[0] as f32 - self.left - self.right).max(1.0);
-        let h = (size[1] as f32 - self.top - self.tools - self.bottom - self.dock).max(1.0);
-        [w as u32, h as u32]
+        self.scene_guess_scaled(size, 1.0)
+    }
+
+    /// The scene panel's size in physical pixels in a window of `size` at `scale_factor` pixels
+    /// per point (ADR-0124), matching [`snap`] on Frame 1 so HiDPI startup does not reallocate.
+    pub fn scene_guess_scaled(&self, size: [u32; 2], scale_factor: f32) -> [u32; 2] {
+        let ppp = if scale_factor.is_finite() && scale_factor > 0.0 {
+            scale_factor
+        } else {
+            1.0
+        };
+        let screen_w_pt = size[0] as f32 / ppp;
+        let screen_h_pt = size[1] as f32 / ppp;
+        let rect = egui::Rect::from_min_max(
+            egui::pos2(self.left, self.top + self.tools),
+            egui::pos2(
+                (screen_w_pt - self.right).max(self.left),
+                (screen_h_pt - self.bottom - self.dock).max(self.top + self.tools),
+            ),
+        );
+        let [_, _, w, h] = snap(rect, ppp, size);
+        [w, h]
     }
 }
 
@@ -80,6 +99,9 @@ pub struct Chrome {
     pub keys: bool,
     /// Viewport inspection overlays (top-down contour map and A/B vertical split).
     pub overlay: OverlayState,
+    /// Whether any resizable panel splitter (`dock`, `scene`, `inspector`) is currently being
+    /// dragged; suppresses offscreen target reallocation until pointer release (ADR-0124).
+    pub splitter_dragging: bool,
 }
 
 /// The glance row's words: the frame, the main thread, the bake thread and the GPU in
@@ -164,6 +186,7 @@ impl Chrome {
         screen: [u32; 2],
     ) -> (Vec<String>, [u32; 4], bool) {
         let mut send = Vec::new();
+        self.splitter_dragging = false;
         if !self.full {
             self.sides(ui, &mut send);
         }
@@ -216,17 +239,29 @@ impl Chrome {
         egui::Panel::bottom("status")
             .exact_size(l.bottom)
             .resizable(false)
+            .frame(
+                egui::Frame::side_top_panel(ui.style()).inner_margin(egui::Margin::symmetric(8, 1)),
+            )
             .show(ui, |ui| self.model.draw_status(ui, &self.status));
         if l.dock > 0.0 {
-            sized(egui::Panel::bottom("dock"), l.dock, l.resizable)
-                .show(ui, |ui| send.extend(self.model.draw_dock(ui)));
+            sized(egui::Panel::bottom("dock"), l.dock, l.resizable).show(ui, |ui| {
+                ui.set_min_height(ui.available_height());
+                send.extend(self.model.draw_dock(ui));
+            });
+            self.splitter_dragging |= panel_resize_dragged(ui, "dock");
         }
         if l.left > 0.0 {
-            sized(egui::Panel::left("scene"), l.left, l.resizable)
-                .show(ui, |ui| self.model.draw_scene(ui));
+            sized(egui::Panel::left("scene"), l.left, l.resizable).show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                self.model.draw_scene(ui);
+            });
+            self.splitter_dragging |= panel_resize_dragged(ui, "scene");
         }
-        sized(egui::Panel::right("inspector"), l.right, l.resizable)
-            .show(ui, |ui| send.extend(self.model.draw(ui)));
+        sized(egui::Panel::right("inspector"), l.right, l.resizable).show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            send.extend(self.model.draw(ui));
+        });
+        self.splitter_dragging |= panel_resize_dragged(ui, "inspector");
     }
 
     /// The main menu: File, the fly-through's menus, Help; then the input hint.
@@ -363,6 +398,15 @@ impl Chrome {
             });
         self.keys = open;
     }
+}
+
+/// Whether `egui`'s internal resize handle for the panel named `name` is actively being dragged.
+fn panel_resize_dragged(ui: &egui::Ui, name: &str) -> bool {
+    let resize_id = ui
+        .scope_id()
+        .with_salt(egui::IdSalt::new(name))
+        .with("__resize");
+    ui.ctx().dragged_id() == Some(resize_id)
 }
 
 /// The world's axes as the camera sees them, in `rect`'s bottom-left corner: x red, y green,

@@ -1,6 +1,6 @@
 # 0169: Editor smoothness, RMB focus, HUD and inspector
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress, 2026-12-20
 > **Created:** 2026-12-19
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0124, ADR-0115, ADR-0009, ADR-0107
@@ -93,13 +93,15 @@ pub enum Widget<'a> {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Compositor pacing, immediate cursor grab, HiDPI sizing and UV-cropped splitter drag | dev | not started |
+| 1: Compositor pacing, immediate cursor grab, HiDPI sizing and UV-cropped splitter drag | dev | done |
 | 2: RMB-hold flight, `Tab` latch and dirty-driven `Model::refresh` | dev | not started |
 | 3: Embedded bitmap-HUD suppression, `egui` viewport pills and pure `F11` | dev | not started |
 | 4: Sliders, `ComboBox` choices and live Scene Hierarchy instances | dev | not started |
 | 5: Owner window on `svet-editor` smoothness, RMB navigation and HUD pills | human | not started |
 
 ### Notes
+
+- Phase 1: also touched `apps/flythrough/src/cli/{mod,flags,parse}.rs` (track explicit `--pace` flag so `svet-editor` defaults to `Pacing::Compositor` unless `--pace` overrides), `apps/editor/src/main.rs` (apply `Pacing::Compositor` default), `apps/editor/src/ui/overlay.rs` (`viewport_uv_crop` + `ViewportTextures::scene_size`), and `apps/editor/tests/cpu.rs` (`ViewportTextures` field). Added `App::set_scale_factor` default method and `svet_app::shell::CursorState` helper so HiDPI scale factor reaches `Editor::init` before Frame 1 and `svet-app` tests verify immediate cursor transitions headlessly.
 
 ### Close triggers
 

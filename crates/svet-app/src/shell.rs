@@ -70,6 +70,13 @@ pub trait App {
         false
     }
 
+    /// Called once the window exists, before [`init`](Self::init), and on monitor DPI changes,
+    /// with the window's scale factor (`window.scale_factor() as f32`). Not called without a
+    /// window.
+    fn set_scale_factor(&mut self, scale_factor: f32) {
+        let _ = scale_factor;
+    }
+
     /// Called once the device exists, before the first frame.
     fn init(&mut self, gpu: &Gpu);
 
@@ -117,6 +124,46 @@ pub trait App {
     /// The default returns `None`.
     fn idle_redraw_interval(&self) -> Option<Duration> {
         None
+    }
+}
+
+/// Tracks the cursor hold applied to the window so [`Shell`] honours [`App::cursor`] at window
+/// creation and immediately after every [`App::window_event`] transition instead of waiting for
+/// the next redraw.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CursorState {
+    lock_cursor: bool,
+    applied: Cursor,
+}
+
+impl CursorState {
+    /// Initializes cursor state at window creation from `lock_cursor` and `app.cursor()`.
+    /// Returns `Some(Cursor::Grabbed)` only when both `lock_cursor` is true and `app.cursor()`
+    /// requests [`Cursor::Grabbed`]; an app starting with [`Cursor::Free`] stays unlocked.
+    pub fn initial<A: App + ?Sized>(lock_cursor: bool, app: &A) -> (Self, Option<Cursor>) {
+        let want = app.cursor();
+        let state = Self {
+            lock_cursor,
+            applied: want,
+        };
+        let apply = (lock_cursor && want == Cursor::Grabbed).then_some(Cursor::Grabbed);
+        (state, apply)
+    }
+
+    /// The last cursor mode reported by the app.
+    pub fn current(&self) -> Cursor {
+        self.applied
+    }
+
+    /// Reconciles the applied cursor mode with `app.cursor()` immediately after a window event
+    /// or before a frame. Returns `Some(new_cursor)` when the OS window grab must change.
+    pub fn sync<A: App + ?Sized>(&mut self, app: &A) -> Option<Cursor> {
+        let want = app.cursor();
+        if want == self.applied {
+            return None;
+        }
+        self.applied = want;
+        self.lock_cursor.then_some(want)
     }
 }
 
@@ -284,6 +331,7 @@ pub fn run<A: App>(config: ShellConfig, app: A) -> Result<(), ShellError> {
     );
     event_loop.set_control_flow(config.pacing.control_flow());
     let started = config.start.unwrap_or_else(now);
+    let (cursor, _) = CursorState::initial(config.lock_cursor, &app);
     let mut shell = Shell {
         started,
         presented: false,
@@ -294,7 +342,7 @@ pub fn run<A: App>(config: ShellConfig, app: A) -> Result<(), ShellError> {
         last_frame: None,
         next_deadline: None,
         times: ShellTimes::default(),
-        cursor: Cursor::Grabbed,
+        cursor,
         gate: WindowGate::new([1, 1]),
         wake_now: false,
         error: None,
@@ -652,7 +700,7 @@ struct Shell<A> {
     /// and the last present.
     times: ShellTimes,
     /// The pointer's hold the shell last applied ([`App::cursor`]).
-    cursor: Cursor,
+    cursor: CursorState,
     /// Window focus and minimized/size gate.
     gate: WindowGate,
     /// Input or window-state change arrived since the last drawn frame; wakes an idle sleep.
@@ -850,8 +898,10 @@ impl<A: App> Shell<A> {
             caps.present_modes
         );
 
-        if self.config.lock_cursor {
-            grab(&window, Cursor::Grabbed);
+        let (cursor, apply) = CursorState::initial(self.config.lock_cursor, &self.app);
+        self.cursor = cursor;
+        if let Some(mode) = apply {
+            grab(&window, mode);
         }
 
         let info = adapter.get_info();
@@ -927,12 +977,8 @@ impl<A: App> Shell<A> {
         let view = texture
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());
-        let cursor = self.app.cursor();
-        if cursor != self.cursor {
-            self.cursor = cursor;
-            if self.config.lock_cursor {
-                grab(&state.window, cursor);
-            }
+        if let Some(mode) = self.cursor.sync(&self.app) {
+            grab(&state.window, mode);
         }
         self.app.poll(&mut self.input);
         self.app.shell_times(std::mem::take(&mut self.times));
@@ -963,6 +1009,8 @@ impl<A: App> ApplicationHandler for Shell<A> {
         match self.create(event_loop) {
             Ok(state) => {
                 self.gate = WindowGate::new(state.gpu.size);
+                self.app
+                    .set_scale_factor(state.window.scale_factor() as f32);
                 self.splash(&state);
                 self.app.init(&state.gpu);
                 self.mark("app initialised");
@@ -984,7 +1032,13 @@ impl<A: App> ApplicationHandler for Shell<A> {
             self.wake_now = true;
         }
         let consumed = match self.state.as_ref() {
-            Some(state) => self.app.window_event(&state.window, &event),
+            Some(state) => {
+                let consumed = self.app.window_event(&state.window, &event);
+                if let Some(mode) = self.cursor.sync(&self.app) {
+                    grab(&state.window, mode);
+                }
+                consumed
+            }
             None => false,
         };
         if let Some(raw) = Raw::of(&event) {
@@ -1015,12 +1069,15 @@ impl<A: App> ApplicationHandler for Shell<A> {
                     event_loop.set_control_flow(ControlFlow::Wait);
                 }
             }
+            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
+                self.app.set_scale_factor(scale_factor as f32);
+            }
             WindowEvent::Focused(focused) => {
                 if let Some(cursor) = self.gate.on_focus(
                     focused,
                     &mut self.input,
                     self.config.lock_cursor,
-                    self.cursor,
+                    self.cursor.current(),
                 ) && let Some(state) = self.state.as_ref()
                 {
                     grab(&state.window, cursor);
@@ -1033,7 +1090,7 @@ impl<A: App> ApplicationHandler for Shell<A> {
 
     fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
         if let DeviceEvent::MouseMotion { delta } = event
-            && self.gate.accept_mouse_motion(self.cursor)
+            && self.gate.accept_mouse_motion(self.cursor.current())
         {
             self.input.add_mouse_delta(delta.0, delta.1);
             self.wake_now = true;

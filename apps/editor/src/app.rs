@@ -126,6 +126,9 @@ pub struct Editor<A> {
     ref_scene: Option<Scene>,
     /// Rasterized top-down elevation/contour map texture managed by `egui`.
     contour_tex: Option<egui::TextureHandle>,
+    /// Window scale factor (`pixels_per_point`) supplied before `init` and on DPI changes so
+    /// `scene_guess_scaled` matches Frame 1's `scene_px` without reallocating (ADR-0124).
+    scale_factor: f32,
     /// The size the run was last told of (its `init` or `resized`).
     run_size: [u32; 2],
     /// The scene panel's rect in pixels, `[x, y, w, h]`, from the last layout.
@@ -216,6 +219,7 @@ impl<A: InspectApp> Editor<A> {
             scene: None,
             ref_scene: None,
             contour_tex: None,
+            scale_factor: 1.0,
             run_size: [0, 0],
             scene_px: [0, 0, 0, 0],
             release: false,
@@ -223,6 +227,34 @@ impl<A: InspectApp> Editor<A> {
             egui_repaint_now: false,
             frames: 0,
         }
+    }
+
+    /// Sets the window scale factor (`pixels_per_point`) used for HiDPI initial target sizing.
+    pub fn set_scale_factor(&mut self, scale_factor: f32) {
+        if scale_factor.is_finite() && scale_factor > 0.0 {
+            self.scale_factor = scale_factor;
+        }
+    }
+
+    /// Initializes `run_size` using the HiDPI startup guess (`scene_guess_scaled`) for CPU-only
+    /// layout tests that mirror [`App::init`].
+    pub fn init_layout_for(&mut self, surface_size: [u32; 2]) -> [u32; 2] {
+        let size = self
+            .chrome
+            .layout
+            .scene_guess_scaled(surface_size, self.scale_factor);
+        self.run_size = size;
+        size
+    }
+
+    /// The size in physical pixels the hosted app was last initialised or resized to.
+    pub fn run_size(&self) -> [u32; 2] {
+        self.run_size
+    }
+
+    /// Whether a resizable panel splitter is currently being dragged.
+    pub fn splitter_dragging(&self) -> bool {
+        self.chrome.splitter_dragging
     }
 
     /// The scene panel's rect in pixels, `[x, y, w, h]`, from the last frame's layout.
@@ -460,6 +492,64 @@ impl<A: InspectApp> Editor<A> {
         }
     }
 
+    /// Runs one `egui` layout pass and sends any panel commands without touching a GPU device,
+    /// returning `Some([w, h])` when `fit_scene` would reallocate and invoke `InspectApp::resized`
+    /// (suppressed mid-splitter-drag and committed on pointer release, ADR-0124).
+    pub fn step_ui_cpu(
+        &mut self,
+        raw: egui::RawInput,
+        surface_size: [u32; 2],
+        dt: f32,
+    ) -> Option<[u32; 2]> {
+        let textures = ViewportTextures {
+            scene_size: (self.run_size[0] > 0 && self.run_size[1] > 0).then_some(self.run_size),
+            ..ViewportTextures::default()
+        };
+        let (mut full, send, _, egui_repaint_now) =
+            self.run_ui_pass(raw, textures, surface_size, dt);
+        full.textures_delta.clear();
+        self.send(&send);
+        let target = [self.scene_px[2], self.scene_px[3]];
+        let resize = (!self.chrome.splitter_dragging && self.run_size != target).then(|| {
+            self.run_size = target;
+            target
+        });
+        self.note_frame_drawn(egui_repaint_now, !send.is_empty());
+        resize
+    }
+
+    /// Shared `egui` UI layout pass used by both [`App::frame`] and [`Self::step_ui_cpu`].
+    fn run_ui_pass(
+        &mut self,
+        raw: egui::RawInput,
+        textures: ViewportTextures,
+        surface_size: [u32; 2],
+        dt: f32,
+    ) -> (egui::FullOutput, Vec<String>, bool, bool) {
+        let ctx = self.ctx.clone();
+        let mut send = Vec::new();
+        let mut overlay_changed = false;
+        let c = &mut self.chrome;
+        c.glance = self.app.glance(dt).as_ref().map(glance_words);
+        c.held = self.app.held();
+        c.basis = self.app.camera_basis();
+        if let Some(n) = self.app.notice()
+            && c.model.log.lines.last().is_none_or(|(_, last)| last != n)
+        {
+            let at = ctx.input(|i| i.time);
+            c.model.log.push(at, n);
+        }
+        let full = ctx.run_ui(raw, |ui| {
+            (send, self.scene_px, overlay_changed) =
+                self.chrome.panels_with_overlays(ui, textures, surface_size);
+        });
+        let egui_repaint_now = full
+            .viewport_output
+            .get(&egui::ViewportId::ROOT)
+            .is_some_and(|v| v.repaint_delay.is_zero());
+        (full, send, overlay_changed, egui_repaint_now)
+    }
+
     /// Sends `lines` over the run, then the tree's ask when one is due.
     fn send(&mut self, lines: &[String]) {
         let mut link = RunLink {
@@ -556,6 +646,10 @@ impl<A: InspectApp> App for Editor<A> {
         self.app.splash(gpu, surface)
     }
 
+    fn set_scale_factor(&mut self, scale_factor: f32) {
+        Editor::set_scale_factor(self, scale_factor);
+    }
+
     fn init(&mut self, gpu: &Gpu) {
         // Dithering off and nearest sampling: the scene's texels reach the surface as the run
         // wrote them.
@@ -565,7 +659,10 @@ impl<A: InspectApp> App for Editor<A> {
             egui_wgpu::RendererOptions::PREDICTABLE,
         ));
         self.egui_timer = PassTimer::new(&gpu.device, &gpu.queue);
-        let size = self.chrome.layout.scene_guess(gpu.size);
+        let size = self
+            .chrome
+            .layout
+            .scene_guess_scaled(gpu.size, self.scale_factor);
         self.run_size = size;
         self.app.init(&scene_gpu(gpu, size));
         self.fit_scene(gpu, size);
@@ -673,39 +770,24 @@ impl<A: InspectApp> App for Editor<A> {
             )),
             ..Default::default()
         });
-        let ctx = self.ctx.clone();
         let textures = ViewportTextures {
             scene: self.scene.as_ref().map(|s| s.id),
+            scene_size: self.scene.as_ref().map(|s| s.size),
             reference: self.ref_scene.as_ref().map(|s| s.id),
             contour: self.contour_tex.as_ref().map(egui::TextureHandle::id),
         };
-        let mut send = Vec::new();
-        let mut overlay_changed = false;
-        let c = &mut self.chrome;
-        c.glance = self.app.glance(dt).as_ref().map(glance_words);
-        c.held = self.app.held();
-        c.basis = self.app.camera_basis();
-        if let Some(n) = self.app.notice()
-            && c.model.log.lines.last().is_none_or(|(_, last)| last != n)
-        {
-            let at = ctx.input(|i| i.time);
-            c.model.log.push(at, n);
-        }
-        let full = ctx.run_ui(raw, |ui| {
-            (send, self.scene_px, overlay_changed) =
-                self.chrome.panels_with_overlays(ui, textures, gpu.size);
-        });
-        let egui_repaint_now = full
-            .viewport_output
-            .get(&egui::ViewportId::ROOT)
-            .is_some_and(|v| v.repaint_delay.is_zero());
+        let (full, send, overlay_changed, egui_repaint_now) =
+            self.run_ui_pass(raw, textures, gpu.size, dt);
         self.send(&send);
         let [_, _, w, h] = self.scene_px;
-        self.fit_scene(gpu, [w, h]);
+        if self.scene.is_none() || !self.chrome.splitter_dragging {
+            self.fit_scene(gpu, [w, h]);
+        }
         let flow = match &self.scene {
             Some(s) => {
                 let view = s.view.clone();
-                self.app.frame(&scene_gpu(gpu, [w, h]), input, dt, &view)
+                let size = s.size;
+                self.app.frame(&scene_gpu(gpu, size), input, dt, &view)
             }
             None => Flow::Continue,
         };

@@ -266,6 +266,7 @@ mod overlay {
         };
         let textures = ViewportTextures {
             scene: Some(egui::TextureId::Managed(1)),
+            scene_size: None,
             reference: Some(egui::TextureId::Managed(2)),
             contour: None,
         };

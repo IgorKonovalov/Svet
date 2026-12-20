@@ -296,6 +296,19 @@ impl Flythrough {
         self.run.as_ref()?.glance(dt)
     }
 
+    /// Overrides the default pacing when `--pace` was not explicitly passed on the CLI
+    /// (ADR-0124: `svet-editor` defaults active frames to `Pacing::Compositor`).
+    pub fn set_default_pace(&mut self, pace: svet_app::Pacing) {
+        if !self.args.pace_set {
+            self.args.pace = pace;
+        }
+    }
+
+    /// The resolved frame pacing for the windowed shell.
+    pub fn pacing(&self) -> svet_app::Pacing {
+        self.args.pace
+    }
+
     /// Whether camera, simulation tick, streamer and bake queue are settled so `svet-editor`
     /// may throttle idle redraws to a 1 Hz glance heartbeat.
     pub fn is_settled(&self) -> bool {

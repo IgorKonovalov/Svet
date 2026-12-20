@@ -18,10 +18,41 @@ const DIVIDER_HIT_HALF: f32 = 8.0;
 pub struct ViewportTextures {
     /// Live scene offscreen target (`B`).
     pub scene: Option<egui::TextureId>,
+    /// Physical pixel dimensions of `scene`, used to UV-crop 1:1 while a splitter drags (ADR-0124).
+    pub scene_size: Option<[u32; 2]>,
     /// Pinned reference capture (`A`), when captured.
     pub reference: Option<egui::TextureId>,
     /// Rasterized top-down elevation/contour map texture, when available.
     pub contour: Option<egui::TextureId>,
+}
+
+/// Computes the 1:1 texel draw rect, UV rect and whether a backdrop fill is needed when painting
+/// a held offscreen scene texture of `tex_size` physical pixels into viewport rect `r` (`px` in
+/// physical pixels at `ppp` pixels per point) during an active splitter drag (ADR-0124).
+pub fn viewport_uv_crop(
+    r: egui::Rect,
+    px: [u32; 4],
+    ppp: f32,
+    tex_size: [u32; 2],
+) -> (egui::Rect, egui::Rect, bool) {
+    let tex_w = tex_size[0].max(1);
+    let tex_h = tex_size[1].max(1);
+    if px[2] == tex_w && px[3] == tex_h {
+        return (
+            r,
+            egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+            false,
+        );
+    }
+    let vis_w = px[2].min(tex_w);
+    let vis_h = px[3].min(tex_h);
+    let u_max = vis_w as f32 / tex_w as f32;
+    let v_max = vis_h as f32 / tex_h as f32;
+    let draw_rect =
+        egui::Rect::from_min_size(r.min, egui::vec2(vis_w as f32 / ppp, vis_h as f32 / ppp));
+    let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(u_max, v_max));
+    let needs_backdrop = px[2] > tex_w || px[3] > tex_h;
+    (draw_rect, uv, needs_backdrop)
 }
 
 /// Interactive state for the editor viewport overlay bar.
@@ -216,8 +247,12 @@ impl OverlayState {
         }
 
         if let Some(id) = textures.scene {
-            let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-            ui.painter().image(id, r, uv, egui::Color32::WHITE);
+            let tex_size = textures.scene_size.unwrap_or([px[2], px[3]]);
+            let (draw_rect, uv, needs_backdrop) = viewport_uv_crop(r, px, ppp, tex_size);
+            if needs_backdrop {
+                ui.painter().rect_filled(r, 0.0, egui::Color32::BLACK);
+            }
+            ui.painter().image(id, draw_rect, uv, egui::Color32::WHITE);
         }
         false
     }

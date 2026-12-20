@@ -568,3 +568,270 @@ fn external_inspect_app_embeds_editor_without_flythrough() {
     assert_eq!(link.send("pause"), ["ok\tpaused\t0"]);
     assert_eq!(link.send("step"), ["ok\tpaused\t1"]);
 }
+
+/// Minimal headless `InspectApp` used by CPU-only editor interaction and layout tests.
+#[derive(Default)]
+struct StubInspectApp;
+
+impl svet_app::App for StubInspectApp {
+    fn init(&mut self, _gpu: &svet_app::Gpu) {}
+
+    fn frame(
+        &mut self,
+        _gpu: &svet_app::Gpu,
+        _input: &svet_app::Input,
+        _dt: f32,
+        _surface: &svet_render::wgpu::TextureView,
+    ) -> svet_app::Flow {
+        svet_app::Flow::Continue
+    }
+}
+
+impl svet_editor::app::InspectApp for StubInspectApp {
+    fn inspect_line(
+        &mut self,
+        _session: &mut svet_runtime::inspect::Session,
+        _line: &str,
+        _out: &mut Vec<String>,
+    ) {
+    }
+
+    fn glance(&self, _dt: f32) -> Option<svet_runtime::inspect::Glance> {
+        None
+    }
+
+    fn held(&self) -> Option<(bool, u64)> {
+        Some((true, 0))
+    }
+
+    fn camera_basis(&self) -> Option<[[f32; 3]; 3]> {
+        None
+    }
+
+    fn notice(&self) -> Option<&str> {
+        None
+    }
+}
+
+fn raw_input(screen_px: [u32; 2], ppp: f32, time: f64, events: Vec<egui::Event>) -> egui::RawInput {
+    let mut raw = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(screen_px[0] as f32 / ppp, screen_px[1] as f32 / ppp),
+        )),
+        time: Some(time),
+        events,
+        ..Default::default()
+    };
+    raw.viewports
+        .entry(egui::ViewportId::ROOT)
+        .or_default()
+        .native_pixels_per_point = Some(ppp);
+    raw
+}
+
+/// Plan 0169 Phase 1: HiDPI `ppp = 2.0` `init` matches Frame 1's `scene_px` with zero Frame-1
+/// target reallocation.
+#[test]
+fn hidpi_init_matches_frame_one_without_reallocation() {
+    use svet_editor::app::Editor;
+
+    let hidpi_surface = [2560, 1440];
+    let mut hidpi_editor = Editor::new(StubInspectApp);
+    hidpi_editor.set_scale_factor(2.0);
+    let init_size = hidpi_editor.init_layout_for(hidpi_surface);
+    let frame1_resize = hidpi_editor.step_ui_cpu(
+        raw_input(hidpi_surface, 2.0, 0.0, Vec::new()),
+        hidpi_surface,
+        1.0 / 60.0,
+    );
+    let rect = hidpi_editor.scene_rect();
+    assert_eq!(
+        [rect[2], rect[3]],
+        init_size,
+        "HiDPI ppp=2.0 init size must match Frame 1 scene_px (full rect={rect:?})"
+    );
+    assert_eq!(
+        frame1_resize, None,
+        "HiDPI ppp=2.0 Frame 1 must perform zero target reallocation"
+    );
+}
+
+/// Plan 0169 Phase 1: a 20-step simulated splitter drag triggers `0` `InspectApp::resized`
+/// calls mid-drag and exactly `1` call on mouse release, while UV-cropping the held target.
+#[test]
+fn splitter_drag_defers_resize_until_release_and_uv_crops() {
+    use svet_editor::app::Editor;
+    use svet_editor::ui::overlay::viewport_uv_crop;
+
+    let surface = [1280, 720];
+    let mut editor = Editor::new(StubInspectApp);
+    let start_size = editor.init_layout_for(surface);
+    // Warm up one frame so egui populates panel rects and resize handles.
+    assert_eq!(
+        editor.step_ui_cpu(
+            raw_input(surface, 1.0, 0.0, Vec::new()),
+            surface,
+            1.0 / 60.0
+        ),
+        None
+    );
+    let initial_rect = editor.scene_rect();
+    assert_eq!([initial_rect[2], initial_rect[3]], start_size);
+
+    let splitter_x = (initial_rect[0] + initial_rect[2]) as f32;
+    let splitter_y = (initial_rect[1] + initial_rect[3] / 2) as f32;
+
+    // Hover and press primary button on the right inspector's resize handle.
+    let mut time = 0.016;
+    let _ = editor.step_ui_cpu(
+        raw_input(
+            surface,
+            1.0,
+            time,
+            vec![egui::Event::PointerMoved(egui::pos2(
+                splitter_x, splitter_y,
+            ))],
+        ),
+        surface,
+        1.0 / 60.0,
+    );
+    time += 0.016;
+    let mut resized_calls = 0usize;
+    if editor
+        .step_ui_cpu(
+            raw_input(
+                surface,
+                1.0,
+                time,
+                vec![egui::Event::PointerButton {
+                    pos: egui::pos2(splitter_x, splitter_y),
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            ),
+            surface,
+            1.0 / 60.0,
+        )
+        .is_some()
+    {
+        resized_calls += 1;
+    }
+
+    // 20 drag steps moving the inspector edge left (shrinking the viewport width).
+    // Step 1 crosses egui's 6 pt click-vs-drag threshold (`max_click_dist`) so every step drags.
+    let mut saw_width_change = false;
+    let mut last_x = splitter_x;
+    for step in 1..=20 {
+        time += 0.016;
+        last_x -= if step == 1 { 8.0 } else { 4.0 };
+        let resize = editor.step_ui_cpu(
+            raw_input(
+                surface,
+                1.0,
+                time,
+                vec![egui::Event::PointerMoved(egui::pos2(last_x, splitter_y))],
+            ),
+            surface,
+            1.0 / 60.0,
+        );
+        assert!(
+            editor.splitter_dragging(),
+            "splitter drag must stay active on step {step}"
+        );
+        if resize.is_some() {
+            resized_calls += 1;
+        }
+        let cur = editor.scene_rect();
+        if cur[2] < initial_rect[2] {
+            saw_width_change = true;
+            // Verify UV-crop crops 1:1 horizontally without backdrop when shrinking.
+            let r = egui::Rect::from_min_size(
+                egui::pos2(cur[0] as f32, cur[1] as f32),
+                egui::vec2(cur[2] as f32, cur[3] as f32),
+            );
+            let (draw_rect, uv, backdrop) = viewport_uv_crop(r, cur, 1.0, start_size);
+            assert_eq!(draw_rect, r);
+            assert!(uv.max.x < 1.0 && (uv.max.y - 1.0).abs() < 1e-6);
+            assert!(!backdrop);
+        }
+    }
+    assert!(saw_width_change, "simulated drag must move the splitter");
+    assert_eq!(
+        resized_calls, 0,
+        "20-step splitter drag must trigger 0 resized calls mid-drag"
+    );
+    assert_eq!(
+        editor.run_size(),
+        start_size,
+        "held offscreen target must keep start_size until drag release"
+    );
+
+    // Expanding beyond held texture size uses 1:1 draw_rect with backdrop.
+    let expanded_px = [
+        initial_rect[0],
+        initial_rect[1],
+        start_size[0] + 64,
+        start_size[1],
+    ];
+    let expanded_r = egui::Rect::from_min_size(
+        egui::pos2(expanded_px[0] as f32, expanded_px[1] as f32),
+        egui::vec2(expanded_px[2] as f32, expanded_px[3] as f32),
+    );
+    let (draw_rect, uv, backdrop) = viewport_uv_crop(expanded_r, expanded_px, 1.0, start_size);
+    assert!(backdrop);
+    assert!((draw_rect.width() - start_size[0] as f32).abs() < 1e-4);
+    assert!((uv.max.x - 1.0).abs() < 1e-6);
+
+    // Release primary button: triggers exactly 1 resize to the final settled rect.
+    time += 0.016;
+    let release_resize = editor.step_ui_cpu(
+        raw_input(
+            surface,
+            1.0,
+            time,
+            vec![egui::Event::PointerButton {
+                pos: egui::pos2(last_x, splitter_y),
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ),
+        surface,
+        1.0 / 60.0,
+    );
+    if release_resize.is_some() {
+        resized_calls += 1;
+    }
+    assert!(!editor.splitter_dragging());
+    assert_eq!(
+        resized_calls, 1,
+        "releasing the splitter drag must trigger exactly 1 resize"
+    );
+    let final_rect = editor.scene_rect();
+    assert_eq!(release_resize, Some([final_rect[2], final_rect[3]]));
+    assert_eq!(editor.run_size(), [final_rect[2], final_rect[3]]);
+    assert!(final_rect[2] < initial_rect[2]);
+}
+
+/// Plan 0169 Phase 1: `svet-editor` defaults active frames to `Pacing::Compositor` unless
+/// `--pace` overrides it on the command line.
+#[cfg(feature = "flythrough")]
+#[test]
+fn editor_defaults_to_compositor_pacing_unless_flag_overrides() {
+    let args = flythrough::cli::parse_args_from(Vec::<String>::new()).expect("parses");
+    let mut fly =
+        flythrough::setup::flythrough(flythrough::app::start_clock(), args).expect("flythrough");
+    assert_eq!(fly.pacing(), svet_app::Pacing::Unthrottled);
+    fly.set_default_pace(svet_app::Pacing::Compositor);
+    assert_eq!(fly.pacing(), svet_app::Pacing::Compositor);
+
+    let explicit_free =
+        flythrough::cli::parse_args_from(["--pace", "free"].map(String::from).to_vec())
+            .expect("parses");
+    let mut fly_free = flythrough::setup::flythrough(flythrough::app::start_clock(), explicit_free)
+        .expect("flythrough");
+    fly_free.set_default_pace(svet_app::Pacing::Compositor);
+    assert_eq!(fly_free.pacing(), svet_app::Pacing::Unthrottled);
+}
