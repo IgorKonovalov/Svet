@@ -1,22 +1,30 @@
-// The aerial-perspective volume's passes (ADR-0030, Hillaire 2020 section 5.5). `sky_aerial`
-// fills the volume (`aerial_at` in sky.wgsl reads it): per froxel column of view 0, a march
-// from the camera with one midpoint step a depth slice, each slice's end storing the light
-// the atmosphere scattered toward the camera so far, both bodies summed (`bodies_scatter`)
-// times `sky.view_scale`, in rgb and the mean over rgb of the transmittance in a.
-// `sky_aerial_brute`, the brute-force hook (SKY_AERIAL_BRUTE), writes each internal pixel's
-// term at its own hit distance with the same step over 64 slices ending at the hit. The
-// medium is the atmosphere's with its Mie scattering and extinction times `sky.haze`, on this
-// view path only. Compiled after the prelude, `common.wgsl`,
-// `sky_atmosphere.wgsl` and `sky.wgsl`.
+// The aerial-perspective volume and near volumetric shaft passes (ADR-0030, Hillaire 2020
+// section 5.5, Plan 0155 Phase 3).
+// - `sky_aerial` fills the 32x32x32 volume (`aerial_at` in sky.wgsl reads it): ambient
+//   multiple-scatter gated against closed roofs (`above_column`), transmittance `tv` over the
+//   full 0..32 km range, and shadowed direct key scatter beyond `SHAFT_MAX_VOX` (so near
+//   direct scatter is not double-counted with `sky_shaft`).
+// - `sky_shaft` marches a quarter-res near volumetric target over `0 .. min(t_hit, SHAFT_MAX_VOX)`
+//   with 3D sun shadow + `TRANSLUCENT` stained-glass RGB tint, stopping sunlit Mie glow through
+//   solid walls and closed roofs while forming coloured volumetric shafts through openings.
+// - `sky_aerial_brute` (SKY_AERIAL_BRUTE) integrates the full shadowed ray per internal pixel.
+// Compiled after the prelude, `common.wgsl`, `mirror.wgsl`, `lod_origin_camera.wgsl`,
+// `walk.wgsl`, `sky_atmosphere.wgsl` and `sky.wgsl`.
 //
 // Bindings, group 2:
 //   0  texture_2d<f32>  aerial_ms_lut   the multiple-scattering LUT
-//   1  storage texture  aerial_out      rgba16float: the volume's atlas, or the per-pixel term
+//   1  storage texture  aerial_out      rgba16float: the volume's atlas, the quarter-res shaft
+//                                       target (rgb * view_scale * SHAFT_PACK_SCALE, a = t_end),
+//                                       or the per-pixel brute-force term
 //   2  texture_2d<f32>  aerial_hit_pos  the hit pass's rgba32float position + t
 
 @group(2) @binding(0) var aerial_ms_lut: texture_2d<f32>;
 @group(2) @binding(1) var aerial_out: texture_storage_2d<rgba16float, write>;
 @group(2) @binding(2) var aerial_hit_pos: texture_2d<f32>;
+
+// Ray-march steps for `sky_shaft`: overridden per profile in pass_specs.rs (6 Portable,
+// 8 Floor, 20 Rich; +0 knobs).
+override SHAFT_STEPS: u32 = 8u;
 
 // The scaled in-scattered light and the transmittance per channel of a march so far.
 struct AerialSum {
@@ -24,16 +32,132 @@ struct AerialSum {
     tv: vec3<f32>,
 };
 
-// One step of the march from radius `r` along `d`, from `s0` to `s1` km, at its midpoint.
-fn aerial_step(acc: ptr<function, AerialSum>, r: f32, d: vec3<f32>, s0: f32, s1: f32) {
+fn point_in_window(w: vec3<f32>) -> bool {
+    let bmin = vec3<f32>(params.window_min * 64);
+    let bmax = vec3<f32>((params.window_min + params.window_size) * 64);
+    return all(w >= bmin) && all(w < bmax);
+}
+
+// Fast 6-tap clip-level column shadow check along `d_sun` beyond `p` when far clip levels
+// are active, catching mountain/terrain occlusion out to ~2 km.
+fn far_sun_vis_column(p: vec3<f32>, d_sun: vec3<f32>) -> f32 {
+    if (d_sun.z <= 0.0) {
+        return 0.0;
+    }
+    if (far.levels == 0u) {
+        return 1.0;
+    }
+    let dists = array<f32, 6>(32.0, 96.0, 224.0, 480.0, 1024.0, 2048.0);
+    for (var i = 0; i < 6; i++) {
+        let q = p + d_sun * dists[i];
+        let top = level_column_top(vec2<i32>(floor(q.xy)));
+        if (top != COLUMN_NONE_I && f32(top) + 1.0 > q.z) {
+            return 0.0;
+        }
+    }
+    return 1.0;
+}
+
+// Whether world point `w` lies in outdoor air (above its column top) rather than under a
+// closed roof. Points outside the near mirror window with no far clip levels are open air.
+fn aerial_point_outdoors(w: vec3<f32>) -> bool {
+    if (point_in_window(w)) {
+        return above_column(w);
+    }
+    if (far.levels == 0u) {
+        return true;
+    }
+    let top = level_column_top(vec2<i32>(floor(w.xy)));
+    return top == COLUMN_NONE_I || w.z >= f32(top) + 1.0;
+}
+
+// RGB sun visibility at world voxel `w` along `d_sun`: runs a bounded coarse 3D voxel walk
+// inside the near mirror window (honouring `TRANSLUCENT` glass RGB tint via `tlookup` when
+// `walk.saw_translucent` is set), followed by `far_sun_vis_column` for distant terrain.
+fn aerial_sun_vis(w: vec3<f32>, d_sun: vec3<f32>) -> vec3<f32> {
+    if ((sky.flags & SKY_KEY) == 0u) {
+        return vec3<f32>(1.0);
+    }
+    if (d_sun.z <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    if (point_in_window(w)) {
+        let max_v = shaft_max_vox();
+        march_material = false;
+        coarse_span = vec2<f32>(0.0, BIG);
+        brick_coarse_t = 16.0;
+        sky_rule = true;
+        let hit0 = march(w, d_sun, max_v, false).found;
+        sky_rule = false;
+        brick_coarse_t = BIG;
+        coarse_span = vec2<f32>(BIG, -BIG);
+        march_material = true;
+        if (hit0) {
+            return vec3<f32>(0.0);
+        }
+        let saw_t = walk.saw_translucent;
+        let end_w = march_end;
+        let end0 = min(max(dot(end_w - w, d_sun), 0.0), max_v);
+        if (far_sun_vis_column(end_w, d_sun) <= 0.0) {
+            return vec3<f32>(0.0);
+        }
+        if (saw_t && params.translucent_layers > 0u) {
+            return translucent_transmit(w, d_sun, end0);
+        }
+        return vec3<f32>(1.0);
+    }
+    return vec3<f32>(far_sun_vis_column(w, d_sun));
+}
+
+// One step of the march from camera `eye` (radius `r` km) along `d`, from `s0` to `s1` km.
+// When `include_near_direct` is false (the 32x32x32 volume paired with `sky_shaft`), direct
+// single-scatter inside `SHAFT_MAX_VOX` is omitted so `sky_shaft` supplies it without double
+// counting.
+fn aerial_step(
+    acc: ptr<function, AerialSum>,
+    eye: vec3<f32>,
+    r: f32,
+    d: vec3<f32>,
+    s0: f32,
+    s1: f32,
+    include_near_direct: bool,
+) {
     let dt = s1 - s0;
-    let p = vec3<f32>(0.0, 0.0, r) + d * (0.5 * (s0 + s1));
+    let s_mid = 0.5 * (s0 + s1);
+    let p = vec3<f32>(0.0, 0.0, r) + d * s_mid;
     let rs = length(p);
     let h = rs - sky.bottom_radius;
     var m = medium_at(h);
     m.extinction += (sky.haze - 1.0) * sky.mie_extinction * exp(-max(h, 0.0) / sky.mie_scale_height);
     m.mie *= sky.haze;
-    let s = bodies_scatter(sky_transmittance_lut, aerial_ms_lut, p, rs, d, m) * sky.view_scale;
+
+    let inv_vox = 1000.0 / max(sky.voxel_size, 1e-4);
+    var w = eye + d * (s_mid * inv_vox);
+    // In the depth-independent froxel volume (`!include_near_direct`), a downward ray can pass
+    // into solid ground past the foreground terrain hit; lift underground solid samples to the
+    // surface air above their column so surface hits interpolating toward that slice keep valid
+    // outdoor haze, while indoor air cavities (`!solid_at`) stay unlifted and shadowed.
+    if (!include_near_direct && point_in_window(w) && solid_at(vec3<i32>(floor(w)))) {
+        let top = column_top(w);
+        if (top != COLUMN_NONE_I) {
+            w.z = f32(top) + 1.5;
+        }
+    }
+    let shaft_km = SHAFT_MAX_M * 0.001;
+    let sun_s = body_scatter_split(sky_transmittance_lut, aerial_ms_lut, p, rs, d, sky.sun_dir, sky.sun_e, m);
+    let moon_s = body_scatter_split(sky_transmittance_lut, aerial_ms_lut, p, rs, d, sky.moon_dir, sky.moon_e, m);
+
+    var direct_share = 1.0;
+    if (!include_near_direct && (sky.flags & SKY_KEY) != 0u) {
+        direct_share = clamp((s1 - shaft_km) / max(dt, 1e-6), 0.0, 1.0);
+    }
+    var direct_vis = vec3<f32>(0.0);
+    if (direct_share > 0.0) {
+        direct_vis = aerial_sun_vis(w, sky.key_dir) * direct_share;
+    }
+    let outdoors = select(0.0, 1.0, aerial_point_outdoors(w));
+    let s = ((sun_s.direct + moon_s.direct) * direct_vis
+        + (sun_s.ambient + moon_s.ambient) * outdoors) * sky.view_scale;
     let ext = max(m.extinction, vec3<f32>(1e-9));
     (*acc).l += (*acc).tv * s * one_minus_exp(m.extinction * dt) / ext;
     (*acc).tv *= exp(-m.extinction * dt);
@@ -50,35 +174,91 @@ fn aerial_r() -> f32 {
 
 @compute @workgroup_size(8, 8, 1)
 fn sky_aerial(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (any(gid.xy >= vec2<u32>(AERIAL_XY))) {
+    if (far.levels > 3u || any(gid.xy >= vec2<u32>(AERIAL_XY))) {
         return;
     }
+    let eye = params.views[0].origin;
     let d = aerial_dir((vec2<f32>(gid.xy) + 0.5) / f32(AERIAL_XY));
     var acc = AerialSum(vec3<f32>(0.0), vec3<f32>(1.0));
     var s0 = 0.0;
     for (var k = 1u; k <= AERIAL_XY; k++) {
         let x = f32(k) / f32(AERIAL_XY);
         let s1 = AERIAL_DEPTH_KM * x * x;
-        aerial_step(&acc, aerial_r(), d, s0, s1);
+        aerial_step(&acc, eye, aerial_r(), d, s0, s1, false);
         s0 = s1;
         textureStore(aerial_out, vec2<i32>(gid.xy + vec2<u32>((k - 1u) * AERIAL_XY, 0u)), aerial_texel(acc));
     }
 }
 
 @compute @workgroup_size(8, 8, 1)
+fn sky_shaft(@builtin(global_invocation_id) gid: vec3<u32>) {
+    if (far.levels > 3u) {
+        return;
+    }
+    let dim = vec2<u32>(textureDimensions(aerial_out));
+    if (any(gid.xy >= dim)) {
+        return;
+    }
+    let uv = (vec2<f32>(gid.xy) + 0.5) / vec2<f32>(dim);
+    let px_i = clamp(
+        vec2<i32>(floor(uv * vec2<f32>(params.size))),
+        vec2<i32>(0),
+        vec2<i32>(params.size) - vec2<i32>(1),
+    );
+    let pos = textureLoad(aerial_hit_pos, px_i, 0);
+    let ray = pixel_ray_offset(vec2<u32>(px_i), vec2<f32>(0.0));
+    let d = ray.d;
+    let t_end = min(pos.w, shaft_max_vox());
+    if ((sky.flags & SKY_KEY) == 0u || (pos.w >= BIG && d.z >= 0.0) || t_end <= 1e-3) {
+        textureStore(aerial_out, vec2<i32>(gid.xy), vec4<f32>(0.0, 0.0, 0.0, t_end));
+        return;
+    }
+    let n = max(SHAFT_STEPS, 1u);
+    let bx = gid.x & 1u;
+    let by = gid.y & 1u;
+    let bayer = f32(((by << 1u) | (bx ^ by))) * 0.25 + 0.125;
+    let step_vox = t_end / f32(n);
+    let dt_km = step_vox * sky.voxel_size * 0.001;
+    let r0 = aerial_r();
+    var acc_l = vec3<f32>(0.0);
+    var tv = vec3<f32>(1.0);
+    for (var i = 0u; i < n; i++) {
+        let t_vox = (f32(i) + bayer) * step_vox;
+        let w = ray.o + d * t_vox;
+        let s_km = t_vox * sky.voxel_size * 0.001;
+        let p = vec3<f32>(0.0, 0.0, r0) + d * s_km;
+        let rs = length(p);
+        let h = rs - sky.bottom_radius;
+        var m = medium_at(h);
+        m.extinction += (sky.haze - 1.0) * sky.mie_extinction * exp(-max(h, 0.0) / sky.mie_scale_height);
+        m.mie *= sky.haze;
+        let vis = aerial_sun_vis(w, sky.key_dir);
+        if (any(vis > vec3<f32>(0.0))) {
+            let ks = body_scatter_split(sky_transmittance_lut, aerial_ms_lut, p, rs, d, sky.key_dir, sky.key_e, m);
+            let s = ks.direct * vis * sky.view_scale;
+            let ext = max(m.extinction, vec3<f32>(1e-9));
+            acc_l += tv * s * one_minus_exp(m.extinction * dt_km) / ext;
+        }
+        tv *= exp(-m.extinction * dt_km);
+    }
+    let packed = clamp(acc_l * SHAFT_PACK_SCALE, vec3<f32>(0.0), vec3<f32>(HDR_MAX));
+    textureStore(aerial_out, vec2<i32>(gid.xy), vec4<f32>(packed, t_end));
+}
+
+@compute @workgroup_size(8, 8, 1)
 fn sky_aerial_brute(@builtin(global_invocation_id) gid: vec3<u32>) {
-    if (any(gid.xy >= params.size)) {
+    if (far.levels > 3u || any(gid.xy >= params.size)) {
         return;
     }
     let pos = textureLoad(aerial_hit_pos, vec2<i32>(gid.xy), 0);
     let t_km = select(0.0, pos.w * sky.voxel_size / 1000.0, pos.w < BIG);
-    let d = pixel_ray(gid.xy).d;
+    let ray = pixel_ray(gid.xy);
     var acc = AerialSum(vec3<f32>(0.0), vec3<f32>(1.0));
     var s0 = 0.0;
     for (var k = 1u; k <= 64u; k++) {
         let x = f32(k) / 64.0;
         let s1 = t_km * x * x;
-        aerial_step(&acc, aerial_r(), d, s0, s1);
+        aerial_step(&acc, ray.o, aerial_r(), ray.d, s0, s1, true);
         s0 = s1;
     }
     textureStore(aerial_out, vec2<i32>(gid.xy), aerial_texel(acc));

@@ -43,6 +43,8 @@
 //  15  texture_2d<f32>   aerial_in       the aerial-perspective volume (sky_aerial.wgsl;
 //                                        `aerial_at`), or under SKY_AERIAL_BRUTE each pixel's
 //                                        term at its hit
+//  16  texture_2d<f32>   shaft_in        quarter-res near 3D-shadowed volumetric shafts
+//                                        (sky_shaft in sky_aerial.wgsl, Plan 0155 Phase 3)
 //
 // Per view: `shaded` is the Lambertian `albedo * tint * E / PI` of a hit (E the direct
 // irradiance plus, with Params.lighting bit 12, the probes' indirect irradiance) plus its
@@ -80,6 +82,7 @@ override HDR_TARGET: bool = false;
 @group(2) @binding(13) var<storage, read> sky_e: array<vec4<f32>, 6>;
 @group(2) @binding(14) var<storage, read> marks: array<u32>;
 @group(2) @binding(15) var aerial_in: texture_2d<f32>;
+@group(2) @binding(16) var shaft_in: texture_2d<f32>;
 
 // A slot's owner word (`svet_render::Mark::words`): the owner's first slot in bits 0..8 and
 // MARK_LIVE, so `& MARK_OWNER` is 0 for no entity and differs between two entities.
@@ -318,59 +321,91 @@ fn mist_depth(h_m: f32, dz: f32, t_m: f32) -> f32 {
 // hemisphere (`E_sky` up over pi), and the key light through the atmosphere and the mist's
 // own slant depth toward it, by Henyey-Greenstein at the mist's g. No terrain shadows it.
 fn mist_light(h_m: f32, d: vec3<f32>) -> vec3<f32> {
+    return mist_light_gated(h_m, d, 1.0);
+}
+
+fn mist_light_gated(h_m: f32, d: vec3<f32>, sun_gate: f32) -> vec3<f32> {
     var j = sky_e[5].xyz / PI;
-    if ((sky.flags & SKY_KEY) != 0u) {
+    if ((sky.flags & SKY_KEY) != 0u && sun_gate > 0.0) {
         let l = sky.key_dir;
         let g = sky.mist.w;
         let k = 1.0 + g * g - 2.0 * g * dot(d, l);
         let phase = (1.0 - g * g) / (4.0 * PI * k * sqrt(k));
         let slant = exp(-mist_depth(h_m, l.z, MIST_FAR_M));
-        j += sky.key_e * transmittance(h_m, l.z) * slant * phase;
+        j += sky.key_e * transmittance(h_m, l.z) * slant * phase * sun_gate;
     }
     return j;
+}
+
+// Depth-aware bilateral upsample of `shaft_in` (quarter-res near 3D-shadowed volumetric
+// shafts, Plan 0155 Phase 3): returns unpacked `shaft_rgb * view_scale` so foreground
+// silhouettes never bleed shafts from deeper air behind them.
+fn shaft_at(px: vec2<i32>, t_vox: f32) -> vec3<f32> {
+    let dim = vec2<i32>(textureDimensions(shaft_in));
+    let uv = (vec2<f32>(px) + 0.5) / vec2<f32>(params.size);
+    let p = uv * vec2<f32>(dim) - 0.5;
+    let base = vec2<i32>(floor(p));
+    let f = p - floor(p);
+    let t_ref = min(t_vox, shaft_max_vox());
+    var sum = vec3<f32>(0.0);
+    var w_sum = 0.0;
+    var fallback = vec3<f32>(0.0);
+    var fw_sum = 0.0;
+    for (var i = 0; i < 4; i++) {
+        let o = vec2<i32>(i & 1, i >> 1);
+        let q = clamp(base + o, vec2<i32>(0), dim - vec2<i32>(1));
+        let s = textureLoad(shaft_in, q, 0);
+        let sp = select(1.0 - f.x, f.x, o.x == 1) * select(1.0 - f.y, f.y, o.y == 1);
+        let scale = min(t_ref / max(s.w, 1e-3), 1.0);
+        fallback += s.xyz * (sp * scale);
+        fw_sum += sp;
+        let dt = abs(s.w - t_ref) / max(8.0, 0.15 * max(t_ref, 1.0));
+        let w = sp * exp(-dt * dt);
+        sum += s.xyz * w;
+        w_sum += w;
+    }
+    let rgb = select(fallback / max(fw_sum, 1e-6), sum / w_sum, w_sum > 1e-4);
+    return rgb / SHAFT_PACK_SCALE;
 }
 
 // The foot of the hit's ramp in `open_weight`: a hit whose sky share is at or under it takes
 // no medium of its own; an open wall (about 0.5) reaches the top, 4 OPEN_X0.
 const OPEN_X0: f32 = 0.125;
 
-// The share of the sky that ends the media (ADR-0030): neither the volume nor the mist is
-// shadowed by terrain, so both stop where the sky does. `max(open_hit, open_cam)`: a miss is
-// open; a hit's `open_hit` is `smoothstep(OPEN_X0, 4 OPEN_X0, x)`, 0 at and under the foot so
-// a wall that glimpses a tunnel's mouth takes nothing, `x` the visibility pair's sky mean at its
-// lighting texel (cosine-weighted about the face, so an open wall reads about 0.5 and a face
-// looking down 0; a canopy keeps a share, a cave none), or where the pair holds no sample the
-// column map's answer at the hit lifted into its air (pair.wgsl's `column_estimate`).
-// `open_cam`, read only under 1, is the share of 16 taps about the view's origin (8 on a ring
-// of 16 voxels, 8 on one of 32 turned half a step) that stand above their column's top, so the
-// media fade over a few metres into a cave and a cave mouth seen from the open keeps them.
+// The share of the sky that ends the unshadowed ambient media (ADR-0030, Plan 0155 Phase 3):
+// when both the camera and the hit lie under a closed roof (`!hit_above && !cam_above` with
+// `cam_open < 0.25`), returns 0 so translucent windows raising `pair.x` cannot paste exterior
+// haze onto indoor walls (real sunbeams through openings arrive via 3D-shadowed `shaft_in`).
 fn open_weight(px: vec2<i32>, rec: HitRecord) -> f32 {
     if (!rec.found) {
         return 1.0;
     }
-    var x = select(0.0, 1.0, above_column(rec.p + rec.n * (f32(COLUMN_CELL) + 0.5)));
+    let hit_air = rec.p + rec.n * (f32(COLUMN_CELL) + 0.5);
+    let hit_above = above_column(hit_air);
+    let vi = view_of(vec2<u32>(px));
+    let cam_open = open_cam_view[vi];
+    if (!hit_above && !above_column(params.views[vi].origin) && cam_open < 0.25) {
+        return 0.0;
+    }
+    var x = select(0.0, 1.0, hit_above);
     let pair = textureLoad(pair_in, px, 0);
     x = select(x, pair.x, pair.a > 0.0);
-    let open_hit = smoothstep(OPEN_X0, 4.0 * OPEN_X0, x);
+    let open_hit = select(0.0, smoothstep(OPEN_X0, 4.0 * OPEN_X0, x), hit_above);
     if (open_hit >= 1.0) {
         return 1.0;
     }
-    return max(open_hit, open_cam_view[view_of(vec2<u32>(px))]);
+    return max(open_hit, cam_open);
 }
 
 // The media section ([`media`]) at pixel `px` for its record `rec` under the aerial setting
-// (SKY_AERIAL; off, the mist goes with the haze): a hit at its distance, its aerial term read
-// from the volume or under SKY_AERIAL_BRUTE the pixel's own; a miss under the mist unbounded,
-// and under the haze (`sky.haze` not 1) only looking down from over the mist's base, as a hit
-// on the base plane would be. Weighted by `open_weight`: at 0 the pixel is returned untouched.
+// (SKY_AERIAL; off, the mist goes with the haze): ambient/far aerial and mist weighted by
+// `open_weight`, plus near 3D-shadowed volumetric shafts (`shaft_in`, active even indoors
+// wherever a real sunbeam enters an opening).
 fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
     if (!sky_on() || (sky.flags & SKY_AERIAL) == 0u) {
         return c;
     }
     let w = open_weight(px, rec);
-    if (w <= 0.0) {
-        return c;
-    }
     let r = pixel_ray(vec2<u32>(px));
     let h = sky_altitude(r.o);
     var t_ap = rec.t * sky.voxel_size;
@@ -379,29 +414,57 @@ fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
         t = MIST_FAR_M;
         t_ap = select(0.0, (h - sky.mist.z) / -r.d.z, sky.haze != 1.0 && r.d.z < 0.0 && h > sky.mist.z);
     }
-    var ap = vec4<f32>(0.0, 0.0, 0.0, 1.0);
-    if ((sky.flags & SKY_AERIAL_BRUTE) != 0u) {
-        ap = textureLoad(aerial_in, px, 0);
-    } else if (t_ap > 0.0) {
-        ap = aerial_at(aerial_in, aerial_uv(r.d), t_ap);
+    let brute = (sky.flags & SKY_AERIAL_BRUTE) != 0u;
+    let max_v = shaft_max_vox();
+    var shaft = vec3<f32>(0.0);
+    if (!brute && t_ap > 0.0 && (sky.flags & SKY_KEY) != 0u) {
+        shaft = shaft_at(px, select(max_v, rec.t, rec.found));
     }
-    return media(c, ap, h, r.d, t, ex, w);
+    if (w <= 0.0 && all(shaft <= vec3<f32>(0.0))) {
+        return c;
+    }
+    var o = c;
+    if (w > 0.0) {
+        var ap = vec4<f32>(0.0, 0.0, 0.0, 1.0);
+        if (brute) {
+            ap = textureLoad(aerial_in, px, 0);
+        } else if (t_ap > 0.0) {
+            ap = aerial_at(aerial_in, aerial_uv(r.d), t_ap);
+        }
+        o = o * mix(1.0, ap.a, w) + ap.xyz * (w * ex / sky.view_scale);
+    }
+    if (any(shaft > vec3<f32>(0.0))) {
+        o += shaft * (ex / sky.view_scale);
+    }
+    if (w > 0.0 && sky.mist.x > 0.0) {
+        let tr = mix(1.0, exp(-mist_depth(h, r.d.z, t)), w);
+        let u = h - sky.mist.z + min(r.d.z * t, 0.0);
+        let near_shadowed = !brute && rec.found && rec.t <= max_v
+            && (sky.flags & SKY_KEY) != 0u && all(shaft <= vec3<f32>(0.0));
+        let sun_gate = select(1.0, 0.0, near_shadowed);
+        o = o * tr + (1.0 - tr) * mist_light_gated(sky.mist.z + max(u, 0.0), r.d, sun_gate) * ex;
+    }
+    return o;
 }
 
 // A miss under the horizon the far haze takes (HIT_HAZE, ADR-0116), seen along unit `d`: the
 // sky at the horizon on the pixel's azimuth, as far as the far limit (`Params::far_seam`'s w)
 // through the media there (`media`, the open air's weight), the aerial term read from the volume
-// at the pixel's own direction. Distance where the coarsest level has not yet arrived.
+// at the pixel's own direction plus near shafts. Distance where the coarsest level has not yet arrived.
 fn far_haze(px: vec2<i32>, d: vec3<f32>, ex: f32) -> vec3<f32> {
     let flat = vec2<f32>(d.x, d.y);
     let hz = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(normalize(flat), 0.0), dot(flat, flat) > 0.0);
     let o = pixel_ray(vec2<u32>(px)).o;
     let t_m = params.far_seam.w * sky.voxel_size;
     var ap = vec4<f32>(0.0, 0.0, 0.0, 1.0);
-    if ((sky.flags & SKY_AERIAL_BRUTE) != 0u) {
+    let brute = (sky.flags & SKY_AERIAL_BRUTE) != 0u;
+    if (brute) {
         ap = textureLoad(aerial_in, px, 0);
     } else if (t_m > 0.0) {
         ap = aerial_at(aerial_in, aerial_uv(d), t_m);
+        if ((sky.flags & SKY_KEY) != 0u) {
+            ap = vec4<f32>(ap.xyz + shaft_at(px, shaft_max_vox()), ap.a);
+        }
     }
     return media(sky_radiance(hz) * ex, ap, sky_altitude(o), d, t_m, ex, 1.0);
 }

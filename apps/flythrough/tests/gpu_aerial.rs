@@ -105,3 +105,319 @@ fn the_volume_agrees_with_the_brute_force_march() {
         assert!(p[1].1 <= p[0].1 + 2f32.powi(-11), "{p:?}");
     }
 }
+
+mod shadowed_shafts {
+    use super::*;
+    use svet_render::exposure::Exposure;
+    use svet_render::settings::{Lighting, LookSettings, ToneMap};
+    use svet_render::sky::{Body, Sky};
+    use svet_render::test_support::FrameSetters;
+    use svet_render::{Camera, GpuWorld, glam::Vec3};
+    use svet_world::{
+        AIR, ChunkExtent, FnSource, Material, MaterialFlags, MaterialId, MaterialTable, World,
+    };
+
+    const W: usize = 64;
+    const H: usize = 36;
+
+    fn sync(
+        device: &svet_render::wgpu::Device,
+        queue: &svet_render::wgpu::Queue,
+        world: &World,
+    ) -> GpuWorld {
+        let mut gpu = GpuWorld::new(device, queue, world.extent());
+        let mut enc =
+            device.create_command_encoder(&svet_render::wgpu::CommandEncoderDescriptor::default());
+        gpu.sync(world, &mut enc).expect("sync");
+        queue.submit([enc.finish()]);
+        gpu
+    }
+
+    fn set_aerial(f: &mut Frame, on: bool) {
+        let mut s = f.settings();
+        s.aerial = on;
+        f.apply_settings(&s);
+    }
+
+    fn wall_world(table: &MaterialTable, stone: MaterialId) -> World {
+        World::generate(
+            ChunkExtent::new([0, 0, 0], [2, 2, 2]),
+            &FnSource(move |p: [i32; 3]| {
+                if p[2] < 20 || ((90..98).contains(&p[1]) && (4..124).contains(&p[0]) && p[2] < 116)
+                {
+                    stone
+                } else {
+                    AIR
+                }
+            }),
+            table,
+        )
+    }
+
+    fn room_world(table: &MaterialTable, stone: MaterialId, red_glass: MaterialId) -> World {
+        World::generate(
+            ChunkExtent::new([0, 0, 0], [2, 2, 2]),
+            &FnSource(move |p: [i32; 3]| {
+                if !(24..=104).contains(&p[0])
+                    || !(24..=104).contains(&p[1])
+                    || !(20..=84).contains(&p[2])
+                {
+                    return AIR;
+                }
+                let shell = p[0] <= 26
+                    || p[0] >= 102
+                    || p[1] <= 26
+                    || p[1] >= 102
+                    || p[2] <= 22
+                    || p[2] >= 82;
+                if !shell {
+                    return AIR;
+                }
+                if p[1] >= 102 && (48..=80).contains(&p[0]) && (40..=72).contains(&p[2]) {
+                    red_glass
+                } else {
+                    stone
+                }
+            }),
+            table,
+        )
+    }
+
+    fn shaft_world(table: &MaterialTable, stone: MaterialId, red_glass: MaterialId) -> World {
+        World::generate(
+            ChunkExtent::new([0, 0, 0], [2, 2, 2]),
+            &FnSource(move |p: [i32; 3]| {
+                if !(16..=112).contains(&p[0])
+                    || !(16..=112).contains(&p[1])
+                    || !(16..=96).contains(&p[2])
+                {
+                    return AIR;
+                }
+                let shell = p[0] <= 18
+                    || p[0] >= 110
+                    || p[1] <= 18
+                    || p[1] >= 110
+                    || p[2] <= 18
+                    || p[2] >= 94;
+                if !shell {
+                    return AIR;
+                }
+                if p[0] >= 110 && (60..=92).contains(&p[1]) && (48..=84).contains(&p[2]) {
+                    red_glass
+                } else {
+                    stone
+                }
+            }),
+            table,
+        )
+    }
+
+    fn check_wall(
+        device: &svet_render::wgpu::Device,
+        queue: &svet_render::wgpu::Queue,
+        frame: &mut Frame,
+        table: &MaterialTable,
+        stone: MaterialId,
+    ) {
+        let gpu_wall = sync(device, queue, &wall_world(table, stone));
+        let el10 = 10f32.to_radians();
+        let sun_y = [0.0, el10.cos(), el10.sin()];
+        let sky_wall = Sky {
+            altitude_zero_z: 20.0,
+            haze: 50.0,
+            ..Sky::new(Body::sun(sun_y), Body::moon(sun_y.map(|c| -c)))
+        };
+        let cam_wall = Camera {
+            position: Vec3::new(64.5, 42.5, 36.5),
+            yaw: std::f32::consts::FRAC_PI_2,
+            pitch: 0.0,
+            vfov: 0.7,
+        };
+        frame.set_lighting(Lighting {
+            lamp: false,
+            filter: false,
+            sky_rays: 0,
+            exposure: Exposure::Manual(2e-4),
+            tone_map: ToneMap::Aces,
+            ..Lighting::default()
+        });
+        frame.set_sky(Some(sky_wall));
+        set_aerial(frame, true);
+        frame.render_once(&gpu_wall, &cam_wall, &LightSettings::default());
+        let wall_on = svet_render::debug::read_rgba8(device, queue, frame.target());
+        set_aerial(frame, false);
+        frame.render_once(&gpu_wall, &cam_wall, &LightSettings::default());
+        let wall_off = svet_render::debug::read_rgba8(device, queue, frame.target());
+        let mut wall_max_diff = 0u8;
+        for y in 12..26 {
+            for x in 20..44 {
+                let i = 4 * (y * W + x);
+                for k in 0..3 {
+                    wall_max_diff = wall_max_diff.max(wall_on[i + k].abs_diff(wall_off[i + k]));
+                }
+            }
+        }
+        println!("shadowed wall max diff vs aerial off: {wall_max_diff}/255");
+        assert!(
+            wall_max_diff <= 2,
+            "shadowed wall face blocking 10-deg sun must stay within 2/255 of aerial off, got {wall_max_diff}"
+        );
+    }
+
+    fn check_closed_room(
+        device: &svet_render::wgpu::Device,
+        queue: &svet_render::wgpu::Queue,
+        frame: &mut Frame,
+        table: &MaterialTable,
+        stone: MaterialId,
+        red_glass: MaterialId,
+    ) {
+        let gpu_room = sync(device, queue, &room_world(table, stone, red_glass));
+        let el10 = 10f32.to_radians();
+        let sun_south = [0.0, -el10.cos(), el10.sin()];
+        let sky_room = Sky {
+            altitude_zero_z: 20.0,
+            haze: 200.0,
+            ..Sky::new(Body::sun(sun_south), Body::moon(sun_south.map(|c| -c)))
+        };
+        let cam_room = Camera {
+            position: Vec3::new(64.5, 64.5, 48.5),
+            yaw: -std::f32::consts::FRAC_PI_2,
+            pitch: 0.0,
+            vfov: 0.8,
+        };
+        frame.reset_history();
+        frame.set_lighting(Lighting {
+            lamp: true,
+            filter: false,
+            sky_rays: 1,
+            exposure: Exposure::Manual(0.25),
+            tone_map: ToneMap::Aces,
+            ..Lighting::default()
+        });
+        frame.set_sky(Some(sky_room));
+        set_aerial(frame, true);
+        for _ in 0..2 {
+            frame.render_once(&gpu_room, &cam_room, &LightSettings::at_eye());
+        }
+        let room_on = svet_render::debug::read_rgba8(device, queue, frame.target());
+        frame.reset_history();
+        set_aerial(frame, false);
+        for _ in 0..2 {
+            frame.render_once(&gpu_room, &cam_room, &LightSettings::at_eye());
+        }
+        let room_off = svet_render::debug::read_rgba8(device, queue, frame.target());
+        let room_max_diff = room_on
+            .chunks_exact(4)
+            .zip(room_off.chunks_exact(4))
+            .flat_map(|(a, b)| (0..3).map(move |k| a[k].abs_diff(b[k])))
+            .max()
+            .unwrap_or(0);
+        println!("closed-roof interior max diff vs aerial off: {room_max_diff}/255");
+        assert_eq!(
+            room_max_diff, 0,
+            "closed-roof room interior must take zero unshadowed exterior haze glow, got {room_max_diff}/255"
+        );
+    }
+
+    fn check_window_shaft(
+        device: &svet_render::wgpu::Device,
+        queue: &svet_render::wgpu::Queue,
+        frame: &mut Frame,
+        table: &MaterialTable,
+        stone: MaterialId,
+        red_glass: MaterialId,
+    ) {
+        let gpu_shaft = sync(device, queue, &shaft_world(table, stone, red_glass));
+        let el30 = 30f32.to_radians();
+        let sun_shaft = {
+            let v = Vec3::new(el30.cos() * 0.85, el30.cos() * 0.52, el30.sin()).normalize();
+            [v.x, v.y, v.z]
+        };
+        let sky_shaft = Sky {
+            altitude_zero_z: 16.0,
+            haze: 150.0,
+            ..Sky::new(Body::sun(sun_shaft), Body::moon(sun_shaft.map(|c| -c)))
+        };
+        let cam_shaft = Camera {
+            position: Vec3::new(56.5, 28.5, 48.5),
+            yaw: std::f32::consts::FRAC_PI_2,
+            pitch: 0.0,
+            vfov: 1.0,
+        };
+        frame.reset_history();
+        frame.set_lighting(Lighting {
+            lamp: false,
+            filter: false,
+            sky_rays: 0,
+            exposure: Exposure::Manual(0.02),
+            tone_map: ToneMap::Identity,
+            ..Lighting::default()
+        });
+        frame.set_look(LookSettings {
+            translucent_layers: 4,
+            ..LookSettings::default()
+        });
+        frame.set_sky(Some(sky_shaft));
+        set_aerial(frame, true);
+        frame.render_once(&gpu_shaft, &cam_shaft, &LightSettings::default());
+        let shaft_on = svet_render::debug::read_rgba8(device, queue, frame.target());
+        set_aerial(frame, false);
+        frame.render_once(&gpu_shaft, &cam_shaft, &LightSettings::default());
+        let shaft_off = svet_render::debug::read_rgba8(device, queue, frame.target());
+
+        let roi_delta = |xs: std::ops::Range<usize>, ys: std::ops::Range<usize>| -> [f32; 3] {
+            let mut sum = [0.0f32; 3];
+            let mut n = 0.0f32;
+            for y in ys {
+                for x in xs.clone() {
+                    let i = 4 * (y * W + x);
+                    for k in 0..3 {
+                        sum[k] += (shaft_on[i + k] as f32 - shaft_off[i + k] as f32).max(0.0);
+                    }
+                    n += 1.0;
+                }
+            }
+            sum.map(|s| s / n.max(1.0))
+        };
+        let lit = roi_delta(36..56, 12..26);
+        let shadow = roi_delta(6..22, 12..26);
+        let lit_luma = 0.2126 * lit[0] + 0.7152 * lit[1] + 0.0722 * lit[2];
+        let shadow_luma = 0.2126 * shadow[0] + 0.7152 * shadow[1] + 0.0722 * shadow[2];
+        println!(
+            "window shaft delta: lit_rgb={lit:?} (luma {lit_luma:.2}/255), shadow_rgb={shadow:?} (luma {shadow_luma:.2}/255)"
+        );
+        assert!(
+            lit_luma >= 4.0 && lit_luma > 4.0 * shadow_luma + 2.0,
+            "lit beam must show measurable shaft luminance over shadowed air beside it: lit={lit:?} shadow={shadow:?}"
+        );
+        assert!(
+            lit[0] > 2.0 * lit[1] && lit[0] > 2.0 * lit[2],
+            "red stained-glass shaft must be tinted red: lit={lit:?}"
+        );
+    }
+
+    /// Plan 0155 Phase 3: shadowed aerial haze blocks wall/roof leaks and forms stained-glass
+    /// window shafts on lavapipe (`< 9 s`).
+    #[test]
+    fn shadowed_haze_blocks_wall_and_roof_leaks_and_forms_window_shafts() {
+        let Some((device, queue)) = support::software_device(128 << 20) else {
+            return;
+        };
+        let mut table = MaterialTable::new();
+        let stone = table.push(Material {
+            albedo: [0.4, 0.4, 0.4],
+            ..Material::named("stone")
+        });
+        let red_glass = table.push(Material {
+            albedo: [0.95, 0.08, 0.08],
+            flags: MaterialFlags::TRANSLUCENT,
+            opacity: 0.75,
+            ..Material::named("red glass")
+        });
+        let mut frame = Frame::new(&device, &queue, W as u32, H as u32);
+        check_wall(&device, &queue, &mut frame, &table, stone);
+        check_closed_room(&device, &queue, &mut frame, &table, stone, red_glass);
+        check_window_shaft(&device, &queue, &mut frame, &table, stone, red_glass);
+    }
+}

@@ -105,7 +105,7 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
 |---|---|---|
 | 1: Castle dawn blotch, window-smear and nave-firefly attribution spike | dev | done |
 | 2: Daylight-transmitting stained glass (ADR-0121) | dev | done |
-| 3: Shadowed aerial haze and window light shafts | dev | not started |
+| 3: Shadowed aerial haze and window light shafts | dev | done |
 | 4: Unbaked-nave sky firefly clamp and dawn interior indirect stability | dev | not started |
 | 5: Owner castle window across dawn, noon and dusk | human | not started |
 | 6: Re-bless castle goldens, refresh README stills and record NFR readings | dev | not started |
@@ -119,6 +119,7 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
   - Cave `--castle-shot crossing` under trial `TRANSLUCENT` glass drops windows to near-black voids (`disp 0.952 -> 0.071`, `glass_reflected = 0.0000`) with `HIT_TRANSLUCENT` over-set on air-grazing `walk.saw_translucent` rays (`hit.wgsl:281-285`); Phase 2 should gate `HIT_TRANSLUCENT` on `entered` and check cave glass readability (rough-glass diffuse scatter or backing torches).
   - Phase 1 stops cleanly here pending Plan 0156's near 3D sun walk merge into `main` (owner 3a).
 - **Phase 2 deviations:** Shared `glass_tint`/`material_glass_tint` placed in `common.wgsl` and `translucent_transmit` in `walk.wgsl` so `hit.wgsl`, `sky_light.wgsl`, `light.wgsl`, and `bake.wgsl` share one path; `sun_half.wgsl` updated for RGB transmittance; `frame/compose.rs`, `frame/marcher.rs`, `frame/encode_binds.rs` bind `sky_e` into `hit.wgsl`; `crates/svet-assets/tests/cpu/materials.rs` updated for `castle glass` `TRANSLUCENT` + zero emission; `HIT_TRANSLUCENT` gated on `glass.entered` and opacity-weighted rough-glass scatter of local/store light added to `glass_reflected` for cave/candle readability.
+- **Phase 3 deviations:** Added `body_scatter_split` in `sky_atmosphere.wgsl`, `SHAFT_MAX_M` (`64 m`) and slice-0 linear distance interpolation in `sky.wgsl`, and a quarter-res `Rgba16Float` transient `SkyLuts::shaft` target (`<= 1.04 MB`, capped `480x270`) bound at `composite` binding 16 via `frame/pass_specs.rs`, `frame/upscale.rs`, `frame/output_binds.rs`, and `frame/mod.rs`, with per-profile `SHAFT_STEPS` specialization (`6` Portable / `8` Floor / `20` Rich, `+0` knobs).
 
 ### Close triggers
 
