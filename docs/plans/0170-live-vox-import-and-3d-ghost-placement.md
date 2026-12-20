@@ -34,6 +34,12 @@ Today, double-clicking a `.vox` in `svet-editor` fires `open\t<path>`, tearing d
 - **Files touched:** `crates/svet-app/src/shell.rs`, `apps/editor/src/app.rs`, `apps/editor/src/chrome.rs`, `apps/editor/src/ui/import.rs`, `apps/editor/src/ui/bottom.rs`, `apps/editor/tests/cpu/panel.rs`, `apps/editor/tests/gpu_editor.rs`, `docs/flythrough.md`, `docs/nfr.md`, `docs/plans/logs/0170.md`
 - **Done when:** In `apps/editor/tests/cpu/panel.rs` (`< 2 s`), dropping a `.vox` path via `WindowEvent::DroppedFile` and confirming the `Import .vox` modal both emit `import\t<path>` and activate the placement bar; in `gpu_editor` (`< 25 s` on lavapipe, `#[ignore = "soak"]`; RTX per-phase), importing a multi-color `.vox` and Left-Clicking in the viewport stamps the model and renders its new palette colors in `scene_texture` without resetting the scene.
 
+### Phase 3b: Finer translucent wireframe bounding-box edges
+- **Owner skill:** dev
+- **What:** Thin the 3D placement wireframe bounding-box edge thickness in `crates/svet-render/src/shaders/entity.wgsl` (and/or `hit.wgsl`) so placement boxes read as crisp, delicate hairline edges across both `svet-editor` and bare `flythrough` without obscuring the semi-transparent ghost or wall behind them.
+- **Files touched:** `crates/svet-render/src/shaders/entity.wgsl`, `crates/svet-render/src/shaders/hit.wgsl`, `crates/svet-render/tests/gpu_mirror.rs`, `docs/plans/logs/0170.md`
+- **Done when:** Wireframe bounding-box edge width is tightened cleanly (e.g., ~`1/3`–`1/4` of Phase 2's thickness or crisp pixel-scale edge thickness that stays visible at both near and mid distances); `gpu_mirror`, `gpu_editor`, `test-changed --profile quick`, `clippy`, `fmt`, and `ci-cheap.mjs` (`22/22`) pass on lavapipe and RTX.
+
 ### Phase 4: Owner window on live `.vox` import and placement
 - **Owner skill:** human
 - **What:** Launch `svet-editor --source ruins` on Linux, import external `.vox` models via both `File -> Import .vox...` and OS drag-and-drop from a file manager, test Rotate/Scale/Clear-box and Stamp-vs-Entity-Prop placement with Left-Click while flying with RMB.
@@ -77,6 +83,7 @@ pub enum PlaceAs {
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-20 | orchestrator (owner) | 2 / 3 | Folded 5 placement UX tweaks from Plan `0169` Phase 5 (`owner-stills/plan-0169/0169-p5-bottom-belt-pill.png`): drop floating bottom & Inspector `belt next`/`before`, clip `ComboBox`, `None` exit-placement + auto-exit on Inspector tab switch, semi-transparent 3D placement ghosts, and live 3D wall placement preview for lights. |
+| 2026-12-20 | orchestrator (owner) | 3b / 4 | Recorded Phase 4 owner approval of Plan `0170` (`live/session0170.log`); added Phase 3b to thin wireframe bounding-box edges and filed unified tool/mode exit UX in `docs/backlog/later-apps.md`. |
 
 ## Implementation log
 
@@ -85,7 +92,8 @@ pub enum PlaceAs {
 | 1: Append-only runtime `MaterialTable` in `svet-world` and `256 KiB` slab in `svet-render` | dev | done |
 | 2: `import` verb, live structure/entity-prop registration and 3D ghost placement | dev | done |
 | 3: In-editor `.vox` file browser, OS drag-and-drop and viewport placement bar | dev | done |
-| 4: Owner window on live `.vox` import and placement | human | not started |
+| 3b: Finer translucent wireframe bounding-box edges | dev | not started |
+| 4: Owner window on live `.vox` import and placement | human | done |
 
 ### Notes
 
@@ -102,6 +110,8 @@ pub enum PlaceAs {
 - **Public API changed:** `svet_world::{MAX_MATERIALS, WorldWriter::append_materials}`, `svet_render::GpuWorld` appendable material upload
 - **Budget readings:** `docs/nfr.md` §3 `GpuWorld` material buffer (`256 KiB`), §4 live `.vox` import + stamp latency reading on RTX 3080
 - **Tip check:** exit 0 at `09a9f3bf` (`test-changed --profile quick --since main`, `svet-editor --no-default-features`, `gpu_mirror` RTX + lavapipe, `gpu_editor` RTX + lavapipe, `clippy`, `fmt`, `cargo deny`, `ci-cheap.mjs` 22/22)
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none (Phase 4 approved 2026-12-20 with Phase 3b wireframe thinning tweak and unified modes UX filed in `docs/backlog/later-apps.md`)
 
 ## Followups
+
+- Unified tool/placement mode state machine and unambiguous in-viewport exit UX across `svet-editor` and bare `flythrough` filed in `docs/backlog/later-apps.md` (`Unified editor and engine tool modes and exit UX`, owner 2026-12-20).
