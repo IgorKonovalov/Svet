@@ -110,7 +110,7 @@ pub enum Widget<'a> {
 
 - **Public API changed:** `svet_editor::app::InspectApp::{set_embedded, state_generation}`
 - **Budget readings:** `docs/nfr.md` §2 RTX 3080 ABBA `svet-editor` CPU/GPU p50 and steady-state `allocs/frame`
-- **Tip check:** pending
+- **Tip check:** exit 0 at `e3f559e1` (`test-changed --profile quick --since main`, `svet-editor --no-default-features` 18/18, `gpu_editor` + soak on lavapipe & RTX, `gpu_hud_golden` on lavapipe, workspace `clippy -D warnings`, `cargo fmt --check`, `cargo deny check`, `ci-cheap.mjs` 22/22)
 - **Outstanding `human` phases:** Phase 5
 
 ## Followups
