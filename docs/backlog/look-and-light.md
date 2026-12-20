@@ -96,3 +96,8 @@ Bounce light restricted to chosen sources (torches, campfires, dungeon braziers;
 
 `ADR-0127` Slice 2 covers GPU micro-rubble and projected decals sit above, while games also need general cosmetic particles (sparks, embers, dust puffs, muzzle flashes) and a documented way to composite custom 2D game UI over `Presenter`. Extend the client-side `f32` GPU particle buffer with a game-fed spawn list for emissive/small-voxel/billboard VFX and document a `Presenter` overlay pass in `docs/consumer-guide.md`.
 **Pick up:** alongside `ADR-0127` Physics Slice 2 (GPU micro-rubble) or when the playable starter-game example needs gameplay VFX and HUD compositing.
+
+## Shader `NaN`/`Inf` regression ratchet on lavapipe (owner, 2026-12-20)
+
+Normal showcase goldens do not exercise degenerate inputs (`all-black`, `unit-white`, `Exposure::Manual(0.0)`, sky-only border taps, rapid turns) where `0.0 / 0.0` divisions can permanently poison FSR 2 or temporal light history (`2026-12-17-deep-audit.md` §2.1). Add a compact `gpu_*` lavapipe test rendering those extremes and asserting zero non-finite (`NaN`/`Inf`) texels across HDR, history and output buffers.
+**Pick up:** next `svet-render` shader or test-hygiene chore.

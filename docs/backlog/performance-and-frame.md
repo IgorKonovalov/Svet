@@ -69,3 +69,8 @@ Standing close-review expiry ledger (`2026-12-15-weekly.md` question 2a):
 ## Frame ledger refresh and worker refocus (2026-11-10, 2026-12-02)
 
 `docs/nfr/02-frame-budget.md`'s old `2026-10-31` scenario table predates list lights and the bake slice (refresh on the next full NFR §2 quiet sweep, alongside an uncapped evicting cave-glide reading of Plan 0151's 1D light-range eviction); `svet-world` worker-side residency refocus (`Plan 0117`) remains parked unless `poll` lock contention ever appears in traces.
+
+## GPU device-lost and uncaptured-error handling (owner, 2026-12-20)
+
+Neither `crates/` nor `apps/` registers `wgpu::Device::on_uncaptured_error` or `set_device_lost_callback`, so a Windows TDR driver reset, GPU hang or VRAM OOM hits `wgpu`'s default panic handler or `.expect(...)` in `readback.rs` / `readback_ring.rs`. Register explicit handlers and surface a typed `RenderError::DeviceLost` (and clean diagnostic exit in apps) so consumers can recover or save state instead of aborting.
+**Pick up:** before `v1.0` / first consumer shipping on Windows or next `svet-render` / `svet-app` resilience plan.

@@ -53,6 +53,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Look and light
 
 - [Projected world-space decals without material-row multiplication](backlog/look-and-light.md#projected-world-space-decals-without-material-row-multiplication-owner-2026-12-19) (12-19) — OBB scorch/blood/crack decal ring in `composite`
+- [Shader `NaN`/`Inf` regression ratchet on lavapipe](backlog/look-and-light.md#shader-naninf-regression-ratchet-on-lavapipe-owner-2026-12-20) (12-20) — degenerate-scene finite-texel gate across HDR, history and output buffers
 - [Far-field contact GTAO with plane-distance bilateral filter](backlog/look-and-light.md#far-field-contact-gtao-with-plane-distance-bilateral-filter-owner-2026-12-19) (12-19) — after Plan 0156 if far cliffs need crease grounding
 - [Scene look presets and golden-hour atmosphere grade](backlog/look-and-light.md#scene-look-presets-and-golden-hour-atmosphere-grade-archreon-2026-12-01) (12-01) — after Plans 0159 & 0073 (0154 closed)
 - [Fallback mean leaking into entity/glass border pixels](backlog/look-and-light.md#a-fallbacks-mean-can-take-a-store-pixels-light-architect-2026-12-07) (12-07) — only if border tint shows
@@ -73,6 +74,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Performance and the frame
 
 - [Portable on RENOIR misses 33.3 ms while forest refines](backlog/performance-and-frame.md#portable-on-the-baseline-igpu-misses-its-333-ms-line-while-the-view-loads-renoir-2026-12-16-updated-2026-12-19) (12-16) — settled met `22.8–25.2 ms`; forest refine & `--path outdoor` flight open
+- [GPU device-lost and uncaptured-error handling](backlog/performance-and-frame.md#gpu-device-lost-and-uncaptured-error-handling-owner-2026-12-20) (12-20) — `wgpu` callbacks and typed error recovery in `svet-render` / `svet-app`
 - [Release `overflow-checks` reading in headless crates](backlog/performance-and-frame.md#release-overflow-checks-in-the-headless-crates-one-reading-of-its-cost-owner-2026-12-15) (12-15) — next exclusive timed batch
 - [Outdoor primary rays + porous far raster on RTX & RENOIR](backlog/performance-and-frame.md#outdoor-primary-rays--porous-far-raster-on-rtx-and-renoir-2026-12-05-updated-2026-12-19) (12-05) — porous quad count past level 1
 - [Smaller `gpu_far_field` rigs under 10 s](backlog/performance-and-frame.md#smaller-gpu_far_field-rigs-under-the-10-s-gate-line-plan-0033-close-2026-12-11) (12-11) — with Plans 0160 / 0161
@@ -121,6 +123,11 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Publish core crates to `crates.io` and `docs.rs`](backlog/tooling-and-process.md#publish-core-crates-to-cratesio-and-docsrs-owner-2026-12-19) (12-19) — package metadata, `cargo doc` & first published `0.x`
 - [Best-effort macOS / Metal build and smoke target](backlog/tooling-and-process.md#best-effort-macos--metal-compilation-and-smoke-target-owner-2026-12-19) (12-19) — Apple Silicon reach without making Metal a perf gate
 - [Contributor onboarding: `CONTRIBUTING.md` and Discussions](backlog/tooling-and-process.md#contributor-onboarding-contributingmd-discussions-and-starter-issues-owner-2026-12-19) (12-19) — community links and starter issues
+- [Coverage-guided fuzzing (`cargo-fuzz`) on decoders and boundaries](backlog/tooling-and-process.md#coverage-guided-fuzzing-cargo-fuzz-on-decoders-and-boundaries-owner-2026-12-20) (12-20) — nocturnal fuzzing + pinned crash corpus in CI for `.vox`, logs, wire, audio and Wasm edges
+- [Miri and ThreadSanitizer checks on `unsafe` and concurrent paths](backlog/tooling-and-process.md#miri-and-threadsanitizer-checks-on-unsafe-and-concurrent-paths-owner-2026-12-20) (12-20) — Miri on production `unsafe` sites and weekly TSan in soak on streaming and audio rings
+- [Workspace-wide `cargo doc -D warnings` gate in CI](backlog/tooling-and-process.md#workspace-wide-cargo-doc--d-warnings-gate-in-ci-owner-2026-12-20) (12-20) — widen CI rustdoc check from `svet-render` to all library crates
+- [Enforce `clippy::allow_attributes_without_reason` workspace-wide](backlog/tooling-and-process.md#enforce-clippyallow_attributes_without_reason-workspace-wide-owner-2026-12-20) (12-20) — require explicit `reason = "..."` on every `#[allow(...)]`
+- [Deduplicate `CLIP_UNIFORM_BIT` and prune unused `svet_render::internals` exports](backlog/tooling-and-process.md#deduplicate-clip_uniform_bit-and-prune-unused-svet_renderinternals-exports-owner-2026-12-20) (12-20) — single WGSL prelude constant and white-box export sweep
 
 ## Close-review leftovers, by plan
 
