@@ -91,13 +91,19 @@ const FINE: [Octave; 2] = [
 ];
 /// The fine octaves' largest excursion either way, voxels.
 pub const FINE_AMP: i32 = 9;
-/// A column is sand where the four cells it reads span at most this, voxels.
+/// A column is sand where the four cells it reads span at most this on lower benches, voxels.
 const SAND_SPAN: i32 = 6;
-/// A dry soft-bed column takes a talus scree skin where its four cells span in
-/// `TALUS_MIN_SPAN..=TALUS_SPAN` (sloped recessed shale bench / debris apron, leaving flat
-/// plateau tops bare caprock).
-const TALUS_MIN_SPAN: i32 = 14;
+/// Canyon-floor alluvial wash elevation ceiling and slope span: flat/gently rolling canyon
+/// floors under this height take cohesive warm desert sand instead of exposing dipped beds.
+const FLOOR_WASH_Z: i64 = (BASE_Z - CARVED_DEPTH + 200) as i64;
+const FLOOR_WASH_SPAN: i32 = 26;
+/// A dry soft-bed column below [`CAPROCK_Z`] takes a talus scree skin where its four cells
+/// span at most this (recessed shale benches and debris aprons, leaving flat plateau tops bare
+/// caprock).
 const TALUS_SPAN: i32 = 34;
+/// Horizontal margin around a 64-voxel tile in [`Canyon::rock_floor`], covering adjacent sheer
+/// cliff drops across tile boundaries up to clip level 3's 8-voxel cell step.
+const ROCK_TILE_PAD: i32 = 16;
 /// A column's beds are not sharpened where the four cells it reads span at most
 /// this (the plateau, the floors and soft shale benches), voxels.
 const FLAT_SPAN: i32 = 22;
@@ -387,9 +393,13 @@ impl Canyon {
         } else {
             (inner * w + plain() * (65536 - w)) >> 16
         };
-        let sand = span <= SAND_SPAN && w == 65536;
+        let sand = w == 65536
+            && ((raw <= FLOOR_WASH_Z && span <= FLOOR_WASH_SPAN)
+                || (raw <= FLOOR_WASH_Z + 160 && span <= SAND_SPAN));
         let talus = w == 65536
-            && (TALUS_MIN_SPAN..=TALUS_SPAN).contains(&span)
+            && !sand
+            && raw < i64::from(CAPROCK_Z)
+            && span <= TALUS_SPAN
             && !b.beds().at(Self::dip_z(p[0], p[1], raw as i32)).hard;
         (raw, sand, talus)
     }
@@ -442,14 +452,17 @@ impl Canyon {
     }
 
     /// The lowest stone of the 64-voxel tiles over the voxel rectangle `min..=max` that shows
-    /// its bed's row: [`ROCK_SKIN`] under the lowest dry ground they can reach.
+    /// its bed's row: [`ROCK_SKIN`] under the lowest ground (including lake bowls and sheer
+    /// adjacent cliff drops) reachable within [`ROCK_TILE_PAD`] voxels of those tiles.
     pub fn rock_floor(&self, min: [i32; 2], max: [i32; 2]) -> i32 {
         let tile = |v: i32, up: bool| {
             v.div_euclid(CHUNK_EDGE) * CHUNK_EDGE + i32::from(up) * (CHUNK_EDGE - 1)
         };
-        self.dry_band(min.map(|v| tile(v, false)), max.map(|v| tile(v, true)))
-            .0
-            - ROCK_SKIN
+        self.band(
+            min.map(|v| tile(v, false) - ROCK_TILE_PAD),
+            max.map(|v| tile(v, true) + ROCK_TILE_PAD),
+        )
+        .0 - ROCK_SKIN
     }
 
     /// Voxel `z` shifted by the gentle regional integer stratigraphic dip at `(x, y)`.

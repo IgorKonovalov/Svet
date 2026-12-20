@@ -552,7 +552,7 @@ fn ruins_vector() {
     assert_eq!(seeds_out, RUINS_VECTOR);
 }
 
-const RUINS_VECTOR: [u64; 2] = [0xa19e_c23d_02d3_ec77, 0xb1de_7bb3_5067_11a9];
+const RUINS_VECTOR: [u64; 2] = [0xa436_7801_5a80_dba4, 0x8529_ec08_9154_d00d];
 
 const BIOMES_VECTOR: [u64; 11] = [
     0xd478_ccb9_ed51_ec3c,

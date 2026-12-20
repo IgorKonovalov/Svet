@@ -284,14 +284,14 @@ fn every_shot_stands_in_air() {
 /// the first 8 chunks of the 4 x 4 x 2 window there (ascending, x fastest) that hold moss and
 /// a plant (foliage or flower), each with the FNV-1a hash of its voxels.
 const DEMO_VECTOR: [([i32; 3], u64); 8] = [
-    ([18, 15, -10], 0xd0922adc4403ca7e),
-    ([19, 15, -10], 0x65046ad6d511a398),
-    ([20, 15, -10], 0x10c42aeb95b44008),
-    ([21, 15, -10], 0xeb1c39fcad2cdcef),
-    ([18, 16, -10], 0xabcb2a7efa00ddf0),
-    ([19, 16, -10], 0x0ee6b790e9435eb5),
-    ([20, 16, -10], 0x3042f5ad543edb1a),
-    ([21, 16, -10], 0x76011d797813bc4f),
+    ([18, 15, -10], 0x7fea8b85466a4a7c),
+    ([19, 15, -10], 0x0d781922064170ab),
+    ([21, 15, -10], 0x3f43d4a2a9d85d5a),
+    ([18, 16, -10], 0x4534be51221bf5b7),
+    ([19, 16, -10], 0x6f6d2962e7ced3ad),
+    ([20, 16, -10], 0x185e90bd4a0b7176),
+    ([18, 17, -10], 0x63a62eeaa0bbd4e0),
+    ([19, 17, -10], 0x761f4c897837ede1),
 ];
 
 /// The picks' world is pinned: [`DEMO_VECTOR`]'s chunks hash as written, and together they
@@ -460,12 +460,12 @@ fn ruins_3d_box_hashes_match_baseline() {
          veg_halo={:#018x} col={:#018x} coarse={:#018x}",
         got[0], got[1], got[2], got[3], got[4], got[5]
     );
-    assert_eq!(got[0], 0xdff3d5bc75a5c904, "veg chunk hash");
-    assert_eq!(got[1], 0x3abcc6d06fe16a21, "raw chunk hash");
+    assert_eq!(got[0], 0x3a7595e658de884c, "veg chunk hash");
+    assert_eq!(got[1], 0x60b925aaee1d4d9d, "raw chunk hash");
     assert_eq!(got[2], 0xe5ac4b84ea454ac7, "raw halo hash");
-    assert_eq!(got[3], 0x764d626f8889661b, "veg halo hash");
-    assert_eq!(got[4], 0x9f36f63153eb9ac6, "column hash");
-    assert_eq!(got[5], 0xfc9814f5dfd34307, "coarse_chunk hash");
+    assert_eq!(got[3], 0xc82238d0fdc567e8, "veg halo hash");
+    assert_eq!(got[4], 0x726b0a11f176e0fe, "column hash");
+    assert_eq!(got[5], 0x2272ff0682461ef2, "coarse_chunk hash");
 
     // Verify level-0 Bounded early-outs skip the stack on deep-stone and sky chunks/halos.
     let counted = ruins::Bounded::new(src, Counted(world.stack().clone(), AtomicUsize::new(0)));

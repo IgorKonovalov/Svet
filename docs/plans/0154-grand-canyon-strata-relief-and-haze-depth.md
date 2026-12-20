@@ -108,7 +108,7 @@ let bed = self.basin().beds().at(dip_z);
 | 2: Stratigraphic sub-lamination, gentle dip and Grand Canyon rock palette | dev | done |
 | 3: Post-0153 canyon sun-angle and `--aerial` haze rehearsal sheets | dev | done |
 | 4: Owner look window on Grand Canyon strata and haze peak | human | done |
-| 4b: Grand Canyon reference fixes — sheer-cliff `rock_floor`, arid scrub and clean canyon floor | dev | not started |
+| 4b: Grand Canyon reference fixes — sheer-cliff `rock_floor`, arid scrub and clean canyon floor | dev | done |
 | 5: Lock `HAZE_PEAK = 50`, re-bless ruins goldens and record NFR readings | dev | not started |
 
 ### Notes
@@ -116,6 +116,7 @@ let bed = self.basin().beds().at(dip_z);
 - Phase 1: shifted `apps/ruins/tests/cpu/vegetation.rs::EXTENT` z-range from `-6..-4` to `-10..-8` (same 4x4x2 volume) so `no_clump_or_patch_floats` and `every_vine_hangs_from_a_lip` cover the recessed bench and lower cliff wall where both clumps and flower patches land; re-pinned `ruins.rs` and `vegetation.rs` hashes alongside `canyon.rs` and `basin.rs`.
 - Phase 2: touched `apps/ruins/src/sites.rs` (in `apps/ruins`) to add `talus: false` on flattened ruin columns and `Site::column_in_basin` to avoid per-column basin TLS lookups in `RuinsSource::chunk`/`far_columns`.
 - Phase 3: rendered 48 settled RTX stills (`4` shots x `4` hours x `--aerial 300|120|50`, `0` NaN/black/blown/hole artifacts), RTX `Floor` `1920x1080` profiler readings (`canyon` `march GPU p50 5.500 ms`, `overlook` `5.454 ms` at `1740 MHz P0`), and rehearsed `live/session0154.sh` (`3/3` ok, `0` loud). Flagged for Phase 4 owner judgment: bright green `turf`/`vine` coverage vs arid Grand Canyon references, `Canyon::rock_floor` 64-voxel tile grey `stone` cutoff on `overlook`'s right foreground cliff, and hard 1 km far-limit edge at `10:00` across all three `--aerial` arms.
+- Phase 4b: edited `apps/ruins/src/overgrowth.rs` (within `apps/ruins`, where `THRESHOLD`/`TUFT_ODDS`/`VINE_ODDS` live; plan named `vegetation.rs`), shifted `apps/ruins/tests/cpu/overgrowth.rs::EXTENT` z-range from `-6..-4` to `-10..-8` (same 4x4x2 basin-floor volume as `vegetation.rs::EXTENT`) so `the_sites_change_no_tuft_or_vine` anchors tufts under sparse arid scrub, and re-pinned determinism hashes in `apps/ruins/tests/cpu/` and `apps/flythrough/tests/cpu/determinism.rs`. Verified 19 settled `--aerial 50` RTX stills (`live/p4b-sheets/sheet-p4b-aerial50.png` + 3 `1080p` hero candidates in `live/p4b-sheets/heroes/`, `0/19` flagged).
 
 ### Close triggers
 

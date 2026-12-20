@@ -242,7 +242,7 @@ fn the_carved_columns_are_pinned() {
         }
     }
     println!("carved columns {:#018x}", h.finish());
-    assert_eq!(h.finish(), 0xfc42_1d6d_95d2_666c);
+    assert_eq!(h.finish(), 0x489c_93a3_58de_c720);
 }
 
 #[test]
@@ -630,8 +630,8 @@ fn cross_seed_ruins_hashes_are_pinned() {
         hashes[0], hashes[1],
         "distinct seeds produce distinct worlds"
     );
-    assert_eq!(hashes[0], 0x2a23_f2bb_6748_57e4, "seed 1 ruins hash");
-    assert_eq!(hashes[1], 0x4f25_0213_2b34_4d36, "seed 2 ruins hash");
+    assert_eq!(hashes[0], 0xe7bb_c415_b96f_42a6, "seed 1 ruins hash");
+    assert_eq!(hashes[1], 0xb1c0_dc8c_d9c7_972c, "seed 2 ruins hash");
 }
 
 #[test]

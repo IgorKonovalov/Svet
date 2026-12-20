@@ -4,17 +4,17 @@
 
 # The canyon's weathered sandstone masonry and desert wash sand.
 material stone
-  color #9b8570
+  color #a0856d
 material sand
-  color #c99d73
+  color #c4956a
 
-# The overgrowth's rows: moss on open tops, stain under mossed lips, small foliage.
+# The overgrowth's rows: sparse arid olive-sage desert scrub, desert varnish stain, juniper foliage.
 material moss
-  color #4f6b2c
+  color #595d3b
 material stain
-  color #4a4a3c
+  color #524036
 material foliage
-  color #3d6a26
+  color #454e32
 
 # The lakes, translucent until a liquid row replaces it.
 material water
@@ -30,14 +30,14 @@ material rock-red
 material rock-orange
   color #cf6d3b
 material rock-buff
-  color #dbb684
+  color #cfa474
 material rock-cream
-  color #ead4b0
+  color #d9bd90
 material rock-maroon
   color #782c24
 material rock-tan
-  color #b07a57
+  color #ae7a56
 
-# The vegetation's flower patches (ruins::vegetation).
+# The vegetation's desert brush blooms (ruins::vegetation).
 material flower
-  color #d8c860
+  color #b89c56
