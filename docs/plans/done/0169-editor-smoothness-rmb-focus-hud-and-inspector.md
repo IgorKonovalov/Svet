@@ -1,6 +1,6 @@
 # 0169: Editor smoothness, RMB focus, HUD and inspector
 
-> **Status:** in-progress, 2026-12-20
+> **Status:** done, 2026-12-20 (close review PASS)
 > **Created:** 2026-12-19
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0124, ADR-0115, ADR-0009, ADR-0107
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Eliminate `svet-editor`'s resize stalls, input latency and overlapping HUDs while upgrading navigation and widgets to Godot/Unity standards: default active frames to `Pacing::Compositor` with free startup cursor and immediate event-time cursor grab/release, UV-crop the held offscreen target during active splitter drags so `Frame::set_sizes` reallocates only on drag release, switch viewport focus to hold-RMB flight (`WASD`/`QE`, wheel fly speed, middle-drag pan) plus `Tab` latch so Left-Click stays free for 3D selection/placement, suppress `Flythrough`'s duplicate bitmap `HudOverlay` via `InspectApp::set_embedded(true)` in favor of clean `egui` viewport pills (`F11` = 100 % chrome-free), and upgrade the Inspector and Scene Hierarchy to real `egui::Slider`/`DragValue` + `ComboBox` dropdowns and live entity/light/structure nodes ([ADR-0124](../adrs/0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md)).
+Eliminate `svet-editor`'s resize stalls, input latency and overlapping HUDs while upgrading navigation and widgets to Godot/Unity standards: default active frames to `Pacing::Compositor` with free startup cursor and immediate event-time cursor grab/release, UV-crop the held offscreen target during active splitter drags so `Frame::set_sizes` reallocates only on drag release, switch viewport focus to hold-RMB flight (`WASD`/`QE`, wheel fly speed, middle-drag pan) plus `Tab` latch so Left-Click stays free for 3D selection/placement, suppress `Flythrough`'s duplicate bitmap `HudOverlay` via `InspectApp::set_embedded(true)` in favor of clean `egui` viewport pills (`F11` = 100 % chrome-free), and upgrade the Inspector and Scene Hierarchy to real `egui::Slider`/`DragValue` + `ComboBox` dropdowns and live entity/light/structure nodes ([ADR-0124](../../adrs/0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md)).
 
 ## Context & decision
 
-Following Plan 0138 and Plan 0152, `svet-editor` feels laggy and modal because dragging any splitter reallocates ~500 MB of 3D targets every pixel, Left-Click traps the pointer into FPS mouselook, `Model::refresh` re-serializes all `tree`/`scene`/`rows` pages every 30 frames, and `Flythrough` burns its bitmap HUD underneath `egui`'s glance text. Per [ADR-0124](../adrs/0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md), `svet-editor` adopts non-modal RMB-hold flight (`Tab` latch for trackpad/`Walk`), compositor pacing, settled-only `Frame::set_sizes` resize, embedded bitmap-HUD suppression with `egui` viewport pills, and rich widgets/hierarchy nodes over `svet-inspect`.
+Following Plan 0138 and Plan 0152, `svet-editor` feels laggy and modal because dragging any splitter reallocates ~500 MB of 3D targets every pixel, Left-Click traps the pointer into FPS mouselook, `Model::refresh` re-serializes all `tree`/`scene`/`rows` pages every 30 frames, and `Flythrough` burns its bitmap HUD underneath `egui`'s glance text. Per [ADR-0124](../../adrs/0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md), `svet-editor` adopts non-modal RMB-hold flight (`Tab` latch for trackpad/`Walk`), compositor pacing, settled-only `Frame::set_sizes` resize, embedded bitmap-HUD suppression with `egui` viewport pills, and rich widgets/hierarchy nodes over `svet-inspect`.
 
 ## Implementation phases
 
@@ -81,8 +81,8 @@ pub enum Widget<'a> {
 
 ## What this plan does NOT do
 
-- Does not add `.vox` file import or runtime `MaterialTable` appending (that is [Plan 0170](0170-live-vox-import-and-3d-ghost-placement.md)).
-- Does not add the in-editor `Profiler` dock tab or `profiler-tracy` feature (that is [Plan 0171](0171-in-editor-performance-profiler-tab-and-tracy-support.md)).
+- Does not add `.vox` file import or runtime `MaterialTable` appending (that is [Plan 0170](../0170-live-vox-import-and-3d-ghost-placement.md)).
+- Does not add the in-editor `Profiler` dock tab or `profiler-tracy` feature (that is [Plan 0171](../0171-in-editor-performance-profiler-tab-and-tracy-support.md)).
 
 ## What this removes
 
@@ -124,4 +124,4 @@ pub enum Widget<'a> {
 
 ## Followups
 
-- Handed to [Plan 0170](0170-live-vox-import-and-3d-ghost-placement.md) (owner 2026-12-20, `owner-stills/plan-0169/0169-p5-bottom-belt-pill.png`): remove the floating bottom `belt next | belt before` viewport pill (and Inspector `belt next`/`before` entries) in `svet-editor`, make clip selection a `ComboBox` dropdown, add a `None` / exit-placement choice + auto-exit placement mode when switching Inspector tabs (e.g. `entities` -> `lights`), render 3D entity/structure placement ghosts semi-transparent, and show a live 3D surface placement marker/preview when placing lights on walls.
+- Handed to [Plan 0170](../0170-live-vox-import-and-3d-ghost-placement.md) (owner 2026-12-20, `owner-stills/plan-0169/0169-p5-bottom-belt-pill.png`): remove the floating bottom `belt next | belt before` viewport pill (and Inspector `belt next`/`before` entries) in `svet-editor`, make clip selection a `ComboBox` dropdown, add a `None` / exit-placement choice + auto-exit placement mode when switching Inspector tabs (e.g. `entities` -> `lights`), render 3D entity/structure placement ghosts semi-transparent, and show a live 3D surface placement marker/preview when placing lights on walls.

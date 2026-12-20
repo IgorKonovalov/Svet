@@ -1,8 +1,8 @@
 # ADR-0124: Editor viewport interaction is RMB-fly with a free pointer, UV-cropped resize and embedded HUD suppression
 
-> **Status:** proposed
+> **Status:** accepted, 2026-12-20
 > **Date:** 2026-12-19
-> **Related plan(s):** [Plan 0169](../plans/0169-editor-smoothness-rmb-focus-hud-and-inspector.md). Refines [ADR-0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md) and [ADR-0009](0009-testbed-hud-as-embedded-bitmap-font-overlay-pass.md).
+> **Related plan(s):** [Plan 0169](../plans/done/0169-editor-smoothness-rmb-focus-hud-and-inspector.md). Refines [ADR-0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md) and [ADR-0009](0009-testbed-hud-as-embedded-bitmap-font-overlay-pass.md).
 
 ## Context
 
@@ -39,4 +39,9 @@ Keep calling `Frame::set_sizes` every frame `scene_px` changes. Rejected because
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above. Dated. Never rewrite the body.)_
+**Accepted 2026-12-20 ([Plan 0169](../plans/done/0169-editor-smoothness-rmb-focus-hud-and-inspector.md) close).** Implementation and the Phase 5 live window confirmed compositor pacing, settled-only UV-cropped splitter resize, dirty-driven `Model::refresh`, embedded bitmap-HUD suppression, and rich `egui` widgets/hierarchy, with four owner-directed refinements applied in Phase 4b:
+
+- **Viewport LMB focus alongside RMB-hold:** clicking LMB inside the bare 3D viewport (outside panels, splitters, popups and viewport pills) focuses and grabs mouse+keyboard into the engine (`Esc`/`Tab` returns to `Cursor::Free`), while panel splitters (including their seam guard) and `egui` UI remain strictly immune; holding RMB for temporary flight and MMB for panning remain supported.
+- **Single top-bar dropdowns:** the duplicated top-left `source / profile / view` viewport pill was removed so the single `ComboBox` set lives exclusively in the top toolbar, and `belt next` / `belt before` were removed from the permanent top toolbar; `choose an entity` and `choose a structure` Inspector controls became real `egui` choice menus.
+- **`F11` maximized focus lock:** entering `F11` pure view automatically locks engine focus, ignores `Tab` unfocusing while maximized, and exits maximized view cleanly on `Esc` (or `F11`), restoring editor chrome and `Cursor::Free`.
+- **Unfocused background loading:** while unfocused and unsettled (`!focused && idle_redraw_interval().is_none()`), `svet-app::shell` skips Wayland `pre_present_notify()` frame callbacks and paces via `WaitUntil` (`~30 Hz` fallback, `UNFOCUSED_ACTIVE_INTERVAL`) so background loading, streaming and baking finish without compositor starvation while settled idle keeps the `1 Hz` heartbeat.
