@@ -415,7 +415,9 @@ impl Run {
                     println!("{line}");
                 }
             }
-            None => self.fly.update(input, dt),
+            None => self
+                .fly
+                .update_with_qe(input, dt, !self.modes.walkers.belt.on),
         }
         if let Some(p) = &self.modes.pan {
             self.fly.camera.yaw += p.yaw(dt);

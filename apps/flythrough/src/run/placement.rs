@@ -41,6 +41,7 @@ impl Run {
     /// After the belt's selection changed: the library's selection follows the slot's entity,
     /// and the ghost stands anew.
     pub(super) fn belt_selected(&mut self) {
+        self.bump_state_gen();
         let w = &mut self.modes.walkers;
         if let Some(i) = w.belt.entry().filter(|&i| i < w.library.entries.len()) {
             w.library.selected = i;
@@ -68,6 +69,7 @@ impl Run {
 
     /// Ends placement mode: the ghost removed, the turn reset; says `words`.
     pub(crate) fn end_placement(&mut self, words: &str) {
+        self.bump_state_gen();
         self.modes.walkers.belt.end();
         self.modes.walkers.clear_preview();
         self.modes.walkers.clear_frame();
@@ -251,6 +253,7 @@ impl Run {
     /// and turn, and the notice names it (`placed spider #3 (rear)`); the mode stays and a new
     /// ghost stands at the aim.
     pub(super) fn place_ghost(&mut self) {
+        self.bump_state_gen();
         self.sync_ghost();
         if let Some(j) = self.modes.walkers.belt.structure() {
             return self.place_structure(j);

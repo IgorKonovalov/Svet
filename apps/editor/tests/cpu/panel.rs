@@ -835,3 +835,308 @@ fn editor_defaults_to_compositor_pacing_unless_flag_overrides() {
     fly_free.set_default_pace(svet_app::Pacing::Compositor);
     assert_eq!(fly_free.pacing(), svet_app::Pacing::Unthrottled);
 }
+
+/// Plan 0169 Phase 2: Left-Clicking inside `scene_rect` leaves `cursor() == Cursor::Free`, RMB
+/// press inside `scene_rect` grabs the cursor and forwards `WASD`/`QE` until RMB release restores
+/// `Cursor::Free`, MMB press pans until release, and `Tab` latches `Cursor::Grabbed` until `Esc`
+/// or `Tab`.
+#[test]
+fn rmb_hold_flight_mmb_pan_tab_latch_and_free_lmb() {
+    use svet_app::winit::event::{ElementState, MouseButton};
+    use svet_app::winit::keyboard::KeyCode;
+    use svet_app::{App, Cursor};
+    use svet_editor::app::{Editor, ViewportEvent};
+    use svet_editor::chrome::ViewInput;
+
+    let surface = [1280, 720];
+    let mut editor = Editor::new(StubInspectApp);
+    editor.init_layout_for(surface);
+    editor.step_ui_cpu(
+        raw_input(surface, 1.0, 0.0, Vec::new()),
+        surface,
+        1.0 / 60.0,
+    );
+    let [sx, sy, sw, sh] = editor.scene_rect();
+    let center = egui::pos2(sx as f32 + sw as f32 * 0.5, sy as f32 + sh as f32 * 0.5);
+
+    assert_eq!(editor.cursor(), Cursor::Free);
+    editor.handle_viewport_event(ViewportEvent::CursorMoved(center));
+    let _ = editor.handle_viewport_event(ViewportEvent::MouseButton {
+        button: MouseButton::Left,
+        state: ElementState::Pressed,
+    });
+    assert_eq!(editor.cursor(), Cursor::Free);
+    assert!(!editor.view_has_input());
+    let _ = editor.handle_viewport_event(ViewportEvent::MouseButton {
+        button: MouseButton::Left,
+        state: ElementState::Released,
+    });
+    assert_eq!(editor.cursor(), Cursor::Free);
+
+    // RMB press inside scene_rect grabs cursor and forwards WASD/QE until release.
+    let consumed = editor.handle_viewport_event(ViewportEvent::MouseButton {
+        button: MouseButton::Right,
+        state: ElementState::Pressed,
+    });
+    assert_eq!(consumed, Some(false));
+    assert_eq!(editor.cursor(), Cursor::Grabbed);
+    assert_eq!(editor.view_input(), ViewInput::RmbFly);
+    for key in [
+        KeyCode::KeyW,
+        KeyCode::KeyA,
+        KeyCode::KeyS,
+        KeyCode::KeyD,
+        KeyCode::KeyQ,
+        KeyCode::KeyE,
+    ] {
+        assert_eq!(
+            editor.handle_viewport_event(ViewportEvent::Key {
+                code: key,
+                state: ElementState::Pressed,
+            }),
+            Some(false)
+        );
+    }
+    assert_eq!(
+        editor.handle_viewport_event(ViewportEvent::MouseButton {
+            button: MouseButton::Right,
+            state: ElementState::Released,
+        }),
+        Some(true)
+    );
+    assert_eq!(editor.cursor(), Cursor::Free);
+    assert_eq!(
+        editor.handle_viewport_event(ViewportEvent::Key {
+            code: KeyCode::KeyW,
+            state: ElementState::Pressed,
+        }),
+        None
+    );
+
+    // Middle-button press pans until release.
+    assert_eq!(
+        editor.handle_viewport_event(ViewportEvent::MouseButton {
+            button: MouseButton::Middle,
+            state: ElementState::Pressed,
+        }),
+        Some(false)
+    );
+    assert_eq!(editor.cursor(), Cursor::Grabbed);
+    assert_eq!(editor.view_input(), ViewInput::MmbPan);
+    assert_eq!(
+        editor.handle_viewport_event(ViewportEvent::MouseButton {
+            button: MouseButton::Middle,
+            state: ElementState::Released,
+        }),
+        Some(true)
+    );
+    assert_eq!(editor.cursor(), Cursor::Free);
+
+    // Tab latches Cursor::Grabbed until Esc, then Tab again until Tab.
+    assert_eq!(
+        editor.handle_viewport_event(ViewportEvent::Key {
+            code: KeyCode::Tab,
+            state: ElementState::Pressed,
+        }),
+        Some(true)
+    );
+    assert_eq!(editor.cursor(), Cursor::Grabbed);
+    assert_eq!(editor.view_input(), ViewInput::Latched);
+    assert_eq!(
+        editor.handle_viewport_event(ViewportEvent::Key {
+            code: KeyCode::Escape,
+            state: ElementState::Pressed,
+        }),
+        Some(true)
+    );
+    assert_eq!(editor.cursor(), Cursor::Free);
+
+    editor.handle_viewport_event(ViewportEvent::Key {
+        code: KeyCode::Tab,
+        state: ElementState::Pressed,
+    });
+    assert_eq!(editor.cursor(), Cursor::Grabbed);
+    editor.handle_viewport_event(ViewportEvent::Key {
+        code: KeyCode::Tab,
+        state: ElementState::Pressed,
+    });
+    assert_eq!(editor.cursor(), Cursor::Free);
+}
+
+/// Counting `InspectApp` recording every protocol query for dirty-refresh assertions.
+struct CountingInspectApp {
+    state_gen: u64,
+    queries: Vec<String>,
+}
+
+impl svet_app::App for CountingInspectApp {
+    fn init(&mut self, _gpu: &svet_app::Gpu) {}
+
+    fn frame(
+        &mut self,
+        _gpu: &svet_app::Gpu,
+        _input: &svet_app::Input,
+        _dt: f32,
+        _surface: &svet_render::wgpu::TextureView,
+    ) -> svet_app::Flow {
+        svet_app::Flow::Continue
+    }
+}
+
+impl svet_editor::app::InspectApp for CountingInspectApp {
+    fn inspect_line(
+        &mut self,
+        _session: &mut svet_runtime::inspect::Session,
+        line: &str,
+        out: &mut Vec<String>,
+    ) {
+        self.queries.push(line.to_owned());
+        if line.starts_with("hello") {
+            out.push("ok\tsvet-inspect\t1\tcounting\t0.1.0\tplace,perf,light".to_owned());
+        } else if line == "tree" {
+            out.push("entry\tg0\tlamp\tflip\tlamp off\tL\t-\t-".to_owned());
+            out.push("end".to_owned());
+        } else if line == "scene" {
+            out.push("node\trun\t-\trun\trun\tg0".to_owned());
+            out.push("end".to_owned());
+        } else if line == "files" {
+            out.push("end".to_owned());
+        } else if let Some(page) = line.strip_prefix("rows\t") {
+            out.push(format!("row\t{page}\t1\twhite\tok"));
+            out.push("end".to_owned());
+        }
+    }
+
+    fn glance(&self, _dt: f32) -> Option<svet_runtime::inspect::Glance> {
+        None
+    }
+
+    fn held(&self) -> Option<(bool, u64)> {
+        Some((true, 0))
+    }
+
+    fn camera_basis(&self) -> Option<[[f32; 3]; 3]> {
+        None
+    }
+
+    fn notice(&self) -> Option<&str> {
+        None
+    }
+
+    fn state_generation(&self) -> u64 {
+        self.state_gen
+    }
+}
+
+/// Plan 0169 Phase 2: 120 idle frames with `Readings` closed issue `0` `rows\t*` protocol queries
+/// and `0` redundant `tree` re-parses when no host state changed; bumping `state_generation()`
+/// refreshes `tree`/`scene` once, and opening `Readings` polls `rows\t*`.
+#[test]
+fn dirty_driven_refresh_skips_rows_and_redundant_tree_on_idle_frames() {
+    use svet_editor::app::Editor;
+    use svet_editor::ui::bottom::Tab;
+
+    let surface = [1280, 720];
+    let mut editor = Editor::new(CountingInspectApp {
+        state_gen: 1,
+        queries: Vec::new(),
+    });
+    editor.init_layout_for(surface);
+
+    editor.step_ui_cpu(
+        raw_input(surface, 1.0, 0.0, Vec::new()),
+        surface,
+        1.0 / 60.0,
+    );
+    assert_eq!(editor.model().bottom.tab, Tab::Project);
+    assert_eq!(
+        editor
+            .app()
+            .queries
+            .iter()
+            .filter(|q| q.as_str() == "tree")
+            .count(),
+        1
+    );
+    assert_eq!(
+        editor
+            .app()
+            .queries
+            .iter()
+            .filter(|q| q.starts_with("rows\t"))
+            .count(),
+        0
+    );
+
+    editor.app_mut().queries.clear();
+    for frame in 1..=120u32 {
+        editor.step_ui_cpu(
+            raw_input(surface, 1.0, f64::from(frame) / 60.0, Vec::new()),
+            surface,
+            1.0 / 60.0,
+        );
+    }
+    assert_eq!(
+        editor
+            .app()
+            .queries
+            .iter()
+            .filter(|q| q.starts_with("rows\t"))
+            .count(),
+        0,
+        "120 idle frames with Readings closed must issue 0 rows queries: {:?}",
+        editor.app().queries
+    );
+    assert_eq!(
+        editor
+            .app()
+            .queries
+            .iter()
+            .filter(|q| q.as_str() == "tree")
+            .count(),
+        0,
+        "120 idle frames with unchanged state_generation must issue 0 redundant tree parses: {:?}",
+        editor.app().queries
+    );
+
+    editor.app_mut().state_gen = 2;
+    editor.step_ui_cpu(
+        raw_input(surface, 1.0, 121.0 / 60.0, Vec::new()),
+        surface,
+        1.0 / 60.0,
+    );
+    assert_eq!(
+        editor
+            .app()
+            .queries
+            .iter()
+            .filter(|q| q.as_str() == "tree")
+            .count(),
+        1
+    );
+    assert_eq!(
+        editor
+            .app()
+            .queries
+            .iter()
+            .filter(|q| q.starts_with("rows\t"))
+            .count(),
+        0
+    );
+
+    editor.model_mut().bottom.tab = Tab::Readings;
+    editor.step_ui_cpu(
+        raw_input(surface, 1.0, 122.0 / 60.0, Vec::new()),
+        surface,
+        1.0 / 60.0,
+    );
+    assert_eq!(
+        editor
+            .app()
+            .queries
+            .iter()
+            .filter(|q| q.starts_with("rows\t"))
+            .count(),
+        3
+    );
+}

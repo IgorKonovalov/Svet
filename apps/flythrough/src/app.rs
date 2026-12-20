@@ -112,6 +112,9 @@ pub struct Flythrough {
     /// A switch begun after the last frame ([`Flythrough::begin_switch`]): the next run's
     /// arguments and whether only the trees changed; done at the start of the next frame.
     pub(crate) switching: Option<(Args, bool)>,
+    /// Floor for [`Run::state_gen`] across source switches so every new run advances the
+    /// generation seen by [`svet_editor`].
+    pub(crate) state_gen_base: u64,
 }
 
 impl Flythrough {
@@ -170,6 +173,13 @@ impl Flythrough {
             None
         };
         let light = self.args.headlamp(&world);
+        let next_gen = self
+            .run
+            .as_ref()
+            .map_or(self.state_gen_base, |r| r.state_gen)
+            .wrapping_add(1)
+            .max(1);
+        self.state_gen_base = next_gen;
         self.run = Some(Run {
             start: self.start,
             failure: self.failure.clone(),
@@ -254,6 +264,7 @@ impl Flythrough {
             flight: None,
             prev_camera: None,
             still_frames: 0,
+            state_gen: next_gen,
         });
     }
 
@@ -307,6 +318,12 @@ impl Flythrough {
     /// The resolved frame pacing for the windowed shell.
     pub fn pacing(&self) -> svet_app::Pacing {
         self.args.pace
+    }
+
+    /// Monotonic generation counter bumped whenever run settings, scene hierarchy, or placements
+    /// change (`0` before the run exists).
+    pub fn state_generation(&self) -> u64 {
+        self.run.as_ref().map_or(0, |r| r.state_gen)
     }
 
     /// Whether camera, simulation tick, streamer and bake queue are settled so `svet-editor`

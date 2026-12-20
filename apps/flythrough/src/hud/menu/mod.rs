@@ -89,13 +89,14 @@ pub const FIXED_KEYS: &[KeyCode] = &[
     KeyCode::F2,
     KeyCode::Escape,
     KeyCode::KeyE,
+    KeyCode::KeyQ,
 ];
 
 /// The fixed binds in words, the Keys page's header block and `--keys`' first group: the
 /// binds, then what they do.
 pub const FIXED_ROWS: &[(&str, &str)] = &[
     ("W A S D", "move"),
-    ("Space C", "up and down"),
+    ("Space C / E Q", "up and down"),
     ("Shift", "faster"),
     ("mouse", "look"),
     ("left click / R2", "dig; in placement mode, place the ghost"),

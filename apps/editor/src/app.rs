@@ -4,12 +4,12 @@
 //! panel at one texel per pixel. A panel's click is a protocol line answered over the run in
 //! process ([`Flythrough::inspect_line`]).
 //!
-//! The input: while the panels have it, the shell's hook hands every event to egui and keeps
-//! keys, buttons and the wheel from the run, and the cursor is free. `Tab` or a click in the
-//! scene panel gives the view the input (the cursor grabbed, the keys the run's); `Esc` or
-//! `Tab` gives it back.
+//! The input (ADR-0124): pointer starts free over panels and the 3D scene. Holding RMB inside
+//! the scene viewport grabs the cursor for `WASD`/`QE` flight and scroll-wheel speed until RMB
+//! release; holding MMB pans; Left-Click stays free for viewport tools. Pressing `Tab` (outside
+//! text edits) latches hands-free flight until `Esc` or `Tab`.
 
-use crate::chrome::{Chrome, glance_words};
+use crate::chrome::{Chrome, ViewInput, glance_words};
 pub use crate::chrome::{Layout, snap};
 use crate::link::Link;
 use crate::ui::overlay::{OverlayState, ViewportTextures, render_contour_rgba};
@@ -49,6 +49,11 @@ pub trait InspectApp: App {
     fn is_settled(&self) -> bool {
         false
     }
+    /// Monotonic generation bumped when host settings, scene hierarchy, or files change so
+    /// [`Editor`] skips redundant `tree`/`scene` protocol refreshes on clean frames (ADR-0124).
+    fn state_generation(&self) -> u64 {
+        0
+    }
 }
 
 #[cfg(feature = "flythrough")]
@@ -80,6 +85,10 @@ impl InspectApp for flythrough::app::Flythrough {
     fn is_settled(&self) -> bool {
         flythrough::app::Flythrough::is_settled(self)
     }
+
+    fn state_generation(&self) -> u64 {
+        flythrough::app::Flythrough::state_generation(self)
+    }
 }
 
 /// The run's offscreen target, at the scene panel's size, and its texture in egui.
@@ -100,6 +109,23 @@ const SCENE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT
 const REF_SCENE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDING
     .union(wgpu::TextureUsages::COPY_DST)
     .union(wgpu::TextureUsages::COPY_SRC);
+
+/// Window-free viewport input event routed through [`Editor::handle_viewport_event`], shared
+/// between [`App::window_event`] and CPU tests (ADR-0124).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ViewportEvent {
+    CursorMoved(egui::Pos2),
+    MouseButton {
+        button: MouseButton,
+        state: ElementState,
+    },
+    Key {
+        code: KeyCode,
+        state: ElementState,
+    },
+    Scroll,
+    Focused(bool),
+}
 
 /// The editor: any [`InspectApp`], its protocol session, and egui's state.
 pub struct Editor<A> {
@@ -129,6 +155,12 @@ pub struct Editor<A> {
     /// Window scale factor (`pixels_per_point`) supplied before `init` and on DPI changes so
     /// `scene_guess_scaled` matches Frame 1's `scene_px` without reallocating (ADR-0124).
     scale_factor: f32,
+    /// Latest pointer position in logical points (updated immediately on `CursorMoved`).
+    pointer_pos: Option<egui::Pos2>,
+    /// Last `InspectApp::state_generation` synchronized into `chrome.model.tree`/`scene`.
+    last_state_gen: Option<u64>,
+    /// Whether the `Readings` tab was open on the previous frame (polls immediately on open).
+    readings_was_open: bool,
     /// The size the run was last told of (its `init` or `resized`).
     run_size: [u32; 2],
     /// The scene panel's rect in pixels, `[x, y, w, h]`, from the last layout.
@@ -178,19 +210,6 @@ fn is_input(event: &WindowEvent) -> bool {
     )
 }
 
-/// The key `event` presses, if any (a repeat counts).
-fn pressed(event: &WindowEvent) -> Option<KeyCode> {
-    match event {
-        WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-            match event.physical_key {
-                PhysicalKey::Code(c) => Some(c),
-                PhysicalKey::Unidentified(_) => None,
-            }
-        }
-        _ => None,
-    }
-}
-
 impl<A: InspectApp> Editor<A> {
     /// The editor around `app`, in the default layout.
     pub fn new(app: A) -> Self {
@@ -220,6 +239,9 @@ impl<A: InspectApp> Editor<A> {
             ref_scene: None,
             contour_tex: None,
             scale_factor: 1.0,
+            pointer_pos: None,
+            last_state_gen: None,
+            readings_was_open: false,
             run_size: [0, 0],
             scene_px: [0, 0, 0, 0],
             release: false,
@@ -290,12 +312,23 @@ impl<A: InspectApp> Editor<A> {
 
     /// Whether the view has the input.
     pub fn view_has_input(&self) -> bool {
-        self.chrome.view
+        self.chrome.view_input.active()
+    }
+
+    /// Current viewport input mode (`Free`, `RmbFly`, `MmbPan`, or `Latched`).
+    pub fn view_input(&self) -> ViewInput {
+        self.chrome.view_input
     }
 
     /// The panels' model.
     pub fn model(&self) -> &Model {
         &self.chrome.model
+    }
+
+    /// Mutably borrow the panels' model (marks input dirty).
+    pub fn model_mut(&mut self) -> &mut Model {
+        self.input_dirty = true;
+        &mut self.chrome.model
     }
 
     /// Borrow the hosted [`InspectApp`].
@@ -550,7 +583,9 @@ impl<A: InspectApp> Editor<A> {
         (full, send, overlay_changed, egui_repaint_now)
     }
 
-    /// Sends `lines` over the run, then the tree's ask when one is due.
+    /// Sends `lines` over the run, then refreshes `tree`/`scene` only when host state changed
+    /// (`state_generation()`) or a command ran, and polls `rows\t*` only while `Readings` is open
+    /// (ADR-0124).
     fn send(&mut self, lines: &[String]) {
         let mut link = RunLink {
             app: &mut self.app,
@@ -566,8 +601,142 @@ impl<A: InspectApp> Editor<A> {
                     .map_or(String::new(), |r| r.replace('\t', " "))
             );
         }
-        if !lines.is_empty() || self.frames.is_multiple_of(TREE_EVERY_FRAMES) {
-            self.chrome.model.refresh(&mut link);
+        let state_gen = link.app.state_generation();
+        let dirty = !lines.is_empty() || self.last_state_gen != Some(state_gen);
+        if dirty && self.chrome.model.refresh_tree_and_scene(&mut link) {
+            self.last_state_gen = Some(link.app.state_generation());
+        }
+        let readings_open =
+            self.chrome.model.readings_open() && !self.chrome.full && self.chrome.layout.dock > 0.0;
+        if readings_open {
+            if !self.readings_was_open || dirty || self.frames.is_multiple_of(TREE_EVERY_FRAMES) {
+                self.chrome.model.refresh_readings(&mut link);
+            }
+            self.readings_was_open = true;
+        } else {
+            self.readings_was_open = false;
+        }
+    }
+
+    /// Whether `pos` (in logical points) lies inside the 3D scene viewport and outside interactive
+    /// viewport overlay controls.
+    fn pointer_in_scene(&self, pos: egui::Pos2) -> bool {
+        let ppp = self.ctx.pixels_per_point().max(f32::EPSILON);
+        let [x, y, w, h] = self.scene_px.map(|v| v as f32 / ppp);
+        egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h)).contains(pos)
+            && !self.chrome.overlay.pointer_in_controls(pos)
+            && !self.chrome.splitter_dragging
+    }
+
+    /// Routes one normalized viewport event through the RMB-hold flight / MMB-pan / `Tab`-latch
+    /// state machine (ADR-0124). Returns `Some(consumed)` when the event was fully handled without
+    /// forwarding to `egui`, or `None` when `egui` should receive it and `is_input` decides.
+    pub fn handle_viewport_event(&mut self, event: ViewportEvent) -> Option<bool> {
+        self.input_dirty = true;
+        match event {
+            ViewportEvent::CursorMoved(pos) => {
+                self.pointer_pos = Some(pos);
+                return None;
+            }
+            ViewportEvent::Focused(false) => {
+                if self.chrome.view_input.active() {
+                    self.chrome.view_input = ViewInput::Free;
+                    self.release = true;
+                }
+                return None;
+            }
+            ViewportEvent::Focused(true) => return None,
+            ViewportEvent::Key {
+                code: KeyCode::F11,
+                state: ElementState::Pressed,
+            } => {
+                self.chrome.toggle_full();
+                return Some(true);
+            }
+            _ => {}
+        }
+
+        match self.chrome.view_input {
+            ViewInput::RmbFly => {
+                if matches!(
+                    event,
+                    ViewportEvent::MouseButton {
+                        button: MouseButton::Right,
+                        state: ElementState::Released,
+                    } | ViewportEvent::Key {
+                        code: KeyCode::Escape,
+                        state: ElementState::Pressed,
+                    }
+                ) {
+                    self.chrome.view_input = ViewInput::Free;
+                    self.release = true;
+                    return Some(true);
+                }
+                Some(false)
+            }
+            ViewInput::MmbPan => {
+                if matches!(
+                    event,
+                    ViewportEvent::MouseButton {
+                        button: MouseButton::Middle,
+                        state: ElementState::Released,
+                    } | ViewportEvent::Key {
+                        code: KeyCode::Escape,
+                        state: ElementState::Pressed,
+                    }
+                ) {
+                    self.chrome.view_input = ViewInput::Free;
+                    self.release = true;
+                    return Some(true);
+                }
+                Some(false)
+            }
+            ViewInput::Latched => {
+                if matches!(
+                    event,
+                    ViewportEvent::Key {
+                        code: KeyCode::Escape | KeyCode::Tab,
+                        state: ElementState::Pressed,
+                    }
+                ) {
+                    self.chrome.view_input = ViewInput::Free;
+                    self.release = true;
+                    return Some(true);
+                }
+                Some(false)
+            }
+            ViewInput::Free => {
+                let pos = self
+                    .pointer_pos
+                    .or_else(|| self.ctx.input(|i| i.pointer.latest_pos()));
+                let in_scene = pos.is_some_and(|p| self.pointer_in_scene(p));
+                match event {
+                    ViewportEvent::MouseButton {
+                        button: MouseButton::Right,
+                        state: ElementState::Pressed,
+                    } if in_scene => {
+                        self.chrome.view_input = ViewInput::RmbFly;
+                        // Forward RMB down so `Fly::update` sees `button_held(Right)` for wheel
+                        // fly-speed scaling.
+                        Some(false)
+                    }
+                    ViewportEvent::MouseButton {
+                        button: MouseButton::Middle,
+                        state: ElementState::Pressed,
+                    } if in_scene => {
+                        self.chrome.view_input = ViewInput::MmbPan;
+                        Some(false)
+                    }
+                    ViewportEvent::Key {
+                        code: KeyCode::Tab,
+                        state: ElementState::Pressed,
+                    } if !self.ctx.egui_wants_keyboard_input() => {
+                        self.chrome.view_input = ViewInput::Latched;
+                        Some(true)
+                    }
+                    _ => None,
+                }
+            }
         }
     }
 
@@ -689,67 +858,77 @@ impl<A: InspectApp> App for Editor<A> {
     }
 
     fn window_event(&mut self, window: &Window, event: &WindowEvent) -> bool {
-        let winit = self.winit.get_or_insert_with(|| {
-            egui_winit::State::new(
+        if self.winit.is_none() {
+            self.winit = Some(egui_winit::State::new(
                 self.ctx.clone(),
                 egui::ViewportId::ROOT,
                 window,
                 Some(window.scale_factor() as f32),
                 None,
                 None,
-            )
-        });
+            ));
+        }
         if matches!(event, WindowEvent::RedrawRequested) {
-            if let Some(p) = self.platform.take() {
-                winit.handle_platform_output(window, p);
+            if let Some(winit) = self.winit.as_mut() {
+                if let Some(p) = self.platform.take() {
+                    winit.handle_platform_output(window, p);
+                }
+                self.raw = Some(winit.take_egui_input(window));
             }
-            self.raw = Some(winit.take_egui_input(window));
             return false;
         }
         self.input_dirty = true;
-        let key = pressed(event);
-        if key == Some(KeyCode::F11) {
-            self.chrome.toggle_full();
-            return true;
-        }
-        if self.chrome.view {
-            if matches!(key, Some(KeyCode::Escape | KeyCode::Tab)) {
-                self.chrome.view = false;
-                self.release = true;
-                return true;
+        let ppp = window.scale_factor() as f32;
+        let mapped = match event {
+            WindowEvent::CursorMoved { position, .. } => {
+                let scale = if ppp > 0.0 { ppp } else { 1.0 };
+                Some(ViewportEvent::CursorMoved(egui::pos2(
+                    position.x as f32 / scale,
+                    position.y as f32 / scale,
+                )))
             }
-            if !is_input(event) {
+            WindowEvent::MouseInput { state, button, .. } => Some(ViewportEvent::MouseButton {
+                button: *button,
+                state: *state,
+            }),
+            WindowEvent::KeyboardInput { event, .. } => match event.physical_key {
+                PhysicalKey::Code(code) => Some(ViewportEvent::Key {
+                    code,
+                    state: event.state,
+                }),
+                PhysicalKey::Unidentified(_) => None,
+            },
+            WindowEvent::MouseWheel { .. } => Some(ViewportEvent::Scroll),
+            WindowEvent::Focused(focused) => Some(ViewportEvent::Focused(*focused)),
+            _ => None,
+        };
+        if let Some(ve) = mapped
+            && let Some(consumed) = self.handle_viewport_event(ve)
+        {
+            if !consumed
+                && !is_input(event)
+                && let Some(winit) = self.winit.as_mut()
+            {
+                let _ = winit.on_window_event(window, event);
+            }
+            return consumed;
+        }
+        if self.chrome.view_input.active() {
+            if !is_input(event)
+                && let Some(winit) = self.winit.as_mut()
+            {
                 let _ = winit.on_window_event(window, event);
             }
             return false;
         }
-        let click = matches!(
-            event,
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Left,
-                ..
-            }
-        );
-        let ppp = self.ctx.pixels_per_point();
-        let [x, y, w, h] = self.scene_px.map(|v| v as f32 / ppp);
-        let in_scene = self.ctx.input(|i| i.pointer.latest_pos()).is_some_and(|p| {
-            egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h)).contains(p)
-                && !self.chrome.overlay.pointer_in_controls(p)
-        });
-        // A field being typed in (the console's) keeps its `Tab`.
-        let tab = key == Some(KeyCode::Tab) && !self.ctx.egui_wants_keyboard_input();
-        let click = click && in_scene;
-        if tab || click {
-            self.chrome.view = true;
-            return true;
+        if let Some(winit) = self.winit.as_mut() {
+            let _ = winit.on_window_event(window, event);
         }
-        let _ = winit.on_window_event(window, event);
         is_input(event)
     }
 
     fn cursor(&self) -> Cursor {
-        if self.chrome.view {
+        if self.chrome.view_input.active() {
             Cursor::Grabbed
         } else {
             Cursor::Free

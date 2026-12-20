@@ -76,6 +76,28 @@ impl Layout {
     }
 }
 
+/// How the 3D scene viewport currently holds pointer and keyboard input (ADR-0124).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ViewInput {
+    /// Free pointer for `egui` panels, splitters, pills and Left-Click viewport tools.
+    #[default]
+    Free,
+    /// Right mouse button held over the scene viewport: mouselook + `WASD`/`QE` + wheel speed
+    /// until RMB release.
+    RmbFly,
+    /// Middle mouse button held over the scene viewport: camera pan until MMB release.
+    MmbPan,
+    /// `Tab` hands-free latch for trackpad flight or `Walk` playtesting until `Esc` or `Tab`.
+    Latched,
+}
+
+impl ViewInput {
+    /// Whether the viewport currently owns the grabbed cursor and flight input.
+    pub fn active(self) -> bool {
+        self != Self::Free
+    }
+}
+
 /// The panels' state between frames.
 #[derive(Debug, Default)]
 pub struct Chrome {
@@ -83,8 +105,8 @@ pub struct Chrome {
     pub layout: Layout,
     /// Host-supplied UI role hints (toolbar, wheel, main menus and fixed key rows).
     pub roles: Roles,
-    /// Whether the view has the input rather than the panels.
-    pub view: bool,
+    /// How the 3D viewport currently holds pointer and keyboard input.
+    pub view_input: ViewInput,
     /// `F11`: the scene takes the whole window.
     pub full: bool,
     /// The last line a panel sent and its first reply.
@@ -309,10 +331,11 @@ impl Chrome {
             ui.weak(format!("svet-inspect protocol {VERSION}"));
         });
         ui.separator();
-        ui.weak(if self.view {
-            "the view has the input: Esc or Tab gives it back"
-        } else {
-            "Tab or a click in the view gives it the input"
+        ui.weak(match self.view_input {
+            ViewInput::Free => "Hold RMB in view to fly, MMB to pan, Tab to latch",
+            ViewInput::RmbFly => "Flying (RMB): WASD/QE move, wheel speed, release RMB to stop",
+            ViewInput::MmbPan => "Panning (MMB): drag to pan, release MMB to stop",
+            ViewInput::Latched => "Latched flight: Esc or Tab returns pointer",
         });
     }
 

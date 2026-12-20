@@ -587,6 +587,7 @@ fn the_fixed_set_is_the_table() {
             KeyCode::F2,
             KeyCode::Escape,
             KeyCode::KeyE,
+            KeyCode::KeyQ,
         ]
     );
     let bound = bound_keys();

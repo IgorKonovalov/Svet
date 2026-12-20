@@ -43,6 +43,8 @@ pub struct Model {
     pub log: log::Log,
     /// The bottom panels' state: the open tab, the console's input, the glance's place.
     pub bottom: bottom::Bottom,
+    /// Whether `hello` and `files` have completed against a live run.
+    hello_done: bool,
 }
 
 impl Model {
@@ -76,18 +78,44 @@ impl Model {
         replies
     }
 
+    /// Whether the `Readings` dock tab is currently active.
+    pub fn readings_open(&self) -> bool {
+        self.bottom.tab == bottom::Tab::Readings
+    }
+
+    /// Asks `link` for `hello` + `files` (once a run is ready) and `tree` + `scene`, skipping
+    /// `rows\t*` queries. Returns `false` if the host replied `err\t1\tno run yet` so the caller
+    /// retries on the next frame once startup finishes.
+    pub fn refresh_tree_and_scene(&mut self, link: &mut dyn Link) -> bool {
+        if !self.hello_done {
+            let hello = format!("hello\t{}", svet_runtime::inspect::VERSION);
+            let replies = self.ask(&hello, link);
+            if replies.iter().any(|r| r == "err\t1\tno run yet") {
+                return false;
+            }
+            self.hello_done = true;
+            self.ask("files", link);
+        }
+        let tree_replies = self.ask("tree", link);
+        if tree_replies.iter().any(|r| r == "err\t1\tno run yet") {
+            return false;
+        }
+        self.ask("scene", link);
+        true
+    }
+
+    /// Polls `rows\t<page>` for every page announced by `hello`.
+    pub fn refresh_readings(&mut self, link: &mut dyn Link) {
+        for p in self.pages.clone() {
+            self.ask(&format!("rows\t{p}"), link);
+        }
+    }
+
     /// Asks `link` for the tree, the scene and each page again; the first time also `hello`
     /// (for the pages) and `files`.
     pub fn refresh(&mut self, link: &mut dyn Link) {
-        if self.pages.is_empty() {
-            let hello = format!("hello\t{}", svet_runtime::inspect::VERSION);
-            self.ask(&hello, link);
-            self.ask("files", link);
-        }
-        self.ask("tree", link);
-        self.ask("scene", link);
-        for p in self.pages.clone() {
-            self.ask(&format!("rows\t{p}"), link);
+        if self.refresh_tree_and_scene(link) {
+            self.refresh_readings(link);
         }
     }
 

@@ -231,6 +231,12 @@ pub fn err(at: usize, why: impl std::fmt::Display) -> String {
 ///
 /// Every method has a minimal default so a game only implements the verbs it exposes.
 pub trait Host {
+    /// Monotonic generation bumped whenever the host's `tree`, `scene`, or `files` state changes,
+    /// allowing editors to skip redundant refreshes on clean frames (ADR-0124).
+    fn state_generation(&self) -> u64 {
+        0
+    }
+
     /// Application identity and reading pages for `hello`.
     fn hello(&self) -> Hello {
         Hello::default()

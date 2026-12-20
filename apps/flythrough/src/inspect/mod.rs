@@ -98,6 +98,12 @@ impl Run {
 }
 
 impl Run {
+    /// Bumps the monotonic host state generation so editors refresh `tree`/`scene` only when
+    /// settings, hierarchy, or placements change (ADR-0124).
+    pub(crate) fn bump_state_gen(&mut self) {
+        self.state_gen = self.state_gen.wrapping_add(1).max(1);
+    }
+
     /// The last frame's figures for a `glance` line, `dt` its wall time in seconds; `None` on
     /// the first frame, whose delta spans the start-up.
     pub(crate) fn glance(&self, dt: f32) -> Option<Glance> {
@@ -164,6 +170,7 @@ impl MenuHost for Run {
         let args = crate::cli::parse_args_from(argv)?;
         self.opened = Some(args);
         self.switch = true;
+        self.bump_state_gen();
         Ok(())
     }
 
@@ -172,7 +179,12 @@ impl MenuHost for Run {
     fn hold(&mut self, hold: session::Hold) -> (bool, u64) {
         let (paused, steps) = self.held.take(hold);
         let tick = self.net.as_ref().map_or(0, |n| n.server.current_tick());
+        self.bump_state_gen();
         (paused, tick + u64::from(steps))
+    }
+
+    fn state_generation(&self) -> u64 {
+        self.state_gen
     }
 
     /// Top-down elevation sample grid around the camera by casting vertical DDA rays through the

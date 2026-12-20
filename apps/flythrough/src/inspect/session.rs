@@ -38,6 +38,10 @@ pub(crate) trait MenuHost {
     fn page(&mut self, page: Page, text: &mut String, colors: &mut Vec<HudColor>);
     fn open(&mut self, kind: super::files::Kind, value: &str) -> Result<(), String>;
     fn hold(&mut self, hold: Hold) -> (bool, u64);
+    /// Monotonic generation bumped when host settings, scene hierarchy, or placements mutate.
+    fn state_generation(&self) -> u64 {
+        0
+    }
     fn contour(&self, _size: u32, _step: u32) -> Option<ElevationGrid> {
         None
     }
@@ -96,6 +100,10 @@ macro_rules! impl_menu_host_as_inspect_host {
         impl $crate::inspect::Host for $ty {
             fn hello(&self) -> $crate::inspect::session::Hello {
                 $crate::inspect::session::flythrough_hello()
+            }
+
+            fn state_generation(&self) -> u64 {
+                $crate::inspect::session::MenuHost::state_generation(self)
             }
 
             fn tree(&mut self, out: &mut Vec<String>) {

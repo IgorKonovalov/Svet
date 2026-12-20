@@ -189,6 +189,8 @@ pub(crate) struct Run {
     /// Previous frame's camera pose and consecutive still frames, for idle settle checks.
     pub(crate) prev_camera: Option<Camera>,
     pub(crate) still_frames: u32,
+    /// Monotonic generation bumped on settings, hierarchy, or placement mutations (ADR-0124).
+    pub(crate) state_gen: u64,
 }
 
 /// The features and limits the fly-through asks of `adapter` for a brick pool of
