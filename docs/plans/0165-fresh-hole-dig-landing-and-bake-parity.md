@@ -69,15 +69,19 @@ No public types change; `BakeQueue` internal edit-generation tracking ensures ne
 |---|---|---|
 | 1: Attribution of scene B dig-5 flash and chunk `[2, 0, 0]` bake mismatch | dev | done |
 | 2: Fix dig-5 held-to-landed handover and dirty-neighbour bake parity | dev | done |
-| 3: Rig stepper device-poll drain and causal `the_underground_eye_streamed` check | dev | not started |
+| 3: Rig stepper device-poll drain and causal `the_underground_eye_streamed` check | dev | done |
 
 ### Notes
+
+- **Path drift resolved:** `crates/svet-render/tests/gpu_bake.rs` does not exist in the workspace; the `gpu_bake` integration binary lives at `apps/flythrough/tests/gpu_bake.rs`, so the three new Phase 2/3 regressions live in `apps/flythrough/tests/gpu_bake/dig_parity.rs` (included by `gpu_bake.rs`). `apps/flythrough/tests/gpu_queue.rs::a_dig_is_never_withdrawn` was also tightened to assert all 8 chunks `0..8` (including `[2, 0, 0]`).
+- **`bake/held.rs` line cap:** `747 / 1,200` lines.
+- **CPU clock cap during Phase 3 timings:** dev box ran capped at `3301 / 4683 MHz` (`1.42x` compute slowdown per `docs/nfr/07-startup-and-build.md`). `a_dig_burst` (`4.086–5.032 s`) and `a_dug_row_matches` (`3.890–5.048 s`) pass under cap; `two_sequential_frames_on_one_rig_both_drain_the_bake_queue` runs `8.397 s` under cap (`~5.91 s` full-clock equivalent; drains both `Frame`s in `3` frames each with bit-identical blocks).
 
 ### Close triggers
 
 - **Public API changed:** none
-- **Budget readings:** `docs/nfr.md` §4 `--dig-at` landing latency reading and green soak summary in `docs/plans/logs/0165.md`
-- **Tip check:** pending
+- **Budget readings:** `docs/nfr.md` §4 `--dig-at` paired RTX reading (12.87 / 13.61 ms `less rest` p50 vs 21.37 / 18.35 ms lockstep, `pool_full 0`, `unfaded 0`, `+0 B` VRAM, `+0 ms` steady frame) and green touch-area soak (`gpu_bake` 28/28, `gpu_outdoor` 12/12, 0 red) recorded in `docs/nfr/07-startup-and-build.md` and `docs/plans/logs/0165.md`.
+- **Tip check:** `cargo fmt --all --check`, `cargo deny check`, `cargo check -p svet-editor --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `scripts/lane.sh phase --since main` (1020/1020 quick + doctests), `node scripts/ci-cheap.mjs` (22/22), and lavapipe touch-area soak (`gpu_bake` 28/28, `gpu_outdoor` 12/12) exit 0 on Phase 3 tip (authoritative full workspace `--profile gate` and `--sole` left for the fresh close reviewer).
 - **Outstanding `human` phases:** none
 
 ## Followups

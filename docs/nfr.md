@@ -114,7 +114,9 @@ Full readings: [`docs/nfr/04-edits.md`](nfr/04-edits.md).
 - **Edit light (ADR-0083, bake thread on):** wait on dig frame <= lockstep bake call: RTX **met**
   (14.5-21.8 ms vs 24.3-23.6 while in view waits), RENOIR met after landing and **not resolved**
   while in view waits (`cde2e966`). Ring 1 applied within lockstep + 2 frames: **met** by 69-83 ms
-  at p50 (`0c88a0c3`).
+  at p50 (`0c88a0c3`). Plan 0165 RTX `--dig-at` Floor 1080p re-read (CAPPED 3.30 GHz, loaded):
+  **met** (**12.87 / 13.61 ms** `less rest` p50 vs **21.37 / 18.35 ms** lockstep; rings 1+2
+  **241 / 138 ms**, `pool_full 0`, `unfaded 0`).
 - **Stamp cost:** 16³ prefab into rock < 100 µs (**met** 23.7-24.0 µs); 64³ all-written < 5 ms
   (**met** 3.86 ms; `dbb59413`; `cargo bench -p svet-world --bench stamp`). Castle's 21 runtime
   stamps: 120.1 ms (`7a7a6f19`).

@@ -278,3 +278,110 @@ fn assert_settled_baked_slab(
         }
     }
 }
+
+/// Plan 0165 Phase 3: two sequential `Frame` runs sharing one mirrored `Rig` and driven by the
+/// shared `Stepper` (`device.poll` per frame) both drain `BakeQueue` deterministically within a
+/// tight frame cap and produce identical baked blocks.
+#[test]
+fn two_sequential_frames_on_one_rig_both_drain_the_bake_queue() {
+    use support::defects::{Stepper, queue_step};
+    use support::queue::{self, blocks_of, camera_at, counts};
+    use svet_render::{
+        Frame,
+        bake::{BakeSettings, Slice},
+        exposure::Exposure,
+        settings::Lighting,
+    };
+    use svet_world::{AIR, VoxelCoord};
+
+    let (mut writer, _residency) = queue::world_of([1, 1, 1], AIR).into_writer();
+    queue::fill(&mut writer, [24, 24, 24], [32, 32, 31], ROCK);
+    queue::fill(&mut writer, [24, 24, 31], [32, 32, 32], ORE);
+    let world = std::sync::Arc::clone(writer.world());
+    drop((writer, _residency));
+    let world = std::sync::Arc::try_unwrap(world).expect("sole world owner");
+    let Some((device, queue)) = support::software_device(64 << 20) else {
+        return;
+    };
+    let (writer, _) = world.into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let cfg = svet_render::GpuWorldConfig {
+        budget_bytes: 64 << 20,
+        ..svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()))
+    };
+    let mut gpu = svet_render::GpuWorld::with_config(&device, &queue, cfg);
+    gpu.set_focus(VoxelCoord([32, 32, 48]));
+    support::sync_now(&mut gpu, &world).expect("the mirror fits");
+    let mut rig = support::terms::Rig {
+        device,
+        queue,
+        gpu,
+        adapter: "llvmpipe".to_owned(),
+        world,
+        writer,
+    };
+    let cam = camera_at([32.5, 32.5, 50.5]);
+    let bake_cfg = BakeSettings {
+        round: 32,
+        brick_samples: 32,
+        ..counts()
+    };
+
+    let make_frame = |device: &svet_render::wgpu::Device, queue: &svet_render::wgpu::Queue| {
+        let mut f = Frame::with_threads(
+            device,
+            queue,
+            [16, 16],
+            [16, 16],
+            svet_render::ThreadPlan::here(Some(4)),
+        );
+        f.set_lighting(Lighting {
+            lamp: false,
+            lamp_bounce: false,
+            filter: false,
+            exposure: Exposure::Manual(8.0),
+            bake_pool_bytes: 16 << 20,
+            ..Lighting::default()
+        });
+        f.set_dt(1.0 / 60.0);
+        f
+    };
+
+    let drain_one = |rig: &mut support::terms::Rig, mut f: Frame, label: &str| {
+        f.light_mut()
+            .start_bake_queue(&rig.gpu, bake_cfg.clone(), Slice::flat(5_000.0));
+        f.light_mut().set_bake_coarse(0, 0);
+        let mut s = Stepper::new(rig, f);
+        assert!(s.wait, "shared Stepper must poll the device per frame");
+        let mut frames = 0usize;
+        while frames < 32 && !s.frame.light().bake_queue().is_some_and(|q| q.empty()) {
+            queue_step(rig, &mut s.frame, &cam);
+            s.run(rig, &cam);
+            frames += 1;
+        }
+        assert!(
+            s.frame.light().bake_queue().is_some_and(|q| q.empty()),
+            "{label}: BakeQueue did not drain within 32 frames: {:?}",
+            s.frame.light().bake_queue().map(|q| q.stats())
+        );
+        (frames, blocks_of(&s.frame, rig.world.extent()))
+    };
+
+    // Overlap only pipeline compilation for Frame 2 while Frame 1 runs sequentially on `rig`.
+    let device2 = rig.device.clone();
+    let queue2 = rig.queue.clone();
+    let ((n1, b1), f2) = std::thread::scope(|s| {
+        let h = s.spawn(|| {
+            let mut f = make_frame(&device2, &queue2);
+            f.light_mut().prepare_bake();
+            f
+        });
+        let f1 = make_frame(&rig.device, &rig.queue);
+        let r1 = drain_one(&mut rig, f1, "frame 1");
+        (r1, h.join().expect("second frame built"))
+    });
+    let (n2, b2) = drain_one(&mut rig, f2, "frame 2");
+    assert_eq!(b1.len(), 1, "frame 1 baked chunk in {n1} frames");
+    assert_eq!(b2.len(), 1, "frame 2 baked chunk in {n2} frames");
+    assert_eq!(b1, b2, "sequential frames on one rig match bit-for-bit");
+}
