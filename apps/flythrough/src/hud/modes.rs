@@ -84,6 +84,34 @@ impl ModeKey {
     pub const ALL: [Self; 4] = [Self::ShadowWalk, Self::History, Self::Lamp, Self::Pulse];
 }
 
+/// How a structure or imported `.vox` is placed on Left-Click (Plan 0170 Phase 2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlaceAs {
+    /// Stamp voxels into the world (`Op::Stamp`, with optional clear-box and scale).
+    #[default]
+    WorldStamp,
+    /// Spawn a ray-pickable rigid `svet-entity` prop.
+    EntityProp,
+}
+
+impl PlaceAs {
+    /// Short name shown in menus and inspector toggles.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::WorldStamp => "stamp",
+            Self::EntityProp => "prop",
+        }
+    }
+
+    /// Toggles between `WorldStamp` and `EntityProp`.
+    pub const fn other(self) -> Self {
+        match self {
+            Self::WorldStamp => Self::EntityProp,
+            Self::EntityProp => Self::WorldStamp,
+        }
+    }
+}
+
 /// The lighting modes the window's keys switch, and the banner that names them: shown for
 /// [`BANNER_MS`] after the start and after every change, by the frame loop's clock (`now_ms`),
 /// so a test drives it without a window.
@@ -179,6 +207,11 @@ pub struct Modes {
     pub(crate) queue: QueueModes,
     /// The testbed's list of lights: `1` drops, `2` carries, `4` removes, `6` fires.
     pub lights: crate::lights::TestLights,
+    /// Active 3D wall/surface light placement preview mode (`None` when not placing a light;
+    /// Plan 0170 Phase 2).
+    pub light_place: Option<crate::lights::LightPlaceKind>,
+    /// Selected light placement kind when toggling light placement on.
+    pub light_kind: crate::lights::LightPlaceKind,
     /// The frame's light cap (`RenderSettings::light_cap`), which the lights row counts against.
     pub light_cap: u32,
     /// The banner's lights row after the last light key (`lights 3/16`, `carry on`).
@@ -192,6 +225,8 @@ pub struct Modes {
     pub stamped_structures: Vec<(String, [i32; 3])>,
     /// A structure's box cleared to air before it is stamped (the `structures` group).
     pub clear_box: bool,
+    /// Whether structures / imported `.vox` models place as world stamps or entity props.
+    pub place_as: PlaceAs,
     /// A structure's voxels repeated this many times per axis, 1 to 4.
     pub structure_scale: u32,
     /// How a structure's box finds its base (`entities::belt::stand_box`).
@@ -369,12 +404,15 @@ impl Modes {
             dig_radius: crate::edits::DIG_RADIUS,
             queue: QueueModes::default(),
             lights: crate::lights::TestLights::default(),
+            light_place: None,
+            light_kind: crate::lights::LightPlaceKind::Analytic,
             light_cap: svet_render::MAX_LIGHTS as u32,
             lights_words: None,
             walkers: crate::entities::Walkers::default(),
             structures: crate::structures::Library::default(),
             stamped_structures: Vec::new(),
             clear_box: true,
+            place_as: PlaceAs::WorldStamp,
             structure_scale: 1,
             snap: crate::entities::belt::Snap::Ground,
             edit_axis_max: svet_world::WorldLimits::DEFAULT.edit_axis_max,

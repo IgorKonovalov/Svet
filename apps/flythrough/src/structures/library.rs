@@ -316,6 +316,38 @@ impl Library {
         (0..self.entries.len()).collect()
     }
 
+    /// Registers (or replaces by name) a live-imported `.vox` structure entry against `table`
+    /// without reloading the world (ADR-0125, Plan 0170 Phase 2). Inserts before the trailing
+    /// `castle` entry so `castle` stays last, and returns the new entry's index.
+    pub fn import_entry(
+        &mut self,
+        name: String,
+        file: VoxFile,
+        table: &MaterialTable,
+        added_rows: usize,
+    ) -> Result<usize, String> {
+        let scene = super::scene(&file, table, 1)?;
+        if scene.placements.is_empty() {
+            return Err("no placement".to_owned());
+        }
+        let entry = Entry::new(
+            name.clone(),
+            Ok(Source::File(Arc::new(file), Arc::new(scene))),
+            added_rows,
+        );
+        if let Some(pos) = self.entries.iter().position(|e| e.name == name) {
+            self.entries[pos] = entry;
+            return Ok(pos);
+        }
+        let insert_at = self
+            .entries
+            .iter()
+            .position(|e| e.name == CASTLE_NAME)
+            .unwrap_or(self.entries.len());
+        self.entries.insert(insert_at, entry);
+        Ok(insert_at)
+    }
+
     /// Starts entry `i`'s castle building on a worker against `table`, when it is the castle
     /// and not asked for yet: `castle::castle_vox` and its scene through [`castle_map`].
     pub fn build_castle(&mut self, i: usize, table: &MaterialTable) {
@@ -685,6 +717,54 @@ pub fn scene_model(scene: &VoxScene) -> Option<Model> {
 /// [`coarse_model`].
 pub fn icon_model(scene: &VoxScene) -> Option<Model> {
     scene_model(scene).or_else(|| coarse_model(scene))
+}
+
+/// Builds a rigid `svet-entity` prop [`Model`] from `scene` rotated `quarters` quarter turns
+/// about +z (Plan 0170 Phase 2): uses exact per-placement parts (`scene_model`) when within
+/// `MAX_PARTS` and `MAX_EDGE`, falling back cleanly to [`coarse_volume`] at `coarse = k` when
+/// larger.
+pub fn prop_model(scene: &VoxScene, quarters: u8) -> Result<Model, String> {
+    let mut turn = Rot::IDENTITY;
+    for _ in 0..quarters % 4 {
+        turn = turn.then(Rot::Z90);
+    }
+    if scene.placements.len() <= MAX_PARTS {
+        let (lo, _) = scene.turned_bounds(quarters);
+        let mut parts = Vec::with_capacity(scene.placements.len());
+        let mut fits = true;
+        for (p, o, r) in scene.placed_at([0; 3], quarters) {
+            let turned = p.rotated(r);
+            if turned.size().iter().any(|&v| v > MAX_EDGE) {
+                fits = false;
+                break;
+            }
+            let at = [0, 1, 2].map(|k| (o.0[k] - lo[k]) as u32);
+            parts.push(part(turned, at));
+        }
+        if fits && let Ok(model) = Model::new(parts) {
+            return Ok(model);
+        }
+    }
+    let Some((vol, k)) = coarse_volume(scene) else {
+        return Err("empty structure has no voxels for an entity prop".to_owned());
+    };
+    let coarse = u8::try_from(k)
+        .ok()
+        .filter(|&c| (1..=MAX_COARSE).contains(&c))
+        .ok_or_else(|| format!("structure exceeds entity prop bounds (coarse factor {k})"))?;
+    let turned = if turn == Rot::IDENTITY {
+        Arc::new(vol)
+    } else {
+        Arc::new(vol.rotated(turn))
+    };
+    Model::new(vec![Part {
+        volume: turned,
+        parent: None,
+        pivot: [0; 3],
+        detail: 1,
+        coarse,
+    }])
+    .map_err(|e| format!("entity prop model: {e}"))
 }
 
 /// A one-part model of `scene` at most [`MAX_EDGE`] a side, for the icon of a scene over the

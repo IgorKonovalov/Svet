@@ -180,6 +180,9 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
             for (var k = first; k < first + count; k++) {
                 // Per-part world-AABB slab rejection before world_to_part DDA (ADR-0123).
                 let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
+                if ((entity_data[base + 26u] & ENTITY_GHOST) != 0u) {
+                    continue;
+                }
                 let ax = entity_data[base + 29u];
                 let ay = entity_data[base + 30u];
                 let az = entity_data[base + 31u];
@@ -202,6 +205,77 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
                     if (entity_first_hit) {
                         return best;
                     }
+                }
+            }
+        } else if (top <= i32(ENTITY_STACK) - 2) {
+            stack[top] = b;
+            stack[top + 1] = a;
+            top += 2;
+        }
+    }
+    return best;
+}
+
+// Nearest semi-transparent ghost entity hit along `o + d t` for `0 <= t < t_limit`
+// (Plan 0170 Phase 2).
+struct GhostHit {
+    found: bool,
+    t: f32,
+    material: u32,
+    word: u32,
+};
+
+fn entity_ghost_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> GhostHit {
+    var best = GhostHit(false, t_limit, 0u, 0u);
+    if (!ENTITIES || entity_data[ENTITY_HEADER_WORD] == 0u || entity_data[ENTITY_HEADER_WORD + 4u] == 0u) {
+        return best;
+    }
+    let inv = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));
+    var stack: array<u32, ENTITY_STACK>;
+    var top = 1;
+    stack[0] = 0u;
+    loop {
+        if (top == 0) {
+            break;
+        }
+        top -= 1;
+        let w = stack[top] * ENTITY_NODE_WORDS;
+        let lo = vec3<f32>(entity_f(w), entity_f(w + 1u), entity_f(w + 2u));
+        let hi = vec3<f32>(entity_f(w + 3u), entity_f(w + 4u), entity_f(w + 5u));
+        if (!entity_hits_box(o, inv, lo, hi, best.t)) {
+            continue;
+        }
+        let a = entity_data[w + 6u];
+        let b = entity_data[w + 7u];
+        if ((a & ENTITY_LEAF_BIT) != 0u) {
+            let first = a & ~ENTITY_LEAF_BIT;
+            let count = b & ~ENTITY_LEAF_MOVED;
+            let leaf_ext = (hi - lo) * (1.0 / 65535.0);
+            for (var k = first; k < first + count; k++) {
+                let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
+                let flags = entity_data[base + 26u];
+                if ((flags & ENTITY_GHOST) == 0u) {
+                    continue;
+                }
+                let ax = entity_data[base + 29u];
+                let ay = entity_data[base + 30u];
+                let az = entity_data[base + 31u];
+                let plo = lo + leaf_ext * vec3<f32>(
+                    f32(ax & 0xFFFFu),
+                    f32(ay & 0xFFFFu),
+                    f32(az & 0xFFFFu),
+                );
+                let phi = lo + leaf_ext * vec3<f32>(
+                    f32(ax >> 16u),
+                    f32(ay >> 16u),
+                    f32(az >> 16u),
+                );
+                if (!entity_hits_box(o, inv, plo, phi, best.t)) {
+                    continue;
+                }
+                let h = entity_part(k, o, d, best.t);
+                if (h.found && h.t < best.t) {
+                    best = GhostHit(true, h.t, h.material, flags);
                 }
             }
         } else if (top <= i32(ENTITY_STACK) - 2) {

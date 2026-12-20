@@ -87,6 +87,9 @@ impl ModelSet for Walkers {
         for h in self.frame_stale.drain(..) {
             pool.free(h);
         }
+        for h in self.overlay_stale.drain(..) {
+            pool.free(h);
+        }
         if let Some(model) = self
             .frame
             .as_ref()
@@ -101,6 +104,21 @@ impl ModelSet for Walkers {
                 }
                 // A frame the pool refuses is not drawn; the structure still places.
                 Err(e) => println!("structure frame: {e}"),
+            }
+        }
+        if let Some(model) = self
+            .overlay
+            .as_ref()
+            .filter(|o| o.handle.is_none())
+            .map(|o| o.model.clone())
+        {
+            match upload_or_free_stale(self, pool, &model, table) {
+                Ok(h) => {
+                    if let Some(o) = self.overlay.as_mut() {
+                        o.handle = Some(h);
+                    }
+                }
+                Err(e) => println!("overlay ghost: {e}"),
             }
         }
         Ok(())
@@ -121,8 +139,12 @@ impl ModelSet for Walkers {
 
     fn forget_handles(&mut self) {
         self.frame_stale.clear();
+        self.overlay_stale.clear();
         if let Some(f) = self.frame.as_mut() {
             f.handle = None;
+        }
+        if let Some(o) = self.overlay.as_mut() {
+            o.handle = None;
         }
         for e in &mut self.library.entries {
             if let Some(v) = e.viewer_mut() {
@@ -218,6 +240,7 @@ pub fn feed(
     if walkers.placed.is_empty()
         && walkers.preview.is_none()
         && walkers.frame.is_none()
+        && walkers.overlay.is_none()
         && walkers.drawn == 0
         && walkers.over == 0
         && !frame.entity_mirror().walks_entities()
@@ -235,6 +258,7 @@ pub fn feed(
     walkers.ghost_color = Some(frame.settings().mark_colors[0]);
     walkers.refresh_displays();
     frame.entity_mirror_mut().set_marks(walkers.marks());
+    frame.entity_mirror_mut().set_ghosts(walkers.ghosts());
     frame.set_entity_displays(walkers.displays().iter().map(|(id, h, d)| (*id, *h, d)));
     let m = frame.entity_mirror();
     (walkers.drawn, walkers.parts, walkers.over) =

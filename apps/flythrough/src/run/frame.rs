@@ -299,7 +299,9 @@ impl Run {
             // bitmap stats overlay, and `Esc` quit prompt; keep `Esc` ending placement mode.
             self.menu.close();
             self.sync_ghost();
-            if input.pressed(KeyCode::Escape) && self.modes.walkers.belt.on {
+            if input.pressed(KeyCode::Escape)
+                && (self.modes.walkers.belt.on || self.modes.light_place.is_some())
+            {
                 self.end_placement("placement off");
             }
             return (Passed::All(input), None);
@@ -332,6 +334,7 @@ impl Run {
             now - at >= super::QUIT_ASK_MS
                 || self.menu.is_open()
                 || self.modes.walkers.belt.on
+                || self.modes.light_place.is_some()
                 || all_keys()
                     .into_iter()
                     .any(|k| k != KeyCode::Escape && input.pressed(k))
@@ -342,7 +345,7 @@ impl Run {
         }) {
             self.quit_asked = None;
         }
-        if esc && self.modes.walkers.belt.on {
+        if esc && (self.modes.walkers.belt.on || self.modes.light_place.is_some()) {
             self.end_placement("placement off");
         } else if esc && self.player.is_none() {
             if self.args.tester || self.quit_asked.is_some() {

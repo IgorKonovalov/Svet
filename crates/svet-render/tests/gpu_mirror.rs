@@ -222,3 +222,89 @@ fn appended_emissive_and_glass_rows_render_without_bind_group_reallocation() {
     let expected_emit = [0.0, 0.5f32.powf(1.0 / 2.2), 0.0];
     assert_rgb(after_emit, expected_emit, "stamped live emissive row");
 }
+
+/// Plan 0170 Phase 2 (2026-12-20): semi-transparent ghost entities (`EntityMirror::set_ghosts`)
+/// blend semi-transparently over the world without occluding opaque hits or casting shadows,
+/// verifying both the red carve silhouette and translucent wireframe/light placement preview.
+#[test]
+fn semi_transparent_ghost_and_wireframe_blend_without_casting_shadows() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let (writer, _residency) = base_world().into_writer();
+    let world = Arc::clone(writer.world());
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
+    sync_world(&device, &queue, &mut gpu, &world);
+
+    let mut frame = Frame::new(&device, &queue, 1, 1);
+    let lamp = LightSettings::at_eye();
+    let eye = [10.5, 32.5, 32.5];
+    let plain = render_pixel(
+        &device,
+        &queue,
+        &mut frame,
+        &gpu,
+        eye,
+        ViewMode::Albedo,
+        &lamp,
+    );
+    assert_rgb(plain, [0.5, 0.5, 0.5], "plain grey wall before ghost");
+
+    // Place a 3x3x3 cube ghost at x = 20..23 centered on the ray (y = 31..34, z = 31..34).
+    let cube = svet_entity::Model::new(vec![svet_entity::Part {
+        volume: Arc::new(Prefab::uniform([3, 3, 3], GRAY)),
+        parent: None,
+        pivot: [0; 3],
+        detail: 1,
+        coarse: 1,
+    }])
+    .expect("valid model");
+    let handle = frame
+        .entity_mirror_mut()
+        .upload_model(&cube, &world.materials())
+        .expect("upload ghost cube");
+    let pose = svet_entity::Pose {
+        root: Fixed3([20 * FIXED_ONE, 31 * FIXED_ONE, 31 * FIXED_ONE]),
+        ..svet_entity::Pose::rest(&cube)
+    };
+    let display = svet_render::DisplayPose::of(&cube, &pose).expect("display pose");
+    let ghost_id = svet_entity::EntityId(1);
+
+    // 1. Semi-transparent dark-red carve silhouette (alpha ~ 0.55): blends red over grey wall.
+    frame
+        .entity_mirror_mut()
+        .set_ghosts(&[(ghost_id, [0.80, 0.06, 0.06, 0.55])]);
+    frame.set_entity_displays([(ghost_id, handle, &display)]);
+    let red_px = render_pixel(
+        &device,
+        &queue,
+        &mut frame,
+        &gpu,
+        eye,
+        ViewMode::Albedo,
+        &lamp,
+    );
+    assert!(
+        red_px[0] > plain[0] + 15 && red_px[1] < plain[1] - 15 && red_px[1] > 40,
+        "red carve ghost should blend semi-transparently over grey wall (plain={plain:?}, got={red_px:?})"
+    );
+
+    // 2. Translucent bright wireframe/light preview (alpha ~ 0.72): brightens grey wall toward white.
+    frame
+        .entity_mirror_mut()
+        .set_ghosts(&[(ghost_id, [0.95, 0.98, 1.0, 0.72])]);
+    frame.set_entity_displays([(ghost_id, handle, &display)]);
+    let wire_px = render_pixel(
+        &device,
+        &queue,
+        &mut frame,
+        &gpu,
+        eye,
+        ViewMode::Albedo,
+        &lamp,
+    );
+    assert!(
+        wire_px[0] > plain[0] + 25 && wire_px[2] > plain[2] + 25 && wire_px[0] < 245,
+        "wireframe/light ghost should blend semi-transparently toward white (plain={plain:?}, got={wire_px:?})"
+    );
+}

@@ -82,6 +82,31 @@ pub struct FrameGhost {
     pub corner: [i32; 3],
 }
 
+/// Key identifying the geometry cached in [`OverlayGhost`] (Plan 0170 Phase 2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OverlayKey {
+    /// Translucent wireframe bounding box around an entity placement ghost.
+    EntityWire([u32; 3]),
+    /// Glowing lamp core + 5x5x5 wireframe bounding box for wall light placement.
+    LightWall(u16),
+    /// Semi-transparent red voxel sphere silhouette for carving.
+    CarveSphere(i32),
+}
+
+/// Secondary translucent 3D preview ghost (entity wireframe box, light wall preview, or red carve
+/// silhouette) kept independently of [`Walkers::set`], [`Walkers::preview`] and [`Walkers::frame`]
+/// so overlays never pollute entity ray-picking.
+#[derive(Clone, Debug)]
+pub struct OverlayGhost {
+    pub id: EntityId,
+    pub key: OverlayKey,
+    pub model: Arc<Model>,
+    pub pose: Pose,
+    pub handle: Option<ModelHandle>,
+    pub corner: [i32; 3],
+    pub rgba: [f32; 4],
+}
+
 /// What a placement takes: a library entry's rig, or why the selected entry cannot be placed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Pick {
@@ -134,6 +159,11 @@ pub struct Walkers {
     pub frame: Option<FrameGhost>,
     /// The handles of frames replaced since the last sync, which it frees.
     pub(crate) frame_stale: Vec<ModelHandle>,
+    /// Secondary translucent preview overlay (entity wireframe box, light wall preview, or red
+    /// carve silhouette; Plan 0170 Phase 2).
+    pub overlay: Option<OverlayGhost>,
+    /// The handles of overlay ghosts replaced since the last sync, which it frees.
+    pub(crate) overlay_stale: Vec<ModelHandle>,
     /// The frame's drawn parts, kept across frames ([`Walkers::refresh_displays`]): the first
     /// `shown` are this frame's, the rest storage kept for later frames.
     displays: Vec<(EntityId, ModelHandle, svet_render::DisplayPose)>,
@@ -144,6 +174,9 @@ pub struct Walkers {
     /// The marks [`Walkers::refresh_displays`] last refreshed: the ghost's, when there is
     /// one, kept across frames.
     marks: Vec<(EntityId, svet_render::Mark)>,
+    /// Semi-transparent ghost styles (`[r, g, b, alpha]`) refreshed alongside `marks` and fed
+    /// to `EntityMirror::set_ghosts` (Plan 0170 Phase 2).
+    ghosts: Vec<(EntityId, [f32; 4])>,
     /// A rig instance's two poses placed, reused instance to instance.
     rig_scratch: Option<(Pose, Pose)>,
 }
@@ -449,8 +482,20 @@ impl Walkers {
             (slot.0, slot.1) = (f.id, h);
             n += usize::from(slot.2.of_into(model, pose));
         }
+        if let Some(ov) = &self.overlay
+            && let Some(h) = ov.handle
+        {
+            if n == self.displays.len() {
+                self.displays
+                    .push((ov.id, h, svet_render::DisplayPose::default()));
+            }
+            let slot = &mut self.displays[n];
+            (slot.0, slot.1) = (ov.id, h);
+            n += usize::from(slot.2.of_into(&ov.model, &ov.pose));
+        }
         self.shown = n;
         self.marks.clear();
+        self.ghosts.clear();
         let color = self
             .ghost_color
             .unwrap_or(svet_render::entities::MARK_COLORS[0]);
@@ -464,6 +509,10 @@ impl Walkers {
                     tint: GHOST_TINT,
                 },
             ));
+            self.ghosts.push((id, [color[0], color[1], color[2], 0.48]));
+        }
+        if let Some(ov) = &self.overlay {
+            self.ghosts.push((ov.id, ov.rgba));
         }
     }
 
@@ -471,6 +520,51 @@ impl Walkers {
     /// tinted ([`GHOST_TINT`]) in the ghost colour, or none.
     pub fn marks(&self) -> &[(EntityId, svet_render::Mark)] {
         &self.marks
+    }
+
+    /// Semi-transparent ghost styles (`[r, g, b, alpha]`) refreshed by
+    /// [`Walkers::refresh_displays`] for `EntityMirror::set_ghosts` (Plan 0170 Phase 2).
+    pub fn ghosts(&self) -> &[(EntityId, [f32; 4])] {
+        &self.ghosts
+    }
+
+    /// Registers a static runtime prop model (e.g. an imported `.vox` placed in Entity Prop mode,
+    /// Plan 0170 Phase 2) as an entity library entry and places one ray-pickable instance at
+    /// `corner`. Returns the spawned [`EntityId`].
+    pub fn place_prop(
+        &mut self,
+        name: String,
+        model: Arc<Model>,
+        corner: [i32; 3],
+    ) -> Result<EntityId, String> {
+        if self.placed.len() >= MAX_ENTITIES {
+            return Err(super::picker::full_words());
+        }
+        let entry = self.library.entries.len();
+        self.library.entries.push(super::library::Entry {
+            name: name.clone(),
+            source: Ok(super::library::Source::Rig(Box::new(Viewer::from_model(
+                name,
+                model.clone(),
+            )))),
+            flagged: false,
+        });
+        let root = svet_world::Fixed3(corner.map(|v| i64::from(v) * 256));
+        let pose = Pose {
+            root,
+            ..Pose::rest(&model)
+        };
+        let id = self.set.insert(model, pose).map_err(|e| e.to_string())?;
+        self.placed.push(Placed {
+            id,
+            feet: corner.map(|v| v as f32),
+            yaw: 0.0,
+            entry,
+            play: Play::default(),
+            mover: None,
+        });
+        self.newest.push(true);
+        Ok(id)
     }
 
     /// The drawn parts [`Walkers::refresh_displays`] last refreshed, in placement order.
@@ -593,6 +687,46 @@ impl Walkers {
         } else {
             format!("{name}: no clip")
         }
+    }
+
+    /// Selects the clip named `clip_name` on the active ghost, aimed entity, or newest placed
+    /// entity (Plan 0170 Phase 3 / 0169 UX tweak).
+    pub fn select_clip(&mut self, clip_name: &str) -> Result<String, String> {
+        if let Some(entry_idx) = self.preview.as_ref().map(|p| p.entry) {
+            let loaded = self
+                .library
+                .entries
+                .get(entry_idx)
+                .and_then(|e| e.viewer()?.loaded.clone())
+                .ok_or_else(|| "no clip: rig not loaded".to_owned())?;
+            let idx = loaded
+                .clips
+                .iter()
+                .position(|(n, _)| n == clip_name)
+                .ok_or_else(|| format!("no clip \"{clip_name}\""))?;
+            let p = self.preview.as_mut().expect("checked");
+            p.play.select(&loaded, idx);
+            if let Some(v) = self
+                .library
+                .entries
+                .get_mut(entry_idx)
+                .and_then(|e| e.viewer_mut())
+            {
+                v.play.select(&loaded, idx);
+            }
+            return Ok(clip_name.to_owned());
+        }
+        let Some((k, _, loaded)) = self.target_rig() else {
+            return Err("no clip: no rig placed".to_owned());
+        };
+        let loaded = loaded.clone();
+        let idx = loaded
+            .clips
+            .iter()
+            .position(|(n, _)| n == clip_name)
+            .ok_or_else(|| format!("no clip \"{clip_name}\""))?;
+        self.placed[k].play.select(&loaded, idx);
+        Ok(clip_name.to_owned())
     }
 
     /// Pauses or plays the target's clip: the banner's words.

@@ -127,6 +127,38 @@ fn read_files(rig_path: &Path) -> Result<(String, PathBuf, Vec<u8>), String> {
 }
 
 impl Viewer {
+    /// Creates a static, non-polling viewer wrapping a runtime-built [`Model`] (used for
+    /// imported `.vox` Entity Prop placements, Plan 0170 Phase 2).
+    pub fn from_model(name: String, model: Arc<Model>) -> Self {
+        let part_names = (0..model.parts().len())
+            .map(|i| format!("part_{i}"))
+            .collect();
+        let rest = Pose::rest(&model);
+        Self {
+            rig_path: PathBuf::new(),
+            name,
+            vox_path: PathBuf::new(),
+            pending: None,
+            loaded: Some(Loaded {
+                model,
+                part_names,
+                rest,
+                clips: Vec::new(),
+                rate: 30,
+            }),
+            replaced: None,
+            body: None,
+            handle: None,
+            stale: None,
+            play: Play::default(),
+            want_clip: None,
+            error: None,
+            stamps: [None, None],
+            polled_at: None,
+            rows_added: 0,
+        }
+    }
+
     /// Reads and parses the rig at `path` and its `.vox`, with `clip` (`--clip`) the clip to
     /// play first. A file that does not read or parse, or a clip the rig lacks, is an error
     /// that names the path. The model is built on first use, against the world's table
@@ -246,6 +278,9 @@ impl Viewer {
     /// files' modified times and reloads on a change. `Some` with the banner's words
     /// (`reloaded`, or the error) when it tried.
     pub fn poll(&mut self, now: f64, table: &MaterialTable) -> Option<String> {
+        if self.rig_path.as_os_str().is_empty() {
+            return None;
+        }
         if self.polled_at.is_some_and(|t| now - t < POLL_SECONDS) {
             return None;
         }
@@ -425,8 +460,17 @@ impl Play {
         if n == 0 {
             return false;
         }
+        let next = (self.clip as i64 + i64::from(step)).rem_euclid(n as i64) as usize;
+        self.select(l, next)
+    }
+
+    /// Transitions smoothly to `l`'s clip at `index` (Plan 0170 Phase 3 / 0169 UX tweak).
+    pub fn select(&mut self, l: &Loaded, index: usize) -> bool {
+        if index >= l.clips.len() {
+            return false;
+        }
         let drawn = self.poses(l);
-        self.clip = (self.clip as i64 + i64::from(step)).rem_euclid(n as i64) as usize;
+        self.clip = index;
         let (tick, _) = self.tick_now();
         let clip = l.clips[self.clip].1.clone();
         match &mut self.player {

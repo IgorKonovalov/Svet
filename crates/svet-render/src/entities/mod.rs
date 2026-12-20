@@ -92,6 +92,10 @@ pub(crate) const POOL_WORD: usize = INSTANCE_WORD + MAX_ENTITY_PARTS * INSTANCE_
 pub(crate) const VOLUME_HEADER_WORDS: usize = 8;
 /// An instance's flag: its transform differs from the frame before's.
 pub(crate) const INSTANCE_MOVED: u32 = 1;
+/// An instance's flag: semi-transparent placement/carve ghost (Plan 0170 Phase 2).
+/// Skipped by opaque/shadow marches and composited front-to-back in `hit.wgsl`; bits 2..8 carry
+/// 6-bit opacity and bits 8..32 carry RGB tint bytes.
+pub(crate) const INSTANCE_GHOST: u32 = 1 << 1;
 /// A volume's palette entries.
 pub(crate) const PALETTE: usize = 256;
 
@@ -250,6 +254,14 @@ impl EntityMirror {
     /// buffer is `MARK_BUFFER_BYTES` beside it.
     pub fn bytes(&self) -> u64 {
         self.buffer.size()
+    }
+
+    /// Sets semi-transparent ghost styles (`[r, g, b, alpha]` with `alpha > 0.0`) by entity id.
+    /// Ghost entities are skipped by opaque primary/shadow marches and composited as translucent
+    /// overlays in `hit.wgsl`, taking effect on the next `set_entity_displays` / `set_entities`
+    /// upload.
+    pub fn set_ghosts(&mut self, ghosts: &[(EntityId, [f32; 4])]) {
+        self.instances.set_ghosts(ghosts);
     }
 
     /// The marks drawn from now on, by entity (ADR-0074), kept across writes: every write

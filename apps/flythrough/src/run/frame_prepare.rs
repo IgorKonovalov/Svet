@@ -233,6 +233,11 @@ impl Run {
         );
         self.step_beacons();
         let mut lights = self.modes.lights.list();
+        if let Some(preview_light) = self.light_preview_point()
+            && lights.len() < crate::lights::TestLights::cap(self.modes.lighting.lamp)
+        {
+            lights.push(preview_light);
+        }
         // The walkers' eye lights take the list's free slots, newest walkers last.
         let free =
             crate::lights::TestLights::cap(self.modes.lighting.lamp).saturating_sub(lights.len());
