@@ -1,6 +1,6 @@
 # 0165: Fresh-hole dig landing and bake parity
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress, 2026-12-20
 > **Created:** 2026-12-19
 > **Milestone:** M2 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0046, ADR-0076, ADR-0083, ADR-0108
@@ -67,7 +67,7 @@ No public types change; `BakeQueue` internal edit-generation tracking ensures ne
 
 | phase | owner | state |
 |---|---|---|
-| 1: Attribution of scene B dig-5 flash and chunk `[2, 0, 0]` bake mismatch | dev | not started |
+| 1: Attribution of scene B dig-5 flash and chunk `[2, 0, 0]` bake mismatch | dev | done |
 | 2: Fix dig-5 held-to-landed handover and dirty-neighbour bake parity | dev | not started |
 | 3: Rig stepper device-poll drain and causal `the_underground_eye_streamed` check | dev | not started |
 
