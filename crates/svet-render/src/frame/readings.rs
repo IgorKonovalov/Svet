@@ -254,15 +254,6 @@ pub fn last_encoded_flags(frame: &Frame) -> (u32, u32) {
     )
 }
 
-/// Whether the last encode's hit pass took its pipeline with the far hit's horizon walk
-/// (`FAR_WALK`): while some sun cell of a placed layer is never computed.
-pub fn hit_walks(frame: &Frame) -> bool {
-    frame
-        .state
-        .hit_walk
-        .load(std::sync::atomic::Ordering::Relaxed)
-}
-
 /// Each pipeline the frame's start-up builds have created so far (its creation, then
 /// [`Frame::prepare_entities`] and [`Frame::prepare_light_arms`]), by label, with its wall
 /// time in ms, in build order: a reading of the driver's compile times. A pipeline built

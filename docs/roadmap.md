@@ -1298,6 +1298,22 @@ against the baked store: no probe or store term takes sun or sky light.
   `decor_cost time --scene canyon` `1.707 ms`, `-1.7%` vs Plan 0150; RTX 3080 Laptop Floor
   `1920x1080` ruins `march GPU` p50 `5.331 ms` `canyon` / `5.117 ms` `overlook`, far live quads
   `-13.0%` to `-13.6%`, loaded: indicative).
+- **Unified 3D sun walk and static normals**
+  ([Plan 0156](plans/done/0156-unified-3d-sun-walk-and-static-normals.md), **closed 2026-12-20**;
+  ADR-0122 accepted with Outcome, superseding ADR-0079, ADR-0084 and ADR-0112): replaced the 2D
+  heightfield `KeyFar::Column` horizon walk and sun-coupled `SunTerms` tile cache with one
+  stateless 1-ray center-of-disc 3D hierarchical sun walk (`level 0 -> 1 -> 2 -> 3`, `32`-voxel
+  coarse-brick escalation, honouring `walk.saw_translucent` and `STYLE_ABSORB` foliage, plus
+  `Portable`-only half-res depth/normal bilateral `sun_half.wgsl` at `+0` knobs), decoupled
+  footprint-filtered far normals into static `Rg32Uint` `level_store` (`0` dispatches across 60°
+  sun turns), and retired `near_store`, `Marcher`'s `FAR_WALK` arm, `bake::bake_key_of`,
+  `Penumbra`, `KeyFar`, `KeyFarMix`, `KeyCover`, `Lighting::key_step` and 4 CLI flags (`-4` flags,
+  `-5` settings rows, `-5` `Lighting` fields, `-97.81 MiB` `GpuWorld` VRAM Floor/High / `-80.96 MiB`
+  Portable, `-1,158` `loc.mjs` functional LOC). Owner window confirmed dappled sun on giant trunks
+  with zero `switch_t[0]` flips, ruins lake azimuth band and cliff shadow arcs gone; RTX 3080
+  Laptop Floor `gpu:light` `0.843 / 1.766 / 2.208 ms` (`<= 4.0 ms`), Denoise `0.913–1.171 ms`
+  (`<= 2.0 ms`), RADV RENOIR Portable settled wall p50 `26.32 ms` forest / `23.61 ms` ruins
+  (`<= 33.3 ms`, loaded: indicative).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two

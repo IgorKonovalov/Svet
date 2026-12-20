@@ -20,7 +20,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Taken by open plans and ADRs
 
 - **Castle daylight glass ([ADR-0121](adrs/0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md)), shadowed haze light shafts, dawn blotches/stripes, `castle_sun_nave_golden` fireflies, closed-hall sky glow and `cutaway_level.png` re-bless**: [Plan 0155](plans/0155-castle-daylight-glass-haze-shafts-and-interior-light.md).
-- **Unified 3D sun shadow walk ([ADR-0122](adrs/0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md)), giant-trunk settled sun, ruins-lake shadow strip, night `FAR_WALK` removal and distant wall streaks**: [Plan 0156](plans/0156-unified-3d-sun-walk-and-static-normals.md).
 - **Root `README.md` Bonsai/Voxelize `v0.99.0` redesign and full `shots.json` gallery re-shoot**: [Plan 0157](plans/0157-readme-redesign-and-post-polish-still-refresh.md).
 - **Shipped settings split from debug levers, `EntityLight::Own` and `2026-12-22` unpicked-arm sweep**: [Plan 0158](plans/0158-settings-split-and-expired-arm-removal.md).
 - **One forest (pines, birch, willow and spreading-oak species, `TreeForm::Grown` default, `Classic` removal, per-crown shade variation and rounded foliage normals)**: [Plan 0159](plans/0159-one-forest-grown-trees-and-foliage-normals.md).
@@ -39,7 +38,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Standing close-review lists
 
-- **Unpicked arms** ([full entry](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15)) — `EntityLight::Own` and all `2026-12-22` arms are scheduled for removal in [Plan 0156](plans/0156-unified-3d-sun-walk-and-static-normals.md) and [Plan 0158](plans/0158-settings-split-and-expired-arm-removal.md); `EntitySunShadow::Off` is permanent.
+- **Unpicked arms** ([full entry](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15)) — `EntityLight::Own` and remaining `2026-12-22` arms are scheduled for removal in [Plan 0158](plans/0158-settings-split-and-expired-arm-removal.md) (sun arms retired in Plan `0156`); `EntitySunShadow::Off` is permanent.
 - **The README's images** — tracked by [Plan 0157](plans/0157-readme-redesign-and-post-polish-still-refresh.md) ahead of `v0.99.0`.
 
 ## Next up

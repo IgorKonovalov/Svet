@@ -10,7 +10,6 @@ use svet_render::settings::Lighting;
 /// the sky rays show, and one dropped light so `5` has one to flag.
 fn start() -> Modes {
     let lighting = Lighting {
-        penumbra: flythrough::DEFAULT_PENUMBRA,
         light_history_far: flythrough::default_lighting().light_history_far,
         ..Lighting::default()
     };

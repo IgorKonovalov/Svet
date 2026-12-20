@@ -48,9 +48,10 @@ pub(crate) const EDITS_WGSL: &str = include_str!("../shaders/edits.wgsl");
 pub(crate) const ENTITY_WGSL: &str = include_str!("../shaders/entity.wgsl");
 pub(crate) const SKY_LIGHT_WGSL: &str = include_str!("../shaders/sky_light.wgsl");
 pub(crate) const SHADE_WGSL: &str = include_str!("../shaders/shade.wgsl");
+pub(crate) const SUN_HALF_WGSL: &str = include_str!("../shaders/sun_half.wgsl");
 
-/// The hit pass's modules. The sky's and the key horizon's for `sun_term.wgsl`'s walk where
-/// no sun cell is computed (`key_walk_visibility`), all of their bindings in group 0.
+/// The hit pass's modules: static prefiltered far normals (`sun_term.wgsl`) and the far field's
+/// raster adopt (`far_field.wgsl`), all bindings in group 0.
 pub(crate) const HIT_MODULES: &[&str] = &[
     COMMON_WGSL,
     MIRROR_WGSL,
@@ -58,10 +59,7 @@ pub(crate) const HIT_MODULES: &[&str] = &[
     WALK_WGSL,
     HITREC_WGSL,
     ENTITY_WGSL,
-    SKY_ATMOSPHERE_WGSL,
-    SKY_WGSL,
     SUN_TERM_WGSL,
-    KEY_HORIZON_WGSL,
     FAR_FIELD_WGSL,
     HIT_WGSL,
 ];
@@ -122,8 +120,8 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_YOUNG_EDGES", LIGHTING_YOUNG_EDGES),
     ("LIGHTING_ENTITY_WORLD", LIGHTING_ENTITY_WORLD),
     ("LIGHTING_HOOK_KEY_OFF", LIGHTING_HOOK_KEY_OFF),
-    ("LIGHTING2_KEY_COVER_RAY", LIGHTING2_KEY_COVER_RAY),
     ("LIGHTING2_ENTITY_SUN", LIGHTING2_ENTITY_SUN),
+    ("LIGHTING2_SUN_HALF_RES", LIGHTING2_SUN_HALF_RES),
     ("LIGHTING2_HOOK_FAR_NORMAL_UP", LIGHTING2_HOOK_FAR_NORMAL_UP),
     ("LIGHTING2_HOOK_FAR_LIT", LIGHTING2_HOOK_FAR_LIT),
     ("LIGHTING2_HOOK_FAR_MATERIAL", LIGHTING2_HOOK_FAR_MATERIAL),
@@ -134,7 +132,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_HOOK_NO_STAIR", LIGHTING_HOOK_NO_STAIR),
     ("LIGHTING_HOOK_SKY_RAY_ALWAYS", LIGHTING_HOOK_SKY_RAY_ALWAYS),
     ("LIGHTING_HOOK_NO_CLAMP", LIGHTING_HOOK_NO_CLAMP),
-    ("LIGHTING_PENUMBRA_APPROACH", LIGHTING_PENUMBRA_APPROACH),
     ("LIGHTING_HOOK_SKY_END_IS_SKY", LIGHTING_HOOK_SKY_END_IS_SKY),
     ("LIGHTING_HOOK_KEY_NO_JITTER", LIGHTING_HOOK_KEY_NO_JITTER),
     ("LIGHTING_HOOK_COLUMN_PRIOR", LIGHTING_HOOK_COLUMN_PRIOR),
@@ -142,8 +139,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_HOOK_POOL", LIGHTING_HOOK_POOL),
     ("LIGHTING_HOOK_SEED_STALE_F", LIGHTING_HOOK_SEED_STALE_F),
     ("LIGHTING_SKY_SMOOTHED", LIGHTING_SKY_SMOOTHED),
-    ("LIGHTING_KEY_STEP", LIGHTING_KEY_STEP),
-    ("LIGHTING_KEY_COLUMN", LIGHTING_KEY_COLUMN),
     // The list of lights (`frame/lights.rs`).
     ("MAX_LIGHTS", MAX_LIGHTS as u32),
     ("LIGHT_ON", Light::ON),
@@ -285,6 +280,7 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     ),
     ("sky_light.wgsl", include_str!("../shaders/sky_light.wgsl")),
     ("shade.wgsl", include_str!("../shaders/shade.wgsl")),
+    ("sun_half.wgsl", include_str!("../shaders/sun_half.wgsl")),
     (
         "sky_atmosphere.wgsl",
         include_str!("../shaders/sky_atmosphere.wgsl"),
@@ -675,7 +671,7 @@ mod tests {
     fn walk_lines_past_arms_locate_without_drift() {
         let spec = &PASSES[super::super::pass_specs::P_LIGHT];
         let c = compose_over(spec.modules, &NO_OVERRIDES);
-        let needle = "if (approach_on && size <= APPROACH_CELL) {";
+        let needle = "march_end = o + d * t;";
         let own = WALK_WGSL
             .lines()
             .position(|l| l.contains(needle))
@@ -819,14 +815,8 @@ mod tests {
         };
         assert!(WALK_WGSL.contains("override WALK_ARMS: bool = false;"));
         assert!(!WALK_WGSL.contains("arms:begin") && !WALK_WGSL.contains("arms:end"));
-        let (approach, absorb) = ("approach_cell(o, d, t, exit.t)", "absorb_tau += 0.001");
+        let absorb = "absorb_tau += 0.001";
         for p in [P_LIGHT, P_LIGHT_BARE] {
-            let src = PASSES[p].source();
-            assert!(
-                src.contains(approach),
-                "{} lacks {approach}",
-                PASSES[p].label
-            );
             assert!(
                 !PASSES[p].constants.iter().any(|(k, _)| *k == "WALK_ARMS"),
                 "{} enables WALK_ARMS",
@@ -835,9 +825,7 @@ mod tests {
         }
         for p in [P_LIGHT_ARMS, P_LIGHT_BARE_ARMS, P_LIGHT_STEPS] {
             let src = PASSES[p].source();
-            for a in [approach, absorb] {
-                assert!(src.contains(a), "{} lacks {a}", PASSES[p].label);
-            }
+            assert!(src.contains(absorb), "{} lacks {absorb}", PASSES[p].label);
             assert!(
                 PASSES[p].constants.contains(&("WALK_ARMS", 1.0)),
                 "{} lacks WALK_ARMS = 1.0",

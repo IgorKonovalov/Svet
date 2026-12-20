@@ -305,7 +305,9 @@ fn the_composite_takes_its_own_texels_light() {
     let (lit, _) = jittered_arm(&mut rig, &world, lit);
     let n = dark.len();
     let same = |i: usize| dark[i].0 && lit[i].0 && dark[i].1 == lit[i].1;
-    let moved = |i: usize| dark[i].1.2[0] != lit[i].1.2[0];
+    // Far pixels pass around a-trous and carry `far_lit`'s change in `direct_accumulated`
+    // (`own[2]`); count a neighbour whose `filtered` (`own[0]`) or `direct_accumulated` moved.
+    let moved = |i: usize| dark[i].1.2[0] != lit[i].1.2[0] || dark[i].1.2[2] != lit[i].1.2[2];
     let (mut own, mut beside, mut differ) = (0, 0, Vec::new());
     for i in (0..n).filter(|&i| same(i)) {
         own += 1;
@@ -349,9 +351,9 @@ fn the_composite_takes_its_own_texels_light() {
     );
 }
 
-/// The least pixels [`the_composite_takes_its_own_texels_light`] reads beside a moved texel: its
-/// count on lavapipe at 160 x 90 (of 6985 hit pixels with their own inputs equal).
-const BESIDE: usize = 539;
+/// The least pixels [`the_composite_takes_its_own_texels_light`] reads beside a moved light texel:
+/// its count on lavapipe at 160 x 90 (of 10062 hit pixels with their own inputs equal).
+const BESIDE: usize = 124;
 
 /// [`box_arm`]'s readback: the composite's bytes, the moments and the hit positions.
 type BoxRead = (Vec<u8>, Vec<[f32; 4]>, Vec<[f32; 4]>);

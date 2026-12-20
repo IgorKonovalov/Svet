@@ -101,6 +101,7 @@ pub(super) struct Binds<'a> {
     /// The mirror's voxel edge in metres ([`GpuWorld::voxel_size`]).
     pub(super) voxel_size: f32,
     pub(super) hit_bind: wgpu::BindGroup,
+    pub(super) sun_half_bind: wgpu::BindGroup,
     pub(super) light_bind: wgpu::BindGroup,
     pub(super) temporal_bind: wgpu::BindGroup,
     pub(super) filtering: bool,
@@ -146,6 +147,28 @@ impl Frame {
         self.pipes.pipeline(device, pass)
     }
 
+    /// Whether `Profile::Portable`'s half-resolution 3D sun visibility path runs (ADR-0122,
+    /// Plan 0156 Phase 2): true when the Portable profile's signature caps are active (`light_cap
+    /// <= 4`, `lamp_bounce == false`, `bloom_levels == 0`), adding zero permanent settings knobs.
+    pub(super) fn sun_half_res(&self) -> bool {
+        self.light_cap() <= 4 && !self.state.lighting.lamp_bounce && self.up.bloom_knobs.levels == 0
+    }
+
+    /// The half-resolution sun visibility pipeline (`sun_half.wgsl`), mirroring
+    /// [`Frame::light_pipeline`]'s entity and arms variants.
+    pub(super) fn sun_half_pipeline(&self) -> &wgpu::ComputePipeline {
+        let device = &self.device;
+        let arms = self.light_arms();
+        let pass = if self.entities.walks_entities() {
+            if arms { P_SUN_HALF_ARMS } else { P_SUN_HALF }
+        } else if arms {
+            P_SUN_HALF_BARE_ARMS
+        } else {
+            P_SUN_HALF_BARE
+        };
+        self.pipes.pipeline(device, pass)
+    }
+
     /// The light pass's pipeline (`shade`), built on its first use unless
     /// [`Frame::prepare_entities`] built it: in the steps view the one whose `COUNT_STEPS` is
     /// true, otherwise while the entity tree holds no leaf (no part drawn and no ghost of one
@@ -172,17 +195,15 @@ impl Frame {
         self.state.styles.iter().any(|&w| w & SHADOW_ABSORB != 0)
     }
 
-    /// The hit pass's pipeline, in the steps view (`count`) its counting variant, while no
-    /// entity part is drawn the one whose `ENTITIES` is false, and with `walk` the one whose
-    /// `FAR_WALK` is true.
-    pub(super) fn hit_pipeline(&self, count: bool, walk: bool) -> &wgpu::ComputePipeline {
+    /// The hit pass's pipeline, in the steps view (`count`) its counting variant, and while no
+    /// entity part is drawn the one whose `ENTITIES` is false.
+    pub(super) fn hit_pipeline(&self, count: bool) -> &wgpu::ComputePipeline {
         let device = &self.device;
         self.pipes.hit.get(
             device,
             &self.pipes.world_layout,
             count,
             self.entities.parts_drawn() > 0,
-            walk,
         )
     }
 
@@ -249,7 +270,13 @@ impl Frame {
             far_normal: self.state.look.far_normal,
             sky_bounce: self.state.lighting.sky_bounce.clamp(0.0, 1.0),
             _pad_key: 0.0,
-            lighting2: self.state.lighting.flags2() | self.state.hooks.bits2(),
+            lighting2: self.state.lighting.flags2()
+                | self.state.hooks.bits2()
+                | if self.sun_half_res() {
+                    LIGHTING2_SUN_HALF_RES
+                } else {
+                    0
+                },
             window_size: e.size(),
             lamp: Light::headlamp(camera, light),
             lamp_pose: [light.offset_right, light.offset_down, light.turn],
@@ -344,13 +371,6 @@ impl Frame {
             slot.store(v, std::sync::atomic::Ordering::Relaxed);
         }
         self.encode_far_sun(encoder, world, uni.p.views[0].origin);
-        // The hit pass's far walk while the far field is active and some sun cell of a placed
-        // layer is never computed, read after the sun term's step (`far_field.wgsl` only runs
-        // `FAR_WALK` inside `far_hit_record`, after `if (!far_on()) return`).
-        let walk = self.far.on && world.far().is_some() && world.sun_terms().any_never_computed();
-        self.state
-            .hit_walk
-            .store(walk, std::sync::atomic::Ordering::Relaxed);
         let binds = self.bind_groups(encoder, world);
         let size = [self.targets.width, self.targets.height];
         self.far.write(&self.queue, world, &uni.p.views[0], size);
@@ -364,7 +384,7 @@ impl Frame {
             self.state.look.view == ViewMode::Steps,
             timer.zip(raster).map(|(t, i)| (t, i as u32)),
         );
-        self.record(encoder, &uni, &binds, timer, walk);
+        self.record(encoder, &uni, &binds, timer);
     }
 
     /// The encode's uniform stage: the frame's parameters with the history's fields (with
@@ -561,7 +581,6 @@ impl Frame {
         uni: &Uniforms<'_>,
         binds: &Binds<'_>,
         timer: Option<&PassTimer>,
-        walk: bool,
     ) {
         let device = &self.device;
         let queue = &self.queue;
@@ -579,7 +598,7 @@ impl Frame {
         if self.entities.any_marks() {
             p.flags |= FLAG_ANY_MARKS;
         }
-        let hit_pipeline = self.hit_pipeline(counting, walk);
+        let hit_pipeline = self.hit_pipeline(counting);
         let hit = Dispatches::one(frame_pass(world, hit_pipeline, &binds.hit_bind, 1, full));
         let [gradient, atrous] = self.filter_dispatches(binds, &p);
         p.lighting &= !LIGHTING_INDIRECT;
@@ -627,6 +646,27 @@ impl Frame {
         let out = &binds.out;
         let sky_binds = self.sky_binds([p.views[0].origin[2], binds.voxel_size], &t.hit_pos[c]);
         let (sky, aerial) = self.sky_dispatches(world, sky_binds.as_ref());
+        let mut light = Dispatches::default();
+        if self.sun_half_res() && self.state.look.view == ViewMode::Shaded {
+            let half = [
+                t.width.div_ceil(2).div_ceil(WORKGROUP),
+                t.height.div_ceil(2).div_ceil(WORKGROUP),
+            ];
+            light.push(frame_pass(
+                world,
+                self.sun_half_pipeline(),
+                &binds.sun_half_bind,
+                2,
+                half,
+            ));
+        }
+        light.push(frame_pass(
+            world,
+            self.light_pipeline(),
+            &binds.light_bind,
+            2,
+            full,
+        ));
         let passes = sky
             .into_iter()
             .chain([
@@ -634,13 +674,7 @@ impl Frame {
                 hit,
                 aerial,
                 gradient,
-                Dispatches::one(frame_pass(
-                    world,
-                    self.light_pipeline(),
-                    &binds.light_bind,
-                    2,
-                    full,
-                )),
+                light,
                 Dispatches::one(frame_pass(
                     world,
                     self.temporal_pipeline(),

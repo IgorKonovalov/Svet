@@ -193,22 +193,14 @@ mod flicker {
         /// blend), `band` (the band 2..6), `approach` (the approach penumbra); `pin` the
         /// exposure manual at its settled value from the settle's end.
         pub(in super::super) fn dig_arm(f: &mut svet_render::Frame, arm: &str) -> bool {
-            let mut l = f.lighting();
+            let l = f.lighting();
             let mut look = f.look();
             let mut pin = false;
             for t in arm.split(',') {
                 match t {
-                    "default" => {}
-                    "calm" => {
-                        l.key_far = svet_render::settings::KeyFar::Column;
-                        l.key_far_mix = svet_render::settings::KeyFarMix::Step;
-                        l.penumbra = svet_render::settings::Penumbra::Disc;
-                        look.far_normal = [4.0, 8.0];
-                    }
-                    "baked" => l.key_far = svet_render::settings::KeyFar::Baked,
-                    "blend" => l.key_far_mix = svet_render::settings::KeyFarMix::Blend,
+                    "default" | "baked" | "blend" | "approach" => {}
+                    "calm" => look.far_normal = [4.0, 8.0],
                     "band" => look.far_normal = [2.0, 6.0],
-                    "approach" => l.penumbra = svet_render::settings::Penumbra::Approach,
                     "pin" => pin = true,
                     // The dig timeline's: the bake's candidates at 0 (`dig_line::line_run`).
                     "cand0" => {}

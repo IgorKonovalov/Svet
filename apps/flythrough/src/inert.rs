@@ -6,10 +6,7 @@
 //! the same. Rows inert for what the run cannot tell (a rebuild, the live queue, motion) stay
 //! in the walk's own list.
 
-use svet_render::{
-    RenderSettings,
-    settings::{KeyCover, KeyFar},
-};
+use svet_render::RenderSettings;
 
 /// One row and the condition under which it changes nothing.
 pub struct InertRow {
@@ -26,33 +23,8 @@ pub struct InertRow {
     pub live_under: Option<fn(&mut RenderSettings)>,
 }
 
-/// Under key far column a cube face's key light is the column map's: no key ray is cast.
-fn key_column(s: &RenderSettings) -> bool {
-    s.lighting.key_far == KeyFar::Column
-}
-
-/// Under key far column with no cover ray (`KeyCover::Ray`): no key ray at a cube face, the
-/// penumbra's included; under the cover ray `approach` scores that ray.
-fn key_column_no_cover_ray(s: &RenderSettings) -> bool {
-    key_column(s) && s.lighting.key_cover != KeyCover::Ray
-}
-
-/// Under key far baked the approach penumbra casts its ray at a near cube face every frame;
-/// with the far normal off every cube face is a near one.
-fn key_baked_near(s: &mut RenderSettings) {
-    s.lighting.key_far = KeyFar::Baked;
-    s.look.far_normal = [0.0, 0.0];
-}
-
 /// The table: one line per row.
 pub static INERT_WHEN: &[InertRow] = &[
-    InertRow {
-        row: "lighting.penumbra",
-        entry: Some("penumbra"),
-        reason: "key far column",
-        holds: key_column_no_cover_ray,
-        live_under: Some(key_baked_near),
-    },
     // Under the auto exposure its preset's own weights meter; under a manual one the meter
     // feeds the exposure readout alone.
     InertRow {

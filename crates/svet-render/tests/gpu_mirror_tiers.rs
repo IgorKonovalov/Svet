@@ -1377,6 +1377,7 @@ fn a_drawn_clip_chunks_column_flushes_in_the_same_sync_under_budget() {
     }
     sync_now(&mut gpu, &world).expect("initial sync fits");
     let mut frame = Frame::new(&device, &queue, 16, 16);
+    frame.set_far_field(true, [96.0, f32::MAX, f32::MAX, 1.0e9]);
     frame.set_sky(Some(Sky::new(
         Body::sun([0.2, -0.3, 0.93]),
         Body::moon([0.0, 0.0, -1.0]),
