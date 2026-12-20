@@ -1,6 +1,6 @@
 # 0155: Castle daylight glass, haze shafts and interior light
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress, 2026-12-20
 > **Created:** 2026-12-19
 > **Milestone:** M9 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0030, ADR-0047, ADR-0070, ADR-0090, ADR-0118, ADR-0121, ADR-0122
@@ -103,7 +103,7 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Castle dawn blotch, window-smear and nave-firefly attribution spike | dev | not started |
+| 1: Castle dawn blotch, window-smear and nave-firefly attribution spike | dev | done |
 | 2: Daylight-transmitting stained glass (ADR-0121) | dev | not started |
 | 3: Shadowed aerial haze and window light shafts | dev | not started |
 | 4: Unbaked-nave sky firefly clamp and dawn interior indirect stability | dev | not started |
@@ -111,6 +111,13 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
 | 6: Re-bless castle goldens, refresh README stills and record NFR readings | dev | not started |
 
 ### Notes
+
+- **Phase 1 attribution (`docs/plans/logs/0155.md`):**
+  - Side-window reveal stripes are `100%` baked `store_emissive` from self-emitting `castle glass*` rows (`dawn_apse` `em_chroma 0.0339 -> 0.0030`, `dawn_nave 0.0824 -> 0.0003` under trial `TRANSLUCENT` glass); no residual denoise/history stripe term.
+  - Dawn `apse` vault blotches are `98.5%` `store_sky` (`SKY_BAKE_RAYS = 256` / `SKY_FAR_RAYS = 64` cap in `bake/record.rs` & `bake/job_loop.rs`, bilinearly interpolated via `store_tap`, `passes_filter = 100%` bypassing `atrous`: `filter=on` vs `filter=off` bit-identical to 4 decimals); Phase 4 dawn-vault fix lives in baked sky visibility sampling/smoothing rather than `atrous`.
+  - `castle_sun_nave_golden` dark center wall (`SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, `320x180`, 64 frames): `223` isolated `> 3x` median blue fireflies (`emit`) / `1,063` (`trans`), traced to single `s = 1.0` rays landing at `n0 <= SKY_SHORT (8)` (skipping `FIREFLY_K`, `total age drops = 0`) leaving `r ~ 1/66 = 0.0152` locked in by low `moments` variance `v = 0.0004..0.0008` in `atrous`.
+  - Cave `--castle-shot crossing` under trial `TRANSLUCENT` glass drops windows to near-black voids (`disp 0.952 -> 0.071`, `glass_reflected = 0.0000`) with `HIT_TRANSLUCENT` over-set on air-grazing `walk.saw_translucent` rays (`hit.wgsl:281-285`); Phase 2 should gate `HIT_TRANSLUCENT` on `entered` and check cave glass readability (rough-glass diffuse scatter or backing torches).
+  - Phase 1 stops cleanly here pending Plan 0156's near 3D sun walk merge into `main` (owner 3a).
 
 ### Close triggers
 
