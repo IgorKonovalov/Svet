@@ -575,6 +575,13 @@ work), and the light (real-time GI standing in for the baked occlusion).
   [Plan 0126](plans/done/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md)
   (closed 2026-12-03, v0.94.0; `apps/` only, no milestone of its own) gave the testbed cave's
   ore three brightnesses per vein, a rare beacon among them, lit by the same store and bloom.
+  [Plan 0165](plans/done/0165-fresh-hole-dig-landing-and-bake-parity.md) (**closed 2026-12-20**;
+  no new ADR, `+0` knobs) eliminated `fresh_hole` scene B dig 5's `D+3` white-ring flash via
+  whole-dig ring-1 splitting, `held_whole` summary clearing, vertical-face azimuth shift and
+  cross-border `up` borrowing, closed chunk `[2, 0, 0]` dirty-neighbour bake parity by marking
+  in-flight ring-3 neighbours stale, and added per-frame device polling across shared GPU test
+  steppers with causal `the_underground_eye_streamed` sky-gating coverage, turning the weekly
+  soak 100% green.
 - **Headless proof:** irradiance in a closed test box matches an analytic value within a stated
   tolerance; a carve invalidates exactly the touched history region.
 - **Visible proof:** golden images of a dark cave with one emissive vein, before and after a

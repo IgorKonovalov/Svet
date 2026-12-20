@@ -1,6 +1,6 @@
 # 0165: Fresh-hole dig landing and bake parity
 
-> **Status:** in-progress, 2026-12-20
+> **Status:** done, 2026-12-20 (PASS)
 > **Created:** 2026-12-19
 > **Milestone:** M2 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0046, ADR-0076, ADR-0083, ADR-0108
@@ -12,7 +12,7 @@ Turn the weekly soak 100% green and close two long-standing live-bake correctnes
 
 ## Context & decision
 
-Following `chore-soak-green` and `chore-soak-triage` (`2026-12-16`), `gpu_outdoor`'s `flicker::a_fresh_hole_holds_its_value_until_its_light_lands` remains the sole intentional red soak failure on `main`: scene A passes at spawn, while scene B's fifth dig lands at `D+3` instead of `<= D+2` and flashes white across `21.67 %` of its ring pixels for 2 frames (`docs/backlog/look-and-light.md:452`). Alongside it, `a_dig_is_never_withdrawn` leaves neighbour chunk `[2, 0, 0]` mismatched against a one-shot bake after settling (`tooling-and-process.md:362`), and test rigs submitting frames without polling `device` stall bake readbacks (`tooling-and-process.md:351`). Fixing the edit-invalidation / held-record handover and dirty-neighbour re-bake order makes live dig lighting bit-accurate and unblocks [Plan 0090](0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md) and the reading-test cleanup.
+Following `chore-soak-green` and `chore-soak-triage` (`2026-12-16`), `gpu_outdoor`'s `flicker::a_fresh_hole_holds_its_value_until_its_light_lands` remains the sole intentional red soak failure on `main`: scene A passes at spawn, while scene B's fifth dig lands at `D+3` instead of `<= D+2` and flashes white across `21.67 %` of its ring pixels for 2 frames (`docs/backlog/look-and-light.md:452`). Alongside it, `a_dig_is_never_withdrawn` leaves neighbour chunk `[2, 0, 0]` mismatched against a one-shot bake after settling (`tooling-and-process.md:362`), and test rigs submitting frames without polling `device` stall bake readbacks (`tooling-and-process.md:351`). Fixing the edit-invalidation / held-record handover and dirty-neighbour re-bake order makes live dig lighting bit-accurate and unblocks [Plan 0090](../0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md) and the reading-test cleanup.
 
 - **Rejected:** loosening `a_fresh_hole_holds_its_value_until_its_light_lands`'s `D+2` or white-ring bar (explicitly rejected by the owner on `2026-12-15`: "this is a real flash; the test stays red, and the landing mechanism gets its own small plan").
 
