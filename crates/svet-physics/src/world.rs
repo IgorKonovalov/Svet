@@ -2,11 +2,15 @@
 //! eviction, broadphase, persistent manifolds, connected-island sleeping and proxy snapshots
 //! (ADR-0127).
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use svet_world::hash::Fnv1a;
-use svet_world::{FIXED_ONE, Fixed3, MaterialTable, Prefab, VoxelCoord, World};
+use svet_world::{
+    AIR, BodyStepResult, CellCoord, ChunkCoord, DetachResult, Dynamics, EditError, EditOp,
+    FIXED_ONE, Field, Fixed3, MaterialId, MaterialTable, Mode, Prefab, PrefabRegistry, Rot,
+    SettleResult, SpawnBodyResult, VoxelCoord, World, WorldWriter, center_of_voxel,
+};
 
 use crate::broadphase::{aabb_overlaps, find_pairs};
 use crate::island::{evaluate_islands_and_sleep, wake_connected_aabbs};
@@ -15,7 +19,7 @@ use crate::manifold::{
     warm_start_manifolds,
 };
 use crate::proxy::PropProxy;
-use crate::shape::BodyShape;
+use crate::shape::{BodyShape, Q30_SHIFT, QUAT_Q30_IDENTITY, rotate_q30, shr_round};
 use crate::solver::{
     RigidBody, SolverSettings, SolverStats, apply_gravity_and_damping, solve_manifolds,
 };
@@ -376,6 +380,17 @@ impl BodyWorld {
         PropProxy::from_bodies(&self.bodies)
     }
 
+    /// Total solid voxels carried across all live rigid bodies, keyed by material.
+    pub fn voxel_census(&self) -> BTreeMap<MaterialId, u64> {
+        let mut counts = BTreeMap::new();
+        for p in self.prefabs.values() {
+            for (m, n) in prefab_voxel_counts(p) {
+                *counts.entry(m).or_insert(0) += u64::from(n);
+            }
+        }
+        counts
+    }
+
     /// Deterministic FNV-1a hash of the entire rigid-body state (bodies, poses, velocities,
     /// sleep flags, debris LRU and pending-settle queue).
     pub fn state_hash(&self) -> u64 {
@@ -427,5 +442,326 @@ impl BodyWorld {
                 .ok()
                 .is_some_and(|i| bodies[i].sleeping && bodies[i].kind == BodyKind::Debris)
         });
+    }
+}
+
+/// Decodes wire `kind` (`0 = Prop`, `1 = Debris`) into [`BodyKind`].
+fn decode_body_kind(kind: u8) -> Result<BodyKind, EditError> {
+    match kind {
+        0 => Ok(BodyKind::Prop),
+        1 => Ok(BodyKind::Debris),
+        _ => Err(EditError::OutOfRange { what: Field::Coord }),
+    }
+}
+
+/// Counts non-air written voxels in `prefab`, sorted ascending by material.
+fn prefab_voxel_counts(prefab: &Prefab) -> Vec<(MaterialId, u32)> {
+    let size = prefab.size();
+    let mut map: BTreeMap<MaterialId, u32> = BTreeMap::new();
+    for z in 0..size[2] {
+        for y in 0..size[1] {
+            for x in 0..size[0] {
+                if let Some(m) = prefab.get([x as i32, y as i32, z as i32])
+                    && m != AIR
+                {
+                    *map.entry(m).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+    map.into_iter().collect()
+}
+
+/// Rotated inclusive world voxel bounds of `prefab` placed at `(pos, rot, com_local)`.
+fn settled_voxel_bounds(
+    prefab: &Prefab,
+    pos: Fixed3,
+    rot: &crate::shape::Mat3Q30,
+    com_local: [i64; 3],
+) -> ([i32; 3], [i32; 3]) {
+    let sz = prefab.size().map(|s| i64::from(s) * FIXED_ONE);
+    let mut lo = [i64::MAX; 3];
+    let mut hi = [i64::MIN; 3];
+    for mask in 0..8usize {
+        let local = [
+            if mask & 1 == 0 { 0 } else { sz[0] } - com_local[0],
+            if mask & 2 == 0 { 0 } else { sz[1] } - com_local[1],
+            if mask & 4 == 0 { 0 } else { sz[2] } - com_local[2],
+        ];
+        let r = rotate_q30(rot, local);
+        for k in 0..3 {
+            let w = pos.0[k] + r[k];
+            lo[k] = lo[k].min(w);
+            hi[k] = hi[k].max(w);
+        }
+    }
+    let vlo = lo.map(|v| v.div_euclid(FIXED_ONE) as i32);
+    let vhi = hi.map(|v| (v - 1).div_euclid(FIXED_ONE).max(v.div_euclid(FIXED_ONE)) as i32);
+    (vlo, vhi)
+}
+
+/// Resamples `prefab` at posed `(pos, rot, com_local)` onto resident air voxels in `[vlo..=vhi]`.
+fn bake_air_clipped(
+    world: &World,
+    prefab: &Prefab,
+    pos: Fixed3,
+    rot: &crate::shape::Mat3Q30,
+    com_local: [i64; 3],
+    vlo: [i32; 3],
+    vhi: [i32; 3],
+) -> (Option<Prefab>, BTreeMap<MaterialId, u32>) {
+    let size = [0, 1, 2].map(|k| (vhi[k] - vlo[k] + 1) as u32);
+    let mut placed: BTreeMap<MaterialId, u32> = BTreeMap::new();
+    let baked = Prefab::from_fn(size, |[lx, ly, lz]| {
+        let v = VoxelCoord([vlo[0] + lx as i32, vlo[1] + ly as i32, vlo[2] + lz as i32]);
+        if world.material_at(v) != Some(AIR) {
+            return None;
+        }
+        let p = center_of_voxel(v);
+        let rel = [p.0[0] - pos.0[0], p.0[1] - pos.0[1], p.0[2] - pos.0[2]];
+        // Transform world offset into prefab local coordinates via R^T.
+        let loc = [0, 1, 2].map(|c| {
+            let dot = i128::from(rot[0][c]) * i128::from(rel[0])
+                + i128::from(rot[1][c]) * i128::from(rel[1])
+                + i128::from(rot[2][c]) * i128::from(rel[2]);
+            com_local[c] + shr_round(dot, Q30_SHIFT) as i64
+        });
+        let l = loc.map(|x| x.div_euclid(FIXED_ONE) as i32);
+        let m = prefab.get(l).filter(|&m| m != AIR)?;
+        *placed.entry(m).or_insert(0) += 1;
+        Some(m)
+    });
+    if placed.is_empty() {
+        (None, placed)
+    } else {
+        (Some(baked), placed)
+    }
+}
+
+impl Dynamics for BodyWorld {
+    fn on_world_edit(&mut self, aabb: (VoxelCoord, VoxelCoord)) {
+        self.wake_region(aabb.0, aabb.1);
+    }
+
+    fn spawn_body(
+        &mut self,
+        writer: &mut WorldWriter,
+        prefabs: &PrefabRegistry,
+        prefab: u64,
+        kind: u8,
+        pose: (Fixed3, [i32; 4]),
+        vel: (Fixed3, [i32; 3]),
+    ) -> Result<SpawnBodyResult, EditError> {
+        let body_kind = decode_body_kind(kind)?;
+        let p = prefabs
+            .get(prefab)
+            .ok_or(EditError::UnknownPrefab(prefab))?;
+        let voxels = prefab_voxel_counts(p);
+        if voxels.is_empty() {
+            return Err(EditError::OutOfRange {
+                what: Field::EditExtent,
+            });
+        }
+        let id = BodyId(self.next_id);
+        self.next_id = self
+            .next_id
+            .checked_add(1)
+            .ok_or(EditError::OutOfRange { what: Field::Coord })?;
+        let ok = self.spawn_with_id(
+            id,
+            body_kind,
+            Arc::clone(p),
+            writer.world().materials(),
+            pose,
+            vel,
+        );
+        if !ok {
+            return Err(EditError::OutOfRange {
+                what: Field::EditExtent,
+            });
+        }
+        Ok(SpawnBodyResult {
+            body_id: id.0,
+            voxels,
+        })
+    }
+
+    fn detach(
+        &mut self,
+        writer: &mut WorldWriter,
+        cells: &[CellCoord],
+        kind: u8,
+    ) -> Result<DetachResult, EditError> {
+        let body_kind = decode_body_kind(kind)?;
+        if cells.is_empty() {
+            return Ok(DetachResult::default());
+        }
+        let mut uniq: Vec<CellCoord> = cells.to_vec();
+        uniq.sort_unstable();
+        uniq.dedup();
+        // Verify residency of every cell before mutating any voxel.
+        for &cell in &uniq {
+            let (chunk, _) = cell.split();
+            if writer.world().store().get(chunk).is_none() {
+                return Err(EditError::NotResident(chunk));
+            }
+        }
+        let materials = writer.world().materials();
+        let mut voxels: BTreeMap<[i32; 3], MaterialId> = BTreeMap::new();
+        let mut vlo = [i32::MAX; 3];
+        let mut vhi = [i32::MIN; 3];
+        for &cell in &uniq {
+            let base = cell.min_voxel().0;
+            for dz in 0..8 {
+                for dy in 0..8 {
+                    for dx in 0..8 {
+                        let p = [base[0] + dx, base[1] + dy, base[2] + dz];
+                        let Some(m) = writer.world().material_at(VoxelCoord(p)) else {
+                            continue;
+                        };
+                        if m == AIR || materials.is_indestructible(m) {
+                            continue;
+                        }
+                        voxels.insert(p, m);
+                        for k in 0..3 {
+                            vlo[k] = vlo[k].min(p[k]);
+                            vhi[k] = vhi[k].max(p[k]);
+                        }
+                    }
+                }
+            }
+        }
+        if voxels.is_empty() {
+            return Ok(DetachResult::default());
+        }
+        let size = [0, 1, 2].map(|k| (vhi[k] - vlo[k] + 1) as u32);
+        let prefab = Arc::new(Prefab::from_fn(size, |[lx, ly, lz]| {
+            let p = [vlo[0] + lx as i32, vlo[1] + ly as i32, vlo[2] + lz as i32];
+            voxels.get(&p).copied()
+        }));
+
+        // Carve every cell atomically via WorldWriter::apply.
+        let mut detached_map: BTreeMap<MaterialId, u32> = BTreeMap::new();
+        let mut touched_set: BTreeSet<ChunkCoord> = BTreeSet::new();
+        let mut aabb: Option<(VoxelCoord, VoxelCoord)> = None;
+        for &cell in &uniq {
+            let base = cell.min_voxel().0;
+            let lo_f = Fixed3(base.map(|v| i64::from(v) * FIXED_ONE));
+            let hi_f = Fixed3(base.map(|v| i64::from(v + 8) * FIXED_ONE));
+            let res = writer.apply(&EditOp::box_(lo_f, hi_f, Mode::Carve))?;
+            for (m, n) in res.changed_from {
+                *detached_map.entry(m).or_insert(0) += n;
+            }
+            touched_set.extend(res.touched);
+            if let Some((rlo, rhi)) = res.aabb {
+                aabb = Some(match aabb {
+                    None => (rlo, rhi),
+                    Some((alo, ahi)) => (
+                        VoxelCoord([0, 1, 2].map(|k| alo.0[k].min(rlo.0[k]))),
+                        VoxelCoord([0, 1, 2].map(|k| ahi.0[k].max(rhi.0[k]))),
+                    ),
+                });
+            }
+        }
+
+        let shape = BodyShape::from_prefab(&prefab, writer.world().materials()).ok_or(
+            EditError::OutOfRange {
+                what: Field::EditExtent,
+            },
+        )?;
+        let pos = Fixed3([0, 1, 2].map(|k| i64::from(vlo[k]) * FIXED_ONE + shape.com_local[k]));
+        let id = self
+            .spawn(
+                body_kind,
+                prefab,
+                writer.world().materials(),
+                pos,
+                QUAT_Q30_IDENTITY,
+            )
+            .ok_or(EditError::OutOfRange {
+                what: Field::EditExtent,
+            })?;
+        if let Some((alo, ahi)) = aabb {
+            self.wake_region(alo, ahi);
+        }
+        Ok(DetachResult {
+            body_id: id.0,
+            detached: detached_map.into_iter().collect(),
+            touched: touched_set.into_iter().collect(),
+            aabb,
+        })
+    }
+
+    fn body_step(
+        &mut self,
+        writer: &mut WorldWriter,
+        ticks: u16,
+    ) -> Result<BodyStepResult, EditError> {
+        let mut last = SolverStats::default();
+        for _ in 0..ticks.max(1) {
+            last = self.step(writer.world());
+        }
+        Ok(BodyStepResult {
+            active_bodies: last.active_bodies as u32,
+            active_islands: last.active_islands as u32,
+            contacts_solved: last.contacts_solved as u32,
+            state_hash: self.state_hash(),
+            pending_settle: self.pending_settle.iter().map(|id| id.0).collect(),
+        })
+    }
+
+    fn settle(
+        &mut self,
+        writer: &mut WorldWriter,
+        body_id: u32,
+    ) -> Result<SettleResult, EditError> {
+        let bid = BodyId(body_id);
+        let (pos, rot, com_local, prefab) = {
+            let b = self.get(bid).ok_or(EditError::UnknownBody(body_id))?;
+            let p = self
+                .prefabs
+                .get(&bid)
+                .ok_or(EditError::UnknownBody(body_id))?;
+            (b.pos, b.rotation_matrix(), b.com_local, Arc::clone(p))
+        };
+        let orig_counts: BTreeMap<MaterialId, u32> =
+            prefab_voxel_counts(&prefab).into_iter().collect();
+        let (vlo, vhi) = settled_voxel_bounds(&prefab, pos, &rot, com_local);
+        let (baked, placed_map) =
+            bake_air_clipped(writer.world(), &prefab, pos, &rot, com_local, vlo, vhi);
+        let (touched, aabb) = if let Some(baked) = baked {
+            let res = writer.stamp(&baked, VoxelCoord(vlo), Rot::IDENTITY)?;
+            (res.touched, res.aabb)
+        } else {
+            (Vec::new(), None)
+        };
+
+        let _ = self.remove(bid);
+        if let Some((alo, ahi)) = aabb {
+            self.wake_region(alo, ahi);
+        }
+
+        let mut all_mats: BTreeSet<MaterialId> = orig_counts.keys().copied().collect();
+        all_mats.extend(placed_map.keys().copied());
+        let mut gained = Vec::new();
+        let mut lost = Vec::new();
+        for m in all_mats {
+            let orig = orig_counts.get(&m).copied().unwrap_or(0);
+            let placed = placed_map.get(&m).copied().unwrap_or(0);
+            if placed > orig {
+                gained.push((m, placed - orig));
+            } else if orig > placed {
+                lost.push((m, orig - placed));
+            }
+        }
+
+        Ok(SettleResult {
+            body_id,
+            placed: placed_map.into_iter().collect(),
+            gained,
+            lost,
+            touched,
+            aabb,
+        })
     }
 }

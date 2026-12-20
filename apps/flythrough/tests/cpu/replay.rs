@@ -475,6 +475,10 @@ fn a_stamp_and_a_collapse_replay_from_the_save() {
                     Op::Drop { .. } => 2,
                     Op::Remove { .. } => 3,
                     Op::Pile { .. } => 4,
+                    Op::SpawnBody { .. }
+                    | Op::Detach { .. }
+                    | Op::BodyStep { .. }
+                    | Op::Settle { .. } => return n,
                 }] += 1;
                 n
             });

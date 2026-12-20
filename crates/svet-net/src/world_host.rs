@@ -3,7 +3,7 @@
 //! the server's tick host answers through too.
 
 use svet_world::{
-    Anchors, CellCoord, CoarseGrid, EditError, Fixed3, Hit, MaterialId, Op, OpResult,
+    Anchors, CellCoord, CoarseGrid, Dynamics, EditError, Fixed3, Hit, MaterialId, Op, OpResult,
     PrefabRegistry, Region, SupportSettings, VoxelCoord, World, WorldWriter,
     find_unsupported_with_stats,
 };
@@ -90,11 +90,22 @@ impl<'a> WorldView<'a> {
 /// prefabs (none unless [`WorldHost::with_prefabs`]) and keeps no log and no grid current. The
 /// support query runs only with [`WorldHost::with_support`]; without it `unsupported` reads no
 /// regions.
-#[derive(Debug)]
 pub struct WorldHost<'a> {
     writer: &'a mut WorldWriter,
     prefabs: Option<&'a PrefabRegistry>,
     support: Option<SupportView<'a>>,
+    dynamics: Option<&'a mut dyn Dynamics>,
+}
+
+impl std::fmt::Debug for WorldHost<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorldHost")
+            .field("writer", &self.writer)
+            .field("has_prefabs", &self.prefabs.is_some())
+            .field("has_support", &self.support.is_some())
+            .field("has_dynamics", &self.dynamics.is_some())
+            .finish()
+    }
 }
 
 impl<'a> WorldHost<'a> {
@@ -104,6 +115,16 @@ impl<'a> WorldHost<'a> {
             writer,
             prefabs: None,
             support: None,
+            dynamics: None,
+        }
+    }
+
+    /// The same host, delegating rigid-body ops (`SpawnBody`, `Detach`, `BodyStep`, `Settle`)
+    /// to `dynamics`.
+    pub fn with_dynamics(self, dynamics: &'a mut dyn Dynamics) -> Self {
+        Self {
+            dynamics: Some(dynamics),
+            ..self
         }
     }
 
@@ -148,10 +169,10 @@ impl<'a> WorldHost<'a> {
 
 impl Host for WorldHost<'_> {
     fn apply(&mut self, op: Op) -> Result<OpResult, EditError> {
-        match self.prefabs {
-            Some(p) => op.apply(self.writer, p),
-            None => op.apply(self.writer, &PrefabRegistry::new()),
-        }
+        let empty = PrefabRegistry::new();
+        let prefabs = self.prefabs.unwrap_or(&empty);
+        let dyn_ref = self.dynamics.as_deref_mut();
+        op.apply_with_dynamics(self.writer, prefabs, dyn_ref)
     }
 
     fn material_at(&self, v: VoxelCoord) -> Option<MaterialId> {

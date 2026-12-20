@@ -78,6 +78,10 @@ pub enum EditError {
         /// The parameter out of range.
         what: Field,
     },
+    /// A rigid-body physics op was applied without a [`Dynamics`](crate::Dynamics) handler.
+    NoDynamics,
+    /// A [`Op::Settle`](crate::Op::Settle) named a rigid-body id that does not exist.
+    UnknownBody(u32),
 }
 
 impl std::fmt::Display for EditError {
@@ -86,6 +90,8 @@ impl std::fmt::Display for EditError {
             Self::NotResident(c) => write!(f, "chunk {:?} is not resident", c.0),
             Self::UnknownPrefab(id) => write!(f, "prefab {id:#018x} is not registered"),
             Self::OutOfRange { what } => write!(f, "{what} out of range"),
+            Self::NoDynamics => write!(f, "no dynamics handler attached"),
+            Self::UnknownBody(id) => write!(f, "rigid body {id} does not exist"),
         }
     }
 }

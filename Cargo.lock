@@ -3418,6 +3418,7 @@ dependencies = [
  "svet-assets",
  "svet-audio",
  "svet-net",
+ "svet-physics",
  "svet-sim",
  "svet-world",
 ]
@@ -3460,6 +3461,7 @@ dependencies = [
  "criterion",
  "svet-audio",
  "svet-entity",
+ "svet-net",
  "svet-sim",
  "svet-world",
 ]

@@ -98,7 +98,7 @@ test("quick_emits_lib_bins_and_cpu_test_targets_only", () => {
   assert.ok(args.includes("--lib") && args.includes("--bins"));
   assert.ok(!args.includes("--examples") && !args.includes("--all-targets"));
   const tests = testFlags(args);
-  assert.deepEqual(tests, ["cpu", "solver", "stacking"]);
+  assert.deepEqual(tests, ["cpu", "physics", "replay", "solver", "stacking"]);
   // Zero gpu_* binaries and no required-features targets without their feature enabled.
   assert.deepEqual(tests.filter((t) => t.startsWith("gpu_")), []);
   assert.ok(!tests.includes("component") && !tests.includes("profiler"));

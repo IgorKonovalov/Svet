@@ -44,6 +44,7 @@ use crate::coarse::CellCoord;
 use crate::collapse::{DropResult, PileResult, RemoveResult};
 use crate::coords::{ChunkCoord, ChunkExtent, VoxelCoord};
 use crate::edit::{EditError, EditOp, EditResult};
+use crate::fixed::Fixed3;
 use crate::material::MaterialId;
 use crate::prefab::{Prefab, PrefabRegistry, Rot};
 use crate::store::World;
@@ -109,17 +110,142 @@ pub enum Op {
         /// How far below a column's top the ground is searched, in voxels.
         max_depth: i32,
     },
+    /// Spawns a rigid body from registered `prefab` at world COM `pos` and `Q30` quaternion
+    /// `rot_q30` with initial velocities (`kind`: `0 = Prop`, `1 = Debris`). Wire kind 7.
+    SpawnBody {
+        /// Prefab content id resolved in the [`PrefabRegistry`].
+        prefab: u64,
+        /// Lifecycle tag (`0 = Prop`, `1 = Debris`).
+        kind: u8,
+        /// World-space center of mass in `1/256` voxel.
+        pos: Fixed3,
+        /// Initial orientation quaternion in `Q30` (`[w, x, y, z]`).
+        rot_q30: [i32; 4],
+        /// Initial linear velocity in `1/256` voxel per tick.
+        lin_vel: Fixed3,
+        /// Initial angular velocity in `Q16` radians per tick.
+        ang_vel: [i32; 3],
+    },
+    /// Carves the detachable solid voxels of `cells` out of the world and spawns them as one
+    /// rigid body (`kind`: `0 = Prop`, `1 = Debris`). Wire kind 8.
+    Detach {
+        /// The coarse cells whose solid voxels detach into a rigid body.
+        cells: Vec<CellCoord>,
+        /// Lifecycle tag (`0 = Prop`, `1 = Debris`).
+        kind: u8,
+    },
+    /// Advances rigid-body dynamics by `ticks` fixed-point ticks (`>= 1`). Wire kind 9.
+    BodyStep {
+        /// Number of physics ticks to step (`>= 1`).
+        ticks: u16,
+    },
+    /// Bakes rigid body `body_id` back into the world clipped to air (ADR-0069) and removes it
+    /// from the body pool. Wire kind 10.
+    Settle {
+        /// Identifier of the body to settle.
+        body_id: u32,
+    },
+}
+
+/// Pluggable deterministic rigid-body dynamics handler (ADR-0127), implemented by
+/// `svet-physics::BodyWorld`.
+pub trait Dynamics: Send {
+    /// Notifies dynamics that a voxel edit/stamp/collapse changed `aabb`, waking any resting
+    /// bodies whose bounds touch it.
+    fn on_world_edit(&mut self, aabb: (VoxelCoord, VoxelCoord));
+
+    /// Applies [`Op::SpawnBody`].
+    fn spawn_body(
+        &mut self,
+        writer: &mut WorldWriter,
+        prefabs: &PrefabRegistry,
+        prefab: u64,
+        kind: u8,
+        pose: (Fixed3, [i32; 4]),
+        vel: (Fixed3, [i32; 3]),
+    ) -> Result<SpawnBodyResult, EditError>;
+
+    /// Applies [`Op::Detach`].
+    fn detach(
+        &mut self,
+        writer: &mut WorldWriter,
+        cells: &[CellCoord],
+        kind: u8,
+    ) -> Result<DetachResult, EditError>;
+
+    /// Applies [`Op::BodyStep`].
+    fn body_step(
+        &mut self,
+        writer: &mut WorldWriter,
+        ticks: u16,
+    ) -> Result<BodyStepResult, EditError>;
+
+    /// Applies [`Op::Settle`].
+    fn settle(&mut self, writer: &mut WorldWriter, body_id: u32)
+    -> Result<SettleResult, EditError>;
 }
 
 impl Op {
     /// Applies the op through `writer`, resolving a stamp's prefab in `prefabs`; a stamp of an
-    /// id not there is refused with [`EditError::UnknownPrefab`] and changes nothing.
+    /// id not there is refused with [`EditError::UnknownPrefab`] and changes nothing. Physics
+    /// ops require [`Op::apply_with_dynamics`] and return [`EditError::NoDynamics`] here.
     pub fn apply(
         &self,
         writer: &mut WorldWriter,
         prefabs: &PrefabRegistry,
     ) -> Result<OpResult, EditError> {
-        self.apply_to(writer.world(), prefabs)
+        self.apply_with_dynamics(writer, prefabs, None)
+    }
+
+    /// Applies the op through `writer`, delegating rigid-body ops (`SpawnBody`, `Detach`,
+    /// `BodyStep`, `Settle`) to `dynamics` and waking resting bodies on world edits.
+    pub fn apply_with_dynamics<'d>(
+        &self,
+        writer: &mut WorldWriter,
+        prefabs: &PrefabRegistry,
+        dynamics: Option<&mut (dyn Dynamics + 'd)>,
+    ) -> Result<OpResult, EditError> {
+        match self {
+            Self::SpawnBody {
+                prefab,
+                kind,
+                pos,
+                rot_q30,
+                lin_vel,
+                ang_vel,
+            } => {
+                let dyn_h = dynamics.ok_or(EditError::NoDynamics)?;
+                dyn_h
+                    .spawn_body(
+                        writer,
+                        prefabs,
+                        *prefab,
+                        *kind,
+                        (*pos, *rot_q30),
+                        (*lin_vel, *ang_vel),
+                    )
+                    .map(OpResult::SpawnBody)
+            }
+            Self::Detach { cells, kind } => {
+                let dyn_h = dynamics.ok_or(EditError::NoDynamics)?;
+                dyn_h.detach(writer, cells, *kind).map(OpResult::Detach)
+            }
+            Self::BodyStep { ticks } => {
+                let dyn_h = dynamics.ok_or(EditError::NoDynamics)?;
+                dyn_h.body_step(writer, *ticks).map(OpResult::BodyStep)
+            }
+            Self::Settle { body_id } => {
+                let dyn_h = dynamics.ok_or(EditError::NoDynamics)?;
+                dyn_h.settle(writer, *body_id).map(OpResult::Settle)
+            }
+            _ => {
+                let res = self.apply_to(writer.world(), prefabs)?;
+                if let (Some(aabb), Some(dyn_h)) = (res.aabb(), dynamics) {
+                    dyn_h.on_world_edit(aabb);
+                }
+                Ok(res)
+            }
+        }
     }
 
     /// [`Op::apply`] on `world` itself, for the writer's own entry points.
@@ -163,12 +289,72 @@ impl Op {
             } => world
                 .pile_rubble(cells, *rubble, *count, *max_depth)
                 .map(OpResult::Pile),
+            Self::SpawnBody { .. }
+            | Self::Detach { .. }
+            | Self::BodyStep { .. }
+            | Self::Settle { .. } => Err(EditError::NoDynamics),
         }
     }
 }
 
-/// What an applied op changed: an edit's or a stamp's [`EditResult`], or a collapse op's
-/// own result with the fields an edit result lacks.
+/// What [`Op::SpawnBody`] spawned.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct SpawnBodyResult {
+    /// Assigned rigid-body identifier.
+    pub body_id: u32,
+    /// Solid voxels carried by the spawned body, ascending by material.
+    pub voxels: Vec<(MaterialId, u32)>,
+}
+
+/// What [`Op::Detach`] detached from the world into a rigid body.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct DetachResult {
+    /// Assigned rigid-body identifier (`0` when `cells` held no detachable solid voxels).
+    pub body_id: u32,
+    /// Voxels carved from the world and moved into the body, ascending by material.
+    pub detached: Vec<(MaterialId, u32)>,
+    /// Chunks touched by carving `cells`, ascending.
+    pub touched: Vec<ChunkCoord>,
+    /// Inclusive voxel bounds carved from the world; `None` when nothing detached.
+    pub aabb: Option<(VoxelCoord, VoxelCoord)>,
+}
+
+/// What [`Op::BodyStep`] stepped.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct BodyStepResult {
+    /// Active (awake) bodies stepped on the final tick.
+    pub active_bodies: u32,
+    /// Active islands solved on the final tick.
+    pub active_islands: u32,
+    /// Contact points solved on the final tick.
+    pub contacts_solved: u32,
+    /// Deterministic hash of the dynamics world after stepping.
+    pub state_hash: u64,
+    /// Sleeping `Debris` ids queued for `Settle` by the LRU ring.
+    pub pending_settle: Vec<u32>,
+}
+
+/// What [`Op::Settle`] wrote back into the world and its resampling accounting.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct SettleResult {
+    /// Settled rigid-body identifier.
+    pub body_id: u32,
+    /// Solid voxels written into world air, ascending by material.
+    pub placed: Vec<(MaterialId, u32)>,
+    /// Extra voxels gained by rotated resampling relative to the body's original count,
+    /// ascending by material.
+    pub gained: Vec<(MaterialId, u32)>,
+    /// Body voxels clipped against solid voxels or lost to resampling relative to the body's
+    /// original count, ascending by material.
+    pub lost: Vec<(MaterialId, u32)>,
+    /// Chunks touched by stamping the settled body, ascending.
+    pub touched: Vec<ChunkCoord>,
+    /// Inclusive voxel bounds written in the world; `None` when nothing was written.
+    pub aabb: Option<(VoxelCoord, VoxelCoord)>,
+}
+
+/// What an applied op changed: an edit's or a stamp's [`EditResult`], a collapse op's result,
+/// or a rigid-body physics op's result.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OpResult {
     /// An edit's or a stamp's result.
@@ -179,6 +365,14 @@ pub enum OpResult {
     Remove(RemoveResult),
     /// A pile's result.
     Pile(PileResult),
+    /// A rigid-body spawn result.
+    SpawnBody(SpawnBodyResult),
+    /// A rigid-body detach result.
+    Detach(DetachResult),
+    /// A rigid-body step result.
+    BodyStep(BodyStepResult),
+    /// A rigid-body settle result.
+    Settle(SettleResult),
 }
 
 impl OpResult {
@@ -190,6 +384,17 @@ impl OpResult {
             Self::Drop(d) => d.edit_result(),
             Self::Remove(r) => r.edit_result(),
             Self::Pile(p) => p.edit_result(),
+            Self::SpawnBody(_) | Self::BodyStep(_) => EditResult::default(),
+            Self::Detach(d) => EditResult {
+                changed_from: d.detached.clone(),
+                touched: d.touched.clone(),
+                aabb: d.aabb,
+            },
+            Self::Settle(s) => EditResult {
+                changed_from: Vec::new(),
+                touched: s.touched.clone(),
+                aabb: s.aabb,
+            },
         }
     }
 
@@ -200,6 +405,9 @@ impl OpResult {
             Self::Drop(d) => d.aabb,
             Self::Remove(r) => r.aabb,
             Self::Pile(p) => p.aabb,
+            Self::SpawnBody(_) | Self::BodyStep(_) => None,
+            Self::Detach(d) => d.aabb,
+            Self::Settle(s) => s.aabb,
         }
     }
 
@@ -379,12 +587,12 @@ impl OpLog {
         out
     }
 
-    /// The prefab ids the log's stamps name, ascending.
+    /// The prefab ids the log's stamps and rigid-body spawns name, ascending.
     pub fn prefab_ids(&self) -> BTreeSet<u64> {
         self.entries
             .iter()
             .filter_map(|e| match e.op() {
-                Some(Op::Stamp { prefab, .. }) => Some(*prefab),
+                Some(Op::Stamp { prefab, .. } | Op::SpawnBody { prefab, .. }) => Some(*prefab),
                 _ => None,
             })
             .collect()
@@ -654,6 +862,28 @@ impl LogFile {
         let mut bytes = Vec::new();
         r.read_to_end(&mut bytes)?;
         Self::decode(&bytes)
+    }
+
+    /// Replays this file's op log onto `writer` in ascending `seq` order using the file's
+    /// embedded prefab table and optional [`Dynamics`] handler.
+    pub fn replay<'d>(
+        &self,
+        writer: &mut WorldWriter,
+        mut dynamics: Option<&mut (dyn Dynamics + 'd)>,
+    ) -> Vec<Result<OpResult, EditError>> {
+        let mut entries: Vec<(u32, &Op)> = self
+            .ops
+            .entries()
+            .iter()
+            .filter_map(|e| e.op().map(|op| (e.seq(), op)))
+            .collect();
+        entries.sort_by_key(|(seq, _)| *seq);
+        let mut results = Vec::with_capacity(entries.len());
+        for (_, op) in entries {
+            let dyn_ref = dynamics.as_deref_mut();
+            results.push(op.apply_with_dynamics(writer, &self.prefabs, dyn_ref));
+        }
+        results
     }
 }
 

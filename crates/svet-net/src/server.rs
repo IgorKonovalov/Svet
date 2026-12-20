@@ -26,9 +26,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use svet_world::{
-    BRICK_EDGE, CellCoord, CoarseGrid, EditError, Fixed3, Hit, InputLog, MaterialId, Op, OpLog,
-    OpResult, Prefab, PrefabRegistry, Region, SupportSettings, VoxelCoord, World, WorldWriter,
-    log::LogEntry, prefab::PrefabCollision,
+    BRICK_EDGE, CellCoord, CoarseGrid, Dynamics, EditError, Fixed3, Hit, InputLog, MaterialId, Op,
+    OpLog, OpResult, Prefab, PrefabRegistry, Region, SupportSettings, VoxelCoord, World,
+    WorldWriter, log::LogEntry, prefab::PrefabCollision,
 };
 
 use crate::channel::Channel;
@@ -125,6 +125,8 @@ pub struct Server {
     prefabs: PrefabRegistry,
     coarse: CoarseGrid,
     support: Support,
+    /// Optional rigid-body dynamics handler (ADR-0127), behind a mutex only for `Sync`.
+    dynamics: Mutex<Option<Box<dyn Dynamics>>>,
     /// Set once an op or a boundary was handed a seq the op log cannot take (the counter
     /// wrapped past `u32::MAX`); see [`TickHost::takes`].
     seq_spent: bool,
@@ -163,6 +165,7 @@ struct TickHost<'a> {
     prefabs: &'a PrefabRegistry,
     coarse: &'a mut CoarseGrid,
     support: &'a Support,
+    dynamics: Option<&'a mut (dyn Dynamics + 'static)>,
     ops: &'a mut OpLog,
     clients: &'a [Box<dyn Channel + Send + Sync>],
     next_seq: &'a AtomicU32,
@@ -188,7 +191,8 @@ impl TickHost<'_> {
     /// The announcement is encoded from the op and the result in place, and only when a
     /// client is attached; the op then moves into the log.
     fn apply_seq(&mut self, seq: u32, op: Op) -> Result<OpResult, EditError> {
-        let result = op.apply(self.writer, self.prefabs);
+        let dyn_ref = self.dynamics.as_deref_mut();
+        let result = op.apply_with_dynamics(self.writer, self.prefabs, dyn_ref);
         match &result {
             Ok(r) => {
                 self.coarse.update_aabb(self.writer.world(), r.aabb());
@@ -307,6 +311,7 @@ impl Server {
                 prefabs: &prefabs,
                 coarse: &mut coarse,
                 support: &support,
+                dynamics: None,
                 ops: &mut ops,
                 clients: &[],
                 next_seq: &next_seq,
@@ -332,8 +337,35 @@ impl Server {
             prefabs,
             coarse,
             support,
+            dynamics: Mutex::new(None),
             seq_spent,
         }
+    }
+
+    /// Attaches a deterministic rigid-body [`Dynamics`] handler (such as `BodyWorld`) so
+    /// physics ops (`SpawnBody`, `Detach`, `BodyStep`, `Settle`) apply on this server.
+    pub fn with_dynamics(mut self, dynamics: Box<dyn Dynamics>) -> Self {
+        *self
+            .dynamics
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner) = Some(dynamics);
+        self
+    }
+
+    /// Mutable access to the attached [`Dynamics`] handler, if any.
+    pub fn dynamics_mut(&mut self) -> Option<&mut (dyn Dynamics + 'static)> {
+        self.dynamics
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_deref_mut()
+    }
+
+    /// Detaches and returns the attached [`Dynamics`] handler, if any.
+    pub fn take_dynamics(&mut self) -> Option<Box<dyn Dynamics>> {
+        self.dynamics
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 
     /// Sets what the support query ([`Host::unsupported`]) holds as anchored: `params`, and
@@ -447,11 +479,17 @@ impl Server {
     ) -> TickReport {
         let tick = self.tick;
         let logic = self.logic.get_mut().unwrap_or_else(PoisonError::into_inner);
+        let dynamics = self
+            .dynamics
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_deref_mut();
         let mut host = TickHost {
             writer: &mut self.writer,
             prefabs: &self.prefabs,
             coarse: &mut self.coarse,
             support: &self.support,
+            dynamics,
             ops: &mut self.ops,
             clients: &self.clients,
             next_seq: &self.next_seq,

@@ -527,3 +527,357 @@ fn summary(r: &Result<OpResult, EditError>) -> String {
         }
     }
 }
+
+/// Summary of one deterministic physics DST run (Plan 0172 Phase 3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PhysicsRun {
+    /// Seed that generated the op sequence.
+    pub seed: u64,
+    /// Number of ops executed.
+    pub ops: usize,
+    /// Final world voxel hash.
+    pub voxel_hash: u64,
+    /// Final [`svet_physics::BodyWorld::state_hash`].
+    pub body_hash: u64,
+    /// Combined FNV-1a hash of `(voxel_hash, body_hash, log_bytes)`.
+    pub combined_hash: u64,
+    /// Number of `Settle` ops applied during the run.
+    pub settles: usize,
+    /// Number of `Detach` ops applied during the run.
+    pub detaches: usize,
+    /// Number of `SpawnBody` ops applied during the run.
+    pub spawns: usize,
+}
+
+/// Builds the deterministic 2x2x1 chunk test arena and registered physics prefabs for a seed.
+pub fn physics_arena(
+    seed: u64,
+) -> (
+    svet_world::ChunkExtent,
+    svet_world::MaterialTable,
+    svet_world::PrefabRegistry,
+    Vec<u64>,
+) {
+    use svet_world::{Material, MaterialTable, Prefab};
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        density: 2000,
+        friction: 140,
+        restitution: 20,
+        ..Material::named("stone")
+    });
+    let wood = table.push(Material {
+        density: 800,
+        friction: 150,
+        restitution: 30,
+        ..Material::named("wood")
+    });
+    let _ = seed;
+    let mut prefabs = PrefabRegistry::new();
+    let p_cube = std::sync::Arc::new(Prefab::new([4, 4, 4], vec![wood; 64], None));
+    let p_slab = std::sync::Arc::new(Prefab::new([8, 4, 4], vec![stone; 128], None));
+    let p_l = std::sync::Arc::new(Prefab::from_fn([6, 6, 4], |[x, y, _z]| {
+        if x < 3 || y < 3 {
+            Some(wood)
+        } else {
+            Some(AIR)
+        }
+    }));
+    let ids = vec![
+        prefabs.register(p_cube).unwrap(),
+        prefabs.register(p_slab).unwrap(),
+        prefabs.register(p_l).unwrap(),
+    ];
+    let extent = svet_world::ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+    (extent, table, prefabs, ids)
+}
+
+/// Generates the seeded flat-floor + detachable-pillars world for physics DST runs.
+pub fn build_physics_world(
+    seed: u64,
+    extent: svet_world::ChunkExtent,
+    table: &svet_world::MaterialTable,
+) -> World {
+    use svet_world::FnSource;
+    let mut rng = svet_world::hash::SplitMix64(seed ^ 0x5048_5953_0001);
+    let pillar_shift = rng.range(0, 2) as i32 * 8;
+    World::generate_with_threads(
+        extent,
+        &FnSource(|[x, y, z]: [i32; 3]| {
+            if z < 8 {
+                1
+            } else if z < 16
+                && ((x >= 8 + pillar_shift && x < 16 + pillar_shift && (8..16).contains(&y))
+                    || ((40..48).contains(&x) && (40..48).contains(&y)))
+            {
+                2
+            } else {
+                AIR
+            }
+        }),
+        table,
+        1,
+    )
+}
+
+/// Generates a seeded `ticks`-tick sequence of `SpawnBody`, `Detach`, `BodyStep` and `Settle`
+/// ops exercising both `Prop` and `Debris` lifecycles.
+pub fn generate_physics_ops(seed: u64, ticks: usize, prefab_ids: &[u64]) -> Vec<Op> {
+    use svet_physics::quat_q30_from_axis_angle;
+    use svet_world::{FIXED_ONE, Fixed3};
+
+    let mut rng = svet_world::hash::SplitMix64(seed ^ 0x5048_5953_0002);
+    let mut ops = Vec::with_capacity(ticks * 2);
+    let mut next_body_id = 1u32;
+    let mut live_ids: Vec<u32> = Vec::new();
+    let detach_cells = [
+        CellCoord([1, 1, 1]),
+        CellCoord([2, 1, 1]),
+        CellCoord([5, 5, 1]),
+    ];
+    let mut detach_idx = 0usize;
+
+    for tick in 0..ticks {
+        if tick == 0 || (tick % 16 == 0 && live_ids.len() < 8) {
+            let pid = prefab_ids[(rng.next_u64() as usize) % prefab_ids.len()];
+            let kind = (rng.next_u64() & 1) as u8;
+            let x = rng.range(16, 48) * FIXED_ONE;
+            let y = rng.range(16, 48) * FIXED_ONE;
+            let z = rng.range(18, 34) * FIXED_ONE;
+            let angle = rng.range(-18_000, 18_000) as i32;
+            let axis_pick = (rng.next_u64() % 3) as usize;
+            let mut axis = [0i64; 3];
+            axis[axis_pick] = 1;
+            let rot_q30 = quat_q30_from_axis_angle(axis, angle);
+            let vx = rng.range(-16, 16);
+            let vy = rng.range(-16, 16);
+            ops.push(Op::SpawnBody {
+                prefab: pid,
+                kind,
+                pos: Fixed3([x, y, z]),
+                rot_q30,
+                lin_vel: Fixed3([vx, vy, 0]),
+                ang_vel: [0, 0, 0],
+            });
+            live_ids.push(next_body_id);
+            next_body_id += 1;
+        }
+        if (tick == 10 || tick == 42 || tick == 74) && detach_idx < detach_cells.len() {
+            ops.push(Op::Detach {
+                cells: vec![detach_cells[detach_idx]],
+                kind: 1,
+            });
+            detach_idx += 1;
+            live_ids.push(next_body_id);
+            next_body_id += 1;
+        }
+        ops.push(Op::BodyStep { ticks: 1 });
+        if tick > 30 && tick % 24 == 0 && !live_ids.is_empty() {
+            let idx = (rng.next_u64() as usize) % live_ids.len();
+            let bid = live_ids.remove(idx);
+            ops.push(Op::Settle { body_id: bid });
+        }
+    }
+    ops
+}
+
+/// Runs `ops` through `Server` + `OwnedClient` + `SharedClient` over `svet_net::mem_pair()`,
+/// checks voxel census conservation after every op up to `SettleResult::{gained, lost}`,
+/// verifies `0` `Desync` errors on `OwnedClient`, and replays from encoded `LogFile` bytes
+/// asserting bit-identical world and `BodyWorld` hashes.
+pub fn run_physics_ops(seed: u64, ops: &[Op]) -> Result<PhysicsRun, String> {
+    use svet_net::{Client, Event, NoLogic, Server, mem_pair};
+    use svet_physics::{BodyWorld, SolverSettings};
+    use svet_world::hash::Fnv1a;
+
+    let (extent, table, prefabs, _) = physics_arena(seed);
+    let make_world = || build_physics_world(seed, extent, &table);
+
+    // 1. Direct execution with per-op voxel census conservation invariant.
+    let (mut direct_writer, _res) = make_world().into_writer();
+    let mut direct_bw = BodyWorld::new(SolverSettings::default());
+    let mut op_log = OpLog::new();
+    let mut spawns = 0usize;
+    let mut detaches = 0usize;
+    let mut settles = 0usize;
+
+    for (i, op) in ops.iter().enumerate() {
+        let before_world = invariants::world_voxel_census(direct_writer.world());
+        let before_bodies = direct_bw.voxel_census();
+        let res = op.apply_with_dynamics(&mut direct_writer, &prefabs, Some(&mut direct_bw));
+        let Ok(ok_res) = res else {
+            continue;
+        };
+        op_log.push(i as u64, op.clone());
+        let after_world = invariants::world_voxel_census(direct_writer.world());
+        let after_bodies = direct_bw.voxel_census();
+        match &ok_res {
+            OpResult::SpawnBody(r) => {
+                spawns += 1;
+                invariants::physics_census_conserved(
+                    &before_world,
+                    &before_bodies,
+                    &after_world,
+                    &after_bodies,
+                    &r.voxels,
+                    &[],
+                )?;
+            }
+            OpResult::Detach(_) => {
+                detaches += 1;
+                invariants::physics_census_conserved(
+                    &before_world,
+                    &before_bodies,
+                    &after_world,
+                    &after_bodies,
+                    &[],
+                    &[],
+                )?;
+            }
+            OpResult::BodyStep(_) => {
+                invariants::physics_census_conserved(
+                    &before_world,
+                    &before_bodies,
+                    &after_world,
+                    &after_bodies,
+                    &[],
+                    &[],
+                )?;
+            }
+            OpResult::Settle(r) => {
+                settles += 1;
+                invariants::physics_census_conserved(
+                    &before_world,
+                    &before_bodies,
+                    &after_world,
+                    &after_bodies,
+                    &r.gained,
+                    &r.lost,
+                )?;
+            }
+            _ => {}
+        }
+    }
+
+    let direct_voxel_hash = direct_writer.world().voxel_hash();
+    let direct_body_hash = direct_bw.state_hash();
+
+    // 2. Encode to LogFile bytes, decode, and replay bit-identically.
+    let file = LogFile {
+        seed,
+        source_version: SOURCE_VERSION,
+        extent,
+        prefabs: prefabs.subset(op_log.prefab_ids()),
+        ops: op_log,
+        inputs: InputLog::new(),
+    };
+    let encoded = file.encode();
+    let decoded = LogFile::decode(&encoded).map_err(|e| format!("LogFile::decode: {e}"))?;
+    let (mut replay_writer, _r2) = make_world().into_writer();
+    let mut replay_bw = BodyWorld::new(SolverSettings::default());
+    for r in decoded.replay(&mut replay_writer, Some(&mut replay_bw)) {
+        r.map_err(|e| format!("LogFile::replay op failed: {e}"))?;
+    }
+    if replay_writer.world().voxel_hash() != direct_voxel_hash {
+        return Err("LogFile replay voxel hash mismatch".into());
+    }
+    if replay_bw.state_hash() != direct_body_hash {
+        return Err("LogFile replay BodyWorld state_hash mismatch".into());
+    }
+
+    // 3. Replicate through svet_net::mem_pair() (Server + OwnedClient + SharedClient) with 0 Desync.
+    let (srv_writer, _r3) = make_world().into_writer();
+    let mut server = Server::with_prefabs(srv_writer, prefabs.clone(), Box::new(NoLogic), seed)
+        .with_dynamics(Box::new(BodyWorld::new(SolverSettings::default())));
+    let (s_own, c_own) = mem_pair();
+    let (s_shr, c_shr) = mem_pair();
+    server.attach(s_own);
+    server.attach(s_shr);
+    let mut owned = Client::owned(make_world(), c_own)
+        .with_dynamics(Box::new(BodyWorld::new(SolverSettings::default())));
+    for (_, p) in prefabs.iter() {
+        owned
+            .register_prefab(std::sync::Arc::clone(p))
+            .map_err(|e| format!("register_prefab: {e}"))?;
+    }
+    let mut shared = Client::shared(std::sync::Arc::clone(server.world()), c_shr);
+
+    for op in ops {
+        server.submit(op.clone());
+        server.tick();
+        for ev in owned.poll() {
+            if let Event::Desync { seq, ours, theirs } = ev {
+                return Err(format!(
+                    "OwnedClient Desync at seq {seq}: ours={ours:?} theirs={theirs:?}"
+                ));
+            }
+        }
+        let _ = shared.poll();
+    }
+    if owned.desynced() {
+        return Err("OwnedClient ended desynced".into());
+    }
+    if server.world().voxel_hash() != direct_voxel_hash
+        || owned.world().voxel_hash() != direct_voxel_hash
+    {
+        return Err("svet-net voxel hash mismatch against direct run".into());
+    }
+
+    let mut h = Fnv1a::default();
+    h.write(&direct_voxel_hash.to_le_bytes());
+    h.write(&direct_body_hash.to_le_bytes());
+    h.write(&encoded);
+    Ok(PhysicsRun {
+        seed,
+        ops: ops.len(),
+        voxel_hash: direct_voxel_hash,
+        body_hash: direct_body_hash,
+        combined_hash: h.finish(),
+        settles,
+        detaches,
+        spawns,
+    })
+}
+
+/// Runs a seeded `ticks`-tick physics DST scenario (generation + conservation + replay + net).
+pub fn run_physics_seed(seed: u64, ticks: usize) -> Result<PhysicsRun, String> {
+    let (_, _, _, ids) = physics_arena(seed);
+    let ops = generate_physics_ops(seed, ticks, &ids);
+    run_physics_ops(seed, &ops)
+}
+
+/// Delta-debugging (ddmin) shrinker over a failing physics op sequence: returns a 1-minimal
+/// subsequence for which `fails(sub)` still returns `true`.
+pub fn shrink_physics_ops(ops: &[Op], mut fails: impl FnMut(&[Op]) -> bool) -> Vec<Op> {
+    let mut cur = ops.to_vec();
+    if cur.is_empty() || !fails(&cur) {
+        return cur;
+    }
+    let mut n = 2usize;
+    while cur.len() >= 2 {
+        let chunk = cur.len().div_ceil(n);
+        let mut reduced = false;
+        // Try removing each chunk.
+        let mut start = 0usize;
+        while start < cur.len() {
+            let end = (start + chunk).min(cur.len());
+            let mut cand = Vec::with_capacity(cur.len() - (end - start));
+            cand.extend_from_slice(&cur[..start]);
+            cand.extend_from_slice(&cur[end..]);
+            if !cand.is_empty() && fails(&cand) {
+                cur = cand;
+                n = (n - 1).max(2);
+                reduced = true;
+                break;
+            }
+            start = end;
+        }
+        if !reduced {
+            if n >= cur.len() {
+                break;
+            }
+            n = (n * 2).min(cur.len());
+        }
+    }
+    cur
+}

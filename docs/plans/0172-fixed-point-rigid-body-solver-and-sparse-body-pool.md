@@ -126,7 +126,7 @@ pub struct RigidBody {
 |---|---|---|
 | 1: Walking skeleton — `svet-physics`, greedy brick-boxes and world SAT manifolds | dev | done |
 | 2: Multi-body stacking, island sleeping, `Prop`/`Debris` LRU and proxy occupancy | dev | done |
-| 3: `Dynamics` handler, wire op kinds, `svet-net` sync, `svet-dst` and 64-body bench | dev | not started |
+| 3: `Dynamics` handler, wire op kinds, `svet-net` sync, `svet-dst` and 64-body bench | dev | done |
 | 4: Sparse `4^3`-block `EntityMirror` (`512` bodies / `2048` parts) and `flythrough` testbed | dev | not started |
 | 5: Owner window on rigid-body props, stacking and terrain rolling | human | not started |
 
@@ -134,6 +134,7 @@ pub struct RigidBody {
 
 - Phase 1: material-file tests live in the consolidated `crates/svet-assets/tests/cpu/materials.rs` (rather than a standalone `crates/svet-assets/tests/materials.rs`); updated `scripts/test-changed.test.mjs` so its pinned `svet-sim` dependent list and CPU test target list include `svet-physics` and `solver`.
 - Phase 2: updated `scripts/check-surface.mjs` pins (`svet-sim::{Occupancy, overlaps_with_occupancy, sweep_with_occupancy}`, `svet-audio::occlusion_with`), `scripts/test-changed.test.mjs` (`stacking` test target), and added `svet-audio` as a dev-dependency of `svet-physics` for occlusion-ray integration tests.
+- Phase 3: added `EditError::{NoDynamics, UnknownBody}` (`wire.rs` tags `4`–`5`), `crates/svet-world/tests/cpu/log.rs` (consolidated test path), updated `scripts/check-surface.mjs` pins (`svet-world::{BodyStepResult, DetachResult, Dynamics, SettleResult, SpawnBodyResult}`) and `scripts/test-changed.test.mjs` (`physics`, `replay`), and added exhaustive-match arms for the 4 new `Op`/`OpResult` variants in `crates/svet-script-wasm/src/host.rs`, `apps/flythrough/logic/src/lib.rs`, and `apps/flythrough/tests/cpu/replay.rs` (zero render/behaviour changes; Phase 4 deferred until after `v0.99.0` Look Polish).
 
 ### Close triggers
 

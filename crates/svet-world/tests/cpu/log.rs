@@ -418,8 +418,8 @@ fn every_tag_round_trips() {
         Err(WireError::UnknownKind(9))
     );
     assert_eq!(
-        decode_error(&mut Reader::new(&[4, 0, 0, 0, 0])),
-        Err(WireError::UnknownKind(4))
+        decode_error(&mut Reader::new(&[6, 0, 0, 0, 0])),
+        Err(WireError::UnknownKind(6))
     );
 }
 
@@ -664,7 +664,7 @@ fn a_cut_inside_an_entry_is_truncated_at_that_entry() {
 #[test]
 fn an_unknown_op_kind_is_reported() {
     let mut bytes = three_entry_log().encode();
-    for k in [0u8, 7, KIND_BOUNDARY - 1, 200] {
+    for k in [0u8, 11, KIND_BOUNDARY - 1, 200] {
         bytes[47 + 12] = k;
         assert_eq!(OpLog::decode(&bytes), Err(WireError::UnknownKind(k)));
     }
@@ -1053,4 +1053,115 @@ fn a_header_extent_wider_than_i32_saturates() {
     assert_eq!((reversed.size(), reversed.len()), ([0; 3], 0));
     assert_eq!(file().extent.size(), [5, 5, 5]);
     assert_eq!(file().extent.len(), 125);
+}
+
+#[test]
+fn physics_ops_results_and_errors_round_trip_on_wire() {
+    use svet_world::wire::{
+        OP_BODY_STEP, OP_DETACH, OP_SETTLE, OP_SPAWN_BODY, decode_error, decode_op,
+        decode_op_result, encode_error, encode_op, encode_op_result,
+    };
+    use svet_world::{BodyStepResult, DetachResult, SettleResult, SpawnBodyResult};
+
+    let ops = [
+        (
+            OP_SPAWN_BODY,
+            Op::SpawnBody {
+                prefab: 0x0123_4567_89ab_cdef,
+                kind: 1,
+                pos: Fixed3([1024, -512, 2048]),
+                rot_q30: [1 << 30, 0, 0, 0],
+                lin_vel: Fixed3([12, -4, 0]),
+                ang_vel: [100, -200, 300],
+            },
+        ),
+        (
+            OP_DETACH,
+            Op::Detach {
+                cells: vec![CellCoord([1, 2, 3]), CellCoord([-1, 0, 4])],
+                kind: 0,
+            },
+        ),
+        (OP_BODY_STEP, Op::BodyStep { ticks: 4 }),
+        (OP_SETTLE, Op::Settle { body_id: 42 }),
+    ];
+
+    for (want_kind, op) in &ops {
+        let mut buf = Vec::new();
+        encode_op(&mut buf, op);
+        assert_eq!(buf[0], *want_kind);
+        let mut r = Reader::new(&buf);
+        assert_eq!(decode_op(&mut r), Ok(op.clone()));
+        assert!(r.is_empty());
+    }
+
+    // Invalid kind tag (> 1) and zero-tick BodyStep are rejected.
+    let mut bad_step = Vec::new();
+    encode_op(&mut bad_step, &Op::BodyStep { ticks: 0 });
+    assert_eq!(
+        decode_op(&mut Reader::new(&bad_step)),
+        Err(WireError::NonCanonical { at: 0 })
+    );
+    let mut bad_kind = Vec::new();
+    encode_op(
+        &mut bad_kind,
+        &Op::Detach {
+            cells: vec![],
+            kind: 2,
+        },
+    );
+    assert_eq!(
+        decode_op(&mut Reader::new(&bad_kind)),
+        Err(WireError::UnknownKind(2))
+    );
+
+    let results = [
+        OpResult::SpawnBody(SpawnBodyResult {
+            body_id: 7,
+            voxels: vec![(1, 64), (3, 12)],
+        }),
+        OpResult::Detach(DetachResult {
+            body_id: 8,
+            detached: vec![(2, 512)],
+            touched: vec![ChunkCoord([0, 0, 0])],
+            aabb: Some((VoxelCoord([0, 0, 0]), VoxelCoord([7, 7, 7]))),
+        }),
+        OpResult::BodyStep(BodyStepResult {
+            active_bodies: 5,
+            active_islands: 2,
+            contacts_solved: 16,
+            state_hash: 0xdead_beef_cafe_babe,
+            pending_settle: vec![1, 3],
+        }),
+        OpResult::Settle(SettleResult {
+            body_id: 7,
+            placed: vec![(1, 62)],
+            gained: vec![(3, 1)],
+            lost: vec![(1, 2)],
+            touched: vec![ChunkCoord([0, 0, 0])],
+            aabb: Some((VoxelCoord([8, 8, 8]), VoxelCoord([15, 15, 15]))),
+        }),
+    ];
+    for res in &results {
+        let mut buf = Vec::new();
+        encode_op_result(&mut buf, res);
+        let mut r = Reader::new(&buf);
+        assert_eq!(decode_op_result(&mut r), Ok(res.clone()));
+        assert!(r.is_empty());
+    }
+
+    for err in [EditError::NoDynamics, EditError::UnknownBody(99)] {
+        let mut buf = Vec::new();
+        encode_error(&mut buf, &err);
+        let mut r = Reader::new(&buf);
+        assert_eq!(decode_error(&mut r), Ok(err));
+        assert!(r.is_empty());
+    }
+
+    // Applying physics ops without a Dynamics handler returns EditError::NoDynamics.
+    let (mut w, _r) = solid3_world().into_writer();
+    assert_eq!(
+        Op::BodyStep { ticks: 1 }.apply(&mut w, &PrefabRegistry::new()),
+        Err(EditError::NoDynamics)
+    );
 }

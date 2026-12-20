@@ -79,6 +79,9 @@ fn every_kind_applies_through_the_server_and_replays() {
                     .pile_rubble(cells, *rubble, *count, *max_depth)
                     .unwrap(),
             ),
+            Op::SpawnBody { .. } | Op::Detach { .. } | Op::BodyStep { .. } | Op::Settle { .. } => {
+                unreachable!("slab_session emits world ops only")
+            }
         })
         .collect();
 

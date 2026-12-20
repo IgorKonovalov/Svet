@@ -330,60 +330,57 @@ pub(crate) fn sat_obb_obb(a: &Obb, b: &Obb, tag: u64) -> Option<RawContact> {
         b.center[1] - a.center[1],
         b.center[2] - a.center[2],
     ];
+    let mut abs_r = [[0i128; 3]; 3];
+    for (row, &axis_a) in abs_r.iter_mut().zip(a.axes.iter()) {
+        for (cell, &axis_b) in row.iter_mut().zip(b.axes.iter()) {
+            *cell = shr_round(dot64(axis_a, axis_b).abs(), Q30_SHIFT);
+        }
+    }
+
     let mut best_face_pen = i64::MAX;
     let mut best_face_axis = 0usize;
     let mut best_face_n = [0i64; 3];
 
-    // 6 face axes: A's 3 axes (0..3), then B's 3 axes (3..6).
-    for idx in 0..6usize {
-        let axis = if idx < 3 {
-            a.axes[idx]
-        } else {
-            b.axes[idx - 3]
-        };
+    for (i, (&axis, row)) in a.axes.iter().zip(abs_r.iter()).enumerate() {
         let proj = shr_round(dot64(d, axis), Q30_SHIFT) as i64;
-        let pen = a.project_radius(axis) + b.project_radius(axis) - proj.abs();
+        let rb = shr_round(
+            row[0] * i128::from(b.half[0])
+                + row[1] * i128::from(b.half[1])
+                + row[2] * i128::from(b.half[2]),
+            Q30_SHIFT,
+        ) as i64;
+        let pen = a.half[i] + rb - proj.abs();
         if pen < 0 {
             return None;
         }
-        // Slight preference for A's face on exact tie (deterministic).
         if pen < best_face_pen {
             best_face_pen = pen;
-            best_face_axis = idx;
+            best_face_axis = i;
             best_face_n = if proj < 0 { axis.map(|c| -c) } else { axis };
         }
     }
 
-    // 9 edge-edge cross axes (6..15).
-    let mut best_edge_pen = i64::MAX;
-    let mut best_edge_axis = 0usize;
-    let mut best_edge_n = [0i64; 3];
-    let min_cross = i128::from(Q30_ONE / 64);
-    let min_cross2 = min_cross * min_cross;
-    for i in 0..3usize {
-        for j in 0..3usize {
-            let raw = cross64(a.axes[i], b.axes[j]).map(|c| shr_round(c, Q30_SHIFT));
-            let len2 = raw[0] * raw[0] + raw[1] * raw[1] + raw[2] * raw[2];
-            if len2 < min_cross2 {
-                continue;
-            }
-            let Some(axis) = normalize_vec_q30(raw) else {
-                continue;
-            };
-            let proj = shr_round(dot64(d, axis), Q30_SHIFT) as i64;
-            let pen = a.project_radius(axis) + b.project_radius(axis) - proj.abs();
-            if pen < 0 {
-                return None;
-            }
-            if pen < best_edge_pen {
-                best_edge_pen = pen;
-                best_edge_axis = 6 + i * 3 + j;
-                best_edge_n = if proj < 0 { axis.map(|c| -c) } else { axis };
-            }
+    for (j, &axis) in b.axes.iter().enumerate() {
+        let proj = shr_round(dot64(d, axis), Q30_SHIFT) as i64;
+        let ra = shr_round(
+            abs_r[0][j] * i128::from(a.half[0])
+                + abs_r[1][j] * i128::from(a.half[1])
+                + abs_r[2][j] * i128::from(a.half[2]),
+            Q30_SHIFT,
+        ) as i64;
+        let pen = ra + b.half[j] - proj.abs();
+        if pen < 0 {
+            return None;
+        }
+        if pen < best_face_pen {
+            best_face_pen = pen;
+            best_face_axis = 3 + j;
+            best_face_n = if proj < 0 { axis.map(|c| -c) } else { axis };
         }
     }
 
-    // Prefer face contacts over edge-edge unless edge-edge is strictly shallower by ~5% + 2.
+    let (best_edge_pen, best_edge_axis, best_edge_n) = sat_edge_axes(a, b, d, best_face_pen)?;
+
     let use_edge = best_edge_pen < i64::MAX
         && i128::from(best_edge_pen) * 100 + 200 < i128::from(best_face_pen) * 95;
     if use_edge {
@@ -408,6 +405,66 @@ pub(crate) fn sat_obb_obb(a: &Obb, b: &Obb, tag: u64) -> Option<RawContact> {
         points,
         len,
     })
+}
+
+/// Tests the 9 edge-edge SAT cross axes, rejecting separated pairs before normalizing.
+fn sat_edge_axes(
+    a: &Obb,
+    b: &Obb,
+    d: [i64; 3],
+    best_face_pen: i64,
+) -> Option<(i64, usize, [i64; 3])> {
+    let mut best_edge_pen = i64::MAX;
+    let mut best_edge_axis = 0usize;
+    let mut best_edge_n = [0i64; 3];
+    let min_cross = i128::from(Q30_ONE / 64);
+    let min_cross2 = min_cross * min_cross;
+    let need_edge_pen = best_face_pen > 2;
+    let dot_u = |ax: [i64; 3], v: [i128; 3]| -> i128 {
+        i128::from(ax[0]) * v[0] + i128::from(ax[1]) * v[1] + i128::from(ax[2]) * v[2]
+    };
+    for i in 0..3usize {
+        for j in 0..3usize {
+            let raw = cross64(a.axes[i], b.axes[j]).map(|c| shr_round(c, Q30_SHIFT));
+            let len2 = raw[0] * raw[0] + raw[1] * raw[1] + raw[2] * raw[2];
+            if len2 < min_cross2 {
+                continue;
+            }
+            let dist_u = dot_u(d, raw).abs();
+            let mut ra_u = 0i128;
+            let mut rb_u = 0i128;
+            for k in 0..3 {
+                if k != i {
+                    ra_u +=
+                        shr_round(dot_u(a.axes[k], raw).abs(), Q30_SHIFT) * i128::from(a.half[k]);
+                }
+                if k != j {
+                    rb_u +=
+                        shr_round(dot_u(b.axes[k], raw).abs(), Q30_SHIFT) * i128::from(b.half[k]);
+                }
+            }
+            if dist_u > ra_u + rb_u + i128::from(Q30_ONE) {
+                return None;
+            }
+            if !need_edge_pen && dist_u + i128::from(Q30_ONE) < ra_u + rb_u {
+                continue;
+            }
+            let Some(axis) = normalize_vec_q30(raw) else {
+                continue;
+            };
+            let proj = shr_round(dot64(d, axis), Q30_SHIFT) as i64;
+            let pen = a.project_radius(axis) + b.project_radius(axis) - proj.abs();
+            if pen < 0 {
+                return None;
+            }
+            if need_edge_pen && pen < best_edge_pen {
+                best_edge_pen = pen;
+                best_edge_axis = 6 + i * 3 + j;
+                best_edge_n = if proj < 0 { axis.map(|c| -c) } else { axis };
+            }
+        }
+    }
+    Some((best_edge_pen, best_edge_axis, best_edge_n))
 }
 
 /// Computes the single closest-point contact between supporting edges `a.axes[i]` and `b.axes[j]`.
@@ -671,17 +728,41 @@ pub(crate) fn reduce_contacts(
     if cands.is_empty() {
         return (out, 0);
     }
-    // Deduplicate near-identical points (within 2 fixed units = 1/128 voxel), keeping deeper.
-    let mut unique: Vec<ContactPoint> = Vec::with_capacity(cands.len());
-    for &c in cands {
-        if let Some(existing) = unique.iter_mut().find(|u| dist2(u.point.0, c.point.0) <= 4) {
-            if c.penetration > existing.penetration {
-                *existing = c;
+    // Zero-allocation stack path for the common <= 8 clipped-face candidates.
+    let mut stack_buf = [ContactPoint::default(); 8];
+    let mut heap_buf: Vec<ContactPoint> = Vec::new();
+    let unique: &[ContactPoint] = if cands.len() <= 8 {
+        let mut ulen = 0usize;
+        for &c in cands {
+            if let Some(existing) = stack_buf[..ulen]
+                .iter_mut()
+                .find(|u| dist2(u.point.0, c.point.0) <= 4)
+            {
+                if c.penetration > existing.penetration {
+                    *existing = c;
+                }
+            } else {
+                stack_buf[ulen] = c;
+                ulen += 1;
             }
-        } else {
-            unique.push(c);
         }
-    }
+        &stack_buf[..ulen]
+    } else {
+        heap_buf.reserve(cands.len());
+        for &c in cands {
+            if let Some(existing) = heap_buf
+                .iter_mut()
+                .find(|u| dist2(u.point.0, c.point.0) <= 4)
+            {
+                if c.penetration > existing.penetration {
+                    *existing = c;
+                }
+            } else {
+                heap_buf.push(c);
+            }
+        }
+        &heap_buf[..]
+    };
     if unique.len() <= 4 {
         for (i, c) in unique.iter().enumerate() {
             out[i] = *c;
@@ -776,18 +857,30 @@ pub(crate) fn combine_restitution(a: u8, b: u8) -> u8 {
 }
 
 /// Transfers warm-start impulses from `prev` manifolds into `next` manifolds by matching
-/// `(body_a, body_b)` and `feature_id` (falling back to nearest contact point within `1/8` voxel).
+/// `(body_a, body_b)` (using binary search on sorted `prev`) and `feature_id` (falling back
+/// to nearest contact point within `1/8` voxel).
 pub(crate) fn warm_start_manifolds(prev: &[Manifold], next: &mut [Manifold]) {
     const MATCH_DIST2: u128 = 32 * 32; // 1/8 voxel
+    if prev.is_empty() {
+        return;
+    }
+    let pair_key = |m: &Manifold| (m.body_a.map_or(0, |id| id.0), m.body_b.0);
     for m in next.iter_mut() {
-        let (body_a, body_b, normal) = (m.body_a, m.body_b, m.normal);
+        let key = pair_key(m);
+        let start = prev.partition_point(|old| pair_key(old) < key);
+        if start >= prev.len() || pair_key(&prev[start]) != key {
+            continue;
+        }
+        let mut end = start + 1;
+        while end < prev.len() && pair_key(&prev[end]) == key {
+            end += 1;
+        }
+        let slice = &prev[start..end];
+        let normal = m.normal;
         for p in m.active_points_mut() {
             let mut matched: Option<(i128, [i128; 2])> = None;
             let mut best_d2 = MATCH_DIST2 + 1;
-            for old in prev.iter() {
-                if old.body_a != body_a || old.body_b != body_b {
-                    continue;
-                }
+            for old in slice {
                 let ndot = shr_round(dot64(old.normal, normal), Q30_SHIFT);
                 if ndot < (Q30_ONE * 240 / 256) as i128 {
                     continue;
@@ -910,6 +1003,23 @@ pub(crate) fn generate_body_body_manifolds(
     out: &mut Vec<Manifold>,
 ) {
     if body_a.boxes.is_empty() || body_b.boxes.is_empty() {
+        return;
+    }
+    // Zero-allocation fast path when both bodies are single-box (cuboids, crates, slabs).
+    if body_a.boxes.len() == 1 && body_b.boxes.len() == 1 {
+        let oa = Obb::from_local(body_a.pos, rot_a, body_a.boxes[0]);
+        let ob = Obb::from_local(body_b.pos, rot_b, body_b.boxes[0]);
+        if let Some(raw) = sat_obb_obb(&oa, &ob, 1) {
+            out.push(Manifold {
+                body_a: Some(body_a.id),
+                body_b: body_b.id,
+                normal: raw.normal,
+                friction: combine_friction(body_a.friction, body_b.friction),
+                restitution: combine_restitution(body_a.restitution, body_b.restitution),
+                points: raw.points,
+                len: raw.len,
+            });
+        }
         return;
     }
     let obbs_a: Vec<(Obb, [i64; 3], [i64; 3])> = body_a

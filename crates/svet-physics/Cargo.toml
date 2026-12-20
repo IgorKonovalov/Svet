@@ -18,3 +18,8 @@ svet-world.workspace = true
 [dev-dependencies]
 criterion.workspace = true
 svet-audio.workspace = true
+svet-net.workspace = true
+
+[[bench]]
+name = "step"
+harness = false

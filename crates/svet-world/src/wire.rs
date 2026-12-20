@@ -36,7 +36,7 @@ use crate::coords::{ChunkCoord, VoxelCoord};
 use crate::edit::{EditError, EditOp, EditResult, Mode};
 use crate::fixed::Fixed3;
 use crate::limits::Field;
-use crate::log::{Op, OpResult};
+use crate::log::{BodyStepResult, DetachResult, Op, OpResult, SettleResult, SpawnBodyResult};
 use crate::material::MaterialId;
 use crate::prefab::Rot;
 use crate::shape::Shape;
@@ -54,6 +54,14 @@ pub const OP_REMOVE: u8 = 4;
 pub const OP_DROP_THROUGH: u8 = 5;
 /// Op kind of a rubble pile on a region.
 pub const OP_PILE: u8 = 6;
+/// Op kind of a rigid-body spawn (ADR-0127).
+pub const OP_SPAWN_BODY: u8 = 7;
+/// Op kind of a rigid-body voxel detach (ADR-0127).
+pub const OP_DETACH: u8 = 8;
+/// Op kind of a rigid-body dynamics tick step (ADR-0127).
+pub const OP_BODY_STEP: u8 = 9;
+/// Op kind of a rigid-body grid settle (ADR-0127).
+pub const OP_SETTLE: u8 = 10;
 /// Kind of an op log boundary entry, which has no payload. It sits clear of the op kinds so
 /// later op kinds can be claimed below it.
 pub const KIND_BOUNDARY: u8 = 0x80;
@@ -79,6 +87,10 @@ pub const ERROR_NOT_RESIDENT: u8 = 1;
 pub const ERROR_OUT_OF_RANGE: u8 = 2;
 /// Error tag of [`EditError::UnknownPrefab`]: the id `u64` follows.
 pub const ERROR_UNKNOWN_PREFAB: u8 = 3;
+/// Error tag of [`EditError::NoDynamics`]: no payload follows.
+pub const ERROR_NO_DYNAMICS: u8 = 4;
+/// Error tag of [`EditError::UnknownBody`]: the body id `u32` follows.
+pub const ERROR_UNKNOWN_BODY: u8 = 5;
 
 /// Why bytes did not decode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -490,6 +502,37 @@ pub fn encode_op(out: &mut Vec<u8>, op: &Op) {
             w.i32(*max_depth);
             put_cells(w, cells);
         }
+        Op::SpawnBody {
+            prefab,
+            kind,
+            pos,
+            rot_q30,
+            lin_vel,
+            ang_vel,
+        } => {
+            w.u8(OP_SPAWN_BODY);
+            w.u64(*prefab);
+            w.u8(*kind);
+            w.fixed3(*pos);
+            for &q in rot_q30 {
+                w.i32(q);
+            }
+            w.fixed3(*lin_vel);
+            w.i32x3(*ang_vel);
+        }
+        Op::Detach { cells, kind } => {
+            w.u8(OP_DETACH);
+            w.u8(*kind);
+            put_cells(w, cells);
+        }
+        Op::BodyStep { ticks } => {
+            w.u8(OP_BODY_STEP);
+            w.u16(*ticks);
+        }
+        Op::Settle { body_id } => {
+            w.u8(OP_SETTLE);
+            w.u32(*body_id);
+        }
     }
 }
 
@@ -586,6 +629,43 @@ pub fn decode_op(r: &mut Reader<'_>) -> Result<Op, WireError> {
                 max_depth,
             })
         }
+        OP_SPAWN_BODY => {
+            let prefab = r.u64()?;
+            let kind = r.u8()?;
+            if kind > 1 {
+                return Err(WireError::UnknownKind(kind));
+            }
+            let pos = r.fixed3()?;
+            let rot_q30 = [r.i32()?, r.i32()?, r.i32()?, r.i32()?];
+            let lin_vel = r.fixed3()?;
+            let ang_vel = r.i32x3()?;
+            Ok(Op::SpawnBody {
+                prefab,
+                kind,
+                pos,
+                rot_q30,
+                lin_vel,
+                ang_vel,
+            })
+        }
+        OP_DETACH => {
+            let kind = r.u8()?;
+            if kind > 1 {
+                return Err(WireError::UnknownKind(kind));
+            }
+            Ok(Op::Detach {
+                cells: read_cells(r)?,
+                kind,
+            })
+        }
+        OP_BODY_STEP => {
+            let ticks = r.u16()?;
+            if ticks == 0 {
+                return Err(WireError::NonCanonical { at: r.entry() });
+            }
+            Ok(Op::BodyStep { ticks })
+        }
+        OP_SETTLE => Ok(Op::Settle { body_id: r.u32()? }),
         k => Err(WireError::UnknownKind(k)),
     }
 }
@@ -672,6 +752,36 @@ pub fn encode_op_result(out: &mut Vec<u8>, r: &OpResult) {
             w.u32(p.placed);
             put_extent(w, &p.touched, p.aabb);
         }
+        OpResult::SpawnBody(s) => {
+            w.u8(OP_SPAWN_BODY);
+            w.u32(s.body_id);
+            put_counts(w, &s.voxels);
+        }
+        OpResult::Detach(d) => {
+            w.u8(OP_DETACH);
+            w.u32(d.body_id);
+            put_counts(w, &d.detached);
+            put_extent(w, &d.touched, d.aabb);
+        }
+        OpResult::BodyStep(b) => {
+            w.u8(OP_BODY_STEP);
+            w.u32(b.active_bodies);
+            w.u32(b.active_islands);
+            w.u32(b.contacts_solved);
+            w.u64(b.state_hash);
+            put_count(w, b.pending_settle.len());
+            for &id in &b.pending_settle {
+                w.u32(id);
+            }
+        }
+        OpResult::Settle(s) => {
+            w.u8(OP_SETTLE);
+            w.u32(s.body_id);
+            put_counts(w, &s.placed);
+            put_counts(w, &s.gained);
+            put_counts(w, &s.lost);
+            put_extent(w, &s.touched, s.aabb);
+        }
     }
 }
 
@@ -712,6 +822,55 @@ pub fn decode_op_result(r: &mut Reader<'_>) -> Result<OpResult, WireError> {
                 aabb,
             }))
         }
+        OP_SPAWN_BODY => {
+            let body_id = r.u32()?;
+            let voxels = read_counts(r)?;
+            Ok(OpResult::SpawnBody(SpawnBodyResult { body_id, voxels }))
+        }
+        OP_DETACH => {
+            let body_id = r.u32()?;
+            let detached = read_counts(r)?;
+            let (touched, aabb) = read_extent(r)?;
+            Ok(OpResult::Detach(DetachResult {
+                body_id,
+                detached,
+                touched,
+                aabb,
+            }))
+        }
+        OP_BODY_STEP => {
+            let active_bodies = r.u32()?;
+            let active_islands = r.u32()?;
+            let contacts_solved = r.u32()?;
+            let state_hash = r.u64()?;
+            let n = r.u16()?;
+            let mut pending_settle = Vec::with_capacity(usize::from(n));
+            for _ in 0..n {
+                pending_settle.push(r.u32()?);
+            }
+            Ok(OpResult::BodyStep(BodyStepResult {
+                active_bodies,
+                active_islands,
+                contacts_solved,
+                state_hash,
+                pending_settle,
+            }))
+        }
+        OP_SETTLE => {
+            let body_id = r.u32()?;
+            let placed = read_counts(r)?;
+            let gained = read_counts(r)?;
+            let lost = read_counts(r)?;
+            let (touched, aabb) = read_extent(r)?;
+            Ok(OpResult::Settle(SettleResult {
+                body_id,
+                placed,
+                gained,
+                lost,
+                touched,
+                aabb,
+            }))
+        }
         k => Err(WireError::UnknownKind(k)),
     }
 }
@@ -737,6 +896,11 @@ pub fn encode_error(out: &mut Vec<u8>, e: &EditError) {
                 .expect("every field is listed");
             w.u8(i as u8 + 1);
         }
+        EditError::NoDynamics => w.u8(ERROR_NO_DYNAMICS),
+        EditError::UnknownBody(id) => {
+            w.u8(ERROR_UNKNOWN_BODY);
+            w.u32(*id);
+        }
     }
 }
 
@@ -753,6 +917,8 @@ pub fn decode_error(r: &mut Reader<'_>) -> Result<EditError, WireError> {
                 .ok_or(WireError::UnknownKind(k))?;
             Ok(EditError::OutOfRange { what: *what })
         }
+        ERROR_NO_DYNAMICS => Ok(EditError::NoDynamics),
+        ERROR_UNKNOWN_BODY => Ok(EditError::UnknownBody(r.u32()?)),
         k => Err(WireError::UnknownKind(k)),
     }
 }
