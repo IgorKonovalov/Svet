@@ -692,6 +692,14 @@ a cheap query.
   holds; a posed entity baked onto the world grid and stamped through the op log, so a corpse
   is part of the map (Plan 0085, approved 2026-11-16; ADR-0068, ADR-0069).
   Per-entity voxel damage stays out (`docs/backlog.md`).
+- Smooth spider crawl support surface:
+  [Plan 0162](plans/done/0162-smooth-spider-crawl-support-surface.md) (**closed 2026-12-20**; no new
+  ADR, `+0` knobs): deterministic Q14 fixed-point support easing in `svet_sim::SurfaceMover`
+  across 1–2 voxel terrain risers with zero floats and zero solid-voxel penetration, eliminating
+  dwell/reversal stalls on 1-in-3 staircases and outdoor hills while cutting peak single-tick
+  normal snaps by `96.8 %` and vertical jerk by `65–94 %` (`0.662 us` flat / `1.104 us` cube
+  edge, `<= 20 us` NFR §8), verified monotonic across `50/60/120 Hz` `DisplayPose::between` and
+  approved by eye on outdoor hills.
 - Rigs over 16 parts and entity sockets:
   [Plan 0163](plans/done/0163-rigs-over-16-parts-and-entity-sockets.md) (**closed 2026-12-20**;
   ADR-0123 accepted, Outcome): `MAX_PARTS` raised from `16` to `32` via conservative per-part
@@ -799,6 +807,17 @@ a cheap query.
   2026-12-12, ADR-0115). It replaces Plan 0118's separate inspector (abandoned after the
   owner's window 0118a) and cuts Plan 0073 to its settings file. The bare fly-through keeps
   its `Tab` menu and `F2` pages for testers and runs without the editor.
+- Editor idle throttle, `egui` GPU timing, warm rehearsals and worldgen overlays
+  ([Plan 0164](plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md), closed 2026-12-20, no
+  ADR): `svet-app::shell::plan_redraw` and `InspectApp::is_settled` throttle a settled
+  `svet-editor` to a `1 Hz` `ControlFlow::WaitUntil` heartbeat (allowing settled coarse tiers in
+  `Run::is_settled` while waking immediately on input or inspect), `egui-wgpu`'s pass is timed
+  with `PassTimer` (`0.039 ms` p50 GPU on RTX Floor 1080p `ruins`, loaded/capped indicative),
+  `scripts/rehearse-window.mjs` primes driver pipelines once with `--pre-roll near` and composes
+  A/B split sheets without re-booting, and `svet-editor` adds a `svet-inspect` `contour` top-down
+  elevation map and draggable A/B vertical split while staying `flythrough`-free under
+  `--no-default-features`. Phase 4's three UX findings (splitter focus hijack, embedded engine
+  `Tab` menu, duplicate HUDs) carry forward to Plan 0169.
 
 ### M8: Volumetrics, full-stack physics and debris (initial collapse shipped; full-stack physics in progress, volumetrics open)
 

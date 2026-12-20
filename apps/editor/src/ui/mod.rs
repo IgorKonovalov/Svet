@@ -7,6 +7,7 @@
 
 pub mod bottom;
 pub mod log;
+pub mod overlay;
 pub mod readings;
 pub mod search;
 pub mod settings;

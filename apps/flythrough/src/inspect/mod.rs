@@ -174,6 +174,58 @@ impl MenuHost for Run {
         let tick = self.net.as_ref().map_or(0, |n| n.server.current_tick());
         (paused, tick + u64::from(steps))
     }
+
+    /// Top-down elevation sample grid around the camera by casting vertical DDA rays through the
+    /// loaded world (Plan 0164 Phase 3).
+    fn contour(&self, size: u32, step: u32) -> Option<session::ElevationGrid> {
+        let size = size.clamp(4, 128);
+        let step = step.clamp(1, 64);
+        let half = (i64::from(size) * i64::from(step)) / 2;
+        let cx = self.fly.camera.position.x.floor() as i64;
+        let cy = self.fly.camera.position.y.floor() as i64;
+        let cz = self.fly.camera.position.z.floor() as i64;
+        let x0 = cx - half;
+        let y0 = cy - half;
+        let z_top = (cz + 160).clamp(-4096, 4096);
+        let max_t = 320 * svet_world::FIXED_ONE;
+        let mut heights = Vec::with_capacity((size * size) as usize);
+        let mut z_min = i32::MAX;
+        let mut z_max = i32::MIN;
+        for gy in 0..size {
+            let wy = y0 + i64::from(gy) * i64::from(step);
+            for gx in 0..size {
+                let wx = x0 + i64::from(gx) * i64::from(step);
+                let origin = svet_world::Fixed3([
+                    wx * svet_world::FIXED_ONE + svet_world::FIXED_ONE / 2,
+                    wy * svet_world::FIXED_ONE + svet_world::FIXED_ONE / 2,
+                    z_top * svet_world::FIXED_ONE,
+                ]);
+                let hit = self
+                    .world
+                    .raycast(origin, [0, 0, -svet_world::FIXED_ONE], max_t)
+                    .ok()
+                    .flatten();
+                let z = hit.map(|h| h.voxel.0[2]);
+                if let Some(zv) = z {
+                    z_min = z_min.min(zv);
+                    z_max = z_max.max(zv);
+                }
+                heights.push(z);
+            }
+        }
+        let range = if z_min <= z_max {
+            [z_min, z_max]
+        } else {
+            [0, 0]
+        };
+        Some(session::ElevationGrid {
+            size,
+            step,
+            origin: [x0 as i32, y0 as i32],
+            range,
+            heights,
+        })
+    }
 }
 
 impl_menu_host_as_inspect_host!(Run);

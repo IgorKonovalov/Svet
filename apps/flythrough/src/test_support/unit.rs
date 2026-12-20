@@ -173,6 +173,8 @@ pub(crate) fn bare_run(writer: WorldWriter) -> Run {
         opened: None,
         retree: false,
         flight: None,
+        prev_camera: None,
+        still_frames: 0,
     }
 }
 

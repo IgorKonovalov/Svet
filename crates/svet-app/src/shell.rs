@@ -2,7 +2,7 @@
 //! creates the `wgpu` device and surface on first resume, and hands each frame to an [`App`].
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use winit::application::ApplicationHandler;
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
@@ -110,6 +110,53 @@ pub trait App {
     /// Draws one frame into `surface` and submits the work; the shell presents afterwards.
     /// `dt` is the time since the previous frame in seconds.
     fn frame(&mut self, gpu: &Gpu, input: &Input, dt: f32, surface: &wgpu::TextureView) -> Flow;
+
+    /// Optional idle redraw interval when the app is settled (`None` keeps normal pacing).
+    /// When `Some(interval)`, the shell sleeps via `ControlFlow::WaitUntil(last_frame + interval)`
+    /// instead of requesting continuous redraws, waking immediately on any window or device input.
+    /// The default returns `None`.
+    fn idle_redraw_interval(&self) -> Option<Duration> {
+        None
+    }
+}
+
+/// What the shell's `about_to_wait` schedules for the next frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RedrawPlan {
+    /// Request a redraw immediately under the given event-loop control flow.
+    RedrawNow(ControlFlow),
+    /// Sleep until `at` (`ControlFlow::WaitUntil`) without requesting a redraw yet.
+    WaitUntil(Instant),
+}
+
+/// Decides whether `about_to_wait` requests a redraw now or sleeps until a deadline.
+/// When `idle_interval` is `Some(interval)` and `wake_now` is `false`, the shell sleeps until
+/// `last_frame + interval` (such as a 1 Hz glance heartbeat) and wakes immediately on any input
+/// or dirty transition (`wake_now` or `idle_interval == None`).
+pub fn plan_redraw(
+    now: Instant,
+    last_frame: Option<Instant>,
+    next_deadline: Option<Instant>,
+    pacing: Pacing,
+    idle_interval: Option<Duration>,
+    wake_now: bool,
+) -> RedrawPlan {
+    if let Some(interval) = idle_interval {
+        if wake_now {
+            return RedrawPlan::RedrawNow(pacing.control_flow());
+        }
+        if let Some(last) = last_frame {
+            let at = last + interval;
+            if now < at {
+                return RedrawPlan::WaitUntil(at);
+            }
+        }
+        return RedrawPlan::RedrawNow(ControlFlow::Wait);
+    }
+    match next_deadline {
+        Some(at) if now < at => RedrawPlan::WaitUntil(at),
+        _ => RedrawPlan::RedrawNow(pacing.control_flow()),
+    }
 }
 
 /// The shell's spans around the app's frames, in ms, handed to [`App::shell_times`]: both lie
@@ -249,6 +296,7 @@ pub fn run<A: App>(config: ShellConfig, app: A) -> Result<(), ShellError> {
         times: ShellTimes::default(),
         cursor: Cursor::Grabbed,
         gate: WindowGate::new([1, 1]),
+        wake_now: false,
         error: None,
     };
     let ran = event_loop.run_app(&mut shell);
@@ -607,6 +655,8 @@ struct Shell<A> {
     cursor: Cursor,
     /// Window focus and minimized/size gate.
     gate: WindowGate,
+    /// Input or window-state change arrived since the last drawn frame; wakes an idle sleep.
+    wake_now: bool,
     error: Option<ShellError>,
 }
 
@@ -872,6 +922,7 @@ impl<A: App> Shell<A> {
         let t = now();
         let dt = self.last_frame.map_or(0.0, |last| (t - last).as_secs_f32());
         self.last_frame = Some(t);
+        self.wake_now = false;
         self.next_deadline = self.config.pacing.advance_deadline(self.next_deadline, t);
         let view = texture
             .texture
@@ -926,6 +977,12 @@ impl<A: App> ApplicationHandler for Shell<A> {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        if !matches!(
+            event,
+            WindowEvent::RedrawRequested | WindowEvent::CloseRequested
+        ) {
+            self.wake_now = true;
+        }
         let consumed = match self.state.as_ref() {
             Some(state) => self.app.window_event(&state.window, &event),
             None => false,
@@ -979,6 +1036,7 @@ impl<A: App> ApplicationHandler for Shell<A> {
             && self.gate.accept_mouse_motion(self.cursor)
         {
             self.input.add_mouse_delta(delta.0, delta.1);
+            self.wake_now = true;
         }
     }
 
@@ -994,9 +1052,21 @@ impl<A: App> ApplicationHandler for Shell<A> {
             event_loop.set_control_flow(ControlFlow::Wait);
             return;
         }
-        match self.next_deadline {
-            Some(at) if now() < at => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
-            _ => state.window.request_redraw(),
+        let plan = plan_redraw(
+            now(),
+            self.last_frame,
+            self.next_deadline,
+            self.config.pacing,
+            self.app.idle_redraw_interval(),
+            self.wake_now,
+        );
+        match plan {
+            RedrawPlan::WaitUntil(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),
+            RedrawPlan::RedrawNow(flow) => {
+                self.wake_now = false;
+                event_loop.set_control_flow(flow);
+                state.window.request_redraw();
+            }
         }
     }
 }

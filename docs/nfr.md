@@ -57,7 +57,7 @@ perf lock, quiet unless marked loaded. Full history:
 | Frame profiler overhead: off within spread; `profiler` < 0.2 ms CPU p50 at ~300 scopes/frame (guess) | 0.2 | off met; on: level +0.09 ms (227 scopes, met), cave +0.52 ms (4522 scopes, inside spread), loaded, indicative (`ea5b2fb8`); quiet re-read owed (`docs/backlog.md`) | not read |
 | Live queue step (`light queue: step`) | 1.0 | met in 4/6 runs at 0.76-1.01 ms (`ed3097f6`, load < 2); level 0.117 ms p50 (`ea5b2fb8`); Plan 0131 cave glide 1.55-1.69 ms/frame (`beeec1dc`, loaded, CPU 88-90 C: indicative); Plan 0168 `BatchPool` (`31146136`, RTX cave 240f) cut `list faces` total `-20.4%` (`833 -> 663 ms`, p99 `-40.6%`) and `queue step B` p50 `7.24 -> 5.90 ms`, p99 `14.46 -> 8.18 ms` | not read |
 | Streamed cave main-thread frame mean (`--source cave --glide 300`, bake thread on) | 16.6 | 16.14-16.67 ms quiet (`a094dfa2`); Plan 0131 frame CPU p50 14.6-15.2 ms, wall p50 27.5-28.0 (`beeec1dc`, loaded, GPU clock unsteady: indicative) | not read |
-| `svet-editor` vs bare fly-through, view maximised (ADR-0115; guess +0.3–1.0 ms CPU, < +0.3 ms GPU) | | not read quiet: 3rd pair (`9e9a4d23`, loaded/capped) CPU 0.94x, GPU 1.00x (panels 0.96x / 1.02x; egui CPU +0.58 ms); Plan 0138 close ruled no miss, quiet re-read with egui GPU timer owed | not read |
+| `svet-editor` vs bare fly-through (ADR-0115; +0.3–1.0 ms CPU, < +0.3 ms GPU; < 2 % GPU idle) | | Plan 0164 ABBA (`4d8a57fd`, `--path ruins --settle-far`, Floor 1080p, loaded/capped: indicative): wall +0.56 ms, egui CPU +0.57 ms, `egui` GPU `PassTimer` **0.039 ms p50** (p99 0.062–0.070 ms), total GPU +0.047 ms; quiet uncapped re-read owed | not read |
 
 Open misses:
 
@@ -245,7 +245,7 @@ Open misses:
 |---|---|---|---|
 | Controller tick, one body | 20 µs | met 2.60 µs (`b94622a`) | `cargo bench -p svet-sim --bench controller` |
 | Sweep, one body, one contact | 26.3 µs (accepted by owner 2026-10-17) | met 26.3 µs (`b94622a`) | same bench, `1000 sweeps of the F2 wall case` |
-| Surface mover tick, flat face (ADR-0062) | 20 µs (proposal) | met 0.43 µs (`22d62f05`, loaded) | `cargo bench -p svet-sim --bench surface` |
+| Surface mover tick, flat face (ADR-0062) | 20 µs (proposal) | met 0.662 µs flat / 1.104 µs cube edge (`b5a45c1f`, Plan 0162 Phase 2, uncapped, loaded) | `cargo bench -p svet-sim --bench surface` |
 | `World::solid_gradient` at `half` 6 | 5 µs (proposal) | met 0.92 µs (`26f63d9b`, loaded) | `cargo bench -p svet-world --bench gradient` |
 | Locomotion of 64 entities / tick | 1.5 ms / tick (guess) | met 0.322 ms room walkers; missed 2.761 ms showcase spiders (frame CPU 4.144 ms, Plan 0148, loaded + capped 3.30 GHz; uncapped re-read owed) | HUD `tick <us>`, `--entities 64 --entities-walk on --headless` |
 | Coarse grid update after r=1 m carve | 50 µs | met 13.5 µs (`b94622a`); 12.2-14.9 on server (`a9014d0`, loaded) | `cargo bench -p svet-world --bench coarse` |

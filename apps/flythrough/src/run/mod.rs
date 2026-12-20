@@ -186,6 +186,9 @@ pub(crate) struct Run {
     pub(crate) loading: Option<loading::Loading>,
     /// `--flight-trace` or `--exit-after`'s state, from the first drawn frame.
     pub(crate) flight: Option<flight_trace::FlightTrace>,
+    /// Previous frame's camera pose and consecutive still frames, for idle settle checks.
+    pub(crate) prev_camera: Option<Camera>,
+    pub(crate) still_frames: u32,
 }
 
 /// The features and limits the fly-through asks of `adapter` for a brick pool of
