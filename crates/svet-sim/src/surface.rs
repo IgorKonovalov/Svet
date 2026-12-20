@@ -30,6 +30,7 @@
 
 use std::cell::RefCell;
 
+use svet_world::fixed::isqrt;
 use svet_world::{FIXED_ONE, Fixed3, VoxelCoord, World};
 
 use crate::arc::{DIR_ONE, cross, dot, length, normalize, project, rdiv, rotate, shortest_arc};
@@ -44,6 +45,99 @@ pub const MAX_MOVE_SWEEPS: usize = 3;
 /// How far a sweep stopped short lifts the body off the contact before the next, in fixed
 /// units (1/32 voxel): more than an advance's rounding off its line.
 pub const SLIDE_LIFT: i64 = 8;
+
+/// Q14 unity scale for [`SupportEase::eased_normal`].
+const EASE_Q14: i128 = 1 << 14;
+
+/// Maximum terrace riser height eased smoothly rather than treated as a 90-degree wall:
+/// two voxels (`512` fixed units, Plan 0162 Phase 2).
+const MAX_TERRACE_RISER: i64 = 2 * FIXED_ONE;
+
+/// Cached `solid_gradient` sample for one contact voxel and world edit/residency stamp.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct SmoothCache {
+    voxel: VoxelCoord,
+    half: u32,
+    stamp: (usize, usize, usize, u64),
+    grad: Option<[i64; 3]>,
+}
+
+/// Fixed-point support easing state carried across attached ticks (Plan 0162 Phase 2).
+///
+/// `eased_normal` and `eased_smooth` store the smoothed support and pose normals at Q14
+/// (`16384`) resolution so small per-tick blends do not stall on integer quantization;
+/// `riser_offset` records the unclosed terrace cushion along the support normal in
+/// 1/256-voxel fixed units.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+struct SupportEase {
+    eased_normal: [i32; 3],
+    eased_smooth: [i32; 3],
+    riser_offset: i32,
+}
+
+impl SupportEase {
+    fn from_normal(n: [i64; 3]) -> Self {
+        let q = to_q14(n);
+        Self {
+            eased_normal: q,
+            eased_smooth: q,
+            riser_offset: 0,
+        }
+    }
+
+    fn snap(&mut self, n: [i64; 3]) {
+        let q = to_q14(n);
+        self.eased_normal = q;
+        self.eased_smooth = q;
+        self.riser_offset = 0;
+    }
+
+    fn snap_smooth(&mut self, s: [i64; 3]) {
+        self.eased_smooth = to_q14(s);
+    }
+
+    /// Blends `eased_normal` toward `target` (length [`DIR_ONE`]) by `num / den` in Q14 fixed
+    /// point and returns the normalised [`DIR_ONE`] direction.
+    fn ease_normal(&mut self, target: [i64; 3], num: i64, den: i64) -> [i64; 3] {
+        ease_q14(&mut self.eased_normal, target, num, den)
+    }
+
+    /// Blends `eased_smooth` toward `target` (length [`DIR_ONE`]) by `num / den` in Q14 fixed
+    /// point and returns the normalised [`DIR_ONE`] direction.
+    fn ease_smooth(&mut self, target: [i64; 3], num: i64, den: i64) -> [i64; 3] {
+        ease_q14(&mut self.eased_smooth, target, num, den)
+    }
+}
+
+/// Blends Q14 unit vector `cur` toward `target` (length [`DIR_ONE`]) by `num / den` in Q14
+/// fixed point and returns the normalised [`DIR_ONE`] direction.
+fn ease_q14(cur: &mut [i32; 3], target: [i64; 3], num: i64, den: i64) -> [i64; 3] {
+    let tgt = to_q14(target);
+    let w_cur = i128::from(den - num);
+    let w_tgt = i128::from(num);
+    let blend = [0, 1, 2].map(|k| i128::from(cur[k]) * w_cur + i128::from(tgt[k]) * w_tgt);
+    let sq: i128 = blend.iter().map(|&c| c * c).sum();
+    let len = isqrt(sq as u128) as i128;
+    if len == 0 {
+        *cur = tgt;
+        return target;
+    }
+    *cur = blend.map(|c| rdiv(c * EASE_Q14, len) as i32);
+    normalize(cur.map(i64::from))
+}
+
+/// Normalises `v` to Q14 (`16384`) components rounded to nearest.
+fn to_q14(v: [i64; 3]) -> [i32; 3] {
+    let sq = dot(v, v);
+    if sq == 0 {
+        return [0, 0, EASE_Q14 as i32];
+    }
+    let len = isqrt((sq << 16) as u128) as i128;
+    if len == 0 {
+        return [0, 0, EASE_Q14 as i32];
+    }
+    v.map(|c| rdiv(i128::from(c) * EASE_Q14 * 256, len) as i32)
+}
 
 /// The sphere's size and motion limits, in fixed units (1/256 voxel) and fixed units per tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -78,15 +172,6 @@ impl Default for SurfaceSettings {
     }
 }
 
-/// Cached `solid_gradient` sample for one contact voxel and world edit/residency stamp.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct SmoothCache {
-    voxel: VoxelCoord,
-    half: u32,
-    stamp: (usize, usize, usize, u64),
-    grad: Option<[i64; 3]>,
-}
-
 /// A surface body's motion state between ticks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SurfaceState {
@@ -108,6 +193,7 @@ pub struct SurfaceState {
     /// Vertical speed while detached, fixed units per tick, up positive.
     pub vz: i64,
     smooth_cache: Option<SmoothCache>,
+    ease: SupportEase,
 }
 
 impl SurfaceState {
@@ -123,6 +209,7 @@ impl SurfaceState {
             attached: true,
             vz: 0,
             smooth_cache: None,
+            ease: SupportEase::from_normal(normal),
         }
     }
 }
@@ -356,17 +443,20 @@ impl SurfaceMover {
         true
     }
 
-    /// The smoothed normal at `state`'s contact ([`SurfaceState::smooth_normal`]), cached per
+    /// The smoothed normal at `center` along `normal` ([`World::solid_gradient`]), cached per
     /// contact voxel and world edit/residency stamp.
-    fn smooth_normal(&self, world: &World, state: &mut SurfaceState) -> [i64; 3] {
+    fn sample_gradient(
+        &self,
+        world: &World,
+        center: [i64; 3],
+        normal: [i64; 3],
+        state: &mut SurfaceState,
+    ) -> Option<[i64; 3]> {
         if !self.params.smooth {
-            return state.normal;
+            return None;
         }
         let r = self.params.radius;
-        let p = add(
-            state.center.0,
-            along(state.normal.map(|v| -v), r - FIXED_ONE / 2),
-        );
+        let p = add(center, along(normal.map(|v| -v), r - FIXED_ONE / 2));
         let voxel = VoxelCoord(p.map(|v| v.div_euclid(FIXED_ONE) as i32));
         let half = (r / FIXED_ONE).max(1) as u32;
         let fs = world.feed_stats();
@@ -381,7 +471,7 @@ impl SurfaceMover {
             && c.half == half
             && c.stamp == stamp
         {
-            return c.grad.unwrap_or(state.normal);
+            return c.grad;
         }
         let grad = match world.solid_gradient(voxel, half) {
             Ok(g) if g != [0; 3] => Some(normalize(g)),
@@ -393,7 +483,143 @@ impl SurfaceMover {
             stamp,
             grad,
         });
-        grad.unwrap_or(state.normal)
+        grad
+    }
+
+    /// Whether the obstacle blocking `move_dir` at `c` clears within [`MAX_TERRACE_RISER`]
+    /// along `normal` (a 1–2 voxel terrain step rather than a taller wall).
+    fn is_terrace_riser(
+        &self,
+        q: &mut Query<'_>,
+        c: [i64; 3],
+        normal: [i64; 3],
+        move_dir: [i64; 3],
+        advance: i64,
+    ) -> bool {
+        let dir = normalize(move_dir);
+        if dir == [0; 3] {
+            return false;
+        }
+        let probe_fwd = advance.clamp(32, 64);
+        for step_h in [FIXED_ONE, MAX_TERRACE_RISER] {
+            let lifted = add(c, along(normal, step_h));
+            if q.overlaps(&self.sphere(lifted)) {
+                continue;
+            }
+            let ahead = add(lifted, along(dir, probe_fwd));
+            if !q.overlaps(&self.sphere(ahead)) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Applies an eased attach closure along `s.moved`: closes `1/8` of small terrace scallop
+    /// gaps (`<= cap`, at least 1 unit per non-zero component so flat landings settle cleanly)
+    /// so the body glides over step corners without dipping into troughs, and immediately closes
+    /// any excess above `cap` so true cliff drops never hover or detach.
+    fn ease_attach_height(
+        &self,
+        q: &mut Query<'_>,
+        c: [i64; 3],
+        moved: Fixed3,
+        cap: i64,
+        state: &mut SurfaceState,
+    ) -> ([i64; 3], i64) {
+        let gap = length(moved.0);
+        if gap == 0 {
+            state.ease.riser_offset = 0;
+            return (c, 0);
+        }
+        let apply = if gap <= cap {
+            Fixed3(moved.0.map(|v| v / 16))
+        } else {
+            let want = gap - cap + (cap / 8).max(1);
+            Fixed3(
+                moved
+                    .0
+                    .map(|v| (i128::from(v) * i128::from(want) / i128::from(gap)) as i64),
+            )
+        };
+        let cand = add(c, apply);
+        if !q.overlaps(&self.sphere(cand)) {
+            let applied_len = length(apply.0);
+            state.ease.riser_offset = (gap - applied_len).clamp(0, cap) as i32;
+            (cand, gap)
+        } else {
+            state.ease.riser_offset = 0;
+            (add(c, moved), gap)
+        }
+    }
+
+    /// Step 3 of an attached tick: sweeps along `-normal` by `attach_reach` and either eases
+    /// or snaps the support height and normal to the surface found, or detaches when nothing
+    /// lies within reach. Returns `(new_center, smooth_normal_updated)`.
+    fn attach_step(
+        &self,
+        q: &mut Query<'_>,
+        c: [i64; 3],
+        n0: [i64; 3],
+        (easing, took_concave): (bool, bool),
+        state: &mut SurfaceState,
+        r: &mut SurfaceResult,
+    ) -> ([i64; 3], bool) {
+        let p = &self.params;
+        let reach = along(state.normal.map(|v| -v), p.attach_reach);
+        let s = q.sweep(&self.sphere(c), reach);
+        r.touch(&s);
+        let Some(hit) = s.contact else {
+            state.attached = false;
+            state.vz = 0;
+            state.ease.riser_offset = 0;
+            r.event(SurfaceEvent::Detached);
+            return (c, false);
+        };
+        let hn = normalize(hit.normal);
+        if easing && !took_concave {
+            let contact_c = add(c, s.moved);
+            let cap = (p.attach_reach / 2)
+                .min(p.radius / 8)
+                .min(MAX_TERRACE_RISER);
+            let (new_c, gap) = self.ease_attach_height(q, c, s.moved, cap, state);
+            let (num, den) = if gap <= cap {
+                (1, 20)
+            } else if gap <= 2 * cap {
+                (1, 6)
+            } else {
+                (1, 2)
+            };
+            if dot(state.normal, hn) > 0 {
+                let next_n = state.ease.ease_normal(hn, num, den);
+                Self::take_normal(state, next_n);
+            } else {
+                Self::take_normal(state, hn);
+                state.ease.snap(state.normal);
+            }
+            if state.normal != n0 {
+                r.event(SurfaceEvent::Convex);
+            }
+            let grad = self.sample_gradient(q.world, contact_c, state.normal, state);
+            let smooth_tgt = grad.unwrap_or(state.normal);
+            let (snum, sden) = if gap <= cap { (1, 6) } else { (1, 2) };
+            state.smooth_normal = if dot(state.smooth_normal, smooth_tgt) > 0 {
+                state.ease.ease_smooth(smooth_tgt, snum, sden)
+            } else {
+                state.ease.snap_smooth(smooth_tgt);
+                smooth_tgt
+            };
+            return (new_c, true);
+        }
+        let new_c = add(c, s.moved);
+        state.ease.riser_offset = 0;
+        if !took_concave || dot(state.normal, hn) > 0 {
+            Self::take_normal(state, hit.normal);
+            state.ease.snap(state.normal);
+            if state.normal != n0 {
+                r.event(SurfaceEvent::Convex);
+            }
+        }
+        (new_c, false)
     }
 
     /// Advances `state` by one tick of `input` and reports what happened (the module's order).
@@ -434,13 +660,16 @@ impl SurfaceMover {
             c = add(c, Fixed3(off));
         }
         let n0 = state.normal;
+        let speed = input.speed.clamp(0, p.speed_max);
+        let easing = p.smooth && speed > 0;
+        let mut smooth_set = false;
         state.forward = tangent(
             turn(state.forward, state.normal, input.heading),
             state.normal,
         );
         if state.attached {
             let mut took_concave = false;
-            let mut rest = input.speed.clamp(0, p.speed_max);
+            let mut rest = speed;
             // The contact normals that stopped this tick's sweeps so far.
             let mut planes = [[0i64; 3]; MAX_MOVE_SWEEPS];
             for hits in 0..MAX_MOVE_SWEEPS {
@@ -453,44 +682,46 @@ impl SurfaceMover {
                 rest = (rest - length(s.moved.0)).max(0);
                 let Some(hit) = s.contact else { break };
                 planes[hits] = hit.normal;
-                if !took_concave
-                    && approaches(move_dir, hit.normal)
-                    && Self::take_normal(state, hit.normal)
-                {
-                    took_concave = true;
-                    r.event(SurfaceEvent::Concave);
+                if !took_concave && approaches(move_dir, hit.normal) {
+                    if easing && self.is_terrace_riser(q, c, state.normal, move_dir, rest) {
+                        // Step-sized terrace riser (<= 2 voxels): ramp smoothly along the
+                        // support normal instead of snapping 90 degrees onto the vertical face.
+                        let lift_len = rest.clamp(16, FIXED_ONE / 4);
+                        let up = q.sweep(&self.sphere(c), along(state.normal, lift_len));
+                        r.touch(&up);
+                        c = add(c, up.moved);
+                        rest = (rest - length(up.moved.0)).max(0);
+                        planes[hits] = [0; 3];
+                        if rest == 0 {
+                            break;
+                        }
+                        continue;
+                    }
+                    if Self::take_normal(state, hit.normal) {
+                        state.ease.snap(state.normal);
+                        took_concave = true;
+                        r.event(SurfaceEvent::Concave);
+                    }
                 }
                 if rest == 0 {
                     break;
                 }
-                // Off the contact by [`SLIDE_LIFT`] where that overlaps nothing, so the next
+                // Off the contact by a small clearance where that overlaps nothing, so the next
                 // sweep's first advance, rounded off the line of its delta, cannot reach into
-                // a box the body grazes.
-                let lifted = add(c, along(normalize(hit.normal), SLIDE_LIFT));
+                // a box the body grazes. On an eased surface start with a 2-unit lift to avoid
+                // adding an 8-unit vertical kick on shallow corner grazes, falling back to
+                // [`SLIDE_LIFT`] if a prior slide already stalled.
+                let lift = if easing && hits == 0 && !took_concave {
+                    2
+                } else {
+                    SLIDE_LIFT
+                };
+                let lifted = add(c, along(normalize(hit.normal), lift));
                 if !q.overlaps(&self.sphere(lifted)) {
                     c = lifted;
                 }
             }
-            let reach = along(state.normal.map(|v| -v), p.attach_reach);
-            let s = q.sweep(&self.sphere(c), reach);
-            r.touch(&s);
-            match s.contact {
-                Some(hit) => {
-                    c = add(c, s.moved);
-                    let hn = normalize(hit.normal);
-                    if !took_concave || dot(state.normal, hn) > 0 {
-                        Self::take_normal(state, hit.normal);
-                        if state.normal != n0 {
-                            r.event(SurfaceEvent::Convex);
-                        }
-                    }
-                }
-                None => {
-                    state.attached = false;
-                    state.vz = 0;
-                    r.event(SurfaceEvent::Detached);
-                }
-            }
+            (c, smooth_set) = self.attach_step(q, c, n0, (easing, took_concave), state, &mut r);
         }
         if !state.attached {
             state.vz = (state.vz + p.gravity).max(-p.max_fall);
@@ -502,6 +733,7 @@ impl SurfaceMover {
                 if n != [0; 3] {
                     state.forward = tangent(state.forward, n);
                     state.normal = n;
+                    state.ease.snap(n);
                 }
                 state.attached = true;
                 r.event(SurfaceEvent::Landed(-state.vz));
@@ -509,8 +741,16 @@ impl SurfaceMover {
             }
         }
         state.center = Fixed3(c);
-        if state.attached {
-            state.smooth_normal = self.smooth_normal(q.world, state);
+        if state.attached && !smooth_set {
+            state.smooth_normal = self
+                .sample_gradient(q.world, c, state.normal, state)
+                .unwrap_or(state.normal);
+            if speed == 0 {
+                state.ease.snap(state.normal);
+                state.ease.snap_smooth(state.smooth_normal);
+            } else {
+                state.ease.snap_smooth(state.smooth_normal);
+            }
         }
         r.moved = Fixed3([0, 1, 2].map(|k| c[k] - start[k]));
         r

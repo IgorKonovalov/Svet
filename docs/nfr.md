@@ -114,7 +114,9 @@ Full readings: [`docs/nfr/04-edits.md`](nfr/04-edits.md).
 - **Edit light (ADR-0083, bake thread on):** wait on dig frame <= lockstep bake call: RTX **met**
   (14.5-21.8 ms vs 24.3-23.6 while in view waits), RENOIR met after landing and **not resolved**
   while in view waits (`cde2e966`). Ring 1 applied within lockstep + 2 frames: **met** by 69-83 ms
-  at p50 (`0c88a0c3`).
+  at p50 (`0c88a0c3`). Plan 0165 RTX `--dig-at` Floor 1080p re-read (CAPPED 3.30 GHz, loaded):
+  **met** (**12.87 / 13.61 ms** `less rest` p50 vs **21.37 / 18.35 ms** lockstep; rings 1+2
+  **241 / 138 ms**, `pool_full 0`, `unfaded 0`).
 - **Stamp cost:** 16³ prefab into rock < 100 µs (**met** 23.7-24.0 µs); 64³ all-written < 5 ms
   (**met** 3.86 ms; `dbb59413`; `cargo bench -p svet-world --bench stamp`). Castle's 21 runtime
   stamps: 120.1 ms (`7a7a6f19`).
@@ -243,7 +245,7 @@ Open misses:
 |---|---|---|---|
 | Controller tick, one body | 20 µs | met 2.60 µs (`b94622a`) | `cargo bench -p svet-sim --bench controller` |
 | Sweep, one body, one contact | 26.3 µs (accepted by owner 2026-10-17) | met 26.3 µs (`b94622a`) | same bench, `1000 sweeps of the F2 wall case` |
-| Surface mover tick, flat face (ADR-0062) | 20 µs (proposal) | met 0.43 µs (`22d62f05`, loaded) | `cargo bench -p svet-sim --bench surface` |
+| Surface mover tick, flat face (ADR-0062) | 20 µs (proposal) | met 0.662 µs flat / 1.104 µs cube edge (`b5a45c1f`, Plan 0162 Phase 2, uncapped, loaded) | `cargo bench -p svet-sim --bench surface` |
 | `World::solid_gradient` at `half` 6 | 5 µs (proposal) | met 0.92 µs (`26f63d9b`, loaded) | `cargo bench -p svet-world --bench gradient` |
 | Locomotion of 64 entities / tick | 1.5 ms / tick (guess) | met 0.322 ms room walkers; missed 2.761 ms showcase spiders (frame CPU 4.144 ms, Plan 0148, loaded + capped 3.30 GHz; uncapped re-read owed) | HUD `tick <us>`, `--entities 64 --entities-walk on --headless` |
 | Coarse grid update after r=1 m carve | 50 µs | met 13.5 µs (`b94622a`); 12.2-14.9 on server (`a9014d0`, loaded) | `cargo bench -p svet-world --bench coarse` |

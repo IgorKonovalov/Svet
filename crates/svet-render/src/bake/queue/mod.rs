@@ -115,13 +115,16 @@ pub(super) struct Pushed {
 /// A chunk's dig bricks (slots), and whether one of them is in ring 1, and those that are
 /// (`ring1`: the bricks a box dilated by one voxel touches, re-baked by a job of their own
 /// ahead of the rest). `whole`: a chunk the edit's box touched that held no block (a stamp
-/// into air), whose every listed brick is a dig brick, its slots filled at its opening.
+/// into air), whose every listed brick is a dig brick, its slots filled at its opening; when a
+/// whole dig splits its ring-1 bricks ahead of the rest, `whole_rest` marks the remaining bricks
+/// so `Store::held_whole` stays until they land.
 #[derive(Clone, Debug, Default)]
 pub(super) struct DigChunk {
     pub(super) slots: std::collections::BTreeSet<u16>,
     pub(super) ring1: std::collections::BTreeSet<u16>,
     pub(super) near: bool,
     pub(super) whole: bool,
+    pub(super) whole_rest: bool,
 }
 
 /// What the frame hands the queue's step.

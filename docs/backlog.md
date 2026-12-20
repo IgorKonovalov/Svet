@@ -26,10 +26,8 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - **One forest (pines, birch, willow and spreading-oak species, `TreeForm::Grown` default, `Classic` removal, per-crown shade variation and rounded foliage normals)**: [Plan 0159](plans/0159-one-forest-grown-trees-and-foliage-normals.md).
 - **Stamped castle far field, thin-roof coarse mips and shared `(Arc<Prefab>, Rot)` placements**: [Plan 0160](plans/0160-stamped-castle-far-field-and-shared-prefabs.md).
 - **View-ordered `Tier::Full` streaming, frame-first jump cone, atomic parent-hold load-hole fix, coalesced `far columns` sync and `30 m/s` flight**: [Plan 0161](plans/0161-view-ordered-streaming-and-atomic-parent-hold.md).
-- **Smooth fixed-point support surface for sporadic spider crawl**: [Plan 0162](plans/0162-smooth-spider-crawl-support-surface.md).
 - **`svet-editor` idle-draw throttle, `egui` GPU timer, warm `--pre-roll near` rehearsals and worldgen contour / A/B overlays**: [Plan 0164](plans/0164-editor-idle-throttle-and-worldgen-overlays.md).
 - **`svet-editor` RMB-fly navigation, UV-cropped splitter resize, embedded HUD pills, sliders/dropdowns & live hierarchy ([ADR-0124](adrs/0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md)), live `.vox` import & 3D ghost placement ([ADR-0125](adrs/0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md)), and in-editor `Profiler` dock tab + `profiler-tracy` ([ADR-0126](adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md))**: [Plan 0169](plans/0169-editor-smoothness-rmb-focus-hud-and-inspector.md), [Plan 0170](plans/0170-live-vox-import-and-3d-ghost-placement.md), [Plan 0171](plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md).
-- **Scene B dig-5 fresh-hole flash, dirty-neighbour bake parity (`[2, 0, 0]`) and causal stepper device-poll drain**: [Plan 0165](plans/0165-fresh-hole-dig-landing-and-bake-parity.md).
 - **Mountains with `1.5 km` relief, spatial-hash dithered snowlines and `erosion.rs`/`bound.rs` decision**: [Plan 0166](plans/0166-mountains-with-kilometre-relief.md).
 - **Endless 7-hue crystal cave scene and hue-keeping luminance-shoulder tone map**: [Plan 0167](plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md).
 - **Showcase videos, white frame-0 headless exposure seed and clean ground entity staging**: [Plan 0146](plans/0146-a-video-showcase-offline-path-takes.md).
@@ -116,7 +114,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Windows draws 2–3x darker than Linux](backlog/tooling-and-process.md#windows-draws-23x-darker-than-linux-on-the-laptop-display-2026-11-15) (11-15) — next Windows boot check
 - [Gamepad support in window](backlog/tooling-and-process.md#the-menu-with-a-gamepad-in-a-window-2026-11-16) (11-16) — next gamepad session
 - [`F9` steps view drops window to ~14 fps](backlog/tooling-and-process.md#the-f9-steps-view-drops-the-window-to-14-fps-2026-11-21) (11-21) — M7 debug views
-- [Forest dig at depth checked on RTX alone](backlog/tooling-and-process.md#forest-dig-at-depth-checked-on-rtx-alone-2026-11-27) (11-27) — soak coverage after Plan 0165
+- [Forest dig at depth checked on RTX alone](backlog/tooling-and-process.md#forest-dig-at-depth-checked-on-rtx-alone-2026-11-27) (11-27) — soak coverage (Plan 0165 closed)
 - [`svet-dst` storm shrink fails under heavy load](backlog/tooling-and-process.md#svet-dsts-storm-shrink-fails-under-heavy-parallel-load-plan-0129-close-2026-12-05) (12-05) — before next `svet-dst` plan
 - [Per-job reserve/retire profiler spans](backlog/tooling-and-process.md#per-job-reserve-to-retire-profiler-spans-2026-11-19) (11-19) — streaming latency diagnostics
 - [World-space debug lines and boxes](backlog/tooling-and-process.md#world-space-debug-lines-boxes-and-voxel-highlights-2026-11-19) (11-19) — M7 debug views

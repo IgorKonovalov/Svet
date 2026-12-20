@@ -43,10 +43,9 @@ pub struct Shot {
 pub struct Stepper {
     pub frame: Frame,
     timer: Option<svet_render::PassTimer>,
-    /// The device-wait mode: [`Stepper::run`] waits on the device after its submit, as the
-    /// fly-through's present paces its frames (and `support::queue`'s rig waits a step), so
-    /// the live queue's read-backs map a frame or two on. Off, the frames run ahead of the
-    /// device and the queue reads back one submit in many frames.
+    /// The device-wait mode (default on): [`Stepper::run`] waits on the device after its submit,
+    /// as the fly-through's present paces its frames (and `support::queue`'s rig waits a step), so
+    /// the live queue's read-backs map a frame or two on. Off, a non-blocking poll runs per frame.
     pub wait: bool,
 }
 
@@ -56,20 +55,21 @@ impl Stepper {
         Self {
             frame,
             timer: svet_render::PassTimer::with_passes(&rig.device, &rig.queue, n),
-            wait: false,
+            wait: true,
         }
     }
 
     /// One frame at `cam`, unread; in the device-wait mode ([`Stepper::wait`]) the device is
-    /// waited on after it.
+    /// waited on after it, else polled non-blockingly so queued readbacks advance.
     pub fn run(&mut self, rig: &Rig, cam: &Camera) {
         self.frame
             .render_once(&rig.gpu, cam, &LightSettings::default());
-        if self.wait {
-            rig.device
-                .poll(svet_render::wgpu::PollType::wait_indefinitely())
-                .expect("device poll");
-        }
+        let poll = if self.wait {
+            svet_render::wgpu::PollType::wait_indefinitely()
+        } else {
+            svet_render::wgpu::PollType::Poll
+        };
+        rig.device.poll(poll).expect("device poll");
     }
 
     /// One frame at `cam`, timed and not read back: the light pass's ms, where the adapter
@@ -84,7 +84,16 @@ impl Stepper {
             t.resolve(&mut enc);
         }
         rig.queue.submit([enc.finish()]);
-        let passes = self.timer.as_ref()?.read_all_ms();
+        let Some(timer) = self.timer.as_ref() else {
+            let poll = if self.wait {
+                svet_render::wgpu::PollType::wait_indefinitely()
+            } else {
+                svet_render::wgpu::PollType::Poll
+            };
+            rig.device.poll(poll).expect("device poll");
+            return None;
+        };
+        let passes = timer.read_all_ms();
         svet_render::FRAME_PASSES
             .iter()
             .position(|&n| n == "light")

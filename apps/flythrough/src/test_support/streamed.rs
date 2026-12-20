@@ -24,6 +24,10 @@ pub struct Streamed {
     /// the queue's next step reads every earlier submit. Off, the frames run at the stream
     /// workers' and the device's pace.
     pub stepped: bool,
+    /// Optional causal arrival gate: keeps the streamer at its initial `(1, 1)` spawn ball
+    /// until frame `release_at`, when the full `(r_full, r_lod)` ball is released. `None`
+    /// releases immediately before frame 0.
+    pub release_at: Option<u32>,
 }
 
 /// [`streamed`] at the fly-through's streamed settings: LOD radius `r_lod`, the mirror's
@@ -55,6 +59,10 @@ pub struct StreamedRead {
     pub unbaked_inner: u32,
     /// The chunks the lighting pixels hit that hold no block.
     pub hit_unbaked: u32,
+    /// Lighting pixels that cast a sky ray this frame.
+    pub sky_cast: u32,
+    /// Mean sky openness (`0..=1`) across pixels that cast a sky ray this frame.
+    pub sky_open: f64,
 }
 
 /// A world streamed in process around `s.eye`, reached as by a jump: the spawn's block first
@@ -121,12 +129,16 @@ pub fn streamed_with(
     gpu.apply_events(&streamer.wait_idle(&mut res));
     gpu.set_focus(eye);
     sync_now(&mut gpu, &world).expect("the mirror fits");
-    streamer.set_radii(residency.r_full, residency.r_lod);
+    if s.release_at.is_none() {
+        streamer.set_radii(residency.r_full, residency.r_lod);
+    }
     let mut frame = streamed_frame(&device, &queue, &gpu, &s, residency.r_full);
     let camera = s.camera;
-    let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
     let last = s.reads.iter().copied().max().unwrap_or(0);
     for f in 0..=last {
+        if s.release_at == Some(f) {
+            streamer.set_radii(residency.r_full, residency.r_lod);
+        }
         streamer.update(&[eye]);
         let events = if s.stepped {
             streamer.wait_idle(&mut res)
@@ -160,11 +172,12 @@ pub fn streamed_with(
             .expect("the queue runs")
             .expect("the queue's step");
         frame.render_once(&gpu, &camera, &LightSettings::default());
-        if s.stepped {
-            device
-                .poll(svet_render::wgpu::PollType::wait_indefinitely())
-                .expect("the device polls");
-        }
+        let poll = if s.stepped {
+            svet_render::wgpu::PollType::wait_indefinitely()
+        } else {
+            svet_render::wgpu::PollType::Poll
+        };
+        device.poll(poll).expect("the device polls");
         each(f, &device, &queue, &mut frame);
         if f == last && s.hold.is_some() {
             held_report(&gpu, &frame, &view, eye, residency.r_full);
@@ -173,54 +186,80 @@ pub fn streamed_with(
         if !s.reads.contains(&f) {
             continue;
         }
-        let hits = debug::read_rgba32f(&device, &queue, debug::light_hit_positions(&frame));
-        let acc = debug::read_rgba16f(&device, &queue, debug::accumulated(&frame));
-        let dir = debug::read_rgba16f(&device, &queue, debug::direct_accumulated(&frame));
-        let vis = debug::read_rgba8(&device, &queue, debug::visibility_samples(&frame));
-        let ss = frame.light().read_store_stats();
-        let (mut n, mut a, mut d, mut cast, mut open) = (0usize, 0.0f64, 0.0f64, 0usize, 0.0f64);
-        for i in 0..hits.len() {
-            if hits[i][3] < 1.0e30 {
-                n += 1;
-                a += f64::from(lum(&acc[i]));
-                d += f64::from(dir[i][3]);
-                if vis[4 * i + 3] > 0 {
-                    cast += 1;
-                    open += f64::from(vis[4 * i]) / 255.0;
-                }
-            }
-        }
-        let (unbaked_inner, hit_unbaked) = unbaked(&gpu, &frame, &hits, eye, residency.r_full);
-        let read = StreamedRead {
-            frame: f,
-            stored: a / n.max(1) as f64,
-            direct: d / n.max(1) as f64,
-            missing: ss.missing,
-            black: ss.still_black,
-            unbaked_inner,
-            hit_unbaked,
-        };
-        println!(
-            "reading: frame {f}: pending {}, coarse {}, {n} hits, stored {:.4e}, direct {:.4e}, sky ray cast at {cast} (mean open {:.4}), missing {} black {} fallback {}, mirrored {}, queue depth {} baked {} unbaked {} waiting reach {}, unbaked within the full radius by reach {}, hit chunks with no block {}",
-            gpu.pending_chunks(),
-            st.coarse,
-            read.stored,
-            read.direct,
-            open / cast.max(1) as f64,
-            ss.missing,
-            ss.still_black,
-            ss.fallback,
-            gpu.mirrored_chunks(),
-            st.depth,
-            st.baked,
-            st.unbaked,
-            st.waiting_reach,
-            read.unbaked_inner,
-            read.hit_unbaked,
-        );
-        out.push(read);
+        out.push(read_streamed_frame(
+            &device,
+            &queue,
+            &gpu,
+            &frame,
+            eye,
+            residency.r_full,
+            f,
+            &st,
+        ));
     }
     out
+}
+
+#[allow(clippy::too_many_arguments, reason = "streamed frame readback helper")]
+fn read_streamed_frame(
+    device: &svet_render::wgpu::Device,
+    queue: &svet_render::wgpu::Queue,
+    gpu: &svet_render::GpuWorld,
+    frame: &Frame,
+    eye: svet_world::VoxelCoord,
+    r_full: i32,
+    f: u32,
+    st: &svet_render::bake::QueueStats,
+) -> StreamedRead {
+    let lum = |p: &[f32; 4]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+    let hits = debug::read_rgba32f(device, queue, debug::light_hit_positions(frame));
+    let acc = debug::read_rgba16f(device, queue, debug::accumulated(frame));
+    let dir = debug::read_rgba16f(device, queue, debug::direct_accumulated(frame));
+    let vis = debug::read_rgba8(device, queue, debug::visibility_samples(frame));
+    let ss = frame.light().read_store_stats();
+    let (mut n, mut a, mut d, mut cast, mut open) = (0usize, 0.0f64, 0.0f64, 0usize, 0.0f64);
+    for i in 0..hits.len() {
+        if hits[i][3] < 1.0e30 {
+            n += 1;
+            a += f64::from(lum(&acc[i]));
+            d += f64::from(dir[i][3]);
+            if vis[4 * i + 3] > 0 {
+                cast += 1;
+                open += f64::from(vis[4 * i]) / 255.0;
+            }
+        }
+    }
+    let (unbaked_inner, hit_unbaked) = unbaked(gpu, frame, &hits, eye, r_full);
+    let read = StreamedRead {
+        frame: f,
+        stored: a / n.max(1) as f64,
+        direct: d / n.max(1) as f64,
+        missing: ss.missing,
+        black: ss.still_black,
+        unbaked_inner,
+        hit_unbaked,
+        sky_cast: cast as u32,
+        sky_open: open / cast.max(1) as f64,
+    };
+    println!(
+        "reading: frame {f}: pending {}, coarse {}, {n} hits, stored {:.4e}, direct {:.4e}, sky ray cast at {cast} (mean open {:.4}), missing {} black {} fallback {}, mirrored {}, queue depth {} baked {} unbaked {} waiting reach {}, unbaked within the full radius by reach {}, hit chunks with no block {}",
+        gpu.pending_chunks(),
+        st.coarse,
+        read.stored,
+        read.direct,
+        read.sky_open,
+        ss.missing,
+        ss.still_black,
+        ss.fallback,
+        gpu.mirrored_chunks(),
+        st.depth,
+        st.baked,
+        st.unbaked,
+        st.waiting_reach,
+        read.unbaked_inner,
+        read.hit_unbaked,
+    );
+    read
 }
 
 /// [`streamed`]'s frame: 320 x 180, LOD at the full radius `r_full`, manual exposure 1, the

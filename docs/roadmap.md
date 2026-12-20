@@ -575,6 +575,13 @@ work), and the light (real-time GI standing in for the baked occlusion).
   [Plan 0126](plans/done/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md)
   (closed 2026-12-03, v0.94.0; `apps/` only, no milestone of its own) gave the testbed cave's
   ore three brightnesses per vein, a rare beacon among them, lit by the same store and bloom.
+  [Plan 0165](plans/done/0165-fresh-hole-dig-landing-and-bake-parity.md) (**closed 2026-12-20**;
+  no new ADR, `+0` knobs) eliminated `fresh_hole` scene B dig 5's `D+3` white-ring flash via
+  whole-dig ring-1 splitting, `held_whole` summary clearing, vertical-face azimuth shift and
+  cross-border `up` borrowing, closed chunk `[2, 0, 0]` dirty-neighbour bake parity by marking
+  in-flight ring-3 neighbours stale, and added per-frame device polling across shared GPU test
+  steppers with causal `the_underground_eye_streamed` sky-gating coverage, turning the weekly
+  soak 100% green.
 - **Headless proof:** irradiance in a closed test box matches an analytic value within a stated
   tolerance; a carve invalidates exactly the touched history region.
 - **Visible proof:** golden images of a dark cave with one emissive vein, before and after a
@@ -685,6 +692,14 @@ a cheap query.
   holds; a posed entity baked onto the world grid and stamped through the op log, so a corpse
   is part of the map (Plan 0085, approved 2026-11-16; ADR-0068, ADR-0069).
   Per-entity voxel damage stays out (`docs/backlog.md`).
+- Smooth spider crawl support surface:
+  [Plan 0162](plans/done/0162-smooth-spider-crawl-support-surface.md) (**closed 2026-12-20**; no new
+  ADR, `+0` knobs): deterministic Q14 fixed-point support easing in `svet_sim::SurfaceMover`
+  across 1–2 voxel terrain risers with zero floats and zero solid-voxel penetration, eliminating
+  dwell/reversal stalls on 1-in-3 staircases and outdoor hills while cutting peak single-tick
+  normal snaps by `96.8 %` and vertical jerk by `65–94 %` (`0.662 us` flat / `1.104 us` cube
+  edge, `<= 20 us` NFR §8), verified monotonic across `50/60/120 Hz` `DisplayPose::between` and
+  approved by eye on outdoor hills.
 - Rigs over 16 parts and entity sockets:
   [Plan 0163](plans/done/0163-rigs-over-16-parts-and-entity-sockets.md) (**closed 2026-12-20**;
   ADR-0123 accepted, Outcome): `MAX_PARTS` raised from `16` to `32` via conservative per-part

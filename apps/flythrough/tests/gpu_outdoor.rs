@@ -193,31 +193,66 @@ fn the_underground_eye_reads_no_sky() {
     }
 }
 
-/// Plan 0086 Phase 10 bar 1: the young visibility pair forgets the leak.
+/// Plan 0086 Phase 10 bar 1 & Plan 0165 Phase 3: the young visibility pair forgets the leak.
 /// [`reading::underground_streamed`] at full radius 6 and one sky ray (the run-12 eye underground
 /// at noon, reached as by a jump) under the column wait's default, off (Phase 18 bar 4: a chunk
-/// may bake provisionally before its columns are final): the hit pixels' mean direct part reads
-/// under 0.05 by frame 60 and under 0.02 at frame 240; frames 1 to 30 are printed (a brief
-/// provisional leak is allowed there). Stepped by count (`support::streamed::Streamed::stepped`):
-/// each frame takes every chunk its update queued and waits on the device after its step.
+/// may bake provisionally before its columns are final). The outer `(6, 8)` ball is held behind
+/// a causal arrival gate until frame 5 so frames `1..5` render the unbaked `(1, 1)` spawn arrival
+/// with nonzero sky gating/leak before release; after release, the hit pixels' mean direct part
+/// reads under 0.05 by frame 60 and under 0.02 at frame 240 with zero leak.
 #[test]
 #[ignore = "soak"]
 fn the_underground_eye_streamed() {
+    const RELEASE_AT: u32 = 5;
     let frames: Vec<u32> = (1..=30).chain([60, 240]).collect();
-    let reads = reading::underground_streamed(6, 1, &frames, true);
+    let reads = reading::underground_streamed(6, 1, &frames, true, Some(RELEASE_AT));
     let Some(last) = reads.last() else {
         return;
     };
-    let at = |f: u32| reads.iter().find(|r| r.frame == f).expect("read").direct;
-    let early: Vec<String> = (1..=30).map(|f| format!("{:.4}", at(f))).collect();
+    let at = |f: u32| reads.iter().find(|r| r.frame == f).expect("read");
+    let early: Vec<String> = (1..=30).map(|f| format!("{:.4}", at(f).direct)).collect();
+    let pre_max_direct = reads
+        .iter()
+        .filter(|r| r.frame < RELEASE_AT)
+        .map(|r| r.direct)
+        .fold(0.0f64, f64::max);
+    let pre_max_open = reads
+        .iter()
+        .filter(|r| r.frame < RELEASE_AT)
+        .map(|r| r.sky_open)
+        .fold(0.0f64, f64::max);
+    let pre_max_cast = reads
+        .iter()
+        .filter(|r| r.frame < RELEASE_AT)
+        .map(|r| r.sky_cast)
+        .max()
+        .unwrap_or(0);
+    let pre_max_unbaked = reads
+        .iter()
+        .filter(|r| r.frame < RELEASE_AT)
+        .map(|r| r.hit_unbaked)
+        .max()
+        .unwrap_or(0);
+    println!(
+        "pre-release (frames 1..{RELEASE_AT}): max direct {pre_max_direct:.4}, max sky_open {pre_max_open:.4}, max sky_cast {pre_max_cast}, max hit_unbaked {pre_max_unbaked}"
+    );
     println!(
         "direct at frames 1 to 30 [{}], 60 {:.4}, 240 {:.4}",
         early.join(", "),
-        at(60),
+        at(60).direct,
         last.direct
     );
-    assert!(at(60) < 0.05, "frame 60: {}", at(60));
-    assert!(at(240) < 0.02, "frame 240: {}", at(240));
+    assert!(
+        pre_max_unbaked > 0 && pre_max_cast > 0 && pre_max_open > 0.01,
+        "gated unbaked arrival before frame {RELEASE_AT} must exercise sky gating: hit_unbaked {pre_max_unbaked}, sky_cast {pre_max_cast}, sky_open {pre_max_open:.4}, direct {pre_max_direct:.4}"
+    );
+    assert!(at(60).direct < 0.05, "frame 60: {}", at(60).direct);
+    assert!(at(240).direct < 0.02, "frame 240: {}", at(240).direct);
+    assert!(
+        last.sky_open == 0.0,
+        "frame 240 must have zero sky leak: sky_open {:.4}",
+        last.sky_open
+    );
 }
 
 mod reading {
@@ -432,16 +467,19 @@ mod reading {
             1,
             &[1, 3, 10, 30, 60, 120, 240, 480, 720, 960, 1440, 1920],
             false,
+            None,
         );
     }
 
     /// [`streamed`] at the run-12 eye underground at noon, facing +x, full radius `r`, stepped
-    /// by count when `stepped` (`support::streamed::Streamed::stepped`).
+    /// by count when `stepped` (`support::streamed::Streamed::stepped`), and optionally holding
+    /// the outer `(r_full, r_lod)` arrival until `release_at`.
     pub(super) fn underground_streamed(
         r: i32,
         rays: u32,
         reads: &[u32],
         stepped: bool,
+        release_at: Option<u32>,
     ) -> Vec<support::streamed::StreamedRead> {
         let source = std::sync::Arc::new(flythrough::outdoor::OutdoorSource::new(1));
         let camera = flythrough::Pose {
@@ -464,6 +502,7 @@ mod reading {
             reads: reads.to_vec(),
             hold: None,
             stepped,
+            release_at,
         })
     }
 
