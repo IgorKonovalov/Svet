@@ -243,7 +243,23 @@ impl MenuHost for Sink {
                 }
             }
             Activated::Action(act) => self.acts.push(act),
-            Activated::Refused(_) | Activated::Choose { .. } | Activated::Assign { .. } => {}
+            Activated::Choose { item } => {
+                if !self.modes.walkers.belt.filled() {
+                    let structures = self.modes.structures.order();
+                    let order = crate::entities::belt::entity_order(&self.modes.walkers.library);
+                    self.modes.walkers.belt.fill(&order, &structures);
+                }
+                let belt = &mut self.modes.walkers.belt;
+                let s = match belt.slot_of(item) {
+                    Some(s) => s,
+                    None => {
+                        belt.assign(belt.selected, item);
+                        belt.selected
+                    }
+                };
+                belt.select(s, self.now_ms);
+            }
+            Activated::Refused(_) | Activated::Assign { .. } => {}
         }
     }
 

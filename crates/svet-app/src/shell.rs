@@ -176,6 +176,24 @@ pub enum RedrawPlan {
     WaitUntil(Instant),
 }
 
+/// Fallback frame interval (~30 Hz) used while the window is unfocused and the app is still
+/// actively loading, streaming or baking (`idle_redraw_interval().is_none()`), avoiding Wayland
+/// compositor frame-callback starvation without spinning unthrottled (Plan 0169 Phase 4b).
+pub const UNFOCUSED_ACTIVE_INTERVAL: Duration = Duration::from_millis(33);
+
+/// Whether the shell should call `Window::pre_present_notify()` before presenting a frame.
+/// Skipped when the window is unfocused so Wayland compositors that stop delivering
+/// `wl_surface.frame` callbacks to unfocused windows cannot pause background loading, streaming
+/// or baking (Plan 0169 Phase 4b).
+pub fn should_request_frame_callback(
+    pacing: Pacing,
+    focused: bool,
+    idle_interval: Option<Duration>,
+) -> bool {
+    let _ = idle_interval;
+    pacing.frame_callback() && focused
+}
+
 /// Decides whether `about_to_wait` requests a redraw now or sleeps until a deadline.
 /// When `idle_interval` is `Some(interval)` and `wake_now` is `false`, the shell sleeps until
 /// `last_frame + interval` (such as a 1 Hz glance heartbeat) and wakes immediately on any input
@@ -188,12 +206,47 @@ pub fn plan_redraw(
     idle_interval: Option<Duration>,
     wake_now: bool,
 ) -> RedrawPlan {
+    plan_redraw_for_focus(
+        now,
+        last_frame,
+        next_deadline,
+        pacing,
+        idle_interval,
+        wake_now,
+        true,
+    )
+}
+
+/// Focus-aware redraw scheduler used by [`Shell::about_to_wait`] (Plan 0169 Phase 4b).
+/// While unfocused and unsettled (`!focused && idle_interval.is_none()`) under compositor-paced
+/// modes, schedules a ~30 Hz (`UNFOCUSED_ACTIVE_INTERVAL`) `WaitUntil` fallback instead of
+/// blocking on compositor frame callbacks so loading, streaming and baking finish in the
+/// background. Once settled (`idle_interval == Some(interval)`), keeps the `1 Hz` idle sleep.
+pub fn plan_redraw_for_focus(
+    now: Instant,
+    last_frame: Option<Instant>,
+    next_deadline: Option<Instant>,
+    pacing: Pacing,
+    idle_interval: Option<Duration>,
+    wake_now: bool,
+    focused: bool,
+) -> RedrawPlan {
     if let Some(interval) = idle_interval {
         if wake_now {
             return RedrawPlan::RedrawNow(pacing.control_flow());
         }
         if let Some(last) = last_frame {
             let at = last + interval;
+            if now < at {
+                return RedrawPlan::WaitUntil(at);
+            }
+        }
+        return RedrawPlan::RedrawNow(ControlFlow::Wait);
+    }
+    if !focused && pacing.frame_callback() {
+        if let Some(last) = last_frame {
+            let fallback = last + UNFOCUSED_ACTIVE_INTERVAL;
+            let at = next_deadline.map_or(fallback, |d| d.max(fallback));
             if now < at {
                 return RedrawPlan::WaitUntil(at);
             }
@@ -640,6 +693,11 @@ impl WindowGate {
         }
     }
 
+    /// Whether the window currently has OS focus.
+    pub(crate) fn is_focused(&self) -> bool {
+        self.focused
+    }
+
     /// Whether either physical surface dimension is zero (minimized / iconified).
     pub(crate) fn is_minimized(&self) -> bool {
         self.size[0] == 0 || self.size[1] == 0
@@ -936,9 +994,8 @@ impl<A: App> Shell<A> {
         if !self.app.splash(&state.gpu, &view) {
             return;
         }
-        if self.config.pacing.frame_callback() {
-            state.window.pre_present_notify();
-        }
+        // Skip `pre_present_notify` on the one-shot splash frame so switching workspaces during
+        // `App::init` never leaves the first world redraw waiting on a Wayland frame callback.
         state.gpu.queue.present(texture);
         self.presented = true;
         self.mark("first frame presented (the splash)");
@@ -985,7 +1042,8 @@ impl<A: App> Shell<A> {
         let flow = self.app.frame(&state.gpu, &self.input, dt, &view);
         self.input.end_frame();
         let tp = now();
-        if self.config.pacing.frame_callback() {
+        let idle = self.app.idle_redraw_interval();
+        if should_request_frame_callback(self.config.pacing, self.gate.is_focused(), idle) {
             state.window.pre_present_notify();
         }
         state.gpu.queue.present(texture);
@@ -1109,13 +1167,14 @@ impl<A: App> ApplicationHandler for Shell<A> {
             event_loop.set_control_flow(ControlFlow::Wait);
             return;
         }
-        let plan = plan_redraw(
+        let plan = plan_redraw_for_focus(
             now(),
             self.last_frame,
             self.next_deadline,
             self.config.pacing,
             self.app.idle_redraw_interval(),
             self.wake_now,
+            self.gate.is_focused(),
         );
         match plan {
             RedrawPlan::WaitUntil(at) => event_loop.set_control_flow(ControlFlow::WaitUntil(at)),

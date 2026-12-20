@@ -74,3 +74,110 @@ fn free_cursor_app_starts_unlocked_and_syncs_immediately_on_transition() {
     assert_eq!(unlocked.sync(&unlocked_app), None);
     assert_eq!(unlocked.current(), Cursor::Grabbed);
 }
+
+/// Plan 0169 Phase 4b: while unfocused and unsettled (`!focused && idle_redraw_interval.is_none()`),
+/// compositor-paced apps skip Wayland `pre_present_notify()` frame callbacks and schedule a ~30 Hz
+/// `WaitUntil` fallback so loading, streaming and baking finish in the background; once settled,
+/// unfocused windows keep the `1 Hz` `WaitUntil` idle sleep.
+#[test]
+#[allow(
+    clippy::disallowed_methods,
+    reason = "anchor instant for shell redraw scheduling test"
+)]
+fn unfocused_loading_avoids_frame_callback_stall_while_settled_sleeps_at_1hz() {
+    use std::time::{Duration, Instant};
+    use svet_app::Pacing;
+    use svet_app::shell::{
+        RedrawPlan, UNFOCUSED_ACTIVE_INTERVAL, plan_redraw_for_focus, should_request_frame_callback,
+    };
+    use svet_app::winit::event_loop::ControlFlow;
+
+    let t0 = Instant::now();
+    let hz1 = Duration::from_secs(1);
+
+    // Focused + unsettled under Compositor pacing uses compositor frame callbacks and Poll.
+    assert!(should_request_frame_callback(
+        Pacing::Compositor,
+        true,
+        None
+    ));
+    assert_eq!(
+        plan_redraw_for_focus(
+            t0 + Duration::from_millis(5),
+            Some(t0),
+            None,
+            Pacing::Compositor,
+            None,
+            false,
+            true
+        ),
+        RedrawPlan::RedrawNow(ControlFlow::Poll)
+    );
+
+    // Unfocused + unsettled (`idle_interval == None`) skips frame callbacks and paces at ~30 Hz
+    // so Wayland/Hyprland frame-callback starvation cannot pause startup loading or baking.
+    assert!(!should_request_frame_callback(
+        Pacing::Compositor,
+        false,
+        None
+    ));
+    assert_eq!(
+        plan_redraw_for_focus(t0, None, None, Pacing::Compositor, None, false, false),
+        RedrawPlan::RedrawNow(ControlFlow::Wait)
+    );
+    assert_eq!(
+        plan_redraw_for_focus(
+            t0 + Duration::from_millis(10),
+            Some(t0),
+            None,
+            Pacing::Compositor,
+            None,
+            false,
+            false
+        ),
+        RedrawPlan::WaitUntil(t0 + UNFOCUSED_ACTIVE_INTERVAL)
+    );
+    assert_eq!(
+        plan_redraw_for_focus(
+            t0 + UNFOCUSED_ACTIVE_INTERVAL,
+            Some(t0),
+            None,
+            Pacing::Compositor,
+            None,
+            false,
+            false
+        ),
+        RedrawPlan::RedrawNow(ControlFlow::Wait)
+    );
+
+    // Unfocused + settled (`idle_interval == Some(1s)`) preserves the 1 Hz WaitUntil idle sleep.
+    assert!(!should_request_frame_callback(
+        Pacing::Compositor,
+        false,
+        Some(hz1)
+    ));
+    assert_eq!(
+        plan_redraw_for_focus(
+            t0 + Duration::from_millis(200),
+            Some(t0),
+            None,
+            Pacing::Compositor,
+            Some(hz1),
+            false,
+            false
+        ),
+        RedrawPlan::WaitUntil(t0 + hz1)
+    );
+    assert_eq!(
+        plan_redraw_for_focus(
+            t0 + hz1,
+            Some(t0),
+            None,
+            Pacing::Compositor,
+            Some(hz1),
+            false,
+            false
+        ),
+        RedrawPlan::RedrawNow(ControlFlow::Wait)
+    );
+}

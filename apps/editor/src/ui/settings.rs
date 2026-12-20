@@ -231,10 +231,9 @@ pub fn current_choice(e: &EntryRow) -> &str {
 
 /// Trailing unit word of a numeric entry (`"m"` of `"dig radius 0.5 m"`), if any.
 fn unit_of(e: &EntryRow) -> Option<&str> {
-    e.words
-        .rsplit(' ')
-        .next()
-        .filter(|u| u.parse::<f64>().is_err() && *u != e.label)
+    e.words.rsplit(' ').next().filter(|u| {
+        u.parse::<f64>().is_err() && *u != e.label && !u.chars().any(|c| c.is_ascii_digit())
+    })
 }
 
 /// Draws `panel`'s items into `ui` and pushes the line each click sends into `send`: `flip`
@@ -296,7 +295,7 @@ fn draw_item(
 }
 
 /// Draws a `ComboBox` for `e`'s pipe-separated choices and pushes `set\t<label>\t<choice>` on
-/// selection (used by both the Inspector and the top-left viewport pill).
+/// selection (used by both the Inspector and the top toolbar).
 pub fn draw_combo(
     ui: &mut egui::Ui,
     e: &EntryRow,
@@ -309,16 +308,24 @@ pub fn draw_combo(
     }
     let current = current_choice(e);
     let shown = if show_label {
-        current.to_owned()
+        if current == e.label {
+            "select...".to_owned()
+        } else {
+            current.to_owned()
+        }
     } else {
         e.words.clone()
     };
     egui::ComboBox::from_id_salt((salt, &e.label))
         .selected_text(shown)
-        .width(if show_label { 110.0 } else { 92.0 })
+        .width(if show_label { 124.0 } else { 110.0 })
         .show_ui(ui, |ui| {
             for choice in &e.choices {
-                if ui.selectable_label(choice == current, choice).clicked() && choice != current {
+                let selected =
+                    choice == current || current.split_whitespace().next() == Some(choice.as_str());
+                if ui.selectable_label(selected, choice).clicked()
+                    && (!selected || e.kind == Kind::Action)
+                {
                     send.push(set_choice(e, choice));
                 }
             }

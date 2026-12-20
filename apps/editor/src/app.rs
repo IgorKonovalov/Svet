@@ -4,10 +4,12 @@
 //! panel at one texel per pixel. A panel's click is a protocol line answered over the run in
 //! process ([`Flythrough::inspect_line`]).
 //!
-//! The input (ADR-0124): pointer starts free over panels and the 3D scene. Holding RMB inside
-//! the scene viewport grabs the cursor for `WASD`/`QE` flight and scroll-wheel speed until RMB
-//! release; holding MMB pans; Left-Click stays free for viewport tools. Pressing `Tab` (outside
-//! text edits) latches hands-free flight until `Esc` or `Tab`.
+//! The input (ADR-0124, Plan 0169 Phase 4b): pointer starts free over panels and the 3D scene.
+//! Clicking LMB inside the bare 3D viewport (outside panels, splitters, popups and overlay pills)
+//! focuses and grabs mouse+keyboard into the engine (`Esc` or `Tab` returns to `Cursor::Free`).
+//! Holding RMB inside the bare viewport also works for temporary flight (`WASD`/`QE`, wheel speed)
+//! until RMB release; holding MMB pans. Entering `F11` maximised view locks focus into the engine
+//! (`Tab` stays locked, `Esc` or `F11` exits back to the editor with `Cursor::Free`).
 
 use crate::chrome::{Chrome, ViewInput, glance_words};
 pub use crate::chrome::{Layout, snap};
@@ -289,10 +291,37 @@ impl<A: InspectApp> Editor<A> {
         self.chrome.splitter_dragging
     }
 
-    /// Toggles `F11` pure fullscreen view (hides all panels and viewport pills).
+    /// Toggles `F11` pure fullscreen view (hides all panels and viewport pills and locks engine
+    /// focus on entry; restores chrome and `Cursor::Free` on exit).
     pub fn toggle_full(&mut self) {
+        let was_active = self.chrome.view_input.active();
         self.chrome.toggle_full();
+        if self.chrome.view_input.active() {
+            self.clear_egui_focus();
+        } else if was_active {
+            self.release = true;
+        }
         self.input_dirty = true;
+    }
+
+    /// Exits `F11` maximised view if active, restoring editor chrome and `Cursor::Free`.
+    pub fn exit_full(&mut self) {
+        if !self.chrome.full {
+            return;
+        }
+        self.chrome.set_full(false);
+        self.release = true;
+        self.input_dirty = true;
+    }
+
+    /// Surrenders any focused `egui` widget (such as a search box) when the 3D viewport takes
+    /// focus so returning to the editor does not leave a stale text-edit focus.
+    fn clear_egui_focus(&self) {
+        self.ctx.memory_mut(|m| {
+            if let Some(id) = m.focused() {
+                m.surrender_focus(id);
+            }
+        });
     }
 
     /// Whether `F11` pure fullscreen view is active.
@@ -660,19 +689,45 @@ impl<A: InspectApp> Editor<A> {
         }
     }
 
-    /// Whether `pos` (in logical points) lies inside the 3D scene viewport and outside interactive
-    /// viewport overlay controls.
+    /// Guard width in logical points around resizable panel seams so splitter grabs can never
+    /// trigger viewport LMB/RMB focus.
+    fn splitter_guard_pt(&self) -> f32 {
+        self.ctx.global_style().interaction.resize_grab_radius_side + 3.0
+    }
+
+    /// Whether `pos` (in logical points) lies inside the bare 3D scene viewport and strictly
+    /// outside all `egui` panels, splitter handles, popups, floating windows, viewport pills and
+    /// overlay controls (Plan 0169 Phase 4b).
     fn pointer_in_scene(&self, pos: egui::Pos2) -> bool {
         let ppp = self.ctx.pixels_per_point().max(f32::EPSILON);
         let [x, y, w, h] = self.scene_px.map(|v| v as f32 / ppp);
-        egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h)).contains(pos)
-            && !self.chrome.pointer_in_viewport_ui(pos)
-            && !self.chrome.splitter_dragging
+        let rect = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h));
+        if !rect.contains(pos) {
+            return false;
+        }
+        if self.chrome.splitter_dragging
+            || self.chrome.pointer_in_viewport_ui(pos)
+            || self
+                .chrome
+                .pointer_in_splitter_margin(pos, rect, self.splitter_guard_pt())
+        {
+            return false;
+        }
+        if self.ctx.egui_is_using_pointer() || egui::Popup::is_any_open(&self.ctx) {
+            return false;
+        }
+        if let Some(layer) = self.ctx.layer_id_at(pos)
+            && layer.order != egui::Order::Background
+        {
+            return false;
+        }
+        true
     }
 
-    /// Routes one normalized viewport event through the RMB-hold flight / MMB-pan / `Tab`-latch
-    /// state machine (ADR-0124). Returns `Some(consumed)` when the event was fully handled without
-    /// forwarding to `egui`, or `None` when `egui` should receive it and `is_input` decides.
+    /// Routes one normalized viewport event through the LMB-focus / RMB-hold / MMB-pan /
+    /// `Tab`-latch / `F11`-maximised state machine (ADR-0124, Plan 0169 Phase 4b). Returns
+    /// `Some(consumed)` when handled without forwarding to `egui`, or `None` when `egui` should
+    /// receive it and `is_input` decides.
     pub fn handle_viewport_event(&mut self, event: ViewportEvent) -> Option<bool> {
         self.input_dirty = true;
         match event {
@@ -682,7 +737,9 @@ impl<A: InspectApp> Editor<A> {
             }
             ViewportEvent::Focused(false) => {
                 if self.chrome.view_input.active() {
-                    self.chrome.view_input = ViewInput::Free;
+                    if !self.chrome.full {
+                        self.chrome.view_input = ViewInput::Free;
+                    }
                     self.release = true;
                 }
                 return None;
@@ -692,7 +749,14 @@ impl<A: InspectApp> Editor<A> {
                 code: KeyCode::F11,
                 state: ElementState::Pressed,
             } => {
-                self.chrome.toggle_full();
+                self.toggle_full();
+                return Some(true);
+            }
+            ViewportEvent::Key {
+                code: KeyCode::Escape,
+                state: ElementState::Pressed,
+            } if self.chrome.full => {
+                self.exit_full();
                 return Some(true);
             }
             _ => {}
@@ -734,16 +798,20 @@ impl<A: InspectApp> Editor<A> {
                 Some(false)
             }
             ViewInput::Latched => {
-                if matches!(
-                    event,
-                    ViewportEvent::Key {
-                        code: KeyCode::Escape | KeyCode::Tab,
-                        state: ElementState::Pressed,
+                if let ViewportEvent::Key {
+                    code,
+                    state: ElementState::Pressed,
+                } = event
+                {
+                    if code == KeyCode::Tab && self.chrome.full {
+                        // In `F11` maximised view, `Tab` must not unfocus or open a hidden menu.
+                        return Some(true);
                     }
-                ) {
-                    self.chrome.view_input = ViewInput::Free;
-                    self.release = true;
-                    return Some(true);
+                    if matches!(code, KeyCode::Escape | KeyCode::Tab) {
+                        self.chrome.view_input = ViewInput::Free;
+                        self.release = true;
+                        return Some(true);
+                    }
                 }
                 Some(false)
             }
@@ -753,6 +821,15 @@ impl<A: InspectApp> Editor<A> {
                     .or_else(|| self.ctx.input(|i| i.pointer.latest_pos()));
                 let in_scene = pos.is_some_and(|p| self.pointer_in_scene(p));
                 match event {
+                    ViewportEvent::MouseButton {
+                        button: MouseButton::Left,
+                        state: ElementState::Pressed,
+                    } if in_scene => {
+                        self.chrome.view_input = ViewInput::Latched;
+                        self.clear_egui_focus();
+                        // Consume the focus-entry click so focusing the viewport does not dig.
+                        Some(true)
+                    }
                     ViewportEvent::MouseButton {
                         button: MouseButton::Right,
                         state: ElementState::Pressed,

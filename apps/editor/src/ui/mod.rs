@@ -54,7 +54,30 @@ impl Model {
         let replies = self.ask(line, link);
         self.console.push(format!("> {line}"));
         self.console.extend(replies.iter().cloned());
+        if let Some(page) = self.activated_readings_page(line, &replies) {
+            self.bottom.tab = bottom::Tab::Readings;
+            self.readings.focus_page = Some(page);
+        }
         replies
+    }
+
+    /// Detects when an `act` command enabled one of the host's readings pages (e.g. `<page> page`
+    /// -> `ok\t<page> page\t... on`), so the embedded editor opens the `Readings` dock tab and
+    /// promotes that page even though the host's bitmap HUD overlay is suppressed.
+    fn activated_readings_page(&self, line: &str, replies: &[String]) -> Option<String> {
+        let label = line.strip_prefix("act\t")?;
+        let head = label.strip_suffix(" page")?;
+        let turned_on = replies
+            .iter()
+            .any(|r| r.starts_with("ok\t") && r.ends_with(" on"));
+        if !turned_on {
+            return None;
+        }
+        if let Some(page) = self.pages.iter().find(|p| p.as_str() == head) {
+            return Some(page.clone());
+        }
+        // Any other `<name> page` action still opens Readings on the first advertised page.
+        self.pages.first().cloned()
     }
 
     /// Sends `line` over `link` without the console (the panels' own refresh): each reply into

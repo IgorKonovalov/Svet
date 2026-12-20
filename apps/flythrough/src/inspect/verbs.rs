@@ -138,15 +138,19 @@ pub(super) fn act(label: Option<&str>, host: &mut dyn MenuHost) -> String {
     }
 }
 
-/// Whether `e` reads `want` now: its words, its words without its label, its mode, or for a
-/// number its value without the unit.
+/// Whether `e` reads `want` now: its words, its words without its label (or leading `:`), its
+/// mode, or for a number its value without the unit.
 fn reads(e: &Entry, want: &str, host: &dyn MenuHost) -> bool {
     let (m, v) = (host.modes(), host.view());
     let number = e.number_words(m, &v);
+    let trimmed = number
+        .strip_prefix(':')
+        .map_or(number.as_str(), str::trim_start);
     e.words(m, &v) == want
         || number == want
+        || trimmed == want
         || e.value(m, &v).as_deref() == Some(want)
-        || (e.is_number() && number.split_whitespace().next() == Some(want))
+        || (e.is_number() && trimmed.split_whitespace().next() == Some(want))
 }
 
 /// `set LABEL WORDS`: a switch or a cycle flipped, or a number stepped, until it reads
@@ -159,7 +163,11 @@ pub(super) fn set(label: Option<&str>, want: Option<&str>, host: &mut dyn MenuHo
     let Some(want) = want else {
         return err(3, "set needs the words to reach");
     };
-    if reads(&e, want, host) {
+    let is_picker = matches!(
+        e.kind,
+        EntryKind::Action(a) if matches!(a.act, Act::Picker | Act::StructurePicker)
+    );
+    if !is_picker && reads(&e, want, host) {
         return done(&e, host, &[]);
     }
     if let Some(t) = flipped(&e) {
@@ -178,16 +186,107 @@ pub(super) fn set(label: Option<&str>, want: Option<&str>, host: &mut dyn MenuHo
                 Err(why) => err(3, why),
             };
         }
+        if a.act == Act::Picker {
+            return set_entity(&e, want, host);
+        }
+        if a.act == Act::StructurePicker {
+            return set_structure(&e, want, host);
+        }
     }
     err(1, format!("{}, not set", kind(&e)))
 }
 
+fn set_entity(e: &Entry, want: &str, host: &mut dyn MenuHost) -> String {
+    let found = host
+        .modes()
+        .walkers
+        .library
+        .entries
+        .iter()
+        .position(|entry| entry.name == want);
+    let Some(index) = found else {
+        let names: Vec<&str> = host
+            .modes()
+            .walkers
+            .library
+            .entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
+        return err(
+            3,
+            format!("no entity \"{want}\"; available: {}", names.join(", ")),
+        );
+    };
+    host.activate(Activated::Choose {
+        item: crate::entities::belt::Item::Entity(index),
+    });
+    let name = host
+        .modes()
+        .walkers
+        .library
+        .entries
+        .get(index)
+        .map_or(want, |entry| entry.name.as_str())
+        .to_owned();
+    host.show(e.label, format!("entity: {name}"));
+    format!("ok\t{}\t{}", e.label, field(&name))
+}
+
+fn set_structure(e: &Entry, want: &str, host: &mut dyn MenuHost) -> String {
+    let found = host
+        .modes()
+        .structures
+        .entries
+        .iter()
+        .position(|entry| entry.name == want);
+    let Some(index) = found else {
+        let names: Vec<&str> = host
+            .modes()
+            .structures
+            .entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect();
+        return err(
+            3,
+            format!("no structure \"{want}\"; available: {}", names.join(", ")),
+        );
+    };
+    host.activate(Activated::Choose {
+        item: crate::entities::belt::Item::Structure(index),
+    });
+    let name = host
+        .modes()
+        .structures
+        .entries
+        .get(index)
+        .map_or(want, |entry| entry.name.as_str())
+        .to_owned();
+    host.show(e.label, format!("structure: {name}"));
+    format!("ok\t{}\t{}", e.label, field(&name))
+}
+
+fn profile_matches(e: &Entry, want: &str, host: &dyn MenuHost) -> bool {
+    if reads(e, want, host) {
+        return true;
+    }
+    let number = e.number_words(host.modes(), &host.view());
+    let trimmed = number
+        .strip_prefix(':')
+        .map_or(number.as_str(), str::trim_start);
+    trimmed.split_whitespace().next() == Some(want)
+}
+
 fn set_profile(e: &Entry, want: &str, host: &mut dyn MenuHost) -> String {
+    if profile_matches(e, want, host) {
+        return done(e, host, &[]);
+    }
     let start = words(e, host);
     let mut states = vec![e.number_words(host.modes(), &host.view())];
-    for _ in 0..svet_render::Profile::ALL.len() {
+    for _ in 0..=svet_render::Profile::ALL.len() {
         host.activate(Activated::Action(Act::Profile));
-        if reads(e, want, host) {
+        if profile_matches(e, want, host) {
             return done(e, host, &[]);
         }
         if words(e, host) == start {

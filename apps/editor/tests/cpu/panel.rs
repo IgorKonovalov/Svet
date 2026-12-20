@@ -837,12 +837,128 @@ fn editor_defaults_to_compositor_pacing_unless_flag_overrides() {
     assert_eq!(fly_free.pacing(), svet_app::Pacing::Unthrottled);
 }
 
-/// Plan 0169 Phase 2: Left-Clicking inside `scene_rect` leaves `cursor() == Cursor::Free`, RMB
-/// press inside `scene_rect` grabs the cursor and forwards `WASD`/`QE` until RMB release restores
-/// `Cursor::Free`, MMB press pans until release, and `Tab` latches `Cursor::Grabbed` until `Esc`
-/// or `Tab`.
+/// Helper verifying `F11` maximized view focus rules: auto-lock on entry, `Tab` stays locked,
+/// `Esc` exits maximized cleanly restoring chrome & `Cursor::Free`, and `F11` toggles out cleanly.
+fn assert_f11_maximized_focus_rules(editor: &mut svet_editor::app::Editor<StubInspectApp>) {
+    use svet_app::winit::event::ElementState;
+    use svet_app::winit::keyboard::KeyCode;
+    use svet_app::{App, Cursor};
+    use svet_editor::app::ViewportEvent;
+    use svet_editor::chrome::ViewInput;
+
+    assert_eq!(
+        editor.handle_viewport_event(ViewportEvent::Key {
+            code: KeyCode::F11,
+            state: ElementState::Pressed,
+        }),
+        Some(true)
+    );
+    assert!(editor.is_full());
+    assert_eq!(editor.cursor(), Cursor::Grabbed);
+    assert_eq!(editor.view_input(), ViewInput::Latched);
+
+    assert_eq!(
+        editor.handle_viewport_event(ViewportEvent::Key {
+            code: KeyCode::Tab,
+            state: ElementState::Pressed,
+        }),
+        Some(true)
+    );
+    assert!(editor.is_full(), "Tab must not exit F11 maximized view");
+    assert_eq!(
+        editor.cursor(),
+        Cursor::Grabbed,
+        "Tab must not unfocus engine while in F11 maximized view"
+    );
+
+    assert_eq!(
+        editor.handle_viewport_event(ViewportEvent::Key {
+            code: KeyCode::Escape,
+            state: ElementState::Pressed,
+        }),
+        Some(true)
+    );
+    assert!(!editor.is_full(), "Esc must exit F11 maximized view");
+    assert_eq!(
+        editor.cursor(),
+        Cursor::Free,
+        "exiting F11 via Esc must restore Cursor::Free"
+    );
+
+    editor.handle_viewport_event(ViewportEvent::Key {
+        code: KeyCode::F11,
+        state: ElementState::Pressed,
+    });
+    assert!(editor.is_full() && editor.cursor() == Cursor::Grabbed);
+    editor.handle_viewport_event(ViewportEvent::Key {
+        code: KeyCode::F11,
+        state: ElementState::Pressed,
+    });
+    assert!(!editor.is_full() && editor.cursor() == Cursor::Free);
+}
+
+/// Helper verifying `egui` panels and resizable splitter seams never trigger viewport LMB focus.
+fn assert_panels_and_splitters_immune_to_lmb(
+    editor: &mut svet_editor::app::Editor<StubInspectApp>,
+    surface: [u32; 2],
+    [sx, sy, sw, sh]: [u32; 4],
+    center: egui::Pos2,
+) {
+    use svet_app::winit::event::{ElementState, MouseButton};
+    use svet_app::{App, Cursor};
+    use svet_editor::app::ViewportEvent;
+
+    let immune_points = [
+        ("top menu/toolbar", egui::pos2(100.0, 12.0)),
+        (
+            "inspector panel",
+            egui::pos2(surface[0] as f32 - 40.0, center.y),
+        ),
+        ("hierarchy panel", egui::pos2(40.0, center.y)),
+        ("left splitter seam", egui::pos2(sx as f32 + 2.0, center.y)),
+        (
+            "right splitter seam",
+            egui::pos2((sx + sw) as f32 - 2.0, center.y),
+        ),
+        (
+            "bottom splitter seam",
+            egui::pos2(center.x, (sy + sh) as f32 - 2.0),
+        ),
+    ];
+    for (name, pt) in immune_points {
+        editor.handle_viewport_event(ViewportEvent::CursorMoved(pt));
+        assert_eq!(
+            editor.handle_viewport_event(ViewportEvent::MouseButton {
+                button: MouseButton::Left,
+                state: ElementState::Pressed,
+            }),
+            None,
+            "{name} LMB must go to egui, not viewport focus"
+        );
+        assert_eq!(
+            editor.cursor(),
+            Cursor::Free,
+            "{name} LMB must keep cursor free"
+        );
+        assert!(!editor.view_has_input());
+        let _ = editor.handle_viewport_event(ViewportEvent::MouseButton {
+            button: MouseButton::Left,
+            state: ElementState::Released,
+        });
+    }
+}
+
+/// Plan 0169 Phases 2 & 4b:
+/// - LMB click inside the bare 3D viewport focuses & grabs (`Cursor::Grabbed`, `ViewInput::Latched`),
+///   consuming the focus-entry click while forwarding `WASD`/mouse until `Esc` or `Tab` frees.
+/// - RMB hold inside the bare viewport temporarily flies (`ViewInput::RmbFly`) until release;
+///   MMB hold pans (`ViewInput::MmbPan`) until release; `Tab` also latches hands-free flight.
+/// - Panel splitters (including their inner seam margin), `egui` panels, and viewport overlay
+///   controls are strictly immune to viewport focus/grab on LMB/RMB.
+/// - `F11` maximized view automatically locks focus, ignores `Tab` unfocus, and exits cleanly
+///   on `Esc` (or `F11`) restoring chrome and `Cursor::Free`.
 #[test]
-fn rmb_hold_flight_mmb_pan_tab_latch_and_free_lmb() {
+fn viewport_lmb_focus_rmb_hold_f11_lock_and_splitter_immunity() {
     use svet_app::winit::event::{ElementState, MouseButton};
     use svet_app::winit::keyboard::KeyCode;
     use svet_app::{App, Cursor};
@@ -857,24 +973,59 @@ fn rmb_hold_flight_mmb_pan_tab_latch_and_free_lmb() {
         surface,
         1.0 / 60.0,
     );
-    let [sx, sy, sw, sh] = editor.scene_rect();
+    let rect @ [sx, sy, sw, sh] = editor.scene_rect();
     let center = egui::pos2(sx as f32 + sw as f32 * 0.5, sy as f32 + sh as f32 * 0.5);
 
     assert_eq!(editor.cursor(), Cursor::Free);
+    assert_panels_and_splitters_immune_to_lmb(&mut editor, surface, rect, center);
+
+    // LMB inside bare 3D viewport focuses & grabs engine, consuming the entry click; Esc frees.
     editor.handle_viewport_event(ViewportEvent::CursorMoved(center));
-    let _ = editor.handle_viewport_event(ViewportEvent::MouseButton {
-        button: MouseButton::Left,
-        state: ElementState::Pressed,
-    });
-    assert_eq!(editor.cursor(), Cursor::Free);
-    assert!(!editor.view_has_input());
-    let _ = editor.handle_viewport_event(ViewportEvent::MouseButton {
-        button: MouseButton::Left,
-        state: ElementState::Released,
-    });
+    assert_eq!(
+        editor.handle_viewport_event(ViewportEvent::MouseButton {
+            button: MouseButton::Left,
+            state: ElementState::Pressed,
+        }),
+        Some(true)
+    );
+    assert_eq!(editor.cursor(), Cursor::Grabbed);
+    assert_eq!(editor.view_input(), ViewInput::Latched);
+    assert!(editor.view_has_input());
+    assert_eq!(
+        editor.handle_viewport_event(ViewportEvent::Key {
+            code: KeyCode::KeyW,
+            state: ElementState::Pressed,
+        }),
+        Some(false)
+    );
+    assert_eq!(
+        editor.handle_viewport_event(ViewportEvent::Key {
+            code: KeyCode::Escape,
+            state: ElementState::Pressed,
+        }),
+        Some(true)
+    );
     assert_eq!(editor.cursor(), Cursor::Free);
 
-    // RMB press inside scene_rect grabs cursor and forwards WASD/QE until release.
+    // LMB again focuses & grabs, Tab releases back to Cursor::Free.
+    assert_eq!(
+        editor.handle_viewport_event(ViewportEvent::MouseButton {
+            button: MouseButton::Left,
+            state: ElementState::Pressed,
+        }),
+        Some(true)
+    );
+    assert_eq!(editor.cursor(), Cursor::Grabbed);
+    assert_eq!(
+        editor.handle_viewport_event(ViewportEvent::Key {
+            code: KeyCode::Tab,
+            state: ElementState::Pressed,
+        }),
+        Some(true)
+    );
+    assert_eq!(editor.cursor(), Cursor::Free);
+
+    // RMB press inside bare scene_rect grabs cursor and forwards WASD/QE until release.
     let consumed = editor.handle_viewport_event(ViewportEvent::MouseButton {
         button: MouseButton::Right,
         state: ElementState::Pressed,
@@ -933,7 +1084,7 @@ fn rmb_hold_flight_mmb_pan_tab_latch_and_free_lmb() {
     );
     assert_eq!(editor.cursor(), Cursor::Free);
 
-    // Tab latches Cursor::Grabbed until Esc, then Tab again until Tab.
+    // Tab latches Cursor::Grabbed until Esc outside F11.
     assert_eq!(
         editor.handle_viewport_event(ViewportEvent::Key {
             code: KeyCode::Tab,
@@ -952,16 +1103,7 @@ fn rmb_hold_flight_mmb_pan_tab_latch_and_free_lmb() {
     );
     assert_eq!(editor.cursor(), Cursor::Free);
 
-    editor.handle_viewport_event(ViewportEvent::Key {
-        code: KeyCode::Tab,
-        state: ElementState::Pressed,
-    });
-    assert_eq!(editor.cursor(), Cursor::Grabbed);
-    editor.handle_viewport_event(ViewportEvent::Key {
-        code: KeyCode::Tab,
-        state: ElementState::Pressed,
-    });
-    assert_eq!(editor.cursor(), Cursor::Free);
+    assert_f11_maximized_focus_rules(&mut editor);
 }
 
 /// Counting `InspectApp` recording every protocol query for dirty-refresh assertions.
@@ -1223,7 +1365,8 @@ fn embedded_flag_viewport_pills_and_pure_f11() {
         "Editor::new must call set_embedded(true)"
     );
     editor.init_layout_for(surface);
-    // Frame 0 refreshes tree; Frame 1 draws all three pills (top-left, top-right timing, bottom).
+    // Frame 0 refreshes tree; Frame 1 draws the 2 viewport pills (top-right timing + bottom
+    // belt bar; top-left toolbar pill removed in Phase 4b so toolbar controls live only in the top bar).
     editor.step_ui_cpu(
         raw_input(surface, 1.0, 0.0, Vec::new()),
         surface,
@@ -1234,11 +1377,11 @@ fn embedded_flag_viewport_pills_and_pure_f11() {
         surface,
         1.0 / 60.0,
     );
-    assert_eq!(editor.pill_rects().len(), 3);
+    assert_eq!(editor.pill_rects().len(), 2);
     assert!(editor.timing_pill_rect().is_some());
     assert!(editor.gizmo_rect().is_some());
-    // Ensure no two viewport pills overlap.
-    let pills = editor.pill_rects();
+    // Ensure no two viewport pills overlap, and clicking any pill never focuses/grabs viewport.
+    let pills = editor.pill_rects().to_vec();
     for i in 0..pills.len() {
         for j in (i + 1)..pills.len() {
             assert!(
@@ -1248,10 +1391,23 @@ fn embedded_flag_viewport_pills_and_pure_f11() {
                 pills[j]
             );
         }
+        editor.handle_viewport_event(svet_editor::app::ViewportEvent::CursorMoved(
+            pills[i].center(),
+        ));
+        assert_eq!(
+            editor.handle_viewport_event(svet_editor::app::ViewportEvent::MouseButton {
+                button: svet_app::winit::event::MouseButton::Left,
+                state: svet_app::winit::event::ElementState::Pressed,
+            }),
+            None,
+            "clicking viewport pill {i} must not hijack viewport focus"
+        );
+        assert_eq!(editor.cursor(), svet_app::Cursor::Free);
     }
 
-    // F11 hides all side panels AND all viewport pills + gizmo.
+    // F11 hides all side panels AND all viewport pills + gizmo, and locks engine focus.
     editor.toggle_full();
+    assert_eq!(editor.cursor(), svet_app::Cursor::Grabbed);
     editor.step_ui_cpu(
         raw_input(surface, 1.0, 0.04, Vec::new()),
         surface,
@@ -1262,14 +1418,15 @@ fn embedded_flag_viewport_pills_and_pure_f11() {
     assert!(editor.timing_pill_rect().is_none());
     assert!(editor.gizmo_rect().is_none());
 
-    // Restoring F11 brings panels and pills back.
+    // Restoring F11 brings panels and pills back with a free cursor.
     editor.toggle_full();
+    assert_eq!(editor.cursor(), svet_app::Cursor::Free);
     editor.step_ui_cpu(
         raw_input(surface, 1.0, 0.06, Vec::new()),
         surface,
         1.0 / 60.0,
     );
-    assert_eq!(editor.pill_rects().len(), 3);
+    assert_eq!(editor.pill_rects().len(), 2);
 }
 
 /// Plan 0169 Phase 4: dragging a ranged `Number` slider or picking a `ComboBox` choice sends
@@ -1482,4 +1639,323 @@ fn live_scene_hierarchy_instances_and_flythrough_choices_and_slider_set() {
         ["ok\tdig radius\tdig radius 1.4 m"],
         "slider value 1.37 must snap to nearest discrete step 1.4 m"
     );
+}
+
+#[cfg(feature = "flythrough")]
+fn collect_texts_in_band(
+    shape: &egui::epaint::Shape,
+    min_y: f32,
+    max_y: f32,
+    out: &mut Vec<String>,
+) {
+    match shape {
+        egui::epaint::Shape::Text(t) if t.pos.y >= min_y && t.pos.y <= max_y => {
+            out.push(t.galley.text().to_owned());
+        }
+        egui::epaint::Shape::Vec(v) => {
+            for s in v {
+                collect_texts_in_band(s, min_y, max_y, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(feature = "flythrough")]
+fn assert_top_toolbar_and_pickers(
+    editor: &mut svet_editor::app::Editor<flythrough::app::Flythrough>,
+    surface: [u32; 2],
+) {
+    use svet_editor::app::InspectApp;
+
+    assert_eq!(editor.app().roles().toolbar, ["source", "profile", "view"]);
+    for label in editor.app().roles().toolbar {
+        let entry = editor
+            .model()
+            .tree
+            .entries
+            .iter()
+            .find(|e| e.label == *label)
+            .unwrap_or_else(|| panic!("missing toolbar entry {label}"));
+        assert!(
+            entry.choices.len() >= 2,
+            "toolbar entry {label} must be a ComboBox dropdown, got {:?}",
+            entry.choices
+        );
+    }
+
+    let mut toolbar_texts = Vec::new();
+    let ctx = egui::Context::default();
+    let mut chrome = svet_editor::chrome::Chrome {
+        roles: editor.app().roles(),
+        ..svet_editor::chrome::Chrome::default()
+    };
+    chrome.model.tree.entries = editor.model().tree.entries.clone();
+    chrome.held = editor.app().held();
+    let mut full = ctx.run_ui(raw_input(surface, 1.0, 0.0, Vec::new()), |ui| {
+        let _ = chrome.panels(ui, None, surface);
+    });
+    full.textures_delta.clear();
+    let toolbar_max_y = chrome.layout.top + chrome.layout.tools + 2.0;
+    let toolbar_min_y = chrome.layout.top - 1.0;
+    for clipped in &full.shapes {
+        collect_texts_in_band(
+            &clipped.shape,
+            toolbar_min_y,
+            toolbar_max_y,
+            &mut toolbar_texts,
+        );
+    }
+    assert!(
+        !toolbar_texts
+            .iter()
+            .any(|t| t.contains("belt next") || t.contains("belt before")),
+        "permanent top toolbar must not contain belt next / belt before: {toolbar_texts:?}"
+    );
+    assert!(
+        toolbar_texts
+            .iter()
+            .any(|t| t.contains("pause") || t.contains("play")),
+        "top toolbar must contain play/pause control: {toolbar_texts:?}"
+    );
+    assert!(
+        toolbar_texts.iter().any(|t| t.contains("step one tick")),
+        "top toolbar must contain step one tick control: {toolbar_texts:?}"
+    );
+    assert!(
+        editor.pill_rects().len() <= 2,
+        "duplicated top-left toolbar pill must be removed, got {:?}",
+        editor.pill_rects()
+    );
+
+    let (paused_0, tick_0) = editor.app().held().expect("held state");
+    let pause_rep = editor.send_inspect_line(if paused_0 { "play" } else { "pause" });
+    assert!(
+        pause_rep.first().is_some_and(|r| r.starts_with("ok\t")),
+        "{pause_rep:?}"
+    );
+    assert_ne!(editor.app().held().unwrap().0, paused_0);
+    let _ = editor.send_inspect_line("pause");
+    let step_rep = editor.send_inspect_line("step");
+    assert_eq!(
+        step_rep,
+        [format!("ok\tpaused\t{}", tick_0 + 1)],
+        "step must schedule one tick ahead of {tick_0}"
+    );
+    let _ = editor.send_inspect_line("play");
+
+    let entity_picker = editor
+        .model()
+        .tree
+        .entries
+        .iter()
+        .find(|e| e.label == "choose an entity")
+        .expect("choose an entity entry");
+    assert!(
+        entity_picker.choices.iter().any(|c| c == "walker")
+            && entity_picker.choices.iter().any(|c| c == "spider"),
+        "entities picker must list library entities, got {:?}",
+        entity_picker.choices
+    );
+    let struct_picker = editor
+        .model()
+        .tree
+        .entries
+        .iter()
+        .find(|e| e.label == "choose a structure")
+        .expect("choose a structure entry");
+    assert!(
+        struct_picker.choices.iter().any(|c| c == "chapel"),
+        "structures picker must list library structures, got {:?}",
+        struct_picker.choices
+    );
+}
+
+#[cfg(feature = "flythrough")]
+fn widget_command(group: &str, entry: &EntryRow, widget: Widget) -> String {
+    use svet_editor::ui::settings::{current_choice, format_number};
+
+    match widget {
+        Widget::Check { .. } => format!("flip\t{}", entry.label),
+        Widget::Cycle => {
+            if !entry.choices.is_empty() {
+                let cur = current_choice(entry);
+                let target = entry
+                    .choices
+                    .iter()
+                    .find(|c| c.as_str() != cur)
+                    .unwrap_or_else(|| {
+                        panic!(
+                            "cycle `{}` in `{group}` has no alternate choice (cur={cur:?}, choices={:?})",
+                            entry.label, entry.choices
+                        )
+                    });
+                format!("set\t{}\t{target}", entry.label)
+            } else {
+                format!("flip\t{}", entry.label)
+            }
+        }
+        Widget::Number { value, range } => {
+            if let (Some(cur), Some((lo, hi))) = (value, range) {
+                let (min, max) = if lo <= hi { (lo, hi) } else { (hi, lo) };
+                let target = if (max - cur).abs() >= (cur - min).abs() {
+                    max
+                } else {
+                    min
+                };
+                format!("set\t{}\t{}", entry.label, format_number(target))
+            } else {
+                format!("step\t{}\t+1", entry.label)
+            }
+        }
+        Widget::Action => {
+            if !entry.choices.is_empty() {
+                let cur = current_choice(entry);
+                let target = entry
+                    .choices
+                    .iter()
+                    .find(|c| c.as_str() != cur)
+                    .unwrap_or(&entry.choices[0]);
+                format!("set\t{}\t{target}", entry.label)
+            } else {
+                format!("act\t{}", entry.label)
+            }
+        }
+    }
+}
+
+/// Plan 0169 Phase 4b: verifies the top toolbar holds the single `source / profile / view`
+/// dropdowns without `belt next` / `belt before`, `entities` and `structures` Inspector tabs
+/// present real `egui` entity/structure pickers, and EVERY toolbar button and Inspector entry
+/// across all 13 tabs on a real `Flythrough` host is wired with zero enabled silent no-ops.
+#[cfg(feature = "flythrough")]
+#[test]
+fn every_editor_inspector_entry_is_wired_or_disabled() {
+    use svet_editor::app::Editor;
+    use svet_editor::ui::bottom::Tab;
+    use svet_editor::ui::settings;
+
+    let args = flythrough::cli::parse_args_from(["--level"].map(String::from).to_vec())
+        .expect("--level parses");
+    let mut fly =
+        flythrough::setup::flythrough(flythrough::app::start_clock(), args).expect("flythrough");
+    fly.start_cpu_run().expect("cpu run starts");
+
+    let surface = [1280, 720];
+    let mut editor = Editor::new(fly);
+    editor.init_layout_for(surface);
+    editor.step_ui_cpu(
+        raw_input(surface, 1.0, 0.0, Vec::new()),
+        surface,
+        1.0 / 60.0,
+    );
+    editor.step_ui_cpu(
+        raw_input(surface, 1.0, 0.02, Vec::new()),
+        surface,
+        1.0 / 60.0,
+    );
+
+    assert_top_toolbar_and_pickers(&mut editor, surface);
+
+    let all_panels = settings::panels(&editor.model().tree.entries, "");
+    assert_eq!(all_panels.len(), 13, "expected all 13 Inspector tabs");
+    let entry_labels: Vec<(String, String)> = all_panels
+        .iter()
+        .flat_map(|p| {
+            p.items
+                .iter()
+                .map(|i| (p.group.to_owned(), i.entry.label.clone()))
+        })
+        .collect();
+
+    let mut tested_enabled = 0usize;
+    let mut tested_disabled = 0usize;
+    for (group, label) in entry_labels {
+        let _ = editor.send_inspect_line("tree");
+        let entry = editor
+            .model()
+            .tree
+            .entries
+            .iter()
+            .find(|e| e.label == label)
+            .unwrap_or_else(|| panic!("missing live entry `{label}` in tab `{group}`"))
+            .clone();
+        let widget = settings::widget(&entry);
+        if entry.needs.is_some() {
+            assert!(
+                entry.needs.as_deref().is_some_and(|n| !n.trim().is_empty()),
+                "disabled entry `{}` in tab `{group}` must carry a non-empty reason",
+                entry.label
+            );
+            tested_disabled += 1;
+            continue;
+        }
+        tested_enabled += 1;
+        let gen_before = editor.app().state_generation();
+        let words_before = entry.words.clone();
+        let notice_before = editor.app().notice().map(str::to_owned);
+        let cmd = widget_command(&group, &entry, widget);
+        let replies = editor.send_inspect_line(&cmd);
+        assert!(
+            replies.first().is_some_and(|r| r.starts_with("ok\t")),
+            "enabled entry `{}` in tab `{group}` failed on `{cmd}`: {replies:?}",
+            entry.label
+        );
+        let gen_after = editor.app().state_generation();
+        let notice_after = editor.app().notice().map(str::to_owned);
+        let words_after = editor
+            .model()
+            .tree
+            .entries
+            .iter()
+            .find(|e| e.label == entry.label)
+            .map(|e| e.words.clone())
+            .unwrap_or_default();
+        assert!(
+            gen_after > gen_before || words_after != words_before || notice_after != notice_before,
+            "enabled entry `{}` in tab `{group}` was a silent no-op on `{cmd}` (replies={replies:?})",
+            entry.label
+        );
+        if group == "readings"
+            && entry.label.ends_with(" page")
+            && replies.first().is_some_and(|r| r.ends_with(" on"))
+        {
+            assert_eq!(editor.model().bottom.tab, Tab::Readings);
+            assert!(editor.model().readings.focus_page.is_some());
+        }
+    }
+    assert!(
+        tested_enabled >= 40,
+        "expected >= 40 enabled entries, tested {tested_enabled}"
+    );
+    assert!(
+        tested_disabled >= 10,
+        "expected >= 10 disabled entries, found {tested_disabled}"
+    );
+
+    // Dynamic preconditions become enabled and wired once satisfied (`drop a light` + pickers).
+    editor.step_ui_cpu(
+        raw_input(surface, 1.0, 0.04, Vec::new()),
+        surface,
+        1.0 / 60.0,
+    );
+    for (label, cmd) in [
+        ("bounce", "flip\tbounce"),
+        ("turn the ghost", "act\tturn the ghost"),
+        ("remove the newest", "act\tremove the newest"),
+    ] {
+        let entry = editor
+            .model()
+            .tree
+            .entries
+            .iter()
+            .find(|e| e.label == label)
+            .unwrap_or_else(|| panic!("missing {label}"));
+        assert!(entry.needs.is_none(), "`{label}` should now be enabled");
+        let rep = editor.send_inspect_line(cmd);
+        assert!(
+            rep.first().is_some_and(|r| r.starts_with("ok\t")),
+            "`{label}` failed on `{cmd}`: {rep:?}"
+        );
+    }
 }

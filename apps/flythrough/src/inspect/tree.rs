@@ -22,21 +22,31 @@ pub fn kind(e: &Entry) -> &'static str {
 /// line; an empty field is `-`.
 pub use svet_runtime::inspect::field;
 
-/// Pipe-separated enum choices for a cycle entry (`ComboBox` options in `svet-editor`, Plan 0169
-/// Phase 4). Returns an empty list for boolean `on`/`off` switches, numbers, and plain actions.
+/// Choice text for one state of `e`, stripping any leading `:` left when `e.words` formats as
+/// `<label>: <value>` so choices match `settings::current_choice` and `verbs::reads`.
+fn choice_word(e: &Entry, m: &Modes, v: &RunView) -> String {
+    let raw = e.number_words(m, v);
+    raw.strip_prefix(':')
+        .map_or(raw.as_str(), str::trim_start)
+        .to_owned()
+}
+
+/// Pipe-separated enum choices for cycle and picker entries (`ComboBox` options in `svet-editor`,
+/// Plan 0169 Phases 4 & 4b). Returns an empty list for boolean `on`/`off` switches, numbers, and
+/// plain actions.
 pub fn choices(e: &Entry, m: &Modes, v: &RunView) -> Vec<String> {
     match e.kind {
         EntryKind::Toggle(t) if t.number.is_none() => {
             let start = e.words(m, v);
             let mut probe = m.clone();
-            let mut out = vec![e.number_words(&probe, v)];
+            let mut out = vec![choice_word(e, &probe, v)];
             for _ in 0..32 {
                 (t.flip)(&mut probe, 0.0);
                 let w = e.words(&probe, v);
                 if w == start {
                     break;
                 }
-                let val = e.number_words(&probe, v);
+                let val = choice_word(e, &probe, v);
                 if !out.contains(&val) {
                     out.push(val);
                 }
@@ -53,6 +63,19 @@ pub fn choices(e: &Entry, m: &Modes, v: &RunView) -> Vec<String> {
         EntryKind::Action(a) if a.act == Act::NextSource => crate::cli::SOURCES
             .iter()
             .filter_map(|mode| mode.source_name().map(str::to_owned))
+            .collect(),
+        EntryKind::Action(a) if a.act == Act::Picker => m
+            .walkers
+            .library
+            .order()
+            .into_iter()
+            .filter_map(|i| m.walkers.library.entries.get(i).map(|e| e.name.clone()))
+            .collect(),
+        EntryKind::Action(a) if a.act == Act::StructurePicker => m
+            .structures
+            .order()
+            .into_iter()
+            .filter_map(|j| m.structures.entries.get(j).map(|e| e.name.clone()))
             .collect(),
         _ => Vec::new(),
     }

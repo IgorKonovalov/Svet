@@ -353,6 +353,27 @@ impl Flythrough {
         self.switching.is_none() && self.run.as_ref().is_some_and(Run::is_settled)
     }
 
+    /// Starts a bounded (`--level`) [`Run`] on the CPU without opening a window or GPU device,
+    /// for headless editor and `svet-inspect` integration tests (Plan 0169 Phase 4b).
+    pub fn start_cpu_run(&mut self) -> Result<(), String> {
+        if self.run.is_some() {
+            return Ok(());
+        }
+        match self.pending.take() {
+            Some(Pending::Level(handle)) => {
+                let world = handle
+                    .join()
+                    .map_err(|_| "level generator thread panicked".to_owned())??;
+                self.start_run(world, None);
+                Ok(())
+            }
+            other => {
+                self.pending = other;
+                Err("start_cpu_run requires a bounded --level pending world".to_owned())
+            }
+        }
+    }
+
     /// The streamed run, its world's build joined first when it is still on its thread.
     pub(crate) fn start_streamed_run(&mut self, pending: Pending) {
         let boxed = match pending {

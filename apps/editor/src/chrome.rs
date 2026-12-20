@@ -76,18 +76,21 @@ impl Layout {
     }
 }
 
-/// How the 3D scene viewport currently holds pointer and keyboard input (ADR-0124).
+/// How the 3D scene viewport currently holds pointer and keyboard input (ADR-0124, Plan 0169
+/// Phase 4b).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewInput {
-    /// Free pointer for `egui` panels, splitters, pills and Left-Click viewport tools.
+    /// Free pointer for `egui` panels, splitters, pills and toolbar controls.
     #[default]
     Free,
-    /// Right mouse button held over the scene viewport: mouselook + `WASD`/`QE` + wheel speed
-    /// until RMB release.
+    /// Right mouse button held over the scene viewport: temporary mouselook + `WASD`/`QE` + wheel
+    /// speed until RMB release.
     RmbFly,
     /// Middle mouse button held over the scene viewport: camera pan until MMB release.
     MmbPan,
-    /// `Tab` hands-free latch for trackpad flight or `Walk` playtesting until `Esc` or `Tab`.
+    /// Focused/latched engine input (LMB click in bare viewport, `Tab` latch, or `F11` maximized):
+    /// grabbed cursor + `WASD`/mouse active until `Esc` or `Tab` (`F11` disables `Tab` unfocus and
+    /// exits maximized on `Esc`).
     Latched,
 }
 
@@ -171,10 +174,24 @@ fn sized(panel: egui::Panel, size: f32, resizable: bool) -> egui::Panel {
 }
 
 impl Chrome {
-    /// `F11`: the scene takes the whole window (hiding panels and viewport pills), or restores
-    /// them.
+    /// Sets `F11` maximised pure view: entering locks focus/grab into the engine, exiting restores
+    /// the editor chrome with a free cursor (Plan 0169 Phase 4b).
+    pub fn set_full(&mut self, full: bool) {
+        if self.full == full {
+            return;
+        }
+        self.full = full;
+        self.view_input = if full {
+            ViewInput::Latched
+        } else {
+            ViewInput::Free
+        };
+    }
+
+    /// `F11`: the scene takes the whole window (hiding panels and viewport pills and locking
+    /// engine focus), or restores them with a free cursor.
     pub fn toggle_full(&mut self) {
-        self.full = !self.full;
+        self.set_full(!self.full);
     }
 
     /// Whether viewport overlay pills, overlay bar, and axis gizmo are drawn this frame.
@@ -185,6 +202,23 @@ impl Chrome {
     /// Whether `pos` (in logical points) hits any viewport pill or overlay control.
     pub fn pointer_in_viewport_ui(&self, pos: egui::Pos2) -> bool {
         self.overlay.pointer_in_controls(pos) || self.pill_rects.iter().any(|r| r.contains(pos))
+    }
+
+    /// Whether `pos` (in logical points) lies within `guard_pt` of any resizable panel splitter
+    /// seam bordering `scene_rect`, keeping splitter grabs immune to viewport LMB/RMB focus.
+    pub fn pointer_in_splitter_margin(
+        &self,
+        pos: egui::Pos2,
+        scene_rect: egui::Rect,
+        guard_pt: f32,
+    ) -> bool {
+        if self.full || !self.layout.resizable || guard_pt <= 0.0 {
+            return false;
+        }
+        let near_left = self.layout.left > 0.0 && (pos.x - scene_rect.min.x).abs() <= guard_pt;
+        let near_right = self.layout.right > 0.0 && (scene_rect.max.x - pos.x).abs() <= guard_pt;
+        let near_bottom = self.layout.dock > 0.0 && (scene_rect.max.y - pos.y).abs() <= guard_pt;
+        near_left || near_right || near_bottom
     }
 
     /// The run's hold in words: `playing, tick N` or `paused at tick N`.
@@ -264,9 +298,9 @@ impl Chrome {
         (send, px, overlay_changed)
     }
 
-    /// Draws the toggleable `egui` viewport pills over `r` (ADR-0124): top-left quick controls
-    /// from `roles.toolbar`, top-right FPS/CPU/Bake/GPU timing pill + overlay bar + axis gizmo,
-    /// and bottom placement belt bar from `roles.wheel`.
+    /// Draws the toggleable `egui` viewport pills over `r` (ADR-0124, Plan 0169 Phase 4b):
+    /// top-right FPS/CPU/Bake/GPU timing pill + overlay bar + axis gizmo, and bottom placement
+    /// belt bar from `roles.wheel`. (`source / profile / view` live exclusively in the top bar.)
     fn draw_viewport_pills(
         &mut self,
         ui: &mut egui::Ui,
@@ -283,46 +317,7 @@ impl Chrome {
             .corner_radius(6.0)
             .inner_margin(egui::Margin::symmetric(6, 2));
 
-        // 1. Top-left quick dropdown / button pill (host's `roles.toolbar`).
-        let toolbar_entries: Vec<EntryRow> = self
-            .roles
-            .toolbar
-            .iter()
-            .filter_map(|label| {
-                self.model
-                    .tree
-                    .entries
-                    .iter()
-                    .find(|e| e.label == *label)
-                    .cloned()
-            })
-            .collect();
-        if !toolbar_entries.is_empty() && r.width() > 120.0 && r.height() > 40.0 {
-            let max_w = (r.width() * 0.52).max(80.0);
-            let tl_rect = egui::Rect::from_min_size(
-                r.min + egui::vec2(PILL_PAD, PILL_PAD),
-                egui::vec2(max_w, 26.0),
-            );
-            let mut child = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(tl_rect)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
-            let inner = pill_frame.show(&mut child, |ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                ui.spacing_mut().button_padding = egui::vec2(5.0, 1.0);
-                for e in &toolbar_entries {
-                    if !e.choices.is_empty() {
-                        settings::draw_combo(ui, e, "pill_combo", false, send);
-                    } else if ui.small_button(&e.words).on_hover_text(&e.keys).clicked() {
-                        send.push(settings::press(e));
-                    }
-                }
-            });
-            self.pill_rects.push(inner.response.rect);
-        }
-
-        // 2. Top-right timing pill (FPS | CPU | Bake | GPU).
+        // 1. Top-right timing pill (FPS | CPU | Bake | GPU).
         let mut right_top_y = r.min.y + PILL_PAD;
         if let Some(g) = &self.glance {
             let font = egui::FontId::monospace(12.0);
@@ -492,8 +487,32 @@ impl Chrome {
                     .iter()
                     .filter(|e| e.kind == Kind::Action && groups.contains(&e.group.as_str()))
                 {
-                    if ui.button(&e.words).on_hover_text(&e.keys).clicked() {
-                        send.push(settings::press(e));
+                    let enabled = e.needs.is_none();
+                    if !e.choices.is_empty() {
+                        ui.add_enabled_ui(enabled, |ui| {
+                            ui.menu_button(&e.label, |ui| {
+                                for choice in &e.choices {
+                                    if ui.button(choice).clicked() {
+                                        send.push(settings::set_choice(e, choice));
+                                        ui.close();
+                                    }
+                                }
+                            });
+                        })
+                        .response
+                        .on_disabled_hover_text(e.needs.as_deref().unwrap_or_default());
+                    } else {
+                        let resp = ui
+                            .add_enabled(enabled, egui::Button::new(&e.words))
+                            .on_disabled_hover_text(e.needs.as_deref().unwrap_or_default());
+                        let resp = if !e.keys.is_empty() {
+                            resp.on_hover_text(&e.keys)
+                        } else {
+                            resp
+                        };
+                        if resp.clicked() {
+                            send.push(settings::press(e));
+                        }
                     }
                 }
             });
@@ -504,16 +523,21 @@ impl Chrome {
         });
         ui.separator();
         ui.weak(match self.view_input {
-            ViewInput::Free => "Hold RMB in view to fly, MMB to pan, Tab to latch",
+            ViewInput::Free => {
+                "Click view to focus (Esc/Tab frees), or hold RMB to fly, MMB to pan"
+            }
             ViewInput::RmbFly => "Flying (RMB): WASD/QE move, wheel speed, release RMB to stop",
             ViewInput::MmbPan => "Panning (MMB): drag to pan, release MMB to stop",
-            ViewInput::Latched => "Latched flight: Esc or Tab returns pointer",
+            ViewInput::Latched => "Viewport focused: WASD/mouse active, Esc or Tab returns pointer",
         });
     }
 
     /// The View menu's own rows: maximised pure view and viewport pills toggle.
     fn view_items(&mut self, ui: &mut egui::Ui) {
-        ui.checkbox(&mut self.full, "the view maximised (F11)");
+        let mut full = self.full;
+        if ui.checkbox(&mut full, "the view maximised (F11)").changed() {
+            self.set_full(full);
+        }
         let mut show_pills = !self.hide_pills;
         if ui.checkbox(&mut show_pills, "viewport pills").changed() {
             self.hide_pills = !show_pills;
@@ -532,18 +556,33 @@ impl Chrome {
         ui.separator();
     }
 
-    /// The toolbar: each of `TOOLBAR`'s entries as a button with its words, the hold, and the
-    /// wheel's moves.
+    /// The toolbar: the single `source / profile / view` dropdowns (`roles.toolbar`) and the
+    /// run's hold controls (placement belt stays in the bottom viewport pill, Plan 0169 Phase 4b).
     fn toolbar(&mut self, ui: &mut egui::Ui, send: &mut Vec<String>) {
-        let find = |label: &str| -> Option<&EntryRow> {
-            self.model.tree.entries.iter().find(|e| e.label == label)
-        };
-        for label in self.roles.toolbar {
-            if let Some(e) = find(label)
-                && ui.button(&e.words).on_hover_text(&e.keys).clicked()
-            {
-                send.push(settings::press(e));
-            }
+        let entries: Vec<EntryRow> = self
+            .roles
+            .toolbar
+            .iter()
+            .filter_map(|label| {
+                self.model
+                    .tree
+                    .entries
+                    .iter()
+                    .find(|e| e.label == *label)
+                    .cloned()
+            })
+            .collect();
+        for e in &entries {
+            let enabled = e.needs.is_none();
+            ui.add_enabled_ui(enabled, |ui| {
+                if !e.choices.is_empty() {
+                    settings::draw_combo(ui, e, "toolbar_combo", false, send);
+                } else if ui.button(&e.words).on_hover_text(&e.keys).clicked() {
+                    send.push(settings::press(e));
+                }
+            })
+            .response
+            .on_disabled_hover_text(e.needs.as_deref().unwrap_or_default());
         }
         ui.separator();
         ui.monospace(self.run_words());
@@ -558,17 +597,6 @@ impl Chrome {
         }
         if ui.button("step one tick").clicked() {
             send.push("step".to_owned());
-        }
-        ui.separator();
-        for label in self.roles.wheel {
-            if let Some(e) = find(label)
-                && ui
-                    .button(&e.words)
-                    .on_hover_text("the wheel's move")
-                    .clicked()
-            {
-                send.push(settings::press(e));
-            }
         }
     }
 

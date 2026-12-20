@@ -104,7 +104,7 @@ pub enum Widget<'a> {
 | 2: RMB-hold flight, `Tab` latch and dirty-driven `Model::refresh` | dev | done |
 | 3: Embedded bitmap-HUD suppression, `egui` viewport pills and pure `F11` | dev | done |
 | 4: Sliders, `ComboBox` choices and live Scene Hierarchy instances | dev | done |
-| 4b: Owner Phase 5 UX fixes, unfocused background loading and exhaustive button audit | dev | not started |
+| 4b: Owner Phase 5 UX fixes, unfocused background loading and exhaustive button audit | dev | done |
 | 5: Owner window on `svet-editor` smoothness, RMB navigation and HUD pills | human | not started |
 
 ### Notes
@@ -113,12 +113,13 @@ pub enum Widget<'a> {
 - Phase 2: also touched `crates/svet-runtime/src/inspect/session.rs` (`Host::state_generation`), `apps/flythrough/src/{app,setup}.rs`, `apps/flythrough/src/run/{mod,frame,keys,placement}.rs`, `apps/flythrough/src/inspect/session.rs`, `apps/flythrough/src/hud/menu/mod.rs` and `apps/flythrough/tests/cpu/menu.rs` (`KeyQ` in `FIXED_KEYS`), `apps/flythrough/src/test_support/unit.rs` (`state_gen` field), and `apps/editor/src/chrome.rs` (`ViewInput` enum and menu bar hint).
 - Phase 3: also touched `apps/flythrough/src/{setup.rs,run/mod.rs,run/keys.rs,test_support/unit.rs}` (`embedded` field and RMB fill suppression when embedded) and `apps/editor/src/ui/overlay.rs` (`draw_bar_in` anchor below top-right timing pill).
 - Phase 4: also touched `crates/svet-runtime/src/inspect/session.rs` (`focus` verb + `Host::focus`), `apps/flythrough/src/hud/modes.rs` & `apps/flythrough/src/run/placement.rs` (track `stamped_structures` for live hierarchy nodes), `apps/flythrough/src/inspect/{mod,session}.rs` (`MenuHost::{open_source, focus}` wiring), `apps/flythrough/tests/cpu/inspect.rs` (8- or 9-field `entry` line check), and `apps/editor/src/chrome.rs` (toolbar `ComboBox` widgets and scene `focus` forwarding).
+- Phase 4b: also touched `apps/flythrough/src/app.rs` (`Flythrough::start_cpu_run` for real-host CPU tests), `apps/flythrough/src/toggles.rs` & `apps/flythrough/src/toggles/needs.rs` (`Needs::{Light, Removable, Placing, FaceNormals}` gating unmet preconditions on `bounce`, `remove the newest`, `turn the ghost`, and `far normal`), `apps/flythrough/tests/cpu/menu.rs` (add placed light to `every_menu_only_entry_is_reached_by_its_words`), and `apps/editor/src/ui/readings.rs` (`focus_page` promotion when activating readings pages in embedded mode). Also fixed `verbs::reads` (`:`-prefixed choices like `bloom`) and `verbs::set_profile` (suffixed profile words like `portable +6, ...`) caught by the exhaustive audit.
 
 ### Close triggers
 
-- **Public API changed:** `svet_editor::app::InspectApp::{set_embedded, state_generation}`
+- **Public API changed:** `svet_editor::app::InspectApp::{set_embedded, state_generation}`, `svet_editor::app::Editor::exit_full`, `svet_editor::chrome::Chrome::{set_full, pointer_in_splitter_margin}`, `svet_app::shell::{UNFOCUSED_ACTIVE_INTERVAL, should_request_frame_callback, plan_redraw_for_focus}`
 - **Budget readings:** `docs/nfr.md` §2 RTX 3080 ABBA `svet-editor` CPU/GPU p50 and steady-state `allocs/frame`
-- **Tip check:** exit 0 at `e3f559e1` (`test-changed --profile quick --since main`, `svet-editor --no-default-features` 18/18, `gpu_editor` + soak on lavapipe & RTX, `gpu_hud_golden` on lavapipe, workspace `clippy -D warnings`, `cargo fmt --check`, `cargo deny check`, `ci-cheap.mjs` 22/22)
+- **Tip check:** exit 0 at Phase 4b (`test-changed --profile quick --since main`, `svet-editor --no-default-features` 18/18, `svet-editor --test cpu` 28/28, `svet-app --test cpu` 4/4, `gpu_editor` 3/3 + soak 1/1 on lavapipe & RTX, `gpu_hud_golden` 7/7 on lavapipe, workspace `clippy -D warnings`, `cargo fmt --check`, `cargo deny check`, `ci-cheap.mjs` 22/22)
 - **Outstanding `human` phases:** Phase 5
 
 ## Followups
