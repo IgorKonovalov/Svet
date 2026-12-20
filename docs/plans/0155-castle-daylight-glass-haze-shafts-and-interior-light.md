@@ -51,6 +51,12 @@ Phase 1 runs a diagnostic spike at the castle poses to separate dawn apse blotch
 - **Files touched:** `crates/svet-render/src/bake/`, `crates/svet-render/src/shaders/{bake,store_read,hit,light,shade,sky_aerial,composite,common}.wgsl`, `apps/castle/assets/materials.txt`, `crates/svet-render/tests/gpu_translucent.rs`, `apps/flythrough/tests/gpu_aerial.rs`, `docs/plans/logs/0155.md`
 - **Done when:** Re-rehearsed Runs 1, 2 and 6 (`live/rehearse-0155-4b/`) show smooth interior stone walls with zero 8-voxel pitch-black zig-zag blobs (`0155-p5-run6`), richer non-neon morning/noon stained glass with coloured volumetric shafts and softer glowing wall/floor colour patches, warm sunlit reveals, and Run 5 (`dusk-approach`), Run 7 (`cave-crossing`) and Run 8 (`tunnel-mouth`) preserved; all `gpu_translucent`, `gpu_aerial`, `gpu_sun`, `gpu_no_record`, `gpu_shader_portability` tests pass on lavapipe (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`) and RTX (`NVIDIA 615.78.08`); `ci-cheap.mjs` (`22/22`) passes; and `live/session0155.sh` is rebuilt and staged for a short Runs 1/2/6 Phase 5 re-check.
 
+### Phase 4c: Noise-free stained-glass projections, smooth dialed-back shafts, and doorway/oculus mist continuity
+- **Owner skill:** dev
+- **What:** Fix three visual artifacts from the Phase 4b window (`owner-stills/plan-0155/0155-p5-4b-*.jpg`): replace random frosted-glass sun taps in `sky_light.wgsl` with a fixed deterministic cross; fix `composite.wgsl::open_weight` / mist gating so doorways don't flood interiors and oculus floors don't pop white; clamp shaft marches to `t_hit`, dial down indoor dust/chroma, and remove the `4x4` Bayer plaid.
+- **Files touched:** `crates/svet-render/src/shaders/{sky_light,sky_aerial,composite}.wgsl`, `crates/svet-render/tests/gpu_translucent.rs`, `apps/flythrough/tests/gpu_aerial.rs`, `docs/plans/logs/0155.md`
+- **Done when:** Re-rehearsed stills (`live/rehearse-0155-4c/`) at `11:30` nave patches, `07:30` lancet shafts, dusk doorway outside/inside and porphyry oculus show zero confetti grain, zero Bayer plaid, subtle smooth shafts, and continuous doorway/oculus mist with neutral-or-faster RTX Floor GPU time; lavapipe + RTX GPU tests (`gpu_translucent`, `gpu_aerial`, `gpu_sun`, `gpu_no_record`, `gpu_shader_portability`) and `ci-cheap.mjs` (`22/22`) pass.
+
 ### Phase 5: Owner castle window across dawn, noon and dusk
 - **Owner skill:** human
 - **What:** Rehearse a dawn/noon/dusk castle sheet (`scripts/rehearse-window.mjs`) and run one live Linux window (`--source outdoor --castle` across `apse`, `nave`, `crossing`, `ward`, `approach`, `skyline`, plus cave `--castle-shot crossing` and tunnel mouth) verifying glass, shafts, closed-hall provisional sky glow and interior light.
@@ -105,6 +111,7 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
 |---|---|---|---|
 | 2026-12-19 | architect | Runs, 5–6 | Sequence Phases 2–6 after Plan 0156's near 3D sun walk (owner 3a); fold closed-hall sky-glow / `cave_mouth` window check and `cutaway_level.png` byte re-bless. |
 | 2026-12-20 | orchestrator (owner) | 4b / 5 | Recorded owner Phase 5 window verdict (Runs 2/4/5/7/8 passed, Run 7 cave hero noted for Plan `0157` README) and added Phase 4b to fix 8-voxel interior wall shadow blobs (`0155-p5-run{1,6}`) and polish morning stained-glass light, coloured shafts and softer wall/floor projections against `owner-stills/plan-0155/ref-stained-glass-*.jpg`. |
+| 2026-12-20 | orchestrator (owner) | 4c / 5 | Added Phase 4c from Phase 4b live window (`0155-p5-4b-*.jpg`): deterministic frosted-glass sun taps (zero confetti), continuous doorway/oculus mist gating in `composite.wgsl`, and smoother dialed-back `t_hit`-clamped shafts without `4x4` Bayer plaid. |
 
 ## Implementation log
 
@@ -115,6 +122,7 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
 | 3: Shadowed aerial haze and window light shafts | dev | done |
 | 4: Unbaked-nave sky firefly clamp and dawn interior indirect stability | dev | done |
 | 4b: Eliminate 8-voxel interior wall shadow blobs and polish morning stained-glass light and shafts | dev | done |
+| 4c: Noise-free stained-glass projections, smooth dialed-back shafts, and doorway/oculus mist continuity | dev | not started |
 | 5: Owner castle window across dawn, noon and dusk | human | not started |
 | 6: Re-bless castle goldens, refresh README stills and record NFR readings | dev | not started |
 
