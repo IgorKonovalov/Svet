@@ -68,7 +68,7 @@ fn impulse(world: &World, edge: i32, mix: MixSettings, parts: Parts, seconds: f6
     acoustics.set_reflections(parts.echoes);
     acoustics.set_reverb(parts.tail);
     for _ in 0..ROOM_RAYS / ROOM_RAYS_PER_UPDATE {
-        acoustics.update(world, world.materials(), &listener, &[], &mut |cmd| {
+        acoustics.update(world, &world.materials(), &listener, &[], &mut |cmd| {
             mixer.apply(cmd)
         });
     }
@@ -87,7 +87,7 @@ fn impulse(world: &World, edge: i32, mix: MixSettings, parts: Parts, seconds: f6
     ));
     acoustics.update(
         world,
-        world.materials(),
+        &world.materials(),
         &listener,
         &[(id, source)],
         &mut |cmd| {
@@ -194,7 +194,7 @@ fn fan_room(world: &World, edge: i32) -> (RoomEstimate, [ReverbLine; REVERB_LINE
     };
     let mut acoustics = Acoustics::new(mixer.clock());
     for _ in 0..ROOM_RAYS / ROOM_RAYS_PER_UPDATE {
-        acoustics.update(world, world.materials(), &listener, &[], &mut |cmd| {
+        acoustics.update(world, &world.materials(), &listener, &[], &mut |cmd| {
             mixer.apply(cmd)
         });
     }

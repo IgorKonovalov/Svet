@@ -189,7 +189,7 @@ impl Run {
             return;
         }
         if self.modes.lights.beacons.is_none() {
-            let kinds = crate::setup::ore_kinds(&self.args, self.world.materials());
+            let kinds = crate::setup::ore_kinds(&self.args, &self.world.materials());
             let mut b = crate::beacons::Beacons::new(self.args.seed, kinds, n);
             if let Some(b) = b.as_mut() {
                 b.intensity = self.args.light.beacon_intensity;
@@ -432,7 +432,7 @@ impl Run {
         let Some(w) = self.materials.as_mut() else {
             return;
         };
-        let Some(r) = w.poll(now_ms / 1000.0, self.world.materials()) else {
+        let Some(r) = w.poll(now_ms / 1000.0, &self.world.materials()) else {
             return;
         };
         let mut words = r.words();

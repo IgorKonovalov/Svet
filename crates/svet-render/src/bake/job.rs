@@ -252,7 +252,7 @@ pub(crate) fn run(
     settings: &BakeSettings,
     progress: &mut dyn FnMut(&BakeProgress),
 ) -> Result<BakeReport, BakeError> {
-    let classes = face_classes(run.world.materials());
+    let classes = face_classes(&run.world.materials());
     // The list, first: the pool's blocks are known before a sample is drawn.
     let mut listed = list_extent(run.world, extent, &classes);
     if settings.probe().reversed {
@@ -369,7 +369,7 @@ pub(crate) fn rebake(
         return Ok(DigReport::default());
     };
     let ring = dig_ring(boxes, piece);
-    let classes = face_classes(run.world.materials());
+    let classes = face_classes(&run.world.materials());
     let mut jobs = Vec::new();
     let mut end = store.end_words;
     let mut bricks = 0u64;

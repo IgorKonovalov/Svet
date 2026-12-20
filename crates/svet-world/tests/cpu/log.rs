@@ -417,9 +417,17 @@ fn every_tag_round_trips() {
         decode_error(&mut Reader::new(&[2, 9])),
         Err(WireError::UnknownKind(9))
     );
+    let cap_err = EditError::MaterialCapacity {
+        current: 4090,
+        requested: 12,
+        limit: MAX_MATERIALS as u32,
+    };
+    let mut cap_bytes = Vec::new();
+    encode_error(&mut cap_bytes, &cap_err);
+    assert_eq!(decode_error(&mut Reader::new(&cap_bytes)), Ok(cap_err));
     assert_eq!(
-        decode_error(&mut Reader::new(&[4, 0, 0, 0, 0])),
-        Err(WireError::UnknownKind(4))
+        decode_error(&mut Reader::new(&[5, 0, 0, 0, 0])),
+        Err(WireError::UnknownKind(5))
     );
 }
 
@@ -560,10 +568,11 @@ fn a_boundary_entry_is_13_bytes_and_round_trips() {
         ops: log,
         inputs: InputLog::new(),
         prefabs: PrefabRegistry::new(),
+        materials: Vec::new(),
     };
     let mut bytes = Vec::new();
     f.write_to(&mut bytes).unwrap();
-    assert_eq!(bytes.len(), 64 + 47 + 65 + 13 + 75);
+    assert_eq!(bytes.len(), 68 + 47 + 65 + 13 + 75);
     assert_eq!(&bytes[44..52], &4u64.to_le_bytes());
     assert_eq!(LogFile::read_from(&mut bytes.as_slice()), Ok(f));
 }
@@ -626,14 +635,15 @@ fn seqs_that_do_not_ascend_are_out_of_order() {
             ops: OpLog::new(),
             inputs: InputLog::new(),
             prefabs: PrefabRegistry::new(),
+            materials: Vec::new(),
         }
         .encode();
-        assert_eq!(bytes.len(), 64);
+        assert_eq!(bytes.len(), 68);
         bytes[44..52].copy_from_slice(&2u64.to_le_bytes());
         bytes.extend(&ops);
         assert_eq!(
             LogFile::decode(&bytes),
-            Err(WireError::OutOfOrder { at: 64 + 47 }),
+            Err(WireError::OutOfOrder { at: 68 + 47 }),
             "file, seqs 5, {second}"
         );
     }
@@ -706,18 +716,19 @@ fn file() -> LogFile {
         ops: three_entry_log(),
         inputs,
         prefabs: PrefabRegistry::new(),
+        materials: Vec::new(),
     }
 }
 
 #[test]
-fn a_log_file_round_trips_with_a_64_byte_header() {
+fn a_log_file_round_trips_with_a_68_byte_header() {
     let f = file();
     let mut bytes = Vec::new();
     f.write_to(&mut bytes).unwrap();
-    assert_eq!(f.header_len(), 64);
-    assert_eq!(bytes.len(), 64 + 47 + 65 + 75 + 17);
+    assert_eq!(f.header_len(), 68);
+    assert_eq!(bytes.len(), 68 + 47 + 65 + 75 + 17);
     assert_eq!(&bytes[0..4], b"VXEL");
-    assert_eq!(&bytes[4..8], &3u32.to_le_bytes());
+    assert_eq!(&bytes[4..8], &LOG_FORMAT.to_le_bytes());
     assert_eq!(&bytes[8..16], &0x5EED_0001u64.to_le_bytes());
     assert_eq!(&bytes[16..20], &1u32.to_le_bytes());
     assert_eq!(&bytes[20..24], &(-2i32).to_le_bytes());
@@ -725,6 +736,7 @@ fn a_log_file_round_trips_with_a_64_byte_header() {
     assert_eq!(&bytes[44..52], &3u64.to_le_bytes());
     assert_eq!(&bytes[52..60], &1u64.to_le_bytes());
     assert_eq!(&bytes[60..64], &0u32.to_le_bytes());
+    assert_eq!(&bytes[64..68], &0u32.to_le_bytes());
     assert_eq!(LogFile::read_from(&mut bytes.as_slice()), Ok(f));
 }
 
@@ -750,6 +762,7 @@ fn vault_file() -> (LogFile, u64) {
         ops,
         inputs: InputLog::new(),
         prefabs,
+        materials: Vec::new(),
     };
     (f, id)
 }
@@ -760,9 +773,9 @@ fn a_save_with_a_stamp_carries_its_prefab_in_the_header() {
     assert_eq!(Prefab::vault(16, 4).encoded_len(), 8_724);
     let bytes = f.encode();
     assert_eq!(&bytes[4..8], &LOG_FORMAT.to_le_bytes());
-    assert_eq!(LOG_FORMAT, 3);
-    assert_eq!(f.header_len(), 60 + 4 + 8 + 8_724);
-    assert_eq!(bytes.len(), 60 + 4 + 8 + 8_724 + 47 + 34);
+    assert_eq!(LOG_FORMAT, 4);
+    assert_eq!(f.header_len(), 60 + 4 + 8 + 8_724 + 4);
+    assert_eq!(bytes.len(), 60 + 4 + 8 + 8_724 + 4 + 47 + 34);
     assert_eq!(&bytes[60..64], &1u32.to_le_bytes());
     assert_eq!(&bytes[64..72], &id.to_le_bytes());
     assert_eq!(&bytes[72..76], &16u32.to_le_bytes());
@@ -789,7 +802,7 @@ fn a_format_1_file_still_decodes() {
     let f = file();
     let mut bytes = f.encode();
     bytes[4..8].copy_from_slice(&1u32.to_le_bytes());
-    bytes.drain(60..64);
+    bytes.drain(60..68);
     assert_eq!(bytes.len(), 60 + 47 + 65 + 75 + 17);
     assert_eq!(LogFile::decode(&bytes), Ok(f));
 }
@@ -854,7 +867,7 @@ fn a_log_file_with_a_wrong_header_is_refused() {
     bytes[0] = b'X';
     assert_eq!(LogFile::decode(&bytes), Err(WireError::BadMagic));
 
-    for format in [0u32, 4] {
+    for format in [0u32, 5] {
         let mut bytes = file().encode();
         bytes[4..8].copy_from_slice(&format.to_le_bytes());
         assert_eq!(
@@ -871,7 +884,7 @@ fn a_log_file_with_a_wrong_header_is_refused() {
     // The input entry starts after the header and three op entries.
     assert_eq!(
         LogFile::decode(&bytes[..bytes.len() - 1]),
-        Err(WireError::Truncated { at: 64 + 187 })
+        Err(WireError::Truncated { at: 68 + 187 })
     );
     let mut long = bytes.clone();
     long.push(0);
@@ -945,8 +958,8 @@ fn a_format_2_save_still_replays() {
     // Pinned on the dense form when the fixture was written.
     assert_eq!(replay(&f), 0x0e7d_734c_3109_70ef);
     let again = f.encode();
-    assert_eq!(&again[4..8], &3u32.to_le_bytes());
-    let g = LogFile::decode(&again).expect("its format-3 encoding decodes");
+    assert_eq!(&again[4..8], &LOG_FORMAT.to_le_bytes());
+    let g = LogFile::decode(&again).expect("its format-4 encoding decodes");
     assert_eq!(g, f);
     assert_eq!(replay(&g), 0x0e7d_734c_3109_70ef);
     assert!(
@@ -987,13 +1000,13 @@ fn a_prefab_record_with_a_hostile_size_is_refused() {
         Err(WireError::PrefabSize { at: 0 })
     );
     // A grid whose brick count overflows `usize`, and one of one brick more than the bytes
-    // left after the size (8 712 of content, 34 and 47 of entries: 8 793).
+    // left after the size (8 712 of content, 4 of materials count, 34 and 47 of entries: 8 797).
     assert_eq!(
         LogFile::decode(&with_size([half, half, half])),
         Err(WireError::Truncated { at: 0 })
     );
     assert_eq!(
-        LogFile::decode(&with_size([8 * 8_794, 8, 8])),
+        LogFile::decode(&with_size([8 * 8_798, 8, 8])),
         Err(WireError::Truncated { at: 0 })
     );
 

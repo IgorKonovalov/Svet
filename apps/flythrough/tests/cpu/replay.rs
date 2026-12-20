@@ -50,6 +50,7 @@ fn file_of(ops: OpLog, inputs: InputLog) -> LogFile {
         ops,
         inputs,
         prefabs: PrefabRegistry::new(),
+        materials: Vec::new(),
     }
 }
 
@@ -382,6 +383,7 @@ fn run_session(logic: Box<dyn svet_net::Logic>) -> (World, LogFile, Vec<(usize, 
         ops: server.ops().clone(),
         inputs: server.inputs().clone(),
         prefabs: server.prefabs().subset(server.ops().prefab_ids()),
+        materials: Vec::new(),
     };
     drop(server);
     drop(client);

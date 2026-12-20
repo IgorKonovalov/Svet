@@ -102,7 +102,7 @@ impl BakeQueue {
                 dug.push((c, near));
             }
         }
-        let classes = self.classes(run.world.materials());
+        let classes = self.classes(&run.world.materials());
         let listed = self.list_dug(run, &store.words, &boxes, &dug, &classes);
         for ((c, near), (faces, held, trace, ns)) in dug.into_iter().zip(listed) {
             self.held_trace.extend(trace);
@@ -286,7 +286,7 @@ impl BakeQueue {
         // The dig jobs already pending or open count against the two slices; the rest of the
         // loop does not, so a dig never waits behind the queue's own depth.
         let mut left: u64 = self.lp.dig_samples_left(|c| self.dig_open.contains_key(c));
-        let classes = self.classes(run.world.materials());
+        let classes = self.classes(&run.world.materials());
         let record = self.record_words();
         // A dig's ring bakes at the near tier's count whatever its chunk's band: the eye is on
         // it (ADR-0080 rule 2).

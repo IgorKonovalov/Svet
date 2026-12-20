@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use crate::collapse::{DropResult, PileResult, RemoveResult};
 use crate::edit::{EditError, EditOp, EditResult};
-use crate::log::{OpLog, OpResult};
-use crate::material::MaterialId;
+use crate::log::{LogFile, OpLog, OpResult};
+use crate::material::{Material, MaterialId};
 use crate::prefab::{Prefab, PrefabRegistry, Rot};
 use crate::{CellCoord, VoxelCoord, World};
 
@@ -215,6 +215,13 @@ impl WorldWriter {
         self.world.pile_rubble(cells, rubble, count, max_depth)
     }
 
+    /// Appends `rows` to the world's material table up to [`MAX_MATERIALS`](crate::MAX_MATERIALS),
+    /// assigning sequential [`MaterialId`]s without mutating existing rows (ADR-0125).
+    /// Fails atomically with [`EditError::MaterialCapacity`] if `len + rows.len() > MAX_MATERIALS`.
+    pub fn append_materials(&mut self, rows: &[Material]) -> Result<Vec<MaterialId>, EditError> {
+        self.world.append_materials(rows)
+    }
+
     /// Applies the log's op entries in `seq` order, resolving stamps in `prefabs`, and
     /// returns each result, in that order. Boundaries are skipped and have no result.
     pub fn replay(
@@ -223,6 +230,17 @@ impl WorldWriter {
         prefabs: &PrefabRegistry,
     ) -> Vec<Result<OpResult, EditError>> {
         self.world.replay(log, prefabs)
+    }
+
+    /// Appends `file.materials` to the world's material table, then replays `file.ops` against
+    /// `file.prefabs` (ADR-0125). Fails before applying any op if appending the materials would
+    /// exceed [`MAX_MATERIALS`](crate::MAX_MATERIALS).
+    pub fn replay_file(
+        &mut self,
+        file: &LogFile,
+    ) -> Result<Vec<Result<OpResult, EditError>>, EditError> {
+        self.append_materials(&file.materials)?;
+        Ok(self.replay(&file.ops, &file.prefabs))
     }
 }
 

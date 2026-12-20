@@ -1,6 +1,6 @@
 # 0170: Live vox import and 3D ghost placement
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress, 2026-12-20
 > **Created:** 2026-12-19
 > **Milestone:** M6/M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0125, ADR-0124, ADR-0065, ADR-0066, ADR-0106, ADR-0115
@@ -82,7 +82,7 @@ pub enum PlaceAs {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Append-only runtime `MaterialTable` in `svet-world` and `256 KiB` slab in `svet-render` | dev | not started |
+| 1: Append-only runtime `MaterialTable` in `svet-world` and `256 KiB` slab in `svet-render` | dev | done |
 | 2: `import` verb, live structure/entity-prop registration and 3D ghost placement | dev | not started |
 | 3: In-editor `.vox` file browser, OS drag-and-drop and viewport placement bar | dev | not started |
 | 4: Owner window on live `.vox` import and placement | human | not started |
@@ -93,6 +93,7 @@ pub enum PlaceAs {
 - Owner placement UX decisions (2026-12-20):
   1. Light placement offers **both** light types — pick **Analytic point light** (editable/selectable in Scene Hierarchy) or **Emissive voxel lamp** (stamped world voxels entering `bake::Store`) first, then aim and place on any wall/surface.
   2. Preview visual language: **translucent wireframe bounding box + semi-transparent ghost** for placing lights, entities and structures, and a **semi-transparent red silhouette** for carving/removing voxels.
+- Phase 1 deviations: `crates/svet-world/src/log.rs` is a single module (not `log/`), `crates/svet-world/tests/cpu/edits.rs` holds the edit tests, `World::materials()` returns `RwLockReadGuard<'_, MaterialTable>` (updating `&world.materials()` callers and `docs/consumer-guide.md`), `LogFile` bumped to format `4` (`materials: Vec<Material>`), and `gpu_look.rs` / `gpu_level_mirror.rs` material-buffer size assertions updated to `MAX_MATERIALS * 64` (`256 KiB`).
 
 ### Close triggers
 

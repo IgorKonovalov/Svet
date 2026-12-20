@@ -7,6 +7,11 @@ pub type MaterialId = u16;
 /// The air material: empty space.
 pub const AIR: MaterialId = 0;
 
+/// Maximum rows a world's [`MaterialTable`] can hold, air included (ADR-0125):
+/// `GpuWorld` reserves a fixed slab of this many rows (`4096 * 64 B = 256 KiB`) once at
+/// creation so runtime imports append rows without reallocating bindings.
+pub const MAX_MATERIALS: usize = 4096;
+
 /// Per-material behaviour bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct MaterialFlags(pub u32);
@@ -88,6 +93,81 @@ impl Material {
     /// Whether the row is `TRANSLUCENT`.
     pub fn is_translucent(&self) -> bool {
         self.flags.contains(MaterialFlags::TRANSLUCENT)
+    }
+
+    /// Fixed byte payload of one encoded material row excluding its UTF-8 name bytes:
+    /// `name_len` (`u32`) + 12 `f32` bit words (`albedo`, `roughness`, `emission`, `hardness`,
+    /// `acoustic`, `opacity`) + `flags` (`u32`) + `payload` (`u64`) = 64 bytes.
+    pub(crate) const ENCODED_FIXED_BYTES: usize = 4 + 12 * 4 + 4 + 8;
+
+    /// Encoded byte length of this row in a [`crate::LogFile`].
+    pub(crate) fn encoded_len(&self) -> usize {
+        Self::ENCODED_FIXED_BYTES + self.name.len()
+    }
+
+    /// Appends this row to `out` with bit-exact `f32::to_bits` encoding (ADR-0125).
+    pub(crate) fn encode(&self, out: &mut Vec<u8>) {
+        let mut w = crate::wire::Writer::new(out);
+        let name = self.name.as_bytes();
+        let len = u32::try_from(name.len()).expect("material name fits u32");
+        w.u32(len);
+        w.bytes(name);
+        for c in self.albedo {
+            w.u32(c.to_bits());
+        }
+        w.u32(self.roughness.to_bits());
+        for c in self.emission {
+            w.u32(c.to_bits());
+        }
+        w.u32(self.hardness.to_bits());
+        w.u32(self.flags.0);
+        for c in self.acoustic {
+            w.u32(c.to_bits());
+        }
+        w.u64(self.payload);
+        w.u32(self.opacity.to_bits());
+    }
+
+    /// Reads one material row as [`Material::encode`] writes it.
+    pub(crate) fn decode(r: &mut crate::wire::Reader<'_>) -> Result<Self, crate::wire::WireError> {
+        r.begin();
+        let at = r.entry();
+        let name_len = r.u32()? as usize;
+        let name_bytes = r.take(name_len)?;
+        let name = std::str::from_utf8(name_bytes)
+            .map_err(|_| crate::wire::WireError::InvalidMaterial { at })?
+            .to_owned();
+        let albedo = [
+            f32::from_bits(r.u32()?),
+            f32::from_bits(r.u32()?),
+            f32::from_bits(r.u32()?),
+        ];
+        let roughness = f32::from_bits(r.u32()?);
+        let emission = [
+            f32::from_bits(r.u32()?),
+            f32::from_bits(r.u32()?),
+            f32::from_bits(r.u32()?),
+        ];
+        let hardness = f32::from_bits(r.u32()?);
+        let flags = MaterialFlags(r.u32()?);
+        let acoustic = [
+            f32::from_bits(r.u32()?),
+            f32::from_bits(r.u32()?),
+            f32::from_bits(r.u32()?),
+        ];
+        let payload = r.u64()?;
+        let opacity = f32::from_bits(r.u32()?);
+        Ok(Self {
+            name,
+            albedo,
+            roughness,
+            emission,
+            hardness,
+            flags,
+            acoustic,
+            payload,
+            opacity,
+        })
     }
 }
 

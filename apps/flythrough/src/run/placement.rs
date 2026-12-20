@@ -103,9 +103,11 @@ impl Run {
                 return self.say_once(why);
             }
         };
-        let table = self.world.materials();
+        let extent = {
+            let table = self.world.materials();
+            self.modes.walkers.extent_of(entry, &table)
+        };
         let w = &self.modes.walkers;
-        let extent = w.extent_of(entry, table);
         let body = w.library.entries.get(entry).and_then(|e| e.viewer()?.body);
         let kind = match body {
             Some(svet_assets::rig::RigBody::Surface { .. }) => belt::Stand::Surface,
@@ -115,8 +117,11 @@ impl Run {
         let cam_up = self.fly.camera.basis().2.to_array();
         let turn = self.modes.walkers.belt.turn_rad();
         let stance = Stance::facing(point, up, eye, cam_up, turn);
-        let table = self.world.materials();
-        if let Err(words) = self.modes.walkers.show_preview(table, entry, stance) {
+        let shown = {
+            let table = self.world.materials();
+            self.modes.walkers.show_preview(&table, entry, stance)
+        };
+        if let Err(words) = shown {
             self.say_once(words);
         }
     }
@@ -129,8 +134,10 @@ impl Run {
     /// error says why once.
     fn sync_frame(&mut self, j: usize) {
         self.modes.edit_axis_max = self.world.limits().edit_axis_max;
-        let table = self.world.materials();
-        self.modes.structures.build_castle(j, table);
+        {
+            let table = self.world.materials();
+            self.modes.structures.build_castle(j, &table);
+        }
         let (scale, q) = (
             self.modes.structure_scale,
             self.modes.walkers.belt.quarters(),
@@ -148,19 +155,23 @@ impl Run {
         };
         let corner = self.aim_corner(size);
         // A scale the entry has no scene at (the castle's over 1) stands the frame alone.
-        let body = self
-            .modes
-            .structures
-            .body_at(j, scale, table)
-            .ok()
-            .flatten();
-        let make = || {
-            let row = crate::structures::frame_row(&scene, table);
-            crate::structures::ghost_model(body.as_ref(), q, size, row)
+        let shown = {
+            let table = self.world.materials();
+            let body = self
+                .modes
+                .structures
+                .body_at(j, scale, &table)
+                .ok()
+                .flatten();
+            let make = || {
+                let row = crate::structures::frame_row(&scene, &table);
+                crate::structures::ghost_model(body.as_ref(), q, size, row)
+            };
+            // A body that arrives from its worker remakes the ghost.
+            let key = (j, scale, q, body.is_some());
+            self.modes.walkers.show_frame(key, make, corner)
         };
-        // A body that arrives from its worker remakes the ghost.
-        let key = (j, scale, q, body.is_some());
-        if let Err(words) = self.modes.walkers.show_frame(key, make, corner) {
+        if let Err(words) = shown {
             self.say_once(words);
         }
     }
@@ -197,8 +208,11 @@ impl Run {
         if let Some(words) = crate::structures::words::refusal(&self.modes, j) {
             return self.refuse(words);
         }
-        let table = self.world.materials();
-        let scene = match self.modes.structures.scene_at(j, scale, table) {
+        let scene_res = {
+            let table = self.world.materials();
+            self.modes.structures.scene_at(j, scale, &table)
+        };
+        let scene = match scene_res {
             Ok(s) => s,
             Err(words) => return self.refuse(words),
         };

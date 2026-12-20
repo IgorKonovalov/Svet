@@ -148,12 +148,13 @@ fn determinism_vector_log_file_round_trips() {
         ops: vector_log(&world),
         inputs: InputLog::new(),
         prefabs: PrefabRegistry::new(),
+        materials: Vec::new(),
     };
     let mut bytes = Vec::new();
     file.write_to(&mut bytes).unwrap();
     let expected: usize = vector_ops(&world).iter().map(entry_len).sum();
-    // The fixed header, then an empty prefab table's count.
-    assert_eq!(bytes.len(), 60 + 4 + expected);
+    // The fixed header, then an empty prefab table's count and an empty material table's count.
+    assert_eq!(bytes.len(), 60 + 4 + 4 + expected);
     assert_eq!(LogFile::read_from(&mut bytes.as_slice()), Ok(file));
 }
 

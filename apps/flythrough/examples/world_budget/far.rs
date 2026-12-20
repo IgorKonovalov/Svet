@@ -607,7 +607,7 @@ fn level_census(
             ram += chunk_ram(chunk);
             let mut full = 0;
             for i in 0..svet_world::layout::CHUNK_BRICKS {
-                add_slot(&mut bins, chunk.bricks(), i, world.materials(), false);
+                add_slot(&mut bins, chunk.bricks(), i, &world.materials(), false);
                 full += u64::from(matches!(chunk.brick(i), svet_world::layout::Brick::Full(_)));
             }
             full_per.push(full);

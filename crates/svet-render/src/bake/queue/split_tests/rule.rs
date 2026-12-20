@@ -98,7 +98,7 @@ pub(super) fn settle(rig: &mut Rig, what: &str) {
 /// The rule's zero record of `C`'s faces as the rig's step writes it (the sky on, no key light),
 /// with the light summary the store writes from its records at the put (the sun stamp kept).
 pub(super) fn zero_of_c(rig: &mut Rig) -> Vec<u32> {
-    let classes = rig.queue.classes(rig.world.materials());
+    let classes = rig.queue.classes(&rig.world.materials());
     let faces = rig.queue.list(&rig.world, ChunkCoord(C), &classes).0;
     let s = &rig.queue.settings;
     let mut zero =
@@ -338,7 +338,7 @@ pub(super) fn take_n(world: &World) -> Chunk {
 
 /// `c`'s faces as a listing reads the world now.
 fn faces_of(rig: &mut Rig, c: [i32; 3]) -> usize {
-    let classes = rig.queue.classes(rig.world.materials());
+    let classes = rig.queue.classes(&rig.world.materials());
     rig.queue
         .list(&rig.world, ChunkCoord(c), &classes)
         .0

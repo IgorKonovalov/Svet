@@ -129,7 +129,7 @@ fn the_reads_count_a_box_in_flight() {
     eager.inbox.answered(base + 7);
     eager
         .queue
-        .take_message(base + 7, eager.settings, arrivals, eager.world.materials());
+        .take_message(base + 7, eager.settings, arrivals, &eager.world.materials());
     // Messages 7, 8 and 9 go out; the bake half reads none of them.
     let mut sent = Vec::new();
     for f in 7..=9 {

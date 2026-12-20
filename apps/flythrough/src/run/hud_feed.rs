@@ -253,12 +253,12 @@ impl Run {
         if let Some(words) = self
             .modes
             .walkers
-            .poll_viewer(now_ms / 1000.0, self.world.materials())
+            .poll_viewer(now_ms / 1000.0, &self.world.materials())
         {
             println!("{words}");
             self.modes.show_lights(words, now_ms);
         }
-        crate::structures::refresh_icons(&mut self.modes, self.world.materials());
+        crate::structures::refresh_icons(&mut self.modes, &self.world.materials());
     }
 
     /// Drops `--pose`'s banner row once the camera has left the pose.

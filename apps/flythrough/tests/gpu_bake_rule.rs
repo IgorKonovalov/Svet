@@ -285,7 +285,7 @@ fn the_workers_seal_a_chunk_with_no_face_and_an_edit_opens_it() {
         return;
     };
     let prep = svet_render::internals::FacePrep::new(std::sync::Arc::new(
-        svet_render::internals::face_classes(q.world.materials()),
+        svet_render::internals::face_classes(&q.world.materials()),
     ));
     let mut results = Vec::new();
     for z in 0..7 {

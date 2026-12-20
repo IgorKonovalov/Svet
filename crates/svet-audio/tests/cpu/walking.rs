@@ -176,7 +176,7 @@ fn walk(world: &World, pace: Pace, delayed: bool) -> Walk {
             let mut probed = false;
             acoustics.update(
                 world,
-                world.materials(),
+                &world.materials(),
                 &listener,
                 &[(id, SOURCE)],
                 &mut |cmd| {
@@ -198,8 +198,13 @@ fn walk(world: &World, pace: Pace, delayed: bool) -> Walk {
 /// Per slot at a listener position: the unrounded excess-path delay in frames and the gain of
 /// its reflection, `None` for a ray that hits nothing or lies past the delay line.
 fn ideal_slots(world: &World, listener: [f32; 3]) -> [Option<(f64, f64)>; MAX_TAPS] {
-    let hits = reflections(world, world.materials(), listener, &reflection_directions());
-    let occ = f64::from(occlusion(world, world.materials(), listener, SOURCE).gain);
+    let hits = reflections(
+        world,
+        &world.materials(),
+        listener,
+        &reflection_directions(),
+    );
+    let occ = f64::from(occlusion(world, &world.materials(), listener, SOURCE).gain);
     let dist = |a: [f32; 3], b: [f32; 3]| {
         let d = [0, 1, 2].map(|k| f64::from(a[k]) - f64::from(b[k]));
         (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() * f64::from(MPV)
@@ -449,7 +454,7 @@ fn switching_the_reflections_off_fades_the_echoes_out() {
     let update = |acoustics: &mut Acoustics, mixer: &mut Mixer| {
         acoustics.update(
             &walled,
-            walled.materials(),
+            &walled.materials(),
             &listener,
             &[(id, source)],
             &mut |cmd| mixer.apply(cmd),

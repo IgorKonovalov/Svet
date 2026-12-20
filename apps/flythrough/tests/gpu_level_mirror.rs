@@ -79,7 +79,10 @@ fn the_first_sync_issues_at_most_three_writes_per_chunk() {
     assert_eq!(RECORD_BYTES, 2112);
     assert!(gpu.records().size() >= 3200 * RECORD_BYTES);
     let rows = cave_materials().len() as u64;
-    assert_eq!(gpu.materials().size(), rows * 64);
+    assert_eq!(
+        gpu.materials().size(),
+        svet_world::MAX_MATERIALS as u64 * 64
+    );
     assert_eq!(
         gpu.mirror_bytes(),
         56_075_200 + 3200 * 2112 + 3200 * 4 + rows * 64

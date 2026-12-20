@@ -51,7 +51,7 @@ fn whole_rig() -> Rig {
             && r.half.flights.is_empty()
             && r.queue.shader_fades.len() == 0
     });
-    let classes = rig.queue.classes(rig.world.materials());
+    let classes = rig.queue.classes(&rig.world.materials());
     let faces = rig.queue.list(&rig.world, ChunkCoord(LOW), &classes).0;
     assert_eq!(faces.faces(), 0, "LOW lists no face");
     assert!(
@@ -235,7 +235,7 @@ fn a_whole_digs_block_answers_no_sky_outside_its_bricks() {
         summary_flags(&block)
     );
     // A listed brick the dilated box does not touch: no visibility in any direction.
-    let classes = rig.queue.classes(rig.world.materials());
+    let classes = rig.queue.classes(&rig.world.materials());
     let faces = rig.queue.list(&rig.world, ChunkCoord(GROUND), &classes).0;
     let mut untouched = 0;
     for (slot, _) in &faces.bricks {
@@ -339,7 +339,7 @@ fn a_whole_dig_moves_no_face_it_did_not_make() {
     let [lo, hi] = carve_box(&mut rig, [24, 24, 4], [40, 40, 8]);
     rig.step();
     assert_eq!(rig.queue.stats.digs_whole, whole + 1, "the dig is whole");
-    let classes = rig.queue.classes(rig.world.materials());
+    let classes = rig.queue.classes(&rig.world.materials());
     let faces = rig.queue.list(&rig.world, ChunkCoord(GROUND), &classes).0;
     let held = rig
         .store
@@ -411,7 +411,7 @@ fn a_whole_dig_moves_no_face_it_did_not_make() {
             .copy_from_slice(&visibility_words([0.0, old, 0.0, 0.0, 0.0, 0.0]));
     }
     let [lo, hi] = carve_box(&mut rig, [16, 20, 4], [20, 24, 8]);
-    let classes = rig.queue.classes(rig.world.materials());
+    let classes = rig.queue.classes(&rig.world.materials());
     let faces = rig.queue.list(&rig.world, ChunkCoord(GROUND), &classes).0;
     let keys = &faces
         .bricks
@@ -525,7 +525,7 @@ fn a_dig_face_beside_unrecorded_ground_holds_its_value() {
     let mut rig = ground_rig(true);
     let [lo, hi] = carve_box(&mut rig, BOX.0, BOX.1);
     rig.step();
-    let classes = rig.queue.classes(rig.world.materials());
+    let classes = rig.queue.classes(&rig.world.materials());
     let faces = rig.queue.list(&rig.world, ChunkCoord(GROUND), &classes).0;
     let held = rig
         .store

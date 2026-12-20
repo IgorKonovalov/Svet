@@ -158,7 +158,10 @@ fn material_rows_are_64_bytes() {
     };
     let gpu = &rig.gpu;
     let rows = world.materials().len() as u64;
-    assert_eq!(gpu.materials().size(), rows * 64);
+    assert_eq!(
+        gpu.materials().size(),
+        svet_world::MAX_MATERIALS as u64 * 64
+    );
     let window = world
         .extent()
         .size()

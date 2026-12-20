@@ -1013,3 +1013,133 @@ fn two_carves_on_one_chunk_upload_once() {
         Default::default()
     );
 }
+
+/// Plan 0170 Phase 1: appending 12 runtime palette rows assigns sequential `MaterialId`s without
+/// mutating existing rows, rejects any batch past `MAX_MATERIALS` atomically, and round-trips
+/// bit-identically through `LogFile` save and replay.
+#[test]
+fn append_materials_assigns_sequential_ids_enforces_cap_and_replays_bit_identically() {
+    let base_world = solid3_world();
+    let initial_len = base_world.materials().len();
+    assert_eq!(initial_len, 6);
+    let initial_rows = base_world.materials().rows().to_vec();
+
+    let (mut writer, _residency) = base_world.into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+
+    let batch: Vec<Material> = (0..12)
+        .map(|i| Material {
+            name: format!("vox_palette_{i}"),
+            albedo: [
+                (i as f32 + 1.0) / 13.0,
+                1.0 - (i as f32) / 15.0,
+                ((i * 3) % 11) as f32 / 11.0,
+            ],
+            roughness: 0.25 + 0.05 * i as f32,
+            emission: if i == 3 { [0.0, 2.5, 0.5] } else { [0.0; 3] },
+            hardness: 1.5 + i as f32,
+            flags: if i == 7 {
+                MaterialFlags::TRANSLUCENT
+            } else {
+                MaterialFlags::empty()
+            },
+            acoustic: [0.1, 0.2, 0.0],
+            payload: 1000 + i as u64,
+            opacity: if i == 7 { 0.5 } else { 1.0 },
+        })
+        .collect();
+
+    let ids = writer
+        .append_materials(&batch)
+        .expect("12 rows fit under MAX_MATERIALS");
+    let expected_ids: Vec<MaterialId> = (0..12).map(|i| (initial_len + i) as MaterialId).collect();
+    assert_eq!(ids, expected_ids);
+    assert_eq!(world.materials().len(), initial_len + 12);
+    assert_eq!(&world.materials().rows()[..initial_len], &initial_rows[..]);
+    assert_eq!(&world.materials().rows()[initial_len..], &batch[..]);
+    assert_eq!(world.appended_materials(), batch);
+
+    // Stamp a prefab using newly appended emissive + glass + albedo rows and log it.
+    let mut voxels = vec![AIR; 4 * 4 * 4];
+    for (idx, v) in voxels.iter_mut().enumerate() {
+        *v = ids[idx % ids.len()];
+    }
+    let prefab = std::sync::Arc::new(Prefab::new([4, 4, 4], voxels, None));
+    let mut prefabs = PrefabRegistry::new();
+    let pid = prefabs.register(std::sync::Arc::clone(&prefab)).unwrap();
+    let stamp_op = Op::Stamp {
+        prefab: pid,
+        origin: VoxelCoord([10, 10, 10]),
+        rot: Rot::IDENTITY,
+    };
+    let live_res = stamp_op
+        .apply(&mut writer, &prefabs)
+        .expect("stamp applies");
+    assert_eq!(live_res.as_edit().unwrap().changed_from, [(3, 64)]);
+
+    let mut ops = OpLog::new();
+    ops.push(1, stamp_op);
+    let save = LogFile {
+        seed: 7,
+        source_version: 1,
+        extent: world.extent(),
+        ops,
+        inputs: InputLog::new(),
+        prefabs: prefabs.subset([pid]),
+        materials: world.appended_materials(),
+    };
+    let encoded = save.encode();
+    let decoded = LogFile::decode(&encoded).expect("format 4 log file decodes");
+    assert_eq!(decoded, save);
+    assert_eq!(decoded.materials, batch);
+
+    // Replay onto a fresh world: materials, voxels, and edit results match bit-for-bit.
+    let (mut replay_writer, _residency) = solid3_world().into_writer();
+    let replayed = std::sync::Arc::clone(replay_writer.world());
+    let replay_results = replay_writer
+        .replay_file(&decoded)
+        .expect("replay_file succeeds");
+    assert_eq!(replay_results, vec![Ok(live_res)]);
+    assert_eq!(replayed.voxel_hash(), world.voxel_hash());
+    assert_eq!(replayed.materials().rows(), world.materials().rows());
+    assert_eq!(replayed.appended_materials(), world.appended_materials());
+
+    // Capacity boundary: reject a batch crossing MAX_MATERIALS atomically without partial mutation.
+    let remaining = MAX_MATERIALS - world.materials().len();
+    let too_many: Vec<Material> = (0..remaining + 1)
+        .map(|i| Material::named(format!("overflow_{i}")))
+        .collect();
+    let before_len = world.materials().len();
+    assert_eq!(
+        writer.append_materials(&too_many),
+        Err(EditError::MaterialCapacity {
+            current: before_len as u32,
+            requested: (remaining + 1) as u32,
+            limit: MAX_MATERIALS as u32,
+        })
+    );
+    assert_eq!(
+        world.materials().len(),
+        before_len,
+        "refused append must not mutate the table"
+    );
+
+    // Exact fill to MAX_MATERIALS succeeds, and one more row fails atomically.
+    let fill: Vec<Material> = (0..remaining)
+        .map(|i| Material::named(format!("fill_{i}")))
+        .collect();
+    let fill_ids = writer
+        .append_materials(&fill)
+        .expect("exact fill to MAX_MATERIALS succeeds");
+    assert_eq!(fill_ids.len(), remaining);
+    assert_eq!(world.materials().len(), MAX_MATERIALS);
+    assert_eq!(
+        writer.append_materials(&[Material::named("one_past")]),
+        Err(EditError::MaterialCapacity {
+            current: MAX_MATERIALS as u32,
+            requested: 1,
+            limit: MAX_MATERIALS as u32,
+        })
+    );
+    assert_eq!(world.materials().len(), MAX_MATERIALS);
+}

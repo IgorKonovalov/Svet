@@ -211,7 +211,7 @@ pub fn feed(
                 .flatten()?;
             Some(hit.t as f32 / 256.0)
         };
-        walkers.place_ring(world.materials(), eye, floor_below);
+        walkers.place_ring(&world.materials(), eye, floor_below);
     }
     // A removal leaves a ghost leaf until the next write, so the frames keep writing while the
     // mirror still walks one.
@@ -230,7 +230,7 @@ pub fn feed(
             mirror: frame.entity_mirror_mut(),
             queue,
         },
-        world.materials(),
+        &world.materials(),
     );
     walkers.ghost_color = Some(frame.settings().mark_colors[0]);
     walkers.refresh_displays();

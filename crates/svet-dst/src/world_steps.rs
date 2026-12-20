@@ -75,7 +75,7 @@ impl Start {
         let snap = Snapshot::take(&world);
         let cells = invariants::cells(&world);
         let check = invariants::grid_matches(&grid, &cells).and_then(|()| {
-            let brute = unsupported(&cells, world.materials(), &PARAMS);
+            let brute = unsupported(&cells, &world.materials(), &PARAMS);
             same_cells(&[], &brute)
         });
         let (prefabs, ids) = spec.registry();
@@ -317,7 +317,7 @@ impl Runner {
             if !q.is_empty() && self.fire(Plant::Support) {
                 q.pop();
             }
-            let brute = unsupported(&cells, self.writer.world().materials(), &PARAMS);
+            let brute = unsupported(&cells, &self.writer.world().materials(), &PARAMS);
             same_cells(&q, &brute)?;
             if regions.is_empty() {
                 break;
@@ -348,7 +348,7 @@ impl Runner {
             }
         }
         let cells = invariants::cells(self.writer.world());
-        let left = unsupported(&cells, self.writer.world().materials(), &PARAMS);
+        let left = unsupported(&cells, &self.writer.world().materials(), &PARAMS);
         if let Some(c) = left.first() {
             let d = format!("cell {} still unsupported after the collapse", v3(c.0));
             return Err((Invariant::Support, d));
@@ -427,6 +427,7 @@ impl Runner {
             ops: self.log.clone(),
             inputs: InputLog::new(),
             prefabs: self.prefabs.subset(self.log.prefab_ids()),
+            materials: self.writer.world().appended_materials(),
         };
         let back = LogFile::decode(&file.encode()).map_err(|e| {
             (

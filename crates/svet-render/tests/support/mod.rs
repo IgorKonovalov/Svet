@@ -229,7 +229,7 @@ impl Readback {
                 ),
                 Brick::Full(_) => {
                     let what = format!("{coord:?} brick {slot}");
-                    self.assert_full(e, brick, world.materials(), &what);
+                    self.assert_full(e, brick, &world.materials(), &what);
                     units.push(e & UNIT_MASK);
                 }
             }
@@ -254,7 +254,7 @@ impl Readback {
                     Brick::Uniform(m) => assert_eq!(e, u32::from(*m), "{coord:?} L{n} {j}"),
                     Brick::Full(_) => {
                         let what = format!("{coord:?} L{n} {j}");
-                        self.assert_full(e, brick, world.materials(), &what);
+                        self.assert_full(e, brick, &world.materials(), &what);
                         units.push(e & UNIT_MASK);
                     }
                 }
