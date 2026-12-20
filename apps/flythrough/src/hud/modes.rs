@@ -571,10 +571,11 @@ impl Modes {
             HudRow::Structures => {
                 let _ = write!(
                     out,
-                    "clear box {}, structure scale {}, snap {}",
+                    "clear box {}, structure scale {}, snap {}, place as {}",
                     on(self.clear_box),
                     self.structure_scale,
-                    self.snap.name()
+                    self.snap.name(),
+                    self.place_as.name()
                 );
             }
         }

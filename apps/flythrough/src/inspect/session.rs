@@ -62,14 +62,28 @@ pub(crate) trait MenuHost {
     fn state_generation(&self) -> u64 {
         0
     }
+    /// Whether the host is embedded inside `svet-editor`, hiding redundant keyboard-belt and
+    /// clip-step entries in favour of `egui` pickers and the `clip` dropdown (Plan 0170 Phase 3).
+    fn embedded(&self) -> bool {
+        false
+    }
     fn contour(&self, _size: u32, _step: u32) -> Option<ElevationGrid> {
         None
     }
 }
 
+/// Entries hidden when embedded inside `svet-editor`: replaced by `egui` pickers and the `clip`
+/// dropdown (Plan 0170 Phase 3).
+const EMBEDDED_HIDDEN: &[&str] = &["belt next", "belt before", "clip before", "clip after"];
+
 pub(crate) fn menu_tree(host: &dyn MenuHost, out: &mut Vec<String>) {
     let (m, v) = (host.modes(), host.view());
-    out.extend(entries().map(|e| entry_row(&e, m, &v)));
+    let hide = host.embedded();
+    out.extend(
+        entries()
+            .filter(|e| !hide || !EMBEDDED_HIDDEN.contains(&e.label))
+            .map(|e| entry_row(&e, m, &v)),
+    );
 }
 
 pub(crate) fn menu_scene(host: &dyn MenuHost, out: &mut Vec<String>) {

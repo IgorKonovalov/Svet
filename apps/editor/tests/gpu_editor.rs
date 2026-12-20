@@ -15,8 +15,11 @@
 use flythrough::app::Flythrough;
 use std::time::{Duration, Instant};
 use svet_app::shell::{RedrawPlan, plan_redraw};
+use svet_app::winit::event::MouseButton;
 use svet_app::{App, Flow, Gpu, Input, Pacing};
-use svet_editor::app::{Editor, IDLE_HEARTBEAT, InspectApp, Layout};
+use svet_assets::vox::{VoxMaterial, VoxMaterialKind};
+use svet_assets::{VoxFile, VoxModel};
+use svet_editor::app::{Editor, IDLE_HEARTBEAT, InspectApp, Layout, ViewportEvent};
 use svet_editor::ui::overlay::DIVIDER_COLOR;
 use svet_render::wgpu;
 use svet_runtime::inspect::{ElevationGrid, Glance, Host, Session};
@@ -819,4 +822,175 @@ fn streamed_ruins_editor_settles_and_throttles_idle_redraws() {
     assert_eq!(editor.idle_redraw_interval(), Some(IDLE_HEARTBEAT));
 
     assert_idle_throttle_and_wakes(&mut editor, &gpu, &view);
+}
+
+fn write_neon_vox_fixture() -> std::path::PathBuf {
+    let mut vox = VoxFile::default();
+    vox.palette[1] = [250, 20, 230, 255]; // vivid magenta diffuse
+    vox.palette[2] = [20, 245, 255, 255]; // vivid cyan emissive
+    let mut voxels = Vec::new();
+    for z in 0..6u8 {
+        for y in 0..6u8 {
+            for x in 0..6u8 {
+                let idx = if (x + y + z) % 2 == 0 { 1 } else { 2 };
+                voxels.push([x, y, z, idx]);
+            }
+        }
+    }
+    vox.models.push(VoxModel {
+        size: [6, 6, 6],
+        voxels,
+    });
+    vox.materials[2] = VoxMaterial {
+        kind: VoxMaterialKind::Emit { emit: 1.0, flux: 1 },
+    };
+    let dir = std::env::temp_dir().join(format!("svet-gpu-import-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&dir);
+    let vox_path = dir.join("neon_cube.vox");
+    std::fs::write(&vox_path, svet_assets::encode(&vox)).expect("write vox fixture");
+    vox_path
+}
+
+/// Plan 0170 Phase 3 done-when (`< 25 s` on lavapipe, `#[ignore = "soak"]`; RTX per-phase):
+/// dropping a multi-color `.vox` into a live `Editor<Flythrough>` session appends its new palette
+/// rows without resetting the scene (`frame > 0`, tick monotonic), Left-Click stamps the model
+/// into the world, and its newly imported vivid palette colors appear in `scene_texture`.
+#[test]
+#[ignore = "soak"]
+fn live_vox_import_stamps_and_renders_new_palette_without_resetting_scene() {
+    let Some(adapter) = svet_render::test_support::any_adapter() else {
+        return;
+    };
+    let vox_path = write_neon_vox_fixture();
+
+    let args = flythrough::cli::parse_args_from(
+        [
+            "--headless",
+            "--level",
+            "--view",
+            "albedo",
+            "--upscaler",
+            "off",
+            "--render",
+            "window",
+            "--pre-roll",
+            "off",
+            "--near",
+            "0",
+            "--coarse",
+            "0",
+        ]
+        .map(String::from)
+        .to_vec(),
+    )
+    .expect("parses");
+    let fly: Flythrough =
+        flythrough::setup::flythrough(flythrough::app::start_clock(), args).expect("flythrough");
+    let layout = Layout {
+        top: 24.0,
+        tools: 0.0,
+        bottom: 24.0,
+        dock: 0.0,
+        left: 0.0,
+        right: 256.0,
+        resizable: false,
+    };
+    let mut editor = Editor::with_layout(fly, layout);
+    let (features, limits) = editor.device_request(&adapter);
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: features,
+        required_limits: limits,
+        ..Default::default()
+    }))
+    .expect("a device");
+    let gpu = Gpu {
+        adapter,
+        device,
+        queue,
+        surface_format: FORMAT,
+        surface_color_space: None,
+        size: SIZE,
+    };
+    editor.init(&gpu);
+    let surface = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("surface"),
+        size: wgpu::Extent3d {
+            width: SIZE[0],
+            height: SIZE[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = surface.create_view(&wgpu::TextureViewDescriptor::default());
+
+    let idle = Input::default();
+    for _ in 0..FRAMES {
+        assert_eq!(editor.frame(&gpu, &idle, 1.0 / 60.0, &view), Flow::Continue);
+    }
+    let [_, _, w, h] = editor.scene_rect();
+    let tick_before = editor.app().held().expect("run active").1;
+    assert!(tick_before > 0, "run must already be live before import");
+    let before = read(&gpu, editor.scene_texture().expect("scene"), [w, h]);
+
+    let count_neon = |rgba: &[u8]| -> usize {
+        rgba.chunks_exact(4)
+            .filter(|px| {
+                let (r, g, b) = (px[0], px[1], px[2]);
+                let magenta = r > 160 && b > 140 && g < 120;
+                let cyan = g > 170 && b > 170 && r < 130;
+                magenta || cyan
+            })
+            .count()
+    };
+    let neon_before = count_neon(&before);
+
+    // Import live via OS drag-and-drop without resetting the world.
+    assert_eq!(
+        editor.handle_viewport_event(ViewportEvent::DroppedFile(vox_path.clone())),
+        Some(true)
+    );
+    assert_eq!(
+        editor
+            .active_placement()
+            .as_ref()
+            .map(|a| (a.picker, a.value.as_str())),
+        Some(("choose a structure", "neon_cube"))
+    );
+    let _ = editor.send_inspect_line("set\tclear box\ton");
+    let _ = editor.send_inspect_line("set\tstructure scale\t2");
+    let _ = editor.send_inspect_line("set\tsnap\tground");
+    assert_eq!(editor.frame(&gpu, &idle, 1.0 / 60.0, &view), Flow::Continue);
+
+    // Left-Click stamps the imported `.vox` into the world, then exit placement so only stamped
+    // world voxels (no ghost) remain in the scene.
+    let mut click = Input::default();
+    click.button_down(MouseButton::Left);
+    assert_eq!(
+        editor.frame(&gpu, &click, 1.0 / 60.0, &view),
+        Flow::Continue
+    );
+    let _ = editor.send_inspect_line("set\tchoose a structure\tnone");
+    for _ in 0..3 {
+        assert_eq!(editor.frame(&gpu, &idle, 1.0 / 60.0, &view), Flow::Continue);
+    }
+    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+
+    let tick_after = editor.app().held().expect("run still active").1;
+    assert!(
+        tick_after > tick_before,
+        "world must not reset on live import (tick_before={tick_before}, tick_after={tick_after})"
+    );
+    let after = read(&gpu, editor.scene_texture().expect("scene"), [w, h]);
+    let neon_after = count_neon(&after);
+    assert!(
+        neon_after >= neon_before + 20,
+        "stamped imported .vox palette colors must render in scene_texture (neon={neon_before}->{neon_after})"
+    );
+
+    let _ = std::fs::remove_file(&vox_path);
 }

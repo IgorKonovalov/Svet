@@ -8,8 +8,10 @@
 
 use crate::line::{EntryRow, Kind};
 use crate::ui::bottom::Tab;
+use crate::ui::import::{ImportModal, import_command, is_vox_path};
 use crate::ui::overlay::{OVERLAY_BAR_HEIGHT, OverlayState, ViewportTextures};
-use crate::ui::{Model, settings};
+use crate::ui::{ActivePlacement, Model, settings};
+use std::path::{Path, PathBuf};
 use svet_runtime::inspect::{Glance, Roles, VERSION};
 
 /// The fixed panels' sizes in points, each with its margins; the scene panel takes the rest.
@@ -135,6 +137,12 @@ pub struct Chrome {
     /// Whether any resizable panel splitter (`dock`, `scene`, `inspector`) is currently being
     /// dragged; suppresses offscreen target reallocation until pointer release (ADR-0124).
     pub splitter_dragging: bool,
+    /// In-editor `File -> Import .vox...` modal state (Plan 0170 Phase 3).
+    pub import: ImportModal,
+    /// OS file path currently dragged over the editor window (`WindowEvent::HoveredFile`).
+    pub hovered_file: Option<PathBuf>,
+    /// Active contextual bottom placement bar rect painted this frame, if placement is active.
+    pub placement_bar_rect: Option<egui::Rect>,
 }
 
 /// Compact glance timing pill words: FPS, main-thread CPU, bake step and GPU in milliseconds.
@@ -263,6 +271,7 @@ impl Chrome {
         self.pill_rects.clear();
         self.timing_pill_rect = None;
         self.gizmo_rect = None;
+        self.placement_bar_rect = None;
         if !self.full {
             self.sides(ui, &mut send);
         }
@@ -291,9 +300,17 @@ impl Chrome {
                 } else {
                     self.overlay.last_bar_rect = None;
                 }
+                if let Some(hovered) = self.hovered_file.as_deref() {
+                    draw_drop_overlay(ui.painter(), r, hovered);
+                }
             });
-        if self.keys && !self.full {
-            self.keys_window(ui);
+        if !self.full {
+            if let Some(line) = self.import.draw(ui.ctx()) {
+                send.push(line);
+            }
+            if self.keys {
+                self.keys_window(ui);
+            }
         }
         (send, px, overlay_changed)
     }
@@ -365,10 +382,47 @@ impl Chrome {
             self.gizmo_rect = Some(egui::Rect::from_center_size(center, egui::vec2(68.0, 68.0)));
         }
 
-        // 5. Bottom placement belt bar (host's `roles.wheel`).
-        let wheel_entries: Vec<EntryRow> = self
-            .roles
-            .wheel
+        // 5. Contextual viewport placement bar (only while a picker in `roles.placement` is
+        // active; replaces the always-on bottom belt pill, Plan 0170 Phase 3).
+        if let Some(active) = self.model.active_placement(&self.roles)
+            && r.height() > 64.0
+        {
+            self.draw_placement_bar(ui, r, &pill_frame, &active, send);
+        }
+
+        overlay_changed
+    }
+
+    /// Draws the contextual bottom placement bar inside `r` purely from `roles.placement` and
+    /// `self.model.tree.entries` (ADR-0115 part 4, Plan 0170 Phase 3).
+    fn draw_placement_bar(
+        &mut self,
+        ui: &mut egui::Ui,
+        r: egui::Rect,
+        pill_frame: &egui::Frame,
+        active: &ActivePlacement,
+        send: &mut Vec<String>,
+    ) {
+        let bar_h = 28.0;
+        let bar_w = (r.width() - 24.0).clamp(160.0, 720.0);
+        let bar_rect = egui::Rect::from_min_size(
+            egui::pos2(r.center().x - bar_w * 0.5, r.max.y - bar_h - 6.0),
+            egui::vec2(bar_w, bar_h),
+        );
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .max_rect(bar_rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        let picker_row = self
+            .model
+            .tree
+            .entries
+            .iter()
+            .find(|e| e.label == active.picker)
+            .cloned();
+        let control_rows: Vec<EntryRow> = active
+            .controls
             .iter()
             .filter_map(|label| {
                 self.model
@@ -379,35 +433,39 @@ impl Chrome {
                     .cloned()
             })
             .collect();
-        if !wheel_entries.is_empty() && r.height() > 64.0 {
-            let bar_w = (r.width() - 24.0).clamp(80.0, 320.0);
-            let bar_h = 24.0;
-            let belt_rect = egui::Rect::from_min_size(
-                egui::pos2(r.center().x - bar_w * 0.5, r.max.y - bar_h - PILL_PAD),
-                egui::vec2(bar_w, bar_h),
-            );
-            let mut child = ui.new_child(
-                egui::UiBuilder::new()
-                    .max_rect(belt_rect)
-                    .layout(egui::Layout::left_to_right(egui::Align::Center)),
-            );
-            let inner = pill_frame.show(&mut child, |ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                ui.spacing_mut().button_padding = egui::vec2(5.0, 1.0);
-                for e in &wheel_entries {
-                    if ui
-                        .small_button(&e.words)
-                        .on_hover_text("placement belt")
-                        .clicked()
-                    {
-                        send.push(settings::press(e));
+        let inner = pill_frame.show(&mut child, |ui| {
+            ui.spacing_mut().item_spacing.x = 5.0;
+            ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
+            if control_rows.is_empty()
+                && let Some(picker) = &picker_row
+            {
+                ui.strong(&picker.label);
+                ui.separator();
+                for choice in picker
+                    .choices
+                    .iter()
+                    .filter(|c| !c.eq_ignore_ascii_case("none"))
+                {
+                    let selected = choice == &active.value;
+                    if ui.selectable_label(selected, choice).clicked() && !selected {
+                        send.push(settings::set_choice(picker, choice));
                     }
                 }
-            });
-            self.pill_rects.push(inner.response.rect);
-        }
-
-        overlay_changed
+            } else {
+                ui.strong(&active.value);
+                ui.separator();
+                for e in &control_rows {
+                    let enabled = e.needs.is_none();
+                    ui.add_enabled_ui(enabled, |ui| draw_placement_control(ui, e, send));
+                }
+            }
+            if ui.small_button("Exit (None)").clicked() {
+                send.push(format!("set\t{}\tnone", active.picker));
+            }
+        });
+        let rect = inner.response.rect;
+        self.placement_bar_rect = Some(rect);
+        self.pill_rects.push(rect);
     }
 
     /// Every panel but the scene.
@@ -440,15 +498,17 @@ impl Chrome {
             self.splitter_dragging |= panel_resize_dragged(ui, "dock");
         }
         if l.left > 0.0 {
+            let roles = self.roles;
             sized(egui::Panel::left("scene"), l.left, l.resizable).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                send.extend(self.model.draw_scene(ui));
+                send.extend(self.model.draw_scene_with_roles(ui, &roles));
             });
             self.splitter_dragging |= panel_resize_dragged(ui, "scene");
         }
+        let roles = self.roles;
         sized(egui::Panel::right("inspector"), l.right, l.resizable).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            send.extend(self.model.draw(ui));
+            send.extend(self.model.draw_with_roles(ui, &roles));
         });
         self.splitter_dragging |= panel_resize_dragged(ui, "inspector");
     }
@@ -457,6 +517,10 @@ impl Chrome {
     fn menus(&mut self, ui: &mut egui::Ui, send: &mut Vec<String>) {
         ui.strong("svet-editor");
         ui.menu_button("File", |ui| {
+            if ui.button("Import .vox...").clicked() {
+                self.import.open_default();
+                ui.close();
+            }
             let mut kind = "";
             for (k, path) in &self.model.tree.files {
                 if k != kind {
@@ -465,12 +529,19 @@ impl Chrome {
                     ui.weak(k.as_str());
                 }
                 if ui.button(path.as_str()).clicked() {
-                    send.push(format!("open\t{path}"));
+                    let p = Path::new(path.as_str());
+                    if is_vox_path(p) {
+                        send.push(import_command(p, false));
+                    } else {
+                        send.push(format!("open\t{path}"));
+                    }
+                    ui.close();
                 }
             }
             ui.separator();
             if ui.button("the project tab").clicked() {
                 self.model.bottom.tab = Tab::Project;
+                ui.close();
             }
         });
         for &(name, groups) in self.roles.menus {
@@ -627,6 +698,56 @@ impl Chrome {
     }
 }
 
+/// Renders one control entry inside the contextual viewport placement bar, dispatched strictly
+/// by its protocol [`Kind`] and metadata so `svet-editor` names no host-specific entry.
+fn draw_placement_control(ui: &mut egui::Ui, e: &EntryRow, send: &mut Vec<String>) {
+    match e.kind {
+        Kind::Flip if !e.choices.is_empty() => {
+            let cur = settings::current_choice(e);
+            for choice in &e.choices {
+                let selected = choice == cur;
+                if ui.selectable_label(selected, choice).clicked() && !selected {
+                    send.push(settings::set_choice(e, choice));
+                }
+            }
+        }
+        Kind::Flip => {
+            let on = e.words.ends_with(" on");
+            if ui.selectable_label(on, &e.words).clicked() {
+                send.push(settings::press(e));
+            }
+        }
+        Kind::Number => {
+            let cur = settings::first_number(&e.words).map(|v| v.round() as i32);
+            if let Some((lo, hi)) = settings::range_of(&e.range) {
+                let (min, max) = (lo.round() as i32, hi.round() as i32);
+                if min <= max && max - min <= 8 {
+                    for n in min..=max {
+                        let selected = cur == Some(n);
+                        if ui.selectable_label(selected, format!("{n}x")).clicked() && !selected {
+                            send.push(settings::typed(e, &n.to_string()));
+                        }
+                    }
+                    return;
+                }
+            }
+            if ui.small_button(&e.words).clicked() {
+                send.push(settings::press(e));
+            }
+        }
+        Kind::Action => {
+            if ui.small_button(&e.words).clicked() {
+                send.push(settings::press(e));
+            }
+            if ui.small_button("90 deg").clicked() {
+                for _ in 0..4 {
+                    send.push(settings::press(e));
+                }
+            }
+        }
+    }
+}
+
 /// Whether `egui`'s internal resize handle for the panel named `name` is actively being dragged.
 fn panel_resize_dragged(ui: &egui::Ui, name: &str) -> bool {
     let resize_id = ui
@@ -650,4 +771,41 @@ fn gizmo(painter: &egui::Painter, center: egui::Pos2, [_, right, up]: [[f32; 3];
         let font = egui::FontId::monospace(11.0);
         painter.text(tip, egui::Align2::CENTER_CENTER, name, font, color);
     }
+}
+
+/// Translucent drop-zone banner painted over the 3D viewport while an OS file hovers over the
+/// window (`WindowEvent::HoveredFile`, Plan 0170 Phase 3).
+fn draw_drop_overlay(painter: &egui::Painter, r: egui::Rect, hovered: &Path) {
+    let valid = is_vox_path(hovered);
+    let fill = if valid {
+        egui::Color32::from_rgba_unmultiplied(18, 42, 62, 190)
+    } else {
+        egui::Color32::from_rgba_unmultiplied(62, 36, 16, 190)
+    };
+    let stroke = if valid {
+        egui::Stroke::new(2.0, egui::Color32::from_rgb(110, 210, 255))
+    } else {
+        egui::Stroke::new(2.0, egui::Color32::from_rgb(245, 180, 80))
+    };
+    let box_rect = r.shrink2(egui::vec2(
+        (r.width() * 0.12).min(48.0),
+        (r.height() * 0.12).min(48.0),
+    ));
+    painter.rect(box_rect, 10.0, fill, stroke, egui::StrokeKind::Inside);
+    let name = hovered
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| hovered.to_string_lossy().into_owned());
+    let text = if valid {
+        format!("Drop .vox to import live:\n{name}")
+    } else {
+        format!("Only .vox files can be imported live:\n{name}")
+    };
+    painter.text(
+        box_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        text,
+        egui::FontId::proportional(18.0),
+        egui::Color32::WHITE,
+    );
 }

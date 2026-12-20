@@ -128,6 +128,10 @@ impl MenuHost for Run {
         self.run_view()
     }
 
+    fn embedded(&self) -> bool {
+        self.embedded
+    }
+
     /// The menu's activation, through [`Run::menu_act`]: what the menu's `Enter` does.
     fn activate(&mut self, a: Activated) {
         self.menu_act(a);

@@ -84,7 +84,7 @@ pub enum PlaceAs {
 |---|---|---|
 | 1: Append-only runtime `MaterialTable` in `svet-world` and `256 KiB` slab in `svet-render` | dev | done |
 | 2: `import` verb, live structure/entity-prop registration and 3D ghost placement | dev | done |
-| 3: In-editor `.vox` file browser, OS drag-and-drop and viewport placement bar | dev | not started |
+| 3: In-editor `.vox` file browser, OS drag-and-drop and viewport placement bar | dev | done |
 | 4: Owner window on live `.vox` import and placement | human | not started |
 
 ### Notes
@@ -95,6 +95,7 @@ pub enum PlaceAs {
   2. Preview visual language: **translucent wireframe bounding box + semi-transparent ghost** for placing lights, entities and structures, and a **semi-transparent red silhouette** for carving/removing voxels.
 - Phase 1 deviations: `crates/svet-world/src/log.rs` is a single module (not `log/`), `crates/svet-world/tests/cpu/edits.rs` holds the edit tests, `World::materials()` returns `RwLockReadGuard<'_, MaterialTable>` (updating `&world.materials()` callers and `docs/consumer-guide.md`), `LogFile` bumped to format `4` (`materials: Vec<Material>`), and `gpu_look.rs` / `gpu_level_mirror.rs` material-buffer size assertions updated to `MAX_MATERIALS * 64` (`256 KiB`).
 - Phase 2 deviations: shared semi-transparent 3D ghost + wireframe + red carve silhouette rendering was implemented in `svet-render` (`EntityMirror::set_ghosts`, `entity.wgsl`, `hit.wgsl`) and `flythrough` so bare `flythrough` and `svet-editor` share identical visuals (per 2026-12-20 owner clarification); `Server::append_materials` added to `svet-net` and `EntitySet::bounds` to `svet-entity`; `structures::missing_rows` filters to palette indices actually referenced by `.vox` voxels so imports do not consume unused palette slots.
+- Phase 3 deviations: `svet-app/src/shell.rs` already forwards `HoveredFile`/`HoveredFileCancelled`/`DroppedFile` to `App::window_event` and wakes idle throttling, so no shell edit was needed; `Roles::placement` was added in `svet-runtime` and populated in `flythrough::inspect::roles::ROLES` so `svet-editor` renders the contextual placement bar and tab-switch auto-exit without naming any flythrough entries (`source::the_editors_source_names_no_entry`); new Plan 0170 editor CPU tests live in `apps/editor/tests/cpu/placement.rs` so `panel.rs` stays under the 2,000-line file-size cap; `HoveredFileCancelled` (`winit::event::WindowEvent`) was added to `scripts/spelling-allow.txt`.
 
 ### Close triggers
 

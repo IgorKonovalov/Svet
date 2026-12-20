@@ -6,6 +6,7 @@
 //! matches ([`Model::shown`]). Everything it names comes from the lines.
 
 pub mod bottom;
+pub mod import;
 pub mod log;
 pub mod overlay;
 pub mod readings;
@@ -15,10 +16,23 @@ pub mod settings;
 use crate::line::{EntryRow, Line, hello_pages, parse};
 use crate::link::Link;
 use crate::tree::Tree;
+use svet_runtime::inspect::Roles;
 
 /// The frames between two `tree` asks while nothing is clicked, so a key pressed in the view
 /// shows in the panel.
 pub const TREE_EVERY_FRAMES: u64 = 30;
+
+/// Active 3D placement mode read from `Roles::placement` and the host's `tree` entries
+/// (Plan 0170 Phase 3, ADR-0115 part 4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActivePlacement {
+    /// Label of the active placement picker entry (from `Roles::placement`).
+    pub picker: &'static str,
+    /// Currently selected non-`"none"` value of that picker.
+    pub value: String,
+    /// Control entry labels advertised for this placement mode (from `Roles::placement`).
+    pub controls: &'static [&'static str],
+}
 
 /// The panels' state.
 #[derive(Debug, Default)]
@@ -185,6 +199,45 @@ impl Model {
         Some(self.send(&line, link))
     }
 
+    /// Returns the currently active 3D placement mode from `roles.placement` and the tree's
+    /// entries, if any (ADR-0115: names no host-specific entries).
+    pub fn active_placement(&self, roles: &Roles) -> Option<ActivePlacement> {
+        for &(picker, controls) in roles.placement {
+            let Some(e) = self.tree.entries.iter().find(|e| e.label == picker) else {
+                continue;
+            };
+            let cur = settings::current_choice(e);
+            if !cur.is_empty() && !cur.eq_ignore_ascii_case("none") && cur != e.label {
+                return Some(ActivePlacement {
+                    picker,
+                    value: cur.to_owned(),
+                    controls,
+                });
+            }
+        }
+        None
+    }
+
+    /// Protocol line to exit the currently active placement mode, if any (Plan 0170 Phase 3).
+    pub fn exit_placement_command(&self, roles: &Roles) -> Option<String> {
+        let active = self.active_placement(roles)?;
+        Some(format!("set\t{}\tnone", active.picker))
+    }
+
+    /// Switches the open Inspector tab to `next`; when changing tabs while placement mode is
+    /// active, returns the exit-placement command so the previous ghost clears immediately
+    /// (Plan 0170 Phase 3, folded Plan 0169 Phase 5 tweak).
+    pub fn switch_group(&mut self, next: String, roles: &Roles) -> Option<String> {
+        let current = self.shown().first().map(|p| p.group.to_owned());
+        let changed = current.as_deref() != Some(next.as_str());
+        self.group = Some(next);
+        if changed {
+            self.exit_placement_command(roles)
+        } else {
+            None
+        }
+    }
+
     /// Selects the hierarchy's node `id`: the inspector opens the first group it names and the
     /// search empties, so the node's settings are what the panel shows.
     pub fn select(&mut self, id: &str) {
@@ -214,8 +267,9 @@ impl Model {
     }
 
     /// Draws the hierarchy into `ui`: each node indented under its parent; a click selects it
-    /// and a double-click (or the `Focus` button on a selected leaf instance) sends `focus\t<id>`.
-    pub fn draw_scene(&mut self, ui: &mut egui::Ui) -> Vec<String> {
+    /// (auto-exiting active placement if the Inspector group changes) and a double-click (or the
+    /// `Focus` button on a selected leaf instance) sends `focus\t<id>`.
+    pub fn draw_scene_with_roles(&mut self, ui: &mut egui::Ui, roles: &Roles) -> Vec<String> {
         let mut send = Vec::new();
         let nodes = &self.tree.nodes;
         let depth = |n: &crate::line::NodeRow| {
@@ -254,12 +308,24 @@ impl Model {
             }
         });
         if let Some(id) = picked {
+            let prev = self.shown().first().map(|p| p.group.to_owned());
             self.select(&id);
+            let now = self.shown().first().map(|p| p.group.to_owned());
+            if prev != now
+                && let Some(exit) = self.exit_placement_command(roles)
+            {
+                send.push(exit);
+            }
         }
         if let Some(id) = focus_id {
             send.push(format!("focus\t{id}"));
         }
         send
+    }
+
+    /// Draws the hierarchy into `ui` with default roles (see [`Self::draw_scene_with_roles`]).
+    pub fn draw_scene(&mut self, ui: &mut egui::Ui) -> Vec<String> {
+        self.draw_scene_with_roles(ui, &Roles::default())
     }
 
     /// A plain click on the entry labelled `label` ([`settings::click`]'s line, sent over
@@ -282,9 +348,8 @@ impl Model {
         shown(&self.tree.entries, &self.search, self.group.as_deref())
     }
 
-    /// Draws the inspector into `ui`: the search box, the group row (while the search is
-    /// empty) and [`Self::shown`]; gives the lines its clicks send.
-    pub fn draw(&mut self, ui: &mut egui::Ui) -> Vec<String> {
+    /// Draws the inspector into `ui` with `roles` (so switching tabs auto-exits active placement).
+    pub fn draw_with_roles(&mut self, ui: &mut egui::Ui, roles: &Roles) -> Vec<String> {
         let mut send = Vec::new();
         // The panel's width, not egui's default field width, which is wider than a narrow
         // inspector and would push it past the window's edge.
@@ -310,8 +375,10 @@ impl Model {
                     }
                 }
             });
-            if clicked.is_some() {
-                self.group = clicked;
+            if let Some(next) = clicked
+                && let Some(exit) = self.switch_group(next, roles)
+            {
+                send.push(exit);
             }
         }
         ui.separator();
@@ -325,6 +392,11 @@ impl Model {
             }
         });
         send
+    }
+
+    /// Draws the inspector into `ui` with default roles (see [`Self::draw_with_roles`]).
+    pub fn draw(&mut self, ui: &mut egui::Ui) -> Vec<String> {
+        self.draw_with_roles(ui, &Roles::default())
     }
 }
 

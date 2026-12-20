@@ -165,6 +165,9 @@ pub struct Roles {
     pub wheel: &'static [&'static str],
     /// Main menu sections between File and Help: `(menu_title, &[group_names])`.
     pub menus: &'static [(&'static str, &'static [&'static str])],
+    /// Contextual placement pickers and the control entry labels shown in the viewport placement
+    /// bar while that picker is active (non-`"none"`): `(picker_label, &[control_labels])`.
+    pub placement: &'static [(&'static str, &'static [&'static str])],
     /// Static key-binding help rows shown in the Help -> Keys window: `(key, description)`.
     pub fixed_keys: &'static [(&'static str, &'static str)],
 }
