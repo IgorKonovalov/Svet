@@ -18,7 +18,7 @@ const DIVIDER_HIT_HALF: f32 = 8.0;
 pub struct ViewportTextures {
     /// Live scene offscreen target (`B`).
     pub scene: Option<egui::TextureId>,
-    /// Physical pixel dimensions of `scene`, used to UV-crop 1:1 while a splitter drags (ADR-0124).
+    /// Physical pixel dimensions of `scene`, for 1:1 UV cropping while a splitter drags (ADR-0124).
     pub scene_size: Option<[u32; 2]>,
     /// Pinned reference capture (`A`), when captured.
     pub reference: Option<egui::TextureId>,

@@ -230,6 +230,7 @@ impl Run {
             .collect();
         let mut words = format!("placed {name} ");
         crate::structures::words::meters(size, &mut words);
+        self.modes.stamped_structures.push((name, corner));
         self.structure_placed = Some(crate::run::PlacedNotice { words, seqs });
         self.sync_ghost();
     }

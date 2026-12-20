@@ -178,8 +178,22 @@ impl Model {
         }
     }
 
-    /// Draws the hierarchy into `ui`: each node indented under its parent; a click selects it.
-    pub fn draw_scene(&mut self, ui: &mut egui::Ui) {
+    /// Picks `choice` on a `ComboBox` entry labelled `label` (`set\t<label>\t<choice>`).
+    pub fn pick_choice(
+        &mut self,
+        label: &str,
+        choice: &str,
+        link: &mut dyn Link,
+    ) -> Option<Vec<String>> {
+        let line =
+            settings::set_choice(self.tree.entries.iter().find(|e| e.label == label)?, choice);
+        Some(self.send(&line, link))
+    }
+
+    /// Draws the hierarchy into `ui`: each node indented under its parent; a click selects it
+    /// and a double-click (or the `Focus` button on a selected leaf instance) sends `focus\t<id>`.
+    pub fn draw_scene(&mut self, ui: &mut egui::Ui) -> Vec<String> {
+        let mut send = Vec::new();
         let nodes = &self.tree.nodes;
         let depth = |n: &crate::line::NodeRow| {
             let mut n = n;
@@ -195,13 +209,23 @@ impl Model {
             d
         };
         let mut picked = None;
+        let mut focus_id = None;
         egui::ScrollArea::vertical().show(ui, |ui| {
             for n in nodes {
+                let d = depth(n);
                 ui.horizontal(|ui| {
-                    ui.add_space(14.0 * depth(n) as f32);
+                    ui.add_space(14.0 * d as f32);
                     let on = self.selected.as_deref() == Some(n.id.as_str());
-                    if ui.selectable_label(on, &n.label).clicked() {
+                    let resp = ui.selectable_label(on, &n.label);
+                    if resp.clicked() {
                         picked = Some(n.id.clone());
+                    }
+                    if resp.double_clicked() && d >= 2 {
+                        picked = Some(n.id.clone());
+                        focus_id = Some(n.id.clone());
+                    }
+                    if on && d >= 2 && ui.small_button("Focus").clicked() {
+                        focus_id = Some(n.id.clone());
                     }
                 });
             }
@@ -209,6 +233,10 @@ impl Model {
         if let Some(id) = picked {
             self.select(&id);
         }
+        if let Some(id) = focus_id {
+            send.push(format!("focus\t{id}"));
+        }
+        send
     }
 
     /// A plain click on the entry labelled `label` ([`settings::click`]'s line, sent over

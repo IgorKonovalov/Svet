@@ -312,7 +312,9 @@ impl Chrome {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.spacing_mut().button_padding = egui::vec2(5.0, 1.0);
                 for e in &toolbar_entries {
-                    if ui.small_button(&e.words).on_hover_text(&e.keys).clicked() {
+                    if !e.choices.is_empty() {
+                        settings::draw_combo(ui, e, "pill_combo", false, send);
+                    } else if ui.small_button(&e.words).on_hover_text(&e.keys).clicked() {
                         send.push(settings::press(e));
                     }
                 }
@@ -445,7 +447,7 @@ impl Chrome {
         if l.left > 0.0 {
             sized(egui::Panel::left("scene"), l.left, l.resizable).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                self.model.draw_scene(ui);
+                send.extend(self.model.draw_scene(ui));
             });
             self.splitter_dragging |= panel_resize_dragged(ui, "scene");
         }

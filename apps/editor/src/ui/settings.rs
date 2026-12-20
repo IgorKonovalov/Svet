@@ -195,6 +195,48 @@ pub fn typed(e: &EntryRow, text: &str) -> String {
     line("set", e, &[text.trim()])
 }
 
+/// The line a `ComboBox` choice selection sends: `set LABEL CHOICE`.
+pub fn set_choice(e: &EntryRow, choice: &str) -> String {
+    line("set", e, &[choice])
+}
+
+/// Formats a numeric slider/drag value cleanly without trailing fractional zeroes (`0.7000` -> `0.7`).
+pub fn format_number(value: f64) -> String {
+    if !value.is_finite() {
+        return "0".to_owned();
+    }
+    let rounded = (value * 10_000.0).round() / 10_000.0;
+    let rounded = if rounded == 0.0 { 0.0 } else { rounded };
+    let mut s = format!("{rounded:.4}");
+    if s.contains('.') {
+        while s.ends_with('0') {
+            s.pop();
+        }
+        if s.ends_with('.') {
+            s.pop();
+        }
+    }
+    s
+}
+
+/// Current selected choice text of `e` (stripped of its label prefix when present).
+pub fn current_choice(e: &EntryRow) -> &str {
+    e.words
+        .strip_prefix(&e.label)
+        .map(str::trim_start)
+        .map(|s| s.strip_prefix(':').map_or(s, str::trim_start))
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&e.words)
+}
+
+/// Trailing unit word of a numeric entry (`"m"` of `"dig radius 0.5 m"`), if any.
+fn unit_of(e: &EntryRow) -> Option<&str> {
+    e.words
+        .rsplit(' ')
+        .next()
+        .filter(|u| u.parse::<f64>().is_err() && *u != e.label)
+}
+
 /// Draws `panel`'s items into `ui` and pushes the line each click sends into `send`: `flip`
 /// for a switch or a cycle, `step +1` or `-1` for a number's `-` and `+`, `set` for a number
 /// typed into its field and `Enter`, `act` for an action. `edit` holds the field being typed
@@ -234,23 +276,98 @@ fn draw_item(
             }
         }
         Widget::Cycle => {
-            if ui.button(&e.words).clicked() {
+            if !e.choices.is_empty() {
+                draw_combo(ui, e, "inspector_combo", true, send);
+            } else if ui.button(&e.words).clicked() {
                 send.push(click(item));
             }
         }
         Widget::Action => {
-            if ui.button(&e.words).clicked() {
+            if !e.choices.is_empty() {
+                draw_combo(ui, e, "inspector_combo", true, send);
+            } else if ui.button(&e.words).clicked() {
                 send.push(click(item));
             }
         }
-        Widget::Number { value, .. } => {
-            ui.label(&e.label);
+        Widget::Number { value, range } => {
+            draw_number(ui, item, value, range, edit, send);
+        }
+    }
+}
+
+/// Draws a `ComboBox` for `e`'s pipe-separated choices and pushes `set\t<label>\t<choice>` on
+/// selection (used by both the Inspector and the top-left viewport pill).
+pub fn draw_combo(
+    ui: &mut egui::Ui,
+    e: &EntryRow,
+    salt: &str,
+    show_label: bool,
+    send: &mut Vec<String>,
+) {
+    if show_label {
+        ui.label(&e.label);
+    }
+    let current = current_choice(e);
+    let shown = if show_label {
+        current.to_owned()
+    } else {
+        e.words.clone()
+    };
+    egui::ComboBox::from_id_salt((salt, &e.label))
+        .selected_text(shown)
+        .width(if show_label { 110.0 } else { 92.0 })
+        .show_ui(ui, |ui| {
+            for choice in &e.choices {
+                if ui.selectable_label(choice == current, choice).clicked() && choice != current {
+                    send.push(set_choice(e, choice));
+                }
+            }
+        });
+}
+
+fn draw_number(
+    ui: &mut egui::Ui,
+    item: &Item<'_>,
+    value: Option<f64>,
+    range: Option<(f64, f64)>,
+    edit: &mut Option<(String, String)>,
+    send: &mut Vec<String>,
+) {
+    let e = item.entry;
+    ui.label(&e.label);
+    let unit = unit_of(e);
+    match (value, range) {
+        (Some(cur), Some((lo, hi))) => {
+            let (min, max) = if lo <= hi { (lo, hi) } else { (hi, lo) };
+            let mut v = cur.clamp(min, max);
+            ui.spacing_mut().slider_width = 96.0;
+            let mut slider = egui::Slider::new(&mut v, min..=max).max_decimals(3);
+            if let Some(u) = unit {
+                slider = slider.suffix(format!(" {u}"));
+            }
+            let r = ui.add(slider);
+            if r.changed() && (v - cur).abs() > 1e-6 {
+                send.push(typed(e, &format_number(v)));
+            }
+        }
+        (Some(cur), None) => {
+            let mut v = cur;
+            let mut drag = egui::DragValue::new(&mut v).speed(0.1).max_decimals(3);
+            if let Some(u) = unit {
+                drag = drag.suffix(format!(" {u}"));
+            }
+            let r = ui.add(drag);
+            if r.changed() && (v - cur).abs() > 1e-6 {
+                send.push(typed(e, &format_number(v)));
+            }
+        }
+        (None, _) => {
             if ui.small_button("-").clicked() {
                 send.push(line("step", e, &["-1"]));
             }
             let mut text = match edit.as_ref() {
                 Some((l, t)) if *l == e.label => t.clone(),
-                _ => value.map_or_else(String::new, |v| v.to_string()),
+                _ => String::new(),
             };
             let r = ui.add(egui::TextEdit::singleline(&mut text).desired_width(56.0));
             if r.has_focus() {
@@ -265,16 +382,8 @@ fn draw_item(
             if ui.small_button("+").clicked() {
                 send.push(click(item));
             }
-            if let Some(unit) = e
-                .words
-                .rsplit(' ')
-                .next()
-                .filter(|u| u.parse::<f64>().is_err())
-            {
-                ui.label(unit);
-            }
-            if !e.range.is_empty() {
-                ui.weak(&e.range);
+            if let Some(u) = unit {
+                ui.label(u);
             }
         }
     }

@@ -5,6 +5,7 @@
 use super::session::{MenuHost, err};
 use super::tree::{field, find, kind, nearest};
 use crate::hud::menu::{Activated, Entry, EntryKind};
+use crate::toggles::Act;
 
 /// The most moves `set` makes in one direction before it gives up: past any cycle's length
 /// and any number's steps across its range.
@@ -167,7 +168,34 @@ pub(super) fn set(label: Option<&str>, want: Option<&str>, host: &mut dyn MenuHo
     if e.is_number() {
         return set_number(&e, want, host);
     }
+    if let EntryKind::Action(a) = e.kind {
+        if a.act == Act::Profile {
+            return set_profile(&e, want, host);
+        }
+        if a.act == Act::NextSource {
+            return match host.open_source(want) {
+                Ok(()) => format!("ok\t{}\tsource {}", e.label, field(want)),
+                Err(why) => err(3, why),
+            };
+        }
+    }
     err(1, format!("{}, not set", kind(&e)))
+}
+
+fn set_profile(e: &Entry, want: &str, host: &mut dyn MenuHost) -> String {
+    let start = words(e, host);
+    let mut states = vec![e.number_words(host.modes(), &host.view())];
+    for _ in 0..svet_render::Profile::ALL.len() {
+        host.activate(Activated::Action(Act::Profile));
+        if reads(e, want, host) {
+            return done(e, host, &[]);
+        }
+        if words(e, host) == start {
+            return err(3, format!("no such state; states: {}", states.join(", ")));
+        }
+        states.push(e.number_words(host.modes(), &host.view()));
+    }
+    err(3, format!("no such state; states: {}", states.join(", ")))
 }
 
 fn set_cycle(
@@ -191,8 +219,79 @@ fn set_cycle(
     err(3, format!("no such state in {SET_MOVES} flips"))
 }
 
+/// First finite numeric token inside `text` (for snapping continuous slider values to the
+/// nearest discrete step of a number entry).
+fn first_number(text: &str) -> Option<f64> {
+    let b = text.as_bytes();
+    let mut pos = 0;
+    while pos < b.len() {
+        let start = pos;
+        let mut i = start;
+        if matches!(b[i], b'+' | b'-') {
+            i += 1;
+        }
+        let int_start = i;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+        let int_digits = i - int_start;
+        let mut frac_digits = 0;
+        if i < b.len() && b[i] == b'.' && b.get(i + 1) != Some(&b'.') {
+            i += 1;
+            let frac_start = i;
+            while i < b.len() && b[i].is_ascii_digit() {
+                i += 1;
+            }
+            frac_digits = i - frac_start;
+        }
+        if int_digits == 0 && frac_digits == 0 {
+            pos = start + 1;
+            continue;
+        }
+        if i < b.len() && matches!(b[i], b'e' | b'E') {
+            let mut e = i + 1;
+            if e < b.len() && matches!(b[e], b'+' | b'-') {
+                e += 1;
+            }
+            let exp_start = e;
+            while e < b.len() && b[e].is_ascii_digit() {
+                e += 1;
+            }
+            if e > exp_start {
+                i = e;
+            }
+        }
+        pos = i;
+        if let Ok(v) = text[start..i].parse::<f64>()
+            && v.is_finite()
+        {
+            return Some(v);
+        }
+    }
+    None
+}
+
+fn parse_range(range: &str) -> Option<(f64, f64)> {
+    let (lo, hi) = range.split_once("..")?;
+    Some((first_number(lo)?, first_number(hi)?))
+}
+
+fn current_number(e: &Entry, host: &dyn MenuHost) -> Option<f64> {
+    first_number(&e.number_words(host.modes(), &host.view()))
+}
+
 fn set_number(e: &Entry, want: &str, host: &mut dyn MenuHost) -> String {
+    let range = e.range(host.modes(), &host.view()).unwrap_or_default();
+    let want_num = want.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+    if let (Some(wn), Some((lo, hi))) = (want_num, parse_range(&range)) {
+        let (min, max) = if lo <= hi { (lo, hi) } else { (hi, lo) };
+        if wn < min - 1e-6 || wn > max + 1e-6 {
+            return err(3, format!("out of range: {range}"));
+        }
+    }
     let start = words(e, host);
+    let mut best: Option<(f64, i32, usize)> =
+        want_num.and_then(|wn| current_number(e, host).map(|cur| ((cur - wn).abs(), 0, 0)));
     for d in [1, -1] {
         let mut moved = 0;
         while moved < SET_MOVES {
@@ -205,6 +304,12 @@ fn set_number(e: &Entry, want: &str, host: &mut dyn MenuHost) -> String {
             if reads(e, want, host) {
                 return done(e, host, &[]);
             }
+            if let (Some(wn), Some(cur)) = (want_num, current_number(e, host)) {
+                let err_abs = (cur - wn).abs();
+                if best.is_none_or(|(b, _, _)| err_abs < b) {
+                    best = Some((err_abs, d, moved));
+                }
+            }
         }
         for _ in 0..=moved {
             if words(e, host) == start {
@@ -213,6 +318,14 @@ fn set_number(e: &Entry, want: &str, host: &mut dyn MenuHost) -> String {
             host.activate(step_of(e, -d));
         }
     }
-    let range = e.range(host.modes(), &host.view()).unwrap_or_default();
+    // Snap continuous slider values inside `[lo, hi]` to the nearest discrete step.
+    if let Some((_, dir, steps)) = best
+        && want_num.is_some()
+    {
+        for _ in 0..steps {
+            host.activate(step_of(e, dir));
+        }
+        return done(e, host, &[]);
+    }
     err(3, format!("out of range: {range}"))
 }

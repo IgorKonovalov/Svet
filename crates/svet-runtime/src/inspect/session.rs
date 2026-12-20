@@ -10,7 +10,7 @@ pub const VERSION: u32 = 1;
 /// The verbs a session answers, in the order an unknown verb's error names them.
 pub const VERBS: &[&str] = &[
     "hello", "tree", "scene", "get", "flip", "step", "set", "act", "watch", "unwatch", "rows",
-    "files", "open", "pause", "play", "contour",
+    "files", "open", "pause", "play", "contour", "focus",
 ];
 
 /// The first words of the lines a session sends: the protocol's own vocabulary.
@@ -300,6 +300,11 @@ pub trait Host {
         (false, 0)
     }
 
+    /// Handles `focus ID`, aiming or selecting a live scene hierarchy instance (ADR-0124).
+    fn focus(&mut self, _id: Option<&str>) -> String {
+        err(2, "focus not supported")
+    }
+
     /// Samples a top-down elevation grid (`size x size` cells spaced by `step` voxels) around the
     /// active camera for `contour [SIZE] [STEP]`; returns `None` when unsupported.
     fn contour(&mut self, _size: u32, _step: u32) -> Option<ElevationGrid> {
@@ -346,6 +351,7 @@ impl Session {
             "files" => host.files(arg(1), out),
             "open" => out.push(host.open(arg(1))),
             "contour" => self.contour(arg(1), arg(2), host, out),
+            "focus" => out.push(host.focus(arg(1))),
             "" => out.push(err(1, format!("empty line; verbs: {}", VERBS.join(", ")))),
             verb => out.push(err(
                 1,

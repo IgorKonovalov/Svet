@@ -14,6 +14,7 @@ fn row(group: &str, label: &str, kind: Kind, words: &str, range: &str, needs: &s
         keys: String::new(),
         range: range.into(),
         needs: (!needs.is_empty()).then(|| needs.into()),
+        choices: Vec::new(),
     }
 }
 
@@ -1269,4 +1270,216 @@ fn embedded_flag_viewport_pills_and_pure_f11() {
         1.0 / 60.0,
     );
     assert_eq!(editor.pill_rects().len(), 3);
+}
+
+/// Plan 0169 Phase 4: dragging a ranged `Number` slider or picking a `ComboBox` choice sends
+/// `set\t<label>\t<value>`.
+#[test]
+fn slider_drag_and_combobox_pick_send_set_commands() {
+    use svet_editor::ui::Model;
+
+    let mut model = Model::default();
+    model.tree.entries = vec![
+        EntryRow {
+            group: "g0".into(),
+            label: "radius".into(),
+            kind: Kind::Number,
+            words: "radius 0.5 m".into(),
+            keys: String::new(),
+            range: "0.1 m..4 m".into(),
+            needs: None,
+            choices: Vec::new(),
+        },
+        EntryRow {
+            group: "g0".into(),
+            label: "mode".into(),
+            kind: Kind::Flip,
+            words: "mode alpha".into(),
+            keys: String::new(),
+            range: String::new(),
+            needs: None,
+            choices: vec!["alpha".into(), "beta".into(), "gamma".into()],
+        },
+    ];
+    model.group = Some("g0".into());
+
+    let ctx = egui::Context::default();
+    let surface = [360, 320];
+    let mut run_inspector = |time: f64, events: Vec<egui::Event>| -> Vec<String> {
+        let mut out = Vec::new();
+        let mut full = ctx.run_ui(raw_input(surface, 1.0, time, events), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                out = model.draw(ui);
+            });
+        });
+        full.textures_delta.clear();
+        out
+    };
+
+    assert!(run_inspector(0.0, Vec::new()).is_empty());
+
+    let mut slider_sent = Vec::new();
+    let mut t = 0.02;
+    for row_y in (64..140).step_by(8) {
+        let start = egui::pos2(110.0, row_y as f32);
+        let end = egui::pos2(165.0, row_y as f32);
+        slider_sent.extend(run_inspector(
+            t,
+            vec![
+                egui::Event::PointerMoved(start),
+                egui::Event::PointerButton {
+                    pos: start,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        ));
+        t += 0.02;
+        slider_sent.extend(run_inspector(t, vec![egui::Event::PointerMoved(end)]));
+        t += 0.02;
+        slider_sent.extend(run_inspector(
+            t,
+            vec![egui::Event::PointerButton {
+                pos: end,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ));
+        t += 0.02;
+        if slider_sent.iter().any(|s| s.starts_with("set\tradius\t")) {
+            break;
+        }
+    }
+    assert!(
+        slider_sent.iter().any(|s| s.starts_with("set\tradius\t")),
+        "dragging a ranged Number slider must emit set\\tradius\\t<value>, got {slider_sent:?}"
+    );
+
+    struct RecordLink(Vec<String>);
+    impl svet_editor::link::Link for RecordLink {
+        fn send(&mut self, line: &str) -> Vec<String> {
+            self.0.push(line.to_owned());
+            vec!["ok\tmode\tmode gamma".to_owned()]
+        }
+    }
+    let mut link = RecordLink(Vec::new());
+    let reply = model
+        .pick_choice("mode", "gamma", &mut link)
+        .expect("mode entry");
+    assert_eq!(link.0, ["set\tmode\tgamma"]);
+    assert_eq!(reply, ["ok\tmode\tmode gamma"]);
+    assert_eq!(words(&model, "mode"), "mode gamma");
+}
+
+/// Plan 0169 Phase 4: spawning 2 entities and 1 light adds 3 selectable instance nodes under
+/// `entities` and `lights` in `scene`, and `tree` emits pipe-separated enum choices that `set`
+/// accepts (including snapping continuous slider numbers to the nearest step).
+#[cfg(feature = "flythrough")]
+#[test]
+fn live_scene_hierarchy_instances_and_flythrough_choices_and_slider_set() {
+    use svet_editor::link::{Link, Over};
+    use svet_editor::ui::Model;
+
+    let args = flythrough::cli::parse_args_from(Vec::<String>::new()).expect("parses");
+    let (mut modes, view) = flythrough::hud::menu::start_state(&args);
+    let mut table = flythrough::cave_materials();
+    let (file, _) = flythrough::materials::load(None).expect("materials");
+    let names: Vec<String> = flythrough::entities::library::rig_material_names(&args)
+        .into_iter()
+        .filter_map(|n| {
+            let spaced = n.replace('_', " ");
+            [n, spaced].into_iter().find(|f| file.row(f).is_some())
+        })
+        .collect();
+    flythrough::materials::append_named(&mut table, &file, names.iter().map(String::as_str));
+    modes.walkers = modes
+        .walkers
+        .with_library(flythrough::entities::library::of_args(&args));
+
+    assert!(
+        modes
+            .walkers
+            .place(&table, [10.0, 20.0, 3.0], [0.0, 0.0, 3.0])
+    );
+    assert!(
+        modes
+            .walkers
+            .place(&table, [14.0, 22.0, 3.0], [0.0, 0.0, 3.0])
+    );
+    modes.lights.lights.push(flythrough::lights::TestLight {
+        light: svet_render::Light::point([5.0, 6.0, 7.0], 600.0),
+        flight: None,
+    });
+    modes
+        .stamped_structures
+        .push(("chapel".to_owned(), [4, 8, 2]));
+
+    let mut link = Over::new(flythrough::inspect::Sink::new(modes, view));
+    let mut model = Model::default();
+    model.refresh(&mut link);
+
+    let entity_nodes: Vec<_> = model
+        .tree
+        .nodes
+        .iter()
+        .filter(|n| n.parent.as_deref() == Some("entities"))
+        .collect();
+    let light_nodes: Vec<_> = model
+        .tree
+        .nodes
+        .iter()
+        .filter(|n| n.parent.as_deref() == Some("lights"))
+        .collect();
+    let structure_nodes: Vec<_> = model
+        .tree
+        .nodes
+        .iter()
+        .filter(|n| n.parent.as_deref() == Some("structures") && n.id.starts_with("structure-"))
+        .collect();
+    assert_eq!(entity_nodes.len(), 2, "{entity_nodes:?}");
+    assert_eq!(light_nodes.len(), 1, "{light_nodes:?}");
+    assert_eq!(structure_nodes.len(), 1, "{structure_nodes:?}");
+
+    let first_entity_id = entity_nodes[0].id.clone();
+    let first_light_id = light_nodes[0].id.clone();
+    model.select(&first_entity_id);
+    assert_eq!(model.selected.as_deref(), Some(first_entity_id.as_str()));
+    assert_eq!(model.group.as_deref(), Some("entities"));
+    model.select(&first_light_id);
+    assert_eq!(model.selected.as_deref(), Some(first_light_id.as_str()));
+    assert_eq!(model.group.as_deref(), Some("lights"));
+
+    let look_entry = model
+        .tree
+        .entries
+        .iter()
+        .find(|e| e.label == "look")
+        .expect("look entry");
+    assert!(
+        look_entry.choices.len() >= 2,
+        "look must advertise enum choices: {:?}",
+        look_entry.choices
+    );
+    let target_choice = look_entry
+        .choices
+        .iter()
+        .find(|c| *c != "face")
+        .expect("non-default choice")
+        .clone();
+    let reply = model
+        .pick_choice("look", &target_choice, &mut link)
+        .expect("look pick");
+    assert!(
+        reply[0].starts_with("ok\tlook\t"),
+        "set on ComboBox choice must succeed: {reply:?}"
+    );
+
+    let snap_reply = link.send("set\tdig radius\t1.37");
+    assert_eq!(
+        snap_reply,
+        ["ok\tdig radius\tdig radius 1.4 m"],
+        "slider value 1.37 must snap to nearest discrete step 1.4 m"
+    );
 }

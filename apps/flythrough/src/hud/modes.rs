@@ -191,6 +191,9 @@ pub struct Modes {
     pub walkers: crate::entities::Walkers,
     /// The structures library the belt places from (`crate::structures::library`).
     pub structures: crate::structures::Library,
+    /// Structures stamped into the world during this session (`(name, corner)`), surfaced in
+    /// `svet-inspect` `scene` hierarchy (Plan 0169 Phase 4).
+    pub stamped_structures: Vec<(String, [i32; 3])>,
     /// A structure's box cleared to air before it is stamped (the `structures` group).
     pub clear_box: bool,
     /// A structure's voxels repeated this many times per axis, 1 to 4.
@@ -374,6 +377,7 @@ impl Modes {
             lights_words: None,
             walkers: crate::entities::Walkers::default(),
             structures: crate::structures::Library::default(),
+            stamped_structures: Vec::new(),
             clear_box: true,
             structure_scale: 1,
             snap: crate::entities::belt::Snap::Ground,

@@ -183,6 +183,78 @@ impl MenuHost for Run {
         (paused, tick + u64::from(steps))
     }
 
+    fn open_source(&mut self, name: &str) -> Result<(), String> {
+        let mode = crate::cli::SOURCES
+            .iter()
+            .copied()
+            .find(|m| m.source_name() == Some(name))
+            .ok_or_else(|| format!("unknown source \"{name}\""))?;
+        let argv = crate::run::switch::argv_for(&self.args.argv, mode);
+        let mut args = crate::cli::parse_args_from(argv)?;
+        args.eye = None;
+        self.opened = Some(args);
+        self.switch = true;
+        self.bump_state_gen();
+        Ok(())
+    }
+
+    fn focus(&mut self, id: &str) -> Result<String, String> {
+        let target = if let Some(rest) = id.strip_prefix("entity-") {
+            let raw: u32 = rest
+                .parse()
+                .map_err(|_| format!("invalid entity node \"{id}\""))?;
+            let placed = self
+                .modes
+                .walkers
+                .placed
+                .iter()
+                .find(|p| p.id.0 == raw)
+                .ok_or_else(|| format!("no placed entity \"{id}\""))?;
+            self.modes.walkers.aimed = Some(placed.id);
+            svet_render::glam::Vec3::from_array(placed.feet)
+        } else if let Some(rest) = id.strip_prefix("light-") {
+            let idx: usize = rest
+                .parse::<usize>()
+                .ok()
+                .and_then(|n| n.checked_sub(1))
+                .ok_or_else(|| format!("invalid light node \"{id}\""))?;
+            let l = self
+                .modes
+                .lights
+                .lights
+                .get(idx)
+                .ok_or_else(|| format!("no light \"{id}\""))?;
+            svet_render::glam::Vec3::from_array(l.light.pos)
+        } else if let Some(rest) = id.strip_prefix("structure-") {
+            let idx: usize = rest
+                .parse::<usize>()
+                .ok()
+                .and_then(|n| n.checked_sub(1))
+                .ok_or_else(|| format!("invalid structure node \"{id}\""))?;
+            let (_, corner) = self
+                .modes
+                .stamped_structures
+                .get(idx)
+                .ok_or_else(|| format!("no structure \"{id}\""))?;
+            svet_render::glam::Vec3::new(corner[0] as f32, corner[1] as f32, corner[2] as f32)
+        } else {
+            return Err(format!("node \"{id}\" has no 3D focus position"));
+        };
+        let to = target - self.fly.camera.position;
+        let horiz = (to.x * to.x + to.y * to.y).sqrt();
+        if horiz > 1e-3 || to.z.abs() > 1e-3 {
+            self.fly.camera.yaw = to.y.atan2(to.x);
+            self.fly.camera.pitch = to.z.atan2(horiz.max(1e-3)).clamp(-1.55, 1.55);
+        }
+        self.still_frames = 0;
+        let msg = format!(
+            "focused {id} at ({:.0}, {:.0}, {:.0})",
+            target.x, target.y, target.z
+        );
+        self.say(msg.clone());
+        Ok(msg)
+    }
+
     fn state_generation(&self) -> u64 {
         self.state_gen
     }
