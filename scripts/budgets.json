@@ -3,13 +3,13 @@
   "budgets": {
     "flythrough flags": {
       "base": 167,
-      "cap": 174,
-      "raised": "2026-12-19 Plans 0127 (+2: --grass, --wind) and 0174 (+1: --foliage-detail) knob-growth lines (slotted after Plan 0158 removes 12-16 flags; +1 from Plan 0146 --take retained), owner; base and cap lowered 2026-12-19 by 15 at Plan 0168 (4 in Phase 1, 11 in Phase 3), and 2026-12-20 by 4 at Plan 0156 Phase 3 (--penumbra, --key-far, --key-far-mix, --key-cover); 2026-12-20 Plan 0180's knob-growth line (+1: --volumetrics), owner; 2026-12-21 Plans 0034 (+1: --water-reflection) and 0037 (+1: --moon-phase) knob-growth lines, owner; base and cap lowered 2026-12-21 by 1 at Plan 0159 Phase 4 (--tree-form removed)"
+      "cap": 175,
+      "raised": "2026-12-19 Plans 0127 (+2: --grass, --wind) and 0174 (+1: --foliage-detail) knob-growth lines (slotted after Plan 0158 removes 12-16 flags; +1 from Plan 0146 --take retained), owner; base and cap lowered 2026-12-19 by 15 at Plan 0168 (4 in Phase 1, 11 in Phase 3), and 2026-12-20 by 4 at Plan 0156 Phase 3 (--penumbra, --key-far, --key-far-mix, --key-cover); 2026-12-20 Plan 0180's knob-growth line (+1: --volumetrics), owner; 2026-12-21 Plans 0034 (+1: --water-reflection) and 0037 (+1: --moon-phase) knob-growth lines, owner; base and cap lowered 2026-12-21 by 1 at Plan 0159 Phase 4 (--tree-form removed); 2026-12-21 Plan 0036's knob-growth line (+1: --weather), owner"
     },
     "render settings rows": {
       "base": 79,
-      "cap": 87,
-      "raised": "2026-12-19 Plans 0127 (+5: grass, wind.*) and 0174 (+1: foliage_detail) knob-growth lines (slotted after Plan 0158 removes 14-18 rows), owner; base and cap lowered 2026-12-20 by 5 at Plan 0156 Phase 3; 2026-12-20 Plan 0180's knob-growth line (+1: volumetrics), owner; 2026-12-21 Plan 0034 (+1: water_reflection) knob-growth line, owner"
+      "cap": 88,
+      "raised": "2026-12-19 Plans 0127 (+5: grass, wind.*) and 0174 (+1: foliage_detail) knob-growth lines (slotted after Plan 0158 removes 14-18 rows), owner; base and cap lowered 2026-12-20 by 5 at Plan 0156 Phase 3; 2026-12-20 Plan 0180's knob-growth line (+1: volumetrics), owner; 2026-12-21 Plan 0034 (+1: water_reflection) knob-growth line, owner; 2026-12-21 Plan 0036's knob-growth line (+1: weather), owner"
     },
     "Lighting fields": {
       "base": 26,
