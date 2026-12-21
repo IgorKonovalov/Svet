@@ -1,6 +1,6 @@
 # 0175: macOS Metal build, CI and tester archive
 
-> **Status:** approved, 2026-12-20
+> **Status:** in-progress
 > **Created:** 2026-12-20
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0130, ADR-0001, ADR-0054
@@ -95,12 +95,14 @@ svet-tester-<version>-macos-x86_64.tar.gz
 
 | phase | owner | state |
 |---|---|---|
-| 1: Metal backend, supply-chain targets and Naga MSL portability gate | dev | not started |
+| 1: Metal backend, supply-chain targets and Naga MSL portability gate | dev | done |
 | 2: macOS OS facts, Mach RSS counters and `svet-tester` folder opener | dev | not started |
 | 3: macOS CI arm, tester archive packaging and release smoke jobs | dev | not started |
 | 4: GitHub Actions macOS verification and sporadic physical-Mac handoff | human | not started |
 
 ### Notes
+
+- Phase 1: `cargo-about` is not installed on this machine, so `cargo about generate --manifest-path apps/tester/Cargo.toml -c dist/about.toml dist/about.hbs` was not run locally; `cargo deny check` passed across all four targets with no new license exceptions, and `release.yml` runs `cargo-about` in Phase 4.
 
 ### Close triggers
 
