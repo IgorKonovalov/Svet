@@ -906,3 +906,160 @@ fn pending_stamp_appears_in_lod_mips_and_patches_clip_overlay_on_full_promotion(
         );
     }
 }
+
+/// Plan 0160 Phase 1: `StampedSource` with 1,000 rotated placements of one 64³ full-brick
+/// prefab shares the single `Arc<Prefab>` and allocates `< 2 MiB` beyond it, while reading
+/// turned voxels bit-identical to `Prefab::rotated`.
+#[test]
+fn stamped_source_shares_arc_prefab_across_thousand_rotated_placements() {
+    let prefab = Arc::new(Prefab::from_fn([64; 3], |[x, y, z]| {
+        if x % 8 == 1 && y % 8 == 2 && z % 8 == 3 {
+            Some(5)
+        } else if x == 0 && y < 4 && z < 6 {
+            Some(4)
+        } else {
+            Some(2)
+        }
+    }));
+    assert_eq!(prefab.brick_counts(), (0, 512));
+    assert!(
+        prefab.bytes() > 500_000,
+        "one 64^3 full-brick prefab is > 500 KiB: {} B",
+        prefab.bytes()
+    );
+
+    let placements: Vec<_> = (0..1000i32)
+        .map(|i| {
+            let origin = VoxelCoord([i * 64, (i % 10) * 64, 0]);
+            let rot = Rot::from_index((i % 24) as u8).expect("valid rot");
+            (Arc::clone(&prefab), origin, rot)
+        })
+        .collect();
+    let source = StampedSource::new(UniformSource(AIR), placements);
+
+    assert_eq!(
+        Arc::strong_count(&prefab),
+        1001,
+        "every placement holds a reference to the single Arc<Prefab>"
+    );
+    let overhead = source.placement_overhead_bytes();
+    assert!(
+        overhead < 2 * 1024 * 1024,
+        "1,000 rotated placements overhead {overhead} B must be < 2 MiB"
+    );
+
+    // Spot-check rotated chunks across distinct non-identity rotations against `Prefab::rotated`.
+    for i in [0i32, 1, 5, 13, 23, 999] {
+        let rot = Rot::from_index((i % 24) as u8).expect("valid rot");
+        let coord = ChunkCoord([i, i % 10, 0]);
+        let mut got = svet_world::layout::Chunk::default();
+        source.chunk(coord, &mut got);
+        let mat = prefab.rotated(rot);
+        for local in [[0, 0, 0], [1, 2, 3], [63, 0, 0], [0, 63, 63], [62, 61, 60]] {
+            let want = mat.get(local).unwrap_or(AIR);
+            let v = VoxelCoord([
+                coord.0[0] * 64 + local[0],
+                coord.0[1] * 64 + local[1],
+                coord.0[2] * 64 + local[2],
+            ]);
+            let actual = got.brick(v.brick_slot()).get(v.index_in_brick());
+            assert_eq!(actual, want, "placement {i} ({rot:?}) at local {local:?}");
+        }
+    }
+}
+
+/// Plan 0160 Phase 1: `WorldWriter::stamp` and `Op::Stamp` past residency keep `Turned`
+/// placements without materialising rotated copies or cloning brick buffers, and apply them
+/// bit-identically when the unloaded chunks stream in.
+#[test]
+fn stamp_and_op_past_residency_store_turned_without_cloning_bricks() {
+    use svet_world::persist::PersistConfig;
+    use svet_world::stream::Residency;
+
+    let prefab = Arc::new(Prefab::from_fn([10, 12, 14], |[x, y, z]| {
+        if x == 0 || y == 0 || z == 0 {
+            Some(4)
+        } else if x == 9 && y == 11 && z >= 7 {
+            Some(5)
+        } else {
+            None
+        }
+    }));
+    let mut registry = PrefabRegistry::new();
+    let id = registry.register(Arc::clone(&prefab)).unwrap();
+    let count_before = Arc::strong_count(&prefab);
+
+    let (mut writer, mut res) = World::new(&test_table()).into_writer();
+    let world = Arc::clone(writer.world());
+
+    let rot_a = Rot::Z90;
+    let origin_a = VoxelCoord([10, 12, 14]);
+    let r_a = writer.stamp(&prefab, origin_a, rot_a).unwrap();
+    assert!(r_a.touched.is_empty());
+
+    let rot_b = Rot::from_index(13).expect("valid rot");
+    let origin_b = VoxelCoord([80, 10, 10]);
+    let op = Op::Stamp {
+        prefab: id,
+        origin: origin_b,
+        rot: rot_b,
+    };
+    let r_b = op.apply(&mut writer, &registry).unwrap();
+    assert!(r_b.as_edit().unwrap().touched.is_empty());
+
+    let views = world.pending_placement_views();
+    assert_eq!(views.len(), 2);
+    assert_eq!(views[0].1, rot_a);
+    assert_eq!(views[0].0.size(), prefab.size(), "unrotated prefab stored");
+    assert!(
+        views[0].0.shares_bricks(&prefab),
+        "WorldWriter::stamp must share brick buffers without cloning"
+    );
+
+    assert_eq!(views[1].1, rot_b);
+    assert_eq!(views[1].0.size(), prefab.size(), "unrotated prefab stored");
+    assert!(
+        Arc::ptr_eq(&views[1].0, &prefab),
+        "Op::Stamp must reuse the registry's Arc<Prefab>"
+    );
+    assert!(views[1].0.shares_bricks(&prefab));
+    assert_eq!(
+        Arc::strong_count(&prefab),
+        count_before + 2,
+        "one ref in views[1] and one in pending placement"
+    );
+    drop(views);
+
+    // Stream both chunks in and verify every voxel matches the materialised rotated prefab.
+    let cfg = StreamConfig {
+        residency: Residency {
+            r_full: 2,
+            r_lod: 2,
+            hysteresis: 0,
+            clip: None,
+        },
+        workers: 2,
+        persist: PersistConfig::default(),
+    };
+    let mut streamer = Streamer::new(Arc::new(UniformSource(3)), cfg);
+    streamer.update(&[origin_a, origin_b]);
+    streamer.wait_idle(&mut res);
+    assert_eq!(world.store().pending_placements(), 0);
+
+    for (origin, rot) in [(origin_a, rot_a), (origin_b, rot_b)] {
+        let want = prefab.rotated(rot);
+        let ws = want.size().map(|v| v as i32);
+        for z in 0..ws[2] {
+            for y in 0..ws[1] {
+                for x in 0..ws[0] {
+                    let w = [origin.0[0] + x, origin.0[1] + y, origin.0[2] + z];
+                    assert_eq!(
+                        world.material_at(w),
+                        Some(want.get([x, y, z]).unwrap_or(3)),
+                        "pending stamp ({rot:?}) at {w:?}"
+                    );
+                }
+            }
+        }
+    }
+}

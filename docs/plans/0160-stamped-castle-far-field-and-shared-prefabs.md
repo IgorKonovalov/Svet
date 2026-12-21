@@ -1,6 +1,6 @@
 # 0160: Stamped castle far field and shared prefabs
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress, 2026-12-21
 > **Created:** 2026-12-19
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0028, ADR-0066, ADR-0091, ADR-0095
@@ -84,7 +84,7 @@ struct PlacedPrefab {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Shared `Turned` (`(Arc<Prefab>, Rot)`) placements in `StampedSource` and `WorldWriter::stamp` | dev | not started |
+| 1: Shared `Turned` (`(Arc<Prefab>, Rot)`) placements in `StampedSource` and `WorldWriter::stamp` | dev | done |
 | 2: Intersecting `StampedSource` / `ClearedSource` coarse path and thin-roof silhouettes | dev | not started |
 | 3: Clear overhanging castle trees, enable `--far-field` under `--castle` / `--vox`, and restore `castle-sun` | dev | not started |
 | 4: Owner window on `castle-skyline` and `castle-sun` far field | human | not started |
