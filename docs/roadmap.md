@@ -1382,6 +1382,21 @@ against the baked store: no probe or store term takes sun or sky light.
   jump met both Plan 0139 bars at `0.44 / 2.96 s` `outdoor` and `2.82 / 18.66 s` `ruins` with `0`
   deferred syncs; Phase 4 live window confirmed zero sky holes or exposed cross-sections; post-merge
   RADV RENOIR `Portable` batch owed).
+- **One forest: pines, tree species and foliage normals**
+  ([Plan 0159](plans/done/0159-one-forest-grown-trees-and-foliage-normals.md), **closed 2026-12-21**;
+  `-1` flag `167/174`): expanded `apps/flythrough`'s integer-grown forest with seven new species
+  rows (Scots/umbrella pine, lodgepole slim pine, twisted scrub pine, silver birch, cascading
+  weeping willow, buttressed spreading oak, and silvery blue spruce plus `Form::Conical` Norway
+  spruce tuning and 21 leaf material rows, zero `svet-world` changes), attached 4 seeded
+  per-crown shade remaps per species, added the `SMOOTH_NORMAL` material style bit in `svet-render`
+  (applied automatically on `Profile::Rich` only to `ALL_LEAF_ROWS` via `has_shadow_styles()` at
+  zero shadow-walk cost), made `Woods::Sizes` grown trees the default while keeping `biomes`/`first`,
+  and deleted `TreeForm::Classic`, `build_tree`, `--tree-form` and `--leaf-normal` (RTX 3080 Laptop
+  Floor `hit + far raster` `2.182 ms <= 3.0 ms`, `march GPU` `6.352 ms` Floor / `6.778 ms` Rich,
+  4-thread `build_classes` `678.1 ms` median, prefab RAM `90.08 MB`, `vista` far quads `28.29 M` /
+  `31.06 M` pooled `sizes` and `62.13 M` / `68.11 M` pooled `biomes <= 69.0 M`, far reserved
+  `654.8 MB <= 0.72 GB`; post-merge RADV RENOIR batch owed; README outdoor stills refreshed in
+  Plan 0157).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two

@@ -16,7 +16,7 @@ A material row names a small tileable palette/image and each voxel's colour is s
 
 ## Giant mushrooms: a fungal region kind (owner, 2026-12-02)
 
-Content over Plan 0122's grower requiring no new engine mechanism: a `Revolved` envelope with a slender stalk and broad low cap, a gill-coloured underside material row, optional night-blooming emissive spots, sizes from shrubs to `20–40 m` landmarks, and a rare sixth region kind through `PlantSurface::mix` (`ADR-0101`) on spore-dusted soil. **Pick up:** short standalone world-content plan after [Plan 0159](../plans/0159-one-forest-grown-trees-and-foliage-normals.md).
+Content over Plan 0122's grower requiring no new engine mechanism: a `Revolved` envelope with a slender stalk and broad low cap, a gill-coloured underside material row, optional night-blooming emissive spots, sizes from shrubs to `20–40 m` landmarks, and a rare sixth region kind through `PlantSurface::mix` (`ADR-0101`) on spore-dusted soil. **Pick up:** short standalone world-content plan now that [Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md) closed.
 
 ## Mid-distance far cells read as cubes on the plateau after the fill (owner, window 0139a, 2026-12-13)
 
