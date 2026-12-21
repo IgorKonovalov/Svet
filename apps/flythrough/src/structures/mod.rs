@@ -335,6 +335,10 @@ fn paint_coarse_halo(
 }
 
 impl<S: WorldSource> WorldSource for ClearedSource<S> {
+    fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
+        self.base.water_tint(chunk_xy)
+    }
+
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         self.base.chunk(coord, out);
         paint(coord, out, (self.lo, self.hi), AIR, self.bank);
