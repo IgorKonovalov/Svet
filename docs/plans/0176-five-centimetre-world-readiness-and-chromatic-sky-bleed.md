@@ -90,8 +90,8 @@ pub(crate) const DIG_HELD_SHIFT: u32 = 20; // 6 bits (20..25) in r[VIS_WORD + 1]
 | 1: Metric `voxel_size` scaling across `svet-sim`, `svet-render`, `svet-runtime` and `flythrough` | dev | done |
 | 2: Metric `glass_tint` optical thickness and `translucent_layers` path cap (`ADR-0131`) | dev | done |
 | 3: Baked 6-face chromatic sky tint in `TINT_WORD` and dead `KeyFar` bake removal (`ADR-0131`) | dev | done |
-| 4: Owner window on sunless stained-glass sky bleed and `5 cm` walk feel | human | not started |
-| 5: Accept `ADR-0131`, re-bless glazed castle goldens and file NFR readings | dev | not started |
+| 4: Owner window on sunless stained-glass sky bleed and `5 cm` walk feel | human | done |
+| 5: Accept `ADR-0131`, re-bless glazed castle goldens and file NFR readings | dev | done |
 
 ### Notes
 
@@ -99,12 +99,21 @@ pub(crate) const DIG_HELD_SHIFT: u32 = 20; // 6 bits (20..25) in r[VIS_WORD + 1]
 - Phase 1 (`flythrough`): wired `world.voxel_size()` through callers in `app.rs`, `audio.rs`, `cli/mod.rs`, `toggles.rs`, `run/{keys,pilot,placement,tables}.rs`, and `test_support/defects/mod.rs` (and `hud/modes/tests.rs`).
 - Phase 2 (`svet-render`): repurposed unused `Params::_pad_face` (`+0 B`) as `Params::voxel_size` in `frame/{settings,encode,far_sun}.rs`, `layout_tests.rs`, and `shaders/common.wgsl`, and applied `glass_dm_per_voxel()` / `glass_path_cap()` in `hit.wgsl`, `walk.wgsl::translucent_transmit_dist` (serving `light.wgsl`, `sky_light.wgsl`, `sky_aerial.wgsl`, and `bake.wgsl`), and `sky_light.wgsl` (`span`). `bake/job.rs` needed no edit because `Frame::bake_params` already inherits `Params::voxel_size` from `Frame::params`.
 - Phase 3 (`svet-render`, `flythrough`): wired `TINT_WORD` / `DIG_HELD_SHIFT` and retired `KeyFar` across `bake/{issue,pipeline,store}.rs`, `frame/{compose,baked}.rs`, `lib.rs`, `layout_tests.rs`, `shaders/{light,temporal}.wgsl`, and removed dead `Records` in `apps/flythrough/src/test_support/cover.rs`. Split-queue tests `links.rs` and `shader_links.rs` now exercise 3rd-link fades via `queue.reach` whole re-bakes instead of retired key re-bakes. Updated `gpu_translucent::glazed_interior_wall_has_no_eight_voxel_black_blobs` to guard peak channel `< 4/255` and assert ruby bleed (`R > 2*G`) because monochromatic `[1, 0, 0]` glass now filters out G/B (`[14, 0, 0]`, Rec.709 luma `2.98`, zero holes).
+- Phase 4 follow-up (`svet-render`): added `crates/svet-render/src/bake/smooth.rs` (coplanar intensity-gated 3-channel RGB sky smoothing on glazed chunks, keeping unglazed exterior surfaces bit-identical) to fix owner-reported stained-glass polka dots/blobs; owner passed Phase 4 (`live/verdicts/0176-p4-recheck-pass-wall-seam.jpg`) and noted a pre-existing 8-voxel brick-straddling thin-wall floor seam along the outer aisles for independent close-review backlog filing.
+- Phase 5 deviations / disclosures:
+  - `ADR-0131` acceptance (`docs/adrs/0131-*.md`, `docs/adrs/README.md`) left for the fresh close-review architect (`dev` does not edit ADRs per `AGENTS.md`).
+  - `node scripts/loc.mjs` (`f4ac304d -> f2a4086d`) reads `+223` net functional LOC (`179,060 -> 179,283`; `+130` Rust code, `+93` WGSL; `+1,010` Rust test) rather than a net reduction: Phase 3 retired KeyFar (`-135` LOC, `svet-render` Rust code `-49` net), while Phase 1 metric `voxel_size` plumbing (`flythrough +113`, `svet-sim +58`, `svet-runtime +8`) and Phase 4's `bake/smooth.rs` chromatic smoother added the difference.
+  - Only `apps/flythrough/tests/golden/castle_sun_nave.png` moved (`50.3507 %`) and was re-blessed on lavapipe; every unglazed `outdoor`, `cave`, `ruins`, `chapel`, `castle_gate`, `castle_sun_ward` and `translucent` golden stayed `0.0000 %` unchanged.
+  - RADV RENOIR `Portable` 720p reading is owed in the post-merge RENOIR night batch.
 
 ### Close triggers
 
 - **Public API changed:** `svet_sim::{ControllerSettings::for_voxel_size, SurfaceSettings::for_voxel_size}`; internal `svet_render::internals` retires `KEY_BAKE_RAYS`, `KEY_SUN_AT` and `record_key_visibility` (adds `record_sky_tint`, `record_sky_tint_baked`)
-- **Budget readings:** `docs/nfr.md` §2 (`gpu:light`, `gpu:temporal`, bake step) on RTX 3080 Laptop and RADV RENOIR, §3 `bake::Store` record size (`11` words unchanged, `JOB_BYTES` `48 -> 32 B`), `loc.mjs` net LOC delta
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Budget readings:** RTX 3080 Laptop ABBA (`f4ac304d -> f2a4086d`, `1920x1080`, `--settle-far`, exclusive lock, load `4.97-9.51`, loaded indicative): Floor `gpu:light` `1.103 ms` castle nave / `1.554 ms` forest (`<= 4.0 ms`), Denoise (`temporal + atrous`) `1.099` / `1.070 ms` (`<= 2.0 ms`), `gpu:bake` p50 `0.990-0.999 ms` (`<= 1.0 ms`), Rich GPU sum `7.803` / `10.407 ms` (`<= 16.6 ms`); RADV RENOIR `Portable` 720p owed in post-merge night batch; §3 Memory `+0 B` (`BRICK_WORDS == 11`, `JOB_BYTES 48 -> 32 B`, `frame bytes` `502,951,940 B` unchanged); `loc.mjs` `+223` net functional LOC (`179,060 -> 179,283`)
+- **Tip check:** exit 0 at `f2a4086d` + Phase 5 golden/docs (`quick` `1042/1042`, `clippy --workspace --all-targets -D warnings`, `fmt --all --check`, `ci-cheap.mjs` `22/22`, lavapipe goldens `29/29` + `chapel_golden` + `castle_sun_{ward,nave}_golden` + `ruins_lake_golden` + `outdoor_goldens_differ_by_time_of_day` PASS)
+- **Outstanding `human` phases:** none (Phase 4 passed 2026-12-21)
 
 ## Followups
+
+- Pre-existing 8-voxel brick-straddling thin-wall floor seam along outer castle aisle edges (observed during Phase 4 pass in `live/verdicts/0176-p4-recheck-pass-wall-seam.jpg`) — file in `docs/backlog/` during close review.
+- RADV RENOIR `Portable` 720p re-read for Plan 0176 — run in the post-merge RENOIR night batch.

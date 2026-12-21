@@ -2190,3 +2190,26 @@ loaded: indicative; 2026-12-20):
 `frame bytes` (`SkyLuts::shaft` quarter-res `Rgba16Float`, `+0 B` world/mirror): Portable
 `377.66 -> 377.77 MB` (`+115,200 B` / `+0.12 MB`), Floor `502.69 -> 502.95 MB` (`+259,200 B` /
 `+0.26 MB`), High cap `<= +1.04 MB` (`480x270`), within Plan 0155's `<= 4 MB` budget.
+
+## Five-centimetre world readiness and chromatic sky bleed (Plan 0176)
+
+Interleaved 2-pair ABBA (`main` `f4ac304d` vs merged tip `f2a4086d`, 16 cells across 4 sections, 0
+failed/void, `live/p5-rtx-abba/`), release with `--features profiler`, ROG Zephyrus G15 GA503QS
+(Ryzen 9 5900HS uncapped, RTX 3080 Laptop 8 GB driver `615.78.08` P0 `1005-1755 MHz`, 30-frame
+warmup), `1920 x 1080`, `--settle-far --frames 600 --sync-ms 0 --lamp off --profiler-dump`,
+exclusive perf lock, 1-minute load `4.97-9.51` (loaded: indicative; 2026-12-21). Full log:
+[`docs/plans/logs/0176.md`](../plans/logs/0176.md).
+
+| scene (`f4ac304d -> f2a4086d`) | `far raster` (ms) | `hit` (ms) | `sky aerial` (ms) | `light` (ms) | Denoise (`temp+atrous`) | Post (`comp+bloom+fsr2`) | `[gpu]` sum (ms) | `gpu:bake` p50 (ms) |
+|---|---|---|---|---|---|---|---|---|
+| Floor castle `nave` (`12:00`) | - | 1.006 -> 0.975 | 1.759 -> 2.003 | 1.135 -> **1.103** (`-0.032`) | 1.082 -> **1.099** (`+0.018`) | 2.120 -> 2.024 | 7.284 -> 7.381 (`+0.097`) | 0.999 -> **0.999** |
+| Rich castle `nave` (`12:00`) | - | 0.913 -> 0.939 | 2.465 -> 2.541 | 1.046 -> **1.077** (`+0.031`) | 1.008 -> **1.072** (`+0.064`) | 1.962 -> 2.006 | 7.560 -> **7.803** (`+0.243`) | 0.998 -> **0.990** |
+| Floor forest (`08:00`) | 2.825 -> 2.781 | 1.416 -> 1.398 | 0.922 -> 0.917 | 1.583 -> **1.554** (`-0.028`) | 1.021 -> **1.070** (`+0.049`) | 1.828 -> 1.825 | 9.726 -> 9.676 (`-0.050`) | 0.994 -> **0.999** |
+| Rich forest (`08:00`) | 2.758 -> 2.767 | 1.383 -> 1.393 | 1.575 -> 1.592 | 1.546 -> **1.548** (`+0.002`) | 1.007 -> **1.067** (`+0.059`) | 1.911 -> 1.913 | 10.309 -> **10.407** (`+0.098`) | 1.000 -> **0.996** |
+
+Every RTX 3080 `Floor` scene meets §2 Lighting (`<= 4.0 ms`: `1.103-1.554 ms`), Denoise (`<= 2.0 ms`:
+`1.070-1.099 ms`; `temporal` adds `+0.020..+0.064 ms` from `vec3` `sky_baked_term` + `SKY_TINT_BAKED`
+bit-test), and settled live bake (`<= 1.0 ms`: `0.990-0.999 ms`); both `Rich` scenes hold well under
+`16.6 ms` (`7.803-10.407 ms`). Memory: `+0 B` `frame bytes` (`502,951,940 -> 502,951,940 B` Floor
+1080p), `+0 B` `bake::Store` record/pool (`BRICK_WORDS == 11`), `JOB_BYTES` `48 -> 32 B`. RADV
+RENOIR `Portable` 720p re-read is owed in the post-merge RENOIR night batch.
