@@ -57,6 +57,8 @@ Svet's internals (10 cm compute ray marcher, 1 km porous clipmap, WGSL FSR 2, de
 
 **X/Twitter promotion (owner, 2026-12-20):** Run the dedicated Svet engine account [`@svet_voxel`](https://x.com/svet_voxel) completely separate from the owner's personal profile, posted **manually** (no bot/API auto-posting). Pair a lightweight local helper (X-safe `H.264` `yuv420p` 15–30 s MP4 export + milestone draft copy from closed plans/`CHANGELOG.md`) with manual posting in first-person builder voice, native video in the root post, and GitHub/`svet-tester` links in a self-reply (warm up the fresh account in Rust/gamedev replies before major launches; optionally mirror the same MP4s to Bluesky).
 
+**Background music beds for silent clips (owner, 2026-12-21):** Keep a small curated library of CC0 / Public Domain ambient & minimal electronic tracks outside the repo (`~/Work/svet-live-archive/x-audio/` with `SOURCES.txt` recording URLs and licenses to avoid Content ID strikes) and add an optional `--music FILE [--music-start S]` mux flag to `x-post.sh` that trims the bed to the clip length, normalizes to ~`-18 LUFS`, and applies a `0.5 s` fade-in and `1.5 s` fade-out in the `ffmpeg` encode pass.
+
 **Pick up:** right after [Plan 0157](../plans/0157-readme-redesign-and-post-polish-still-refresh.md) and [Plan 0146](../plans/0146-a-video-showcase-offline-path-takes.md) land, with follow-up episodes around Physics ([Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)) and Water ([Plan 0034](../plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md)).
 
 ## Mesh-to-prefab voxelizer (`glTF` / `OBJ` import) in `svet-assets` (owner, 2026-12-19)
