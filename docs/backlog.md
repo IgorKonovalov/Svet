@@ -34,7 +34,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Standing close-review lists
 
 - **Unpicked arms** ([full entry](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15)) — `EntityLight::Own` and remaining `2026-12-22` arms are scheduled for removal in [Plan 0158](plans/0158-settings-split-and-expired-arm-removal.md) (sun arms retired in Plan `0156`); `WaterReflection::Off` expires `2026-12-28` (Plan `0034`); `EntitySunShadow::Off` is permanent.
-- **The README's images** — stale: `ruins-lake` (Plan 0034: replaced placeholder glass `water` with rippled/reflective turquoise-rim `LIQUID` water; re-check `ruins-canyon` at next reshoot; dry shots take `+0 B` dry path).
+- **The README's images** — stale: `ruins-lake` (Plan 0034: replaced placeholder glass `water` with rippled/reflective turquoise-rim `LIQUID` water; re-check `ruins-canyon` at next reshoot; dry shots take `+0 B` dry path); `castle-skyline` (Plan 0037: shot runs at `--time 18:30` post-sunset, now showing twilight stars, phased moon/airglow and Purkinje night tint; all daytime/cave shots remain byte-identical).
 
 ## Next up
 

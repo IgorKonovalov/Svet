@@ -280,15 +280,16 @@ fn daylight_is_byte_identical_and_night_none_reserves_zero_bytes() {
     );
 }
 
-/// Phase 1: FSR 2 selected `star_psf_px` (`0.60`, `Night::default()`) holds flux spread
-/// `<= 10 %` over 36 frames at both `RenderScale::Two` and `RenderScale::One` (`sharpness = 0.5`).
+/// Phase 1: FSR 2 selected `star_psf_px` (`0.52`, `Night::default()`) holds flux spread
+/// `<= 10 %` across a full 16-phase jitter cycle at both `RenderScale::Two` and
+/// `RenderScale::One` (`sharpness = 0.5`, keeping gate runtime `<= 10 s` on lavapipe).
 #[test]
 fn fsr2_selected_star_psf_holds_flux_spread_within_10_pct() {
     let Some((device, queue)) = device() else {
         return;
     };
     let psf = Night::default().star_psf_px;
-    let (spread_scale2, spread_scale1) = measure_fsr2_spread(&device, &queue, psf, 36);
+    let (spread_scale2, spread_scale1) = measure_fsr2_spread(&device, &queue, psf, 16);
     assert!(
         spread_scale2 <= 0.10,
         "FSR 2 scale=2 flux spread {:.2}% > 10% at star_psf_px={psf}",
@@ -297,6 +298,28 @@ fn fsr2_selected_star_psf_holds_flux_spread_within_10_pct() {
     assert!(
         spread_scale1 <= 0.10,
         "FSR 2 scale=1 flux spread {:.2}% > 10% at star_psf_px={psf}",
+        spread_scale1 * 100.0
+    );
+}
+
+/// Phase 5 soak: heavier 72-frame FSR 2 star PSF flux-spread check at `Night::default().star_psf_px`
+/// across both `RenderScale::Two` and `RenderScale::One` (`sharpness = 0.5`).
+#[test]
+#[ignore = "soak"]
+fn fsr2_selected_star_psf_72_frame_spread() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let psf = Night::default().star_psf_px;
+    let (spread_scale2, spread_scale1) = measure_fsr2_spread(&device, &queue, psf, 72);
+    assert!(
+        spread_scale2 <= 0.10,
+        "FSR 2 72-frame scale=2 flux spread {:.2}% > 10% at star_psf_px={psf}",
+        spread_scale2 * 100.0
+    );
+    assert!(
+        spread_scale1 <= 0.10,
+        "FSR 2 72-frame scale=1 flux spread {:.2}% > 10% at star_psf_px={psf}",
         spread_scale1 * 100.0
     );
 }
@@ -1057,20 +1080,21 @@ fn night_tint_matches_log10_table_preserves_luminance_and_keeps_exposure_bit_ide
     }
     assert!(saw_dim && saw_torch, "expected both dim and torch pixels");
 
-    // 2. Settled `AutoExposure` must stay bit-identical with NightTint on vs off.
-    let mut fa = Frame::new(&device, &queue, 48, 24);
-    fa.set_lighting(Lighting {
+    // 2. Settled `AutoExposure` must stay bit-identical with NightTint on vs off (reuses `f`
+    // so lavapipe stays under the 10 s gate line).
+    f.set_upscaler_kind(UpscalerKind::Off);
+    f.set_lighting(Lighting {
         lamp: false,
         exposure: Exposure::Auto(AutoExposure::instant()),
         ..Lighting::default()
     });
     let mut run_auto = |with_tint: Option<NightTint>| -> u32 {
-        fa.set_night_tint(with_tint);
+        f.set_night_tint(with_tint);
         for _ in 0..4 {
-            fa.render_once(&gpu, &cam, &light);
+            f.render_once(&gpu, &cam, &light);
         }
-        let _ = fa.read_rgba8();
-        fa.exposure_readout().expect("readout").exposure.to_bits()
+        let _ = f.read_rgba8();
+        f.exposure_readout().expect("readout").exposure.to_bits()
     };
     assert_eq!(
         run_auto(None),
@@ -1223,7 +1247,7 @@ mod reading {
         let Some((device, queue)) = device() else {
             return;
         };
-        for psf in [0.45_f32, 0.60, 0.80, 1.00] {
+        for psf in [0.45_f32, 0.48, 0.52, 0.60, 0.80, 1.00] {
             let (s2, s1) = measure_fsr2_spread(&device, &queue, psf, 36);
             println!(
                 "star_psf_px={psf:.2}: scale=2 spread={:.3}%  scale=1 spread={:.3}%",
