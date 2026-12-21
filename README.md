@@ -1,305 +1,138 @@
+<div align="center">
+
 # Svet
 
-A Rust voxel engine for worlds you dig, ray-marched on the GPU.
+**A native Rust voxel engine for worlds you dig, ray-marched on the GPU.**
 
 [![CI](https://github.com/IgorKonovalov/Svet/actions/workflows/ci.yml/badge.svg)](https://github.com/IgorKonovalov/Svet/actions/workflows/ci.yml)
-[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![Release](https://img.shields.io/github/v/release/IgorKonovalov/Svet)](https://github.com/IgorKonovalov/Svet/releases)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![X: @svet_voxel](https://img.shields.io/badge/X-@svet__voxel-black.svg?logo=x)](https://x.com/svet_voxel)
 
-![Wide morning vista over grown voxel woods, conifer spires, valley mist and hills stretching out a kilometre into the far field under a clear blue sky](docs/images/banner.webp)
+[Download](#try-it-now) · [Gallery](#gallery) · [Architecture](#architecture) · [Library](#use-it-as-a-library) · [Headless & Agents](#headless-editor--agent-cli) · [Docs](docs/development.md) · [@svet_voxel](https://x.com/svet_voxel)
 
-Svet streams worlds of small voxels that you can dig, fill and build on. Compute shaders
-ray-march the voxels directly; only the distant land, out to about a kilometre, is drawn as
-coarse meshes. The name is Slavic: *svet* means "light", and also "the world".
+<img src="docs/images/banner.webp" alt="Morning panorama over grown voxel woods, conifer spires, valley mist and 1 km hills" width="100%">
 
-The target baseline is a 2019 mid-range desktop GPU (GTX 1660 / RX 5600 class, 6 GB VRAM) at
-60 fps in the `Floor` profile (1080p output with FSR 2 at 2x). Because no baseline card is on
-hand, performance is bracketed between two adapters on the dev machine (`docs/nfr.md`, loaded
-readings): on an **RTX 3080 Laptop** (above baseline) at `Floor` 1080p with the 1 km far field
-settled, GPU pass sums read 7.1 ms in the forest, 5.4 ms in the ruins and 2.9 ms in the cave
-(12.4 ms wall p50 in the forest while loading); on the **AMD RADV RENOIR** iGPU (below
-baseline), the `Portable` 720p profile (FSR 2 at 2x, 30 fps target) settles at 22.8 to 25.2 ms
-wall time (19.4 to 21.7 ms GPU).
+</div>
 
-It is a library, not a framework. A game picks the crates it needs and keeps its own loop and
-entities.
+**10 cm voxels · 1 km far-field clipmap · Deterministic integer edits · Native Rust + WGSL compute (`wgpu`)**
 
-**Status:** pre-alpha. Read the [changelog](CHANGELOG.md), the [roadmap](docs/roadmap.md) and the budgets, [met and missed](docs/nfr.md), or follow dev updates on [@svet_voxel](https://x.com/svet_voxel).
+Svet streams worlds of small voxels you dig, fill and stamp at runtime. Near voxels ray-march directly in compute shaders with background-baked GI and daylight-transmitting stained glass; distant terrain to 1 km draws as a three-level clipmap. It is a **library workspace, not a framework** — games pick crates and own their loop. (*Svet* is Slavic for "light" and "the world".)
 
-## Quickstart
+**Pre-alpha** · [Changelog](CHANGELOG.md) · [Roadmap](docs/roadmap.md) · [Budgets & NFRs](docs/nfr.md)
 
-Download the archive for Linux or Windows from the
-[releases page](https://github.com/IgorKonovalov/Svet/releases). Unpack it and run
-`svet-tester`. Its menu opens each scene in a window.
+---
 
-### Prerequisites
+## Try It Now
 
-- **Rust `1.97.1`**, pinned in [`rust-toolchain.toml`](rust-toolchain.toml) (`rustup` installs
-  it automatically on first build).
-- **Linux:** `clang`, `mold`, a Vulkan driver, Wayland/X11 headers, ALSA (`libasound2-dev`),
-  and `udev` (`libudev-dev`). Exact package commands are in
-  [the development guide](docs/development.md#building).
-- **Windows:** Vulkan or DX12 GPU driver and the MSVC build tools `rustup` asks for.
-- **macOS is not supported.**
+### Pre-built tester build (no Rust toolchain needed)
 
-### Run the testbed or editor
+Download the Linux, Windows or macOS archive from **[GitHub Releases](https://github.com/IgorKonovalov/Svet/releases)**, unpack it, and run `svet-tester` to open every scene interactively or run the camera-path benchmark suite.
+
+### Build from source
+
+Supports **Linux** (`clang`, `mold`, Vulkan, Wayland/X11, ALSA, `libudev`; packages in [docs/development.md](docs/development.md#building)), **Windows** (Vulkan/DX12 + MSVC) and **macOS 13+** (Metal on Apple Silicon and Intel). Rust `1.97.1` is pinned in [`rust-toolchain.toml`](rust-toolchain.toml).
 
 ```sh
-cargo run --release -p flythrough                                                         # a streamed cave; F7 lights the headlamp
-cargo run --release -p flythrough -- --source showcase --shot hall                        # a 72 m hall lit by glowing ores and crystals
-cargo run --release -p flythrough -- --source outdoor --trees forest --woods biomes  # grown woods and biomes over 1 km hills
-cargo run --release -p flythrough -- --source ruins --shot lake                           # eroded canyon basin, lake and overgrown ruins
-cargo run --release -p svet-editor -- --source ruins                                      # editor window around the fly-through view
+cargo run --release -p flythrough -- --source ruins --shot canyon --time 09:00                           # eroded canyon & ruins
+cargo run --release -p flythrough -- --source outdoor --trees forest --woods biomes                      # grown woods over 1 km hills
+cargo run --release -p flythrough -- --source outdoor --castle-shot approach --time 12:00                # Gothic church & fortress
+cargo run --release -p flythrough -- --source showcase --shot hall                                       # glowing ores & crystals
+cargo run --release -p svet-editor -- --source ruins                                                     # egui editor around the view
 ```
 
-| Key | Does |
-|-----|------|
-| Mouse, `W` `A` `S` `D`, `Space` / `C` | Look and fly; `Shift` goes faster |
-| Left / right click | Dig / fill at the crosshair |
-| `Tab` | The menu: every setting, searchable |
-| `F1` | Every key |
-| `F2` | The stats overlay |
-| `F7` | The headlamp |
-| `G` | Walk or fly, in the bounded worlds |
-| `Esc`, twice | Quit |
+Keys: `WASD` + mouse fly (`Shift` faster) · Left/Right click dig/fill · `Tab` searchable settings · `F2` stats HUD · `F7` headlamp · `G` walk/fly · `F1` help ([docs/flythrough.md](docs/flythrough.md)).
 
-Every key and flag is in [the fly-through's guide](docs/flythrough.md).
+---
 
-## Features
+## Gallery
 
-### World and edits
+### Outdoors, 1 km Far Field & Ruins
 
-- Bounded worlds, or endless ones streamed around the camera.
-- Dig, fill and stamp at runtime; every edit reports what it changed.
-- Spheres, boxes, capsules and a tool swept along a ray.
-- Integer math: the same edits give identical voxels on Linux and Windows.
-- Unsupported rock falls as one piece or crumbles to rubble.
+<table>
+<tr>
+<td width="50%"><img src="docs/images/ruins-canyon.webp" alt="Eroded canyon at 09:00 with stratified red rock walls and stone ruins" width="100%"><br><sub><b>Eroded canyon &amp; strata</b> — basin erosion and layered rock beds (<code>--source ruins --shot canyon</code>).</sub></td>
+<td width="50%"><img src="docs/images/ruins-lake.webp" alt="Canyon basin lake at 09:00 with sandy dunes, ruined tower and steep cliffs" width="100%"><br><sub><b>Basin lake &amp; cliffs</b> — shadowed aerial haze and cliff vines (<code>--source ruins --shot lake</code>).</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/hills-sunset.webp" alt="Low-sun 17:30 light over rolling hills, golden mist and 1 km forest horizon" width="100%"><br><sub><b>Low-sun 1 km far field</b> — golden-hour ridge shadows across three clipmap levels (<code>--source outdoor --woods biomes --spawn vista --time 17:30</code>).</sub></td>
+<td width="50%"><img src="docs/images/woods-dawn.webp" alt="Grown voxel grove at 07:00 in golden morning sun with ground mist" width="100%"><br><sub><b>Grown woods &amp; biomes</b> — space-colonisation trees and dawn mist (<code>--source outdoor --woods biomes --spawn grove --time 07:00</code>).</sub></td>
+</tr>
+</table>
 
-![The headlamp's warm pool of light on stepped cave rock; three successive spheres carve a stepped circular crater into the wall while the light holds steady](docs/images/dig.webp)
+### Lighting, Stained Glass & Castles
 
-<sub>Three successive spheres carved into the cave under the headlamp at fixed exposure, light settling cleanly across the new walls.</sub>
+<table>
+<tr>
+<td width="50%"><img src="docs/images/castle-portal.webp" alt="Castle church nave at 17:56 with golden sunset shaft through west portal below rose window" width="100%"><br><sub><b>Sunset portal shaft &amp; rose window</b> — daylight-transmitting stained glass and shafts (<code>--source outdoor --castle-shot nave --time 17:56</code>).</sub></td>
+<td width="50%"><img src="docs/images/castle-apse.webp" alt="Cave castle nave looking east at candlelit apse chandelier and gold mosaic dome" width="100%"><br><sub><b>Cave cathedral chandelier</b> — baked emissive GI with headlamp off (<code>--castle-shot apse --lamp off</code>).</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/castle.webp" alt="Crusader fortress cypress way at noon leading to striped towers and Gothic church" width="100%"><br><sub><b>Crusader fortress at noon</b> — integer-generated fortress stamped on hills (<code>--source outdoor --castle-shot approach</code>).</sub></td>
+<td width="50%"><img src="docs/images/castle-skyline.webp" alt="Crusader fortress and twin church spires at 18:30 dusk under violet sky and moon" width="100%"><br><sub><b>Dusk skyline &amp; twilight mist</b> — concentric walls, spires and sky-reflecting glass (<code>--source outdoor --castle-shot skyline --time 18:30</code>).</sub></td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/images/castle-candles.webp" alt="Cave castle crossing under the candle ring, ribbed vaults and apse mosaic" width="100%"><br><sub><b>Vaulted crossing &amp; candle ring</b> — shadowed candle light under Gothic ribs (<code>--castle-shot crossing --lamp off</code>).</sub></td>
+<td width="50%"><img src="docs/images/hall.webp" alt="Showcase cavern hall lit by amber ore pillars and cyan, violet and emerald crystals" width="100%"><br><sub><b>Emissive ores &amp; crystals</b> — voxel-emissive GI in a 72 m cavern (<code>--source showcase --shot hall</code>).</sub></td>
+</tr>
+</table>
 
-Try it:
+### Runtime Edits & Smooth Entities
 
-```sh
-cargo run --release -p flythrough -- --source cave --dig-at 40,48,56 --eye 32,32,32,180,-10 --lamp on --exposure 0.30
+<table>
+<tr>
+<td width="50%"><img src="docs/images/dig.webp" alt="Three spheres carved into a stepped cave wall under the headlamp" width="100%"><br><sub><b>Deterministic digging</b> — sphere carves reporting exact per-material voxel counts and live re-lighting (<code>--dig-at 40,48,56</code>).</sub></td>
+<td width="50%"><img src="docs/images/spider-walk.webp" alt="Voxel spiders crawling smoothly over sunlit grassy rolling hills with cast sun shadows" width="100%"><br><sub><b>Surface-crawling entities</b> — fixed-point surface mover gliding smoothly across terraced hills (<a href="docs/entities.md">docs/entities.md</a>).</sub></td>
+</tr>
+</table>
+
+---
+
+## Architecture
+
+```text
+  Deterministic, Headless Core (no GPU, no clock)             GPU, Audio, Shell & Apps
+  ┌────────────────────────────────────────────────┐         ┌─────────────────────────────────────────┐
+  │ svet-world   brick-map, integer edits, stream, │────────▶│ svet-render   wgpu compute ray march,   │
+  │              far clipmap, prefabs, tree grower │         │               bake thread, sky, FSR 2   │
+  ├────────────────────────────────────────────────┤         ├─────────────────────────────────────────┤
+  │ svet-sim     character & surface controllers   │         │ svet-runtime  streaming & light-queue   │
+  │ svet-entity  rigid-part voxel rigs & ray query │         │ svet-app      optional winit shell      │
+  │ svet-assets  .vox, .rig, materials, .voxtext   │         │ svet-audio    cpal HRTF + occlusion     │
+  │ svet-net     server tick, op/input logs        │         ├─────────────────────────────────────────┤
+  │ svet-script-wasm  sandboxed WASI logic (opt-in)│         │ apps/  flythrough · svet-editor · tester│
+  └────────────────────────────────────────────────┘         │        castle · ruins · terrain         │
+                                                             └─────────────────────────────────────────┘
 ```
 
-### Rendering
+**Target baseline:** 60 fps at 1080p (`Floor`, FSR 2 at 2x) on GTX 1660 / RX 5600 class (6 GB VRAM). Dev-box brackets ([docs/nfr.md](docs/nfr.md)): **RTX 3080 Laptop** (`Floor` 1080p settled) GPU sums `2.9–10.3 ms`; **AMD RADV RENOIR** iGPU (`Portable` 720p, 30 fps target) settles at `16.3–39.1 ms` wall time.
 
-- Ray marching in WGSL compute shaders, with no meshes for the voxels near you.
-- Plain cubes by default, smoothed normals as an option.
-- Glass and other see-through materials.
-- FSR 2 upscaling, ported to WGSL.
-- Named quality profiles for 720p and 1080p output.
+---
 
-![The showcase hall in the dark: tall stone pillars studded with glowing amber ore veins, with cyan, violet and emerald crystals lighting the cavern beyond](docs/images/hall.webp)
+## Headless, Editor & Agent CLI
 
-<sub>The showcase hall with the headlamp off, lit by its glowing ores and crystals alone.</sub>
+Built first-class for humans and automated agents:
 
-Try it:
+- **Headless & JSON runs:** `--headless --settled-start --settle-far --still-at F` writes stills and JSON run reports on hardware Vulkan/DX12 or software **Lavapipe** / **WARP** with no window. Every image above is reproducible from [`docs/images/shots.json`](docs/images/shots.json) via `node scripts/shoot-images.mjs --check`.
+- **Editor & inspect protocol:** `svet-editor` wraps the live view in egui panels driven by the same `--inspect 127.0.0.1:8586` tab-separated protocol an agent drives with `nc` (`tree`, `scene`, `set`, `watch glance`, `rows perf`; [docs/development.md#editor](docs/development.md#editor)).
+- **Profiling:** `--features profiler` writes Chrome traces and ranked trees (`--profiler-dump DIR`, diffed by `scripts/profile-top.mjs`); `--features profiler-tracy` streams to Tracy ([docs/profiling.md](docs/profiling.md)).
 
-```sh
-cargo run --release -p flythrough -- --source showcase --shot hall
-```
+<img src="docs/images/hud.webp" alt="Stats overlay over showcase hall showing frame times, top five GPU passes and glance row" width="100%">
 
-### Lighting
+<sub>Stats HUD (`F2`): frame percentiles, GPU pass timestamps and memory counters.</sub>
 
-- Glowing voxels light the world; a dig re-lights what it opens.
-- Light bakes per chunk in the background, off the render thread.
-- Up to sixteen point and spot lights (four in the 720p profile), each casting a shadow unless
-  its flag turns it off.
-- The headlamp's light bounces off the rock around you.
-- Exposure adapts like an eye: quick to light, slow to dark.
-
-![Looking up into the cave castle's crossing: ribbed vaults meet under the lantern's dark shaft, rose windows and stained-glass lancets glow on both sides, the apse's gold mosaic and a row of candle flames below](docs/images/castle-candles.webp)
-
-<sub>The cave castle's crossing, lit only by its candles and its stained glass.</sub>
-
-Try it:
-
-```sh
-cargo run --release -p flythrough -- --castle-shot crossing --lamp off
-```
-
-### Outdoors
-
-- A physically based sky with a time of day the game sets.
-- Sun and moon, with shadows across the hills.
-- Sky light baked per chunk, like the light of glowing voxels.
-- Exposure follows the sky, so a tunnel at noon stays dark.
-- Aerial haze and a dawn ground mist, lit by the sun and the sky.
-- A far field: the land drawn to about a kilometre in three coarser levels.
-- Space-colonisation grown woods and biomes (`--woods biomes`) on rolling hills.
-- Vegetation as world voxels: clumps and flower patches planted in the ruins, vines hung
-  under the hills' lips as an option (`--vines`).
-- A ruins demo world: an eroded canyon basin with a lake and overgrown ruins (`--source ruins`).
-
-![Inside a grown voxel grove at 07:00: broadleaf trees, towering trunks and forest-floor shrubs catching warm golden morning sun above a pale misty valley stretching to the distant hills](docs/images/woods-dawn.webp)
-
-<sub>Grown woods and biomes at 07:00, with golden morning sun, dawn ground mist and the 1 km far field.</sub>
-
-![A grassy basin at morning, a blue lake beyond sandy dunes, a ruined stone tower and broken walls in the middle distance, tall orange canyon walls hung with green on both sides](docs/images/ruins-lake.webp)
-
-<sub>The ruins demo world's lake in its eroded canyon at 09:00.</sub>
-
-![Looking down a wide canyon at morning: a floor of grass and sand between steep orange rock walls hung with green, ruins on the right rim](docs/images/ruins-canyon.webp)
-
-<sub>A canyon of the ruins demo world at 09:00, its rock beds in their own colours.</sub>
-
-Try it:
-
-```sh
-cargo run --release -p flythrough -- --source outdoor --trees forest --woods biomes --spawn grove --time 07:00
-cargo run --release -p flythrough -- --source ruins --shot lake --time 09:00
-```
-
-### Entities
-
-- Creatures built from voxel models, with rigid parts on a rig.
-- Animation clips of keyframes, written as text beside the model.
-- Bodies that walk on floors, walls and ceilings.
-- A creature casts the sun's shadow on the world.
-- A text format for drawing voxel models.
-- A ray query that hits every creature identically on every platform.
-
-The models we ship and how to make one: [the entities guide](docs/entities.md).
-
-![A large dark voxel spider walking in place on the showcase floor, its eight legs stepping each on its own phase, pillars and glowing ores behind it](docs/images/spider-walk.webp)
-
-<sub>The spider's walk clip, played from its text rig in the showcase hall.</sub>
-
-Try it:
-
-```sh
-cargo run --release -p flythrough -- --source showcase --entities 1 --entities-walk on --shot crystals \
-  --lamp off --model apps/flythrough/assets/entities/spider/spider.rig --eye 190,384,218,0,-65
-```
-
-### Structures
-
-- Any MagicaVoxel `.vox` scene, placed in the world as a structure.
-- Each palette colour becomes a material: glass, glow or metal.
-- Placed at generation time or at runtime, in any of 24 rotations.
-- Material colours and glow update live from a text file.
-- The testbed generates a castle: a Gothic church inside a crusader fortress on the hills, or
-  inside a smaller fortress with a dungeon in a cave hall.
-
-![The fortress's processional way at noon: two rows of tall cypresses on pale paving lead to the inner gate between round striped towers, the church's west front and a red-cross banner above it](docs/images/castle.webp)
-
-<sub>The generated fortress on the hills at noon, from the outer gate up the cypress way.</sub>
-
-![The fortress at dusk under a violet sky and a rising moon: concentric walls with round towers, the church's twin spires rising behind them, the hills fading into haze](docs/images/castle-skyline.webp)
-
-<sub>The same fortress at 18:30, its spires over the walls.</sub>
-
-Try it:
-
-```sh
-cargo run --release -p flythrough -- --source outdoor --castle-shot approach --time 12:00
-cargo run --release -p flythrough -- --source cave --vox apps/flythrough/assets/structures/chapel/chapel.vox --eye 20,32,34,0,0 --lamp on
-```
-
-### Simulation and determinism
-
-- A server owns the world and logs every edit as an operation.
-- A session replays from its seed and log to the same hash.
-- Clients share the server's world or keep a replica that detects desync.
-- Game logic runs natively or as a sandboxed WebAssembly component.
-- A character controller that steps, slides, climbs ledges and falls.
-- Seeded simulation tests: a failing scenario names its seed and shrinks to a file that replays it.
-
-### Audio
-
-- 3D sound for headphones, mixed with HRTF.
-- Walls muffle and block sound according to their material.
-- Early reflections from the surfaces around the listener.
-- A late reverb sized by the room the listener is in.
-
-Try it, with headphones; the menu's audio entries play a knock, a pulse and a hum:
-
-```sh
-cargo run --release -p flythrough -- --castle-shot crossing --lamp off --audio
-```
-
-### Tooling
-
-- A testbed to fly, dig, and place lights, creatures and structures.
-- One searchable menu; every setting shows its live value.
-- `svet-editor`: an egui editor window around the testbed's view, and a line protocol an agent
-  drives the same run through (`--inspect`).
-- A stats overlay with frame times, allocation counts, and each render pass's time on a GPU with
-  timestamp queries.
-- Headless runs that write stills, run reports and golden images.
-- A tester build for Linux and Windows that benchmarks fixed camera paths.
-- Shader hot reload: `--watch-shaders` rebuilds the pipelines when a WGSL file is saved.
-
-![Rows of white and yellow text over the showcase hall: frame times, allocations per frame, the five slowest GPU passes with the rest summed, the glance row of frame, main, bake and GPU milliseconds, and a frame-time strip at the lower left](docs/images/hud.webp)
-
-<sub>The stats overlay over the showcase hall.</sub>
-
-Try it:
-
-```sh
-cargo run --release -p flythrough -- --source showcase --hud --shot hall
-```
-
-### Profiling
-
-- Scopes across every thread (the frame loop, the light bake, streaming and generation) and a
-  lane per GPU pass, all compiled out unless a profiler feature is enabled.
-- **`--features profiler-tracy`:** streams live to [Tracy](https://github.com/wolfpld/tracy)
-  (timeline, frame graph, statistics, saved captures; `scripts/setup-dev.sh` installs the pinned
-  version).
-- **`--features profiler`:** puffin-backed profiling for agents and the in-window profiler page:
-  `--profiler-dump DIR` writes a Chrome trace and ranked text tree of the last 240 frames
-  (diffed by `scripts/profile-top.mjs`), and `F3` arms/freezes the overlay on the next slow
-  frame over a 2 s frame-time strip. The two profiler features are mutually exclusive.
-
-Try it, with the Tracy viewer open (or swap `profiler-tracy` for `profiler` to use `F3` and `--profiler-dump`):
-
-```sh
-cargo run --release -p flythrough --features profiler-tracy -- --source cave --glide 300 --hud
-```
-
-The guide is [docs/profiling.md](docs/profiling.md).
-
-Every image in this README is rendered headless from [the shot list](docs/images/shots.json) on a
-local GPU and encoded with `ffmpeg` (`node scripts/shoot-images.mjs`; three archived lighting
-figures under `docs/images/light/` are frozen in the manifest).
-
-## Workspace crates
-
-| Crate | Purpose |
-|-------|---------|
-| [`svet-world`](crates/svet-world) | Brick-map voxel storage, materials, integer edits and results, queries, prefabs, collapse, streaming and far-field clip levels, op logs, decoration and tree growth. Headless and deterministic. |
-| [`svet-render`](crates/svet-render) | `wgpu` GPU mirror, WGSL compute ray marching, far-field raster, background light bake, sky and mist, denoising, FSR 2, bloom, entities, overlay and profiles. |
-| [`svet-app`](crates/svet-app) | Thin optional `winit` shell (window, input, surface, frame loop). |
-| [`svet-sim`](crates/svet-sim) | Deterministic cylinder sweeps, character controller and surface crawler (`svet-world` only). |
-| [`svet-assets`](crates/svet-assets) | MagicaVoxel `.vox`, `.rig` entities/clips, material table files and `.voxtext`. |
-| [`svet-entity`](crates/svet-entity) | Deterministic rigid-part voxel entities, fixed-point poses, clip sampling and entity ray queries. |
-| [`svet-audio`](crates/svet-audio) | `cpal` HRTF headphone mixer with voxel occlusion, early reflections and room reverb. |
-| [`svet-net`](crates/svet-net) | Server tick, op/input logs, `Logic`/`Host` traits and shared/replicated clients. |
-| [`svet-runtime`](crates/svet-runtime) | Reusable frame-loop glue (streaming radius, light queue stepping, start-up stages, fixed-step tick). |
-| [`svet-script-wasm`](crates/svet-script-wasm) | Sandboxed `wasmtime` host for deterministic WebAssembly logic components (opt-in). |
-
-The demo apps (`flythrough`, `svet-editor`, `castle`, `ruins`, `terrain`, `svet-tester`) and
-deterministic simulation test suite (`svet-dst`) are listed in
-[the development guide](docs/development.md#layout).
+---
 
 ## Use it as a library
 
-A game depends on the crates it needs; [the consumer guide](docs/consumer-guide.md) walks
-through each one with a compiled example. They are not on crates.io yet, so depend on the
-repository:
+Crates are not on crates.io yet; depend on git and pick what you need ([docs/consumer-guide.md](docs/consumer-guide.md)):
 
 ```toml
 [dependencies]
 svet-world = { git = "https://github.com/IgorKonovalov/Svet" }
 ```
 
-The world on its own, with no GPU: a ground, one carve and what it removed.
+Headless deterministic carve returning exact per-material counts:
 
 ```rust
 use svet_world::{AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, FnSource, Material, MaterialTable};
@@ -309,7 +142,6 @@ let mut table = MaterialTable::new();
 let stone = table.push(Material::named("stone"));
 let ore = table.push(Material::named("ore"));
 
-// One chunk of ground: stone below z = 32, with a seam of ore at z = 20.
 let ground = FnSource(move |v: [i32; 3]| match v[2] {
     20 => ore,
     z if z < 32 => stone,
@@ -318,17 +150,13 @@ let ground = FnSource(move |v: [i32; 3]| match v[2] {
 let world = World::generate(ChunkExtent::new([0, 0, 0], [1, 1, 1]), &ground, &table);
 let (mut writer, _residency) = world.into_writer();
 
-// Carve a ball 8 voxels in radius: the result counts what it removed, per material.
-let centre = Fixed3::voxels([32, 32, 24]);
-let dug = writer.apply(&EditOp::sphere(centre, 8 * FIXED_ONE, Mode::Carve)).unwrap();
+let dug = writer
+    .apply(&EditOp::sphere(Fixed3::voxels([32, 32, 24]), 8 * FIXED_ONE, Mode::Carve))
+    .unwrap();
 assert_eq!(dug.changed_from, [(stone, 2012), (ore, 164)]);
 ```
 
-Queries, stamps and streaming follow in the guide's
-[World and edits](docs/consumer-guide.md#world-and-edits).
-
-A window on a small world: `svet-app`'s shell owns the loop, and each frame the renderer
-ray-marches the world's GPU mirror and blits the result to the window.
+Windowed rendering with `svet-app` ([`crates/svet-app/examples/minimal_window.rs`](crates/svet-app/examples/minimal_window.rs)):
 
 <!-- quoted from crates/svet-app/examples/minimal_window.rs, between its readme markers -->
 ```rust ignore
@@ -344,57 +172,14 @@ fn frame(&mut self, gpu: &Gpu, input: &Input, dt: f32, out: &wgpu::TextureView) 
 }
 ```
 
-The set-up (the mirror, the frame's settings, the sky and the light bake) is in
-[the whole example](crates/svet-app/examples/minimal_window.rs):
+Render one headless frame on Lavapipe or WARP: `cargo run -p svet-render --example one_frame`.
 
-```sh
-cargo run --release -p svet-app --example minimal_window
-```
+---
 
-A window opens on a stone floor with an arched wall and a crater under a sunlit sky; Escape closes it.
+## AI Disclosure
 
-### Render a frame
-
-No window and no hardware GPU needed: the platform's software adapter (**Lavapipe** via
-`mesa-vulkan-drivers` on Linux, **WARP** on Windows) renders a closed rock room lit by a glowing
-panel in its ceiling and writes it to `one_frame.png` beside the example's binary
-(`target/debug/examples/`).
-
-```sh
-cargo run -p svet-render --example one_frame
-```
-
-The path from a `World` to an image is a device, the world's GPU mirror, a frame and its
-settings, the light store's bake, then frames encoded and read back. The guide's
-[Render](docs/consumer-guide.md#render) section quotes
-[the example](crates/svet-render/examples/one_frame.rs) whole and walks through it.
-
-For a full loop with streaming, creatures, lights and sound, read [the fly-through](apps/flythrough).
-
-## Wishlist
-
-- [Water and lava with waves, then liquids that flow](docs/roadmap.md)
-- [Clouds, weather and a night sky](docs/roadmap.md)
-- [Dust, fog and smoke in a coarse volume](docs/roadmap.md)
-- [Networking over QUIC, with late join from a seed and the log](docs/roadmap.md#m9-networking)
-- [Lua for client-side scripts](docs/roadmap.md)
-- [Sand, fire and flowing liquids at chunk scale](docs/adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)
-- [Hundreds of creatures at once](docs/backlog-archive.md#hundreds-or-thousands-of-entities)
-- [Levels and logic written as text, then compiled](docs/adrs/0072-designer-authoring-is-a-layered-text-stack-text-files-a-separate-compiler-an-optional-editor.md)
-
-## Development
-
-The layout, building, the checks and how the project is run are in [the development guide](docs/development.md).
+Svet is architected, directed and visually verified by its human author, with AI coding agents assisting on plan-driven code, shaders, tests and docs under strict determinism, budget and visual-review gates.
 
 ## License
 
-Licensed under either of
-
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE))
-- MIT license ([LICENSE-MIT](LICENSE-MIT))
-
-at your option.
-
-Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in
-the work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without
-any additional terms or conditions.
+Dual-licensed under [Apache-2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.

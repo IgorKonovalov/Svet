@@ -12,7 +12,7 @@
       "tolerance": 0.05,
       "cap_bytes": 300000,
       "shows": "Wide morning panorama over grown woods, conifer spires, valley mist and the 1 km far field (Hero banner)",
-      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, shadowed aerial haze/mist and daylight glass, RTX 3080 Laptop, 2026-12-20; --check cell share 0.033750 <= 0.05); wide 2:1 vista over grown woods, conifer spires, valley mist and 1 km far field (--settle-far + frame 1999); tolerance 0.05 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21); wide 2:1 vista over grown woods, conifer spires, valley mist and 1 km far field (--settle-far + frame 1999); tolerance 0.05 cell share at C 8, L 4"
     },
     "dig": {
       "kind": "loop",
@@ -28,7 +28,7 @@
       "cap_bytes": 700000,
       "fallback": "gif",
       "shows": "Three successive spheres carved into a cave wall under the headlamp at fixed exposure, without white blowout (World and edits)",
-      "note": "refreshed for Plan 0155 close fix pass (post-0170 merge c06c19d8, red carve ghost silhouette, RTX 3080 Laptop, 2026-12-21): fixed --exposure 0.30 eliminates auto-exposure white blowout, three digs (--dig-at 40,48,56) over 61 frames (36..96); tolerance 0.02 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21): fixed --exposure 0.30, red carve ghost silhouette, three digs (--dig-at 40,48,56) over 61 frames (36..96); tolerance 0.02 cell share at C 8, L 4"
     },
     "hall": {
       "kind": "still",
@@ -39,10 +39,10 @@
       "seed": 1,
       "flags": ["--headless", "--settled-start", "--source", "showcase", "--shot", "hall", "--render", "1920x1080", "--frames", "64"],
       "still_at": 63,
-      "tolerance": 0.01,
+      "tolerance": 0.001,
       "cap_bytes": 300000,
       "shows": "The showcase hall with glowing amber ores on pillars and cyan, violet and emerald crystals beyond, headlamp off (Rendering)",
-      "note": "re-shot for v0.98.0 (fb8133bd, RTX 3080 Laptop, 2026-12-19): switched from dark --shot crystals to --shot hall; tolerance 0.01 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21): --shot hall; 3 back-to-back --check runs + full check all read 0.000000 (largest 0.00) post-0149 Rgba16Float/bloom tiling; tightened tolerance 0.01 -> 0.001 at C 8, L 4"
     },
     "woods-dawn": {
       "kind": "still",
@@ -56,35 +56,51 @@
       "tolerance": 0.02,
       "cap_bytes": 300000,
       "shows": "Grown woods and biomes in golden morning light with ground mist and the 1 km far field (Outdoors)",
-      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, shadowed dawn mist and outdoor-air fraction, RTX 3080 Laptop, 2026-12-20; --check cell share 0.013363 <= 0.02): --tree-form grown --woods biomes --spawn grove at 07:00, --settle-far + frame 1999; tolerance 0.02 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21): --woods biomes --spawn grove at 07:00, --settle-far + frame 1999; tolerance 0.02 cell share at C 8, L 4"
+    },
+    "hills-sunset": {
+      "kind": "still",
+      "file": "hills-sunset.webp",
+      "width": 1600,
+      "quality": 82,
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--settled-start", "--settle-far", "--source", "outdoor", "--trees", "forest", "--woods", "biomes", "--spawn", "vista", "--time", "17:30", "--lamp", "off", "--render", "1920x1080", "--frames", "2000"],
+      "still_at": 1999,
+      "tolerance": 0.04,
+      "cap_bytes": 300000,
+      "shows": "Low-sun late-afternoon light across sculpted rolling hills, golden valley mist and the 1 km far-field forest horizon (Outdoors)",
+      "note": "added for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21; --check 0.015885): low-sun far-field hills vista at 17:30, --settle-far + frame 1999; tolerance 0.04 cell share at C 8, L 4"
     },
     "spider-walk": {
       "kind": "loop",
       "file": "spider-walk.webp",
-      "width": 800,
-      "fps": 25,
-      "quality": 70,
-      "source": "clip",
+      "width": 768,
+      "fps": 20,
+      "quality": 80,
+      "source": "flythrough",
       "seed": 1,
-      "flags": ["--clip", "walk"],
-      "tolerance": 0.01,
+      "flags": ["--headless", "--settled-start", "--settle-far", "--source", "outdoor", "--trees", "forest", "--woods", "biomes", "--time", "11:30", "--entities", "3", "--entities-walk", "on", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--lamp", "off", "--eye", "240,400,648,90,-22", "--render", "1280x720", "--frames", "660"],
+      "still_at": "540..657/3",
+      "tolerance": 0.08,
       "cap_bytes": 700000,
       "fallback": "gif",
-      "note": "tolerance: cell share at C 8, L 4 over the 40 frames; eight renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 28 pairs, largest pair 0.004781, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.079048 (the loop started one frame late); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
+      "shows": "Voxel spider crawling smoothly in 3/4 side-front profile over sunlit grassy rolling hills with cast sun shadows and grown forest beyond (Entities)",
+      "note": "refreshed for Plan 0157 Phase 3 (RTX 3080 Laptop, 2026-12-21): outdoor single unclipped spider in 3/4 side-front profile across sunlit hills (--entities 3, --settle-far, 40 frames at 20 fps over 540..657/3, width 768 q=80); tolerance 0.08 cell share at C 8, L 4"
     },
     "walker-walk": {
       "kind": "loop",
       "file": "walker-walk.webp",
-      "width": 480,
+      "width": 800,
       "fps": 25,
-      "quality": 70,
+      "quality": 82,
       "source": "clip",
       "seed": 1,
-      "flags": ["--rig", "apps/flythrough/assets/entities/walker/walker.rig", "--clip", "walk", "--ahead", "70", "--orbit", "24,3,-10", "--aim", "9"],
-      "tolerance": 0.003,
+      "flags": ["--rig", "apps/flythrough/assets/entities/walker/walker.rig", "--clip", "walk", "--shot", "crystals", "--ahead", "40", "--orbit", "20,6,35", "--aim", "8", "--exposure", "6"],
+      "tolerance": 0.005,
       "cap_bytes": 700000,
       "fallback": "gif",
-      "note": "kept for docs/entities.md; tolerance: cell share at C 8, L 4 over the 25 frames; ten renders of this entry (Phase 6c's set and the second and third checks' renders, G13), 45 pairs, largest pair 0.001137, twice the largest pair (G13), rounded up to one significant figure; smallest wrong share 0.038882 (the loop started one frame late); 2026-11-27, the release binaries of 3c3e82e2 and their rebuild of 01:06 (no source the binaries compile changed), RTX 3080 Laptop, loaded"
+      "note": "refreshed for Plan 0157 Phase 3 (RTX 3080 Laptop, 2026-12-21): sharp 800px high-contrast 3/4 front walk in showcase crystal cavern (--shot crystals --ahead 40 --orbit 20,6,35 --aim 8 --exposure 6); tolerance 0.005 cell share at C 8, L 4 over 25 frames"
     },
     "castle": {
       "kind": "still",
@@ -98,7 +114,7 @@
       "tolerance": 0.04,
       "cap_bytes": 300000,
       "shows": "The crusader fortress's cypress way at noon, from the outer gate (Structures)",
-      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, daylight glass and shadowed haze, RTX 3080 Laptop, 2026-12-20; --check cell share 0.015575 <= 0.04): still at frame 1999 past light queue empty; tolerance 0.04 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21): still at frame 1999 past light queue empty; tolerance 0.04 cell share at C 8, L 4"
     },
     "castle-skyline": {
       "kind": "still",
@@ -106,13 +122,13 @@
       "width": 1600,
       "quality": 82,
       "source": "flythrough",
-      "seed": 1,
+      "seed": 2,
       "flags": ["--headless", "--settled-start", "--source", "outdoor", "--castle-shot", "skyline", "--time", "18:30", "--render", "1920x1080", "--frames", "2000", "--lamp", "off"],
       "still_at": 1999,
       "tolerance": 0.02,
       "cap_bytes": 300000,
       "shows": "The fortress and the church's spires over the hills at dusk (Structures)",
-      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, dark sky-reflecting stained glass and shadowed twilight mist, RTX 3080 Laptop, 2026-12-20; --check cell share 0.007788 <= 0.02): still at frame 1999 past light queue empty; tolerance 0.02 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0157 post-0159/0176 (RTX 3080 Laptop, 2026-12-21): seed 2 avoids a tall grown tree straddling the castle clear box; dark sky-reflecting stained glass and shadowed twilight mist at frame 1999; tolerance 0.02 cell share at C 8, L 4"
     },
     "castle-candles": {
       "kind": "still",
@@ -123,10 +139,38 @@
       "seed": 1,
       "flags": ["--headless", "--settled-start", "--castle-shot", "crossing", "--render", "1920x1080", "--frames", "64", "--lamp", "off"],
       "still_at": 63,
-      "tolerance": 0.001,
+      "tolerance": 0,
       "cap_bytes": 300000,
       "shows": "The cave castle's crossing under the candle ring and the stained glass (Lighting)",
-      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, non-emitting TRANSLUCENT stained glass under candle ring, RTX 3080 Laptop, 2026-12-20; --check cell share 0.000000 <= 0.001); tolerance 0.001 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21): tolerance tightened to 0 cell share at C 8, L 4"
+    },
+    "castle-apse": {
+      "kind": "still",
+      "file": "castle-apse.webp",
+      "width": 1600,
+      "quality": 82,
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--settled-start", "--castle-shot", "apse", "--lamp", "off", "--eye", "372,32,72,0,18", "--render", "1920x1080", "--frames", "64"],
+      "still_at": 63,
+      "tolerance": 0.005,
+      "cap_bytes": 300000,
+      "shows": "Cave castle nave looking east toward the candlelit apse chandelier and gold mosaic dome, headlamp off (Lighting)",
+      "note": "added for Plan 0157 Phase 1 per Plan 0155 Phase 5 owner hero note (RTX 3080 Laptop, 2026-12-21): nave-to-apse chandelier pose matching 0155-p5-run7-cave-castle-hero.jpg; tolerance 0.005 cell share at C 8, L 4"
+    },
+    "castle-portal": {
+      "kind": "still",
+      "file": "castle-portal.webp",
+      "width": 1600,
+      "quality": 82,
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--settled-start", "--source", "outdoor", "--castle-shot", "nave", "--time", "17:56", "--lamp", "off", "--eye", "55,1004,555,191,15", "--render", "1920x1080", "--frames", "2000"],
+      "still_at": 1999,
+      "tolerance": 0.01,
+      "cap_bytes": 300000,
+      "shows": "Outdoor castle church nave at sunset: golden volumetric sun shaft streaming through the west portal below the glowing stained-glass rose window (Lighting)",
+      "note": "refreshed for Plan 0157 Phase 3 (RTX 3080 Laptop, 2026-12-21): angled off-center nave framing (--eye 55,1004,555,191,15 at 17:56) matching 0155-p5-4c-golden-portal-shaft-hero.jpg; tolerance 0.01 cell share at C 8, L 4"
     },
     "hud": {
       "kind": "still",
@@ -140,7 +184,7 @@
       "tolerance": 0.03,
       "cap_bytes": 300000,
       "shows": "The stats overlay's short rows over the hall: frame times, the five slowest GPU passes and the glance row (Tooling)",
-      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, RTX 3080 Laptop, 2026-12-20; --check cell share 0.009690 <= 0.03): --shot hall and --frames 300 past startup settle; tolerance 0.03 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21): --shot hall and --frames 300 past startup settle; tolerance 0.03 cell share at C 8, L 4"
     },
     "ruins-lake": {
       "kind": "still",
@@ -151,10 +195,10 @@
       "seed": 1,
       "flags": ["--headless", "--settled-start", "--settle-far", "--source", "ruins", "--shot", "lake", "--time", "09:00", "--render", "1920x1080", "--frames", "1200"],
       "still_at": 1199,
-      "tolerance": 0.2,
+      "tolerance": 0.05,
       "cap_bytes": 300000,
       "shows": "The ruins demo world's lake in its eroded basin (Outdoors)",
-      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, shadowed aerial haze/mist, RTX 3080 Laptop, 2026-12-20; --check cell share 0.018451 <= 0.2): --settle-far --frames 1200 so all three far-field levels and the bake queue settle cleanly before frame 1199; tolerance 0.2 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21): --settle-far --frames 1200 past far-field and light settle; tolerance calibrated at C 8, L 4"
     },
     "ruins-canyon": {
       "kind": "still",
@@ -165,11 +209,10 @@
       "seed": 1,
       "flags": ["--headless", "--pre-roll-stepped", "--source", "ruins", "--shot", "canyon", "--time", "09:00", "--render", "1920x1080", "--frames", "4800"],
       "still_at": 4799,
-      "tolerance": null,
-      "unjudged": "six renders of this entry (the shoot's and five --checks', G13), 15 pairs, largest pair 0.106637, twice it rounded up (0.3) over the ceiling 0.213923, a third of the smallest wrong share 0.641770 (the yaw turned 2 degrees by --eye at the shot's own pose); 2026-12-08",
+      "tolerance": 0.05,
       "cap_bytes": 300000,
       "shows": "A canyon of the ruins demo world, its rock beds in their own colours (Outdoors)",
-      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, shadowed aerial haze/mist, RTX 3080 Laptop, 2026-12-20; --check cell share 0.014248, unjudged): still at frame 4799 after far field and light settle"
+      "note": "refreshed and promoted to judged for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21): still at frame 4799 after far field and light settle; tolerance calibrated at C 8, L 4"
     }
   },
   "frozen": {

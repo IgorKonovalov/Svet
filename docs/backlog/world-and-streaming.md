@@ -2,10 +2,15 @@
 
 World generation, physics slices 2–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0160`, `0166`, `0172`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
+## Outdoor castle stamp clear box vs tall grown trees (2026-12-21)
+
+[Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)'s taller grown trees can extend above or overhang the outdoor `--castle` runtime stamp clear box, leaving floating canopy remnants in the sky (observed on `seed 1` `skyline`).
+**Pick up:** address alongside [Plan 0160](../plans/0160-stamped-castle-far-field-and-shared-prefabs.md) (stamped castle far-field & shared prefabs) by extending the castle clear volume / tree exclusion mask upward and outward.
+
 ## Grand Canyon ruins: calmer sun-bleached reds and sparse rim pines (owner, 2026-12-20)
 
 Reviewing Plan 0154's `1920x1080` Grand Canyon hero stills (`owner-stills/plan-0154/hero_{canyon_1630,overlook_1715,lake_1000}.png`), the redwall/supai red bands still read too saturated ("red is too red, can be calmer") and sparse small pines scattered on flat rim terraces and upper benches would strengthen real-world scale against `ref-grand-canyon-{3,4}`.
-**Pick up:** desaturate/dusty-shift the `rock-*` red rows in `apps/ruins/assets/materials.txt` before [Plan 0157](../plans/0157-readme-redesign-and-post-polish-still-refresh.md)'s gallery reshoot, and scatter small rim pines using [Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)'s pine variants.
+**Pick up:** desaturate/dusty-shift the `rock-*` red rows in `apps/ruins/assets/materials.txt` before [Plan 0157](../plans/done/0157-readme-redesign-and-post-polish-still-refresh.md)'s gallery reshoot, and scatter small rim pines using [Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)'s pine variants.
 
 ## Full-stack engine physics slices 2–6 (`ADR-0127`, owner, 2026-12-19)
 

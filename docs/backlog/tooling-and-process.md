@@ -1,6 +1,6 @@
 # Backlog: Tooling, tests and process
 
-CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0090`, `0146`, `0157`, `0158`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0090`, `0146`, `0158`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Residual CLI topic split and app-dependency edges (2026-12-02, updated 2026-12-19)
 
@@ -60,12 +60,12 @@ A post-composite depth-tested line-segment pass in `svet-render` fed an app-owne
 ## Publish core crates to `crates.io` and `docs.rs` (owner, 2026-12-19)
 
 Workspace crates are git-only today, leaving Svet invisible on `crates.io`, `docs.rs`, `lib.rs` and `arewegameyet.rs`. Add package metadata (`description`, `repository`, `readme`, `keywords`, `categories`), verify `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` and `cargo publish --dry-run` in topological order (`svet-world` through `svet-render`, `svet-app`, `svet-runtime`), and cut the first published `0.x` release once the `v0.99.0` API stabilizes.
-**Pick up:** after [Plan 0157](../plans/0157-readme-redesign-and-post-polish-still-refresh.md) (`v0.99.0`) and [Plan 0158](../plans/0158-settings-split-and-expired-arm-removal.md) (settings split) land.
+**Pick up:** after [Plan 0157](../plans/done/0157-readme-redesign-and-post-polish-still-refresh.md) (`v0.99.0`) and [Plan 0158](../plans/0158-settings-split-and-expired-arm-removal.md) (settings split) land.
 
 ## Contributor onboarding: `CONTRIBUTING.md`, Discussions and starter issues (owner, 2026-12-19)
 
 Root `README.md` currently lists no community channel or contribution guide for external visitors. Add a concise `CONTRIBUTING.md` (prerequisites, `scripts/ci-cheap.mjs`, conventional commits, crate ownership), link GitHub Discussions or Discord from `README.md`, and maintain a small set of self-contained starter issues.
-**Pick up:** alongside [Plan 0157](../plans/0157-readme-redesign-and-post-polish-still-refresh.md) or before the first public video devlog push.
+**Pick up:** alongside [Plan 0157](../plans/done/0157-readme-redesign-and-post-polish-still-refresh.md) or before the first public video devlog push.
 
 ## Coverage-guided fuzzing (`cargo-fuzz`) on decoders and boundaries (owner, 2026-12-20)
 
