@@ -18,6 +18,10 @@ struct SupportView<'a> {
     grid: &'a CoarseGrid,
     params: &'a SupportSettings,
     anchors: &'a [CellCoord],
+    /// When true (a `Dynamics` handler supporting split-brick `Op::Detach` is attached),
+    /// `unsupported` falls back to bit-parallel voxel 6-connectivity when coarse brick
+    /// connectivity misses a severed piece across partial bricks.
+    voxel_fallback: bool,
 }
 
 /// The read side of a host on a world: the queries, from the world, the support view and the
@@ -32,14 +36,15 @@ impl<'a> WorldView<'a> {
     /// The queries on `world`, the support query on `support` when given.
     pub(crate) fn new(
         world: &'a World,
-        support: Option<(&'a CoarseGrid, &'a SupportSettings, &'a [CellCoord])>,
+        support: Option<(&'a CoarseGrid, &'a SupportSettings, &'a [CellCoord], bool)>,
     ) -> Self {
         Self {
             world,
-            support: support.map(|(grid, params, anchors)| SupportView {
+            support: support.map(|(grid, params, anchors, voxel_fallback)| SupportView {
                 grid,
                 params,
                 anchors,
+                voxel_fallback,
             }),
         }
     }
@@ -82,7 +87,12 @@ impl<'a> WorldView<'a> {
         let anchors = Anchors {
             explicit: s.anchors,
         };
-        find_unsupported_with_stats(self.world, s.grid, s.params, &anchors, changed)
+        if s.voxel_fallback {
+            s.params
+                .find_unsupported_or_disconnected_with_stats(self.world, s.grid, &anchors, changed)
+        } else {
+            find_unsupported_with_stats(self.world, s.grid, s.params, &anchors, changed)
+        }
     }
 }
 
@@ -144,11 +154,13 @@ impl<'a> WorldHost<'a> {
         params: &'a SupportSettings,
         anchors: &'a [CellCoord],
     ) -> Self {
+        let voxel_fallback = self.dynamics.is_some();
         Self {
             support: Some(SupportView {
                 grid,
                 params,
                 anchors,
+                voxel_fallback,
             }),
             ..self
         }
@@ -160,9 +172,13 @@ impl<'a> WorldHost<'a> {
     }
 
     fn view(&self) -> WorldView<'_> {
+        let support = self.support.map(|s| SupportView {
+            voxel_fallback: self.dynamics.is_some(),
+            ..s
+        });
         WorldView {
             world: self.writer.world(),
-            support: self.support,
+            support,
         }
     }
 }

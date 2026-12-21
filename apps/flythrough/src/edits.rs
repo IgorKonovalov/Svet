@@ -734,4 +734,282 @@ mod tests {
         assert_eq!([s.add(-0.6), s.add(-0.6)], [0, -1]);
         assert!((s.carry() + 0.2).abs() < 1e-6, "carry {}", s.carry());
     }
+
+    /// End-to-end interactive severing on a streamed unbounded cave (`--profile floor --lamp on`
+    /// startup: `Net::new` starts at 0 resident chunks, then `Streamer` loads chunks): carving a
+    /// narrow cut right through the middle of an `8^3` brick of a rock pillar with `DigInput::Dig`
+    /// detaches the severed top as a rigid `Debris` body, clears every floating voxel, preserves
+    /// the anchored stump inside the same split brick, and drops the detached body under gravity.
+    #[test]
+    fn streamed_cave_split_brick_pillar_cut_detaches_rigid_body() {
+        let table = cave_materials();
+        let source = crate::cave::CaveSource::unbounded(1);
+        let spawn = source.spawn();
+        let (writer, mut residency) = World::new(&table).into_writer();
+        let world = Arc::clone(writer.world());
+        let mut net = native_net(writer);
+        assert!(
+            net.server.coarse().is_empty(),
+            "streamed startup begins with 0 chunks in Server::coarse"
+        );
+
+        let cfg = svet_world::StreamConfig {
+            residency: svet_world::stream::Residency {
+                r_full: 2,
+                r_lod: 2,
+                hysteresis: 1,
+                clip: None,
+            },
+            workers: 2,
+            persist: svet_world::persist::PersistConfig::default(),
+        };
+        let mut streamer = svet_world::Streamer::new(Arc::new(source), cfg);
+        streamer.update(&[spawn]);
+        streamer.wait_idle(&mut residency);
+        assert!(!world.store().is_empty());
+
+        // Find real solid cave earth below `spawn`, align `base` to brick multiples right above
+        // it, carve open cavern air around the pillar, and anchor an 8 x 8 rock pillar to the real
+        // cave floor so z = base[2] + 16..24 is a genuine split `8^3` brick.
+        let floor_z = (spawn.0[2] - 80..=spawn.0[2])
+            .rev()
+            .find(|&z| {
+                world
+                    .material_at(VoxelCoord([spawn.0[0], spawn.0[1], z]))
+                    .is_some_and(|m| m != svet_world::AIR)
+            })
+            .expect("cave has solid floor below spawn");
+        let base = [
+            spawn.0[0].div_euclid(8) * 8,
+            spawn.0[1].div_euclid(8) * 8,
+            (floor_z + 1).div_euclid(8) * 8,
+        ];
+        let f = |v: [i32; 3]| Fixed3(v.map(|c| i64::from(c) * FIXED_ONE));
+        net.server.submit(svet_world::Op::Edit(EditOp::box_(
+            f([base[0] - 8, base[1] - 8, base[2]]),
+            f([base[0] + 16, base[1] + 16, base[2] + 40]),
+            Mode::Carve,
+        )));
+        // Anchor footing solidly into the real cave floor below `base[2]`.
+        net.server.submit(svet_world::Op::Edit(EditOp::box_(
+            f([base[0] - 8, base[1] - 8, base[2] - 16]),
+            f([base[0] + 16, base[1] + 16, base[2]]),
+            Mode::Fill(ROCK),
+        )));
+        net.server.submit(svet_world::Op::Edit(EditOp::box_(
+            f([base[0], base[1], base[2]]),
+            f([base[0] + 8, base[1] + 8, base[2] + 32]),
+            Mode::Fill(ROCK),
+        )));
+        let _ = net_tick(&mut net, &[]);
+        assert!(!net.server.coarse().is_empty());
+        assert!(net.bodies.lock().unwrap().bodies().is_empty());
+
+        // Cut a narrow horizontal band right through the middle of cell `z = base[2] + 16..24`
+        // (leaving z = base[2] + 16..17 anchored to the floor and z = base[2] + 23..32 severed)
+        // by clicking repeatedly from -x with narrow radius 2.5 voxels (0.25 m), just like a
+        // player digging through an 80 cm pillar from one side.
+        let cut_z = base[2] + 20;
+        let r = 2 * FIXED_ONE + FIXED_ONE / 2;
+        let first_pass = [
+            DigInput::Dig {
+                origin: f([base[0] - 4, base[1] + 2, cut_z]),
+                dir: [FIXED_ONE, 0, 0],
+                radius: r,
+            },
+            DigInput::Dig {
+                origin: f([base[0] - 4, base[1] + 6, cut_z]),
+                dir: [FIXED_ONE, 0, 0],
+                radius: r,
+            },
+        ];
+        for dig in first_pass {
+            let _ = net_tick(&mut net, &[dig]);
+        }
+        assert!(
+            net.bodies.lock().unwrap().bodies().is_empty(),
+            "partially cut pillar is still connected and must not detach early"
+        );
+        // Second and third clicks from the same side finish cutting through the remaining core.
+        for _ in 0..3 {
+            for dy in [1, 4, 7] {
+                let _ = net_tick(
+                    &mut net,
+                    &[DigInput::Dig {
+                        origin: f([base[0] - 4, base[1] + dy, cut_z]),
+                        dir: [FIXED_ONE, 0, 0],
+                        radius: r,
+                    }],
+                );
+            }
+        }
+
+        let detached_count = net.bodies.lock().unwrap().bodies().len();
+        assert!(
+            detached_count >= 1,
+            "severing pillar through split brick on streamed cave must detach a rigid Debris body"
+        );
+        // Zero floating voxels remain at the severed pillar top (`z = base[2] + 24..32`).
+        assert_eq!(
+            world
+                .count_in_box(
+                    [base[0], base[1], base[2] + 24],
+                    [base[0] + 7, base[1] + 7, base[2] + 31],
+                )
+                .unwrap(),
+            [(svet_world::AIR, 512)],
+            "detached pillar top must be cleared from the world"
+        );
+        // Anchored rock stump sharing the split brick (`z = base[2] + 16`) must NOT be ripped out.
+        assert_eq!(
+            world
+                .count_in_box(
+                    [base[0], base[1], base[2] + 16],
+                    [base[0] + 7, base[1] + 7, base[2] + 16],
+                )
+                .unwrap(),
+            [(ROCK, 64)],
+            "anchored stump inside split brick must remain intact"
+        );
+
+        let bid = net.bodies.lock().unwrap().bodies()[0].id;
+        let start_z = net.bodies.lock().unwrap().get(bid).unwrap().pos.0[2];
+        for _ in 0..60 {
+            let _ = net_tick(&mut net, &[]);
+        }
+        let end_z = net.bodies.lock().unwrap().get(bid).unwrap().pos.0[2];
+        assert!(
+            end_z < start_z - FIXED_ONE,
+            "detached rock top should fall under gravity: start_z={start_z} end_z={end_z}"
+        );
+    }
+
+    /// End-to-end interactive severing on the streamed `ruins` world (`--source ruins --shot
+    /// facade`, starting `Net::new` with 0 resident chunks and streaming via `Streamer`): carving
+    /// through the connection of a real ruined stone masonry corner with `DigInput::Dig` capsules
+    /// detaches a tumbling `Debris` rigid body, clears the severed masonry from the world, and
+    /// preserves the anchored wall below the cut.
+    #[test]
+    fn streamed_ruins_facade_sever_detaches_rigid_body() {
+        let table = ruins::materials();
+        let source = ruins::RuinsSource::standalone(1);
+        let shot = source.shot("facade").expect("ruins facade shot");
+        let target = VoxelCoord(shot.target);
+
+        let (writer, mut residency) = World::new(&table).into_writer();
+        let world = Arc::clone(writer.world());
+        let mut net = native_net(writer);
+        assert!(net.server.coarse().is_empty());
+
+        let cfg = svet_world::StreamConfig {
+            residency: svet_world::stream::Residency {
+                r_full: 2,
+                r_lod: 2,
+                hysteresis: 1,
+                clip: None,
+            },
+            workers: 2,
+            persist: svet_world::persist::PersistConfig::default(),
+        };
+        let mut streamer = svet_world::Streamer::new(Arc::new(ruins::vegetated(source)), cfg);
+        streamer.update(&[target]);
+        streamer.wait_idle(&mut residency);
+
+        // Locate the tallest structure near the facade shot and find the top of its corner pier.
+        let mut sites = source.sites();
+        let lake = source.canyon.first_lake().expect("ruins seed 1 has lake");
+        let site = sites.site(lake.center[0], lake.center[1]).clone();
+        let s = site
+            .structures
+            .iter()
+            .max_by_key(|st| {
+                let cx = st.min[0] + st.size[0] / 2;
+                let cy = st.min[1] + st.size[1] / 2;
+                let d2 =
+                    i64::from(cx - lake.center[0]).pow(2) + i64::from(cy - lake.center[1]).pow(2);
+                (st.height, -d2)
+            })
+            .expect("facade structure");
+
+        // Find a solid wall corner column at `s.min` and its top solid voxel `top_z`.
+        let (cx, cy) = (s.min[0], s.min[1]);
+        let top_z = (s.base..s.base + s.height + 8)
+            .rev()
+            .find(|&z| {
+                world
+                    .material_at(VoxelCoord([cx, cy, z]))
+                    .is_some_and(|m| m != svet_world::AIR)
+            })
+            .expect("ruin corner has solid masonry");
+        let cut_z = top_z - 12;
+        assert!(cut_z > s.base + 8, "tall enough wall to sever cleanly");
+
+        // Use interactive `DigInput::Dig` capsules to sever a corner masonry cap (vertical cuts
+        // detaching it from the +x and +y walls + horizontal cut at `cut_z`).
+        let f = |v: [i32; 3]| Fixed3(v.map(|c| i64::from(c) * FIXED_ONE));
+        let r = DIG_RADIUS;
+        let mut digs = Vec::new();
+        // Vertical seam at x = cx + 12 (separating the corner block from the +x wall run)
+        for z in (cut_z..=top_z + 2).step_by(4) {
+            digs.push(DigInput::Dig {
+                origin: f([cx + 12, cy - 6, z]),
+                dir: [0, FIXED_ONE, 0],
+                radius: r,
+            });
+        }
+        // Vertical seam at y = cy + 12 (separating the corner block from the +y wall run)
+        for z in (cut_z..=top_z + 2).step_by(4) {
+            digs.push(DigInput::Dig {
+                origin: f([cx - 6, cy + 12, z]),
+                dir: [FIXED_ONE, 0, 0],
+                radius: r,
+            });
+        }
+        // Horizontal undercut at `cut_z` through the corner's base
+        for d in (0..=10).step_by(3) {
+            digs.push(DigInput::Dig {
+                origin: f([cx - 6, cy + d, cut_z]),
+                dir: [FIXED_ONE, 0, 0],
+                radius: r,
+            });
+            digs.push(DigInput::Dig {
+                origin: f([cx + d, cy - 6, cut_z]),
+                dir: [0, FIXED_ONE, 0],
+                radius: r,
+            });
+        }
+
+        for dig in digs {
+            let _ = net_tick(&mut net, &[dig]);
+        }
+
+        let detached = net.bodies.lock().unwrap().bodies().len();
+        assert!(
+            detached >= 1,
+            "severing a ruined masonry corner on streamed ruins must detach a rigid Debris body"
+        );
+        // The severed corner top voxel must now be air in the world.
+        assert_eq!(
+            world.material_at(VoxelCoord([cx, cy, top_z])),
+            Some(svet_world::AIR),
+            "severed ruin corner top must be cleared from the world"
+        );
+        // Anchored ruin base well below the cut must remain solid.
+        assert_ne!(
+            world.material_at(VoxelCoord([cx, cy, s.base + 2])),
+            Some(svet_world::AIR),
+            "anchored ruin base below cut must stay intact"
+        );
+
+        let bid = net.bodies.lock().unwrap().bodies()[0].id;
+        let start_z = net.bodies.lock().unwrap().get(bid).unwrap().pos.0[2];
+        for _ in 0..60 {
+            let _ = net_tick(&mut net, &[]);
+        }
+        let end_z = net.bodies.lock().unwrap().get(bid).unwrap().pos.0[2];
+        assert!(
+            end_z < start_z - FIXED_ONE,
+            "detached ruin masonry should fall under gravity: start_z={start_z} end_z={end_z}"
+        );
+    }
 }

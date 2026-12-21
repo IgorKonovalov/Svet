@@ -25,10 +25,11 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use svet_world::layout::{Bricks, ChangeCursor, ChunkState};
 use svet_world::{
-    BRICK_EDGE, CellCoord, CoarseGrid, Dynamics, EditError, Fixed3, Hit, InputLog, MaterialId, Op,
-    OpLog, OpResult, Prefab, PrefabRegistry, Region, SupportSettings, VoxelCoord, World,
-    WorldWriter, log::LogEntry, prefab::PrefabCollision,
+    BRICK_EDGE, CellCoord, ChunkCoord, CoarseGrid, Dynamics, EditError, Fixed3, Hit, InputLog,
+    MaterialId, Op, OpLog, OpResult, Prefab, PrefabRegistry, Region, SupportSettings, VoxelCoord,
+    World, WorldWriter, log::LogEntry, prefab::PrefabCollision,
 };
 
 use crate::channel::Channel;
@@ -124,6 +125,9 @@ pub struct Server {
     init_error: Option<LogicError>,
     prefabs: PrefabRegistry,
     coarse: CoarseGrid,
+    /// Cursor tracking streamed chunk loads/evictions on `writer.world()` so `coarse` stays
+    /// current on streamed worlds without scanning on idle ticks.
+    coarse_cursor: ChangeCursor,
     support: Support,
     /// Optional rigid-body dynamics handler (ADR-0127), behind a mutex only for `Sync`.
     dynamics: Mutex<Option<Box<dyn Dynamics>>>,
@@ -220,7 +224,12 @@ impl TickHost<'_> {
     fn view(&self) -> WorldView<'_> {
         WorldView::new(
             self.writer.world(),
-            Some((self.coarse, &self.support.params, &self.support.anchors)),
+            Some((
+                self.coarse,
+                &self.support.params,
+                &self.support.anchors,
+                self.dynamics.is_some(),
+            )),
         )
     }
 }
@@ -304,6 +313,13 @@ impl Server {
         let mut ops = OpLog::new();
         let next_seq = AtomicU32::new(0);
         let mut coarse = CoarseGrid::build(writer.world());
+        let mut coarse_cursor = ChangeCursor::new();
+        loop {
+            let ch = writer.world().changes(&mut coarse_cursor, 4096);
+            if !ch.more {
+                break;
+            }
+        }
         let support = Support::default();
         let seq_spent = {
             let mut host = TickHost {
@@ -336,6 +352,7 @@ impl Server {
             init_error,
             prefabs,
             coarse,
+            coarse_cursor,
             support,
             dynamics: Mutex::new(None),
             seq_spent,
@@ -480,12 +497,55 @@ impl Server {
     /// state, so [`Server::tick`] drains before calling this and [`Server::resimulate`]
     /// passes logged inputs and logged submitted ops instead. The caller has already moved
     /// `next_seq` past `boundary`.
+    /// Pulls streamed chunk loads and evictions from `writer.world()`'s change feed into
+    /// `self.coarse` so support queries see resident streamed chunks accurately. Called only on
+    /// ticks carrying inputs or submitted ops, keeping idle flight ticks free of work.
+    fn sync_coarse_from_feed(&mut self) {
+        let world = self.writer.world();
+        let mut lost = false;
+        loop {
+            let ch = world.changes(&mut self.coarse_cursor, 4096);
+            lost |= ch.removals_lost;
+            for entry in ch.entries {
+                match entry.state {
+                    ChunkState::Full => {
+                        if !self.coarse.contains(entry.chunk)
+                            || matches!(entry.bricks, Bricks::WholeChunk)
+                        {
+                            self.coarse.chunk_loaded(world, entry.chunk);
+                        }
+                    }
+                    ChunkState::Lod | ChunkState::Gone => {
+                        self.coarse.chunk_evicted(entry.chunk);
+                    }
+                }
+            }
+            if !ch.more {
+                break;
+            }
+        }
+        if lost {
+            let stale: Vec<ChunkCoord> = self
+                .coarse
+                .chunks()
+                .into_iter()
+                .filter(|&c| !world.store().contains(c))
+                .collect();
+            for c in stale {
+                self.coarse.chunk_evicted(c);
+            }
+        }
+    }
+
     fn step(
         &mut self,
         inputs: Vec<ClientInput>,
         pending: Vec<(u32, Op)>,
         boundary: Option<u32>,
     ) -> TickReport {
+        if !inputs.is_empty() || !pending.is_empty() {
+            self.sync_coarse_from_feed();
+        }
         let tick = self.tick;
         let logic = self.logic.get_mut().unwrap_or_else(PoisonError::into_inner);
         let dynamics = self

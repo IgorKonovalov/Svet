@@ -7,9 +7,10 @@ use std::sync::Arc;
 
 use svet_world::hash::Fnv1a;
 use svet_world::{
-    AIR, BRICK_EDGE, BodyStepResult, CellCoord, ChunkCoord, DetachResult, Dynamics, EditError,
-    EditOp, FIXED_ONE, Field, Fixed3, MaterialId, MaterialTable, Mode, Prefab, PrefabRegistry, Rot,
-    SettleResult, SpawnBodyResult, VoxelCoord, World, WorldWriter, center_of_voxel,
+    AIR, BRICK_EDGE, BodyStepResult, CHUNK_EDGE, CellCoord, ChunkCoord, DetachResult, Dynamics,
+    EditError, EditOp, FIXED_ONE, Field, Fixed3, MaterialId, MaterialTable, Mode, Prefab,
+    PrefabRegistry, Rot, SettleResult, SpawnBodyResult, VoxelCoord, World, WorldWriter,
+    center_of_voxel,
 };
 
 use crate::broadphase::{aabb_overlaps, find_pairs};
@@ -548,6 +549,212 @@ fn bake_air_clipped(
     }
 }
 
+const FACE_DIRS: [[i32; 3]; 6] = [
+    [-1, 0, 0],
+    [1, 0, 0],
+    [0, -1, 0],
+    [0, 1, 0],
+    [0, 0, -1],
+    [0, 0, 1],
+];
+
+/// When `cells` straddles a voxel-level cut inside a brick, restricts `voxels` to the largest
+/// 6-connected floating component isolated from external solid/unknown/indestructible/extent
+/// anchors so anchored rock sharing a split boundary brick is never ripped out. When all voxels
+/// are isolated or all are externally connected, leaves `voxels` unchanged.
+fn retain_isolated_component_if_split(
+    world: &World,
+    materials: &MaterialTable,
+    cell_set: &BTreeSet<CellCoord>,
+    voxels: &mut BTreeMap<[i32; 3], MaterialId>,
+) {
+    let extent = world.extent();
+    let extent_faces = (!extent.is_empty()).then(|| {
+        (
+            extent.min.0.map(|v| v * CHUNK_EDGE),
+            extent.max.0.map(|v| v * CHUNK_EDGE - 1),
+        )
+    });
+    let mut anchored: BTreeSet<[i32; 3]> = BTreeSet::new();
+    let mut bfs: VecDeque<[i32; 3]> = VecDeque::new();
+    for &p in voxels.keys() {
+        let on_extent =
+            extent_faces.is_some_and(|(elo, ehi)| (0..3).any(|k| p[k] == elo[k] || p[k] == ehi[k]));
+        let is_anchor = on_extent
+            || FACE_DIRS.iter().any(|&[dx, dy, dz]| {
+                let q = [p[0] + dx, p[1] + dy, p[2] + dz];
+                let qc = CellCoord(q.map(|v| v.div_euclid(BRICK_EDGE)));
+                if cell_set.contains(&qc) {
+                    world
+                        .material_at(VoxelCoord(q))
+                        .is_some_and(|m| materials.is_indestructible(m))
+                } else {
+                    match world.material_at(VoxelCoord(q)) {
+                        Some(m) => m != AIR && !materials.is_liquid(m),
+                        None => extent.is_empty() || extent.contains(VoxelCoord(q).chunk()),
+                    }
+                }
+            });
+        if is_anchor && anchored.insert(p) {
+            bfs.push_back(p);
+        }
+    }
+    while let Some(p) = bfs.pop_front() {
+        for &[dx, dy, dz] in &FACE_DIRS {
+            let q = [p[0] + dx, p[1] + dy, p[2] + dz];
+            if voxels.contains_key(&q) && anchored.insert(q) {
+                bfs.push_back(q);
+            }
+        }
+    }
+    if anchored.is_empty() || anchored.len() == voxels.len() {
+        return;
+    }
+    let mut visited: BTreeSet<[i32; 3]> = BTreeSet::new();
+    let mut best: Vec<[i32; 3]> = Vec::new();
+    let mut best_min = [i32::MAX; 3];
+    for &start in voxels.keys() {
+        if anchored.contains(&start) || !visited.insert(start) {
+            continue;
+        }
+        let mut comp = vec![start];
+        let mut comp_min = start;
+        let mut head = 0usize;
+        while head < comp.len() {
+            let p = comp[head];
+            head += 1;
+            for &[dx, dy, dz] in &FACE_DIRS {
+                let q = [p[0] + dx, p[1] + dy, p[2] + dz];
+                if !anchored.contains(&q) && voxels.contains_key(&q) && visited.insert(q) {
+                    comp_min = comp_min.min(q);
+                    comp.push(q);
+                }
+            }
+        }
+        if comp.len() > best.len() || (comp.len() == best.len() && comp_min < best_min) {
+            best = comp;
+            best_min = comp_min;
+        }
+    }
+    let keep: BTreeSet<[i32; 3]> = best.into_iter().collect();
+    voxels.retain(|p, _| keep.contains(p));
+}
+
+/// Greedily decomposes a subset of voxels inside one `8^3` brick (`base..base+8`) into disjoint
+/// half-open axis-aligned boxes so split-brick detachment leaves anchored voxels untouched.
+fn greedy_cell_boxes(base: [i32; 3], pts: &[[i32; 3]]) -> Vec<([i32; 3], [i32; 3])> {
+    let mut grid = [[[false; 8]; 8]; 8];
+    for &p in pts {
+        grid[(p[2] - base[2]) as usize][(p[1] - base[1]) as usize][(p[0] - base[0]) as usize] =
+            true;
+    }
+    let mut out = Vec::new();
+    for z in 0..8usize {
+        for y in 0..8usize {
+            for x in 0..8usize {
+                if !grid[z][y][x] {
+                    continue;
+                }
+                let mut x1 = x + 1;
+                while x1 < 8 && grid[z][y][x1] {
+                    x1 += 1;
+                }
+                let mut y1 = y + 1;
+                while y1 < 8 && (x..x1).all(|gx| grid[z][y1][gx]) {
+                    y1 += 1;
+                }
+                let mut z1 = z + 1;
+                while z1 < 8 && (y..y1).all(|gy| (x..x1).all(|gx| grid[z1][gy][gx])) {
+                    z1 += 1;
+                }
+                for plane in &mut grid[z..z1] {
+                    for row in &mut plane[y..y1] {
+                        row[x..x1].fill(false);
+                    }
+                }
+                out.push((
+                    [base[0] + x as i32, base[1] + y as i32, base[2] + z as i32],
+                    [
+                        base[0] + x1 as i32,
+                        base[1] + y1 as i32,
+                        base[2] + z1 as i32,
+                    ],
+                ));
+            }
+        }
+    }
+    out
+}
+
+type CarvedCells = (
+    Vec<(MaterialId, u32)>,
+    Vec<ChunkCoord>,
+    Option<(VoxelCoord, VoxelCoord)>,
+);
+
+/// Carves the selected solid voxels out of `writer` using `Mode::Replace` (preserving `LIQUID`
+/// voxels and any anchored voxels sharing a split boundary brick), returning
+/// `(detached_counts, touched_chunks, aabb)`.
+fn carve_detached_cells(
+    writer: &mut WorldWriter,
+    per_cell: BTreeMap<CellCoord, BTreeMap<MaterialId, Vec<[i32; 3]>>>,
+    orig_cell_counts: &BTreeMap<CellCoord, usize>,
+) -> Result<CarvedCells, EditError> {
+    let mut detached_map: BTreeMap<MaterialId, u32> = BTreeMap::new();
+    let mut touched_set: BTreeSet<ChunkCoord> = BTreeSet::new();
+    let mut aabb: Option<(VoxelCoord, VoxelCoord)> = None;
+    let mut apply_replace = |writer: &mut WorldWriter,
+                             lo: [i32; 3],
+                             hi: [i32; 3],
+                             m: MaterialId|
+     -> Result<(), EditError> {
+        let lo_f = Fixed3(lo.map(|v| i64::from(v) * FIXED_ONE));
+        let hi_f = Fixed3(hi.map(|v| i64::from(v) * FIXED_ONE));
+        let res = writer.apply(&EditOp::box_(
+            lo_f,
+            hi_f,
+            Mode::Replace { from: m, to: AIR },
+        ))?;
+        for (old_m, n) in res.changed_from {
+            *detached_map.entry(old_m).or_insert(0) += n;
+        }
+        touched_set.extend(res.touched);
+        if let Some((rlo, rhi)) = res.aabb {
+            aabb = Some(match aabb {
+                None => (rlo, rhi),
+                Some((alo, ahi)) => (
+                    VoxelCoord([0, 1, 2].map(|k| alo.0[k].min(rlo.0[k]))),
+                    VoxelCoord([0, 1, 2].map(|k| ahi.0[k].max(rhi.0[k]))),
+                ),
+            });
+        }
+        Ok(())
+    };
+
+    for (cell, mat_map) in per_cell {
+        let base = cell.min_voxel().0;
+        let kept_in_cell: usize = mat_map.values().map(Vec::len).sum();
+        let whole = kept_in_cell == orig_cell_counts.get(&cell).copied().unwrap_or(0);
+        if whole {
+            let hi = base.map(|v| v + BRICK_EDGE);
+            for m in mat_map.into_keys() {
+                apply_replace(writer, base, hi, m)?;
+            }
+        } else {
+            for (m, pts) in mat_map {
+                for (lo, hi) in greedy_cell_boxes(base, &pts) {
+                    apply_replace(writer, lo, hi, m)?;
+                }
+            }
+        }
+    }
+    Ok((
+        detached_map.into_iter().collect(),
+        touched_set.into_iter().collect(),
+        aabb,
+    ))
+}
+
 impl Dynamics for BodyWorld {
     fn on_world_edit(&mut self, aabb: (VoxelCoord, VoxelCoord)) {
         self.wake_region(aabb.0, aabb.1);
@@ -661,12 +868,10 @@ impl Dynamics for BodyWorld {
         }
         let materials = writer.world().materials();
         let mut voxels: BTreeMap<[i32; 3], MaterialId> = BTreeMap::new();
-        let mut cell_mats: Vec<(CellCoord, BTreeSet<MaterialId>)> = Vec::new();
-        let mut vlo = [i32::MAX; 3];
-        let mut vhi = [i32::MIN; 3];
+        let mut orig_cell_counts: BTreeMap<CellCoord, usize> = BTreeMap::new();
         for &cell in &uniq {
             let base = cell.min_voxel().0;
-            let mut mats_in_cell: BTreeSet<MaterialId> = BTreeSet::new();
+            let mut count = 0usize;
             for dz in 0..8 {
                 for dy in 0..8 {
                     for dx in 0..8 {
@@ -678,21 +883,37 @@ impl Dynamics for BodyWorld {
                             continue;
                         }
                         voxels.insert(p, m);
-                        mats_in_cell.insert(m);
-                        for k in 0..3 {
-                            vlo[k] = vlo[k].min(p[k]);
-                            vhi[k] = vhi[k].max(p[k]);
-                        }
+                        count += 1;
                     }
                 }
             }
-            if !mats_in_cell.is_empty() {
-                cell_mats.push((cell, mats_in_cell));
+            if count > 0 {
+                orig_cell_counts.insert(cell, count);
             }
         }
-        drop(materials);
         if voxels.is_empty() {
             return Ok(DetachResult::default());
+        }
+        let cell_set: BTreeSet<CellCoord> = uniq.iter().copied().collect();
+        retain_isolated_component_if_split(writer.world(), &materials, &cell_set, &mut voxels);
+        drop(materials);
+
+        let mut vlo = [i32::MAX; 3];
+        let mut vhi = [i32::MIN; 3];
+        let mut per_cell: BTreeMap<CellCoord, BTreeMap<MaterialId, Vec<[i32; 3]>>> =
+            BTreeMap::new();
+        for (&p, &m) in &voxels {
+            for k in 0..3 {
+                vlo[k] = vlo[k].min(p[k]);
+                vhi[k] = vhi[k].max(p[k]);
+            }
+            let cell = CellCoord(p.map(|v| v.div_euclid(BRICK_EDGE)));
+            per_cell
+                .entry(cell)
+                .or_default()
+                .entry(m)
+                .or_default()
+                .push(p);
         }
         let axis_cap = i64::from(limits.edit_axis_max.min(MAX_BODY_AXIS));
         let mut size = [0u32; 3];
@@ -718,36 +939,7 @@ impl Dynamics for BodyWorld {
             voxels.get(&p).copied()
         }));
 
-        // Remove only the collected solid materials via Mode::Replace so LIQUID voxels stay
-        // untouched and hydrostatic flooding does not alter the detached voxel census.
-        let mut detached_map: BTreeMap<MaterialId, u32> = BTreeMap::new();
-        let mut touched_set: BTreeSet<ChunkCoord> = BTreeSet::new();
-        let mut aabb: Option<(VoxelCoord, VoxelCoord)> = None;
-        for (cell, mats_in_cell) in cell_mats {
-            let base = cell.min_voxel().0;
-            let lo_f = Fixed3(base.map(|v| i64::from(v) * FIXED_ONE));
-            let hi_f = Fixed3(base.map(|v| i64::from(v + 8) * FIXED_ONE));
-            for m in mats_in_cell {
-                let res = writer.apply(&EditOp::box_(
-                    lo_f,
-                    hi_f,
-                    Mode::Replace { from: m, to: AIR },
-                ))?;
-                for (old_m, n) in res.changed_from {
-                    *detached_map.entry(old_m).or_insert(0) += n;
-                }
-                touched_set.extend(res.touched);
-                if let Some((rlo, rhi)) = res.aabb {
-                    aabb = Some(match aabb {
-                        None => (rlo, rhi),
-                        Some((alo, ahi)) => (
-                            VoxelCoord([0, 1, 2].map(|k| alo.0[k].min(rlo.0[k]))),
-                            VoxelCoord([0, 1, 2].map(|k| ahi.0[k].max(rhi.0[k]))),
-                        ),
-                    });
-                }
-            }
-        }
+        let (detached, touched, aabb) = carve_detached_cells(writer, per_cell, &orig_cell_counts)?;
 
         let (shape, id) = {
             let materials = writer.world().materials();
@@ -769,8 +961,8 @@ impl Dynamics for BodyWorld {
         }
         Ok(DetachResult {
             body_id: id.0,
-            detached: detached_map.into_iter().collect(),
-            touched: touched_set.into_iter().collect(),
+            detached,
+            touched,
             aabb,
         })
     }

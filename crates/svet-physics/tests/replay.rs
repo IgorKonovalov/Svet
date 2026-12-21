@@ -495,3 +495,109 @@ fn hostile_wire_inputs_are_refused_or_clamped_safely() {
     );
     assert_eq!(writer.world().voxel_hash(), before_hash);
 }
+
+/// Detaching a severed rock top whose lowest layer shares an `8^3` brick with an anchored stump
+/// (plus `LIQUID` water in the air gap inside that same brick) must extract ONLY the isolated
+/// floating top into the rigid body, leave the anchored stump and water completely untouched,
+/// conserve voxel census voxel-for-voxel, and let the detached piece fall onto the stump.
+#[test]
+fn detach_split_brick_preserves_anchored_stump_and_liquid_and_conserves_census() {
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        density: 2000,
+        friction: 140,
+        restitution: 20,
+        ..Material::named("stone")
+    });
+    let water = table.push(Material {
+        flags: MaterialFlags::LIQUID,
+        density: 1000,
+        ..Material::named("water")
+    });
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+    // Floor z=0..8, anchored stump [32..40, 32..40, 8..26], water in the gap z=26..30,
+    // severed top [32..40, 32..40, 30..44]. Cell (4, 4, 3) (z=24..32) holds ALL THREE:
+    // stump (z=24..26 = 128 stone), water (z=26..30 = 256 water), floating top (z=30..32 = 128 stone).
+    let world = World::generate_with_threads(
+        extent,
+        &FnSource(|[x, y, z]: [i32; 3]| {
+            if z < 8 {
+                stone
+            } else if (32..40).contains(&x) && (32..40).contains(&y) {
+                if (8..26).contains(&z) || (30..44).contains(&z) {
+                    stone
+                } else if (26..30).contains(&z) {
+                    water
+                } else {
+                    AIR
+                }
+            } else {
+                AIR
+            }
+        }),
+        &table,
+        1,
+    );
+    let (mut writer, _r) = world.into_writer();
+    let mut bw = BodyWorld::new(SolverSettings::default());
+    let prefabs = PrefabRegistry::new();
+
+    let w_before = world_census(writer.world());
+    let bw_before = bw.voxel_census();
+    let res = Op::Detach {
+        cells: vec![
+            CellCoord([4, 4, 3]),
+            CellCoord([4, 4, 4]),
+            CellCoord([4, 4, 5]),
+        ],
+        kind: 1,
+    }
+    .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+    .expect("split-brick detach succeeds");
+    let OpResult::Detach(det) = res else {
+        panic!("expected Detach, got {res:?}");
+    };
+    // Floating top is 8 * 8 * 14 = 896 stone voxels; anchored stump (z=24..26) and water stay!
+    assert_ne!(det.body_id, 0);
+    assert_eq!(det.detached, vec![(stone, 896)]);
+    assert_eq!(
+        writer
+            .world()
+            .count_in_box([32, 32, 30], [39, 39, 43])
+            .unwrap(),
+        vec![(AIR, 896)]
+    );
+    assert_eq!(
+        writer
+            .world()
+            .count_in_box([32, 32, 24], [39, 39, 25])
+            .unwrap(),
+        vec![(stone, 128)],
+        "anchored stump inside split brick must stay intact"
+    );
+    assert_eq!(
+        writer
+            .world()
+            .count_in_box([32, 32, 26], [39, 39, 29])
+            .unwrap(),
+        vec![(water, 256)],
+        "liquid inside split brick must stay intact"
+    );
+    let w_after = world_census(writer.world());
+    let bw_after = bw.voxel_census();
+    check_conservation(&w_before, &bw_before, &w_after, &bw_after, &[], &[]);
+    assert_eq!(bw_after.get(&stone), Some(&896));
+    assert_eq!(bw_after.get(&water), None);
+
+    // Stepping gravity drops the detached body downward through the water onto the stump.
+    let bid = BodyId(det.body_id);
+    let start_z = bw.get(bid).unwrap().pos.0[2];
+    for _ in 0..80 {
+        bw.step(writer.world());
+    }
+    let end_z = bw.get(bid).unwrap().pos.0[2];
+    assert!(
+        end_z < start_z - 2 * FIXED_ONE,
+        "detached body should fall onto stump: start_z={start_z} end_z={end_z}"
+    );
+}
