@@ -126,6 +126,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Verify first green macOS CI and release archive run on main](backlog/tooling-and-process.md#verify-first-green-macos-ci-and-release-archive-run-on-main-plan-0175-close-2026-12-21) (12-21) — deferred Plan 0175 Phase 4 check on next `main` push / `v0.99.0` release & physical-Mac report zip
 - [Native OS file dialogs for editor export/import and Wayland `.vox` drag-and-drop](backlog/tooling-and-process.md#native-os-file-dialogs-for-editor-exportimport-and-wayland-vox-drag-and-drop-owner-2026-12-21) (12-21) — `rfd` / `xdg-desktop-portal` pickers for `Export trace.json` & `.vox` Import + Wayland/Hyprland drop investigation
 - [Profiler timeline viewport replay](backlog/tooling-and-process.md#profiler-timeline-viewport-replay-owner-2026-12-21) (12-21) — filmstrip thumbnails vs deterministic camera/op-log replay when scrubbing recorded sessions
+- [Two remaining `2026-12-20` weekly soak failures on lavapipe](backlog/tooling-and-process.md#two-remaining-2026-12-20-weekly-soak-failures-on-lavapipe-02ce173b-2026-12-21) (12-21) — `gpu_outdoor` `D+0` ring `1.19 %` vs `1.15 %` & `gpu_wobble` `far +30` rest margin at `02ce173b`
 
 ## Close-review leftovers, by plan
 
