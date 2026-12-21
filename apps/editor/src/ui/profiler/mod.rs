@@ -10,13 +10,20 @@ pub mod timeline;
 
 pub use graph::{
     AbnormalSummary, BUDGET_30_MS, BUDGET_60_MS, DEFAULT_ARM_THRESHOLD_MS, FrameAnomaly,
-    GRAPH_SLOTS, GraphMode, detect_abnormal_frames,
+    GRAPH_SLOTS, GraphMode, GraphViewState, IDLE_SLEEP_MIN_WALL_MS, MIN_GRAPH_SLOTS,
+    detect_abnormal_frames, effective_frame_ms, is_idle_sleep_frame,
 };
 pub use table::{ScopeKey, ScopeRowSummary, ScopeTableState, SortColumn, TableMode};
 pub use timeline::{TIMELINE_SHORTCUT_HINT, TimelineSpanRect, TimelineState};
 
 use std::path::PathBuf;
 use svet_runtime::profiler::{ProfilerControl, ProfilerFrame, ProfilerSnapshot};
+
+/// Maximum frames retained sequentially in one recorded session (~60 s @ 60 fps).
+pub const SESSION_FRAME_CAP: usize = 3_600;
+/// Maximum recent frames retaining full puffin CPU/GPU scope trees in RAM; older frames in the
+/// recorded session keep wall/CPU/bake clocks, GPU pass bars and allocation counts.
+pub const SESSION_SCOPES_CAP: usize = 480;
 
 /// Hint displayed when the host was compiled without `--features profiler`.
 pub const CPU_SCOPES_HINT: &str =
@@ -48,6 +55,10 @@ pub struct ProfilerUi {
     pub selected_pos: Option<usize>,
     /// Stacked bar chart mode (`CPU / GPU` vs `GPU Passes`).
     pub graph_mode: GraphMode,
+    /// Horizontal pan/zoom/scrubber window over the accumulated session bar chart.
+    pub graph_view: GraphViewState,
+    /// Cumulative active elapsed time in seconds since `Record` / `Arm` started this session.
+    pub session_elapsed_s: f32,
     /// Persisted left-pane split ratio (`0.0..1.0`) for the Timeline / Scope Table splitter.
     pub split_fraction: f32,
     /// Queued control commands drained by [`crate::app::Editor`] after each UI pass.
@@ -60,6 +71,10 @@ pub struct ProfilerUi {
     pub last_prev_spike_rect: Option<egui::Rect>,
     /// Most recent `Next Spike` toolbar button rect (in logical points), for tests.
     pub last_next_spike_rect: Option<egui::Rect>,
+    /// Most recent `<<` (jump to Record start) toolbar button rect (in logical points), for tests.
+    pub last_jump_start_rect: Option<egui::Rect>,
+    /// Most recent `>>` (jump to Record end) toolbar button rect (in logical points), for tests.
+    pub last_jump_end_rect: Option<egui::Rect>,
     /// Most recent draggable splitter handle rect (in logical points), for tests.
     pub last_splitter_rect: Option<egui::Rect>,
     /// Most recent `Export trace.json` toolbar button rect (in logical points), for tests.
@@ -86,6 +101,9 @@ pub struct ProfilerUi {
     pub scroll_table_to_selected: bool,
     /// Frame divider for unarmed live polling (refreshes at ~15 Hz to keep CPU p50 `< 0.3 ms`).
     live_poll_tick: u8,
+    /// Discards any stale pre-record frames with `index <= capture_after_index` when starting a
+    /// new session after an earlier capture.
+    capture_after_index: Option<u64>,
 }
 
 impl Default for ProfilerUi {
@@ -99,12 +117,16 @@ impl Default for ProfilerUi {
             arm_threshold_ms: 0.0,
             selected_pos: None,
             graph_mode: GraphMode::default(),
+            graph_view: GraphViewState::default(),
+            session_elapsed_s: 0.0,
             split_fraction: DEFAULT_SPLIT_FRACTION,
             pending_controls: Vec::new(),
             last_graph_rect: None,
             last_record_button_rect: None,
             last_prev_spike_rect: None,
             last_next_spike_rect: None,
+            last_jump_start_rect: None,
+            last_jump_end_rect: None,
             last_splitter_rect: None,
             last_export_button_rect: None,
             last_rendered_passes: Vec::new(),
@@ -118,11 +140,17 @@ impl Default for ProfilerUi {
             selected_scope: None,
             scroll_table_to_selected: false,
             live_poll_tick: 0,
+            capture_after_index: None,
         }
     }
 }
 
 impl ProfilerUi {
+    /// Whether live recording or spike auto-freeze is active (bypasses 1 Hz idle throttle).
+    pub const fn is_capturing(&self) -> bool {
+        self.recording || self.armed
+    }
+
     /// Whether `Editor::poll_profiler` should pull a fresh live snapshot on this frame:
     /// `false` while idle or stopped/frozen (`0` poll calls); immediate on first capture frame
     /// or while spike auto-freeze is armed; every 4th frame (~15 Hz) while streaming live.
@@ -142,17 +170,34 @@ impl ProfilerUi {
         tick == 0
     }
 
-    /// Starts live capture (unfreezing any previous capture) and queues [`ProfilerControl::Resume`].
+    /// Resets session history cleanly before starting a fresh `Record` or `Arm > 16.7 ms` capture.
+    fn reset_session_for_capture(&mut self) {
+        if let Some(last_idx) = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.frames.last().map(|f| f.index))
+        {
+            self.capture_after_index = Some(last_idx);
+        }
+        self.snapshot = None;
+        self.abnormal = AbnormalSummary::default();
+        self.selected_pos = None;
+        self.session_elapsed_s = 0.0;
+        self.graph_view.reset();
+        self.live_poll_tick = 0;
+    }
+
+    /// Starts a clean live capture session (discarding pre-record frames) and queues
+    /// [`ProfilerControl::Resume`].
     pub fn start_recording(&mut self) {
+        self.reset_session_for_capture();
         self.recording = true;
         self.frozen = false;
         self.armed = false;
-        self.selected_pos = None;
-        self.live_poll_tick = 0;
         self.pending_controls.push(ProfilerControl::Resume);
     }
 
-    /// Stops live capture and freezes the 240-frame ring for inspection.
+    /// Stops live capture and freezes the recorded session for inspection.
     pub fn stop_recording(&mut self) {
         self.freeze_at(None);
     }
@@ -166,14 +211,13 @@ impl ProfilerUi {
         }
     }
 
-    /// Arms automatic freeze on the next frame exceeding `threshold_ms`, starts recording if
-    /// idle/stopped, and queues [`ProfilerControl::ArmOverMs`].
+    /// Starts a clean capture session armed to auto-freeze on the next real frame exceeding
+    /// `threshold_ms`, and queues [`ProfilerControl::ArmOverMs`].
     pub fn arm_over_ms(&mut self, threshold_ms: f32) {
+        self.reset_session_for_capture();
         self.recording = true;
         self.armed = true;
         self.frozen = false;
-        self.selected_pos = None;
-        self.live_poll_tick = 0;
         self.arm_threshold_ms = threshold_ms;
         self.pending_controls
             .push(ProfilerControl::ArmOverMs(threshold_ms));
@@ -195,15 +239,41 @@ impl ProfilerUi {
         if let Some(snap) = &self.snapshot
             && !snap.frames.is_empty()
         {
-            self.selected_pos = Some(
-                pos.unwrap_or(snap.frames.len() - 1)
-                    .min(snap.frames.len() - 1),
-            );
+            let target = pos
+                .unwrap_or(snap.frames.len() - 1)
+                .min(snap.frames.len() - 1);
+            self.selected_pos = Some(target);
+            self.graph_view.ensure_visible(target, snap.frames.len());
         } else {
             self.selected_pos = pos;
         }
         if !was_frozen {
             self.pending_controls.push(ProfilerControl::Freeze);
+        }
+    }
+
+    /// Jumps selection all the way back to frame 0 (when `Record` was pressed), freezing capture
+    /// if currently recording and scrolling the bar chart to the start.
+    pub fn jump_start(&mut self) {
+        if self.snapshot.as_ref().is_some_and(|s| !s.frames.is_empty()) {
+            self.freeze_at(Some(0));
+            self.graph_view.view_start = 0;
+            self.graph_view.follow_tail = false;
+        }
+    }
+
+    /// Jumps selection to the newest recorded frame (`len - 1`) and scrolls the bar chart to the
+    /// end of the session.
+    pub fn jump_end(&mut self) {
+        if let Some(len) = self
+            .snapshot
+            .as_ref()
+            .map(|s| s.frames.len())
+            .filter(|&n| n > 0)
+        {
+            self.freeze_at(Some(len - 1));
+            self.graph_view.follow_tail = true;
+            self.graph_view.clamp(len);
         }
     }
 
@@ -292,6 +362,7 @@ impl ProfilerUi {
                 }
             }
             ProfilerControl::ArmOverMs(ms) => {
+                self.reset_session_for_capture();
                 self.recording = true;
                 self.armed = true;
                 self.frozen = false;
@@ -299,17 +370,17 @@ impl ProfilerUi {
             }
             ProfilerControl::Disarm => self.armed = false,
             ProfilerControl::Resume => {
+                self.reset_session_for_capture();
                 self.recording = true;
                 self.frozen = false;
                 self.armed = false;
-                self.selected_pos = None;
             }
             ProfilerControl::ExportDump => self.set_export_status(res),
         }
     }
 
     /// Steps the selected frozen frame by `delta` (`-1` older / `Left`, `+1` newer / `Right`),
-    /// clamped to `0..frames.len()`.
+    /// clamped to `0..frames.len()`, and keeps it visible in the session bar chart.
     pub fn step_selected(&mut self, delta: isize) {
         let Some(snap) = &self.snapshot else {
             return;
@@ -317,22 +388,90 @@ impl ProfilerUi {
         if snap.frames.is_empty() {
             return;
         }
-        let cur = self.selected_pos.unwrap_or(snap.frames.len() - 1) as isize;
-        let next = (cur + delta).clamp(0, snap.frames.len() as isize - 1) as usize;
+        let len = snap.frames.len();
+        let cur = self.selected_pos.unwrap_or(len - 1) as isize;
+        let next = (cur + delta).clamp(0, len as isize - 1) as usize;
         self.selected_pos = Some(next);
+        self.graph_view.ensure_visible(next, len);
     }
 
-    /// Ingests a freshly pulled [`ProfilerSnapshot`]; if armed and a frame exceeds the armed
-    /// threshold, automatically freezes on the newest offending frame and queues
-    /// [`ProfilerControl::Freeze`].
+    /// Merges a freshly pulled [`ProfilerSnapshot`] sequentially into the active recorded session
+    /// (deduplicated by `frame.index`, up to [`SESSION_FRAME_CAP`] frames with full CPU scopes
+    /// retained on the latest [`SESSION_SCOPES_CAP`] frames). If armed and a non-idle frame
+    /// exceeds the armed threshold, automatically freezes on the newest offending frame.
     pub fn ingest_snapshot(&mut self, snap: ProfilerSnapshot) {
         let prev_selected_index = self
             .selected_pos
             .and_then(|sel| self.snapshot.as_ref()?.frames.get(sel).map(|f| f.index));
+        let min_after = self.capture_after_index;
+        let incoming_frozen = snap.frozen;
+        let incoming_armed = snap.armed_threshold_ms;
+        let incoming_cpu_built = snap.cpu_scopes_built;
+
+        let mut session = self.snapshot.take().unwrap_or_else(|| ProfilerSnapshot {
+            frames: Vec::new(),
+            threads: snap.threads.clone(),
+            frozen: incoming_frozen,
+            armed_threshold_ms: incoming_armed,
+            cpu_scopes_built: incoming_cpu_built,
+        });
+        if !snap.threads.is_empty() {
+            session.threads = snap.threads;
+        }
+        session.frozen = incoming_frozen;
+        session.armed_threshold_ms = incoming_armed;
+        session.cpu_scopes_built = incoming_cpu_built;
+
+        for frame in snap.frames {
+            if let Some(after) = min_after
+                && frame.index <= after
+            {
+                continue;
+            }
+            if session
+                .frames
+                .last()
+                .is_none_or(|last| frame.index > last.index)
+            {
+                session.frames.push(frame);
+            } else {
+                let idx = session
+                    .frames
+                    .partition_point(|existing| existing.index < frame.index);
+                if let Some(existing) = session.frames.get_mut(idx)
+                    && existing.index == frame.index
+                    && ((!frame.scopes.is_empty() && existing.scopes.is_empty())
+                        || (!frame.gpu_passes.is_empty() && existing.gpu_passes.is_empty()))
+                {
+                    *existing = frame;
+                }
+            }
+        }
+
+        if session.frames.len() > SESSION_FRAME_CAP {
+            let excess = session.frames.len() - SESSION_FRAME_CAP;
+            session.frames.drain(..excess);
+            self.graph_view.view_start = self.graph_view.view_start.saturating_sub(excess);
+        }
+        if session.frames.len() > SESSION_SCOPES_CAP {
+            let trim_end = session.frames.len() - SESSION_SCOPES_CAP;
+            for old in &mut session.frames[..trim_end] {
+                if !old.scopes.is_empty() {
+                    old.scopes.clear();
+                    old.scopes.shrink_to_fit();
+                }
+            }
+        }
+
         let threshold = self.threshold_ms();
         let spike_pos = self
             .armed
-            .then(|| snap.frames.iter().rposition(|f| f.wall_ms > threshold))
+            .then(|| {
+                session
+                    .frames
+                    .iter()
+                    .rposition(|f| graph::effective_frame_ms(f) > threshold)
+            })
             .flatten();
 
         if let Some(pos) = spike_pos {
@@ -340,31 +479,44 @@ impl ProfilerUi {
             self.armed = false;
             self.frozen = true;
             self.selected_pos = Some(pos);
-            if !snap.frozen {
+            self.graph_view.ensure_visible(pos, session.frames.len());
+            if !session.frozen {
                 self.pending_controls.push(ProfilerControl::Freeze);
             }
-        } else if snap.frozen && !self.frozen {
+        } else if session.frozen && !self.frozen {
             self.recording = false;
             self.frozen = true;
             self.armed = false;
-            if !snap.frames.is_empty() {
-                let over = snap.frames.iter().rposition(|f| f.wall_ms > threshold);
-                self.selected_pos = Some(over.unwrap_or(snap.frames.len() - 1));
+            if !session.frames.is_empty() {
+                let over = session
+                    .frames
+                    .iter()
+                    .rposition(|f| graph::effective_frame_ms(f) > threshold);
+                let target = over.unwrap_or(session.frames.len() - 1);
+                self.selected_pos = Some(target);
+                self.graph_view.ensure_visible(target, session.frames.len());
             }
         } else if let Some(sel) = self.selected_pos {
-            if snap.frames.is_empty() {
+            if session.frames.is_empty() {
                 self.selected_pos = None;
             } else if let Some(idx) = prev_selected_index
-                && let Some(found) = snap.frames.iter().position(|f| f.index == idx)
+                && let Some(found) = session.frames.iter().position(|f| f.index == idx)
             {
                 self.selected_pos = Some(found);
             } else {
-                self.selected_pos = Some(sel.min(snap.frames.len() - 1));
+                self.selected_pos = Some(sel.min(session.frames.len() - 1));
             }
         }
 
-        self.abnormal = graph::detect_abnormal_frames(&snap.frames);
-        self.snapshot = Some(snap);
+        self.session_elapsed_s = session
+            .frames
+            .iter()
+            .map(graph::effective_frame_ms)
+            .sum::<f32>()
+            / 1000.0;
+        self.abnormal = graph::detect_abnormal_frames(&session.frames);
+        self.graph_view.clamp(session.frames.len());
+        self.snapshot = Some(session);
     }
 
     /// Currently selected frame (when frozen) or newest frame (when live).
@@ -379,11 +531,11 @@ impl ProfilerUi {
         snap.frames.get(pos)
     }
 
-    /// Screen-space center of bar `frame_pos` from the last drawn 240-frame chart.
+    /// Screen-space center of bar `frame_pos` from the last drawn frame chart.
     pub fn bar_center(&self, frame_pos: usize) -> Option<egui::Pos2> {
         let rect = self.last_graph_rect?;
         let count = self.snapshot.as_ref()?.frames.len();
-        graph::bar_center_in(rect, count, frame_pos)
+        graph::bar_center_in_view(rect, count, &self.graph_view, frame_pos)
     }
 
     /// Draws the complete `Profiler` dock tab (toolbar, 240-frame chart, non-`profiler` hint, and
@@ -430,9 +582,11 @@ impl ProfilerUi {
                 ui,
                 frames,
                 &self.abnormal,
+                &mut self.graph_view,
                 selected_pos,
                 self.graph_mode,
                 armed_line,
+                self.session_elapsed_s,
                 empty_label,
                 graph_h,
             )
@@ -556,10 +710,12 @@ impl ProfilerUi {
                 egui::Layout::top_down(egui::Align::LEFT),
                 |ui| {
                     ui.set_max_height(total_h);
+                    let cpu_scopes_built = snap_ref.is_none_or(|s| s.cpu_scopes_built);
                     let tbl_out = table::draw_scope_table(
                         ui,
                         active,
                         threads,
+                        cpu_scopes_built,
                         &mut self.table,
                         self.selected_scope.as_ref(),
                         &mut self.scroll_table_to_selected,
@@ -588,6 +744,8 @@ impl ProfilerUi {
         self.last_record_button_rect = None;
         self.last_prev_spike_rect = None;
         self.last_next_spike_rect = None;
+        self.last_jump_start_rect = None;
+        self.last_jump_end_rect = None;
         self.last_export_button_rect = None;
         let now = ui.input(|i| i.time);
         if self.last_copy_status.is_some() && now > self.copy_status_until {
@@ -615,9 +773,9 @@ impl ProfilerUi {
                     )
                 };
                 let rec_resp = ui.add(rec_btn).on_hover_text(if self.recording {
-                    "Stop recording and freeze the captured 240-frame ring"
+                    "Stop recording and freeze the captured session"
                 } else {
-                    "Start capturing live frames into the 240-frame ring"
+                    "Start a clean live capture session from this moment"
                 });
                 self.last_record_button_rect = Some(rec_resp.rect);
                 if rec_resp.clicked() {
@@ -642,63 +800,7 @@ impl ProfilerUi {
                     ui.selectable_value(&mut self.graph_mode, mode, mode.label());
                 }
 
-                let spike_count = self.abnormal.spike_indices.len();
-                if self.snapshot.is_some() {
-                    ui.separator();
-                    let spike_label = if spike_count == 1 {
-                        "1 spike".to_owned()
-                    } else {
-                        format!("{spike_count} spikes")
-                    };
-                    let spike_color = if spike_count > 0 {
-                        egui::Color32::from_rgb(255, 128, 96)
-                    } else {
-                        egui::Color32::from_rgb(138, 146, 162)
-                    };
-                    let spike_tip = format!(
-                        "Abnormal frames: wall > {:.1} ms (p50 {:.1} ms){}",
-                        self.abnormal.wall_threshold_ms,
-                        self.abnormal.wall_p50_ms,
-                        self.abnormal
-                            .alloc_threshold
-                            .map(|t| format!(" or allocs > {t}"))
-                            .unwrap_or_default()
-                    );
-                    ui.colored_label(spike_color, spike_label)
-                        .on_hover_text(spike_tip);
-                    let prev_resp = ui
-                        .add_enabled(spike_count > 0, egui::Button::new("Prev Spike").small())
-                        .on_hover_text("Jump to previous abnormal frame");
-                    self.last_prev_spike_rect = Some(prev_resp.rect);
-                    if prev_resp.clicked() {
-                        self.jump_prev_spike();
-                    }
-                    let next_resp = ui
-                        .add_enabled(spike_count > 0, egui::Button::new("Next Spike").small())
-                        .on_hover_text("Jump to next abnormal frame");
-                    self.last_next_spike_rect = Some(next_resp.rect);
-                    if next_resp.clicked() {
-                        self.jump_next_spike();
-                    }
-                }
-
-                if self.frozen {
-                    ui.separator();
-                    if ui
-                        .small_button("<")
-                        .on_hover_text("Older frame (Left)")
-                        .clicked()
-                    {
-                        self.step_selected(-1);
-                    }
-                    if ui
-                        .small_button(">")
-                        .on_hover_text("Newer frame (Right)")
-                        .clicked()
-                    {
-                        self.step_selected(1);
-                    }
-                }
+                self.draw_toolbar_nav(ui);
 
                 ui.separator();
                 let export_resp = ui
@@ -740,6 +842,83 @@ impl ProfilerUi {
         );
     }
 
+    fn draw_toolbar_nav(&mut self, ui: &mut egui::Ui) {
+        let spike_count = self.abnormal.spike_indices.len();
+        if self.snapshot.is_some() {
+            ui.separator();
+            let spike_label = if spike_count == 1 {
+                "1 spike".to_owned()
+            } else {
+                format!("{spike_count} spikes")
+            };
+            let spike_color = if spike_count > 0 {
+                egui::Color32::from_rgb(255, 128, 96)
+            } else {
+                egui::Color32::from_rgb(138, 146, 162)
+            };
+            let spike_tip = format!(
+                "Abnormal frames: wall > {:.1} ms (p50 {:.1} ms){}",
+                self.abnormal.wall_threshold_ms,
+                self.abnormal.wall_p50_ms,
+                self.abnormal
+                    .alloc_threshold
+                    .map(|t| format!(" or allocs > {t}"))
+                    .unwrap_or_default()
+            );
+            ui.colored_label(spike_color, spike_label)
+                .on_hover_text(spike_tip);
+            let prev_resp = ui
+                .add_enabled(spike_count > 0, egui::Button::new("Prev Spike").small())
+                .on_hover_text("Jump to previous abnormal frame");
+            self.last_prev_spike_rect = Some(prev_resp.rect);
+            if prev_resp.clicked() {
+                self.jump_prev_spike();
+            }
+            let next_resp = ui
+                .add_enabled(spike_count > 0, egui::Button::new("Next Spike").small())
+                .on_hover_text("Jump to next abnormal frame");
+            self.last_next_spike_rect = Some(next_resp.rect);
+            if next_resp.clicked() {
+                self.jump_next_spike();
+            }
+        }
+
+        let has_frames = self.snapshot.as_ref().is_some_and(|s| !s.frames.is_empty());
+        if has_frames {
+            ui.separator();
+            let start_resp = ui
+                .small_button("<<")
+                .on_hover_text("Jump to frame 1 (when Record was pressed)");
+            self.last_jump_start_rect = Some(start_resp.rect);
+            if start_resp.clicked() {
+                self.jump_start();
+            }
+            if self.frozen {
+                if ui
+                    .small_button("<")
+                    .on_hover_text("Older frame (Left)")
+                    .clicked()
+                {
+                    self.step_selected(-1);
+                }
+                if ui
+                    .small_button(">")
+                    .on_hover_text("Newer frame (Right)")
+                    .clicked()
+                {
+                    self.step_selected(1);
+                }
+            }
+            let end_resp = ui
+                .small_button(">>")
+                .on_hover_text("Jump to newest recorded frame");
+            self.last_jump_end_rect = Some(end_resp.rect);
+            if end_resp.clicked() {
+                self.jump_end();
+            }
+        }
+    }
+
     fn draw_frame_summary(&self, ui: &mut egui::Ui) {
         let Some(frame) = self.active_frame() else {
             ui.weak(if self.recording || self.armed {
@@ -754,13 +933,29 @@ impl ProfilerUi {
             .selected_pos
             .map_or(total.saturating_sub(1), |p| p.min(total.saturating_sub(1)));
         let state = if self.frozen {
-            format!("FROZEN #{} ({}/{total})", frame.index, pos + 1)
+            format!(
+                "FROZEN #{} ({}/{total}, {:.1}s)",
+                frame.index,
+                pos + 1,
+                self.session_elapsed_s
+            )
         } else if self.armed {
-            format!("ARMED #{}", frame.index)
+            format!(
+                "ARMED #{} ({total}, {:.1}s)",
+                frame.index, self.session_elapsed_s
+            )
         } else if self.recording {
-            format!("REC #{}", frame.index)
+            format!(
+                "REC #{} ({total}, {:.1}s)",
+                frame.index, self.session_elapsed_s
+            )
         } else {
-            format!("IDLE #{} ({}/{total})", frame.index, pos + 1)
+            format!(
+                "IDLE #{} ({}/{total}, {:.1}s)",
+                frame.index,
+                pos + 1,
+                self.session_elapsed_s
+            )
         };
         let bake = frame
             .bake_ms
@@ -768,7 +963,7 @@ impl ProfilerUi {
         let allocs = frame.allocs.map(|a| format!(" | {a}")).unwrap_or_default();
         let text = format!(
             "{state} | wall {:.2} ms | CPU {:.2} ms | Bake {bake} ms | GPU {:.2} ms{allocs}",
-            frame.wall_ms,
+            graph::effective_frame_ms(frame),
             frame.main_ms,
             frame.gpu_total_ms()
         );

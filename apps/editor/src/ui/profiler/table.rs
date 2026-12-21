@@ -260,10 +260,14 @@ pub fn build_scope_tree(frame: &ProfilerFrame, threads: &[String]) -> Vec<ScopeN
         stack.push((s.depth, idx));
     }
 
-    let frame_ms = frame
-        .wall_ms
-        .max(((frame.end_ns - frame.start_ns).max(0) as f64 / 1e6) as f32)
-        .max(1e-4);
+    let frame_ms = if super::graph::is_idle_sleep_frame(frame) {
+        super::graph::effective_frame_ms(frame)
+    } else {
+        frame
+            .wall_ms
+            .max(((frame.end_ns - frame.start_ns).max(0) as f64 / 1e6) as f32)
+    }
+    .max(1e-4);
     let main_root = nodes
         .iter()
         .position(|n| n.parent.is_none() && n.thread == "Main")
@@ -410,6 +414,7 @@ pub fn draw_scope_table(
     ui: &mut Ui,
     frame: Option<&ProfilerFrame>,
     threads: &[String],
+    cpu_scopes_built: bool,
     state: &mut ScopeTableState,
     selected: Option<&ScopeKey>,
     scroll_to_selected: &mut bool,
@@ -431,7 +436,14 @@ pub fn draw_scope_table(
     draw_table_controls(ui, frame, state);
 
     if state.cached_nodes.is_empty() {
-        ui.weak("No CPU/GPU scopes recorded on this frame");
+        if cpu_scopes_built {
+            ui.weak(format!(
+                "CPU scopes rolled out for older frame #{} (kept for recent frames; clocks & GPU passes preserved)",
+                frame.index
+            ));
+        } else {
+            ui.weak("No CPU/GPU scopes recorded on this frame");
+        }
         *scroll_to_selected = false;
         return out;
     }

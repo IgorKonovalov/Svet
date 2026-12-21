@@ -211,6 +211,14 @@ pub fn resume() {
     super::with_active(|a| a.collector.pause(false));
 }
 
+/// Clears the session collector's buffered frames and skips `skip_frames` wake transition frames.
+pub fn clear_and_skip(skip_frames: u8) {
+    #[cfg(feature = "profiler")]
+    super::with_active(|a| a.collector.clear_and_skip(skip_frames));
+    #[cfg(not(feature = "profiler"))]
+    let _ = skip_frames;
+}
+
 /// Writes the session's ring as it stands (the frozen frames while frozen) to
 /// [`dump_dir`] at `secs`, and gives the trace's path; the reason in words otherwise.
 pub fn dump_now(secs: u64) -> Result<PathBuf, String> {

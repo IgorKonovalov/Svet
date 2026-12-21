@@ -438,6 +438,8 @@ mod collect {
         marks: VecDeque<Mark>,
         /// Frames closed while paused are dropped, so the ring keeps the frames it froze.
         paused: bool,
+        /// Number of incoming wake/transition frames to discard at the start of a fresh capture.
+        skip_frames: u8,
     }
 
     impl Collector {
@@ -487,6 +489,16 @@ mod collect {
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
                 .paused = paused;
+        }
+
+        /// Clears buffered frames/marks while preserving registered scope definitions and thread
+        /// names, and discards the next `skip_frames` closed frames (idle-wake transition).
+        pub fn clear_and_skip(&self, skip_frames: u8) {
+            let mut ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
+            ring.frames.clear();
+            ring.summaries.clear();
+            ring.marks.clear();
+            ring.skip_frames = skip_frames;
         }
 
         /// Reads the ring's last frames into `page` in place, live (`shown` is live or armed).
@@ -606,7 +618,10 @@ mod collect {
 
     impl Ring {
         fn push(&mut self, frame: &puffin::FrameData) {
-            if self.paused {
+            if self.paused || self.skip_frames > 0 {
+                if !self.paused {
+                    self.skip_frames -= 1;
+                }
                 for s in &frame.scope_delta {
                     self.scopes.insert(Arc::clone(s));
                 }

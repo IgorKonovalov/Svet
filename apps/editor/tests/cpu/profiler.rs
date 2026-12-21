@@ -161,14 +161,8 @@ fn profiler_snapshot_zero_calls_when_closed_and_disarmed_and_exact_when_active()
     });
     let surface = [1280, 720];
     editor.init_layout_for(surface);
-
-    for step in 0..10 {
-        editor.step_ui_cpu(
-            raw_input(surface, 1.0, step as f64 * 0.016, Vec::new()),
-            surface,
-            1.0 / 60.0,
-        );
-    }
+    let mut t = 0.0;
+    step_n(&mut editor, surface, &mut t, 10);
     assert_eq!(
         calls.load(Ordering::Relaxed),
         0,
@@ -178,13 +172,7 @@ fn profiler_snapshot_zero_calls_when_closed_and_disarmed_and_exact_when_active()
 
     // Opening the Profiler tab starts idle (not recording): still zero snapshot polls.
     editor.set_profiler_active(true);
-    for step in 0..5 {
-        editor.step_ui_cpu(
-            raw_input(surface, 1.0, 0.2 + step as f64 * 0.016, Vec::new()),
-            surface,
-            1.0 / 60.0,
-        );
-    }
+    step_n(&mut editor, surface, &mut t, 5);
     assert_eq!(
         calls.load(Ordering::Relaxed),
         0,
@@ -194,11 +182,7 @@ fn profiler_snapshot_zero_calls_when_closed_and_disarmed_and_exact_when_active()
 
     // Explicit Record starts polling live snapshots.
     editor.set_profiler_recording(true);
-    editor.step_ui_cpu(
-        raw_input(surface, 1.0, 0.3, Vec::new()),
-        surface,
-        1.0 / 60.0,
-    );
+    step_n(&mut editor, surface, &mut t, 1);
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     let active = editor
         .last_profiler_snapshot()
@@ -228,13 +212,7 @@ fn profiler_snapshot_zero_calls_when_closed_and_disarmed_and_exact_when_active()
     );
     let calls_at_freeze = calls.load(Ordering::Relaxed);
     assert!(editor.last_profiler_snapshot().is_some_and(|s| s.frozen));
-    for step in 0..5 {
-        editor.step_ui_cpu(
-            raw_input(surface, 1.0, 0.4 + step as f64 * 0.016, Vec::new()),
-            surface,
-            1.0 / 60.0,
-        );
-    }
+    step_n(&mut editor, surface, &mut t, 5);
     assert_eq!(
         calls.load(Ordering::Relaxed),
         calls_at_freeze,
@@ -246,13 +224,7 @@ fn profiler_snapshot_zero_calls_when_closed_and_disarmed_and_exact_when_active()
         Ok(None)
     );
     editor.set_profiler_active(false);
-    for step in 0..5 {
-        editor.step_ui_cpu(
-            raw_input(surface, 1.0, 0.6 + step as f64 * 0.016, Vec::new()),
-            surface,
-            1.0 / 60.0,
-        );
-    }
+    step_n(&mut editor, surface, &mut t, 5);
     assert_eq!(calls.load(Ordering::Relaxed), calls_at_freeze);
     assert_eq!(
         editor.app().controls,
@@ -1700,4 +1672,306 @@ fn profiler_tab_scope_location_metadata_and_copy_name_action() {
         editor.model().profiler.last_copy_status.as_deref(),
         Some("Copied \"upload_bricks\"")
     );
+}
+
+struct RollingSessionApp {
+    settled: bool,
+    ring: std::collections::VecDeque<ProfilerFrame>,
+    frozen: bool,
+    armed: Option<f32>,
+}
+
+impl RollingSessionApp {
+    fn new(settled: bool) -> Self {
+        Self {
+            settled,
+            ring: std::collections::VecDeque::with_capacity(240),
+            frozen: false,
+            armed: None,
+        }
+    }
+
+    fn push_frame(&mut self, frame: ProfilerFrame) {
+        if self.frozen {
+            return;
+        }
+        if self.ring.len() == 240 {
+            self.ring.pop_front();
+        }
+        self.ring.push_back(frame);
+    }
+
+    fn make_frame(index: u64, wall_ms: f32, main_ms: f32, gpu_ms: f32) -> ProfilerFrame {
+        let dur_ns = (f64::from(main_ms) * 1e6).round() as i64;
+        ProfilerFrame {
+            index,
+            start_ns: 0,
+            end_ns: (f64::from(wall_ms) * 1e6).round() as i64,
+            wall_ms,
+            main_ms,
+            bake_ms: Some(0.5),
+            gpu_passes: vec![
+                GpuPassSample::new("hit", gpu_ms),
+                GpuPassSample::new("egui", 0.25),
+            ],
+            bake_gpu_ms: Some(0.2),
+            allocs: Some(Allocs {
+                count: 20,
+                bytes: 4096,
+            }),
+            scopes: vec![PuffinScope {
+                tid: 0,
+                name: "frame".to_owned(),
+                location: Some("apps/flythrough/src/run/frame.rs:10".to_owned()),
+                cat: ScopeCategory::App,
+                start_ns: 0,
+                end_ns: dur_ns,
+                depth: 0,
+            }],
+        }
+    }
+}
+
+impl svet_app::App for RollingSessionApp {
+    fn init(&mut self, _: &svet_app::Gpu) {}
+    fn frame(
+        &mut self,
+        _: &svet_app::Gpu,
+        _: &svet_app::Input,
+        _: f32,
+        _: &svet_render::wgpu::TextureView,
+    ) -> svet_app::Flow {
+        svet_app::Flow::Continue
+    }
+}
+
+impl InspectApp for RollingSessionApp {
+    fn inspect_line(
+        &mut self,
+        _: &mut svet_runtime::inspect::Session,
+        _: &str,
+        _: &mut Vec<String>,
+    ) {
+    }
+    fn glance(&self, _: f32) -> Option<svet_runtime::inspect::Glance> {
+        None
+    }
+    fn held(&self) -> Option<(bool, u64)> {
+        Some((true, self.ring.back().map_or(0, |f| f.index)))
+    }
+    fn camera_basis(&self) -> Option<[[f32; 3]; 3]> {
+        None
+    }
+    fn notice(&self) -> Option<&str> {
+        None
+    }
+    fn is_settled(&self) -> bool {
+        self.settled
+    }
+
+    fn profiler_snapshot(&self, _: Option<f32>) -> Option<ProfilerSnapshot> {
+        let last_idx = self.ring.len().saturating_sub(1);
+        let frames = self
+            .ring
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                let mut out = f.clone();
+                if !self.frozen && i != last_idx {
+                    out.scopes.clear();
+                }
+                out
+            })
+            .collect();
+        Some(ProfilerSnapshot {
+            frames,
+            threads: vec!["main".to_owned(), "gpu".to_owned()],
+            frozen: self.frozen,
+            armed_threshold_ms: self.armed,
+            cpu_scopes_built: true,
+        })
+    }
+
+    fn profiler_control(&mut self, cmd: ProfilerControl) -> Result<Option<PathBuf>, String> {
+        match cmd {
+            ProfilerControl::Freeze => {
+                self.frozen = true;
+                self.armed = None;
+            }
+            ProfilerControl::ArmOverMs(ms) => {
+                self.ring.clear();
+                self.frozen = false;
+                self.armed = Some(ms);
+            }
+            ProfilerControl::Disarm => self.armed = None,
+            ProfilerControl::Resume => {
+                self.ring.clear();
+                self.frozen = false;
+                self.armed = None;
+            }
+            ProfilerControl::ExportDump => return Ok(Some(PathBuf::from("trace.json"))),
+        }
+        Ok(None)
+    }
+}
+
+fn step_n<A: InspectApp>(editor: &mut Editor<A>, surface: [u32; 2], t: &mut f64, n: usize) {
+    for _ in 0..n {
+        *t += 0.016;
+        editor.step_ui_cpu(raw_input(surface, 1.0, *t, Vec::new()), surface, 1.0 / 60.0);
+    }
+}
+
+/// Plan 0171 Phase 4 recheck: clicking `Record` or `Arm > 16.7 ms` clears pre-record frames,
+/// bypasses `svet-editor`'s 1 Hz idle throttle while active, ignores an idle-sleep wake frame
+/// (`wall_ms = 820 ms, main_ms = 4.6 ms, gpu_ms = 3.2 ms`) without false spikes or squished
+/// timeline axis, and still freezes on a genuine `> 16.7 ms` hitch.
+#[test]
+fn profiler_record_and_arm_bypass_idle_throttle_clear_prerecord_and_ignore_wake_spike() {
+    use svet_app::App;
+    use svet_editor::app::{IDLE_HEARTBEAT, Layout};
+
+    let surface = [1280, 800];
+    let mut app = RollingSessionApp::new(true);
+    for idx in 1..=5u64 {
+        app.push_frame(RollingSessionApp::make_frame(idx, 950.0, 4.5, 3.0));
+    }
+    let layout = Layout {
+        dock: 360.0,
+        ..Layout::default()
+    };
+    let mut editor = Editor::with_layout(app, layout);
+    editor.init_layout_for(surface);
+    editor.set_profiler_active(true);
+
+    let mut t = 0.0;
+    step_n(&mut editor, surface, &mut t, 3);
+    assert!(editor.is_idle_throttled());
+    assert_eq!(editor.idle_redraw_interval(), Some(IDLE_HEARTBEAT));
+
+    // Clicking Record clears pre-record frames and bypasses 1 Hz idle throttle.
+    let rec_rect = editor
+        .model()
+        .profiler
+        .last_record_button_rect
+        .expect("Record btn");
+    click_at(&mut editor, surface, &mut t, rec_rect.center());
+    step_n(&mut editor, surface, &mut t, 1);
+    assert!(editor.model().profiler.recording);
+    assert!(!editor.is_idle_throttled() && editor.idle_redraw_interval().is_none());
+    assert!(
+        editor
+            .last_profiler_snapshot()
+            .is_none_or(|s| s.frames.is_empty())
+    );
+
+    // Arm > 16.7 ms: unthrottled and ignores wake frame (wall 820 ms, CPU 4.6 ms, GPU 3.2 ms).
+    assert_eq!(
+        editor.send_profiler_control(ProfilerControl::ArmOverMs(16.7)),
+        Ok(None)
+    );
+    assert!(editor.model().profiler.armed && !editor.is_idle_throttled());
+    editor
+        .app_mut()
+        .push_frame(RollingSessionApp::make_frame(10, 820.0, 4.6, 3.2));
+    step_n(&mut editor, surface, &mut t, 1);
+    assert!(editor.model().profiler.armed && !editor.model().profiler.frozen);
+    assert!(editor.model().profiler.abnormal.spike_indices.is_empty());
+    let tl_ms = editor.model().profiler.timeline.total_ms();
+    assert!(
+        (4.0..=10.0).contains(&tl_ms),
+        "expected active timeline scale, got {tl_ms:.2} ms"
+    );
+
+    // Genuine > 16.7 ms hitch still auto-freezes, and Stop/Freeze allows idle throttle again.
+    editor
+        .app_mut()
+        .push_frame(RollingSessionApp::make_frame(11, 24.5, 19.2, 5.1));
+    step_n(&mut editor, surface, &mut t, 1);
+    assert!(editor.model().profiler.frozen && !editor.model().profiler.armed);
+    assert_eq!(editor.model().profiler.active_frame().unwrap().index, 11);
+    t += 0.016;
+    editor.step_ui_cpu(
+        raw_input(surface, 1.0, t, vec![egui::Event::PointerGone]),
+        surface,
+        1.0 / 60.0,
+    );
+    step_n(&mut editor, surface, &mut t, 40);
+    assert!(editor.is_idle_throttled());
+}
+
+/// Plan 0171 Phase 4 recheck: recording > 240 frames (320 frames from a rolling 240-frame host)
+/// retains frame 0 (when `Record` was hit) through frame 319 deduplicated by index, lets the user
+/// jump/scrub all the way back to frame 0, and bounds ancient CPU scopes at `SESSION_SCOPES_CAP`.
+#[test]
+fn profiler_record_accumulates_over_240_frames_and_navigates_back_to_record_start() {
+    use svet_editor::app::Layout;
+    use svet_editor::ui::profiler::SESSION_SCOPES_CAP;
+
+    let surface = [1280, 800];
+    let layout = Layout {
+        dock: 360.0,
+        ..Layout::default()
+    };
+    let mut editor = Editor::with_layout(RollingSessionApp::new(false), layout);
+    editor.init_layout_for(surface);
+    editor.set_profiler_active(true);
+    editor.set_profiler_recording(true);
+
+    let mut t = 0.0;
+    for offset in 0..320u64 {
+        editor
+            .app_mut()
+            .push_frame(RollingSessionApp::make_frame(100 + offset, 10.0, 4.2, 3.1));
+        step_n(&mut editor, surface, &mut t, 1);
+    }
+
+    let stop_rect = editor
+        .model()
+        .profiler
+        .last_record_button_rect
+        .expect("Stop btn");
+    click_at(&mut editor, surface, &mut t, stop_rect.center());
+    let snap = editor.last_profiler_snapshot().expect("recorded snapshot");
+    assert_eq!(snap.frames.len(), 320);
+    assert_eq!((snap.frames[0].index, snap.frames[319].index), (100, 419));
+    assert!(!snap.frames[319].scopes.is_empty());
+
+    // Jump all the way back to frame 0 (when Record was hit) via <<, then back to 319 via >>.
+    let start_btn = editor
+        .model()
+        .profiler
+        .last_jump_start_rect
+        .expect("<< btn");
+    click_at(&mut editor, surface, &mut t, start_btn.center());
+    assert_eq!(editor.model().profiler.selected_pos, Some(0));
+    assert_eq!(editor.model().profiler.active_frame().unwrap().index, 100);
+    assert_eq!(editor.model().profiler.graph_view.view_start, 0);
+    assert!(editor.model().profiler.bar_center(0).is_some());
+
+    let end_btn = editor.model().profiler.last_jump_end_rect.expect(">> btn");
+    click_at(&mut editor, surface, &mut t, end_btn.center());
+    assert_eq!(editor.model().profiler.selected_pos, Some(319));
+    assert_eq!(editor.model().profiler.active_frame().unwrap().index, 419);
+    assert_eq!(editor.model().profiler.graph_view.view_start, 320 - 240);
+
+    // Scope memory cap trims ancient CPU scopes while preserving clocks and GPU passes.
+    let extra: Vec<ProfilerFrame> = (0..(SESSION_SCOPES_CAP as u64 + 60))
+        .map(|i| RollingSessionApp::make_frame(1000 + i, 10.0, 4.0, 3.0))
+        .collect();
+    editor.model_mut().profiler.start_recording();
+    editor
+        .model_mut()
+        .profiler
+        .ingest_snapshot(ProfilerSnapshot {
+            frames: extra,
+            threads: vec!["main".to_owned(), "gpu".to_owned()],
+            frozen: false,
+            armed_threshold_ms: None,
+            cpu_scopes_built: true,
+        });
+    let capped = editor.last_profiler_snapshot().unwrap();
+    assert_eq!(capped.frames.len(), SESSION_SCOPES_CAP + 60);
+    assert!(capped.frames[0].scopes.is_empty() && !capped.frames[0].gpu_passes.is_empty());
+    assert!(!capped.frames.last().unwrap().scopes.is_empty());
 }

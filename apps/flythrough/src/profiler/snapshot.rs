@@ -23,6 +23,7 @@ pub struct ClockSample {
 pub struct ClockRing {
     frames: std::collections::VecDeque<ClockSample>,
     paused: bool,
+    skip_frames: u8,
 }
 
 impl Default for ClockRing {
@@ -37,6 +38,7 @@ impl ClockRing {
         Self {
             frames: std::collections::VecDeque::with_capacity(RING),
             paused: false,
+            skip_frames: 0,
         }
     }
 
@@ -45,14 +47,26 @@ impl ClockRing {
         self.paused = paused;
     }
 
+    /// Clears buffered samples and skips the next `skip_frames` pushes (used on fresh capture
+    /// start to discard pre-record and idle-wake transition frames).
+    pub fn clear_and_skip(&mut self, skip_frames: u8) {
+        self.frames.clear();
+        self.skip_frames = skip_frames;
+    }
+
     /// Whether recording is currently paused.
     pub fn is_paused(&self) -> bool {
         self.paused
     }
 
-    /// Records `sample` unless paused, evicting the oldest frame at capacity [`RING`].
+    /// Records `sample` unless paused or skipping wake transition frames, evicting the oldest
+    /// frame at capacity [`RING`].
     pub fn push(&mut self, sample: ClockSample) {
         if self.paused {
+            return;
+        }
+        if self.skip_frames > 0 {
+            self.skip_frames -= 1;
             return;
         }
         if self.frames.len() == RING {

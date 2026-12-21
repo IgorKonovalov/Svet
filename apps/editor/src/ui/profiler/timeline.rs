@@ -3,7 +3,7 @@
 //! index-based track layouts and sub-pixel span culling so even giant settle frames draw well
 //! under `< 0.1 ms`.
 
-use super::graph::pass_color;
+use super::graph::{DEFAULT_ARM_THRESHOLD_MS, effective_frame_ms, is_idle_sleep_frame, pass_color};
 use super::table::{ScopeKey, display_thread_name};
 use egui::{Align2, Color32, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use svet_runtime::profiler::{ProfilerFrame, ScopeCategory};
@@ -72,7 +72,7 @@ struct TrackLayout {
 
 #[derive(Clone, Debug, Default)]
 struct CachedTimeline {
-    key: Option<(u64, usize, usize)>,
+    key: Option<(u64, usize, usize, u32)>,
     origin_ns: i64,
     total_ns: i64,
     tracks: Vec<TrackLayout>,
@@ -164,6 +164,11 @@ impl TimelineState {
         self.view_end = (start + span).min(1.0);
     }
 
+    /// Returns the active frame duration spanned by the timeline's `0..1` axis, in milliseconds.
+    pub fn total_ms(&self) -> f32 {
+        self.cache.total_ns as f32 / 1e6
+    }
+
     /// Returns the painted screen rect of the first span matching `name` from the last draw pass.
     pub fn span_rect_by_name(&self, name: &str) -> Option<Rect> {
         self.last_spans
@@ -173,7 +178,12 @@ impl TimelineState {
     }
 
     fn ensure_cache(&mut self, frame: &ProfilerFrame, threads: &[String]) {
-        let key = (frame.index, frame.scopes.len(), frame.gpu_passes.len());
+        let key = (
+            frame.index,
+            frame.scopes.len(),
+            frame.gpu_passes.len(),
+            frame.wall_ms.to_bits(),
+        );
         if self.cache.key != Some(key) {
             let (origin_ns, total_ns, tracks) = build_tracks(frame, threads);
             self.cache = CachedTimeline {
@@ -345,28 +355,59 @@ fn build_tracks(frame: &ProfilerFrame, threads: &[String]) -> (i64, i64, Vec<Tra
     }
     tracks.sort_by(|a, b| track_priority(&a.label).cmp(&track_priority(&b.label)));
 
-    let mut min_ns = frame.start_ns;
-    let mut max_ns = frame.end_ns;
-    let mut saw_span = false;
-    for t in &tracks {
-        for s in &t.spans {
-            if !saw_span {
-                min_ns = if frame.end_ns > frame.start_ns {
-                    min_ns.min(s.start_ns)
-                } else {
-                    s.start_ns
-                };
-                max_ns = max_ns.max(s.end_ns);
-                saw_span = true;
-            } else {
-                min_ns = min_ns.min(s.start_ns);
-                max_ns = max_ns.max(s.end_ns);
+    let (origin_ns, total_ns) = if is_idle_sleep_frame(frame) {
+        let active_ms = effective_frame_ms(frame);
+        let active_ns = (f64::from(active_ms.max(0.0)) * 1e6).round() as i64;
+        let mut first_span_ns: Option<i64> = None;
+        for t in &tracks {
+            for s in &t.spans {
+                first_span_ns = Some(first_span_ns.map_or(s.start_ns, |cur| cur.min(s.start_ns)));
             }
         }
-    }
-    let wall_ns = (f64::from(frame.wall_ms.max(0.0)) * 1e6).round() as i64;
-    let total_ns = (max_ns - min_ns).max(wall_ns).max(1);
-    (min_ns, total_ns, tracks)
+        let origin = first_span_ns.unwrap_or(frame.start_ns);
+        let cluster_limit = origin.saturating_add(
+            (f64::from(active_ms.max(DEFAULT_ARM_THRESHOLD_MS)) * 3.0 * 1e6).round() as i64,
+        );
+        let mut cluster_max = origin;
+        let mut any_in_cluster = false;
+        for t in &tracks {
+            for s in &t.spans {
+                if s.start_ns <= cluster_limit {
+                    cluster_max = cluster_max.max(s.end_ns);
+                    any_in_cluster = true;
+                }
+            }
+        }
+        let span_len = if any_in_cluster {
+            (cluster_max - origin).max(0)
+        } else {
+            0
+        };
+        (origin, span_len.max(active_ns).max(1))
+    } else {
+        let mut min_ns = frame.start_ns;
+        let mut max_ns = frame.end_ns;
+        let mut saw_span = false;
+        for t in &tracks {
+            for s in &t.spans {
+                if !saw_span {
+                    min_ns = if frame.end_ns > frame.start_ns {
+                        min_ns.min(s.start_ns)
+                    } else {
+                        s.start_ns
+                    };
+                    max_ns = max_ns.max(s.end_ns);
+                    saw_span = true;
+                } else {
+                    min_ns = min_ns.min(s.start_ns);
+                    max_ns = max_ns.max(s.end_ns);
+                }
+            }
+        }
+        let wall_ns = (f64::from(frame.wall_ms.max(0.0)) * 1e6).round() as i64;
+        (min_ns, (max_ns - min_ns).max(wall_ns).max(1))
+    };
+    (origin_ns, total_ns, tracks)
 }
 
 /// Draws the pan/zoom horizontal mini-timeline across `Main`, `svet bake`, `gpu`, and `gpu bake`.

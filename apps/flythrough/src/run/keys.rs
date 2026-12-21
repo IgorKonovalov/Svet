@@ -520,6 +520,23 @@ impl Run {
         }
     }
 
+    /// Idle-proof armed spike check: ignores warm-up transition frames after `ArmOverMs` and
+    /// skips editor idle-sleep intervals (`wall_ms >= 80 ms` while active CPU/GPU work stayed
+    /// under one 60 Hz frame) before forwarding to [`Self::freeze_if_over`].
+    pub(crate) fn freeze_if_over_active(&mut self, wall_ms: f32, active_ms: f32) {
+        if !self.hud.armed {
+            return;
+        }
+        if self.hud.profiler_arm_warmup > 0 {
+            self.hud.profiler_arm_warmup -= 1;
+            return;
+        }
+        if wall_ms >= 80.0 && active_ms > 0.0 && active_ms < 16.7 {
+            return;
+        }
+        self.freeze_if_over(wall_ms);
+    }
+
     /// While armed, a frame of `ms` (the frame just closed) over the armed threshold freezes the
     /// profiler with the pick on the newest frame over the line.
     pub(crate) fn freeze_if_over(&mut self, ms: f32) {
@@ -608,6 +625,7 @@ impl Run {
             ProfilerControl::Freeze => {
                 self.hud.armed = false;
                 self.hud.profiler_arm_threshold_ms = None;
+                self.hud.profiler_arm_warmup = 0;
                 self.modes.diag.profiler_armed = false;
                 self.hud.profiler_ring.pause(true);
                 if crate::profiler::BUILT {
@@ -620,11 +638,15 @@ impl Run {
                 Ok(None)
             }
             ProfilerControl::ArmOverMs(threshold_ms) => {
+                let skip = u8::from(self.frame > 0);
                 self.hud.armed = true;
                 self.hud.profiler_arm_threshold_ms = Some(threshold_ms);
+                self.hud.profiler_arm_warmup = if self.frame > 0 { 2 } else { 0 };
                 self.modes.diag.profiler_armed = true;
+                self.hud.profiler_ring.clear_and_skip(skip);
                 self.hud.profiler_ring.pause(false);
                 if crate::profiler::BUILT {
+                    freeze::clear_and_skip(skip);
                     freeze::resume();
                     self.hud.frozen = None;
                     self.modes.diag.profiler_frozen = None;
@@ -634,15 +656,20 @@ impl Run {
             ProfilerControl::Disarm => {
                 self.hud.armed = false;
                 self.hud.profiler_arm_threshold_ms = None;
+                self.hud.profiler_arm_warmup = 0;
                 self.modes.diag.profiler_armed = false;
                 Ok(None)
             }
             ProfilerControl::Resume => {
+                let skip = u8::from(self.frame > 0);
                 self.hud.armed = false;
                 self.hud.profiler_arm_threshold_ms = None;
+                self.hud.profiler_arm_warmup = 0;
                 self.modes.diag.profiler_armed = false;
+                self.hud.profiler_ring.clear_and_skip(skip);
                 self.hud.profiler_ring.pause(false);
                 if crate::profiler::BUILT {
+                    freeze::clear_and_skip(skip);
                     freeze::resume();
                     self.hud.frozen = None;
                     self.modes.diag.profiler_frozen = None;

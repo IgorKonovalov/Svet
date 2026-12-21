@@ -212,7 +212,8 @@ impl Run {
                 h.meter
                     .tick(f64::from(dt) * 1e3, h.run.wall_ms.newest_first());
             }
-            self.freeze_if_over(dt * 1e3);
+            let active_ms = self.hud.cpu_ms.max(self.hud.march_ms.unwrap_or(0.0));
+            self.freeze_if_over_active(dt * 1e3, active_ms);
         }
         if self.frame == 0 {
             for _ in 0..self.args.bench {

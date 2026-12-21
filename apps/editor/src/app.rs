@@ -471,9 +471,13 @@ impl<A: InspectApp> Editor<A> {
         Some(ms)
     }
 
-    /// Whether the editor is currently eligible to throttle redraws to [`IDLE_HEARTBEAT`].
+    /// Whether the editor may throttle redraws to [`IDLE_HEARTBEAT`] (bypassed while profiling).
     pub fn is_idle_throttled(&self) -> bool {
-        self.frames > 0 && !self.input_dirty && !self.egui_repaint_now && self.app.is_settled()
+        self.frames > 0
+            && !self.input_dirty
+            && !self.egui_repaint_now
+            && !self.chrome.model.profiler.is_capturing()
+            && self.app.is_settled()
     }
 
     /// Marks the editor dirty on input or external mutation so the next redraw runs immediately.
