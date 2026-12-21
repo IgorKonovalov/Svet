@@ -13,7 +13,8 @@
 pub mod build;
 mod levels;
 
-use levels::{GROUND, level_cube, levels_tiled};
+pub(crate) use levels::reduce_structural_cells;
+use levels::{GROUND, level_cube, levels_tiled, structural_levels};
 pub use levels::{LEVEL_APRON, LEVEL_TILE};
 
 use std::collections::BTreeMap;
@@ -330,6 +331,29 @@ impl Prefab {
     /// A prefab of `size` whose voxel at local `l` is `cell(l)`, `None` leaving it unwritten.
     pub fn from_fn(size: [u32; 3], cell: impl FnMut([u32; 3]) -> Option<MaterialId>) -> Self {
         Self::build(size, |_, _, _| None, cell)
+    }
+
+    /// Builds a `Prefab` from already-canonicalized brick arrays.
+    pub(super) fn from_parts(
+        size: [u32; 3],
+        grid: [u32; 3],
+        bricks: Vec<u32>,
+        full: Vec<FullBrick>,
+    ) -> Self {
+        Self {
+            size,
+            grid,
+            bricks: Arc::from(bricks),
+            full: Arc::from(full),
+            id: OnceLock::new(),
+        }
+    }
+
+    /// Structural coarse mip levels `1..=3` in the prefab's own local frame (level `n` covers
+    /// `2^n` voxels per cell, preserving 1-2 voxel roofs and battlements via any-solid
+    /// coverage), for [`crate::StampedSource`]'s intersecting far-field path.
+    pub(crate) fn structural_levels(&self) -> [Prefab; 3] {
+        structural_levels(self)
     }
 
     /// The prefab's levels 1 to 3 under `rule` (ADR-0091's far copies): per level the cells as

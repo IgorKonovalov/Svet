@@ -3,16 +3,19 @@
 
 use std::collections::HashMap;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::brick::Brick;
 use crate::chunk::Chunk;
-use crate::clip::{ClipCoord, ClipFill, write_mips};
-use crate::coords::{BRICK_EDGE, CHUNK_BRICKS, CHUNK_EDGE, ChunkCoord, VoxelCoord, brick_of_slot};
+use crate::clip::{CLIP_LEVELS, ClipCoord, ClipFill};
+use crate::coords::{
+    BRICK_EDGE, CHUNK_BRICKS, CHUNK_EDGE, ChunkCoord, VoxelCoord, brick_of_slot, brick_slot,
+    index_in_brick,
+};
 use crate::decorate::Halo;
-use crate::material::MaterialId;
-use crate::mips::{ChunkMips, MipRule};
-use crate::prefab::{Prefab, Rot, Turned};
+use crate::material::{AIR, MaterialId};
+use crate::mips::MipRule;
+use crate::prefab::{Prefab, Rot, Turned, reduce_structural_cells};
 use crate::stamp::{Voxels, blit_turned_into, chunks_of, voxel_box};
 
 /// Produces the voxels of one chunk. Implementations must be pure functions of `coord` (and
@@ -259,13 +262,188 @@ enum BvhKind {
     Branch { left: usize, right: usize },
 }
 
-/// One placed prefab in [`StampedSource`], sharing the underlying `Arc<Prefab>` without
-/// materialising rotated copies.
+/// One placed prefab in [`StampedSource`], sharing the underlying `Arc<Prefab>` and lazy
+/// structural coarse mip levels without materialising rotated copies.
 #[derive(Clone, Debug)]
 struct PlacedPrefab {
     turned: Turned,
+    levels: Arc<OnceLock<[Prefab; CLIP_LEVELS as usize]>>,
     lo: [i64; 3],
     hi: [i64; 3],
+}
+
+impl PlacedPrefab {
+    /// Coarse mip level `level` (`1..=CLIP_LEVELS`) of the stored prefab, built once on first
+    /// coarse hit and shared by every placement referencing the same `Arc<Prefab>`.
+    fn coarse_level(&self, level: u8) -> &Prefab {
+        let levels = self
+            .levels
+            .get_or_init(|| self.turned.prefab.structural_levels());
+        &levels[usize::from(level - 1)]
+    }
+
+    /// Maps an inclusive world voxel sub-box `wlo..=whi` (inside `self.lo..=self.hi`) through
+    /// `self.turned` to the inclusive cell box `clo..=chi` of `coarse_level(level)`.
+    #[inline]
+    fn coarse_source_box(&self, level: u8, wlo: [i64; 3], whi: [i64; 3]) -> ([i64; 3], [i64; 3]) {
+        let dlo = [0, 1, 2].map(|k| (wlo[k] - self.lo[k]) as u32);
+        let dhi = [0, 1, 2].map(|k| (whi[k] - self.lo[k]) as u32);
+        let (a, b) = (self.turned.source(dlo), self.turned.source(dhi));
+        (
+            [0, 1, 2].map(|k| i64::from(a[k].min(b[k]) >> level)),
+            [0, 1, 2].map(|k| i64::from(a[k].max(b[k]) >> level)),
+        )
+    }
+
+    /// The material written at world coarse cell `g` (level `level`, cell edge `e = 1 << level`,
+    /// covering voxels `g * e .. g * e + e`), or `None` when unwritten.
+    #[inline]
+    fn sample_coarse(&self, lvl: &Prefab, level: u8, e: i64, g: [i64; 3]) -> Option<MaterialId> {
+        let wlo = [0, 1, 2].map(|k| (g[k] * e).max(self.lo[k]));
+        let whi = [0, 1, 2].map(|k| (g[k] * e + e - 1).min(self.hi[k]));
+        let (clo, chi) = self.coarse_source_box(level, wlo, whi);
+        if clo == chi {
+            let (m, w) = lvl.cell(clo.map(|v| v as u32));
+            return w.then_some(m);
+        }
+        let mut solids = [AIR; 8];
+        let mut solid_n = 0usize;
+        let mut air_written = 0usize;
+        let mut unwritten = 0usize;
+        for z in clo[2]..=chi[2] {
+            for y in clo[1]..=chi[1] {
+                for x in clo[0]..=chi[0] {
+                    let (m, w) = lvl.cell([x as u32, y as u32, z as u32]);
+                    if !w {
+                        unwritten += 1;
+                    } else if m != AIR {
+                        solids[solid_n] = m;
+                        solid_n += 1;
+                    } else {
+                        air_written += 1;
+                    }
+                }
+            }
+        }
+        reduce_structural_cells(solids, solid_n, air_written, unwritten)
+    }
+
+    /// Composites this placement's level-`at.level` structural coarse cells into `out`,
+    /// skipping any `8^3` coarse brick whose source cells are uniform unwritten.
+    fn composite_coarse_chunk(&self, at: ClipCoord, out: &mut Chunk) {
+        let level = at.level;
+        let e = i64::from(at.cell_edge());
+        let cbase = at.chunk.0.map(|c| i64::from(c) * i64::from(CHUNK_EDGE));
+        let glo = self.lo.map(|v| v.div_euclid(e));
+        let ghi = self.hi.map(|v| v.div_euclid(e));
+        let alo = [0, 1, 2].map(|k| glo[k].max(cbase[k]));
+        let ahi = [0, 1, 2].map(|k| ghi[k].min(cbase[k] + i64::from(CHUNK_EDGE) - 1));
+        if (0..3).any(|k| alo[k] > ahi[k]) {
+            return;
+        }
+        let lvl = self.coarse_level(level);
+        let be = i64::from(BRICK_EDGE);
+        let blo = [0, 1, 2].map(|k| (alo[k] - cbase[k]) / be);
+        let bhi = [0, 1, 2].map(|k| (ahi[k] - cbase[k]) / be);
+        for bz in blo[2]..=bhi[2] {
+            for by in blo[1]..=bhi[1] {
+                for bx in blo[0]..=bhi[0] {
+                    let b = [bx, by, bz];
+                    let bmin = [0, 1, 2].map(|k| cbase[k] + b[k] * be);
+                    let elo = [0, 1, 2].map(|k| bmin[k].max(alo[k]));
+                    let ehi = [0, 1, 2].map(|k| (bmin[k] + be - 1).min(ahi[k]));
+                    let bwlo = [0, 1, 2].map(|k| (elo[k] * e).max(self.lo[k]));
+                    let bwhi = [0, 1, 2].map(|k| (ehi[k] * e + e - 1).min(self.hi[k]));
+                    let (bclo, bchi) = self.coarse_source_box(level, bwlo, bwhi);
+                    let one = lvl.uniform_over([0; 3], bclo, bchi);
+                    if matches!(one, Some((_, false))) {
+                        continue;
+                    }
+                    let slot = brick_slot(b.map(|v| v as i32));
+                    let whole = (0..3).all(|k| elo[k] == bmin[k] && ehi[k] == bmin[k] + be - 1);
+                    if let Some((m, true)) = one {
+                        if matches!(out.brick(slot), Brick::Uniform(old) if *old == m) {
+                            continue;
+                        }
+                        if whole {
+                            out.set_brick(slot, Brick::Uniform(m));
+                            continue;
+                        }
+                        out.brick_mut(slot).modify(|cells| {
+                            for gz in elo[2]..=ehi[2] {
+                                for gy in elo[1]..=ehi[1] {
+                                    for gx in elo[0]..=ehi[0] {
+                                        let l = [
+                                            (gx - bmin[0]) as i32,
+                                            (gy - bmin[1]) as i32,
+                                            (gz - bmin[2]) as i32,
+                                        ];
+                                        cells[index_in_brick(l)] = m;
+                                    }
+                                }
+                            }
+                            true
+                        });
+                        continue;
+                    }
+                    out.brick_mut(slot).modify(|cells| {
+                        let mut changed = false;
+                        for gz in elo[2]..=ehi[2] {
+                            for gy in elo[1]..=ehi[1] {
+                                for gx in elo[0]..=ehi[0] {
+                                    if let Some(m) = self.sample_coarse(lvl, level, e, [gx, gy, gz])
+                                    {
+                                        let l = [
+                                            (gx - bmin[0]) as i32,
+                                            (gy - bmin[1]) as i32,
+                                            (gz - bmin[2]) as i32,
+                                        ];
+                                        let cell = &mut cells[index_in_brick(l)];
+                                        if *cell != m {
+                                            *cell = m;
+                                            changed = true;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        changed
+                    });
+                }
+            }
+        }
+    }
+
+    /// Composites this placement's level-`at.level` structural coarse cells into `out` (`Halo`).
+    fn composite_coarse_halo(&self, at: ClipCoord, out: &mut Halo) {
+        let level = at.level;
+        let e = i64::from(at.cell_edge());
+        let cmin = out.min().0.map(i64::from);
+        let size = out.size().map(i64::from);
+        let glo = self.lo.map(|v| v.div_euclid(e));
+        let ghi = self.hi.map(|v| v.div_euclid(e));
+        let alo = [0, 1, 2].map(|k| glo[k].max(cmin[k]));
+        let ahi = [0, 1, 2].map(|k| ghi[k].min(cmin[k] + size[k] - 1));
+        if (0..3).any(|k| alo[k] > ahi[k]) {
+            return;
+        }
+        let lvl = self.coarse_level(level);
+        let bwlo = [0, 1, 2].map(|k| (alo[k] * e).max(self.lo[k]));
+        let bwhi = [0, 1, 2].map(|k| (ahi[k] * e + e - 1).min(self.hi[k]));
+        let (bclo, bchi) = self.coarse_source_box(level, bwlo, bwhi);
+        if matches!(lvl.uniform_over([0; 3], bclo, bchi), Some((_, false))) {
+            return;
+        }
+        for gz in alo[2]..=ahi[2] {
+            for gy in alo[1]..=ahi[1] {
+                for gx in alo[0]..=ahi[0] {
+                    if let Some(m) = self.sample_coarse(lvl, level, e, [gx, gy, gz]) {
+                        out.set(VoxelCoord([gx as i32, gy as i32, gz as i32]), m);
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn build_bvh(placed: &[PlacedPrefab]) -> (Option<Aabb>, Vec<BvhNode>, Vec<usize>) {
@@ -361,12 +539,20 @@ impl<S> StampedSource<S> {
     /// `base` with `placements` written over it, each as (prefab, minimum corner of the
     /// rotated prefab, rotation). Empty prefabs are dropped.
     pub fn new(base: S, placements: Vec<(Arc<Prefab>, VoxelCoord, Rot)>) -> Self {
+        let mut level_cache: HashMap<*const Prefab, Arc<OnceLock<[Prefab; CLIP_LEVELS as usize]>>> =
+            HashMap::new();
         let placed: Vec<PlacedPrefab> = placements
             .into_iter()
             .filter_map(|(prefab, origin, rot)| {
+                let levels = Arc::clone(level_cache.entry(Arc::as_ptr(&prefab)).or_default());
                 let turned = Turned::new(prefab, rot);
                 let (lo, hi) = voxel_box(origin, turned.size())?;
-                Some(PlacedPrefab { turned, lo, hi })
+                Some(PlacedPrefab {
+                    turned,
+                    levels,
+                    lo,
+                    hi,
+                })
             })
             .collect();
         let mut by_chunk: HashMap<ChunkCoord, Vec<usize>> = HashMap::new();
@@ -502,21 +688,16 @@ impl<S: WorldSource> WorldSource for StampedSource<S> {
         if fill == ClipFill::Unsupported {
             return ClipFill::Unsupported;
         }
+        let mut hits = Vec::new();
+        self.collect_hits((vlo, vhi), &mut hits);
+        if hits.is_empty() {
+            return fill;
+        }
         if let ClipFill::Uniform(m) = fill {
             *out = Chunk::uniform(m);
         }
-        let mut wrote = false;
-        for full in at.full_chunks().coords() {
-            if !self.by_chunk.contains_key(&full) {
-                continue;
-            }
-            let mut full_chunk = Chunk::default();
-            self.chunk(full, &mut full_chunk);
-            write_mips(out, at, full, &ChunkMips::build_with(&full_chunk, rule));
-            wrote = true;
-        }
-        if !wrote {
-            return fill;
+        for i in hits {
+            self.placed[i].composite_coarse_chunk(at, out);
         }
         match out.brick(0) {
             &Brick::Uniform(m) if out.bricks().iter().all(|b| *b == Brick::Uniform(m)) => {
@@ -594,33 +775,33 @@ impl<S: WorldSource> WorldSource for StampedSource<S> {
         if !self.intersects((vlo, vhi)) {
             return self.base.coarse_halo(at, rule, out);
         }
-        let (lo, hi) = chunks_met(out);
-        let mut one = None;
-        let mut mixed = false;
-        for cz in lo[2]..=hi[2] {
-            for cy in lo[1]..=hi[1] {
-                for cx in lo[0]..=hi[0] {
-                    let c = ChunkCoord([cx, cy, cz]);
-                    let mut cells = Chunk::default();
-                    match self.coarse_chunk(ClipCoord::new(at.level, c), rule, &mut cells) {
-                        ClipFill::Unsupported => return ClipFill::Unsupported,
-                        ClipFill::Uniform(m) => {
-                            mixed |= one.is_some_and(|o| o != m);
-                            one = Some(m);
-                            out.copy_chunk(c, &Chunk::uniform(m));
-                        }
-                        ClipFill::Cells => {
-                            mixed = true;
-                            out.copy_chunk(c, &cells);
-                        }
+        let fill = self.base.coarse_halo(at, rule, out);
+        if fill == ClipFill::Unsupported {
+            return ClipFill::Unsupported;
+        }
+        let mut hits = Vec::new();
+        self.collect_hits((vlo, vhi), &mut hits);
+        if hits.is_empty() {
+            return fill;
+        }
+        if let ClipFill::Uniform(m) = fill {
+            out.fill(m);
+        }
+        for i in hits {
+            self.placed[i].composite_coarse_halo(at, out);
+        }
+        let min = out.min().0;
+        let first = out.get(VoxelCoord(min));
+        for z in 0..size[2] {
+            for y in 0..size[1] {
+                for x in 0..size[0] {
+                    if out.get(VoxelCoord([min[0] + x, min[1] + y, min[2] + z])) != first {
+                        return ClipFill::Cells;
                     }
                 }
             }
         }
-        match one {
-            Some(m) if !mixed => ClipFill::Uniform(m),
-            _ => ClipFill::Cells,
-        }
+        ClipFill::Uniform(first)
     }
 }
 
@@ -911,21 +1092,31 @@ mod tests {
             );
             assert_eq!(fill, ClipFill::Uniform(crate::AIR));
 
-            // Intersecting level-1 clip chunk `[0, 0, 0]` (cross-chunk overlapping rotated stamps).
+            // Intersecting level-1 clip chunk `[0, 0, 0]` (cross-chunk overlapping rotated stamps)
+            // composites cached structural coarse levels with zero `base.chunk` calls.
             let hit_at = ClipCoord::new(1, [0, 0, 0]);
+            stamped.base().reset();
             let mut got = Chunk::default();
             let fill = stamped.coarse_chunk(hit_at, rule, &mut got);
             assert_eq!(fill, ClipFill::Cells);
-            let mut ref_out = Chunk::default();
-            crate::clip::downsample_clip(hit_at, rule, &stamped, &mut ref_out);
+            let (chunks, _, _, coarse_calls, _) = stamped.base().counts();
             assert_eq!(
-                got, ref_out,
-                "intersecting coarse_chunk {hit_at:?} {rule:?}"
+                (chunks, coarse_calls),
+                (0, 1),
+                "intersecting coarse_chunk {hit_at:?} {rule:?} must call base.chunk 0 times"
+            );
+            // Overlapping placements at `[60, 60, -2]`..`[68, 68, 6]` land at level-1 cells
+            // `30..=34`: confirm the stamped cells are written over the base.
+            let mut base_only = Chunk::default();
+            stamped.base().coarse_chunk(hit_at, rule, &mut base_only);
+            assert_ne!(
+                got, base_only,
+                "intersecting coarse_chunk {hit_at:?} {rule:?} must composite stamped prefabs"
             );
         }
 
-        // Level-2 intersecting clip chunk with 1 stamped full chunk out of 64 only generates 1
-        // full chunk via `self.chunk` (not all 64).
+        // Level-2 intersecting clip chunk composites from cached prefab coarse levels with 0
+        // `base.chunk` calls (and 1 `base.coarse_chunk` call).
         let single_stamp = StampedSource::new(
             CountedBase::new(),
             vec![(Arc::clone(&a), VoxelCoord([10, 10, 10]), Rot::IDENTITY)],
@@ -938,11 +1129,12 @@ mod tests {
         let (chunks2, _, _, coarse2, _) = single_stamp.base().counts();
         assert_eq!(
             (chunks2, coarse2),
-            (1, 1),
-            "level-2 clip chunk with 1 stamped full chunk generates only 1 stamped chunk"
+            (0, 1),
+            "level-2 intersecting clip chunk calls base.chunk 0 times"
         );
 
-        // `coarse_halo`: disjoint delegates directly; intersecting matches default path.
+        // `coarse_halo`: disjoint delegates directly; intersecting composites directly with 0
+        // `base.chunk` calls and matches chunk-composed `DefaultPaths::coarse_halo`.
         for &(at, disjoint) in &[
             (ClipCoord::new(1, [-3, -3, 0]), true),
             (ClipCoord::new(1, [0, 0, 0]), false),
@@ -952,13 +1144,11 @@ mod tests {
             stamped.base().reset();
             let fa = stamped.coarse_halo(at, MipRule::Half, &mut fast);
             let (chunks, _, _, _, coarse_halos) = stamped.base().counts();
-            if disjoint {
-                assert_eq!(
-                    (chunks, coarse_halos),
-                    (0, 1),
-                    "disjoint coarse_halo {at:?} delegates directly"
-                );
-            }
+            assert_eq!(
+                (chunks, coarse_halos),
+                (0, 1),
+                "coarse_halo {at:?} (disjoint={disjoint}) calls base.chunk 0 times and base.coarse_halo once"
+            );
             let fb = DefaultPaths(&stamped).coarse_halo(at, MipRule::Half, &mut slow);
             assert_eq!(fa, fb, "coarse_halo fill {at:?}");
             assert_eq!(fast, slow, "coarse_halo cells {at:?}");

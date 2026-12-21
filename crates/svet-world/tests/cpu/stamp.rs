@@ -1063,3 +1063,163 @@ fn stamp_and_op_past_residency_store_turned_without_cloning_bricks() {
         }
     }
 }
+
+/// Plan 0160 Phase 2: a 1-voxel solid roof slab over an enclosed air room, a thin curtain
+/// wall with 1-voxel crenellations, and a narrow spire pinnacle stay solid with zero sky
+/// holes across clip levels 1, 2 and 3 (including rotated / unaligned origins), while calling
+/// `base.chunk` zero times.
+#[test]
+fn thin_roof_and_battlements_stay_solid_across_clip_levels() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use svet_world::decorate::Halo;
+    use svet_world::layout::Chunk;
+    use svet_world::lod::{ClipChunk, ClipCoord, ClipFill, MipRule, PlaneBoxSource};
+
+    struct CountedPlane {
+        inner: PlaneBoxSource,
+        chunk_calls: AtomicUsize,
+    }
+    impl WorldSource for CountedPlane {
+        fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+            self.chunk_calls.fetch_add(1, Ordering::Relaxed);
+            self.inner.chunk(coord, out);
+        }
+        fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
+            self.inner.coarse_chunk(at, rule, out)
+        }
+        fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
+            self.inner.coarse_halo(at, rule, out)
+        }
+    }
+
+    // 32 x 32 x 16 enclosed room: 1-voxel roof slab (z == 15) and walls (material 4),
+    // explicit written AIR interior (1..31, 1..31, 1..15), floor at z == 0.
+    let room = Arc::new(Prefab::from_fn([32, 32, 16], |[x, y, z]| {
+        if z == 15 || z == 0 || x == 0 || x == 31 || y == 0 || y == 31 {
+            Some(4)
+        } else {
+            Some(AIR)
+        }
+    }));
+
+    // Curtain wall (48 x 2 x 24) with 1-voxel merlon battlements on top (z == 22..24) and a
+    // thin 2x2 -> 1x1 spire pinnacle at x == 0..4.
+    let wall = Arc::new(Prefab::from_fn([48, 4, 32], |[x, y, z]| {
+        if x < 4 && y < 4 {
+            // Narrow spire tapering to a 1x1 pinnacle at z == 28..32.
+            let solid = if z < 20 {
+                true
+            } else if z < 28 {
+                (1..3).contains(&x) && (1..3).contains(&y)
+            } else {
+                x == 1 && y == 1
+            };
+            solid.then_some(6)
+        } else if y < 2 && z < 20 {
+            Some(5)
+        } else if y == 0 && (20..22).contains(&z) && (x % 4 < 2) {
+            // 1-voxel-thick merlons.
+            Some(5)
+        } else {
+            None
+        }
+    }));
+
+    // Unaligned odd origins and non-identity rotation on the wall.
+    let room_origin = [13i32, 17, 5];
+    let wall_origin = [71i32, 19, 3];
+    let wall_rot = Rot::Z90;
+    let source = StampedSource::new(
+        CountedPlane {
+            inner: PlaneBoxSource::new(1),
+            chunk_calls: AtomicUsize::new(0),
+        },
+        vec![
+            (Arc::clone(&room), VoxelCoord(room_origin), Rot::IDENTITY),
+            (Arc::clone(&wall), VoxelCoord(wall_origin), wall_rot),
+        ],
+    );
+
+    let sample_world = |level: u8, w: [i32; 3]| -> MaterialId {
+        let e = 1i32 << level;
+        let g = w.map(|v| v.div_euclid(e));
+        let at = ClipCoord::new(level, g.map(|v| v.div_euclid(64)));
+        let local = g.map(|v| v.rem_euclid(64));
+        let mut out = Chunk::default();
+        match source.coarse_chunk(at, MipRule::Half, &mut out) {
+            ClipFill::Uniform(m) => m,
+            ClipFill::Cells => ClipChunk::Cells(Box::new(out)).cell(local),
+            ClipFill::Unsupported => panic!("{at:?}: unsupported"),
+        }
+    };
+
+    for level in 1..=3u8 {
+        source.base().chunk_calls.store(0, Ordering::Relaxed);
+
+        // Every column of the 1-voxel roof slab must be solid material 4 (zero sky holes).
+        let roof_z = room_origin[2] + 15;
+        for y in room_origin[1]..room_origin[1] + 32 {
+            for x in room_origin[0]..room_origin[0] + 32 {
+                let m = sample_world(level, [x, y, roof_z]);
+                assert_eq!(
+                    m, 4,
+                    "level {level}: 1-voxel roof sky hole at ({x}, {y}, {roof_z})"
+                );
+            }
+        }
+
+        // Every column along the rotated curtain wall (`Rot::Z90` maps +x to +y, so length 48
+        // runs along y at x = wall_origin[0] + 2..4) and spire pinnacle stays solid.
+        let wall_x = wall_origin[0] + 3;
+        for dy in 4..48 {
+            let m = sample_world(level, [wall_x, wall_origin[1] + dy, wall_origin[2] + 19]);
+            assert_ne!(
+                m, AIR,
+                "level {level}: curtain wall hole at dy={dy} (x={wall_x})"
+            );
+        }
+        // Merlon peaks (every 4 voxels along y away from the spire at dy < 4, at z = wall_origin[2] + 21).
+        for dy in (8..48).step_by(4) {
+            let m = sample_world(level, [wall_x, wall_origin[1] + dy, wall_origin[2] + 21]);
+            assert_eq!(m, 5, "level {level}: merlon dropped at dy={dy}");
+        }
+        // Spire pinnacle tip (local [1, 1, 31] under Z90 -> dest [4-1-1, 1, 31] = [2, 1, 31]).
+        let tip = [wall_origin[0] + 2, wall_origin[1] + 1, wall_origin[2] + 31];
+        assert_eq!(
+            sample_world(level, tip),
+            6,
+            "level {level}: spire pinnacle dropped at {tip:?}"
+        );
+
+        assert_eq!(
+            source.base().chunk_calls.load(Ordering::Relaxed),
+            0,
+            "level {level}: coarse_chunk must call base.chunk 0 times"
+        );
+
+        // `coarse_halo` agrees with `coarse_chunk` and calls `base.chunk` 0 times.
+        let at = ClipCoord::new(level, [0, 0, 0]);
+        let mut halo = Halo::with_box(VoxelCoord([0, 0, 0]), [24, 24, 16]);
+        let fill = source.coarse_halo(at, MipRule::Half, &mut halo);
+        assert_eq!(fill, ClipFill::Cells, "level {level}: coarse_halo fill");
+        let mut chunk = Chunk::default();
+        source.coarse_chunk(at, MipRule::Half, &mut chunk);
+        let clip = ClipChunk::Cells(Box::new(chunk));
+        for z in 0..16 {
+            for y in 0..24 {
+                for x in 0..24 {
+                    assert_eq!(
+                        halo.get(VoxelCoord([x, y, z])),
+                        clip.cell([x, y, z]),
+                        "level {level}: coarse_halo mismatch at ({x}, {y}, {z})"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            source.base().chunk_calls.load(Ordering::Relaxed),
+            0,
+            "level {level}: coarse_halo must call base.chunk 0 times"
+        );
+    }
+}

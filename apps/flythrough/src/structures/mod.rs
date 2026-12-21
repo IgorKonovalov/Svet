@@ -17,8 +17,8 @@ use svet_assets::{
     vox::{VoxMaterial, VoxMaterialKind, decode_frame},
 };
 use svet_world::{
-    AIR, ChunkCoord, MaterialId, MaterialTable, StampedSource, VoxelCoord, WorldSource,
-    layout::Brick, layout::Chunk,
+    AIR, CHUNK_EDGE, ChunkCoord, MaterialId, MaterialTable, StampedSource, VoxelCoord, WorldSource,
+    decorate::Halo, layout::Brick, layout::Chunk, lod::ClipCoord, lod::ClipFill, lod::MipRule,
 };
 
 /// The structures library in the source tree; a run reads `structures/` in
@@ -219,6 +219,121 @@ fn paint(
     }
 }
 
+/// Whether `box_lo..=box_hi` is non-empty and meets `vlo..=vhi`.
+#[inline]
+fn box_meets(box_lo: [i32; 3], box_hi: [i32; 3], vlo: [i64; 3], vhi: [i64; 3]) -> bool {
+    (0..3).all(|k| {
+        let lo = i64::from(box_lo[k]);
+        let hi = i64::from(box_hi[k]);
+        lo <= hi && lo <= vhi[k] && hi >= vlo[k]
+    })
+}
+
+/// Whether coarse cell `g` (edge `e = 2^level`, tested at its centre voxel `g * e + e / 2`)
+/// lies inside `lo..=hi` and clears `bank`'s slope.
+#[inline]
+fn coarse_inside(g: [i64; 3], e: i64, lo: [i32; 3], hi: [i32; 3], bank: i32) -> bool {
+    let p = [0, 1, 2].map(|k| g[k] * e + e / 2);
+    let lo = lo.map(i64::from);
+    let hi = hi.map(i64::from);
+    if (0..3).any(|k| p[k] < lo[k] || p[k] > hi[k]) {
+        return false;
+    }
+    if bank <= 0 {
+        return true;
+    }
+    let d = (p[0] - lo[0])
+        .min(hi[0] - p[0])
+        .min(p[1] - lo[1])
+        .min(hi[1] - p[1]);
+    p[2] - lo[2] >= i64::from(bank) - d
+}
+
+/// Paints `out`'s coarse cells of clip chunk `at` inside `lo..=hi` (and clearing `bank`) to `m`.
+fn paint_coarse_chunk(
+    at: ClipCoord,
+    out: &mut Chunk,
+    (lo, hi): ([i32; 3], [i32; 3]),
+    m: MaterialId,
+    bank: i32,
+) {
+    if (0..3).any(|k| lo[k] > hi[k]) {
+        return;
+    }
+    let e = i64::from(at.cell_edge());
+    let cbase = at.chunk.0.map(|c| i64::from(c) * i64::from(CHUNK_EDGE));
+    let glo = lo.map(|v| i64::from(v).div_euclid(e));
+    let ghi = hi.map(|v| i64::from(v).div_euclid(e));
+    let alo = [0, 1, 2].map(|k| glo[k].max(cbase[k]));
+    let ahi = [0, 1, 2].map(|k| ghi[k].min(cbase[k] + i64::from(CHUNK_EDGE) - 1));
+    if (0..3).any(|k| alo[k] > ahi[k]) {
+        return;
+    }
+    let blo = [0, 1, 2].map(|k| (alo[k] - cbase[k]) / 8);
+    let bhi = [0, 1, 2].map(|k| (ahi[k] - cbase[k]) / 8);
+    let lo64 = lo.map(i64::from);
+    let hi64 = hi.map(i64::from);
+    for bz in blo[2]..=bhi[2] {
+        for by in blo[1]..=bhi[1] {
+            for bx in blo[0]..=bhi[0] {
+                let bmin = [cbase[0] + bx * 8, cbase[1] + by * 8, cbase[2] + bz * 8];
+                let slot = svet_world::layout::brick_slot([bx as i32, by as i32, bz as i32]);
+                // Whole brick inside the unbanked interior collapses to one uniform word.
+                let min_p = bmin.map(|c| c * e + e / 2);
+                let max_p = bmin.map(|c| (c + 7) * e + e / 2);
+                let all_inside = (0..3).all(|k| min_p[k] >= lo64[k] && max_p[k] <= hi64[k])
+                    && (bank <= 0 || min_p[2] - lo64[2] >= i64::from(bank));
+                if all_inside {
+                    out.set_brick(slot, Brick::Uniform(m));
+                    continue;
+                }
+                let old = out.brick(slot).clone();
+                let brick = Brick::from_fn(|l| {
+                    let g = [0, 1, 2].map(|k| bmin[k] + i64::from(l[k]));
+                    if coarse_inside(g, e, lo, hi, bank) {
+                        m
+                    } else {
+                        old.get(svet_world::layout::index_in_brick(l))
+                    }
+                });
+                out.set_brick(slot, brick);
+            }
+        }
+    }
+}
+
+/// Paints `out`'s coarse cells at `at.level` inside `lo..=hi` (and clearing `bank`) to `m`.
+fn paint_coarse_halo(
+    at: ClipCoord,
+    out: &mut Halo,
+    (lo, hi): ([i32; 3], [i32; 3]),
+    m: MaterialId,
+    bank: i32,
+) {
+    if (0..3).any(|k| lo[k] > hi[k]) {
+        return;
+    }
+    let e = i64::from(at.cell_edge());
+    let cmin = out.min().0.map(i64::from);
+    let size = out.size().map(i64::from);
+    let glo = lo.map(|v| i64::from(v).div_euclid(e));
+    let ghi = hi.map(|v| i64::from(v).div_euclid(e));
+    let alo = [0, 1, 2].map(|k| glo[k].max(cmin[k]));
+    let ahi = [0, 1, 2].map(|k| ghi[k].min(cmin[k] + size[k] - 1));
+    if (0..3).any(|k| alo[k] > ahi[k]) {
+        return;
+    }
+    for gz in alo[2]..=ahi[2] {
+        for gy in alo[1]..=ahi[1] {
+            for gx in alo[0]..=ahi[0] {
+                if coarse_inside([gx, gy, gz], e, lo, hi, bank) {
+                    out.set(VoxelCoord([gx as i32, gy as i32, gz as i32]), m);
+                }
+            }
+        }
+    }
+}
+
 impl<S: WorldSource> WorldSource for ClearedSource<S> {
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         self.base.chunk(coord, out);
@@ -226,6 +341,86 @@ impl<S: WorldSource> WorldSource for ClearedSource<S> {
         if let Some((lo, hi, m)) = self.fill {
             paint(coord, out, (lo, hi), m, 0);
         }
+    }
+
+    fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
+        let e = i64::from(at.cell_edge());
+        let cmin = at.chunk.0.map(|c| i64::from(c) * i64::from(CHUNK_EDGE));
+        let vlo = cmin.map(|c| c * e);
+        let vhi = cmin.map(|c| (c + i64::from(CHUNK_EDGE)) * e - 1);
+        let hits_clear = box_meets(self.lo, self.hi, vlo, vhi);
+        let hits_fill = self
+            .fill
+            .is_some_and(|(lo, hi, _)| box_meets(lo, hi, vlo, vhi));
+        if !hits_clear && !hits_fill {
+            return self.base.coarse_chunk(at, rule, out);
+        }
+        let fill = self.base.coarse_chunk(at, rule, out);
+        if fill == ClipFill::Unsupported {
+            return ClipFill::Unsupported;
+        }
+        if let ClipFill::Uniform(m) = fill {
+            *out = Chunk::uniform(m);
+        }
+        if hits_clear {
+            paint_coarse_chunk(at, out, (self.lo, self.hi), AIR, self.bank);
+        }
+        if let Some((lo, hi, m)) = self.fill
+            && hits_fill
+        {
+            paint_coarse_chunk(at, out, (lo, hi), m, 0);
+        }
+        match out.brick(0) {
+            &Brick::Uniform(m) if out.bricks().iter().all(|b| *b == Brick::Uniform(m)) => {
+                ClipFill::Uniform(m)
+            }
+            _ => ClipFill::Cells,
+        }
+    }
+
+    fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
+        let size = out.size();
+        if size.contains(&0) {
+            return self.base.coarse_halo(at, rule, out);
+        }
+        let e = i64::from(at.cell_edge());
+        let cmin = out.min().0.map(i64::from);
+        let vlo = cmin.map(|c| c * e);
+        let vhi = [0, 1, 2].map(|k| (cmin[k] + i64::from(size[k])) * e - 1);
+        let hits_clear = box_meets(self.lo, self.hi, vlo, vhi);
+        let hits_fill = self
+            .fill
+            .is_some_and(|(lo, hi, _)| box_meets(lo, hi, vlo, vhi));
+        if !hits_clear && !hits_fill {
+            return self.base.coarse_halo(at, rule, out);
+        }
+        let fill = self.base.coarse_halo(at, rule, out);
+        if fill == ClipFill::Unsupported {
+            return ClipFill::Unsupported;
+        }
+        if let ClipFill::Uniform(m) = fill {
+            out.fill(m);
+        }
+        if hits_clear {
+            paint_coarse_halo(at, out, (self.lo, self.hi), AIR, self.bank);
+        }
+        if let Some((lo, hi, m)) = self.fill
+            && hits_fill
+        {
+            paint_coarse_halo(at, out, (lo, hi), m, 0);
+        }
+        let min = out.min().0;
+        let first = out.get(VoxelCoord(min));
+        for z in 0..size[2] {
+            for y in 0..size[1] {
+                for x in 0..size[0] {
+                    if out.get(VoxelCoord([min[0] + x, min[1] + y, min[2] + z])) != first {
+                        return ClipFill::Cells;
+                    }
+                }
+            }
+        }
+        ClipFill::Uniform(first)
     }
 }
 

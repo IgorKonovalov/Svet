@@ -85,7 +85,7 @@ struct PlacedPrefab {
 | phase | owner | state |
 |---|---|---|
 | 1: Shared `Turned` (`(Arc<Prefab>, Rot)`) placements in `StampedSource` and `WorldWriter::stamp` | dev | done |
-| 2: Intersecting `StampedSource` / `ClearedSource` coarse path and thin-roof silhouettes | dev | not started |
+| 2: Intersecting `StampedSource` / `ClearedSource` coarse path and thin-roof silhouettes | dev | done |
 | 3: Clear overhanging castle trees, enable `--far-field` under `--castle` / `--vox`, and restore `castle-sun` | dev | not started |
 | 4: Owner window on `castle-skyline` and `castle-sun` far field | human | not started |
 

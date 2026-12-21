@@ -1064,3 +1064,231 @@ fn giant_far_copies_match_the_downsample() {
         assert_eq!(off, 0, "level {level}: cells off the copies' own path");
     }
 }
+
+/// Plan 0160 Phase 2: `ClearedSource::{coarse_chunk, coarse_halo}` clears its banked air box
+/// and writes its stone `fill` box across clip levels `1..=3` without calling `base.chunk`.
+#[test]
+fn cleared_source_coarse_clears_banked_air_and_writes_stone_fill() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use svet_world::{UniformSource, VoxelCoord, decorate::Halo};
+
+    struct CountedUniform {
+        mat: MaterialId,
+        chunk_calls: AtomicUsize,
+    }
+    impl WorldSource for CountedUniform {
+        fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+            self.chunk_calls.fetch_add(1, Ordering::Relaxed);
+            UniformSource(self.mat).chunk(coord, out);
+        }
+        fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
+            UniformSource(self.mat).coarse_chunk(at, rule, out)
+        }
+        fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
+            UniformSource(self.mat).coarse_halo(at, rule, out)
+        }
+    }
+
+    let rock = 3;
+    let stone = 7;
+    let src = flythrough::structures::ClearedSource {
+        base: CountedUniform {
+            mat: rock,
+            chunk_calls: AtomicUsize::new(0),
+        },
+        lo: [100, 100, 200],
+        hi: [500, 500, 400],
+        fill: Some(([180, 180, 100], [420, 420, 199], stone)),
+        bank: 100,
+    };
+
+    for level in 1..=3u8 {
+        src.base.chunk_calls.store(0, Ordering::Relaxed);
+        let e = 1i32 << level;
+        let mut cache: HashMap<ClipCoord, ClipChunk> = HashMap::new();
+        let mut sample = |w: [i32; 3]| -> MaterialId {
+            let g = w.map(|v| v.div_euclid(e));
+            let at = ClipCoord::new(level, g.map(|v| v.div_euclid(64)));
+            let local = g.map(|v| v.rem_euclid(64));
+            let clip = cache
+                .entry(at)
+                .or_insert_with(|| coarse(&src, at, MipRule::Half));
+            clip.cell(local)
+        };
+        // Interior of clear box -> AIR.
+        assert_eq!(sample([300, 300, 260]), AIR, "level {level}: clear");
+        assert_eq!(sample([300, 300, 360]), AIR, "level {level}: clear");
+        // Banked slope near x = 100 (`d = 12`, slope needs `h >= 100 - 12 = 88`):
+        // below slope (`h = 20`) stays rock; above slope (`h = 96`) is cleared to AIR.
+        assert_eq!(
+            sample([112, 300, 220]),
+            rock,
+            "level {level}: below bank stays rock"
+        );
+        assert_eq!(
+            sample([112, 300, 296]),
+            AIR,
+            "level {level}: above bank cleared"
+        );
+        // Stone fill box below clear box -> stone.
+        assert_eq!(sample([300, 300, 150]), stone, "level {level}: fill");
+        // Outside both boxes -> rock.
+        assert_eq!(sample([20, 20, 260]), rock, "level {level}: outside");
+
+        // `coarse_halo` matches `coarse_chunk` over a window crossing rock, stone fill and cleared air.
+        let cmin = [176 / e - 2, 280 / e, 180 / e];
+        let mut halo = Halo::with_box(VoxelCoord(cmin), [16, 8, 32]);
+        let at = ClipCoord::new(level, cmin.map(|v| v.div_euclid(64)));
+        let fill = src.coarse_halo(at, MipRule::Half, &mut halo);
+        assert_eq!(fill, ClipFill::Cells, "level {level}: coarse_halo fill");
+        for dz in 0..32 {
+            for dy in 0..8 {
+                for dx in 0..16 {
+                    let g = [cmin[0] + dx, cmin[1] + dy, cmin[2] + dz];
+                    let w = g.map(|v| v * e + e / 2);
+                    assert_eq!(
+                        halo.get(VoxelCoord(g)),
+                        sample(w),
+                        "level {level}: coarse_halo mismatch at cell {g:?}"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            src.base.chunk_calls.load(Ordering::Relaxed),
+            0,
+            "level {level}: ClearedSource coarse path calls base.chunk 0 times"
+        );
+    }
+}
+
+/// Plan 0160 Phase 2: `StampedSource::coarse_chunk` over the 66-placement castle fortress
+/// calls `base.chunk` 0 times across clip levels 1..=3, preserves curtain wall, church roof
+/// and lantern battlements with zero sky holes, and clears/fills the site cleanly.
+#[test]
+fn stamped_fortress_coarse_chunk_zero_base_chunks_and_intact_battlements() {
+    use flythrough::castle;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use svet_world::decorate::Halo;
+
+    struct CountedOutdoor {
+        inner: OutdoorSource,
+        chunk_calls: AtomicUsize,
+    }
+    impl WorldSource for CountedOutdoor {
+        fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+            self.chunk_calls.fetch_add(1, Ordering::Relaxed);
+            self.inner.chunk(coord, out);
+        }
+        fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
+            self.inner.coarse_chunk(at, rule, out)
+        }
+        fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
+            self.inner.coarse_halo(at, rule, out)
+        }
+    }
+
+    let hills = OutdoorSource::new(1);
+    let hill_site = castle::Site::hills(|x, y| hills.height(x, y));
+    let site = castle::Site {
+        fortress: castle::Fortress::Hall,
+        ..hill_site
+    };
+    let table = flythrough::outdoor_castle_materials();
+    let stone = castle::stone_row(&table).expect("castle stone row");
+    let file = castle::castle_vox_on(threads());
+    let (above, dungeon) = (
+        castle::above_map_from(stone),
+        castle::dungeon_map_on(&site, stone),
+    );
+    let raw = file.placements();
+    let placements: Vec<_> = par_map(&raw, |p| {
+        let m = &file.models[p.model];
+        let corner = p.min_corner(p.rot.apply_size(m.size)).0;
+        let map = if corner[2] < 0 { &dungeon } else { &above };
+        let prefab = map.to_prefab(m).expect("every castle index mapped");
+        (
+            std::sync::Arc::new(prefab),
+            svet_world::VoxelCoord(site.world(corner)),
+            p.rot,
+        )
+    });
+    drop(file);
+    assert_eq!(
+        placements.len(),
+        66,
+        "hall fortress placement count changed"
+    );
+
+    let source = flythrough::castle_stamped(
+        CountedOutdoor {
+            inner: hills,
+            chunk_calls: AtomicUsize::new(0),
+        },
+        &site,
+        stone,
+        placements,
+    );
+
+    // Cache generated clip chunks per level so repeated cell lookups stay fast.
+    for level in 1..=3u8 {
+        source.base().base.chunk_calls.store(0, Ordering::Relaxed);
+        let e = 1i32 << level;
+        let mut cache: HashMap<ClipCoord, ClipChunk> = HashMap::new();
+        let mut cell_at = |w: [i32; 3]| -> MaterialId {
+            let g = w.map(|v| v.div_euclid(e));
+            let at = ClipCoord::new(level, g.map(|v| v.div_euclid(64)));
+            let local = g.map(|v| v.rem_euclid(64));
+            let clip = cache
+                .entry(at)
+                .or_insert_with(|| coarse(&source, at, MipRule::Half));
+            clip.cell(local)
+        };
+
+        // 1. Curtain wall along the west wall (u = 66, south of the gate) stays solid.
+        let wall_u = 66;
+        for dv in (100..220).step_by(e as usize) {
+            let w = site.world([wall_u, dv, 60]);
+            assert_ne!(
+                cell_at(w),
+                AIR,
+                "level {level}: curtain wall hole at local ({wall_u}, {dv}, 60)"
+            );
+        }
+
+        // 2. Church nave roof ridge along NAVE_LO[0]..NAVE_HI[0] at v = NAVE_CENTER[1] stays
+        //    solid (zero sky holes above the nave vault).
+        let ridge_v = castle::NAVE_CENTER[1];
+        for u in (castle::NAVE_LO[0]..castle::NAVE_HI[0]).step_by(e as usize) {
+            let has_roof = (180..360)
+                .step_by(e as usize)
+                .any(|z| cell_at(site.world([u, ridge_v, z])) != AIR);
+            assert!(
+                has_roof,
+                "level {level}: church roof sky hole at local ({u}, {ridge_v})"
+            );
+        }
+
+        // 3. Crossing lantern tower battlements (above w = 380) remain solid at every clip level.
+        let mut lantern_solid = 0usize;
+        for u in (330..370).step_by(e as usize) {
+            for v in (280..320).step_by(e as usize) {
+                for w in (380..445).step_by(e as usize) {
+                    if cell_at(site.world([u, v, w])) != AIR {
+                        lantern_solid += 1;
+                    }
+                }
+            }
+        }
+        assert!(
+            lantern_solid > 0,
+            "level {level}: crossing lantern battlements vanished above w = 380"
+        );
+
+        assert_eq!(
+            source.base().base.chunk_calls.load(Ordering::Relaxed),
+            0,
+            "level {level}: 66-placement fortress coarse_chunk must call base.chunk 0 times"
+        );
+    }
+}
