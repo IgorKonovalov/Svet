@@ -347,48 +347,47 @@ fn hill_roots_never_float() {
     assert_eq!(violations, 0);
 }
 
-/// The chunk hashes of the 4 x 4 x 2 block over the forest spawn under the grown form's
-/// first woods, pinned at the stack base (07ef8cba) and again for the caverns of Plan 0135
-/// Phase 2's rock-band fix, which moved no voxel over any column's cave line: Plan 0116's
-/// grown planting, re-pinned for the ground clump at roughness 0 (Plan 0115 Phase 4's pick),
-/// which moves the 16 chunks that hold a clump.
+/// The chunk hashes of the 4 x 4 x 2 block over the forest spawn under `--woods first`:
+/// Plan 0116's small-tree planting, re-pinned for the ground clump at roughness 0 (Plan 0115
+/// Phase 4) and for the conical spruce sapling tuning and blue-spruce palette remaps (Plan
+/// 0159 Phase 4).
 const FIRST_WOODS: [([i32; 3], u64); 32] = [
     ([-2, 8, 8], 0x62d3_a66e_2727_9e25),
-    ([-2, 8, 9], 0xa926_4e80_4367_1396),
+    ([-2, 8, 9], 0x288b_410c_8888_50c5),
     ([-2, 9, 8], 0xaaaa_208f_52db_b703),
-    ([-2, 9, 9], 0x62d5_a3ab_dce9_48bf),
-    ([-2, 10, 8], 0x331b_c81a_dd0a_82d1),
-    ([-2, 10, 9], 0xa31e_8c8c_1cbc_f738),
-    ([-2, 11, 8], 0xdc58_f86e_a18f_bd74),
-    ([-2, 11, 9], 0xb1ab_e60c_fbbe_22ff),
+    ([-2, 9, 9], 0x0796_5c42_d203_33ee),
+    ([-2, 10, 8], 0x7053_b0ff_bf25_62b8),
+    ([-2, 10, 9], 0xda4c_c559_e0e6_ab25),
+    ([-2, 11, 8], 0x0d41_c56a_23e3_057e),
+    ([-2, 11, 9], 0x4494_c31d_0eec_524b),
     ([-1, 8, 8], 0xca79_ea2e_aa94_67fc),
-    ([-1, 8, 9], 0x04ae_e790_f3a6_586b),
-    ([-1, 9, 8], 0x2c07_c579_a079_bdd6),
-    ([-1, 9, 9], 0x1714_f7ed_f732_8f46),
-    ([-1, 10, 8], 0x2425_01f6_543c_b7ec),
-    ([-1, 10, 9], 0x3437_b32e_af26_916d),
+    ([-1, 8, 9], 0x292b_d74c_8c7d_d134),
+    ([-1, 9, 8], 0x0936_15dd_4136_e616),
+    ([-1, 9, 9], 0x3649_5350_a9bf_e2df),
+    ([-1, 10, 8], 0xf59f_26e9_5687_25a1),
+    ([-1, 10, 9], 0x3708_6e35_2933_042d),
     ([-1, 11, 8], 0x78fb_5a7d_f187_6a67),
-    ([-1, 11, 9], 0xbe8a_23c0_4dc5_d4e4),
+    ([-1, 11, 9], 0xe3d8_c2b3_e980_1662),
     ([0, 8, 8], 0x7365_a441_4ff0_585d),
-    ([0, 8, 9], 0xcd22_fdf8_0fd9_549a),
+    ([0, 8, 9], 0xb2be_bf0c_a573_7073),
     ([0, 9, 8], 0x8d95_8e9c_2f93_fe22),
-    ([0, 9, 9], 0x168d_7ce0_60b6_9279),
+    ([0, 9, 9], 0x36cd_3b91_408d_9335),
     ([0, 10, 8], 0xe610_ffb7_a084_ad0b),
-    ([0, 10, 9], 0xae79_20ab_9f8c_a278),
+    ([0, 10, 9], 0x829a_ca11_7cfd_d913),
     ([0, 11, 8], 0xe2b8_838c_6ce0_2b4c),
-    ([0, 11, 9], 0xe861_b7cd_555d_2611),
+    ([0, 11, 9], 0xd200_8815_21ae_c680),
     ([1, 8, 8], 0xf1ba_171d_79fd_5b8d),
-    ([1, 8, 9], 0x7ead_35f0_812e_3cb6),
+    ([1, 8, 9], 0xe196_47ab_7360_5f2b),
     ([1, 9, 8], 0x68d9_4ff9_5a51_621b),
-    ([1, 9, 9], 0x10ed_8ae4_d3f2_74a5),
+    ([1, 9, 9], 0x81b6_cd1f_e829_ec74),
     ([1, 10, 8], 0xfb6b_7360_1cc7_30ba),
-    ([1, 10, 9], 0xb2e4_92a7_430c_9769),
+    ([1, 10, 9], 0x6e26_3ebd_bf5b_7a46),
     ([1, 11, 8], 0x823d_91f9_86a5_9595),
-    ([1, 11, 9], 0x6df3_3b66_0a67_1061),
+    ([1, 11, 9], 0x856e_a0c7_0ee7_6f60),
 ];
 
-/// `--woods first` is Plan 0116's grown planting byte for byte: every chunk of the block
-/// over the forest spawn hashes to its value at the stack base.
+/// `--woods first` is deterministic byte for byte: every chunk of the block over the forest
+/// spawn hashes to its pinned value.
 #[test]
 fn the_first_woods_are_plan_0116s() {
     let source = ForestSource::woods(

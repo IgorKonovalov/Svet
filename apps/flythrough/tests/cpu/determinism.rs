@@ -569,7 +569,8 @@ const BIOMES_VECTOR: [u64; 11] = [
     0xa42b_3a64_fb7d_8dac,
 ];
 
-const FOREST_HASH: u64 = 0x22c9_3c66_ff72_19c7;
+/// Grown-forest default (`Woods::Sizes`, Plan 0159 Phase 4), blessed on Linux x86_64.
+const FOREST_HASH: u64 = 0xdbf2_28d3_762b_d644;
 /// Re-pinned for the vines' drift of 2 (Plan 0115 Phase 4's pick: "more drift").
 const OUTDOOR_HASH: u64 = 0xe1bd_83aa_87fa_7f0d;
 const SHOWCASE_HASH: u64 = 0x9e6b_3f6f_2bf0_17d3;
@@ -579,14 +580,14 @@ const CASTLE_VOX_HASH: u64 = 0x7bad_59b8_954a_1b65;
 const CASTLE_VOXEL_HASH: u64 = 0x8ef5_2296_2412_5886;
 /// [`castle_outdoor_vector`]'s chunks, in extent order: the outer gate's chunks hold the
 /// ashlar, the ground course, the banked clear and the dressing (Plan 0120), re-pinned for
-/// Plan 0159's 18 appended outdoor species leaf rows shifting castle material ids by +18.
+/// Plan 0159's 21 appended outdoor species leaf rows shifting castle material ids by +21.
 const CASTLE_OUTDOOR_HASHES: [u64; 8] = [
-    0xe389_fb36_ebd5_94ad,
-    0x16a4_f347_99e7_dcd8,
-    0xc4fa_a73d_fcc1_f5f0,
-    0x13cb_63d5_7d74_8127,
-    0xb429_694c_5fd4_c617,
-    0x2a7c_1315_65ab_8d08,
-    0x2037_b248_3c75_6a28,
-    0x71e0_21d0_f8da_fd6e,
+    0x7133_d758_4aa8_2f4d,
+    0x27d4_c667_278c_8f9e,
+    0x1c03_4e3f_d89d_a710,
+    0xf9b7_375f_0d87_5551,
+    0xb104_376b_e1d6_bd17,
+    0x9e87_0ffc_f850_8663,
+    0xee7c_1e35_0730_6a28,
+    0x3d58_26d9_f9a8_e503,
 ];

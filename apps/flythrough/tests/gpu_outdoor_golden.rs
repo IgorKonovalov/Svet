@@ -4,7 +4,7 @@
 //! under the media's defaults, (Plan 0115) the vegetation's floor form from inside the
 //! tunnel, each at the testbed's picks
 //! (both bodies at `daylight::BODY_RADIUS_DEG`, one sky ray, the
-//! outdoor auto exposure, `--trees sparse` at `LEAF_FILL` unless a test names another).
+//! outdoor auto exposure, `--trees sparse` grown forest unless a test names another).
 //! Lavapipe, 320 x 180, blessed with `SVET_BLESS=1`.
 
 use flythrough::test_support as support;
