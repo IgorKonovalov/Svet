@@ -93,3 +93,13 @@ runs):**
   on the F1 floor **661.79 ns** (659.44, 664.41; **0.662 µs**); one tick rounding the cube's
   edge **1.104 µs** (1.100, 1.109); one `probe_ahead` on F2 **227.85 ns** (227.10, 228.59).
   All well under the 20 µs proposal.
+
+## Plan 0172 Phase 3: fixed-point rigid-body solver (`svet-physics`, ADR-0127)
+
+- **Rigid-body step (`cargo bench -p svet-physics --bench step`):** AMD Ryzen 9 5900HS (ASUS ROG
+  Zephyrus G15 GA503QS, Arch/Omarchy Linux), exclusive perf lock (`perf-lock.sh exclusive`),
+  commit `3ae7c778` (2026-12-20):
+  - `step_64_active_colliding` (4x4x4 = `64` tightly colliding `8^3` bodies on floor): median
+    **`1.2445 ms`** (`[1.2422 ms, 1.2472 ms]`, **met** `<= 1.5 ms` proposal, `-17.0 %`).
+  - `step_128_sleeping` (`128` sleeping `Prop` bodies on floor, `0` active islands): median
+    **`2.46 ns`** (`[2.44 ns, 2.48 ns]`, **met** `< 20 µs` proposal, `-99.99 %`).

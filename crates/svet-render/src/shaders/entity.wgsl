@@ -57,9 +57,52 @@ fn entity_hits_box(
     return t0 <= t1 && t1 >= 0.0 && t0 < limit;
 }
 
-// Bit `i` of the bit array from word `w`.
-fn entity_bit(w: u32, i: u32) -> bool {
-    return ((entity_data[w + (i >> 5u)] >> (i & 31u)) & 1u) != 0u;
+// Sparse 4x4x4 block record: 2 occupancy words (64 bits) + 16 palette-byte words (ADR-0127).
+const ENTITY_BLOCK_WORDS: u32 = 18u;
+
+// Sparse block index of 4x4x4 block `b_idx` in the volume's presence/prefix tables, or `-1`
+// when empty.
+fn entity_block_slot(blk: u32, pfx: u32, b_idx: u32) -> i32 {
+    let bw = b_idx >> 5u;
+    let bit = b_idx & 31u;
+    let word = entity_data[blk + bw];
+    if (((word >> bit) & 1u) == 0u) {
+        return -1;
+    }
+    let low_mask = (1u << bit) - 1u;
+    return i32(entity_data[pfx + bw] + countOneBits(word & low_mask));
+}
+
+// Occupancy of model voxel `v` inside sparse volume `vol` of `size`.
+fn entity_voxel_occ(vol: u32, size: vec3<i32>, v: vec3<i32>) -> bool {
+    let blocks = (size + vec3<i32>(3)) >> vec3<u32>(2u);
+    let b = v >> vec3<u32>(2u);
+    let b_idx = u32(b.x + blocks.x * (b.y + blocks.y * b.z));
+    let slot = entity_block_slot(vol + entity_data[vol + 3u], vol + entity_data[vol + 4u], b_idx);
+    if (slot < 0) {
+        return false;
+    }
+    let bdata = vol + entity_data[vol + 5u];
+    let local = u32((v.x & 3) | ((v.y & 3) << 2) | ((v.z & 3) << 4));
+    let occ_w = entity_data[bdata + u32(slot) * ENTITY_BLOCK_WORDS + (local >> 5u)];
+    return ((occ_w >> (local & 31u)) & 1u) != 0u;
+}
+
+// Material id of solid model voxel `v` inside sparse volume `vol` of `size`.
+fn entity_voxel_mat(vol: u32, size: vec3<i32>, v: vec3<i32>) -> u32 {
+    let blocks = (size + vec3<i32>(3)) >> vec3<u32>(2u);
+    let b = v >> vec3<u32>(2u);
+    let b_idx = u32(b.x + blocks.x * (b.y + blocks.y * b.z));
+    let slot = entity_block_slot(vol + entity_data[vol + 3u], vol + entity_data[vol + 4u], b_idx);
+    if (slot < 0) {
+        return 0u;
+    }
+    let bdata = vol + entity_data[vol + 5u];
+    let pal = vol + entity_data[vol + 6u];
+    let local = u32((v.x & 3) | ((v.y & 3) << 2) | ((v.z & 3) << 4));
+    let pi = (entity_data[bdata + u32(slot) * ENTITY_BLOCK_WORDS + 2u + (local >> 2u)]
+        >> (8u * (local & 3u))) & 0xFFu;
+    return entity_data[pal + pi];
 }
 
 // Voxel steps a part's walk takes at most: across a 64-voxel volume on all three axes.
@@ -86,9 +129,9 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
         return miss;
     }
     var axis = select(-1, span.axis, span.t0 > 0.0);
-    let occ = vol + entity_data[vol + 3u];
-    let blk = vol + entity_data[vol + 4u];
-    let idx = vol + entity_data[vol + 5u];
+    let blk = vol + entity_data[vol + 3u];
+    let pfx = vol + entity_data[vol + 4u];
+    let bdata = vol + entity_data[vol + 5u];
     let pal = vol + entity_data[vol + 6u];
     let blocks = (size + vec3<i32>(3)) >> vec3<u32>(2u);
     let p0 = po + pd * t_start;
@@ -99,19 +142,24 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
             return miss;
         }
         let b = v >> vec3<u32>(2u);
-        let full = entity_bit(blk, u32(b.x + blocks.x * (b.y + blocks.y * b.z)));
-        let i = u32(v.x + size.x * (v.y + size.y * v.z));
-        if (full && entity_bit(occ, i)) {
-            let pi = (entity_data[idx + (i >> 2u)] >> (8u * (i & 3u))) & 0xFFu;
-            var n = -d;
-            if (axis >= 0) {
-                let np = select(vec3<f32>(0.0), vec3<f32>(-sign(pd[axis])), axis_mask(axis));
-                n = normalize(entity_xform_t(base, np));
+        let b_idx = u32(b.x + blocks.x * (b.y + blocks.y * b.z));
+        let slot = entity_block_slot(blk, pfx, b_idx);
+        if (slot >= 0) {
+            let local = u32((v.x & 3) | ((v.y & 3) << 2) | ((v.z & 3) << 4));
+            let bbase = bdata + u32(slot) * ENTITY_BLOCK_WORDS;
+            let occ_w = entity_data[bbase + (local >> 5u)];
+            if (((occ_w >> (local & 31u)) & 1u) != 0u) {
+                let pi = (entity_data[bbase + 2u + (local >> 2u)] >> (8u * (local & 3u))) & 0xFFu;
+                var n = -d;
+                if (axis >= 0) {
+                    let np = select(vec3<f32>(0.0), vec3<f32>(-sign(pd[axis])), axis_mask(axis));
+                    n = normalize(entity_xform_t(base, np));
+                }
+                return EntityHit(true, t, entity_data[base + 25u], n, entity_data[pal + pi]);
             }
-            return EntityHit(true, t, entity_data[base + 25u], n, entity_data[pal + pi]);
         }
         // Leave the cell: the 4-voxel block when it is empty, else the voxel.
-        let s = select(1, 4, !full);
+        let s = select(1, 4, slot < 0);
         let cmin = (v / s) * s;
         let edge = cmin + select(vec3<i32>(0), vec3<i32>(s), pd > vec3<f32>(0.0));
         let tk = select(vec3<f32>(BIG), (vec3<f32>(edge) - po) * inv, pd != vec3<f32>(0.0));
@@ -289,10 +337,7 @@ fn entity_wire_bar(
         return miss;
     }
     let vol = entity_data[base + 24u];
-    let idx = vol + entity_data[vol + 5u];
-    let pal = vol + entity_data[vol + 6u];
-    let pi = entity_data[idx] & 0xFFu;
-    return EntityHit(true, t_hit, entity_data[base + 25u], -d, entity_data[pal + pi]);
+    return EntityHit(true, t_hit, entity_data[base + 25u], -d, entity_voxel_mat(vol, size, vec3<i32>(0)));
 }
 
 // Intersects an 8-corner large-box frame part (`frame_model` / `ghost_model` > 64) as three
@@ -346,12 +391,8 @@ fn entity_wire_corner(
         return miss;
     }
     let vol = entity_data[base + 24u];
-    let idx = vol + entity_data[vol + 5u];
-    let pal = vol + entity_data[vol + 6u];
     let corner = select(vec3<i32>(0), size - vec3<i32>(1), high_side);
-    let ci = u32(corner.x + size.x * (corner.y + size.y * corner.z));
-    let pi = (entity_data[idx + (ci >> 2u)] >> (8u * (ci & 3u))) & 0xFFu;
-    return EntityHit(true, best_t, entity_data[base + 25u], -d, entity_data[pal + pi]);
+    return EntityHit(true, best_t, entity_data[base + 25u], -d, entity_voxel_mat(vol, size, corner));
 }
 
 fn entity_ghost_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, pixel_angle: f32) -> GhostHit {
@@ -454,7 +495,6 @@ fn entity_ghost_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, pixel_angle: f32
                     let touches = all(min(abs(p_lo - box_lo), abs(p_hi - box_hi)) < vec3<f32>(0.5));
                     if (touches) {
                         let vol = entity_data[base + 24u];
-                        let occ = vol + entity_data[vol + 3u];
                         var high_side = (p_lo + p_hi) > (box_lo + box_hi);
                         let tied = abs((p_lo + p_hi) - (box_lo + box_hi)) < vec3<f32>(0.5);
                         if (any(tied)) {
@@ -469,8 +509,7 @@ fn entity_ghost_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, pixel_angle: f32
                                     sy * (size.y - 1),
                                     sz * (size.z - 1),
                                 );
-                                let bi = u32(p.x + size.x * (p.y + size.y * p.z));
-                                if (entity_bit(occ, bi)) {
+                                if (entity_voxel_occ(vol, size, p)) {
                                     lo_cnt += vec3<u32>(u32(sx == 0), u32(sy == 0), u32(sz == 0));
                                     hi_cnt += vec3<u32>(u32(sx != 0), u32(sy != 0), u32(sz != 0));
                                 }
@@ -478,8 +517,7 @@ fn entity_ghost_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, pixel_angle: f32
                             high_side = select(high_side, hi_cnt > lo_cnt, tied);
                         }
                         let opp = select(size - vec3<i32>(1), vec3<i32>(0), high_side);
-                        let oi = u32(opp.x + size.x * (opp.y + size.y * opp.z));
-                        let hollow = !all(size >= vec3<i32>(2)) || !entity_bit(occ, oi);
+                        let hollow = !all(size >= vec3<i32>(2)) || !entity_voxel_occ(vol, size, opp);
                         if (hollow) {
                             let h = entity_wire_corner(
                                 base, size, high_side, o, d, part_limit, pixel_angle,
@@ -515,7 +553,10 @@ fn entity_pos(o: vec3<f32>, d: vec3<f32>, e: EntityHit) -> vec4<f32> {
 
 fn entity_info(e: EntityHit) -> vec4<u32> {
     let field = e.instance & ((1u << ENTITY_RECORD_BITS) - 1u);
-    let flags = HIT_FOUND | HIT_ENTITY | (field << HIT_INSTANCE_SHIFT);
+    let flags = HIT_FOUND
+        | HIT_ENTITY
+        | ((field & 1023u) << HIT_INSTANCE_SHIFT)
+        | ((field >> 10u) << HIT_AXIS_SHIFT);
     return vec4<u32>(octa16_encode(e.n), e.material, flags);
 }
 

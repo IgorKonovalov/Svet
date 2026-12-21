@@ -6,7 +6,7 @@
 //! `aabb` are recomputed, and the cells that changed come back sorted by `(chunk, slot)`. The
 //! edit itself never touches the grid, and the change feed is not read.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use crate::brick::Brick;
 use crate::coords::{
@@ -56,6 +56,31 @@ impl CoarseCell {
                 });
                 cell
             }
+        }
+    }
+
+    /// Combines a world cell with an external proxy cell (such as sleeping off-grid props,
+    /// ADR-0127), capping solid count at 512.
+    pub fn merge_proxy(self, proxy: Self) -> Self {
+        if proxy.solid == 0 {
+            return self;
+        }
+        if self.solid == 0 {
+            return Self {
+                solid: proxy.solid.min(512),
+                dominant: proxy.dominant,
+            };
+        }
+        let dominant = if proxy.solid > self.solid {
+            proxy.dominant
+        } else if self.solid > proxy.solid {
+            self.dominant
+        } else {
+            self.dominant.min(proxy.dominant)
+        };
+        Self {
+            solid: self.solid.saturating_add(proxy.solid).min(512),
+            dominant,
         }
     }
 }
@@ -119,6 +144,8 @@ impl CellChange {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CoarseGrid {
     cells: HashMap<ChunkCoord, Box<[CoarseCell; CHUNK_BRICKS]>>,
+    /// External proxy occupancy overlaid on top of world bricks (sleeping props, ADR-0127).
+    proxies: BTreeMap<(ChunkCoord, u16), CoarseCell>,
 }
 
 /// The cells of the resident chunk `c`, or `None` when it is not resident.
@@ -166,14 +193,70 @@ impl CoarseGrid {
         }
     }
 
-    /// Drops chunk `c`'s cells.
+    /// Drops chunk `c`'s cells and any proxy entries in it.
     pub fn chunk_evicted(&mut self, c: ChunkCoord) {
         self.cells.remove(&c);
+        self.proxies.retain(|&(chunk, _), _| chunk != c);
     }
 
-    /// The cell of brick `slot` in chunk `chunk`, if the grid holds that chunk.
+    /// The cell of brick `slot` in chunk `chunk`, if the grid holds that chunk, including any
+    /// proxy occupancy overlay.
     pub fn cell(&self, chunk: ChunkCoord, slot: usize) -> Option<CoarseCell> {
-        self.cells.get(&chunk).map(|c| c[slot])
+        let base = self.cells.get(&chunk).map(|c| c[slot])?;
+        match self.proxies.get(&(chunk, slot as u16)) {
+            Some(&p) => Some(base.merge_proxy(p)),
+            None => Some(base),
+        }
+    }
+
+    /// Replaces the proxy occupancy overlay (e.g. sleeping off-grid props) and returns every
+    /// cell in resident chunks whose combined [`CoarseCell`] changed, sorted by `(chunk, slot)`.
+    pub fn set_proxy_cells(&mut self, entries: &[(CellCoord, CoarseCell)]) -> Vec<CellChange> {
+        let mut next: BTreeMap<(ChunkCoord, u16), CoarseCell> = BTreeMap::new();
+        for &(coord, cell) in entries {
+            if cell.solid == 0 {
+                continue;
+            }
+            let (chunk, slot) = coord.split();
+            if !self.cells.contains_key(&chunk) {
+                continue;
+            }
+            let key = (chunk, slot as u16);
+            next.entry(key)
+                .and_modify(|cur| *cur = cur.merge_proxy(cell))
+                .or_insert(CoarseCell {
+                    solid: cell.solid.min(512),
+                    dominant: cell.dominant,
+                });
+        }
+        let mut keys: BTreeSet<(ChunkCoord, u16)> = self.proxies.keys().copied().collect();
+        keys.extend(next.keys().copied());
+        let mut out = Vec::new();
+        for key @ (chunk, slot) in keys {
+            let Some(chunk_cells) = self.cells.get(&chunk) else {
+                continue;
+            };
+            let base = chunk_cells[usize::from(slot)];
+            let before = self
+                .proxies
+                .get(&key)
+                .copied()
+                .map_or(base, |p| base.merge_proxy(p));
+            let after = next
+                .get(&key)
+                .copied()
+                .map_or(base, |p| base.merge_proxy(p));
+            if before != after {
+                out.push(CellChange {
+                    chunk,
+                    slot,
+                    before,
+                    after,
+                });
+            }
+        }
+        self.proxies = next;
+        out
     }
 
     /// The cell at global coordinate `c`, if the grid holds its chunk.
@@ -299,16 +382,21 @@ impl CoarseGrid {
                     .flat_map(move |by| (blo[0]..=bhi[0]).map(move |bx| brick_slot([bx, by, bz])))
             });
             for slot in slots {
-                let after = CoarseCell::of_counted(chunk.brick(slot), &mut stats);
-                let before = cells[slot];
-                if after != before {
-                    cells[slot] = after;
-                    out.push(CellChange {
-                        chunk: coord,
-                        slot: slot as u16,
-                        before,
-                        after,
-                    });
+                let after_base = CoarseCell::of_counted(chunk.brick(slot), &mut stats);
+                let before_base = cells[slot];
+                if after_base != before_base {
+                    cells[slot] = after_base;
+                    let proxy = self.proxies.get(&(coord, slot as u16)).copied();
+                    let before = proxy.map_or(before_base, |p| before_base.merge_proxy(p));
+                    let after = proxy.map_or(after_base, |p| after_base.merge_proxy(p));
+                    if after != before {
+                        out.push(CellChange {
+                            chunk: coord,
+                            slot: slot as u16,
+                            before,
+                            after,
+                        });
+                    }
                 }
             }
         });

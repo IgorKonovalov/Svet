@@ -107,6 +107,11 @@ material a b  # a comment
   hardness 4
   acoustic 0.1 0.6 0
   payload 18446744073709551615
+  density 2500
+  friction 200
+  restitution 64
+  strength 4000
+  debris 4
   flags indestructible translucent
 material plain
 ";
@@ -120,6 +125,10 @@ material plain
     );
     assert_eq!(a.acoustic, [0.1, 0.6, 0.0]);
     assert_eq!(a.payload, u64::MAX);
+    assert_eq!(
+        (a.density, a.friction, a.restitution, a.strength, a.debris),
+        (2500, 200, 64, 4000, 4)
+    );
     assert_eq!(a.flags, MaterialFlags(3));
     assert_eq!(file.rows[1], Material::named("plain"));
     assert_eq!(MaterialFile::parse(&file.canonical()).unwrap(), file);
@@ -152,6 +161,15 @@ fn a_bad_line_names_itself() {
     assert!(e.message.contains("`x`"), "{e}");
     let e = fails("material\n");
     assert_eq!(e.line, 1);
+    let e = fails("material rock\n  friction 300\n");
+    assert_eq!(e.line, 2);
+    assert!(e.message.contains("`300`"), "{e}");
+    let e = fails("material rock\n  density -5\n");
+    assert_eq!(e.line, 2);
+    assert!(e.message.contains("`-5`"), "{e}");
+    let e = fails("material rock\n  debris 1 2\n");
+    assert_eq!(e.line, 2);
+    assert!(e.message.contains("`debris`"), "{e}");
 }
 
 /// Plan 0148 Phase 2: `MaterialFile::parse` refuses files with more than `u16::MAX` (65,535)

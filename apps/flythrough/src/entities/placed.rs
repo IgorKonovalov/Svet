@@ -179,6 +179,8 @@ pub struct Walkers {
     ghosts: Vec<(EntityId, [f32; 4])>,
     /// A rig instance's two poses placed, reused instance to instance.
     rig_scratch: Option<(Pose, Pose)>,
+    /// Rigid-body prop and detached-debris GPU visual cache (`svet-physics`, ADR-0127).
+    pub bodies: super::bodies::BodyVisuals,
 }
 
 impl PartialEq for Walkers {
@@ -493,6 +495,16 @@ impl Walkers {
             (slot.0, slot.1) = (ov.id, h);
             n += usize::from(slot.2.of_into(&ov.model, &ov.pose));
         }
+        for b in self.bodies.entries.values() {
+            let Some(h) = b.handle else { continue };
+            if n == self.displays.len() {
+                self.displays
+                    .push((b.entity_id, h, svet_render::DisplayPose::default()));
+            }
+            let slot = &mut self.displays[n];
+            (slot.0, slot.1) = (b.entity_id, h);
+            n += usize::from(slot.2.of_into(&b.model, &b.pose));
+        }
         self.shown = n;
         self.marks.clear();
         self.ghosts.clear();
@@ -782,6 +794,7 @@ impl Walkers {
         if self.walking {
             out.push_str(" wander");
         }
+        self.bodies.write_hud_suffix(out);
     }
 
     /// The banner's count, `entities <n>/64`.
@@ -880,8 +893,8 @@ mod tests {
         (w.drawn, w.parts, w.over) = (2, 12, 0);
         let mut row = String::new();
         w.write_row(&mut row);
-        assert_eq!(row, "entities 2/64 parts 12/512 over 0");
-        assert_eq!(w.count_words(), "entities 2/64");
+        assert_eq!(row, "entities 2/512 parts 12/2048 over 0");
+        assert_eq!(w.count_words(), "entities 2/512");
         w.remove_newest();
         assert_eq!(w.placed.len(), 1);
         assert_eq!(w.set.len(), 1);
@@ -948,11 +961,14 @@ mod tests {
         };
         assert_eq!(
             row(&w),
-            format!("entities 1/64 parts 6/512 over 0 pool {want_kb}/8192 KB")
+            format!("entities 1/512 parts 6/2048 over 0 pool {want_kb}/32768 KB")
         );
         pool.0.clear();
         assert_eq!(sync_models(&mut w, &mut pool, &table), None);
-        assert_eq!(row(&w), "entities 1/64 parts 6/512 over 0 pool 0/8192 KB");
+        assert_eq!(
+            row(&w),
+            "entities 1/512 parts 6/2048 over 0 pool 0/32768 KB"
+        );
     }
 
     /// `` ` `` shows the count in the banner (`run::keys` passes it to `show_lights`), and the HUD's
@@ -974,14 +990,14 @@ mod tests {
             m.banner(10.0)
                 .unwrap()
                 .lines()
-                .any(|l| l == "entities 2/64")
+                .any(|l| l == "entities 2/512")
         );
         (m.walkers.drawn, m.walkers.parts) = (2, 12);
         let mut rows = String::new();
         m.write_rows(&mut rows);
         assert!(
             rows.lines()
-                .any(|l| l == "entities 2/64 parts 12/512 over 0"),
+                .any(|l| l == "entities 2/512 parts 12/2048 over 0"),
             "{rows}"
         );
     }

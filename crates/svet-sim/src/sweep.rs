@@ -1,7 +1,7 @@
 //! Distance, overlap and the conservative-advancement sweep (ADR-0005), shared by the
 //! cylinder and the sphere (ADR-0062).
 
-use svet_world::{FIXED_ONE, Fixed3, QueryStats, World};
+use svet_world::{FIXED_ONE, Fixed3, MaterialId, QueryStats, World};
 
 use crate::body::{Body, Contact, Key, Shape, SolidBox, Sphere, collect};
 use svet_world::fixed::isqrt;
@@ -148,6 +148,56 @@ pub(crate) fn sweep_region<S: Shape>(body: &S, delta: Fixed3) -> ([i64; 3], [i64
 /// units either way before anything else.
 pub fn sweep(world: &World, body: &Body, delta: Fixed3) -> Sweep {
     sweep_with_stats(world, body, delta).0
+}
+
+/// Additional axis-aligned solid boxes overlaid on top of [`World`] for character sweeps
+/// (such as sleeping off-grid rigid-body props, ADR-0127).
+pub trait Occupancy {
+    /// Appends solid boxes `(min, max, material)` in `Fixed3` overlapping `[lo, hi)` to `out`
+    /// in a deterministic order.
+    fn collect_boxes(
+        &self,
+        lo: [i64; 3],
+        hi: [i64; 3],
+        out: &mut Vec<([i64; 3], [i64; 3], MaterialId)>,
+    );
+}
+
+/// [`overlaps`] against `world` plus extra solid boxes supplied by `occupancy`.
+pub fn overlaps_with_occupancy(world: &World, occupancy: &dyn Occupancy, body: &Body) -> bool {
+    let (lo, hi) = swept_region(body, [0; 3]);
+    let mut boxes = collect(world, lo, hi, &mut QueryStats::default());
+    append_occupancy(occupancy, lo, hi, &mut boxes);
+    overlaps_in(&boxes, body)
+}
+
+/// [`sweep`] against `world` plus extra solid boxes supplied by `occupancy`.
+pub fn sweep_with_occupancy(
+    world: &World,
+    occupancy: &dyn Occupancy,
+    body: &Body,
+    delta: Fixed3,
+) -> Sweep {
+    let delta = bounded(delta);
+    let (lo, hi) = swept_region(body, delta.0);
+    let mut boxes = collect(world, lo, hi, &mut QueryStats::default());
+    append_occupancy(occupancy, lo, hi, &mut boxes);
+    sweep_in(&boxes, body, delta)
+}
+
+fn append_occupancy(
+    occupancy: &dyn Occupancy,
+    lo: [i64; 3],
+    hi: [i64; 3],
+    boxes: &mut Vec<SolidBox>,
+) {
+    let mut extra = Vec::new();
+    occupancy.collect_boxes(lo, hi, &mut extra);
+    for (min, max, material) in extra {
+        if (0..3).all(|k| min[k] < max[k]) {
+            boxes.push(SolidBox { min, max, material });
+        }
+    }
 }
 
 /// [`sweep`] plus the work its region scan did.

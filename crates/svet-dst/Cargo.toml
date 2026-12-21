@@ -14,6 +14,7 @@ workspace = true
 [dependencies]
 svet-world.workspace = true
 svet-net = { workspace = true, features = ["test-support", "sim"] }
+svet-physics.workspace = true
 svet-sim.workspace = true
 
 [[bin]]

@@ -57,8 +57,9 @@ type WindowKey = (usize, Reverse<i64>, u64, Reverse<i64>, Reverse<u32>);
 
 /// The light-sample buffer's ranges: free runs below `high` indexed by start (for `O(log F)`
 /// neighbour coalescing) and by `(len, start)` (for `O(log F)` Best-Fit), each placed chunk's
-/// exact sample span, binned reservation and power, and placed chunks ordered by buffer offset
-/// (`by_start`) for 1D sliding-window eviction without per-focus distance-index rebuilds.
+/// exact sample span, binned reservation and power, and placed plus forgotten-not-yet-freed spans
+/// ordered by buffer offset (`by_start`, `None` marking a pending-free barrier) for 1D
+/// sliding-window eviction without per-focus distance-index rebuilds.
 #[derive(Clone)]
 pub(in crate::gpu_world) struct Ranges {
     samples: u32,
@@ -67,7 +68,7 @@ pub(in crate::gpu_world) struct Ranges {
     free_samples: u64,
     high: u32,
     held: HashMap<ChunkCoord, HeldRange>,
-    by_start: BTreeMap<u32, (u32, ChunkCoord)>,
+    by_start: BTreeMap<u32, (u32, Option<ChunkCoord>)>,
     seg_buf: Vec<(u32, u32, ChunkCoord, i64)>,
     /// Linear-scan Best-Fit and 1D window selection over `free_by_start` and `held`: the
     /// reference the indexed paths are tested against.
@@ -205,7 +206,9 @@ impl Ranges {
                 power: 0.0,
             },
         );
-        self.by_start.insert(start, (cap, coord));
+        if cap > 0 {
+            self.by_start.insert(start, (cap, Some(coord)));
+        }
         start
     }
 
@@ -225,16 +228,26 @@ impl Ranges {
 
         #[cfg(test)]
         if self.linear {
-            let mut entries: Vec<(u32, u32, ChunkCoord)> = self
+            let mut entries: Vec<(u32, u32, Option<ChunkCoord>)> = self
                 .held
                 .iter()
-                .map(|(&c, h)| (h.start, h.cap, c))
+                .filter(|(_, h)| h.cap > 0)
+                .map(|(&c, h)| (h.start, h.cap, Some(c)))
+                .chain(
+                    self.by_start
+                        .iter()
+                        .filter(|(_, (_, entry))| entry.is_none())
+                        .map(|(&s, &(l, _))| (s, l, None)),
+                )
                 .collect();
             entries.sort_unstable_by_key(|&(s, _, _)| s);
-            for (start, len, c) in entries {
+            for (start, len, entry) in entries {
                 *steps += 1;
-                let dist2 = c.distance2(focus);
-                if dist2 > d2 {
+                let far = entry.and_then(|c| {
+                    let dist2 = c.distance2(focus);
+                    (dist2 > d2).then_some((c, dist2))
+                });
+                if let Some((c, dist2)) = far {
                     any_far = true;
                     seg.push((start, len, c, dist2));
                 } else {
@@ -263,10 +276,13 @@ impl Ranges {
             return (best_key.map(|_| best_victims), any_far);
         }
 
-        for (&start, &(len, c)) in &self.by_start {
+        for (&start, &(len, entry)) in &self.by_start {
             *steps += 1;
-            let dist2 = c.distance2(focus);
-            if dist2 > d2 {
+            let far = entry.and_then(|c| {
+                let dist2 = c.distance2(focus);
+                (dist2 > d2).then_some((c, dist2))
+            });
+            if let Some((c, dist2)) = far {
                 any_far = true;
                 seg.push((start, len, c, dist2));
             } else {
@@ -295,10 +311,14 @@ impl Ranges {
         (best_key.map(|_| best_victims), any_far)
     }
 
-    /// Removes `coord`'s range from the placed chunks, without freeing it.
+    /// Removes `coord`'s range from the placed chunks without freeing its span yet: the span
+    /// stays in `by_start` as an un-evictable barrier (`None`) until [`Ranges::free_range`]
+    /// returns it, so a `place` call before that flush cannot assume it is free.
     pub(super) fn forget(&mut self, coord: ChunkCoord) -> Option<Released> {
         let h = self.held.remove(&coord)?;
-        self.by_start.remove(&h.start);
+        if h.cap > 0 {
+            self.by_start.insert(h.start, (h.cap, None));
+        }
         Some(Released {
             start: h.start,
             len: h.len,
@@ -363,6 +383,8 @@ impl Ranges {
         if len == 0 {
             return;
         }
+        let removed = self.by_start.remove(&start);
+        debug_assert_eq!(removed, Some((len, None)));
         if let Some((s, l)) = self.free_before(start) {
             self.take(s, l);
             start = s;
@@ -399,6 +421,16 @@ impl Ranges {
     #[cfg(test)]
     pub(super) fn free_ranges(&self) -> Vec<(u32, u32)> {
         self.free_by_start.iter().map(|(&s, &l)| (s, l)).collect()
+    }
+
+    /// Forgotten spans awaiting `free_range`, ordered by start, for tests.
+    #[cfg(test)]
+    pub(super) fn pending_free_ranges(&self) -> Vec<(u32, u32)> {
+        self.by_start
+            .iter()
+            .filter(|(_, (_, entry))| entry.is_none())
+            .map(|(&s, &(l, _))| (s, l))
+            .collect()
     }
 }
 

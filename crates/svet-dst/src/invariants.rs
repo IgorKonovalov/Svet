@@ -555,3 +555,68 @@ fn set_difference(tier: &str, held: &[ChunkCoord], world: &[ChunkCoord]) -> Stri
         world.len()
     )
 }
+
+/// Counts all non-air voxels in `world` across all resident chunks, keyed by material.
+pub fn world_voxel_census(world: &World) -> BTreeMap<MaterialId, u64> {
+    let mut counts = BTreeMap::new();
+    let mut buf = [AIR; BRICK_VOXELS];
+    for c in world.store().coords() {
+        let Some(chunk) = world.store().get(c) else {
+            continue;
+        };
+        let chunk = chunk.read().unwrap_or_else(PoisonError::into_inner);
+        for brick in chunk.bricks() {
+            brick.decode(&mut buf);
+            for &m in &buf {
+                if m != AIR {
+                    *counts.entry(m).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+    counts
+}
+
+/// Verifies per-material voxel conservation across a physics op (`SpawnBody`, `Detach`,
+/// `BodyStep`, `Settle`): `after_world + after_bodies == before_world + before_bodies + added - removed`
+/// where `added` holds spawned voxels or `SettleResult::gained` and `removed` holds
+/// `SettleResult::lost`.
+pub fn physics_census_conserved(
+    before_world: &BTreeMap<MaterialId, u64>,
+    before_bodies: &BTreeMap<MaterialId, u64>,
+    after_world: &BTreeMap<MaterialId, u64>,
+    after_bodies: &BTreeMap<MaterialId, u64>,
+    added: &[(MaterialId, u32)],
+    removed: &[(MaterialId, u32)],
+) -> Result<(), String> {
+    let mut expected: BTreeMap<MaterialId, i128> = BTreeMap::new();
+    for (&m, &n) in before_world {
+        *expected.entry(m).or_insert(0) += i128::from(n);
+    }
+    for (&m, &n) in before_bodies {
+        *expected.entry(m).or_insert(0) += i128::from(n);
+    }
+    for &(m, n) in added {
+        *expected.entry(m).or_insert(0) += i128::from(n);
+    }
+    for &(m, n) in removed {
+        *expected.entry(m).or_insert(0) -= i128::from(n);
+    }
+    expected.retain(|_, v| *v != 0);
+
+    let mut actual: BTreeMap<MaterialId, i128> = BTreeMap::new();
+    for (&m, &n) in after_world {
+        *actual.entry(m).or_insert(0) += i128::from(n);
+    }
+    for (&m, &n) in after_bodies {
+        *actual.entry(m).or_insert(0) += i128::from(n);
+    }
+    actual.retain(|_, v| *v != 0);
+
+    if expected != actual {
+        return Err(format!(
+            "physics voxel census mismatch: expected {expected:?}, got {actual:?}"
+        ));
+    }
+    Ok(())
+}

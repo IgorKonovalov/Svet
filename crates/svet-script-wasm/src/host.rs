@@ -135,7 +135,10 @@ impl WorkRates {
                     })
                 }
             }
-            Op::Drop { cells, .. } | Op::Remove { cells, .. } | Op::Pile { cells, .. } => {
+            Op::Drop { cells, .. }
+            | Op::Remove { cells, .. }
+            | Op::Pile { cells, .. }
+            | Op::Detach { cells, .. } => {
                 let max_cell = (limits.coord_max.unsigned_abs()
                     / (svet_world::FIXED_ONE as u64 * svet_world::BRICK_EDGE as u64))
                     .min((i32::MAX / svet_world::BRICK_EDGE - 1) as u64);
@@ -149,7 +152,7 @@ impl WorkRates {
                     (cells.len() as u64).saturating_mul(512)
                 }
             }
-            Op::Stamp { .. } => 0,
+            Op::Stamp { .. } | Op::SpawnBody { .. } | Op::BodyStep { .. } | Op::Settle { .. } => 0,
         };
         self.per_call
             .saturating_add(self.per_voxel.saturating_mul(voxels))

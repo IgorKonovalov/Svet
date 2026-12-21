@@ -437,6 +437,7 @@ impl Run {
                 self.stamp();
                 self.say("stamp: sent to the logic");
             }
+            Act::DropProp => self.drop_prop(),
             Act::Crumble => match self.coarse {
                 Some(_) => {
                     self.send(DigInput::Crumble);

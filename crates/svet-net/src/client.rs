@@ -20,7 +20,8 @@
 use std::sync::Arc;
 
 use svet_world::{
-    EditError, Op, OpResult, Prefab, PrefabRegistry, World, WorldWriter, prefab::PrefabCollision,
+    Dynamics, EditError, Op, OpResult, Prefab, PrefabRegistry, World, WorldWriter,
+    prefab::PrefabCollision,
 };
 
 use crate::channel::Channel;
@@ -95,6 +96,7 @@ pub struct Client {
     endpoint: Box<dyn Channel + Send + Sync>,
     desynced: bool,
     prefabs: PrefabRegistry,
+    dynamics: Option<Box<dyn Dynamics>>,
     /// The seq the next announcement should carry.
     next_seq: u32,
     /// Set once the seq `u32::MAX` was taken: no seq follows it.
@@ -134,6 +136,7 @@ impl Client {
             endpoint: Box::new(endpoint),
             desynced: false,
             prefabs: PrefabRegistry::new(),
+            dynamics: None,
             next_seq: 0,
             seqs_ended: false,
             started: false,
@@ -155,6 +158,23 @@ impl Client {
     pub fn owned(world: World, endpoint: impl Channel + Send + Sync + 'static) -> Self {
         let (writer, _) = world.into_writer();
         Self::new(ClientWorld::Owned(writer), endpoint)
+    }
+
+    /// Attaches a deterministic rigid-body [`Dynamics`] handler for an owned client so it
+    /// replays and verifies physics ops in lockstep with the server. Ignored by a shared client.
+    pub fn with_dynamics(mut self, dynamics: Box<dyn Dynamics>) -> Self {
+        self.dynamics = Some(dynamics);
+        self
+    }
+
+    /// Mutable access to the attached [`Dynamics`] handler, if any.
+    pub fn dynamics_mut(&mut self) -> Option<&mut (dyn Dynamics + 'static)> {
+        self.dynamics.as_deref_mut()
+    }
+
+    /// Detaches and returns the attached [`Dynamics`] handler, if any.
+    pub fn take_dynamics(&mut self) -> Option<Box<dyn Dynamics>> {
+        self.dynamics.take()
     }
 
     /// Registers `prefab` for the stamps an owned client applies, and returns its id; a
@@ -340,7 +360,7 @@ impl Client {
         if self.desynced {
             return None;
         }
-        match op.apply(writer, &self.prefabs) {
+        match op.apply_with_dynamics(writer, &self.prefabs, self.dynamics.as_deref_mut()) {
             Ok(ours) => (ours != *theirs).then_some(Some(ours)),
             // The server applied what this world refuses: the worlds differ in residency, or
             // this client lacks the stamp's prefab.

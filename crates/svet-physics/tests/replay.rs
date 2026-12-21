@@ -1,0 +1,603 @@
+//! Phase 3 replay & network lockstep tests for `svet-physics`: 8 seeded 128-tick runs of
+//! `SpawnBody`, `Detach`, `BodyStep` and `Settle` conserving voxel census up to
+//! `SettleResult::{gained, lost}`, replaying bit-identically from `LogFile` bytes and across
+//! `svet_net::mem_pair()` (`Server`, `OwnedClient`, `SharedClient`) with `0` `Desync` errors,
+//! and pinning cross-platform determinism hashes (Plan 0172, `docs/nfr.md` §6).
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use svet_net::{Client, Event, NoLogic, Server, mem_pair};
+use svet_physics::{
+    BodyId, BodyWorld, Q30_ONE, QUAT_Q30_IDENTITY, SolverSettings, quat_q30_from_axis_angle,
+};
+use svet_world::hash::{Fnv1a, SplitMix64};
+use svet_world::layout::BRICK_VOXELS;
+use svet_world::{
+    AIR, CellCoord, ChunkExtent, EditError, FIXED_ONE, Field, Fixed3, FnSource, InputLog, LogFile,
+    Material, MaterialFlags, MaterialId, MaterialTable, Op, OpLog, OpResult, Prefab,
+    PrefabRegistry, UniformSource, VoxelCoord, World,
+};
+
+fn world_census(world: &World) -> BTreeMap<MaterialId, u64> {
+    let mut counts = BTreeMap::new();
+    let mut buf = [AIR; BRICK_VOXELS];
+    for c in world.store().coords() {
+        let Some(chunk) = world.store().get(c) else {
+            continue;
+        };
+        let chunk = chunk.read().unwrap_or_else(|e| e.into_inner());
+        for brick in chunk.bricks() {
+            brick.decode(&mut buf);
+            for &m in &buf {
+                if m != AIR {
+                    *counts.entry(m).or_insert(0) += 1;
+                }
+            }
+        }
+    }
+    counts
+}
+
+fn check_conservation(
+    before_w: &BTreeMap<MaterialId, u64>,
+    before_b: &BTreeMap<MaterialId, u64>,
+    after_w: &BTreeMap<MaterialId, u64>,
+    after_b: &BTreeMap<MaterialId, u64>,
+    added: &[(MaterialId, u32)],
+    removed: &[(MaterialId, u32)],
+) {
+    let mut exp: BTreeMap<MaterialId, i128> = BTreeMap::new();
+    for (&m, &n) in before_w {
+        *exp.entry(m).or_insert(0) += i128::from(n);
+    }
+    for (&m, &n) in before_b {
+        *exp.entry(m).or_insert(0) += i128::from(n);
+    }
+    for &(m, n) in added {
+        *exp.entry(m).or_insert(0) += i128::from(n);
+    }
+    for &(m, n) in removed {
+        *exp.entry(m).or_insert(0) -= i128::from(n);
+    }
+    exp.retain(|_, v| *v != 0);
+
+    let mut act: BTreeMap<MaterialId, i128> = BTreeMap::new();
+    for (&m, &n) in after_w {
+        *act.entry(m).or_insert(0) += i128::from(n);
+    }
+    for (&m, &n) in after_b {
+        *act.entry(m).or_insert(0) += i128::from(n);
+    }
+    act.retain(|_, v| *v != 0);
+    assert_eq!(act, exp, "voxel census conservation violated");
+}
+
+fn generate_seed_ops(seed: u64, pids: [u64; 2]) -> Vec<Op> {
+    let mut rng = SplitMix64(seed ^ 0x1234_5678_9abc_def0);
+    let mut ops = Vec::new();
+    let mut next_id = 1u32;
+    let mut live = Vec::new();
+    let detach_cells = [CellCoord([1, 1, 1]), CellCoord([5, 5, 1])];
+    let mut d_idx = 0usize;
+
+    for tick in 0..128usize {
+        if tick == 0 || (tick % 20 == 0 && live.len() < 6) {
+            let pid = pids[(rng.next_u64() as usize) % pids.len()];
+            let kind = (rng.next_u64() & 1) as u8;
+            let x = rng.range(18, 46) * FIXED_ONE;
+            let y = rng.range(18, 46) * FIXED_ONE;
+            let z = rng.range(18, 32) * FIXED_ONE;
+            let angle = rng.range(-15_000, 15_000) as i32;
+            let rot_q30 = quat_q30_from_axis_angle([0, 1, 0], angle);
+            ops.push(Op::SpawnBody {
+                prefab: pid,
+                kind,
+                pos: Fixed3([x, y, z]),
+                rot_q30,
+                lin_vel: Fixed3([rng.range(-12, 12), rng.range(-12, 12), 0]),
+                ang_vel: [0, 0, 0],
+            });
+            live.push(next_id);
+            next_id += 1;
+        }
+        if (tick == 12 || tick == 52) && d_idx < detach_cells.len() {
+            ops.push(Op::Detach {
+                cells: vec![detach_cells[d_idx]],
+                kind: 1,
+            });
+            d_idx += 1;
+            live.push(next_id);
+            next_id += 1;
+        }
+        ops.push(Op::BodyStep { ticks: 1 });
+        if tick > 32 && tick % 28 == 0 && !live.is_empty() {
+            let idx = (rng.next_u64() as usize) % live.len();
+            let bid = live.remove(idx);
+            ops.push(Op::Settle { body_id: bid });
+        }
+    }
+    ops
+}
+
+fn verify_net_sync(
+    seed: u64,
+    make_world: &impl Fn() -> World,
+    prefabs: &PrefabRegistry,
+    ops: &[Op],
+    voxel_hash: u64,
+) {
+    let (sw, _sr) = make_world().into_writer();
+    let mut server = Server::with_prefabs(sw, prefabs.clone(), Box::new(NoLogic), seed)
+        .with_dynamics(Box::new(BodyWorld::new(SolverSettings::default())));
+    let (s_own, c_own) = mem_pair();
+    let (s_shr, c_shr) = mem_pair();
+    server.attach(s_own);
+    server.attach(s_shr);
+    let mut owned = Client::owned(make_world(), c_own)
+        .with_dynamics(Box::new(BodyWorld::new(SolverSettings::default())));
+    for (_, p) in prefabs.iter() {
+        owned.register_prefab(Arc::clone(p)).unwrap();
+    }
+    let mut shared = Client::shared(Arc::clone(server.world()), c_shr);
+    let mut applied_shared = 0usize;
+    for op in ops {
+        server.submit(op.clone());
+        server.tick();
+        for ev in owned.poll() {
+            assert!(
+                !matches!(ev, Event::Desync { .. }),
+                "seed {seed} unexpected Desync: {ev:?}"
+            );
+        }
+        for ev in shared.poll() {
+            if matches!(ev, Event::Applied { .. }) {
+                applied_shared += 1;
+            }
+        }
+    }
+    assert!(!owned.desynced());
+    assert!(applied_shared > 128);
+    assert_eq!(server.world().voxel_hash(), voxel_hash);
+    assert_eq!(owned.world().voxel_hash(), voxel_hash);
+}
+
+fn run_seed(seed: u64) -> (u64, u64, u64) {
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        density: 2000,
+        friction: 140,
+        restitution: 20,
+        ..Material::named("stone")
+    });
+    let wood = table.push(Material {
+        density: 900,
+        friction: 150,
+        restitution: 30,
+        ..Material::named("wood")
+    });
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+    let make_world = || {
+        let mut rng = SplitMix64(seed ^ 0x7265_706c_6179);
+        let shift = (rng.range(0, 2) as i32) * 8;
+        World::generate_with_threads(
+            extent,
+            &FnSource(|[x, y, z]: [i32; 3]| {
+                if z < 8 {
+                    stone
+                } else if z < 16
+                    && ((x >= 8 + shift && x < 16 + shift && (8..16).contains(&y))
+                        || ((40..48).contains(&x) && (40..48).contains(&y)))
+                {
+                    wood
+                } else {
+                    AIR
+                }
+            }),
+            &table,
+            1,
+        )
+    };
+
+    let mut prefabs = PrefabRegistry::new();
+    let p1 = Arc::new(Prefab::new([4, 4, 4], vec![wood; 64], None));
+    let p2 = Arc::new(Prefab::new([8, 4, 4], vec![stone; 128], None));
+    let pids = [prefabs.register(p1).unwrap(), prefabs.register(p2).unwrap()];
+    let ops = generate_seed_ops(seed, pids);
+
+    // 1. Direct run checking per-op voxel census conservation.
+    let (mut writer, _r) = make_world().into_writer();
+    let mut bw = BodyWorld::new(SolverSettings::default());
+    let mut log = OpLog::new();
+    for (i, op) in ops.iter().enumerate() {
+        let bw_before = bw.voxel_census();
+        let w_before = world_census(writer.world());
+        let Ok(res) = op.apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw)) else {
+            continue;
+        };
+        log.push(i as u64, op.clone());
+        let bw_after = bw.voxel_census();
+        let w_after = world_census(writer.world());
+        match &res {
+            OpResult::SpawnBody(s) => {
+                check_conservation(&w_before, &bw_before, &w_after, &bw_after, &s.voxels, &[]);
+            }
+            OpResult::Detach(_) | OpResult::BodyStep(_) => {
+                check_conservation(&w_before, &bw_before, &w_after, &bw_after, &[], &[]);
+            }
+            OpResult::Settle(s) => {
+                check_conservation(
+                    &w_before, &bw_before, &w_after, &bw_after, &s.gained, &s.lost,
+                );
+            }
+            _ => {}
+        }
+    }
+    let voxel_hash = writer.world().voxel_hash();
+    let body_hash = bw.state_hash();
+
+    // 2. LogFile byte round-trip + bit-identical replay.
+    let file = LogFile {
+        seed,
+        source_version: 1,
+        extent,
+        prefabs: prefabs.subset(log.prefab_ids()),
+        ops: log,
+        inputs: InputLog::new(),
+        materials: Vec::new(),
+    };
+    let bytes = file.encode();
+    let decoded = LogFile::decode(&bytes).expect("LogFile decodes");
+    let (mut rw, _rr) = make_world().into_writer();
+    let mut rbw = BodyWorld::new(SolverSettings::default());
+    for res in decoded.replay(&mut rw, Some(&mut rbw)) {
+        res.expect("replayed op succeeds");
+    }
+    assert_eq!(rw.world().voxel_hash(), voxel_hash);
+    assert_eq!(rbw.state_hash(), body_hash);
+
+    // 3. svet_net::mem_pair() lockstep replication (Server + OwnedClient + SharedClient).
+    verify_net_sync(seed, &make_world, &prefabs, &ops, voxel_hash);
+
+    let mut h = Fnv1a::default();
+    h.write(&voxel_hash.to_le_bytes());
+    h.write(&body_hash.to_le_bytes());
+    h.write(&bytes);
+    (voxel_hash, body_hash, h.finish())
+}
+
+#[test]
+fn eight_seeded_runs_replay_and_sync_bit_identically() {
+    let mut batch = Fnv1a::default();
+    for seed in 1u64..=8 {
+        let (_vh, _bh, ch) = run_seed(seed);
+        batch.write(&ch.to_le_bytes());
+    }
+    let batch_hash = batch.finish();
+    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0172 Phase 3/4, LOG_FORMAT 4).
+    assert_eq!(batch_hash, 0xc658_2b30_5c3d_4c36);
+}
+
+/// Detaching a shoreline cell containing both solid rock/wood and `MaterialFlags::LIQUID`
+/// voxels (with adjacent liquid outside the cell) must preserve every liquid voxel, never
+/// trigger hydrostatic flooding into `DetachResult::detached`, and conserve the voxel census
+/// voxel-for-voxel across every material.
+#[test]
+fn detach_conserves_liquid_and_solid_voxel_census() {
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        density: 2000,
+        ..Material::named("stone")
+    });
+    let wood = table.push(Material {
+        density: 900,
+        ..Material::named("wood")
+    });
+    let water = table.push(Material {
+        flags: MaterialFlags::LIQUID,
+        density: 1000,
+        ..Material::named("water")
+    });
+
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+    // Cell (1, 1, 1) covers voxels [8..16, 8..16, 8..16]. Fill z=8..12 with water across the
+    // shoreline (x=4..20, y=4..20), except a pier of stone (z=8..11, x=10..14, y=10..14) and
+    // wood (z=11..14, x=10..14, y=10..14) inside cell (1, 1, 1).
+    let world = World::generate_with_threads(
+        extent,
+        &FnSource(|[x, y, z]: [i32; 3]| {
+            if (10..14).contains(&x) && (10..14).contains(&y) {
+                if (8..11).contains(&z) {
+                    return stone;
+                }
+                if (11..14).contains(&z) {
+                    return wood;
+                }
+            }
+            if (4..20).contains(&x) && (4..20).contains(&y) && (8..12).contains(&z) {
+                return water;
+            }
+            AIR
+        }),
+        &table,
+        1,
+    );
+
+    let (mut writer, _r) = world.into_writer();
+    let mut bw = BodyWorld::new(SolverSettings::default());
+    let prefabs = PrefabRegistry::new();
+
+    let w_before = world_census(writer.world());
+    let bw_before = bw.voxel_census();
+    let water_before = w_before.get(&water).copied().unwrap_or(0);
+    assert!(water_before > 0);
+
+    let res = Op::Detach {
+        cells: vec![CellCoord([1, 1, 1])],
+        kind: 1,
+    }
+    .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+    .expect("detach succeeds");
+
+    let OpResult::Detach(det) = res else {
+        panic!("expected OpResult::Detach, got {res:?}");
+    };
+    assert_ne!(det.body_id, 0);
+    assert_eq!(det.detached, vec![(stone, 48), (wood, 48)]);
+
+    let w_after = world_census(writer.world());
+    let bw_after = bw.voxel_census();
+    // Liquid is untouched both inside the detached cell and in the surrounding lake.
+    assert_eq!(w_after.get(&water).copied().unwrap_or(0), water_before);
+    assert_eq!(
+        writer.world().material_at(VoxelCoord([8, 8, 8])),
+        Some(water)
+    );
+    assert_eq!(
+        writer.world().material_at(VoxelCoord([10, 10, 8])),
+        Some(AIR)
+    );
+    // Exact per-material voxel conservation across world + bodies.
+    check_conservation(&w_before, &bw_before, &w_after, &bw_after, &[], &[]);
+    assert_eq!(bw_after.get(&stone).copied(), Some(48));
+    assert_eq!(bw_after.get(&wood).copied(), Some(48));
+    assert_eq!(bw_after.get(&water), None);
+}
+
+/// Hostile wire inputs on `Op::SpawnBody` and `Op::Detach` must return `EditError::OutOfRange`
+/// or normalize/clamp deterministically with zero panics, overflows or huge allocations.
+#[test]
+fn hostile_wire_inputs_are_refused_or_clamped_safely() {
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        density: 2000,
+        ..Material::named("stone")
+    });
+    // 17 chunks along X (voxels 0..1088) so two resident cells span > edit_axis_max (1024).
+    let extent = ChunkExtent::new([0, 0, 0], [17, 1, 1]);
+    let world = World::generate_with_threads(extent, &UniformSource(stone), &table, 1);
+    let (mut writer, _r) = world.into_writer();
+    let mut bw = BodyWorld::new(SolverSettings::default());
+    let mut prefabs = PrefabRegistry::new();
+    let pid = prefabs
+        .register(Arc::new(Prefab::new([4, 4, 4], vec![stone; 64], None)))
+        .unwrap();
+
+    // 1. Extreme SpawnBody positions rejected with Field::Coord.
+    for bad_pos in [
+        Fixed3([i64::MAX, 0, 0]),
+        Fixed3([0, i64::MIN, 0]),
+        Fixed3([0, 0, (1i64 << 30) + 1]),
+    ] {
+        let err = Op::SpawnBody {
+            prefab: pid,
+            kind: 0,
+            pos: bad_pos,
+            rot_q30: QUAT_Q30_IDENTITY,
+            lin_vel: Fixed3([0; 3]),
+            ang_vel: [0; 3],
+        }
+        .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+        .unwrap_err();
+        assert_eq!(err, EditError::OutOfRange { what: Field::Coord });
+    }
+    assert!(bw.bodies().is_empty());
+
+    // 2. Extreme SpawnBody velocities + zero quaternion clamped/normalized safely and step cleanly.
+    let res = Op::SpawnBody {
+        prefab: pid,
+        kind: 0,
+        pos: Fixed3([32 * FIXED_ONE, 32 * FIXED_ONE, 32 * FIXED_ONE]),
+        rot_q30: [0, 0, 0, 0],
+        lin_vel: Fixed3([i64::MAX, i64::MIN, i64::MAX]),
+        ang_vel: [i32::MAX, i32::MIN, i32::MAX],
+    }
+    .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+    .expect("clamped spawn succeeds");
+    let OpResult::SpawnBody(s1) = res else {
+        panic!("expected SpawnBody");
+    };
+    let b1 = bw.get(BodyId(s1.body_id)).expect("body exists");
+    assert_eq!(b1.rot_q30, QUAT_Q30_IDENTITY);
+    let max_lin = bw.settings().max_linear_speed;
+    let max_ang = bw.settings().max_angular_speed;
+    assert_eq!(b1.lin_vel, Fixed3([max_lin, -max_lin, max_lin]));
+    assert_eq!(b1.ang_vel, [max_ang, -max_ang, max_ang]);
+
+    // 3. Extreme non-unit quaternion normalizes cleanly to unit Q30 length.
+    let res2 = Op::SpawnBody {
+        prefab: pid,
+        kind: 1,
+        pos: Fixed3([100 * FIXED_ONE, 32 * FIXED_ONE, 32 * FIXED_ONE]),
+        rot_q30: [i32::MIN, i32::MAX, i32::MIN, i32::MAX],
+        lin_vel: Fixed3([0; 3]),
+        ang_vel: [0; 3],
+    }
+    .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+    .expect("extreme quat spawn succeeds");
+    let OpResult::SpawnBody(s2) = res2 else {
+        panic!("expected SpawnBody");
+    };
+    let b2 = bw.get(BodyId(s2.body_id)).expect("body 2 exists");
+    let q_norm2: i128 = b2
+        .rot_q30
+        .iter()
+        .map(|&c| i128::from(c) * i128::from(c))
+        .sum();
+    let unit2 = i128::from(Q30_ONE) * i128::from(Q30_ONE);
+    assert!(
+        (q_norm2 - unit2).abs() < (unit2 >> 20),
+        "normalized quat not unit: {q_norm2} vs {unit2}"
+    );
+    Op::BodyStep { ticks: 4 }
+        .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+        .expect("stepping clamped bodies succeeds");
+
+    // 4. Detach with > 4096 cells rejected before touching the world.
+    let before_hash = writer.world().voxel_hash();
+    let too_many = vec![CellCoord([0, 0, 0]); 4097];
+    let err = Op::Detach {
+        cells: too_many,
+        kind: 1,
+    }
+    .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+    .unwrap_err();
+    assert_eq!(
+        err,
+        EditError::OutOfRange {
+            what: Field::RegionCells
+        }
+    );
+
+    // 5. Detach with out-of-range cell coordinates rejected with Field::Coord.
+    for bad_cell in [CellCoord([i32::MAX, 0, 0]), CellCoord([i32::MIN, 0, 0])] {
+        let err = Op::Detach {
+            cells: vec![bad_cell],
+            kind: 1,
+        }
+        .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+        .unwrap_err();
+        assert_eq!(err, EditError::OutOfRange { what: Field::Coord });
+    }
+
+    // 6. Detach with two far-apart resident cells (span 1088 > edit_axis_max) rejected cleanly.
+    let err = Op::Detach {
+        cells: vec![CellCoord([0, 0, 0]), CellCoord([135, 0, 0])],
+        kind: 1,
+    }
+    .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+    .unwrap_err();
+    assert_eq!(
+        err,
+        EditError::OutOfRange {
+            what: Field::EditExtent
+        }
+    );
+    assert_eq!(writer.world().voxel_hash(), before_hash);
+}
+
+/// Detaching a severed rock top whose lowest layer shares an `8^3` brick with an anchored stump
+/// (plus `LIQUID` water in the air gap inside that same brick) must extract ONLY the isolated
+/// floating top into the rigid body, leave the anchored stump and water completely untouched,
+/// conserve voxel census voxel-for-voxel, and let the detached piece fall onto the stump.
+#[test]
+fn detach_split_brick_preserves_anchored_stump_and_liquid_and_conserves_census() {
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        density: 2000,
+        friction: 140,
+        restitution: 20,
+        ..Material::named("stone")
+    });
+    let water = table.push(Material {
+        flags: MaterialFlags::LIQUID,
+        density: 1000,
+        ..Material::named("water")
+    });
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+    // Floor z=0..8, anchored stump [32..40, 32..40, 8..26], water in the gap z=26..30,
+    // severed top [32..40, 32..40, 30..44]. Cell (4, 4, 3) (z=24..32) holds ALL THREE:
+    // stump (z=24..26 = 128 stone), water (z=26..30 = 256 water), floating top (z=30..32 = 128 stone).
+    let world = World::generate_with_threads(
+        extent,
+        &FnSource(|[x, y, z]: [i32; 3]| {
+            if z < 8 {
+                stone
+            } else if (32..40).contains(&x) && (32..40).contains(&y) {
+                if (8..26).contains(&z) || (30..44).contains(&z) {
+                    stone
+                } else if (26..30).contains(&z) {
+                    water
+                } else {
+                    AIR
+                }
+            } else {
+                AIR
+            }
+        }),
+        &table,
+        1,
+    );
+    let (mut writer, _r) = world.into_writer();
+    let mut bw = BodyWorld::new(SolverSettings::default());
+    let prefabs = PrefabRegistry::new();
+
+    let w_before = world_census(writer.world());
+    let bw_before = bw.voxel_census();
+    let res = Op::Detach {
+        cells: vec![
+            CellCoord([4, 4, 3]),
+            CellCoord([4, 4, 4]),
+            CellCoord([4, 4, 5]),
+        ],
+        kind: 1,
+    }
+    .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+    .expect("split-brick detach succeeds");
+    let OpResult::Detach(det) = res else {
+        panic!("expected Detach, got {res:?}");
+    };
+    // Floating top is 8 * 8 * 14 = 896 stone voxels; anchored stump (z=24..26) and water stay!
+    assert_ne!(det.body_id, 0);
+    assert_eq!(det.detached, vec![(stone, 896)]);
+    assert_eq!(
+        writer
+            .world()
+            .count_in_box([32, 32, 30], [39, 39, 43])
+            .unwrap(),
+        vec![(AIR, 896)]
+    );
+    assert_eq!(
+        writer
+            .world()
+            .count_in_box([32, 32, 24], [39, 39, 25])
+            .unwrap(),
+        vec![(stone, 128)],
+        "anchored stump inside split brick must stay intact"
+    );
+    assert_eq!(
+        writer
+            .world()
+            .count_in_box([32, 32, 26], [39, 39, 29])
+            .unwrap(),
+        vec![(water, 256)],
+        "liquid inside split brick must stay intact"
+    );
+    let w_after = world_census(writer.world());
+    let bw_after = bw.voxel_census();
+    check_conservation(&w_before, &bw_before, &w_after, &bw_after, &[], &[]);
+    assert_eq!(bw_after.get(&stone), Some(&896));
+    assert_eq!(bw_after.get(&water), None);
+
+    // Stepping gravity drops the detached body downward through the water onto the stump.
+    let bid = BodyId(det.body_id);
+    let start_z = bw.get(bid).unwrap().pos.0[2];
+    for _ in 0..80 {
+        bw.step(writer.world());
+    }
+    let end_z = bw.get(bid).unwrap().pos.0[2];
+    assert!(
+        end_z < start_z - 2 * FIXED_ONE,
+        "detached body should fall onto stump: start_z={start_z} end_z={end_z}"
+    );
+}

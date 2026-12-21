@@ -79,6 +79,9 @@ fn every_kind_applies_through_the_server_and_replays() {
                     .pile_rubble(cells, *rubble, *count, *max_depth)
                     .unwrap(),
             ),
+            Op::SpawnBody { .. } | Op::Detach { .. } | Op::BodyStep { .. } | Op::Settle { .. } => {
+                unreachable!("slab_session emits world ops only")
+            }
         })
         .collect();
 
@@ -377,4 +380,60 @@ fn registering_the_same_prefab_twice_keeps_one() {
     assert_eq!(server.register_prefab(vault()), Ok(id));
     assert_eq!(server.prefabs().len(), 1);
     assert_eq!(server.prefabs().get(id).map(|p| p.id()), Some(id));
+}
+
+/// Idle ticks incrementally drain streamed chunks into `Server::coarse` in bounded batches,
+/// and an active tick (carrying an op) finishes draining any remaining backlog immediately.
+#[test]
+fn idle_ticks_amortize_streamed_coarse_sync() {
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material::named("stone"));
+    let (writer, mut residency) = World::new(&table).into_writer();
+    let mut server = Server::new(writer, Box::new(NoLogic), 0);
+    assert!(server.coarse().is_empty());
+
+    let cfg = StreamConfig {
+        residency: stream::Residency {
+            r_full: 3,
+            r_lod: 3,
+            hysteresis: 1,
+            clip: None,
+        },
+        workers: 2,
+        persist: persist::PersistConfig::default(),
+    };
+    let mut streamer = Streamer::new(Arc::new(UniformSource(stone)), cfg);
+    streamer.update(&[VoxelCoord([0, 0, 0])]);
+    streamer.wait_idle(&mut residency);
+
+    let total = server.world().store().len();
+    assert!(
+        total > 100,
+        "expected > 100 streamed chunks to exceed one idle batch, got {total}"
+    );
+
+    // One idle tick drains at most one bounded batch (<= 64) rather than stalling for all chunks.
+    server.tick();
+    let after_one = server.coarse().chunks().len();
+    assert!(
+        after_one > 0 && after_one <= 64,
+        "expected bounded idle batch in 1..=64, got {after_one}"
+    );
+
+    // A second idle tick makes forward progress on the backlog.
+    server.tick();
+    let after_two = server.coarse().chunks().len();
+    assert!(
+        after_two > after_one && after_two <= 128,
+        "expected second idle batch to advance coarse grid ({after_one} -> {after_two})"
+    );
+
+    // An active tick drains any remaining backlog completely before running the op.
+    server.submit(Op::Edit(EditOp::box_(
+        Fixed3([0, 0, 0]),
+        Fixed3([FIXED_ONE, FIXED_ONE, FIXED_ONE]),
+        Mode::Carve,
+    )));
+    server.tick();
+    assert_eq!(*server.coarse(), CoarseGrid::build(server.world()));
 }

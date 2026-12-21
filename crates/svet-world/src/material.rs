@@ -106,13 +106,25 @@ pub struct Material {
     /// The alpha the renderer composites a `TRANSLUCENT` voxel at, in `[0, 1]`; ignored
     /// without the flag.
     pub opacity: f32,
+    /// Integer mass per solid voxel read by rigid-body dynamics (ADR-0127); default `1000`.
+    pub density: u16,
+    /// Coulomb friction coefficient in `1/256` units (`0..=255`); default `128` (`0.5`).
+    pub friction: u8,
+    /// Coefficient of restitution in `1/256` units (`0..=255`); default `25` (`~0.1`).
+    pub restitution: u8,
+    /// Integer structural strength for overhang and impact fracture (ADR-0127); default `1000`.
+    pub strength: u16,
+    /// Material id spawned as rubble/debris when voxels of this row break; [`AIR`] means none.
+    pub debris: MaterialId,
     /// Metric optical properties when [`MaterialFlags::LIQUID`] is set; `None` for non-liquid
     /// rows (ADR-0029).
     pub liquid: Option<LiquidOptics>,
 }
 
 impl Material {
-    /// A grey, rough, non-emissive row with no flags and opacity 1.
+    /// A grey, rough, non-emissive row with no flags, opacity 1 and default integer physics
+    /// fields (`density = 1000`, `friction = 128`, `restitution = 25`, `strength = 1000`,
+    /// `debris = AIR`).
     pub fn named(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
@@ -124,6 +136,11 @@ impl Material {
             acoustic: [0.0; 3],
             payload: 0,
             opacity: 1.0,
+            density: 1000,
+            friction: 128,
+            restitution: 25,
+            strength: 1000,
+            debris: AIR,
             liquid: None,
         }
     }
@@ -246,7 +263,6 @@ impl Material {
             None
         };
         Ok(Self {
-            name,
             albedo,
             roughness,
             emission,
@@ -256,6 +272,7 @@ impl Material {
             payload,
             opacity,
             liquid,
+            ..Self::named(name)
         })
     }
 }

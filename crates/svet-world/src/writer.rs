@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use crate::collapse::{DropResult, PileResult, RemoveResult};
 use crate::edit::{EditError, EditOp, EditResult};
-use crate::log::{LogFile, OpLog, OpResult};
+use crate::log::{Dynamics, LogFile, OpLog, OpResult};
 use crate::material::{Material, MaterialId};
 use crate::prefab::{Prefab, PrefabRegistry, Rot};
 use crate::{CellCoord, VoxelCoord, World};
@@ -230,6 +230,27 @@ impl WorldWriter {
         prefabs: &PrefabRegistry,
     ) -> Vec<Result<OpResult, EditError>> {
         self.world.replay(log, prefabs)
+    }
+
+    /// [`WorldWriter::replay`] with a [`Dynamics`] handler attached so physics ops (`SpawnBody`,
+    /// `Detach`, `BodyStep`, `Settle`) apply and world edits wake resting bodies.
+    pub fn replay_with_dynamics(
+        &mut self,
+        log: &OpLog,
+        prefabs: &PrefabRegistry,
+        dynamics: &mut dyn Dynamics,
+    ) -> Vec<Result<OpResult, EditError>> {
+        let mut entries: Vec<(u32, &crate::log::Op)> = log
+            .entries()
+            .iter()
+            .filter_map(|e| e.op().map(|op| (e.seq(), op)))
+            .collect();
+        entries.sort_by_key(|(seq, _)| *seq);
+        let mut results = Vec::with_capacity(entries.len());
+        for (_, op) in entries {
+            results.push(op.apply_with_dynamics(self, prefabs, Some(dynamics)));
+        }
+        results
     }
 
     /// Appends `file.materials` to the world's material table, then replays `file.ops` against

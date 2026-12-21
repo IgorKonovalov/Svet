@@ -3,7 +3,7 @@
 //! the server's tick host answers through too.
 
 use svet_world::{
-    Anchors, CellCoord, CoarseGrid, EditError, Fixed3, Hit, MaterialId, Op, OpResult,
+    Anchors, CellCoord, CoarseGrid, Dynamics, EditError, Fixed3, Hit, MaterialId, Op, OpResult,
     PrefabRegistry, Region, SupportSettings, VoxelCoord, World, WorldWriter,
     find_unsupported_with_stats,
 };
@@ -18,6 +18,10 @@ struct SupportView<'a> {
     grid: &'a CoarseGrid,
     params: &'a SupportSettings,
     anchors: &'a [CellCoord],
+    /// When true (a `Dynamics` handler supporting split-brick `Op::Detach` is attached),
+    /// `unsupported` falls back to bit-parallel voxel 6-connectivity when coarse brick
+    /// connectivity misses a severed piece across partial bricks.
+    voxel_fallback: bool,
 }
 
 /// The read side of a host on a world: the queries, from the world, the support view and the
@@ -32,14 +36,15 @@ impl<'a> WorldView<'a> {
     /// The queries on `world`, the support query on `support` when given.
     pub(crate) fn new(
         world: &'a World,
-        support: Option<(&'a CoarseGrid, &'a SupportSettings, &'a [CellCoord])>,
+        support: Option<(&'a CoarseGrid, &'a SupportSettings, &'a [CellCoord], bool)>,
     ) -> Self {
         Self {
             world,
-            support: support.map(|(grid, params, anchors)| SupportView {
+            support: support.map(|(grid, params, anchors, voxel_fallback)| SupportView {
                 grid,
                 params,
                 anchors,
+                voxel_fallback,
             }),
         }
     }
@@ -82,7 +87,12 @@ impl<'a> WorldView<'a> {
         let anchors = Anchors {
             explicit: s.anchors,
         };
-        find_unsupported_with_stats(self.world, s.grid, s.params, &anchors, changed)
+        if s.voxel_fallback {
+            s.params
+                .find_unsupported_or_disconnected_with_stats(self.world, s.grid, &anchors, changed)
+        } else {
+            find_unsupported_with_stats(self.world, s.grid, s.params, &anchors, changed)
+        }
     }
 }
 
@@ -90,11 +100,22 @@ impl<'a> WorldView<'a> {
 /// prefabs (none unless [`WorldHost::with_prefabs`]) and keeps no log and no grid current. The
 /// support query runs only with [`WorldHost::with_support`]; without it `unsupported` reads no
 /// regions.
-#[derive(Debug)]
 pub struct WorldHost<'a> {
     writer: &'a mut WorldWriter,
     prefabs: Option<&'a PrefabRegistry>,
     support: Option<SupportView<'a>>,
+    dynamics: Option<&'a mut dyn Dynamics>,
+}
+
+impl std::fmt::Debug for WorldHost<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorldHost")
+            .field("writer", &self.writer)
+            .field("has_prefabs", &self.prefabs.is_some())
+            .field("has_support", &self.support.is_some())
+            .field("has_dynamics", &self.dynamics.is_some())
+            .finish()
+    }
 }
 
 impl<'a> WorldHost<'a> {
@@ -104,6 +125,16 @@ impl<'a> WorldHost<'a> {
             writer,
             prefabs: None,
             support: None,
+            dynamics: None,
+        }
+    }
+
+    /// The same host, delegating rigid-body ops (`SpawnBody`, `Detach`, `BodyStep`, `Settle`)
+    /// to `dynamics`.
+    pub fn with_dynamics(self, dynamics: &'a mut dyn Dynamics) -> Self {
+        Self {
+            dynamics: Some(dynamics),
+            ..self
         }
     }
 
@@ -123,11 +154,13 @@ impl<'a> WorldHost<'a> {
         params: &'a SupportSettings,
         anchors: &'a [CellCoord],
     ) -> Self {
+        let voxel_fallback = self.dynamics.is_some();
         Self {
             support: Some(SupportView {
                 grid,
                 params,
                 anchors,
+                voxel_fallback,
             }),
             ..self
         }
@@ -139,19 +172,23 @@ impl<'a> WorldHost<'a> {
     }
 
     fn view(&self) -> WorldView<'_> {
+        let support = self.support.map(|s| SupportView {
+            voxel_fallback: self.dynamics.is_some(),
+            ..s
+        });
         WorldView {
             world: self.writer.world(),
-            support: self.support,
+            support,
         }
     }
 }
 
 impl Host for WorldHost<'_> {
     fn apply(&mut self, op: Op) -> Result<OpResult, EditError> {
-        match self.prefabs {
-            Some(p) => op.apply(self.writer, p),
-            None => op.apply(self.writer, &PrefabRegistry::new()),
-        }
+        let empty = PrefabRegistry::new();
+        let prefabs = self.prefabs.unwrap_or(&empty);
+        let dyn_ref = self.dynamics.as_deref_mut();
+        op.apply_with_dynamics(self.writer, prefabs, dyn_ref)
     }
 
     fn material_at(&self, v: VoxelCoord) -> Option<MaterialId> {

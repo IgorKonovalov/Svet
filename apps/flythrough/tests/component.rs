@@ -120,18 +120,20 @@ fn a_bench_applies_the_same_ops_natively_and_as_a_component() {
     assert_eq!(wasm.world().voxel_hash(), native.world().voxel_hash());
 }
 
-/// A host that carves for any edit, reports one region after it, and answers drops and piles
-/// with the results it holds, of whatever kind.
+/// A host that carves for any edit, reports one region after it, and answers detach,
+/// body-step and settle with the results it holds, of whatever kind.
 struct Answers {
-    drop: OpResult,
-    pile: OpResult,
+    detach: OpResult,
+    step: OpResult,
+    settle: OpResult,
 }
 
 impl svet_net::Host for Answers {
     fn apply(&mut self, op: Op) -> Result<OpResult, EditError> {
         Ok(match op {
-            Op::Drop { .. } => self.drop.clone(),
-            Op::Pile { .. } => self.pile.clone(),
+            Op::Detach { .. } => self.detach.clone(),
+            Op::BodyStep { .. } => self.step.clone(),
+            Op::Settle { .. } => self.settle.clone(),
             _ => OpResult::Edit(EditResult {
                 changed_from: vec![(3, 1)],
                 touched: Vec::new(),
@@ -161,12 +163,10 @@ impl svet_net::Host for Answers {
     }
 }
 
-/// The component's lines for a dig tick, then for the tick its region first falls in, on
-/// `host`; the component reports no error.
-fn component_fall_lines(host: &mut Answers) -> Vec<String> {
-    let mut logic = component();
-    logic.init(host, 0);
-    assert_eq!(logic.take_error(), None);
+/// As a component, a detach or settle answered with a result of the wrong kind is refused in
+/// the logic's lines, as natively, and the component does not trap.
+#[test]
+fn the_component_refuses_a_result_of_the_wrong_kind_without_trapping() {
     let dig = DigInput::Dig {
         origin: Fixed3([0; 3]),
         dir: [256, 0, 0],
@@ -176,49 +176,63 @@ fn component_fall_lines(host: &mut Answers) -> Vec<String> {
         client: 0,
         bytes: dig.encode(),
     };
-    let out = logic.tick(host, 0, &[input]);
+
+    let mut host = Answers {
+        detach: OpResult::Pile(PileResult::default()),
+        step: OpResult::Pile(PileResult::default()),
+        settle: OpResult::Pile(PileResult::default()),
+    };
+    let mut logic = component();
+    logic.init(&mut host, 0);
     assert_eq!(logic.take_error(), None);
-    assert!(String::from_utf8_lossy(&out.broadcast).contains("region "));
-    let out = logic.tick(host, 1, &[]);
+    let out = logic.tick(&mut host, 0, std::slice::from_ref(&input));
     assert_eq!(logic.take_error(), None, "the component trapped");
-    String::from_utf8(out.broadcast)
+    let lines: Vec<String> = String::from_utf8(out.broadcast)
         .unwrap()
         .lines()
         .map(str::to_owned)
-        .collect()
-}
-
-/// As a component, a drop answered with a pile result and a pile answered with a drop result
-/// are refused in the logic's lines, as natively, and the component does not trap.
-#[test]
-fn the_component_refuses_a_result_of_the_wrong_kind_without_trapping() {
-    let mut host = Answers {
-        drop: OpResult::Pile(PileResult::default()),
-        pile: OpResult::Pile(PileResult::default()),
-    };
+        .collect();
     assert_eq!(
-        component_fall_lines(&mut host),
+        lines,
         [
-            "op 0 dropped",
-            "drop refused: the host answered a drop with a pile result, after 0 ticks, fell 0 \
-             voxels"
+            "op 0 carved",
+            "region 1 3:512",
+            "op 1 detached",
+            "detach refused: the host answered a detach with a pile result"
         ]
     );
+
     let mut host = Answers {
-        drop: OpResult::Drop(DropResult {
-            dropped: 1,
-            crushed: vec![(3, 5)],
-            ..DropResult::default()
+        detach: OpResult::Detach(DetachResult {
+            body_id: 7,
+            detached: vec![(3, 512)],
+            ..DetachResult::default()
         }),
-        pile: OpResult::Drop(DropResult::default()),
+        step: OpResult::BodyStep(BodyStepResult {
+            active_bodies: 0,
+            pending_settle: vec![7],
+            ..BodyStepResult::default()
+        }),
+        settle: OpResult::Pile(PileResult::default()),
     };
+    let mut logic = component();
+    logic.init(&mut host, 0);
+    assert_eq!(logic.take_error(), None);
+    let _ = logic.tick(&mut host, 0, &[input]);
+    assert_eq!(logic.take_error(), None);
+    let out = logic.tick(&mut host, 1, &[]);
+    assert_eq!(logic.take_error(), None, "the component trapped");
+    let lines: Vec<String> = String::from_utf8(out.broadcast)
+        .unwrap()
+        .lines()
+        .map(str::to_owned)
+        .collect();
     assert_eq!(
-        component_fall_lines(&mut host),
+        lines,
         [
-            "op 0 dropped",
-            "op 1 piled",
-            "landed after 1 ticks, fell 1 voxels, crushed 5 voxels, pile refused: the host \
-             answered a pile with a drop result"
+            "op 0 stepped",
+            "op 1 settled",
+            "settle refused: the host answered a settle with a pile result"
         ]
     );
 }

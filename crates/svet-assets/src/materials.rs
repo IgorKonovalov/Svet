@@ -16,7 +16,8 @@
 //!
 //! A `material` line opens a row; the statements under it, until the next `material`, set its
 //! fields: `color #rrggbb` or `albedo r g b`, `roughness`, `emission r g b`, `opacity`,
-//! `hardness`, `acoustic A T R`, `payload <u64>` and `flags` with any of `indestructible`
+//! `hardness`, `acoustic A T R`, `payload <u64>`, `density <u16>`, `friction <u8>`,
+//! `restitution <u8>`, `strength <u16>`, `debris <u16>` and `flags` with any of `indestructible`
 //! and `translucent`. A field left out keeps `Material::named`'s default. Rows take
 //! ids in file order from 1; air is row 0 and is not written. Every error names its line.
 
@@ -62,6 +63,18 @@ const FLAGS: [(&str, MaterialFlags); 3] = [
 pub struct MaterialFile {
     /// The rows in file order; row `k` takes id `k + 1`.
     pub rows: Vec<Material>,
+}
+
+fn parse_uint<T: std::str::FromStr>(
+    line: usize,
+    kw: &str,
+    toks: &[&str],
+) -> Result<T, MaterialFileError> {
+    let [t] = toks else {
+        return Err(err(line, format!("`{kw}` takes one whole number")));
+    };
+    t.parse()
+        .map_err(|_| err(line, format!("`{t}` is not a whole number")))
 }
 
 fn floats<const N: usize>(
@@ -155,14 +168,12 @@ impl MaterialFile {
                 "opacity" => [m.opacity] = floats(line, kw, args)?,
                 "hardness" => [m.hardness] = floats(line, kw, args)?,
                 "acoustic" => m.acoustic = floats(line, kw, args)?,
-                "payload" => {
-                    let [t] = args else {
-                        return Err(err(line, "`payload` takes one whole number"));
-                    };
-                    m.payload = t
-                        .parse()
-                        .map_err(|_| err(line, format!("`{t}` is not a whole number")))?;
-                }
+                "payload" => m.payload = parse_uint(line, kw, args)?,
+                "density" => m.density = parse_uint(line, kw, args)?,
+                "friction" => m.friction = parse_uint(line, kw, args)?,
+                "restitution" => m.restitution = parse_uint(line, kw, args)?,
+                "strength" => m.strength = parse_uint(line, kw, args)?,
+                "debris" => m.debris = parse_uint(line, kw, args)?,
                 "flags" => {
                     let mut f = MaterialFlags::empty();
                     for t in args {
@@ -282,6 +293,21 @@ impl MaterialFile {
             }
             if m.opacity != d.opacity {
                 let _ = writeln!(o, "  opacity {:?}", m.opacity);
+            }
+            if m.density != d.density {
+                let _ = writeln!(o, "  density {}", m.density);
+            }
+            if m.friction != d.friction {
+                let _ = writeln!(o, "  friction {}", m.friction);
+            }
+            if m.restitution != d.restitution {
+                let _ = writeln!(o, "  restitution {}", m.restitution);
+            }
+            if m.strength != d.strength {
+                let _ = writeln!(o, "  strength {}", m.strength);
+            }
+            if m.debris != d.debris {
+                let _ = writeln!(o, "  debris {}", m.debris);
             }
             if let Some(liq) = m.liquid {
                 let dl = LiquidOptics::default();

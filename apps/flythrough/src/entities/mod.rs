@@ -6,6 +6,7 @@
 //! knows none of them: these are the testbed's.
 
 pub mod belt;
+pub mod bodies;
 pub mod icon;
 pub mod library;
 pub mod mover;

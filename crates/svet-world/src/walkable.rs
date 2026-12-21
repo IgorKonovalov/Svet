@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use crate::coarse::{CellChange, CoarseCell, CoarseGrid};
+use crate::coarse::{CellChange, CellCoord, CoarseCell, CoarseGrid};
 use crate::coords::{CHUNK_BRICKS, CHUNK_EDGE_BRICKS, ChunkCoord, brick_of_slot, brick_slot};
 
 /// What makes a cell walkable.
@@ -149,6 +149,12 @@ impl WalkableMap {
         self.masks
             .get(&chunk)
             .is_some_and(|m| m[slot / 64] & (1 << (slot % 64)) != 0)
+    }
+
+    /// Whether global coarse cell `cell` is walkable; `false` for a chunk the map lacks.
+    pub fn is_walkable_cell(&self, cell: CellCoord) -> bool {
+        let (chunk, slot) = cell.split();
+        self.is_walkable(chunk, slot)
     }
 
     /// Walkable cells in all chunks.
