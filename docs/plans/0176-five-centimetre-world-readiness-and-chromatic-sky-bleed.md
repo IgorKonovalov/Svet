@@ -1,6 +1,6 @@
 # 0176: Five-centimetre world readiness and chromatic sky bleed
 
-> **Status:** approved, 2026-12-20
+> **Status:** in-progress, 2026-12-21
 > **Created:** 2026-12-20
 > **Milestone:** M2, M3 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0131, ADR-0005, ADR-0046, ADR-0070, ADR-0108, ADR-0121, ADR-0122
@@ -87,13 +87,16 @@ pub(crate) const DIG_HELD_SHIFT: u32 = 20; // 6 bits (20..25) in r[VIS_WORD + 1]
 
 | phase | owner | state |
 |---|---|---|
-| 1: Metric `voxel_size` scaling across `svet-sim`, `svet-render`, `svet-runtime` and `flythrough` | dev | not started |
+| 1: Metric `voxel_size` scaling across `svet-sim`, `svet-render`, `svet-runtime` and `flythrough` | dev | done |
 | 2: Metric `glass_tint` optical thickness and `translucent_layers` path cap (`ADR-0131`) | dev | not started |
 | 3: Baked 6-face chromatic sky tint in `TINT_WORD` and dead `KeyFar` bake removal (`ADR-0131`) | dev | not started |
 | 4: Owner window on sunless stained-glass sky bleed and `5 cm` walk feel | human | not started |
 | 5: Accept `ADR-0131`, re-bless glazed castle goldens and file NFR readings | dev | not started |
 
 ### Notes
+
+- Phase 1 (`svet-sim`): placed `ControllerSettings::for_voxel_size` and `SurfaceSettings::for_voxel_size` in a dedicated private module `crates/svet-sim/src/scale.rs` (wired in `lib.rs`, exempted in `scripts/check-determinism.mjs` `FLOAT_EXEMPT` and `crates/svet-sim/tests/cpu/sweep.rs`, matching `crates/svet-world/src/material.rs`) so all simulation modules remain strictly float-free; obstacle-course test added to `crates/svet-sim/tests/cpu/course.rs` (consolidated CPU test tree).
+- Phase 1 (`flythrough`): wired `world.voxel_size()` through callers in `app.rs`, `audio.rs`, `cli/mod.rs`, `toggles.rs`, `run/{keys,pilot,placement,tables}.rs`, and `test_support/defects/mod.rs` (and `hud/modes/tests.rs`).
 
 ### Close triggers
 

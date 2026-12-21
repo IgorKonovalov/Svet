@@ -48,18 +48,27 @@ pub fn clip_residency(profile: Profile) -> ClipResidency {
 
 /// Where levels 1 to 3 start along a ray and the far limit, in voxels: `s_k - w_k / 2` with
 /// `s_1 = (r_full - 2) * CHUNK_EDGE`, `s_k = (r_clip - 2) * CHUNK_EDGE * 2^(k - 1)` and
-/// `w_k = CHUNK_EDGE * 2^(k - 1)`; the limit `(r_clip - 2) * CHUNK_EDGE * 2^levels`, past
-/// which level `levels` is not guaranteed.
+/// `w_k = CHUNK_EDGE * 2^(k - 1)`, clamped to stay strictly monotonic (`s_k >= s_{k-1} + w_{k-1}`)
+/// when `r_full` grows large (Plan 0176); the limit `(r_clip - 2) * CHUNK_EDGE * 2^levels`
+/// (clamped past `s_last + w_last`), past which level `levels` is not guaranteed.
 pub fn switch_t(r_full: i32, r_clip: i32, levels: u8) -> [f32; 4] {
     let half = CHUNK_EDGE / 2;
     let s =
         |k: u32, r: i32| ((r - 2) * CHUNK_EDGE * (1 << (k - 1))) as f32 - (half << (k - 1)) as f32;
     let mut out = [f32::MAX; 4];
+    let n = u32::from(levels.min(CLIP_LEVELS));
     out[0] = s(1, r_full);
-    for k in 2..=u32::from(levels) {
-        out[k as usize - 1] = s(k, r_clip);
+    for k in 2..=n {
+        let prev_w = (CHUNK_EDGE << (k - 2)) as f32;
+        out[k as usize - 1] = s(k, r_clip).max(out[k as usize - 2] + prev_w);
     }
-    out[3] = ((r_clip - 2) * CHUNK_EDGE * (1 << levels)) as f32;
+    let raw_limit = ((r_clip - 2) * CHUNK_EDGE * (1 << n)) as f32;
+    out[3] = if n > 0 {
+        let last_w = (CHUNK_EDGE << (n - 1)) as f32;
+        raw_limit.max(out[n as usize - 1] + last_w)
+    } else {
+        raw_limit
+    };
     out
 }
 
@@ -210,6 +219,22 @@ mod tests {
         assert_eq!(switch_t(16, 22, 2), [864.0, 2496.0, f32::MAX, 5120.0]);
         // Lowered full radius shifts level 1 inward while leaving coarser levels unchanged.
         assert_eq!(switch_t(12, 22, 3), [608.0, 2496.0, 4992.0, 10240.0]);
+        // Large full radii (5 cm worlds with wider r_full) stay strictly monotonic with at least
+        // one blend width w_{k-1} between consecutive switch distances.
+        for r_full in [32, 48, 100, 200] {
+            let t = switch_t(r_full, 22, 3);
+            assert!(t[1] >= t[0] + CHUNK_EDGE as f32, "r_full={r_full}: {t:?}");
+            assert!(
+                t[2] >= t[1] + (CHUNK_EDGE * 2) as f32,
+                "r_full={r_full}: {t:?}"
+            );
+            assert!(
+                t[3] >= t[2] + (CHUNK_EDGE * 4) as f32,
+                "r_full={r_full}: {t:?}"
+            );
+        }
+        assert_eq!(switch_t(32, 22, 3), [1888.0, 2496.0, 4992.0, 10240.0]);
+        assert_eq!(switch_t(48, 22, 3), [2912.0, 2976.0, 4992.0, 10240.0]);
     }
 
     /// `far_levels`, `clip_residency` and `far_mirror_config` scale records and quads by the

@@ -60,12 +60,17 @@ impl Default for Media {
 }
 
 impl Media {
-    /// `sky` with these media, its altitude 0 at voxel z `sky.altitude_zero_z`, each pick
-    /// scaled by the sun's [`sun_share`] `f`: the haze `1 + (S - 1) f` with `S` the haze's
-    /// peak ([`Self::haze_peak`]), the mist's density `D f`.
+    /// `sky` with these media at [`svet_world::World::DEFAULT_VOXEL_SIZE`].
     pub fn on(&self, sky: Sky) -> Sky {
+        self.on_at(sky, svet_world::World::DEFAULT_VOXEL_SIZE)
+    }
+
+    /// `sky` with these media, its altitude 0 at voxel z `sky.altitude_zero_z` with `voxel_size`-
+    /// metre voxels, each pick scaled by the sun's [`sun_share`] `f`: the haze `1 + (S - 1) f`
+    /// with `S` the haze's peak ([`Self::haze_peak`]), the mist's density `D f`.
+    pub fn on_at(&self, sky: Sky, voxel_size: f32) -> Sky {
         let f = sun_share(sky.sun.direction[2]);
-        let level_m = (self.level_z - sky.altitude_zero_z) * svet_world::World::DEFAULT_VOXEL_SIZE;
+        let level_m = (self.level_z - sky.altitude_zero_z) * voxel_size;
         let mist = self.mist.map_or(Mist::default(), |(_, m)| Mist {
             density_per_km: m.density_per_km * f,
             base_m: sky.base_altitude_m + level_m,
@@ -216,5 +221,19 @@ mod tests {
             "{}",
             noon.mist.density_per_km
         );
+        // Mist base altitude scales with voxel_size: 200 voxels above zero at 0.05 m equals
+        // 100 voxels at 0.10 m (both 10 m).
+        let base_sky = Sky::new(Body::sun([1.0, 0.0, 0.0]), Body::moon([-1.0, 0.0, 0.0]));
+        let m10 = Media {
+            level_z: 100.0,
+            ..Media::default()
+        }
+        .on_at(base_sky, 0.10);
+        let m5 = Media {
+            level_z: 200.0,
+            ..Media::default()
+        }
+        .on_at(base_sky, 0.05);
+        assert!((m10.mist.base_m - m5.mist.base_m).abs() < 1e-5);
     }
 }

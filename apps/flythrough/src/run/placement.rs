@@ -202,10 +202,16 @@ impl Run {
         let (eye, fwd) = (c.position.to_array(), c.basis().0.to_array());
         let reach = crate::logic::REACH as f32 / svet_world::FIXED_ONE as f32;
         let hit = self.cast_world(eye, fwd, reach);
-        let (pos, _) = crate::lights::aim_surface(eye, fwd, hit, crate::lights::SURFACE_GAP);
+        let (pos, _) = crate::lights::aim_surface_at(
+            eye,
+            fwd,
+            hit,
+            self.modes.lights.surface_gap(),
+            self.modes.lights.miss_drop(),
+        );
         Some(svet_render::Light {
             color: self.modes.lights.picked().1,
-            ..svet_render::Light::point(pos, crate::lights::DROP_INTENSITY)
+            ..svet_render::Light::point(pos, self.modes.lights.drop_intensity())
         })
     }
 
@@ -251,8 +257,13 @@ impl Run {
                 };
                 match mat_id {
                     Ok(mat) => {
-                        let (pos, _) =
-                            crate::lights::aim_surface(eye, fwd, hit, crate::lights::SURFACE_GAP);
+                        let (pos, _) = crate::lights::aim_surface_at(
+                            eye,
+                            fwd,
+                            hit,
+                            self.modes.lights.surface_gap(),
+                            self.modes.lights.miss_drop(),
+                        );
                         let corner = pos.map(|v| v.round() as i32 - 1);
                         let prefab = std::sync::Arc::new(crate::lights::lamp_prefab(mat));
                         let Some(net) = self.net.as_mut() else {
@@ -309,7 +320,13 @@ impl Run {
             let (eye, fwd) = (c.position.to_array(), c.basis().0.to_array());
             let reach = crate::logic::REACH as f32 / svet_world::FIXED_ONE as f32;
             let hit = self.cast_world(eye, fwd, reach);
-            let (pos, _) = crate::lights::aim_surface(eye, fwd, hit, crate::lights::SURFACE_GAP);
+            let (pos, _) = crate::lights::aim_surface_at(
+                eye,
+                fwd,
+                hit,
+                self.modes.lights.surface_gap(),
+                self.modes.lights.miss_drop(),
+            );
             let corner = pos.map(|v| v.round() as i32 - 2);
             let mat = if self.world.materials().len() > 1 {
                 1

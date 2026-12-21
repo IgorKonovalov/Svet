@@ -6,7 +6,6 @@ use crate::entities::belt;
 use crate::fly::Walk;
 use crate::hud::menu::{Activated, AudioView, RunView};
 use crate::hud::{self};
-use crate::lights;
 use crate::logic::DigInput;
 use crate::logic::REACH;
 use crate::path::Drive;
@@ -735,7 +734,9 @@ impl Run {
                 }
             }
             Act::FireLight => {
-                let hit = self.surface_along_view(lights::SHOT_RANGE).map(|(t, _)| t);
+                let hit = self
+                    .surface_along_view(self.modes.lights.shot_range())
+                    .map(|(t, _)| t);
                 match self.modes.lights.fire(lamp, eye, fwd, hit) {
                     Ok(()) => {
                         self.modes.walkers.newest.push(false);
