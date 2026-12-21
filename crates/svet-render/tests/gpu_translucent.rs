@@ -652,3 +652,208 @@ fn stained_glass_projection_is_deterministic_and_confetti_free() {
         "stained-glass patch had horizontal grain jump of {max_step}/255 (expected <= 4)"
     );
 }
+
+fn render_ruby_center(
+    (device, queue): (&wgpu::Device, &wgpu::Queue),
+    frame: &mut Frame,
+    gpu: &GpuWorld,
+    cam: &Camera,
+    view: ViewMode,
+    layers: u32,
+    sky: Option<Sky>,
+) -> [u8; 4] {
+    frame.reset_history();
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        sky_rays: 0,
+        exposure: Exposure::Manual(2.0),
+        tone_map: ToneMap::Identity,
+        ..Lighting::default()
+    });
+    frame.set_look(LookSettings {
+        view,
+        translucent_layers: layers,
+        ..LookSettings::default()
+    });
+    frame.set_sky(sky);
+    frame.render_once(gpu, cam, &LightSettings::default());
+    let px = svet_render::debug::read_rgba8(device, queue, frame.target());
+    let o = (2 * 4 + 2) * 4;
+    [px[o], px[o + 1], px[o + 2], px[o + 3]]
+}
+
+fn assert_within_1(a: [u8; 4], b: [u8; 4], what: &str) {
+    for k in 0..3 {
+        assert!(
+            a[k].abs_diff(b[k]) <= 1,
+            "{what} channel {k} mismatch: 10cm={a:?} vs 5cm={b:?}"
+        );
+    }
+}
+
+fn ruby_pane_world(
+    table: &MaterialTable,
+    (gray, ruby): (MaterialId, MaterialId),
+    scale: i32,
+    voxel_size: f32,
+    thick_dm: i32,
+) -> World {
+    World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |v: [i32; 3]| {
+            if (16 * scale..(16 + thick_dm) * scale).contains(&v[0]) {
+                ruby
+            } else if v[0] == 24 * scale {
+                gray
+            } else {
+                AIR
+            }
+        }),
+        table,
+    )
+    .with_voxel_size(voxel_size)
+}
+
+fn ruby_patch_world(
+    table: &MaterialTable,
+    (gray, ruby): (MaterialId, MaterialId),
+    scale: i32,
+    voxel_size: f32,
+) -> World {
+    World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |v: [i32; 3]| {
+            if v[2] == 8 * scale {
+                gray
+            } else if (20 * scale..21 * scale).contains(&v[2]) {
+                if (12 * scale..20 * scale).contains(&v[0])
+                    && (12 * scale..20 * scale).contains(&v[1])
+                {
+                    ruby
+                } else {
+                    gray
+                }
+            } else {
+                AIR
+            }
+        }),
+        table,
+    )
+    .with_voxel_size(voxel_size)
+}
+
+/// ADR-0131 / Plan 0176 Phase 2: a 10 cm-thick ruby `TRANSLUCENT` pane rendered in a `0.05 m`
+/// world (`2` voxels thick) and in a `0.10 m` world (`1` voxel thick) agrees within `1/255` on
+/// both primary transmitted colour (`ViewMode::Albedo` across `10 cm` panes and `40 cm` slabs
+/// capped by `translucent_layers`) and the projected floor sun patch RGB (`ViewMode::Shaded`).
+#[test]
+fn five_cm_and_ten_cm_ruby_pane_agree_on_primary_and_floor_sun_patch() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let dq = (&device, &queue);
+    let mut ruby_table = MaterialTable::new();
+    let gray = ruby_table.push(Material::named("gray"));
+    let ruby = ruby_table.push(Material {
+        albedo: [0.95, 0.08, 0.12],
+        flags: MaterialFlags::TRANSLUCENT,
+        opacity: 0.7,
+        ..Material::named("ruby")
+    });
+    let mats = (gray, ruby);
+    let mut frame = Frame::new(&device, &queue, 4, 4);
+    let cam_at = |s: f32| Camera {
+        position: Vec3::new(8.5 * s, 16.5 * s, 16.5 * s),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 0.6,
+    };
+
+    // 1) Primary transmitted colour: 10 cm ruby pane (1 voxel at 0.10 m, 2 voxels at 0.05 m).
+    let render_w = |frame: &mut Frame, world: World, cam: &Camera, view, layers, sky| {
+        let mut cfg =
+            svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()));
+        cfg.budget_bytes = 8 << 20;
+        let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        gpu.sync(&world, &mut enc).expect("sync");
+        queue.submit([enc.finish()]);
+        render_ruby_center(dq, frame, &gpu, cam, view, layers, sky)
+    };
+    let p10 = render_w(
+        &mut frame,
+        ruby_pane_world(&ruby_table, mats, 1, 0.10, 1),
+        &cam_at(1.0),
+        ViewMode::Albedo,
+        4,
+        None,
+    );
+    let p5 = render_w(
+        &mut frame,
+        ruby_pane_world(&ruby_table, mats, 2, 0.05, 1),
+        &cam_at(2.0),
+        ViewMode::Albedo,
+        4,
+        None,
+    );
+    assert_within_1(p10, p5, "10 cm ruby pane primary");
+    assert!(p10[0] > 80 && p10[0] > 2 * p10[1], "got {p10:?}");
+
+    // 40 cm thick slab under `translucent_layers = 1` (10 cm cap) and `4` (40 cm cap).
+    for layers in [1u32, 4u32] {
+        let s10 = render_w(
+            &mut frame,
+            ruby_pane_world(&ruby_table, mats, 1, 0.10, 4),
+            &cam_at(1.0),
+            ViewMode::Albedo,
+            layers,
+            None,
+        );
+        let s5 = render_w(
+            &mut frame,
+            ruby_pane_world(&ruby_table, mats, 2, 0.05, 4),
+            &cam_at(2.0),
+            ViewMode::Albedo,
+            layers,
+            None,
+        );
+        assert_within_1(s10, s5, "40 cm ruby slab");
+        if layers == 1 {
+            assert_within_1(s5, p10, "layers=1 5 cm slab vs 10 cm pane");
+        }
+    }
+
+    // 2) Projected floor sun patch RGB under zenith sun through a 10 cm-thick ruby skylight.
+    let sky_at = |floor_z: f32| Sky {
+        altitude_zero_z: floor_z,
+        ..dir_sky(1.0, [1.0, 1.0, 1.0])
+    };
+    let patch_cam = |s: f32| Camera {
+        position: Vec3::new(16.0 * s, 16.0 * s, 14.0 * s),
+        yaw: 0.0,
+        pitch: -1.55,
+        vfov: 0.6,
+    };
+    let f10 = render_w(
+        &mut frame,
+        ruby_patch_world(&ruby_table, mats, 1, 0.10),
+        &patch_cam(1.0),
+        ViewMode::Shaded,
+        4,
+        Some(sky_at(8.0)),
+    );
+    let f5 = render_w(
+        &mut frame,
+        ruby_patch_world(&ruby_table, mats, 2, 0.05),
+        &patch_cam(2.0),
+        ViewMode::Shaded,
+        4,
+        Some(sky_at(16.0)),
+    );
+    assert_within_1(f10, f5, "projected floor sun patch");
+    assert!(
+        f10[0] > 40 && f10[0] > 2 * f10[1] && f10[0] > 2 * f10[2],
+        "got 10cm={f10:?} 5cm={f5:?}"
+    );
+}

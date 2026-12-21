@@ -77,7 +77,8 @@ struct Params {
     frame: u32,
     lighting: u32,
     window_min: vec3<i32>,
-    _pad_face: f32,
+    // Mirror voxel edge in metres (`GpuWorld::voxel_size`, ADR-0131, Plan 0176 Phase 2).
+    voxel_size: f32,
     window_size: vec3<i32>,
     _pad_window: i32,
     size: vec2<u32>,
@@ -533,9 +534,10 @@ fn emission_of(m: u32) -> vec3<f32> {
     return materials[m * 4u + 1u].xyz * emission_scale[emission_base + m];
 }
 
-// Opacity-weighted per-voxel transmittance of a translucent row (ADR-0121): scales optical
-// density by `Material::opacity` (`materials[m * 4 + 2].z`), so low-opacity clear glass stays
-// pale while high-opacity stained glass reaches rich saturated channel extinction.
+// Opacity-weighted per-decimetre (`0.10 m`) transmittance of a translucent row (ADR-0121,
+// ADR-0131): scales optical density by `Material::opacity` (`materials[m * 4 + 2].z`), so
+// low-opacity clear glass stays pale while high-opacity stained glass reaches rich saturated
+// channel extinction.
 fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
     let c = clamp(albedo, vec3<f32>(0.02), vec3<f32>(0.98));
     let density = mix(0.25, 1.25, clamp(opacity, 0.0, 1.0));
@@ -544,6 +546,20 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
 
 fn material_glass_tint(m: u32) -> vec3<f32> {
     return glass_tint(materials[m * 4u].xyz, materials[m * 4u + 2u].z);
+}
+
+// Physical voxel edge in decimetres (`voxel_size / 0.10`); equals `1.0` bit-for-bit at `0.10 m`
+// (ADR-0131, Plan 0176 Phase 2).
+fn glass_dm_per_voxel() -> f32 {
+    let v = select(0.10, params.voxel_size, params.voxel_size > 0.0);
+    return v / 0.10;
+}
+
+// Voxel path cap for `params.translucent_layers` decimetres (`layers * (0.10 / voxel_size)`);
+// equals `f32(params.translucent_layers)` bit-for-bit at `0.10 m` (ADR-0131, Plan 0176 Phase 2).
+fn glass_path_cap() -> f32 {
+    let v = select(0.10, params.voxel_size, params.voxel_size > 0.0);
+    return f32(params.translucent_layers) * (0.10 / v);
 }
 
 // The light pass's visibility sample's b (shade.wgsl's `vis_out`) where the key light falls on

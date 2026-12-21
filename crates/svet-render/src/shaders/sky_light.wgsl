@@ -244,7 +244,7 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
                 let a_ref = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(d.x) > 0.9);
                 let tx = normalize(cross(a_ref, d));
                 let ty = cross(d, tx);
-                let span = min(gt0.w + 6.0, end0);
+                let span = min(gt0.w + 6.0 / glass_dm_per_voxel(), end0);
                 let spread = 0.024;
                 let use_coarse = (params.lighting & LIGHTING_COARSE_SHADOW) != 0u;
                 var sum = gt0.xyz * 0.36;

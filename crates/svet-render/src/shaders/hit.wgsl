@@ -249,7 +249,7 @@ fn glass_reflected(
     var backlit = vec3<f32>(0.0);
     if (has_sky && (sky.flags & SKY_KEY) != 0u && sky.key_dir.z > 0.02) {
         let back_cos = dot(-nf, sky.key_dir);
-        if (back_cos > 0.0 && above_column(p - nf * 4.0)) {
+        if (back_cos > 0.0 && above_column(p - nf * (4.0 / glass_dm_per_voxel()))) {
             let fwd = max(dot(normalize(d), sky.key_dir), 0.0);
             let lobe = 0.18 + 0.82 * fwd * fwd * fwd;
             let key_i = sky.key_e * transmittance(sky_altitude(p), sky.key_dir.z);
@@ -278,7 +278,8 @@ fn translucent_march(o: vec3<f32>, d: vec3<f32>, t_end: f32, lit: bool) -> Glass
     var t = entry.t;
     var v = entry.v;
     var axis = entry.axis;
-    let cap = f32(params.translucent_layers);
+    let cap = glass_path_cap();
+    let dm_per_vox = glass_dm_per_voxel();
     var len = 0.0;
     var entered = false;
 
@@ -298,12 +299,14 @@ fn translucent_march(o: vec3<f32>, d: vec3<f32>, t_end: f32, lit: bool) -> Glass
                 }
             }
             let seg = max(min(min(exit.t, t_end) - t, cap - len), 0.0);
-            var eff_seg = seg;
+            var eff_seg = seg * dm_per_vox;
             if (lit) {
-                // Subtle per-voxel mouth-blown antique glass density variation in shaded view
-                // (never in albedo view) so panes have jewel-like tonal depth instead of flat fills.
+                // Subtle per-decimetre mouth-blown antique glass density variation in shaded view
+                // (never in albedo view) so panes have jewel-like tonal depth; at `0.10 m`
+                // (`dm_per_vox == 1.0`) `hc == v` bit-for-bit (ADR-0131, Plan 0176 Phase 2).
+                let hc = select(vec3<i32>(floor(vec3<f32>(v) * dm_per_vox)), v, dm_per_vox == 1.0);
                 let hv = hash_u32(
-                    bitcast<u32>(v.x) ^ hash_u32(bitcast<u32>(v.y) ^ hash_u32(bitcast<u32>(v.z))),
+                    bitcast<u32>(hc.x) ^ hash_u32(bitcast<u32>(hc.y) ^ hash_u32(bitcast<u32>(hc.z))),
                 );
                 eff_seg *= mix(0.84, 1.18, f32(hv >> 8u) / 16777216.0);
             }
