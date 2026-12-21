@@ -1061,3 +1061,192 @@ fn sunless_north_cobalt_glass_bakes_chromatic_sky_bleed() {
         "unglazed roof neutral sky irradiance must be bit-identical"
     );
 }
+
+fn mosaic_hall_world() -> World {
+    let mut t = table();
+    let blue = t.push(Material {
+        albedo: [0.08, 0.22, 0.92],
+        flags: MaterialFlags::TRANSLUCENT,
+        opacity: 0.65,
+        ..Material::named("blue")
+    });
+    let green = t.push(Material {
+        albedo: [0.10, 0.85, 0.18],
+        flags: MaterialFlags::TRANSLUCENT,
+        opacity: 0.65,
+        ..Material::named("green")
+    });
+    World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |v: [i32; 3]| {
+            let [x, y, z] = v;
+            if !(8..=55).contains(&x) || !(8..=55).contains(&y) || !(8..=55).contains(&z) {
+                return AIR;
+            }
+            let shell = x == 8 || x == 55 || y == 8 || y == 55 || z == 8 || z == 55;
+            if !shell {
+                return AIR;
+            }
+            // Two narrow multi-colored stained-glass lancets on the north wall (`y == 55`) tiled
+            // in 2x2-voxel red, blue, and green panes (small solid angle from the opposite wall
+            // and floor, matching cathedral lancet mosaics).
+            let in_lancet =
+                ((16..=23).contains(&x) || (38..=45).contains(&x)) && (22..=46).contains(&z);
+            if y == 55 && in_lancet {
+                match ((x / 2) + (z / 2)).rem_euclid(3) {
+                    0 => RED,
+                    1 => blue,
+                    _ => green,
+                }
+            } else {
+                GRAY
+            }
+        }),
+        &t,
+    )
+}
+
+fn assert_smooth_chromatic_grid(label: &str, grid: [[[f32; 3]; 4]; 4]) {
+    let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let chroma = |c: [f32; 3]| {
+        let s = (c[0] + c[1] + c[2]).max(1e-6);
+        [c[0] / s, c[1] / s, c[2] / s]
+    };
+    for i in 0..4 {
+        for j in 0..4 {
+            let a = grid[i][j];
+            let (la, ca) = (luma(a), chroma(a));
+            assert!(la > 0.001, "{label} ({i},{j}) dark luma {la} rgb={a:?}");
+            for (di, dj) in [(1usize, 0usize), (0, 1)] {
+                if i + di < 4 && j + dj < 4 {
+                    let b = grid[i + di][j + dj];
+                    let (lb, cb) = (luma(b), chroma(b));
+                    let luma_ratio = la.max(lb) / la.min(lb);
+                    assert!(
+                        luma_ratio < 2.2,
+                        "{label} luma jump {luma_ratio:.2}x between ({i},{j}) {a:?} and ({},{}) {b:?}",
+                        i + di,
+                        j + dj
+                    );
+                    for k in 0..3 {
+                        let dc = (ca[k] - cb[k]).abs();
+                        assert!(
+                            dc < 0.22,
+                            "{label} polka-dot chroma jump {dc:.3} on ch {k} between ({i},{j}) {ca:?} and ({},{}) {cb:?}",
+                            i + di,
+                            j + dj
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Plan 0176 Phase 4 fix: multi-colored stained glass (red + blue + green mosaic panes) lighting
+/// a wide interior stone floor and opposite wall must bake smooth brick-to-brick chromaticity and
+/// luminance with zero RGB polka-dots and zero dark 8-voxel blobs.
+#[test]
+fn multicolor_stained_glass_bakes_smooth_chromaticity_without_polka_dots() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mosaic_hall = mosaic_hall_world();
+    let mut gpu = sync_small_world(&device, &queue, &mosaic_hall);
+    let south_dir = Vec3::new(0.0, -0.8, 0.6).normalize().to_array();
+    let south_sun = Sky {
+        altitude_zero_z: 8.0,
+        ..Sky::new(
+            Body {
+                direction: south_dir,
+                illuminance: [8.0, 7.6, 7.0],
+                angular_radius: SUN_ANGULAR_RADIUS,
+            },
+            Body {
+                direction: [0.0, 0.0, -1.0],
+                illuminance: [0.0; 3],
+                angular_radius: SUN_ANGULAR_RADIUS,
+            },
+        )
+    };
+    let bake_settings = svet_render::BakeSettings {
+        brick_samples: 256,
+        ..Default::default()
+    };
+    let mut frame = Frame::new(&device, &queue, 32, 32);
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        sky_rays: 0,
+        exposure: Exposure::Auto(AutoExposure::instant()),
+        tone_map: ToneMap::Aces,
+        ..Lighting::default()
+    });
+    frame.set_sky(Some(south_sun));
+    frame
+        .light_mut()
+        .bake_until(
+            &mut gpu,
+            &mosaic_hall,
+            mosaic_hall.extent(),
+            &bake_settings,
+            &mut |_| {},
+        )
+        .expect("bake mosaic hall");
+    let block = frame
+        .light()
+        .store()
+        .block_words(ChunkCoord([0, 0, 0]))
+        .expect("mosaic chunk block")
+        .to_vec();
+
+    // Check 4x4 interior brick grids on both the floor (bz=1, face +z=5) and the opposite south
+    // wall (by=1, face +y=3).
+    let read_rgb = |bx: usize, by: usize, bz: usize, face: usize, label: &str| -> [f32; 3] {
+        let dir = block[bx + 8 * (by + 8 * bz)];
+        assert_ne!(dir, 0, "{label} brick ({bx},{by},{bz}) missing");
+        let run = (dir >> 11) as usize;
+        let rec = &block[run - svet_render::internals::BRICK_WORDS..run];
+        let vis = svet_render::internals::record_visibility(rec, face)
+            .unwrap_or_else(|| panic!("{label} brick ({bx},{by},{bz}) missing face {face} vis"));
+        let tint = svet_render::internals::record_sky_tint(rec, face);
+        assert!(
+            vis > 0.002,
+            "{label} brick ({bx},{by},{bz}) dropped to dark blob: vis={vis} tint={tint:?}"
+        );
+        [vis * tint[0], vis * tint[1], vis * tint[2]]
+    };
+    let mut floor_grid = [[[0.0f32; 3]; 4]; 4];
+    let mut wall_grid = [[[0.0f32; 3]; 4]; 4];
+    for (i, bx) in (2..=5usize).enumerate() {
+        for (j, b2) in (2..=5usize).enumerate() {
+            floor_grid[i][j] = read_rgb(bx, b2, 1, 5, "floor");
+            wall_grid[i][j] = read_rgb(bx, 1, b2, 3, "wall");
+        }
+    }
+    assert_smooth_chromatic_grid("floor", floor_grid);
+    assert_smooth_chromatic_grid("wall", wall_grid);
+
+    // Rendered floor/wall check: zero dark holes (< 4/255) under interior auto-exposure.
+    let wall_cam = Camera {
+        position: Vec3::new(32.0, 34.0, 30.0),
+        yaw: -std::f32::consts::FRAC_PI_2,
+        pitch: -0.25,
+        vfov: 0.7,
+    };
+    for _ in 0..4 {
+        frame.render_once(&gpu, &wall_cam, &LightSettings::default());
+    }
+    let img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    let mut dark = 0usize;
+    for y in 8..24 {
+        for x in 8..24 {
+            let o = (y * 32 + x) * 4;
+            let peak = img[o].max(img[o + 1]).max(img[o + 2]);
+            if peak < 4 {
+                dark += 1;
+            }
+        }
+    }
+    assert_eq!(dark, 0, "rendered mosaic interior had {dark} dark pixels");
+}
