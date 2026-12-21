@@ -137,6 +137,25 @@ pub struct Flythrough {
 }
 
 impl Flythrough {
+    /// Reopens the audio mixer when switching into a world with a different `voxel_size`.
+    fn sync_audio_voxel_size(&mut self, voxel_size: f32) {
+        if self
+            .audio
+            .as_ref()
+            .is_some_and(|audio| audio.voxel_size != voxel_size)
+        {
+            self.audio = None;
+            self.audio = crate::audio::Audio::open(
+                self.args.audio.debug,
+                self.args.audio.absorption,
+                self.args.audio.mic,
+                self.args.audio.room_line,
+                self.args.audio.mix,
+                voxel_size,
+            );
+        }
+    }
+
     /// The run over `world`, streamed when `stream` (the streamer, its worker count and the
     /// workers' images) is given, built from the app's arguments. The world moves into its
     /// writer, which the run's server owns; the stream gets the residency handle.
@@ -192,6 +211,8 @@ impl Flythrough {
             None
         };
         let light = self.args.headlamp(&world);
+        let voxel_size = world.voxel_size();
+        self.sync_audio_voxel_size(voxel_size);
         let next_gen = self
             .run
             .as_ref()
@@ -208,14 +229,16 @@ impl Flythrough {
             net: Some(net),
             spawn: voxel_of(self.camera.position),
             args: self.args.clone(),
-            fly: Fly::new(self.camera),
+            fly: Fly::new(self.camera).with_voxel_size(voxel_size),
             light,
             modes: self
                 .args
                 .start_modes(0.0)
-                .with_lights(crate::lights::TestLights::ring(
+                .with_voxel_size(voxel_size)
+                .with_lights(crate::lights::TestLights::ring_for(
                     self.args.light.lights,
                     self.camera.position.to_array(),
+                    voxel_size,
                 ))
                 .with_walkers(
                     crate::entities::Walkers::with_ring_walking(

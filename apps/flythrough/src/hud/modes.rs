@@ -202,6 +202,9 @@ pub struct Modes {
     pub(crate) shadow_ray: bool,
     /// The dig's radius in fixed point; the scroll wheel and the D-pad step it.
     pub(crate) dig_radius: i64,
+    /// Edge of one voxel in metres (`World::voxel_size`); scales `dig_radius` for metre
+    /// display and passes metric altitude to `Media::on_at` (Plan 0176).
+    pub voxel_size: f32,
     /// The live queue's modes: the order `F`, the angle `Tab` and `Slash`, the withdrawal
     /// `Quote`, the budget `Backspace`, full-first `Backslash`, missing light `7`, reach `8`.
     pub(crate) queue: QueueModes,
@@ -402,6 +405,7 @@ impl Modes {
             cutaway: crate::fly::CutawayMode::Auto,
             shadow_ray: true,
             dig_radius: crate::edits::DIG_RADIUS,
+            voxel_size: svet_world::World::DEFAULT_VOXEL_SIZE,
             queue: QueueModes::default(),
             lights: crate::lights::TestLights::default(),
             light_place: None,
@@ -418,6 +422,38 @@ impl Modes {
             edit_axis_max: svet_world::WorldLimits::DEFAULT.edit_axis_max,
             diag: Diag::default(),
         }
+    }
+
+    /// These modes scaled for a world whose voxels are `voxel_size` metres on an edge: keeps the
+    /// default `dig_radius` at `0.5 m` and scales `lights` to match.
+    pub fn with_voxel_size(mut self, voxel_size: f32) -> Self {
+        if voxel_size.is_finite() && voxel_size > 0.0 && voxel_size != self.voxel_size {
+            let ratio = f64::from(self.voxel_size) / f64::from(voxel_size);
+            self.dig_radius = ((self.dig_radius as f64 * ratio).round() as i64).max(1);
+            self.voxel_size = voxel_size;
+            self.lights = self.lights.with_voxel_size(voxel_size);
+        }
+        self
+    }
+
+    /// `dig_radius` in physical metres at `self.voxel_size`.
+    pub fn dig_radius_m(&self) -> f64 {
+        self.dig_radius as f64 * f64::from(self.voxel_size) / svet_world::FIXED_ONE as f64
+    }
+
+    /// One dig-radius scroll step in fixed units (`0.1 m` at `self.voxel_size`).
+    pub fn dig_step(&self) -> i64 {
+        let scale = f64::from(svet_world::World::DEFAULT_VOXEL_SIZE) / f64::from(self.voxel_size);
+        ((crate::edits::DIG_STEP as f64 * scale).round() as i64).max(1)
+    }
+
+    /// Allowed `(min, max)` dig radius in fixed units (`0.1..3.0 m` at `self.voxel_size`).
+    pub fn dig_range(&self) -> (i64, i64) {
+        let scale = f64::from(svet_world::World::DEFAULT_VOXEL_SIZE) / f64::from(self.voxel_size);
+        (
+            ((crate::edits::DIG_RANGE.0 as f64 * scale).round() as i64).max(1),
+            ((crate::edits::DIG_RANGE.1 as f64 * scale).round() as i64).max(1),
+        )
     }
 
     /// These modes with the testbed's lights `lights` (`--lights N`'s ring).
@@ -562,7 +598,7 @@ impl Modes {
                     "cutaway {}, shadow ray {}, dig radius {:.1} m",
                     self.cutaway.name(),
                     on(self.shadow_ray),
-                    self.dig_radius as f64 / (10 * svet_world::FIXED_ONE) as f64
+                    self.dig_radius_m()
                 );
             }
             HudRow::Lights => self

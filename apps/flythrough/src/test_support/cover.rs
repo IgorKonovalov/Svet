@@ -11,12 +11,8 @@
 //!   (probes every 2 voxels of the ray from 4 on, 2 voxels to either side across its dominant
 //!   axis, the gap to the probe's 2-voxel block over `t tan r`).
 //! - [`Columns`]: the column map read back and pair.wgsl's `column_key_visibility` on it.
-//! - [`Records`]: store blocks read back and temporal.wgsl's key reads (`store_key_cell`,
-//!   `store_key_direction`, `store_key_visibility`) at cells of 8 voxels.
 
-use std::collections::HashMap;
-
-use svet_world::{AIR, ChunkCoord, MaterialFlags, World};
+use svet_world::{AIR, MaterialFlags, World};
 
 /// The window's opaque voxels, a bit each, and each voxel column's highest opaque `z`.
 pub struct Solid {
@@ -517,91 +513,6 @@ impl Columns {
         }
         let r = radius.tan().max(1.0e-4);
         (((tan_e - tan_h) / (2.0 * r) + 0.5).clamp(0.0, 1.0), reads)
-    }
-}
-
-/// Store blocks read back by chunk, read at cells of 8 voxels (`BRICK_CELL`).
-#[derive(Default)]
-pub struct Records {
-    pub blocks: HashMap<[i32; 3], Vec<u32>>,
-}
-
-impl Records {
-    /// Cell `c`'s record.
-    fn cell(&self, c: [i32; 3]) -> Option<&[u32]> {
-        let block = self.blocks.get(&c.map(|v| v >> 3))?;
-        let s = c.map(|v| v & 7);
-        let dir = block[(s[0] + 8 * (s[1] + 8 * s[2])) as usize];
-        if dir == 0 {
-            return None;
-        }
-        let end = (dir >> 11) as usize;
-        Some(&block[end - svet_render::internals::BRICK_WORDS..end])
-    }
-
-    /// temporal.wgsl's `store_key_cell`: cell `c`'s key visibility for direction `face`;
-    /// `None` where it lacks the direction, was baked with no key light, or is SKY_STALE.
-    pub fn key_cell(&self, c: [i32; 3], face: u8) -> Option<f32> {
-        let r = self.cell(c)?;
-        if svet_render::internals::record_sky_stale(r) {
-            return None;
-        }
-        svet_render::internals::record_key_visibility(r, usize::from(face))
-    }
-
-    /// temporal.wgsl's `store_key_direction`: the 2 x 2 cells' bilinear over those that hold
-    /// the direction, the voxel's own cell's where none has weight; `None` where its own cell
-    /// holds none.
-    pub fn key_direction(&self, v: [i32; 3], face: u8) -> Option<f32> {
-        let own = self.key_cell(v.map(|x| x >> 3), face)?;
-        let axis = usize::from(face / 2);
-        let (ta, tb) = ((axis + 1) % 3, (axis + 2) % 3);
-        let g = v.map(|x| (x as f32 + 0.5) / 8.0 - 0.5);
-        let lo = g.map(|x| x.floor() as i32);
-        let f = [0, 1, 2].map(|k| g[k] - g[k].floor());
-        let (mut sum, mut weight) = (0.0f32, 0.0f32);
-        for i in 0..4 {
-            let (oa, ob) = (i & 1, i >> 1);
-            let mut c = v.map(|x| x >> 3);
-            c[ta] = lo[ta] + oa;
-            c[tb] = lo[tb] + ob;
-            let wa = if oa == 1 { f[ta] } else { 1.0 - f[ta] };
-            let wb = if ob == 1 { f[tb] } else { 1.0 - f[tb] };
-            if let Some(x) = self.key_cell(c, face) {
-                sum += x * wa * wb;
-                weight += wa * wb;
-            }
-        }
-        Some(if weight > 0.0 { sum / weight } else { own })
-    }
-
-    /// temporal.wgsl's `store_key_visibility`: the mix over the directions shading normal `n`
-    /// leans toward of each direction's [`Records::key_direction`].
-    pub fn key_visibility(&self, v: [i32; 3], face: u8, n: [f32; 3]) -> Option<f32> {
-        let own = self.key_direction(v, face)?;
-        let (mut sum, mut weight) = (0.0f32, 0.0f32);
-        for (a, &na) in n.iter().enumerate() {
-            let w = na * na;
-            if w < 1.0e-4 {
-                continue;
-            }
-            let dir = (2 * a + usize::from(na > 0.0)) as u8;
-            let r = if dir == face {
-                Some(own)
-            } else {
-                self.key_direction(v, dir)
-            };
-            if let Some(r) = r {
-                sum += r * w;
-                weight += w;
-            }
-        }
-        Some(if weight > 0.0 { sum / weight } else { own })
-    }
-
-    /// Whether chunk `c`'s block was read.
-    pub fn has(&self, c: ChunkCoord) -> bool {
-        self.blocks.contains_key(&c.0)
     }
 }
 

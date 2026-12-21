@@ -54,7 +54,8 @@ pub(crate) struct Params {
     /// [`Lighting::flags`].
     pub(crate) lighting: u32,
     pub(crate) window_min: [i32; 3],
-    pub(crate) _pad_face: f32,
+    /// Mirror voxel edge in metres (`GpuWorld::voxel_size`, ADR-0131, Plan 0176 Phase 2).
+    pub(crate) voxel_size: f32,
     pub(crate) window_size: [i32; 3],
     /// Pads `window_size` to 16 bytes (WGSL's `vec3<i32>` alignment for `size` after it).
     pub(crate) _pad_window: i32,

@@ -544,12 +544,16 @@ fn source_world(args: &mut Args, failure: &Failure) -> Result<(VoxelCoord, Pendi
     } else if let Some(edge) = args.mode.room() {
         let source = RoomSource::new(edge);
         let table = world_table(args, &materials(args)?);
+        let voxel_size = args.voxel_size();
         println!(
-            "room: a closed {:.1} m cube of air in 2 m of rock, {:?} chunks",
-            edge as f32 * World::DEFAULT_VOXEL_SIZE,
+            "room: a closed {:.1} m cube of air in {:.0} m of rock, {:?} chunks",
+            edge as f32 * voxel_size,
+            20.0 * voxel_size,
             source.extent.max.0
         );
-        let generation = spawn_gen(move || Ok(World::generate(source.extent, &source, &table)));
+        let generation = spawn_gen(move || {
+            Ok(World::generate(source.extent, &source, &table).with_voxel_size(voxel_size))
+        });
         Ok((source.spawn(), Pending::Level(generation)))
     } else if args.mode.is_showcase() {
         let source = ShowcaseSource::new(seed);
@@ -919,9 +923,7 @@ pub fn flythrough(start: Instant, mut args: Args) -> Result<Flythrough, String> 
             args.audio.mic,
             args.audio.room_line,
             args.audio.mix,
-            // The mixer holds no world; every world the fly-through builds has the default
-            // voxel size.
-            World::DEFAULT_VOXEL_SIZE,
+            args.voxel_size(),
         )
     } else {
         None

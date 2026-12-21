@@ -1,6 +1,6 @@
 # Backlog: Look and light
 
-Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0127`, `0167`, `0173`, `0174`, `0176`, `0180`, `0181`, `0034`–`0037`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0127`, `0167`, `0173`, `0174`, `0180`, `0181`, `0034`–`0037`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Black sky with live aerial sun glow after a live setting toggle (`1 off profile`) (owner, 2026-12-19, window `0154`)
 
@@ -101,3 +101,8 @@ Normal showcase goldens do not exercise degenerate inputs (`all-black`, `unit-wh
 
 [Plan 0037](../plans/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) (Night Sky Part 1) builds flux-conserving stars, procedural Milky Way, phased moon with maria, 3D moonlight shadows, sky bodies, airglow in `sky_view`/`E_sky` and the Purkinje night tint. Deferred to Part 2: the `90–320 km` 3D marched emissive aurora curtain shell (`aurora.wgsl`, quarter-res temporal history reusing Clouds 1's amortised update/reconstruction and cloud-occlusion skip) plus a hemisphere `night_light` map feeding `E_sky` and `cloud_sky`.
 **Pick up:** after Clouds 1 ([ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md)) lands so aurora shares cloud reconstruction and occlusion cleanly.
+
+## Thin exterior wall bright floor seam from 8-voxel brick-straddling interpolation (owner, 2026-12-21, window `0176`)
+
+Observed during Plan `0176` Phase 4 re-check pass (`~/Work/svet-live-archive/owner-stills/plan-0176/0176-p4-recheck-pass-wall-seam.jpg`, pre-existing and independent of Plan `0176`): along the outer castle church aisles where an `8`-voxel `bake::Store` brick straddles a thin exterior wall, `store_read.wgsl`'s 2x2 bilinear cell interpolation blends bright outside sky visibility from the exterior side of the wall onto the interior floor margin, leaving a thin bright seam along the wall base.
+**Pick up:** next `bake::Store` light-leak or interior-boundary pass (visibility/occlusion-gated tap rejection or `4`-voxel cell fallback on exterior-straddling bricks).

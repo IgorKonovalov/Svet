@@ -149,7 +149,7 @@ the status.
 | [0128](0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md) | Opaque metallic and GGX specular shading use a dedicated light-pass specular target and Rich glossy reflection march | proposed (Plan 0173) |
 | [0129](0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md) | Near-camera sub-voxel vegetation is a cosmetic toroidal GPU sub-brick pool marched with ray-shear wind | proposed (Plans 0127, 0174) |
 | [0130](0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md) | macOS on Metal is a shipped build and unsigned tester target without a frame-time gate | accepted 2026-12-21 (Plan 0175) |
-| [0131](0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md) | Metric translucent optical density and baked 6-face chromatic sky tint | proposed (Plans 0176, 0179) |
+| [0131](0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md) | Metric translucent optical density and baked 6-face chromatic sky tint | accepted 2026-12-21 (Plan 0176), Outcome |
 | [0132](0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md) | Pull-evaluated 5 cm hybrid cathedral source and shared prefabs | proposed (Plans 0177–0179) |
 | [0133](0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md) | Local participating media use a temporal world-meter froxel volume with bounded game-writable emitters | proposed (Plans 0180–0181) |
 <!-- roster:end -->

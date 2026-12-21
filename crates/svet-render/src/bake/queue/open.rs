@@ -402,12 +402,12 @@ impl BakeQueue {
                     .collect()
             };
             // The chunks in a job still wait for their light: those with no block or a
-            // coarse one, not a dig's or a key-only re-bake's.
+            // coarse one, not a dig's.
             let jobs: Vec<([i32; 3], u8, bool)> = self
                 .lp
                 .chunks()
                 .map(|c| c.0)
-                .filter(|c| !self.dig_open.contains_key(c) && !self.keys.holds(c))
+                .filter(|c| !self.dig_open.contains_key(c))
                 .filter_map(|c| {
                     let has = store.blocks.contains_key(&c);
                     let coarse = has && self.lesser(store, c);

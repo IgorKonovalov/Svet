@@ -619,14 +619,16 @@ fn tlookup(v: vec3<i32>) -> TCell {
     return TCell(0, voxel_material(entry, i), cell);
 }
 
-// Bounded translucent transmittance along `o + d t` for `0 <= t < t_end` (ADR-0121): walks
-// `tlookup` up to `params.translucent_layers` voxels of translucent path length, skipping
+// Bounded translucent transmittance along `o + d t` for `0 <= t < t_end` (ADR-0121, ADR-0131):
+// walks `tlookup` up to `params.translucent_layers` decimetres (`glass_path_cap()` voxels) of
+// translucent path length, scaling each segment's exponent by `glass_dm_per_voxel()` and skipping
 // non-`TRANSLUCENT_BIT` bricks in 8-voxel jumps. Returns RGB transmittance in `xyz` and the
 // entry distance `t_glass` of the first translucent voxel in `w` (`-1.0` if none entered).
 fn translucent_transmit_dist(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> vec4<f32> {
     var transmit = vec3<f32>(1.0);
     var t_glass = -1.0;
-    let cap = f32(params.translucent_layers);
+    let cap = glass_path_cap();
+    let dm_per_vox = glass_dm_per_voxel();
     if (cap <= 0.0 || t_end <= 0.0) {
         return vec4<f32>(transmit, t_glass);
     }
@@ -659,7 +661,7 @@ fn translucent_transmit_dist(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> vec4<f32
                 t_glass = t;
             }
             let seg = max(min(min(exit.t, t_end) - t, cap - len), 0.0);
-            transmit *= pow(material_glass_tint(c.material), vec3<f32>(seg));
+            transmit *= pow(material_glass_tint(c.material), vec3<f32>(seg * dm_per_vox));
             len += seg;
             if (len >= cap) {
                 return vec4<f32>(transmit, t_glass);

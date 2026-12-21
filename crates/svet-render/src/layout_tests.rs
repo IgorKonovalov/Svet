@@ -197,6 +197,7 @@ fn frame_params() -> Mirror {
         frame,
         lighting,
         window_min,
+        voxel_size,
         window_size,
         size,
         light_floor,
@@ -468,7 +469,6 @@ fn rust_value(name: &str) -> Option<f64> {
     Some(match name {
         "BAKE_LANES" => f64::from(crate::bake::BAKE_LANES),
         "BAKE_ROW" => f64::from(crate::bake::BAKE_ROW),
-        "FACE_KEY_ONLY" => f64::from(crate::bake::FACE_KEY_ONLY),
         "COLUMN_CELL" => f64::from(crate::gpu_world::COLUMN_CELL),
         "COLUMN_CELLS" => f64::from(crate::gpu_world::COLUMN_CELLS),
         "CLIP_UNIFORM_BIT" => f64::from(crate::gpu_world::far::CLIP_UNIFORM_BIT),

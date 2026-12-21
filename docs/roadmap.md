@@ -1397,6 +1397,24 @@ against the baked store: no probe or store term takes sun or sky light.
   `31.06 M` pooled `sizes` and `62.13 M` / `68.11 M` pooled `biomes <= 69.0 M`, far reserved
   `654.8 MB <= 0.72 GB`; post-merge RADV RENOIR batch owed; README outdoor stills refreshed in
   Plan 0157).
+- **Five-centimetre world readiness and chromatic sky bleed**
+  ([Plan 0176](plans/done/0176-five-centimetre-world-readiness-and-chromatic-sky-bleed.md), **closed
+  2026-12-21**; ADR-0131 accepted with Outcome, `+0` knobs): added metric `voxel_size` scaling
+  across `svet-sim` (`ControllerSettings::for_voxel_size`, `SurfaceSettings::for_voxel_size` in
+  float-exempt `scale.rs`), `svet-render` (`SKY_RAY_M = 51.2`, `SUN_3D_ESCALATE_M = 3.2`,
+  `ProbeVolume::default_{spacing,lamp_reach}_for`), `svet-runtime` (monotonic `far::switch_t`) and
+  `apps/flythrough` (flight, walk, `EYE`, `TestLights`, `dig_radius` HUD, `Media::on_at`, `--room`
+  and `Audio::open`); normalized `TRANSLUCENT` `glass_tint` optical density and `translucent_layers`
+  to physical decimetres via `Params::voxel_size` (`<= 1/255` parity between `5 cm` and `10 cm`);
+  retired dead `ADR-0079` key-bake machinery (`bake/queue/keys.rs`, `KEY_WORD`, `FACE_KEY_ONLY`,
+  `KEY_BAKE_RAYS`), moved `DIG_HELD` into `r[VIS_WORD + 1]` bits `20..25`, and packed 6-face
+  `R3G4B3` chromatic sky tints into `TINT_WORD` (`r[9..11]`, `BRICK_WORDS == 11` unchanged, `+0 B`
+  VRAM, `JOB_BYTES 48 -> 32 B`) with coplanar intensity-gated 3-channel RGB sky smoothing
+  (`bake/smooth.rs`) so sunless stained glass casts smooth diffuse colour bleed while unglazed
+  surfaces stay bit-identical (`castle_sun_nave.png` re-blessed on lavapipe; RTX 3080 Laptop ABBA
+  Floor `gpu:light` `1.103` castle nave / `1.554 ms` forest, Denoise `1.099` / `1.070 ms`,
+  `gpu:bake` p50 `0.990–0.999 ms`, Rich GPU sum `7.803` / `10.407 ms`, loaded: indicative;
+  post-merge RADV RENOIR `Portable` batch owed).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two

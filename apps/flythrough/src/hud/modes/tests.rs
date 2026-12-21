@@ -78,6 +78,18 @@ fn the_banner_and_hud_name_the_bounce_flag() {
     assert_eq!(m.row(HudRow::Lights), "lights 2/16 over 0 colour white");
 }
 
+#[test]
+fn dig_radius_reports_identical_physical_meters_at_5cm_and_10cm() {
+    let m10 = Modes::new(svet_render::settings::Lighting::default(), 0.0).with_voxel_size(0.10);
+    let m5 = Modes::new(svet_render::settings::Lighting::default(), 0.0).with_voxel_size(0.05);
+    assert_eq!(m5.dig_radius, m10.dig_radius * 2);
+    assert_eq!(m5.dig_step(), m10.dig_step() * 2);
+    assert!((m10.dig_radius_m() - 0.5).abs() < 1e-6);
+    assert!((m5.dig_radius_m() - m10.dig_radius_m()).abs() < 1e-6);
+    assert_eq!(m5.row(HudRow::Controls), m10.row(HudRow::Controls));
+    assert!(m5.row(HudRow::Controls).contains("dig radius 0.5 m"));
+}
+
 /// `F4` steps the a-trous iterations 4, 2, 1 and back, in the lighting row's `filter <n>`
 /// and the banner; with the filter off the row reads `filter off`.
 #[test]

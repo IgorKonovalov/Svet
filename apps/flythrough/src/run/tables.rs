@@ -75,9 +75,10 @@ pub(crate) fn set_sky_and_styles(
     tables: &mut Option<TableKey>,
 ) {
     let sky = modes.sky.then(|| {
-        modes
-            .media
-            .on(modes.clock.sky(crate::outdoor::BASE_Z as f32))
+        modes.media.on_at(
+            modes.clock.sky(crate::outdoor::BASE_Z as f32),
+            modes.voxel_size,
+        )
     });
     frame.set_sky(sky);
     let outdoor = mode.is_outdoor();

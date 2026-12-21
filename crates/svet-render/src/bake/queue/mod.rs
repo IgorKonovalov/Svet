@@ -7,7 +7,6 @@ mod books;
 mod box_signal;
 mod digs;
 mod fade_clock;
-mod keys;
 mod list;
 mod lister;
 mod message;
@@ -410,9 +409,7 @@ pub struct BakeQueue {
     pub(super) columns_final: std::collections::HashMap<[i32; 2], Option<ChunkCoord>>,
     /// [`crate::settings::Lighting::column_wait`], set by the frame each step.
     pub column_wait: bool,
-    /// Key re-bake step in degrees for the internal bake-queue test harness: a block re-bakes
-    /// its key visibilities alone once the key light has turned past it and its disc's radius
-    /// from the light they were baked under (`BakeQueue::mark_keys`).
+    /// Retired ADR-0079 key re-bake step in degrees (no-op under ADR-0122 / ADR-0131).
     pub key_step: f32,
     /// Set by the frame each step, always on: a dig's touched bricks take held
     /// records at the edit (`bake::held`), whose visibilities fade to the job's at its landing.
@@ -421,8 +418,6 @@ pub struct BakeQueue {
     pub(super) shader_frame: u32,
     /// The fades the light pass runs.
     pub(in crate::bake) shader_fades: fade_clock::ShaderFades,
-    /// The key-only re-bakes waiting and in a job.
-    pub(super) keys: keys::KeyJobs,
     /// Whether a candidate the rule answers (`rule::buried`, no exposed emitter within the
     /// light radius) takes a zero record written on the CPU instead of a GPU job (ADR-0080).
     pub zero_rule: bool,
@@ -708,7 +703,6 @@ impl BakeQueue {
             held_trace: Vec::new(),
             shader_frame: 0,
             shader_fades: Default::default(),
-            keys: Default::default(),
             far_normal: [0.0; 2],
             zero_rule: true,
             sealed: Default::default(),

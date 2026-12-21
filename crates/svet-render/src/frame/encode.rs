@@ -275,7 +275,7 @@ impl Frame {
             view_count: views.len() as u32,
             translucent_layers: self.state.look.translucent_layers,
             window_min: e.min.0,
-            _pad_face: 0.0,
+            voxel_size: world.voxel_size(),
             far_normal: self.state.look.far_normal,
             sky_bounce: self.state.lighting.sky_bounce.clamp(0.0, 1.0),
             _pad_key: 0.0,

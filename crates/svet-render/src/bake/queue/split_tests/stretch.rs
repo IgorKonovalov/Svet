@@ -24,7 +24,6 @@ fn job(c: [i32; 3], faces: u16) -> Job {
         kept_bricks: KeptBricks::default(),
         samples,
         brick_samples: None,
-        key_only: false,
         tier: 0,
         class: JobClass::Other,
     }
@@ -43,7 +42,6 @@ fn plan(ring1: &[u64], stretch: f64) -> (u64, bool, Vec<u64>, u64) {
         mirror: &rig.shadow,
         world: &rig.world,
         sky: 0,
-        key: None,
     };
     let ctx = JobCtx {
         run: &run,

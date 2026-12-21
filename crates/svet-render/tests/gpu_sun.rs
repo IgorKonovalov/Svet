@@ -1525,3 +1525,98 @@ fn the_penumbra_holds_still_on_the_long_history() {
         "p99 {p99_sun} against T_still 4 (the lamp's {p99_lamp})"
     );
 }
+
+/// Plan 0176 Phase 1: `SKY_RAY_VOXELS` scales by `51.2 m / sky.voxel_size`, so inside a
+/// `35.2 m`-high (`704`-voxel) hall opening to open sky `27.2 m` (`544` voxels) away at `0.05 m`,
+/// live sky rays reach open sky (`vis > 0.10`), while the exact same voxel geometry at `0.10 m`
+/// (where `51.2 m = 512` voxels stops short under the roof) reads `vis == 0.0`.
+#[test]
+fn five_cm_sky_ray_reaches_open_sky_through_35m_aperture() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    // Reuse one small 8x8 frame across both scales so pipeline build runs once (< 6 s on lavapipe).
+    let mut f = frame(&device, &queue, [8, 8], ShadowWalk::Full);
+    f.set_lighting(Lighting {
+        lamp: false,
+        filter: true,
+        light_history_far: true,
+        shadow_walk: ShadowWalk::Full,
+        exposure: Exposure::Manual(1.0),
+        sky_rays: 4,
+        ..Lighting::default()
+    });
+    f.light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_ray_always: true,
+            ..Default::default()
+        });
+    f.set_sky(Some(Sky {
+        altitude_zero_z: FLOOR as f32,
+        ..Sky::uniform(1.0)
+    }));
+    let cam = Camera {
+        position: Vec3::new(36.0, 256.0, 100.0),
+        yaw: std::f32::consts::PI,
+        pitch: 0.0,
+        vfov: 60f32.to_radians(),
+    };
+
+    let mut measure = |voxel_size: f32| -> f32 {
+        let w = World::generate(
+            ChunkExtent::new([0, 0, 0], [10, 8, 12]),
+            &FnSource(|[x, _, z]: [i32; 3]| {
+                if z < FLOOR || x < 16 || ((720..728).contains(&z) && x < 560) {
+                    ROCK
+                } else {
+                    AIR
+                }
+            }),
+            &table(),
+        )
+        .with_voxel_size(voxel_size);
+        let mut gpu = GpuWorld::with_config(
+            &device,
+            &queue,
+            GpuWorldConfig::new(MirrorWindow::Fixed(w.extent())),
+        );
+        loop {
+            let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+            let stats = gpu.sync(&w, &mut enc).expect("the mirror fits");
+            queue.submit([enc.finish()]);
+            if stats.pending_chunks == 0 {
+                break;
+            }
+        }
+        f.reset_history();
+        // One warmup frame so temporal history bit 0 is set and live sky rays are cast.
+        f.render_once(&gpu, &cam, &LightSettings::default());
+        let mut sum = 0.0f64;
+        let frames = 12u32;
+        for _ in 0..frames {
+            f.render_once(&gpu, &cam, &LightSettings::default());
+            let vis = debug::read_rgba8(&device, &queue, debug::visibility_samples(&f));
+            let w_px = debug::visibility_samples(&f).width() as usize;
+            let h_px = debug::visibility_samples(&f).height() as usize;
+            let i = (h_px / 2) * w_px + w_px / 2;
+            assert!(
+                vis[4 * i + 3] > 127,
+                "voxel_size={voxel_size}: expected sky ray cast (alpha > 127), got {:?}",
+                &vis[4 * i..4 * i + 4]
+            );
+            sum += f64::from(vis[4 * i]) / 255.0;
+        }
+        (sum / f64::from(frames)) as f32
+    };
+
+    let vis_5cm = measure(0.05);
+    let vis_10cm = measure(0.10);
+    assert!(
+        vis_5cm > 0.10,
+        "0.05 m 35 m-high aperture expected sky vis > 0.10, got {vis_5cm:.4} (10 cm: {vis_10cm:.4})"
+    );
+    assert!(
+        vis_10cm < 0.01,
+        "0.10 m 512-voxel cap should stop under the 544-voxel roof, got {vis_10cm:.4}"
+    );
+}
