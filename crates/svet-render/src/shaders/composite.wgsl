@@ -87,13 +87,13 @@ override HDR_TARGET: bool = false;
 @group(2) @binding(15) var aerial_in: texture_2d<f32>;
 @group(2) @binding(16) var shaft_in: texture_2d<f32>;
 
-// A slot's owner word (`svet_render::Mark::words`): the owner's first slot in bits 0..8 and
+// A slot's owner word (`svet_render::Mark::words`): the owner's first slot in bits 0..10 and
 // MARK_LIVE, so `& MARK_OWNER` is 0 for no entity and differs between two entities.
-const MARK_LIVE: u32 = 512u;
-const MARK_OWNER: u32 = 1023u;
-const MARK_OUTLINE: u32 = 1024u;
-const MARK_TINT_SHIFT: u32 = 11u;
-const MARK_SLOT_MASK: u32 = 511u;
+const MARK_LIVE: u32 = 2048u;
+const MARK_OWNER: u32 = 4095u;
+const MARK_OUTLINE: u32 = 4096u;
+const MARK_TINT_SHIFT: u32 = 13u;
+const MARK_SLOT_MASK: u32 = 2047u;
 
 // The workgroup's meter partial sums: log2 luminance, pixel count, sky pixel count, 0.
 var<workgroup> meter_sum: array<vec4<f32>, 64>;
@@ -199,7 +199,7 @@ fn mark_words_at(px: vec2<i32>) -> vec2<u32> {
     if ((f & (HIT_FOUND | HIT_ENTITY)) != (HIT_FOUND | HIT_ENTITY)) {
         return vec2<u32>(0u);
     }
-    let s = 2u * ((f >> HIT_INSTANCE_SHIFT) & MARK_SLOT_MASK);
+    let s = 2u * (hit_entity_instance(f) & MARK_SLOT_MASK);
     return vec2<u32>(marks[s], marks[s + 1u]);
 }
 

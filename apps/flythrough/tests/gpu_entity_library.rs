@@ -34,7 +34,7 @@ fn pixel_dir(c: &Camera, i: usize) -> Vec3 {
 /// other hit.
 fn instance_at(rec: &[[u16; 4]], i: usize) -> Option<u16> {
     let f = rec[i][3];
-    (f & 1 != 0 && f & 32 != 0).then_some(f >> 6)
+    (f & 1 != 0 && f & 32 != 0).then_some(((f >> 6) & 0x3FF) | (((f >> 3) & 3) << 10))
 }
 
 /// Plan 0077 Phase 2 done-when 5: the library's walker and spider stand side by side in a lit

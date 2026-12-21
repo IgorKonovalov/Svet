@@ -572,6 +572,22 @@ impl Server {
         inputs: &InputLog,
         max_tick: u64,
     ) -> Result<OpLog, ResimError> {
+        Self::resimulate_with_dynamics(writer, logic, seed, prefabs, ops, inputs, max_tick, None)
+    }
+
+    /// [`Server::resimulate`] with an optional [`Dynamics`] handler attached so sessions with
+    /// rigid-body ops (`SpawnBody`, `Detach`, `BodyStep`, `Settle`) re-simulate bit-identically.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resimulate_with_dynamics(
+        writer: WorldWriter,
+        logic: Box<dyn Logic>,
+        seed: u64,
+        prefabs: &PrefabRegistry,
+        ops: &OpLog,
+        inputs: &InputLog,
+        max_tick: u64,
+        dynamics: Option<Box<dyn Dynamics>>,
+    ) -> Result<OpLog, ResimError> {
         let logged = ops.entries();
         let entries = inputs.entries();
         // Each tick below takes the run of entries at its own tick from where the last one
@@ -595,6 +611,9 @@ impl Server {
             return Err(ResimError::TickLimit { tick, limit });
         }
         let mut server = Self::with_prefabs(writer, prefabs.clone(), logic, seed);
+        if let Some(d) = dynamics {
+            server = server.with_dynamics(d);
+        }
         let (mut i, mut j) = (0, 0);
         while last.is_some_and(|last| server.tick <= last) {
             let tick = server.tick;

@@ -10,9 +10,12 @@
 //                                      normals), the material id, and flags: bit 0 hit, bit 1
 //                                      a miss the far haze takes (HIT_HAZE), bit 2
 //                                      translucent layers in front,
-//                                      bits 3..4 the entry face's axis plus one (0: the ray
-//                                      started inside rock, or an entity hit), bit 5 an entity
-//                                      hit (HIT_ENTITY, entity.wgsl), bits 6..15 its instance
+//                                      bits 3..4 the entry face's axis plus one on world hits
+//                                      (0: started inside rock), or upper 2 bits of the 12-bit
+//                                      entity instance when HIT_ENTITY is set (ADR-0127); bit 5
+//                                      an entity hit (HIT_ENTITY, entity.wgsl); bits 6..15 low
+//                                      10 bits of its instance (or far-level/liquid flags on
+//                                      world hits)
 //   2  storage texture  layer_out      rgba16float: the translucent solid in front of the hit
 //                                      (ADR-0047): its reflected light `R * face_light` before
 //                                      exposure in rgb, the luminance of its transmittance in a

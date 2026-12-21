@@ -271,6 +271,6 @@ fn eight_seeded_runs_replay_and_sync_bit_identically() {
         batch.write(&ch.to_le_bytes());
     }
     let batch_hash = batch.finish();
-    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0172 Phase 3).
-    assert_eq!(batch_hash, 0x43a1_2fa2_0511_394d);
+    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0172 Phase 3/4, LOG_FORMAT 4).
+    assert_eq!(batch_hash, 0xc658_2b30_5c3d_4c36);
 }

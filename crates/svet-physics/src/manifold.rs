@@ -192,6 +192,7 @@ pub(crate) fn collect_world_boxes(
                             let bv = [cv[0] + bx * be, cv[1] + by * be, cv[2] + bz * be];
                             match chunk.brick(slot) {
                                 Brick::Uniform(AIR) => {}
+                                Brick::Uniform(m) if materials.is_liquid(*m) => {}
                                 Brick::Uniform(m) => {
                                     let (f, r) = mat_props(*m);
                                     let bmin = [0, 1, 2].map(|k| bv[k].max(vlo[k]) as i32);
@@ -202,7 +203,9 @@ pub(crate) fn collect_world_boxes(
                                     }
                                 }
                                 full @ Brick::Full(_) => {
-                                    extract_full_brick(full, bv, vlo, vhi, &mat_props, &mut raw);
+                                    extract_full_brick(
+                                        full, bv, vlo, vhi, &materials, &mat_props, &mut raw,
+                                    );
                                 }
                             }
                         }
@@ -229,6 +232,7 @@ fn extract_full_brick(
     bv: [i64; 3],
     vlo: [i64; 3],
     vhi: [i64; 3],
+    materials: &svet_world::MaterialTable,
     mat_props: &impl Fn(MaterialId) -> (u8, u8),
     raw: &mut Vec<([i32; 3], [i32; 3], u8, u8)>,
 ) {
@@ -240,6 +244,9 @@ fn extract_full_brick(
     let mut rest_sum: u32 = 0;
     let mut count: u32 = 0;
     full.for_each_solid_in(elo, ehi, |i, m| {
+        if materials.is_liquid(m) {
+            return;
+        }
         let lx = i % 8;
         let ly = (i / 8) % 8;
         let lz = i / 64;

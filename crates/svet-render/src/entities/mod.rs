@@ -20,11 +20,13 @@
 //!   `x | y << 8 | z << 16`, and the part's conservative world AABB quantized as `u16` lo/hi
 //!   pairs relative to its leaf box in the last three words (ADR-0123).
 //! - the pool from `POOL_WORD`: each volume once, keyed by its prefab's id. A volume is a
-//!   header of `VOLUME_HEADER_WORDS` words (its size, then the word offsets of its
-//!   occupancy bits, block bits, palette indices and palette from the volume's start), one
-//!   occupancy bit a voxel (x fastest), one bit per 4 x 4 x 4 block that holds a voxel, one
-//!   palette byte a voxel, and a palette of 256 material ids. A 16-voxel cube is
-//!   `32 + 512 + 8 + 4096 + 1024` = 5672 bytes.
+//!   header of `VOLUME_HEADER_WORDS` words (its size, then the word offsets of its 4 x 4 x 4
+//!   block presence bits, block prefix popcounts, sparse block records and palette from the
+//!   volume's start, plus the non-empty block count), one bit per 4 x 4 x 4 block that holds a
+//!   voxel, one prefix-sum word per 32 blocks, 18 words per non-empty 4 x 4 x 4 block (2
+//!   occupancy words + 16 palette-byte words; empty blocks allocate 0 bytes, ADR-0127), and a
+//!   palette of 256 material ids. A solid 16-voxel cube is
+//!   `32 + 8 + 8 + 64 * 72 + 1024` = 5680 bytes; an empty 16-voxel cube is 1072 bytes.
 //!
 //! The marks (ADR-0074) are a buffer of their own, `MARK_BUFFER_BYTES`, that the composite
 //! binds: two words per instance slot, the slot's owner and its mark (`Mark::words`),
@@ -53,19 +55,19 @@ pub(crate) use pool::VolumePool;
 pub use pool::{FreedBytes, ModelHandle};
 
 use svet_entity::{EntityId, EntitySet, Model};
-use svet_world::{AIR, MaterialTable, Prefab};
+use svet_world::{MaterialTable, Prefab};
 
 /// Entities drawn at most; the rest are counted ([`EntityMirror::entities_over_cap`]).
-pub const MAX_ENTITIES: usize = 64;
+pub const MAX_ENTITIES: usize = 512;
 /// Parts (instances) drawn at most, over every entity.
-pub const MAX_ENTITY_PARTS: usize = 512;
-/// The pool's bytes by default.
-pub(crate) const DEFAULT_ENTITY_POOL_BYTES: u64 = 8 << 20;
+pub const MAX_ENTITY_PARTS: usize = 2048;
+/// The pool's bytes by default (ADR-0127).
+pub(crate) const DEFAULT_ENTITY_POOL_BYTES: u64 = 32 << 20;
 
 /// The entries of `entity.wgsl`'s fixed walk stack. The tree is built by median split, so over
 /// at most [`MAX_ENTITIES`] leaves it is `ceil(log2(MAX_ENTITIES))` deep, and a depth-first
 /// walk that pops a node and pushes its two children holds at most that plus one entries.
-pub(crate) const ENTITY_STACK: usize = 8;
+pub(crate) const ENTITY_STACK: usize = 12;
 const _: () = assert!(
     (MAX_ENTITIES.next_power_of_two().ilog2() as usize) < ENTITY_STACK,
     "entity.wgsl's walk stack is too small for MAX_ENTITIES leaves"
@@ -104,10 +106,10 @@ pub(crate) const MARK_BUFFER_BYTES: u64 = (MAX_ENTITY_PARTS * 2 * 4) as u64;
 /// The colours a consumer reaches for first (ADR-0074): a blue, then an orange, the pair the
 /// colour-blind guidance names. The render settings' default `mark_colors`.
 pub const MARK_COLORS: [[f32; 3]; 2] = [[0.35, 0.65, 1.0], [1.0, 0.55, 0.15]];
-/// A slot's owner word: its run's first slot in the low 9 bits, then these.
-pub(crate) const MARK_LIVE: u32 = 1 << 9;
-pub(crate) const MARK_OUTLINE: u32 = 1 << 10;
-pub(crate) const MARK_TINT_SHIFT: u32 = 11;
+/// A slot's owner word: its run's first slot in the low 11 bits, then these.
+pub(crate) const MARK_LIVE: u32 = 1 << 11;
+pub(crate) const MARK_OUTLINE: u32 = 1 << 12;
+pub(crate) const MARK_TINT_SHIFT: u32 = 13;
 
 /// How an entity is marked on screen (ADR-0074): its shaded colour mixed toward `color` by
 /// `tint` (0 to 1), and with `outline` a one-pixel line of `color` where the entity's
@@ -124,7 +126,7 @@ pub struct Mark {
 
 impl Mark {
     /// A slot's two words in the marks buffer for an entity whose run starts at `owner`:
-    /// `owner | MARK_LIVE`, the outline bit and the tint in 8 bits from bit 11; then the
+    /// `owner | MARK_LIVE`, the outline bit and the tint in 8 bits from bit 13; then the
     /// colour's channels in 8 bits each, red lowest. An unmarked entity's slot keeps only its
     /// owner, which the composite's edge test still compares.
     pub(crate) fn words(mark: Option<Mark>, owner: u16) -> [u32; 2] {
@@ -296,12 +298,10 @@ impl EntityMirror {
         self.pool.total_bytes()
     }
 
-    /// The bytes [`EntityMirror::upload_model`] would write for `prefab`: its volume's words.
+    /// The bytes [`EntityMirror::upload_model`] would write for `prefab`: its sparse volume's
+    /// words (empty `4^3` blocks allocate 0 bytes, ADR-0127).
     pub fn volume_bytes(prefab: &Prefab) -> u64 {
-        let table = MaterialTable::new();
-        // Size alone sets the layout; the materials only fill it.
-        let empty = Prefab::new(prefab.size(), vec![AIR; prefab.len()], None);
-        (pool::volume_words(&empty, &table, 0).map_or(0, |w| w.len()) * 4) as u64
+        pool::volume_bytes(prefab)
     }
 
     /// Writes each part's volume of `model` not yet in the pool, keyed by its prefab's id (two
@@ -418,19 +418,20 @@ impl EntityMirror {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use svet_world::AIR;
 
     #[test]
     fn the_layout_constants_hold_the_plans_arithmetic() {
-        assert_eq!(INSTANCE_WORD * 4, 4096);
-        assert_eq!(MAX_ENTITY_PARTS * INSTANCE_WORDS * 4, 65_536);
+        assert_eq!(INSTANCE_WORD * 4, 32_768);
+        assert_eq!(MAX_ENTITY_PARTS * INSTANCE_WORDS * 4, 262_144);
         assert_eq!(
             POOL_WORD * 4 + DEFAULT_ENTITY_POOL_BYTES as usize,
-            8_458_240
+            33_849_344
         );
     }
 
-    /// `hitrec.wgsl` masks the slot and the hit record's instance field to the bits the
-    /// instances module packs.
+    /// `hitrec.wgsl` masks the slot and unpacks the 12-bit entity instance field across bits
+    /// 6..15 (low 10 bits) and bits 3..4 (upper 2 bits, `HIT_AXIS_SHIFT`).
     #[test]
     fn the_shader_reads_the_slot_bits_the_mirror_packs() {
         let wgsl = include_str!("../shaders/hitrec.wgsl");
@@ -440,14 +441,32 @@ mod tests {
             "const ENTITY_RECORD_BITS: u32 = {}u;",
             instances::INSTANCE_RECORD_BITS
         )));
-        // The record's instance field is the hit record flags' bits 6..15.
-        assert_eq!(6 + instances::INSTANCE_RECORD_BITS, 16);
+        assert!(wgsl.contains("fn hit_entity_instance("));
+        assert!(wgsl.contains("fn hit_axis("));
+        // The record's 12-bit instance field spans bits 6..15 (10 bits) and bits 3..4 (2 bits).
+        assert_eq!(10 + 2, instances::INSTANCE_RECORD_BITS);
         assert_eq!(1 << instances::INSTANCE_SLOT_BITS, MAX_ENTITY_PARTS);
     }
 
     #[test]
-    fn a_sixteen_voxel_cube_is_5672_bytes() {
-        let cube = Prefab::new([16; 3], vec![AIR; 4096], None);
-        assert_eq!(EntityMirror::volume_bytes(&cube), 5672);
+    fn sparse_volume_bytes_skip_empty_blocks() {
+        let empty_cube = Prefab::new([16; 3], vec![AIR; 4096], None);
+        assert_eq!(EntityMirror::volume_bytes(&empty_cube), 1072);
+        let solid_cube = Prefab::new([16; 3], vec![1; 4096], None);
+        assert_eq!(EntityMirror::volume_bytes(&solid_cube), 5680);
+        // Hollow 64^3 wireframe (12 one-voxel edges): < 25 % of dense 296_480 B (ADR-0127).
+        let frame = Prefab::from_fn([64; 3], |[x, y, z]| {
+            let edges = u8::from(x == 0 || x == 63)
+                + u8::from(y == 0 || y == 63)
+                + u8::from(z == 0 || z == 63);
+            (edges >= 2).then_some(1)
+        });
+        let dense_64 = (8 + 262_144 / 32 + 4096 / 32 + 262_144 / 4 + 256) * 4;
+        assert_eq!(dense_64, 296_480);
+        let sparse_64 = EntityMirror::volume_bytes(&frame);
+        assert!(
+            sparse_64 * 4 < dense_64,
+            "sparse hollow 64^3 frame ({sparse_64} B) should be < 25 % of dense ({dense_64} B)"
+        );
     }
 }

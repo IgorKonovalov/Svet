@@ -615,7 +615,7 @@ impl Dynamics for BodyWorld {
                         let Some(m) = writer.world().material_at(VoxelCoord(p)) else {
                             continue;
                         };
-                        if m == AIR || materials.is_indestructible(m) {
+                        if m == AIR || materials.is_indestructible(m) || materials.is_liquid(m) {
                             continue;
                         }
                         voxels.insert(p, m);

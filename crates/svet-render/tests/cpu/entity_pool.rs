@@ -13,10 +13,10 @@ use svet_world::{Material, MaterialId, MaterialTable, Prefab};
 const TORSO: [u32; 3] = [8, 6, 12];
 const HEAD: [u32; 3] = [6, 6, 6];
 const LEG: [u32; 3] = [3, 3, 8];
-const TORSO_BYTES: u64 = 1708;
-const HEAD_BYTES: u64 = 1304;
-const LEG_BYTES: u64 = 1144;
-const CUBE_BYTES: u64 = 5672;
+const TORSO_BYTES: u64 = 1928;
+const HEAD_BYTES: u64 = 1640;
+const LEG_BYTES: u64 = 1208;
+const CUBE_BYTES: u64 = 5680;
 const WALKER_BYTES: u64 = TORSO_BYTES + HEAD_BYTES + LEG_BYTES;
 
 /// A table of air and two rows, and the two rows' ids.
@@ -91,12 +91,12 @@ fn a_freed_model_returns_its_bytes_and_a_shared_volume_stays() {
     let mut pool = VolumePool::new(BuildSettings::DEFAULT_ENTITY_POOL_BYTES);
     let ha = pool.upload(&a, &t).expect("room").handle;
     let hb = pool.upload(&b, &t).expect("room").handle;
-    assert_eq!(pool.used_bytes(), 9828);
+    assert_eq!(pool.used_bytes(), 10_456);
     assert_eq!(
         pool.free_model(ha),
         Ok(FreedBytes(TORSO_BYTES + HEAD_BYTES))
     );
-    assert_eq!(pool.used_bytes(), 6816);
+    assert_eq!(pool.used_bytes(), 6888);
     assert_eq!(pool.free_model(hb), Ok(FreedBytes(LEG_BYTES + CUBE_BYTES)));
     assert_eq!(pool.used_bytes(), 0);
     let words = (BuildSettings::DEFAULT_ENTITY_POOL_BYTES / 4) as u32;
@@ -179,12 +179,12 @@ impl Mix {
 /// The volume sizes the sequence draws from, in words: a one-voxel part, the walker's leg, head
 /// and torso, a 16-voxel cube and a 64-voxel cube.
 const SIZES: [u32; 6] = [
-    1068 / 4,
-    1144 / 4,
-    1304 / 4,
-    1708 / 4,
-    5672 / 4,
-    296_480 / 4,
+    1140 / 4,
+    1208 / 4,
+    1640 / 4,
+    1928 / 4,
+    5680 / 4,
+    296_992 / 4,
 ];
 
 /// The starts a fresh default-sized allocator gives a seeded sequence of 10 000 calls: an
@@ -255,7 +255,7 @@ fn a_fragmented_pool_names_its_largest_hole() {
         pool.upload(&two, &t).err(),
         Some(EntityUploadError::PoolFull {
             needed: 2 * CUBE_BYTES,
-            free: 11_344,
+            free: 2 * CUBE_BYTES,
             largest: CUBE_BYTES,
         })
     );

@@ -383,15 +383,15 @@ fn the_overlay_shows_one_panel() {
     }
 }
 
-/// Phase 3 done-when, in the mode: with 64 entities placed the mode shows no ghost and the
-/// notice row reads `entities 64/64 full`; a click places nothing.
+/// Phase 3 done-when, in the mode: with `MAX_ENTITIES` (512) placed the mode shows no ghost
+/// and the notice row reads `entities 512/512 full`; a click places nothing.
 #[test]
 fn the_caps_hold_with_a_ghost() {
     let mut run = picker_run();
     let table = run.world.materials().clone();
     let walker = entry(&run, "walker");
-    for i in 0..64 {
-        let feet = [(i % 8) as f32 * 6.0, (i / 8) as f32 * 6.0 - 24.0, -8.0];
+    for i in 0..svet_render::entities::MAX_ENTITIES {
+        let feet = [(i % 24) as f32 * 6.0, (i / 24) as f32 * 6.0 - 24.0, -8.0];
         run.modes
             .walkers
             .place_entry(&table, walker, feet, 0.0)
@@ -400,11 +400,17 @@ fn the_caps_hold_with_a_ghost() {
     frame_keys(&mut run, &wheel_down());
     assert!(run.modes.walkers.belt.on);
     assert!(run.modes.walkers.preview.is_none());
-    assert_eq!(notice(&run), Some("entities 64/64 full"));
+    assert_eq!(notice(&run), Some("entities 512/512 full"));
     frame_keys(&mut run, &click(MouseButton::Left));
-    assert_eq!(run.modes.walkers.placed.len(), 64);
-    assert_eq!(run.modes.walkers.set.len(), 64);
-    assert_eq!(notice(&run), Some("entities 64/64 full"));
+    assert_eq!(
+        run.modes.walkers.placed.len(),
+        svet_render::entities::MAX_ENTITIES
+    );
+    assert_eq!(
+        run.modes.walkers.set.len(),
+        svet_render::entities::MAX_ENTITIES
+    );
+    assert_eq!(notice(&run), Some("entities 512/512 full"));
 }
 
 /// Phase 3 and 5 done-when: under `--tester` `` ` ``, the wheel and `2` map to no tester

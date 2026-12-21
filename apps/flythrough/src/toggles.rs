@@ -107,6 +107,8 @@ pub const BELT_KEYS: [KeyCode; 9] = [
     KeyCode::Digit8,
     KeyCode::Digit9,
 ];
+/// `P`: drop an interactive rigid-body prop (`crate` / `boulder`, ADR-0127).
+pub const KEY_DROP_PROP: KeyCode = KeyCode::KeyP;
 /// `F4`: the next render profile (`run::profile`).
 pub const KEY_PROFILE: KeyCode = KeyCode::F4;
 /// `Delete`: remove the placed entity under the crosshair.
@@ -185,6 +187,8 @@ pub enum Act {
     Bench,
     /// Stamps the castle prefab at the looked-at surface.
     Stamp,
+    /// Drops an interactive rigid-body prop (`crate` / `boulder`) in front of the camera (ADR-0127).
+    DropProp,
     /// Sends a crumble input to the collapse.
     Crumble,
     /// Prints the coarse grid's line.
@@ -453,6 +457,22 @@ pub static ACTIONS: &[Action] = &[
                 .to_owned()
         }),
         act: Act::StructurePicker,
+        needs: None,
+        range: None,
+    },
+    Action {
+        binds: &[Bind::Key(KEY_DROP_PROP)],
+        label: "drop a prop",
+        group: Group::Entities,
+        mode: Some(|m, _| {
+            let next = if m.walkers.bodies.next_prop.is_multiple_of(2) {
+                "crate"
+            } else {
+                "boulder"
+            };
+            format!("{next} ({} live)", m.walkers.bodies.total)
+        }),
+        act: Act::DropProp,
         needs: None,
         range: None,
     },

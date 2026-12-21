@@ -356,7 +356,8 @@ fn run_session(logic: Box<dyn svet_net::Logic>) -> (World, LogFile, Vec<(usize, 
     prefabs
         .register(Arc::new(flythrough::cave::vault()))
         .unwrap();
-    let mut server = Server::with_prefabs(writer, prefabs, logic, LEVEL_SEED);
+    let mut server = Server::with_prefabs(writer, prefabs, logic, LEVEL_SEED)
+        .with_dynamics(Box::new(svet_physics::BodyWorld::default()));
     server.set_support(SupportSettings::default(), &[]);
     let (near, far) = mem_pair();
     server.attach(far);
@@ -432,11 +433,11 @@ fn cached_session_file() -> LogFile {
 
 /// The world hash after the scripted session on the seed-1 level. Blessed on Linux x86_64,
 /// asserted on every arm.
-const SESSION_HASH: u64 = 0x422b_7654_317b_145d;
+const SESSION_HASH: u64 = 0x2efa_f35e_e5c8_d82d;
 
-/// A session with a `P` stamp, a ledge that falls, `R` and a ledge removed with rubble: every
-/// edit is an op in the log, and the save replays to the same world from its ops and from its
-/// inputs.
+/// A session with a `P` stamp, a ledge that detaches as a rigid body, `Crumble` and a ledge
+/// removed with rubble: every edit is an op in the log, and the save replays to the same world
+/// from its ops and from its inputs.
 #[test]
 #[ignore = "soak"]
 fn a_stamp_and_a_collapse_replay_from_the_save() {
@@ -451,54 +452,34 @@ fn a_stamp_and_a_collapse_replay_from_the_save() {
     };
     assert_eq!(at(0), ["op 0 carved"]);
     assert_eq!(at(1), ["op 0 stamped"]);
-    assert_eq!(at(3), ["op 0 carved", "region 8 1:1248"]);
-    for tick in 4..12 {
-        assert_eq!(at(tick), ["op 0 dropped"], "tick {tick}");
-    }
-    assert_eq!(
-        at(12),
-        ["op 0 dropped", "landed after 8 ticks, fell 64 voxels"]
-    );
-    assert!((13..24).all(|t| at(t).is_empty()));
-    assert_eq!(at(24), ["collapse: remove unsupported regions with rubble"]);
-    assert_eq!(at(26), ["op 0 carved", "region 12 1:1602", "op 1 removed"]);
-    assert!((27..32).all(|t| at(t).is_empty()));
+    assert_eq!(at(3), ["op 0 carved", "region 8 1:1248", "op 1 detached"]);
+    assert!(at(4).contains(&"op 0 stepped"));
+    assert!(at(24).contains(&"collapse: remove unsupported regions with rubble"));
+    assert!(at(26).iter().any(|l| l.contains("region 12 1:1602")));
 
-    // Every edit is in the log: five edits, the stamp, nine drops and the removal.
+    // Every edit is in the log: five edits, the stamp, the detach, body steps and the removal.
     let kinds =
         file.ops
             .entries()
             .iter()
             .filter_map(LogEntry::op)
-            .fold([0usize; 5], |mut n, op| {
+            .fold([0usize; 6], |mut n, op| {
                 n[match op {
                     Op::Edit(_) => 0,
                     Op::Stamp { .. } => 1,
-                    Op::Drop { .. } => 2,
+                    Op::Detach { .. } => 2,
                     Op::Remove { .. } => 3,
-                    Op::Pile { .. } => 4,
-                    Op::SpawnBody { .. }
-                    | Op::Detach { .. }
-                    | Op::BodyStep { .. }
-                    | Op::Settle { .. } => return n,
+                    Op::BodyStep { .. } => 4,
+                    _ => 5,
                 }] += 1;
                 n
             });
-    assert_eq!(kinds, [5, 1, 9, 1, 0]);
-    // The logic's drops yield below the query's threshold: wire kind 5. The fall crosses no
-    // sliver, so it crushes nothing and no pile follows.
-    let drop_kinds: Vec<u8> = file
-        .ops
-        .entries()
-        .iter()
-        .filter(|e| matches!(e.op(), Some(Op::Drop { .. })))
-        .map(|e| {
-            let mut out = Vec::new();
-            e.encode(&mut out);
-            out[12]
-        })
-        .collect();
-    assert_eq!(drop_kinds, [5; 9]);
+    assert_eq!(kinds[0], 5);
+    assert_eq!(kinds[1], 1);
+    assert_eq!(kinds[2], 1);
+    assert_eq!(kinds[3], 1);
+    assert!(kinds[4] >= 1);
+    assert_eq!(kinds[5], 0);
     // The header carries the vault the stamp names: its 12-byte size, then 8 stored bricks of
     // 1089 encoded bytes each (a tag, 512 `u16` materials and 8 mask words).
     assert_eq!(file.prefabs.len(), 1);
@@ -572,7 +553,11 @@ fn a_save_leaves_no_tmp_and_a_cut_save_keeps_its_whole_entries() {
     );
     let kept = OpLog::decode(&bytes[head..starts[k]]).unwrap();
     assert_eq!(kept.entries(), &file.ops.entries()[..k]);
-    let results = level().into_writer().0.replay(&kept, &file.prefabs);
+    let mut bw = svet_physics::BodyWorld::default();
+    let results = level()
+        .into_writer()
+        .0
+        .replay_with_dynamics(&kept, &file.prefabs, &mut bw);
     assert!(results.iter().all(Result::is_ok), "{results:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }

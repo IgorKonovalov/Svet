@@ -127,14 +127,15 @@ pub struct RigidBody {
 | 1: Walking skeleton — `svet-physics`, greedy brick-boxes and world SAT manifolds | dev | done |
 | 2: Multi-body stacking, island sleeping, `Prop`/`Debris` LRU and proxy occupancy | dev | done |
 | 3: `Dynamics` handler, wire op kinds, `svet-net` sync, `svet-dst` and 64-body bench | dev | done |
-| 4: Sparse `4^3`-block `EntityMirror` (`512` bodies / `2048` parts) and `flythrough` testbed | dev | not started |
+| 4: Sparse `4^3`-block `EntityMirror` (`512` bodies / `2048` parts) and `flythrough` testbed | dev | done |
 | 5: Owner window on rigid-body props, stacking and terrain rolling | human | not started |
 
 ### Notes
 
 - Phase 1: material-file tests live in the consolidated `crates/svet-assets/tests/cpu/materials.rs` (rather than a standalone `crates/svet-assets/tests/materials.rs`); updated `scripts/test-changed.test.mjs` so its pinned `svet-sim` dependent list and CPU test target list include `svet-physics` and `solver`.
 - Phase 2: updated `scripts/check-surface.mjs` pins (`svet-sim::{Occupancy, overlaps_with_occupancy, sweep_with_occupancy}`, `svet-audio::occlusion_with`), `scripts/test-changed.test.mjs` (`stacking` test target), and added `svet-audio` as a dev-dependency of `svet-physics` for occlusion-ray integration tests.
-- Phase 3: added `EditError::{NoDynamics, UnknownBody}` (`wire.rs` tags `4`–`5`), `crates/svet-world/tests/cpu/log.rs` (consolidated test path), updated `scripts/check-surface.mjs` pins (`svet-world::{BodyStepResult, DetachResult, Dynamics, SettleResult, SpawnBodyResult}`) and `scripts/test-changed.test.mjs` (`physics`, `replay`), and added exhaustive-match arms for the 4 new `Op`/`OpResult` variants in `crates/svet-script-wasm/src/host.rs`, `apps/flythrough/logic/src/lib.rs`, and `apps/flythrough/tests/cpu/replay.rs` (zero render/behaviour changes; Phase 4 deferred until after `v0.99.0` Look Polish).
+- Phase 3: added `EditError::{NoDynamics, UnknownBody}` (`wire.rs` tags `4`–`5`, shifted to `5`–`6` after merging `main` `16560d65` where `ERROR_MATERIAL_CAPACITY = 4`), `crates/svet-world/tests/cpu/log.rs` (consolidated test path), updated `scripts/check-surface.mjs` pins (`svet-world::{BodyStepResult, DetachResult, Dynamics, SettleResult, SpawnBodyResult}`) and `scripts/test-changed.test.mjs` (`physics`, `replay`), and added exhaustive-match arms for the 4 new `Op`/`OpResult` variants in `crates/svet-script-wasm/src/host.rs`, `apps/flythrough/logic/src/lib.rs`, and `apps/flythrough/tests/cpu/replay.rs`.
+- Phase 4: merged `main` (`16560d65`, `v0.99.0` + Plan 0034 Water 1) in `87611731`; updated `atrous.wgsl` and `composite.wgsl` alongside `hitrec.wgsl`/`entity.wgsl`/`hit.wgsl` so all readers unpack `12`-bit `rgba16uint` `hit_info` via `hit_axis` / `hit_entity_instance` disjoint from `HIT_REFRACTED`/`HIT_UNDER_LIQUID`; added `Server::resimulate_with_dynamics` in `svet-net` and skipped `materials.is_liquid` in `svet-physics` (`manifold.rs`, `world.rs`) so rolling boulders sink into the `ruins` lake; kept settled rigid bodies alive in `BodyVisuals` until `GpuWorld::sync` finishes (`pending_chunks() == 0`) to prevent a 1-frame settle blink; placed `sparse_300_bodies` under `apps/flythrough/tests/gpu_entities/sparse_pool.rs` (the consolidated entity GPU harness); rebuilt all Wasm guests (`build-guests.sh`) and queued RADV RENOIR `Portable` cells (`0`/`36`/`256`) in `.git/svet-night-queue`.
 
 ### Close triggers
 

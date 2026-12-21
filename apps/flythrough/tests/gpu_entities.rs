@@ -153,10 +153,11 @@ fn near(name: &str, got: [u8; 3], want: [u8; 3]) {
     assert!(ok, "{name}: {got:?} against {want:?}");
 }
 
-/// The instance an entity hit names at pixel `i` of the hit records, `None` for any other hit.
+/// The 12-bit instance field (`slot | gen_bit << 11`) an entity hit names at pixel `i` of
+/// the hit records, `None` for any other hit (ADR-0127).
 fn instance_at(rec: &[[u16; 4]], i: usize) -> Option<u16> {
     let f = rec[i][3];
-    (f & 1 != 0 && f & 32 != 0).then_some(f >> 6)
+    (f & 1 != 0 && f & 32 != 0).then_some(((f >> 6) & 0x3FF) | (((f >> 3) & 3) << 10))
 }
 
 /// Looking down the box's length toward +x from x 86, level, at height 26.
@@ -421,10 +422,10 @@ fn the_caps_count_what_they_drop() {
     };
     let (walker, _) = library::load_walker(&t);
     for (name, model, count, drawn, drawn_parts, over) in [
-        ("one-part", parts(1), 65, 64, 64, 1),
+        ("one-part", parts(1), 513, 512, 512, 1),
         ("walkers", walker.clone(), 40, 40, 240, 0),
-        ("four-part", parts(4), 129, 64, 256, 65),
-        ("sixteen-part", parts(16), 40, 32, 512, 8),
+        ("four-part", parts(4), 513, 512, 2048, 1),
+        ("sixteen-part", parts(16), 130, 128, 2048, 2),
     ] {
         let mut mirror = EntityMirror::new(&device, &queue, 1 << 20);
         let h = mirror.upload_model(&model, &t).expect("room");
@@ -453,7 +454,7 @@ fn the_caps_count_what_they_drop() {
     assert_eq!(
         err,
         EntityUploadError::PoolFull {
-            needed: 5672,
+            needed: 5680,
             free: 4096,
             largest: 4096,
         }
@@ -566,7 +567,7 @@ fn world_hit(r: &[u16; 4]) -> bool {
 }
 
 fn entity_hit(k: u16) -> impl Fn(&[u16; 4]) -> bool {
-    move |r| r[3] & 32 != 0 && r[3] >> 6 == k
+    move |r| r[3] & 32 != 0 && ((((r[3] >> 6) & 0x3FF) | (((r[3] >> 3) & 3) << 10)) == k)
 }
 
 /// The direct target's luminance (`a`) per pixel.
@@ -1730,17 +1731,18 @@ fn entity_bytes_are_in_the_inventory() {
         return;
     };
     let mut frame = svet_render::Frame::with_sizes(&device, &queue, [W, H], [W, H]);
-    assert_eq!(frame.entity_mirror().bytes(), 8_458_240);
+    assert_eq!(frame.entity_mirror().bytes(), 33_849_344);
     let with = frame.frame_bytes();
     frame.set_entity_mirror(EntityMirror::new(&device, &queue, 0));
-    assert_eq!(frame.entity_mirror().bytes(), 4096 + 65_536);
+    assert_eq!(frame.entity_mirror().bytes(), 32_768 + 262_144);
     let without = frame.frame_bytes();
     println!(
         "frame_bytes at {W} x {H}: {with} B with the default mirror, {without} B with no pool"
     );
-    assert_eq!(with - without, 8 << 20);
+    assert_eq!(with - without, 32 << 20);
 }
 
 // The readings' module, `reading`, kept in its own file for the file-size cap.
 include!("gpu_entities/sun.rs");
 include!("gpu_entities/cull_and_sockets.rs");
+include!("gpu_entities/sparse_pool.rs");

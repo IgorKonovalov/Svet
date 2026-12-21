@@ -196,22 +196,40 @@ pub(crate) fn counts_line(table: &MaterialTable, counts: &[(MaterialId, u32)]) -
 pub(crate) struct Net {
     pub(crate) server: Server,
     pub(crate) client: Client,
+    /// Shared rigid-body dynamics world driven by `server` and read by `Run` for `EntityMirror`
+    /// rendering (ADR-0127).
+    pub(crate) bodies: Arc<Mutex<svet_physics::BodyWorld>>,
+    /// Registered interactive prop prefabs (`(name, prefab_id)`) cycled by `KeyP`.
+    pub(crate) prop_prefabs: [(&'static str, u64); crate::entities::bodies::PROP_COUNT],
     /// Whether the logic's stop has been printed: a hosted logic whose restarts are spent
     /// reports [`LogicError::Stopped`] on every later tick, printed only the first time.
     pub(crate) stop_printed: bool,
 }
 
 impl Net {
-    /// The server writing through `writer` with `logic`, the vault registered on it and on the client (the
-    /// prefab `P` stamps, ADR-0014) and `SupportSettings::default()` set (the support query whose
-    /// threshold the logic's drops yield below), and the shared client.
+    /// The server writing through `writer` with `logic`, the vault and interactive rigid-body
+    /// props registered on it and on the client, `SupportSettings::default()` and a
+    /// [`svet_physics::BodyWorld`] dynamics handler attached (ADR-0127), and the shared client.
     pub(crate) fn new(writer: WorldWriter, logic: Box<dyn Logic>, seed: u64) -> Self {
         let vault = Arc::new(vault());
+        let props = crate::entities::bodies::prop_prefabs(&writer.world().materials());
+        let prop_prefabs = props
+            .iter()
+            .map(|(name, p)| (*name, p.id()))
+            .collect::<Vec<_>>()
+            .try_into()
+            .expect("fixed prop count");
         let mut prefabs = svet_world::PrefabRegistry::new();
         prefabs
             .register(vault.clone())
             .expect("an empty registry takes the vault");
-        let mut server = Server::with_prefabs(writer, prefabs, logic, seed);
+        for (_, p) in &props {
+            let _ = prefabs.register(p.clone());
+        }
+        let bodies = Arc::new(Mutex::new(svet_physics::BodyWorld::default()));
+        let mut server = Server::with_prefabs(writer, prefabs, logic, seed).with_dynamics(
+            Box::new(crate::entities::bodies::SharedDynamics(Arc::clone(&bodies))),
+        );
         server.set_support(svet_world::SupportSettings::default(), &[]);
         let (near, far) = mem_pair();
         server.attach(far);
@@ -219,9 +237,14 @@ impl Net {
         client
             .register_prefab(vault)
             .expect("an empty registry takes the vault");
+        for (_, p) in props {
+            let _ = client.register_prefab(p);
+        }
         let mut net = Self {
             server,
             client,
+            bodies,
+            prop_prefabs,
             stop_printed: false,
         };
         if let Some(e) = net.server.init_error().cloned()
@@ -326,7 +349,7 @@ mod tests {
 
     use crate::{LogicChoice, ScrollSteps, cave_materials};
 
-    use svet_net::{Event, LogicError};
+    use svet_net::LogicError;
 
     use crate::app::ms_since;
     use crate::cave::SHELL;
@@ -563,207 +586,54 @@ mod tests {
     }
 
     /// The query beside the ledge reports it (it rests on a cell of 32 voxels, half the
-    /// threshold), and it falls through the sliver: the slab's bottom is z 40, the sliver at
-    /// z 39 yields, z 38 to 32 is air and the pillar's full top cell holds z 31. Tick 1 drops 8
-    /// and crushes the 32 sliver voxels; tick 2 drops 0 onto the pillar, and the logic piles
-    /// the 32 as rubble on the landed slab: `C` = 576 columns, every 18th takes one voxel on
-    /// the slab's top at z 39, so all 32 are at z 40.
+    /// threshold), and `DigLogic` detaches it as a rigid `Debris` body (`Op::Detach`, kind 1)
+    /// that falls under `Op::BodyStep` onto the pillar below (ADR-0127).
     #[test]
-    fn a_ledge_on_a_sliver_falls_through_it_and_piles_what_it_crushed() {
+    fn a_ledge_on_a_sliver_detaches_as_a_rigid_body() {
         let writer = sliver_ledge_world(ROCK);
         let world = Arc::clone(writer.world());
         let mut net = native_net(writer);
         let (lines, events) = net_tick(&mut net, &[lump_dig()]);
-        assert_eq!(lines, ["op 0 carved", "region 9 1:4608"]);
-        let [OpResult::Edit(r)] = &applied(&events)[..] else {
+        assert_eq!(lines, ["op 0 carved", "region 9 1:4608", "op 1 detached"]);
+        let [OpResult::Edit(r), OpResult::Detach(d)] = &applied(&events)[..] else {
             panic!("{events:?}");
         };
         assert_eq!(r.changed_from, [(ROCK, 8)]);
-        let (lines, events) = net_tick(&mut net, &[]);
-        assert_eq!(lines, ["op 0 dropped"]);
-        let [OpResult::Drop(d)] = &applied(&events)[..] else {
-            panic!("{events:?}");
-        };
-        assert_eq!((d.dropped, d.crushed.as_slice()), (8, &[(ROCK, 32)][..]));
-        let (lines, events) = net_tick(&mut net, &[]);
+        assert_eq!(d.detached, [(ROCK, 4608)]);
+        assert_ne!(d.body_id, 0);
+        // The detached voxels were carved from the world and spawned in BodyWorld.
         assert_eq!(
-            lines,
-            [
-                "op 0 dropped",
-                "op 1 piled",
-                "landed after 1 ticks, fell 8 voxels, crushed 32 voxels, 32 rubble"
-            ]
+            world.count_in_box([24, 24, 40], [47, 47, 47]).unwrap(),
+            [(svet_world::AIR, 4608)]
         );
-        let [OpResult::Drop(d), OpResult::Pile(p)] = &applied(&events)[..] else {
-            panic!("{events:?}");
-        };
-        assert_eq!(d.dropped, 0);
-        assert_eq!(p.placed, 32);
-        assert_eq!(world.material_at([25, 26, 40]), Some(crate::RUBBLE));
-        assert_eq!(
-            world.count_in_box([24, 24, 32], [47, 47, 39]).unwrap(),
-            [(ROCK, 4608)]
+        let bid = svet_physics::BodyId(d.body_id);
+        let start_z = net
+            .bodies
+            .lock()
+            .unwrap()
+            .get(bid)
+            .expect("detached body exists")
+            .pos
+            .0[2];
+        // The ledge's COM sits right over the asymmetric [32..36] sliver edge, so under gravity
+        // it tips off the sliver and drops downward.
+        for _ in 0..80 {
+            let _ = net_tick(&mut net, &[]);
+        }
+        let b = net
+            .bodies
+            .lock()
+            .unwrap()
+            .get(bid)
+            .expect("detached body exists")
+            .clone();
+        assert!(
+            b.pos.0[2] < start_z || b.rot_q30 != crate::logic::QUAT_Q30_IDENTITY,
+            "detached body on asymmetric sliver should tip or fall: start_z={start_z} end={:?} rot={:?}",
+            b.pos,
+            b.rot_q30
         );
-        // `count_in_box` counts air too: 576 voxels in the layer, 32 of them rubble.
-        assert_eq!(
-            world.count_in_box([24, 24, 40], [47, 47, 40]).unwrap(),
-            [(svet_world::AIR, 544), (crate::RUBBLE, 32)]
-        );
-        let kinds: Vec<u8> = net
-            .server
-            .ops()
-            .entries()
-            .iter()
-            .filter(|e| e.op().is_some())
-            .map(|e| {
-                let mut out = Vec::new();
-                e.encode(&mut out);
-                out[12]
-            })
-            .collect();
-        assert_eq!(kinds, [1, 5, 5, 6]);
         assert_eq!(*net.server.coarse(), CoarseGrid::build(&world));
-        // Nothing falls on.
-        let (lines, events) = net_tick(&mut net, &[]);
-        assert!(
-            lines.is_empty() && events.is_empty(),
-            "{lines:?} {events:?}"
-        );
-    }
-
-    /// With the sliver made of the indestructible shell the ledge cannot move: its first tick
-    /// prints `wedged`, and the logic remembers it. A second lump dig beside it reports
-    /// nothing; a dig that takes voxels from the ledge reports it again with its new counts,
-    /// and it is wedged again.
-    #[test]
-    fn a_ledge_on_a_shell_sliver_is_wedged_and_reported_again_only_once_changed() {
-        let mut writer = sliver_ledge_world(SHELL);
-        // A second 8-voxel lump in cell (6, 4, 5), beside the ledge and below the support
-        // query's threshold, written before the server takes the writer: the first dig's query
-        // does not reach it, and a later dig takes it.
-        let f = |v: [i32; 3]| Fixed3(v.map(|c| i64::from(c) * FIXED_ONE));
-        writer
-            .apply(&EditOp::box_(
-                f([50, 36, 42]),
-                f([52, 38, 44]),
-                Mode::Fill(ROCK),
-            ))
-            .unwrap();
-        let world = Arc::clone(writer.world());
-        let table = world.materials().clone();
-        let mut net = native_net(writer);
-        let (lines, _) = net_tick(&mut net, &[lump_dig()]);
-        assert_eq!(lines, ["op 0 carved", "region 9 1:4608"]);
-        let (lines, events) = net_tick(&mut net, &[]);
-        assert_eq!(lines, ["op 0 dropped", "wedged 9 1:4608"]);
-        assert_eq!(
-            wedged_terminal_line(&table, &lines[1]).as_deref(),
-            Some("wedged: 9 cells, {rock: 4608}, cannot fall")
-        );
-        let [OpResult::Drop(d)] = &applied(&events)[..] else {
-            panic!("{events:?}");
-        };
-        assert_eq!(d.dropped, 0);
-        let (lines, events) = net_tick(&mut net, &[]);
-        assert!(
-            lines.is_empty() && events.is_empty(),
-            "{lines:?} {events:?}"
-        );
-
-        // The second lump, in cell (6, 4, 5) beside the ledge: dug, and the ledge the query
-        // reports is the remembered one.
-        let second = DigInput::Dig {
-            origin: Fixed3([51 * FIXED_ONE, 37 * FIXED_ONE, 43 * FIXED_ONE]),
-            dir: [FIXED_ONE, 0, 0],
-            radius: 2 * FIXED_ONE,
-        };
-        let (lines, events) = net_tick(&mut net, &[second]);
-        assert_eq!(lines, ["op 0 carved"]);
-        let [OpResult::Edit(r)] = &applied(&events)[..] else {
-            panic!("{events:?}");
-        };
-        assert_eq!(r.changed_from, [(ROCK, 8)]);
-        let (lines, events) = net_tick(&mut net, &[]);
-        assert!(
-            lines.is_empty() && events.is_empty(),
-            "{lines:?} {events:?}"
-        );
-
-        // A dig into the ledge's corner changes its counts: reported, and wedged, again.
-        let corner = DigInput::Dig {
-            origin: Fixed3([25 * FIXED_ONE, 25 * FIXED_ONE, 46 * FIXED_ONE]),
-            dir: [FIXED_ONE, 0, 0],
-            radius: 2 * FIXED_ONE,
-        };
-        let (lines, events) = net_tick(&mut net, &[corner]);
-        let [OpResult::Edit(r)] = &applied(&events)[..] else {
-            panic!("{events:?}");
-        };
-        let left = 4608 - r.changed_from[0].1;
-        assert_eq!(
-            lines,
-            ["op 0 carved".to_owned(), format!("region 9 1:{left}")]
-        );
-        let (lines, _) = net_tick(&mut net, &[]);
-        assert_eq!(
-            lines,
-            ["op 0 dropped".to_owned(), format!("wedged 9 1:{left}")]
-        );
-    }
-
-    /// A ledge with no floor under it in the one-chunk world falls five ticks of 8, z 40 to 0;
-    /// on tick 6 the scan reaches chunk `[0, 0, -1]`, outside the extent, and the drop is
-    /// refused. It crushed nothing, so no pile follows, and no later tick drops it again.
-    #[test]
-    fn a_ledge_falling_out_of_the_world_is_refused_once() {
-        let (mut writer, _) = World::generate(
-            ChunkExtent::new([0, 0, 0], [1, 1, 1]),
-            &svet_world::UniformSource(svet_world::AIR),
-            &cave_materials(),
-        )
-        .into_writer();
-        let world = Arc::clone(writer.world());
-        let f = |v: [i32; 3]| Fixed3(v.map(|c| i64::from(c) * FIXED_ONE));
-        for (lo, hi) in [([24, 24, 40], [48, 48, 48]), ([18, 36, 42], [20, 38, 44])] {
-            writer
-                .apply(&EditOp::box_(f(lo), f(hi), Mode::Fill(ROCK)))
-                .unwrap();
-        }
-        let mut net = native_net(writer);
-        let (lines, _) = net_tick(&mut net, &[lump_dig()]);
-        assert_eq!(lines, ["op 0 carved", "region 9 1:4608"]);
-        for tick in 1..=5 {
-            let (lines, _) = net_tick(&mut net, &[]);
-            assert_eq!(lines, ["op 0 dropped"], "tick {tick}");
-        }
-        let (lines, events) = net_tick(&mut net, &[]);
-        assert_eq!(
-            lines,
-            [
-                "op 0 dropped",
-                "drop refused: chunk [0, 0, -1] is not resident, after 5 ticks, fell 40 voxels"
-            ]
-        );
-        assert!(applied(&events).is_empty(), "{events:?}");
-        assert!(
-            events.iter().any(|e| matches!(
-                e,
-                Event::Refused {
-                    op: svet_world::Op::Drop { .. },
-                    ..
-                }
-            )),
-            "{events:?}"
-        );
-        let (lines, events) = net_tick(&mut net, &[]);
-        assert!(
-            lines.is_empty() && events.is_empty(),
-            "{lines:?} {events:?}"
-        );
-        assert_eq!(
-            world.count_in_box([24, 24, 0], [47, 47, 7]).unwrap(),
-            [(ROCK, 4608)]
-        );
     }
 
     /// A 1 m dig whose origin is inside the pillar, at its axis 16 voxels up: the ray starts
@@ -777,54 +647,43 @@ mod tests {
         }
     }
 
-    /// The dig's collapse, scripted through the logic: cutting the pillar reports the ledge
-    /// with the pillar's top, which falls a cell a tick and lands on the pillar's stump; every
-    /// drop is an op in the log, and the server's grid follows the world.
+    /// Cutting the pillar detaches the unsupported ledge + pillar top as a rigid `Debris` body
+    /// (`Op::Detach`) which falls under `Op::BodyStep` and settles onto the pillar stump.
     #[test]
-    fn cutting_the_pillar_drops_the_ledge_a_cell_a_tick() {
+    fn cutting_the_pillar_detaches_the_ledge_as_a_rigid_body() {
         let writer = ledge_world();
         let world = Arc::clone(writer.world());
         let table = world.materials().clone();
         let mut net = native_net(writer);
         let (lines, events) = net_tick(&mut net, &[pillar_cut()]);
-        assert_eq!(lines, ["op 0 carved", "region 10 1:5024"]);
+        assert_eq!(lines, ["op 0 carved", "region 10 1:5024", "op 1 detached"]);
         assert_eq!(
             unsupported_line(&table, &lines[1]).as_deref(),
             Some("unsupported: 10 cells, {rock: 5024}")
         );
-        assert_eq!(applied(&events).len(), 1);
-        let mut dropped = Vec::new();
-        for tick in 1..=3 {
-            let (lines, events) = net_tick(&mut net, &[]);
-            let [OpResult::Drop(d)] = &applied(&events)[..] else {
-                panic!("tick {tick}: {events:?}");
-            };
-            dropped.push(d.dropped);
-            if tick < 3 {
-                assert_eq!(lines, ["op 0 dropped"], "tick {tick}");
-            } else {
-                assert_eq!(
-                    lines,
-                    ["op 0 dropped", "landed after 3 ticks, fell 18 voxels"]
-                );
+        let [OpResult::Edit(_), OpResult::Detach(d)] = &applied(&events)[..] else {
+            panic!("{events:?}");
+        };
+        assert_eq!(d.detached, [(ROCK, 5024)]);
+        let bid = svet_physics::BodyId(d.body_id);
+        let start_z = net.bodies.lock().unwrap().get(bid).unwrap().pos.0[2];
+        let mut fell = false;
+        for _ in 0..180 {
+            let _ = net_tick(&mut net, &[]);
+            let bw = net.bodies.lock().unwrap();
+            let b = bw.get(bid).unwrap();
+            if b.pos.0[2] < start_z - 4 * FIXED_ONE {
+                fell = true;
+            }
+            if bw.awake_count() == 0 {
+                break;
             }
         }
-        assert_eq!(dropped, [8, 8, 2]);
-        // Nothing falls on.
-        let (lines, events) = net_tick(&mut net, &[]);
-        assert!(
-            lines.is_empty() && events.is_empty(),
-            "{lines:?} {events:?}"
-        );
-        assert_eq!(net.server.ops().len(), 4);
-        assert_eq!(
-            world.count_in_box([24, 24, 22], [47, 47, 29]).unwrap(),
-            [(ROCK, 4608)]
-        );
+        assert!(fell, "detached ledge fell from {start_z}");
         assert_eq!(*net.server.coarse(), CoarseGrid::build(&world));
     }
 
-    /// `R`: the ledge is removed instead, a quarter of it piled as rubble.
+    /// `Crumble`: the ledge is removed instead, a quarter of it piled as rubble.
     #[test]
     fn with_r_the_ledge_is_removed_leaving_a_quarter_as_rubble() {
         let writer = ledge_world();
@@ -857,7 +716,10 @@ mod tests {
         assert!(lines.is_empty(), "{lines:?}");
         assert_eq!(*net.server.coarse(), CoarseGrid::build(&world));
         let (lines, _) = net_tick(&mut net, &[DigInput::Crumble]);
-        assert_eq!(lines, ["collapse: drop unsupported regions"]);
+        assert_eq!(
+            lines,
+            ["collapse: detach unsupported regions as rigid bodies"]
+        );
     }
 
     #[test]

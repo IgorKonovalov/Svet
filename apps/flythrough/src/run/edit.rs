@@ -9,15 +9,15 @@ use crate::edits::{
 };
 use crate::hud::EditLine;
 use crate::logic::{
-    BENCH_CARVES, BENCH_VERB, DIG_VERB, DigEvent, DigInput, REACH, UnmatchedOp, pair_op,
+    BENCH_CARVES, BENCH_VERB, BODY_STEP_VERB, DETACH_VERB, DIG_VERB, DROP_VERB, DigEvent, DigInput,
+    PILE_VERB, REACH, SETTLE_VERB, SPAWN_BODY_VERB, UnmatchedOp, pair_op,
 };
-use crate::logic::{DROP_VERB, PILE_VERB};
 use crate::now;
 use crate::run::Run;
 use svet_app::Gpu;
 use svet_net::Event;
 use svet_render::wgpu;
-use svet_world::{EditResult, FIXED_ONE, Fixed3, LogFile, OpResult};
+use svet_world::{EditError, EditResult, FIXED_ONE, Fixed3, LogFile, OpResult};
 
 /// The fly-through's server tick rate, whatever the frame rate.
 const TICK_HZ: u32 = 60;
@@ -124,6 +124,31 @@ impl Run {
             dir,
             prefab: vault().id(),
         });
+    }
+
+    /// `P`: drop an interactive rigid-body prop (`crate` / `boulder`) in front of the camera
+    /// (ADR-0127). Crates drop gently for stacking; boulders receive a slight forward roll.
+    pub(crate) fn drop_prop(&mut self) {
+        let Some(net) = &self.net else { return };
+        let idx = self.modes.walkers.bodies.next_prop % net.prop_prefabs.len();
+        let (name, prefab) = net.prop_prefabs[idx];
+        self.modes.walkers.bodies.next_prop = self.modes.walkers.bodies.next_prop.wrapping_add(1);
+        let (origin, dir) = self.camera_ray();
+        let (lin_vel, ang_vel) = if name == "boulder" {
+            // Gentle forward toss (0.5 voxel/tick) + slight tumble spin for rolling down slopes.
+            (Fixed3(dir.map(|c| c / 2)), [900, 600, 0])
+        } else {
+            (Fixed3([0; 3]), [0; 3])
+        };
+        let next_total = self.modes.walkers.bodies.total + 1;
+        self.send(DigInput::DropProp {
+            origin,
+            dir,
+            prefab,
+            lin_vel,
+            ang_vel,
+        });
+        self.say(format!("dropped {name} ({next_total} bodies)"));
     }
 
     /// Right click: a fill where the camera ray hits.
@@ -285,23 +310,7 @@ impl Run {
                     c.query = Some(0);
                 }
                 if verb != BENCH_VERB {
-                    match result {
-                        // A drop happens every tick a region falls, and a pile ends a fall the
-                        // logic's line reports: kept for the HUD only.
-                        Ok(r) if verb == DROP_VERB || verb == PILE_VERB => {
-                            if r.aabb().is_some() {
-                                self.note_edit(verb, &r.edit_result(), ms);
-                            }
-                        }
-                        // The logic's `drop refused` or `pile refused` line reports it.
-                        Err(_) if verb == DROP_VERB || verb == PILE_VERB => {}
-                        Ok(OpResult::Remove(r)) => {
-                            println!("{}", removed_line(&self.world.materials(), &r));
-                            self.note_edit(verb, &r.edit_result(), ms);
-                        }
-                        Ok(r) => self.record_edit(verb, &r.edit_result(), ms),
-                        Err(e) => println!("{verb}: refused, {e}"),
-                    }
+                    self.record_logic_op(verb, result, ms);
                     continue;
                 }
                 let result = result.map(|r| r.edit_result());
@@ -341,6 +350,53 @@ impl Run {
             self.placed_notice(&tally, &words, chunks.len());
         }
         (benches.0, benches.1, ms)
+    }
+
+    fn record_logic_op(
+        &mut self,
+        verb: &'static str,
+        result: Result<OpResult, EditError>,
+        ms: f64,
+    ) {
+        match result {
+            // A drop happens every tick a region falls, and a pile ends a fall the logic's
+            // line reports: kept for the HUD only.
+            Ok(r) if verb == DROP_VERB || verb == PILE_VERB => {
+                if r.aabb().is_some() {
+                    self.note_edit(verb, &r.edit_result(), ms);
+                }
+            }
+            // Physics steps and prop spawns run cleanly without per-tick spam.
+            Ok(_) if verb == BODY_STEP_VERB || verb == SPAWN_BODY_VERB => {}
+            Ok(OpResult::Detach(d)) => {
+                println!(
+                    "detached: body #{}, {} ({} chunks, {ms:.2} ms)",
+                    d.body_id,
+                    crate::edits::counts_line(&self.world.materials(), &d.detached),
+                    d.touched.len()
+                );
+                self.note_edit(verb, &OpResult::Detach(d).edit_result(), ms);
+            }
+            Ok(OpResult::Settle(s)) => {
+                if s.aabb.is_some() {
+                    self.note_edit(verb, &OpResult::Settle(s).edit_result(), ms);
+                }
+            }
+            // The logic's refused line reports these.
+            Err(_)
+                if verb == DROP_VERB
+                    || verb == PILE_VERB
+                    || verb == DETACH_VERB
+                    || verb == SPAWN_BODY_VERB
+                    || verb == BODY_STEP_VERB
+                    || verb == SETTLE_VERB => {}
+            Ok(OpResult::Remove(r)) => {
+                println!("{}", removed_line(&self.world.materials(), &r));
+                self.note_edit(verb, &r.edit_result(), ms);
+            }
+            Ok(r) => self.record_edit(verb, &r.edit_result(), ms),
+            Err(e) => println!("{verb}: refused, {e}"),
+        }
     }
 
     /// The placed notice of a structure's click: what the tick applied and refused of its ops,

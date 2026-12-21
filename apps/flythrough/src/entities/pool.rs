@@ -90,6 +90,26 @@ impl ModelSet for Walkers {
         for h in self.overlay_stale.drain(..) {
             pool.free(h);
         }
+        for h in self.bodies.stale.drain(..) {
+            pool.free(h);
+        }
+        let body_uploads: Vec<(u32, std::sync::Arc<svet_entity::Model>)> = self
+            .bodies
+            .entries
+            .iter()
+            .filter(|(_, b)| b.handle.is_none())
+            .map(|(&id, b)| (id, b.model.clone()))
+            .collect();
+        for (id, model) in body_uploads {
+            match upload_or_free_stale(self, pool, &model, table) {
+                Ok(h) => {
+                    if let Some(b) = self.bodies.entries.get_mut(&id) {
+                        b.handle = Some(h);
+                    }
+                }
+                Err(e) => println!("rigid body #{id}: {e}"),
+            }
+        }
         if let Some(model) = self
             .frame
             .as_ref()
@@ -140,11 +160,15 @@ impl ModelSet for Walkers {
     fn forget_handles(&mut self) {
         self.frame_stale.clear();
         self.overlay_stale.clear();
+        self.bodies.stale.clear();
         if let Some(f) = self.frame.as_mut() {
             f.handle = None;
         }
         if let Some(o) = self.overlay.as_mut() {
             o.handle = None;
+        }
+        for b in self.bodies.entries.values_mut() {
+            b.handle = None;
         }
         for e in &mut self.library.entries {
             if let Some(v) = e.viewer_mut() {
@@ -241,6 +265,7 @@ pub fn feed(
         && walkers.preview.is_none()
         && walkers.frame.is_none()
         && walkers.overlay.is_none()
+        && walkers.bodies.is_empty()
         && walkers.drawn == 0
         && walkers.over == 0
         && !frame.entity_mirror().walks_entities()

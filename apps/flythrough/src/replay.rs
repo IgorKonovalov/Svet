@@ -242,7 +242,9 @@ pub fn replay_log_on(
     match mode {
         Mode::Ops => {
             let (mut writer, _) = world.into_writer();
-            let _ = writer.replay_file(file);
+            let _ = writer.append_materials(&file.materials);
+            let mut bw = svet_physics::BodyWorld::default();
+            let _ = writer.replay_with_dynamics(&file.ops, &file.prefabs, &mut bw);
             let world = Arc::clone(writer.world());
             drop(writer);
             let world = Arc::into_inner(world).expect("the writer and its residency are dropped");
@@ -252,7 +254,7 @@ pub fn replay_log_on(
             let (mut writer, _) = world.into_writer();
             let _ = writer.append_materials(&file.materials);
             let world = Arc::clone(writer.world());
-            let ops = Server::resimulate(
+            let ops = Server::resimulate_with_dynamics(
                 writer,
                 logic,
                 file.seed,
@@ -260,6 +262,7 @@ pub fn replay_log_on(
                 &file.ops,
                 &file.inputs,
                 REPLAY_MAX_TICK,
+                Some(Box::new(svet_physics::BodyWorld::default())),
             )
             .map_err(ReplayError::Resim)?;
             let world = Arc::into_inner(world).expect("the re-simulation's server is dropped");

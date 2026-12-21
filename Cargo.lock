@@ -1175,6 +1175,7 @@ dependencies = [
  "svet-audio",
  "svet-entity",
  "svet-net",
+ "svet-physics",
  "svet-render",
  "svet-runtime",
  "svet-script-wasm",

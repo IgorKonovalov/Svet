@@ -242,6 +242,17 @@ impl Run {
         let free =
             crate::lights::TestLights::cap(self.modes.lighting.lamp).saturating_sub(lights.len());
         lights.extend(self.modes.walkers.eye_lights().into_iter().take(free));
+        if let Some(net) = &self.net {
+            let mirror_synced = self
+                .gfx
+                .as_ref()
+                .is_some_and(|g| g.mirror.pending_chunks() == 0);
+            let bw = net
+                .bodies
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.modes.walkers.bodies.sync_from(&bw, mirror_synced);
+        }
         let Some(gfx) = self.gfx.as_mut() else {
             return;
         };

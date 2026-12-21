@@ -79,6 +79,14 @@ pub const DROP_VERB: &str = "dropped";
 pub const REMOVE_VERB: &str = "removed";
 /// The verb of the rubble pile's `op` line at the end of a fall that crushed voxels.
 pub const PILE_VERB: &str = "piled";
+/// The verb of a collapsed region detached as a rigid body (ADR-0127).
+pub const DETACH_VERB: &str = "detached";
+/// The verb of an interactive prop rigid-body spawn (ADR-0127).
+pub const SPAWN_BODY_VERB: &str = "spawned";
+/// The verb of a rigid-body dynamics tick step (ADR-0127).
+pub const BODY_STEP_VERB: &str = "stepped";
+/// The verb of a sleeping debris body settled back into world voxels (ADR-0127).
+pub const SETTLE_VERB: &str = "settled";
 
 /// The kind of op an `op` event names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -90,10 +98,14 @@ pub enum OpVerb {
     Dropped,
     Removed,
     Piled,
+    Detached,
+    Spawned,
+    Stepped,
+    Settled,
 }
 
 impl OpVerb {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 11] = [
         Self::Carved,
         Self::Filled,
         Self::Bench,
@@ -101,6 +113,10 @@ impl OpVerb {
         Self::Dropped,
         Self::Removed,
         Self::Piled,
+        Self::Detached,
+        Self::Spawned,
+        Self::Stepped,
+        Self::Settled,
     ];
 
     /// The verb as the event writes it: [`DIG_VERB`], [`FILL_VERB`] and the others.
@@ -113,6 +129,10 @@ impl OpVerb {
             Self::Dropped => DROP_VERB,
             Self::Removed => REMOVE_VERB,
             Self::Piled => PILE_VERB,
+            Self::Detached => DETACH_VERB,
+            Self::Spawned => SPAWN_BODY_VERB,
+            Self::Stepped => BODY_STEP_VERB,
+            Self::Settled => SETTLE_VERB,
         }
     }
 
@@ -217,6 +237,18 @@ pub const INPUT_FILL: u8 = 2;
 pub const INPUT_BENCH: u8 = 3;
 pub const INPUT_STAMP: u8 = 4;
 pub const INPUT_CRUMBLE: u8 = 5;
+pub const INPUT_DROP_PROP: u8 = 6;
+
+/// Raycast distance used when dropping a rigid-body prop in front of the camera (4 m).
+pub const PROP_DROP_REACH: i64 = 40 * FIXED_ONE;
+/// Default air-drop distance when no surface lies within [`PROP_DROP_REACH`] (3 m).
+pub const PROP_DROP_DEFAULT: i64 = 30 * FIXED_ONE;
+/// Minimum clearance in front of the camera origin for a dropped prop (0.8 m).
+pub const PROP_DROP_MIN: i64 = 8 * FIXED_ONE;
+/// Stand-off from a hit surface so an `8^3`–`10^3` prop starts clear of solid rock (0.8 m).
+pub const PROP_DROP_BACKOFF: i64 = 8 * FIXED_ONE;
+/// Q30 identity quaternion `[1 << 30, 0, 0, 0]`.
+pub const QUAT_Q30_IDENTITY: [i32; 4] = [1 << 30, 0, 0, 0];
 
 /// One input to [`DigLogic`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,13 +278,22 @@ pub enum DigInput {
         dir: [i64; 3],
         prefab: u64,
     },
-    /// Flip between dropping unsupported regions and removing them with rubble.
+    /// Flip between detaching unsupported regions as rigid bodies and removing them with rubble.
     Crumble,
+    /// Spawn a persistent rigid-body `Prop` (`kind = 0`) of registered `prefab` in front of
+    /// `origin` along `dir` with initial `(lin_vel, ang_vel)` (ADR-0127).
+    DropProp {
+        origin: Fixed3,
+        dir: [i64; 3],
+        prefab: u64,
+        lin_vel: Fixed3,
+        ang_vel: [i32; 3],
+    },
 }
 
 impl DigInput {
     pub fn encode(&self) -> Vec<u8> {
-        let mut out = Vec::with_capacity(59);
+        let mut out = Vec::with_capacity(96);
         match *self {
             Self::Dig {
                 origin,
@@ -292,6 +333,22 @@ impl DigInput {
                 out.extend_from_slice(&prefab.to_le_bytes());
             }
             Self::Crumble => out.push(INPUT_CRUMBLE),
+            Self::DropProp {
+                origin,
+                dir,
+                prefab,
+                lin_vel,
+                ang_vel,
+            } => {
+                out.push(INPUT_DROP_PROP);
+                put_fixed3(&mut out, origin);
+                put_fixed3(&mut out, Fixed3(dir));
+                out.extend_from_slice(&prefab.to_le_bytes());
+                put_fixed3(&mut out, lin_vel);
+                for a in ang_vel {
+                    out.extend_from_slice(&a.to_le_bytes());
+                }
+            }
         }
         out
     }
@@ -321,6 +378,13 @@ impl DigInput {
                 prefab: r.u64()?,
             },
             INPUT_CRUMBLE => Self::Crumble,
+            INPUT_DROP_PROP => Self::DropProp {
+                origin: r.fixed3()?,
+                dir: r.fixed3()?.0,
+                prefab: r.u64()?,
+                lin_vel: r.fixed3()?,
+                ang_vel: r.i32x3()?,
+            },
             k => return Err(WireError::UnknownKind(k)),
         };
         if !r.is_empty() {
@@ -416,7 +480,7 @@ pub fn crumble_line(crumble: bool) -> &'static str {
     if crumble {
         "collapse: remove unsupported regions with rubble"
     } else {
-        "collapse: drop unsupported regions"
+        "collapse: detach unsupported regions as rigid bodies"
     }
 }
 
@@ -441,18 +505,6 @@ fn not_the_result(want: &str, got: &OpResult) -> String {
     format!("the host answered a {want} with {kind} result")
 }
 
-/// A region on its way down: its cells (one cell lower after each whole step), its voxels by
-/// material as the query reported them, the ticks it moved on, the voxels it fell and the
-/// voxels its drops crushed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Falling {
-    cells: Vec<CellCoord>,
-    counts: Vec<(MaterialId, u32)>,
-    ticks: u32,
-    fell: i32,
-    crushed: u32,
-}
-
 /// The key a stuck region is remembered by: `mix64` folded over its cells and counts. A dig
 /// that changes the region's voxels changes its counts, and so its key.
 fn stuck_key(cells: &[CellCoord], counts: &[(MaterialId, u32)]) -> u64 {
@@ -473,17 +525,21 @@ fn stuck_key(cells: &[CellCoord], counts: &[(MaterialId, u32)]) -> u64 {
 }
 
 /// The fly-through's logic: each input is one [`DigInput`]; undecodable inputs are ignored.
-/// Its state is the collapse mode and the regions falling, a function of its inputs and the
-/// world's answers, so re-simulation needs only the inputs and the submitted ops.
+/// Its state is the collapse mode, live body count and remembered refused regions, a function
+/// of its inputs and the world's answers, so re-simulation needs only the inputs and the
+/// submitted ops.
 #[derive(Clone, Debug, Default)]
 pub struct DigLogic {
-    /// Remove unsupported regions with rubble instead of dropping them.
+    /// Remove unsupported regions with rubble instead of detaching them as rigid bodies.
     crumble: bool,
-    /// Regions falling, in the order they were found.
-    falling: Vec<Falling>,
-    /// Keys ([`stuck_key`]) of the regions that were wedged or refused, oldest first, at most
+    /// Keys ([`stuck_key`]) of the regions whose detach was refused, oldest first, at most
     /// [`STUCK_MAX`].
     stuck: VecDeque<u64>,
+    /// Live rigid bodies currently managed by the host's `Dynamics` handler (`Prop` + `Debris`).
+    bodies_live: u32,
+    /// Whether the next tick should advance rigid bodies via `Op::BodyStep`. Cleared once all
+    /// bodies sleep and set again on any body spawn, detach, or world edit while bodies exist.
+    step_needed: bool,
     /// The ops this tick has asked of the host so far: the next `op` event's index.
     ops: u32,
 }
@@ -502,103 +558,60 @@ impl DigLogic {
         self.ops += 1;
     }
 
-    /// One tick of falling: every falling region drops by up to [`FALL_STEP`]. A drop of a
-    /// whole step moves the region's cells one cell down and it falls on. A shorter drop after
-    /// it has moved means it has landed; no drop at all on its first tick means it is wedged;
-    /// a refusal stops it. A landing, or a refusal after it moved, that crushed voxels piles
-    /// them as rubble on its cells.
-    fn fall(&mut self, host: &mut dyn Host, lines: &mut Vec<String>) {
-        for mut f in std::mem::take(&mut self.falling) {
-            let r = host.apply(Op::Drop {
-                cells: f.cells.clone(),
-                max_drop: FALL_STEP,
-                yield_below: YIELD_BELOW,
-            });
-            self.announce(OpVerb::Dropped, lines);
-            // A host that answers a drop with another kind of result is refused like an error:
-            // the same line natively and as a component, and no panic.
-            let refused = match r {
-                Ok(OpResult::Drop(d)) => Ok(d),
-                Ok(other) => Err(not_the_result("drop", &other)),
-                Err(e) => Err(e.to_string()),
-            };
-            let d = match refused {
-                Ok(d) => d,
-                Err(e) => {
-                    let line = refused_line(&e, f.ticks, f.fell);
-                    let line = self.end_fall(host, &f, line, lines);
-                    lines.push(line);
-                    self.remember(&f);
-                    continue;
+    /// Advances active rigid bodies by one fixed-point physics tick and settles any sleeping
+    /// `Debris` bodies evicted from the 128-body LRU ring (ADR-0127).
+    fn step_bodies(&mut self, host: &mut dyn Host, lines: &mut Vec<String>) {
+        if !self.step_needed || self.bodies_live == 0 {
+            return;
+        }
+        let r = host.apply(Op::BodyStep { ticks: 1 });
+        self.announce(OpVerb::Stepped, lines);
+        let step = match r {
+            Ok(OpResult::BodyStep(s)) => s,
+            Ok(other) => {
+                lines.push(format!(
+                    "body step refused: {}",
+                    not_the_result("body step", &other)
+                ));
+                self.step_needed = false;
+                return;
+            }
+            Err(e) => {
+                lines.push(format!("body step refused: {e}"));
+                self.step_needed = false;
+                return;
+            }
+        };
+        for body_id in step.pending_settle {
+            let sr = host.apply(Op::Settle { body_id });
+            self.announce(OpVerb::Settled, lines);
+            match sr {
+                Ok(OpResult::Settle(_)) => {
+                    self.bodies_live = self.bodies_live.saturating_sub(1);
                 }
-            };
-            if d.dropped == 0 && f.ticks == 0 {
-                lines.push(wedged_line(f.cells.len(), &f.counts));
-                self.remember(&f);
-                continue;
+                Ok(other) => lines.push(format!(
+                    "settle refused: {}",
+                    not_the_result("settle", &other)
+                )),
+                Err(e) => lines.push(format!("settle refused: {e}")),
             }
-            f.crushed += d.crushed.iter().map(|c| c.1).sum::<u32>();
-            if d.dropped > 0 {
-                f.ticks += 1;
-                f.fell += d.dropped;
-            }
-            if d.dropped == FALL_STEP {
-                for c in &mut f.cells {
-                    c.0[2] -= 1;
-                }
-                self.falling.push(f);
-            } else {
-                let line = landed_line(f.ticks, f.fell);
-                let line = self.end_fall(host, &f, line, lines);
-                lines.push(line);
-            }
+        }
+        if step.active_bodies == 0 {
+            self.step_needed = false;
         }
     }
 
-    /// The end of fall `f`, whose last line is `line`: when it moved and crushed voxels, piles
-    /// them on its cells, pushes `op piled`, and returns `line` with the crush and the pile
-    /// appended; otherwise `line` as it is.
-    fn end_fall(
-        &mut self,
-        host: &mut dyn Host,
-        f: &Falling,
-        line: String,
-        lines: &mut Vec<String>,
-    ) -> String {
-        if f.ticks == 0 || f.crushed == 0 {
-            return line;
-        }
-        let r = host.apply(Op::Pile {
-            cells: f.cells.clone(),
-            rubble: RUBBLE,
-            count: f.crushed,
-            max_depth: RUBBLE_DEPTH,
-        });
-        self.announce(OpVerb::Piled, lines);
-        match r {
-            Ok(OpResult::Pile(p)) => {
-                format!("{line}, crushed {} voxels, {} rubble", f.crushed, p.placed)
-            }
-            Ok(other) => format!(
-                "{line}, crushed {} voxels, pile refused: {}",
-                f.crushed,
-                not_the_result("pile", &other)
-            ),
-            Err(e) => format!("{line}, crushed {} voxels, pile refused: {e}", f.crushed),
-        }
-    }
-
-    /// Remembers `f` as stuck, forgetting the oldest past [`STUCK_MAX`].
-    fn remember(&mut self, f: &Falling) {
-        self.stuck.push_back(stuck_key(&f.cells, &f.counts));
+    /// Remembers `region` as stuck, forgetting the oldest past [`STUCK_MAX`].
+    fn remember_region(&mut self, cells: &[CellCoord], counts: &[(MaterialId, u32)]) {
+        self.stuck.push_back(stuck_key(cells, counts));
         if self.stuck.len() > STUCK_MAX {
             self.stuck.pop_front();
         }
     }
 
     /// After a dig that changed the voxels in `aabb`: asks the host which regions lost their
-    /// support, reports each, and queues it to fall or removes it. A region overlapping one
-    /// already falling is that one, and is skipped; so is a remembered stuck one.
+    /// support, reports each, and detaches it as a rigid `Debris` body (`Op::Detach`, kind 1)
+    /// or removes it with rubble in crumble mode.
     fn collapse(
         &mut self,
         host: &mut dyn Host,
@@ -606,14 +619,6 @@ impl DigLogic {
         lines: &mut Vec<String>,
     ) {
         for region in host.unsupported(&cells_in(aabb)) {
-            if self.falling.iter().any(|f| {
-                region
-                    .cells
-                    .iter()
-                    .any(|c| f.cells.binary_search(c).is_ok())
-            }) {
-                continue;
-            }
             if self
                 .stuck
                 .contains(&stuck_key(&region.cells, &region.counts))
@@ -630,13 +635,30 @@ impl DigLogic {
                 });
                 self.announce(OpVerb::Removed, lines);
             } else {
-                self.falling.push(Falling {
-                    cells: region.cells,
-                    counts: region.counts,
-                    ticks: 0,
-                    fell: 0,
-                    crushed: 0,
+                let r = host.apply(Op::Detach {
+                    cells: region.cells.clone(),
+                    kind: 1,
                 });
+                self.announce(OpVerb::Detached, lines);
+                match r {
+                    Ok(OpResult::Detach(d)) => {
+                        if d.body_id != 0 {
+                            self.bodies_live = self.bodies_live.saturating_add(1);
+                            self.step_needed = true;
+                        }
+                    }
+                    Ok(other) => {
+                        lines.push(format!(
+                            "detach refused: {}",
+                            not_the_result("detach", &other)
+                        ));
+                        self.remember_region(&region.cells, &region.counts);
+                    }
+                    Err(e) => {
+                        lines.push(format!("detach refused: {e}"));
+                        self.remember_region(&region.cells, &region.counts);
+                    }
+                }
             }
         }
     }
@@ -650,7 +672,7 @@ impl Logic for DigLogic {
     fn tick(&mut self, host: &mut dyn Host, _tick: u64, inputs: &[ClientInput]) -> TickOutput {
         let mut lines: Vec<String> = Vec::new();
         self.ops = 0;
-        self.fall(host, &mut lines);
+        self.step_bodies(host, &mut lines);
         for input in inputs {
             match DigInput::decode(&input.bytes) {
                 Ok(DigInput::Dig {
@@ -663,6 +685,9 @@ impl Logic for DigLogic {
                     let r = host.apply(Op::Edit(EditOp::capsule(origin, end, radius, Mode::Carve)));
                     self.announce(OpVerb::Carved, &mut lines);
                     if let Ok(r) = r {
+                        if self.bodies_live > 0 {
+                            self.step_needed = true;
+                        }
                         self.collapse(host, r.aabb(), &mut lines);
                     }
                 }
@@ -677,6 +702,9 @@ impl Logic for DigLogic {
                         let _ =
                             host.apply(Op::Edit(EditOp::sphere(at, radius, Mode::Fill(material))));
                         self.announce(OpVerb::Filled, &mut lines);
+                        if self.bodies_live > 0 {
+                            self.step_needed = true;
+                        }
                     }
                     None => lines.push("filled: no surface within 10 m".to_owned()),
                 },
@@ -684,6 +712,9 @@ impl Logic for DigLogic {
                     for op in bench_ops(origin, seed) {
                         let _ = host.apply(Op::Edit(op));
                         self.announce(OpVerb::Bench, &mut lines);
+                    }
+                    if self.bodies_live > 0 {
+                        self.step_needed = true;
                     }
                 }
                 Ok(DigInput::Stamp {
@@ -698,12 +729,49 @@ impl Logic for DigLogic {
                             rot: Rot::IDENTITY,
                         });
                         self.announce(OpVerb::Stamped, &mut lines);
+                        if self.bodies_live > 0 {
+                            self.step_needed = true;
+                        }
                     }
                     None => lines.push("stamped: no surface within 10 m".to_owned()),
                 },
                 Ok(DigInput::Crumble) => {
                     self.crumble = !self.crumble;
                     lines.push(crumble_line(self.crumble).to_owned());
+                }
+                Ok(DigInput::DropProp {
+                    origin,
+                    dir,
+                    prefab,
+                    lin_vel,
+                    ang_vel,
+                }) => {
+                    let t = host
+                        .raycast(origin, dir, PROP_DROP_REACH)
+                        .map_or(PROP_DROP_DEFAULT, |h| {
+                            (h.t - PROP_DROP_BACKOFF).max(PROP_DROP_MIN)
+                        });
+                    let pos = along(origin, dir, t);
+                    let r = host.apply(Op::SpawnBody {
+                        prefab,
+                        kind: 0,
+                        pos,
+                        rot_q30: QUAT_Q30_IDENTITY,
+                        lin_vel,
+                        ang_vel,
+                    });
+                    self.announce(OpVerb::Spawned, &mut lines);
+                    match r {
+                        Ok(OpResult::SpawnBody(_)) => {
+                            self.bodies_live = self.bodies_live.saturating_add(1);
+                            self.step_needed = true;
+                        }
+                        Ok(other) => lines.push(format!(
+                            "spawn refused: {}",
+                            not_the_result("body spawn", &other)
+                        )),
+                        Err(e) => lines.push(format!("spawn refused: {e}")),
+                    }
                 }
                 Err(_) => {}
             }
@@ -717,20 +785,22 @@ impl Logic for DigLogic {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use svet_world::{DropResult, EditError, EditResult, Hit, PileResult};
+    use svet_world::{BodyStepResult, DetachResult, EditError, EditResult, Hit, PileResult};
 
-    /// A host that carves for any edit, reports one region after it, and answers drops and
-    /// piles with the results it holds, of whatever kind.
+    /// A host that carves for any edit, reports one region after it, and answers detach,
+    /// body-step and settle with the results it holds, of whatever kind.
     struct Answers {
-        drop: OpResult,
-        pile: OpResult,
+        detach: OpResult,
+        step: OpResult,
+        settle: OpResult,
     }
 
     impl Host for Answers {
         fn apply(&mut self, op: Op) -> Result<OpResult, EditError> {
             Ok(match op {
-                Op::Drop { .. } => self.drop.clone(),
-                Op::Pile { .. } => self.pile.clone(),
+                Op::Detach { .. } => self.detach.clone(),
+                Op::BodyStep { .. } => self.step.clone(),
+                Op::Settle { .. } => self.settle.clone(),
                 _ => OpResult::Edit(EditResult {
                     changed_from: vec![(3, 1)],
                     touched: Vec::new(),
@@ -760,65 +830,88 @@ mod tests {
         }
     }
 
-    /// The lines of a dig tick, then of the tick its region first falls in.
-    fn fall_lines(host: &mut Answers) -> Vec<String> {
+    /// A detach answered with a pile result is refused like an error, not a panic.
+    #[test]
+    fn a_detach_answered_with_a_pile_result_is_refused() {
+        let mut host = Answers {
+            detach: OpResult::Pile(PileResult::default()),
+            step: OpResult::Pile(PileResult::default()),
+            settle: OpResult::Pile(PileResult::default()),
+        };
         let mut logic = DigLogic::default();
-        logic.init(host, 0);
+        logic.init(&mut host, 0);
         let dig = DigInput::Dig {
             origin: Fixed3([0; 3]),
             dir: [256, 0, 0],
             radius: FIXED_ONE,
         };
-        let input = ClientInput {
-            client: 0,
-            bytes: dig.encode(),
-        };
-        let out = logic.tick(host, 0, &[input]);
-        let lines = String::from_utf8(out.broadcast).unwrap();
-        assert!(lines.contains("region "), "{lines}");
-        let out = logic.tick(host, 1, &[]);
-        String::from_utf8(out.broadcast)
+        let out = logic.tick(
+            &mut host,
+            0,
+            &[ClientInput {
+                client: 0,
+                bytes: dig.encode(),
+            }],
+        );
+        let lines: Vec<String> = String::from_utf8(out.broadcast)
             .unwrap()
             .lines()
             .map(str::to_owned)
-            .collect()
-    }
-
-    /// A drop answered with a pile result is refused like an error, not a panic.
-    #[test]
-    fn a_drop_answered_with_a_pile_result_is_refused() {
-        let mut host = Answers {
-            drop: OpResult::Pile(PileResult::default()),
-            pile: OpResult::Pile(PileResult::default()),
-        };
+            .collect();
         assert_eq!(
-            fall_lines(&mut host),
+            lines,
             [
-                "op 0 dropped",
-                "drop refused: the host answered a drop with a pile result, after 0 ticks, \
-                 fell 0 voxels"
+                "op 0 carved",
+                "region 1 3:512",
+                "op 1 detached",
+                "detach refused: the host answered a detach with a pile result"
             ]
         );
     }
 
-    /// A landing's pile answered with a drop result is refused in the landing's line.
+    /// A pending settle answered with a pile result is refused without panicking.
     #[test]
-    fn a_pile_answered_with_a_drop_result_is_refused() {
+    fn a_settle_answered_with_a_pile_result_is_refused() {
         let mut host = Answers {
-            drop: OpResult::Drop(DropResult {
-                dropped: 1,
-                crushed: vec![(3, 5)],
-                ..DropResult::default()
+            detach: OpResult::Detach(DetachResult {
+                body_id: 7,
+                detached: vec![(3, 512)],
+                ..DetachResult::default()
             }),
-            pile: OpResult::Drop(DropResult::default()),
+            step: OpResult::BodyStep(BodyStepResult {
+                active_bodies: 0,
+                pending_settle: vec![7],
+                ..BodyStepResult::default()
+            }),
+            settle: OpResult::Pile(PileResult::default()),
         };
+        let mut logic = DigLogic::default();
+        logic.init(&mut host, 0);
+        let dig = DigInput::Dig {
+            origin: Fixed3([0; 3]),
+            dir: [256, 0, 0],
+            radius: FIXED_ONE,
+        };
+        let _ = logic.tick(
+            &mut host,
+            0,
+            &[ClientInput {
+                client: 0,
+                bytes: dig.encode(),
+            }],
+        );
+        let out = logic.tick(&mut host, 1, &[]);
+        let lines: Vec<String> = String::from_utf8(out.broadcast)
+            .unwrap()
+            .lines()
+            .map(str::to_owned)
+            .collect();
         assert_eq!(
-            fall_lines(&mut host),
+            lines,
             [
-                "op 0 dropped",
-                "op 1 piled",
-                "landed after 1 ticks, fell 1 voxels, crushed 5 voxels, pile refused: the host \
-                 answered a pile with a drop result"
+                "op 0 stepped",
+                "op 1 settled",
+                "settle refused: the host answered a settle with a pile result"
             ]
         );
     }

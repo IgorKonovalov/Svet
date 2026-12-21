@@ -254,7 +254,7 @@ fn the_overlay_is_chosen_by_tester_menu_and_stats() {
 /// to the remove key of the entities; `F3` to the profiler's freeze; `2`, `3`, `5`, `7`, `8` and `R` to the belt's
 /// placement mode and turn; `F` to the structures' snap; `E` places only in the mode).
 // keys:typed-begin
-const FORMER_KEYS: [KeyCode; 36] = [
+const FORMER_KEYS: [KeyCode; 35] = [
     KeyCode::PageDown,
     KeyCode::Home,
     KeyCode::PageUp,
@@ -279,7 +279,6 @@ const FORMER_KEYS: [KeyCode; 36] = [
     KeyCode::KeyL,
     KeyCode::KeyI,
     KeyCode::KeyB,
-    KeyCode::KeyP,
     KeyCode::KeyK,
     KeyCode::F11,
     KeyCode::F12,

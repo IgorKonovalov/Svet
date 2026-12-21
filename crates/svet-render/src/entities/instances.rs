@@ -34,14 +34,13 @@ use super::{
 };
 
 /// Bits of an instance's slot in its word 25 and in the hit record's instance field.
-pub(crate) const INSTANCE_SLOT_BITS: u32 = 9;
-/// Bits of the hit record's instance field: the slot and the generation's low bit.
+pub(crate) const INSTANCE_SLOT_BITS: u32 = 11;
+/// Bits of the hit record's instance field: the 11-bit slot and the generation's low bit
+/// packed across bits 6..15 (low 10 bits) and bits 3..4 (upper 2 bits, `HIT_AXIS_SHIFT`,
+/// ADR-0127).
 pub(crate) const INSTANCE_RECORD_BITS: u32 = INSTANCE_SLOT_BITS + 1;
-// The record's instance field sits above the hit record flags' bit 6, in their 16 bits
-// (`hit.wgsl`), and the slot bits name every slot.
-const _: () =
-    assert!(6 + INSTANCE_RECORD_BITS <= 16 && 1 << INSTANCE_SLOT_BITS == MAX_ENTITY_PARTS);
-/// A slot's generation wraps at this (17 bits: word 25 above the slot).
+const _: () = assert!(INSTANCE_RECORD_BITS <= 12 && 1 << INSTANCE_SLOT_BITS == MAX_ENTITY_PARTS);
+/// A slot's generation wraps at this (17 bits: word 25 above the 11-bit slot).
 const GENERATION_MASK: u32 = (1 << 17) - 1;
 
 /// One instance slot: its generation, the write that last bumped it, the part-to-world it was

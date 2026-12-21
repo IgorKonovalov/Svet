@@ -769,6 +769,7 @@ impl Run {
             && (self.modes.clock.running
                 || self.modes.pulse
                 || self.modes.walkers.walking
+                || self.modes.walkers.bodies.awake > 0
                 || !self.modes.walkers.placed.is_empty()
                 || self.modes.lights.lights.iter().any(|l| l.flight.is_some())
                 || self.structure_placed.is_some())

@@ -362,7 +362,7 @@ fn atrous(
                     is_active = true;
                     rec_p = textureLoad(hit_pos_in, px, 0).xyz;
                     rec_n = octa16_decode(info.xy);
-                    rec_axis = i32((info.w >> HIT_AXIS_SHIFT) & 3u) - 1;
+                    rec_axis = hit_axis(info.w);
                     atomicOr(&wg_active, 1u);
                 }
             }
@@ -392,7 +392,7 @@ fn atrous(
                 let info = textureLoad(hit_info_in, q, 0);
                 if ((info.w & HIT_FOUND) != 0u) {
                     flags |= TILE_FOUND;
-                    let axis = i32((info.w >> HIT_AXIS_SHIFT) & 3u) - 1;
+                    let axis = hit_axis(info.w);
                     flags |= (u32(axis + 1) & 3u) << TILE_AXIS_SHIFT;
                     p = textureLoad(hit_pos_in, q, 0).xyz;
                     n = octa16_decode(info.xy);
@@ -524,7 +524,7 @@ fn atrous(
     }
     let rec_p = textureLoad(hit_pos_in, px, 0).xyz;
     let rec_n = octa16_decode(info.xy);
-    let rec_axis = i32((info.w >> HIT_AXIS_SHIFT) & 3u) - 1;
+    let rec_axis = hit_axis(info.w);
     let center_cast = mp.w < 1.5 && textureLoad(vis_in, px, 0).a > 0.5;
     let sigma = SIGMA_LUM * sqrt(max(var_sum / var_w, 0.0)) + 1e-4;
     let l = luminance(center.xyz);
@@ -562,7 +562,7 @@ fn atrous(
             }
             let tp = textureLoad(hit_pos_in, q, 0).xyz;
             let tn = octa16_decode(tinfo.xy);
-            let taxis = i32((tinfo.w >> HIT_AXIS_SHIFT) & 3u) - 1;
+            let taxis = hit_axis(tinfo.w);
             let tap = textureLoad(src_in, q, 0);
             let k = KERNEL[x + 2] * ky;
             var w = k * edge_weight_raw(rec_p, rec_n, fn_center, tp, filter_normal_raw(tp, tn, taxis, eye));

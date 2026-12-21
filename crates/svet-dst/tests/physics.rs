@@ -33,8 +33,8 @@ fn eight_seeded_128_tick_runs_conserve_census_replay_and_sync() {
         batch.write(&run.combined_hash.to_le_bytes());
     }
     let batch_hash = batch.finish();
-    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0172 Phase 3).
-    assert_eq!(batch_hash, 0x5001_c0ca_2b88_b625);
+    // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0172 Phase 3/4, LOG_FORMAT 4).
+    assert_eq!(batch_hash, 0x580b_e12e_5591_e8c3);
 }
 
 #[test]
