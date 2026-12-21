@@ -111,7 +111,7 @@ pub fn draw_frame_graph(
     height: f32,
 ) -> GraphOutput {
     let width = ui.available_width().max(120.0);
-    let (rect, response) = ui.allocate_exact_size(vec2(width, height.max(64.0)), Sense::click());
+    let (rect, response) = ui.allocate_exact_size(vec2(width, height.max(52.0)), Sense::click());
     let painter = ui.painter_at(rect);
 
     painter.rect(
@@ -339,22 +339,28 @@ pub fn draw_gpu_pass_bars(
         }
     });
 
+    for pass in &frame.gpu_passes {
+        rendered_out.push((format!("gpu:{}", pass.name), pass.ms.max(0.0)));
+    }
+
+    let row_h = 16.0;
+    let name_w = 152.0;
+    let val_w = 104.0;
+    let scroll_h = ui.available_height().max(16.0);
     egui::ScrollArea::vertical()
         .id_salt("profiler_gpu_passes")
+        .max_height(scroll_h)
+        .min_scrolled_height(0.0)
         .auto_shrink([false, false])
-        .show(ui, |ui| {
-            let row_h = 16.0;
-            let name_w = 152.0;
-            let val_w = 104.0;
-            for pass in &frame.gpu_passes {
-                let label = format!("gpu:{}", pass.name);
-                let ms = pass.ms.max(0.0);
-                rendered_out.push((label.clone(), ms));
+        .show_rows(ui, row_h, frame.gpu_passes.len(), |ui, row_range| {
+            for idx in row_range {
+                let pass = &frame.gpu_passes[idx];
+                let (ref label, ms) = rendered_out[idx];
                 let pct = (ms / gpu_total) * 100.0;
                 ui.horizontal(|ui| {
                     ui.add_sized(
                         Vec2::new(name_w, row_h),
-                        egui::Label::new(egui::RichText::new(&label).monospace().size(11.0))
+                        egui::Label::new(egui::RichText::new(label).monospace().size(11.0))
                             .truncate(),
                     );
                     let bar_w = (ui.available_width() - val_w - 8.0).max(40.0);

@@ -588,11 +588,11 @@ impl Run {
                 .profiler_arm_threshold_ms
                 .unwrap_or_else(|| crate::hud::profiler_page::frame_line_ms() as f32)
         });
-        if let Some(dump) = crate::profiler::snapshot_dump()
-            && !dump.frames.is_empty()
+        let frozen = self.hud.frozen.is_some() || self.hud.profiler_ring.is_paused();
+        if let Some(snap) = crate::profiler::snapshot_profiler(egui_gpu_ms, frozen, armed)
+            && !snap.frames.is_empty()
         {
-            let frozen = self.hud.frozen.is_some() || self.hud.profiler_ring.is_paused();
-            return crate::profiler::dump_to_snapshot(&dump, egui_gpu_ms, frozen, armed);
+            return snap;
         }
         self.hud.profiler_ring.to_snapshot(egui_gpu_ms, armed)
     }

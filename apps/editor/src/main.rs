@@ -15,6 +15,12 @@ static ALLOC: svet_runtime::profiler::Counting = svet_runtime::profiler::Countin
 fn main() {
     flythrough::app::main_as("svet-editor", |mut fly| {
         fly.set_default_pace(svet_app::Pacing::Compositor);
-        flythrough::app::run_as(fly, "svet-editor", svet_editor::app::Editor::new)
+        flythrough::app::run_as(fly, "svet-editor", |fly| {
+            let mut editor = svet_editor::app::Editor::new(fly);
+            if std::env::var_os("SVET_EDITOR_PROFILER").is_some() {
+                editor.set_profiler_active(true);
+            }
+            editor
+        })
     });
 }

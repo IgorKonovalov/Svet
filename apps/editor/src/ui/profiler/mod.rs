@@ -1,13 +1,18 @@
 //! In-editor `Profiler` dock tab (Plan 0171, ADR-0126): 240-frame stacked CPU/GPU bar chart,
-//! click-to-freeze, `Arm > 16.7 ms` spike auto-freeze, `Left`/`Right` frame stepping, and
-//! per-pass horizontal GPU budget bars (including `gpu:egui`). Split into `mod.rs` + `graph.rs`
-//! (with `timeline.rs` and `table.rs` added in Phase 3) to keep every file well under the size
-//! cap.
+//! click-to-freeze, `Arm > 16.7 ms` spike auto-freeze, `Left`/`Right` frame stepping, pan/zoom
+//! horizontal mini-timeline (`Main`, `svet bake`, `gpu`, `gpu bake`), GPU pass breakdown bars
+//! (including `gpu:egui`), collapsible/sortable scope hierarchy table, and one-click
+//! `trace.json` + `tree.txt` export.
 
 pub mod graph;
+pub mod table;
+pub mod timeline;
 
 pub use graph::{BUDGET_30_MS, BUDGET_60_MS, DEFAULT_ARM_THRESHOLD_MS, GRAPH_SLOTS, GraphMode};
+pub use table::{ScopeKey, ScopeRowSummary, ScopeTableState, SortColumn, TableMode};
+pub use timeline::{TimelineSpanRect, TimelineState};
 
+use std::path::PathBuf;
 use svet_runtime::profiler::{ProfilerControl, ProfilerFrame, ProfilerSnapshot};
 
 /// Hint displayed when the host was compiled without `--features profiler`.
@@ -33,15 +38,42 @@ pub struct ProfilerUi {
     pub pending_controls: Vec<ProfilerControl>,
     /// Most recent graph rect painted (in logical points), for hit-testing and tests.
     pub last_graph_rect: Option<egui::Rect>,
+    /// Most recent `Export trace.json` toolbar button rect (in logical points), for tests.
+    pub last_export_button_rect: Option<egui::Rect>,
     /// Most recent GPU pass bar labels and durations rendered in exact order.
     pub last_rendered_passes: Vec<(String, f32)>,
     /// Whether the `--features profiler` hint banner was rendered on the last frame.
     pub last_cpu_scopes_hint_shown: bool,
     /// Last export status message (populated when `ExportDump` completes).
     pub last_export_status: Option<String>,
+    /// Pan/zoom state and hit rects for the selected-frame mini-timeline.
+    pub timeline: TimelineState,
+    /// Sort/collapse state and visible rows for the hierarchical scope table.
+    pub table: ScopeTableState,
+    /// Currently selected scope shared between mini-timeline and scope table.
+    pub selected_scope: Option<ScopeKey>,
+    /// Requests the scope table to expand ancestors and scroll to [`Self::selected_scope`].
+    pub scroll_table_to_selected: bool,
+    /// Frame divider for unarmed live polling (refreshes at ~15 Hz to keep CPU p50 `< 0.3 ms`).
+    live_poll_tick: u8,
 }
 
 impl ProfilerUi {
+    /// Whether `Editor::poll_profiler` should pull a fresh live snapshot on this frame:
+    /// immediate when no snapshot exists yet or spike auto-freeze is armed, and every 4th frame
+    /// (~15 Hz) while streaming live un-frozen data.
+    pub fn should_poll_live(&mut self) -> bool {
+        if self.snapshot.is_none() || self.armed {
+            self.live_poll_tick = 0;
+            return true;
+        }
+        if self.frozen {
+            return false;
+        }
+        let tick = self.live_poll_tick;
+        self.live_poll_tick = tick.wrapping_add(1) % 4;
+        tick == 0
+    }
     /// Active spike auto-freeze threshold in milliseconds (defaults to [`DEFAULT_ARM_THRESHOLD_MS`]).
     pub fn threshold_ms(&self) -> f32 {
         if self.arm_threshold_ms > 0.0 {
@@ -93,11 +125,20 @@ impl ProfilerUi {
         self.pending_controls.push(ProfilerControl::Resume);
     }
 
+    /// Formats and stores the export status banner after a [`ProfilerControl::ExportDump`] reply.
+    pub fn set_export_status(&mut self, res: &Result<Option<PathBuf>, String>) {
+        self.last_export_status = match res {
+            Ok(Some(path)) => Some(format!("exported {} (+ tree.txt)", path.display())),
+            Ok(None) => None,
+            Err(why) => Some(why.clone()),
+        };
+    }
+
     /// Synchronizes local UI state after [`crate::app::Editor`] dispatches `cmd` to the host.
     pub fn apply_control_result(
         &mut self,
         cmd: ProfilerControl,
-        res: &Result<Option<std::path::PathBuf>, String>,
+        res: &Result<Option<PathBuf>, String>,
         frozen_snap: Option<ProfilerSnapshot>,
     ) {
         match cmd {
@@ -120,13 +161,7 @@ impl ProfilerUi {
                 self.armed = false;
                 self.selected_pos = None;
             }
-            ProfilerControl::ExportDump => match res {
-                Ok(Some(path)) => {
-                    self.last_export_status = Some(format!("exported {}", path.display()));
-                }
-                Ok(None) => {}
-                Err(why) => self.last_export_status = Some(why.clone()),
-            },
+            ProfilerControl::ExportDump => self.set_export_status(res),
         }
     }
 
@@ -148,6 +183,9 @@ impl ProfilerUi {
     /// threshold, automatically freezes on the newest offending frame and queues
     /// [`ProfilerControl::Freeze`].
     pub fn ingest_snapshot(&mut self, snap: ProfilerSnapshot) {
+        let prev_selected_index = self
+            .selected_pos
+            .and_then(|sel| self.snapshot.as_ref()?.frames.get(sel).map(|f| f.index));
         let threshold = self.threshold_ms();
         let spike_pos = self
             .armed
@@ -171,6 +209,10 @@ impl ProfilerUi {
         } else if let Some(sel) = self.selected_pos {
             if snap.frames.is_empty() {
                 self.selected_pos = None;
+            } else if let Some(idx) = prev_selected_index
+                && let Some(found) = snap.frames.iter().position(|f| f.index == idx)
+            {
+                self.selected_pos = Some(found);
             } else {
                 self.selected_pos = Some(sel.min(snap.frames.len() - 1));
             }
@@ -198,8 +240,8 @@ impl ProfilerUi {
         graph::bar_center_in(rect, count, frame_pos)
     }
 
-    /// Draws the complete `Profiler` dock tab (toolbar, 240-frame chart, GPU pass bars, and
-    /// non-`profiler` CPU-scopes hint).
+    /// Draws the complete `Profiler` dock tab (toolbar, 240-frame chart, non-`profiler` hint, and
+    /// selected-frame split drill-down with pan/zoom timeline, GPU pass bars, and scope table).
     pub fn draw(&mut self, ui: &mut egui::Ui) {
         profiling::scope!("editor: profiler ui");
 
@@ -226,7 +268,7 @@ impl ProfilerUi {
         };
 
         let avail_h = ui.available_height();
-        let graph_h = (avail_h * 0.44).clamp(72.0, 140.0);
+        let graph_h = (avail_h * 0.30).clamp(54.0, 100.0);
         let armed_line = self.armed.then(|| self.threshold_ms());
         let out = {
             let frames = self
@@ -254,18 +296,83 @@ impl ProfilerUi {
             self.last_cpu_scopes_hint_shown = false;
         }
 
-        ui.add_space(4.0);
+        ui.add_space(3.0);
         if frames_empty {
             self.last_rendered_passes.clear();
+            self.timeline.last_spans.clear();
+            self.table.last_visible_rows.clear();
             ui.weak("Waiting for frames...");
-        } else {
-            let active = self.active_frame().cloned();
-            graph::draw_gpu_pass_bars(ui, active.as_ref(), &mut self.last_rendered_passes);
+            return;
         }
+
+        let total_w = ui.available_width().max(360.0);
+        let total_h = ui.available_height().max(48.0);
+        let left_w = ((total_w - 12.0) * 0.48).max(180.0);
+        let right_w = (total_w - left_w - 12.0).max(180.0);
+        let timeline_h = (total_h * 0.62).clamp(44.0, (total_h - 32.0).max(44.0));
+
+        let snap_ref = self.snapshot.as_ref();
+        let active = snap_ref.and_then(|s| {
+            if s.frames.is_empty() {
+                None
+            } else {
+                let pos = self
+                    .selected_pos
+                    .map_or(s.frames.len() - 1, |p| p.min(s.frames.len() - 1));
+                s.frames.get(pos)
+            }
+        });
+        let threads: &[String] = snap_ref.map_or(&[], |s| s.threads.as_slice());
+
+        ui.horizontal_top(|ui| {
+            ui.allocate_ui_with_layout(
+                egui::vec2(left_w, total_h),
+                egui::Layout::top_down(egui::Align::LEFT),
+                |ui| {
+                    ui.set_max_height(total_h);
+                    let tl_out = timeline::draw_timeline(
+                        ui,
+                        active,
+                        threads,
+                        &mut self.timeline,
+                        self.selected_scope.as_ref(),
+                        timeline_h,
+                    );
+                    if let Some(key) = tl_out.clicked_key {
+                        self.selected_scope = Some(key);
+                        self.scroll_table_to_selected = true;
+                    }
+                    ui.add_space(2.0);
+                    graph::draw_gpu_pass_bars(ui, active, &mut self.last_rendered_passes);
+                },
+            );
+
+            ui.separator();
+
+            ui.allocate_ui_with_layout(
+                egui::vec2(right_w, total_h),
+                egui::Layout::top_down(egui::Align::LEFT),
+                |ui| {
+                    ui.set_max_height(total_h);
+                    let tbl_out = table::draw_scope_table(
+                        ui,
+                        active,
+                        threads,
+                        &mut self.table,
+                        self.selected_scope.as_ref(),
+                        &mut self.scroll_table_to_selected,
+                    );
+                    if let Some(key) = tbl_out.clicked_key {
+                        self.selected_scope = Some(key);
+                    }
+                },
+            );
+        });
     }
 
     fn draw_toolbar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
+        self.last_export_button_rect = None;
+        ui.horizontal(|ui| {
             if self.frozen {
                 if ui.button("Resume").clicked() {
                     self.resume();
@@ -304,6 +411,33 @@ impl ProfilerUi {
                 {
                     self.step_selected(1);
                 }
+            }
+
+            ui.separator();
+            let export_resp = ui
+                .button("Export trace.json")
+                .on_hover_text("Write Chrome Trace JSON (trace.json) + tree.txt");
+            self.last_export_button_rect = Some(export_resp.rect);
+            if export_resp.clicked() {
+                self.pending_controls.push(ProfilerControl::ExportDump);
+            }
+
+            if let Some(status) = &self.last_export_status {
+                let color = if status.starts_with("exported") {
+                    egui::Color32::from_rgb(112, 214, 140)
+                } else {
+                    egui::Color32::from_rgb(240, 140, 112)
+                };
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(status)
+                            .color(color)
+                            .monospace()
+                            .size(11.0),
+                    )
+                    .truncate(),
+                )
+                .on_hover_text(status);
             }
 
             ui.separator();

@@ -710,3 +710,498 @@ fn profiler_tab_without_profiler_feature_shows_gpu_passes_clocks_and_hint() {
         Some("gpu:egui")
     );
 }
+
+/// Multi-track synthetic frame host (`Main`, `svet bake`, `gpu`, `gpu bake`) with nested CPU
+/// scopes and real temp-directory `trace.json` + `tree.txt` export for Phase 3 UI tests.
+struct DrilldownApp {
+    snapshot: ProfilerSnapshot,
+    export_dir: Option<PathBuf>,
+    exported_paths: Vec<PathBuf>,
+}
+
+impl DrilldownApp {
+    fn new(export_dir: Option<PathBuf>) -> Self {
+        let scope = |tid, name: &str, cat, start_ms: i64, end_ms: i64, depth| PuffinScope {
+            tid,
+            name: name.to_owned(),
+            cat,
+            start_ns: start_ms * 1_000_000,
+            end_ns: end_ms * 1_000_000,
+            depth,
+        };
+        let frame = ProfilerFrame {
+            index: 180,
+            start_ns: 0,
+            end_ns: 16_000_000,
+            wall_ms: 16.0,
+            main_ms: 16.0,
+            bake_ms: Some(4.0),
+            gpu_passes: vec![
+                GpuPassSample::new("march", 6.5),
+                GpuPassSample::new("egui", 0.5),
+            ],
+            bake_gpu_ms: Some(1.2),
+            allocs: Some(Allocs {
+                count: 37,
+                bytes: 8192,
+            }),
+            scopes: vec![
+                // Main (tid 0): frame total 16 (self 1) -> sync total 10 (self 2) -> upload_bricks 8, raymarch 5
+                scope(0, "frame", ScopeCategory::App, 0, 16, 0),
+                scope(0, "sync", ScopeCategory::Engine, 1, 11, 1),
+                scope(0, "upload_bricks", ScopeCategory::Engine, 2, 10, 2),
+                scope(0, "raymarch", ScopeCategory::Engine, 11, 16, 1),
+                // svet bake (tid 1): bake step 4 ms
+                scope(1, "bake step", ScopeCategory::Engine, 0, 4, 0),
+                // gpu (tid 2): gpu:march 6.5 ms, gpu:egui 0.5 ms
+                PuffinScope {
+                    tid: 2,
+                    name: "gpu:march".to_owned(),
+                    cat: ScopeCategory::Gpu,
+                    start_ns: 5_000_000,
+                    end_ns: 11_500_000,
+                    depth: 0,
+                },
+                PuffinScope {
+                    tid: 2,
+                    name: "gpu:egui".to_owned(),
+                    cat: ScopeCategory::Gpu,
+                    start_ns: 11_500_000,
+                    end_ns: 12_000_000,
+                    depth: 0,
+                },
+                // gpu bake (tid 3): gpu:bake 1.2 ms
+                PuffinScope {
+                    tid: 3,
+                    name: "gpu:bake".to_owned(),
+                    cat: ScopeCategory::Gpu,
+                    start_ns: 5_000_000,
+                    end_ns: 6_200_000,
+                    depth: 0,
+                },
+            ],
+        };
+        Self {
+            snapshot: ProfilerSnapshot {
+                frames: vec![frame],
+                threads: vec![
+                    "main".to_owned(),
+                    "svet bake".to_owned(),
+                    "gpu".to_owned(),
+                    "gpu bake".to_owned(),
+                ],
+                frozen: true,
+                armed_threshold_ms: None,
+                cpu_scopes_built: true,
+            },
+            export_dir,
+            exported_paths: Vec::new(),
+        }
+    }
+}
+
+impl svet_app::App for DrilldownApp {
+    fn init(&mut self, _gpu: &svet_app::Gpu) {}
+
+    fn frame(
+        &mut self,
+        _gpu: &svet_app::Gpu,
+        _input: &svet_app::Input,
+        _dt: f32,
+        _surface: &svet_render::wgpu::TextureView,
+    ) -> svet_app::Flow {
+        svet_app::Flow::Continue
+    }
+}
+
+impl InspectApp for DrilldownApp {
+    fn inspect_line(
+        &mut self,
+        _session: &mut svet_runtime::inspect::Session,
+        _line: &str,
+        _out: &mut Vec<String>,
+    ) {
+    }
+
+    fn glance(&self, _dt: f32) -> Option<svet_runtime::inspect::Glance> {
+        None
+    }
+
+    fn held(&self) -> Option<(bool, u64)> {
+        Some((true, 180))
+    }
+
+    fn camera_basis(&self) -> Option<[[f32; 3]; 3]> {
+        None
+    }
+
+    fn notice(&self) -> Option<&str> {
+        None
+    }
+
+    fn profiler_snapshot(&self, _egui_gpu_ms: Option<f32>) -> Option<ProfilerSnapshot> {
+        Some(self.snapshot.clone())
+    }
+
+    fn profiler_control(&mut self, cmd: ProfilerControl) -> Result<Option<PathBuf>, String> {
+        use svet_runtime::profiler::{PuffinDump, PuffinFrame};
+        match cmd {
+            ProfilerControl::ExportDump => {
+                let dir = self
+                    .export_dir
+                    .clone()
+                    .ok_or_else(|| "no export dir configured".to_owned())?;
+                let dump = PuffinDump {
+                    frames: self
+                        .snapshot
+                        .frames
+                        .iter()
+                        .map(|f| PuffinFrame {
+                            index: f.index,
+                            start_ns: f.start_ns,
+                            end_ns: f.end_ns,
+                            scopes: f.scopes.clone(),
+                            allocs: f.allocs,
+                        })
+                        .collect(),
+                    threads: self.snapshot.threads.clone(),
+                };
+                let trace_path = dump.write_trace(&dir).map_err(|e| e.to_string())?;
+                let tree = svet_editor::ui::profiler::table::format_tree_text(
+                    &self.snapshot.frames[0],
+                    &self.snapshot.threads,
+                );
+                std::fs::write(dir.join("tree.txt"), tree).map_err(|e| e.to_string())?;
+                self.exported_paths.push(trace_path.clone());
+                Ok(Some(trace_path))
+            }
+            _ => Ok(None),
+        }
+    }
+}
+
+/// Plan 0171 Phase 3: sorting the scope tree by `Self ms` ranks the hottest scopes first in both
+/// hierarchical (roots + siblings) and flat hot-list modes, and collapsing a parent hides its
+/// children.
+#[test]
+fn profiler_tab_sort_scope_tree_by_self_ms_ranks_hottest_first() {
+    use svet_editor::app::Layout;
+    use svet_editor::ui::profiler::{ScopeKey, SortColumn, TableMode};
+
+    let surface = [1280, 800];
+    let layout = Layout {
+        dock: 360.0,
+        ..Layout::default()
+    };
+    let mut editor = Editor::with_layout(DrilldownApp::new(None), layout);
+    editor.init_layout_for(surface);
+    editor.set_profiler_active(true);
+
+    let mut t = 0.0;
+    editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+
+    // Default Hierarchy sort is Total ms descending: frame (16.0) -> sync (10.0) -> upload_bricks (8.0) -> raymarch (5.0).
+    let default_names: Vec<String> = editor
+        .model()
+        .profiler
+        .table
+        .last_visible_rows
+        .iter()
+        .map(|r| r.name.clone())
+        .collect();
+    assert_eq!(
+        default_names,
+        [
+            "frame",
+            "sync",
+            "upload_bricks",
+            "raymarch",
+            "gpu:march",
+            "bake step",
+            "gpu:bake",
+            "gpu:egui",
+        ]
+    );
+    assert_eq!(
+        editor.model().profiler.table.last_visible_rows[0].allocs,
+        Some(37)
+    );
+
+    // Click the "Self ms" column header in the scope table.
+    let self_hdr = editor
+        .model()
+        .profiler
+        .table
+        .header_rect(SortColumn::SelfMs)
+        .expect("Self ms column header painted");
+    click_at(&mut editor, surface, &mut t, self_hdr.center());
+    assert_eq!(editor.model().profiler.table.sort_col, SortColumn::SelfMs);
+    assert!(editor.model().profiler.table.sort_desc);
+
+    // Hierarchy mode sorted by Self ms descending:
+    // roots: gpu:march (6.5) > bake step (4.0) > gpu:bake (1.2) > frame (1.0) > gpu:egui (0.5);
+    // under frame: raymarch (5.0 self) ranks ahead of sync (2.0 self) -> upload_bricks (8.0 self).
+    let hierarchy_self: Vec<String> = editor
+        .model()
+        .profiler
+        .table
+        .last_visible_rows
+        .iter()
+        .map(|r| r.name.clone())
+        .collect();
+    assert_eq!(
+        hierarchy_self,
+        [
+            "gpu:march",
+            "bake step",
+            "gpu:bake",
+            "frame",
+            "raymarch",
+            "sync",
+            "upload_bricks",
+            "gpu:egui",
+        ]
+    );
+
+    // Collapsing "frame" hides its children ("raymarch", "sync", "upload_bricks").
+    editor
+        .model_mut()
+        .profiler
+        .table
+        .collapsed
+        .insert(ScopeKey {
+            tid: 0,
+            path: vec!["frame".to_owned()],
+        });
+    t += 0.016;
+    editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+    let collapsed_names: Vec<String> = editor
+        .model()
+        .profiler
+        .table
+        .last_visible_rows
+        .iter()
+        .map(|r| r.name.clone())
+        .collect();
+    assert_eq!(
+        collapsed_names,
+        ["gpu:march", "bake step", "gpu:bake", "frame", "gpu:egui"]
+    );
+
+    // Flat hot-list sorted by Self ms descending ranks the globally hottest scope
+    // (`upload_bricks`, 8.0 ms self) strictly first at row 0.
+    editor.model_mut().profiler.table.mode = TableMode::FlatList;
+    t += 0.016;
+    editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+    let flat_self: Vec<(String, f32)> = editor
+        .model()
+        .profiler
+        .table
+        .last_visible_rows
+        .iter()
+        .map(|r| (r.name.clone(), r.self_ms))
+        .collect();
+    assert_eq!(flat_self[0].0, "upload_bricks");
+    assert!((flat_self[0].1 - 8.0).abs() < 1e-4);
+    for pair in flat_self.windows(2) {
+        assert!(
+            pair[0].1 >= pair[1].1,
+            "Self ms must be descending: {:?}",
+            flat_self
+        );
+    }
+}
+
+/// Plan 0171 Phase 3: clicking a span in the multi-track mini-timeline (`Main`, `svet bake`,
+/// `gpu`, `gpu bake`) auto-expands ancestors and highlights the matching row in the scope table;
+/// pan/zoom clamps cleanly inside `[0.0, 1.0]`.
+#[test]
+fn profiler_tab_timeline_span_click_highlights_scope_table_row_and_pan_zoom() {
+    use svet_editor::app::Layout;
+    use svet_editor::ui::profiler::ScopeKey;
+
+    let surface = [1280, 800];
+    let layout = Layout {
+        dock: 360.0,
+        ..Layout::default()
+    };
+    let mut editor = Editor::with_layout(DrilldownApp::new(None), layout);
+    editor.init_layout_for(surface);
+    editor.set_profiler_active(true);
+
+    // Collapse "frame" before clicking a nested span in the timeline to prove auto-expansion.
+    editor
+        .model_mut()
+        .profiler
+        .table
+        .collapsed
+        .insert(ScopeKey {
+            tid: 0,
+            path: vec!["frame".to_owned()],
+        });
+
+    let mut t = 0.0;
+    editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+
+    // Verify spans from all 4 canonical tracks were painted.
+    let painted_tracks: std::collections::BTreeSet<String> = editor
+        .model()
+        .profiler
+        .timeline
+        .last_spans
+        .iter()
+        .map(|s| s.track.clone())
+        .collect();
+    assert_eq!(
+        painted_tracks,
+        ["Main", "gpu", "gpu bake", "svet bake"]
+            .into_iter()
+            .map(String::from)
+            .collect()
+    );
+
+    // Click the nested "upload_bricks" span in the mini-timeline.
+    let span_rect = editor
+        .model()
+        .profiler
+        .timeline
+        .span_rect_by_name("upload_bricks")
+        .expect("upload_bricks span painted in timeline");
+    click_at(&mut editor, surface, &mut t, span_rect.center());
+    // Step one more frame so the scope table paints with expanded ancestors and highlight.
+    t += 0.016;
+    editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+
+    let want_key = ScopeKey {
+        tid: 0,
+        path: vec![
+            "frame".to_owned(),
+            "sync".to_owned(),
+            "upload_bricks".to_owned(),
+        ],
+    };
+    assert_eq!(
+        editor.model().profiler.selected_scope,
+        Some(want_key.clone())
+    );
+    let highlighted: Vec<&str> = editor
+        .model()
+        .profiler
+        .table
+        .last_visible_rows
+        .iter()
+        .filter(|r| r.highlighted)
+        .map(|r| r.name.as_str())
+        .collect();
+    assert_eq!(highlighted, ["upload_bricks"]);
+
+    // Reverse sync: clicking "bake step" in the scope table updates selected_scope.
+    let bake_row_rect = editor
+        .model()
+        .profiler
+        .table
+        .last_visible_rows
+        .iter()
+        .find(|r| r.name == "bake step")
+        .expect("bake step row painted")
+        .rect;
+    click_at(&mut editor, surface, &mut t, bake_row_rect.center());
+    assert_eq!(
+        editor.model().profiler.selected_scope,
+        Some(ScopeKey {
+            tid: 1,
+            path: vec!["bake step".to_owned()],
+        })
+    );
+
+    // Pan and zoom state invariants.
+    let tl = &mut editor.model_mut().profiler.timeline;
+    tl.zoom_around(2.0, 0.5);
+    assert!((tl.view_start - 0.25).abs() < 1e-4 && (tl.view_end - 0.75).abs() < 1e-4);
+    tl.pan_by(-0.5);
+    assert!((tl.view_start - 0.5).abs() < 1e-4 && (tl.view_end - 1.0).abs() < 1e-4);
+    tl.reset();
+    assert_eq!((tl.view_start, tl.view_end), (0.0, 1.0));
+}
+
+/// Plan 0171 Phase 3: clicking `Export trace.json` writes valid parseable Chrome Trace JSON
+/// (`trace.json`) + `tree.txt` to disk and updates visible status feedback with the path.
+#[test]
+fn profiler_tab_export_trace_json_writes_valid_chrome_trace_and_tree() {
+    use svet_editor::app::Layout;
+
+    let dir =
+        std::env::temp_dir().join(format!("svet-profiler-export-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let surface = [1280, 800];
+    let layout = Layout {
+        dock: 360.0,
+        ..Layout::default()
+    };
+    let mut editor = Editor::with_layout(DrilldownApp::new(Some(dir.clone())), layout);
+    editor.init_layout_for(surface);
+    editor.set_profiler_active(true);
+
+    let mut t = 0.0;
+    editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+
+    let export_rect = editor
+        .model()
+        .profiler
+        .last_export_button_rect
+        .expect("Export trace.json button painted");
+    click_at(&mut editor, surface, &mut t, export_rect.center());
+
+    let trace_path = dir.join("trace.json");
+    let tree_path = dir.join("tree.txt");
+    assert!(trace_path.is_file(), "trace.json must be written");
+    assert!(tree_path.is_file(), "tree.txt must be written");
+
+    let status = editor
+        .model()
+        .profiler
+        .last_export_status
+        .as_deref()
+        .expect("export status feedback shown");
+    assert!(
+        status.starts_with("exported ") && status.contains(&dir.display().to_string()),
+        "expected status naming exported path, got: {status}"
+    );
+
+    let trace_json = std::fs::read_to_string(&trace_path).expect("reads trace.json");
+    assert!(trace_json.trim_start().starts_with('['));
+    assert!(trace_json.trim_end().ends_with(']'));
+    assert!(trace_json.contains("\"ph\":\"M\""));
+    assert!(trace_json.contains("\"ph\":\"X\""));
+    assert!(trace_json.contains("\"upload_bricks\""));
+    assert!(trace_json.contains("\"gpu:march\""));
+    #[cfg(feature = "flythrough")]
+    {
+        let parsed = flythrough::report::json::parse(&trace_json)
+            .expect("trace.json must parse as valid Chrome Trace JSON");
+        let events = parsed.as_array().expect("root JSON value must be an array");
+        assert!(
+            events.len() >= 12,
+            "expected 4 thread metadata + 8 scope events, got {}",
+            events.len()
+        );
+        assert!(events.iter().any(|e| {
+            e.get("name")
+                == Some(&flythrough::report::json::Value::Str(
+                    "upload_bricks".into(),
+                ))
+                && e.get("ph") == Some(&flythrough::report::json::Value::Str("X".into()))
+                && e.get("dur")
+                    .and_then(flythrough::report::json::Value::as_f64)
+                    .is_some_and(|d| (d - 8000.0).abs() < 1e-2)
+        }));
+    }
+
+    let tree_txt = std::fs::read_to_string(&tree_path).expect("reads tree.txt");
+    assert!(tree_txt.contains("upload_bricks"));
+    assert!(tree_txt.contains("gpu:march"));
+    assert!(tree_txt.contains("hot list by self_ms:"));
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

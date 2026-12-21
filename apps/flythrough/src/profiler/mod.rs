@@ -27,8 +27,11 @@ pub mod freeze;
 pub mod gpu;
 pub mod names;
 pub mod report;
+pub mod snapshot;
 pub mod tracy;
 pub mod tree;
+
+pub use snapshot::{ClockRing, ClockSample, dump_to_snapshot};
 
 use std::path::{Path, PathBuf};
 
@@ -423,6 +426,9 @@ mod collect {
     #[derive(Default)]
     struct Ring {
         frames: VecDeque<FrameRecord>,
+        /// Per-frame `(main_ns, bake_ns)` outermost durations cached on push so live editor
+        /// snapshots avoid scanning older frames' raw scope vectors.
+        summaries: VecDeque<(i64, i64)>,
         /// Every scope's name and file, as puffin registers them (a frame carries the scopes
         /// first seen in it).
         scopes: puffin::ScopeCollection,
@@ -508,6 +514,66 @@ mod collect {
                 marks: ring.marks.iter().cloned().collect(),
             }
         }
+
+        /// Builds a typed [`svet_runtime::profiler::ProfilerSnapshot`] directly from the ring
+        /// without cloning a full [`Dump`]: when live (`!frozen`), only the newest frame's scopes
+        /// are folded and cloned so 240-frame polling stays well under `< 0.3 ms`; when frozen,
+        /// every frame's scopes are folded for interactive `Left`/`Right` stepping.
+        pub fn snapshot_profiler(
+            &self,
+            egui_gpu_ms: Option<f32>,
+            frozen: bool,
+            armed_threshold_ms: Option<f32>,
+        ) -> svet_runtime::profiler::ProfilerSnapshot {
+            let ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut threads: Vec<String> = ring.threads.iter().map(|t| t.name.clone()).collect();
+            let main_tid = threads
+                .iter()
+                .position(|t| t == crate::hud::profiler_page::MAIN_THREAD || t == "Main");
+            let bake_tid = threads
+                .iter()
+                .position(|t| t == crate::hud::profiler_page::BAKE_THREAD);
+            let has_gpu = egui_gpu_ms.is_some() || ring.frames.iter().any(|f| f.gpu_ms.is_some());
+            let has_bake_gpu = ring.frames.iter().any(|f| f.bake_gpu_ms.is_some());
+            let gpu_tid = has_gpu.then(|| {
+                let tid = threads.len() as u32;
+                threads.push(super::gpu::LANE.to_owned());
+                tid
+            });
+            let bake_gpu_tid = has_bake_gpu.then(|| {
+                let tid = threads.len() as u32;
+                threads.push(super::gpu::BAKE_LANE.to_owned());
+                tid
+            });
+            let last_idx = ring.frames.len().saturating_sub(1);
+            let frames = ring
+                .frames
+                .iter()
+                .zip(&ring.summaries)
+                .enumerate()
+                .map(|(i, (f, &(main_ns, bake_ns)))| {
+                    let include_scopes = frozen || i == last_idx;
+                    super::snapshot::frame_to_snapshot_direct(
+                        f,
+                        main_tid,
+                        bake_tid,
+                        main_ns,
+                        bake_ns,
+                        gpu_tid,
+                        bake_gpu_tid,
+                        egui_gpu_ms,
+                        include_scopes,
+                    )
+                })
+                .collect();
+            svet_runtime::profiler::ProfilerSnapshot {
+                frames,
+                threads,
+                frozen,
+                armed_threshold_ms,
+                cpu_scopes_built: super::BUILT,
+            }
+        }
     }
 
     impl Drop for Collector {
@@ -534,25 +600,46 @@ mod collect {
                 &mut self.threads,
                 frame,
             );
+            let main_tid = self
+                .threads
+                .iter()
+                .position(|t| t.name == crate::hud::profiler_page::MAIN_THREAD || t.name == "Main");
+            let bake_tid = self
+                .threads
+                .iter()
+                .position(|t| t.name == crate::hud::profiler_page::BAKE_THREAD);
+            let (mut main_ns, mut bake_ns) = (0i64, 0i64);
             let scopes = raw
                 .into_iter()
-                .map(|s| ScopeRecord {
-                    tid: s.tid,
-                    name: s.name,
-                    cat: match s.cat {
-                        svet_runtime::profiler::ScopeCategory::Engine => Category::Engine,
-                        svet_runtime::profiler::ScopeCategory::Wgpu => Category::Wgpu,
-                        svet_runtime::profiler::ScopeCategory::App => Category::App,
-                        svet_runtime::profiler::ScopeCategory::Gpu => Category::Gpu,
-                    },
-                    start_ns: s.start_ns,
-                    end_ns: s.end_ns,
-                    depth: s.depth,
+                .map(|s| {
+                    if s.depth == 0 {
+                        let dur = (s.end_ns - s.start_ns).max(0);
+                        if main_tid == Some(s.tid as usize) {
+                            main_ns += dur;
+                        } else if bake_tid == Some(s.tid as usize) {
+                            bake_ns += dur;
+                        }
+                    }
+                    ScopeRecord {
+                        tid: s.tid,
+                        name: s.name,
+                        cat: match s.cat {
+                            svet_runtime::profiler::ScopeCategory::Engine => Category::Engine,
+                            svet_runtime::profiler::ScopeCategory::Wgpu => Category::Wgpu,
+                            svet_runtime::profiler::ScopeCategory::App => Category::App,
+                            svet_runtime::profiler::ScopeCategory::Gpu => Category::Gpu,
+                        },
+                        start_ns: s.start_ns,
+                        end_ns: s.end_ns,
+                        depth: s.depth,
+                    }
                 })
                 .collect();
             if self.frames.len() == RING {
                 self.frames.pop_front();
+                self.summaries.pop_front();
             }
+            self.summaries.push_back((main_ns, bake_ns));
             self.frames.push_back(FrameRecord {
                 index: frame.frame_index(),
                 start_ns,
@@ -670,265 +757,25 @@ pub fn snapshot_dump() -> Option<Dump> {
     None
 }
 
-/// One frame's lightweight wall/CPU/bake/GPU clock sample stored in [`ClockRing`] across all
-/// builds (including builds without `feature = "profiler"`, ADR-0126).
-#[derive(Clone, Copy, Debug)]
-pub struct ClockSample {
-    pub index: u64,
-    pub wall_ms: f32,
-    pub main_ms: f32,
-    pub bake_ms: Option<f32>,
-    pub gpu_ms: Option<[f32; gpu::PASSES]>,
-    pub bake_gpu_ms: Option<f32>,
-}
-
-/// Bounded 240-frame ring of [`ClockSample`]s with pre-allocated storage (zero heap allocation
-/// per pushed frame) so the in-editor `Profiler` tab displays frame clocks and GPU pass bars
-/// even in builds without `feature = "profiler"` (ADR-0126).
-#[derive(Clone, Debug)]
-pub struct ClockRing {
-    frames: std::collections::VecDeque<ClockSample>,
-    paused: bool,
-}
-
-impl Default for ClockRing {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl ClockRing {
-    /// Creates a pre-allocated ring with capacity [`RING`].
-    pub fn new() -> Self {
-        Self {
-            frames: std::collections::VecDeque::with_capacity(RING),
-            paused: false,
-        }
-    }
-
-    /// Pauses or resumes recording without dropping buffered frames.
-    pub fn pause(&mut self, paused: bool) {
-        self.paused = paused;
-    }
-
-    /// Whether recording is currently paused.
-    pub fn is_paused(&self) -> bool {
-        self.paused
-    }
-
-    /// Records `sample` unless paused, evicting the oldest frame at capacity [`RING`].
-    pub fn push(&mut self, sample: ClockSample) {
-        if self.paused {
-            return;
-        }
-        if self.frames.len() == RING {
-            self.frames.pop_front();
-        }
-        self.frames.push_back(sample);
-    }
-
-    /// Converts the ring into a typed [`svet_runtime::profiler::ProfilerSnapshot`], appending
-    /// `"egui"` when `egui_gpu_ms` is present.
-    pub fn to_snapshot(
-        &self,
-        egui_gpu_ms: Option<f32>,
-        armed_threshold_ms: Option<f32>,
-    ) -> svet_runtime::profiler::ProfilerSnapshot {
-        use svet_runtime::profiler::{GpuPassSample, ProfilerFrame, ProfilerSnapshot};
-        let frames = self
-            .frames
-            .iter()
-            .map(|s| {
-                let mut gpu_passes = Vec::with_capacity(
-                    usize::from(s.gpu_ms.is_some()) * gpu::PASSES
-                        + usize::from(egui_gpu_ms.is_some()),
-                );
-                if let Some(passes) = s.gpu_ms {
-                    for (&name, ms) in svet_render::FRAME_PASSES.iter().zip(passes) {
-                        gpu_passes.push(GpuPassSample::new(name, ms));
-                    }
-                }
-                if let Some(egui_ms) = egui_gpu_ms {
-                    gpu_passes.push(GpuPassSample::new("egui", egui_ms));
-                }
-                ProfilerFrame {
-                    index: s.index,
-                    start_ns: 0,
-                    end_ns: (f64::from(s.wall_ms.max(0.0)) * 1e6).round() as i64,
-                    wall_ms: s.wall_ms,
-                    main_ms: s.main_ms,
-                    bake_ms: s.bake_ms,
-                    gpu_passes,
-                    bake_gpu_ms: s.bake_gpu_ms,
-                    allocs: None,
-                    scopes: Vec::new(),
-                }
-            })
-            .collect();
-        ProfilerSnapshot {
-            frames,
-            threads: Vec::new(),
-            frozen: self.paused,
-            armed_threshold_ms,
-            cpu_scopes_built: BUILT,
-        }
-    }
-}
-
-/// Converts a collected [`Dump`] into a typed [`svet_runtime::profiler::ProfilerSnapshot`] with
-/// wgpu scopes folded into their calling engine scopes, exact `FRAME_PASSES` + optional
-/// `"egui"` GPU pass durations, `allocs/frame`, and `gpu` / `gpu bake` timeline lanes
-/// (ADR-0126).
-pub fn dump_to_snapshot(
-    dump: &Dump,
+/// Fast typed profiler snapshot directly from the active collector ring (folding scopes only for
+/// the newest frame while live, and for every frame while frozen); `None` without an active
+/// collector.
+pub(crate) fn snapshot_profiler(
     egui_gpu_ms: Option<f32>,
     frozen: bool,
     armed_threshold_ms: Option<f32>,
-) -> svet_runtime::profiler::ProfilerSnapshot {
-    let folded = dump.folded();
-    let main_tid = folded
-        .threads
-        .iter()
-        .position(|t| t == crate::hud::profiler_page::MAIN_THREAD || t == "Main");
-    let bake_tid = folded
-        .threads
-        .iter()
-        .position(|t| t == crate::hud::profiler_page::BAKE_THREAD);
-
-    let mut threads = folded.threads.clone();
-    let has_gpu = egui_gpu_ms.is_some() || folded.frames.iter().any(|f| f.gpu_ms.is_some());
-    let has_bake_gpu = folded.frames.iter().any(|f| f.bake_gpu_ms.is_some());
-    let gpu_tid = has_gpu.then(|| {
-        let tid = threads.len() as u32;
-        threads.push(gpu::LANE.to_owned());
-        tid
-    });
-    let bake_gpu_tid = has_bake_gpu.then(|| {
-        let tid = threads.len() as u32;
-        threads.push(gpu::BAKE_LANE.to_owned());
-        tid
-    });
-
-    let frames = folded
-        .frames
-        .iter()
-        .map(|f| frame_to_snapshot(f, main_tid, bake_tid, gpu_tid, bake_gpu_tid, egui_gpu_ms))
-        .collect();
-
-    svet_runtime::profiler::ProfilerSnapshot {
-        frames,
-        threads,
-        frozen,
-        armed_threshold_ms,
-        cpu_scopes_built: BUILT,
-    }
-}
-
-fn frame_to_snapshot(
-    f: &FrameRecord,
-    main_tid: Option<usize>,
-    bake_tid: Option<usize>,
-    gpu_tid: Option<u32>,
-    bake_gpu_tid: Option<u32>,
-    egui_gpu_ms: Option<f32>,
-) -> svet_runtime::profiler::ProfilerFrame {
-    use svet_runtime::profiler::{GpuPassSample, ProfilerFrame, PuffinScope, ScopeCategory};
-
-    let (mut main_ns, mut bake_ns) = (0i64, 0i64);
-    let mut scopes: Vec<PuffinScope> = f
-        .scopes
-        .iter()
-        .map(|s| {
-            if s.depth == 0 {
-                let dur = (s.end_ns - s.start_ns).max(0);
-                if main_tid == Some(s.tid as usize) {
-                    main_ns += dur;
-                } else if bake_tid == Some(s.tid as usize) {
-                    bake_ns += dur;
-                }
-            }
-            PuffinScope {
-                tid: s.tid,
-                name: s.name.clone(),
-                cat: match s.cat {
-                    Category::Engine => ScopeCategory::Engine,
-                    Category::Wgpu => ScopeCategory::Wgpu,
-                    Category::App => ScopeCategory::App,
-                    Category::Gpu => ScopeCategory::Gpu,
-                },
-                start_ns: s.start_ns,
-                end_ns: s.end_ns,
-                depth: s.depth,
-            }
-        })
-        .collect();
-
-    let mut gpu_passes = Vec::with_capacity(
-        usize::from(f.gpu_ms.is_some()) * gpu::PASSES + usize::from(egui_gpu_ms.is_some()),
-    );
-    if let Some(set) = &f.gpu_ms {
-        for (&name, &ms) in svet_render::FRAME_PASSES.iter().zip(set) {
-            gpu_passes.push(GpuPassSample::new(name, ms as f32));
-        }
-    }
-    if let Some(egui_ms) = egui_gpu_ms {
-        gpu_passes.push(GpuPassSample::new("egui", egui_ms));
-    }
-
-    let t0 = f
-        .scopes
-        .iter()
-        .find(|s| s.name == gpu::SUBMIT)
-        .map_or(f.start_ns, |s| s.start_ns);
-    if let Some(tid) = gpu_tid
-        && !gpu_passes.is_empty()
+) -> Option<svet_runtime::profiler::ProfilerSnapshot> {
+    #[cfg(feature = "profiler")]
     {
-        let mut sum = 0.0f64;
-        let mut start = t0;
-        for p in &gpu_passes {
-            sum += f64::from(p.ms.max(0.0));
-            let end = t0 + (sum * 1e6).round() as i64;
-            scopes.push(PuffinScope {
-                tid,
-                name: format!("gpu:{}", p.name),
-                cat: ScopeCategory::Gpu,
-                start_ns: start,
-                end_ns: end,
-                depth: 0,
-            });
-            start = end;
-        }
+        with_active(|a| {
+            a.collector
+                .snapshot_profiler(egui_gpu_ms, frozen, armed_threshold_ms)
+        })
     }
-    if let (Some(tid), Some(ms)) = (bake_gpu_tid, f.bake_gpu_ms) {
-        scopes.push(PuffinScope {
-            tid,
-            name: gpu::BAKE_SPAN.to_owned(),
-            cat: ScopeCategory::Gpu,
-            start_ns: t0,
-            end_ns: t0 + (ms.max(0.0) * 1e6).round() as i64,
-            depth: 0,
-        });
-    }
-
-    let wall_ms = ((f.end_ns - f.start_ns).max(0) as f64 / 1e6) as f32;
-    let main_ms = if main_tid.is_some() {
-        (main_ns as f64 / 1e6) as f32
-    } else {
-        wall_ms
-    };
-    let bake_ms = bake_tid.map(|_| (bake_ns as f64 / 1e6) as f32);
-
-    ProfilerFrame {
-        index: f.index,
-        start_ns: f.start_ns,
-        end_ns: f.end_ns,
-        wall_ms,
-        main_ms,
-        bake_ms,
-        gpu_passes,
-        bake_gpu_ms: f.bake_gpu_ms.map(|v| v as f32),
-        allocs: f.allocs,
-        scopes,
+    #[cfg(not(feature = "profiler"))]
+    {
+        let _ = (egui_gpu_ms, frozen, armed_threshold_ms);
+        None
     }
 }
 

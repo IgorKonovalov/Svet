@@ -85,19 +85,20 @@ pub struct ProfilerFrame {
 |---|---|---|
 | 1: `profiler-tracy` feature parity and typed `InspectApp::profiler_snapshot` seam | dev | done |
 | 2: Stacked 240-frame graph, click-to-freeze and GPU pass breakdown bars | dev | done |
-| 3: Selected-frame thread/GPU mini-timeline, sortable scope tree and trace export | dev | not started |
+| 3: Selected-frame thread/GPU mini-timeline, sortable scope tree and trace export | dev | done |
 | 4: Owner window on in-editor `Profiler` tab and Tracy parity | human | not started |
 
 ### Notes
 
 - Phase 1 same-crate deviations: also edited `crates/svet-runtime/src/lib.rs` and `crates/svet-runtime/src/profiler/alloc.rs` (unconditional `pub mod profiler` and `Allocs` so non-`profiler` builds share the typed seam), `scripts/check-surface.mjs` (`--write-pins` for `svet-runtime: +profiler`), `apps/flythrough/src/profiler/alloc.rs` (re-exporting `svet_runtime::profiler::alloc::Allocs` unconditionally), `apps/flythrough/src/run/{frame,hud_state,keys}.rs` (pre-allocated 240-frame `ClockRing` + `Run::profiler_snapshot` / `profiler_control` hooks), split `InspectApp`/`ViewportEvent` out of `apps/editor/src/app.rs` into `apps/editor/src/inspect_app.rs` (wired in `apps/editor/src/lib.rs`) to stay under the 1200-line file cap, and placed Plan 0171 CPU tests in `apps/editor/tests/cpu/profiler.rs` (registered in `apps/editor/tests/cpu.rs`) because `panel.rs` is already at 1963/2000 lines. Added `profiling.workspace = true` (already in `[workspace.dependencies]`, zero new external crates) to `apps/editor/Cargo.toml`.
 - Phase 2 same-crate deviations: split `apps/editor/src/ui/profiler.rs` into `apps/editor/src/ui/profiler/{mod,graph}.rs` per Plan 0171 Risks & open questions (ready for `timeline.rs` and `table.rs` in Phase 3); also updated `apps/editor/src/ui/mod.rs` and `apps/editor/src/app.rs` to bind `Editor` polling/controls directly to `Model::profiler`, and added Phase 2 CPU tests in `apps/editor/tests/cpu/profiler.rs`.
+- Phase 3 same-crate deviations: implemented split drill-down in `apps/editor/src/ui/profiler/{timeline,table,mod,graph}.rs` per Risks & open questions; extracted `apps/flythrough/src/profiler/snapshot.rs` (keeping `apps/flythrough/src/profiler/mod.rs` under 1,200 lines) and added single-pass `Collector::snapshot_profiler` (called by `apps/flythrough/src/run/keys.rs`) so live polling folds only the newest frame while frozen snapshots load all 240 frames; updated `apps/editor/src/app.rs` for full-ring refresh on `Freeze` and 15 Hz live unarmed polling (`should_poll_live`), added `SVET_EDITOR_PROFILER` env var in `apps/editor/src/main.rs` for headless ABBA and rehearsal (`+0` CLI knobs), and placed Phase 3 CPU tests in `apps/editor/tests/cpu/profiler.rs` (`panel.rs` is near the 2,000-line cap).
 
 ### Close triggers
 
 - **Public API changed:** `svet_runtime::profiler::{ProfilerFrame, ProfilerSnapshot}`, `svet_editor::app::InspectApp::{profiler_snapshot, profiler_control}`, `svet-editor` feature `profiler-tracy`
-- **Budget readings:** `docs/nfr.md` §2 RTX 3080 ABBA `svet-editor --features profiler` tab-closed vs tab-open CPU/GPU p50
-- **Tip check:** pending
+- **Budget readings:** `docs/nfr.md` §2 RTX 3080 Laptop ABBA (`ruins` Floor 1080p, `live/p3-abba`, loaded: indicative): closed & disarmed `0` poll/UI calls (`+0.0 ms`, `+0` `allocs/frame`), open & live `+0.291 ms` mean CPU p50 (`< +0.3 ms`), GPU `-0.068 ms`
+- **Tip check:** Phase 3 verification matrix exit 0 (close gate pending Phase 4)
 - **Outstanding `human` phases:** Phase 4
 
 ## Followups

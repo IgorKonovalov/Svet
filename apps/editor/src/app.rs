@@ -417,9 +417,8 @@ impl<A: InspectApp> Editor<A> {
         if !self.profiler_active() && !armed {
             return;
         }
-        let need_snapshot =
-            !self.chrome.model.profiler.frozen || self.chrome.model.profiler.snapshot.is_none();
-        if need_snapshot {
+        profiling::scope!("editor: profiler poll");
+        if self.chrome.model.profiler.should_poll_live() {
             let egui_ms = self.egui_gpu_ms.map(|v| v as f32);
             if let Some(snap) = self.app.profiler_snapshot(egui_ms) {
                 self.chrome.model.profiler.ingest_snapshot(snap);
@@ -439,12 +438,13 @@ impl<A: InspectApp> Editor<A> {
             .collect();
         for cmd in cmds {
             let res = self.app.profiler_control(cmd);
-            if matches!(cmd, ProfilerControl::ExportDump) {
-                self.chrome.model.profiler.last_export_status = match res {
-                    Ok(Some(p)) => Some(format!("exported {}", p.display())),
-                    Ok(None) => None,
-                    Err(e) => Some(e),
-                };
+            if matches!(cmd, ProfilerControl::Freeze) {
+                let egui_ms = self.egui_gpu_ms.map(|v| v as f32);
+                if let Some(snap) = self.app.profiler_snapshot(egui_ms) {
+                    self.chrome.model.profiler.ingest_snapshot(snap);
+                }
+            } else if matches!(cmd, ProfilerControl::ExportDump) {
+                self.chrome.model.profiler.set_export_status(&res);
             }
         }
     }
