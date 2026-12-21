@@ -140,7 +140,7 @@ Profile reflection defaults (`RenderSettings::water_reflection`, overridable via
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — `LIQUID` class, Snell refraction, Beer-Lambert depth and `liquid.wgsl` | dev | done |
-| 2: Metric Gerstner waves, 4-corner chunk water tints and far-field lake meshing | dev | not started |
+| 2: Metric Gerstner waves, 4-corner chunk water tints and far-field lake meshing | dev | done |
 | 3: Profile world reflections, sun glint, underwater fog and FSR 2 history stability | dev | not started |
 | 4: Owner look window on ruins lake, overlook and underwater dive | human | not started |
 | 5: Tuning, lavapipe goldens, NFR §2/§3 readings and doc updates | dev | not started |
@@ -148,6 +148,7 @@ Profile reflection defaults (`RenderSettings::water_reflection`, overridable via
 ### Notes
 
 - Phase 1 (`99b4ab63`): touched additional mechanical wiring files outside the short Phase 1 list — `crates/svet-world/src/lib.rs`, `crates/svet-world/tests/cpu/edits.rs`, `crates/svet-assets/tests/cpu/materials.rs`, `crates/svet-render/src/gpu_world/{mod,slot}.rs`, `crates/svet-render/src/frame/{compose,encode_binds,mod,readings,settings,settings/sky_light,upscale}.rs`, `crates/svet-render/src/layout_tests.rs`, `apps/flythrough/src/profiler/names.rs` (`gpu:liquid` scope), and `scripts/check-surface.mjs` (`LiquidOptics` pin). Refactored `hit.wgsl` `main()` into a single 2-pass loop with `!COUNT_STEPS` dead-code elimination to prevent NVIDIA Vulkan pipeline-compile blowup in `hit counting`.
+- Phase 2: touched additional mechanical wiring files outside the short Phase 2 list — `crates/svet-world/src/{decorate/mod,plant,store,stream/mod}.rs` (`water_tint` wrapper forwarding and `World`/`Streamer` propagation), `crates/svet-render/src/{lib,settings,layout_tests}.rs`, `crates/svet-render/src/frame/{mod,marcher,pass_specs,encode_binds}.rs`, `crates/svet-render/src/gpu_world/{image,slot,far/readings}.rs`, `crates/svet-render/src/shaders/far_field.wgsl`, `apps/ruins/src/vegetation.rs`, `apps/flythrough/src/daylight.rs` (`Clock::elapsed_s`), and `scripts/check-surface.mjs` (`LiquidParams`, `Wave` pins). Stored wrapped `16 B`/column near-window water tints in an `Rgba32Uint` texture (`W_x x W_y`, `1` sampled texture -> `15 <= 20` sampled textures in `liquid.wgsl`, preserving storage buffer slot `13/13` for Phase 3 `bake::Store`).
 
 ### Close triggers
 

@@ -118,6 +118,8 @@ pub struct Streamer {
     overlay_seq: u64,
     /// What the last [`Streamer::update`] did.
     last_update: UpdateCounts,
+    /// Pure `WorldSource::water_tint` evaluator attached to the streamed world on first poll.
+    water_tint: crate::store::WaterTintFn,
 }
 
 /// A chunk and its coordinate, held outside the store: loaded, or leaving it.
@@ -152,6 +154,10 @@ impl Streamer {
             clip_rule: cfg.residency.clip.unwrap_or_default().rule,
             keep_cap: DEFAULT_KEEP_CAP_BYTES.into(),
         });
+        let water_tint: crate::store::WaterTintFn = {
+            let source = Arc::clone(&source);
+            Arc::new(move |xy| source.water_tint(xy))
+        };
         let (tx, results) = mpsc::channel();
         let workers = (0..cfg.workers.max(1))
             .map(|k| {
@@ -191,6 +197,7 @@ impl Streamer {
             overlay_wanted: HashMap::new(),
             overlay_seq: 0,
             last_update: UpdateCounts::default(),
+            water_tint,
         }
     }
 
@@ -374,6 +381,7 @@ impl Streamer {
     }
 
     fn poll_world(&mut self, world: &World) -> StreamEvents {
+        world.ensure_water_tint_source(&self.water_tint);
         self.run_lockstep();
         let mut done = Vec::new();
         while let Ok(d) = self.results.try_recv() {

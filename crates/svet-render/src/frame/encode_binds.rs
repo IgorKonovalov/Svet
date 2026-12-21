@@ -21,12 +21,13 @@ impl Frame {
         let hit_bind = self.binds.io_at(
             device,
             &self.pipes.hit.out_layout,
-            &[0, 1, 2, 3, 5, 6, 7, 8, 9],
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
             &[
                 Res::Tex(&t.hit_pos[c]),
                 Res::Tex(rec),
                 Res::Tex(&t.layer),
                 Res::Buf(self.liquid.rec_buffer(liquid_active)),
+                Res::Buf(self.liquid.uniform()),
                 Res::Tex(&t.transmit),
                 Res::Buf(&self.baked.pool),
                 Res::Tex(self.far.hit_inputs()[0]),
@@ -104,6 +105,9 @@ impl Frame {
             &t.accum[c]
         };
         let liquid_bind = liquid_targets.map(|lt| {
+            let tints = world
+                .water_tints()
+                .unwrap_or_else(|| self.liquid.placeholder_tints());
             self.binds.io(
                 device,
                 self.pipes.layout(P_LIQUID),
@@ -119,6 +123,7 @@ impl Frame {
                     Res::Buf(&self.sky.irradiance),
                     Res::Tex(&lt.add),
                     Res::Tex(&lt.mul),
+                    Res::Tex(tints),
                 ],
             )
         });

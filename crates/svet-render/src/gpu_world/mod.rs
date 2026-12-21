@@ -114,11 +114,15 @@ pub(crate) use self::far::ClipMeshPrep;
 pub use self::far::FarStats;
 pub(crate) use self::far::{DrawChunk, FarState, MeshPool};
 pub use self::format::*;
+#[cfg(test)]
+pub(crate) use self::image::ClipBrickMask;
 pub(crate) use self::image::DEFAULT_IMAGE_CAP_BYTES;
 pub(crate) use self::image::HeldImage;
 use self::image::*;
 pub use self::image::{ImageHook, ImageHookStats, Packing, slot_image_maker};
 pub use self::lights::*;
+#[cfg(test)]
+pub(crate) use self::slot::MaterialFlags;
 use self::slot::*;
 pub use self::stage::*;
 pub(crate) use self::window::*;
@@ -470,6 +474,9 @@ pub struct GpuWorld {
     /// The sun term's stale set (ADR-0112): the column flush and the far field's placement
     /// record their writes, the frame's sun term pass takes its due tiles.
     sun: std::sync::Mutex<sun_term::SunTerms>,
+    /// Wrapped `16 B`/column near-window 4-corner water tints (`Rgba32Uint`, ADR-0029),
+    /// allocated lazily on the first sync over a liquid world (`+0 B` on dry worlds).
+    water_tints: Option<WaterTints>,
 }
 
 impl Default for GpuWorldConfig {
@@ -557,6 +564,7 @@ impl GpuWorld {
             } else {
                 0
             })),
+            water_tints: None,
         }
     }
 
@@ -595,6 +603,18 @@ impl GpuWorld {
     /// row. Dry worlds return `false` so the frame skips liquid target allocation and shading.
     pub fn has_liquid(&self) -> bool {
         self.mats.has_liquid
+    }
+
+    /// Wrapped `16 B`/column near-window 4-corner water-tint texture (`Rgba32Uint`, ADR-0029),
+    /// `None` on dry worlds.
+    pub(crate) fn water_tints(&self) -> Option<&wgpu::Texture> {
+        self.water_tints.as_ref().map(WaterTints::texture)
+    }
+
+    /// Bytes occupied by the wrapped near-window water-tint texture (`0` on dry worlds,
+    /// `16 * W_x * W_y` once allocated on liquid worlds).
+    pub fn water_tint_bytes(&self) -> u64 {
+        self.water_tints.as_ref().map_or(0, WaterTints::bytes)
     }
 
     /// The chunks the mirror can hold now: the window's minimum corner and size.
@@ -1023,6 +1043,13 @@ impl GpuWorld {
         st.column_tiles = self
             .columns
             .flush(&self.queue, self.window.min, self.window.size) as u64;
+        if self.mats.has_liquid {
+            let min_xy = [self.window.min[0], self.window.min[1]];
+            let tints = self
+                .water_tints
+                .get_or_insert_with(|| WaterTints::new(&self.device, self.window.size));
+            tints.sync(&self.queue, world, min_xy);
+        }
 
         st.pending_chunks = self.window.pending.len() as u64;
         st.light_free_ranges = self.lights.ranges.free_count() as u64;

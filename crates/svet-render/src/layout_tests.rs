@@ -133,6 +133,16 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             scale,
             karis
         }),
+        (_, "LiquidWave") => mirror!(crate::frame::LiquidWaveGpu {
+            dir_len_amp,
+            q_k_w_pad
+        }),
+        (_, "LiquidUniform") => mirror!(crate::frame::LiquidUniform {
+            time_s,
+            gravity_m_s2,
+            wave_count,
+            waves
+        }),
         // Written as words: the a-trous strides (`[stride, last, 0, 0]`) and the bake's job.
         (_, "Step") => raw("[u32; 4]", size_of::<[u32; 4]>()),
         (_, "FarField") => raw(

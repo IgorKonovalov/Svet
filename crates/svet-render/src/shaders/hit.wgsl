@@ -20,6 +20,7 @@
 //                                      primary ray's counters instead
 //   3  storage, rw      liquid_rec_out per-pixel liquid record (`array<vec4<u32>>`, 16 B/px,
 //                                      ADR-0029), written only when `LIGHTING2_LIQUID` is set
+//   4  uniform          liquid_params  metric Gerstner wave parameters (`LiquidUniform`, ADR-0029)
 //   5  storage texture  transmit_out   r32uint: the translucent solid's transmittance `T(L)` per
 //                                      channel as rgb9e5 (`t9e5_pack`), 1 where none is in front
 //   6  storage  glass_store            the store (`bake::Store`, temporal.wgsl's `store`), read
@@ -34,6 +35,21 @@
 @group(1) @binding(2) var layer_out: texture_storage_2d<rgba16float, write>;
 
 @group(1) @binding(3) var<storage, read_write> liquid_rec_out: array<vec4<u32>>;
+
+struct LiquidWave {
+    dir_len_amp: vec4<f32>,
+    q_k_w_pad: vec4<f32>,
+};
+
+struct LiquidUniform {
+    time_s: f32,
+    gravity_m_s2: f32,
+    wave_count: u32,
+    _pad: u32,
+    waves: array<LiquidWave, 8>,
+};
+
+@group(1) @binding(4) var<uniform> liquid_params: LiquidUniform;
 
 @group(1) @binding(5) var transmit_out: texture_storage_2d<r32uint, write>;
 
@@ -350,6 +366,64 @@ fn translucent_march(o: vec3<f32>, d: vec3<f32>, t_end: f32, lit: bool, check_li
     return out;
 }
 
+// Analytic normal of up to eight footprint-faded metric Gerstner waves on a `+z` liquid
+// surface at world voxel point `p_s`, ray distance `t_s` voxels, view ray `d` and material `m`
+// (ADR-0029). Each wave fades smoothly to zero under 2..4 pixel footprints (`smoothstep(2f, 4f,
+// wavelength_m)`), returning exact `(0, 0, 1)` when `wave_scale == 0` or past 4-px footprints.
+const FAR_WATER_DEPTH_M: f32 = 6.0;
+
+fn liquid_wave_normal(
+    p_s: vec3<f32>,
+    t_s: f32,
+    d: vec3<f32>,
+    m: u32,
+    px: vec2<u32>,
+) -> vec3<f32> {
+    let ws = liquid_wave_scale(m);
+    let n_waves = min(liquid_params.wave_count, 8u);
+    if (ws <= 0.0 || n_waves == 0u) {
+        return vec3<f32>(0.0, 0.0, 1.0);
+    }
+    let v = params.views[view_of(px)];
+    let pixel_angle = (v.tan_up + v.tan_down) / max(f32(v.rect.w), 1.0);
+    let footprint_m = max(t_s, 1e-3) * pixel_angle * params.voxel_size;
+    let fade_lo = max(2.0 * footprint_m, 1e-6);
+    let fade_hi = max(4.0 * footprint_m, 2e-6);
+    let p_m = p_s.xy * params.voxel_size;
+    var tx = vec3<f32>(1.0, 0.0, 0.0);
+    var ty = vec3<f32>(0.0, 1.0, 0.0);
+    for (var i = 0u; i < n_waves; i++) {
+        let w = liquid_params.waves[i];
+        let dir = w.dir_len_amp.xy;
+        let lambda = w.dir_len_amp.z;
+        let amp = w.dir_len_amp.w * ws;
+        let fade = smoothstep(fade_lo, fade_hi, lambda);
+        let a_eff = amp * fade;
+        if (a_eff <= 0.0) {
+            continue;
+        }
+        let q = w.q_k_w_pad.x;
+        let k = w.q_k_w_pad.y;
+        let omega = w.q_k_w_pad.z;
+        let ka = k * a_eff;
+        let theta = k * dot(dir, p_m) - omega * liquid_params.time_s;
+        let s = sin(theta);
+        let c = cos(theta);
+        let qka_s = q * ka * s;
+        tx += vec3<f32>(-qka_s * dir.x * dir.x, -qka_s * dir.x * dir.y, ka * dir.x * c);
+        ty += vec3<f32>(-qka_s * dir.x * dir.y, -qka_s * dir.y * dir.y, ka * dir.y * c);
+    }
+    var n = cross(tx, ty);
+    n.z = max(n.z, 1e-4);
+    n = normalize(n);
+    // Keep steep grazing wave crests facing the view ray so Fresnel/Snell stay well-behaved.
+    let nd = dot(-d, n);
+    if (nd < 1e-3) {
+        n = normalize(n - d * (1e-3 - nd));
+    }
+    return n;
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (gid.x >= params.size.x || gid.y >= params.size.y) {
@@ -436,17 +510,30 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 glass = translucent_march(o, d, t_end, view != VIEW_ALBEDO, liquid_on);
                 if (glass.liquid_hit && glass.liquid_axis >= 0) {
                     let p_s = o + d * glass.liquid_t;
-                    liq_n = select(
-                        vec3<f32>(0.0),
-                        vec3<f32>(-sign(d[glass.liquid_axis])),
-                        axis_mask(glass.liquid_axis),
-                    );
+                    if (glass.liquid_axis == 2 && d.z < 0.0) {
+                        liq_n = liquid_wave_normal(
+                            p_s,
+                            glass.liquid_t,
+                            d,
+                            glass.liquid_material,
+                            gid.xy,
+                        );
+                    } else {
+                        liq_n = select(
+                            vec3<f32>(0.0),
+                            vec3<f32>(-sign(d[glass.liquid_axis])),
+                            axis_mask(glass.liquid_axis),
+                        );
+                    }
                     let eta = 1.0 / liquid_ior(glass.liquid_material);
                     let cos_i = clamp(dot(-d, liq_n), 0.0, 1.0);
                     let sin2_t = eta * eta * max(1.0 - cos_i * cos_i, 0.0);
                     let cos_t = sqrt(max(1.0 - sin2_t, 0.0));
                     ro = p_s;
                     rd = normalize(eta * d + (eta * cos_i - cos_t) * liq_n);
+                    if (glass.liquid_axis == 2 && d.z < 0.0 && rd.z > -1e-4) {
+                        rd = normalize(vec3<f32>(rd.xy, -1e-4));
+                    }
                     refracted = true;
                     continue;
                 }
@@ -511,6 +598,19 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                         | select(0u, LIQ_FLOOR_FOUND, floor_found),
                 );
             }
+        } else if (liquid_on && !e.found && far_rec.found && is_liquid(far_rec.info.z)) {
+            let m_far = far_rec.info.z;
+            let n_far = liquid_wave_normal(far_rec.pos.xyz, far_rec.pos.w, d, m_far, gid.xy);
+            let enc_far = octa16_encode(n_far);
+            info.x = enc_far.x;
+            info.y = enc_far.y;
+            lrec = pack_liquid_rec(
+                far_rec.pos.w,
+                FAR_WATER_DEPTH_M / max(params.voxel_size, 1e-4),
+                n_far,
+                m_far,
+                LIQ_PRESENT | LIQ_FAR_WATER,
+            );
         }
         if (glass.entered) {
             info.w |= HIT_TRANSLUCENT;

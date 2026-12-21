@@ -323,6 +323,7 @@ pub(crate) struct ClipMesh {
 #[derive(Clone)]
 pub(crate) struct ClipMeshPrep {
     opaque: std::sync::Arc<Vec<bool>>,
+    liquid: std::sync::Arc<Vec<bool>>,
 }
 
 impl ClipMeshPrep {
@@ -333,8 +334,12 @@ impl ClipMeshPrep {
                 id != AIR && !materials.is_translucent(id)
             })
             .collect();
+        let liquid = (0..materials.len())
+            .map(|i| materials.is_liquid(i as MaterialId))
+            .collect();
         Self {
             opaque: std::sync::Arc::new(opaque),
+            liquid: std::sync::Arc::new(liquid),
         }
     }
 
@@ -344,10 +349,12 @@ impl ClipMeshPrep {
         };
         let mut quads = Vec::new();
         let o = &self.opaque;
+        let l = &self.liquid;
         mesh_chunk(
             chunk,
             |_, _| None,
             |m| o.get(usize::from(m)).copied().unwrap_or(false),
+            |m| l.get(usize::from(m)).copied().unwrap_or(false),
             &mut quads,
         );
         Some(svet_world::stream::Prepared(std::sync::Arc::new(
@@ -374,6 +381,7 @@ fn mesh_alone(world: &World, chunk: &ClipChunk) -> Vec<[u32; 2]> {
         chunk,
         |_, _| None,
         |id| id != AIR && !table.is_translucent(id),
+        |id| table.is_liquid(id),
         &mut quads,
     );
     quads

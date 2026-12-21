@@ -688,6 +688,36 @@ impl Canyon {
         self.column_in(x, y, self.lake(region_of(x, y)).as_ref())
     }
 
+    /// Shallow-turquoise (shore) to deep-teal (basin centre) water tint `[r, g, b, clarity]`
+    /// at world voxel corner `(vx, vy)` under its region's `lake`, in pure integer arithmetic
+    /// so adjacent chunks sharing a corner always agree bit-for-bit (ADR-0029).
+    pub fn water_tint_corner_in(&self, vx: i32, vy: i32, lake: Option<&Lake>) -> [u8; 4] {
+        const SHALLOW: [i64; 4] = [180, 248, 238, 255];
+        const DEEP: [i64; 4] = [52, 148, 176, 152];
+        let Some(lake) = lake else {
+            return [255, 255, 255, 255];
+        };
+        let d2 = i64::from(vx - lake.center[0]).pow(2) + i64::from(vy - lake.center[1]).pow(2);
+        let r2 = i64::from(lake.radius).pow(2);
+        if d2 >= r2 {
+            return SHALLOW.map(|v| v as u8);
+        }
+        let col = self.column_in(vx, vy, Some(lake));
+        let col_depth = i64::from((col.water - col.ground).clamp(0, LAKE_DEPTH as i32));
+        let col_t = (col_depth * 256) / LAKE_DEPTH;
+        let half_r2 = (r2 / 2).max(1);
+        let rad_t = ((half_r2 - d2).max(0) * 256) / half_r2;
+        let t = ((col_t * 3 + rad_t) / 4).clamp(0, 256);
+        std::array::from_fn(|k| ((SHALLOW[k] * (256 - t) + DEEP[k] * t + 128) >> 8) as u8)
+    }
+
+    /// [`Canyon::water_tint_corner_in`] at chunk-corner lattice point `(gx, gy)`
+    /// (`vx = gx * CHUNK_EDGE`, `vy = gy * CHUNK_EDGE`).
+    pub fn water_tint_corner(&self, gx: i32, gy: i32) -> [u8; 4] {
+        let (vx, vy) = (gx * CHUNK_EDGE, gy * CHUNK_EDGE);
+        self.water_tint_corner_in(vx, vy, self.lake(region_of(vx, vy)).as_ref())
+    }
+
     /// The first lake site from region `(0, 0)` outward, ring by ring (each ring's regions by
     /// `y`, then `x`), within 16 rings.
     pub fn first_lake(&self) -> Option<Lake> {

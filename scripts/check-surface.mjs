@@ -74,17 +74,17 @@ const PINS = {
     "find_unsupported_with_stats", "fixed", "grow", "hash", "layout", "lod", "log", "noise",
     "persist", "plant", "prefab", "regions", "scatter", "stream", "wire",
   ],
-  // 55
+  // 57
   "svet-render": [
     "BakeError", "BakeSettings", "Camera", "DeviceError", "DevicePreference", "DisplayPose",
     "EntityLight", "EntityMirror", "EntityUploadError", "FRAME_PASSES", "FarStats", "Frame",
     "FrameInput", "GpuWorld", "GpuWorldConfig", "GpuWorldError", "HudOverlay", "ImageHook",
     "ImageHookStats", "Light", "LightSettings", "LightStore", "LightStoreMut", "LimitsError",
-    "MAX_LIGHTS", "Mark", "MirrorBudget", "MirrorWindow", "ModelHandle", "ModuleOverrides",
-    "Packing", "PassTimer", "Presenter", "Profile", "RasterDrawn", "Reloaded", "RenderSettings",
-    "SHADER_MODULES", "ShaderError", "SunTermRun", "SyncStats", "ThreadPlan", "View", "bake",
-    "debug", "entities", "exposure", "glam", "headless_device", "hud", "loading", "settings",
-    "sky", "threads", "wgpu",
+    "LiquidParams", "MAX_LIGHTS", "Mark", "MirrorBudget", "MirrorWindow", "ModelHandle",
+    "ModuleOverrides", "Packing", "PassTimer", "Presenter", "Profile", "RasterDrawn", "Reloaded",
+    "RenderSettings", "SHADER_MODULES", "ShaderError", "SunTermRun", "SyncStats", "ThreadPlan",
+    "View", "Wave", "bake", "debug", "entities", "exposure", "glam", "headless_device", "hud",
+    "loading", "settings", "sky", "threads", "wgpu",
   ],
   // 8
   "svet-runtime": [

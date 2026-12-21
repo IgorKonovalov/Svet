@@ -179,6 +179,7 @@ impl GpuWorld {
                     world.clip(ClipCoord::new(at.level, c))
                 },
                 |id| id != AIR && !table.is_translucent(id),
+                |id| table.is_liquid(id),
                 &mut beside,
             );
             out[l][2] += beside.len() as u64;

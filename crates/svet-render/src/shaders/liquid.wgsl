@@ -15,6 +15,8 @@
 //   9  storage texture   liquid_add_out  rgba16float: pre-exposed reflected + in-scatter rgb
 //  10  storage texture   liquid_mul_out  rgba16float: `(1 - F) * T` rgb, surface `t` in a
 //                                        (`-1.0` on dry pixels)
+//  11  texture_2d<u32>   water_tints     wrapped near-window 4-corner chunk water tints
+//                                        (`Rgba32Uint`, 16 B/column: c00, c10, c01, c11)
 
 @group(2) @binding(0) var hit_pos_in: texture_2d<f32>;
 @group(2) @binding(1) var hit_info_in: texture_2d<u32>;
@@ -27,6 +29,27 @@
 @group(2) @binding(8) var<storage, read> sky_e: array<vec4<f32>, 6>;
 @group(2) @binding(9) var liquid_add_out: texture_storage_2d<rgba16float, write>;
 @group(2) @binding(10) var liquid_mul_out: texture_storage_2d<rgba16float, write>;
+@group(2) @binding(11) var water_tints: texture_2d<u32>;
+
+// Bilinearly samples the wrapped 4-corner chunk water tint (`[r, g, b, clarity]` in `[0, 1]`)
+// at world voxel XY `p_xy` inside the near window, returning neutral `(1, 1, 1, 1)` outside.
+fn sample_water_tint(p_xy: vec2<f32>) -> vec4<f32> {
+    let g = p_xy / 64.0;
+    let c = vec2<i32>(floor(g));
+    let wmin = params.window_min.xy;
+    let wsize = params.window_size.xy;
+    if (any(c < wmin) || any(c >= wmin + wsize)) {
+        return vec4<f32>(1.0);
+    }
+    let wr = ((c % wsize) + wsize) % wsize;
+    let packed = textureLoad(water_tints, wr, 0);
+    let c00 = unpack4x8unorm(packed.x);
+    let c10 = unpack4x8unorm(packed.y);
+    let c01 = unpack4x8unorm(packed.z);
+    let c11 = unpack4x8unorm(packed.w);
+    let f = clamp(g - vec2<f32>(c), vec2<f32>(0.0), vec2<f32>(1.0));
+    return mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+}
 
 // Exact unpolarized dielectric Fresnel reflectance from medium `eta_i` into `eta_t` at
 // incident cosine `cos_i_in` (returns 1.0 under total internal reflection).
@@ -93,7 +116,9 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
 
-    let sigma_t = sigma_a + vec3<f32>(sigma_s);
+    let tint = sample_water_tint(p_s.xy);
+    let clarity_scale = mix(2.0, 1.0, tint.a);
+    let sigma_t = sigma_a * clarity_scale + vec3<f32>(sigma_s);
     let tr = exp(-sigma_t * l_m);
 
     var inscatter = vec3<f32>(0.0);
@@ -105,7 +130,7 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
         } else if (sky_on()) {
             e_amb = (sky_open_irradiance_in(sky_e, 5u) + key_light_at(p_s, vec3<f32>(0.0, 0.0, 1.0))) * ex;
         }
-        let scatter_albedo = clamp(materials[m * 4u].xyz, vec3<f32>(0.0), vec3<f32>(1.0))
+        let scatter_albedo = clamp(materials[m * 4u].xyz * tint.rgb, vec3<f32>(0.0), vec3<f32>(1.0))
             * (vec3<f32>(sigma_s) / max(sigma_t, vec3<f32>(1e-6)));
         inscatter = scatter_albedo * (e_amb * (1.0 / PI)) * (vec3<f32>(1.0) - tr);
     }
@@ -115,7 +140,7 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
         vec3<f32>(0.0),
         vec3<f32>(HDR_MAX),
     );
-    let mul_rgb = (1.0 - fresnel) * tr;
+    let mul_rgb = select((1.0 - fresnel) * tr, vec3<f32>(0.0), lrec.far_water);
     textureStore(liquid_add_out, px, vec4<f32>(add_rgb, 0.0));
     textureStore(liquid_mul_out, px, vec4<f32>(mul_rgb, min(lrec.t_s, 65504.0)));
 }

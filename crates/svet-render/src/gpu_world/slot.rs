@@ -4,7 +4,7 @@ use super::*;
 
 /// What the upload reads of each material, from the table at the first sync, and the GPU
 /// rows written from it.
-pub(super) struct MaterialFlags {
+pub(crate) struct MaterialFlags {
     /// Whether each material is `TRANSLUCENT`.
     pub(super) translucent: Vec<bool>,
     /// Whether each material has non-zero emission.
@@ -57,7 +57,7 @@ impl MaterialFlags {
         glass
     }
 
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self {
             translucent: vec![false; 1 << 16],
             emissive: vec![false; 1 << 16],
@@ -88,7 +88,7 @@ impl MaterialFlags {
     }
 
     /// The flags of every row of `table`.
-    pub(super) fn read(&mut self, table: &MaterialTable) {
+    pub(crate) fn read(&mut self, table: &MaterialTable) {
         self.flags_read = 0;
         self.sync_flags(table);
     }

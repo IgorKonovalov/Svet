@@ -56,6 +56,9 @@ pub use self::encode::*;
 pub use self::light_store::{LightStore, LightStoreMut};
 pub use self::lights::*;
 use self::liquid::*;
+pub use self::liquid::{LiquidParams, Wave};
+#[cfg(test)]
+pub(crate) use self::liquid::{LiquidUniform, LiquidWaveGpu};
 pub(crate) use self::marcher::*;
 pub(crate) use self::pass_specs::*;
 pub(crate) use self::pipelines::*;
@@ -210,8 +213,13 @@ impl Frame {
             mark_colors: crate::entities::MARK_COLORS,
             far: far_field::FarField::new(device),
             far_sun: far_sun::FarSun::new(device),
-            liquid: LiquidState::new(device),
+            liquid: LiquidState::new(device, queue),
         }
+    }
+
+    /// Sets the per-frame metric Gerstner wave parameters driven by the app clock (ADR-0029).
+    pub fn set_liquid(&mut self, params: &LiquidParams) {
+        self.liquid.set_params(&self.queue, params);
     }
 
     /// Sets the frame's step in seconds (1/60 by default): the time the exposure pass's

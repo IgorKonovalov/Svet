@@ -565,6 +565,10 @@ impl RenderSettings {
             "a per-frame input: the game's sky, its bodies moved by the game's clock",
         ),
         (
+            "set_liquid",
+            "a per-frame input: the metric Gerstner wave field driven by the app clock (ADR-0029)",
+        ),
+        (
             "set_sky_multiscatter",
             "a test hook: the sky-view LUT without its multiple-scattering term",
         ),

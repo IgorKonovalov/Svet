@@ -3,6 +3,132 @@
 
 use super::*;
 
+/// Wrapped `16 B`/column near-window water-tint texture (`Rgba32Uint`, `W_x x W_y` texels,
+/// ADR-0029): lazily allocated on the first sync over a liquid world so dry worlds pay `+0 B`.
+pub(super) struct WaterTints {
+    texture: wgpu::Texture,
+    tiles: [i32; 2],
+    held: Vec<Option<[i32; 2]>>,
+    last_min: Option<[i32; 2]>,
+    last_epoch: u64,
+}
+
+impl WaterTints {
+    pub(super) fn new(device: &wgpu::Device, window_size: [i32; 3]) -> Self {
+        let tiles = [window_size[0].max(1), window_size[1].max(1)];
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("water tints"),
+            size: wgpu::Extent3d {
+                width: tiles[0] as u32,
+                height: tiles[1] as u32,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Uint,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_DST
+                | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        Self {
+            texture,
+            tiles,
+            held: vec![None; (tiles[0] * tiles[1]) as usize],
+            last_min: None,
+            last_epoch: 0,
+        }
+    }
+
+    pub(super) fn texture(&self) -> &wgpu::Texture {
+        &self.texture
+    }
+
+    pub(super) fn bytes(&self) -> u64 {
+        u64::from(self.texture.width()) * u64::from(self.texture.height()) * 16
+    }
+
+    /// Uploads any columns in `[min_xy, min_xy + tiles)` whose wrapped slot changed or whose
+    /// world tint epoch bumped. O(1) no-op on steady frames.
+    pub(super) fn sync(&mut self, queue: &wgpu::Queue, world: &World, min_xy: [i32; 2]) {
+        let epoch = world.water_tint_epoch();
+        let epoch_changed = epoch != self.last_epoch;
+        if !epoch_changed && self.last_min == Some(min_xy) {
+            return;
+        }
+        let [w, h] = self.tiles;
+        if epoch_changed || self.last_min.is_none() {
+            let mut full = vec![[u32::MAX; 4]; (w * h) as usize];
+            for dy in 0..h {
+                let cy = min_xy[1] + dy;
+                let ty = cy.rem_euclid(h);
+                for dx in 0..w {
+                    let cx = min_xy[0] + dx;
+                    let tx = cx.rem_euclid(w);
+                    let idx = (tx + w * ty) as usize;
+                    self.held[idx] = Some([cx, cy]);
+                    full[idx] = world.water_tint([cx, cy]).map(u32::from_le_bytes);
+                }
+            }
+            queue.write_texture(
+                self.texture.as_image_copy(),
+                bytemuck::cast_slice(&full),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(w as u32 * 16),
+                    rows_per_image: Some(h as u32),
+                },
+                wgpu::Extent3d {
+                    width: w as u32,
+                    height: h as u32,
+                    depth_or_array_layers: 1,
+                },
+            );
+        } else {
+            for dy in 0..h {
+                let cy = min_xy[1] + dy;
+                let ty = cy.rem_euclid(h);
+                for dx in 0..w {
+                    let cx = min_xy[0] + dx;
+                    let tx = cx.rem_euclid(w);
+                    let idx = (tx + w * ty) as usize;
+                    if self.held[idx] == Some([cx, cy]) {
+                        continue;
+                    }
+                    self.held[idx] = Some([cx, cy]);
+                    let packed = world.water_tint([cx, cy]).map(u32::from_le_bytes);
+                    queue.write_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &self.texture,
+                            mip_level: 0,
+                            origin: wgpu::Origin3d {
+                                x: tx as u32,
+                                y: ty as u32,
+                                z: 0,
+                            },
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        bytemuck::cast_slice(&packed),
+                        wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(16),
+                            rows_per_image: Some(1),
+                        },
+                        wgpu::Extent3d {
+                            width: 1,
+                            height: 1,
+                            depth_or_array_layers: 1,
+                        },
+                    );
+                }
+            }
+        }
+        self.last_min = Some(min_xy);
+        self.last_epoch = epoch;
+    }
+}
+
 /// The window, the chunk table wrapped into it, and the chunks waiting for an upload.
 pub(super) struct WindowQueue {
     pub(super) min: [i32; 3],
