@@ -1,6 +1,6 @@
 # 0157: README redesign and post-polish still refresh
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress, 2026-12-21
 > **Created:** 2026-12-19
 > **Milestone:** M7 and M9 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0001, ADR-0054, ADR-0115
@@ -71,7 +71,7 @@ No Rust or WGSL types change; `docs/images/shots.json` keeps its existing schema
 
 | phase | owner | state |
 |---|---|---|
-| 1: Manifest update, full post-polish re-shoot and tolerance calibration | dev | not started |
+| 1: Manifest update, full post-polish re-shoot and tolerance calibration | dev | done |
 | 2: Root `README.md` redesign on Bonsai and Voxelize layout | dev | not started |
 | 3: Owner visual review of `README.md` and refreshed gallery stills | human | not started |
 
