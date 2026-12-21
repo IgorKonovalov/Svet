@@ -34,11 +34,12 @@ Download the Linux, Windows or macOS archive from **[GitHub Releases](https://gi
 Supports **Linux** (`clang`, `mold`, Vulkan, Wayland/X11, ALSA, `libudev`; packages in [docs/development.md](docs/development.md#building)), **Windows** (Vulkan/DX12 + MSVC) and **macOS 13+** (Metal on Apple Silicon and Intel). Rust `1.97.1` is pinned in [`rust-toolchain.toml`](rust-toolchain.toml).
 
 ```sh
-cargo run --release -p flythrough -- --source ruins --shot canyon --time 09:00                           # eroded canyon & ruins
-cargo run --release -p flythrough -- --source outdoor --trees forest --woods biomes                      # grown woods over 1 km hills
-cargo run --release -p flythrough -- --source outdoor --castle-shot approach --time 12:00                # Gothic church & fortress
-cargo run --release -p flythrough -- --source showcase --shot hall                                       # glowing ores & crystals
-cargo run --release -p svet-editor -- --source ruins                                                     # egui editor around the view
+# Eroded canyon & ruins · 1 km grown woods · Gothic fortress · glowing cavern · egui editor
+cargo run --release -p flythrough -- --source ruins --shot canyon --time 09:00
+cargo run --release -p flythrough -- --source outdoor --trees forest --woods biomes
+cargo run --release -p flythrough -- --source outdoor --castle-shot approach --time 12:00
+cargo run --release -p flythrough -- --source showcase --shot hall
+cargo run --release -p svet-editor -- --source ruins
 ```
 
 Keys: `WASD` + mouse fly (`Shift` faster) · Left/Right click dig/fill · `Tab` searchable settings · `F2` stats HUD · `F7` headlamp · `G` walk/fly · `F1` help ([docs/flythrough.md](docs/flythrough.md)).
@@ -91,18 +92,18 @@ Keys: `WASD` + mouse fly (`Shift` faster) · Left/Right click dig/fill · `Tab` 
 ## Architecture
 
 ```text
-  Deterministic, Headless Core (no GPU, no clock)             GPU, Audio, Shell & Apps
-  ┌────────────────────────────────────────────────┐         ┌─────────────────────────────────────────┐
-  │ svet-world   brick-map, integer edits, stream, │────────▶│ svet-render   wgpu compute ray march,   │
-  │              far clipmap, prefabs, tree grower │         │               bake thread, sky, FSR 2   │
-  ├────────────────────────────────────────────────┤         ├─────────────────────────────────────────┤
-  │ svet-sim     character & surface controllers   │         │ svet-runtime  streaming & light-queue   │
-  │ svet-entity  rigid-part voxel rigs & ray query │         │ svet-app      optional winit shell      │
-  │ svet-assets  .vox, .rig, materials, .voxtext   │         │ svet-audio    cpal HRTF + occlusion     │
-  │ svet-net     server tick, op/input logs        │         ├─────────────────────────────────────────┤
-  │ svet-script-wasm  sandboxed WASI logic (opt-in)│         │ apps/  flythrough · svet-editor · tester│
-  └────────────────────────────────────────────────┘         │        castle · ruins · terrain         │
-                                                             └─────────────────────────────────────────┘
+Deterministic Core (no GPU / clock)      GPU, Audio, Shell & Apps
+┌───────────────────────────────────┐    ┌───────────────────────────────────┐
+│ svet-world   brick-map, integer   │───▶│ svet-render  wgpu compute march,  │
+│              edits, far clipmap,  │    │              bake, sky, FSR 2     │
+│              prefabs, tree grower │    ├───────────────────────────────────┤
+├───────────────────────────────────┤    │ svet-runtime stream & light glue  │
+│ svet-sim     character & crawler  │    │ svet-app     optional winit shell │
+│ svet-entity  voxel rigs & sockets │    │ svet-audio   cpal HRTF, occlusion │
+│ svet-assets  .vox, .rig, .voxtext │    ├───────────────────────────────────┤
+│ svet-net     tick, op/input logs  │    │ apps/ flythrough · editor · ruins │
+│ svet-script-wasm  WASI logic host │    │       tester · castle · terrain   │
+└───────────────────────────────────┘    └───────────────────────────────────┘
 ```
 
 **Target baseline:** 60 fps at 1080p (`Floor`, FSR 2 at 2x) on GTX 1660 / RX 5600 class (6 GB VRAM). Dev-box brackets ([docs/nfr.md](docs/nfr.md)): **RTX 3080 Laptop** (`Floor` 1080p settled) GPU sums `2.9–10.3 ms`; **AMD RADV RENOIR** iGPU (`Portable` 720p, 30 fps target) settles at `16.3–39.1 ms` wall time.
