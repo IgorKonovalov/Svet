@@ -27,8 +27,11 @@ pub mod freeze;
 pub mod gpu;
 pub mod names;
 pub mod report;
+pub mod snapshot;
 pub mod tracy;
 pub mod tree;
+
+pub use snapshot::{ClockRing, ClockSample, dump_to_snapshot};
 
 use std::path::{Path, PathBuf};
 
@@ -423,6 +426,9 @@ mod collect {
     #[derive(Default)]
     struct Ring {
         frames: VecDeque<FrameRecord>,
+        /// Per-frame `(main_ns, bake_ns)` outermost durations cached on push so live editor
+        /// snapshots avoid scanning older frames' raw scope vectors.
+        summaries: VecDeque<(i64, i64)>,
         /// Every scope's name and file, as puffin registers them (a frame carries the scopes
         /// first seen in it).
         scopes: puffin::ScopeCollection,
@@ -432,6 +438,8 @@ mod collect {
         marks: VecDeque<Mark>,
         /// Frames closed while paused are dropped, so the ring keeps the frames it froze.
         paused: bool,
+        /// Number of incoming wake/transition frames to discard at the start of a fresh capture.
+        skip_frames: u8,
     }
 
     impl Collector {
@@ -483,6 +491,16 @@ mod collect {
                 .paused = paused;
         }
 
+        /// Clears buffered frames/marks while preserving registered scope definitions and thread
+        /// names, and discards the next `skip_frames` closed frames (idle-wake transition).
+        pub fn clear_and_skip(&self, skip_frames: u8) {
+            let mut ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
+            ring.frames.clear();
+            ring.summaries.clear();
+            ring.marks.clear();
+            ring.skip_frames = skip_frames;
+        }
+
         /// Reads the ring's last frames into `page` in place, live (`shown` is live or armed).
         pub fn read_live(
             &self,
@@ -508,6 +526,86 @@ mod collect {
                 marks: ring.marks.iter().cloned().collect(),
             }
         }
+
+        /// Builds a typed [`svet_runtime::profiler::ProfilerSnapshot`] directly from the ring
+        /// without cloning a full [`Dump`]: when live (`!frozen`), only the newest frame's scopes
+        /// are folded and cloned so 240-frame polling stays well under `< 0.3 ms`; when frozen,
+        /// every frame's scopes are folded for interactive `Left`/`Right` stepping.
+        pub fn snapshot_profiler(
+            &self,
+            egui_gpu_ms: Option<f32>,
+            frozen: bool,
+            armed_threshold_ms: Option<f32>,
+        ) -> svet_runtime::profiler::ProfilerSnapshot {
+            let ring = self.ring.lock().unwrap_or_else(PoisonError::into_inner);
+            let mut threads: Vec<String> = ring.threads.iter().map(|t| t.name.clone()).collect();
+            let main_tid = threads
+                .iter()
+                .position(|t| t == crate::hud::profiler_page::MAIN_THREAD || t == "Main");
+            let bake_tid = threads
+                .iter()
+                .position(|t| t == crate::hud::profiler_page::BAKE_THREAD);
+            let has_gpu = egui_gpu_ms.is_some() || ring.frames.iter().any(|f| f.gpu_ms.is_some());
+            let has_bake_gpu = ring.frames.iter().any(|f| f.bake_gpu_ms.is_some());
+            let gpu_tid = has_gpu.then(|| {
+                let tid = threads.len() as u32;
+                threads.push(super::gpu::LANE.to_owned());
+                tid
+            });
+            let bake_gpu_tid = has_bake_gpu.then(|| {
+                let tid = threads.len() as u32;
+                threads.push(super::gpu::BAKE_LANE.to_owned());
+                tid
+            });
+            let last_idx = ring.frames.len().saturating_sub(1);
+            let mut loc_cache: std::collections::HashMap<String, Option<String>> =
+                std::collections::HashMap::new();
+            let scope_defs = &ring.scopes;
+            let mut location_of = |name: &str| -> Option<String> {
+                if let Some(cached) = loc_cache.get(name) {
+                    return cached.clone();
+                }
+                let loc = scope_defs
+                    .fetch_by_name(name)
+                    .and_then(|id| scope_defs.fetch_by_id(id))
+                    .and_then(|d| {
+                        svet_runtime::profiler::PuffinScope::format_location(
+                            &d.file_path,
+                            d.line_nr,
+                        )
+                    });
+                loc_cache.insert(name.to_owned(), loc.clone());
+                loc
+            };
+            let frames = ring
+                .frames
+                .iter()
+                .zip(&ring.summaries)
+                .enumerate()
+                .map(|(i, (f, &(main_ns, bake_ns)))| {
+                    let include_scopes = frozen || i == last_idx;
+                    super::snapshot::frame_to_snapshot_direct(
+                        f,
+                        main_tid,
+                        bake_tid,
+                        main_ns,
+                        bake_ns,
+                        gpu_tid,
+                        bake_gpu_tid,
+                        egui_gpu_ms,
+                        include_scopes,
+                        &mut location_of,
+                    )
+                })
+                .collect();
+            svet_runtime::profiler::ProfilerSnapshot {
+                frames,
+                threads,
+                frozen,
+                armed_threshold_ms,
+                cpu_scopes_built: super::BUILT,
+            }
+        }
     }
 
     impl Drop for Collector {
@@ -520,7 +618,10 @@ mod collect {
 
     impl Ring {
         fn push(&mut self, frame: &puffin::FrameData) {
-            if self.paused {
+            if self.paused || self.skip_frames > 0 {
+                if !self.paused {
+                    self.skip_frames -= 1;
+                }
                 for s in &frame.scope_delta {
                     self.scopes.insert(Arc::clone(s));
                 }
@@ -534,24 +635,46 @@ mod collect {
                 &mut self.threads,
                 frame,
             );
+            let main_tid = self
+                .threads
+                .iter()
+                .position(|t| t.name == crate::hud::profiler_page::MAIN_THREAD || t.name == "Main");
+            let bake_tid = self
+                .threads
+                .iter()
+                .position(|t| t.name == crate::hud::profiler_page::BAKE_THREAD);
+            let (mut main_ns, mut bake_ns) = (0i64, 0i64);
             let scopes = raw
                 .into_iter()
-                .map(|s| ScopeRecord {
-                    tid: s.tid,
-                    name: s.name,
-                    cat: match s.cat {
-                        svet_runtime::profiler::ScopeCategory::Engine => Category::Engine,
-                        svet_runtime::profiler::ScopeCategory::Wgpu => Category::Wgpu,
-                        svet_runtime::profiler::ScopeCategory::App => Category::App,
-                    },
-                    start_ns: s.start_ns,
-                    end_ns: s.end_ns,
-                    depth: s.depth,
+                .map(|s| {
+                    if s.depth == 0 {
+                        let dur = (s.end_ns - s.start_ns).max(0);
+                        if main_tid == Some(s.tid as usize) {
+                            main_ns += dur;
+                        } else if bake_tid == Some(s.tid as usize) {
+                            bake_ns += dur;
+                        }
+                    }
+                    ScopeRecord {
+                        tid: s.tid,
+                        name: s.name,
+                        cat: match s.cat {
+                            svet_runtime::profiler::ScopeCategory::Engine => Category::Engine,
+                            svet_runtime::profiler::ScopeCategory::Wgpu => Category::Wgpu,
+                            svet_runtime::profiler::ScopeCategory::App => Category::App,
+                            svet_runtime::profiler::ScopeCategory::Gpu => Category::Gpu,
+                        },
+                        start_ns: s.start_ns,
+                        end_ns: s.end_ns,
+                        depth: s.depth,
+                    }
                 })
                 .collect();
             if self.frames.len() == RING {
                 self.frames.pop_front();
+                self.summaries.pop_front();
             }
+            self.summaries.push_back((main_ns, bake_ns));
             self.frames.push_back(FrameRecord {
                 index: frame.frame_index(),
                 start_ns,
@@ -656,6 +779,39 @@ pub fn scopes_top() -> Option<Vec<report::ScopeTop>> {
 /// `None` without a collecting session or a counting allocator.
 pub fn allocs_per_frame() -> Option<report::AllocsTop> {
     with_taken(report::allocs_top)
+}
+
+/// Snapshot of the active puffin collector's ring without closing the frame in flight; `None`
+/// without `feature = "profiler"` or an active session.
+pub fn snapshot_dump() -> Option<Dump> {
+    #[cfg(feature = "profiler")]
+    {
+        with_active(|a| a.collector.snapshot())
+    }
+    #[cfg(not(feature = "profiler"))]
+    None
+}
+
+/// Fast typed profiler snapshot directly from the active collector ring (folding scopes only for
+/// the newest frame while live, and for every frame while frozen); `None` without an active
+/// collector.
+pub(crate) fn snapshot_profiler(
+    egui_gpu_ms: Option<f32>,
+    frozen: bool,
+    armed_threshold_ms: Option<f32>,
+) -> Option<svet_runtime::profiler::ProfilerSnapshot> {
+    #[cfg(feature = "profiler")]
+    {
+        with_active(|a| {
+            a.collector
+                .snapshot_profiler(egui_gpu_ms, frozen, armed_threshold_ms)
+        })
+    }
+    #[cfg(not(feature = "profiler"))]
+    {
+        let _ = (egui_gpu_ms, frozen, armed_threshold_ms);
+        None
+    }
 }
 
 /// The session's profiler: a collector whenever the build has one, and the dump at exit when

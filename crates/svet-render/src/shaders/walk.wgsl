@@ -109,6 +109,9 @@ struct Walk {
     // With `shadow_styles` and `absorb_on`: `brick` holds a material whose style word has
     // SHADOW_ABSORB.
     brick_absorb: bool,
+    // Earliest ray `t` at which the primary march entered an unmirrored (`ABSENT`) near chunk,
+    // or BIG when every traversed chunk was mirrored (Plan 0161 Phase 2).
+    first_absent_t: f32,
 };
 
 var<private> walk: Walk;
@@ -228,6 +231,7 @@ fn reset_walk() {
     walk.bits_word = ABSENT;
     walk.mask_word = ABSENT;
     walk.saw_translucent = false;
+    walk.first_absent_t = BIG;
 }
 
 // Read word `index` of pool shard `shard`, counted as a pool load.
@@ -634,6 +638,9 @@ fn translucent_transmit_dist(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> vec4<f32
         return vec4<f32>(transmit, t_glass);
     }
     reset_walk();
+    if (entry.t > 0.0) {
+        walk.first_absent_t = 0.0;
+    }
     var t = entry.t;
     var v = entry.v;
     var len = 0.0;
@@ -791,6 +798,9 @@ fn march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, cutaway: bool) -> Hit {
     }
 
     reset_walk();
+    if (entry.t > 0.0) {
+        walk.first_absent_t = 0.0;
+    }
     var t = entry.t;
     var axis = entry.axis;
     var v = entry.v;
@@ -809,10 +819,13 @@ fn march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, cutaway: bool) -> Hit {
             return miss;
         }
         let c = lookup_walk(v, t >= coarse_span.x && t <= coarse_span.y, t >= brick_coarse_t);
-        if (sky_rule && c.size != 0 && !c.air) {
+        if (c.size != 0 && !c.air) {
             // An absent chunk (an empty cell that is not a resident chunk's).
-            march_end = o + d * t;
-            return miss;
+            if (sky_rule) {
+                march_end = o + d * t;
+                return miss;
+            }
+            walk.first_absent_t = min(walk.first_absent_t, t);
         }
         var size = c.size;
         if (passing) {

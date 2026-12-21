@@ -48,6 +48,10 @@ struct Raster {
     switch_t: vec4<f32>,
     // Where it draws them to: the next level's start, the last level's the far limit.
     end_t: vec4<f32>,
+    // Near mirror window minimum and size in `64^3` level-0 chunks (`xyz`), for atomic
+    // level-1/coarser parent-hold inside `switch_t[0]` (Plan 0161 Phase 2).
+    near_min: vec4<i32>,
+    near_size: vec4<i32>,
 };
 
 @group(0) @binding(0) var<uniform> raster: Raster;
@@ -170,6 +174,18 @@ fn clip_mirrored(k: u32, p: vec3<f32>) -> bool {
     return clip_entry(k, vec3<i32>(floor(p / f32(64u << k)))) != ABSENT;
 }
 
+// Whether level-0 near chunk `chunk` (`64^3` voxels) is mirrored in the near chunk table
+// (`chunk_table[0..table_base]`); false when ABSENT or outside the near mirror window.
+fn near_chunk_mirrored(chunk: vec3<i32>) -> bool {
+    let rel = chunk - raster.near_min.xyz;
+    let w = raster.near_size.xyz;
+    if (any(rel < vec3<i32>(0)) || any(rel >= w)) {
+        return false;
+    }
+    let wr = ((chunk % w) + w) % w;
+    return chunk_table[u32(wr.x + w.x * (wr.y + w.y * wr.z))] != ABSENT;
+}
+
 @fragment
 fn fs(in: VOut) -> FOut {
     if (RING_CLIP) {
@@ -179,12 +195,22 @@ fn fs(in: VOut) -> FOut {
             discard;
         }
         if (dist < raster.switch_t[k - 1u]) {
-            // Inside the start, the finer level's clip chunk under the face (half a cell into the
-            // solid side, off the chunk's boundary) covers it unless it has not arrived.
+            // Inside the start, the finer level's chunk under the face (half a cell into the
+            // solid side, off the chunk's boundary) covers it unless it has not arrived. For
+            // level 1 (and coarser levels inside level 1's start), gate strictly on the `64^3`
+            // level-0 chunk coordinate so mirrored level-0 chunks and held stand-in quads
+            // partition space disjointly (Plan 0161 Phase 2).
             let face = (in.rec >> 16u) & 7u;
             let n = select(-1.0, 1.0, (face & 1u) == 1u);
             let inward = select(vec3<f32>(0.0), vec3<f32>(-n * f32(1u << (k - 1u))), vec3<u32>(0u, 1u, 2u) == vec3<u32>(face / 2u));
-            if (k == 1u || clip_mirrored(k - 1u, in.world + inward)) {
+            let sample_p = in.world + inward;
+            let chunk0 = vec3<i32>(floor(sample_p / 64.0));
+            if (k == 1u) {
+                if (near_chunk_mirrored(chunk0)) {
+                    discard;
+                }
+            } else if (clip_mirrored(k - 1u, sample_p)
+                || (dist < raster.switch_t.x && near_chunk_mirrored(chunk0))) {
                 discard;
             }
         }

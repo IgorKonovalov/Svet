@@ -327,6 +327,27 @@ impl Flythrough {
         self.run.as_ref()?.glance(dt)
     }
 
+    /// Typed in-process frame profiler snapshot for an embedding editor (ADR-0126); `None`
+    /// before the run exists.
+    pub fn profiler_snapshot(
+        &self,
+        egui_gpu_ms: Option<f32>,
+    ) -> Option<svet_runtime::profiler::ProfilerSnapshot> {
+        Some(self.run.as_ref()?.profiler_snapshot(egui_gpu_ms))
+    }
+
+    /// Applies an in-process profiler control command (freeze, arm, disarm, resume, export) to
+    /// the active run (ADR-0126).
+    pub fn profiler_control(
+        &mut self,
+        cmd: svet_runtime::profiler::ProfilerControl,
+    ) -> Result<Option<std::path::PathBuf>, String> {
+        match self.run.as_mut() {
+            Some(run) => run.profiler_control(cmd),
+            None => Err("no run yet".to_owned()),
+        }
+    }
+
     /// Overrides the default pacing when `--pace` was not explicitly passed on the CLI
     /// (ADR-0124: `svet-editor` defaults active frames to `Pacing::Compositor`).
     pub fn set_default_pace(&mut self, pace: svet_app::Pacing) {

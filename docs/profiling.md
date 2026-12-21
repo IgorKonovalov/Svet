@@ -1,13 +1,14 @@
 # Profiling the fly-through
 
 How to find out why a frame was slow. The decisions behind it are ADR-0077 (the `profiling`
-facade, a collector only behind a feature) and ADR-0099 (the views: Tracy is the deep view).
+facade, a collector only behind a feature), ADR-0099 (the views: Tracy is the deep view) and
+ADR-0126 (the in-editor `Profiler` dock tab in `svet-editor` beside `profiler-tracy`).
 Without a profiler feature the engine's scopes compile to nothing.
 
 | Build | For | What you get |
 |---|---|---|
-| `--features profiler-tracy` | a person | [Tracy](https://github.com/wolfpld/tracy): the timeline of every thread, the GPU lanes, a frame graph, statistics, a live view while you play |
-| `--features profiler` | an agent, and the overlay | `--profiler-dump DIR`: a Chrome trace and a text tree of the last 240 frames, ranked by `scripts/profile-top.mjs`; `run.json`'s `scopes_top`; the menu's `profiler page` |
+| `--features profiler-tracy` | a person (`flythrough` or `svet-editor`) | [Tracy](https://github.com/wolfpld/tracy): the timeline of every thread, the GPU lanes, a frame graph, statistics, a live view while you play |
+| `--features profiler` | an agent, the overlay, and `svet-editor` | `--profiler-dump DIR`: a Chrome trace and a text tree of the last 240 frames, ranked by `scripts/profile-top.mjs`; `run.json`'s `scopes_top`; the HUD's `profiler page`; `svet-editor`'s in-process `Profiler` dock tab (mini-timeline, scope table, `allocs/frame`, `Export trace.json`) |
 
 The two features exclude each other: the `profiling` facade takes one collector.
 
@@ -26,6 +27,8 @@ speaks that version's protocol, and a viewer of another version refuses the conn
 ```sh
 ~/.local/opt/tracy-0.14.0/bin/tracy-profiler -a 127.0.0.1 &
 cargo run --release -p flythrough --features profiler-tracy -- --source cave --glide 300 --hud
+# or inside the editor:
+cargo run --release -p svet-editor --features profiler-tracy -- --source ruins
 ```
 
 Start the viewer first and press **Connect** (or start the fly-through first: its client keeps
@@ -140,3 +143,46 @@ profiler: live, mean of the last 60 frames, F3 freezes
 
 The page tells which part of the frame is over; why is Tracy's: the next step is the
 `profiler-tracy` build on the same scene and Tracy's frame graph, as above.
+
+## The in-editor Profiler tab (`svet-editor`)
+
+`svet-editor` hosts an in-process **`Profiler` dock tab** (ADR-0126) fed through a typed
+`InspectApp::profiler_snapshot` seam (zero ASCII protocol serialization). The tab starts **idle
+by default** (`0` snapshot polls when closed or open-and-idle). Click the top-right
+FPS/CPU/Bake/GPU timing pill in the viewport (or select `Profiler` in the bottom dock) to open
+it:
+
+```sh
+cargo run --release -p svet-editor --features profiler -- --source ruins        # full CPU scope tree + allocs/frame
+cargo run --release -p svet-editor --features profiler-tracy -- --source ruins  # external Tracy v0.14.0 capture
+```
+
+- **Explicit capture & spike arming:** press **`Record` / `Stop`** to start or stop a session,
+  or **`Arm > 16.7 ms`** to auto-freeze on the next frame spike. Capturing bypasses the editor's
+  `1 Hz` idle throttle so live frames flow continuously, and skips the click/wake transition so
+  the opening frame does not record a false spike.
+- **Session bar chart (up to `3,600` frames):** accumulates up to `3,600` frames (`~60 s` @ 60
+  fps; full CPU/GPU scopes are retained on the latest `480` frames) and switches between
+  `CPU / GPU` and per-pass `GPU Passes` modes with `16.6 ms` and `33.3 ms` budget lines. Pan,
+  zoom, or drag the horizontal scrubber across the recorded session, jump to either end with
+  `<<` / `>>`, click any bar to inspect/freeze that frame, and step older/newer frames with
+  `Left` / `Right` (or `<` / `>`).
+- **Abnormal-frame detection:** automatically flags wall-time and allocation spikes across the
+  recorded session; jump between flagged outliers with **`Prev Spike`** / **`Next Spike`**.
+- **Mini-timeline & GPU pass bars (left, resizable via draggable vertical splitter):** shows the
+  `Main`, `svet bake`, `gpu`, and `gpu bake` tracks with hover tooltips, and horizontal GPU pass
+  budget bars (including `gpu:egui`) in encode order below. Navigate the timeline with left-drag
+  pan, ruler-drag range zoom, `Ctrl+Wheel` / `W,S` cursor-anchored zoom, plain wheel vertical
+  track scroll, `Shift+Wheel` / `A,D` horizontal pan, double-click span to zoom-fit, and
+  `0` / `Home` / `1x` reset.
+- **Sortable scope hierarchy table (right):** collapsible `Hierarchy` and flat `Hot List` views
+  over `Scope`, `Total ms`, `Self ms`, `% Frame`, `Calls`, and `Allocs`, with `file:line` source
+  locations and `% Parent` share, plus inline `[cp]` and right-click Copy actions (`Copy scope
+  name`, `Copy full path`, `Copy location`). Clicking a span in the mini-timeline expands its
+  ancestors and highlights/scrolls to its row in the table (and vice versa).
+- **One-click export:** `Export trace.json` writes a Chrome Trace Event file (`trace.json`,
+  Perfetto-compatible) and text summary (`tree.txt`) into `profile-<secs>/` and shows the
+  written path in the toolbar.
+- **Without `--features profiler`:** the `Profiler` tab still displays live frame/CPU/bake
+  clocks and all GPU `PassTimer` bars (including `gpu:egui`), alongside a banner noting that
+  CPU scope trees and `allocs/frame` require `--features profiler`.

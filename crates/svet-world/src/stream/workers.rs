@@ -1,7 +1,7 @@
 //! The stream's worker pool: the shared queue the workers take jobs from, the loads from
 //! persistence or the source, the spill writes and the demotions' mips.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::panic::AssertUnwindSafe;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -9,10 +9,12 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
 
 use super::clip::ClipKey;
+use super::residency::for_neighbors_26;
 use super::{Job, Key, Streamer, Tier};
+use crate::brick::Brick;
 use crate::chunk::Chunk;
 use crate::clip::{ClipChunk, ClipCoord, ClipFill};
-use crate::coords::ChunkCoord;
+use crate::coords::{CHUNK_BRICKS, ChunkCoord, brick_of_slot};
 use crate::mips::{ChunkMips, MipRule};
 use crate::persist::{self, Persisted, SpillError, SpillIo, chunk_bytes};
 use crate::source::WorldSource;
@@ -57,6 +59,8 @@ pub(super) enum Done {
         chunk: Arc<RwLock<Chunk>>,
         restored: bool,
         kept: bool,
+        /// Whether `chunk` contains more than one material (non-uniform surface chunk).
+        non_uniform: bool,
         /// The caller's hook's result on it ([`Streamer::set_prep`]), if one is set.
         prepared: Option<Prepared>,
         /// Its take ordinal ([`Queue::full_taken`] as the worker took the job).
@@ -103,6 +107,18 @@ pub(super) enum Done {
 pub(super) struct Queue {
     /// Sorted descending by key, so `pop` takes the nearest.
     pub(super) jobs: Vec<Job>,
+    /// `Tier::Full` jobs dynamically promoted to `not_surface_adj = false` since the last
+    /// rebuild/shift, sorted descending by key; disjoint from `jobs \ promoted`.
+    pub(super) boosted: Vec<Job>,
+    /// Coords whose stale `not_surface_adj = true` entry still sits in `jobs` because a
+    /// promoted copy lives in `boosted`.
+    pub(super) promoted: HashSet<ChunkCoord>,
+    /// Currently queued `Tier::Full` jobs in `jobs` with `not_surface_adj == true`, indexed
+    /// for O(1) neighbor promotion when a surface chunk finishes.
+    pub(super) unboosted: HashMap<ChunkCoord, Key>,
+    /// Bounding box of `unboosted` coords (inclusive) for O(1) rejection of distant level-3
+    /// clip chunks.
+    unboosted_bounds: Option<([i32; 3], [i32; 3])>,
     /// Spill writes and demotions, taken before any load.
     pub(super) io: VecDeque<SpillJob>,
     pub(super) demote: VecDeque<DemoteJob>,
@@ -326,6 +342,59 @@ fn prepare(shared: &Shared, mut done: Done) -> Done {
     done
 }
 
+/// Whether `chunk` contains more than one material (non-uniform surface chunk vs pure air or
+/// deep uniform rock).
+pub(super) fn chunk_is_non_uniform(chunk: &Chunk) -> bool {
+    let first = match chunk.brick(0) {
+        Brick::Uniform(m) => *m,
+        Brick::Full(_) => return true,
+    };
+    chunk.bricks()[1..].iter().any(|b| match b {
+        Brick::Uniform(m) => *m != first,
+        Brick::Full(_) => true,
+    })
+}
+
+/// Full-chunk coordinates inside a level-3 `ClipChunk::Cells` whose brick (one `64^3` full
+/// chunk at level 3) holds a material transition or borders a different brick.
+fn level3_surface_chunks(at: ClipCoord, chunk: &ClipChunk) -> Vec<ChunkCoord> {
+    if at.level != 3 {
+        return Vec::new();
+    }
+    let ClipChunk::Cells(c) = chunk else {
+        return Vec::new();
+    };
+    let base = at.chunk.0.map(|v| v << 3);
+    let bricks = c.bricks();
+    let mut out = Vec::new();
+    const DIRS: [[i32; 3]; 6] = [
+        [-1, 0, 0],
+        [1, 0, 0],
+        [0, -1, 0],
+        [0, 1, 0],
+        [0, 0, -1],
+        [0, 0, 1],
+    ];
+    for slot in 0..CHUNK_BRICKS {
+        let b = brick_of_slot(slot);
+        let surface = match &bricks[slot] {
+            Brick::Full(_) => true,
+            Brick::Uniform(m) => DIRS.iter().any(|d| {
+                let nb = [b[0] + d[0], b[1] + d[1], b[2] + d[2]];
+                if nb.iter().any(|&v| !(0..8).contains(&v)) {
+                    return false;
+                }
+                let nslot = (nb[0] + 8 * nb[1] + 64 * nb[2]) as usize;
+                !matches!(&bricks[nslot], Brick::Uniform(nm) if nm == m)
+            }),
+        };
+        if surface {
+            out.push(ChunkCoord([base[0] + b[0], base[1] + b[1], base[2] + b[2]]));
+        }
+    }
+    out
+}
+
 pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &Sender<Done>) {
     loop {
         let work = {
@@ -357,17 +426,21 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
             }
         };
         let r = std::panic::catch_unwind(AssertUnwindSafe(|| match work {
-            Work::Load(key, taken, Some(chunk)) => prepare(
-                shared,
-                Done::Full {
-                    coord: key.coord,
-                    chunk: Arc::new(RwLock::new(*chunk)),
-                    restored: false,
-                    kept: true,
-                    prepared: None,
-                    taken,
-                },
-            ),
+            Work::Load(key, taken, Some(chunk)) => {
+                let non_uniform = chunk_is_non_uniform(&chunk);
+                prepare(
+                    shared,
+                    Done::Full {
+                        coord: key.coord,
+                        chunk: Arc::new(RwLock::new(*chunk)),
+                        restored: false,
+                        kept: true,
+                        non_uniform,
+                        prepared: None,
+                        taken,
+                    },
+                )
+            }
             Work::Load(key, taken, None) if key.tier == Tier::Full => {
                 prepare(shared, load_full(shared, source, key.coord, taken))
             }
@@ -385,9 +458,37 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
             Work::Clip(at) => prepare(shared, load_clip(shared, source, at)),
         }));
         let done = r.unwrap_or_else(Done::Panicked);
+        let promote_full = match &done {
+            Done::Full {
+                coord,
+                non_uniform: true,
+                ..
+            } => Some(*coord),
+            _ => None,
+        };
+        let promote_clip = match &done {
+            Done::Clip {
+                at, chunk: Some(c), ..
+            } if at.level == 3 => Some((*at, level3_surface_chunks(*at, c))),
+            _ => None,
+        };
         let sent = tx.send(done).is_ok();
         // The result is in the channel before the job stops counting as running.
-        lock(&shared.queue).running -= 1;
+        {
+            let mut q = lock(&shared.queue);
+            if let Some(coord) = promote_full {
+                q.promote_neighbors(coord);
+            }
+            if let Some((at, coords)) = promote_clip
+                && !coords.is_empty()
+                && q.level3_overlaps_unboosted(at)
+            {
+                for coord in coords {
+                    q.promote_coord(coord);
+                }
+            }
+            q.running -= 1;
+        }
         shared.finished.notify_all();
         if !sent {
             return;
@@ -396,20 +497,145 @@ pub(super) fn worker<S: WorldSource + ?Sized>(shared: &Shared, source: &S, tx: &
 }
 
 impl Queue {
+    /// Merges live `boosted` jobs back into `jobs`, strips stale `promoted` entries, and
+    /// clears the promotion index before a rebuild, shift or rekey.
+    pub(super) fn coalesce_jobs(&mut self) {
+        if !self.promoted.is_empty() {
+            self.jobs.retain(|j| !self.promoted.contains(&j.key.coord));
+            self.promoted.clear();
+        }
+        if !self.boosted.is_empty() {
+            self.jobs.append(&mut self.boosted);
+        }
+        self.unboosted.clear();
+        self.unboosted_bounds = None;
+    }
+
+    /// Builds the `unboosted` lookup index and bounding box from `self.jobs` after a rebuild,
+    /// shift or rekey.
+    pub(super) fn index_unboosted(&mut self) {
+        self.unboosted.clear();
+        let mut lo = [i32::MAX; 3];
+        let mut hi = [i32::MIN; 3];
+        for j in &self.jobs {
+            if j.key.tier == Tier::Full && j.key.not_surface_adj {
+                self.unboosted.insert(j.key.coord, j.key);
+                for a in 0..3 {
+                    lo[a] = lo[a].min(j.key.coord.0[a]);
+                    hi[a] = hi[a].max(j.key.coord.0[a]);
+                }
+            }
+        }
+        self.unboosted_bounds = (!self.unboosted.is_empty()).then_some((lo, hi));
+    }
+
+    /// Inserts a single requeued job in descending key order, updating the unboosted index.
+    pub(super) fn insert_job(&mut self, key: Key) {
+        if self.promoted.remove(&key.coord) {
+            self.jobs.retain(|j| j.key.coord != key.coord);
+        }
+        if key.tier == Tier::Full && key.not_surface_adj {
+            self.unboosted.insert(key.coord, key);
+            self.unboosted_bounds = Some(match self.unboosted_bounds {
+                Some((mut lo, mut hi)) => {
+                    for a in 0..3 {
+                        lo[a] = lo[a].min(key.coord.0[a]);
+                        hi[a] = hi[a].max(key.coord.0[a]);
+                    }
+                    (lo, hi)
+                }
+                None => (key.coord.0, key.coord.0),
+            });
+        }
+        let at = self.jobs.partition_point(|j| j.key > key);
+        self.jobs.insert(at, Job { key });
+    }
+
+    /// Whether a level-3 clip chunk's `8^3` full-chunk box overlaps `self.unboosted`.
+    fn level3_overlaps_unboosted(&self, at: ClipCoord) -> bool {
+        let Some((lo, hi)) = self.unboosted_bounds else {
+            return false;
+        };
+        let base = at.chunk.0.map(|v| v << 3);
+        (0..3).all(|a| base[a] + 7 >= lo[a] && base[a] <= hi[a])
+    }
+
+    /// Promotes queued `Tier::Full` job `coord` to `not_surface_adj = false` if it is still
+    /// queued unboosted.
+    fn promote_coord(&mut self, coord: ChunkCoord) {
+        if let Some(mut key) = self.unboosted.remove(&coord) {
+            key.not_surface_adj = false;
+            self.promoted.insert(coord);
+            let at = self.boosted.partition_point(|j| j.key > key);
+            self.boosted.insert(at, Job { key });
+        }
+    }
+
+    /// Promotes all 26-connected neighbors of a newly-completed non-uniform surface chunk.
+    fn promote_neighbors(&mut self, coord: ChunkCoord) {
+        if self.unboosted.is_empty() {
+            return;
+        }
+        for_neighbors_26(coord, |n| self.promote_coord(n));
+    }
+
+    fn pop_stale_jobs(&mut self) {
+        while self
+            .jobs
+            .last()
+            .is_some_and(|j| self.promoted.contains(&j.key.coord))
+        {
+            let j = self.jobs.pop().expect("checked last");
+            self.promoted.remove(&j.key.coord);
+        }
+    }
+
+    fn peek_near(&mut self) -> Option<Key> {
+        self.pop_stale_jobs();
+        match (self.jobs.last(), self.boosted.last()) {
+            (Some(a), Some(b)) => Some(a.key.min(b.key)),
+            (Some(a), None) => Some(a.key),
+            (None, Some(b)) => Some(b.key),
+            (None, None) => None,
+        }
+    }
+
+    fn pop_near(&mut self) -> Option<Job> {
+        self.pop_stale_jobs();
+        let take_boosted = match (self.jobs.last(), self.boosted.last()) {
+            (Some(a), Some(b)) => b.key < a.key,
+            (None, Some(_)) => true,
+            _ => false,
+        };
+        if take_boosted {
+            self.boosted.pop()
+        } else {
+            let job = self.jobs.pop()?;
+            if job.key.tier == Tier::Full && job.key.not_surface_adj {
+                self.unboosted.remove(&job.key.coord);
+            }
+            Some(job)
+        }
+    }
+
+    /// Exact number of live queued near jobs (`jobs \ promoted + boosted`).
+    pub(super) fn queued_len(&self) -> usize {
+        self.jobs.len() - self.promoted.len() + self.boosted.len()
+    }
+
     /// The next load or clip job in the workers' order (ADR-0116), each queue nearest first
     /// inside a class: the full loads inside the priority footprint (ADR-0104), the coarsest
-    /// level's clip jobs in view, the other full loads, the coarsest level's casters under a
-    /// swept view (ADR-0119), the finer levels' clip jobs in view (coarser first), the
-    /// LOD-only loads, the clip jobs out of view (coarser first). The
-    /// coarsest level alone goes ahead of full loads: it is drawn under a full chunk that
-    /// has not landed, and a finer level is not.
+    /// level's clip jobs in view (exact frustum before turn margin, Plan 0161), the other full
+    /// loads (in-frustum surface-adjacent first), the coarsest level's casters under a swept
+    /// view (ADR-0119), the finer levels' clip jobs in view (coarser first, exact frustum
+    /// before turn margin), the LOD-only loads, the clip jobs out of view (coarser first).
     fn take(&mut self) -> Option<Work> {
-        let near = self.jobs.last().map(|j| j.key.class());
+        let near = self.peek_near().map(|k| k.class());
         let clip = self.clip.last().map(ClipKey::class);
         if clip.is_some_and(|c| near.is_none_or(|n| c < n)) {
             return self.clip.pop().map(|key| Work::Clip(key.at));
         }
-        let job = self.jobs.pop()?;
+        let job = self.pop_near()?;
         if job.key.tier != Tier::Full {
             return Some(Work::Load(job.key, 0, None));
         }
@@ -419,7 +645,7 @@ impl Queue {
     }
 
     fn is_empty(&self) -> bool {
-        self.jobs.is_empty()
+        self.queued_len() == 0
             && self.io.is_empty()
             && self.demote.is_empty()
             && self.overlay.is_empty()
@@ -522,24 +748,30 @@ fn load_full<S: WorldSource + ?Sized>(
     taken: u64,
 ) -> Done {
     match find_persisted(shared, coord, false) {
-        Some(Found::Ram(chunk)) => Done::Full {
-            coord,
-            chunk,
-            restored: true,
-            kept: false,
-            prepared: None,
-            taken,
-        },
+        Some(Found::Ram(chunk)) => {
+            let non_uniform = chunk_is_non_uniform(&read(&chunk));
+            Done::Full {
+                coord,
+                chunk,
+                restored: true,
+                kept: false,
+                non_uniform,
+                prepared: None,
+                taken,
+            }
+        }
         Some(Found::File(path)) => match read_spill(shared, coord, &path) {
             Ok(chunk) => {
                 lock(&shared.persisted).spilled.remove(&coord);
                 // The chunk is restored either way; a file left behind is only disk.
                 io(shared).remove(&path);
+                let non_uniform = chunk_is_non_uniform(&chunk);
                 Done::Full {
                     coord,
                     chunk: Arc::new(RwLock::new(chunk)),
                     restored: true,
                     kept: false,
+                    non_uniform,
                     prepared: None,
                     taken,
                 }
@@ -549,11 +781,13 @@ fn load_full<S: WorldSource + ?Sized>(
         None => {
             let mut chunk = Chunk::default();
             source.chunk(coord, &mut chunk);
+            let non_uniform = chunk_is_non_uniform(&chunk);
             Done::Full {
                 coord,
                 chunk: Arc::new(RwLock::new(chunk)),
                 restored: false,
                 kept: false,
+                non_uniform,
                 prepared: None,
                 taken,
             }
