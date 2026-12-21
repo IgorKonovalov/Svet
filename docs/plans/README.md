@@ -37,7 +37,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0181](0181-volumetric-fire-plumes-and-editor-media-placement.md) | Volumetric fire plumes and editor media placement | approved 12-20 | M7/M8, ADR-0133 (proposed). After 0180 & 0170: blackbody fire & smoke plumes, ceiling deflection, `ThermalEmitter` & editor media placement. +0 knobs. |
 | [0182](0182-storm-fronts-forked-lightning-cave-weather-and-audio.md) | Storm fronts, forked lightning, cave weather and audio | approved 12-21 | M4/M8/M10, ADR-0134 (proposed). After 0036 & Clouds 1: Z-up `StormFront`, 5-stage 3D lightning, megacave `WeatherZone`s & `svet-audio` synth. +0 knobs. |
 | [0183](0183-tropical-atoll-coral-lagoon-and-open-ocean.md) | Tropical atoll, coral lagoon and open ocean | approved 12-21 | M7/M10, ADR-0029, 0091. After v0.100.0 (0034, 0160, 0146): `apps/atoll` (`--source beach`), `1 km` pelagic ocean, karst arches, palms & corals. +0 knobs. |
-| [0184](0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) | Water buoyancy, hydrodynamic drag and shallow-water waves | draft 12-21 | M8/M10, ADR-0135 (proposed). After 0172 & 0034: fixed-point `C_b` buoyancy, drag & lazy `6 MiB` GPU 2D shallow-water waves. +0 knobs. |
+| [0184](0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) | Water buoyancy, hydrodynamic drag and shallow-water waves | approved 12-21 | M8/M10, ADR-0135 (proposed). After 0172 & 0034: fixed-point `C_b` buoyancy, drag & lazy `6 MiB` GPU 2D shallow-water waves. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence

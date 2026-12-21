@@ -1,6 +1,6 @@
 # 0184: Water buoyancy, hydrodynamic drag and shallow-water waves
 
-> **Status:** draft 2026-12-21
+> **Status:** approved 2026-12-21
 > **Created:** 2026-12-21
 > **Milestone:** M8 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0135 (proposed), ADR-0029, ADR-0127 (proposed), ADR-0005, ADR-0007, ADR-0076
