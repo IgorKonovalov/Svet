@@ -58,15 +58,15 @@ flowchart LR
 
 ### Phase 4: Owner look window on ruins lake, overlook and underwater dive
 - **Owner skill:** human
-- **What:** Rehearse a sheet (`scripts/rehearse-window.mjs`) and run one live Linux window on `--source ruins` (`--shot lake`, `--shot overlook`, diving underwater, noon and `--time 17:15` low sun) cycling `F4` across `Floor`, `Rich` and `Portable`.
+- **What:** Rehearse a sheet (`scripts/rehearse-window.mjs`) and run a live Linux window on `--source ruins` (`--shot lake`, `--shot overlook`, diving underwater, digging shoreline/lakebed, noon and `--time 17:15` low sun) cycling `F4` across `Floor`, `Rich` and `Portable`.
 - **Files touched:** `docs/plans/logs/0034.md`
-- **Done when:** The owner confirms wave scale/smoothness, reflection stability under FSR 2 (no shimmer or glint sparkle), `4`-corner shallow-to-deep turquoise lake grading, far-field lake continuity at `overlook`, underwater fog/Snell's window readability, and `Floor` reflection choice (`Trace` vs `Sky`).
+- **Done when:** The owner confirms wave scale/smoothness, reflection stability under FSR 2, seamless `4`-corner shallow-to-deep turquoise lake grading from close-up out across `switch_t[0]` to `overlook`, smooth lag-free (`<= 16.6 ms`) noise-free underwater Snell's window and TIR when looking up, hydrostatic water refill when digging beside or under the lake, and `Floor` `CoarseTrace` reflection choice.
 
-### Phase 5: Tuning, lavapipe goldens, NFR §2/§3 readings and doc updates
+### Phase 5: Window fixes (underwater TIR/perf, far-lake bed transmission, hydrostatic dig-flood), goldens and NFR readings
 - **Owner skill:** dev
-- **What:** Apply any Phase 4 visual tuning, bless `gpu_liquid` and `ruins` lake/underwater goldens on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, record 2-pair RTX 3080 (`Floor`, `Rich`) and RADV RENOIR (`Portable`) ABBA frame times and VRAM in `docs/nfr.md` / `docs/nfr/02-frame-budget.md` / `03-memory.md`, and flag stale README stills in `docs/backlog.md`.
-- **Files touched:** `crates/svet-render/tests/gpu_liquid.rs`, `apps/flythrough/tests/gpu_ruins_golden.rs`, `apps/flythrough/tests/goldens/`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/backlog.md`, `docs/plans/logs/0034.md`
-- **Done when:** `gpu_liquid` and `gpu_ruins_golden` pass at `0.0000 %` on lavapipe (each gate test `<= 10 s`; any heavier FSR 2 stillness check marked `#[ignore = "soak"]`); workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`; RTX 3080 `Floor` 1080p `ruins --shot lake` holds `<= 16.6 ms` (`liquid` `<= 1.0 ms`, `Rich` `<= 16.6 ms`); and RADV RENOIR `Portable` 720p holds settled wall p50 `<= 33.3 ms`.
+- **What:** Fix all three Phase 4 window findings: (1) early submerged detection + bounded liquid shadow walks + deterministic `liquid_trace_world` TIR shading & submerged FSR 2 reactive mask (`<= 16.6 ms` underwater looking up, `0` TIR stipple); (2) clip-level `-z` bed-depth & albedo probe + far `water_tints` coverage for `LIQ_FAR_WATER` so far lakes match close-up turquoise shallows; (3) `World::raycast` passing through `LIQUID`, `Mode::Fill` displacing `LIQUID`, `support` ignoring `LIQUID`, and bounded deterministic hydrostatic `Mode::Carve` dig-flooding (`crates/svet-world`); then re-rehearse for owner re-check, bless lavapipe goldens, and record RTX/RENOIR NFR §2/§3 readings.
+- **Files touched:** `crates/svet-world/src/{edit,raycast,support,material}.rs`, `crates/svet-world/tests/cpu/edits.rs`, `crates/svet-render/src/shaders/{walk,hit,liquid,sky_light,fsr2/input}.wgsl`, `crates/svet-render/src/gpu_world/{window,far/mod}.rs`, `crates/svet-render/tests/gpu_liquid.rs`, `apps/flythrough/tests/gpu_ruins_golden.rs`, `apps/flythrough/tests/goldens/`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/backlog.md`, `docs/plans/logs/0034.md`
+- **Done when:** CPU tests (`< 1 s`) verify `World::raycast` hits solid beds through `LIQUID`, `Mode::Carve` in open water changes `0` voxels, shoreline/underwater `Mode::Carve` floods connected resident air at `z <= neighbor_liquid_z` deterministically (capped at `MAX_HYDROSTATIC_FLOOD`) while dry worlds stay bit-identical; in `gpu_liquid` (`<= 10 s` on lavapipe), far-field shallow `1 m` water over sand matches near-field RGB within `0.06` linear (`B > G > 1.8 * R`) and underwater TIR has zero 1-spp variance across wave frames; RTX 3080 `Floor` 1080p `ruins --shot lake` holds `<= 16.6 ms` both above water and submerged looking up; and after owner re-check pass, workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`.
 
 ## Data shapes
 
@@ -118,7 +118,7 @@ Profile reflection defaults (`RenderSettings::water_reflection`, overridable via
 
 ## What this plan does NOT do
 
-- **Water 2 (flow, waterfalls and cellular fluids):** Flow-aligned surface vectors, sloped rivers, vertical waterfall risers, shoreline foam, interactive ripple rings (`Ring; 32`) and [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) deterministic cellular fluid spreading/buoyancy are deferred to Water 2 (`docs/backlog/look-and-light.md`).
+- **Water 2 (flow, waterfalls and animated cellular fluids):** Flow-aligned surface vectors, sloped rivers, vertical waterfall risers, shoreline foam, interactive ripple rings (`Ring; 32`) and [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) multi-tick cellular fluid flow and buoyancy are deferred to Water 2 (`docs/backlog/look-and-light.md`); Water 1 includes bounded single-op hydrostatic dig-flooding at adjacent liquid levels.
 - **Opaque emissive lava pools and `Uniform` emitter extraction:** Tracked separately in `docs/backlog/look-and-light.md`.
 - **Underwater caustics, baked-store liquid absorption, swimming physics or underwater audio filtering:** Deferred to later plans; liquid voxels remain solid to `svet-sim` collision here.
 
@@ -134,6 +134,7 @@ Profile reflection defaults (`RenderSettings::water_reflection`, overridable via
 |---|---|---|---|
 | 2026-12-21 | architect | all | Redrafted Water 1 against post-0155/0156/0170 tree (`ADR-0121`, `ADR-0122`, `ADR-0125`, `ADR-0095`, `ADR-0131`): 5-phase 2-day lane, `MATERIAL_FLOATS = 16` zero-growth packing, 4-corner chunk tints, far-field lake meshing, `+0` knobs; deferred ripples, lava and flow to Water 2/backlog. |
 | 2026-12-21 | owner | 3 | Approved Plan 0034: kept `CoarseTrace` on `Floor` (`Sky` on `Portable`, `FullTrace` on `Rich`), and added `+1` `RenderSettings::water_reflection` row + `--water-reflection sky|trace|off` flag/menu toggle for live A/B comparison. |
+| 2026-12-21 | owner | 4–5 | Window 1 passed surface look/reflections and raised 3 fixes for Phase 5 + re-check: (1) fix `95.4 ms` GPU lag & 1-spp TIR noise when looking up underwater; (2) match far-field `LIQ_FAR_WATER` shallow-to-deep bed transmission & tint to near-field turquoise grading; (3) add bounded deterministic hydrostatic `Mode::Carve` dig-flooding and liquid-transparent `World::raycast`. |
 
 ## Implementation log
 
@@ -142,7 +143,7 @@ Profile reflection defaults (`RenderSettings::water_reflection`, overridable via
 | 1: Walking skeleton — `LIQUID` class, Snell refraction, Beer-Lambert depth and `liquid.wgsl` | dev | done |
 | 2: Metric Gerstner waves, 4-corner chunk water tints and far-field lake meshing | dev | done |
 | 3: Profile world reflections, sun glint, underwater fog and FSR 2 history stability | dev | done |
-| 4: Owner look window on ruins lake, overlook and underwater dive | human | not started |
+| 4: Owner look window on ruins lake, overlook and underwater dive | human | in-progress |
 | 5: Tuning, lavapipe goldens, NFR §2/§3 readings and doc updates | dev | not started |
 
 ### Notes
