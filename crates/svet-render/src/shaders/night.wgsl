@@ -318,28 +318,66 @@ fn star_twinkle(s_world_z: f32, star_hash: u32) -> f32 {
     return max(1.0 + amp * wave, 0.2);
 }
 
-// Smooth 3D gyroid fBm on the unit sphere: zero seams, filamentary cloud/dust structure and
-// compact IR for fast pipeline builds across Vulkan, Metal and DX12.
-fn night_gyroid(p: vec3<f32>) -> f32 {
-    return dot(sin(p), cos(p.yzx));
+// Isotropic 3D hash value noise on the unit sphere (zero periodic gyroid holes or contour
+// rings) with an orthonormal octave rotation matrix to eliminate axis alignment.
+fn night_hash3(p: vec3<i32>) -> f32 {
+    let n = bitcast<u32>(p.x) * 374761393u
+        + bitcast<u32>(p.y) * 668265263u
+        + bitcast<u32>(p.z) * 2147483647u;
+    return f32(hash_u32(n) & 65535u) * (1.0 / 65535.0);
 }
 
-fn night_mw_fbm(p_in: vec3<f32>) -> f32 {
+fn night_vnoise3(p: vec3<f32>) -> f32 {
+    let i = vec3<i32>(floor(p));
+    let f = fract(p);
+    let u = f * f * (3.0 - 2.0 * f);
+    let n000 = night_hash3(i + vec3<i32>(0, 0, 0));
+    let n100 = night_hash3(i + vec3<i32>(1, 0, 0));
+    let n010 = night_hash3(i + vec3<i32>(0, 1, 0));
+    let n110 = night_hash3(i + vec3<i32>(1, 1, 0));
+    let n001 = night_hash3(i + vec3<i32>(0, 0, 1));
+    let n101 = night_hash3(i + vec3<i32>(1, 0, 1));
+    let n011 = night_hash3(i + vec3<i32>(0, 1, 1));
+    let n111 = night_hash3(i + vec3<i32>(1, 1, 1));
+    let nx00 = mix(n000, n100, u.x);
+    let nx10 = mix(n010, n110, u.x);
+    let nx01 = mix(n001, n101, u.x);
+    let nx11 = mix(n011, n111, u.x);
+    return mix(mix(nx00, nx10, u.y), mix(nx01, nx11, u.y), u.z);
+}
+
+const MW_OCTAVE_ROT: mat3x3<f32> = mat3x3<f32>(
+    vec3<f32>(0.00, 0.80, 0.60),
+    vec3<f32>(-0.80, 0.36, -0.48),
+    vec3<f32>(-0.60, -0.48, 0.64),
+);
+
+// Evaluates 4-octave rotated 3D fBm in one loop, returning `.x` = low-frequency 2-octave veil
+// and `.y` = full 4-octave detailed cloud density (halves noise taps and LLVM IR size).
+fn night_mw_fbm4(p_in: vec3<f32>) -> vec2<f32> {
     var p = p_in;
-    var sum = 0.0;
+    var sum_lo = 0.0;
+    var sum_all = 0.0;
     var amp = 0.5;
-    for (var i = 0u; i < 3u; i++) {
-        let g = night_gyroid(p);
-        sum += amp * (0.5 + 0.33 * g);
-        p = p * 2.09 + vec3<f32>(1.7, 2.9, 4.1) + vec3<f32>(g * 0.45);
-        amp *= 0.5;
+    for (var i = 0u; i < 4u; i++) {
+        let v = amp * night_vnoise3(p);
+        sum_all += v;
+        if (i < 2u) {
+            sum_lo += v;
+        }
+        p = MW_OCTAVE_ROT * (p * 2.08) + vec3<f32>(13.7, 7.3, 19.1);
+        amp *= 0.52;
     }
-    return clamp(sum / 0.875, 0.0, 1.0);
+    return vec2<f32>(sum_lo * (1.0 / 0.76), sum_all * (1.0 / 0.9632));
 }
 
-// Zero-VRAM procedural galactic Milky Way band in celestial coordinates `cel`: broad star-cloud
-// band, central bulge toward galactic centre, dark Great Rift dust lane along the equator, and
-// warm-core / cool-arm colour shift.
+// Zero-VRAM procedural galactic Milky Way band in J2000 equatorial coordinates `cel`:
+// aligned to the true IAU J2000 galactic basis (`MW_GX` -> Sagittarius Galactic Centre
+// `l = 0, b = 0`; `MW_GZ` -> North Galactic Pole `b = +90 deg`), layering a broad cobalt-blue
+// outer starlight veil, feathery domain-warped 4-octave 3D fractal star clouds (warm
+// golden-cream / rose-amber Sagittarius core -> dusty lavender inner spiral arms -> cobalt/
+// periwinkle outer arms), organic fractal Beer-Lambert `exp(-tau)` Great Rift dark dust
+// clouds, and fine powdery unresolved stellar granulation stable under FSR 2.
 fn milky_way_radiance(cel: vec3<f32>) -> vec3<f32> {
     if (night.milky_way <= 0.0) {
         return vec3<f32>(0.0);
@@ -347,19 +385,91 @@ fn milky_way_radiance(cel: vec3<f32>) -> vec3<f32> {
     let g = vec3<f32>(dot(cel, MW_GX), dot(cel, MW_GY), dot(cel, MW_GZ));
     let b = asin(clamp(g.z, -1.0, 1.0));
     let ab = abs(b);
-    if (ab > 1.15) {
+    if (ab > 1.25) {
         return vec3<f32>(0.0);
     }
-    let band = exp(-pow(ab / 0.24, 2.0)) + 0.28 * exp(-pow(ab / 0.55, 2.0));
     let lon = atan2(g.y, g.x);
-    let bulge_w = exp(-pow(lon / 0.80, 2.0)) * exp(-pow(ab / 0.30, 2.0));
-    let clouds = 0.45 + 0.95 * night_mw_fbm(g * 4.2 + vec3<f32>(1.3, 2.1, 0.7));
-    let rift_n = night_mw_fbm(g * 7.8 + vec3<f32>(5.4, 3.2, 2.6));
-    let rift_band = exp(-pow(ab / 0.085, 2.0));
-    let dust = 1.0 - 0.72 * rift_band * smoothstep(0.32, 0.72, rift_n);
-    let density = band * (1.0 + 0.85 * bulge_w) * clouds * dust;
-    let tint = mix(vec3<f32>(0.80, 0.90, 1.15), vec3<f32>(1.12, 1.02, 0.88), bulge_w);
-    return tint * (density * night.milky_way * 0.0014);
+
+    // Low-frequency fractal warp so clouds and dust swirl organically along the plane.
+    let wx = night_vnoise3(g * 3.4 + vec3<f32>(1.4, 5.2, 2.7)) - 0.5;
+    let wy = night_vnoise3(g * 3.4 + vec3<f32>(8.3, 2.1, 6.4)) - 0.5;
+    let wz = night_vnoise3(g * 3.4 + vec3<f32>(4.9, 9.6, 1.8)) - 0.5;
+    let gw = g + vec3<f32>(wx, wy, wz * 0.65) * 0.24;
+
+    // Wispy multi-scale fractal star clouds: 2-octave billowing veil + 4-octave turbulent detail
+    // + concentrated bright star-cloud knots.
+    let c_pair = night_mw_fbm4(gw * 4.8 + vec3<f32>(2.1, 4.3, 1.7));
+    let cloud_lo = c_pair.x;
+    let cloud_hi = c_pair.y;
+    let cloud_mix = clamp(cloud_lo * 0.48 + cloud_hi * 0.52, 0.0, 1.0);
+    let cloud_knots = pow(clamp(cloud_hi, 0.0, 1.0), 2.6) * 0.85;
+    let clouds = mix(0.24, 1.55, pow(cloud_mix, 1.28)) + cloud_knots;
+
+    // Fine powdery unresolved stellar cloud granulation (~18 internal px/cell -> organic
+    // starry texture, zero periodic spots or FSR 2 crawl).
+    let gr = night_vnoise3(gw * 54.0 + vec3<f32>(17.2, 6.9, 12.3));
+    let gran = 0.74 + 0.72 * pow(clamp(gr, 0.0, 1.0), 1.40);
+
+    // Galactic latitude envelopes with organic warped width.
+    let b_w = abs(b + wz * 0.060);
+    let halo = exp(-pow(b_w / 0.46, 2.0)) * (0.45 + 0.95 * cloud_lo);
+    let disk = exp(-pow(b_w / 0.20, 2.0));
+
+    // Longitude brightness profile: blazing Sagittarius Galactic Core (`l = 0`), bright
+    // Scutum (`+26 deg`), Cygnus (`+74 deg`) and Carina (`-77 deg`) star clouds, and a
+    // distinct, luminous winter outer arm through Cassiopeia / Perseus / Auriga / Orion.
+    let bulge = exp(-pow(lon / 0.68, 2.0)) * exp(-pow(b_w / 0.28, 2.0));
+    let core = exp(-pow((lon - 0.04) / 0.32, 2.0)) * exp(-pow((b + 0.025) / 0.14, 2.0));
+    let scutum = exp(-pow((lon - 0.46) / 0.26, 2.0)) * exp(-pow((b + 0.03) / 0.14, 2.0));
+    let cygnus = exp(-pow((lon - 1.30) / 0.36, 2.0)) * exp(-pow((b - 0.02) / 0.16, 2.0));
+    let carina = exp(-pow((lon + 1.35) / 0.36, 2.0)) * exp(-pow((b + 0.02) / 0.16, 2.0));
+    let inner_arm = exp(-pow(lon / 1.45, 2.0));
+    let arm_gain = 0.62 + 0.48 * inner_arm + 0.65 * scutum + 0.56 * cygnus + 0.48 * carina;
+
+    // Organic ragged dark dust clouds & Great Rift (`l in [-50 deg, +90 deg]`): 4-octave
+    // billowing fractal opacity with mild plane elongation (`1.25x`) and feathery patchy
+    // edges, attenuated by wavelength-dependent Beer-Lambert extinction.
+    let g_dust = vec3<f32>(gw.x, gw.y, gw.z * 1.25);
+    let d_pair = night_mw_fbm4(g_dust * 6.0 + vec3<f32>(11.3, 4.7, 8.1));
+    let dust_f = d_pair.x * 0.55 + d_pair.y * 0.45;
+    let b_rift = b - 0.022 * sin(lon * 2.1 + 0.4) + wz * 0.050;
+    let rift_spine = exp(-pow(b_rift / 0.105, 2.0));
+    let rift_skirt = exp(-pow(b_rift / 0.22, 2.0));
+    let great_rift_lon = smoothstep(-1.10, -0.30, lon) * (1.0 - smoothstep(1.30, 1.95, lon));
+    let rift_env = 0.42 + 0.68 * great_rift_lon;
+    let dust_patch = smoothstep(0.43, 0.74, dust_f) * rift_spine
+        + 0.45 * smoothstep(0.48, 0.78, d_pair.y) * rift_skirt;
+    let tau_dust = dust_patch * rift_env * 2.85;
+    let extinction = exp(-tau_dust * vec3<f32>(0.76, 0.98, 1.34));
+
+    // Astrophotographic multi-hue palette: deep sapphire-cobalt outer veil -> luminous
+    // periwinkle/lavender spiral arms -> warm golden-cream / amber-rose Sagittarius core
+    // (rich enough to preserve warm-to-cool chroma separation under Purkinje `NightTint`).
+    let halo_col = vec3<f32>(0.30, 0.58, 1.54);
+    let outer_col = mix(
+        vec3<f32>(0.58, 0.82, 1.50),
+        vec3<f32>(1.18, 0.90, 1.32),
+        smoothstep(0.32, 0.74, cloud_hi),
+    );
+    let inner_col = mix(
+        vec3<f32>(0.96, 0.86, 1.38),
+        vec3<f32>(1.44, 0.98, 1.24),
+        smoothstep(0.28, 0.72, cloud_hi),
+    );
+    let core_col = vec3<f32>(1.82, 1.32, 0.84);
+    let heart_col = vec3<f32>(2.04, 1.58, 1.08);
+
+    let disk_col = mix(
+        mix(outer_col, inner_col, clamp(inner_arm * 0.85 + 0.38 * cygnus, 0.0, 1.0)),
+        core_col,
+        clamp(bulge * 1.15 + 0.50 * scutum, 0.0, 1.0),
+    );
+    let core_emit = heart_col * (core * (0.80 + 0.90 * cloud_hi) * 1.65);
+    let disk_emit = disk_col * (disk * arm_gain * (1.0 + 1.15 * bulge) * clouds);
+    let halo_emit = halo_col * (halo * (0.34 + 0.24 * inner_arm));
+
+    let rad = (halo_emit + (disk_emit + core_emit) * gran) * extinction;
+    return rad * (night.milky_way * 0.0074);
 }
 
 // Evaluates the deduplicated 3x3 cube neighborhood of `cel` and integrates every catalogue star
