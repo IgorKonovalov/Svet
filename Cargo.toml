@@ -74,7 +74,11 @@ getrandom = { version = "=0.4.3", default-features = false }
 # Windows Gaming Input on Windows. Defaults kept: without them gilrs-core 0.6.8 does not compile.
 gilrs = "=0.11.2"
 glam = { version = "=0.34.1", features = ["bytemuck"] }
+# macOS OS/CPU/RAM sysctl and Mach/rusage memory readers (ADR-0130), at the lockfile's version.
+libc = "=0.2.190"
 log = "=0.4.34"
+# Offline WGSL-to-MSL portability checks in `svet-render` tests (ADR-0130), matching `wgpu`'s version.
+naga = { version = "=30.0.1", default-features = false, features = ["wgsl-in", "msl-out"] }
 png = "=0.18.1"
 pollster = "=1.0.1"
 # The frame profiler's scope facade (ADR-0077): its macros expand to nothing unless a collector
@@ -135,11 +139,11 @@ wasip2 = { version = "=1.0.4", default-features = false, features = ["std"] }
 # The names wasmtime-wasi's stream traits take (`Bytes`, tokio's `AsyncWrite`), at its versions.
 bytes = { version = "=1.12.1", default-features = false }
 tokio = { version = "=1.53.3", default-features = false }
-# Only the backends we ship (ADR-0001): Vulkan on Linux and Windows, DX12 on Windows.
-# `static-dxc` links DXC into the DX12 backend so it never falls back to FXC (ADR-0035). It is
-# inert off x86_64/i686 Windows MSVC: wgpu-hal pulls mach-dxcompiler-rs only there, whose build
-# script downloads the prebuilt static library.
-wgpu = { version = "=30.0.1", default-features = false, features = ["std", "parking_lot", "vulkan", "dx12", "wgsl", "static-dxc"] }
+# Only the backends we ship (ADR-0001, ADR-0130): Vulkan on Linux and Windows, DX12 on Windows,
+# Metal on macOS. `static-dxc` links DXC into the DX12 backend so it never falls back to FXC
+# (ADR-0035). It is inert off x86_64/i686 Windows MSVC: wgpu-hal pulls mach-dxcompiler-rs only
+# there, whose build script downloads the prebuilt static library.
+wgpu = { version = "=30.0.1", default-features = false, features = ["std", "parking_lot", "vulkan", "dx12", "metal", "wgsl", "static-dxc"] }
 # Wayland and X11 on Linux without client-side decorations (the window manager draws them).
 winit = { version = "=0.30.13", default-features = false, features = ["rwh_06", "x11", "wayland", "wayland-dlopen"] }
 

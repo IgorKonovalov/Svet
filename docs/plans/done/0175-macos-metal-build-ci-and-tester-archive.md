@@ -1,6 +1,6 @@
 # 0175: macOS Metal build, CI and tester archive
 
-> **Status:** approved, 2026-12-20
+> **Status:** done, 2026-12-21 (PASS)
 > **Created:** 2026-12-20
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0130, ADR-0001, ADR-0054
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Add macOS on Metal (`aarch64-apple-darwin` and `x86_64-apple-darwin`, `MACOSX_DEPLOYMENT_TARGET=13.0`) as a first-class compilation, CI and unsigned `svet-tester` archive target ([ADR-0130](../adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md)): enable `wgpu`'s `metal` backend, enforce offline Naga WGSL-to-MSL translation and Metal's `31`-buffer-slot cap across every shader on Linux in `gpu_shader_portability`, wire macOS OS/CPU/RAM/RSS telemetry and `"open"` folder launching in `svet-tester` and `flythrough`, run CPU + determinism + Wasm gates on `macos-latest` in `ci.yml`, and build ad-hoc-signed `macos-aarch64` and `macos-x86_64` `.tar.gz` tester archives on one Apple Silicon runner in `release.yml`.
+Add macOS on Metal (`aarch64-apple-darwin` and `x86_64-apple-darwin`, `MACOSX_DEPLOYMENT_TARGET=13.0`) as a first-class compilation, CI and unsigned `svet-tester` archive target ([ADR-0130](../../adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md)): enable `wgpu`'s `metal` backend, enforce offline Naga WGSL-to-MSL translation and Metal's `31`-buffer-slot cap across every shader on Linux in `gpu_shader_portability`, wire macOS OS/CPU/RAM/RSS telemetry and `"open"` folder launching in `svet-tester` and `flythrough`, run CPU + determinism + Wasm gates on `macos-latest` in `ci.yml`, and build ad-hoc-signed `macos-aarch64` and `macos-x86_64` `.tar.gz` tester archives on one Apple Silicon runner in `release.yml`.
 
 ## Context & decision
 
-`Cargo.toml` currently enables only `vulkan` and `dx12` on `wgpu`, `deny.toml` and `dist/about.toml` audit only Linux and Windows, `apps/tester` launches `"xdg-open"` off Windows and reports empty OS/RAM/RSS facts off Linux/Windows, and `scripts/package-tester.sh` rejects `macos`. Per [ADR-0130](../adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md), we target both Apple Silicon and Intel Macs through `wgpu`'s Metal backend, catch Metal shader and buffer-table regressions locally via `naga::back::msl`, and ship ad-hoc-signed `.tar.gz` tester archives without making Metal a frame-time or golden-image gate.
+`Cargo.toml` currently enables only `vulkan` and `dx12` on `wgpu`, `deny.toml` and `dist/about.toml` audit only Linux and Windows, `apps/tester` launches `"xdg-open"` off Windows and reports empty OS/RAM/RSS facts off Linux/Windows, and `scripts/package-tester.sh` rejects `macos`. Per [ADR-0130](../../adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md), we target both Apple Silicon and Intel Macs through `wgpu`'s Metal backend, catch Metal shader and buffer-table regressions locally via `naga::back::msl`, and ship ad-hoc-signed `.tar.gz` tester archives without making Metal a frame-time or golden-image gate.
 
 ## Implementation phases
 
@@ -76,7 +76,7 @@ svet-tester-<version>-macos-x86_64.tar.gz
 
 ## What this plan does NOT do
 
-- Does not pay for or wire Apple Developer ID signing, notarization, `.app` bundles or `.dmg` installers ([ADR-0130](../adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md) Alternative C).
+- Does not pay for or wire Apple Developer ID signing, notarization, `.app` bundles or `.dmg` installers ([ADR-0130](../../adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md) Alternative C).
 - Does not bless golden images on Metal or add a macOS millisecond budget gate to `docs/nfr.md` (§1 and §6 keep Linux lavapipe and the Linux/Windows hardware baseline).
 - Does not port `scripts/install-tracy.sh`'s viewer build to macOS (`profiler` / puffin works everywhere; external Tracy GUI on macOS can be installed separately by developers who want `profiler-tracy`).
 
@@ -90,23 +90,27 @@ svet-tester-<version>-macos-x86_64.tar.gz
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-21 | owner | 4 | Deferred GitHub Actions `macos-latest` CI and `release.yml` verification to the upcoming `main` push / `v0.99.0` release (and physical-Mac handoff post-close); tracked in `docs/backlog/tooling-and-process.md`. |
 
 ## Implementation log
 
 | phase | owner | state |
 |---|---|---|
-| 1: Metal backend, supply-chain targets and Naga MSL portability gate | dev | not started |
-| 2: macOS OS facts, Mach RSS counters and `svet-tester` folder opener | dev | not started |
-| 3: macOS CI arm, tester archive packaging and release smoke jobs | dev | not started |
-| 4: GitHub Actions macOS verification and sporadic physical-Mac handoff | human | not started |
+| 1: Metal backend, supply-chain targets and Naga MSL portability gate | dev | done |
+| 2: macOS OS facts, Mach RSS counters and `svet-tester` folder opener | dev | done |
+| 3: macOS CI arm, tester archive packaging and release smoke jobs | dev | done |
+| 4: GitHub Actions macOS verification and sporadic physical-Mac handoff | human | deferred (owner 2026-12-21) |
 
 ### Notes
 
+- Phase 1: `cargo-about` is not installed on this machine, so `cargo about generate --manifest-path apps/tester/Cargo.toml -c dist/about.toml dist/about.hbs` was not run locally; `cargo deny check` passed across all four targets with no new license exceptions, and `release.yml` runs `cargo-about` in Phase 4.
+- Phase 3: also updated `scripts/package-tester.test.mjs` (to handle `darwin` hosts and verify `macos-aarch64`/`macos-x86_64` archives and placeholder substitution) and `scripts/fixtures/test-tiers/.config/nextest.toml` (adding `[profile.ci-macos]` so the seeded fixture keeps its exact 8 findings).
+
 ### Close triggers
 
-- **Public API changed:** none (workspace `wgpu` gains the `metal` backend feature on Apple targets)
-- **Budget readings:** `docs/nfr.md` §7 `gpu_shader_portability` wall time on Linux; `ci.yml` and `release.yml` macOS job wall times in `docs/plans/logs/0175.md`
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Public API changed:** none (workspace `wgpu` gains the `metal` backend feature on Apple targets; `svet-tester` gains `system::folder_opener_for` and `flythrough` gains `hud::rusage_maxrss_to_bytes`)
+- **Budget readings:** `docs/nfr.md` §7 `gpu_shader_portability` `1.207 s` total (`every_shader_translates_to_msl_within_metal_limits` `0.534 s`, 46 entry points, peak `18/31` Metal buffers) on dev box RTX 3080 laptop / Linux lavapipe (`exclusive` lock, `afeb881a`); `ci.yml` and `release.yml` macOS job wall times deferred to next `main` push / `v0.99.0` release
+- **Tip check:** close gate on `afeb881a` (`exclusive` lock, lavapipe): `2,255/2,255` workspace gate, `3/3` Wasm component, `7/7` sole, `21` workspace + `11` standalone `svet-world` doctests, workspace + superset clippy (`-D warnings`), `cargo fmt --all --check`, `cargo deny check` (4 targets), `check-budgets` (`+0` knobs), and `ci-cheap` (`22/22`) exit 0
+- **Outstanding `human` phases:** Phase 4 deferred by owner (2026-12-21) to next `main` push / `v0.99.0` release
 
 ## Followups

@@ -8,9 +8,8 @@
 # manager: rustup must already be installed, the system libraries the build links are listed
 # below as a note only, and Windows needs nothing beyond the MSVC toolchain rustup asks for.
 #
-# Works on Linux and on Windows under Git Bash (MSYS or Cygwin, told apart by `uname -s`);
-# the Windows path, and install-tracy.sh's prebuilt download there, has not been run on a
-# Windows machine yet.
+# Works on Linux, macOS (`Darwin`), and Windows under Git Bash (MSYS or Cygwin), told apart by
+# `uname -s`. On macOS `install-tracy.sh` is skipped (install Tracy separately if needed).
 #
 # Usage: scripts/setup-dev.sh [--dry-run] [--no-tracy] [--tools-only] [--jobs N]
 #   --dry-run     prints every pin it would install (and install-tracy.sh's, through its own
@@ -46,6 +45,7 @@ done
 
 case "$(uname -s)" in
   MINGW* | MSYS* | CYGWIN*) platform=windows ;;
+  Darwin) platform=macos ;;
   *) platform=linux ;;
 esac
 
@@ -72,7 +72,7 @@ else
   }
   comp_args=()
   for c in $components; do comp_args+=(--component "$c"); done
-  rustup toolchain install "$channel" --profile minimal "${comp_args[@]}"
+  rustup toolchain install "$channel" --profile minimal ${comp_args[@]+"${comp_args[@]}"}
   rustup target add --toolchain "$channel" "$WASM_TARGET"
 
   # The repo root's rust-toolchain.toml picks the pinned toolchain for every cargo call below.
@@ -89,9 +89,11 @@ else
   done
 fi
 
-if [ "$tracy" = 1 ]; then
+if [ "$platform" = macos ]; then
+  echo "setup-dev: Tracy skipped on macOS (install Tracy separately if using --features profiler-tracy)"
+elif [ "$tracy" = 1 ]; then
   if [ "$dry_run" = 1 ]; then tracy_args+=(--dry-run); fi
-  bash "$root/scripts/install-tracy.sh" "${tracy_args[@]}"
+  bash "$root/scripts/install-tracy.sh" ${tracy_args[@]+"${tracy_args[@]}"}
 else
   echo "setup-dev: Tracy skipped (--no-tracy)"
 fi
@@ -100,6 +102,8 @@ if [ "$platform" = linux ]; then
   echo "setup-dev: not installed here, from the system's own packages (docs/development.md,"
   echo "  Building): clang mold pkg-config libxkbcommon-dev libwayland-dev mesa-vulkan-drivers"
   echo "  libasound2-dev libudev-dev on Debian or Ubuntu"
+elif [ "$platform" = macos ]; then
+  echo "setup-dev: macOS needs only Xcode Command Line Tools (xcode-select --install)"
 else
   echo "setup-dev: Windows needs nothing beyond the MSVC build tools rustup asks for"
 fi

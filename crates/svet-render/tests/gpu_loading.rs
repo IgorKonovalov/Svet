@@ -8,11 +8,11 @@ use svet_render::{
     wgpu,
 };
 
-/// A device on the software Vulkan adapter, or `None` with a printed skip when the machine has
+/// A device on the software adapter, or `None` with a printed skip when the machine has
 /// none. With `SVET_REQUIRE_SOFTWARE_ADAPTER=1` a missing adapter panics instead.
 fn software_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::VULKAN,
+        backends: wgpu::Backends::all(),
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {

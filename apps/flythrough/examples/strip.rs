@@ -129,9 +129,9 @@ fn main() {
 
 /// A device for a reading, chosen by `--adapter`: unset, empty or `fallback` is lavapipe,
 /// exactly as `support::software_device` picks it (`None` with a printed skip when the machine
-/// has none); any other value is the first Vulkan adapter whose name contains it, ignoring case
-/// (`rtx`, `radeon`); with no match it panics and lists the adapters. The adapter's name labels
-/// the readings.
+/// has none); any other value is the first adapter whose name contains it, ignoring case
+/// (`rtx`, `radeon`, `apple`); with no match it panics and lists the adapters. The adapter's
+/// name labels the readings.
 fn reading_device(
     adapter: Option<&str>,
     pool_bytes: u64,
@@ -142,10 +142,10 @@ fn reading_device(
         return Some((device, queue, "llvmpipe (lavapipe)".to_owned()));
     }
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-        backends: wgpu::Backends::VULKAN,
+        backends: wgpu::Backends::all(),
         ..wgpu::InstanceDescriptor::new_without_display_handle()
     });
-    let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN));
+    let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::all()));
     let names: Vec<String> = adapters.iter().map(|a| a.get_info().name).collect();
     let needle = want.to_lowercase();
     let Some(adapter) = adapters
