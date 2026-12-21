@@ -28,6 +28,8 @@ wgpu.workspace = true
 
 [dev-dependencies]
 log.workspace = true
+# Offline WGSL-to-MSL translation in `gpu_shader_portability` (ADR-0130).
+naga.workspace = true
 # The `one_frame` example writes its image as a PNG.
 png.workspace = true
 svet-render = { workspace = true, features = ["test-support"] }

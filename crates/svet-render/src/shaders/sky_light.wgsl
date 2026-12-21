@@ -12,9 +12,14 @@
 // A key light's shadow ray runs until it leaves the window (or MAX_STEPS).
 const KEY_RAY_LEN: f32 = 1.0e6;
 
-// Distance in voxels along a level-0 3D sun shadow ray beyond which non-translucent,
-// non-absorbing Full bricks escalate to 8^3 coarse brick occupancy (ADR-0122, Plan 0156).
-const SUN_3D_ESCALATE_T: f32 = 32.0;
+// Distance in metres along a level-0 3D sun shadow ray beyond which non-translucent,
+// non-absorbing Full bricks escalate to 8^3 coarse brick occupancy (ADR-0122, Plan 0156,
+// Plan 0176): `3.2 m`, equal to `32.0` voxels at `0.10 m` and `64.0` voxels at `0.05 m`.
+const SUN_3D_ESCALATE_M: f32 = 3.2;
+
+fn sun_3d_escalate_t() -> f32 {
+    return SUN_3D_ESCALATE_M / max(sky.voxel_size, 1e-4);
+}
 
 // Uniform clip-chunk table-entry flag (mirrors far_field.wgsl's CLIP_UNIFORM_BIT).
 const SUN_CLIP_UNIFORM_BIT: u32 = 0x80000000u;
@@ -189,7 +194,7 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
         absorb_on = (params.lighting & LIGHTING_SHADOW_STYLES) != 0u;
         absorb_tau = 0.0;
         sky_rule = true;
-        brick_coarse_t = SUN_3D_ESCALATE_T;
+        brick_coarse_t = sun_3d_escalate_t();
         let hit0 = shadowed_styled(o0, d, KEY_RAY_LEN);
         brick_coarse_t = BIG;
         sky_rule = false;
@@ -250,11 +255,11 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
                 let a_ref = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(d.x) > 0.9);
                 let tx = normalize(cross(a_ref, d));
                 let ty = cross(d, tx);
-                let span = min(gt0.w + 6.0, end0);
+                let span = min(gt0.w + 6.0 / glass_dm_per_voxel(), end0);
                 let spread = 0.024;
                 let use_coarse = (params.lighting & LIGHTING_COARSE_SHADOW) != 0u;
                 var sum = gt0.xyz * 0.36;
-                brick_coarse_t = SUN_3D_ESCALATE_T;
+                brick_coarse_t = sun_3d_escalate_t();
                 for (var k = 0u; k < 4u; k++) {
                     let s = select(-spread, spread, (k & 1u) == 0u);
                     let off = select(ty * s, tx * s, k < 2u);
@@ -307,9 +312,14 @@ fn sky_origin(p: vec3<f32>, ns: vec3<f32>) -> vec3<f32> {
 // The random-number dimensions of the sky rays, two a ray, above the key light's.
 const SKY_DIM: u32 = 1002u;
 
-// A sky ray's length cap in voxels: a ray that reaches it reached the sky iff it ends above
-// its column's top.
-const SKY_RAY_VOXELS: f32 = 512.0;
+// A sky ray's length cap in metres (Plan 0176): `51.2 m`, equal to `512.0` voxels at `0.10 m`
+// and `1024.0` voxels at `0.05 m`; a ray that reaches it reached the sky iff it ends above its
+// column's top.
+const SKY_RAY_M: f32 = 51.2;
+
+fn sky_ray_voxels() -> f32 {
+    return SKY_RAY_M / max(sky.voxel_size, 1e-4);
+}
 
 // The sky rays' normal (xyz) and lift (w) at hit `rec` with shadow normal `ns`, the bake's
 // at every distance (light.wgsl's `sky_ray`): a world cube face at level 0 takes its voxel's
@@ -350,7 +360,7 @@ fn sky_visibility_sample(rec: HitRecord, ns: vec3<f32>, px: vec2<u32>) -> f32 {
             fr.w,
             rand(px, SKY_DIM + 2u * i),
             rand(px, SKY_DIM + 2u * i + 1u),
-            SKY_RAY_VOXELS,
+            sky_ray_voxels(),
             (params.lighting & LIGHTING_COARSE_SHADOW) != 0u,
             (params.lighting & LIGHTING_SHADOW_STYLES) != 0u,
             (params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) != 0u,

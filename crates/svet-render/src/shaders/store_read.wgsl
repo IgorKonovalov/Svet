@@ -132,48 +132,36 @@ fn store_rgb(fade: StoreFade, rec: u32, face: u32) -> vec3<f32> {
     return mix(was, to, fade.t);
 }
 
-// The byte, in [0, 1] in x, that direction `face`'s visibility of the record at `rec`'s word
-// pair `word` (VIS_WORD or KEY_WORD) fades from over `link`, with a 1 in y where it mixes,
-// under `bake::fade_mix`'s tests: the key bytes where both records hold KEY_BAKED, the sky
-// bytes where the fade carries them and both hold VIS_BAKED and neither SKY_STALE. Over the
-// chain's record the sky bytes alone mix (`bake::fallback_block`).
-fn store_link_byte(link: StoreLink, rec: u32, word: u32, face: u32) -> vec2<f32> {
-    let at = word + face / 4u;
+// The sky visibility byte, in [0, 1] in x, that direction `face` of the record at `rec` fades
+// from over `link`, with a 1 in y where it mixes, under `bake::fade_mix`'s tests: where the fade
+// carries visibilities (`link.vis`) and both records hold VIS_BAKED and neither SKY_STALE.
+fn store_link_byte(link: StoreLink, rec: u32, face: u32) -> vec2<f32> {
+    let at = VIS_WORD + face / 4u;
     let shift = 8u * (face % 4u);
     var old = rec + link.delta;
     if (link.chain != 0u) {
-        if (word == KEY_WORD) {
-            return vec2<f32>(0.0);
-        }
         old = link.chain;
     }
-    if (word == KEY_WORD) {
-        if ((store[old + KEY_WORD + 1u] & store[rec + KEY_WORD + 1u] & KEY_BAKED) == 0u) {
-            return vec2<f32>(0.0);
-        }
-    } else {
-        let a = store[old + VIS_WORD + 1u];
-        let b = store[rec + VIS_WORD + 1u];
-        if (!link.vis || (a & b & VIS_BAKED) == 0u || ((a | b) & SKY_STALE) != 0u) {
-            return vec2<f32>(0.0);
-        }
+    let a = store[old + VIS_WORD + 1u];
+    let b = store[rec + VIS_WORD + 1u];
+    if (!link.vis || (a & b & VIS_BAKED) == 0u || ((a | b) & SKY_STALE) != 0u) {
+        return vec2<f32>(0.0);
     }
     return vec2<f32>(f32((store[old + at] >> shift) & 255u) / 255.0, 1.0);
 }
 
-// Direction `face`'s visibility byte, in [0, 1], of the record at `rec`'s word pair `word`
-// (VIS_WORD or KEY_WORD) through its block's fade (`store_link_byte`); outside a fade, and
-// where the bytes do not mix, the record's own byte. Sky bytes (`VIS_WORD`) are stored
-// perceptually (`sqrt(v)`, Plan 0155 Phase 4b) so dark interiors keep 255x finer resolution
-// and decode back to linear via `v * v`; key bytes (`KEY_WORD`) remain linear.
-fn store_byte(fade: StoreFade, rec: u32, word: u32, face: u32) -> f32 {
-    var out = f32((store[rec + word + face / 4u] >> (8u * (face % 4u))) & 255u) / 255.0;
+// Direction `face`'s sky visibility byte, in [0, 1], of the record at `rec` through its block's
+// fade (`store_link_byte`); outside a fade, and where the bytes do not mix, the record's own
+// byte. Sky bytes (`VIS_WORD`) are stored perceptually (`sqrt(v)`, Plan 0155 Phase 4b) so dark
+// interiors keep 255x finer resolution and decode back to linear via `v * v`.
+fn store_byte(fade: StoreFade, rec: u32, face: u32) -> f32 {
+    var out = f32((store[rec + VIS_WORD + face / 4u] >> (8u * (face % 4u))) & 255u) / 255.0;
     if (fade.t < 1.0) {
-        let was = store_link_byte(fade.link, rec, word, face);
+        let was = store_link_byte(fade.link, rec, face);
         if (was.y > 0.0) {
             var x = was.x;
             if (fade.t2 < 1.0) {
-                let was2 = store_link_byte(fade.link2, rec + fade.link.delta, word, face);
+                let was2 = store_link_byte(fade.link2, rec + fade.link.delta, face);
                 if (was2.y > 0.0) {
                     x = mix(was2.x, x, fade.t2);
                 }
@@ -181,7 +169,58 @@ fn store_byte(fade: StoreFade, rec: u32, word: u32, face: u32) -> f32 {
             out = mix(x, out, fade.t);
         }
     }
-    return select(out, out * out, word == VIS_WORD);
+    return out * out;
+}
+
+// Direction `face`'s packed 10-bit `R3G4B3` chromatic sky tint of record `rec` (ADR-0131):
+// neutral `vec3(1.0)` on unglazed records (`SKY_TINT_BAKED == 0`, one bit-test).
+fn decode_tint_face(rec: u32, face: u32) -> vec3<f32> {
+    let hi = store[rec + TINT_WORD + 1u];
+    if ((hi & SKY_TINT_BAKED) == 0u) {
+        return vec3<f32>(1.0);
+    }
+    let w = select(store[rec + TINT_WORD], hi, face >= 3u);
+    let shift = 10u * (face % 3u);
+    let p = (w >> shift) & 0x3FFu;
+    return vec3<f32>(
+        f32(p & 7u) / 7.0,
+        f32((p >> 3u) & 15u) / 15.0,
+        f32((p >> 7u) & 7u) / 7.0,
+    );
+}
+
+// The chromatic sky tint in xyz that direction `face` of record `rec` fades from over `link`,
+// with 1 in w where sky visibilities mix (`store_link_byte`'s gate; ADR-0108, ADR-0131).
+fn store_link_tint(link: StoreLink, rec: u32, face: u32) -> vec4<f32> {
+    var old = rec + link.delta;
+    if (link.chain != 0u) {
+        old = link.chain;
+    }
+    let a = store[old + VIS_WORD + 1u];
+    let b = store[rec + VIS_WORD + 1u];
+    if (!link.vis || (a & b & VIS_BAKED) == 0u || ((a | b) & SKY_STALE) != 0u) {
+        return vec4<f32>(0.0);
+    }
+    return vec4<f32>(decode_tint_face(old, face), 1.0);
+}
+
+// Direction `face`'s chromatic sky tint of record `rec` through its block's ADR-0108 fade.
+fn store_sky_tint(fade: StoreFade, rec: u32, face: u32) -> vec3<f32> {
+    var out = decode_tint_face(rec, face);
+    if (fade.t < 1.0) {
+        let was = store_link_tint(fade.link, rec, face);
+        if (was.w > 0.0) {
+            var x = was.xyz;
+            if (fade.t2 < 1.0) {
+                let was2 = store_link_tint(fade.link2, rec + fade.link.delta, face);
+                if (was2.w > 0.0) {
+                    x = select(mix(was2.xyz, x, fade.t2), x, all(was2.xyz == x));
+                }
+            }
+            out = select(mix(x, out, fade.t), out, all(x == out));
+        }
+    }
+    return out;
 }
 
 // Cell `c`'s (world cells of 1 << `head.shift` voxels) record's first word in x, 0 where its
@@ -228,42 +267,43 @@ fn store_cell(head: StoreHead, c: vec3<i32>, face: u32) -> vec4<f32> {
     return vec4<f32>(x * emission_scale[tail & 0xFFFFu], 1.0);
 }
 
-// Cell `c`'s sky visibility for direction `face` (ADR-0070) in x, with a 1 in y; 0 where its
-// record lacks the direction or was baked with no sky (VIS_BAKED clear).
-fn store_sky_cell(head: StoreHead, c: vec3<i32>, face: u32) -> vec2<f32> {
+// Cell `c`'s chromatic sky visibility (`vis * tint`) for direction `face` (ADR-0070, ADR-0131)
+// in xyz, with a 1 in w; 0 where its record lacks the direction or was baked with no sky.
+fn store_sky_cell_rgb(head: StoreHead, c: vec3<i32>, face: u32) -> vec4<f32> {
     let at = store_cell_at(head, c);
     let rec = at.x;
     if (rec == 0u || ((store[rec + 6u] >> (16u + face)) & 1u) == 0u
         || (store[rec + VIS_WORD + 1u] & VIS_BAKED) == 0u) {
-        return vec2<f32>(0.0);
+        return vec4<f32>(0.0);
     }
-    return vec2<f32>(store_byte(store_fade(at.y), rec, VIS_WORD, face), 1.0);
+    let fade = store_fade(at.y);
+    let v = store_byte(fade, rec, face);
+    return vec4<f32>(v * store_sky_tint(fade, rec, face), 1.0);
 }
 
-// Face `face` of voxel `v`'s sky visibility: the 2 x 2 cells' (`store_tap`) bilinear over
-// those that hold it, as `store_brick_value`; the voxel's own cell's where none does with
-// weight. 0 in y where its own cell holds none: the light pass casts the sky ray there
-// (shade.wgsl's `sky_baked`, the same test).
-fn store_sky_visibility(head: StoreHead, v: vec3<i32>, face: u32) -> vec2<f32> {
+// Face `face` of voxel `v`'s chromatic sky visibility (`vis * tint` in xyz, 1 in w): the 2 x 2
+// cells' (`store_tap`) bilinear over those that hold it; the voxel's own cell's where none does
+// with weight. 0 in w where its own cell holds none.
+fn store_sky_visibility_rgb(head: StoreHead, v: vec3<i32>, face: u32) -> vec4<f32> {
     let s = head.shift;
     let own_cell = vec3<i32>(v.x >> s, v.y >> s, v.z >> s);
-    let own = store_sky_cell(head, own_cell, face);
-    if (own.y == 0.0) {
+    let own = store_sky_cell_rgb(head, own_cell, face);
+    if (own.w == 0.0) {
         return own;
     }
-    var sum = 0.0;
+    var sum = vec3<f32>(0.0);
     var weight = 0.0;
     for (var i = 0; i < 4; i++) {
         let tap = store_tap(v, face, s, i);
         var r = own;
         if (!all(tap.cell == own_cell)) {
-            r = store_sky_cell(head, tap.cell, face);
+            r = store_sky_cell_rgb(head, tap.cell, face);
         }
-        sum += r.x * (tap.w * r.y);
-        weight += tap.w * r.y;
+        sum += r.xyz * (tap.w * r.w);
+        weight += tap.w * r.w;
     }
     if (weight > 0.0) {
-        return vec2<f32>(sum / weight, 1.0);
+        return vec4<f32>(sum / weight, 1.0);
     }
     return own;
 }
@@ -316,18 +356,24 @@ fn sky_open_by_normal(n: vec3<f32>) -> vec3<f32> {
     return sky_open_by_normal_in(sky_e, n);
 }
 
-// A cube face's baked sky term (ADR-0070) at hit `rec` of voxel `v`, face `face` (face normal
-// `nf`), whose visibility for its own direction is `vis`: `vis` times the sky's irradiance
-// above the horizon about the shading normal, or under LIGHTING_SKY_SMOOTHED about the 27-count
-// gradient's normal `g`, the mix over the directions `g` leans toward (`g_a^2` above 1e-4) of
-// each direction's visibility (`store_sky_visibility`; the face's own is `vis`) times
-// `sky_open_irradiance` of it, over the directions that hold one (the face's alone where none
-// does). With `params.sky_bounce` `b` over 0 the visibility part is `(1 - b)` of that plus `b`
-// times the face's cell's six visibilities' mean weighted `(1 + n.d) / 2` (`sky_cell_mean`)
-// times the irradiance about the normal.
-fn sky_baked_term(head: StoreHead, v: vec3<i32>, face: u32, vis: f32, rec: HitRecord, nf: vec3<f32>) -> vec3<f32> {
+// A cube face's baked sky term (ADR-0070, ADR-0131) at hit `rec` of voxel `v`, face `face`
+// (face normal `nf`), whose visibility for its own direction is `vis` and chromatic sky tint is
+// `tint` (`vec3(1.0)` on unglazed cells): `(vis * tint)` times the sky's irradiance above the
+// horizon about the shading normal, or under LIGHTING_SKY_SMOOTHED about the 27-count gradient's
+// normal `g`, the mix over the directions `g` leans toward (`g_a^2` above 1e-4) of each
+// direction's chromatic visibility times `sky_open_irradiance` of it. With `params.sky_bounce`
+// `b` over 0 the visibility part blends with `sky_cell_mean_rgb`.
+fn sky_baked_term(
+    head: StoreHead,
+    v: vec3<i32>,
+    face: u32,
+    vis: f32,
+    tint: vec3<f32>,
+    rec: HitRecord,
+    nf: vec3<f32>,
+) -> vec3<f32> {
     var n = rec.n;
-    var term = vis * sky_open_by_normal(n);
+    var term = (vis * tint) * sky_open_by_normal(n);
     if ((params.lighting & LIGHTING_SKY_SMOOTHED) != 0u && rec.axis >= 0) {
         n = gradient27_normal(Hit(true, v, rec.axis, rec.t, rec.material), nf);
         var sum = vec3<f32>(0.0);
@@ -338,12 +384,12 @@ fn sky_baked_term(head: StoreHead, v: vec3<i32>, face: u32, vis: f32, rec: HitRe
                 continue;
             }
             let dir = 2u * a + select(0u, 1u, n[a] > 0.0);
-            var r = vec2<f32>(vis, 1.0);
+            var r = vec4<f32>(vis * tint, 1.0);
             if (dir != face) {
-                r = store_sky_visibility(head, v, dir);
+                r = store_sky_visibility_rgb(head, v, dir);
             }
-            sum += r.x * sky_open_irradiance(dir) * (w * r.y);
-            weight += w * r.y;
+            sum += r.xyz * sky_open_irradiance(dir) * (w * r.w);
+            weight += w * r.w;
         }
         if (weight > 0.0) {
             term = sum / weight;
@@ -351,62 +397,80 @@ fn sky_baked_term(head: StoreHead, v: vec3<i32>, face: u32, vis: f32, rec: HitRe
     }
     let b = params.sky_bounce;
     if (b > 0.0) {
-        term = (1.0 - b) * term + b * sky_cell_mean(head, v, n) * sky_open_by_normal(n);
+        term = (1.0 - b) * term + b * sky_cell_mean_rgb(head, v, n) * sky_open_by_normal(n);
     }
     // Warm sunlit reveal/floor bounce on sheltered interior walls (`vis < 0.35`) when the sun is
-    // above the horizon (Plan 0155 Phase 4b): warms dawn/morning interiors naturally without
-    // changing open outdoor terrain (`vis >= 0.38`), dusk twilight, or cave lighting, and adds
-    // zero storage/column reads.
+    // above the horizon (Plan 0155 Phase 4b, tinted by `tint` per ADR-0131): warms dawn/morning
+    // unglazed interiors naturally while staying chromatic inside stained-glass rooms and
+    // leaving open outdoor terrain (`vis >= 0.38`), dusk twilight, and cave lighting unchanged.
     if ((sky.flags & SKY_KEY) != 0u && sky.key_dir.z > 0.02 && vis > 0.0 && vis < 0.38) {
         let interior_w = 1.0 - smoothstep(0.16, 0.38, vis);
         let sun_elev = smoothstep(0.02, 0.18, sky.key_dir.z);
         let sun_i = sky.key_e * transmittance(sky_altitude(rec.p), sky.key_dir.z);
         let dir_w = 0.45 + 0.55 * max(dot(n, -sky.key_dir), 0.0);
-        term += vis * interior_w * sun_elev * (0.065 * dir_w) * sun_i;
+        term += (vis * tint) * interior_w * sun_elev * (0.065 * dir_w) * sun_i;
     }
     return term;
 }
 
-// The six direction visibilities of voxel `v`'s own cell, weighted `(1 + n.d) / 2` about
-// normal `n`, over the directions the cell holds; 0 where it holds none. Resolves the cell
-// directory and fade once across all six directions (Plan 0149 Phase 2).
-fn sky_cell_mean(head: StoreHead, v: vec3<i32>, n: vec3<f32>) -> f32 {
+// The six direction chromatic visibilities of voxel `v`'s own cell, weighted `(1 + n.d) / 2`
+// about normal `n`, over the directions the cell holds; 0 where it holds none. Resolves the cell
+// directory and fade once across all six directions (Plan 0149 Phase 2, ADR-0131).
+fn sky_cell_mean_rgb(head: StoreHead, v: vec3<i32>, n: vec3<f32>) -> vec3<f32> {
     let s = head.shift;
     let c = vec3<i32>(v.x >> s, v.y >> s, v.z >> s);
     let at = store_cell_at(head, c);
     let rec = at.x;
     if (rec == 0u || (store[rec + VIS_WORD + 1u] & VIS_BAKED) == 0u) {
-        return 0.0;
+        return vec3<f32>(0.0);
     }
     let mask = store[rec + 6u] >> 16u;
     if ((mask & 63u) == 0u) {
-        return 0.0;
+        return vec3<f32>(0.0);
     }
     let fade = store_fade(at.y);
-    var sum = 0.0;
+    let fast_unglazed = fade.t >= 1.0 && (store[rec + TINT_WORD + 1u] & SKY_TINT_BAKED) == 0u;
+    if (fast_unglazed) {
+        var sum = 0.0;
+        var weight = 0.0;
+        for (var f = 0u; f < 6u; f++) {
+            if (((mask >> f) & 1u) == 0u) {
+                continue;
+            }
+            let x = store_byte(fade, rec, f);
+            let d = select(-1.0, 1.0, (f & 1u) == 1u) * n[f / 2u];
+            let w = 0.5 * (1.0 + d);
+            sum += x * w;
+            weight += w;
+        }
+        return vec3<f32>(select(0.0, sum / weight, weight > 0.0));
+    }
+    var sum = vec3<f32>(0.0);
     var weight = 0.0;
     for (var f = 0u; f < 6u; f++) {
         if (((mask >> f) & 1u) == 0u) {
             continue;
         }
-        let x = store_byte(fade, rec, VIS_WORD, f);
+        let x = store_byte(fade, rec, f) * store_sky_tint(fade, rec, f);
         let d = select(-1.0, 1.0, (f & 1u) == 1u) * n[f / 2u];
         let w = 0.5 * (1.0 + d);
         sum += x * w;
         weight += w;
     }
-    return select(0.0, sum / weight, weight > 0.0);
+    return select(vec3<f32>(0.0), sum / weight, weight > 0.0);
 }
 
-// Combined result of the shared 2 x 2 brick-level lookup for emissive value and sky visibility.
+// Combined result of the shared 2 x 2 brick-level lookup for emissive value, sky visibility and
+// chromatic sky tint (ADR-0131).
 struct StoreValueSky {
     value: vec4<f32>,
     sky: vec2<f32>,
+    sky_tint: vec3<f32>,
 };
 
-// Shared 2 x 2 cell lookup for `store_brick_value` and (when `want_sky`) `store_sky_visibility`
-// on face `face` of voxel `v`: resolves `store_cell_at`, the tail word and `store_fade` once
-// per tap instead of twice (Plan 0149 Phase 2).
+// Shared 2 x 2 cell lookup for `store_brick_value`, `store_sky_visibility` and chromatic sky
+// tint on face `face` of voxel `v`: resolves `store_cell_at`, the tail word and `store_fade`
+// once per tap instead of twice (Plan 0149 Phase 2, ADR-0131).
 fn store_brick_value_and_sky(head: StoreHead, v: vec3<i32>, face: u32, want_sky: bool) -> StoreValueSky {
     let s = head.shift;
     let own_cell = vec3<i32>(v.x >> s, v.y >> s, v.z >> s);
@@ -414,6 +478,8 @@ fn store_brick_value_and_sky(head: StoreHead, v: vec3<i32>, face: u32, want_sky:
     var val_w = 0.0;
     var sky_sum = 0.0;
     var sky_w = 0.0;
+    var tint_sum = vec3<f32>(0.0);
+    var any_tint = false;
     var own_sky_ok = false;
     for (var i = 0; i < 4; i++) {
         let tap = store_tap(v, face, s, i);
@@ -431,8 +497,13 @@ fn store_brick_value_and_sky(head: StoreHead, v: vec3<i32>, face: u32, want_sky:
         val_sum += rgb * tap.w;
         val_w += tap.w;
         if (want_sky && (store[rec + VIS_WORD + 1u] & VIS_BAKED) != 0u) {
-            let sb = store_byte(fade, rec, VIS_WORD, face);
+            let sb = store_byte(fade, rec, face);
+            let st = store_sky_tint(fade, rec, face);
+            if (any(st != vec3<f32>(1.0))) {
+                any_tint = true;
+            }
             sky_sum += sb * tap.w;
+            tint_sum += (sb * st) * tap.w;
             sky_w += tap.w;
             if (all(tap.cell == own_cell)) {
                 own_sky_ok = true;
@@ -441,7 +512,8 @@ fn store_brick_value_and_sky(head: StoreHead, v: vec3<i32>, face: u32, want_sky:
     }
     let value = select(vec4<f32>(0.0), vec4<f32>(val_sum / val_w, 1.0), val_w > 0.0);
     let sky = select(vec2<f32>(0.0), vec2<f32>(sky_sum / sky_w, 1.0), own_sky_ok && sky_w > 0.0);
-    return StoreValueSky(value, sky);
+    let sky_tint = select(vec3<f32>(1.0), tint_sum / sky_sum, own_sky_ok && any_tint && sky_sum > 0.0);
+    return StoreValueSky(value, sky, sky_tint);
 }
 
 // Face `face` of voxel `v` at the brick level: the direction values of the 2 x 2 cells around the

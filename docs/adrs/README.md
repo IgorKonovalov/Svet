@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0134.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0135.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -49,7 +49,7 @@ the status.
 | [0028](0028-far-field-as-a-clipmap-of-source-generated-coarse-chunks.md) | The far field is a clipmap of coarse chunk levels that the source generates directly, with edits folded in from full detail | accepted 2026-12-11 (Plan 0033), render clauses under 0095, Outcome |
 | [0029](0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md) | Liquid surfaces use analytic metric waves, Fresnel reflection, Snell refraction, Beer-Lambert absorption and 4-corner chunk tints | proposed (Plan 0034; redrafted 2026-12-21) |
 | [0030](0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md) | Clouds are a ray-marched shell of seeded noise, one pixel in four of a quarter-resolution buffer per frame, rebuilt temporally and shadowing the ground through a projected map | proposed; no cloud built (Plan 0035) |
-| [0031](0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md) | Weather is cosmetic client state stepped by the game's ticks, and rain, snow, wetness and snow cover are rendered against a fall map traced through the mirror, never written as voxels | proposed (Plan 0036; refreshed 2026-11-10) |
+| [0031](0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md) | Weather is cosmetic client state stepped by the game's ticks, and rain, snow, wetness and snow cover are rendered against a fall map traced through the mirror, never written as voxels | proposed (Plan 0036; redrafted 2026-12-21) |
 | [0032](0032-night-sky-drawn-analytically-on-miss-pixels-with-a-marched-aurora-shell.md) | Night sky draws flux-conserving stars, Milky Way, phased moon and sky bodies analytically with sky-LUT airglow and night tint | proposed (Plan 0037; redrafted 2026-12-21) |
 | [0033](0033-eye-adaptation-as-an-asymmetric-two-stage-exposure-on-the-gpu.md) | Exposure adapts like an eye: fast toward bright, slow toward dark in two stages, metered and stepped on the GPU, applied as pre-exposure | accepted, Outcome (Plan 0040), amended 2026-12-04 (partial compensation) |
 | [0034](0034-fsr-2-ported-to-wgsl-as-the-default-upscaler-candidate.md) | AMD FSR 2.2.1 ported to WGSL is the upscaler's default candidate; our own upscaler stays opt-in | accepted, Outcome (Plans 0041, 0055, 0061): at 1.5 the default; its opt-in clause superseded by ADR-0086 |
@@ -144,14 +144,15 @@ the status.
 | [0123](0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md) | Per-part leaf culling lifts MAX_PARTS to 32 and sockets pose child entities | accepted 2026-12-20 (Plan 0163), Outcome |
 | [0124](0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md) | Editor viewport interaction is RMB-fly with a free pointer, UV-cropped resize and embedded HUD suppression | accepted 2026-12-20 (Plan 0169), Outcome |
 | [0125](0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md) | Runtime vox import appends rows to a fixed-capacity material slab without reloading the world | accepted 2026-12-20 (Plan 0170), Outcome |
-| [0126](0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md) | svet-editor hosts an in-process frame profiler tab over PuffinCollector and PassTimer beside profiler-tracy | proposed (Plan 0171) |
+| [0126](0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md) | svet-editor hosts an in-process frame profiler tab over PuffinCollector and PassTimer beside profiler-tracy | accepted 2026-12-21 (Plan 0171), Outcome |
 | [0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md) | Engine physics is a three-tier fixed-point solver with compound manifolds, two body lifecycles and GPU micro-rubble | proposed (Plan 0172) |
 | [0128](0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md) | Opaque metallic and GGX specular shading use a dedicated light-pass specular target and Rich glossy reflection march | proposed (Plan 0173) |
 | [0129](0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md) | Near-camera sub-voxel vegetation is a cosmetic toroidal GPU sub-brick pool marched with ray-shear wind | proposed (Plans 0127, 0174) |
-| [0130](0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md) | macOS on Metal is a shipped build and unsigned tester target without a frame-time gate | proposed (Plan 0175) |
-| [0131](0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md) | Metric translucent optical density and baked 6-face chromatic sky tint | proposed (Plans 0176, 0179) |
+| [0130](0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md) | macOS on Metal is a shipped build and unsigned tester target without a frame-time gate | accepted 2026-12-21 (Plan 0175) |
+| [0131](0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md) | Metric translucent optical density and baked 6-face chromatic sky tint | accepted 2026-12-21 (Plan 0176), Outcome |
 | [0132](0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md) | Pull-evaluated 5 cm hybrid cathedral source and shared prefabs | proposed (Plans 0177–0179) |
 | [0133](0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md) | Local participating media use a temporal world-meter froxel volume with bounded game-writable emitters | proposed (Plans 0180–0181) |
+| [0134](0134-moving-storm-fronts-forked-lightning-weather-zones-and-procedural-storm-audio.md) | Moving storm fronts, 5-stage forked lightning, subterranean weather zones and procedural storm audio | proposed (Plan 0182) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

@@ -93,4 +93,4 @@ struct SupportEase {
 
 ## Followups
 
-- Reshoot / add an outdoor smooth-crawling spider shot for the README in [Plan 0157](../0157-readme-redesign-and-post-polish-still-refresh.md) (owner note, Phase 3 window 2026-12-20).
+- Reshoot / add an outdoor smooth-crawling spider shot for the README in [Plan 0157](0157-readme-redesign-and-post-polish-still-refresh.md) (owner note, Phase 3 window 2026-12-20).

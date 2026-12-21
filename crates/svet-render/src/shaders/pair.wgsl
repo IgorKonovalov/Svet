@@ -203,7 +203,7 @@ fn record_sky(block: u32, rec: u32, face: u32) -> vec2<f32> {
         || (store[rec + VIS_WORD + 1u] & SKY_STALE) != 0u) {
         return vec2<f32>(0.0);
     }
-    return vec2<f32>(store_byte(store_fade(block), rec, VIS_WORD, face), 1.0);
+    return vec2<f32>(store_byte(store_fade(block), rec, face), 1.0);
 }
 
 // The first word of the level-`level` (1 or 2) parent record over chunk `c`
@@ -414,23 +414,23 @@ fn in_held_box(v: vec3<i32>) -> bool {
     return false;
 }
 
-// Face `face` of voxel `v`'s held dig value (ADR-0082) in x, with a 1 in
-// y: where the voxel lies in a held dig box, its own cell's record holds no KEY_BAKED and the
-// first key word's bit `face` (`bake::DIG_HELD`; SKY_STALE or not), the direction's sky byte,
-// which no other read takes (the record's mask lacks the direction or it holds no VIS_BAKED,
-// so `store_sky_cell` reads none). 0 in y for none. Read for the pixel's own cell alone, where
-// `store_sky_visibility` finds no direction; no 2 x 2 tap reads it.
+// Face `face` of voxel `v`'s held dig value (ADR-0082, ADR-0131) in x, with a 1 in y: where
+// the voxel lies in a held dig box and bit `DIG_HELD_SHIFT + face` of `r[VIS_WORD + 1]` is set
+// (SKY_STALE or not), the direction's sky byte, which no other read takes (the record's mask
+// lacks the direction or it holds no VIS_BAKED, so `store_sky_cell_rgb` reads none). 0 in y for
+// none. Read for the pixel's own cell alone, where `store_brick_value_and_sky` finds no
+// direction; no 2 x 2 tap reads it.
 fn store_dig_held(head: StoreHead, v: vec3<i32>, face: u32) -> vec2<f32> {
     if (edits.held == 0u || !in_held_box(v)) {
         return vec2<f32>(0.0);
     }
-    let at = store_cell_at(head, v >> vec3<u32>(head.shift));
+    let s = head.shift;
+    let at = store_cell_at(head, vec3<i32>(v.x >> s, v.y >> s, v.z >> s));
     let rec = at.x;
-    if (rec == 0u || (store[rec + KEY_WORD + 1u] & KEY_BAKED) != 0u
-        || ((store[rec + KEY_WORD] >> face) & 1u) == 0u) {
+    if (rec == 0u || ((store[rec + VIS_WORD + 1u] >> (DIG_HELD_SHIFT + face)) & 1u) == 0u) {
         return vec2<f32>(0.0);
     }
-    return vec2<f32>(store_byte(store_fade(at.y), rec, VIS_WORD, face), 1.0);
+    return vec2<f32>(store_byte(store_fade(at.y), rec, face), 1.0);
 }
 
 // Whether a stale ring face's pair holds its record's estimate at the cap (`Params::history`
@@ -483,7 +483,8 @@ fn ramp_store_light(rec: HitRecord, nf: vec3<f32>, wr: f32) -> RampStore {
             sv = store_sky_fallback(head, voxel, face, rec.p, nf, true);
         }
         if (sv.y > 0.0) {
-            out.light += sky_baked_term(head, voxel, face, sv.x, rec, nf) * (1.0 - wr);
+            let tint = select(vec3<f32>(1.0), bs.sky_tint, bs.sky.y > 0.0);
+            out.light += sky_baked_term(head, voxel, face, sv.x, tint, rec, nf) * (1.0 - wr);
             out.sky = true;
         }
     }

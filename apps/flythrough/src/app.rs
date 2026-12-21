@@ -49,15 +49,31 @@ pub(crate) fn mark(what: std::fmt::Arguments<'_>) {
 }
 
 /// The process's peak resident set in bytes: on Windows `GetProcessMemoryInfo`'s
-/// `PeakWorkingSetSize`, elsewhere `VmHWM` from `/proc/self/status`; `None` where neither reads.
+/// `PeakWorkingSetSize`, on macOS `getrusage(RUSAGE_SELF).ru_maxrss`, elsewhere `VmHWM` from
+/// `/proc/self/status`; `None` where none reads.
 #[cfg(windows)]
 pub(crate) fn peak_rss_bytes() -> Option<u64> {
     hud::process_memory().map(|m| m.PeakWorkingSetSize as u64)
 }
 
+/// The process's peak resident set in bytes: on macOS `getrusage(RUSAGE_SELF).ru_maxrss`,
+/// which Darwin reports in bytes directly (not KiB as on Linux).
+#[cfg(target_os = "macos")]
+pub(crate) fn peak_rss_bytes() -> Option<u64> {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: `usage` points to valid writable storage for `libc::rusage`.
+    let rc = unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
+    if rc != 0 {
+        return None;
+    }
+    // SAFETY: `getrusage` returned 0, initializing `usage`.
+    let usage = unsafe { usage.assume_init() };
+    hud::rusage_maxrss_to_bytes(usage.ru_maxrss, true)
+}
+
 /// The process's peak resident set (`VmHWM`) in bytes, read from `/proc/self/status`; `None`
 /// where that file does not exist or does not carry the line.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) fn peak_rss_bytes() -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     let line = status.lines().find(|l| l.starts_with("VmHWM:"))?;
@@ -121,6 +137,25 @@ pub struct Flythrough {
 }
 
 impl Flythrough {
+    /// Reopens the audio mixer when switching into a world with a different `voxel_size`.
+    fn sync_audio_voxel_size(&mut self, voxel_size: f32) {
+        if self
+            .audio
+            .as_ref()
+            .is_some_and(|audio| audio.voxel_size != voxel_size)
+        {
+            self.audio = None;
+            self.audio = crate::audio::Audio::open(
+                self.args.audio.debug,
+                self.args.audio.absorption,
+                self.args.audio.mic,
+                self.args.audio.room_line,
+                self.args.audio.mix,
+                voxel_size,
+            );
+        }
+    }
+
     /// The run over `world`, streamed when `stream` (the streamer, its worker count and the
     /// workers' images) is given, built from the app's arguments. The world moves into its
     /// writer, which the run's server owns; the stream gets the residency handle.
@@ -176,6 +211,8 @@ impl Flythrough {
             None
         };
         let light = self.args.headlamp(&world);
+        let voxel_size = world.voxel_size();
+        self.sync_audio_voxel_size(voxel_size);
         let next_gen = self
             .run
             .as_ref()
@@ -192,14 +229,16 @@ impl Flythrough {
             net: Some(net),
             spawn: voxel_of(self.camera.position),
             args: self.args.clone(),
-            fly: Fly::new(self.camera),
+            fly: Fly::new(self.camera).with_voxel_size(voxel_size),
             light,
             modes: self
                 .args
                 .start_modes(0.0)
-                .with_lights(crate::lights::TestLights::ring(
+                .with_voxel_size(voxel_size)
+                .with_lights(crate::lights::TestLights::ring_for(
                     self.args.light.lights,
                     self.camera.position.to_array(),
+                    voxel_size,
                 ))
                 .with_walkers(
                     crate::entities::Walkers::with_ring_walking(
@@ -309,6 +348,27 @@ impl Flythrough {
     /// time in seconds); `None` before the run or on its first frame.
     pub fn glance(&self, dt: f32) -> Option<crate::inspect::Glance> {
         self.run.as_ref()?.glance(dt)
+    }
+
+    /// Typed in-process frame profiler snapshot for an embedding editor (ADR-0126); `None`
+    /// before the run exists.
+    pub fn profiler_snapshot(
+        &self,
+        egui_gpu_ms: Option<f32>,
+    ) -> Option<svet_runtime::profiler::ProfilerSnapshot> {
+        Some(self.run.as_ref()?.profiler_snapshot(egui_gpu_ms))
+    }
+
+    /// Applies an in-process profiler control command (freeze, arm, disarm, resume, export) to
+    /// the active run (ADR-0126).
+    pub fn profiler_control(
+        &mut self,
+        cmd: svet_runtime::profiler::ProfilerControl,
+    ) -> Result<Option<std::path::PathBuf>, String> {
+        match self.run.as_mut() {
+            Some(run) => run.profiler_control(cmd),
+            None => Err("no run yet".to_owned()),
+        }
     }
 
     /// Overrides the default pacing when `--pace` was not explicitly passed on the CLI

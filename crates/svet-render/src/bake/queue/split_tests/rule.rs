@@ -101,12 +101,10 @@ pub(super) fn zero_of_c(rig: &mut Rig) -> Vec<u32> {
     let classes = rig.queue.classes(&rig.world.materials());
     let faces = rig.queue.list(&rig.world, ChunkCoord(C), &classes).0;
     let s = &rig.queue.settings;
-    let mut zero =
-        super::super::rule::zero_block(ChunkCoord(C), &faces, s.cell, s.clamp, true, None, 0);
+    let mut zero = super::super::rule::zero_block(ChunkCoord(C), &faces, s.cell, s.clamp, true, 0);
     let summary = crate::bake::summary::block_summary(&zero, record_words(s.cell));
-    let (at, stamp) = (SUMMARY_AT as usize, zero[KEY_SUN_AT as usize]);
+    let at = SUMMARY_AT as usize;
     zero[at..at + BRICK_WORDS].copy_from_slice(&summary.unwrap_or_default());
-    zero[KEY_SUN_AT as usize] = stamp;
     zero
 }
 

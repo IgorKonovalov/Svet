@@ -32,6 +32,7 @@ egui-wgpu.workspace = true
 egui-winit.workspace = true
 flythrough = { path = "../flythrough", optional = true }
 log.workspace = true
+profiling.workspace = true
 svet-app.workspace = true
 svet-assets.workspace = true
 svet-render.workspace = true
@@ -42,9 +43,13 @@ default = ["flythrough"]
 # The standalone `svet-editor` binary wrapping `apps/flythrough`; disable to embed
 # `svet_editor::app::Editor<A: InspectApp>` in an external game without linking `flythrough`.
 flythrough = ["dep:flythrough"]
-# The frame profiler (`--profiler-dump`), turning on `svet-runtime/profiler` (and
-# `flythrough/profiler` when the `flythrough` feature is enabled).
-profiler = ["flythrough?/profiler", "svet-runtime/profiler"]
+# The frame profiler (`--profiler-dump` and in-editor CPU scope tree, ADR-0126), turning on
+# `svet-runtime/profiler`, `profiling/profile-with-puffin`, and `flythrough/profiler` when
+# `flythrough` is enabled. Mutually exclusive with `profiler-tracy`.
+profiler = ["flythrough?/profiler", "svet-runtime/profiler", "profiling/profile-with-puffin"]
+# External Tracy streaming (ADR-0099, ADR-0126), forwarding to `flythrough/profiler-tracy` and
+# `profiling/profile-with-tracy`. Mutually exclusive with `profiler`.
+profiler-tracy = ["flythrough?/profiler-tracy", "profiling/profile-with-tracy"]
 
 [dev-dependencies]
 pollster.workspace = true

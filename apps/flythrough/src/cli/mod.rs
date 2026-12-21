@@ -883,6 +883,11 @@ impl Args {
         }
     }
 
+    /// Edge of one voxel in metres for the scene selected by these arguments (`0.10 m` default).
+    pub fn voxel_size(&self) -> f32 {
+        svet_world::World::DEFAULT_VOXEL_SIZE
+    }
+
     /// Every toggle's mode at the start (`toggles::TOGGLES`), the banner shown from `now_ms`, the auto exposure's
     /// slot `start_auto` under `--adaptation`'s name; the line names the world's source first, then
     /// the clock while a sky is set,

@@ -227,19 +227,21 @@ removed it instead of an unknown-flag error. `--help` lists only active flags.
 
 ## The editor and its protocol
 
-`svet-editor` (`apps/editor`, ADR-0115, ADR-0124, ADR-0125) wraps the fly-through in one egui
+`svet-editor` (`apps/editor`, ADR-0115, ADR-0124, ADR-0125, ADR-0126) wraps the fly-through in one egui
 window: menu (`File -> Import .vox...`, `Edit`, `View`, `Run`, `Help`) and toolbar (`source /
 profile / view`, play/pause, step) on top, live scene hierarchy on the left, viewport with
-toggleable `egui` pills (top-right FPS/CPU/Bake/GPU timing pill + overlay bar + axis gizmo, plus a
-contextual bottom placement bar shown only while placing a structure, entity or light) in the
-centre, searchable inspector on the right, dock (`Project`, `Console`, `Log`, `Readings`) below,
-and a status bar at the bottom. Active frames default to `Pacing::Compositor` (unless `--pace`
-overrides) and throttle to a 1 Hz heartbeat once settled. It takes every fly-through flag and adds
-none:
+toggleable `egui` pills (clickable top-right FPS/CPU/Bake/GPU timing pill + overlay bar + axis
+gizmo, plus a contextual bottom placement bar shown only while placing a structure, entity or
+light) in the centre, searchable inspector on the right, dock (`Project`, `Console`, `Log`,
+`Readings`, `Profiler`) below, and a status bar at the bottom. Active frames default to
+`Pacing::Compositor` (unless `--pace` overrides) and throttle to a 1 Hz heartbeat once settled.
+It takes every fly-through flag and adds none:
 
 ```sh
 cargo run --release -p svet-editor -- --source ruins
-cargo run --release -p svet-editor -- --source ruins --inspect   # also open agent port
+cargo run --release -p svet-editor -- --source ruins --inspect                 # also open agent port
+cargo run --release -p svet-editor --features profiler -- --source ruins       # in-editor CPU scopes + allocs
+cargo run --release -p svet-editor --features profiler-tracy -- --source ruins # external Tracy streaming
 ```
 
 - **Live `.vox` import & 3D ghost placement (ADR-0125):** import any MagicaVoxel `.vox` model
@@ -274,6 +276,21 @@ cargo run --release -p svet-editor -- --source ruins --inspect   # also open age
   (`Stamp`/`Prop`, `Rotate`/`90 deg`, `Scale 1x..4x`, `Snap`, `Clear box`, light type, `Exit
   (None)`). Every panel action sends a protocol line answered in the same frame and echoed in the
   Console tab (where typed lines support `Tab` completion).
+- **In-editor `Profiler` tab & Tracy parity (ADR-0126):** click the top-right FPS/GPU viewport
+  pill (or the `Profiler` dock tab) to open the profiler. It starts idle by default (`0` snapshot
+  polls when closed or open-and-idle); use **`Record` / `Stop`** or **`Arm > 16.7 ms`** (which
+  bypasses the `1 Hz` idle throttle while capturing and skips the click/wake transition) to
+  accumulate up to `3,600` frames (`~60 s` @ 60 fps; full CPU/GPU scopes on the latest `480`
+  frames) in a pannable/zoomable stacked CPU/GPU bar chart (`16.6 ms` / `33.3 ms` budget lines,
+  horizontal scrubber, `<<` / `>>` Start/End jumps, `Left`/`Right` stepping, and automatic wall +
+  alloc outlier flagging with **`Prev Spike` / `Next Spike`**). A draggable vertical splitter
+  divides the `Main` / `svet bake` / `gpu` / `gpu bake` mini-timeline (left-drag pan, ruler-drag
+  range zoom, `Ctrl+Wheel` / `W,S` cursor-anchored zoom, plain wheel vertical track scroll,
+  `Shift+Wheel` / `A,D` horizontal pan, double-click span zoom-fit, `0` / `Home` / `1x` reset)
+  plus per-pass GPU bars (including `gpu:egui`) on the left from the collapsible/sortable scope
+  table (`file:line` source locations, `% Parent`, inline `[cp]` and right-click `Copy scope
+  name` / `Copy full path` / `Copy location`) on the right, with one-click `Export trace.json`
+  (`trace.json` + `tree.txt`). See [profiling.md](profiling.md#the-in-editor-profiler-tab-svet-editor).
 
 `--inspect [ADDR]` exposes the same UTF-8 tab-separated (`\t`) line protocol on loopback
 (`127.0.0.1:8586` by default) in both `flythrough` and `svet-editor`. Replies start with a verb;

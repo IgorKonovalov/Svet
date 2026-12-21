@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use flythrough::outdoor::{CAVE_DEPTH, CHAMBER_RADIUS, GRASS, OutdoorSource, TUNNEL_RADIUS};
-use flythrough::trees::{CANOPY_RULE, FAR_RULE, ForestSource, LEAF_FILL, TreeDensity, grown};
+use flythrough::trees::{CANOPY_RULE, FAR_RULE, ForestSource, TreeDensity, grown};
 use svet_world::{
     AIR, ChunkCoord, ChunkExtent, MaterialId, WorldSource, layout::Chunk, lod::ChunkMips,
     lod::ClipChunk, lod::ClipCoord, lod::ClipFill, lod::MipRule, lod::write_mips, plant::Item,
@@ -1063,17 +1063,4 @@ fn giant_far_copies_match_the_downsample() {
         );
         assert_eq!(off, 0, "level {level}: cells off the copies' own path");
     }
-}
-
-/// The same bar over the classic trees' copies (fill 64, porous at every level).
-#[test]
-fn classic_far_copies_match_the_downsample() {
-    let hills = OutdoorSource::new(1);
-    let classic = ForestSource::new(hills, TreeDensity::Forest, LEAF_FILL);
-    let (checked, off) = far_bar_clips(&hills)
-        .into_iter()
-        .map(|at| far_copies_hold(&classic, at))
-        .fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
-    assert!(checked > 1000, "{checked} plant cells checked");
-    assert_eq!(off, 0, "cells off the copies' own path");
 }

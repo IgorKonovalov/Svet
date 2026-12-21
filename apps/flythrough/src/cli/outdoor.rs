@@ -6,7 +6,7 @@ use super::flags::Parsing;
 use super::table::{Flag, Section};
 use crate::daylight::{Clock, parse_sun, parse_time};
 use crate::outdoor::Spawn;
-use crate::trees::{TreeDensity, TreeForm, Woods};
+use crate::trees::{TreeDensity, Woods};
 
 /// The outdoor testbed's flags.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -27,9 +27,7 @@ pub struct OutdoorArgs {
     /// `--vines on|off`: the hills and the forest stream through the vines' decoration pass
     /// (`outdoor::vines::vined`); off by default.
     pub(crate) vines: bool,
-    /// `--tree-form classic|grown`: the trees' prefabs.
-    pub(crate) tree_form: TreeForm,
-    /// `--woods first|sizes|biomes`: the grown form's layers.
+    /// `--woods first|sizes|biomes`: the grown forest's layers.
     pub(crate) woods: Woods,
     /// `--leaf-shadow brick|voxel|absorb`: how the canopy shadows.
     pub(crate) leaf_shadow: crate::LeafShadow,
@@ -66,18 +64,14 @@ impl OutdoorArgs {
         self.trees
     }
 
-    pub fn tree_form(&self) -> TreeForm {
-        self.tree_form
-    }
-
     pub fn woods(&self) -> Woods {
         self.woods
     }
 
-    /// The banner's source text: the trees' density under their form
+    /// The banner's source text: the trees' density under their woods mode
     /// ([`TreeDensity::source_words_in`]).
     pub fn source_words(&self) -> &'static str {
-        self.trees.source_words_in(self.tree_form, self.woods)
+        self.trees.source_words_in(self.woods)
     }
 
     pub fn spawn(&self) -> Spawn {
@@ -434,14 +428,15 @@ fn vines_flag() -> Flag<Parsing> {
     )
 }
 
-/// `--trees`, `--vines`, `--tree-form` and `--woods`: the trees on the outdoor hills.
+/// `--trees`, `--vines` and `--woods`: the grown forest on the outdoor hills.
 fn tree_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::value(
             &["--trees"],
             "none|sparse|forest",
-            "trees on the outdoor hills, a scatter of about 360 or 3800 trees at least 3 m \
-                 apart over a 307 m box; the menu's trees entry cycles them in process [sparse]",
+            "grown trees on the outdoor hills, multi-species scatter over a 307 m box (or the \
+                 whole hills under --woods biomes); the menu's trees entry cycles them in process \
+                 [sparse]",
             |p: &mut Parsing, v| {
                 let names = TreeDensity::ALL.map(|d| (d.name(), d));
                 p.args.outdoor.trees = v.word(&names, "none, sparse or forest")?;
@@ -450,27 +445,14 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
         ),
         vines_flag(),
         Flag::value(
-            &["--tree-form"],
-            "classic|grown",
-            "the outdoor trees' prefabs: a trunk and a sphere of leaves, or grown by space \
-                 colonisation (broadleaf, conifer and bare trees with roots, shrubs and logs, \
-                 built at load); the banner's source reads `grown NAME` for the grown form \
-                 [classic]",
-            |p: &mut Parsing, v| {
-                let names = TreeForm::ALL.map(|f| (f.name(), f));
-                p.args.outdoor.tree_form = v.word(&names, "classic or grown")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--woods"],
             "first|sizes|biomes",
-            "the grown form's layers: first, its trees, shrubs and logs; sizes, one layer per \
-                 size class (giants of 38 to 58 m, tall trees of 13 to 24 m, the grown trees, \
-                 shrubs, logs), each kept off the larger ones; biomes, the sizes over the whole \
-                 hills by region (mixed wood, conifer stand, giant grove, glade, scrub; 307 m \
-                 regions), each with its own densities, species and ground; the banner's \
-                 source reads `sizes NAME` or `biomes NAME` [first]",
+            "the grown forest's layers: sizes, one layer per size class (giants of 38 to 58 m, \
+                 tall spruces/pines/broadleafs of 7 to 23 m, small trees, shrubs, logs), each \
+                 kept off the larger ones; biomes, the sizes over the whole hills by region \
+                 (mixed wood, conifer stand, giant grove, glade, scrub; 307 m regions), each \
+                 with its own densities, species and ground; first, Plan 0116's three layers \
+                 [sizes]",
             |p: &mut Parsing, v| {
                 let names = Woods::ALL.map(|w| (w.name(), w));
                 p.args.outdoor.woods = v.word(&names, "first, sizes or biomes")?;

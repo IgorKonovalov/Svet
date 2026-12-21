@@ -59,6 +59,7 @@ impl GpuWorld {
             held_back: HashSet::new(),
             prepared: std::mem::take(&mut self.clip_meshes),
             sheets: Default::default(),
+            column_cache: LevelColumnCache::new(w),
             dirty_columns: BTreeSet::new(),
             urgent_columns: HashSet::new(),
             table,
@@ -164,8 +165,10 @@ impl GpuWorld {
         }
         let l = usize::from(at.level) - 1;
         let col = [at.chunk.0[0], at.chunk.0[1]];
-        if let Some(s) = far.sheets[l].get_mut(&col) {
-            s.remove(&at.chunk.0[2]);
+        if let Some(s) = far.sheets[l].get_mut(&col)
+            && s.remove(&at.chunk.0[2]).is_some()
+        {
+            far.column_cache.note_sheets_changed(at.level, col);
         }
         // The column's tops or its absent mark may change.
         far.dirty_columns.insert((at.level, col));
@@ -231,6 +234,7 @@ impl GpuWorld {
             far.prepared
                 .retain(|at, _| at.level != k || in_window(at.chunk.0, min, w));
             self.sun_terms().place(k, [min[0], min[1]]);
+            far.column_cache.place(k, [min[0], min[1]]);
             for y in min[1]..min[1] + w {
                 for x in min[0]..min[0] + w {
                     if !(was && in_window([x, y, old[2]], old, w)) {
@@ -394,6 +398,7 @@ impl GpuWorld {
                 .entry(col)
                 .or_default()
                 .insert(at.chunk.0[2], s);
+            far.column_cache.note_sheets_changed(at.level, col);
         }
         // The column's tops or its absent mark may change.
         far.dirty_columns.insert((at.level, col));

@@ -32,6 +32,8 @@ pub(crate) const MAX_PROBES_PER_AXIS: u32 = 32;
 /// Probes in the largest volume.
 pub(crate) const MAX_PROBE_COUNT: u32 =
     MAX_PROBES_PER_AXIS * MAX_PROBES_PER_AXIS * MAX_PROBES_PER_AXIS;
+/// The default spacing between probes in metres (`1.6 m`, `16` voxels at `0.10 m`).
+pub(crate) const DEFAULT_PROBE_SPACING_M: f32 = 1.6;
 /// The spacing between probes in voxels, by default (1.6 m at 10 cm voxels).
 pub(crate) const DEFAULT_PROBE_SPACING: u32 = 16;
 /// The irradiance map's interior edge in texels; the tile adds a border on each side.
@@ -72,6 +74,8 @@ pub(crate) const TOUCHED_BIT: u32 = 1 << 31;
 /// once the lamp is still.
 pub(crate) const MOVED_BIT: u32 = 1 << 30;
 
+/// The default lamp bounce reach in metres (`6.4 m`, `64` voxels at `0.10 m`).
+pub(crate) const LAMP_REACH_M: f32 = 6.4;
 /// The lamp's reach in voxels by default ([`crate::settings::Lighting::lamp_reach`]): beyond it the
 /// lamp's bounce at a probe falls under 1 % of the direct irradiance on the wall the lamp
 /// lights at arm's length (a reading, `lamp_reach_readings`), rounded up to whole default
@@ -266,6 +270,40 @@ fn unpack2x16(w: u32) -> [f32; 2] {
 const TEST_VISIBLE_DISTANCE: f32 = 200.0;
 
 impl ProbeVolume {
+    /// Default spacing between probes in voxels for a world whose voxels are `voxel_size` metres
+    /// on an edge (`1.6 m`, equal to `16` at `0.10 m` and `32` at `0.05 m`).
+    ///
+    /// # Panics
+    ///
+    /// If `voxel_size` is not finite and positive.
+    pub fn default_spacing_for(voxel_size: f32) -> u32 {
+        assert!(
+            voxel_size.is_finite() && voxel_size > 0.0,
+            "a voxel size of {voxel_size} m"
+        );
+        if voxel_size == svet_world::World::DEFAULT_VOXEL_SIZE {
+            return DEFAULT_PROBE_SPACING;
+        }
+        ((DEFAULT_PROBE_SPACING_M / voxel_size).round() as u32).max(1)
+    }
+
+    /// Default lamp bounce reach in voxels for a world whose voxels are `voxel_size` metres on an
+    /// edge (`6.4 m`, equal to `64.0` at `0.10 m` and `128.0` at `0.05 m`).
+    ///
+    /// # Panics
+    ///
+    /// If `voxel_size` is not finite and positive.
+    pub fn default_lamp_reach_for(voxel_size: f32) -> f32 {
+        assert!(
+            voxel_size.is_finite() && voxel_size > 0.0,
+            "a voxel size of {voxel_size} m"
+        );
+        if voxel_size == svet_world::World::DEFAULT_VOXEL_SIZE {
+            return LAMP_REACH;
+        }
+        LAMP_REACH_M / voxel_size
+    }
+
     /// A volume of `axis` probes a side (a power of two in 4 ..= `MAX_PROBES_PER_AXIS`),
     /// `spacing` voxels apart, every slot never traced.
     pub fn new(device: &wgpu::Device, spacing: u32, axis: u32) -> Self {
@@ -709,5 +747,20 @@ mod tests {
         assert_eq!(probes_per_axis(8.0, 16), 4);
         assert_eq!(probes_per_axis(0.0, 16), MAX_PROBES_PER_AXIS);
         assert_eq!(probes_per_axis(10_000.0, 16), MAX_PROBES_PER_AXIS);
+    }
+
+    #[test]
+    fn metric_probe_defaults_scale_inversely_with_voxel_size() {
+        assert_eq!(ProbeVolume::default_spacing_for(0.1), DEFAULT_PROBE_SPACING);
+        assert_eq!(ProbeVolume::default_lamp_reach_for(0.1), LAMP_REACH);
+        assert_eq!(ProbeVolume::default_spacing_for(0.05), 32);
+        assert_eq!(ProbeVolume::default_lamp_reach_for(0.05), 128.0);
+        assert_eq!(
+            probes_per_axis(
+                ProbeVolume::default_lamp_reach_for(0.05),
+                ProbeVolume::default_spacing_for(0.05),
+            ),
+            8
+        );
     }
 }

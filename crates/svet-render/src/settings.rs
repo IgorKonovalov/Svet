@@ -654,7 +654,7 @@ impl RenderSettings {
         ),
         (
             "set_material_styles",
-            "a per-material input: the consumer's render-side style of each material (SHADOW_AS_BRICK, SHADOW_ABSORB)",
+            "a per-material input: the consumer's render-side style of each material (SHADOW_AS_BRICK, SHADOW_ABSORB, SMOOTH_NORMAL)",
         ),
         (
             "set_material_colors",

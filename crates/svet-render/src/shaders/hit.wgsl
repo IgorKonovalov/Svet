@@ -276,7 +276,7 @@ fn glass_reflected(
     var backlit = vec3<f32>(0.0);
     if (has_sky && (sky.flags & SKY_KEY) != 0u && sky.key_dir.z > 0.02) {
         let back_cos = dot(-nf, sky.key_dir);
-        if (back_cos > 0.0 && above_column(p - nf * 4.0)) {
+        if (back_cos > 0.0 && above_column(p - nf * (4.0 / glass_dm_per_voxel()))) {
             let fwd = max(dot(normalize(d), sky.key_dir), 0.0);
             let lobe = 0.18 + 0.82 * fwd * fwd * fwd;
             let key_i = sky.key_e * transmittance(sky_altitude(p), sky.key_dir.z);
@@ -314,7 +314,8 @@ fn translucent_march(o: vec3<f32>, d: vec3<f32>, t_end: f32, lit: bool, check_li
     var t = entry.t;
     var v = entry.v;
     var axis = entry.axis;
-    let cap = f32(params.translucent_layers);
+    let cap = glass_path_cap();
+    let dm_per_vox = glass_dm_per_voxel();
     var len = 0.0;
     var entered = false;
 
@@ -343,12 +344,14 @@ fn translucent_march(o: vec3<f32>, d: vec3<f32>, t_end: f32, lit: bool, check_li
                     }
                 }
                 let seg = max(min(min(exit.t, t_end) - t, cap - len), 0.0);
-                var eff_seg = seg;
+                var eff_seg = seg * dm_per_vox;
                 if (lit) {
-                    // Subtle per-voxel mouth-blown antique glass density variation in shaded view
-                    // (never in albedo view) so panes have jewel-like tonal depth instead of flat fills.
+                    // Subtle per-decimetre mouth-blown antique glass density variation in shaded view
+                    // (never in albedo view) so panes have jewel-like tonal depth; at `0.10 m`
+                    // (`dm_per_vox == 1.0`) `hc == v` bit-for-bit (ADR-0131, Plan 0176 Phase 2).
+                    let hc = select(vec3<i32>(floor(vec3<f32>(v) * dm_per_vox)), v, dm_per_vox == 1.0);
                     let hv = hash_u32(
-                        bitcast<u32>(v.x) ^ hash_u32(bitcast<u32>(v.y) ^ hash_u32(bitcast<u32>(v.z))),
+                        bitcast<u32>(hc.x) ^ hash_u32(bitcast<u32>(hc.y) ^ hash_u32(bitcast<u32>(hc.z))),
                     );
                     eff_seg *= mix(0.84, 1.18, f32(hv >> 8u) / 16777216.0);
                 }
@@ -553,15 +556,25 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                 && !submerged_start
                 && walk.saw_translucent
                 && (params.translucent_layers > 0u || liquid_on);
+            let saw_absent = walk.first_absent_t < BIG;
             if (pass_idx == 0u && !submerged_exit) {
                 let turned = !h.found || far_turns(o, h);
                 if (turned) {
                     far_rec = far_hit_record(px, o, d);
+                } else if (saw_absent && far_on()) {
+                    // The near walk crossed an unmirrored level-0 chunk before hitting `h` (e.g.
+                    // an internal cross-section wall behind a missing chunk): adopt a closer
+                    // level-1/coarser parent-hold stand-in from the far raster pass when one sits
+                    // in front of `h` (Plan 0161 Phase 2).
+                    let hold_rec = far_hit_record(px, o, d);
+                    if (hold_rec.found && hold_rec.pos.w < h.t) {
+                        far_rec = hold_rec;
+                    }
                 }
                 // The far haze (ADR-0116): a far hit (a near hit the dissolve turned among them)
                 // or a miss under the horizon whose ray crosses an absent entry of the coarsest
                 // level first is dropped and marked: the pixel is a miss.
-                if (turned && (far_rec.found || (!h.found && d.z < 0.0))) {
+                if ((turned || far_rec.found) && (far_rec.found || (!h.found && d.z < 0.0))) {
                     haze = far_haze_walk(o, d, select(BIG, far_rec.pos.w, far_rec.found));
                     far_rec.found = far_rec.found && !haze;
                     h.found = h.found && !haze;

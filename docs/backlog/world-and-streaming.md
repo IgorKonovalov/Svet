@@ -1,11 +1,16 @@
 # Backlog: World, streaming and structures
 
-World generation, physics slices 2–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0159`, `0160`, `0161`, `0166`, `0172`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+World generation, physics slices 2–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0160`, `0166`, `0172`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+
+## Outdoor castle stamp clear box vs tall grown trees (2026-12-21)
+
+[Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)'s taller grown trees can extend above or overhang the outdoor `--castle` runtime stamp clear box, leaving floating canopy remnants in the sky (observed on `seed 1` `skyline`).
+**Pick up:** address alongside [Plan 0160](../plans/0160-stamped-castle-far-field-and-shared-prefabs.md) (stamped castle far-field & shared prefabs) by extending the castle clear volume / tree exclusion mask upward and outward.
 
 ## Grand Canyon ruins: calmer sun-bleached reds and sparse rim pines (owner, 2026-12-20)
 
 Reviewing Plan 0154's `1920x1080` Grand Canyon hero stills (`owner-stills/plan-0154/hero_{canyon_1630,overlook_1715,lake_1000}.png`), the redwall/supai red bands still read too saturated ("red is too red, can be calmer") and sparse small pines scattered on flat rim terraces and upper benches would strengthen real-world scale against `ref-grand-canyon-{3,4}`.
-**Pick up:** desaturate/dusty-shift the `rock-*` red rows in `apps/ruins/assets/materials.txt` before [Plan 0157](../plans/0157-readme-redesign-and-post-polish-still-refresh.md)'s gallery reshoot, and scatter small rim pines once [Plan 0159](../plans/0159-one-forest-grown-trees-and-foliage-normals.md) lands pine variants.
+**Pick up:** desaturate/dusty-shift the `rock-*` red rows in `apps/ruins/assets/materials.txt` before [Plan 0157](../plans/done/0157-readme-redesign-and-post-polish-still-refresh.md)'s gallery reshoot, and scatter small rim pines using [Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)'s pine variants.
 
 ## Full-stack engine physics slices 2–6 (`ADR-0127`, owner, 2026-12-19)
 
@@ -54,7 +59,7 @@ Three optional reading rigs deferred from Plan 0033's shortened path (`docs/plan
 ## Biomes beyond the planting (owner, 2026-12-02)
 
 Extensions on top of `svet_world::regions` (`ADR-0101`, Plan 0122): per-region terrain relief shaping, climate fields biasing ruin/structure site placement (`apps/ruins` sites migrated onto `Regions`), and per-region-kind Voronoi size weights (so alpine/snow regions span wider territories than rare groves).
-**Pick up:** when the owner asks for multi-biome world variety beyond [Plan 0159](../plans/0159-one-forest-grown-trees-and-foliage-normals.md) and [Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md).
+**Pick up:** when the owner asks for multi-biome world variety beyond [Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md) and [Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md).
 
 ## Rivers and lakes by drainage at generation (owner, 2026-12-02)
 

@@ -48,32 +48,54 @@ pub fn clip_residency(profile: Profile) -> ClipResidency {
 
 /// Where levels 1 to 3 start along a ray and the far limit, in voxels: `s_k - w_k / 2` with
 /// `s_1 = (r_full - 2) * CHUNK_EDGE`, `s_k = (r_clip - 2) * CHUNK_EDGE * 2^(k - 1)` and
-/// `w_k = CHUNK_EDGE * 2^(k - 1)`; the limit `(r_clip - 2) * CHUNK_EDGE * 2^levels`, past
-/// which level `levels` is not guaranteed.
+/// `w_k = CHUNK_EDGE * 2^(k - 1)`, clamped to stay strictly monotonic (`s_k >= s_{k-1} + w_{k-1}`)
+/// when `r_full` grows large (Plan 0176); the limit `(r_clip - 2) * CHUNK_EDGE * 2^levels`
+/// (clamped past `s_last + w_last`), past which level `levels` is not guaranteed.
 pub fn switch_t(r_full: i32, r_clip: i32, levels: u8) -> [f32; 4] {
     let half = CHUNK_EDGE / 2;
     let s =
         |k: u32, r: i32| ((r - 2) * CHUNK_EDGE * (1 << (k - 1))) as f32 - (half << (k - 1)) as f32;
     let mut out = [f32::MAX; 4];
+    let n = u32::from(levels.min(CLIP_LEVELS));
     out[0] = s(1, r_full);
-    for k in 2..=u32::from(levels) {
-        out[k as usize - 1] = s(k, r_clip);
+    for k in 2..=n {
+        let prev_w = (CHUNK_EDGE << (k - 2)) as f32;
+        out[k as usize - 1] = s(k, r_clip).max(out[k as usize - 2] + prev_w);
     }
-    out[3] = ((r_clip - 2) * CHUNK_EDGE * (1 << levels)) as f32;
+    let raw_limit = ((r_clip - 2) * CHUNK_EDGE * (1 << n)) as f32;
+    out[3] = if n > 0 {
+        let last_w = (CHUNK_EDGE << (n - 1)) as f32;
+        raw_limit.max(out[n as usize - 1] + last_w)
+    } else {
+        raw_limit
+    };
     out
 }
 
-/// What the far field's fill order looks toward under `camera` drawing `size` pixels: a cone
-/// along the camera's forward that holds the frame's corners, widened by `margin_deg`. The
-/// frame loop passes [`VIEW_MARGIN_DEG`]; loading stages pass `0.0` (the camera does not turn
-/// while loading). The streamer takes it, and the mirror from its events (ADR-0116).
+/// What the far field's and near tier's fill order looks toward under `camera` drawing `size`
+/// pixels: a cone along the camera's forward that holds the frame's corners widened by
+/// `margin_deg`, paired with the exact four-plane camera frustum inside it so in-frame chunks
+/// fill before the turn margin (ADR-0116, Plan 0161 Phase 1). The frame loop passes
+/// [`VIEW_MARGIN_DEG`]; loading stages pass `0.0` (the camera does not turn while loading).
 pub fn stream_view(camera: &Camera, size: [u32; 2], margin_deg: f32) -> StreamView {
-    let (f, _, _) = camera.basis();
+    let (f, right, up) = camera.basis();
     let ty = (camera.vfov / 2.0).tan();
     let tx = ty * size[0] as f32 / size[1].max(1) as f32;
     let half = (tx.hypot(ty).atan() + margin_deg.to_radians()).min(std::f32::consts::PI);
     let q = |v: f32| (v * 16384.0).round() as i32;
-    StreamView::new(f.to_array().map(q), q(half.cos()))
+    let view = StreamView::new(f.to_array().map(q), q(half.cos()));
+    if tx.is_finite() && ty.is_finite() && tx > 0.0 && ty > 0.0 {
+        let planes = [
+            (f * tx + right).normalize(),
+            (f * tx - right).normalize(),
+            (f * ty + up).normalize(),
+            (f * ty - up).normalize(),
+        ]
+        .map(|n| n.to_array().map(q));
+        view.with_frustum(planes)
+    } else {
+        view
+    }
 }
 
 /// [`stream_view`] over `frame`'s output with the key light's sweep (ADR-0119;
@@ -104,6 +126,50 @@ pub fn far_mirror_config(cfg: GpuWorldConfig, profile: Profile) -> GpuWorldConfi
     }
 }
 
+/// Per-level fill completion timestamps in milliseconds after the first frame (Plan 0161 Phase 3):
+/// index `0` is level 1 (`L1`), `1` is level 2 (`L2`), and `2` is level 3 (`L3`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FarFillTimes {
+    /// Completion timestamp in milliseconds for clip levels 1, 2 and 3, or `None` while still filling.
+    pub level_ms: [Option<u64>; 3],
+}
+
+impl FarFillTimes {
+    /// Records `elapsed_ms` for each active clip level (`0..levels`) whose ball is resident
+    /// (`resident_clip[l] >= ball`) and has zero mirror-pending uploads or column flushes
+    /// (`pending_by_level[l] == 0`). Returns the levels that completed on this call.
+    pub fn record(
+        &mut self,
+        levels: u8,
+        ball: usize,
+        resident_clip: [usize; 3],
+        pending_by_level: [u64; 3],
+        elapsed_ms: u64,
+    ) -> [Option<u64>; 3] {
+        let mut newly = [None; 3];
+        let count = usize::from(levels).min(3);
+        for l in 0..count {
+            if self.level_ms[l].is_none() && resident_clip[l] >= ball && pending_by_level[l] == 0 {
+                self.level_ms[l] = Some(elapsed_ms);
+                newly[l] = Some(elapsed_ms);
+            }
+        }
+        newly
+    }
+
+    /// Formats the active levels' timestamps for logging (`L1=… ms, L2=… ms, L3=… ms`).
+    pub fn format_levels(&self, levels: u8) -> String {
+        let count = usize::from(levels).min(3);
+        (0..count)
+            .map(|l| match self.level_ms[l] {
+                Some(ms) => format!("L{}={ms} ms", l + 1),
+                None => format!("L{}=-", l + 1),
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
 /// What one [`FarStep::step`] changed this frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FarStepDelta {
@@ -122,6 +188,7 @@ pub struct FarStep {
     applied: bool,
     switch: [f32; 4],
     filled: bool,
+    fill_times: FarFillTimes,
 }
 
 impl FarStep {
@@ -136,9 +203,34 @@ impl FarStep {
         self.filled
     }
 
+    /// Per-level fill completion timestamps recorded by [`FarStep::record_fill_times`].
+    pub fn fill_times(&self) -> FarFillTimes {
+        self.fill_times
+    }
+
     /// The last switch distances handed to the frame.
     pub fn switch(&self) -> [f32; 4] {
         self.switch
+    }
+
+    /// Records `elapsed_ms` for any clip level whose ball is resident on `streamer` and has zero
+    /// pending uploads/column tiles in `mirror`, returning the newly completed levels.
+    pub fn record_fill_times(
+        &mut self,
+        streamer: &Streamer,
+        mirror: &GpuWorld,
+        elapsed_ms: u64,
+    ) -> [Option<u64>; 3] {
+        let Some(clip) = streamer.config().residency.clip else {
+            return [None; 3];
+        };
+        let Some(pending) = mirror.far_pending_by_level() else {
+            return [None; 3];
+        };
+        let st = streamer.stats();
+        let ball = chunks_in_ball(clip.r_clip) as usize;
+        self.fill_times
+            .record(clip.levels, ball, st.resident_clip, pending, elapsed_ms)
     }
 
     /// Checks whether `streamer`'s clip levels and `mirror`'s far uploads are all filled for
@@ -210,6 +302,22 @@ mod tests {
         assert_eq!(switch_t(16, 22, 2), [864.0, 2496.0, f32::MAX, 5120.0]);
         // Lowered full radius shifts level 1 inward while leaving coarser levels unchanged.
         assert_eq!(switch_t(12, 22, 3), [608.0, 2496.0, 4992.0, 10240.0]);
+        // Large full radii (5 cm worlds with wider r_full) stay strictly monotonic with at least
+        // one blend width w_{k-1} between consecutive switch distances.
+        for r_full in [32, 48, 100, 200] {
+            let t = switch_t(r_full, 22, 3);
+            assert!(t[1] >= t[0] + CHUNK_EDGE as f32, "r_full={r_full}: {t:?}");
+            assert!(
+                t[2] >= t[1] + (CHUNK_EDGE * 2) as f32,
+                "r_full={r_full}: {t:?}"
+            );
+            assert!(
+                t[3] >= t[2] + (CHUNK_EDGE * 4) as f32,
+                "r_full={r_full}: {t:?}"
+            );
+        }
+        assert_eq!(switch_t(32, 22, 3), [1888.0, 2496.0, 4992.0, 10240.0]);
+        assert_eq!(switch_t(48, 22, 3), [2912.0, 2976.0, 4992.0, 10240.0]);
     }
 
     /// `far_levels`, `clip_residency` and `far_mirror_config` scale records and quads by the
@@ -252,5 +360,82 @@ mod tests {
         let n_tight = crate::startup::far_ground(2, 6, focus, &tight).len();
         let n_wide = crate::startup::far_ground(2, 6, focus, &wide).len();
         assert!(n_tight > 0 && n_wide > n_tight, "{n_tight} vs {n_wide}");
+    }
+
+    /// Plan 0161 Phase 1: `stream_view` attaches the exact camera frustum inside the widened
+    /// turn-margin cone, so chunks inside the frame pass `frustum_holds_clip`, chunks only in
+    /// the turn margin pass `holds_clip` alone, and chunks behind the camera fail both.
+    #[test]
+    fn stream_view_attaches_exact_frustum_inside_margin_cone() {
+        let camera = Camera {
+            position: Vec3::new(0.0, 0.0, 100.0),
+            yaw: 0.0,
+            pitch: 0.0,
+            vfov: 60.0_f32.to_radians(),
+        };
+        let focus = svet_world::VoxelCoord([0, 0, 100]).chunk();
+        let view = stream_view(&camera, [1920, 1080], VIEW_MARGIN_DEG);
+        let (mut in_frustum, mut in_margin, mut outside) = (0usize, 0usize, 0usize);
+        let base = focus.0.map(|c| c >> 3);
+        for x in -6..=6 {
+            for y in -6..=6 {
+                for z in -6..=6 {
+                    if x * x + y * y + z * z > 36 {
+                        continue;
+                    }
+                    let at =
+                        svet_world::lod::ClipCoord::new(3, [base[0] + x, base[1] + y, base[2] + z]);
+                    if view.frustum_holds_clip(focus, at) {
+                        assert!(
+                            view.holds_clip(focus, at),
+                            "frustum chunk {at:?} must also lie inside widened cone"
+                        );
+                        in_frustum += 1;
+                    } else if view.holds_clip(focus, at) {
+                        in_margin += 1;
+                    } else {
+                        outside += 1;
+                    }
+                }
+            }
+        }
+        assert!(
+            in_frustum > 0 && in_margin > 0 && outside > 0,
+            "expected all three bands: frustum={in_frustum}, margin={in_margin}, outside={outside}"
+        );
+    }
+
+    /// Plan 0161 Phase 3: `FarFillTimes` records each clip level's completion independently once
+    /// its ball is resident and mirror-pending reaches zero, preserves the earliest timestamp,
+    /// and formats active levels (`L1`, `L2`, `L3`) for `flythrough` logs.
+    #[test]
+    fn far_fill_times_records_each_level_once_and_formats() {
+        let mut t = FarFillTimes::default();
+        assert_eq!(t.format_levels(3), "L1=-, L2=-, L3=-");
+
+        // L3 reaches ball=100 but still has 2 mirror-pending tiles -> not recorded yet.
+        assert_eq!(t.record(3, 100, [10, 40, 100], [5, 3, 2], 800), [None; 3]);
+        assert_eq!(t.level_ms, [None, None, None]);
+
+        // L3 drains to 0 pending -> recorded at 1200 ms.
+        assert_eq!(
+            t.record(3, 100, [30, 80, 100], [5, 1, 0], 1200),
+            [None, None, Some(1200)]
+        );
+        assert_eq!(t.format_levels(3), "L1=-, L2=-, L3=1200 ms");
+
+        // L2 finishes at 4500 ms; L3 timestamp stays pinned at 1200 ms.
+        assert_eq!(
+            t.record(3, 100, [80, 100, 100], [2, 0, 0], 4500),
+            [None, Some(4500), None]
+        );
+        // L1 finishes at 11200 ms.
+        assert_eq!(
+            t.record(3, 100, [100, 100, 100], [0, 0, 0], 11200),
+            [Some(11200), None, None]
+        );
+        assert_eq!(t.level_ms, [Some(11200), Some(4500), Some(1200)]);
+        assert_eq!(t.format_levels(3), "L1=11200 ms, L2=4500 ms, L3=1200 ms");
+        assert_eq!(t.format_levels(2), "L1=11200 ms, L2=4500 ms");
     }
 }

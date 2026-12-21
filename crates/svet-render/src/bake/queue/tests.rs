@@ -1,6 +1,5 @@
 //! The queue's unit tests of the column finality (ADR-0070's amendment).
 
-use super::keys::key_turned;
 use super::open::is_reach_bound;
 use super::rule::{buried, relisted};
 use super::stats::chunk_nearest;
@@ -126,26 +125,9 @@ fn the_reach_bound_count_matches_the_exact_crossing_test() {
     assert!(is_reach_bound([11, 3, 1], &offsets, extent, r));
 }
 
-/// A block re-bakes its key words once the light has turned past both the disc's radius and
-/// the step, or when it was baked with no key light.
-#[test]
-fn a_block_is_turned_past_the_radius_and_the_step() {
-    let at = |deg: f32| {
-        let r = deg.to_radians();
-        [r.sin(), 0.0, r.cos()]
-    };
-    let stamp = pack_direction(at(0.0));
-    let (radius, step) = (3f32.to_radians(), 3f32.to_radians());
-    assert!(!key_turned(stamp, at(1.0), radius, step));
-    assert!(!key_turned(stamp, at(2.9), radius, step));
-    assert!(key_turned(stamp, at(4.0), radius, step));
-    assert!(!key_turned(stamp, at(4.0), 5f32.to_radians(), step));
-    assert!(key_turned(0, at(0.0), radius, step));
-}
-
 /// A block of two one-cell bricks (cells of 8 voxels): each cell's six direction values,
-/// its mask of all six and material 3, its sky and key visibilities, baked.
-fn two_cell_block(dirs: [[f32; 3]; 2], vis: [[f32; 6]; 2], key: [[f32; 6]; 2]) -> Vec<u32> {
+/// its mask of all six and material 3, its sky visibilities and chromatic tints, baked.
+fn two_cell_block(dirs: [[f32; 3]; 2], vis: [[f32; 6]; 2], tints: [[[f32; 3]; 6]; 2]) -> Vec<u32> {
     let faces = ChunkFaces {
         bricks: vec![(3, vec![1]), (9, vec![2])],
         glass: Vec::new(),
@@ -161,7 +143,7 @@ fn two_cell_block(dirs: [[f32; 3]; 2], vis: [[f32; 6]; 2], key: [[f32; 6]; 2]) -
         }
         b[cell + 6] = 3 | 0x3F << 16;
         b[cell + VIS_WORD..cell + VIS_WORD + 2].copy_from_slice(&visibility_words(vis[i]));
-        b[cell + KEY_WORD..cell + KEY_WORD + 2].copy_from_slice(&key_words(key[i]));
+        b[cell + TINT_WORD..cell + TINT_WORD + 2].copy_from_slice(&tint_words(tints[i]));
     }
     b
 }
@@ -232,19 +214,35 @@ fn assert_rides_the_fade(frames: &[Vec<u32>], from: &[u32], to: &[u32], what: &s
                     );
                 }
             }
-            for w in [VIS_WORD, KEY_WORD] {
-                let w = cell + w;
-                let (x, y) = (bytes(&a[w..w + 2]), bytes(&b[w..w + 2]));
-                let (p, q) = (bytes(&from[w..w + 2]), bytes(&to[w..w + 2]));
-                for k in 0..6 {
-                    let share = p[k].abs_diff(q[k]) as f32 / FADE as f32;
+            let w = cell + VIS_WORD;
+            let (x, y) = (bytes(&a[w..w + 2]), bytes(&b[w..w + 2]));
+            let (p, q) = (bytes(&from[w..w + 2]), bytes(&to[w..w + 2]));
+            for k in 0..6 {
+                let share = p[k].abs_diff(q[k]) as f32 / FADE as f32;
+                assert!(
+                    x[k].abs_diff(y[k]) as f32 <= share + 1.0,
+                    "{what}: word {w} byte {k} moved {} against {share} + 1",
+                    x[k].abs_diff(y[k])
+                );
+            }
+            assert_eq!(b[w + 1] & !0xFFFF, to[w + 1] & !0xFFFF, "{what}: the flags");
+            for f in 0..6 {
+                let (x, y) = (
+                    record_sky_tint(&a[cell..], f),
+                    record_sky_tint(&b[cell..], f),
+                );
+                let (p, q) = (
+                    record_sky_tint(&from[cell..], f),
+                    record_sky_tint(&to[cell..], f),
+                );
+                for (ch, step) in [(0usize, 1.0 / 7.0), (1, 1.0 / 15.0), (2, 1.0 / 7.0)] {
+                    let share = (q[ch] - p[ch]).abs() / FADE as f32;
                     assert!(
-                        x[k].abs_diff(y[k]) as f32 <= share + 1.0,
-                        "{what}: word {w} byte {k} moved {} against {share} + 1",
-                        x[k].abs_diff(y[k])
+                        (y[ch] - x[ch]).abs() <= share + step + 1e-5,
+                        "{what}: cell {cell} face {f} tint {ch} moved {} against {share} + {step}",
+                        (y[ch] - x[ch]).abs()
                     );
                 }
-                assert_eq!(b[w + 1] & !0xFFFF, to[w + 1] & !0xFFFF, "{what}: the flags");
             }
         }
     }
@@ -262,12 +260,12 @@ fn a_landing_moves_every_read_word_over_the_fade() {
     let old = two_cell_block(
         [[0.2, 0.4, 0.1], [3.0, 2.0, 1.0]],
         [[1.0, 0.0, 0.5, 0.25, 1.0, 0.1], [0.0; 6]],
-        [[0.0, 1.0, 0.5, 0.3, 0.0, 1.0], [1.0; 6]],
+        [[[1.0; 3]; 6], [[1.0, 0.2, 0.14]; 6]],
     );
     let new = two_cell_block(
         [[0.8, 0.1, 0.3], [0.5, 2.5, 4.0]],
         [[0.0, 1.0, 0.5, 0.75, 0.2, 0.9], [1.0; 6]],
-        [[1.0, 0.0, 0.5, 0.9, 1.0, 0.0], [0.0; 6]],
+        [[[0.14, 0.27, 1.0]; 6], [[1.0; 3]; 6]],
     );
     assert_rides_the_fade(&fade_frames(&old, &new, true), &old, &new, "a refinement");
 

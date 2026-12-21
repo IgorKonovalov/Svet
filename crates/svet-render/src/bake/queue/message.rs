@@ -218,9 +218,8 @@ pub(crate) struct FrameMessage {
     pub view: QueueView,
     /// The mirror's change list with each changed chunk's state ([`super::notes`]).
     pub notes: ShadowNotes,
-    /// [`BakeRun::sky`] and [`BakeRun::key`].
+    /// [`BakeRun::sky`].
     pub sky: u32,
-    pub key: Option<([f32; 3], f32)>,
     pub settings: StepSettings,
     pub arrivals: Vec<Arrival>,
     /// The fade stamps the render half wrote at apply since the last message, for the store's
@@ -240,7 +239,6 @@ impl FrameMessage {
             view,
             notes,
             sky,
-            key,
             settings,
             arrivals,
             landed,
@@ -253,7 +251,6 @@ impl FrameMessage {
             start,
             view,
             sky,
-            key,
             settings,
             ..self
         }

@@ -34,6 +34,9 @@ const LOOK_RATE: f32 = 2.5;
 #[derive(Clone, Copy, Debug)]
 pub struct Fly {
     pub camera: Camera,
+    /// Edge of one voxel in metres (`World::voxel_size`); scales flight and pan speed to keep
+    /// physical speed constant (Plan 0176).
+    voxel_size: f32,
     /// `R3` latched boost; it lets go once the move stick returns inside the dead zone.
     boost: bool,
     /// Multiplicative fly speed scale adjusted by mouse wheel while RMB is held (ADR-0124).
@@ -44,9 +47,20 @@ impl Fly {
     pub fn new(camera: Camera) -> Self {
         Self {
             camera,
+            voxel_size: World::DEFAULT_VOXEL_SIZE,
             boost: false,
             speed_scale: 1.0,
         }
+    }
+
+    /// Sets the world's voxel edge in metres so flight and pan speeds stay metric.
+    pub fn with_voxel_size(mut self, voxel_size: f32) -> Self {
+        self.voxel_size = if voxel_size.is_finite() && voxel_size > 0.0 {
+            voxel_size
+        } else {
+            World::DEFAULT_VOXEL_SIZE
+        };
+        self
     }
 
     /// Current multiplicative fly speed scale (`1.0` default, clamped to `0.1..=10.0`).
@@ -81,10 +95,11 @@ impl Fly {
         if rmb && input.scroll() != 0.0 {
             self.adjust_speed(input.scroll());
         }
+        let scale = World::DEFAULT_VOXEL_SIZE / self.voxel_size;
         if input.button_held(MouseButton::Middle) && !rmb {
             let [dx, dy] = input.mouse_delta();
             let (_, right, up) = self.camera.basis();
-            let pan = PAN_PER_COUNT * self.speed_scale;
+            let pan = PAN_PER_COUNT * scale * self.speed_scale;
             self.camera.position += (-right * dx as f32 + up * dy as f32) * pan;
         } else {
             look(&mut self.camera, input, dt);
@@ -108,7 +123,7 @@ impl Fly {
         let wish = forward * move_axis(input, KeyCode::KeyW, KeyCode::KeyS, Axis::MoveY)
             + right * move_axis(input, KeyCode::KeyD, KeyCode::KeyA, Axis::MoveX)
             + Vec3::Z * up.clamp(-1.0, 1.0);
-        let base = SPEED * self.speed_scale;
+        let base = SPEED * scale * self.speed_scale;
         let speed = if input.held(KeyCode::ShiftLeft) || self.boost {
             base * BOOST
         } else {
@@ -166,20 +181,25 @@ const EYE: f32 = 17.0;
 /// Walking speed: 128 fixed units (0.5 voxel) per tick, 3 m/s at 60 Hz.
 const WALK_WISH: f32 = 128.0;
 
-/// The body and limits of walk mode (Plan 0004's test parameters): a 0.6 m by 1.8 m cylinder
-/// that steps 0.4 m, climbs ledges up to 1.2 m and jumps about 0.6 m.
+/// Eye height above the foot in voxels for a world with `voxel_size`-metre voxels (`1.7 m`).
+pub fn eye_height_for(voxel_size: f32) -> f32 {
+    EYE * (World::DEFAULT_VOXEL_SIZE / voxel_size)
+}
+
+/// Walking horizontal wish in fixed units per tick for `voxel_size`-metre voxels (`3 m/s` at 60 Hz).
+pub fn walk_wish_for(voxel_size: f32) -> f32 {
+    WALK_WISH * (World::DEFAULT_VOXEL_SIZE / voxel_size)
+}
+
+/// The body and limits of walk mode at 10 cm voxels: a 0.6 m by 1.8 m cylinder that steps 0.4 m,
+/// climbs ledges up to 1.2 m and jumps about 0.6 m.
 pub fn walk_params() -> ControllerSettings {
-    ControllerSettings {
-        radius: 768,
-        height: 4608,
-        step_height: 1024,
-        climb_height: 3072,
-        climb_speed: 64,
-        gravity: -8,
-        max_fall: 1024,
-        jump_speed: 160,
-        ground_probe: 2,
-    }
+    ControllerSettings::default()
+}
+
+/// The body and limits of walk mode for a world whose voxels are `voxel_size` metres on an edge.
+pub fn walk_params_for(voxel_size: f32) -> ControllerSettings {
+    ControllerSettings::for_voxel_size(voxel_size)
 }
 
 /// Walk mode: a character body moved by the controller, the camera at its eye.
@@ -187,6 +207,8 @@ pub fn walk_params() -> ControllerSettings {
 pub struct Walk {
     pub controller: CharacterController,
     pub state: CharacterState,
+    /// Edge of one voxel in metres (`World::voxel_size`).
+    voxel_size: f32,
     /// Seconds not yet spent on ticks.
     pending: f32,
     /// The last tick found the body embedded, so `walk: embedded` prints once per episode.
@@ -196,8 +218,9 @@ pub struct Walk {
 impl Walk {
     /// A body whose eye is at the camera, or `None` when it would overlap the world there.
     pub fn at_camera(world: &World, camera: &Camera) -> Option<Self> {
-        let controller = CharacterController::new(walk_params());
-        let p = camera.position - Vec3::Z * EYE;
+        let voxel_size = world.voxel_size();
+        let controller = CharacterController::new(walk_params_for(voxel_size));
+        let p = camera.position - Vec3::Z * eye_height_for(voxel_size);
         let foot = p.to_array().map(|v| (v * FIXED_ONE as f32).floor() as i64);
         if overlaps(world, &controller.body(foot)) {
             return None;
@@ -205,22 +228,29 @@ impl Walk {
         Some(Self {
             controller,
             state: CharacterState::new(Fixed3(foot)),
+            voxel_size,
             pending: 0.0,
             embedded: false,
         })
     }
 
-    /// The tick input from held keys and the move stick: `W`/`S`/`A`/`D` walk along the
-    /// camera's heading at 3 m/s, the stick at 3 m/s times its response; `Space` or `South`
-    /// jumps and, held against a wall with a standable top within 1.2 m, climbs it.
+    /// The tick input from held keys and the move stick at 10 cm voxels: `W`/`S`/`A`/`D` walk
+    /// along the camera's heading at 3 m/s, the stick at 3 m/s times its response; `Space` or
+    /// `South` jumps and, held against a wall with a standable top within 1.2 m, climbs it.
+    #[cfg(test)]
     pub fn input(input: &Input, camera: &Camera) -> MoveInput {
+        Self::input_at(input, camera, World::DEFAULT_VOXEL_SIZE)
+    }
+
+    /// As [`Self::input`], scaled for a world whose voxels are `voxel_size` metres on an edge.
+    pub fn input_at(input: &Input, camera: &Camera, voxel_size: f32) -> MoveInput {
         let (forward, right, _) = camera.basis();
         let f = Vec2::new(forward.x, forward.y).normalize_or_zero();
         let r = Vec2::new(right.x, right.y).normalize_or_zero();
         let w = (f * move_axis(input, KeyCode::KeyW, KeyCode::KeyS, Axis::MoveY)
             + r * move_axis(input, KeyCode::KeyD, KeyCode::KeyA, Axis::MoveX))
         .clamp_length_max(1.0)
-            * WALK_WISH;
+            * walk_wish_for(voxel_size);
         let space = input.held(KeyCode::Space) || input.pad_held(PadButton::South);
         MoveInput {
             wish: [w.x.round() as i64, w.y.round() as i64],
@@ -247,7 +277,7 @@ impl Walk {
         while self.pending >= step && ticks < MAX_TICKS_PER_FRAME {
             self.pending -= step;
             ticks += 1;
-            lines.extend(self.tick(world, &Self::input(input, camera)));
+            lines.extend(self.tick(world, &Self::input_at(input, camera, self.voxel_size)));
         }
         if ticks == MAX_TICKS_PER_FRAME {
             self.pending = 0.0;
@@ -285,7 +315,8 @@ impl Walk {
 
     /// The eye position in voxels.
     pub fn eye(&self) -> Vec3 {
-        Vec3::from_array(self.state.foot.0.map(|v| v as f32 / FIXED_ONE as f32)) + Vec3::Z * EYE
+        Vec3::from_array(self.state.foot.0.map(|v| v as f32 / FIXED_ONE as f32))
+            + Vec3::Z * eye_height_for(self.voxel_size)
     }
 }
 
@@ -574,6 +605,7 @@ mod tests {
         let mut walk = Walk {
             controller: CharacterController::new(walk_params()),
             state: CharacterState::new(Fixed3([128, 128, 0])),
+            voxel_size: World::DEFAULT_VOXEL_SIZE,
             pending: 0.0,
             embedded: false,
         };
@@ -635,6 +667,7 @@ mod tests {
         let mut walk = Walk {
             controller: CharacterController::new(walk_params()),
             state: CharacterState::new(Fixed3([128, 128, -10 * 256])),
+            voxel_size: World::DEFAULT_VOXEL_SIZE,
             pending: 0.0,
             embedded: false,
         };
@@ -812,5 +845,32 @@ mod tests {
         let (_, right, up) = pan_fly.camera.basis();
         let expected = (-right * 50.0 + up * 25.0) * PAN_PER_COUNT;
         assert!((pan_fly.camera.position - expected).length() < 1e-4);
+    }
+
+    #[test]
+    fn five_cm_flight_and_walk_match_ten_cm_meters() {
+        let mut f5 = fly().with_voxel_size(0.05);
+        let mut input = Input::default();
+        input.key_down(KeyCode::KeyW);
+        f5.update(&input, 0.5);
+        // 3 m/s * 0.5 s = 1.5 m = 30 voxels at 0.05 m.
+        assert!((f5.camera.position.x * 0.05 - 1.5).abs() < 1e-4);
+
+        let w5 = floor_world().with_voxel_size(0.05);
+        let mut cam = camera_at(Vec3::new(1.0, 1.0, 40.0), 0.0);
+        let mut walk = Walk::at_camera(&w5, &cam).unwrap();
+        let idle = Input::default();
+        for _ in 0..30 {
+            walk.update(&w5, &idle, &mut cam, 1.0 / 60.0 + 1e-6);
+        }
+        assert!(walk.state.grounded);
+        assert_eq!(walk.state.foot.0[2], 0);
+        let x0 = walk.state.foot.0[0];
+        for _ in 0..60 {
+            walk.update(&w5, &input, &mut cam, 1.0 / 60.0 + 1e-6);
+        }
+        let dist_m = (walk.state.foot.0[0] - x0) as f32 / FIXED_ONE as f32 * 0.05;
+        assert!((dist_m - 3.0).abs() < 1e-4, "walked {dist_m} m");
+        assert!((cam.position.z * 0.05 - 1.7).abs() < 1e-4);
     }
 }

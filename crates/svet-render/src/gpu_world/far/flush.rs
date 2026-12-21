@@ -4,7 +4,7 @@
 //! changed level sun-term tiles, and writes the absent marks.
 
 use super::*;
-use crate::gpu_world::columns::COLUMN_CELLS;
+use crate::gpu_world::columns::{COLUMN_CELLS, SHEET_CELLS};
 
 /// The clip levels' top opaque material tiles (Plan 0034 Fix 2): an `r16uint` array texture
 /// of three layers, mip 0 only, matching [`columns::level_texture`]'s wrapped `(W*32) x (W*32)`
@@ -180,63 +180,64 @@ impl GpuWorld {
         self.write_marks(far);
     }
 
-    /// Writes level `k`'s column tile at `col` if it lies in the window: merges its clip chunks'
-    /// sheets, updates its absent mark, records the write in `SunTerms` and clears its level
-    /// store texels when its texels or mark changed. Returns whether a tile was written.
+    /// Flushes level `k`'s column tile at `col` if it lies in the window: merges its clip chunks'
+    /// sheets top-down, skips the GPU `level_columns` tile write when the merged top texels match
+    /// what is already in the wrapped slot (Plan 0161 Phase 3), updates its absent mark, and
+    /// notifies `SunTerms` / clears its level store texels only when the slot column, texels or
+    /// mark changed. Returns whether any GPU texture write ran (tile upload or store clear).
     fn flush_column(&mut self, far: &mut FarState, k: u8, col: [i32; 2], w: i32) -> bool {
         let l = usize::from(k) - 1;
         let min = far.min[l];
         if k > far.levels || !in_window([col[0], col[1], min[2]], min, w) {
             return false;
         }
-        let mut tile = [COLUMN_NONE; SHEET_CELLS];
-        let mut mat_tile = [0u16; SHEET_CELLS];
-        let track_mats = self.mats.has_liquid;
-        if let Some(s) = far.sheets[l].get(&col) {
-            for sheet in s.values() {
-                if track_mats && let Some(sm) = sheet.mat.as_ref() {
-                    for ((t, mt), (&v, &m)) in tile
-                        .iter_mut()
-                        .zip(mat_tile.iter_mut())
-                        .zip(sheet.z.iter().zip(sm.iter()))
-                    {
-                        if v > *t {
-                            *t = v;
-                            *mt = m;
-                        }
-                    }
-                } else {
-                    for (t, &v) in tile.iter_mut().zip(sheet.z.iter()) {
-                        *t = (*t).max(v);
-                    }
-                }
-            }
-            if s.is_empty() {
-                far.sheets[l].remove(&col);
-            }
-        }
-        columns::write_level_tile(&self.queue, &self.level_columns, w, l as u32, col, &tile);
-        if track_mats {
-            let mat_tex = self
-                .level_materials
-                .get_or_insert_with(|| level_material_texture(&self.device, w as u32));
-            write_level_material_tile(&self.queue, mat_tex, w, l as u32, col, &mat_tile);
+        if far.sheets[l].get(&col).is_some_and(BTreeMap::is_empty) {
+            far.sheets[l].remove(&col);
         }
         let marked = self.column_marked(far, k, col);
         let i = mark_slot(k, col, w);
-        if far.marks[i as usize] != u32::from(marked) {
+        let mark_changed = far.marks[i as usize] != u32::from(marked);
+        if mark_changed {
             far.marks[i as usize] = u32::from(marked);
             far.marks_dirty.push(i);
         }
-        if self.sun_terms().written_marked(
-            super::super::sun_term::SunTile { layer: k, col },
-            &tile,
-            marked,
-        ) {
-            columns::clear_level_store_tile(&self.queue, &self.level_store, w, l as u32, col);
+        let track_mats = self.mats.has_liquid;
+        let sheets = far.sheets[l].get(&col);
+        let device = &self.device;
+        let queue = &self.queue;
+        let level_columns = &self.level_columns;
+        let level_materials = &mut self.level_materials;
+        let res = far.column_cache.flush_column(
+            k,
+            col,
+            mark_changed,
+            track_mats,
+            sheets.into_iter().flat_map(BTreeMap::values),
+            |tile, mats| {
+                columns::write_level_tile(queue, level_columns, w, l as u32, col, tile);
+                if let Some(mats) = mats {
+                    let mat_tex = level_materials
+                        .get_or_insert_with(|| level_material_texture(device, w as u32));
+                    write_level_material_tile(queue, mat_tex, w, l as u32, col, mats);
+                }
+            },
+        );
+        if res.wrote_tile {
+            far.stats.columns_written += 1;
         }
-        far.stats.columns_written += 1;
-        true
+        let mut cleared_store = false;
+        if res.notify_sun
+            && self.sun_terms().written_marked_version(
+                super::super::sun_term::SunTile { layer: k, col },
+                res.version,
+                res.high,
+                marked,
+            )
+        {
+            columns::clear_level_store_tile(&self.queue, &self.level_store, w, l as u32, col);
+            cleared_store = true;
+        }
+        res.wrote_tile || cleared_store
     }
 
     /// Whether level `k`'s column `col` carries the absent mark: a clip chunk of the column

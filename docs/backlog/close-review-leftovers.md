@@ -4,7 +4,7 @@ Live, non-blocking technical follow-ups from closed plans that are not yet claim
 
 ## Plan 0142 (2026-12-15)
 
-- **`far_copies_hold` third `FAR_RULE` downsample check:** Add a third comparison arm in `apps/flythrough/tests/far_field_source.rs` checking `PlantedSource` coarse cells directly against world-downsampled `FAR_RULE` cells within 1 cell so an anchor/rotation bug cannot cancel out across shared helpers. **Pick up:** next edit to `svet-world` plant far copies or [Plan 0159](../plans/0159-one-forest-grown-trees-and-foliage-normals.md).
+- **`far_copies_hold` third `FAR_RULE` downsample check:** Add a third comparison arm in `apps/flythrough/tests/far_field_source.rs` checking `PlantedSource` coarse cells directly against world-downsampled `FAR_RULE` cells within 1 cell so an anchor/rotation bug cannot cancel out across shared helpers. **Pick up:** next edit to `svet-world` plant far copies or [Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md).
 
 ## Plan 0140 (2026-12-13)
 
@@ -33,7 +33,7 @@ Live, non-blocking technical follow-ups from closed plans that are not yet claim
 
 ## Plan 0121 (2026-12-03)
 
-- **Hills rock-band early-out bottom 7 layers:** Fix `OutdoorSource` rock-band early-out overlap with deep caverns in the lowest 7 layers on the next `outdoor_vector` re-pin ([Plan 0159](../plans/0159-one-forest-grown-trees-and-foliage-normals.md)).
+- **Hills rock-band early-out bottom 7 layers:** Fix `OutdoorSource` rock-band early-out overlap with deep caverns in the lowest 7 layers on the next `outdoor_vector` re-pin ([Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)).
 
 ## Plan 0120 (2026-12-09)
 

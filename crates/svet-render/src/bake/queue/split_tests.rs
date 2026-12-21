@@ -235,8 +235,6 @@ struct RigView {
     lod_radius: Option<i32>,
     full_radius: Option<i32>,
     sky: u32,
-    /// The key light each message carries ([`FrameMessage::key`]).
-    key: Option<([f32; 3], f32)>,
 }
 
 impl Default for RigView {
@@ -247,7 +245,6 @@ impl Default for RigView {
             lod_radius: None,
             full_radius: None,
             sky: 0,
-            key: None,
         }
     }
 }
@@ -363,7 +360,6 @@ impl Rig {
             view,
             notes: n,
             sky: self.view.sky,
-            key: self.view.key,
             settings: self.settings,
             arrivals: self.inbox.take(frame),
             landed: Vec::new(),
@@ -700,7 +696,6 @@ fn a_dig_job_is_planned_ahead_of_an_open_job_that_is_not_a_digs() {
             kept_bricks: KeptBricks::default(),
             samples,
             brick_samples: None,
-            key_only: false,
             tier: 0,
             class: JobClass::Other,
         }
@@ -715,7 +710,6 @@ fn a_dig_job_is_planned_ahead_of_an_open_job_that_is_not_a_digs() {
             mirror: &rig.shadow,
             world: &rig.world,
             sky: 0,
-            key: None,
         };
         let ctx = JobCtx {
             run: &run,
@@ -826,7 +820,6 @@ fn a_withdrawn_round_counts_in_what_the_estimate_reads() {
             first_word: 0,
             kept_bricks: KeptBricks::default(),
             brick_samples: None,
-            key_only: false,
             tier: 0,
             class: JobClass::Other,
         }
@@ -847,7 +840,6 @@ fn a_withdrawn_round_counts_in_what_the_estimate_reads() {
             mirror: &rig.shadow,
             world: &rig.world,
             sky: 0,
-            key: None,
         };
         let ctx = JobCtx {
             run: &run,
@@ -905,8 +897,6 @@ fn a_withdrawn_round_counts_in_what_the_estimate_reads() {
 /// every chunk.
 const BURIED: i32 = 4096;
 
-mod keys;
-use keys::sun as keys_sun;
 mod links;
 mod lister;
 mod routing;

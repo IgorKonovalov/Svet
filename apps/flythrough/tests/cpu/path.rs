@@ -14,7 +14,7 @@ use flythrough::path::{
 };
 use flythrough::report::{Recorder, RunReport, json};
 use flythrough::showcase::ShowcaseSource;
-use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity, Woods};
+use flythrough::trees::{ForestSource, TreeDensity, Woods};
 use svet_app::{KeyCode, MouseButton, PadButton};
 use svet_world::{AIR, ChunkCoord, MaterialId, VoxelCoord, WorldSource, layout::Chunk};
 
@@ -206,7 +206,7 @@ fn the_castle_sun_path_flies_in_air() {
     let stone = castle::stone_row(&table).expect("the castle's rows");
     let file = castle::fortress_vox_where(site.fortress, 4, site.tiles_meeting(lo, hi));
     let placements = castle::castle_prefabs_on(&file, &site, stone).expect("every index is mapped");
-    let forest = ForestSource::new(hills, TreeDensity::Sparse, LEAF_FILL);
+    let forest = flythrough::test_support::grown_set::forest(hills, TreeDensity::Sparse);
     let src = flythrough::castle_stamped(forest, &site, stone, placements);
     let chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
     let bad = rock_on(&CASTLE_SUN, |p| {
@@ -231,10 +231,9 @@ fn the_castle_sun_path_flies_in_air() {
 /// no sample of the path meets grass, soil, rock, bark or leaf.
 #[test]
 fn the_outdoor_path_flies_in_air() {
-    let src = ForestSource::new(
+    let src = flythrough::test_support::grown_set::forest(
         OutdoorSource::new(PATH_SEED),
         TreeDensity::Sparse,
-        LEAF_FILL,
     );
     let chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
     let bad = rock_on(&OUTDOOR, |p| {

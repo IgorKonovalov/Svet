@@ -15,8 +15,8 @@ use std::fmt::Write as _;
 use super::sky::AERIAL_XY;
 use super::*;
 use crate::bake::{
-    BRICK_WORDS, KEY_BAKED, KEY_WORD, SKY_STALE, STORE_FLAGS, STORE_TABLE, TABLE_COARSE,
-    TABLE_FADING, TABLE_FIRST, VIS_BAKED, VIS_WORD,
+    BRICK_WORDS, DIG_HELD_SHIFT, SKY_STALE, SKY_TINT_BAKED, STORE_FLAGS, STORE_TABLE, TABLE_COARSE,
+    TABLE_FADING, TABLE_FIRST, TINT_WORD, VIS_BAKED, VIS_WORD,
 };
 use crate::color::COLOR_WORDS;
 use crate::entities::ENTITY_STACK;
@@ -185,8 +185,9 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("VIS_WORD", VIS_WORD as u32),
     ("VIS_BAKED", VIS_BAKED),
     ("SKY_STALE", SKY_STALE),
-    ("KEY_WORD", KEY_WORD as u32),
-    ("KEY_BAKED", KEY_BAKED),
+    ("DIG_HELD_SHIFT", DIG_HELD_SHIFT),
+    ("TINT_WORD", TINT_WORD as u32),
+    ("SKY_TINT_BAKED", SKY_TINT_BAKED),
     // The probe slots' flags (`probes`).
     ("TOUCHED_BIT", TOUCHED_BIT),
     ("MOVED_BIT", MOVED_BIT),

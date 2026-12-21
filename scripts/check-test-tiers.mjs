@@ -44,7 +44,7 @@
 // than that is a tool: an example whose flags print under `--help` (Plan 0045).
 //
 // The profiles are read too: the `lavapipe` override's filter must be `binary(/^gpu_/)`, the
-// `quick` and `ci-windows` profiles' default-filter `not binary(/^gpu_/)`, the `gpu` profile's
+// `quick`, `ci-windows` and `ci-macos` profiles' default-filter `not binary(/^gpu_/)`, the `gpu` profile's
 // `binary(/^gpu_/)`, `gate` none, and `soak` and `full` `not test(/(^|::)reading::/)`.
 //
 // A test the config names (`test(=a::b::name)` in an override's filter, the quick tier's
@@ -232,6 +232,7 @@ for (const [profile, expected] of [
   ["soak", NOT_READING],
   ["full", NOT_READING],
   ["ci-windows", `not ${GPU}`],
+  ["ci-macos", `not ${GPU}`],
 ]) {
   if (defaults.get(profile) !== expected) {
     const want = expected === undefined ? "no default-filter" : `default-filter '${expected}'`;

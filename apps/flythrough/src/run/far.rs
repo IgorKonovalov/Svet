@@ -129,6 +129,19 @@ impl Run {
         let Some(gfx) = self.gfx.as_mut() else {
             return;
         };
+        let elapsed_ms =
+            first_ms.map(|f| (crate::app::ms_since(self.start) - f).max(0.0).round() as u64);
+        if let (Some(s), Some(ms)) = (streamer, elapsed_ms) {
+            let newly = self.far_step.record_fill_times(s, &gfx.mirror, ms);
+            for (idx, hit) in newly.into_iter().enumerate() {
+                if let Some(level_ms) = hit {
+                    println!(
+                        "far field: L{} filled {level_ms} ms after the first frame",
+                        idx + 1
+                    );
+                }
+            }
+        }
         let delta = self.far_step.step(
             on,
             levels,
@@ -140,8 +153,9 @@ impl Run {
         svet_render::debug::set_far_levels_view(&mut gfx.frame, levels_view);
         if let (Some(ball), Some(first)) = (delta.just_filled, first_ms) {
             println!(
-                "far field: filled {:.0} ms after the first frame (every level's ball of {ball} mirrored)",
-                crate::app::ms_since(self.start) - first
+                "far field: filled {:.0} ms after the first frame (every level's ball of {ball} mirrored; {})",
+                crate::app::ms_since(self.start) - first,
+                self.far_step.fill_times().format_levels(levels),
             );
         }
         if let Some(now_on) = delta.toggled {
@@ -230,6 +244,7 @@ impl Run {
         super::tables::set_sky_and_styles(
             &self.modes,
             self.args.mode,
+            self.args.profile,
             &mut gfx.frame,
             &mut gfx.tables,
         );

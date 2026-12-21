@@ -228,6 +228,45 @@ fn sky_ray(
     return tr;
 }
 
+// Chromatic sky ray for `bake.wgsl` (ADR-0131): identical to `sky_ray` on unglazed rays
+// (`!saw_t`, zero `tlookup` steps, returning `vec3(tr)`), and full metric RGB transmittance
+// `tr * T(L)` when crossing `TRANSLUCENT` glass so sunless stained glass bakes directional
+// RGB sky bleed into `TINT_WORD`.
+fn sky_ray_rgb(
+    p: vec3<f32>,
+    nf: vec3<f32>,
+    g: vec3<f32>,
+    lift: f32,
+    u: f32,
+    v: f32,
+    len: f32,
+    coarse: bool,
+    styles: bool,
+    end_is_sky: bool,
+) -> vec3<f32> {
+    let d = cosine_direction(g, u, v);
+    if (d.z <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let o = shadow_origin(p, nf) + g * lift;
+    skip_origin_cell = lift != 0.0;
+    absorb_on = styles;
+    absorb_tau = 0.0;
+    let open = sky_ray_open(o, d, len, coarse, styles, end_is_sky);
+    let saw_t = walk.saw_translucent;
+    let end_t = min(max(dot(march_end - o, d), 0.0), len);
+    absorb_on = false;
+    skip_origin_cell = false;
+    if (!open || (ENTITY_SHADOWS && entity_march(o, d, len).found)) {
+        return vec3<f32>(0.0);
+    }
+    let tr = exp(-absorb_tau);
+    if (saw_t && params.translucent_layers > 0u) {
+        return tr * clamp(translucent_transmit(o, d, end_t), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    return vec3<f32>(tr);
+}
+
 // A unit direction drawn uniformly over the solid angle of the disc of angular radius `r`
 // about unit `l` (the key light's, sky_light.wgsl, and the bake's key rays), from `u` and `v` in [0, 1): `1 - cos` taken as `2 sin^2(r / 2) u`, which
 // keeps its digits at the sun's 4.65 mrad.

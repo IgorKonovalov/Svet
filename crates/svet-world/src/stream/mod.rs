@@ -83,7 +83,10 @@ use crate::writer::Residency as ResidencyHandle;
 use clip::ClipPlan;
 use residency::{Job, Key, Refocus, ResidencyPlan, shell_offsets};
 pub use workers::{ChunkPrep, Prepared};
-use workers::{DemoteJob, Done, LodChunk, OverlayJob, Queue, Shared, SpillJob, lock, worker};
+use workers::{
+    DemoteJob, Done, LodChunk, OverlayJob, Queue, Shared, SpillJob, chunk_is_non_uniform, lock,
+    worker,
+};
 
 /// An edit overlay entry: the newest build of one chunk's mips.
 struct Overlaid {
@@ -102,6 +105,9 @@ pub struct Streamer {
     plan: ResidencyPlan,
     /// The clip levels' residency, when [`Residency::clip`] streams any.
     clip: Option<ClipPlan>,
+    /// The view last passed to [`Streamer::set_view`]; adopted by `plan.view` on refocus or a
+    /// turn past [`StreamView::STEP_COS`].
+    wanted_view: Option<StreamView>,
     /// Chunks with a spill write queued or running.
     spilling: HashSet<ChunkCoord>,
     /// Chunks whose spill write or read failed: not spilled, or not loaded, again.
@@ -125,10 +131,13 @@ pub struct Streamer {
 /// A chunk and its coordinate, held outside the store: loaded, or leaving it.
 type Held = (ChunkCoord, Arc<RwLock<Chunk>>);
 
+/// A loaded full chunk awaiting insertion, with whether its voxels are non-uniform.
+type LoadedFull = (ChunkCoord, Arc<RwLock<Chunk>>, bool);
+
 /// What one batch of finished jobs leaves for the store and the queue: full chunks to insert,
 /// those of them inserted outside the full band, and chunks to queue again if still wanted.
 struct Absorbed {
-    inserts: Vec<Held>,
+    inserts: Vec<LoadedFull>,
     outside: Vec<ChunkCoord>,
     requeue: Vec<ChunkCoord>,
     /// Finished coarse calls, in arrival order; `None` an `Unsupported` answer.
@@ -182,6 +191,7 @@ impl Streamer {
                 .clip
                 .filter(|c| c.levels > 0)
                 .map(ClipPlan::new),
+            wanted_view: None,
             cfg,
             shared,
             workers,
@@ -301,7 +311,9 @@ impl Streamer {
         if refocus == Refocus::Same {
             return self.turn_view();
         }
+        self.plan.view = self.wanted_view;
         let mut q = lock(&self.shared.queue);
+        q.coalesce_jobs();
         let u = &mut self.last_update;
         match refocus {
             Refocus::Same => {}
@@ -314,11 +326,13 @@ impl Streamer {
                 u.drained = self.plan.rebuild_jobs(&mut q.jobs);
             }
         }
-        u.jobs_after = q.jobs.len() as u64;
+        q.index_unboosted();
+        u.jobs_after = q.queued_len() as u64;
         if let Some(clip) = &mut self.clip {
             u.clip_queued = clip.refocus(
                 &self.plan.focus,
                 self.plan.residency.r_full,
+                self.plan.view,
                 self.plan.tick,
                 oracle(&self.plan),
                 &mut q.clip,
@@ -355,7 +369,9 @@ impl Streamer {
 
     fn rebuild_queue(&mut self) {
         let mut q = lock(&self.shared.queue);
+        q.coalesce_jobs();
         self.plan.rebuild_jobs(&mut q.jobs);
+        q.index_unboosted();
         drop(q);
         self.shared.wake.notify_all();
     }
@@ -367,9 +383,7 @@ impl Streamer {
             return;
         };
         let mut q = lock(&self.shared.queue);
-        // Descending order: insert before the first job with a smaller key.
-        let at = q.jobs.partition_point(|j| j.key > key);
-        q.jobs.insert(at, Job { key });
+        q.insert_job(key);
         drop(q);
         self.shared.wake.notify_one();
     }
@@ -545,7 +559,7 @@ impl Streamer {
     fn absorb_done(&mut self, world: &World, done: Vec<Done>, ev: &mut StreamEvents) -> Absorbed {
         let keep_full2 = self.plan.residency.keep_full2();
         let keep_lod2 = self.plan.residency.keep_lod2();
-        let mut inserts: Vec<Held> = Vec::new();
+        let mut inserts: Vec<LoadedFull> = Vec::new();
         let mut outside = Vec::new();
         let mut requeue = Vec::new();
         let mut clips = Vec::new();
@@ -558,6 +572,7 @@ impl Streamer {
                     chunk,
                     restored,
                     kept,
+                    non_uniform,
                     prepared,
                     taken,
                 } => {
@@ -583,7 +598,7 @@ impl Streamer {
                     if d > keep_full2 {
                         outside.push(coord);
                     }
-                    inserts.push((coord, chunk));
+                    inserts.push((coord, chunk, non_uniform));
                     ev.loaded.push((coord, Tier::Full));
                     ev.taken.push(taken);
                     if let Some(p) = prepared {
@@ -746,7 +761,7 @@ impl Streamer {
     fn commit_residency(
         &mut self,
         world: &World,
-        inserts: Vec<Held>,
+        inserts: Vec<LoadedFull>,
         outside: Vec<ChunkCoord>,
     ) -> (Vec<(ChunkCoord, Tier)>, Vec<Held>, Vec<ChunkCoord>) {
         let mut evict = Vec::new();
@@ -771,14 +786,16 @@ impl Streamer {
             let mut map = world.store.write_lock();
             if !inserts.is_empty() {
                 let mut pending = crate::store::lock(&world.store.pending);
-                for (coord, chunk) in inserts {
-                    if !pending.list.is_empty()
-                        && pending.apply(coord, &mut crate::store::write(&chunk))
-                    {
-                        placed.push(coord);
+                for (coord, chunk, mut non_uniform) in inserts {
+                    if !pending.list.is_empty() {
+                        let mut guard = crate::store::write(&chunk);
+                        if pending.apply(coord, &mut guard) {
+                            placed.push(coord);
+                            non_uniform = chunk_is_non_uniform(&guard);
+                        }
                     }
                     map.insert(coord, chunk);
-                    inserted_coords.push(coord);
+                    inserted_coords.push((coord, non_uniform));
                 }
             }
             for &(coord, tier) in &evict {
@@ -796,8 +813,9 @@ impl Streamer {
         }
         // Outside `world.store.write_lock()`: plan residency updates and LOD-map writes never
         // hold the global chunk-store write lock (Plan 0151 Phase 1).
-        for coord in inserted_coords {
+        for (coord, non_uniform) in inserted_coords {
             self.plan.set_resident(coord, Tier::Full);
+            self.plan.set_surface(coord, non_uniform);
             // A promotion: the insert moved the chunk's index entry to `Full`.
             world.drop_lod(coord);
         }
@@ -883,7 +901,7 @@ impl Streamer {
     pub fn stats(&self) -> StreamStats {
         let (queued, queued_clip, kept_chunks, kept_bytes) = {
             let q = lock(&self.shared.queue);
-            (q.jobs.len(), q.clip.len(), q.keep.len(), q.keep.bytes)
+            (q.queued_len(), q.clip.len(), q.keep.len(), q.keep.bytes)
         };
         let p = lock(&self.shared.persisted);
         let full = self.plan.resident_full;

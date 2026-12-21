@@ -10,7 +10,6 @@
 //! that stay are the shortcuts of ADR-0061's key table.
 
 use crate::cli::next_far_normal;
-use crate::edits::{DIG_RANGE, DIG_STEP};
 use crate::hud::menu::{AudioView, Group, RunView};
 use crate::hud::{self, HudRow, Modes};
 use svet_app::{Input, KeyCode, PadButton};
@@ -1098,22 +1097,22 @@ pub static TOGGLES: &[Toggle] = &[
         needs: None,
         number: Some(Number {
             step: |m, d| {
-                m.dig_radius =
-                    (m.dig_radius + i64::from(d) * DIG_STEP).clamp(DIG_RANGE.0, DIG_RANGE.1);
+                let (lo, hi) = m.dig_range();
+                m.dig_radius = (m.dig_radius + i64::from(d) * m.dig_step()).clamp(lo, hi);
             },
-            range: |_, _| {
-                let m = |r: i64| r as f64 / (10 * svet_world::FIXED_ONE) as f64;
-                format!("{:.1}..{:.1} m", m(DIG_RANGE.0), m(DIG_RANGE.1))
+            range: |m, _| {
+                let (lo, hi) = m.dig_range();
+                let to_m =
+                    |r: i64| r as f64 * f64::from(m.voxel_size) / svet_world::FIXED_ONE as f64;
+                format!("{:.1}..{:.1} m", to_m(lo), to_m(hi))
             },
         }),
         row: HudRow::Controls,
-        get: |m| {
-            format!(
-                "dig radius {:.1} m",
-                m.dig_radius as f64 / (10 * svet_world::FIXED_ONE) as f64
-            )
+        get: |m| format!("dig radius {:.1} m", m.dig_radius_m()),
+        flip: |m, _| {
+            let (_, hi) = m.dig_range();
+            m.dig_radius = (m.dig_radius + m.dig_step()).min(hi);
         },
-        flip: |m, _| m.dig_radius = (m.dig_radius + DIG_STEP).min(DIG_RANGE.1),
     },
     Toggle {
         press: Press::Menu,

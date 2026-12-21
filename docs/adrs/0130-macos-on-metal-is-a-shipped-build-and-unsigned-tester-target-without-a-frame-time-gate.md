@@ -1,8 +1,8 @@
 # ADR-0130: macOS on Metal is a shipped build and unsigned tester target without a frame-time gate
 
-> **Status:** proposed
+> **Status:** accepted, 2026-12-21
 > **Date:** 2026-12-20
-> **Related plan(s):** [Plan 0175](../plans/0175-macos-metal-build-ci-and-tester-archive.md)
+> **Related plan(s):** [Plan 0175](../plans/done/0175-macos-metal-build-ci-and-tester-archive.md)
 
 ## Context
 

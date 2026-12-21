@@ -41,8 +41,7 @@ fn surface(slots: &[[i32; 3]]) -> BTreeMap<[i32; 3], Vec<u32>> {
         r[6] = 1 | 0x3F << 16;
         r[VIS_WORD..VIS_WORD + 2]
             .copy_from_slice(&visibility_words([0.8, 0.8, 0.8, 0.8, 0.0, 0.9]));
-        r[KEY_WORD] = u32::MAX;
-        r[KEY_WORD + 1] = KEY_BAKED | 0xFFFF;
+        r[TINT_WORD..TINT_WORD + 2].copy_from_slice(&tint_words([[0.14, 0.27, 1.0]; 6]));
     };
     for b in slots {
         let run = (block[brick_slot(*b)] >> 11) as usize;
@@ -338,11 +337,11 @@ fn a_kept_face_with_no_sky_value_takes_no_held_value_under_depth() {
 
 /// A kept brick the box touches (the wall's, [`faces`]) after [`apply_held`]: its dig face's
 /// direction (+x) reads the held estimate to half a byte, the ground's up face beside the hole,
-/// which the dig did not make, reads its old record's 0.9 (to the byte), the record's key
-/// words are gone (`KEY_BAKED` clear: the old surface's key light is not the hole's) and the
+/// which the dig did not make, reads its old record's 0.9 (to the byte), the record's chromatic
+/// sky tint is cleared (`SKY_TINT_BAKED` clear: neutral until the re-bake lands) and the
 /// record is not sky-stale (the light pass reads it as a record).
 #[test]
-fn a_held_record_keeps_no_key_words_and_is_not_stale() {
+fn a_held_record_clears_sky_tint_and_is_not_stale() {
     let words = surface(&[[2, 2, 3], [0, 2, 3]]);
     let (faces, [floor, wall]) = faces();
     let held = held_visibilities(
@@ -362,7 +361,7 @@ fn a_held_record_keeps_no_key_words_and_is_not_stale() {
     );
     let mut block = words[&[0, 0, 0]].clone();
     let run = (block[usize::from(wall)] >> 11) as usize;
-    assert_ne!(block[run - BRICK_WORDS + KEY_WORD + 1] & KEY_BAKED, 0);
+    assert!(record_sky_tint_baked(&block[run - BRICK_WORDS..run]));
     apply_held(&mut block, &held, BRICK_WORDS);
     let r = &block[run - BRICK_WORDS..run];
     let got = record_visibility(r, 1).expect("a visibility");
@@ -370,7 +369,7 @@ fn a_held_record_keeps_no_key_words_and_is_not_stale() {
         (got - decode_sky_byte(encode_sky_byte(side))).abs() < 1e-6,
         "kept brick +x {got} against {side}"
     );
-    assert_eq!(r[KEY_WORD + 1] & KEY_BAKED, 0);
+    assert!(!record_sky_tint_baked(r));
     assert!(!record_sky_stale(r));
 }
 

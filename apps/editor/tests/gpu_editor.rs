@@ -994,3 +994,151 @@ fn live_vox_import_stamps_and_renders_new_palette_without_resetting_scene() {
 
     let _ = std::fs::remove_file(&vox_path);
 }
+
+/// Plan 0171 Phase 3 (`< 10 s` on lavapipe): `svet-editor` renders cleanly with the `Profiler`
+/// dock tab open on a live world, populates real `FRAME_PASSES` + `gpu:egui` pass durations in
+/// the typed snapshot, draws the graph/timeline/GPU pass bars, and freezes/steps cleanly.
+#[test]
+fn profiler_tab_open_renders_live_world_and_gpu_passes() {
+    use svet_render::FRAME_PASSES;
+    use svet_runtime::profiler::ProfilerControl;
+
+    let Some(adapter) = svet_render::test_support::any_adapter() else {
+        return;
+    };
+    let args = flythrough::cli::parse_args_from(
+        [
+            "--headless",
+            "--level",
+            "--render",
+            "160x90",
+            "--upscaler",
+            "off",
+            "--pre-roll",
+            "off",
+            "--near",
+            "0",
+            "--coarse",
+            "0",
+        ]
+        .map(String::from)
+        .to_vec(),
+    )
+    .expect("parses");
+    let fly: Flythrough =
+        flythrough::setup::flythrough(flythrough::app::start_clock(), args).expect("flythrough");
+    let surface_size = [800, 480];
+    let mut editor = Editor::new(fly);
+    editor.set_profiler_active(true);
+    editor.set_profiler_recording(true);
+
+    let (features, limits) = editor.device_request(&adapter);
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        required_features: features,
+        required_limits: limits,
+        ..Default::default()
+    }))
+    .expect("a device");
+    let gpu = Gpu {
+        adapter,
+        device,
+        queue,
+        surface_format: FORMAT,
+        surface_color_space: None,
+        size: surface_size,
+    };
+    editor.init(&gpu);
+    let surface = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("surface"),
+        size: wgpu::Extent3d {
+            width: surface_size[0],
+            height: surface_size[1],
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: FORMAT,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = surface.create_view(&wgpu::TextureViewDescriptor::default());
+    let input = Input::default();
+
+    // Run enough frames for both the world PassTimer and egui PassTimer to resolve timestamps.
+    for _ in 0..6 {
+        assert_eq!(
+            editor.frame(&gpu, &input, 1.0 / 60.0, &view),
+            Flow::Continue
+        );
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    }
+    let egui_ms = editor
+        .read_egui_gpu_ms()
+        .expect("egui GPU PassTimer should report on adapter with TIMESTAMP_QUERY");
+    assert!(
+        egui_ms > 0.0 && egui_ms.is_finite(),
+        "expected finite positive egui GPU pass duration, got {egui_ms}"
+    );
+    // One more frame so the updated egui_gpu_ms flows into ProfilerUi::draw().
+    assert_eq!(
+        editor.frame(&gpu, &input, 1.0 / 60.0, &view),
+        Flow::Continue
+    );
+    let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+
+    assert!(editor.profiler_active());
+    let snap = editor
+        .last_profiler_snapshot()
+        .expect("Profiler tab open must populate typed snapshot");
+    assert!(
+        snap.frames.len() >= 3,
+        "expected >= 3 recorded frames, got {}",
+        snap.frames.len()
+    );
+    let active = editor
+        .model()
+        .profiler
+        .active_frame()
+        .expect("active frame present");
+    assert!(active.wall_ms > 0.0 && active.wall_ms.is_finite());
+    assert!(
+        active
+            .gpu_pass_ms("egui")
+            .is_some_and(|ms| ms > 0.0 && ms.is_finite()),
+        "active frame must contain positive gpu:egui pass duration: {:?}",
+        active.gpu_passes
+    );
+    assert!(
+        active.gpu_total_ms() > 0.0,
+        "active frame must have positive total GPU pass time"
+    );
+    assert!(
+        editor
+            .model()
+            .profiler
+            .last_rendered_passes
+            .iter()
+            .any(|(n, ms)| n == "gpu:egui" && *ms > 0.0),
+        "rendered GPU pass bars must include positive gpu:egui"
+    );
+    let rendered_len = editor.model().profiler.last_rendered_passes.len();
+    assert!(
+        rendered_len == FRAME_PASSES.len() + 1 || rendered_len == 1,
+        "rendered GPU pass bars should contain FRAME_PASSES + gpu:egui (or gpu:egui when frame timer waits), got {rendered_len}"
+    );
+    assert!(editor.model().profiler.last_graph_rect.is_some());
+    assert!(editor.model().profiler.timeline.last_plot_rect.is_some());
+
+    // Freeze and step cleanly on live GPU session.
+    assert_eq!(
+        editor.send_profiler_control(ProfilerControl::Freeze),
+        Ok(None)
+    );
+    assert!(editor.model().profiler.frozen);
+    editor.model_mut().profiler.step_selected(-1);
+    assert_eq!(
+        editor.frame(&gpu, &input, 1.0 / 60.0, &view),
+        Flow::Continue
+    );
+}

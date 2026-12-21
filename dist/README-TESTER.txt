@@ -16,9 +16,13 @@ Running it
 
 Linux:    unpack the archive, open a terminal in the folder and run ./svet-tester
 Windows:  unpack the zip (right-click, "Extract All"), open the folder and run svet-tester.exe
+macOS:    unpack the archive, open Terminal in the folder, run `xattr -cr .` once to clear
+          Gatekeeper quarantine, and run ./svet-tester
 
 Windows warns about an unrecognised app ("Windows protected your PC"), because the programs
-are not code-signed. Click "More info", then "Run anyway".
+are not code-signed. Click "More info", then "Run anyway". On macOS, archives are ad-hoc
+signed rather than notarised; running `xattr -cr .` in the unpacked folder clears the browser
+quarantine attribute so macOS lets the binaries start.
 
 
 The menu
@@ -129,7 +133,8 @@ We know about these; no need to report them, though a note on how bad they look 
 What it needs
 -------------
 
-  A 64-bit x86 machine and a graphics card with up-to-date drivers.
+  A 64-bit machine (x86_64 on Linux/Windows; Apple Silicon or Intel on macOS) and a graphics
+  card with up-to-date drivers.
 
   Linux:    a Vulkan driver (Mesa's RADV or ANV, or NVIDIA's) and the Vulkan loader
             (libvulkan.so.1, package "libvulkan1" or "vulkan-icd-loader"); ALSA (libasound.so.2)
@@ -137,6 +142,8 @@ What it needs
             need glibc @GLIBC_FLOOR@ or later. Release archives are built on Ubuntu 22.04,
             so Ubuntu 22.04, Debian 12, Fedora 36 and newer releases run them.
   Windows:  Windows 10 or 11 with a DirectX 12 or Vulkan driver.
+  macOS:    macOS 13 (Ventura) or later on Apple Silicon (macos-aarch64) or Intel
+            (macos-x86_64) with Metal; no extra drivers or libraries are needed.
 
 Licences: the engine is MIT OR Apache-2.0 (LICENSE-MIT, LICENSE-APACHE); the libraries it
 uses are listed with their licences in THIRD-PARTY-NOTICES.txt.

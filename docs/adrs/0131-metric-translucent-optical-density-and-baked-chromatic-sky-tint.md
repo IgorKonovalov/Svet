@@ -1,8 +1,8 @@
 # ADR-0131: Metric translucent optical density and baked 6-face chromatic sky tint
 
-> **Status:** proposed
+> **Status:** accepted
 > **Date:** 2026-12-20
-> **Related plan(s):** [Plan 0176](../plans/0176-five-centimetre-world-readiness-and-chromatic-sky-bleed.md), [Plan 0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)
+> **Related plan(s):** [Plan 0176](../plans/done/0176-five-centimetre-world-readiness-and-chromatic-sky-bleed.md), [Plan 0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)
 
 ## Context
 
@@ -43,4 +43,8 @@ Append six `32-bit` `rgb9e5` directional sky-transmittance words to every cell r
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above. Dated. Never rewrite the body.)_
+**Accepted 2026-12-21 (Plan 0176 close):**
+
+- **Metric optical density and `5 cm` parity (`93cdf43b`, `4a303427`):** `Params::voxel_size` replaces unused `_pad_face` (`+0 B`); `glass_dm_per_voxel()` and `glass_path_cap()` normalize `TRANSLUCENT` transmittance across `hit.wgsl`, `walk.wgsl`, `sky_light.wgsl`, `light.wgsl` and `bake.wgsl` (`<= 1/255` agreement between `0.05 m` and `0.10 m` worlds, `0.0000 %` pixel drift on unglazed `0.10 m` goldens).
+- **Baked 6-face chromatic sky tint and coplanar RGB smoothing (`1a151bdc`, `1504ec7d`, `416fd58e`):** Retired `ADR-0079` `bake/queue/keys.rs` / `KEY_WORD` / `FACE_KEY_ONLY` / `KEY_BAKE_RAYS`, moved `DIG_HELD` to `r[VIS_WORD + 1]` bits `20..25`, and packed 6-face `R3G4B3` tints into `TINT_WORD` (`r[9..11]`, `SKY_TINT_BAKED = 1 << 31`, `BRICK_WORDS == 11` unchanged, `JOB_BYTES 48 -> 32 B`, `+0 B` frame targets, `+0` knobs). During Plan 0176 Phase 4, raw per-brick single-pane rays under multi-colored lancet mosaics showed brick-scale chromatic polka-dots and coarse dark patches; `crates/svet-render/src/bake/smooth.rs` added coplanar intensity-gated 3-channel RGB sky smoothing (`4` near / `5` coarse passes in `sqrt((r+g+b)/3)` space) scoped strictly to tinted surfaces and their continuous coplanar components while keeping unglazed exterior surfaces bit-identical (`SKY_TINT_BAKED == 0`).
+- **Measured frame cost and LOC (`f4ac304d -> f2a4086d`, `c59e2b04 -> 3dcbddbc`):** On RTX 3080 Laptop (`1920 x 1080`, `--settle-far`, ABBA loaded: indicative), Floor `gpu:light` reads `1.103 ms` castle nave / `1.554 ms` forest (`<= 4.0 ms`), Denoise (`temporal + atrous`) reads `1.099` / `1.070 ms` (`<= 2.0 ms`, `temporal` `+0.018..+0.064 ms`), `gpu:bake` p50 reads `0.990–0.999 ms` (`<= 1.0 ms`), and Rich GPU sum reads `7.803` / `10.407 ms` (`<= 16.6 ms`); RADV RENOIR `Portable` 720p re-read is owed in the post-merge night batch. Workspace functional LOC moved `+223` (`179,317 -> 179,540`: `+130` Rust code, `+93` WGSL) rather than the `~500+` net removal projected above: Phase 3's KeyFar retirement cut `-135` LOC (`svet-render` Rust code `-49` net even after `bake/smooth.rs`), offset by Phase 1's cross-crate `voxel_size` scaling (`flythrough` `+113`, `svet-sim` `+58`, `svet-runtime` `+8`).

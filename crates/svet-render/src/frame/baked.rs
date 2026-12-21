@@ -300,7 +300,7 @@ impl Frame {
                 shader_frame: self.state.frame,
                 far_normal: self.state.look.far_normal,
             };
-            let (sky, key) = (self.bake_sky(), self.bake_key());
+            let sky = self.bake_sky();
             self.baked.messages += 1;
             let frame = self.baked.messages;
             let msg = crate::bake::FrameMessage {
@@ -309,7 +309,6 @@ impl Frame {
                 view: view.clone(),
                 notes,
                 sky,
-                key,
                 settings,
                 arrivals: self.baked.inbox.take(frame),
                 landed: self.baked.lists.report(frame),
@@ -383,22 +382,16 @@ impl Frame {
             } else {
                 0
             }
-            | if self.state.styles.is_empty() {
-                0
-            } else {
+            | if self.has_shadow_styles() {
                 BAKE_SKY_STYLES
+            } else {
+                0
             }
             | if self.state.hooks.sky_end_is_sky {
                 BAKE_SKY_END_IS_SKY
             } else {
                 0
             }
-    }
-
-    /// The key light the bake's key rays aim at: `None` (ADR-0122: direct sun shadows are
-    /// traced in 3D, never baked into the light store).
-    pub(super) fn bake_key(&self) -> Option<([f32; 3], f32)> {
-        None
     }
 
     /// The frame parameters a bake dispatches with: no view but the LOD walk's camera chunk,
@@ -709,7 +702,6 @@ impl<'a> LightStoreMut<'a> {
             mirror: &none,
             world,
             sky: self.frame.bake_sky(),
-            key: self.frame.bake_key(),
         };
         let gpu_run = crate::bake::GpuRun {
             device,
@@ -955,7 +947,6 @@ impl<'a> LightStoreMut<'a> {
             mirror: &none,
             world,
             sky: self.frame.bake_sky(),
-            key: self.frame.bake_key(),
         };
         let gpu_run = crate::bake::GpuRun {
             device,

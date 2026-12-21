@@ -55,7 +55,7 @@ pub(crate) struct Params {
     pub(crate) lighting: u32,
     pub(crate) window_min: [i32; 3],
     /// The mirror's voxel edge in metres ([`GpuWorld::voxel_size`]), available to every frame
-    /// pass even with no sky set (ADR-0029, ADR-0131).
+    /// pass even with no sky set (ADR-0029, ADR-0131, Plan 0176 Phase 2).
     pub(crate) voxel_size: f32,
     pub(crate) window_size: [i32; 3],
     /// Pads `window_size` to 16 bytes (WGSL's `vec3<i32>` alignment for `size` after it).
@@ -257,6 +257,12 @@ pub const SHADOW_AS_BRICK: u32 = 1;
 /// ([`shadow_absorb`]). The lamp's and the list's rays, a primary ray and the bake's emissive
 /// rays see the voxels.
 pub const SHADOW_ABSORB: u32 = 2;
+
+/// A material style word's bit ([`Frame::set_material_styles`]): primary hits on this material
+/// shade with the stateless 27-count gradient normal (`gradient27_normal`) at every distance even
+/// under [`NormalMode::Face`], leaving adjacent non-styled materials with crisp face normals
+/// (Plan 0159 Phase 2).
+pub const SMOOTH_NORMAL: u32 = 4;
 
 /// Where a [`SHADOW_ABSORB`] style word holds its sigma, in thousandths a voxel.
 pub const SHADOW_SIGMA_SHIFT: u32 = 8;

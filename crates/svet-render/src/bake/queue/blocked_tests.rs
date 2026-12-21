@@ -215,7 +215,6 @@ impl Rig {
             view,
             notes: n,
             sky: 0,
-            key: None,
             settings: self.settings,
             arrivals: self.inbox.take(self.frame),
             landed: Vec::new(),
