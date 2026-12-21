@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use flythrough::outdoor::{BARK, FOREST, LEAF, OutdoorSource};
-use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity, Woods};
+use flythrough::trees::{ForestSource, TreeDensity, Woods};
 use svet_world::decorate::chunk_hash;
 use svet_world::plant::Planting;
 use svet_world::plant::z_turn;
@@ -55,17 +55,43 @@ fn same_in_any_order(source: &ForestSource, coords: &[ChunkCoord]) {
     assert_eq!(threaded, up, "4 threads");
 }
 
-/// The hills with classic trees at `forest` over 4 x 4 x 2 chunks, built ascending,
-/// descending and on 4 threads, give equal hashes per chunk, and each chunk equals a
-/// brute-force stamp of every tree into one array over the hills' own chunks.
+/// The hills with the default grown forest at `forest` over 4 x 4 x 2 chunks, built ascending,
+/// descending and on 4 threads, give equal hashes per chunk; and a single-layer `PlantedSource`
+/// over the fixture tree equals a brute-force stamp of every placement into one array.
 #[test]
 fn planting_is_the_same_in_any_chunk_order() {
-    let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
-    let ext = forest_block(&source);
-    let coords = ext.coords();
-    same_in_any_order(&source, &coords);
+    use svet_world::plant::{Layer, PlantedSource, Scattered};
+    use svet_world::scatter::PlantSurface;
 
-    // The brute force: the hills' chunks, then every tree in the list's order.
+    let grown = grown_set::forest(OutdoorSource::new(1), TreeDensity::Forest);
+    let ext = forest_block(&grown);
+    let coords = ext.coords();
+    same_in_any_order(&grown, &coords);
+
+    // Brute-force stamp equality against `PlantedSource` on a plain single-layer fixture tree
+    // (no drapes, footings or per-crown remaps).
+    #[derive(Clone, Copy)]
+    struct BoxSurface(OutdoorSource);
+    impl PlantSurface for BoxSurface {
+        fn sample(&self, _layer: u8, xy: [i32; 2]) -> Option<(i32, u16)> {
+            let [lo, hi] = flythrough::trees::tree_box();
+            if !(0..2).all(|k| (lo[k]..hi[k]).contains(&xy[k])) {
+                return None;
+            }
+            Some((self.0.height(xy[0], xy[1]), u16::MAX))
+        }
+    }
+    let hills = OutdoorSource::new(1);
+    let layer = Layer {
+        cell_log2: flythrough::trees::TREE_CELL_LOG2,
+        radius: flythrough::trees::TREE_RADIUS,
+        cross: vec![],
+        items: vec![fir()],
+        mixes: Vec::new(),
+    };
+    let scattered = Scattered::new(1, vec![layer], BoxSurface(hills)).expect("one layer");
+    let planted = PlantedSource::new(hills, scattered);
+
     let lo = ext.min.min_voxel().0;
     let size = ext.size().map(|s| s * CHUNK_EDGE);
     let idx = |v: [i32; 3]| -> usize {
@@ -75,7 +101,7 @@ fn planting_is_the_same_in_any_chunk_order() {
     let mut want = vec![AIR; size.iter().map(|&s| s as usize).product()];
     for &c in &coords {
         let mut chunk = Chunk::default();
-        source.base().chunk(c, &mut chunk);
+        hills.chunk(c, &mut chunk);
         let b = c.min_voxel().0;
         for z in 0..CHUNK_EDGE {
             for y in 0..CHUNK_EDGE {
@@ -87,14 +113,18 @@ fn planting_is_the_same_in_any_chunk_order() {
         }
     }
     let mut stamped = 0u64;
-    for t in source.placements() {
-        let [tlo, thi] = t.bounds();
+    let plants = planted.plants(
+        [lo[0] - 64, lo[1] - 64],
+        [lo[0] + size[0] + 64, lo[1] + size[1] + 64],
+    );
+    for p in &plants {
+        let (prefab, tlo, thi) = planted.placed(p);
         let a = [0, 1, 2].map(|k| tlo[k].max(lo[k]));
         let b = [0, 1, 2].map(|k| thi[k].min(lo[k] + size[k] - 1));
         for z in a[2]..=b[2] {
             for y in a[1]..=b[1] {
                 for x in a[0]..=b[0] {
-                    if let Some(m) = t.local([x - tlo[0], y - tlo[1], z - tlo[2]]) {
+                    if let Some(m) = prefab.get([x - tlo[0], y - tlo[1], z - tlo[2]]) {
                         want[idx([x, y, z])] = m;
                         stamped += 1;
                     }
@@ -105,7 +135,7 @@ fn planting_is_the_same_in_any_chunk_order() {
     assert!(stamped > 10_000, "{stamped} tree voxels in the block");
     for &c in &coords {
         let mut chunk = Chunk::default();
-        source.chunk(c, &mut chunk);
+        planted.chunk(c, &mut chunk);
         let b = c.min_voxel().0;
         let mut differ = 0u64;
         for z in 0..CHUNK_EDGE {
@@ -524,13 +554,14 @@ fn new_species_rows_are_deterministic_connected_and_have_porous_far_copies() {
     use flythrough::trees::species::{ROWS, clusters, grow};
     use svet_world::Rot;
     // Per-species one-piece, height and porous far-copy checks on seed 1 (cached in `grown_set`).
-    let ranges: [(usize, std::ops::RangeInclusive<i32>); 6] = [
+    let ranges: [(usize, std::ops::RangeInclusive<i32>); 7] = [
         (5, 110..=215),  // scots pine
         (6, 120..=225),  // lodgepole pine
         (7, 65..=140),   // scrub pine
         (8, 110..=225),  // silver birch
         (9, 95..=210),   // weeping willow
         (10, 125..=245), // spreading oak
+        (11, 90..=180),  // blue spruce
     ];
     for (index, heights) in &ranges {
         class_is_one_piece(*index, 1..2, heights.clone());

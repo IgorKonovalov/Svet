@@ -142,8 +142,6 @@ pub struct Modes {
     pub beacon_intensity: f32,
     pub(crate) clock: crate::daylight::Clock,
     pub(crate) leaf_shadow: crate::LeafShadow,
-    pub(crate) leaf_normal: crate::LeafNormal,
-    pub(crate) leaf_normal_explicit: bool,
     /// The colour layers drawn (`RenderSettings::color`; the menu's `voxel color` row).
     pub color: svet_render::settings::ColorLayers,
     /// The scene's colour rows at their picks (`crate::color_preset`); the frame draws them
@@ -373,8 +371,6 @@ impl Modes {
             beacon_intensity: crate::beacons::INTENSITY,
             clock: crate::daylight::Clock::default(),
             leaf_shadow: crate::LeafShadow::default(),
-            leaf_normal: crate::LeafNormal::default(),
-            leaf_normal_explicit: false,
             color: svet_render::settings::ColorLayers::default(),
             bloom: crate::cli::settings::BloomArgs::of(&svet_render::RenderSettings::default()),
             aerial: svet_render::RenderSettings::default().aerial,
@@ -774,7 +770,6 @@ impl Modes {
             let _ = write!(out, ", sky rays {}, ", l.sky_rays);
             super::media::write_media_words(out, self.aerial, &self.media, self.sun_z());
             out.push_str(self.leaf_shadow.words());
-            out.push_str(self.leaf_normal.words(self.leaf_normal_explicit));
             if l.entity_sun_shadow != svet_render::settings::EntitySunShadow::default() {
                 let _ = write!(out, "entity sun shadow {}, ", l.entity_sun_shadow.name());
             }

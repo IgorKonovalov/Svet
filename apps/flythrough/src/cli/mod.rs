@@ -901,8 +901,6 @@ impl Args {
         m.sky = self.sky_on();
         m.clock = self.outdoor.clock;
         m.leaf_shadow = self.outdoor.leaf_shadow;
-        m.leaf_normal = self.outdoor.leaf_normal;
-        m.leaf_normal_explicit = self.outdoor.leaf_normal_explicit;
         m.media = self.media();
         self.color_modes(&mut m);
         m.dump_black = self.outdoor.dump_black;

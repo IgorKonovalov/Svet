@@ -266,8 +266,8 @@ pub const GROUND_ROWS: [(&str, [f32; 3]); 5] = [
 ];
 
 /// Additional pine and broadleaf species' leaf palettes appended after [`GROUND_ROWS`]
-/// (`outdoor::PINE_LEAVES` through `outdoor::OAK_LEAVES`, Plan 0159).
-pub const EXTRA_SPECIES_ROWS: [(&str, [f32; 3]); 18] = [
+/// (`outdoor::PINE_LEAVES` through `outdoor::BLUE_SPRUCE_LEAVES`, Plan 0159).
+pub const EXTRA_SPECIES_ROWS: [(&str, [f32; 3]); 21] = [
     ("scots pine leaf 1", [0.07, 0.18, 0.09]),
     ("scots pine leaf 2", [0.09, 0.21, 0.10]),
     ("scots pine leaf 3", [0.05, 0.14, 0.08]),
@@ -286,6 +286,9 @@ pub const EXTRA_SPECIES_ROWS: [(&str, [f32; 3]); 18] = [
     ("oak leaf 1", [0.10, 0.22, 0.06]),
     ("oak leaf 2", [0.15, 0.24, 0.06]),
     ("oak leaf 3", [0.07, 0.17, 0.05]),
+    ("blue spruce leaf 1", [0.10, 0.23, 0.21]),
+    ("blue spruce leaf 2", [0.15, 0.29, 0.26]),
+    ("blue spruce leaf 3", [0.07, 0.18, 0.17]),
 ];
 
 /// The species' rows appended after `leaf 3` ([`outdoor_materials`]): five palettes of three
@@ -355,59 +358,21 @@ impl LeafShadow {
     }
 }
 
-/// How outdoor foliage (`outdoor::ALL_LEAF_ROWS`) computes shading normals (`--leaf-normal`,
-/// Plan 0159 Phase 2 trial arm): crisp cube face normals (`Flat`), or stateless 27-count
-/// gradient normals (`Smooth`, `svet_render::settings::SMOOTH_NORMAL`) on leaf rows only.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LeafNormal {
-    /// Foliage keeps cube face normals up close (default).
-    #[default]
-    Flat,
-    /// Foliage shades with `gradient27_normal` at every distance; bark and rock stay crisp.
-    Smooth,
-}
-
-impl LeafNormal {
-    pub const ALL: [Self; 2] = [Self::Flat, Self::Smooth];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Flat => "flat",
-            Self::Smooth => "smooth",
-        }
-    }
-
-    pub fn next(self) -> Self {
-        match self {
-            Self::Flat => Self::Smooth,
-            Self::Smooth => Self::Flat,
-        }
-    }
-
-    /// The banner's words after `leaf shadow`: shown whenever `Smooth` is active or `explicit`
-    /// is set (`--leaf-normal` passed or toggled live).
-    pub fn words(self, explicit: bool) -> &'static str {
-        match (self, explicit) {
-            (Self::Smooth, _) => "leaf normal smooth, ",
-            (Self::Flat, true) => "leaf normal flat, ",
-            (Self::Flat, false) => "",
-        }
-    }
-}
-
 /// The renderer's style words for [`outdoor_materials`] (`Frame::set_material_styles`):
 /// `SHADOW_AS_BRICK` on every row of `outdoor::ALL_LEAF_ROWS` under [`LeafShadow::Brick`],
-/// `shadow_absorb(LEAF_SIGMA)` under [`LeafShadow::Absorb`], and `SMOOTH_NORMAL` under
-/// [`LeafNormal::Smooth`]. Never sets any style bit on rock, bark, soil, or masonry.
-pub fn outdoor_styles_for(leaf: LeafShadow, normal: LeafNormal) -> Vec<u32> {
+/// `shadow_absorb(LEAF_SIGMA)` under [`LeafShadow::Absorb`], and `SMOOTH_NORMAL` when
+/// `smooth_foliage` is set (`Profile::Rich` only, ADR-0090, Plan 0159). Never sets any style
+/// bit on rock, bark, soil, or masonry.
+pub fn outdoor_styles_for(leaf: LeafShadow, smooth_foliage: bool) -> Vec<u32> {
     let shadow = match leaf {
         LeafShadow::Brick => svet_render::settings::SHADOW_AS_BRICK,
         LeafShadow::Absorb => svet_render::settings::shadow_absorb(LEAF_SIGMA),
         LeafShadow::Voxel => 0,
     };
-    let smooth = match normal {
-        LeafNormal::Flat => 0,
-        LeafNormal::Smooth => svet_render::settings::SMOOTH_NORMAL,
+    let smooth = if smooth_foliage {
+        svet_render::settings::SMOOTH_NORMAL
+    } else {
+        0
     };
     let word = shadow | smooth;
     if word == 0 {
@@ -421,9 +386,9 @@ pub fn outdoor_styles_for(leaf: LeafShadow, normal: LeafNormal) -> Vec<u32> {
     v
 }
 
-/// [`outdoor_styles_for`] with [`LeafNormal::Flat`].
+/// [`outdoor_styles_for`] without smooth foliage normals.
 pub fn outdoor_styles(leaf: LeafShadow) -> Vec<u32> {
-    outdoor_styles_for(leaf, LeafNormal::Flat)
+    outdoor_styles_for(leaf, false)
 }
 
 /// The speckle's amplitude on the grass and the soil rows (ADR-0090's layer 1; the owner's

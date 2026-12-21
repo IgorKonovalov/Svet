@@ -734,25 +734,6 @@ pub static TOGGLES: &[Toggle] = &[
             m.show_look(&m.preset.clone(), m.look.far_normal, now);
         },
     },
-    Toggle {
-        press: Press::Menu,
-        name: "canopy smooth",
-        group: Group::Look,
-        needs: Some(Needs::Outdoor),
-        number: None,
-        row: HudRow::Lighting,
-        get: |m| {
-            format!(
-                "canopy smooth {}",
-                on(m.leaf_normal == crate::LeafNormal::Smooth)
-            )
-        },
-        flip: |m, now| {
-            m.leaf_normal = m.leaf_normal.next();
-            m.leaf_normal_explicit = true;
-            m.banner_at = now;
-        },
-    },
     cycle::FAR_FIELD,
     // The voxels' colour layers (ADR-0090), each named on the look row while on.
     color!("voxel color", hud::color_words, |m| {

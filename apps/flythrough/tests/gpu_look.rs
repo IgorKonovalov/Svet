@@ -408,10 +408,7 @@ fn foliage_style_rounds_leaf_normals_and_keeps_rock_crisp() {
     );
     let face_s = rig.render(&cam, &light, look(NormalMode::Face, ViewMode::Shaded));
 
-    let styles = flythrough::outdoor_styles_for(
-        flythrough::LeafShadow::Voxel,
-        flythrough::LeafNormal::Smooth,
-    );
+    let styles = flythrough::outdoor_styles_for(flythrough::LeafShadow::Voxel, true);
     rig.frame.set_material_styles(&styles);
     let smooth_n = rig.render(&cam, &light, look(NormalMode::Face, ViewMode::Normals));
     let smooth_s = rig.render(&cam, &light, look(NormalMode::Face, ViewMode::Shaded));

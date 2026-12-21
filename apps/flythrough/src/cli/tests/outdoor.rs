@@ -623,10 +623,8 @@ fn the_no_record_hold_flag_is_refused_and_start_banner_names_flags() {
         "outdoor",
         "--trees",
         "forest",
-        "--tree-form",
-        "grown",
         "--woods",
-        "sizes",
+        "biomes",
         "--full-first",
         "2",
     ]))
@@ -636,7 +634,7 @@ fn the_no_record_hold_flag_is_refused_and_start_banner_names_flags() {
         .banner(0.0)
         .expect("shows at the start");
     let text = banner.replace('\n', ", ") + &window.start_modes(0.0).row(HudRow::Queue);
-    for words in ["tree form grown", "woods sizes", "full first 2"] {
+    for words in ["trees forest", "woods biomes", "full first 2"] {
         assert!(text.contains(words), "{words}: {banner}");
     }
 }

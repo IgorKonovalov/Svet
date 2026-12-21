@@ -26,9 +26,9 @@ use svet_world::{FIXED_ONE, MaterialId, fixed::FIXED_HALF, plant::Item};
 
 use super::CANOPY_RULE;
 use crate::outdoor::{
-    BARK, BARK_DARK, BARK_GRAY, BARK_PALE, BARK_RED, BIRCH_LEAVES, COLUMNAR_LEAVES,
-    GIANT_BROAD_LEAVES, GIANT_CONIFER_LEAVES, OAK_LEAVES, PINE_LEAVES, SCRUB_PINE_LEAVES,
-    SLIM_PINE_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES, WILLOW_LEAVES,
+    BARK, BARK_DARK, BARK_GRAY, BARK_PALE, BARK_RED, BIRCH_LEAVES, BLUE_SPRUCE_LEAVES,
+    COLUMNAR_LEAVES, GIANT_BROAD_LEAVES, GIANT_CONIFER_LEAVES, OAK_LEAVES, PINE_LEAVES,
+    SCRUB_PINE_LEAVES, SLIM_PINE_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES, WILLOW_LEAVES,
 };
 
 /// A crown's form.
@@ -36,8 +36,10 @@ use crate::outdoor::{
 pub enum Form {
     /// A `Union` of ellipsoid lobes in a `Shell`.
     Lobed,
-    /// A `Revolved` profile of tiers, wide at each tier's foot, in a `Shell`.
+    /// A `Revolved` profile of open tiers, wide at each tier's foot, in a `Shell`.
     Tiered,
+    /// A full-bodied scalloped conical spruce / fir crown tapering to a pointed spire.
+    Conical,
     /// A narrow `Revolved` spindle.
     Columnar,
 }
@@ -152,42 +154,43 @@ pub const TALL_BROADLEAF: Row = Row {
     weight: 3,
 };
 
-/// A tiered conifer of 15 to 24 m, bent up.
+/// A lush conical Norway / balsam spruce of 15 to 23.5 m: low sweeping skirt close to the
+/// ground, dense scalloped tiers tapering to a pointed spire in deep-pine green.
 pub const TALL_CONIFER: Row = Row {
-    name: "tall conifer",
+    name: "spruce",
     class: Class::Tall,
-    form: Form::Tiered,
+    form: Form::Conical,
     height: (150, 235),
-    radius: (24, 38),
-    parts: (4, 7),
-    crown_from: 56,
-    core: 110,
-    lean: 4,
-    tropism: (260, 420),
-    cap: (4, 7),
+    radius: (36, 56),
+    parts: (6, 9),
+    crown_from: 16,
+    core: 0,
+    lean: 2,
+    tropism: (40, 120),
+    cap: (4, 6),
     scaffold: Colonize {
-        points: 1600,
-        influence: 20,
-        kill: 6,
+        points: 2400,
+        influence: 24,
+        kill: 7,
         step: 4 * FIXED_ONE,
         rounds: 200,
     },
-    cluster: [7, 7, 3],
+    cluster: [7, 7, 4],
     cluster_grow: Colonize {
-        points: 110,
+        points: 130,
         influence: 6,
         kill: 2,
         step: 3 * FIXED_HALF,
         rounds: 100,
     },
-    blob: [3, 3, 1],
+    blob: [4, 4, 2],
     clusters: 6,
     leaves: TALL_CONIFER_LEAVES,
     bark: BARK_DARK,
     roots: None,
     footing: 12,
     variants: 6,
-    weight: 2,
+    weight: 4,
 };
 
 /// A columnar tree of 14 to 22 m with pale bark.
@@ -538,9 +541,48 @@ pub const SPREADING_OAK: Row = Row {
     weight: 2,
 };
 
-/// Every row, by index: the original five rows (0..5), then the pine variants and broadleaf
-/// species added by Plan 0159 (5..11).
-pub const ROWS: [Row; 11] = [
+/// A young-to-mid conical blue spruce / fir of 10.5 to 16.5 m: low sweeping skirt nearly
+/// brushing the ground, dense feathery boughs and silvery blue-spruce needles.
+pub const BLUE_SPRUCE: Row = Row {
+    name: "blue spruce",
+    class: Class::Tall,
+    form: Form::Conical,
+    height: (105, 165),
+    radius: (28, 46),
+    parts: (5, 8),
+    crown_from: 14,
+    core: 0,
+    lean: 2,
+    tropism: (40, 120),
+    cap: (3, 5),
+    scaffold: Colonize {
+        points: 1800,
+        influence: 20,
+        kill: 6,
+        step: 3 * FIXED_ONE,
+        rounds: 180,
+    },
+    cluster: [6, 6, 3],
+    cluster_grow: Colonize {
+        points: 110,
+        influence: 6,
+        kill: 2,
+        step: 3 * FIXED_HALF,
+        rounds: 90,
+    },
+    blob: [3, 3, 2],
+    clusters: 6,
+    leaves: BLUE_SPRUCE_LEAVES,
+    bark: BARK_DARK,
+    roots: None,
+    footing: 10,
+    variants: 4,
+    weight: 4,
+};
+
+/// Every row, by index: the original five rows (0..5), then the pine variants, broadleaf
+/// species and blue spruce added by Plan 0159 (5..12).
+pub const ROWS: [Row; 12] = [
     TALL_BROADLEAF,
     TALL_CONIFER,
     COLUMNAR,
@@ -552,6 +594,7 @@ pub const ROWS: [Row; 11] = [
     BIRCH,
     WILLOW,
     SPREADING_OAK,
+    BLUE_SPRUCE,
 ];
 
 /// The rows of `class`, with their indices in [`ROWS`].
@@ -685,6 +728,27 @@ pub fn envelope(row: &Row, d: &Drawn) -> Box<dyn Envelope> {
                 let w = r * (n - t + 1) / (n + 1);
                 radii.extend([w, w * 2 / 5, w * 2 / 5]);
             }
+            radii.push(0);
+            Box::new(Shell {
+                outer: Revolved {
+                    base: [ox, oy, from],
+                    height: (top - from).max(8) as u32,
+                    radii: radii.into_iter().map(|v| v.max(0) as u16).collect(),
+                },
+                core: row.core,
+            })
+        }
+        Form::Conical => {
+            // Full-bodied spruce / fir cone: wide low skirt tapering smoothly with gentle
+            // scalloped bough tiers to a crisp pointed leader spire.
+            let n = d.parts.max(1) as i32;
+            let mut radii = Vec::with_capacity((2 * n + 2) as usize);
+            for t in 0..n {
+                let w = r * (n - t) / n;
+                radii.push(w);
+                radii.push((w * 78 / 100).max(2));
+            }
+            radii.push(2);
             radii.push(0);
             Box::new(Shell {
                 outer: Revolved {

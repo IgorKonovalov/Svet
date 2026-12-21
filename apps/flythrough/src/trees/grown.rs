@@ -26,8 +26,9 @@ use svet_world::{FIXED_ONE, MaterialId, Prefab, fixed::FIXED_HALF, plant::Item};
 use super::species::{self, Class};
 use super::{CANOPY_RULE, FAR_RULE, leaf_row};
 use crate::outdoor::{
-    BARK, BIRCH_LEAVES, COLUMNAR_LEAVES, GIANT_CONIFER_LEAVES, OAK_LEAVES, PINE_LEAVES,
-    SCRUB_PINE_LEAVES, SLIM_PINE_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES, WILLOW_LEAVES,
+    BARK, BIRCH_LEAVES, BLUE_SPRUCE_LEAVES, COLUMNAR_LEAVES, GIANT_CONIFER_LEAVES, OAK_LEAVES,
+    PINE_LEAVES, SCRUB_PINE_LEAVES, SLIM_PINE_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES,
+    WILLOW_LEAVES,
 };
 
 /// A species' crown.
@@ -89,18 +90,18 @@ pub const TREES: [Species; 3] = [
     Species {
         name: "conifer",
         crown: Crown::Cone {
-            z: 14,
-            radius: 14,
-            height: 64,
+            z: 5,
+            radius: 18,
+            height: 62,
         },
-        points: 500,
-        influence: 12,
+        points: 1200,
+        influence: 14,
         kill: 3,
         step: 2 * FIXED_ONE,
-        tips: Some(([2, 2, 2], 32)),
+        tips: Some(([4, 4, 2], 44)),
         roots: None,
         variants: 4,
-        weight: 2,
+        weight: 4,
         scale: FIXED_ONE,
         pipe: FIXED_HALF,
         footing: None,
@@ -442,9 +443,10 @@ pub const FAMILY_PALETTES: [&[[MaterialId; 3]]; 3] = [
         WILLOW_LEAVES,
         OAK_LEAVES,
     ],
-    // The conifer: spruce, giant conifer, Scots pine, lodgepole pine and scrub pine.
+    // The conifer: spruce, blue spruce, giant conifer, Scots pine, lodgepole pine and scrub pine.
     &[
         TALL_CONIFER_LEAVES,
+        BLUE_SPRUCE_LEAVES,
         GIANT_CONIFER_LEAVES,
         PINE_LEAVES,
         SLIM_PINE_LEAVES,

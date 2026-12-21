@@ -18,13 +18,13 @@ use svet_world::{plant::Item, scatter::ScatterLayer};
 use super::TreeDensity;
 use super::grown::Built;
 
-/// `--woods`: the layers the grown form plants.
+/// `--woods`: the layers the grown forest plants.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Woods {
     /// Plan 0116's three layers.
-    #[default]
     First,
-    /// One layer per size class, every class everywhere.
+    /// One layer per size class, every class everywhere (default).
+    #[default]
     Sizes,
     /// `Sizes`' layers by region kind over the whole hills.
     Biomes,
@@ -164,24 +164,14 @@ pub const TALL_CLEAR: i64 = 12;
 mod tests {
     use super::*;
 
-    /// `--woods sizes` and `biomes` parse, and the banner's source names them in place of
-    /// `grown`; `first`
-    /// keeps Plan 0116's words; an unknown mode is refused.
+    /// `--woods sizes` (default), `biomes` and `first` parse, and the banner's source names
+    /// non-default modes; an unknown mode is refused.
     #[test]
     fn the_woods_parse_and_show() {
         use crate::cli::parse_args_from;
         use crate::test_support::argv;
         let row = |woods: &str| {
-            let a = [
-                "--source",
-                "outdoor",
-                "--trees",
-                "forest",
-                "--tree-form",
-                "grown",
-                "--woods",
-                woods,
-            ];
+            let a = ["--source", "outdoor", "--trees", "forest", "--woods", woods];
             let g = parse_args_from(argv(&a)).expect("parses");
             let row = g
                 .start_modes(Default::default())
@@ -189,25 +179,25 @@ mod tests {
                 .expect("at the start");
             (g.outdoor.woods(), row.replace('\n', ", "))
         };
+        let def = parse_args_from(argv(&["--source", "outdoor", "--trees", "forest"])).unwrap();
+        assert_eq!(def.outdoor.woods(), Woods::Sizes);
         let (w, r) = row("sizes");
         assert_eq!(w, Woods::Sizes);
-        assert!(
-            r.contains("source outdoor, trees forest, tree form grown, woods sizes,"),
-            "{r}"
-        );
+        assert!(r.contains("source outdoor, trees forest,"), "{r}");
         let (w, r) = row("biomes");
         assert_eq!(w, Woods::Biomes);
         assert!(
-            r.contains("source outdoor, trees forest, tree form grown, woods biomes,"),
+            r.contains("source outdoor, trees forest, woods biomes,"),
             "{r}"
         );
         let (w, r) = row("first");
         assert_eq!(w, Woods::First);
         assert!(
-            r.contains("source outdoor, trees forest, tree form grown,"),
+            r.contains("source outdoor, trees forest, woods first,"),
             "{r}"
         );
         assert!(parse_args_from(argv(&["--woods", "jungle"])).is_err());
+        assert!(parse_args_from(argv(&["--tree-form", "grown"])).is_err());
         use crate::outdoor::Spawn;
         for (w, s) in [("grove", Spawn::Grove), ("edge", Spawn::Edge)] {
             let a = parse_args_from(argv(&["--source", "outdoor", "--spawn", w])).expect(w);

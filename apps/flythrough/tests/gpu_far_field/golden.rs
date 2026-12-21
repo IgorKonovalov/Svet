@@ -9,7 +9,7 @@
 use super::*;
 use flythrough::daylight::Clock;
 use flythrough::outdoor::{BASE_Z, MAX_RISE, OutdoorSource, Spawn};
-use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+use flythrough::trees::TreeDensity;
 use svet_render::exposure::{AutoExposure, Exposure};
 use svet_render::settings::{Lighting, LookSettings};
 
@@ -43,7 +43,8 @@ fn switch_t(r_full: i32, r_clip: i32) -> [f32; 4] {
 impl Hills {
     /// The hills drawn at `r_full` and `r_clip`, the near store generated within `near` chunks.
     fn new(r_full: i32, r_clip: i32, near: i32) -> Option<Self> {
-        let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Sparse, LEAF_FILL);
+        let source =
+            flythrough::test_support::grown_set::forest(OutdoorSource::new(1), TreeDensity::Sparse);
         let (eye, _) = source.base().spawn(Spawn::Outside);
         // Chunks of edge `e` (voxels) whose z spans the surface's bound, one more each side.
         let rise = MAX_RISE as i32;

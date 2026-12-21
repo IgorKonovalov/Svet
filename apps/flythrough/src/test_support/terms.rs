@@ -95,13 +95,13 @@ pub fn hills_rig() -> Option<(Rig, svet_render::Camera)> {
     Some((rig, cam))
 }
 
-/// The forest of seed 1 at `LEAF_FILL` (`--spawn forest --trees forest`): the chunks within
+/// The grown forest of seed 1 (`--spawn forest --trees forest`): the chunks within
 /// 4 of the spawn's (2 in z), the spawn's camera.
 pub fn forest_rig() -> Option<(Rig, svet_render::Camera)> {
     use crate::outdoor::{OutdoorSource, Spawn};
-    use crate::trees::{ForestSource, LEAF_FILL, TreeDensity};
+    use crate::trees::TreeDensity;
     use svet_world::{ChunkExtent, World};
-    let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
+    let source = super::grown_set::forest(OutdoorSource::new(1), TreeDensity::Forest);
     let (eye, facing) = source.base().spawn(Spawn::Forest);
     let c = eye.chunk().0;
     let extent = ChunkExtent::new(
@@ -116,13 +116,13 @@ pub fn forest_rig() -> Option<(Rig, svet_render::Camera)> {
     Some((rig, cam))
 }
 
-/// The forest of seed 1 at `LEAF_FILL` (`--source outdoor --trees forest`) generated about
+/// The grown forest of seed 1 (`--source outdoor --trees forest`) generated about
 /// voxel `about`: the chunks within 4 of its chunk (2 in z), the mirror's focus there.
 pub fn forest_rig_about(about: [i32; 3]) -> Option<Rig> {
     use crate::outdoor::OutdoorSource;
-    use crate::trees::{ForestSource, LEAF_FILL, TreeDensity};
+    use crate::trees::TreeDensity;
     use svet_world::{ChunkExtent, VoxelCoord, World};
-    let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
+    let source = super::grown_set::forest(OutdoorSource::new(1), TreeDensity::Forest);
     let eye = VoxelCoord(about);
     let c = eye.chunk().0;
     let extent = ChunkExtent::new(

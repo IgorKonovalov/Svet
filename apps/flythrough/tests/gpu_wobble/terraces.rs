@@ -27,9 +27,9 @@ const FLY_M_S: f32 = 0.5;
 /// chunks within 4 of the outside spawn's (2 down, 3 up), the spawn's camera.
 fn slope_rig() -> Option<(Rig, Camera)> {
     use flythrough::outdoor::{OutdoorSource, Spawn};
-    use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+    use flythrough::trees::TreeDensity;
     use svet_world::{ChunkExtent, World};
-    let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Sparse, LEAF_FILL);
+    let source = support::grown_set::forest(OutdoorSource::new(1), TreeDensity::Sparse);
     let (eye, facing) = source.base().spawn(Spawn::Outside);
     let c = eye.chunk().0;
     let extent = ChunkExtent::new(
@@ -58,9 +58,9 @@ const W3_SPAN: f32 = 16.0;
 /// (the surface's height read [`W3_SPAN`] voxels either side of the eye's column).
 pub(super) fn w3_rig() -> Option<(Rig, Camera)> {
     use flythrough::outdoor::OutdoorSource;
-    use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+    use flythrough::trees::TreeDensity;
     use svet_world::{ChunkExtent, VoxelCoord, World};
-    let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Sparse, LEAF_FILL);
+    let source = support::grown_set::forest(OutdoorSource::new(1), TreeDensity::Sparse);
     let eye = VoxelCoord(W3_EYE.map(|v| v.floor() as i32));
     let c = eye.chunk().0;
     let extent = ChunkExtent::new(

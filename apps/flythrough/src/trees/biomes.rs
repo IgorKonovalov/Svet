@@ -46,9 +46,9 @@ pub struct KindRow {
     pub densities: [u16; 5],
     /// The species' weights in the giant, tall and small layers, in their rows' order:
     /// `tall` follows `species::rows_of(Class::Tall)`:
-    /// `[broadleaf, spruce, columnar, scots pine, lodgepole pine, scrub pine, birch, willow, oak]`.
+    /// `[broadleaf, spruce, columnar, scots pine, lodgepole pine, scrub pine, birch, willow, oak, blue spruce]`.
     pub giants: [u16; 2],
-    pub tall: [u16; 9],
+    pub tall: [u16; 10],
     pub small: [u16; 3],
     /// The hills' top rows and their weights of 64 (summing to 64), one picked per column by
     /// the column's own hash ([`ground_at`]).
@@ -63,8 +63,8 @@ pub const KINDS: [KindRow; 5] = [
         weight: 4,
         densities: [0, 22000, 65535, 32768, 8192],
         giants: [0, 0],
-        tall: [2, 1, 1, 1, 0, 0, 3, 0, 3],
-        small: [3, 2, 1],
+        tall: [2, 2, 1, 1, 0, 0, 3, 0, 3, 1],
+        small: [3, 3, 1],
         ground: &[(GRASS, 64)],
     },
     KindRow {
@@ -73,7 +73,7 @@ pub const KINDS: [KindRow; 5] = [
         weight: 3,
         densities: [0, 65535, 65535, 4096, 8192],
         giants: [0, 0],
-        tall: [0, 4, 0, 3, 2, 2, 0, 0, 0],
+        tall: [0, 5, 0, 2, 2, 1, 0, 0, 0, 5],
         small: [0, 1, 0],
         ground: &[(NEEDLES, 64)],
     },
@@ -83,7 +83,7 @@ pub const KINDS: [KindRow; 5] = [
         weight: 2,
         densities: [65535, 3000, 6000, 12000, 16384],
         giants: [1, 1],
-        tall: [2, 1, 0, 1, 0, 0, 0, 0, 1],
+        tall: [2, 2, 0, 1, 0, 0, 0, 0, 1, 0],
         small: [3, 1, 0],
         ground: &[(MOSS, 64)],
     },
@@ -93,7 +93,7 @@ pub const KINDS: [KindRow; 5] = [
         weight: 5,
         densities: [0, 1800, 300, 1000, 256],
         giants: [0, 0],
-        tall: [0, 0, 1, 0, 0, 0, 2, 4, 1],
+        tall: [0, 0, 1, 0, 0, 0, 2, 4, 1, 0],
         small: [2, 0, 1],
         ground: &[(GRASS, 62), (FLOWER_YELLOW, 1), (FLOWER_VIOLET, 1)],
     },
@@ -103,7 +103,7 @@ pub const KINDS: [KindRow; 5] = [
         weight: 2,
         densities: [0, 2500, 4000, 65535, 2048],
         giants: [0, 0],
-        tall: [0, 0, 0, 1, 0, 5, 0, 0, 0],
+        tall: [0, 0, 0, 1, 0, 5, 0, 0, 0, 0],
         small: [0, 0, 1],
         ground: &[(DRY_GRASS, 48), (SOIL, 16)],
     },

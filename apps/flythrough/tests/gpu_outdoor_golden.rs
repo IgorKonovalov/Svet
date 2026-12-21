@@ -11,7 +11,7 @@ use flythrough::test_support as support;
 
 use flythrough::daylight::{BODY_RADIUS_DEG, Clock};
 use flythrough::outdoor::{BASE_Z, GRASS, OutdoorSource, SOIL, Spawn};
-use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+use flythrough::trees::{ForestSource, TreeDensity};
 use support::{HEIGHT, WIDTH, assert_golden, fraction_differing, software_device, sync_now};
 use svet_render::sky::{Body, Sky};
 use svet_render::test_support::{FrameOnce, FrameSetters};
@@ -197,7 +197,7 @@ impl Hills {
 
     /// The chunks from `lo` to `hi` (inclusive, chunk offsets from the spawn's chunk).
     fn spanning(spawn: Spawn, trees: TreeDensity, lo: [i32; 3], hi: [i32; 3]) -> Option<Self> {
-        let source = ForestSource::new(OutdoorSource::new(1), trees, LEAF_FILL);
+        let source = support::grown_set::forest(OutdoorSource::new(1), trees);
         Self::of(&source, spawn, lo, hi)
     }
 

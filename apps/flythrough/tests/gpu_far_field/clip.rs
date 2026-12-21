@@ -859,13 +859,14 @@ fn the_interior_split_is_bit_identical_and_caches_binds() {
 #[test]
 fn outdoor_clip_records_drop_pool_units_by_over_half() {
     use flythrough::outdoor::{BASE_Z, MAX_RISE, OutdoorSource, Spawn};
-    use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+    use flythrough::trees::TreeDensity;
     use svet_render::internals::{BINS, UNIT_BYTES, bin_of, slot_units};
     use svet_world::layout::Brick;
     use svet_world::lod::ClipChunk;
 
     let mats = flythrough::outdoor_materials();
-    let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Sparse, LEAF_FILL);
+    let source =
+        flythrough::test_support::grown_set::forest(OutdoorSource::new(1), TreeDensity::Sparse);
     let (eye, _) = source.base().spawn(Spawn::Outside);
     let r_clip = 4;
     let rise = MAX_RISE as i32;

@@ -454,16 +454,10 @@ fn the_leaf_shadow_flag_parses() {
         );
     }
     assert_eq!(styles.iter().filter(|&&w| w != 0).count(), leaves);
-    // `--leaf-normal`: flat by default (unprinted), smooth sets SMOOTH_NORMAL strictly on
-    // `ALL_LEAF_ROWS` and never on bark/rock/ground.
-    let r = parse_args_from(argv(&["--source", "outdoor", "--leaf-normal", "smooth"])).unwrap();
-    assert_eq!(r.outdoor.leaf_normal(), crate::LeafNormal::Smooth);
-    assert!(r.start_modes(0.0).line().contains("leaf normal smooth"));
-    let r = parse_args_from(argv(&["--source", "outdoor", "--leaf-normal", "flat"])).unwrap();
-    assert_eq!(r.outdoor.leaf_normal(), crate::LeafNormal::Flat);
-    assert!(r.start_modes(0.0).line().contains("leaf normal flat"));
-    assert!(parse_args_from(argv(&["--leaf-normal", "round"])).is_err());
-    let styles = crate::outdoor_styles_for(crate::LeafShadow::Voxel, crate::LeafNormal::Smooth);
+    // `--leaf-normal` trial flag is removed (SMOOTH_NORMAL is Rich-only, Plan 0159 Phase 4);
+    // `outdoor_styles_for(..., true)` sets SMOOTH_NORMAL strictly on `ALL_LEAF_ROWS`.
+    assert!(parse_args_from(argv(&["--leaf-normal", "smooth"])).is_err());
+    let styles = crate::outdoor_styles_for(crate::LeafShadow::Voxel, true);
     for m in crate::outdoor::ALL_LEAF_ROWS {
         assert_eq!(styles[usize::from(m)], svet_render::settings::SMOOTH_NORMAL);
     }

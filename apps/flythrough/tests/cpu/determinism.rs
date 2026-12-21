@@ -369,8 +369,8 @@ fn outdoor_vector() {
 #[test]
 fn forest_vector() {
     use flythrough::outdoor::{OutdoorSource, Spawn};
-    use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
-    let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
+    use flythrough::trees::{ForestSource, TreeDensity};
+    let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest);
     let (eye, _) = source.base().spawn(Spawn::Forest);
     let c = eye.chunk().0;
     let extent = ChunkExtent::new(

@@ -166,6 +166,12 @@ material oak leaf 2
   albedo 0.15 0.24 0.06
 material oak leaf 3
   albedo 0.07 0.17 0.05
+material blue spruce leaf 1
+  albedo 0.1 0.23 0.21
+material blue spruce leaf 2
+  albedo 0.15 0.29 0.26
+material blue spruce leaf 3
+  albedo 0.07 0.18 0.17
 
 # The cave ore's other two kinds (--ore-kinds three, the default): a vein takes one of dim,
 # ore and beacon. Appended after the cave scene's rows (after the castle's under --castle);

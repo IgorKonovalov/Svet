@@ -82,8 +82,9 @@ pub const SCRUB_PINE_LEAVES: [MaterialId; 3] = [41, 42, 43];
 pub const BIRCH_LEAVES: [MaterialId; 3] = [44, 45, 46];
 pub const WILLOW_LEAVES: [MaterialId; 3] = [47, 48, 49];
 pub const OAK_LEAVES: [MaterialId; 3] = [50, 51, 52];
+pub const BLUE_SPRUCE_LEAVES: [MaterialId; 3] = [53, 54, 55];
 /// The species' palettes in [`crate::trees::species::ROWS`]'s order.
-pub const SPECIES_LEAVES: [[MaterialId; 3]; 11] = [
+pub const SPECIES_LEAVES: [[MaterialId; 3]; 12] = [
     TALL_BROAD_LEAVES,
     TALL_CONIFER_LEAVES,
     COLUMNAR_LEAVES,
@@ -95,11 +96,12 @@ pub const SPECIES_LEAVES: [[MaterialId; 3]; 11] = [
     BIRCH_LEAVES,
     WILLOW_LEAVES,
     OAK_LEAVES,
+    BLUE_SPRUCE_LEAVES,
 ];
 /// Every leaf row: [`LEAF_ROWS`], then every species palette in [`SPECIES_LEAVES`].
-pub const ALL_LEAF_ROWS: [MaterialId; 36] = [
+pub const ALL_LEAF_ROWS: [MaterialId; 39] = [
     LEAF, LEAF_2, LEAF_3, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 35, 36, 37,
-    38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52,
+    38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55,
 ];
 
 /// Whether `m` is one of [`ALL_LEAF_ROWS`].
