@@ -1423,11 +1423,24 @@ against the baked store: no probe or store term takes sun or sky light.
   Floor `gpu:light` `1.103` castle nave / `1.554 ms` forest, Denoise `1.099` / `1.070 ms`,
   `gpu:bake` p50 `0.990–0.999 ms`, Rich GPU sum `7.803` / `10.407 ms`, loaded: indicative;
   post-merge RADV RENOIR `Portable` batch owed).
-- **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
-  surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
-  absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two
-  short plans, the first on the ruins lake. Flat faces with analytic normals stay, which answers the owner's
-  open item of 2026-11-01 on smooth liquids (owner, 2026-11-03).
+- **Liquid surfaces** ([Plan 0034](plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md),
+  **closed 2026-12-21**; [ADR-0029](adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md)
+  accepted with Outcome): `MaterialFlags::LIQUID` (`Self(4)`, paired with `TRANSLUCENT`) packs six
+  metric `LiquidOptics` floats into the existing `16`-float GPU material row (`+0 B` slab growth)
+  and reclaims `composite.wgsl` bindings `5`/`6` (`SAMPLED_TEXTURES_NEEDED == 20` unchanged).
+  Adds footprint-faded 8-wave metric Gerstner normals (`LiquidParams`), `WorldSource::water_tint`
+  4-corner chunk tints (grading `apps/ruins` shallow turquoise rims to deep teal across the
+  far-field clipmap), exact dielectric Fresnel reflections (`Sky` Portable, `CoarseTrace` Floor,
+  `FullTrace` Rich; `--water-reflection sky|trace|off`, `+1` flag/row), Snell refraction, metric
+  Beer-Lambert depth and shadow-ray absorption, submerged Snell's window and deterministic TIR,
+  far-field `+z` lake meshing with downward clip-level bed probing, liquid-transparent
+  `World::raycast`, solid `Mode::Fill` water displacement and deterministic bounded hydrostatic
+  `Mode::Carve` flooding (`MAX_HYDROSTATIC_FLOOD = 32_768`). Lazy targets keep dry worlds at
+  `+0 B`; RTX 3080 Laptop 1080p `ruins --shot lake 12:00` reads `gpu:liquid` `0.239 ms` Floor
+  `CoarseTrace` (`march GPU` p50 `9.456 ms`), `0.343 ms` Rich `FullTrace` (`10.733 ms`), and
+  `8.475 ms` Floor / `12.200 ms` Rich submerged looking up `45 deg` (RADV RENOIR `Portable` 720p
+  queued in post-merge night batch; Water 2 flow, waterfalls, ripples and cellular fluids parked
+  in `docs/backlog/look-and-light.md`).
 - **Aerial perspective** ([Plan 0035](plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md),
   **closed 2026-12-15 on its haze half**): an aerial-perspective volume over the near and far
   field in the composite, with a distance haze and a ground mist as lit media. It shares M8's

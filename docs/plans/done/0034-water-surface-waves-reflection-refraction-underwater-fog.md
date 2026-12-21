@@ -1,18 +1,18 @@
 # 0034: Water 1: ruins lake, 4-corner tints, waves, reflection and refraction
 
-> **Status:** in-progress, 2026-12-21
+> **Status:** done, 2026-12-21
 > **Created:** 2026-10-22
 > **Milestone:** M10: Outdoors in `docs/roadmap.md`
-> **Related ADRs:** ADR-0029 (proposed), ADR-0046, ADR-0047, ADR-0055, ADR-0070, ADR-0076, ADR-0090, ADR-0095, ADR-0113, ADR-0121, ADR-0122, ADR-0125, ADR-0131
+> **Related ADRs:** ADR-0029, ADR-0046, ADR-0047, ADR-0055, ADR-0070, ADR-0076, ADR-0090, ADR-0095, ADR-0113, ADR-0121, ADR-0122, ADR-0125, ADR-0131
 > **Runs:** Look lane, ahead of Plan 0037 (Stars & Moon) and Plan 0146 (video showcase)
 
 ## TL;DR
 
-Build Water 1 ([ADR-0029](../adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md)): a `MaterialFlags::LIQUID` class with metric Beer-Lambert depth absorption, analytic Gerstner wave normals, exact Fresnel reflections (`Sky` on `Portable`, coarse world `Trace` on `Floor`, full `Trace` on `Rich`, overridable via `--water-reflection sky|trace|off`), Snell refraction, underwater fog and Snell's window, far-field lake shading, and `4`-corner bilinear chunk water tints (`WorldSource::water_tint`) so `apps/ruins` canyon lakes (and `5 cm` `apps/notre-dame` Seine channels) render clear turquoise shallows, reflective wave surfaces and deep canyon reflections with `+1` flag and `+1` settings row.
+Build Water 1 ([ADR-0029](../../adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md)): a `MaterialFlags::LIQUID` class with metric Beer-Lambert depth absorption, analytic Gerstner wave normals, exact Fresnel reflections (`Sky` on `Portable`, coarse world `Trace` on `Floor`, full `Trace` on `Rich`, overridable via `--water-reflection sky|trace|off`), Snell refraction, underwater fog and Snell's window, far-field lake shading, and `4`-corner bilinear chunk water tints (`WorldSource::water_tint`) so `apps/ruins` canyon lakes (and `5 cm` `apps/notre-dame` Seine channels) render clear turquoise shallows, reflective wave surfaces and deep canyon reflections with `+1` flag and `+1` settings row.
 
 ## Context & decision
 
-Today `apps/ruins` lakes use `MaterialFlags::TRANSLUCENT` glass filtering, which saturates after four voxels with no refraction, waves or reflection, and vanishes into dry sand in [ADR-0095](../adrs/0095-the-far-fields-clip-levels-are-rasterised-as-meshes-into-a-depth-prepass-that-bounds-the-compute-march.md) far-field overlooks. Per [ADR-0029](../adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md), we pack six metric `LiquidOptics` floats into the existing `16`-float [ADR-0125](../adrs/0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md) GPU material row (`+0 B` slab growth), reclaim `composite.wgsl`'s dead duplicate `light_pos_in`/`light_info_in` bindings (`5`, `6`) for `liquid_add`/`liquid_mul` (`SAMPLED_TEXTURES_NEEDED` stays `20`), and keep all liquid targets lazy so dry worlds pay `+0 B` and `0.00 ms`.
+Today `apps/ruins` lakes use `MaterialFlags::TRANSLUCENT` glass filtering, which saturates after four voxels with no refraction, waves or reflection, and vanishes into dry sand in [ADR-0095](../../adrs/0095-the-far-fields-clip-levels-are-rasterised-as-meshes-into-a-depth-prepass-that-bounds-the-compute-march.md) far-field overlooks. Per [ADR-0029](../../adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md), we pack six metric `LiquidOptics` floats into the existing `16`-float [ADR-0125](../../adrs/0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md) GPU material row (`+0 B` slab growth), reclaim `composite.wgsl`'s dead duplicate `light_pos_in`/`light_info_in` bindings (`5`, `6`) for `liquid_add`/`liquid_mul` (`SAMPLED_TEXTURES_NEEDED` stays `20`), and keep all liquid targets lazy so dry worlds pay `+0 B` and `0.00 ms`.
 
 ## Architecture diagram
 
@@ -118,7 +118,7 @@ Profile reflection defaults (`RenderSettings::water_reflection`, overridable via
 
 ## What this plan does NOT do
 
-- **Water 2 (flow, waterfalls and animated cellular fluids):** Flow-aligned surface vectors, sloped rivers, vertical waterfall risers, shoreline foam, interactive ripple rings (`Ring; 32`) and [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) multi-tick cellular fluid flow and buoyancy are deferred to Water 2 (`docs/backlog/look-and-light.md`); Water 1 includes bounded single-op hydrostatic dig-flooding at adjacent liquid levels.
+- **Water 2 (flow, waterfalls and animated cellular fluids):** Flow-aligned surface vectors, sloped rivers, vertical waterfall risers, shoreline foam, interactive ripple rings (`Ring; 32`) and [ADR-0094](../../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) multi-tick cellular fluid flow and buoyancy are deferred to Water 2 (`docs/backlog/look-and-light.md`); Water 1 includes bounded single-op hydrostatic dig-flooding at adjacent liquid levels.
 - **Opaque emissive lava pools and `Uniform` emitter extraction:** Tracked separately in `docs/backlog/look-and-light.md`.
 - **Underwater caustics, baked-store liquid absorption, swimming physics or underwater audio filtering:** Deferred to later plans; liquid voxels remain solid to `svet-sim` collision here.
 

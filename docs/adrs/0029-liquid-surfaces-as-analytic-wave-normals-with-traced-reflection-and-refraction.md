@@ -1,8 +1,8 @@
 # ADR-0029: Liquid surfaces use analytic metric waves, Fresnel reflection, Snell refraction, Beer-Lambert absorption and 4-corner chunk tints
 
-> **Status:** proposed (redrafted 2026-12-21 against ADR-0095, ADR-0113, ADR-0121, ADR-0122, ADR-0125, ADR-0131)
+> **Status:** accepted 2026-12-21 (Plan 0034; redrafted 2026-12-21 against ADR-0095, ADR-0113, ADR-0121, ADR-0122, ADR-0125, ADR-0131)
 > **Date:** 2026-10-22
-> **Related plan(s):** [Plan 0034](../plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md)
+> **Related plan(s):** [Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)
 
 ## Context
 
@@ -51,4 +51,4 @@ Widening `MATERIAL_FLOATS` from `16` to `20` churns every shader's `materials[m 
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above. Dated. Never rewrite the body.)_
+Accepted 2026-12-21 at Plan 0034's close. Built as designed with two scope refinements from the Phase 4 owner window: (1) to match far-field shallow turquoise rims across `switch_t[0]`, `water_tints` expands from the near window (`42 KiB`) to a centered `256 x 256` chunk table (`1.00 MiB`) on far-field liquid worlds alongside a lazy `R16Uint` `level_materials` tile array (`3.10 MiB` Floor/High, `2.12 MiB` Portable), keeping dry worlds at `+0 B`; (2) `RenderSettings::water_reflection` (`Off | Sky | CoarseTrace | FullTrace`) and `--water-reflection sky|trace|off` landed for live A/B comparison, submerged TIR/Snell internal reflections shade deterministically via `liquid_trace_world_hit` with `SUBMERGED_LIQUID_REACTIVE = 0.85`, and `svet-world` gained deterministic hydrostatic `Mode::Carve` flooding capped at `MAX_HYDROSTATIC_FLOOD = 32_768`. On RTX 3080 Laptop 1080p `ruins --shot lake 12:00`, `gpu:liquid` reads `0.239 ms` (`CoarseTrace` Floor, `march GPU` p50 `9.456 ms`), `0.051 ms` (`Sky`), `0.343 ms` (`FullTrace` Rich, `10.733 ms`), and `8.475 ms` Floor / `12.200 ms` Rich submerged looking up `45 deg`.
