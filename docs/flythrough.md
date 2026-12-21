@@ -277,12 +277,20 @@ cargo run --release -p svet-editor --features profiler-tracy -- --source ruins #
   (None)`). Every panel action sends a protocol line answered in the same frame and echoed in the
   Console tab (where typed lines support `Tab` completion).
 - **In-editor `Profiler` tab & Tracy parity (ADR-0126):** click the top-right FPS/GPU viewport
-  pill (or the `Profiler` dock tab) for a 240-frame stacked CPU/GPU bar chart (`16.6 ms` /
-  `33.3 ms` budget lines), click-to-freeze, `Arm > 16.7 ms` spike auto-freeze, `Left`/`Right`
-  frame stepping, pan/zoom `Main` / `svet bake` / `gpu` / `gpu bake` mini-timeline, per-pass GPU
-  bars (including `gpu:egui`), collapsible/sortable scope table, and one-click `Export
-  trace.json` (`trace.json` + `tree.txt`). Zero snapshot polling when closed and disarmed; see
-  [profiling.md](profiling.md#the-in-editor-profiler-tab-svet-editor).
+  pill (or the `Profiler` dock tab) to open the profiler. It starts idle by default (`0` snapshot
+  polls when closed or open-and-idle); use **`Record` / `Stop`** or **`Arm > 16.7 ms`** (which
+  bypasses the `1 Hz` idle throttle while capturing and skips the click/wake transition) to
+  accumulate up to `3,600` frames (`~60 s` @ 60 fps; full CPU/GPU scopes on the latest `480`
+  frames) in a pannable/zoomable stacked CPU/GPU bar chart (`16.6 ms` / `33.3 ms` budget lines,
+  horizontal scrubber, `<<` / `>>` Start/End jumps, `Left`/`Right` stepping, and automatic wall +
+  alloc outlier flagging with **`Prev Spike` / `Next Spike`**). A draggable vertical splitter
+  divides the `Main` / `svet bake` / `gpu` / `gpu bake` mini-timeline (left-drag pan, ruler-drag
+  range zoom, `Ctrl+Wheel` / `W,S` cursor-anchored zoom, plain wheel vertical track scroll,
+  `Shift+Wheel` / `A,D` horizontal pan, double-click span zoom-fit, `0` / `Home` / `1x` reset)
+  plus per-pass GPU bars (including `gpu:egui`) on the left from the collapsible/sortable scope
+  table (`file:line` source locations, `% Parent`, inline `[cp]` and right-click `Copy scope
+  name` / `Copy full path` / `Copy location`) on the right, with one-click `Export trace.json`
+  (`trace.json` + `tree.txt`). See [profiling.md](profiling.md#the-in-editor-profiler-tab-svet-editor).
 
 `--inspect [ADDR]` exposes the same UTF-8 tab-separated (`\t`) line protocol on loopback
 (`127.0.0.1:8586` by default) in both `flythrough` and `svet-editor`. Replies start with a verb;

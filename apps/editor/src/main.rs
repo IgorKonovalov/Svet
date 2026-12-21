@@ -16,12 +16,19 @@ fn main() {
     flythrough::app::main_as("svet-editor", |mut fly| {
         fly.set_default_pace(svet_app::Pacing::Compositor);
         flythrough::app::run_as(fly, "svet-editor", |fly| {
-            let mut editor = svet_editor::app::Editor::new(fly);
-            if std::env::var_os("SVET_EDITOR_PROFILER").is_some() {
-                editor.set_profiler_active(true);
-                editor.set_profiler_recording(true);
+            #[cfg(feature = "profiler")]
+            {
+                let mut editor = svet_editor::app::Editor::new(fly);
+                if std::env::var_os("SVET_EDITOR_PROFILER").is_some() {
+                    editor.set_profiler_active(true);
+                    editor.set_profiler_recording(true);
+                }
+                editor
             }
-            editor
+            #[cfg(not(feature = "profiler"))]
+            {
+                svet_editor::app::Editor::new(fly)
+            }
         })
     });
 }

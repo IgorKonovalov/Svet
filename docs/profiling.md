@@ -147,27 +147,39 @@ The page tells which part of the frame is over; why is Tracy's: the next step is
 ## The in-editor Profiler tab (`svet-editor`)
 
 `svet-editor` hosts an in-process **`Profiler` dock tab** (ADR-0126) fed through a typed
-`InspectApp::profiler_snapshot` seam (zero ASCII protocol serialization, zero snapshot calls
-while the tab is closed and disarmed). Click the top-right FPS/CPU/Bake/GPU timing pill in the
-viewport (or select `Profiler` in the bottom dock) to open it:
+`InspectApp::profiler_snapshot` seam (zero ASCII protocol serialization). The tab starts **idle
+by default** (`0` snapshot polls when closed or open-and-idle). Click the top-right
+FPS/CPU/Bake/GPU timing pill in the viewport (or select `Profiler` in the bottom dock) to open
+it:
 
 ```sh
 cargo run --release -p svet-editor --features profiler -- --source ruins        # full CPU scope tree + allocs/frame
 cargo run --release -p svet-editor --features profiler-tracy -- --source ruins  # external Tracy v0.14.0 capture
 ```
 
-- **240-frame stacked chart:** switches between `CPU / GPU` and per-pass `GPU Passes` modes
-  with `16.6 ms` and `33.3 ms` budget lines. Click any bar (or press `Freeze`) to pause
-  collection on that frame, press `Arm > 16.7 ms` to auto-freeze on the next frame spike, and
-  step older/newer frozen frames with `Left` / `Right` (or `<` / `>`).
-- **Mini-timeline & GPU pass bars (left):** pan (`drag`) and zoom (mouse wheel or `-` / `+` /
-  `1x`) horizontally across the `Main`, `svet bake`, `gpu`, and `gpu bake` tracks with hover
-  tooltips; below it, horizontal GPU pass budget bars show every frame pass plus `gpu:egui` in
-  encode order.
+- **Explicit capture & spike arming:** press **`Record` / `Stop`** to start or stop a session,
+  or **`Arm > 16.7 ms`** to auto-freeze on the next frame spike. Capturing bypasses the editor's
+  `1 Hz` idle throttle so live frames flow continuously, and skips the click/wake transition so
+  the opening frame does not record a false spike.
+- **Session bar chart (up to `3,600` frames):** accumulates up to `3,600` frames (`~60 s` @ 60
+  fps; full CPU/GPU scopes are retained on the latest `480` frames) and switches between
+  `CPU / GPU` and per-pass `GPU Passes` modes with `16.6 ms` and `33.3 ms` budget lines. Pan,
+  zoom, or drag the horizontal scrubber across the recorded session, jump to either end with
+  `<<` / `>>`, click any bar to inspect/freeze that frame, and step older/newer frames with
+  `Left` / `Right` (or `<` / `>`).
+- **Abnormal-frame detection:** automatically flags wall-time and allocation spikes across the
+  recorded session; jump between flagged outliers with **`Prev Spike`** / **`Next Spike`**.
+- **Mini-timeline & GPU pass bars (left, resizable via draggable vertical splitter):** shows the
+  `Main`, `svet bake`, `gpu`, and `gpu bake` tracks with hover tooltips, and horizontal GPU pass
+  budget bars (including `gpu:egui`) in encode order below. Navigate the timeline with left-drag
+  pan, ruler-drag range zoom, `Ctrl+Wheel` / `W,S` cursor-anchored zoom, plain wheel vertical
+  track scroll, `Shift+Wheel` / `A,D` horizontal pan, double-click span to zoom-fit, and
+  `0` / `Home` / `1x` reset.
 - **Sortable scope hierarchy table (right):** collapsible `Hierarchy` and flat `Hot List` views
-  over `Scope`, `Total ms`, `Self ms`, `% Frame`, `Calls`, and `Allocs`. Clicking a span in the
-  mini-timeline expands its ancestors and highlights/scrolls to its row in the table (and vice
-  versa).
+  over `Scope`, `Total ms`, `Self ms`, `% Frame`, `Calls`, and `Allocs`, with `file:line` source
+  locations and `% Parent` share, plus inline `[cp]` and right-click Copy actions (`Copy scope
+  name`, `Copy full path`, `Copy location`). Clicking a span in the mini-timeline expands its
+  ancestors and highlights/scrolls to its row in the table (and vice versa).
 - **One-click export:** `Export trace.json` writes a Chrome Trace Event file (`trace.json`,
   Perfetto-compatible) and text summary (`tree.txt`) into `profile-<secs>/` and shows the
   written path in the toolbar.

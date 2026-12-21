@@ -384,7 +384,8 @@ impl<A: InspectApp> Editor<A> {
         self.input_dirty = true;
     }
 
-    /// Starts or stops live `Profiler` tab capture (for `SVET_EDITOR_PROFILER=1` and tests).
+    /// Starts or stops live `Profiler` tab capture (for `SVET_EDITOR_PROFILER=1` under
+    /// `--features profiler`, and tests).
     pub fn set_profiler_recording(&mut self, recording: bool) {
         if recording {
             self.chrome.model.profiler.start_recording();
