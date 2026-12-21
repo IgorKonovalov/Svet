@@ -98,10 +98,8 @@ flowchart TB
 ## Zoom 1 — Runtime Threads, Processes & Deployment
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph PROC["Engine Process (flythrough, svet-editor, or consumer game)"]
-        direction TB
-
         subgraph MAIN["Main / Render Thread"]
             LOOP["Frame Loop (winit or headless)\nInput · fixed tick · Server::tick"]
             WRITER["WorldWriter & Residency\nExclusive world mutation"]
@@ -359,7 +357,7 @@ sequenceDiagram
 ## Flow C — Entities, Simulation, Assets, Audio & DST
 
 ```mermaid
-flowchart LR
+flowchart TB
     WORLD["Arc World\n(svet-world)"]
 
     subgraph ASSETS_G["Authoring & Import (svet-assets)"]
@@ -411,7 +409,7 @@ flowchart LR
 ## Flow D — Editor, Agent CLI & Verification Loop
 
 ```mermaid
-flowchart LR
+flowchart TB
     RUN["flythrough Run Engine\nRender · Stream · Server · Profiler"]
 
     subgraph HUMAN["Human Workflows"]
