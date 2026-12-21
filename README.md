@@ -91,20 +91,45 @@ Keys: `WASD` + mouse fly (`Shift` faster) · Left/Right click dig/fill · `Tab` 
 
 ## Architecture
 
-```text
-Deterministic Core (no GPU / clock)      GPU, Audio, Shell & Apps
-┌───────────────────────────────────┐    ┌───────────────────────────────────┐
-│ svet-world   brick-map, integer   │───▶│ svet-render  wgpu compute march,  │
-│              edits, far clipmap,  │    │              bake, sky, FSR 2     │
-│              prefabs, tree grower │    ├───────────────────────────────────┤
-├───────────────────────────────────┤    │ svet-runtime stream & light glue  │
-│ svet-sim     character & crawler  │    │ svet-app     optional winit shell │
-│ svet-entity  voxel rigs & sockets │    │ svet-audio   cpal HRTF, occlusion │
-│ svet-assets  .vox, .rig, .voxtext │    ├───────────────────────────────────┤
-│ svet-net     tick, op/input logs  │    │ apps/ flythrough · editor · ruins │
-│ svet-script-wasm  WASI logic host │    │       tester · castle · terrain   │
-└───────────────────────────────────┘    └───────────────────────────────────┘
+```mermaid
+flowchart LR
+    subgraph CORE["Deterministic Core (no GPU · no clock · fixed-point)"]
+        direction TB
+        WORLD["svet-world\nBrick map · integer edits\nstreaming · 1 km far clipmap"]
+        SIM["svet-sim & svet-entity\nCollision · controllers\nvoxel rigs & sockets"]
+        NET["svet-net & svet-script-wasm\nServer tick · op/input logs\nnative or WASI logic"]
+        ASSETS["svet-assets\n.vox · .rig · .voxtext\nmaterial tables"]
+        ASSETS --> WORLD
+        ASSETS --> SIM
+        WORLD --> SIM
+        WORLD --> NET
+    end
+
+    subgraph ENGINE["GPU, Audio & Runtime"]
+        direction TB
+        RENDER["svet-render (wgpu + WGSL)\nGPU mirror · compute march · far raster\n3D sun · baked GI · liquids · FSR 2"]
+        RUNTIME["svet-runtime & svet-app\nStreaming/bake glue · inspect\noptional winit shell"]
+        AUDIO["svet-audio (cpal)\nHRTF mixer · occlusion · FDN reverb"]
+        RUNTIME --> RENDER
+    end
+
+    subgraph APPS["Apps, Worlds & Tooling"]
+        direction TB
+        FLY["flythrough & svet-editor\nTestbed · egui panels · --inspect CLI"]
+        SCENES["ruins · castle · terrain\nDemo worlds & generators"]
+        TEST["svet-tester & svet-dst\nBench suite · sim testing"]
+    end
+
+    WORLD -->|"ChangeCursor + World"| RENDER
+    WORLD -->|"Ray probes"| AUDIO
+    SIM -->|"Poses & volumes"| RENDER
+    SCENES -->|"WorldSource"| WORLD
+    CORE --> FLY
+    ENGINE --> FLY
+    FLY --> TEST
 ```
+
+**Full visual architecture guide:** [docs/architecture.md](docs/architecture.md) walks through every subsystem across layers of zoom — [crate dependency DAG](docs/architecture.md#zoom-0--workspace--crate-dependency-graph), [threads & deployment](docs/architecture.md#zoom-1--runtime-threads-processes--deployment), [storage, streaming & VRAM mirror](docs/architecture.md#zoom-2--voxel-storage-streaming--gpu-mirror), [GPU frame pipeline](docs/architecture.md#zoom-3--gpu-frame-pipeline), [edit & replication lifecycle](docs/architecture.md#flow-a--deterministic-edit--replication-lifecycle), [live background GI bake](docs/architecture.md#flow-b--live-background-gi-bake-loop), [entities/sim/audio/DST](docs/architecture.md#flow-c--entities-simulation-assets-audio--dst), and [editor & agent CLI](docs/architecture.md#flow-d--editor-agent-cli--verification-loop).
 
 **Target baseline:** 60 fps at 1080p (`Floor`, FSR 2 at 2x) on GTX 1660 / RX 5600 class (6 GB VRAM). Dev-box brackets ([docs/nfr.md](docs/nfr.md)): **RTX 3080 Laptop** (`Floor` 1080p settled) GPU sums `2.9–10.3 ms`; **AMD RADV RENOIR** iGPU (`Portable` 720p, 30 fps target) settles at `16.3–39.1 ms` wall time.
 
