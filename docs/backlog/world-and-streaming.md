@@ -1,11 +1,6 @@
 # Backlog: World, streaming and structures
 
-World generation, physics slices 2–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0160`, `0166`, `0172`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
-
-## Outdoor castle stamp clear box vs tall grown trees (2026-12-21)
-
-[Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)'s taller grown trees can extend above or overhang the outdoor `--castle` runtime stamp clear box, leaving floating canopy remnants in the sky (observed on `seed 1` `skyline`).
-**Pick up:** address alongside [Plan 0160](../plans/0160-stamped-castle-far-field-and-shared-prefabs.md) (stamped castle far-field & shared prefabs) by extending the castle clear volume / tree exclusion mask upward and outward.
+World generation, physics slices 2–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0166`, `0172`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Grand Canyon ruins: calmer sun-bleached reds and sparse rim pines (owner, 2026-12-20)
 
@@ -19,7 +14,7 @@ Follow-on plans on the Physics track after [Plan 0172](../plans/0172-fixed-point
 2. **Physics 3 — Structural overhang stress and voxel-fine detachment:** Material tensile/shear load capacity on the coarse grid (overhangs and cantilevers fail under their own weight) plus bounded seed-voxel `Detach` so felling notches cut tree trunks cleanly without lifting 0.8 m floor bricks.
 3. **Physics 4 — Two-way `svet-sim` character coupling and swept CCD projectiles:** Characters push waking bodies, inherit linear/angular surface velocity when riding moving or rotating bodies, carry/throw `Prop`s via spring/weld constraints, and fire fast swept-box/ray CCD projectiles without tunneling.
 4. **Physics 5 — Joints, mechanisms and `svet-entity` ragdolls:** Fixed-point distance/rope, ball-socket, hinge (angle limits + motor), slider/prismatic and breakable constraints, plus clip-to-ragdoll handoff over `svet-entity` rigs.
-5. **Physics 6 — Cellular materials and rigid-body fluid buoyancy:** [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) active-brick `Powder`, `Liquid`, `Decay` and reaction pair step coupled with Archimedes submerged-brick buoyancy and linear/angular fluid drag on `svet-physics` bodies.
+5. **Physics 6 — Cellular materials (`ADR-0094`):** [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) active-brick `Powder`, `Liquid`, `Decay` and reaction pair step (rigid-body `LIQUID` Archimedes buoyancy at `C_b` and quadratic hydrodynamic drag are claimed ahead of Physics 2–5 by [Plan 0184](../plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) / [ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)).
 **Pick up:** sequentially after `Plan 0172` closes, parallel on CPU lanes after `v0.99.0` Look Polish (`0153`–`0157`).
 
 ## Physics-to-audio contact, scrape and fracture event sink (owner, 2026-12-19)
@@ -44,7 +39,7 @@ Follow-on plans on the Physics track after [Plan 0172](../plans/0172-fixed-point
 
 ## Sparse far-detail records and analytical far cliff strata (owner, 2026-12-19)
 
-From the 2026-12-19 teardown of `voxelize/voxelize` (`packages/core/src/core/world/far-terrain.ts`): (a) pre-culled sparse 8-byte detail records per far tile to preserve thin 1–2 voxel landmark silhouettes at kilometre distances beyond standard coarse mips; (b) analytical world-space strata in the far shader that automatically fade contrast toward the mean bed colour as band width drops below 1 pixel. ([Plan 0160](../plans/0160-stamped-castle-far-field-and-shared-prefabs.md) covers castle coarse-mip composition out to 1 km; pick this up if >1 km range drops thin spires or far canyon strata alias.)
+From the 2026-12-19 teardown of `voxelize/voxelize` (`packages/core/src/core/world/far-terrain.ts`): (a) pre-culled sparse 8-byte detail records per far tile to preserve thin 1–2 voxel landmark silhouettes at kilometre distances beyond standard coarse mips; (b) analytical world-space strata in the far shader that automatically fade contrast toward the mean bed colour as band width drops below 1 pixel. ([Plan 0160](../plans/done/0160-stamped-castle-far-field-and-shared-prefabs.md) covers castle coarse-mip composition out to 1 km; pick this up if >1 km range drops thin spires or far canyon strata alias.)
 
 ## A range past 1 km: pixel-footprint clip octaves beyond level 3 (owner, 2026-12-02, 2026-12-08)
 

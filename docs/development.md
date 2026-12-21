@@ -26,7 +26,7 @@ How the repository is laid out, how to build and check it, and how the work is r
 | [`apps/tester`](../apps/tester) | `svet-tester`, the tester build's launcher: a menu that runs the fly-through per scene and packs a report. |
 | [`dist/`](../dist) | What the tester archives ship beside the binaries. |
 | [`scripts/`](../scripts) | The repository gates (`check-*.mjs`), the changed-crates test runner, the guest build, the clip recorder, the image shoot and the tester packaging. |
-| [`docs/`](.) | [The consumer guide](consumer-guide.md), [roadmap](roadmap.md), [budgets](nfr.md), [ADRs](adrs/README.md), [plans](plans/README.md), [backlog](backlog.md), [the fly-through's keys and flags](flythrough.md), [the entities](entities.md), [profiling](profiling.md), [architecture reviews](reviews/), [annotated references](references/). |
+| [`docs/`](.) | [Visual architecture](architecture.md), [the consumer guide](consumer-guide.md), [roadmap](roadmap.md), [budgets](nfr.md), [ADRs](adrs/README.md), [plans](plans/README.md), [backlog](backlog.md), [the fly-through's keys and flags](flythrough.md), [the entities](entities.md), [profiling](profiling.md), [architecture reviews](reviews/), [annotated references](references/). |
 
 Further crates (Lua scripting, the network transport) are added one plan at a time; the
 roadmap names them.

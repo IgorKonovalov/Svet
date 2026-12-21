@@ -172,7 +172,7 @@ fn the_castle_path_flies_in_air() {
 /// with the default sparse trees, as `--source outdoor --castle` streams it, built from the
 /// castle's tiles that meet the path's box: no sample meets the castle, the hill or a tree.
 /// The first key is the `gate` shot's eye and pose, and the path passes the `approach` and
-/// `ward` shots' poses, at the site this world places.
+/// `nave` shots' poses, at the site this world places.
 #[test]
 fn the_castle_sun_path_flies_in_air() {
     let hills = OutdoorSource::new(PATH_SEED);
@@ -192,7 +192,7 @@ fn the_castle_sun_path_flies_in_air() {
         "origin {:?}",
         site.origin
     );
-    for shot in [castle::CastleShot::Approach, castle::CastleShot::Ward] {
+    for shot in [castle::CastleShot::Approach, castle::CastleShot::Nave] {
         assert!(keys.contains(&pose(shot)), "{shot:?} at {:?}", pose(shot));
     }
     let (mut lo, mut hi) = ([i32::MAX; 3], [i32::MIN; 3]);
@@ -206,7 +206,15 @@ fn the_castle_sun_path_flies_in_air() {
     let stone = castle::stone_row(&table).expect("the castle's rows");
     let file = castle::fortress_vox_where(site.fortress, 4, site.tiles_meeting(lo, hi));
     let placements = castle::castle_prefabs_on(&file, &site, stone).expect("every index is mapped");
-    let forest = flythrough::test_support::grown_set::forest(hills, TreeDensity::Sparse);
+    let (clo, chi) = site.clear_box();
+    let forest = ForestSource::woods_excluding(
+        hills,
+        TreeDensity::Sparse,
+        Woods::default(),
+        4,
+        Vec::new(),
+        Some(([clo[0], clo[1]], [chi[0], chi[1]])),
+    );
     let src = flythrough::castle_stamped(forest, &site, stone, placements);
     let chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
     let bad = rock_on(&CASTLE_SUN, |p| {
@@ -318,21 +326,24 @@ fn the_outdoor_path_is_a_minute_or_more() {
     assert!((60.0..=75.0).contains(&d), "the outdoor path flies {d} s");
 }
 
-/// The tester's scenes are every scene but the castle on the hills (its stamped source fills
-/// no far field), the woods among them, each once.
+/// The tester's scenes are all seven scenes, including `castle-sun`, each once.
 #[test]
-fn the_tester_offers_every_scene_but_the_hills_castle() {
+fn the_tester_offers_every_scene() {
     let names: Vec<&str> = Scene::TESTER.iter().map(|s| s.name()).collect();
     assert_eq!(
         names,
-        ["cave", "showcase", "castle", "outdoor", "woods", "ruins"]
+        [
+            "cave",
+            "showcase",
+            "castle",
+            "castle-sun",
+            "outdoor",
+            "woods",
+            "ruins"
+        ]
     );
     for scene in Scene::ALL {
-        assert_eq!(
-            Scene::TESTER.contains(&scene),
-            scene != Scene::CastleSun,
-            "{scene:?}"
-        );
+        assert!(Scene::TESTER.contains(&scene), "{scene:?}");
     }
 }
 

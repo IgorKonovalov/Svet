@@ -393,3 +393,88 @@ fn the_castle_loads_through_the_scene() {
     assert_eq!(row, "castle: building");
     assert!(flythrough::structures::words::gray(&m, j));
 }
+
+/// Plan 0160 Phase 3: `--source outdoor --castle` on seed 1 raises `Site::clear_box`'s ceiling
+/// past the tallest rim hill + giant tree and excludes overhanging `ForestSurface` trees across
+/// every layer, leaving zero floating bark or leaf voxels above or straddling `Site::clear_box`
+/// at both `Sparse` and `Forest` densities.
+#[test]
+fn outdoor_castle_has_zero_floating_canopy_over_clear_box() {
+    use flythrough::outdoor::{BARK, BARK_RED, OutdoorSource, is_leaf};
+    use flythrough::trees::{ForestSource, TreeDensity, Woods};
+
+    let hills = OutdoorSource::new(1);
+    let site = castle::Site::hills(|x, y| hills.height(x, y));
+    let (clo, chi) = site.clear_box();
+    // Ceiling cleared at least 900 voxels above the castle floor (tallest rim hill ~+98 +
+    // giant tree ~575 = ~673).
+    assert!(
+        chi[2] - site.origin[2] >= 900,
+        "clear_box ceiling {} too low above floor {}",
+        chi[2],
+        site.origin[2]
+    );
+
+    let exclude = ([clo[0], clo[1]], [chi[0], chi[1]]);
+    let built = flythrough::trees::grown::build_classes(1, 4, true);
+    for density in [TreeDensity::Sparse, TreeDensity::Forest] {
+        let forest = ForestSource::woods_built_excluding(
+            hills,
+            density,
+            Woods::Sizes,
+            built.clone(),
+            Vec::new(),
+            Some(exclude),
+        );
+        let plants = forest
+            .planted()
+            .plants([clo[0] - 256, clo[1] - 256], [chi[0] + 256, chi[1] + 256]);
+        assert!(
+            !plants.is_empty(),
+            "{density:?}: surrounding hills outside the castle margin must still hold trees"
+        );
+        for plant in &plants {
+            let (_, plo, phi) = forest.planted().placed(plant);
+            let overlaps_xy =
+                plo[0] <= chi[0] && phi[0] >= clo[0] && plo[1] <= chi[1] && phi[1] >= clo[1];
+            assert!(
+                !overlaps_xy,
+                "{density:?}: plant {:?} box {plo:?}..={phi:?} overlaps castle clear_box xy {:?}..={:?}",
+                plant.at.0, exclude.0, exclude.1
+            );
+        }
+
+        // Verify the cleared-plus-stamped source directly above the clear box rim (`w = 600..960`)
+        // holds zero bark or leaf voxels.
+        let table = flythrough::outdoor_castle_materials();
+        let stone = castle::stone_row(&table).expect("castle stone row");
+        let src = flythrough::castle_stamped(forest, &site, stone, Vec::new());
+        let z_lo = (site.origin[2] + 600).div_euclid(64);
+        let z_hi = (chi[2] + 64).div_euclid(64);
+        let x_edge = clo[0].div_euclid(64);
+        let y_mid = ((clo[1] + chi[1]) / 2).div_euclid(64);
+        for cz in z_lo..=z_hi {
+            for cx in [x_edge, x_edge + 1, chi[0].div_euclid(64)] {
+                let mut ch = Chunk::default();
+                src.chunk(ChunkCoord([cx, y_mid, cz]), &mut ch);
+                for (slot, b) in ch.bricks().iter().enumerate() {
+                    let bmin = [0, 1, 2].map(|k| {
+                        [cx, y_mid, cz][k] * 64 + svet_world::layout::brick_of_slot(slot)[k] * 8
+                    });
+                    for i in 0..BRICK_VOXELS {
+                        let m = b.get(i);
+                        if m == BARK || m == BARK_RED || is_leaf(m) {
+                            let x = bmin[0] + (i as i32 & 7);
+                            let y = bmin[1] + ((i as i32 >> 3) & 7);
+                            let z = bmin[2] + (i as i32 >> 6);
+                            assert!(
+                                !(clo[0]..=chi[0]).contains(&x) || !(clo[1]..=chi[1]).contains(&y),
+                                "{density:?}: floating tree voxel mat {m} at ({x}, {y}, {z}) over clear_box"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

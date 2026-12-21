@@ -906,3 +906,320 @@ fn pending_stamp_appears_in_lod_mips_and_patches_clip_overlay_on_full_promotion(
         );
     }
 }
+
+/// Plan 0160 Phase 1: `StampedSource` with 1,000 rotated placements of one 64³ full-brick
+/// prefab shares the single `Arc<Prefab>` and allocates `< 2 MiB` beyond it, while reading
+/// turned voxels bit-identical to `Prefab::rotated`.
+#[test]
+fn stamped_source_shares_arc_prefab_across_thousand_rotated_placements() {
+    let prefab = Arc::new(Prefab::from_fn([64; 3], |[x, y, z]| {
+        if x % 8 == 1 && y % 8 == 2 && z % 8 == 3 {
+            Some(5)
+        } else if x == 0 && y < 4 && z < 6 {
+            Some(4)
+        } else {
+            Some(2)
+        }
+    }));
+    assert_eq!(prefab.brick_counts(), (0, 512));
+    assert!(
+        prefab.bytes() > 500_000,
+        "one 64^3 full-brick prefab is > 500 KiB: {} B",
+        prefab.bytes()
+    );
+
+    let placements: Vec<_> = (0..1000i32)
+        .map(|i| {
+            let origin = VoxelCoord([i * 64, (i % 10) * 64, 0]);
+            let rot = Rot::from_index((i % 24) as u8).expect("valid rot");
+            (Arc::clone(&prefab), origin, rot)
+        })
+        .collect();
+    let source = StampedSource::new(UniformSource(AIR), placements);
+
+    assert_eq!(
+        Arc::strong_count(&prefab),
+        1001,
+        "every placement holds a reference to the single Arc<Prefab>"
+    );
+    let overhead = source.placement_overhead_bytes();
+    assert!(
+        overhead < 2 * 1024 * 1024,
+        "1,000 rotated placements overhead {overhead} B must be < 2 MiB"
+    );
+
+    // Spot-check rotated chunks across distinct non-identity rotations against `Prefab::rotated`.
+    for i in [0i32, 1, 5, 13, 23, 999] {
+        let rot = Rot::from_index((i % 24) as u8).expect("valid rot");
+        let coord = ChunkCoord([i, i % 10, 0]);
+        let mut got = svet_world::layout::Chunk::default();
+        source.chunk(coord, &mut got);
+        let mat = prefab.rotated(rot);
+        for local in [[0, 0, 0], [1, 2, 3], [63, 0, 0], [0, 63, 63], [62, 61, 60]] {
+            let want = mat.get(local).unwrap_or(AIR);
+            let v = VoxelCoord([
+                coord.0[0] * 64 + local[0],
+                coord.0[1] * 64 + local[1],
+                coord.0[2] * 64 + local[2],
+            ]);
+            let actual = got.brick(v.brick_slot()).get(v.index_in_brick());
+            assert_eq!(actual, want, "placement {i} ({rot:?}) at local {local:?}");
+        }
+    }
+}
+
+/// Plan 0160 Phase 1: `WorldWriter::stamp` and `Op::Stamp` past residency keep `Turned`
+/// placements without materialising rotated copies or cloning brick buffers, and apply them
+/// bit-identically when the unloaded chunks stream in.
+#[test]
+fn stamp_and_op_past_residency_store_turned_without_cloning_bricks() {
+    use svet_world::persist::PersistConfig;
+    use svet_world::stream::Residency;
+
+    let prefab = Arc::new(Prefab::from_fn([10, 12, 14], |[x, y, z]| {
+        if x == 0 || y == 0 || z == 0 {
+            Some(4)
+        } else if x == 9 && y == 11 && z >= 7 {
+            Some(5)
+        } else {
+            None
+        }
+    }));
+    let mut registry = PrefabRegistry::new();
+    let id = registry.register(Arc::clone(&prefab)).unwrap();
+    let count_before = Arc::strong_count(&prefab);
+
+    let (mut writer, mut res) = World::new(&test_table()).into_writer();
+    let world = Arc::clone(writer.world());
+
+    let rot_a = Rot::Z90;
+    let origin_a = VoxelCoord([10, 12, 14]);
+    let r_a = writer.stamp(&prefab, origin_a, rot_a).unwrap();
+    assert!(r_a.touched.is_empty());
+
+    let rot_b = Rot::from_index(13).expect("valid rot");
+    let origin_b = VoxelCoord([80, 10, 10]);
+    let op = Op::Stamp {
+        prefab: id,
+        origin: origin_b,
+        rot: rot_b,
+    };
+    let r_b = op.apply(&mut writer, &registry).unwrap();
+    assert!(r_b.as_edit().unwrap().touched.is_empty());
+
+    let views = world.pending_placement_views();
+    assert_eq!(views.len(), 2);
+    assert_eq!(views[0].1, rot_a);
+    assert_eq!(views[0].0.size(), prefab.size(), "unrotated prefab stored");
+    assert!(
+        views[0].0.shares_bricks(&prefab),
+        "WorldWriter::stamp must share brick buffers without cloning"
+    );
+
+    assert_eq!(views[1].1, rot_b);
+    assert_eq!(views[1].0.size(), prefab.size(), "unrotated prefab stored");
+    assert!(
+        Arc::ptr_eq(&views[1].0, &prefab),
+        "Op::Stamp must reuse the registry's Arc<Prefab>"
+    );
+    assert!(views[1].0.shares_bricks(&prefab));
+    assert_eq!(
+        Arc::strong_count(&prefab),
+        count_before + 2,
+        "one ref in views[1] and one in pending placement"
+    );
+    drop(views);
+
+    // Stream both chunks in and verify every voxel matches the materialised rotated prefab.
+    let cfg = StreamConfig {
+        residency: Residency {
+            r_full: 2,
+            r_lod: 2,
+            hysteresis: 0,
+            clip: None,
+        },
+        workers: 2,
+        persist: PersistConfig::default(),
+    };
+    let mut streamer = Streamer::new(Arc::new(UniformSource(3)), cfg);
+    streamer.update(&[origin_a, origin_b]);
+    streamer.wait_idle(&mut res);
+    assert_eq!(world.store().pending_placements(), 0);
+
+    for (origin, rot) in [(origin_a, rot_a), (origin_b, rot_b)] {
+        let want = prefab.rotated(rot);
+        let ws = want.size().map(|v| v as i32);
+        for z in 0..ws[2] {
+            for y in 0..ws[1] {
+                for x in 0..ws[0] {
+                    let w = [origin.0[0] + x, origin.0[1] + y, origin.0[2] + z];
+                    assert_eq!(
+                        world.material_at(w),
+                        Some(want.get([x, y, z]).unwrap_or(3)),
+                        "pending stamp ({rot:?}) at {w:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Plan 0160 Phase 2: a 1-voxel solid roof slab over an enclosed air room, a thin curtain
+/// wall with 1-voxel crenellations, and a narrow spire pinnacle stay solid with zero sky
+/// holes across clip levels 1, 2 and 3 (including rotated / unaligned origins), while calling
+/// `base.chunk` zero times.
+#[test]
+fn thin_roof_and_battlements_stay_solid_across_clip_levels() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use svet_world::decorate::Halo;
+    use svet_world::layout::Chunk;
+    use svet_world::lod::{ClipChunk, ClipCoord, ClipFill, MipRule, PlaneBoxSource};
+
+    struct CountedPlane {
+        inner: PlaneBoxSource,
+        chunk_calls: AtomicUsize,
+    }
+    impl WorldSource for CountedPlane {
+        fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
+            self.chunk_calls.fetch_add(1, Ordering::Relaxed);
+            self.inner.chunk(coord, out);
+        }
+        fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
+            self.inner.coarse_chunk(at, rule, out)
+        }
+        fn coarse_halo(&self, at: ClipCoord, rule: MipRule, out: &mut Halo) -> ClipFill {
+            self.inner.coarse_halo(at, rule, out)
+        }
+    }
+
+    // 32 x 32 x 16 enclosed room: 1-voxel roof slab (z == 15) and walls (material 4),
+    // explicit written AIR interior (1..31, 1..31, 1..15), floor at z == 0.
+    let room = Arc::new(Prefab::from_fn([32, 32, 16], |[x, y, z]| {
+        if z == 15 || z == 0 || x == 0 || x == 31 || y == 0 || y == 31 {
+            Some(4)
+        } else {
+            Some(AIR)
+        }
+    }));
+
+    // Curtain wall (48 x 2 x 24) with 1-voxel merlon battlements on top (z == 22..24) and a
+    // thin 2x2 -> 1x1 spire pinnacle at x == 0..4.
+    let wall = Arc::new(Prefab::from_fn([48, 4, 32], |[x, y, z]| {
+        if x < 4 && y < 4 {
+            // Narrow spire tapering to a 1x1 pinnacle at z == 28..32.
+            let solid = if z < 20 {
+                true
+            } else if z < 28 {
+                (1..3).contains(&x) && (1..3).contains(&y)
+            } else {
+                x == 1 && y == 1
+            };
+            solid.then_some(6)
+        } else if y < 2 && z < 20 {
+            Some(5)
+        } else if y == 0 && (20..22).contains(&z) && (x % 4 < 2) {
+            // 1-voxel-thick merlons.
+            Some(5)
+        } else {
+            None
+        }
+    }));
+
+    // Unaligned odd origins and non-identity rotation on the wall.
+    let room_origin = [13i32, 17, 5];
+    let wall_origin = [71i32, 19, 3];
+    let wall_rot = Rot::Z90;
+    let source = StampedSource::new(
+        CountedPlane {
+            inner: PlaneBoxSource::new(1),
+            chunk_calls: AtomicUsize::new(0),
+        },
+        vec![
+            (Arc::clone(&room), VoxelCoord(room_origin), Rot::IDENTITY),
+            (Arc::clone(&wall), VoxelCoord(wall_origin), wall_rot),
+        ],
+    );
+
+    let sample_world = |level: u8, w: [i32; 3]| -> MaterialId {
+        let e = 1i32 << level;
+        let g = w.map(|v| v.div_euclid(e));
+        let at = ClipCoord::new(level, g.map(|v| v.div_euclid(64)));
+        let local = g.map(|v| v.rem_euclid(64));
+        let mut out = Chunk::default();
+        match source.coarse_chunk(at, MipRule::Half, &mut out) {
+            ClipFill::Uniform(m) => m,
+            ClipFill::Cells => ClipChunk::Cells(Box::new(out)).cell(local),
+            ClipFill::Unsupported => panic!("{at:?}: unsupported"),
+        }
+    };
+
+    for level in 1..=3u8 {
+        source.base().chunk_calls.store(0, Ordering::Relaxed);
+
+        // Every column of the 1-voxel roof slab must be solid material 4 (zero sky holes).
+        let roof_z = room_origin[2] + 15;
+        for y in room_origin[1]..room_origin[1] + 32 {
+            for x in room_origin[0]..room_origin[0] + 32 {
+                let m = sample_world(level, [x, y, roof_z]);
+                assert_eq!(
+                    m, 4,
+                    "level {level}: 1-voxel roof sky hole at ({x}, {y}, {roof_z})"
+                );
+            }
+        }
+
+        // Every column along the rotated curtain wall (`Rot::Z90` maps +x to +y, so length 48
+        // runs along y at x = wall_origin[0] + 2..4) and spire pinnacle stays solid.
+        let wall_x = wall_origin[0] + 3;
+        for dy in 4..48 {
+            let m = sample_world(level, [wall_x, wall_origin[1] + dy, wall_origin[2] + 19]);
+            assert_ne!(
+                m, AIR,
+                "level {level}: curtain wall hole at dy={dy} (x={wall_x})"
+            );
+        }
+        // Merlon peaks (every 4 voxels along y away from the spire at dy < 4, at z = wall_origin[2] + 21).
+        for dy in (8..48).step_by(4) {
+            let m = sample_world(level, [wall_x, wall_origin[1] + dy, wall_origin[2] + 21]);
+            assert_eq!(m, 5, "level {level}: merlon dropped at dy={dy}");
+        }
+        // Spire pinnacle tip (local [1, 1, 31] under Z90 -> dest [4-1-1, 1, 31] = [2, 1, 31]).
+        let tip = [wall_origin[0] + 2, wall_origin[1] + 1, wall_origin[2] + 31];
+        assert_eq!(
+            sample_world(level, tip),
+            6,
+            "level {level}: spire pinnacle dropped at {tip:?}"
+        );
+
+        assert_eq!(
+            source.base().chunk_calls.load(Ordering::Relaxed),
+            0,
+            "level {level}: coarse_chunk must call base.chunk 0 times"
+        );
+
+        // `coarse_halo` agrees with `coarse_chunk` and calls `base.chunk` 0 times.
+        let at = ClipCoord::new(level, [0, 0, 0]);
+        let mut halo = Halo::with_box(VoxelCoord([0, 0, 0]), [24, 24, 16]);
+        let fill = source.coarse_halo(at, MipRule::Half, &mut halo);
+        assert_eq!(fill, ClipFill::Cells, "level {level}: coarse_halo fill");
+        let mut chunk = Chunk::default();
+        source.coarse_chunk(at, MipRule::Half, &mut chunk);
+        let clip = ClipChunk::Cells(Box::new(chunk));
+        for z in 0..16 {
+            for y in 0..24 {
+                for x in 0..24 {
+                    assert_eq!(
+                        halo.get(VoxelCoord([x, y, z])),
+                        clip.cell([x, y, z]),
+                        "level {level}: coarse_halo mismatch at ({x}, {y}, {z})"
+                    );
+                }
+            }
+        }
+        assert_eq!(
+            source.base().chunk_calls.load(Ordering::Relaxed),
+            0,
+            "level {level}: coarse_halo must call base.chunk 0 times"
+        );
+    }
+}

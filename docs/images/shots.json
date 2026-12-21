@@ -122,13 +122,13 @@
       "width": 1600,
       "quality": 82,
       "source": "flythrough",
-      "seed": 2,
-      "flags": ["--headless", "--settled-start", "--source", "outdoor", "--castle-shot", "skyline", "--time", "18:30", "--render", "1920x1080", "--frames", "2000", "--lamp", "off"],
+      "seed": 1,
+      "flags": ["--headless", "--settled-start", "--settle-far", "--source", "outdoor", "--castle-shot", "skyline", "--time", "18:30", "--render", "1920x1080", "--frames", "2000", "--lamp", "off"],
       "still_at": 1999,
       "tolerance": 0.02,
       "cap_bytes": 300000,
       "shows": "The fortress and the church's spires over the hills at dusk (Structures)",
-      "note": "refreshed for Plan 0157 post-0159/0176 (RTX 3080 Laptop, 2026-12-21): seed 2 avoids a tall grown tree straddling the castle clear box; dark sky-reflecting stained glass and shadowed twilight mist at frame 1999; tolerance 0.02 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0160 Phase 3 (RTX 3080 Laptop, 2026-12-21): seed 1 with --settle-far and castle far-field enabled showing 1 km hills behind the fortress and zero overhanging rim trees; tolerance 0.02 cell share at C 8, L 4"
     },
     "castle-candles": {
       "kind": "still",

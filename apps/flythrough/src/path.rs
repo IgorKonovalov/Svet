@@ -87,8 +87,8 @@ pub enum Scene {
     Showcase,
     /// The castle in the streamed cave's hall (`--castle`).
     Castle,
-    /// The crusader fortress on the outdoor hills at noon (`--source outdoor --castle --time
-    /// 12:00`), the hills' default sparse trees around it.
+    /// The crusader fortress on the outdoor hills at golden sunset (`--source outdoor --castle
+    /// --time 16:45`), the hills' default sparse trees around it.
     CastleSun,
     /// The outdoor hills with the sparse trees, under a fixed low southern sun (`--source
     /// outdoor --spawn outside --trees sparse --sun 10,180`).
@@ -97,7 +97,8 @@ pub enum Scene {
     /// grove under a fixed afternoon sun, with no entity (`--source outdoor --spawn edge
     /// --trees sparse --woods biomes --sun 35,215`).
     Woods,
-    /// The ruins demo world, planted and overgrown (`--source ruins`).
+    /// The ruins demo world, planted and overgrown, at golden sunset (`--source ruins --time
+    /// 16:45`).
     Ruins,
 }
 
@@ -112,12 +113,13 @@ impl Scene {
         Self::Ruins,
     ];
 
-    /// The scenes the tester build's launcher offers, in its menu's order: every scene but
-    /// the castle on the hills, whose stamped source fills no far field.
-    pub const TESTER: [Self; 6] = [
+    /// The scenes the tester build's launcher offers, in its menu's order: all seven scenes,
+    /// including the crusader fortress on the hills (`castle-sun`).
+    pub const TESTER: [Self; 7] = [
         Self::Cave,
         Self::Showcase,
         Self::Castle,
+        Self::CastleSun,
         Self::Outdoor,
         Self::Woods,
         Self::Ruins,
@@ -140,14 +142,14 @@ impl Scene {
     }
 
     /// The fly-through's flags that build this scene. The outdoor and woods scenes' `--sun`
-    /// and the castle-sun scene's `--time` fix their light and move no voxel, so a path
-    /// through them does not require them (`--path`'s rule).
+    /// and the castle-sun and ruins scenes' `--time` fix their light and move no voxel, so a
+    /// path through them does not require them (`--path`'s rule).
     pub fn flags(self) -> &'static [&'static str] {
         match self {
             Self::Cave => &["--source", "cave"],
             Self::Showcase => &["--source", "showcase"],
             Self::Castle => &["--castle"],
-            Self::CastleSun => &["--source", "outdoor", "--castle", "--time", "12:00"],
+            Self::CastleSun => &["--source", "outdoor", "--castle", "--time", "16:45"],
             Self::Outdoor => &[
                 "--source", "outdoor", "--spawn", "outside", "--trees", "sparse", "--sun", "10,180",
             ],
@@ -155,7 +157,7 @@ impl Scene {
                 "--source", "outdoor", "--spawn", "edge", "--trees", "sparse", "--woods", "biomes",
                 "--sun", "35,215",
             ],
-            Self::Ruins => &["--source", "ruins"],
+            Self::Ruins => &["--source", "ruins", "--time", "16:45"],
         }
     }
 }
@@ -280,14 +282,15 @@ const CASTLE_KEYS: &[Keyframe] = &[
     key(31.5, [392.5, 182.5, -68.5], 25.0, 0.0),
 ];
 
-/// The crusader fortress on the hills at noon, at about 3 m/s: from the `gate` shot at the
-/// ramp's foot up its three legs, about 1.8 m over the ramp, through the outer gate's passage
-/// under the half-raised portcullis to the `approach` shot, east along the processional way
-/// between the cypresses to short of the inner gate, up over the cypresses and the palms and
-/// down through the outer ward to the `ward` shot facing the great hall's loggia, then up
-/// over the ward. The cypresses stand too close for a 1 m clearance between them. The keys
-/// are the castle's local poses moved by the hills' site at [`PATH_SEED`] (origin (-280, 680,
-/// 538)); the first key is the `gate` shot's eye, the `approach` and `ward` keys their shots'.
+/// The crusader fortress on the hills at golden sunset, at about 3 m/s: from the `gate` shot
+/// at the ramp's foot up its three legs, about 1.8 m over the ramp, through the outer gate's
+/// passage under the half-raised portcullis to the `approach` shot, east along the
+/// processional way between the cypresses, straight through the inner gate and the church's
+/// west portal entrance, down the nave and crossing to the altar and gilded corona under the
+/// golden apse, then rising back through the crossing and `nave` shot up toward the backlit
+/// west rose stained-glass window. The keys are the castle's local poses moved by the hills'
+/// site at [`PATH_SEED`] (origin (-280, 680, 538)); the first key is the `gate` shot's eye,
+/// and the `approach` and `nave` keys are their shots'.
 pub const CASTLE_SUN: CameraPath = CameraPath {
     name: "castle-sun",
     scene: Scene::CastleSun,
@@ -304,14 +307,18 @@ const CASTLE_SUN_KEYS: &[Keyframe] = &[
     key(12.4, [-465.5, 980.5, 551.5], 0.0, 5.0),
     key(14.0, [-419.5, 980.5, 550.5], 0.0, 10.0),
     key(14.2, [-415.5, 980.5, 556.5], 0.0, 14.0),
-    key(16.0, [-415.5, 980.5, 556.5], 0.0, 14.0),
-    key(20.0, [-279.5, 980.5, 568.5], 0.0, 12.0),
-    key(23.0, [-269.5, 970.5, 678.5], -60.0, -10.0),
-    key(26.0, [-274.5, 880.5, 673.5], -100.0, -15.0),
-    key(33.0, [-339.5, 680.5, 608.5], -110.0, -8.0),
-    key(37.0, [-379.5, 580.5, 568.5], 20.0, 5.0),
-    key(40.0, [-379.5, 580.5, 568.5], 20.0, 5.0),
-    key(46.0, [-339.5, 620.5, 658.5], 30.0, 10.0),
+    key(15.8, [-415.5, 980.5, 556.5], 0.0, 14.0),
+    key(20.5, [-249.5, 980.5, 558.5], 0.0, 8.0),
+    key(22.0, [-209.5, 980.5, 558.5], 0.0, 4.0),
+    key(24.5, [-133.5, 980.5, 560.5], 0.0, 4.0),
+    key(27.0, [-69.5, 980.5, 570.5], 0.0, 6.0),
+    key(31.0, [50.5, 980.5, 574.5], 0.0, 2.0),
+    key(34.0, [125.5, 980.5, 566.5], 0.0, -6.0),
+    key(36.0, [125.5, 980.5, 574.5], 0.0, 18.0),
+    key(38.5, [70.5, 980.5, 613.5], -90.0, 12.0),
+    key(41.5, [15.5, 980.5, 638.5], 180.0, 15.0),
+    key(46.5, [-74.5, 980.5, 690.5], 180.0, 8.0),
+    key(48.5, [-94.5, 980.5, 702.5], 180.0, 4.0),
 ];
 
 /// The outdoor hills at about 4 m over the ground: from the `outside` spawn north-east over the

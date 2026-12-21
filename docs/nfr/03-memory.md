@@ -637,3 +637,15 @@ Phase 5, 2026-12-21) and verified by `svet-render::gpu_liquid::dry_worlds_keep_z
     on far-field liquid worlds, `16 * W_x * W_y` on near-only liquid worlds.
   - `level_materials` (`R16Uint`, 3 clip layers, mip 0): **`3,250,176 B` (`3.10 MiB`)** on
     Floor/Rich/High (`W = 23`), **`2,217,984 B` (`2.12 MiB`)** on Portable (`W = 19`).
+
+## Shared `Turned` placements in `StampedSource` and `World::stamp` (Plan 0160)
+
+- **Multi-placement prefab RAM (`afdc300e` / `a5704060`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS,
+  RTX 3080 Laptop 8 GB, 2026-12-21; `crates/svet-world/tests/cpu/stamp.rs`):** storing
+  `prefab::Turned` (`(Arc<Prefab>, Rot)`) over `Arc`-backed `Prefab` brick buffers cuts
+  `1,000` rotated placements of one `64^3` full-brick prefab (`559,176 B`, `512` full bricks)
+  from `~533 MiB` materialised copies to `< 2 MiB` placement-table/BVH overhead beyond the
+  single shared `Arc<Prefab>` (`Arc::strong_count == 1001`). Under `--source outdoor --castle
+  --castle-shot skyline --far-field on` (`1280x720` Floor, `--settle-far`, exclusive perf lock,
+  load `4.95–5.80`: loaded, indicative), `castle: placed in 0 ms` with process peak RSS
+  `2,292 MiB` (`--trees none`) and `2,412 MiB` (default sparse trees) vs `1,957 MiB` bare hills.
