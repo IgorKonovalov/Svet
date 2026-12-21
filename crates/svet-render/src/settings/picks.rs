@@ -77,10 +77,21 @@ impl RenderSettings {
             ["false", "false", "false", "false", "true"],
         ),
         ("bloom_levels", ["3", "0", "3", "3", "5"]),
+        (
+            "water_reflection",
+            [
+                "CoarseTrace",
+                "Sky",
+                "CoarseTrace",
+                "CoarseTrace",
+                "FullTrace",
+            ],
+        ),
     ];
 
     /// The fields whose [`super::Profile::Rich`] value differs from [`super::Profile::Floor`]'s: the rows of
     /// `RenderSettings::PROFILE_PICKS` (test support) whose fifth column differs from its first (ADR-0090,
     /// the rich forms). Every other field is the floor's.
-    pub const RICH_FIELDS: &'static [&'static str] = &["color.ao_ramp", "bloom_levels"];
+    pub const RICH_FIELDS: &'static [&'static str] =
+        &["color.ao_ramp", "bloom_levels", "water_reflection"];
 }

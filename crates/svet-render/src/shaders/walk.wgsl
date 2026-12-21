@@ -512,6 +512,23 @@ fn solid_at(v: vec3<i32>) -> bool {
     return lookup_walk(v, false, false).size == 0;
 }
 
+// The first non-air material id in a brick (used by coarse reflection hits when
+// `march_material` is true and `brick_coarse` triggers so distant reflection bounces avoid
+// per-voxel bit-plane decodes, ADR-0029).
+fn brick_first_material(entry: u32) -> u32 {
+    if ((entry & FULL_BIT) == 0u) {
+        return entry & MATERIAL_MASK;
+    }
+    let cls = (entry >> CLASS_SHIFT) & 7u;
+    if (cls == CLASS_WIDE) {
+        return brick_pool_word(walk.brick_shard, walk.brick_base + PAYLOAD_WORD) & 0xFFFFu;
+    }
+    let pair = brick_pool_word(walk.brick_shard, walk.brick_base + HEADER_WORD);
+    let a = pair & 0xFFFFu;
+    let b = pair >> 16u;
+    return select(b, a, a != 0u);
+}
+
 // The opaque walk's cell at `v`, a Full brick's solid voxel's material unread (see `Cell`),
 // or with `coarse` the coarse shadow walk's cell: a Full brick's voxel in a 2^3 block with a
 // set opaque bit is solid without a pool read (the block's other voxels too), so the walk
@@ -537,7 +554,8 @@ fn lookup_walk(v: vec3<i32>, coarse: bool, brick_coarse: bool) -> Cell {
         return Cell(0, entry & MATERIAL_MASK, ABSENT, 0u, brick, false);
     }
     if (brick_coarse && (entry & TRANSLUCENT_BIT) == 0u && !walk.brick_absorb) {
-        return Cell(0, 0u, ABSENT, 0u, 8 * cell, false);
+        let mat = select(0u, brick_first_material(entry), march_material);
+        return Cell(0, mat, ABSENT, 0u, 8 * cell, false);
     }
     let unit = entry & UNIT_MASK;
     let masked = skips && (params.flags & FLAG_MASKS) != 0u;
@@ -695,6 +713,89 @@ fn liquid_span(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> f32 {
         v = exit.v;
     }
     return span;
+}
+
+// First exit from a `LIQUID` body into non-liquid air along `o + d t` for `0 <= t < t_end`
+// when the ray starts submerged inside liquid (ADR-0029, Snell's window & TIR).
+struct LiquidExit {
+    found: bool,
+    t: f32,
+    axis: i32,
+};
+
+fn liquid_exit(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> LiquidExit {
+    var miss = LiquidExit(false, 0.0, -1);
+    if (t_end <= 0.0) {
+        return miss;
+    }
+    let bmin_i = params.window_min * 64;
+    let bmax_i = (params.window_min + params.window_size) * 64;
+    let inv = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));
+    let entry = enter_window(o, d, inv);
+    if (!entry.found) {
+        return miss;
+    }
+    reset_walk();
+    var t = entry.t;
+    var v = entry.v;
+    var axis = entry.axis;
+    let skips = (params.flags & FLAG_SKIPS) != 0u;
+    for (var step = 0u; step < MAX_STEPS; step++) {
+        if (any(v < bmin_i) || any(v >= bmax_i) || t >= t_end) {
+            return miss;
+        }
+        let c = tlookup(v);
+        if (c.size != 0 || !is_liquid(c.material)) {
+            if (axis >= 0) {
+                return LiquidExit(true, t, axis);
+            }
+            return miss;
+        }
+        let uniform_brick = (walk.brick_entry & FULL_BIT) == 0u && skips;
+        let size = select(c.cell, 8 * c.cell, uniform_brick);
+        let exit = exit_cell(o, d, inv, v, size);
+        t = exit.t;
+        axis = exit.axis;
+        v = exit.v;
+    }
+    return miss;
+}
+
+// Metric Beer-Lambert shadow-ray transmittance `exp(-sum(sigma_a * L_m))` through `LIQUID`
+// voxels along `o + d t` for `0 <= t < t_end` (ADR-0029): used by per-frame shadow rays from
+// `HIT_UNDER_LIQUID` hits while leaving `bake::Store` unchanged.
+fn liquid_shadow_transmit(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> vec3<f32> {
+    if (t_end <= 0.0) {
+        return vec3<f32>(1.0);
+    }
+    let bmin_i = params.window_min * 64;
+    let bmax_i = (params.window_min + params.window_size) * 64;
+    let inv = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));
+    let entry = enter_window(o, d, inv);
+    if (!entry.found) {
+        return vec3<f32>(1.0);
+    }
+    reset_walk();
+    var t = entry.t;
+    var v = entry.v;
+    var tau = vec3<f32>(0.0);
+    let skips = (params.flags & FLAG_SKIPS) != 0u;
+    for (var step = 0u; step < MAX_STEPS; step++) {
+        if (any(v < bmin_i) || any(v >= bmax_i) || t >= t_end) {
+            return exp(-tau);
+        }
+        let c = tlookup(v);
+        let uniform_brick = c.size == 0 && (walk.brick_entry & FULL_BIT) == 0u && skips;
+        let size = select(c.size, select(c.cell, 8 * c.cell, uniform_brick), c.size == 0);
+        let exit = exit_cell(o, d, inv, v, size);
+        if (c.size == 0 && is_liquid(c.material)) {
+            let seg_m = max(min(exit.t, t_end) - t, 0.0) * params.voxel_size;
+            tau += liquid_absorption_m(c.material) * seg_m;
+        }
+        t = exit.t;
+        v = exit.v;
+    }
+    return exp(-tau);
 }
 
 // Callers invoke this only when an unoccluded opaque walk saw `walk.saw_translucent` and

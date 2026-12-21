@@ -242,6 +242,8 @@ pub(super) struct FrameState {
     pub(super) lod: LodSettings,
     pub(super) look: LookSettings,
     pub(super) lighting: Lighting,
+    /// Optical liquid reflection tier (`RenderSettings::water_reflection`, ADR-0029).
+    pub(super) water_reflection: WaterReflection,
     /// The reading hooks ([`LightStoreMut::set_light_hooks`]).
     pub(super) hooks: LightHooks,
     /// The per-material emission scales, 1.0 unless set: an `f32` per material id for the
@@ -324,6 +326,7 @@ impl FrameState {
             lod: LodSettings::default(),
             look: LookSettings::default(),
             lighting: Lighting::default(),
+            water_reflection: WaterReflection::default(),
             hooks: LightHooks::default(),
             emission_scale: wgpu::util::DeviceExt::create_buffer_init(
                 device,

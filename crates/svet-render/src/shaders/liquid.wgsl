@@ -1,5 +1,7 @@
-// Optical liquid shading pass (ADR-0029): exact unpolarized dielectric Fresnel, sky
-// reflection, metric Beer-Lambert depth absorption and single-scattered ambient in-scatter.
+// Optical liquid shading pass (ADR-0029): exact unpolarized dielectric Fresnel, profile-tiered
+// world reflections (`Sky`, `CoarseTrace`, `FullTrace`) with footprint-spread sun/moon glint,
+// metric Beer-Lambert depth absorption, 4-corner chunk tints, single-scattered ambient
+// in-scatter, and submerged Snell's window / total internal reflection / underwater fog.
 // Runs between `gather` and `composite` only on worlds that hold a `LIQUID` material row.
 //
 // Bindings, group 2:
@@ -14,9 +16,11 @@
 //   8  storage, read     sky_e           `E_sky` per direction
 //   9  storage texture   liquid_add_out  rgba16float: pre-exposed reflected + in-scatter rgb
 //  10  storage texture   liquid_mul_out  rgba16float: `(1 - F) * T` rgb, surface `t` in a
-//                                        (`-1.0` on dry pixels)
+//                                        (`-1.0` on dry pixels, `0.0` when submerged)
 //  11  texture_2d<u32>   water_tints     wrapped near-window 4-corner chunk water tints
 //                                        (`Rgba32Uint`, 16 B/column: c00, c10, c01, c11)
+//  12  storage, read     liquid_store    the light store (`bake::Store`), read by traced
+//                                        reflections (`CoarseTrace` / `FullTrace`)
 
 @group(2) @binding(0) var hit_pos_in: texture_2d<f32>;
 @group(2) @binding(1) var hit_info_in: texture_2d<u32>;
@@ -30,6 +34,11 @@
 @group(2) @binding(9) var liquid_add_out: texture_storage_2d<rgba16float, write>;
 @group(2) @binding(10) var liquid_mul_out: texture_storage_2d<rgba16float, write>;
 @group(2) @binding(11) var water_tints: texture_2d<u32>;
+@group(2) @binding(12) var<storage, read> liquid_store: array<u32>;
+
+const LIQ_CLIP_UNIFORM_BIT: u32 = 0x80000000u;
+const LIQ_COARSE_ESCALATE_T: f32 = 64.0;
+const LIQ_SHADOW_ESCALATE_T: f32 = 32.0;
 
 // Bilinearly samples the wrapped 4-corner chunk water tint (`[r, g, b, clarity]` in `[0, 1]`)
 // at world voxel XY `p_xy` inside the near window, returning neutral `(1, 1, 1, 1)` outside.
@@ -39,6 +48,10 @@ fn sample_water_tint(p_xy: vec2<f32>) -> vec4<f32> {
     let wmin = params.window_min.xy;
     let wsize = params.window_size.xy;
     if (any(c < wmin) || any(c >= wmin + wsize)) {
+        return vec4<f32>(1.0);
+    }
+    let dims = vec2<i32>(textureDimensions(water_tints));
+    if (any(dims < wsize)) {
         return vec4<f32>(1.0);
     }
     let wr = ((c % wsize) + wsize) % wsize;
@@ -82,8 +95,489 @@ fn liquid_floor_irradiance(q: vec2<i32>, rec: HitRecord, ex: f32) -> vec3<f32> {
     return max(e, vec3<f32>(0.0));
 }
 
+// Energy-conserving footprint-spread reflection of one celestial disc (`l`, `e`, `radius`) on a
+// wave surface: matches `disc_of` when `wave_scale == 0`, and widens into a smooth normalized
+// Gaussian lobe of angular width `sigma` when waves are present to prevent 1-px sparkle under
+// FSR 2 (ADR-0029).
+fn liquid_body_glint(
+    r_dir: vec3<f32>,
+    l: vec3<f32>,
+    e: vec3<f32>,
+    radius: f32,
+    alt_m: f32,
+    pix: f32,
+    sigma_wave: f32,
+) -> vec3<f32> {
+    if (all(e <= vec3<f32>(0.0)) || dot(r_dir, l) <= 0.0 || l.z <= -0.02) {
+        return vec3<f32>(0.0);
+    }
+    if (sigma_wave <= 1e-4) {
+        return disc_of(r_dir, l, e, radius, alt_m, pix);
+    }
+    let sigma = max(radius, max(pix, sigma_wave));
+    let a = asin(min(length(cross(r_dir, l)), 1.0));
+    let u = a / sigma;
+    if (u >= 4.5) {
+        return vec3<f32>(0.0);
+    }
+    let norm = 1.0 / max(2.0 * PI * sigma * sigma, 1e-10);
+    let horizon = smoothstep(-0.02, 0.04, l.z);
+    return e * transmittance(alt_m, max(l.z, 0.0)) * (exp(-0.5 * u * u) * norm * horizon);
+}
+
+// Reflected sky radiance plus footprint-spread sun and moon glint along `r_dir`.
+fn liquid_sky_and_glint(r_dir: vec3<f32>, m: u32, px: vec2<u32>) -> vec3<f32> {
+    if (!sky_on()) {
+        return vec3<f32>(0.0);
+    }
+    var out = sky_radiance(r_dir);
+    if ((sky.flags & SKY_UNIFORM) == 0u) {
+        let v = params.views[view_of(px)];
+        let pix = (v.tan_up + v.tan_down) / max(f32(v.rect.w), 1.0);
+        let alt_m = sky.camera_alt * 1000.0;
+        let sigma_wave = 0.020 * min(liquid_wave_scale(m), 2.0);
+        out += liquid_body_glint(r_dir, sky.sun_dir, sky.sun_e, sky.sun_radius, alt_m, pix, sigma_wave);
+        out += liquid_body_glint(r_dir, sky.moon_dir, sky.moon_e, sky.moon_radius, alt_m, pix, sigma_wave);
+    }
+    return out;
+}
+
+// Single-cell baked emissive irradiance and sky visibility read from `liquid_store` (`bake::Store`)
+// for a reflection hit voxel `v` and face `face`. Scalar right-shifts keep NVIDIA codegen safe.
+struct LiquidStoreSample {
+    emissive: vec3<f32>,
+    sky_vis: f32,
+    has_sky: bool,
+};
+
+fn liquid_store_sample(v: vec3<i32>, face: u32, want_sky: bool) -> LiquidStoreSample {
+    let shift = u32(params.store_origin.w);
+    let per = 3u - shift;
+    let c = vec3<i32>(v.x >> shift, v.y >> shift, v.z >> shift);
+    let b = vec3<i32>(c.x >> per, c.y >> per, c.z >> per);
+    let origin = params.store_origin.xyz;
+    let size = params.store_size.xyz;
+    let w = vec3<i32>(b.x >> 3u, b.y >> 3u, b.z >> 3u) - origin;
+    if (any(w < vec3<i32>(0)) || any(w >= size)) {
+        return LiquidStoreSample(vec3<f32>(0.0), 0.0, false);
+    }
+    let block = liquid_store[STORE_TABLE + u32(w.x + size.x * (w.y + size.y * w.z))] & TABLE_FIRST;
+    if (block == 0u) {
+        return LiquidStoreSample(vec3<f32>(0.0), 0.0, false);
+    }
+    let s = b & vec3<i32>(7);
+    let dir = liquid_store[block + u32(s.x + 8 * (s.y + 8 * s.z))];
+    if (dir == 0u) {
+        return LiquidStoreSample(vec3<f32>(0.0), 0.0, false);
+    }
+    let n = 1 << per;
+    let l = c & vec3<i32>(n - 1);
+    let sub = u32(l.x + n * (l.y + n * l.z));
+    let cells = u32(n * n * n);
+    let rec = block + (dir >> 11u) - BRICK_WORDS * cells + BRICK_WORDS * sub;
+    let tail = liquid_store[rec + 6u];
+    if (((tail >> (16u + face)) & 1u) == 0u) {
+        return LiquidStoreSample(vec3<f32>(0.0), 0.0, false);
+    }
+    let em = t9e5_unpack(liquid_store[rec + face]) * emission_scale[tail & 0xFFFFu];
+    var sky_vis = 0.0;
+    let has_sky = want_sky && (liquid_store[rec + VIS_WORD + 1u] & VIS_BAKED) != 0u;
+    if (has_sky) {
+        let sb = f32((liquid_store[rec + VIS_WORD + face / 4u] >> (8u * (face % 4u))) & 255u) / 255.0;
+        sky_vis = sb * sb;
+    }
+    return LiquidStoreSample(em, sky_vis, has_sky);
+}
+
+// Hit from walking a resident clip level `k` (`1..=3`) for a world reflection ray or key shadow.
+struct LiquidClipHit {
+    found: bool,
+    t: f32,
+    axis: i32,
+    material: u32,
+    level: u32,
+};
+
+// Material decode for a solid clip cell `idx` in a Full clip brick (`brick_entry`, `brick_shard`,
+// `brick_base`), returning the first non-air palette entry when `coarse` is true to skip
+// bit-plane reads.
+fn liquid_clip_cell_material(
+    brick_entry: u32,
+    brick_shard: u32,
+    brick_base: u32,
+    idx: u32,
+    coarse: bool,
+) -> u32 {
+    if ((brick_entry & FULL_BIT) == 0u) {
+        return brick_entry & MATERIAL_MASK;
+    }
+    let cls = (brick_entry >> CLASS_SHIFT) & 7u;
+    if (cls == CLASS_WIDE) {
+        let wi = select(idx / 2u, 0u, coarse);
+        let word = shard_word(brick_shard, brick_base + PAYLOAD_WORD + wi);
+        return select((word >> ((idx & 1u) * 16u)) & 0xFFFFu, word & 0xFFFFu, coarse);
+    }
+    if (coarse) {
+        let pair = shard_word(brick_shard, brick_base + HEADER_WORD);
+        let a = pair & 0xFFFFu;
+        let b = pair >> 16u;
+        return select(b, a, a != 0u);
+    }
+    var index = 0u;
+    let planes = class_planes(cls);
+    for (var p = 0u; p < planes; p++) {
+        let w = shard_word(brick_shard, brick_base + PAYLOAD_WORD + UNIT_WORDS * p + idx / 32u);
+        index |= ((w >> (idx % 32u)) & 1u) << p;
+    }
+    let pair = shard_word(brick_shard, brick_base + HEADER_WORD + index / 2u);
+    return (pair >> ((index & 1u) * 16u)) & 0xFFFFu;
+}
+
+// Walks resident clip level `k` (`1..=3`) along `o + d * t` from world distance `t_in`.
+// Returns `found = true` on an opaque hit (resolving material when `resolve_mat` is true), or
+// `found = false` with `t` at the level's exit distance so the caller escalates to `k + 1`.
+fn liquid_walk_clip_level(
+    o: vec3<f32>,
+    d: vec3<f32>,
+    inv: vec3<f32>,
+    t_in: f32,
+    k: u32,
+    coarse: bool,
+    resolve_mat: bool,
+) -> LiquidClipHit {
+    let w = far.window;
+    if (w <= 0) {
+        return LiquidClipHit(false, t_in, -1, 0u, k);
+    }
+    let cell_vox = f32(1u << k);
+    let inv_cell = 1.0 / cell_vox;
+    let ok = o * inv_cell;
+    var tk = t_in * inv_cell;
+
+    let lo_c = clip_min(k);
+    let bmin_i = lo_c * 64;
+    let bmax_i = (lo_c + vec3<i32>(w)) * 64;
+    let level_base = far.table_base + (k - 1u) * u32(w * w * w);
+
+    var v = voxel_at(ok + d * tk, d);
+    if (any(v < bmin_i) || any(v >= bmax_i)) {
+        return LiquidClipHit(false, t_in, -1, 0u, k);
+    }
+    var axis = -1;
+
+    var in_chunk = false;
+    var cur_chunk = vec3<i32>(0);
+    var cur_entry = ABSENT;
+    var cur_base = 0u;
+    var bits_word = ABSENT;
+    var bits = vec2<u32>(0u);
+    var in_brick = false;
+    var cur_brick = vec3<i32>(0);
+    var brick_entry = 0u;
+    var brick_shard = 0u;
+    var brick_base = 0u;
+    var mask_word = ABSENT;
+    var mask = vec4<u32>(0u);
+
+    let max_steps = select(u32(w) * 16u + 64u, min(u32(w) * 8u + 48u, 160u), coarse);
+    for (var step = 0u; step < max_steps; step++) {
+        if (any(v < bmin_i) || any(v >= bmax_i)) {
+            return LiquidClipHit(false, tk * cell_vox, axis, 0u, k);
+        }
+        let chunk = vec3<i32>(v.x >> 6u, v.y >> 6u, v.z >> 6u);
+        if (!in_chunk || any(chunk != cur_chunk)) {
+            in_chunk = true;
+            cur_chunk = chunk;
+            in_brick = false;
+            bits_word = ABSENT;
+            let wr = ((chunk % w) + w) % w;
+            cur_entry = chunk_table[level_base + u32(wr.x + w * (wr.y + w * wr.z))];
+            cur_base = (cur_entry & RECORD_MASK) * RECORD_WORDS;
+        }
+        if (cur_entry == ABSENT) {
+            return LiquidClipHit(false, tk * cell_vox, axis, 0u, k);
+        }
+        var size = 0;
+        if ((cur_entry & LIQ_CLIP_UNIFORM_BIT) != 0u) {
+            if ((cur_entry & EMPTY_BIT) != 0u) {
+                size = 64;
+            } else {
+                let mat = select(0u, cur_entry & MATERIAL_MASK, resolve_mat);
+                return LiquidClipHit(true, tk * cell_vox, axis, mat, k);
+            }
+        } else if ((cur_entry & EMPTY_BIT) != 0u) {
+            size = 64;
+        } else {
+            let lc = v - chunk * 64;
+            let b = vec3<i32>(lc.x >> 3u, lc.y >> 3u, lc.z >> 3u);
+            let gx = u32(b.x >> 1u);
+            let gy = u32(b.y >> 1u);
+            let gz = u32(b.z >> 1u);
+            let bw = cur_base + 4u * gz + (gy >> 1u);
+            if (bw != bits_word) {
+                bits_word = bw;
+                bits = vec2<u32>(chunk_records[bw], chunk_records[bw + 2u]);
+            }
+            let bm = 0x0303u << (2u * gx + 16u * (gy & 1u));
+            if (((bits.x | bits.y) & bm) == 0u) {
+                size = 16;
+            } else {
+                if (!in_brick || any(b != cur_brick)) {
+                    in_brick = true;
+                    cur_brick = b;
+                    brick_entry = chunk_records[cur_base + ENTRY_WORD + u32(b.x + 8 * (b.y + 8 * b.z))];
+                    if ((brick_entry & FULL_BIT) != 0u) {
+                        let slot = shard_index(brick_entry & UNIT_MASK, 0u, params.units_per_shard);
+                        brick_shard = slot.x;
+                        brick_base = slot.y;
+                    }
+                }
+                if (brick_entry == 0u) {
+                    size = 8;
+                } else if ((brick_entry & FULL_BIT) == 0u) {
+                    if ((brick_entry & TRANSLUCENT_BIT) != 0u) {
+                        size = 8;
+                    } else {
+                        let mat = select(0u, brick_entry & MATERIAL_MASK, resolve_mat);
+                        return LiquidClipHit(true, tk * cell_vox, axis, mat, k);
+                    }
+                } else if (coarse && k >= 2u && (brick_entry & TRANSLUCENT_BIT) == 0u) {
+                    let mat = select(
+                        0u,
+                        liquid_clip_cell_material(brick_entry, brick_shard, brick_base, 0u, true),
+                        resolve_mat,
+                    );
+                    return LiquidClipHit(true, tk * cell_vox, axis, mat, k);
+                } else {
+                    let l = vec3<u32>(lc - b * 8);
+                    let idx = l.x + 8u * (l.y + 8u * l.z);
+                    let qx = l.x >> 2u;
+                    let qy = l.y >> 2u;
+                    let qz = l.z >> 2u;
+                    let w_off = 8u * qz + qy;
+                    let w4 = (brick_entry & UNIT_MASK) * UNIT_WORDS + w_off;
+                    if (w4 != mask_word) {
+                        mask_word = w4;
+                        mask = brick_mask4(brick_shard, brick_base + w_off);
+                    }
+                    if (((mask.x | mask.y | mask.z | mask.w) & (0x0F0F0F0Fu << (4u * qx))) == 0u) {
+                        size = 4;
+                    } else {
+                        let hx = l.x >> 1u;
+                        let hy = l.y >> 1u;
+                        let j = 2u * ((l.z >> 1u) & 1u);
+                        if (((mask[j] | mask[j + 1u]) & (0x0303u << (2u * hx + 16u * (hy & 1u)))) == 0u) {
+                            size = 2;
+                        } else if ((mask[l.z & 3u] & (1u << (idx & 31u))) == 0u) {
+                            size = 1;
+                        } else {
+                            let mat = select(
+                                0u,
+                                liquid_clip_cell_material(brick_entry, brick_shard, brick_base, idx, coarse),
+                                resolve_mat,
+                            );
+                            return LiquidClipHit(true, tk * cell_vox, axis, mat, k);
+                        }
+                    }
+                }
+            }
+        }
+        let ex = exit_cell(ok, d, inv, v, size);
+        tk = ex.t;
+        v = ex.v;
+        axis = ex.axis;
+    }
+    return LiquidClipHit(false, tk * cell_vox, axis, 0u, k);
+}
+
+// Fast column-gated key light visibility for `CoarseTrace` (`Floor`) reflections: zero extra
+// 3D shadow march, checking local column clearance and two horizon taps toward `sky.key_dir`.
+fn liquid_key_vis_coarse(p_r: vec3<f32>, n_r: vec3<f32>, level_r: u32) -> f32 {
+    let l = sky.key_dir;
+    if (l.z <= 0.0) {
+        return 0.0;
+    }
+    let lift = max(f32(COLUMN_CELL) + 0.5, f32(1u << level_r) + 0.5);
+    let q0 = p_r + n_r * lift;
+    if (!above_column(q0)) {
+        return 0.0;
+    }
+    let dists = array<f32, 2>(32.0, 128.0);
+    for (var i = 0; i < 2; i++) {
+        let q = q0 + l * dists[i];
+        let top = column_top_if_loaded(q);
+        if (top != COLUMN_NONE_I && f32(top) + 1.0 > q.z) {
+            return 0.0;
+        }
+    }
+    return 1.0;
+}
+
+// Shades a world reflection hit at `(p_r, n_r, axis_r, mat_r, level_r)` using `bake::Store`,
+// `sky_e`, emission and pre-evaluated key visibility `kv`.
+fn liquid_shade_hit(
+    p_r: vec3<f32>,
+    n_r: vec3<f32>,
+    axis_r: i32,
+    mat_r: u32,
+    level_r: u32,
+    kv: f32,
+) -> vec3<f32> {
+    let alb = materials[mat_r * 4u].xyz;
+    let em = emission_of(mat_r);
+    var e_tot = vec3<f32>(0.0);
+    let has_sky = sky_on();
+    var sky_vis = 0.0;
+    var got_sky = false;
+    if (level_r == 0u && axis_r >= 0) {
+        let v = store_voxel(p_r, n_r);
+        let face = store_face(axis_r, n_r);
+        let st = liquid_store_sample(v, face, has_sky);
+        e_tot += st.emissive;
+        sky_vis = st.sky_vis;
+        got_sky = st.has_sky;
+    }
+    if (has_sky) {
+        if (!got_sky) {
+            if (level_r == 0u) {
+                let open = n_r.z > -0.5 && above_column(p_r + n_r * (f32(COLUMN_CELL) + 0.5));
+                sky_vis = select(0.0, select(0.5, 1.0, n_r.z > 0.5), open);
+            } else {
+                sky_vis = clamp(0.5 * (1.0 + n_r.z), 0.0, 1.0);
+            }
+        }
+        e_tot += sky_vis * sky_open_by_normal_in(sky_e, n_r);
+        if ((sky.flags & SKY_KEY) != 0u && kv > 0.0) {
+            e_tot += key_light_at(p_r, n_r) * kv;
+        }
+    }
+    return alb * (e_tot * (1.0 / PI)) + em;
+}
+
+// Traces one reflection ray from `r_o` along `r_dir` through the near window and resident clip
+// levels `1..=far.levels`, falling back to `liquid_sky_and_glint` on miss (ADR-0029). Uses a
+// single 2-pass loop so `march` and `liquid_walk_clip_level` share one call site for both the
+// reflection ray (pass 0) and `FullTrace`'s exact 3D key shadow (pass 1), keeping NVIDIA
+// Vulkan pipeline builds fast.
+fn liquid_trace_world(
+    r_o: vec3<f32>,
+    r_dir: vec3<f32>,
+    m: u32,
+    px: vec2<u32>,
+    full_trace: bool,
+) -> vec3<f32> {
+    var ro = r_o;
+    var rd = r_dir;
+    var hit_found = false;
+    var hit_p = vec3<f32>(0.0);
+    var hit_n = vec3<f32>(0.0, 0.0, 1.0);
+    var hit_axis = -1;
+    var hit_mat = 0u;
+    var hit_level = 0u;
+    var kv = 0.0;
+
+    for (var pass_idx = 0u; pass_idx < 2u; pass_idx++) {
+        let is_shadow = pass_idx == 1u;
+        let want_mat = !is_shadow;
+        let run_near = !is_shadow || hit_level == 0u;
+        var found = false;
+        var p_h = vec3<f32>(0.0);
+        var n_h = -rd;
+        var ax_h = -1;
+        var mat_h = 0u;
+        var lvl_h = 0u;
+        var t_far = 0.0;
+
+        if (run_near) {
+            let near_end = select(select(BIG, far.switch_t.x, far.levels > 0u), 1.0e6, is_shadow);
+            march_material = want_mat;
+            sky_rule = is_shadow;
+            brick_coarse_t = select(
+                select(LIQ_COARSE_ESCALATE_T, BIG, full_trace),
+                LIQ_SHADOW_ESCALATE_T,
+                is_shadow,
+            );
+            let h = march(ro, rd, near_end, false);
+            brick_coarse_t = BIG;
+            sky_rule = false;
+            march_material = true;
+            if (h.found) {
+                found = true;
+                p_h = ro + rd * h.t;
+                n_h = face_normal(rd, h);
+                ax_h = h.axis;
+                mat_h = h.material;
+                lvl_h = 0u;
+            } else {
+                t_far = max(dot(march_end - ro, rd), 0.0);
+            }
+        }
+        if (!found && far.levels > 0u) {
+            let inv = select(vec3<f32>(BIG), 1.0 / rd, rd != vec3<f32>(0.0));
+            let start_k = select(1u, max(hit_level, 1u), is_shadow);
+            let clip_coarse = !is_shadow && !full_trace;
+            for (var k = start_k; k <= far.levels; k++) {
+                var ok = ro;
+                if (is_shadow) {
+                    let cell_vox = f32(1u << k);
+                    ok = hit_p + hit_n * max(1.0, cell_vox);
+                }
+                let ch = liquid_walk_clip_level(ok, rd, inv, t_far, k, clip_coarse, want_mat);
+                if (ch.found) {
+                    found = true;
+                    p_h = ok + rd * ch.t;
+                    if (ch.axis >= 0) {
+                        n_h = select(
+                            vec3<f32>(0.0),
+                            vec3<f32>(-sign(rd[ch.axis])),
+                            axis_mask(ch.axis),
+                        );
+                    }
+                    ax_h = ch.axis;
+                    mat_h = ch.material;
+                    lvl_h = ch.level;
+                    break;
+                }
+                t_far = ch.t;
+            }
+        }
+        if (!is_shadow) {
+            if (!found) {
+                return liquid_sky_and_glint(r_dir, m, px);
+            }
+            hit_found = true;
+            hit_p = p_h;
+            hit_n = n_h;
+            hit_axis = ax_h;
+            hit_mat = mat_h;
+            hit_level = lvl_h;
+            if (sky_on() && (sky.flags & SKY_KEY) != 0u && any(key_light_at(hit_p, hit_n) > vec3<f32>(0.0))) {
+                if (full_trace && sky.key_dir.z > 0.0) {
+                    ro = hit_p + hit_n * SHADOW_OFFSET;
+                    rd = sky.key_dir;
+                    continue;
+                } else {
+                    kv = liquid_key_vis_coarse(hit_p, hit_n, hit_level);
+                }
+            }
+            break;
+        } else {
+            kv = select(1.0, 0.0, found);
+            break;
+        }
+    }
+    if (!hit_found) {
+        return liquid_sky_and_glint(r_dir, m, px);
+    }
+    return liquid_shade_hit(hit_p, hit_n, hit_axis, hit_mat, hit_level, kv);
+}
+
 @compute @workgroup_size(8, 8, 1)
 fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
+    // Uniform-control-flow read of `far` so llvmpipe shares its descriptor across lanes.
+    if (far.levels > 3u) {
+        return;
+    }
     if (gid.x >= params.size.x || gid.y >= params.size.y) {
         return;
     }
@@ -104,17 +598,7 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
     let sigma_a = liquid_absorption_m(m);
     let sigma_s = liquid_scattering_m(m);
     let l_m = max(lrec.span_vox * params.voxel_size, 0.0);
-
-    var fresnel = 0.0;
-    var l_refl = vec3<f32>(0.0);
-    if (!lrec.submerged) {
-        let cos_i = clamp(dot(-d, lrec.n), 0.0, 1.0);
-        fresnel = liquid_fresnel(cos_i, 1.0, ior);
-        let r_dir = normalize(reflect(d, lrec.n));
-        if (sky_on()) {
-            l_refl = sky_radiance(r_dir);
-        }
-    }
+    let refl_mode = (params.lighting2 >> LIGHTING2_WATER_REFL_SHIFT) & 3u;
 
     let tint = sample_water_tint(p_s.xy);
     let clarity_scale = mix(2.0, 1.0, tint.a);
@@ -124,7 +608,7 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
     var inscatter = vec3<f32>(0.0);
     if (sigma_s > 0.0) {
         var e_amb = vec3<f32>(0.0);
-        if (lrec.floor_found) {
+        if (lrec.floor_found && (!lrec.submerged || lrec.tir || lrec.t_s == 0.0)) {
             let rec = unpack_hit(textureLoad(hit_pos_in, px, 0), textureLoad(hit_info_in, px, 0));
             e_amb = liquid_floor_irradiance(px, rec, ex);
         } else if (sky_on()) {
@@ -135,12 +619,62 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
         inscatter = scatter_albedo * (e_amb * (1.0 / PI)) * (vec3<f32>(1.0) - tr);
     }
 
-    let add_rgb = clamp(
-        fresnel * l_refl * ex + (1.0 - fresnel) * inscatter,
-        vec3<f32>(0.0),
-        vec3<f32>(HDR_MAX),
+    var add_rgb = vec3<f32>(0.0);
+    var mul_rgb = vec3<f32>(1.0);
+    var surf_t = min(lrec.t_s, 65504.0);
+
+    if (!lrec.submerged) {
+        var fresnel = 0.0;
+        var l_refl = vec3<f32>(0.0);
+        if (refl_mode != WATER_REFL_OFF) {
+            let cos_i = clamp(dot(-d, lrec.n), 0.0, 1.0);
+            fresnel = liquid_fresnel(cos_i, 1.0, ior);
+            var r_dir = normalize(reflect(d, lrec.n));
+            let geo_up = lrec.n.z > 0.5;
+            if (geo_up && r_dir.z < 0.005) {
+                r_dir = normalize(vec3<f32>(r_dir.xy, 0.005));
+            }
+            if (refl_mode == WATER_REFL_SKY) {
+                l_refl = liquid_sky_and_glint(r_dir, m, gid.xy);
+            } else {
+                let r_o = p_s + select(lrec.n * 0.05, vec3<f32>(0.0, 0.0, 0.05), geo_up);
+                l_refl = liquid_trace_world(r_o, r_dir, m, gid.xy, refl_mode == WATER_REFL_FULL);
+            }
+        }
+        add_rgb = fresnel * l_refl * ex + (1.0 - fresnel) * inscatter;
+        mul_rgb = select((1.0 - fresnel) * tr, vec3<f32>(0.0), lrec.far_water);
+    } else if (lrec.tir) {
+        // Submerged total internal reflection: `hit.wgsl` marched the reflected underwater ray
+        // into the hit buffer; attenuate that underwater hit and add underwater fog along the
+        // full eye -> surface -> floor path.
+        add_rgb = inscatter;
+        mul_rgb = tr;
+        surf_t = 0.0;
+    } else if (lrec.t_s > 0.0) {
+        // Submerged Snell's window: ray refracted out through the liquid-to-air interface.
+        let cos_i = clamp(dot(-d, lrec.n), 0.0, 1.0);
+        let fresnel = liquid_fresnel(cos_i, ior, 1.0);
+        var sky_out = vec3<f32>(0.0);
+        if (!lrec.floor_found && sky_on()) {
+            let sin2_t = ior * ior * max(1.0 - cos_i * cos_i, 0.0);
+            let cos_t = sqrt(max(1.0 - sin2_t, 0.0));
+            let t_dir = normalize(ior * d + (ior * cos_i - cos_t) * lrec.n);
+            sky_out = (1.0 - fresnel) * tr * (sky_radiance(t_dir) + body_disc(t_dir)) * ex;
+        }
+        add_rgb = sky_out + inscatter;
+        mul_rgb = select(vec3<f32>(0.0), (1.0 - fresnel) * tr, lrec.floor_found);
+        surf_t = 0.0;
+    } else {
+        // Submerged ray that stayed inside liquid all the way to the underwater hit or window edge.
+        add_rgb = inscatter;
+        mul_rgb = tr;
+        surf_t = 0.0;
+    }
+
+    textureStore(
+        liquid_add_out,
+        px,
+        vec4<f32>(clamp(add_rgb, vec3<f32>(0.0), vec3<f32>(HDR_MAX)), 0.0),
     );
-    let mul_rgb = select((1.0 - fresnel) * tr, vec3<f32>(0.0), lrec.far_water);
-    textureStore(liquid_add_out, px, vec4<f32>(add_rgb, 0.0));
-    textureStore(liquid_mul_out, px, vec4<f32>(mul_rgb, min(lrec.t_s, 65504.0)));
+    textureStore(liquid_mul_out, px, vec4<f32>(mul_rgb, surf_t));
 }

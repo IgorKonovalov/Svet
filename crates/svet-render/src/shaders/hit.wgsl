@@ -426,6 +426,10 @@ fn liquid_wave_normal(
 
 @compute @workgroup_size(8, 8, 1)
 fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+    // Uniform-control-flow read of `far` so llvmpipe shares its descriptor across lanes.
+    if (far.levels > 3u) {
+        return;
+    }
     if (gid.x >= params.size.x || gid.y >= params.size.y) {
         return;
     }
@@ -456,12 +460,17 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         vec3<i32>(0),
     );
     var refracted = false;
+    var submerged_exit = false;
+    var submerged_tir = false;
+    var sub_exit_t = 0.0;
     var liq_n = vec3<f32>(0.0, 0.0, 1.0);
 
     // At most two ray passes: pass 0 walks the primary ray, and pass 1 runs only when pass 0
     // entered a liquid face (`glass.liquid_hit && glass.liquid_axis >= 0`) to march the
-    // Snell-refracted ray to the underwater floor. Sharing one `march` and one `entity_march`
-    // call site keeps the inlined SPIR-V small so pipeline builds stay fast across variants.
+    // Snell-refracted ray to the underwater floor, or when a submerged camera reaches a
+    // liquid-to-air surface (`submerged_exit`) to march the Snell-refracted or TIR ray. Sharing
+    // one `march` and one `entity_march` call site keeps the inlined SPIR-V small so pipeline
+    // builds stay fast across variants.
     for (var pass_idx = 0u; pass_idx < 2u; pass_idx++) {
         if (pass_idx == 0u) {
             walk_steps = 0u;
@@ -536,6 +545,51 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                     }
                     refracted = true;
                     continue;
+                } else if (glass.liquid_hit && glass.liquid_axis < 0) {
+                    // Submerged camera: check if the primary ray reaches a liquid-to-air
+                    // interface before the opaque hit (Snell's window or total internal
+                    // reflection, ADR-0029).
+                    let lex = liquid_exit(o, d, t_end);
+                    if (lex.found) {
+                        let p_ex = o + d * lex.t;
+                        if (lex.axis == 2 && d.z > 0.0) {
+                            liq_n = -liquid_wave_normal(
+                                p_ex,
+                                lex.t,
+                                -d,
+                                glass.liquid_material,
+                                gid.xy,
+                            );
+                        } else {
+                            liq_n = select(
+                                vec3<f32>(0.0),
+                                vec3<f32>(-sign(d[lex.axis])),
+                                axis_mask(lex.axis),
+                            );
+                        }
+                        let eta = liquid_ior(glass.liquid_material);
+                        let cos_i = clamp(dot(-d, liq_n), 0.0, 1.0);
+                        let sin2_t = eta * eta * max(1.0 - cos_i * cos_i, 0.0);
+                        sub_exit_t = lex.t;
+                        submerged_exit = true;
+                        refracted = true;
+                        if (sin2_t >= 1.0) {
+                            submerged_tir = true;
+                            rd = normalize(reflect(d, liq_n));
+                            if (lex.axis == 2 && d.z > 0.0 && rd.z > -1e-4) {
+                                rd = normalize(vec3<f32>(rd.xy, -1e-4));
+                            }
+                            ro = p_ex + rd * 1e-3;
+                        } else {
+                            let cos_t = sqrt(max(1.0 - sin2_t, 0.0));
+                            rd = normalize(eta * d + (eta * cos_i - cos_t) * liq_n);
+                            if (lex.axis == 2 && d.z > 0.0 && rd.z < 1e-4) {
+                                rd = normalize(vec3<f32>(rd.xy, 1e-4));
+                            }
+                            ro = p_ex + rd * 1e-3;
+                        }
+                        continue;
+                    }
                 }
             }
         }
@@ -543,12 +597,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
 
     let t_hit = select(select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found), e.t, e.found);
+    let t_surf_off = select(glass.liquid_t, sub_exit_t, submerged_exit);
     var pos = vec4<f32>(0.0, 0.0, 0.0, BIG);
     var info = vec4<u32>(0u, 0u, 0u, select(0u, HIT_HAZE, haze));
     if (e.found) {
         pos = entity_pos(ro, rd, e);
         if (refracted) {
-            pos.w = glass.liquid_t + e.t;
+            pos.w = t_surf_off + e.t;
         }
         info = entity_info(e);
     } else if (far_rec.found) {
@@ -559,9 +614,12 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         let n = window_term_normal(v, ro, rd, h);
         var flags = HIT_FOUND | (u32(h.axis + 1) << HIT_AXIS_SHIFT);
         if (refracted) {
-            flags |= HIT_REFRACTED | HIT_UNDER_LIQUID;
+            flags |= HIT_REFRACTED;
+            if (!submerged_exit || submerged_tir) {
+                flags |= HIT_UNDER_LIQUID;
+            }
         }
-        pos = vec4<f32>(ro + rd * h.t, select(h.t, glass.liquid_t + h.t, refracted));
+        pos = vec4<f32>(ro + rd * h.t, select(h.t, t_surf_off + h.t, refracted));
         info = vec4<u32>(octa16_encode(n), h.material, flags);
     }
 
@@ -574,9 +632,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         layer = vec4<f32>(vec3<f32>(counts), 1.0);
     } else if (!COUNT_STEPS) {
         if (glass.liquid_hit) {
-            let span = liquid_span(ro, rd, t_hit);
             let floor_found = (info.w & HIT_FOUND) != 0u;
-            if (refracted) {
+            if (refracted && !submerged_exit) {
+                let span = liquid_span(ro, rd, t_hit);
                 lrec = pack_liquid_rec(
                     glass.liquid_t,
                     span,
@@ -584,7 +642,24 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                     glass.liquid_material,
                     LIQ_PRESENT | select(0u, LIQ_FLOOR_FOUND, floor_found),
                 );
+            } else if (submerged_exit) {
+                let span = select(
+                    sub_exit_t,
+                    sub_exit_t + liquid_span(ro, rd, t_hit),
+                    submerged_tir,
+                );
+                lrec = pack_liquid_rec(
+                    sub_exit_t,
+                    span,
+                    liq_n,
+                    glass.liquid_material,
+                    LIQ_PRESENT
+                        | LIQ_SUBMERGED
+                        | select(0u, LIQ_TIR, submerged_tir)
+                        | select(0u, LIQ_FLOOR_FOUND, floor_found),
+                );
             } else {
+                let span = liquid_span(ro, rd, t_hit);
                 if ((info.w & (HIT_FOUND | HIT_ENTITY)) == HIT_FOUND) {
                     info.w |= HIT_UNDER_LIQUID;
                 }

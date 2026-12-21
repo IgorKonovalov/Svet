@@ -78,6 +78,11 @@ fn lights_lit(p: vec3<f32>, n: vec3<f32>, ns: vec3<f32>) -> f32 {
     return lights_lit_rgb(p, n, ns).w;
 }
 
+// Set by `shade.wgsl` around per-frame shadow rays from a `HIT_UNDER_LIQUID` hit so direct
+// lights and live sky rays attenuate through liquid spans by metric Beer-Lambert (ADR-0029),
+// while `bake.wgsl` leaves it false so `bake::Store` stays byte-unchanged.
+var<private> shadow_under_liquid: bool = false;
+
 // The list's `light_lit` at `p`, each times its colour summed in rgb, and weighed by its
 // colour's luminance summed in w (a white light adds the same value to all four).
 fn lights_lit_rgb(p: vec3<f32>, n: vec3<f32>, ns: vec3<f32>) -> vec4<f32> {
@@ -85,7 +90,18 @@ fn lights_lit_rgb(p: vec3<f32>, n: vec3<f32>, ns: vec3<f32>) -> vec4<f32> {
     for (var i = 0u; i < lights.count; i++) {
         let li = lights.l[i];
         let lit = light_lit(li, p, n, ns);
-        sum += vec4<f32>(lit * li.color, lit * color_weight(li.color));
+        if (lit > 0.0) {
+            var c = li.color;
+            if (shadow_under_liquid && (li.flags & LIGHT_SHADOWS) != 0u && walk.saw_translucent) {
+                let p_liq = p + ns * 1e-3;
+                let to_l = li.pos - p_liq;
+                let d_liq = length(to_l);
+                if (d_liq > 1e-4) {
+                    c *= liquid_shadow_transmit(p_liq, to_l / d_liq, d_liq);
+                }
+            }
+            sum += vec4<f32>(lit * c, lit * color_weight(c));
+        }
     }
     return sum;
 }
@@ -195,6 +211,11 @@ fn sky_ray(
         return 0.0;
     }
     var tr = exp(-absorb_tau);
+    if (saw_t && shadow_under_liquid) {
+        let p_liq = p + nf * 1e-3;
+        let liq_len = min(max(dot(march_end - p_liq, d), 0.0), len);
+        tr *= luminance(liquid_shadow_transmit(p_liq, d, liq_len));
+    }
     if (saw_t && params.translucent_layers > 0u) {
         let gt = translucent_transmit(o, d, end_t);
         let g_peak = max(gt.x, max(gt.y, gt.z));

@@ -491,6 +491,9 @@ pub(crate) const PASSES: [PassSpec; 24] = [
         label: "liquid",
         modules: &[
             COMMON_WGSL,
+            MIRROR_WGSL,
+            LOD_ORIGIN_CAMERA_WGSL,
+            WALK_WGSL,
             HITREC_WGSL,
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
@@ -514,6 +517,7 @@ pub(crate) const PASSES: [PassSpec; 24] = [
                 F16,
                 F16,
                 Io::Uint,
+                Io::ReadStorage,
             ]),
         ],
         lazy: true,

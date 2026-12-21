@@ -275,6 +275,7 @@ impl Frame {
             _pad_key: 0.0,
             lighting2: self.state.lighting.flags2()
                 | self.state.hooks.bits2()
+                | ((self.state.water_reflection as u32) << LIGHTING2_WATER_REFL_SHIFT)
                 | if self.sun_half_res() {
                     LIGHTING2_SUN_HALF_RES
                 } else {
@@ -593,7 +594,13 @@ impl Frame {
         let world = &binds.world_bind;
         let full = [t.width.div_ceil(WORKGROUP), t.height.div_ceil(WORKGROUP)];
         let bloom_binds = self.bloom_frame();
-        let fsr_binds = self.fsr_frame(encoder, &p, bloom_binds.is_some(), binds.voxel_size);
+        let fsr_binds = self.fsr_frame(
+            encoder,
+            &p,
+            bloom_binds.is_some(),
+            binds.voxel_size,
+            binds.liquid_active,
+        );
         let counting = self.state.look.view == ViewMode::Steps;
         if self.far.on && self.far.levels_view {
             p.flags |= FLAG_FAR_LEVELS;
@@ -730,6 +737,7 @@ impl Frame {
         p: &Params,
         bloom: bool,
         voxel_size: f32,
+        liquid_active: bool,
     ) -> Option<(&Fsr2, crate::fsr2::Fsr2Binds)> {
         let device = &self.device;
         let queue = &self.queue;
@@ -747,6 +755,7 @@ impl Frame {
                         hit_info: &t.hit_info[c],
                         layer: &t.layer,
                         edits: &self.state.edits,
+                        liquid_rec: self.liquid.rec_buffer(liquid_active),
                         output: &t.output,
                         blue_noise: &self.state.blue_noise,
                         cur: c,

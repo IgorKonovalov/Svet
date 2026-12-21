@@ -227,6 +227,15 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
     }
     var rgb = vec3<f32>(trans);
     var tinted = 0.0;
+    if (rec.under_liquid && (params.lighting2 & LIGHTING2_LIQUID) != 0u && saw_t) {
+        let p_liq = rec.p + ns * 1e-3;
+        let liq_len = max(dot(march_end - p_liq, d), 0.0);
+        let lt = liquid_shadow_transmit(p_liq, d, liq_len);
+        rgb *= lt;
+        if (any(lt < vec3<f32>(0.9999))) {
+            tinted = 1.0;
+        }
+    }
     if (saw_t && params.translucent_layers > 0u) {
         let gt0 = translucent_transmit_dist(o0, d, end0);
         if (gt0.w >= 0.0 && any(gt0.xyz < vec3<f32>(0.9999))) {

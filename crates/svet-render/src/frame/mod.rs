@@ -222,6 +222,11 @@ impl Frame {
         self.liquid.set_params(&self.queue, params);
     }
 
+    /// Sets the optical liquid reflection tier (`RenderSettings::water_reflection`, ADR-0029).
+    pub(crate) fn set_water_reflection(&mut self, mode: WaterReflection) {
+        self.state.water_reflection = mode;
+    }
+
     /// Sets the frame's step in seconds (1/60 by default): the time the exposure pass's
     /// adapted level moves over in each encoded frame, and FSR 2's `delta_time`. A negative or
     /// non-finite `dt` is 0, which holds the exposure.

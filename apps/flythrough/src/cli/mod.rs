@@ -425,6 +425,9 @@ pub struct LookArgs {
     pub(crate) bloom: settings::BloomArgs,
     /// `--aerial`: the aerial perspective, the profile's by default.
     pub(crate) aerial: bool,
+    /// `--water-reflection`: optical liquid reflection tier (`RenderSettings::water_reflection`,
+    /// ADR-0029), the profile's by default.
+    pub(crate) water_reflection: svet_render::settings::WaterReflection,
 }
 
 /// The light store's and the live queue's flags.

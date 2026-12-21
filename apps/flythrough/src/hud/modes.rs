@@ -158,6 +158,9 @@ pub struct Modes {
     pub bloom: crate::cli::settings::BloomArgs,
     /// The aerial perspective (`--aerial` and its entry), a render setting, on the lighting row.
     pub aerial: bool,
+    /// Optical liquid surface reflections (`--water-reflection` and its menu entry), on the
+    /// look row.
+    pub water_reflection: svet_render::settings::WaterReflection,
     /// The sky's haze (on with `--aerial`) and mist (`--mist` and its entry), on the lighting row.
     pub media: super::media::Media,
     /// `--dump-black` is on: the line names `dump black` after the sky's words.
@@ -374,6 +377,7 @@ impl Modes {
             color: svet_render::settings::ColorLayers::default(),
             bloom: crate::cli::settings::BloomArgs::of(&svet_render::RenderSettings::default()),
             aerial: svet_render::RenderSettings::default().aerial,
+            water_reflection: svet_render::RenderSettings::default().water_reflection,
             media: super::media::Media::default(),
             color_rows: Vec::new(),
             speckle: None,
@@ -505,6 +509,9 @@ impl Modes {
                 }
                 let _ = write!(out, ", view {}, ", self.look.view.name());
                 self.bloom.write_words(out);
+                if self.water_reflection != svet_render::settings::WaterReflection::default() {
+                    let _ = write!(out, ", water reflection {}", self.water_reflection.name());
+                }
                 // The colour layers while one is on (`color_words`); none at the default.
                 if self.color.any() {
                     out.push_str(", ");

@@ -41,6 +41,7 @@ impl Frame {
             bloom_knee: self.up.bloom_knobs.knee,
             bloom_strength: self.up.bloom_knobs.strength,
             aerial: self.sky.aerial,
+            water_reflection: self.state.water_reflection,
         }
     }
 
@@ -133,6 +134,9 @@ impl Frame {
         }
         if any("aerial") {
             self.set_aerial(s.aerial);
+        }
+        if any("water_reflection") {
+            self.set_water_reflection(s.water_reflection);
         }
         if any("bake.") {
             let b = s.bake;

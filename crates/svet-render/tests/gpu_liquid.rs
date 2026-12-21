@@ -9,16 +9,19 @@ use std::sync::Arc;
 
 use support::device;
 use svet_render::debug::{
-    hit_positions, liquid_add, liquid_mul, liquid_rec, read_buffer, read_rgba8, read_rgba16f,
-    read_rgba32f,
+    direct, hit_positions, liquid_add, liquid_mul, liquid_rec, read_buffer, read_rgba8,
+    read_rgba16f, read_rgba32f, read_store_pool,
 };
-use svet_render::test_support::{FrameOnce, FrameSetters};
+use svet_render::test_support::{FrameOnce, FrameSetters, read_f32_texels};
 use svet_render::{
-    Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, LiquidParams, MirrorWindow, Wave,
+    BakeSettings, Camera, Frame, GpuWorld, GpuWorldConfig, Light, LightSettings, LiquidParams,
+    MirrorWindow, Profile, RenderSettings, Wave,
     exposure::Exposure,
     glam::Vec3,
-    settings::{Lighting, LookSettings, ToneMap, ViewMode},
-    sky::Sky,
+    settings::{
+        Lighting, LookSettings, RenderScale, ToneMap, UpscalerChoice, ViewMode, WaterReflection,
+    },
+    sky::{Body, Sky},
     wgpu,
 };
 use svet_world::layout::{Brick, Chunk, brick_of_slot};
@@ -801,4 +804,616 @@ fn far_field_level_one_lake_reflects_sky_instead_of_dry_sand() {
             && (b as f32 - want_srgb).abs() <= 2.0,
         "expected neutral sky reflection (~{want_srgb:.1}), got [{r}, {g}, {b}] (not dry sand)"
     );
+}
+
+/// Plan 0034 Phase 3: `CoarseTrace` and `FullTrace` reflect an off-screen emissive wall behind
+/// the camera within `1e-3` of `F * E` while `Sky` and `Off` read `0`.
+#[test]
+fn trace_reflects_off_screen_emissive_wall_within_1e_3_while_sky_reads_zero() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let emission = [0.8_f32, 0.5, 0.3];
+    let mut table = MaterialTable::new();
+    let floor_id = table.push(Material {
+        albedo: [0.0; 3],
+        ..Material::named("black_floor")
+    });
+    let water_id = table.push(Material::liquid(
+        "mirror_pond",
+        LiquidOptics {
+            absorption_m: [0.0; 3],
+            scattering_m: 0.0,
+            ior: 1.333,
+            wave_scale: 0.0,
+        },
+    ));
+    let wall_id = table.push(Material {
+        albedo: [0.0; 3],
+        emission,
+        ..Material::named("emissive_wall")
+    });
+    // Pond at z = 10..20; an off-screen emissive wall behind/above the camera at z = 32..36
+    // (camera at z = 24 pitching -45 deg with vfov = 0.5 sees only z <= 24 on primary rays,
+    // while the 45-deg reflected ray hits z = 32 cleanly).
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |v: [i32; 3]| {
+            if v[2] < 10 {
+                floor_id
+            } else if v[2] < 20 {
+                water_id
+            } else if (32..36).contains(&v[2]) {
+                wall_id
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    )
+    .with_voxel_size(0.10);
+    let gpu = sync_world(&device, &queue, &world);
+
+    let mut frame = linear_frame(&device, &queue, 1, 1);
+    let camera = Camera {
+        position: Vec3::new(20.0, 32.5, 24.0),
+        yaw: 0.0,
+        pitch: -45.0_f32.to_radians(),
+        vfov: 0.5,
+    };
+    let f45 = fresnel_exact(45.0_f32.to_radians().cos(), 1.0, 1.333);
+
+    for mode in [WaterReflection::CoarseTrace, WaterReflection::FullTrace] {
+        frame.set_water_reflection(mode);
+        frame.render(&gpu, &camera, &LightSettings::at_eye());
+        let add = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"))[0];
+        for c in 0..3 {
+            let want = f45 * emission[c];
+            let err = (add[c] - want).abs();
+            assert!(
+                err < 1e-3,
+                "{mode:?} ch {c}: got {:.6}, want F*E={want:.6} (err {err:.6})",
+                add[c]
+            );
+        }
+    }
+
+    for mode in [WaterReflection::Sky, WaterReflection::Off] {
+        frame.set_water_reflection(mode);
+        frame.render(&gpu, &camera, &LightSettings::at_eye());
+        let add = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"))[0];
+        for (c, &v) in add[..3].iter().enumerate() {
+            assert!(
+                v.abs() < 1e-5,
+                "{mode:?} ch {c}: expected 0 without sky, got {v:.6}",
+            );
+        }
+    }
+}
+
+/// Plan 0034 Phase 3: a submerged camera sees sky inside the `48.6`-deg critical angle
+/// (Snell's window) and total internal reflection (reflecting the underwater floor with zero
+/// sky transmission) beyond it.
+#[test]
+fn submerged_camera_sees_snells_window_and_total_internal_reflection() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let sigma_a = [0.45_f32, 0.06, 0.02];
+    let floor_em = [0.0_f32, 0.4, 0.0];
+    let floor = Material {
+        albedo: [0.0; 3],
+        emission: floor_em,
+        ..Material::named("green_floor")
+    };
+    let water = Material::liquid(
+        "deep_pond",
+        LiquidOptics {
+            absorption_m: sigma_a,
+            scattering_m: 0.0,
+            ior: 1.333,
+            wave_scale: 0.0,
+        },
+    );
+    let world = pond_world(
+        ChunkExtent::new([0, 0, 0], [4, 1, 1]),
+        8,
+        24,
+        floor,
+        water,
+        0.10,
+    );
+    let gpu = sync_world(&device, &queue, &world);
+    let mut frame = linear_frame(&device, &queue, 1, 1);
+    frame.set_sky(Some(Sky::uniform(1.0)));
+
+    const LIQ_PRESENT: u32 = 65536;
+    const LIQ_SUBMERGED: u32 = 131072;
+    const LIQ_TIR: u32 = 262144;
+    const LIQ_FLOOR_FOUND: u32 = 1048576;
+
+    // Inside Snell's window (< 48.6 deg from zenith): 0 deg and 30 deg from zenith.
+    for zenith_deg in [0.0_f32, 30.0] {
+        let pitch = (90.0 - zenith_deg).to_radians();
+        let camera = Camera {
+            position: Vec3::new(32.5, 32.5, 16.0),
+            yaw: 0.0,
+            pitch,
+            vfov: 0.5,
+        };
+        frame.render(&gpu, &camera, &LightSettings::at_eye());
+        let rec = read_liquid_rec_px(&device, &queue, &frame, 0);
+        assert_eq!(
+            rec[3] & (LIQ_PRESENT | LIQ_SUBMERGED | LIQ_TIR),
+            LIQ_PRESENT | LIQ_SUBMERGED,
+            "zenith {zenith_deg} deg must be inside Snell's window (flags {:#x})",
+            rec[3]
+        );
+        let cos_i = zenith_deg.to_radians().cos();
+        let f_int = fresnel_exact(cos_i, 1.333, 1.0);
+        let l_m = 0.8 / cos_i;
+        let add = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"))[0];
+        for c in 0..3 {
+            let want = (1.0 - f_int) * (-sigma_a[c] * l_m).exp();
+            let err = (add[c] - want).abs();
+            assert!(
+                err < 2e-3,
+                "Snell window zenith {zenith_deg} deg ch {c}: got {:.5}, want {want:.5} (err {err:.5})",
+                add[c]
+            );
+        }
+    }
+
+    // Beyond the 48.6-deg critical angle (60 deg from zenith -> pitch +30 deg): total internal
+    // reflection reflects the green floor and transmits zero sky.
+    let zenith_deg = 60.0_f32;
+    let camera = Camera {
+        position: Vec3::new(32.5, 32.5, 16.0),
+        yaw: 0.0,
+        pitch: (90.0 - zenith_deg).to_radians(),
+        vfov: 0.5,
+    };
+    frame.render(&gpu, &camera, &LightSettings::at_eye());
+    let rec = read_liquid_rec_px(&device, &queue, &frame, 0);
+    assert_eq!(
+        rec[3] & (LIQ_PRESENT | LIQ_SUBMERGED | LIQ_TIR | LIQ_FLOOR_FOUND),
+        LIQ_PRESENT | LIQ_SUBMERGED | LIQ_TIR | LIQ_FLOOR_FOUND,
+        "zenith 60 deg must undergo TIR onto floor (flags {:#x})",
+        rec[3]
+    );
+    let add = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"))[0];
+    for (c, &v) in add[..3].iter().enumerate() {
+        assert!(
+            v.abs() < 1e-4,
+            "TIR ch {c}: expected zero transmitted sky, got {v:.6}",
+        );
+    }
+    let cos_i = zenith_deg.to_radians().cos();
+    let total_l_m = (0.8 + 1.6) / cos_i; // 4.8 m underwater eye -> surface -> floor
+    let mul = read_rgba16f(&device, &queue, liquid_mul(&frame).expect("liquid_mul"))[0];
+    for c in 0..3 {
+        let want_tr = (-sigma_a[c] * total_l_m).exp();
+        let err = (mul[c] - want_tr).abs();
+        assert!(
+            err < 2e-3,
+            "TIR ch {c}: mul got {:.5}, want exp(-sigma_a*L)={want_tr:.5} (err {err:.5})",
+            mul[c]
+        );
+    }
+    let px = read_rgba8(&device, &queue, frame.target());
+    let want_g = (floor_em[1] * (-sigma_a[1] * total_l_m).exp()).powf(1.0 / 2.2) * 255.0;
+    assert!(
+        px[0] == 0 && px[2] == 0 && (px[1] as f32 - want_g).abs() <= 2.0,
+        "TIR final pixel must show green reflected floor (~[0, {want_g:.1}, 0]), got {:?}",
+        &px[..3]
+    );
+}
+
+/// Plan 0034 Phase 3: a shadow ray through `1 m` of water dims an underwater floor by
+/// `exp(-sigma_a * L_m)` within `1 %` for both sun key light and point lights, while
+/// `bake::Store` stays byte-unchanged.
+#[test]
+fn under_liquid_shadow_ray_dims_floor_within_one_percent_and_keeps_bake_store_unchanged() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let sigma_a = [0.45_f32, 0.06, 0.02];
+    let floor = Material {
+        albedo: [1.0; 3],
+        ..Material::named("white_floor")
+    };
+    let clear_water = Material::liquid(
+        "clear_water",
+        LiquidOptics {
+            absorption_m: [0.0; 3],
+            scattering_m: 0.0,
+            ior: 1.333,
+            wave_scale: 0.0,
+        },
+    );
+    let absorbing_water = Material::liquid(
+        "absorbing_water",
+        LiquidOptics {
+            absorption_m: sigma_a,
+            scattering_m: 0.0,
+            ior: 1.333,
+            wave_scale: 0.0,
+        },
+    );
+
+    let wet_clear = pond_world(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        10,
+        20,
+        floor.clone(),
+        clear_water,
+        0.10,
+    );
+    let wet_absorb = pond_world(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        10,
+        20,
+        floor,
+        absorbing_water,
+        0.10,
+    );
+    let mut gpu_clear = sync_world(&device, &queue, &wet_clear);
+    let mut gpu_absorb = sync_world(&device, &queue, &wet_absorb);
+
+    let camera = Camera {
+        position: Vec3::new(32.5, 32.5, 25.0),
+        yaw: 0.0,
+        pitch: -FRAC_PI_2,
+        vfov: 0.5,
+    };
+
+    let assert_ratio = |label: &str, base: [f32; 4], wet: [f32; 4]| {
+        for c in 0..3 {
+            assert!(base[c] > 0.1, "{label} reference must be bright: {base:?}");
+            let ratio = wet[c] / base[c];
+            let want = (-sigma_a[c]).exp();
+            let rel_err = (ratio - want).abs() / want;
+            assert!(
+                rel_err < 0.01,
+                "{label} ch {c}: ratio={ratio:.5}, want {want:.5} (rel err {rel_err:.4} >= 1%)"
+            );
+        }
+    };
+
+    // 1. Direct sun key light (`sky_light.wgsl`): 1 m straight-down water path dims floor by
+    //    `exp(-sigma_a * 1.0)` within 1 %.
+    let mut frame = linear_frame(&device, &queue, 1, 1);
+    let base_lighting = |exposure| Lighting {
+        lamp: false,
+        filter: false,
+        tone_map: ToneMap::Identity,
+        exposure: Exposure::Manual(exposure),
+        sky_rays: 0,
+        ..Lighting::default()
+    };
+    frame.set_lighting(base_lighting(0.05));
+    frame.set_sky(Some(Sky::new(
+        Body::sun([0.0, 0.0, 1.0]),
+        Body::moon([0.0, 0.0, -1.0]),
+    )));
+    // Compare untinted sun irradiance (dry floor in `direct_accum`) vs tinted underwater floor
+    // in `direct`: `direct` receives `key_light_at * exp(-sigma_a * 1.0) * ex`.
+    let dry_world = pond_world(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        10,
+        10,
+        Material {
+            albedo: [1.0; 3],
+            ..Material::named("white_floor")
+        },
+        Material::named("unused"),
+        0.10,
+    );
+    let gpu_dry = sync_world(&device, &queue, &dry_world);
+    frame.render(&gpu_dry, &camera, &LightSettings::at_eye());
+    let dry_key = read_rgba16f(
+        &device,
+        &queue,
+        svet_render::debug::direct_accumulated(&frame),
+    )[0];
+    frame.render(&gpu_absorb, &camera, &LightSettings::at_eye());
+    let wet_key = read_rgba16f(&device, &queue, direct(&frame))[0];
+    assert_ratio("sun shadow", dry_key, wet_key);
+
+    // 2. Point light (`light.wgsl`): 1 m straight-down water path dims floor within 1 %.
+    frame.set_sky(None);
+    frame.set_lighting(base_lighting(1.0));
+    frame.set_lights(&[Light::point([32.5, 32.5, 30.0], 400.0)]);
+    frame.render(&gpu_clear, &camera, &LightSettings::at_eye());
+    let clear_pt = read_rgba16f(&device, &queue, direct(&frame))[0];
+    frame.render(&gpu_absorb, &camera, &LightSettings::at_eye());
+    let absorb_pt = read_rgba16f(&device, &queue, direct(&frame))[0];
+    assert_ratio("point-light shadow", clear_pt, absorb_pt);
+
+    // 3. `bake::Store` stays byte-unchanged between clear and absorbing water.
+    let sky = Sky::new(Body::sun([0.0, 0.0, 1.0]), Body::moon([0.0, 0.0, -1.0]));
+    frame.set_lights(&[]);
+    frame.set_sky(Some(sky));
+    let bake_cfg = BakeSettings {
+        brick_samples: 8,
+        ..BakeSettings::default()
+    };
+    frame
+        .light_mut()
+        .bake_until(
+            &mut gpu_clear,
+            &wet_clear,
+            wet_clear.extent(),
+            &bake_cfg,
+            &mut |_| {},
+        )
+        .expect("bake clear");
+    let pool_clear = read_store_pool(&frame);
+    frame
+        .light_mut()
+        .bake_until(
+            &mut gpu_absorb,
+            &wet_absorb,
+            wet_absorb.extent(),
+            &bake_cfg,
+            &mut |_| {},
+        )
+        .expect("bake absorb");
+    let pool_absorb = read_store_pool(&frame);
+    assert_eq!(
+        pool_clear, pool_absorb,
+        "bake::Store must stay byte-unchanged under absorbing liquid"
+    );
+}
+
+/// Plan 0034 Phase 3: under FSR 2 (`scale = 2`), a still camera over frozen waves records
+/// `0` surface motion, positive liquid reactive mask, and frame-to-frame delta `<= 1.5x` dry
+/// shore.
+#[test]
+fn fsr2_still_camera_over_frozen_waves_keeps_zero_motion_and_bounded_delta() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut table = MaterialTable::new();
+    let shore_id = table.push(Material {
+        albedo: [0.55, 0.50, 0.42],
+        ..Material::named("shore_sand")
+    });
+    let water_id = table.push(Material {
+        albedo: [0.10, 0.45, 0.50],
+        ..Material::liquid(
+            "lake",
+            LiquidOptics {
+                absorption_m: [0.45, 0.06, 0.02],
+                scattering_m: 0.08,
+                ior: 1.333,
+                wave_scale: 1.0,
+            },
+        )
+    });
+    // Left half (`y < 32`) is dry shore at z = 20; right half (`y >= 32`) is a 1 m pond with
+    // water surface at z = 20 so both halves sit at the exact same distance from the camera.
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [2, 1, 1]),
+        &FnSource(move |v: [i32; 3]| {
+            if v[1] < 32 {
+                if v[2] < 20 { shore_id } else { AIR }
+            } else if v[2] < 10 {
+                shore_id
+            } else if v[2] < 20 {
+                water_id
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    )
+    .with_voxel_size(0.10);
+    let gpu = sync_world(&device, &queue, &world);
+
+    let out_size = [64, 64];
+    let int_size = RenderScale::Two.internal(out_size);
+    let mut frame = Frame::with_sizes(&device, &queue, int_size, out_size);
+    let mut settings = RenderSettings::profile(Profile::Floor);
+    settings.upscaler = UpscalerChoice::Fsr2;
+    settings.scale = RenderScale::Two;
+    settings.lighting.lamp = false;
+    settings.lighting.sky_rays = 0;
+    settings.lighting.exposure = Exposure::Manual(0.05);
+    settings.aerial = false;
+    frame.apply_settings(&settings);
+    frame.set_sky(Some(Sky::new(
+        Body::sun([0.5, 0.3, 0.81]),
+        Body::moon([0.0, 0.0, -1.0]),
+    )));
+    frame.set_liquid(&LiquidParams::wind_waves(1.5, [0.866, 0.5], 3.5));
+
+    let camera = Camera {
+        position: Vec3::new(10.0, 32.0, 34.0),
+        yaw: 0.0,
+        pitch: -35.0_f32.to_radians(),
+        vfov: 1.0,
+    };
+    let light = LightSettings::at_eye();
+
+    let mut prev: Option<Vec<u8>> = None;
+    let mut shore_sum = 0.0_f64;
+    let mut water_sum = 0.0_f64;
+    let mut shore_n = 0u64;
+    let mut water_n = 0u64;
+
+    for f in 0..16 {
+        frame.render_once(&gpu, &camera, &light);
+        let cur = frame.read_rgba8();
+        if f >= 10
+            && let Some(p) = &prev
+        {
+            // Stay clear of the center shoreline seam (`x in 26..38`) so shore and water
+            // regions are measured cleanly.
+            for y in 16..48usize {
+                for x in 8..24usize {
+                    let i = (y * 64 + x) * 4;
+                    shore_sum += ((cur[i] as f64 - p[i] as f64).abs()
+                        + (cur[i + 1] as f64 - p[i + 1] as f64).abs()
+                        + (cur[i + 2] as f64 - p[i + 2] as f64).abs())
+                        / 3.0;
+                    shore_n += 1;
+                }
+                for x in 40..56usize {
+                    let i = (y * 64 + x) * 4;
+                    water_sum += ((cur[i] as f64 - p[i] as f64).abs()
+                        + (cur[i + 1] as f64 - p[i + 1] as f64).abs()
+                        + (cur[i + 2] as f64 - p[i + 2] as f64).abs())
+                        / 3.0;
+                    water_n += 1;
+                }
+            }
+        }
+        prev = Some(cur);
+    }
+
+    // Check surface motion == 0 and positive reactive mask on the water half (camera looks along
+    // +x with +y to the left, so `x < width/2` is `y > 32` water and `x > width/2` is `y < 32`
+    // shore — verify directly via `liquid_rec`).
+    let fsr = frame.fsr2().expect("FSR 2 active");
+    let mv = read_f32_texels(&device, &queue, fsr.motion());
+    let react = read_rgba8(&device, &queue, fsr.reactive());
+    let [iw, ih] = int_size;
+    let mut water_px = 0usize;
+    let mut max_water_mv = 0.0_f32;
+    let mut min_water_react = 255u8;
+    for y in 0..ih as usize {
+        for x in 0..iw as usize {
+            let idx = y * iw as usize + x;
+            let lrec = read_liquid_rec_px(&device, &queue, &frame, idx);
+            if (lrec[3] & 65536) != 0 {
+                water_px += 1;
+                max_water_mv = max_water_mv
+                    .max(mv[idx * 2].abs())
+                    .max(mv[idx * 2 + 1].abs());
+                min_water_react = min_water_react.min(react[idx * 4]);
+            }
+        }
+    }
+    assert!(
+        water_px > 64,
+        "expected water pixels in frame, got {water_px}"
+    );
+    assert!(
+        max_water_mv < 1e-6,
+        "still camera over frozen waves must have 0 surface motion, got max {max_water_mv}"
+    );
+    assert!(
+        min_water_react > 0,
+        "liquid pixels must carry positive FSR 2 reactive mask"
+    );
+
+    // Note: camera looks along +x, so +y (water) is on the LEFT (`x in 8..24`) and -y (shore)
+    // is on the RIGHT (`x in 40..56`).
+    let left_water_delta = shore_sum / shore_n as f64;
+    let right_shore_delta = water_sum / water_n as f64;
+    println!(
+        "fsr2 frozen waves: water_delta={left_water_delta:.4} / 255, shore_delta={right_shore_delta:.4} / 255, water_px={water_px}, max_mv={max_water_mv:.6}, min_react={min_water_react}"
+    );
+    assert!(
+        left_water_delta <= (1.5 * right_shore_delta).max(1.0),
+        "still camera over frozen waves delta ({left_water_delta:.4}) exceeded 1.5x dry shore ({right_shore_delta:.4})"
+    );
+}
+
+mod reading {
+    use super::*;
+
+    /// Plan 0034 Phase 3 reading: moving-wave sparkle delta under FSR 2 (`scale = 2`) with a
+    /// low-angle sun glint over animated Gerstner waves.
+    #[test]
+    #[ignore]
+    fn moving_wave_sparkle_under_fsr2() {
+        let Some((device, queue)) = device() else {
+            return;
+        };
+        let floor = Material {
+            albedo: [0.45, 0.40, 0.35],
+            ..Material::named("sand")
+        };
+        let water = Material {
+            albedo: [0.08, 0.38, 0.44],
+            ..Material::liquid(
+                "lake",
+                LiquidOptics {
+                    absorption_m: [0.45, 0.06, 0.02],
+                    scattering_m: 0.08,
+                    ior: 1.333,
+                    wave_scale: 1.0,
+                },
+            )
+        };
+        let world = pond_world(
+            ChunkExtent::new([0, 0, 0], [4, 2, 1]),
+            8,
+            20,
+            floor,
+            water,
+            0.10,
+        );
+        let gpu = sync_world(&device, &queue, &world);
+        let out_size = [128, 72];
+        let int_size = RenderScale::Two.internal(out_size);
+        let mut frame = Frame::with_sizes(&device, &queue, int_size, out_size);
+        let mut settings = RenderSettings::profile(Profile::Floor);
+        settings.upscaler = UpscalerChoice::Fsr2;
+        settings.scale = RenderScale::Two;
+        settings.lighting.lamp = false;
+        settings.lighting.sky_rays = 0;
+        settings.lighting.exposure = Exposure::Manual(0.05);
+        settings.aerial = false;
+        frame.apply_settings(&settings);
+        // Low sun ahead of the camera so sun glint lands directly on the animated lake.
+        frame.set_sky(Some(Sky::new(
+            Body::sun([0.966, 0.0, 0.259]),
+            Body::moon([0.0, 0.0, -1.0]),
+        )));
+        let camera = Camera {
+            position: Vec3::new(16.0, 64.0, 32.0),
+            yaw: 0.0,
+            pitch: -18.0_f32.to_radians(),
+            vfov: 1.0,
+        };
+        let light = LightSettings::at_eye();
+        let mut prev: Option<Vec<u8>> = None;
+        let mut mean_sum = 0.0_f64;
+        let mut max_px_delta = 0u8;
+        let mut frames_measured = 0u32;
+        for f in 0..24u32 {
+            frame.set_liquid(&LiquidParams::wind_waves(
+                f as f32 / 60.0,
+                [0.866, 0.5],
+                3.5,
+            ));
+            frame.render_once(&gpu, &camera, &light);
+            let cur = frame.read_rgba8();
+            if f >= 8
+                && let Some(p) = &prev
+            {
+                let mut f_sum = 0.0_f64;
+                let n = (out_size[0] * out_size[1]) as usize;
+                for i in 0..n {
+                    let dr = cur[i * 4].abs_diff(p[i * 4]);
+                    let dg = cur[i * 4 + 1].abs_diff(p[i * 4 + 1]);
+                    let db = cur[i * 4 + 2].abs_diff(p[i * 4 + 2]);
+                    max_px_delta = max_px_delta.max(dr).max(dg).max(db);
+                    f_sum += (dr as f64 + dg as f64 + db as f64) / 3.0;
+                }
+                mean_sum += f_sum / n as f64;
+                frames_measured += 1;
+            }
+            prev = Some(cur);
+        }
+        println!(
+            "moving-wave sparkle (FSR 2 scale=2, 128x72, low sun 15 deg): mean_delta={:.3} / 255, max_px_delta={} / 255 over {} frames",
+            mean_sum / frames_measured as f64,
+            max_px_delta,
+            frames_measured
+        );
+    }
 }

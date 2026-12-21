@@ -124,6 +124,7 @@ impl Frame {
                     Res::Tex(&lt.add),
                     Res::Tex(&lt.mul),
                     Res::Tex(tints),
+                    Res::Buf(&self.baked.pool),
                 ],
             )
         });

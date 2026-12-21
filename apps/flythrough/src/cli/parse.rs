@@ -165,6 +165,7 @@ impl Args {
                 },
                 bloom: super::settings::BloomArgs::of(&floor),
                 aerial: floor.aerial,
+                water_reflection: floor.water_reflection,
             },
             bake: BakeArgs {
                 slice: svet_render::settings::QueueSettings::DEFAULT_SLICE,

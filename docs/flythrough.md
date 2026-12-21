@@ -99,7 +99,7 @@ pause); movement keys still move, the mouse still looks, and function keys still
 | debug | `U` | Toggle `mirror pack`: workers (default) or inline (`--mirror-pack`) |
 
 All other controls live in the `Tab` menu without dedicated keys — including dig radius, look
-presets, far normal, `far field` (`on`, `levels`, `off`), `bloom`, `aerial`, `mist`, voxel colour
+presets, far normal, `far field` (`on`, `levels`, `off`), `bloom`, `water reflection`, `aerial`, `mist`, voxel colour
 layers (`speckle`, `drift`, `octave`, `ramp`, `grain`), lighting modes, light-queue controls,
 `wander` and eye lights, audio mix, structures (`choose a structure`, `clear box`, `structure
 scale`, `snap`), world/sky (`time of day`, day cycle, sky rays, live `--source` and `--trees`
@@ -179,7 +179,7 @@ Run `flythrough --help` for the complete list of flags, valid values and default
 | Run | Execution, output size, frame cap, headless stills, paths, reports, profiling | `--help`, `--keys`, `--library`, `--check-args`, `--seed`, `--render`, `--frames`, `--headless`, `--still-at`, `--path`, `--path-mode`, `--report`, `--profile`, `--adapter`, `--profiler-dump` |
 | Session | Save/replay logs and native vs Wasm logic host | `--save`, `--replay`, `--logic` |
 | World | Scene source, spawns, terrain, trees, woods, far field, castle | `--source`, `--level`, `--spawn`, `--shot`, `--trees`, `--woods`, `--far-field`, `--castle`, `--sky`, `--time`, `--day-length` |
-| Look | Upscaler, render scale, look preset, bloom, aerial/mist, voxel colour | `--upscaler`, `--internal-scale`, `--jitter-phases`, `--look`, `--bloom`, `--aerial`, `--mist`, `--voxel-color` |
+| Look | Upscaler, render scale, look preset, bloom, water reflections, aerial/mist, voxel colour | `--upscaler`, `--internal-scale`, `--jitter-phases`, `--look`, `--bloom`, `--water-reflection`, `--aerial`, `--mist`, `--voxel-color` |
 | Lighting | Headlamp, shadows, entities, `.rig`/`.vox`/materials reload, exposure | `--lamp`, `--entity-light`, `--entity-sun-shadow`, `--entities`, `--model`, `--clip`, `--materials`, `--vox`, `--watch-shaders`, `--exposure` |
 | Light store and queue | Bake slice, bake thread, store capacity, pre-roll, settled start | `--bake-slice`, `--bake-thread`, `--settled-start`, `--pre-roll`, `--mirror-pack` |
 | Audio | Sound device, acoustic profile, room mix | `--audio`, `--acoustics`, `--audio-mix` |

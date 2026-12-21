@@ -470,6 +470,79 @@ fn entity_sun_shadow_is_hard_unless_named() {
     }
 }
 
+/// Plan 0034 Phase 3: `--water-reflection sky|trace|off` overrides the profile default (`Sky`
+/// on `Portable`, `CoarseTrace` on `Floor`, `FullTrace` on `Rich`), with `trace` picking the
+/// profile's traced tier, and the Look menu's `water reflection` entry cycles the tiers.
+#[test]
+fn water_reflection_flag_follows_profile_and_cycles_in_menu() {
+    use crate::hud::HudRow;
+    use svet_render::settings::WaterReflection;
+
+    let floor = parse_args_from(argv(&["--source", "ruins"])).unwrap();
+    assert_eq!(
+        floor.render_settings().water_reflection,
+        WaterReflection::CoarseTrace
+    );
+    assert!(
+        !floor
+            .start_modes(0.0)
+            .row(HudRow::Look)
+            .contains("water reflection")
+    );
+
+    let portable = parse_args_from(argv(&["--profile", "portable"])).unwrap();
+    assert_eq!(
+        portable.render_settings().water_reflection,
+        WaterReflection::Sky
+    );
+    let rich = parse_args_from(argv(&["--profile", "rich"])).unwrap();
+    assert_eq!(
+        rich.render_settings().water_reflection,
+        WaterReflection::FullTrace
+    );
+
+    // `trace` picks the profile's traced tier regardless of flag order.
+    let rich_trace =
+        parse_args_from(argv(&["--water-reflection", "trace", "--profile", "rich"])).unwrap();
+    assert_eq!(
+        rich_trace.render_settings().water_reflection,
+        WaterReflection::FullTrace
+    );
+    let floor_trace =
+        parse_args_from(argv(&["--profile", "floor", "--water-reflection", "trace"])).unwrap();
+    assert_eq!(
+        floor_trace.render_settings().water_reflection,
+        WaterReflection::CoarseTrace
+    );
+    let sky = parse_args_from(argv(&["--water-reflection", "sky"])).unwrap();
+    assert_eq!(sky.render_settings().water_reflection, WaterReflection::Sky);
+    assert!(
+        sky.start_modes(0.0)
+            .row(HudRow::Look)
+            .contains(", water reflection sky")
+    );
+    let off = parse_args_from(argv(&["--water-reflection", "off"])).unwrap();
+    assert_eq!(off.render_settings().water_reflection, WaterReflection::Off);
+
+    assert_eq!(
+        parse_args_from(argv(&["--water-reflection", "planar"])).err(),
+        Some("--water-reflection takes sky, trace or off, not planar".to_owned())
+    );
+
+    let mut m = floor.start_modes(0.0);
+    let toggle = crate::toggles::TOGGLES
+        .iter()
+        .find(|t| t.name == "water reflection")
+        .expect("water reflection toggle");
+    assert_eq!((toggle.get)(&m), "water reflection coarse");
+    (toggle.flip)(&mut m, 0.0);
+    assert_eq!((toggle.get)(&m), "water reflection full");
+    (toggle.flip)(&mut m, 0.0);
+    assert_eq!((toggle.get)(&m), "water reflection off");
+    (toggle.flip)(&mut m, 0.0);
+    assert_eq!((toggle.get)(&m), "water reflection sky");
+}
+
 /// `--eye`: the outdoor camera starts at the named point and view in place of the spawn's;
 /// unset, the spawn's camera; a wrong count or a pitch past 89 degrees is refused.
 #[test]
