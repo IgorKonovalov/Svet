@@ -334,16 +334,26 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     var h = march(o, d, BIG, (params.flags & FLAG_CUTAWAY) != 0u);
     // Read before the normal modes' lookups touch the walk and the counters.
     let translucent_seen = walk.saw_translucent && params.translucent_layers > 0u;
+    let saw_absent = walk.first_absent_t < BIG;
     var far_rec = FarRecord(vec4<f32>(0.0, 0.0, 0.0, BIG), vec4<u32>(0u), false);
     let turned = !h.found || far_turns(o, h);
     if (turned) {
         far_rec = far_hit_record(vec2<i32>(gid.xy), o, d);
+    } else if (saw_absent && far_on()) {
+        // The near walk crossed an unmirrored level-0 chunk before hitting `h` (e.g. an
+        // internal cross-section wall behind a missing chunk): adopt a closer level-1/coarser
+        // parent-hold stand-in from the far raster pass when one sits in front of `h`
+        // (Plan 0161 Phase 2).
+        let hold_rec = far_hit_record(vec2<i32>(gid.xy), o, d);
+        if (hold_rec.found && hold_rec.pos.w < h.t) {
+            far_rec = hold_rec;
+        }
     }
     // The far haze (ADR-0116): a far hit (a near hit the dissolve turned among them) or a miss
     // under the horizon whose ray crosses an absent entry of the coarsest level first is
     // dropped and marked: the pixel is a miss.
     var haze = false;
-    if (turned && (far_rec.found || (!h.found && d.z < 0.0))) {
+    if ((turned || far_rec.found) && (far_rec.found || (!h.found && d.z < 0.0))) {
         haze = far_haze_walk(o, d, select(BIG, far_rec.pos.w, far_rec.found));
         far_rec.found = far_rec.found && !haze;
         h.found = h.found && !haze;

@@ -80,7 +80,7 @@ pub struct FarFillTimes {
 | phase | owner | state |
 |---|---|---|
 | 1: Frame-first jump cone and view- plus sibling-prioritized `Tier::Full` queue | dev | done |
-| 2: Atomic level-1 parent-hold for unmirrored near chunks inside `switch_t[0]` | dev | not started |
+| 2: Atomic level-1 parent-hold for unmirrored near chunks inside `switch_t[0]` | dev | done |
 | 3: Coalesced `far columns` sync writes, per-level fill lines and flight readings | dev | not started |
 | 4: Owner `30 m/s` fast-flight and 2 km jump window | human | not started |
 
@@ -88,6 +88,7 @@ pub struct FarFillTimes {
 
 - Phase 1 test path: `crates/svet-world/tests/streaming.rs` does not exist; Phase 1 streaming tests were placed in `crates/svet-world/tests/cpu/clip_stream.rs` (`after_a_2km_jump_coarsest_frustum_chunks_pop_before_margin_chunks`, `after_a_2km_jump_in_frustum_surface_full_chunks_drain_ahead_of_behind_and_deep`) and `crates/svet-world/src/stream/clip.rs` / `crates/svet-runtime/src/far.rs`.
 - Phase 1 re-pinned `clip_stream::with_no_sweep_the_fill_order_is_the_views` call-order hash (`0x5621_5d54_e44c_d689` -> `0xa3fe_c48c_4718_05af`) because `Tier::Full` now orders by view cone and surface-sibling adjacency when a view is set; world/clip residency content hashes remain bit-identical.
+- Phase 2 also updated `crates/svet-render/src/shaders/hit.wgsl` (adopting a closer parent-hold stand-in when `walk.first_absent_t < BIG` so rays crossing a withheld near chunk cannot expose internal cross-sections on adjacent mirrored chunks), aligned `GpuWorld`'s far upload `OrderKey` in `crates/svet-render/src/gpu_world/far/{mod,tests}.rs` with Phase 1's exact-frustum-before-margin order, and added a unit test in `crates/svet-render/src/frame/far_field_tests.rs`. `apps/flythrough/tests/gpu_load_light.rs` needed no edits.
 
 ### Close triggers
 

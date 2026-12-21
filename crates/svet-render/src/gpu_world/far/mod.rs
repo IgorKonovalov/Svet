@@ -123,12 +123,10 @@ struct Held {
 }
 
 /// A queued clip chunk's place in the upload order, the streamer's order of its clip jobs
-/// (ADR-0116): in view first, then the coarser level first, then in a finer level the ring
-/// before the fallback, then nearest the focus first. A caster (ADR-0119: the coarsest level
-/// out of view, inside the view's sweep) counts as in view with the third term set, which the
-/// coarsest level leaves clear otherwise: after the coarsest level in view, before every
-/// finer level.
-type OrderKey = (bool, std::cmp::Reverse<u8>, bool, u64);
+/// (ADR-0116, Plan 0161): in view first, then the coarser level first, then exact camera
+/// frustum before turn margin (or casters after the coarsest level in view, ADR-0119), then
+/// in a finer level the ring before the fallback, then nearest the focus first.
+type OrderKey = (bool, std::cmp::Reverse<u8>, u8, bool, u64);
 
 /// What the upload order was keyed against: the focus chunk, the switch's bits, the view and
 /// the levels drawn.
@@ -136,10 +134,10 @@ type OrderAt = ([i32; 3], [u32; 4], Option<StreamView>, u8);
 
 /// Clip chunk `at`'s [`OrderKey`]: outside the view by the streamer's own test (in view
 /// with no view set), unless it is a caster (the coarsest level inside the view's sweep, the
-/// streamer's own test again); fallback when it is finer than the coarsest level and its
-/// farthest corner lies inside its level's start (the coarsest level is the ground wherever
-/// it is, so it has no fallback term, and its third term is the caster's); by its centre's
-/// squared distance from the focus chunk's centre.
+/// streamer's own test again); inside each in-view level, exact-frustum chunks (`band = 0`)
+/// ahead of turn-margin chunks (`band = 1`) ahead of coarsest casters (`band = 2`); fallback
+/// when it is finer than the coarsest level and its farthest corner lies inside its level's
+/// start; by its centre's squared distance from the focus chunk's centre.
 fn order_key(at: ClipCoord, (focus, switch, view, levels): OrderAt) -> OrderKey {
     let f = focus.map(|c| f64::from(c) * 64.0 + 32.0);
     let span = at.span() as f64;
@@ -150,13 +148,23 @@ fn order_key(at: ClipCoord, (focus, switch, view, levels): OrderAt) -> OrderKey 
     let far_corner = d2.sqrt() + span * 0.5 * 3f64.sqrt();
     let start = f64::from(f32::from_bits(switch[usize::from(at.level) - 1]));
     let focus = svet_world::ChunkCoord(focus);
-    let unseen = view.is_some_and(|v| !v.holds_clip(focus, at));
+    let in_frustum = view.is_none_or(|v| v.frustum_holds_clip(focus, at));
+    let in_cone = in_frustum || view.is_none_or(|v| v.holds_clip(focus, at));
+    let unseen = !in_cone;
     let caster = unseen && at.level >= levels && view.is_some_and(|v| v.sweeps_clip(focus, at));
+    let band = if caster {
+        2
+    } else if !unseen && !in_frustum {
+        1
+    } else {
+        0
+    };
     let fallback = at.level < levels && far_corner < start;
     (
         unseen && !caster,
         std::cmp::Reverse(at.level),
-        fallback || caster,
+        band,
+        fallback,
         d2 as u64,
     )
 }
