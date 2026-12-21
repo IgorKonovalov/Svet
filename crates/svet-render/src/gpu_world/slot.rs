@@ -13,6 +13,8 @@ pub(super) struct MaterialFlags {
     pub(super) emit_lum: Vec<f32>,
     /// Whether each material is opaque (neither air nor `TRANSLUCENT`).
     pub(super) opaque: Vec<bool>,
+    /// Whether any material row in the table carries [`svet_world::MaterialFlags::LIQUID`].
+    pub(super) has_liquid: bool,
     /// Whether the rows are written, how many are on the GPU (`mirror_bytes`), and how many rows
     /// have been ingested into the flag tables above (`flags_read`).
     pub(super) written: bool,
@@ -61,6 +63,7 @@ impl MaterialFlags {
             emissive: vec![false; 1 << 16],
             emit_lum: vec![0.0; 1 << 16],
             opaque: vec![false; 1 << 16],
+            has_liquid: false,
             written: false,
             rows: 0,
             flags_read: 0,
@@ -103,6 +106,9 @@ impl MaterialFlags {
             self.emit_lum[id] =
                 0.2126 * m.emission[0] + 0.7152 * m.emission[1] + 0.0722 * m.emission[2];
             self.opaque[id] = id != usize::from(AIR) && !m.is_translucent();
+            if m.is_liquid() {
+                self.has_liquid = true;
+            }
         }
         self.flags_read = rows.len();
         self.key = Self::key_of(&self.translucent, &self.emissive, &self.opaque);

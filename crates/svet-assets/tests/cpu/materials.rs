@@ -187,3 +187,48 @@ fn material_file_refuses_more_than_65535_rows() {
     assert_eq!(err.line, 65_536);
     assert!(err.message.contains("65535"), "{err}");
 }
+
+#[test]
+fn liquid_keywords_and_ruins_water_round_trip() {
+    use svet_world::LiquidOptics;
+    let text = "\
+material clear pond
+  color #2f5f7a
+  flags liquid
+  ior 1.333
+  absorption 0.45 0.06 0.02
+  scattering 0.04
+  wave_scale 0.5
+";
+    let file = MaterialFile::parse(text).expect("liquid material parses");
+    let (_, water) = file.row("clear pond").expect("clear pond row");
+    assert_eq!(
+        water.flags,
+        MaterialFlags::TRANSLUCENT | MaterialFlags::LIQUID
+    );
+    assert_eq!(
+        water.liquid,
+        Some(LiquidOptics {
+            absorption_m: [0.45, 0.06, 0.02],
+            scattering_m: 0.04,
+            ior: 1.333,
+            wave_scale: 0.5,
+        })
+    );
+    assert_eq!(MaterialFile::parse(&file.canonical()).unwrap(), file);
+
+    let ruins_path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../apps/ruins/assets/materials.txt"
+    );
+    let ruins_text = std::fs::read_to_string(ruins_path).expect("ruins materials.txt reads");
+    let ruins = MaterialFile::parse(&ruins_text).expect("ruins materials.txt parses");
+    let (_, rw) = ruins.row("water").expect("ruins water row");
+    assert!(rw.is_translucent());
+    assert!(rw.is_liquid());
+    assert_eq!(rw.liquid, Some(LiquidOptics::default()));
+    assert_eq!(MaterialFile::parse(&ruins.canonical()).unwrap(), ruins);
+
+    let bad_ior = MaterialFile::parse("material w\n  ior 0.5\n").unwrap_err();
+    assert_eq!(bad_ior.line, 2);
+}

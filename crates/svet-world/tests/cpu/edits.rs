@@ -1046,6 +1046,7 @@ fn append_materials_assigns_sequential_ids_enforces_cap_and_replays_bit_identica
             acoustic: [0.1, 0.2, 0.0],
             payload: 1000 + i as u64,
             opacity: if i == 7 { 0.5 } else { 1.0 },
+            liquid: None,
         })
         .collect();
 

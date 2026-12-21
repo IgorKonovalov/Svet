@@ -197,6 +197,7 @@ fn frame_params() -> Mirror {
         frame,
         lighting,
         window_min,
+        voxel_size,
         window_size,
         size,
         light_floor,

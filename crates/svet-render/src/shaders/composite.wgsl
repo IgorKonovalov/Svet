@@ -16,8 +16,11 @@
 //                                        emissive part
 //   4  storage texture   target_tex      rgba8unorm (composite_target_ldr.wgsl) or rgba16float
 //                                        (composite_target_hdr.wgsl) output
-//   5  texture_2d<f32>   light_pos_in    the hit positions the light was shaded at (the hit buffer)
-//   6  texture_2d<u32>   light_info_in   their hit records
+//   5  texture_2d<f32>   liquid_add_in   optical liquid pre-exposed reflected + in-scatter
+//                                        radiance (`liquid.wgsl`, ADR-0029), reclaimed from
+//                                        pre-ADR-0113 duplicate hit bindings
+//   6  texture_2d<f32>   liquid_mul_in   optical liquid `(1 - F) * T` transmittance in rgb and
+//                                        surface `t` in a (`-1` on dry pixels)
 //   7  texture_2d<f32>   indirect_in     the probe gather's indirect irradiance on the
 //                                        lighting grid, rgb; read with Params.lighting bit 12
 //   8  storage, rw       meter_tiles     the exposure meter (exposure.rs): per workgroup, at
@@ -71,8 +74,8 @@
 // `composite_target_hdr.wgsl` (rgba16float). The shaded view stores linear radiance before
 // exposure instead of `display` of it when FSR 2's variant overrides `HDR_TARGET` to true.
 override HDR_TARGET: bool = false;
-@group(2) @binding(5) var light_pos_in: texture_2d<f32>;
-@group(2) @binding(6) var light_info_in: texture_2d<u32>;
+@group(2) @binding(5) var liquid_add_in: texture_2d<f32>;
+@group(2) @binding(6) var liquid_mul_in: texture_2d<f32>;
 @group(2) @binding(7) var indirect_in: texture_2d<f32>;
 @group(2) @binding(8) var<storage, read_write> meter_tiles: array<vec4<f32>>;
 @group(2) @binding(9) var transmit_in: texture_2d<u32>;
@@ -112,7 +115,7 @@ fn irradiance_at(q: vec2<i32>) -> vec3<f32> {
     var e = v.xyz;
     if ((params.lighting & LIGHTING_FILTER_OFF) != 0u || v.w < 0.0) {
         e += textureLoad(direct_acc_in, q, 0).xyz;
-        let rec = unpack_hit(textureLoad(light_pos_in, q, 0), textureLoad(light_info_in, q, 0));
+        let rec = unpack_hit(textureLoad(hit_pos_in, q, 0), textureLoad(hit_info_in, q, 0));
         e += sky_pair_term(sky_e, textureLoad(pair_in, q, 0).x, textureLoad(vis_in, q, 0).a, rec.n) * light_ramp_far(rec);
     }
     if ((params.lighting & LIGHTING_INDIRECT) != 0u) {
@@ -575,10 +578,18 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         return vec4<f32>(0.0);
     }
     let ex = exposure_now();
+    let use_liquid = (params.lighting2 & LIGHTING2_LIQUID) != 0u && view == VIEW_SHADED;
+    var l_add = vec4<f32>(0.0);
+    var l_mul = vec4<f32>(1.0, 1.0, 1.0, -1.0);
+    if (use_liquid) {
+        l_add = textureLoad(liquid_add_in, px, 0);
+        l_mul = textureLoad(liquid_mul_in, px, 0);
+    }
+    let is_liq = use_liquid && l_mul.a >= 0.0;
     var c = vec3<f32>(0.0);
-    if (!rec.found && (params.flags & FLAG_CUTAWAY) != 0u) {
+    if (!rec.found && !is_liq && (params.flags & FLAG_CUTAWAY) != 0u) {
         c = CUTAWAY_SKY * ex;
-    } else if (!rec.found && sky_on()) {
+    } else if (!rec.found && !is_liq && sky_on()) {
         let d = pixel_ray(vec2<u32>(px)).d;
         if ((textureLoad(hit_info_in, px, 0).w & HIT_HAZE) != 0u && d.z < 0.0) {
             c = far_haze(px, d, ex);
@@ -597,16 +608,30 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
             let e = emission_of(rec.material);
             c += e * ex;
         }
-        c = media_at(px, rec, c, ex);
+        if (!is_liq) {
+            c = media_at(px, rec, c, ex);
+        }
         // The far field's `levels` view: levels 1, 2 and 3 tinted red, green and blue.
         if ((params.flags & FLAG_FAR_LEVELS) != 0u && rec.level > 0u) {
             c *= select(vec3<f32>(0.45), vec3<f32>(1.0), vec3<u32>(1u, 2u, 3u) == vec3<u32>(rec.level));
         }
     }
+    if (is_liq) {
+        c = l_add.xyz + l_mul.xyz * c;
+        let r_liq = pixel_ray(vec2<u32>(px));
+        let t_s = l_mul.a;
+        var srec = HitRecord();
+        srec.found = true;
+        srec.axis = 2;
+        srec.p = r_liq.o + r_liq.d * t_s;
+        srec.t = t_s;
+        srec.n = vec3<f32>(0.0, 0.0, 1.0);
+        c = media_at(px, srec, c, ex);
+    }
     if (rec.translucent) {
         c = layer.xyz * ex + t9e5_unpack(textureLoad(transmit_in, px, 0).x) * c;
     }
-    let meter = meter_of(c / ex, !rec.found);
+    let meter = meter_of(c / ex, !rec.found && !is_liq);
     if (HDR_TARGET) {
         if ((params.flags & FLAG_ANY_MARKS) != 0u) {
             let mk = mark_at(px);

@@ -114,7 +114,9 @@ pub use edit::{EditError, EditOp, EditResult, Mode};
 pub use fixed::{FIXED_ONE, Fixed3, center_of_voxel};
 pub use limits::{Field, WorldLimits};
 pub use log::{InputLog, LogFile, Op, OpLog, OpResult};
-pub use material::{AIR, MAX_MATERIALS, Material, MaterialFlags, MaterialId, MaterialTable};
+pub use material::{
+    AIR, LiquidOptics, MAX_MATERIALS, Material, MaterialFlags, MaterialId, MaterialTable,
+};
 pub use prefab::{Prefab, PrefabRegistry, Rot};
 pub use query::QueryStats;
 pub use raycast::{Face, Hit, Run};

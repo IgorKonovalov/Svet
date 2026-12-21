@@ -80,6 +80,10 @@ pub(crate) const LIGHTING2_ENTITY_SUN: u32 = 1 << 14;
 /// visibility at half internal resolution and `shade.wgsl` upsamples it bilaterally.
 pub(crate) const LIGHTING2_SUN_HALF_RES: u32 = 1 << 15;
 
+/// `Params::lighting2` bit (ADR-0029): the mirrored world holds a `LIQUID` material row, so
+/// `hit.wgsl`, `liquid.wgsl` and `composite.wgsl` run the optical liquid path.
+pub(crate) const LIGHTING2_LIQUID: u32 = 1 << 16;
+
 impl super::Lighting {
     /// The bits of `Params::lighting2`.
     pub fn flags2(&self) -> u32 {

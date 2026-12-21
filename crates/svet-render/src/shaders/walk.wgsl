@@ -644,7 +644,7 @@ fn translucent_transmit_dist(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> vec4<f32
         let c = tlookup(v);
         let size = select(c.size, c.cell, c.size == 0);
         let exit = exit_cell(o, d, inv, v, size);
-        if (c.size == 0) {
+        if (c.size == 0 && !is_liquid(c.material)) {
             if (t_glass < 0.0) {
                 t_glass = t;
             }
@@ -659,6 +659,42 @@ fn translucent_transmit_dist(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> vec4<f32
         v = exit.v;
     }
     return vec4<f32>(transmit, t_glass);
+}
+
+// Total path length in voxels through `LIQUID` voxels along `o + d t` for `0 <= t < t_end`
+// (ADR-0029): walks `tlookup` without `translucent_layers`'s cap, stepping uniform liquid
+// bricks in one aligned 8^3 jump when `FLAG_SKIPS` is set.
+fn liquid_span(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> f32 {
+    if (t_end <= 0.0) {
+        return 0.0;
+    }
+    let bmin_i = params.window_min * 64;
+    let bmax_i = (params.window_min + params.window_size) * 64;
+    let inv = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));
+    let entry = enter_window(o, d, inv);
+    if (!entry.found) {
+        return 0.0;
+    }
+    reset_walk();
+    var t = entry.t;
+    var v = entry.v;
+    var span = 0.0;
+    let skips = (params.flags & FLAG_SKIPS) != 0u;
+    for (var step = 0u; step < MAX_STEPS; step++) {
+        if (any(v < bmin_i) || any(v >= bmax_i) || t >= t_end) {
+            return span;
+        }
+        let c = tlookup(v);
+        let uniform_brick = c.size == 0 && (walk.brick_entry & FULL_BIT) == 0u && skips;
+        let size = select(c.size, select(c.cell, 8 * c.cell, uniform_brick), c.size == 0);
+        let exit = exit_cell(o, d, inv, v, size);
+        if (c.size == 0 && is_liquid(c.material)) {
+            span += max(min(exit.t, t_end) - t, 0.0);
+        }
+        t = exit.t;
+        v = exit.v;
+    }
+    return span;
 }
 
 // Callers invoke this only when an unoccluded opaque walk saw `walk.saw_translucent` and

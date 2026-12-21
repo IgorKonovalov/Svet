@@ -588,6 +588,13 @@ impl GpuWorld {
             0,
             bytemuck::cast_slice(&material_rows(table)),
         );
+        self.mats.has_liquid = table.rows().iter().any(svet_world::Material::is_liquid);
+    }
+
+    /// Whether the mirrored world's material table holds any [`svet_world::MaterialFlags::LIQUID`]
+    /// row. Dry worlds return `false` so the frame skips liquid target allocation and shading.
+    pub fn has_liquid(&self) -> bool {
+        self.mats.has_liquid
     }
 
     /// The chunks the mirror can hold now: the window's minimum corner and size.

@@ -31,6 +31,7 @@ pub(crate) mod far_sun;
 pub use self::far_sun::SunTermRun;
 mod light_store;
 mod lights;
+mod liquid;
 mod marcher;
 mod output_binds;
 mod pass_specs;
@@ -54,6 +55,7 @@ pub(crate) use self::dispatch::*;
 pub use self::encode::*;
 pub use self::light_store::{LightStore, LightStoreMut};
 pub use self::lights::*;
+use self::liquid::*;
 pub(crate) use self::marcher::*;
 pub(crate) use self::pass_specs::*;
 pub(crate) use self::pipelines::*;
@@ -123,6 +125,8 @@ pub struct Frame {
     far: far_field::FarField,
     /// The sun term's pass (ADR-0112, [`Frame::drain_sun_terms`]).
     far_sun: far_sun::FarSun,
+    /// Lazy optical liquid targets and dry-world placeholders (ADR-0029).
+    liquid: LiquidState,
 }
 
 impl Frame {
@@ -206,6 +210,7 @@ impl Frame {
             mark_colors: crate::entities::MARK_COLORS,
             far: far_field::FarField::new(device),
             far_sun: far_sun::FarSun::new(device),
+            liquid: LiquidState::new(device),
         }
     }
 
@@ -615,6 +620,7 @@ impl Frame {
             + self.probe.volume.get().map_or(0, ProbeVolume::bytes)
             + self.exposure.bytes()
             + self.sky.bytes()
+            + self.liquid.bytes()
             + self.up.fsr.as_ref().map_or(0, Fsr2::bytes)
             + self.bloom().map_or(0, Bloom::bytes)
             + if self.baked.store.capacity() > crate::bake::MINIMAL_POOL_BYTES {
@@ -648,6 +654,7 @@ impl Frame {
         self.sync_bloom();
         self.far.fit(device, [w, h]);
         self.sky.resize_shaft(device, [w, h]);
+        self.liquid.clear_targets();
         if self.composite_capture.is_some() {
             self.composite_capture = Some(composite_capture_texture(device, [w, h]));
         }

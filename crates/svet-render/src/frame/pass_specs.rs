@@ -66,6 +66,7 @@ pub(super) const P_SUN_HALF_BARE_ARMS: usize = 19;
 pub(super) const P_SKY_SHAFT_PORTABLE: usize = 20;
 pub(super) const P_SKY_SHAFT_FLOOR: usize = 21;
 pub(super) const P_SKY_SHAFT_RICH: usize = 22;
+pub(super) const P_LIQUID: usize = 23;
 
 /// The aerial-perspective and near volumetric shaft passes' modules (`sky_aerial.wgsl`,
 /// Plan 0155 Phase 3).
@@ -132,7 +133,7 @@ const SUN_HALF_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// ([`composite_hdr_source`]), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 23] = [
+pub(crate) const PASSES: [PassSpec; 24] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -322,7 +323,7 @@ pub(crate) const PASSES: [PassSpec; 23] = [
                 Io::Float,
                 Io::Store(wgpu::TextureFormat::Rgba8Unorm),
                 Io::Float,
-                Io::Uint,
+                Io::Float,
                 Io::Float,
                 Io::Storage,
                 Io::Uint,
@@ -483,6 +484,37 @@ pub(crate) const PASSES: [PassSpec; 23] = [
         entry: "sky_shaft",
         constants: &[("SHAFT_STEPS", 18.0)],
         groups: &[W, E, Group::SharedWith(P_SKY_AERIAL)],
+        lazy: true,
+    },
+    // Optical liquid shading pass (`liquid.wgsl`, ADR-0029): lazy-built only on liquid worlds.
+    PassSpec {
+        label: "liquid",
+        modules: &[
+            COMMON_WGSL,
+            HITREC_WGSL,
+            SKY_ATMOSPHERE_WGSL,
+            SKY_WGSL,
+            LIQUID_WGSL,
+        ],
+        entry: "liquid",
+        constants: &[],
+        groups: &[
+            W,
+            E,
+            Group::Own(&[
+                Io::Float,
+                Io::Uint,
+                Io::ReadStorage,
+                Io::Float,
+                Io::Float,
+                Io::Float,
+                Io::Float,
+                Io::Float,
+                Io::ReadStorage,
+                F16,
+                F16,
+            ]),
+        ],
         lazy: true,
     },
 ];

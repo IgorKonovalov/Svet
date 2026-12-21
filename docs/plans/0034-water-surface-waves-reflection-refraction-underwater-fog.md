@@ -1,6 +1,6 @@
 # 0034: Water 1: ruins lake, 4-corner tints, waves, reflection and refraction
 
-> **Status:** approved, 2026-12-21
+> **Status:** in-progress, 2026-12-21
 > **Created:** 2026-10-22
 > **Milestone:** M10: Outdoors in `docs/roadmap.md`
 > **Related ADRs:** ADR-0029 (proposed), ADR-0046, ADR-0047, ADR-0055, ADR-0070, ADR-0076, ADR-0090, ADR-0095, ADR-0113, ADR-0121, ADR-0122, ADR-0125, ADR-0131
