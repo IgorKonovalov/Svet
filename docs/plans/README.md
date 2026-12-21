@@ -38,7 +38,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0180](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) | Temporal froxel volumetrics, valley fog and shafts | approved 12-20 | M8/M10, ADR-0133 (proposed). After 0155 & 0176: temporal 3D froxels, valley fog, light halos, `MediaVolume`; retires `SkyLuts::shaft`. +1 row/flag. |
 | [0181](0181-volumetric-fire-plumes-and-editor-media-placement.md) | Volumetric fire plumes and editor media placement | approved 12-20 | M7/M8, ADR-0133 (proposed). After 0180 & 0170: blackbody fire & smoke plumes, ceiling deflection, `ThermalEmitter` & editor media placement. +0 knobs. |
 | [0182](0182-storm-fronts-forked-lightning-cave-weather-and-audio.md) | Storm fronts, forked lightning, cave weather and audio | approved 12-21 | M4/M8/M10, ADR-0134 (proposed). After 0036 & Clouds 1: Z-up `StormFront`, 5-stage 3D lightning, megacave `WeatherZone`s & `svet-audio` synth. +0 knobs. |
-| [0183](0183-tropical-atoll-coral-lagoon-and-open-ocean.md) | Tropical atoll, coral lagoon and open ocean | draft 12-21 | M7/M10, ADR-0029, 0091. After v0.100.0 (0034, 0160, 0146): `apps/atoll` (`--source beach`), `1 km` pelagic ocean, karst arches, palms & corals. +0 knobs. |
+| [0183](0183-tropical-atoll-coral-lagoon-and-open-ocean.md) | Tropical atoll, coral lagoon and open ocean | approved 12-21 | M7/M10, ADR-0029, 0091. After v0.100.0 (0034, 0160, 0146): `apps/atoll` (`--source beach`), `1 km` pelagic ocean, karst arches, palms & corals. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence
