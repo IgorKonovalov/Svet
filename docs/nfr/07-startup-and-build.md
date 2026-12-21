@@ -691,7 +691,7 @@ indicative. Full logs in `live/p5-inc-quick.log`, `live/p5-rtx-phase.log` and
 
 ## Post-jump far-field fill and per-level timings (Plan 0161)
 
-2026-12-21, Plan 0161 Phase 3 vs `c6eb4b41`, ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, 8 workers, RTX 3080 Laptop 8 GB, Floor 1920 x 1080, exclusive perf lock, uncapped). Full breakdown in [Plan 0161's readings log](../plans/logs/0161.md).
+2026-12-21, Plan 0161 (`a5a7653c`) vs `c6eb4b41`, ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, 8 workers, RTX 3080 Laptop 8 GB, Floor 1920 x 1080, exclusive perf lock, uncapped). Full breakdown in [Plan 0161's readings log](../plans/logs/0161.md).
 
 | Reading | Conditions & lock | Result |
 |---|---|---|

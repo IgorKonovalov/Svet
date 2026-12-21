@@ -148,7 +148,7 @@ Full readings: [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   `3660be52`). Read by `flythrough --autopilot --headless --seed 1`.
 - **30 m/s focus motion (proposed, Plan 0135 close, 2026-12-06):** full-detail p95 < 500 ms, LOD
   shell a reading. **Headless met** (p95 94-114 ms, `3660be52`), **windowed shell miss** (18 032
-  of 40 700 chunks at 41 s; `docs/backlog.md`). Plan 0161 Phase 3 (RTX 3080 Laptop, Floor 1080p,
+  of 40 700 chunks at 41 s; `docs/backlog.md`). Plan 0161 (`a5a7653c`, RTX 3080 Laptop, Floor 1080p,
   `--glide 300`, 2-pair ABBA vs `c6eb4b41`, exclusive lock, loaded, indicative) cut `mirror sync:
   far columns` total by **-63.8%** on `outdoor` (`439.7 -> 159.0 ms`) and **-57.7%** on `ruins`
   (`781.1 -> 330.2 ms`, p50 `4.18 -> 0.21 ms`, `-94.9%`), cutting `outdoor` full-ball fill in
@@ -204,12 +204,12 @@ Full readings, gate-wall history and soak logs:
 - **Far-field startup & jumps (Plans 0139, 0141, 0161):** `streaming the far ground` meets first-frame
   ratios (forest 1.07x RTX / 0.97x RENOIR, ruins 1.96x / 1.91x vs 1.5x / 2.5x bars, `f3668086`,
   loaded) and fill bars (in-view 18.8 / 9.4 s vs 25 / 50 s; ball 11.2 / 4.6 s vs 30 / 60 s).
-  Plan 0161 Phase 3 (RTX 3080 Laptop, Floor 1080p, 8 workers, exclusive lock, load `2.14 -> 4.99`,
+  Plan 0161 (`a5a7653c`, RTX 3080 Laptop, Floor 1080p, 8 workers, exclusive lock, load `2.14 -> 4.99`,
   uncapped) **met** both 2 km jump bars on RTX: `outdoor` coarsest **0.44 s** / all in-view
   **2.96 s** (balls `L1=3.76, L2=3.77, L3=3.79 s`), `ruins` coarsest **2.82 s** vs `3 s` bar / all
   in-view **18.66 s** vs `25 s` bar (balls `L3=21.19, L2=24.42, L1=30.67 s`, `0` deferred, down
   from Plan 0139's `3.28 / 35.4 s` miss and Plan 0141's `67.7 s` ball). RENOIR **met** (3.34 /
-  13.0 s, `f3668086`; close RADV re-read owed). After two 2 km jumps with free-range merging (Plan
+  13.0 s, `f3668086`; post-merge RADV `Portable` batch owed). After two 2 km jumps with free-range merging (Plan
   0141, `73322c4c`, loaded), every ball mirrors cleanly with 0 pending chunks and 0 refused quads
   (**met**).
 - **Grown items & `--castle` load (Plan 0150):** `d20568ba` (CPU-capped 3.30 GHz: indicative)

@@ -23,7 +23,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - **Shipped settings split from debug levers, `EntityLight::Own` and `2026-12-22` unpicked-arm sweep**: [Plan 0158](plans/0158-settings-split-and-expired-arm-removal.md).
 - **One forest (pines, birch, willow and spreading-oak species, `TreeForm::Grown` default, `Classic` removal, per-crown shade variation and rounded foliage normals)**: [Plan 0159](plans/0159-one-forest-grown-trees-and-foliage-normals.md).
 - **Stamped castle far field, thin-roof coarse mips and shared `(Arc<Prefab>, Rot)` placements**: [Plan 0160](plans/0160-stamped-castle-far-field-and-shared-prefabs.md).
-- **View-ordered `Tier::Full` streaming, frame-first jump cone, atomic parent-hold load-hole fix, coalesced `far columns` sync and `30 m/s` flight**: [Plan 0161](plans/0161-view-ordered-streaming-and-atomic-parent-hold.md).
 - **`svet-editor` in-editor `Profiler` dock tab + `profiler-tracy` ([ADR-0126](adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md))**: [Plan 0171](plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md).
 - **Mountains with `1.5 km` relief, spatial-hash dithered snowlines and `erosion.rs`/`bound.rs` decision**: [Plan 0166](plans/0166-mountains-with-kilometre-relief.md).
 - **Endless 7-hue crystal cave scene and hue-keeping luminance-shoulder tone map**: [Plan 0167](plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md).
@@ -77,7 +76,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [GPU device-lost and uncaptured-error handling](backlog/performance-and-frame.md#gpu-device-lost-and-uncaptured-error-handling-owner-2026-12-20) (12-20) — `wgpu` callbacks and typed error recovery in `svet-render` / `svet-app`
 - [Release `overflow-checks` reading in headless crates](backlog/performance-and-frame.md#release-overflow-checks-in-the-headless-crates-one-reading-of-its-cost-owner-2026-12-15) (12-15) — next exclusive timed batch
 - [Outdoor primary rays + porous far raster on RTX & RENOIR](backlog/performance-and-frame.md#outdoor-primary-rays--porous-far-raster-on-rtx-and-renoir-2026-12-05-updated-2026-12-19) (12-05) — porous quad count past level 1
-- [Smaller `gpu_far_field` rigs under 10 s](backlog/performance-and-frame.md#smaller-gpu_far_field-rigs-under-the-10-s-gate-line-plan-0033-close-2026-12-11) (12-11) — with Plans 0160 / 0161
+- [Smaller `gpu_far_field` rigs under 10 s](backlog/performance-and-frame.md#smaller-gpu_far_field-rigs-under-the-10-s-gate-line-plan-0033-close-2026-12-11) (12-11) — with Plan 0160
 - [Build LOD shell from coarse path](backlog/performance-and-frame.md#a-lod-chunk-is-a-full-generation-mipped-the-lod-shell-from-the-coarse-path-2026-12-02) (12-02) — if post-0161 `load_lod` still binds
 - [Live queue slice in flight](backlog/performance-and-frame.md#the-live-queues-slice-in-a-flight-2026-12-02) (12-02) — if flight drain looks slow
 - [Long pre-roll fills worker 64 MiB image cap & start race](backlog/performance-and-frame.md#a-long-pre-roll-fills-the-workers-64-mib-image-cap-and-a-start-race-2026-12-02) (12-02) — worker pool eviction

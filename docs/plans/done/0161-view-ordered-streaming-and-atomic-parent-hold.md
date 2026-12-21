@@ -1,6 +1,6 @@
 # 0161: View-ordered streaming and atomic parent-hold
 
-> **Status:** in-progress, 2026-12-21
+> **Status:** done, 2026-12-21 (PASS)
 > **Created:** 2026-12-19
 > **Milestone:** M1 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0003, ADR-0028, ADR-0095, ADR-0116, ADR-0119
@@ -94,8 +94,8 @@ pub struct FarFillTimes {
 ### Close triggers
 
 - **Public API changed:** `svet_world::StreamView::with_frustum` / `frustum_holds_clip`, `svet_render::GpuWorld::far_pending_by_level`, `svet_runtime::far::FarFillTimes` / `FarStep::{fill_times, record_fill_times}` (`check-surface.mjs` root pins unchanged)
-- **Budget readings:** `docs/nfr.md` §5 and §7 (`docs/nfr/05-streaming.md`, `docs/nfr/07-startup-and-build.md`, `docs/plans/logs/0161.md`): RTX 3080 Laptop ABBA `--glide 300` (`mirror sync: far columns` `-63.8%` `outdoor`, `-57.7%` total / `-94.9%` p50 `ruins`) and 2 km jump (`outdoor` `0.44 s` / `2.96 s`, `ruins` `2.82 s` / `18.66 s`, meeting `<= 3 s` / `<= 25 s` bars); RADV RENOIR `Portable` close check owed at close
-- **Tip check:** exit 0 (`quick` 1329/1329, RTX `gpu_far_field` + `gpu_shader_portability` + `gpu_mirror_tiers` 41/41, lavapipe `gpu_far_field` + `gpu_shader_portability` 23/23, `clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `ci-cheap.mjs` 22/22)
+- **Budget readings:** `docs/nfr.md` §5 and §7 (`docs/nfr/05-streaming.md`, `docs/nfr/07-startup-and-build.md`, `docs/plans/logs/0161.md`): RTX 3080 Laptop ABBA `--glide 300` (`a5a7653c`, `mirror sync: far columns` `-63.8%` `outdoor`, `-57.7%` total / `-94.9%` p50 `ruins`) and 2 km jump (`outdoor` `0.44 s` / `2.96 s`, `ruins` `2.82 s` / `18.66 s`, meeting `<= 3 s` / `<= 25 s` bars); RADV RENOIR `Portable` close check deferred to the post-merge RENOIR night batch (`docs/backlog/performance-and-frame.md`)
+- **Close gate (`c65d855a`):** exit 0 (`SVET_REQUIRE_SOFTWARE_ADAPTER=1` workspace `gate` `2263/2263` in `1136.048 s`, `flythrough --features wasm` `component` `3/3` in `1.101 s`, `test-changed --profile gate --sole --since main` `7/7` in `56.808 s`, `cargo test --workspace --doc`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `cargo deny check`, `check-budgets.mjs` `+0` knobs, `ci-cheap.mjs` `22/22`)
 - **Outstanding `human` phases:** none (Phase 4 passed 2026-12-21 in `live/session1.log`)
 
 ## Followups

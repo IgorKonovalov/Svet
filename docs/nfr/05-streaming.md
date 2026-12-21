@@ -242,7 +242,7 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
 
 ## View-ordered streaming and coalesced far columns (Plan 0161)
 
-- **Fast `30 m/s` flight ABBA (`c6eb4b41` vs Plan 0161 Phase 3, 2026-12-21, ROG Zephyrus G15
+- **Fast `30 m/s` flight ABBA (`c6eb4b41` vs `a5a7653c`, Plan 0161 Phase 3, 2026-12-21, ROG Zephyrus G15
   GA503QS, Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, Floor 1920 x 1080, `--glide 300 --frames 900
   --profiler-dump`, 2-pair interleaved ABBA under exclusive perf lock, uncapped, load `3.60-9.05`
   loaded / indicative, `live/p3-abba/`):**
