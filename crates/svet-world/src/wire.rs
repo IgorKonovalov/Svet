@@ -855,6 +855,9 @@ pub fn decode_op_result(r: &mut Reader<'_>) -> Result<OpResult, WireError> {
             let contacts_solved = r.u32()?;
             let state_hash = r.u64()?;
             let n = r.u16()?;
+            if usize::from(n).saturating_mul(4) > r.remaining() {
+                return Err(WireError::Truncated { at: r.entry() });
+            }
             let mut pending_settle = Vec::with_capacity(usize::from(n));
             for _ in 0..n {
                 pending_settle.push(r.u32()?);

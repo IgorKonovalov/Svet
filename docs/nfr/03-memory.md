@@ -653,8 +653,8 @@ Phase 5, 2026-12-21) and verified by `svet-render::gpu_liquid::dry_worlds_keep_z
 ## Sparse `4^3`-block `EntityMirror` (`512` bodies / `2048` parts, Plan 0172, ADR-0127)
 
 Measured on ROG Zephyrus G15 GA503QS (RTX 3080 Laptop 8 GB & llvmpipe, Plan 0172 Phase 4 over
-`87611731`, 2026-12-21) and verified by `svet_render::entities::tests::hollow_64_cube_frame_is_under_a_quarter_of_dense_bytes`
-and `gpu_entities::sparse_300_bodies`:
+`87611731`, 2026-12-21) and verified by `svet_render::entities::tests::sparse_volume_bytes_skip_empty_blocks`
+and `gpu_entities::sparse_pool::sparse_300_bodies_match_reference_hits_outlines_motion_and_sun_shadows`:
 
 - **Reserved `EntityMirror` VRAM (`EntityMirror::bytes()`):** **`33,849,344 B` (`32.28 MiB`)** =
   `32,768 B` BVH tree (`1024` nodes) + `262,144 B` instances (`2048 x 128 B`) + `33,554,432 B`

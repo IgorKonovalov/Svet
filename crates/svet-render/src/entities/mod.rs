@@ -14,8 +14,9 @@
 //! - the instances from `INSTANCE_WORD`: [`MAX_ENTITY_PARTS`] of `INSTANCE_WORDS` words. An
 //!   instance is its world-to-part transform (3 x 4 `f32`, row-major, model voxels from world
 //!   voxels), the part-to-world transform of the frame before (3 x 4 `f32`), the word its
-//!   volume starts at, its slot and its slot's generation (`slot | generation << 9`, the
-//!   instances module's docs), its flags (`INSTANCE_MOVED`),
+//!   volume starts at, its slot and its slot's generation (`slot | generation << 11`, the
+//!   instances module's docs; the 12-bit hit record packs into bits 6..15 and bits 3..4 of
+//!   `hit_info`), its flags (`INSTANCE_MOVED`),
 //!   world voxels per model voxel (`coarse / detail`) as `f32`, the volume's size packed as
 //!   `x | y << 8 | z << 16`, and the part's conservative world AABB quantized as `u16` lo/hi
 //!   pairs relative to its leaf box in the last three words (ADR-0123).

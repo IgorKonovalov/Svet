@@ -224,6 +224,7 @@ struct PreparedPoint {
 
 /// Precomputed constraint data for one manifold.
 struct PreparedManifold {
+    manifold_idx: usize,
     idx_a: Option<usize>,
     idx_b: usize,
     /// Unit `[normal, t1, t2]` in `Q30`.
@@ -342,13 +343,15 @@ pub fn step_world_bodies(
 /// Applies gravity, linear/angular damping and velocity clamps to one awake body.
 pub(crate) fn apply_gravity_and_damping(b: &mut RigidBody, settings: &SolverSettings) {
     b.lin_vel.0[2] = b.lin_vel.0[2].saturating_add(settings.gravity);
-    let lin_keep = i64::from(1024u16.saturating_sub(settings.linear_damping));
+    let lin_keep = i128::from(1024u16.saturating_sub(settings.linear_damping));
     let ang_keep = i64::from(1024u16.saturating_sub(settings.angular_damping));
     for k in 0..3 {
         // Truncate toward zero so small residual motion dies out cleanly.
-        b.lin_vel.0[k] = (b.lin_vel.0[k] * lin_keep) / 1024;
-        b.lin_vel.0[k] =
-            b.lin_vel.0[k].clamp(-settings.max_linear_speed, settings.max_linear_speed);
+        let lv = (i128::from(b.lin_vel.0[k]) * lin_keep) / 1024;
+        b.lin_vel.0[k] = lv.clamp(
+            -i128::from(settings.max_linear_speed),
+            i128::from(settings.max_linear_speed),
+        ) as i64;
         let av = (i64::from(b.ang_vel[k]) * ang_keep) / 1024;
         b.ang_vel[k] = av.clamp(
             -i64::from(settings.max_angular_speed),
@@ -415,16 +418,25 @@ pub(crate) fn solve_manifolds(
 
     let mut prepared: Vec<PreparedManifold> = Vec::with_capacity(manifolds.len());
     let mut contacts_solved = 0usize;
-    for (m, &(idx_a, idx_b)) in manifolds.iter().zip(pairs.iter()) {
+    for (manifold_idx, (m, &(idx_a, idx_b))) in manifolds.iter().zip(pairs.iter()).enumerate() {
         if m.len == 0 {
             continue;
         }
         contacts_solved += m.len;
-        prepared.push(prepare_manifold(bodies, &work, m, idx_a, idx_b, settings));
+        prepared.push(prepare_manifold(
+            manifold_idx,
+            bodies,
+            &work,
+            m,
+            idx_a,
+            idx_b,
+            settings,
+        ));
     }
 
     // 1. Warm start from cached normal & tangent impulses.
-    for (pm, m) in prepared.iter().zip(manifolds.iter()) {
+    for pm in &prepared {
+        let m = &manifolds[pm.manifold_idx];
         for pi in 0..pm.len {
             let c = &m.points[pi];
             if c.normal_impulse != 0 {
@@ -441,8 +453,8 @@ pub(crate) fn solve_manifolds(
 
     // 2. Velocity Sequential Impulses iterations.
     for _ in 0..settings.velocity_iterations {
-        for (pm, m) in prepared.iter().zip(manifolds.iter_mut()) {
-            solve_velocity_manifold(&mut work, pm, m);
+        for pm in &prepared {
+            solve_velocity_manifold(&mut work, pm, &mut manifolds[pm.manifold_idx]);
         }
     }
 
@@ -480,6 +492,7 @@ pub(crate) fn solve_manifolds(
 
 /// Precomputes tangent basis, effective masses (with `<= 16:1` mass ratio clamp), and biases.
 fn prepare_manifold(
+    manifold_idx: usize,
     bodies: &[RigidBody],
     work: &[BodyWork],
     m: &Manifold,
@@ -566,6 +579,7 @@ fn prepare_manifold(
     }
 
     PreparedManifold {
+        manifold_idx,
         idx_a,
         idx_b,
         axes,

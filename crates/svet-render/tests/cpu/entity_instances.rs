@@ -116,11 +116,12 @@ fn an_entity_keeps_its_slots_when_another_is_removed() {
     assert_eq!(r.inst.entities_drawn(), 4);
 }
 
-/// Plan 0077 Phase 6 (ADR-0074): the marks words follow the runs. Two entities of 4 and 2
-/// parts, the second marked: each slot's owner word is its run's first slot with the live bit
-/// (512); the second's slots carry the outline bit (1024), the tint 0.35 as 89 from bit 11 and
-/// the colour's bytes; a free slot's words are 0. Removing the first and adding a 3-part
-/// entity in its place moves no mark; clearing the marks leaves the owners alone.
+/// Plan 0077 Phase 6 (ADR-0074, updated in Plan 0172 for 2048 slots): the marks words follow
+/// the runs. Two entities of 4 and 2 parts, the second marked: each slot's owner word is its
+/// run's first slot with the live bit (2048); the second's slots carry the outline bit (4096),
+/// the tint 0.35 as 89 from bit 13 and the colour's bytes; a free slot's words are 0. Removing
+/// the first and adding a 3-part entity in its place moves no mark; clearing the marks leaves
+/// the owners alone.
 #[test]
 fn the_marks_follow_the_runs() {
     let mut r = Rig::new();

@@ -8,12 +8,15 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use svet_net::{Client, Event, NoLogic, Server, mem_pair};
-use svet_physics::{BodyWorld, SolverSettings, quat_q30_from_axis_angle};
+use svet_physics::{
+    BodyId, BodyWorld, Q30_ONE, QUAT_Q30_IDENTITY, SolverSettings, quat_q30_from_axis_angle,
+};
 use svet_world::hash::{Fnv1a, SplitMix64};
 use svet_world::layout::BRICK_VOXELS;
 use svet_world::{
-    AIR, CellCoord, ChunkExtent, FIXED_ONE, Fixed3, FnSource, InputLog, LogFile, Material,
-    MaterialId, MaterialTable, Op, OpLog, OpResult, Prefab, PrefabRegistry, World,
+    AIR, CellCoord, ChunkExtent, EditError, FIXED_ONE, Field, Fixed3, FnSource, InputLog, LogFile,
+    Material, MaterialFlags, MaterialId, MaterialTable, Op, OpLog, OpResult, Prefab,
+    PrefabRegistry, UniformSource, VoxelCoord, World,
 };
 
 fn world_census(world: &World) -> BTreeMap<MaterialId, u64> {
@@ -273,4 +276,222 @@ fn eight_seeded_runs_replay_and_sync_bit_identically() {
     let batch_hash = batch.finish();
     // Cross-platform determinism vector pin (docs/nfr.md §6, Plan 0172 Phase 3/4, LOG_FORMAT 4).
     assert_eq!(batch_hash, 0xc658_2b30_5c3d_4c36);
+}
+
+/// Detaching a shoreline cell containing both solid rock/wood and `MaterialFlags::LIQUID`
+/// voxels (with adjacent liquid outside the cell) must preserve every liquid voxel, never
+/// trigger hydrostatic flooding into `DetachResult::detached`, and conserve the voxel census
+/// voxel-for-voxel across every material.
+#[test]
+fn detach_conserves_liquid_and_solid_voxel_census() {
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        density: 2000,
+        ..Material::named("stone")
+    });
+    let wood = table.push(Material {
+        density: 900,
+        ..Material::named("wood")
+    });
+    let water = table.push(Material {
+        flags: MaterialFlags::LIQUID,
+        density: 1000,
+        ..Material::named("water")
+    });
+
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+    // Cell (1, 1, 1) covers voxels [8..16, 8..16, 8..16]. Fill z=8..12 with water across the
+    // shoreline (x=4..20, y=4..20), except a pier of stone (z=8..11, x=10..14, y=10..14) and
+    // wood (z=11..14, x=10..14, y=10..14) inside cell (1, 1, 1).
+    let world = World::generate_with_threads(
+        extent,
+        &FnSource(|[x, y, z]: [i32; 3]| {
+            if (10..14).contains(&x) && (10..14).contains(&y) {
+                if (8..11).contains(&z) {
+                    return stone;
+                }
+                if (11..14).contains(&z) {
+                    return wood;
+                }
+            }
+            if (4..20).contains(&x) && (4..20).contains(&y) && (8..12).contains(&z) {
+                return water;
+            }
+            AIR
+        }),
+        &table,
+        1,
+    );
+
+    let (mut writer, _r) = world.into_writer();
+    let mut bw = BodyWorld::new(SolverSettings::default());
+    let prefabs = PrefabRegistry::new();
+
+    let w_before = world_census(writer.world());
+    let bw_before = bw.voxel_census();
+    let water_before = w_before.get(&water).copied().unwrap_or(0);
+    assert!(water_before > 0);
+
+    let res = Op::Detach {
+        cells: vec![CellCoord([1, 1, 1])],
+        kind: 1,
+    }
+    .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+    .expect("detach succeeds");
+
+    let OpResult::Detach(det) = res else {
+        panic!("expected OpResult::Detach, got {res:?}");
+    };
+    assert_ne!(det.body_id, 0);
+    assert_eq!(det.detached, vec![(stone, 48), (wood, 48)]);
+
+    let w_after = world_census(writer.world());
+    let bw_after = bw.voxel_census();
+    // Liquid is untouched both inside the detached cell and in the surrounding lake.
+    assert_eq!(w_after.get(&water).copied().unwrap_or(0), water_before);
+    assert_eq!(
+        writer.world().material_at(VoxelCoord([8, 8, 8])),
+        Some(water)
+    );
+    assert_eq!(
+        writer.world().material_at(VoxelCoord([10, 10, 8])),
+        Some(AIR)
+    );
+    // Exact per-material voxel conservation across world + bodies.
+    check_conservation(&w_before, &bw_before, &w_after, &bw_after, &[], &[]);
+    assert_eq!(bw_after.get(&stone).copied(), Some(48));
+    assert_eq!(bw_after.get(&wood).copied(), Some(48));
+    assert_eq!(bw_after.get(&water), None);
+}
+
+/// Hostile wire inputs on `Op::SpawnBody` and `Op::Detach` must return `EditError::OutOfRange`
+/// or normalize/clamp deterministically with zero panics, overflows or huge allocations.
+#[test]
+fn hostile_wire_inputs_are_refused_or_clamped_safely() {
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        density: 2000,
+        ..Material::named("stone")
+    });
+    // 17 chunks along X (voxels 0..1088) so two resident cells span > edit_axis_max (1024).
+    let extent = ChunkExtent::new([0, 0, 0], [17, 1, 1]);
+    let world = World::generate_with_threads(extent, &UniformSource(stone), &table, 1);
+    let (mut writer, _r) = world.into_writer();
+    let mut bw = BodyWorld::new(SolverSettings::default());
+    let mut prefabs = PrefabRegistry::new();
+    let pid = prefabs
+        .register(Arc::new(Prefab::new([4, 4, 4], vec![stone; 64], None)))
+        .unwrap();
+
+    // 1. Extreme SpawnBody positions rejected with Field::Coord.
+    for bad_pos in [
+        Fixed3([i64::MAX, 0, 0]),
+        Fixed3([0, i64::MIN, 0]),
+        Fixed3([0, 0, (1i64 << 30) + 1]),
+    ] {
+        let err = Op::SpawnBody {
+            prefab: pid,
+            kind: 0,
+            pos: bad_pos,
+            rot_q30: QUAT_Q30_IDENTITY,
+            lin_vel: Fixed3([0; 3]),
+            ang_vel: [0; 3],
+        }
+        .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+        .unwrap_err();
+        assert_eq!(err, EditError::OutOfRange { what: Field::Coord });
+    }
+    assert!(bw.bodies().is_empty());
+
+    // 2. Extreme SpawnBody velocities + zero quaternion clamped/normalized safely and step cleanly.
+    let res = Op::SpawnBody {
+        prefab: pid,
+        kind: 0,
+        pos: Fixed3([32 * FIXED_ONE, 32 * FIXED_ONE, 32 * FIXED_ONE]),
+        rot_q30: [0, 0, 0, 0],
+        lin_vel: Fixed3([i64::MAX, i64::MIN, i64::MAX]),
+        ang_vel: [i32::MAX, i32::MIN, i32::MAX],
+    }
+    .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+    .expect("clamped spawn succeeds");
+    let OpResult::SpawnBody(s1) = res else {
+        panic!("expected SpawnBody");
+    };
+    let b1 = bw.get(BodyId(s1.body_id)).expect("body exists");
+    assert_eq!(b1.rot_q30, QUAT_Q30_IDENTITY);
+    let max_lin = bw.settings().max_linear_speed;
+    let max_ang = bw.settings().max_angular_speed;
+    assert_eq!(b1.lin_vel, Fixed3([max_lin, -max_lin, max_lin]));
+    assert_eq!(b1.ang_vel, [max_ang, -max_ang, max_ang]);
+
+    // 3. Extreme non-unit quaternion normalizes cleanly to unit Q30 length.
+    let res2 = Op::SpawnBody {
+        prefab: pid,
+        kind: 1,
+        pos: Fixed3([100 * FIXED_ONE, 32 * FIXED_ONE, 32 * FIXED_ONE]),
+        rot_q30: [i32::MIN, i32::MAX, i32::MIN, i32::MAX],
+        lin_vel: Fixed3([0; 3]),
+        ang_vel: [0; 3],
+    }
+    .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+    .expect("extreme quat spawn succeeds");
+    let OpResult::SpawnBody(s2) = res2 else {
+        panic!("expected SpawnBody");
+    };
+    let b2 = bw.get(BodyId(s2.body_id)).expect("body 2 exists");
+    let q_norm2: i128 = b2
+        .rot_q30
+        .iter()
+        .map(|&c| i128::from(c) * i128::from(c))
+        .sum();
+    let unit2 = i128::from(Q30_ONE) * i128::from(Q30_ONE);
+    assert!(
+        (q_norm2 - unit2).abs() < (unit2 >> 20),
+        "normalized quat not unit: {q_norm2} vs {unit2}"
+    );
+    Op::BodyStep { ticks: 4 }
+        .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+        .expect("stepping clamped bodies succeeds");
+
+    // 4. Detach with > 4096 cells rejected before touching the world.
+    let before_hash = writer.world().voxel_hash();
+    let too_many = vec![CellCoord([0, 0, 0]); 4097];
+    let err = Op::Detach {
+        cells: too_many,
+        kind: 1,
+    }
+    .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+    .unwrap_err();
+    assert_eq!(
+        err,
+        EditError::OutOfRange {
+            what: Field::RegionCells
+        }
+    );
+
+    // 5. Detach with out-of-range cell coordinates rejected with Field::Coord.
+    for bad_cell in [CellCoord([i32::MAX, 0, 0]), CellCoord([i32::MIN, 0, 0])] {
+        let err = Op::Detach {
+            cells: vec![bad_cell],
+            kind: 1,
+        }
+        .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+        .unwrap_err();
+        assert_eq!(err, EditError::OutOfRange { what: Field::Coord });
+    }
+
+    // 6. Detach with two far-apart resident cells (span 1088 > edit_axis_max) rejected cleanly.
+    let err = Op::Detach {
+        cells: vec![CellCoord([0, 0, 0]), CellCoord([135, 0, 0])],
+        kind: 1,
+    }
+    .apply_with_dynamics(&mut writer, &prefabs, Some(&mut bw))
+    .unwrap_err();
+    assert_eq!(
+        err,
+        EditError::OutOfRange {
+            what: Field::EditExtent
+        }
+    );
+    assert_eq!(writer.world().voxel_hash(), before_hash);
 }

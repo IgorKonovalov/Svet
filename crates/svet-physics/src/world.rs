@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use svet_world::hash::Fnv1a;
 use svet_world::{
-    AIR, BodyStepResult, CellCoord, ChunkCoord, DetachResult, Dynamics, EditError, EditOp,
-    FIXED_ONE, Field, Fixed3, MaterialId, MaterialTable, Mode, Prefab, PrefabRegistry, Rot,
+    AIR, BRICK_EDGE, BodyStepResult, CellCoord, ChunkCoord, DetachResult, Dynamics, EditError,
+    EditOp, FIXED_ONE, Field, Fixed3, MaterialId, MaterialTable, Mode, Prefab, PrefabRegistry, Rot,
     SettleResult, SpawnBodyResult, VoxelCoord, World, WorldWriter, center_of_voxel,
 };
 
@@ -19,7 +19,9 @@ use crate::manifold::{
     warm_start_manifolds,
 };
 use crate::proxy::PropProxy;
-use crate::shape::{BodyShape, Q30_SHIFT, QUAT_Q30_IDENTITY, rotate_q30, shr_round};
+use crate::shape::{
+    BodyShape, Q30_SHIFT, QUAT_Q30_IDENTITY, normalize_quat_q30, rotate_q30, shr_round,
+};
 use crate::solver::{
     RigidBody, SolverSettings, SolverStats, apply_gravity_and_damping, solve_manifolds,
 };
@@ -28,6 +30,13 @@ use crate::{BodyId, BodyKind};
 /// Maximum sleeping [`BodyKind::Debris`] bodies kept off-grid before the oldest sleeping
 /// debris is queued for `Settle` back into `svet-world` (ADR-0127).
 pub const MAX_SLEEPING_DEBRIS: usize = 128;
+
+/// Maximum per-axis voxel span of a spawned or detached rigid body (matching `.vox`
+/// `MAX_MODEL_EDGE` and bounded below `WorldLimits::edit_axis_max`).
+const MAX_BODY_AXIS: u32 = 256;
+/// Maximum bounding-box voxel volume of a spawned or detached rigid body (`128^3`, matching
+/// `4096` dense `8^3` cells) so sparse far-apart detach cells cannot force huge allocations.
+const MAX_BODY_BBOX_VOXELS: u64 = 128 * 128 * 128;
 
 /// Multi-body deterministic fixed-point rigid-body world.
 #[derive(Clone, Debug)]
@@ -271,9 +280,10 @@ impl BodyWorld {
             }
         }
         if woke_any {
+            let was_sleeping: Vec<bool> = self.bodies.iter().map(|b| b.sleeping).collect();
             wake_connected_aabbs(&mut self.bodies, &self.aabbs, &wake_seeds);
             for (i, b) in self.bodies.iter_mut().enumerate() {
-                if !b.sleeping && wake_seeds.contains(&i) {
+                if was_sleeping[i] && !b.sleeping {
                     apply_gravity_and_damping(b, &self.settings);
                 }
             }
@@ -553,15 +563,39 @@ impl Dynamics for BodyWorld {
         vel: (Fixed3, [i32; 3]),
     ) -> Result<SpawnBodyResult, EditError> {
         let body_kind = decode_body_kind(kind)?;
+        let limits = writer.world().limits();
+        if pose
+            .0
+            .0
+            .iter()
+            .any(|v| v.unsigned_abs() > limits.coord_max.unsigned_abs())
+        {
+            return Err(EditError::OutOfRange { what: Field::Coord });
+        }
         let p = prefabs
             .get(prefab)
             .ok_or(EditError::UnknownPrefab(prefab))?;
+        let axis_cap = limits.edit_axis_max.min(MAX_BODY_AXIS);
+        let size = p.size();
+        let bbox_voxels = u64::from(size[0])
+            .saturating_mul(u64::from(size[1]))
+            .saturating_mul(u64::from(size[2]));
+        if size.iter().any(|&s| s == 0 || s > axis_cap) || bbox_voxels > MAX_BODY_BBOX_VOXELS {
+            return Err(EditError::OutOfRange {
+                what: Field::EditExtent,
+            });
+        }
         let voxels = prefab_voxel_counts(p);
         if voxels.is_empty() {
             return Err(EditError::OutOfRange {
                 what: Field::EditExtent,
             });
         }
+        let rot_q30 = normalize_quat_q30(pose.1.map(i128::from));
+        let max_lin = self.settings.max_linear_speed;
+        let max_ang = self.settings.max_angular_speed;
+        let lin_vel = Fixed3(vel.0.0.map(|v| v.clamp(-max_lin, max_lin)));
+        let ang_vel = vel.1.map(|w| w.clamp(-max_ang, max_ang));
         let id = BodyId(self.next_id);
         self.next_id = self
             .next_id
@@ -569,7 +603,14 @@ impl Dynamics for BodyWorld {
             .ok_or(EditError::OutOfRange { what: Field::Coord })?;
         let ok = {
             let materials = writer.world().materials();
-            self.spawn_with_id(id, body_kind, Arc::clone(p), &materials, pose, vel)
+            self.spawn_with_id(
+                id,
+                body_kind,
+                Arc::clone(p),
+                &materials,
+                (pose.0, rot_q30),
+                (lin_vel, ang_vel),
+            )
         };
         if !ok {
             return Err(EditError::OutOfRange {
@@ -589,6 +630,22 @@ impl Dynamics for BodyWorld {
         kind: u8,
     ) -> Result<DetachResult, EditError> {
         let body_kind = decode_body_kind(kind)?;
+        let limits = writer.world().limits();
+        limits.check_region(cells.len())?;
+        let coord_cap = limits.coord_max.unsigned_abs();
+        let i32_cell_cap = (i32::MAX / BRICK_EDGE - 1) as u32;
+        for &cell in cells {
+            for c in cell.0 {
+                if c.unsigned_abs() > i32_cell_cap {
+                    return Err(EditError::OutOfRange { what: Field::Coord });
+                }
+                let lo_f = i64::from(c) * i64::from(BRICK_EDGE) * FIXED_ONE;
+                let hi_f = (i64::from(c) + 1) * i64::from(BRICK_EDGE) * FIXED_ONE;
+                if lo_f.unsigned_abs() > coord_cap || hi_f.unsigned_abs() > coord_cap {
+                    return Err(EditError::OutOfRange { what: Field::Coord });
+                }
+            }
+        }
         if cells.is_empty() {
             return Ok(DetachResult::default());
         }
@@ -604,10 +661,12 @@ impl Dynamics for BodyWorld {
         }
         let materials = writer.world().materials();
         let mut voxels: BTreeMap<[i32; 3], MaterialId> = BTreeMap::new();
+        let mut cell_mats: Vec<(CellCoord, BTreeSet<MaterialId>)> = Vec::new();
         let mut vlo = [i32::MAX; 3];
         let mut vhi = [i32::MIN; 3];
         for &cell in &uniq {
             let base = cell.min_voxel().0;
+            let mut mats_in_cell: BTreeSet<MaterialId> = BTreeSet::new();
             for dz in 0..8 {
                 for dy in 0..8 {
                     for dx in 0..8 {
@@ -619,6 +678,7 @@ impl Dynamics for BodyWorld {
                             continue;
                         }
                         voxels.insert(p, m);
+                        mats_in_cell.insert(m);
                         for k in 0..3 {
                             vlo[k] = vlo[k].min(p[k]);
                             vhi[k] = vhi[k].max(p[k]);
@@ -626,38 +686,66 @@ impl Dynamics for BodyWorld {
                     }
                 }
             }
+            if !mats_in_cell.is_empty() {
+                cell_mats.push((cell, mats_in_cell));
+            }
         }
         drop(materials);
         if voxels.is_empty() {
             return Ok(DetachResult::default());
         }
-        let size = [0, 1, 2].map(|k| (vhi[k] - vlo[k] + 1) as u32);
+        let axis_cap = i64::from(limits.edit_axis_max.min(MAX_BODY_AXIS));
+        let mut size = [0u32; 3];
+        for k in 0..3 {
+            let span = i64::from(vhi[k]) - i64::from(vlo[k]) + 1;
+            if span <= 0 || span > axis_cap {
+                return Err(EditError::OutOfRange {
+                    what: Field::EditExtent,
+                });
+            }
+            size[k] = span as u32;
+        }
+        let bbox_voxels = u64::from(size[0])
+            .saturating_mul(u64::from(size[1]))
+            .saturating_mul(u64::from(size[2]));
+        if bbox_voxels > MAX_BODY_BBOX_VOXELS {
+            return Err(EditError::OutOfRange {
+                what: Field::EditExtent,
+            });
+        }
         let prefab = Arc::new(Prefab::from_fn(size, |[lx, ly, lz]| {
             let p = [vlo[0] + lx as i32, vlo[1] + ly as i32, vlo[2] + lz as i32];
             voxels.get(&p).copied()
         }));
 
-        // Carve every cell atomically via WorldWriter::apply.
+        // Remove only the collected solid materials via Mode::Replace so LIQUID voxels stay
+        // untouched and hydrostatic flooding does not alter the detached voxel census.
         let mut detached_map: BTreeMap<MaterialId, u32> = BTreeMap::new();
         let mut touched_set: BTreeSet<ChunkCoord> = BTreeSet::new();
         let mut aabb: Option<(VoxelCoord, VoxelCoord)> = None;
-        for &cell in &uniq {
+        for (cell, mats_in_cell) in cell_mats {
             let base = cell.min_voxel().0;
             let lo_f = Fixed3(base.map(|v| i64::from(v) * FIXED_ONE));
             let hi_f = Fixed3(base.map(|v| i64::from(v + 8) * FIXED_ONE));
-            let res = writer.apply(&EditOp::box_(lo_f, hi_f, Mode::Carve))?;
-            for (m, n) in res.changed_from {
-                *detached_map.entry(m).or_insert(0) += n;
-            }
-            touched_set.extend(res.touched);
-            if let Some((rlo, rhi)) = res.aabb {
-                aabb = Some(match aabb {
-                    None => (rlo, rhi),
-                    Some((alo, ahi)) => (
-                        VoxelCoord([0, 1, 2].map(|k| alo.0[k].min(rlo.0[k]))),
-                        VoxelCoord([0, 1, 2].map(|k| ahi.0[k].max(rhi.0[k]))),
-                    ),
-                });
+            for m in mats_in_cell {
+                let res = writer.apply(&EditOp::box_(
+                    lo_f,
+                    hi_f,
+                    Mode::Replace { from: m, to: AIR },
+                ))?;
+                for (old_m, n) in res.changed_from {
+                    *detached_map.entry(old_m).or_insert(0) += n;
+                }
+                touched_set.extend(res.touched);
+                if let Some((rlo, rhi)) = res.aabb {
+                    aabb = Some(match aabb {
+                        None => (rlo, rhi),
+                        Some((alo, ahi)) => (
+                            VoxelCoord([0, 1, 2].map(|k| alo.0[k].min(rlo.0[k]))),
+                            VoxelCoord([0, 1, 2].map(|k| ahi.0[k].max(rhi.0[k]))),
+                        ),
+                    });
+                }
             }
         }
 

@@ -400,6 +400,7 @@ const SESSION_SOURCES: &[&str] = &[
     "apps/flythrough/src/cave.rs",
     "apps/flythrough/src/scene.rs",
     "crates/svet-net/src",
+    "crates/svet-physics/src",
     "crates/svet-world/src",
 ];
 
@@ -481,9 +482,10 @@ fn a_stamp_and_a_collapse_replay_from_the_save() {
     assert!(kinds[4] >= 1);
     assert_eq!(kinds[5], 0);
     // The header carries the vault the stamp names: its 12-byte size, then 8 stored bricks of
-    // 1089 encoded bytes each (a tag, 512 `u16` materials and 8 mask words).
+    // 1089 encoded bytes each (a tag, 512 `u16` materials and 8 mask words), plus the 4-byte
+    // materials count (LOG_FORMAT 4).
     assert_eq!(file.prefabs.len(), 1);
-    assert_eq!(file.header_len(), 60 + 4 + 8 + 8_724);
+    assert_eq!(file.header_len(), 60 + 4 + 8 + 8_724 + 4);
 
     let path = write(&file, "session.log");
     let (_, by_ops) = replay_file(&path, Replay::Ops, level_extent()).unwrap();

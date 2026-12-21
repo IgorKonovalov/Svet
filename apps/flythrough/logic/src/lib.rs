@@ -7,34 +7,33 @@
 //!
 //! An input is a tag `u8` then little-endian fields, `Fixed3` as 3 × `i64`:
 //!
-//! | input   | tag | fields                                                       | bytes |
-//! |---------|-----|--------------------------------------------------------------|-------|
-//! | `Dig`   | 1   | origin `Fixed3`, dir 3 × `i64`, radius `i64`                 | 57    |
-//! | `Fill`  | 2   | origin `Fixed3`, dir 3 × `i64`, radius `i64`, material `u16` | 59    |
-//! | `Bench` | 3   | origin voxel 3 × `i64`, seed `u64`                           | 33    |
-//! | `Stamp` | 4   | origin `Fixed3`, dir 3 × `i64`, prefab id `u64`              | 57    |
-//! | `Crumble` | 5 | none                                                         | 1     |
+//! | input      | tag | fields                                                                        | bytes |
+//! |------------|-----|-------------------------------------------------------------------------------|-------|
+//! | `Dig`      | 1   | origin `Fixed3`, dir 3 × `i64`, radius `i64`                                  | 57    |
+//! | `Fill`     | 2   | origin `Fixed3`, dir 3 × `i64`, radius `i64`, material `u16`                  | 59    |
+//! | `Bench`    | 3   | origin voxel 3 × `i64`, seed `u64`                                            | 33    |
+//! | `Stamp`    | 4   | origin `Fixed3`, dir 3 × `i64`, prefab id `u64`                               | 57    |
+//! | `Crumble`  | 5   | none                                                                          | 1     |
+//! | `DropProp` | 6   | origin `Fixed3`, dir 3 × `i64`, prefab id `u64`, lin_vel `Fixed3`, ang 3 × `i32` | 93    |
 //!
 //! After every applied dig the logic asks the host which regions lost their support (over the
-//! cells of the dig's aabb, [`svet_net::cells_in`]). In fall mode (the default) each region
-//! drops [`FALL_STEP`] voxels a tick, one `Drop` op per region per tick, through the cells
-//! under [`YIELD_BELOW`] solid voxels (ADR-0016), crushing what it passes, until a drop moves
-//! it less than a whole step; then, when the fall crushed anything, one `Pile` op puts the
-//! whole crushed volume back as [`RUBBLE`] on top of it. In crumble mode (`Crumble` toggles
-//! it) the region is removed at once, a [`RUBBLE_FRACTION`] of it piled as [`RUBBLE`]. A
-//! region that cannot move on its first tick is wedged, and a region whose drop is refused
-//! stops; either is remembered (at most [`STUCK_MAX`] of them, the oldest forgotten first) and
-//! not reported again until a dig changes its voxels. A tick runs the falls first, then its
-//! inputs in order.
+//! cells of the dig's aabb, [`svet_net::cells_in`]). By default each unsupported region
+//! detaches as a dynamic `Debris` rigid body (`Op::Detach`, ADR-0127), stepped each tick by
+//! `Op::BodyStep` and settled back into world voxels by `Op::Settle` once evicted from the
+//! sleeping-debris LRU; `DropProp` spawns a persistent `Prop` rigid body (`Op::SpawnBody`). In
+//! crumble mode (`Crumble` toggles it) the region is removed at once, a [`RUBBLE_FRACTION`] of
+//! it piled as [`RUBBLE`]. A region whose detach or removal is refused is remembered (at most
+//! [`STUCK_MAX`] of them, the oldest forgotten first) and not reported again until a dig
+//! changes its voxels. A tick steps active rigid bodies first, then processes its inputs in
+//! order.
 //!
 //! The broadcast is UTF-8 lines joined by `\n`, each a [`DigEvent`]. A line `op <index>
 //! <verb>` ([`DigEvent::Op`]) names the tick's op number `index` (from 0, in the order the
 //! logic asked the host to apply them, which is the order the client receives their
 //! announcements), applied or refused, and its kind ([`OpVerb`]: `carved` for a dig, `filled`
-//! for a fill, `bench` for each of a bench's [`BENCH_CARVES`] carves, `stamped`, `dropped` for
-//! each tick's drop of a falling region, `piled` for the rubble pile at the end of a fall that
-//! crushed voxels, `removed`); [`pair_op`] finds the announcement it names, and an index that
-//! names none is an error. A line `region <cells>
+//! for a fill, `bench` for each of a bench's [`BENCH_CARVES`] carves, `stamped`, `dropped`,
+//! `piled`, `removed`, `detached`, `spawned`, `stepped`, `settled`); [`pair_op`] finds the
+//! announcement it names, and an index that names none is an error. A line `region <cells>
 //! <material>:<voxels> ...` reports one unsupported region the query found after the dig
 //! before it ([`region_line`], [`parse_region_line`]); a line `wedged <cells>
 //! <material>:<voxels> ...` reports a region that cannot fall ([`wedged_line`],

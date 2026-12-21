@@ -80,7 +80,7 @@ fn the_part_sizes_are_the_plans() {
 }
 
 /// Phase 1 done-when 1: models A (torso, head, leg) and B (A's leg and a 16-voxel cube) take
-/// 9828 B; freeing A leaves 6816 B (the leg stays, claimed by B); freeing B leaves 0 and one
+/// 10 456 B; freeing A leaves 6888 B (the leg stays, claimed by B); freeing B leaves 0 and one
 /// free range of the whole pool.
 #[test]
 fn a_freed_model_returns_its_bytes_and_a_shared_volume_stays() {
@@ -108,7 +108,7 @@ fn a_freed_model_returns_its_bytes_and_a_shared_volume_stays() {
 
 /// Phase 1 done-when 2: 1000 reloads, each a walker whose torso prefab differs from every
 /// cycle before's, uploaded and then the cycle before's model freed: the pool's use is the
-/// walker's 4156 B after every cycle, and 4156 + 1708 B between the upload and the free.
+/// walker's 4776 B after every cycle, and 4776 + 1928 B between the upload and the free.
 #[test]
 fn reload_n_times_keeps_the_pool_bounded() {
     let (t, m, o) = table();
@@ -237,7 +237,7 @@ fn the_allocator_is_a_function_of_its_calls() {
 }
 
 /// Phase 1 done-when 5: a pool of four 16-voxel cubes, full, its first and third freed,
-/// refuses a model of two new cubes (needed in one range) naming 11 344 B free and 5672 B in
+/// refuses a model of two new cubes (needed in one range) naming 11 360 B free and 5680 B in
 /// the largest hole; a one-cube model lands at the pool's first word.
 #[test]
 fn a_fragmented_pool_names_its_largest_hole() {

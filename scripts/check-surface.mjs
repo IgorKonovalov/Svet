@@ -43,6 +43,7 @@ const CRATES = [
   "svet-render",
   "svet-runtime",
   "svet-sim",
+  "svet-physics",
   "svet-entity",
   "svet-assets",
   "svet-audio",
@@ -100,6 +101,14 @@ const PINS = {
     "SurfaceResult", "SurfaceSettings", "SurfaceState", "Sweep", "arc", "distance2",
     "distance2_with_stats", "overlaps", "overlaps_with_occupancy", "probe_ahead",
     "sphere_overlaps", "sweep", "sweep_sphere", "sweep_with_occupancy", "sweep_with_stats",
+  ],
+  // 24
+  "svet-physics": [
+    "ANG_ONE", "BodyId", "BodyKind", "BodyShape", "BodyWorld", "ContactPoint", "LocalBox",
+    "MAX_SLEEPING_DEBRIS", "Manifold", "Mat3Q30", "PropProxy", "Q30_ONE", "QUAT_Q30_IDENTITY",
+    "RigidBody", "SolverSettings", "SolverStats", "Tensor3", "integrate_quat_q30",
+    "quat_q14_to_q30", "quat_q30_from_axis_angle", "quat_q30_matrix", "quat_q30_to_q14",
+    "rotate_q30", "step_world_bodies",
   ],
   // 26
   "svet-entity": [
