@@ -2,6 +2,10 @@
 
 Live, non-blocking technical follow-ups from closed plans that are not yet claimed by open plans (`0084`, `0085`, `0158`). Obsolete pre-audit loaded-reading notes live in [`../backlog-archive.md`](../backlog-archive.md#pre-audit-loaded-reading-close-leftovers-00440126-novdec-2026).
 
+## Plan 0161 (2026-12-21)
+
+- **Red soak test `flythrough::gpu_far_field::the_far_field_follows_the_focus`:** Commit `10bb401d` (Plan 0161 Phase 2) intentionally holds level-1 stand-in quads over unmirrored near chunks (`!near_chunk_mirrored`), so after the focus jump to `EYE + 2560` (where no level-0 near chunks exist), level-1 hits land at `t = 79.92 < SWITCH_1 - 16.0` (`80.0`) and trip line 383's pre-0161 assertion (observed during Plan 0160's area soak; last green in the `2026-12-20` weekly soak before `10bb401d` merged). **Pick up:** update `the_far_field_follows_the_focus` to either populate near chunks at the shifted focus or assert the held level-1 stand-in rule directly on the next `gpu_far_field` touch.
+
 ## Plan 0142 (2026-12-15)
 
 - **`far_copies_hold` third `FAR_RULE` downsample check:** Add a third comparison arm in `apps/flythrough/tests/far_field_source.rs` checking `PlantedSource` coarse cells directly against world-downsampled `FAR_RULE` cells within 1 cell so an anchor/rotation bug cannot cancel out across shared helpers. **Pick up:** next edit to `svet-world` plant far copies or [Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md).

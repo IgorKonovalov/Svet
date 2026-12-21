@@ -152,10 +152,10 @@ pub(crate) fn each_written(
     false
 }
 
-/// Whether `prefab`, with its minimum corner at `origin`, writes any voxel in `lo..=hi` (a
+/// Whether `voxels`, with its minimum corner at `origin`, writes any voxel in `lo..=hi` (a
 /// sub-box of its own box). A brick that writes nothing is passed over whole.
-fn writes_any(prefab: &Prefab, origin: [i64; 3], lo: [i64; 3], hi: [i64; 3]) -> bool {
-    each_written(prefab, origin, lo, hi, |_, _| true)
+fn writes_any<V: Voxels>(voxels: &V, origin: [i64; 3], lo: [i64; 3], hi: [i64; 3]) -> bool {
+    voxels.each_written(origin, lo, hi, |_, _| true)
 }
 
 /// What [`blit`] reads: a prefab's voxels with its minimum corner at a world origin, stored
@@ -199,6 +199,79 @@ impl Voxels for Prefab {
     }
 }
 
+/// Borrowed view of `&Prefab` read through `rot` without cloning or materialising a rotated
+/// copy.
+struct TurnedRef<'a> {
+    prefab: &'a Prefab,
+    rot: Rot,
+}
+
+impl TurnedRef<'_> {
+    #[inline]
+    fn source(&self, d: [u32; 3]) -> [u32; 3] {
+        let size = self.prefab.size();
+        let mut s = [0u32; 3];
+        for (k, &dk) in d.iter().enumerate() {
+            let (a, neg) = self.rot.row(k);
+            let a = usize::from(a);
+            s[a] = if neg { size[a] - 1 - dk } else { dk };
+        }
+        s
+    }
+
+    #[inline]
+    fn dest(&self, s: [u32; 3]) -> [u32; 3] {
+        let size = self.prefab.size();
+        [0, 1, 2].map(|k| {
+            let (a, neg) = self.rot.row(k);
+            let a = usize::from(a);
+            if neg { size[a] - 1 - s[a] } else { s[a] }
+        })
+    }
+
+    fn source_box(&self, lo: [u32; 3], hi: [u32; 3]) -> ([i64; 3], [i64; 3]) {
+        let (a, b) = (self.source(lo), self.source(hi));
+        (
+            [0, 1, 2].map(|k| i64::from(a[k].min(b[k]))),
+            [0, 1, 2].map(|k| i64::from(a[k].max(b[k]))),
+        )
+    }
+}
+
+impl Voxels for TurnedRef<'_> {
+    fn uniform_over(
+        &self,
+        origin: [i64; 3],
+        lo: [i64; 3],
+        hi: [i64; 3],
+    ) -> Option<(MaterialId, bool)> {
+        if self.rot == Rot::IDENTITY {
+            return uniform_over(self.prefab, origin, lo, hi);
+        }
+        let local = |v: [i64; 3]| [0, 1, 2].map(|k| (v[k] - origin[k]) as u32);
+        let (slo, shi) = self.source_box(local(lo), local(hi));
+        uniform_over(self.prefab, [0; 3], slo, shi)
+    }
+
+    fn each_written(
+        &self,
+        origin: [i64; 3],
+        lo: [i64; 3],
+        hi: [i64; 3],
+        mut f: impl FnMut([i64; 3], MaterialId) -> bool,
+    ) -> bool {
+        if self.rot == Rot::IDENTITY {
+            return each_written(self.prefab, origin, lo, hi, f);
+        }
+        let local = |v: [i64; 3]| [0, 1, 2].map(|k| (v[k] - origin[k]) as u32);
+        let (slo, shi) = self.source_box(local(lo), local(hi));
+        each_written(self.prefab, [0; 3], slo, shi, |s, m| {
+            let d = self.dest(s.map(|v| v as u32));
+            f([0, 1, 2].map(|k| origin[k] + i64::from(d[k])), m)
+        })
+    }
+}
+
 impl Turned {
     /// The stored prefab's local box the turned local box `lo..=hi` reads.
     fn source_box(&self, lo: [u32; 3], hi: [u32; 3]) -> ([i64; 3], [i64; 3]) {
@@ -220,6 +293,9 @@ impl Voxels for Turned {
         lo: [i64; 3],
         hi: [i64; 3],
     ) -> Option<(MaterialId, bool)> {
+        if self.rot == Rot::IDENTITY {
+            return uniform_over(&self.prefab, origin, lo, hi);
+        }
         let local = |v: [i64; 3]| [0, 1, 2].map(|k| (v[k] - origin[k]) as u32);
         let (slo, shi) = self.source_box(local(lo), local(hi));
         uniform_over(&self.prefab, [0; 3], slo, shi)
@@ -232,6 +308,9 @@ impl Voxels for Turned {
         hi: [i64; 3],
         mut f: impl FnMut([i64; 3], MaterialId) -> bool,
     ) -> bool {
+        if self.rot == Rot::IDENTITY {
+            return each_written(&self.prefab, origin, lo, hi, f);
+        }
         let local = |v: [i64; 3]| [0, 1, 2].map(|k| (v[k] - origin[k]) as u32);
         let (slo, shi) = self.source_box(local(lo), local(hi));
         each_written(&self.prefab, [0; 3], slo, shi, |s, m| {
@@ -383,11 +462,11 @@ pub(crate) fn blit_voxels_into<V: Voxels>(
     blit(chunk, coord, voxels, lo, clo, chi, None) != [0; 8]
 }
 
-/// A stamp's part the world has not written: the rotated prefab, its inclusive voxel box
-/// (minimum corner first), and the chunks it still has to write.
+/// A stamp's part the world has not written: the shared `(Arc<Prefab>, Rot)` view, its
+/// inclusive turned voxel box (minimum corner first), and the chunks it still has to write.
 #[derive(Debug)]
 pub(crate) struct Placement {
-    prefab: Arc<Prefab>,
+    turned: Turned,
     lo: [i64; 3],
     hi: [i64; 3],
     remaining: BTreeSet<ChunkCoord>,
@@ -416,7 +495,7 @@ impl Pending {
             if !p.remaining.contains(&coord) {
                 continue;
             }
-            changed |= blit_into(chunk, coord, &p.prefab, p.lo, p.hi);
+            changed |= blit_turned_into(chunk, coord, &p.turned, p.lo, p.hi);
         }
         changed
     }
@@ -431,7 +510,7 @@ impl Pending {
             if !p.remaining.remove(&coord) {
                 continue;
             }
-            changed |= blit_into(chunk, coord, &p.prefab, p.lo, p.hi);
+            changed |= blit_turned_into(chunk, coord, &p.turned, p.lo, p.hi);
             self.writes += 1;
         }
         self.list.retain(|p| !p.remaining.is_empty());
@@ -450,27 +529,42 @@ impl World {
         origin: impl Into<VoxelCoord>,
         rot: Rot,
     ) -> Result<EditResult, EditError> {
+        self.stamp_inner(prefab, None, origin.into(), rot)
+    }
+
+    /// [`World::stamp`] for a caller that already holds an `Arc<Prefab>` (such as `Op::Stamp`
+    /// resolved from [`PrefabRegistry`](crate::PrefabRegistry)), reusing that `Arc` in any
+    /// pending placement.
+    pub(crate) fn stamp_shared(
+        &self,
+        prefab: &Arc<Prefab>,
+        origin: impl Into<VoxelCoord>,
+        rot: Rot,
+    ) -> Result<EditResult, EditError> {
+        self.stamp_inner(prefab, Some(prefab), origin.into(), rot)
+    }
+
+    fn stamp_inner(
+        &self,
+        prefab: &Prefab,
+        shared: Option<&Arc<Prefab>>,
+        origin: VoxelCoord,
+        rot: Rot,
+    ) -> Result<EditResult, EditError> {
         let limits = self.limits();
         if prefab.size().iter().any(|&n| n > limits.edit_axis_max) {
             return Err(EditError::OutOfRange {
                 what: Field::EditExtent,
             });
         }
-        let rotated;
-        let prefab = if rot == Rot::IDENTITY {
-            prefab
-        } else {
-            rotated = prefab.rotated(rot);
-            &rotated
-        };
-        let origin = origin.into();
-        let Some((lo, hi)) = voxel_box(origin, prefab.size()) else {
+        let Some((lo, hi)) = voxel_box(origin, rot.apply_size(prefab.size())) else {
             return Ok(EditResult::default());
         };
         for corner in [lo, hi] {
             limits.coord(Fixed3(corner.map(|v| v * FIXED_ONE)))?;
         }
         let o = origin.0.map(i64::from);
+        let view = TurnedRef { prefab, rot };
 
         // Resident chunks and the missing ones the prefab writes into, ascending; the map guard
         // lives to the end so no chunk can be inserted or evicted before its write or before the
@@ -483,7 +577,7 @@ impl World {
             let coord = ChunkCoord(c.map(|v| v as i32));
             match map.get(&coord) {
                 Some(chunk) => chunks.push((coord, clo, chi, chunk)),
-                None if writes_any(prefab, o, clo, chi) => {
+                None if writes_any(&view, o, clo, chi) => {
                     missing.insert(coord);
                 }
                 None => {}
@@ -494,7 +588,7 @@ impl World {
         let mut touched = Vec::new();
         for (coord, clo, chi, chunk) in chunks {
             let mut chunk = write(chunk);
-            let changed = blit(&mut chunk, coord, prefab, o, clo, chi, Some(&mut tally));
+            let changed = blit(&mut chunk, coord, &view, o, clo, chi, Some(&mut tally));
             if changed != [0; 8] {
                 chunk.mark_edited();
                 self.store.note_edit(coord, changed);
@@ -502,10 +596,14 @@ impl World {
             }
         }
         if !missing.is_empty() {
+            let arc = match shared {
+                Some(p) => Arc::clone(p),
+                None => Arc::new(prefab.clone()),
+            };
             crate::store::lock(&self.store.pending)
                 .list
                 .push(Placement {
-                    prefab: Arc::new(prefab.clone()),
+                    turned: Turned::new(arc, rot),
                     lo,
                     hi,
                     remaining: missing,
@@ -518,5 +616,16 @@ impl World {
             touched,
             aabb,
         })
+    }
+
+    /// Pending placements as `(Arc<Prefab>, Rot)` pairs in stamp order, for sharing tests.
+    #[cfg(feature = "bench-internals")]
+    #[doc(hidden)]
+    pub fn pending_placement_views(&self) -> Vec<(Arc<Prefab>, Rot)> {
+        crate::store::lock(&self.store.pending)
+            .list
+            .iter()
+            .map(|p| (Arc::clone(&p.turned.prefab), p.turned.rot))
+            .collect()
     }
 }

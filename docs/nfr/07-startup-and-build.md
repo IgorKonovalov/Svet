@@ -699,3 +699,21 @@ indicative. Full logs in `live/p5-inc-quick.log`, `live/p5-rtx-phase.log` and
 | 2 km jump `ruins` (`reading::jump_2km_fill`, release, `-3449.9,2930.7,842.0 -> +20 km/10`) | Exclusive perf lock, load `2.14 -> 4.99`, uncapped (`live/p3-jump-2km.log`) | Coarsest (`L3`) in-view **2.823 s** (`<= 3 s` bar **met** vs Plan 0139 `3.28-4.87 s` miss); all in-view (`L1..L3`) **18.658 s** (`<= 25 s` bar **met** vs Plan 0139 `26.24-41.04 s` miss: `L3=2.82, L2=14.32, L1=18.66 s`); full balls `L3=21.19, L2=24.42, L1=30.67 s`; `columns_written=6,973`, `deferred=0` |
 | Cold-fill ABBA `outdoor` (`--eye 20000,0,180,0,-12 --frames 2400`) | Exclusive perf lock, load `2.92-8.33`, uncapped (`live/p3-abba/`) | `streaming the far ground`: `706 / 799 ms` -> **`604 / 675 ms`** (`-15%`); `far field: filled`: `4,804 / 4,968 ms` -> **`4,700 / 4,652 ms`** (`L1=4667/4624, L2=4700/4624, L3=4700/4652 ms`) |
 | Cold-fill ABBA `ruins` (`--eye -3449.9,2930.7,842.0,327,-15 --frames 4000`) | Exclusive perf lock, load `2.69-6.97`, uncapped (`live/p3-abba/`) | `streaming the far ground`: `1,556 / 1,763 ms` -> **`1,605 / 1,692 ms`**; `update + poll + sync` p99 `7.11 / 7.08 ms` -> **`4.29 / 4.40 ms`** (`-38.8%`); full 360-deg balls `38.4 / 43.9 s` -> `42.3 / 43.5 s` (`L3=30.0/30.8, L2=34.4/35.3, L1=42.3/43.5 s`) |
+
+## Stamped castle far-field startup (Plan 0160)
+
+Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, Floor `1280x720`,
+`--settle-far`, commit `a5704060`, exclusive perf lock, load `4.95..5.80`: loaded, indicative;
+[`docs/plans/logs/0160.md`](../plans/logs/0160.md)):
+
+| Run | `streaming the far ground` | Pre-roll first-frame | `--settle-far` first-frame | GPU frame (`far raster`) | Peak RSS |
+|---|---|---|---|---|---|
+| `outdoor-bare` (`--trees none --far-field on`) | `453 ms` | `6,237 ms` | `12,224 ms` | `4.001 ms` (`0.769 ms`) | `1,957 MiB` |
+| `outdoor-castle-bare` (`--trees none --castle --castle-shot skyline --far-field on`) | `422 ms` (`0.93x`) | `2,400 ms` (`0.38x`) | `15,782 ms` (`1.29x <= 1.5x`) | `4.156 ms` (`0.782 ms`) | `2,292 MiB` |
+| `outdoor-castle-sparse` (`--castle --castle-shot skyline --far-field on`) | `400 ms` (`0.88x`) | `2,990 ms` (`0.48x`) | `19,447 ms` | `4.363 ms` (`0.897 ms`) | `2,412 MiB` |
+
+Close-gate run (`989079bb`, exclusive perf lock, load `19.32 -> 2.52`, `live/close-gate.log`):
+`--profile gate` passed `2,294/2,294` in `1,109.8 s` (`18 m 30 s`, under the `19 min` gate
+budget); `--sole --since main` passed `7/7` in `48.6 s`; `flythrough --features wasm
+binary(component)` passed `3/3` in `0.8 s`; `stamped_castle_fills_all_three_clip_levels` ran
+in `8.183 s` on lavapipe (`< 9 s` plan bar and `< 10 s` soak line).

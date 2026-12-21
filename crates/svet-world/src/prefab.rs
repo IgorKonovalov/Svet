@@ -13,7 +13,8 @@
 pub mod build;
 mod levels;
 
-use levels::{GROUND, level_cube, levels_tiled};
+pub(crate) use levels::reduce_structural_cells;
+use levels::{GROUND, level_cube, levels_tiled, structural_levels};
 pub use levels::{LEVEL_APRON, LEVEL_TILE};
 
 use std::collections::BTreeMap;
@@ -209,10 +210,11 @@ pub struct Prefab {
     size: [u32; 3],
     grid: [u32; 3],
     /// One word per brick: a uniform brick's material (low 16 bits) and its [`WRITTEN`] bit,
-    /// or [`FULL`] and the index of its [`FullBrick`].
-    bricks: Vec<u32>,
+    /// or [`FULL`] and the index of its [`FullBrick`]. Shared across clones so a pending
+    /// [`Turned`] stamp never copies brick buffers.
+    bricks: Arc<[u32]>,
     /// The bricks that are not uniform, in grid order.
-    full: Vec<FullBrick>,
+    full: Arc<[FullBrick]>,
     /// [`Prefab::id`], computed on first use.
     id: OnceLock<u64>,
 }
@@ -320,8 +322,8 @@ impl Prefab {
         Self {
             size,
             grid,
-            bricks,
-            full,
+            bricks: Arc::from(bricks),
+            full: Arc::from(full),
             id: OnceLock::new(),
         }
     }
@@ -329,6 +331,29 @@ impl Prefab {
     /// A prefab of `size` whose voxel at local `l` is `cell(l)`, `None` leaving it unwritten.
     pub fn from_fn(size: [u32; 3], cell: impl FnMut([u32; 3]) -> Option<MaterialId>) -> Self {
         Self::build(size, |_, _, _| None, cell)
+    }
+
+    /// Builds a `Prefab` from already-canonicalized brick arrays.
+    pub(super) fn from_parts(
+        size: [u32; 3],
+        grid: [u32; 3],
+        bricks: Vec<u32>,
+        full: Vec<FullBrick>,
+    ) -> Self {
+        Self {
+            size,
+            grid,
+            bricks: Arc::from(bricks),
+            full: Arc::from(full),
+            id: OnceLock::new(),
+        }
+    }
+
+    /// Structural coarse mip levels `1..=3` in the prefab's own local frame (level `n` covers
+    /// `2^n` voxels per cell, preserving 1-2 voxel roofs and battlements via any-solid
+    /// coverage), for [`crate::StampedSource`]'s intersecting far-field path.
+    pub(crate) fn structural_levels(&self) -> [Prefab; 3] {
+        structural_levels(self)
     }
 
     /// The prefab's levels 1 to 3 under `rule` (ADR-0091's far copies): per level the cells as
@@ -484,8 +509,15 @@ impl Prefab {
     /// Bytes the prefab holds in RAM: the struct, a word per brick and 1088 per stored brick.
     pub fn bytes(&self) -> usize {
         size_of::<Self>()
-            + self.bricks.capacity() * size_of::<u32>()
-            + self.full.capacity() * size_of::<FullBrick>()
+            + self.bricks.len() * size_of::<u32>()
+            + self.full.len() * size_of::<FullBrick>()
+    }
+
+    /// Whether `self` and `other` share the same underlying `Arc`-backed brick buffers.
+    #[cfg(feature = "bench-internals")]
+    #[doc(hidden)]
+    pub fn shares_bricks(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.bricks, &other.bricks) && Arc::ptr_eq(&self.full, &other.full)
     }
 
     /// Brick `b` (inside the grid).
@@ -685,7 +717,7 @@ impl Prefab {
         for s in self.size {
             out.extend_from_slice(&s.to_le_bytes());
         }
-        for &w in &self.bricks {
+        for &w in self.bricks.iter() {
             if w & FULL != 0 {
                 out.push(2);
                 let f = &self.full[(w & !FULL) as usize];
@@ -753,8 +785,8 @@ impl Prefab {
         let raw = Self {
             size,
             grid,
-            bricks: words,
-            full: stored,
+            bricks: Arc::from(words),
+            full: Arc::from(stored),
             id: OnceLock::new(),
         };
         // Canonical again: re-built from its own cells.

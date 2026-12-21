@@ -139,7 +139,7 @@ impl Op {
                 let p = prefabs
                     .get(*prefab)
                     .ok_or(EditError::UnknownPrefab(*prefab))?;
-                world.stamp(p, *origin, *rot).map(OpResult::Edit)
+                world.stamp_shared(p, *origin, *rot).map(OpResult::Edit)
             }
             Self::Drop {
                 cells,

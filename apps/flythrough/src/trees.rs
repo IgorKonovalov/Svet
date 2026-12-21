@@ -229,6 +229,27 @@ pub struct ForestSurface {
     /// the forest box no bound) and the grove and edge spawns' columns, kept clear as the
     /// forest spawn is.
     biomes: Option<(Regions, [Option<[i32; 2]>; 2])>,
+    /// Optional inclusive xy exclusion box `(lo_xy, hi_xy)` with per-layer horizontal crown
+    /// and drape reach margins, keeping overhanging trees clear of a stamped site (`--castle`).
+    exclude_box: Option<([i32; 2], [i32; 2], [i32; 5])>,
+}
+
+/// Exact maximum horizontal reach (from anchor to outer crown or root drape voxel, across any
+/// 90-degree z rotation) of all items in `layer`.
+fn layer_reach(layer: &svet_world::plant::Layer) -> i32 {
+    layer
+        .items
+        .iter()
+        .map(|it| {
+            let s = it.prefab.size().map(|v| v as i32);
+            let a = it.anchor;
+            let rx = a[0].max(s[0] - 1 - a[0]).max(0);
+            let ry = a[1].max(s[1] - 1 - a[1]).max(0);
+            let rd = it.drape.as_ref().map_or(0, |d| d.reach());
+            rx.max(ry).max(rd)
+        })
+        .max()
+        .unwrap_or(0)
 }
 
 /// How far the ground under a log's axis may vary, in voxels.
@@ -253,7 +274,15 @@ impl ForestSurface {
             logs: Some(woods.log_layer()),
             clear: woods.clearances(),
             biomes,
+            exclude_box: None,
         }
+    }
+
+    /// Excludes every plant axis whose layer's horizontal reach meets inclusive xy box
+    /// `(lo_xy, hi_xy)`.
+    pub fn with_exclude_box(mut self, lo_xy: [i32; 2], hi_xy: [i32; 2], reaches: [i32; 5]) -> Self {
+        self.exclude_box = Some((lo_xy, hi_xy, reaches));
+        self
     }
 
     /// Whether the ground under a log anchored on column `xy` and turned `k` quarter turns
@@ -292,6 +321,14 @@ impl PlantSurface for ForestSurface {
                 let kind = biomes::row(biomes::kind_at(map, xy));
                 let k = kind.densities.get(usize::from(layer)).copied().unwrap_or(0);
                 d = (u32::from(d) * u32::from(k) / 65535) as u16;
+            }
+        }
+        if let Some((elo, ehi, reaches)) = self.exclude_box {
+            let r = reaches.get(usize::from(layer)).copied().unwrap_or(0);
+            if (elo[0] - r..=ehi[0] + r).contains(&xy[0])
+                && (elo[1] - r..=ehi[1] + r).contains(&xy[1])
+            {
+                return None;
             }
         }
         if axis_excluded_by(xy, extra) {
@@ -365,8 +402,21 @@ impl ForestSource {
         threads: usize,
         extra: Vec<Item>,
     ) -> Self {
+        Self::woods_excluding(base, density, woods, threads, extra, None)
+    }
+
+    /// [`ForestSource::woods`] keeping every plant's crown and root drape clear of inclusive
+    /// xy box `exclude_xy` when given (used under `--castle`).
+    pub fn woods_excluding(
+        base: OutdoorSource,
+        density: TreeDensity,
+        woods: Woods,
+        threads: usize,
+        extra: Vec<Item>,
+        exclude_xy: Option<([i32; 2], [i32; 2])>,
+    ) -> Self {
         let built = grown::build_classes(base.seed, threads, woods.has_classes());
-        Self::woods_built(base, density, woods, built, extra)
+        Self::woods_built_excluding(base, density, woods, built, extra, exclude_xy)
     }
 
     /// [`ForestSource::woods`] over `built`, the items [`grown::build_classes`] gives for
@@ -376,8 +426,21 @@ impl ForestSource {
         base: OutdoorSource,
         density: TreeDensity,
         woods: Woods,
+        built: grown::Built,
+        extra: Vec<Item>,
+    ) -> Self {
+        Self::woods_built_excluding(base, density, woods, built, extra, None)
+    }
+
+    /// [`ForestSource::woods_built`] keeping every plant's crown and root drape clear of
+    /// inclusive xy box `exclude_xy` when given.
+    pub fn woods_built_excluding(
+        base: OutdoorSource,
+        density: TreeDensity,
+        woods: Woods,
         mut built: grown::Built,
         extra: Vec<Item>,
+        exclude_xy: Option<([i32; 2], [i32; 2])>,
     ) -> Self {
         let seed = base.seed;
         let base = if woods == Woods::Biomes {
@@ -392,7 +455,14 @@ impl ForestSource {
             .trees
             .extend(extra.into_iter().map(|i| i.with_far(FAR_RULE)));
         let layers = woods.layers(built, grown::growth_items(seed));
-        let surface = ForestSurface::woods(base, woods.densities(density), woods);
+        let mut surface = ForestSurface::woods(base, woods.densities(density), woods);
+        if let Some((lo_xy, hi_xy)) = exclude_xy {
+            let mut reaches = [0i32; 5];
+            for (i, layer) in layers.iter().enumerate().take(reaches.len()) {
+                reaches[i] = layer_reach(layer);
+            }
+            surface = surface.with_exclude_box(lo_xy, hi_xy, reaches);
+        }
         let scattered =
             Scattered::new(seed, layers, surface).expect("cross radii to earlier layers");
         Self::from_planted(base, PlantedSource::new(base, scattered))

@@ -750,9 +750,11 @@ fn seeded_three_way_writer_streamer_spill_and_cursor_reproduces_identically() {
 
     let done = Arc::new(AtomicBool::new(false));
     let start = Arc::new(Barrier::new(3));
+    let after_stream = Arc::new(Barrier::new(2));
 
     let w_done = Arc::clone(&done);
     let w_start = Arc::clone(&start);
+    let w_after_stream = Arc::clone(&after_stream);
     let writer_thread = std::thread::spawn(move || {
         let mut rng = SplitMix64(0x0148_0002);
         let mut ok_edits = 0usize;
@@ -769,6 +771,20 @@ fn seeded_three_way_writer_streamer_spill_and_cursor_reproduces_identically() {
             {
                 ok_edits += 1;
             }
+        }
+        // Wait for the streamer's final reload of `[0, 0, 0]` so at least one edit lands even if
+        // the OS scheduled all 80 race attempts while `[0, 0, 0]` was spilled.
+        w_after_stream.wait();
+        if ok_edits == 0 {
+            let p = [0, 1, 2].map(|_| rng.range(10, 50) as i32);
+            writer
+                .apply(&EditOp::sphere(
+                    center_of_voxel(p),
+                    3 * FIXED_ONE,
+                    Mode::Carve,
+                ))
+                .expect("chunk [0, 0, 0] is resident after reload");
+            ok_edits += 1;
         }
         w_done.store(true, Ordering::Release);
         ok_edits
@@ -790,15 +806,22 @@ fn seeded_three_way_writer_streamer_spill_and_cursor_reproduces_identically() {
 
     start.wait();
     for i in 0..24 {
-        let focus = if i % 2 == 0 {
-            at_chunk([4, 0, 0])
-        } else {
+        let reload = i % 2 == 1;
+        let focus = if reload {
             at_chunk([0, 0, 0])
+        } else {
+            at_chunk([4, 0, 0])
         };
         s.update(&[focus]);
-        let ev = s.poll(&mut res);
+        let ev = if reload {
+            // Let `[0, 0, 0]` finish reloading so live edits can land before the next spill.
+            s.wait_idle(&mut res)
+        } else {
+            s.poll(&mut res)
+        };
         assert!(ev.errors.is_empty(), "{:?}", ev.errors);
     }
+    after_stream.wait();
     let ok_edits = writer_thread.join().unwrap();
     assert!(ok_edits > 0);
     let (mut cursor, mut mirror) = cursor_thread.join().unwrap();

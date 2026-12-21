@@ -51,12 +51,10 @@ pub fn parse_args_from(argv: impl IntoIterator<Item = String>) -> Result<Args, S
 
 impl Args {
     /// Whether the run's world source has the far field's coarse path (ADR-0028): the outdoor
-    /// hills and the ruins, not wrapped by a stamped castle or `--vox` scene (those answer
-    /// `ClipFill::Unsupported`).
+    /// hills and the ruins, including when wrapped by `--castle` or `--vox` (`StampedSource`
+    /// and `ClearedSource` composite coarse levels over coarse-capable bases).
     pub(crate) fn coarse_path(&self) -> bool {
         matches!(self.mode, RunMode::Outdoor | RunMode::Ruins)
-            && !self.castle
-            && (self.vox.is_none() || self.vox_op)
     }
 
     /// Every flag's default.

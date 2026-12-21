@@ -554,6 +554,75 @@ fn the_canyon_has_a_far_field() {
     assert!(filled > 1000, "{filled} pixels");
 }
 
+/// Plan 0160 Phase 3: `--source outdoor --castle --far-field on` fills all three clip levels
+/// past the fortress with nonzero hits on levels 1, 2 and 3 on lavapipe (`< 9 s`).
+#[test]
+fn stamped_castle_fills_all_three_clip_levels() {
+    use flythrough::castle;
+    use flythrough::outdoor::OutdoorSource;
+
+    let hills = OutdoorSource::new(1);
+    let site = castle::Site::hills(|x, y| hills.height(x, y));
+    let table = flythrough::outdoor_castle_materials();
+    let stone = castle::stone_row(&table).expect("castle stone row");
+    // Stamp the church + west towers over the outdoor hills so intersecting coarse clip chunks
+    // composite real fortress prefabs while keeping test setup well under 9 s on lavapipe.
+    let file = castle::fortress_vox_where(
+        site.fortress,
+        4,
+        site.tiles_meeting(site.world([80, 180, -100]), site.world([420, 420, 640])),
+    );
+    let placements =
+        castle::castle_prefabs_on(&file, &site, stone).expect("every castle index mapped");
+    drop(file);
+    assert!(!placements.is_empty());
+    let source = flythrough::castle_stamped(hills, &site, stone, placements);
+
+    // Skyline viewpoint pitched level across the fortress toward the distant hills.
+    let (eye_v, yaw_deg, _) = castle::CastleShot::Skyline.pose_on(&site);
+    let eye = eye_v.map(|v| v as f32 + 0.5);
+    let c = eye_v.map(|v| v.div_euclid(64));
+    let near = ChunkExtent::new(c, c.map(|v| v + 2));
+    let world = World::generate(near, &source, &table);
+    for level in 1..=3u8 {
+        let span = 64 << level;
+        let cc = eye_v.map(|v| v.div_euclid(span));
+        let extent = ChunkExtent::new([cc[0], cc[1], cc[2] - 1], [cc[0] + 5, cc[1] + 5, cc[2] + 2]);
+        world.generate_clip(level, extent, MipRule::Half, &source, 4);
+    }
+    let place = Place {
+        focus: VoxelCoord(eye_v),
+        levels: 3,
+        clip_window: 8,
+        clip_records: 8192,
+        budget: 256 << 20,
+    };
+    let switch = [64.0, 512.0, 1024.0, 4096.0];
+    let camera = svet_render::Camera {
+        position: eye.into(),
+        yaw: (yaw_deg as f32).to_radians(),
+        pitch: (-4.0_f32).to_radians(),
+        vfov: 70.0_f32.to_radians(),
+    };
+    let Some(rig) = rig_at(&world, true, &place, switch) else {
+        return;
+    };
+    let hits = rig.hits_from(&camera);
+    let mut by_level = [0usize; 4];
+    for h in &hits {
+        if h.found {
+            by_level[usize::from(h.level)] += 1;
+        }
+    }
+    println!("stamped castle far-field hits by level: {by_level:?}");
+    for level in 1..=3usize {
+        assert!(
+            by_level[level] > 0,
+            "level {level} must have nonzero far-field hits past the fortress: {by_level:?}"
+        );
+    }
+}
+
 /// The 1-in-4 slope's rock, under `4 z < x`, with a box over x 600..650, y -40..40, z 0..250
 /// standing out of it, and with `wall` the [`WALL`] up-sun of [`on_patch`]; its coarse path
 /// the near chunks' mips (`MipRule::Half` on level 1).
