@@ -59,6 +59,8 @@ Svet's internals (10 cm compute ray marcher, 1 km porous clipmap, WGSL FSR 2, de
 
 **Background music beds for silent clips (owner, 2026-12-21):** Curate additional CC0 / Public Domain ambient tracks or recorded Moog Matriarch / electronic piano takes in `~/Work/svet-media/audio/` (with `SOURCES.txt` for any third-party CC0 URLs/licenses) alongside the starter procedural beds and `x-post.sh --music`.
 
+**Animated "How a Svet Pixel Is Made" explainer & interactive blog visuals (owner, 2026-12-21):** After the short pass-wipe clip, produce (a) a 60–120 s technical explainer interleaving real engine pass wipes with programmatic Manim/Canvas animations of `64^3` `EMPTY_BIT` chunk skips, `8^3` brick bitmask traversal, `far raster` depth bounding, `L0..L3` 3D sun shadow escalation and `BakeThread` GI convergence, and (b) interactive scrubbable SVG/Canvas visuals for future engineering blog posts.
+
 **Pick up:** right after [Plan 0157](../plans/done/0157-readme-redesign-and-post-polish-still-refresh.md) and [Plan 0146](../plans/0146-a-video-showcase-offline-path-takes.md) land, with follow-up episodes around Physics ([Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)) and Water ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)).
 
 ## Mesh-to-prefab voxelizer (`glTF` / `OBJ` import) in `svet-assets` (owner, 2026-12-19)
