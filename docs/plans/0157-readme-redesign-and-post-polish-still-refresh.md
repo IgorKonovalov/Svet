@@ -73,7 +73,7 @@ No Rust or WGSL types change; `docs/images/shots.json` keeps its existing schema
 |---|---|---|
 | 1: Manifest update, full post-polish re-shoot and tolerance calibration | dev | done |
 | 2: Root `README.md` redesign on Bonsai and Voxelize layout | dev | done |
-| 3: Owner visual review of `README.md` and refreshed gallery stills | human | not started |
+| 3: Owner visual review of `README.md` and refreshed gallery stills | human | done |
 
 ### Notes
 
@@ -85,6 +85,6 @@ No Rust or WGSL types change; `docs/images/shots.json` keeps its existing schema
 - **Public API changed:** none
 - **Budget readings:** `docs/images/*.webp` `1,119,398 B -> 1,469,884 B` (`1.40 MiB`, `<= 6 MB` budget; README referenced `1,349,574 B <= 5 MB`); `shoot-images.mjs --no-build --check` `15/15` ok (`0` unjudged, `castle-candles` tolerance `0`, `hall` `0.000000` x5 tightened to `0.001`; refreshed `castle-portal` `0.003540 <= 0.01`, `spider-walk` `0.038349 <= 0.08`, `walker-walk` `0.000000 <= 0.005`) on ROG Zephyrus G15 GA503QS RTX 3080 Laptop (`NVIDIA 615.78.08`) in `docs/plans/logs/0157.md`
 - **Tip check:** `ci-cheap.mjs` `22/22`, `cargo test --workspace --doc`, `svet-app::cpu::readme_example`, `cargo fmt --all --check` exit 0 (pre-Phase 3; Phase 3 human review pending)
-- **Outstanding `human` phases:** Phase 3
+- **Outstanding `human` phases:** none (Phase 3 passed 2026-12-21 after reshoots at `c6441e15`)
 
 ## Followups
