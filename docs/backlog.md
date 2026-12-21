@@ -23,7 +23,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - **Shipped settings split from debug levers, `EntityLight::Own` and `2026-12-22` unpicked-arm sweep**: [Plan 0158](plans/0158-settings-split-and-expired-arm-removal.md).
 - **One forest (pines, birch, willow and spreading-oak species, `TreeForm::Grown` default, `Classic` removal, per-crown shade variation and rounded foliage normals)**: [Plan 0159](plans/0159-one-forest-grown-trees-and-foliage-normals.md).
 - **Stamped castle far field, thin-roof coarse mips and shared `(Arc<Prefab>, Rot)` placements**: [Plan 0160](plans/0160-stamped-castle-far-field-and-shared-prefabs.md).
-- **`svet-editor` in-editor `Profiler` dock tab + `profiler-tracy` ([ADR-0126](adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md))**: [Plan 0171](plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md).
 - **Mountains with `1.5 km` relief, spatial-hash dithered snowlines and `erosion.rs`/`bound.rs` decision**: [Plan 0166](plans/0166-mountains-with-kilometre-relief.md).
 - **Endless 7-hue crystal cave scene and hue-keeping luminance-shoulder tone map**: [Plan 0167](plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md).
 - **Showcase videos, white frame-0 headless exposure seed and clean ground entity staging**: [Plan 0146](plans/0146-a-video-showcase-offline-path-takes.md).
@@ -127,6 +126,8 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Enforce `clippy::allow_attributes_without_reason` workspace-wide](backlog/tooling-and-process.md#enforce-clippyallow_attributes_without_reason-workspace-wide-owner-2026-12-20) (12-20) — require explicit `reason = "..."` on every `#[allow(...)]`
 - [Deduplicate `CLIP_UNIFORM_BIT` and prune unused `svet_render::internals` exports](backlog/tooling-and-process.md#deduplicate-clip_uniform_bit-and-prune-unused-svet_renderinternals-exports-owner-2026-12-20) (12-20) — single WGSL prelude constant and white-box export sweep
 - [Verify first green macOS CI and release archive run on main](backlog/tooling-and-process.md#verify-first-green-macos-ci-and-release-archive-run-on-main-plan-0175-close-2026-12-21) (12-21) — deferred Plan 0175 Phase 4 check on next `main` push / `v0.99.0` release & physical-Mac report zip
+- [Native OS file dialogs for editor export/import and Wayland `.vox` drag-and-drop](backlog/tooling-and-process.md#native-os-file-dialogs-for-editor-exportimport-and-wayland-vox-drag-and-drop-owner-2026-12-21) (12-21) — `rfd` / `xdg-desktop-portal` pickers for `Export trace.json` & `.vox` Import + Wayland/Hyprland drop investigation
+- [Profiler timeline viewport replay](backlog/tooling-and-process.md#profiler-timeline-viewport-replay-owner-2026-12-21) (12-21) — filmstrip thumbnails vs deterministic camera/op-log replay when scrubbing recorded sessions
 
 ## Close-review leftovers, by plan
 

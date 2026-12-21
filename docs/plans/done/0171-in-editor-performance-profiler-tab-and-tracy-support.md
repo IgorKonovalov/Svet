@@ -1,6 +1,6 @@
 # 0171: In-editor performance profiler tab and Tracy support
 
-> **Status:** in-progress, 2026-12-20
+> **Status:** done, 2026-12-21
 > **Created:** 2026-12-19
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0126, ADR-0124, ADR-0077, ADR-0099, ADR-0115
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Add a Godot/Unity-grade **`Profiler` dock tab** directly inside `svet-editor` and wire `--features profiler-tracy` on `svet-editor` as well: feed a typed in-process `InspectApp::profiler_snapshot` seam from `PuffinCollector` and `PassTimer` (including `gpu:egui`), draw a 240-frame stacked CPU/GPU bar chart (`16.6 ms` and `33.3 ms` budget lines) with click-spike selection and `> 16.7 ms` auto-freeze, inspect any frozen or live frame via a pan/zoom thread/GPU mini-timeline (`Main`, `svet bake`, `gpu`, `gpu bake`), GPU pass bars, and a sortable hierarchical scope table (`Total ms`, `Self ms`, `Calls`, `Allocs`), and export `trace.json` + `tree.txt` in one click ([ADR-0126](../adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md)).
+Add a Godot/Unity-grade **`Profiler` dock tab** directly inside `svet-editor` and wire `--features profiler-tracy` on `svet-editor` as well: feed a typed in-process `InspectApp::profiler_snapshot` seam from `PuffinCollector` and `PassTimer` (including `gpu:egui`), draw a 240-frame stacked CPU/GPU bar chart (`16.6 ms` and `33.3 ms` budget lines) with click-spike selection and `> 16.7 ms` auto-freeze, inspect any frozen or live frame via a pan/zoom thread/GPU mini-timeline (`Main`, `svet bake`, `gpu`, `gpu bake`), GPU pass bars, and a sortable hierarchical scope table (`Total ms`, `Self ms`, `Calls`, `Allocs`), and export `trace.json` + `tree.txt` in one click ([ADR-0126](../../adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md)).
 
 ## Context & decision
 
-`svet_runtime::profiler` and `flythrough::profiler` already record 240 frames of multi-threaded CPU scopes, GPU pass timestamps, heap allocations and counters, yet `svet-editor` exposes none of them visually and `apps/editor/Cargo.toml` lacks `profiler-tracy`. Per [ADR-0126](../adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md), `svet-editor` hosts an in-process `Profiler` dock tab over a typed `InspectApp::profiler_snapshot` seam (zero ASCII protocol serialization, zero cost when closed) alongside `profiler-tracy` feature parity.
+`svet_runtime::profiler` and `flythrough::profiler` already record 240 frames of multi-threaded CPU scopes, GPU pass timestamps, heap allocations and counters, yet `svet-editor` exposes none of them visually and `apps/editor/Cargo.toml` lacks `profiler-tracy`. Per [ADR-0126](../../adrs/0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md), `svet-editor` hosts an in-process `Profiler` dock tab over a typed `InspectApp::profiler_snapshot` seam (zero ASCII protocol serialization, zero cost when closed) alongside `profiler-tracy` feature parity.
 
 ## Implementation phases
 
@@ -66,7 +66,7 @@ pub struct ProfilerFrame {
 
 ## What this plan does NOT do
 
-- Does not embed C++ call-stack sampling or OS kernel scheduling tracks inside `egui` (those remain external Tracy's job via `svet-editor --features profiler-tracy`, [ADR-0099](../adrs/0099-the-profilers-deep-view-is-tracy-behind-an-app-feature-and-the-window-keeps-a-stat-row-a-2-s-strip-and-a-freeze-key.md)).
+- Does not embed C++ call-stack sampling or OS kernel scheduling tracks inside `egui` (those remain external Tracy's job via `svet-editor --features profiler-tracy`, [ADR-0099](../../adrs/0099-the-profilers-deep-view-is-tracy-behind-an-app-feature-and-the-window-keeps-a-stat-row-a-2-s-strip-and-a-freeze-key.md)).
 
 ## What this removes
 
@@ -98,7 +98,7 @@ pub struct ProfilerFrame {
 
 - **Public API changed:** `svet_runtime::profiler::{ProfilerFrame, ProfilerSnapshot}`, `svet_editor::app::InspectApp::{profiler_snapshot, profiler_control}`, `svet-editor` feature `profiler-tracy`
 - **Budget readings:** `docs/nfr.md` §2 RTX 3080 Laptop ABBA (`ruins` Floor 1080p, `live/p3-abba`, loaded: indicative): closed & disarmed `0` poll/UI calls (`+0.0 ms`, `+0` `allocs/frame`), open & live `+0.291 ms` mean CPU p50 (`< +0.3 ms`), GPU `-0.068 ms`
-- **Tip check:** Phase 3 verification matrix exit 0 (close gate pending Phase 4)
+- **Tip check:** Close gate green on `54c402e5` (`2282/2282` workspace gate, `3/3` wasm component, `7/7` sole changed, `81/81` `profiler` quick, `2/2` `gpu_editor` soak) + 3 small close-review fixes landed at `3376b0ed` (`22/22` `ci-cheap`, `clippy`, `fmt`, all editor feature builds green)
 - **Outstanding `human` phases:** none (Phase 4 reviewed 2026-12-21; UX upgrades + idle-spike/session-accumulation fixes landed at `911a3a47`, owner approved moving to close)
 
 ## Followups
