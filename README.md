@@ -92,41 +92,36 @@ Keys: `WASD` + mouse fly (`Shift` faster) · Left/Right click dig/fill · `Tab` 
 ## Architecture
 
 ```mermaid
-flowchart LR
-    subgraph CORE["Deterministic Core (no GPU · no clock · fixed-point)"]
-        direction TB
+flowchart TB
+    subgraph CORE["Deterministic Core — no GPU · no wall clock · fixed-point"]
         WORLD["svet-world\nBrick map · integer edits\nstreaming · 1 km far clipmap"]
-        SIM["svet-sim & svet-entity\nCollision · controllers\nvoxel rigs & sockets"]
-        NET["svet-net & svet-script-wasm\nServer tick · op/input logs\nnative or WASI logic"]
-        ASSETS["svet-assets\n.vox · .rig · .voxtext\nmaterial tables"]
-        ASSETS --> WORLD
-        ASSETS --> SIM
-        WORLD --> SIM
-        WORLD --> NET
+        SIM["svet-sim · svet-entity · svet-assets\nCollision · controllers · voxel rigs\n.vox · .rig · .voxtext"]
+        NET["svet-net · svet-script-wasm\nServer tick · OpLog · Channel\nnative or WASI logic"]
     end
 
     subgraph ENGINE["GPU, Audio & Runtime"]
-        direction TB
         RENDER["svet-render (wgpu + WGSL)\nGPU mirror · compute march · far raster\n3D sun · baked GI · liquids · FSR 2"]
-        RUNTIME["svet-runtime & svet-app\nStreaming/bake glue · inspect\noptional winit shell"]
-        AUDIO["svet-audio (cpal)\nHRTF mixer · occlusion · FDN reverb"]
-        RUNTIME --> RENDER
+        RUNTIME["svet-runtime · svet-app\nStreaming & bake policy · inspect\noptional winit shell"]
+        AUDIO["svet-audio (cpal)\nHRTF mixer · occlusion\nearly reflections · FDN reverb"]
     end
 
     subgraph APPS["Apps, Worlds & Tooling"]
-        direction TB
-        FLY["flythrough & svet-editor\nTestbed · egui panels · --inspect CLI"]
         SCENES["ruins · castle · terrain\nDemo worlds & generators"]
-        TEST["svet-tester & svet-dst\nBench suite · sim testing"]
+        FLY["flythrough · svet-editor\nTestbed · egui panels · --inspect CLI"]
+        TEST["svet-tester · svet-dst\nBench launcher · deterministic sim tests"]
     end
 
     WORLD -->|"ChangeCursor + World"| RENDER
-    WORLD -->|"Ray probes"| AUDIO
     SIM -->|"Poses & volumes"| RENDER
-    SCENES -->|"WorldSource"| WORLD
-    CORE --> FLY
-    ENGINE --> FLY
+    NET -->|"Tick & OpLog"| RUNTIME
+    WORLD -->|"Ray probes"| AUDIO
+    WORLD -->|"WorldSource API"| SCENES
+    RENDER --> FLY
+    RUNTIME --> FLY
+    AUDIO --> FLY
+    SCENES --> FLY
     FLY --> TEST
+    NET -.->|"Fault scenarios"| TEST
 ```
 
 **Full visual architecture guide:** [docs/architecture.md](docs/architecture.md) walks through every subsystem across layers of zoom — [crate dependency DAG](docs/architecture.md#zoom-0--workspace--crate-dependency-graph), [threads & deployment](docs/architecture.md#zoom-1--runtime-threads-processes--deployment), [storage, streaming & VRAM mirror](docs/architecture.md#zoom-2--voxel-storage-streaming--gpu-mirror), [GPU frame pipeline](docs/architecture.md#zoom-3--gpu-frame-pipeline), [edit & replication lifecycle](docs/architecture.md#flow-a--deterministic-edit--replication-lifecycle), [live background GI bake](docs/architecture.md#flow-b--live-background-gi-bake-loop), [entities/sim/audio/DST](docs/architecture.md#flow-c--entities-simulation-assets-audio--dst), and [editor & agent CLI](docs/architecture.md#flow-d--editor-agent-cli--verification-loop).

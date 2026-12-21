@@ -157,9 +157,8 @@ flowchart LR
 ### 2a. Spatial Data Hierarchy & VRAM Mirror
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph CPU["CPU World (svet-world) — shared Arc behind single writers"]
-        direction TB
         WWR["WorldWriter & Residency\nExclusive mutators"]
         STORE["ChunkStore\n64^3 Chunks (per-chunk RwLock)\n8^3 Bricks: Uniform or packed Full"]
         DERIVED["Derived CPU Views\nCoarseGrid (8^3 cells) · WalkableMap\nChunkMips (3 LOD levels)"]
@@ -173,7 +172,6 @@ flowchart LR
     end
 
     subgraph GPUWORLD["GPU Mirror (svet-render::GpuWorld) — VRAM reserved once at creation"]
-        direction TB
         CURSOR["ChangeCursor + Pending Queue\nOrdered by d^2 · 6 ms sync budget"]
         BELT["Staging Belt\nAsync copy commands"]
         TABLE["ChunkTable (Toroidal)\nNear window + 3 Clip windows\nEMPTY · LOD · CLIP_UNIFORM bits"]
@@ -230,23 +228,20 @@ stateDiagram-v2
 ## Zoom 3 — GPU Frame Pipeline
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph S1["1. Sky LUTs & Far Prepass"]
-        direction TB
         SKYLUT["Sky LUTs\ntransmittance · multiscatter\nview · irradiance"]
         FARSUN["far_sun (dirty tiles)\nSun-invariant prefiltered\nfar normals + L3 mips"]
         FARRAST["far raster\nClip-level MeshPool quads\ndepth · plane · record"]
     end
 
     subgraph S2["2. Visibility & Aerial"]
-        direction TB
         HIT["hit (compute)\nNear brick march + entities\nadopt far raster · liquid_rec"]
         AERIAL["sky aerial\nAerial perspective LUT"]
         HIT --> AERIAL
     end
 
     subgraph S3["3. Direct, Baked & Indirect Light"]
-        direction TB
         GRAD["gradient\nStrata lambda"]
         SUNHALF["sun_half (Portable only)\nHalf-res 3D sun visibility"]
         LIGHT["light (shade.wgsl)\nUnified 3D sun walk L0..L3\nglass Beer-Lambert · direct\nLightStore baked GI read"]
@@ -259,14 +254,12 @@ flowchart LR
     end
 
     subgraph S4["4. Liquids & Composite"]
-        direction TB
         LIQUID["liquid (lazy)\nGerstner waves · reflections\nrefractions · underwater optics"]
         COMP["composite\nCombine direct, indirect, sky\naerial haze, glass, liquids & marks"]
         LIQUID --> COMP
     end
 
     subgraph S5["5. Upscale, Post & Present"]
-        direction TB
         FSR["FSR 2 (compute)\ninput · SPD · reconstruct\ndepth clip · lock · accumulate"]
         BLOOM["bloom (dual-filter)\nthreshold · down · up"]
         TONE["fsr2 rcas · fsr2 tone\nSharpen & tone map"]
