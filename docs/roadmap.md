@@ -840,6 +840,20 @@ a cheap query.
   and 8-corner `> 64`), red carve silhouettes, and live 3D wall light previews (Analytic point
   light + stamped Emissive voxel lamp) run identically in `svet-editor` and bare `flythrough`,
   with the 5 folded Plan `0169` placement UX tweaks shipped behind `Roles::placement`.
+- In-editor performance `Profiler` tab and `profiler-tracy` parity
+  ([Plan 0171](plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md), closed
+  2026-12-21, ADR-0126 accepted with Outcome): `svet_runtime::profiler` exports typed
+  `ProfilerFrame`/`ProfilerSnapshot`/`GpuPassSample`/`ProfilerControl` shapes in every build,
+  fed by `InspectApp::profiler_snapshot` with zero ASCII serialization (`0` polls when closed or
+  open-and-idle); `svet-editor` adds `profiler-tracy` feature parity (mutually exclusive with
+  `profiler`) and a `Profiler` dock tab (reached from the dock or top-right FPS/GPU pill) with
+  `Record`/`Stop` and `Arm > 16.7 ms` capture (bypassing `1 Hz` idle throttle and skipping wake
+  transitions), `3,600`-frame session accumulation (`480` full-scope frames) with horizontal
+  scrubber and `<<`/`>>` jumps, automatic wall/alloc abnormal-frame flagging (`Prev`/`Next
+  Spike`), a draggable splitter between the pan/zoom `Main`/`svet bake`/`gpu`/`gpu bake`
+  mini-timeline + per-pass GPU bars (including `gpu:egui`) and collapsible/sortable scope table
+  (`file:line`, `% Parent`, `[cp]` copy), and one-click `trace.json` + `tree.txt` export (`+0`
+  knobs; `+0.291 ms` open CPU p50 on RTX 3080 Laptop ABBA, loaded indicative).
 
 ### M8: Volumetrics, full-stack physics and debris (initial collapse shipped; full-stack physics in progress, volumetrics open)
 

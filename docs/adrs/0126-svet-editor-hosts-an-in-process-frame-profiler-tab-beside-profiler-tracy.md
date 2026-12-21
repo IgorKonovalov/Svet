@@ -1,8 +1,8 @@
 # ADR-0126: svet-editor hosts an in-process frame profiler tab over PuffinCollector and PassTimer beside profiler-tracy
 
-> **Status:** proposed
+> **Status:** accepted, 2026-12-21
 > **Date:** 2026-12-19
-> **Related plan(s):** [Plan 0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md). Refines [ADR-0077](0077-frame-profiling-through-the-profiling-facade-with-puffin-behind-an-app-feature.md), [ADR-0099](0099-the-profilers-deep-view-is-tracy-behind-an-app-feature-and-the-window-keeps-a-stat-row-a-2-s-strip-and-a-freeze-key.md) and [ADR-0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md).
+> **Related plan(s):** [Plan 0171](../plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md). Refines [ADR-0077](0077-frame-profiling-through-the-profiling-facade-with-puffin-behind-an-app-feature.md), [ADR-0099](0099-the-profilers-deep-view-is-tracy-behind-an-app-feature-and-the-window-keeps-a-stat-row-a-2-s-strip-and-a-freeze-key.md) and [ADR-0115](0115-the-editor-is-one-window-egui-panels-around-the-run-in-one-process.md).
 
 ## Context
 
@@ -39,4 +39,4 @@ Add a `profile_frames` text verb to `Session::handle` and parse scope rows in `a
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above. Dated. Never rewrite the body.)_
+Accepted at Plan 0171's close (2026-12-21). Shipped as planned with Phase 4 owner-window refinements: the `Profiler` tab starts **idle by default** (`0` snapshot polls when closed or open-and-idle) behind explicit `Record` / `Stop` and `Arm > 16.7 ms` controls (bypassing the `1 Hz` idle throttle while capturing and skipping click/wake transition frames), accumulates up to `3,600` session frames (`480` frames with full CPU scopes) with horizontal pan/zoom/scrubber and `<<` / `>>` jumps, flags abnormal wall/alloc spikes automatically (`Prev Spike` / `Next Spike`), adds a draggable Timeline/Scope Table splitter, DevTools/Perfetto timeline navigation (`Ctrl+Wheel`/`W,S`, `Shift+Wheel`/`A,D`, ruler-drag zoom, double-click fit, `0`/`Home` reset), and `file:line` source locations + `[cp]` copy actions. Split into `apps/editor/src/ui/profiler/{mod,graph,timeline,table}.rs` (~3,550 lines vs the initial 400–600 estimate); RTX 3080 Laptop ABBA (`74595597`, `ruins` Floor 1080p, loaded indicative) measured `+0.0 ms` / `0` polls closed and **`+0.291 ms`** mean CPU p50 open and live (`< +0.3 ms` budget).

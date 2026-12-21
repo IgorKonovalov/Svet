@@ -3,38 +3,16 @@
 //! `svet-editor`) shares one global [`Counting`] allocator and atomic counters; no-op stubs
 //! without the feature.
 
+pub use svet_runtime::profiler::alloc::Allocs;
+
 #[cfg(feature = "profiler")]
 pub use svet_runtime::profiler::alloc::{
-    Allocs, Counting, frame, last, thread_last, thread_totals, totals,
+    Counting, frame, last, thread_last, thread_totals, totals,
 };
 
 #[cfg(not(feature = "profiler"))]
 mod disabled {
-    use std::fmt;
-
-    /// One frame's allocations: how many, and their bytes.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct Allocs {
-        pub count: u64,
-        pub bytes: u64,
-    }
-
-    impl Allocs {
-        /// The allocations from `before` to `self`, two readings of [`totals`].
-        pub fn since(self, before: Self) -> Self {
-            Self {
-                count: self.count.wrapping_sub(before.count),
-                bytes: self.bytes.wrapping_sub(before.bytes),
-            }
-        }
-    }
-
-    /// The HUD row: `allocs/frame <n> (<bytes> B)`.
-    impl fmt::Display for Allocs {
-        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            write!(f, "allocs/frame {} ({} B)", self.count, self.bytes)
-        }
-    }
+    use super::Allocs;
 
     /// Every allocation counted since the process started; zeros without the feature.
     pub fn totals() -> Allocs {
@@ -61,7 +39,7 @@ mod disabled {
 }
 
 #[cfg(not(feature = "profiler"))]
-pub use disabled::{Allocs, frame, last, thread_last, thread_totals, totals};
+pub use disabled::{frame, last, thread_last, thread_totals, totals};
 
 #[cfg(test)]
 mod tests {
