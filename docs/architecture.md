@@ -206,7 +206,7 @@ stateDiagram-v2
     NonResident --> CleanFull: d^2 within r_full (WorldSource)
     NonResident --> LodOnly: d^2 within r_lod (build mips + Keep)
 
-    CleanFull --> EditedFull: WorldWriter::apply / stamp
+    CleanFull --> EditedFull: WorldWriter apply or stamp
     EditedFull --> EditedFull: Subsequent edits + EditOverlay patches ClipChunks
 
     CleanFull --> LodOnly: d^2 past r_full + hysteresis (worker builds mips)
@@ -321,7 +321,7 @@ sequenceDiagram
     and GPU Mirror
         W-->>R: GpuWorld::sync pulls changed bricks via ChangeCursor
     and Live GI Bake
-        W-->>R: BakeThread queues dig chunks; Frame holds dig fade box
+        W-->>R: BakeThread queues dig chunks, Frame holds dig fade box
     end
 ```
 
