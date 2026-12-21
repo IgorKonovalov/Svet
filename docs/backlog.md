@@ -19,7 +19,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Taken by open plans and ADRs
 
-- **Root `README.md` Bonsai/Voxelize `v0.99.0` redesign and full `shots.json` gallery re-shoot**: [Plan 0157](plans/0157-readme-redesign-and-post-polish-still-refresh.md).
 - **Shipped settings split from debug levers, `EntityLight::Own` and `2026-12-22` unpicked-arm sweep**: [Plan 0158](plans/0158-settings-split-and-expired-arm-removal.md).
 - **Stamped castle far field, thin-roof coarse mips and shared `(Arc<Prefab>, Rot)` placements**: [Plan 0160](plans/0160-stamped-castle-far-field-and-shared-prefabs.md).
 - **Mountains with `1.5 km` relief, spatial-hash dithered snowlines and `erosion.rs`/`bound.rs` decision**: [Plan 0166](plans/0166-mountains-with-kilometre-relief.md).
@@ -36,7 +35,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Standing close-review lists
 
 - **Unpicked arms** ([full entry](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15)) — `EntityLight::Own` and remaining `2026-12-22` arms are scheduled for removal in [Plan 0158](plans/0158-settings-split-and-expired-arm-removal.md) (sun arms retired in Plan `0156`); `EntitySunShadow::Off` is permanent.
-- **The README's images** — tracked by [Plan 0157](plans/0157-readme-redesign-and-post-polish-still-refresh.md) ahead of `v0.99.0`.
+- **The README's images** — none stale (refreshed in [Plan 0157](plans/done/0157-readme-redesign-and-post-polish-still-refresh.md), 2026-12-21; `15/15` `shoot-images.mjs --check` ok).
 
 ## Next up
 

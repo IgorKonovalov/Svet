@@ -854,6 +854,14 @@ a cheap query.
   mini-timeline + per-pass GPU bars (including `gpu:egui`) and collapsible/sortable scope table
   (`file:line`, `% Parent`, `[cp]` copy), and one-click `trace.json` + `tree.txt` export (`+0`
   knobs; `+0.291 ms` open CPU p50 on RTX 3080 Laptop ABBA, loaded indicative).
+- Root `README.md` showcase redesign and post-polish `shots.json` gallery refresh
+  ([Plan 0157](plans/done/0157-readme-redesign-and-post-polish-still-refresh.md), closed
+  2026-12-21, no ADR): re-shot and calibrated all 15 `docs/images/*.webp` stills and loops on
+  RTX 3080 Laptop past far-field and light-queue settle (including `hills-sunset`, `castle-apse`,
+  `castle-portal`, outdoor `spider-walk`, `walker-walk`, and post-`0159`/`0176` refresh; `15/15`
+  `shoot-images.mjs --check` ok, `0` unjudged, `castle-candles` tolerance `0`, `hall` `0.001`),
+  and rewrote root `README.md` on the Bonsai/Voxelize showcase layout ahead of `v0.99.0` (`+0`
+  knobs; `1,512,300 B` total WebP assets, `1,391,990 B` embedded in `README.md`).
 
 ### M8: Volumetrics, full-stack physics and debris (initial collapse shipped; full-stack physics in progress, volumetrics open)
 

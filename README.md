@@ -55,8 +55,8 @@ Keys: `WASD` + mouse fly (`Shift` faster) · Left/Right click dig/fill · `Tab` 
 <td width="50%"><img src="docs/images/ruins-lake.webp" alt="Canyon basin lake at 09:00 with sandy dunes, ruined tower and steep cliffs" width="100%"><br><sub><b>Basin lake &amp; cliffs</b> — shadowed aerial haze and cliff vines (<code>--source ruins --shot lake</code>).</sub></td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/images/hills-sunset.webp" alt="Low-sun 17:30 light over rolling hills, golden mist and 1 km forest horizon" width="100%"><br><sub><b>Low-sun 1 km far field</b> — golden-hour ridge shadows across three clipmap levels (<code>--spawn vista --time 17:30</code>).</sub></td>
-<td width="50%"><img src="docs/images/woods-dawn.webp" alt="Grown voxel grove at 07:00 in golden morning sun with ground mist" width="100%"><br><sub><b>Grown woods &amp; biomes</b> — space-colonisation trees and dawn mist (<code>--woods biomes --spawn grove --time 07:00</code>).</sub></td>
+<td width="50%"><img src="docs/images/hills-sunset.webp" alt="Low-sun 17:30 light over rolling hills, golden mist and 1 km forest horizon" width="100%"><br><sub><b>Low-sun 1 km far field</b> — golden-hour ridge shadows across three clipmap levels (<code>--source outdoor --woods biomes --spawn vista --time 17:30</code>).</sub></td>
+<td width="50%"><img src="docs/images/woods-dawn.webp" alt="Grown voxel grove at 07:00 in golden morning sun with ground mist" width="100%"><br><sub><b>Grown woods &amp; biomes</b> — space-colonisation trees and dawn mist (<code>--source outdoor --woods biomes --spawn grove --time 07:00</code>).</sub></td>
 </tr>
 </table>
 
@@ -69,7 +69,7 @@ Keys: `WASD` + mouse fly (`Shift` faster) · Left/Right click dig/fill · `Tab` 
 </tr>
 <tr>
 <td width="50%"><img src="docs/images/castle.webp" alt="Crusader fortress cypress way at noon leading to striped towers and Gothic church" width="100%"><br><sub><b>Crusader fortress at noon</b> — integer-generated fortress stamped on hills (<code>--source outdoor --castle-shot approach</code>).</sub></td>
-<td width="50%"><img src="docs/images/castle-skyline.webp" alt="Crusader fortress and twin church spires at 18:30 dusk under violet sky and moon" width="100%"><br><sub><b>Dusk skyline &amp; twilight mist</b> — concentric walls, spires and sky-reflecting glass (<code>--castle-shot skyline --time 18:30</code>).</sub></td>
+<td width="50%"><img src="docs/images/castle-skyline.webp" alt="Crusader fortress and twin church spires at 18:30 dusk under violet sky and moon" width="100%"><br><sub><b>Dusk skyline &amp; twilight mist</b> — concentric walls, spires and sky-reflecting glass (<code>--source outdoor --castle-shot skyline --time 18:30</code>).</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/images/castle-candles.webp" alt="Cave castle crossing under the candle ring, ribbed vaults and apse mosaic" width="100%"><br><sub><b>Vaulted crossing &amp; candle ring</b> — shadowed candle light under Gothic ribs (<code>--castle-shot crossing --lamp off</code>).</sub></td>

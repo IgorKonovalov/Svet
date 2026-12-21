@@ -1,6 +1,6 @@
 # 0157: README redesign and post-polish still refresh
 
-> **Status:** in-progress, 2026-12-21
+> **Status:** done, 2026-12-21
 > **Created:** 2026-12-19
 > **Milestone:** M7 and M9 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0001, ADR-0054, ADR-0115
@@ -83,8 +83,8 @@ No Rust or WGSL types change; `docs/images/shots.json` keeps its existing schema
 ### Close triggers
 
 - **Public API changed:** none
-- **Budget readings:** `docs/images/*.webp` `1,119,398 B -> 1,469,884 B` (`1.40 MiB`, `<= 6 MB` budget; README referenced `1,349,574 B <= 5 MB`); `shoot-images.mjs --no-build --check` `15/15` ok (`0` unjudged, `castle-candles` tolerance `0`, `hall` `0.000000` x5 tightened to `0.001`; refreshed `castle-portal` `0.003540 <= 0.01`, `spider-walk` `0.038349 <= 0.08`, `walker-walk` `0.000000 <= 0.005`) on ROG Zephyrus G15 GA503QS RTX 3080 Laptop (`NVIDIA 615.78.08`) in `docs/plans/logs/0157.md`
-- **Tip check:** `ci-cheap.mjs` `22/22`, `cargo test --workspace --doc`, `svet-app::cpu::readme_example`, `cargo fmt --all --check` exit 0 (pre-Phase 3; Phase 3 human review pending)
-- **Outstanding `human` phases:** none (Phase 3 passed 2026-12-21 after reshoots at `c6441e15`)
+- **Budget readings:** `docs/images/*.webp` `1,119,398 B -> 1,512,300 B` (`1.44 MiB`, `<= 6 MB` budget; `README.md` referenced images `1,391,990 B <= 5,000,000 B`); `shoot-images.mjs --no-build --check` `15/15` ok after post-`0159`/`0176` refresh (`0` unjudged, `castle-candles` tolerance `0`, `hall` `0.000000` x5 tightened to `0.001`, `castle-skyline` `seed 2` `0.007920 <= 0.02`, `castle-portal` `0.001991 <= 0.01`, `spider-walk` `0.042728 <= 0.08`, `walker-walk` `0.000000 <= 0.005`) on ROG Zephyrus G15 GA503QS RTX 3080 Laptop (`NVIDIA 615.78.08`) in `docs/plans/logs/0157.md`
+- **Tip check:** `ci-cheap.mjs` `22/22`, `check-images.mjs`, `cargo test --workspace --doc`, `svet-app::cpu::readme_example`, `cargo fmt --all --check` exit 0
+- **Outstanding `human` phases:** none (Phase 3 passed 2026-12-21; post-`0159`/`0176` reshoot verified at `8804279a`)
 
 ## Followups
