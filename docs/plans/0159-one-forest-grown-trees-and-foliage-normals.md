@@ -105,7 +105,7 @@ Today `apps/flythrough/src/trees/species.rs` defines only five rows (`tall/giant
 
 - **Public API changed:** none in `crates/*` (`apps/flythrough` drops `--tree-form` and `--leaf-normal`, flips `Woods::default()` to `Sizes`, makes `SMOOTH_NORMAL` `Rich`-only, and expands `species::ROWS` with pines, birch, willow, spreading oak, conical spruce, and blue spruce)
 - **Budget readings:** RTX 3080 Laptop (Ryzen 9 5900HS, Linux, release, 1080p, `--woods sizes` default, `--settle-far`, exclusive lock, P0 `1740–1755 MHz`, load `4.68–5.19` indicative): Floor `march GPU` p50 **`6.352 ms`** (`hit + far` `2.182 ms <= 3.0 ms`), Rich `march GPU` p50 **`6.778 ms`** (`<= 16.6 ms`); `build_classes(1, 4, true)` median **`678.1 ms`** (`< 1.5 s`), prefab RAM **`85.91 MiB` (`90.08 MB`)**; `vista` far quads **`28.29 M` / `31.06 M` pooled** (`sizes`, `308 MiB` live) and **`62.13 M` / `68.11 M` pooled** (`biomes`, `566 MiB` live) `<= 69.0 M`, far reserved `654.8 MB <= 0.72 GB`; RADV RENOIR deferred to post-merge night batch.
-- **Tip check:** pending final commit
+- **Tip check:** exit 0 at `d5c6971b` (`cargo fmt --all --check`, `node scripts/ci-cheap.mjs` `22/22`, `cargo clippy --workspace --all-targets -- -D warnings`, `quick` `1309/1309` on `svet-world`/`svet-render`/`flythrough`/`svet-tester`, RTX GPU `30/30`, lavapipe `gpu_look` `9/9` + `gpu_outdoor_golden` `5/5` + `gpu_castle_golden` `1/1` + `gpu_far_field` `20/20`)
 - **Outstanding `human` phases:** none (Phase 3 done)
 
 ## Followups
