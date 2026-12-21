@@ -9,7 +9,7 @@ use super::{bit_of, cell_of, wide};
 use crate::coarse::CellCoord;
 use crate::coords::{ChunkCoord, VoxelCoord};
 use crate::edit::EditError;
-use crate::material::{AIR, MaterialId};
+use crate::material::{AIR, MaterialId, MaterialTable};
 use crate::store::ChunkReader;
 use crate::tally::Tally;
 
@@ -48,6 +48,7 @@ impl RubbleStage {
     /// first voxel below `z` (exclusive) that is solid once the op's carve is done (a region
     /// voxel is free unless `spare` holds), within `max_depth`; a column with no ground within
     /// reach loses its `h`, and the remainder still carries.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn column(
         &mut self,
         snap: &Snapshot,
@@ -56,6 +57,7 @@ impl RubbleStage {
         n: u64,
         z: i32,
         spare: &impl Fn(MaterialId) -> bool,
+        is_liquid: &impl Fn(MaterialId) -> bool,
     ) -> Result<(), EditError> {
         let (num, den) = self.fraction;
         let h = if den != 0 && self.rubble != AIR {
@@ -67,7 +69,7 @@ impl RubbleStage {
             0
         };
         let gap = snap
-            .gap_below(reader, xy, z, self.max_depth, spare, None)
+            .gap_below(reader, xy, z, self.max_depth, spare, is_liquid, None)
             .map_err(EditError::NotResident)?;
         if h > 0 && gap < self.max_depth {
             let h = i32::try_from(h).unwrap_or(i32::MAX);
@@ -76,18 +78,30 @@ impl RubbleStage {
         Ok(())
     }
 
-    /// Writes each column's share upward from its lowest air voxel, fewer where the air (after
-    /// the carve) runs out, into `compose`; returns the voxels written.
+    /// Writes each column's share upward from its lowest free voxel, fewer where the free
+    /// space (after the carve) runs out, into `compose`; returns the voxels written.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn write<B: Composed>(
         self,
         snap: &Snapshot,
+        mats: &MaterialTable,
         reader: &mut ChunkReader<'_>,
         compose: &mut Compose<B>,
         spare: &impl Fn(MaterialId) -> bool,
+        is_liquid: &impl Fn(MaterialId) -> bool,
         touched: &mut BTreeSet<ChunkCoord>,
         bounds: &mut Tally,
     ) -> u32 {
         let mut placed: u32 = 0;
+        let mut displace = Vec::new();
+        if mats.has_liquid() && self.rubble != AIR && !mats.is_liquid(self.rubble) {
+            displace.resize(mats.len().div_ceil(64), 0u64);
+            for (m, row) in mats.rows().iter().enumerate() {
+                if m != usize::from(AIR) && row.is_liquid() {
+                    displace[m / 64] |= 1 << (m % 64);
+                }
+            }
+        }
         // Each column's run, as bits of its cells' shapes: the columns are distinct and the
         // air test reads the snapshot and the world, never the composed bricks, so each
         // brick then takes its rubble in one fill.
@@ -95,7 +109,7 @@ impl RubbleStage {
         for ([x, y, z0], h) in self.piles {
             let mut top = None;
             for z in z0..z0.saturating_add(h) {
-                if !snap.air_after_carve(reader, [x, y, z], spare) {
+                if !snap.air_after_carve(reader, [x, y, z], spare, is_liquid) {
                     break;
                 }
                 let (w, bit) = bit_of([x, y, z]);
@@ -109,7 +123,9 @@ impl RubbleStage {
             }
         }
         for (cell, shape) in shapes {
-            compose.brick(reader, cell).fill(&shape, self.rubble);
+            compose
+                .brick(reader, cell)
+                .fill(&shape, self.rubble, &displace);
         }
         placed
     }

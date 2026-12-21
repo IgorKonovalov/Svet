@@ -108,6 +108,9 @@ impl Frame {
             let tints = world
                 .water_tints()
                 .unwrap_or_else(|| self.liquid.placeholder_tints());
+            let level_mats = world
+                .level_materials()
+                .unwrap_or_else(|| self.liquid.placeholder_level_mats());
             self.binds.io(
                 device,
                 self.pipes.layout(P_LIQUID),
@@ -125,6 +128,7 @@ impl Frame {
                     Res::Tex(&lt.mul),
                     Res::Tex(tints),
                     Res::Buf(&self.baked.pool),
+                    Res::Tex(level_mats),
                 ],
             )
         });

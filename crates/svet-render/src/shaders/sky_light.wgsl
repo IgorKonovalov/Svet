@@ -177,6 +177,7 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
     var start_level = rec.level;
     var o0 = vec3<f32>(0.0);
     var saw_t = false;
+    var saw_g = false;
     var end0 = 0.0;
 
     if (rec.level == 0u) {
@@ -198,6 +199,7 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
             return vec4<f32>(0.0);
         }
         saw_t = walk.saw_translucent;
+        saw_g = walk.saw_glass;
         end0 = max(dot(march_end - o0, d), 0.0);
         if (ENTITY_SHADOWS && (params.lighting2 & LIGHTING2_ENTITY_SUN) != 0u) {
             entity_first_hit = true;
@@ -236,7 +238,7 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
             tinted = 1.0;
         }
     }
-    if (saw_t && params.translucent_layers > 0u) {
+    if (saw_g && params.translucent_layers > 0u) {
         let gt0 = translucent_transmit_dist(o0, d, end0);
         if (gt0.w >= 0.0 && any(gt0.xyz < vec3<f32>(0.9999))) {
             var gt = gt0.xyz;
@@ -261,7 +263,7 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
                         let tap = select(
                             vec3<f32>(1.0),
                             translucent_transmit(o0, dk, span),
-                            walk.saw_translucent,
+                            walk.saw_glass,
                         );
                         sum += 0.16 * tap;
                     }

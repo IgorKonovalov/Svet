@@ -162,7 +162,7 @@ fn order_key(at: ClipCoord, (focus, switch, view, levels): OrderAt) -> OrderKey 
 }
 
 /// One level's clip chunk columns: each its clip chunks' sheets by chunk height.
-type ColumnSheets = HashMap<[i32; 2], BTreeMap<i32, Box<[i32; SHEET_CELLS]>>>;
+type ColumnSheets = HashMap<[i32; 2], BTreeMap<i32, columns::ClipSheet>>;
 
 /// The far field the mirror holds.
 pub(crate) struct FarState {

@@ -527,18 +527,12 @@ const _: () = assert!(BRICK_EDGE == 8, "a brick's columns are 8 x 8");
 
 impl WorldSource for RuinsSource {
     fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
-        let corner = |gx: i32, gy: i32| {
-            let (vx, vy) = (gx * CHUNK_EDGE, gy * CHUNK_EDGE);
-            self.with_region_site(canyon::region_of(vx, vy), |site| {
-                self.canyon.water_tint_corner_in(vx, vy, site.lake.as_ref())
-            })
-        };
         let [cx, cy] = chunk_xy;
         [
-            corner(cx, cy),
-            corner(cx + 1, cy),
-            corner(cx, cy + 1),
-            corner(cx + 1, cy + 1),
+            self.canyon.water_tint_corner(cx, cy),
+            self.canyon.water_tint_corner(cx + 1, cy),
+            self.canyon.water_tint_corner(cx, cy + 1),
+            self.canyon.water_tint_corner(cx + 1, cy + 1),
         ]
     }
 

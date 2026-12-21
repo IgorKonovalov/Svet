@@ -435,30 +435,45 @@ pub(super) fn clear_level_store_tile(
     }
 }
 
+/// A clip chunk's column sheet: per 2x2 clip-cell column, its highest opaque cell's top
+/// voxel's `z` and (on liquid worlds only) that opaque cell's `MaterialId`.
+pub(super) struct ClipSheet {
+    pub(super) z: Box<[i32; SHEET_CELLS]>,
+    pub(super) mat: Option<Box<[u16; SHEET_CELLS]>>,
+}
+
 /// A clip chunk of level `k` at chunk height `z`: per map cell (two level cells an edge, x
-/// fastest) the highest opaque cell's top voxel's z, absolute; `None` when no cell is opaque.
-/// A uniform solid chunk's every texel is its top voxel's.
+/// fastest) the highest opaque cell's top voxel's z, absolute, and (when `flags.has_liquid`)
+/// that cell's material id; `None` when no cell is opaque.
 pub(super) fn clip_sheet(
     k: u8,
     z: i32,
     chunk: &svet_world::lod::ClipChunk,
     flags: &super::slot::MaterialFlags,
-) -> Option<Box<[i32; SHEET_CELLS]>> {
+) -> Option<ClipSheet> {
     let cell = 1i32 << k;
     let base = z * 64 * cell;
     match chunk {
         svet_world::lod::ClipChunk::Uniform(m) => {
-            flags.opaque[usize::from(*m)].then(|| Box::new([base + 64 * cell - 1; SHEET_CELLS]))
+            flags.opaque[usize::from(*m)].then(|| ClipSheet {
+                z: Box::new([base + 64 * cell - 1; SHEET_CELLS]),
+                mat: flags.has_liquid.then(|| Box::new([*m; SHEET_CELLS])),
+            })
         }
         svet_world::lod::ClipChunk::Cells(ch) => {
-            let s = full_sheet(ch.bricks(), flags)?;
+            let (s, mat) = if flags.has_liquid {
+                let (s, m) = full_sheet_with_mat(ch.bricks(), flags)?;
+                (s, Some(m))
+            } else {
+                (full_sheet(ch.bricks(), flags)?, None)
+            };
             let mut out = Box::new([COLUMN_NONE; SHEET_CELLS]);
             for (o, &t) in out.iter_mut().zip(s.iter()) {
                 if t != SHEET_NONE {
                     *o = base + (i32::from(t) + 1) * cell - 1;
                 }
             }
-            Some(out)
+            Some(ClipSheet { z: out, mat })
         }
     }
 }
@@ -734,6 +749,50 @@ pub(super) fn full_sheet(bricks: &[Brick], flags: &super::slot::MaterialFlags) -
     )
 }
 
+/// Like [`full_sheet`], also recording the `MaterialId` of the highest opaque cell per map
+/// cell (used on liquid worlds for far-field lakebed and cliff-reflection material lookups).
+fn full_sheet_with_mat(
+    bricks: &[Brick],
+    flags: &super::slot::MaterialFlags,
+) -> Option<(Sheet, Box<[u16; SHEET_CELLS]>)> {
+    let mut sheet: Sheet = Box::new([SHEET_NONE; SHEET_CELLS]);
+    let mut mats: Box<[u16; SHEET_CELLS]> = Box::new([0u16; SHEET_CELLS]);
+    let mut any = false;
+    for by in 0..8usize {
+        for bx in 0..8usize {
+            let mut covered = 0u64;
+            for bz in (0..8usize).rev() {
+                if covered == u64::MAX {
+                    break;
+                }
+                let b = &bricks[bx + 8 * (by + 8 * bz)];
+                let l = opaque_layers(b, &flags.opaque, |p| flags.glass_of(p));
+                for z in (0..8usize).rev() {
+                    let mut new = l[z] & !covered;
+                    if new == 0 {
+                        continue;
+                    }
+                    covered |= new;
+                    any = true;
+                    let t = (bz * 8 + z) as u8;
+                    while new != 0 {
+                        let bit = new.trailing_zeros() as usize;
+                        new &= new - 1;
+                        let (x, y) = (bx * 8 + bit % 8, by * 8 + bit / 8);
+                        let (mx, my) = (x as i32 / COLUMN_CELL, y as i32 / COLUMN_CELL);
+                        let k = (mx + COLUMN_CELLS * my) as usize;
+                        if sheet[k] == SHEET_NONE || sheet[k] < t {
+                            sheet[k] = t;
+                            mats[k] = b.get(bit + 64 * z);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    any.then_some((sheet, mats))
+}
+
 fn sheet_of<'a>(
     e: usize,
     cell: i32,
@@ -875,9 +934,9 @@ mod tests {
         flags.opaque[1] = true;
         let solid = svet_world::lod::ClipChunk::Uniform(1);
         let s = clip_sheet(2, -1, &solid, &flags).expect("solid");
-        assert!(s.iter().all(|&t| t == -1));
+        assert!(s.z.iter().all(|&t| t == -1));
         let s = clip_sheet(3, 2, &solid, &flags).expect("solid");
-        assert!(s.iter().all(|&t| t == 3 * 512 - 1));
+        assert!(s.z.iter().all(|&t| t == 3 * 512 - 1));
         for m in [0, 2] {
             let c = svet_world::lod::ClipChunk::Uniform(m);
             assert!(clip_sheet(1, 0, &c, &flags).is_none(), "material {m}");

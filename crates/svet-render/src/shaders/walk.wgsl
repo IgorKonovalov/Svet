@@ -104,6 +104,9 @@ struct Walk {
     mask: vec4<u32>,
     // Set when a brick entry read since the reset carries TRANSLUCENT_BIT.
     saw_translucent: bool,
+    // Set when a brick entry read since the reset carries TRANSLUCENT_BIT without
+    // LIQUID_ONLY_BIT (i.e. holds at least one non-liquid translucent stained-glass voxel).
+    saw_glass: bool,
     // With `shadow_styles`: `brick` holds a material whose style word has SHADOW_AS_BRICK.
     brick_styled: bool,
     // With `shadow_styles` and `absorb_on`: `brick` holds a material whose style word has
@@ -225,6 +228,7 @@ fn reset_walk() {
     walk.bits_word = ABSENT;
     walk.mask_word = ABSENT;
     walk.saw_translucent = false;
+    walk.saw_glass = false;
 }
 
 // Read word `index` of pool shard `shard`, counted as a pool load.
@@ -446,7 +450,9 @@ fn descend(v: vec3<i32>) -> Descent {
             walk.brick_shard = slot.x;
             walk.brick_base = slot.y;
         }
-        walk.saw_translucent = walk.saw_translucent || (walk.brick_entry & TRANSLUCENT_BIT) != 0u;
+        let has_t = (walk.brick_entry & TRANSLUCENT_BIT) != 0u;
+        walk.saw_translucent = walk.saw_translucent || has_t;
+        walk.saw_glass = walk.saw_glass || (has_t && (walk.brick_entry & LIQUID_ONLY_BIT) == 0u);
         walk.brick_styled = shadow_styles && walk.brick_entry != 0u
             && brick_styled(walk.brick_entry, STYLE_SHADOW_AS_BRICK);
         walk.brick_absorb = shadow_styles && absorb_on && walk.brick_entry != 0u
@@ -652,6 +658,7 @@ fn translucent_transmit_dist(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> vec4<f32
     var t = entry.t;
     var v = entry.v;
     var len = 0.0;
+    let skips = (params.flags & FLAG_SKIPS) != 0u;
     for (var step = 0u; step < MAX_STEPS; step++) {
         if (COUNT_STEPS) {
             walk_steps += 1u;
@@ -660,7 +667,8 @@ fn translucent_transmit_dist(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> vec4<f32
             return vec4<f32>(transmit, t_glass);
         }
         let c = tlookup(v);
-        let size = select(c.size, c.cell, c.size == 0);
+        let liq_only = c.size == 0 && (walk.brick_entry & LIQUID_ONLY_BIT) != 0u && skips;
+        let size = select(c.size, select(c.cell, 8 * c.cell, liq_only), c.size == 0);
         let exit = exit_cell(o, d, inv, v, size);
         if (c.size == 0 && !is_liquid(c.material)) {
             if (t_glass < 0.0) {
@@ -716,7 +724,10 @@ fn liquid_span(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> f32 {
 }
 
 // First exit from a `LIQUID` body into non-liquid air along `o + d t` for `0 <= t < t_end`
-// when the ray starts submerged inside liquid (ADR-0029, Snell's window & TIR).
+// when the ray starts submerged inside liquid (ADR-0029, Snell's window & TIR). Distinguishes
+// exiting liquid into air (`found = true`, liquid-to-air interface) from hitting an underwater
+// opaque solid voxel (`found = false`, `t` holds the liquid span up to the solid hit or window
+// exit so submerged floor rays need no second `liquid_span` walk).
 struct LiquidExit {
     found: bool,
     t: f32,
@@ -742,14 +753,14 @@ fn liquid_exit(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> LiquidExit {
     let skips = (params.flags & FLAG_SKIPS) != 0u;
     for (var step = 0u; step < MAX_STEPS; step++) {
         if (any(v < bmin_i) || any(v >= bmax_i) || t >= t_end) {
-            return miss;
+            return LiquidExit(false, min(t, t_end), -1);
         }
         let c = tlookup(v);
         if (c.size != 0 || !is_liquid(c.material)) {
-            if (axis >= 0) {
+            if (axis >= 0 && !solid_at(v)) {
                 return LiquidExit(true, t, axis);
             }
-            return miss;
+            return LiquidExit(false, t, -1);
         }
         let uniform_brick = (walk.brick_entry & FULL_BIT) == 0u && skips;
         let size = select(c.cell, 8 * c.cell, uniform_brick);
@@ -758,12 +769,14 @@ fn liquid_exit(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> LiquidExit {
         axis = exit.axis;
         v = exit.v;
     }
-    return miss;
+    return LiquidExit(false, min(t, t_end), -1);
 }
 
 // Metric Beer-Lambert shadow-ray transmittance `exp(-sum(sigma_a * L_m))` through `LIQUID`
 // voxels along `o + d t` for `0 <= t < t_end` (ADR-0029): used by per-frame shadow rays from
-// `HIT_UNDER_LIQUID` hits while leaving `bake::Store` unchanged.
+// `HIT_UNDER_LIQUID` hits while leaving `bake::Store` unchanged. Stops once an upward ray that
+// already crossed liquid exits into an empty brick above the column top, avoiding 1,500-voxel
+// air walks to the window boundary.
 fn liquid_shadow_transmit(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> vec3<f32> {
     if (t_end <= 0.0) {
         return vec3<f32>(1.0);
@@ -779,21 +792,34 @@ fn liquid_shadow_transmit(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> vec3<f32> {
     var t = entry.t;
     var v = entry.v;
     var tau = vec3<f32>(0.0);
+    var seen_liquid = false;
     let skips = (params.flags & FLAG_SKIPS) != 0u;
     for (var step = 0u; step < MAX_STEPS; step++) {
         if (any(v < bmin_i) || any(v >= bmax_i) || t >= t_end) {
             return exp(-tau);
         }
         let c = tlookup(v);
-        let uniform_brick = c.size == 0 && (walk.brick_entry & FULL_BIT) == 0u && skips;
-        let size = select(c.size, select(c.cell, 8 * c.cell, uniform_brick), c.size == 0);
-        let exit = exit_cell(o, d, inv, v, size);
         if (c.size == 0 && is_liquid(c.material)) {
+            seen_liquid = true;
+            let uniform_brick = (walk.brick_entry & FULL_BIT) == 0u && skips;
+            let size = select(c.cell, 8 * c.cell, uniform_brick);
+            let exit = exit_cell(o, d, inv, v, size);
             let seg_m = max(min(exit.t, t_end) - t, 0.0) * params.voxel_size;
             tau += liquid_absorption_m(c.material) * seg_m;
+            if (all(tau > vec3<f32>(9.0))) {
+                return vec3<f32>(0.0);
+            }
+            t = exit.t;
+            v = exit.v;
+        } else {
+            if (seen_liquid && d.z > 0.0 && c.size >= 8 && above_column(o + d * t)) {
+                return exp(-tau);
+            }
+            let size = select(c.size, c.cell, c.size == 0);
+            let exit = exit_cell(o, d, inv, v, size);
+            t = exit.t;
+            v = exit.v;
         }
-        t = exit.t;
-        v = exit.v;
     }
     return exp(-tau);
 }
@@ -915,6 +941,7 @@ var<private> near_limit: f32 = BIG;
 fn march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, cutaway: bool) -> Hit {
     var miss = Hit(false, vec3<i32>(0), -1, 0.0, 0u);
     walk.saw_translucent = false;
+    walk.saw_glass = false;
     let bmin_i = params.window_min * 64;
     let bmax_i = (params.window_min + params.window_size) * 64;
     let inv = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));

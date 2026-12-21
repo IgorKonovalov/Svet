@@ -3,8 +3,11 @@
 
 use super::*;
 
-/// Wrapped `16 B`/column near-window water-tint texture (`Rgba32Uint`, `W_x x W_y` texels,
+/// Wrapped `16 B`/column 4-corner water-tint texture (`Rgba32Uint`, `W_x x W_y` texels,
 /// ADR-0029): lazily allocated on the first sync over a liquid world so dry worlds pay `+0 B`.
+/// Sized to `window_size.xy` on bounded fixed worlds without a far field and up to `256 x 256`
+/// (`1.0 MiB`, `1.64 km` at 10 cm voxels) when far-field clip levels are active so far lakes
+/// sample exact 4-corner tints across the full clipmap.
 pub(super) struct WaterTints {
     texture: wgpu::Texture,
     tiles: [i32; 2],
@@ -14,8 +17,8 @@ pub(super) struct WaterTints {
 }
 
 impl WaterTints {
-    pub(super) fn new(device: &wgpu::Device, window_size: [i32; 3]) -> Self {
-        let tiles = [window_size[0].max(1), window_size[1].max(1)];
+    pub(super) fn new(device: &wgpu::Device, tiles: [i32; 2]) -> Self {
+        let tiles = [tiles[0].max(1), tiles[1].max(1)];
         let texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("water tints"),
             size: wgpu::Extent3d {
@@ -41,6 +44,10 @@ impl WaterTints {
         }
     }
 
+    pub(super) fn tiles(&self) -> [i32; 2] {
+        self.tiles
+    }
+
     pub(super) fn texture(&self) -> &wgpu::Texture {
         &self.texture
     }
@@ -50,7 +57,8 @@ impl WaterTints {
     }
 
     /// Uploads any columns in `[min_xy, min_xy + tiles)` whose wrapped slot changed or whose
-    /// world tint epoch bumped. O(1) no-op on steady frames.
+    /// world tint epoch bumped, batching contiguous changed strips into minimal `write_texture`
+    /// uploads. O(1) no-op on steady frames.
     pub(super) fn sync(&mut self, queue: &wgpu::Queue, world: &World, min_xy: [i32; 2]) {
         let epoch = world.water_tint_epoch();
         let epoch_changed = epoch != self.last_epoch;
@@ -58,7 +66,11 @@ impl WaterTints {
             return;
         }
         let [w, h] = self.tiles;
-        if epoch_changed || self.last_min.is_none() {
+        let full_rebuild = epoch_changed
+            || self.last_min.is_none_or(|prev| {
+                (min_xy[0] - prev[0]).abs() >= w / 2 || (min_xy[1] - prev[1]).abs() >= h / 2
+            });
+        if full_rebuild {
             let mut full = vec![[u32::MAX; 4]; (w * h) as usize];
             for dy in 0..h {
                 let cy = min_xy[1] + dy;
@@ -86,37 +98,87 @@ impl WaterTints {
                 },
             );
         } else {
-            for dy in 0..h {
-                let cy = min_xy[1] + dy;
-                let ty = cy.rem_euclid(h);
-                for dx in 0..w {
-                    let cx = min_xy[0] + dx;
+            let prev = self.last_min.expect("checked above");
+            let dx_shift = min_xy[0] - prev[0];
+            let dy_shift = min_xy[1] - prev[1];
+            // Batch newly entered vertical columns (pure/mostly X scroll) and horizontal rows
+            // (Y scroll) into whole-strip uploads instead of per-texel writes.
+            if dx_shift != 0 {
+                let x_range = if dx_shift > 0 {
+                    (prev[0] + w)..(min_xy[0] + w)
+                } else {
+                    min_xy[0]..prev[0]
+                };
+                let mut col_buf = vec![[u32::MAX; 4]; h as usize];
+                for cx in x_range {
                     let tx = cx.rem_euclid(w);
-                    let idx = (tx + w * ty) as usize;
-                    if self.held[idx] == Some([cx, cy]) {
-                        continue;
+                    for dy in 0..h {
+                        let cy = min_xy[1] + dy;
+                        let ty = cy.rem_euclid(h);
+                        let idx = (tx + w * ty) as usize;
+                        self.held[idx] = Some([cx, cy]);
+                        col_buf[ty as usize] = world.water_tint([cx, cy]).map(u32::from_le_bytes);
                     }
-                    self.held[idx] = Some([cx, cy]);
-                    let packed = world.water_tint([cx, cy]).map(u32::from_le_bytes);
                     queue.write_texture(
                         wgpu::TexelCopyTextureInfo {
                             texture: &self.texture,
                             mip_level: 0,
                             origin: wgpu::Origin3d {
                                 x: tx as u32,
+                                y: 0,
+                                z: 0,
+                            },
+                            aspect: wgpu::TextureAspect::All,
+                        },
+                        bytemuck::cast_slice(&col_buf),
+                        wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(16),
+                            rows_per_image: Some(h as u32),
+                        },
+                        wgpu::Extent3d {
+                            width: 1,
+                            height: h as u32,
+                            depth_or_array_layers: 1,
+                        },
+                    );
+                }
+            }
+            if dy_shift != 0 {
+                let y_range = if dy_shift > 0 {
+                    (prev[1] + h)..(min_xy[1] + h)
+                } else {
+                    min_xy[1]..prev[1]
+                };
+                let mut row_buf = vec![[u32::MAX; 4]; w as usize];
+                for cy in y_range {
+                    let ty = cy.rem_euclid(h);
+                    for dx in 0..w {
+                        let cx = min_xy[0] + dx;
+                        let tx = cx.rem_euclid(w);
+                        let idx = (tx + w * ty) as usize;
+                        self.held[idx] = Some([cx, cy]);
+                        row_buf[tx as usize] = world.water_tint([cx, cy]).map(u32::from_le_bytes);
+                    }
+                    queue.write_texture(
+                        wgpu::TexelCopyTextureInfo {
+                            texture: &self.texture,
+                            mip_level: 0,
+                            origin: wgpu::Origin3d {
+                                x: 0,
                                 y: ty as u32,
                                 z: 0,
                             },
                             aspect: wgpu::TextureAspect::All,
                         },
-                        bytemuck::cast_slice(&packed),
+                        bytemuck::cast_slice(&row_buf),
                         wgpu::TexelCopyBufferLayout {
                             offset: 0,
-                            bytes_per_row: Some(16),
+                            bytes_per_row: Some(w as u32 * 16),
                             rows_per_image: Some(1),
                         },
                         wgpu::Extent3d {
-                            width: 1,
+                            width: w as u32,
                             height: 1,
                             depth_or_array_layers: 1,
                         },

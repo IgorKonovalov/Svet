@@ -99,9 +99,7 @@ fn fsr2_input(@builtin(global_invocation_id) gid: vec3<u32>) {
                     q.x < 0.0,
                 );
             }
-            if (!lrec.submerged) {
-                reactive = max(reactive, min(1.0, LIQUID_REACTIVE * in_tuning.reactive_translucent));
-            }
+            reactive = max(reactive, min(1.0, LIQUID_REACTIVE * in_tuning.reactive_translucent));
         }
     }
     if (!liquid_surf) {

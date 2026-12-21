@@ -267,6 +267,7 @@ pub(super) struct LiquidState {
     placeholder_rec: wgpu::Buffer,
     placeholder_f16: wgpu::Texture,
     placeholder_tints: wgpu::Texture,
+    placeholder_level_mats: wgpu::Texture,
     uniform: wgpu::Buffer,
     params: LiquidParams,
 }
@@ -321,6 +322,20 @@ impl LiquidState {
                 depth_or_array_layers: 1,
             },
         );
+        let placeholder_level_mats = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("level materials placeholder"),
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 3,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R16Uint,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
         let params = LiquidParams::default();
         let initial = LiquidUniform::from_params(&params);
         let uniform = wgpu::util::DeviceExt::create_buffer_init(
@@ -336,6 +351,7 @@ impl LiquidState {
             placeholder_rec,
             placeholder_f16,
             placeholder_tints,
+            placeholder_level_mats,
             uniform,
             params,
         }
@@ -359,6 +375,11 @@ impl LiquidState {
     /// Fallback 1x1 neutral `Rgba32Uint` tint texture if `GpuWorld` has none yet.
     pub(super) fn placeholder_tints(&self) -> &wgpu::Texture {
         &self.placeholder_tints
+    }
+
+    /// Fallback 1x1x3 `R16Uint` clip-level material texture when no far field is active.
+    pub(super) fn placeholder_level_mats(&self) -> &wgpu::Texture {
+        &self.placeholder_level_mats
     }
 
     /// Allocates internal-resolution liquid targets on first use and returns them.

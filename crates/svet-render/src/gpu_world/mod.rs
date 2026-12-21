@@ -468,6 +468,9 @@ pub struct GpuWorld {
     clip_meshes: far::ClipMeshes,
     /// The clip levels' column tiles ([`GpuWorld::level_columns`]).
     level_columns: wgpu::Texture,
+    /// The clip levels' top opaque material tiles (`R16Uint`, `(W*32)x(W*32)x3`, Plan 0034),
+    /// allocated lazily only on liquid worlds with a far field (`+0 B` on dry worlds).
+    level_materials: Option<wgpu::Texture>,
     /// The clip levels' prefiltered store and its two mips over level 3
     /// ([`GpuWorld::level_store`]).
     level_store: [wgpu::Texture; 2],
@@ -558,6 +561,7 @@ impl GpuWorld {
             far: None,
             clip_meshes: Default::default(),
             level_columns: columns::level_texture(device, 0),
+            level_materials: None,
             level_store: columns::level_store_textures(device, 0),
             sun: std::sync::Mutex::new(sun_term::SunTerms::new(if cfg_clip_window > 0 {
                 cfg_clip_edge
@@ -605,10 +609,16 @@ impl GpuWorld {
         self.mats.has_liquid
     }
 
-    /// Wrapped `16 B`/column near-window 4-corner water-tint texture (`Rgba32Uint`, ADR-0029),
+    /// Wrapped `16 B`/column 4-corner water-tint texture (`Rgba32Uint`, ADR-0029),
     /// `None` on dry worlds.
     pub(crate) fn water_tints(&self) -> Option<&wgpu::Texture> {
         self.water_tints.as_ref().map(WaterTints::texture)
+    }
+
+    /// Clip levels' top opaque material tiles (`R16Uint`, `(W*32)x(W*32)x3`, Plan 0034),
+    /// `None` on dry worlds or without a far field.
+    pub(crate) fn level_materials(&self) -> Option<&wgpu::Texture> {
+        self.level_materials.as_ref()
     }
 
     /// Bytes occupied by the wrapped near-window water-tint texture (`0` on dry worlds,
@@ -1044,11 +1054,34 @@ impl GpuWorld {
             .columns
             .flush(&self.queue, self.window.min, self.window.size) as u64;
         if self.mats.has_liquid {
-            let min_xy = [self.window.min[0], self.window.min[1]];
+            let tint_tiles = match self.cfg.window {
+                MirrorWindow::Fixed(_) if self.cfg.clip_window == 0 => {
+                    [self.window.size[0].max(1), self.window.size[1].max(1)]
+                }
+                _ => {
+                    // Cover the far-field clipmap (`256 x 256` chunks = 1.64 km at 10 cm voxels,
+                    // 1.0 MiB `Rgba32Uint`) on streaming worlds while keeping small clip unit
+                    // tests tight.
+                    let side = if self.cfg.clip_window >= 4 {
+                        256
+                    } else {
+                        let far_span = (far::clip_edge(&self.cfg) * 8).min(256);
+                        self.window.size[0]
+                            .max(self.window.size[1])
+                            .max(far_span)
+                            .min(256)
+                    };
+                    [side.max(1), side.max(1)]
+                }
+            };
             let tints = self
                 .water_tints
-                .get_or_insert_with(|| WaterTints::new(&self.device, self.window.size));
-            tints.sync(&self.queue, world, min_xy);
+                .get_or_insert_with(|| WaterTints::new(&self.device, tint_tiles));
+            let tmin = [
+                self.window.min[0] + self.window.size[0] / 2 - tints.tiles()[0] / 2,
+                self.window.min[1] + self.window.size[1] / 2 - tints.tiles()[1] / 2,
+            ];
+            tints.sync(&self.queue, world, tmin);
         }
 
         st.pending_chunks = self.window.pending.len() as u64;

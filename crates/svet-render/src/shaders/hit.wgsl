@@ -460,140 +460,171 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         vec3<i32>(0),
     );
     var refracted = false;
+    var submerged_start = false;
     var submerged_exit = false;
     var submerged_tir = false;
+    var skip_march = false;
     var sub_exit_t = 0.0;
+    var sub_solid_span = 0.0;
     var liq_n = vec3<f32>(0.0, 0.0, 1.0);
 
-    // At most two ray passes: pass 0 walks the primary ray, and pass 1 runs only when pass 0
-    // entered a liquid face (`glass.liquid_hit && glass.liquid_axis >= 0`) to march the
-    // Snell-refracted ray to the underwater floor, or when a submerged camera reaches a
-    // liquid-to-air surface (`submerged_exit`) to march the Snell-refracted or TIR ray. Sharing
-    // one `march` and one `entity_march` call site keeps the inlined SPIR-V small so pipeline
-    // builds stay fast across variants.
-    for (var pass_idx = 0u; pass_idx < 2u; pass_idx++) {
-        if (pass_idx == 0u) {
-            walk_steps = 0u;
-            loads = 0u;
-            far_begin();
-        }
-        h = march(ro, rd, BIG, cutaway);
-        // Read before the normal modes' lookups touch the walk and the counters.
-        let translucent_seen = pass_idx == 0u
-            && walk.saw_translucent
-            && (params.translucent_layers > 0u || liquid_on);
-        if (pass_idx == 0u) {
-            let turned = !h.found || far_turns(o, h);
-            if (turned) {
-                far_rec = far_hit_record(px, o, d);
-            }
-            // The far haze (ADR-0116): a far hit (a near hit the dissolve turned among them)
-            // or a miss under the horizon whose ray crosses an absent entry of the coarsest
-            // level first is dropped and marked: the pixel is a miss.
-            if (turned && (far_rec.found || (!h.found && d.z < 0.0))) {
-                haze = far_haze_walk(o, d, select(BIG, far_rec.pos.w, far_rec.found));
-                far_rec.found = far_rec.found && !haze;
-                h.found = h.found && !haze;
-            }
-            counts = vec3<u32>(
-                min(walk_steps, 255u),
-                min(counted_loads(), 255u),
-                min(counted_pool_reads(), 255u),
-            );
-            // A near hit whose cell turned (`far_turns`) and whose pixel holds a far record
-            // is that record: the entities and the translucent walk end at it.
-            if (far_rec.found) {
-                h.found = false;
-            }
-        } else {
-            far_rec.found = false;
-            haze = false;
-        }
-        // The entities, limited by the world's hit: the nearer of the two is the pixel's hit.
-        let world_t = select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found);
-        e = entity_march(ro, rd, world_t);
-        let t_end = select(world_t, e.t, e.found);
-        if (pass_idx == 0u) {
-            primary_t_end = t_end;
-            if (!COUNT_STEPS && view != VIEW_STEPS && translucent_seen) {
-                glass = translucent_march(o, d, t_end, view != VIEW_ALBEDO, liquid_on);
-                if (glass.liquid_hit && glass.liquid_axis >= 0) {
-                    let p_s = o + d * glass.liquid_t;
-                    if (glass.liquid_axis == 2 && d.z < 0.0) {
-                        liq_n = liquid_wave_normal(
-                            p_s,
-                            glass.liquid_t,
-                            d,
+    // Early submerged start check (Plan 0034 Fix 1): test `o` at `t = 0` before running the
+    // full-window opaque march so submerged rays looking up skip Pass 0's sky walk and TIR
+    // rays skip the opaque march, light, temporal and filter passes completely (shaded
+    // deterministically in `liquid.wgsl` with zero 1-spp temporal rejection noise).
+    if (liquid_on && !COUNT_STEPS && view != VIEW_STEPS) {
+        let inv0 = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));
+        let ent0 = enter_window(o, d, inv0);
+        if (ent0.found && ent0.t == 0.0 && ent0.axis < 0) {
+            reset_walk();
+            let c0 = tlookup(ent0.v);
+            if (c0.size == 0 && is_liquid(c0.material)) {
+                submerged_start = true;
+                glass.liquid_hit = true;
+                glass.liquid_t = 0.0;
+                glass.liquid_axis = -1;
+                glass.liquid_material = c0.material;
+                glass.liquid_v = ent0.v;
+                let lex = liquid_exit(o, d, BIG);
+                if (lex.found) {
+                    let p_ex = o + d * lex.t;
+                    if (lex.axis == 2 && d.z > 0.0) {
+                        liq_n = -liquid_wave_normal(
+                            p_ex,
+                            lex.t,
+                            -d,
                             glass.liquid_material,
                             gid.xy,
                         );
                     } else {
                         liq_n = select(
                             vec3<f32>(0.0),
-                            vec3<f32>(-sign(d[glass.liquid_axis])),
-                            axis_mask(glass.liquid_axis),
+                            vec3<f32>(-sign(d[lex.axis])),
+                            axis_mask(lex.axis),
                         );
                     }
-                    let eta = 1.0 / liquid_ior(glass.liquid_material);
+                    let eta = liquid_ior(glass.liquid_material);
                     let cos_i = clamp(dot(-d, liq_n), 0.0, 1.0);
                     let sin2_t = eta * eta * max(1.0 - cos_i * cos_i, 0.0);
-                    let cos_t = sqrt(max(1.0 - sin2_t, 0.0));
-                    ro = p_s;
-                    rd = normalize(eta * d + (eta * cos_i - cos_t) * liq_n);
-                    if (glass.liquid_axis == 2 && d.z < 0.0 && rd.z > -1e-4) {
-                        rd = normalize(vec3<f32>(rd.xy, -1e-4));
+                    sub_exit_t = lex.t;
+                    submerged_exit = true;
+                    if (sin2_t >= 1.0) {
+                        // Total internal reflection: leave `hit_pos` as a miss and let
+                        // `liquid.wgsl` trace the underwater reflection deterministically.
+                        submerged_tir = true;
+                        skip_march = true;
+                    } else {
+                        // Snell's window: refract out into air and march once in the loop.
+                        let cos_t = sqrt(max(1.0 - sin2_t, 0.0));
+                        rd = normalize(eta * d + (eta * cos_i - cos_t) * liq_n);
+                        if (lex.axis == 2 && d.z > 0.0 && rd.z < 1e-4) {
+                            rd = normalize(vec3<f32>(rd.xy, 1e-4));
+                        }
+                        ro = p_ex + rd * 1e-3;
+                        refracted = true;
                     }
-                    refracted = true;
-                    continue;
-                } else if (glass.liquid_hit && glass.liquid_axis < 0) {
-                    // Submerged camera: check if the primary ray reaches a liquid-to-air
-                    // interface before the opaque hit (Snell's window or total internal
-                    // reflection, ADR-0029).
-                    let lex = liquid_exit(o, d, t_end);
-                    if (lex.found) {
-                        let p_ex = o + d * lex.t;
-                        if (lex.axis == 2 && d.z > 0.0) {
-                            liq_n = -liquid_wave_normal(
-                                p_ex,
-                                lex.t,
-                                -d,
+                } else {
+                    sub_solid_span = lex.t;
+                }
+            }
+        }
+    }
+
+    // At most two ray passes: pass 0 walks the primary ray (or the Snell-refracted exit ray
+    // when starting submerged), and pass 1 runs only when an above-water pass 0 entered a
+    // liquid face (`glass.liquid_hit && glass.liquid_axis >= 0`) to march the Snell-refracted
+    // ray to the underwater floor. Sharing one `march` and one `entity_march` call site keeps
+    // the inlined SPIR-V small so pipeline builds stay fast across variants.
+    if (!skip_march) {
+        for (var pass_idx = 0u; pass_idx < 2u; pass_idx++) {
+            if (pass_idx == 0u) {
+                walk_steps = 0u;
+                loads = 0u;
+                if (submerged_exit) {
+                    // Refracted Snell's window ray does not share the primary far-raster rays.
+                    near_limit = BIG;
+                } else {
+                    far_begin();
+                }
+            }
+            h = march(ro, rd, BIG, cutaway);
+            // Read before the normal modes' lookups touch the walk and the counters.
+            let translucent_seen = pass_idx == 0u
+                && !submerged_start
+                && walk.saw_translucent
+                && (params.translucent_layers > 0u || liquid_on);
+            if (pass_idx == 0u && !submerged_exit) {
+                let turned = !h.found || far_turns(o, h);
+                if (turned) {
+                    far_rec = far_hit_record(px, o, d);
+                }
+                // The far haze (ADR-0116): a far hit (a near hit the dissolve turned among them)
+                // or a miss under the horizon whose ray crosses an absent entry of the coarsest
+                // level first is dropped and marked: the pixel is a miss.
+                if (turned && (far_rec.found || (!h.found && d.z < 0.0))) {
+                    haze = far_haze_walk(o, d, select(BIG, far_rec.pos.w, far_rec.found));
+                    far_rec.found = far_rec.found && !haze;
+                    h.found = h.found && !haze;
+                }
+                counts = vec3<u32>(
+                    min(walk_steps, 255u),
+                    min(counted_loads(), 255u),
+                    min(counted_pool_reads(), 255u),
+                );
+                // A near hit whose cell turned (`far_turns`) and whose pixel holds a far record
+                // is that record: the entities and the translucent walk end at it.
+                if (far_rec.found) {
+                    h.found = false;
+                }
+            } else {
+                far_rec.found = false;
+                haze = false;
+            }
+            // The entities, limited by the world's hit: the nearer of the two is the pixel's hit.
+            let world_t = select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found);
+            e = entity_march(ro, rd, world_t);
+            let t_end = select(world_t, e.t, e.found);
+            if (pass_idx == 0u) {
+                primary_t_end = t_end;
+                if (submerged_start) {
+                    break;
+                }
+                if (!COUNT_STEPS && view != VIEW_STEPS && translucent_seen) {
+                    glass = translucent_march(o, d, t_end, view != VIEW_ALBEDO, liquid_on);
+                    if (glass.liquid_hit && glass.liquid_axis >= 0) {
+                        let p_s = o + d * glass.liquid_t;
+                        if (glass.liquid_axis == 2 && d.z < 0.0) {
+                            liq_n = liquid_wave_normal(
+                                p_s,
+                                glass.liquid_t,
+                                d,
                                 glass.liquid_material,
                                 gid.xy,
                             );
                         } else {
                             liq_n = select(
                                 vec3<f32>(0.0),
-                                vec3<f32>(-sign(d[lex.axis])),
-                                axis_mask(lex.axis),
+                                vec3<f32>(-sign(d[glass.liquid_axis])),
+                                axis_mask(glass.liquid_axis),
                             );
                         }
-                        let eta = liquid_ior(glass.liquid_material);
+                        let eta = 1.0 / liquid_ior(glass.liquid_material);
                         let cos_i = clamp(dot(-d, liq_n), 0.0, 1.0);
                         let sin2_t = eta * eta * max(1.0 - cos_i * cos_i, 0.0);
-                        sub_exit_t = lex.t;
-                        submerged_exit = true;
-                        refracted = true;
-                        if (sin2_t >= 1.0) {
-                            submerged_tir = true;
-                            rd = normalize(reflect(d, liq_n));
-                            if (lex.axis == 2 && d.z > 0.0 && rd.z > -1e-4) {
-                                rd = normalize(vec3<f32>(rd.xy, -1e-4));
-                            }
-                            ro = p_ex + rd * 1e-3;
-                        } else {
-                            let cos_t = sqrt(max(1.0 - sin2_t, 0.0));
-                            rd = normalize(eta * d + (eta * cos_i - cos_t) * liq_n);
-                            if (lex.axis == 2 && d.z > 0.0 && rd.z < 1e-4) {
-                                rd = normalize(vec3<f32>(rd.xy, 1e-4));
-                            }
-                            ro = p_ex + rd * 1e-3;
+                        let cos_t = sqrt(max(1.0 - sin2_t, 0.0));
+                        ro = p_s;
+                        rd = normalize(eta * d + (eta * cos_i - cos_t) * liq_n);
+                        if (glass.liquid_axis == 2 && d.z < 0.0 && rd.z > -1e-4) {
+                            rd = normalize(vec3<f32>(rd.xy, -1e-4));
                         }
+                        refracted = true;
+                        near_limit = BIG;
                         continue;
                     }
                 }
             }
+            break;
         }
-        break;
     }
 
     let t_hit = select(select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found), e.t, e.found);
@@ -615,7 +646,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         var flags = HIT_FOUND | (u32(h.axis + 1) << HIT_AXIS_SHIFT);
         if (refracted) {
             flags |= HIT_REFRACTED;
-            if (!submerged_exit || submerged_tir) {
+            if (!submerged_exit) {
                 flags |= HIT_UNDER_LIQUID;
             }
         }
@@ -643,14 +674,9 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                     LIQ_PRESENT | select(0u, LIQ_FLOOR_FOUND, floor_found),
                 );
             } else if (submerged_exit) {
-                let span = select(
-                    sub_exit_t,
-                    sub_exit_t + liquid_span(ro, rd, t_hit),
-                    submerged_tir,
-                );
                 lrec = pack_liquid_rec(
                     sub_exit_t,
-                    span,
+                    sub_exit_t,
                     liq_n,
                     glass.liquid_material,
                     LIQ_PRESENT
@@ -659,7 +685,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
                         | select(0u, LIQ_FLOOR_FOUND, floor_found),
                 );
             } else {
-                let span = liquid_span(ro, rd, t_hit);
+                let span = min(t_hit, sub_solid_span);
                 if ((info.w & (HIT_FOUND | HIT_ENTITY)) == HIT_FOUND) {
                     info.w |= HIT_UNDER_LIQUID;
                 }

@@ -204,6 +204,7 @@ fn sky_ray(
     absorb_tau = 0.0;
     let open = sky_ray_open(o, d, len, coarse, styles, end_is_sky);
     let saw_t = walk.saw_translucent;
+    let saw_g = walk.saw_glass;
     let end_t = min(max(dot(march_end - o, d), 0.0), len);
     absorb_on = false;
     skip_origin_cell = false;
@@ -216,7 +217,7 @@ fn sky_ray(
         let liq_len = min(max(dot(march_end - p_liq, d), 0.0), len);
         tr *= luminance(liquid_shadow_transmit(p_liq, d, liq_len));
     }
-    if (saw_t && params.translucent_layers > 0u) {
+    if (saw_g && params.translucent_layers > 0u) {
         let gt = translucent_transmit(o, d, end_t);
         let g_peak = max(gt.x, max(gt.y, gt.z));
         // Thin cathedral glass scatters diffuse skylight across slant angles rather than

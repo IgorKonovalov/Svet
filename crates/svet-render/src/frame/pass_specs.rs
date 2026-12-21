@@ -518,6 +518,7 @@ pub(crate) const PASSES: [PassSpec; 24] = [
                 F16,
                 Io::Uint,
                 Io::ReadStorage,
+                Io::UintArray,
             ]),
         ],
         lazy: true,

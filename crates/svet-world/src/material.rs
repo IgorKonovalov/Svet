@@ -264,6 +264,7 @@ impl Material {
 #[derive(Clone, Debug, PartialEq)]
 pub struct MaterialTable {
     rows: Vec<Material>,
+    has_liquid: bool,
 }
 
 impl Default for MaterialTable {
@@ -277,6 +278,7 @@ impl MaterialTable {
     pub fn new() -> Self {
         Self {
             rows: vec![Material::named("air")],
+            has_liquid: false,
         }
     }
 
@@ -286,6 +288,7 @@ impl MaterialTable {
     /// If the table already holds `u16::MAX + 1` rows.
     pub fn push(&mut self, m: Material) -> MaterialId {
         let id = MaterialId::try_from(self.rows.len()).expect("material table is full");
+        self.has_liquid |= m.is_liquid();
         self.rows.push(m);
         id
     }
@@ -328,6 +331,12 @@ impl MaterialTable {
     /// Whether voxels of `id` render as an optical liquid surface (ADR-0029).
     pub fn is_liquid(&self, id: MaterialId) -> bool {
         self.flags(id).contains(MaterialFlags::LIQUID)
+    }
+
+    /// Whether any row in the table carries [`MaterialFlags::LIQUID`] (ADR-0029).
+    /// Cached on push so dry worlds skip liquid checks at zero cost.
+    pub fn has_liquid(&self) -> bool {
+        self.has_liquid
     }
 }
 

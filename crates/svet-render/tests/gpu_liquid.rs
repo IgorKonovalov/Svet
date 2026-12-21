@@ -682,32 +682,55 @@ fn four_corner_water_tints_interpolate_seamlessly_across_chunk_borders() {
     );
 }
 
-/// Plan 0034 Phase 2: a far-field level-1 lake meshes its `+z` water surface and reflects the
-/// sky via `LIQ_FAR_WATER` instead of showing dry sand.
+/// Plan 0034 Phase 2 & Fix 2: a far-field level-1 lake probes its downward clip-level bed
+/// depth and material so a `1 m` shallow far lake matches an identical near-field `1 m` pond
+/// within `0.06` linear (preserving the turquoise shallow rim with `B > G > 1.8 * R`), while
+/// a deep (`> 16 m`) far lake reflects pure Fresnel sky instead of dry sand.
 #[test]
 fn far_field_level_one_lake_reflects_sky_instead_of_dry_sand() {
     let Some((device, queue)) = device() else {
         return;
     };
+    let sigma_a = [0.45_f32, 0.06, 0.02];
     let mut table = MaterialTable::new();
     let sand = table.push(Material {
-        albedo: [0.85, 0.65, 0.30],
+        albedo: [0.75, 0.78, 0.80],
         ..Material::named("sand")
     });
-    let water = table.push(Material::liquid(
-        "water",
-        LiquidOptics {
-            absorption_m: [0.45, 0.06, 0.02],
-            scattering_m: 0.0,
-            ior: 1.333,
-            wave_scale: 0.0,
-        },
-    ));
-    let world = World::new(&table).with_voxel_size(0.10);
+    let water = table.push(Material {
+        albedo: [0.08, 0.45, 0.58],
+        ..Material::liquid(
+            "water",
+            LiquidOptics {
+                absorption_m: sigma_a,
+                scattering_m: 0.04,
+                ior: 1.333,
+                wave_scale: 0.0,
+            },
+        )
+    });
 
-    // Populate the level-1 window `[-1..=1]^3` with uniform air and place a level-1 lake
-    // (`cell_edge = 2` -> 128^3 voxels) at `[1, 0, 0]`: sand cells `0..8` (z < 16), water
-    // cells `8..12` (z = 16..24, top plane z = 24.0), air above.
+    // 1. Shallow `1.0 m` lake (`10` voxels = `5` level-1 clip cells of water over sand):
+    //    compare near-field pond against level-1 far-field lake at the exact same view angle.
+    let near_world = World::generate(
+        ChunkExtent::new([0, 0, 0], [4, 2, 1]),
+        &FnSource(move |v: [i32; 3]| {
+            if v[2] < 16 {
+                sand
+            } else if v[2] < 26 {
+                water
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    )
+    .with_voxel_size(0.10);
+    let near_gpu = sync_world(&device, &queue, &near_world);
+
+    let far_world = World::new(&table).with_voxel_size(0.10);
+    // Level-1 lake (`cell_edge = 2` -> 128^3 voxels) at `[1, 0, 0]`: sand cells `0..8`
+    // (`z < 16`), water cells `8..13` (`z = 16..26`, `1.0 m` deep), air above.
     let mut lake_cells = Chunk::uniform(AIR);
     for slot in 0..512 {
         let b = brick_of_slot(slot);
@@ -718,7 +741,7 @@ fn far_field_level_one_lake_reflects_sky_instead_of_dry_sand() {
                     let cz = b[2] * 8 + l[2];
                     if cz < 8 {
                         sand
-                    } else if cz < 12 {
+                    } else if cz < 13 {
                         water
                     } else {
                         AIR
@@ -734,9 +757,9 @@ fn far_field_level_one_lake_reflects_sky_instead_of_dry_sand() {
             for cx in -1..=1 {
                 let at = ClipCoord::new(1, [cx, cy, cz]);
                 if [cx, cy, cz] == [1, 0, 0] {
-                    world.insert_clip(at, Arc::clone(&lake_clip));
+                    far_world.insert_clip(at, Arc::clone(&lake_clip));
                 } else {
-                    world.insert_clip(at, Arc::clone(&air_clip));
+                    far_world.insert_clip(at, Arc::clone(&air_clip));
                 }
             }
         }
@@ -747,30 +770,56 @@ fn far_field_level_one_lake_reflects_sky_instead_of_dry_sand() {
     cfg.clip_window = 1;
     cfg.clip_records = 8;
     cfg.clip_quads = 4096;
-    let mut gpu = GpuWorld::with_config(&device, &queue, cfg);
-    gpu.set_focus(VoxelCoord([32, 32, 32]));
-    gpu.set_far(1, switch_t);
+    let mut far_gpu = GpuWorld::with_config(&device, &queue, cfg);
+    far_gpu.set_focus(VoxelCoord([32, 32, 32]));
+    far_gpu.set_far(1, switch_t);
     let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    gpu.sync(&world, &mut enc).expect("sync");
+    far_gpu.sync(&far_world, &mut enc).expect("sync");
     queue.submit([enc.finish()]);
 
-    let mut frame = linear_frame(&device, &queue, 3, 3);
-    frame.set_far_field(true, switch_t);
-    frame.set_sky(Some(Sky::uniform(1.0)));
+    let eye_far = Vec3::new(32.0, 64.0, 186.0);
+    let target_far = Vec3::new(192.0, 64.0, 26.0);
+    let dir = (target_far - eye_far).normalize(); // -45 deg pitch downward
+    let pitch = dir.z.asin();
 
-    // Aim across `switch_t[0] = 100` onto the level-1 lake surface at `(192, 64, 24)`.
-    let eye = Vec3::new(32.0, 64.0, 54.0);
-    let target = Vec3::new(192.0, 64.0, 24.0);
-    let dir = (target - eye).normalize();
-    let camera = Camera {
-        position: eye,
+    let mut frame = linear_frame(&device, &queue, 3, 3);
+    frame.set_sky(Some(Sky::new(
+        Body::sun([0.0, 0.0, 1.0]),
+        Body::moon([0.0, 0.0, -1.0]),
+    )));
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        tone_map: ToneMap::Identity,
+        exposure: Exposure::Manual(0.001),
+        sky_rays: 4,
+        ..Lighting::default()
+    });
+
+    // Near-field `1.0 m` reference at identical pitch under zenith sun + open sky.
+    let near_cam = Camera {
+        position: Vec3::new(32.0, 64.0, 26.0 + 30.0 * (-pitch).tan()),
         yaw: 0.0,
-        pitch: dir.z.asin(),
+        pitch,
         vfov: 0.1,
     };
-    frame.render(&gpu, &camera, &LightSettings::at_eye());
-
+    frame.set_far_field(false, switch_t);
+    frame.render(&near_gpu, &near_cam, &LightSettings::at_eye());
     let center = 3 + 1;
+    let near_px = read_rgba8(&device, &queue, frame.target());
+    let near_lin: [f32; 3] =
+        std::array::from_fn(|c| (near_px[center * 4 + c] as f32 / 255.0).powf(2.2));
+
+    // Far-field `1.0 m` level-1 lake at identical pitch across `switch_t[0]`.
+    let far_cam = Camera {
+        position: eye_far,
+        yaw: 0.0,
+        pitch,
+        vfov: 0.1,
+    };
+    frame.set_far_field(true, switch_t);
+    frame.render(&far_gpu, &far_cam, &LightSettings::at_eye());
+
     let rec = read_liquid_rec_px(&device, &queue, &frame, center);
     const LIQ_PRESENT: u32 = 65536;
     const LIQ_FAR_WATER: u32 = 524288;
@@ -783,27 +832,115 @@ fn far_field_level_one_lake_reflects_sky_instead_of_dry_sand() {
     let mul = read_rgba16f(&device, &queue, liquid_mul(&frame).expect("liquid_mul"))[center];
     assert!(
         mul[0] == 0.0 && mul[1] == 0.0 && mul[2] == 0.0 && mul[3] > switch_t[0],
-        "far water must suppress dry-sand floor transmission (mul={mul:?})"
+        "far water folds bed transmission into liquid_add (mul={mul:?})"
     );
-    let add = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"))[center];
-    let want_f = fresnel_exact(-dir.z, 1.0, 1.333);
-    for (c, &got) in add[..3].iter().enumerate() {
+    let far_add = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"))[center];
+    for c in 0..3 {
+        let err = (far_add[c] - near_lin[c]).abs();
+        assert!(
+            err < 0.06,
+            "1 m shallow far vs near mismatch ch {c}: far={:.4}, near={:.4} (err {err:.4} >= 0.06)",
+            far_add[c],
+            near_lin[c]
+        );
+    }
+    assert!(
+        far_add[2] > far_add[1] && far_add[1] > 1.8 * far_add[0],
+        "shallow 1 m far lake must stay turquoise (B > G > 1.8*R), got {far_add:?}"
+    );
+
+    assert_deep_far_lake_reflects_pure_sky(
+        &device, &queue, &mut frame, cfg, switch_t, sigma_a, &air_clip, center,
+    );
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "test helper sharing device, queue, frame and clip setup"
+)]
+fn assert_deep_far_lake_reflects_pure_sky(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    frame: &mut Frame,
+    cfg: GpuWorldConfig,
+    switch_t: [f32; 4],
+    sigma_a: [f32; 3],
+    air_clip: &Arc<ClipChunk>,
+    center: usize,
+) {
+    // 2. Deep (`> 16 m` with no bed in range and `scattering = 0`) far-field lake reflects
+    //    pure Fresnel sky without showing dry sand.
+    frame.set_sky(Some(Sky::uniform(1.0)));
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        tone_map: ToneMap::Identity,
+        exposure: Exposure::Manual(1.0),
+        sky_rays: 0,
+        ..Lighting::default()
+    });
+    let mut deep_table = MaterialTable::new();
+    let deep_water = deep_table.push(Material::liquid(
+        "deep_water",
+        LiquidOptics {
+            absorption_m: sigma_a,
+            scattering_m: 0.0,
+            ior: 1.333,
+            wave_scale: 0.0,
+        },
+    ));
+    let deep_world = World::new(&deep_table).with_voxel_size(0.10);
+    // Water occupies cells `0..56` (`11.2 m` in chunk 0 + `12.8 m` uniform water in chunk z=-1
+    // = `24 m` > `16 m` probe cap).
+    let mut top_cells = Chunk::uniform(AIR);
+    for slot in 0..512 {
+        let b = brick_of_slot(slot);
+        if b[2] < 7 {
+            top_cells.set_brick(slot, Brick::Uniform(deep_water));
+        }
+    }
+    let top_clip = Arc::new(ClipChunk::Cells(Box::new(top_cells)));
+    let under_clip = Arc::new(ClipChunk::Uniform(deep_water));
+    for cz in -1..=1 {
+        for cy in -1..=1 {
+            for cx in -1..=1 {
+                let at = ClipCoord::new(1, [cx, cy, cz]);
+                if [cx, cy, cz] == [1, 0, 0] {
+                    deep_world.insert_clip(at, Arc::clone(&top_clip));
+                } else if [cx, cy, cz] == [1, 0, -1] {
+                    deep_world.insert_clip(at, Arc::clone(&under_clip));
+                } else {
+                    deep_world.insert_clip(at, Arc::clone(air_clip));
+                }
+            }
+        }
+    }
+    let mut deep_gpu = GpuWorld::with_config(device, queue, cfg);
+    deep_gpu.set_focus(VoxelCoord([32, 32, 32]));
+    deep_gpu.set_far(1, switch_t);
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    deep_gpu.sync(&deep_world, &mut enc).expect("sync");
+    queue.submit([enc.finish()]);
+
+    let deep_eye = Vec3::new(32.0, 64.0, 142.0);
+    let deep_target = Vec3::new(192.0, 64.0, 112.0);
+    let deep_dir = (deep_target - deep_eye).normalize();
+    let deep_cam = Camera {
+        position: deep_eye,
+        yaw: 0.0,
+        pitch: deep_dir.z.asin(),
+        vfov: 0.1,
+    };
+    frame.render(&deep_gpu, &deep_cam, &LightSettings::at_eye());
+    let deep_add = read_rgba16f(device, queue, liquid_add(frame).expect("liquid_add"))[center];
+    let want_f = fresnel_exact(-deep_dir.z, 1.0, 1.333);
+    for (c, &got) in deep_add[..3].iter().enumerate() {
         let err = (got - want_f).abs();
         assert!(
             err < 5e-3,
-            "far lake ch {c}: liquid_add got {got:.5}, want Fresnel sky {want_f:.5} (err {err:.5})",
+            "deep far lake ch {c}: liquid_add got {got:.5}, want Fresnel sky {want_f:.5} (err {err:.5})",
         );
     }
-    let px = read_rgba8(&device, &queue, frame.target());
-    let off = center * 4;
-    let [r, g, b] = [px[off], px[off + 1], px[off + 2]];
-    let want_srgb = want_f.powf(1.0 / 2.2) * 255.0;
-    assert!(
-        (r as f32 - want_srgb).abs() <= 2.0
-            && (g as f32 - want_srgb).abs() <= 2.0
-            && (b as f32 - want_srgb).abs() <= 2.0,
-        "expected neutral sky reflection (~{want_srgb:.1}), got [{r}, {g}, {b}] (not dry sand)"
-    );
 }
 
 /// Plan 0034 Phase 3: `CoarseTrace` and `FullTrace` reflect an off-screen emissive wall behind
@@ -891,9 +1028,10 @@ fn trace_reflects_off_screen_emissive_wall_within_1e_3_while_sky_reads_zero() {
     }
 }
 
-/// Plan 0034 Phase 3: a submerged camera sees sky inside the `48.6`-deg critical angle
-/// (Snell's window) and total internal reflection (reflecting the underwater floor with zero
-/// sky transmission) beyond it.
+/// Plan 0034 Phase 3 & Fix 1: a submerged camera sees Fresnel-blended sky + internal
+/// reflection inside the `48.6`-deg critical angle (Snell's window) and deterministic,
+/// noise-free total internal reflection beyond it (shaded in `liquid.wgsl` with `hit_pos`
+/// left as a miss so moving waves never trigger 1-spp temporal rejection stipples).
 #[test]
 fn submerged_camera_sees_snells_window_and_total_internal_reflection() {
     let Some((device, queue)) = device() else {
@@ -933,6 +1071,8 @@ fn submerged_camera_sees_snells_window_and_total_internal_reflection() {
     const LIQ_FLOOR_FOUND: u32 = 1048576;
 
     // Inside Snell's window (< 48.6 deg from zenith): 0 deg and 30 deg from zenith.
+    // Smooth Fresnel blend of refracted sky `(1 - F) * tr_eye * sky` + deterministic
+    // internal floor reflection `F * tr_total * floor_em`.
     for zenith_deg in [0.0_f32, 30.0] {
         let pitch = (90.0 - zenith_deg).to_radians();
         let camera = Camera {
@@ -951,10 +1091,12 @@ fn submerged_camera_sees_snells_window_and_total_internal_reflection() {
         );
         let cos_i = zenith_deg.to_radians().cos();
         let f_int = fresnel_exact(cos_i, 1.333, 1.0);
-        let l_m = 0.8 / cos_i;
+        let l_eye_m = 0.8 / cos_i;
+        let l_tot_m = (0.8 + 1.6) / cos_i;
         let add = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"))[0];
         for c in 0..3 {
-            let want = (1.0 - f_int) * (-sigma_a[c] * l_m).exp();
+            let want = (1.0 - f_int) * (-sigma_a[c] * l_eye_m).exp()
+                + f_int * floor_em[c] * (-sigma_a[c] * l_tot_m).exp();
             let err = (add[c] - want).abs();
             assert!(
                 err < 2e-3,
@@ -965,7 +1107,8 @@ fn submerged_camera_sees_snells_window_and_total_internal_reflection() {
     }
 
     // Beyond the 48.6-deg critical angle (60 deg from zenith -> pitch +30 deg): total internal
-    // reflection reflects the green floor and transmits zero sky.
+    // reflection leaves `hit_pos` as a miss (`LIQ_FLOOR_FOUND == 0`, `mul == 0`) and shades
+    // the reflected green floor deterministically in `liquid_add`.
     let zenith_deg = 60.0_f32;
     let camera = Camera {
         position: Vec3::new(32.5, 32.5, 16.0),
@@ -977,27 +1120,27 @@ fn submerged_camera_sees_snells_window_and_total_internal_reflection() {
     let rec = read_liquid_rec_px(&device, &queue, &frame, 0);
     assert_eq!(
         rec[3] & (LIQ_PRESENT | LIQ_SUBMERGED | LIQ_TIR | LIQ_FLOOR_FOUND),
-        LIQ_PRESENT | LIQ_SUBMERGED | LIQ_TIR | LIQ_FLOOR_FOUND,
-        "zenith 60 deg must undergo TIR onto floor (flags {:#x})",
+        LIQ_PRESENT | LIQ_SUBMERGED | LIQ_TIR,
+        "zenith 60 deg must undergo deterministic TIR with hit_pos miss (flags {:#x})",
         rec[3]
     );
-    let add = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"))[0];
-    for (c, &v) in add[..3].iter().enumerate() {
+    let mul = read_rgba16f(&device, &queue, liquid_mul(&frame).expect("liquid_mul"))[0];
+    for (c, &v) in mul[..3].iter().enumerate() {
         assert!(
-            v.abs() < 1e-4,
-            "TIR ch {c}: expected zero transmitted sky, got {v:.6}",
+            v.abs() < 1e-5,
+            "deterministic TIR ch {c}: expected mul == 0, got {v:.6}",
         );
     }
     let cos_i = zenith_deg.to_radians().cos();
     let total_l_m = (0.8 + 1.6) / cos_i; // 4.8 m underwater eye -> surface -> floor
-    let mul = read_rgba16f(&device, &queue, liquid_mul(&frame).expect("liquid_mul"))[0];
+    let add = read_rgba16f(&device, &queue, liquid_add(&frame).expect("liquid_add"))[0];
     for c in 0..3 {
-        let want_tr = (-sigma_a[c] * total_l_m).exp();
-        let err = (mul[c] - want_tr).abs();
+        let want = floor_em[c] * (-sigma_a[c] * total_l_m).exp();
+        let err = (add[c] - want).abs();
         assert!(
             err < 2e-3,
-            "TIR ch {c}: mul got {:.5}, want exp(-sigma_a*L)={want_tr:.5} (err {err:.5})",
-            mul[c]
+            "TIR ch {c}: add got {:.5}, want floor_em*exp(-sigma_a*L)={want:.5} (err {err:.5})",
+            add[c]
         );
     }
     let px = read_rgba8(&device, &queue, frame.target());
@@ -1006,6 +1149,83 @@ fn submerged_camera_sees_snells_window_and_total_internal_reflection() {
         px[0] == 0 && px[2] == 0 && (px[1] as f32 - want_g).abs() <= 2.0,
         "TIR final pixel must show green reflected floor (~[0, {want_g:.1}, 0]), got {:?}",
         &px[..3]
+    );
+
+    assert_moving_wave_tir_is_deterministic(&device, &queue, sigma_a);
+}
+
+fn assert_moving_wave_tir_is_deterministic(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    sigma_a: [f32; 3],
+) {
+    // Moving-wave TIR determinism check (Plan 0034 Fix 1): under stochastic sky rays + waves,
+    // TIR pixels stay 100% deterministic with zero frame-to-frame 1-spp noise across RNG seeds.
+    let wave_world = pond_world(
+        ChunkExtent::new([0, 0, 0], [4, 2, 1]),
+        8,
+        24,
+        Material {
+            albedo: [0.65, 0.55, 0.42],
+            ..Material::named("lit_sand")
+        },
+        Material {
+            albedo: [0.08, 0.40, 0.48],
+            ..Material::liquid(
+                "wave_pond",
+                LiquidOptics {
+                    absorption_m: sigma_a,
+                    scattering_m: 0.04,
+                    ior: 1.333,
+                    wave_scale: 1.0,
+                },
+            )
+        },
+        0.10,
+    );
+    let wave_gpu = sync_world(device, queue, &wave_world);
+    let mut wave_frame = Frame::new(device, queue, 16, 16);
+    wave_frame.set_lighting(Lighting {
+        lamp: false,
+        filter: true,
+        sky_rays: 4,
+        tone_map: ToneMap::Identity,
+        exposure: Exposure::Manual(0.05),
+        ..Lighting::default()
+    });
+    wave_frame.set_sky(Some(Sky::new(
+        Body::sun([0.4, 0.3, 0.86]),
+        Body::moon([0.0, 0.0, -1.0]),
+    )));
+    wave_frame.set_liquid(&LiquidParams::wind_waves(1.25, [0.866, 0.5], 3.5));
+    let tir_cam = Camera {
+        position: Vec3::new(32.5, 64.0, 16.0),
+        yaw: 0.0,
+        pitch: 24.0_f32.to_radians(), // 66 deg from zenith -> all pixels inside TIR
+        vfov: 0.25,
+    };
+    wave_frame.render(&wave_gpu, &tir_cam, &LightSettings::at_eye());
+    let f1 = read_rgba8(device, queue, wave_frame.target());
+    wave_frame.render(&wave_gpu, &tir_cam, &LightSettings::at_eye());
+    let f2 = read_rgba8(device, queue, wave_frame.target());
+    let max_diff = f1
+        .iter()
+        .zip(&f2)
+        .map(|(a, b)| a.abs_diff(*b))
+        .max()
+        .unwrap_or(0);
+    assert_eq!(
+        max_diff, 0,
+        "deterministic TIR with moving waves & sky_rays=4 must have 0 frame-to-frame noise, got max_diff={max_diff}"
+    );
+    let mean_lum = f1
+        .chunks_exact(4)
+        .map(|p| f32::from(p[0]) + f32::from(p[1]) + f32::from(p[2]))
+        .sum::<f32>()
+        / (16.0 * 16.0 * 3.0);
+    assert!(
+        mean_lum > 1.0,
+        "TIR over lit underwater sand must carry positive reflected energy, got mean={mean_lum:.2}"
     );
 }
 

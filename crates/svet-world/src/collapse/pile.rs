@@ -54,6 +54,9 @@ impl World {
         if columns.is_empty() || count == 0 || rubble == AIR {
             return Ok(PileResult::default());
         }
+        let mats = read(&self.materials);
+        let has_liquid = mats.has_liquid();
+        let is_liquid = |m: MaterialId| has_liquid && mats.is_liquid(m);
         // Nothing is carved: every solid voxel of the named cells stays.
         let spare = |m: MaterialId| m != AIR;
         let c = u32::try_from(columns.len()).expect("at most region_cells_max * 64 columns");
@@ -62,7 +65,15 @@ impl World {
         let mut stage = RubbleStage::new(rubble, (count, c), max_depth);
         for (xy, parts) in &columns {
             let (top_cell, _) = parts.last().expect("a column crosses a named cell");
-            stage.column(&snap, &mut reader, *xy, 1, (top_cell + 1) * BE, &spare)?;
+            stage.column(
+                &snap,
+                &mut reader,
+                *xy,
+                1,
+                (top_cell + 1) * BE,
+                &spare,
+                &is_liquid,
+            )?;
         }
 
         let mut compose = Compose::<B>::new(&snap, &spare);
@@ -70,9 +81,11 @@ impl World {
         let mut touched = BTreeSet::new();
         let placed = stage.write(
             &snap,
+            &mats,
             &mut reader,
             &mut compose,
             &spare,
+            &is_liquid,
             &mut touched,
             &mut bounds,
         );

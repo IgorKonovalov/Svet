@@ -53,6 +53,11 @@ pub const FULL_BIT: u32 = 1 << 31;
 /// for a ray that passed such a brick. A planar `Full` brick with it carries a translucent
 /// unit.
 pub const TRANSLUCENT_BIT: u32 = 1 << 29;
+/// Brick entry bit (ADR-0029, Plan 0034): set alongside [`TRANSLUCENT_BIT`] when every
+/// translucent voxel in the brick is [`svet_world::MaterialFlags::LIQUID`] (zero non-liquid
+/// stained glass). Shadow and sky walks skip `translucent_transmit_dist` when only liquid-only
+/// bricks were crossed.
+pub(crate) const LIQUID_ONLY_BIT: u32 = 1 << 30;
 /// The material of a uniform brick's entry.
 pub const MATERIAL_MASK: u32 = 0xFFFF;
 /// Where a `Full` entry's class lies: bits 26..29, [`class_code`].

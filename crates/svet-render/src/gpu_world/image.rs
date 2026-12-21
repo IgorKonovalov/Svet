@@ -57,9 +57,15 @@ impl MaterialFlags {
 
     /// The record entry of a uniform brick of `m` that takes no slot.
     pub(super) fn uniform_entry(&self, m: MaterialId) -> u32 {
+        let i = usize::from(m);
         u32::from(m)
-            | if self.translucent[usize::from(m)] {
+            | if self.translucent[i] {
                 TRANSLUCENT_BIT
+            } else {
+                0
+            }
+            | if self.translucent[i] && self.liquid[i] {
+                LIQUID_ONLY_BIT
             } else {
                 0
             }
@@ -197,7 +203,16 @@ impl MaterialFlags {
                 + payload_units(code) as usize * UNIT_WORDS
                 + usize::from(glass != [0; 8] && code != CLASS_WIDE) * UNIT_WORDS
         );
-        if glass != [0; 8] { TRANSLUCENT_BIT } else { 0 }
+        if glass != [0; 8] {
+            TRANSLUCENT_BIT
+                | if self.has_liquid && !self.has_non_liquid_translucent(p) {
+                    LIQUID_ONLY_BIT
+                } else {
+                    0
+                }
+        } else {
+            0
+        }
     }
 }
 
