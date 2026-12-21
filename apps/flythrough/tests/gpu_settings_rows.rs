@@ -169,6 +169,7 @@ const INERT: &[(&str, Why)] = &[
         "color.grain_cells",
         Why::Absent("a colour row and the grain on"),
     ),
+    ("water_reflection", Why::Absent("a liquid material row")),
 ];
 
 /// Settings set on the defaults before a row's flip.
