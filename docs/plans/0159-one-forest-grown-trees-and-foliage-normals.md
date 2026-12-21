@@ -1,6 +1,6 @@
 # 0159: One forest: pines, tree species, foliage normals
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress, 2026-12-21
 > **Created:** 2026-12-19
 > **Milestone:** M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0042, ADR-0090, ADR-0091, ADR-0101, ADR-0114
@@ -84,7 +84,7 @@ Today `apps/flythrough/src/trees/species.rs` defines only five rows (`tall/giant
 
 | phase | owner | state |
 |---|---|---|
-| 1: Pine variants and birch, willow and spreading-oak species rows | dev | not started |
+| 1: Pine variants and birch, willow and spreading-oak species rows | dev | done |
 | 2: Per-crown shade variation and foliage smooth-normal trial arm | dev | not started |
 | 3: Owner window on pine stands, tree species, `sizes` vs `biomes` and foliage normals | human | not started |
 | 4: Lock grown-forest default, remove `TreeForm::Classic` and re-pin vectors | dev | not started |
@@ -93,6 +93,7 @@ Today `apps/flythrough/src/trees/species.rs` defines only five rows (`tall/giant
 
 - Owner visual reference (2026-12-20): *Building a ray-traced voxel engine from scratch | Devlog 1* (`https://www.youtube.com/watch?v=O-r5DVO7_iE`) — visual inspiration for tree silhouettes and natural colour palette.
 - Owner visual reference (2026-12-20): Archreon Labs generated terrain (`https://www.youtube.com/watch?v=wHqeuCw6fSI`) — dense conifer valley canopy carpet meeting far-field slopes cleanly (pairs with Plan `0166` far-field canopy scatter).
+- Phase 1 deviations (files in `apps/flythrough` outside the phase's `Files touched` list): updated `apps/flythrough/src/materials.rs` and `apps/flythrough/assets/materials.txt` to append the 18 new species leaf rows (`35..=52`) so `the_material_file_reproduces_the_rust_tables` holds; updated `apps/flythrough/src/cli/tests.rs` and `apps/flythrough/tests/cpu/toggles.rs` to derive leaf/ground checks from `ALL_LEAF_ROWS` and `is_ground`; re-pinned `BIOMES_VECTOR` and `CASTLE_OUTDOOR_HASHES` in `apps/flythrough/tests/cpu/determinism.rs` for the new species mixes and +18 outdoor material row count; planted tests live at `apps/flythrough/tests/cpu/planted.rs` rather than `apps/flythrough/tests/planted/`.
 
 ### Close triggers
 

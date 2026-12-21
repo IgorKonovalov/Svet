@@ -26,8 +26,9 @@ use svet_world::{FIXED_ONE, MaterialId, fixed::FIXED_HALF, plant::Item};
 
 use super::CANOPY_RULE;
 use crate::outdoor::{
-    BARK, BARK_DARK, BARK_GRAY, BARK_PALE, BARK_RED, COLUMNAR_LEAVES, GIANT_BROAD_LEAVES,
-    GIANT_CONIFER_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES,
+    BARK, BARK_DARK, BARK_GRAY, BARK_PALE, BARK_RED, BIRCH_LEAVES, COLUMNAR_LEAVES,
+    GIANT_BROAD_LEAVES, GIANT_CONIFER_LEAVES, OAK_LEAVES, PINE_LEAVES, SCRUB_PINE_LEAVES,
+    SLIM_PINE_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES, WILLOW_LEAVES,
 };
 
 /// A crown's form.
@@ -304,13 +305,253 @@ pub const GIANT_CONIFER: Row = Row {
     weight: 1,
 };
 
-/// Every row, by index: the tall rows, then the giants.
-pub const ROWS: [Row; 5] = [
+/// A Scots / umbrella pine of 13 to 19.5 m: high bare red-brown trunk carrying a wide flat
+/// umbrella of horizontal needle pads.
+pub const TALL_PINE: Row = Row {
+    name: "scots pine",
+    class: Class::Tall,
+    form: Form::Lobed,
+    height: (130, 195),
+    radius: (34, 52),
+    parts: (3, 5),
+    crown_from: 164,
+    core: 120,
+    lean: 7,
+    tropism: (40, 160),
+    cap: (4, 7),
+    scaffold: Colonize {
+        points: 520,
+        influence: 26,
+        kill: 8,
+        step: 4 * FIXED_ONE,
+        rounds: 200,
+    },
+    cluster: [9, 9, 2],
+    cluster_grow: Colonize {
+        points: 110,
+        influence: 6,
+        kill: 2,
+        step: 3 * FIXED_HALF,
+        rounds: 100,
+    },
+    blob: [4, 4, 1],
+    clusters: 6,
+    leaves: PINE_LEAVES,
+    bark: BARK_RED,
+    roots: None,
+    footing: 12,
+    variants: 4,
+    weight: 3,
+};
+
+/// A lodgepole slim pine of 14 to 20.5 m: slender red-bark pole with narrow open whorls over
+/// a clear lower trunk.
+pub const SLIM_PINE: Row = Row {
+    name: "lodgepole pine",
+    class: Class::Tall,
+    form: Form::Tiered,
+    height: (140, 205),
+    radius: (15, 23),
+    parts: (5, 8),
+    crown_from: 110,
+    core: 120,
+    lean: 4,
+    tropism: (120, 240),
+    cap: (3, 5),
+    scaffold: Colonize {
+        points: 1100,
+        influence: 18,
+        kill: 6,
+        step: 4 * FIXED_ONE,
+        rounds: 200,
+    },
+    cluster: [6, 6, 2],
+    cluster_grow: Colonize {
+        points: 90,
+        influence: 6,
+        kill: 2,
+        step: 3 * FIXED_HALF,
+        rounds: 100,
+    },
+    blob: [3, 3, 1],
+    clusters: 6,
+    leaves: SLIM_PINE_LEAVES,
+    bark: BARK_RED,
+    roots: None,
+    footing: 12,
+    variants: 4,
+    weight: 2,
+};
+
+/// A twisted scrub pine of 7.8 to 12.2 m: wind-swept leaning trunk, gnarled roots and flat
+/// asymmetric sage-olive needle pads.
+pub const SCRUB_PINE: Row = Row {
+    name: "scrub pine",
+    class: Class::Tall,
+    form: Form::Lobed,
+    height: (78, 122),
+    radius: (26, 40),
+    parts: (2, 4),
+    crown_from: 115,
+    core: 110,
+    lean: 14,
+    tropism: (-100, 60),
+    cap: (4, 6),
+    scaffold: Colonize {
+        points: 360,
+        influence: 20,
+        kill: 7,
+        step: 3 * FIXED_ONE,
+        rounds: 180,
+    },
+    cluster: [7, 7, 2],
+    cluster_grow: Colonize {
+        points: 90,
+        influence: 5,
+        kill: 2,
+        step: 3 * FIXED_HALF,
+        rounds: 90,
+    },
+    blob: [3, 3, 1],
+    clusters: 6,
+    leaves: SCRUB_PINE_LEAVES,
+    bark: BARK_DARK,
+    roots: Some((22, 34)),
+    footing: 10,
+    variants: 4,
+    weight: 1,
+};
+
+/// A silver birch of 13.5 to 21 m: slender pale-bark trunk and airy drooping fine-leaved crown.
+pub const BIRCH: Row = Row {
+    name: "silver birch",
+    class: Class::Tall,
+    form: Form::Lobed,
+    height: (135, 210),
+    radius: (22, 34),
+    parts: (3, 5),
+    crown_from: 96,
+    core: 155,
+    lean: 6,
+    tropism: (-140, -40),
+    cap: (3, 5),
+    scaffold: Colonize {
+        points: 420,
+        influence: 20,
+        kill: 7,
+        step: 4 * FIXED_ONE,
+        rounds: 200,
+    },
+    cluster: [6, 6, 5],
+    cluster_grow: Colonize {
+        points: 95,
+        influence: 5,
+        kill: 2,
+        step: 3 * FIXED_HALF,
+        rounds: 90,
+    },
+    blob: [2, 2, 2],
+    clusters: 6,
+    leaves: BIRCH_LEAVES,
+    bark: BARK_PALE,
+    roots: None,
+    footing: 12,
+    variants: 4,
+    weight: 2,
+};
+
+/// A weeping willow of 12.5 to 19 m: wide arching grey-bark crown with strong downward tropism
+/// and vertical hanging curtain foliage.
+pub const WILLOW: Row = Row {
+    name: "weeping willow",
+    class: Class::Tall,
+    form: Form::Lobed,
+    height: (125, 190),
+    radius: (42, 64),
+    parts: (3, 5),
+    crown_from: 70,
+    core: 165,
+    lean: 6,
+    tropism: (-460, -280),
+    cap: (6, 9),
+    scaffold: Colonize {
+        points: 520,
+        influence: 26,
+        kill: 9,
+        step: 4 * FIXED_ONE,
+        rounds: 200,
+    },
+    cluster: [5, 5, 10],
+    cluster_grow: Colonize {
+        points: 110,
+        influence: 6,
+        kill: 2,
+        step: 3 * FIXED_HALF,
+        rounds: 100,
+    },
+    blob: [2, 2, 4],
+    clusters: 6,
+    leaves: WILLOW_LEAVES,
+    bark: BARK_GRAY,
+    roots: Some((30, 46)),
+    footing: 12,
+    variants: 4,
+    weight: 2,
+};
+
+/// A spreading buttressed ancient oak of 15.5 to 22.5 m: stout leaning trunk, heavy root
+/// buttresses and a broad billowing crown.
+pub const SPREADING_OAK: Row = Row {
+    name: "spreading oak",
+    class: Class::Tall,
+    form: Form::Lobed,
+    height: (155, 225),
+    radius: (56, 82),
+    parts: (4, 6),
+    crown_from: 88,
+    core: 155,
+    lean: 10,
+    tropism: (-40, 80),
+    cap: (9, 13),
+    scaffold: Colonize {
+        points: 620,
+        influence: 28,
+        kill: 9,
+        step: 4 * FIXED_ONE,
+        rounds: 220,
+    },
+    cluster: [9, 9, 6],
+    cluster_grow: Colonize {
+        points: 140,
+        influence: 6,
+        kill: 2,
+        step: 3 * FIXED_HALF,
+        rounds: 100,
+    },
+    blob: [3, 3, 2],
+    clusters: 6,
+    leaves: OAK_LEAVES,
+    bark: BARK_DARK,
+    roots: Some((45, 68)),
+    footing: 16,
+    variants: 4,
+    weight: 2,
+};
+
+/// Every row, by index: the original five rows (0..5), then the pine variants and broadleaf
+/// species added by Plan 0159 (5..11).
+pub const ROWS: [Row; 11] = [
     TALL_BROADLEAF,
     TALL_CONIFER,
     COLUMNAR,
     GIANT_BROADLEAF,
     GIANT_CONIFER,
+    TALL_PINE,
+    SLIM_PINE,
+    SCRUB_PINE,
+    BIRCH,
+    WILLOW,
+    SPREADING_OAK,
 ];
 
 /// The rows of `class`, with their indices in [`ROWS`].
@@ -392,9 +633,14 @@ pub fn envelope(row: &Row, d: &Drawn) -> Box<dyn Envelope> {
     let [ox, oy] = d.lean;
     match row.form {
         Form::Lobed => {
-            // The crown's vertical radius three quarters of its horizontal one, its top at
-            // `top`; lobes on a ring of half the radius, each five eighths of the crown.
-            let rz = r * 3 / 4;
+            // The crown's vertical radius three quarters of its horizontal one (or clamped to
+            // `(top - from) / 2` when `crown_from > 0` lifts a high umbrella crown), its top at
+            // `top`; lobes on a ring of three eighths the radius, each five eighths of the crown.
+            let rz = if row.crown_from > 0 {
+                ((top - from).max(8) / 2).min(r * 3 / 4).max(6)
+            } else {
+                r * 3 / 4
+            };
             let cz = top - rz;
             let lobes: Vec<Box<dyn Envelope>> = (0..d.parts)
                 .map(|i| {
@@ -538,8 +784,9 @@ mod tests {
                 let cap = d.cap / FIXED_ONE;
                 assert!((i64::from(row.cap.0)..=i64::from(row.cap.1)).contains(&cap));
                 let off2 = i64::from(d.lean[0]).pow(2) + i64::from(d.lean[1]).pow(2);
-                // tan 8 degrees of the height, the most any row leans.
-                assert!(off2 <= (i64::from(d.height) * 141 / 1000).pow(2), "{d:?}");
+                // Small-angle upper bound for the row's lean (`17.45 / 1000` rad/deg + rounding).
+                let max_off = i64::from(d.height) * i64::from(row.lean) * 18 / 1000 + 2;
+                assert!(off2 <= max_off * max_off, "{d:?}");
             }
             assert!(
                 drawn

@@ -26,7 +26,8 @@ use svet_world::{FIXED_ONE, MaterialId, Prefab, fixed::FIXED_HALF, plant::Item};
 use super::species::{self, Class};
 use super::{CANOPY_RULE, FAR_RULE, leaf_row};
 use crate::outdoor::{
-    BARK, COLUMNAR_LEAVES, GIANT_CONIFER_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES,
+    BARK, BIRCH_LEAVES, COLUMNAR_LEAVES, GIANT_CONIFER_LEAVES, OAK_LEAVES, PINE_LEAVES,
+    SCRUB_PINE_LEAVES, SLIM_PINE_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES, WILLOW_LEAVES,
 };
 
 /// A species' crown.
@@ -433,10 +434,22 @@ fn grow_job(seed: u64, job: Job, crowns: &[Crowns]) -> Item {
 /// The palettes a small tree of row `r` of [`TREES`] may wear in place of its own: its
 /// family's ([`FAMILY_PALETTES`]).
 pub const FAMILY_PALETTES: [&[[MaterialId; 3]]; 3] = [
-    // The broadleaf: the tall broadleaf's and the columnar tree's.
-    &[TALL_BROAD_LEAVES, COLUMNAR_LEAVES],
-    // The conifer: the tall conifer's and the giant conifer's.
-    &[TALL_CONIFER_LEAVES, GIANT_CONIFER_LEAVES],
+    // The broadleaf: tall broadleaf, columnar, birch, willow and spreading oak.
+    &[
+        TALL_BROAD_LEAVES,
+        COLUMNAR_LEAVES,
+        BIRCH_LEAVES,
+        WILLOW_LEAVES,
+        OAK_LEAVES,
+    ],
+    // The conifer: spruce, giant conifer, Scots pine, lodgepole pine and scrub pine.
+    &[
+        TALL_CONIFER_LEAVES,
+        GIANT_CONIFER_LEAVES,
+        PINE_LEAVES,
+        SLIM_PINE_LEAVES,
+        SCRUB_PINE_LEAVES,
+    ],
     // The bare tree has no leaves to remap.
     &[],
 ];

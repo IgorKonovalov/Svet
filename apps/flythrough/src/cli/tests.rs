@@ -434,10 +434,8 @@ fn the_leaf_shadow_flag_parses() {
     assert!(r.start_modes(0.0).line().contains("leaf shadow brick"));
     assert!(parse_args_from(argv(&["--leaf-shadow", "solid"])).is_err());
     let styles = crate::outdoor_styles(crate::LeafShadow::Brick);
-    assert_eq!(
-        styles.len(),
-        usize::from(crate::outdoor::GIANT_CONIFER_LEAVES[2]) + 1
-    );
+    let max_leaf = crate::outdoor::ALL_LEAF_ROWS.iter().copied().max().unwrap();
+    assert_eq!(styles.len(), usize::from(max_leaf) + 1);
     for m in crate::outdoor::ALL_LEAF_ROWS {
         assert_eq!(styles[usize::from(m)], SHADOW_AS_BRICK);
     }

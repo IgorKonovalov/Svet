@@ -35,7 +35,7 @@ pub const SHOWCASE_ROWS: [&str; 7] = [
 /// to the file's).
 pub const CASTLE_ROWS: [&str; crate::castle::ROW_NAMES.len()] = crate::castle::ROW_NAMES;
 /// The outdoor hills' rows after the cave's (`crate::outdoor`'s ids).
-pub const OUTDOOR_ROWS: [&str; 30] = [
+pub const OUTDOOR_ROWS: [&str; 48] = [
     "grass",
     "soil",
     "bark",
@@ -66,6 +66,24 @@ pub const OUTDOOR_ROWS: [&str; 30] = [
     "dry grass",
     "flower yellow",
     "flower violet",
+    "scots pine leaf 1",
+    "scots pine leaf 2",
+    "scots pine leaf 3",
+    "lodgepole pine leaf 1",
+    "lodgepole pine leaf 2",
+    "lodgepole pine leaf 3",
+    "scrub pine leaf 1",
+    "scrub pine leaf 2",
+    "scrub pine leaf 3",
+    "birch leaf 1",
+    "birch leaf 2",
+    "birch leaf 3",
+    "willow leaf 1",
+    "willow leaf 2",
+    "willow leaf 3",
+    "oak leaf 1",
+    "oak leaf 2",
+    "oak leaf 3",
 ];
 
 /// Seconds between two reads of the file's modified time.

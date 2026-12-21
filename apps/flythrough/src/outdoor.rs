@@ -67,17 +67,39 @@ pub const DRY_GRASS: MaterialId = 32;
 /// The open ground's flowers, one column in 64 each in a glade ([`crate::trees::biomes`]).
 pub const FLOWER_YELLOW: MaterialId = 33;
 pub const FLOWER_VIOLET: MaterialId = 34;
+/// The region kinds' ground material ids (`NEEDLES..=FLOWER_VIOLET`).
+pub const GROUND_MATERIALS: [MaterialId; 5] =
+    [NEEDLES, MOSS, DRY_GRASS, FLOWER_YELLOW, FLOWER_VIOLET];
+/// Whether `m` is one of [`GROUND_MATERIALS`].
+pub fn is_ground(m: MaterialId) -> bool {
+    GROUND_MATERIALS.contains(&m)
+}
+/// Additional pine and broadleaf species' leaf palettes ([`crate::trees::species`]): three leaf
+/// rows each, appended after [`FLOWER_VIOLET`] so every earlier id keeps its meaning.
+pub const PINE_LEAVES: [MaterialId; 3] = [35, 36, 37];
+pub const SLIM_PINE_LEAVES: [MaterialId; 3] = [38, 39, 40];
+pub const SCRUB_PINE_LEAVES: [MaterialId; 3] = [41, 42, 43];
+pub const BIRCH_LEAVES: [MaterialId; 3] = [44, 45, 46];
+pub const WILLOW_LEAVES: [MaterialId; 3] = [47, 48, 49];
+pub const OAK_LEAVES: [MaterialId; 3] = [50, 51, 52];
 /// The species' palettes in [`crate::trees::species::ROWS`]'s order.
-pub const SPECIES_LEAVES: [[MaterialId; 3]; 5] = [
+pub const SPECIES_LEAVES: [[MaterialId; 3]; 11] = [
     TALL_BROAD_LEAVES,
     TALL_CONIFER_LEAVES,
     COLUMNAR_LEAVES,
     GIANT_BROAD_LEAVES,
     GIANT_CONIFER_LEAVES,
+    PINE_LEAVES,
+    SLIM_PINE_LEAVES,
+    SCRUB_PINE_LEAVES,
+    BIRCH_LEAVES,
+    WILLOW_LEAVES,
+    OAK_LEAVES,
 ];
-/// Every leaf row: [`LEAF_ROWS`], then the species' palettes.
-pub const ALL_LEAF_ROWS: [MaterialId; 18] = [
-    LEAF, LEAF_2, LEAF_3, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+/// Every leaf row: [`LEAF_ROWS`], then every species palette in [`SPECIES_LEAVES`].
+pub const ALL_LEAF_ROWS: [MaterialId; 36] = [
+    LEAF, LEAF_2, LEAF_3, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 35, 36, 37,
+    38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52,
 ];
 
 /// Whether `m` is one of [`ALL_LEAF_ROWS`].
