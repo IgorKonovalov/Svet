@@ -25,7 +25,7 @@ wall time (19.4 to 21.7 ms GPU).
 It is a library, not a framework. A game picks the crates it needs and keeps its own loop and
 entities.
 
-**Status:** pre-alpha. Read the [changelog](CHANGELOG.md), the [roadmap](docs/roadmap.md) and the budgets, [met and missed](docs/nfr.md).
+**Status:** pre-alpha. Read the [changelog](CHANGELOG.md), the [roadmap](docs/roadmap.md) and the budgets, [met and missed](docs/nfr.md), or follow dev updates on [@svet_voxel](https://x.com/svet_voxel).
 
 ## Quickstart
 
