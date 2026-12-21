@@ -2146,3 +2146,47 @@ depth/normal bilateral sun visibility (`sun_half.wgsl`); `Floor` runs full-res 3
 
 Both RADV RENOIR `Portable` scenes clear `<= 33.3 ms` settled wall p50 by `7.0-9.7 ms` (`26.32 ms`
 forest, `23.61 ms` ruins; `ruins` clears `<= 33.3 ms` even while tier-2 waits at `33.01 ms`).
+
+## Castle daylight glass, shadowed aerial shafts and interior light (Plan 0155)
+
+Interleaved 2-pair ABBA (`main` `8c358dc1` vs Phase 6 tip `d5c13391`, 24 cells, 0 failed/void,
+`live/p6-rtx-abba/`), release with `--features profiler`, ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS
+uncapped, RTX 3080 Laptop 8 GB driver `615.78.08` P0 `1035-1755 MHz`, 30-frame warmup),
+`1920 x 1080`, `--settle-far --frames 600 --sync-ms 0 --lamp off --profiler-dump`, exclusive perf
+lock, 1-minute load `2.72-10.05` (loaded: indicative; 2026-12-20). Full log:
+[`docs/plans/logs/0155.md`](../plans/logs/0155.md).
+
+| scene (`8c358dc1 -> d5c13391`) | `far raster` (ms) | `hit` (ms) | `sky aerial` (ms) | `light` (ms) | Denoise (`temp+atrous`) | Post (`comp+bloom+fsr2`) | `[gpu]` sum (ms) | delta `[gpu]` |
+|---|---|---|---|---|---|---|---|---|
+| Floor forest (`08:00`) | 2.730 -> 2.690 | 0.902 -> 0.923 | 0.074 -> 1.417 (+1.343) | 1.277 -> **1.368** | **0.990** (`-0.009`) | **1.857** (`+0.316`) | 8.653 -> 10.347 | +1.694 |
+| Floor ruins (`lake 09:00`) | 0.968 -> 0.945 | 0.994 -> 1.028 | 0.074 -> 1.926 (+1.852) | 2.543 -> **2.833** | **1.183** (`-0.004`) | **1.710** (`+0.176`) | 7.434 -> 9.757 | +2.323 |
+| Floor castle `approach` (`12:00`) | - | 1.429 -> 1.393 | 0.096 -> 1.795 (+1.700) | 1.085 -> **1.137** | **1.100** (`-0.053`) | **2.255** (`+0.377`) | 6.816 -> 8.834 | +2.019 |
+| Floor castle `nave` (`12:00`) | - | 0.883 -> 0.887 | 0.105 -> 1.875 (+1.770) | 0.424 -> **1.025** | **0.988** (`-0.125`) | **1.867** (`-0.135`) | 5.697 -> 7.799 | +2.102 |
+| Rich castle `nave` (`12:00`) | - | 0.839 -> 0.853 | 0.101 -> **2.754** (+2.653) | 0.405 -> 0.968 | 0.961 (`-0.115`) | 1.823 (`-0.137`) | 5.550 -> **8.495** | +2.945 |
+| Rich forest (`08:00`) | 2.671 -> 2.670 | 0.882 -> 0.925 | 0.073 -> **2.452** (+2.379) | 1.246 -> 1.375 | 0.994 (`+0.003`) | 1.988 (`+0.323`) | 8.650 -> **11.529** | +2.879 |
+
+Every RTX 3080 `Floor` scene meets §2 Lighting (`<= 4.0 ms`: `1.025-2.833 ms`), Denoise (`<= 2.0 ms`:
+`0.988-1.183 ms`), and Post (`<= 3.0 ms`: `1.710-2.255 ms`); both `Rich` scenes clear Rich forms
+(`<= 6.0 ms`: `2.452-2.754 ms` `sky aerial`) and Rich frame GPU (`<= 16.6 ms`: `8.495-11.529 ms`).
+Note `sky aerial` (`1.417-1.926 ms` Floor) sits over Plan 0155's initial `<= 0.15 ms` estimate
+because `sky_shaft` marches 10 3D-shadowed steps over the full near mirror window (`BIG`) for
+sunset curtain-wall occlusion, and `composite`'s 8-tap outdoor-air fraction adds `+0.13-0.52 ms`
+(`hit_open < 1 || cam_w < 1`); both are filed as follow-ups (daytime walk cap + `<= 0.0` guard).
+
+RADV RENOIR paired batch (`live/p6-radv/`, `8c358dc1` vs `d5c13391`, 12 cells, 0 failed/void, ROG
+Zephyrus G15 GA503QS, Ryzen 9 5900HS uncapped, `RADV RENOIR` Mesa `26.2.5-arch1.1`, `--settle-far
+--frames 600 --sync-ms 0 --lamp off --profiler-dump`, exclusive perf lock, 1-minute load `1.07-16.13`,
+loaded: indicative; 2026-12-20):
+
+| profile, scene (`base -> p6`) | `far raster` (ms) | `hit` (ms) | `sky aerial` (ms) | `light` (ms) | Denoise (ms) | Post (ms) | `[gpu]` sum (ms) | wall p50 wait / after (ms) |
+|---|---|---|---|---|---|---|---|---|
+| Portable forest `08:00` (`1280x720`) | 16.944 -> 16.942 | 4.932 -> 4.928 | 0.059 -> 2.284 | 2.443 -> 2.510 | 3.479 | 3.445 -> 5.071 | 32.511 -> 36.532 (+4.021) | 46.41/35.15 -> 50.71/39.05 |
+| Portable ruins `lake 09:00` (`1280x720`) | 4.779 -> 4.794 | 4.607 -> 4.618 | 0.058 -> 2.598 | 3.537 -> 3.718 | 3.729 | 3.370 -> 4.227 | 21.316 -> 24.942 (+3.626) | 32.53/23.60 -> 35.97/**27.01** |
+| Portable castle `nave 12:00` (`1280x720`) | - | 2.852 -> 3.213 | 0.059 -> 1.860 | 0.750 -> 1.543 | 2.925 | 3.345 -> 3.761 | 11.190 -> 14.611 (+3.421) | 21.40/12.63 -> 24.93/**16.26** |
+| Floor forest `08:00` (`1920x1080`) | 17.685 -> 17.705 | 10.314 -> 10.302 | 0.059 -> 7.494 | 12.969 -> 13.177 | 7.071 | 11.241 -> 14.823 | 61.097 -> 72.379 (+11.282) | 65.13/- -> 76.42/- |
+| Floor ruins `lake 09:00` (`1920x1080`) | 7.112 -> 7.070 | 11.045 -> 11.062 | 0.058 -> 10.505 | 27.318 -> 27.684 | 8.440 | 11.060 -> 12.821 | 66.583 -> 79.235 (+12.652) | 70.67/69.23 -> 83.44/82.17 |
+| Floor castle `nave 12:00` (`1920x1080`) | - | 5.902 -> 6.863 | 0.059 -> 6.837 | 2.208 -> 3.764 | 5.862 | 11.012 -> 11.946 | 26.775 -> 37.017 (+10.242) | 29.07/- -> 39.77/- |
+
+`frame bytes` (`SkyLuts::shaft` quarter-res `Rgba16Float`, `+0 B` world/mirror): Portable
+`377.66 -> 377.77 MB` (`+115,200 B` / `+0.12 MB`), Floor `502.69 -> 502.95 MB` (`+259,200 B` /
+`+0.26 MB`), High cap `<= +1.04 MB` (`480x270`), within Plan 0155's `<= 4 MB` budget.

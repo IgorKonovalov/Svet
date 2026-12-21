@@ -261,4 +261,3 @@ fn castle_sun_ward_golden() {
     };
     support::assert_golden("castle_sun_ward.png", &img);
 }
-
