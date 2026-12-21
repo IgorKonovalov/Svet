@@ -569,8 +569,8 @@ fn a_dig_face_beside_unrecorded_ground_holds_its_value() {
             r[6] = (r[6] & 0xFFFF) | mask << 16;
             r[VIS_WORD..VIS_WORD + 2]
                 .copy_from_slice(&visibility_words([0.5, 0.5, 0.5, 0.5, 0.5, base]));
-            r[KEY_WORD] = 0;
-            r[KEY_WORD + 1] = 0;
+            r[TINT_WORD] = 0;
+            r[TINT_WORD + 1] = 0;
         }
         let [lo, hi] = carve_box(&mut rig, BOX.0, BOX.1);
         rig.step();

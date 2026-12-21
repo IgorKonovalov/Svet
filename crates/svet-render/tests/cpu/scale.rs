@@ -61,3 +61,18 @@ fn the_scale_is_read_not_assumed() {
         );
     }
 }
+
+#[test]
+fn probe_spacing_and_lamp_reach_scale_metrically() {
+    use svet_render::debug::ProbeVolume;
+    let s10 = ProbeVolume::default_spacing_for(0.1);
+    let s5 = ProbeVolume::default_spacing_for(0.05);
+    let r10 = ProbeVolume::default_lamp_reach_for(0.1);
+    let r5 = ProbeVolume::default_lamp_reach_for(0.05);
+    assert_eq!(s10, svet_render::RenderSettings::DEFAULT_PROBE_SPACING);
+    assert_eq!(s5, s10 * 2);
+    assert_eq!(r10, svet_render::settings::Lighting::default().lamp_reach);
+    assert_eq!(r5, r10 * 2.0);
+    assert!(((s10 as f32 * 0.1) - (s5 as f32 * 0.05)).abs() < 1e-6);
+    assert!(((r10 * 0.1) - (r5 * 0.05)).abs() < 1e-6);
+}

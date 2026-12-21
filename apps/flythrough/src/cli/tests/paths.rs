@@ -52,18 +52,9 @@ fn the_outdoor_path_needs_its_scene_and_leaves_the_sun_free() {
 #[test]
 fn the_woods_path_needs_its_trees_and_leaves_the_sun_and_the_entities_free() {
     let needs = "--path woods flies the woods scene; it needs --source outdoor --spawn edge \
-                 --trees sparse --tree-form grown --woods biomes";
+                 --trees sparse --woods biomes";
     let woods = [
-        "--source",
-        "outdoor",
-        "--spawn",
-        "edge",
-        "--trees",
-        "sparse",
-        "--tree-form",
-        "grown",
-        "--woods",
-        "biomes",
+        "--source", "outdoor", "--spawn", "edge", "--trees", "sparse", "--woods", "biomes",
     ];
     let with = |more: &[&'static str]| [&woods[..], more].concat();
     for ok in [
@@ -91,46 +82,16 @@ fn the_woods_path_needs_its_trees_and_leaves_the_sun_and_the_entities_free() {
     for refused in [
         vec!["--source", "outdoor", "--spawn", "edge", "--path", "woods"],
         vec![
-            "--source",
-            "outdoor",
-            "--spawn",
-            "edge",
-            "--trees",
-            "sparse",
-            "--tree-form",
-            "grown",
-            "--woods",
-            "sizes",
-            "--path",
-            "woods",
+            "--source", "outdoor", "--spawn", "edge", "--trees", "sparse", "--woods", "sizes",
+            "--path", "woods",
         ],
         vec![
-            "--source",
-            "outdoor",
-            "--spawn",
-            "edge",
-            "--trees",
-            "forest",
-            "--tree-form",
-            "grown",
-            "--woods",
-            "biomes",
-            "--path",
-            "woods",
+            "--source", "outdoor", "--spawn", "edge", "--trees", "forest", "--woods", "biomes",
+            "--path", "woods",
         ],
         vec![
-            "--source",
-            "outdoor",
-            "--spawn",
-            "vista",
-            "--trees",
-            "sparse",
-            "--tree-form",
-            "grown",
-            "--woods",
-            "biomes",
-            "--path",
-            "woods",
+            "--source", "outdoor", "--spawn", "vista", "--trees", "sparse", "--woods", "biomes",
+            "--path", "woods",
         ],
     ] {
         assert_eq!(

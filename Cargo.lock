@@ -1163,6 +1163,7 @@ dependencies = [
  "flythrough",
  "flythrough-logic",
  "gilrs",
+ "libc",
  "log",
  "png",
  "pollster",
@@ -2461,6 +2462,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a0125f776a10d00af4152d74616409f0d4a2053a6f57fa5b7d6aa2854ac04794"
 dependencies = [
  "bitflags 2.13.2",
+ "block2 0.6.2",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
 ]
@@ -2487,6 +2489,7 @@ dependencies = [
  "bitflags 2.13.2",
  "objc2 0.6.5",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "objc2-metal 0.3.2",
 ]
@@ -3432,6 +3435,7 @@ dependencies = [
  "flythrough",
  "log",
  "pollster",
+ "profiling",
  "svet-app",
  "svet-assets",
  "svet-render",
@@ -3462,6 +3466,7 @@ dependencies = [
  "criterion",
  "glam",
  "log",
+ "naga",
  "png",
  "pollster",
  "profiling",
@@ -3514,6 +3519,7 @@ dependencies = [
  "crc32fast",
  "env_logger",
  "flythrough",
+ "libc",
  "log",
  "svet-app",
  "svet-render",
@@ -4519,10 +4525,20 @@ dependencies = [
  "rustc-hash 1.1.0",
  "smallvec",
  "thiserror 2.0.21",
+ "wgpu-core-deps-apple",
  "wgpu-core-deps-windows-linux-android",
  "wgpu-hal",
  "wgpu-naga-bridge",
  "wgpu-types",
+]
+
+[[package]]
+name = "wgpu-core-deps-apple"
+version = "30.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "061f3d319a40d39d00b1ecc2c33b89fe21d4e6fe01859df3500a3a8ecccd6b68"
+dependencies = [
+ "wgpu-hal",
 ]
 
 [[package]]
@@ -4545,6 +4561,7 @@ dependencies = [
  "ash",
  "bit-set",
  "bitflags 2.13.2",
+ "block2 0.6.2",
  "bytemuck",
  "cfg-if",
  "cfg_aliases",
@@ -4556,6 +4573,12 @@ dependencies = [
  "mach-dxcompiler-rs",
  "naga",
  "naga-types",
+ "objc2 0.6.5",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation 0.3.2",
+ "objc2-metal 0.3.2",
+ "objc2-quartz-core 0.3.2",
  "once_cell",
  "ordered-float",
  "parking_lot",

@@ -16,7 +16,7 @@ use std::hint::black_box;
 use criterion::{Criterion, criterion_group, criterion_main};
 use flythrough::cave::{CaveSource, UNBOUNDED_SPAWN};
 use flythrough::outdoor::{OutdoorSource, Spawn};
-use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+use flythrough::trees::{ForestSource, TreeDensity};
 use svet_world::{
     AIR, CHUNK_EDGE, ChunkCoord, MaterialTable, WorldSource, layout::Brick, layout::Chunk,
 };
@@ -85,7 +85,7 @@ fn chunks() -> Vec<(&'static str, ChunkCoord, Chunk, MaterialTable)> {
 
     let hills = OutdoorSource::new(seed);
     let (eye, _) = hills.spawn(Spawn::Forest);
-    let forest = ForestSource::new(hills, TreeDensity::default(), LEAF_FILL);
+    let forest = ForestSource::new(hills, TreeDensity::default());
     let canopy = around(&forest, chunk_of(eye.0), 2)
         .into_iter()
         .filter(|(c, _)| {

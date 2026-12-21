@@ -11,6 +11,11 @@
 //! until RMB release; holding MMB pans. Entering `F11` maximised view locks focus into the engine
 //! (`Tab` stays locked, `Esc` or `F11` exits back to the editor with `Cursor::Free`).
 
+#[cfg(all(feature = "profiler", feature = "profiler-tracy"))]
+compile_error!("the features `profiler` and `profiler-tracy` exclude each other");
+
+pub use crate::inspect_app::{InspectApp, ViewportEvent};
+
 use crate::chrome::{Chrome, ViewInput, glance_words};
 pub use crate::chrome::{Layout, snap};
 use crate::link::Link;
@@ -24,85 +29,12 @@ use svet_app::winit::keyboard::{KeyCode, PhysicalKey};
 use svet_app::winit::window::Window;
 use svet_app::{App, Axis, Cursor, Flow, Gpu, Input, PadButton, ShellTimes};
 use svet_render::{PassTimer, wgpu};
-use svet_runtime::inspect::{Glance, Roles, Session};
+use svet_runtime::inspect::Session;
+use svet_runtime::profiler::{ProfilerControl, ProfilerSnapshot};
 
 /// Redraw interval used by [`Editor`] when the hosted app is settled and no input is pending
 /// (1 Hz glance heartbeat).
 pub const IDLE_HEARTBEAT: Duration = Duration::from_secs(1);
-
-/// Application seam wrapped by [`Editor`] (ADR-0115): any [`svet_app::App`] speaking the
-/// `svet-inspect` line protocol can be hosted inside the editor window without linking
-/// `flythrough`.
-pub trait InspectApp: App {
-    /// Answers one `svet-inspect` line in process, pushing reply lines into `out`.
-    fn inspect_line(&mut self, session: &mut Session, line: &str, out: &mut Vec<String>);
-    /// Last frame's timing figures for the glance overlay, `None` when unavailable.
-    fn glance(&self, dt: f32) -> Option<Glance>;
-    /// Whether the simulation tick is paused and the current tick count, `None` before start.
-    fn held(&self) -> Option<(bool, u64)>;
-    /// Camera `(forward, right, up)` basis for the axis gizmo, `None` before start.
-    fn camera_basis(&self) -> Option<[[f32; 3]; 3]>;
-    /// Current transient notice line, if any.
-    fn notice(&self) -> Option<&str>;
-    /// Static editor UI role hints (toolbar, wheel, main menus, fixed key rows).
-    fn roles(&self) -> Roles {
-        Roles::default()
-    }
-    /// Whether the hosted app is settled (camera still, tick held/idle, streamer and bake queue
-    /// drained) so the editor may throttle redraws to [`IDLE_HEARTBEAT`]. Defaults to `false`.
-    fn is_settled(&self) -> bool {
-        false
-    }
-    /// Monotonic generation bumped when host settings, scene hierarchy, or files change so
-    /// [`Editor`] skips redundant `tree`/`scene` protocol refreshes on clean frames (ADR-0124).
-    fn state_generation(&self) -> u64 {
-        0
-    }
-    /// Tells the hosted app whether it is embedded inside an editor window (ADR-0124) so it
-    /// suppresses duplicate bitmap HUD/meter/menu overlays in favour of `egui` viewport pills.
-    fn set_embedded(&mut self, embedded: bool) {
-        let _ = embedded;
-    }
-}
-
-#[cfg(feature = "flythrough")]
-impl InspectApp for flythrough::app::Flythrough {
-    fn inspect_line(&mut self, session: &mut Session, line: &str, out: &mut Vec<String>) {
-        flythrough::app::Flythrough::inspect_line(self, session, line, out);
-    }
-
-    fn glance(&self, dt: f32) -> Option<Glance> {
-        flythrough::app::Flythrough::glance(self, dt)
-    }
-
-    fn held(&self) -> Option<(bool, u64)> {
-        flythrough::app::Flythrough::held(self)
-    }
-
-    fn camera_basis(&self) -> Option<[[f32; 3]; 3]> {
-        flythrough::app::Flythrough::camera_basis(self)
-    }
-
-    fn notice(&self) -> Option<&str> {
-        flythrough::app::Flythrough::notice(self)
-    }
-
-    fn roles(&self) -> Roles {
-        flythrough::inspect::roles::ROLES
-    }
-
-    fn is_settled(&self) -> bool {
-        flythrough::app::Flythrough::is_settled(self)
-    }
-
-    fn state_generation(&self) -> u64 {
-        flythrough::app::Flythrough::state_generation(self)
-    }
-
-    fn set_embedded(&mut self, embedded: bool) {
-        flythrough::app::Flythrough::set_embedded(self, embedded);
-    }
-}
 
 /// The run's offscreen target, at the scene panel's size, and its texture in egui.
 struct Scene {
@@ -122,26 +54,6 @@ const SCENE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::RENDER_ATTACHMENT
 const REF_SCENE_USAGE: wgpu::TextureUsages = wgpu::TextureUsages::TEXTURE_BINDING
     .union(wgpu::TextureUsages::COPY_DST)
     .union(wgpu::TextureUsages::COPY_SRC);
-
-/// Window-free viewport input event routed through [`Editor::handle_viewport_event`], shared
-/// between [`App::window_event`] and CPU tests (ADR-0124).
-#[derive(Clone, Debug, PartialEq)]
-pub enum ViewportEvent {
-    CursorMoved(egui::Pos2),
-    MouseButton {
-        button: MouseButton,
-        state: ElementState,
-    },
-    Key {
-        code: KeyCode,
-        state: ElementState,
-    },
-    Scroll,
-    Focused(bool),
-    HoveredFile(PathBuf),
-    HoveredFileCanceled,
-    DroppedFile(PathBuf),
-}
 
 /// The editor: any [`InspectApp`], its protocol session, and egui's state.
 pub struct Editor<A> {
@@ -456,6 +368,100 @@ impl<A: InspectApp> Editor<A> {
         self.egui_gpu_ms
     }
 
+    /// Whether the in-editor `Profiler` dock tab is currently open and visible.
+    pub fn profiler_active(&self) -> bool {
+        self.chrome.model.profiler_open() && !self.chrome.full && self.chrome.layout.dock > 0.0
+    }
+
+    /// Opens or closes the in-editor `Profiler` dock tab; when closed and disarmed, [`Editor`]
+    /// never calls [`InspectApp::profiler_snapshot`] (ADR-0126).
+    pub fn set_profiler_active(&mut self, open: bool) {
+        if open {
+            self.chrome.model.bottom.tab = crate::ui::bottom::Tab::Profiler;
+        } else if self.chrome.model.profiler_open() {
+            self.chrome.model.bottom.tab = crate::ui::bottom::Tab::Project;
+        }
+        self.input_dirty = true;
+    }
+
+    /// Starts or stops live `Profiler` tab capture (for `SVET_EDITOR_PROFILER=1` under
+    /// `--features profiler`, and tests).
+    pub fn set_profiler_recording(&mut self, recording: bool) {
+        if recording {
+            self.chrome.model.profiler.start_recording();
+        } else {
+            self.chrome.model.profiler.stop_recording();
+        }
+        self.input_dirty = true;
+    }
+
+    /// Most recent typed profiler snapshot pulled while active or frozen, if any.
+    pub fn last_profiler_snapshot(&self) -> Option<&ProfilerSnapshot> {
+        self.chrome.model.profiler.snapshot.as_ref()
+    }
+
+    /// Sends one [`ProfilerControl`] command to the hosted [`InspectApp`] and synchronizes the
+    /// `Profiler` tab's local freeze/armed state (ADR-0126).
+    pub fn send_profiler_control(
+        &mut self,
+        cmd: ProfilerControl,
+    ) -> Result<Option<PathBuf>, String> {
+        self.input_dirty = true;
+        let res = self.app.profiler_control(cmd);
+        let frozen_snap = matches!(cmd, ProfilerControl::Freeze)
+            .then(|| {
+                self.app
+                    .profiler_snapshot(self.egui_gpu_ms.map(|v| v as f32))
+            })
+            .flatten();
+        self.chrome
+            .model
+            .profiler
+            .apply_control_result(cmd, &res, frozen_snap);
+        res
+    }
+
+    /// Pulls a typed [`ProfilerSnapshot`] from the hosted app only when the `Profiler` tab is
+    /// open and actively recording (or spike auto-freeze is armed): zero calls when closed OR
+    /// open-and-idle (ADR-0126).
+    fn poll_profiler(&mut self) {
+        let armed = self.chrome.model.profiler.armed;
+        let recording = self.chrome.model.profiler.recording;
+        if (!self.profiler_active() && !armed) || (!recording && !armed) {
+            return;
+        }
+        profiling::scope!("editor: profiler poll");
+        if self.chrome.model.profiler.should_poll_live() {
+            let egui_ms = self.egui_gpu_ms.map(|v| v as f32);
+            if let Some(snap) = self.app.profiler_snapshot(egui_ms) {
+                self.chrome.model.profiler.ingest_snapshot(snap);
+            }
+        }
+        self.drain_profiler_controls();
+    }
+
+    /// Dispatches any [`ProfilerControl`] commands queued by `Profiler` tab clicks or auto-freeze.
+    fn drain_profiler_controls(&mut self) {
+        let cmds: Vec<ProfilerControl> = self
+            .chrome
+            .model
+            .profiler
+            .pending_controls
+            .drain(..)
+            .collect();
+        for cmd in cmds {
+            let res = self.app.profiler_control(cmd);
+            if matches!(cmd, ProfilerControl::Freeze) {
+                let egui_ms = self.egui_gpu_ms.map(|v| v as f32);
+                if let Some(snap) = self.app.profiler_snapshot(egui_ms) {
+                    self.chrome.model.profiler.ingest_snapshot(snap);
+                }
+            } else if matches!(cmd, ProfilerControl::ExportDump) {
+                self.chrome.model.profiler.set_export_status(&res);
+            }
+        }
+    }
+
     /// Blocking readback of the latest resolved `egui-wgpu` GPU pass duration in milliseconds.
     /// Returns `None` when the device lacks `TIMESTAMP_QUERY` or no pass has been timed yet.
     pub fn read_egui_gpu_ms(&mut self) -> Option<f64> {
@@ -466,9 +472,13 @@ impl<A: InspectApp> Editor<A> {
         Some(ms)
     }
 
-    /// Whether the editor is currently eligible to throttle redraws to [`IDLE_HEARTBEAT`].
+    /// Whether the editor may throttle redraws to [`IDLE_HEARTBEAT`] (bypassed while profiling).
     pub fn is_idle_throttled(&self) -> bool {
-        self.frames > 0 && !self.input_dirty && !self.egui_repaint_now && self.app.is_settled()
+        self.frames > 0
+            && !self.input_dirty
+            && !self.egui_repaint_now
+            && !self.chrome.model.profiler.is_capturing()
+            && self.app.is_settled()
     }
 
     /// Marks the editor dirty on input or external mutation so the next redraw runs immediately.
@@ -669,6 +679,7 @@ impl<A: InspectApp> Editor<A> {
         surface_size: [u32; 2],
         dt: f32,
     ) -> (egui::FullOutput, Vec<String>, bool, bool) {
+        self.poll_profiler();
         let ctx = self.ctx.clone();
         let mut send = Vec::new();
         let mut overlay_changed = false;
@@ -686,6 +697,7 @@ impl<A: InspectApp> Editor<A> {
             (send, self.scene_px, overlay_changed) =
                 self.chrome.panels_with_overlays(ui, textures, surface_size);
         });
+        self.drain_profiler_controls();
         let egui_repaint_now = full
             .viewport_output
             .get(&egui::ViewportId::ROOT)

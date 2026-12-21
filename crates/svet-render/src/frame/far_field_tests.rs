@@ -144,7 +144,7 @@ fn visible_chunks_split_interior_front_to_back_and_boundary() {
         [100.0, 400.0, 800.0, 2000.0],
         [450.0, 900.0, 2000.0, 2000.0],
     );
-    let ru = raster_uniform(&v, [64, 64], bounds);
+    let ru = raster_uniform(&v, [64, 64], bounds, [-8, -8, -8], [16, 16, 16]);
     let mk = |slot: u32, x0: f32, x1: f32| DrawChunk {
         slot,
         min: [x0, -10.0, -10.0],
@@ -152,17 +152,28 @@ fn visible_chunks_split_interior_front_to_back_and_boundary() {
         ..chunk_of([1; 6])
     };
     let chunks = [
-        mk(1, 50.0, 150.0),  // crosses start=100 -> boundary
+        mk(0, 20.0, 80.0), // wholly inside start=100 -> culled when finer_mirrored, held in boundary when not
+        mk(1, 50.0, 150.0), // crosses start=100 -> boundary
         mk(2, 300.0, 350.0), // interior, near=300
         mk(3, 150.0, 200.0), // interior, near=150
         mk(4, 420.0, 500.0), // crosses end=450 -> boundary
         mk(5, 500.0, 600.0), // past end=450 -> culled
     ];
-    let vis = partition_visible(chunks.into_iter(), &ru, bounds, |_, _| true);
+    let vis = partition_visible(chunks.iter().copied(), &ru, bounds, |_, _| true);
     let int_slots: Vec<u32> = vis.interior[0].iter().map(|d| d.slot).collect();
     let bnd_slots: Vec<u32> = vis.boundary[0].iter().map(|d| d.slot).collect();
     assert_eq!(int_slots, [3, 2], "interior sorted front-to-back by near");
-    assert_eq!(bnd_slots, [1, 4], "boundary sorted front-to-back by near");
+    assert_eq!(
+        bnd_slots,
+        [1, 4],
+        "boundary sorted front-to-back by near; slot 0 culled when level-0 children mirrored"
+    );
+
+    // Plan 0161 Phase 2: when a level-1 chunk's level-0 children are not all mirrored, a
+    // level-1 chunk wholly inside `start[0]` stays in `boundary[0]` (`RING_CLIP = true`).
+    let held = partition_visible(chunks.into_iter(), &ru, bounds, |k, _| k != 1);
+    let held_bnd: Vec<u32> = held.boundary[0].iter().map(|d| d.slot).collect();
+    assert_eq!(held_bnd, [0, 1, 4], "unmirrored level-0 keeps slot 0 held");
 }
 
 /// The raster pass's source parses and validates under naga.

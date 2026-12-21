@@ -14,18 +14,18 @@ Interactive voxel authoring tools for `svet-editor` / `flythrough` (zero gamepla
 
 ## Full editor placing interface and asset browser (owner, 2026-11-18, 2026-12-11)
 
-Remaining multi-round `svet-editor` (`egui`, `ADR-0115`) items after [Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md) and [Plans 0169](../plans/done/0169-editor-smoothness-rmb-focus-hud-and-inspector.md)–[0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md) (which take RMB edit/latch focus, live `.vox` import/asset browser & 3D ghost placement, and the `Profiler` dock tab): 3D viewport transform/snapping gizmos on already-placed entities/lights, clearance/operation preview, and symmetry/copy-as-prefab extraction from world regions.
+Remaining multi-round `svet-editor` (`egui`, `ADR-0115`) items after [Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md) and [Plans 0169](../plans/done/0169-editor-smoothness-rmb-focus-hud-and-inspector.md)–[0171](../plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md) (which take RMB edit/latch focus, live `.vox` import/asset browser & 3D ghost placement, and the `Profiler` dock tab): 3D viewport transform/snapping gizmos on already-placed entities/lights, clearance/operation preview, and symmetry/copy-as-prefab extraction from world regions.
 **Pick up:** one focused two-day `svet-editor` plan per round after [Plan 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md), guided by owner interviews.
 
 ## Editor setting tooltips and illustrated user manual (owner, 2026-12-20)
 
 Every setting, toggle, slider and action in `svet-editor`'s Inspector and top bar should show a concise hover tooltip explaining what it changes, its units/tradeoffs and any preconditions (sourced directly from `svet-inspect` / `toggles` metadata so tooltips never drift from the code), paired with an extensive `docs/editor.md` guide featuring screenshots, workflow walkthroughs and runnable examples (importing `.vox` assets, placing lights/entities/structures, worldgen contour/A-B overlays, and reading the `Profiler` tab).
-**Pick up:** right after [Plans 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md) settle the core `svet-editor` UI.
+**Pick up:** right after [Plans 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md) settle the core `svet-editor` UI.
 
 ## Unified editor and engine tool modes and exit UX (owner, 2026-12-20)
 
 Placement and editing modes (entity placement, structure stamping, light placement, carve/dig, and camera flight) grew incrementally and need one coherent, intuitive tool state machine across both `svet-editor` and bare `flythrough`: an explicit active-tool indicator, one consistent unambiguous cancel/exit key inside the viewport, predictable transitions between tools and flight, and clean mode handoffs.
-**Pick up:** dedicated `/architect` interview + focused editor-UX plan right after [Plans 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md).
+**Pick up:** dedicated `/architect` interview + focused editor-UX plan right after [Plans 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md).
 
 ## Heightmap import and greedy-meshed glTF and OBJ export in svet-assets (owner, 2026-12-19)
 
@@ -56,6 +56,8 @@ Promoted back from [`../backlog-archive.md`](../backlog-archive.md) ("A document
 Svet's internals (10 cm compute ray marcher, 1 km porous clipmap, WGSL FSR 2, deterministic integer edits + `svet-dst` shrinking, HRTF voxel acoustics and fixed-point rigid-body destruction) make strong 6–12 min technical YouTube devlogs and 15–30 s interactive clips. Use [Plan 0146](../plans/0146-a-video-showcase-offline-path-takes.md)'s deterministic `--take` captures, `scripts/record-clip.sh`, `scripts/record-screen.sh`, [Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md) overlays and `F9` step views for clean A/B comparisons and live destruction footage.
 
 **X/Twitter promotion (owner, 2026-12-20):** Run the dedicated Svet engine account [`@svet_voxel`](https://x.com/svet_voxel) completely separate from the owner's personal profile, posted **manually** (no bot/API auto-posting). Pair a lightweight local helper (X-safe `H.264` `yuv420p` 15–30 s MP4 export + milestone draft copy from closed plans/`CHANGELOG.md`) with manual posting in first-person builder voice, native video in the root post, and GitHub/`svet-tester` links in a self-reply (warm up the fresh account in Rust/gamedev replies before major launches; optionally mirror the same MP4s to Bluesky).
+
+**Background music beds for silent clips (owner, 2026-12-21):** Keep a small curated library of CC0 / Public Domain ambient & minimal electronic tracks outside the repo (`~/Work/svet-live-archive/x-audio/` with `SOURCES.txt` recording URLs and licenses to avoid Content ID strikes) and add an optional `--music FILE [--music-start S]` mux flag to `x-post.sh` that trims the bed to the clip length, normalizes to ~`-18 LUFS`, and applies a `0.5 s` fade-in and `1.5 s` fade-out in the `ffmpeg` encode pass.
 
 **Pick up:** right after [Plan 0157](../plans/0157-readme-redesign-and-post-polish-still-refresh.md) and [Plan 0146](../plans/0146-a-video-showcase-offline-path-takes.md) land, with follow-up episodes around Physics ([Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)) and Water ([Plan 0034](../plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md)).
 

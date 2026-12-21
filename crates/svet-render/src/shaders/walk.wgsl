@@ -109,6 +109,9 @@ struct Walk {
     // With `shadow_styles` and `absorb_on`: `brick` holds a material whose style word has
     // SHADOW_ABSORB.
     brick_absorb: bool,
+    // Earliest ray `t` at which the primary march entered an unmirrored (`ABSENT`) near chunk,
+    // or BIG when every traversed chunk was mirrored (Plan 0161 Phase 2).
+    first_absent_t: f32,
 };
 
 var<private> walk: Walk;
@@ -151,6 +154,9 @@ const STYLE_SHADOW_AS_BRICK: u32 = 1u;
 // The material style word's bit (`frame::SHADOW_ABSORB`): a key or sky ray passes the
 // material's voxels, attenuated by its sigma (bits STYLE_SIGMA_SHIFT on, thousandths a voxel).
 const STYLE_ABSORB: u32 = 2u;
+// The material style word's bit (`frame::SMOOTH_NORMAL`, Plan 0159 Phase 2): primary hits on this
+// material take `gradient27_normal` at every distance even in face mode.
+const STYLE_SMOOTH_NORMAL: u32 = 4u;
 const STYLE_SIGMA_SHIFT: u32 = 8u;
 
 // Material `m`'s style word: the third block of the emission-scale buffer, an integer as f32.
@@ -225,6 +231,7 @@ fn reset_walk() {
     walk.bits_word = ABSENT;
     walk.mask_word = ABSENT;
     walk.saw_translucent = false;
+    walk.first_absent_t = BIG;
 }
 
 // Read word `index` of pool shard `shard`, counted as a pool load.
@@ -612,14 +619,16 @@ fn tlookup(v: vec3<i32>) -> TCell {
     return TCell(0, voxel_material(entry, i), cell);
 }
 
-// Bounded translucent transmittance along `o + d t` for `0 <= t < t_end` (ADR-0121): walks
-// `tlookup` up to `params.translucent_layers` voxels of translucent path length, skipping
+// Bounded translucent transmittance along `o + d t` for `0 <= t < t_end` (ADR-0121, ADR-0131):
+// walks `tlookup` up to `params.translucent_layers` decimetres (`glass_path_cap()` voxels) of
+// translucent path length, scaling each segment's exponent by `glass_dm_per_voxel()` and skipping
 // non-`TRANSLUCENT_BIT` bricks in 8-voxel jumps. Returns RGB transmittance in `xyz` and the
 // entry distance `t_glass` of the first translucent voxel in `w` (`-1.0` if none entered).
 fn translucent_transmit_dist(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> vec4<f32> {
     var transmit = vec3<f32>(1.0);
     var t_glass = -1.0;
-    let cap = f32(params.translucent_layers);
+    let cap = glass_path_cap();
+    let dm_per_vox = glass_dm_per_voxel();
     if (cap <= 0.0 || t_end <= 0.0) {
         return vec4<f32>(transmit, t_glass);
     }
@@ -631,6 +640,9 @@ fn translucent_transmit_dist(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> vec4<f32
         return vec4<f32>(transmit, t_glass);
     }
     reset_walk();
+    if (entry.t > 0.0) {
+        walk.first_absent_t = 0.0;
+    }
     var t = entry.t;
     var v = entry.v;
     var len = 0.0;
@@ -649,7 +661,7 @@ fn translucent_transmit_dist(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> vec4<f32
                 t_glass = t;
             }
             let seg = max(min(min(exit.t, t_end) - t, cap - len), 0.0);
-            transmit *= pow(material_glass_tint(c.material), vec3<f32>(seg));
+            transmit *= pow(material_glass_tint(c.material), vec3<f32>(seg * dm_per_vox));
             len += seg;
             if (len >= cap) {
                 return vec4<f32>(transmit, t_glass);
@@ -788,6 +800,9 @@ fn march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, cutaway: bool) -> Hit {
     }
 
     reset_walk();
+    if (entry.t > 0.0) {
+        walk.first_absent_t = 0.0;
+    }
     var t = entry.t;
     var axis = entry.axis;
     var v = entry.v;
@@ -806,10 +821,13 @@ fn march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, cutaway: bool) -> Hit {
             return miss;
         }
         let c = lookup_walk(v, t >= coarse_span.x && t <= coarse_span.y, t >= brick_coarse_t);
-        if (sky_rule && c.size != 0 && !c.air) {
+        if (c.size != 0 && !c.air) {
             // An absent chunk (an empty cell that is not a resident chunk's).
-            march_end = o + d * t;
-            return miss;
+            if (sky_rule) {
+                march_end = o + d * t;
+                return miss;
+            }
+            walk.first_absent_t = min(walk.first_absent_t, t);
         }
         var size = c.size;
         if (passing) {
@@ -869,7 +887,8 @@ fn surface_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit) -> vec3<f32> {
     if (h.axis < 0) {
         return nf;
     }
-    let grad_only = normal_mode() == NORMAL_GRADIENT27;
+    let smooth_mat = (material_style(h.material) & STYLE_SMOOTH_NORMAL) != 0u;
+    let grad_only = normal_mode() == NORMAL_GRADIENT27 || smooth_mat;
     let w = select(far_normal_weight(v, h.t), 1.0, grad_only);
     if (w <= 0.0) {
         return nf;

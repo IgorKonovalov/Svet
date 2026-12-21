@@ -238,13 +238,13 @@ impl Arm {
     }
 }
 
-/// The forest of seed 1 at `LEAF_FILL`, the chunks within `r` of the spawn's in x and y (2
+/// The grown forest of seed 1, the chunks within `r` of the spawn's in x and y (2
 /// down, 3 up), the spawn's camera.
 fn forest_rig(r: i32) -> Option<(Rig, Camera)> {
     use flythrough::outdoor::{OutdoorSource, Spawn};
-    use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+    use flythrough::trees::TreeDensity;
     use svet_world::{ChunkExtent, World};
-    let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
+    let source = support::grown_set::forest(OutdoorSource::new(1), TreeDensity::Forest);
     let (eye, facing) = source.base().spawn(Spawn::Forest);
     let c = eye.chunk().0;
     let extent = ChunkExtent::new(

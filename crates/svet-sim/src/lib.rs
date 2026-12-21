@@ -27,6 +27,7 @@
 pub mod arc;
 mod body;
 mod controller;
+mod scale;
 mod surface;
 mod sweep;
 

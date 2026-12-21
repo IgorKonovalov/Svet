@@ -9,7 +9,7 @@
 use super::*;
 use flythrough::daylight::Clock;
 use flythrough::outdoor::{BASE_Z, MAX_RISE, OutdoorSource, Spawn};
-use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+use flythrough::trees::TreeDensity;
 use svet_render::exposure::{AutoExposure, Exposure};
 use svet_render::settings::{Lighting, LookSettings};
 
@@ -43,7 +43,8 @@ fn switch_t(r_full: i32, r_clip: i32) -> [f32; 4] {
 impl Hills {
     /// The hills drawn at `r_full` and `r_clip`, the near store generated within `near` chunks.
     fn new(r_full: i32, r_clip: i32, near: i32) -> Option<Self> {
-        let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Sparse, LEAF_FILL);
+        let source =
+            flythrough::test_support::grown_set::forest(OutdoorSource::new(1), TreeDensity::Sparse);
         let (eye, _) = source.base().spawn(Spawn::Outside);
         // Chunks of edge `e` (voxels) whose z spans the surface's bound, one more each side.
         let rise = MAX_RISE as i32;
@@ -218,9 +219,9 @@ fn far_field_goldens() {
 
 /// The smaller arm of [`far_field_goldens`]: the hills at `r_full` 4 and `r_clip` 4 (levels from
 /// 96, 192 and 384 voxels, the far limit 1024), the near store within 2 chunks (past level 1's
-/// start), one frame with no bake and no sun term: hits by level 0 to 3 are exactly 17 899,
-/// 8 962, 5 454 and 2 819 (the lavapipe reading with the porous far copies at every level,
-/// Plan 0142 Phase 5), none past the far limit. About 10 s on
+/// start), one frame with no bake and no sun term: hits by level 0 to 3 are exactly 18 086,
+/// 7 543, 7 811 and 4 275 (the lavapipe reading with the grown species set and porous far copies
+/// at every level, Plan 0159), none past the far limit. About 10 s on
 /// lavapipe, the frame's creation its floor; `three_levels_switch_by_distance` is the gated test
 /// of every level's hit.
 #[test]
@@ -233,7 +234,7 @@ fn the_hills_far_field_hits_every_level() {
     hills.render(&mut frame, 1);
     let (by, far) = hills.levels(&frame);
     println!("hits by level {by:?}, the farthest at t {far}");
-    assert_eq!(by, [17_899, 8_962, 5_454, 2_819], "hits by level");
+    assert_eq!(by, [18_086, 7_543, 7_811, 4_275], "hits by level");
     assert!(
         far <= hills.switch[3],
         "a hit at t {far} past the far limit"

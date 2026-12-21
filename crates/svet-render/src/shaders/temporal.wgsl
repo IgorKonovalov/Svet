@@ -271,12 +271,14 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     var rec_voxel = vec3<i32>(0);
     var rec_dir = 0u;
     var rec_nf = vec3<f32>(0.0);
+    var rec_tint = vec3<f32>(1.0);
     // A store face where no sky ray was cast whose sky term comes from the store or the prior
-    // (`no_ray`): its voxel, face and face normal, for the term after the fade.
+    // (`no_ray`): its voxel, face, face normal and chromatic sky tint, for the term after the fade.
     var no_ray = false;
     var nr_voxel = vec3<i32>(0);
     var nr_face = 0u;
     var nr_nf = vec3<f32>(0.0);
+    var nr_tint = vec3<f32>(1.0);
     let fresh = sample.w > 0.5 && view_mode() != VIEW_STEPS;
     sample.w = 0.0;
     var stored = false;
@@ -300,6 +302,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         let head = store_head();
         var c = vec4<f32>(0.0);
         var shared_sky = vec2<f32>(0.0);
+        var shared_sky_tint = vec3<f32>(1.0);
         if (on_entity) {
             c = store_brick_value(head, voxel, face);
             // An entity hit whose cell holds no face of its direction looks for the nearest that
@@ -316,6 +319,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             let bs = store_brick_value_and_sky(head, voxel, face, sky_on());
             c = bs.value;
             shared_sky = bs.sky;
+            shared_sky_tint = bs.sky_tint;
         }
         var value = c;
         if (c.w == 0.0) {
@@ -366,6 +370,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (rv.y > 0.0) {
                 estimate = rv.x;
                 rec_face = true;
+                rec_tint = select(shared_sky_tint, vec3<f32>(1.0), dig_held);
             } else if (!no_record_holds(rec.p, nf, drawn)) {
                 // The seeded hold, or a covered face under the held one (ADR-0118): the reset
                 // pair's seed is the no-record value.
@@ -384,6 +389,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 nr_voxel = voxel;
                 nr_face = face;
                 nr_nf = nf;
+                nr_tint = select(vec3<f32>(1.0), rec_tint, rv.y > 0.0);
             }
         }
         // The no-ray sky term joins the stored part after the history, at its faded value
@@ -400,7 +406,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             let pass_mark = select(0.0, KIND_PASSES, passes_filter(rec, vis, true));
             var sky_term = vec3<f32>(0.0);
             if (no_ray) {
-                sky_term = sky_baked_term(head, nr_voxel, nr_face, seed.x, rec, nr_nf);
+                sky_term = sky_baked_term(head, nr_voxel, nr_face, seed.x, nr_tint, rec, nr_nf);
             }
             var lit = sample.xyz + sky_term * exposure_now();
             if (dig_held && (params.lighting & LIGHTING_FILTER_OFF) != 0u) {
@@ -660,7 +666,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         pair = vec4<f32>(fx.x, pair.y, fx.x, fx.y);
     }
     if (no_ray) {
-        let t_nr = sky_baked_term(store_head(), nr_voxel, nr_face, pair.x, rec, nr_nf);
+        let t_nr = sky_baked_term(store_head(), nr_voxel, nr_face, pair.x, nr_tint, rec, nr_nf);
         let cur_acc = accum.xyz + t_nr * exposure_now();
         let fading = pair.w > seed.w + 0.5 || hp.w > seed.w + 0.5;
         let em_chg = (params.lighting & LIGHTING_EMISSION_CHANGED) != 0u;
@@ -689,7 +695,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // term's form with the pair's mean as the face's own visibility, carried by the stored
         // part as the baked term is. With the filter off the composite adds `sky_pair_term`
         // from the pair, so the stored part carries the difference.
-        let t_baked = sky_baked_term(store_head(), rec_voxel, rec_dir, pair.x, rec, rec_nf) * exposure_now();
+        let t_baked = sky_baked_term(store_head(), rec_voxel, rec_dir, pair.x, rec_tint, rec, rec_nf) * exposure_now();
         if ((params.lighting & LIGHTING_FILTER_OFF) != 0u) {
             accum = vec4<f32>(max(accum.xyz + t_baked - t_sky, vec3<f32>(0.0)), accum.w);
         } else {

@@ -24,29 +24,17 @@
 // only by the order of its float sums (the round's largest luminance is the earliest sample's on a
 // tie, as in turn). The entries span the dispatch's x then y: entry = y * BAKE_ROW + x.
 //
-// Under a sky (`job.sky` bit 0, ADR-0070) a face's samples below `sky_n` each also draw one
-// sky ray from the sample's point (light.wgsl's `sky_ray`, the light pass's): cosine-weighted
+// Under a sky (`job.sky` bit 0, ADR-0070, ADR-0131) a face's samples below `sky_n` each also
+// draw one sky ray from the sample's point (light.wgsl's `sky_ray_rgb`): cosine-weighted
 // about the face's 27-count gradient normal (`gradient27_normal` of the face's voxel, the face's
 // normal where it vanishes; lane 0 reads it once an entry) and lifted LIFT voxels along it,
 // through the frame's shadow walk (its coarse mode and shadow styles from `job.sky`'s bits 1
 // and 2), capped at `job.radius`: a ray that finds no rock reached the sky iff it ended above
 // its column's top (`sky_ray_open`; with bit 3, a reading hook, any end is sky); one pointing
-// below the horizon is blocked. A ray that passed SHADOW_ABSORB materials (walk.wgsl's `absorb_on`) counts as
-// open with probability its transmittance. The sky ray draws its own dimensions, so the emissive
-// sums are the same with the sky on and off. `sky_open` returns the round's open rays.
-//
-// Under a key light (`job.key` 1, ADR-0079) a face's samples below `key_n` each also draw one
-// ray from the sample's point toward a uniform point of the light's disc (`disc_direction`
-// about `job.key_dir`, radius `job.key_radius`), through the same shadow walk as the sky rays,
-// capped at `job.radius`, read by the sky rays' clause (`sky_ray_open`, ADR-0084): a ray that
-// finds no rock reached the light iff it ended (at its cap, on entering an absent chunk or on
-// leaving the window) at or above its column's top, so a ray that ends in air under a roof is
-// unlit (with `job.sky` bit 3, the reading hook, any end is lit); counted open with probability its transmittance through SHADOW_ABSORB materials. A face that looks away from the light (`n . l <= 0`) is
-// unlit and draws none. Its dimensions are its own, so the emissive and sky sums are the same
-// with the key light on and off. `key_open` returns the round's open rays.
-//
-// A key-only job's entry (`face` bit 8, FACE_KEY_ONLY: `bake::FACE_KEY_ONLY`, ADR-0079) draws
-// the key ray alone at each sample: no sky ray and no emissive candidate, its sums 0.
+// below the horizon is blocked. Unglazed rays execute zero `tlookup` steps and add neutral
+// `vec3(tr)`; rays crossing `TRANSLUCENT` glass add metric RGB `tr * T(L)`. The sky ray draws
+// its own dimensions, so the emissive sums are the same with the sky on and off.
+// `sky_open_{r,g,b}` return the round's RGB transmittance sums.
 //
 // Each sample is the light pass's estimate at a uniform point of the face with the face's normal, times the window `(1 - (d / L)^4)^2`, d the distance from the point to the kept
 // emitter point and L `job.radius` in voxels: it falls to 0 at L, so the table's edge is no seam.
@@ -59,21 +47,16 @@ struct BakeJob {
     clamp: u32,
     // The sky rays' bits (`bake::BAKE_SKY_ON`, `_COARSE`, `_STYLES`); 0 draws none.
     sky: u32,
-    // 1: the key rays are drawn toward `key_dir`'s disc of `key_radius` radians.
-    key: u32,
+    _pad1: u32,
     _pad2: u32,
     _pad3: u32,
-    key_dir_x: f32,
-    key_dir_y: f32,
-    key_dir_z: f32,
-    key_radius: f32,
 };
 
 struct BakeFace {
     voxel_x: i32,
     voxel_y: i32,
     voxel_z: i32,
-    // The face (0..5), with FACE_KEY_ONLY.
+    // The face (0..5).
     face: u32,
     first: u32,
     samples: u32,
@@ -93,24 +76,17 @@ struct BakeFace {
     ray_len: f32,
     // In: the entry's job slot in `tables`.
     slot: u32,
-    // Out: the round's continuous transmittance sum of sky rays that reached the sky.
-    sky_open: f32,
+    // Out: the round's continuous RGB transmittance sum of sky rays that reached the sky (red).
+    sky_open_r: f32,
     // In: the face's samples below this index draw a sky ray.
     sky_n: u32,
-    // Out: the round's key light rays that reached the light's disc.
-    key_open: u32,
-    // In: the face's samples below this index draw a key light ray.
-    key_n: u32,
+    // Out: the round's continuous RGB transmittance sum of sky rays (green, blue; ADR-0131).
+    sky_open_g: f32,
+    sky_open_b: f32,
 };
-
-// `BakeFace.face`'s flag of a key-only job's entry.
-const FACE_KEY_ONLY: u32 = 256u;
 
 // The random-number dimensions of a sample's sky ray, two, above the candidates'.
 const BAKE_SKY_DIM: u32 = 1002u;
-
-// The random-number dimensions of a sample's key light ray, three, above the sky ray's.
-const BAKE_KEY_DIM: u32 = 1005u;
 
 @group(3) @binding(0) var<uniform> job: BakeJob;
 @group(3) @binding(1) var<storage, read_write> faces: array<BakeFace>;
@@ -146,8 +122,7 @@ var<workgroup> red_best_at: array<u32, 64>;
 var<workgroup> red_material: array<u32, 64>;
 var<workgroup> red_rays: array<u32, 64>;
 var<workgroup> red_len: array<f32, 64>;
-var<workgroup> red_sky: array<f32, 64>;
-var<workgroup> red_key: array<u32, 64>;
+var<workgroup> red_sky: array<vec3<f32>, 64>;
 var<workgroup> red_samples: u32;
 // The entry's sky ray normal, lane 0's `gradient27_normal`.
 var<workgroup> red_normal: vec3<f32>;
@@ -170,9 +145,8 @@ fn bake_round(
     reset_walk();
     let v = vec3<i32>(f.voxel_x, f.voxel_y, f.voxel_z);
     let face = f.face & 7u;
-    let key_only = (f.face & FACE_KEY_ONLY) != 0u;
     let nf = face_dir(face);
-    let sky_on = !key_only && (job.sky & 1u) != 0u;
+    let sky_on = (job.sky & 1u) != 0u;
     if (lane == 0u) {
         red_samples = f.samples;
         red_normal = nf;
@@ -193,10 +167,7 @@ fn bake_round(
     var best_material = 0u;
     var rays = 0u;
     var ray_len = 0.0;
-    var sky_open = 0.0;
-    var key_open = 0u;
-    let key_dir = vec3<f32>(job.key_dir_x, job.key_dir_y, job.key_dir_z);
-    let key_faces = job.key != 0u && dot(nf, key_dir) > 0.0;
+    var sky_open = vec3<f32>(0.0);
     let sky_coarse = (job.sky & 2u) != 0u;
     let sky_styles = (job.sky & 4u) != 0u;
     let sky_end = (job.sky & 8u) != 0u;
@@ -212,7 +183,7 @@ fn bake_round(
             let v0 = f32(hash_u32(stream ^ 0x6C62272Eu) >> 8u) / 16777216.0;
             let su = fract(u0 + s_idx * 0.7548776662);
             let sv = fract(v0 + s_idx * 0.5698402910);
-            let tr = sky_ray(
+            let tr = sky_ray_rgb(
                 p,
                 nf,
                 g,
@@ -224,31 +195,10 @@ fn bake_round(
                 sky_styles,
                 sky_end,
             );
-            // Accumulate continuous transmittance directly (no Russian roulette) so low-transmittance
-            // stained glass and foliage do not inject Bernoulli coin-flip variance (Plan 0155 Phase 4b).
-            sky_open += clamp(tr, 0.0, 1.0);
-        }
-        if (key_faces && f.first + s < f.key_n) {
-            let d = disc_direction(key_dir, job.key_radius, rand(px, BAKE_KEY_DIM), rand(px, BAKE_KEY_DIM + 1u));
-            let ko = shadow_origin(p, nf);
-            absorb_on = sky_styles;
-            absorb_tau = 0.0;
-            let lit = sky_ray_open(ko, d, job.radius, sky_coarse, sky_styles, sky_end);
-            let saw_t = walk.saw_translucent;
-            let end_t = min(max(dot(march_end - ko, d), 0.0), job.radius);
-            absorb_on = false;
-            if (lit) {
-                var tr = exp(-absorb_tau);
-                if (saw_t && params.translucent_layers > 0u) {
-                    tr *= luminance(translucent_transmit(ko, d, end_t));
-                }
-                if (tr >= 1.0 || (tr > 0.0 && rand(px, BAKE_KEY_DIM + 2u) < tr)) {
-                    key_open += 1u;
-                }
-            }
-        }
-        if (key_only) {
-            continue;
+            // Accumulate continuous RGB transmittance directly (no Russian roulette) so
+            // low-transmittance stained glass and foliage do not inject Bernoulli coin-flip
+            // variance (Plan 0155 Phase 4b, ADR-0131).
+            sky_open += clamp(tr, vec3<f32>(0.0), vec3<f32>(1.0));
         }
         let r = draw_candidates(px, p, nf);
         if (!(r.w_sum > 0.0 && r.target_pdf > 0.0 && r.m > 0.0)) {
@@ -291,7 +241,6 @@ fn bake_round(
     red_rays[lane] = rays;
     red_len[lane] = ray_len;
     red_sky[lane] = sky_open;
-    red_key[lane] = key_open;
     for (var stride = BAKE_LANES / 2u; stride > 0u; stride >>= 1u) {
         workgroupBarrier();
         if (lane < stride) {
@@ -302,7 +251,6 @@ fn bake_round(
             red_rays[lane] += red_rays[o];
             red_len[lane] += red_len[o];
             red_sky[lane] += red_sky[o];
-            red_key[lane] += red_key[o];
             let b = red_best[o];
             let b_at = red_best_at[o];
             if (b > red_best[lane] || (b == red_best[lane] && b_at < red_best_at[lane])) {
@@ -326,7 +274,8 @@ fn bake_round(
     f.best_material = red_material[0];
     f.rays = red_rays[0];
     f.ray_len = red_len[0];
-    f.sky_open = red_sky[0];
-    f.key_open = red_key[0];
+    f.sky_open_r = red_sky[0].x;
+    f.sky_open_g = red_sky[0].y;
+    f.sky_open_b = red_sky[0].z;
     faces[at] = f;
 }

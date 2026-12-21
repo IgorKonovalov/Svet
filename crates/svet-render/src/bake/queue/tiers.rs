@@ -200,11 +200,10 @@ impl BakeQueue {
                 .map(|(&c, _)| c),
         );
         // A chunk in a job still waits for its light: one with no block or a lesser one, not
-        // a dig's or a key-only re-bake's.
+        // a dig's.
         for c in self.lp.chunks().map(|c| c.0) {
             if in_view(c)
                 && !self.dig_open.contains_key(&c)
-                && !self.keys.holds(&c)
                 && (!store.blocks.contains_key(&c) || self.lesser(store, c))
             {
                 set.insert(c);

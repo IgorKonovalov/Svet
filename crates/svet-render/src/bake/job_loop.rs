@@ -467,7 +467,6 @@ impl JobLoop {
             seed: settings.seed,
             clamp: settings.clamp,
             sky: run.sky,
-            key: run.key,
             timer: settings.timer.clone(),
         });
         self.in_flight.push_back(Planned { entries });
@@ -664,7 +663,6 @@ impl JobLoop {
                     report.ray_len += f64::from(f32::from_bits(words[16]));
                     report.samples += u64::from(samples);
                     report.sky_rays += u64::from(samples.min(s.sky_n.saturating_sub(words[4])));
-                    report.key_rays += u64::from(samples.min(s.key_n.saturating_sub(words[4])));
                     s.add(words, samples);
                     if settings.probe().snapshots.contains(&s.n) {
                         let (a, b) = (s.mean(s.sum), s.mean(s.clamped));
@@ -807,8 +805,6 @@ pub(super) struct OpenJob {
     pub(super) faces: ChunkFaces,
     pub(super) first_word: u64,
     pub(super) kept_bricks: KeptBricks,
-    /// [`Job::key_only`].
-    pub(super) key_only: bool,
     /// Whether the job draws its own count ([`Job::brick_samples`], the coarse pass): its
     /// samples' class in [`SubmitDone::class_samples`].
     pub(super) own_count: bool,
@@ -841,7 +837,6 @@ impl JobCtx<'_, '_> {
             kept_bricks,
             samples: _,
             brick_samples,
-            key_only,
             tier,
             class,
         } = job;
@@ -854,8 +849,7 @@ impl JobCtx<'_, '_> {
         let mut states: Vec<FaceState> = Vec::with_capacity(faces.faces());
         for (brick_at, keys) in &faces.bricks {
             let b = brick_of_slot(usize::from(*brick_at));
-            // A key-only job keeps every record's other words and draws every face's key rays.
-            let record_kept = !key_only && kept_bricks.contains_key(brick_at);
+            let record_kept = kept_bricks.contains_key(brick_at);
             // A brick-level direction's samples, spread over its faces, a translucent voxel's
             // among them.
             let mut per_dir = [0u32; 6];
@@ -887,20 +881,12 @@ impl JobCtx<'_, '_> {
                 };
                 let wanted = in_subset
                     && !record_kept
-                    && (!key_only || self.run.key.is_some())
                     && self
                         .settings
                         .probe()
                         .filter
                         .as_ref()
                         .is_none_or(|f| f(voxel, face));
-                let key_n = if self.run.key.is_some() {
-                    KEY_BAKE_RAYS.div_ceil(drawn[d].max(1)).min(n)
-                } else {
-                    0
-                };
-                // A key-only face draws its key rays and stops.
-                let n = if key_only { key_n } else { n };
                 states.push(FaceState {
                     voxel,
                     face,
@@ -915,7 +901,7 @@ impl JobCtx<'_, '_> {
                     material: 0,
                     snapshots: Vec::new(),
                     done: !wanted,
-                    sky_n: if self.run.sky & BAKE_SKY_ON != 0 && !key_only {
+                    sky_n: if self.run.sky & BAKE_SKY_ON != 0 {
                         let rays = if tier == TIER_FAR {
                             SKY_FAR_RAYS
                         } else {
@@ -925,10 +911,7 @@ impl JobCtx<'_, '_> {
                     } else {
                         0
                     },
-                    sky_open: 0.0,
-                    key_n,
-                    key_open: 0,
-                    key_only,
+                    sky_open: [0.0; 3],
                 });
             }
         }
@@ -938,7 +921,6 @@ impl JobCtx<'_, '_> {
             faces,
             first_word,
             kept_bricks,
-            key_only,
             own_count,
             tier,
             class,
@@ -992,19 +974,17 @@ impl JobCtx<'_, '_> {
                     clamp,
                     cell,
                     self.run.sky & BAKE_SKY_ON != 0,
-                    self.run.key.is_some(),
                     job.tier,
                 )
             };
             let record = match job.kept_bricks.get(slot) {
-                Some(kept) if job.key_only && self.run.key.is_some() => key_rebaked(kept, &baked()),
                 Some(kept) => kept.clone(),
                 None => baked(),
             };
             block.extend(record);
         }
         debug_assert_eq!(block.len() as u64, words);
-        if self.run.sky & BAKE_SKY_ON != 0 && !job.key_only {
+        if self.run.sky & BAKE_SKY_ON != 0 {
             let coarse_or_far = job.tier == TIER_FAR || job.own_count;
             smooth_block_sky(
                 &mut block,
@@ -1014,8 +994,6 @@ impl JobCtx<'_, '_> {
                 coarse_or_far,
             );
         }
-        // The sun its key words were baked under: a ring job's kept bricks may be older.
-        block[KEY_SUN_AT as usize] = self.run.key.map_or(0, |(d, _)| pack_direction(d));
         report.faces += job.states.iter().filter(|s| s.n > 0).count() as u64;
         if self.settings.probe().keep_faces {
             report

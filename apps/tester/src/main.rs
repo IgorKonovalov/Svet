@@ -30,7 +30,7 @@ use svet_tester::run::{
     Outcome, Output, Profile, ReportDir, RunSpec, child_command, fly_args, flythrough_beside,
     logged_command, report_name, run_child, utc_stamp,
 };
-use svet_tester::system::{SystemInfo, adapters, displays};
+use svet_tester::system::{SystemInfo, adapters, displays, folder_opener_for};
 
 /// Glyph pixels per target pixel of the menu's text.
 const TEXT_SCALE: u32 = 2;
@@ -362,11 +362,7 @@ impl Launcher {
 }
 
 fn open_folder(path: &Path) {
-    let opener = if cfg!(windows) {
-        "explorer"
-    } else {
-        "xdg-open"
-    };
+    let opener = folder_opener_for(std::env::consts::OS);
     if let Err(e) = Process::new(opener).arg(path).spawn() {
         eprintln!("svet-tester: {opener} {}: {e}", path.display());
     }

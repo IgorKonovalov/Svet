@@ -1732,4 +1732,197 @@ mod reading {
             );
         }
     }
+
+    /// Runs one 2 km jump fill episode for [`jump_2km_fill`].
+    #[allow(
+        clippy::disallowed_methods,
+        clippy::too_many_arguments,
+        reason = "manual timing reading helper in mod reading"
+    )]
+    fn jump_2km_scene<S: svet_world::WorldSource + Send + Sync + 'static>(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        adapter: &str,
+        workers: usize,
+        name: &str,
+        table: svet_world::MaterialTable,
+        source: std::sync::Arc<S>,
+        pose_a: [f32; 5],
+        pose_b: [f32; 5],
+    ) {
+        use std::sync::Arc;
+        use std::time::{Duration, Instant};
+        use svet_render::{Profile, bake::ChunkWork};
+        use svet_runtime::far::{
+            FarFillTimes, R_CLIP, VIEW_MARGIN_DEG, clip_residency, far_mirror_config, stream_view,
+            switch_t,
+        };
+        use svet_runtime::startup::far_ground;
+        use svet_world::persist::PersistConfig;
+        use svet_world::stream::{Footprint, Residency, StreamConfig, Streamer, chunks_in_ball};
+
+        let size = [1920u32, 1080];
+        let pace = Duration::from_micros(16_667);
+        let cam_of = |[x, y, z, yaw, pitch]: [f32; 5]| svet_render::Camera {
+            position: svet_render::glam::Vec3::new(x, y, z),
+            yaw: yaw.to_radians(),
+            pitch: pitch.to_radians(),
+            vfov: 70.0_f32.to_radians(),
+        };
+        let cam_a = cam_of(pose_a);
+        let cam_b = cam_of(pose_b);
+        let eye_a = VoxelCoord([pose_a[0] as i32, pose_a[1] as i32, pose_a[2] as i32]);
+        let eye_b = VoxelCoord([pose_b[0] as i32, pose_b[1] as i32, pose_b[2] as i32]);
+        let clip = clip_residency(Profile::Floor);
+        let residency = Residency {
+            r_full: 16,
+            r_lod: 16,
+            hysteresis: 1,
+            clip: Some(clip),
+        };
+        let switch = switch_t(residency.r_full, clip.r_clip, clip.levels);
+        let (_, mut res) = World::new(&table).into_writer();
+        let world = Arc::clone(res.world());
+        let mut streamer = Streamer::new(
+            source,
+            StreamConfig {
+                residency,
+                workers,
+                persist: PersistConfig::default(),
+            },
+        );
+        let work = ChunkWork::new(&world.materials());
+        streamer.set_prep(Some(Arc::new(work)));
+        streamer.set_priority(Some(Footprint { half: 1, reach: 4 }));
+        let mut gpu = GpuWorld::with_config(
+            device,
+            queue,
+            far_mirror_config(
+                GpuWorldConfig {
+                    budget_bytes: 512 << 20,
+                    sync_budget_time: Some(Duration::from_millis(6)),
+                    ..GpuWorldConfig::new(MirrorWindow::Follow {
+                        side: 2 * (residency.r_full + 1) + 1,
+                    })
+                },
+                Profile::Floor,
+            ),
+        );
+        gpu.set_focus(eye_a);
+        gpu.set_far(clip.levels, switch);
+
+        // Warm up pose A: coarsest in view mirrored so the jump evicts a live far field.
+        let view_a = stream_view(&cam_a, size, VIEW_MARGIN_DEG);
+        let tight_a = stream_view(&cam_a, size, 0.0);
+        let mut warm_l3 = far_ground(3, R_CLIP, eye_a, &tight_a);
+        streamer.set_view(Some(view_a));
+        while !warm_l3.is_empty() {
+            streamer.update(&[eye_a]);
+            let ev = streamer.poll(&mut res);
+            gpu.apply_events(&ev);
+            gpu.set_focus(eye_a);
+            svet_render::test_support::sync_now(&mut gpu, &world).expect("mirror fits");
+            warm_l3.retain(|&at| !svet_render::debug::clip_mirrored(&gpu, at));
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let cols_before = svet_render::debug::far_stats(&gpu).map_or(0, |s| s.columns_written);
+
+        // Execute 2 km jump to pose B and time in-view + per-level full-ball fill.
+        let view_b = stream_view(&cam_b, size, VIEW_MARGIN_DEG);
+        let tight_b = stream_view(&cam_b, size, 0.0);
+        let mut in_view: [Vec<_>; 3] =
+            std::array::from_fn(|i| far_ground((i + 1) as u8, R_CLIP, eye_b, &tight_b));
+        let in_view_totals = [in_view[0].len(), in_view[1].len(), in_view[2].len()];
+        let mut in_view_ms: [Option<u64>; 3] = [None; 3];
+        let mut fill_times = FarFillTimes::default();
+        let ball = chunks_in_ball(R_CLIP) as usize;
+        let t0 = Instant::now();
+        streamer.set_view(Some(view_b));
+        let mut frames = 0u32;
+        loop {
+            let frame_t = Instant::now();
+            streamer.update(&[eye_b]);
+            let ev = streamer.poll(&mut res);
+            gpu.apply_events(&ev);
+            gpu.set_focus(eye_b);
+            svet_render::test_support::sync_now(&mut gpu, &world).expect("mirror fits");
+            frames += 1;
+            let ms = t0.elapsed().as_millis() as u64;
+            for l in 0..3 {
+                if in_view_ms[l].is_none() {
+                    in_view[l].retain(|&at| !svet_render::debug::clip_mirrored(&gpu, at));
+                    if in_view[l].is_empty() {
+                        in_view_ms[l] = Some(ms);
+                    }
+                }
+            }
+            if let Some(pending) = gpu.far_pending_by_level() {
+                let st = streamer.stats();
+                fill_times.record(clip.levels, ball, st.resident_clip, pending, ms);
+            }
+            if fill_times.level_ms.iter().all(Option::is_some) || ms >= 90_000 {
+                break;
+            }
+            if let Some(rem) = pace.checked_sub(frame_t.elapsed()) {
+                std::thread::sleep(rem);
+            }
+        }
+        let st_after = svet_render::debug::far_stats(&gpu).expect("far stats");
+        let cols_jump = st_after.columns_written.saturating_sub(cols_before);
+        let all_view_ms = in_view_ms.iter().flatten().copied().max();
+        println!(
+            "jump_2km [{name}] ({adapter}, {workers}w, {frames}f): in_view_totals={in_view_totals:?} | coarsest(L3)_view={:?} ms, all_view={all_view_ms:?} ms (L1={:?}, L2={:?}, L3={:?}) | balls: {} | columns_written={cols_jump}, uploaded={}, free={}, deferred={}",
+            in_view_ms[2],
+            in_view_ms[0],
+            in_view_ms[1],
+            in_view_ms[2],
+            fill_times.format_levels(clip.levels),
+            st_after.uploaded,
+            st_after.free,
+            st_after.deferred_syncs,
+        );
+    }
+
+    /// Plan 0161 Phase 3 reading: measures post-jump fill times after a 2 km (`+20 000` voxel)
+    /// focus jump on both `outdoor` (sparse trees) and `ruins` (vegetated canyon) at `Floor`
+    /// (`1920x1080`, `r_full=16`, `r_clip=22`, 3 clip levels, 6 ms sync budget): coarsest
+    /// in-view (`<= 3 s` bar), every level in-view (`<= 25 s` bar), per-level full balls
+    /// (`FarFillTimes`), and `columns_written`. Run in release on RTX:
+    /// `SVET_TEST_ADAPTER=rtx cargo test --release -p flythrough --test gpu_far_field reading::jump_2km_fill -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn jump_2km_fill() {
+        use std::sync::Arc;
+        let Some((device, queue, adapter)) = reading_device(768 << 20) else {
+            return;
+        };
+        let workers = svet_render::ThreadPlan::here(None).workers;
+        let outdoor_src = Arc::new(flythrough::trees::ForestSource::new(
+            flythrough::outdoor::OutdoorSource::new(1),
+            flythrough::trees::TreeDensity::Sparse,
+        ));
+        jump_2km_scene(
+            &device,
+            &queue,
+            &adapter,
+            workers,
+            "outdoor",
+            flythrough::outdoor_materials(),
+            outdoor_src,
+            [0.0, 0.0, 180.0, 0.0, -12.0],
+            [20_000.0, 0.0, 180.0, 0.0, -12.0],
+        );
+        let ruins_src = Arc::new(ruins::vegetated(ruins::RuinsSource::standalone(1)));
+        jump_2km_scene(
+            &device,
+            &queue,
+            &adapter,
+            workers,
+            "ruins",
+            ruins::materials(),
+            ruins_src,
+            [-3449.9, 2930.7, 842.0, 327.0, -15.0],
+            [16550.1, 2930.7, 842.0, 327.0, -15.0],
+        );
+    }
 }

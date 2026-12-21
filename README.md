@@ -27,15 +27,15 @@ Svet streams worlds of small voxels you dig, fill and stamp at runtime. Near vox
 
 ### Pre-built tester build (no Rust toolchain needed)
 
-Download the Linux or Windows archive from **[GitHub Releases](https://github.com/IgorKonovalov/Svet/releases)**, unpack it, and run `svet-tester` to open every scene interactively or run the camera-path benchmark suite.
+Download the Linux, Windows or macOS archive from **[GitHub Releases](https://github.com/IgorKonovalov/Svet/releases)**, unpack it, and run `svet-tester` to open every scene interactively or run the camera-path benchmark suite.
 
 ### Build from source
 
-Supports **Linux** (`clang`, `mold`, Vulkan, Wayland/X11, ALSA, `libudev`; packages in [docs/development.md](docs/development.md#building)) and **Windows** (Vulkan/DX12 + MSVC). **macOS is not supported.** Rust `1.97.1` is pinned in [`rust-toolchain.toml`](rust-toolchain.toml).
+Supports **Linux** (`clang`, `mold`, Vulkan, Wayland/X11, ALSA, `libudev`; packages in [docs/development.md](docs/development.md#building)), **Windows** (Vulkan/DX12 + MSVC) and **macOS 13+** (Metal on Apple Silicon and Intel). Rust `1.97.1` is pinned in [`rust-toolchain.toml`](rust-toolchain.toml).
 
 ```sh
 cargo run --release -p flythrough -- --source ruins --shot canyon --time 09:00                           # eroded canyon & ruins
-cargo run --release -p flythrough -- --source outdoor --trees forest --tree-form grown --woods biomes    # grown woods over 1 km hills
+cargo run --release -p flythrough -- --source outdoor --trees forest --woods biomes                      # grown woods over 1 km hills
 cargo run --release -p flythrough -- --source outdoor --castle-shot approach --time 12:00                # Gothic church & fortress
 cargo run --release -p flythrough -- --source showcase --shot hall                                       # glowing ores & crystals
 cargo run --release -p svet-editor -- --source ruins                                                     # egui editor around the view
@@ -56,7 +56,7 @@ Keys: `WASD` + mouse fly (`Shift` faster) · Left/Right click dig/fill · `Tab` 
 </tr>
 <tr>
 <td width="50%"><img src="docs/images/hills-sunset.webp" alt="Low-sun 17:30 light over rolling hills, golden mist and 1 km forest horizon" width="100%"><br><sub><b>Low-sun 1 km far field</b> — golden-hour ridge shadows across three clipmap levels (<code>--spawn vista --time 17:30</code>).</sub></td>
-<td width="50%"><img src="docs/images/woods-dawn.webp" alt="Grown voxel grove at 07:00 in golden morning sun with ground mist" width="100%"><br><sub><b>Grown woods &amp; biomes</b> — space-colonisation trees and dawn mist (<code>--tree-form grown --woods biomes --spawn grove --time 07:00</code>).</sub></td>
+<td width="50%"><img src="docs/images/woods-dawn.webp" alt="Grown voxel grove at 07:00 in golden morning sun with ground mist" width="100%"><br><sub><b>Grown woods &amp; biomes</b> — space-colonisation trees and dawn mist (<code>--woods biomes --spawn grove --time 07:00</code>).</sub></td>
 </tr>
 </table>
 

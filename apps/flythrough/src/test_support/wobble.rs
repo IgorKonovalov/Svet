@@ -51,13 +51,13 @@ impl Arm {
     }
 }
 
-/// The forest of seed 1 at `LEAF_FILL` over the chunks within 1 of the spawn's in x and y, the
+/// The grown forest of seed 1 over the chunks within 1 of the spawn's in x and y, the
 /// spawn's and the one under it in z, mirrored whole; the spawn's camera at pitch -4 degrees.
 pub fn forest() -> Option<(Rig, Camera)> {
     use crate::outdoor::{OutdoorSource, Spawn};
-    use crate::trees::{ForestSource, LEAF_FILL, TreeDensity};
+    use crate::trees::TreeDensity;
     use svet_world::{ChunkExtent, World};
-    let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
+    let source = super::grown_set::forest(OutdoorSource::new(1), TreeDensity::Forest);
     let (eye, facing) = source.base().spawn(Spawn::Forest);
     let c = eye.chunk().0;
     let extent = ChunkExtent::new(

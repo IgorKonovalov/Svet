@@ -117,42 +117,55 @@ impl GpuWorld {
         self.write_marks(far);
     }
 
-    /// Writes level `k`'s column tile at `col` if it lies in the window: merges its clip chunks'
-    /// sheets, updates its absent mark, records the write in `SunTerms` and clears its level
-    /// store texels when its texels or mark changed. Returns whether a tile was written.
+    /// Flushes level `k`'s column tile at `col` if it lies in the window: merges its clip chunks'
+    /// sheets top-down, skips the GPU `level_columns` tile write when the merged top texels match
+    /// what is already in the wrapped slot (Plan 0161 Phase 3), updates its absent mark, and
+    /// notifies `SunTerms` / clears its level store texels only when the slot column, texels or
+    /// mark changed. Returns whether any GPU texture write ran (tile upload or store clear).
     fn flush_column(&mut self, far: &mut FarState, k: u8, col: [i32; 2], w: i32) -> bool {
         let l = usize::from(k) - 1;
         let min = far.min[l];
         if k > far.levels || !in_window([col[0], col[1], min[2]], min, w) {
             return false;
         }
-        let mut tile = [COLUMN_NONE; SHEET_CELLS];
-        if let Some(s) = far.sheets[l].get(&col) {
-            for sheet in s.values() {
-                for (t, v) in tile.iter_mut().zip(sheet.iter()) {
-                    *t = (*t).max(*v);
-                }
-            }
-            if s.is_empty() {
-                far.sheets[l].remove(&col);
-            }
+        if far.sheets[l].get(&col).is_some_and(BTreeMap::is_empty) {
+            far.sheets[l].remove(&col);
         }
-        columns::write_level_tile(&self.queue, &self.level_columns, w, l as u32, col, &tile);
         let marked = self.column_marked(far, k, col);
         let i = mark_slot(k, col, w);
-        if far.marks[i as usize] != u32::from(marked) {
+        let mark_changed = far.marks[i as usize] != u32::from(marked);
+        if mark_changed {
             far.marks[i as usize] = u32::from(marked);
             far.marks_dirty.push(i);
         }
-        if self.sun_terms().written_marked(
-            super::super::sun_term::SunTile { layer: k, col },
-            &tile,
-            marked,
-        ) {
-            columns::clear_level_store_tile(&self.queue, &self.level_store, w, l as u32, col);
+        let sheets = far.sheets[l].get(&col);
+        let queue = &self.queue;
+        let level_columns = &self.level_columns;
+        let res = far.column_cache.flush_column(
+            k,
+            col,
+            mark_changed,
+            sheets.into_iter().flat_map(BTreeMap::values),
+            |tile| {
+                columns::write_level_tile(queue, level_columns, w, l as u32, col, tile);
+            },
+        );
+        if res.wrote_tile {
+            far.stats.columns_written += 1;
         }
-        far.stats.columns_written += 1;
-        true
+        let mut cleared_store = false;
+        if res.notify_sun
+            && self.sun_terms().written_marked_version(
+                super::super::sun_term::SunTile { layer: k, col },
+                res.version,
+                res.high,
+                marked,
+            )
+        {
+            columns::clear_level_store_tile(&self.queue, &self.level_store, w, l as u32, col);
+            cleared_store = true;
+        }
+        res.wrote_tile || cleared_store
     }
 
     /// Whether level `k`'s column `col` carries the absent mark: a clip chunk of the column

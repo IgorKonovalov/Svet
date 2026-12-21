@@ -72,6 +72,7 @@ const FLOAT_EXEMPT = [
   "crates/svet-world/src/material.rs",
   "crates/svet-world/src/census.rs",
   "crates/svet-world/src/stream/",
+  "crates/svet-sim/src/scale.rs",
   "crates/svet-assets/src/vox.rs",
   "crates/svet-assets/src/materials.rs",
   "crates/svet-assets/src/rows.rs",

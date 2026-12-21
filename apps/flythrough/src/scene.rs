@@ -240,7 +240,12 @@ pub fn outdoor_materials() -> MaterialTable {
         t.push(row("leaf 3", [0.09, 0.22, 0.11])),
         crate::outdoor::LEAF_3
     );
-    for (i, (name, albedo)) in SPECIES_ROWS.iter().chain(&GROUND_ROWS).enumerate() {
+    for (i, (name, albedo)) in SPECIES_ROWS
+        .iter()
+        .chain(&GROUND_ROWS)
+        .chain(&EXTRA_SPECIES_ROWS)
+        .enumerate()
+    {
         assert_eq!(
             usize::from(t.push(row(name, *albedo))),
             usize::from(crate::outdoor::LEAF_3) + 1 + i
@@ -258,6 +263,32 @@ pub const GROUND_ROWS: [(&str, [f32; 3]); 5] = [
     ("dry grass", [0.36, 0.34, 0.16]),
     ("flower yellow", [0.80, 0.72, 0.30]),
     ("flower violet", [0.70, 0.62, 0.78]),
+];
+
+/// Additional pine and broadleaf species' leaf palettes appended after [`GROUND_ROWS`]
+/// (`outdoor::PINE_LEAVES` through `outdoor::BLUE_SPRUCE_LEAVES`, Plan 0159).
+pub const EXTRA_SPECIES_ROWS: [(&str, [f32; 3]); 21] = [
+    ("scots pine leaf 1", [0.07, 0.18, 0.09]),
+    ("scots pine leaf 2", [0.09, 0.21, 0.10]),
+    ("scots pine leaf 3", [0.05, 0.14, 0.08]),
+    ("lodgepole pine leaf 1", [0.09, 0.20, 0.07]),
+    ("lodgepole pine leaf 2", [0.12, 0.23, 0.08]),
+    ("lodgepole pine leaf 3", [0.07, 0.16, 0.06]),
+    ("scrub pine leaf 1", [0.13, 0.20, 0.10]),
+    ("scrub pine leaf 2", [0.16, 0.23, 0.11]),
+    ("scrub pine leaf 3", [0.10, 0.16, 0.09]),
+    ("birch leaf 1", [0.22, 0.34, 0.08]),
+    ("birch leaf 2", [0.29, 0.36, 0.09]),
+    ("birch leaf 3", [0.17, 0.28, 0.07]),
+    ("willow leaf 1", [0.16, 0.28, 0.13]),
+    ("willow leaf 2", [0.20, 0.32, 0.15]),
+    ("willow leaf 3", [0.12, 0.23, 0.11]),
+    ("oak leaf 1", [0.10, 0.22, 0.06]),
+    ("oak leaf 2", [0.15, 0.24, 0.06]),
+    ("oak leaf 3", [0.07, 0.17, 0.05]),
+    ("blue spruce leaf 1", [0.10, 0.23, 0.21]),
+    ("blue spruce leaf 2", [0.15, 0.29, 0.26]),
+    ("blue spruce leaf 3", [0.07, 0.18, 0.17]),
 ];
 
 /// The species' rows appended after `leaf 3` ([`outdoor_materials`]): five palettes of three
@@ -329,19 +360,35 @@ impl LeafShadow {
 
 /// The renderer's style words for [`outdoor_materials`] (`Frame::set_material_styles`):
 /// `SHADOW_AS_BRICK` on every row of `outdoor::ALL_LEAF_ROWS` under [`LeafShadow::Brick`],
-/// `shadow_absorb(LEAF_SIGMA)` under [`LeafShadow::Absorb`], none under [`LeafShadow::Voxel`].
-pub fn outdoor_styles(leaf: LeafShadow) -> Vec<u32> {
-    let word = match leaf {
+/// `shadow_absorb(LEAF_SIGMA)` under [`LeafShadow::Absorb`], and `SMOOTH_NORMAL` when
+/// `smooth_foliage` is set (`Profile::Rich` only, ADR-0090, Plan 0159). Never sets any style
+/// bit on rock, bark, soil, or masonry.
+pub fn outdoor_styles_for(leaf: LeafShadow, smooth_foliage: bool) -> Vec<u32> {
+    let shadow = match leaf {
         LeafShadow::Brick => svet_render::settings::SHADOW_AS_BRICK,
         LeafShadow::Absorb => svet_render::settings::shadow_absorb(LEAF_SIGMA),
-        LeafShadow::Voxel => return Vec::new(),
+        LeafShadow::Voxel => 0,
     };
+    let smooth = if smooth_foliage {
+        svet_render::settings::SMOOTH_NORMAL
+    } else {
+        0
+    };
+    let word = shadow | smooth;
+    if word == 0 {
+        return Vec::new();
+    }
     let rows = crate::outdoor::ALL_LEAF_ROWS;
     let mut v = vec![0; rows.iter().map(|&m| usize::from(m)).max().unwrap_or(0) + 1];
     for m in rows {
         v[usize::from(m)] = word;
     }
     v
+}
+
+/// [`outdoor_styles_for`] without smooth foliage normals.
+pub fn outdoor_styles(leaf: LeafShadow) -> Vec<u32> {
+    outdoor_styles_for(leaf, false)
 }
 
 /// The speckle's amplitude on the grass and the soil rows (ADR-0090's layer 1; the owner's
@@ -422,7 +469,7 @@ pub fn color_preset(
         RunMode::Showcase => (1..=showcase::SAPPHIRE).collect(),
         RunMode::Outdoor => {
             let first = usize::from(crate::outdoor::LEAF_3) + 1;
-            let n = SPECIES_ROWS.len() + GROUND_ROWS.len();
+            let n = SPECIES_ROWS.len() + GROUND_ROWS.len() + EXTRA_SPECIES_ROWS.len();
             let species = (first..first + n).map(|m| m as MaterialId);
             [crate::outdoor::GRASS, crate::outdoor::SOIL, cave::ROCK]
                 .into_iter()
@@ -442,7 +489,7 @@ pub fn color_preset(
         mode == RunMode::Outdoor
             && ([crate::outdoor::GRASS, crate::outdoor::SOIL].contains(&m)
                 || crate::outdoor::is_leaf(m)
-                || m >= crate::outdoor::NEEDLES)
+                || crate::outdoor::is_ground(m))
     };
     ids.into_iter()
         .map(|m| {

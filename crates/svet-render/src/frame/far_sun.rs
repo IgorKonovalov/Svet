@@ -258,6 +258,7 @@ impl Frame {
         let e = world.window();
         let params = Params {
             window_min: e.min.0,
+            voxel_size: world.voxel_size(),
             window_size: e.size(),
             units_per_shard: world.shard_layout().units_per_shard,
             store_size: [0, 0, 0, world.shard_layout().shard_magic() as i32],
