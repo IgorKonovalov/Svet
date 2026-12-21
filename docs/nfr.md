@@ -229,7 +229,9 @@ Full readings, gate-wall history and soak logs:
   accepted 2026-11-13: Linux 15 m 06 s, Windows 18 m 47 s (`393ed45`). Plan 0147 (`f784d820`,
   CPU-capped 3.30 GHz): warm Lavapipe gate ran 2,121/2,121 tests in 1580.5 s (~1,113 s full-clock
   equivalent, -498 s vs Plan 0136); 1-file `svet-render` incremental `quick` compiled in 10.8–55.6 s
-  with zero `gpu_*` or example targets.
+  with zero `gpu_*` or example targets. Plan 0175 (`afeb881a`, exclusive lavapipe): offline Naga
+  MSL 2.4 portability adds `0.534 s` (`gpu_shader_portability` `1.207 s` total, **met** `< 1.5 s`);
+  `macos-latest` CI wall pending first `main` push.
 - **Weekly soak (owner, 2026-12-01):** off CI; `scripts/soak-night.sh` runs Sundays at 03:00 on
   AC power under perf lock (`~/Work/svet-soak-logs`), logged in
   [07-startup-and-build.md](nfr/07-startup-and-build.md#the-weekly-soak-on-the-dev-box). Red soak

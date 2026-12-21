@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const assets = join(root, "apps/flythrough/assets");
 const windows = process.platform === "win32";
+const macos = process.platform === "darwin";
 // Git Bash's tools take a Windows path with forward slashes, not with backslashes.
 const slashed = (p) => p.replaceAll("\\", "/");
 
@@ -45,7 +46,7 @@ function expectedAssets() {
 }
 
 test("a_packed_archive_ships_the_assets_beside_the_binaries", (t) => {
-  if (!windows && spawnSync("objdump", ["--version"]).status !== 0) {
+  if (!windows && !macos && spawnSync("objdump", ["--version"]).status !== 0) {
     t.skip("no objdump");
     return;
   }
@@ -54,18 +55,27 @@ test("a_packed_archive_ships_the_assets_beside_the_binaries", (t) => {
     const bins = join(tmp, "bin");
     mkdirSync(bins);
     const exe = windows ? ".exe" : "";
+    const target = windows
+      ? "windows"
+      : macos
+        ? process.arch === "arm64"
+          ? "macos-aarch64"
+          : "macos-x86_64"
+        : "linux";
+    const suffix = windows ? "-windows-x86_64.zip" : macos ? `-${target}.tar.gz` : "-linux-x86_64.tar.gz";
     for (const b of ["svet-tester", "flythrough"]) {
       if (windows) {
         // The Windows kind only copies the binaries: any file with the name stands in.
         writeFileSync(join(bins, b + exe), "stand-in\n");
       } else {
-        // The Linux kind reads the binaries' glibc symbols: any dynamically linked ELF stands in.
+        // Linux reads ELF glibc symbols and macOS runs ad-hoc codesign: /usr/bin/true is a
+        // valid native executable on both.
         copyFileSync(existsSync("/usr/bin/true") ? "/usr/bin/true" : "/bin/true", join(bins, b));
       }
     }
     const out = join(tmp, "out");
     const script = slashed(join(root, "scripts/package-tester.sh"));
-    execFileSync("bash", [script, windows ? "windows" : "linux", slashed(out)], {
+    execFileSync("bash", [script, target, slashed(out)], {
       env: { ...process.env, SVET_BIN_DIR: slashed(bins) },
       encoding: "utf8",
     });
@@ -73,7 +83,7 @@ test("a_packed_archive_ships_the_assets_beside_the_binaries", (t) => {
     // in the output folder is that archive.
     const written = readdirSync(out);
     assert.equal(written.length, 1, written.join(", "));
-    assert.ok(written[0].endsWith(windows ? "-windows-x86_64.zip" : "-linux-x86_64.tar.gz"), written[0]);
+    assert.ok(written[0].endsWith(suffix), written[0]);
     const list = listArchive(join(out, written[0]));
     const top = list[0].split("/")[0];
     const files = list.map((l) => l.slice(top.length + 1));
@@ -84,6 +94,42 @@ test("a_packed_archive_ships_the_assets_beside_the_binaries", (t) => {
     assert.deepEqual(packed, expectedAssets());
     assert.ok(packed.includes("entities/walker/walker.rig") && packed.includes("structures/chapel/chapel.vox"));
     assert.ok(!files.some((f) => f.endsWith(".voxtext") || f.endsWith("README.md")), files.join(", "));
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("macos_targets_pack_with_no_readme_placeholders_left", (t) => {
+  if (windows) {
+    t.skip("tar.gz macOS archive check runs on Unix");
+    return;
+  }
+  const tmp = mkdtempSync(join(tmpdir(), "svet-package-macos-"));
+  try {
+    const bins = join(tmp, "bin");
+    mkdirSync(bins);
+    for (const b of ["svet-tester", "flythrough"]) {
+      copyFileSync(existsSync("/usr/bin/true") ? "/usr/bin/true" : "/bin/true", join(bins, b));
+    }
+    const script = slashed(join(root, "scripts/package-tester.sh"));
+    for (const target of ["macos-aarch64", "macos-x86_64"]) {
+      const out = join(tmp, `out-${target}`);
+      execFileSync("bash", [script, target, slashed(out)], {
+        env: { ...process.env, SVET_BIN_DIR: slashed(bins), SVET_COMMIT: "testsha" },
+        encoding: "utf8",
+      });
+      const written = readdirSync(out);
+      assert.equal(written.length, 1, written.join(", "));
+      assert.ok(written[0].endsWith(`-${target}.tar.gz`), written[0]);
+      const archive = join(out, written[0]);
+      const list = listArchive(archive);
+      const top = list[0].split("/")[0];
+      const readme = execFileSync("tar", ["-xOf", archive, `${top}/README-TESTER.txt`], {
+        encoding: "utf8",
+      });
+      assert.ok(!/@[A-Z_]+@/.test(readme), `placeholder left in README-TESTER.txt:\n${readme}`);
+      assert.ok(readme.includes("xattr -cr ."), "macOS quarantine instruction present");
+    }
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
