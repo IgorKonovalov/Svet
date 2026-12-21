@@ -442,12 +442,13 @@ fn dig_ring_held(hist: bool) -> bool {
 }
 
 // Whether hit `rec` of lighting pixel `gid` reads the light passes' history
-// (`Lighting::light_history_far`): `Params::history` bit 0, where the far normal's weight is 1.
+// (`Lighting::light_history_far`): `Params::history` bit 0, on entity hits at every distance
+// (no baked store sky) and on world hits where the far normal's weight is 1.
 fn light_history_at(gid: vec2<u32>, rec: HitRecord) -> bool {
     if ((params.history & 1u) == 0u) {
         return false;
     }
-    return far_normal_weight(params.views[view_of(gid)], rec.t) >= 1.0;
+    return rec.entity || far_normal_weight(params.views[view_of(gid)], rec.t) >= 1.0;
 }
 
 // The store's light at a far record over the ramp past level 1's start (`light_ramp_far`'s

@@ -207,7 +207,7 @@ fn pooled_pair(px: vec2<i32>, rec: HitRecord, mw: vec4<f32>) -> Pooled {
         }
     }
     var out: Pooled;
-    out.sky = select(vec3<f32>(0.0), sky_pair_term(sky_e, x, vis.a, rec.n) * light_ramp_far(rec), mw.w < 1.5);
+    out.sky = select(vec3<f32>(0.0), sky_pair_term_for(sky_e, x, vis.a, rec.n, rec.entity) * light_ramp_far(rec), mw.w < 1.5);
     out.key = key_light_at(rec.p, rec.n) * (y - pair.y) * exposure_now() * light_ramp_far(rec);
     return out;
 }
@@ -238,7 +238,7 @@ fn variance(@builtin(global_invocation_id) gid: vec3<u32>) {
         sky_t = pooled.sky;
         key_t = pooled.key;
     } else if (mw.w < 1.5) {
-        sky_t = sky_pair_term(sky_e, textureLoad(pair_in, px, 0).x, textureLoad(vis_in, px, 0).a, rec.n) * light_ramp_far(rec);
+        sky_t = sky_pair_term_for(sky_e, textureLoad(pair_in, px, 0).x, textureLoad(vis_in, px, 0).a, rec.n, rec.entity) * light_ramp_far(rec);
     }
     let c = max(select(acc.xyz, vec3<f32>(0.0), mw.w > 0.5) + direct.xyz + key_t, vec3<f32>(0.0)) + sky_t;
     let m = mw.xyz;
@@ -280,7 +280,7 @@ fn variance(@builtin(global_invocation_id) gid: vec3<u32>) {
         let pair = textureLoad(pair_in, px, 0);
         let n = max(pair.w, 1.0);
         let p_eff = clamp(max(pair.x, 1.0 / n), 0.0, 0.99);
-        let l_sky = luminance(sky_open_by_normal_in(sky_e, rec.n) * exposure_now()) * light_ramp_far(rec);
+        let l_sky = luminance(sky_open_by_normal_for(sky_e, rec.n, rec.entity) * exposure_now()) * light_ramp_far(rec);
         let v_sky = l_sky * l_sky * p_eff * (1.0 - p_eff) / n;
         v = max(v, v_sky);
     }

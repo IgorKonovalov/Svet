@@ -1746,3 +1746,4 @@ fn entity_bytes_are_in_the_inventory() {
 include!("gpu_entities/sun.rs");
 include!("gpu_entities/cull_and_sockets.rs");
 include!("gpu_entities/sparse_pool.rs");
+include!("gpu_entities/sky_lighting.rs");

@@ -171,6 +171,11 @@ fn sky_ray_open(o: vec3<f32>, d: vec3<f32>, len: f32, coarse: bool, styles: bool
 // The key and sky rays' lift in voxels off a sloped surface; an estimate.
 const LIFT: f32 = 1.0;
 
+// Set by `sky_light.wgsl` around downward-facing entity sky probes whose probe normal was
+// reflected above the horizon so the upward probe ray tests world sky openness without
+// self-intersecting the entity's own underside.
+var<private> skip_entity_sky: bool = false;
+
 // One sky ray (ADR-0070), the bake's and the light pass's alike, so a record and the rays at
 // the same face are one estimate: from the shadow origin of point `p` of a face with normal
 // `nf`, lifted `lift` voxels along the unit normal `g` (a nonzero lift sets the walk's
@@ -181,7 +186,7 @@ const LIFT: f32 = 1.0;
 // smooth slope's `(1 + c) / 2` under a uniform sky, where rays about each face's axis read the
 // staircase's. Returns the ray's transmittance through SHADOW_ABSORB materials (walk.wgsl's
 // `absorb_on`) where it reached the sky above the horizon, else 0; with ENTITY_SHADOWS an
-// entity on the ray blocks it.
+// entity on the ray blocks it unless `skip_entity_sky` is set.
 fn sky_ray(
     p: vec3<f32>,
     nf: vec3<f32>,
@@ -208,7 +213,7 @@ fn sky_ray(
     let end_t = min(max(dot(march_end - o, d), 0.0), len);
     absorb_on = false;
     skip_origin_cell = false;
-    if (!open || (ENTITY_SHADOWS && entity_march(o, d, len).found)) {
+    if (!open || (ENTITY_SHADOWS && !skip_entity_sky && entity_march(o, d, len).found)) {
         return 0.0;
     }
     var tr = exp(-absorb_tau);

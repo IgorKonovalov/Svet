@@ -91,7 +91,7 @@ fn liquid_floor_irradiance(q: vec2<i32>, rec: HitRecord, ex: f32) -> vec3<f32> {
     var e = v.xyz;
     if ((params.lighting & LIGHTING_FILTER_OFF) != 0u || v.w < 0.0) {
         e += textureLoad(direct_acc_in, q, 0).xyz;
-        e += sky_pair_term(sky_e, textureLoad(pair_in, q, 0).x, textureLoad(vis_in, q, 0).a, rec.n)
+        e += sky_pair_term_for(sky_e, textureLoad(pair_in, q, 0).x, textureLoad(vis_in, q, 0).a, rec.n, rec.entity)
             * light_ramp_far(rec);
     }
     if ((params.lighting & LIGHTING_INDIRECT) != 0u) {

@@ -683,7 +683,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         accum = vec4<f32>(select(cur_acc, mix(h_accum, cur_acc, still_blend), avg_nr), accum.w);
     }
     if (!far_rec) {
-        t_sky = sky_pair_term(sky_e, pair.x, vis.a, rec.n);
+        t_sky = sky_pair_term_for(sky_e, pair.x, vis.a, rec.n, rec.entity);
         if (wr < 1.0) {
             // Where the store holds no sky answer the far term's share comes back by the stored
             // part, so the callers' `wr` leaves the sum whole.
