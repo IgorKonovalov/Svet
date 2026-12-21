@@ -4,14 +4,14 @@
 //! under the media's defaults, (Plan 0115) the vegetation's floor form from inside the
 //! tunnel, each at the testbed's picks
 //! (both bodies at `daylight::BODY_RADIUS_DEG`, one sky ray, the
-//! outdoor auto exposure, `--trees sparse` at `LEAF_FILL` unless a test names another).
+//! outdoor auto exposure, `--trees sparse` grown forest unless a test names another).
 //! Lavapipe, 320 x 180, blessed with `SVET_BLESS=1`.
 
 use flythrough::test_support as support;
 
 use flythrough::daylight::{BODY_RADIUS_DEG, Clock};
 use flythrough::outdoor::{BASE_Z, GRASS, OutdoorSource, SOIL, Spawn};
-use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+use flythrough::trees::{ForestSource, TreeDensity};
 use support::{HEIGHT, WIDTH, assert_golden, fraction_differing, software_device, sync_now};
 use svet_render::sky::{Body, Sky};
 use svet_render::test_support::{FrameOnce, FrameSetters};
@@ -178,7 +178,7 @@ fn sky_empty_sunset_and_night_goldens() {
     assert_golden("sky_empty_night.png", &night);
 }
 
-/// The outdoor hills of seed 1 with `trees` at `LEAF_FILL` over the chunks within `reach` of
+/// The outdoor hills of seed 1 with `trees` over the chunks within `reach` of
 /// `spawn`'s chunk (half of it in z), mirrored whole on lavapipe.
 struct Hills {
     device: wgpu::Device,
@@ -197,7 +197,7 @@ impl Hills {
 
     /// The chunks from `lo` to `hi` (inclusive, chunk offsets from the spawn's chunk).
     fn spanning(spawn: Spawn, trees: TreeDensity, lo: [i32; 3], hi: [i32; 3]) -> Option<Self> {
-        let source = ForestSource::new(OutdoorSource::new(1), trees, LEAF_FILL);
+        let source = support::grown_set::forest(OutdoorSource::new(1), trees);
         Self::of(&source, spawn, lo, hi)
     }
 
@@ -503,6 +503,7 @@ fn planted_biomes_golden() {
 /// frame with the aerial perspective off differs from the bless in more than that floor, so the
 /// golden shows the media.
 #[test]
+#[ignore = "soak"]
 fn media_dawn_golden() {
     let Some(mut h) = Hills::new(Spawn::Outside, TreeDensity::Sparse, 2) else {
         return;

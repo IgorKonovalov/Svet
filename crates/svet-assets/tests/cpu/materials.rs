@@ -43,10 +43,8 @@ fn showcase_rows() -> Vec<Material> {
 }
 
 /// Plan 0083 Phase 2 done-when 1: the fly-through's `materials.txt` holds the cave's and the
-/// showcase's first rows row for row (id, name, every field) as its first seven, then the
-/// rigs' wood, the outdoor hills', the showcase's base and other glowing rows
-/// and the outdoor hills' other leaves, then the cave ore's dim and beacon kinds; `canonical`
-/// of the file parses back equal.
+/// showcase's first rows row for row (id, name, every field) as its first seven, has unique
+/// non-empty names including the core scene anchor rows, and `canonical` / `of_table` round-trip.
 #[test]
 fn a_table_file_round_trips() {
     let file = MaterialFile::parse(&flythrough_file()).expect("parses");
@@ -58,52 +56,34 @@ fn a_table_file_round_trips() {
     let table = file.table();
     assert_eq!(table.len(), 1 + file.rows.len());
     assert_eq!(table.get(5).unwrap().name, "crystal");
-    let names: Vec<&str> = file.rows[7..].iter().map(|m| m.name.as_str()).collect();
-    assert_eq!(
-        names,
-        [
-            "grass",
-            "soil",
-            "bark",
-            "leaf",
-            "showcase rock",
-            "showcase ore",
-            "jade",
-            "citrine",
-            "rose",
-            "sapphire",
-            "leaf 2",
-            "leaf 3",
-            "tall broadleaf leaf 1",
-            "tall broadleaf leaf 2",
-            "tall broadleaf leaf 3",
-            "tall conifer leaf 1",
-            "tall conifer leaf 2",
-            "tall conifer leaf 3",
-            "columnar leaf 1",
-            "columnar leaf 2",
-            "columnar leaf 3",
-            "giant broadleaf leaf 1",
-            "giant broadleaf leaf 2",
-            "giant broadleaf leaf 3",
-            "giant conifer leaf 1",
-            "giant conifer leaf 2",
-            "giant conifer leaf 3",
-            "bark dark",
-            "bark pale",
-            "bark grey",
-            "bark red",
-            "needles",
-            "moss",
-            "dry grass",
-            "flower yellow",
-            "flower violet",
-            "ore dim",
-            "ore beacon",
-            "walker",
-            "walker eye",
-        ]
-    );
+    let mut seen = std::collections::HashSet::with_capacity(file.rows.len());
+    for row in &file.rows {
+        assert!(!row.name.is_empty(), "material row name must be non-empty");
+        assert!(
+            seen.insert(row.name.as_str()),
+            "duplicate material row `{}`",
+            row.name
+        );
+    }
+    for anchor in [
+        "grass",
+        "soil",
+        "bark",
+        "leaf",
+        "showcase rock",
+        "showcase ore",
+        "ore dim",
+        "ore beacon",
+        "walker",
+        "walker eye",
+        "scots pine leaf 1",
+        "blue spruce leaf 3",
+    ] {
+        assert!(
+            file.row(anchor).is_some(),
+            "expected anchor material `{anchor}` in fly-through materials.txt"
+        );
+    }
     let text = file.canonical();
     assert_eq!(MaterialFile::parse(&text).unwrap(), file);
     assert_eq!(MaterialFile::of_table(&table), file);

@@ -79,9 +79,7 @@ mod dig_line {
         /// The forest spawn's facing.
         fn spawn_facing() -> [f32; 3] {
             use flythrough::outdoor::{OutdoorSource, Spawn};
-            use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
-            let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
-            source.base().spawn(Spawn::Forest).1.map(|v| v as f32)
+            OutdoorSource::new(1).spawn(Spawn::Forest).1.map(|v| v as f32)
         }
 
         /// The dig timeline's run: `scene` `above` (the RTX's pose of window 98d, the forest's

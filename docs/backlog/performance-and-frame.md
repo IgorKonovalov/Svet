@@ -15,7 +15,7 @@ Enabling `overflow-checks = true` for `svet-world`, `svet-sim` and `svet-net` in
 ## Outdoor primary rays + porous far raster on RTX and RENOIR (2026-12-05, updated 2026-12-19)
 
 Consolidates "The hit pass with no far field reads over its 3.0 ms line" and "The far raster is half the RENOIR's march": after Plans `0143`, `0144` and `0149`, RTX Floor `hit + far raster` reads `3.41 ms` forest (`0.88 + 2.53`, porous crowns), `3.12 ms` hills (`1.55 + 1.56`) and `2.19 ms` ruins (`1.22 + 0.97`), while RENOIR Portable `far raster` reads `5.09 ms` ruins and `11.09 ms` forest (`3.83 M` level-1 porous quads).
-**Pick up:** if `hit + far raster` exceeds `3.0 ms` on uncapped RTX Floor after [Plan 0159](../plans/0159-one-forest-grown-trees-and-foliage-normals.md) (grown forest default) or when scaling far range past 1 km (`coplanar/sub-pixel porous quad reduction` past level 1).
+**Pick up:** [Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)'s grown `sizes` default met `2.182 ms <= 3.0 ms` on RTX Floor (`d5c6971b`, loaded indicative; post-merge RADV RENOIR night batch owed); revisit if RENOIR Portable forest raster or >1 km scaling needs coplanar/sub-pixel porous quad reduction past level 1.
 
 ## Smaller `gpu_far_field` rigs under the 10 s gate line (Plan 0033 close, 2026-12-11)
 

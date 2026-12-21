@@ -64,6 +64,7 @@ impl Run {
         crate::run::tables::set_sky_and_styles(
             &self.modes,
             self.args.mode,
+            self.args.profile,
             &mut gfx.frame,
             &mut gfx.tables,
         );

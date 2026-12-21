@@ -12,7 +12,7 @@ Complete the pre-April-2019 `5 cm` Notre-Dame flagship showcase ([ADR-0132](../a
 
 ## Context & decision
 
-Slices 1–2 ([Plans 0177](0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0178](0178-notre-dame-la-foret-trusses-roof-and-fleche.md)) establish the `5 cm` Gothic stone shell, *"La Forêt"* trusses, lead roof and `96 m` *flèche*. Slice 3 adds the two remaining hybrid layers from [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)—CC0/public-domain orthophoto-projected `TRANSLUCENT` stained glass (`PackedClass::Wide` over `Plan 0170`'s `4,096`-row material capacity) and compact bespoke `.vox` sculptures/furnishings (`< 5 MiB` total)—plus grown trees ([Plan 0159](0159-one-forest-grown-trees-and-foliage-normals.md)), deterministic `--path notre-dame` benchmarks/takes, and lavapipe goldens.
+Slices 1–2 ([Plans 0177](0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0178](0178-notre-dame-la-foret-trusses-roof-and-fleche.md)) establish the `5 cm` Gothic stone shell, *"La Forêt"* trusses, lead roof and `96 m` *flèche*. Slice 3 adds the two remaining hybrid layers from [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)—CC0/public-domain orthophoto-projected `TRANSLUCENT` stained glass (`PackedClass::Wide` over `Plan 0170`'s `4,096`-row material capacity) and compact bespoke `.vox` sculptures/furnishings (`< 5 MiB` total)—plus grown trees ([Plan 0159](done/0159-one-forest-grown-trees-and-foliage-normals.md)), deterministic `--path notre-dame` benchmarks/takes, and lavapipe goldens.
 
 ## Implementation phases
 

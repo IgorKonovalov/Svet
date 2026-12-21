@@ -21,7 +21,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 - **Root `README.md` Bonsai/Voxelize `v0.99.0` redesign and full `shots.json` gallery re-shoot**: [Plan 0157](plans/0157-readme-redesign-and-post-polish-still-refresh.md).
 - **Shipped settings split from debug levers, `EntityLight::Own` and `2026-12-22` unpicked-arm sweep**: [Plan 0158](plans/0158-settings-split-and-expired-arm-removal.md).
-- **One forest (pines, birch, willow and spreading-oak species, `TreeForm::Grown` default, `Classic` removal, per-crown shade variation and rounded foliage normals)**: [Plan 0159](plans/0159-one-forest-grown-trees-and-foliage-normals.md).
 - **Stamped castle far field, thin-roof coarse mips and shared `(Arc<Prefab>, Rot)` placements**: [Plan 0160](plans/0160-stamped-castle-far-field-and-shared-prefabs.md).
 - **Mountains with `1.5 km` relief, spatial-hash dithered snowlines and `erosion.rs`/`bound.rs` decision**: [Plan 0166](plans/0166-mountains-with-kilometre-relief.md).
 - **Endless 7-hue crystal cave scene and hue-keeping luminance-shoulder tone map**: [Plan 0167](plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md).
@@ -45,7 +44,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Second round of lean reviews](backlog/next-up.md#a-second-round-of-lean-reviews-after-the-open-lanes-land-owner-2026-12-05) (12-05) — after current Look Polish & cleanup wave lands
 - [Read-only chunk handle](backlog/next-up.md#a-read-only-chunk-handle-the-last-write-path-past-the-worlds-writer-plan-0132-close-2026-12-05) (12-05) — next `svet-world` reader plan
 - [Tileable world-position colour per voxel](backlog/next-up.md#colour-from-a-picture-one-colour-per-voxel-by-world-position-archreon-2026-12-01) (12-01) — Rich trial on stone & bark
-- [Giant mushrooms region kind](backlog/next-up.md#giant-mushrooms-a-fungal-region-kind-owner-2026-12-02) (12-02) — content slice after Plan 0159
+- [Giant mushrooms region kind](backlog/next-up.md#giant-mushrooms-a-fungal-region-kind-owner-2026-12-02) (12-02) — ripe content slice (0159 closed)
 - [Mid-distance far cells read as cubes after jump](backlog/next-up.md#mid-distance-far-cells-read-as-cubes-on-the-plateau-after-the-fill-owner-window-0139a-2026-12-13) (12-13) — re-check after Plans 0156 & 0161
 - [Depth of field and motion blur for photo/takes](backlog/next-up.md#depth-of-field-and-motion-blur-as-a-photo-and-trailer-mode-owner-2026-11-29) (11-29) — after Plan 0146
 
@@ -54,7 +53,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Projected world-space decals without material-row multiplication](backlog/look-and-light.md#projected-world-space-decals-without-material-row-multiplication-owner-2026-12-19) (12-19) — OBB scorch/blood/crack decal ring in `composite`
 - [Shader `NaN`/`Inf` regression ratchet on lavapipe](backlog/look-and-light.md#shader-naninf-regression-ratchet-on-lavapipe-owner-2026-12-20) (12-20) — degenerate-scene finite-texel gate across HDR, history and output buffers
 - [Far-field contact GTAO with plane-distance bilateral filter](backlog/look-and-light.md#far-field-contact-gtao-with-plane-distance-bilateral-filter-owner-2026-12-19) (12-19) — after Plan 0156 if far cliffs need crease grounding
-- [Scene look presets and golden-hour atmosphere grade](backlog/look-and-light.md#scene-look-presets-and-golden-hour-atmosphere-grade-archreon-2026-12-01) (12-01) — after Plans 0159 & 0073 (0154 closed)
+- [Scene look presets and golden-hour atmosphere grade](backlog/look-and-light.md#scene-look-presets-and-golden-hour-atmosphere-grade-archreon-2026-12-01) (12-01) — after Plan 0073 (0154 & 0159 closed)
 - [Fallback mean leaking into entity/glass border pixels](backlog/look-and-light.md#a-fallbacks-mean-can-take-a-store-pixels-light-architect-2026-12-07) (12-07) — only if border tint shows
 - [Narrow far-normal band stalls bake queue](backlog/look-and-light.md#a-narrow-far-normal-band-stalls-the-bake-queue-architect-2026-12-06) (12-06) — next `bake/queue/tiers.rs` touch
 - [Parent sky mean mixes covered and open faces](backlog/look-and-light.md#a-parents-sky-mean-mixes-covered-and-open-faces-plan-0124-phase-7-2026-12-05) (12-05) — only if dim rooms show after Plan 0155

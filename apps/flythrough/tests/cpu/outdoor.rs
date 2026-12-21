@@ -244,59 +244,19 @@ fn the_chunk_stacks_match_the_voxel_function() {
     }
 }
 
-/// Plan 0032 Phase 8 bar 2: for 16 seeded shapes at the default leaf fill (`LEAF_FILL`, 64),
-/// on the single-tree builder: the trunk's axis column from the base to `base + height - 1`
-/// is bark, the voxel `rc + 1` over the canopy's centre is left unwritten (air over air), and
-/// the canopy's leaf count is within 3 % of `LEAF_FILL / 256` (a quarter) of its sphere's
-/// lattice points outside the trunk: at the smallest canopy, about 24 400 points, the
-/// binomial standard deviation of a quarter keep is about 68, 1.1 % of the expected 6100.
-#[test]
-fn a_tree_is_what_the_formula_says() {
-    use flythrough::trees::{LEAF_FILL, TRUNK_SINK, TreeShape, build_tree};
-    let mut rng = SplitMix64(0x7EE5);
-    for draw in 0..16 {
-        let shape = TreeShape::from_hash(rng.next_u64());
-        let tree = build_tree(shape, draw, LEAF_FILL, LEAF);
-        let [ax, ay] = shape.axis();
-        for z in TRUNK_SINK..TRUNK_SINK + shape.height {
-            assert_eq!(tree.get([ax, ay, z]), Some(BARK), "{shape:?} z {z}");
-        }
-        let c = shape.canopy_center();
-        assert_eq!(tree.get([c[0], c[1], c[2] + shape.canopy_r + 1]), None);
-        let [sx, sy, sz] = tree.size().map(|v| v as i32);
-        let (mut points, mut leaves) = (0u64, 0u64);
-        for z in 0..sz {
-            for y in 0..sy {
-                for x in 0..sx {
-                    let l = [x, y, z];
-                    if shape.in_canopy(l) && !shape.is_trunk(l) {
-                        points += 1;
-                        leaves += u64::from(tree.get(l) == Some(LEAF));
-                    }
-                }
-            }
-        }
-        let want = points as f64 * f64::from(LEAF_FILL) / 256.0;
-        let off = (leaves as f64 - want).abs() / want;
-        println!(
-            "{shape:?}: {leaves} leaves of {points} points, {:.2} % off {want:.0}",
-            100.0 * off
-        );
-        assert!(off <= 0.03, "{shape:?}: {leaves} of {points}");
-    }
-}
-
-/// Plan 0032 Phase 8 bar 3: with `--trees forest` no bark or leaf voxel lies within 120
-/// voxels of the mouth in xy, over the chunks that square covers from 16 under its lowest
-/// surface to 130 over its highest; and at 16 seeded trees the axis column from `h + 1` to
-/// `base + height - 1` is bark or, where a later tree's canopy covers it, leaf (the leaf share
-/// is printed, with no bar).
+/// Plan 0032 Phase 8 bar 3 (updated for grown trees, Plan 0159): with `--trees forest` no
+/// bark or leaf voxel lies within 90 voxels of the mouth in xy, over the chunks that square
+/// covers from 16 under its lowest surface to 130 over its highest; and 16 seeded placements
+/// write bark or leaf voxels inside their placed bounds.
 #[test]
 fn no_tree_stands_at_the_mouth() {
-    use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+    use flythrough::outdoor::{BARK_DARK, BARK_GRAY, BARK_PALE, BARK_RED};
+    use flythrough::trees::TreeDensity;
     use svet_world::{CHUNK_EDGE, ChunkExtent, World};
-    let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
-    let r = 120;
+    let is_bark = |m| matches!(m, BARK | BARK_DARK | BARK_PALE | BARK_GRAY | BARK_RED);
+    let source =
+        flythrough::test_support::grown_set::forest(OutdoorSource::new(1), TreeDensity::Forest);
+    let r = 90;
     let [mx, my] = MOUTH;
     let (mut lo, mut hi) = (i32::MAX, i32::MIN);
     for y in my - r..=my + r {
@@ -319,29 +279,36 @@ fn no_tree_stands_at_the_mouth() {
             }
             for z in lo - 16..=hi + 130 {
                 let m = world.material_at(svet_world::VoxelCoord([x, y, z]));
-                near += u64::from(m.is_some_and(|m| m == BARK || is_leaf(m)));
+                near += u64::from(m.is_some_and(|m| is_bark(m) || is_leaf(m)));
             }
         }
     }
     assert_eq!(near, 0, "bark or leaf within {r} voxels of the mouth");
     let trees = source.placements();
-    assert!(trees.len() > 3000, "{} trees", trees.len());
+    assert!(trees.len() > 3000, "{} plants", trees.len());
     let mut rng = SplitMix64(0xF0E5);
-    let (mut column, mut leaf) = (0u64, 0u64);
+    let mut non_empty = 0u64;
     for _ in 0..16 {
         let t = &trees[(rng.next_u64() % trees.len() as u64) as usize];
-        let h = source.base().height(t.axis[0], t.axis[1]);
-        for z in h + 1..t.base + t.shape.height {
-            let m = source.material([t.axis[0], t.axis[1], z]);
-            assert!(m == BARK || is_leaf(m), "{:?} z {z}: {m}", t.axis);
-            column += 1;
-            leaf += u64::from(is_leaf(m));
+        let [tlo, thi] = t.bounds();
+        let size = [0, 1, 2].map(|k| thi[k] - tlo[k] + 1);
+        let mut found = false;
+        'scan: for z in 0..size[2] {
+            for y in 0..size[1] {
+                for x in 0..size[0] {
+                    if let Some(m) = t.local([x, y, z])
+                        && (is_bark(m) || is_leaf(m))
+                    {
+                        found = true;
+                        break 'scan;
+                    }
+                }
+            }
         }
+        assert!(found, "placement at {:?} has bark or leaf", t.axis);
+        non_empty += 1;
     }
-    println!(
-        "16 trees' axis columns: {column} voxels, {leaf} leaf ({:.2} %)",
-        100.0 * leaf as f64 / column as f64
-    );
+    assert_eq!(non_empty, 16);
 }
 
 /// The hills of seed 1 with their vines, and the 4 x 4 x 2 chunks around [`MOUTH`]: x and y

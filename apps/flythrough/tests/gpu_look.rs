@@ -357,6 +357,123 @@ fn cycling_all_five_profiles_at_canyon_pose_is_finite_and_stable() {
     );
 }
 
+/// Plan 0159 Phase 2: `SMOOTH_NORMAL` on `ALL_LEAF_ROWS` rounds foliage clump normals via
+/// `gradient27_normal` even in `NormalMode::Face`, while adjacent rock and bark voxels keep crisp
+/// face normals bit-for-bit.
+#[test]
+fn foliage_style_rounds_leaf_normals_and_keeps_rock_crisp() {
+    use flythrough::cave::ROCK;
+    use flythrough::outdoor::{BARK, LEAF};
+    use svet_render::Camera;
+    use svet_world::{AIR, ChunkExtent, FnSource, World};
+
+    let leaf_c = [48i32, 30, 32];
+    let rock_c = [48i32, 66, 32];
+    let bark_c = [48i32, 48, 32];
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [2, 2, 1]),
+        &FnSource(move |v: [i32; 3]| {
+            let d2 = |c: [i32; 3]| (0..3).map(|k| (v[k] - c[k]).pow(2)).sum::<i32>();
+            if d2(leaf_c) <= 10 * 10 {
+                LEAF
+            } else if d2(rock_c) <= 10 * 10 {
+                ROCK
+            } else if (v[0] - bark_c[0]).abs() <= 3
+                && (v[1] - bark_c[1]).abs() <= 3
+                && (v[2] - bark_c[2]).abs() <= 10
+            {
+                BARK
+            } else {
+                AIR
+            }
+        }),
+        &flythrough::outdoor_materials(),
+    );
+    let Some(mut rig) = LookRig::new(&world, None) else {
+        return;
+    };
+    let cam = Camera {
+        position: [12.0, 48.0, 32.0].into(),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 70f32.to_radians(),
+    };
+    let light = LightSettings::default();
+    let albedo = rig.render(&cam, &light, look(NormalMode::Face, ViewMode::Albedo));
+    let face_n = rig.render(&cam, &light, look(NormalMode::Face, ViewMode::Normals));
+    let grad_n = rig.render(
+        &cam,
+        &light,
+        look(NormalMode::Gradient27, ViewMode::Normals),
+    );
+    let face_s = rig.render(&cam, &light, look(NormalMode::Face, ViewMode::Shaded));
+
+    let styles = flythrough::outdoor_styles_for(flythrough::LeafShadow::Voxel, true);
+    rig.frame.set_material_styles(&styles);
+    let smooth_n = rig.render(&cam, &light, look(NormalMode::Face, ViewMode::Normals));
+    let smooth_s = rig.render(&cam, &light, look(NormalMode::Face, ViewMode::Shaded));
+
+    let cos5 = 5f32.to_radians().cos();
+    let (mut leaf_px, mut leaf_match_grad, mut leaf_smooth_axial, mut leaf_face_axial) =
+        (0usize, 0usize, 0usize, 0usize);
+    let (mut leaf_shaded_diff, mut solid_px, mut solid_n_diff, mut solid_s_diff) =
+        (0usize, 0usize, 0usize, 0usize);
+    for i in 0..(WIDTH * HEIGHT) as usize {
+        let p = &albedo[4 * i..4 * i + 4];
+        if p[0] == 0 && p[1] == 0 && p[2] == 0 {
+            continue;
+        }
+        let is_leaf_px = p[1] > p[0] && p[1] > p[2];
+        let fn_px = &face_n[4 * i..4 * i + 4];
+        let gn_px = &grad_n[4 * i..4 * i + 4];
+        let sn_px = &smooth_n[4 * i..4 * i + 4];
+        let fs_px = &face_s[4 * i..4 * i + 4];
+        let ss_px = &smooth_s[4 * i..4 * i + 4];
+        if is_leaf_px {
+            leaf_px += 1;
+            if sn_px == gn_px {
+                leaf_match_grad += 1;
+            }
+            let nf = decode_normal(fn_px).normalize_or_zero();
+            let ns = decode_normal(sn_px).normalize_or_zero();
+            if nf.x.abs().max(nf.y.abs()).max(nf.z.abs()) >= cos5 {
+                leaf_face_axial += 1;
+            }
+            if ns.x.abs().max(ns.y.abs()).max(ns.z.abs()) >= cos5 {
+                leaf_smooth_axial += 1;
+            }
+            if ss_px != fs_px {
+                leaf_shaded_diff += 1;
+            }
+        } else {
+            solid_px += 1;
+            if sn_px != fn_px {
+                solid_n_diff += 1;
+            }
+            if ss_px != fs_px {
+                solid_s_diff += 1;
+            }
+        }
+    }
+    println!(
+        "foliage smooth normal: leaf={leaf_px} (grad match {leaf_match_grad}, axial face {leaf_face_axial} -> smooth {leaf_smooth_axial}, shaded diff {leaf_shaded_diff}), rock/bark={solid_px} (normal diff {solid_n_diff}, shaded diff {solid_s_diff})"
+    );
+    assert!(leaf_px > 400, "leaf hits {leaf_px}");
+    assert!(solid_px > 400, "rock/bark hits {solid_px}");
+    assert_eq!(leaf_match_grad, leaf_px, "leaf normals match gradient27");
+    assert_eq!(leaf_face_axial, leaf_px, "flat leaf normals are axial");
+    assert!(
+        leaf_smooth_axial * 2 < leaf_px,
+        "smooth leaf normals rounded: {leaf_smooth_axial} / {leaf_px}"
+    );
+    assert!(
+        leaf_shaded_diff * 2 > leaf_px,
+        "smooth leaf shading changed: {leaf_shaded_diff} / {leaf_px}"
+    );
+    assert_eq!(solid_n_diff, 0, "rock and bark keep crisp face normals");
+    assert_eq!(solid_s_diff, 0, "rock and bark shading unchanged");
+}
+
 /// The comparison table's image metrics, one line per mode, in one run:
 /// `cargo nextest run -p flythrough --test gpu_look --run-ignored only --no-capture -E
 /// 'test(=every_mode)'`.

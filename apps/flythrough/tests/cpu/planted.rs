@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use flythrough::outdoor::{BARK, FOREST, LEAF, OutdoorSource};
-use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity, Woods};
+use flythrough::trees::{ForestSource, TreeDensity, Woods};
 use svet_world::decorate::chunk_hash;
 use svet_world::plant::Planting;
 use svet_world::plant::z_turn;
@@ -55,17 +55,43 @@ fn same_in_any_order(source: &ForestSource, coords: &[ChunkCoord]) {
     assert_eq!(threaded, up, "4 threads");
 }
 
-/// The hills with classic trees at `forest` over 4 x 4 x 2 chunks, built ascending,
-/// descending and on 4 threads, give equal hashes per chunk, and each chunk equals a
-/// brute-force stamp of every tree into one array over the hills' own chunks.
+/// The hills with the default grown forest at `forest` over 4 x 4 x 2 chunks, built ascending,
+/// descending and on 4 threads, give equal hashes per chunk; and a single-layer `PlantedSource`
+/// over the fixture tree equals a brute-force stamp of every placement into one array.
 #[test]
 fn planting_is_the_same_in_any_chunk_order() {
-    let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
-    let ext = forest_block(&source);
-    let coords = ext.coords();
-    same_in_any_order(&source, &coords);
+    use svet_world::plant::{Layer, PlantedSource, Scattered};
+    use svet_world::scatter::PlantSurface;
 
-    // The brute force: the hills' chunks, then every tree in the list's order.
+    let grown = grown_set::forest(OutdoorSource::new(1), TreeDensity::Forest);
+    let ext = forest_block(&grown);
+    let coords = ext.coords();
+    same_in_any_order(&grown, &coords);
+
+    // Brute-force stamp equality against `PlantedSource` on a plain single-layer fixture tree
+    // (no drapes, footings or per-crown remaps).
+    #[derive(Clone, Copy)]
+    struct BoxSurface(OutdoorSource);
+    impl PlantSurface for BoxSurface {
+        fn sample(&self, _layer: u8, xy: [i32; 2]) -> Option<(i32, u16)> {
+            let [lo, hi] = flythrough::trees::tree_box();
+            if !(0..2).all(|k| (lo[k]..hi[k]).contains(&xy[k])) {
+                return None;
+            }
+            Some((self.0.height(xy[0], xy[1]), u16::MAX))
+        }
+    }
+    let hills = OutdoorSource::new(1);
+    let layer = Layer {
+        cell_log2: flythrough::trees::TREE_CELL_LOG2,
+        radius: flythrough::trees::TREE_RADIUS,
+        cross: vec![],
+        items: vec![fir()],
+        mixes: Vec::new(),
+    };
+    let scattered = Scattered::new(1, vec![layer], BoxSurface(hills)).expect("one layer");
+    let planted = PlantedSource::new(hills, scattered);
+
     let lo = ext.min.min_voxel().0;
     let size = ext.size().map(|s| s * CHUNK_EDGE);
     let idx = |v: [i32; 3]| -> usize {
@@ -75,7 +101,7 @@ fn planting_is_the_same_in_any_chunk_order() {
     let mut want = vec![AIR; size.iter().map(|&s| s as usize).product()];
     for &c in &coords {
         let mut chunk = Chunk::default();
-        source.base().chunk(c, &mut chunk);
+        hills.chunk(c, &mut chunk);
         let b = c.min_voxel().0;
         for z in 0..CHUNK_EDGE {
             for y in 0..CHUNK_EDGE {
@@ -87,14 +113,18 @@ fn planting_is_the_same_in_any_chunk_order() {
         }
     }
     let mut stamped = 0u64;
-    for t in source.placements() {
-        let [tlo, thi] = t.bounds();
+    let plants = planted.plants(
+        [lo[0] - 64, lo[1] - 64],
+        [lo[0] + size[0] + 64, lo[1] + size[1] + 64],
+    );
+    for p in &plants {
+        let (prefab, tlo, thi) = planted.placed(p);
         let a = [0, 1, 2].map(|k| tlo[k].max(lo[k]));
         let b = [0, 1, 2].map(|k| thi[k].min(lo[k] + size[k] - 1));
         for z in a[2]..=b[2] {
             for y in a[1]..=b[1] {
                 for x in a[0]..=b[0] {
-                    if let Some(m) = t.local([x - tlo[0], y - tlo[1], z - tlo[2]]) {
+                    if let Some(m) = prefab.get([x - tlo[0], y - tlo[1], z - tlo[2]]) {
                         want[idx([x, y, z])] = m;
                         stamped += 1;
                     }
@@ -105,7 +135,7 @@ fn planting_is_the_same_in_any_chunk_order() {
     assert!(stamped > 10_000, "{stamped} tree voxels in the block");
     for &c in &coords {
         let mut chunk = Chunk::default();
-        source.chunk(c, &mut chunk);
+        planted.chunk(c, &mut chunk);
         let b = c.min_voxel().0;
         let mut differ = 0u64;
         for z in 0..CHUNK_EDGE {
@@ -317,48 +347,47 @@ fn hill_roots_never_float() {
     assert_eq!(violations, 0);
 }
 
-/// The chunk hashes of the 4 x 4 x 2 block over the forest spawn under the grown form's
-/// first woods, pinned at the stack base (07ef8cba) and again for the caverns of Plan 0135
-/// Phase 2's rock-band fix, which moved no voxel over any column's cave line: Plan 0116's
-/// grown planting, re-pinned for the ground clump at roughness 0 (Plan 0115 Phase 4's pick),
-/// which moves the 16 chunks that hold a clump.
+/// The chunk hashes of the 4 x 4 x 2 block over the forest spawn under `--woods first`:
+/// Plan 0116's small-tree planting, re-pinned for the ground clump at roughness 0 (Plan 0115
+/// Phase 4) and for the conical spruce sapling tuning and blue-spruce palette remaps (Plan
+/// 0159 Phase 4).
 const FIRST_WOODS: [([i32; 3], u64); 32] = [
     ([-2, 8, 8], 0x62d3_a66e_2727_9e25),
-    ([-2, 8, 9], 0xa926_4e80_4367_1396),
+    ([-2, 8, 9], 0x288b_410c_8888_50c5),
     ([-2, 9, 8], 0xaaaa_208f_52db_b703),
-    ([-2, 9, 9], 0x62d5_a3ab_dce9_48bf),
-    ([-2, 10, 8], 0x331b_c81a_dd0a_82d1),
-    ([-2, 10, 9], 0xa31e_8c8c_1cbc_f738),
-    ([-2, 11, 8], 0xdc58_f86e_a18f_bd74),
-    ([-2, 11, 9], 0xb1ab_e60c_fbbe_22ff),
+    ([-2, 9, 9], 0x0796_5c42_d203_33ee),
+    ([-2, 10, 8], 0x7053_b0ff_bf25_62b8),
+    ([-2, 10, 9], 0xda4c_c559_e0e6_ab25),
+    ([-2, 11, 8], 0x0d41_c56a_23e3_057e),
+    ([-2, 11, 9], 0x4494_c31d_0eec_524b),
     ([-1, 8, 8], 0xca79_ea2e_aa94_67fc),
-    ([-1, 8, 9], 0x04ae_e790_f3a6_586b),
-    ([-1, 9, 8], 0x2c07_c579_a079_bdd6),
-    ([-1, 9, 9], 0x1714_f7ed_f732_8f46),
-    ([-1, 10, 8], 0x2425_01f6_543c_b7ec),
-    ([-1, 10, 9], 0x3437_b32e_af26_916d),
+    ([-1, 8, 9], 0x292b_d74c_8c7d_d134),
+    ([-1, 9, 8], 0x0936_15dd_4136_e616),
+    ([-1, 9, 9], 0x3649_5350_a9bf_e2df),
+    ([-1, 10, 8], 0xf59f_26e9_5687_25a1),
+    ([-1, 10, 9], 0x3708_6e35_2933_042d),
     ([-1, 11, 8], 0x78fb_5a7d_f187_6a67),
-    ([-1, 11, 9], 0xbe8a_23c0_4dc5_d4e4),
+    ([-1, 11, 9], 0xe3d8_c2b3_e980_1662),
     ([0, 8, 8], 0x7365_a441_4ff0_585d),
-    ([0, 8, 9], 0xcd22_fdf8_0fd9_549a),
+    ([0, 8, 9], 0xb2be_bf0c_a573_7073),
     ([0, 9, 8], 0x8d95_8e9c_2f93_fe22),
-    ([0, 9, 9], 0x168d_7ce0_60b6_9279),
+    ([0, 9, 9], 0x36cd_3b91_408d_9335),
     ([0, 10, 8], 0xe610_ffb7_a084_ad0b),
-    ([0, 10, 9], 0xae79_20ab_9f8c_a278),
+    ([0, 10, 9], 0x829a_ca11_7cfd_d913),
     ([0, 11, 8], 0xe2b8_838c_6ce0_2b4c),
-    ([0, 11, 9], 0xe861_b7cd_555d_2611),
+    ([0, 11, 9], 0xd200_8815_21ae_c680),
     ([1, 8, 8], 0xf1ba_171d_79fd_5b8d),
-    ([1, 8, 9], 0x7ead_35f0_812e_3cb6),
+    ([1, 8, 9], 0xe196_47ab_7360_5f2b),
     ([1, 9, 8], 0x68d9_4ff9_5a51_621b),
-    ([1, 9, 9], 0x10ed_8ae4_d3f2_74a5),
+    ([1, 9, 9], 0x81b6_cd1f_e829_ec74),
     ([1, 10, 8], 0xfb6b_7360_1cc7_30ba),
-    ([1, 10, 9], 0xb2e4_92a7_430c_9769),
+    ([1, 10, 9], 0x6e26_3ebd_bf5b_7a46),
     ([1, 11, 8], 0x823d_91f9_86a5_9595),
-    ([1, 11, 9], 0x6df3_3b66_0a67_1061),
+    ([1, 11, 9], 0x856e_a0c7_0ee7_6f60),
 ];
 
-/// `--woods first` is Plan 0116's grown planting byte for byte: every chunk of the block
-/// over the forest spawn hashes to its value at the stack base.
+/// `--woods first` is deterministic byte for byte: every chunk of the block over the forest
+/// spawn hashes to its pinned value.
 #[test]
 fn the_first_woods_are_plan_0116s() {
     let source = ForestSource::woods(
@@ -513,6 +542,101 @@ fn a_tall_tree_is_one_piece() {
     for index in 0..3 {
         class_is_one_piece(index, 1..5, 120..=250);
     }
+}
+
+/// Plan 0159 Phase 1: every new pine and broadleaf species row (`ROWS[5..12]`) builds
+/// deterministically across thread counts (`1` vs `4` threads), forms one connected piece with its
+/// bark at the anchor and height inside its species envelope, and carries non-empty porous far
+/// copies at clip levels 1 and 2.
+#[test]
+fn new_species_rows_are_deterministic_connected_and_have_porous_far_copies() {
+    use flythrough::trees::species::{ROWS, clusters, grow};
+    use svet_world::Rot;
+    // Per-species one-piece, height and porous far-copy checks on seed 1 (cached in `grown_set`).
+    let ranges: [(usize, std::ops::RangeInclusive<i32>); 7] = [
+        (5, 110..=215),  // scots pine
+        (6, 120..=225),  // lodgepole pine
+        (7, 65..=140),   // scrub pine
+        (8, 110..=225),  // silver birch
+        (9, 95..=210),   // weeping willow
+        (10, 125..=245), // spreading oak
+        (11, 90..=180),  // blue spruce
+    ];
+    for (index, heights) in &ranges {
+        class_is_one_piece(*index, 1..2, heights.clone());
+    }
+    // Cross-thread determinism: building all 7 new rows' clusters and first variants on 1 thread
+    // vs 4 threads produces identical prefabs, anchors, drapes and non-empty porous far copies.
+    let build_new = |threads: usize| -> Vec<svet_world::plant::Item> {
+        let rows: Vec<usize> = ranges.iter().map(|(i, _)| *i).collect();
+        if threads <= 1 {
+            return rows
+                .iter()
+                .map(|&r| grow(1, r, 0, &clusters(1, r)))
+                .collect();
+        }
+        std::thread::scope(|s| {
+            let handles: Vec<_> = rows
+                .chunks(rows.len().div_ceil(threads))
+                .map(|part| {
+                    s.spawn(move || {
+                        part.iter()
+                            .map(|&r| grow(1, r, 0, &clusters(1, r)))
+                            .collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            handles
+                .into_iter()
+                .flat_map(|h| h.join().expect("species worker"))
+                .collect()
+        })
+    };
+    let single = build_new(1);
+    let multi = build_new(4);
+    assert_eq!(single.len(), ranges.len());
+    for ((&(index, _), a), b) in ranges.iter().zip(&single).zip(&multi) {
+        assert!(
+            grown_set::same_item(a, b),
+            "{} differed across thread counts",
+            ROWS[index].name
+        );
+        for level in 1..=2u8 {
+            let copy = a.far_copy(level, Rot::IDENTITY).unwrap_or_else(|| {
+                panic!("{} missing level-{level} porous far copy", ROWS[index].name)
+            });
+            let s = copy.cells.size().map(|v| v as i32);
+            let mut leaves = 0u32;
+            for z in 0..s[2] {
+                for y in 0..s[1] {
+                    for x in 0..s[0] {
+                        if let Some(m) = copy.cells.get([x, y, z])
+                            && flythrough::outdoor::is_leaf(m)
+                        {
+                            leaves += 1;
+                        }
+                    }
+                }
+            }
+            assert!(
+                leaves > 0,
+                "{} level-{level} far copy has no leaf cells",
+                ROWS[index].name
+            );
+        }
+    }
+    // Verify `grown_set::classes` (4-thread `build_classes`) contains every tall and giant variant.
+    let all = grown_set::classes(1, true);
+    let want_tall: usize =
+        flythrough::trees::species::rows_of(flythrough::trees::species::Class::Tall)
+            .map(|(_, r)| r.variants)
+            .sum();
+    let want_giant: usize =
+        flythrough::trees::species::rows_of(flythrough::trees::species::Class::Giant)
+            .map(|(_, r)| r.variants)
+            .sum();
+    assert_eq!(all.tall.len(), want_tall);
+    assert_eq!(all.giants.len(), want_giant);
 }
 
 /// Over a 4096-voxel square of flat ground at full density, no two survivors of one layer of
@@ -939,7 +1063,7 @@ struct FromAbove {
 /// more voxels over the hills' surface, low when it is a plant voxel under that, else ground. A
 /// plant voxel lies over the surface or is not one of the hills' own rows.
 fn from_above(source: &ForestSource, table: &svet_world::MaterialTable, c: [i32; 2]) -> FromAbove {
-    use flythrough::outdoor::{GRASS, NEEDLES, SOIL};
+    use flythrough::outdoor::{GRASS, SOIL};
     use svet_world::layout::Brick;
     const HALF: i32 = 256;
     const CANOPY: i32 = 30;
@@ -1032,8 +1156,9 @@ fn from_above(source: &ForestSource, table: &svet_world::MaterialTable, c: [i32;
             .collect()
     });
     assert_eq!(tops.len(), (4 * HALF * HALF) as usize);
-    let terrain =
-        |m: MaterialId| [GRASS, SOIL, flythrough::cave::ROCK].contains(&m) || m >= NEEDLES;
+    let terrain = |m: MaterialId| {
+        [GRASS, SOIL, flythrough::cave::ROCK].contains(&m) || flythrough::outdoor::is_ground(m)
+    };
     let (mut canopy, mut low, mut sum, mut height) = (0u64, 0u64, [0f64; 3], 0i64);
     for &(xy, z, m) in &tops {
         let over = z - hills.height(xy[0], xy[1]);
@@ -1199,4 +1324,67 @@ fn the_kinds_read_apart() {
 fn at(chunk: &Chunk, v: [i32; 3]) -> MaterialId {
     let v = VoxelCoord(v);
     chunk.brick(v.brick_slot()).get(v.index_in_brick())
+}
+
+mod reading {
+    /// Plan 0159 Phase 1 startup and prefab RAM reading (run in `--release`): measures 4-thread
+    /// `build_classes(1, 4, true)` across 3 runs and reports total prefab + far-copy bytes.
+    #[test]
+    #[ignore]
+    fn sizes_load_and_ram() {
+        use svet_world::Rot;
+        let mut times_ms = Vec::new();
+        let mut last = None;
+        for _ in 0..3 {
+            let t0 = flythrough::now();
+            let b = flythrough::trees::grown::build_classes(1, 4, true);
+            times_ms.push((flythrough::now() - t0).as_secs_f64() * 1000.0);
+            last = Some(b);
+        }
+        times_ms.sort_by(f64::total_cmp);
+        let b = last.unwrap();
+        let sum_bytes = |items: &[svet_world::plant::Item]| -> (usize, usize) {
+            let mut near = 0usize;
+            let mut far = 0usize;
+            for it in items {
+                near += it.prefab.bytes();
+                for level in 1..=3u8 {
+                    if let Some(c) = it.far_copy(level, Rot::IDENTITY) {
+                        far += c.cells.bytes();
+                    }
+                }
+            }
+            (near, far)
+        };
+        let (tn, tf) = sum_bytes(&b.trees);
+        let (sn, sf) = sum_bytes(&b.shrubs);
+        let (ln, lf) = sum_bytes(&b.logs);
+        let (tan, taf) = sum_bytes(&b.tall);
+        let (gn, gf) = sum_bytes(&b.giants);
+        let total = tn + tf + sn + sf + ln + lf + tan + taf + gn + gf;
+        println!(
+            "build_classes(1, 4, true) ms: min {:.1}, median {:.1}, max {:.1}",
+            times_ms[0], times_ms[1], times_ms[2]
+        );
+        println!(
+            "items: trees={}, shrubs={}, logs={}, tall={}, giants={}",
+            b.trees.len(),
+            b.shrubs.len(),
+            b.logs.len(),
+            b.tall.len(),
+            b.giants.len()
+        );
+        println!(
+            "prefab RAM: total {:.2} MiB ({:.2} MB) [near {:.2} MB, far {:.2} MB] (trees {:.2}, shrubs {:.2}, logs {:.2}, tall {:.2}, giants {:.2} MB)",
+            total as f64 / (1024.0 * 1024.0),
+            total as f64 / 1e6,
+            (tn + sn + ln + tan + gn) as f64 / 1e6,
+            (tf + sf + lf + taf + gf) as f64 / 1e6,
+            (tn + tf) as f64 / 1e6,
+            (sn + sf) as f64 / 1e6,
+            (ln + lf) as f64 / 1e6,
+            (tan + taf) as f64 / 1e6,
+            (gn + gf) as f64 / 1e6,
+        );
+    }
 }

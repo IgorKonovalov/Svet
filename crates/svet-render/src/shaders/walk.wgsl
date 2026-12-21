@@ -154,6 +154,9 @@ const STYLE_SHADOW_AS_BRICK: u32 = 1u;
 // The material style word's bit (`frame::SHADOW_ABSORB`): a key or sky ray passes the
 // material's voxels, attenuated by its sigma (bits STYLE_SIGMA_SHIFT on, thousandths a voxel).
 const STYLE_ABSORB: u32 = 2u;
+// The material style word's bit (`frame::SMOOTH_NORMAL`, Plan 0159 Phase 2): primary hits on this
+// material take `gradient27_normal` at every distance even in face mode.
+const STYLE_SMOOTH_NORMAL: u32 = 4u;
 const STYLE_SIGMA_SHIFT: u32 = 8u;
 
 // Material `m`'s style word: the third block of the emission-scale buffer, an integer as f32.
@@ -882,7 +885,8 @@ fn surface_normal(v: View, o: vec3<f32>, d: vec3<f32>, h: Hit) -> vec3<f32> {
     if (h.axis < 0) {
         return nf;
     }
-    let grad_only = normal_mode() == NORMAL_GRADIENT27;
+    let smooth_mat = (material_style(h.material) & STYLE_SMOOTH_NORMAL) != 0u;
+    let grad_only = normal_mode() == NORMAL_GRADIENT27 || smooth_mat;
     let w = select(far_normal_weight(v, h.t), 1.0, grad_only);
     if (w <= 0.0) {
         return nf;
