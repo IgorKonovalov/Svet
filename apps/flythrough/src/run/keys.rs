@@ -623,6 +623,12 @@ impl Run {
                 self.hud.armed = true;
                 self.hud.profiler_arm_threshold_ms = Some(threshold_ms);
                 self.modes.diag.profiler_armed = true;
+                self.hud.profiler_ring.pause(false);
+                if crate::profiler::BUILT {
+                    freeze::resume();
+                    self.hud.frozen = None;
+                    self.modes.diag.profiler_frozen = None;
+                }
                 Ok(None)
             }
             ProfilerControl::Disarm => {

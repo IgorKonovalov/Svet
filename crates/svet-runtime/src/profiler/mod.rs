@@ -61,6 +61,8 @@ pub struct PuffinScope {
     pub tid: u32,
     /// Scope display name.
     pub name: String,
+    /// Source location (`file:line`) from puffin's `ScopeDetails`, if available.
+    pub location: Option<String>,
     /// Scope source category classified from puffin's `file_path` or GPU lane.
     pub cat: ScopeCategory,
     /// Scope start timestamp in nanoseconds on puffin's clock.
@@ -72,6 +74,18 @@ pub struct PuffinScope {
 }
 
 impl PuffinScope {
+    /// Formats a `file:line` source location from puffin scope metadata (`None` when file is
+    /// empty).
+    pub fn format_location(file: &str, line: u32) -> Option<String> {
+        if file.is_empty() {
+            None
+        } else if line > 0 {
+            Some(format!("{file}:{line}"))
+        } else {
+            Some(file.to_owned())
+        }
+    }
+
     /// Duration of this scope in milliseconds (clamped at `0.0`).
     pub fn duration_ms(&self) -> f32 {
         ((self.end_ns - self.start_ns).max(0) as f64 / 1e6) as f32
@@ -238,13 +252,20 @@ fn read_stream(
         let Ok(scope) = scope else {
             return;
         };
-        let (name, cat) = match scope_defs.fetch_by_id(&scope.id) {
-            Some(d) => (d.name().to_string(), ScopeCategory::of_file(&d.file_path)),
-            None => (format!("scope {}", scope.id.0), ScopeCategory::App),
+        let (name, cat, location) = match scope_defs.fetch_by_id(&scope.id) {
+            Some(d) => {
+                let cat = ScopeCategory::of_file(&d.file_path);
+                let loc = (cat != ScopeCategory::Wgpu)
+                    .then(|| PuffinScope::format_location(&d.file_path, d.line_nr))
+                    .flatten();
+                (d.name().to_string(), cat, loc)
+            }
+            None => (format!("scope {}", scope.id.0), ScopeCategory::App, None),
         };
         out.push(PuffinScope {
             tid,
             name,
+            location,
             cat,
             start_ns: scope.record.start_ns,
             end_ns: scope.record.stop_ns(),
@@ -475,10 +496,15 @@ mod tests {
         }
         let dump = collector.dump();
         assert!(
-            dump.frames
-                .iter()
-                .any(|f| { f.scopes.iter().any(|s| s.name == "stream: request chunks") }),
-            "captured scope in dump: {:?}",
+            dump.frames.iter().any(|f| {
+                f.scopes.iter().any(|s| {
+                    s.name == "stream: request chunks"
+                        && s.location
+                            .as_deref()
+                            .is_some_and(|l| l.contains("svet-runtime") && l.contains("mod.rs:"))
+                })
+            }),
+            "captured scope with source location in dump: {:?}",
             dump.frames
         );
         let json = dump.chrome_trace(1);

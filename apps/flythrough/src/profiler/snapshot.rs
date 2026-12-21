@@ -168,6 +168,7 @@ pub fn dump_to_snapshot(
                 bake_gpu_tid,
                 egui_gpu_ms,
                 true,
+                &mut |_| None,
             )
         })
         .collect();
@@ -195,6 +196,7 @@ pub(super) fn frame_to_snapshot_direct(
     bake_gpu_tid: Option<u32>,
     egui_gpu_ms: Option<f32>,
     include_scopes: bool,
+    location_of: &mut impl FnMut(&str) -> Option<String>,
 ) -> svet_runtime::profiler::ProfilerFrame {
     use svet_runtime::profiler::{GpuPassSample, ProfilerFrame, PuffinScope, ScopeCategory};
 
@@ -230,6 +232,7 @@ pub(super) fn frame_to_snapshot_direct(
                 scopes.push(PuffinScope {
                     tid: s.tid,
                     name: s.name.clone(),
+                    location: location_of(&s.name),
                     cat: match s.cat {
                         Category::Engine => ScopeCategory::Engine,
                         Category::Wgpu => ScopeCategory::Wgpu,
@@ -253,6 +256,7 @@ pub(super) fn frame_to_snapshot_direct(
                 scopes.push(PuffinScope {
                     tid,
                     name: format!("gpu:{}", p.name),
+                    location: None,
                     cat: ScopeCategory::Gpu,
                     start_ns: start,
                     end_ns: end,
@@ -265,6 +269,7 @@ pub(super) fn frame_to_snapshot_direct(
             scopes.push(PuffinScope {
                 tid,
                 name: gpu::BAKE_SPAN.to_owned(),
+                location: None,
                 cat: ScopeCategory::Gpu,
                 start_ns: t0,
                 end_ns: t0 + (ms.max(0.0) * 1e6).round() as i64,

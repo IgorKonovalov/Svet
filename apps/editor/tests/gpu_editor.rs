@@ -1030,6 +1030,7 @@ fn profiler_tab_open_renders_live_world_and_gpu_passes() {
     let surface_size = [800, 480];
     let mut editor = Editor::new(fly);
     editor.set_profiler_active(true);
+    editor.set_profiler_recording(true);
 
     let (features, limits) = editor.device_request(&adapter);
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {

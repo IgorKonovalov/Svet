@@ -10,6 +10,8 @@ use svet_runtime::profiler::{ProfilerFrame, ScopeCategory};
 
 /// Height of one virtualized scope table row in logical points.
 const ROW_H: f32 = 17.0;
+/// Width of the inline per-row copy-scope-name button in logical points.
+const COPY_BTN_W: f32 = 22.0;
 
 /// Stable scope identifier shared between the mini-timeline and hierarchical scope table.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -97,6 +99,7 @@ pub enum TableMode {
 pub struct ScopeNode {
     pub key: ScopeKey,
     pub thread: String,
+    pub location: Option<String>,
     pub cat: ScopeCategory,
     pub parent: Option<usize>,
     pub children: Vec<usize>,
@@ -106,6 +109,7 @@ pub struct ScopeNode {
     pub total_ms: f32,
     pub self_ms: f32,
     pub pct_frame: f32,
+    pub pct_parent: Option<f32>,
     pub allocs: Option<u64>,
 }
 
@@ -114,14 +118,17 @@ pub struct ScopeNode {
 pub struct ScopeRowSummary {
     pub key: ScopeKey,
     pub name: String,
+    pub location: Option<String>,
     pub depth: usize,
     pub total_ms: f32,
     pub self_ms: f32,
     pub pct_frame: f32,
+    pub pct_parent: Option<f32>,
     pub calls: u32,
     pub allocs: Option<u64>,
     pub highlighted: bool,
     pub rect: Rect,
+    pub copy_rect: Rect,
 }
 
 /// Persistent UI state for the sortable hierarchical scope table.
@@ -220,6 +227,7 @@ pub fn build_scope_tree(frame: &ProfilerFrame, threads: &[String]) -> Vec<ScopeN
                 nodes.push(ScopeNode {
                     key: ScopeKey { tid: s.tid, path },
                     thread: display_thread_name(raw_thread).to_owned(),
+                    location: s.location.clone(),
                     cat: s.cat,
                     parent,
                     children: Vec::new(),
@@ -229,6 +237,7 @@ pub fn build_scope_tree(frame: &ProfilerFrame, threads: &[String]) -> Vec<ScopeN
                     total_ms: 0.0,
                     self_ms: 0.0,
                     pct_frame: 0.0,
+                    pct_parent: None,
                     allocs: None,
                 });
                 if let Some(p) = parent {
@@ -238,6 +247,9 @@ pub fn build_scope_tree(frame: &ProfilerFrame, threads: &[String]) -> Vec<ScopeN
                 new_idx
             }
         };
+        if nodes[idx].location.is_none() && s.location.is_some() {
+            nodes[idx].location.clone_from(&s.location);
+        }
         let dur = (s.end_ns - s.start_ns).max(0);
         nodes[idx].calls += 1;
         nodes[idx].total_ns += dur;
@@ -257,10 +269,15 @@ pub fn build_scope_tree(frame: &ProfilerFrame, threads: &[String]) -> Vec<ScopeN
         .position(|n| n.parent.is_none() && n.thread == "Main")
         .or_else(|| nodes.iter().position(|n| n.parent.is_none()));
 
+    let parent_totals: Vec<i64> = nodes.iter().map(|n| n.total_ns).collect();
     for (i, n) in nodes.iter_mut().enumerate() {
         n.total_ms = (n.total_ns.max(0) as f64 / 1e6) as f32;
         n.self_ms = (n.self_ns.max(0) as f64 / 1e6) as f32;
         n.pct_frame = (n.total_ms / frame_ms) * 100.0;
+        n.pct_parent = n.parent.and_then(|p| {
+            let pt = parent_totals[p];
+            (pt > 0).then(|| ((n.total_ns.max(0) as f64 / pt as f64) * 100.0) as f32)
+        });
         if main_root == Some(i) {
             n.allocs = frame.allocs.map(|a| a.count);
         }
@@ -384,6 +401,8 @@ pub fn format_tree_text(frame: &ProfilerFrame, threads: &[String]) -> String {
 #[derive(Clone, Debug, Default)]
 pub struct TableOutput {
     pub clicked_key: Option<ScopeKey>,
+    /// Text copied to clipboard and a concise status confirmation (`Copied "<name>"`).
+    pub copied: Option<(String, String)>,
 }
 
 /// Draws the collapsible, sortable scope hierarchy table on the right side of the split view.
@@ -470,7 +489,8 @@ pub fn draw_scope_table(
             }
 
             let mut chevron_clicked = false;
-            paint_scope_row(
+            let mut copy_clicked = false;
+            let copy_rect = paint_scope_row(
                 ui,
                 row_rect,
                 &col_widths,
@@ -481,25 +501,59 @@ pub fn draw_scope_table(
                 state.mode,
                 highlighted,
                 &mut chevron_clicked,
+                &mut copy_clicked,
             );
 
-            if chevron_clicked {
+            if copy_clicked {
+                let leaf = node.key.leaf().to_owned();
+                ui.ctx().copy_text(leaf.clone());
+                out.copied = Some((leaf.clone(), format!("Copied \"{leaf}\"")));
+            } else if chevron_clicked {
                 toggle_collapse = Some(node.key.clone());
             } else if row_resp.clicked() {
                 out.clicked_key = Some(node.key.clone());
             }
 
+            let tooltip = format_scope_tooltip(node);
+            row_resp.clone().on_hover_text(tooltip);
+            row_resp.context_menu(|ui| {
+                let leaf = node.key.leaf();
+                if ui.button(format!("Copy scope name ({leaf})")).clicked() {
+                    ui.ctx().copy_text(leaf.to_owned());
+                    out.copied = Some((leaf.to_owned(), format!("Copied \"{leaf}\"")));
+                    ui.close();
+                }
+                let path = node.key.breadcrumb();
+                if ui.button("Copy full path").clicked() {
+                    ui.ctx().copy_text(path.clone());
+                    out.copied = Some((path.clone(), format!("Copied \"{path}\"")));
+                    ui.close();
+                }
+                if let Some(loc) = &node.location {
+                    if ui.button(format!("Copy location ({loc})")).clicked() {
+                        ui.ctx().copy_text(loc.clone());
+                        out.copied = Some((loc.clone(), format!("Copied \"{loc}\"")));
+                        ui.close();
+                    }
+                } else {
+                    ui.add_enabled(false, egui::Button::new("Copy location (unavailable)"));
+                }
+            });
+
             state.last_visible_rows.push(ScopeRowSummary {
                 key: node.key.clone(),
                 name: node.key.leaf().to_owned(),
+                location: node.location.clone(),
                 depth,
                 total_ms: node.total_ms,
                 self_ms: node.self_ms,
                 pct_frame: node.pct_frame,
+                pct_parent: node.pct_parent,
                 calls: node.calls,
                 allocs: node.allocs,
                 highlighted,
                 rect: row_rect,
+                copy_rect,
             });
         }
     });
@@ -569,9 +623,34 @@ fn draw_header_row(ui: &mut Ui, widths: &[f32; 6], state: &mut ScopeTableState) 
     }
 }
 
+fn format_scope_tooltip(node: &ScopeNode) -> String {
+    let parent_pct = node
+        .pct_parent
+        .map(|p| format!(", {p:.1}% parent"))
+        .unwrap_or_default();
+    let loc = node
+        .location
+        .as_deref()
+        .map(|l| format!("\nSource: {l}"))
+        .unwrap_or_default();
+    let allocs = node
+        .allocs
+        .map_or_else(|| "-".to_owned(), |c| c.to_string());
+    format!(
+        "{}\nThread: {} ({}){loc}\nTotal: {:.3} ms ({:.1}% frame{parent_pct})\nSelf: {:.3} ms\nCalls: {} | Allocs: {allocs}\nRight-click or click [cp] to copy for code search",
+        node.key.breadcrumb(),
+        node.thread,
+        node.cat.name(),
+        node.total_ms,
+        node.pct_frame,
+        node.self_ms,
+        node.calls,
+    )
+}
+
 #[allow(
     clippy::too_many_arguments,
-    reason = "paints one virtualized scope table row with explicit column geometry and toggle hit-test"
+    reason = "paints one virtualized scope table row with explicit column geometry, chevron and copy hit-test"
 )]
 fn paint_scope_row(
     ui: &mut Ui,
@@ -584,7 +663,8 @@ fn paint_scope_row(
     mode: TableMode,
     highlighted: bool,
     chevron_clicked: &mut bool,
-) {
+    copy_clicked: &mut bool,
+) -> Rect {
     let painter = ui.painter_at(row_rect);
     let font = FontId::monospace(10.5);
     let text_color = if highlighted {
@@ -596,10 +676,47 @@ fn paint_scope_row(
     let x = row_rect.min.x + 2.0;
     let cy = row_rect.center().y;
 
+    // Reserve a compact inline [cp] button at the right edge of column 0.
+    let copy_rect = Rect::from_min_size(
+        egui::pos2(
+            (x + widths[0] - COPY_BTN_W - 2.0).max(x + 24.0),
+            row_rect.min.y + 1.0,
+        ),
+        vec2(COPY_BTN_W, (row_rect.height() - 2.0).max(12.0)),
+    );
+    let copy_resp = ui
+        .interact(
+            copy_rect,
+            ui.make_persistent_id(("scope_copy", node.key.tid, &node.key.path)),
+            Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(format!("Copy scope name \"{}\"", node.key.leaf()));
+    if copy_resp.clicked() {
+        *copy_clicked = true;
+    }
+    let copy_bg = if copy_resp.hovered() {
+        Color32::from_rgb(66, 96, 146)
+    } else {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 16)
+    };
+    painter.rect_filled(copy_rect, 2.0, copy_bg);
+    painter.text(
+        copy_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        "cp",
+        FontId::monospace(9.0),
+        if copy_resp.hovered() {
+            Color32::WHITE
+        } else {
+            Color32::from_rgb(168, 178, 198)
+        },
+    );
+
     // Column 0: Scope name (with optional tree indentation + collapse chevron).
     let scope_clip = Rect::from_min_max(
         egui::pos2(x, row_rect.min.y),
-        egui::pos2(x + widths[0], row_rect.max.y),
+        egui::pos2((copy_rect.min.x - 2.0).max(x), row_rect.max.y),
     );
     let indent = (depth as f32 * 10.0).min(widths[0] * 0.45);
     let mut name_x = x + indent;
@@ -666,4 +783,5 @@ fn paint_scope_row(
         font,
         text_color,
     );
+    copy_rect
 }

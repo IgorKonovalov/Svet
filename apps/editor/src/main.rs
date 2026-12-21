@@ -19,6 +19,7 @@ fn main() {
             let mut editor = svet_editor::app::Editor::new(fly);
             if std::env::var_os("SVET_EDITOR_PROFILER").is_some() {
                 editor.set_profiler_active(true);
+                editor.set_profiler_recording(true);
             }
             editor
         })

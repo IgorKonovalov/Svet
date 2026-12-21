@@ -23,15 +23,33 @@ const TRACK_PAD: f32 = 3.0;
 /// Maximum nesting rows rendered per track in the compact mini-timeline.
 const MAX_DEPTH: usize = 6;
 
+/// Compact inline navigation shortcut hint displayed in the timeline header and tooltip.
+pub const TIMELINE_SHORTCUT_HINT: &str =
+    "Drag: pan | Ctrl+Wheel / W,S: zoom | Shift+Wheel / A,D: pan | Dbl-click: fit | 0: reset";
+
 /// Screen-space hit record for a single painted span in the mini-timeline.
 #[derive(Clone, Debug)]
 pub struct TimelineSpanRect {
     pub key: ScopeKey,
     pub name: String,
     pub track: String,
+    pub location: Option<String>,
     pub start_rel_ms: f32,
     pub dur_ms: f32,
+    pub start_frac: f32,
+    pub end_frac: f32,
     pub rect: Rect,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum TimelineDragMode {
+    #[default]
+    None,
+    Pan,
+    RulerSelect {
+        start_x_frac: f32,
+        cur_x_frac: f32,
+    },
 }
 
 #[derive(Clone, Debug)]
@@ -69,8 +87,11 @@ pub struct TimelineState {
     pub view_end: f32,
     /// Screen rect of the timeline plot region from the last draw pass.
     pub last_plot_rect: Option<Rect>,
+    /// Screen rect of the timeline time-ruler header from the last draw pass.
+    pub last_ruler_rect: Option<Rect>,
     /// Painted spans from the last draw pass (deepest spans last for hit-testing).
     pub last_spans: Vec<TimelineSpanRect>,
+    drag_mode: TimelineDragMode,
     cache: CachedTimeline,
 }
 
@@ -80,7 +101,9 @@ impl Default for TimelineState {
             view_start: 0.0,
             view_end: 1.0,
             last_plot_rect: None,
+            last_ruler_rect: None,
             last_spans: Vec::new(),
+            drag_mode: TimelineDragMode::None,
             cache: CachedTimeline::default(),
         }
     }
@@ -98,7 +121,8 @@ impl TimelineState {
         1.0 / (self.view_end - self.view_start).clamp(MIN_VIEW_SPAN, 1.0)
     }
 
-    /// Zooms by `factor` (`> 1.0` zooms in, `< 1.0` zooms out) around `anchor_frac` (`0.0..1.0`).
+    /// Zooms by `factor` (`> 1.0` zooms in, `< 1.0` zooms out) around `anchor_frac` (`0.0..1.0`),
+    /// keeping the timestamp under `anchor_frac` fixed on screen while within `[0.0, 1.0]`.
     pub fn zoom_around(&mut self, factor: f32, anchor_frac: f32) {
         if !factor.is_finite() || factor <= 0.0 {
             return;
@@ -110,6 +134,23 @@ impl TimelineState {
         let start = (pivot - anchor * new_span).clamp(0.0, 1.0 - new_span);
         self.view_start = start;
         self.view_end = (start + new_span).min(1.0);
+    }
+
+    /// Fits the visible horizontal window to `[f0, f1]` (in frame-fraction units `0.0..1.0`)
+    /// with optional fractional padding on both sides (`pad_frac`, e.g. `0.08` for 8%).
+    pub fn fit_fraction_range(&mut self, f0: f32, f1: f32, pad_frac: f32) {
+        if !f0.is_finite() || !f1.is_finite() {
+            return;
+        }
+        let lo = f0.min(f1).clamp(0.0, 1.0);
+        let hi = f0.max(f1).clamp(0.0, 1.0);
+        let raw_span = (hi - lo).max(0.0);
+        let pad = (raw_span * pad_frac.max(0.0)).max(MIN_VIEW_SPAN * 0.25);
+        let target_span = (raw_span + 2.0 * pad).clamp(MIN_VIEW_SPAN, 1.0);
+        let center = 0.5 * (lo + hi);
+        let start = (center - 0.5 * target_span).clamp(0.0, 1.0 - target_span);
+        self.view_start = start;
+        self.view_end = (start + target_span).min(1.0);
     }
 
     /// Pans horizontally by `delta_view_frac` of the current visible width.
@@ -339,6 +380,7 @@ pub fn draw_timeline(
 ) -> TimelineOutput {
     state.last_spans.clear();
     state.last_plot_rect = None;
+    state.last_ruler_rect = None;
     let mut out = TimelineOutput::default();
 
     let Some(frame) = frame else {
@@ -357,15 +399,29 @@ pub fn draw_timeline(
             "{vis_start_ms:.2}..{vis_end_ms:.2} ms ({:.1}x)",
             state.zoom_factor()
         ));
-        if ui.small_button("-").on_hover_text("Zoom out").clicked() {
+        if ui.small_button("-").on_hover_text("Zoom out (S)").clicked() {
             state.zoom_around(0.65, 0.5);
         }
-        if ui.small_button("+").on_hover_text("Zoom in").clicked() {
+        if ui.small_button("+").on_hover_text("Zoom in (W)").clicked() {
             state.zoom_around(1.5, 0.5);
         }
-        if ui.small_button("1x").on_hover_text("Reset zoom").clicked() {
+        if ui
+            .small_button("1x")
+            .on_hover_text("Reset zoom (0 / Home)")
+            .clicked()
+        {
             state.reset();
         }
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(TIMELINE_SHORTCUT_HINT)
+                    .weak()
+                    .monospace()
+                    .size(9.5),
+            )
+            .truncate(),
+        )
+        .on_hover_text(TIMELINE_SHORTCUT_HINT);
     });
 
     let avail_w = ui.available_width().max(180.0);
@@ -391,73 +447,177 @@ pub fn draw_timeline(
                 vec2(avail_w, content_h.max(box_h - 2.0)),
                 Sense::click_and_drag(),
             );
-            let plot = Rect::from_min_max(
-                pos2(
-                    (rect.min.x + GUTTER_W).min(rect.max.x - 40.0),
-                    rect.min.y + RULER_H,
-                ),
-                rect.max,
-            );
+            let plot_min_x = (rect.min.x + GUTTER_W).min(rect.max.x - 40.0);
+            let plot = Rect::from_min_max(pos2(plot_min_x, rect.min.y + RULER_H), rect.max);
+            let ruler = Rect::from_min_max(pos2(plot_min_x, rect.min.y), pos2(rect.max.x, plot.min.y));
             state.last_plot_rect = Some(plot);
+            state.last_ruler_rect = Some(ruler);
 
-            handle_pan_zoom(ui, &response, plot, state);
+            if response.clicked() || response.drag_started() {
+                response.request_focus();
+            }
+            handle_pan_zoom(ui, &response, plot, ruler, state);
             paint_timeline(ui, rect, plot, frame, state, selected);
 
-            if response.clicked()
+            if response.double_clicked() {
+                if let Some(pos) = response.interact_pointer_pos()
+                    && let Some(hit) = hit_test(&state.last_spans, pos).cloned()
+                {
+                    state.fit_fraction_range(hit.start_frac, hit.end_frac, 0.08);
+                    out.clicked_key = Some(hit.key);
+                } else {
+                    state.reset();
+                }
+            } else if response.clicked()
                 && let Some(pos) = response.interact_pointer_pos()
                 && let Some(hit) = hit_test(&state.last_spans, pos)
             {
                 out.clicked_key = Some(hit.key.clone());
             }
 
-            if let Some(hover) = response.hover_pos()
-                && let Some(hit) = hit_test(&state.last_spans, hover)
-            {
-                let pct = if total_ms > 1e-4 {
-                    (hit.dur_ms / total_ms) * 100.0
-                } else {
-                    0.0
-                };
-                response.on_hover_text(format!(
-                    "{}\ntrack: {}\nduration: {:.3} ms ({pct:.1}% frame)\nstart: +{:.3} ms",
-                    hit.name, hit.track, hit.dur_ms, hit.start_rel_ms
-                ));
+            if let Some(hover) = response.hover_pos() {
+                if let Some(hit) = hit_test(&state.last_spans, hover) {
+                    let pct = if total_ms > 1e-4 {
+                        (hit.dur_ms / total_ms) * 100.0
+                    } else {
+                        0.0
+                    };
+                    let loc = hit
+                        .location
+                        .as_deref()
+                        .map(|l| format!("\nsource: {l}"))
+                        .unwrap_or_default();
+                    response.on_hover_text(format!(
+                        "{}\ntrack: {}{loc}\nduration: {:.3} ms ({pct:.1}% frame)\nstart: +{:.3} ms",
+                        hit.name, hit.track, hit.dur_ms, hit.start_rel_ms
+                    ));
+                } else if ruler.contains(hover) {
+                    response
+                        .on_hover_cursor(egui::CursorIcon::Crosshair)
+                        .on_hover_text("Drag on ruler to zoom to range | Double-click to reset");
+                } else if plot.contains(hover) {
+                    let cursor = if state.drag_mode == TimelineDragMode::Pan {
+                        egui::CursorIcon::Grabbing
+                    } else {
+                        egui::CursorIcon::Grab
+                    };
+                    response.on_hover_cursor(cursor);
+                }
             }
         });
 
     out
 }
 
-fn handle_pan_zoom(ui: &Ui, response: &egui::Response, plot: Rect, state: &mut TimelineState) {
-    if response.dragged() && plot.width() > 1.0 {
-        state.pan_by(response.drag_delta().x / plot.width());
+fn handle_pan_zoom(
+    ui: &Ui,
+    response: &egui::Response,
+    plot: Rect,
+    ruler: Rect,
+    state: &mut TimelineState,
+) {
+    if plot.width() <= 1.0 {
+        return;
     }
-    if response.hovered() && plot.width() > 1.0 {
-        let anchor = response
-            .hover_pos()
-            .map_or(0.5, |p| ((p.x - plot.min.x) / plot.width()).clamp(0.0, 1.0));
-        let zoom_delta = ui.input(|i| i.zoom_delta());
+
+    // Left-drag: ruler drags select a zoom range; canvas drags pan horizontally.
+    if response.drag_started() {
+        let start_pos = response.interact_pointer_pos().or(response.hover_pos());
+        if let Some(pos) = start_pos
+            && ruler.contains(pos)
+        {
+            let frac = ((pos.x - plot.min.x) / plot.width()).clamp(0.0, 1.0);
+            state.drag_mode = TimelineDragMode::RulerSelect {
+                start_x_frac: frac,
+                cur_x_frac: frac,
+            };
+        } else {
+            state.drag_mode = TimelineDragMode::Pan;
+        }
+    }
+    if response.dragged() {
+        match &mut state.drag_mode {
+            TimelineDragMode::Pan => {
+                state.pan_by(response.drag_delta().x / plot.width());
+            }
+            TimelineDragMode::RulerSelect { cur_x_frac, .. } => {
+                if let Some(pos) = response.interact_pointer_pos().or(response.hover_pos()) {
+                    *cur_x_frac = ((pos.x - plot.min.x) / plot.width()).clamp(0.0, 1.0);
+                }
+            }
+            TimelineDragMode::None => {}
+        }
+    }
+    if response.drag_stopped() {
+        if let TimelineDragMode::RulerSelect {
+            start_x_frac,
+            cur_x_frac,
+        } = state.drag_mode
+            && (cur_x_frac - start_x_frac).abs() * plot.width() >= 6.0
+        {
+            let span = (state.view_end - state.view_start).max(MIN_VIEW_SPAN);
+            let f0 = state.view_start + start_x_frac.min(cur_x_frac) * span;
+            let f1 = state.view_start + start_x_frac.max(cur_x_frac) * span;
+            state.fit_fraction_range(f0, f1, 0.0);
+        }
+        state.drag_mode = TimelineDragMode::None;
+    }
+
+    let anchor = response
+        .hover_pos()
+        .filter(|p| plot.x_range().contains(p.x))
+        .map_or(0.5, |p| ((p.x - plot.min.x) / plot.width()).clamp(0.0, 1.0));
+
+    // Wheel navigation when hovered:
+    // - Ctrl+Wheel (or pinch): zoom anchored at cursor timestamp.
+    // - Shift+Wheel (or horizontal wheel): pan horizontally.
+    // - Plain Wheel: untouched so ScrollArea::vertical() scrolls tracks vertically.
+    if response.hovered() {
+        let (zoom_delta, scroll, modifiers) =
+            ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta, i.modifiers));
         if (zoom_delta - 1.0).abs() > 1e-3 {
             state.zoom_around(zoom_delta, anchor);
-        } else {
-            let scroll_y = ui.input(|i| i.smooth_scroll_delta.y);
-            if scroll_y.abs() > 0.1 {
-                let factor = if scroll_y > 0.0 { 1.25 } else { 0.8 };
-                state.zoom_around(factor, anchor);
-            }
+        } else if (modifiers.ctrl || modifiers.command) && scroll.y.abs() > 0.1 {
+            state.zoom_around((scroll.y * 0.005).exp(), anchor);
+        } else if scroll.x.abs() > 0.1 {
+            state.pan_by(scroll.x / plot.width());
+        } else if modifiers.shift && scroll.y.abs() > 0.1 {
+            state.pan_by(scroll.y / plot.width());
         }
+    }
+
+    // Keyboard shortcuts when hovered or focused (and no text field owns keyboard input).
+    let kbd_active =
+        (response.hovered() || response.has_focus()) && !ui.ctx().egui_wants_keyboard_input();
+    if kbd_active {
+        ui.input(|i| {
+            if i.key_pressed(egui::Key::W) {
+                state.zoom_around(1.35, anchor);
+            }
+            if i.key_pressed(egui::Key::S) {
+                state.zoom_around(1.0 / 1.35, anchor);
+            }
+            if i.key_pressed(egui::Key::A) {
+                state.pan_by(0.15);
+            }
+            if i.key_pressed(egui::Key::D) {
+                state.pan_by(-0.15);
+            }
+            if i.key_pressed(egui::Key::Num0) || i.key_pressed(egui::Key::Home) {
+                state.reset();
+            }
+        });
     }
 }
 
-fn paint_timeline(
-    ui: &Ui,
+fn paint_ruler_and_grid(
+    painter: &egui::Painter,
     rect: Rect,
     plot: Rect,
-    frame: &ProfilerFrame,
-    state: &mut TimelineState,
-    selected: Option<&ScopeKey>,
+    view_start: f32,
+    vis_span: f32,
+    total_ms: f32,
 ) {
-    let painter = ui.painter_at(rect);
     painter.rect(
         rect,
         3.0,
@@ -465,16 +625,11 @@ fn paint_timeline(
         Stroke::new(1.0, Color32::from_rgb(52, 58, 70)),
         StrokeKind::Inside,
     );
-
-    let origin_ns = state.cache.origin_ns;
-    let total_ns = state.cache.total_ns;
-    let total_ms = total_ns as f32 / 1e6;
-    let vis_span = (state.view_end - state.view_start).max(MIN_VIEW_SPAN);
     let ticks = 4usize;
     for t in 0..=ticks {
         let frac = t as f32 / ticks as f32;
         let x = plot.min.x + frac * plot.width();
-        let ms = (state.view_start + frac * vis_span) * total_ms;
+        let ms = (view_start + frac * vis_span) * total_ms;
         painter.line_segment(
             [pos2(x, rect.min.y + RULER_H - 3.0), pos2(x, rect.max.y)],
             Stroke::new(1.0, Color32::from_rgb(36, 40, 50)),
@@ -500,6 +655,22 @@ fn paint_timeline(
         [pos2(plot.min.x, rect.min.y), pos2(plot.min.x, rect.max.y)],
         Stroke::new(1.0, Color32::from_rgb(56, 62, 74)),
     );
+}
+
+fn paint_timeline(
+    ui: &Ui,
+    rect: Rect,
+    plot: Rect,
+    frame: &ProfilerFrame,
+    state: &mut TimelineState,
+    selected: Option<&ScopeKey>,
+) {
+    let painter = ui.painter_at(rect);
+    let origin_ns = state.cache.origin_ns;
+    let total_ns = state.cache.total_ns;
+    let total_ms = total_ns as f32 / 1e6;
+    let vis_span = (state.view_end - state.view_start).max(MIN_VIEW_SPAN);
+    paint_ruler_and_grid(&painter, rect, plot, state.view_start, vis_span, total_ms);
 
     let plot_painter = ui.painter_at(plot);
     let mut y = plot.min.y;
@@ -573,12 +744,19 @@ fn paint_timeline(
                 );
             }
             if state.last_spans.len() < 512 {
+                let location = span
+                    .scope_idx
+                    .and_then(|i| frame.scopes.get(i))
+                    .and_then(|s| s.location.clone());
                 state.last_spans.push(TimelineSpanRect {
                     key,
                     name: name.to_owned(),
                     track: track.label.clone(),
+                    location,
                     start_rel_ms: (span.start_ns - origin_ns) as f32 / 1e6,
                     dur_ms: (span.end_ns - span.start_ns).max(0) as f32 / 1e6,
+                    start_frac: f0,
+                    end_frac: f1,
                     rect: span_rect,
                 });
             }
@@ -588,6 +766,26 @@ fn paint_timeline(
         painter.line_segment(
             [pos2(rect.min.x, y), pos2(rect.max.x, y)],
             Stroke::new(1.0, Color32::from_rgb(38, 42, 52)),
+        );
+    }
+
+    if let TimelineDragMode::RulerSelect {
+        start_x_frac,
+        cur_x_frac,
+    } = state.drag_mode
+    {
+        let lo = start_x_frac.min(cur_x_frac);
+        let hi = start_x_frac.max(cur_x_frac);
+        let sel = Rect::from_min_max(
+            pos2(plot.min.x + lo * plot.width(), rect.min.y),
+            pos2(plot.min.x + hi * plot.width(), rect.max.y),
+        );
+        painter.rect_filled(sel, 0.0, Color32::from_rgba_unmultiplied(92, 168, 255, 48));
+        painter.rect_stroke(
+            sel,
+            0.0,
+            Stroke::new(1.0, Color32::from_rgb(132, 198, 255)),
+            StrokeKind::Inside,
         );
     }
 }

@@ -546,6 +546,25 @@ mod collect {
                 tid
             });
             let last_idx = ring.frames.len().saturating_sub(1);
+            let mut loc_cache: std::collections::HashMap<String, Option<String>> =
+                std::collections::HashMap::new();
+            let scope_defs = &ring.scopes;
+            let mut location_of = |name: &str| -> Option<String> {
+                if let Some(cached) = loc_cache.get(name) {
+                    return cached.clone();
+                }
+                let loc = scope_defs
+                    .fetch_by_name(name)
+                    .and_then(|id| scope_defs.fetch_by_id(id))
+                    .and_then(|d| {
+                        svet_runtime::profiler::PuffinScope::format_location(
+                            &d.file_path,
+                            d.line_nr,
+                        )
+                    });
+                loc_cache.insert(name.to_owned(), loc.clone());
+                loc
+            };
             let frames = ring
                 .frames
                 .iter()
@@ -563,6 +582,7 @@ mod collect {
                         bake_gpu_tid,
                         egui_gpu_ms,
                         include_scopes,
+                        &mut location_of,
                     )
                 })
                 .collect();

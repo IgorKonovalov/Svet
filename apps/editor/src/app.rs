@@ -384,6 +384,16 @@ impl<A: InspectApp> Editor<A> {
         self.input_dirty = true;
     }
 
+    /// Starts or stops live `Profiler` tab capture (for `SVET_EDITOR_PROFILER=1` and tests).
+    pub fn set_profiler_recording(&mut self, recording: bool) {
+        if recording {
+            self.chrome.model.profiler.start_recording();
+        } else {
+            self.chrome.model.profiler.stop_recording();
+        }
+        self.input_dirty = true;
+    }
+
     /// Most recent typed profiler snapshot pulled while active or frozen, if any.
     pub fn last_profiler_snapshot(&self) -> Option<&ProfilerSnapshot> {
         self.chrome.model.profiler.snapshot.as_ref()
@@ -411,10 +421,12 @@ impl<A: InspectApp> Editor<A> {
     }
 
     /// Pulls a typed [`ProfilerSnapshot`] from the hosted app only when the `Profiler` tab is
-    /// open or spike auto-freeze is armed (ADR-0126: zero calls when closed and disarmed).
+    /// open and actively recording (or spike auto-freeze is armed): zero calls when closed OR
+    /// open-and-idle (ADR-0126).
     fn poll_profiler(&mut self) {
         let armed = self.chrome.model.profiler.armed;
-        if !self.profiler_active() && !armed {
+        let recording = self.chrome.model.profiler.recording;
+        if (!self.profiler_active() && !armed) || (!recording && !armed) {
             return;
         }
         profiling::scope!("editor: profiler poll");

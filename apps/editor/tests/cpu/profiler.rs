@@ -100,6 +100,7 @@ impl InspectApp for CountingProfilerApp {
                     PuffinScope {
                         tid: 0,
                         name: "frame".to_owned(),
+                        location: Some("apps/flythrough/src/run/frame.rs:42".to_owned()),
                         cat: ScopeCategory::App,
                         start_ns: 0,
                         end_ns: 12_500_000,
@@ -108,6 +109,7 @@ impl InspectApp for CountingProfilerApp {
                     PuffinScope {
                         tid: 0,
                         name: "sync".to_owned(),
+                        location: Some("crates/svet-render/src/sync.rs:88".to_owned()),
                         cat: ScopeCategory::Engine,
                         start_ns: 1_000_000,
                         end_ns: 3_000_000,
@@ -174,16 +176,33 @@ fn profiler_snapshot_zero_calls_when_closed_and_disarmed_and_exact_when_active()
     );
     assert!(editor.last_profiler_snapshot().is_none());
 
+    // Opening the Profiler tab starts idle (not recording): still zero snapshot polls.
     editor.set_profiler_active(true);
+    for step in 0..5 {
+        editor.step_ui_cpu(
+            raw_input(surface, 1.0, 0.2 + step as f64 * 0.016, Vec::new()),
+            surface,
+            1.0 / 60.0,
+        );
+    }
+    assert_eq!(
+        calls.load(Ordering::Relaxed),
+        0,
+        "profiler_snapshot must not be called while Profiler tab is open and idle"
+    );
+    assert!(!editor.model().profiler.recording);
+
+    // Explicit Record starts polling live snapshots.
+    editor.set_profiler_recording(true);
     editor.step_ui_cpu(
-        raw_input(surface, 1.0, 0.2, Vec::new()),
+        raw_input(surface, 1.0, 0.3, Vec::new()),
         surface,
         1.0 / 60.0,
     );
     assert_eq!(calls.load(Ordering::Relaxed), 1);
     let active = editor
         .last_profiler_snapshot()
-        .expect("snapshot populated while active");
+        .expect("snapshot populated while recording");
     assert!(!active.frozen);
     let f = &active.frames[0];
     assert_eq!(f.index, 77);
@@ -198,6 +217,10 @@ fn profiler_snapshot_zero_calls_when_closed_and_disarmed_and_exact_when_active()
     );
     assert_eq!(f.scopes.len(), 2);
     assert_eq!(f.scopes[1].name, "sync");
+    assert_eq!(
+        f.scopes[1].location.as_deref(),
+        Some("crates/svet-render/src/sync.rs:88")
+    );
 
     assert_eq!(
         editor.send_profiler_control(ProfilerControl::Freeze),
@@ -207,7 +230,7 @@ fn profiler_snapshot_zero_calls_when_closed_and_disarmed_and_exact_when_active()
     assert!(editor.last_profiler_snapshot().is_some_and(|s| s.frozen));
     for step in 0..5 {
         editor.step_ui_cpu(
-            raw_input(surface, 1.0, 0.3 + step as f64 * 0.016, Vec::new()),
+            raw_input(surface, 1.0, 0.4 + step as f64 * 0.016, Vec::new()),
             surface,
             1.0 / 60.0,
         );
@@ -225,7 +248,7 @@ fn profiler_snapshot_zero_calls_when_closed_and_disarmed_and_exact_when_active()
     editor.set_profiler_active(false);
     for step in 0..5 {
         editor.step_ui_cpu(
-            raw_input(surface, 1.0, 0.5 + step as f64 * 0.016, Vec::new()),
+            raw_input(surface, 1.0, 0.6 + step as f64 * 0.016, Vec::new()),
             surface,
             1.0 / 60.0,
         );
@@ -233,7 +256,11 @@ fn profiler_snapshot_zero_calls_when_closed_and_disarmed_and_exact_when_active()
     assert_eq!(calls.load(Ordering::Relaxed), calls_at_freeze);
     assert_eq!(
         editor.app().controls,
-        [ProfilerControl::Freeze, ProfilerControl::Resume]
+        [
+            ProfilerControl::Resume,
+            ProfilerControl::Freeze,
+            ProfilerControl::Resume,
+        ]
     );
 }
 
@@ -644,6 +671,7 @@ fn profiler_tab_click_bar_180_freezes_on_frame_180() {
     let mut editor = Editor::new(SyntheticRingApp::spike_at_180(true));
     editor.init_layout_for(surface);
     editor.set_profiler_active(true);
+    editor.set_profiler_recording(true);
 
     let mut t = 0.0;
     editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
@@ -682,6 +710,7 @@ fn profiler_tab_without_profiler_feature_shows_gpu_passes_clocks_and_hint() {
     let mut editor = Editor::new(SyntheticRingApp::spike_at_180(false));
     editor.init_layout_for(surface);
     editor.set_profiler_active(true);
+    editor.set_profiler_recording(true);
     editor.step_ui_cpu(
         raw_input(surface, 1.0, 0.0, Vec::new()),
         surface,
@@ -721,13 +750,16 @@ struct DrilldownApp {
 
 impl DrilldownApp {
     fn new(export_dir: Option<PathBuf>) -> Self {
-        let scope = |tid, name: &str, cat, start_ms: i64, end_ms: i64, depth| PuffinScope {
-            tid,
-            name: name.to_owned(),
-            cat,
-            start_ns: start_ms * 1_000_000,
-            end_ns: end_ms * 1_000_000,
-            depth,
+        let scope = |tid, name: &str, loc: Option<&str>, cat, start_ms: i64, end_ms: i64, depth| {
+            PuffinScope {
+                tid,
+                name: name.to_owned(),
+                location: loc.map(str::to_owned),
+                cat,
+                start_ns: start_ms * 1_000_000,
+                end_ns: end_ms * 1_000_000,
+                depth,
+            }
         };
         let frame = ProfilerFrame {
             index: 180,
@@ -747,16 +779,57 @@ impl DrilldownApp {
             }),
             scopes: vec![
                 // Main (tid 0): frame total 16 (self 1) -> sync total 10 (self 2) -> upload_bricks 8, raymarch 5
-                scope(0, "frame", ScopeCategory::App, 0, 16, 0),
-                scope(0, "sync", ScopeCategory::Engine, 1, 11, 1),
-                scope(0, "upload_bricks", ScopeCategory::Engine, 2, 10, 2),
-                scope(0, "raymarch", ScopeCategory::Engine, 11, 16, 1),
+                scope(
+                    0,
+                    "frame",
+                    Some("apps/flythrough/src/run/frame.rs:10"),
+                    ScopeCategory::App,
+                    0,
+                    16,
+                    0,
+                ),
+                scope(
+                    0,
+                    "sync",
+                    Some("crates/svet-render/src/sync.rs:55"),
+                    ScopeCategory::Engine,
+                    1,
+                    11,
+                    1,
+                ),
+                scope(
+                    0,
+                    "upload_bricks",
+                    Some("crates/svet-render/src/upload.rs:142"),
+                    ScopeCategory::Engine,
+                    2,
+                    10,
+                    2,
+                ),
+                scope(
+                    0,
+                    "raymarch",
+                    Some("crates/svet-render/src/march.rs:77"),
+                    ScopeCategory::Engine,
+                    11,
+                    16,
+                    1,
+                ),
                 // svet bake (tid 1): bake step 4 ms
-                scope(1, "bake step", ScopeCategory::Engine, 0, 4, 0),
+                scope(
+                    1,
+                    "bake step",
+                    Some("crates/svet-render/src/bake.rs:31"),
+                    ScopeCategory::Engine,
+                    0,
+                    4,
+                    0,
+                ),
                 // gpu (tid 2): gpu:march 6.5 ms, gpu:egui 0.5 ms
                 PuffinScope {
                     tid: 2,
                     name: "gpu:march".to_owned(),
+                    location: None,
                     cat: ScopeCategory::Gpu,
                     start_ns: 5_000_000,
                     end_ns: 11_500_000,
@@ -765,6 +838,7 @@ impl DrilldownApp {
                 PuffinScope {
                     tid: 2,
                     name: "gpu:egui".to_owned(),
+                    location: None,
                     cat: ScopeCategory::Gpu,
                     start_ns: 11_500_000,
                     end_ns: 12_000_000,
@@ -774,6 +848,7 @@ impl DrilldownApp {
                 PuffinScope {
                     tid: 3,
                     name: "gpu:bake".to_owned(),
+                    location: None,
                     cat: ScopeCategory::Gpu,
                     start_ns: 5_000_000,
                     end_ns: 6_200_000,
@@ -896,6 +971,7 @@ fn profiler_tab_sort_scope_tree_by_self_ms_ranks_hottest_first() {
     let mut editor = Editor::with_layout(DrilldownApp::new(None), layout);
     editor.init_layout_for(surface);
     editor.set_profiler_active(true);
+    editor.set_profiler_recording(true);
 
     let mut t = 0.0;
     editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
@@ -1028,6 +1104,7 @@ fn profiler_tab_timeline_span_click_highlights_scope_table_row_and_pan_zoom() {
     let mut editor = Editor::with_layout(DrilldownApp::new(None), layout);
     editor.init_layout_for(surface);
     editor.set_profiler_active(true);
+    editor.set_profiler_recording(true);
 
     // Collapse "frame" before clicking a nested span in the timeline to prove auto-expansion.
     editor
@@ -1142,6 +1219,7 @@ fn profiler_tab_export_trace_json_writes_valid_chrome_trace_and_tree() {
     let mut editor = Editor::with_layout(DrilldownApp::new(Some(dir.clone())), layout);
     editor.init_layout_for(surface);
     editor.set_profiler_active(true);
+    editor.set_profiler_recording(true);
 
     let mut t = 0.0;
     editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
@@ -1204,4 +1282,422 @@ fn profiler_tab_export_trace_json_writes_valid_chrome_trace_and_tree() {
     assert!(tree_txt.contains("hot list by self_ms:"));
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Plan 0171 Phase 4 UX: opening the `Profiler` tab starts idle (`0` snapshot polls), clicking
+/// `Record` starts live capture, and clicking `Stop` freezes the ring with `0` further polls.
+#[test]
+fn profiler_tab_idle_by_default_record_and_stop_transitions() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let mut editor = Editor::new(CountingProfilerApp {
+        snapshot_calls: Arc::clone(&calls),
+        controls: Vec::new(),
+        frozen: false,
+        armed: None,
+    });
+    let surface = [1280, 720];
+    editor.init_layout_for(surface);
+    editor.set_profiler_active(true);
+
+    let mut t = 0.0;
+    for _ in 0..5 {
+        t += 0.016;
+        editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+    }
+    assert!(!editor.model().profiler.recording);
+    assert!(!editor.model().profiler.frozen);
+    assert_eq!(calls.load(Ordering::Relaxed), 0);
+
+    // Click the toolbar "Record" button.
+    let rec_rect = editor
+        .model()
+        .profiler
+        .last_record_button_rect
+        .expect("Record button painted");
+    click_at(&mut editor, surface, &mut t, rec_rect.center());
+    t += 0.016;
+    editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+    assert!(editor.model().profiler.recording);
+    assert!(!editor.model().profiler.frozen);
+    assert!(calls.load(Ordering::Relaxed) >= 1);
+    assert!(editor.last_profiler_snapshot().is_some());
+
+    // Click the toolbar "Stop" button: stops recording, freezes host, zero further polls.
+    let stop_rect = editor
+        .model()
+        .profiler
+        .last_record_button_rect
+        .expect("Stop button painted");
+    click_at(&mut editor, surface, &mut t, stop_rect.center());
+    assert!(!editor.model().profiler.recording);
+    assert!(editor.model().profiler.frozen);
+    assert!(editor.app().frozen);
+    let calls_after_stop = calls.load(Ordering::Relaxed);
+    for _ in 0..5 {
+        t += 0.016;
+        editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+    }
+    assert_eq!(
+        calls.load(Ordering::Relaxed),
+        calls_after_stop,
+        "stopped capture must perform zero snapshot polls"
+    );
+}
+
+/// Plan 0171 Phase 4 UX: automatic abnormal-frame flagging detects both wall-time hitches and
+/// allocation spikes, and `Prev Spike` / `Next Spike` buttons jump deterministically across them.
+#[test]
+fn profiler_tab_abnormal_frame_detection_and_spike_navigation() {
+    use svet_editor::ui::profiler::{FrameAnomaly, detect_abnormal_frames};
+
+    let mut app = SyntheticRingApp::spike_at_180(true);
+    // Add a wall-only spike at 60, an alloc-only spike at 120, and an alloc spike on 180 too.
+    app.frames[60].wall_ms = 24.5;
+    app.frames[60].end_ns = 24_500_000;
+    app.frames[120].allocs = Some(Allocs {
+        count: 5000,
+        bytes: 200_000,
+    });
+    app.frames[180].allocs = Some(Allocs {
+        count: 8000,
+        bytes: 320_000,
+    });
+
+    let summary = detect_abnormal_frames(&app.frames);
+    assert_eq!(summary.spike_indices, [60, 120, 180]);
+    assert_eq!(
+        summary.flags[60],
+        FrameAnomaly {
+            wall_spike: true,
+            alloc_spike: false
+        }
+    );
+    assert_eq!(
+        summary.flags[120],
+        FrameAnomaly {
+            wall_spike: false,
+            alloc_spike: true
+        }
+    );
+    assert_eq!(
+        summary.flags[180],
+        FrameAnomaly {
+            wall_spike: true,
+            alloc_spike: true
+        }
+    );
+    assert!(!summary.flags[10].is_abnormal());
+
+    let surface = [1280, 720];
+    let mut editor = Editor::new(app);
+    editor.init_layout_for(surface);
+    editor.set_profiler_active(true);
+    editor.set_profiler_recording(true);
+    let mut t = 0.0;
+    editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+    assert_eq!(
+        editor.model().profiler.abnormal.spike_indices,
+        [60, 120, 180]
+    );
+
+    // Click Prev Spike from live tail (pos 239): freezes and jumps to 180 -> 120 -> 60 -> wraps 180.
+    for want in [180usize, 120, 60, 180] {
+        let prev = editor
+            .model()
+            .profiler
+            .last_prev_spike_rect
+            .expect("Prev Spike button painted");
+        click_at(&mut editor, surface, &mut t, prev.center());
+        assert!(editor.model().profiler.frozen);
+        assert!(!editor.model().profiler.recording);
+        assert_eq!(editor.model().profiler.selected_pos, Some(want));
+    }
+
+    // Click Next Spike from 180: wraps to 60 -> 120 -> 180.
+    for want in [60usize, 120, 180] {
+        let next = editor
+            .model()
+            .profiler
+            .last_next_spike_rect
+            .expect("Next Spike button painted");
+        click_at(&mut editor, surface, &mut t, next.center());
+        assert_eq!(editor.model().profiler.selected_pos, Some(want));
+    }
+}
+
+/// Plan 0171 Phase 4 UX: dragging the vertical splitter between Timeline and Scope Table resizes
+/// both panes with clamping and persists across frames; double-clicking resets to default.
+#[test]
+fn profiler_tab_draggable_splitter_clamping_and_persistence() {
+    use svet_editor::app::Layout;
+    use svet_editor::ui::profiler::{DEFAULT_SPLIT_FRACTION, MIN_PANE_WIDTH};
+
+    let surface = [1280, 800];
+    let layout = Layout {
+        dock: 360.0,
+        ..Layout::default()
+    };
+    let mut editor = Editor::with_layout(DrilldownApp::new(None), layout);
+    editor.init_layout_for(surface);
+    editor.set_profiler_active(true);
+    editor.set_profiler_recording(true);
+
+    let mut t = 0.0;
+    editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+    let initial_frac = editor.model().profiler.split_fraction;
+    assert!((initial_frac - DEFAULT_SPLIT_FRACTION).abs() < 1e-4);
+
+    let splitter = editor
+        .model()
+        .profiler
+        .last_splitter_rect
+        .expect("splitter rect painted");
+    let start = splitter.center();
+    let target = egui::pos2(start.x + 120.0, start.y);
+
+    for events in [
+        vec![egui::Event::PointerMoved(start)],
+        vec![egui::Event::PointerButton {
+            pos: start,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        vec![egui::Event::PointerMoved(target)],
+        vec![egui::Event::PointerButton {
+            pos: target,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    ] {
+        t += 0.016;
+        editor.step_ui_cpu(raw_input(surface, 1.0, t, events), surface, 1.0 / 60.0);
+    }
+
+    let moved_frac = editor.model().profiler.split_fraction;
+    assert!(
+        moved_frac > initial_frac + 0.08,
+        "dragging splitter right must widen left pane ({initial_frac} -> {moved_frac})"
+    );
+
+    // Persists across subsequent frames.
+    t += 0.016;
+    editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+    assert!((editor.model().profiler.split_fraction - moved_frac).abs() < 1e-5);
+
+    // Extreme values clamp cleanly to MIN_PANE_WIDTH on both sides.
+    editor.model_mut().profiler.split_fraction = 0.01;
+    let (l_min, r_max) = editor.model().profiler.clamped_pane_widths(1000.0);
+    assert!(l_min >= MIN_PANE_WIDTH && r_max >= MIN_PANE_WIDTH);
+    editor.model_mut().profiler.split_fraction = 0.99;
+    let (l_max, r_min) = editor.model().profiler.clamped_pane_widths(1000.0);
+    assert!(l_max >= MIN_PANE_WIDTH && r_min >= MIN_PANE_WIDTH);
+}
+
+fn wheel_event(delta_y: f32, modifiers: egui::Modifiers) -> Vec<egui::Event> {
+    vec![egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: egui::vec2(0.0, delta_y),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
+        modifiers,
+    }]
+}
+
+/// Plan 0171 Phase 4 UX: `Ctrl+Wheel` zooms anchored at the mouse cursor timestamp, plain wheel
+/// leaves horizontal zoom untouched (for vertical track scrolling), `Shift+Wheel` / `W,A,S,D` /
+/// `0` navigate cleanly, and double-clicking a span fits it with padding.
+#[test]
+fn profiler_tab_timeline_cursor_anchored_ctrl_wheel_zoom_pan_fit_and_reset() {
+    use svet_editor::app::Layout;
+    use svet_editor::ui::profiler::TIMELINE_SHORTCUT_HINT;
+
+    assert!(TIMELINE_SHORTCUT_HINT.contains("Ctrl+Wheel"));
+    assert!(TIMELINE_SHORTCUT_HINT.contains("Dbl-click"));
+
+    let surface = [1280, 800];
+    let layout = Layout {
+        dock: 360.0,
+        ..Layout::default()
+    };
+    let mut editor = Editor::with_layout(DrilldownApp::new(None), layout);
+    editor.init_layout_for(surface);
+    editor.set_profiler_active(true);
+    editor.set_profiler_recording(true);
+
+    let mut t = 0.0;
+    editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+    let plot = editor
+        .model()
+        .profiler
+        .timeline
+        .last_plot_rect
+        .expect("timeline plot rect painted");
+
+    // Hover at 25% across the timeline plot.
+    let anchor = 0.25f32;
+    let hover = egui::pos2(plot.min.x + anchor * plot.width(), plot.center().y);
+    t += 0.016;
+    editor.step_ui_cpu(
+        raw_input(surface, 1.0, t, vec![egui::Event::PointerMoved(hover)]),
+        surface,
+        1.0 / 60.0,
+    );
+
+    // 1. Plain mouse wheel (no Ctrl/Shift) must NOT change horizontal zoom/pan.
+    t += 0.016;
+    editor.step_ui_cpu(
+        raw_input(surface, 1.0, t, wheel_event(2.0, egui::Modifiers::NONE)),
+        surface,
+        1.0 / 60.0,
+    );
+    assert_eq!(
+        (
+            editor.model().profiler.timeline.view_start,
+            editor.model().profiler.timeline.view_end
+        ),
+        (0.0, 1.0),
+        "plain mouse wheel must leave horizontal timeline zoom unchanged"
+    );
+
+    // 2. Ctrl + mouse wheel zooms in while keeping timestamp under cursor (`anchor = 0.25`) fixed.
+    let ts_before = {
+        let tl = &editor.model().profiler.timeline;
+        tl.view_start + anchor * (tl.view_end - tl.view_start)
+    };
+    t += 0.016;
+    editor.step_ui_cpu(
+        raw_input(surface, 1.0, t, wheel_event(3.0, egui::Modifiers::CTRL)),
+        surface,
+        1.0 / 60.0,
+    );
+    let (v0, v1) = (
+        editor.model().profiler.timeline.view_start,
+        editor.model().profiler.timeline.view_end,
+    );
+    assert!(
+        (v1 - v0) < 0.9,
+        "Ctrl+Wheel must zoom in (view={v0:.4}..{v1:.4})"
+    );
+    let ts_after = v0 + anchor * (v1 - v0);
+    assert!(
+        (ts_after - ts_before).abs() < 1e-3,
+        "timestamp under cursor must stay fixed during Ctrl+Wheel zoom ({ts_before:.4} vs {ts_after:.4})"
+    );
+
+    // 3. Shift + mouse wheel pans horizontally while preserving visible span.
+    let span_before_pan = v1 - v0;
+    t += 0.016;
+    editor.step_ui_cpu(
+        raw_input(surface, 1.0, t, wheel_event(-2.0, egui::Modifiers::SHIFT)),
+        surface,
+        1.0 / 60.0,
+    );
+    let (p0, p1) = (
+        editor.model().profiler.timeline.view_start,
+        editor.model().profiler.timeline.view_end,
+    );
+    assert!(
+        (p0 - v0).abs() > 1e-3,
+        "Shift+Wheel must pan horizontally ({v0:.4} -> {p0:.4})"
+    );
+    assert!(((p1 - p0) - span_before_pan).abs() < 1e-3);
+
+    // 4. Key `0` resets zoom back to full frame `[0.0, 1.0]`.
+    t += 0.016;
+    editor.step_ui_cpu(
+        raw_input(
+            surface,
+            1.0,
+            t,
+            vec![egui::Event::Key {
+                key: egui::Key::Num0,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ),
+        surface,
+        1.0 / 60.0,
+    );
+    assert_eq!(
+        (
+            editor.model().profiler.timeline.view_start,
+            editor.model().profiler.timeline.view_end
+        ),
+        (0.0, 1.0)
+    );
+
+    // 5. Double-clicking "upload_bricks" (2..10 ms of 16 ms = 0.125..0.625) fits it with padding.
+    t += 0.016;
+    editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+    let span_rect = editor
+        .model()
+        .profiler
+        .timeline
+        .span_rect_by_name("upload_bricks")
+        .expect("upload_bricks painted");
+    click_at(&mut editor, surface, &mut t, span_rect.center());
+    click_at(&mut editor, surface, &mut t, span_rect.center());
+    let (f0, f1) = (
+        editor.model().profiler.timeline.view_start,
+        editor.model().profiler.timeline.view_end,
+    );
+    assert!(
+        f0 > 0.05 && f0 <= 0.125 && (0.625..0.72).contains(&f1),
+        "double-click must zoom-fit upload_bricks (0.125..0.625) with slight padding, got {f0:.3}..{f1:.3}"
+    );
+}
+
+/// Plan 0171 Phase 4 UX: scope table rows carry puffin `file:line` source locations and
+/// `% Parent`, and clicking the inline Copy button copies the scope name with toolbar feedback.
+#[test]
+fn profiler_tab_scope_location_metadata_and_copy_name_action() {
+    use svet_editor::app::Layout;
+
+    let surface = [1280, 800];
+    let layout = Layout {
+        dock: 360.0,
+        ..Layout::default()
+    };
+    let mut editor = Editor::with_layout(DrilldownApp::new(None), layout);
+    editor.init_layout_for(surface);
+    editor.set_profiler_active(true);
+    editor.set_profiler_recording(true);
+
+    let mut t = 0.0;
+    editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+
+    let row = editor
+        .model()
+        .profiler
+        .table
+        .last_visible_rows
+        .iter()
+        .find(|r| r.name == "upload_bricks")
+        .expect("upload_bricks row painted")
+        .clone();
+    assert_eq!(
+        row.location.as_deref(),
+        Some("crates/svet-render/src/upload.rs:142")
+    );
+    // upload_bricks is 8 ms inside 10 ms parent `sync` -> 80.0% parent.
+    assert!(
+        row.pct_parent.is_some_and(|p| (p - 80.0).abs() < 1e-2),
+        "expected ~80% parent, got {:?}",
+        row.pct_parent
+    );
+
+    // Click the inline [cp] button on upload_bricks.
+    click_at(&mut editor, surface, &mut t, row.copy_rect.center());
+    assert_eq!(
+        editor.model().profiler.last_copied_text.as_deref(),
+        Some("upload_bricks")
+    );
+    assert_eq!(
+        editor.model().profiler.last_copy_status.as_deref(),
+        Some("Copied \"upload_bricks\"")
+    );
 }

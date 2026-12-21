@@ -43,6 +43,132 @@ pub struct GraphOutput {
     pub clicked_pos: Option<usize>,
 }
 
+/// Per-frame anomaly flags computed across the captured 240-frame ring.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct FrameAnomaly {
+    /// Frame wall time exceeded the robust outlier / budget threshold.
+    pub wall_spike: bool,
+    /// Frame heap allocation count exceeded the robust outlier threshold.
+    pub alloc_spike: bool,
+}
+
+impl FrameAnomaly {
+    /// Whether this frame is flagged as abnormal for any reason.
+    pub const fn is_abnormal(self) -> bool {
+        self.wall_spike || self.alloc_spike
+    }
+}
+
+/// Summary of automatically flagged abnormal frames in the current capture ring.
+#[derive(Clone, Debug, Default)]
+pub struct AbnormalSummary {
+    /// Per-frame anomaly flags aligned 1:1 with `frames`.
+    pub flags: Vec<FrameAnomaly>,
+    /// Sorted frame positions (`0..frames.len()`) flagged as abnormal.
+    pub spike_indices: Vec<usize>,
+    /// Median frame wall time across the ring, in milliseconds.
+    pub wall_p50_ms: f32,
+    /// Active wall-time spike threshold, in milliseconds.
+    pub wall_threshold_ms: f32,
+    /// Median `allocs/frame` count when allocation counts are present.
+    pub alloc_p50: Option<u64>,
+    /// Active `allocs/frame` spike threshold when allocation counts are present.
+    pub alloc_threshold: Option<u64>,
+}
+
+fn median_f32(vals: &mut [f32]) -> f32 {
+    if vals.is_empty() {
+        return 0.0;
+    }
+    vals.sort_by(f32::total_cmp);
+    vals[vals.len() / 2]
+}
+
+fn median_u64(vals: &mut [u64]) -> u64 {
+    if vals.is_empty() {
+        return 0;
+    }
+    vals.sort_unstable();
+    vals[vals.len() / 2]
+}
+
+/// Automatically detects abnormal frames in `frames`: flags frames whose `wall_ms` exceeds
+/// `max(16.7, 1.5 * p50)` or the robust outlier line `max(16.7, p50 + max(3 * MAD, 4.0))`,
+/// and/or whose `allocs.count` spikes above `max(500, 2 * p50, p50 + 3 * MAD + 256)`.
+pub fn detect_abnormal_frames(frames: &[ProfilerFrame]) -> AbnormalSummary {
+    if frames.is_empty() {
+        return AbnormalSummary::default();
+    }
+
+    let mut walls: Vec<f32> = frames.iter().map(|f| f.wall_ms.max(0.0)).collect();
+    let wall_p50 = median_f32(&mut walls);
+    let wall_threshold = if frames.len() < 3 {
+        DEFAULT_ARM_THRESHOLD_MS
+    } else {
+        let mut devs: Vec<f32> = frames
+            .iter()
+            .map(|f| (f.wall_ms.max(0.0) - wall_p50).abs())
+            .collect();
+        let mad = median_f32(&mut devs);
+        let ratio_thresh = DEFAULT_ARM_THRESHOLD_MS.max(1.5 * wall_p50);
+        let mad_thresh = (wall_p50 + 3.0 * mad)
+            .max(DEFAULT_ARM_THRESHOLD_MS)
+            .max(wall_p50 + 4.0);
+        if frames.len() >= 5 {
+            ratio_thresh.min(mad_thresh)
+        } else {
+            ratio_thresh
+        }
+    };
+
+    let mut allocs: Vec<u64> = frames
+        .iter()
+        .filter_map(|f| f.allocs.map(|a| a.count))
+        .collect();
+    let (alloc_p50, alloc_threshold) = if allocs.len() >= 4 {
+        let p50 = median_u64(&mut allocs);
+        let mut devs: Vec<u64> = frames
+            .iter()
+            .filter_map(|f| f.allocs.map(|a| a.count.abs_diff(p50)))
+            .collect();
+        let mad = median_u64(&mut devs);
+        let thresh = p50
+            .saturating_mul(2)
+            .max(
+                p50.saturating_add(mad.saturating_mul(3))
+                    .saturating_add(256),
+            )
+            .max(500);
+        (Some(p50), Some(thresh))
+    } else {
+        (None, None)
+    };
+
+    let mut flags = Vec::with_capacity(frames.len());
+    let mut spike_indices = Vec::new();
+    for (i, f) in frames.iter().enumerate() {
+        let wall_spike = f.wall_ms > wall_threshold;
+        let alloc_spike = alloc_threshold.is_some_and(|t| f.allocs.is_some_and(|a| a.count > t));
+        let flag = FrameAnomaly {
+            wall_spike,
+            alloc_spike,
+        };
+        if flag.is_abnormal() {
+            spike_indices.push(i);
+        }
+        flags.push(flag);
+    }
+
+    AbnormalSummary {
+        flags,
+        spike_indices,
+        wall_p50_ms: wall_p50,
+        wall_threshold_ms: wall_threshold,
+        alloc_p50,
+        alloc_threshold,
+    }
+}
+
 /// Returns the logical center point of bar `frame_pos` inside a graph `rect` holding `frame_count`
 /// right-aligned frames out of [`GRAPH_SLOTS`].
 pub fn bar_center_in(rect: Rect, frame_count: usize, frame_pos: usize) -> Option<Pos2> {
@@ -100,14 +226,20 @@ pub fn pass_color(name: &str) -> Color32 {
     PALETTE[(hash as usize) % PALETTE.len()]
 }
 
-/// Draws the 240-frame stacked bar chart with `16.6 ms` and `33.3 ms` budget lines and
-/// click-to-freeze hit-testing.
+/// Draws the 240-frame stacked bar chart with `16.6 ms` and `33.3 ms` budget lines,
+/// automatic abnormal-frame markers, and click-to-freeze hit-testing.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "draws the profiler frame graph with explicit mode, threshold, anomaly and empty-state text"
+)]
 pub fn draw_frame_graph(
     ui: &mut Ui,
     frames: &[ProfilerFrame],
+    abnormal: &AbnormalSummary,
     selected_pos: Option<usize>,
     mode: GraphMode,
     arm_threshold_ms: Option<f32>,
+    empty_label: &str,
     height: f32,
 ) -> GraphOutput {
     let width = ui.available_width().max(120.0);
@@ -126,7 +258,7 @@ pub fn draw_frame_graph(
         painter.text(
             rect.center(),
             Align2::CENTER_CENTER,
-            "No profiler frames yet",
+            empty_label,
             FontId::monospace(11.0),
             Color32::from_rgb(145, 152, 168),
         );
@@ -145,7 +277,7 @@ pub fn draw_frame_graph(
         .fold(0.0f32, f32::max);
     let y_max = (max_ms * 1.12).max(BUDGET_30_MS + 4.0);
 
-    paint_bars(&painter, rect, frames, selected_pos, mode, y_max);
+    paint_bars(&painter, rect, frames, abnormal, selected_pos, mode, y_max);
     paint_budget_lines(&painter, rect, y_max, arm_threshold_ms);
 
     let clicked_pos = if response.clicked() {
@@ -167,8 +299,31 @@ pub fn draw_frame_graph(
             .max_by(|a, b| a.ms.total_cmp(&b.ms))
             .map(|p| format!(" | top gpu:{} {:.2} ms", p.name, p.ms))
             .unwrap_or_default();
+        let spike_note = match abnormal.flags.get(pos).copied().unwrap_or_default() {
+            FrameAnomaly {
+                wall_spike: true,
+                alloc_spike: true,
+            } => format!(
+                "\nSPIKE: wall > {:.1} ms & allocs > {}",
+                abnormal.wall_threshold_ms,
+                abnormal.alloc_threshold.unwrap_or(0)
+            ),
+            FrameAnomaly {
+                wall_spike: true,
+                alloc_spike: false,
+            } => format!("\nSPIKE: wall > {:.1} ms", abnormal.wall_threshold_ms),
+            FrameAnomaly {
+                wall_spike: false,
+                alloc_spike: true,
+            } => format!(
+                "\nSPIKE: allocs {} > {}",
+                f.allocs.map_or(0, |a| a.count),
+                abnormal.alloc_threshold.unwrap_or(0)
+            ),
+            _ => String::new(),
+        };
         response.on_hover_text(format!(
-            "frame #{} | wall {:.2} ms | CPU {:.2} ms | GPU {:.2} ms{top_pass}",
+            "frame #{} | wall {:.2} ms | CPU {:.2} ms | GPU {:.2} ms{top_pass}{spike_note}",
             f.index, f.wall_ms, f.main_ms, gpu_total
         ));
     }
@@ -183,6 +338,7 @@ fn paint_bars(
     painter: &egui::Painter,
     rect: Rect,
     frames: &[ProfilerFrame],
+    abnormal: &AbnormalSummary,
     selected_pos: Option<usize>,
     mode: GraphMode,
     y_max: f32,
@@ -199,12 +355,14 @@ fn paint_bars(
     let cpu_color = Color32::from_rgb(78, 154, 240);
     let gpu_color = Color32::from_rgb(230, 162, 60);
     let wait_color = Color32::from_rgb(96, 104, 122);
-    let spike_color = Color32::from_rgb(235, 84, 84);
+    let spike_color = Color32::from_rgb(245, 78, 72);
+    let alloc_spike_color = Color32::from_rgb(250, 198, 66);
 
     for (i, f) in frames.iter().enumerate() {
         let x0 = rect.min.x + (offset + i) as f32 * bar_w;
         let x1 = (x0 + bar_w - gap).max(x0 + 1.0);
-        match mode {
+        let anomaly = abnormal.flags.get(i).copied().unwrap_or_default();
+        let top_y = match mode {
             GraphMode::CpuVsGpu => {
                 let mut acc = 0.0f32;
                 let cpu = f.main_ms.max(0.0);
@@ -229,7 +387,7 @@ fn paint_bars(
                 }
                 let wall = f.wall_ms.max(acc);
                 if wall > acc {
-                    let cap_color = if f.wall_ms > BUDGET_60_MS {
+                    let cap_color = if anomaly.wall_spike || f.wall_ms > BUDGET_60_MS {
                         spike_color
                     } else {
                         wait_color
@@ -240,6 +398,7 @@ fn paint_bars(
                         cap_color,
                     );
                 }
+                y_of(wall)
             }
             GraphMode::PerPass => {
                 let mut acc = 0.0f32;
@@ -256,7 +415,33 @@ fn paint_bars(
                     );
                     acc = next;
                 }
+                y_of(acc)
             }
+        };
+        if anomaly.is_abnormal() {
+            let accent = if anomaly.wall_spike {
+                spike_color
+            } else {
+                alloc_spike_color
+            };
+            // Top-edge spike tick so abnormal frames stand out immediately at a glance.
+            painter.rect_filled(
+                Rect::from_min_max(
+                    pos2(x0, rect.min.y + 1.0),
+                    pos2(x1.max(x0 + 2.0), rect.min.y + 4.5),
+                ),
+                0.0,
+                accent,
+            );
+            // Highlight cap on top of the bar itself.
+            painter.rect_filled(
+                Rect::from_min_max(
+                    pos2(x0, (top_y - 2.0).max(rect.min.y + 4.5)),
+                    pos2(x1, top_y.min(rect.max.y)),
+                ),
+                0.0,
+                accent,
+            );
         }
         if selected_pos == Some(i) {
             let sel_rect = Rect::from_min_max(pos2(x0, rect.min.y), pos2(x1, rect.max.y));
