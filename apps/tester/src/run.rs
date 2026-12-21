@@ -395,8 +395,21 @@ impl ReportDir {
             .unwrap_or_default();
         let mut files = crate::zip::collect(&self.root, &name)?;
         if let Some(home) = home {
+            let mut roots: Vec<String> = vec![home.to_owned()];
+            #[cfg(unix)]
+            if let Ok(canon) = std::fs::canonicalize(home)
+                && let Some(canon_s) = canon.to_str()
+                && canon_s != home
+            {
+                roots.push(canon_s.to_owned());
+                // Scrub the longer path first so a shorter logical prefix (such as `/var/...`
+                // inside `/private/var/...`) does not partially replace the canonical path.
+                roots.sort_by_key(|r| std::cmp::Reverse(r.len()));
+            }
             for (_, bytes) in &mut files {
-                *bytes = crate::zip::scrub_home(bytes, home);
+                for root in &roots {
+                    *bytes = crate::zip::scrub_home(bytes, root);
+                }
             }
         }
         let out = self.root.with_file_name(format!("{name}.zip"));
