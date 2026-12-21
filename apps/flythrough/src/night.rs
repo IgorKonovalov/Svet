@@ -17,11 +17,15 @@ use svet_render::{
 };
 
 /// Artistic full-moon illuminance in frame units at deep night (clamped by `AutoExposure::max = 16`).
-pub const ARTISTIC_FULL_MOON: f32 = 0.095;
-/// Cool silver-blue moonlight tint (Rec. 709 unit luminance).
-const MOONLIGHT_TINT: [f32; 3] = [0.85, 0.98, 1.24];
+pub const ARTISTIC_FULL_MOON: f32 = 0.045;
+/// Cool silver-blue moonlight tint (near unit Rec. 709 luminance).
+const MOONLIGHT_TINT: [f32; 3] = [0.82, 0.99, 1.39];
 /// Deep indigo-blue night airglow zenith radiance fed through `sky_view` into `E_sky`.
-const NIGHT_AIRGLOW: [f32; 3] = [0.000_55, 0.000_95, 0.002_00];
+const NIGHT_AIRGLOW: [f32; 3] = [0.000_90, 0.001_60, 0.003_40];
+/// Magnitude-0 star illuminance in frame units matched to `AutoExposure::max = 16`.
+const TESTBED_ZERO_MAG_ILLUMINANCE: f32 = 1.0e-5;
+/// Procedural Milky Way band radiance scale in the testbed night sky.
+const TESTBED_MILKY_WAY: f32 = 2.2;
 /// Sidereal hour-angle offset placing the Milky Way band diagonally across the sky at midnight.
 const MILKY_WAY_LST_OFFSET: f32 = 4.94;
 
@@ -219,6 +223,8 @@ pub(crate) fn apply_night(
     frame.set_night(Some(Night {
         celestial_to_world: celestial_to_world(lst, LATITUDE_DEG.to_radians()),
         time_s: modes.clock.elapsed_s as f32,
+        zero_mag_illuminance: TESTBED_ZERO_MAG_ILLUMINANCE,
+        milky_way: TESTBED_MILKY_WAY,
         background: NIGHT_AIRGLOW.map(|c| c * night_w),
         moon_look: BodyLook::Lit {
             earthshine: 0.008,
