@@ -70,6 +70,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Performance and the frame
 
+- [300+ rigid-body / entity scaling: SAH BVH, `WorldBox` cache & off-thread tick](backlog/performance-and-frame.md#300-rigid-body--entity-scaling-sah-bvh-per-brick-worldbox-cache-and-off-thread-solver-owner-2026-12-21-window-0172) (12-21) — binned SAH entity BVH, cached brick `WorldBox` extraction & off-render-thread tick
 - [Portable on RENOIR misses 33.3 ms while forest refines](backlog/performance-and-frame.md#portable-on-the-baseline-igpu-misses-its-333-ms-line-while-the-view-loads-renoir-2026-12-16-updated-2026-12-19) (12-16) — settled met `22.8–25.2 ms`; forest refine & `--path outdoor` flight open
 - [GPU device-lost and uncaptured-error handling](backlog/performance-and-frame.md#gpu-device-lost-and-uncaptured-error-handling-owner-2026-12-20) (12-20) — `wgpu` callbacks and typed error recovery in `svet-render` / `svet-app`
 - [Release `overflow-checks` reading in headless crates](backlog/performance-and-frame.md#release-overflow-checks-in-the-headless-crates-one-reading-of-its-cost-owner-2026-12-15) (12-15) — next exclusive timed batch
