@@ -19,8 +19,8 @@ Transient scorch, blood, crack, impact and chalk marks cannot multiply `Material
 
 ## Scene look presets and golden-hour atmosphere grade (Archreon, 2026-12-01)
 
-Archreon's look leans heavily on per-scene atmosphere presets: golden-hour aerial backlight, a 4x angular sun disc option, five wildflower accent hues (paired with Plan 0127), water absorbing red first (Plan 0034), and one look file per scene layered over `ADR-0055` profiles (Plan 0073). Per-crown foliage shade variation is taken by [Plan 0159](../plans/0159-one-forest-grown-trees-and-foliage-normals.md); canyon haze peak (`HAZE_PEAK = 50.0`) landed in [Plan 0154](../plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md) (humidity driver stays open for [Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)).
-**Pick up:** owner look window once `0159` and `0073` land.
+Archreon's look leans heavily on per-scene atmosphere presets: golden-hour aerial backlight, a 4x angular sun disc option, five wildflower accent hues (paired with Plan 0127), water absorbing red first (Plan 0034), and one look file per scene layered over `ADR-0055` profiles (Plan 0073). Per-crown foliage shade variation landed in [Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md); canyon haze peak (`HAZE_PEAK = 50.0`) landed in [Plan 0154](../plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md) (humidity driver stays open for [Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)).
+**Pick up:** owner look window once `0073` lands.
 
 ## A fallback's mean can take a store pixel's light (architect, 2026-12-07)
 

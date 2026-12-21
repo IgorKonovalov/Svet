@@ -767,12 +767,10 @@ fn outdoor_world(args: &Args) -> Result<(VoxelCoord, Pending), String> {
         pack: (args.mirror_pack, args.footprint()),
     };
     println!(
-        "streaming the outdoor hills, seed {}, trees {} {} by scatter (woods {}, leaf fill {}), vines {}: spawn {} at {:?}, r_full {}, r_lod {}, {workers} workers",
+        "streaming the outdoor hills, seed {}, trees {} by scatter (woods {}), vines {}: spawn {} at {:?}, r_full {}, r_lod {}, {workers} workers",
         args.seed,
         trees.name(),
-        args.outdoor.tree_form().name(),
         args.outdoor.woods().name(),
-        crate::trees::LEAF_FILL,
         if args.outdoor.vines() { "on" } else { "off" },
         args.outdoor.spawn.name(),
         spawn.0,
@@ -788,18 +786,13 @@ fn outdoor_world(args: &Args) -> Result<(VoxelCoord, Pending), String> {
             stream_over(args, hills, start)?
         }
     } else {
-        let forest = match args.outdoor.tree_form() {
-            crate::trees::TreeForm::Classic => {
-                crate::trees::ForestSource::new(hills, trees, crate::trees::LEAF_FILL)
-            }
-            crate::trees::TreeForm::Grown => crate::trees::ForestSource::woods(
-                hills,
-                trees,
-                args.outdoor.woods(),
-                workers,
-                Vec::new(),
-            ),
-        };
+        let forest = crate::trees::ForestSource::woods(
+            hills,
+            trees,
+            args.outdoor.woods(),
+            workers,
+            Vec::new(),
+        );
         if vines {
             stream_over(args, vined(forest, args.seed), start)?
         } else {

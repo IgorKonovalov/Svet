@@ -1900,7 +1900,6 @@ mod reading {
         let outdoor_src = Arc::new(flythrough::trees::ForestSource::new(
             flythrough::outdoor::OutdoorSource::new(1),
             flythrough::trees::TreeDensity::Sparse,
-            flythrough::trees::LEAF_FILL,
         ));
         jump_2km_scene(
             &device,

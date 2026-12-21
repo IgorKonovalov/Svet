@@ -150,7 +150,7 @@ fn portable_profile_golden() {
 /// under the table `--source outdoor --castle` runs with; and the site.
 fn sun_world(lo: [i32; 3], hi: [i32; 3]) -> (svet_world::World, castle::Site) {
     use flythrough::outdoor::OutdoorSource;
-    use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+    use flythrough::trees::TreeDensity;
     let hills = OutdoorSource::new(1);
     let site = castle::Site::hills(|x, y| hills.height(x, y));
     let (wlo, whi) = (site.world(lo), site.world(hi));
@@ -164,7 +164,7 @@ fn sun_world(lo: [i32; 3], hi: [i32; 3]) -> (svet_world::World, castle::Site) {
     let file = castle::fortress_vox_where(site.fortress, 4, site.tiles_meeting(clo, chi));
     let placements = castle::castle_prefabs_on(&file, &site, stone).expect("every index is mapped");
     drop(file);
-    let forest = ForestSource::new(hills, TreeDensity::Sparse, LEAF_FILL);
+    let forest = support::grown_set::forest(hills, TreeDensity::Sparse);
     let src = flythrough::castle_stamped(forest, &site, stone, placements);
     (svet_world::World::generate(extent, &src, &table), site)
 }
