@@ -706,6 +706,8 @@ pub trait FrameSetters {
     fn set_bloom_strength(&mut self, strength: f32);
     /// The bloom's levels, threshold, knee and strength.
     fn bloom_settings(&self) -> (u32, f32, f32, f32);
+    /// [`crate::RenderSettings::water_reflection`].
+    fn set_water_reflection(&mut self, mode: crate::settings::WaterReflection);
 }
 
 impl FrameSetters for Frame {
@@ -760,6 +762,9 @@ impl FrameSetters for Frame {
             s.bloom_knee,
             s.bloom_strength,
         )
+    }
+    fn set_water_reflection(&mut self, mode: crate::settings::WaterReflection) {
+        Frame::set_water_reflection(self, mode);
     }
 }
 

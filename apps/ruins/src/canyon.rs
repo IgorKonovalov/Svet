@@ -286,10 +286,17 @@ fn thickest(b: &Basin) -> i32 {
         .unwrap_or(0)
 }
 
+type LakeCacheEntry = (u64, u32, [i32; 2], Option<Lake>);
+
 thread_local! {
     /// The last basin this thread read, by its seed and size, so a column skips the lock.
     static BASIN: std::cell::Cell<Option<(u64, u32, &'static Basin)>> =
         const { std::cell::Cell::new(None) };
+    /// Direct-mapped 8x8 region lake cache (`(seed, cells, region, lake)`) so filling a wide
+    /// `256 x 256` far-field water-tint grid never recomputes lake rim elevations or structure
+    /// sites per chunk corner.
+    static LAKE_CACHE: std::cell::RefCell<[Option<LakeCacheEntry>; 64]> =
+        const { std::cell::RefCell::new([None; 64]) };
 }
 
 /// The canyon of `seed`, unbounded, on a basin of `cells` cells a side.
@@ -686,6 +693,53 @@ impl Canyon {
     /// Column `(x, y)`, its region's lake looked up.
     pub fn column(&self, x: i32, y: i32) -> Column {
         self.column_in(x, y, self.lake(region_of(x, y)).as_ref())
+    }
+
+    /// Shallow-turquoise (shore) to deep-teal (basin centre) water tint `[r, g, b, clarity]`
+    /// at world voxel corner `(vx, vy)` under its region's `lake`, in pure integer arithmetic
+    /// so adjacent chunks sharing a corner always agree bit-for-bit (ADR-0029).
+    pub fn water_tint_corner_in(&self, vx: i32, vy: i32, lake: Option<&Lake>) -> [u8; 4] {
+        const SHALLOW: [i64; 4] = [180, 248, 238, 255];
+        const DEEP: [i64; 4] = [52, 148, 176, 152];
+        let Some(lake) = lake else {
+            return [255, 255, 255, 255];
+        };
+        let d2 = i64::from(vx - lake.center[0]).pow(2) + i64::from(vy - lake.center[1]).pow(2);
+        let r2 = i64::from(lake.radius).pow(2);
+        if d2 >= r2 {
+            return SHALLOW.map(|v| v as u8);
+        }
+        let col = self.column_in(vx, vy, Some(lake));
+        let col_depth = i64::from((col.water - col.ground).clamp(0, LAKE_DEPTH as i32));
+        let col_t = (col_depth * 256) / LAKE_DEPTH;
+        let half_r2 = (r2 / 2).max(1);
+        let rad_t = ((half_r2 - d2).max(0) * 256) / half_r2;
+        let t = ((col_t * 3 + rad_t) / 4).clamp(0, 256);
+        std::array::from_fn(|k| ((SHALLOW[k] * (256 - t) + DEEP[k] * t + 128) >> 8) as u8)
+    }
+
+    /// [`Canyon::lake`] backed by a small thread-local direct-mapped cache across 8x8 regions.
+    pub fn lake_cached(&self, r: [i32; 2]) -> Option<Lake> {
+        let slot = ((r[0].rem_euclid(8)) + 8 * (r[1].rem_euclid(8))) as usize;
+        if let Some(hit) = LAKE_CACHE.with(|c| {
+            c.borrow()[slot].and_then(|(s, cells, reg, lake)| {
+                (s == self.seed && cells == self.cells && reg == r).then_some(lake)
+            })
+        }) {
+            return hit;
+        }
+        let lake = self.lake(r);
+        LAKE_CACHE.with(|c| {
+            c.borrow_mut()[slot] = Some((self.seed, self.cells, r, lake));
+        });
+        lake
+    }
+
+    /// [`Canyon::water_tint_corner_in`] at chunk-corner lattice point `(gx, gy)`
+    /// (`vx = gx * CHUNK_EDGE`, `vy = gy * CHUNK_EDGE`).
+    pub fn water_tint_corner(&self, gx: i32, gy: i32) -> [u8; 4] {
+        let (vx, vy) = (gx * CHUNK_EDGE, gy * CHUNK_EDGE);
+        self.water_tint_corner_in(vx, vy, self.lake_cached(region_of(vx, vy)).as_ref())
     }
 
     /// The first lake site from region `(0, 0)` outward, ring by ring (each ring's regions by

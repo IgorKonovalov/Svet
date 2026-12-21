@@ -2150,7 +2150,7 @@ Added 2026-11-01 (architect, owner answer 13). None is scheduled; each is a plan
 a consumer or the owner asks for it.
 
 - **Smooth for liquids.** The owner's "we can use smooth only for liquids maybe" is a question
-  for [Plan 0034](../0034-water-surface-waves-reflection-refraction-underwater-fog.md)'s interview,
+  for [Plan 0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md)'s interview,
   not a decision: whether a liquid's surface takes the field's shape (a liquid material smooth
   under the opt-in look) or stays ADR-0029's flat face with analytic wave normals.
 - **The smooth-near seam rule** (owner answer 12, not built): air band voxels carry a

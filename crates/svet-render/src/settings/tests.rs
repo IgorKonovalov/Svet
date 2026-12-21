@@ -70,6 +70,7 @@ fn the_default_is_the_floor_and_the_profiles_differ_in_their_rows() {
             "build.residency",
             "output_hint",
             "bloom_levels",
+            "water_reflection",
         ]
     );
     assert_eq!(

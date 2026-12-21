@@ -131,6 +131,17 @@ pub trait WorldSource {
             _ => ClipFill::Cells,
         }
     }
+
+    /// Four-corner water tint (`[c00, c10, c01, c11]`, each `[r, g, b, clarity]` in `0..=255`)
+    /// for chunk column `chunk_xy` (covering world XY `[cx * 64, (cx + 1) * 64)` ×
+    /// `[cy * 64, (cy + 1) * 64)`), bilinearly interpolated across the chunk in `liquid.wgsl`
+    /// (ADR-0029). Pure function of `chunk_xy`, untouched by edits; shared corners between
+    /// adjacent chunks must agree (`c10` of `[cx, cy]` equals `c00` of `[cx + 1, cy]`, etc.).
+    ///
+    /// Defaults to neutral `[[255; 4]; 4]`.
+    fn water_tint(&self, _chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
+        [[255; 4]; 4]
+    }
 }
 
 /// The first and last chunk along each axis that `halo`'s box meets.
@@ -455,6 +466,10 @@ impl<S> StampedSource<S> {
 }
 
 impl<S: WorldSource> WorldSource for StampedSource<S> {
+    fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
+        self.base.water_tint(chunk_xy)
+    }
+
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         self.base.chunk(coord, out);
         for &i in self.by_chunk.get(&coord).into_iter().flatten() {

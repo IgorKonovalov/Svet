@@ -63,7 +63,7 @@ Extensions on top of `svet_world::regions` (`ADR-0101`, Plan 0122): per-region t
 
 ## Rivers and lakes by drainage at generation (owner, 2026-12-02)
 
-Consumer-side integer drainage simulation over a coarse tiled height grid (with fixed border conditions so chunks generate in any order) producing downhill riverbeds, lakes and waterfalls, and feeding per-column liquid flow vectors into `Water 2` ([Plan 0034](../plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md) followup). No hydrology rules in `crates/svet-world` beyond an optional generic coarse-grid drainage helper.
+Consumer-side integer drainage simulation over a coarse tiled height grid (with fixed border conditions so chunks generate in any order) producing downhill riverbeds, lakes and waterfalls, and feeding per-column liquid flow vectors into `Water 2` ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md) followup). No hydrology rules in `crates/svet-world` beyond an optional generic coarse-grid drainage helper.
 **Pick up:** alongside `Water 2` after `Plan 0034` Water 1 (the ruins lake) lands.
 
 ## Two-stage world source helper and hot-reloaded terrain parameters (2026-11-19, 2026-12-02)

@@ -8,14 +8,18 @@
 //! coordinate order (ADR-0002). The store map's read lock is held from before the check until
 //! after the last write, so a streamer cannot evict a chunk the op has checked (ADR-0003).
 
+use std::collections::BTreeMap;
+
 use crate::brick::Brick;
 #[cfg(feature = "bench-internals")]
 use crate::brick::{RawBrick, SpareArrays, Voxels};
+use crate::coarse::CellCoord;
 use crate::coords::{
     BRICK_EDGE, BRICK_VOXELS, CHUNK_EDGE, CHUNK_EDGE_BRICKS, ChunkCoord, VoxelCoord, brick_slot,
     clip_at, clip_box, to_i32,
 };
 use crate::fixed::{Fixed3, center};
+use crate::flood::hydrostatic_flood;
 use crate::limits::Field;
 use crate::material::{AIR, MaterialFlags, MaterialId, MaterialTable};
 use crate::packed::{KernelMode, PackedStats, box_words};
@@ -29,9 +33,13 @@ use crate::tally::Tally;
 /// What an op does to the voxels inside its shape.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Mode {
-    /// Every non-air voxel becomes air, except voxels of an `INDESTRUCTIBLE` material.
+    /// Every non-air voxel becomes air, except voxels of an `INDESTRUCTIBLE` or `LIQUID`
+    /// material. When a carved cavity touches resident `LIQUID` laterally or from above,
+    /// deterministic hydrostatic flooding fills connected resident `AIR` at or below the
+    /// liquid's surface height up to [`crate::MAX_HYDROSTATIC_FLOOD`] voxels.
     Carve,
-    /// Every air voxel becomes this material; non-air voxels are left alone.
+    /// Every air voxel (and, when filling a non-liquid material, every `LIQUID` voxel)
+    /// becomes this material; other solid voxels are left alone.
     Fill(MaterialId),
     /// Every voxel of `from` becomes `to`, whatever the flags of either.
     Replace {
@@ -160,11 +168,12 @@ impl EditOp {
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum TargetTable {
     /// Bit `m` of `carves` (word `m / 64`, bit `m % 64`) is set when row `m` exists, is not
-    /// air and is not indestructible. An id with no row has no flags, so `Carve` turns it to
-    /// air as well; that case is decided outside the bits.
+    /// air, is not indestructible and is not liquid. An id with no row has no flags, so
+    /// `Carve` turns it to air as well; that case is decided outside the bits.
     Carve { carves: Vec<u64>, rows: usize },
-    /// Air becomes this material.
-    Fill(MaterialId),
+    /// Air (and any material whose bit is set in `displace`, e.g. `LIQUID` when filling a
+    /// non-liquid material) becomes `to`.
+    Fill { to: MaterialId, displace: Vec<u64> },
     /// `from` becomes `to`.
     Replace { from: MaterialId, to: MaterialId },
 }
@@ -173,7 +182,7 @@ impl TargetTable {
     fn new(mode: Mode, table: &MaterialTable) -> Self {
         match mode {
             Mode::Carve => Self::carve(table),
-            Mode::Fill(m) => Self::Fill(m),
+            Mode::Fill(to) => Self::fill(to, table),
             Mode::Replace { from, to } => Self::Replace { from, to },
         }
     }
@@ -182,7 +191,7 @@ impl TargetTable {
     fn kernel_mode(&self) -> KernelMode<'_> {
         match *self {
             Self::Carve { ref carves, rows } => KernelMode::Carve { carves, rows },
-            Self::Fill(m) => KernelMode::Fill(m),
+            Self::Fill { to, ref displace } => KernelMode::Fill { to, displace },
             Self::Replace { from, to } => KernelMode::Replace { from, to },
         }
     }
@@ -200,7 +209,9 @@ impl TargetTable {
             Self::Carve { ref carves, rows } => {
                 write_rows(v, bmin, spans, CarveBits { carves, rows }, tally)
             }
-            Self::Fill(m) => write_rows(v, bmin, spans, FillAir(m), tally),
+            Self::Fill { to, ref displace } => {
+                write_rows(v, bmin, spans, FillTarget { to, displace }, tally)
+            }
             Self::Replace { from, to } => {
                 write_rows(v, bmin, spans, ReplaceOne { from, to }, tally)
             }
@@ -211,11 +222,31 @@ impl TargetTable {
         let rows = table.len();
         let mut carves = vec![0u64; rows.div_ceil(64)];
         for (m, row) in table.rows().iter().enumerate() {
-            if m != usize::from(AIR) && !row.flags.contains(MaterialFlags::INDESTRUCTIBLE) {
+            if m != usize::from(AIR)
+                && !row.flags.contains(MaterialFlags::INDESTRUCTIBLE)
+                && !row.is_liquid()
+            {
                 carves[m / 64] |= 1 << (m % 64);
             }
         }
         Self::Carve { carves, rows }
+    }
+
+    fn fill(to: MaterialId, table: &MaterialTable) -> Self {
+        if !table.has_liquid() || to == AIR || table.is_liquid(to) {
+            return Self::Fill {
+                to,
+                displace: Vec::new(),
+            };
+        }
+        let rows = table.len();
+        let mut displace = vec![0u64; rows.div_ceil(64)];
+        for (m, row) in table.rows().iter().enumerate() {
+            if m != usize::from(AIR) && row.is_liquid() {
+                displace[m / 64] |= 1 << (m % 64);
+            }
+        }
+        Self::Fill { to, displace }
     }
 
     /// Bit `m` of a `Carve` table; clear for an id beyond the table's rows and for the other
@@ -237,7 +268,7 @@ impl TargetTable {
     fn target(&self, old: MaterialId) -> Option<MaterialId> {
         match *self {
             Self::Carve { ref carves, rows } => CarveBits { carves, rows }.target(old),
-            Self::Fill(m) => FillAir(m).target(old),
+            Self::Fill { to, ref displace } => FillTarget { to, displace }.target(old),
             Self::Replace { from, to } => ReplaceOne { from, to }.target(old),
         }
     }
@@ -270,13 +301,29 @@ impl Target for CarveBits<'_> {
 
 #[cfg(any(test, feature = "bench-internals"))]
 #[derive(Clone, Copy)]
-struct FillAir(MaterialId);
+struct FillTarget<'a> {
+    to: MaterialId,
+    displace: &'a [u64],
+}
 
 #[cfg(any(test, feature = "bench-internals"))]
-impl Target for FillAir {
+impl Target for FillTarget<'_> {
     #[inline]
     fn target(self, old: MaterialId) -> Option<MaterialId> {
-        (old == AIR && self.0 != AIR).then_some(self.0)
+        if self.to == AIR || old == self.to {
+            return None;
+        }
+        let m = usize::from(old);
+        if old == AIR
+            || self
+                .displace
+                .get(m / 64)
+                .is_some_and(|w| w >> (m % 64) & 1 != 0)
+        {
+            Some(self.to)
+        } else {
+            None
+        }
     }
 }
 
@@ -505,10 +552,12 @@ impl World {
         }
 
         let be = i64::from(BRICK_EDGE);
-        let (targets, mat_len) = {
-            let mats = read(&self.materials);
-            (TargetTable::new(op.mode, &mats), mats.len())
-        };
+        let mats = read(&self.materials);
+        let has_liquid = mats.has_liquid();
+        let targets = TargetTable::new(op.mode, &mats);
+        let mat_len = mats.len();
+        let record_carved = op.mode == Mode::Carve && has_liquid;
+        let mut carved: BTreeMap<CellCoord, [u64; 8]> = BTreeMap::new();
         let mut tally = Tally::new(mat_len);
         let mut stats = PackedStats::default();
         let mut touched = Vec::new();
@@ -545,6 +594,11 @@ impl World {
                         let (elo, ehi) = clip_at(bmin, be, vlo, vhi);
                         let slot = brick_slot(b.map(|v| v as i32));
                         let brick = chunk.brick_mut(slot);
+                        let before_solid = if record_carved {
+                            brick.solid_bits()
+                        } else {
+                            [0; 8]
+                        };
                         let edit = BrickEdit {
                             cov,
                             bmin,
@@ -558,6 +612,14 @@ impl World {
                             capture,
                         };
                         if edit_brick(brick, edit, &mut op_rows, cx, st) {
+                            if record_carved {
+                                let after_solid = brick.solid_bits();
+                                let diff =
+                                    std::array::from_fn(|z| before_solid[z] & !after_solid[z]);
+                                if diff != [0; 8] {
+                                    carved.insert(CellCoord::from(coord, slot), diff);
+                                }
+                            }
                             mask[slot / 64] |= 1 << (slot % 64);
                             chunk_changed = true;
                         }
@@ -574,6 +636,19 @@ impl World {
             st.at(Stage::Tally);
         }
 
+        if record_carved && !carved.is_empty() {
+            hydrostatic_flood(
+                self,
+                &map,
+                &mats,
+                &carved,
+                &mut tally,
+                &mut stats,
+                &mut touched,
+            );
+        }
+
+        drop(mats);
         drop(map);
         *spans = op_rows.entries;
         self.add_packed_stats(&stats);

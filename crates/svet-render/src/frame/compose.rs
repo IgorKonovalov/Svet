@@ -23,7 +23,8 @@ use crate::entities::ENTITY_STACK;
 use crate::exposure::STATE_HELD;
 use crate::gpu_world::{
     ABSENT, CLASS_SHIFT, CLASS_WIDE, EMPTY_BIT, ENTRY_WORD, FULL_BIT, HEADER_TRANSLUCENT_WORD,
-    LOD_BIT, MATERIAL_MASK, RECORD_MASK, RECORD_WORDS, TRANSLUCENT_BIT, UNIT_MASK, UNIT_WORDS,
+    LIQUID_ONLY_BIT, LOD_BIT, MATERIAL_MASK, RECORD_MASK, RECORD_WORDS, TRANSLUCENT_BIT, UNIT_MASK,
+    UNIT_WORDS,
 };
 use crate::probes::{MOVED_BIT, TOUCHED_BIT};
 use crate::sky::{SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_UNIFORM};
@@ -41,6 +42,7 @@ pub(crate) const FAR_RASTER_WGSL: &str = include_str!("../shaders/far_raster.wgs
 pub(crate) const WALK_WGSL: &str = include_str!("../shaders/walk.wgsl");
 pub(crate) const HITREC_WGSL: &str = include_str!("../shaders/hitrec.wgsl");
 pub(crate) const HIT_WGSL: &str = include_str!("../shaders/hit.wgsl");
+pub(crate) const LIQUID_WGSL: &str = include_str!("../shaders/liquid.wgsl");
 pub(crate) const FAR_FIELD_WGSL: &str = include_str!("../shaders/far_field.wgsl");
 pub(crate) const SUN_TERM_WGSL: &str = include_str!("../shaders/sun_term.wgsl");
 pub(crate) const EMISSIVE_WGSL: &str = include_str!("../shaders/emissive.wgsl");
@@ -78,6 +80,7 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("EMPTY_BIT", EMPTY_BIT),
     ("RECORD_MASK", RECORD_MASK),
     ("TRANSLUCENT_BIT", TRANSLUCENT_BIT),
+    ("LIQUID_ONLY_BIT", LIQUID_ONLY_BIT),
     ("MATERIAL_MASK", MATERIAL_MASK),
     ("UNIT_MASK", UNIT_MASK),
     ("CLASS_SHIFT", CLASS_SHIFT),
@@ -89,6 +92,7 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("HEADER_TRANSLUCENT_WORD", HEADER_TRANSLUCENT_WORD as u32),
     ("PAYLOAD_WORD", 2 * UNIT_WORDS as u32),
     ("MATERIAL_TRANSLUCENT", MaterialFlags::TRANSLUCENT.0),
+    ("MATERIAL_LIQUID", MaterialFlags::LIQUID.0),
     // `Params.flags` and `Params.lighting` (`frame/settings.rs`).
     ("MAX_VIEWS", MAX_VIEWS as u32),
     ("MAX_EDITS", MAX_EDITS as u32),
@@ -124,6 +128,12 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_HOOK_KEY_OFF", LIGHTING_HOOK_KEY_OFF),
     ("LIGHTING2_ENTITY_SUN", LIGHTING2_ENTITY_SUN),
     ("LIGHTING2_SUN_HALF_RES", LIGHTING2_SUN_HALF_RES),
+    ("LIGHTING2_LIQUID", LIGHTING2_LIQUID),
+    ("LIGHTING2_WATER_REFL_SHIFT", LIGHTING2_WATER_REFL_SHIFT),
+    ("WATER_REFL_OFF", WATER_REFL_OFF),
+    ("WATER_REFL_SKY", WATER_REFL_SKY),
+    ("WATER_REFL_COARSE", WATER_REFL_COARSE),
+    ("WATER_REFL_FULL", WATER_REFL_FULL),
     ("LIGHTING2_HOOK_FAR_NORMAL_UP", LIGHTING2_HOOK_FAR_NORMAL_UP),
     ("LIGHTING2_HOOK_FAR_LIT", LIGHTING2_HOOK_FAR_LIT),
     ("LIGHTING2_HOOK_FAR_MATERIAL", LIGHTING2_HOOK_FAR_MATERIAL),
@@ -257,6 +267,7 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
         include_str!("../shaders/far_raster.wgsl"),
     ),
     ("hit.wgsl", include_str!("../shaders/hit.wgsl")),
+    ("liquid.wgsl", include_str!("../shaders/liquid.wgsl")),
     ("light.wgsl", include_str!("../shaders/light.wgsl")),
     ("emissive.wgsl", include_str!("../shaders/emissive.wgsl")),
     ("gradient.wgsl", include_str!("../shaders/gradient.wgsl")),

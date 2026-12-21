@@ -71,9 +71,9 @@ fn a_uniform_clip_chunks_sheet_is_its_top() {
     flags.opaque[1] = true;
     let solid = svet_world::lod::ClipChunk::Uniform(1);
     let s = clip_sheet(2, -1, &solid, &flags).expect("solid");
-    assert!(matches!(s, ClipSheet::Uniform(-1)));
+    assert!(matches!(s, ClipSheet::Uniform(-1, 1)));
     let s = clip_sheet(3, 2, &solid, &flags).expect("solid");
-    assert!(matches!(s, ClipSheet::Uniform(v) if v == 3 * 512 - 1));
+    assert!(matches!(s, ClipSheet::Uniform(v, 1) if v == 3 * 512 - 1));
     for m in [0, 2] {
         let c = svet_world::lod::ClipChunk::Uniform(m);
         assert!(clip_sheet(1, 0, &c, &flags).is_none(), "material {m}");
@@ -93,7 +93,7 @@ fn unchanged_level_column_arrivals_issue_zero_redundant_uploads() {
     let mut uploads = 0usize;
 
     // First flush of an empty column initializes the GPU texture slot (`COLUMN_NONE`).
-    let r0 = cache.flush_column(1, col, false, sheets.values(), |tile| {
+    let r0 = cache.flush_column(1, col, false, false, sheets.values(), |tile, _| {
         assert!(tile.iter().all(|&v| v == COLUMN_NONE));
         uploads += 1;
     });
@@ -101,21 +101,21 @@ fn unchanged_level_column_arrivals_issue_zero_redundant_uploads() {
     assert_eq!(uploads, 1);
 
     // Air arrival: sheets untouched, mark unchanged -> 0 uploads, no SunTerms update.
-    let r1 = cache.flush_column(1, col, false, sheets.values(), |_| uploads += 1);
+    let r1 = cache.flush_column(1, col, false, false, sheets.values(), |_, _| uploads += 1);
     assert!(!r1.wrote_tile && !r1.notify_sun);
     assert_eq!(uploads, 1);
 
     // Last absent air chunk flips the mark: 0 GPU tile uploads, SunTerms still notified.
-    let r2 = cache.flush_column(1, col, true, sheets.values(), |_| uploads += 1);
+    let r2 = cache.flush_column(1, col, true, false, sheets.values(), |_, _| uploads += 1);
     assert!(!r2.wrote_tile && r2.notify_sun);
     assert_eq!(uploads, 1);
 
     // Surface chunk at z = 0 covers every cell -> 1 GPU upload.
     let mut surface = Box::new([25i32; SHEET_CELLS]);
     surface[17] = 63;
-    sheets.insert(0, ClipSheet::Cells(surface));
+    sheets.insert(0, ClipSheet::Cells(surface, None));
     cache.note_sheets_changed(1, col);
-    let r3 = cache.flush_column(1, col, false, sheets.values(), |tile| {
+    let r3 = cache.flush_column(1, col, false, false, sheets.values(), |tile, _| {
         assert_eq!(tile[0], 25);
         assert_eq!(tile[17], 63);
         uploads += 1;
@@ -126,9 +126,9 @@ fn unchanged_level_column_arrivals_issue_zero_redundant_uploads() {
 
     // Underground uniform solid chunks below z = 0 do not change any top texel -> 0 uploads.
     for z in [-1, -2, -3] {
-        sheets.insert(z, ClipSheet::Uniform((z + 1) * 128 - 1));
+        sheets.insert(z, ClipSheet::Uniform((z + 1) * 128 - 1, 1));
         cache.note_sheets_changed(1, col);
-        let r = cache.flush_column(1, col, false, sheets.values(), |_| uploads += 1);
+        let r = cache.flush_column(1, col, false, false, sheets.values(), |_, _| uploads += 1);
         assert!(
             !r.wrote_tile && !r.notify_sun,
             "underground z={z} must not upload or dirty SunTerms"
@@ -139,9 +139,9 @@ fn unchanged_level_column_arrivals_issue_zero_redundant_uploads() {
     // A higher partial chunk at z = 1 raises cell 5 -> 1 GPU upload.
     let mut cap = Box::new([COLUMN_NONE; SHEET_CELLS]);
     cap[5] = 190;
-    sheets.insert(1, ClipSheet::Cells(cap));
+    sheets.insert(1, ClipSheet::Cells(cap, None));
     cache.note_sheets_changed(1, col);
-    let r4 = cache.flush_column(1, col, false, sheets.values(), |tile| {
+    let r4 = cache.flush_column(1, col, false, false, sheets.values(), |tile, _| {
         assert_eq!(tile[5], 190);
         assert_eq!(tile[17], 63);
         assert_eq!(tile[0], 25);
@@ -154,11 +154,11 @@ fn unchanged_level_column_arrivals_issue_zero_redundant_uploads() {
     // Scrolling an empty slot `[0, 0]` to `[5, 0]` (same wrapped slot, both empty):
     // 0 redundant GPU tile uploads, still notifies SunTerms because the column moved.
     let empty: BTreeMap<i32, ClipSheet> = BTreeMap::new();
-    let e0 = cache.flush_column(2, [0, 0], false, empty.values(), |_| uploads += 1);
+    let e0 = cache.flush_column(2, [0, 0], false, false, empty.values(), |_, _| uploads += 1);
     assert!(e0.wrote_tile);
     assert_eq!(uploads, 4);
     cache.place(2, [1, 0]);
-    let e1 = cache.flush_column(2, [5, 0], false, empty.values(), |_| uploads += 1);
+    let e1 = cache.flush_column(2, [5, 0], false, false, empty.values(), |_, _| uploads += 1);
     assert!(!e1.wrote_tile && e1.notify_sun);
     assert_eq!(uploads, 4);
 }
@@ -184,14 +184,14 @@ fn multiple_level_column_arrivals_in_one_sync_coalesce_to_one_upload() {
     for i in (0..SHEET_CELLS).step_by(4) {
         top[i] = 140 + (i % 60) as i32;
     }
-    sheets.insert(-1, ClipSheet::Uniform(-1));
+    sheets.insert(-1, ClipSheet::Uniform(-1, 1));
     cache.note_sheets_changed(1, col);
     dirty.insert((1, col));
-    sheets.insert(0, ClipSheet::Cells(mid.clone()));
+    sheets.insert(0, ClipSheet::Cells(mid.clone(), None));
     cache.note_sheets_changed(1, col);
     dirty.insert((1, col));
     urgent.insert((1, col));
-    sheets.insert(1, ClipSheet::Cells(top.clone()));
+    sheets.insert(1, ClipSheet::Cells(top.clone(), None));
     cache.note_sheets_changed(1, col);
     dirty.insert((1, col));
     urgent.insert((1, col));
@@ -203,14 +203,14 @@ fn multiple_level_column_arrivals_in_one_sync_coalesce_to_one_upload() {
     let mut written = [COLUMN_NONE; SHEET_CELLS];
     for (k, c) in urgent.drain() {
         dirty.remove(&(k, c));
-        let r = cache.flush_column(k, c, false, sheets.values(), |tile| {
+        let r = cache.flush_column(k, c, false, false, sheets.values(), |tile, _| {
             written = *tile;
             uploads += 1;
         });
         assert!(r.wrote_tile);
     }
     while let Some((k, c)) = dirty.pop_first() {
-        cache.flush_column(k, c, false, sheets.values(), |_| uploads += 1);
+        cache.flush_column(k, c, false, false, sheets.values(), |_, _| uploads += 1);
     }
     assert_eq!(
         uploads, 1,

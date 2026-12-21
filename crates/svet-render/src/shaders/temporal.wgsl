@@ -460,10 +460,19 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             stair_w = far_normal_weight(params.views[vi], rec.t);
         }
         let pp = prev_world(rec);
+        // Apparent-point reprojection for refracted liquid floor hits (`HIT_REFRACTED`,
+        // ADR-0029): `rec.t` holds `t_s + |p_hit - p_surface|`, so `o + d * rec.t` lands on the
+        // previous pixel showing the same refracted floor while `history_agrees` still compares
+        // the true underwater world position `pp`.
+        var reproject_p = pp;
+        if (rec.refracted) {
+            let ray = pixel_ray(gid.xy);
+            reproject_p = ray.o + ray.d * rec.t;
+        }
         // A world hit at a still camera tests its own pixel's previous hit without the
         // material and normal tests (`history_agrees`).
         let still = !rec.entity && view_still(params.prev_views[vi], params.views[vi]);
-        let full = reproject_centered(params.prev_views[vi], params.views[vi].jitter, pp);
+        let full = reproject_centered(params.prev_views[vi], params.views[vi].jitter, reproject_p);
         let q = full - 0.5;
         let base = vec2<i32>(floor(q));
         let f = q - floor(q);

@@ -260,6 +260,10 @@ impl<S> Bounded<S> {
 }
 
 impl<S: WorldSource> WorldSource for Bounded<S> {
+    fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
+        self.stack.water_tint(chunk_xy)
+    }
+
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         let lo = coord.min_voxel().0;
         let hi = lo.map(|c| c + CHUNK_EDGE - 1);

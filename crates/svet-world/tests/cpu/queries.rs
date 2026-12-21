@@ -733,3 +733,54 @@ fn out_of_range_local_coords_panic_instead_of_aliasing() {
         assert!(catch_unwind(|| index_in_brick(bad)).is_err(), "{bad:?}");
     }
 }
+
+/// Plan 0034 Fix 3: `World::raycast` passes through `LIQUID` voxels (skipping uniform
+/// liquid bricks as 8³ cells) to hit the solid bed beneath, while `trace_materials` continues
+/// to report the `LIQUID` run unchanged.
+#[test]
+fn raycast_passes_through_liquid_while_trace_materials_reports_water_run() {
+    let mut table = MaterialTable::new();
+    assert!(!table.has_liquid());
+    let sand = table.push(Material::named("sand"));
+    assert!(!table.has_liquid());
+    let water = table.push(Material::liquid("water", LiquidOptics::default()));
+    assert!(table.has_liquid());
+
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |[_, _, z]: [i32; 3]| {
+            if z < 10 {
+                sand
+            } else if z < 34 {
+                // Spans z = 10..34, covering uniform water bricks z = 16..24 and 24..32.
+                water
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    );
+
+    let origin = center_of_voxel([12, 12, 40]);
+    let dir = [0, 0, -FIXED_ONE];
+    let max_t = 40 * FIXED_ONE;
+
+    let (hit, steps) = world.raycast_with_stats(origin, dir, max_t).unwrap();
+    let hit = hit.expect("raycast passes through water to hit sand");
+    assert_eq!(hit.voxel, VoxelCoord([12, 12, 9]));
+    assert_eq!(hit.material, sand);
+    assert_eq!(hit.face, Some(Face::PosZ));
+    // 31 voxels traversed across two uniform water bricks (16..24, 24..32) + uniform air
+    // brick (40..48), so uniform 8³ skipping keeps total steps well below voxel count (31).
+    assert!(
+        steps < 20,
+        "expected uniform liquid brick skips, got {steps} steps"
+    );
+
+    let runs = world.trace_materials(origin, dir, max_t).unwrap();
+    assert_eq!(runs.len(), 3, "{runs:?}");
+    assert_eq!(runs[0].material, AIR);
+    assert_eq!(runs[1].material, water);
+    assert_eq!(runs[2].material, sand);
+    assert!(runs[1].t1 > runs[1].t0);
+}

@@ -205,7 +205,7 @@ game layer (fishing, bait, inventory, boats, a cabin) is the consumer's, and not
   - **Not seen in the sampled frames:** foam or white water, and the waterfalls the
     description names.
 - **Ours today:**
-  - [Plan 0034](../plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md)
+  - [Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)
     (approved, after Plan 0033) with
     [ADR-0029](../adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md):
     - a `LIQUID` row;

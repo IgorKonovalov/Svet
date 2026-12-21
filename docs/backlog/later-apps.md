@@ -59,7 +59,7 @@ Svet's internals (10 cm compute ray marcher, 1 km porous clipmap, WGSL FSR 2, de
 
 **Background music beds for silent clips (owner, 2026-12-21):** Curate additional CC0 / Public Domain ambient tracks or recorded Moog Matriarch / electronic piano takes in `~/Work/svet-media/audio/` (with `SOURCES.txt` for any third-party CC0 URLs/licenses) alongside the starter procedural beds and `x-post.sh --music`.
 
-**Pick up:** right after [Plan 0157](../plans/done/0157-readme-redesign-and-post-polish-still-refresh.md) and [Plan 0146](../plans/0146-a-video-showcase-offline-path-takes.md) land, with follow-up episodes around Physics ([Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)) and Water ([Plan 0034](../plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md)).
+**Pick up:** right after [Plan 0157](../plans/done/0157-readme-redesign-and-post-polish-still-refresh.md) and [Plan 0146](../plans/0146-a-video-showcase-offline-path-takes.md) land, with follow-up episodes around Physics ([Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)) and Water ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)).
 
 ## Mesh-to-prefab voxelizer (`glTF` / `OBJ` import) in `svet-assets` (owner, 2026-12-19)
 

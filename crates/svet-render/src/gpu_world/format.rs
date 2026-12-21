@@ -53,6 +53,11 @@ pub const FULL_BIT: u32 = 1 << 31;
 /// for a ray that passed such a brick. A planar `Full` brick with it carries a translucent
 /// unit.
 pub const TRANSLUCENT_BIT: u32 = 1 << 29;
+/// Brick entry bit (ADR-0029, Plan 0034): set alongside [`TRANSLUCENT_BIT`] when every
+/// translucent voxel in the brick is [`svet_world::MaterialFlags::LIQUID`] (zero non-liquid
+/// stained glass). Shadow and sky walks skip `translucent_transmit_dist` when only liquid-only
+/// bricks were crossed.
+pub(crate) const LIQUID_ONLY_BIT: u32 = 1 << 30;
 /// The material of a uniform brick's entry.
 pub const MATERIAL_MASK: u32 = 0xFFFF;
 /// Where a `Full` entry's class lies: bits 26..29, [`class_code`].
@@ -72,8 +77,9 @@ pub const EMPTY_BIT: u32 = 1 << 29;
 pub const RECORD_MASK: u32 = EMPTY_BIT - 1;
 /// First entry of each mip level in a LOD record, level 1 first.
 pub const LOD_LEVEL_ENTRY: [usize; MIP_LEVELS] = [0, 64, 72];
-/// `f32`s per material row: albedo rgb, roughness, emission rgb, flags as bits, 2 spare,
-/// opacity, 5 spare.
+/// `f32`s per material row: `[albedo.rgb, roughness]`, `[emission.rgb, flags]`,
+/// `[reserved_metallic, ior, opacity, wave_scale]`, `[absorption_m.rgb, scattering_m]`
+/// (ADR-0125, ADR-0029).
 pub const MATERIAL_FLOATS: usize = 16;
 /// The entry code of packed class `c`: 1 to 4 for 0, 1, 2 and 4 planes, [`CLASS_WIDE`].
 pub fn class_code(c: PackedClass) -> u32 {

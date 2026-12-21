@@ -12,7 +12,7 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 26] = [
+pub const FRAME_PASSES: [&str; 27] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
@@ -26,6 +26,7 @@ pub const FRAME_PASSES: [&str; 26] = [
     "atrous",
     "probes",
     "gather",
+    "liquid",
     "composite",
     "fsr2 input",
     "fsr2 spd",
@@ -107,6 +108,8 @@ pub(super) struct Binds<'a> {
     pub(super) filtering: bool,
     pub(super) variance_bind: wgpu::BindGroup,
     pub(super) atrous_binds: Vec<wgpu::BindGroup>,
+    pub(super) liquid_active: bool,
+    pub(super) liquid_bind: Option<wgpu::BindGroup>,
     pub(super) out: OutputBinds<'a>,
 }
 
@@ -281,6 +284,7 @@ impl Frame {
             _pad_key: 0.0,
             lighting2: self.state.lighting.flags2()
                 | self.state.hooks.bits2()
+                | ((self.state.water_reflection as u32) << LIGHTING2_WATER_REFL_SHIFT)
                 | if self.sun_half_res() {
                     LIGHTING2_SUN_HALF_RES
                 } else {
@@ -599,7 +603,13 @@ impl Frame {
         let world = &binds.world_bind;
         let full = [t.width.div_ceil(WORKGROUP), t.height.div_ceil(WORKGROUP)];
         let bloom_binds = self.bloom_frame();
-        let fsr_binds = self.fsr_frame(encoder, &p, bloom_binds.is_some(), binds.voxel_size);
+        let fsr_binds = self.fsr_frame(
+            encoder,
+            &p,
+            bloom_binds.is_some(),
+            binds.voxel_size,
+            binds.liquid_active,
+        );
         let counting = self.state.look.view == ViewMode::Steps;
         if self.far.on && self.far.levels_view {
             p.flags |= FLAG_FAR_LEVELS;
@@ -643,6 +653,12 @@ impl Frame {
             std::sync::atomic::Ordering::Relaxed,
         );
         p.cam_chunk = cam_chunk(&p.views[0]);
+        p.voxel_size = binds.voxel_size;
+        if binds.liquid_active {
+            p.lighting2 |= LIGHTING2_LIQUID;
+        } else {
+            p.lighting2 &= !LIGHTING2_LIQUID;
+        }
         queue.write_buffer(&self.state.params, 0, bytemuck::bytes_of(&p));
         let [fsr_head @ .., rcas, tone] = fsr_binds
             .as_ref()
@@ -676,6 +692,19 @@ impl Frame {
             2,
             full,
         ));
+        let liquid = if let Some(b) = &binds.liquid_bind
+            && self.state.look.view.shades()
+        {
+            Dispatches::one(frame_pass(
+                world,
+                self.pipes.pipeline(device, P_LIQUID),
+                b,
+                2,
+                full,
+            ))
+        } else {
+            Dispatches::default()
+        };
         let passes = sky
             .into_iter()
             .chain([
@@ -694,6 +723,7 @@ impl Frame {
                 atrous,
                 probes,
                 gather,
+                liquid,
                 Dispatches::one(frame_pass(
                     world,
                     out.composite,
@@ -716,6 +746,7 @@ impl Frame {
         p: &Params,
         bloom: bool,
         voxel_size: f32,
+        liquid_active: bool,
     ) -> Option<(&Fsr2, crate::fsr2::Fsr2Binds)> {
         let device = &self.device;
         let queue = &self.queue;
@@ -733,6 +764,7 @@ impl Frame {
                         hit_info: &t.hit_info[c],
                         layer: &t.layer,
                         edits: &self.state.edits,
+                        liquid_rec: self.liquid.rec_buffer(liquid_active),
                         output: &t.output,
                         blue_noise: &self.state.blue_noise,
                         cur: c,

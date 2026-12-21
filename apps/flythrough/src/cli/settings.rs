@@ -258,6 +258,7 @@ impl Args {
         self.set_color_layers(s.color);
         self.look.bloom = BloomArgs::of(&s);
         self.look.aerial = s.aerial;
+        self.look.water_reflection = s.water_reflection;
         self.output_hint = s.output_hint;
     }
 
@@ -429,6 +430,7 @@ impl Args {
             bloom_knee: self.look.bloom.knee,
             bloom_strength: self.look.bloom.strength,
             aerial: self.look.aerial,
+            water_reflection: self.look.water_reflection,
         }
     }
 }

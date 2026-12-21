@@ -975,6 +975,10 @@ struct Anchored {
 }
 
 impl<S: WorldSource, R: Decoration, R2: Decoration> WorldSource for DecoratedSource<S, R, R2> {
+    fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
+        self.inner.water_tint(chunk_xy)
+    }
+
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         let (min, size) = self.inner_box(coord);
         let mut inner = halo::take(min, size);

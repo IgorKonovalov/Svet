@@ -1,6 +1,6 @@
 # Backlog: Look and light
 
-Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0127`, `0167`, `0173`, `0174`, `0180`, `0181`, `0034`–`0037`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0127`, `0167`, `0173`, `0174`, `0180`, `0181`, `0036`–`0037`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Black sky with live aerial sun glow after a live setting toggle (`1 off profile`) (owner, 2026-12-19, window `0154`)
 
@@ -94,7 +94,7 @@ Normal showcase goldens do not exercise degenerate inputs (`all-black`, `unit-wh
 
 ## Water 2: flow-aligned rivers, waterfalls, ripples and cellular fluids (deferred from Plan 0034, 2026-12-21)
 
-[Plan 0034](../plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md) (Water 1) builds static-basin lakes and rivers (`apps/ruins` and `5 cm` Seine) with analytic waves, 4-corner tints, reflection, refraction and underwater fog. Deferred to Water 2: surface flow vectors aligning wave motion along river channels, sloped water surfaces and vertical waterfall risers with shoreline/impact foam, consumer-emitted interactive ripple rings (`Ring; 32`), underwater caustics, and [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) deterministic cellular fluid spreading, levelling and buoyancy.
+[Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md) (Water 1) builds static-basin lakes and rivers (`apps/ruins` and `5 cm` Seine) with analytic waves, 4-corner tints, reflection, refraction and underwater fog. Deferred to Water 2: surface flow vectors aligning wave motion along river channels, sloped water surfaces and vertical waterfall risers with shoreline/impact foam, consumer-emitted interactive ripple rings (`Ring; 32`), underwater caustics, and [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) deterministic cellular fluid spreading, levelling and buoyancy.
 **Pick up:** after Water 1 (`Plan 0034`) closes and `Plan 0146` showcase ships (alongside Clouds 1 / Physics fluid coupling).
 
 ## Night Sky Part 2: 3D marched aurora curtain shell after Clouds 1 (deferred from Plan 0037, 2026-12-21)
@@ -106,3 +106,8 @@ Normal showcase goldens do not exercise degenerate inputs (`all-black`, `unit-wh
 
 Observed during Plan `0176` Phase 4 re-check pass (`~/Work/svet-live-archive/owner-stills/plan-0176/0176-p4-recheck-pass-wall-seam.jpg`, pre-existing and independent of Plan `0176`): along the outer castle church aisles where an `8`-voxel `bake::Store` brick straddles a thin exterior wall, `store_read.wgsl`'s 2x2 bilinear cell interpolation blends bright outside sky visibility from the exterior side of the wall onto the interior floor margin, leaving a thin bright seam along the wall base.
 **Pick up:** next `bake::Store` light-leak or interior-boundary pass (visibility/occlusion-gated tap rejection or `4`-voxel cell fallback on exterior-straddling bricks).
+
+## Underwater Snell virtual-depth motion vectors (Plan 0034 Phase 4 re-check, 2026-12-21)
+
+When submerged and panning under Snell's window (`~/Work/svet-live-archive/owner-stills/plan-0034/0034-p4-recheck-1-snell-window-12ms.jpg`, `0034-p4-recheck-2-snell-reprojection-smear.jpg`, `0034-p4-recheck-3-sunset-tir-and-snell-smear.jpg`), `fsr2/input.wgsl` projects the water surface point `p_surf`, which matches the surface wave ripples but differs from the refracted above-water cliffs/sky parallax seen through Snell's window. Plan 0034 Phase 5 raised `SUBMERGED_LIQUID_REACTIVE` to `0.85` to curb ghosting; a full fix projects the virtual refracted depth (or splits sky/cliff motion inside Snell's window from surface-wave TIR motion).
+**Pick up:** alongside Water 2 (`Plan 0034` followup) or the next FSR 2 underwater/refraction pass.
