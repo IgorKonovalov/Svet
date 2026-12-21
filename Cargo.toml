@@ -77,8 +77,8 @@ glam = { version = "=0.34.1", features = ["bytemuck"] }
 # macOS OS/CPU/RAM sysctl and Mach/rusage memory readers (ADR-0130), at the lockfile's version.
 libc = "=0.2.190"
 log = "=0.4.34"
-# Offline WGSL-to-MSL portability checks in `svet-render` tests (ADR-0130), matching `wgpu`'s version.
-naga = { version = "=30.0.1", default-features = false, features = ["wgsl-in", "msl-out"] }
+# Offline WGSL-to-MSL and HLSL portability checks in `svet-render` tests/examples (ADR-0130), matching `wgpu`'s version.
+naga = { version = "=30.0.1", default-features = false, features = ["wgsl-in", "msl-out", "hlsl-out"] }
 png = "=0.18.1"
 pollster = "=1.0.1"
 # The frame profiler's scope facade (ADR-0077): its macros expand to nothing unless a collector
