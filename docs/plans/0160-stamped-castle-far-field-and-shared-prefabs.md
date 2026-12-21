@@ -79,6 +79,7 @@ struct PlacedPrefab {
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-21 | architect | 1–3 | Pre-lane drift check: updated `tests/cpu/` and `Scene::TESTER` (`apps/flythrough/src/path.rs`) paths, noted existing `prefab::Turned` / `stamp::Voxels`, placed `ClearedSource` coarse path in `apps/flythrough/src/structures/mod.rs`, and added castle clear-ceiling + `ForestSurface` tree-overhang exclusion so `seed: 1` `castle-skyline` has zero floating canopy fragments. |
+| 2026-12-21 | owner | 3–4 | Window passed far-field castle hills, borders and `castle-skyline.webp`; route `--path castle-sun` through the church entrance down the nave to the altar and up toward the stained glass, and give open-sky tester scenes golden-hour sunrise/sunset times (`castle-sun` sunrise/sunset, `ruins` sunset, `outdoor` low `10°` sun, keeping `woods` as the one daylight scene). |
 
 ## Implementation log
 
@@ -87,15 +88,18 @@ struct PlacedPrefab {
 | 1: Shared `Turned` (`(Arc<Prefab>, Rot)`) placements in `StampedSource` and `WorldWriter::stamp` | dev | done |
 | 2: Intersecting `StampedSource` / `ClearedSource` coarse path and thin-roof silhouettes | dev | done |
 | 3: Clear overhanging castle trees, enable `--far-field` under `--castle` / `--vox`, and restore `castle-sun` | dev | done |
-| 4: Owner window on `castle-skyline` and `castle-sun` far field | human | not started |
+| 4: Owner window on `castle-skyline` and `castle-sun` far field | human | done |
 
 ### Notes
 
+- Post-Window 2 polish (`2d2b6bfa`): routed `CASTLE_SUN_KEYS` smoothly through the inner gate and church west portal entrance down the nave to the altar and rising up through `CastleShot::Nave` toward the backlit west rose stained-glass window (`48.5 s`), set golden-hour `--time 16:45` on `Scene::CastleSun` and `Scene::Ruins` (keeping `Outdoor` `--sun 10,180` and `Woods` `--sun 35,215` daylight), and updated `docs/flythrough.md`.
+- Pre-merge CI chore (`e6532449`): enabled `naga` `"hlsl-out"` in `Cargo.toml` for macOS `pipeline_times` example builds and synchronised `crates/svet-world/tests/cpu/persist.rs`'s 3-way race test with `wait_idle` on reload turns + an `after_stream` barrier.
+
 ### Close triggers
 
-- **Public API changed:** `ClearedSource` / `StampedSource` implement `coarse_chunk` and `coarse_halo` over intersecting boxes; `Site::CLEAR_CEILING_EXTRA` and `ForestSource::woods_excluding` / `ForestSource::woods_built_excluding` exclude overhanging castle trees; `Scene::TESTER` restored to 7 scenes (`castle-sun` included)
+- **Public API changed:** `ClearedSource` / `StampedSource` implement `coarse_chunk` and `coarse_halo` over intersecting boxes; `Site::CLEAR_CEILING_EXTRA` and `ForestSource::woods_excluding` / `ForestSource::woods_built_excluding` exclude overhanging castle trees; `Scene::TESTER` restored to 7 scenes (`castle-sun` included, golden-hour `--time 16:45` on `CastleSun` and `Ruins`, church-interior `CASTLE_SUN` route)
 - **Budget readings:** `docs/nfr.md` §3 RAM (`1,000` rotated `64^3` placements `< 2 MiB` overhead beyond `559,176 B` shared `Arc<Prefab>`, `castle: placed in 0 ms`) and §7 `--source outdoor --castle --far-field on` on RTX 3080 Laptop (`1280x720` Floor, exclusive lock, load1 `4.95..5.80`): `streaming the far ground` `422 ms` (bare castle) / `400 ms` (sparse castle) vs `453 ms` bare outdoor (`0.93x` / `0.88x`); pre-roll first-frame `2.40 s` / `2.99 s` vs `6.24 s` (`0.38x` / `0.48x`); `--settle-far` first-frame `15.78 s` bare castle vs `12.22 s` bare outdoor (`1.29x <= 1.5x`)
-- **Tip check:** Phase 3 checks green (`ci-cheap.mjs` `22/22`, `clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `gpu_far_field` `22/22` RTX + `6.99 s` lavapipe, `shoot-images.mjs --check` `3/3` within tolerance); awaiting Phase 4 owner window
-- **Outstanding `human` phases:** Phase 4
+- **Tip check:** exit 0 at `e6532449` (`ci-cheap.mjs` `22/22`, `cargo fmt --all --check`, `cargo clippy --workspace --all-targets --features flythrough/profiler,flythrough/far-read -- -D warnings`, `cargo check --examples -p svet-render`, `svet-world` `persist::`, `flythrough` `path` `29/29` including `the_castle_sun_path_flies_in_air` `6.735 s`, `svet-tester` `16/16`, `structure_tests` `10/10`, `test-changed --profile quick` `1851/1853` + both transient-timeout tests green on rerun; `gpu_far_field` `22/22` RTX + `6.99 s` lavapipe, `shoot-images.mjs --check` `3/3`)
+- **Outstanding `human` phases:** none (Phase 4 passed Window 2)
 
 ## Followups
