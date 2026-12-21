@@ -96,7 +96,7 @@ svet-tester-<version>-macos-x86_64.tar.gz
 | phase | owner | state |
 |---|---|---|
 | 1: Metal backend, supply-chain targets and Naga MSL portability gate | dev | done |
-| 2: macOS OS facts, Mach RSS counters and `svet-tester` folder opener | dev | not started |
+| 2: macOS OS facts, Mach RSS counters and `svet-tester` folder opener | dev | done |
 | 3: macOS CI arm, tester archive packaging and release smoke jobs | dev | not started |
 | 4: GitHub Actions macOS verification and sporadic physical-Mac handoff | human | not started |
 

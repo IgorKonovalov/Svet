@@ -3,8 +3,9 @@
 //! the fly-through asks of it.
 //!
 //! Nothing that names the person or the machine is written: no user name, host name, path or
-//! serial number. The OS readers are Linux's `/proc` and `/etc/os-release` and Windows'
-//! `RtlGetVersion`, the registry's processor name, `GetSystemInfo` and `GlobalMemoryStatusEx`.
+//! serial number. The OS readers are Linux's `/proc` and `/etc/os-release`, Windows'
+//! `RtlGetVersion`, the registry's processor name, `GetSystemInfo` and `GlobalMemoryStatusEx`,
+//! and macOS's `sw_vers` and `sysctlbyname`.
 
 use std::fmt::Write as _;
 
@@ -232,6 +233,15 @@ impl SystemInfo {
     }
 }
 
+/// The OS command that opens a report folder in the user's file manager.
+pub fn folder_opener_for(os: &str) -> &'static str {
+    match os {
+        "windows" => "explorer",
+        "macos" => "open",
+        _ => "xdg-open",
+    }
+}
+
 /// What the OS readers find.
 struct OsFacts {
     name: String,
@@ -377,7 +387,106 @@ mod os {
     }
 }
 
-#[cfg(not(any(target_os = "linux", windows)))]
+#[cfg(target_os = "macos")]
+mod os {
+    use std::ffi::CStr;
+    use std::mem::MaybeUninit;
+    use std::process::Command;
+
+    use super::OsFacts;
+
+    fn sysctl_string(name: &CStr) -> Option<String> {
+        let mut len: libc::size_t = 0;
+        // SAFETY: `name` is NUL-terminated; null `oldp` queries the byte length without writing.
+        let rc = unsafe {
+            libc::sysctlbyname(
+                name.as_ptr(),
+                std::ptr::null_mut(),
+                &mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if rc != 0 || len == 0 {
+            return None;
+        }
+        let mut buf = vec![0u8; len];
+        // SAFETY: `buf` has capacity and length `len`, which bounds what `sysctlbyname` writes.
+        let rc = unsafe {
+            libc::sysctlbyname(
+                name.as_ptr(),
+                buf.as_mut_ptr().cast(),
+                &mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if rc != 0 {
+            return None;
+        }
+        buf.truncate(len);
+        while buf.last() == Some(&0) {
+            buf.pop();
+        }
+        let text = String::from_utf8_lossy(&buf).trim().to_owned();
+        (!text.is_empty()).then_some(text)
+    }
+
+    fn sysctl_value<T: Copy>(name: &CStr) -> Option<T> {
+        let mut val = MaybeUninit::<T>::zeroed();
+        let mut len = size_of::<T>();
+        // SAFETY: `name` is NUL-terminated and `val` holds `size_of::<T>()` writable bytes.
+        let rc = unsafe {
+            libc::sysctlbyname(
+                name.as_ptr(),
+                val.as_mut_ptr().cast(),
+                &mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if rc != 0 || len != size_of::<T>() {
+            return None;
+        }
+        // SAFETY: `sysctlbyname` succeeded and wrote exactly `size_of::<T>()` bytes into `val`.
+        Some(unsafe { val.assume_init() })
+    }
+
+    fn sw_vers_product_version() -> Option<String> {
+        let out = Command::new("sw_vers")
+            .arg("-productVersion")
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        (!text.is_empty()).then_some(text)
+    }
+
+    /// `sw_vers -productVersion` (fallback `kern.osproductversion`), `machdep.cpu.brand_string`
+    /// (fallback `hw.model`), `hw.logicalcpu` and `hw.memsize` via `sysctlbyname`.
+    pub(super) fn read() -> OsFacts {
+        let version = sw_vers_product_version()
+            .or_else(|| sysctl_string(c"kern.osproductversion"))
+            .unwrap_or_default();
+        let cpu = sysctl_string(c"machdep.cpu.brand_string")
+            .or_else(|| sysctl_string(c"hw.model"))
+            .unwrap_or_default();
+        let cores = sysctl_value::<u32>(c"hw.logicalcpu").filter(|&n| n > 0);
+        let ram_bytes = sysctl_value::<u64>(c"hw.memsize").filter(|&b| b > 0);
+        OsFacts {
+            name: "macOS".to_owned(),
+            version,
+            session: None,
+            cpu,
+            cores,
+            ram_bytes,
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
 mod os {
     use super::OsFacts;
 
