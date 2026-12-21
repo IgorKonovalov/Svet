@@ -1,6 +1,6 @@
 # 0183: Tropical atoll, coral lagoon and open ocean
 
-> **Status:** draft 2026-12-21
+> **Status:** approved 2026-12-21
 > **Created:** 2026-12-21
 > **Milestone:** M7 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0028, ADR-0029 (proposed), ADR-0091, ADR-0095, ADR-0101, ADR-0102, ADR-0110, ADR-0119
