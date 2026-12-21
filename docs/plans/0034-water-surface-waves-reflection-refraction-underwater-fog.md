@@ -1,6 +1,6 @@
 # 0034: Water 1: ruins lake, 4-corner tints, waves, reflection and refraction
 
-> **Status:** draft, 2026-12-21
+> **Status:** approved, 2026-12-21
 > **Created:** 2026-10-22
 > **Milestone:** M10: Outdoors in `docs/roadmap.md`
 > **Related ADRs:** ADR-0029 (proposed), ADR-0046, ADR-0047, ADR-0055, ADR-0070, ADR-0076, ADR-0090, ADR-0095, ADR-0113, ADR-0121, ADR-0122, ADR-0125, ADR-0131
@@ -8,7 +8,7 @@
 
 ## TL;DR
 
-Build Water 1 ([ADR-0029](../adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md)): a `MaterialFlags::LIQUID` class with metric Beer-Lambert depth absorption, analytic Gerstner wave normals, exact Fresnel reflections (`Sky` on `Portable`, coarse world `Trace` on `Floor`, full `Trace` on `Rich`), Snell refraction, underwater fog and Snell's window, far-field lake shading, and `4`-corner bilinear chunk water tints (`WorldSource::water_tint`) so `apps/ruins` canyon lakes (and `5 cm` `apps/notre-dame` Seine channels) render clear turquoise shallows, reflective wave surfaces and deep canyon reflections with `+0` knobs.
+Build Water 1 ([ADR-0029](../adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md)): a `MaterialFlags::LIQUID` class with metric Beer-Lambert depth absorption, analytic Gerstner wave normals, exact Fresnel reflections (`Sky` on `Portable`, coarse world `Trace` on `Floor`, full `Trace` on `Rich`, overridable via `--water-reflection sky|trace|off`), Snell refraction, underwater fog and Snell's window, far-field lake shading, and `4`-corner bilinear chunk water tints (`WorldSource::water_tint`) so `apps/ruins` canyon lakes (and `5 cm` `apps/notre-dame` Seine channels) render clear turquoise shallows, reflective wave surfaces and deep canyon reflections with `+1` flag and `+1` settings row.
 
 ## Context & decision
 
@@ -52,8 +52,8 @@ flowchart LR
 
 ### Phase 3: Profile world reflections, sun glint, underwater fog and FSR 2 history stability
 - **Owner skill:** dev
-- **What:** Trace world reflection rays in `liquid.wgsl` (`Portable`: `Sky` + spread glint; `Floor`: coarse-escalated near/far walk + `bake::Store`/`sky_e` + key; `Rich`: full near/far walk + exact key shadow), add submerged-camera start, Snell's window, total internal reflection and under-liquid shadow-ray absorption (`sky_light.wgsl`, `light.wgsl`), plus apparent-point reprojection (`temporal.wgsl`) and surface-point motion + reactive mask (`fsr2/input.wgsl`).
-- **Files touched:** `crates/svet-render/src/shaders/{walk,hit,liquid,light,sky_light,temporal,fsr2/input}.wgsl`, `crates/svet-render/src/frame/{liquid,encode}.rs`, `crates/svet-render/src/fsr2/prepare.rs`, `crates/svet-render/tests/gpu_liquid.rs`, `apps/flythrough/src/cli/ruins.rs`
+- **What:** Trace world reflection rays in `liquid.wgsl` (`Portable`: `Sky` + spread glint; `Floor`: coarse-escalated near/far walk + `bake::Store`/`sky_e` + key; `Rich`: full near/far walk + exact key shadow), add `RenderSettings::water_reflection` (`Off | Sky | CoarseTrace | FullTrace`) and `--water-reflection sky|trace|off` + HUD menu toggle in `apps/flythrough`, add submerged-camera start, Snell's window, total internal reflection and under-liquid shadow-ray absorption (`sky_light.wgsl`, `light.wgsl`), plus apparent-point reprojection (`temporal.wgsl`) and surface-point motion + reactive mask (`fsr2/input.wgsl`).
+- **Files touched:** `crates/svet-render/src/shaders/{walk,hit,liquid,light,sky_light,temporal,fsr2/input}.wgsl`, `crates/svet-render/src/frame/{liquid,encode}.rs`, `crates/svet-render/src/settings.rs`, `crates/svet-render/src/fsr2/prepare.rs`, `crates/svet-render/tests/gpu_liquid.rs`, `apps/flythrough/src/{cli/ruins.rs,toggles.rs,hud/,run/tables.rs}`, `docs/flythrough.md`
 - **Done when:** In `gpu_liquid` (`< 9 s` on lavapipe; RTX per-phase), `Trace` reflects an off-screen emissive wall behind the camera within `1e-3` of `F * E` while `Sky` reads `0`, a submerged camera sees sky inside the `48.6`-deg critical angle and total internal reflection beyond it, a shadow ray through `1 m` of water dims a floor by `exp(-sigma_a * L_m)` within `1 %` while `bake::Store` stays byte-unchanged, and under FSR 2 (`scale = 2`) a still camera over frozen waves records `0` surface motion and frame-to-frame delta `<= 1.5x` dry shore (with moving-wave sparkle and RTX/RENOIR timings logged in `docs/plans/logs/0034.md`).
 
 ### Phase 4: Owner look window on ruins lake, overlook and underwater dive
@@ -94,7 +94,7 @@ pub struct LiquidParams { pub time_s: f32, pub gravity_m_s2: f32, pub waves: [Wa
 // Frame::set_liquid(&mut self, params: &LiquidParams)
 ```
 
-Profile reflection forms (ADR-0090, zero permanent knobs unless owner requests a toggle): `Portable => Sky`, `Floor | Performance | High => CoarseTrace`, `Rich => FullTrace`.
+Profile reflection defaults (`RenderSettings::water_reflection`, overridable via `--water-reflection sky|trace|off` and HUD menu): `Portable => Sky`, `Floor | Performance | High => CoarseTrace`, `Rich => FullTrace` (`trace` on CLI picks the profile's traced tier, `CoarseTrace` on `Floor` and `FullTrace` on `Rich`).
 
 ## Budgets
 
@@ -126,13 +126,14 @@ Profile reflection forms (ADR-0090, zero permanent knobs unless owner requests a
 
 - Removes `composite.wgsl`'s dead duplicate `light_pos_in` (binding `5`) and `light_info_in` (binding `6`) texture bindings left over from pre-ADR-0113 half-res lighting, and replaces `apps/ruins`'s placeholder `TRANSLUCENT`-only glass `water` row with a real `LIQUID` row.
 
-**Knob growth:** `+0` flags, `+0` render settings rows, `+0` `Lighting` fields, `+0` `AutoExposure` fields.
+**Knob growth:** `+1` flag (`--water-reflection`), `+1` render settings row (`water_reflection`), `+0` `Lighting` fields, `+0` `AutoExposure` fields.
 
 ## Amendments
 
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-21 | architect | all | Redrafted Water 1 against post-0155/0156/0170 tree (`ADR-0121`, `ADR-0122`, `ADR-0125`, `ADR-0095`, `ADR-0131`): 5-phase 2-day lane, `MATERIAL_FLOATS = 16` zero-growth packing, 4-corner chunk tints, far-field lake meshing, `+0` knobs; deferred ripples, lava and flow to Water 2/backlog. |
+| 2026-12-21 | owner | 3 | Approved Plan 0034: kept `CoarseTrace` on `Floor` (`Sky` on `Portable`, `FullTrace` on `Rich`), and added `+1` `RenderSettings::water_reflection` row + `--water-reflection sky|trace|off` flag/menu toggle for live A/B comparison. |
 
 ## Implementation log
 

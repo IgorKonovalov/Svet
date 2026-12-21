@@ -14,9 +14,9 @@ and `vxe-<x>` reads as `svet-<x>`.
 <!-- roster:begin cap=320 -->
 | Plan | Title | Status | Live constraint |
 |------|-------|--------|-----------------|
-| [0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md) | Water 1: ruins lake, 4-corner tints, waves, reflection and refraction | draft 12-21 | M10, ADR-0029 (proposed). Redrafted Water 1 (`+0` knobs, `MATERIAL_FLOATS = 16`); Water 2 flow in backlog. |
+| [0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md) | Water 1: ruins lake, 4-corner tints, waves, reflection and refraction | approved 12-21 | M10, ADR-0029 (proposed). Water 1 (`+1` `--water-reflection` flag/row, `MATERIAL_FLOATS = 16`); Water 2 flow in backlog. |
 | [0036](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) | Weather: rain, snow, wind, wet surfaces and snow cover, lightning | approved | ADR-0031 (proposed). Redraft at its turn, split, with humidity haze driver, after the night sky. |
-| [0037](0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) | Night sky 1: stars, Milky Way, moon phases and tint | draft 12-21 | M10, ADR-0032 (proposed). Redrafted Part 1 (stars, moon, tint, `+1` flag); Aurora after Clouds 1. |
+| [0037](0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) | Night sky 1: stars, Milky Way, moon phases and tint | approved 12-21 | M10, ADR-0032 (proposed). Part 1 (stars, moon, tint, `+1` `--moon-phase` flag); Aurora after Clouds 1. |
 | [0073](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) | A settings file for the fly-through and the tester (the menu withdrawn) | approved | ADR-0058. Rewrite to 3 phases + `tree` join & consumer example, after Plan 0158. |
 | [0082](0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md) | Squash and stretch: a scale per axis per part in the pose and the clips, a slime in the library with a bounce | approved | ADR-0064 (proposed). Amendment owed: coarse parts, paths, `rig.rs` split, sun shadows. |
 | [0084](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md) | Staged structures: stages from a `.vox`'s layers, a stamp with a write policy and a region, a reveal, a demolish | approved | ADR-0067. Amendment owed: one `IntoAir` stamp. After 0085a. |

@@ -1,6 +1,6 @@
 # 0037: Night sky 1: stars, Milky Way, moon phases and tint
 
-> **Status:** draft, 2026-12-21
+> **Status:** approved, 2026-12-21
 > **Created:** 2026-10-22
 > **Milestone:** M10: Outdoors in `docs/roadmap.md`
 > **Related ADRs:** ADR-0032 (proposed), ADR-0026, ADR-0033, ADR-0055, ADR-0061, ADR-0070, ADR-0076, ADR-0086, ADR-0122
@@ -131,6 +131,7 @@ pub struct NightTint { pub strength: f32, pub hue: [f32; 3], pub full_below: f32
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-21 | architect | all | Redrafted Night Sky Part 1 against post-0155/0156/0170 tree (`ADR-0070`, `ADR-0086`, `ADR-0122`): 5-phase 2-day lane, `~170 KiB` unified `night_data` buffer, procedural Milky Way + lunar maria, airglow in `sky_view`/`E_sky`, `+1` CLI flag (`--moon-phase`); deferred Aurora to Part 2 after Clouds 1. |
+| 2026-12-21 | owner | 3 | Approved Plan 0037: kept `AutoExposure::max = 16.0` unchanged with artistic testbed full-moon illuminance + airglow + Purkinje `NightTint`, and kept `+1` CLI flag (`--moon-phase DEG`) only. |
 
 ## Implementation log
 
