@@ -30,7 +30,6 @@ impl BakeQueue {
             view,
             notes,
             sky,
-            key,
             settings,
             arrivals,
             landed,
@@ -56,7 +55,6 @@ impl BakeQueue {
             mirror: shadow,
             world,
             sky,
-            key,
         };
         let view = &view;
         self.laps = Laps::new(t0);
@@ -286,7 +284,6 @@ impl BakeQueue {
             self.partial_due.retain(held);
             self.provisional.retain(held);
             self.provisional_due.retain(held);
-            self.keys.retain(held);
         }
         match changes {
             Some(ch) => {
@@ -307,7 +304,6 @@ impl BakeQueue {
                             self.provisional.remove(&c);
                             self.provisional_due.remove(&c);
                         }
-                        self.keys.retain(|k| *k != c);
                     }
                 }
                 // A candidate whose blocker changed is checked at the next opening, not
@@ -364,9 +360,6 @@ impl BakeQueue {
         self.laps.lap(S_WITHDRAW);
         {
             profiling::scope!("light queue: open digs");
-            // The key-only jobs push at the front before the digs, which go ahead of them.
-            self.mark_keys(run, store);
-            self.open_keys(run, store, view, cap)?;
             self.open_digs(run, store, cap)?;
         }
         self.laps.lap(S_DIGS);
@@ -479,7 +472,7 @@ impl BakeQueue {
         // frees, and planned ahead of every other job.
         let ring1 = self.ring1_chunks();
         let (cell, clamp) = (self.settings.cell, self.settings.clamp);
-        let (sky, key) = (run.sky & BAKE_SKY_ON != 0, run.key.map(|(d, _)| d));
+        let sky = run.sky & BAKE_SKY_ON != 0;
         self.hold_third_links();
         let mut placement = Placement {
             gpu: run.mirror,
@@ -494,7 +487,6 @@ impl BakeQueue {
             job_eye: &mut self.job_eye,
             digs: &self.digs,
             dig_open: &mut self.dig_open,
-            keys_open: &mut self.keys.open,
             reach: &mut self.reach,
             partial: &mut self.partial,
             job_partial: &mut self.job_partial,
@@ -526,7 +518,7 @@ impl BakeQueue {
                     store,
                     coord,
                     first,
-                    zero_block(coord, &faces, cell, clamp, sky, key, tier),
+                    zero_block(coord, &faces, cell, clamp, sky, tier),
                     now,
                 );
             }
@@ -720,7 +712,6 @@ impl BakeQueue {
             self.stats.reach = self.reach.len() as u64;
             self.stats.partial = self.partial.len() as u64;
             self.stats.provisional = self.provisional.len() as u64;
-            self.stats.keys = self.keys.count();
         }
         self.laps.lap(S_CLOSE);
         // The summaries' and parents' time ran inside the placement, the evictions
@@ -762,7 +753,6 @@ struct Placement<'a> {
     job_eye: &'a mut std::collections::HashMap<[i32; 3], u64>,
     digs: &'a BTreeMap<[i32; 3], DigChunk>,
     dig_open: &'a mut std::collections::HashMap<[i32; 3], DigChunk>,
-    keys_open: &'a mut std::collections::HashSet<[i32; 3]>,
     reach: &'a mut std::collections::BTreeSet<[i32; 3]>,
     partial: &'a mut ChunkSet,
     job_partial: &'a mut ChunkSet,
@@ -799,7 +789,6 @@ impl Placement<'_> {
         let from_partial = self.job_partial.remove(&coord.0);
         let from_provisional = self.job_provisional.remove(&coord.0);
         let dug = self.dig_open.remove(&coord.0);
-        let keyed = self.keys_open.remove(&coord.0);
         let stale = self.stale.remove(&coord.0).is_some_and(|at| at > stamp);
         if stale || !self.gpu.is_mirrored(coord) {
             store.release(first, block.len() as u64);
@@ -810,30 +799,11 @@ impl Placement<'_> {
             // A dig job's bricks went back to the waiting digs at the edit; a whole chunk's
             // job that would have replaced a full block re-bakes whole.
             if dug.is_none()
-                && !keyed
                 && self.gpu.is_mirrored(coord)
                 && store.blocks.contains_key(&coord.0)
                 && !store.is_coarse(coord)
             {
                 self.reach.insert(coord.0);
-            }
-            return;
-        }
-        if keyed {
-            // A key-only job keeps the block's words but its key visibilities: its place,
-            // reach and provisional flags stay; the light pass fades the key words' change.
-            self.stats.keys_baked += 1;
-            if let Some((f, from)) = store
-                .blocks
-                .get(&coord.0)
-                .and_then(|&(f, _)| store.words.get(&coord.0).map(|w| (f, w.clone())))
-                .filter(|(_, w)| {
-                    w.len() == block.len() && w[..CHUNK_BRICKS] == block[..CHUNK_BRICKS]
-                })
-            {
-                self.refade(store, coord, (first, f), from, block, false);
-            } else {
-                store.release(first, block.len() as u64);
             }
             return;
         }
@@ -1027,7 +997,7 @@ fn count_landing(cells: &mut [u64; 7], from: &[u32], to: &[u32], record: usize) 
                 &from[cell..cell + BRICK_WORDS],
                 &to[cell..cell + BRICK_WORDS],
             );
-            let (v, k) = (VIS_WORD, KEY_WORD);
+            let (v, tw) = (VIS_WORD, TINT_WORD);
             let flags = |w: u32| w & !0xFFFF;
             cells[LANDING_DIRECTIONS] += u64::from(a[..6] != b[..6]);
             if flags(a[v + 1]) != flags(b[v + 1]) {
@@ -1035,9 +1005,13 @@ fn count_landing(cells: &mut [u64; 7], from: &[u32], to: &[u32], record: usize) 
             } else if a[v..v + 2] != b[v..v + 2] {
                 cells[LANDING_VIS] += 1;
             }
-            let keyed = a[k + 1] & KEY_BAKED != 0 && b[k + 1] & KEY_BAKED != 0;
-            if a[k..k + 2] != b[k..k + 2] {
-                cells[if keyed { LANDING_KEY } else { LANDING_KEY_FLAG }] += 1;
+            let tinted = a[tw + 1] & SKY_TINT_BAKED != 0 && b[tw + 1] & SKY_TINT_BAKED != 0;
+            if a[tw..tw + 2] != b[tw..tw + 2] {
+                cells[if tinted {
+                    LANDING_KEY
+                } else {
+                    LANDING_KEY_FLAG
+                }] += 1;
             }
             cells[LANDING_TAIL] += u64::from(a[6] != b[6]);
             cells[LANDING_RECORDS] += 1;

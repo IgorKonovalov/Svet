@@ -534,19 +534,26 @@ fn glazed_interior_wall_has_no_eight_voxel_black_blobs() {
             }
         }
     }
-    // Check rendered center wall ROI has zero pitch-black pixels (< 4/255 luma).
+    // Check rendered center wall ROI has zero pitch-black pixels (< 4/255 peak channel; under
+    // ADR-0131 pure `[1, 0, 0]` RED glass transmits ruby `[~14, 0, 0]` whose Rec.709 luma is
+    // `0.2126 * R`, so peak channel guards against `[0, 0, 0]` quantization holes while
+    // confirming ruby bleed).
     let img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
     let mut dark = 0usize;
     let mut total = 0usize;
     for y in 12..36 {
         for x in 16..48 {
             let o = (y * 64 + x) * 4;
-            let luma =
-                0.2126 * img[o] as f32 + 0.7152 * img[o + 1] as f32 + 0.0722 * img[o + 2] as f32;
+            let peak = img[o].max(img[o + 1]).max(img[o + 2]);
             total += 1;
-            if luma < 4.0 {
+            if peak < 4 {
                 dark += 1;
             }
+            assert!(
+                img[o] > img[o + 1] * 2,
+                "pure RED clerestory wall pixel ({x},{y}) must bleed ruby: {:?}",
+                &img[o..o + 3]
+            );
         }
     }
     assert_eq!(
@@ -855,5 +862,202 @@ fn five_cm_and_ten_cm_ruby_pane_agree_on_primary_and_floor_sun_patch() {
     assert!(
         f10[0] > 40 && f10[0] > 2 * f10[1] && f10[0] > 2 * f10[2],
         "got 10cm={f10:?} 5cm={f5:?}"
+    );
+}
+
+/// Helper world for `sunless_north_cobalt_glass_bakes_chromatic_sky_bleed`: a stone room in chunk
+/// `[0, 0, 0]` with a north-facing (`y == 51`) window filled with `window_mat`.
+fn north_window_room(t: &MaterialTable, window_mat: MaterialId) -> World {
+    World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |v: [i32; 3]| {
+            let [x, y, z] = v;
+            if !(12..=51).contains(&x) || !(12..=51).contains(&y) || !(12..=51).contains(&z) {
+                return AIR;
+            }
+            let shell = x == 12 || x == 51 || y == 12 || y == 51 || z == 12 || z == 51;
+            if !shell {
+                return AIR;
+            }
+            if y == 51 && (16..=47).contains(&x) && (20..=44).contains(&z) {
+                window_mat
+            } else {
+                GRAY
+            }
+        }),
+        t,
+    )
+}
+
+fn sync_small_world(device: &wgpu::Device, queue: &wgpu::Queue, world: &World) -> GpuWorld {
+    let mut cfg =
+        svet_render::GpuWorldConfig::new(svet_render::MirrorWindow::Fixed(world.extent()));
+    cfg.budget_bytes = 8 << 20;
+    let mut gpu = GpuWorld::with_config(device, queue, cfg);
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    gpu.sync(world, &mut enc).expect("sync");
+    queue.submit([enc.finish()]);
+    gpu
+}
+
+/// Plan 0176 Phase 3 (ADR-0131): a north-facing room glazed with cobalt `TRANSLUCENT` glass under
+/// a south sun (zero direct sun hits on the pane) bakes `B > 2.2 * R` chromatic sky bleed onto
+/// the inner stone wall via `TINT_WORD`, while unglazed exterior bricks keep `SKY_TINT_BAKED == 0`
+/// and bit-identical neutral sky irradiance.
+#[test]
+fn sunless_north_cobalt_glass_bakes_chromatic_sky_bleed() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut t = table();
+    let cobalt = t.push(Material {
+        albedo: [0.08, 0.22, 0.92],
+        flags: MaterialFlags::TRANSLUCENT,
+        opacity: 0.65,
+        ..Material::named("cobalt")
+    });
+    let glazed_world = north_window_room(&t, cobalt);
+    let open_world = north_window_room(&t, AIR);
+    let mut gpu_glazed = sync_small_world(&device, &queue, &glazed_world);
+    let mut gpu_open = sync_small_world(&device, &queue, &open_world);
+
+    // South sun (`y < 0`, `z > 0`): zero direct sun hits on the north pane (`y == 51`) or the
+    // inner south stone wall (`y == 12`, face +y).
+    let south_dir = Vec3::new(0.0, -0.8, 0.6).normalize().to_array();
+    let south_sun = Sky {
+        altitude_zero_z: 12.0,
+        ..Sky::new(
+            Body {
+                direction: south_dir,
+                illuminance: [8.0, 7.6, 7.0],
+                angular_radius: SUN_ANGULAR_RADIUS,
+            },
+            Body {
+                direction: [0.0, 0.0, -1.0],
+                illuminance: [0.0; 3],
+                angular_radius: SUN_ANGULAR_RADIUS,
+            },
+        )
+    };
+    let bake_settings = svet_render::BakeSettings {
+        brick_samples: 256,
+        ..Default::default()
+    };
+    let mut frame = Frame::new(&device, &queue, 32, 32);
+    frame.set_lighting(Lighting {
+        lamp: false,
+        filter: false,
+        sky_rays: 0,
+        exposure: Exposure::Manual(4.0),
+        tone_map: ToneMap::Identity,
+        ..Lighting::default()
+    });
+    frame.set_sky(Some(south_sun));
+
+    frame
+        .light_mut()
+        .bake_until(
+            &mut gpu_glazed,
+            &glazed_world,
+            glazed_world.extent(),
+            &bake_settings,
+            &mut |_| {},
+        )
+        .expect("bake glazed room");
+    let glazed_block = frame
+        .light()
+        .store()
+        .block_words(ChunkCoord([0, 0, 0]))
+        .expect("glazed chunk block")
+        .to_vec();
+
+    for bx in 3..=4usize {
+        let dir = glazed_block[bx + 8 * (1 + 8 * 4)];
+        assert_ne!(dir, 0, "inner south wall brick ({bx},1,4) missing");
+        let run = (dir >> 11) as usize;
+        let rec = &glazed_block[run - svet_render::internals::BRICK_WORDS..run];
+        assert!(
+            svet_render::internals::record_sky_tint_baked(rec),
+            "glazed inner wall brick ({bx},1,4) must set SKY_TINT_BAKED"
+        );
+        let tint = svet_render::internals::record_sky_tint(rec, 3);
+        assert!(
+            tint[2] > 2.2 * tint[0],
+            "inner wall brick ({bx},1,4) baked tint must have B > 2.2 * R: {tint:?}"
+        );
+    }
+
+    let roof_slot = 4 + 8 * (3 + 8 * 6);
+    let roof_run = (glazed_block[roof_slot] >> 11) as usize;
+    let glazed_roof = &glazed_block[roof_run - svet_render::internals::BRICK_WORDS..roof_run];
+    assert!(
+        !svet_render::internals::record_sky_tint_baked(glazed_roof),
+        "unglazed roof brick must keep SKY_TINT_BAKED == 0"
+    );
+    assert_eq!(
+        svet_render::internals::record_sky_tint(glazed_roof, 5),
+        [1.0, 1.0, 1.0]
+    );
+
+    let wall_cam = Camera {
+        position: Vec3::new(32.0, 30.0, 32.0),
+        yaw: -std::f32::consts::FRAC_PI_2,
+        pitch: 0.0,
+        vfov: 0.6,
+    };
+    let roof_cam = Camera {
+        position: Vec3::new(32.0, 28.0, 60.0),
+        yaw: 0.0,
+        pitch: -std::f32::consts::FRAC_PI_2 + 0.01,
+        vfov: 0.5,
+    };
+    for _ in 0..3 {
+        frame.render_once(&gpu_glazed, &wall_cam, &LightSettings::default());
+    }
+    let wall_img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    let mut s = [0.0f32; 3];
+    for y in 12..20 {
+        for x in 12..20 {
+            let o = (y * 32 + x) * 4;
+            for k in 0..3 {
+                s[k] += wall_img[o + k] as f32 / 64.0;
+            }
+        }
+    }
+    assert!(
+        s[2] > 15.0 && s[2] > 2.2 * s[0],
+        "sunless north-glazed stone wall must render cobalt sky bleed B > 2.2 * R: {s:?}"
+    );
+
+    frame.render_once(&gpu_glazed, &roof_cam, &LightSettings::default());
+    let glazed_roof_img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+
+    frame
+        .light_mut()
+        .bake_until(
+            &mut gpu_open,
+            &open_world,
+            open_world.extent(),
+            &bake_settings,
+            &mut |_| {},
+        )
+        .expect("bake open room");
+    let open_block = frame
+        .light()
+        .store()
+        .block_words(ChunkCoord([0, 0, 0]))
+        .expect("open chunk block")
+        .to_vec();
+    let open_roof_run = (open_block[roof_slot] >> 11) as usize;
+    let open_roof = &open_block[open_roof_run - svet_render::internals::BRICK_WORDS..open_roof_run];
+    assert_eq!(
+        glazed_roof, open_roof,
+        "unglazed roof brick record must be bit-identical"
+    );
+    frame.render_once(&gpu_open, &roof_cam, &LightSettings::default());
+    let open_roof_img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+    assert_eq!(
+        glazed_roof_img, open_roof_img,
+        "unglazed roof neutral sky irradiance must be bit-identical"
     );
 }

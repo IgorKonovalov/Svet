@@ -27,9 +27,8 @@ pub(crate) struct Prepared {
     pub input: Vec<[u32; FACE_WORDS]>,
     pub seed: u32,
     pub clamp: bool,
-    /// [`BakeRun::sky`] and [`BakeRun::key`] as the bake half read them.
+    /// [`BakeRun::sky`] as the bake half read it.
     pub sky: u32,
-    pub key: Option<([f32; 3], f32)>,
     /// A timer the caller's settings time the dispatch on, where the loop does not time its own.
     pub timer: Option<Arc<crate::frame::PassTimer>>,
 }
@@ -299,20 +298,15 @@ impl GpuHalf<'_> {
         let run = self.run;
         let (device, queue) = (run.device, run.queue);
         let count = p.input.len() as u32;
-        let (key_dir, key_radius) = p.key.unwrap_or(([0.0; 3], 0.0));
         let uniform = [
             count,
             p.seed,
             ((run.gpu.light_radius() * 64) as f32).to_bits(),
             u32::from(p.clamp),
             p.sky,
-            u32::from(p.key.is_some()),
             0,
             0,
-            key_dir[0].to_bits(),
-            key_dir[1].to_bits(),
-            key_dir[2].to_bits(),
-            key_radius.to_bits(),
+            0,
         ];
         write(
             queue,

@@ -137,7 +137,7 @@ pub(super) fn reach_extent(lr: i32) -> f64 {
 pub(super) struct RecordMean {
     pub(super) sums: [[f64; 3]; 6],
     pub(super) counts: [u32; 6],
-    pub(super) vis: [(f64, u32); 6],
+    pub(super) vis: [([f64; 3], u32); 6],
     /// Material and how many records keep it.
     pub(super) materials: Vec<(u32, u32)>,
 }
@@ -157,7 +157,10 @@ impl RecordMean {
                 *count += 1;
             }
             if let Some(v) = record_visibility(r, f) {
-                self.vis[f].0 += f64::from(v);
+                let t = record_sky_tint(r, f);
+                for (acc, tc) in self.vis[f].0.iter_mut().zip(t) {
+                    *acc += f64::from(v) * f64::from(tc);
+                }
                 self.vis[f].1 += 1;
             }
         }
@@ -190,14 +193,20 @@ impl RecordMean {
         }
         out[6] = material | mask << 16;
         if self.vis.iter().any(|&(_, n)| n > 0) {
-            let v = self.vis.map(|(sum, n)| {
+            let mut peaks = [0.0f32; 6];
+            let mut tints = [[1.0f32; 3]; 6];
+            for (f, &(sum, n)) in self.vis.iter().enumerate() {
                 if n > 0 {
-                    (sum / f64::from(n)) as f32
-                } else {
-                    0.0
+                    let mean = sum.map(|x| (x / f64::from(n)) as f32);
+                    let m = mean[0].max(mean[1]).max(mean[2]);
+                    peaks[f] = m;
+                    if m > 0.0 {
+                        tints[f] = mean.map(|x| (x / m).clamp(0.0, 1.0));
+                    }
                 }
-            });
-            out[VIS_WORD..VIS_WORD + 2].copy_from_slice(&visibility_words(v));
+            }
+            out[VIS_WORD..VIS_WORD + 2].copy_from_slice(&visibility_words(peaks));
+            out[TINT_WORD..TINT_WORD + 2].copy_from_slice(&tint_words(tints));
         }
         Some(out)
     }
@@ -596,6 +605,9 @@ pub(super) fn fallback_block(
             if chain_vis && vis_mixable(from[v + 1]) {
                 from[v] = chain[VIS_WORD];
                 from[v + 1] = (from[v + 1] & !0xFFFF) | (chain[VIS_WORD + 1] & 0xFFFF);
+                let t = cell + TINT_WORD;
+                from[t] = chain[TINT_WORD];
+                from[t + 1] = chain[TINT_WORD + 1];
             }
         }
     }
@@ -609,12 +621,11 @@ fn vis_mixable(w: u32) -> bool {
 }
 
 /// A fade's block at `t` of the way from `from` to `to` (one layout): `to`'s words, each cell's
-/// direction values mixed in linear light and packed again, and where both hold [`KEY_BAKED`]
-/// its six key visibilities mixed and rounded to `u8` (a key re-bake's landing is one fade,
-/// ADR-0079), and under `vis` ([`FADE_VIS`]) where both hold [`VIS_BAKED`] and
-/// neither is [`SKY_STALE`] its six sky visibilities likewise (with no screen history the light
-/// pass shows their change in the frame the block lands, Plan 0098 Phase 6). The reference of
-/// the light pass's mix, and the block a dig's job fades from where it lands on two links
+/// direction values mixed in linear light and packed again, and under `vis` ([`FADE_VIS`]) where
+/// both hold [`VIS_BAKED`] and neither is [`SKY_STALE`] its six sky visibilities and six
+/// chromatic sky tints (`TINT_WORD`, ADR-0131) likewise (with no screen history the light pass
+/// shows their change in the frame the block lands, Plan 0098 Phase 6). The reference of the
+/// light pass's mix, and the block a dig's job fades from where it lands on two links
 /// ([`Store::flatten`]).
 pub(super) fn fade_mix(
     shown: &mut Vec<u32>,
@@ -653,19 +664,24 @@ pub(super) fn mix_record(shown: &mut [u32], from: &[u32], to: &[u32], t: f32, vi
     for w in 0..6 {
         shown[w] = lerp(from[w], to[w]);
     }
-    let k = KEY_WORD;
-    if from[k + 1] & KEY_BAKED != 0 && to[k + 1] & KEY_BAKED != 0 {
-        shown[k] = (0..4).fold(0, |w, i| w | byte(from[k], to[k], 8 * i));
-        shown[k + 1] = (to[k + 1] & !0xFFFF)
-            | byte(from[k + 1], to[k + 1], 0)
-            | byte(from[k + 1], to[k + 1], 8);
-    }
     let v = VIS_WORD;
     if vis && vis_mixable(from[v + 1]) && vis_mixable(to[v + 1]) {
         shown[v] = (0..4).fold(0, |w, i| w | byte(from[v], to[v], 8 * i));
         shown[v + 1] = (to[v + 1] & !0xFFFF)
             | byte(from[v + 1], to[v + 1], 0)
             | byte(from[v + 1], to[v + 1], 8);
+        let tw = TINT_WORD;
+        if record_sky_tint_baked(from) || record_sky_tint_baked(to) {
+            let mixed: [[f32; 3]; 6] = std::array::from_fn(|f| {
+                let a = record_sky_tint(from, f);
+                let b = record_sky_tint(to, f);
+                [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * t)
+            });
+            shown[tw..tw + 2].copy_from_slice(&tint_words(mixed));
+        } else {
+            shown[tw] = 0;
+            shown[tw + 1] = 0;
+        }
     }
 }
 
@@ -692,6 +708,22 @@ pub(super) fn fill_directions(r: &mut [u32]) {
         let mean = vis.iter().sum::<f32>() / vis.len() as f32;
         let v: [f32; 6] = std::array::from_fn(|f| record_visibility(r, f).unwrap_or(mean));
         let stale = r[VIS_WORD + 1] & SKY_STALE;
+        if record_sky_tint_baked(r) {
+            let held_tints: Vec<[f32; 3]> = (0..6)
+                .filter(|&f| record_visibility(r, f).is_some())
+                .map(|f| record_sky_tint(r, f))
+                .collect();
+            let nt = held_tints.len().max(1) as f32;
+            let mean_t = [0, 1, 2].map(|k| held_tints.iter().map(|t| t[k]).sum::<f32>() / nt);
+            let tints: [[f32; 3]; 6] = std::array::from_fn(|f| {
+                if record_visibility(r, f).is_some() {
+                    record_sky_tint(r, f)
+                } else {
+                    mean_t
+                }
+            });
+            r[TINT_WORD..TINT_WORD + 2].copy_from_slice(&tint_words(tints));
+        }
         r[VIS_WORD..VIS_WORD + 2].copy_from_slice(&visibility_words(v));
         r[VIS_WORD + 1] |= stale;
     }
@@ -779,8 +811,8 @@ mod tests {
             glass: Vec::new(),
         };
         // The directory's 512 words, then the summary's 11 (ADR-0053; seven words, ADR-0070's
-        // two of sky visibility and ADR-0079's two of key visibility), then the 14 fade words (ADR-0108: the stamp, the
-        // shape, the from block and the chain's record), then the records.
+        // two of sky visibility and ADR-0131's two of chromatic sky tint), then the 14 fade words
+        // (ADR-0108: the stamp, the shape, the from block and the chain's record), then the records.
         let (d, words) = layout(&faces, record_words(8));
         assert_eq!(
             d.len(),
@@ -796,10 +828,10 @@ mod tests {
         assert_eq!(words, 512 + 25 + 2 * 88);
     }
 
-    /// A fade mixes the key visibilities byte by byte where both blocks hold KEY_BAKED, keeping
-    /// the target's flags, and takes the target's where either lacks it.
+    /// A fade mixes the sky visibilities and chromatic sky tints where both blocks are sky-baked
+    /// and neither is stale, keeping the target's flags, and takes the target's otherwise.
     #[test]
-    fn a_fade_mixes_the_key_visibilities() {
+    fn a_fade_mixes_the_sky_tints() {
         let faces = ChunkFaces {
             bricks: vec![(3, vec![1])],
             glass: Vec::new(),
@@ -808,34 +840,31 @@ mod tests {
         let mut from = dir.clone();
         from.resize(words as usize, 0);
         let mut to = from.clone();
-        let k = words as usize - BRICK_WORDS + KEY_WORD;
-        from[k..k + 2].copy_from_slice(&key_words([1.0, 0.0, 0.5, 1.0, 0.2, 0.0]));
-        to[k..k + 2].copy_from_slice(&key_words([0.0, 1.0, 0.5, 1.0, 0.6, 1.0]));
-        to[k + 1] |= SKY_STALE;
+        let c = words as usize - BRICK_WORDS;
+        from[c + VIS_WORD..c + VIS_WORD + 2].copy_from_slice(&visibility_words([0.25; 6]));
+        to[c + VIS_WORD..c + VIS_WORD + 2].copy_from_slice(&visibility_words([1.0; 6]));
+        let cobalt = [0.0f32, 0.2, 1.0];
+        to[c + TINT_WORD..c + TINT_WORD + 2].copy_from_slice(&tint_words([cobalt; 6]));
         let mut shown = Vec::new();
-        fade_mix(&mut shown, &from, &to, 0.25, BRICK_WORDS, false);
-        let bytes = |w: &[u32]| {
-            [
-                w[0] & 255,
-                w[0] >> 8 & 255,
-                w[0] >> 16 & 255,
-                w[0] >> 24,
-                w[1] & 255,
-                w[1] >> 8 & 255,
-            ]
-        };
-        assert_eq!(bytes(&shown[k..k + 2]), [191, 64, 128, 255, 77, 64]);
+        fade_mix(&mut shown, &from, &to, 0.5, BRICK_WORDS, true);
+        assert!(record_sky_tint_baked(&shown[c..c + BRICK_WORDS]));
+        let want = record_sky_tint(&to[c..c + BRICK_WORDS], 0);
+        let got = record_sky_tint(&shown[c..c + BRICK_WORDS], 0);
+        assert!((got[0] - 0.5 * (1.0 + want[0])).abs() <= 0.5 / 7.0 + 1e-6);
+        assert!((got[1] - 0.5 * (1.0 + want[1])).abs() <= 0.5 / 15.0 + 1e-6);
+        assert!((got[2] - 0.5 * (1.0 + want[2])).abs() <= 0.5 / 7.0 + 1e-6);
+        // Without FADE_VIS, tint stays at target.
+        fade_mix(&mut shown, &from, &to, 0.5, BRICK_WORDS, false);
         assert_eq!(
-            shown[k + 1] & !0xFFFF,
-            to[k + 1] & !0xFFFF,
-            "the target's flags"
+            shown[c + TINT_WORD..c + TINT_WORD + 2],
+            to[c + TINT_WORD..c + TINT_WORD + 2]
         );
-        from[k + 1] &= !KEY_BAKED;
-        fade_mix(&mut shown, &from, &to, 0.25, BRICK_WORDS, false);
+        // When from is stale, tint stays at target.
+        from[c + VIS_WORD + 1] |= SKY_STALE;
+        fade_mix(&mut shown, &from, &to, 0.5, BRICK_WORDS, true);
         assert_eq!(
-            shown[k..k + 2],
-            to[k..k + 2],
-            "no key fade from an unbaked record"
+            shown[c + TINT_WORD..c + TINT_WORD + 2],
+            to[c + TINT_WORD..c + TINT_WORD + 2]
         );
     }
 
