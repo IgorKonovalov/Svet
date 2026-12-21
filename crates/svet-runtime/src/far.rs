@@ -63,17 +63,30 @@ pub fn switch_t(r_full: i32, r_clip: i32, levels: u8) -> [f32; 4] {
     out
 }
 
-/// What the far field's fill order looks toward under `camera` drawing `size` pixels: a cone
-/// along the camera's forward that holds the frame's corners, widened by `margin_deg`. The
-/// frame loop passes [`VIEW_MARGIN_DEG`]; loading stages pass `0.0` (the camera does not turn
-/// while loading). The streamer takes it, and the mirror from its events (ADR-0116).
+/// What the far field's and near tier's fill order looks toward under `camera` drawing `size`
+/// pixels: a cone along the camera's forward that holds the frame's corners widened by
+/// `margin_deg`, paired with the exact four-plane camera frustum inside it so in-frame chunks
+/// fill before the turn margin (ADR-0116, Plan 0161 Phase 1). The frame loop passes
+/// [`VIEW_MARGIN_DEG`]; loading stages pass `0.0` (the camera does not turn while loading).
 pub fn stream_view(camera: &Camera, size: [u32; 2], margin_deg: f32) -> StreamView {
-    let (f, _, _) = camera.basis();
+    let (f, right, up) = camera.basis();
     let ty = (camera.vfov / 2.0).tan();
     let tx = ty * size[0] as f32 / size[1].max(1) as f32;
     let half = (tx.hypot(ty).atan() + margin_deg.to_radians()).min(std::f32::consts::PI);
     let q = |v: f32| (v * 16384.0).round() as i32;
-    StreamView::new(f.to_array().map(q), q(half.cos()))
+    let view = StreamView::new(f.to_array().map(q), q(half.cos()));
+    if tx.is_finite() && ty.is_finite() && tx > 0.0 && ty > 0.0 {
+        let planes = [
+            (f * tx + right).normalize(),
+            (f * tx - right).normalize(),
+            (f * ty + up).normalize(),
+            (f * ty - up).normalize(),
+        ]
+        .map(|n| n.to_array().map(q));
+        view.with_frustum(planes)
+    } else {
+        view
+    }
 }
 
 /// [`stream_view`] over `frame`'s output with the key light's sweep (ADR-0119;
@@ -252,5 +265,48 @@ mod tests {
         let n_tight = crate::startup::far_ground(2, 6, focus, &tight).len();
         let n_wide = crate::startup::far_ground(2, 6, focus, &wide).len();
         assert!(n_tight > 0 && n_wide > n_tight, "{n_tight} vs {n_wide}");
+    }
+
+    /// Plan 0161 Phase 1: `stream_view` attaches the exact camera frustum inside the widened
+    /// turn-margin cone, so chunks inside the frame pass `frustum_holds_clip`, chunks only in
+    /// the turn margin pass `holds_clip` alone, and chunks behind the camera fail both.
+    #[test]
+    fn stream_view_attaches_exact_frustum_inside_margin_cone() {
+        let camera = Camera {
+            position: Vec3::new(0.0, 0.0, 100.0),
+            yaw: 0.0,
+            pitch: 0.0,
+            vfov: 60.0_f32.to_radians(),
+        };
+        let focus = svet_world::VoxelCoord([0, 0, 100]).chunk();
+        let view = stream_view(&camera, [1920, 1080], VIEW_MARGIN_DEG);
+        let (mut in_frustum, mut in_margin, mut outside) = (0usize, 0usize, 0usize);
+        let base = focus.0.map(|c| c >> 3);
+        for x in -6..=6 {
+            for y in -6..=6 {
+                for z in -6..=6 {
+                    if x * x + y * y + z * z > 36 {
+                        continue;
+                    }
+                    let at =
+                        svet_world::lod::ClipCoord::new(3, [base[0] + x, base[1] + y, base[2] + z]);
+                    if view.frustum_holds_clip(focus, at) {
+                        assert!(
+                            view.holds_clip(focus, at),
+                            "frustum chunk {at:?} must also lie inside widened cone"
+                        );
+                        in_frustum += 1;
+                    } else if view.holds_clip(focus, at) {
+                        in_margin += 1;
+                    } else {
+                        outside += 1;
+                    }
+                }
+            }
+        }
+        assert!(
+            in_frustum > 0 && in_margin > 0 && outside > 0,
+            "expected all three bands: frustum={in_frustum}, margin={in_margin}, outside={outside}"
+        );
     }
 }

@@ -1,6 +1,6 @@
 # 0161: View-ordered streaming and atomic parent-hold
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress, 2026-12-21
 > **Created:** 2026-12-19
 > **Milestone:** M1 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0003, ADR-0028, ADR-0095, ADR-0116, ADR-0119
@@ -79,12 +79,15 @@ pub struct FarFillTimes {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Frame-first jump cone and view- plus sibling-prioritized `Tier::Full` queue | dev | not started |
+| 1: Frame-first jump cone and view- plus sibling-prioritized `Tier::Full` queue | dev | done |
 | 2: Atomic level-1 parent-hold for unmirrored near chunks inside `switch_t[0]` | dev | not started |
 | 3: Coalesced `far columns` sync writes, per-level fill lines and flight readings | dev | not started |
 | 4: Owner `30 m/s` fast-flight and 2 km jump window | human | not started |
 
 ### Notes
+
+- Phase 1 test path: `crates/svet-world/tests/streaming.rs` does not exist; Phase 1 streaming tests were placed in `crates/svet-world/tests/cpu/clip_stream.rs` (`after_a_2km_jump_coarsest_frustum_chunks_pop_before_margin_chunks`, `after_a_2km_jump_in_frustum_surface_full_chunks_drain_ahead_of_behind_and_deep`) and `crates/svet-world/src/stream/clip.rs` / `crates/svet-runtime/src/far.rs`.
+- Phase 1 re-pinned `clip_stream::with_no_sweep_the_fill_order_is_the_views` call-order hash (`0x5621_5d54_e44c_d689` -> `0xa3fe_c48c_4718_05af`) because `Tier::Full` now orders by view cone and surface-sibling adjacency when a view is set; world/clip residency content hashes remain bit-identical.
 
 ### Close triggers
 

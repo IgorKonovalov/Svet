@@ -613,9 +613,9 @@ fn calls_hash(calls: &[Call]) -> u64 {
     h
 }
 
-/// Plan 0145 Phase 3: with a view and no sweep the first fill is taken in the order it was
-/// before the sweep, call for call: the hash of the calls of a fill under lockstep on one
-/// worker, pinned on main `49813807`. A sweep set on the same view moves the order.
+/// Plan 0145 Phase 3 (updated Plan 0161 Phase 1 for view/sibling `Tier::Full` ordering):
+/// with a view and no sweep the first fill order is deterministic call for call (pinned hash);
+/// a sweep set on the same view moves the order.
 #[test]
 fn with_no_sweep_the_fill_order_is_the_views() {
     let at = [224, 224, 224];
@@ -629,8 +629,13 @@ fn with_no_sweep_the_fill_order_is_the_views() {
         s.wait_idle(&mut res);
         calls_hash(&source.calls.lock().unwrap())
     };
-    assert_eq!(fill(v), 0x5621_5d54_e44c_d689, "the view's order moved");
-    assert_ne!(fill(v.with_sweep(toward(220.0, 20.0), 1500)), fill(v));
+    let h = fill(v);
+    assert_eq!(
+        h, 0xa3fe_c48c_4718_05af,
+        "the view's order moved ({h:#018x})"
+    );
+    assert_eq!(fill(v), h, "deterministic across repeated fills");
+    assert_ne!(fill(v.with_sweep(toward(220.0, 20.0), 1500)), h);
 }
 
 /// A unit vector in Q14 along `yaw` and `pitch` degrees.
@@ -1040,4 +1045,201 @@ fn the_workers_prepare_each_cells_clip_chunk() {
         ev.clip_loaded.len(),
         named.len()
     );
+}
+
+/// Builds a 16:9 camera frustum view along `(yaw, pitch)` degrees with vertical FOV `vfov_deg`
+/// and `margin_deg` turn margin on its enclosing cone.
+fn frustum_view(yaw: f64, pitch: f64, vfov_deg: f64, aspect: f64, margin_deg: f64) -> StreamView {
+    let (y, p) = (yaw.to_radians(), pitch.to_radians());
+    let f = [p.cos() * y.cos(), p.cos() * y.sin(), p.sin()];
+    // World up = +Z; right = normalize(f x up); up = right x f.
+    let cross = |a: [f64; 3], b: [f64; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let norm = |a: [f64; 3]| {
+        let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt().max(1e-12);
+        [a[0] / l, a[1] / l, a[2] / l]
+    };
+    let right = norm(cross(f, [0.0, 0.0, 1.0]));
+    let up = norm(cross(right, f));
+    let ty = (vfov_deg.to_radians() / 2.0).tan();
+    let tx = ty * aspect;
+    let half = tx.hypot(ty).atan() + margin_deg.to_radians();
+    let q = |v: f64| (v * 16384.0).round() as i32;
+    let add =
+        |a: [f64; 3], s: f64, b: [f64; 3]| [a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]];
+    let planes = [
+        norm(add(f.map(|c| c * tx), 1.0, right)),
+        norm(add(f.map(|c| c * tx), -1.0, right)),
+        norm(add(f.map(|c| c * ty), 1.0, up)),
+        norm(add(f.map(|c| c * ty), -1.0, up)),
+    ]
+    .map(|n| n.map(q));
+    StreamView::new(f.map(q), q(half.cos())).with_frustum(planes)
+}
+
+/// Plan 0161 Phase 1: after a 2 km focus jump (`+20_000` voxels), 100 % of coarsest clip
+/// chunks inside the exact camera frustum are popped strictly before any turn-margin chunk,
+/// and the final resident clip and world sets match a viewless control bit for bit.
+#[test]
+fn after_a_2km_jump_coarsest_frustum_chunks_pop_before_margin_chunks() {
+    let v = frustum_view(20.0, -10.0, 60.0, 16.0 / 9.0, 10.0);
+    let footprint = Footprint { half: 0, reach: 1 };
+    let start = VoxelCoord([0, 0, 128]);
+    let dest = VoxelCoord([20_000, 0, 128]);
+    let dest_chunk = dest.chunk();
+
+    let run = |view: Option<StreamView>| {
+        let source = Arc::new(Recording {
+            inner: Hills { seed: 17 },
+            calls: Mutex::new(Vec::new()),
+        });
+        let (world, mut res) = resident(World::new(&test_table()));
+        let mut s = Streamer::new(source.clone(), config(2, Some(clip(3, 5)), 1));
+        s.set_lockstep(true);
+        s.set_priority(Some(footprint));
+        s.set_view(view);
+        s.update(&[start]);
+        s.wait_idle(&mut res);
+        source.calls.lock().unwrap().clear();
+
+        s.update(&[dest]);
+        let ev = s.wait_idle(&mut res);
+        assert_eq!(ev.view, view);
+        let calls = source.calls.lock().unwrap().clone();
+        (
+            calls,
+            world_hash(&world),
+            clip_hash(&world),
+            world.store().coords(),
+        )
+    };
+
+    let (calls, wh, ch, coords) = run(Some(v));
+    let (_, ctrl_wh, ctrl_ch, ctrl_coords) = run(None);
+    assert_eq!(coords, ctrl_coords, "resident full set must match control");
+    assert_eq!(wh, ctrl_wh, "world hash must match control");
+    assert_eq!(ch, ctrl_ch, "clip hash must match control");
+
+    let mut frustum_last = 0usize;
+    let mut frustum_count = 0usize;
+    let mut margin_first = usize::MAX;
+    let mut margin_count = 0usize;
+    for (i, &call) in calls.iter().enumerate() {
+        let Call::Clip(at) = call else { continue };
+        if at.level != 3 {
+            continue;
+        }
+        if v.frustum_holds_clip(dest_chunk, at) {
+            frustum_last = frustum_last.max(i);
+            frustum_count += 1;
+        } else if v.holds_clip(dest_chunk, at) {
+            margin_first = margin_first.min(i);
+            margin_count += 1;
+        }
+    }
+    assert!(
+        frustum_count > 0 && margin_count > 0,
+        "expected both frustum ({frustum_count}) and margin ({margin_count}) coarsest chunks"
+    );
+    assert!(
+        frustum_last < margin_first,
+        "100% of coarsest frustum chunks (last at {frustum_last}) must pop before first margin chunk ({margin_first})"
+    );
+}
+
+/// Plan 0161 Phase 1: after a 2 km focus jump (`+20_000` voxels), in-frustum surface-adjacent
+/// `Tier::Full` chunks drain ahead of behind-camera and deep-underground chunks (both with
+/// and without clip levels) while final resident sets and content hashes remain identical.
+#[test]
+fn after_a_2km_jump_in_frustum_surface_full_chunks_drain_ahead_of_behind_and_deep() {
+    let v = frustum_view(0.0, -5.0, 60.0, 16.0 / 9.0, 10.0);
+    let footprint = Footprint { half: 0, reach: 1 };
+    let start = VoxelCoord([0, 0, 32]);
+    let dest = VoxelCoord([20_000, 0, 32]);
+    let dest_chunk = dest.chunk();
+
+    for with_clip in [false, true] {
+        let clip_cfg = with_clip.then(|| clip(3, 3));
+        let run = |view: Option<StreamView>| {
+            let source = Arc::new(Recording {
+                inner: Hills { seed: 11 },
+                calls: Mutex::new(Vec::new()),
+            });
+            let (world, mut res) = resident(World::new(&test_table()));
+            let mut s = Streamer::new(source.clone(), config(4, clip_cfg, 1));
+            s.set_lockstep(true);
+            s.set_incremental_oracle(true);
+            s.set_priority(Some(footprint));
+            s.set_view(view);
+            s.update(&[start]);
+            s.wait_idle(&mut res);
+            source.calls.lock().unwrap().clear();
+
+            s.update(&[dest]);
+            s.wait_idle(&mut res);
+            let calls = source.calls.lock().unwrap().clone();
+            (
+                calls,
+                world_hash(&world),
+                clip_hash(&world),
+                world.store().coords(),
+            )
+        };
+
+        let (calls, wh, ch, coords) = run(Some(v));
+        let (_, ctrl_wh, ctrl_ch, ctrl_coords) = run(None);
+        assert_eq!(coords, ctrl_coords, "with_clip={with_clip}: full set");
+        assert_eq!(wh, ctrl_wh, "with_clip={with_clip}: world hash");
+        assert_eq!(ch, ctrl_ch, "with_clip={with_clip}: clip hash");
+
+        // Inspect outside-footprint Tier::Full calls in pop order.
+        let mut surface_in_frustum = Vec::new();
+        let mut deep_in_frustum = Vec::new();
+        let mut behind_camera = Vec::new();
+        for (i, &call) in calls.iter().enumerate() {
+            let Call::Chunk(c) = call else { continue };
+            let o = [0, 1, 2].map(|k| c.0[k] - dest_chunk.0[k]);
+            if footprint.contains(o) {
+                continue;
+            }
+            let in_frustum = v.frustum_holds_chunk(dest_chunk, c);
+            let in_cone = v.holds_chunk(dest_chunk, c);
+            if !in_cone {
+                behind_camera.push(i);
+            } else if in_frustum {
+                // In `Hills`, terrain surface lives in z in 0..=1 (non-uniform); z <= -2 is
+                // uniform deep bedrock with no adjacent surface chunk (z = -1 borders z = 0).
+                if c.0[2] == 0 {
+                    surface_in_frustum.push(i);
+                } else if c.0[2] <= -2 {
+                    deep_in_frustum.push(i);
+                }
+            }
+        }
+        assert!(
+            !surface_in_frustum.is_empty()
+                && !deep_in_frustum.is_empty()
+                && !behind_camera.is_empty(),
+            "with_clip={with_clip}: surface={}, deep={}, behind={}",
+            surface_in_frustum.len(),
+            deep_in_frustum.len(),
+            behind_camera.len()
+        );
+        let last_surface = *surface_in_frustum.last().unwrap();
+        let first_deep = *deep_in_frustum.first().unwrap();
+        let first_behind = *behind_camera.first().unwrap();
+        assert!(
+            last_surface < first_behind,
+            "with_clip={with_clip}: in-frustum surface (last {last_surface}) must drain before behind-camera (first {first_behind})"
+        );
+        assert!(
+            last_surface < first_deep,
+            "with_clip={with_clip}: in-frustum surface (last {last_surface}) must drain before deep underground (first {first_deep})"
+        );
+    }
 }
