@@ -8,7 +8,127 @@
 //! samples (`--light-radius`, the emissive voxels' candidates).
 
 use std::fmt::Write as _;
+use std::sync::Arc;
+use svet_entity::{Model, Part};
 use svet_render::{Light, MAX_LIGHTS};
+use svet_world::{FIXED_ONE, Material, MaterialId, Prefab};
+
+/// Which kind of light wall/surface placement creates (Plan 0170 Phase 2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LightPlaceKind {
+    /// Dynamic analytic `svet_render::Light` (editable/selectable in Scene Hierarchy).
+    #[default]
+    Analytic,
+    /// Stamped compact emissive voxel lamp entering `bake::Store` immediately on the wall.
+    VoxelLamp,
+}
+
+impl LightPlaceKind {
+    /// Human-readable label shown in menus and inspector dropdowns.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Analytic => "analytic point light",
+            Self::VoxelLamp => "emissive voxel lamp",
+        }
+    }
+
+    /// Parses user/protocol text (`analytic`, `analytic point light`, `voxel lamp`, etc.).
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "analytic" | "analytic point light" | "point" | "point light" => Some(Self::Analytic),
+            "voxel" | "voxel lamp" | "emissive" | "emissive voxel lamp" | "lamp" => {
+                Some(Self::VoxelLamp)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Computes the aimed placement point and outward normal on a hit surface (or [`MISS_DROP`]
+/// ahead when the ray misses).
+pub fn aim_surface(
+    eye: [f32; 3],
+    fwd: [f32; 3],
+    hit: Option<(f32, [f32; 3])>,
+    gap: f32,
+) -> ([f32; 3], [f32; 3]) {
+    aim_surface_at(eye, fwd, hit, gap, MISS_DROP)
+}
+
+/// As [`aim_surface`], placing a miss `miss_drop` voxels ahead.
+pub fn aim_surface_at(
+    eye: [f32; 3],
+    fwd: [f32; 3],
+    hit: Option<(f32, [f32; 3])>,
+    gap: f32,
+    miss_drop: f32,
+) -> ([f32; 3], [f32; 3]) {
+    match hit {
+        Some((t, n)) => (add(add(eye, fwd, t), n, gap), n),
+        None => (add(eye, fwd, miss_drop), [-fwd[0], -fwd[1], -fwd[2]]),
+    }
+}
+
+/// Material row for a stamped emissive voxel lamp in `color_name` / `rgb`.
+pub fn lamp_material(color_name: &str, rgb: [f32; 3]) -> Material {
+    Material {
+        albedo: rgb,
+        roughness: 0.2,
+        emission: rgb.map(|c| c * 6.0),
+        ..Material::named(format!("voxel_lamp_{color_name}"))
+    }
+}
+
+/// Compact 3x3x3 chamfered emissive voxel lamp prefab (27 - 8 corners = 19 solid voxels).
+pub fn lamp_prefab(mat: MaterialId) -> Prefab {
+    Prefab::from_fn([3, 3, 3], |[x, y, z]| {
+        let edges = usize::from(x != 1) + usize::from(y != 1) + usize::from(z != 1);
+        (edges < 3).then_some(mat)
+    })
+}
+
+/// Glowing 3x3x3 chamfered voxel lamp core centered inside a 5x5x5 wireframe bounding box
+/// (root at box minimum corner `center - [2, 2, 2]`, Plan 0170 Phase 2).
+pub fn lamp_ghost_model(core_mat: MaterialId, wire_mat: MaterialId) -> Model {
+    let core = Part {
+        volume: Arc::new(lamp_prefab(core_mat)),
+        parent: None,
+        pivot: [-256, -256, -256],
+        detail: 1,
+        coarse: 1,
+    };
+    let mut parts = vec![core];
+    parts.extend(
+        crate::structures::frame_model([5, 5, 5], wire_mat)
+            .parts()
+            .iter()
+            .cloned(),
+    );
+    Model::new(parts).expect("lamp ghost fits a model")
+}
+
+/// Voxel sphere ghost matching the carve brush radius (`dig_radius` in fixed point, capped to
+/// entity `MAX_EDGE`) for the semi-transparent red carve silhouette (Plan 0170 Phase 2).
+pub fn carve_ghost_model(radius_fixed: i64, mat: MaterialId) -> (Model, i32) {
+    let r = ((radius_fixed.max(FIXED_ONE) + FIXED_ONE / 2) / FIXED_ONE).clamp(1, 20) as i32;
+    let side = (2 * r + 1) as u32;
+    let r2 = r * r;
+    let vol = Prefab::from_fn([side; 3], |[x, y, z]| {
+        let dx = x as i32 - r;
+        let dy = y as i32 - r;
+        let dz = z as i32 - r;
+        (dx * dx + dy * dy + dz * dz <= r2).then_some(mat)
+    });
+    let model = Model::new(vec![Part {
+        volume: Arc::new(vol),
+        parent: None,
+        pivot: [0; 3],
+        detail: 1,
+        coarse: 1,
+    }])
+    .expect("carve ghost fits a model");
+    (model, r)
+}
 
 /// A dropped or fired light's intensity (owner, 2026-11-14: half the headlamp's 1200), reaching
 /// 77.5 voxels at the default light floor.
@@ -66,33 +186,65 @@ pub struct TestLight {
 
 /// The testbed's lights, oldest first, whether the newest is carried, and the picked colour
 /// (an index into [`COLORS`]) that drops and shots take; the beacon scan whose lights go
-/// first while `--beacon-lights` asks for them.
-#[derive(Clone, Debug, Default, PartialEq)]
+/// first while `--beacon-lights` asks for them. Distances and inverse-square intensities scale
+/// with `voxel_size` (`0.10 m` default, Plan 0176).
+#[derive(Clone, Debug, PartialEq)]
 pub struct TestLights {
     pub lights: Vec<TestLight>,
     pub carry: bool,
     pub color: usize,
     pub beacons: Option<crate::beacons::Beacons>,
+    pub voxel_size: f32,
+}
+
+impl Default for TestLights {
+    fn default() -> Self {
+        Self {
+            lights: Vec::new(),
+            carry: false,
+            color: 0,
+            beacons: None,
+            voxel_size: svet_world::World::DEFAULT_VOXEL_SIZE,
+        }
+    }
 }
 
 fn add(a: [f32; 3], b: [f32; 3], s: f32) -> [f32; 3] {
     std::array::from_fn(|k| a[k] + b[k] * s)
 }
 
+fn scale_for(voxel_size: f32) -> f32 {
+    let v = if voxel_size.is_finite() && voxel_size > 0.0 {
+        voxel_size
+    } else {
+        svet_world::World::DEFAULT_VOXEL_SIZE
+    };
+    svet_world::World::DEFAULT_VOXEL_SIZE / v
+}
+
 impl TestLights {
     /// `n` white lights of [`RING_INTENSITY`] on a horizontal ring of [`RING_RADIUS`] around
-    /// `center` (the spawn's eye).
+    /// `center` (the spawn's eye) at `0.10 m` voxels.
     pub fn ring(n: u32, center: [f32; 3]) -> Self {
+        Self::ring_for(n, center, svet_world::World::DEFAULT_VOXEL_SIZE)
+    }
+
+    /// As [`Self::ring`], scaled for a world whose voxels are `voxel_size` metres on an edge:
+    /// ring radius scales by `0.10 / voxel_size` and intensity by `(0.10 / voxel_size)^2`.
+    pub fn ring_for(n: u32, center: [f32; 3], voxel_size: f32) -> Self {
+        let s = scale_for(voxel_size);
+        let radius = RING_RADIUS * s;
+        let intensity = RING_INTENSITY * s * s;
         let lights = (0..n)
             .map(|i| {
                 let a = std::f32::consts::TAU * i as f32 / n as f32;
                 let pos = [
-                    center[0] + RING_RADIUS * a.cos(),
-                    center[1] + RING_RADIUS * a.sin(),
+                    center[0] + radius * a.cos(),
+                    center[1] + radius * a.sin(),
                     center[2],
                 ];
                 TestLight {
-                    light: Light::point(pos, RING_INTENSITY),
+                    light: Light::point(pos, intensity),
                     flight: None,
                 }
             })
@@ -102,7 +254,50 @@ impl TestLights {
             carry: false,
             color: 0,
             beacons: None,
+            voxel_size: if voxel_size.is_finite() && voxel_size > 0.0 {
+                voxel_size
+            } else {
+                svet_world::World::DEFAULT_VOXEL_SIZE
+            },
         }
+    }
+
+    /// Sets the world's voxel edge in metres for future drops, shots and carry offsets.
+    pub fn with_voxel_size(mut self, voxel_size: f32) -> Self {
+        if voxel_size.is_finite() && voxel_size > 0.0 {
+            self.voxel_size = voxel_size;
+        }
+        self
+    }
+
+    fn scale(&self) -> f32 {
+        scale_for(self.voxel_size)
+    }
+
+    /// Dropped/fired light intensity in voxel-squared units (`DROP_INTENSITY * (0.10 / voxel_size)^2`).
+    pub fn drop_intensity(&self) -> f32 {
+        let s = self.scale();
+        DROP_INTENSITY * s * s
+    }
+
+    /// Surface stand-off gap in voxels (`0.2 m`).
+    pub fn surface_gap(&self) -> f32 {
+        SURFACE_GAP * self.scale()
+    }
+
+    /// Miss drop distance ahead of eye in voxels (`2.0 m`).
+    pub fn miss_drop(&self) -> f32 {
+        MISS_DROP * self.scale()
+    }
+
+    /// Fired light speed in voxels per second (`20 m/s`).
+    pub fn shot_speed(&self) -> f32 {
+        SHOT_SPEED * self.scale()
+    }
+
+    /// Fired light maximum travel distance in voxels (`40 m`).
+    pub fn shot_range(&self) -> f32 {
+        SHOT_RANGE * self.scale()
     }
 
     /// The picked colour's name and value.
@@ -121,11 +316,11 @@ impl TestLights {
         name
     }
 
-    /// A point light of the picked colour at `pos` of [`DROP_INTENSITY`].
+    /// A point light of the picked colour at `pos` of [`Self::drop_intensity`].
     fn colored(&self, pos: [f32; 3]) -> Light {
         Light {
             color: self.picked().1,
-            ..Light::point(pos, DROP_INTENSITY)
+            ..Light::point(pos, self.drop_intensity())
         }
     }
 
@@ -164,8 +359,8 @@ impl TestLights {
         hit: Option<(f32, [f32; 3])>,
     ) -> Result<(), &'static str> {
         let pos = match hit {
-            Some((t, n)) => add(add(eye, fwd, t), n, SURFACE_GAP),
-            None => add(eye, fwd, MISS_DROP),
+            Some((t, n)) => add(add(eye, fwd, t), n, self.surface_gap()),
+            None => add(eye, fwd, self.miss_drop()),
         };
         let light = self.colored(pos);
         self.push(
@@ -177,10 +372,10 @@ impl TestLights {
         )
     }
 
-    /// `6`: a point light of the picked colour and [`DROP_INTENSITY`] leaving `eye` along `fwd` at
-    /// [`SHOT_SPEED`], to stop [`SURFACE_GAP`] short of the first surface, `hit_t` voxels
-    /// along the ray (cast once, now), or after [`SHOT_RANGE`]. Its bounce flag is clear.
-    /// Refused when the list is full.
+    /// `6`: a point light of the picked colour and [`Self::drop_intensity`] leaving `eye` along
+    /// `fwd` at [`Self::shot_speed`], to stop [`Self::surface_gap`] short of the first surface,
+    /// `hit_t` voxels along the ray (cast once, now), or after [`Self::shot_range`]. Its bounce
+    /// flag is clear. Refused when the list is full.
     pub fn fire(
         &mut self,
         lamp: bool,
@@ -188,7 +383,8 @@ impl TestLights {
         fwd: [f32; 3],
         hit_t: Option<f32>,
     ) -> Result<(), &'static str> {
-        let left = hit_t.map_or(SHOT_RANGE, |t| (t - SURFACE_GAP).max(0.0));
+        let gap = self.surface_gap();
+        let left = hit_t.map_or(self.shot_range(), |t| (t - gap).max(0.0));
         let light = self.colored(eye);
         self.push(
             lamp,
@@ -237,9 +433,12 @@ impl TestLights {
     /// a carried light sits [`CARRY_AHEAD`] along `fwd` and [`CARRY_DOWN`] along `-up` from
     /// `eye`.
     pub fn step(&mut self, dt: f32, eye: [f32; 3], fwd: [f32; 3], up: [f32; 3]) {
+        let shot_speed = self.shot_speed();
+        let carry_ahead = CARRY_AHEAD * self.scale();
+        let carry_down = CARRY_DOWN * self.scale();
         for l in &mut self.lights {
             if let Some(f) = l.flight.as_mut() {
-                let go = (SHOT_SPEED * dt).min(f.left);
+                let go = (shot_speed * dt).min(f.left);
                 l.light.pos = add(l.light.pos, f.dir, go);
                 f.left -= go;
                 if f.left <= 0.0 {
@@ -250,7 +449,7 @@ impl TestLights {
         if self.carry
             && let Some(l) = self.lights.last_mut()
         {
-            l.light.pos = add(add(eye, fwd, CARRY_AHEAD), up, -CARRY_DOWN);
+            l.light.pos = add(add(eye, fwd, carry_ahead), up, -carry_down);
         }
     }
 
@@ -456,5 +655,47 @@ mod tests {
             assert_eq!(p[2], 5.0);
             assert_eq!(l.light.intensity, RING_INTENSITY);
         }
+    }
+
+    #[test]
+    fn metric_lights_match_physical_meters_at_5cm_and_10cm() {
+        let mut l10 = TestLights::ring_for(4, [0.0; 3], 0.10);
+        let mut l5 = TestLights::ring_for(4, [0.0; 3], 0.05);
+        // Ring radius in metres: 3.0 m at both scales.
+        let r10 = (l10.lights[0].light.pos[0].hypot(l10.lights[0].light.pos[1])) * 0.10;
+        let r5 = (l5.lights[0].light.pos[0].hypot(l5.lights[0].light.pos[1])) * 0.05;
+        assert!(
+            (r10 - 3.0).abs() < 1e-4 && (r5 - r10).abs() < 1e-4,
+            "{r10} vs {r5}"
+        );
+        // Inverse-square intensity quadruples at 0.05 m so physical reach in metres matches.
+        assert_eq!(
+            l5.lights[0].light.intensity,
+            l10.lights[0].light.intensity * 4.0
+        );
+        assert!(
+            (l10.lights[0].light.reach(0.1) * 0.10 - l5.lights[0].light.reach(0.1) * 0.05).abs()
+                < 1e-4
+        );
+        // Miss drop lands 2.0 m ahead at both scales.
+        l10.drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None).unwrap();
+        l5.drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None).unwrap();
+        let d10 = l10.lights.last().unwrap().light.pos[0] * 0.10;
+        let d5 = l5.lights.last().unwrap().light.pos[0] * 0.05;
+        assert!(
+            (d10 - 2.0).abs() < 1e-5 && (d5 - d10).abs() < 1e-5,
+            "{d10} vs {d5}"
+        );
+        // Fired light travels 20 m/s in both worlds.
+        l10.fire(false, [0.0; 3], [1.0, 0.0, 0.0], None).unwrap();
+        l5.fire(false, [0.0; 3], [1.0, 0.0, 0.0], None).unwrap();
+        l10.step(0.1, [0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        l5.step(0.1, [0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        let s10 = l10.lights.last().unwrap().light.pos[0] * 0.10;
+        let s5 = l5.lights.last().unwrap().light.pos[0] * 0.05;
+        assert!(
+            (s10 - 2.0).abs() < 1e-5 && (s5 - s10).abs() < 1e-5,
+            "{s10} vs {s5}"
+        );
     }
 }

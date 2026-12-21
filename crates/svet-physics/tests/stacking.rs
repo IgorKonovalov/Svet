@@ -56,7 +56,7 @@ fn five_high_crate_stack_sleeps_and_wakes_on_floor_carve() {
             .spawn(
                 BodyKind::Prop,
                 Arc::clone(&crate_prefab),
-                writer.world().materials(),
+                &writer.world().materials(),
                 Fixed3([32 * FIXED_ONE, 32 * FIXED_ONE, z]),
                 QUAT_Q30_IDENTITY,
             )
@@ -145,7 +145,7 @@ fn crossed_t_beam_pair_stabilizes_and_sleeps() {
         .spawn(
             BodyKind::Prop,
             lower_prefab,
-            world.materials(),
+            &world.materials(),
             Fixed3([32 * FIXED_ONE, 32 * FIXED_ONE, 10 * FIXED_ONE]),
             QUAT_Q30_IDENTITY,
         )
@@ -159,7 +159,7 @@ fn crossed_t_beam_pair_stabilizes_and_sleeps() {
         .spawn(
             BodyKind::Prop,
             upper_prefab,
-            world.materials(),
+            &world.materials(),
             Fixed3([37 * FIXED_ONE, 32 * FIXED_ONE, 14 * FIXED_ONE]),
             lean,
         )
@@ -172,7 +172,7 @@ fn crossed_t_beam_pair_stabilizes_and_sleeps() {
         .spawn(
             BodyKind::Prop,
             sym_lower_prefab,
-            world.materials(),
+            &world.materials(),
             Fixed3([72 * FIXED_ONE, 32 * FIXED_ONE, 10 * FIXED_ONE]),
             QUAT_Q30_IDENTITY,
         )
@@ -181,7 +181,7 @@ fn crossed_t_beam_pair_stabilizes_and_sleeps() {
         .spawn(
             BodyKind::Prop,
             sym_upper_prefab,
-            world.materials(),
+            &world.materials(),
             Fixed3([72 * FIXED_ONE, 32 * FIXED_ONE, 14 * FIXED_ONE + 8]),
             QUAT_Q30_IDENTITY,
         )
@@ -242,7 +242,7 @@ fn debris_lru_evicts_oldest_at_129_leaving_props_untouched() {
             .spawn(
                 BodyKind::Prop,
                 Arc::clone(&chip),
-                world.materials(),
+                &world.materials(),
                 Fixed3([(10 + i * 8) * FIXED_ONE, 10 * FIXED_ONE, 10 * FIXED_ONE]),
                 QUAT_Q30_IDENTITY,
             )
@@ -262,7 +262,7 @@ fn debris_lru_evicts_oldest_at_129_leaving_props_untouched() {
         .spawn(
             BodyKind::Debris,
             Arc::clone(&chip),
-            world.materials(),
+            &world.materials(),
             Fixed3([10 * FIXED_ONE, 20 * FIXED_ONE, 10 * FIXED_ONE]),
             QUAT_Q30_IDENTITY,
         )
@@ -278,7 +278,7 @@ fn debris_lru_evicts_oldest_at_129_leaving_props_untouched() {
         bw.spawn(
             BodyKind::Debris,
             Arc::clone(&chip),
-            world.materials(),
+            &world.materials(),
             Fixed3([
                 (10 + gx * 7) * FIXED_ONE,
                 (28 + gy * 7) * FIXED_ONE,
@@ -299,7 +299,7 @@ fn debris_lru_evicts_oldest_at_129_leaving_props_untouched() {
     bw.spawn(
         BodyKind::Debris,
         Arc::clone(&chip),
-        world.materials(),
+        &world.materials(),
         Fixed3([110 * FIXED_ONE, 110 * FIXED_ONE, 10 * FIXED_ONE]),
         QUAT_Q30_IDENTITY,
     )
@@ -340,7 +340,7 @@ fn sleeping_prop_blocks_sim_sweep_walkable_and_audio_occlusion() {
     bw.spawn(
         BodyKind::Prop,
         crate_prefab,
-        world.materials(),
+        &world.materials(),
         Fixed3([36 * FIXED_ONE, 36 * FIXED_ONE, 12 * FIXED_ONE]),
         QUAT_Q30_IDENTITY,
     )

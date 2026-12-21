@@ -40,6 +40,11 @@ pub(crate) struct RasterUniform {
     origin: [f32; 4],
     switch_t: [f32; 4],
     end_t: [f32; 4],
+    /// Near mirror window minimum in `64^3` level-0 chunks (`xyz`), for atomic parent-hold
+    /// chunk-presence lookups inside `switch_t[0]` (Plan 0161 Phase 2).
+    near_min: [i32; 4],
+    /// Near mirror window size in `64^3` level-0 chunks (`xyz`).
+    near_size: [i32; 4],
 }
 
 /// The raster pass's targets at the internal size, with cached attachment views so steady frames
@@ -285,6 +290,7 @@ impl FarField {
             bytemuck::bytes_of(&self.uniform_for(world)),
         );
         if self.on {
+            let ext = world.window();
             queue.write_buffer(
                 &self.raster_uniform,
                 0,
@@ -296,6 +302,8 @@ impl FarField {
                         self.seam[0],
                         world.far().map_or(0, |f| f.levels),
                     ),
+                    ext.min.0,
+                    ext.size(),
                 )),
             );
         }
@@ -320,13 +328,6 @@ impl FarField {
             }
         }
         u
-    }
-
-    /// The far uniform's levels and the far limit's bits, as [`FarField::uniform_for`] writes
-    /// them: what the sun term's walks read of the far field.
-    pub(crate) fn sun_reads(&self, world: &GpuWorld) -> (u32, u32) {
-        let u = self.uniform_for(world);
-        (u.levels, u.switch_t[3].to_bits())
     }
 
     /// The dissolve's words for `Params::far_seam`: level 1's start, the band and the ramp,
@@ -374,7 +375,8 @@ impl FarField {
             encoder.clear_buffer(&self.counter, 0, None);
         }
         let bounds = raster_switch(self.switch_t, self.seam[0], far.levels);
-        let ru = raster_uniform(v, t.size, bounds);
+        let ext = world.window();
+        let ru = raster_uniform(v, t.size, bounds, ext.min.0, ext.size());
         let draws = visible(pool, &ru, bounds, |k, c| world.finer_mirrored(k, c));
         *self
             .last_view
@@ -692,6 +694,8 @@ fn raster_uniform(
     v: &View,
     size: [u32; 2],
     (switch_t, end_t): ([f32; 4], [f32; 4]),
+    near_min: [i32; 3],
+    near_size: [i32; 3],
 ) -> RasterUniform {
     let [w, h] = size.map(|n| n.max(1) as f32);
     let rect = v.rect.map(|n| n as f32);
@@ -712,6 +716,8 @@ fn raster_uniform(
         origin: [v.origin[0], v.origin[1], v.origin[2], 0.0],
         switch_t,
         end_t,
+        near_min: [near_min[0], near_min[1], near_min[2], 0],
+        near_size: [near_size[0], near_size[1], near_size[2], 0],
     }
 }
 
@@ -764,7 +770,7 @@ fn partition_visible(
         let (near, far, inside) = box_in_view(u, d.min, d.max);
         if !inside
             || near >= end[k - 1]
-            || !(far >= start[k - 1] || k > 1 && !finer_mirrored(d.level, d.chunk))
+            || !(far >= start[k - 1] || !finer_mirrored(d.level, d.chunk))
         {
             continue;
         }
@@ -788,9 +794,9 @@ fn partition_visible(
 
 /// The chunks of `pool` the pass draws, partitioned per level into interior and boundary lists
 /// sorted front-to-back by `near`: those inside the view's frustum whose faces' box comes nearer
-/// than their level's end and reaches past its raster start ([`raster_switch`]), or, at levels 2
-/// and 3, lies inside the start over a finer clip chunk not mirrored (`finer_mirrored` false),
-/// which the chunk is drawn in place of.
+/// than their level's end and reaches past its raster start ([`raster_switch`]), or lies inside
+/// the start over a finer chunk not mirrored (`finer_mirrored` false: level 0 for level 1,
+/// level `k - 1` for levels 2 and 3), which the chunk is drawn in place of (Plan 0161 Phase 2).
 fn visible(
     pool: &MeshPool,
     u: &RasterUniform,

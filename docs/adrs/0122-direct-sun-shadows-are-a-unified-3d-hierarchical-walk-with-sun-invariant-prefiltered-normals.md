@@ -1,8 +1,8 @@
 # ADR-0122: Direct sun shadows are a unified 3D hierarchical walk with sun-invariant prefiltered normals
 
-> **Status:** proposed
+> **Status:** accepted, 2026-12-20
 > **Date:** 2026-12-19
-> **Related plan(s):** [Plan 0156](../plans/0156-unified-3d-sun-walk-and-static-normals.md), [Plan 0155](../plans/0155-castle-daylight-glass-haze-shafts-and-interior-light.md)
+> **Related plan(s):** [Plan 0156](../plans/done/0156-unified-3d-sun-walk-and-static-normals.md), [Plan 0155](../plans/done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md)
 
 ## Context
 
@@ -42,4 +42,4 @@ Build a global `128^3–256^3 x 4` 3D opacity/visibility texture cascade for con
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above. Dated. Never rewrite the body.)_
+- **2026-12-20 (Plan 0156 close):** Accepted. Phase 1 picked `32`-voxel coarse-brick escalation (`SUN_3D_ESCALATE_T = 32.0`) and triggered the `Portable`-only half-resolution bilateral sun-visibility fallback (`sun_half.wgsl`, `LIGHTING2_SUN_HALF_RES`, `+0` knobs) after RADV RENOIR `Portable` missed `<= 33.3 ms` at full res (`34.45 / 35.07 ms`), bringing settled `Portable` wall p50 to `26.32 ms` forest / `23.61 ms` ruins. Static far normals pack into `Rg32Uint` `level_store` (`STORE_AXIS_M = 15.0`) with `0` dispatches across sun turns, retiring `near_store`, `FAR_WALK`, `bake::bake_key_of`, `Penumbra`, `KeyFar`, `KeyFarMix`, `KeyCover`, `Lighting::key_step` and `4` CLI flags (`-97.81 MiB` `GpuWorld` VRAM Floor/High, `-80.96 MiB` Portable). Supersedes ADR-0079, ADR-0084 and ADR-0112.

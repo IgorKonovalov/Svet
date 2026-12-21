@@ -57,6 +57,8 @@ pub(crate) struct FrameInputs<'a> {
     pub hit_info: &'a wgpu::Texture,
     pub layer: &'a wgpu::Texture,
     pub edits: &'a wgpu::Buffer,
+    /// Per-pixel liquid surface record (`LiquidState::rec_buffer`, ADR-0029).
+    pub liquid_rec: &'a wgpu::Buffer,
     pub output: &'a wgpu::Texture,
     /// The frame's blue noise (`blue_noise` in `common.wgsl`), RCAS's dither.
     pub blue_noise: &'a wgpu::Texture,
@@ -233,6 +235,7 @@ impl Fsr2 {
                 Tex(&r.depth),
                 Tex(&r.motion),
                 Tex(&r.reactive),
+                Buf(f.liquid_rec),
             ],
         );
         let spd_mips = f.binds.io(

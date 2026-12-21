@@ -99,7 +99,7 @@ pause); movement keys still move, the mouse still looks, and function keys still
 | debug | `U` | Toggle `mirror pack`: workers (default) or inline (`--mirror-pack`) |
 
 All other controls live in the `Tab` menu without dedicated keys — including dig radius, look
-presets, far normal, `far field` (`on`, `levels`, `off`), `bloom`, `aerial`, `mist`, voxel colour
+presets, far normal, `far field` (`on`, `levels`, `off`), `bloom`, `water reflection`, `aerial`, `mist`, voxel colour
 layers (`speckle`, `drift`, `octave`, `ramp`, `grain`), lighting modes, light-queue controls,
 `wander` and eye lights, audio mix, structures (`choose a structure`, `clear box`, `structure
 scale`, `snap`), world/sky (`time of day`, day cycle, sky rays, live `--source` and `--trees`
@@ -179,7 +179,7 @@ Run `flythrough --help` for the complete list of flags, valid values and default
 | Run | Execution, output size, frame cap, headless stills, paths, reports, profiling | `--help`, `--keys`, `--library`, `--check-args`, `--seed`, `--render`, `--frames`, `--headless`, `--still-at`, `--path`, `--path-mode`, `--report`, `--profile`, `--adapter`, `--profiler-dump` |
 | Session | Save/replay logs and native vs Wasm logic host | `--save`, `--replay`, `--logic` |
 | World | Scene source, spawns, terrain, trees, woods, far field, castle | `--source`, `--level`, `--spawn`, `--shot`, `--trees`, `--woods`, `--far-field`, `--castle`, `--sky`, `--time`, `--day-length` |
-| Look | Upscaler, render scale, look preset, bloom, aerial/mist, voxel colour | `--upscaler`, `--internal-scale`, `--jitter-phases`, `--look`, `--bloom`, `--aerial`, `--mist`, `--voxel-color` |
+| Look | Upscaler, render scale, look preset, bloom, water reflections, aerial/mist, voxel colour | `--upscaler`, `--internal-scale`, `--jitter-phases`, `--look`, `--bloom`, `--water-reflection`, `--aerial`, `--mist`, `--voxel-color` |
 | Lighting | Headlamp, shadows, entities, `.rig`/`.vox`/materials reload, exposure | `--lamp`, `--entity-light`, `--entity-sun-shadow`, `--entities`, `--model`, `--clip`, `--materials`, `--vox`, `--watch-shaders`, `--exposure` |
 | Light store and queue | Bake slice, bake thread, store capacity, pre-roll, settled start | `--bake-slice`, `--bake-thread`, `--settled-start`, `--pre-roll`, `--mirror-pack` |
 | Audio | Sound device, acoustic profile, room mix | `--audio`, `--acoustics`, `--audio-mix` |
@@ -227,23 +227,70 @@ removed it instead of an unknown-flag error. `--help` lists only active flags.
 
 ## The editor and its protocol
 
-`svet-editor` (`apps/editor`, ADR-0115) wraps the fly-through in one egui window: menu and toolbar
-on top, scene hierarchy on the left, live viewport with glance row and axis gizmo in the centre,
-searchable inspector on the right, dock (`Project`, `Console`, `Log`, `Readings`) below, and a
-status bar at the bottom. It takes every fly-through flag and adds none:
+`svet-editor` (`apps/editor`, ADR-0115, ADR-0124, ADR-0125, ADR-0126) wraps the fly-through in one egui
+window: menu (`File -> Import .vox...`, `Edit`, `View`, `Run`, `Help`) and toolbar (`source /
+profile / view`, play/pause, step) on top, live scene hierarchy on the left, viewport with
+toggleable `egui` pills (clickable top-right FPS/CPU/Bake/GPU timing pill + overlay bar + axis
+gizmo, plus a contextual bottom placement bar shown only while placing a structure, entity or
+light) in the centre, searchable inspector on the right, dock (`Project`, `Console`, `Log`,
+`Readings`, `Profiler`) below, and a status bar at the bottom. Active frames default to
+`Pacing::Compositor` (unless `--pace` overrides) and throttle to a 1 Hz heartbeat once settled.
+It takes every fly-through flag and adds none:
 
 ```sh
 cargo run --release -p svet-editor -- --source ruins
-cargo run --release -p svet-editor -- --source ruins --inspect   # also open agent port
+cargo run --release -p svet-editor -- --source ruins --inspect                 # also open agent port
+cargo run --release -p svet-editor --features profiler -- --source ruins       # in-editor CPU scopes + allocs
+cargo run --release -p svet-editor --features profiler-tracy -- --source ruins # external Tracy streaming
 ```
 
-- **Inspector:** shows every group from `tree` with a search box; selecting a scene node opens its
-  groups. Unavailable entries are greyed with their reason on hover.
-- **View input:** click in the view or press `Tab` to send mouse/keys to the run; `Esc` or `Tab`
-  returns focus to panels. `F11` maximises the view.
-- **Toolbar and console:** the toolbar exposes source, profile, view mode, play/pause, single-tick
-  step and camera moves. Every panel click sends a protocol line answered in the same frame and
-  echoed in the Console tab (where typed lines support `Tab` completion).
+- **Live `.vox` import & 3D ghost placement (ADR-0125):** import any MagicaVoxel `.vox` model
+  without restarting the world via `File -> Import .vox...` (built-in `egui` file browser with
+  dimensions, placements and palette preview plus optional copy to `assets/structures/`), OS
+  drag-and-drop onto the window (`HoveredFile` drop overlay + `DroppedFile`), clicking a `.vox`
+  entry in the `Project` dock tab, or `import\tPATH[\tcopy]`. Referenced palette and `MATL`
+  glass/emission rows append live into the fixed-capacity `4096`-row (`256 KiB`) GPU material
+  slab, and Left-Click places the semi-transparent wireframe 3D ghost either as stamped world
+  voxels (`Op::Stamp`, `place as stamp`) or as a ray-pickable `svet-entity` prop (`place as prop`).
+  Wall/surface light placement (`place a light`) supports both Analytic point lights (editable in
+  Scene Hierarchy) and stamped 3x3x3 Emissive voxel lamps entering `bake::Store`; carving shows a
+  semi-transparent red silhouette. Bare `flythrough` windows render the exact same semi-transparent
+  ghosts, wireframe boxes, wall light previews and red carve silhouettes.
+- **Inspector & Hierarchy:** shows every group from `tree` with a search box, `egui::Slider` /
+  `DragValue` numeric controls and `egui::ComboBox` dropdowns (including `clip` selection and
+  `none` exit-placement choices in entity/structure/light pickers; embedded `svet-editor` hides
+  redundant `belt next`/`belt before`/`clip before`/`clip after` rows and auto-exits active
+  placement when switching Inspector tabs). The Scene Hierarchy lists live child nodes for placed
+  entities, active analytic lights and stamped structures (click to select, double-click or `Focus`
+  to aim the camera). Unavailable entries are greyed with their reason on hover. Panel splitter
+  drags UV-crop the held offscreen target and commit resize on release; `Model::refresh` updates
+  only when host state changes and polls `rows` only while `Readings` is open.
+- **View input:** pointer starts free (`Cursor::Free`) over panels, splitters, popups and viewport
+  pills. Click Left-Click inside the bare 3D viewport to focus/grab mouse+keyboard (`Esc` or `Tab`
+  returns pointer), hold RMB over the viewport for temporary flight (`WASD`/`QE` move, scroll wheel
+  adjusts fly speed), hold MMB to pan, or press `Tab` (outside text edits) for latched flight.
+  `F11` hides all panels and viewport pills and locks focus into the engine (`Esc` or `F11` exits
+  back to the editor with a free cursor).
+- **Toolbar and console:** the top toolbar exposes `source`, `profile`, `view`, play/pause and
+  single-tick step; the contextual bottom placement bar appears only during active placement
+  (`Stamp`/`Prop`, `Rotate`/`90 deg`, `Scale 1x..4x`, `Snap`, `Clear box`, light type, `Exit
+  (None)`). Every panel action sends a protocol line answered in the same frame and echoed in the
+  Console tab (where typed lines support `Tab` completion).
+- **In-editor `Profiler` tab & Tracy parity (ADR-0126):** click the top-right FPS/GPU viewport
+  pill (or the `Profiler` dock tab) to open the profiler. It starts idle by default (`0` snapshot
+  polls when closed or open-and-idle); use **`Record` / `Stop`** or **`Arm > 16.7 ms`** (which
+  bypasses the `1 Hz` idle throttle while capturing and skips the click/wake transition) to
+  accumulate up to `3,600` frames (`~60 s` @ 60 fps; full CPU/GPU scopes on the latest `480`
+  frames) in a pannable/zoomable stacked CPU/GPU bar chart (`16.6 ms` / `33.3 ms` budget lines,
+  horizontal scrubber, `<<` / `>>` Start/End jumps, `Left`/`Right` stepping, and automatic wall +
+  alloc outlier flagging with **`Prev Spike` / `Next Spike`**). A draggable vertical splitter
+  divides the `Main` / `svet bake` / `gpu` / `gpu bake` mini-timeline (left-drag pan, ruler-drag
+  range zoom, `Ctrl+Wheel` / `W,S` cursor-anchored zoom, plain wheel vertical track scroll,
+  `Shift+Wheel` / `A,D` horizontal pan, double-click span zoom-fit, `0` / `Home` / `1x` reset)
+  plus per-pass GPU bars (including `gpu:egui`) on the left from the collapsible/sortable scope
+  table (`file:line` source locations, `% Parent`, inline `[cp]` and right-click `Copy scope
+  name` / `Copy full path` / `Copy location`) on the right, with one-click `Export trace.json`
+  (`trace.json` + `tree.txt`). See [profiling.md](profiling.md#the-in-editor-profiler-tab-svet-editor).
 
 `--inspect [ADDR]` exposes the same UTF-8 tab-separated (`\t`) line protocol on loopback
 (`127.0.0.1:8586` by default) in both `flythrough` and `svet-editor`. Replies start with a verb;
@@ -253,14 +300,16 @@ formats and `nc` examples.
 | Verb | Does |
 |------|------|
 | `hello\t1` | Protocol/run versions and available `rows` pages |
-| `tree` | Every menu entry: group, label, kind (`flip`, `number`, `action`), words, keys, range, needs |
-| `scene` | Scene hierarchy nodes and the `tree` groups each opens |
+| `tree` | Every menu entry: group, label, kind (`flip`, `number`, `action`), words, keys, range, needs, optional trailing pipe-separated choices |
+| `scene` | Scene hierarchy nodes (including live entity, light and structure children) and the `tree` groups each opens |
+| `focus\tID` | Aim the camera at and select a live `scene` instance node (`entity-N`, `light-N`, `structure-N`) |
 | `files[\tDIR]` | Loadable files (`scene`, `model`, `materials`) and camera paths |
 | `open\tPATH` | Restart the run with that file or camera path |
+| `import\tPATH[\tcopy]` | Parse a `.vox` file live without restarting the world, append new palette/MATL rows, optionally copy to `assets/structures/`, and select its 3D placement ghost |
 | `get\tLABEL` | Read an entry's current words |
 | `flip\tLABEL` | Toggle or step a switch/cycle |
 | `step\tLABEL\t+1` / `-1` | Step a numeric entry |
-| `set\tLABEL\tWORDS` | Move an entry until it reads `WORDS`, or error with valid states/range |
+| `set\tLABEL\tWORDS` | Move an entry until it reads `WORDS` (or nearest step for numeric slider values), or error with valid states/range |
 | `act\tLABEL` | Trigger an action entry |
 | `pause` / `play` / `step` | Hold, resume or advance one tick |
 | `watch\tglance` / `watch\tnotices` | Stream per-frame glance or notice updates (`unwatch` stops) |

@@ -54,7 +54,9 @@ pub(crate) struct Params {
     /// [`Lighting::flags`].
     pub(crate) lighting: u32,
     pub(crate) window_min: [i32; 3],
-    pub(crate) _pad_face: f32,
+    /// The mirror's voxel edge in metres ([`GpuWorld::voxel_size`]), available to every frame
+    /// pass even with no sky set (ADR-0029, ADR-0131, Plan 0176 Phase 2).
+    pub(crate) voxel_size: f32,
     pub(crate) window_size: [i32; 3],
     /// Pads `window_size` to 16 bytes (WGSL's `vec3<i32>` alignment for `size` after it).
     pub(crate) _pad_window: i32,
@@ -256,6 +258,12 @@ pub const SHADOW_AS_BRICK: u32 = 1;
 /// rays see the voxels.
 pub const SHADOW_ABSORB: u32 = 2;
 
+/// A material style word's bit ([`Frame::set_material_styles`]): primary hits on this material
+/// shade with the stateless 27-count gradient normal (`gradient27_normal`) at every distance even
+/// under [`NormalMode::Face`], leaving adjacent non-styled materials with crisp face normals
+/// (Plan 0159 Phase 2).
+pub const SMOOTH_NORMAL: u32 = 4;
+
 /// Where a [`SHADOW_ABSORB`] style word holds its sigma, in thousandths a voxel.
 pub const SHADOW_SIGMA_SHIFT: u32 = 8;
 
@@ -278,12 +286,8 @@ pub(crate) const LIGHTING_HOOK_NO_STAIR: u32 = 1 << 19;
 pub(crate) const LIGHTING_HOOK_SKY_RAY_ALWAYS: u32 = 1 << 20;
 
 /// `Params::lighting` bit, a reading hook ([`LightHooks::no_clamp`]): the visibility pair's
-/// firefly clamp is off.
+/// firefly clamp is off. Bit 22 (`1 << 22`) is free.
 pub(crate) const LIGHTING_HOOK_NO_CLAMP: u32 = 1 << 21;
-
-/// `Params::lighting` bit: the key light's shadow ray is the closest-approach penumbra
-/// ([`Penumbra::Approach`]).
-pub(crate) const LIGHTING_PENUMBRA_APPROACH: u32 = 1 << 22;
 
 /// `Params::lighting` bit, a reading hook ([`LightHooks::sky_end_is_sky`]): a sky ray that ends
 /// without a hit has reached the sky wherever it ends, and an absent chunk is air to it.
@@ -311,18 +315,8 @@ pub(crate) const LIGHTING_HOOK_POOL: u32 = 1 << 29;
 pub(crate) const LIGHTING_HOOK_SEED_STALE_F: u32 = 1 << 30;
 
 /// `Params::lighting` bit: a cube face's baked sky term reads its visibilities by the 27-count
-/// gradient's normal at every distance ([`SkyNormal::Smoothed`]).
+/// gradient's normal at every distance ([`SkyNormal::Smoothed`]). Bits 11, 22, 26 and 31 are free.
 pub(crate) const LIGHTING_SKY_SMOOTHED: u32 = 1 << 24;
-
-/// `Params::lighting` bit: the key light's far estimate (where a voxel is small on screen its
-/// visibility with no ray, ADR-0079) is the column map's horizon at every face, record or not
-/// ([`KeyFar::Column`]); clear, the store's where fresh, else the horizon ([`KeyFar::Baked`]).
-/// Bit 11 (`1 << 11`) is free.
-pub(crate) const LIGHTING_KEY_COLUMN: u32 = 1 << 31;
-
-/// `Params::lighting` bit: inside the far normal's band the store's key visibility steps in at
-/// the weight's half ([`KeyFarMix::Step`]); clear, it blends by the weight.
-pub(crate) const LIGHTING_KEY_STEP: u32 = 1 << 26;
 
 /// `Params::flags` bit: trace the shadow ray.
 pub(crate) const FLAG_SHADOWS: u32 = 1;
@@ -751,18 +745,6 @@ pub struct Lighting {
     /// a nearer pixel does (ADR-0113). The question it answers: does the far rest need the
     /// history with no spatial filter on its stored light?
     pub light_history_far: bool,
-    /// How the key light's shadow ray makes its penumbra ([`Penumbra`]; default `Disc`). Read
-    /// where a key ray is cast: at an entity hit, at a cube face under [`KeyFar::Baked`]
-    /// (`Approach` casts one there every frame) and under [`KeyCover::Ray`]. The question it
-    /// answers: does an entity's own key shadow need the disc's mean, or does one scored ray do?
-    pub penumbra: Penumbra,
-    /// Where the key light's visibility comes from where a voxel is small on screen
-    /// ([`KeyFar`]; default `Column`).
-    pub key_far: KeyFar,
-    /// How the store's key visibility joins the ray's mean inside the far normal's band
-    /// ([`KeyFarMix`]; default `Step`). The question it answers: is the step between the near
-    /// source and the far one seen inside the band, where a blend would hide it?
-    pub key_far_mix: KeyFarMix,
     /// The normal a cube face's baked sky term reads its visibilities by ([`SkyNormal`];
     /// default `Smoothed`).
     pub sky_normal: SkyNormal,
@@ -779,21 +761,12 @@ pub struct Lighting {
     /// provisional and baked again once when the columns turn final. The question it answers:
     /// is a provisional block's light, shown until its columns turn final, wrong enough to see?
     pub column_wait: bool,
-    /// Degrees the key light turns past a block's baked direction, beyond its disc's angular
-    /// radius, before the live queue re-bakes the block's key visibilities alone (ADR-0079;
-    /// default `DEFAULT_KEY_STEP`).
-    pub key_step: f32,
-    /// The source that adds the key light back where the horizon reads shadow ([`KeyCover`];
-    /// default `Off`). Read at a cube face inside the far normal's near. The question it
-    /// answers: does the column horizon shadow a near face the sun reaches (ADR-0084)?
-    pub key_cover: KeyCover,
     /// An entity's key shadow on a world cube face ([`EntitySunShadow`]; default `Hard`): the
     /// light pass's entity-only walk toward the key light (ADR-0117).
     pub entity_sun_shadow: EntitySunShadow,
 }
 
-/// [`Lighting::key_step`] by default, in degrees (Plan 0095 Phase 8, a guess: 10 s of the
-/// default day).
+/// Default key re-bake step in degrees for the internal bake-queue test harness.
 pub(crate) const DEFAULT_KEY_STEP: f32 = 3.0;
 
 /// [`Lighting::sky_history`]' largest value: the pair's age is a half, exact to 2048.
@@ -835,14 +808,9 @@ impl Default for Lighting {
             sky_history: DEFAULT_SKY_HISTORY,
             key_history: DEFAULT_KEY_HISTORY,
             light_history_far: false,
-            penumbra: Penumbra::Disc,
-            key_far: KeyFar::Column,
-            key_far_mix: KeyFarMix::Step,
             sky_normal: SkyNormal::Smoothed,
             sky_bounce: 0.0,
             column_wait: false,
-            key_step: DEFAULT_KEY_STEP,
-            key_cover: KeyCover::Off,
             entity_sun_shadow: EntitySunShadow::Hard,
         }
     }
@@ -914,22 +882,8 @@ impl Lighting {
             } else {
                 0
             }
-            | if self.penumbra == Penumbra::Approach {
-                LIGHTING_PENUMBRA_APPROACH
-            } else {
-                0
-            }
             | if self.sky_normal == SkyNormal::Smoothed {
                 LIGHTING_SKY_SMOOTHED
-            } else {
-                0
-            }
-            | match self.key_far {
-                KeyFar::Baked => 0,
-                KeyFar::Column => LIGHTING_KEY_COLUMN,
-            }
-            | if self.key_far_mix == KeyFarMix::Step {
-                LIGHTING_KEY_STEP
             } else {
                 0
             }

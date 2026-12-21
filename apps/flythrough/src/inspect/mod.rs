@@ -16,7 +16,7 @@ pub mod session;
 pub mod tree;
 mod verbs;
 
-#[cfg(all(test, feature = "profiler"))]
+#[cfg(test)]
 mod tests;
 
 pub use session::Sink;
@@ -98,6 +98,12 @@ impl Run {
 }
 
 impl Run {
+    /// Bumps the monotonic host state generation so editors refresh `tree`/`scene` only when
+    /// settings, hierarchy, or placements change (ADR-0124).
+    pub(crate) fn bump_state_gen(&mut self) {
+        self.state_gen = self.state_gen.wrapping_add(1).max(1);
+    }
+
     /// The last frame's figures for a `glance` line, `dt` its wall time in seconds; `None` on
     /// the first frame, whose delta spans the start-up.
     pub(crate) fn glance(&self, dt: f32) -> Option<Glance> {
@@ -120,6 +126,10 @@ impl MenuHost for Run {
 
     fn view(&self) -> RunView {
         self.run_view()
+    }
+
+    fn embedded(&self) -> bool {
+        self.embedded
     }
 
     /// The menu's activation, through [`Run::menu_act`]: what the menu's `Enter` does.
@@ -164,6 +174,7 @@ impl MenuHost for Run {
         let args = crate::cli::parse_args_from(argv)?;
         self.opened = Some(args);
         self.switch = true;
+        self.bump_state_gen();
         Ok(())
     }
 
@@ -172,7 +183,153 @@ impl MenuHost for Run {
     fn hold(&mut self, hold: session::Hold) -> (bool, u64) {
         let (paused, steps) = self.held.take(hold);
         let tick = self.net.as_ref().map_or(0, |n| n.server.current_tick());
+        self.bump_state_gen();
         (paused, tick + u64::from(steps))
+    }
+
+    fn open_source(&mut self, name: &str) -> Result<(), String> {
+        let mode = crate::cli::SOURCES
+            .iter()
+            .copied()
+            .find(|m| m.source_name() == Some(name))
+            .ok_or_else(|| format!("unknown source \"{name}\""))?;
+        let argv = crate::run::switch::argv_for(&self.args.argv, mode);
+        let mut args = crate::cli::parse_args_from(argv)?;
+        args.eye = None;
+        self.opened = Some(args);
+        self.switch = true;
+        self.bump_state_gen();
+        Ok(())
+    }
+
+    fn focus(&mut self, id: &str) -> Result<String, String> {
+        let target = if let Some(rest) = id.strip_prefix("entity-") {
+            let raw: u32 = rest
+                .parse()
+                .map_err(|_| format!("invalid entity node \"{id}\""))?;
+            let placed = self
+                .modes
+                .walkers
+                .placed
+                .iter()
+                .find(|p| p.id.0 == raw)
+                .ok_or_else(|| format!("no placed entity \"{id}\""))?;
+            self.modes.walkers.aimed = Some(placed.id);
+            svet_render::glam::Vec3::from_array(placed.feet)
+        } else if let Some(rest) = id.strip_prefix("light-") {
+            let idx: usize = rest
+                .parse::<usize>()
+                .ok()
+                .and_then(|n| n.checked_sub(1))
+                .ok_or_else(|| format!("invalid light node \"{id}\""))?;
+            let l = self
+                .modes
+                .lights
+                .lights
+                .get(idx)
+                .ok_or_else(|| format!("no light \"{id}\""))?;
+            svet_render::glam::Vec3::from_array(l.light.pos)
+        } else if let Some(rest) = id.strip_prefix("structure-") {
+            let idx: usize = rest
+                .parse::<usize>()
+                .ok()
+                .and_then(|n| n.checked_sub(1))
+                .ok_or_else(|| format!("invalid structure node \"{id}\""))?;
+            let (_, corner) = self
+                .modes
+                .stamped_structures
+                .get(idx)
+                .ok_or_else(|| format!("no structure \"{id}\""))?;
+            svet_render::glam::Vec3::new(corner[0] as f32, corner[1] as f32, corner[2] as f32)
+        } else {
+            return Err(format!("node \"{id}\" has no 3D focus position"));
+        };
+        let to = target - self.fly.camera.position;
+        let horiz = (to.x * to.x + to.y * to.y).sqrt();
+        if horiz > 1e-3 || to.z.abs() > 1e-3 {
+            self.fly.camera.yaw = to.y.atan2(to.x);
+            self.fly.camera.pitch = to.z.atan2(horiz.max(1e-3)).clamp(-1.55, 1.55);
+        }
+        self.still_frames = 0;
+        let msg = format!(
+            "focused {id} at ({:.0}, {:.0}, {:.0})",
+            target.x, target.y, target.z
+        );
+        self.say(msg.clone());
+        Ok(msg)
+    }
+
+    fn state_generation(&self) -> u64 {
+        self.state_gen
+    }
+
+    fn import_vox(&mut self, path: &str, copy: bool) -> Result<String, String> {
+        Run::import_vox(self, path, copy)
+    }
+
+    fn clear_placement(&mut self) {
+        self.end_placement("placement off");
+    }
+
+    fn set_light_place(&mut self, kind: Option<crate::lights::LightPlaceKind>) {
+        Run::set_light_place(self, kind);
+    }
+
+    fn set_clip(&mut self, name: &str) -> Result<String, String> {
+        self.bump_state_gen();
+        self.modes.walkers.select_clip(name)
+    }
+
+    /// Top-down elevation sample grid around the camera by casting vertical DDA rays through the
+    /// loaded world (Plan 0164 Phase 3).
+    fn contour(&self, size: u32, step: u32) -> Option<session::ElevationGrid> {
+        let size = size.clamp(4, 128);
+        let step = step.clamp(1, 64);
+        let half = (i64::from(size) * i64::from(step)) / 2;
+        let cx = self.fly.camera.position.x.floor() as i64;
+        let cy = self.fly.camera.position.y.floor() as i64;
+        let cz = self.fly.camera.position.z.floor() as i64;
+        let x0 = cx - half;
+        let y0 = cy - half;
+        let z_top = (cz + 160).clamp(-4096, 4096);
+        let max_t = 320 * svet_world::FIXED_ONE;
+        let mut heights = Vec::with_capacity((size * size) as usize);
+        let mut z_min = i32::MAX;
+        let mut z_max = i32::MIN;
+        for gy in 0..size {
+            let wy = y0 + i64::from(gy) * i64::from(step);
+            for gx in 0..size {
+                let wx = x0 + i64::from(gx) * i64::from(step);
+                let origin = svet_world::Fixed3([
+                    wx * svet_world::FIXED_ONE + svet_world::FIXED_ONE / 2,
+                    wy * svet_world::FIXED_ONE + svet_world::FIXED_ONE / 2,
+                    z_top * svet_world::FIXED_ONE,
+                ]);
+                let hit = self
+                    .world
+                    .raycast(origin, [0, 0, -svet_world::FIXED_ONE], max_t)
+                    .ok()
+                    .flatten();
+                let z = hit.map(|h| h.voxel.0[2]);
+                if let Some(zv) = z {
+                    z_min = z_min.min(zv);
+                    z_max = z_max.max(zv);
+                }
+                heights.push(z);
+            }
+        }
+        let range = if z_min <= z_max {
+            [z_min, z_max]
+        } else {
+            [0, 0]
+        };
+        Some(session::ElevationGrid {
+            size,
+            step,
+            origin: [x0 as i32, y0 as i32],
+            range,
+            heights,
+        })
     }
 }
 

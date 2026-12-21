@@ -10,7 +10,6 @@
 //! that stay are the shortcuts of ADR-0061's key table.
 
 use crate::cli::next_far_normal;
-use crate::edits::{DIG_RANGE, DIG_STEP};
 use crate::hud::menu::{AudioView, Group, RunView};
 use crate::hud::{self, HudRow, Modes};
 use svet_app::{Input, KeyCode, PadButton};
@@ -130,6 +129,8 @@ pub enum Act {
     CastleShot,
     /// Drops a light at the looked-at surface.
     DropLight,
+    /// Enters or switches 3D wall/surface light placement preview (Analytic or VoxelLamp).
+    LightPicker,
     /// Removes the newest light or walker.
     Remove,
     /// Fires a light along the view ray.
@@ -154,6 +155,8 @@ pub enum Act {
     ClipOn,
     /// Its clip paused or playing.
     ClipPause,
+    /// Selects a named clip on the active entity (Plan 0170 Phase 3 / 0169 UX tweak).
+    ClipSelect,
     /// Plays a knock at the dig point.
     Knock,
     /// Plays a looping pulse.
@@ -378,11 +381,21 @@ pub static ACTIONS: &[Action] = &[
         Act::DropLight,
         [Bind::Key(KEY_DROP)]
     ),
+    Action {
+        binds: &[],
+        label: "place a light",
+        group: Group::Lights,
+        mode: Some(|m, _| m.light_place.map_or("none", |k| k.name()).to_owned()),
+        act: Act::LightPicker,
+        needs: None,
+        range: None,
+    },
     action!(
         "remove the newest",
         Lights,
         Act::Remove,
-        [Bind::Key(KEY_REMOVE)]
+        [Bind::Key(KEY_REMOVE)],
+        Some(Needs::Removable)
     ),
     action!(
         "fire a light",
@@ -390,12 +403,23 @@ pub static ACTIONS: &[Action] = &[
         Act::FireLight,
         [Bind::Key(KEY_FIRE)]
     ),
-    action!(
-        "choose an entity",
-        Entities,
-        Act::Picker,
-        [Bind::Key(KEY_WALKER)]
-    ),
+    Action {
+        binds: &[Bind::Key(KEY_WALKER)],
+        label: "choose an entity",
+        group: Group::Entities,
+        mode: Some(|m, _| {
+            m.walkers
+                .belt
+                .entry()
+                .filter(|_| m.walkers.belt.on)
+                .and_then(|i| m.walkers.library.entries.get(i))
+                .map_or("none", |e| e.name.as_str())
+                .to_owned()
+        }),
+        act: Act::Picker,
+        needs: None,
+        range: None,
+    },
     action!(
         "belt next",
         Entities,
@@ -408,8 +432,30 @@ pub static ACTIONS: &[Action] = &[
         Act::BeltStep(-1),
         [Bind::Pad(PadButton::DpadLeft)]
     ),
-    action!("turn the ghost", Entities, Act::Turn, [Bind::Key(KEY_TURN)]),
-    action!("choose a structure", Structures, Act::StructurePicker, []),
+    action!(
+        "turn the ghost",
+        Entities,
+        Act::Turn,
+        [Bind::Key(KEY_TURN)],
+        Some(Needs::Placing)
+    ),
+    Action {
+        binds: &[],
+        label: "choose a structure",
+        group: Group::Structures,
+        mode: Some(|m, _| {
+            m.walkers
+                .belt
+                .structure()
+                .filter(|_| m.walkers.belt.on)
+                .and_then(|j| m.structures.entries.get(j))
+                .map_or("none", |e| e.name.as_str())
+                .to_owned()
+        }),
+        act: Act::StructurePicker,
+        needs: None,
+        range: None,
+    },
     action!(
         "remove aimed entity",
         Entities,
@@ -433,6 +479,27 @@ pub static ACTIONS: &[Action] = &[
         mode: Some(|m, _| format!("eye lights {}", on(!m.walkers.eye_lights_off))),
         act: Act::EyeLights,
         needs: None,
+        range: None,
+    },
+    Action {
+        binds: &[],
+        label: "clip",
+        group: Group::Entities,
+        mode: Some(|m, _| {
+            let w = &m.walkers;
+            let current = w
+                .preview
+                .as_ref()
+                .or_else(|| w.aimed.and_then(|id| w.placed.iter().find(|p| p.id == id)))
+                .or_else(|| w.placed.last())
+                .and_then(|p| {
+                    let loaded = w.library.entries.get(p.entry)?.viewer()?.loaded.as_ref()?;
+                    p.play.clip_name(loaded)
+                });
+            current.unwrap_or("none").to_owned()
+        }),
+        act: Act::ClipSelect,
+        needs: Some(Needs::Placed),
         range: None,
     },
     action!(
@@ -623,14 +690,6 @@ pub static TOGGLES: &[Toggle] = &[
         "store read {}",
         m.lighting.store_read.name()
     )),
-    lighting!("key far", KeyFar, |m| format!(
-        "key far {}",
-        m.lighting.key_far.name()
-    )),
-    lighting!("key far mix", KeyFarMix, |m| format!(
-        "key far mix {}",
-        m.lighting.key_far_mix.name()
-    )),
     lighting!("light weights", LightWeights, |m| format!(
         "weights {}",
         m.lighting.light_weights.name()
@@ -665,7 +724,7 @@ pub static TOGGLES: &[Toggle] = &[
         press: Press::Menu,
         name: "far normal",
         group: Group::Look,
-        needs: None,
+        needs: Some(Needs::FaceNormals),
         number: None,
         row: HudRow::Look,
         get: |m| crate::LookPreset::far_normal_words(m.look.normal_mode, m.look.far_normal),
@@ -703,6 +762,16 @@ pub static TOGGLES: &[Toggle] = &[
         row: HudRow::Look,
         get: |m| m.bloom.words(),
         flip: |m, _| m.bloom.levels = crate::cli::settings::BloomArgs::next_levels(m.bloom.levels),
+    },
+    Toggle {
+        press: Press::Menu,
+        name: "water reflection",
+        group: Group::Look,
+        needs: None,
+        number: None,
+        row: HudRow::Look,
+        get: |m| format!("water reflection {}", m.water_reflection.name()),
+        flip: |m, _| m.water_reflection = m.water_reflection.next(),
     },
     Toggle {
         press: Press::Key(KeyCode::KeyU, None),
@@ -881,7 +950,7 @@ pub static TOGGLES: &[Toggle] = &[
         press: Press::Menu,
         name: "bounce",
         group: Group::Lights,
-        needs: None,
+        needs: Some(Needs::Light),
         number: None,
         row: HudRow::Lights,
         get: lights_words,
@@ -913,17 +982,6 @@ pub static TOGGLES: &[Toggle] = &[
         get: |m| format!("shadow ray {}", on(m.shadow_ray)),
         flip: |m, _| m.shadow_ray = !m.shadow_ray,
     },
-    diag!(
-        "penumbra",
-        |m| format!("penumbra {}", m.lighting.penumbra.name()),
-        |m| {
-            use svet_render::settings::Penumbra;
-            m.lighting.penumbra = match m.lighting.penumbra {
-                Penumbra::Approach => Penumbra::Disc,
-                Penumbra::Disc => Penumbra::Approach,
-            };
-        }
-    ),
     diag!(
         "sky normal",
         |m| format!("sky normal {}", m.lighting.sky_normal.name()),
@@ -983,11 +1041,6 @@ pub static TOGGLES: &[Toggle] = &[
             m.banner_at = now;
         },
     },
-    diag!(
-        "key cover",
-        |m| format!("key cover {}", m.lighting.key_cover.name()),
-        |m| m.lighting.key_cover = m.lighting.key_cover.next()
-    ),
     Toggle {
         press: Press::Menu,
         name: "time",
@@ -1044,22 +1097,32 @@ pub static TOGGLES: &[Toggle] = &[
         needs: None,
         number: Some(Number {
             step: |m, d| {
-                m.dig_radius =
-                    (m.dig_radius + i64::from(d) * DIG_STEP).clamp(DIG_RANGE.0, DIG_RANGE.1);
+                let (lo, hi) = m.dig_range();
+                m.dig_radius = (m.dig_radius + i64::from(d) * m.dig_step()).clamp(lo, hi);
             },
-            range: |_, _| {
-                let m = |r: i64| r as f64 / (10 * svet_world::FIXED_ONE) as f64;
-                format!("{:.1}..{:.1} m", m(DIG_RANGE.0), m(DIG_RANGE.1))
+            range: |m, _| {
+                let (lo, hi) = m.dig_range();
+                let to_m =
+                    |r: i64| r as f64 * f64::from(m.voxel_size) / svet_world::FIXED_ONE as f64;
+                format!("{:.1}..{:.1} m", to_m(lo), to_m(hi))
             },
         }),
         row: HudRow::Controls,
-        get: |m| {
-            format!(
-                "dig radius {:.1} m",
-                m.dig_radius as f64 / (10 * svet_world::FIXED_ONE) as f64
-            )
+        get: |m| format!("dig radius {:.1} m", m.dig_radius_m()),
+        flip: |m, _| {
+            let (_, hi) = m.dig_range();
+            m.dig_radius = (m.dig_radius + m.dig_step()).min(hi);
         },
-        flip: |m, _| m.dig_radius = (m.dig_radius + DIG_STEP).min(DIG_RANGE.1),
+    },
+    Toggle {
+        press: Press::Menu,
+        name: "place as",
+        group: Group::Structures,
+        needs: None,
+        number: None,
+        row: HudRow::Structures,
+        get: |m| format!("place as {}", m.place_as.name()),
+        flip: |m, _| m.place_as = m.place_as.other(),
     },
     Toggle {
         press: Press::Menu,

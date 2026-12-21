@@ -49,8 +49,7 @@ impl BakeQueue {
         let withdrawn: std::collections::HashSet<[i32; 3]> = ring
             .iter()
             .filter(|(c, slots)| {
-                !self.keys.open.contains(*c)
-                    && (self.dig_open.contains_key(*c) || slots.iter().any(|&s| touches(**c, s)))
+                self.dig_open.contains_key(*c) || slots.iter().any(|&s| touches(**c, s))
             })
             .map(|(c, _)| *c)
             .collect();
@@ -102,7 +101,7 @@ impl BakeQueue {
                 dug.push((c, near));
             }
         }
-        let classes = self.classes(run.world.materials());
+        let classes = self.classes(&run.world.materials());
         let listed = self.list_dug(run, &store.words, &boxes, &dug, &classes);
         for ((c, near), (faces, held, trace, ns)) in dug.into_iter().zip(listed) {
             self.held_trace.extend(trace);
@@ -185,7 +184,7 @@ impl BakeQueue {
                             .map(|k| i64::from((lo[k] - n[k]).max(n[k] - hi[k]).max(0)).pow(2))
                             .sum();
                         if gap2 <= i64::from(lr).pow(2) {
-                            let live = in_job.contains(&n) && !self.keys.open.contains(&n);
+                            let live = in_job.contains(&n);
                             if live {
                                 self.stale.insert(n, self.lp.stamp);
                             }
@@ -286,7 +285,7 @@ impl BakeQueue {
         // The dig jobs already pending or open count against the two slices; the rest of the
         // loop does not, so a dig never waits behind the queue's own depth.
         let mut left: u64 = self.lp.dig_samples_left(|c| self.dig_open.contains_key(c));
-        let classes = self.classes(run.world.materials());
+        let classes = self.classes(&run.world.materials());
         let record = self.record_words();
         // A dig's ring bakes at the near tier's count whatever its chunk's band: the eye is on
         // it (ADR-0080 rule 2).
@@ -379,7 +378,6 @@ impl BakeQueue {
                 kept_bricks: kept,
                 samples,
                 brick_samples: own_count,
-                key_only: false,
                 tier: 0,
                 class: if d.near {
                     JobClass::Ring1
@@ -490,13 +488,13 @@ impl BakeQueue {
         }
         let want = withdraw_for.saturating_sub(self.lp.free.len());
         if want > 0 {
-            let (dig_open, keys) = (&self.dig_open, &self.keys.open);
+            let dig_open = &self.dig_open;
             let mut out: Vec<(bool, usize, [i32; 3])> = self
                 .lp
                 .open
                 .iter()
                 .enumerate()
-                .filter(|(_, j)| !dig_open.contains_key(&j.coord.0) && !keys.contains(&j.coord.0))
+                .filter(|(_, j)| !dig_open.contains_key(&j.coord.0))
                 .map(|(k, j)| {
                     (
                         j.states.iter().any(|s| s.queued > 0),

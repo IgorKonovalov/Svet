@@ -17,7 +17,6 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("lighting.lamp_reach", "the library's default"),
     ("lighting.probe_move_blend", "the library's default"),
     ("lighting.bake_pool_bytes", "the library's default"),
-    ("lighting.key_step", "the library's default"),
     ("lighting.young_filter", "a menu entry's, luma at the start"),
     ("lighting.sky_history", "the library's default"),
     ("lighting.key_history", "the library's default"),
@@ -131,13 +130,9 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     let o = &mut a.outdoor;
     o.sky_rays = Some(l.sky_rays);
     o.light_history_far = Some(l.light_history_far);
-    o.penumbra = Some(l.penumbra);
-    o.key_far = l.key_far;
-    o.key_far_mix = l.key_far_mix;
     o.sky_normal = l.sky_normal;
     o.sky_bounce = l.sky_bounce;
     o.column_wait = l.column_wait;
-    o.key_cover = l.key_cover;
     o.entity_sun_shadow = l.entity_sun_shadow;
     if let svet_render::exposure::Exposure::Auto(auto) = l.exposure
         && base.exposure != l.exposure
@@ -162,6 +157,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     a.set_color_layers(s.color);
     a.look.bloom = crate::cli::settings::BloomArgs::of(s);
     a.look.aerial = s.aerial;
+    a.look.water_reflection = s.water_reflection;
     a.light_cap = s.light_cap;
     let b = &mut a.bake;
     b.slice = s.bake.slice;

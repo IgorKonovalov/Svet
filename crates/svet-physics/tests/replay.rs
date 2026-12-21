@@ -241,6 +241,7 @@ fn run_seed(seed: u64) -> (u64, u64, u64) {
         prefabs: prefabs.subset(log.prefab_ids()),
         ops: log,
         inputs: InputLog::new(),
+        materials: Vec::new(),
     };
     let bytes = file.encode();
     let decoded = LogFile::decode(&bytes).expect("LogFile decodes");

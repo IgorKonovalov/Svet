@@ -250,6 +250,10 @@ pub struct RenderSettings {
     /// ([`crate::sky::Sky::haze`], [`crate::sky::Sky::mist`]) applied; `Live`. Every profile
     /// turns it on; a [`crate::Frame`] starts with it off, so a frame renders as without it.
     pub aerial: bool,
+    /// How optical liquid surfaces compute their Fresnel reflection (ADR-0029); `Live`.
+    /// `Portable` uses `Sky`, `Floor`/`Performance`/`High` use `CoarseTrace`, and `Rich` uses
+    /// `FullTrace`.
+    pub water_reflection: WaterReflection,
 }
 
 impl Default for RenderSettings {
@@ -371,6 +375,7 @@ impl RenderSettings {
             bloom_knee: crate::frame::DEFAULT_BLOOM_KNEE,
             bloom_strength: crate::frame::DEFAULT_BLOOM_STRENGTH,
             aerial: true,
+            water_reflection: WaterReflection::CoarseTrace,
         };
         match p {
             Profile::Floor => floor,
@@ -384,6 +389,7 @@ impl RenderSettings {
                 let mut s = floor;
                 s.output_hint = Some([1280, 720]);
                 s.bloom_levels = 0;
+                s.water_reflection = WaterReflection::Sky;
                 s.look.translucent_layers = 2;
                 s.light_cap = 4;
                 s.lighting.lamp_bounce = false;
@@ -410,6 +416,7 @@ impl RenderSettings {
                 let mut s = floor;
                 s.color.ao_ramp = true;
                 s.bloom_levels = 5;
+                s.water_reflection = WaterReflection::FullTrace;
                 s
             }
         }
@@ -444,14 +451,9 @@ impl RenderSettings {
         ("lighting.sky_history", Live),
         ("lighting.key_history", Live),
         ("lighting.light_history_far", Live),
-        ("lighting.penumbra", Live),
-        ("lighting.key_far", Live),
-        ("lighting.key_far_mix", Live),
         ("lighting.sky_normal", Live),
         ("lighting.sky_bounce", Live),
         ("lighting.column_wait", Live),
-        ("lighting.key_step", Live),
-        ("lighting.key_cover", Live),
         ("lighting.entity_sun_shadow", Live),
         ("look.normal_mode", Live),
         ("look.view", Settle),
@@ -506,6 +508,7 @@ impl RenderSettings {
         ("bloom_knee", Live),
         ("bloom_strength", Live),
         ("aerial", Live),
+        ("water_reflection", Live),
     ];
 
     /// Each `set_*` of the crate (public or behind [`crate::Frame::apply_settings`]) that sets a field, and the fields it sets: a name, or a
@@ -540,6 +543,7 @@ impl RenderSettings {
         ("set_bloom_knee", &["bloom_knee"]),
         ("set_bloom_strength", &["bloom_strength"]),
         ("set_aerial", &["aerial"]),
+        ("set_water_reflection", &["water_reflection"]),
     ];
 
     /// Each `pub fn set_*` of the crate that is not a setting, and why.
@@ -568,6 +572,10 @@ impl RenderSettings {
         (
             "set_sky",
             "a per-frame input: the game's sky, its bodies moved by the game's clock",
+        ),
+        (
+            "set_liquid",
+            "a per-frame input: the metric Gerstner wave field driven by the app clock (ADR-0029)",
         ),
         (
             "set_sky_multiscatter",
@@ -617,6 +625,10 @@ impl RenderSettings {
             "a per-frame input: the entities marked, on the entity mirror",
         ),
         (
+            "set_ghosts",
+            "a per-frame input: semi-transparent placement ghosts, on the entity mirror",
+        ),
+        (
             "set_entity_displays",
             "a per-frame input: the entities drawn by display poses, on the frame and the entity mirror",
         ),
@@ -642,7 +654,7 @@ impl RenderSettings {
         ),
         (
             "set_material_styles",
-            "a per-material input: the consumer's render-side style of each material (SHADOW_AS_BRICK, SHADOW_ABSORB)",
+            "a per-material input: the consumer's render-side style of each material (SHADOW_AS_BRICK, SHADOW_ABSORB, SMOOTH_NORMAL)",
         ),
         (
             "set_material_colors",
@@ -835,6 +847,11 @@ impl RenderSettings {
             "bloom_strength" => s.bloom_strength *= 2.0,
             "bake_thread" => flip(&mut s.bake_thread),
             "aerial" => flip(&mut s.aerial),
+            "water_reflection" => other(
+                &mut s.water_reflection,
+                WaterReflection::CoarseTrace,
+                WaterReflection::Sky,
+            ),
             _ => return None,
         }
         Some(s)
@@ -931,8 +948,8 @@ fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
 fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
     use crate::exposure::Exposure;
     use crate::frame::{
-        EntityLight, HistoryKill, KeyFar, KeyFarMix, LightWeights, Penumbra, ShadowWalk, SkyNormal,
-        StoreRead, ToneMap, YoungFilter,
+        EntityLight, HistoryKill, LightWeights, ShadowWalk, SkyNormal, StoreRead, ToneMap,
+        YoungFilter,
     };
     match name {
         "exposure" => {
@@ -949,18 +966,9 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
         "candidates" => l.candidates = if l.candidates == 4 { 8 } else { 4 },
         "shadow_walk" => other(&mut l.shadow_walk, ShadowWalk::Full, ShadowWalk::Coarse),
         "light_history_far" => flip(&mut l.light_history_far),
-        "penumbra" => other(&mut l.penumbra, Penumbra::Disc, Penumbra::Approach),
-        "key_far" => other(&mut l.key_far, KeyFar::Baked, KeyFar::Column),
-        "key_far_mix" => other(&mut l.key_far_mix, KeyFarMix::Blend, KeyFarMix::Step),
         "sky_normal" => other(&mut l.sky_normal, SkyNormal::Face, SkyNormal::Smoothed),
         "sky_bounce" => l.sky_bounce = if l.sky_bounce == 0.0 { 0.3 } else { 0.0 },
         "column_wait" => flip(&mut l.column_wait),
-        "key_step" => l.key_step = if l.key_step == 3.0 { 6.0 } else { 3.0 },
-        "key_cover" => other(
-            &mut l.key_cover,
-            crate::frame::KeyCover::Off,
-            crate::frame::KeyCover::Ray,
-        ),
         "entity_sun_shadow" => other(
             &mut l.entity_sun_shadow,
             crate::frame::EntitySunShadow::Off,

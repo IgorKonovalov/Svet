@@ -140,7 +140,6 @@ impl QueueRead<'_> {
             ("provisional", q.provisional.contains(&c)),
             ("job_provisional", q.job_provisional.contains(&c)),
             ("provisional_due", q.provisional_due.contains(&c)),
-            ("keys", q.keys.holds(&c)),
             ("zeroed", q.zeroed.contains(&c)),
         ]
         .into_iter()
@@ -278,6 +277,5 @@ impl BakeQueue {
             && !self.dig_open.contains_key(&c)
             && !self.reach.contains(&c)
             && !self.partial_due.contains(&c)
-            && !self.keys.open.contains(&c)
     }
 }

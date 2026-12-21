@@ -6,7 +6,7 @@ use svet_app::Flow;
 use svet_render::glam::Vec3;
 use svet_world::{CHUNK_EDGE, ChunkCoord, FIXED_ONE, lod::ClipCoord};
 
-/// Autopilot: dig reach (30 m) and radius (1 m), flight speed (10 m/s) and leg length.
+/// Autopilot: dig reach (30 m) and radius (1 m), flight speed (10 m/s) and leg length at 10 cm.
 pub(crate) const PILOT_REACH: i64 = 300 * FIXED_ONE;
 
 pub(crate) const PILOT_RADIUS: i64 = 10 * FIXED_ONE;
@@ -15,8 +15,32 @@ pub(crate) const PILOT_SPEED: f32 = 100.0;
 
 pub(crate) const PILOT_LEG_SECS: f64 = 30.0;
 
-/// Outdoors the legs fly this far over the spawn (30 m).
+/// Outdoors the legs fly this far over the spawn (30 m at 10 cm).
 pub(crate) const PILOT_LIFT: f32 = 300.0;
+
+fn pilot_scale(voxel_size: f32) -> f32 {
+    svet_world::World::DEFAULT_VOXEL_SIZE / voxel_size
+}
+
+/// Autopilot flight speed in voxels/s for `voxel_size`-metre voxels (`10 m/s`).
+pub(crate) fn pilot_speed(voxel_size: f32) -> f32 {
+    PILOT_SPEED * pilot_scale(voxel_size)
+}
+
+/// Autopilot outdoor lift in voxels for `voxel_size`-metre voxels (`30 m`).
+pub(crate) fn pilot_lift(voxel_size: f32) -> f32 {
+    PILOT_LIFT * pilot_scale(voxel_size)
+}
+
+/// Autopilot dig reach in fixed units for `voxel_size`-metre voxels (`30 m`).
+pub(crate) fn pilot_reach(voxel_size: f32) -> i64 {
+    ((PILOT_REACH as f64 * f64::from(pilot_scale(voxel_size))).round() as i64).max(1)
+}
+
+/// Autopilot dig radius in fixed units for `voxel_size`-metre voxels (`1 m`).
+pub(crate) fn pilot_radius(voxel_size: f32) -> i64 {
+    ((PILOT_RADIUS as f64 * f64::from(pilot_scale(voxel_size))).round() as i64).max(1)
+}
 
 /// The autopilot's legs (`--autopilot`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -84,9 +84,9 @@ pub mod internals {
         LANDING_VIS, LANDING_VIS_FLAG,
     };
     pub use crate::bake::record::{
-        BRICK_WORDS, FADE_AT, FADE_CHAIN, FADE_FROM, FADE_SHAPE, KEY_BAKE_RAYS, KEY_SUN_AT,
-        SKY_BAKE_RAYS, SUMMARY_AT, fade_weight, record_dig_visibility, record_key_visibility,
-        record_sky_stale, record_tier, record_visibility, rgb9e5_unpack, tone_level,
+        BRICK_WORDS, FADE_AT, FADE_CHAIN, FADE_FROM, FADE_SHAPE, SKY_BAKE_RAYS, SUMMARY_AT,
+        fade_weight, record_dig_visibility, record_sky_stale, record_sky_tint,
+        record_sky_tint_baked, record_tier, record_visibility, rgb9e5_unpack, tone_level,
         unpack_direction,
     };
     pub use crate::color::{COLOR_WGSL, color_probe_source};
@@ -146,8 +146,9 @@ pub use camera::{Camera, View};
 pub use device::{DeviceError, DevicePreference, LimitsError, headless_device};
 pub use entities::{DisplayPose, EntityMirror, EntityUploadError, Mark, ModelHandle};
 pub use frame::{
-    EntityLight, FRAME_PASSES, Frame, FrameInput, Light, LightStore, LightStoreMut, MAX_LIGHTS,
-    ModuleOverrides, PassTimer, RasterDrawn, Reloaded, SHADER_MODULES, ShaderError, SunTermRun,
+    EntityLight, FRAME_PASSES, Frame, FrameInput, Light, LightStore, LightStoreMut, LiquidParams,
+    MAX_LIGHTS, ModuleOverrides, PassTimer, RasterDrawn, Reloaded, SHADER_MODULES, ShaderError,
+    SunTermRun, Wave,
 };
 pub use gpu_world::{
     FarStats, GpuWorld, GpuWorldConfig, GpuWorldError, ImageHook, ImageHookStats, MirrorBudget,

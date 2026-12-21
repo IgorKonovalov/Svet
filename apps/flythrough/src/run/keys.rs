@@ -6,7 +6,6 @@ use crate::entities::belt;
 use crate::fly::Walk;
 use crate::hud::menu::{Activated, AudioView, RunView};
 use crate::hud::{self};
-use crate::lights;
 use crate::logic::DigInput;
 use crate::logic::REACH;
 use crate::path::Drive;
@@ -80,6 +79,7 @@ impl Run {
     /// order, withdrawal, budget, full-first radius, missing light and reach, kept in `args`
     /// for the frame and the readings.
     pub(crate) fn apply_modes(&mut self, before: &hud::Modes) {
+        self.bump_state_gen();
         // The badge counts the fields off the profile again on the next frame.
         self.hud.window.off_profile = None;
         // The bloom's settings: the frame takes them each frame; the notice names the change.
@@ -162,6 +162,7 @@ impl Run {
     /// flip that leaves the row as it was says its line in the notice), a number stepped, an
     /// action run as its bind runs it, or an unavailable entry's reason said.
     pub(crate) fn menu_act(&mut self, a: Activated) {
+        self.bump_state_gen();
         match a {
             Activated::Toggle(t) => {
                 let before = self.modes.clone();
@@ -264,11 +265,17 @@ impl Run {
     /// `4` and `6` drop, remove and fire nothing and `East` knocks nothing. No digit enters
     /// the mode.
     pub(crate) fn handle_input(&mut self, input: &Input) {
-        let placing = self.modes.walkers.belt.on;
+        let placing_light = self.modes.light_place;
+        let placing = self.modes.walkers.belt.on || placing_light.is_some();
         self.toggle_keys(input);
         let now = ms_since(self.start);
-        let lines = self.scroll.add(input.scroll());
+        let lines = if input.button_held(MouseButton::Right) {
+            0
+        } else {
+            self.scroll.add(input.scroll())
+        };
         if lines != 0 {
+            self.modes.light_place = None;
             self.fill_belt();
             let belt = &mut self.modes.walkers.belt;
             if belt.on {
@@ -282,9 +289,16 @@ impl Run {
         let l2 = trigger_pressed(&mut self.triggers[0], input.axis(Axis::TriggerL));
         let (left, right) = (
             input.clicked(MouseButton::Left),
-            input.clicked(MouseButton::Right),
+            !self.embedded && input.clicked(MouseButton::Right),
         );
-        if placing {
+        if let Some(kind) = placing_light {
+            if left || r2 || input.pressed(KeyCode::KeyE) {
+                self.place_light_wall(kind);
+            }
+            if right || l2 || input.pad_pressed(PadButton::East) {
+                self.end_placement("light placement off");
+            }
+        } else if placing {
             for (s, &k) in BELT_KEYS.iter().enumerate() {
                 if input.pressed(k) {
                     self.modes.walkers.belt.select(s, now);
@@ -327,6 +341,7 @@ impl Run {
 
     /// Runs `act`: the run's method an action's bind and its menu entry both call.
     pub(crate) fn act(&mut self, act: Act) {
+        self.bump_state_gen();
         // An action may move a setting: the badge counts again on the next frame.
         self.hud.window.off_profile = None;
         match act {
@@ -380,12 +395,14 @@ impl Run {
                     self.say("turn: in placement mode only");
                 }
             }
+            Act::LightPicker => self.cycle_light_place(),
             Act::DropLight
             | Act::Remove
             | Act::FireLight
             | Act::RemoveAimed
             | Act::WalkersWalk
             | Act::EyeLights
+            | Act::ClipSelect
             | Act::ClipBack
             | Act::ClipOn
             | Act::ClipPause => {
@@ -490,6 +507,9 @@ impl Run {
     /// Arming shows the overlay and the profiler page, whose state row says so.
     pub(crate) fn arm_freeze(&mut self, on: bool) {
         self.hud.armed = on;
+        if !on {
+            self.hud.profiler_arm_threshold_ms = None;
+        }
         self.modes.diag.profiler_armed = on;
         if on {
             self.show_page(crate::hud::pages::Page::Perf);
@@ -499,16 +519,43 @@ impl Run {
         }
     }
 
-    /// While armed, a frame of `ms` (the frame just closed) over the frame's line freezes the
+    /// Idle-proof armed spike check: ignores warm-up transition frames after `ArmOverMs` and
+    /// skips editor idle-sleep intervals (`wall_ms >= 80 ms` while active CPU/GPU work stayed
+    /// under one 60 Hz frame) before forwarding to [`Self::freeze_if_over`].
+    pub(crate) fn freeze_if_over_active(&mut self, wall_ms: f32, active_ms: f32) {
+        if !self.hud.armed {
+            return;
+        }
+        if self.hud.profiler_arm_warmup > 0 {
+            self.hud.profiler_arm_warmup -= 1;
+            return;
+        }
+        if wall_ms >= 80.0 && active_ms > 0.0 && active_ms < 16.7 {
+            return;
+        }
+        self.freeze_if_over(wall_ms);
+    }
+
+    /// While armed, a frame of `ms` (the frame just closed) over the armed threshold freezes the
     /// profiler with the pick on the newest frame over the line.
     pub(crate) fn freeze_if_over(&mut self, ms: f32) {
-        let line = crate::hud::profiler_page::frame_line_ms() as f32;
+        let line = self
+            .hud
+            .profiler_arm_threshold_ms
+            .unwrap_or_else(|| crate::hud::profiler_page::frame_line_ms() as f32);
         if !self.hud.armed || ms <= line {
             return;
         }
-        self.freeze_with(freeze::freeze());
-        if let Some(f) = self.hud.frozen.as_mut() {
-            f.pick_newest_over(line);
+        if crate::profiler::BUILT {
+            self.freeze_with(freeze::freeze());
+            if let Some(f) = self.hud.frozen.as_mut() {
+                f.pick_newest_over(line);
+            }
+        } else {
+            self.hud.armed = false;
+            self.hud.profiler_arm_threshold_ms = None;
+            self.modes.diag.profiler_armed = false;
+            self.hud.profiler_ring.pause(true);
         }
     }
 
@@ -521,6 +568,7 @@ impl Run {
             Some(f) => {
                 let at = f.at();
                 self.hud.frozen = Some(f);
+                self.hud.profiler_ring.pause(true);
                 self.show_page(crate::hud::pages::Page::Perf);
                 self.modes.diag.profiler_frozen = Some(at);
                 // The profiler page's row names the freeze in the window; stdout keeps the
@@ -532,6 +580,7 @@ impl Run {
             }
             None => {
                 freeze::resume();
+                self.hud.profiler_ring.pause(false);
                 let was = self.hud.frozen.take().is_some();
                 self.modes.diag.profiler_frozen = None;
                 self.say(match (crate::profiler::BUILT, was) {
@@ -540,6 +589,93 @@ impl Run {
                     (true, false) => "profiler: no frames to freeze",
                 });
             }
+        }
+    }
+
+    /// Builds a typed in-process [`svet_runtime::profiler::ProfilerSnapshot`] from the active
+    /// puffin ring (when compiled with `feature = "profiler"`) or the pre-allocated clock/GPU
+    /// pass ring otherwise (ADR-0126).
+    pub(crate) fn profiler_snapshot(
+        &self,
+        egui_gpu_ms: Option<f32>,
+    ) -> svet_runtime::profiler::ProfilerSnapshot {
+        let armed = self.hud.armed.then(|| {
+            self.hud
+                .profiler_arm_threshold_ms
+                .unwrap_or_else(|| crate::hud::profiler_page::frame_line_ms() as f32)
+        });
+        let frozen = self.hud.frozen.is_some() || self.hud.profiler_ring.is_paused();
+        if let Some(snap) = crate::profiler::snapshot_profiler(egui_gpu_ms, frozen, armed)
+            && !snap.frames.is_empty()
+        {
+            return snap;
+        }
+        self.hud.profiler_ring.to_snapshot(egui_gpu_ms, armed)
+    }
+
+    /// Applies one in-process [`svet_runtime::profiler::ProfilerControl`] command from an
+    /// embedding editor without touching the ASCII protocol (ADR-0126).
+    pub(crate) fn profiler_control(
+        &mut self,
+        cmd: svet_runtime::profiler::ProfilerControl,
+    ) -> Result<Option<std::path::PathBuf>, String> {
+        use svet_runtime::profiler::ProfilerControl;
+        match cmd {
+            ProfilerControl::Freeze => {
+                self.hud.armed = false;
+                self.hud.profiler_arm_threshold_ms = None;
+                self.hud.profiler_arm_warmup = 0;
+                self.modes.diag.profiler_armed = false;
+                self.hud.profiler_ring.pause(true);
+                if crate::profiler::BUILT {
+                    let dump = freeze::freeze();
+                    if let Some(f) = dump.as_ref().and_then(freeze::Frozen::of) {
+                        self.modes.diag.profiler_frozen = Some(f.at());
+                        self.hud.frozen = Some(f);
+                    }
+                }
+                Ok(None)
+            }
+            ProfilerControl::ArmOverMs(threshold_ms) => {
+                let skip = u8::from(self.frame > 0);
+                self.hud.armed = true;
+                self.hud.profiler_arm_threshold_ms = Some(threshold_ms);
+                self.hud.profiler_arm_warmup = if self.frame > 0 { 2 } else { 0 };
+                self.modes.diag.profiler_armed = true;
+                self.hud.profiler_ring.clear_and_skip(skip);
+                self.hud.profiler_ring.pause(false);
+                if crate::profiler::BUILT {
+                    freeze::clear_and_skip(skip);
+                    freeze::resume();
+                    self.hud.frozen = None;
+                    self.modes.diag.profiler_frozen = None;
+                }
+                Ok(None)
+            }
+            ProfilerControl::Disarm => {
+                self.hud.armed = false;
+                self.hud.profiler_arm_threshold_ms = None;
+                self.hud.profiler_arm_warmup = 0;
+                self.modes.diag.profiler_armed = false;
+                Ok(None)
+            }
+            ProfilerControl::Resume => {
+                let skip = u8::from(self.frame > 0);
+                self.hud.armed = false;
+                self.hud.profiler_arm_threshold_ms = None;
+                self.hud.profiler_arm_warmup = 0;
+                self.modes.diag.profiler_armed = false;
+                self.hud.profiler_ring.clear_and_skip(skip);
+                self.hud.profiler_ring.pause(false);
+                if crate::profiler::BUILT {
+                    freeze::clear_and_skip(skip);
+                    freeze::resume();
+                    self.hud.frozen = None;
+                    self.modes.diag.profiler_frozen = None;
+                }
+                Ok(None)
+            }
+            ProfilerControl::ExportDump => freeze::dump_now(freeze::epoch_secs()).map(Some),
         }
     }
 
@@ -615,6 +751,7 @@ impl Run {
         let ghosts = [
             w.preview.as_ref().map(|p| p.id),
             w.frame.as_ref().map(|f| f.id),
+            w.overlay.as_ref().map(|o| o.id),
         ];
         w.aimed = w
             .set
@@ -690,6 +827,7 @@ impl Run {
                 }
             }
             Act::RemoveAimed => self.modes.walkers.remove_aimed(),
+            Act::ClipSelect => self.modes.walkers.cycle_clip(1),
             Act::ClipBack | Act::ClipOn | Act::ClipPause
                 if self.modes.walkers.belt.on && self.modes.walkers.preview.is_some() =>
             {
@@ -715,7 +853,9 @@ impl Run {
                 }
             }
             Act::FireLight => {
-                let hit = self.surface_along_view(lights::SHOT_RANGE).map(|(t, _)| t);
+                let hit = self
+                    .surface_along_view(self.modes.lights.shot_range())
+                    .map(|(t, _)| t);
                 match self.modes.lights.fire(lamp, eye, fwd, hit) {
                     Ok(()) => {
                         self.modes.walkers.newest.push(false);

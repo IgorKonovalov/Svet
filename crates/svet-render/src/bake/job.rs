@@ -36,14 +36,9 @@ pub(super) struct FaceState {
     pub(super) done: bool,
     /// Its samples below this index each draw a sky ray (ADR-0070); 0 under no sky.
     pub(super) sky_n: u32,
-    /// Of those read back, the rays that reached the sky.
-    pub(super) sky_open: u32,
-    /// Its samples below this index each draw a key light ray (ADR-0079); 0 with no key light.
-    pub(super) key_n: u32,
-    /// Of those read back, the rays that reached the key light's disc.
-    pub(super) key_open: u32,
-    /// A key-only job's face ([`Job::key_only`]): its samples draw the key ray alone.
-    pub(super) key_only: bool,
+    /// Of those read back, the continuous RGB transmittance sum of rays that reached the sky
+    /// (ADR-0131).
+    pub(super) sky_open: [f64; 3],
 }
 
 pub(super) fn lum3(c: [f64; 3]) -> f64 {
@@ -51,16 +46,13 @@ pub(super) fn lum3(c: [f64; 3]) -> f64 {
 }
 
 impl FaceState {
-    /// The share of its sky rays read back that reached the sky; `None` with none drawn.
-    pub(super) fn sky_fraction(&self) -> Option<f64> {
+    /// The mean RGB sky transmittance of the sky rays read back; `None` with none drawn.
+    pub(super) fn sky_rgb(&self) -> Option<[f64; 3]> {
         let drawn = self.n.min(self.sky_n);
-        (drawn > 0).then(|| f64::from(self.sky_open) / f64::from(drawn))
-    }
-
-    /// The share of its key light rays read back that reached the disc; `None` with none drawn.
-    pub(super) fn key_fraction(&self) -> Option<f64> {
-        let drawn = self.n.min(self.key_n);
-        (drawn > 0).then(|| f64::from(self.key_open) / f64::from(drawn))
+        (drawn > 0).then(|| {
+            self.sky_open
+                .map(|c| (c / f64::from(drawn)).clamp(0.0, 1.0))
+        })
     }
 
     pub(super) fn kept(&self, clamp: bool) -> [f64; 3] {
@@ -83,12 +75,11 @@ impl FaceState {
         w[0] = self.voxel[0] as u32;
         w[1] = self.voxel[1] as u32;
         w[2] = self.voxel[2] as u32;
-        w[3] = u32::from(self.face) | if self.key_only { FACE_KEY_ONLY } else { 0 };
+        w[3] = u32::from(self.face);
         w[4] = first;
         w[5] = samples;
         w[17] = slot as u32;
         w[19] = self.sky_n;
-        w[21] = self.key_n;
         w
     }
 
@@ -140,8 +131,9 @@ impl FaceState {
             self.best = best;
             self.material = out[14] as u16;
         }
-        self.sky_open += out[18];
-        self.key_open += out[20];
+        self.sky_open[0] += f64::from(f32::from_bits(out[18]));
+        self.sky_open[1] += f64::from(f32::from_bits(out[20]));
+        self.sky_open[2] += f64::from(f32::from_bits(out[21]));
         self.n += samples;
     }
 }
@@ -156,21 +148,6 @@ pub(crate) struct BakeRun<'a> {
     /// The bake's sky rays (ADR-0070): 0 with no sky set, else [`BAKE_SKY_ON`] with the frame's
     /// coarse-shadow and shadow-style bits ([`BAKE_SKY_COARSE`], [`BAKE_SKY_STYLES`]).
     pub sky: u32,
-    /// The key light the bake draws its key rays toward (ADR-0079): its unit direction and
-    /// angular radius; `None` with no key light above the horizon, and the key words stay 0.
-    pub key: Option<([f32; 3], f32)>,
-}
-
-/// The key light a bake draws its key rays toward ([`BakeRun::key`]): the sky's `key` under
-/// [`crate::settings::KeyFar::Baked`] alone, the one setting whose light pass reads the baked
-/// key words; none under the others, so a record's key words stay 0
-/// ([`crate::bake::KEY_BAKED`] clear) and the queue opens no key-only re-bake. Switched to `Baked`, every block's sun stamp reads none and
-/// the re-key's scan marks it ([`crate::bake::queue`]'s `key_turned`).
-pub(crate) fn bake_key_of(
-    key_far: crate::settings::KeyFar,
-    key: Option<([f32; 3], f32)>,
-) -> Option<([f32; 3], f32)> {
-    key.filter(|_| key_far == crate::settings::KeyFar::Baked)
 }
 
 /// [`BakeRun::sky`]'s bits, `BakeJob.sky` in `bake.wgsl`.
@@ -194,10 +171,6 @@ pub(crate) struct Job {
     /// A brick direction's samples at the brick level for this job alone (the live queue's coarse
     /// pass); `None` the settings' [`BakeSettings::brick_samples`].
     pub brick_samples: Option<u32>,
-    /// A key-only re-bake (ADR-0079): every brick record is kept (`kept_bricks` holds them all)
-    /// but its two key visibility words, which its faces' key rays draw again; no emissive
-    /// sample and no sky ray is drawn.
-    pub key_only: bool,
     /// The record's tier bits ([`TIER_SHIFT`]): 0 at the settings' count (the near tier),
     /// [`TIER_MID`] or [`TIER_FAR`] at the live queue's lesser counts (ADR-0080).
     pub tier: u8,
@@ -219,10 +192,6 @@ pub(crate) enum JobClass {
     /// Any other dig job (a split chunk's ring 2, a ring chunk the box did not touch).
     Dig,
 }
-
-/// The entry's `face` word's flag (`BakeFace.face` in `bake.wgsl`): a key-only job's face,
-/// whose samples draw the key ray alone.
-pub(crate) const FACE_KEY_ONLY: u32 = 1 << 8;
 
 /// Brick records a re-baked ring job keeps, by brick slot.
 pub(crate) type KeptBricks = std::collections::HashMap<u16, Vec<u32>>;
@@ -264,7 +233,7 @@ pub(crate) fn run(
     settings: &BakeSettings,
     progress: &mut dyn FnMut(&BakeProgress),
 ) -> Result<BakeReport, BakeError> {
-    let classes = face_classes(run.world.materials());
+    let classes = face_classes(&run.world.materials());
     // The list, first: the pool's blocks are known before a sample is drawn.
     let mut listed = list_extent(run.world, extent, &classes);
     if settings.probe().reversed {
@@ -298,7 +267,6 @@ pub(crate) fn run(
                 kept_bricks: KeptBricks::new(),
                 samples: 0,
                 brick_samples: None,
-                key_only: false,
                 tier: 0,
                 class: JobClass::Other,
             };
@@ -381,7 +349,7 @@ pub(crate) fn rebake(
         return Ok(DigReport::default());
     };
     let ring = dig_ring(boxes, piece);
-    let classes = face_classes(run.world.materials());
+    let classes = face_classes(&run.world.materials());
     let mut jobs = Vec::new();
     let mut end = store.end_words;
     let mut bricks = 0u64;
@@ -410,7 +378,6 @@ pub(crate) fn rebake(
             kept_bricks,
             samples: 0,
             brick_samples: None,
-            key_only: false,
             tier: 0,
             class: JobClass::Other,
         });

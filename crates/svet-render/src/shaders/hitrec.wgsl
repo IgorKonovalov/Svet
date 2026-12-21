@@ -22,10 +22,18 @@ const HIT_INSTANCE_SHIFT: u32 = 6u;
 // A world hit's far field level (bits 7..8, far_field.wgsl): 0 near.
 const HIT_LEVEL_SHIFT: u32 = 7u;
 
-// A far record's key lit value from the store (bits 9..15, far_field.wgsl), in HIT_LIT_MAX
-// steps.
-const HIT_LIT_SHIFT: u32 = 9u;
-const HIT_LIT_MAX: f32 = 127.0;
+// World hit flags for optical liquids (ADR-0029), valid only when `HIT_ENTITY == 0`:
+// bit 9: primary ray bent by Snell refraction at a liquid surface;
+// bit 10: hit lies beneath a liquid span.
+const HIT_REFRACTED: u32 = 512u;
+const HIT_UNDER_LIQUID: u32 = 1024u;
+
+// Per-pixel liquid record flags stored in the upper 16 bits of `liquid_rec.w` (ADR-0029).
+const LIQ_PRESENT: u32 = 65536u;
+const LIQ_SUBMERGED: u32 = 131072u;
+const LIQ_TIR: u32 = 262144u;
+const LIQ_FAR_WATER: u32 = 524288u;
+const LIQ_FLOOR_FOUND: u32 = 1048576u;
 
 // The store's words (`bake::Store`): three unused words, the window's origin and size in
 // chunks, the flags, then a word per window chunk, its block's first word or 0. A block is 512
@@ -166,13 +174,16 @@ struct HitRecord {
     instance: u32,
     // The far field's level of a world hit (0 near, 1 to 3 a clip level).
     level: u32,
-    // A far record's key lit value read from the store in the hit pass; -1 for any other hit.
-    lit: f32,
+    // World hit reached through Snell refraction at a liquid surface (`HIT_REFRACTED`).
+    refracted: bool,
+    // World hit lying under a liquid span (`HIT_UNDER_LIQUID`).
+    under_liquid: bool,
 };
 
 fn unpack_hit(pos: vec4<f32>, info: vec4<u32>) -> HitRecord {
     let flags = info.w;
-    let level = select((flags >> HIT_LEVEL_SHIFT) & 3u, 0u, (flags & HIT_ENTITY) != 0u);
+    let is_ent = (flags & HIT_ENTITY) != 0u;
+    let level = select((flags >> HIT_LEVEL_SHIFT) & 3u, 0u, is_ent);
     return HitRecord(
         (flags & HIT_FOUND) != 0u,
         (flags & HIT_TRANSLUCENT) != 0u,
@@ -181,15 +192,59 @@ fn unpack_hit(pos: vec4<f32>, info: vec4<u32>) -> HitRecord {
         pos.xyz,
         pos.w,
         octa16_decode(info.xy),
-        (flags & HIT_ENTITY) != 0u,
-        // A world hit's bits from HIT_INSTANCE_SHIFT stop below HIT_LIT_SHIFT: its level.
-        select(
-            (flags & ((1u << HIT_LIT_SHIFT) - 1u)) >> HIT_INSTANCE_SHIFT,
-            flags >> HIT_INSTANCE_SHIFT,
-            (flags & HIT_ENTITY) != 0u,
-        ),
+        is_ent,
+        select(0u, flags >> HIT_INSTANCE_SHIFT, is_ent),
         level,
-        select(-1.0, f32(flags >> HIT_LIT_SHIFT) / HIT_LIT_MAX, level > 0u),
+        !is_ent && (flags & HIT_REFRACTED) != 0u,
+        !is_ent && (flags & HIT_UNDER_LIQUID) != 0u,
+    );
+}
+
+// Per-pixel liquid surface record packed into `vec4<u32>` (`16 B/px`, ADR-0029):
+//   x = bitcast<u32>(t_s)          distance along the primary ray to the liquid surface (voxels)
+//   y = bitcast<u32>(span_vox)     path length through liquid voxels along the refracted ray
+//   z = octa16_encode(n_s)         surface shading normal (two snorm16 packed in lo/hi halves)
+//   w = material | flags           material id in bits 0..16, LIQ_* flags in bits 16..32
+struct LiquidRec {
+    present: bool,
+    submerged: bool,
+    tir: bool,
+    far_water: bool,
+    floor_found: bool,
+    t_s: f32,
+    span_vox: f32,
+    n: vec3<f32>,
+    material: u32,
+};
+
+fn pack_liquid_rec(t_s: f32, span_vox: f32, n: vec3<f32>, material: u32, flags: u32) -> vec4<u32> {
+    let enc = octa16_encode(n);
+    return vec4<u32>(
+        bitcast<u32>(t_s),
+        bitcast<u32>(span_vox),
+        (enc.x & 0xFFFFu) | ((enc.y & 0xFFFFu) << 16u),
+        (material & 0xFFFFu) | (flags & 0xFFFF0000u),
+    );
+}
+
+fn unpack_liquid_rec(raw: vec4<u32>) -> LiquidRec {
+    let flags = raw.w & 0xFFFF0000u;
+    let present = (flags & LIQ_PRESENT) != 0u;
+    let n = select(
+        vec3<f32>(0.0, 0.0, 1.0),
+        octa16_decode(vec2<u32>(raw.z & 0xFFFFu, raw.z >> 16u)),
+        present,
+    );
+    return LiquidRec(
+        present,
+        (flags & LIQ_SUBMERGED) != 0u,
+        (flags & LIQ_TIR) != 0u,
+        (flags & LIQ_FAR_WATER) != 0u,
+        (flags & LIQ_FLOOR_FOUND) != 0u,
+        bitcast<f32>(raw.x),
+        bitcast<f32>(raw.y),
+        n,
+        raw.w & 0xFFFFu,
     );
 }
 
@@ -279,15 +334,6 @@ fn light_ramp_far(rec: HitRecord) -> f32 {
 // reads the store at the world faces around it (temporal.wgsl).
 fn entity_reads_store(rec: HitRecord) -> bool {
     return rec.found && rec.entity && (params.lighting & LIGHTING_ENTITY_WORLD) != 0u;
-}
-
-// Whether the key ray cast at hit `rec` is the approach penumbra's (LIGHTING_PENUMBRA_APPROACH,
-// ADR-0079): not at a cube face under LIGHTING_KEY_COLUMN, where no key ray is cast for the
-// penumbra (ADR-0084): a ray cast there is the disc's, and `approach` scores the near cover
-// ray alone (`key_cover_near`). An entity keeps it.
-fn key_approach_at(rec: HitRecord) -> bool {
-    return (params.lighting & LIGHTING_PENUMBRA_APPROACH) != 0u
-        && !((params.lighting & LIGHTING_KEY_COLUMN) != 0u && reads_store(rec) && !rec.entity);
 }
 
 // The voxel behind hit point `p` with face normal `nf`.

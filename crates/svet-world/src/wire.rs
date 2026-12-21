@@ -87,10 +87,12 @@ pub const ERROR_NOT_RESIDENT: u8 = 1;
 pub const ERROR_OUT_OF_RANGE: u8 = 2;
 /// Error tag of [`EditError::UnknownPrefab`]: the id `u64` follows.
 pub const ERROR_UNKNOWN_PREFAB: u8 = 3;
+/// Error tag of [`EditError::MaterialCapacity`]: `current`, `requested`, `limit` as 3 × `u32`.
+pub const ERROR_MATERIAL_CAPACITY: u8 = 4;
 /// Error tag of [`EditError::NoDynamics`]: no payload follows.
-pub const ERROR_NO_DYNAMICS: u8 = 4;
+pub const ERROR_NO_DYNAMICS: u8 = 5;
 /// Error tag of [`EditError::UnknownBody`]: the body id `u32` follows.
-pub const ERROR_UNKNOWN_BODY: u8 = 5;
+pub const ERROR_UNKNOWN_BODY: u8 = 6;
 
 /// Why bytes did not decode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -135,6 +137,12 @@ pub enum WireError {
         /// The entry's byte offset.
         at: usize,
     },
+    /// A material table or row record at `at` whose count exceeds `MAX_MATERIALS` or whose name
+    /// is not valid UTF-8.
+    InvalidMaterial {
+        /// The entry's byte offset.
+        at: usize,
+    },
     /// Reading or writing the underlying stream failed.
     Io(std::io::ErrorKind),
 }
@@ -162,6 +170,9 @@ impl std::fmt::Display for WireError {
                     f,
                     "the prefab in the entry at offset {at} has a size out of range"
                 )
+            }
+            Self::InvalidMaterial { at } => {
+                write!(f, "invalid material record at offset {at}")
             }
             Self::Io(k) => write!(f, "i/o error: {k}"),
         }
@@ -896,6 +907,16 @@ pub fn encode_error(out: &mut Vec<u8>, e: &EditError) {
                 .expect("every field is listed");
             w.u8(i as u8 + 1);
         }
+        EditError::MaterialCapacity {
+            current,
+            requested,
+            limit,
+        } => {
+            w.u8(ERROR_MATERIAL_CAPACITY);
+            w.u32(*current);
+            w.u32(*requested);
+            w.u32(*limit);
+        }
         EditError::NoDynamics => w.u8(ERROR_NO_DYNAMICS),
         EditError::UnknownBody(id) => {
             w.u8(ERROR_UNKNOWN_BODY);
@@ -917,6 +938,11 @@ pub fn decode_error(r: &mut Reader<'_>) -> Result<EditError, WireError> {
                 .ok_or(WireError::UnknownKind(k))?;
             Ok(EditError::OutOfRange { what: *what })
         }
+        ERROR_MATERIAL_CAPACITY => Ok(EditError::MaterialCapacity {
+            current: r.u32()?,
+            requested: r.u32()?,
+            limit: r.u32()?,
+        }),
         ERROR_NO_DYNAMICS => Ok(EditError::NoDynamics),
         ERROR_UNKNOWN_BODY => Ok(EditError::UnknownBody(r.u32()?)),
         k => Err(WireError::UnknownKind(k)),

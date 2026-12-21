@@ -54,7 +54,10 @@ impl World {
         if columns.is_empty() {
             return Ok(RemoveResult::default());
         }
-        let spare = |m: MaterialId| self.materials.is_indestructible(m);
+        let mats = read(&self.materials);
+        let has_liquid = mats.has_liquid();
+        let is_liquid = |m: MaterialId| has_liquid && mats.is_liquid(m);
+        let spare = |m: MaterialId| mats.is_indestructible(m) || is_liquid(m);
         let carved = |m: MaterialId| m != AIR && !spare(m);
 
         // Scan every column first, so a non-resident chunk fails the op before any write.
@@ -72,12 +75,12 @@ impl World {
                 }
             }
             let Some(lowest) = lowest else { continue };
-            stage.column(&snap, &mut reader, *xy, n, lowest, &spare)?;
+            stage.column(&snap, &mut reader, *xy, n, lowest, &spare, &is_liquid)?;
         }
 
         let mut compose = Compose::<B>::new(&snap, &spare);
         // `removed` also holds the bounds of the carved and the rubble voxels.
-        let mut removed = Tally::new(self.materials.len());
+        let mut removed = Tally::new(mats.len());
         let mut touched = BTreeSet::new();
         for (&[cx, cy], zs) in &snap.stacks {
             for &cz in zs {
@@ -114,9 +117,11 @@ impl World {
         }
         let placed = stage.write(
             &snap,
+            &mats,
             &mut reader,
             &mut compose,
             &spare,
+            &is_liquid,
             &mut touched,
             &mut removed,
         );

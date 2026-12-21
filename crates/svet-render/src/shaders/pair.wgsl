@@ -41,91 +41,14 @@ fn column_estimate(p: vec3<f32>, n: vec3<f32>) -> f32 {
     return select(0.0, 1.0, above_column(p + n * SEED_LIFT));
 }
 
-// The far estimate where no record answers (ADR-0084, `Lighting::key_cover`), its source
-// (KEY_SRC_HORIZON) in y: the column horizon at hit `p` with face normal `nf`
-// (`key_horizon_at`), or, where the light pass read a near cover answer (`near`, from
-// `key_cover_near`, already the larger of the horizon and its ray; -1 where it read none), that
-// answer.
-fn key_cover_far(p: vec3<f32>, nf: vec3<f32>, near: f32) -> vec2<f32> {
-    if (near >= 0.0) {
-        return vec2<f32>(near, f32(KEY_SRC_HORIZON));
-    }
-    return vec2<f32>(key_horizon_at(p, nf), f32(KEY_SRC_HORIZON));
-}
-
-// The key slot (the pair's g) at a pixel where the light pass cast no key ray holds the far
-// estimate tagged by its source, so the next frame tells a source's switch from the source's
-// own motion; a cast pixel's g is the ray's running mean, in 0 to 1 (atrous.wgsl pools it).
-// A record's value `v` is stored as `KEY_TAG_RECORD - v` (-2 to -1), the horizon's as
-// `KEY_TAG_HORIZON + v` (2 to 3), a value in a landing's fade as `KEY_TAG_FADE + v` (4 to 5).
-// A reprojected slot between the ranges (taps of two kinds blended) reads as no history.
-const KEY_TAG_RECORD: f32 = -1.0;
-const KEY_TAG_HORIZON: f32 = 2.0;
-const KEY_TAG_FADE: f32 = 4.0;
-const KEY_SRC_MEAN: u32 = 0u;
-const KEY_SRC_RECORD: u32 = 1u;
-const KEY_SRC_HORIZON: u32 = 2u;
-const KEY_SRC_FADE: u32 = 3u;
-const KEY_SRC_NONE: u32 = 4u;
-
-// Slot `y`'s value in x and its source (`KEY_SRC_*`, as f32) in y; KEY_SRC_NONE between ranges.
-fn key_slot_decode(y: f32) -> vec2<f32> {
-    let e = 1.0 / 512.0;
-    if (y >= -e && y <= 1.0 + e) {
-        return vec2<f32>(clamp(y, 0.0, 1.0), f32(KEY_SRC_MEAN));
-    }
-    if (y >= -2.0 - e && y <= -1.0 + e) {
-        return vec2<f32>(clamp(KEY_TAG_RECORD - y, 0.0, 1.0), f32(KEY_SRC_RECORD));
-    }
-    if (y >= KEY_TAG_HORIZON - e && y <= KEY_TAG_HORIZON + 1.0 + e) {
-        return vec2<f32>(clamp(y - KEY_TAG_HORIZON, 0.0, 1.0), f32(KEY_SRC_HORIZON));
-    }
-    if (y >= KEY_TAG_FADE - e && y <= KEY_TAG_FADE + 1.0 + e) {
-        return vec2<f32>(clamp(y - KEY_TAG_FADE, 0.0, 1.0), f32(KEY_SRC_FADE));
-    }
-    return vec2<f32>(0.0, f32(KEY_SRC_NONE));
-}
-
-// The slot of value `v` from source `src` (KEY_SRC_RECORD, _HORIZON or _FADE).
-fn key_slot_encode(v: f32, src: u32) -> f32 {
-    if (src == KEY_SRC_RECORD) {
-        return KEY_TAG_RECORD - v;
-    }
-    return select(KEY_TAG_FADE, KEY_TAG_HORIZON, src == KEY_SRC_HORIZON) + v;
-}
-
-// The far key value shown at a pixel with no key ray and the slot it leaves (ADR-0079's
-// landing fade, rule 3's form): `t` the far estimate this frame from `src` (KEY_SRC_RECORD or
-// _HORIZON), `hy` the reprojected slot, `accepted` whether the history is taken. A pixel whose
-// history is not taken, or whose slot was the same source's, shows `t` at once (the source's
-// own value follows the hit); a slot of the other source, or one in a fade, moves toward `t`
-// by at most 1 / FADE_F a frame, so a landing is one monotonic fade within FADE_F frames; a
-// cast pixel's mean hands over at once under the blend (the band already showed the far
-// value at its end) and fades under LIGHTING_KEY_STEP. LIGHTING_HOOK_NO_FADE shows `t` at
-// once. Returns the value and the slot.
-fn key_far_fade(t: f32, src: u32, hy: f32, accepted: bool) -> vec2<f32> {
-    let steady = vec2<f32>(t, key_slot_encode(t, src));
-    if (!accepted || (params.lighting & LIGHTING_HOOK_NO_FADE) != 0u) {
-        return steady;
-    }
-    let prev = key_slot_decode(hy);
-    let was = u32(prev.y);
-    if (was == KEY_SRC_NONE || was == src
-        || (was == KEY_SRC_MEAN && (params.lighting & LIGHTING_KEY_STEP) == 0u)
-        || abs(t - prev.x) <= FADE_EPS) {
-        return steady;
-    }
-    let x = prev.x + clamp(t - prev.x, -1.0 / FADE_F, 1.0 / FADE_F);
-    if (abs(t - x) <= FADE_EPS) {
-        return steady;
-    }
-    return vec2<f32>(x, key_slot_encode(x, KEY_SRC_FADE));
-}
-
 // The visibility pair after sample `s` (the sky rays' share this frame) on history `hp`
 // (`accepted`: the direct part's taps agreed and nothing resets it), its cap `sky.sky_history`.
 // A reset pair holds the estimate `e` alone in both means at age `seed_age` (SEED_AGE for a
 // record's value, SEED_COLUMN for the column's); this frame's sample joins from the next frame.
+// Keeps `b`'s denominator at `SKY_SHORT` so a lone dark-interior hit never triggers `!in_band`
+// age collapse, and past `SKY_SHORT` clamps single-sample in-band outliers while repeated hits
+// that leave the band (`!in_band`) stay unclamped so open slopes and porous canopies converge
+// quickly (Plan 0155 Phase 4).
 fn pair_step(s: f32, hp: vec4<f32>, accepted: bool, e: f32, seed_age: f32) -> vec4<f32> {
     let age = floor(hp.w + 0.5);
     if (!accepted || age < 1.0 || (params.lighting & LIGHTING_SKY_CHANGED) != 0u) {
@@ -133,11 +56,11 @@ fn pair_step(s: f32, hp: vec4<f32>, accepted: bool, e: f32, seed_age: f32) -> ve
     }
     let cap = f32(max(sky.sky_history, 1u));
     let n0 = min(age + 1.0, cap);
-    let b = hp.z + (s - hp.z) / min(n0, SKY_SHORT);
     let r = hp.x;
+    let b = hp.z + (s - hp.z) / SKY_SHORT;
     let in_band = abs(b - r) <= sky_band(r);
     var sc = s;
-    if (n0 > SKY_SHORT && (params.lighting & LIGHTING_HOOK_NO_CLAMP) == 0u) {
+    if (n0 > SKY_SHORT && in_band && (params.lighting & LIGHTING_HOOK_NO_CLAMP) == 0u) {
         sc = min(s, FIREFLY_K * max(r, b));
     }
     var n = n0;
@@ -156,25 +79,6 @@ fn sky_band(g: f32) -> f32 {
 // The frames of a no-ray value's fade (rule 3's F, ADR-0046's FADE), and the samples a reset
 // pair seeded from a stale record counts under LIGHTING_HOOK_SEED_STALE_F.
 const FADE_F: f32 = 16.0;
-
-// The key light's visibility mean after sample `s` on history `g`, which holds `age` samples
-// (the direct part's history age; `reset`: the history is not taken): over `age + 1` samples,
-// as the direct part blends, capped at `key_history`. With a fresh baked value `seed` (0 to 1;
-// negative for none, ADR-0079) a reset mean starts from the seed instead of the sample, and
-// the seed counts as SEED_AGE samples of the mean from then on (a pixel whose record landed
-// after its reset is counted the same). On the sky-change bit the sample restarts it: the
-// record predates the jump.
-fn key_mean(s: f32, g: f32, age: f32, reset: bool, seed: f32) -> f32 {
-    if ((params.lighting & LIGHTING_SKY_CHANGED) != 0u) {
-        return s;
-    }
-    if (reset) {
-        return select(s, seed, seed >= 0.0);
-    }
-    let seeded = select(0.0, SEED_AGE, seed >= 0.0);
-    let n = clamp(age + 1.0 + seeded, 1.0, f32(max(sky.key_history, 1u)));
-    return g + (s - g) / n;
-}
 
 // The no-ray value's fade (ADR-0076 rule 3, one fade of FADE_F frames for every source): a
 // pixel where no sky ray was cast shows its source's visibility `t` (a record, its chunk's
@@ -299,7 +203,7 @@ fn record_sky(block: u32, rec: u32, face: u32) -> vec2<f32> {
         || (store[rec + VIS_WORD + 1u] & SKY_STALE) != 0u) {
         return vec2<f32>(0.0);
     }
-    return vec2<f32>(store_byte(store_fade(block), rec, VIS_WORD, face), 1.0);
+    return vec2<f32>(store_byte(store_fade(block), rec, face), 1.0);
 }
 
 // The first word of the level-`level` (1 or 2) parent record over chunk `c`
@@ -510,23 +414,23 @@ fn in_held_box(v: vec3<i32>) -> bool {
     return false;
 }
 
-// Face `face` of voxel `v`'s held dig value (ADR-0082) in x, with a 1 in
-// y: where the voxel lies in a held dig box, its own cell's record holds no KEY_BAKED and the
-// first key word's bit `face` (`bake::DIG_HELD`; SKY_STALE or not), the direction's sky byte,
-// which no other read takes (the record's mask lacks the direction or it holds no VIS_BAKED,
-// so `store_sky_cell` reads none). 0 in y for none. Read for the pixel's own cell alone, where
-// `store_sky_visibility` finds no direction; no 2 x 2 tap reads it.
+// Face `face` of voxel `v`'s held dig value (ADR-0082, ADR-0131) in x, with a 1 in y: where
+// the voxel lies in a held dig box and bit `DIG_HELD_SHIFT + face` of `r[VIS_WORD + 1]` is set
+// (SKY_STALE or not), the direction's sky byte, which no other read takes (the record's mask
+// lacks the direction or it holds no VIS_BAKED, so `store_sky_cell_rgb` reads none). 0 in y for
+// none. Read for the pixel's own cell alone, where `store_brick_value_and_sky` finds no
+// direction; no 2 x 2 tap reads it.
 fn store_dig_held(head: StoreHead, v: vec3<i32>, face: u32) -> vec2<f32> {
     if (edits.held == 0u || !in_held_box(v)) {
         return vec2<f32>(0.0);
     }
-    let at = store_cell_at(head, v >> vec3<u32>(head.shift));
+    let s = head.shift;
+    let at = store_cell_at(head, vec3<i32>(v.x >> s, v.y >> s, v.z >> s));
     let rec = at.x;
-    if (rec == 0u || (store[rec + KEY_WORD + 1u] & KEY_BAKED) != 0u
-        || ((store[rec + KEY_WORD] >> face) & 1u) == 0u) {
+    if (rec == 0u || ((store[rec + VIS_WORD + 1u] >> (DIG_HELD_SHIFT + face)) & 1u) == 0u) {
         return vec2<f32>(0.0);
     }
-    return vec2<f32>(store_byte(store_fade(at.y), rec, VIS_WORD, face), 1.0);
+    return vec2<f32>(store_byte(store_fade(at.y), rec, face), 1.0);
 }
 
 // Whether a stale ring face's pair holds its record's estimate at the cap (`Params::history`
@@ -549,15 +453,13 @@ fn light_history_at(gid: vec2<u32>, rec: HitRecord) -> bool {
 // The store's light at a far record over the ramp past level 1's start (`light_ramp_far`'s
 // weight `wr` < 1), read as the near face beside it: `light` the store's value (the chain's
 // where no record; by normal under LIGHTING_STORE_BY_NORMAL) and sky term (the record or its
-// fallback) at `1 - wr`, before the exposure; `sky` whether the sky term answered; `key` the
-// key record where LIGHTING_KEY_COLUMN is clear (`store_key_visibility`'s pair).
+// fallback) at `1 - wr`, before the exposure; `sky` whether the sky term answered.
 struct RampStore {
     light: vec3<f32>,
     sky: bool,
-    key: vec2<f32>,
 }
 
-fn ramp_store_light(rec: HitRecord, nf: vec3<f32>, wr: f32, want_key: bool) -> RampStore {
+fn ramp_store_light(rec: HitRecord, nf: vec3<f32>, wr: f32) -> RampStore {
     var out = RampStore();
     let head = store_head();
     let voxel = store_voxel(rec.p, nf);
@@ -581,12 +483,10 @@ fn ramp_store_light(rec: HitRecord, nf: vec3<f32>, wr: f32, want_key: bool) -> R
             sv = store_sky_fallback(head, voxel, face, rec.p, nf, true);
         }
         if (sv.y > 0.0) {
-            out.light += sky_baked_term(head, voxel, face, sv.x, rec, nf) * (1.0 - wr);
+            let tint = select(vec3<f32>(1.0), bs.sky_tint, bs.sky.y > 0.0);
+            out.light += sky_baked_term(head, voxel, face, sv.x, tint, rec, nf) * (1.0 - wr);
             out.sky = true;
         }
-    }
-    if (want_key && (params.lighting & LIGHTING_KEY_COLUMN) == 0u) {
-        out.key = store_key_visibility(head, voxel, face, rec.n);
     }
     return out;
 }

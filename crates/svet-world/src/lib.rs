@@ -41,6 +41,7 @@ pub mod curve;
 pub mod decorate;
 mod edit;
 pub mod fixed;
+mod flood;
 pub mod grow;
 pub mod hash;
 mod limits;
@@ -112,12 +113,15 @@ pub use edit::EditStages;
 pub use edit::{CapturedBrickEdit, PlanarWriter, RowWriter, WriterResult};
 pub use edit::{EditError, EditOp, EditResult, Mode};
 pub use fixed::{FIXED_ONE, Fixed3, center_of_voxel};
+pub use flood::MAX_HYDROSTATIC_FLOOD;
 pub use limits::{Field, WorldLimits};
 pub use log::{
     BodyStepResult, DetachResult, Dynamics, InputLog, LogFile, Op, OpLog, OpResult, SettleResult,
     SpawnBodyResult,
 };
-pub use material::{AIR, Material, MaterialFlags, MaterialId, MaterialTable};
+pub use material::{
+    AIR, LiquidOptics, MAX_MATERIALS, Material, MaterialFlags, MaterialId, MaterialTable,
+};
 pub use prefab::{Prefab, PrefabRegistry, Rot};
 pub use query::QueryStats;
 pub use raycast::{Face, Hit, Run};

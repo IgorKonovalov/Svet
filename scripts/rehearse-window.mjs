@@ -7,7 +7,7 @@
 //   node scripts/rehearse-window.mjs --adapter NAME --out DIR (--runner live/sessionN.sh | --list FILE)
 //        [--bin PATH] [--frames N] [--render WxH] [--before RUN=BEFORE].. [--dig RUN=F,..]..
 //        [--floor SHARE] [--tolerance LEVELS] [--named-ok FLAG,..] [--timeout S] [--memory SIZE]
-//        [--settle]
+//        [--settle] [--cold] [--split FRAC]
 //   node scripts/rehearse-window.mjs --keys-only --runner live/sessionN.sh
 //
 // The runs come from a runner script (each `run "label" "hint" "$BIN" flags..` line, read by
@@ -17,8 +17,12 @@
 // `--before` and `--dig` add the same to runner runs.
 //
 // Each run: `<perf lock, exclusive> timeout S systemd-run --scope (memory cap) -- BIN <the run's flags>
-// --headless --adapter NAME --frames N [--render WxH unless the run sets one] [--dig-at F,..]
+// --headless --adapter NAME --frames N [--render WxH unless the run sets one] [--pre-roll near on
+// warm runs unless the run sets --pre-roll] [--dig-at F,..]
 // --still <out>/<run>.ppm --mode-text <out>/<run>.txt`, never windowed, the lock taken per run.
+// Multi-shot warm batches (default; pass `--cold` to disable) run one lightweight primer before
+// the first cell so driver pipeline caches stay hot across the batch, and compose A/B split-sheet
+// comparison PNGs (`<run>-vs-<before>.png`) directly from rendered stills without re-booting.
 // It refuses to start, and stops between runs, while a live-session runner is up.
 // `--settle` adds `--settle-far` to every run that names no settle flag of its own: the still
 // is then of a world that ended its start on state (full residency, an idle light queue, the
@@ -315,6 +319,39 @@ export function imageFacts({ width, height, data }) {
   return { pixels: n, oneColour, black: black / n, white: white / n, nearWhite: near / n, mean: sum / (n * 3 * 255) };
 }
 
+/**
+ * Composes an A/B vertical split-screen RGB image from two same-sized stills `a` (left) and `b`
+ * (right) at fractional divider `split` in `(0, 1)`, with a 1-pixel divider line when the split
+ * falls strictly inside the frame. Returns `null` if image dimensions differ.
+ */
+export function composeAbSplit(a, b, split = 0.5, dividerRgb = [255, 220, 64]) {
+  if (!a || !b || a.width !== b.width || a.height !== b.height) return null;
+  const { width, height } = a;
+  const clamped = Math.max(0, Math.min(1, split));
+  const cut = Math.max(0, Math.min(width, Math.round(width * clamped)));
+  const data = Buffer.alloc(width * height * 3);
+  const drawDivider = cut > 0 && cut < width && width >= 4;
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * width * 3;
+    const leftBytes = cut * 3;
+    if (leftBytes > 0) {
+      a.data.copy(data, rowOff, rowOff, rowOff + leftBytes);
+    }
+    const rightStart = drawDivider ? cut + 1 : cut;
+    if (drawDivider) {
+      const d = rowOff + cut * 3;
+      data[d] = dividerRgb[0];
+      data[d + 1] = dividerRgb[1];
+      data[d + 2] = dividerRgb[2];
+    }
+    if (rightStart < width) {
+      const rightOff = rowOff + rightStart * 3;
+      b.data.copy(data, rightOff, rightOff, rowOff + width * 3);
+    }
+  }
+  return { width, height, data, cut };
+}
+
 /** The pixels of `a` and `b` (the same size) whose largest channel difference is over `tolerance`. */
 export function diffFacts(a, b, tolerance) {
   if (a.width !== b.width || a.height !== b.height) return null;
@@ -348,7 +385,7 @@ export function modeFlags(help) {
 
 /**
  * The mode flags in `args` the mode text does not name: a flag is named when the text holds its
- * words (`--key-far` -> `key far`) and, when its value is a single word, that word too.
+ * words (`--sky-normal` -> `sky normal`) and, when its value is a single word, that word too.
  */
 export function unnamedFlags(args, text, checked) {
   const lower = text.toLowerCase();
@@ -541,6 +578,9 @@ export function sheet(meta, results, loud) {
             ? `- against ${r.before}: ${r.diff.count} pixels differ (${pct(r.diff.share)})`
             : `- against ${r.before}: no comparison`,
         );
+        if (r.splitFile) {
+          out.push("", `![${r.name} vs ${r.before}](${r.splitFile})`);
+        }
       }
       if (r.unnamed?.length) out.push(`- the mode text does not name: ${r.unnamed.join(", ")}`);
       if (digs(r)) out.push(`- the dig: ${r.carved ?? "no carved line"}`);
@@ -581,11 +621,22 @@ export function liveRunner() {
   return lines.find((l) => !mine.has(Number(l.split(" ")[0]))) ?? null;
 }
 
+// Flags stripped when constructing a lightweight warm-primer invocation.
+const PRIMER_DROP = new Map([
+  ["--pre-roll", 1],
+  ["--dig-at", 1],
+  ["--settle-far", 0],
+  ["--settled-start", 0],
+]);
+
 /** The binary's flags for one run: its own minus the rehearsal's, then the rehearsal's. */
 export function commandOf(run, opts, out) {
   const args = ownArgs(run);
   args.push("--headless", "--adapter", opts.adapter, "--frames", String(opts.frames));
   if (!args.includes("--render")) args.push("--render", opts.render);
+  if (opts.warm !== false && !args.includes("--pre-roll")) {
+    args.push("--pre-roll", "near");
+  }
   if (opts.settle && !args.includes("--settle-far") && !args.includes("--settled-start")) args.push("--settle-far");
   if (run.dig) {
     if (args.includes("--dig-at")) throw new Error(`${run.name}: dig= with the run's own --dig-at`);
@@ -593,6 +644,109 @@ export function commandOf(run, opts, out) {
   }
   args.push("--still", path.join(out, `${run.name}.ppm`), "--mode-text", path.join(out, `${run.name}.txt`));
   return args;
+}
+
+/**
+ * Builds the lightweight 1-frame warm-primer command for a multi-shot batch from `run`: primes
+ * driver pipeline caches once with `--pre-roll near --frames 1` without writing shot outputs or
+ * running full far-field settles.
+ */
+export function primerCommand(run, opts) {
+  const args = [];
+  const base = ownArgs(run);
+  for (let i = 0; i < base.length; i++) {
+    const a = base[i];
+    if (PRIMER_DROP.has(a)) {
+      i += PRIMER_DROP.get(a);
+      continue;
+    }
+    args.push(a);
+  }
+  args.push("--headless", "--adapter", opts.adapter, "--frames", "1");
+  if (!args.includes("--render")) args.push("--render", opts.render);
+  args.push("--pre-roll", "near");
+  return args;
+}
+
+/**
+ * Runs a multi-shot rehearsal batch: on warm multi-shot runs (`opts.warm !== false && runs.length > 1`),
+ * executes one pipeline-cache primer before running each cell, then composes A/B split-sheet
+ * comparisons for every `before` pair directly from the rendered stills without cold-booting per
+ * cell. Accepts injectable `exec` / `checkLive` callbacks for unit testing.
+ */
+export function rehearseBatch(runs, opts, hooks = {}) {
+  const exec = hooks.exec ?? rehearseOne;
+  const runPrimer = hooks.runPrimer ?? primeOne;
+  const checkLive = hooks.checkLive ?? liveRunner;
+  const log = hooks.log ?? console.log;
+
+  let primed = false;
+  if (opts.warm !== false && runs.length > 1) {
+    const up = checkLive();
+    if (up) return { stopped: `stopped before warm primer: a live-session runner came up (${up})`, primed, results: [] };
+    const primer = runPrimer(runs[0], opts);
+    primed = true;
+    log(`primer: ${primer.failure ?? "ok"} (${primer.secs ?? 0} s with the lock wait)`);
+  }
+
+  const results = [];
+  for (const run of runs) {
+    const up = checkLive();
+    if (up) {
+      return { stopped: `stopped before ${run.name}: a live-session runner came up (${up})`, primed, results };
+    }
+    const r = exec(run, opts);
+    log(`${run.name}: ${r.failure ?? "ok"} (${r.secs ?? 0} s with the lock wait)`);
+    results.push(r);
+  }
+
+  const byName = new Map(results.map((r) => [r.name, r]));
+  const splitFrac = opts.split ?? 0.5;
+  for (const r of results) {
+    const b = r.before && byName.get(r.before);
+    if (r.image && b?.image) {
+      r.diff = diffFacts(r.image, b.image, opts.tolerance);
+      const splitImg = composeAbSplit(b.image, r.image, splitFrac);
+      if (splitImg) {
+        r.splitImage = splitImg;
+        r.splitFile = `${r.name}-vs-${r.before}.png`;
+        if (opts.out && hooks.writeSplit !== false) {
+          fs.writeFileSync(path.join(opts.out, r.splitFile), encodePng(splitImg));
+        }
+      }
+    }
+  }
+  return { stopped: null, primed, results };
+}
+
+function primeOne(run, opts) {
+  const bin = opts.bin ?? run.program;
+  if (!bin) return { failure: "no binary (give --bin)", secs: "0.0" };
+  const args = primerCommand(run, opts);
+  const command = [bin, ...args].map(quote).join(" ");
+  const wrapped = [
+    ...(opts.lock ? exclusiveLock(opts.lock) : []),
+    "timeout",
+    String(opts.timeout),
+    "systemd-run",
+    "--user",
+    "--scope",
+    "--quiet",
+    "-p",
+    `MemoryMax=${opts.memory}`,
+    "-p",
+    "MemorySwapMax=1G",
+    "--",
+    bin,
+    ...args,
+  ];
+  const t0 = Date.now();
+  const r = spawnSync(wrapped[0], wrapped.slice(1), { encoding: "utf8", maxBuffer: 1 << 28 });
+  const secs = ((Date.now() - t0) / 1000).toFixed(1);
+  if (opts.out) {
+    fs.writeFileSync(path.join(opts.out, "primer.log"), `$ ${command}\n${r.stdout ?? ""}${r.stderr ?? ""}`);
+  }
+  return { command, secs, failure: r.status !== 0 ? `exit ${r.status ?? r.signal}` : null };
 }
 
 const quote = (w) => (/^[A-Za-z0-9_./,:=@%+-]+$/.test(w) ? w : `'${w.replaceAll("'", "'\\''")}'`);
@@ -645,6 +799,7 @@ const USAGE = `usage: node scripts/rehearse-window.mjs --adapter NAME --out DIR 
   [--bin PATH] [--frames N (60)] [--render WxH (640x360)] [--before RUN=BEFORE].. [--dig RUN=F,..]..
   [--floor SHARE (0.001)] [--tolerance LEVELS (2)] [--named-ok FLAG,..] [--timeout S (600)]
   [--memory SIZE (6G)] [--lock PATH (the perf lock)] [--settle (each run ends its start on state: --settle-far)]
+  [--cold (skip warm pipeline primer and --pre-roll near default)] [--split FRAC (0.5, A/B split divider)]
        node scripts/rehearse-window.mjs --keys-only --runner FILE [--bin PATH]`;
 
 export function parseCli(argv) {
@@ -656,6 +811,8 @@ export function parseCli(argv) {
     timeout: 600,
     memory: "6G",
     lock: LOCK,
+    warm: true,
+    split: 0.5,
     before: [],
     dig: [],
     namedOk: [],
@@ -683,6 +840,9 @@ export function parseCli(argv) {
       case "--memory": opts.memory = v(); break;
       case "--lock": opts.lock = v(); break;
       case "--settle": opts.settle = true; break;
+      case "--cold": opts.warm = false; break;
+      case "--warm": opts.warm = true; break;
+      case "--split": opts.split = Number(v()); break;
       case "--keys-only": opts.keysOnly = true; break;
       case "-h":
       case "--help": opts.help = true; break;
@@ -698,6 +858,7 @@ export function parseCli(argv) {
   if (!!opts.runner === !!opts.list) throw new Error("give one of --runner and --list");
   if (opts.list && !opts.bin) throw new Error("--list needs --bin");
   if (!(opts.frames >= 1) || !/^\d+x\d+$/.test(opts.render)) throw new Error("bad --frames or --render");
+  if (!(opts.split > 0 && opts.split < 1)) throw new Error("bad --split (must be in (0, 1))");
   return opts;
 }
 
@@ -754,27 +915,18 @@ function main() {
   for (const f of opts.namedOk) opts.checked.delete(f);
   const keysLoud = opts.runner ? checkKeys(runs, opts.bin) : [];
 
-  const results = [];
-  for (const run of runs) {
-    const up = liveRunner();
-    if (up) {
-      console.error(`stopped before ${run.name}: a live-session runner came up (${up})`);
-      return 2;
-    }
-    const r = rehearseOne(run, opts);
-    console.log(`${run.name}: ${r.failure ?? "ok"} (${r.secs ?? 0} s with the lock wait)`);
-    results.push(r);
+  const batch = rehearseBatch(runs, opts);
+  if (batch.stopped) {
+    console.error(batch.stopped);
+    return 2;
   }
-  const byName = new Map(results.map((r) => [r.name, r]));
-  for (const r of results) {
-    const b = r.before && byName.get(r.before);
-    if (r.image && b?.image) r.diff = diffFacts(r.image, b.image, opts.tolerance);
-  }
+  const { results, primed } = batch;
   const loud = [...keysLoud, ...loudLines(results, opts.floor)];
   const meta = {
     binary: `${bin} ${fs.existsSync(`${bin}.commit`) ? fs.readFileSync(`${bin}.commit`, "utf8").trim() : ""}`.trim(),
     adapter: opts.adapter,
     frames: opts.frames,
+    mode: opts.warm !== false ? `warm (--pre-roll near${primed ? ", pipeline primed once" : ""})` : "cold",
     runs: opts.runner ?? opts.list,
     "same-picture floor": `${pct(opts.floor)} of the pixels, a pixel differing by over ${opts.tolerance} levels`,
     when: `${new Date().toISOString()}, load ${os.loadavg()[0].toFixed(2)}`,

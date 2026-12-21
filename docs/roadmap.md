@@ -54,7 +54,7 @@ plan that implements them (see [`adrs/README.md`](adrs/README.md)).
 | GPU path | `wgpu` + WGSL, DDA ray marching in compute, own denoiser and upscaler. Amended 2026-11-03 (Plan 0055, ADR-0034's Outcome): the FSR 2.2.1 port in WGSL is the default upscaler at 1.5, ours is opt-in | native Vulkan + hardware RT; `wgpu` with a native escape hatch |
 | Engine shape | library workspace, no framework, optional thin `winit` shell | Bevy plugins; a full framework with its own ECS and loop |
 | World model | streaming unbounded from day one; full detail hundreds of meters at 10 cm, LOD to about 1 km; voxel size one scalar per world | bounded volumes only; kilometers at full detail; multi-resolution voxels |
-| Platforms | Linux + Windows, 2019 mid-range desktop GPU baseline, 6 GB VRAM | + macOS; RTX/RDNA2-only |
+| Platforms | Linux + Windows, 2019 mid-range desktop GPU baseline, 6 GB VRAM. Amended 2026-12-20 ([ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md), [Plan 0175](plans/done/0175-macos-metal-build-ci-and-tester-archive.md)): macOS on Metal (`aarch64` and `x86_64`) joins as a compilation, CI and unsigned `svet-tester` target without a frame-time gate | + macOS as a frame-time gate; RTX/RDNA2-only |
 | First milestone | a fly-through with digging, built on a headless world crate that is tested without a window | headless-only first; sound graybox first |
 | API surface | Rust crates by git dependency, plus scripting: **WASM (wasmtime) for deterministic server logic, Lua (mlua) for client-side scripts** | Rust only; a C ABI; a single runtime for both |
 | Logic as a component (added 2026-10-16, ADR-0010) | the game's whole server logic implements one `Logic` trait (inputs in, edits and queries through a `Host` handle, opaque bytes out); the same crate links natively for development and ships as a WebAssembly component; the logic produces a level layout and the engine's parallel generator turns it into voxels; Lua is deferred | an engine-owned loop with script hooks; native-only logic; Lua for server logic; generation inside the component |
@@ -692,6 +692,14 @@ a cheap query.
   holds; a posed entity baked onto the world grid and stamped through the op log, so a corpse
   is part of the map (Plan 0085, approved 2026-11-16; ADR-0068, ADR-0069).
   Per-entity voxel damage stays out (`docs/backlog.md`).
+- Smooth spider crawl support surface:
+  [Plan 0162](plans/done/0162-smooth-spider-crawl-support-surface.md) (**closed 2026-12-20**; no new
+  ADR, `+0` knobs): deterministic Q14 fixed-point support easing in `svet_sim::SurfaceMover`
+  across 1–2 voxel terrain risers with zero floats and zero solid-voxel penetration, eliminating
+  dwell/reversal stalls on 1-in-3 staircases and outdoor hills while cutting peak single-tick
+  normal snaps by `96.8 %` and vertical jerk by `65–94 %` (`0.662 us` flat / `1.104 us` cube
+  edge, `<= 20 us` NFR §8), verified monotonic across `50/60/120 Hz` `DisplayPose::between` and
+  approved by eye on outdoor hills.
 - Rigs over 16 parts and entity sockets:
   [Plan 0163](plans/done/0163-rigs-over-16-parts-and-entity-sockets.md) (**closed 2026-12-20**;
   ADR-0123 accepted, Outcome): `MAX_PARTS` raised from `16` to `32` via conservative per-part
@@ -799,6 +807,61 @@ a cheap query.
   2026-12-12, ADR-0115). It replaces Plan 0118's separate inspector (abandoned after the
   owner's window 0118a) and cuts Plan 0073 to its settings file. The bare fly-through keeps
   its `Tab` menu and `F2` pages for testers and runs without the editor.
+- Editor idle throttle, `egui` GPU timing, warm rehearsals and worldgen overlays
+  ([Plan 0164](plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md), closed 2026-12-20, no
+  ADR): `svet-app::shell::plan_redraw` and `InspectApp::is_settled` throttle a settled
+  `svet-editor` to a `1 Hz` `ControlFlow::WaitUntil` heartbeat (allowing settled coarse tiers in
+  `Run::is_settled` while waking immediately on input or inspect), `egui-wgpu`'s pass is timed
+  with `PassTimer` (`0.039 ms` p50 GPU on RTX Floor 1080p `ruins`, loaded/capped indicative),
+  `scripts/rehearse-window.mjs` primes driver pipelines once with `--pre-roll near` and composes
+  A/B split sheets without re-booting, and `svet-editor` adds a `svet-inspect` `contour` top-down
+  elevation map and draggable A/B vertical split while staying `flythrough`-free under
+  `--no-default-features`. Phase 4's three UX findings (splitter focus hijack, embedded engine
+  `Tab` menu, duplicate HUDs) carry forward to Plan 0169.
+- Editor smoothness, viewport focus, embedded HUD suppression and inspector widgets
+  ([Plan 0169](plans/done/0169-editor-smoothness-rmb-focus-hud-and-inspector.md), closed 2026-12-20,
+  ADR-0124 accepted with Outcome): `svet-editor` defaults active frames to `Pacing::Compositor`
+  (with a `~30 Hz` unfocused `!settled` Wayland fallback and `1 Hz` settled idle sleep), starts
+  with `Cursor::Free` and immediate event-time cursor grab/release, UV-crops the held offscreen
+  scene target during splitter drags until mouse-up, suppresses `Flythrough`'s bitmap HUD via
+  `InspectApp::set_embedded(true)` in favour of `egui` pills and pure `F11` maximized lock, gates
+  `Model::refresh` on host `state_generation()`, and upgrades the Inspector and Scene Hierarchy to
+  `egui::Slider`/`DragValue`, `ComboBox` choices, entity/structure pickers and live instance focus
+  nodes (`+0.50 ms` egui CPU scopes and `0.042 ms` p50 `egui` GPU `PassTimer` on RTX Floor 1080p
+  `ruins`, loaded indicative). Five placement UX tweaks hand forward to Plan 0170.
+- Live `.vox` import, runtime material expansion and 3D ghost placement
+  ([Plan 0170](plans/done/0170-live-vox-import-and-3d-ghost-placement.md), closed 2026-12-20, ADR-0125
+  accepted with Outcome): `WorldWriter::append_materials` appends runtime palette rows up to
+  `MAX_MATERIALS = 4096` (`LogFile` format `4`, `256 KiB` pre-allocated `GpuWorld` material slab,
+  zero buffer reallocation or bind-group rebuilds); `import\t<path>[\tcopy]`, `File -> Import
+  .vox...` (`egui` browser + `.vox` metadata preview), OS drag-and-drop and Project-tab `.vox`
+  clicks import live without reloading the world (`1.44 ms` import on RTX 3080 debug build); shared
+  semi-transparent 3D ghosts, screen-consistent hairline wireframe bounding boxes (12-edge `<= 64`
+  and 8-corner `> 64`), red carve silhouettes, and live 3D wall light previews (Analytic point
+  light + stamped Emissive voxel lamp) run identically in `svet-editor` and bare `flythrough`,
+  with the 5 folded Plan `0169` placement UX tweaks shipped behind `Roles::placement`.
+- In-editor performance `Profiler` tab and `profiler-tracy` parity
+  ([Plan 0171](plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md), closed
+  2026-12-21, ADR-0126 accepted with Outcome): `svet_runtime::profiler` exports typed
+  `ProfilerFrame`/`ProfilerSnapshot`/`GpuPassSample`/`ProfilerControl` shapes in every build,
+  fed by `InspectApp::profiler_snapshot` with zero ASCII serialization (`0` polls when closed or
+  open-and-idle); `svet-editor` adds `profiler-tracy` feature parity (mutually exclusive with
+  `profiler`) and a `Profiler` dock tab (reached from the dock or top-right FPS/GPU pill) with
+  `Record`/`Stop` and `Arm > 16.7 ms` capture (bypassing `1 Hz` idle throttle and skipping wake
+  transitions), `3,600`-frame session accumulation (`480` full-scope frames) with horizontal
+  scrubber and `<<`/`>>` jumps, automatic wall/alloc abnormal-frame flagging (`Prev`/`Next
+  Spike`), a draggable splitter between the pan/zoom `Main`/`svet bake`/`gpu`/`gpu bake`
+  mini-timeline + per-pass GPU bars (including `gpu:egui`) and collapsible/sortable scope table
+  (`file:line`, `% Parent`, `[cp]` copy), and one-click `trace.json` + `tree.txt` export (`+0`
+  knobs; `+0.291 ms` open CPU p50 on RTX 3080 Laptop ABBA, loaded indicative).
+- Root `README.md` showcase redesign and post-polish `shots.json` gallery refresh
+  ([Plan 0157](plans/done/0157-readme-redesign-and-post-polish-still-refresh.md), closed
+  2026-12-21, no ADR): re-shot and calibrated all 15 `docs/images/*.webp` stills and loops on
+  RTX 3080 Laptop past far-field and light-queue settle (including `hills-sunset`, `castle-apse`,
+  `castle-portal`, outdoor `spider-walk`, `walker-walk`, and post-`0159`/`0176` refresh; `15/15`
+  `shoot-images.mjs --check` ok, `0` unjudged, `castle-candles` tolerance `0`, `hall` `0.001`),
+  and rewrote root `README.md` on the Bonsai/Voxelize showcase layout ahead of `v0.99.0` (`+0`
+  knobs; `1,512,300 B` total WebP assets, `1,391,990 B` embedded in `README.md`).
 
 ### M8: Volumetrics, full-stack physics and debris (initial collapse shipped; full-stack physics in progress, volumetrics open)
 
@@ -1279,11 +1342,105 @@ against the baked store: no probe or store term takes sun or sky light.
   `decor_cost time --scene canyon` `1.707 ms`, `-1.7%` vs Plan 0150; RTX 3080 Laptop Floor
   `1920x1080` ruins `march GPU` p50 `5.331 ms` `canyon` / `5.117 ms` `overlook`, far live quads
   `-13.0%` to `-13.6%`, loaded: indicative).
-- **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
-  surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
-  absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two
-  short plans, the first on the ruins lake. Flat faces with analytic normals stay, which answers the owner's
-  open item of 2026-11-01 on smooth liquids (owner, 2026-11-03).
+- **Unified 3D sun walk and static normals**
+  ([Plan 0156](plans/done/0156-unified-3d-sun-walk-and-static-normals.md), **closed 2026-12-20**;
+  ADR-0122 accepted with Outcome, superseding ADR-0079, ADR-0084 and ADR-0112): replaced the 2D
+  heightfield `KeyFar::Column` horizon walk and sun-coupled `SunTerms` tile cache with one
+  stateless 1-ray center-of-disc 3D hierarchical sun walk (`level 0 -> 1 -> 2 -> 3`, `32`-voxel
+  coarse-brick escalation, honouring `walk.saw_translucent` and `STYLE_ABSORB` foliage, plus
+  `Portable`-only half-res depth/normal bilateral `sun_half.wgsl` at `+0` knobs), decoupled
+  footprint-filtered far normals into static `Rg32Uint` `level_store` (`0` dispatches across 60°
+  sun turns), and retired `near_store`, `Marcher`'s `FAR_WALK` arm, `bake::bake_key_of`,
+  `Penumbra`, `KeyFar`, `KeyFarMix`, `KeyCover`, `Lighting::key_step` and 4 CLI flags (`-4` flags,
+  `-5` settings rows, `-5` `Lighting` fields, `-97.81 MiB` `GpuWorld` VRAM Floor/High / `-80.96 MiB`
+  Portable, `-1,158` `loc.mjs` functional LOC). Owner window confirmed dappled sun on giant trunks
+  with zero `switch_t[0]` flips, ruins lake azimuth band and cliff shadow arcs gone; RTX 3080
+  Laptop Floor `gpu:light` `0.843 / 1.766 / 2.208 ms` (`<= 4.0 ms`), Denoise `0.913–1.171 ms`
+  (`<= 2.0 ms`), RADV RENOIR Portable settled wall p50 `26.32 ms` forest / `23.61 ms` ruins
+  (`<= 33.3 ms`, loaded: indicative).
+- **Castle daylight glass, haze shafts and interior light**
+  ([Plan 0155](plans/done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md), **closed
+  2026-12-21**; ADR-0121 accepted with Outcome): switched `apps/castle`'s six `castle glass*` rows
+  from self-emitting opaque emitters to `MaterialFlags::TRANSLUCENT` panes with opacity-weighted
+  RGB `glass_tint`, baked-sky Fresnel reflection, rough-glass candle scatter, sunlit backlit
+  forward scatter, antique per-voxel variation, and `walk.saw_translucent`-gated RGB sunlight
+  transmission with deterministic 4-tap frosted-glass cross softening (`0` cost off glass); added
+  quarter-res 3D-shadowed volumetric near shafts (`SkyLuts::shaft`, `2x2` dither + `3x3`
+  bilateral upsample, sunset wall-mist shadow gating and doorway/oculus/forest-canopy outdoor-air
+  mist continuity; retired next by approved Plan 0180 / ADR-0133); eliminated `castle_sun_nave_golden`
+  unbaked sky-ray fireflies (`pair.wgsl::pair_step` + `atrous.wgsl` Bernoulli variance floor) and
+  8-voxel dark-interior sky-store blobs (perceptual `sqrt(v)` sky-byte codec at `+0 B` VRAM,
+  continuous `f32` `sky_open`, R2 hemisphere stratification and 2-pass `sqrt`-space
+  `smooth_block_sky`); re-blessed 12 lavapipe goldens and refreshed all shifted README stills
+  (`shoot-images --check` `11/11`, `+0` knobs; RTX 3080 Laptop Floor Lighting `1.025–2.833 ms`,
+  Denoise `0.988–1.183 ms`, Post `1.710–2.255 ms`, GPU sum `7.80–10.35 ms`; Rich `sky aerial`
+  `2.452–2.754 ms`, GPU sum `8.495–11.529 ms`; RADV RENOIR Portable ruins `27.01 ms`, castle
+  `16.26 ms`; VRAM `+0.12..0.26 MB`, `+0 B` world/mirror).
+- **View-ordered streaming and atomic parent-hold**
+  ([Plan 0161](plans/done/0161-view-ordered-streaming-and-atomic-parent-hold.md), **closed
+  2026-12-21**; `+0` knobs): added exact four-plane Q14 frustum priority (`StreamView::with_frustum`)
+  ahead of turn-margin chunks on coarsest clip jumps and view-cone plus 26-neighbor surface-sibling
+  promotion for `Tier::Full` streaming in `svet-world`; added disjoint per-`64^3`-chunk atomic
+  level-1/coarser parent-hold inside `switch_t[0]` across `far_raster.wgsl`, `walk.wgsl`,
+  `hit.wgsl` and `far_field.rs` eliminating moving sky holes and internal cross-section walls in
+  fast `30 m/s` flight; coalesced `level_columns` GPU tile uploads via `LevelColumnCache` and
+  zero-alloc `ClipSheet::Uniform` / stack `tile_mips`, plus per-level `FarFillTimes` (`L1`/`L2`/`L3`)
+  reporting in `svet-runtime` and `flythrough` (RTX 3080 Laptop Floor ABBA `--glide 300` cut
+  `mirror sync: far columns` `-63.8%` `outdoor` and `-57.7%` total / `-94.9%` p50 `ruins`; 2 km
+  jump met both Plan 0139 bars at `0.44 / 2.96 s` `outdoor` and `2.82 / 18.66 s` `ruins` with `0`
+  deferred syncs; Phase 4 live window confirmed zero sky holes or exposed cross-sections; post-merge
+  RADV RENOIR `Portable` batch owed).
+- **One forest: pines, tree species and foliage normals**
+  ([Plan 0159](plans/done/0159-one-forest-grown-trees-and-foliage-normals.md), **closed 2026-12-21**;
+  `-1` flag `167/174`): expanded `apps/flythrough`'s integer-grown forest with seven new species
+  rows (Scots/umbrella pine, lodgepole slim pine, twisted scrub pine, silver birch, cascading
+  weeping willow, buttressed spreading oak, and silvery blue spruce plus `Form::Conical` Norway
+  spruce tuning and 21 leaf material rows, zero `svet-world` changes), attached 4 seeded
+  per-crown shade remaps per species, added the `SMOOTH_NORMAL` material style bit in `svet-render`
+  (applied automatically on `Profile::Rich` only to `ALL_LEAF_ROWS` via `has_shadow_styles()` at
+  zero shadow-walk cost), made `Woods::Sizes` grown trees the default while keeping `biomes`/`first`,
+  and deleted `TreeForm::Classic`, `build_tree`, `--tree-form` and `--leaf-normal` (RTX 3080 Laptop
+  Floor `hit + far raster` `2.182 ms <= 3.0 ms`, `march GPU` `6.352 ms` Floor / `6.778 ms` Rich,
+  4-thread `build_classes` `678.1 ms` median, prefab RAM `90.08 MB`, `vista` far quads `28.29 M` /
+  `31.06 M` pooled `sizes` and `62.13 M` / `68.11 M` pooled `biomes <= 69.0 M`, far reserved
+  `654.8 MB <= 0.72 GB`; post-merge RADV RENOIR batch owed; README outdoor stills refreshed in
+  Plan 0157).
+- **Five-centimetre world readiness and chromatic sky bleed**
+  ([Plan 0176](plans/done/0176-five-centimetre-world-readiness-and-chromatic-sky-bleed.md), **closed
+  2026-12-21**; ADR-0131 accepted with Outcome, `+0` knobs): added metric `voxel_size` scaling
+  across `svet-sim` (`ControllerSettings::for_voxel_size`, `SurfaceSettings::for_voxel_size` in
+  float-exempt `scale.rs`), `svet-render` (`SKY_RAY_M = 51.2`, `SUN_3D_ESCALATE_M = 3.2`,
+  `ProbeVolume::default_{spacing,lamp_reach}_for`), `svet-runtime` (monotonic `far::switch_t`) and
+  `apps/flythrough` (flight, walk, `EYE`, `TestLights`, `dig_radius` HUD, `Media::on_at`, `--room`
+  and `Audio::open`); normalized `TRANSLUCENT` `glass_tint` optical density and `translucent_layers`
+  to physical decimetres via `Params::voxel_size` (`<= 1/255` parity between `5 cm` and `10 cm`);
+  retired dead `ADR-0079` key-bake machinery (`bake/queue/keys.rs`, `KEY_WORD`, `FACE_KEY_ONLY`,
+  `KEY_BAKE_RAYS`), moved `DIG_HELD` into `r[VIS_WORD + 1]` bits `20..25`, and packed 6-face
+  `R3G4B3` chromatic sky tints into `TINT_WORD` (`r[9..11]`, `BRICK_WORDS == 11` unchanged, `+0 B`
+  VRAM, `JOB_BYTES 48 -> 32 B`) with coplanar intensity-gated 3-channel RGB sky smoothing
+  (`bake/smooth.rs`) so sunless stained glass casts smooth diffuse colour bleed while unglazed
+  surfaces stay bit-identical (`castle_sun_nave.png` re-blessed on lavapipe; RTX 3080 Laptop ABBA
+  Floor `gpu:light` `1.103` castle nave / `1.554 ms` forest, Denoise `1.099` / `1.070 ms`,
+  `gpu:bake` p50 `0.990–0.999 ms`, Rich GPU sum `7.803` / `10.407 ms`, loaded: indicative;
+  post-merge RADV RENOIR `Portable` batch owed).
+- **Liquid surfaces** ([Plan 0034](plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md),
+  **closed 2026-12-21**; [ADR-0029](adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md)
+  accepted with Outcome): `MaterialFlags::LIQUID` (`Self(4)`, paired with `TRANSLUCENT`) packs six
+  metric `LiquidOptics` floats into the existing `16`-float GPU material row (`+0 B` slab growth)
+  and reclaims `composite.wgsl` bindings `5`/`6` (`SAMPLED_TEXTURES_NEEDED == 20` unchanged).
+  Adds footprint-faded 8-wave metric Gerstner normals (`LiquidParams`), `WorldSource::water_tint`
+  4-corner chunk tints (grading `apps/ruins` shallow turquoise rims to deep teal across the
+  far-field clipmap), exact dielectric Fresnel reflections (`Sky` Portable, `CoarseTrace` Floor,
+  `FullTrace` Rich; `--water-reflection sky|trace|off`, `+1` flag/row), Snell refraction, metric
+  Beer-Lambert depth and shadow-ray absorption, submerged Snell's window and deterministic TIR,
+  far-field `+z` lake meshing with downward clip-level bed probing, liquid-transparent
+  `World::raycast`, solid `Mode::Fill` water displacement and deterministic bounded hydrostatic
+  `Mode::Carve` flooding (`MAX_HYDROSTATIC_FLOOD = 32_768`). Lazy targets keep dry worlds at
+  `+0 B`; RTX 3080 Laptop 1080p `ruins --shot lake 12:00` reads `gpu:liquid` `0.239 ms` Floor
+  `CoarseTrace` (`march GPU` p50 `9.456 ms`), `0.343 ms` Rich `FullTrace` (`10.733 ms`), and
+  `8.475 ms` Floor / `12.200 ms` Rich submerged looking up `45 deg` (RADV RENOIR `Portable` 720p
+  queued in post-merge night batch; Water 2 flow, waterfalls, ripples and cellular fluids parked
+  in `docs/backlog/look-and-light.md`).
 - **Aerial perspective** ([Plan 0035](plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md),
   **closed 2026-12-15 on its haze half**): an aerial-perspective volume over the near and far
   field in the composite, with a distance haze and a ground mist as lit media. It shares M8's
@@ -1374,4 +1531,4 @@ VR-readiness decision keeps open stay open, and so the cost is on paper before a
 - Promise VR on the baseline GPU. VR readiness is a set of doors kept open (see the decisions
   table and "Unscheduled: PC VR"); VR itself names its own hardware floor.
 - Hardware ray tracing or vendor upscalers, unless a later ADR adds a vendor path.
-- macOS testing or gating, until a consumer needs it.
+- macOS frame-time or golden-image gating ([ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md): macOS on Metal is a shipped build, CI CPU-gate and unsigned tester target without a millisecond gate).

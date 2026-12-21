@@ -328,6 +328,8 @@ pub(crate) struct Audio {
     pub(crate) discarded_run: u64,
     /// The balance sent to the mixer.
     pub(crate) mix: Mix,
+    /// Edge of one voxel in metres the mixer was opened with (`World::voxel_size`).
+    pub(crate) voxel_size: f32,
 }
 
 /// An environment variable naming an HRIR pack to use instead of the shipped one, for
@@ -484,6 +486,7 @@ impl Audio {
                     mic,
                     discarded_run: 0,
                     mix,
+                    voxel_size,
                 })
             }
             Err(e) => {

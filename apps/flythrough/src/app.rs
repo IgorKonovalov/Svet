@@ -49,15 +49,31 @@ pub(crate) fn mark(what: std::fmt::Arguments<'_>) {
 }
 
 /// The process's peak resident set in bytes: on Windows `GetProcessMemoryInfo`'s
-/// `PeakWorkingSetSize`, elsewhere `VmHWM` from `/proc/self/status`; `None` where neither reads.
+/// `PeakWorkingSetSize`, on macOS `getrusage(RUSAGE_SELF).ru_maxrss`, elsewhere `VmHWM` from
+/// `/proc/self/status`; `None` where none reads.
 #[cfg(windows)]
 pub(crate) fn peak_rss_bytes() -> Option<u64> {
     hud::process_memory().map(|m| m.PeakWorkingSetSize as u64)
 }
 
+/// The process's peak resident set in bytes: on macOS `getrusage(RUSAGE_SELF).ru_maxrss`,
+/// which Darwin reports in bytes directly (not KiB as on Linux).
+#[cfg(target_os = "macos")]
+pub(crate) fn peak_rss_bytes() -> Option<u64> {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: `usage` points to valid writable storage for `libc::rusage`.
+    let rc = unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
+    if rc != 0 {
+        return None;
+    }
+    // SAFETY: `getrusage` returned 0, initializing `usage`.
+    let usage = unsafe { usage.assume_init() };
+    hud::rusage_maxrss_to_bytes(usage.ru_maxrss, true)
+}
+
 /// The process's peak resident set (`VmHWM`) in bytes, read from `/proc/self/status`; `None`
 /// where that file does not exist or does not carry the line.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) fn peak_rss_bytes() -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     let line = status.lines().find(|l| l.starts_with("VmHWM:"))?;
@@ -112,9 +128,34 @@ pub struct Flythrough {
     /// A switch begun after the last frame ([`Flythrough::begin_switch`]): the next run's
     /// arguments and whether only the trees changed; done at the start of the next frame.
     pub(crate) switching: Option<(Args, bool)>,
+    /// Floor for [`Run::state_gen`] across source switches so every new run advances the
+    /// generation seen by [`svet_editor`].
+    pub(crate) state_gen_base: u64,
+    /// Embedded inside an editor shell (ADR-0124): suppresses bitmap `HudOverlay`, `fps_meter`,
+    /// and in-engine `Tab` menu so the editor renders all viewport chrome in `egui`.
+    pub(crate) embedded: bool,
 }
 
 impl Flythrough {
+    /// Reopens the audio mixer when switching into a world with a different `voxel_size`.
+    fn sync_audio_voxel_size(&mut self, voxel_size: f32) {
+        if self
+            .audio
+            .as_ref()
+            .is_some_and(|audio| audio.voxel_size != voxel_size)
+        {
+            self.audio = None;
+            self.audio = crate::audio::Audio::open(
+                self.args.audio.debug,
+                self.args.audio.absorption,
+                self.args.audio.mic,
+                self.args.audio.room_line,
+                self.args.audio.mix,
+                voxel_size,
+            );
+        }
+    }
+
     /// The run over `world`, streamed when `stream` (the streamer, its worker count and the
     /// workers' images) is given, built from the app's arguments. The world moves into its
     /// writer, which the run's server owns; the stream gets the residency handle.
@@ -136,18 +177,18 @@ impl Flythrough {
             .take()
             .expect("the logic is loaded once, in main");
         let mut net = Net::new(writer, logic, self.args.seed);
-        let vox_ops = match crate::setup::vox_ops(&self.args, world.materials()) {
+        let vox_ops = match crate::setup::vox_ops(&self.args, &world.materials()) {
             Ok(v) => v,
             Err(e) => {
                 self.failure.set(e);
                 return;
             }
         };
-        let structures = crate::structures::Library::of_args(&self.args, world.materials());
+        let structures = crate::structures::Library::of_args(&self.args, &world.materials());
         let entities = crate::entities::library::of_args(&self.args);
         println!(
             "{}",
-            crate::entities::library::start_line(&entities, &self.args, world.materials())
+            crate::entities::library::start_line(&entities, &self.args, &world.materials())
         );
         for p in vox_ops.iter().flat_map(|v| &v.prefabs) {
             // A scene's prefab named twice registers once; a collision is a 64-bit accident,
@@ -170,6 +211,15 @@ impl Flythrough {
             None
         };
         let light = self.args.headlamp(&world);
+        let voxel_size = world.voxel_size();
+        self.sync_audio_voxel_size(voxel_size);
+        let next_gen = self
+            .run
+            .as_ref()
+            .map_or(self.state_gen_base, |r| r.state_gen)
+            .wrapping_add(1)
+            .max(1);
+        self.state_gen_base = next_gen;
         self.run = Some(Run {
             start: self.start,
             failure: self.failure.clone(),
@@ -179,14 +229,16 @@ impl Flythrough {
             net: Some(net),
             spawn: voxel_of(self.camera.position),
             args: self.args.clone(),
-            fly: Fly::new(self.camera),
+            fly: Fly::new(self.camera).with_voxel_size(voxel_size),
             light,
             modes: self
                 .args
                 .start_modes(0.0)
-                .with_lights(crate::lights::TestLights::ring(
+                .with_voxel_size(voxel_size)
+                .with_lights(crate::lights::TestLights::ring_for(
                     self.args.light.lights,
                     self.camera.position.to_array(),
+                    voxel_size,
                 ))
                 .with_walkers(
                     crate::entities::Walkers::with_ring_walking(
@@ -252,6 +304,10 @@ impl Flythrough {
             opened: None,
             retree: false,
             flight: None,
+            prev_camera: None,
+            still_frames: 0,
+            state_gen: next_gen,
+            embedded: self.embedded,
         });
     }
 
@@ -292,6 +348,90 @@ impl Flythrough {
     /// time in seconds); `None` before the run or on its first frame.
     pub fn glance(&self, dt: f32) -> Option<crate::inspect::Glance> {
         self.run.as_ref()?.glance(dt)
+    }
+
+    /// Typed in-process frame profiler snapshot for an embedding editor (ADR-0126); `None`
+    /// before the run exists.
+    pub fn profiler_snapshot(
+        &self,
+        egui_gpu_ms: Option<f32>,
+    ) -> Option<svet_runtime::profiler::ProfilerSnapshot> {
+        Some(self.run.as_ref()?.profiler_snapshot(egui_gpu_ms))
+    }
+
+    /// Applies an in-process profiler control command (freeze, arm, disarm, resume, export) to
+    /// the active run (ADR-0126).
+    pub fn profiler_control(
+        &mut self,
+        cmd: svet_runtime::profiler::ProfilerControl,
+    ) -> Result<Option<std::path::PathBuf>, String> {
+        match self.run.as_mut() {
+            Some(run) => run.profiler_control(cmd),
+            None => Err("no run yet".to_owned()),
+        }
+    }
+
+    /// Overrides the default pacing when `--pace` was not explicitly passed on the CLI
+    /// (ADR-0124: `svet-editor` defaults active frames to `Pacing::Compositor`).
+    pub fn set_default_pace(&mut self, pace: svet_app::Pacing) {
+        if !self.args.pace_set {
+            self.args.pace = pace;
+        }
+    }
+
+    /// The resolved frame pacing for the windowed shell.
+    pub fn pacing(&self) -> svet_app::Pacing {
+        self.args.pace
+    }
+
+    /// Monotonic generation counter bumped whenever run settings, scene hierarchy, or placements
+    /// change (`0` before the run exists).
+    pub fn state_generation(&self) -> u64 {
+        self.run.as_ref().map_or(0, |r| r.state_gen)
+    }
+
+    /// Marks the fly-through as embedded inside an editor window (ADR-0124), suppressing bitmap
+    /// `HudOverlay`, `fps_meter`, and the in-engine `Tab` menu overlay.
+    pub fn set_embedded(&mut self, embedded: bool) {
+        self.embedded = embedded;
+        if let Some(run) = self.run.as_mut() {
+            run.embedded = embedded;
+            if embedded {
+                run.menu.close();
+            }
+        }
+    }
+
+    /// The pre-HUD rendered scene target (`Frame::target()`), once the GPU objects exist.
+    pub fn frame_target(&self) -> Option<&wgpu::Texture> {
+        self.run.as_ref()?.gfx.as_ref().map(|g| g.frame.target())
+    }
+
+    /// Whether camera, simulation tick, streamer and bake queue are settled so `svet-editor`
+    /// may throttle idle redraws to a 1 Hz glance heartbeat.
+    pub fn is_settled(&self) -> bool {
+        self.switching.is_none() && self.run.as_ref().is_some_and(Run::is_settled)
+    }
+
+    /// Starts a bounded (`--level`) [`Run`] on the CPU without opening a window or GPU device,
+    /// for headless editor and `svet-inspect` integration tests (Plan 0169 Phase 4b).
+    pub fn start_cpu_run(&mut self) -> Result<(), String> {
+        if self.run.is_some() {
+            return Ok(());
+        }
+        match self.pending.take() {
+            Some(Pending::Level(handle)) => {
+                let world = handle
+                    .join()
+                    .map_err(|_| "level generator thread panicked".to_owned())??;
+                self.start_run(world, None);
+                Ok(())
+            }
+            other => {
+                self.pending = other;
+                Err("start_cpu_run requires a bounded --level pending world".to_owned())
+            }
+        }
     }
 
     /// The streamed run, its world's build joined first when it is still on its thread.

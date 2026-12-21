@@ -26,8 +26,9 @@ use svet_world::{FIXED_ONE, MaterialId, fixed::FIXED_HALF, plant::Item};
 
 use super::CANOPY_RULE;
 use crate::outdoor::{
-    BARK, BARK_DARK, BARK_GRAY, BARK_PALE, BARK_RED, COLUMNAR_LEAVES, GIANT_BROAD_LEAVES,
-    GIANT_CONIFER_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES,
+    BARK, BARK_DARK, BARK_GRAY, BARK_PALE, BARK_RED, BIRCH_LEAVES, BLUE_SPRUCE_LEAVES,
+    COLUMNAR_LEAVES, GIANT_BROAD_LEAVES, GIANT_CONIFER_LEAVES, OAK_LEAVES, PINE_LEAVES,
+    SCRUB_PINE_LEAVES, SLIM_PINE_LEAVES, TALL_BROAD_LEAVES, TALL_CONIFER_LEAVES, WILLOW_LEAVES,
 };
 
 /// A crown's form.
@@ -35,8 +36,10 @@ use crate::outdoor::{
 pub enum Form {
     /// A `Union` of ellipsoid lobes in a `Shell`.
     Lobed,
-    /// A `Revolved` profile of tiers, wide at each tier's foot, in a `Shell`.
+    /// A `Revolved` profile of open tiers, wide at each tier's foot, in a `Shell`.
     Tiered,
+    /// A full-bodied scalloped conical spruce / fir crown tapering to a pointed spire.
+    Conical,
     /// A narrow `Revolved` spindle.
     Columnar,
 }
@@ -151,42 +154,43 @@ pub const TALL_BROADLEAF: Row = Row {
     weight: 3,
 };
 
-/// A tiered conifer of 15 to 24 m, bent up.
+/// A lush conical Norway / balsam spruce of 15 to 23.5 m: low sweeping skirt close to the
+/// ground, dense scalloped tiers tapering to a pointed spire in deep-pine green.
 pub const TALL_CONIFER: Row = Row {
-    name: "tall conifer",
+    name: "spruce",
     class: Class::Tall,
-    form: Form::Tiered,
+    form: Form::Conical,
     height: (150, 235),
-    radius: (24, 38),
-    parts: (4, 7),
-    crown_from: 56,
-    core: 110,
-    lean: 4,
-    tropism: (260, 420),
-    cap: (4, 7),
+    radius: (36, 56),
+    parts: (6, 9),
+    crown_from: 16,
+    core: 0,
+    lean: 2,
+    tropism: (40, 120),
+    cap: (4, 6),
     scaffold: Colonize {
-        points: 1600,
-        influence: 20,
-        kill: 6,
+        points: 2400,
+        influence: 24,
+        kill: 7,
         step: 4 * FIXED_ONE,
         rounds: 200,
     },
-    cluster: [7, 7, 3],
+    cluster: [7, 7, 4],
     cluster_grow: Colonize {
-        points: 110,
+        points: 130,
         influence: 6,
         kill: 2,
         step: 3 * FIXED_HALF,
         rounds: 100,
     },
-    blob: [3, 3, 1],
+    blob: [4, 4, 2],
     clusters: 6,
     leaves: TALL_CONIFER_LEAVES,
     bark: BARK_DARK,
     roots: None,
     footing: 12,
     variants: 6,
-    weight: 2,
+    weight: 4,
 };
 
 /// A columnar tree of 14 to 22 m with pale bark.
@@ -304,13 +308,293 @@ pub const GIANT_CONIFER: Row = Row {
     weight: 1,
 };
 
-/// Every row, by index: the tall rows, then the giants.
-pub const ROWS: [Row; 5] = [
+/// A Scots / umbrella pine of 13 to 19.5 m: high bare red-brown trunk carrying a wide flat
+/// umbrella of horizontal needle pads.
+pub const TALL_PINE: Row = Row {
+    name: "scots pine",
+    class: Class::Tall,
+    form: Form::Lobed,
+    height: (130, 195),
+    radius: (34, 52),
+    parts: (3, 5),
+    crown_from: 164,
+    core: 120,
+    lean: 7,
+    tropism: (40, 160),
+    cap: (4, 7),
+    scaffold: Colonize {
+        points: 520,
+        influence: 26,
+        kill: 8,
+        step: 4 * FIXED_ONE,
+        rounds: 200,
+    },
+    cluster: [9, 9, 2],
+    cluster_grow: Colonize {
+        points: 110,
+        influence: 6,
+        kill: 2,
+        step: 3 * FIXED_HALF,
+        rounds: 100,
+    },
+    blob: [4, 4, 1],
+    clusters: 6,
+    leaves: PINE_LEAVES,
+    bark: BARK_RED,
+    roots: None,
+    footing: 12,
+    variants: 4,
+    weight: 3,
+};
+
+/// A lodgepole slim pine of 14 to 20.5 m: slender red-bark pole with narrow open whorls over
+/// a clear lower trunk.
+pub const SLIM_PINE: Row = Row {
+    name: "lodgepole pine",
+    class: Class::Tall,
+    form: Form::Tiered,
+    height: (140, 205),
+    radius: (15, 23),
+    parts: (5, 8),
+    crown_from: 110,
+    core: 120,
+    lean: 4,
+    tropism: (120, 240),
+    cap: (3, 5),
+    scaffold: Colonize {
+        points: 1100,
+        influence: 18,
+        kill: 6,
+        step: 4 * FIXED_ONE,
+        rounds: 200,
+    },
+    cluster: [6, 6, 2],
+    cluster_grow: Colonize {
+        points: 90,
+        influence: 6,
+        kill: 2,
+        step: 3 * FIXED_HALF,
+        rounds: 100,
+    },
+    blob: [3, 3, 1],
+    clusters: 6,
+    leaves: SLIM_PINE_LEAVES,
+    bark: BARK_RED,
+    roots: None,
+    footing: 12,
+    variants: 4,
+    weight: 2,
+};
+
+/// A twisted scrub pine of 6.8 to 10.8 m: wind-swept leaning trunk, gnarled roots and flat
+/// asymmetric sage-olive needle pads.
+pub const SCRUB_PINE: Row = Row {
+    name: "scrub pine",
+    class: Class::Tall,
+    form: Form::Lobed,
+    height: (68, 108),
+    radius: (28, 44),
+    parts: (2, 4),
+    crown_from: 80,
+    core: 110,
+    lean: 16,
+    tropism: (-120, 40),
+    cap: (4, 6),
+    scaffold: Colonize {
+        points: 360,
+        influence: 20,
+        kill: 7,
+        step: 3 * FIXED_ONE,
+        rounds: 180,
+    },
+    cluster: [7, 7, 2],
+    cluster_grow: Colonize {
+        points: 90,
+        influence: 5,
+        kill: 2,
+        step: 3 * FIXED_HALF,
+        rounds: 90,
+    },
+    blob: [3, 3, 1],
+    clusters: 6,
+    leaves: SCRUB_PINE_LEAVES,
+    bark: BARK_DARK,
+    roots: Some((22, 34)),
+    footing: 10,
+    variants: 4,
+    weight: 1,
+};
+
+/// A silver birch of 13.5 to 21 m: slender pale-bark trunk and airy drooping fine-leaved crown.
+pub const BIRCH: Row = Row {
+    name: "silver birch",
+    class: Class::Tall,
+    form: Form::Lobed,
+    height: (135, 210),
+    radius: (22, 34),
+    parts: (3, 5),
+    crown_from: 96,
+    core: 155,
+    lean: 6,
+    tropism: (-140, -40),
+    cap: (3, 5),
+    scaffold: Colonize {
+        points: 420,
+        influence: 20,
+        kill: 7,
+        step: 4 * FIXED_ONE,
+        rounds: 200,
+    },
+    cluster: [6, 6, 5],
+    cluster_grow: Colonize {
+        points: 95,
+        influence: 5,
+        kill: 2,
+        step: 3 * FIXED_HALF,
+        rounds: 90,
+    },
+    blob: [2, 2, 2],
+    clusters: 6,
+    leaves: BIRCH_LEAVES,
+    bark: BARK_PALE,
+    roots: None,
+    footing: 12,
+    variants: 4,
+    weight: 2,
+};
+
+/// A weeping willow of 12.5 to 18.5 m: wide arching grey-bark crown with strong downward
+/// tropism and hanging curtain foliage cascading below the boughs.
+pub const WILLOW: Row = Row {
+    name: "weeping willow",
+    class: Class::Tall,
+    form: Form::Lobed,
+    height: (125, 185),
+    radius: (50, 72),
+    parts: (4, 6),
+    crown_from: 130,
+    core: 145,
+    lean: 6,
+    tropism: (-340, -220),
+    cap: (6, 9),
+    scaffold: Colonize {
+        points: 560,
+        influence: 28,
+        kill: 9,
+        step: 4 * FIXED_ONE,
+        rounds: 200,
+    },
+    cluster: [4, 4, 14],
+    cluster_grow: Colonize {
+        points: 110,
+        influence: 6,
+        kill: 2,
+        step: 3 * FIXED_HALF,
+        rounds: 100,
+    },
+    blob: [2, 2, 4],
+    clusters: 6,
+    leaves: WILLOW_LEAVES,
+    bark: BARK_GRAY,
+    roots: Some((30, 46)),
+    footing: 12,
+    variants: 4,
+    weight: 2,
+};
+
+/// A spreading buttressed ancient oak of 15.5 to 22.5 m: stout leaning trunk, heavy root
+/// buttresses and a broad billowing crown.
+pub const SPREADING_OAK: Row = Row {
+    name: "spreading oak",
+    class: Class::Tall,
+    form: Form::Lobed,
+    height: (155, 225),
+    radius: (56, 82),
+    parts: (4, 6),
+    crown_from: 88,
+    core: 155,
+    lean: 10,
+    tropism: (-40, 80),
+    cap: (9, 13),
+    scaffold: Colonize {
+        points: 620,
+        influence: 28,
+        kill: 9,
+        step: 4 * FIXED_ONE,
+        rounds: 220,
+    },
+    cluster: [9, 9, 6],
+    cluster_grow: Colonize {
+        points: 140,
+        influence: 6,
+        kill: 2,
+        step: 3 * FIXED_HALF,
+        rounds: 100,
+    },
+    blob: [3, 3, 2],
+    clusters: 6,
+    leaves: OAK_LEAVES,
+    bark: BARK_DARK,
+    roots: Some((45, 68)),
+    footing: 16,
+    variants: 4,
+    weight: 2,
+};
+
+/// A young-to-mid conical blue spruce / fir of 10.5 to 16.5 m: low sweeping skirt nearly
+/// brushing the ground, dense feathery boughs and silvery blue-spruce needles.
+pub const BLUE_SPRUCE: Row = Row {
+    name: "blue spruce",
+    class: Class::Tall,
+    form: Form::Conical,
+    height: (105, 165),
+    radius: (28, 46),
+    parts: (5, 8),
+    crown_from: 14,
+    core: 0,
+    lean: 2,
+    tropism: (40, 120),
+    cap: (3, 5),
+    scaffold: Colonize {
+        points: 1800,
+        influence: 20,
+        kill: 6,
+        step: 3 * FIXED_ONE,
+        rounds: 180,
+    },
+    cluster: [6, 6, 3],
+    cluster_grow: Colonize {
+        points: 110,
+        influence: 6,
+        kill: 2,
+        step: 3 * FIXED_HALF,
+        rounds: 90,
+    },
+    blob: [3, 3, 2],
+    clusters: 6,
+    leaves: BLUE_SPRUCE_LEAVES,
+    bark: BARK_DARK,
+    roots: None,
+    footing: 10,
+    variants: 4,
+    weight: 4,
+};
+
+/// Every row, by index: the original five rows (0..5), then the pine variants, broadleaf
+/// species and blue spruce added by Plan 0159 (5..12).
+pub const ROWS: [Row; 12] = [
     TALL_BROADLEAF,
     TALL_CONIFER,
     COLUMNAR,
     GIANT_BROADLEAF,
     GIANT_CONIFER,
+    TALL_PINE,
+    SLIM_PINE,
+    SCRUB_PINE,
+    BIRCH,
+    WILLOW,
+    SPREADING_OAK,
+    BLUE_SPRUCE,
 ];
 
 /// The rows of `class`, with their indices in [`ROWS`].
@@ -383,18 +667,33 @@ pub fn draw(seed: u64, index: usize, v: usize) -> Drawn {
     }
 }
 
+/// Whether `row` is a weeping species whose tip clusters hang downward from branch tips.
+fn is_weeping(row: &Row) -> bool {
+    row.tropism.1 <= -200
+}
+
 /// The crown envelope of `row` as `d` draws it: its top `d.height - row.cluster[2] * 2` over
-/// the root, so the clusters on its tips reach about the drawn height.
+/// the root (or `d.height - row.blob[2]` for weeping rows whose clusters hang below the tips),
+/// so the clusters on its tips reach about the drawn height.
 pub fn envelope(row: &Row, d: &Drawn) -> Box<dyn Envelope> {
-    let top = d.height as i32 - 2 * row.cluster[2] as i32;
+    let top = if is_weeping(row) {
+        d.height as i32 - row.blob[2] as i32
+    } else {
+        d.height as i32 - 2 * row.cluster[2] as i32
+    };
     let from = (d.height * row.crown_from / 256) as i32;
     let r = d.radius as i32;
     let [ox, oy] = d.lean;
     match row.form {
         Form::Lobed => {
-            // The crown's vertical radius three quarters of its horizontal one, its top at
-            // `top`; lobes on a ring of half the radius, each five eighths of the crown.
-            let rz = r * 3 / 4;
+            // The crown's vertical radius three quarters of its horizontal one (or clamped to
+            // `(top - from) / 2` when `crown_from > 0` lifts a high umbrella crown), its top at
+            // `top`; lobes on a ring of three eighths the radius, each five eighths of the crown.
+            let rz = if row.crown_from > 0 {
+                ((top - from).max(8) / 2).min(r * 3 / 4).max(6)
+            } else {
+                r * 3 / 4
+            };
             let cz = top - rz;
             let lobes: Vec<Box<dyn Envelope>> = (0..d.parts)
                 .map(|i| {
@@ -439,6 +738,27 @@ pub fn envelope(row: &Row, d: &Drawn) -> Box<dyn Envelope> {
                 core: row.core,
             })
         }
+        Form::Conical => {
+            // Full-bodied spruce / fir cone: wide low skirt tapering smoothly with gentle
+            // scalloped bough tiers to a crisp pointed leader spire.
+            let n = d.parts.max(1) as i32;
+            let mut radii = Vec::with_capacity((2 * n + 2) as usize);
+            for t in 0..n {
+                let w = r * (n - t) / n;
+                radii.push(w);
+                radii.push((w * 78 / 100).max(2));
+            }
+            radii.push(2);
+            radii.push(0);
+            Box::new(Shell {
+                outer: Revolved {
+                    base: [ox, oy, from],
+                    height: (top - from).max(8) as u32,
+                    radii: radii.into_iter().map(|v| v.max(0) as u16).collect(),
+                },
+                core: row.core,
+            })
+        }
         Form::Columnar => {
             let radii = [6, 10, 10, 9, 7, 3].map(|k| (r * k / 10) as u16).to_vec();
             Box::new(Revolved {
@@ -458,11 +778,16 @@ pub fn clusters(seed: u64, index: usize) -> Crowns {
         .map(|i| {
             let s = mix64(seed ^ CLUSTER_SALT ^ ((index as u64) << 32) ^ i as u64);
             let [rx, ry, rz] = row.cluster;
+            let (center_z, tropism) = if is_weeping(row) {
+                (-(rz as i32 + 1), [0, 0, -FIXED_HALF])
+            } else {
+                (rz as i32 + 1, [0; 3])
+            };
             let env = Ellipsoid {
-                center: [0, 0, rz as i32 + 1],
+                center: [0, 0, center_z],
                 radii: [rx, ry, rz],
             };
-            let mut skel = colonize(s, &env, row.cluster_grow.params([0; 3]));
+            let mut skel = colonize(s, &env, row.cluster_grow.params(tropism));
             skel.radii(Pipe { tip: FIXED_HALF });
             let radius = skel.nodes[0].radius;
             let tips = TipBlobs {
@@ -495,15 +820,29 @@ pub fn skeleton(seed: u64, index: usize, v: usize, crowns: &Crowns) -> (Skeleton
     (skel, tips)
 }
 
-/// Variant `v` of row `index` for `seed` as an item: its far copies, its footing, and its
-/// roots when the row has them.
+/// Seeded per-crown leaf-palette shade remaps for a species' `[l0, l1, l2]` palette (Plan 0159
+/// Phase 2): cyclic and light/deep shade shifts strictly within the row's own leaf rows.
+pub fn crown_remaps(leaves: [MaterialId; 3]) -> Vec<Vec<(MaterialId, MaterialId)>> {
+    let [l0, l1, l2] = leaves;
+    vec![
+        vec![(l0, l1), (l1, l2), (l2, l0)],
+        vec![(l0, l2), (l1, l0), (l2, l1)],
+        vec![(l0, l1), (l2, l0)],
+        vec![(l0, l2), (l1, l0)],
+    ]
+}
+
+/// Variant `v` of row `index` for `seed` as an item: its far copies, its footing, its
+/// seeded per-crown leaf-palette shade remaps (Plan 0159 Phase 2), and its roots when the row
+/// has them.
 pub fn grow(seed: u64, index: usize, v: usize, crowns: &Crowns) -> Item {
     let row = &ROWS[index];
     let (skel, tips) = skeleton(seed, index, v, crowns);
     let g = rasterize_tips(&skel, row.bark, &tips);
     let item = Item::new(Arc::new(g.prefab), g.root, row.weight)
         .with_far(CANOPY_RULE)
-        .with_footing(row.footing);
+        .with_footing(row.footing)
+        .with_remaps(crown_remaps(row.leaves));
     let d = draw(seed, index, v);
     match d.roots {
         // The roots' colonisation scaled with the drape, Plan 0116's broadleaf's at radius 20.
@@ -538,8 +877,9 @@ mod tests {
                 let cap = d.cap / FIXED_ONE;
                 assert!((i64::from(row.cap.0)..=i64::from(row.cap.1)).contains(&cap));
                 let off2 = i64::from(d.lean[0]).pow(2) + i64::from(d.lean[1]).pow(2);
-                // tan 8 degrees of the height, the most any row leans.
-                assert!(off2 <= (i64::from(d.height) * 141 / 1000).pow(2), "{d:?}");
+                // Small-angle upper bound for the row's lean (`17.45 / 1000` rad/deg + rounding).
+                let max_off = i64::from(d.height) * i64::from(row.lean) * 18 / 1000 + 2;
+                assert!(off2 <= max_off * max_off, "{d:?}");
             }
             assert!(
                 drawn
@@ -576,6 +916,30 @@ mod tests {
                 want.sort_unstable();
                 assert_eq!(seen, want, "{} cluster {v}", row.name);
             }
+        }
+    }
+
+    /// Every species row's seeded per-crown leaf-palette shade remaps map strictly within its
+    /// own leaf palette and never remap its bark, and `grow_row` attaches them to built items.
+    #[test]
+    fn crown_shade_remaps_stay_inside_species_leaf_palette() {
+        for row in &ROWS {
+            let remaps = crown_remaps(row.leaves);
+            assert_eq!(remaps.len(), 4, "{} remaps", row.name);
+            for (k, remap) in remaps.iter().enumerate() {
+                assert!(!remap.is_empty(), "{} remap {k}", row.name);
+                for &(from, to) in remap {
+                    assert!(row.leaves.contains(&from), "{} from {from}", row.name);
+                    assert!(row.leaves.contains(&to), "{} to {to}", row.name);
+                    assert_ne!(from, row.bark);
+                    assert_ne!(to, row.bark);
+                    assert!(crate::outdoor::is_leaf(to));
+                }
+            }
+        }
+        for i in [5usize, 9] {
+            let item = grow_row(1, i, 0);
+            assert_eq!(item.remaps.len(), 4, "{} attached remaps", ROWS[i].name);
         }
     }
 }

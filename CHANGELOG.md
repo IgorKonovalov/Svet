@@ -5,6 +5,77 @@ One entry per release, written at its tag together with the version bump in `Car
 act on. Up to 0.96.0 an entry was written at each plan's close. Format: [Keep a Changelog](https://keepachangelog.com/),
 SemVer 0.x (any minor may break the API until 1.0).
 
+## [0.99.0] - 2026-12-21
+
+Everything merged since 0.98.0, one entry for the release: the Look Polish wave (Plans 0153,
+0154, 0155, 0156), 5 cm metric readiness and smoothed chromatic sky bleed (Plan 0176), one
+multi-species grown forest (Plan 0159), view-ordered streaming and atomic parent-hold (Plan
+0161), 32-part rigs, sockets and smooth surface crawl (Plans 0162, 0163), causal dig-bake
+parity (Plan 0165), macOS on Metal (Plan 0175), live `.vox` import, smooth viewport interaction
+and an in-editor frame profiler in `svet-editor` (Plans 0164, 0169, 0170, 0171), dead-arm
+cleanup (Plan 0168), and the `README.md` redesign and gallery refresh (Plan 0157).
+
+- **Added (platform, ADR-0130, Plan 0175):** macOS 13+ on Metal (`aarch64` and `x86_64`) joins
+  Linux and Windows as a built, CI-checked (`macos-latest`) and unsigned `svet-tester` release
+  archive target, with offline Naga WGSL-to-MSL 2.4 portability checks (`gpu_shader_portability`)
+  and macOS `sysctl`/Mach RSS memory readers.
+- **Breaking (`svet-world`, `svet-net`, `svet-runtime`, ADR-0125, Plans 0168, 0170):**
+  `World::materials()` now returns `RwLockReadGuard<'_, MaterialTable>` instead of
+  `&MaterialTable` so runtime `.vox` imports and game edits can append rows up to
+  `MAX_MATERIALS` (`4096`) without reloading the world (`WorldWriter::append_materials`,
+  `World::appended_materials`, `Server::append_materials`, `ERROR_MATERIAL_CAPACITY`);
+  `LogFile` bumps `LOG_FORMAT` from `3` to `4` (carrying appended `materials: Vec<Material>`,
+  replayed by `WorldWriter::replay_file`). Removed unused `MaterialFlags::CRISP`
+  (`MaterialTable::is_crisp`) and the `field: bool` parameter on `startup::Stages::{new, list}`
+  (`Stages::ALL` narrows from `[Stage; 8]` to `[Stage; 7]`).
+- **Breaking (`svet-render`, ADR-0122, ADR-0131, Plans 0156, 0168, 0176):** direct sun shadows
+  move to a unified 3D hierarchical walk over static sun-invariant `Rg32Uint` far normals
+  (`-97.81 MiB` `GpuWorld` VRAM on Floor/High, `-80.96 MiB` Portable), retiring `near_store`
+  (`debug::sun_store_textures` returns `[&wgpu::Texture; 2]`) and removing five `Lighting`
+  fields and their enums/rows: `penumbra` (`Penumbra`), `key_far` (`KeyFar`), `key_far_mix`
+  (`KeyFarMix`), `key_step`, and `key_cover` (`KeyCover`), plus `debug::{hit_walks,
+  CrackShares}` and `SyncStats::pack_us`. Retired `ADR-0079` key-light store baking
+  (`KEY_BAKE_RAYS`, `KEY_SUN_AT`, `record_key_visibility`) and repurposed `TINT_WORD`
+  (`r[9..11]`, `BRICK_WORDS == 11` unchanged, `JOB_BYTES` `48 -> 32 B`) for coplanar RGB-smoothed
+  6-face `R3G4B3` chromatic sky bleed (`record_sky_tint_baked`, `record_sky_tint`), with
+  per-decimetre translucent glass optical density (`glass_tint`, `translucent_layers`) invariant
+  across `voxel_size`.
+- **Changed (`svet-render`, ADR-0121, Plans 0153, 0154, 0155, 0159, 0165, 0168, 0170, 0176):**
+  daylight stained glass transmits coloured sun and sky light, casts tinted floor patches and
+  drives quarter-res shadowed aerial shafts (`SkyLuts::shaft`), with `Portable` half-res
+  bilateral sun fallback and far-sky horizon/profile parity; added `SMOOTH_NORMAL` (`Rich`
+  foliage normal smoothing), `EntityMirror::set_ghosts` (shared 3D translucent placement
+  ghosts), a pre-allocated `256 KiB` `GpuWorld` material slab (`4096 x 64 B`), metric
+  `ProbeVolume::{default_spacing_for, default_lamp_reach_for}` and `51.2 m` / `3.2 m` sky/sun
+  distances, standing `BakeQueue` `BatchPool` (`list_pool_stats`), and whole-dig ring-1 split,
+  vertical-face azimuth shift and ring-3 in-flight parity.
+- **Added & changed (`svet-world`, `svet-sim`, `svet-entity`, `svet-app`, ADR-0123, Plans 0161,
+  0162, 0163, 0176):** view-ordered frustum and surface-sibling `Tier::Full` streaming
+  (`StreamView::{with_frustum, frustum_holds_clip, holds_chunk, frustum_holds_chunk}`), atomic
+  level-1 clip parent-hold (`0` moving sky holes or exposed cross-sections at `30 m/s`), and
+  coalesced `far columns` sync (`-58..64%`); `svet_entity::MAX_PARTS` lifts from `16` to `32`
+  with per-part world AABB culling (`ComposedPose::part_aabb`, `EntitySet::bounds`) and
+  parent-part `Socket` attachments (`EntitySet::{set_socket, socket}`);
+  `ControllerSettings::for_voxel_size` and `SurfaceSettings::for_voxel_size` scale character and
+  surface kinematics metrically across `voxel_size`, and `SurfaceMover` eases support normals in
+  fixed-point Q14 across steps; `svet-app` adds `CursorState` and focus-aware redraw planning
+  (`UNFOCUSED_ACTIVE_INTERVAL`).
+- **Added & changed (`apps/editor`, `svet-runtime`, ADR-0124, ADR-0125, ADR-0126, Plans 0164,
+  0169, 0170, 0171):** `svet-editor` adds `1 Hz` idle throttling (`IDLE_HEARTBEAT`), RMB fly and
+  LMB click-to-focus viewport interaction (`ViewportEvent`), UV-cropped splitter resize without
+  target reallocation, embedded HUD suppression, sliders/dropdowns/pickers, worldgen contour and
+  A/B reference overlays (`ElevationGrid`), live `.vox` browser/drag-drop/import (`ImportModal`,
+  `inspect_vox`) with 3D ghost placement and hairline wireframes, and an in-process `Profiler`
+  dock tab (`ProfilerSnapshot`, `ProfilerControl`, `Record`/`Stop`, `3,600`-frame session
+  scrubbing, outlier spike detection and jump, split CPU/GPU mini-timeline and scope table with
+  `file:line` copy, `trace.json` export, and `profiler-tracy` feature parity).
+- **Changed & removed (`apps/flythrough`, `apps/ruins`, docs, Plans 0154, 0157, 0159, 0168):**
+  Grand Canyon strata, sheer-cliff `rock_floor`, arid scrub and `HAZE_PEAK = 50` in `ruins`; one
+  80-item multi-species grown forest (`--woods sizes` default and `--woods biomes` with Scots
+  pine, Norway spruce, blue spruce, oak, birch, willow and giant trees; `TreeForm::Classic`,
+  `--tree-form`, `--leaf-normal` and fifteen dead look/bake flags removed); redesigned
+  `README.md` and refreshed 15-shot `docs/images/` gallery.
+
 ## [0.98.0] - 2026-12-19
 
 Everything merged since 0.97.0, one entry for the release: stable load light (Plan 0145),

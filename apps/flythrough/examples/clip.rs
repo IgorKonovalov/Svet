@@ -541,7 +541,7 @@ fn main() -> Result<(), String> {
         flythrough::entities::library::with_entity_materials(&t)
     });
     let light_radius = args.light.radius.unwrap_or(light_radius);
-    if let Some(e) = viewer.build_pending(world.materials()) {
+    if let Some(e) = viewer.build_pending(&world.materials()) {
         return Err(format!("{}: {e}", args.rig.display()));
     }
     let loaded = viewer.loaded.clone().ok_or("the rig did not build")?;
@@ -608,7 +608,7 @@ fn main() -> Result<(), String> {
     frame.prepare_entities();
     let handle = frame
         .entity_mirror_mut()
-        .upload_model(&loaded.model, world.materials())
+        .upload_model(&loaded.model, &world.materials())
         .map_err(|e| format!("upload: {e}"))?;
     let mut set = EntitySet::new();
     let id = set

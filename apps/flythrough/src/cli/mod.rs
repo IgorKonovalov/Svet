@@ -425,6 +425,9 @@ pub struct LookArgs {
     pub(crate) bloom: settings::BloomArgs,
     /// `--aerial`: the aerial perspective, the profile's by default.
     pub(crate) aerial: bool,
+    /// `--water-reflection`: optical liquid reflection tier (`RenderSettings::water_reflection`,
+    /// ADR-0029), the profile's by default.
+    pub(crate) water_reflection: svet_render::settings::WaterReflection,
 }
 
 /// The light store's and the live queue's flags.
@@ -575,6 +578,8 @@ pub struct Args {
     pub(crate) frames: Option<u32>,
     /// `--pace`: whether the window waits for the compositor's frame callback.
     pub(crate) pace: Pacing,
+    /// Whether `--pace` was passed explicitly on the command line.
+    pub(crate) pace_set: bool,
     pub(crate) bench: u32,
     /// The world the run builds.
     pub(crate) mode: RunMode,
@@ -878,6 +883,11 @@ impl Args {
         }
     }
 
+    /// Edge of one voxel in metres for the scene selected by these arguments (`0.10 m` default).
+    pub fn voxel_size(&self) -> f32 {
+        svet_world::World::DEFAULT_VOXEL_SIZE
+    }
+
     /// Every toggle's mode at the start (`toggles::TOGGLES`), the banner shown from `now_ms`, the auto exposure's
     /// slot `start_auto` under `--adaptation`'s name; the line names the world's source first, then
     /// the clock while a sky is set,
@@ -993,13 +1003,9 @@ impl Args {
                 .outdoor
                 .light_history_far
                 .unwrap_or(crate::default_lighting().light_history_far),
-            penumbra: self.outdoor.penumbra.unwrap_or(crate::DEFAULT_PENUMBRA),
-            key_far: self.outdoor.key_far,
-            key_far_mix: self.outdoor.key_far_mix,
             sky_normal: self.outdoor.sky_normal,
             column_wait: self.outdoor.column_wait,
             sky_bounce: self.outdoor.sky_bounce,
-            key_cover: self.outdoor.key_cover,
             entity_sun_shadow: self.outdoor.entity_sun_shadow,
             ..crate::default_lighting()
         })

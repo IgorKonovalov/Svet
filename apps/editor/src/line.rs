@@ -26,6 +26,9 @@ pub struct EntryRow {
     pub range: String,
     /// Why the run cannot act on it now; `None` when it can.
     pub needs: Option<String>,
+    /// Pipe-separated enum choices from the optional 9th `entry` field (Plan 0169 Phase 4);
+    /// empty when omitted or for non-choice entries.
+    pub choices: Vec<String>,
 }
 
 /// One `node` row of `scene`: a thing of the run and the groups of `tree` that are its
@@ -129,13 +132,24 @@ pub fn parse(line: &str) -> Line {
             field: f[1].parse().unwrap_or(0),
             why: f[2..].join("\t"),
         },
-        "entry" if f.len() == 8 => {
+        "entry" if f.len() == 8 || f.len() == 9 => {
             let kind = match f[3] {
                 "flip" => Kind::Flip,
                 "number" => Kind::Number,
                 "action" => Kind::Action,
                 _ => return other(),
             };
+            let choices = f
+                .get(8)
+                .copied()
+                .filter(|c| !c.is_empty() && *c != "-")
+                .map(|c| {
+                    c.split('|')
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .collect()
+                })
+                .unwrap_or_default();
             Line::Entry(EntryRow {
                 group: f[1].to_owned(),
                 label: f[2].to_owned(),
@@ -144,6 +158,7 @@ pub fn parse(line: &str) -> Line {
                 keys: dash(f[5]),
                 range: dash(f[6]),
                 needs: Some(dash(f[7])).filter(|n| !n.is_empty()),
+                choices,
             })
         }
         "node" if f.len() == 6 => Line::Node(NodeRow {

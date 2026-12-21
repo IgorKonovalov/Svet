@@ -9,7 +9,7 @@
 use std::f32::consts::FRAC_PI_2;
 use svet_render::debug;
 use svet_render::test_support::{FrameSetters, LightSetters};
-use svet_world::layout::{brick_of_slot, brick_slot};
+use svet_world::layout::brick_of_slot;
 use svet_world::lod::ChunkMips;
 
 use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
@@ -83,8 +83,6 @@ fn frame(device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2], walk: Shado
         shadow_walk: walk,
         exposure: Exposure::Manual(1.0),
         sky_rays: 0,
-        key_far: svet_render::settings::KeyFar::Baked,
-        key_far_mix: svet_render::settings::KeyFarMix::Blend,
         ..Lighting::default()
     });
     frame
@@ -1134,7 +1132,6 @@ fn closed_box_reads_no_sky(x0: f32) {
 include!("gpu_sun/dig.rs");
 include!("gpu_sun/history.rs");
 include!("gpu_sun/key.rs");
-include!("gpu_sun/rebake.rs");
 include!("gpu_sun/shaft.rs");
 include!("gpu_sun/slope.rs");
 
@@ -1349,6 +1346,87 @@ fn a_provisional_bake_is_caught_up() {
     assert_eq!(got, want, "the end state is the wait's");
 }
 
+/// Plan 0155 Phase 4: a dark covered unbaked interior wall lit only through a narrow distant
+/// roof slit (rare single-sample sky hits under high indoor exposure) must exhibit `0` isolated
+/// firefly pixels (`> 3x` local `5x5` median luminance) after 64 frames once `pair_step` and
+/// the a-trous Bernoulli variance floor suppress single-ray spikes.
+#[test]
+fn unbaked_dark_interior_wall_has_no_isolated_sky_fireflies() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let room = |p: [i32; 3]| {
+        let [x, y, z] = p;
+        let in_box =
+            (8..56).contains(&x) && (8..56).contains(&y) && (FLOOR..FLOOR + 34).contains(&z);
+        if !in_box {
+            return false;
+        }
+        let wall = !(10..54).contains(&x) || !(10..54).contains(&y);
+        let roof = z >= FLOOR + 32;
+        let slit = roof && (31..33).contains(&x) && (12..14).contains(&y);
+        (wall || roof) && !slit
+    };
+    let world = floor_world([1, 1, 1], room);
+    let gpu = mirror(&device, &queue, &world, None);
+    let cam = Camera {
+        position: Vec3::new(32.0, 26.0, FLOOR as f32 + 12.0),
+        yaw: 0.0,
+        pitch: 0.0,
+        vfov: 60f32.to_radians(),
+    };
+    let size = [96u32, 54];
+    let mut f = Frame::new(&device, &queue, size[0], size[1]);
+    f.set_lighting(Lighting {
+        lamp: false,
+        filter: true,
+        exposure: Exposure::Manual(8.0),
+        sky_rays: 1,
+        ..Lighting::default()
+    });
+    f.set_sky(Some(sky(
+        dir(55.0, 180.0),
+        dir(-45.0, 0.0),
+        [[1.0; 3], [0.0; 3]],
+    )));
+    let light = LightSettings::default();
+    for _ in 0..64 {
+        f.render_once(&gpu, &cam, &light);
+    }
+    let img = debug::read_rgba8(&device, &queue, f.target());
+    let (w, h) = (size[0] as usize, size[1] as usize);
+    let luma = |x: usize, y: usize| {
+        let i = 4 * (y * w + x);
+        (0.2126 * f32::from(img[i])
+            + 0.7152 * f32::from(img[i + 1])
+            + 0.0722 * f32::from(img[i + 2]))
+            / 255.0
+    };
+    let mut fireflies = 0usize;
+    let mut nb = [0.0f32; 25];
+    for y in 4..(h - 4) {
+        for x in 12..(w - 12) {
+            let l = luma(x, y);
+            if l <= 0.06 {
+                continue;
+            }
+            let mut k = 0;
+            for dy in -2i32..=2 {
+                for dx in -2i32..=2 {
+                    nb[k] = luma((x as i32 + dx) as usize, (y as i32 + dy) as usize);
+                    k += 1;
+                }
+            }
+            nb.sort_by(f32::total_cmp);
+            if l > 3.0 * nb[12].max(0.015) {
+                fireflies += 1;
+            }
+        }
+    }
+    println!("dark unbaked interior wall fireflies (>3x 5x5 median): {fireflies}");
+    assert_eq!(fireflies, 0, "isolated sky fireflies on dark unbaked wall");
+}
+
 /// The slab rig's frame-to-frame change in the penumbra band: 16 x 16 slab 20 voxels over the
 /// floor, camera 8 voxels up looking straight down, 128 x 128 internal under FSR 2 at 1.5 to
 /// 192 x 192, filter on.
@@ -1448,157 +1526,97 @@ fn the_penumbra_holds_still_on_the_long_history() {
     );
 }
 
-/// Plan 0153 Phase 2: `sun_term.wgsl::store_frac` skips the `t.top - h + r` lower clamp when a
-/// wall's 4-bit `area` saturated at `STORE_AREA_MAX`, so a 200-voxel cliff at level 1 whose
-/// shadow `line` sits 60 voxels below `t.top` shades hits at `z = t.top - 120` at `<= 0.05`
-/// instead of `1.0`, while a 10-voxel wall (`area < STORE_AREA_MAX`) keeps its clamped
-/// `store_frac` unchanged.
+/// Plan 0176 Phase 1: `SKY_RAY_VOXELS` scales by `51.2 m / sky.voxel_size`, so inside a
+/// `35.2 m`-high (`704`-voxel) hall opening to open sky `27.2 m` (`544` voxels) away at `0.05 m`,
+/// live sky rays reach open sky (`vis > 0.10`), while the exact same voxel geometry at `0.10 m`
+/// (where `51.2 m = 512` voxels stops short under the roof) reads `vis == 0.0`.
 #[test]
-fn saturated_tall_wall_store_frac_respects_deep_shadow_line() {
-    use wgpu::util::DeviceExt;
+fn five_cm_sky_ray_reaches_open_sky_through_35m_aperture() {
     let Some((device, queue)) = device() else {
         return;
     };
-    let sun_term = svet_render::SHADER_MODULES
-        .iter()
-        .find(|(n, _)| *n == "sun_term.wgsl")
-        .expect("sun_term.wgsl in SHADER_MODULES")
-        .1;
-    let mirror = svet_render::SHADER_MODULES
-        .iter()
-        .find(|(n, _)| *n == "mirror.wgsl")
-        .expect("mirror.wgsl in SHADER_MODULES")
-        .1;
-    let common = svet_render::SHADER_MODULES
-        .iter()
-        .find(|(n, _)| *n == "common.wgsl")
-        .expect("common.wgsl in SHADER_MODULES")
-        .1;
-    // Reuse a compiled pipeline source's prelude constants (`shader_sources` includes the prelude).
-    let prelude = svet_render::internals::shader_sources()
-        .into_iter()
-        .next()
-        .expect("at least one shader")
-        .source
-        .lines()
-        .take_while(|l| l.starts_with("//") || l.starts_with("const "))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let probe = r#"
-@group(1) @binding(0) var<storage, read> cases: array<vec4<f32>>;
-@group(1) @binding(1) var<storage, read_write> results: array<f32>;
+    // Reuse one small 8x8 frame across both scales so pipeline build runs once (< 6 s on lavapipe).
+    let mut f = frame(&device, &queue, [8, 8], ShadowWalk::Full);
+    f.set_lighting(Lighting {
+        lamp: false,
+        filter: true,
+        light_history_far: true,
+        shadow_walk: ShadowWalk::Full,
+        exposure: Exposure::Manual(1.0),
+        sky_rays: 4,
+        ..Lighting::default()
+    });
+    f.light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_ray_always: true,
+            ..Default::default()
+        });
+    f.set_sky(Some(Sky {
+        altitude_zero_z: FLOOR as f32,
+        ..Sky::uniform(1.0)
+    }));
+    let cam = Camera {
+        position: Vec3::new(36.0, 256.0, 100.0),
+        yaw: std::f32::consts::PI,
+        pitch: 0.0,
+        vfov: 60f32.to_radians(),
+    };
 
-fn lod_origin_chunk() -> vec3<i32> {
-    return vec3<i32>(0);
-}
+    let mut measure = |voxel_size: f32| -> f32 {
+        let w = World::generate(
+            ChunkExtent::new([0, 0, 0], [10, 8, 12]),
+            &FnSource(|[x, _, z]: [i32; 3]| {
+                if z < FLOOR || x < 16 || ((720..728).contains(&z) && x < 560) {
+                    ROCK
+                } else {
+                    AIR
+                }
+            }),
+            &table(),
+        )
+        .with_voxel_size(voxel_size);
+        let mut gpu = GpuWorld::with_config(
+            &device,
+            &queue,
+            GpuWorldConfig::new(MirrorWindow::Fixed(w.extent())),
+        );
+        loop {
+            let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+            let stats = gpu.sync(&w, &mut enc).expect("the mirror fits");
+            queue.submit([enc.finish()]);
+            if stats.pending_chunks == 0 {
+                break;
+            }
+        }
+        f.reset_history();
+        // One warmup frame so temporal history bit 0 is set and live sky rays are cast.
+        f.render_once(&gpu, &cam, &LightSettings::default());
+        let mut sum = 0.0f64;
+        let frames = 12u32;
+        for _ in 0..frames {
+            f.render_once(&gpu, &cam, &LightSettings::default());
+            let vis = debug::read_rgba8(&device, &queue, debug::visibility_samples(&f));
+            let w_px = debug::visibility_samples(&f).width() as usize;
+            let h_px = debug::visibility_samples(&f).height() as usize;
+            let i = (h_px / 2) * w_px + w_px / 2;
+            assert!(
+                vis[4 * i + 3] > 127,
+                "voxel_size={voxel_size}: expected sky ray cast (alpha > 127), got {:?}",
+                &vis[4 * i..4 * i + 4]
+            );
+            sum += f64::from(vis[4 * i]) / 255.0;
+        }
+        (sum / f64::from(frames)) as f32
+    };
 
-fn key_walk_visibility(p: vec3<f32>, nf: vec3<f32>, first: u32) -> f32 {
-    return 1.0;
-}
-
-@compute @workgroup_size(64, 1, 1)
-fn probe(@builtin(global_invocation_id) gid: vec3<u32>) {
-    let i = gid.x;
-    if (i >= arrayLength(&results)) {
-        return;
-    }
-    // Each case is two vec4<f32>:
-    //   [0]: (top, cell, area, depth)
-    //   [1]: (frac, z, fp, 0)
-    let a = cases[2u * i];
-    let b = cases[2u * i + 1u];
-    var s = store_none();
-    s.found = true;
-    s.frac = b.x;
-    s.depth = u32(a.w);
-    s.area = vec4<f32>(a.z, 0.0, 0.0, 0.0);
-    let tap = SunTap(s, vec4<u32>(0u), a.x, a.y);
-    results[i] = store_frac(tap, 1u, b.y, b.z);
-}
-"#;
-    let source = format!("{prelude}\n{common}\n{mirror}\n{sun_term}\n{probe}");
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("sun_term store_frac probe"),
-        source: wgpu::ShaderSource::Wgsl(source.into()),
-    });
-    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-        label: Some("sun_term store_frac probe"),
-        layout: None,
-        module: &module,
-        entry_point: Some("probe"),
-        compilation_options: Default::default(),
-        cache: None,
-    });
-    // Level 1 (`cell = 2.0`), `t.top = 200.0`, shadow line 60 vox below top (`depth = 30`,
-    // `line = 200 - 30.5 * 2 = 139`).
-    let cases: &[[f32; 4]] = &[
-        // 0: 200-voxel cliff (saturated area = 15), hit at z = t.top - 120 = 80, fp = 8.
-        [200.0, 2.0, 15.0, 30.0],
-        [1.0, 80.0, 8.0, 0.0],
-        // 1: same tall cliff, wide footprint fp = 32, hit at z = 80.
-        [200.0, 2.0, 15.0, 30.0],
-        [1.0, 80.0, 32.0, 0.0],
-        // 2: same tall cliff, lit upper hit at z = t.top - 10 = 190, fp = 8.
-        [200.0, 2.0, 15.0, 30.0],
-        [1.0, 190.0, 8.0, 0.0],
-        // 3: 10-voxel wall (area = 5 < 15), same line at 139, hit at z = 80 -> stays clamped
-        //    to [t.top - 10 + 4, t.top - 4] = [194, 196], fully above line (1.0).
-        [200.0, 2.0, 5.0, 30.0],
-        [1.0, 80.0, 8.0, 0.0],
-        // 4: 10-voxel wall (area = 5 < 15), shadow line 5 vox below top (depth = 2, line = 195),
-        //    hit at z = 192, fp = 4 -> zc = 192, rr = 2, (192 + 2 - 195) / 4 = 0.0 -> wait:
-        //    let's pick z = 194, fp = 4 -> zc = 194, rr = 2, (194 + 2 - 195) / 4 = 0.25.
-        [200.0, 2.0, 5.0, 2.0],
-        [1.0, 194.0, 4.0, 0.0],
-    ];
-    let n = cases.len() / 2;
-    let in_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: Some("cases"),
-        contents: bytemuck::cast_slice(cases),
-        usage: wgpu::BufferUsages::STORAGE,
-    });
-    let out_buf = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("results"),
-        size: (n * 4) as u64,
-        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
-        mapped_at_creation: false,
-    });
-    let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("probe"),
-        layout: &pipeline.get_bind_group_layout(1),
-        entries: &[
-            wgpu::BindGroupEntry {
-                binding: 0,
-                resource: in_buf.as_entire_binding(),
-            },
-            wgpu::BindGroupEntry {
-                binding: 1,
-                resource: out_buf.as_entire_binding(),
-            },
-        ],
-    });
-    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    {
-        let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
-        pass.set_pipeline(&pipeline);
-        pass.set_bind_group(1, &bind, &[]);
-        pass.dispatch_workgroups(1, 1, 1);
-    }
-    queue.submit([enc.finish()]);
-    let bytes = debug::read_buffer(&device, &queue, &out_buf, 0, (n * 4) as u64);
-    let got: &[f32] = bytemuck::cast_slice(&bytes);
-    println!("store_frac cases: {got:?}");
-    assert!(got[0] <= 0.05, "tall cliff fp=8 shaded hit: {}", got[0]);
-    assert!(got[1] <= 0.05, "tall cliff fp=32 shaded hit: {}", got[1]);
-    assert!(got[2] >= 0.95, "tall cliff upper lit hit: {}", got[2]);
+    let vis_5cm = measure(0.05);
+    let vis_10cm = measure(0.10);
     assert!(
-        (got[3] - 1.0).abs() < 1e-5,
-        "10-voxel wall stays clamped above deep line: {}",
-        got[3]
+        vis_5cm > 0.10,
+        "0.05 m 35 m-high aperture expected sky vis > 0.10, got {vis_5cm:.4} (10 cm: {vis_10cm:.4})"
     );
     assert!(
-        (got[4] - 0.25).abs() < 1e-4,
-        "10-voxel wall ramp unchanged: {}",
-        got[4]
+        vis_10cm < 0.01,
+        "0.10 m 512-voxel cap should stop under the 544-voxel roof, got {vis_10cm:.4}"
     );
 }

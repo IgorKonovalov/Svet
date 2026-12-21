@@ -10,13 +10,120 @@ pub const VERSION: u32 = 1;
 /// The verbs a session answers, in the order an unknown verb's error names them.
 pub const VERBS: &[&str] = &[
     "hello", "tree", "scene", "get", "flip", "step", "set", "act", "watch", "unwatch", "rows",
-    "files", "open", "pause", "play",
+    "files", "open", "import", "pause", "play", "contour", "focus",
 ];
 
 /// The first words of the lines a session sends: the protocol's own vocabulary.
 pub const REPLIES: &[&str] = &[
-    "ok", "err", "entry", "node", "file", "value", "glance", "notice", "row", "end",
+    "ok", "err", "entry", "node", "file", "value", "glance", "notice", "row", "contour", "end",
 ];
+
+/// Default sample grid size and voxel spacing for `contour [SIZE] [STEP]`.
+pub const CONTOUR_DEFAULT_SIZE: u32 = 48;
+/// Default horizontal voxel spacing between adjacent contour samples.
+pub const CONTOUR_DEFAULT_STEP: u32 = 8;
+
+/// Top-down elevation sample grid returned by `contour [SIZE] [STEP]` over `svet-inspect`.
+/// Each entry holds the top solid voxel `z` coordinate (`None` when a column has no solid hit).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ElevationGrid {
+    /// Grid side length (`size x size`, `>= 1`).
+    pub size: u32,
+    /// Horizontal spacing between adjacent samples, in voxels (`>= 1`).
+    pub step: u32,
+    /// Horizontal world origin `[x0, y0]` of sample `(0, 0)`, in voxels.
+    pub origin: [i32; 2],
+    /// Minimum and maximum valid `z` present in `heights` (`[0, 0]` when all empty).
+    pub range: [i32; 2],
+    /// Row-major (`y * size + x`) top solid voxel `z` per column.
+    pub heights: Vec<Option<i32>>,
+}
+
+impl ElevationGrid {
+    /// Encodes the grid as tab-separated `contour` reply lines (excluding the trailing `end`).
+    pub fn write_reply_lines(&self, out: &mut Vec<String>) {
+        out.push(format!(
+            "contour\t{}\t{}\t{}\t{}\t{}\t{}",
+            self.size, self.step, self.origin[0], self.origin[1], self.range[0], self.range[1]
+        ));
+        let side = self.size as usize;
+        let mut row = String::new();
+        for y in 0..side {
+            row.clear();
+            let base = y * side;
+            for x in 0..side {
+                if x > 0 {
+                    row.push(',');
+                }
+                match self.heights.get(base + x).copied().flatten() {
+                    Some(z) => {
+                        use std::fmt::Write as _;
+                        let _ = write!(row, "{z}");
+                    }
+                    None => row.push('-'),
+                }
+            }
+            out.push(format!("contour\trow\t{y}\t{row}"));
+        }
+    }
+
+    /// Decodes a `contour` reply sequence into an [`ElevationGrid`]; returns `None` on malformed
+    /// or error replies.
+    pub fn parse_reply_lines(lines: &[String]) -> Option<Self> {
+        let mut header: Option<(u32, u32, [i32; 2], [i32; 2])> = None;
+        let mut heights: Vec<Option<i32>> = Vec::new();
+        let mut rows_seen = 0usize;
+        for line in lines {
+            let fields: Vec<&str> = line.split('\t').collect();
+            if fields.first().copied() != Some("contour") {
+                continue;
+            }
+            if fields.get(1).copied() == Some("row") {
+                let (size, _, _, _) = header?;
+                let side = size as usize;
+                let y: usize = fields.get(2)?.parse().ok()?;
+                if y >= side {
+                    return None;
+                }
+                let vals: Vec<&str> = fields.get(3)?.split(',').collect();
+                if vals.len() != side {
+                    return None;
+                }
+                for (x, v) in vals.into_iter().enumerate() {
+                    heights[y * side + x] = if v == "-" {
+                        None
+                    } else {
+                        Some(v.parse().ok()?)
+                    };
+                }
+                rows_seen += 1;
+            } else if fields.len() == 7 {
+                let size: u32 = fields[1].parse().ok()?;
+                let step: u32 = fields[2].parse().ok()?;
+                let x0: i32 = fields[3].parse().ok()?;
+                let y0: i32 = fields[4].parse().ok()?;
+                let z_min: i32 = fields[5].parse().ok()?;
+                let z_max: i32 = fields[6].parse().ok()?;
+                if size == 0 || step == 0 {
+                    return None;
+                }
+                header = Some((size, step, [x0, y0], [z_min, z_max]));
+                heights = vec![None; (size as usize).checked_mul(size as usize)?];
+            }
+        }
+        let (size, step, origin, range) = header?;
+        if rows_seen != size as usize {
+            return None;
+        }
+        Some(Self {
+            size,
+            step,
+            origin,
+            range,
+            heights,
+        })
+    }
+}
 
 /// The streams a client may watch.
 pub const STREAMS: &[&str] = &["glance", "notices"];
@@ -58,6 +165,9 @@ pub struct Roles {
     pub wheel: &'static [&'static str],
     /// Main menu sections between File and Help: `(menu_title, &[group_names])`.
     pub menus: &'static [(&'static str, &'static [&'static str])],
+    /// Contextual placement pickers and the control entry labels shown in the viewport placement
+    /// bar while that picker is active (non-`"none"`): `(picker_label, &[control_labels])`.
+    pub placement: &'static [(&'static str, &'static [&'static str])],
     /// Static key-binding help rows shown in the Help -> Keys window: `(key, description)`.
     pub fixed_keys: &'static [(&'static str, &'static str)],
 }
@@ -124,6 +234,12 @@ pub fn err(at: usize, why: impl std::fmt::Display) -> String {
 ///
 /// Every method has a minimal default so a game only implements the verbs it exposes.
 pub trait Host {
+    /// Monotonic generation bumped whenever the host's `tree`, `scene`, or `files` state changes,
+    /// allowing editors to skip redundant refreshes on clean frames (ADR-0124).
+    fn state_generation(&self) -> u64 {
+        0
+    }
+
     /// Application identity and reading pages for `hello`.
     fn hello(&self) -> Hello {
         Hello::default()
@@ -144,6 +260,12 @@ pub trait Host {
     /// Handles `open TARGET`, returning `ok\topen\tKIND\tVALUE` or an `err` line.
     fn open(&mut self, _target: Option<&str>) -> String {
         err(2, "open not supported")
+    }
+
+    /// Handles `import PATH [copy]`, importing a `.vox` live without reloading the world
+    /// (ADR-0125), returning `ok\timport\tNAME\tINDEX\t+ROWS` or an `err` line.
+    fn import(&mut self, _path: Option<&str>, _copy: bool) -> String {
+        err(2, "import not supported")
     }
 
     /// Handles `get LABEL`, returning `value\tLABEL\tWORDS` or an `err` line.
@@ -186,6 +308,17 @@ pub trait Host {
     fn hold(&mut self, _hold: Hold) -> (bool, u64) {
         (false, 0)
     }
+
+    /// Handles `focus ID`, aiming or selecting a live scene hierarchy instance (ADR-0124).
+    fn focus(&mut self, _id: Option<&str>) -> String {
+        err(2, "focus not supported")
+    }
+
+    /// Samples a top-down elevation grid (`size x size` cells spaced by `step` voxels) around the
+    /// active camera for `contour [SIZE] [STEP]`; returns `None` when unsupported.
+    fn contour(&mut self, _size: u32, _step: u32) -> Option<ElevationGrid> {
+        None
+    }
 }
 
 /// One client's protocol state: watched streams, last seen notice, and reused page buffers.
@@ -226,6 +359,13 @@ impl Session {
             "rows" => self.rows(arg(1), host, out),
             "files" => host.files(arg(1), out),
             "open" => out.push(host.open(arg(1))),
+            "import" => match arg(2) {
+                None => out.push(host.import(arg(1), false)),
+                Some("copy") => out.push(host.import(arg(1), true)),
+                Some(other) => out.push(err(2, format!("import: unexpected option \"{other}\""))),
+            },
+            "contour" => self.contour(arg(1), arg(2), host, out),
+            "focus" => out.push(host.focus(arg(1))),
             "" => out.push(err(1, format!("empty line; verbs: {}", VERBS.join(", ")))),
             verb => out.push(err(
                 1,
@@ -293,6 +433,42 @@ impl Session {
                 2,
                 format!("rows needs a page; pages: {}", pages.join(", ")),
             )),
+        }
+    }
+
+    fn contour(
+        &mut self,
+        size_arg: Option<&str>,
+        step_arg: Option<&str>,
+        host: &mut dyn Host,
+        out: &mut Vec<String>,
+    ) {
+        let size = match size_arg {
+            Some(s) => match s.parse::<u32>() {
+                Ok(n) if (4..=128).contains(&n) => n,
+                _ => {
+                    out.push(err(2, "contour size must be 4..=128"));
+                    return;
+                }
+            },
+            None => CONTOUR_DEFAULT_SIZE,
+        };
+        let step = match step_arg {
+            Some(s) => match s.parse::<u32>() {
+                Ok(n) if (1..=64).contains(&n) => n,
+                _ => {
+                    out.push(err(3, "contour step must be 1..=64"));
+                    return;
+                }
+            },
+            None => CONTOUR_DEFAULT_STEP,
+        };
+        match host.contour(size, step) {
+            Some(grid) => {
+                grid.write_reply_lines(out);
+                out.push("end".to_owned());
+            }
+            None => out.push(err(1, "contour not supported")),
         }
     }
 
@@ -402,6 +578,26 @@ mod tests {
             self.tick += u64::from(hold == Hold::Step);
             (self.paused, self.tick)
         }
+
+        fn contour(&mut self, size: u32, step: u32) -> Option<ElevationGrid> {
+            let mut heights = Vec::with_capacity((size * size) as usize);
+            for y in 0..size {
+                for x in 0..size {
+                    heights.push(if x == 0 && y == 0 {
+                        None
+                    } else {
+                        Some((x + y) as i32)
+                    });
+                }
+            }
+            Some(ElevationGrid {
+                size,
+                step,
+                origin: [-8, -8],
+                range: [1, (2 * size - 2) as i32],
+                heights,
+            })
+        }
     }
 
     #[test]
@@ -431,6 +627,21 @@ mod tests {
         assert_eq!(ask("step"), ["ok\tpaused\t1"]);
         assert_eq!(ask("play"), ["ok\tplaying\t1"]);
         assert_eq!(ask("rows\tstats"), ["row\tstats\t1\twhite\tfps 60", "end"]);
+        let reply = ask("contour\t4\t2");
+        assert_eq!(reply.last().map(String::as_str), Some("end"));
+        let decoded = ElevationGrid::parse_reply_lines(&reply).expect("valid contour reply");
+        assert_eq!(decoded.size, 4);
+        assert_eq!(decoded.step, 2);
+        assert_eq!(decoded.origin, [-8, -8]);
+        assert_eq!(decoded.range, [1, 6]);
+        assert_eq!(decoded.heights[0], None);
+        assert_eq!(decoded.heights[1], Some(1));
+        assert_eq!(decoded.heights[15], Some(6));
+        assert_eq!(
+            ask("contour\t2\t2"),
+            ["err\t2\tcontour size must be 4..=128"]
+        );
+
         assert_eq!(ask("watch\tglance"), ["ok\twatch\tglance"]);
         let mut stream = Vec::new();
         let g = Glance {

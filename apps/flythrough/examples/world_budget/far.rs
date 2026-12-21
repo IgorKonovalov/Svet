@@ -3,12 +3,11 @@
 //!
 //! ```text
 //! cargo run --release -p flythrough --example world_budget -- --source outdoor --far 3,22 --trees none
-//! cargo run --release -p flythrough --example world_budget -- --source outdoor --far 3,22 \
-//!     --trees forest --leaf-fill 64
+//! cargo run --release -p flythrough --example world_budget -- --source outdoor --far 3,22 --trees forest
 //! ```
 //!
 //! Flags: `--far LEVELS,R` (clip levels 1 to `LEVELS`, radius `R` clip chunks; default 3,22),
-//! `--trees none|sparse|forest` (default none), `--leaf-fill N` (default the trees' `LEAF_FILL`),
+//! `--trees none|sparse|forest` (default none),
 //! `--spawn outside|inside|forest` (default
 //! forest with trees, outside without), `--eye X,Y[,LIFT]` (the eye at column `(X, Y)`, `LIFT`
 //! voxels over the surface there, default 300; overrides `--spawn`), `--threads N` (default
@@ -62,7 +61,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use flythrough::outdoor::{BARK, GRASS, OutdoorSource, SOIL, Spawn, is_leaf};
-use flythrough::trees::{ForestSource, LEAF_FILL, Placement, TRUNK_SINK, TreeDensity};
+use flythrough::trees::{ForestSource, Placement, TreeDensity};
 use flythrough::{chunk_ram, now, outdoor_materials};
 use svet_render::internals::{BIN_COUNT, RECORD_BYTES};
 use svet_world::{
@@ -77,7 +76,6 @@ pub struct FarArgs {
     levels: u8,
     r: i32,
     trees: TreeDensity,
-    leaf_fill: u32,
     spawn: Option<Spawn>,
     /// `--eye X,Y[,LIFT]`: the eye's column and its height over the surface there.
     eye: Option<[i32; 3]>,
@@ -95,7 +93,6 @@ impl Default for FarArgs {
             levels: 3,
             r: 22,
             trees: TreeDensity::None,
-            leaf_fill: LEAF_FILL,
             spawn: None,
             eye: None,
             threads: (std::thread::available_parallelism().map_or(1, usize::from) / 2).max(1),
@@ -123,7 +120,6 @@ impl FarArgs {
                     .find(|d| d.name() == v)
                     .unwrap_or_else(|| usage(v));
             }
-            "--leaf-fill" => self.leaf_fill = v.parse().unwrap_or_else(|_| usage(v)),
             "--spawn" => {
                 self.spawn = Some(
                     *Spawn::ALL
@@ -364,7 +360,7 @@ pub fn run(seed: u64, a: &FarArgs) {
         Source::Hills(hills)
     } else {
         let start = now();
-        let f = ForestSource::new(hills, a.trees, a.leaf_fill);
+        let f = ForestSource::woods(hills, a.trees, Default::default(), a.threads, Vec::new());
         println!(
             "{:LABEL$}{} trees, built in {:.2} s",
             "forest:",
@@ -395,13 +391,11 @@ pub fn run(seed: u64, a: &FarArgs) {
     let focus_full = ChunkCoord(eye.map(|v| v.div_euclid(CHUNK_EDGE)));
     let table = outdoor_materials();
     println!(
-        "{:LABEL$}seed {seed}, {pose} eye {eye:?}, levels {}, R {}, trees {} (leaf fill {}), \
-         {} threads",
+        "{:LABEL$}seed {seed}, {pose} eye {eye:?}, levels {}, R {}, trees {}, {} threads",
         "outdoor far field:",
         a.levels,
         a.r,
         a.trees.name(),
-        a.leaf_fill,
         a.threads
     );
     println!(
@@ -468,8 +462,8 @@ pub fn run(seed: u64, a: &FarArgs) {
     );
     if let Some(forest) = source.forest() {
         tree_census(&world, forest, a, eye);
-        // The classic trees nearest the eye's column: a pose for one tree's stills.
-        let mut near: Vec<&Placement> = forest.placements().iter().filter(|t| t.classic).collect();
+        // The trees nearest the eye's column: a pose for one tree's stills.
+        let mut near: Vec<&Placement> = forest.placements().iter().collect();
         near.sort_by_key(|t| {
             (0..2)
                 .map(|k| i64::from(t.axis[k] - eye[k]).pow(2))
@@ -607,7 +601,7 @@ fn level_census(
             ram += chunk_ram(chunk);
             let mut full = 0;
             for i in 0..svet_world::layout::CHUNK_BRICKS {
-                add_slot(&mut bins, chunk.bricks(), i, world.materials(), false);
+                add_slot(&mut bins, chunk.bricks(), i, &world.materials(), false);
                 full += u64::from(matches!(chunk.brick(i), svet_world::layout::Brick::Full(_)));
             }
             full_per.push(full);
@@ -855,41 +849,35 @@ impl Cells<'_> {
     }
 }
 
-/// A tree's canopy sphere and trunk column in world voxels.
+/// A tree's bounding box and trunk column in world voxels.
 struct Shape {
-    center: [i64; 3],
-    r2: i64,
+    lo: [i64; 3],
+    hi: [i64; 3],
+    canopy_bottom: i64,
     axis: [i64; 2],
     rt2: i64,
-    /// The trunk's z range, inclusive.
     trunk_z: [i64; 2],
 }
 
 impl Shape {
     fn of(t: &Placement) -> Self {
-        let lo = t.bounds()[0].map(i64::from);
-        let s = t.shape;
-        let c = s.canopy_center().map(i64::from);
+        let [lo, hi] = t.bounds().map(|v| v.map(i64::from));
+        let h = (hi[2] - lo[2]).max(1);
         Self {
-            center: [0, 1, 2].map(|k| lo[k] + c[k]),
-            r2: i64::from(s.canopy_r).pow(2),
+            lo,
+            hi,
+            canopy_bottom: i64::from(t.base) + h / 3,
             axis: [i64::from(t.axis[0]), i64::from(t.axis[1])],
-            rt2: i64::from(s.trunk_r).pow(2),
-            trunk_z: [lo[2], lo[2] + i64::from(TRUNK_SINK + s.height) - 1],
+            rt2: 9,
+            trunk_z: [lo[2], hi[2]],
         }
     }
 
-    /// Whether the voxel box `lo..=hi` meets the sphere, and whether it lies wholly inside.
+    /// Whether the voxel box `lo..=hi` meets the crown box, and whether it lies wholly inside.
     fn sphere(&self, lo: [i64; 3], hi: [i64; 3]) -> (bool, bool) {
-        let (mut near, mut far) = (0, 0);
-        for k in 0..3 {
-            let c = self.center[k];
-            let n = c.clamp(lo[k], hi[k]) - c;
-            let f = (lo[k] - c).abs().max((hi[k] - c).abs());
-            near += n * n;
-            far += f * f;
-        }
-        (near <= self.r2, far <= self.r2)
+        let meets = (0..3).all(|k| lo[k] <= self.hi[k] && hi[k] >= self.lo[k]);
+        let inside = (0..3).all(|k| lo[k] >= self.lo[k] && hi[k] <= self.hi[k]);
+        (meets, inside)
     }
 
     /// Whether the voxel box `lo..=hi` meets the trunk.
@@ -918,7 +906,7 @@ impl Scan<'_> {
     fn tree(&self, t: &Placement, sh: &Shape, cells: &mut Cells<'_>, row: &mut TreeRow) {
         let e = self.e;
         let [blo, bhi] = t.bounds().map(|v| v.map(i64::from));
-        let canopy_bottom = sh.center[2] - i64::from(t.shape.canopy_r);
+        let canopy_bottom = sh.canopy_bottom;
         let base = i64::from(t.base);
         for cz in blo[2].div_euclid(e)..=bhi[2].div_euclid(e) {
             for cy in blo[1].div_euclid(e)..=bhi[1].div_euclid(e) {

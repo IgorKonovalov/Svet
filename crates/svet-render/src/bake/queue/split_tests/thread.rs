@@ -640,7 +640,6 @@ fn step_ops(s: u32) -> Vec<Op> {
             seed: s,
             clamp: false,
             sky: 0,
-            key: None,
             timer: None,
         }),
     ]

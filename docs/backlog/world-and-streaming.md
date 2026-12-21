@@ -1,6 +1,16 @@
 # Backlog: World, streaming and structures
 
-World generation, physics slices 2–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0159`, `0160`, `0161`, `0166`, `0172`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+World generation, physics slices 2–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0160`, `0166`, `0172`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+
+## Outdoor castle stamp clear box vs tall grown trees (2026-12-21)
+
+[Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)'s taller grown trees can extend above or overhang the outdoor `--castle` runtime stamp clear box, leaving floating canopy remnants in the sky (observed on `seed 1` `skyline`).
+**Pick up:** address alongside [Plan 0160](../plans/0160-stamped-castle-far-field-and-shared-prefabs.md) (stamped castle far-field & shared prefabs) by extending the castle clear volume / tree exclusion mask upward and outward.
+
+## Grand Canyon ruins: calmer sun-bleached reds and sparse rim pines (owner, 2026-12-20)
+
+Reviewing Plan 0154's `1920x1080` Grand Canyon hero stills (`owner-stills/plan-0154/hero_{canyon_1630,overlook_1715,lake_1000}.png`), the redwall/supai red bands still read too saturated ("red is too red, can be calmer") and sparse small pines scattered on flat rim terraces and upper benches would strengthen real-world scale against `ref-grand-canyon-{3,4}`.
+**Pick up:** desaturate/dusty-shift the `rock-*` red rows in `apps/ruins/assets/materials.txt` before [Plan 0157](../plans/done/0157-readme-redesign-and-post-polish-still-refresh.md)'s gallery reshoot, and scatter small rim pines using [Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)'s pine variants.
 
 ## Full-stack engine physics slices 2–6 (`ADR-0127`, owner, 2026-12-19)
 
@@ -39,7 +49,7 @@ From the 2026-12-19 teardown of `voxelize/voxelize` (`packages/core/src/core/wor
 ## A range past 1 km: pixel-footprint clip octaves beyond level 3 (owner, 2026-12-02, 2026-12-08)
 
 Consolidates "A range past 1 km" and "A horizon past 2 km": sizing each clip level's radius to pixel footprint (~17 clip chunks at 1080p vs 22 today) keeps per-octave cost constant so 4 levels reach `~1.5–2 km`, 5 levels `~4.5 km`, and 6 levels `~6 km` (seeing `1.5 km`-relief mountains whole, Plan 0123 Phase 8b). Requires an ADR amending `ADR-0028`, widening `CLIP_LEVELS` (`3 -> 4..6`), `hit_info` level bits and `level_columns`, plus evicting `MeshPool` quads outside `far_limit` or under resident finer chunks (`Plan 0152` followup) to stay inside `docs/nfr.md` §3's VRAM budget.
-**Pick up:** after [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md)'s mountain window judges whether 1 km horizontal reach is too short.
+**Pick up:** after [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md)'s mountain window (or [Plan 0177](../plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md)'s `5 cm` `69 m` West Tower Paris panorama, which runs on `3` clip levels = `512 m` radius / `1.024 km` Île de la Cité span first per [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)) judges whether current horizontal reach is too short.
 
 ## The far field's cut readings (owner, 2026-12-09)
 
@@ -49,17 +59,17 @@ Three optional reading rigs deferred from Plan 0033's shortened path (`docs/plan
 ## Biomes beyond the planting (owner, 2026-12-02)
 
 Extensions on top of `svet_world::regions` (`ADR-0101`, Plan 0122): per-region terrain relief shaping, climate fields biasing ruin/structure site placement (`apps/ruins` sites migrated onto `Regions`), and per-region-kind Voronoi size weights (so alpine/snow regions span wider territories than rare groves).
-**Pick up:** when the owner asks for multi-biome world variety beyond [Plan 0159](../plans/0159-one-forest-grown-trees-and-foliage-normals.md) and [Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md).
+**Pick up:** when the owner asks for multi-biome world variety beyond [Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md) and [Plan 0127](../plans/0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md).
 
 ## Rivers and lakes by drainage at generation (owner, 2026-12-02)
 
-Consumer-side integer drainage simulation over a coarse tiled height grid (with fixed border conditions so chunks generate in any order) producing downhill riverbeds, lakes and waterfalls, and feeding per-column liquid flow vectors into `Water 2` ([Plan 0034](../plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md) followup). No hydrology rules in `crates/svet-world` beyond an optional generic coarse-grid drainage helper.
+Consumer-side integer drainage simulation over a coarse tiled height grid (with fixed border conditions so chunks generate in any order) producing downhill riverbeds, lakes and waterfalls, and feeding per-column liquid flow vectors into `Water 2` ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md) followup). No hydrology rules in `crates/svet-world` beyond an optional generic coarse-grid drainage helper.
 **Pick up:** alongside `Water 2` after `Plan 0034` Water 1 (the ruins lake) lands.
 
 ## Two-stage world source helper and hot-reloaded terrain parameters (2026-11-19, 2026-12-02)
 
 What remains after Plan 0123 shipped `svet_world::Curve`: a generic shape-then-slope-decorate `WorldSource` helper and a hot-reloadable terrain-parameters text file in `apps/flythrough` (or `svet-editor`) for rapid live relief tuning without recompiling Rust.
-**Pick up:** alongside [Plan 0164](../plans/0164-editor-idle-throttle-and-worldgen-overlays.md)'s worldgen overlays or [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md) if live curve editing speeds tuning.
+**Pick up:** alongside [Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md)'s worldgen overlays or [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md) if live curve editing speeds tuning.
 
 ## Versioned saves and logs, migrated on load (2026-10-20)
 

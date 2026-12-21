@@ -82,14 +82,6 @@ const INERT: &[(&str, Why)] = &[
             "a hit that draws its own emissive sample: an entity under entity light own, the far normal off",
         ),
     ),
-    ("lighting.key_step", Why::Queue),
-    // The record's key visibility is baked under key far baked alone, by the live queue's
-    // key-only re-bake; the walk's one bake is the defaults', so every face reads the horizon.
-    ("lighting.key_far", Why::Queue),
-    (
-        "lighting.key_cover",
-        Why::Absent("a cube face inside the far normal's near: none spans 6 pixels at 96 wide"),
-    ),
     ("lod.r_full", Why::Absent("chunks past 16 from the camera")),
     ("lod.forced_level", Why::Absent("LOD mips in the mirror")),
     ("bake.slice", Why::Queue),
@@ -177,6 +169,7 @@ const INERT: &[(&str, Why)] = &[
         "color.grain_cells",
         Why::Absent("a colour row and the grain on"),
     ),
+    ("water_reflection", Why::Absent("a liquid material row")),
 ];
 
 /// Settings set on the defaults before a row's flip.
@@ -187,12 +180,6 @@ type Arrange = fn(&mut RenderSettings);
 /// `MIN_PIXELS` pixels there. Not `INERT_WHEN`: the condition is the frame's size and the
 /// camera's place, not a setting the window could mark.
 const LIVE_UNDER: &[(&str, Arrange)] = &[
-    (
-        // The far normal off: the cover ray is read at every cube face, the sheltered floor's
-        // among them, which the ray toward the sun leaves under the roof's edge.
-        "lighting.key_cover",
-        |s| s.look.far_normal = [0.0, 0.0],
-    ),
     // An entity's own emissive sample with the far normal off, at one jitter phase: under the
     // far normal the entity's own light alone leaves the flip under `MIN_PIXELS` (17 pixels),
     // and FSR 2's accumulation over the default 8 phases spreads the flip's few pixels under
@@ -234,7 +221,7 @@ fn fixture() -> Option<Fixture> {
     let glass = table.push(Material {
         albedo: [0.2, 0.5, 0.9],
         flags: MaterialFlags::TRANSLUCENT,
-        opacity: 0.4,
+        opacity: 0.75,
         ..Material::named("glass")
     });
     let (rock, ore, grass) = (
@@ -334,10 +321,11 @@ fn the_walks_defaults_carry_the_sync_budget() {
     assert_eq!(flipped.build.sync_budget_time, None);
 }
 
-/// The sun 35 degrees up, east of south-east, behind the pillar.
+/// The sun 55 degrees up, east of south-east, behind the pillar (keeps the foreground shelter
+/// floor shaded under the roof under 3D sun rays while the outside grass and entity stay sunlit).
 fn sky() -> svet_render::sky::Sky {
     flythrough::daylight::Clock {
-        fixed_sun: Some([35.0, 100.0]),
+        fixed_sun: Some([55.0, 100.0]),
         ..flythrough::daylight::Clock::default()
     }
     .sky(8.0)
@@ -362,7 +350,7 @@ fn new_frame(fx: &mut Fixture, s: &RenderSettings) -> Frame {
     f.set_dt(1.0 / 60.0);
     let h = f
         .entity_mirror_mut()
-        .upload_model(&fx.model, fx.world.materials())
+        .upload_model(&fx.model, &fx.world.materials())
         .expect("the pool has room");
     let (id, _, _) = fx.entities.iter().next().expect("the entity");
     let list = [(id, h)];

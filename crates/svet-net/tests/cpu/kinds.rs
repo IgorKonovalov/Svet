@@ -189,6 +189,7 @@ fn every_kind_applies_through_the_server_and_replays() {
         ops: server.ops().clone(),
         inputs: server.inputs().clone(),
         prefabs: server.prefabs().subset(server.ops().prefab_ids()),
+        materials: Vec::new(),
     };
     let file = LogFile::decode(&file.encode()).unwrap();
     assert_eq!(file.prefabs.len(), 1);

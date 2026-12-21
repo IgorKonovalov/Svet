@@ -52,11 +52,11 @@ fn depth_form(s: f32) -> f32 {
     s.powf(e)
 }
 
-/// The value the record takes for a held value `v`: a value under one byte of the record
-/// (1/255) is 0, so a hole the bake will land at 0 never shows a byte of sky that rounding up
-/// gave it; from one byte up, `v` (rounded to the byte as every record is).
+/// The value the record takes for a held value `v`: a value under one perceptual byte of the
+/// record (`decode_sky_byte(1)`) is 0, so a hole the bake will land at 0 never shows a byte of
+/// sky that rounding up gave it; from one byte up, `v` (rounded to the byte as every record is).
 fn written(v: f32) -> f32 {
-    if v < 1.0 / 255.0 { 0.0 } else { v }
+    if v < decode_sky_byte(1) { 0.0 } else { v }
 }
 
 /// A brick's opaque mask (bit `x + 8 y` of word `z`) by global brick.
@@ -664,7 +664,7 @@ pub(crate) fn held_cells(
 
 /// Writes `held` ([`held_visibilities`]) into `block`'s records: each held cell's two sky
 /// visibility words with [`VIS_BAKED`] (no [`SKY_STALE`]: the light pass reads them as a
-/// record), its key words cleared (the old surface's key light is not the hole's), every
+/// record), its chromatic sky tint cleared (neutral until its re-bake lands), every
 /// direction that holds a value in its mask. A direction with no held value (NaN) is left out
 /// of the mask, which takes its stored value out too (the light pass's `store_cell` and
 /// `store_sky_cell` and shade's `sky_baked` read the one mask): its faces read the cell as
@@ -717,29 +717,26 @@ fn write_held(r: &mut [u32], v: &[f32; 6]) {
     r[VIS_WORD..VIS_WORD + 2].copy_from_slice(&visibility_words(
         v.map(|x| if x.is_nan() { 0.0 } else { x }),
     ));
-    r[KEY_WORD] = 0;
-    r[KEY_WORD + 1] = 0;
+    r[TINT_WORD] = 0;
+    r[TINT_WORD + 1] = 0;
     r[6] = (r[6] & 0xFFFF) | mask << 16;
 }
 
-/// Keeps the dig-only values `dig` (NaN: none) in cell record `r` (ADR-0082):
-/// direction `f`'s sky byte holds its value and bit `f` of the first key word ([`DIG_HELD`]) marks it, where the record reads no sky value for `f`
-/// ([`record_visibility`]: its mask lacks the direction, or it holds no [`VIS_BAKED`]) and its
-/// key words are free ([`KEY_BAKED`] clear: no key reader takes the word). Nothing else of the
-/// record changes, so its kept faces, the other cells' taps, the stored value and the summary
-/// read it as before; a dig's face inside a held box reads it ([`record_dig_visibility`]).
+/// Keeps the dig-only values `dig` (NaN: none) in cell record `r` (ADR-0082, ADR-0131):
+/// direction `f`'s sky byte holds its value and bit `DIG_HELD_SHIFT + f` of `r[VIS_WORD + 1]`
+/// marks it, where the record reads no sky value for `f` ([`record_visibility`]: its mask lacks
+/// the direction, or it holds no [`VIS_BAKED`]). Nothing else of the record changes, so its kept
+/// faces, the other cells' taps, the stored value and the summary read it as before; a dig's face
+/// inside a held box reads it ([`record_dig_visibility`]).
 fn mark_dig_held(r: &mut [u32], dig: &[f32; 6]) {
-    if r[KEY_WORD + 1] & KEY_BAKED != 0 {
-        return;
-    }
     for (f, &v) in dig.iter().enumerate() {
         if v.is_nan() || record_visibility(r, f).is_some() {
             continue;
         }
         let (w, at) = (VIS_WORD + f / 4, 8 * (f % 4));
-        let byte = (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+        let byte = encode_sky_byte(v);
         r[w] = (r[w] & !(255 << at)) | byte << at;
-        r[KEY_WORD] |= 1 << f;
+        r[VIS_WORD + 1] |= 1 << (DIG_HELD_SHIFT + f as u32);
     }
 }
 

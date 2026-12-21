@@ -284,8 +284,8 @@ mod tests {
     #[test]
     fn the_shader_mix_matches_fade_mix() {
         let record = record_words(BRICK_CELL);
-        // One cell at the block's start: its directions, its key and sky bytes and their flags.
-        let pair = |rgb: [f32; 3], bytes: u8, key: u32, sky: u32| {
+        // One cell at the block's start: its directions, its sky bytes, its tint and its flags.
+        let pair = |rgb: [f32; 3], bytes: u8, tint: Option<[f32; 3]>, sky: u32| {
             let mut b = vec![0u32; CHUNK_BRICKS + record];
             b[0] = ((CHUNK_BRICKS + record) as u32) << 11 | 1;
             let c = CHUNK_BRICKS;
@@ -296,32 +296,43 @@ mod tests {
             let v = bytes.wrapping_mul(3);
             b[c + VIS_WORD] = u32::from_le_bytes([v, v / 2, v / 3, 255 - v]);
             b[c + VIS_WORD + 1] = sky | u32::from(v) | u32::from(v / 5) << 8;
-            b[c + KEY_WORD] = u32::from_le_bytes([bytes, 255 - bytes, bytes / 2, 7]);
-            b[c + KEY_WORD + 1] = key | u32::from(bytes) | u32::from(255 - bytes) << 8;
+            if let Some(t) = tint {
+                b[c + TINT_WORD..c + TINT_WORD + 2].copy_from_slice(&tint_words([t; 6]));
+            }
             b
         };
         let pairs = [
-            // Both baked under a key and a sky, the sky riding the fade.
+            // Both baked under a sky, fading from neutral to cobalt, the sky riding the fade.
             (
-                pair([0.02, 0.5, 3.0], 10, KEY_BAKED, VIS_BAKED),
-                pair([7.5, 0.001, 0.25], 250, KEY_BAKED, VIS_BAKED),
+                pair([0.02, 0.5, 3.0], 10, None, VIS_BAKED),
+                pair([7.5, 0.001, 0.25], 250, Some([0.14, 0.27, 1.0]), VIS_BAKED),
                 true,
             ),
-            // The from block holds no key and a dig's stale sky: neither byte set mixes.
+            // The from block holds a dig's stale sky: neither sky bytes nor tints mix.
             (
-                pair([0.0, 0.0, 0.0], 200, 0, VIS_BAKED | SKY_STALE),
-                pair([120.0, 60.0, 30.0], 40, KEY_BAKED, VIS_BAKED),
+                pair(
+                    [0.0, 0.0, 0.0],
+                    200,
+                    Some([1.0, 0.13, 0.14]),
+                    VIS_BAKED | SKY_STALE,
+                ),
+                pair([120.0, 60.0, 30.0], 40, Some([0.14, 0.27, 1.0]), VIS_BAKED),
                 true,
             ),
-            // The sky off the fade: its bytes are the target's.
+            // The sky off the fade: its bytes and tints are the target's.
             (
-                pair([900.0, 0.3, 0.004], 1, KEY_BAKED, VIS_BAKED),
-                pair([0.0005, 0.0002, 0.0001], 128, KEY_BAKED, VIS_BAKED),
+                pair([900.0, 0.3, 0.004], 1, Some([1.0, 0.13, 0.14]), VIS_BAKED),
+                pair(
+                    [0.0005, 0.0002, 0.0001],
+                    128,
+                    Some([0.14, 0.27, 1.0]),
+                    VIS_BAKED,
+                ),
                 false,
             ),
         ];
         let (c, at) = (CHUNK_BRICKS, 1001u32);
-        let byte = |r: &[u32], word: usize, f: usize| (r[word + f / 4] >> (8 * (f % 4))) & 255;
+        let byte = |r: &[u32], f: usize| (r[VIS_WORD + f / 4] >> (8 * (f % 4))) & 255;
         // What the pass reads at shader frame `frame`: the mix inside the fade, else the target.
         let read = |from: &[u32], to: &[u32], vis: bool, frame: u32| {
             let shape = FADE | if vis { FADE_VIS } else { 0 };
@@ -333,7 +344,7 @@ mod tests {
         let mut shown = Vec::new();
         for (from, to, vis) in &pairs {
             for k in 1..=FADE {
-                let ((rgb, bytes), t) = read(from, to, *vis, at - 1 + (k - 1));
+                let ((rgb, bytes, tints), t) = read(from, to, *vis, at - 1 + (k - 1));
                 assert_eq!(t, (k < FADE).then_some(k as f32 / FADE as f32), "frame {k}");
                 // The reference: the mix, and at the last frame the target itself.
                 if k < FADE {
@@ -351,13 +362,20 @@ mod tests {
                             assert_eq!(rgb[f][ch], rgb9e5_unpack(to[c + f])[ch]);
                         }
                     }
-                    for (i, word) in [KEY_WORD, VIS_WORD].into_iter().enumerate() {
-                        let want = byte(&shown[c..], word, f) as f32;
-                        let d = (bytes[i][f] - want).abs();
-                        assert!(d <= 1.0, "frame {k} face {f}: {} {want}", bytes[i][f]);
-                        if k == FADE {
-                            assert_eq!(bytes[i][f], byte(&to[c..], word, f) as f32);
-                        }
+                    let want = byte(&shown[c..], f) as f32;
+                    let d = (bytes[f] - want).abs();
+                    assert!(d <= 1.0, "frame {k} face {f}: {} {want}", bytes[f]);
+                    if k == FADE {
+                        assert_eq!(bytes[f], byte(&to[c..], f) as f32);
+                    }
+                    let want_t = record_sky_tint(&shown[c..], f);
+                    for (ch, step) in [(0usize, 0.5 / 7.0), (1, 0.5 / 15.0), (2, 0.5 / 7.0)] {
+                        assert!(
+                            (tints[f][ch] - want_t[ch]).abs() <= step + 1e-5,
+                            "frame {k} face {f} tint {ch}: {} {}",
+                            tints[f][ch],
+                            want_t[ch]
+                        );
                     }
                 }
             }
@@ -366,13 +384,12 @@ mod tests {
                 assert_eq!(read(from, to, *vis, frame).1, None, "frame {frame}");
             }
         }
-        // The second pair's key and sky bytes are the target's all the way.
+        // The second pair's sky bytes and tints are the target's all the way.
         let (from, to, vis) = &pairs[1];
-        let ((_, bytes), _) = read(from, to, *vis, at + 3);
-        for (row, word) in [(bytes[0], KEY_WORD), (bytes[1], VIS_WORD)] {
-            for (f, b) in row.iter().enumerate() {
-                assert_eq!(*b, byte(&to[c..], word, f) as f32);
-            }
+        let ((_, bytes, tints), _) = read(from, to, *vis, at + 3);
+        for (f, b) in bytes.iter().enumerate() {
+            assert_eq!(*b, byte(&to[c..], f) as f32);
+            assert_eq!(tints[f], record_sky_tint(&to[c..], f));
         }
     }
 

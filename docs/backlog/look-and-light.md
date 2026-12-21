@@ -1,11 +1,6 @@
 # Backlog: Look and light
 
-Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0127`, `0155`–`0156`, `0167`, `0173`, `0174`, `0034`–`0037`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
-
-## Circular shadow band at `switch_t[0]` on sheer canyon walls (owner, 2026-12-19, window `0154`)
-
-In window `0154` looking down a sheer vertical ruins cliff (`~/Work/svet-live-archive/owner-stills/plan-0154/0154-p4-sheer-cliff-switch-t0-and-rock-floor.jpg`), a dark circular shadow arc runs along the near/coarse `switch_t[0]` dissolve boundary: fine level-0 faces inside the arc read shadowed while the same vertical wall past `switch_t[0]` (coarse level 1) reads bright sunlit (`SunTerms` / `KeyFar::Column` near-vs-far disagreement on tall walls).
-**Pick up:** verify eliminated in [Plan 0156](../plans/0156-unified-3d-sun-walk-and-static-normals.md) Phase 2/4 once both near and coarse faces share the unified 3D hierarchical sun walk.
+Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0127`, `0167`, `0173`, `0174`, `0180`, `0181`, `0036`–`0037`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Black sky with live aerial sun glow after a live setting toggle (`1 off profile`) (owner, 2026-12-19, window `0154`)
 
@@ -15,7 +10,7 @@ In window `0154` Run 3 (`--source ruins --time 17:15 --aerial 50`, still `~/Work
 ## Far-field contact GTAO with plane-distance bilateral filter (owner, 2026-12-19)
 
 From the 2026-12-19 teardown of `scallyw4g/bonsai` (`shaders/Ao.fragmentshader`, `Lighting.fragmentshader` `FilterAmbientOcclusion`): horizon-based screen-space GTAO over the hit buffer, filtered by a `4x4` bilateral kernel weighted by `dot(N, Ns)^16` and plane distance `|dot(Delta, N)| / (2 * PixelFootprint)` so 90-degree voxel corners stay crisp. Gated to far or unbaked pixels past `r_full`, it adds canyon crevice grounding with zero `svet-world` or `LightStore` changes.
-**Pick up:** after [Plan 0156](../plans/0156-unified-3d-sun-walk-and-static-normals.md) lands, if far cliffs still want stronger local crevice grounding.
+**Pick up:** after [Plan 0156](../plans/done/0156-unified-3d-sun-walk-and-static-normals.md) lands, if far cliffs still want stronger local crevice grounding.
 
 ## Projected world-space decals without material-row multiplication (owner, 2026-12-19)
 
@@ -24,8 +19,8 @@ Transient scorch, blood, crack, impact and chalk marks cannot multiply `Material
 
 ## Scene look presets and golden-hour atmosphere grade (Archreon, 2026-12-01)
 
-Archreon's look leans heavily on per-scene atmosphere presets: golden-hour aerial backlight, a 4x angular sun disc option, five wildflower accent hues (paired with Plan 0127), water absorbing red first (Plan 0034), and one look file per scene layered over `ADR-0055` profiles (Plan 0073). Per-crown foliage shade variation is taken by [Plan 0159](../plans/0159-one-forest-grown-trees-and-foliage-normals.md); canyon haze peak (`HAZE_PEAK = 50.0`) landed in [Plan 0154](../plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md) (humidity driver stays open for [Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)).
-**Pick up:** owner look window once `0159` and `0073` land.
+Archreon's look leans heavily on per-scene atmosphere presets: golden-hour aerial backlight, a 4x angular sun disc option, five wildflower accent hues (paired with Plan 0127), water absorbing red first (Plan 0034), and one look file per scene layered over `ADR-0055` profiles (Plan 0073). Per-crown foliage shade variation landed in [Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md); canyon haze peak (`HAZE_PEAK = 50.0`) landed in [Plan 0154](../plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md) (humidity driver stays open for [Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)).
+**Pick up:** owner look window once `0073` lands.
 
 ## A fallback's mean can take a store pixel's light (architect, 2026-12-07)
 
@@ -40,7 +35,7 @@ Archreon's look leans heavily on per-scene atmosphere presets: golden-hour aeria
 ## A parent's sky mean mixes covered and open faces (Plan 0124 Phase 7, 2026-12-05)
 
 A parent record and chunk summary store one directional sky mean, mixing roof-top open faces with dark ceiling/floor faces underneath (`COVER_CAP` bounds the leak, leaving rooms dim until baked). Splitting covered vs open directional means requires a store-record format ADR.
-**Pick up:** only if unbaked dim rooms bother the eye after [Plan 0155](../plans/0155-castle-daylight-glass-haze-shafts-and-interior-light.md).
+**Pick up:** only if unbaked dim rooms bother the eye after [Plan 0155](../plans/done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md).
 
 ## A second of settling after a turn: FSR 2's history (owner, 2026-11-26)
 
@@ -77,11 +72,6 @@ Shooting moving dynamic flares (`1`–`6`) in dark caves produces `25–28` leve
 Seeded per-light intensity variation across non-cave test scenes (`ADR-0044`), parked behind Plan 0126's ore beacons (done) and the Windows swapchain/display brightness check (`tooling-and-process.md`).
 **Pick up:** after comparing Windows and Linux pixel screenshots on the dev laptop.
 
-## Smoke and valley fog: a game-writable local media volume (wanted, owner 2026-12-02)
-
-A coarse local density volume near the camera (and/or per region) that a game writes (smoke, steam, dungeon mist) plus height-and-hollow valley fog, sampled in `composite` / aerial media without touching `bake::Store` (`M8` volumetrics, paired ADR beside `ADR-0030`).
-**Pick up:** after Clouds 1 and Weather (`Plan 0036`) settle outdoor media slots.
-
 ## Per-source indirect light (2026-10-22, reaffirmed 2026-11-04)
 
 Bounce light restricted to chosen sources (torches, campfires, dungeon braziers; headlamp direct-only). `Plan 0058` added `LightFlags::BOUNCE` for analytic list lights; left is a per-emissive-material bounce flag and `ADR-0043`'s probe-channel redesign (including cave-mouth sun bounce).
@@ -96,3 +86,28 @@ Bounce light restricted to chosen sources (torches, campfires, dungeon braziers;
 
 `ADR-0127` Slice 2 covers GPU micro-rubble and projected decals sit above, while games also need general cosmetic particles (sparks, embers, dust puffs, muzzle flashes) and a documented way to composite custom 2D game UI over `Presenter`. Extend the client-side `f32` GPU particle buffer with a game-fed spawn list for emissive/small-voxel/billboard VFX and document a `Presenter` overlay pass in `docs/consumer-guide.md`.
 **Pick up:** alongside `ADR-0127` Physics Slice 2 (GPU micro-rubble) or when the playable starter-game example needs gameplay VFX and HUD compositing.
+
+## Shader `NaN`/`Inf` regression ratchet on lavapipe (owner, 2026-12-20)
+
+Normal showcase goldens do not exercise degenerate inputs (`all-black`, `unit-white`, `Exposure::Manual(0.0)`, sky-only border taps, rapid turns) where `0.0 / 0.0` divisions can permanently poison FSR 2 or temporal light history (`2026-12-17-deep-audit.md` §2.1). Add a compact `gpu_*` lavapipe test rendering those extremes and asserting zero non-finite (`NaN`/`Inf`) texels across HDR, history and output buffers.
+**Pick up:** next `svet-render` shader or test-hygiene chore.
+
+## Water 2: flow-aligned rivers, waterfalls, ripples and cellular fluids (deferred from Plan 0034, 2026-12-21)
+
+[Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md) (Water 1) builds static-basin lakes and rivers (`apps/ruins` and `5 cm` Seine) with analytic waves, 4-corner tints, reflection, refraction and underwater fog. Deferred to Water 2: surface flow vectors aligning wave motion along river channels, sloped water surfaces and vertical waterfall risers with shoreline/impact foam, consumer-emitted interactive ripple rings (`Ring; 32`), underwater caustics, and [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) deterministic cellular fluid spreading, levelling and buoyancy.
+**Pick up:** after Water 1 (`Plan 0034`) closes and `Plan 0146` showcase ships (alongside Clouds 1 / Physics fluid coupling).
+
+## Night Sky Part 2: 3D marched aurora curtain shell after Clouds 1 (deferred from Plan 0037, 2026-12-21)
+
+[Plan 0037](../plans/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) (Night Sky Part 1) builds flux-conserving stars, procedural Milky Way, phased moon with maria, 3D moonlight shadows, sky bodies, airglow in `sky_view`/`E_sky` and the Purkinje night tint. Deferred to Part 2: the `90–320 km` 3D marched emissive aurora curtain shell (`aurora.wgsl`, quarter-res temporal history reusing Clouds 1's amortised update/reconstruction and cloud-occlusion skip) plus a hemisphere `night_light` map feeding `E_sky` and `cloud_sky`.
+**Pick up:** after Clouds 1 ([ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md)) lands so aurora shares cloud reconstruction and occlusion cleanly.
+
+## Thin exterior wall bright floor seam from 8-voxel brick-straddling interpolation (owner, 2026-12-21, window `0176`)
+
+Observed during Plan `0176` Phase 4 re-check pass (`~/Work/svet-live-archive/owner-stills/plan-0176/0176-p4-recheck-pass-wall-seam.jpg`, pre-existing and independent of Plan `0176`): along the outer castle church aisles where an `8`-voxel `bake::Store` brick straddles a thin exterior wall, `store_read.wgsl`'s 2x2 bilinear cell interpolation blends bright outside sky visibility from the exterior side of the wall onto the interior floor margin, leaving a thin bright seam along the wall base.
+**Pick up:** next `bake::Store` light-leak or interior-boundary pass (visibility/occlusion-gated tap rejection or `4`-voxel cell fallback on exterior-straddling bricks).
+
+## Underwater Snell virtual-depth motion vectors (Plan 0034 Phase 4 re-check, 2026-12-21)
+
+When submerged and panning under Snell's window (`~/Work/svet-live-archive/owner-stills/plan-0034/0034-p4-recheck-1-snell-window-12ms.jpg`, `0034-p4-recheck-2-snell-reprojection-smear.jpg`, `0034-p4-recheck-3-sunset-tir-and-snell-smear.jpg`), `fsr2/input.wgsl` projects the water surface point `p_surf`, which matches the surface wave ripples but differs from the refracted above-water cliffs/sky parallax seen through Snell's window. Plan 0034 Phase 5 raised `SUBMERGED_LIQUID_REACTIVE` to `0.85` to curb ghosting; a full fix projects the virtual refracted depth (or splits sky/cliff motion inside Snell's window from surface-wave TIR motion).
+**Pick up:** alongside Water 2 (`Plan 0034` followup) or the next FSR 2 underwater/refraction pass.

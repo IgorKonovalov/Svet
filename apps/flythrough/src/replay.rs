@@ -242,14 +242,15 @@ pub fn replay_log_on(
     match mode {
         Mode::Ops => {
             let (mut writer, _) = world.into_writer();
-            writer.replay(&file.ops, &file.prefabs);
+            let _ = writer.replay_file(file);
             let world = Arc::clone(writer.world());
             drop(writer);
             let world = Arc::into_inner(world).expect("the writer and its residency are dropped");
             Ok((world, file.ops.clone()))
         }
         Mode::Inputs => {
-            let (writer, _) = world.into_writer();
+            let (mut writer, _) = world.into_writer();
+            let _ = writer.append_materials(&file.materials);
             let world = Arc::clone(writer.world());
             let ops = Server::resimulate(
                 writer,

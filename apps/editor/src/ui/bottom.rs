@@ -14,10 +14,17 @@ pub enum Tab {
     Console,
     Log,
     Readings,
+    Profiler,
 }
 
 impl Tab {
-    pub const ALL: [Self; 4] = [Self::Project, Self::Console, Self::Log, Self::Readings];
+    pub const ALL: [Self; 5] = [
+        Self::Project,
+        Self::Console,
+        Self::Log,
+        Self::Readings,
+        Self::Profiler,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -25,6 +32,7 @@ impl Tab {
             Self::Console => "Console",
             Self::Log => "Log",
             Self::Readings => "Readings",
+            Self::Profiler => "Profiler",
         }
     }
 }
@@ -52,11 +60,13 @@ impl Model {
             Tab::Console => self.draw_console(ui, &mut send),
             Tab::Log => log::draw(ui, &self.log),
             Tab::Readings => readings::draw(ui, &self.readings),
+            Tab::Profiler => self.profiler.draw(ui),
         }
         send
     }
 
-    /// The files by kind, each kind a section; a double click opens one.
+    /// The files by kind, each kind a section; `.vox` entries import live on click/double-click
+    /// without restarting the world (Plan 0170 Phase 3), while `.rig`/paths still open on double-click.
     fn draw_project(&self, ui: &mut egui::Ui, send: &mut Vec<String>) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             let mut kind = "";
@@ -65,7 +75,14 @@ impl Model {
                     kind = k;
                     ui.strong(k.as_str());
                 }
-                if ui.selectable_label(false, path.as_str()).double_clicked() {
+                let p = std::path::Path::new(path.as_str());
+                let is_vox = super::import::is_vox_path(p);
+                let resp = ui.selectable_label(false, path.as_str());
+                if is_vox {
+                    if resp.clicked() {
+                        send.push(super::import::import_command(p, false));
+                    }
+                } else if resp.double_clicked() {
                     send.push(format!("open\t{path}"));
                 }
             }

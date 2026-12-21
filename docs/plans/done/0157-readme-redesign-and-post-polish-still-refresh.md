@@ -1,6 +1,6 @@
 # 0157: README redesign and post-polish still refresh
 
-> **Status:** approved, 2026-12-19
+> **Status:** done, 2026-12-21
 > **Created:** 2026-12-19
 > **Milestone:** M7 and M9 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0001, ADR-0054, ADR-0115
@@ -27,7 +27,7 @@ Across Plans `0134`–`0156`, default `Floor` upscaling, porous far trees, Grand
 
 ### Phase 2: Root `README.md` redesign on Bonsai and Voxelize layout
 - **Owner skill:** dev
-- **What:** Rewrite root `README.md` with a centered hero, badges and jump links, `svet-tester` release download callout ahead of `cargo run`, physical-scale hook (`10 cm` voxels, `1 km` clipmap, deterministic ops), ASCII workspace diagram, 2-column `<table>` feature galleries, agent/CLI workflow section, and concise AI disclosure.
+- **What:** Rewrite root `README.md` with a centered hero, badges and jump links (including `@svet_voxel` at `https://x.com/svet_voxel`), `svet-tester` download callout ahead of `cargo run`, physical-scale hook (`10 cm` voxels, `1 km` clipmap, deterministic ops), ASCII crate diagram, 2-column `<table>` feature galleries, agent/CLI workflow, and concise AI disclosure.
 - **Files touched:** `README.md`, `crates/svet-world/src/lib.rs` (if doc-test links reference `README.md` headings), `docs/plans/logs/0157.md`
 - **Done when:** `node scripts/check-doc-links.mjs`, `node scripts/check-comment-hygiene.mjs`, `node scripts/check-index-rows.mjs` and `cargo test --workspace --doc` exit 0, every image referenced in `README.md` resolves to a verified `docs/images/*.webp` entry, and `README.md` stays concise (`<= 1,400` words).
 
@@ -65,22 +65,26 @@ No Rust or WGSL types change; `docs/images/shots.json` keeps its existing schema
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-20 | owner | 2 | Include the X/Twitter badge/link for Svet's separate engine account (`@svet_voxel`, `https://x.com/svet_voxel`) in the `README.md` header row. |
 
 ## Implementation log
 
 | phase | owner | state |
 |---|---|---|
-| 1: Manifest update, full post-polish re-shoot and tolerance calibration | dev | not started |
-| 2: Root `README.md` redesign on Bonsai and Voxelize layout | dev | not started |
-| 3: Owner visual review of `README.md` and refreshed gallery stills | human | not started |
+| 1: Manifest update, full post-polish re-shoot and tolerance calibration | dev | done |
+| 2: Root `README.md` redesign on Bonsai and Voxelize layout | dev | done |
+| 3: Owner visual review of `README.md` and refreshed gallery stills | human | done |
 
 ### Notes
+
+- Owner note from Plan 0162 Phase 3 (2026-12-20): reshoot / add an outdoor smooth-crawling spider shot for the README once `shots.json` is refreshed in Phase 1.
+- Owner note from Plan 0155 Phase 5 (2026-12-20): add the cave/night castle nave-looking-toward-candlelit-apse-chandelier shot (`~/Work/svet-live-archive/owner-stills/plan-0155/0155-p5-run7-cave-castle-hero.jpg`) and the sunset/morning golden-portal nave shaft shot (`~/Work/svet-live-archive/owner-stills/plan-0155/0155-p5-4c-golden-portal-shaft-hero.jpg`) as README stills in Phase 1.
 
 ### Close triggers
 
 - **Public API changed:** none
-- **Budget readings:** `docs/images/*.webp` byte total and `shoot-images.mjs --check` table in `docs/plans/logs/0157.md`
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 3
+- **Budget readings:** `docs/images/*.webp` `1,119,398 B -> 1,512,300 B` (`1.44 MiB`, `<= 6 MB` budget; `README.md` referenced images `1,391,990 B <= 5,000,000 B`); `shoot-images.mjs --no-build --check` `15/15` ok after post-`0159`/`0176` refresh (`0` unjudged, `castle-candles` tolerance `0`, `hall` `0.000000` x5 tightened to `0.001`, `castle-skyline` `seed 2` `0.007920 <= 0.02`, `castle-portal` `0.001991 <= 0.01`, `spider-walk` `0.042728 <= 0.08`, `walker-walk` `0.000000 <= 0.005`) on ROG Zephyrus G15 GA503QS RTX 3080 Laptop (`NVIDIA 615.78.08`) in `docs/plans/logs/0157.md`
+- **Tip check:** `ci-cheap.mjs` `22/22`, `check-images.mjs`, `cargo test --workspace --doc`, `svet-app::cpu::readme_example`, `cargo fmt --all --check` exit 0
+- **Outstanding `human` phases:** none (Phase 3 passed 2026-12-21; post-`0159`/`0176` reshoot verified at `8804279a`)
 
 ## Followups

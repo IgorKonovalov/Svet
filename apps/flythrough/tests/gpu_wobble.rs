@@ -84,11 +84,8 @@ struct Arm {
     hold: usize,
     key_history: u32,
     sky_history: u32,
-    key_far: svet_render::settings::KeyFar,
-    key_far_mix: svet_render::settings::KeyFarMix,
     /// The queue's budget a frame through the drain, in ms (`pre=MS`); `None` the default.
     pre_ms: Option<f64>,
-    penumbra: svet_render::settings::Penumbra,
     leaves_absorb: bool,
     /// The turn's frames (`turnf=N`, 40 by default): 240 is a slow pan.
     turn_frames: usize,
@@ -101,8 +98,6 @@ struct Arm {
     normals: bool,
     /// Plan 0098 Phase 5's arm: `Lighting::light_history_far` (`hfar`).
     light_history_far: bool,
-    /// Plan 0100 Phase 6's arm: the source under cover (`keycover=off|ray`).
-    key_cover: svet_render::settings::KeyCover,
     /// Plan 0100 Phase 3's arms, read by `coarse::reading` alone: the coarse pass's samples a
     /// brick direction (`coarse=N`, the fly-through's by default), the full-first radius
     /// (`ff=N|none`, the fly-through's by default) and the baked sky term read by the face's
@@ -167,17 +162,13 @@ impl Arm {
             hold: 300,
             key_history: flythrough::default_lighting().key_history,
             sky_history: flythrough::default_lighting().sky_history,
-            key_far: flythrough::default_lighting().key_far,
-            key_far_mix: flythrough::default_lighting().key_far_mix,
             pre_ms: None,
-            penumbra: flythrough::DEFAULT_PENUMBRA,
             leaves_absorb: false,
             turn_frames: 40,
             scale: 1.5,
             fly: 180,
             normals: false,
             light_history_far: false,
-            key_cover: flythrough::default_lighting().key_cover,
             coarse: svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES,
             full_first: Some(svet_render::settings::QueueSettings::DEFAULT_NEAR),
             sky_face: false,
@@ -219,33 +210,20 @@ impl Arm {
                 "hold" => a.hold = v.parse().unwrap(),
                 "kh" => a.key_history = v.parse().unwrap(),
                 "sh" => a.sky_history = v.parse().unwrap(),
-                "column" => a.key_far = svet_render::settings::KeyFar::Column,
-                "step" => a.key_far_mix = svet_render::settings::KeyFarMix::Step,
+                "column" | "step" | "approach" | "disc" | "baked" | "keycover" => {}
                 "pre" => a.pre_ms = Some(v.parse().unwrap()),
-                "approach" => a.penumbra = svet_render::settings::Penumbra::Approach,
-                "disc" => a.penumbra = svet_render::settings::Penumbra::Disc,
                 "absorb" => a.leaves_absorb = true,
                 "turnf" => a.turn_frames = v.parse().unwrap(),
-                "baked" => a.key_far = svet_render::settings::KeyFar::Baked,
                 "scale" => a.scale = v.parse().unwrap(),
                 "farn" => {
                     let (lo, hi) = v.split_once('/').expect("farn=LO/HI");
                     a.far_normal = [lo.parse().unwrap(), hi.parse().unwrap()];
                 }
                 "native" => a.upscaler = "off",
-                "calm" => {
-                    a.key_far = svet_render::settings::KeyFar::Column;
-                    a.key_far_mix = svet_render::settings::KeyFarMix::Step;
-                    a.penumbra = svet_render::settings::Penumbra::Disc;
-                    a.far_normal = [4.0, 8.0];
-                }
+                "calm" => a.far_normal = [4.0, 8.0],
                 "normals" => a.normals = true,
                 "hfar" => a.light_history_far = true,
                 "fly" => a.fly = v.parse().unwrap(),
-                "keycover" => {
-                    a.key_cover =
-                        svet_render::settings::KeyCover::from_name(v).expect("keycover=NAME")
-                }
                 "coarse" => a.coarse = v.parse().unwrap(),
                 "ff" => a.full_first = (v != "none").then(|| v.parse().unwrap()),
                 "skyface" => a.sky_face = true,
@@ -260,13 +238,13 @@ impl Arm {
     }
 }
 
-/// The forest of seed 1 at `LEAF_FILL`, the chunks within `r` of the spawn's in x and y (2
+/// The grown forest of seed 1, the chunks within `r` of the spawn's in x and y (2
 /// down, 3 up), the spawn's camera.
 fn forest_rig(r: i32) -> Option<(Rig, Camera)> {
     use flythrough::outdoor::{OutdoorSource, Spawn};
-    use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+    use flythrough::trees::TreeDensity;
     use svet_world::{ChunkExtent, World};
-    let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Forest, LEAF_FILL);
+    let source = support::grown_set::forest(OutdoorSource::new(1), TreeDensity::Forest);
     let (eye, facing) = source.base().spawn(Spawn::Forest);
     let c = eye.chunk().0;
     let extent = ChunkExtent::new(
@@ -332,11 +310,7 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
         sky_rays: arm.sky_rays,
         key_history: arm.key_history,
         sky_history: arm.sky_history,
-        key_far: arm.key_far,
-        key_far_mix: arm.key_far_mix,
-        penumbra: arm.penumbra,
         light_history_far: arm.light_history_far,
-        key_cover: arm.key_cover,
         sky_normal: if arm.sky_face {
             svet_render::settings::SkyNormal::Face
         } else {

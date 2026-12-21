@@ -20,6 +20,7 @@ impl Run {
         s.color = m.color;
         m.bloom.write_into(&mut s);
         s.aerial = m.aerial;
+        s.water_reflection = m.water_reflection;
         s.upscaler = UpscalerChoice::of(&kind);
         s.scale = scale;
         s.bake.slice = self.args.bake.slice;
@@ -58,6 +59,8 @@ impl Run {
         self.args.look.bloom = crate::cli::settings::BloomArgs::of(&to);
         self.modes.bloom = self.args.look.bloom;
         (self.args.look.aerial, self.modes.aerial) = (to.aerial, to.aerial);
+        (self.args.look.water_reflection, self.modes.water_reflection) =
+            (to.water_reflection, to.water_reflection);
         // The portable profile's output is its hint in a window too: a change resizes the
         // frame with the upscaler's rebuild.
         self.upscaler_changed |= self.args.fixed_output() != fixed;

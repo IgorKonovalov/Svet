@@ -26,18 +26,15 @@ pub(crate) fn buried(coord: ChunkCoord, lr: i32, mut lowest: impl FnMut(i32, i32
     true
 }
 
-/// The block a GPU bake of `coord`'s `faces` writes where no sample finds light, no sky ray reaches the
-/// sky and no key ray the key light's disc: each listed face drawn and dark, through the same
-/// record as a job's close ([`brick_record`]), with the sky's and the key light's flags as the
-/// bake sets them (`sky`, `key`: the bake's key direction) and the key direction in
-/// [`KEY_SUN_AT`].
+/// The block a GPU bake of `coord`'s `faces` writes where no sample finds light and no sky ray
+/// reaches the sky: each listed face drawn and dark, through the same record as a job's close
+/// ([`brick_record`]), with the sky's flags as the bake sets them (`sky`).
 pub(crate) fn zero_block(
     coord: ChunkCoord,
     faces: &ChunkFaces,
     cell: u32,
     clamp: bool,
     sky: bool,
-    key: Option<[f32; 3]>,
     tier: u8,
 ) -> Vec<u32> {
     let (dir, words) = layout(faces, record_words(cell));
@@ -65,17 +62,13 @@ pub(crate) fn zero_block(
                     snapshots: Vec::new(),
                     done: true,
                     sky_n: u32::from(sky),
-                    sky_open: 0,
-                    key_n: u32::from(key.is_some()),
-                    key_open: 0,
-                    key_only: false,
+                    sky_open: [0.0; 3],
                 }
             })
             .collect();
-        block.extend(brick_record(&states, clamp, cell, sky, key.is_some(), tier));
+        block.extend(brick_record(&states, clamp, cell, sky, tier));
     }
     debug_assert_eq!(block.len() as u64, words);
-    block[KEY_SUN_AT as usize] = key.map_or(0, pack_direction);
     block
 }
 

@@ -434,10 +434,8 @@ fn the_leaf_shadow_flag_parses() {
     assert!(r.start_modes(0.0).line().contains("leaf shadow brick"));
     assert!(parse_args_from(argv(&["--leaf-shadow", "solid"])).is_err());
     let styles = crate::outdoor_styles(crate::LeafShadow::Brick);
-    assert_eq!(
-        styles.len(),
-        usize::from(crate::outdoor::GIANT_CONIFER_LEAVES[2]) + 1
-    );
+    let max_leaf = crate::outdoor::ALL_LEAF_ROWS.iter().copied().max().unwrap();
+    assert_eq!(styles.len(), usize::from(max_leaf) + 1);
     for m in crate::outdoor::ALL_LEAF_ROWS {
         assert_eq!(styles[usize::from(m)], SHADOW_AS_BRICK);
     }
@@ -455,6 +453,18 @@ fn the_leaf_shadow_flag_parses() {
             SHADOW_ABSORB | (150 << SHADOW_SIGMA_SHIFT)
         );
     }
+    assert_eq!(styles.iter().filter(|&&w| w != 0).count(), leaves);
+    // `--leaf-normal` trial flag is removed (SMOOTH_NORMAL is Rich-only, Plan 0159 Phase 4);
+    // `outdoor_styles_for(..., true)` sets SMOOTH_NORMAL strictly on `ALL_LEAF_ROWS`.
+    assert!(parse_args_from(argv(&["--leaf-normal", "smooth"])).is_err());
+    let styles = crate::outdoor_styles_for(crate::LeafShadow::Voxel, true);
+    for m in crate::outdoor::ALL_LEAF_ROWS {
+        assert_eq!(styles[usize::from(m)], svet_render::settings::SMOOTH_NORMAL);
+    }
+    assert_eq!(styles[usize::from(crate::cave::ROCK)], 0);
+    assert_eq!(styles[usize::from(crate::outdoor::BARK)], 0);
+    assert_eq!(styles[usize::from(crate::outdoor::BARK_RED)], 0);
+    assert_eq!(styles[usize::from(crate::outdoor::GRASS)], 0);
     assert_eq!(styles.iter().filter(|&&w| w != 0).count(), leaves);
 }
 
@@ -947,13 +957,11 @@ fn the_start_lighting_is_the_shared_default_lighting() {
             exposure: base.exposure,
             lamp: base.lamp,
             lamp_bounce: base.lamp_bounce,
-            penumbra: base.penumbra,
             ..start
         },
         base
     );
     assert!(!start.lamp && start.lamp_bounce);
-    assert_eq!(start.penumbra, svet_render::settings::Penumbra::Disc);
     assert_eq!(
         (start.store_read, start.light_weights),
         (

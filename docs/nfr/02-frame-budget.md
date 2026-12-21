@@ -2039,6 +2039,20 @@ CPU, under `+0.3 ms` GPU), as main-thread and GPU frame p50 ratios.
   run's own pass timers; egui's pass has no timer, so its GPU cost is unattributed.
 - Close ruling (Plan 0138, 2026-12-12): no miss, since a third control run can only widen the
   spread; a quiet, uncapped re-read with a timer on egui's pass is owed (`docs/backlog.md`).
+- Plan 0164 Phase 1 (`4d8a57fd`, `egui-wgpu` `PassTimer` enabled, 2-pair interleaved ABBA `fly-1`/`ed-1`/`ed-2`/`fly-2`
+  at 1920 x 1080 `Profile::Floor`, `--source ruins --path ruins --path-mode bench --settle-far
+  --frames 600 --report --profiler-dump`, 30-frame P0 warmup, exclusive perf lock, ROG Zephyrus
+  G15 GA503QS, Ryzen 9 5900HS CPU-capped `3301/4683 MHz`, RTX 3080 Laptop 8 GB driver `615.78.08`
+  P0 `1545-1755 MHz`, 1-minute load `7.21-8.99`, loaded/capped: indicative, 2026-12-20;
+  [`docs/plans/logs/0164.md`](../plans/logs/0164.md)):
+  - `flythrough` (`run.json` 479 flight frames): wall p50 `22.279` / `22.305` ms (mean `22.292`),
+    CPU p50 `13.260` / `13.241` ms (mean `13.251`), march GPU p50 `5.530` / `5.541` ms (mean `5.536`).
+  - `svet-editor` (panels shown): wall p50 `22.851` / `22.845` ms (mean `22.848`, **`+0.556 ms`**),
+    CPU p50 `13.329` / `12.832` ms (mean `13.081`; `profile-top` egui CPU scopes `0.416` ms `pass`
+    + `0.156` ms `tessellate` = **`+0.57 ms`** p50), march GPU p50 `5.543` / `5.544` ms (mean `5.544`),
+    **`egui` GPU pass `PassTimer` p50 `0.039` / `0.039` ms (p99 `0.070` / `0.062` ms over 599 samples)**,
+    total GPU delta `+0.047 ms` (well under `< +0.3 ms`). Quiet uncapped re-read still owed when
+    the box is quiet.
 
 ## Canyon shadows, far sky and profile parity (Plan 0153)
 
@@ -2093,3 +2107,136 @@ used Plan 0140's pose (`--time 15:00 --eye -299.5,0.5,669.5,90,-89 --far-field o
 
 `EntityMirror` buffer size stays `8,458,240 B` (`+0 B`, `INSTANCE_WORDS = 32`); per-part quantized
 world AABBs keep `gpu:hit` and `gpu:light` at or below base on 16-36 spiders across both adapters.
+
+## Unified 3D sun walk and static prefiltered far normals (Plan 0156)
+
+Interleaved 2-pair ABBA (`main` `05ff1594` vs Phase 5 tip `696a9ef8`, 16 cells, 0 failed/void,
+`live/p5-rtx-abba/`), release with `--features profiler`, ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS,
+RTX 3080 Laptop 8 GB driver `615.78.08` P0 `1530-1755 MHz`, 30-frame warmup), 1920 x 1080,
+`--settle-far --frames 600 --sync-ms 0 --lamp off --profiler-dump`, exclusive perf lock, 1-minute
+load `2.69-16.52` (`floor-forest` and `floor-hills` uncapped, `floor-ruins` and `high-forest`
+CPU-capped `3301/4683 MHz`: loaded, indicative; 2026-12-20). Note `floor-hills` `base` cells ran at
+higher initial load (`9.4-16.5`, CPU `90-96 C`) than `p5` (`4.4-9.4`), lowering all passes on `p5`
+including `fsr2` (`1.261 -> 1.003 ms`); `floor-forest`, `floor-ruins` and `high-forest` ran with
+matched `atrous` and `fsr2` clocks. Full log: [`docs/plans/logs/0156.md`](../plans/logs/0156.md).
+
+| scene (`05ff1594 -> 696a9ef8`) | `far raster` (ms) | `hit` (ms) | `light` (ms) | `temporal` (ms) | `atrous` (ms) | Denoise (`temp+atrous`) | `[gpu]` sum (ms) | delta `[gpu]` |
+|---|---|---|---|---|---|---|---|---|
+| Floor forest | 2.038 -> 2.099 | 0.726 -> 0.716 (-0.010) | 0.097 -> **0.843** | 0.835 -> 0.794 (-0.040) | 0.276 -> 0.276 | **1.070** (`<= 2.0`) | 5.977 -> 6.777 | +0.800 |
+| Floor hills | 1.394 -> 1.056 | 1.382 -> 0.958 (-0.425) | 0.097 -> **1.766** | 0.909 -> 0.639 (-0.270) | 0.276 -> 0.273 | **0.913** (`<= 2.0`) | 6.314 -> 6.485 | +0.171 |
+| Floor ruins | 0.937 -> 0.948 | 1.178 -> 0.976 (-0.202) | 0.082 -> **2.208** | 1.031 -> 0.897 (-0.134) | 0.273 -> 0.274 | **1.171** (`<= 2.0`) | 5.214 -> 7.017 | +1.803 |
+| High forest | 1.546 -> 1.628 | 1.944 -> 1.902 (-0.042) | 0.291 -> 2.196 | 2.578 -> 2.357 (-0.220) | 1.045 -> 1.044 | 3.401 | 10.409 -> 12.137 | +1.727 |
+
+Every RTX 3080 `Floor` scene meets §2 Lighting (`<= 4.0 ms`: `0.843-2.208 ms`) and §2 Denoise
+(`<= 2.0 ms`: `0.913-1.171 ms`), while deleting `Marcher`'s `FAR_WALK` arm and `SunTerms` reads
+cuts `gpu:hit` (`-0.202 ms` on ruins) and `gpu:temporal` (`-0.040` to `-0.220 ms`).
+
+RADV RENOIR paired batch (`live/p5-radv/`, `05ff1594` vs `696a9ef8`, 8 cells, 0 failed/void, ROG
+Zephyrus G15 GA503QS, Ryzen 9 5900HS CPU-capped `3301/4683 MHz`, `RADV RENOIR` Mesa `26.2.5`,
+`--settle-far --frames 600 --sync-ms 0 --lamp off --profiler-dump`, exclusive perf lock, 1-minute
+load `1.57-17.73`, loaded: indicative; 2026-12-20). `Portable` activates ADR-0122's half-res
+depth/normal bilateral sun visibility (`sun_half.wgsl`); `Floor` runs full-res 3D sun walk:
+
+| profile, scene (`base -> p5`) | `far raster` (ms) | `hit` (ms) | `light` (ms) | `temporal` (ms) | `atrous` (ms) | `[gpu]` sum (ms) | wall p50 wait / after (ms) |
+|---|---|---|---|---|---|---|---|
+| Portable forest (`1280x720`) | 11.126 -> 11.128 | 3.301 -> 3.220 (-0.081) | 0.305 -> 1.503 | 2.313 -> 2.097 (-0.216) | 0.844 -> 0.841 | 21.776 -> 22.680 (+0.904) | 38.12/25.35 -> 38.97/**26.32** |
+| Portable ruins (`1280x720`) | 4.805 -> 4.823 | 4.703 -> 4.607 (-0.096) | 0.315 -> 3.239 | 3.240 -> 2.894 (-0.346) | 0.855 -> 0.850 | 17.717 -> 20.203 (+2.486) | 30.81/21.63 -> **33.01**/**23.61** |
+| Floor forest (`1920x1080`) | 11.646 -> 11.626 | 6.561 -> 6.466 (-0.095) | 0.681 -> 6.660 | 4.551 -> 4.095 (-0.456) | 1.929 -> 1.926 | 37.137 -> 42.498 (+5.361) | 43.27/- -> 48.44/- |
+| Floor ruins (`1920x1080`) | 7.083 -> 7.086 | 11.880 -> 11.047 (-0.833) | 0.699 -> 23.446 | 7.246 -> 6.511 (-0.735) | 1.943 -> 1.947 | 40.348 -> 61.538 (+21.190) | 46.34/44.54 -> 67.43/65.89 |
+
+Both RADV RENOIR `Portable` scenes clear `<= 33.3 ms` settled wall p50 by `7.0-9.7 ms` (`26.32 ms`
+forest, `23.61 ms` ruins; `ruins` clears `<= 33.3 ms` even while tier-2 waits at `33.01 ms`).
+
+## Castle daylight glass, shadowed aerial shafts and interior light (Plan 0155)
+
+Interleaved 2-pair ABBA (`main` `8c358dc1` vs Phase 6 tip `d5c13391`, 24 cells, 0 failed/void,
+`live/p6-rtx-abba/`), release with `--features profiler`, ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS
+uncapped, RTX 3080 Laptop 8 GB driver `615.78.08` P0 `1035-1755 MHz`, 30-frame warmup),
+`1920 x 1080`, `--settle-far --frames 600 --sync-ms 0 --lamp off --profiler-dump`, exclusive perf
+lock, 1-minute load `2.72-10.05` (loaded: indicative; 2026-12-20). Full log:
+[`docs/plans/logs/0155.md`](../plans/logs/0155.md).
+
+| scene (`8c358dc1 -> d5c13391`) | `far raster` (ms) | `hit` (ms) | `sky aerial` (ms) | `light` (ms) | Denoise (`temp+atrous`) | Post (`comp+bloom+fsr2`) | `[gpu]` sum (ms) | delta `[gpu]` |
+|---|---|---|---|---|---|---|---|---|
+| Floor forest (`08:00`) | 2.730 -> 2.690 | 0.902 -> 0.923 | 0.074 -> 1.417 (+1.343) | 1.277 -> **1.368** | **0.990** (`-0.009`) | **1.857** (`+0.316`) | 8.653 -> 10.347 | +1.694 |
+| Floor ruins (`lake 09:00`) | 0.968 -> 0.945 | 0.994 -> 1.028 | 0.074 -> 1.926 (+1.852) | 2.543 -> **2.833** | **1.183** (`-0.004`) | **1.710** (`+0.176`) | 7.434 -> 9.757 | +2.323 |
+| Floor castle `approach` (`12:00`) | - | 1.429 -> 1.393 | 0.096 -> 1.795 (+1.700) | 1.085 -> **1.137** | **1.100** (`-0.053`) | **2.255** (`+0.377`) | 6.816 -> 8.834 | +2.019 |
+| Floor castle `nave` (`12:00`) | - | 0.883 -> 0.887 | 0.105 -> 1.875 (+1.770) | 0.424 -> **1.025** | **0.988** (`-0.125`) | **1.867** (`-0.135`) | 5.697 -> 7.799 | +2.102 |
+| Rich castle `nave` (`12:00`) | - | 0.839 -> 0.853 | 0.101 -> **2.754** (+2.653) | 0.405 -> 0.968 | 0.961 (`-0.115`) | 1.823 (`-0.137`) | 5.550 -> **8.495** | +2.945 |
+| Rich forest (`08:00`) | 2.671 -> 2.670 | 0.882 -> 0.925 | 0.073 -> **2.452** (+2.379) | 1.246 -> 1.375 | 0.994 (`+0.003`) | 1.988 (`+0.323`) | 8.650 -> **11.529** | +2.879 |
+
+Every RTX 3080 `Floor` scene meets §2 Lighting (`<= 4.0 ms`: `1.025-2.833 ms`), Denoise (`<= 2.0 ms`:
+`0.988-1.183 ms`), and Post (`<= 3.0 ms`: `1.710-2.255 ms`); both `Rich` scenes clear Rich forms
+(`<= 6.0 ms`: `2.452-2.754 ms` `sky aerial`) and Rich frame GPU (`<= 16.6 ms`: `8.495-11.529 ms`).
+Note `sky aerial` (`1.417-1.926 ms` Floor) sits over Plan 0155's initial `<= 0.15 ms` estimate
+because `sky_shaft` marches 10 3D-shadowed steps over the full near mirror window (`BIG`) for
+sunset curtain-wall occlusion, and `composite`'s 8-tap outdoor-air fraction adds `+0.13-0.52 ms`
+(`hit_open < 1 || cam_w < 1`); both are filed as follow-ups (daytime walk cap + `<= 0.0` guard).
+
+RADV RENOIR paired batch (`live/p6-radv/`, `8c358dc1` vs `d5c13391`, 12 cells, 0 failed/void, ROG
+Zephyrus G15 GA503QS, Ryzen 9 5900HS uncapped, `RADV RENOIR` Mesa `26.2.5-arch1.1`, `--settle-far
+--frames 600 --sync-ms 0 --lamp off --profiler-dump`, exclusive perf lock, 1-minute load `1.07-16.13`,
+loaded: indicative; 2026-12-20):
+
+| profile, scene (`base -> p6`) | `far raster` (ms) | `hit` (ms) | `sky aerial` (ms) | `light` (ms) | Denoise (ms) | Post (ms) | `[gpu]` sum (ms) | wall p50 wait / after (ms) |
+|---|---|---|---|---|---|---|---|---|
+| Portable forest `08:00` (`1280x720`) | 16.944 -> 16.942 | 4.932 -> 4.928 | 0.059 -> 2.284 | 2.443 -> 2.510 | 3.479 | 3.445 -> 5.071 | 32.511 -> 36.532 (+4.021) | 46.41/35.15 -> 50.71/39.05 |
+| Portable ruins `lake 09:00` (`1280x720`) | 4.779 -> 4.794 | 4.607 -> 4.618 | 0.058 -> 2.598 | 3.537 -> 3.718 | 3.729 | 3.370 -> 4.227 | 21.316 -> 24.942 (+3.626) | 32.53/23.60 -> 35.97/**27.01** |
+| Portable castle `nave 12:00` (`1280x720`) | - | 2.852 -> 3.213 | 0.059 -> 1.860 | 0.750 -> 1.543 | 2.925 | 3.345 -> 3.761 | 11.190 -> 14.611 (+3.421) | 21.40/12.63 -> 24.93/**16.26** |
+| Floor forest `08:00` (`1920x1080`) | 17.685 -> 17.705 | 10.314 -> 10.302 | 0.059 -> 7.494 | 12.969 -> 13.177 | 7.071 | 11.241 -> 14.823 | 61.097 -> 72.379 (+11.282) | 65.13/- -> 76.42/- |
+| Floor ruins `lake 09:00` (`1920x1080`) | 7.112 -> 7.070 | 11.045 -> 11.062 | 0.058 -> 10.505 | 27.318 -> 27.684 | 8.440 | 11.060 -> 12.821 | 66.583 -> 79.235 (+12.652) | 70.67/69.23 -> 83.44/82.17 |
+| Floor castle `nave 12:00` (`1920x1080`) | - | 5.902 -> 6.863 | 0.059 -> 6.837 | 2.208 -> 3.764 | 5.862 | 11.012 -> 11.946 | 26.775 -> 37.017 (+10.242) | 29.07/- -> 39.77/- |
+
+`frame bytes` (`SkyLuts::shaft` quarter-res `Rgba16Float`, `+0 B` world/mirror): Portable
+`377.66 -> 377.77 MB` (`+115,200 B` / `+0.12 MB`), Floor `502.69 -> 502.95 MB` (`+259,200 B` /
+`+0.26 MB`), High cap `<= +1.04 MB` (`480x270`), within Plan 0155's `<= 4 MB` budget.
+
+## Five-centimetre world readiness and chromatic sky bleed (Plan 0176)
+
+Interleaved 2-pair ABBA (`main` `f4ac304d` vs merged tip `f2a4086d`, 16 cells across 4 sections, 0
+failed/void, `live/p5-rtx-abba/`), release with `--features profiler`, ROG Zephyrus G15 GA503QS
+(Ryzen 9 5900HS uncapped, RTX 3080 Laptop 8 GB driver `615.78.08` P0 `1005-1755 MHz`, 30-frame
+warmup), `1920 x 1080`, `--settle-far --frames 600 --sync-ms 0 --lamp off --profiler-dump`,
+exclusive perf lock, 1-minute load `4.97-9.51` (loaded: indicative; 2026-12-21). Full log:
+[`docs/plans/logs/0176.md`](../plans/logs/0176.md).
+
+| scene (`f4ac304d -> f2a4086d`) | `far raster` (ms) | `hit` (ms) | `sky aerial` (ms) | `light` (ms) | Denoise (`temp+atrous`) | Post (`comp+bloom+fsr2`) | `[gpu]` sum (ms) | `gpu:bake` p50 (ms) |
+|---|---|---|---|---|---|---|---|---|
+| Floor castle `nave` (`12:00`) | - | 1.006 -> 0.975 | 1.759 -> 2.003 | 1.135 -> **1.103** (`-0.032`) | 1.082 -> **1.099** (`+0.018`) | 2.120 -> 2.024 | 7.284 -> 7.381 (`+0.097`) | 0.999 -> **0.999** |
+| Rich castle `nave` (`12:00`) | - | 0.913 -> 0.939 | 2.465 -> 2.541 | 1.046 -> **1.077** (`+0.031`) | 1.008 -> **1.072** (`+0.064`) | 1.962 -> 2.006 | 7.560 -> **7.803** (`+0.243`) | 0.998 -> **0.990** |
+| Floor forest (`08:00`) | 2.825 -> 2.781 | 1.416 -> 1.398 | 0.922 -> 0.917 | 1.583 -> **1.554** (`-0.028`) | 1.021 -> **1.070** (`+0.049`) | 1.828 -> 1.825 | 9.726 -> 9.676 (`-0.050`) | 0.994 -> **0.999** |
+| Rich forest (`08:00`) | 2.758 -> 2.767 | 1.383 -> 1.393 | 1.575 -> 1.592 | 1.546 -> **1.548** (`+0.002`) | 1.007 -> **1.067** (`+0.059`) | 1.911 -> 1.913 | 10.309 -> **10.407** (`+0.098`) | 1.000 -> **0.996** |
+
+Every RTX 3080 `Floor` scene meets §2 Lighting (`<= 4.0 ms`: `1.103-1.554 ms`), Denoise (`<= 2.0 ms`:
+`1.070-1.099 ms`; `temporal` adds `+0.020..+0.064 ms` from `vec3` `sky_baked_term` + `SKY_TINT_BAKED`
+bit-test), and settled live bake (`<= 1.0 ms`: `0.990-0.999 ms`); both `Rich` scenes hold well under
+`16.6 ms` (`7.803-10.407 ms`). Memory: `+0 B` `frame bytes` (`502,951,940 -> 502,951,940 B` Floor
+1080p), `+0 B` `bake::Store` record/pool (`BRICK_WORDS == 11`), `JOB_BYTES` `48 -> 32 B`. RADV
+RENOIR `Portable` 720p re-read is owed in the post-merge RENOIR night batch.
+
+## Water 1: liquid surfaces, waves, reflections and underwater Snell/TIR (Plan 0034)
+
+Interleaved 2-pair ABBA (`Floor Sky` vs `Floor CoarseTrace`, plus `Rich FullTrace`, submerged
+looking up `45 deg` and far-field `overlook`; `live/p5-timing/`, 15 RTX cells done, 0 failed/void,
+1 RADV cell queued), release with `--features profiler` (`c168c63d` + Phase 5 submerged reactive
+polish), ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB P0/P5 `1740 MHz`, 30-frame
+warmup), `1920 x 1080`, `--source ruins --time 12:00 --settled-start --frames 120 --profiler-dump`,
+exclusive perf lock, 1-minute load `8.64-10.98` (loaded: indicative; 2026-12-21). Full log:
+[`docs/plans/logs/0034.md`](../plans/logs/0034.md).
+
+| scene / profile | `far raster` (ms) | `hit` (ms) | `liquid` (ms) | `light` (ms) | Denoise (`temp+atrous`) | `composite` (ms) | `march GPU` p50 (ms) | `march GPU` p99 (ms) |
+|---|---|---|---|---|---|---|---|---|
+| Floor `lake` `Sky` (`a1/a2` mean) | 0.976 | 1.301 | **0.051** | 2.430 | 1.295 | 0.344 | **9.548** (`9.380/9.715`) | 17.057-41.872 |
+| Floor `lake` `CoarseTrace` (`b1/b2` mean) | 0.954 | 1.267 | **0.239** (`+0.188`) | 2.285 | 1.287 | 0.338 | **9.456** (`9.690/9.221`) | 9.535-10.708 |
+| Rich `lake` `FullTrace` (`1/2` mean) | 0.955 | 1.270 | **0.343** | 2.310 | 1.266 | 0.334 | **10.733** (`10.847/10.619`) | 23.474-38.201 |
+| Floor submerged up `45 deg` (`1/2` mean) | 0.732 | 1.954 | **0.838** | 0.700 | 0.759 | 0.201 | **8.475** (`8.310/8.639`) | 9.209-9.659 |
+| Rich submerged up `45 deg` | 0.723 | 1.905 | **3.599** | 0.672 | 0.741 | 0.194 | **12.200** | 13.935 |
+| Floor `overlook` (far lake) | 1.385 | 1.224 | **0.175** | 1.545 | 0.930 | 0.576 | **9.008** | 33.307 |
+
+Every RTX 3080 `Floor` and `Rich` view holds well under `16.6 ms`: `Floor` `CoarseTrace` adds
+`+0.188 ms` over `Sky` (`0.239 ms` vs `0.051 ms`, 4.2x under the `1.0 ms` Floor decision cap),
+`hit + far raster` stays `2.221 ms` on `lake` and `2.609 ms` on `overlook` (`<= 3.0 ms`), and
+submerged looking up `45 deg` (Snell's window + TIR split screen) holds `8.475 ms` Floor /
+`12.200 ms` Rich (`max 9.664 / 14.390 ms <= 16.6 ms`). RADV RENOIR `Portable` 720p
+(`--source ruins --shot lake --time 12:00`, `Sky` reflection) is queued in `.git/svet-night-queue`
+for the post-merge night batch.

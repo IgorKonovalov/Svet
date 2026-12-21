@@ -97,7 +97,8 @@ struct Census {
 /// with a non-opaque six-neighbour, across brick faces inside the chunk, a chunk face
 /// counting as exposed), counted on the CPU.
 fn census(source: &ShowcaseSource, world: &World) -> Census {
-    let rows = world.materials().rows();
+    let mats = world.materials();
+    let rows = mats.rows();
     let emissive: Vec<bool> = (0..1 << 16)
         .map(|id| {
             rows.get(id)

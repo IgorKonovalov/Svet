@@ -258,6 +258,7 @@ impl Args {
         self.set_color_layers(s.color);
         self.look.bloom = BloomArgs::of(&s);
         self.look.aerial = s.aerial;
+        self.look.water_reflection = s.water_reflection;
         self.output_hint = s.output_hint;
     }
 
@@ -429,6 +430,7 @@ impl Args {
             bloom_knee: self.look.bloom.knee,
             bloom_strength: self.look.bloom.strength,
             aerial: self.look.aerial,
+            water_reflection: self.look.water_reflection,
         }
     }
 }
@@ -475,7 +477,6 @@ mod tests {
     /// every profile's is none) and no output hint without `--profile`.
     fn fly_through(p: Profile, hint: bool) -> RenderSettings {
         let mut s = RenderSettings::profile(p);
-        s.lighting.penumbra = crate::DEFAULT_PENUMBRA;
         s.lighting.lamp = false;
         s.bake_thread = true;
         s.build.sync_budget_time = Some(std::time::Duration::from_millis(6));

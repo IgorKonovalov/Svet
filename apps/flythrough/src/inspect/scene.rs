@@ -11,23 +11,23 @@ use crate::hud::menu::{Group, RunView};
 /// the groups of `tree` that are its settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Node {
-    pub id: &'static str,
-    pub parent: Option<&'static str>,
+    pub id: String,
+    pub parent: Option<String>,
     pub kind: &'static str,
     pub label: String,
     pub groups: Vec<Group>,
 }
 
 fn node(
-    id: &'static str,
-    parent: Option<&'static str>,
+    id: impl Into<String>,
+    parent: Option<&str>,
     kind: &'static str,
     label: impl Into<String>,
     groups: &[Group],
 ) -> Node {
     Node {
-        id,
-        parent,
+        id: id.into(),
+        parent: parent.map(str::to_owned),
         kind,
         label: label.into(),
         groups: groups.to_vec(),
@@ -36,8 +36,9 @@ fn node(
 
 /// The run's nodes at `m` and `v`, parents before their children: the run (its readings and
 /// debug views); the world (its source) and, under an open sky, the sky and sun; the render
-/// (look, upscaler, lighting, the light queue); the lights; the entities; the structures and,
-/// while it stands, the castle; the camera and, while one plays, its path; the audio.
+/// (look, upscaler, lighting, the light queue); the lights (plus live analytic light children);
+/// the entities (plus live placed entity children); the structures (plus the castle and stamped
+/// structure children); the camera and, while one plays, its path; the audio.
 pub fn nodes(m: &Modes, v: &RunView) -> Vec<Node> {
     let mut out = vec![
         node("run", None, "run", "run", &[Group::Readings, Group::Debug]),
@@ -58,36 +59,81 @@ pub fn nodes(m: &Modes, v: &RunView) -> Vec<Node> {
             &[Group::World, Group::Lighting],
         ));
     }
-    out.extend([
-        node(
-            "render",
-            Some("run"),
-            "render",
-            "render",
-            &[Group::Look, Group::Upscaler, Group::Lighting, Group::Queue],
-        ),
-        node("lights", Some("run"), "lights", "lights", &[Group::Lights]),
-        node(
-            "entities",
-            Some("run"),
-            "entities",
-            "entities",
+    out.push(node(
+        "render",
+        Some("run"),
+        "render",
+        "render",
+        &[Group::Look, Group::Upscaler, Group::Lighting, Group::Queue],
+    ));
+    out.push(node(
+        "lights",
+        Some("run"),
+        "lights",
+        "lights",
+        &[Group::Lights],
+    ));
+    for (idx, l) in m.lights.lights.iter().enumerate() {
+        let p = l.light.pos;
+        out.push(node(
+            format!("light-{}", idx + 1),
+            Some("lights"),
+            "light",
+            format!("light #{} ({:.0}, {:.0}, {:.0})", idx + 1, p[0], p[1], p[2]),
+            &[Group::Lights],
+        ));
+    }
+    out.push(node(
+        "entities",
+        Some("run"),
+        "entities",
+        "entities",
+        &[Group::Entities],
+    ));
+    for (idx, placed) in m.walkers.placed.iter().enumerate() {
+        let name = m
+            .walkers
+            .library
+            .entries
+            .get(placed.entry)
+            .map_or("entity", |e| e.name.as_str());
+        let p = placed.feet;
+        out.push(node(
+            format!("entity-{}", placed.id.0),
+            Some("entities"),
+            "entity",
+            format!(
+                "{name} #{} ({:.0}, {:.0}, {:.0})",
+                idx + 1,
+                p[0],
+                p[1],
+                p[2]
+            ),
             &[Group::Entities],
-        ),
-        node(
-            "structures",
-            Some("run"),
-            "structures",
-            "structures",
-            &[Group::Structures],
-        ),
-    ]);
+        ));
+    }
+    out.push(node(
+        "structures",
+        Some("run"),
+        "structures",
+        "structures",
+        &[Group::Structures],
+    ));
     if v.castle {
         out.push(node(
             "castle",
             Some("structures"),
             "structure",
             "castle",
+            &[Group::Structures],
+        ));
+    }
+    for (idx, (name, c)) in m.stamped_structures.iter().enumerate() {
+        out.push(node(
+            format!("structure-{}", idx + 1),
+            Some("structures"),
+            "structure",
+            format!("{name} #{} ({}, {}, {})", idx + 1, c[0], c[1], c[2]),
             &[Group::Structures],
         ));
     }
@@ -123,8 +169,8 @@ pub fn node_row(n: &Node) -> String {
     let groups: Vec<&str> = n.groups.iter().map(|g| g.name()).collect();
     [
         "node",
-        n.id,
-        n.parent.unwrap_or("-"),
+        n.id.as_str(),
+        n.parent.as_deref().unwrap_or("-"),
         n.kind,
         &field(&n.label),
         &field(&groups.join(",")),

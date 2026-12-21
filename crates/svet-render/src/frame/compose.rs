@@ -15,15 +15,16 @@ use std::fmt::Write as _;
 use super::sky::AERIAL_XY;
 use super::*;
 use crate::bake::{
-    BRICK_WORDS, KEY_BAKED, KEY_WORD, SKY_STALE, STORE_FLAGS, STORE_TABLE, TABLE_COARSE,
-    TABLE_FADING, TABLE_FIRST, VIS_BAKED, VIS_WORD,
+    BRICK_WORDS, DIG_HELD_SHIFT, SKY_STALE, SKY_TINT_BAKED, STORE_FLAGS, STORE_TABLE, TABLE_COARSE,
+    TABLE_FADING, TABLE_FIRST, TINT_WORD, VIS_BAKED, VIS_WORD,
 };
 use crate::color::COLOR_WORDS;
 use crate::entities::ENTITY_STACK;
 use crate::exposure::STATE_HELD;
 use crate::gpu_world::{
     ABSENT, CLASS_SHIFT, CLASS_WIDE, EMPTY_BIT, ENTRY_WORD, FULL_BIT, HEADER_TRANSLUCENT_WORD,
-    LOD_BIT, MATERIAL_MASK, RECORD_MASK, RECORD_WORDS, TRANSLUCENT_BIT, UNIT_MASK, UNIT_WORDS,
+    LIQUID_ONLY_BIT, LOD_BIT, MATERIAL_MASK, RECORD_MASK, RECORD_WORDS, TRANSLUCENT_BIT, UNIT_MASK,
+    UNIT_WORDS,
 };
 use crate::probes::{MOVED_BIT, TOUCHED_BIT};
 use crate::sky::{SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_UNIFORM};
@@ -41,6 +42,7 @@ pub(crate) const FAR_RASTER_WGSL: &str = include_str!("../shaders/far_raster.wgs
 pub(crate) const WALK_WGSL: &str = include_str!("../shaders/walk.wgsl");
 pub(crate) const HITREC_WGSL: &str = include_str!("../shaders/hitrec.wgsl");
 pub(crate) const HIT_WGSL: &str = include_str!("../shaders/hit.wgsl");
+pub(crate) const LIQUID_WGSL: &str = include_str!("../shaders/liquid.wgsl");
 pub(crate) const FAR_FIELD_WGSL: &str = include_str!("../shaders/far_field.wgsl");
 pub(crate) const SUN_TERM_WGSL: &str = include_str!("../shaders/sun_term.wgsl");
 pub(crate) const EMISSIVE_WGSL: &str = include_str!("../shaders/emissive.wgsl");
@@ -48,9 +50,10 @@ pub(crate) const EDITS_WGSL: &str = include_str!("../shaders/edits.wgsl");
 pub(crate) const ENTITY_WGSL: &str = include_str!("../shaders/entity.wgsl");
 pub(crate) const SKY_LIGHT_WGSL: &str = include_str!("../shaders/sky_light.wgsl");
 pub(crate) const SHADE_WGSL: &str = include_str!("../shaders/shade.wgsl");
+pub(crate) const SUN_HALF_WGSL: &str = include_str!("../shaders/sun_half.wgsl");
 
-/// The hit pass's modules. The sky's and the key horizon's for `sun_term.wgsl`'s walk where
-/// no sun cell is computed (`key_walk_visibility`), all of their bindings in group 0.
+/// The hit pass's modules: static prefiltered far normals (`sun_term.wgsl`) and the far field's
+/// raster adopt (`far_field.wgsl`), all bindings in group 0.
 pub(crate) const HIT_MODULES: &[&str] = &[
     COMMON_WGSL,
     MIRROR_WGSL,
@@ -61,7 +64,6 @@ pub(crate) const HIT_MODULES: &[&str] = &[
     SKY_ATMOSPHERE_WGSL,
     SKY_WGSL,
     SUN_TERM_WGSL,
-    KEY_HORIZON_WGSL,
     FAR_FIELD_WGSL,
     HIT_WGSL,
 ];
@@ -78,6 +80,7 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("EMPTY_BIT", EMPTY_BIT),
     ("RECORD_MASK", RECORD_MASK),
     ("TRANSLUCENT_BIT", TRANSLUCENT_BIT),
+    ("LIQUID_ONLY_BIT", LIQUID_ONLY_BIT),
     ("MATERIAL_MASK", MATERIAL_MASK),
     ("UNIT_MASK", UNIT_MASK),
     ("CLASS_SHIFT", CLASS_SHIFT),
@@ -89,6 +92,7 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("HEADER_TRANSLUCENT_WORD", HEADER_TRANSLUCENT_WORD as u32),
     ("PAYLOAD_WORD", 2 * UNIT_WORDS as u32),
     ("MATERIAL_TRANSLUCENT", MaterialFlags::TRANSLUCENT.0),
+    ("MATERIAL_LIQUID", MaterialFlags::LIQUID.0),
     // `Params.flags` and `Params.lighting` (`frame/settings.rs`).
     ("MAX_VIEWS", MAX_VIEWS as u32),
     ("MAX_EDITS", MAX_EDITS as u32),
@@ -122,8 +126,14 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_YOUNG_EDGES", LIGHTING_YOUNG_EDGES),
     ("LIGHTING_ENTITY_WORLD", LIGHTING_ENTITY_WORLD),
     ("LIGHTING_HOOK_KEY_OFF", LIGHTING_HOOK_KEY_OFF),
-    ("LIGHTING2_KEY_COVER_RAY", LIGHTING2_KEY_COVER_RAY),
     ("LIGHTING2_ENTITY_SUN", LIGHTING2_ENTITY_SUN),
+    ("LIGHTING2_SUN_HALF_RES", LIGHTING2_SUN_HALF_RES),
+    ("LIGHTING2_LIQUID", LIGHTING2_LIQUID),
+    ("LIGHTING2_WATER_REFL_SHIFT", LIGHTING2_WATER_REFL_SHIFT),
+    ("WATER_REFL_OFF", WATER_REFL_OFF),
+    ("WATER_REFL_SKY", WATER_REFL_SKY),
+    ("WATER_REFL_COARSE", WATER_REFL_COARSE),
+    ("WATER_REFL_FULL", WATER_REFL_FULL),
     ("LIGHTING2_HOOK_FAR_NORMAL_UP", LIGHTING2_HOOK_FAR_NORMAL_UP),
     ("LIGHTING2_HOOK_FAR_LIT", LIGHTING2_HOOK_FAR_LIT),
     ("LIGHTING2_HOOK_FAR_MATERIAL", LIGHTING2_HOOK_FAR_MATERIAL),
@@ -134,7 +144,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_HOOK_NO_STAIR", LIGHTING_HOOK_NO_STAIR),
     ("LIGHTING_HOOK_SKY_RAY_ALWAYS", LIGHTING_HOOK_SKY_RAY_ALWAYS),
     ("LIGHTING_HOOK_NO_CLAMP", LIGHTING_HOOK_NO_CLAMP),
-    ("LIGHTING_PENUMBRA_APPROACH", LIGHTING_PENUMBRA_APPROACH),
     ("LIGHTING_HOOK_SKY_END_IS_SKY", LIGHTING_HOOK_SKY_END_IS_SKY),
     ("LIGHTING_HOOK_KEY_NO_JITTER", LIGHTING_HOOK_KEY_NO_JITTER),
     ("LIGHTING_HOOK_COLUMN_PRIOR", LIGHTING_HOOK_COLUMN_PRIOR),
@@ -142,8 +151,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_HOOK_POOL", LIGHTING_HOOK_POOL),
     ("LIGHTING_HOOK_SEED_STALE_F", LIGHTING_HOOK_SEED_STALE_F),
     ("LIGHTING_SKY_SMOOTHED", LIGHTING_SKY_SMOOTHED),
-    ("LIGHTING_KEY_STEP", LIGHTING_KEY_STEP),
-    ("LIGHTING_KEY_COLUMN", LIGHTING_KEY_COLUMN),
     // The list of lights (`frame/lights.rs`).
     ("MAX_LIGHTS", MAX_LIGHTS as u32),
     ("LIGHT_ON", Light::ON),
@@ -167,6 +174,7 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
         crate::entities::INSTANCE_WORDS as u32,
     ),
     ("ENTITY_MOVED", crate::entities::INSTANCE_MOVED),
+    ("ENTITY_GHOST", crate::entities::INSTANCE_GHOST),
     // The store (`bake`).
     ("STORE_FLAGS", STORE_FLAGS as u32),
     ("STORE_TABLE", STORE_TABLE as u32),
@@ -177,8 +185,9 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("VIS_WORD", VIS_WORD as u32),
     ("VIS_BAKED", VIS_BAKED),
     ("SKY_STALE", SKY_STALE),
-    ("KEY_WORD", KEY_WORD as u32),
-    ("KEY_BAKED", KEY_BAKED),
+    ("DIG_HELD_SHIFT", DIG_HELD_SHIFT),
+    ("TINT_WORD", TINT_WORD as u32),
+    ("SKY_TINT_BAKED", SKY_TINT_BAKED),
     // The probe slots' flags (`probes`).
     ("TOUCHED_BIT", TOUCHED_BIT),
     ("MOVED_BIT", MOVED_BIT),
@@ -258,6 +267,7 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
         include_str!("../shaders/far_raster.wgsl"),
     ),
     ("hit.wgsl", include_str!("../shaders/hit.wgsl")),
+    ("liquid.wgsl", include_str!("../shaders/liquid.wgsl")),
     ("light.wgsl", include_str!("../shaders/light.wgsl")),
     ("emissive.wgsl", include_str!("../shaders/emissive.wgsl")),
     ("gradient.wgsl", include_str!("../shaders/gradient.wgsl")),
@@ -285,6 +295,7 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     ),
     ("sky_light.wgsl", include_str!("../shaders/sky_light.wgsl")),
     ("shade.wgsl", include_str!("../shaders/shade.wgsl")),
+    ("sun_half.wgsl", include_str!("../shaders/sun_half.wgsl")),
     (
         "sky_atmosphere.wgsl",
         include_str!("../shaders/sky_atmosphere.wgsl"),
@@ -675,7 +686,7 @@ mod tests {
     fn walk_lines_past_arms_locate_without_drift() {
         let spec = &PASSES[super::super::pass_specs::P_LIGHT];
         let c = compose_over(spec.modules, &NO_OVERRIDES);
-        let needle = "if (approach_on && size <= APPROACH_CELL) {";
+        let needle = "march_end = o + d * t;";
         let own = WALK_WGSL
             .lines()
             .position(|l| l.contains(needle))
@@ -819,14 +830,8 @@ mod tests {
         };
         assert!(WALK_WGSL.contains("override WALK_ARMS: bool = false;"));
         assert!(!WALK_WGSL.contains("arms:begin") && !WALK_WGSL.contains("arms:end"));
-        let (approach, absorb) = ("approach_cell(o, d, t, exit.t)", "absorb_tau += 0.001");
+        let absorb = "absorb_tau += 0.001";
         for p in [P_LIGHT, P_LIGHT_BARE] {
-            let src = PASSES[p].source();
-            assert!(
-                src.contains(approach),
-                "{} lacks {approach}",
-                PASSES[p].label
-            );
             assert!(
                 !PASSES[p].constants.iter().any(|(k, _)| *k == "WALK_ARMS"),
                 "{} enables WALK_ARMS",
@@ -835,9 +840,7 @@ mod tests {
         }
         for p in [P_LIGHT_ARMS, P_LIGHT_BARE_ARMS, P_LIGHT_STEPS] {
             let src = PASSES[p].source();
-            for a in [approach, absorb] {
-                assert!(src.contains(a), "{} lacks {a}", PASSES[p].label);
-            }
+            assert!(src.contains(absorb), "{} lacks {absorb}", PASSES[p].label);
             assert!(
                 PASSES[p].constants.contains(&("WALK_ARMS", 1.0)),
                 "{} lacks WALK_ARMS = 1.0",

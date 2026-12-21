@@ -2,7 +2,7 @@
 
 use crate::app::{ms_since, peak_rss_bytes};
 use crate::autopilot::{
-    Autopilot, Leg, PILOT_LEG_SECS, PILOT_LIFT, PILOT_RADIUS, PILOT_REACH, PILOT_SPEED, past_switch,
+    Autopilot, Leg, PILOT_LEG_SECS, past_switch, pilot_lift, pilot_radius, pilot_reach, pilot_speed,
 };
 use crate::edits::{center_fixed, edit_line, voxel_of};
 use crate::now;
@@ -36,26 +36,20 @@ impl Run {
                     return p.settle.step(false, pending, &self.failure);
                 }
                 let o = center_fixed(self.fly.camera.position);
+                let voxel_size = self.world.voxel_size();
+                let reach = pilot_reach(voxel_size);
+                let radius = pilot_radius(voxel_size);
                 // Outdoors the +x ray may find only sky: the dig then goes straight down to
                 // the ground under the spawn.
                 let outdoor = self.args.mode.is_outdoor();
                 let dir = if outdoor
-                    && matches!(
-                        self.world.raycast(o, [FIXED_ONE, 0, 0], PILOT_REACH),
-                        Ok(None)
-                    ) {
+                    && matches!(self.world.raycast(o, [FIXED_ONE, 0, 0], reach), Ok(None))
+                {
                     [0, 0, -FIXED_ONE]
                 } else {
                     [FIXED_ONE, 0, 0]
                 };
-                let op = EditOp::tool_along_ray(
-                    &self.world,
-                    o,
-                    dir,
-                    PILOT_REACH,
-                    PILOT_RADIUS,
-                    Mode::Carve,
-                );
+                let op = EditOp::tool_along_ray(&self.world, o, dir, reach, radius, Mode::Carve);
                 // The dig goes through the server like any op, so the op log holds it; the
                 // next tick applies it and `tick_server` hands its result back by seq.
                 let Some(net) = self.net.as_ref() else {
@@ -84,7 +78,7 @@ impl Run {
                     Ok(r) => {
                         println!(
                             "autopilot: {}",
-                            edit_line("carved", &r, self.world.materials(), 0.0)
+                            edit_line("carved", &r, &self.world.materials(), 0.0)
                         );
                         p.touched = r.touched;
                     }
@@ -95,8 +89,8 @@ impl Run {
                 }
                 p.hash = chunks_hash(&self.world, &p.touched).unwrap_or(0);
                 // Outdoors the legs fly 30 m over the spawn, clear of the hills.
-                p.origin =
-                    self.fly.camera.position + Vec3::Z * if outdoor { PILOT_LIFT } else { 0.0 };
+                let lift = pilot_lift(self.world.voxel_size());
+                p.origin = self.fly.camera.position + Vec3::Z * if outdoor { lift } else { 0.0 };
                 p.leg = Leg::Out;
                 p.leg_start = now();
                 p.latency_from = stream.latency_ms.len();
@@ -112,7 +106,8 @@ impl Run {
                 } else {
                     PILOT_LEG_SECS as f32 - s
                 };
-                self.fly.camera.position = p.origin + Vec3::X * (PILOT_SPEED * along);
+                let speed = pilot_speed(self.world.voxel_size());
+                self.fly.camera.position = p.origin + Vec3::X * (speed * along);
                 self.fly.camera.yaw = if p.leg == Leg::Out {
                     0.0
                 } else {
@@ -383,7 +378,7 @@ impl Run {
             stream.workers,
             generated as f64 * 262_144.0 / secs / stream.workers as f64
         );
-        far_lines(p, stream, &st, secs, gfx, eye);
+        far_lines(p, stream, &st, secs, gfx, eye, self.world.voxel_size());
     }
 }
 
@@ -399,6 +394,7 @@ fn far_lines(
     secs: f64,
     gfx: &Gfx,
     eye: svet_world::ChunkCoord,
+    voxel_size: f32,
 ) {
     let r_full = stream.streamer.config().residency.r_full;
     let Some(clip) = stream.streamer.config().residency.clip else {
@@ -449,8 +445,9 @@ fn far_lines(
             p.ring_ms[k][1].push(now_ms - from);
         }
     }
+    let speed = pilot_speed(voxel_size);
     for (k, &wait) in waiting.iter().enumerate().take(n) {
-        let step_s = f64::from(CHUNK_EDGE << (k + 1)) / f64::from(PILOT_SPEED);
+        let step_s = f64::from(CHUNK_EDGE << (k + 1)) / f64::from(speed);
         for (j, what) in ["inserted", "mirrored"].into_iter().enumerate() {
             let (all, ring) = (&mut p.clip_ms[k][j], &mut p.ring_ms[k][j]);
             println!(

@@ -7,10 +7,10 @@ pub use crate::color::{
     MaterialColor,
 };
 pub use crate::frame::{
-    EntitySunShadow, HistoryKill, KeyCover, KeyFar, KeyFarMix, LightHooks, LightWeights, Lighting,
-    LodSettings, LookSettings, MAX_BLOOM_LEVELS, MAX_SKY_HISTORY, MAX_SKY_RAYS, NormalMode,
-    Penumbra, RenderScale, SHADOW_ABSORB, SHADOW_AS_BRICK, SHADOW_SIGMA_SHIFT, ShadowWalk,
-    SkyNormal, StoreRead, ToneMap, ViewMode, YoungFilter, shadow_absorb,
+    EntitySunShadow, HistoryKill, LightHooks, LightWeights, Lighting, LodSettings, LookSettings,
+    MAX_BLOOM_LEVELS, MAX_SKY_HISTORY, MAX_SKY_RAYS, NormalMode, RenderScale, SHADOW_ABSORB,
+    SHADOW_AS_BRICK, SHADOW_SIGMA_SHIFT, SMOOTH_NORMAL, ShadowWalk, SkyNormal, StoreRead, ToneMap,
+    ViewMode, WaterReflection, YoungFilter, shadow_absorb,
 };
 pub use crate::fsr2::{Fsr2Settings, UpscalerKind};
 

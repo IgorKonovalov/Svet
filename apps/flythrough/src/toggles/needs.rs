@@ -18,6 +18,14 @@ pub enum Needs {
     Model,
     /// A placed entity: its clip, cycled or paused.
     Placed,
+    /// At least one placed analytic light (`bounce`).
+    Light,
+    /// At least one placed light or entity (`remove the newest`).
+    Removable,
+    /// Active placement mode (`turn the ghost`).
+    Placing,
+    /// `look face` (`far normal` is inert under smoothed/gradient normals).
+    FaceNormals,
     /// A bounded world (`--level`): walking, which a streamed world refuses.
     Bounded,
     /// A bounded world (`--level`): the coarse grid and the collapse it feeds.
@@ -44,6 +52,16 @@ impl Needs {
             Self::Castle => (v.castle, "needs --castle"),
             Self::Model => (v.model, "needs --model"),
             Self::Placed => (v.placed, "needs a placed entity"),
+            Self::Light => (!m.lights.lights.is_empty(), "needs a placed light"),
+            Self::Removable => (
+                !m.lights.lights.is_empty() || !m.walkers.placed.is_empty(),
+                "needs a placed light or entity",
+            ),
+            Self::Placing => (m.walkers.belt.on, "needs placement mode"),
+            Self::FaceNormals => (
+                m.look.normal_mode == svet_render::settings::NormalMode::Face,
+                "needs look face",
+            ),
             Self::Bounded => (!v.streaming, "needs --level"),
             Self::Coarse => (v.coarse, "needs --level"),
             Self::Sky => (m.sky, "needs --sky on"),

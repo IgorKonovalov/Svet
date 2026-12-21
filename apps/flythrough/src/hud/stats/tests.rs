@@ -585,12 +585,24 @@ fn the_pad_row_shows_before_the_format_row() {
 }
 
 #[test]
-fn rss_reads_on_linux() {
-    if cfg!(target_os = "linux") {
+fn rss_and_peak_rss_read_on_supported_platforms() {
+    if cfg!(any(target_os = "linux", windows, target_os = "macos")) {
         let page = page_bytes();
         assert!(page.is_power_of_two() && page >= 4096, "page {page}");
         assert!(rss_bytes(page).is_some_and(|b| b > 0));
+        assert!(crate::app::peak_rss_bytes().is_some_and(|b| b > 0));
     }
+}
+
+/// Darwin `getrusage(RUSAGE_SELF).ru_maxrss` is already in bytes (unlike Linux KiB); converting
+/// it must not multiply by 1024 on macOS.
+#[test]
+fn rusage_maxrss_units_differ_between_macos_and_linux() {
+    assert_eq!(rusage_maxrss_to_bytes(65_536, true), Some(65_536));
+    assert_eq!(rusage_maxrss_to_bytes(65_536, false), Some(65_536 * 1024));
+    assert_eq!(rusage_maxrss_to_bytes(0, true), None);
+    assert_eq!(rusage_maxrss_to_bytes(-1, true), None);
+    assert_eq!(rusage_maxrss_to_bytes(-1, false), None);
 }
 
 /// The sky row appears only while a sky is set, and reads the sky passes' and the light

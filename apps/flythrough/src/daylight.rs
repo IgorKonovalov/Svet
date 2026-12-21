@@ -41,6 +41,8 @@ pub struct Clock {
     /// `--sun EL,AZ`: the sun's elevation and azimuth in degrees (azimuth clockwise from
     /// north), fixed whatever the time; the moon stands opposite.
     pub fixed_sun: Option<[f32; 2]>,
+    /// Elapsed unpaused app seconds driving wave phases (independent of the daylight cycle).
+    pub elapsed_s: f64,
 }
 
 impl Default for Clock {
@@ -52,6 +54,7 @@ impl Default for Clock {
             sun_radius: BODY_RADIUS_DEG.to_radians(),
             moon_radius: BODY_RADIUS_DEG.to_radians(),
             fixed_sun: None,
+            elapsed_s: 0.0,
         }
     }
 }
@@ -92,8 +95,12 @@ impl Clock {
         }
     }
 
-    /// Moves the time by `dt` seconds of the frame loop while the cycle runs.
+    /// Moves the time by `dt` seconds of the frame loop: advances `elapsed_s` always (for
+    /// water waves) and `minutes` while the daylight cycle runs.
     pub fn advance(&mut self, dt: f32) {
+        if dt.is_finite() && dt > 0.0 {
+            self.elapsed_s += f64::from(dt);
+        }
         if self.running {
             let step = f64::from(dt) * DAY_MIN / f64::from(self.day_length_s);
             self.minutes = (self.minutes + step).rem_euclid(DAY_MIN);

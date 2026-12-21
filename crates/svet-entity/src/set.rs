@@ -330,6 +330,13 @@ impl EntitySet {
         self.entries.get(&entity).map(|e| (&e.model, &e.pose))
     }
 
+    /// An entity's conservative world-space AABB `(lo, hi)` in 1/256 world voxel, if present.
+    pub fn bounds(&self, entity: EntityId) -> Option<(Fixed3, Fixed3)> {
+        self.entries
+            .get(&entity)
+            .map(|e| (Fixed3(e.lo), Fixed3(e.hi)))
+    }
+
     /// The entities in ascending id order.
     pub fn iter(&self) -> impl Iterator<Item = (EntityId, &Arc<Model>, &Pose)> {
         self.entries.iter().map(|(&id, e)| (id, &e.model, &e.pose))

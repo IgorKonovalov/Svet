@@ -207,7 +207,7 @@ pub fn reference_apply(world: &World, op: &EditOp) -> Expected {
                         missing = Some(missing.map_or(c, |m| m.min(c)));
                         None
                     }
-                    (true, Some(o)) => match reference_target(op.mode, o, table) {
+                    (true, Some(o)) => match reference_target(op.mode, o, &table) {
                         None => Some(o),
                         Some(n) => {
                             *counts.entry(o).or_default() += 1;

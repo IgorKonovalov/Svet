@@ -49,6 +49,22 @@ pub fn classes(seed: u64, classes: bool) -> Built {
     )
 }
 
+/// The default grown forest (`Woods::Sizes`) over `base` at `density`, built from the disk
+/// cache so tests do not re-grow every species prefab on every run.
+pub fn forest(
+    base: crate::outdoor::OutdoorSource,
+    density: crate::trees::TreeDensity,
+) -> crate::trees::ForestSource {
+    let built = classes(base.seed, true);
+    crate::trees::ForestSource::woods_built(
+        base,
+        density,
+        crate::trees::Woods::default(),
+        built,
+        Vec::new(),
+    )
+}
+
 /// `grow_row(seed, index, 0)` for each seed of `seeds`, from the cache when its key matches.
 pub fn rows(index: usize, seeds: std::ops::Range<u64>) -> Vec<Item> {
     let name = format!("grown-row{index}");

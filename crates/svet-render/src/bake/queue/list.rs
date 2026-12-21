@@ -214,7 +214,6 @@ impl BakeQueue {
             kept_bricks: KeptBricks::new(),
             samples,
             brick_samples: (count != self.settings.brick_samples).then_some(count),
-            key_only: false,
             tier,
             class: JobClass::Other,
         });

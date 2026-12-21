@@ -84,29 +84,10 @@
 // pair. The ray's term joins no screen history: its luminance joins the
 // moments, and the filter's input (atrous.wgsl `variance`) or, with the filter off, the
 // composite adds it from this frame's pair (`sky_pair_term`, sky.wgsl).
-// The key light's term is `key_light_at(p, n)` times its visibility's running mean in the
-// pair's g (`key_mean`): over the direct part's history age capped at `key_history`, reset
-// where the direct part's history resets (no accepted taps, an edit box, a fresh pixel) and on
-// the sky-change bit, but not on a change of the list of lights; no clamp (the term is
-// bounded); at a far record (level over 0) the store's lit value (ADR-0112, `lit_read`: the
-// visibility times the cosine), no ray and no history, in its slot tagged as the horizon's.
-// It joins the direct part at the direct part's blend weight. A traced source's value (the cast
-// ray's sample and the near cover, from the light pass; the record here) is times the clip
-// levels' horizon past the window (`key_levels_visibility`); the horizon, its near map cell's
-// store, holds the levels already. Over the handoff's band (`term_handoff`) a window hit's
-// visibility times its cosine mixes toward level 1's lit value. A cube
-// face's far estimate (ADR-0079) is the store's fresh baked key
-// visibility (`store_key_visibility`: bilinear over the 2 x 2 cells, mixed over the shading
-// normal's directions as the smoothed sky term; never under LIGHTING_KEY_COLUMN), else the
-// column map's horizon toward the sun (`key_horizon_at`). Where the light pass cast no
-// key ray (the sample's b KEY_FROM_STORE: the far normal's weight `w` at 1, or at least one
-// half under LIGHTING_KEY_STEP) the visibility is that estimate with no screen history, a
-// switch of its source riding one fade (`key_far_fade`, the pair's g tagged by the source);
-// elsewhere the mean, seeded from the estimate at a reset, blended toward it by `w`
-// (LIGHTING_KEY_STEP: none below one half). Under `key_approach_at` a cast sample
-// is the closest-approach visibility of the disc's centre ray, a function of the hit alone,
-// taken as it is with no mean and nothing for a reset to restart; the pair's g holds it where
-// `w` is 0, and inside the band the far estimate with its landing's fade.
+// The key light's term (ADR-0122) is `key_light_at(p, n)` times the unified 3D sun visibility
+// sample in `vis.y` whenever `vis.z` is set by the light pass (both near and far hits, stateless
+// with no key-visibility history). The raw visibility in `[0.0, 1.0]` is stored in `pair.y`, and
+// its radiance joins `acc_direct` at the direct part's blend weight `a_direct`.
 //
 // A cube face's emissive part (`reads_store`) is its brick record's value for its direction
 // (`store_brick_value`; with Params.lighting bit 14, where the shading normal is not the face
@@ -290,12 +271,14 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     var rec_voxel = vec3<i32>(0);
     var rec_dir = 0u;
     var rec_nf = vec3<f32>(0.0);
+    var rec_tint = vec3<f32>(1.0);
     // A store face where no sky ray was cast whose sky term comes from the store or the prior
-    // (`no_ray`): its voxel, face and face normal, for the term after the fade.
+    // (`no_ray`): its voxel, face, face normal and chromatic sky tint, for the term after the fade.
     var no_ray = false;
     var nr_voxel = vec3<i32>(0);
     var nr_face = 0u;
     var nr_nf = vec3<f32>(0.0);
+    var nr_tint = vec3<f32>(1.0);
     let fresh = sample.w > 0.5 && view_mode() != VIEW_STEPS;
     sample.w = 0.0;
     var stored = false;
@@ -319,6 +302,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         let head = store_head();
         var c = vec4<f32>(0.0);
         var shared_sky = vec2<f32>(0.0);
+        var shared_sky_tint = vec3<f32>(1.0);
         if (on_entity) {
             c = store_brick_value(head, voxel, face);
             // An entity hit whose cell holds no face of its direction looks for the nearest that
@@ -335,6 +319,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             let bs = store_brick_value_and_sky(head, voxel, face, sky_on());
             c = bs.value;
             shared_sky = bs.sky;
+            shared_sky_tint = bs.sky_tint;
         }
         var value = c;
         if (c.w == 0.0) {
@@ -385,6 +370,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             if (rv.y > 0.0) {
                 estimate = rv.x;
                 rec_face = true;
+                rec_tint = select(shared_sky_tint, vec3<f32>(1.0), dig_held);
             } else if (!no_record_holds(rec.p, nf, drawn)) {
                 // The seeded hold, or a covered face under the held one (ADR-0118): the reset
                 // pair's seed is the no-record value.
@@ -403,6 +389,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 nr_voxel = voxel;
                 nr_face = face;
                 nr_nf = nf;
+                nr_tint = select(vec3<f32>(1.0), rec_tint, rv.y > 0.0);
             }
         }
         // The no-ray sky term joins the stored part after the history, at its faded value
@@ -419,7 +406,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             let pass_mark = select(0.0, KIND_PASSES, passes_filter(rec, vis, true));
             var sky_term = vec3<f32>(0.0);
             if (no_ray) {
-                sky_term = sky_baked_term(head, nr_voxel, nr_face, seed.x, rec, nr_nf);
+                sky_term = sky_baked_term(head, nr_voxel, nr_face, seed.x, nr_tint, rec, nr_nf);
             }
             var lit = sample.xyz + sky_term * exposure_now();
             if (dig_held && (params.lighting & LIGHTING_FILTER_OFF) != 0u) {
@@ -445,7 +432,6 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             rec,
             shadow_normal_of(rec, pixel_ray(gid.xy).d),
             wr,
-            vis.z > 0.5 * KEY_FROM_STORE,
         );
     }
     var ramp_store = ramp.light * exposure_now();
@@ -465,12 +451,6 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     var a_direct = 1.0;
     var a_mom = 1.0;
     var m_hist = vec2<f32>(0.0);
-    // The key slot's sources among the taps taken (a bit per `KEY_SRC_*`): two or more and the
-    // blend of the slot is no value of either, so it holds no history.
-    var key_srcs = 0u;
-    // The heaviest tap's weight and its key slot, unblended.
-    var slot_w = 0.0;
-    var slot_y = 0.0;
     let hist = light_history_at(gid.xy, rec)
         || (sky_cast && stored && !on_entity && !rec_face && (params.history & 1u) != 0u);
     if (rec.found && hist && !in_edit(rec.p)) {
@@ -480,10 +460,19 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             stair_w = far_normal_weight(params.views[vi], rec.t);
         }
         let pp = prev_world(rec);
+        // Apparent-point reprojection for refracted liquid floor hits (`HIT_REFRACTED`,
+        // ADR-0029): `rec.t` holds `t_s + |p_hit - p_surface|`, so `o + d * rec.t` lands on the
+        // previous pixel showing the same refracted floor while `history_agrees` still compares
+        // the true underwater world position `pp`.
+        var reproject_p = pp;
+        if (rec.refracted) {
+            let ray = pixel_ray(gid.xy);
+            reproject_p = ray.o + ray.d * rec.t;
+        }
         // A world hit at a still camera tests its own pixel's previous hit without the
         // material and normal tests (`history_agrees`).
         let still = !rec.entity && view_still(params.prev_views[vi], params.views[vi]);
-        let full = reproject_centered(params.prev_views[vi], params.views[vi].jitter, pp);
+        let full = reproject_centered(params.prev_views[vi], params.views[vi].jitter, reproject_p);
         let q = full - 0.5;
         let base = vec2<i32>(floor(q));
         let f = q - floor(q);
@@ -515,13 +504,6 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             hd += w * textureLoad(prev_direct_in, tap, 0);
             let tp = textureLoad(prev_pair_in, tap, 0);
             hp += w * tp;
-            if (w > 0.0) {
-                key_srcs |= 1u << u32(key_slot_decode(tp.y).y);
-                if (w > slot_w) {
-                    slot_w = w;
-                    slot_y = tp.y;
-                }
-            }
             if (w > best_w) {
                 best_w = w;
                 best_h = ht.xyz;
@@ -565,7 +547,6 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                     h = textureLoad(prev_accum_in, best_tap, 0);
                     hd = textureLoad(prev_direct_in, best_tap, 0);
                     hp = textureLoad(prev_pair_in, best_tap, 0);
-                    key_srcs = 0u;
                     best_w = 1.0;
                     best_h = h.xyz;
                     m = textureLoad(prev_moments_in, best_tap, 0).xyz;
@@ -694,7 +675,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         pair = vec4<f32>(fx.x, pair.y, fx.x, fx.y);
     }
     if (no_ray) {
-        let t_nr = sky_baked_term(store_head(), nr_voxel, nr_face, pair.x, rec, nr_nf);
+        let t_nr = sky_baked_term(store_head(), nr_voxel, nr_face, pair.x, nr_tint, rec, nr_nf);
         let cur_acc = accum.xyz + t_nr * exposure_now();
         let fading = pair.w > seed.w + 0.5 || hp.w > seed.w + 0.5;
         let em_chg = (params.lighting & LIGHTING_EMISSION_CHANGED) != 0u;
@@ -723,7 +704,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         // term's form with the pair's mean as the face's own visibility, carried by the stored
         // part as the baked term is. With the filter off the composite adds `sky_pair_term`
         // from the pair, so the stored part carries the difference.
-        let t_baked = sky_baked_term(store_head(), rec_voxel, rec_dir, pair.x, rec, rec_nf) * exposure_now();
+        let t_baked = sky_baked_term(store_head(), rec_voxel, rec_dir, pair.x, rec_tint, rec, rec_nf) * exposure_now();
         if ((params.lighting & LIGHTING_FILTER_OFF) != 0u) {
             accum = vec4<f32>(max(accum.xyz + t_baked - t_sky, vec3<f32>(0.0)), accum.w);
         } else {
@@ -743,107 +724,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     }
     var t_key = vec3<f32>(0.0);
     if (vis.z > 0.5 * KEY_FROM_STORE) {
-        let key_cast = vis.z > 2.0 * KEY_FROM_STORE;
-        let g = key_slot_decode(hp.y);
-        // A slot blended from taps of two sources holds no history: a far pixel takes this
-        // frame's sample, a store pixel its far estimate at once.
-        let reset = !accepted || fresh || u32(g.y) == KEY_SRC_NONE || countOneBits(key_srcs) > 1u;
-        // A slot whose taps are a landing's fade and this frame's far source alone takes its
-        // heaviest tap's slot, unblended (a blend across the two tags decodes to neither): a
-        // fade fades on toward the far estimate, the far source's own value holds it. Every
-        // other mix resets (rule B).
-        let fade_mix = (key_srcs & (1u << KEY_SRC_FADE)) != 0u && countOneBits(key_srcs) == 2u;
-        // The far estimate (ADR-0079) at a cube face: the record
-        // where fresh (not under LIGHTING_KEY_COLUMN), else the column map's horizon; read
-        // where no ray was cast, inside the far normal's band, and to seed a reset mean.
-        let far_on = stored && !on_entity;
-        let w = far_normal_weight(params.views[view_of(gid.xy)], rec.t);
-        var k_far = -1.0;
-        var far_src = KEY_SRC_RECORD;
-        if (far_on && (!key_cast || w > 0.0 || reset)) {
-            var key_store = vec2<f32>(0.0);
-            if ((params.lighting & LIGHTING_KEY_COLUMN) == 0u) {
-                key_store = store_key_visibility(
-                    store_head(),
-                    store_voxel(rec.p, lift_n),
-                    store_face(rec.axis, lift_n),
-                    rec.n,
-                );
-            }
-            k_far = key_store.x;
-            if (key_store.y == 0.0) {
-                let near = select(-1.0, vis.y, vis.z < 2.0 * KEY_FROM_STORE && vis.z > 1.25 * KEY_FROM_STORE);
-                let f = key_cover_far(rec.p, lift_n, near);
-                k_far = f.x;
-                far_src = u32(f.y);
-                // The near cover's answer and the term carry the levels' horizon already.
-            } else {
-                k_far *= key_levels_visibility(rec.p, lift_n);
-            }
-        }
-        var k = 0.0;
-        var lit = -1.0; // The store's lit value where it answers (far, handoff), else -1.
-        if (key_cast && key_approach_at(rec)) {
-            // The approach penumbra (ADR-0079's near): the frame's value as it is, no mean, so
-            // a reset changes nothing. The slot needs no history for it, so inside the band it
-            // carries the far estimate through its landing's fade, as at a pixel with no ray.
-            k = vis.y;
-            pair.y = vis.y;
-            if (k_far >= 0.0 && w > 0.0) {
-                let fade = fade_mix && accepted && !fresh && (key_srcs & (1u << far_src)) != 0u;
-                let f = key_far_fade(k_far, far_src, select(hp.y, slot_y, fade), !reset || fade);
-                pair.y = f.y;
-                let step = (params.lighting & LIGHTING_KEY_STEP) != 0u;
-                k = select(mix(vis.y, f.x, w), select(vis.y, f.x, w >= 0.5), step);
-            }
-        } else if (key_cast) {
-            // Under the far estimate every mean is seeded (the horizon always answers), so the
-            // seed's weight holds from the reset on.
-            let seed = select(-1.0, max(k_far, 0.0), far_on);
-            pair.y = key_mean(vis.y, g.x, age, reset, seed);
-            k = pair.y;
-            if (k_far >= 0.0 && w > 0.0) {
-                let step = (params.lighting & LIGHTING_KEY_STEP) != 0u;
-                k = select(mix(pair.y, k_far, w), select(pair.y, k_far, w >= 0.5), step);
-            }
-        } else if (k_far >= 0.0) {
-            // No ray: the far estimate with no screen history, one fade at a source's switch.
-            let fade = fade_mix && accepted && !fresh && (key_srcs & (1u << far_src)) != 0u;
-            let f = key_far_fade(k_far, far_src, select(hp.y, slot_y, fade), !reset || fade);
-            // The entities' share of the key light (ADR-0117): this frame's, from the light
-            // pass, on the shown value alone; the slot keeps the world's.
-            let tagged = vis.z > 0.5 * KEY_FROM_STORE && vis.z < 0.875 * KEY_FROM_STORE;
-            k = f.x * select(1.0, vis.y, tagged);
-            pair.y = f.y;
-        } else if (rec.level > 0u) {
-            // A far record: the store's lit value the hit pass read (`rec.lit`), no history;
-            // under the reading hook LightHooks::far_lit, the visibility 1 on its shading normal.
-            let hook = (params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u;
-            lit = select(select(rec.lit, 0.0, sky.key_dir.z <= 0.0), max(dot(rec.n, sky.key_dir), 0.0), hook);
-            pair.y = key_slot_encode(clamp(lit, 0.0, 1.0), KEY_SRC_HORIZON);
-        }
-        let handoff = select(0.0, term_handoff(rec.t), rec.level == 0u && !on_entity);
-        if (handoff > 0.0 && sky.key_dir.z > 0.0) {
-            // The handoff: toward level 1's lit value, so at its start both sides hold one.
-            let ray = pixel_ray(gid.xy);
-            let nf = shadow_normal_of(rec, ray.d);
-            let lr = lit_read(rec.p, nf, ray.d, 1u, rec.t, sky.key_dir, 0.0);
-            var far_lit = lr.lit;
-            if (!lr.found) {
-                far_lit *= key_walk_visibility(rec.p, nf, 1u);
-            }
-            lit = mix(k * max(dot(rec.n, sky.key_dir), 0.0), far_lit, handoff);
-        }
-        if (ramp.key.y > 0.0 && lit >= 0.0) {
-            lit = mix(ramp.key.x * max(dot(rec.n, sky.key_dir), 0.0), lit, wr);
-        } else if (ramp.key.y > 0.0) {
-            k = mix(ramp.key.x, k, wr);
-        }
-        if (lit >= 0.0) {
-            t_key = key_light_at(rec.p, sky.key_dir) * lit * exposure_now();
-        } else {
-            t_key = key_light_at(rec.p, rec.n) * k * exposure_now();
-        }
+        let k = vis.y;
+        pair.y = k;
+        t_key = key_light_at(rec.p, rec.n) * k * exposure_now();
     }
     if (any(t_key > vec3<f32>(0.0))) {
         acc_direct += a_direct * vec4<f32>(t_key, luminance(t_key));

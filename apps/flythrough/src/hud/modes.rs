@@ -43,10 +43,6 @@ pub enum ModeKey {
     YoungFilter,
     /// An entity's emissive light, its own sample or the store's.
     EntityLight,
-    /// The menu's: the key light's far visibility from the store or the ray (ADR-0079).
-    KeyFar,
-    /// The menu's: the store's key visibility blended or stepped in the far normal's band.
-    KeyFarMix,
 }
 
 /// The auto exposure's preset, as `--adaptation` names it.
@@ -86,6 +82,34 @@ impl Adaptation {
 
 impl ModeKey {
     pub const ALL: [Self; 4] = [Self::ShadowWalk, Self::History, Self::Lamp, Self::Pulse];
+}
+
+/// How a structure or imported `.vox` is placed on Left-Click (Plan 0170 Phase 2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlaceAs {
+    /// Stamp voxels into the world (`Op::Stamp`, with optional clear-box and scale).
+    #[default]
+    WorldStamp,
+    /// Spawn a ray-pickable rigid `svet-entity` prop.
+    EntityProp,
+}
+
+impl PlaceAs {
+    /// Short name shown in menus and inspector toggles.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::WorldStamp => "stamp",
+            Self::EntityProp => "prop",
+        }
+    }
+
+    /// Toggles between `WorldStamp` and `EntityProp`.
+    pub const fn other(self) -> Self {
+        match self {
+            Self::WorldStamp => Self::EntityProp,
+            Self::EntityProp => Self::WorldStamp,
+        }
+    }
 }
 
 /// The lighting modes the window's keys switch, and the banner that names them: shown for
@@ -134,6 +158,9 @@ pub struct Modes {
     pub bloom: crate::cli::settings::BloomArgs,
     /// The aerial perspective (`--aerial` and its entry), a render setting, on the lighting row.
     pub aerial: bool,
+    /// Optical liquid surface reflections (`--water-reflection` and its menu entry), on the
+    /// look row.
+    pub water_reflection: svet_render::settings::WaterReflection,
     /// The sky's haze (on with `--aerial`) and mist (`--mist` and its entry), on the lighting row.
     pub media: super::media::Media,
     /// `--dump-black` is on: the line names `dump black` after the sky's words.
@@ -178,11 +205,19 @@ pub struct Modes {
     pub(crate) shadow_ray: bool,
     /// The dig's radius in fixed point; the scroll wheel and the D-pad step it.
     pub(crate) dig_radius: i64,
+    /// Edge of one voxel in metres (`World::voxel_size`); scales `dig_radius` for metre
+    /// display and passes metric altitude to `Media::on_at` (Plan 0176).
+    pub voxel_size: f32,
     /// The live queue's modes: the order `F`, the angle `Tab` and `Slash`, the withdrawal
     /// `Quote`, the budget `Backspace`, full-first `Backslash`, missing light `7`, reach `8`.
     pub(crate) queue: QueueModes,
     /// The testbed's list of lights: `1` drops, `2` carries, `4` removes, `6` fires.
     pub lights: crate::lights::TestLights,
+    /// Active 3D wall/surface light placement preview mode (`None` when not placing a light;
+    /// Plan 0170 Phase 2).
+    pub light_place: Option<crate::lights::LightPlaceKind>,
+    /// Selected light placement kind when toggling light placement on.
+    pub light_kind: crate::lights::LightPlaceKind,
     /// The frame's light cap (`RenderSettings::light_cap`), which the lights row counts against.
     pub light_cap: u32,
     /// The banner's lights row after the last light key (`lights 3/16`, `carry on`).
@@ -191,8 +226,13 @@ pub struct Modes {
     pub walkers: crate::entities::Walkers,
     /// The structures library the belt places from (`crate::structures::library`).
     pub structures: crate::structures::Library,
+    /// Structures stamped into the world during this session (`(name, corner)`), surfaced in
+    /// `svet-inspect` `scene` hierarchy (Plan 0169 Phase 4).
+    pub stamped_structures: Vec<(String, [i32; 3])>,
     /// A structure's box cleared to air before it is stamped (the `structures` group).
     pub clear_box: bool,
+    /// Whether structures / imported `.vox` models place as world stamps or entity props.
+    pub place_as: PlaceAs,
     /// A structure's voxels repeated this many times per axis, 1 to 4.
     pub structure_scale: u32,
     /// How a structure's box finds its base (`entities::belt::stand_box`).
@@ -340,6 +380,7 @@ impl Modes {
             color: svet_render::settings::ColorLayers::default(),
             bloom: crate::cli::settings::BloomArgs::of(&svet_render::RenderSettings::default()),
             aerial: svet_render::RenderSettings::default().aerial,
+            water_reflection: svet_render::RenderSettings::default().water_reflection,
             media: super::media::Media::default(),
             color_rows: Vec::new(),
             speckle: None,
@@ -368,18 +409,55 @@ impl Modes {
             cutaway: crate::fly::CutawayMode::Auto,
             shadow_ray: true,
             dig_radius: crate::edits::DIG_RADIUS,
+            voxel_size: svet_world::World::DEFAULT_VOXEL_SIZE,
             queue: QueueModes::default(),
             lights: crate::lights::TestLights::default(),
+            light_place: None,
+            light_kind: crate::lights::LightPlaceKind::Analytic,
             light_cap: svet_render::MAX_LIGHTS as u32,
             lights_words: None,
             walkers: crate::entities::Walkers::default(),
             structures: crate::structures::Library::default(),
+            stamped_structures: Vec::new(),
             clear_box: true,
+            place_as: PlaceAs::WorldStamp,
             structure_scale: 1,
             snap: crate::entities::belt::Snap::Ground,
             edit_axis_max: svet_world::WorldLimits::DEFAULT.edit_axis_max,
             diag: Diag::default(),
         }
+    }
+
+    /// These modes scaled for a world whose voxels are `voxel_size` metres on an edge: keeps the
+    /// default `dig_radius` at `0.5 m` and scales `lights` to match.
+    pub fn with_voxel_size(mut self, voxel_size: f32) -> Self {
+        if voxel_size.is_finite() && voxel_size > 0.0 && voxel_size != self.voxel_size {
+            let ratio = f64::from(self.voxel_size) / f64::from(voxel_size);
+            self.dig_radius = ((self.dig_radius as f64 * ratio).round() as i64).max(1);
+            self.voxel_size = voxel_size;
+            self.lights = self.lights.with_voxel_size(voxel_size);
+        }
+        self
+    }
+
+    /// `dig_radius` in physical metres at `self.voxel_size`.
+    pub fn dig_radius_m(&self) -> f64 {
+        self.dig_radius as f64 * f64::from(self.voxel_size) / svet_world::FIXED_ONE as f64
+    }
+
+    /// One dig-radius scroll step in fixed units (`0.1 m` at `self.voxel_size`).
+    pub fn dig_step(&self) -> i64 {
+        let scale = f64::from(svet_world::World::DEFAULT_VOXEL_SIZE) / f64::from(self.voxel_size);
+        ((crate::edits::DIG_STEP as f64 * scale).round() as i64).max(1)
+    }
+
+    /// Allowed `(min, max)` dig radius in fixed units (`0.1..3.0 m` at `self.voxel_size`).
+    pub fn dig_range(&self) -> (i64, i64) {
+        let scale = f64::from(svet_world::World::DEFAULT_VOXEL_SIZE) / f64::from(self.voxel_size);
+        (
+            ((crate::edits::DIG_RANGE.0 as f64 * scale).round() as i64).max(1),
+            ((crate::edits::DIG_RANGE.1 as f64 * scale).round() as i64).max(1),
+        )
     }
 
     /// These modes with the testbed's lights `lights` (`--lights N`'s ring).
@@ -467,6 +545,9 @@ impl Modes {
                 }
                 let _ = write!(out, ", view {}, ", self.look.view.name());
                 self.bloom.write_words(out);
+                if self.water_reflection != svet_render::settings::WaterReflection::default() {
+                    let _ = write!(out, ", water reflection {}", self.water_reflection.name());
+                }
                 // The colour layers while one is on (`color_words`); none at the default.
                 if self.color.any() {
                     out.push_str(", ");
@@ -524,7 +605,7 @@ impl Modes {
                     "cutaway {}, shadow ray {}, dig radius {:.1} m",
                     self.cutaway.name(),
                     on(self.shadow_ray),
-                    self.dig_radius as f64 / (10 * svet_world::FIXED_ONE) as f64
+                    self.dig_radius_m()
                 );
             }
             HudRow::Lights => self
@@ -533,10 +614,11 @@ impl Modes {
             HudRow::Structures => {
                 let _ = write!(
                     out,
-                    "clear box {}, structure scale {}, snap {}",
+                    "clear box {}, structure scale {}, snap {}, place as {}",
                     on(self.clear_box),
                     self.structure_scale,
-                    self.snap.name()
+                    self.snap.name(),
+                    self.place_as.name()
                 );
             }
         }
@@ -641,22 +723,6 @@ impl Modes {
                     }
                 }
             }
-            ModeKey::KeyFar => {
-                l.key_far = match l.key_far {
-                    svet_render::settings::KeyFar::Baked => svet_render::settings::KeyFar::Column,
-                    svet_render::settings::KeyFar::Column => svet_render::settings::KeyFar::Baked,
-                }
-            }
-            ModeKey::KeyFarMix => {
-                l.key_far_mix = match l.key_far_mix {
-                    svet_render::settings::KeyFarMix::Blend => {
-                        svet_render::settings::KeyFarMix::Step
-                    }
-                    svet_render::settings::KeyFarMix::Step => {
-                        svet_render::settings::KeyFarMix::Blend
-                    }
-                }
-            }
             ModeKey::LightWeights => {
                 l.light_weights = match l.light_weights {
                     svet_render::settings::LightWeights::Normal => {
@@ -747,15 +813,8 @@ impl Modes {
             let _ = write!(out, ", sky rays {}, ", l.sky_rays);
             super::media::write_media_words(out, self.aerial, &self.media, self.sun_z());
             out.push_str(self.leaf_shadow.words());
-            self.write_key_far(out);
             if l.entity_sun_shadow != svet_render::settings::EntitySunShadow::default() {
                 let _ = write!(out, "entity sun shadow {}, ", l.entity_sun_shadow.name());
-            }
-            if l.key_cover != svet_render::settings::KeyCover::default() {
-                let _ = write!(out, "key cover {}, ", l.key_cover.name());
-            }
-            if l.penumbra != crate::DEFAULT_PENUMBRA {
-                let _ = write!(out, "penumbra {}, ", l.penumbra.name());
             }
             if l.sky_normal != svet_render::settings::SkyNormal::default() {
                 let _ = write!(out, "sky normal {}, ", l.sky_normal.name());
@@ -1034,6 +1093,5 @@ impl std::fmt::Display for LampWords {
 }
 
 mod exposure;
-mod sky_words;
 #[cfg(test)]
 mod tests;

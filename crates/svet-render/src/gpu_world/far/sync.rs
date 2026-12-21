@@ -28,11 +28,13 @@ impl GpuWorld {
             self.sun_terms().reset_far(levels);
         }
         if levels == 0 {
+            self.level_materials = None;
             return;
         }
         let w = clip_edge(&self.cfg);
         let cube = (w * w * w) as usize;
         self.level_columns = columns::level_texture(&self.device, w as u32);
+        self.level_materials = None;
         self.level_store = columns::level_store_textures(&self.device, w as u32);
         let square = (w * w) as usize;
         let mut table = vec![ABSENT; 3 * cube];
@@ -57,6 +59,7 @@ impl GpuWorld {
             held_back: HashSet::new(),
             prepared: std::mem::take(&mut self.clip_meshes),
             sheets: Default::default(),
+            column_cache: LevelColumnCache::new(w),
             dirty_columns: BTreeSet::new(),
             urgent_columns: HashSet::new(),
             table,
@@ -162,8 +165,10 @@ impl GpuWorld {
         }
         let l = usize::from(at.level) - 1;
         let col = [at.chunk.0[0], at.chunk.0[1]];
-        if let Some(s) = far.sheets[l].get_mut(&col) {
-            s.remove(&at.chunk.0[2]);
+        if let Some(s) = far.sheets[l].get_mut(&col)
+            && s.remove(&at.chunk.0[2]).is_some()
+        {
+            far.column_cache.note_sheets_changed(at.level, col);
         }
         // The column's tops or its absent mark may change.
         far.dirty_columns.insert((at.level, col));
@@ -229,6 +234,7 @@ impl GpuWorld {
             far.prepared
                 .retain(|at, _| at.level != k || in_window(at.chunk.0, min, w));
             self.sun_terms().place(k, [min[0], min[1]]);
+            far.column_cache.place(k, [min[0], min[1]]);
             for y in min[1]..min[1] + w {
                 for x in min[0]..min[0] + w {
                     if !(was && in_window([x, y, old[2]], old, w)) {
@@ -320,9 +326,7 @@ impl GpuWorld {
         let Some(chunk) = world.clip(at) else {
             return Ok(());
         };
-        if !self.mats.written {
-            self.mats.read(world.materials());
-        }
+        self.mats.sync_flags(&world.materials());
         let entry = match &*chunk {
             ClipChunk::Uniform(m) => free::uniform_entry(world, *m),
             ClipChunk::Cells(ch) => match self.upload_clip_record(ch, enc, st) {
@@ -394,6 +398,7 @@ impl GpuWorld {
                 .entry(col)
                 .or_default()
                 .insert(at.chunk.0[2], s);
+            far.column_cache.note_sheets_changed(at.level, col);
         }
         // The column's tops or its absent mark may change.
         far.dirty_columns.insert((at.level, col));

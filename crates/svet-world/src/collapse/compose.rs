@@ -10,7 +10,7 @@ use crate::brick::Brick;
 use crate::brick::{RawBrick, SpareArrays};
 use crate::coarse::CellCoord;
 use crate::coords::ChunkCoord;
-use crate::material::{AIR, MaterialId};
+use crate::material::{AIR, MaterialId, MaterialTable};
 use crate::packed::{KernelMode, PackedStats};
 use crate::store::{ChunkMap, ChunkReader, World, write};
 use crate::support::{CellKey, CellMap};
@@ -27,8 +27,9 @@ pub(super) trait Composed: Sized {
     fn set_uniform(&mut self, m: MaterialId);
     /// Writes the non-air voxels of `src`'s z-layers `layers` into layers `first..`.
     fn place(&mut self, src: &Brick, layers: std::ops::Range<usize>, first: usize);
-    /// Sets the air voxels under `shape` (layer words) to `m`.
-    fn fill(&mut self, shape: &[u64; 8], m: MaterialId);
+    /// Sets the air (and any material whose bit is set in `displace`) voxels under `shape`
+    /// (layer words) to `m`.
+    fn fill(&mut self, shape: &[u64; 8], m: MaterialId, displace: &[u64]);
     /// Sets the voxels under `shape` to air.
     fn clear(&mut self, shape: &[u64; 8]);
     fn into_brick(self) -> Brick;
@@ -57,9 +58,9 @@ impl Composed for Brick {
         self.overlay_layers(src, layers, first);
     }
 
-    fn fill(&mut self, shape: &[u64; 8], m: MaterialId) {
+    fn fill(&mut self, shape: &[u64; 8], m: MaterialId, displace: &[u64]) {
         self.edit_planar(
-            KernelMode::Fill(m),
+            KernelMode::Fill { to: m, displace },
             shape,
             &mut |_, _| {},
             &mut PackedStats::default(),
@@ -137,9 +138,15 @@ impl Composed for RawBrick {
         }
     }
 
-    fn fill(&mut self, shape: &[u64; 8], m: MaterialId) {
+    fn fill(&mut self, shape: &[u64; 8], m: MaterialId, displace: &[u64]) {
         for_each_bit(shape, |i| {
-            if self.get(i) == AIR && m != AIR {
+            let old = self.get(i);
+            let displaced = old == AIR
+                || (old != m && {
+                    let k = usize::from(old);
+                    displace.get(k / 64).is_some_and(|w| w >> (k % 64) & 1 != 0)
+                });
+            if displaced && m != AIR {
                 self.expand(&mut SpareArrays::new())[i] = m;
             }
         });
@@ -198,12 +205,23 @@ pub(super) fn check_landings(
     snap: &Snapshot,
     reader: &mut ChunkReader<'_>,
     dropped: i32,
+    mats: &MaterialTable,
 ) -> Result<(), ChunkCoord> {
+    let has_liquid = mats.has_liquid();
     for (&[cx, cy], zs) in &snap.stacks {
         for &cz in zs {
             let c = CellCoord([cx, cy, cz]);
-            for (to, _, _) in landings(c, &snap.packed[&CellKey(c)], dropped) {
-                reader.brick(to)?;
+            let orig = &snap.packed[&CellKey(c)];
+            if has_liquid {
+                let mut solid = orig.clone();
+                solid.keep_only(|m| !mats.is_liquid(m));
+                for (to, _, _) in landings(c, &solid, dropped) {
+                    reader.brick(to)?;
+                }
+            } else {
+                for (to, _, _) in landings(c, orig, dropped) {
+                    reader.brick(to)?;
+                }
             }
         }
     }

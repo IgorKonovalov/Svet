@@ -99,7 +99,7 @@ fn sliced_rig(n: i32, k: usize, count: u32, slice_ms: f64, masks: bool) -> Rig {
     rig.queue.coarse_samples = 0;
     rig.queue.slice = Slice::flat(slice_ms);
     if masks {
-        let classes = rig.queue.classes(rig.world.materials());
+        let classes = rig.queue.classes(&rig.world.materials());
         for c in rig.world.store().coords() {
             let chunk = rig.world.store().get(c).expect("resident");
             let chunk = chunk.read().expect("unpoisoned");

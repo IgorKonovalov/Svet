@@ -75,7 +75,7 @@ fn walk(world: &World, delayed: bool) -> (Vec<f32>, Vec<AcousticTargets>) {
             mixer.apply(Command::SetListener(listener));
             acoustics.update(
                 world,
-                world.materials(),
+                &world.materials(),
                 &listener,
                 &[(id, SOURCE)],
                 &mut |cmd| {

@@ -102,7 +102,7 @@ fn draw(
         let h = rig
             .frame
             .entity_mirror_mut()
-            .upload_model(model, rig.world.materials())
+            .upload_model(model, &rig.world.materials())
             .expect("the pool has room");
         let id = set
             .insert(model.clone(), pose.clone())
@@ -213,8 +213,8 @@ fn an_entity_hides_the_wall_behind_it() {
 /// that draws an entity uses, so the first frame that draws a part creates none, and
 /// `Frame::new` builds none of them itself. The process's compute-pipeline count
 /// (`debug::compute_pipelines_created`, which every compute pipeline of `svet-render` passes):
-/// the call adds exactly the four it owns (the hit pass's `ENTITIES`-true pair, `FAR_WALK`
-/// false and true, the entity light pass and the no-entity light pass), none of which the frame's creation built.
+/// the call adds exactly the three it owns (the hit pass's `ENTITIES`-true pipeline,
+/// the entity light pass and the no-entity light pass; Plan 0156 Phase 3 retired `FAR_WALK`), none of which the frame's creation built.
 /// Then a frame with no entity, and the 8-voxel cube of `an_entity_hides_the_wall_behind_it`
 /// drawn on the next two: the count is the same as after the call, and the part shows (one
 /// part drawn; the centre pixel's hit is the entity's).
@@ -228,8 +228,8 @@ fn the_first_frame_with_an_entity_builds_no_pipeline() {
     let prepared = svet_render::debug::compute_pipelines_created();
     assert_eq!(
         prepared - made,
-        4,
-        "the call builds the entity set and both light pipelines, none built by the frame"
+        3,
+        "the call builds the entity hit pipeline and both light pipelines, none built by the frame"
     );
     let camera = level_camera(86.0, 26.0);
     rig.step(&camera);
@@ -344,7 +344,7 @@ fn the_picture_and_the_query_name_the_same_part() {
     };
     albedo_view(&mut rig);
     let camera = level_camera(84.0, 9.0);
-    let (model, stride) = library::load_walker_clip(rig.world.materials(), "walk", 10);
+    let (model, stride) = library::load_walker_clip(&rig.world.materials(), "walk", 10);
     let mut pose = flythrough::viewer::placed(&stride, [104.0, 32.0, 2.0], 0.5);
     pose.root_q = entities::turn(0, 0.35) * pose.root_q;
     let (set, _) = draw(&mut rig, &[(model, pose)]);
@@ -471,7 +471,7 @@ fn walker_albedo_golden() {
     };
     albedo_view(&mut rig);
     let camera = level_camera(84.0, 9.0);
-    let (model, rest) = library::load_walker(rig.world.materials());
+    let (model, rest) = library::load_walker(&rig.world.materials());
     let feet = [104.0, 32.0, 2.0];
     let pose = flythrough::viewer::placed(
         &rest,
@@ -863,7 +863,7 @@ fn walker_shadow_golden() {
         pitch: -0.35,
         vfov: 1.2,
     };
-    let (model, stride) = library::load_walker_clip(rig.world.materials(), "walk", 10);
+    let (model, stride) = library::load_walker_clip(&rig.world.materials(), "walk", 10);
     let feet = [100.0, 32.0, 2.0];
     let pose = flythrough::viewer::placed(
         &stride,
@@ -895,7 +895,7 @@ fn walker_walk_golden() {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/entities/walker/walker.rig");
     let mut viewer = flythrough::viewer::Viewer::open(&path, Some("walk".into())).expect("opens");
-    assert_eq!(viewer.build_pending(rig.world.materials()), None);
+    assert_eq!(viewer.build_pending(&rig.world.materials()), None);
     let l = viewer.loaded.clone().expect("built");
     let walk = &l.clips.iter().find(|(n, _)| n == "walk").expect("walk").1;
     let feet = [100.0, 32.0, 2.0];
@@ -1140,7 +1140,7 @@ fn place(rig: &mut Rig, model: &Arc<Model>, pose: Pose) -> (EntitySet, EntityId,
     let h = rig
         .frame
         .entity_mirror_mut()
-        .upload_model(model, rig.world.materials())
+        .upload_model(model, &rig.world.materials())
         .expect("the pool has room");
     let mut set = EntitySet::new();
     let id = set.insert(model.clone(), pose).expect("the pose fits");
@@ -1536,7 +1536,7 @@ fn place_on(rig: &mut Rig, model: &Arc<Model>, pose: Pose) -> (EntitySet, Entity
     let h = rig
         .frame
         .entity_mirror_mut()
-        .upload_model(model, rig.world.materials())
+        .upload_model(model, &rig.world.materials())
         .expect("the pool has room");
     let mut set = EntitySet::new();
     let id = set.insert(model.clone(), pose).expect("the pose fits");
@@ -1675,7 +1675,7 @@ fn history_does_not_cross_between_instances() {
     let h = rig
         .frame
         .entity_mirror_mut()
-        .upload_model(&cube, rig.world.materials())
+        .upload_model(&cube, &rig.world.materials())
         .expect("room");
     let mut set = EntitySet::new();
     let a = set

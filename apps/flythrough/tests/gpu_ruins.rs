@@ -74,6 +74,11 @@ fn lake_image() -> Option<Vec<u8>> {
     frame.set_sky(Some(
         media.on(clock.sky(flythrough::outdoor::BASE_Z as f32)),
     ));
+    frame.set_liquid(&svet_render::LiquidParams::wind_waves(
+        0.0,
+        [0.866, 0.5],
+        3.5,
+    ));
     frame.set_dt(1.0 / 60.0);
     let center = |v: [i32; 3]| v.map(|c| c as f32 + 0.5);
     let camera = flythrough::camera_looking_at(center(shot.eye), center(shot.target));

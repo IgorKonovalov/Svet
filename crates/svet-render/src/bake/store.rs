@@ -387,10 +387,7 @@ impl Store {
         let record = record_words(self.cell);
         let s = block_summary(block, record);
         let at = SUMMARY_AT as usize;
-        // The summary's first key word is the block's sun stamp (`KEY_SUN_AT`), kept.
-        let stamp = block[KEY_SUN_AT as usize];
         block[at..at + BRICK_WORDS].copy_from_slice(&s.unwrap_or_default());
-        block[KEY_SUN_AT as usize] = stamp;
         // A whole dig's provisional or ring-1-only block holds unbaked untouched bricks: clear
         // VIS_BAKED and SKY_STALE on its summary so untouched faces keep the no-record prior
         // (level 1/2 or horizon) instead of reading the dug bricks' summary or dropping to live

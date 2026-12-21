@@ -11,6 +11,7 @@
 
 pub mod app;
 pub mod chrome;
+mod inspect_app;
 pub mod line;
 pub mod link;
 pub mod tree;

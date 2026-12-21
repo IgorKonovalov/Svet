@@ -33,7 +33,8 @@
 //                              clip levels' (far_field.wgsl), then a level tile's absent
 //                              mark per clip chunk column (key_horizon.wgsl)
 //   4  storage  materials      [id][4 x vec4]: albedo rgb + roughness, emission rgb + flag bits,
-//                              2 spare + opacity + 1 spare, 4 spare
+//                              reserved metallic + ior + opacity + wave_scale,
+//                              absorption_m rgb + scattering_m (ADR-0125, ADR-0029)
 //   7  storage  brick_pool1    pool shard 1
 //   8  storage  brick_pool2    pool shard 2
 //   9  storage  brick_pool3    pool shard 3
@@ -77,7 +78,8 @@ struct Params {
     frame: u32,
     lighting: u32,
     window_min: vec3<i32>,
-    _pad_face: f32,
+    // The mirror's voxel edge in metres (`GpuWorld::voxel_size`, ADR-0029, ADR-0131, Plan 0176 Phase 2).
+    voxel_size: f32,
     window_size: vec3<i32>,
     _pad_window: i32,
     size: vec2<u32>,
@@ -224,14 +226,19 @@ struct FarField {
 // COLUMN_MIPS mips of maxima.
 @group(0) @binding(21) var level_columns: texture_2d_array<i32>;
 
-// The prefiltered store (ADR-0112, `GpuWorld::sun_store`): per map cell of the clip levels'
-// column tiles (level k's in layer k - 1) and of the near column map, as they are addressed, and
-// the two mips over level 3 (mips 0 and 1 of 24, level 3's addressing shifted by 1 and 2): the
-// parts of the key's lit value linear in the surface (sun_term.wgsl reads them, far_sun.wgsl
-// writes them).
-@group(0) @binding(22) var level_store: texture_2d_array<u32>;
+// The column map's texel for a column with no opaque voxel (`gpu_world::COLUMN_NONE`).
+const COLUMN_NONE_I: i32 = -2147483647 - 1;
 
-@group(0) @binding(23) var near_store: texture_2d<u32>;
+// A column texel's height: its top plus 1, -1e9 for a column with no opaque voxel.
+fn column_height(top: i32) -> f32 {
+    return select(f32(top) + 1.0, -1.0e9, top == COLUMN_NONE_I);
+}
+
+// Static sun-invariant prefiltered far normals (ADR-0122, `GpuWorld::sun_store`): per map cell
+// of clip levels 1..=3 (level k in layer k - 1), and the two mips over level 3 (mips 0 and 1
+// of binding 24, level 3's addressing shifted by 1 and 2), packed in rg32uint (`sun_term.wgsl`
+// reads them, `far_sun.wgsl` writes them).
+@group(0) @binding(22) var level_store: texture_2d_array<u32>;
 
 @group(0) @binding(24) var level_store_mips: texture_2d<u32>;
 
@@ -526,6 +533,56 @@ fn emission_of(m: u32) -> vec3<f32> {
         return materials[m * 4u + 1u].xyz;
     }
     return materials[m * 4u + 1u].xyz * emission_scale[emission_base + m];
+}
+
+// Opacity-weighted per-decimetre (`0.10 m`) transmittance of a translucent row (ADR-0121,
+// ADR-0131): scales optical density by `Material::opacity` (`materials[m * 4 + 2].z`), so
+// low-opacity clear glass stays pale while high-opacity stained glass reaches rich saturated
+// channel extinction.
+fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
+    let c = clamp(albedo, vec3<f32>(0.02), vec3<f32>(0.98));
+    let density = mix(0.25, 1.25, clamp(opacity, 0.0, 1.0));
+    return pow(c, vec3<f32>(density));
+}
+
+fn material_glass_tint(m: u32) -> vec3<f32> {
+    return glass_tint(materials[m * 4u].xyz, materials[m * 4u + 2u].z);
+}
+
+// Liquid optical row accessors (ADR-0029): packed in the existing 16-float material row
+// (`[2].y = ior`, `[2].w = wave_scale`, `[3].xyz = absorption_m`, `[3].w = scattering_m`).
+fn is_liquid(m: u32) -> bool {
+    return (bitcast<u32>(materials[m * 4u + 1u].w) & MATERIAL_LIQUID) != 0u;
+}
+
+fn liquid_ior(m: u32) -> f32 {
+    return max(materials[m * 4u + 2u].y, 1.0);
+}
+
+fn liquid_wave_scale(m: u32) -> f32 {
+    return max(materials[m * 4u + 2u].w, 0.0);
+}
+
+fn liquid_absorption_m(m: u32) -> vec3<f32> {
+    return max(materials[m * 4u + 3u].xyz, vec3<f32>(0.0));
+}
+
+fn liquid_scattering_m(m: u32) -> f32 {
+    return max(materials[m * 4u + 3u].w, 0.0);
+}
+
+// Physical voxel edge in decimetres (`voxel_size / 0.10`); equals `1.0` bit-for-bit at `0.10 m`
+// (ADR-0131, Plan 0176 Phase 2).
+fn glass_dm_per_voxel() -> f32 {
+    let v = select(0.10, params.voxel_size, params.voxel_size > 0.0);
+    return v / 0.10;
+}
+
+// Voxel path cap for `params.translucent_layers` decimetres (`layers * (0.10 / voxel_size)`);
+// equals `f32(params.translucent_layers)` bit-for-bit at `0.10 m` (ADR-0131, Plan 0176 Phase 2).
+fn glass_path_cap() -> f32 {
+    let v = select(0.10, params.voxel_size, params.voxel_size > 0.0);
+    return f32(params.translucent_layers) * (0.10 / v);
 }
 
 // The light pass's visibility sample's b (shade.wgsl's `vis_out`) where the key light falls on

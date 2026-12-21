@@ -567,14 +567,10 @@ impl Dynamics for BodyWorld {
             .next_id
             .checked_add(1)
             .ok_or(EditError::OutOfRange { what: Field::Coord })?;
-        let ok = self.spawn_with_id(
-            id,
-            body_kind,
-            Arc::clone(p),
-            writer.world().materials(),
-            pose,
-            vel,
-        );
+        let ok = {
+            let materials = writer.world().materials();
+            self.spawn_with_id(id, body_kind, Arc::clone(p), &materials, pose, vel)
+        };
         if !ok {
             return Err(EditError::OutOfRange {
                 what: Field::EditExtent,
@@ -631,6 +627,7 @@ impl Dynamics for BodyWorld {
                 }
             }
         }
+        drop(materials);
         if voxels.is_empty() {
             return Ok(DetachResult::default());
         }
@@ -664,23 +661,21 @@ impl Dynamics for BodyWorld {
             }
         }
 
-        let shape = BodyShape::from_prefab(&prefab, writer.world().materials()).ok_or(
-            EditError::OutOfRange {
-                what: Field::EditExtent,
-            },
-        )?;
-        let pos = Fixed3([0, 1, 2].map(|k| i64::from(vlo[k]) * FIXED_ONE + shape.com_local[k]));
-        let id = self
-            .spawn(
-                body_kind,
-                prefab,
-                writer.world().materials(),
-                pos,
-                QUAT_Q30_IDENTITY,
-            )
-            .ok_or(EditError::OutOfRange {
-                what: Field::EditExtent,
-            })?;
+        let (shape, id) = {
+            let materials = writer.world().materials();
+            let shape =
+                BodyShape::from_prefab(&prefab, &materials).ok_or(EditError::OutOfRange {
+                    what: Field::EditExtent,
+                })?;
+            let pos = Fixed3([0, 1, 2].map(|k| i64::from(vlo[k]) * FIXED_ONE + shape.com_local[k]));
+            let id = self
+                .spawn(body_kind, prefab, &materials, pos, QUAT_Q30_IDENTITY)
+                .ok_or(EditError::OutOfRange {
+                    what: Field::EditExtent,
+                })?;
+            (shape, id)
+        };
+        let _ = shape;
         if let Some((alo, ahi)) = aabb {
             self.wake_region(alo, ahi);
         }

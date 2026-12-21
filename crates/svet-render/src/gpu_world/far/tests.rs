@@ -288,11 +288,11 @@ fn the_upload_order_is_in_view_then_coarsest_then_ring() {
     );
     assert_eq!((back3.0, back1.0), (true, true));
     assert_eq!(
-        (near3.2, far3.2),
-        (false, false),
-        "no fallback at the coarsest"
+        (near3.2, far3.2, near3.3, far3.3),
+        (0, 0, false, false),
+        "no margin or fallback at the coarsest"
     );
-    assert_eq!((near1.2, far1.2), (true, false));
+    assert_eq!((near1.3, far1.3), (true, false));
     let mut order = [back1, far1, near1, back3, far3, near3];
     order.sort();
     assert_eq!(order, [near3, far3, far1, near1, back3, back1]);
@@ -306,7 +306,7 @@ fn the_upload_order_is_in_view_then_coarsest_then_ring() {
         3,
     );
     let (cast3, out1) = (key(3, [-5, 0, 0], swept), key(1, [-9, 0, 0], swept));
-    assert_eq!((cast3.0, cast3.2, out1.0), (false, true, true));
+    assert_eq!((cast3.0, cast3.2, out1.0), (false, 2, true));
     let mut order = [
         out1,
         key(1, [8, 0, 0], swept),
@@ -315,11 +315,29 @@ fn the_upload_order_is_in_view_then_coarsest_then_ring() {
     ];
     order.sort();
     assert_eq!(order, [far3, cast3, far1, back1]);
-    assert_eq!(key(3, [-5, 0, 0], swept).3, back3.3);
+    assert_eq!(key(3, [-5, 0, 0], swept).4, back3.4);
+
+    // Exact frustum inside the widened cone (Plan 0161): frustum chunks (band 0) sort before
+    // turn-margin chunks (band 1), both before casters (band 2).
+    let q = |v: f64| (v * 16384.0).round() as i32;
+    let t = (25.0_f64.to_radians()).tan();
+    let inv = 1.0 / (1.0 + t * t).sqrt();
+    let frust = view.with_frustum([
+        [q(t * inv), q(inv), 0],
+        [q(t * inv), q(-inv), 0],
+        [q(t * inv), 0, q(inv)],
+        [q(t * inv), 0, q(-inv)],
+    ]);
+    let frust_at: OrderAt = ([0; 3], switch, Some(frust), 3);
+    let in_frust = key(3, [4, 0, 0], frust_at);
+    let in_margin = key(3, [4, 4, 0], frust_at);
+    assert_eq!((in_frust.0, in_frust.2), (false, 0));
+    assert_eq!((in_margin.0, in_margin.2), (false, 1));
+    assert!(in_frust < in_margin);
 
     let none: OrderAt = ([0; 3], switch, None, 3);
     assert!(!key(3, [-5, 0, 0], none).0 && !key(1, [-9, 0, 0], none).0);
     let two: OrderAt = ([0; 3], switch, Some(view), 2);
-    assert!(!key(2, [0, 0, 0], two).2, "level 2 is the coarsest of two");
-    assert!(key(2, [0, 0, 0], at).2, "and a fallback under level 3");
+    assert!(!key(2, [0, 0, 0], two).3, "level 2 is the coarsest of two");
+    assert!(key(2, [0, 0, 0], at).3, "and a fallback under level 3");
 }

@@ -544,12 +544,16 @@ fn source_world(args: &mut Args, failure: &Failure) -> Result<(VoxelCoord, Pendi
     } else if let Some(edge) = args.mode.room() {
         let source = RoomSource::new(edge);
         let table = world_table(args, &materials(args)?);
+        let voxel_size = args.voxel_size();
         println!(
-            "room: a closed {:.1} m cube of air in 2 m of rock, {:?} chunks",
-            edge as f32 * World::DEFAULT_VOXEL_SIZE,
+            "room: a closed {:.1} m cube of air in {:.0} m of rock, {:?} chunks",
+            edge as f32 * voxel_size,
+            20.0 * voxel_size,
             source.extent.max.0
         );
-        let generation = spawn_gen(move || Ok(World::generate(source.extent, &source, &table)));
+        let generation = spawn_gen(move || {
+            Ok(World::generate(source.extent, &source, &table).with_voxel_size(voxel_size))
+        });
         Ok((source.spawn(), Pending::Level(generation)))
     } else if args.mode.is_showcase() {
         let source = ShowcaseSource::new(seed);
@@ -763,12 +767,10 @@ fn outdoor_world(args: &Args) -> Result<(VoxelCoord, Pending), String> {
         pack: (args.mirror_pack, args.footprint()),
     };
     println!(
-        "streaming the outdoor hills, seed {}, trees {} {} by scatter (woods {}, leaf fill {}), vines {}: spawn {} at {:?}, r_full {}, r_lod {}, {workers} workers",
+        "streaming the outdoor hills, seed {}, trees {} by scatter (woods {}), vines {}: spawn {} at {:?}, r_full {}, r_lod {}, {workers} workers",
         args.seed,
         trees.name(),
-        args.outdoor.tree_form().name(),
         args.outdoor.woods().name(),
-        crate::trees::LEAF_FILL,
         if args.outdoor.vines() { "on" } else { "off" },
         args.outdoor.spawn.name(),
         spawn.0,
@@ -784,18 +786,13 @@ fn outdoor_world(args: &Args) -> Result<(VoxelCoord, Pending), String> {
             stream_over(args, hills, start)?
         }
     } else {
-        let forest = match args.outdoor.tree_form() {
-            crate::trees::TreeForm::Classic => {
-                crate::trees::ForestSource::new(hills, trees, crate::trees::LEAF_FILL)
-            }
-            crate::trees::TreeForm::Grown => crate::trees::ForestSource::woods(
-                hills,
-                trees,
-                args.outdoor.woods(),
-                workers,
-                Vec::new(),
-            ),
-        };
+        let forest = crate::trees::ForestSource::woods(
+            hills,
+            trees,
+            args.outdoor.woods(),
+            workers,
+            Vec::new(),
+        );
         if vines {
             stream_over(args, vined(forest, args.seed), start)?
         } else {
@@ -881,7 +878,7 @@ fn start_streaming(
     spawn: VoxelCoord,
     (pack, footprint): (svet_render::Packing, svet_world::stream::Footprint),
 ) -> Streamed {
-    let work = svet_render::bake::ChunkWork::new(world.materials());
+    let work = svet_render::bake::ChunkWork::new(&world.materials());
     work.images().set_packing(pack);
     let images = work.images().clone();
     streamer.set_prep(Some(Arc::new(ScopedPrep(work))));
@@ -926,9 +923,7 @@ pub fn flythrough(start: Instant, mut args: Args) -> Result<Flythrough, String> 
             args.audio.mic,
             args.audio.room_line,
             args.audio.mix,
-            // The mixer holds no world; every world the fly-through builds has the default
-            // voxel size.
-            World::DEFAULT_VOXEL_SIZE,
+            args.voxel_size(),
         )
     } else {
         None
@@ -961,6 +956,8 @@ pub fn flythrough(start: Instant, mut args: Args) -> Result<Flythrough, String> 
         failure,
         splash: None,
         switching: None,
+        state_gen_base: 0,
+        embedded: false,
     })
 }
 

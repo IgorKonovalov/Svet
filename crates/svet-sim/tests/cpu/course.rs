@@ -138,7 +138,7 @@ type SurfaceStart = (&'static str, fn() -> svet_world::World, [i64; 3]);
 /// tick, turning left and right in 30-tick halves; at tick 300 a sphere of 3 voxels is carved
 /// under it; the smoothed normal is on. Every tick's state and result is hashed with FNV-1a
 /// 64; the constant is blessed on Linux and asserted on every CI arm (blessed again with
-/// Plan 0148 Phase 4's side-wall graze and concave crease filter).
+/// Plan 0162 Phase 2's fixed-point support easing).
 #[test]
 fn the_surface_course_hashes_to_the_pinned_constant() {
     let starts: [SurfaceStart; 6] = [
@@ -183,8 +183,75 @@ fn the_surface_course_hashes_to_the_pinned_constant() {
     }
     assert_eq!(
         h.finish(),
-        0x673c_da05_c9d4_a7bd,
+        0x237e_2b6c_79ea_ce6a,
         "surface course hash {:#018x}",
         h.finish()
+    );
+}
+
+/// Plan 0176 Phase 1: `for_voxel_size(0.1)` equals `Default::default()` bit-for-bit, and a
+/// `0.05 m` obstacle course scaled `2x` in voxels steps a `0.4 m` riser and climbs a `1.2 m`
+/// ledge in the exact same tick counts as the `0.10 m` course.
+#[test]
+fn five_cm_obstacle_course_matches_ten_cm_step_and_climb_ticks() {
+    assert_eq!(
+        ControllerSettings::for_voxel_size(svet_world::World::DEFAULT_VOXEL_SIZE),
+        ControllerSettings::default()
+    );
+    assert_eq!(
+        SurfaceSettings::for_voxel_size(svet_world::World::DEFAULT_VOXEL_SIZE),
+        SurfaceSettings::default()
+    );
+
+    let run_course = |scale: i32, voxel_size: f32| {
+        let w = world(|[x, _, z]| {
+            z < 0
+                // 0.4 m step at x in [2.0 m, 3.5 m)
+                || ((20 * scale..35 * scale).contains(&x) && (0..4 * scale).contains(&z))
+                // 1.2 m ledge above the 0.4 m step (total 1.6 m) at x >= 3.5 m
+                || (x >= 35 * scale && (0..16 * scale).contains(&z))
+        })
+        .with_voxel_size(voxel_size);
+        let p = ControllerSettings::for_voxel_size(voxel_size);
+        let cc = CharacterController::new(p);
+        let s = i64::from(scale);
+        let mut st = CharacterState::new(Fixed3([10 * 256 * s, 10 * 256 * s, 0]));
+        let input = MoveInput {
+            wish: [WISH[0] * s, 0],
+            jump: false,
+            climb: true,
+        };
+        let mut stepped_tick = None;
+        let mut climbed_tick = None;
+        for t in 1..=140u32 {
+            let r = cc.tick(&w, &mut st, &input);
+            assert!(
+                !overlaps(&w, &cc.body(st.foot.0)),
+                "scale {scale} tick {t}: overlapping at {:?}",
+                st.foot
+            );
+            if r.stepped && stepped_tick.is_none() {
+                stepped_tick = Some(t);
+            }
+            if r.climbed && climbed_tick.is_none() {
+                climbed_tick = Some(t);
+            }
+        }
+        (stepped_tick, climbed_tick, st.foot.0)
+    };
+
+    let (step_10, climb_10, foot_10) = run_course(1, 0.1);
+    let (step_5, climb_5, foot_5) = run_course(2, 0.05);
+    assert!(step_10.is_some(), "0.10 m course did not step 0.4 m riser");
+    assert!(
+        climb_10.is_some(),
+        "0.10 m course did not climb 1.2 m ledge"
+    );
+    assert_eq!(step_5, step_10, "step tick mismatch: 5 cm vs 10 cm");
+    assert_eq!(climb_5, climb_10, "climb tick mismatch: 5 cm vs 10 cm");
+    assert_eq!(
+        foot_5,
+        foot_10.map(|c| c * 2),
+        "final physical foot mismatch"
     );
 }

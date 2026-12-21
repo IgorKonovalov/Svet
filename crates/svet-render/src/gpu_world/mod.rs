@@ -114,11 +114,15 @@ pub(crate) use self::far::ClipMeshPrep;
 pub use self::far::FarStats;
 pub(crate) use self::far::{DrawChunk, FarState, MeshPool};
 pub use self::format::*;
+#[cfg(test)]
+pub(crate) use self::image::ClipBrickMask;
 pub(crate) use self::image::DEFAULT_IMAGE_CAP_BYTES;
 pub(crate) use self::image::HeldImage;
 use self::image::*;
 pub use self::image::{ImageHook, ImageHookStats, Packing, slot_image_maker};
 pub use self::lights::*;
+#[cfg(test)]
+pub(crate) use self::slot::MaterialFlags;
 use self::slot::*;
 pub use self::stage::*;
 pub(crate) use self::window::*;
@@ -464,12 +468,18 @@ pub struct GpuWorld {
     clip_meshes: far::ClipMeshes,
     /// The clip levels' column tiles ([`GpuWorld::level_columns`]).
     level_columns: wgpu::Texture,
+    /// The clip levels' top opaque material tiles (`R16Uint`, `(W*32)x(W*32)x3`, Plan 0034),
+    /// allocated lazily only on liquid worlds with a far field (`+0 B` on dry worlds).
+    level_materials: Option<wgpu::Texture>,
     /// The clip levels' prefiltered store and its two mips over level 3
     /// ([`GpuWorld::level_store`]).
     level_store: [wgpu::Texture; 2],
     /// The sun term's stale set (ADR-0112): the column flush and the far field's placement
     /// record their writes, the frame's sun term pass takes its due tiles.
     sun: std::sync::Mutex<sun_term::SunTerms>,
+    /// Wrapped `16 B`/column near-window 4-corner water tints (`Rgba32Uint`, ADR-0029),
+    /// allocated lazily on the first sync over a liquid world (`+0 B` on dry worlds).
+    water_tints: Option<WaterTints>,
 }
 
 impl Default for GpuWorldConfig {
@@ -551,15 +561,14 @@ impl GpuWorld {
             far: None,
             clip_meshes: Default::default(),
             level_columns: columns::level_texture(device, 0),
+            level_materials: None,
             level_store: columns::level_store_textures(device, 0),
-            sun: std::sync::Mutex::new(sun_term::SunTerms::new(
-                [window_size[0].max(1), window_size[1].max(1)],
-                if cfg_clip_window > 0 {
-                    cfg_clip_edge
-                } else {
-                    0
-                },
-            )),
+            sun: std::sync::Mutex::new(sun_term::SunTerms::new(if cfg_clip_window > 0 {
+                cfg_clip_edge
+            } else {
+                0
+            })),
+            water_tints: None,
         }
     }
 
@@ -591,6 +600,31 @@ impl GpuWorld {
             0,
             bytemuck::cast_slice(&material_rows(table)),
         );
+        self.mats.has_liquid = table.rows().iter().any(svet_world::Material::is_liquid);
+    }
+
+    /// Whether the mirrored world's material table holds any [`svet_world::MaterialFlags::LIQUID`]
+    /// row. Dry worlds return `false` so the frame skips liquid target allocation and shading.
+    pub fn has_liquid(&self) -> bool {
+        self.mats.has_liquid
+    }
+
+    /// Wrapped `16 B`/column 4-corner water-tint texture (`Rgba32Uint`, ADR-0029),
+    /// `None` on dry worlds.
+    pub(crate) fn water_tints(&self) -> Option<&wgpu::Texture> {
+        self.water_tints.as_ref().map(WaterTints::texture)
+    }
+
+    /// Clip levels' top opaque material tiles (`R16Uint`, `(W*32)x(W*32)x3`, Plan 0034),
+    /// `None` on dry worlds or without a far field.
+    pub(crate) fn level_materials(&self) -> Option<&wgpu::Texture> {
+        self.level_materials.as_ref()
+    }
+
+    /// Bytes occupied by the wrapped near-window water-tint texture (`0` on dry worlds,
+    /// `16 * W_x * W_y` once allocated on liquid worlds).
+    pub fn water_tint_bytes(&self) -> u64 {
+        self.water_tints.as_ref().map_or(0, WaterTints::bytes)
     }
 
     /// The chunks the mirror can hold now: the window's minimum corner and size.
@@ -674,17 +708,12 @@ impl GpuWorld {
         &self.level_columns
     }
 
-    /// The prefiltered store (ADR-0112; `sun_term.wgsl` documents the bits, 0 not computed):
-    /// the near map's (`rgba32uint`, the column map's mip 0's size and addressing), the clip
-    /// levels' (three layers, level `k`'s in layer `k - 1`, of [`GpuWorld::level_columns`]'
-    /// mip 0's size and addressing) and the two mips over level 3 (a texture of
-    /// two mips, half the levels' size).
-    pub(crate) fn sun_store(&self) -> [&wgpu::Texture; 3] {
-        [
-            self.columns.store(),
-            &self.level_store[0],
-            &self.level_store[1],
-        ]
+    /// The static prefiltered far-normal store (ADR-0122; `sun_term.wgsl` documents the 64-bit
+    /// `rg32uint` packing, 0 not computed): the clip levels' (three layers, level `k`'s in layer
+    /// `k - 1`, of [`GpuWorld::level_columns`]' mip 0's size and addressing) and the two mips
+    /// over level 3.
+    pub(crate) fn sun_store(&self) -> [&wgpu::Texture; 2] {
+        [&self.level_store[0], &self.level_store[1]]
     }
 
     /// The sun term's stale set, locked.
@@ -968,11 +997,11 @@ impl GpuWorld {
             return Err(e);
         }
 
-        if !self.mats.written {
-            // The flags are read while staging slots; the rows are written below, once a sync
-            // writes anything.
+        {
+            // Keep material flags current before staging slots so newly appended translucent or
+            // emissive rows pack and register emitters in the same sync (ADR-0125).
             profiling::scope!("mirror sync: select chunks");
-            self.mats.read(world.materials());
+            self.mats.sync_flags(&world.materials());
         }
         let mut short = short;
         self.lap(Stage::Alloc);
@@ -996,11 +1025,17 @@ impl GpuWorld {
             return Err(e);
         }
         self.lap(Stage::Copy);
-        if !self.mats.written {
-            profiling::scope!("mirror sync: belt copies");
-            let table = self.mats.rows_from.take();
-            self.write_materials(table.as_ref().unwrap_or(world.materials()), enc, &mut st);
-            self.mats.written = true;
+        {
+            let mats = world.materials();
+            if !self.mats.written || mats.len() as u64 > self.mats.rows {
+                profiling::scope!("mirror sync: belt copies");
+                let table = if !self.mats.written {
+                    self.mats.rows_from.take()
+                } else {
+                    None
+                };
+                self.write_materials(table.as_ref().unwrap_or(&mats), enc, &mut st);
+            }
         }
         self.lap(Stage::LightPlace);
         {
@@ -1015,13 +1050,39 @@ impl GpuWorld {
         }
         self.flush_records(enc, &mut st);
         self.flush_table(enc, &mut st);
-        let sun = self
-            .sun
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        st.column_tiles =
-            self.columns
-                .flush(&self.queue, self.window.min, self.window.size, sun) as u64;
+        st.column_tiles = self
+            .columns
+            .flush(&self.queue, self.window.min, self.window.size) as u64;
+        if self.mats.has_liquid {
+            let tint_tiles = match self.cfg.window {
+                MirrorWindow::Fixed(_) if self.cfg.clip_window == 0 => {
+                    [self.window.size[0].max(1), self.window.size[1].max(1)]
+                }
+                _ => {
+                    // Cover the far-field clipmap (`256 x 256` chunks = 1.64 km at 10 cm voxels,
+                    // 1.0 MiB `Rgba32Uint`) on streaming worlds while keeping small clip unit
+                    // tests tight.
+                    let side = if self.cfg.clip_window >= 4 {
+                        256
+                    } else {
+                        let far_span = (far::clip_edge(&self.cfg) * 8).min(256);
+                        self.window.size[0]
+                            .max(self.window.size[1])
+                            .max(far_span)
+                            .min(256)
+                    };
+                    [side.max(1), side.max(1)]
+                }
+            };
+            let tints = self
+                .water_tints
+                .get_or_insert_with(|| WaterTints::new(&self.device, tint_tiles));
+            let tmin = [
+                self.window.min[0] + self.window.size[0] / 2 - tints.tiles()[0] / 2,
+                self.window.min[1] + self.window.size[1] / 2 - tints.tiles()[1] / 2,
+            ];
+            tints.sync(&self.queue, world, tmin);
+        }
 
         st.pending_chunks = self.window.pending.len() as u64;
         st.light_free_ranges = self.lights.ranges.free_count() as u64;

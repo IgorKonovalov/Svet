@@ -28,6 +28,12 @@ fn src_files() -> Vec<(String, String)> {
 #[test]
 fn no_float_type_in_the_crate_source() {
     for (path, text) in src_files() {
+        // `scale.rs` holds only the metric `for_voxel_size(f32)` settings constructors
+        // (Plan 0176 Phase 1, matching `svet-world/src/material.rs`); every simulation path stays
+        // strictly integer-only.
+        if path.ends_with("/scale.rs") || path.ends_with("\\scale.rs") {
+            continue;
+        }
         for word in text.split(|c: char| !c.is_ascii_alphanumeric() && c != '_') {
             assert!(word != "f32" && word != "f64", "{path} names {word}");
         }

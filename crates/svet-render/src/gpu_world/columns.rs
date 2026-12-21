@@ -24,8 +24,6 @@ use std::collections::{HashMap, HashSet};
 
 use svet_world::{ChunkCoord, layout::Brick};
 
-use super::sun_term::{NEAR, SunTerms, SunTile};
-
 /// A map cell's edge in voxels.
 pub const COLUMN_CELL: i32 = 2;
 /// A chunk's footprint in map cells, per axis.
@@ -43,8 +41,6 @@ pub(super) type Sheet = Box<[u8; SHEET_CELLS]>;
 
 pub(super) struct ColumnMap {
     texture: wgpu::Texture,
-    /// The near map's prefiltered store (ADR-0112, [`store_texture`]): a texel per texel of mip 0.
-    store: wgpu::Texture,
     sheets: ColumnSheets,
 }
 
@@ -85,16 +81,8 @@ impl ColumnMap {
                 | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let store = store_texture(
-            device,
-            "near sun store",
-            [texture.width(), texture.height()],
-            1,
-            1,
-        );
         Self {
             texture,
-            store,
             sheets: ColumnSheets::new(tiles),
         }
     }
@@ -103,36 +91,18 @@ impl ColumnMap {
         &self.texture
     }
 
-    /// The near map's prefiltered store's texture.
-    pub(super) fn store(&self) -> &wgpu::Texture {
-        &self.store
-    }
-
-    /// The texture's bytes, its mips with it, and the near store's.
+    /// The texture's bytes, its mips with it.
     pub(super) fn bytes(&self) -> u64 {
-        mip_bytes(self.texture.width(), self.texture.height()) + texture_bytes(&self.store)
+        mip_bytes(self.texture.width(), self.texture.height())
     }
 
     /// Writes the tiles of the dirty columns inside the window, and of every tile slot that
-    /// now names another column, whose store texels it clears to not computed. Places the
-    /// sun term's near layer at the window and records each tile written in `sun`. Returns
-    /// the tiles written.
-    pub(super) fn flush(
-        &mut self,
-        queue: &wgpu::Queue,
-        min: [i32; 3],
-        size: [i32; 3],
-        sun: &mut SunTerms,
-    ) -> usize {
-        sun.place(NEAR, [min[0], min[1]]);
-        let (texture, store) = (&self.texture, &self.store);
+    /// now names another column. Returns the tiles written.
+    pub(super) fn flush(&mut self, queue: &wgpu::Queue, min: [i32; 3], size: [i32; 3]) -> usize {
+        let texture = &self.texture;
         self.sheets
-            .flush_with(min, size, |tile, col, fresh, texels| {
+            .flush_with(min, size, |tile, _col, _fresh, texels| {
                 write_tile(queue, texture, tile, 0, texels);
-                // A tile whose tops changed is not computed until its walk is written again.
-                if sun.written(SunTile { layer: NEAR, col }, texels) || fresh {
-                    clear_store_tile(queue, store, tile, 0);
-                }
             })
     }
 }
@@ -340,13 +310,13 @@ pub(super) fn level_texture(device: &wgpu::Device, edge: u32) -> wgpu::Texture {
     })
 }
 
-/// The bytes of a texture of four bytes a texel (`r32uint`, `r32sint`) or of the store's 16
-/// (`rgba32uint`), its mips with it.
+/// The bytes of a texture of four bytes a texel (`r32uint`, `r32sint`), eight bytes (`rg32uint`),
+/// or sixteen (`rgba32uint`), its mips with it.
 pub(super) fn texture_bytes(t: &wgpu::Texture) -> u64 {
-    let texel = if t.format() == wgpu::TextureFormat::Rgba32Uint {
-        16
-    } else {
-        4
+    let texel = match t.format() {
+        wgpu::TextureFormat::Rgba32Uint => 16,
+        wgpu::TextureFormat::Rg32Uint => 8,
+        _ => 4,
     };
     (0..t.mip_level_count())
         .map(|m| u64::from((t.width() >> m).max(1)) * u64::from((t.height() >> m).max(1)) * texel)
@@ -354,10 +324,9 @@ pub(super) fn texture_bytes(t: &wgpu::Texture) -> u64 {
         * u64::from(t.depth_or_array_layers())
 }
 
-/// A prefiltered store texture (ADR-0112): `rgba32uint`, `side` texels, `layers` layers, `mips`
-/// mips, written by the sun term's pass (`far_sun.wgsl`) and read by the frame's passes. A
-/// texel is a map cell's store (`sun_term.wgsl` documents the bits); 0, as created, is not
-/// computed.
+/// A static prefiltered far-normal store texture (ADR-0122, Plan 0156 Phase 3): `rg32uint`
+/// (8 bytes/texel), `side` texels, `layers` layers, `mips` mips, written by `far_sun.wgsl` and
+/// read by `sun_term.wgsl`; 0, as created, is not computed.
 pub(super) fn store_texture(
     device: &wgpu::Device,
     label: &str,
@@ -375,7 +344,7 @@ pub(super) fn store_texture(
         mip_level_count: mips,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba32Uint,
+        format: wgpu::TextureFormat::Rg32Uint,
         usage: wgpu::TextureUsages::TEXTURE_BINDING
             | wgpu::TextureUsages::STORAGE_BINDING
             | wgpu::TextureUsages::COPY_SRC
@@ -384,8 +353,8 @@ pub(super) fn store_texture(
     })
 }
 
-/// The clip levels' store ([`store_texture`]): three layers of [`level_texture`]'s mip 0's
-/// size and addressing; and the two mips over level 3, a texture of two mips of half that.
+/// The clip levels' static normal store ([`store_texture`]): three layers of [`level_texture`]'s
+/// mip 0's size and addressing, and the two mips over level 3.
 pub(super) fn level_store_textures(device: &wgpu::Device, edge: u32) -> [wgpu::Texture; 2] {
     let side = if edge > 0 {
         edge * COLUMN_CELLS as u32
@@ -393,8 +362,14 @@ pub(super) fn level_store_textures(device: &wgpu::Device, edge: u32) -> [wgpu::T
         4
     };
     [
-        store_texture(device, "level sun store", [side, side], 3, 1),
-        store_texture(device, "level sun store mips", [side / 2, side / 2], 1, 2),
+        store_texture(device, "level normal store", [side, side], 3, 1),
+        store_texture(
+            device,
+            "level normal store mips",
+            [side / 2, side / 2],
+            1,
+            2,
+        ),
     ]
 }
 
@@ -408,8 +383,8 @@ fn clear_store_rect(
     mip: u32,
     per: u32,
 ) {
-    const ZEROS: [u8; SHEET_CELLS * 16] = [0u8; SHEET_CELLS * 16];
-    let bytes = (per * per * 16) as usize;
+    const ZEROS: [u8; SHEET_CELLS * 8] = [0u8; SHEET_CELLS * 8];
+    let bytes = (per * per * 8) as usize;
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: store,
@@ -424,7 +399,7 @@ fn clear_store_rect(
         &ZEROS[..bytes],
         wgpu::TexelCopyBufferLayout {
             offset: 0,
-            bytes_per_row: Some(per * 16),
+            bytes_per_row: Some(per * 8),
             rows_per_image: Some(per),
         },
         wgpu::Extent3d {
@@ -460,30 +435,266 @@ pub(super) fn clear_level_store_tile(
     }
 }
 
+/// One clip chunk's column sheet: a uniform opaque clip chunk stores a single top voxel height
+/// and material id with zero heap allocation; a `Cells` clip chunk holds a 32 x 32 top-height
+/// sheet plus (on liquid worlds only) that opaque cell's `MaterialId`.
+pub(super) enum ClipSheet {
+    Uniform(i32, u16),
+    Cells(Box<[i32; SHEET_CELLS]>, Option<Box<[u16; SHEET_CELLS]>>),
+}
+
 /// A clip chunk of level `k` at chunk height `z`: per map cell (two level cells an edge, x
-/// fastest) the highest opaque cell's top voxel's z, absolute; `None` when no cell is opaque.
-/// A uniform solid chunk's every texel is its top voxel's.
+/// fastest) the highest opaque cell's top voxel's z, absolute, and (when `flags.has_liquid`)
+/// that cell's material id; `None` when no cell is opaque.
 pub(super) fn clip_sheet(
     k: u8,
     z: i32,
     chunk: &svet_world::lod::ClipChunk,
     flags: &super::slot::MaterialFlags,
-) -> Option<Box<[i32; SHEET_CELLS]>> {
+) -> Option<ClipSheet> {
     let cell = 1i32 << k;
     let base = z * 64 * cell;
     match chunk {
         svet_world::lod::ClipChunk::Uniform(m) => {
-            flags.opaque[usize::from(*m)].then(|| Box::new([base + 64 * cell - 1; SHEET_CELLS]))
+            flags.opaque[usize::from(*m)].then_some(ClipSheet::Uniform(base + 64 * cell - 1, *m))
         }
         svet_world::lod::ClipChunk::Cells(ch) => {
-            let s = full_sheet(ch.bricks(), flags)?;
+            let (s, mat) = if flags.has_liquid {
+                let (s, m) = full_sheet_with_mat(ch.bricks(), flags)?;
+                (s, Some(m))
+            } else {
+                (full_sheet(ch.bricks(), flags)?, None)
+            };
             let mut out = Box::new([COLUMN_NONE; SHEET_CELLS]);
             for (o, &t) in out.iter_mut().zip(s.iter()) {
                 if t != SHEET_NONE {
                     *o = base + (i32::from(t) + 1) * cell - 1;
                 }
             }
-            Some(out)
+            Some(ClipSheet::Cells(out, mat))
+        }
+    }
+}
+
+/// Cached [`texels_version`] of an all-[`COLUMN_NONE`] tile so empty columns skip hashing.
+fn empty_tile_version() -> u64 {
+    static VER: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *VER.get_or_init(|| texels_version(&[COLUMN_NONE; SHEET_CELLS]))
+}
+
+/// Hash of both height and top-material tiles on liquid worlds so material-only changes flush
+/// `level_materials` too.
+fn texels_and_mats_version(texels: &[i32; SHEET_CELLS], mats: &[u16; SHEET_CELLS]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    texels.hash(&mut h);
+    mats.hash(&mut h);
+    h.finish().max(1)
+}
+
+/// Merges a clip column's sheets (ordered by ascending chunk height `z`) into `tile`, top-down
+/// with early-out once every cell is covered: returns `(texels_version, max_top)`. Because each
+/// higher chunk's non-[`COLUMN_NONE`] texel strictly exceeds any lower chunk's, top-down fill
+/// is bit-identical to taking the maximum across all sheets. On liquid worlds (`mat_tile` is
+/// `Some`), fills the matching top opaque material ids alongside `tile`.
+pub(super) fn merge_level_tile<'a>(
+    sheets: impl DoubleEndedIterator<Item = &'a ClipSheet>,
+    tile: &mut [i32; SHEET_CELLS],
+    mut mat_tile: Option<&mut [u16; SHEET_CELLS]>,
+) -> (u64, i32) {
+    let mut any = false;
+    let mut open = SHEET_CELLS;
+    let mut high = COLUMN_NONE;
+    tile.fill(COLUMN_NONE);
+    if let Some(m) = mat_tile.as_deref_mut() {
+        m.fill(0);
+    }
+    for sheet in sheets.rev() {
+        if open == 0 {
+            break;
+        }
+        match sheet {
+            ClipSheet::Uniform(top, mat) => {
+                if !any {
+                    tile.fill(*top);
+                    if let Some(m) = mat_tile.as_deref_mut() {
+                        m.fill(*mat);
+                    }
+                    let ver = match mat_tile.as_deref() {
+                        Some(m) => texels_and_mats_version(tile, m),
+                        None => texels_version(tile),
+                    };
+                    return (ver, *top);
+                }
+                if let Some(m) = mat_tile.as_deref_mut() {
+                    for (t, mt) in tile.iter_mut().zip(m.iter_mut()) {
+                        if *t == COLUMN_NONE {
+                            *t = *top;
+                            *mt = *mat;
+                        }
+                    }
+                } else {
+                    for t in tile.iter_mut() {
+                        if *t == COLUMN_NONE {
+                            *t = *top;
+                        }
+                    }
+                }
+                high = high.max(*top);
+                any = true;
+                break;
+            }
+            ClipSheet::Cells(s, sm) => {
+                if let (Some(m), Some(sm)) = (mat_tile.as_deref_mut(), sm.as_deref()) {
+                    for ((t, mt), (&v, &mv)) in tile
+                        .iter_mut()
+                        .zip(m.iter_mut())
+                        .zip(s.iter().zip(sm.iter()))
+                    {
+                        if *t == COLUMN_NONE && v != COLUMN_NONE {
+                            *t = v;
+                            *mt = mv;
+                            high = high.max(v);
+                            open -= 1;
+                            any = true;
+                        }
+                    }
+                } else {
+                    for (t, &v) in tile.iter_mut().zip(s.iter()) {
+                        if *t == COLUMN_NONE && v != COLUMN_NONE {
+                            *t = v;
+                            high = high.max(v);
+                            open -= 1;
+                            any = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !any {
+        (empty_tile_version(), COLUMN_NONE)
+    } else {
+        let ver = match mat_tile.as_deref() {
+            Some(m) => texels_and_mats_version(tile, m),
+            None => texels_version(tile),
+        };
+        (ver, high)
+    }
+}
+
+/// Outcome of [`LevelColumnCache::flush_column`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct LevelColumnFlush {
+    /// Whether `level_columns` received a GPU tile upload (texels changed or first write).
+    pub(super) wrote_tile: bool,
+    /// Whether `SunTerms` must be updated (column moved in slot, tile changed, or mark changed).
+    pub(super) notify_sun: bool,
+    /// Merged tile version (`texels_version`, never 0).
+    pub(super) version: u64,
+    /// Highest opaque voxel in the tile (`COLUMN_NONE` if empty).
+    pub(super) high: i32,
+}
+
+/// Per-slot CPU cache of `level_columns` (Plan 0161 Phase 3): remembers the last tile version
+/// uploaded to each wrapped GPU slot across all three clip levels, which in-window column last
+/// synchronized that slot, and whether that column's sheets changed since the last flush.
+pub(super) struct LevelColumnCache {
+    edge: i32,
+    slot_version: Vec<u64>,
+    slot_high: Vec<i32>,
+    slot_col: Vec<Option<[i32; 2]>>,
+    slot_sheets_dirty: Vec<bool>,
+}
+
+impl LevelColumnCache {
+    pub(super) fn new(edge: i32) -> Self {
+        let e = edge.max(0) as usize;
+        let n = 3 * e * e;
+        Self {
+            edge,
+            slot_version: vec![0; n],
+            slot_high: vec![COLUMN_NONE; n],
+            slot_col: vec![None; n],
+            slot_sheets_dirty: vec![false; n],
+        }
+    }
+
+    fn slot(&self, level: u8, col: [i32; 2]) -> usize {
+        let w = self.edge;
+        let wr = col.map(|c| c.rem_euclid(w));
+        (usize::from(level) - 1) * (w * w) as usize + (wr[0] + w * wr[1]) as usize
+    }
+
+    /// Invalidates column identity for wrapped slots of `level` whose previous column left the
+    /// window `[min[0]..min[0]+edge, min[1]..min[1]+edge]`; keeps `slot_version` because the GPU
+    /// `level_columns` texture still holds those texels.
+    pub(super) fn place(&mut self, level: u8, min: [i32; 2]) {
+        let w = self.edge;
+        let square = (w * w) as usize;
+        let base = (usize::from(level) - 1) * square;
+        for i in 0..square {
+            let idx = base + i;
+            if self.slot_col[idx].is_some_and(|c| {
+                !(min[0]..min[0] + w).contains(&c[0]) || !(min[1]..min[1] + w).contains(&c[1])
+            }) {
+                self.slot_col[idx] = None;
+                self.slot_sheets_dirty[idx] = false;
+            }
+        }
+    }
+
+    /// Marks `col` of `level` as having modified sheets when that column owns its wrapped slot.
+    pub(super) fn note_sheets_changed(&mut self, level: u8, col: [i32; 2]) {
+        if self.edge <= 0 {
+            return;
+        }
+        let idx = self.slot(level, col);
+        if self.slot_col[idx] == Some(col) {
+            self.slot_sheets_dirty[idx] = true;
+        }
+    }
+
+    /// Flushes `col` of `level`, calling `write_tile` only when the merged top texels (and, on
+    /// liquid worlds when `track_mats` is set, top materials) differ from what the GPU already
+    /// holds at `col`'s wrapped slot.
+    pub(super) fn flush_column<'a>(
+        &mut self,
+        level: u8,
+        col: [i32; 2],
+        mark_changed: bool,
+        track_mats: bool,
+        sheets: impl DoubleEndedIterator<Item = &'a ClipSheet>,
+        mut write_tile: impl FnMut(&[i32; SHEET_CELLS], Option<&[u16; SHEET_CELLS]>),
+    ) -> LevelColumnFlush {
+        let idx = self.slot(level, col);
+        let same_col = self.slot_col[idx] == Some(col);
+        let written_before = self.slot_version[idx] != 0;
+        if same_col && written_before && !self.slot_sheets_dirty[idx] {
+            return LevelColumnFlush {
+                wrote_tile: false,
+                notify_sun: mark_changed,
+                version: self.slot_version[idx],
+                high: self.slot_high[idx],
+            };
+        }
+        let mut tile = [COLUMN_NONE; SHEET_CELLS];
+        let mut mat_tile = [0u16; SHEET_CELLS];
+        let (version, high) =
+            merge_level_tile(sheets, &mut tile, track_mats.then_some(&mut mat_tile));
+        self.slot_col[idx] = Some(col);
+        self.slot_sheets_dirty[idx] = false;
+        let wrote_tile = self.slot_version[idx] != version;
+        if wrote_tile {
+            write_tile(&tile, track_mats.then_some(&mat_tile));
+            self.slot_version[idx] = version;
+        }
+        self.slot_high[idx] = high;
+        LevelColumnFlush {
+            wrote_tile,
+            notify_sun: !same_col || wrote_tile || mark_changed,
+            version,
+            high,
         }
     }
 }
@@ -759,6 +970,50 @@ pub(super) fn full_sheet(bricks: &[Brick], flags: &super::slot::MaterialFlags) -
     )
 }
 
+/// Like [`full_sheet`], also recording the `MaterialId` of the highest opaque cell per map
+/// cell (used on liquid worlds for far-field lakebed and cliff-reflection material lookups).
+fn full_sheet_with_mat(
+    bricks: &[Brick],
+    flags: &super::slot::MaterialFlags,
+) -> Option<(Sheet, Box<[u16; SHEET_CELLS]>)> {
+    let mut sheet: Sheet = Box::new([SHEET_NONE; SHEET_CELLS]);
+    let mut mats: Box<[u16; SHEET_CELLS]> = Box::new([0u16; SHEET_CELLS]);
+    let mut any = false;
+    for by in 0..8usize {
+        for bx in 0..8usize {
+            let mut covered = 0u64;
+            for bz in (0..8usize).rev() {
+                if covered == u64::MAX {
+                    break;
+                }
+                let b = &bricks[bx + 8 * (by + 8 * bz)];
+                let l = opaque_layers(b, &flags.opaque, |p| flags.glass_of(p));
+                for z in (0..8usize).rev() {
+                    let mut new = l[z] & !covered;
+                    if new == 0 {
+                        continue;
+                    }
+                    covered |= new;
+                    any = true;
+                    let t = (bz * 8 + z) as u8;
+                    while new != 0 {
+                        let bit = new.trailing_zeros() as usize;
+                        new &= new - 1;
+                        let (x, y) = (bx * 8 + bit % 8, by * 8 + bit / 8);
+                        let (mx, my) = (x as i32 / COLUMN_CELL, y as i32 / COLUMN_CELL);
+                        let k = (mx + COLUMN_CELLS * my) as usize;
+                        if sheet[k] == SHEET_NONE || sheet[k] < t {
+                            sheet[k] = t;
+                            mats[k] = b.get(bit + 64 * z);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    any.then_some((sheet, mats))
+}
+
 fn sheet_of<'a>(
     e: usize,
     cell: i32,
@@ -829,302 +1084,5 @@ pub(super) fn opaque_layers(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A tile's mips are maxima: mip 1's texel is the largest of its four, and the last mip's
-    /// one texel the tile's largest; an all-none quad stays none.
-    #[test]
-    fn a_tiles_mips_are_its_maxima() {
-        let mut t = [COLUMN_NONE; SHEET_CELLS];
-        t[0] = 5;
-        t[1 + COLUMN_CELLS as usize] = 9;
-        t[SHEET_CELLS - 1] = 3;
-        let mips = tile_mips(&t);
-        assert_eq!(mips.len(), TILE_MIP_TEXELS);
-        let mip1 = &mips[TILE_MIP_OFFSETS[0]..TILE_MIP_OFFSETS[1]];
-        assert_eq!(mip1.len(), 16 * 16);
-        assert_eq!(mip1[0], 9, "texels 0, 1, 32 and 33");
-        assert_eq!(mip1[1], COLUMN_NONE);
-        assert_eq!(mip1[16 * 16 - 1], 3);
-        let last = &mips[TILE_MIP_OFFSETS[4]..TILE_MIP_OFFSETS[5]];
-        assert_eq!(last, &[9]);
-    }
-
-    /// `tile_mips` produces the exact 2x2-maximum pyramid over all 5 mip levels (`341` texels)
-    /// into a fixed stack array (`[i32; 341]`, zero heap allocations) for seeded tiles mixing
-    /// `COLUMN_NONE`, negative heights and positive heights.
-    #[test]
-    fn tile_mips_stack_matches_reference_maxima() {
-        let mut h = 0x517c_c1b7_2722_0a95u64;
-        let mut next = || {
-            h ^= h << 13;
-            h ^= h >> 7;
-            h ^= h << 17;
-            h
-        };
-        let mut base = [COLUMN_NONE; SHEET_CELLS];
-        for t in &mut base {
-            let r = next();
-            if r % 4 != 0 {
-                *t = (r % 2000) as i32 - 1000;
-            }
-        }
-        let mips: [i32; TILE_MIP_TEXELS] = tile_mips(&base);
-        let mut prev: &[i32] = &base;
-        let mut prev_side = COLUMN_CELLS as usize;
-        for m in 0..5 {
-            let side = prev_side / 2;
-            let got = &mips[TILE_MIP_OFFSETS[m]..TILE_MIP_OFFSETS[m + 1]];
-            assert_eq!(got.len(), side * side, "mip {}", m + 1);
-            for y in 0..side {
-                for x in 0..side {
-                    let i = |dx, dy| (2 * y + dy) * prev_side + (2 * x + dx);
-                    let want = prev[i(0, 0)]
-                        .max(prev[i(1, 0)])
-                        .max(prev[i(0, 1)])
-                        .max(prev[i(1, 1)]);
-                    assert_eq!(got[y * side + x], want, "mip {} at ({x}, {y})", m + 1);
-                }
-            }
-            prev = got;
-            prev_side = side;
-        }
-    }
-
-    /// A uniform solid clip chunk's every texel is its top voxel's z, absolute: level 2 at chunk
-    /// height -1 spans z -256..0, so -1. Uniform air, or a material not opaque, has no sheet.
-    #[test]
-    fn a_uniform_clip_chunks_sheet_is_its_top() {
-        let mut flags = super::super::slot::MaterialFlags::new();
-        flags.opaque[1] = true;
-        let solid = svet_world::lod::ClipChunk::Uniform(1);
-        let s = clip_sheet(2, -1, &solid, &flags).expect("solid");
-        assert!(s.iter().all(|&t| t == -1));
-        let s = clip_sheet(3, 2, &solid, &flags).expect("solid");
-        assert!(s.iter().all(|&t| t == 3 * 512 - 1));
-        for m in [0, 2] {
-            let c = svet_world::lod::ClipChunk::Uniform(m);
-            assert!(clip_sheet(1, 0, &c, &flags).is_none(), "material {m}");
-        }
-    }
-
-    /// A full chunk's sheet is the highest opaque voxel per two-voxel cell; a level-1 mip
-    /// cell counts to its top voxel.
-    #[test]
-    fn a_sheet_is_the_top_of_its_opaque_voxels() {
-        let solid = Brick::Uniform(1);
-        let air = Brick::Uniform(0);
-        let opaque = [false, true];
-        // Bricks below z 3 solid, and one voxel column (x 5, y 9) up to local z 40.
-        let tall = Brick::from_fn(|p| if p[0] == 5 && p[1] == 1 { 1 } else { 0 });
-        let bricks: Vec<Brick> = (0..512)
-            .map(|i| {
-                let (bx, by, bz) = (i % 8, (i / 8) % 8, i / 64);
-                if bz < 3 {
-                    solid.clone()
-                } else if bx == 0 && by == 1 && bz <= 4 {
-                    tall.clone()
-                } else {
-                    air.clone()
-                }
-            })
-            .collect();
-        let layers = |b: &Brick| opaque_layers(b, &opaque, |_| [0; 8]);
-        let s = sheet_of(8, 1, |i| &bricks[i], layers).expect("solid");
-        assert_eq!(s[0], 23);
-        assert_eq!(s[(5 / 2 + COLUMN_CELLS * (9 / 2)) as usize], 39);
-        assert_eq!(
-            s[(4 / 2 + COLUMN_CELLS * (9 / 2)) as usize],
-            39,
-            "x 4 and 5 share a cell"
-        );
-        assert_eq!(s[(6 / 2 + COLUMN_CELLS * (9 / 2)) as usize], 23);
-        let mips: Vec<Brick> = (0..64)
-            .map(|i| {
-                if i / 16 == 0 {
-                    solid.clone()
-                } else {
-                    air.clone()
-                }
-            })
-            .collect();
-        let m = sheet_of(4, 2, |i| &mips[i], layers).expect("solid");
-        assert!(
-            m.iter().all(|&t| t == 15),
-            "level 1 mip cells 0..8 reach voxel 15"
-        );
-        assert!(sheet_of(8, 1, |_| &air, layers).is_none());
-    }
-
-    /// Sheets over a window of `side` x `side` columns and `wz` chunks: in each column the
-    /// chunks at z 2 and 3 hold a seeded height per cell (some cells empty), the rest none.
-    fn window_sheets(side: i32, wz: i32) -> HashMap<ChunkCoord, Sheet> {
-        let mut h = 0x9e37_79b9_7f4a_7c15u64;
-        let mut next = move || {
-            h ^= h << 13;
-            h ^= h >> 7;
-            h ^= h << 17;
-            h
-        };
-        let mut sheets = HashMap::new();
-        for y in 0..side {
-            for x in 0..side {
-                for z in [2, 3].into_iter().filter(|&z| z < wz) {
-                    let mut s: Sheet = Box::new([SHEET_NONE; SHEET_CELLS]);
-                    for t in s.iter_mut() {
-                        let r = next();
-                        if r % 5 != 0 {
-                            *t = (r % 64) as u8;
-                        }
-                    }
-                    sheets.insert(ChunkCoord([x - side / 2, y - side / 2, z]), s);
-                }
-            }
-        }
-        sheets
-    }
-
-    /// A column's tile holds each cell's top as the per-cell lookup finds it: the highest
-    /// chunk whose sheet tops the cell, `COLUMN_NONE` in a column with no sheet.
-    #[test]
-    fn a_tile_is_every_cells_top() {
-        let sheets = window_sheets(4, 6);
-        let mut texels = [0; SHEET_CELLS];
-        for c in [[-2, -2], [0, 1], [1, 1], [7, 7]] {
-            tile_of(&sheets, c, 0..6, &mut texels);
-            for (i, &t) in texels.iter().enumerate() {
-                assert_eq!(t, top_of(&sheets, c, i, 0..6), "column {c:?} cell {i}");
-            }
-        }
-        tile_of(&sheets, [0, 0], 0..6, &mut texels);
-        assert!(
-            texels.iter().any(|&t| t >= 3 * 64),
-            "chunk 3's sheet tops cells"
-        );
-        assert!(
-            texels.iter().any(|&t| (2 * 64..3 * 64).contains(&t)),
-            "chunk 2's shows under chunk 3's empty cells"
-        );
-        tile_of(&sheets, [7, 7], 0..6, &mut texels);
-        assert!(texels.iter().all(|&t| t == COLUMN_NONE));
-    }
-
-    /// Over a seeded sequence of sheets set and removed, window moves (each leaving chunk's
-    /// sheet dropped, as the mirror drops it) and flushes, every window column's lowest top
-    /// equals the one read from the sheets at every step, and after each flush every window
-    /// column answers from its flushed tile.
-    #[test]
-    fn the_flushed_lowest_top_is_the_sheets_one() {
-        let (tiles, wz) = ([4, 3], 4);
-        let mut map = ColumnSheets::new(tiles);
-        let mut min = [0, 0, 0];
-        let mut h = 0x2545_f491_4f6c_dd1du64;
-        let mut next = move |n: u64| {
-            h ^= h << 13;
-            h ^= h >> 7;
-            h ^= h << 17;
-            (h % n) as i32
-        };
-        let size = [tiles[0], tiles[1], wz];
-        let (mut flushes, mut cached) = (0, 0);
-        for step in 0..1_000 {
-            let op = next(10);
-            match op {
-                0..=4 => {
-                    let c = ChunkCoord([0, 1, 2].map(|a| min[a] + next(size[a] as u64)));
-                    let sheet = (next(4) != 0).then(|| {
-                        let mut s: Sheet = Box::new([SHEET_NONE; SHEET_CELLS]);
-                        let fill = next(4);
-                        for t in s.iter_mut() {
-                            if next(4) < fill {
-                                *t = next(64) as u8;
-                            }
-                        }
-                        s
-                    });
-                    map.put_sheet(c, sheet);
-                }
-                5 => {
-                    let c = ChunkCoord([0, 1, 2].map(|a| min[a] + next(size[a] as u64)));
-                    map.remove(c);
-                }
-                6 => {
-                    min[next(3) as usize] += next(3) - 1;
-                    let leaving: Vec<ChunkCoord> = map
-                        .sheets
-                        .keys()
-                        .filter(|c| (0..3).any(|a| c.0[a] < min[a] || c.0[a] >= min[a] + size[a]))
-                        .copied()
-                        .collect();
-                    for c in leaving {
-                        map.remove(c);
-                    }
-                }
-                _ => {
-                    map.flush_with(min, size, |_, _, _, _| {});
-                    flushes += 1;
-                }
-            }
-            let z = min[2]..min[2] + wz;
-            for y in min[1]..min[1] + tiles[1] {
-                for x in min[0]..min[0] + tiles[0] {
-                    let col = [x, y];
-                    let held = map.held[map.slot(col)] == Some(col) && !map.dirty.contains(&col);
-                    cached += usize::from(held);
-                    assert_eq!(
-                        map.lowest_top(col, z.clone()),
-                        map.lowest_of(col, z.clone()),
-                        "step {step}: column {col:?}"
-                    );
-                    if op >= 7 {
-                        assert!(held, "step {step}: column {col:?} answers from its tile");
-                    }
-                }
-            }
-        }
-        assert!(flushes > 100, "{flushes} flushes");
-        assert!(cached > 4_000, "{cached} answers from a flushed tile");
-    }
-
-    /// The streamed window's first flush computes every column's tile (the defaults' side is
-    /// 57 chunks); a tile costs at most a lookup per chunk of its column, not one per cell and
-    /// chunk (the per-cell lookup took 48 s of the outdoor start's first sync on lavapipe's
-    /// debug run): the lookups are counted, the wall time only printed.
-    #[test]
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "the test prints the tiles' wall time"
-    )]
-    fn the_first_flush_of_the_streamed_window_is_cheap() {
-        let (side, wz) = (57, 57);
-        let sheets = window_sheets(side, wz);
-        let mut texels = [0; SHEET_CELLS];
-        let mut topped = 0usize;
-        let mut lookups = 0usize;
-        let t = std::time::Instant::now();
-        for y in 0..side {
-            for x in 0..side {
-                let get = |c: ChunkCoord| {
-                    lookups += 1;
-                    sheets.get(&c)
-                };
-                tile_by(get, [x - side / 2, y - side / 2], 0..wz, &mut texels);
-                topped += texels.iter().filter(|&&v| v != COLUMN_NONE).count();
-            }
-        }
-        let ms = t.elapsed().as_secs_f64() * 1e3;
-        let chunks = (side * side * wz) as usize;
-        println!(
-            "{} tiles in {ms:.1} ms, {topped} cells topped, {lookups} lookups of {chunks} chunks",
-            side * side
-        );
-        assert!(topped > 0);
-        assert!(
-            lookups <= chunks,
-            "the window's tiles took {lookups} lookups, over one per chunk ({chunks}; one per \
-             cell and chunk would be {})",
-            chunks * SHEET_CELLS
-        );
-    }
-}
+#[path = "columns_tests.rs"]
+mod tests;

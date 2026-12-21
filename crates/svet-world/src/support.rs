@@ -21,8 +21,8 @@ use crate::coarse::{CellCoord, CoarseCell, CoarseGrid};
 use crate::coords::{
     BRICK_EDGE, CHUNK_BRICKS, CHUNK_EDGE_BRICKS, ChunkCoord, VoxelCoord, local_of_index,
 };
-use crate::material::{AIR, MaterialId};
-use crate::store::{World, read};
+use crate::material::{AIR, MaterialId, MaterialTable};
+use crate::store::{ChunkMap, ChunkReader, World, read};
 use crate::tally::Tally;
 
 /// What holds a cell up.
@@ -153,12 +153,14 @@ static OUTSIDE: [CoarseCell; CHUNK_BRICKS] = [CoarseCell {
 
 /// Cell lookups with the chunk resolved once: per chunk, the grid's cells when both the grid
 /// and the world hold it, `OUTSIDE` for a chunk outside a non-empty extent, `None` (unknown)
-/// otherwise.
+/// otherwise. When `has_liquid` is set, cells with enough solid voxels are filtered against
+/// the brick so `LIQUID` voxels never count as load-bearing or anchor material.
 struct Cells<'g> {
     grid: &'g CoarseGrid,
     world: &'g World,
     chunks: HashMap<ChunkCoord, Option<&'g [CoarseCell; CHUNK_BRICKS]>>,
     last: Option<(ChunkCoord, Option<&'g [CoarseCell; CHUNK_BRICKS]>)>,
+    liquid_cache: CellMap<CoarseCell>,
 }
 
 impl<'g> Cells<'g> {
@@ -168,10 +170,17 @@ impl<'g> Cells<'g> {
             world,
             chunks: HashMap::new(),
             last: None,
+            liquid_cache: CellMap::default(),
         }
     }
 
-    fn get(&mut self, c: CellCoord) -> Seen {
+    fn get(
+        &mut self,
+        c: CellCoord,
+        solid_min: u16,
+        mats: &MaterialTable,
+        reader: &mut Option<ChunkReader<'_>>,
+    ) -> Seen {
         let (chunk, slot) = c.split();
         let cells = match self.last {
             Some((k, cells)) if k == chunk => cells,
@@ -187,21 +196,74 @@ impl<'g> Cells<'g> {
                 cells
             }
         };
-        cells.map_or(Seen::Unknown, |cells| Seen::Cell(cells[slot]))
+        let Some(cells) = cells else {
+            return Seen::Unknown;
+        };
+        let raw = cells[slot];
+        if !mats.has_liquid() || raw.solid < solid_min {
+            return Seen::Cell(raw);
+        }
+        if let Some(&cached) = self.liquid_cache.get(&CellKey(c)) {
+            return Seen::Cell(cached);
+        }
+        let filtered = reader
+            .as_mut()
+            .and_then(|r| r.brick(c).ok())
+            .map_or(raw, |brick| non_liquid_cell(brick, mats));
+        self.liquid_cache.insert(CellKey(c), filtered);
+        Seen::Cell(filtered)
+    }
+}
+
+/// Like [`CoarseCell::of`], ignoring [`MaterialFlags::LIQUID`](crate::MaterialFlags::LIQUID)
+/// voxels so water never holds structures up or counts as an anchor material.
+fn non_liquid_cell(brick: &Brick, mats: &MaterialTable) -> CoarseCell {
+    match brick {
+        Brick::Uniform(AIR) => CoarseCell::default(),
+        Brick::Uniform(m) => {
+            if mats.is_liquid(*m) {
+                CoarseCell::default()
+            } else {
+                CoarseCell {
+                    solid: 512,
+                    dominant: *m,
+                }
+            }
+        }
+        Brick::Full(p) => {
+            let mut cell = CoarseCell::default();
+            let mut best = 0;
+            p.counts_under(&[u64::MAX; 8], &mut |m, n| {
+                if mats.is_liquid(m) {
+                    return;
+                }
+                cell.solid += n as u16;
+                if n > best {
+                    best = n;
+                    cell.dominant = m;
+                }
+            });
+            cell
+        }
     }
 }
 
 /// The anchor rules that need the cell itself: an indestructible dominant material, the
 /// extent's faces, the caller's list (sorted, for a binary search).
 struct AnchorRules<'a> {
-    world: &'a World,
+    materials: &'a MaterialTable,
     /// Inclusive cell bounds of the extent when its faces anchor.
     faces: Option<([i64; 3], [i64; 3])>,
     explicit: Vec<CellCoord>,
 }
 
 impl<'a> AnchorRules<'a> {
-    fn new(world: &'a World, params: &SupportSettings, anchors: &Anchors<'_>) -> Self {
+    fn new(
+        world: &World,
+        materials: &'a MaterialTable,
+        params: &SupportSettings,
+        anchors: &Anchors<'_>,
+    ) -> Self {
         let e = world.extent();
         let ce = i64::from(CHUNK_EDGE_BRICKS);
         let faces = (params.boundary_anchors && !e.is_empty()).then(|| {
@@ -214,14 +276,14 @@ impl<'a> AnchorRules<'a> {
         explicit.sort_unstable();
         explicit.dedup();
         Self {
-            world,
+            materials,
             faces,
             explicit,
         }
     }
 
     fn holds(&self, c: CellCoord, cell: CoarseCell) -> bool {
-        self.world.materials.is_indestructible(cell.dominant)
+        self.materials.is_indestructible(cell.dominant)
             || self.faces.is_some_and(|(lo, hi)| {
                 (0..3).any(|k| i64::from(c.0[k]) == lo[k] || i64::from(c.0[k]) == hi[k])
             })
@@ -254,8 +316,11 @@ pub fn find_unsupported_with_stats(
     anchors: &Anchors<'_>,
     changed: &[CellCoord],
 ) -> (Vec<Region>, u64) {
+    let map: std::sync::RwLockReadGuard<'_, ChunkMap> = read(&world.store.chunks);
+    let mats = read(&world.materials);
+    let mut reader = mats.has_liquid().then(|| ChunkReader::new(&map));
     let mut cells = Cells::new(world, grid);
-    let rules = AnchorRules::new(world, params, anchors);
+    let rules = AnchorRules::new(world, &mats, params, anchors);
     let cap = usize::try_from(params.max_region).unwrap_or(usize::MAX);
 
     let mut candidates: Vec<CellCoord> = Vec::with_capacity(changed.len() * 7);
@@ -277,7 +342,7 @@ pub fn find_unsupported_with_stats(
         if settled.contains_key(&CellKey(start)) {
             continue;
         }
-        let Seen::Cell(cell) = cells.get(start) else {
+        let Seen::Cell(cell) = cells.get(start, params.solid_min, &mats, &mut reader) else {
             continue;
         };
         if cell.solid < params.solid_min {
@@ -304,7 +369,7 @@ pub fn find_unsupported_with_stats(
                     supported = true;
                     break 'flood;
                 }
-                let Seen::Cell(ncell) = cells.get(n) else {
+                let Seen::Cell(ncell) = cells.get(n, params.solid_min, &mats, &mut reader) else {
                     supported = true;
                     break 'flood;
                 };
@@ -327,7 +392,7 @@ pub fn find_unsupported_with_stats(
         if !supported {
             let mut region = order.clone();
             region.sort_unstable();
-            let (counts, aabb) = measure(world, &region);
+            let (counts, aabb) = measure(&map, &mats, &region);
             out.push(Region {
                 cells: region,
                 counts,
@@ -340,12 +405,14 @@ pub fn find_unsupported_with_stats(
 
 /// Per-material solid voxel counts (ascending by material) and the inclusive bounds of the
 /// solid voxels of the bricks of `cells` (ascending); the cells' own bounds when no voxel is
-/// solid. Bricks in chunks that are not resident count as air.
+/// solid. Bricks in chunks that are not resident count as air; `LIQUID` voxels are ignored.
 fn measure(
-    world: &World,
+    map: &ChunkMap,
+    mats: &MaterialTable,
     cells: &[CellCoord],
 ) -> (Vec<(MaterialId, u32)>, (VoxelCoord, VoxelCoord)) {
-    let mut tally = Tally::new(world.materials.len());
+    let has_liquid = mats.has_liquid();
+    let mut tally = Tally::new(mats.len());
     let be = BRICK_EDGE;
     let be64 = i64::from(be);
     let mut i = 0;
@@ -355,13 +422,16 @@ fn measure(
             .iter()
             .take_while(|c| c.split().0 == chunk_coord)
             .count();
-        if let Some(chunk) = world.store.get(chunk_coord) {
-            let chunk = read(&chunk);
+        if let Some(chunk) = map.get(&chunk_coord) {
+            let chunk = read(chunk);
             for &c in &cells[i..i + run] {
                 let min = c.0.map(|v| i64::from(v) * be64);
                 match chunk.brick(c.split().1) {
                     Brick::Uniform(AIR) => {}
                     Brick::Uniform(m) => {
+                        if has_liquid && mats.is_liquid(*m) {
+                            continue;
+                        }
                         tally.count(*m, 512);
                         tally.bound(min, min.map(|v| v + be64 - 1));
                     }
@@ -370,7 +440,7 @@ fn measure(
                         p.decode(&mut v);
                         let (mut lo, mut hi) = ([be; 3], [-1; 3]);
                         for (idx, &m) in v.iter().enumerate() {
-                            if m == AIR {
+                            if m == AIR || (has_liquid && mats.is_liquid(m)) {
                                 continue;
                             }
                             tally.count(m, 1);

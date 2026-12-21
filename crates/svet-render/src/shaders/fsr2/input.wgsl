@@ -16,18 +16,22 @@
 //                                        transparency-and-composition mask in y (zero), and
 //                                        in z 1 where the hit lies in an edit box dilated by
 //                                        one voxel (the depth-clip pass's edit flag)
+//   8  storage, read     liquid_rec_in   per-pixel liquid surface record (ADR-0029), read only
+//                                        when `LIGHTING2_LIQUID` is set
 //
 // Motion: where the hit of pixel `px` was in the frame before (`prev_world`: a moved entity
-// part's voxel through the part's transform of the frame before, any other hit where it is)
-// reprojected through the previous view as if both frames' rays went through their pixels'
-// centres (`reproject_centered`), less the pixel's centre, over the internal size; a miss
-// reprojects its ray direction (rotation only); a point behind the previous view moves off
-// screen. When the previous view is this frame's view (jitter aside) the motion is 0 exactly
-// at every pixel but a moved part's.
+// part's voxel through the part's transform of the frame before, any other hit where it is;
+// for an optical liquid pixel, the water surface point `o + d * t_s` rather than the refracted
+// underwater floor) reprojected through the previous view as if both frames' rays went through
+// their pixels' centres (`reproject_centered`), less the pixel's centre, over the internal
+// size; a miss reprojects its ray direction (rotation only); a point behind the previous view
+// moves off screen. When the previous view is this frame's view (jitter aside) the motion is 0
+// exactly at every pixel but a moved part's.
 //
 // Reactive: the larger of a translucent layer's `1 - transmittance` times
-// `in_tuning.reactive_translucent` (capped at 1) and 1 where the hit lies in an edit box
-// dilated by one voxel. A light change is FSR's rectification's to take.
+// `in_tuning.reactive_translucent` (capped at 1), a liquid surface reactive weight on liquid
+// pixels, and 1 where the hit lies in an edit box dilated by one voxel. A light change is
+// FSR's rectification's to take.
 
 @group(2) @binding(0) var in_pos: texture_2d<f32>;
 @group(2) @binding(1) var in_info: texture_2d<u32>;
@@ -47,9 +51,18 @@ struct Fsr2InputTuning {
 @group(2) @binding(5) var depth_out: texture_storage_2d<r32float, write>;
 @group(2) @binding(6) var motion_out: texture_storage_2d<rg32float, write>;
 @group(2) @binding(7) var reactive_out: texture_storage_2d<rgba8unorm, write>;
+@group(2) @binding(8) var<storage, read> liquid_rec_in: array<vec4<u32>>;
 
 // A motion that leaves the screen: FSR finds no history there.
 const OFF_SCREEN: vec2<f32> = vec2<f32>(-4.0, -4.0);
+// Liquid surface reactive mask weight (scaled by `reactive_translucent`), balancing wave and
+// reflection responsiveness against still-camera FSR 2 stability (ADR-0029). When submerged
+// looking up at the undulating ceiling (`lrec.submerged && lrec.t_s > 0.0`), wave tilt shifts
+// refracted cliffs and TIR ripples by many pixels per frame, so use a higher reactive weight
+// to avoid trailing ghost frames.
+const LIQUID_REACTIVE: f32 = 0.25;
+const SUBMERGED_LIQUID_REACTIVE: f32 = 0.85;
+
 // Whether `a` is `b` but for the jitter: the same eye, basis, frustum and rectangle.
 fn same_view(a: View, b: View) -> bool {
     return all(a.origin == b.origin) && all(a.right == b.right) && all(a.up == b.up)
@@ -72,21 +85,55 @@ fn fsr2_input(@builtin(global_invocation_id) gid: vec3<u32>) {
     var reactive = 0.0;
     var edit = 0.0;
     let still = same_view(v, prev);
-    if (rec.found) {
-        let z = dot(rec.p - v.origin, v.fwd);
-        depth = in_tuning.near / max(z, 1e-6);
-        if (!still || entity_moved(rec)) {
-            let q = reproject_centered(prev, v.jitter, prev_world(rec));
+    var liquid_surf = false;
+    var p_surf = vec3<f32>(0.0);
+    if ((params.lighting2 & LIGHTING2_LIQUID) != 0u) {
+        let lrec = unpack_liquid_rec(liquid_rec_in[gid.y * params.size.x + gid.x]);
+        if (lrec.present && (!lrec.submerged || lrec.t_s > 0.0)) {
+            liquid_surf = true;
+            let ray = pixel_ray(gid.xy);
+            p_surf = ray.o + ray.d * lrec.t_s;
+            let z = dot(p_surf - v.origin, v.fwd);
+            depth = in_tuning.near / max(z, 1e-6);
+            if (!still) {
+                let q = reproject_centered(prev, v.jitter, p_surf);
+                motion = select(
+                    (q - (vec2<f32>(px) + 0.5)) / vec2<f32>(params.size),
+                    OFF_SCREEN,
+                    q.x < 0.0,
+                );
+            }
+            let liq_react = select(LIQUID_REACTIVE, SUBMERGED_LIQUID_REACTIVE, lrec.submerged);
+            reactive = max(reactive, min(1.0, liq_react * in_tuning.reactive_translucent));
+        }
+    }
+    if (!liquid_surf) {
+        if (rec.found) {
+            let z = dot(rec.p - v.origin, v.fwd);
+            depth = in_tuning.near / max(z, 1e-6);
+            if (!still || entity_moved(rec)) {
+                let q = reproject_centered(prev, v.jitter, prev_world(rec));
+                motion = select((q - (vec2<f32>(px) + 0.5)) / vec2<f32>(params.size), OFF_SCREEN, q.x < 0.0);
+            }
+        } else if (!still) {
+            let d = pixel_ray(gid.xy).d;
+            let q = reproject_centered(prev, v.jitter, prev.origin + d);
             motion = select((q - (vec2<f32>(px) + 0.5)) / vec2<f32>(params.size), OFF_SCREEN, q.x < 0.0);
         }
-        if (in_edit(rec.p)) {
-            reactive = 1.0;
-            edit = 1.0;
+    }
+    // Check edit boxes in uniform control flow (not inside the divergent `liquid_surf` branches)
+    // so llvmpipe keeps `edits.boxes[2u * i]`'s descriptor uniform across shoreline workgroups.
+    if (edits.count > 0u) {
+        for (var i = 0u; i < edits.count; i++) {
+            let lo = vec3<f32>(edits.boxes[2u * i].xyz - 1);
+            let hi = vec3<f32>(edits.boxes[2u * i + 1u].xyz + 2);
+            if ((liquid_surf && all(p_surf >= lo) && all(p_surf <= hi))
+                || (rec.found && all(rec.p >= lo) && all(rec.p <= hi))) {
+                reactive = 1.0;
+                edit = 1.0;
+                break;
+            }
         }
-    } else if (!still) {
-        let d = pixel_ray(gid.xy).d;
-        let q = reproject_centered(prev, v.jitter, prev.origin + d);
-        motion = select((q - (vec2<f32>(px) + 0.5)) / vec2<f32>(params.size), OFF_SCREEN, q.x < 0.0);
     }
     if (rec.translucent) {
         let layer = textureLoad(in_layer, px, 0);

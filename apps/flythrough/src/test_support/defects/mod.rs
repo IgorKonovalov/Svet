@@ -229,6 +229,7 @@ pub fn fire_five(rig: &Rig, cam: &Camera, yaws: [f32; 5], down: f32) -> crate::l
         carry: false,
         color: 0,
         beacons: None,
+        voxel_size: rig.world.voxel_size(),
     };
     let eye = cam.position.to_array();
     let (fwd, _, _) = cam.basis();

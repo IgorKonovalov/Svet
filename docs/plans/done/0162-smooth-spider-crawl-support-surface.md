@@ -1,6 +1,6 @@
 # 0162: Smooth spider crawl support surface
 
-> **Status:** approved, 2026-12-19
+> **Status:** done, 2026-12-20 (PASS)
 > **Created:** 2026-12-19
 > **Milestone:** M3 and M6 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0050, ADR-0062
@@ -75,17 +75,22 @@ struct SupportEase {
 
 | phase | owner | state |
 |---|---|---|
-| 1: Headless hills crawl trace and jerk attribution | dev | not started |
-| 2: Fixed-point eased support surface and monotonic frame interpolation | dev | not started |
-| 3: Owner window on spiders crawling across hills | human | not started |
+| 1: Headless hills crawl trace and jerk attribution | dev | done |
+| 2: Fixed-point eased support surface and monotonic frame interpolation | dev | done |
+| 3: Owner window on spiders crawling across hills | human | done |
 
 ### Notes
 
+- Phase 1 test paths: `crates/svet-sim/tests/cpu/surface.rs` and `apps/flythrough/tests/cpu/wander.rs` (consolidated under `tests/cpu.rs` in both crates rather than standalone `crates/svet-sim/tests/surface.rs` / `apps/flythrough/tests/cpu.rs`).
+- Phase 2 pinned course hash updates: `crates/svet-sim/tests/cpu/course.rs` (`0x237e_2b6c_79ea_ce6a`) and `apps/flythrough/tests/cpu/wander.rs` (`0x7671_8431_50f9_6148`) re-blessed for fixed-point support easing. `apps/flythrough/src/entities/placed.rs` required no edits because Phase 1 proved `DisplayPose::between` and `Walkers::refresh_displays` are strictly monotonic on flat terrain; variable-rate monotonicity coverage was added in `apps/flythrough/src/entities/tick.rs`.
+
 ### Close triggers
 
-- **Public API changed:** none (or `SurfaceMover` tuning constants if exposed)
-- **Budget readings:** `docs/nfr.md` §8 `surface` bench and 64-spider tick reading on Ryzen 9 5900HS
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 3
+- **Public API changed:** none
+- **Budget readings:** `docs/nfr.md` §8 `cargo bench -p svet-sim --bench surface` on AMD Ryzen 9 5900HS (exclusive perf lock, uncapped `4683/4683 MHz`, loaded `2.54 -> 3.03`, commit `b5a45c1f`): `0.662 us` flat floor, `1.104 us` cube edge (`<= 20 us` budget met); 64-spider headless showcase reading remains tracked as an owed uncapped re-read in `docs/nfr.md` §8
+- **Tip check:** exit 0 on `8d8fc507` (post-`main` merge): workspace `--profile gate` `2233/2233` passed (`0` over `60 s`, `1560.2s`), `-p svet-editor --profile gate` (`16/16`), `--sole --since main` (`7/7`), `--workspace --no-default-features`, doctests (`workspace` + `svet-world`), `clippy`, `fmt`, `deny`, `check-determinism.mjs`, `check-budgets.mjs` (`+0` knobs), `ci-cheap.mjs` (`22/22`)
+- **Outstanding `human` phases:** none (Phase 3 PASS on 2026-12-20, `live/session0162.log`)
 
 ## Followups
+
+- Reshoot / add an outdoor smooth-crawling spider shot for the README in [Plan 0157](0157-readme-redesign-and-post-polish-still-refresh.md) (owner note, Phase 3 window 2026-12-20).

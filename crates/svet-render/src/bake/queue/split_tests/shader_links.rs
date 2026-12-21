@@ -3,10 +3,8 @@
 //! written once; a landing on a running fade keeps two places, and a third link waits for the
 //! running fade's last frame.
 
-use super::keys_sun as sun;
 use super::shader_fade::{is_free, pool_word};
 use super::*;
-use crate::settings::KeyFar;
 
 const FAR: [i32; 3] = [2, 0, 0];
 
@@ -20,7 +18,6 @@ fn first_landing(lit: bool) -> (Rig, [u32; BRICK_WORDS], [u64; 4]) {
     rig.half.glow = true;
     if lit {
         rig.view.sky = crate::bake::job::BAKE_SKY_ON;
-        rig.view.key = crate::bake::bake_key_of(KeyFar::Baked, sun(10.0));
     }
     rig.until("chunks 0 and 1 settle", |r| {
         r.read().empty() && r.queue.shader_fades.len() == 0
@@ -131,9 +128,7 @@ fn a_first_landing_writes_its_parents_once() {
         assert_eq!(pool_word(&rig, first + w), 0, "word {w} after the fade");
     }
     let own = &rig.store.words[&FAR][SUMMARY_AT as usize..][..BRICK_WORDS];
-    let mut summary = *rig.store.light.summary(FAR).expect("FAR's summary");
-    // The block's sun stamp rides the summary's first key word in the block alone.
-    summary[KEY_WORD] = own[KEY_WORD];
+    let summary = *rig.store.light.summary(FAR).expect("FAR's summary");
     assert_eq!(&summary[..7], &own[..7], "the summary's values");
 }
 
@@ -172,7 +167,10 @@ fn two_links(
 fn flat(reads: &[ShaderRead]) -> Vec<f32> {
     let cell = |r: &ShaderRead| {
         let rgb = r.0.iter().flatten().copied();
-        rgb.chain(r.1.iter().flatten().copied()).collect::<Vec<_>>()
+        let tints = r.2.iter().flatten().copied();
+        rgb.chain(r.1.iter().copied())
+            .chain(tints)
+            .collect::<Vec<_>>()
     };
     reads.iter().flat_map(cell).collect()
 }
@@ -262,14 +260,18 @@ fn assert_starts_from_shown(rig: &Rig, chain: &[u32; BRICK_WORDS], coarse_at: u3
                 for (j, w) in want.iter().enumerate() {
                     let step = if j < 18 {
                         2f32.powi((block[c + j / 3] >> 27) as i32 - 24)
-                    } else {
+                    } else if j < 24 {
                         1.0
+                    } else if (j - 24) % 3 == 1 {
+                        1.0 / 15.0
+                    } else {
+                        1.0 / 7.0
                     };
                     let got = from[i + j];
                     assert!((got - w).abs() <= step, "cell {c} value {j}: {got} {w}");
                 }
             }
-            i += 30;
+            i += 42;
         }
     }
     assert_eq!(i, from.len());
@@ -337,21 +339,31 @@ fn a_landing_on_a_running_fade_starts_from_what_is_shown() {
 
     assert_starts_from_shown(&rig, &chain, coarse_at, shape);
 
-    // The sun turns: the three key re-bakes are read back 2 frames after the refinement.
-    rig.view.key = crate::bake::bake_key_of(KeyFar::Baked, sun(20.0));
+    // Queue whole re-bakes of all three chunks: read back 2 frames after the refinement.
+    let refaded_before = rig.read().stats().landings[LANDED_REFADED];
+    for c in [[0, 0, 0], [1, 0, 0], FAR] {
+        rig.queue.reach.insert(c);
+        rig.queue.touched.insert(c);
+    }
+    rig.queue.counted_idle = false;
+    rig.queue.quiet_until = rig.queue.steps;
     rig.step();
-    assert_eq!(rig.read().stats().keys_baked, 0);
+    assert_eq!(rig.read().stats().landings[LANDED_REFADED], refaded_before);
     rig.step();
     assert_eq!(rig.queue.shader_frame, coarse_at + 7);
     let s = rig.read().stats();
-    assert_eq!(s.keys_baked, 2, "chunks 0 and 1; FAR's waits");
+    assert_eq!(
+        s.landings[LANDED_REFADED] - refaded_before,
+        2,
+        "chunks 0 and 1; FAR's waits"
+    );
     assert_eq!(s.fade_held, 1);
     assert_eq!(rig.store.blocks[&FAR], fine);
     // Held through the refinement's last frame, shader frame FADE_AT - 1 + 15.
     while rig.queue.shader_frame < coarse_at + 5 + FADE - 1 {
         rig.step();
         assert_eq!(
-            rig.read().stats().keys_baked,
+            rig.read().stats().landings[LANDED_REFADED] - refaded_before,
             2,
             "{}",
             rig.queue.shader_frame
@@ -362,7 +374,11 @@ fn a_landing_on_a_running_fade_starts_from_what_is_shown() {
     rig.step();
     assert_eq!(rig.queue.shader_frame, coarse_at + 6 + 15, "FADE_AT + 15");
     let s = rig.read().stats();
-    assert_eq!(s.keys_baked, 3, "the held key re-bake lands");
+    assert_eq!(
+        s.landings[LANDED_REFADED] - refaded_before,
+        3,
+        "the held re-bake lands"
+    );
     assert_eq!((s.fade_held, s.fade_flattened), (1, 0), "counted once");
     let keyed = rig.store.blocks[&FAR];
     assert_ne!(keyed.0, fine.0);
@@ -730,17 +746,21 @@ fn a_fade_running_into_a_standing_frame_keeps_its_clock() {
     let (held, named) = pool_books(&rig);
     assert_eq!(held, named);
 
-    // The sun turns as the frame starts to stand: the key re-bakes land in standing steps.
+    // Queue whole re-bakes as the frame starts to stand: they land in standing steps.
     let (mut rig, coarse, fine, s) = refade_three_on();
     rig.half.hold = false;
-    rig.view.key = crate::bake::bake_key_of(KeyFar::Baked, sun(20.0));
+    for c in [[0, 0, 0], [1, 0, 0], FAR] {
+        rig.queue.reach.insert(c);
+        rig.queue.touched.insert(c);
+    }
+    rig.queue.counted_idle = false;
+    rig.queue.quiet_until = rig.queue.steps;
     let refaded = rig.read().stats().landings[LANDED_REFADED];
     for _ in 0..5 {
         step_at(&mut rig, s + 3);
     }
     rig.half.hold = true;
     let st = rig.read().stats();
-    assert_eq!(st.keys_baked, 3, "the three chunks' key re-bakes");
     assert_eq!(st.landings[LANDED_REFADED], refaded + 3);
     assert_eq!((st.fade_held, st.fade_flattened), (0, 0));
     let keyed = rig.store.blocks[&FAR];

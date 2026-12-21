@@ -133,6 +133,24 @@ pub fn layers(frame: &Frame) -> &wgpu::Texture {
     &frame.targets.layer
 }
 
+/// The optical liquid pass's additive radiance target (`rgba16float`, pre-exposed reflected +
+/// in-scattered light; ADR-0029), `None` on dry worlds whose liquid targets are unallocated.
+pub fn liquid_add(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame.liquid.targets().map(|t| &t.add)
+}
+
+/// The optical liquid pass's multiplicative transmittance target (`rgba16float`: `(1 - F) * T`
+/// in rgb, surface `t` in a or `-1` on dry pixels; ADR-0029), `None` on dry worlds.
+pub fn liquid_mul(frame: &Frame) -> Option<&wgpu::Texture> {
+    frame.liquid.targets().map(|t| &t.mul)
+}
+
+/// The hit pass's per-pixel liquid record buffer (`16 B/px` `vec4<u32>`; ADR-0029), `None` on
+/// dry worlds.
+pub fn liquid_rec(frame: &Frame) -> Option<&wgpu::Buffer> {
+    frame.liquid.targets().map(|t| &t.rec)
+}
+
 /// The hit positions the lighting passes read, the next or last encode's: the pixels of
 /// [`irradiance`], [`accumulated`] and [`filtered`].
 pub fn light_hit_positions(frame: &Frame) -> &wgpu::Texture {
@@ -252,15 +270,6 @@ pub fn last_encoded_flags(frame: &Frame) -> (u32, u32) {
         h.load(std::sync::atomic::Ordering::Relaxed),
         l.load(std::sync::atomic::Ordering::Relaxed),
     )
-}
-
-/// Whether the last encode's hit pass took its pipeline with the far hit's horizon walk
-/// (`FAR_WALK`): while some sun cell of a placed layer is never computed.
-pub fn hit_walks(frame: &Frame) -> bool {
-    frame
-        .state
-        .hit_walk
-        .load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Each pipeline the frame's start-up builds have created so far (its creation, then

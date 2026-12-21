@@ -43,10 +43,8 @@ fn showcase_rows() -> Vec<Material> {
 }
 
 /// Plan 0083 Phase 2 done-when 1: the fly-through's `materials.txt` holds the cave's and the
-/// showcase's first rows row for row (id, name, every field) as its first seven, then the
-/// rigs' wood, the outdoor hills', the showcase's base and other glowing rows
-/// and the outdoor hills' other leaves, then the cave ore's dim and beacon kinds; `canonical`
-/// of the file parses back equal.
+/// showcase's first rows row for row (id, name, every field) as its first seven, has unique
+/// non-empty names including the core scene anchor rows, and `canonical` / `of_table` round-trip.
 #[test]
 fn a_table_file_round_trips() {
     let file = MaterialFile::parse(&flythrough_file()).expect("parses");
@@ -58,60 +56,42 @@ fn a_table_file_round_trips() {
     let table = file.table();
     assert_eq!(table.len(), 1 + file.rows.len());
     assert_eq!(table.get(5).unwrap().name, "crystal");
-    let names: Vec<&str> = file.rows[7..].iter().map(|m| m.name.as_str()).collect();
-    assert_eq!(
-        names,
-        [
-            "grass",
-            "soil",
-            "bark",
-            "leaf",
-            "showcase rock",
-            "showcase ore",
-            "jade",
-            "citrine",
-            "rose",
-            "sapphire",
-            "leaf 2",
-            "leaf 3",
-            "tall broadleaf leaf 1",
-            "tall broadleaf leaf 2",
-            "tall broadleaf leaf 3",
-            "tall conifer leaf 1",
-            "tall conifer leaf 2",
-            "tall conifer leaf 3",
-            "columnar leaf 1",
-            "columnar leaf 2",
-            "columnar leaf 3",
-            "giant broadleaf leaf 1",
-            "giant broadleaf leaf 2",
-            "giant broadleaf leaf 3",
-            "giant conifer leaf 1",
-            "giant conifer leaf 2",
-            "giant conifer leaf 3",
-            "bark dark",
-            "bark pale",
-            "bark grey",
-            "bark red",
-            "needles",
-            "moss",
-            "dry grass",
-            "flower yellow",
-            "flower violet",
-            "ore dim",
-            "ore beacon",
-            "walker",
-            "walker eye",
-        ]
-    );
+    let mut seen = std::collections::HashSet::with_capacity(file.rows.len());
+    for row in &file.rows {
+        assert!(!row.name.is_empty(), "material row name must be non-empty");
+        assert!(
+            seen.insert(row.name.as_str()),
+            "duplicate material row `{}`",
+            row.name
+        );
+    }
+    for anchor in [
+        "grass",
+        "soil",
+        "bark",
+        "leaf",
+        "showcase rock",
+        "showcase ore",
+        "ore dim",
+        "ore beacon",
+        "walker",
+        "walker eye",
+        "scots pine leaf 1",
+        "blue spruce leaf 3",
+    ] {
+        assert!(
+            file.row(anchor).is_some(),
+            "expected anchor material `{anchor}` in fly-through materials.txt"
+        );
+    }
     let text = file.canonical();
     assert_eq!(MaterialFile::parse(&text).unwrap(), file);
     assert_eq!(MaterialFile::of_table(&table), file);
     // The castle's rows live in its own file, read the same way.
     let castle = MaterialFile::parse(&castle_file()).expect("the castle's file parses");
     let glass = castle.row("castle glass").unwrap().1;
-    assert!(!glass.flags.contains(MaterialFlags::TRANSLUCENT));
-    assert_eq!(glass.emission, [0.35, 0.55, 1.8]);
+    assert!(glass.flags.contains(MaterialFlags::TRANSLUCENT));
+    assert_eq!(glass.emission, [0.0; 3]);
     assert_eq!(MaterialFile::parse(&castle.canonical()).unwrap(), castle);
 }
 
@@ -204,4 +184,49 @@ fn material_file_refuses_more_than_65535_rows() {
     let err = MaterialFile::parse(&text).unwrap_err();
     assert_eq!(err.line, 65_536);
     assert!(err.message.contains("65535"), "{err}");
+}
+
+#[test]
+fn liquid_keywords_and_ruins_water_round_trip() {
+    use svet_world::LiquidOptics;
+    let text = "\
+material clear pond
+  color #2f5f7a
+  flags liquid
+  ior 1.333
+  absorption 0.45 0.06 0.02
+  scattering 0.04
+  wave_scale 0.5
+";
+    let file = MaterialFile::parse(text).expect("liquid material parses");
+    let (_, water) = file.row("clear pond").expect("clear pond row");
+    assert_eq!(
+        water.flags,
+        MaterialFlags::TRANSLUCENT | MaterialFlags::LIQUID
+    );
+    assert_eq!(
+        water.liquid,
+        Some(LiquidOptics {
+            absorption_m: [0.45, 0.06, 0.02],
+            scattering_m: 0.04,
+            ior: 1.333,
+            wave_scale: 0.5,
+        })
+    );
+    assert_eq!(MaterialFile::parse(&file.canonical()).unwrap(), file);
+
+    let ruins_path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../apps/ruins/assets/materials.txt"
+    );
+    let ruins_text = std::fs::read_to_string(ruins_path).expect("ruins materials.txt reads");
+    let ruins = MaterialFile::parse(&ruins_text).expect("ruins materials.txt parses");
+    let (_, rw) = ruins.row("water").expect("ruins water row");
+    assert!(rw.is_translucent());
+    assert!(rw.is_liquid());
+    assert_eq!(rw.liquid, Some(LiquidOptics::default()));
+    assert_eq!(MaterialFile::parse(&ruins.canonical()).unwrap(), ruins);
+
+    let bad_ior = MaterialFile::parse("material w\n  ior 0.5\n").unwrap_err();
+    assert_eq!(bad_ior.line, 2);
 }

@@ -2,19 +2,19 @@
   "_about": "Knob caps read by scripts/check-budgets.mjs, set at the 2026-12-04 counts and set again at Plan 0133's close (2026-12-13) to the counts its removals left and at Plan 0136's close (2026-12-13) to its; line growth is read weekly with scripts/loc.mjs, not capped. A raise lifts cap and adds \"raised\": \"<date> <reason>, <who>\"; see the script header.",
   "budgets": {
     "flythrough flags": {
-      "base": 172,
-      "cap": 176,
-      "raised": "2026-12-19 Plans 0127 (+2: --grass, --wind) and 0174 (+1: --foliage-detail) knob-growth lines (slotted after Plan 0158 removes 12-16 flags; +1 from Plan 0146 --take retained), owner; base and cap lowered 2026-12-19 by 15 at Plan 0168 (4 in Phase 1, 11 in Phase 3)"
+      "base": 167,
+      "cap": 175,
+      "raised": "2026-12-19 Plans 0127 (+2: --grass, --wind) and 0174 (+1: --foliage-detail) knob-growth lines (slotted after Plan 0158 removes 12-16 flags; +1 from Plan 0146 --take retained), owner; base and cap lowered 2026-12-19 by 15 at Plan 0168 (4 in Phase 1, 11 in Phase 3), and 2026-12-20 by 4 at Plan 0156 Phase 3 (--penumbra, --key-far, --key-far-mix, --key-cover); 2026-12-20 Plan 0180's knob-growth line (+1: --volumetrics), owner; 2026-12-21 Plans 0034 (+1: --water-reflection) and 0037 (+1: --moon-phase) knob-growth lines, owner; base and cap lowered 2026-12-21 by 1 at Plan 0159 Phase 4 (--tree-form removed); 2026-12-21 Plan 0036's knob-growth line (+1: --weather), owner"
     },
     "render settings rows": {
-      "base": 84,
-      "cap": 90,
-      "raised": "2026-12-19 Plans 0127 (+5: grass, wind.*) and 0174 (+1: foliage_detail) knob-growth lines (slotted after Plan 0158 removes 14-18 rows), owner"
+      "base": 79,
+      "cap": 88,
+      "raised": "2026-12-19 Plans 0127 (+5: grass, wind.*) and 0174 (+1: foliage_detail) knob-growth lines (slotted after Plan 0158 removes 14-18 rows), owner; base and cap lowered 2026-12-20 by 5 at Plan 0156 Phase 3; 2026-12-20 Plan 0180's knob-growth line (+1: volumetrics), owner; 2026-12-21 Plan 0034 (+1: water_reflection) knob-growth line, owner; 2026-12-21 Plan 0036's knob-growth line (+1: weather), owner"
     },
     "Lighting fields": {
-      "base": 31,
-      "cap": 31,
-      "raised": "2026-12-12 Plan 0140's knob-growth line (Lighting::entity_sun_shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 40 and 43 to its count and that line, 2026-12-15 by the flag-removal chore from 36 and 37 to its count, 33, 2026-12-16 by the unpicked-arms chore to 32, and 2026-12-17 at Plan 0145 Phase 6 to its count, 31 (Lighting::no_record_hold left)"
+      "base": 26,
+      "cap": 26,
+      "raised": "2026-12-12 Plan 0140's knob-growth line (Lighting::entity_sun_shadow), owner; base and cap lowered 2026-12-13 at Plan 0133's close from 40 and 43 to its count and that line, 2026-12-15 by the flag-removal chore from 36 and 37 to its count, 33, 2026-12-16 by the unpicked-arms chore to 32, 2026-12-17 at Plan 0145 Phase 6 to its count, 31 (Lighting::no_record_hold left), and 2026-12-20 at Plan 0156 Phase 3 to 26 (penumbra, key_far, key_far_mix, key_step, key_cover retired)"
     },
     "AutoExposure fields": {
       "base": 11,

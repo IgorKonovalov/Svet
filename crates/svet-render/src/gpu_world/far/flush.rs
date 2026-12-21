@@ -4,6 +4,69 @@
 //! changed level sun-term tiles, and writes the absent marks.
 
 use super::*;
+use crate::gpu_world::columns::{COLUMN_CELLS, SHEET_CELLS};
+
+/// The clip levels' top opaque material tiles (Plan 0034 Fix 2): an `r16uint` array texture
+/// of three layers, mip 0 only, matching [`columns::level_texture`]'s wrapped `(W*32) x (W*32)`
+/// addressing. Lazily allocated only on liquid worlds with a far field (`+0 B` on dry worlds).
+fn level_material_texture(device: &wgpu::Device, edge: u32) -> wgpu::Texture {
+    let side = if edge > 0 {
+        edge * COLUMN_CELLS as u32
+    } else {
+        1
+    };
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("level column materials"),
+        size: wgpu::Extent3d {
+            width: side,
+            height: side,
+            depth_or_array_layers: 3,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R16Uint,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
+/// Writes one level tile of top opaque materials (`u16` `MaterialId`s) at column `col`'s
+/// wrapped place in layer `layer` of [`level_material_texture`] of edge `edge`.
+fn write_level_material_tile(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    edge: i32,
+    layer: u32,
+    col: [i32; 2],
+    mats: &[u16; SHEET_CELLS],
+) {
+    let origin = col.map(|c| (c.rem_euclid(edge) * COLUMN_CELLS) as u32);
+    let per = COLUMN_CELLS as u32;
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: origin[0],
+                y: origin[1],
+                z: layer,
+            },
+            aspect: wgpu::TextureAspect::All,
+        },
+        bytemuck::cast_slice(mats),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(per * 2),
+            rows_per_image: Some(per),
+        },
+        wgpu::Extent3d {
+            width: per,
+            height: per,
+            depth_or_array_layers: 1,
+        },
+    );
+}
 
 impl GpuWorld {
     /// [`GpuWorld::far_absent`] read from `far`'s table: an absent entry of the coarsest level
@@ -117,42 +180,64 @@ impl GpuWorld {
         self.write_marks(far);
     }
 
-    /// Writes level `k`'s column tile at `col` if it lies in the window: merges its clip chunks'
-    /// sheets, updates its absent mark, records the write in `SunTerms` and clears its level
-    /// store texels when its texels or mark changed. Returns whether a tile was written.
+    /// Flushes level `k`'s column tile at `col` if it lies in the window: merges its clip chunks'
+    /// sheets top-down, skips the GPU `level_columns` tile write when the merged top texels match
+    /// what is already in the wrapped slot (Plan 0161 Phase 3), updates its absent mark, and
+    /// notifies `SunTerms` / clears its level store texels only when the slot column, texels or
+    /// mark changed. Returns whether any GPU texture write ran (tile upload or store clear).
     fn flush_column(&mut self, far: &mut FarState, k: u8, col: [i32; 2], w: i32) -> bool {
         let l = usize::from(k) - 1;
         let min = far.min[l];
         if k > far.levels || !in_window([col[0], col[1], min[2]], min, w) {
             return false;
         }
-        let mut tile = [COLUMN_NONE; SHEET_CELLS];
-        if let Some(s) = far.sheets[l].get(&col) {
-            for sheet in s.values() {
-                for (t, v) in tile.iter_mut().zip(sheet.iter()) {
-                    *t = (*t).max(*v);
-                }
-            }
-            if s.is_empty() {
-                far.sheets[l].remove(&col);
-            }
+        if far.sheets[l].get(&col).is_some_and(BTreeMap::is_empty) {
+            far.sheets[l].remove(&col);
         }
-        columns::write_level_tile(&self.queue, &self.level_columns, w, l as u32, col, &tile);
         let marked = self.column_marked(far, k, col);
         let i = mark_slot(k, col, w);
-        if far.marks[i as usize] != u32::from(marked) {
+        let mark_changed = far.marks[i as usize] != u32::from(marked);
+        if mark_changed {
             far.marks[i as usize] = u32::from(marked);
             far.marks_dirty.push(i);
         }
-        if self.sun_terms().written_marked(
-            super::super::sun_term::SunTile { layer: k, col },
-            &tile,
-            marked,
-        ) {
-            columns::clear_level_store_tile(&self.queue, &self.level_store, w, l as u32, col);
+        let track_mats = self.mats.has_liquid;
+        let sheets = far.sheets[l].get(&col);
+        let device = &self.device;
+        let queue = &self.queue;
+        let level_columns = &self.level_columns;
+        let level_materials = &mut self.level_materials;
+        let res = far.column_cache.flush_column(
+            k,
+            col,
+            mark_changed,
+            track_mats,
+            sheets.into_iter().flat_map(BTreeMap::values),
+            |tile, mats| {
+                columns::write_level_tile(queue, level_columns, w, l as u32, col, tile);
+                if let Some(mats) = mats {
+                    let mat_tex = level_materials
+                        .get_or_insert_with(|| level_material_texture(device, w as u32));
+                    write_level_material_tile(queue, mat_tex, w, l as u32, col, mats);
+                }
+            },
+        );
+        if res.wrote_tile {
+            far.stats.columns_written += 1;
         }
-        far.stats.columns_written += 1;
-        true
+        let mut cleared_store = false;
+        if res.notify_sun
+            && self.sun_terms().written_marked_version(
+                super::super::sun_term::SunTile { layer: k, col },
+                res.version,
+                res.high,
+                marked,
+            )
+        {
+            columns::clear_level_store_tile(&self.queue, &self.level_store, w, l as u32, col);
+            cleared_store = true;
+        }
+        res.wrote_tile || cleared_store
     }
 
     /// Whether level `k`'s column `col` carries the absent mark: a clip chunk of the column

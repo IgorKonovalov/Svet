@@ -12,14 +12,17 @@ use crate::brick::RawBrick;
 use crate::coarse::CellCoord;
 use crate::coords::{ChunkCoord, VoxelCoord};
 use crate::edit::EditError;
-use crate::material::{AIR, MaterialId};
+use crate::material::{AIR, MaterialId, MaterialTable};
 use crate::store::{ChunkReader, World, read};
 use crate::tally::Tally;
 
-/// The `z` of the lowest voxel of each run of solid region voxels in a column's `parts`,
-/// bottom first: a solid voxel whose voxel below is not a solid region voxel (or lies in a
-/// cell outside the region).
-fn run_bottoms(parts: &[(i32, [MaterialId; 8])]) -> impl Iterator<Item = i32> + '_ {
+/// The `z` of the lowest voxel of each run of solid (non-air, non-liquid) region voxels in a
+/// column's `parts`, bottom first: a solid voxel whose voxel below is not a solid region voxel
+/// (or lies in a cell outside the region).
+fn run_bottoms<'a>(
+    parts: &'a [(i32, [MaterialId; 8])],
+    is_liquid: &'a impl Fn(MaterialId) -> bool,
+) -> impl Iterator<Item = i32> + 'a {
     let mut below_solid = false;
     let mut prev_z: Option<i32> = None;
     parts.iter().flat_map(move |(cz, col)| {
@@ -31,7 +34,7 @@ fn run_bottoms(parts: &[(i32, [MaterialId; 8])]) -> impl Iterator<Item = i32> + 
         let mut out = [0; 8];
         let mut n = 0;
         for (lz, &m) in col.iter().enumerate() {
-            let solid = m != AIR;
+            let solid = m != AIR && !is_liquid(m);
             if solid && !below_solid {
                 out[n] = cz * BE + lz as i32;
                 n += 1;
@@ -99,25 +102,47 @@ impl World {
             return Ok(DropResult::default());
         }
 
+        let mats = read(&self.materials);
+        let has_liquid = mats.has_liquid();
+        let is_liquid = |m: MaterialId| has_liquid && mats.is_liquid(m);
         let mut reader = ChunkReader::new(&map);
-        let mut yields = (yield_below > 0).then(|| Yield::new(yield_below, &self.materials));
-        let dropped = scan_gaps(&snap, &mut reader, &columns, max_drop, yields.as_mut())?;
+        let mut yields = (yield_below > 0).then(|| Yield::new(yield_below, &mats));
+        let Some(dropped) = scan_gaps(
+            &snap,
+            &mut reader,
+            &columns,
+            max_drop,
+            &is_liquid,
+            yields.as_mut(),
+        )?
+        else {
+            return Ok(DropResult::default());
+        };
         if dropped == 0 {
             return Ok(DropResult::default());
         }
 
-        check_landings(&snap, &mut reader, dropped).map_err(EditError::NotResident)?;
+        check_landings(&snap, &mut reader, dropped, &mats).map_err(EditError::NotResident)?;
 
         let mut out = DropTally {
-            moved: Tally::new(self.materials.len()),
-            crushed: Tally::new(self.materials.len()),
+            moved: Tally::new(mats.len()),
+            crushed: Tally::new(mats.len()),
             touched: BTreeSet::new(),
         };
-        let mut compose = Compose::<B>::new(&snap, &|_| false);
+        // Liquid inside region cells stays in place unless overwritten by landed solid voxels.
+        let mut compose = Compose::<B>::new(&snap, &is_liquid);
         if let Some(y) = yields.as_mut().filter(|y| !y.yielded.is_empty()) {
-            crush(y, &columns, dropped, &mut reader, &mut compose, &mut out);
+            crush(
+                y,
+                &columns,
+                dropped,
+                &is_liquid,
+                &mut reader,
+                &mut compose,
+                &mut out,
+            );
         }
-        move_down(&snap, &mut reader, dropped, &mut compose, &mut out);
+        move_down(&snap, &mats, &mut reader, dropped, &mut compose, &mut out);
         drop(reader);
         compose.commit(self, &map);
         drop(map);
@@ -141,16 +166,19 @@ struct DropTally {
 }
 
 /// The drop: the smallest gap, at most `max_drop`, under the bottom of each run of solid
-/// region voxels in `columns`, passing through what `yields` lets yield. Fails with the
+/// (non-air, non-liquid) region voxels in `columns`, passing through liquid and what `yields`
+/// lets yield. Returns `None` when the region holds no non-liquid solid voxel. Fails with the
 /// chunk of the first non-resident voxel a scan reaches.
 fn scan_gaps(
     snap: &Snapshot,
     reader: &mut ChunkReader<'_>,
     columns: &[Column],
     max_drop: i32,
+    is_liquid: &impl Fn(MaterialId) -> bool,
     mut yields: Option<&mut Yield<'_>>,
-) -> Result<i32, EditError> {
+) -> Result<Option<i32>, EditError> {
     let mut dropped = max_drop;
+    let mut any_solid = false;
     for (xy, parts) in columns {
         // The bottom of each run of solid region voxels, as `run_bottoms` yields them.
         let mut below_solid = false;
@@ -160,11 +188,20 @@ fn scan_gaps(
                 below_solid = false;
             }
             for (lz, &m) in col.iter().enumerate() {
-                let solid = m != AIR;
+                let solid = m != AIR && !is_liquid(m);
                 if solid && !below_solid {
+                    any_solid = true;
                     let z = cz * BE + lz as i32;
                     let gap = snap
-                        .gap_below(reader, *xy, z, max_drop, &|_| false, yields.as_deref_mut())
+                        .gap_below(
+                            reader,
+                            *xy,
+                            z,
+                            max_drop,
+                            &|_| false,
+                            is_liquid,
+                            yields.as_deref_mut(),
+                        )
                         .map_err(EditError::NotResident)?;
                     dropped = dropped.min(gap);
                 }
@@ -173,7 +210,7 @@ fn scan_gaps(
             prev_z = Some(*cz);
         }
     }
-    Ok(dropped)
+    Ok(any_solid.then_some(dropped))
 }
 
 /// Crushes the yielding voxels the drop sweeps. Every solid voxel outside the region in a
@@ -184,6 +221,7 @@ fn crush<B: Composed>(
     y: &mut Yield<'_>,
     columns: &[Column],
     dropped: i32,
+    is_liquid: &impl Fn(MaterialId) -> bool,
     reader: &mut ChunkReader<'_>,
     compose: &mut Compose<B>,
     out: &mut DropTally,
@@ -210,7 +248,7 @@ fn crush<B: Composed>(
             continue;
         }
         spans.clear();
-        for z in run_bottoms(parts) {
+        for z in run_bottoms(parts, is_liquid) {
             let (lo, hi) = (z - dropped, z - 1);
             match spans.last_mut() {
                 Some(last) if lo <= last.1 + 1 => last.1 = last.1.max(hi),
@@ -228,7 +266,7 @@ fn crush<B: Composed>(
                 for z in from..=to {
                     let v = [x, y_, z];
                     let m = brick.get(index_of(v));
-                    if m != AIR {
+                    if m != AIR && !is_liquid(m) {
                         out.crushed.count(m, 1);
                         out.moved.bound(wide(v), wide(v));
                         out.touched.insert(VoxelCoord(v).chunk());
@@ -244,16 +282,18 @@ fn crush<B: Composed>(
     }
 }
 
-/// Moves every region brick's solid voxels down by `dropped` into `compose`, counting them as
-/// moved. A uniform brick dropped by a whole cell into an air cell lands as that cell's
-/// uniform brick.
+/// Moves every region brick's solid (non-liquid) voxels down by `dropped` into `compose`,
+/// counting them as moved. A uniform brick dropped by a whole cell into an air cell lands as
+/// that cell's uniform brick.
 fn move_down<B: Composed>(
     snap: &Snapshot,
+    mats: &MaterialTable,
     reader: &mut ChunkReader<'_>,
     dropped: i32,
     compose: &mut Compose<B>,
     out: &mut DropTally,
 ) {
+    let has_liquid = mats.has_liquid();
     let (moved, touched) = (&mut out.moved, &mut out.touched);
     for (&[cx, cy], zs) in &snap.stacks {
         for &cz in zs {
@@ -261,6 +301,7 @@ fn move_down<B: Composed>(
             let min = c.min_voxel().0;
             match snap.brick(c) {
                 Brick::Uniform(AIR) => {}
+                Brick::Uniform(m) if has_liquid && mats.is_liquid(*m) => {}
                 Brick::Uniform(m) => {
                     moved.count(*m, 512);
                     let hi = min.map(|v| v + BE - 1);
@@ -279,10 +320,19 @@ fn move_down<B: Composed>(
                     compose.place_dropped(reader, c, &Brick::Uniform(*m), dropped);
                 }
                 full @ Brick::Full(_) => {
-                    let solid = full.solid_bits();
-                    counts_under(full, &solid, &mut |m, n| moved.count(m, n));
+                    let filtered;
+                    let src = if has_liquid {
+                        let mut f = full.clone();
+                        f.keep_only(|m| !mats.is_liquid(m));
+                        filtered = f;
+                        &filtered
+                    } else {
+                        full
+                    };
+                    let solid = src.solid_bits();
+                    counts_under(src, &solid, &mut |m, n| moved.count(m, n));
                     if let Some((lo, hi)) = local_bounds(&solid) {
-                        compose.place_dropped(reader, c, full, dropped);
+                        compose.place_dropped(reader, c, src, dropped);
                         let lo = [0, 1, 2].map(|k| min[k] + lo[k]);
                         let hi = [0, 1, 2].map(|k| min[k] + hi[k]);
                         moved.bound(wide([lo[0], lo[1], lo[2] - dropped]), wide(hi));

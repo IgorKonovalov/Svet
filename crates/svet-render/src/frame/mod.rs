@@ -31,6 +31,7 @@ pub(crate) mod far_sun;
 pub use self::far_sun::SunTermRun;
 mod light_store;
 mod lights;
+mod liquid;
 mod marcher;
 mod output_binds;
 mod pass_specs;
@@ -54,6 +55,10 @@ pub(crate) use self::dispatch::*;
 pub use self::encode::*;
 pub use self::light_store::{LightStore, LightStoreMut};
 pub use self::lights::*;
+use self::liquid::*;
+pub use self::liquid::{LiquidParams, Wave};
+#[cfg(test)]
+pub(crate) use self::liquid::{LiquidUniform, LiquidWaveGpu};
 pub(crate) use self::marcher::*;
 pub(crate) use self::pass_specs::*;
 pub(crate) use self::pipelines::*;
@@ -123,6 +128,8 @@ pub struct Frame {
     far: far_field::FarField,
     /// The sun term's pass (ADR-0112, [`Frame::drain_sun_terms`]).
     far_sun: far_sun::FarSun,
+    /// Lazy optical liquid targets and dry-world placeholders (ADR-0029).
+    liquid: LiquidState,
 }
 
 impl Frame {
@@ -206,7 +213,18 @@ impl Frame {
             mark_colors: crate::entities::MARK_COLORS,
             far: far_field::FarField::new(device),
             far_sun: far_sun::FarSun::new(device),
+            liquid: LiquidState::new(device, queue),
         }
+    }
+
+    /// Sets the per-frame metric Gerstner wave parameters driven by the app clock (ADR-0029).
+    pub fn set_liquid(&mut self, params: &LiquidParams) {
+        self.liquid.set_params(&self.queue, params);
+    }
+
+    /// Sets the optical liquid reflection tier (`RenderSettings::water_reflection`, ADR-0029).
+    pub(crate) fn set_water_reflection(&mut self, mode: WaterReflection) {
+        self.state.water_reflection = mode;
     }
 
     /// Sets the frame's step in seconds (1/60 by default): the time the exposure pass's
@@ -354,7 +372,8 @@ impl Frame {
     }
 
     /// The render-side style word of each material id (`styles[m]` for material `m`, 0 for the
-    /// ids past its end; bits: [`SHADOW_AS_BRICK`], [`SHADOW_ABSORB`] with its sigma), from the
+    /// ids past its end; bits: [`SHADOW_AS_BRICK`], [`SHADOW_ABSORB`] with its sigma,
+    /// [`SMOOTH_NORMAL`]), from the
     /// next frame on: how the renderer treats the material, leaving the world untouched. Writes
     /// only when the words change.
     pub fn set_material_styles(&mut self, styles: &[u32]) {
@@ -615,6 +634,7 @@ impl Frame {
             + self.probe.volume.get().map_or(0, ProbeVolume::bytes)
             + self.exposure.bytes()
             + self.sky.bytes()
+            + self.liquid.bytes()
             + self.up.fsr.as_ref().map_or(0, Fsr2::bytes)
             + self.bloom().map_or(0, Bloom::bytes)
             + if self.baked.store.capacity() > crate::bake::MINIMAL_POOL_BYTES {
@@ -647,6 +667,8 @@ impl Frame {
         }
         self.sync_bloom();
         self.far.fit(device, [w, h]);
+        self.sky.resize_shaft(device, [w, h]);
+        self.liquid.clear_targets();
         if self.composite_capture.is_some() {
             self.composite_capture = Some(composite_capture_texture(device, [w, h]));
         }

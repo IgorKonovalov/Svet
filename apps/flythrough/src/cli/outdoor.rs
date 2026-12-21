@@ -6,7 +6,7 @@ use super::flags::Parsing;
 use super::table::{Flag, Section};
 use crate::daylight::{Clock, parse_sun, parse_time};
 use crate::outdoor::Spawn;
-use crate::trees::{TreeDensity, TreeForm, Woods};
+use crate::trees::{TreeDensity, Woods};
 
 /// The outdoor testbed's flags.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -27,9 +27,7 @@ pub struct OutdoorArgs {
     /// `--vines on|off`: the hills and the forest stream through the vines' decoration pass
     /// (`outdoor::vines::vined`); off by default.
     pub(crate) vines: bool,
-    /// `--tree-form classic|grown`: the trees' prefabs.
-    pub(crate) tree_form: TreeForm,
-    /// `--woods first|sizes|biomes`: the grown form's layers.
+    /// `--woods first|sizes|biomes`: the grown forest's layers.
     pub(crate) woods: Woods,
     /// `--leaf-shadow brick|voxel|absorb`: how the canopy shadows.
     pub(crate) leaf_shadow: crate::LeafShadow,
@@ -37,15 +35,6 @@ pub struct OutdoorArgs {
     pub(crate) mist: Option<Option<crate::hud::MistPick>>,
     /// `--aerial N`: the haze's peak, times physical; unset, [`crate::hud::HAZE_PEAK`].
     pub(crate) haze_peak: Option<f32>,
-    /// `--penumbra disc|approach`: how the key light's shadow ray makes its penumbra; unset,
-    /// [`crate::DEFAULT_PENUMBRA`].
-    pub(crate) penumbra: Option<svet_render::settings::Penumbra>,
-    /// `--key-far baked|column`: where the key light's visibility comes from where a voxel is
-    /// small on screen (ADR-0079).
-    pub(crate) key_far: svet_render::settings::KeyFar,
-    /// `--key-far-mix blend|step`: how the store's key visibility joins the ray inside the far
-    /// normal's band.
-    pub(crate) key_far_mix: svet_render::settings::KeyFarMix,
     /// `--light-history-far on|off`: the light passes' screen history at the far normal's
     /// weight 1 alone (`Lighting::light_history_far`); unset, the renderer's default.
     pub(crate) light_history_far: Option<bool>,
@@ -65,9 +54,6 @@ pub struct OutdoorArgs {
     /// (`AutoExposure::strength`); unset, the preset's
     /// (`svet_render::exposure::AutoExposure::DEFAULT_EXPOSURE_STRENGTH`).
     pub(crate) exposure_strength: Option<f32>,
-    /// `--key-cover off|ray`: the source that adds the key light back where
-    /// the horizon reads shadow (`Lighting::key_cover`).
-    pub(crate) key_cover: svet_render::settings::KeyCover,
     /// `--entity-sun-shadow off|hard`: an entity's key shadow on a world face
     /// (`Lighting::entity_sun_shadow`).
     pub(crate) entity_sun_shadow: svet_render::settings::EntitySunShadow,
@@ -78,18 +64,14 @@ impl OutdoorArgs {
         self.trees
     }
 
-    pub fn tree_form(&self) -> TreeForm {
-        self.tree_form
-    }
-
     pub fn woods(&self) -> Woods {
         self.woods
     }
 
-    /// The banner's source text: the trees' density under their form
+    /// The banner's source text: the trees' density under their woods mode
     /// ([`TreeDensity::source_words_in`]).
     pub fn source_words(&self) -> &'static str {
-        self.trees.source_words_in(self.tree_form, self.woods)
+        self.trees.source_words_in(self.woods)
     }
 
     pub fn spawn(&self) -> Spawn {
@@ -184,6 +166,31 @@ fn media_flags() -> Vec<Flag<Parsing>> {
                     &[("off", None), ("dawn", Some(crate::hud::DAWN))],
                     "off or dawn",
                 )?);
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--water-reflection"],
+            "sky|trace|off",
+            "optical liquid surface reflections (ADR-0029): sky reflects the sky-view LUT plus \
+             footprint-spread sun/moon glint; trace traces a world reflection ray using the \
+             profile's tier (coarse on floor/performance/high, full on rich); off disables \
+             surface reflections [profile default]",
+            |p: &mut Parsing, v| {
+                use svet_render::settings::WaterReflection;
+                let traced = if p.args.profile == svet_render::Profile::Rich {
+                    WaterReflection::FullTrace
+                } else {
+                    WaterReflection::CoarseTrace
+                };
+                p.args.look.water_reflection = v.word(
+                    &[
+                        ("sky", WaterReflection::Sky),
+                        ("trace", traced),
+                        ("off", WaterReflection::Off),
+                    ],
+                    "sky, trace or off",
+                )?;
                 Ok(())
             },
         ),
@@ -421,14 +428,15 @@ fn vines_flag() -> Flag<Parsing> {
     )
 }
 
-/// `--trees`, `--vines`, `--tree-form` and `--woods`: the trees on the outdoor hills.
+/// `--trees`, `--vines` and `--woods`: the grown forest on the outdoor hills.
 fn tree_flags() -> Vec<Flag<Parsing>> {
     vec![
         Flag::value(
             &["--trees"],
             "none|sparse|forest",
-            "trees on the outdoor hills, a scatter of about 360 or 3800 trees at least 3 m \
-                 apart over a 307 m box; the menu's trees entry cycles them in process [sparse]",
+            "grown trees on the outdoor hills, multi-species scatter over a 307 m box (or the \
+                 whole hills under --woods biomes); the menu's trees entry cycles them in process \
+                 [sparse]",
             |p: &mut Parsing, v| {
                 let names = TreeDensity::ALL.map(|d| (d.name(), d));
                 p.args.outdoor.trees = v.word(&names, "none, sparse or forest")?;
@@ -437,27 +445,14 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
         ),
         vines_flag(),
         Flag::value(
-            &["--tree-form"],
-            "classic|grown",
-            "the outdoor trees' prefabs: a trunk and a sphere of leaves, or grown by space \
-                 colonisation (broadleaf, conifer and bare trees with roots, shrubs and logs, \
-                 built at load); the banner's source reads `grown NAME` for the grown form \
-                 [classic]",
-            |p: &mut Parsing, v| {
-                let names = TreeForm::ALL.map(|f| (f.name(), f));
-                p.args.outdoor.tree_form = v.word(&names, "classic or grown")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--woods"],
             "first|sizes|biomes",
-            "the grown form's layers: first, its trees, shrubs and logs; sizes, one layer per \
-                 size class (giants of 38 to 58 m, tall trees of 13 to 24 m, the grown trees, \
-                 shrubs, logs), each kept off the larger ones; biomes, the sizes over the whole \
-                 hills by region (mixed wood, conifer stand, giant grove, glade, scrub; 307 m \
-                 regions), each with its own densities, species and ground; the banner's \
-                 source reads `sizes NAME` or `biomes NAME` [first]",
+            "the grown forest's layers: sizes, one layer per size class (giants of 38 to 58 m, \
+                 tall spruces/pines/broadleafs of 7 to 23 m, small trees, shrubs, logs), each \
+                 kept off the larger ones; biomes, the sizes over the whole hills by region \
+                 (mixed wood, conifer stand, giant grove, glade, scrub; 307 m regions), each \
+                 with its own densities, species and ground; first, Plan 0116's three layers \
+                 [sizes]",
             |p: &mut Parsing, v| {
                 let names = Woods::ALL.map(|w| (w.name(), w));
                 p.args.outdoor.woods = v.word(&names, "first, sizes or biomes")?;
@@ -467,47 +462,10 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
     ]
 }
 
-/// The section's flags of the sky's light at a hit: the penumbra, the baked term's normal.
+/// The section's flags of the sky's light at a hit: the far light history and the baked term's
+/// normal.
 fn sky_light_flags() -> Vec<Flag<Parsing>> {
     vec![
-        Flag::value(
-            &["--penumbra"],
-            "disc|approach",
-            "the key light's penumbra: a ray to a random point of its disc a frame and its \
-                 running mean, or one ray to its centre scored by how close it passes the rock \
-                 beside it, taken as the value with no history [disc]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.penumbra = Some(v.named(
-                    svet_render::settings::Penumbra::from_name,
-                    "disc or approach",
-                )?);
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--key-far"],
-            "baked|column",
-            "the key light's visibility where a voxel is small on screen, with no ray and no \
-                 history: the store's baked value where fresh, else the column map's horizon \
-                 toward the sun; or the horizon alone [column]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.key_far =
-                    v.named(svet_render::settings::KeyFar::from_name, "baked or column")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--key-far-mix"],
-            "blend|step",
-            "inside the far normal's band under --key-far baked or column: the ray's mean \
-                 blended to the far estimate by the band's weight, or the estimate from its \
-                 half [step]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.key_far_mix =
-                    v.named(svet_render::settings::KeyFarMix::from_name, "blend or step")?;
-                Ok(())
-            },
-        ),
         Flag::value(
             &["--light-history-far"],
             "on|off",
@@ -537,36 +495,21 @@ fn sky_light_flags() -> Vec<Flag<Parsing>> {
     ]
 }
 
-/// The section's flags of the key light on a cube face (Plan 0100): the source that adds it back
-/// under cover.
+/// The section's flags of the key light on a cube face: entity sun shadows.
 fn key_face_flags() -> Vec<Flag<Parsing>> {
-    vec![
-        Flag::value(
-            &["--entity-sun-shadow"],
-            "off|hard",
-            "an entity's shadow from the sun or moon on a world face: the light pass walks \
+    vec![Flag::value(
+        &["--entity-sun-shadow"],
+        "off|hard",
+        "an entity's shadow from the sun or moon on a world face: the light pass walks \
                  the entities alone toward the disc's centre and shows the silhouette [hard]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.entity_sun_shadow = v.named(
-                    svet_render::settings::EntitySunShadow::from_name,
-                    "off or hard",
-                )?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--key-cover"],
-            "off|ray",
-            "the source that adds the key light back on a cube face where its horizon reads \
-                 shadow, the larger of the two shown: one ray from the face's centre toward \
-                 the sun's disc centre, near [off]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.key_cover =
-                    v.named(svet_render::settings::KeyCover::from_name, "off or ray")?;
-                Ok(())
-            },
-        ),
-    ]
+        |p: &mut Parsing, v| {
+            p.args.outdoor.entity_sun_shadow = v.named(
+                svet_render::settings::EntitySunShadow::from_name,
+                "off or hard",
+            )?;
+            Ok(())
+        },
+    )]
 }
 
 /// The section's flags after the sky's light at a hit: the slow adapter's lever on the key

@@ -207,12 +207,13 @@ impl Run {
         if self.frame > 0 {
             self.hud.frames.record(dt);
             self.hud.run.wall_ms.push(f64::from(dt) * 1e3);
-            if !self.args.headless {
+            if !self.args.headless && !self.embedded {
                 let h = &mut self.hud;
                 h.meter
                     .tick(f64::from(dt) * 1e3, h.run.wall_ms.newest_first());
             }
-            self.freeze_if_over(dt * 1e3);
+            let active_ms = self.hud.cpu_ms.max(self.hud.march_ms.unwrap_or(0.0));
+            self.freeze_if_over_active(dt * 1e3, active_ms);
         }
         if self.frame == 0 {
             for _ in 0..self.args.bench {
@@ -262,6 +263,13 @@ impl Run {
         if self.frame == 0 {
             self.write_start_text();
         }
+        let cam_still = self.prev_camera == Some(self.fly.camera);
+        self.prev_camera = Some(self.fly.camera);
+        if cam_still {
+            self.still_frames = self.still_frames.saturating_add(1);
+        } else {
+            self.still_frames = 0;
+        }
         let drawn = self.frame;
         self.far_live_step();
         let flow = self.draw(gpu, surface, t0, dt);
@@ -287,6 +295,18 @@ impl Run {
     /// `Select`) shows or hides the stats overlay. Gives what passes on to the rest of the
     /// frame, and `Flow::Exit` when `Esc` ended the run.
     pub(crate) fn key_step<'a>(&mut self, input: &'a Input) -> (Passed<'a>, Option<Flow>) {
+        if self.embedded {
+            // Embedded in `svet-editor` (ADR-0124): suppress the in-engine `Tab` menu, `F2`
+            // bitmap stats overlay, and `Esc` quit prompt; keep `Esc` ending placement mode.
+            self.menu.close();
+            self.sync_ghost();
+            if input.pressed(KeyCode::Escape)
+                && (self.modes.walkers.belt.on || self.modes.light_place.is_some())
+            {
+                self.end_placement("placement off");
+            }
+            return (Passed::All(input), None);
+        }
         let pass = if self.args.tester {
             if input.pressed(KeyCode::F1)
                 && tester_action(TesterInput::Key(KeyCode::F1)) == Some(TesterAction::Help)
@@ -315,6 +335,7 @@ impl Run {
             now - at >= super::QUIT_ASK_MS
                 || self.menu.is_open()
                 || self.modes.walkers.belt.on
+                || self.modes.light_place.is_some()
                 || all_keys()
                     .into_iter()
                     .any(|k| k != KeyCode::Escape && input.pressed(k))
@@ -325,7 +346,7 @@ impl Run {
         }) {
             self.quit_asked = None;
         }
-        if esc && self.modes.walkers.belt.on {
+        if esc && (self.modes.walkers.belt.on || self.modes.light_place.is_some()) {
             self.end_placement("placement off");
         } else if esc && self.player.is_none() {
             if self.args.tester || self.quit_asked.is_some() {
@@ -408,7 +429,9 @@ impl Run {
                     println!("{line}");
                 }
             }
-            None => self.fly.update(input, dt),
+            None => self
+                .fly
+                .update_with_qe(input, dt, !self.modes.walkers.belt.on),
         }
         if let Some(p) = &self.modes.pan {
             self.fly.camera.yaw += p.yaw(dt);
@@ -585,9 +608,9 @@ impl Run {
         gfx.frame.advance();
         let (p, tgt) = (&gfx.presenter, gfx.frame.target());
         scoped!("present encode", p.encode(&mut enc, tgt, surface));
-        // The overlay draws on every frame: the stats HUD, or with it off the banner, whose
-        // live queue row always shows.
-        {
+        // The overlay draws on every frame outside embedded editor mode (ADR-0124): the stats
+        // HUD, or with it off the banner, whose live queue row always shows.
+        if !self.embedded {
             let [w, h] = gpu.size;
             gfx.hud.encode_timed(
                 &mut enc,
@@ -678,6 +701,7 @@ impl Run {
                 }
             }
         }
+        self.record_profiler_clock_sample(dt, cpu_ms, pass_ms.as_deref());
         self.push_samples(cpu_ms, gpu_ms, pass_ms.as_deref(), hud_ms);
         self.frame += 1;
         if self.args.light.fade_reading && self.frame >= FADE_END {
@@ -692,5 +716,200 @@ impl Run {
             return Flow::Exit;
         }
         Flow::Continue
+    }
+
+    /// Pushes one lightweight clock/GPU-pass sample into the pre-allocated 240-frame ring
+    /// (`ClockRing`, ADR-0126) with zero heap allocations.
+    fn record_profiler_clock_sample(&mut self, dt: f32, cpu_ms: f64, pass_ms: Option<&[f64]>) {
+        let gpu_ms = pass_ms
+            .and_then(|p| <[f64; crate::profiler::gpu::PASSES]>::try_from(p).ok())
+            .map(|a| a.map(|v| v as f32));
+        let bake_ms = self
+            .args
+            .bake_thread()
+            .then_some(self.queue.line_step_p50 as f32);
+        let bake_gpu_ms = self
+            .queue
+            .stats
+            .as_ref()
+            .filter(|s| s.read_submits > 0)
+            .map(|s| s.ms as f32);
+        self.hud.profiler_ring.push(crate::profiler::ClockSample {
+            index: u64::from(self.frame),
+            wall_ms: if self.frame > 0 {
+                dt * 1e3
+            } else {
+                cpu_ms as f32
+            },
+            main_ms: cpu_ms as f32,
+            bake_ms,
+            gpu_ms,
+            bake_gpu_ms,
+        });
+    }
+
+    /// Whether camera, simulation tick, streamer and bake queue have settled so a host shell
+    /// (such as `svet-editor`) may throttle redraws to a 1 Hz glance heartbeat.
+    pub(crate) fn is_settled(&self) -> bool {
+        const SETTLED_STILL_FRAMES: u32 = 32;
+        if self.loading.is_some()
+            || self.switch
+            || self.retree
+            || self.failure.is_some()
+            || self.player.is_some()
+            || self.pilot.is_some()
+            || self.args.glide.is_some()
+            || self.modes.pan.is_some()
+            || self.still_frames < SETTLED_STILL_FRAMES
+            || self.held.has_pending_steps()
+        {
+            return false;
+        }
+        if !self.held.paused()
+            && (self.modes.clock.running
+                || self.modes.pulse
+                || self.modes.walkers.walking
+                || !self.modes.walkers.placed.is_empty()
+                || self.modes.lights.lights.iter().any(|l| l.flight.is_some())
+                || self.structure_placed.is_some())
+        {
+            return false;
+        }
+        let Some(gfx) = self.gfx.as_ref() else {
+            return false;
+        };
+        if let Some(stream) = self.stream.as_ref() {
+            let Some(st) = stream.stats else {
+                return false;
+            };
+            if st.queued > 0 || st.in_flight > 0 || gfx.mirror.pending_chunks() > 0 {
+                return false;
+            }
+            if self.far_placed && stream.streamer.config().residency.clip.is_some() {
+                if st.queued_clip > 0 || st.clip_in_flight > 0 {
+                    return false;
+                }
+                if let Some(f) = gfx.mirror.far_stats()
+                    && f.pending > 0
+                    && f.deferred_syncs < u64::from(svet_runtime::startup::FAR_STALL_SYNCS)
+                {
+                    return false;
+                }
+            }
+        } else if gfx.mirror.pending_chunks() > 0 {
+            return false;
+        }
+        if self.queue.step.draining() {
+            return false;
+        }
+        if let Some(q) = gfx.frame.light().bake_queue() {
+            let Some(st) = self.queue.stats else {
+                return false;
+            };
+            if !bake_queue_idle(&q, &st) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Whether the live bake queue has no pending, open, fading, dig, reach, key-rebake or
+/// in-view-waiting work. Unlike [`svet_runtime::light::drain_idle`], this allows mid/far-band
+/// chunks that hold their band's target coarse record (`st.coarse > 0`) once the candidate pool
+/// and job loop are empty (`q.empty()` and `st.depth == 0`).
+fn bake_queue_idle(
+    q: &svet_render::bake::QueueRead<'_>,
+    st: &svet_render::bake::QueueStats,
+) -> bool {
+    q.empty() && bake_queue_stats_idle(st)
+}
+
+/// Pure [`QueueStats`] half of [`bake_queue_idle`], split out for direct unit testing.
+fn bake_queue_stats_idle(st: &svet_render::bake::QueueStats) -> bool {
+    st.depth == 0
+        && st.jobs == 0
+        && st.fading == 0
+        && st.digs == 0
+        && st.reach == 0
+        && st.keys == 0
+        && st.drain_waiting == 0
+}
+
+#[cfg(test)]
+mod idle_tests {
+    use super::bake_queue_stats_idle;
+    use svet_render::bake::QueueStats;
+
+    /// Plan 0164 Phase 4b: settled mid/far-band chunks permanently keep `st.coarse > 0`
+    /// (`count < near`) once they reach their band's target tier; `bake_queue_stats_idle`
+    /// must treat that as idle while still rejecting any pending, open, fading, dig, reach,
+    /// key-rebake or in-view-waiting work.
+    #[test]
+    fn bake_queue_stats_idle_allows_settled_coarse_and_blocks_active_work() {
+        let settled_ruins = QueueStats {
+            coarse: 317,
+            baked: 317,
+            ..QueueStats::default()
+        };
+        assert!(bake_queue_stats_idle(&settled_ruins));
+
+        let active_cases = [
+            (
+                "depth",
+                QueueStats {
+                    depth: 1,
+                    ..settled_ruins
+                },
+            ),
+            (
+                "jobs",
+                QueueStats {
+                    jobs: 1,
+                    ..settled_ruins
+                },
+            ),
+            (
+                "fading",
+                QueueStats {
+                    fading: 1,
+                    ..settled_ruins
+                },
+            ),
+            (
+                "digs",
+                QueueStats {
+                    digs: 1,
+                    ..settled_ruins
+                },
+            ),
+            (
+                "reach",
+                QueueStats {
+                    reach: 1,
+                    ..settled_ruins
+                },
+            ),
+            (
+                "keys",
+                QueueStats {
+                    keys: 1,
+                    ..settled_ruins
+                },
+            ),
+            (
+                "drain_waiting",
+                QueueStats {
+                    drain_waiting: 1,
+                    ..settled_ruins
+                },
+            ),
+        ];
+        for (name, st) in active_cases {
+            assert!(
+                !bake_queue_stats_idle(&st),
+                "active {name} must prevent idle settle"
+            );
+        }
     }
 }

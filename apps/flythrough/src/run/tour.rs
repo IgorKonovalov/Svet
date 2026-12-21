@@ -48,7 +48,7 @@ impl Run {
             .gfx
             .as_ref()
             .map(|g| (g.frame.output_size(), g.frame.internal_size()));
-        let ore = crate::setup::ore_kinds(&self.args, self.world.materials());
+        let ore = crate::setup::ore_kinds(&self.args, &self.world.materials());
         let mut r = RunReport {
             version: env!("CARGO_PKG_VERSION"),
             commit: crate::report::COMMIT,

@@ -4,18 +4,24 @@ use super::*;
 
 /// What the upload reads of each material, from the table at the first sync, and the GPU
 /// rows written from it.
-pub(super) struct MaterialFlags {
+pub(crate) struct MaterialFlags {
     /// Whether each material is `TRANSLUCENT`.
     pub(super) translucent: Vec<bool>,
+    /// Whether each material is `LIQUID`.
+    pub(super) liquid: Vec<bool>,
     /// Whether each material has non-zero emission.
     pub(super) emissive: Vec<bool>,
     /// Each material's emitted luminance.
     pub(super) emit_lum: Vec<f32>,
     /// Whether each material is opaque (neither air nor `TRANSLUCENT`).
     pub(super) opaque: Vec<bool>,
-    /// Whether the rows are written, and how many: the rows `mirror_bytes` counts.
+    /// Whether any material row in the table carries [`svet_world::MaterialFlags::LIQUID`].
+    pub(super) has_liquid: bool,
+    /// Whether the rows are written, how many are on the GPU (`mirror_bytes`), and how many rows
+    /// have been ingested into the flag tables above (`flags_read`).
     pub(super) written: bool,
     pub(super) rows: u64,
+    pub(super) flags_read: usize,
     /// Rows written in place of the world's table's at the first sync, from
     /// [`GpuWorld::rewrite_materials`] before it.
     pub(super) rows_from: Option<MaterialTable>,
@@ -53,44 +59,83 @@ impl MaterialFlags {
         glass
     }
 
-    pub(super) fn new() -> Self {
+    /// Whether `p`'s palette holds a translucent material that is not `LIQUID` (stained glass).
+    pub(super) fn has_non_liquid_translucent(&self, p: &Packed) -> bool {
+        materials_of(p, |m| {
+            let i = usize::from(m);
+            self.translucent[i] && !self.liquid[i]
+        })
+    }
+
+    pub(crate) fn new() -> Self {
         Self {
             translucent: vec![false; 1 << 16],
+            liquid: vec![false; 1 << 16],
             emissive: vec![false; 1 << 16],
             emit_lum: vec![0.0; 1 << 16],
             opaque: vec![false; 1 << 16],
+            has_liquid: false,
             written: false,
             rows: 0,
+            flags_read: 0,
             rows_from: None,
-            key: Self::key_of(&[], &[], &[]),
+            key: Self::key_of(&[], &[], &[], &[]),
         }
     }
 
-    /// The key of three flag vectors: each id's three bits, folded in id order, the ids past
+    /// The key of four flag vectors: each id's four bits, folded in id order, the ids past
     /// the shortest's end read as clear.
-    fn key_of(translucent: &[bool], emissive: &[bool], opaque: &[bool]) -> u64 {
-        let n = translucent.len().max(emissive.len()).max(opaque.len());
+    fn key_of(translucent: &[bool], liquid: &[bool], emissive: &[bool], opaque: &[bool]) -> u64 {
+        let n = translucent
+            .len()
+            .max(liquid.len())
+            .max(emissive.len())
+            .max(opaque.len());
         let bit = |v: &[bool], i: usize| u64::from(v.get(i).copied().unwrap_or(false));
         (0..n).fold(0x0107_0002_u64, |h, i| {
-            let b = bit(translucent, i) | bit(emissive, i) << 1 | bit(opaque, i) << 2;
+            let b = bit(translucent, i)
+                | bit(emissive, i) << 1
+                | bit(opaque, i) << 2
+                | bit(liquid, i) << 3;
             if b == 0 {
                 h
             } else {
-                svet_world::hash::mix64(h ^ (i as u64) << 3 ^ b)
+                svet_world::hash::mix64(h ^ (i as u64) << 4 ^ b)
             }
         })
     }
 
     /// The flags of every row of `table`.
-    pub(super) fn read(&mut self, table: &MaterialTable) {
-        for (id, m) in table.rows().iter().enumerate() {
+    pub(crate) fn read(&mut self, table: &MaterialTable) {
+        self.flags_read = 0;
+        self.sync_flags(table);
+    }
+
+    /// Incrementally ingests flags for any rows appended to `table` past `self.flags_read`
+    /// (ADR-0125), updating `self.key` only when the row count grew.
+    pub(super) fn sync_flags(&mut self, table: &MaterialTable) {
+        let rows = table.rows();
+        if self.flags_read >= rows.len() {
+            return;
+        }
+        for (id, m) in rows.iter().enumerate().skip(self.flags_read) {
             self.translucent[id] = m.is_translucent();
+            self.liquid[id] = m.is_liquid();
             self.emissive[id] = m.emission.iter().any(|&e| e > 0.0);
             self.emit_lum[id] =
                 0.2126 * m.emission[0] + 0.7152 * m.emission[1] + 0.0722 * m.emission[2];
             self.opaque[id] = id != usize::from(AIR) && !m.is_translucent();
+            if m.is_liquid() {
+                self.has_liquid = true;
+            }
         }
-        self.key = Self::key_of(&self.translucent, &self.emissive, &self.opaque);
+        self.flags_read = rows.len();
+        self.key = Self::key_of(
+            &self.translucent,
+            &self.liquid,
+            &self.emissive,
+            &self.opaque,
+        );
     }
 }
 

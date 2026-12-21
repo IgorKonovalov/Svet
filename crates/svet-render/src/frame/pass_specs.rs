@@ -59,9 +59,26 @@ pub(super) const P_LIGHT_ARMS: usize = 12;
 pub(super) const P_LIGHT_BARE_ARMS: usize = 13;
 pub(super) const P_SKY_AERIAL: usize = 14;
 pub(super) const P_SKY_AERIAL_BRUTE: usize = 15;
+pub(super) const P_SUN_HALF: usize = 16;
+pub(super) const P_SUN_HALF_BARE: usize = 17;
+pub(super) const P_SUN_HALF_ARMS: usize = 18;
+pub(super) const P_SUN_HALF_BARE_ARMS: usize = 19;
+pub(super) const P_SKY_SHAFT_PORTABLE: usize = 20;
+pub(super) const P_SKY_SHAFT_FLOOR: usize = 21;
+pub(super) const P_SKY_SHAFT_RICH: usize = 22;
+pub(super) const P_LIQUID: usize = 23;
 
-/// The aerial-perspective passes' modules (`sky_aerial.wgsl`).
-const SKY_AERIAL: &[&str] = &[COMMON_WGSL, SKY_ATMOSPHERE_WGSL, SKY_WGSL, SKY_AERIAL_WGSL];
+/// The aerial-perspective and near volumetric shaft passes' modules (`sky_aerial.wgsl`,
+/// Plan 0155 Phase 3).
+const SKY_AERIAL: &[&str] = &[
+    COMMON_WGSL,
+    MIRROR_WGSL,
+    LOD_ORIGIN_CAMERA_WGSL,
+    WALK_WGSL,
+    SKY_ATMOSPHERE_WGSL,
+    SKY_WGSL,
+    SKY_AERIAL_WGSL,
+];
 
 /// The probe update's modules: its trace and blend share one source.
 const PROBE_UPDATE: &[&str] = &[
@@ -93,14 +110,30 @@ const LIGHT_MODULES: &[&str] = &[
     SKY_ATMOSPHERE_WGSL,
     SKY_WGSL,
     SKY_LIGHT_WGSL,
-    SUN_TERM_WGSL,
     KEY_HORIZON_WGSL,
     SHADE_WGSL,
 ];
 
+/// Portable half-resolution 3D sun visibility pass's modules (`sun_half.wgsl`, ADR-0122).
+const SUN_HALF_MODULES: &[&str] = &[
+    COMMON_WGSL,
+    MIRROR_WGSL,
+    LOD_ORIGIN_CAMERA_WGSL,
+    WALK_WGSL,
+    HITREC_WGSL,
+    ENTITY_WGSL,
+    LIGHT_WGSL,
+    LIGHT_TABLE_FRAME_WGSL,
+    EMISSIVE_WGSL,
+    SKY_ATMOSPHERE_WGSL,
+    SKY_WGSL,
+    SKY_LIGHT_WGSL,
+    SUN_HALF_WGSL,
+];
+
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// ([`composite_hdr_source`]), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 16] = [
+pub(crate) const PASSES: [PassSpec; 24] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -112,7 +145,6 @@ pub(crate) const PASSES: [PassSpec; 16] = [
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
             PAIR_WGSL,
-            SUN_TERM_WGSL,
             KEY_HORIZON_WGSL,
             STORE_READ_WGSL,
             TEMPORAL_WGSL,
@@ -160,7 +192,6 @@ pub(crate) const PASSES: [PassSpec; 16] = [
             SKY_ATMOSPHERE_WGSL,
             SKY_WGSL,
             PAIR_WGSL,
-            SUN_TERM_WGSL,
             KEY_HORIZON_WGSL,
             STORE_READ_WGSL,
             TEMPORAL_WGSL,
@@ -187,6 +218,7 @@ pub(crate) const PASSES: [PassSpec; 16] = [
                 F16,
                 Io::ReadStorage,
                 Io::Store(wgpu::TextureFormat::Rgba8Unorm),
+                Io::Float,
             ]),
         ],
         lazy: true,
@@ -291,7 +323,7 @@ pub(crate) const PASSES: [PassSpec; 16] = [
                 Io::Float,
                 Io::Store(wgpu::TextureFormat::Rgba8Unorm),
                 Io::Float,
-                Io::Uint,
+                Io::Float,
                 Io::Float,
                 Io::Storage,
                 Io::Uint,
@@ -300,6 +332,7 @@ pub(crate) const PASSES: [PassSpec; 16] = [
                 Io::Float,
                 Io::ReadStorage,
                 Io::ReadStorage,
+                Io::Float,
                 Io::Float,
             ]),
         ],
@@ -383,6 +416,111 @@ pub(crate) const PASSES: [PassSpec; 16] = [
         entry: "sky_aerial_brute",
         constants: &[],
         groups: &[W, E, Group::SharedWith(P_SKY_AERIAL)],
+        lazy: true,
+    },
+    // Portable half-res 3D sun visibility pass (`sun_half.wgsl`, ADR-0122), lazy-built only
+    // when `Profile::Portable` runs.
+    PassSpec {
+        label: "sun half",
+        modules: SUN_HALF_MODULES,
+        entry: "sun_half",
+        constants: &[("ENTITY_SHADOWS", 1.0)],
+        groups: &[
+            W,
+            E,
+            Group::Own(&[
+                Io::Float,
+                Io::Uint,
+                Io::Store(wgpu::TextureFormat::Rgba8Unorm),
+            ]),
+        ],
+        lazy: true,
+    },
+    PassSpec {
+        label: "sun half (no entities)",
+        modules: SUN_HALF_MODULES,
+        entry: "sun_half",
+        constants: &[("ENTITIES", 0.0)],
+        groups: &[W, E, Group::SharedWith(P_SUN_HALF)],
+        lazy: true,
+    },
+    PassSpec {
+        label: "sun half (arms)",
+        modules: SUN_HALF_MODULES,
+        entry: "sun_half",
+        constants: &[("ENTITY_SHADOWS", 1.0), ("WALK_ARMS", 1.0)],
+        groups: &[W, E, Group::SharedWith(P_SUN_HALF)],
+        lazy: true,
+    },
+    PassSpec {
+        label: "sun half (no entities, arms)",
+        modules: SUN_HALF_MODULES,
+        entry: "sun_half",
+        constants: &[("ENTITIES", 0.0), ("WALK_ARMS", 1.0)],
+        groups: &[W, E, Group::SharedWith(P_SUN_HALF)],
+        lazy: true,
+    },
+    // Quarter-res near 3D-shadowed volumetric shafts (`sky_shaft` in sky_aerial.wgsl,
+    // Plan 0155 Phase 3), stepped per profile with zero permanent settings knobs.
+    PassSpec {
+        label: "sky shaft (portable)",
+        modules: SKY_AERIAL,
+        entry: "sky_shaft",
+        constants: &[("SHAFT_STEPS", 6.0)],
+        groups: &[W, E, Group::SharedWith(P_SKY_AERIAL)],
+        lazy: true,
+    },
+    PassSpec {
+        label: "sky shaft (floor)",
+        modules: SKY_AERIAL,
+        entry: "sky_shaft",
+        constants: &[("SHAFT_STEPS", 10.0)],
+        groups: &[W, E, Group::SharedWith(P_SKY_AERIAL)],
+        lazy: true,
+    },
+    PassSpec {
+        label: "sky shaft (rich)",
+        modules: SKY_AERIAL,
+        entry: "sky_shaft",
+        constants: &[("SHAFT_STEPS", 18.0)],
+        groups: &[W, E, Group::SharedWith(P_SKY_AERIAL)],
+        lazy: true,
+    },
+    // Optical liquid shading pass (`liquid.wgsl`, ADR-0029): lazy-built only on liquid worlds.
+    PassSpec {
+        label: "liquid",
+        modules: &[
+            COMMON_WGSL,
+            MIRROR_WGSL,
+            LOD_ORIGIN_CAMERA_WGSL,
+            WALK_WGSL,
+            HITREC_WGSL,
+            SKY_ATMOSPHERE_WGSL,
+            SKY_WGSL,
+            LIQUID_WGSL,
+        ],
+        entry: "liquid",
+        constants: &[],
+        groups: &[
+            W,
+            E,
+            Group::Own(&[
+                Io::Float,
+                Io::Uint,
+                Io::ReadStorage,
+                Io::Float,
+                Io::Float,
+                Io::Float,
+                Io::Float,
+                Io::Float,
+                Io::ReadStorage,
+                F16,
+                F16,
+                Io::Uint,
+                Io::ReadStorage,
+                Io::UintArray,
+            ]),
+        ],
         lazy: true,
     },
 ];

@@ -96,7 +96,7 @@ fn hold(rig: &mut FarRig, world: &World, on: bool, pick: impl Fn([i32; 3]) -> bo
 /// pixel of a whole plateau (Plan 0139 Phase 2). The far limit is 1e9, so the misses just
 /// under the horizon at the frame's sides walk out of the finite world into clip chunks it
 /// never holds and carry the far haze (Plan 0141 Phase 5): 500 records marked.
-const WHOLE_HASH: u64 = 0x9477_4685_c571_c7d3;
+const WHOLE_HASH: u64 = 0x6c80_dd2f_a12f_20f7;
 
 /// Plan 0139 Phase 2: the plateau seen from the side. With nothing held, no pixel is stone
 /// (the cap covers it) and the frame is [`WHOLE_HASH`]'s, exact. With every
@@ -119,6 +119,7 @@ fn a_held_back_neighbor_shows_no_side() {
     let Some(mut rig) = rig_at(&world, true, &place, [SWITCH_1, f32::MAX, f32::MAX, 1.0e9]) else {
         return;
     };
+    rig.frame.drain_sun_terms(&rig.gpu, EYE);
     let whole = frame_of(&rig);
     let wall = whole
         .0
@@ -158,6 +159,7 @@ fn a_held_back_neighbor_shows_no_side() {
     assert_eq!(pixels_of(&held, STONE), 0, "a side beside an absent chunk");
 
     hold(&mut rig, &world, false, checker);
+    rig.frame.drain_sun_terms(&rig.gpu, EYE);
     let back = frame_of(&rig);
     assert_eq!(
         frame_hash(&back),
@@ -475,9 +477,8 @@ fn rim_camera() -> Camera {
 }
 
 /// The frame of [`plateau_world`] from [`RIM_EYE`] with nothing held, under [`haze_rig`]:
-/// the fnv hash of its rgba bytes on lavapipe (Plan 0153 Phases 2–4b: `level_columns` far sky
-/// occlusion folded into `accum` with geometric-normal cliff guard).
-const RIM_HASH: u64 = 0xe7e2_4d65_616e_2e9e;
+/// the fnv hash of its rgba bytes on lavapipe (Plan 0155 shadowed aerial haze and shafts).
+const RIM_HASH: u64 = 0x3738_5954_69d0_d00b;
 
 /// Plan 0141 Phase 5: the plateau seen from over its rim, the far field on, the far limit
 /// [`HAZE_LIMIT`]. With nothing held, 0 pixels are marked and the image is [`RIM_HASH`]'s,
@@ -787,12 +788,12 @@ fn split_hashes(rig: &FarRig, camera: &Camera) -> (u64, u64, u64) {
 /// (Plan 0149 Phase 1).
 const THREE_SPLIT_HASHES: (u64, u64, u64) = (
     0xfad7_c3ab_98aa_7721,
-    0xf2c1_eea6_a052_c713,
+    0x4f2d_73c4_0b29_56a3,
     0x7c3a_8bd3_4146_592d,
 );
 const SLOPE_SPLIT_HASHES: (u64, u64, u64) = (
-    0x0b03_4ed8_f26c_6203,
-    0xbd90_3789_1fe2_c528,
+    0xae5e_8501_58e4_8ce8,
+    0x2ba2_50dd_d594_d3c3,
     0xaebb_188a_d437_8499,
 );
 
@@ -858,13 +859,14 @@ fn the_interior_split_is_bit_identical_and_caches_binds() {
 #[test]
 fn outdoor_clip_records_drop_pool_units_by_over_half() {
     use flythrough::outdoor::{BASE_Z, MAX_RISE, OutdoorSource, Spawn};
-    use flythrough::trees::{ForestSource, LEAF_FILL, TreeDensity};
+    use flythrough::trees::TreeDensity;
     use svet_render::internals::{BINS, UNIT_BYTES, bin_of, slot_units};
     use svet_world::layout::Brick;
     use svet_world::lod::ClipChunk;
 
     let mats = flythrough::outdoor_materials();
-    let source = ForestSource::new(OutdoorSource::new(1), TreeDensity::Sparse, LEAF_FILL);
+    let source =
+        flythrough::test_support::grown_set::forest(OutdoorSource::new(1), TreeDensity::Sparse);
     let (eye, _) = source.base().spawn(Spawn::Outside);
     let r_clip = 4;
     let rise = MAX_RISE as i32;
@@ -976,4 +978,346 @@ fn outdoor_clip_records_drop_pool_units_by_over_half() {
         new_units * 2 <= legacy_units,
         "expected >= 50% clip-record pool unit reduction: legacy={legacy_units}, new={new_units} (-{drop_pct:.1}%)"
     );
+}
+
+/// Two-layer terrain for Plan 0161 Phase 2: `GROUND` crust at `28..32` (2 level-1 cells thick,
+/// so level-1 top faces are `GROUND` at `z = 32`) over `STONE` underground at `z < 28` (so any
+/// exposed cross-section wall on an adjacent mirrored chunk reveals `STONE`).
+struct TwoLayerGround {
+    /// Optional single near chunk coordinate gated until `open` is set.
+    withheld: Option<svet_world::ChunkCoord>,
+    gate: std::sync::Mutex<bool>,
+    wake: std::sync::Condvar,
+    completed: std::sync::Mutex<usize>,
+    done_wake: std::sync::Condvar,
+}
+
+impl TwoLayerGround {
+    fn new(withheld: Option<svet_world::ChunkCoord>) -> Self {
+        Self {
+            withheld,
+            gate: std::sync::Mutex::new(withheld.is_none()),
+            wake: std::sync::Condvar::new(),
+            completed: std::sync::Mutex::new(0),
+            done_wake: std::sync::Condvar::new(),
+        }
+    }
+
+    fn note_done(&self) {
+        let mut n = self.completed.lock().expect("completed lock");
+        *n += 1;
+        self.done_wake.notify_all();
+    }
+
+    fn wait_completed(&self, target: usize) {
+        let mut n = self.completed.lock().expect("completed lock");
+        while *n < target {
+            n = self.done_wake.wait(n).expect("completed lock");
+        }
+    }
+
+    fn open(&self) {
+        *self.gate.lock().expect("gate lock") = true;
+        self.wake.notify_all();
+    }
+
+    fn material(z: i32) -> MaterialId {
+        if z < 28 {
+            STONE
+        } else if z < 32 {
+            GROUND
+        } else {
+            svet_world::AIR
+        }
+    }
+}
+
+impl svet_world::WorldSource for TwoLayerGround {
+    fn chunk(&self, coord: svet_world::ChunkCoord, out: &mut svet_world::layout::Chunk) {
+        if self.withheld == Some(coord) {
+            let mut open = self.gate.lock().expect("gate lock");
+            while !*open {
+                open = self.wake.wait(open).expect("gate lock");
+            }
+        }
+        let base = coord.min_voxel().0;
+        for slot in 0..svet_world::layout::CHUNK_BRICKS {
+            let b = svet_world::layout::brick_of_slot(slot);
+            let z0 = base[2] + b[2] * 8;
+            let brick = if z0 + 8 <= 28 {
+                svet_world::layout::Brick::Uniform(STONE)
+            } else if z0 >= 32 {
+                svet_world::layout::Brick::Uniform(svet_world::AIR)
+            } else {
+                svet_world::layout::Brick::from_fn(|l| Self::material(z0 + l[2]))
+            };
+            out.set_brick(slot, brick);
+        }
+        self.note_done();
+    }
+
+    fn coarse_chunk(
+        &self,
+        at: ClipCoord,
+        _rule: MipRule,
+        out: &mut svet_world::layout::Chunk,
+    ) -> svet_world::lod::ClipFill {
+        let lo = at.min_voxel();
+        let span = at.span();
+        if lo[2] >= 32 {
+            self.note_done();
+            return svet_world::lod::ClipFill::Uniform(svet_world::AIR);
+        }
+        if lo[2] + span <= 28 {
+            self.note_done();
+            return svet_world::lod::ClipFill::Uniform(STONE);
+        }
+        let e = at.cell_edge();
+        for slot in 0..svet_world::layout::CHUNK_BRICKS {
+            let b = svet_world::layout::brick_of_slot(slot);
+            let z0 = lo[2] as i32 + b[2] * 8 * e;
+            let brick = if z0 + 8 * e <= 28 {
+                svet_world::layout::Brick::Uniform(STONE)
+            } else if z0 >= 32 {
+                svet_world::layout::Brick::Uniform(svet_world::AIR)
+            } else {
+                svet_world::layout::Brick::from_fn(|l| Self::material(z0 + l[2] * e))
+            };
+            out.set_brick(slot, brick);
+        }
+        self.note_done();
+        svet_world::lod::ClipFill::Cells
+    }
+}
+
+struct OpenGroundOnDrop(std::sync::Arc<TwoLayerGround>);
+
+impl Drop for OpenGroundOnDrop {
+    fn drop(&mut self) {
+        self.0.open();
+    }
+}
+
+struct ParentHoldTally {
+    sky_holes: usize,
+    stone_px: usize,
+    expected_held: usize,
+    held_l1_ground: usize,
+    held_l0_ground: usize,
+    held_l0_any: usize,
+    neighbor_l0_ground: usize,
+}
+
+fn tally_parent_hold_frame(
+    frame: &(Vec<[f32; 4]>, Vec<[u16; 4]>),
+    camera: &Camera,
+) -> ParentHoldTally {
+    let mut out = ParentHoldTally {
+        sky_holes: 0,
+        stone_px: 0,
+        expected_held: 0,
+        held_l1_ground: 0,
+        held_l0_ground: 0,
+        held_l0_any: 0,
+        neighbor_l0_ground: 0,
+    };
+    for (i, (p, r)) in frame.0.iter().zip(&frame.1).enumerate() {
+        let hit = r[3] & 1 != 0;
+        let dir = pixel_dir(camera, i);
+        if dir.z < -1e-4 {
+            let t = (32.0 - camera.position.z) / dir.z;
+            if t > 0.0 && t <= 350.0 {
+                let gx = camera.position.x + dir.x * t;
+                let gy = camera.position.y + dir.y * t;
+                if !hit {
+                    out.sky_holes += 1;
+                }
+                if (65.0..=127.0).contains(&gx) && (1.0..=63.0).contains(&gy) {
+                    out.expected_held += 1;
+                }
+            }
+        }
+        if !hit {
+            continue;
+        }
+        if r[2] == STONE {
+            out.stone_px += 1;
+        }
+        let level = (r[3] >> 7) & 3;
+        let on_top = r[2] == GROUND && (p[2] - 32.0).abs() < 0.5;
+        let in_held_xy = p[0] >= 65.0 && p[0] <= 127.0 && p[1] >= 1.0 && p[1] <= 63.0;
+        let in_next_xy = p[0] >= 129.0 && p[0] <= 191.0 && p[1] >= 1.0 && p[1] <= 63.0;
+        if in_held_xy {
+            if level == 1 && on_top {
+                out.held_l1_ground += 1;
+            } else if level == 0 {
+                out.held_l0_any += 1;
+                if on_top {
+                    out.held_l0_ground += 1;
+                }
+            }
+        } else if in_next_xy && level == 0 && on_top {
+            out.neighbor_l0_ground += 1;
+        }
+    }
+    out
+}
+
+/// Plan 0161 Phase 2: withholding a near level-0 terrain chunk (`[1, 0, 0]`, `x in [64, 128)`)
+/// strictly inside `switch_t[0]` (`320.0` voxels) while level 1 is mirrored renders continuous
+/// level-1 `GROUND` across the gap with `0` sky-hole pixels and `0` internal `STONE`
+/// cross-section pixels on the adjacent mirrored chunk `[2, 0, 0]`, and switches atomically to
+/// level-0 voxels on the exact frame `[1, 0, 0]` mirrors.
+#[test]
+fn a_withheld_near_chunk_holds_level1_terrain_until_it_mirrors() {
+    use std::sync::Arc;
+    use svet_world::ChunkCoord;
+    use svet_world::lod::ClipResidency;
+    use svet_world::persist::PersistConfig;
+    use svet_world::stream::{Residency, StreamConfig, Streamer};
+
+    let Some((device, queue)) = software_device(192 << 20) else {
+        return;
+    };
+    let held_chunk = ChunkCoord([1, 0, 0]);
+    let eye = VoxelCoord([16, 32, 72]);
+    let camera = Camera {
+        position: Vec3::new(16.5, 32.5, 72.5),
+        yaw: 0.0,
+        pitch: -0.45,
+        vfov: 60.0_f32.to_radians(),
+    };
+    let switch = [320.0, f32::MAX, f32::MAX, 1024.0];
+
+    let source = Arc::new(TwoLayerGround::new(Some(held_chunk)));
+    let (_, mut res) = World::new(&cave_table()).into_writer();
+    let world = Arc::clone(res.world());
+    let mut streamer = Streamer::new(
+        source.clone(),
+        StreamConfig {
+            residency: Residency {
+                r_full: 3,
+                r_lod: 3,
+                hysteresis: 1,
+                clip: Some(ClipResidency {
+                    levels: 1,
+                    r_clip: 4,
+                    hysteresis: 1,
+                    rule: MipRule::Half,
+                }),
+            },
+            workers: 2,
+            persist: PersistConfig::default(),
+        },
+    );
+    // Declared after `streamer` so drop opens the gate before `Streamer::drop` joins workers.
+    let _open = OpenGroundOnDrop(source.clone());
+    streamer.update(&[eye]);
+    let want_full = svet_world::stream::chunks_in_ball(3) as usize - 1;
+    let want_clip = svet_world::stream::chunks_in_ball(4) as usize;
+
+    let mut gpu = GpuWorld::with_config(
+        &device,
+        &queue,
+        GpuWorldConfig {
+            budget_bytes: 192 << 20,
+            clip_window: 5,
+            clip_records: 2048,
+            clip_quads: 2 << 20,
+            ..GpuWorldConfig::new(MirrorWindow::Fixed(ChunkExtent::new(
+                [-4, -4, -4],
+                [5, 5, 5],
+            )))
+        },
+    );
+    gpu.set_focus(eye);
+    gpu.set_far(1, switch);
+
+    source.wait_completed(want_full + want_clip);
+    let mut ready = false;
+    for _ in 0..5000 {
+        let ev = streamer.poll(&mut res);
+        gpu.apply_events(&ev);
+        gpu.set_focus(eye);
+        svet_render::test_support::sync_now(&mut gpu, &world).expect("mirror fits");
+        let st = streamer.stats();
+        if st.resident_full >= want_full
+            && st.resident_clip[0] >= want_clip
+            && gpu.pending_chunks() == 0
+            && svet_render::debug::far_pending(&gpu) == 0
+        {
+            ready = true;
+            break;
+        }
+    }
+    assert!(
+        ready && !gpu.is_mirrored(held_chunk),
+        "held chunk must remain unmirrored during hold frame"
+    );
+    assert!(
+        gpu.is_mirrored(ChunkCoord([0, 0, 0]))
+            && gpu.is_mirrored(ChunkCoord([2, 0, 0]))
+            && svet_render::debug::clip_mirrored(&gpu, ClipCoord::new(1, [0, 0, 0])),
+        "neighboring near chunks and covering level-1 clip chunk must be mirrored"
+    );
+
+    let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
+    frame.set_far_field(true, switch);
+    svet_render::debug::set_far_seam(&mut frame, 0.0, 0.0);
+
+    let read_frame = |frame: &Frame, gpu: &GpuWorld| {
+        frame.render(gpu, &camera, &LightSettings::at_eye());
+        (
+            svet_render::debug::read_rgba32f(
+                &device,
+                &queue,
+                svet_render::debug::hit_positions(frame),
+            ),
+            svet_render::debug::read_rgba16u(
+                &device,
+                &queue,
+                svet_render::debug::hit_records(frame),
+            ),
+        )
+    };
+
+    // Frame 1: `held_chunk` is withheld while level 1 is mirrored.
+    let held = tally_parent_hold_frame(&read_frame(&frame, &gpu), &camera);
+    println!(
+        "withheld [1,0,0]: sky_holes={}, stone={}, held_l1_ground={}/{}, held_l0={}, neighbor_l0_ground={}",
+        held.sky_holes,
+        held.stone_px,
+        held.held_l1_ground,
+        held.expected_held,
+        held.held_l0_any,
+        held.neighbor_l0_ground
+    );
+    assert_eq!(held.sky_holes, 0, "0 sky-hole pixels across withheld chunk");
+    assert_eq!(held.stone_px, 0, "0 internal STONE cross-section pixels");
+    assert!(held.expected_held > 500 && held.held_l1_ground == held.expected_held);
+    assert_eq!(held.held_l0_any, 0);
+    assert!(held.neighbor_l0_ground > 200);
+
+    // Release `held_chunk` and mirror it on the very next sync.
+    source.open();
+    let ev = streamer.wait_idle(&mut res);
+    gpu.apply_events(&ev);
+    gpu.set_focus(eye);
+    svet_render::test_support::sync_now(&mut gpu, &world).expect("mirror fits after release");
+    assert!(gpu.is_mirrored(held_chunk));
+
+    // Frame 2: atomic switch to level-0 voxels across `[1, 0, 0]`'s footprint.
+    let landed = tally_parent_hold_frame(&read_frame(&frame, &gpu), &camera);
+    println!(
+        "mirrored [1,0,0]: sky={}, stone={}, held_l1={}, held_l0={}/{}",
+        landed.sky_holes,
+        landed.stone_px,
+        landed.held_l1_ground,
+        landed.held_l0_ground,
+        landed.expected_held
+    );
+    assert_eq!(landed.sky_holes, 0);
+    assert_eq!(landed.stone_px, 0);
+    assert_eq!(landed.held_l1_ground, 0);
+    assert_eq!(landed.held_l0_ground, held.expected_held);
 }

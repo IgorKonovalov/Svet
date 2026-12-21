@@ -199,6 +199,60 @@ impl Walkers {
         }
     }
 
+    /// Stands or updates the secondary translucent preview overlay (entity wireframe bounding
+    /// box, light wall preview, or red carve silhouette; Plan 0170 Phase 2) at `corner`.
+    pub fn show_overlay(
+        &mut self,
+        key: super::OverlayKey,
+        make: impl FnOnce() -> Model,
+        corner: [i32; 3],
+        rgba: [f32; 4],
+    ) {
+        /// Reserved entity id outside `EntitySet`'s sequential ids so overlays render through
+        /// `EntityMirror` without polluting `Walkers::set` ray-picking.
+        const OVERLAY_ENTITY_ID: EntityId = EntityId(u32::MAX - 1);
+        if self.placed.len() >= MAX_ENTITIES {
+            self.clear_overlay();
+            return;
+        }
+        let root = svet_world::Fixed3(corner.map(|v| i64::from(v) * 256));
+        if let Some(ov) = &mut self.overlay
+            && ov.key == key
+        {
+            ov.rgba = rgba;
+            if ov.corner != corner {
+                ov.corner = corner;
+                ov.pose = Pose {
+                    root,
+                    ..Pose::rest(&ov.model)
+                };
+            }
+            return;
+        }
+        self.clear_overlay();
+        let model = Arc::new(make());
+        let pose = Pose {
+            root,
+            ..Pose::rest(&model)
+        };
+        self.overlay = Some(super::OverlayGhost {
+            id: OVERLAY_ENTITY_ID,
+            key,
+            model,
+            pose,
+            handle: None,
+            corner,
+            rgba,
+        });
+    }
+
+    /// Removes the secondary translucent preview overlay; its handle is freed on the next sync.
+    pub fn clear_overlay(&mut self) {
+        if let Some(ov) = self.overlay.take() {
+            self.overlay_stale.extend(ov.handle);
+        }
+    }
+
     /// The ghost placed where it stands: it joins [`Walkers::placed`] under its own id.
     pub fn place_preview(&mut self) -> Option<EntityId> {
         let p: Placed = self.preview.take()?;

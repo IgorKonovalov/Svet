@@ -70,6 +70,7 @@ impl Args {
             render: None,
             frames: None,
             pace: Pacing::Unthrottled,
+            pace_set: false,
             bench: 0,
             mode: RunMode::Cave,
             shot: SHOTS[0],
@@ -164,6 +165,7 @@ impl Args {
                 },
                 bloom: super::settings::BloomArgs::of(&floor),
                 aerial: floor.aerial,
+                water_reflection: floor.water_reflection,
             },
             bake: BakeArgs {
                 slice: svet_render::settings::QueueSettings::DEFAULT_SLICE,
@@ -400,9 +402,7 @@ pub(crate) fn check_path(args: &Args, path_mode_flag: bool) -> Result<(), String
         if o.spawn == Spawn::Edge {
             // The woods' path is laid around the grown trees of the biomes at the sparse
             // scale of their densities.
-            (o.trees == TreeDensity::Sparse
-                && o.tree_form() == crate::trees::TreeForm::Grown
-                && o.woods() == crate::trees::Woods::Biomes)
+            (o.trees == TreeDensity::Sparse && o.woods() == crate::trees::Woods::Biomes)
                 .then_some(Scene::Woods)
         } else {
             (o.spawn == Spawn::Outside && o.trees == TreeDensity::Sparse).then_some(Scene::Outdoor)

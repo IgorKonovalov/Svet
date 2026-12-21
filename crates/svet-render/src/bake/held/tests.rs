@@ -41,8 +41,7 @@ fn surface(slots: &[[i32; 3]]) -> BTreeMap<[i32; 3], Vec<u32>> {
         r[6] = 1 | 0x3F << 16;
         r[VIS_WORD..VIS_WORD + 2]
             .copy_from_slice(&visibility_words([0.8, 0.8, 0.8, 0.8, 0.0, 0.9]));
-        r[KEY_WORD] = u32::MAX;
-        r[KEY_WORD + 1] = KEY_BAKED | 0xFFFF;
+        r[TINT_WORD..TINT_WORD + 2].copy_from_slice(&tint_words([[0.14, 0.27, 1.0]; 6]));
     };
     for b in slots {
         let run = (block[brick_slot(*b)] >> 11) as usize;
@@ -203,15 +202,16 @@ fn byte(v: f32) -> u32 {
     visibility_words([v; 6])[0] & 0xFF
 }
 
-/// A held value under one byte holds 0 and one of 1.10 bytes holds one byte.
+/// A held value under one perceptual byte holds 0 and one of 1.10 perceptual bytes holds one byte.
 #[test]
 fn a_held_value_under_one_byte_holds_zero_under_depth() {
+    let one = decode_sky_byte(1);
     for b in [0.54f32, 0.69, 0.84] {
-        let v = b / 255.0;
+        let v = b * one;
         assert_eq!(written(v), 0.0, "{b} of a byte");
         assert_eq!(byte(written(v)), 0, "{b} of a byte");
     }
-    assert_eq!(byte(written(1.10 / 255.0)), 1);
+    assert_eq!(byte(written(1.10 * one)), 1);
 }
 
 /// A cell's up direction of 24 faces the dig did not make (x in 21..24 at z 23, outside the
@@ -237,7 +237,7 @@ fn kept_faces_under_one_byte_beside_closed_dig_faces_hold_zero_under_depth() {
     let block = words.get_mut(&[0, 0, 0]).expect("the block");
     let run = (block[slot] >> 11) as usize;
     block[run - BRICK_WORDS + VIS_WORD..run - BRICK_WORDS + VIS_WORD + 2]
-        .copy_from_slice(&visibility_words([2.0 / 255.0; 6]));
+        .copy_from_slice(&visibility_words([2.0 * decode_sky_byte(1); 6]));
     // Up faces at z 23 (brick voxel z 7): 38 dig faces at x 16..21, then 24 kept at 21..24.
     let up = |x: i32, y: i32| ((((x - 16) + 8 * (y - 16) + 64 * 7) << 3) | 5) as u16;
     let mut keys: Vec<u16> = (16..21)
@@ -337,11 +337,11 @@ fn a_kept_face_with_no_sky_value_takes_no_held_value_under_depth() {
 
 /// A kept brick the box touches (the wall's, [`faces`]) after [`apply_held`]: its dig face's
 /// direction (+x) reads the held estimate to half a byte, the ground's up face beside the hole,
-/// which the dig did not make, reads its old record's 0.9 (to the byte), the record's key
-/// words are gone (`KEY_BAKED` clear: the old surface's key light is not the hole's) and the
+/// which the dig did not make, reads its old record's 0.9 (to the byte), the record's chromatic
+/// sky tint is cleared (`SKY_TINT_BAKED` clear: neutral until the re-bake lands) and the
 /// record is not sky-stale (the light pass reads it as a record).
 #[test]
-fn a_held_record_keeps_no_key_words_and_is_not_stale() {
+fn a_held_record_clears_sky_tint_and_is_not_stale() {
     let words = surface(&[[2, 2, 3], [0, 2, 3]]);
     let (faces, [floor, wall]) = faces();
     let held = held_visibilities(
@@ -356,20 +356,20 @@ fn a_held_record_keeps_no_key_words_and_is_not_stale() {
     );
     let [side, ground] = [1, 5].map(|f| held_of(&held, wall)[f]);
     assert!(
-        (ground - (0.9f32 * 255.0).round() / 255.0).abs() < 1e-6,
+        (ground - decode_sky_byte(encode_sky_byte(0.9))).abs() < 1e-6,
         "the ground's up {ground}"
     );
     let mut block = words[&[0, 0, 0]].clone();
     let run = (block[usize::from(wall)] >> 11) as usize;
-    assert_ne!(block[run - BRICK_WORDS + KEY_WORD + 1] & KEY_BAKED, 0);
+    assert!(record_sky_tint_baked(&block[run - BRICK_WORDS..run]));
     apply_held(&mut block, &held, BRICK_WORDS);
     let r = &block[run - BRICK_WORDS..run];
     let got = record_visibility(r, 1).expect("a visibility");
     assert!(
-        (got - side).abs() <= 0.5 / 255.0 + 1e-6,
+        (got - decode_sky_byte(encode_sky_byte(side))).abs() < 1e-6,
         "kept brick +x {got} against {side}"
     );
-    assert_eq!(r[KEY_WORD + 1] & KEY_BAKED, 0);
+    assert!(!record_sky_tint_baked(r));
     assert!(!record_sky_stale(r));
 }
 

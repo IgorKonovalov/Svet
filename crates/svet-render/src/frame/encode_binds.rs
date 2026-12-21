@@ -16,18 +16,23 @@ impl Frame {
         let world_bind = self.world_bind(world);
         let (c, q) = (self.cur, self.cur ^ 1);
         let rec = &t.hit_info[c];
+        let liquid_active = world.has_liquid();
+        let liquid_targets = liquid_active.then(|| self.liquid.ensure(device, [t.width, t.height]));
         let hit_bind = self.binds.io_at(
             device,
             &self.pipes.hit.out_layout,
-            &[0, 1, 2, 5, 6, 7, 8],
+            &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
             &[
                 Res::Tex(&t.hit_pos[c]),
                 Res::Tex(rec),
                 Res::Tex(&t.layer),
+                Res::Buf(self.liquid.rec_buffer(liquid_active)),
+                Res::Buf(self.liquid.uniform()),
                 Res::Tex(&t.transmit),
                 Res::Buf(&self.baked.pool),
                 Res::Tex(self.far.hit_inputs()[0]),
                 Res::Tex(self.far.hit_inputs()[1]),
+                Res::Buf(&self.sky.irradiance),
             ],
         );
         // Clear the store's counters only while `COUNT_STORE` is enabled, or once when turned off.
@@ -53,6 +58,16 @@ impl Frame {
                 Res::Tex(&t.direct),
                 Res::Buf(&self.baked.pool),
                 Res::Tex(&t.vis),
+                Res::Tex(&t.sun_half),
+            ],
+        );
+        let sun_half_bind = self.binds.io(
+            device,
+            self.pipes.layout(P_SUN_HALF),
+            &[
+                Res::Tex(&t.hit_pos[c]),
+                Res::Tex(&t.hit_info[c]),
+                Res::Tex(&t.sun_half),
             ],
         );
         let temporal_bind = self.binds.io(
@@ -84,16 +99,52 @@ impl Frame {
         // The filter runs in the shaded view unless switched off; the variance pass
         // writes `filter[0]` and the iterations ping-pong, ending in `filter[n % 2]`.
         let (filtering, variance_bind, atrous_binds) = self.filter_binds();
-        let out = self.output_binds(filtering);
+        let lit = if filtering {
+            &t.filter[self.state.lighting.atrous_count() % 2]
+        } else {
+            &t.accum[c]
+        };
+        let liquid_bind = liquid_targets.map(|lt| {
+            let tints = world
+                .water_tints()
+                .unwrap_or_else(|| self.liquid.placeholder_tints());
+            let level_mats = world
+                .level_materials()
+                .unwrap_or_else(|| self.liquid.placeholder_level_mats());
+            self.binds.io(
+                device,
+                self.pipes.layout(P_LIQUID),
+                &[
+                    Res::Tex(&t.hit_pos[c]),
+                    Res::Tex(&t.hit_info[c]),
+                    Res::Buf(&lt.rec),
+                    Res::Tex(lit),
+                    Res::Tex(&t.direct_accum[c]),
+                    Res::Tex(&t.vis),
+                    Res::Tex(&t.pair[c]),
+                    Res::Tex(&t.indirect),
+                    Res::Buf(&self.sky.irradiance),
+                    Res::Tex(&lt.add),
+                    Res::Tex(&lt.mul),
+                    Res::Tex(tints),
+                    Res::Buf(&self.baked.pool),
+                    Res::Tex(level_mats),
+                ],
+            )
+        });
+        let out = self.output_binds(filtering, liquid_active);
         Binds {
             world_bind,
             voxel_size: world.voxel_size(),
             hit_bind,
+            sun_half_bind,
             light_bind,
             temporal_bind,
             filtering,
             variance_bind,
             atrous_binds,
+            liquid_active,
+            liquid_bind,
             out,
         }
     }

@@ -180,6 +180,9 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
             for (var k = first; k < first + count; k++) {
                 // Per-part world-AABB slab rejection before world_to_part DDA (ADR-0123).
                 let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
+                if ((entity_data[base + 26u] & ENTITY_GHOST) != 0u) {
+                    continue;
+                }
                 let ax = entity_data[base + 29u];
                 let ay = entity_data[base + 30u];
                 let az = entity_data[base + 31u];
@@ -202,6 +205,296 @@ fn entity_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32) -> EntityHit {
                     if (entity_first_hit) {
                         return best;
                     }
+                }
+            }
+        } else if (top <= i32(ENTITY_STACK) - 2) {
+            stack[top] = b;
+            stack[top + 1] = a;
+            top += 2;
+        }
+    }
+    return best;
+}
+
+// Nearest semi-transparent ghost entity hit along `o + d t` for `0 <= t < t_limit`
+// (Plan 0170 Phase 2 / 3b). `wire` is true for thinned wireframe bounding-box edges.
+struct GhostHit {
+    found: bool,
+    wire: bool,
+    t: f32,
+    material: u32,
+    word: u32,
+};
+
+// Screen-consistent hairline width for placement wireframe bounding boxes (Plan 0170 Phase 3b):
+// ~1.4 px in world voxels at ray distance `t`, clamped to `[WIRE_MIN_W, WIRE_MAX_W]` so both
+// close 5x5x5 wall-light boxes and mid-distance 31x31x38 structures stay crisp and continuous
+// without turning chunky up close or vanishing at range.
+const WIRE_PX: f32 = 1.4;
+const WIRE_MIN_W: f32 = 0.04;
+const WIRE_MAX_W: f32 = 0.35;
+// Maximum per-axis extent (in voxels) of an 8-corner wireframe part (`CORNER_ARM = 32`).
+const WIRE_CORNER_MAX: i32 = 32;
+
+// Whether instance `base` has an axis-aligned unit-scale `world_to_part` linear transform.
+fn entity_is_axis_aligned_unit(base: u32) -> bool {
+    return entity_f(base + 27u) == 1.0
+        && abs(entity_f(base) - 1.0) < 1e-4
+        && abs(entity_f(base + 5u) - 1.0) < 1e-4
+        && abs(entity_f(base + 10u) - 1.0) < 1e-4;
+}
+
+// World-space minimum corner of an axis-aligned unit-scale part from its `world_to_part` shift.
+fn entity_aligned_origin(base: u32) -> vec3<f32> {
+    return vec3<f32>(
+        -entity_f(base + 3u),
+        -entity_f(base + 7u),
+        -entity_f(base + 11u),
+    );
+}
+
+// Intersects a 1-voxel-cross-section wireframe edge bar (`frame_model` / `ghost_model` <= 64)
+// thinned to a screen-consistent hairline snapped to the outer edge of `[box_lo, box_hi]`.
+fn entity_wire_bar(
+    base: u32,
+    size: vec3<i32>,
+    box_lo: vec3<f32>,
+    box_hi: vec3<f32>,
+    p_lo: vec3<f32>,
+    p_hi: vec3<f32>,
+    o: vec3<f32>,
+    d: vec3<f32>,
+    limit: f32,
+    pixel_angle: f32,
+) -> EntityHit {
+    var miss = EntityHit(false, limit, 0u, vec3<f32>(0.0), 0u);
+    let po = entity_xform(base, o, 1.0);
+    let pd = entity_xform(base, d, 0.0);
+    let inv = select(vec3<f32>(BIG), 1.0 / pd, pd != vec3<f32>(0.0));
+    let fsize = vec3<f32>(size);
+    let coarse = entity_span(po, inv, vec3<f32>(0.0), fsize);
+    let t_start = max(coarse.t0, 0.0);
+    if (coarse.t0 > coarse.t1 || coarse.t1 <= 0.0 || t_start >= limit) {
+        return miss;
+    }
+    let t_mid = 0.5 * (t_start + min(coarse.t1, limit));
+    let w = clamp(t_mid * pixel_angle * WIRE_PX, WIRE_MIN_W, WIRE_MAX_W);
+    let thin_axis = size == vec3<i32>(1);
+    let high_side = (p_lo + p_hi) > (box_lo + box_hi);
+    let blo = select(vec3<f32>(0.0), select(vec3<f32>(0.0), vec3<f32>(1.0 - w), high_side), thin_axis);
+    let bhi = select(fsize, select(vec3<f32>(w), vec3<f32>(1.0), high_side), thin_axis);
+    let span = entity_span(po, inv, blo, bhi);
+    let t_hit = max(span.t0, 0.0);
+    if (span.t0 > span.t1 || span.t1 <= 0.0 || t_hit >= limit) {
+        return miss;
+    }
+    let vol = entity_data[base + 24u];
+    let idx = vol + entity_data[vol + 5u];
+    let pal = vol + entity_data[vol + 6u];
+    let pi = entity_data[idx] & 0xFFu;
+    return EntityHit(true, t_hit, entity_data[base + 25u], -d, entity_data[pal + pi]);
+}
+
+// Intersects an 8-corner large-box frame part (`frame_model` / `ghost_model` > 64) as three
+// hairline corner arms meeting at the outer corner of `[box_lo, box_hi]`.
+fn entity_wire_corner(
+    base: u32,
+    size: vec3<i32>,
+    high_side: vec3<bool>,
+    o: vec3<f32>,
+    d: vec3<f32>,
+    limit: f32,
+    pixel_angle: f32,
+) -> EntityHit {
+    var miss = EntityHit(false, limit, 0u, vec3<f32>(0.0), 0u);
+    let po = entity_xform(base, o, 1.0);
+    let pd = entity_xform(base, d, 0.0);
+    let inv = select(vec3<f32>(BIG), 1.0 / pd, pd != vec3<f32>(0.0));
+    let fsize = vec3<f32>(size);
+    let coarse = entity_span(po, inv, vec3<f32>(0.0), fsize);
+    let t_start = max(coarse.t0, 0.0);
+    if (coarse.t0 > coarse.t1 || coarse.t1 <= 0.0 || t_start >= limit) {
+        return miss;
+    }
+    let alo_1 = select(vec3<f32>(0.0), fsize - vec3<f32>(1.0), high_side);
+    let ahi_1 = select(vec3<f32>(1.0), fsize, high_side);
+    var best_t = limit;
+    var found = false;
+    for (var axis = 0; axis < 3; axis++) {
+        let mask = axis_mask(axis);
+        let arm_lo = select(alo_1, vec3<f32>(0.0), mask);
+        let arm_hi = select(ahi_1, fsize, mask);
+        let arm_span = entity_span(po, inv, arm_lo, arm_hi);
+        let arm_start = max(arm_span.t0, 0.0);
+        if (arm_span.t0 > arm_span.t1 || arm_span.t1 <= 0.0 || arm_start >= best_t) {
+            continue;
+        }
+        let arm_t = select(0.5 * min(arm_span.t1, best_t), arm_span.t0, arm_span.t0 > 0.0);
+        let w = clamp(arm_t * pixel_angle * WIRE_PX, WIRE_MIN_W, WIRE_MAX_W);
+        let clo = select(vec3<f32>(0.0), fsize - vec3<f32>(w), high_side);
+        let chi = select(vec3<f32>(w), fsize, high_side);
+        let blo = select(clo, vec3<f32>(0.0), mask);
+        let bhi = select(chi, fsize, mask);
+        let span = entity_span(po, inv, blo, bhi);
+        let t_hit = max(span.t0, 0.0);
+        if (span.t0 <= span.t1 && span.t1 > 0.0 && t_hit < best_t) {
+            best_t = t_hit;
+            found = true;
+        }
+    }
+    if (!found) {
+        return miss;
+    }
+    let vol = entity_data[base + 24u];
+    let idx = vol + entity_data[vol + 5u];
+    let pal = vol + entity_data[vol + 6u];
+    let corner = select(vec3<i32>(0), size - vec3<i32>(1), high_side);
+    let ci = u32(corner.x + size.x * (corner.y + size.y * corner.z));
+    let pi = (entity_data[idx + (ci >> 2u)] >> (8u * (ci & 3u))) & 0xFFu;
+    return EntityHit(true, best_t, entity_data[base + 25u], -d, entity_data[pal + pi]);
+}
+
+fn entity_ghost_march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, pixel_angle: f32) -> GhostHit {
+    var best = GhostHit(false, false, t_limit, 0u, 0u);
+    if (!ENTITIES || entity_data[ENTITY_HEADER_WORD] == 0u || entity_data[ENTITY_HEADER_WORD + 4u] == 0u) {
+        return best;
+    }
+    let inv = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));
+    var stack: array<u32, ENTITY_STACK>;
+    var top = 1;
+    stack[0] = 0u;
+    loop {
+        if (top == 0) {
+            break;
+        }
+        top -= 1;
+        let w = stack[top] * ENTITY_NODE_WORDS;
+        let lo = vec3<f32>(entity_f(w), entity_f(w + 1u), entity_f(w + 2u));
+        let hi = vec3<f32>(entity_f(w + 3u), entity_f(w + 4u), entity_f(w + 5u));
+        if (!entity_hits_box(o, inv, lo, hi, best.t + 1e-3)) {
+            continue;
+        }
+        let a = entity_data[w + 6u];
+        let b = entity_data[w + 7u];
+        if ((a & ENTITY_LEAF_BIT) != 0u) {
+            let first = a & ~ENTITY_LEAF_BIT;
+            let count = b & ~ENTITY_LEAF_MOVED;
+            let first_base = ENTITY_INSTANCE_WORD + first * ENTITY_INSTANCE_WORDS;
+            if (count == 0u || (entity_data[first_base + 26u] & ENTITY_GHOST) == 0u) {
+                continue;
+            }
+            // Compute the current-frame wireframe bounding box `[box_lo, box_hi]` from the
+            // frame parts' transforms (ignoring the leaf AABB's previous-frame union and any
+            // coarse body overhang).
+            let wire_bars = count == 12u || count == 13u;
+            let wire_corners = count == 8u || count == 9u;
+            let wire_first = first + select(0u, 1u, count == 13u || count == 9u);
+            var box_lo = vec3<f32>(BIG);
+            var box_hi = vec3<f32>(-BIG);
+            if (wire_bars || wire_corners) {
+                for (var wk = wire_first; wk < first + count; wk++) {
+                    let wb = ENTITY_INSTANCE_WORD + wk * ENTITY_INSTANCE_WORDS;
+                    let wsz = entity_data[wb + 28u];
+                    let wsize = vec3<f32>(
+                        f32(wsz & 0xFFu),
+                        f32((wsz >> 8u) & 0xFFu),
+                        f32((wsz >> 16u) & 0xFFu),
+                    );
+                    let wlo = entity_aligned_origin(wb);
+                    box_lo = min(box_lo, wlo);
+                    box_hi = max(box_hi, wlo + wsize);
+                }
+            }
+            let leaf_ext = (hi - lo) * (1.0 / 65535.0);
+            for (var k = first; k < first + count; k++) {
+                let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
+                let flags = entity_data[base + 26u];
+                if ((flags & ENTITY_GHOST) == 0u) {
+                    continue;
+                }
+                let ax = entity_data[base + 29u];
+                let ay = entity_data[base + 30u];
+                let az = entity_data[base + 31u];
+                let plo = lo + leaf_ext * vec3<f32>(
+                    f32(ax & 0xFFFFu),
+                    f32(ay & 0xFFFFu),
+                    f32(az & 0xFFFFu),
+                );
+                let phi = lo + leaf_ext * vec3<f32>(
+                    f32(ax >> 16u),
+                    f32(ay >> 16u),
+                    f32(az >> 16u),
+                );
+                let part_limit = best.t + select(0.0, 1e-3, !best.wire);
+                if (!entity_hits_box(o, inv, plo, phi, part_limit)) {
+                    continue;
+                }
+                let sz = entity_data[base + 28u];
+                let size = vec3<i32>(
+                    i32(sz & 0xFFu),
+                    i32((sz >> 8u) & 0xFFu),
+                    i32((sz >> 16u) & 0xFFu),
+                );
+                let ones = u32(size.x == 1) + u32(size.y == 1) + u32(size.z == 1);
+                let aligned = entity_is_axis_aligned_unit(base);
+                if (wire_bars && k >= wire_first && ones >= 2u && aligned) {
+                    let p_lo = entity_aligned_origin(base);
+                    let p_hi = p_lo + vec3<f32>(size);
+                    let h = entity_wire_bar(
+                        base, size, box_lo, box_hi, p_lo, p_hi, o, d, part_limit, pixel_angle,
+                    );
+                    if (h.found) {
+                        best = GhostHit(true, true, min(h.t, best.t), h.material, flags);
+                    }
+                    continue;
+                }
+                if (wire_corners && k >= wire_first && all(size <= vec3<i32>(WIRE_CORNER_MAX)) && aligned) {
+                    let p_lo = entity_aligned_origin(base);
+                    let p_hi = p_lo + vec3<f32>(size);
+                    let touches = all(min(abs(p_lo - box_lo), abs(p_hi - box_hi)) < vec3<f32>(0.5));
+                    if (touches) {
+                        let vol = entity_data[base + 24u];
+                        let occ = vol + entity_data[vol + 3u];
+                        var high_side = (p_lo + p_hi) > (box_lo + box_hi);
+                        let tied = abs((p_lo + p_hi) - (box_lo + box_hi)) < vec3<f32>(0.5);
+                        if (any(tied)) {
+                            var lo_cnt = vec3<u32>(0u);
+                            var hi_cnt = vec3<u32>(0u);
+                            for (var c = 0u; c < 8u; c++) {
+                                let sx = i32(c & 1u);
+                                let sy = i32((c >> 1u) & 1u);
+                                let sz = i32((c >> 2u) & 1u);
+                                let p = vec3<i32>(
+                                    sx * (size.x - 1),
+                                    sy * (size.y - 1),
+                                    sz * (size.z - 1),
+                                );
+                                let bi = u32(p.x + size.x * (p.y + size.y * p.z));
+                                if (entity_bit(occ, bi)) {
+                                    lo_cnt += vec3<u32>(u32(sx == 0), u32(sy == 0), u32(sz == 0));
+                                    hi_cnt += vec3<u32>(u32(sx != 0), u32(sy != 0), u32(sz != 0));
+                                }
+                            }
+                            high_side = select(high_side, hi_cnt > lo_cnt, tied);
+                        }
+                        let opp = select(size - vec3<i32>(1), vec3<i32>(0), high_side);
+                        let oi = u32(opp.x + size.x * (opp.y + size.y * opp.z));
+                        let hollow = !all(size >= vec3<i32>(2)) || !entity_bit(occ, oi);
+                        if (hollow) {
+                            let h = entity_wire_corner(
+                                base, size, high_side, o, d, part_limit, pixel_angle,
+                            );
+                            if (h.found) {
+                                best = GhostHit(true, true, min(h.t, best.t), h.material, flags);
+                            }
+                            continue;
+                        }
+                    }
+                }
+                let body_limit = best.t - select(0.0, 1e-3, best.wire);
+                let h = entity_part(k, o, d, body_limit);
+                if (h.found && h.t < body_limit) {
+                    best = GhostHit(true, false, h.t, h.material, flags);
                 }
             }
         } else if (top <= i32(ENTITY_STACK) - 2) {

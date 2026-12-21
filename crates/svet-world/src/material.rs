@@ -7,6 +7,11 @@ pub type MaterialId = u16;
 /// The air material: empty space.
 pub const AIR: MaterialId = 0;
 
+/// Maximum rows a world's [`MaterialTable`] can hold, air included (ADR-0125):
+/// `GpuWorld` reserves a fixed slab of this many rows (`4096 * 64 B = 256 KiB`) once at
+/// creation so runtime imports append rows without reallocating bindings.
+pub const MAX_MATERIALS: usize = 4096;
+
 /// Per-material behaviour bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub struct MaterialFlags(pub u32);
@@ -16,10 +21,15 @@ impl MaterialFlags {
     pub const INDESTRUCTIBLE: Self = Self(1);
     /// The renderer's opaque walk passes through voxels of this material and composites them
     /// at `Material::opacity`; every other reader (collision, the coarse grid, collapse, the
-    /// raycast) treats them as solid. The class is a table property, fixed for the world's
-    /// life: `World::materials` hands out a shared reference and nothing mutates the table
-    /// after `World::generate`.
+    /// raycast) treats them as solid. The class is an append-only table property (`ADR-0125`):
+    /// `WorldWriter::append_materials` may append new rows at runtime, while existing rows
+    /// `0..len` and their `TRANSLUCENT` flag remain immutable for the world's life.
     pub const TRANSLUCENT: Self = Self(2);
+    /// Optical liquid surface: analytic wave normals, Snell refraction, Fresnel reflection
+    /// and metric Beer-Lambert depth absorption (ADR-0029). Always paired with
+    /// [`MaterialFlags::TRANSLUCENT`] so the opaque walk treats liquid voxels as air and the
+    /// translucent pass detects the liquid boundary.
+    pub const LIQUID: Self = Self(4);
 
     /// No flag set.
     pub const fn empty() -> Self {
@@ -36,6 +46,35 @@ impl std::ops::BitOr for MaterialFlags {
     type Output = Self;
     fn bitor(self, rhs: Self) -> Self {
         Self(self.0 | rhs.0)
+    }
+}
+
+/// Metric optical properties of a [`MaterialFlags::LIQUID`] material row (ADR-0029).
+///
+/// Coefficients are in metres (`m^-1`) so the same row renders identically at any
+/// [`World::voxel_size`](crate::World::voxel_size).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LiquidOptics {
+    /// Beer-Lambert extinction per metre (`m^-1`) per linear RGB channel.
+    pub absorption_m: [f32; 3],
+    /// Isotropic in-scatter per metre (`m^-1`), tinted by `albedo` and the chunk water tint.
+    pub scattering_m: f32,
+    /// Index of refraction relative to air (water: `1.333`).
+    pub ior: f32,
+    /// Multiplier on per-frame wave amplitude (`0.0` for mirror-still liquid).
+    pub wave_scale: f32,
+}
+
+impl Default for LiquidOptics {
+    /// Clear water defaults: `ior = 1.333`, `absorption_m = [0.45, 0.06, 0.02]`,
+    /// `scattering_m = 0.04`, `wave_scale = 1.0`.
+    fn default() -> Self {
+        Self {
+            absorption_m: [0.45, 0.06, 0.02],
+            scattering_m: 0.04,
+            ior: 1.333,
+            wave_scale: 1.0,
+        }
     }
 }
 
@@ -77,6 +116,9 @@ pub struct Material {
     pub strength: u16,
     /// Material id spawned as rubble/debris when voxels of this row break; [`AIR`] means none.
     pub debris: MaterialId,
+    /// Metric optical properties when [`MaterialFlags::LIQUID`] is set; `None` for non-liquid
+    /// rows (ADR-0029).
+    pub liquid: Option<LiquidOptics>,
 }
 
 impl Material {
@@ -99,6 +141,17 @@ impl Material {
             restitution: 25,
             strength: 1000,
             debris: AIR,
+            liquid: None,
+        }
+    }
+
+    /// A liquid row with [`MaterialFlags::TRANSLUCENT`] and [`MaterialFlags::LIQUID`] set and
+    /// metric `optics` (ADR-0029).
+    pub fn liquid(name: impl Into<String>, optics: LiquidOptics) -> Self {
+        Self {
+            flags: MaterialFlags::TRANSLUCENT | MaterialFlags::LIQUID,
+            liquid: Some(optics),
+            ..Self::named(name)
         }
     }
 
@@ -106,12 +159,129 @@ impl Material {
     pub fn is_translucent(&self) -> bool {
         self.flags.contains(MaterialFlags::TRANSLUCENT)
     }
+
+    /// Whether the row is `LIQUID`.
+    pub fn is_liquid(&self) -> bool {
+        self.flags.contains(MaterialFlags::LIQUID)
+    }
+
+    /// Fixed byte payload of one encoded material row excluding its UTF-8 name bytes:
+    /// `name_len` (`u32`) + 12 `f32` bit words (`albedo`, `roughness`, `emission`, `hardness`,
+    /// `acoustic`, `opacity`) + `flags` (`u32`) + `payload` (`u64`) = 64 bytes.
+    pub(crate) const ENCODED_FIXED_BYTES: usize = 4 + 12 * 4 + 4 + 8;
+
+    /// Additional bytes appended for a `LIQUID` row: 6 `f32` bit words (`absorption_m`,
+    /// `scattering_m`, `ior`, `wave_scale`) = 24 bytes.
+    pub(crate) const ENCODED_LIQUID_BYTES: usize = 6 * 4;
+
+    /// Encoded byte length of this row in a [`crate::LogFile`].
+    pub(crate) fn encoded_len(&self) -> usize {
+        Self::ENCODED_FIXED_BYTES
+            + self.name.len()
+            + if self.is_liquid() {
+                Self::ENCODED_LIQUID_BYTES
+            } else {
+                0
+            }
+    }
+
+    /// Appends this row to `out` with bit-exact `f32::to_bits` encoding (ADR-0125). Non-liquid
+    /// rows write the fixed 64-byte payload; `LIQUID` rows conditionally append the 6 metric
+    /// [`LiquidOptics`] words so non-liquid log bytes stay unchanged (ADR-0029).
+    pub(crate) fn encode(&self, out: &mut Vec<u8>) {
+        let mut w = crate::wire::Writer::new(out);
+        let name = self.name.as_bytes();
+        let len = u32::try_from(name.len()).expect("material name fits u32");
+        w.u32(len);
+        w.bytes(name);
+        for c in self.albedo {
+            w.u32(c.to_bits());
+        }
+        w.u32(self.roughness.to_bits());
+        for c in self.emission {
+            w.u32(c.to_bits());
+        }
+        w.u32(self.hardness.to_bits());
+        w.u32(self.flags.0);
+        for c in self.acoustic {
+            w.u32(c.to_bits());
+        }
+        w.u64(self.payload);
+        w.u32(self.opacity.to_bits());
+        if self.is_liquid() {
+            let opt = self.liquid.unwrap_or_default();
+            for c in opt.absorption_m {
+                w.u32(c.to_bits());
+            }
+            w.u32(opt.scattering_m.to_bits());
+            w.u32(opt.ior.to_bits());
+            w.u32(opt.wave_scale.to_bits());
+        }
+    }
+
+    /// Reads one material row as [`Material::encode`] writes it.
+    pub(crate) fn decode(r: &mut crate::wire::Reader<'_>) -> Result<Self, crate::wire::WireError> {
+        r.begin();
+        let at = r.entry();
+        let name_len = r.u32()? as usize;
+        let name_bytes = r.take(name_len)?;
+        let name = std::str::from_utf8(name_bytes)
+            .map_err(|_| crate::wire::WireError::InvalidMaterial { at })?
+            .to_owned();
+        let albedo = [
+            f32::from_bits(r.u32()?),
+            f32::from_bits(r.u32()?),
+            f32::from_bits(r.u32()?),
+        ];
+        let roughness = f32::from_bits(r.u32()?);
+        let emission = [
+            f32::from_bits(r.u32()?),
+            f32::from_bits(r.u32()?),
+            f32::from_bits(r.u32()?),
+        ];
+        let hardness = f32::from_bits(r.u32()?);
+        let flags = MaterialFlags(r.u32()?);
+        let acoustic = [
+            f32::from_bits(r.u32()?),
+            f32::from_bits(r.u32()?),
+            f32::from_bits(r.u32()?),
+        ];
+        let payload = r.u64()?;
+        let opacity = f32::from_bits(r.u32()?);
+        let liquid = if flags.contains(MaterialFlags::LIQUID) {
+            Some(LiquidOptics {
+                absorption_m: [
+                    f32::from_bits(r.u32()?),
+                    f32::from_bits(r.u32()?),
+                    f32::from_bits(r.u32()?),
+                ],
+                scattering_m: f32::from_bits(r.u32()?),
+                ior: f32::from_bits(r.u32()?),
+                wave_scale: f32::from_bits(r.u32()?),
+            })
+        } else {
+            None
+        };
+        Ok(Self {
+            albedo,
+            roughness,
+            emission,
+            hardness,
+            flags,
+            acoustic,
+            payload,
+            opacity,
+            liquid,
+            ..Self::named(name)
+        })
+    }
 }
 
 /// Rows indexed by `MaterialId`. Row 0 is always air.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MaterialTable {
     rows: Vec<Material>,
+    has_liquid: bool,
 }
 
 impl Default for MaterialTable {
@@ -125,6 +295,7 @@ impl MaterialTable {
     pub fn new() -> Self {
         Self {
             rows: vec![Material::named("air")],
+            has_liquid: false,
         }
     }
 
@@ -134,6 +305,7 @@ impl MaterialTable {
     /// If the table already holds `u16::MAX + 1` rows.
     pub fn push(&mut self, m: Material) -> MaterialId {
         let id = MaterialId::try_from(self.rows.len()).expect("material table is full");
+        self.has_liquid |= m.is_liquid();
         self.rows.push(m);
         id
     }
@@ -171,6 +343,17 @@ impl MaterialTable {
     /// Whether the renderer composites voxels of `id` instead of stopping at them.
     pub fn is_translucent(&self, id: MaterialId) -> bool {
         self.flags(id).contains(MaterialFlags::TRANSLUCENT)
+    }
+
+    /// Whether voxels of `id` render as an optical liquid surface (ADR-0029).
+    pub fn is_liquid(&self, id: MaterialId) -> bool {
+        self.flags(id).contains(MaterialFlags::LIQUID)
+    }
+
+    /// Whether any row in the table carries [`MaterialFlags::LIQUID`] (ADR-0029).
+    /// Cached on push so dry worlds skip liquid checks at zero cost.
+    pub fn has_liquid(&self) -> bool {
+        self.has_liquid
     }
 }
 
@@ -251,5 +434,65 @@ mod tests {
         assert_eq!(collected.get(1).map(|m| m.name.as_str()), Some("rock"));
         assert_eq!(collected.get(2).map(|m| m.name.as_str()), Some("ore"));
         assert_eq!(collected, pushed);
+    }
+
+    #[test]
+    fn material_liquid_sets_translucent_and_liquid_and_logfile_round_trips() {
+        let optics = LiquidOptics {
+            absorption_m: [0.45, 0.06, 0.02],
+            scattering_m: 0.04,
+            ior: 1.333,
+            wave_scale: 0.75,
+        };
+        let water = Material::liquid("water", optics);
+        assert_eq!(
+            water.flags,
+            MaterialFlags::TRANSLUCENT | MaterialFlags::LIQUID
+        );
+        assert!(water.is_translucent());
+        assert!(water.is_liquid());
+        assert_eq!(water.liquid, Some(optics));
+
+        let rock = Material::named("rock");
+        assert!(!rock.is_liquid());
+        assert_eq!(rock.liquid, None);
+        assert_eq!(
+            rock.encoded_len(),
+            Material::ENCODED_FIXED_BYTES + "rock".len()
+        );
+        assert_eq!(
+            water.encoded_len(),
+            Material::ENCODED_FIXED_BYTES + "water".len() + Material::ENCODED_LIQUID_BYTES
+        );
+
+        let extent = crate::ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+        let dry_log = crate::LogFile {
+            seed: 42,
+            source_version: 1,
+            extent,
+            ops: crate::OpLog::new(),
+            inputs: crate::InputLog::new(),
+            prefabs: crate::PrefabRegistry::new(),
+            materials: vec![rock.clone()],
+        };
+        let dry_bytes = dry_log.encode();
+        assert_eq!(dry_bytes.len(), dry_log.header_len());
+        let dry_back = crate::LogFile::decode(&dry_bytes).expect("dry log decodes");
+        assert_eq!(dry_back.materials, vec![rock.clone()]);
+
+        let wet_log = crate::LogFile {
+            materials: vec![rock.clone(), water.clone()],
+            ..dry_log
+        };
+        let wet_bytes = wet_log.encode();
+        assert_eq!(wet_bytes.len(), wet_log.header_len());
+        // Non-liquid row bytes at the start of the material list match the dry log byte-for-byte.
+        let mat_count_off = dry_bytes.len() - rock.encoded_len() - 4;
+        assert_eq!(
+            &dry_bytes[mat_count_off + 4..mat_count_off + 4 + rock.encoded_len()],
+            &wet_bytes[mat_count_off + 4..mat_count_off + 4 + rock.encoded_len()]
+        );
+        let wet_back = crate::LogFile::decode(&wet_bytes).expect("wet log decodes");
+        assert_eq!(wet_back.materials, vec![rock, water]);
     }
 }

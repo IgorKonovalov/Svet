@@ -384,6 +384,15 @@ impl Server {
         self.prefabs.register(prefab)
     }
 
+    /// Appends runtime material rows to the authoritative world's table up to
+    /// [`svet_world::MAX_MATERIALS`] (ADR-0125).
+    pub fn append_materials(
+        &mut self,
+        rows: &[svet_world::Material],
+    ) -> Result<Vec<MaterialId>, EditError> {
+        self.writer.append_materials(rows)
+    }
+
     /// The prefabs stamp ops resolve against.
     pub fn prefabs(&self) -> &PrefabRegistry {
         &self.prefabs

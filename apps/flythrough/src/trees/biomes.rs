@@ -44,9 +44,11 @@ pub struct KindRow {
     pub weight: u64,
     /// Per layer (giants, tall, small, shrubs, logs), the density (of 65535).
     pub densities: [u16; 5],
-    /// The species' weights in the giant, tall and small layers, in their rows' order.
+    /// The species' weights in the giant, tall and small layers, in their rows' order:
+    /// `tall` follows `species::rows_of(Class::Tall)`:
+    /// `[broadleaf, spruce, columnar, scots pine, lodgepole pine, scrub pine, birch, willow, oak, blue spruce]`.
     pub giants: [u16; 2],
-    pub tall: [u16; 3],
+    pub tall: [u16; 10],
     pub small: [u16; 3],
     /// The hills' top rows and their weights of 64 (summing to 64), one picked per column by
     /// the column's own hash ([`ground_at`]).
@@ -59,19 +61,19 @@ pub const KINDS: [KindRow; 5] = [
         kind: Kind::MixedWood,
         name: "mixed wood",
         weight: 4,
-        densities: [0, 20000, 65535, 32768, 8192],
+        densities: [0, 22000, 65535, 32768, 8192],
         giants: [0, 0],
-        tall: [3, 1, 1],
-        small: [3, 2, 1],
+        tall: [2, 2, 1, 1, 0, 0, 3, 0, 3, 1],
+        small: [3, 3, 1],
         ground: &[(GRASS, 64)],
     },
     KindRow {
         kind: Kind::ConiferStand,
         name: "conifer stand",
         weight: 3,
-        densities: [0, 65535, 40000, 4096, 8192],
+        densities: [0, 65535, 65535, 4096, 8192],
         giants: [0, 0],
-        tall: [0, 1, 0],
+        tall: [0, 5, 0, 2, 2, 1, 0, 0, 0, 5],
         small: [0, 1, 0],
         ground: &[(NEEDLES, 64)],
     },
@@ -79,9 +81,9 @@ pub const KINDS: [KindRow; 5] = [
         kind: Kind::GiantGrove,
         name: "giant grove",
         weight: 2,
-        densities: [65535, 4000, 8000, 12000, 16384],
+        densities: [65535, 3000, 6000, 12000, 16384],
         giants: [1, 1],
-        tall: [2, 1, 0],
+        tall: [2, 2, 0, 1, 0, 0, 0, 0, 1, 0],
         small: [3, 1, 0],
         ground: &[(MOSS, 64)],
     },
@@ -89,9 +91,9 @@ pub const KINDS: [KindRow; 5] = [
         kind: Kind::Glade,
         name: "glade",
         weight: 5,
-        densities: [0, 0, 300, 1000, 256],
+        densities: [0, 1800, 300, 1000, 256],
         giants: [0, 0],
-        tall: [1, 0, 2],
+        tall: [0, 0, 1, 0, 0, 0, 2, 4, 1, 0],
         small: [2, 0, 1],
         ground: &[(GRASS, 62), (FLOWER_YELLOW, 1), (FLOWER_VIOLET, 1)],
     },
@@ -99,9 +101,9 @@ pub const KINDS: [KindRow; 5] = [
         kind: Kind::Scrub,
         name: "scrub",
         weight: 2,
-        densities: [0, 0, 4000, 65535, 2048],
+        densities: [0, 2500, 4000, 65535, 2048],
         giants: [0, 0],
-        tall: [1, 0, 0],
+        tall: [0, 0, 0, 1, 0, 5, 0, 0, 0, 0],
         small: [0, 0, 1],
         ground: &[(DRY_GRASS, 48), (SOIL, 16)],
     },
@@ -364,10 +366,22 @@ mod tests {
         }
         assert!(seen.iter().all(|&n| n > 0), "{seen:?}");
         let m = mixes();
-        assert_eq!(m[0][0].len(), 8);
-        assert_eq!(m[1][0].len(), 18);
+        let giants_n: usize = rows_of(Class::Giant).map(|(_, r)| r.variants).sum();
+        let tall_n: usize = rows_of(Class::Tall).map(|(_, r)| r.variants).sum();
+        assert_eq!(m[0][0].len(), giants_n);
+        assert_eq!(m[1][0].len(), tall_n);
         assert_eq!(m[2][0].len(), 16);
         assert_eq!(m[0].len(), KINDS.len());
+        // Multi-species mixes for ConiferStand, MixedWood, Glade and Scrub.
+        for kind in [
+            Kind::ConiferStand,
+            Kind::MixedWood,
+            Kind::Glade,
+            Kind::Scrub,
+        ] {
+            let active = row(kind).tall.iter().filter(|&&w| w > 0).count();
+            assert!(active >= 2, "{kind:?} should mix >= 2 tall species");
+        }
     }
 
     /// The block lookup is exact: at the near square (8) and the coarse ones (16, 32, 64), every

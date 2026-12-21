@@ -41,6 +41,7 @@ impl Run {
     /// After the belt's selection changed: the library's selection follows the slot's entity,
     /// and the ghost stands anew.
     pub(super) fn belt_selected(&mut self) {
+        self.bump_state_gen();
         let w = &mut self.modes.walkers;
         if let Some(i) = w.belt.entry().filter(|&i| i < w.library.entries.len()) {
             w.library.selected = i;
@@ -51,6 +52,7 @@ impl Run {
     /// A chooser's `Enter` on `item`: the slot that holds it selected, else it goes into the
     /// selected slot; the menu closes and placement mode starts there.
     pub(super) fn choose(&mut self, item: belt::Item) {
+        self.modes.light_place = None;
         self.fill_belt();
         let now = ms_since(self.start);
         let belt = &mut self.modes.walkers.belt;
@@ -66,12 +68,234 @@ impl Run {
         self.belt_selected();
     }
 
-    /// Ends placement mode: the ghost removed, the turn reset; says `words`.
+    /// Ends placement mode (entity, structure, or light preview): the ghost removed, the turn
+    /// reset; says `words`.
     pub(crate) fn end_placement(&mut self, words: &str) {
+        self.bump_state_gen();
         self.modes.walkers.belt.end();
         self.modes.walkers.clear_preview();
         self.modes.walkers.clear_frame();
+        self.modes.walkers.clear_overlay();
+        self.modes.light_place = None;
         self.say(words);
+    }
+
+    /// Enters or exits live 3D wall/surface light placement preview (Plan 0170 Phase 2).
+    pub(crate) fn set_light_place(&mut self, kind: Option<crate::lights::LightPlaceKind>) {
+        self.bump_state_gen();
+        self.modes.walkers.belt.end();
+        self.modes.walkers.clear_preview();
+        self.modes.walkers.clear_frame();
+        self.modes.walkers.clear_overlay();
+        if let Some(k) = kind {
+            self.modes.light_kind = k;
+            self.menu.close();
+            self.say(format!("place light: {}", k.name()));
+        } else {
+            self.say("light placement off");
+        }
+        self.modes.light_place = kind;
+        self.sync_ghost();
+    }
+
+    /// Live zero-reload `.vox` import (`import\t<path>[\tcopy]`, ADR-0125, Plan 0170 Phase 2):
+    /// parses the `.vox`, appends only missing palette/`MATL` rows via `WorldWriter`, optionally
+    /// copies the file into `assets/structures/<name>/<name>.vox`, registers it in the live
+    /// structures library, refreshes icons, and activates 3D ghost placement.
+    pub(crate) fn import_vox(&mut self, path_str: &str, copy: bool) -> Result<String, String> {
+        let path = std::path::Path::new(path_str);
+        if !path.is_file() {
+            return Err(format!("no file {path_str}"));
+        }
+        if !path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("vox"))
+        {
+            return Err(format!("{path_str}: expected a .vox file"));
+        }
+        let file = crate::structures::read(path)?;
+        let stem = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("imported");
+        let name: String = stem
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        let new_rows = {
+            let table = self.world.materials();
+            crate::structures::missing_rows(&file, &table)
+        };
+        let added_rows = new_rows.len();
+        if !new_rows.is_empty() {
+            let Some(net) = self.net.as_mut() else {
+                return Err("import: no server in this run".to_owned());
+            };
+            net.server
+                .append_materials(&new_rows)
+                .map_err(|e| format!("import {name}: {e}"))?;
+        }
+        if copy {
+            let dst_dir = crate::structures::dir_of(&self.args).join(&name);
+            std::fs::create_dir_all(&dst_dir)
+                .map_err(|e| format!("copy to {}: {e}", dst_dir.display()))?;
+            let dst = dst_dir.join(format!("{name}.vox"));
+            let same = dst.exists()
+                && std::fs::canonicalize(&dst)
+                    .ok()
+                    .zip(std::fs::canonicalize(path).ok())
+                    .is_some_and(|(a, b)| a == b);
+            if !same {
+                std::fs::copy(path, &dst).map_err(|e| format!("copy to {}: {e}", dst.display()))?;
+            }
+        }
+        let idx = {
+            let table = self.world.materials();
+            self.modes
+                .structures
+                .import_entry(name.clone(), file, &table, added_rows)?
+        };
+        {
+            let table = self.world.materials();
+            crate::structures::refresh_icons(&mut self.modes, &table);
+        }
+        self.choose(belt::Item::Structure(idx));
+        self.bump_state_gen();
+        let words = format!("imported {name} (+{added_rows} materials)");
+        self.modes.show_lights(words.clone(), ms_since(self.start));
+        self.say(words);
+        Ok(format!(
+            "{}\t{}\t+{}",
+            crate::inspect::tree::field(&name),
+            idx,
+            added_rows
+        ))
+    }
+
+    /// Cycles wall light placement mode: off -> last kind -> alternate kind -> off.
+    pub(crate) fn cycle_light_place(&mut self) {
+        let next = match self.modes.light_place {
+            None => Some(self.modes.light_kind),
+            Some(crate::lights::LightPlaceKind::Analytic) => {
+                Some(crate::lights::LightPlaceKind::VoxelLamp)
+            }
+            Some(crate::lights::LightPlaceKind::VoxelLamp) => None,
+        };
+        self.set_light_place(next);
+    }
+
+    /// Temporary analytic point light positioned at the aimed wall/surface while Analytic light
+    /// placement preview is active, so the surrounding wall illuminates live (Plan 0170 Phase 2).
+    pub(crate) fn light_preview_point(&self) -> Option<svet_render::Light> {
+        if self.modes.light_place != Some(crate::lights::LightPlaceKind::Analytic) {
+            return None;
+        }
+        let c = &self.fly.camera;
+        let (eye, fwd) = (c.position.to_array(), c.basis().0.to_array());
+        let reach = crate::logic::REACH as f32 / svet_world::FIXED_ONE as f32;
+        let hit = self.cast_world(eye, fwd, reach);
+        let (pos, _) = crate::lights::aim_surface_at(
+            eye,
+            fwd,
+            hit,
+            self.modes.lights.surface_gap(),
+            self.modes.lights.miss_drop(),
+        );
+        Some(svet_render::Light {
+            color: self.modes.lights.picked().1,
+            ..svet_render::Light::point(pos, self.modes.lights.drop_intensity())
+        })
+    }
+
+    /// Commits the aimed wall/surface light on Left-Click: either an analytic `TestLight`
+    /// (selectable in Scene Hierarchy) or a stamped 3x3x3 emissive voxel lamp entering
+    /// `bake::Store` (Plan 0170 Phase 2).
+    pub(super) fn place_light_wall(&mut self, kind: crate::lights::LightPlaceKind) {
+        self.bump_state_gen();
+        let c = &self.fly.camera;
+        let (eye, fwd) = (c.position.to_array(), c.basis().0.to_array());
+        let reach = crate::logic::REACH as f32 / svet_world::FIXED_ONE as f32;
+        let hit = self.cast_world(eye, fwd, reach);
+        let words = match kind {
+            crate::lights::LightPlaceKind::Analytic => {
+                let lamp = self.modes.lighting.lamp;
+                match self.modes.lights.drop_at(lamp, eye, fwd, hit) {
+                    Ok(()) => {
+                        self.modes.walkers.newest.push(false);
+                        self.modes.lights.count_words(lamp, self.modes.light_cap)
+                    }
+                    Err(line) => line.to_owned(),
+                }
+            }
+            crate::lights::LightPlaceKind::VoxelLamp => {
+                let (color_name, rgb) = self.modes.lights.picked();
+                let mat_name = format!("voxel_lamp_{color_name}");
+                let existing = {
+                    let table = self.world.materials();
+                    (1..table.len())
+                        .map(|i| i as svet_world::MaterialId)
+                        .find(|&id| table.get(id).is_some_and(|m| m.name == mat_name))
+                };
+                let mat_id = match existing {
+                    Some(id) => Ok(id),
+                    None => match self.net.as_mut() {
+                        Some(net) => net
+                            .server
+                            .append_materials(&[crate::lights::lamp_material(color_name, rgb)])
+                            .map(|ids| ids[0])
+                            .map_err(|e| format!("voxel lamp: {e}")),
+                        None => Err("voxel lamp: no server in this run".to_owned()),
+                    },
+                };
+                match mat_id {
+                    Ok(mat) => {
+                        let (pos, _) = crate::lights::aim_surface_at(
+                            eye,
+                            fwd,
+                            hit,
+                            self.modes.lights.surface_gap(),
+                            self.modes.lights.miss_drop(),
+                        );
+                        let corner = pos.map(|v| v.round() as i32 - 1);
+                        let prefab = std::sync::Arc::new(crate::lights::lamp_prefab(mat));
+                        let Some(net) = self.net.as_mut() else {
+                            return self.refuse("voxel lamp: no server in this run".to_owned());
+                        };
+                        let reg = net
+                            .server
+                            .register_prefab(prefab.clone())
+                            .and_then(|_| net.client.register_prefab(prefab.clone()));
+                        if let Err(e) = reg {
+                            return self.refuse(format!("voxel lamp: {e}"));
+                        }
+                        let seq = net.server.submit(svet_world::Op::Stamp {
+                            prefab: prefab.id(),
+                            origin: svet_world::VoxelCoord(corner),
+                            rot: svet_world::Rot::IDENTITY,
+                        });
+                        let label = format!("voxel lamp ({color_name})");
+                        self.modes.stamped_structures.push((label.clone(), corner));
+                        self.structure_placed = Some(crate::run::PlacedNotice {
+                            words: format!("placed {label}"),
+                            seqs: vec![seq],
+                        });
+                        format!("placed {label}")
+                    }
+                    Err(e) => e,
+                }
+            }
+        };
+        self.modes.show_lights(words.clone(), ms_since(self.start));
+        self.say(words);
+        self.sync_ghost();
     }
 
     /// The ghost kept in step with the mode: in placement mode with the menu closed the
@@ -83,27 +307,87 @@ impl Run {
             self.say(words);
         }
         let w = &mut self.modes.walkers;
-        if self.menu.is_open() && w.belt.on {
-            w.belt.end();
+        if self.menu.is_open() {
+            if w.belt.on {
+                w.belt.end();
+            }
+            self.modes.light_place = None;
         }
-        if let Some(j) = w.belt.structure().filter(|_| w.belt.on) {
-            w.clear_preview();
+        if let Some(_kind) = self.modes.light_place {
+            self.modes.walkers.clear_preview();
+            self.modes.walkers.clear_frame();
+            let c = &self.fly.camera;
+            let (eye, fwd) = (c.position.to_array(), c.basis().0.to_array());
+            let reach = crate::logic::REACH as f32 / svet_world::FIXED_ONE as f32;
+            let hit = self.cast_world(eye, fwd, reach);
+            let (pos, _) = crate::lights::aim_surface_at(
+                eye,
+                fwd,
+                hit,
+                self.modes.lights.surface_gap(),
+                self.modes.lights.miss_drop(),
+            );
+            let corner = pos.map(|v| v.round() as i32 - 2);
+            let mat = if self.world.materials().len() > 1 {
+                1
+            } else {
+                0
+            };
+            let (_, rgb) = self.modes.lights.picked();
+            let rgba = [
+                (rgb[0] * 0.4 + 0.6).min(1.0),
+                (rgb[1] * 0.4 + 0.6).min(1.0),
+                (rgb[2] * 0.4 + 0.6).min(1.0),
+                0.72,
+            ];
+            self.modes.walkers.show_overlay(
+                crate::entities::OverlayKey::LightWall(mat),
+                || crate::lights::lamp_ghost_model(mat, mat),
+                corner,
+                rgba,
+            );
+            return;
+        }
+        if let Some(j) = self
+            .modes
+            .walkers
+            .belt
+            .structure()
+            .filter(|_| self.modes.walkers.belt.on)
+        {
+            self.modes.walkers.clear_preview();
+            self.modes.walkers.clear_overlay();
             return self.sync_frame(j);
         }
-        w.clear_frame();
-        let Some(i) = w.belt.entry().filter(|_| w.belt.on) else {
-            return w.clear_preview();
+        self.modes.walkers.clear_frame();
+        let Some(i) = self
+            .modes
+            .walkers
+            .belt
+            .entry()
+            .filter(|_| self.modes.walkers.belt.on)
+        else {
+            self.modes.walkers.clear_preview();
+            if self.modes.walkers.belt.on {
+                self.modes.walkers.clear_overlay();
+            } else {
+                self.sync_carve_ghost();
+            }
+            return;
         };
-        let entry = match w.pick_at(i) {
+        let entry = match self.modes.walkers.pick_at(i) {
             Pick::Rig(i) => i,
             Pick::Refused(why) => {
-                w.clear_preview();
+                self.modes.walkers.clear_preview();
+                self.modes.walkers.clear_overlay();
                 return self.say_once(why);
             }
         };
-        let table = self.world.materials();
+        let extent = {
+            let table = self.world.materials();
+            self.modes.walkers.extent_of(entry, &table)
+        };
         let w = &self.modes.walkers;
-        let extent = w.extent_of(entry, table);
         let body = w.library.entries.get(entry).and_then(|e| e.viewer()?.body);
         let kind = match body {
             Some(svet_assets::rig::RigBody::Surface { .. }) => belt::Stand::Surface,
@@ -113,10 +397,77 @@ impl Run {
         let cam_up = self.fly.camera.basis().2.to_array();
         let turn = self.modes.walkers.belt.turn_rad();
         let stance = Stance::facing(point, up, eye, cam_up, turn);
-        let table = self.world.materials();
-        if let Err(words) = self.modes.walkers.show_preview(table, entry, stance) {
+        let shown = {
+            let table = self.world.materials();
+            self.modes.walkers.show_preview(&table, entry, stance)
+        };
+        if let Err(words) = shown {
+            self.modes.walkers.clear_overlay();
             self.say_once(words);
+            return;
         }
+        // Translucent white wireframe bounding box around the semi-transparent entity ghost.
+        if let Some(preview) = &self.modes.walkers.preview
+            && let Some((lo, hi)) = self.modes.walkers.set.bounds(preview.id)
+        {
+            let corner = [0, 1, 2].map(|k| (lo.0[k] as f32 / 256.0).floor() as i32);
+            let size = [0, 1, 2]
+                .map(|k| (((hi.0[k] as f32 / 256.0).ceil() as i32 - corner[k]).max(1)) as u32);
+            let mat = if self.world.materials().len() > 1 {
+                1
+            } else {
+                0
+            };
+            if mat > 0 {
+                self.modes.walkers.show_overlay(
+                    crate::entities::OverlayKey::EntityWire(size),
+                    || crate::structures::frame_model(size, mat),
+                    corner,
+                    [0.92, 0.96, 1.0, 0.68],
+                );
+            }
+        }
+    }
+
+    /// Semi-transparent dark-red carve silhouette at the aimed solid surface when flying in
+    /// interactive carve mode (not placing, menu closed, no tour/autopilot; Plan 0170 Phase 2).
+    fn sync_carve_ghost(&mut self) {
+        let interactive = !self.menu.is_open()
+            && self.player.is_none()
+            && self.pilot.is_none()
+            && self.args.path.is_none();
+        if !interactive {
+            self.modes.walkers.clear_overlay();
+            return;
+        }
+        let mat = if self.world.materials().len() > 1 {
+            1
+        } else {
+            0
+        };
+        if mat == 0 {
+            self.modes.walkers.clear_overlay();
+            return;
+        }
+        let c = &self.fly.camera;
+        let (eye, fwd) = (c.position.to_array(), c.basis().0.to_array());
+        let reach = crate::logic::REACH as f32 / svet_world::FIXED_ONE as f32;
+        let Some((t, _)) = self.cast_world(eye, fwd, reach) else {
+            self.modes.walkers.clear_overlay();
+            return;
+        };
+        let hit = [0, 1, 2].map(|k| eye[k] + fwd[k] * t);
+        let radius = self.modes.dig_radius;
+        let r = ((radius.max(svet_world::FIXED_ONE) + svet_world::FIXED_ONE / 2)
+            / svet_world::FIXED_ONE)
+            .clamp(1, 20) as i32;
+        let corner = hit.map(|v| v.floor() as i32 - r);
+        self.modes.walkers.show_overlay(
+            crate::entities::OverlayKey::CarveSphere(r),
+            || crate::lights::carve_ghost_model(radius, mat).0,
+            corner,
+            [0.78, 0.06, 0.06, 0.55],
+        );
     }
 
     /// A structure's ghost kept in step: entry `j`'s coarse copy in its box's frame
@@ -127,8 +478,10 @@ impl Run {
     /// error says why once.
     fn sync_frame(&mut self, j: usize) {
         self.modes.edit_axis_max = self.world.limits().edit_axis_max;
-        let table = self.world.materials();
-        self.modes.structures.build_castle(j, table);
+        {
+            let table = self.world.materials();
+            self.modes.structures.build_castle(j, &table);
+        }
         let (scale, q) = (
             self.modes.structure_scale,
             self.modes.walkers.belt.quarters(),
@@ -146,19 +499,23 @@ impl Run {
         };
         let corner = self.aim_corner(size);
         // A scale the entry has no scene at (the castle's over 1) stands the frame alone.
-        let body = self
-            .modes
-            .structures
-            .body_at(j, scale, table)
-            .ok()
-            .flatten();
-        let make = || {
-            let row = crate::structures::frame_row(&scene, table);
-            crate::structures::ghost_model(body.as_ref(), q, size, row)
+        let shown = {
+            let table = self.world.materials();
+            let body = self
+                .modes
+                .structures
+                .body_at(j, scale, &table)
+                .ok()
+                .flatten();
+            let make = || {
+                let row = crate::structures::frame_row(&scene, &table);
+                crate::structures::ghost_model(body.as_ref(), q, size, row)
+            };
+            // A body that arrives from its worker remakes the ghost.
+            let key = (j, scale, q, body.is_some());
+            self.modes.walkers.show_frame(key, make, corner)
         };
-        // A body that arrives from its worker remakes the ghost.
-        let key = (j, scale, q, body.is_some());
-        if let Err(words) = self.modes.walkers.show_frame(key, make, corner) {
+        if let Err(words) = shown {
             self.say_once(words);
         }
     }
@@ -195,8 +552,11 @@ impl Run {
         if let Some(words) = crate::structures::words::refusal(&self.modes, j) {
             return self.refuse(words);
         }
-        let table = self.world.materials();
-        let scene = match self.modes.structures.scene_at(j, scale, table) {
+        let scene_res = {
+            let table = self.world.materials();
+            self.modes.structures.scene_at(j, scale, &table)
+        };
+        let scene = match scene_res {
             Ok(s) => s,
             Err(words) => return self.refuse(words),
         };
@@ -204,6 +564,22 @@ impl Run {
         let s = scene.size();
         let size = if q % 2 == 1 { [s[1], s[0], s[2]] } else { s };
         let corner = self.aim_corner(size);
+        if self.modes.place_as == crate::hud::PlaceAs::EntityProp {
+            let model = match crate::structures::prop_model(&scene, q) {
+                Ok(m) => std::sync::Arc::new(m),
+                Err(why) => return self.refuse(why),
+            };
+            match self.modes.walkers.place_prop(name.clone(), model, corner) {
+                Ok(id) => {
+                    let words = format!("placed prop {name} #{}", id.0);
+                    self.modes.show_lights(words.clone(), ms_since(self.start));
+                    self.say(words);
+                    self.sync_ghost();
+                }
+                Err(why) => self.refuse(why),
+            }
+            return;
+        }
         let lo = scene.bounds.0;
         let offset = [0, 1, 2].map(|k| corner[k] - lo[k]);
         let v = crate::structures::ops(&scene, offset, q, self.modes.clear_box);
@@ -228,6 +604,7 @@ impl Run {
             .collect();
         let mut words = format!("placed {name} ");
         crate::structures::words::meters(size, &mut words);
+        self.modes.stamped_structures.push((name, corner));
         self.structure_placed = Some(crate::run::PlacedNotice { words, seqs });
         self.sync_ghost();
     }
@@ -251,6 +628,7 @@ impl Run {
     /// and turn, and the notice names it (`placed spider #3 (rear)`); the mode stays and a new
     /// ghost stands at the aim.
     pub(super) fn place_ghost(&mut self) {
+        self.bump_state_gen();
         self.sync_ghost();
         if let Some(j) = self.modes.walkers.belt.structure() {
             return self.place_structure(j);

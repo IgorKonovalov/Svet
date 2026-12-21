@@ -19,7 +19,7 @@ use crate::coarse::CellCoord;
 use crate::coords::{ChunkCoord, ChunkExtent, VoxelCoord};
 use crate::hash::ChunkBuildHasher;
 use crate::limits::WorldLimits;
-use crate::material::{MaterialId, MaterialTable, WorldScale};
+use crate::material::{MAX_MATERIALS, Material, MaterialId, MaterialTable, WorldScale};
 use crate::mips::ChunkMips;
 use crate::packed::PackedStats;
 use crate::source::WorldSource;
@@ -297,6 +297,28 @@ pub struct WorldStats {
     pub full_bricks: usize,
 }
 
+/// Default neutral four-corner water tint (`[[255; 4]; 4]`, ADR-0029).
+const NEUTRAL_WATER_TINT: [[u8; 4]; 4] = [[255; 4]; 4];
+
+/// Pure water-tint provider held by [`World`]: non-default entries collected at
+/// [`World::generate`] (zero entries on default/dry sources), or a live evaluator attached by
+/// [`crate::Streamer`] for unbounded streaming worlds.
+pub(crate) type WaterTintFn = Arc<dyn Fn([i32; 2]) -> [[u8; 4]; 4] + Send + Sync>;
+
+enum WaterTintStore {
+    Table(HashMap<[i32; 2], [[u8; 4]; 4]>),
+    Live(WaterTintFn),
+}
+
+impl std::fmt::Debug for WaterTintStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Table(map) => f.debug_tuple("Table").field(&map.len()).finish(),
+            Self::Live(_) => f.write_str("Live(..)"),
+        }
+    }
+}
+
 /// A world of resident chunks. [`World::generate`] makes a bounded one, every chunk of an
 /// extent generated up front and resident for good; [`World::new`] makes an empty, unbounded
 /// one that a [`crate::Streamer`] fills and empties around focus points.
@@ -311,12 +333,18 @@ pub struct World {
     lods: RwLock<HashMap<ChunkCoord, Arc<ChunkMips>, ChunkBuildHasher>>,
     clips: RwLock<HashMap<ClipCoord, Arc<ClipChunk>, ChunkBuildHasher>>,
     extent: ChunkExtent,
-    pub(crate) materials: MaterialTable,
+    pub(crate) materials: RwLock<MaterialTable>,
+    /// Rows the world started with, so [`World::appended_materials`] returns runtime rows only.
+    initial_materials: usize,
     /// [`World::packed_stats`]: class changes, entry removals and renames, in that order.
     packed: [AtomicU64; 3],
     limits: WorldLimits,
     /// [`World::voxel_size`].
     pub(crate) scale: WorldScale,
+    /// Pure 4-corner water tint provider (`WorldSource::water_tint`, ADR-0029).
+    water_tints: RwLock<WaterTintStore>,
+    /// Bumped whenever [`World::set_water_tint_source`] attaches a live source.
+    water_tint_epoch: AtomicU64,
 }
 
 impl World {
@@ -345,10 +373,13 @@ impl World {
             lods: RwLock::default(),
             clips: RwLock::default(),
             extent: ChunkExtent::new([0, 0, 0], [0, 0, 0]),
-            materials: table.clone(),
+            initial_materials: table.len(),
+            materials: RwLock::new(table.clone()),
             packed: Default::default(),
             limits: WorldLimits::DEFAULT,
             scale: WorldScale::DEFAULT,
+            water_tints: RwLock::new(WaterTintStore::Table(HashMap::new())),
+            water_tint_epoch: AtomicU64::new(0),
         }
     }
 
@@ -409,15 +440,55 @@ impl World {
                 }
             }
         });
+        let mut tints = HashMap::new();
+        for cy in extent.min.0[1]..extent.max.0[1] {
+            for cx in extent.min.0[0]..extent.max.0[0] {
+                let t = source.water_tint([cx, cy]);
+                if t != NEUTRAL_WATER_TINT {
+                    tints.insert([cx, cy], t);
+                }
+            }
+        }
         Self {
             store,
             lods: RwLock::default(),
             clips: RwLock::default(),
             extent,
-            materials: table.clone(),
+            initial_materials: table.len(),
+            materials: RwLock::new(table.clone()),
             packed: Default::default(),
             limits: WorldLimits::DEFAULT,
             scale: WorldScale::DEFAULT,
+            water_tints: RwLock::new(WaterTintStore::Table(tints)),
+            water_tint_epoch: AtomicU64::new(0),
+        }
+    }
+
+    /// Four-corner water tint (`[c00, c10, c01, c11]`, each `[r, g, b, clarity]` in `0..=255`)
+    /// for chunk column `chunk_xy` (ADR-0029); defaults to neutral `[[255; 4]; 4]`.
+    pub fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
+        match &*read(&self.water_tints) {
+            WaterTintStore::Table(map) => map.get(&chunk_xy).copied().unwrap_or(NEUTRAL_WATER_TINT),
+            WaterTintStore::Live(f) => f(chunk_xy),
+        }
+    }
+
+    /// Monotonic epoch incremented when a live [`WorldSource::water_tint`] provider is attached
+    /// by [`crate::Streamer`], so the GPU mirror refreshes cached columns.
+    pub fn water_tint_epoch(&self) -> u64 {
+        self.water_tint_epoch.load(Ordering::Acquire)
+    }
+
+    /// Attaches a live [`WorldSource::water_tint`] evaluator once when streaming into an
+    /// unbounded world.
+    pub(crate) fn ensure_water_tint_source(&self, f: &WaterTintFn) {
+        if matches!(&*read(&self.water_tints), WaterTintStore::Live(_)) {
+            return;
+        }
+        let mut guard = write(&self.water_tints);
+        if !matches!(&*guard, WaterTintStore::Live(_)) {
+            *guard = WaterTintStore::Live(Arc::clone(f));
+            self.water_tint_epoch.fetch_add(1, Ordering::Release);
         }
     }
 
@@ -439,9 +510,9 @@ impl World {
         self.extent
     }
 
-    /// The world's material table, shared and fixed for the world's life: no public path
-    /// reaches it mutably after `generate`, so a material's class (`TRANSLUCENT` and the rest
-    /// of its flags) cannot change under the renderer's mirror or an edit in flight.
+    /// The world's material table, append-only after creation (ADR-0125): existing rows
+    /// `0..len` never change, and only [`WorldWriter::append_materials`](crate::WorldWriter::append_materials)
+    /// can append new rows up to [`MAX_MATERIALS`](crate::MAX_MATERIALS).
     ///
     /// ```compile_fail
     /// use svet_world::*;
@@ -452,8 +523,39 @@ impl World {
     /// );
     /// world.materials().push(Material::named("glass"));
     /// ```
-    pub fn materials(&self) -> &MaterialTable {
-        &self.materials
+    pub fn materials(&self) -> RwLockReadGuard<'_, MaterialTable> {
+        read(&self.materials)
+    }
+
+    /// Runtime material rows appended via
+    /// [`WorldWriter::append_materials`](crate::WorldWriter::append_materials) after the world
+    /// was created, in their assigned `MaterialId` order.
+    pub fn appended_materials(&self) -> Vec<Material> {
+        let mats = read(&self.materials);
+        mats.rows()[self.initial_materials..].to_vec()
+    }
+
+    /// Appends `rows` atomically up to [`MAX_MATERIALS`], returning their assigned sequential
+    /// [`MaterialId`]s. Refuses the whole batch without mutating the table if it would exceed
+    /// `MAX_MATERIALS` (ADR-0125).
+    pub(crate) fn append_materials(
+        &self,
+        rows: &[Material],
+    ) -> Result<Vec<MaterialId>, crate::edit::EditError> {
+        let mut table = write(&self.materials);
+        let current = table.len();
+        if current.saturating_add(rows.len()) > MAX_MATERIALS {
+            return Err(crate::edit::EditError::MaterialCapacity {
+                current: u32::try_from(current).unwrap_or(u32::MAX),
+                requested: u32::try_from(rows.len()).unwrap_or(u32::MAX),
+                limit: MAX_MATERIALS as u32,
+            });
+        }
+        let mut ids = Vec::with_capacity(rows.len());
+        for m in rows {
+            ids.push(table.push(m.clone()));
+        }
+        Ok(ids)
     }
 
     /// The resident chunks.

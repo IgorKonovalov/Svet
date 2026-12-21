@@ -31,9 +31,10 @@ use super::{Streamer, unit_step};
 use crate::clip::{CLIP_LEVELS, ClipCoord, ClipResidency};
 use crate::coords::{CHUNK_EDGE, ChunkCoord};
 
-/// What the far field's fill order looks toward (ADR-0116): a cone from the focus, and
-/// optionally a sweep of it toward the key light (ADR-0119). It moves only the order the clip
-/// chunks arrive in, never what the world holds once they have.
+/// What the far field's and near tier's fill order looks toward (ADR-0116, Plan 0161): a cone
+/// from the focus, an optional tight camera frustum inside the cone, and optionally a sweep of
+/// the cone toward the key light (ADR-0119). It moves only the order chunks arrive in, never
+/// what the world holds once they have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StreamView {
     /// The cone's axis, a unit vector in Q14.
@@ -44,6 +45,9 @@ pub struct StreamView {
     back: i64,
     /// The sweep: a unit direction in Q14 and a reach in voxels ([`StreamView::with_sweep`]).
     sweep: Option<([i32; 3], u32)>,
+    /// Optional tight camera frustum inside the cone: four inward-pointing unit plane normals
+    /// in Q14 (left, right, bottom, top), set via [`StreamView::with_frustum`].
+    frustum: Option<[[i32; 3]; 4]>,
 }
 
 /// One in Q14.
@@ -65,6 +69,17 @@ impl StreamView {
             cos_half,
             back: Q14 * Q14 / sin.max(Q14 / 64),
             sweep: None,
+            frustum: None,
+        }
+    }
+
+    /// Adds the exact camera frustum inside the widened turn-margin cone: four inward-pointing
+    /// unit plane normals in Q14 (left, right, bottom, top). Chunks meeting this frustum are
+    /// prioritized ahead of chunks that lie only in the turn margin (Plan 0161 Phase 1).
+    pub fn with_frustum(self, planes: [[i32; 3]; 4]) -> Self {
+        Self {
+            frustum: Some(planes),
+            ..self
         }
     }
 
@@ -82,9 +97,9 @@ impl StreamView {
     }
 
     /// Whether the order keyed for `self` is keyed again for `to`: another half angle, an
-    /// axis turned past [`StreamView::STEP_COS`], or another sweep (set or unset, its
-    /// direction turned past the same step, or its reach moved by over an eighth of the
-    /// longer one).
+    /// axis turned past [`StreamView::STEP_COS`], a frustum set/unset or turned past the step,
+    /// or another sweep (set or unset, its direction turned past the same step, or its reach
+    /// moved by over an eighth of the longer one).
     pub(crate) fn turned(&self, to: &StreamView) -> bool {
         let dot = |a: [i32; 3], b: [i32; 3]| -> i64 {
             (0..3).map(|k| i64::from(a[k]) * i64::from(b[k])).sum()
@@ -97,7 +112,15 @@ impl StreamView {
             }
             _ => true,
         };
-        self.cos_half != to.cos_half || dot(self.forward, to.forward) < step || swept
+        let frustum_turned = match (self.frustum, to.frustum) {
+            (None, None) => false,
+            (Some(a), Some(b)) => (0..4).any(|i| dot(a[i], b[i]) < step),
+            _ => true,
+        };
+        self.cos_half != to.cos_half
+            || dot(self.forward, to.forward) < step
+            || swept
+            || frustum_turned
     }
 
     /// Whether clip chunk `at` is in view from the centre of focus full chunk `focus`: its
@@ -106,7 +129,51 @@ impl StreamView {
     /// its axis by the radius over the half angle's sine, which holds every sphere that
     /// meets the cone. Positions are Q7 voxels, held to 2^22 voxels from the focus.
     pub fn holds_clip(&self, focus: ChunkCoord, at: ClipCoord) -> bool {
-        self.holds_moved(focus, at, [0; 3], 0)
+        self.holds_box(focus, at.min_voxel(), at.span(), [0; 3], 0)
+    }
+
+    /// Whether clip chunk `at` meets the exact camera frustum ([`StreamView::with_frustum`])
+    /// from the centre of focus full chunk `focus`. Falls back to [`StreamView::holds_clip`]
+    /// when no frustum is set.
+    pub fn frustum_holds_clip(&self, focus: ChunkCoord, at: ClipCoord) -> bool {
+        match self.frustum {
+            Some(planes) => self.frustum_holds_box(focus, at.min_voxel(), at.span(), planes),
+            None => self.holds_clip(focus, at),
+        }
+    }
+
+    /// Whether full chunk `chunk` meets the widened view cone from `focus`.
+    pub fn holds_chunk(&self, focus: ChunkCoord, chunk: ChunkCoord) -> bool {
+        let edge = i64::from(CHUNK_EDGE);
+        self.holds_box(focus, chunk.0.map(|c| i64::from(c) * edge), edge, [0; 3], 0)
+    }
+
+    /// Whether full chunk `chunk` meets the exact camera frustum from `focus`. Falls back to
+    /// [`StreamView::holds_chunk`] when no frustum is set.
+    pub fn frustum_holds_chunk(&self, focus: ChunkCoord, chunk: ChunkCoord) -> bool {
+        let edge = i64::from(CHUNK_EDGE);
+        match self.frustum {
+            Some(planes) => {
+                self.frustum_holds_box(focus, chunk.0.map(|c| i64::from(c) * edge), edge, planes)
+            }
+            None => self.holds_chunk(focus, chunk),
+        }
+    }
+
+    /// View-weighted integer distance score for full chunk `chunk` at squared chunk distance
+    /// `d2` from `focus` (smaller runs first): scales `d2` by `1 + (1 - cos(angle)) / 2` in
+    /// Q14 so on-axis chunks run ahead of off-axis chunks at similar distance.
+    pub(super) fn chunk_score(&self, focus: ChunkCoord, chunk: ChunkCoord, d2: i64) -> i64 {
+        if d2 <= 0 {
+            return 0;
+        }
+        let proj: i64 = (0..3)
+            .map(|a| i64::from(chunk.0[a] - focus.0[a]) * i64::from(self.forward[a]))
+            .sum();
+        let len_q14 = ((d2 as u64).min(1 << 34) << 28).isqrt() as i64;
+        let cos_q14 = (proj.saturating_mul(Q14) / len_q14.max(1)).clamp(-Q14, Q14);
+        let weight_q14 = Q14 + (Q14 - cos_q14) / 2;
+        d2.saturating_mul(weight_q14)
     }
 
     /// Whether clip chunk `at` lies in the sweep from the centre of focus full chunk `focus`:
@@ -122,7 +189,7 @@ impl StreamView {
         let mut t = 0;
         loop {
             let moved = toward.map(|c| (i64::from(c) * t) >> 14);
-            if self.holds_moved(focus, at, moved, step / 2 + 1) {
+            if self.holds_box(focus, at.min_voxel(), at.span(), moved, step / 2 + 1) {
                 return true;
             }
             if t >= reach {
@@ -132,15 +199,21 @@ impl StreamView {
         }
     }
 
-    /// [`StreamView::holds_clip`] with the cone's apex moved by `moved` voxels from the focus
-    /// chunk's centre and the chunk's sphere grown by `grow` voxels.
-    fn holds_moved(&self, focus: ChunkCoord, at: ClipCoord, moved: [i64; 3], grow: i64) -> bool {
+    /// Whether a cube `[lo, lo + span)` meets the cone with its apex moved by `moved` voxels
+    /// from the focus chunk's centre and the chunk's bounding sphere grown by `grow` voxels.
+    fn holds_box(
+        &self,
+        focus: ChunkCoord,
+        lo: [i64; 3],
+        span: i64,
+        moved: [i64; 3],
+        grow: i64,
+    ) -> bool {
         let cos = i64::from(self.cos_half);
         if cos <= -Q14 {
             return true;
         }
         let edge = i64::from(CHUNK_EDGE);
-        let (lo, span) = (at.min_voxel(), at.span());
         // Half a cube's diagonal is under 887/1024 of its edge.
         let radius = (span + edge) * 887 / 1024 + 2 + grow;
         let (mut dot, mut len2, mut f2) = (0i64, 0i64, 0i64);
@@ -160,6 +233,29 @@ impl StreamView {
             dot >= 0 || lhs <= rhs
         }
     }
+
+    /// Conservative sphere-against-frustum test in Q14 integer math: true when the bounding
+    /// sphere of `[lo, lo + span)`, grown by the focus chunk's own bounding sphere, lies on
+    /// the inward side of `forward` and all four frustum planes.
+    fn frustum_holds_box(
+        &self,
+        focus: ChunkCoord,
+        lo: [i64; 3],
+        span: i64,
+        planes: [[i32; 3]; 4],
+    ) -> bool {
+        let edge = i64::from(CHUNK_EDGE);
+        let radius = (span + edge) * 887 / 1024 + 2;
+        let margin = -radius * (Q14 + 4);
+        let c = [0, 1, 2].map(|a| {
+            (lo[a] + span / 2 - (i64::from(focus.0[a]) * edge + edge / 2))
+                .clamp(-(1 << 22), 1 << 22)
+        });
+        let dot = |n: [i32; 3]| -> i64 {
+            c[0] * i64::from(n[0]) + c[1] * i64::from(n[1]) + c[2] * i64::from(n[2])
+        };
+        dot(self.forward) >= margin && planes.iter().all(|&n| dot(n) >= margin)
+    }
 }
 
 /// A clip job's queue key: smaller runs first. Its fields in order are the workers' order
@@ -171,6 +267,10 @@ pub(super) struct ClipKey {
     pub(super) place: u8,
     /// Levels under the coarsest one streamed: 0 at the coarsest.
     pub(super) finer: u8,
+    /// `true` when inside the widened view cone (`holds_clip`) but outside the exact camera
+    /// frustum (`frustum_holds_clip`), so exact-frustum jobs pop before turn-margin jobs at
+    /// every in-view level (Plan 0161 Phase 1).
+    pub(super) margin: bool,
     /// Wholly inside its finer level's switch distance; false at the coarsest level.
     pub(super) fallback: bool,
     /// Squared voxels from the nearest focus full chunk's centre to the clip chunk's centre.
@@ -236,9 +336,7 @@ pub(super) struct ClipPlan {
     shells: HashMap<ShellKey, Arc<Vec<[i32; 3]>>>,
     /// A coarse call answered [`crate::lod::ClipFill::Unsupported`]: no clip job is queued again.
     pub(super) unsupported: bool,
-    /// The view the caller set last ([`Streamer::set_view`]), and the one the queue's keys
-    /// were computed for: it follows `wanted` at a refocus and at a turn past the step.
-    wanted: Option<StreamView>,
+    /// The view the clip queue's keys were computed for (`Streamer::set_view`).
     view: Option<StreamView>,
     #[cfg(any(test, feature = "stream-oracle"))]
     pub(super) oracle_checks: (u64, u64),
@@ -258,29 +356,22 @@ impl ClipPlan {
             ],
             shells: HashMap::new(),
             unsupported: false,
-            wanted: None,
             view: None,
             #[cfg(any(test, feature = "stream-oracle"))]
             oracle_checks: (0, 0),
         }
     }
 
-    /// Whether the keyed view is behind the wanted one by more than the step (or by being
-    /// set or unset); it then takes the wanted one, and the caller keys the queue again.
-    fn turn(&mut self) -> bool {
-        let turned = match (self.view, self.wanted) {
-            (Some(a), Some(b)) => a.turned(&b),
-            (a, b) => a.is_some() != b.is_some(),
-        };
-        if turned {
-            self.view = self.wanted;
-        }
-        turned && !self.unsupported
-    }
-
-    /// Keys every job of `jobs` again for `focus`, `r_full` and the keyed view, and sorts
-    /// them descending.
-    fn rekey(&self, focus: &[ChunkCoord], r_full: i32, jobs: &mut [ClipKey]) {
+    /// Keys every job of `jobs` again for `focus`, `r_full` and `view`, and sorts them
+    /// descending.
+    pub(super) fn rekey(
+        &mut self,
+        focus: &[ChunkCoord],
+        r_full: i32,
+        view: Option<StreamView>,
+        jobs: &mut [ClipKey],
+    ) {
+        self.view = view;
         for k in jobs.iter_mut() {
             *k = self.key(k.at, focus, r_full);
         }
@@ -311,6 +402,7 @@ impl ClipPlan {
         &mut self,
         focus: &[ChunkCoord],
         r_full: i32,
+        view: Option<StreamView>,
         tick: u64,
         oracle: bool,
         jobs: &mut Vec<ClipKey>,
@@ -319,7 +411,7 @@ impl ClipPlan {
             return 0;
         }
         let _ = oracle;
-        self.view = self.wanted;
+        self.view = view;
         let mut queued = 0;
         for i in 0..self.levels.len() {
             let level = i as u8 + 1;
@@ -369,7 +461,7 @@ impl ClipPlan {
                 }
             }
         }
-        self.rekey(focus, r_full, jobs);
+        self.rekey(focus, r_full, view, jobs);
         queued
     }
 
@@ -404,6 +496,7 @@ impl ClipPlan {
             jobs.push(ClipKey {
                 place: PLACE_COARSEST,
                 finer: 0,
+                margin: false,
                 fallback: false,
                 d2: 0,
                 at: ClipCoord { level, chunk: c },
@@ -444,6 +537,7 @@ impl ClipPlan {
                         jobs.push(ClipKey {
                             place: PLACE_COARSEST,
                             finer: 0,
+                            margin: false,
                             fallback: false,
                             d2: 0,
                             at: ClipCoord { level, chunk: c },
@@ -484,20 +578,29 @@ impl ClipPlan {
         }
         let (d2, far2) = best.unwrap_or((i64::MAX, i64::MAX));
         let finer = self.levels.len() as u8 - at.level;
-        let place = match self.view {
-            Some(v) if !focus.iter().any(|f| v.holds_clip(*f, at)) => {
-                if finer == 0 && focus.iter().any(|f| v.sweeps_clip(*f, at)) {
-                    PLACE_CASTER
+        let (place, margin) = match self.view {
+            Some(v) => {
+                let in_frustum = focus.iter().any(|f| v.frustum_holds_clip(*f, at));
+                let in_cone = in_frustum || focus.iter().any(|f| v.holds_clip(*f, at));
+                if !in_cone {
+                    if finer == 0 && focus.iter().any(|f| v.sweeps_clip(*f, at)) {
+                        (PLACE_CASTER, false)
+                    } else {
+                        (PLACE_OUTSIDE, false)
+                    }
+                } else if finer == 0 {
+                    (PLACE_COARSEST, !in_frustum)
                 } else {
-                    PLACE_OUTSIDE
+                    (PLACE_FINER, !in_frustum)
                 }
             }
-            _ if finer == 0 => PLACE_COARSEST,
-            _ => PLACE_FINER,
+            None if finer == 0 => (PLACE_COARSEST, false),
+            None => (PLACE_FINER, false),
         };
         ClipKey {
             place,
             finer,
+            margin,
             fallback: finer > 0 && switch > 0 && far2 <= switch * switch,
             d2,
             at,
@@ -627,34 +730,49 @@ impl ClipPlan {
 }
 
 impl Streamer {
-    /// Sets what the far field's fill order looks toward, or nothing (ADR-0116): the clip
-    /// jobs in view are taken first, and those out of view after the LOD-only tier; a view
-    /// with a sweep ([`StreamView::with_sweep`]) takes the coarsest level's jobs in the sweep
-    /// before the finer levels' in view (ADR-0119). With none every clip job counts as in view. The next [`Streamer::update`] takes it: at once when
-    /// the focus chunks changed, else only once the view has turned more than 8 degrees
+    /// Sets what the near and far fill orders look toward, or nothing (ADR-0116, Plan 0161):
+    /// within `Tier::Full`, chunks inside the view frustum and adjacent to known non-uniform
+    /// surface chunks run ahead of turn-margin, behind-camera and uniform air/rock chunks;
+    /// clip jobs in view run first (exact frustum before turn margin), and those out of view
+    /// after the LOD-only tier; a view with a sweep ([`StreamView::with_sweep`]) takes the
+    /// coarsest level's jobs in the sweep before the finer levels' in view (ADR-0119). With
+    /// none every chunk counts as in view. The next [`Streamer::update`] takes it: at once
+    /// when the focus chunks changed, else only once the view has turned more than 8 degrees
     /// from the one the order was keyed for. [`crate::StreamEvents::view`] is the keyed one.
     pub fn set_view(&mut self, view: Option<StreamView>) {
-        if let Some(clip) = &mut self.clip {
-            clip.wanted = view;
-        }
+        self.wanted_view = view;
     }
 
-    /// The view the clip jobs' order is keyed for now.
+    /// The view the queues' order is keyed for now.
     pub(crate) fn view(&self) -> Option<StreamView> {
-        self.clip.as_ref().and_then(|c| c.view)
+        self.plan.view
     }
 
-    /// An update whose focus chunks did not change: keys the clip queue again when the view
-    /// turned past the step.
+    /// An update whose focus chunks did not change: keys the near and clip queues again when
+    /// the view turned past the step.
     pub(super) fn turn_view(&mut self) {
-        let Some(clip) = self.clip.as_mut() else {
-            return;
+        let turned = match (self.plan.view, self.wanted_view) {
+            (Some(a), Some(b)) => a.turned(&b),
+            (a, b) => a.is_some() != b.is_some(),
         };
-        if !clip.turn() {
+        if !turned {
             return;
         }
+        self.plan.view = self.wanted_view;
         let mut q = lock(&self.shared.queue);
-        clip.rekey(&self.plan.focus, self.plan.residency.r_full, &mut q.clip);
+        q.coalesce_jobs();
+        self.plan.rekey_jobs(&mut q.jobs);
+        q.index_unboosted();
+        if let Some(clip) = self.clip.as_mut()
+            && !clip.unsupported
+        {
+            clip.rekey(
+                &self.plan.focus,
+                self.plan.residency.r_full,
+                self.plan.view,
+                &mut q.clip,
+            );
+        }
         drop(q);
         self.shared.wake.notify_all();
     }
@@ -697,5 +815,36 @@ mod tests {
         assert!(s.turned(&to(40.0, 800)), "10 degrees");
         assert!(s.turned(&to(30.0, 1000)) && s.turned(&to(30.0, 690)));
         assert!(!to(30.0, 0).turned(&to(30.0, 0)));
+    }
+
+    /// A frustum set/unset or turned past the step triggers `turned`; a small turn under 8
+    /// degrees keeps the keyed frustum.
+    #[test]
+    fn a_frustum_turns_past_the_step() {
+        let make = |yaw: f64| {
+            let q = |v: f64| (v * 16384.0).round() as i32;
+            let y = yaw.to_radians();
+            let f = [y.cos(), y.sin(), 0.0];
+            let r = [-y.sin(), y.cos(), 0.0];
+            let u = [0.0, 0.0, 1.0];
+            let norm = |v: [f64; 3]| {
+                let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+                [v[0] / l, v[1] / l, v[2] / l].map(q)
+            };
+            let planes = [
+                norm([f[0] + r[0], f[1] + r[1], 0.0]),
+                norm([f[0] - r[0], f[1] - r[1], 0.0]),
+                norm([f[0] + u[0], f[1] + u[1], u[2]]),
+                norm([f[0] - u[0], f[1] - u[1], -u[2]]),
+            ];
+            view(yaw, 65.0).with_frustum(planes)
+        };
+        let plain = view(40.0, 65.0);
+        let a = make(40.0);
+        let b = make(45.0);
+        let c = make(55.0);
+        assert!(plain.turned(&a) && a.turned(&plain), "set and unset");
+        assert!(!a.turned(&b), "5 degrees: under step");
+        assert!(a.turned(&c), "15 degrees: past step");
     }
 }

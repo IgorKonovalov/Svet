@@ -18,10 +18,26 @@ impl GpuWorld {
         self.far.as_ref()
     }
 
-    /// Whether every level-`k - 1` clip chunk under level-`k` clip chunk `chunk` (k 2 or 3) has
-    /// its table entry written (present or uniform air): where one has not, the raster draws
-    /// level `k` inside its start in its place (`far_raster.wgsl`).
+    /// Whether every finer chunk under level-`k` clip chunk `chunk` has its table entry written
+    /// (present or uniform air): for `k == 1`, its `2x2x2` level-0 near chunks in the mirror's
+    /// near chunk table (Plan 0161 Phase 2); for `k` 2 or 3, its `2x2x2` level-`k - 1` clip
+    /// chunks. Where any child is absent, the raster draws level `k` inside its start in its
+    /// place (`far_raster.wgsl`).
     pub(crate) fn finer_mirrored(&self, k: u8, chunk: [i32; 3]) -> bool {
+        if k == 1 {
+            let min = self.window.min;
+            let size = self.window.size;
+            return (0..8).all(|i| {
+                let c = [0, 1, 2].map(|a| 2 * chunk[a] + (i >> a & 1));
+                let in_win = (0..3).all(|a| c[a] >= min[a] && c[a] < min[a] + size[a]);
+                if !in_win {
+                    return false;
+                }
+                let wr = [0, 1, 2].map(|a| c[a].rem_euclid(size[a]) as usize);
+                let idx = wr[0] + size[0] as usize * (wr[1] + size[1] as usize * wr[2]);
+                self.window.table[idx] != ABSENT
+            });
+        }
         let Some(f) = self.far.as_ref() else {
             return true;
         };
@@ -103,6 +119,24 @@ impl GpuWorld {
             .map_or(0, |f| (f.pending.len() + f.dirty_columns.len()) as u64)
     }
 
+    /// Pending far-field clip uploads plus dirty far-field column tiles per clip level
+    /// (`[L1, L2, L3]`); `None` when the far field is not set.
+    pub fn far_pending_by_level(&self) -> Option<[u64; 3]> {
+        let f = self.far.as_ref()?;
+        let mut out = [0u64; 3];
+        for at in &f.pending {
+            if let Some(slot) = out.get_mut(usize::from(at.level).saturating_sub(1)) {
+                *slot += 1;
+            }
+        }
+        for &(k, _) in &f.dirty_columns {
+            if let Some(slot) = out.get_mut(usize::from(k).saturating_sub(1)) {
+                *slot += 1;
+            }
+        }
+        Some(out)
+    }
+
     /// The far field's clip chunks the last frame's view would draw (inside the frustum and
     /// their level's ring) that wait for an upload, uniform air in `world` aside: each a hole
     /// the coarser level covers, or sky where none does. 0 before a frame with the far field
@@ -179,6 +213,7 @@ impl GpuWorld {
                     world.clip(ClipCoord::new(at.level, c))
                 },
                 |id| id != AIR && !table.is_translucent(id),
+                |id| table.is_liquid(id),
                 &mut beside,
             );
             out[l][2] += beside.len() as u64;

@@ -2,3 +2,4 @@
 # whole identifier or one lower-cased word) first, then why it stays. An external crate's term
 # is kept as that crate spells it; a word the table matches by accident is kept with what it is.
 # The public identifiers keep none today.
+HoveredFileCancelled  winit::event::WindowEvent variant name

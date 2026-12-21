@@ -133,6 +133,16 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             scale,
             karis
         }),
+        (_, "LiquidWave") => mirror!(crate::frame::LiquidWaveGpu {
+            dir_len_amp,
+            q_k_w_pad
+        }),
+        (_, "LiquidUniform") => mirror!(crate::frame::LiquidUniform {
+            time_s,
+            gravity_m_s2,
+            wave_count,
+            waves
+        }),
         // Written as words: the a-trous strides (`[stride, last, 0, 0]`) and the bake's job.
         (_, "Step") => raw("[u32; 4]", size_of::<[u32; 4]>()),
         (_, "FarField") => raw(
@@ -197,6 +207,7 @@ fn frame_params() -> Mirror {
         frame,
         lighting,
         window_min,
+        voxel_size,
         window_size,
         size,
         light_floor,
@@ -468,7 +479,6 @@ fn rust_value(name: &str) -> Option<f64> {
     Some(match name {
         "BAKE_LANES" => f64::from(crate::bake::BAKE_LANES),
         "BAKE_ROW" => f64::from(crate::bake::BAKE_ROW),
-        "FACE_KEY_ONLY" => f64::from(crate::bake::FACE_KEY_ONLY),
         "COLUMN_CELL" => f64::from(crate::gpu_world::COLUMN_CELL),
         "COLUMN_CELLS" => f64::from(crate::gpu_world::COLUMN_CELLS),
         "CLIP_UNIFORM_BIT" => f64::from(crate::gpu_world::far::CLIP_UNIFORM_BIT),

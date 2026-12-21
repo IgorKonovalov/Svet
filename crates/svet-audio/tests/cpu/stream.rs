@@ -201,7 +201,7 @@ fn undirected_burst(world: &World) -> (Vec<f32>, usize) {
     let mut first = usize::MAX;
     acoustics.update(
         world,
-        world.materials(),
+        &world.materials(),
         &listener,
         &[(VoiceId(2), at)],
         &mut |cmd| {
@@ -261,7 +261,7 @@ fn a_stream_renders_without_allocating() {
     for _ in 0..ROOM_RAYS / ROOM_RAYS_PER_UPDATE {
         acoustics.update(
             &walled,
-            walled.materials(),
+            &walled.materials(),
             &listener,
             &[(VoiceId(3), [0.0; 3])],
             &mut |cmd| mixer.apply(cmd),

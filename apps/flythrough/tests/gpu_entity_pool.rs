@@ -335,7 +335,7 @@ fn place(
     let h = rig
         .frame
         .entity_mirror_mut()
-        .upload_model(model, rig.world.materials())
+        .upload_model(model, &rig.world.materials())
         .expect("the pool has room");
     (set.insert(model.clone(), pose).expect("fits"), h)
 }

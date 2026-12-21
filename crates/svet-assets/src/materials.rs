@@ -23,7 +23,7 @@
 
 use std::fmt::Write as _;
 
-use svet_world::{Material, MaterialFlags, MaterialTable};
+use svet_world::{LiquidOptics, Material, MaterialFlags, MaterialTable};
 
 use crate::rows::srgb_to_linear;
 
@@ -52,9 +52,10 @@ fn err(line: usize, message: impl Into<String>) -> MaterialFileError {
 }
 
 /// The flag words and their bits, in the order [`MaterialFile::canonical`] writes them.
-const FLAGS: [(&str, MaterialFlags); 2] = [
+const FLAGS: [(&str, MaterialFlags); 3] = [
     ("indestructible", MaterialFlags::INDESTRUCTIBLE),
     ("translucent", MaterialFlags::TRANSLUCENT),
+    ("liquid", MaterialFlags::LIQUID),
 ];
 
 /// A parsed material file: its rows in file order, which take ids 1, 2, ... in a table.
@@ -179,12 +180,52 @@ impl MaterialFile {
                         let (_, bit) = FLAGS.iter().find(|(n, _)| n == t).ok_or_else(|| {
                             err(
                                 line,
-                                format!("unknown flag `{t}`: one of indestructible, translucent"),
+                                format!(
+                                    "unknown flag `{t}`: one of indestructible, translucent, liquid"
+                                ),
                             )
                         })?;
                         f = f | *bit;
                     }
+                    if f.contains(MaterialFlags::LIQUID) {
+                        f = f | MaterialFlags::TRANSLUCENT;
+                        m.liquid.get_or_insert_with(LiquidOptics::default);
+                    }
                     m.flags = f;
+                }
+                "absorption" => {
+                    let v = floats(line, kw, args)?;
+                    if v.iter().any(|&x| x < 0.0) {
+                        return Err(err(line, "`absorption` components must be >= 0"));
+                    }
+                    m.liquid
+                        .get_or_insert_with(LiquidOptics::default)
+                        .absorption_m = v;
+                }
+                "scattering" => {
+                    let [v] = floats(line, kw, args)?;
+                    if v < 0.0 {
+                        return Err(err(line, "`scattering` must be >= 0"));
+                    }
+                    m.liquid
+                        .get_or_insert_with(LiquidOptics::default)
+                        .scattering_m = v;
+                }
+                "ior" => {
+                    let [v] = floats(line, kw, args)?;
+                    if v < 1.0 {
+                        return Err(err(line, "`ior` must be >= 1"));
+                    }
+                    m.liquid.get_or_insert_with(LiquidOptics::default).ior = v;
+                }
+                "wave_scale" => {
+                    let [v] = floats(line, kw, args)?;
+                    if v < 0.0 {
+                        return Err(err(line, "`wave_scale` must be >= 0"));
+                    }
+                    m.liquid
+                        .get_or_insert_with(LiquidOptics::default)
+                        .wave_scale = v;
                 }
                 _ => return Err(err(line, format!("unknown statement `{kw}`"))),
             }
@@ -267,6 +308,24 @@ impl MaterialFile {
             }
             if m.debris != d.debris {
                 let _ = writeln!(o, "  debris {}", m.debris);
+            }
+            if let Some(liq) = m.liquid {
+                let dl = LiquidOptics::default();
+                let mut wrote_any = false;
+                if liq.absorption_m != dl.absorption_m {
+                    three(&mut o, "absorption", liq.absorption_m);
+                    wrote_any = true;
+                }
+                if liq.scattering_m != dl.scattering_m {
+                    let _ = writeln!(o, "  scattering {:?}", liq.scattering_m);
+                    wrote_any = true;
+                }
+                if liq.ior != dl.ior || (!wrote_any && !m.is_liquid()) {
+                    let _ = writeln!(o, "  ior {:?}", liq.ior);
+                }
+                if liq.wave_scale != dl.wave_scale {
+                    let _ = writeln!(o, "  wave_scale {:?}", liq.wave_scale);
+                }
             }
         }
         o

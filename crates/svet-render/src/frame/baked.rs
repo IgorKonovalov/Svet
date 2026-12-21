@@ -295,12 +295,12 @@ impl Frame {
             let lighting = &self.state.lighting;
             let settings = crate::bake::StepSettings {
                 column_wait: lighting.column_wait,
-                key_step: lighting.key_step,
+                key_step: crate::frame::DEFAULT_KEY_STEP,
                 dig_store_hold: true,
                 shader_frame: self.state.frame,
                 far_normal: self.state.look.far_normal,
             };
-            let (sky, key) = (self.bake_sky(), self.bake_key());
+            let sky = self.bake_sky();
             self.baked.messages += 1;
             let frame = self.baked.messages;
             let msg = crate::bake::FrameMessage {
@@ -309,7 +309,6 @@ impl Frame {
                 view: view.clone(),
                 notes,
                 sky,
-                key,
                 settings,
                 arrivals: self.baked.inbox.take(frame),
                 landed: self.baked.lists.report(frame),
@@ -383,27 +382,16 @@ impl Frame {
             } else {
                 0
             }
-            | if self.state.styles.is_empty() {
-                0
-            } else {
+            | if self.has_shadow_styles() {
                 BAKE_SKY_STYLES
+            } else {
+                0
             }
             | if self.state.hooks.sky_end_is_sky {
                 BAKE_SKY_END_IS_SKY
             } else {
                 0
             }
-    }
-
-    /// The key light the bake's key rays aim at (ADR-0079): the sky's key light above the
-    /// horizon, its direction and angular radius, under `key far baked` alone
-    /// ([`crate::bake::bake_key_of`]); `None` with no sky, none up, or another `key_far`.
-    pub(super) fn bake_key(&self) -> Option<([f32; 3], f32)> {
-        let (_, body) = self.sky.sky.as_ref()?.key_light()?;
-        crate::bake::bake_key_of(
-            self.state.lighting.key_far,
-            Some((body.direction, body.angular_radius)),
-        )
     }
 
     /// The frame parameters a bake dispatches with: no view but the LOD walk's camera chunk,
@@ -714,7 +702,6 @@ impl<'a> LightStoreMut<'a> {
             mirror: &none,
             world,
             sky: self.frame.bake_sky(),
-            key: self.frame.bake_key(),
         };
         let gpu_run = crate::bake::GpuRun {
             device,
@@ -960,7 +947,6 @@ impl<'a> LightStoreMut<'a> {
             mirror: &none,
             world,
             sky: self.frame.bake_sky(),
-            key: self.frame.bake_key(),
         };
         let gpu_run = crate::bake::GpuRun {
             device,

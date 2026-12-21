@@ -272,7 +272,7 @@ fn the_snap_key_frees_the_ghost() {
     assert_eq!(run.modes.snap, belt::Snap::Free);
     assert_eq!(
         run.modes.row(HudRow::Structures),
-        "clear box on, structure scale 1, snap free"
+        "clear box on, structure scale 1, snap free, place as stamp"
     );
     assert_eq!(notice(&run), Some("snap free"));
     let (digits, yellow) = belt_digits(&run);
@@ -281,7 +281,7 @@ fn the_snap_key_frees_the_ghost() {
 
     frame_keys(&mut run, &pressed(KeyCode::KeyF));
     assert_eq!(notice(&run), Some("snap ground"));
-    assert!(run.modes.row(HudRow::Structures).ends_with("snap ground"));
+    assert!(run.modes.row(HudRow::Structures).contains("snap ground"));
     assert!(!belt_digits(&run).0.contains("free"));
     assert_eq!(corner(&run), ground);
 

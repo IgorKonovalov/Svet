@@ -1013,3 +1013,340 @@ fn two_carves_on_one_chunk_upload_once() {
         Default::default()
     );
 }
+
+/// Plan 0170 Phase 1: appending 12 runtime palette rows assigns sequential `MaterialId`s without
+/// mutating existing rows, rejects any batch past `MAX_MATERIALS` atomically, and round-trips
+/// bit-identically through `LogFile` save and replay.
+#[test]
+fn append_materials_assigns_sequential_ids_enforces_cap_and_replays_bit_identically() {
+    let base_world = solid3_world();
+    let initial_len = base_world.materials().len();
+    assert_eq!(initial_len, 6);
+    let initial_rows = base_world.materials().rows().to_vec();
+
+    let (mut writer, _residency) = base_world.into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+
+    let batch: Vec<Material> = (0..12)
+        .map(|i| Material {
+            albedo: [
+                (i as f32 + 1.0) / 13.0,
+                1.0 - (i as f32) / 15.0,
+                ((i * 3) % 11) as f32 / 11.0,
+            ],
+            roughness: 0.25 + 0.05 * i as f32,
+            emission: if i == 3 { [0.0, 2.5, 0.5] } else { [0.0; 3] },
+            hardness: 1.5 + i as f32,
+            flags: if i == 7 {
+                MaterialFlags::TRANSLUCENT
+            } else {
+                MaterialFlags::empty()
+            },
+            acoustic: [0.1, 0.2, 0.0],
+            payload: 1000 + i as u64,
+            opacity: if i == 7 { 0.5 } else { 1.0 },
+            liquid: None,
+            ..Material::named(format!("vox_palette_{i}"))
+        })
+        .collect();
+
+    let ids = writer
+        .append_materials(&batch)
+        .expect("12 rows fit under MAX_MATERIALS");
+    let expected_ids: Vec<MaterialId> = (0..12).map(|i| (initial_len + i) as MaterialId).collect();
+    assert_eq!(ids, expected_ids);
+    assert_eq!(world.materials().len(), initial_len + 12);
+    assert_eq!(&world.materials().rows()[..initial_len], &initial_rows[..]);
+    assert_eq!(&world.materials().rows()[initial_len..], &batch[..]);
+    assert_eq!(world.appended_materials(), batch);
+
+    // Stamp a prefab using newly appended emissive + glass + albedo rows and log it.
+    let mut voxels = vec![AIR; 4 * 4 * 4];
+    for (idx, v) in voxels.iter_mut().enumerate() {
+        *v = ids[idx % ids.len()];
+    }
+    let prefab = std::sync::Arc::new(Prefab::new([4, 4, 4], voxels, None));
+    let mut prefabs = PrefabRegistry::new();
+    let pid = prefabs.register(std::sync::Arc::clone(&prefab)).unwrap();
+    let stamp_op = Op::Stamp {
+        prefab: pid,
+        origin: VoxelCoord([10, 10, 10]),
+        rot: Rot::IDENTITY,
+    };
+    let live_res = stamp_op
+        .apply(&mut writer, &prefabs)
+        .expect("stamp applies");
+    assert_eq!(live_res.as_edit().unwrap().changed_from, [(3, 64)]);
+
+    let mut ops = OpLog::new();
+    ops.push(1, stamp_op);
+    let save = LogFile {
+        seed: 7,
+        source_version: 1,
+        extent: world.extent(),
+        ops,
+        inputs: InputLog::new(),
+        prefabs: prefabs.subset([pid]),
+        materials: world.appended_materials(),
+    };
+    let encoded = save.encode();
+    let decoded = LogFile::decode(&encoded).expect("format 4 log file decodes");
+    assert_eq!(decoded, save);
+    assert_eq!(decoded.materials, batch);
+
+    // Replay onto a fresh world: materials, voxels, and edit results match bit-for-bit.
+    let (mut replay_writer, _residency) = solid3_world().into_writer();
+    let replayed = std::sync::Arc::clone(replay_writer.world());
+    let replay_results = replay_writer
+        .replay_file(&decoded)
+        .expect("replay_file succeeds");
+    assert_eq!(replay_results, vec![Ok(live_res)]);
+    assert_eq!(replayed.voxel_hash(), world.voxel_hash());
+    assert_eq!(replayed.materials().rows(), world.materials().rows());
+    assert_eq!(replayed.appended_materials(), world.appended_materials());
+
+    // Capacity boundary: reject a batch crossing MAX_MATERIALS atomically without partial mutation.
+    let remaining = MAX_MATERIALS - world.materials().len();
+    let too_many: Vec<Material> = (0..remaining + 1)
+        .map(|i| Material::named(format!("overflow_{i}")))
+        .collect();
+    let before_len = world.materials().len();
+    assert_eq!(
+        writer.append_materials(&too_many),
+        Err(EditError::MaterialCapacity {
+            current: before_len as u32,
+            requested: (remaining + 1) as u32,
+            limit: MAX_MATERIALS as u32,
+        })
+    );
+    assert_eq!(
+        world.materials().len(),
+        before_len,
+        "refused append must not mutate the table"
+    );
+
+    // Exact fill to MAX_MATERIALS succeeds, and one more row fails atomically.
+    let fill: Vec<Material> = (0..remaining)
+        .map(|i| Material::named(format!("fill_{i}")))
+        .collect();
+    let fill_ids = writer
+        .append_materials(&fill)
+        .expect("exact fill to MAX_MATERIALS succeeds");
+    assert_eq!(fill_ids.len(), remaining);
+    assert_eq!(world.materials().len(), MAX_MATERIALS);
+    assert_eq!(
+        writer.append_materials(&[Material::named("one_past")]),
+        Err(EditError::MaterialCapacity {
+            current: MAX_MATERIALS as u32,
+            requested: 1,
+            limit: MAX_MATERIALS as u32,
+        })
+    );
+    assert_eq!(world.materials().len(), MAX_MATERIALS);
+}
+
+/// Plan 0034 Fix 3: `Mode::Carve` spares `LIQUID`, floods underwater cavities and shoreline
+/// dike breaches up to the local liquid surface height, and caps oversized dry caverns
+/// deterministically at `MAX_HYDROSTATIC_FLOOD`.
+#[test]
+fn liquid_carve_spares_water_and_floods_cavities_deterministically() {
+    let mut table = MaterialTable::new();
+    let sand = table.push(Material::named("sand"));
+    let water = table.push(Material::liquid("water", LiquidOptics::default()));
+    assert!(table.has_liquid());
+
+    // 1. Open water carve changes 0 voxels; underwater lakebed carve floods with water and
+    // reports `(sand, N)` without double-counting `AIR`.
+    let (mut writer, _res) = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |[_, _, z]: [i32; 3]| {
+            if z < 10 {
+                sand
+            } else if z < 26 {
+                water
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let before_open = world.voxel_hash();
+    let open = writer
+        .apply(&voxel_box([12, 12, 14], [15, 15, 20], Mode::Carve))
+        .unwrap();
+    assert_eq!(open, EditResult::default());
+    assert_eq!(world.voxel_hash(), before_open);
+
+    let bed = writer
+        .apply(&voxel_box([12, 12, 7], [15, 15, 9], Mode::Carve))
+        .unwrap();
+    assert_eq!(bed.changed_from, [(sand, 4 * 4 * 3)]);
+    assert_eq!(bed.touched, [ChunkCoord([0, 0, 0])]);
+    for z in 7..=9 {
+        for y in 12..=15 {
+            for x in 12..=15 {
+                assert_eq!(world.material_at([x, y, z]), Some(water), "{x},{y},{z}");
+            }
+        }
+    }
+
+    // 2. Shoreline dike breach into a dry pit: z <= water_z floods; z > water_z stays dry AIR.
+    let (mut writer, _res) = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |[x, y, z]: [i32; 3]| {
+            if x < 16 {
+                if z < 10 {
+                    sand
+                } else if z <= 17 {
+                    water
+                } else {
+                    AIR
+                }
+            } else if x <= 17 {
+                if z < 24 { sand } else { AIR }
+            } else if (18..=25).contains(&x) && (16..=23).contains(&y) {
+                if z < 12 { sand } else { AIR }
+            } else if z < 24 {
+                sand
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let breach = writer
+        .apply(&voxel_box([16, 18, 15], [17, 19, 20], Mode::Carve))
+        .unwrap();
+    assert_eq!(breach.changed_from, [(AIR, 384), (sand, 24)]);
+    assert_eq!(
+        breach.aabb,
+        Some((VoxelCoord([16, 16, 12]), VoxelCoord([25, 23, 20])))
+    );
+    for z in 15..=20 {
+        for y in 18..=19 {
+            for x in 16..=17 {
+                let want = if z <= 17 { water } else { AIR };
+                assert_eq!(world.material_at([x, y, z]), Some(want), "dike {x},{y},{z}");
+            }
+        }
+    }
+    for z in 12..=23 {
+        for y in 16..=23 {
+            for x in 18..=25 {
+                let want = if z <= 17 { water } else { AIR };
+                assert_eq!(world.material_at([x, y, z]), Some(want), "pit {x},{y},{z}");
+            }
+        }
+    }
+
+    // 3. Deterministic cap at MAX_HYDROSTATIC_FLOOD on an oversized dry cavern spanning two chunks.
+    let make_cavern = || {
+        World::generate(
+            ChunkExtent::new([0, 0, 0], [2, 1, 1]),
+            &FnSource(move |[x, y, z]: [i32; 3]| {
+                if x < 60 {
+                    if z <= 40 { water } else { AIR }
+                } else if x == 60 {
+                    sand
+                } else if (61..124).contains(&x) && (4..60).contains(&y) && (4..40).contains(&z) {
+                    AIR
+                } else {
+                    sand
+                }
+            }),
+            &table,
+        )
+    };
+    let op = voxel_box([60, 20, 20], [60, 21, 21], Mode::Carve);
+    let (mut w1, _r1) = make_cavern().into_writer();
+    let (mut w2, _r2) = make_cavern().into_writer();
+    let r1 = w1.apply(&op).unwrap();
+    let r2 = w2.apply(&op).unwrap();
+    assert_eq!(r1, r2, "capped hydrostatic flood must be deterministic");
+    assert_eq!(w1.world().voxel_hash(), w2.world().voxel_hash());
+    let air_flooded = r1
+        .changed_from
+        .iter()
+        .find(|&&(m, _)| m == AIR)
+        .map_or(0, |&(_, n)| n);
+    let sand_carved = r1
+        .changed_from
+        .iter()
+        .find(|&&(m, _)| m == sand)
+        .map_or(0, |&(_, n)| n);
+    assert_eq!(sand_carved, 4);
+    assert_eq!(
+        (air_flooded + sand_carved) as usize,
+        MAX_HYDROSTATIC_FLOOD,
+        "total flooded voxels capped at MAX_HYDROSTATIC_FLOOD"
+    );
+    assert_eq!(r1.touched, [ChunkCoord([0, 0, 0]), ChunkCoord([1, 0, 0])]);
+}
+
+/// `Mode::Fill` with a solid displaces `LIQUID` (tallying displaced liquid under
+/// `changed_from`), and `support`/`drop_region` treat `LIQUID` as non-supporting.
+#[test]
+fn liquid_fill_displaces_water_and_collapse_drops_through_it() {
+    let mut table = MaterialTable::new();
+    let sand = table.push(Material::named("sand"));
+    let rock = table.push(Material::named("rock"));
+    let water = table.push(Material::liquid("water", LiquidOptics::default()));
+
+    let (mut writer, _res) = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |[x, y, z]: [i32; 3]| {
+            if z < 8 {
+                sand
+            } else if (16..24).contains(&x) && (16..24).contains(&y) && (24..32).contains(&z) {
+                rock
+            } else if z < 24 {
+                water
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+
+    let fill = writer
+        .apply(&voxel_box([4, 4, 22], [7, 7, 25], Mode::Fill(rock)))
+        .unwrap();
+    // z = 22, 23 are water (32 voxels); z = 24, 25 are AIR (32 voxels).
+    assert_eq!(fill.changed_from, [(AIR, 32), (water, 32)]);
+    for z in 22..=25 {
+        for y in 4..=7 {
+            for x in 4..=7 {
+                assert_eq!(world.material_at([x, y, z]), Some(rock), "{x},{y},{z}");
+            }
+        }
+    }
+
+    let grid = CoarseGrid::build(&world);
+    let slab = CellCoord([2, 2, 3]);
+    let regions = find_unsupported(
+        &world,
+        &grid,
+        &SupportSettings::DEFAULT,
+        &Anchors::default(),
+        &[slab],
+    );
+    assert_eq!(regions.len(), 1, "slab over water must be unsupported");
+    assert_eq!(regions[0].cells, [slab]);
+    assert_eq!(regions[0].counts, [(rock, 512)]);
+
+    let drop_res = writer.drop_region(&[slab], 64).unwrap();
+    assert_eq!(
+        drop_res.dropped, 16,
+        "slab falls through 16 voxels of water"
+    );
+    assert_eq!(drop_res.moved, [(rock, 512)]);
+    assert_eq!(world.material_at([18, 18, 28]), Some(AIR));
+    assert_eq!(world.material_at([18, 18, 12]), Some(rock));
+    assert_eq!(world.material_at([10, 10, 12]), Some(water));
+}

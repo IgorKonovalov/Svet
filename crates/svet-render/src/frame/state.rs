@@ -242,6 +242,8 @@ pub(super) struct FrameState {
     pub(super) lod: LodSettings,
     pub(super) look: LookSettings,
     pub(super) lighting: Lighting,
+    /// Optical liquid reflection tier (`RenderSettings::water_reflection`, ADR-0029).
+    pub(super) water_reflection: WaterReflection,
     /// The reading hooks ([`LightStoreMut::set_light_hooks`]).
     pub(super) hooks: LightHooks,
     /// The per-material emission scales, 1.0 unless set: an `f32` per material id for the
@@ -272,8 +274,6 @@ pub(super) struct FrameState {
     /// `Params.history` and `Params.lighting` as the last encode wrote them
     /// ([`Frame::last_encoded_flags`]).
     pub(super) last_flags: [std::sync::atomic::AtomicU32; 2],
-    /// Whether the last encode's hit pass took its `FAR_WALK` pipeline ([`crate::debug::hit_walks`]).
-    pub(super) hit_walk: std::sync::atomic::AtomicBool,
     /// The list of lights ([`Frame::set_lights`]) and its uniform.
     pub(super) lights: LightsState,
     /// The a-trous dispatches the last encode recorded ([`Frame::atrous_dispatches`]).
@@ -326,6 +326,7 @@ impl FrameState {
             lod: LodSettings::default(),
             look: LookSettings::default(),
             lighting: Lighting::default(),
+            water_reflection: WaterReflection::default(),
             hooks: LightHooks::default(),
             emission_scale: wgpu::util::DeviceExt::create_buffer_init(
                 device,
@@ -360,7 +361,6 @@ impl FrameState {
             history: std::sync::Mutex::new(History::default()),
             lamp_changed: std::sync::atomic::AtomicBool::new(false),
             last_flags: Default::default(),
-            hit_walk: Default::default(),
             lights: LightsState::new(device),
             atrous_dispatches: std::sync::atomic::AtomicU32::new(0),
             compute_passes: std::sync::atomic::AtomicU32::new(0),

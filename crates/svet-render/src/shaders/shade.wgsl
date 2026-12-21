@@ -30,19 +30,12 @@
 //                                        1 in a where the sky rays stand; 0 where none do (no
 //                                        sky, `sky_rays` 0, a miss, the cutaway, the steps
 //                                        view, or a face with a fresh baked visibility,
-//                                        `sky_baked`). The
-//                                        key light's visibility sample (`key_visibility`) in g
-//                                        and 1 in b where the key light falls on the face, else
-//                                        0 in both; KEY_FROM_STORE in b and 0 in g where it
-//                                        falls on the face and the temporal pass's far estimate
-//                                        answers it with no ray (`key_from_store`); KEY_COVER
-//                                        in b and the near cover source's value in g where
-//                                        that also answers (`key_cover_near`); the key
-//                                        light is not in
-//                                        `direct_out`; where the far estimate answers
-//                                        the key light, b KEY_FROM_STORE, or KEY_COVER with
-//                                        the near cover's answer in g, or KEY_ENTITY with the
-//                                        entities' share in g (ADR-0117)
+//                                        `sky_baked`). The unified 3D sun visibility sample
+//                                        (`sun_visibility_3d`, or `sun_visibility_bilateral` when
+//                                        `LIGHTING2_SUN_HALF_RES` is active, ADR-0122) in g and
+//                                        `KEY_COVER` in b where the key light falls on the face,
+//                                        else 0 in both; the key light is not in `direct_out`
+//   6  texture_2d<f32>   sun_half_in     Portable half-res 3D sun visibility (sun_half.wgsl)
 //
 @group(2) @binding(0) var hit_pos_in: texture_2d<f32>;
 
@@ -55,6 +48,81 @@
 @group(2) @binding(4) var<storage, read> light_store: array<u32>;
 
 @group(2) @binding(5) var vis_out: texture_storage_2d<rgba8unorm, write>;
+
+@group(2) @binding(6) var sun_half_in: texture_2d<f32>;
+
+// Depth-and-normal bilateral upsample of `sun_half.wgsl`'s half-resolution 3D sun visibility
+// for `Profile::Portable` (ADR-0122, Plan 0156 Phase 2, ADR-0121). Even-even pixels read their
+// traced texel directly; odd pixels blend the four surrounding half-res corners weighted by
+// plane distance, depth and normal alignment, falling back to an exact 3D sun ray on isolated
+// silhouette pixels where no corner shares the surface.
+fn sun_visibility_bilateral(px: vec2<i32>, rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
+    if (all(key_light_at(rec.p, rec.n) <= vec3<f32>(0.0))
+        || (params.lighting & LIGHTING_HOOK_KEY_OFF) != 0u) {
+        return vec4<f32>(-1.0, 0.0, 0.0, 0.0);
+    }
+    if (rec.level > 0u && (params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u) {
+        return vec4<f32>(1.0, 1.0, 1.0, 0.0);
+    }
+    let hx = px.x >> 1u;
+    let hy = px.y >> 1u;
+    if ((px.x & 1) == 0 && (px.y & 1) == 0) {
+        let s = textureLoad(sun_half_in, vec2<i32>(hx, hy), 0);
+        if (s.a > 0.5) {
+            let spread = max(s.x, max(s.y, s.z)) - min(s.x, min(s.y, s.z));
+            return vec4<f32>(s.xyz, select(0.0, 1.0, spread > 1.0e-4));
+        }
+        return sun_visibility_3d(rec, ns);
+    }
+    let half_max = vec2<i32>(
+        i32((params.size.x + 1u) >> 1u) - 1,
+        i32((params.size.y + 1u) >> 1u) - 1,
+    );
+    let h0 = vec2<i32>(hx, hy);
+    let h1 = min(h0 + vec2<i32>(1), half_max);
+    let fx = select(0.0, 0.5, (px.x & 1) != 0);
+    let fy = select(0.0, 0.5, (px.y & 1) != 0);
+    let coords = array<vec2<i32>, 4>(
+        h0,
+        vec2<i32>(h1.x, h0.y),
+        vec2<i32>(h0.x, h1.y),
+        h1,
+    );
+    let sp = array<f32, 4>(
+        max((1.0 - fx) * (1.0 - fy), 0.15),
+        max(fx * (1.0 - fy), 0.15),
+        max((1.0 - fx) * fy, 0.15),
+        max(fx * fy, 0.15),
+    );
+    var v_sum = vec3<f32>(0.0);
+    var w_sum = 0.0;
+    for (var i = 0; i < 4; i++) {
+        let hc = coords[i];
+        let s = textureLoad(sun_half_in, hc, 0);
+        if (s.a <= 0.5) {
+            continue;
+        }
+        let qp = vec2<i32>(hc.x * 2, hc.y * 2);
+        let qr = unpack_hit(textureLoad(hit_pos_in, qp, 0), textureLoad(hit_info_in, qp, 0));
+        if (!qr.found) {
+            continue;
+        }
+        let cell_vox = f32(1u << max(rec.level, qr.level));
+        let plane_d = abs(dot(qr.p - rec.p, rec.n)) / max(cell_vox, 0.012 * rec.t);
+        let depth_d = abs(qr.t - rec.t) / max(2.0 * cell_vox, 0.04 * rec.t);
+        let nd = max(dot(rec.n, qr.n), 0.0);
+        let wn = nd * nd * nd * nd;
+        let w = sp[i] * exp(-plane_d * plane_d - 0.5 * depth_d * depth_d) * (wn * wn);
+        v_sum += w * s.xyz;
+        w_sum += w;
+    }
+    if (w_sum > 1.0e-3) {
+        let rgb = v_sum / w_sum;
+        let spread = max(rgb.x, max(rgb.y, rgb.z)) - min(rgb.x, min(rgb.y, rgb.z));
+        return vec4<f32>(rgb, select(0.0, 1.0, spread > 1.0e-4));
+    }
+    return sun_visibility_3d(rec, ns);
+}
 
 // Whether the store holds a fresh sky visibility for face `face` of voxel `v` (ADR-0070): its
 // cell's record has the direction and VIS_BAKED, and no SKY_STALE (a dig's ring before its
@@ -105,32 +173,6 @@ fn sky_baked(v: vec3<i32>, face: u32) -> bool {
 // seed there.
 fn sky_sample_read(rec: HitRecord, view: View) -> bool {
     return (params.history & 1u) != 0u && far_normal_weight(view, rec.t) >= 1.0;
-}
-
-// Whether the light pass leaves the key light's visibility at cube face hit `rec` of view
-// `view` to the temporal pass's far estimate, with no ray (ADR-0079: the record
-// where fresh, else the column map's horizon; the horizon alone under
-// LIGHTING_KEY_COLUMN), where the far normal's weight is 1 (at least one half under
-// LIGHTING_KEY_STEP). Also at every distance where a cast sample would be shown nowhere
-// (ADR-0082): a frame whose history is valid (`Params::history` bit 1; a pixel the far branch
-// below does not take reads no light history, `light_history_at`), no sky jump and no
-// approach penumbra's ray at the face (`key_approach_at`: none at a cube face under
-// LIGHTING_KEY_COLUMN). There the temporal
-// pass's key branch resets at every pixel, and a reset mean under the far estimate is its
-// seed, the far estimate itself, which the no-ray branch shows too (`key_mean`, `key_far_fade`
-// with no history taken). A frame whose history is invalid clears the bit, so it casts as it
-// would without this clause, and a slot the far's history reads next frame is never left by it.
-fn key_from_store(rec: HitRecord, view: View) -> bool {
-    if (!reads_store(rec)) {
-        return false;
-    }
-    let no_history = (params.history & 2u) != 0u;
-    if (no_history && (params.lighting & LIGHTING_SKY_CHANGED) == 0u
-        && !key_approach_at(rec)) {
-        return true;
-    }
-    let at = select(1.0, 0.5, (params.lighting & LIGHTING_KEY_STEP) != 0u);
-    return far_normal_weight(view, rec.t) >= at;
 }
 
 // Whether face `face` of voxel `v`, whose own cell holds no fresh baked visibility, takes the
@@ -231,9 +273,9 @@ fn shade_px(gid: vec3<u32>) {
         // The cost of each hit's shadow rays toward the lights in reach, lit or not, in the
         // frame's shadow walk: their loop iterations, storage loads and pool loads summed
         // (unclamped), and in a the rays cast; 0 where none is cast.
-        // The key light's shadow ray, cast as `key_visibility` casts it where the key light
-        // reaches the hit (the approach penumbra's probes in its loads): its loop iterations,
-        // storage loads and pool loads, and 1 in a; 0 where none is cast.
+        // The key light's 3D shadow walk (`sun_visibility_3d`, ADR-0122) where the key light
+        // reaches the hit: its loop iterations, storage loads and pool loads, and 1 in a; 0 where
+        // none is cast.
         var counts = vec4<f32>(0.0);
         var key = vec4<f32>(0.0);
         if (rec.found && (params.flags & FLAG_CUTAWAY) == 0u) {
@@ -259,21 +301,12 @@ fn shade_px(gid: vec3<u32>) {
                 rays += 1u;
             }
             counts = vec4<f32>(f32(steps), f32(storage), f32(pool), f32(rays));
-            if (any(key_light_at(rec.p, rec.n) > vec3<f32>(0.0)) && rec.level == 0u
-                && !key_from_store(rec, params.views[view_of(gid.xy)])) {
-                var d = disc_direction(sky.key_dir, sky.key_radius, rand(gid.xy, KEY_DIM), rand(gid.xy, KEY_DIM + 1u));
-                let approach = key_approach_at(rec);
-                if (approach) {
-                    d = sky.key_dir;
-                    approach_tan = max(tan(sky.key_radius), 1.0e-4);
-                    approach_min = 1.0;
-                }
+            let ns = shadow_normal_of(rec, ray.d);
+            if (any(key_light_at(rec.p, rec.n) > vec3<f32>(0.0))) {
                 set_ray_lift(rec, params.views[view_of(gid.xy)]);
                 walk_steps = 0u;
                 loads = 0u;
-                approach_on = approach;
-                sky_shadowed(o + ray_lift, d, KEY_RAY_LEN);
-                approach_on = false;
+                sun_visibility_3d(rec, ns);
                 key = vec4<f32>(f32(walk_steps), f32(counted_loads()), f32(counted_pool_reads()), 1.0);
             }
         }
@@ -294,45 +327,30 @@ fn shade_px(gid: vec3<u32>) {
             e = vec4<f32>(PI * (0.3 + 0.7 * (0.5 + 0.5 * n.z)));
         } else {
             let ns = shadow_normal_of(rec, ray.d);
+            shadow_under_liquid = rec.under_liquid && (params.lighting2 & LIGHTING2_LIQUID) != 0u;
             e = PI * lights_lit_rgb(rec.p, n, ns);
             let view_here = params.views[view_of(gid.xy)];
             set_ray_lift(rec, view_here);
-            // The key light's visibility sample (sky_light.wgsl) goes to the temporal pass, which
-            // keeps its running mean and adds the key light by it; where the store answers it
-            // (`key_from_store`) no ray is cast and the temporal pass reads its far estimate. The sky
-            // rays run where the hit's face holds no fresh baked visibility; their share that
-            // reached the sky goes to the temporal pass too, which keeps its running mean.
+            // The unified 3D key-light visibility sample (`sun_visibility_3d` or
+            // `sun_visibility_bilateral`, ADR-0122) goes to the temporal pass in `vis.y` (with
+            // `KEY_COVER` in `vis.z`) when untinted; when stained glass tinted the beam
+            // (`kv3.w > 0.5`, ADR-0121), its RGB key radiance joins `direct_out` directly so
+            // projected sun patches carry full colour without changing untinted hits.
             let sv = store_voxel(rec.p, ns);
             let sf = store_face(rec.axis, ns);
-            let key_falls = any(key_light_at(rec.p, n) > vec3<f32>(0.0))
-                && (params.lighting & LIGHTING_HOOK_KEY_OFF) == 0u;
-            if (rec.level > 0u && !reads_store(rec)) {
-                // A far record casts no key ray: the temporal pass reads its cell's sun term
-                // (`term_key_visibility`).
-                if (key_falls) {
-                    vis = vec4<f32>(0.0, 0.0, KEY_FROM_STORE, 0.0);
-                }
-            } else if (key_from_store(rec, view_here)) {
-                if (key_falls) {
-                    vis = vec4<f32>(0.0, 0.0, KEY_FROM_STORE, 0.0);
-                    let c = key_cover_near(rec, ns, view_here);
-                    // The entities' share (ADR-0117): the near cover's answer times it, else
-                    // the share alone under its own tag where an entity takes any.
-                    var share = 1.0;
-                    if (c != 0.0) {
-                        share = entity_sun_factor(sky_origin(rec.p, ns), KEY_RAY_LEN);
-                    }
-                    if (c >= 0.0) {
-                        vis = vec4<f32>(0.0, c * share, KEY_COVER, 0.0);
-                    } else if (share < 1.0) {
-                        vis = vec4<f32>(0.0, share, KEY_ENTITY, 0.0);
-                    }
-                }
+            var kv3 = vec4<f32>(-1.0, 0.0, 0.0, 0.0);
+            if ((params.lighting2 & LIGHTING2_SUN_HALF_RES) != 0u) {
+                kv3 = sun_visibility_bilateral(px, rec, ns);
             } else {
-                let kv = key_visibility(rec.p, n, ns, gid.xy, key_approach_at(rec));
-                // The ray ends at the window's face: past it the clip levels' horizon.
-                if (kv >= 0.0) {
-                    vis = vec4<f32>(0.0, kv * key_levels_visibility(rec.p, ns), 1.0, 0.0);
+                kv3 = sun_visibility_3d(rec, ns);
+            }
+            if (kv3.x >= 0.0) {
+                if (kv3.w > 0.5) {
+                    let tk = key_light_at(rec.p, n) * kv3.xyz;
+                    e += vec4<f32>(tk, luminance(tk));
+                    vis = vec4<f32>(0.0, luminance(kv3.xyz), 0.0, 0.0);
+                } else {
+                    vis = vec4<f32>(0.0, kv3.x, KEY_COVER, 0.0);
                 }
             }
             let drawn = sky_ray_drawn();
@@ -349,6 +367,7 @@ fn shade_px(gid: vec3<u32>) {
                 }
                 vis = vec4<f32>(open, vis.y, vis.z, 1.0);
             }
+            shadow_under_liquid = false;
             // A cube face's emissive light is the store's (temporal.wgsl): no sample, no shadow
             // ray; so is an entity hit's under LIGHTING_ENTITY_WORLD. Any other hit draws its own.
             if (!reads_store(rec) && !entity_reads_store(rec) && rec.level == 0u) {

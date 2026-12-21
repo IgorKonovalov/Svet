@@ -750,6 +750,11 @@ pub const NAMES: &[Name] = &[
     scope("gpu:probes", Gpu, "the probes' light updated"),
     scope("gpu:gather", Gpu, "the probes' light gathered at the hits"),
     scope(
+        "gpu:liquid",
+        Gpu,
+        "optical liquid Fresnel reflection, absorption and in-scatter",
+    ),
+    scope(
         "gpu:composite",
         Gpu,
         "the frame's colour composed from albedo, light and sky",

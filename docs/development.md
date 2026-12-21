@@ -8,7 +8,7 @@ How the repository is laid out, how to build and check it, and how the work is r
 | Path | Owns |
 |------|------|
 | [`crates/svet-world`](../crates/svet-world) | Voxel storage, materials, edit ops and their results, queries, prefabs, collapse, streaming with the far field's clip levels, the op log, integer noise and curves, the decoration pass. Headless and deterministic: no GPU, no wall clock, no unseeded RNG. |
-| [`crates/svet-render`](../crates/svet-render) | `wgpu`: the GPU mirror, compute ray marching, the far field's raster, the baked light and its live queue, lights, sky and aerial perspective, denoise, FSR 2, exposure, bloom, entities, the overlay, render settings and profiles. All WGSL lives here. |
+| [`crates/svet-render`](../crates/svet-render) | `wgpu`: the GPU mirror, compute ray marching, the far field's raster, the baked light and its live queue, lights, sky and aerial perspective, optical liquid surfaces, denoise, FSR 2, exposure, bloom, entities, the overlay, render settings and profiles. All WGSL lives here. |
 | [`crates/svet-app`](../crates/svet-app) | Thin, optional `winit` shell: window, input, surface, frame loop, a splash before the world loads. `examples/minimal_window.rs` is the README's window. |
 | [`crates/svet-sim`](../crates/svet-sim) | Cylinder sweeps, the character controller and the surface mover. Depends on `svet-world` only. |
 | [`crates/svet-assets`](../crates/svet-assets) | `.vox` parsing and writing, palette entries as material rows, `.vox` scenes to prefabs and placements, `.rig` files to entity models and clips, voxels drawn as text. |
@@ -34,7 +34,9 @@ roadmap names them.
 ## Building
 
 The toolchain is pinned in [`rust-toolchain.toml`](../rust-toolchain.toml); `rustup` installs
-it on first use. Linux and Windows are the supported platforms.
+it on first use. Linux, Windows and macOS (13+ on Apple Silicon and Intel, Metal backend;
+[ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md))
+are the supported platforms.
 
 On Linux, `.cargo/config.toml` links with `clang` and `mold`, `winit` and `wgpu` need the
 X11/Wayland headers and a Vulkan driver, `cpal` needs the ALSA headers, and `gilrs` (the
@@ -43,6 +45,10 @@ gamepad) needs libudev. On Debian or Ubuntu:
 ```sh
 sudo apt-get install clang mold pkg-config libxkbcommon-dev libwayland-dev mesa-vulkan-drivers libasound2-dev libudev-dev
 ```
+
+On macOS, Xcode Command Line Tools (`xcode-select --install`) are the only system prerequisite:
+`wgpu` targets Metal directly, `winit` uses AppKit, `cpal` uses CoreAudio and `gilrs` uses
+IOKit.
 
 Then:
 
@@ -69,8 +75,9 @@ cargo tools the checks and the tester archives use (`cargo install --locked` at 
 version, skipped when already there), and Tracy through `scripts/install-tracy.sh`. The script
 is the source of the pins. `--dry-run` prints every pin, with each download's URL and sha256,
 and installs nothing; `--no-tracy` leaves Tracy out. It installs no system packages: on Linux
-the libraries above come from the distribution, and Windows (under Git Bash) needs only the
-MSVC build tools `rustup` asks for.
+the libraries above come from the distribution, macOS needs only Xcode Command Line Tools (and
+skips `install-tracy.sh`), and Windows (under Git Bash) needs only the MSVC build tools `rustup`
+asks for.
 
 ### The fly-through
 
@@ -158,8 +165,11 @@ printf 'watch\tglance\n' | nc -q 1 127.0.0.1 8586    # ok, then a glance line a 
 
 ## Checks
 
-CI runs the gate on every push on Linux and Windows ([`ci.yml`](../.github/workflows/ci.yml) is
-the list; Windows runs the CPU tests and DX12 pipeline creation on WARP). Locally:
+CI runs the gate on every push on Linux, Windows and macOS ([`ci.yml`](../.github/workflows/ci.yml)
+is the list; Windows runs the CPU tests and DX12 pipeline creation on WARP; macOS runs
+`ci-macos` CPU tests, Wasm equality, `svet-tester --system-json` and Metal pipeline creation
+when the runner exposes a Metal adapter, while Linux's `gpu_shader_portability` translates every
+shader offline to MSL 2.4 and checks Metal's 31-buffer-slot cap). Locally:
 
 ```sh
 scripts/lane.sh phase [gpu_a,gpu_b]              # fmt, narrowed clippy/quick/doctests, optional RTX gpu_*
@@ -211,6 +221,23 @@ runs it weekly on the dev box under the perf lock, its log kept under `~/Work/sv
 and its reading in [`docs/nfr/07-startup-and-build.md`](nfr/07-startup-and-build.md#the-weekly-soak-on-the-dev-box);
 [`docs/nfr.md`](nfr.md) section 7 has the steps. [`soak.yml`](../.github/workflows/soak.yml)
 has no schedule and runs the same tier on CI only when dispatched by hand from the Actions tab.
+
+## Window rehearsals
+
+Before opening an interactive live session, [`scripts/rehearse-window.mjs`](../scripts/rehearse-window.mjs)
+renders each run of a session runner (`--runner`) or list file (`--list`) headless, encodes the
+stills, verifies mode flags and key hints, and writes an `index.md` sheet:
+
+```sh
+node scripts/rehearse-window.mjs --adapter rtx --out live/rehearse --runner live/session1.sh
+```
+
+On warm multi-shot runs (the default; pass `--cold` to disable), the rehearsal runs one lightweight
+1-frame primer (`--pre-roll near --frames 1`) before the first cell so driver pipeline caches stay
+hot across the batch, forwards `--pre-roll near` to each cell that does not pass its own
+`--pre-roll` (keeping `flythrough --headless`'s own default `--pre-roll full` untouched for golden
+tests), and composes A/B split-screen comparison PNGs (`<run>-vs-<before>.png`, divider set by
+`--split`, default `0.5`) directly from the rendered stills without cold-booting per cell.
 
 ## The README's images
 

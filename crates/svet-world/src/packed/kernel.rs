@@ -29,10 +29,17 @@ pub enum KernelMode<'a> {
     /// Bit `m` of `carves` (word `m / 64`) set: material `m` becomes air. An id at or beyond
     /// `rows` (a voxel the table does not describe) becomes air as well.
     Carve { carves: &'a [u64], rows: usize },
-    /// Air becomes this material.
-    Fill(MaterialId),
+    /// Air (and any non-`to` material whose bit is set in `displace`, e.g. `LIQUID` when
+    /// filling a solid material) becomes `to`.
+    Fill { to: MaterialId, displace: &'a [u64] },
     /// `from` becomes `to`.
     Replace { from: MaterialId, to: MaterialId },
+}
+
+#[inline]
+fn bit_set(bits: &[u64], m: MaterialId) -> bool {
+    let m = usize::from(m);
+    bits.get(m / 64).is_some_and(|w| w >> (m % 64) & 1 != 0)
 }
 
 impl KernelMode<'_> {
@@ -44,7 +51,15 @@ impl KernelMode<'_> {
                 let m = usize::from(old);
                 (m >= rows || carves[m / 64] >> (m % 64) & 1 != 0).then_some(AIR)
             }
-            Self::Fill(m) => (old == AIR && m != AIR).then_some(m),
+            Self::Fill { to, displace } => {
+                if to == AIR || old == to {
+                    None
+                } else if old == AIR || bit_set(displace, old) {
+                    Some(to)
+                } else {
+                    None
+                }
+            }
             Self::Replace { from, to } => (old == from && from != to).then_some(to),
         }
     }
@@ -162,7 +177,7 @@ fn planar_edit(
 ) -> [u64; LAYERS] {
     match mode {
         KernelMode::Carve { .. } => carve(packed, mode, shape, count, st),
-        KernelMode::Fill(m) => fill(packed, m, shape, count, st),
+        KernelMode::Fill { to, displace } => fill_displace(packed, to, displace, shape, count, st),
         KernelMode::Replace { from, to } => {
             if from == to {
                 [0; LAYERS]
@@ -290,6 +305,106 @@ fn fill(
     let (w, p) = packed.planar_mut().expect("planar");
     write_index(w, p, j, &f, true);
     f
+}
+
+/// Fill into air and any palette entry whose bit is set in `displace` (ADR-0029 liquid
+/// displacement). Falls straight through to [`fill`] when `displace` is empty or matches no
+/// palette entry in this brick.
+fn fill_displace(
+    packed: &mut Repr,
+    m: MaterialId,
+    displace: &[u64],
+    shape: &[u64; LAYERS],
+    count: &mut impl FnMut(MaterialId, u32),
+    st: &mut PackedStats,
+) -> [u64; LAYERS] {
+    if m == AIR {
+        return [0; LAYERS];
+    }
+    if displace.is_empty() {
+        return fill(packed, m, shape, count, st);
+    }
+    let (disp_mask, n) = {
+        let (w, p) = packed.planar().expect("planar");
+        let n = entries(w, p);
+        let mut dm = 0u32;
+        for j in 0..n {
+            let e = entry(w, p, j);
+            if e != m && bit_set(displace, e) {
+                dm |= 1 << j;
+            }
+        }
+        (dm, n)
+    };
+    if disp_mask == 0 {
+        return fill(packed, m, shape, count, st);
+    }
+    let mut changed = [0u64; LAYERS];
+    let mut air_count = 0u32;
+    let mut emptied_mats = [AIR; 16];
+    let mut n_emptied = 0usize;
+    {
+        let (w, p) = packed.planar().expect("planar");
+        for z in 0..LAYERS {
+            let air = !w[z] & shape[z];
+            air_count += air.count_ones();
+            changed[z] = air;
+        }
+        for j in 0..n {
+            if disp_mask >> j & 1 == 0 {
+                continue;
+            }
+            let (mut h, mut total) = (0u32, 0u32);
+            for z in 0..LAYERS {
+                let mw = match_word(w, p, j, z);
+                let hit = mw & shape[z];
+                changed[z] |= hit;
+                h += hit.count_ones();
+                total += mw.count_ones();
+            }
+            if h > 0 {
+                let e = entry(w, p, j);
+                count(e, h);
+                if h == total {
+                    emptied_mats[n_emptied] = e;
+                    n_emptied += 1;
+                }
+            }
+        }
+    }
+    if air_count > 0 {
+        count(AIR, air_count);
+    }
+    if changed.iter().all(|&c| c == 0) {
+        return changed;
+    }
+    let Some(jt) = index_or_insert(packed, m, st) else {
+        let Repr::Wide(v) = packed else {
+            unreachable!("index_or_insert widens")
+        };
+        for z in 0..LAYERS {
+            let mut bits = changed[z];
+            while bits != 0 {
+                let b = bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                v[64 * z + b] = m;
+            }
+        }
+        return changed;
+    };
+    let (w, p) = packed.planar_mut().expect("planar");
+    write_index(w, p, jt, &changed, false);
+    if n_emptied > 0 {
+        let n_now = entries(w, p);
+        let mut emptied_bits = 0u32;
+        for &em in &emptied_mats[..n_emptied] {
+            if let Some(j) = (0..n_now).find(|&j| entry(w, p, j) == em) {
+                emptied_bits |= 1 << j;
+            }
+        }
+        remove_entries(w, p, emptied_bits, st);
+    }
+    changed
 }
 
 /// Replace of a non-air `from` by `to`: `h = match_from & shape`; a rename of the entry when
@@ -518,7 +633,14 @@ mod tests {
                     carves: &carves,
                     rows: 21,
                 },
-                2 => KernelMode::Fill(next(materials + 2) as MaterialId),
+                2 => KernelMode::Fill {
+                    to: next(materials + 2) as MaterialId,
+                    displace: if next(2) == 0 {
+                        &[]
+                    } else {
+                        &[1u64 << 3 | 1u64 << 9]
+                    },
+                },
                 _ => KernelMode::Replace {
                     from: next(materials + 1) as MaterialId,
                     to: next(materials + 2) as MaterialId,
@@ -577,7 +699,10 @@ mod tests {
         let mut counts = Vec::new();
         let mut st = PackedStats::default();
         b.edit_planar(
-            KernelMode::Fill(7),
+            KernelMode::Fill {
+                to: 7,
+                displace: &[],
+            },
             &shape_words(&spans),
             &mut |m, n| counts.push((m, n)),
             &mut st,

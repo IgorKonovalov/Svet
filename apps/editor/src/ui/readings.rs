@@ -8,6 +8,8 @@ use crate::line::{Line, RowLine};
 #[derive(Debug, Default)]
 pub struct Readings {
     pub pages: Vec<(String, Vec<RowLine>)>,
+    /// Optional page promoted to the top of the Readings dock when selected from the Inspector.
+    pub focus_page: Option<String>,
     /// Rows of the answers being read, keyed by page, until their `end`.
     reading: Vec<(String, Vec<RowLine>)>,
 }
@@ -52,19 +54,30 @@ pub fn color(name: &str) -> egui::Color32 {
     }
 }
 
-/// Draws every page, a heading and its rows each.
+/// Draws every page, a heading and its rows each, promoting `readings.focus_page` to the top.
 pub fn draw(ui: &mut egui::Ui, readings: &Readings) {
+    let draw_page = |ui: &mut egui::Ui, page: &str, rows: &[RowLine]| {
+        ui.heading(page);
+        for r in rows {
+            ui.label(
+                egui::RichText::new(&r.text)
+                    .monospace()
+                    .color(color(&r.color)),
+            );
+        }
+        ui.separator();
+    };
     egui::ScrollArea::vertical().show(ui, |ui| {
+        if let Some(focus) = readings.focus_page.as_deref()
+            && let Some((page, rows)) = readings.pages.iter().find(|(p, _)| p == focus)
+        {
+            draw_page(ui, page, rows);
+        }
         for (page, rows) in &readings.pages {
-            ui.heading(page);
-            for r in rows {
-                ui.label(
-                    egui::RichText::new(&r.text)
-                        .monospace()
-                        .color(color(&r.color)),
-                );
+            if readings.focus_page.as_deref() == Some(page.as_str()) {
+                continue;
             }
-            ui.separator();
+            draw_page(ui, page, rows);
         }
     });
 }

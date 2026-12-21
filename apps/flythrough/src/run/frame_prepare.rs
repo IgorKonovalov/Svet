@@ -78,7 +78,7 @@ impl Run {
         crate::profiler::counters::frame(&self.hud.sync.0, self.queue.stats.as_ref(), placed);
         self.pilot_sample();
         let overlay = Overlay::of(self.args.tester, self.menu.is_open(), self.hud.visible);
-        let hud = overlay == Overlay::Stats;
+        let hud = !self.embedded && overlay == Overlay::Stats;
         if self.hud.cadence.due(hud) {
             self.sample_world();
             self.sample_probes(gpu);
@@ -104,52 +104,54 @@ impl Run {
             });
         }
         self.hud.window.cols = (gpu.size[0] / (8 * crate::run::hud_feed::HUD_SCALE)) as usize;
-        // The menu draws at its panel's glyph scale; the stats and the banner at the HUD's.
-        let scale = match overlay {
-            Overlay::Menu => menu::panel_scale(gpu.size[0], gpu.size[1]),
-            Overlay::Stats | Overlay::Banner => crate::run::hud_feed::HUD_SCALE,
-        };
-        if let Some(gfx) = self.gfx.as_mut() {
-            gfx.hud.set_scale(scale);
-            for (i, rgba) in self.modes.walkers.icons.uploads() {
-                gfx.hud.set_tile(i, &rgba);
-            }
-        }
-        match overlay {
-            Overlay::Stats => self.update_hud(gpu),
-            Overlay::Menu => {
-                self.write_menu();
-                let backdrop = self.place_menu(gpu.size);
-                let belt = self.chooser_belt(gpu.size);
-                if let Some(gfx) = self.gfx.as_mut() {
-                    let h = &self.hud;
-                    let boxes = [backdrop, belt.unwrap_or(backdrop)];
-                    let paint = h.paint.with(&boxes);
-                    gfx.hud
-                        .set_lines_painted(&h.overlay, &h.overlay_colors, paint);
-                    gfx.hud.set_samples(&[], 0.0);
+        if !self.embedded {
+            // The menu draws at its panel's glyph scale; the stats and the banner at the HUD's.
+            let scale = match overlay {
+                Overlay::Menu => menu::panel_scale(gpu.size[0], gpu.size[1]),
+                Overlay::Stats | Overlay::Banner => crate::run::hud_feed::HUD_SCALE,
+            };
+            if let Some(gfx) = self.gfx.as_mut() {
+                gfx.hud.set_scale(scale);
+                for (i, rgba) in self.modes.walkers.icons.uploads() {
+                    gfx.hud.set_tile(i, &rgba);
                 }
             }
-            // With the stats HUD off the overlay draws the mode banner alone while it shows.
-            Overlay::Banner => {
-                self.write_banner();
-                // The stats' colours are free with the HUD off: the banner's go there.
-                self.banner_colors_from(0);
-                let belt = self.belt_rows(gpu.size, true);
-                if let Some(gfx) = self.gfx.as_mut() {
-                    let (text, colors) = (&self.hud.banner, &self.hud.colors);
-                    match belt {
-                        Some(b) => {
-                            let paint = self.hud.paint.with(std::slice::from_ref(&b));
-                            gfx.hud.set_lines_painted(text, colors, paint)
-                        }
-                        None => gfx.hud.set_lines(text, colors),
+            match overlay {
+                Overlay::Stats => self.update_hud(gpu),
+                Overlay::Menu => {
+                    self.write_menu();
+                    let backdrop = self.place_menu(gpu.size);
+                    let belt = self.chooser_belt(gpu.size);
+                    if let Some(gfx) = self.gfx.as_mut() {
+                        let h = &self.hud;
+                        let boxes = [backdrop, belt.unwrap_or(backdrop)];
+                        let paint = h.paint.with(&boxes);
+                        gfx.hud
+                            .set_lines_painted(&h.overlay, &h.overlay_colors, paint);
+                        gfx.hud.set_samples(&[], 0.0);
                     }
-                    gfx.hud.set_samples(&[], 0.0);
+                }
+                // With the stats HUD off the overlay draws the mode banner alone while it shows.
+                Overlay::Banner => {
+                    self.write_banner();
+                    // The stats' colours are free with the HUD off: the banner's go there.
+                    self.banner_colors_from(0);
+                    let belt = self.belt_rows(gpu.size, true);
+                    if let Some(gfx) = self.gfx.as_mut() {
+                        let (text, colors) = (&self.hud.banner, &self.hud.colors);
+                        match belt {
+                            Some(b) => {
+                                let paint = self.hud.paint.with(std::slice::from_ref(&b));
+                                gfx.hud.set_lines_painted(text, colors, paint)
+                            }
+                            None => gfx.hud.set_lines(text, colors),
+                        }
+                        gfx.hud.set_samples(&[], 0.0);
+                    }
                 }
             }
+            self.set_meter(gpu);
         }
-        self.set_meter(gpu);
         if let Some(n) = self.args.light.lamp_toggle
             && self.frame > 0
             && self.frame.is_multiple_of(n)
@@ -187,7 +189,7 @@ impl Run {
             return;
         }
         if self.modes.lights.beacons.is_none() {
-            let kinds = crate::setup::ore_kinds(&self.args, self.world.materials());
+            let kinds = crate::setup::ore_kinds(&self.args, &self.world.materials());
             let mut b = crate::beacons::Beacons::new(self.args.seed, kinds, n);
             if let Some(b) = b.as_mut() {
                 b.intensity = self.args.light.beacon_intensity;
@@ -231,6 +233,11 @@ impl Run {
         );
         self.step_beacons();
         let mut lights = self.modes.lights.list();
+        if let Some(preview_light) = self.light_preview_point()
+            && lights.len() < crate::lights::TestLights::cap(self.modes.lighting.lamp)
+        {
+            lights.push(preview_light);
+        }
         // The walkers' eye lights take the list's free slots, newest walkers last.
         let free =
             crate::lights::TestLights::cap(self.modes.lighting.lamp).saturating_sub(lights.len());
@@ -277,6 +284,7 @@ impl Run {
         super::tables::set_sky_and_styles(
             &self.modes,
             self.args.mode,
+            self.args.profile,
             &mut gfx.frame,
             &mut gfx.tables,
         );
@@ -287,6 +295,7 @@ impl Run {
             (s.bloom_levels, s.bloom_threshold) = (b.levels, b.threshold);
             (s.bloom_knee, s.bloom_strength) = (b.knee, b.strength);
             s.aerial = m.aerial;
+            s.water_reflection = m.water_reflection;
         });
         // The temporal pass counts the store's reads only for a reader of them: the HUD's
         // store row, `--read-missing`, `--dump-black` and `--pre-roll-drain`'s closing line.
@@ -430,7 +439,7 @@ impl Run {
         let Some(w) = self.materials.as_mut() else {
             return;
         };
-        let Some(r) = w.poll(now_ms / 1000.0, self.world.materials()) else {
+        let Some(r) = w.poll(now_ms / 1000.0, &self.world.materials()) else {
             return;
         };
         let mut words = r.words();

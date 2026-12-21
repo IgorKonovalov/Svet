@@ -186,6 +186,13 @@ pub(crate) struct Run {
     pub(crate) loading: Option<loading::Loading>,
     /// `--flight-trace` or `--exit-after`'s state, from the first drawn frame.
     pub(crate) flight: Option<flight_trace::FlightTrace>,
+    /// Previous frame's camera pose and consecutive still frames, for idle settle checks.
+    pub(crate) prev_camera: Option<Camera>,
+    pub(crate) still_frames: u32,
+    /// Monotonic generation bumped on settings, hierarchy, or placement mutations (ADR-0124).
+    pub(crate) state_gen: u64,
+    /// Embedded inside an editor shell (ADR-0124): skips bitmap HUD, meter, and in-engine menu.
+    pub(crate) embedded: bool,
 }
 
 /// The features and limits the fly-through asks of `adapter` for a brick pool of
@@ -408,7 +415,7 @@ pub(crate) fn teardown_stage(what: &str, f: impl FnOnce()) {
 /// [`Run::pulse_ids`] of `world`: the dim, ore and beacon rows when its table holds the kinds'
 /// rows, else the ore row three times.
 pub(crate) fn pulse_ids(world: &World) -> [svet_world::MaterialId; 3] {
-    crate::cave::OreKinds::three(world.materials())
+    crate::cave::OreKinds::three(&world.materials())
         .unwrap_or(crate::cave::OreKinds::ONE)
         .ids
 }

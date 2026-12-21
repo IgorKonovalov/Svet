@@ -1,180 +1,54 @@
-# ADR-0029: A liquid surface is where a translucent liquid meets air, shaded with an analytic wave normal, one traced reflection ray and one bent refraction ray, absorbed by Beer-Lambert
+# ADR-0029: Liquid surfaces use analytic metric waves, Fresnel reflection, Snell refraction, Beer-Lambert absorption and 4-corner chunk tints
 
-> **Status:** proposed; refreshed 2026-11-10 (architect, review pass) against ADR-0046's baked
-> store, ADR-0047's path-length filter, Plan 0058's direct target and Plan 0032's redesigned
-> sky light. The probe volume lights nothing here: it is the lamp's bounce channel (ADR-0043)
-> **Re-read 2026-11-17 (architect, Plan 0034's re-read):** under ADR-0070 (Plan 0086) the sky
-> term at a reflected cube-face hit is the store's baked sky visibility times the sky's axis
-> irradiance, read beside the emissive value, not a sky ray; the baked sky light under water
-> is not absorbed, as the baked emissive light is not. Plan 0034's amendment of that date
-> carries it; the body stands.
+> **Status:** accepted 2026-12-21 (Plan 0034; redrafted 2026-12-21 against ADR-0095, ADR-0113, ADR-0121, ADR-0122, ADR-0125, ADR-0131)
 > **Date:** 2026-10-22
-> **Related plan(s):** [Plan 0034](../plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md)
+> **Related plan(s):** [Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)
 
 ## Context
 
-Glass, water and lava are translucent voxels in the brick map (the roadmap's "Floor, profiles
-and scene scale" decision; the owner's answer of 2026-10-22: liquids render first, flow
-later). Plan 0015 gave them a class (`MaterialFlags::TRANSLUCENT`, `Material::opacity`) and a
-bounded second walk that composites up to `translucent_layers` voxels front to back, each at
-a fixed opacity, along the unbent primary ray. That is right for a pane of glass one voxel
-thick and wrong for a lake: at 10 cm voxels a 2 m deep lake is 20 voxels, so a per-voxel
-alpha either saturates in the first few layers or needs a cap the depth exceeds; the ray does
-not bend, nothing reflects, and the brightness does not follow Fresnel. Water is read by its
-reflection at grazing angles and its depth colour looking down.
+Under [ADR-0121](0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md) ([Plan 0155](../plans/done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md)), `MaterialFlags::TRANSLUCENT` voxels filter straight primary rays by `glass_tint(albedo, opacity)^seg` up to `translucent_layers` (`2` Portable, `4` Floor+) and reflect baked store/sky irradiance via Schlick Fresnel. That fits thin glass panes (`1–2` voxels) and fails on lakes and rivers (`apps/ruins` canyon lakes are up to `6 m` / `60` voxels deep; `apps/notre-dame`'s Seine runs at `5 cm` `World::voxel_size`): a straight layer-capped filter saturates immediately, bends no ray, reflects no canyon cliffs or sky, shows no Fresnel transition, and renders flat dry sand in [ADR-0095](0095-the-far-fields-clip-levels-are-rasterised-as-meshes-into-a-depth-prepass-that-bounds-the-compute-march.md)'s far-field clip levels because `far_mesh.rs` skips `TRANSLUCENT` cells.
 
-The facts that decide the shape. The renderer is a compute ray marcher with a hit buffer
-(ADR-0018): any pixel can trace another ray through the same walk at the cost of a walk,
-about 0.9 ms per million rays at 1080p on the dev box (Plan 0015's figure, a projection for
-this use). The surface of a
-voxel lake is flat at voxel resolution: the top faces of its upper voxel layer. A wave at the
-scale people read on water (decimetres to metres) is a few voxels high at most, so the visible
-motion is in the normal, not the silhouette. The world must stay unchanged by rendering:
-edits are deterministic operations through the op log, and the GPU mirror is uploaded from
-them (ADR-0002, ADR-0022), so an animated surface may not be a stream of edits. The game owns
-the clock: `svet-render` takes time as a parameter.
-
-The denoiser filters albedo-demodulated irradiance on the primary surface with depth and
-normal edge-stopping (ADR-0018), and the upscaler reprojects by the primary hit's world
-position (ADR-0024). A reflection belongs to a different surface than the pixel's, and a
-refracted floor point under moving waves does not sit on the straight line through the pixel.
-Both need a rule, or the filter blurs the reflected image across its edges and the history
-smears the waves.
-
-Since this ADR was drafted the light changed under it. Static emissive light is baked per chunk
-into a brick store that a cube-face hit reads (ADR-0046); the bake's shadow test treats a
-translucent voxel as air. A translucent solid is a filter by path length, `T(L) = tint^(L / d)`,
-with a small reflected share of its entry face's baked light, and the composite returns
-`reflected * exposure + T * behind` (ADR-0047, which names this ADR's Beer-Lambert as the same
-rule). The lamp and the list lights are exact terms in a `direct` target with a short blend
-(ADR-0044, Plan 0058), and Plan 0032 adds the key light and a sky ray to it. The probe volume
-is the lamp's bounce channel and takes no sky, sun or emissive light (ADR-0043). FSR 2 is the
-default upscaler (ADR-0034).
+Today's post-`0155`/`0156`/`0170` architecture gives clean leverage for liquids with minimal VRAM and zero determinism cost:
+- **Zero-growth GPU material slab ([ADR-0125](0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md)):** `GpuWorld`'s fixed `4096 x 64 B` (`MATERIAL_FLOATS = 16`) slab already holds `6` unused floats per row (`[2].y`, `[2].w`, `[3].xyzw`) alongside `[2].x` (reserved for Plan 0173 `metallic`) and `[2].z` (`opacity`), plus free `MaterialFlags` bit `4`.
+- **Render-resolution lighting ([ADR-0113](0113-lighting-runs-at-the-render-resolution-fsr-2-is-the-one-upscaler-and-prefiltered-light-passes-around-the-spatial-filter.md)) & [ADR-0122](0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md):** `Floor` and `Rich` run at `960 x 540` internal (`518k` px, `Portable` `640 x 360`), `composite.wgsl` bindings `5` and `6` (`light_pos_in`, `light_info_in`) are now dead duplicates of `hit_pos_in`/`hit_info_in` that can be reclaimed without raising `SAMPLED_TEXTURES_NEEDED` (`20`), and unified 3D shadow walks read `hit_info` directly.
+- **Scale-invariant metric optics ([ADR-0131](0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md)):** Expressing wave wavelengths, gravity, absorption and scattering in metres via `GpuWorld::voxel_size` makes `10 cm` (`apps/ruins`) and `5 cm` (`apps/notre-dame`) water physically identical.
+- **Single-row regional grading:** Varying a lake from clear turquoise shallows to deep cobalt basins or silty emerald bays without multiplying `MaterialId` rows needs per-chunk spatial tinting owned by world generation and untouched by edits.
 
 ## Decision
 
-**A material row flagged `MaterialFlags::LIQUID` (always with `TRANSLUCENT`) is a liquid, and
-its surface is the first face along a ray where a cell of that liquid meets a cell that is
-neither opaque nor the liquid.** The hit pass finds that face in Plan 0015's translucent walk
-and records it in a per-pixel liquid record. On a face whose normal is world up, the shading
-normal is the analytic normal of a sum of eight Gerstner waves (direction, wavelength,
-amplitude, steepness each) evaluated at the face point and the time the game supplies, with
-deep-water dispersion and every wave faded out where it is shorter than two pixel footprints;
-other faces keep the face normal. The geometry never moves. At the surface the exact
-dielectric Fresnel equations (not Schlick, which fails from the dense side) split the ray:
-**the transmitted ray bends by Snell's law and is walked through the brick map**, its span
-inside the liquid measured and its hit written to the hit buffer, so the floor beneath is lit
-by the whole lighting pipeline like any other surface and its history is reprojected by its
-apparent point (the unbent ray at the bent path's length); **the reflected ray is walked
-through the brick map** in a liquid pass and shaded at its hit: the brick store's value on a
-cube face, one stochastic emissive sample only where the hit has no face, the exact direct
-terms (the lamp and the key light with a shadow ray each, the list lights unshadowed), one sky
-ray, and the sky on a miss. Along every liquid span the light falls by Beer-Lambert,
-`exp(-(absorption + scattering) L)` per channel, which is ADR-0047's path-length law with the
-coefficients stated by the row, and gains single-scattered ambient light from the filtered
-irradiance the pixel's own floor receives. **One law, one composite rule, separate stores:**
-the composite returns `glass_reflected * ex + T_glass * (liquid_add + liquid_mul * c_hit)`, and
-the liquid's two terms keep `rgba16float` targets of their own, because they are computed after
-lighting and their bars need more than rgb9e5's nine bits. The per-frame shadow rays from a hit
-under liquid apply the same optical depth; **the bake does not**, so baked emissive light
-reaches an underwater face unabsorbed. A camera inside a liquid starts its ray in the span and meets the surface from
-below, with total internal reflection beyond the critical angle. A liquid whose one-voxel
-transmittance is under 1/255 in every channel is opaque at its surface (lava): the surface
-itself is the hit, lit and emissive like rock, and only the reflection is added. The reflected
-and refracted radiance bypass the a-trous filter and keep no history of their own; the
-upscaler, FSR 2, takes a liquid pixel's surface point in its motion input and a reactive
-value; Plan 0034 measures liquid pixels under FSR 2 before it builds that half. A rough
-liquid (roughness 0.3 or more) traces no reflection.
+We represent a liquid as a `MaterialFlags::LIQUID` (`Self(4)`, always paired with `TRANSLUCENT`) row whose six metric `LiquidOptics` floats (`ior`, `wave_scale`, `absorption_m[3]`, `scattering_m`) pack into the existing `16`-float GPU material row (`+0 B` slab growth) and are shaded across `hit.wgsl`, a dedicated `liquid.wgsl` pass between `gather` and `composite`, `far_mesh.rs`, and `composite.wgsl`:
+
+1. **Analytic metric waves, Snell refraction and submerged TIR (`hit.wgsl`, `liquid.wgsl`):** `translucent_march` stops at the first `LIQUID` face (`t_s`); glass ahead of it keeps [ADR-0121](0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md)'s filter. On `+z` faces, the shading normal is the analytic normal of eight metric Gerstner waves from `Frame::set_liquid(&LiquidParams)` (deep-water dispersion with `time_s`, scaled by `wave_scale`, each wave smoothly faded out under `2–4` pixel footprints to prevent distant shimmer); geometry never mutates. The ray bends by Snell's law (`1 -> ior`), measures the liquid path length `L` via `liquid_span`, and continues the opaque march to the underwater floor (`HIT_REFRACTED | HIT_UNDER_LIQUID`), writing a `16 B` `Rgba32Uint` `liquid_rec` per pixel. Cameras starting inside a liquid detect submerged start at `t = 0` via `liquid_exit` (skipping redundant full-window sky walks), refract out inside Snell's window, and shade total internal reflection (`>= 48.6` deg) deterministically through `liquid.wgsl`'s `liquid_trace_world` + reactive FSR 2 mask rather than routing wave-bounced rays through 1-spp stochastic `sky_light` and temporal history.
+2. **Fresnel reflection, Beer-Lambert depth absorption and 4-corner chunk tints (`liquid.wgsl`):** Exact unpolarized dielectric Fresnel splits reflection from transmission. Every liquid span attenuates transmitted light by metric Beer-Lambert `T = exp(-(absorption_m * clarity_scale + scattering_m) * L_m)` and adds single-scattered ambient light tinted by `albedo * water_tint.rgb` from the floor's filtered irradiance (`E / PI * (1 - T)`). A pure, edit-invariant `WorldSource::water_tint(chunk_xy) -> [[u8; 4]; 4]` supplies premultiplied RGB + clarity at the four XY chunk corners into a wrapped column buffer covering the far-field footprint, bilinearly interpolated at the surface point. Reflections follow [ADR-0090](0090-every-look-feature-has-a-floor-form-and-a-rich-form-and-a-rich-profile-holds-its-own-budget-on-a-named-card.md) by profile: `Portable` reads `sky_radiance(r)` plus footprint-spread sun/moon glint (`0` extra rays); `Floor` traces one coarse-escalated world ray shaded from `bake::Store`, `sky_e`, unshadowed/horizon key light and `sky_radiance + spread glint`; `Rich` traces full near+far reflection with exact key shadow. `liquid.wgsl` writes `liquid_add` and `liquid_mul` (`Rgba16Float`), bound into `composite.wgsl`'s reclaimed bindings `5` and `6` (`c = glass_reflected * ex + T_glass * (liquid_add + liquid_mul * c_hit)`). All three liquid targets allocate lazily only when the world has a `LIQUID` row (`+0 B` on dry worlds).
+3. **Far-field lakes (`far_mesh.rs`, `hit.wgsl`, `liquid.wgsl`) and underwater shadow attenuation:** Clip levels `1..3` mesh `LIQUID` surfaces as quads (while clip shadow occupancy masks keep `TRANSLUCENT` clear), and `LIQ_FAR_WATER` pixels probe downward (`-z`) through the resident clip brick to read the actual clip-level lakebed depth and bed material albedo, shading transmitted sunlit floor `(1 - F) * T * lit_bed` alongside `inscatter` and Fresnel reflection so shallow turquoise rims and deep centers match near-field water seamlessly across `switch_t[0]`. Per-frame shadow rays (`sky_light.wgsl`, `light.wgsl`) from `HIT_UNDER_LIQUID` hits attenuate by metric Beer-Lambert optical depth and exit early upon leaving the liquid body into open air; `bake::Store` leaves liquids unabsorbed so static bakes stay fast and simple.
+4. **Hydrostatic dig-flooding and solid raycasts (`svet-world`):** `World::raycast` passes through `MaterialFlags::LIQUID` to hit solid ground underneath (`World::trace_materials` continues to report liquid runs), `Mode::Fill` displaces both `AIR` and `LIQUID`, `support` treats `LIQUID` as non-supporting, and `Mode::Carve` leaves `LIQUID` voxels intact (never scooping dry air holes out of water) while deterministically flooding carved and connected resident `AIR` cells touching `LIQUID` neighbors up to the adjacent liquid surface `z` (bounded by a fixed per-op voxel cap in ascending coordinate order, zero wire/WIT format churn and zero overhead on dry worlds).
+5. **History and FSR 2 stability ([ADR-0076](0076-light-stability-rules-world-history-per-source-a-fade-per-transition-and-a-ratcheted-pop-counter.md)):** `temporal.wgsl` reprojects `HIT_REFRACTED` floor hits by their apparent point (`o + d * (t_s + |p_hit - p_surface|)`), `atrous` never blurs `liquid_add`/`liquid_mul`, and `fsr2/input.wgsl` writes surface-point motion vectors plus a liquid reactive mask weight on both above-water and submerged Snell/TIR surface pixels.
 
 ## Consequences
 
 ### Positive
-- Off-screen and behind-the-camera content reflects (a cave ceiling over a pool, the shore
-  behind the viewer), because the reflection is a ray in the world, not a lookup in the frame.
-- The lake floor gets the baked emissive light, the headlamp, the list lights, the key light's
-  shadow and the sky ray through the existing passes; nothing about lighting is duplicated for
-  underwater surfaces.
-- A reflection of a cube face reads the baked store, so it holds still; and liquids and
-  translucent solids share one absorption law and one composite rule.
-- Depth colour is physically consistent at any depth and from any angle, from one parameter
-  set per material; a deeper lake reads darker without a layer cap.
-- No world data changes: the class is a table property, the waves are a render parameter, and
-  `svet-world`'s determinism hashes do not move.
-- Lava is the same mechanism with emission and a high absorption, plus one rule for opaque
-  liquids; emissive lava becomes light samples for the bake through `exposed_emitters`.
+- Off-screen canyon walls, arches, bridges and cave ceilings reflect cleanly without screen-edge popping, and lakes read seamlessly from close shore shallows out to `1 km` far-field overlooks.
+- Zero `GpuWorld` material-slab growth (`MATERIAL_FLOATS` stays `16`), zero `Chunk` RAM growth, zero `SAMPLED_TEXTURES_NEEDED`/`STORAGE_BUFFERS_NEEDED` limit raises, and `+0 B` / `0.00 ms` overhead on worlds without `LIQUID` rows.
+- Physical metric units (`m^-1`, metres) work identically at `10 cm` (`apps/ruins`) and `5 cm` (`apps/notre-dame` Seine).
+- One `water` material row grades across turquoise shallows, deep cobalt basins and turbid bays via `42 KiB` 4-corner bilinear chunk tints with zero edit/determinism coupling.
 
 ### Negative
-- About two more walks per transmitting liquid pixel (refraction in the hit pass, reflection in
-  the liquid pass) plus two shadow rays and a sky ray at the reflected hit: a lake filling the screen roughly
-  doubles the primary-ray cost of those pixels. The reflection mode (`trace`, `sky`, `off`) is
-  the quality knob.
-- The silhouette of a wave is flat: at grazing angles the horizon line of a choppy lake is a
-  straight voxel edge with a moving normal on it. Waves taller than a voxel are out of reach.
-- Light paths through the surface are straight: no caustics, and the sun's light on a lake
-  floor is not bent. A reflection ray, a shadow ray or a probe ray that meets a second liquid
-  surface treats it as a medium without an interface.
-- The reflected hit's sky ray and key-light sample, and the emissive sample on a hit with no
-  face, are one-sample and unfiltered; only the upscaler's history smooths them.
-- Baked light under water is not absorbed: a pool floor lit only by emissive rock reads
-  brighter and less coloured than the same floor under the lamp.
-- The in-scatter takes the floor's light for the whole span, so a deep absorbing lake's
-  in-scatter reads low near its surface.
-- Two more `rgba16float` targets beside ADR-0047's `transmit`, 16 B a pixel, until the factor
-  can fold into it.
-- Waves on a face only where the face normal is world up, so the engine fixes +z as up for
-  liquids, as the cutaway view does.
+- Liquid surfaces remain flat voxel faces with analytic wave normals (no displaced wave silhouette at grazing horizons).
+- Active liquid worlds reserve `32 B`/internal pixel (`7.4 MB` Portable, `16.6 MB` Floor/Rich, `66.4 MB` High) for `liquid_rec`, `liquid_add` and `liquid_mul`.
+- Baked emissive and sky light in `bake::Store` are not attenuated through liquid spans; only per-frame direct shadow rays and the view path absorb.
+- Water flow vectors, waterfalls, foam, interactive ripple rings and cellular spreading are deferred to Water 2 (`ADR-0094`).
 
 ## Alternatives considered
 
-### Alternative A: Displace the geometry
+### Alternative A: Screen-space reflections (SSR) or a planar mirrored pass
+SSR marches the hit buffer cheaply but vanishes whenever a reflected canyon cliff or cave ceiling sits above the frustum, causing edge pop on camera pitch ([ADR-0076](0076-light-stability-rules-world-history-per-source-a-fade-per-transition-and-a-ratcheted-pop-counter.md)). A planar mirrored pass only works for one flat plane height and doubles full-frame primary work across multi-tier pools. One coarse-escalated world ray per liquid pixel is simpler and exact off-screen.
 
-Either move voxels each frame (an edit stream that rewrites the top layer) or intersect a
-height field in a slab above the flat surface inside the walk. The edit stream turns a
-cosmetic effect into world mutation through the op log and the upload belt, every frame, for
-every visible lake, and breaks "edits are operations"; it also quantises the waves to 10 cm
-steps, the Lego look the owner rejects. The slab intersection is honest about silhouettes but
-costs a root search per pixel in a cell the walk treats as air, for a height change under a
-voxel at our scale. It stays a later quality mode if the owner sees flat horizons.
+### Alternative B: Displaced heightfield geometry or frame-by-frame voxel edits
+Mutating voxels for waves violates edit-as-operation determinism and quantizes waves to blocky steps; ray-marching a displaced slab above every liquid face adds root-finding cost in primary rays for sub-voxel silhouettes. Deferred as an optional future `Rich` enhancement only if flat horizons bother the eye.
 
-### Alternative B: Screen-space reflections, or a planar reflection view
+### Alternative C: Widen GPU material rows to 5 `vec4`s (`80 B`) and add a separate `Chunk` tint array
+Widening `MATERIAL_FLOATS` from `16` to `20` churns every shader's `materials[m * 4u]` indexing and grows the `4096`-row slab (`ADR-0125`) when `6` spare floats already sit unused in `[2..3]`. Storing 4-corner water tints on `Chunk` structs would bloat RAM for air/rock chunks that contain no water; a wrapped `window_size.x * window_size.y` column buffer costs `~42 KiB` total and never touches `Chunk` or edit persistence.
 
-Screen-space reflections march the hit buffer: cheap, but blind to everything off screen,
-which at a cave pool is most of what reflects (the ceiling over it), and they fail where the
-reflected point is occluded in the frame. A planar reflection renders a second view mirrored
-about the water plane: exact for one flat lake at one height, but a cave holds pools at many
-heights, waves break the single plane, and it doubles the primary cost of the whole frame
-rather than the liquid pixels'. We already march rays, so one ray per liquid pixel is the
-cheaper exact answer.
+## Outcome
 
-### Alternative C: Keep the translucent solid's filter for liquids
-
-Treat water as ADR-0047 treats glass: a path-length filter along the straight ray with a
-Schlick share of the entry face's baked light. (When this ADR was drafted the mechanism was
-Plan 0015's per-voxel layers, which ADR-0047 replaced.) The absorption law is already right,
-but the ray cannot bend, nothing of the world reflects, the tint comes from the albedo instead
-of a depth colour, there is no in-scatter, and a camera under the surface sees the same filter
-in every direction. It stays the mechanism for non-liquid translucent rows (glass).
-
-### Alternative D: Stochastic rough reflections through the denoiser
-
-Sample a GGX lobe per pixel and let the SVGF filter clean it. That is the general glossy
-answer, but the filter's edge-stopping works on the primary surface, which for a lake is one
-flat plane, so it would blur the reflected image across its own edges, and a water surface is
-nearly a mirror. Rough reflections belong to a glossy-indirect plan for every material, not to
-liquids alone.
-
-### Alternative E: Absorb the baked light too
-
-Give the bake's shadow test the liquid's optical depth, so the store's value on an underwater
-face is already dimmed and tinted. It is the consistent answer, and the term is static, so it
-fits a bake. But the bake treats every translucent voxel as air today, the change re-bakes
-every chunk that holds a liquid, and it would put a per-material optics read on the bake's
-shadow path for the first cut of a feature the owner has not seen. It stays a followup of Plan
-0034; the per-frame shadow rays carry the term now.
-
-### Alternative F: Light the medium with a ray of its own, or with an unshadowed sky term
-
-Trace a sky ray or a key-light shadow ray from the span's midpoint for the in-scatter, or take
-`PI * sky_radiance(+z)` without a ray. The ray is one more noisy sample per liquid pixel with
-no history to hold it; the unshadowed term lights a cave pool with open sky. The pixel's own
-filtered floor irradiance is shadowed, still and free, at the cost of a bias in deep water.
+Accepted 2026-12-21 at Plan 0034's close. Built as designed with two scope refinements from the Phase 4 owner window: (1) to match far-field shallow turquoise rims across `switch_t[0]`, `water_tints` expands from the near window (`42 KiB`) to a centered `256 x 256` chunk table (`1.00 MiB`) on far-field liquid worlds alongside a lazy `R16Uint` `level_materials` tile array (`3.10 MiB` Floor/High, `2.12 MiB` Portable), keeping dry worlds at `+0 B`; (2) `RenderSettings::water_reflection` (`Off | Sky | CoarseTrace | FullTrace`) and `--water-reflection sky|trace|off` landed for live A/B comparison, submerged TIR/Snell internal reflections shade deterministically via `liquid_trace_world_hit` with `SUBMERGED_LIQUID_REACTIVE = 0.85`, and `svet-world` gained deterministic hydrostatic `Mode::Carve` flooding capped at `MAX_HYDROSTATIC_FLOOD = 32_768`. On RTX 3080 Laptop 1080p `ruins --shot lake 12:00`, `gpu:liquid` reads `0.239 ms` (`CoarseTrace` Floor, `march GPU` p50 `9.456 ms`), `0.051 ms` (`Sky`), `0.343 ms` (`FullTrace` Rich, `10.733 ms`), and `8.475 ms` Floor / `12.200 ms` Rich submerged looking up `45 deg`.

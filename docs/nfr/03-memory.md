@@ -584,3 +584,56 @@ Moved from `docs/nfr.md` section 3 (Plan 0168).
   removing `luma_mip5` and `auto_exposure` cut frame-target VRAM to 377.4 MB at Portable 720p
   (-1.84 MB from 379.3), 502.2 MB at Floor 1080p (-4.15 MB from 506.3), and 877.2 MB at High
   1080p (-16.59 MB from 893.8).
+
+## Static prefiltered far normals and `SunTerms` retirement (Plan 0156)
+
+Paired readings (`main` `05ff1594` vs Phase 5 tip `696a9ef8`, ROG Zephyrus G15 GA503QS, RTX 3080
+Laptop 8 GB `live/p5-rtx-abba/` and RADV RENOIR `live/p5-radv/`, `--settle-far`, 2026-12-20;
+Phase 3 breakdown in [`docs/plans/logs/0156.md`](../plans/logs/0156.md)):
+
+- **`GpuWorld` VRAM saved (`-97.81 MiB` on Floor/High, `-80.96 MiB` on Portable):** narrowing
+  `level_store` from `Rgba32Uint` to `Rg32Uint` cuts `FarStats::column_bytes` from `156,070,268 B`
+  to `96,126,844 B` (`-59,943,424 B` / `-57.17 MiB`), dropping `far levels` live VRAM by `57 MiB`
+  across every outdoor scene (`forest` `465 -> 408 MiB`, `hills` `264 -> 207 MiB`, `ruins`
+  `310 -> 253 MiB` on Floor/High; `forest` `431 -> 374 MiB`, `ruins` `263 -> 205 MiB` on
+  Portable). Deleting `near_store` reclaims an additional `-42,614,784 B` (`-40.64 MiB`,
+  `1632x1632 Rgba32Uint`) on Floor/High and `-24,920,064 B` (`-23.77 MiB`, `1248x1248`) on
+  Portable, for **`-102,558,208 B` (`-97.81 MiB`)** total `GpuWorld` VRAM saved on Floor/High
+  (exceeding the `>= 80 MiB` target) and reducing far reserved VRAM from `714.3-715.9 MB` to
+  `~654.4-656.0 MB` (against the `0.72 GB` far-field budget).
+- **Frame targets (`frame targets` line, `+Targets::sun_half`, `-FarSun::kept`):** adding half-res
+  `Rgba8Unorm` `Targets::sun_half` adds `+230,400 B` (`+0.22 MiB`, `377,428,980 -> 377,659,380 B`)
+  on Portable 720p, `+518,400 B` (`+0.49 MiB`, `529,796,420 -> 530,314,820 B`) on Floor 1080p,
+  and `+2,073,600 B` (`+1.98 MiB`, `904,820,660 -> 906,894,260 B`) on High 1080p (and `+921,600 B`,
+  `164,342,312 -> 165,263,912 B` at `1280x720` in `svet-render::gpu_frame`), while retiring
+  `FarSun::kept` saves `-2,097,152 B` (`-2.00 MiB`) of pass scratch VRAM.
+
+## Append-only `GpuWorld` material slab (Plan 0170, ADR-0125)
+
+- **Pre-allocated `MAX_MATERIALS = 4096` GPU material buffer (`2013c007`, ROG Zephyrus G15 GA503QS,
+  RTX 3080 Laptop 8 GB & llvmpipe Mesa 26.2.5, 2026-12-20; `crates/svet-render/tests/gpu_mirror.rs`):**
+  `GpuWorld` allocates `4096 × 64 B = 262,144 B` (`256 KiB`, `< 0.02 %` of §3's 1.5 GB budget) once
+  at mirror creation so runtime `.vox` imports append material rows via incremental `sync` writes
+  with zero buffer reallocation and zero bind-group rebuilds (`bind_groups_built` delta `0`).
+
+## Optical liquid targets, 4-corner water tints and far bed materials (Plan 0034, ADR-0029)
+
+Measured on ROG Zephyrus G15 GA503QS (RTX 3080 Laptop 8 GB, `live/p5-timing/vram-*`, `c168c63d` +
+Phase 5, 2026-12-21) and verified by `svet-render::gpu_liquid::dry_worlds_keep_zero_liquid_frame_bytes`:
+
+- **Dry worlds (`cave`, `outdoor`, `castle`):** **`+0 B`** `frame_bytes` (liquid targets stay
+  unallocated), **`+0 B`** `water_tints`, **`+0 B`** `level_materials`, **`+0 B`** `GpuWorld`
+  material slab (`LiquidOptics` packs into the existing `MATERIAL_FLOATS == 16` row, `256 KiB`
+  unchanged).
+- **Lazy internal-res liquid targets (`32 B/px`: `liquid_rec` `Rgba32Uint` `16 B` + `liquid_add`
+  `Rgba16Float` `8 B` + `liquid_mul` `Rgba16Float` `8 B`):**
+  - `Portable` (`640 x 360` internal, `1280 x 720`): `377,774,580 -> 385,147,380 B` (**`+7,372,800 B` / `+7.37 MB`**).
+  - `Floor` / `Rich` (`960 x 540` internal, `1920 x 1080`, incl. `27,622,080 B` bloom):
+    `530,574,020 -> 547,162,820 B` (**`+16,588,800 B` / `+16.59 MB`**, `36.5 %` of `1.5 GB`).
+  - `High` (`1920 x 1080` internal, incl. `27,622,080 B` bloom): `907,931,060 -> 974,286,260 B`
+    (**`+66,355,200 B` / `+66.36 MB`**).
+- **Lazy `GpuWorld` liquid metadata (liquid worlds only):**
+  - `water_tints` (`Rgba32Uint`, `16 B`/column): `256 x 256` centered (**`1,048,576 B` / `1.00 MiB`**)
+    on far-field liquid worlds, `16 * W_x * W_y` on near-only liquid worlds.
+  - `level_materials` (`R16Uint`, 3 clip layers, mip 0): **`3,250,176 B` (`3.10 MiB`)** on
+    Floor/Rich/High (`W = 23`), **`2,217,984 B` (`2.12 MiB`)** on Portable (`W = 19`).

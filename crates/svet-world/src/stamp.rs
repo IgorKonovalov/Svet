@@ -490,7 +490,7 @@ impl World {
             }
         }
 
-        let mut tally = Tally::new(self.materials.len());
+        let mut tally = Tally::new(read(&self.materials).len());
         let mut touched = Vec::new();
         for (coord, clo, chi, chunk) in chunks {
             let mut chunk = write(chunk);

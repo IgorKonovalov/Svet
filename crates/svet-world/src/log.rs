@@ -45,7 +45,7 @@ use crate::collapse::{DropResult, PileResult, RemoveResult};
 use crate::coords::{ChunkCoord, ChunkExtent, VoxelCoord};
 use crate::edit::{EditError, EditOp, EditResult};
 use crate::fixed::Fixed3;
-use crate::material::MaterialId;
+use crate::material::{MAX_MATERIALS, Material, MaterialId};
 use crate::prefab::{Prefab, PrefabRegistry, Rot};
 use crate::store::World;
 use crate::wire::{KIND_BOUNDARY, Reader, WireError, Writer, decode_op, encode_op};
@@ -53,9 +53,10 @@ use crate::writer::WorldWriter;
 
 /// Magic at the start of a log file.
 pub const LOG_MAGIC: [u8; 4] = *b"VXEL";
-/// The log file format this build writes. It also reads format 1, which has no prefab table,
-/// and format 2, whose prefabs are dense.
-pub const LOG_FORMAT: u32 = 3;
+/// The log file format this build writes. It also reads format 1 (no prefab table), format 2
+/// (dense prefabs) and format 3 (brick prefabs, no appended material rows). Format 4 appends
+/// runtime material rows right after the prefab table (ADR-0125).
+pub const LOG_FORMAT: u32 = 4;
 /// Bytes in a log file header's fixed part; from format 2 the prefab table follows it.
 pub const LOG_HEADER_BYTES: usize = 60;
 
@@ -744,7 +745,7 @@ impl InputLog {
 }
 
 /// A save: what to regenerate the world from, and the history to replay onto it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LogFile {
     /// The seed of the world source and of the logic.
     pub seed: u64,
@@ -759,10 +760,15 @@ pub struct LogFile {
     /// The prefab table: the prefabs the op log's stamps name, so a replay resolves them
     /// without the application's assets ([`OpLog::prefab_ids`], [`PrefabRegistry::subset`]).
     pub prefabs: PrefabRegistry,
+    /// Runtime material rows appended via
+    /// [`WorldWriter::append_materials`](crate::WorldWriter::append_materials) in their assigned
+    /// order, replayed before `ops` so stamped prefabs resolve identical `MaterialId`s
+    /// (ADR-0125).
+    pub materials: Vec<Material>,
 }
 
 impl LogFile {
-    /// Bytes of the header: the fixed part and the prefab table.
+    /// Bytes of the header: the fixed part, the prefab table and the appended material rows.
     pub fn header_len(&self) -> usize {
         LOG_HEADER_BYTES
             + 4
@@ -770,6 +776,12 @@ impl LogFile {
                 .prefabs
                 .iter()
                 .map(|(_, p)| 8 + p.encoded_len())
+                .sum::<usize>()
+            + 4
+            + self
+                .materials
+                .iter()
+                .map(Material::encoded_len)
                 .sum::<usize>()
     }
 
@@ -793,6 +805,11 @@ impl LogFile {
             Writer::new(&mut out).u64(id);
             p.encode(&mut out);
         }
+        let nm = u32::try_from(self.materials.len()).expect("material table counts fit u32");
+        Writer::new(&mut out).u32(nm);
+        for m in &self.materials {
+            m.encode(&mut out);
+        }
         debug_assert_eq!(out.len(), self.header_len());
         for e in self.ops.entries() {
             e.encode(&mut out);
@@ -803,7 +820,7 @@ impl LogFile {
         out
     }
 
-    /// Reads a whole file's bytes, of format 1, 2 or [`LOG_FORMAT`]. Bytes after the last
+    /// Reads a whole file's bytes, of format 1, 2, 3 or [`LOG_FORMAT`]. Bytes after the last
     /// counted entry are an error; a table entry whose content does not hash to its id is
     /// [`WireError::PrefabMismatch`].
     pub fn decode(bytes: &[u8]) -> Result<Self, WireError> {
@@ -837,6 +854,19 @@ impl LogFile {
                     .map_err(|e| WireError::PrefabMismatch { id: e.id })?;
             }
         }
+        let mut materials = Vec::new();
+        if format >= 4 {
+            r.begin();
+            let at = r.entry();
+            let count = r.u32()? as usize;
+            if count > MAX_MATERIALS {
+                return Err(WireError::InvalidMaterial { at });
+            }
+            materials.reserve(count.min(r.remaining() / Material::ENCODED_FIXED_BYTES));
+            for _ in 0..count {
+                materials.push(Material::decode(&mut r)?);
+            }
+        }
         let ops = OpLog::decode_n(&mut r, n_ops)?;
         let inputs = InputLog::decode_n(&mut r, n_inputs)?;
         if !r.is_empty() {
@@ -849,6 +879,7 @@ impl LogFile {
             ops,
             inputs,
             prefabs,
+            materials,
         })
     }
 

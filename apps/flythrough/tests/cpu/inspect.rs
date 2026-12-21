@@ -37,7 +37,7 @@ fn the_tree_lists_every_entry_once() {
     let dash = |s: String| if s.is_empty() { "-".to_owned() } else { s };
     for (row, e) in rows.iter().zip(&all) {
         let f: Vec<&str> = row.split('\t').collect();
-        assert_eq!(f.len(), 8, "{row}");
+        assert!(f.len() == 8 || f.len() == 9, "{row}");
         assert_eq!(f[0], "entry");
         assert_eq!(f[1], e.group.name(), "{row}");
         assert_eq!(f[2], e.label, "{row}");

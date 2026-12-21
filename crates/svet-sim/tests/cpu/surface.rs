@@ -420,3 +420,421 @@ fn a_surface_tick_collects_once_and_invalidates_smooth_cache_on_edit() {
         st.smooth_normal
     );
 }
+
+/// Angle in degrees between two integer vectors, for test diagnostics only.
+fn angle_deg(a: [i64; 3], b: [i64; 3]) -> f64 {
+    let dot: f64 = (0..3).map(|k| a[k] as f64 * b[k] as f64).sum();
+    let la = (0..3).map(|k| (a[k] as f64).powi(2)).sum::<f64>().sqrt();
+    let lb = (0..3).map(|k| (b[k] as f64).powi(2)).sum::<f64>().sqrt();
+    if la == 0.0 || lb == 0.0 {
+        return 0.0;
+    }
+    (dot / (la * lb)).clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+/// Spider-root contact point `center - normal * radius / |normal|`, matching `Mover::root`.
+fn contact_root(center: [i64; 3], normal: [i64; 3], radius: i64) -> [i64; 3] {
+    let len = (isqrt((0..3).map(|k| (normal[k] * normal[k]) as u128).sum()) as i64).max(1);
+    [0, 1, 2].map(|k| center[k] - normal[k] * radius / len)
+}
+
+/// Summary metrics for one 300-tick surface crawl trajectory.
+struct CrawlMetrics {
+    hist: [u32; 6], // [0, 1..32, 32..60, 60..68, 68..128, >=128]
+    center_dwell: u32,
+    center_reversals: u32,
+    root_dwell: u32,
+    root_reversals: u32,
+    max_dz: i64,
+    max_ddz: i64,
+    max_root_dz: i64,
+    max_root_ddz: i64,
+    max_normal_deg: f64,
+    max_smooth_deg: f64,
+    normal_jumps_gt5: u32,
+    smooth_jumps_gt5: u32,
+    concave: u32,
+    convex: u32,
+    detached: u32,
+    min_fwd_step: i64,
+    max_fwd_step: i64,
+    min_root_fwd: i64,
+    max_root_fwd: i64,
+}
+
+fn measure_crawl(
+    steps: &[SurfaceStep],
+    init: SurfaceState,
+    radius: i64,
+    heading: [i64; 3],
+) -> CrawlMetrics {
+    let h_len = (isqrt((0..3).map(|k| (heading[k] * heading[k]) as u128).sum()) as i64).max(1);
+    let mut m = CrawlMetrics {
+        hist: [0; 6],
+        center_dwell: 0,
+        center_reversals: 0,
+        root_dwell: 0,
+        root_reversals: 0,
+        max_dz: 0,
+        max_ddz: 0,
+        max_root_dz: 0,
+        max_root_ddz: 0,
+        max_normal_deg: 0.0,
+        max_smooth_deg: 0.0,
+        normal_jumps_gt5: 0,
+        smooth_jumps_gt5: 0,
+        concave: 0,
+        convex: 0,
+        detached: 0,
+        min_fwd_step: i64::MAX,
+        max_fwd_step: i64::MIN,
+        min_root_fwd: i64::MAX,
+        max_root_fwd: i64::MIN,
+    };
+    let mut prev_state = init;
+    let mut prev_root = contact_root(init.center.0, init.normal, radius);
+    let mut prev_dz: Option<i64> = None;
+    let mut prev_root_dz: Option<i64> = None;
+    for st in steps {
+        let mv = st.r.moved.0;
+        let len = isqrt((0..3).map(|k| (mv[k] * mv[k]) as u128).sum()) as i64;
+        let bucket = match len {
+            0 => 0,
+            1..=31 => 1,
+            32..=59 => 2,
+            60..=67 => 3,
+            68..=127 => 4,
+            _ => 5,
+        };
+        m.hist[bucket] += 1;
+        let fwd = (mv[0] * heading[0] + mv[1] * heading[1]) / h_len;
+        m.min_fwd_step = m.min_fwd_step.min(fwd);
+        m.max_fwd_step = m.max_fwd_step.max(fwd);
+        if fwd <= 0 {
+            m.center_dwell += 1;
+        }
+        if fwd < 0 {
+            m.center_reversals += 1;
+        }
+        let dz = mv[2];
+        m.max_dz = m.max_dz.max(dz.abs());
+        if let Some(pdz) = prev_dz {
+            m.max_ddz = m.max_ddz.max((dz - pdz).abs());
+        }
+        prev_dz = Some(dz);
+
+        let cur_root = contact_root(st.s.center.0, st.s.normal, radius);
+        let r_mv = [0, 1, 2].map(|k| cur_root[k] - prev_root[k]);
+        let r_fwd = (r_mv[0] * heading[0] + r_mv[1] * heading[1]) / h_len;
+        m.min_root_fwd = m.min_root_fwd.min(r_fwd);
+        m.max_root_fwd = m.max_root_fwd.max(r_fwd);
+        if r_fwd <= 0 {
+            m.root_dwell += 1;
+        }
+        if r_fwd < 0 {
+            m.root_reversals += 1;
+        }
+        let rdz = r_mv[2];
+        m.max_root_dz = m.max_root_dz.max(rdz.abs());
+        if let Some(prdz) = prev_root_dz {
+            m.max_root_ddz = m.max_root_ddz.max((rdz - prdz).abs());
+        }
+        prev_root_dz = Some(rdz);
+        prev_root = cur_root;
+
+        let ndeg = angle_deg(prev_state.normal, st.s.normal);
+        let sdeg = angle_deg(prev_state.smooth_normal, st.s.smooth_normal);
+        m.max_normal_deg = m.max_normal_deg.max(ndeg);
+        m.max_smooth_deg = m.max_smooth_deg.max(sdeg);
+        if ndeg > 5.0 {
+            m.normal_jumps_gt5 += 1;
+        }
+        if sdeg > 5.0 {
+            m.smooth_jumps_gt5 += 1;
+        }
+        match st.r.event {
+            Some(SurfaceEvent::Concave) => m.concave += 1,
+            Some(SurfaceEvent::Convex) => m.convex += 1,
+            Some(SurfaceEvent::Detached) => m.detached += 1,
+            _ => {}
+        }
+        prev_state = st.s;
+    }
+    m
+}
+
+/// Plan 0162 Phase 1: deterministic 300-tick headless crawl trace on sloped staircases and
+/// terraced hills, quantifying step-size histogram, dwell/reversal ticks, vertical jerk and
+/// single-tick angular snaps.
+#[test]
+fn sloped_hills_crawl_trace_records_baseline_jerk() {
+    let stair_1in3 = world(|[x, _, z]| z < x.div_euclid(3));
+    let terraced_hill = world(|[x, y, z]| z < (2 * x + y).div_euclid(5));
+    let spider_params = SurfaceSettings {
+        radius: 1536,
+        attach_reach: 384,
+        speed_max: 64,
+        gravity: -16,
+        max_fall: 1024,
+        smooth: true,
+    };
+    let cases: [(&str, &World, [i64; 3], [i64; 3]); 4] = [
+        (
+            "stair-1in3 uphill +x",
+            &stair_1in3,
+            [-12800, 0, -4096],
+            [256, 0, 0],
+        ),
+        (
+            "stair-1in3 downhill -x",
+            &stair_1in3,
+            [12800, 0, 4352],
+            [-256, 0, 0],
+        ),
+        (
+            "terraced-hill uphill",
+            &terraced_hill,
+            [-10240, -5120, -4864],
+            [256, 0, 0],
+        ),
+        (
+            "terraced-hill diag",
+            &terraced_hill,
+            [-7680, -7680, -4352],
+            [181, 181, 0],
+        ),
+    ];
+    let m = SurfaceMover::new(spider_params);
+    for (label, w, start_xy_hint, fwd) in cases {
+        // Place sphere center clear above the local surface, then let 4 settle ticks attach it.
+        let top_hit = w
+            .raycast(
+                Fixed3([start_xy_hint[0], start_xy_hint[1], 100 * 256]),
+                [0, 0, -256],
+                200 * 256,
+            )
+            .expect("resident")
+            .expect("surface voxel");
+        let surface_z = 100 * 256 - top_hit.t;
+        let start = Fixed3([
+            start_xy_hint[0],
+            start_xy_hint[1],
+            surface_z + spider_params.radius + 128,
+        ]);
+        let mut st = SurfaceState::new(start, [0, 0, 256], fwd);
+        // Settle onto the surface before starting the 300-tick measurement window.
+        let _ = run_surface(w, &m, &mut st, 4, |_| SurfaceInput::default());
+        assert!(st.attached, "{label}: failed to attach");
+        let init = st;
+        let steps = run_surface(w, &m, &mut st, 300, crawl(64));
+        assert!(
+            steps.iter().all(|s| s.s.attached),
+            "{label}: detached during 300-tick slope crawl"
+        );
+        let met = measure_crawl(&steps, init, spider_params.radius, fwd);
+        eprintln!(
+            "TRACE [{label}] hist[0,1-31,32-59,60-67,68-127,128+]={:?} \
+             center_dwell={} center_rev={} fwd=[{},{}] \
+             root_dwell={} root_rev={} root_fwd=[{},{}] \
+             max_dz={} max_ddz={} max_root_dz={} max_root_ddz={} \
+             max_n_deg={:.2} (gt5={}) max_sn_deg={:.2} (gt5={}) \
+             events(concave={},convex={},det={})",
+            met.hist,
+            met.center_dwell,
+            met.center_reversals,
+            met.min_fwd_step,
+            met.max_fwd_step,
+            met.root_dwell,
+            met.root_reversals,
+            met.min_root_fwd,
+            met.max_root_fwd,
+            met.max_dz,
+            met.max_ddz,
+            met.max_root_dz,
+            met.max_root_ddz,
+            met.max_normal_deg,
+            met.normal_jumps_gt5,
+            met.max_smooth_deg,
+            met.smooth_jumps_gt5,
+            met.concave,
+            met.convex,
+            met.detached,
+        );
+        // Deterministic replay check on the same 300 ticks.
+        let mut st2 = init;
+        let steps2 = run_surface(w, &m, &mut st2, 300, crawl(64));
+        assert_eq!(st2, st, "{label}: non-deterministic final state");
+        assert_eq!(steps2.len(), 300);
+    }
+}
+
+/// Plan 0162 Phase 2: on a 1-in-3 voxel staircase slope (uphill and downhill, 300 ticks each),
+/// `SurfaceMover` advances monotonically every tick (0 dwell/reversal ticks on both sphere center
+/// and contact root), cuts peak single-tick normal rotation and vertical jerk by >= 60% against
+/// the Phase 1 baseline with zero solid-voxel penetration, and hashes to a cross-platform
+/// constant.
+#[test]
+fn a_crawler_glides_smoothly_on_one_in_three_staircase() {
+    use svet_world::hash::Fnv1a;
+
+    let stair_1in3 = world(|[x, _, z]| z < x.div_euclid(3));
+    let params = SurfaceSettings {
+        radius: 1536,
+        attach_reach: 384,
+        speed_max: 64,
+        gravity: -16,
+        max_fall: 1024,
+        smooth: true,
+    };
+    let m = SurfaceMover::new(params);
+    // Phase 1 baselines recorded in `docs/plans/logs/0162.md`:
+    //   uphill:   max_n_deg = 28.49, center max_ddz = 23, root max_ddz = 264
+    //   downhill: max_n_deg = 28.45, center max_ddz = 26, root max_ddz = 265
+    let runs = [
+        ("uphill", -12800i64, [256i64, 0, 0], 28.49f64, 23i64, 264i64),
+        ("downhill", 12800, [-256, 0, 0], 28.45, 26, 265),
+    ];
+    let mut h = Fnv1a::default();
+    for (label, start_x, fwd, base_n_deg, base_ddz, base_root_ddz) in runs {
+        let hit = stair_1in3
+            .raycast(Fixed3([start_x, 0, 100 * 256]), [0, 0, -256], 200 * 256)
+            .expect("resident")
+            .expect("surface");
+        let surface_z = 100 * 256 - hit.t;
+        let mut st = SurfaceState::new(
+            Fixed3([start_x, 0, surface_z + params.radius + 128]),
+            [0, 0, 256],
+            fwd,
+        );
+        let _ = run_surface(&stair_1in3, &m, &mut st, 4, |_| SurfaceInput::default());
+        assert!(st.attached, "{label}: failed to attach");
+        let init = st;
+        let steps = run_surface(&stair_1in3, &m, &mut st, 300, crawl(64));
+        assert!(
+            steps.iter().all(|s| s.s.attached),
+            "{label}: detached on 1-in-3 staircase"
+        );
+        let met = measure_crawl(&steps, init, params.radius, fwd);
+        assert_eq!(met.center_dwell, 0, "{label}: center dwell ticks");
+        assert_eq!(met.center_reversals, 0, "{label}: center reversals");
+        assert_eq!(met.root_dwell, 0, "{label}: contact root dwell ticks");
+        assert_eq!(met.root_reversals, 0, "{label}: contact root reversals");
+        // >= 60% reduction (<= 40% of baseline) on normal rotation and vertical jerk.
+        assert!(
+            met.max_normal_deg <= base_n_deg * 0.40,
+            "{label}: max_normal_deg {:.2} not <= 40% of {base_n_deg}",
+            met.max_normal_deg
+        );
+        assert!(
+            met.max_ddz * 100 <= base_ddz * 40,
+            "{label}: center max_ddz {} not <= 40% of {base_ddz}",
+            met.max_ddz
+        );
+        assert!(
+            met.max_root_ddz * 100 <= base_root_ddz * 40,
+            "{label}: root max_ddz {} not <= 40% of {base_root_ddz}",
+            met.max_root_ddz
+        );
+        for s in &steps {
+            for v in
+                s.s.center
+                    .0
+                    .iter()
+                    .chain(&s.s.normal)
+                    .chain(&s.s.smooth_normal)
+                    .chain(&s.s.forward)
+                    .chain(&s.r.moved.0)
+            {
+                h.write(&v.to_le_bytes());
+            }
+        }
+    }
+    assert_eq!(
+        h.finish(),
+        0x53e5_4c2f_1e08_b322,
+        "stair_1in3 trajectory hash {:#018x}",
+        h.finish()
+    );
+}
+
+/// Plan 0162 Phase 2 risk guard: support easing handles 2-voxel risers smoothly while true
+/// 90-degree cliff drops still wrap tightly around the ledge onto the vertical face without
+/// detaching or hovering.
+#[test]
+fn a_crawler_eases_two_voxel_terraces_and_wraps_ninety_degree_cliffs() {
+    let params = SurfaceSettings {
+        radius: 1536,
+        attach_reach: 384,
+        speed_max: 64,
+        gravity: -16,
+        max_fall: 1024,
+        smooth: true,
+    };
+    let m = SurfaceMover::new(params);
+
+    // 2-voxel risers at 1-in-3 overall slope (`z < 2 * (x / 6)`).
+    let two_vox = world(|[x, _, z]| z < 2 * x.div_euclid(6));
+    let hit = two_vox
+        .raycast(Fixed3([-12800, 0, 100 * 256]), [0, 0, -256], 200 * 256)
+        .expect("resident")
+        .expect("surface");
+    let mut st = SurfaceState::new(
+        Fixed3([-12800, 0, 100 * 256 - hit.t + params.radius + 128]),
+        [0, 0, 256],
+        [256, 0, 0],
+    );
+    let _ = run_surface(&two_vox, &m, &mut st, 4, |_| SurfaceInput::default());
+    let init = st;
+    let steps = run_surface(&two_vox, &m, &mut st, 300, crawl(64));
+    assert!(
+        steps.iter().all(|s| s.s.attached),
+        "detached on 2-vox terrace"
+    );
+    let met = measure_crawl(&steps, init, params.radius, [256, 0, 0]);
+    eprintln!(
+        "TWO_VOX_TERRACE center_dwell={} root_dwell={} root_rev={} max_n_deg={:.2} max_ddz={} max_root_ddz={}",
+        met.center_dwell,
+        met.root_dwell,
+        met.root_reversals,
+        met.max_normal_deg,
+        met.max_ddz,
+        met.max_root_ddz
+    );
+    assert_eq!(met.center_dwell, 0);
+    assert_eq!(met.root_dwell, 0);
+    assert_eq!(met.root_reversals, 0);
+    assert!(met.max_normal_deg < 5.0, "{:.2}", met.max_normal_deg);
+
+    // True 90-degree cliff drop: solid block `x < 0, z < 0` dropping vertically along `x = 0`.
+    let cliff = world(|[x, _, z]| x < 0 && z < 0);
+    let mut cst = SurfaceState::new(Fixed3([-4096, 0, params.radius]), [0, 0, 256], [256, 0, 0]);
+    let csteps = run_surface(&cliff, &m, &mut cst, 260, crawl(64));
+    assert!(
+        csteps.iter().all(|s| s.s.attached),
+        "spider detached rounding 90-degree cliff edge"
+    );
+    assert!(
+        csteps
+            .iter()
+            .any(|s| s.s.normal[0] >= 240 && s.s.normal[2].abs() <= 40),
+        "spider failed to wrap onto vertical cliff wall; final normal {:?}",
+        cst.normal
+    );
+    // Also verify a 1-voxel smooth crawler rounds the cube cleanly.
+    let cube_m = SurfaceMover::new(SurfaceSettings {
+        smooth: true,
+        ..surface_params()
+    });
+    let mut cube_st = SurfaceState::new(Fixed3([6144, 6144, 8448]), [0, 0, 256], [256, 0, 0]);
+    let cube_steps = run_surface(&cube(), &cube_m, &mut cube_st, 400, crawl(64));
+    assert!(
+        cube_steps.iter().all(|s| s.s.attached),
+        "smooth 1-voxel crawler detached on cube"
+    );
+    let runs = axis_runs(&cube_steps);
+    let normals: Vec<_> = runs.iter().map(|(n, _)| *n).collect();
+    assert!(
+        normals.contains(&[256, 0, 0]) && normals.contains(&[0, 0, -256]),
+        "smooth 1-voxel crawler did not round cube faces: {normals:?}"
+    );
+}

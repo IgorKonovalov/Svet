@@ -94,7 +94,7 @@ off the voxel grid, which we do not have.
 ### Ours today
 
 - **The surface.**
-  [Plan 0034](../plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md)
+  [Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)
   (approved, not started) with
   [ADR-0029](../adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md)
   (proposed):

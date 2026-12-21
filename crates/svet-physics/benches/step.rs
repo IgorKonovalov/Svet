@@ -48,7 +48,7 @@ fn setup_64_active(world: &World, prefab: &Arc<Prefab>) -> BodyWorld {
                 bw.spawn(
                     BodyKind::Debris,
                     Arc::clone(prefab),
-                    world.materials(),
+                    &world.materials(),
                     Fixed3([x, y, z]),
                     rot,
                 );
@@ -75,7 +75,7 @@ fn setup_128_sleeping(world: &World, prefab: &Arc<Prefab>) -> BodyWorld {
         bw.spawn(
             BodyKind::Prop,
             Arc::clone(prefab),
-            world.materials(),
+            &world.materials(),
             Fixed3([
                 (12 + gx * 10) * FIXED_ONE,
                 (12 + gy * 10) * FIXED_ONE,

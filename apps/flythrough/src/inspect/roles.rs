@@ -33,10 +33,28 @@ const MENU_NAMES: &[(&str, &[&str])] = &[
     ("Run", &[Group::Moving.name(), Group::World.name()]),
 ];
 
+/// Contextual placement pickers and the controls shown in the editor's bottom placement bar
+/// while that picker is active (Plan 0170 Phase 3).
+pub const PLACEMENT: &[(&str, &[&str])] = &[
+    (
+        "choose a structure",
+        &[
+            "place as",
+            "turn the ghost",
+            "structure scale",
+            "snap",
+            "clear box",
+        ],
+    ),
+    ("choose an entity", &["turn the ghost"]),
+    ("place a light", &[]),
+];
+
 /// Editor UI role hints for the fly-through (`svet_runtime::inspect::Roles`).
 pub const ROLES: Roles = Roles {
     toolbar: TOOLBAR,
     wheel: WHEEL,
     menus: MENU_NAMES,
+    placement: PLACEMENT,
     fixed_keys: FIXED_ROWS,
 };
