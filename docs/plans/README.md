@@ -15,7 +15,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | Plan | Title | Status | Live constraint |
 |------|-------|--------|-----------------|
 | [0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md) | Water 1: ruins lake, 4-corner tints, waves, reflection and refraction | approved 12-21 | M10, ADR-0029 (proposed). Water 1 (`+1` `--water-reflection` flag/row, `MATERIAL_FLOATS = 16`); Water 2 flow in backlog. |
-| [0036](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) | Weather 1: fall map, rain, snow, puddles, splashes and haze | draft 12-21 | M10, ADR-0031 (proposed). After 0034, 0037 & 0180: `0.2 m` `FallMap`, multi-rate drying, puddles, splashes/`LIQUID` rings & haze. +1 flag/row. |
+| [0036](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) | Weather 1: fall map, rain, snow, puddles, splashes and haze | approved 12-21 | M10, ADR-0031 (proposed). After 0034, 0037 & 0180: `0.2 m` `FallMap`, multi-rate drying, puddles, splashes/`LIQUID` rings & haze. +1 flag/row. |
 | [0037](0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) | Night sky 1: stars, Milky Way, moon phases and tint | approved 12-21 | M10, ADR-0032 (proposed). Part 1 (stars, moon, tint, `+1` `--moon-phase` flag); Aurora after Clouds 1. |
 | [0073](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) | A settings file for the fly-through and the tester (the menu withdrawn) | approved | ADR-0058. Rewrite to 3 phases + `tree` join & consumer example, after Plan 0158. |
 | [0082](0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md) | Squash and stretch: a scale per axis per part in the pose and the clips, a slime in the library with a bounce | approved | ADR-0064 (proposed). Amendment owed: coarse parts, paths, `rig.rs` split, sun shadows. |
@@ -39,7 +39,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0179](0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) | Notre-Dame stained glass, bespoke sculptures and tour | approved 12-20 | M6/M7/M10, ADR-0132 (proposed). After 0178: CC0 rose/lancet `TRANSLUCENT` glass, shared `.vox` sculptures & `--path notre-dame`. +0 knobs. |
 | [0180](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) | Temporal froxel volumetrics, valley fog and shafts | approved 12-20 | M8/M10, ADR-0133 (proposed). After 0155 & 0176: temporal 3D froxels, valley fog, light halos, `MediaVolume`; retires `SkyLuts::shaft`. +1 row/flag. |
 | [0181](0181-volumetric-fire-plumes-and-editor-media-placement.md) | Volumetric fire plumes and editor media placement | approved 12-20 | M7/M8, ADR-0133 (proposed). After 0180 & 0170: blackbody fire & smoke plumes, ceiling deflection, `ThermalEmitter` & editor media placement. +0 knobs. |
-| [0182](0182-storm-fronts-forked-lightning-cave-weather-and-audio.md) | Storm fronts, forked lightning, cave weather and audio | draft 12-21 | M4/M8/M10, ADR-0134 (proposed). After 0036 & Clouds 1: Z-up `StormFront`, 5-stage 3D lightning, megacave `WeatherZone`s & `svet-audio` synth. +0 knobs. |
+| [0182](0182-storm-fronts-forked-lightning-cave-weather-and-audio.md) | Storm fronts, forked lightning, cave weather and audio | approved 12-21 | M4/M8/M10, ADR-0134 (proposed). After 0036 & Clouds 1: Z-up `StormFront`, 5-stage 3D lightning, megacave `WeatherZone`s & `svet-audio` synth. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence

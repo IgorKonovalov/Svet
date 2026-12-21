@@ -1,6 +1,6 @@
 # 0182: Storm fronts, forked lightning, cave weather and audio
 
-> **Status:** draft, 2026-12-21
+> **Status:** approved, 2026-12-21
 > **Created:** 2026-12-21
 > **Milestone:** M4, M8 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0134 (proposed), ADR-0006, ADR-0015, ADR-0030, ADR-0031, ADR-0055, ADR-0076, ADR-0090, ADR-0129, ADR-0133

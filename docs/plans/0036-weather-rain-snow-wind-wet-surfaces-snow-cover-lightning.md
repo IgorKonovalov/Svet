@@ -1,6 +1,6 @@
 # 0036: Weather 1: fall map, rain, snow, puddles, splashes and haze
 
-> **Status:** draft, 2026-12-21
+> **Status:** approved, 2026-12-21
 > **Created:** 2026-10-22
 > **Milestone:** M10: Outdoors in `docs/roadmap.md`
 > **Related ADRs:** ADR-0031 (proposed), ADR-0029, ADR-0033, ADR-0055, ADR-0061, ADR-0076, ADR-0086, ADR-0090, ADR-0095, ADR-0129, ADR-0133
