@@ -85,7 +85,7 @@ Today `apps/flythrough/src/trees/species.rs` defines only five rows (`tall/giant
 | phase | owner | state |
 |---|---|---|
 | 1: Pine variants and birch, willow and spreading-oak species rows | dev | done |
-| 2: Per-crown shade variation and foliage smooth-normal trial arm | dev | not started |
+| 2: Per-crown shade variation and foliage smooth-normal trial arm | dev | done |
 | 3: Owner window on pine stands, tree species, `sizes` vs `biomes` and foliage normals | human | not started |
 | 4: Lock grown-forest default, remove `TreeForm::Classic` and re-pin vectors | dev | not started |
 
@@ -94,6 +94,7 @@ Today `apps/flythrough/src/trees/species.rs` defines only five rows (`tall/giant
 - Owner visual reference (2026-12-20): *Building a ray-traced voxel engine from scratch | Devlog 1* (`https://www.youtube.com/watch?v=O-r5DVO7_iE`) — visual inspiration for tree silhouettes and natural colour palette.
 - Owner visual reference (2026-12-20): Archreon Labs generated terrain (`https://www.youtube.com/watch?v=wHqeuCw6fSI`) — dense conifer valley canopy carpet meeting far-field slopes cleanly (pairs with Plan `0166` far-field canopy scatter).
 - Phase 1 deviations (files in `apps/flythrough` outside the phase's `Files touched` list): updated `apps/flythrough/src/materials.rs` and `apps/flythrough/assets/materials.txt` to append the 18 new species leaf rows (`35..=52`) so `the_material_file_reproduces_the_rust_tables` holds; updated `apps/flythrough/src/cli/tests.rs` and `apps/flythrough/tests/cpu/toggles.rs` to derive leaf/ground checks from `ALL_LEAF_ROWS` and `is_ground`; re-pinned `BIOMES_VECTOR` and `CASTLE_OUTDOOR_HASHES` in `apps/flythrough/tests/cpu/determinism.rs` for the new species mixes and +18 outdoor material row count; planted tests live at `apps/flythrough/tests/cpu/planted.rs` rather than `apps/flythrough/tests/planted/`.
+- Phase 2 deviations (files inside `svet-render` and `apps/flythrough` outside the phase's `Files touched` list): `SMOOTH_NORMAL` style bit lives in `crates/svet-render/src/shaders/walk.wgsl` (`surface_normal`, called from `hit.wgsl`) and `crates/svet-render/src/frame/{mod,settings,encode,baked}.rs` + `settings/{mod,fields}.rs` (`has_shadow_styles()` keeps shadow walks free when only `SMOOTH_NORMAL` is set); temporary trial flag `--leaf-normal flat|smooth` (`169/173` flags, within cap) and menu entry `canopy smooth` wired through `apps/flythrough/src/{cli/{mod,outdoor,tests},hud/modes,toggles,run/tables}.rs`; `gpu_look` lives at `apps/flythrough/tests/gpu_look.rs` rather than `crates/svet-render/tests/gpu_look.rs`.
 
 ### Close triggers
 

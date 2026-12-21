@@ -8,6 +8,7 @@
 pub(crate) struct TableKey {
     outdoor: bool,
     leaf_shadow: crate::LeafShadow,
+    leaf_normal: crate::LeafNormal,
     color: svet_render::settings::ColorLayers,
     rows: Vec<(svet_world::MaterialId, svet_render::settings::MaterialColor)>,
     speckle: Option<f32>,
@@ -19,6 +20,7 @@ impl TableKey {
         Self {
             outdoor,
             leaf_shadow: modes.leaf_shadow,
+            leaf_normal: modes.leaf_normal,
             color: modes.color,
             rows: modes.color_rows.clone(),
             speckle: modes.speckle,
@@ -30,6 +32,7 @@ impl TableKey {
     fn matches(&self, modes: &crate::hud::Modes, outdoor: bool) -> bool {
         self.outdoor == outdoor
             && self.leaf_shadow == modes.leaf_shadow
+            && self.leaf_normal == modes.leaf_normal
             && self.color == modes.color
             && self.rows == modes.color_rows
             && self.speckle == modes.speckle
@@ -40,9 +43,13 @@ impl TableKey {
 /// Material style words for `mode`: [`crate::outdoor_styles`] applies to the outdoor hills
 /// alone (`RunMode::Outdoor`), never `--source ruins` or other scenes whose material tables
 /// assign different rows to the hills' leaf ids.
-pub(crate) fn styles_for(mode: crate::cli::RunMode, leaf: crate::LeafShadow) -> Vec<u32> {
+pub(crate) fn styles_for(
+    mode: crate::cli::RunMode,
+    leaf: crate::LeafShadow,
+    normal: crate::LeafNormal,
+) -> Vec<u32> {
     if mode.is_outdoor() {
-        crate::outdoor_styles(leaf)
+        crate::outdoor_styles_for(leaf, normal)
     } else {
         Vec::new()
     }
@@ -70,7 +77,7 @@ pub(crate) fn set_sky_and_styles(
         return;
     }
     *tables = Some(TableKey::of(modes, outdoor));
-    let styles = styles_for(mode, modes.leaf_shadow);
+    let styles = styles_for(mode, modes.leaf_shadow, modes.leaf_normal);
     frame.set_material_styles(&styles);
     // The scene's colour rows while a layer is on, with the menu's amounts; none (the albedo
     // as it is) while all are off.
@@ -95,8 +102,9 @@ mod tests {
         let key = TableKey::of(&m, true);
         assert!(key.matches(&m, true));
         assert!(!key.matches(&m, false), "the source");
-        let changes: [&dyn Fn(&mut crate::hud::Modes); 4] = [
+        let changes: [&dyn Fn(&mut crate::hud::Modes); 5] = [
             &|m| m.leaf_shadow = crate::LeafShadow::Brick,
+            &|m| m.leaf_normal = crate::LeafNormal::Smooth,
             &|m| m.speckle = Some(0.5),
             &|m| m.drift_amount *= 2.0,
             &|m| m.color_rows.push((7, Default::default())),
@@ -136,12 +144,21 @@ mod tests {
             let expected = crate::outdoor_styles(outdoor.outdoor.leaf_shadow());
             assert!(!expected.is_empty(), "{leaf} outdoor styles non-empty");
             assert_eq!(
-                styles_for(outdoor.mode, outdoor.outdoor.leaf_shadow()),
+                styles_for(
+                    outdoor.mode,
+                    outdoor.outdoor.leaf_shadow(),
+                    outdoor.outdoor.leaf_normal()
+                ),
                 expected,
                 "{leaf} applies on outdoor hills"
             );
             assert!(
-                styles_for(ruins.mode, ruins.outdoor.leaf_shadow()).is_empty(),
+                styles_for(
+                    ruins.mode,
+                    ruins.outdoor.leaf_shadow(),
+                    ruins.outdoor.leaf_normal()
+                )
+                .is_empty(),
                 "{leaf} must not apply on --source ruins"
             );
         }
@@ -152,7 +169,7 @@ mod tests {
             crate::cli::RunMode::Ruins,
         ] {
             assert!(
-                styles_for(other, crate::LeafShadow::Brick).is_empty(),
+                styles_for(other, crate::LeafShadow::Brick, crate::LeafNormal::Smooth).is_empty(),
                 "{other:?} must not receive outdoor_styles"
             );
         }

@@ -383,19 +383,19 @@ pub const SLIM_PINE: Row = Row {
     weight: 2,
 };
 
-/// A twisted scrub pine of 7.8 to 12.2 m: wind-swept leaning trunk, gnarled roots and flat
+/// A twisted scrub pine of 6.8 to 10.8 m: wind-swept leaning trunk, gnarled roots and flat
 /// asymmetric sage-olive needle pads.
 pub const SCRUB_PINE: Row = Row {
     name: "scrub pine",
     class: Class::Tall,
     form: Form::Lobed,
-    height: (78, 122),
-    radius: (26, 40),
+    height: (68, 108),
+    radius: (28, 44),
     parts: (2, 4),
-    crown_from: 115,
+    crown_from: 80,
     core: 110,
-    lean: 14,
-    tropism: (-100, 60),
+    lean: 16,
+    tropism: (-120, 40),
     cap: (4, 6),
     scaffold: Colonize {
         points: 360,
@@ -460,28 +460,28 @@ pub const BIRCH: Row = Row {
     weight: 2,
 };
 
-/// A weeping willow of 12.5 to 19 m: wide arching grey-bark crown with strong downward tropism
-/// and vertical hanging curtain foliage.
+/// A weeping willow of 12.5 to 18.5 m: wide arching grey-bark crown with strong downward
+/// tropism and hanging curtain foliage cascading below the boughs.
 pub const WILLOW: Row = Row {
     name: "weeping willow",
     class: Class::Tall,
     form: Form::Lobed,
-    height: (125, 190),
-    radius: (42, 64),
-    parts: (3, 5),
-    crown_from: 70,
-    core: 165,
+    height: (125, 185),
+    radius: (50, 72),
+    parts: (4, 6),
+    crown_from: 130,
+    core: 145,
     lean: 6,
-    tropism: (-460, -280),
+    tropism: (-340, -220),
     cap: (6, 9),
     scaffold: Colonize {
-        points: 520,
-        influence: 26,
+        points: 560,
+        influence: 28,
         kill: 9,
         step: 4 * FIXED_ONE,
         rounds: 200,
     },
-    cluster: [5, 5, 10],
+    cluster: [4, 4, 14],
     cluster_grow: Colonize {
         points: 110,
         influence: 6,
@@ -624,10 +624,20 @@ pub fn draw(seed: u64, index: usize, v: usize) -> Drawn {
     }
 }
 
+/// Whether `row` is a weeping species whose tip clusters hang downward from branch tips.
+fn is_weeping(row: &Row) -> bool {
+    row.tropism.1 <= -200
+}
+
 /// The crown envelope of `row` as `d` draws it: its top `d.height - row.cluster[2] * 2` over
-/// the root, so the clusters on its tips reach about the drawn height.
+/// the root (or `d.height - row.blob[2]` for weeping rows whose clusters hang below the tips),
+/// so the clusters on its tips reach about the drawn height.
 pub fn envelope(row: &Row, d: &Drawn) -> Box<dyn Envelope> {
-    let top = d.height as i32 - 2 * row.cluster[2] as i32;
+    let top = if is_weeping(row) {
+        d.height as i32 - row.blob[2] as i32
+    } else {
+        d.height as i32 - 2 * row.cluster[2] as i32
+    };
     let from = (d.height * row.crown_from / 256) as i32;
     let r = d.radius as i32;
     let [ox, oy] = d.lean;
@@ -704,11 +714,16 @@ pub fn clusters(seed: u64, index: usize) -> Crowns {
         .map(|i| {
             let s = mix64(seed ^ CLUSTER_SALT ^ ((index as u64) << 32) ^ i as u64);
             let [rx, ry, rz] = row.cluster;
+            let (center_z, tropism) = if is_weeping(row) {
+                (-(rz as i32 + 1), [0, 0, -FIXED_HALF])
+            } else {
+                (rz as i32 + 1, [0; 3])
+            };
             let env = Ellipsoid {
-                center: [0, 0, rz as i32 + 1],
+                center: [0, 0, center_z],
                 radii: [rx, ry, rz],
             };
-            let mut skel = colonize(s, &env, row.cluster_grow.params([0; 3]));
+            let mut skel = colonize(s, &env, row.cluster_grow.params(tropism));
             skel.radii(Pipe { tip: FIXED_HALF });
             let radius = skel.nodes[0].radius;
             let tips = TipBlobs {
@@ -741,15 +756,29 @@ pub fn skeleton(seed: u64, index: usize, v: usize, crowns: &Crowns) -> (Skeleton
     (skel, tips)
 }
 
-/// Variant `v` of row `index` for `seed` as an item: its far copies, its footing, and its
-/// roots when the row has them.
+/// Seeded per-crown leaf-palette shade remaps for a species' `[l0, l1, l2]` palette (Plan 0159
+/// Phase 2): cyclic and light/deep shade shifts strictly within the row's own leaf rows.
+pub fn crown_remaps(leaves: [MaterialId; 3]) -> Vec<Vec<(MaterialId, MaterialId)>> {
+    let [l0, l1, l2] = leaves;
+    vec![
+        vec![(l0, l1), (l1, l2), (l2, l0)],
+        vec![(l0, l2), (l1, l0), (l2, l1)],
+        vec![(l0, l1), (l2, l0)],
+        vec![(l0, l2), (l1, l0)],
+    ]
+}
+
+/// Variant `v` of row `index` for `seed` as an item: its far copies, its footing, its
+/// seeded per-crown leaf-palette shade remaps (Plan 0159 Phase 2), and its roots when the row
+/// has them.
 pub fn grow(seed: u64, index: usize, v: usize, crowns: &Crowns) -> Item {
     let row = &ROWS[index];
     let (skel, tips) = skeleton(seed, index, v, crowns);
     let g = rasterize_tips(&skel, row.bark, &tips);
     let item = Item::new(Arc::new(g.prefab), g.root, row.weight)
         .with_far(CANOPY_RULE)
-        .with_footing(row.footing);
+        .with_footing(row.footing)
+        .with_remaps(crown_remaps(row.leaves));
     let d = draw(seed, index, v);
     match d.roots {
         // The roots' colonisation scaled with the drape, Plan 0116's broadleaf's at radius 20.
@@ -823,6 +852,30 @@ mod tests {
                 want.sort_unstable();
                 assert_eq!(seen, want, "{} cluster {v}", row.name);
             }
+        }
+    }
+
+    /// Every species row's seeded per-crown leaf-palette shade remaps map strictly within its
+    /// own leaf palette and never remap its bark, and `grow_row` attaches them to built items.
+    #[test]
+    fn crown_shade_remaps_stay_inside_species_leaf_palette() {
+        for row in &ROWS {
+            let remaps = crown_remaps(row.leaves);
+            assert_eq!(remaps.len(), 4, "{} remaps", row.name);
+            for (k, remap) in remaps.iter().enumerate() {
+                assert!(!remap.is_empty(), "{} remap {k}", row.name);
+                for &(from, to) in remap {
+                    assert!(row.leaves.contains(&from), "{} from {from}", row.name);
+                    assert!(row.leaves.contains(&to), "{} to {to}", row.name);
+                    assert_ne!(from, row.bark);
+                    assert_ne!(to, row.bark);
+                    assert!(crate::outdoor::is_leaf(to));
+                }
+            }
+        }
+        for i in [5usize, 9] {
+            let item = grow_row(1, i, 0);
+            assert_eq!(item.remaps.len(), 4, "{} attached remaps", ROWS[i].name);
         }
     }
 }

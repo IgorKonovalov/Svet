@@ -189,6 +189,15 @@ impl Frame {
         self.pipes.pipeline(device, pass)
     }
 
+    /// Whether any material carries a shadow-ray style bit ([`SHADOW_AS_BRICK`] or
+    /// [`SHADOW_ABSORB`]). Materials carrying only [`SMOOTH_NORMAL`] leave shadow walks unstyled.
+    pub(super) fn has_shadow_styles(&self) -> bool {
+        self.state
+            .styles
+            .iter()
+            .any(|&w| w & (SHADOW_AS_BRICK | SHADOW_ABSORB) != 0)
+    }
+
     /// Whether the light pass needs its default-off arm: some material's style word absorbs
     /// ([`SHADOW_ABSORB`]). The approach penumbra's probes are in every light pipeline.
     pub(crate) fn light_arms(&self) -> bool {
@@ -310,10 +319,10 @@ impl Frame {
             },
             lighting: self.state.lighting.flags()
                 | self.state.hooks.bits()
-                | if self.state.styles.is_empty() {
-                    0
-                } else {
+                | if self.has_shadow_styles() {
                     LIGHTING_SHADOW_STYLES
+                } else {
+                    0
                 }
                 | if self
                     .state

@@ -355,21 +355,75 @@ impl LeafShadow {
     }
 }
 
+/// How outdoor foliage (`outdoor::ALL_LEAF_ROWS`) computes shading normals (`--leaf-normal`,
+/// Plan 0159 Phase 2 trial arm): crisp cube face normals (`Flat`), or stateless 27-count
+/// gradient normals (`Smooth`, `svet_render::settings::SMOOTH_NORMAL`) on leaf rows only.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LeafNormal {
+    /// Foliage keeps cube face normals up close (default).
+    #[default]
+    Flat,
+    /// Foliage shades with `gradient27_normal` at every distance; bark and rock stay crisp.
+    Smooth,
+}
+
+impl LeafNormal {
+    pub const ALL: [Self; 2] = [Self::Flat, Self::Smooth];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Flat => "flat",
+            Self::Smooth => "smooth",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Flat => Self::Smooth,
+            Self::Smooth => Self::Flat,
+        }
+    }
+
+    /// The banner's words after `leaf shadow`: shown whenever `Smooth` is active or `explicit`
+    /// is set (`--leaf-normal` passed or toggled live).
+    pub fn words(self, explicit: bool) -> &'static str {
+        match (self, explicit) {
+            (Self::Smooth, _) => "leaf normal smooth, ",
+            (Self::Flat, true) => "leaf normal flat, ",
+            (Self::Flat, false) => "",
+        }
+    }
+}
+
 /// The renderer's style words for [`outdoor_materials`] (`Frame::set_material_styles`):
 /// `SHADOW_AS_BRICK` on every row of `outdoor::ALL_LEAF_ROWS` under [`LeafShadow::Brick`],
-/// `shadow_absorb(LEAF_SIGMA)` under [`LeafShadow::Absorb`], none under [`LeafShadow::Voxel`].
-pub fn outdoor_styles(leaf: LeafShadow) -> Vec<u32> {
-    let word = match leaf {
+/// `shadow_absorb(LEAF_SIGMA)` under [`LeafShadow::Absorb`], and `SMOOTH_NORMAL` under
+/// [`LeafNormal::Smooth`]. Never sets any style bit on rock, bark, soil, or masonry.
+pub fn outdoor_styles_for(leaf: LeafShadow, normal: LeafNormal) -> Vec<u32> {
+    let shadow = match leaf {
         LeafShadow::Brick => svet_render::settings::SHADOW_AS_BRICK,
         LeafShadow::Absorb => svet_render::settings::shadow_absorb(LEAF_SIGMA),
-        LeafShadow::Voxel => return Vec::new(),
+        LeafShadow::Voxel => 0,
     };
+    let smooth = match normal {
+        LeafNormal::Flat => 0,
+        LeafNormal::Smooth => svet_render::settings::SMOOTH_NORMAL,
+    };
+    let word = shadow | smooth;
+    if word == 0 {
+        return Vec::new();
+    }
     let rows = crate::outdoor::ALL_LEAF_ROWS;
     let mut v = vec![0; rows.iter().map(|&m| usize::from(m)).max().unwrap_or(0) + 1];
     for m in rows {
         v[usize::from(m)] = word;
     }
     v
+}
+
+/// [`outdoor_styles_for`] with [`LeafNormal::Flat`].
+pub fn outdoor_styles(leaf: LeafShadow) -> Vec<u32> {
+    outdoor_styles_for(leaf, LeafNormal::Flat)
 }
 
 /// The speckle's amplitude on the grass and the soil rows (ADR-0090's layer 1; the owner's

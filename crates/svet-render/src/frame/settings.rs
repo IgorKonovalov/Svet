@@ -256,6 +256,12 @@ pub const SHADOW_AS_BRICK: u32 = 1;
 /// rays see the voxels.
 pub const SHADOW_ABSORB: u32 = 2;
 
+/// A material style word's bit ([`Frame::set_material_styles`]): primary hits on this material
+/// shade with the stateless 27-count gradient normal (`gradient27_normal`) at every distance even
+/// under [`NormalMode::Face`], leaving adjacent non-styled materials with crisp face normals
+/// (Plan 0159 Phase 2).
+pub const SMOOTH_NORMAL: u32 = 4;
+
 /// Where a [`SHADOW_ABSORB`] style word holds its sigma, in thousandths a voxel.
 pub const SHADOW_SIGMA_SHIFT: u32 = 8;
 

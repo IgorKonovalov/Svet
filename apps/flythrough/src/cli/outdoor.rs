@@ -33,6 +33,10 @@ pub struct OutdoorArgs {
     pub(crate) woods: Woods,
     /// `--leaf-shadow brick|voxel|absorb`: how the canopy shadows.
     pub(crate) leaf_shadow: crate::LeafShadow,
+    /// `--leaf-normal flat|smooth`: foliage normal mode trial arm (Plan 0159 Phase 2).
+    pub(crate) leaf_normal: crate::LeafNormal,
+    /// Whether `--leaf-normal` was passed explicitly on the CLI.
+    pub(crate) leaf_normal_explicit: bool,
     /// `--mist`: the mist, none for `off`; unset, the source's ([`super::Args::media`]).
     pub(crate) mist: Option<Option<crate::hud::MistPick>>,
     /// `--aerial N`: the haze's peak, times physical; unset, [`crate::hud::HAZE_PEAK`].
@@ -91,6 +95,10 @@ impl OutdoorArgs {
 
     pub fn leaf_shadow(&self) -> crate::LeafShadow {
         self.leaf_shadow
+    }
+
+    pub fn leaf_normal(&self) -> crate::LeafNormal {
+        self.leaf_normal
     }
 }
 
@@ -449,6 +457,18 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
             |p: &mut Parsing, v| {
                 let names = Woods::ALL.map(|w| (w.name(), w));
                 p.args.outdoor.woods = v.word(&names, "first, sizes or biomes")?;
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--leaf-normal"],
+            "flat|smooth",
+            "foliage shading normals on outdoor leaf materials: crisp cube face normals or \
+                 stateless 27-count gradient normals (bark and rock stay crisp) [flat]",
+            |p: &mut Parsing, v| {
+                let names = crate::LeafNormal::ALL.map(|d| (d.name(), d));
+                p.args.outdoor.leaf_normal = v.word(&names, "flat or smooth")?;
+                p.args.outdoor.leaf_normal_explicit = true;
                 Ok(())
             },
         ),

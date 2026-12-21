@@ -383,10 +383,10 @@ impl Frame {
             } else {
                 0
             }
-            | if self.state.styles.is_empty() {
-                0
-            } else {
+            | if self.has_shadow_styles() {
                 BAKE_SKY_STYLES
+            } else {
+                0
             }
             | if self.state.hooks.sky_end_is_sky {
                 BAKE_SKY_END_IS_SKY

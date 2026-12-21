@@ -1357,4 +1357,68 @@ mod reading {
             (gn + gf) as f64 / 1e6,
         );
     }
+
+    /// Prints unobstructed camera `--eye X,Y,Z,YAW,PITCH` poses facing hero trees of each new
+    /// species inside its biome core (seed 1, `--woods biomes`), for Phase 2 sheets and Phase 3.
+    #[test]
+    #[ignore]
+    fn species_spots() {
+        use flythrough::outdoor::{FOREST, OutdoorSource};
+        use flythrough::trees::biomes::{Kind, core_column, regions};
+        use flythrough::trees::species::{Class, rows_of};
+        use flythrough::trees::{ForestSource, TreeDensity, Woods};
+        use svet_world::plant::Planting;
+
+        let hills = OutdoorSource::new(1);
+        let source = ForestSource::woods(hills, TreeDensity::Forest, Woods::Biomes, 4, Vec::new());
+        let map = regions(1);
+        let items = source.planted().planting().items();
+        // Tall items start right after giants (`rows_of(Class::Giant)` variants).
+        let giants_n: usize = rows_of(Class::Giant).map(|(_, r)| r.variants).sum();
+        let mut ranges: Vec<(&'static str, std::ops::Range<usize>)> = Vec::new();
+        let mut off = giants_n;
+        for (_, r) in rows_of(Class::Tall) {
+            ranges.push((r.name, off..off + r.variants));
+            off += r.variants;
+        }
+        let targets = [
+            (Kind::ConiferStand, "scots pine"),
+            (Kind::ConiferStand, "lodgepole pine"),
+            (Kind::MixedWood, "silver birch"),
+            (Kind::MixedWood, "spreading oak"),
+            (Kind::Glade, "weeping willow"),
+            (Kind::Scrub, "scrub pine"),
+        ];
+        for (kind, name) in targets {
+            let c = core_column(&map, kind, FOREST).expect("core");
+            let range = ranges
+                .iter()
+                .find(|(n, _)| *n == name)
+                .map(|(_, r)| r.clone())
+                .expect("species");
+            let plants = source
+                .planted()
+                .plants([c[0] - 800, c[1] - 800], [c[0] + 800, c[1] + 800]);
+            if let Some(p) = plants
+                .iter()
+                .filter(|p| range.contains(&(p.item as usize)))
+                .min_by_key(|p| {
+                    i64::from(p.at.0[0] - c[0]).pow(2) + i64::from(p.at.0[1] - c[1]).pow(2)
+                })
+            {
+                let h = items[p.item as usize].prefab.size()[2] as i32;
+                // Stand 160 voxels south of the tree, elevated to ~45% of its height, looking north.
+                let ex = p.at.0[0];
+                let ey = p.at.0[1] - 180;
+                let gz = hills.height(ex, ey);
+                let ez = (gz + 35).max(p.at.0[2] + h * 4 / 10);
+                println!(
+                    "{kind:?} | {name:15} | tree at {:?} (h={h}) | --eye {ex},{ey},{ez},90,-5",
+                    p.at.0
+                );
+            } else {
+                println!("{kind:?} | {name:15} | NONE near {c:?}");
+            }
+        }
+    }
 }
