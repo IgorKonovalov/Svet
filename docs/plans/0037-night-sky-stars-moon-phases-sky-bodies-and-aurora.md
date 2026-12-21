@@ -147,20 +147,21 @@ pub struct NightTint { pub strength: f32, pub hue: [f32; 3], pub full_below: f32
 | 1: Walking skeleton — `StarCatalog`, celestial frame, flux-conserving stars and FSR 2 check | dev | done |
 | 2: Phased moon with procedural maria, sky bodies, airglow and night water reflections | dev | done |
 | 3: Purkinje `NightTint`, testbed `--moon-phase` and night showcase wiring | dev | done |
-| 4: Owner night look window across `ruins`, `castle` and `outdoor` | human | not started |
-| 5: Tuning, lavapipe goldens, NFR §2/§3/§7 readings and doc updates | dev | not started |
+| 4: Owner night look window across `ruins`, `castle` and `outdoor` | human | done |
+| 5: Tuning, lavapipe goldens, NFR §2/§3/§7 readings and doc updates | dev | done |
 
 ### Notes
 
 - Phase 1: updated `crates/svet-render/tests/cpu/surface.rs` (`FRAME_PUB_FNS` 62 -> 64 and added `src/frame/night.rs` to `FRAME_FILES`) for `Frame::{set_night, set_star_catalog}`.
 - Phase 2: updated `crates/svet-render/tests/cpu/surface.rs` (`FRAME_PUB_FNS` 64 -> 65) for `Frame::set_sky_bodies`.
 - Phase 3: updated `crates/svet-render/tests/cpu/surface.rs` (`FRAME_PUB_FNS` 65 -> 66) for `Frame::set_night_tint`, and updated `crates/svet-render/src/frame/{night,compose}.rs` to carry `NightTint` uniform flags and setter.
+- Phase 4 / 5: split `crates/svet-render/src/night.rs` into `crates/svet-render/src/night/{mod,catalog}.rs` + `crates/svet-render/src/stars_bsc5.bin` (`72,768 B`, `9,096` real Yale BSC5 `V/50` J2000 stars) to stay within the `1,200`-line source cap; selected `DEFAULT_STAR_PSF_PX = 0.52` (`<= 10 %` FSR 2 spread on both RTX and lavapipe); switched `milky_way_radiance` to 4-octave rotated 3D fractal value-fBm star clouds and Beer-Lambert Great Rift dust lanes (`TESTBED_MILKY_WAY = 1.05` after Phase 4 pass verdict); queued RADV RENOIR `Portable` `00:00` cells in `.git/svet-night-queue` per lane rule 8; `ruins_lake_night_golden` uses a compact `3 x 3 x 1`-chunk `ruins::materials()` canyon lake so all 4 night goldens run `<= 10 s` (`6.0–7.0 s`) on lavapipe.
 
 ### Close triggers
 
-- **Public API changed:** `svet_render::{Night, StarParams, StarCatalog, Star, StarBand, BodyLook, SkyBody, Tail, TailAxis, NightTint, MAX_SKY_BODIES, celestial_to_world, moon_phase_illuminance, phase_angle}`, `Frame::{set_night, set_star_catalog, set_sky_bodies, set_night_tint}`
-- **Budget readings:** `docs/nfr.md` §2 (`composite`, `sky_view`, `light`, frame wall p50 at `00:00` and `12:00`), §3 (`night_data` VRAM) and §7 (star catalogue build ms) on RTX 3080 Laptop and RADV RENOIR
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Public API changed:** `svet_render::{Night, StarParams, StarCatalog, Star, StarBand, BodyLook, SkyBody, Tail, TailAxis, NightTint, MAX_SKY_BODIES, celestial_to_world, moon_phase_illuminance, phase_angle}` (`StarCatalog::earth()` added on `StarCatalog`), `Frame::{set_night, set_star_catalog, set_sky_bodies, set_night_tint}`
+- **Budget readings:** ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB driver `615.78.08`, Floor/Rich 1080p, 2-pair ABBA vs `c83e1c38`, exclusive lock, loaded indicative): §2 `12:00` `composite` `+0.007 ms` matched P5 (`<= 0.02 ms`), `00:00` `composite` `+0.133 ms` Floor / `+0.131 ms` Rich (`<= 0.25 ms`, `march GPU` `8.843 / 9.581 ms <= 16.6 ms`), `ruins lake 00:00` `liquid` `+0.111 ms` (`march GPU` `10.056 ms`), `sky view` `+0.002–0.003 ms`, RADV RENOIR `Portable` `00:00` queued in `.git/svet-night-queue`; §3 VRAM `+0 B` `NightState` with `Night::None`/cave (`+16 B` `SkyUniform::airglow`), `+171,268 B` (`~0.17 MB`) active night (`9,096` BSC5 stars), `+0 B` render targets; §7 `StarCatalog::earth()` `1.218 ms`, `StarCatalog::generate()` `1.605 ms` (`< 3 ms`)
+- **Tip check:** exit 0 at `a9a479f4` (`ci-cheap` 22/22, workspace `clippy --all-targets -D warnings`, `fmt --check`, `test-changed --profile quick` 1081/1081, doctests 2/2, lavapipe `gpu_night_golden` + `gpu_night` + `gpu_shader_portability` + `gpu_outdoor_golden` + `gpu_castle_golden` 23/23)
+- **Outstanding `human` phases:** none
 
 ## Followups
