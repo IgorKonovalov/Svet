@@ -925,7 +925,7 @@ impl JobCtx<'_, '_> {
                     } else {
                         0
                     },
-                    sky_open: 0,
+                    sky_open: 0.0,
                     key_n,
                     key_open: 0,
                     key_only,
@@ -1004,6 +1004,16 @@ impl JobCtx<'_, '_> {
             block.extend(record);
         }
         debug_assert_eq!(block.len() as u64, words);
+        if self.run.sky & BAKE_SKY_ON != 0 && !job.key_only {
+            let coarse_or_far = job.tier == TIER_FAR || job.own_count;
+            smooth_block_sky(
+                &mut block,
+                cell,
+                &job.faces.bricks,
+                &job.kept_bricks,
+                coarse_or_far,
+            );
+        }
         // The sun its key words were baked under: a ring job's kept bricks may be older.
         block[KEY_SUN_AT as usize] = self.run.key.map_or(0, |(d, _)| pack_direction(d));
         report.faces += job.states.iter().filter(|s| s.n > 0).count() as u64;

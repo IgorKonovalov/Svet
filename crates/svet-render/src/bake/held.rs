@@ -52,11 +52,11 @@ fn depth_form(s: f32) -> f32 {
     s.powf(e)
 }
 
-/// The value the record takes for a held value `v`: a value under one byte of the record
-/// (1/255) is 0, so a hole the bake will land at 0 never shows a byte of sky that rounding up
-/// gave it; from one byte up, `v` (rounded to the byte as every record is).
+/// The value the record takes for a held value `v`: a value under one perceptual byte of the
+/// record (`decode_sky_byte(1)`) is 0, so a hole the bake will land at 0 never shows a byte of
+/// sky that rounding up gave it; from one byte up, `v` (rounded to the byte as every record is).
 fn written(v: f32) -> f32 {
-    if v < 1.0 / 255.0 { 0.0 } else { v }
+    if v < decode_sky_byte(1) { 0.0 } else { v }
 }
 
 /// A brick's opaque mask (bit `x + 8 y` of word `z`) by global brick.
@@ -737,7 +737,7 @@ fn mark_dig_held(r: &mut [u32], dig: &[f32; 6]) {
             continue;
         }
         let (w, at) = (VIS_WORD + f / 4, 8 * (f % 4));
-        let byte = (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+        let byte = encode_sky_byte(v);
         r[w] = (r[w] & !(255 << at)) | byte << at;
         r[KEY_WORD] |= 1 << f;
     }

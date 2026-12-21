@@ -612,6 +612,61 @@ fn tlookup(v: vec3<i32>) -> TCell {
     return TCell(0, voxel_material(entry, i), cell);
 }
 
+// Bounded translucent transmittance along `o + d t` for `0 <= t < t_end` (ADR-0121): walks
+// `tlookup` up to `params.translucent_layers` voxels of translucent path length, skipping
+// non-`TRANSLUCENT_BIT` bricks in 8-voxel jumps. Returns RGB transmittance in `xyz` and the
+// entry distance `t_glass` of the first translucent voxel in `w` (`-1.0` if none entered).
+fn translucent_transmit_dist(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> vec4<f32> {
+    var transmit = vec3<f32>(1.0);
+    var t_glass = -1.0;
+    let cap = f32(params.translucent_layers);
+    if (cap <= 0.0 || t_end <= 0.0) {
+        return vec4<f32>(transmit, t_glass);
+    }
+    let bmin_i = params.window_min * 64;
+    let bmax_i = (params.window_min + params.window_size) * 64;
+    let inv = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));
+    let entry = enter_window(o, d, inv);
+    if (!entry.found) {
+        return vec4<f32>(transmit, t_glass);
+    }
+    reset_walk();
+    var t = entry.t;
+    var v = entry.v;
+    var len = 0.0;
+    for (var step = 0u; step < MAX_STEPS; step++) {
+        if (COUNT_STEPS) {
+            walk_steps += 1u;
+        }
+        if (any(v < bmin_i) || any(v >= bmax_i) || t >= t_end) {
+            return vec4<f32>(transmit, t_glass);
+        }
+        let c = tlookup(v);
+        let size = select(c.size, c.cell, c.size == 0);
+        let exit = exit_cell(o, d, inv, v, size);
+        if (c.size == 0) {
+            if (t_glass < 0.0) {
+                t_glass = t;
+            }
+            let seg = max(min(min(exit.t, t_end) - t, cap - len), 0.0);
+            transmit *= pow(material_glass_tint(c.material), vec3<f32>(seg));
+            len += seg;
+            if (len >= cap) {
+                return vec4<f32>(transmit, t_glass);
+            }
+        }
+        t = exit.t;
+        v = exit.v;
+    }
+    return vec4<f32>(transmit, t_glass);
+}
+
+// Callers invoke this only when an unoccluded opaque walk saw `walk.saw_translucent` and
+// `params.translucent_layers > 0`.
+fn translucent_transmit(o: vec3<f32>, d: vec3<f32>, t_end: f32) -> vec3<f32> {
+    return translucent_transmit_dist(o, d, t_end).xyz;
+}
+
 // The voxel holding `p` on a ray of direction `d`: on an axis the ray travels down, a position
 // exactly on a voxel boundary belongs to the voxel below.
 fn voxel_at(p: vec3<f32>, d: vec3<f32>) -> vec3<i32> {
@@ -722,6 +777,7 @@ var<private> near_limit: f32 = BIG;
 
 fn march(o: vec3<f32>, d: vec3<f32>, t_limit: f32, cutaway: bool) -> Hit {
     var miss = Hit(false, vec3<i32>(0), -1, 0.0, 0u);
+    walk.saw_translucent = false;
     let bmin_i = params.window_min * 64;
     let bmax_i = (params.window_min + params.window_size) * 64;
     let inv = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));

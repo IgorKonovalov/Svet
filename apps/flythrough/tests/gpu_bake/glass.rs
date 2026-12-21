@@ -124,9 +124,32 @@ fn hit_radiance(
         .collect()
 }
 
-/// The length of `o + d s`, `0 <= s < s_end`, inside the boxes `[min, max)` (disjoint).
-fn path_in_boxes(o: [f64; 3], d: [f64; 3], s_end: f64, boxes: &[([i32; 3], [i32; 3])]) -> f64 {
+/// `common.wgsl::hash_u32`: per-voxel antique glass density hash (`hit.wgsl`).
+fn hash_u32(mut h: u32) -> u32 {
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x7feb_352d);
+    h ^= h >> 15;
+    h = h.wrapping_mul(0x846c_a68b);
+    h ^= h >> 16;
+    h
+}
+
+/// `hit.wgsl::translucent_march`'s per-voxel antique glass density multiplier in shaded view.
+fn antique_scale(v: [i32; 3]) -> f64 {
+    let hv = hash_u32((v[0] as u32) ^ hash_u32((v[1] as u32) ^ hash_u32(v[2] as u32)));
+    0.84 + (1.18 - 0.84) * (f64::from(hv >> 8) / 16_777_216.0)
+}
+
+/// The geometric length `L` and shaded antique-weighted length `eff_L` of `o + d s`,
+/// `0 <= s < s_end`, inside the boxes `[min, max)` (disjoint).
+fn path_in_boxes(
+    o: [f64; 3],
+    d: [f64; 3],
+    s_end: f64,
+    boxes: &[([i32; 3], [i32; 3])],
+) -> (f64, f64) {
     let mut sum = 0.0;
+    let mut eff = 0.0;
     for (min, max) in boxes {
         let (mut a, mut b) = (0.0f64, s_end);
         for k in 0..3 {
@@ -141,23 +164,51 @@ fn path_in_boxes(o: [f64; 3], d: [f64; 3], s_end: f64, boxes: &[([i32; 3], [i32;
             a = a.max(p.min(q));
             b = b.min(p.max(q));
         }
-        sum += (b - a).max(0.0);
+        if b <= a {
+            continue;
+        }
+        sum += b - a;
+        let mut cuts = vec![a, b];
+        for k in 0..3 {
+            if d[k] == 0.0 {
+                continue;
+            }
+            for plane in (min[k] + 1)..max[k] {
+                let s = (f64::from(plane) - o[k]) / d[k];
+                if s > a && s < b {
+                    cuts.push(s);
+                }
+            }
+        }
+        cuts.sort_by(f64::total_cmp);
+        for w in cuts.windows(2) {
+            let seg = w[1] - w[0];
+            if seg <= 0.0 {
+                continue;
+            }
+            let mid = 0.5 * (w[0] + w[1]);
+            let v =
+                [0, 1, 2].map(|k| ((o[k] + d[k] * mid).floor() as i32).clamp(min[k], max[k] - 1));
+            eff += seg * antique_scale(v);
+        }
     }
-    sum
+    (sum, eff)
 }
 
-/// ADR-0047's filter (lavapipe, a 64 x 36 frame, lamp off, exposure 8). A wall lit by an ore
-/// strip on its own side, behind a pane 1 voxel thick on one half and 2 on the other; no
-/// emitter sees the pane's camera-side faces, so their records are 0 and each pixel is `T(L)` of
-/// what it showed before the pane: `L` the exact path through the glass boxes along the pixel's
-/// ray, `T = tint^L` per channel, `tint = 0.8 (0.5 + 0.5 albedo / max(albedo))` from the row's
-/// albedo. Within 2 levels, head on (the halves at `L` near 1 and 2: `T` and `T^2`) and at 30
+/// ADR-0047 and ADR-0121's filter (lavapipe, a 64 x 36 frame, lamp off, exposure 8). A wall lit
+/// by an ore strip on its own side, behind a pane 1 voxel thick on one half and 2 on the other;
+/// no emitter sees the pane's camera-side faces, so their records are 0 and each pixel is
+/// `T(eff_L)` of what it showed before the pane: `L` the exact path through the glass boxes along
+/// the pixel's ray, `eff_L` weighted by `hit.wgsl`'s per-voxel antique density hash in shaded
+/// view, `T = tint^eff_L` per channel, `tint = pow(clamp(albedo, 0.02, 0.98), mix(0.25, 1.25,
+/// opacity))` (ADR-0121). Within 2 levels, head on (the halves at `L` near 1 and 2) and at 30
 /// degrees of yaw (`L` near 2.3 through the 2-voxel half). Then a pane lit from the camera's side
-/// over a black wall: each pixel's reflected light before exposure (the layer target's rgb) is
-/// Schlick's `R` at F0 0.04 at its angle times `E / PI`, `E` the brick level's value of its entry
-/// face ([`brick_value`] of the store's records, times the ore's emission scale), above 0 and
-/// within 10 %, and the pixel shows it. With the ore strip carved away (its ring re-baked), the
-/// same pixels reflect 0. The per-layer composite fails the first.
+/// over a black wall: each pixel's reflected and rough-scattered light before exposure (the layer
+/// target's rgb) is `(R + (1 - R) * 0.28 * opacity * albedo) * E / PI`, `R` Schlick's Fresnel at
+/// F0 0.04 at its angle and `E` the brick level's value of its entry face ([`brick_value`] of the
+/// store's records, times the ore's emission scale), above 0 and within 10 %, and the pixel shows
+/// it. With the ore strip carved away (its ring re-baked), the same pixels reflect 0. The
+/// per-layer composite fails the first.
 #[test]
 #[expect(
     clippy::too_many_lines,
@@ -167,11 +218,12 @@ fn a_glass_pane_filters_by_path_length() {
     let mut t = cave_table();
     let rock = t.get(ROCK).expect("rock").clone();
     let albedo = [0.25, 0.35, 0.85];
+    let opacity = 0.6f32;
     t.push(svet_world::Material {
         name: "glass".to_owned(),
         albedo,
         emission: [0.0; 3],
-        opacity: 0.6,
+        opacity,
         flags: rock.flags | svet_world::MaterialFlags::TRANSLUCENT,
         ..rock.clone()
     });
@@ -242,8 +294,8 @@ fn a_glass_pane_filters_by_path_length() {
             &settings,
         );
     }
-    let top = albedo.iter().fold(0f32, |a, b| a.max(*b));
-    let tint = albedo.map(|a| f64::from(0.8 * (0.5 + 0.5 * a / top)));
+    let density = f64::from(0.25 + (1.25 - 0.25) * opacity);
+    let tint = albedo.map(|a| f64::from(a.clamp(0.02, 0.98)).powf(density));
     for (camera, c0, name) in [
         (&head_on, &before[0], "head on"),
         (&oblique, &before[1], "30 degrees"),
@@ -262,18 +314,19 @@ fn a_glass_pane_filters_by_path_length() {
             let to = [0, 1, 2].map(|k| f64::from(pos[i][k]) - eye[k]);
             let s_end = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
             let d = to.map(|v| v / s_end);
-            let lens = halves.map(|b| path_in_boxes(eye, d, s_end, &[b]));
-            let l = lens[0] + lens[1];
-            let tr = tint.map(|x| x.powf(l) as f32);
+            let segs = halves.map(|b| path_in_boxes(eye, d, s_end, &[b]));
+            let l = segs[0].0 + segs[1].0;
+            let eff_l = segs[0].1 + segs[1].1;
+            let tr = tint.map(|x| x.powf(eff_l) as f32);
             let want = level([0, 1, 2].map(|k| tr[k] * c0[i][k]));
             let off = (shown[i] - want).abs();
             if off > worst {
                 worst = off;
             }
             n += 1;
-            if lens[1] == 0.0 {
+            if segs[1].0 == 0.0 {
                 by_half[0].push(l);
-            } else if lens[0] == 0.0 {
+            } else if segs[0].0 == 0.0 {
                 by_half[1].push(l);
             }
         }
@@ -336,7 +389,8 @@ fn a_glass_pane_filters_by_path_length() {
         };
         let c = (1.0 - d[0].abs()) as f32;
         let r = 0.04 + 0.96 * c.powi(5);
-        let want = e.map(|x| r * x * scale / std::f32::consts::PI);
+        let scatter = (1.0 - r) * 0.28 * opacity;
+        let want = [0, 1, 2].map(|k| (r + scatter * albedo[k]) * e[k] * scale / std::f32::consts::PI);
         let got = [layer[i][0], layer[i][1], layer[i][2]];
         if lum(want) <= 0.0 {
             dark += 1;

@@ -93,8 +93,8 @@ struct BakeFace {
     ray_len: f32,
     // In: the entry's job slot in `tables`.
     slot: u32,
-    // Out: the round's sky rays that reached the sky.
-    sky_open: u32,
+    // Out: the round's continuous transmittance sum of sky rays that reached the sky.
+    sky_open: f32,
     // In: the face's samples below this index draw a sky ray.
     sky_n: u32,
     // Out: the round's key light rays that reached the light's disc.
@@ -146,7 +146,7 @@ var<workgroup> red_best_at: array<u32, 64>;
 var<workgroup> red_material: array<u32, 64>;
 var<workgroup> red_rays: array<u32, 64>;
 var<workgroup> red_len: array<f32, 64>;
-var<workgroup> red_sky: array<u32, 64>;
+var<workgroup> red_sky: array<f32, 64>;
 var<workgroup> red_key: array<u32, 64>;
 var<workgroup> red_samples: u32;
 // The entry's sky ray normal, lane 0's `gradient27_normal`.
@@ -193,7 +193,7 @@ fn bake_round(
     var best_material = 0u;
     var rays = 0u;
     var ray_len = 0.0;
-    var sky_open = 0u;
+    var sky_open = 0.0;
     var key_open = 0u;
     let key_dir = vec3<f32>(job.key_dir_x, job.key_dir_y, job.key_dir_z);
     let key_faces = job.key != 0u && dot(nf, key_dir) > 0.0;
@@ -204,32 +204,47 @@ fn bake_round(
         let px = vec2<u32>(stream, f.first + s);
         let p = face_point(v, face, px);
         if (sky_on && f.first + s < f.sky_n) {
+            // Cranley-Patterson shifted 2D R2 quasi-Monte-Carlo stratification over the
+            // hemisphere reduces binomial sky-visibility blotches on low-visibility vaults
+            // without extra bake rays (Plan 0155 Phase 4).
+            let s_idx = f32(f.first + s);
+            let u0 = f32(hash_u32(stream ^ 0x517CC1B7u) >> 8u) / 16777216.0;
+            let v0 = f32(hash_u32(stream ^ 0x6C62272Eu) >> 8u) / 16777216.0;
+            let su = fract(u0 + s_idx * 0.7548776662);
+            let sv = fract(v0 + s_idx * 0.5698402910);
             let tr = sky_ray(
                 p,
                 nf,
                 g,
                 LIFT,
-                rand(px, BAKE_SKY_DIM),
-                rand(px, BAKE_SKY_DIM + 1u),
+                su,
+                sv,
                 job.radius,
                 sky_coarse,
                 sky_styles,
                 sky_end,
             );
-            // A ray through SHADOW_ABSORB materials counts as open with probability its
-            // transmittance, so the count's expectation is the transmitted share.
-            if (tr >= 1.0 || (tr > 0.0 && rand(px, BAKE_SKY_DIM + 2u) < tr)) {
-                sky_open += 1u;
-            }
+            // Accumulate continuous transmittance directly (no Russian roulette) so low-transmittance
+            // stained glass and foliage do not inject Bernoulli coin-flip variance (Plan 0155 Phase 4b).
+            sky_open += clamp(tr, 0.0, 1.0);
         }
         if (key_faces && f.first + s < f.key_n) {
             let d = disc_direction(key_dir, job.key_radius, rand(px, BAKE_KEY_DIM), rand(px, BAKE_KEY_DIM + 1u));
+            let ko = shadow_origin(p, nf);
             absorb_on = sky_styles;
             absorb_tau = 0.0;
-            let lit = sky_ray_open(shadow_origin(p, nf), d, job.radius, sky_coarse, sky_styles, sky_end);
+            let lit = sky_ray_open(ko, d, job.radius, sky_coarse, sky_styles, sky_end);
+            let saw_t = walk.saw_translucent;
+            let end_t = min(max(dot(march_end - ko, d), 0.0), job.radius);
             absorb_on = false;
-            if (lit && (absorb_tau == 0.0 || rand(px, BAKE_KEY_DIM + 2u) < exp(-absorb_tau))) {
-                key_open += 1u;
+            if (lit) {
+                var tr = exp(-absorb_tau);
+                if (saw_t && params.translucent_layers > 0u) {
+                    tr *= luminance(translucent_transmit(ko, d, end_t));
+                }
+                if (tr >= 1.0 || (tr > 0.0 && rand(px, BAKE_KEY_DIM + 2u) < tr)) {
+                    key_open += 1u;
+                }
             }
         }
         if (key_only) {

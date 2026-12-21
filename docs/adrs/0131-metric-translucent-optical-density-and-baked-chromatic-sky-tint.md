@@ -6,7 +6,7 @@
 
 ## Context
 
-Under [ADR-0121](0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md) ([Plan 0155](../plans/0155-castle-daylight-glass-haze-shafts-and-interior-light.md)), direct sunlight projects full RGB transmittance `T(L) = prod glass_tint(albedo, opacity)^seg` through `MaterialFlags::TRANSLUCENT` panes onto interior floors and shadowed haze shafts, while diffuse sky rays attenuate `bake::Store`'s scalar sky visibility (`VIS_WORD`) by `luminance(T(L))`.
+Under [ADR-0121](0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md) ([Plan 0155](../plans/done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md)), direct sunlight projects full RGB transmittance `T(L) = prod glass_tint(albedo, opacity)^seg` through `MaterialFlags::TRANSLUCENT` panes onto interior floors and shadowed haze shafts, while diffuse sky rays attenuate `bake::Store`'s scalar sky visibility (`VIS_WORD`) by `luminance(T(L))`.
 
 Two structural limitations appear as soon as a scene either halves `World::voxel_size` from `0.10 m` to `0.05 m` (`5 cm` voxels) or illuminates interior stone through sunless stained glass (such as Notre-Dame's North Rose Window or overcast clerestories):
 1. **Voxel-counted optical thickness:** `translucent_march` (`hit.wgsl`) and shadow `tlookup` walks raise `glass_tint` to raw voxel path length `seg` and stop at `params.translucent_layers` voxels (`4` on `Floor`+, `2` on `Portable`). Halving `voxel_size` to `0.05 m` doubles `seg` across the same `10 cm` physical pane (squaring `T(L)` and over-darkening every channel) while halving the thickness cap from `40 cm` to `20 cm`.

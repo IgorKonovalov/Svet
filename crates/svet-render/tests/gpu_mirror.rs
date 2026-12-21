@@ -213,9 +213,12 @@ fn appended_emissive_and_glass_rows_render_without_bind_group_reallocation() {
         "zero bind-group reallocation after runtime material append"
     );
 
-    // Transmittance through 1 voxel of red glass (albedo [1, 0, 0]): T = [0.8, 0.4, 0.4],
-    // Schlick F0 = 0.04 -> 0.04 + T * 0.5 = [0.44, 0.24, 0.24].
-    let expected_glass = [0.44f32, 0.24, 0.24];
+    // ADR-0121 transmittance through 1 voxel of red glass (albedo [1, 0, 0], opacity 0.5):
+    // density = mix(0.25, 1.25, 0.5) = 0.75,
+    // T = pow(clamp(albedo, 0.02, 0.98), 0.75) = [0.98496, 0.05318, 0.05318];
+    // Schlick F0 = 0.04 -> 0.04 + T * 0.5 = [0.53248, 0.06659, 0.06659].
+    let density = 0.25f32 + (1.25 - 0.25) * 0.5;
+    let expected_glass = [1.0f32, 0.0, 0.0].map(|a| 0.04 + 0.5 * a.clamp(0.02, 0.98).powf(density));
     assert_rgb(after_glass, expected_glass, "stamped live glass albedo");
 
     // Emissive [0, 0.5, 0] with Identity tone map renders pure green (gamma 2.2: 0.5^(1/2.2) ~ 0.7297).

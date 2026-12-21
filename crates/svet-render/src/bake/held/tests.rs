@@ -203,15 +203,16 @@ fn byte(v: f32) -> u32 {
     visibility_words([v; 6])[0] & 0xFF
 }
 
-/// A held value under one byte holds 0 and one of 1.10 bytes holds one byte.
+/// A held value under one perceptual byte holds 0 and one of 1.10 perceptual bytes holds one byte.
 #[test]
 fn a_held_value_under_one_byte_holds_zero_under_depth() {
+    let one = decode_sky_byte(1);
     for b in [0.54f32, 0.69, 0.84] {
-        let v = b / 255.0;
+        let v = b * one;
         assert_eq!(written(v), 0.0, "{b} of a byte");
         assert_eq!(byte(written(v)), 0, "{b} of a byte");
     }
-    assert_eq!(byte(written(1.10 / 255.0)), 1);
+    assert_eq!(byte(written(1.10 * one)), 1);
 }
 
 /// A cell's up direction of 24 faces the dig did not make (x in 21..24 at z 23, outside the
@@ -237,7 +238,7 @@ fn kept_faces_under_one_byte_beside_closed_dig_faces_hold_zero_under_depth() {
     let block = words.get_mut(&[0, 0, 0]).expect("the block");
     let run = (block[slot] >> 11) as usize;
     block[run - BRICK_WORDS + VIS_WORD..run - BRICK_WORDS + VIS_WORD + 2]
-        .copy_from_slice(&visibility_words([2.0 / 255.0; 6]));
+        .copy_from_slice(&visibility_words([2.0 * decode_sky_byte(1); 6]));
     // Up faces at z 23 (brick voxel z 7): 38 dig faces at x 16..21, then 24 kept at 21..24.
     let up = |x: i32, y: i32| ((((x - 16) + 8 * (y - 16) + 64 * 7) << 3) | 5) as u16;
     let mut keys: Vec<u16> = (16..21)
@@ -356,7 +357,7 @@ fn a_held_record_keeps_no_key_words_and_is_not_stale() {
     );
     let [side, ground] = [1, 5].map(|f| held_of(&held, wall)[f]);
     assert!(
-        (ground - (0.9f32 * 255.0).round() / 255.0).abs() < 1e-6,
+        (ground - decode_sky_byte(encode_sky_byte(0.9))).abs() < 1e-6,
         "the ground's up {ground}"
     );
     let mut block = words[&[0, 0, 0]].clone();
@@ -366,7 +367,7 @@ fn a_held_record_keeps_no_key_words_and_is_not_stale() {
     let r = &block[run - BRICK_WORDS..run];
     let got = record_visibility(r, 1).expect("a visibility");
     assert!(
-        (got - side).abs() <= 0.5 / 255.0 + 1e-6,
+        (got - decode_sky_byte(encode_sky_byte(side))).abs() < 1e-6,
         "kept brick +x {got} against {side}"
     );
     assert_eq!(r[KEY_WORD + 1] & KEY_BAKED, 0);

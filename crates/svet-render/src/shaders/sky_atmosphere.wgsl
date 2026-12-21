@@ -226,6 +226,44 @@ fn one_minus_exp(x: vec3<f32>) -> vec3<f32> {
     return select(1.0 - exp(-x), series, x < vec3<f32>(0.01));
 }
 
+// Single-scattering direct term (`direct`) and multiple-scattering ambient term (`ambient`)
+// of a celestial body at `p` (ADR-0026, ADR-0030, Plan 0155 Phase 3).
+struct BodyScatter {
+    direct: vec3<f32>,
+    ambient: vec3<f32>,
+};
+
+fn body_scatter_split(
+    tr: texture_2d<f32>,
+    ms: texture_2d<f32>,
+    p: vec3<f32>,
+    rs: f32,
+    d: vec3<f32>,
+    l: vec3<f32>,
+    e: vec3<f32>,
+    m: Medium,
+) -> BodyScatter {
+    if (all(e <= vec3<f32>(0.0))) {
+        return BodyScatter(vec3<f32>(0.0), vec3<f32>(0.0));
+    }
+    let mu_l = dot(p / rs, l);
+    let t = transmittance_from(tr, rs, mu_l);
+    let c = dot(d, l);
+    let direct = e * t * (m.rayleigh * rayleigh_phase(c) + m.mie * mie_phase(c, sky.mie_g));
+    var ambient = vec3<f32>(0.0);
+    if ((sky.flags & SKY_MULTISCATTER) != 0u) {
+        let ms_uv = vec2<f32>(
+            unit_to_uv(clamp(mu_l * 0.5 + 0.5, 0.0, 1.0), f32(SKY_MULTISCATTER_W)),
+            unit_to_uv(
+                clamp((rs - sky.bottom_radius) / (sky.top_radius - sky.bottom_radius), 0.0, 1.0),
+                f32(SKY_MULTISCATTER_H),
+            ),
+        );
+        ambient = e * (m.rayleigh + m.mie) * lut_tap(ms, ms_uv, false).xyz;
+    }
+    return BodyScatter(direct, ambient);
+}
+
 // The light a sample at `p` (km from the planet's centre, radius `rs`) scatters toward `-d`
 // from the body toward `l` of illuminance `e`, per unit length, before extinction, read from
 // the transmittance LUT `tr` and with SKY_MULTISCATTER the multiple-scattering LUT `ms`.
@@ -239,24 +277,8 @@ fn body_scatter(
     e: vec3<f32>,
     m: Medium,
 ) -> vec3<f32> {
-    if (all(e <= vec3<f32>(0.0))) {
-        return vec3<f32>(0.0);
-    }
-    let mu_l = dot(p / rs, l);
-    let t = transmittance_from(tr, rs, mu_l);
-    let c = dot(d, l);
-    var s = t * (m.rayleigh * rayleigh_phase(c) + m.mie * mie_phase(c, sky.mie_g));
-    if ((sky.flags & SKY_MULTISCATTER) != 0u) {
-        let ms_uv = vec2<f32>(
-            unit_to_uv(clamp(mu_l * 0.5 + 0.5, 0.0, 1.0), f32(SKY_MULTISCATTER_W)),
-            unit_to_uv(
-                clamp((rs - sky.bottom_radius) / (sky.top_radius - sky.bottom_radius), 0.0, 1.0),
-                f32(SKY_MULTISCATTER_H),
-            ),
-        );
-        s += (m.rayleigh + m.mie) * lut_tap(ms, ms_uv, false).xyz;
-    }
-    return e * s;
+    let s = body_scatter_split(tr, ms, p, rs, d, l, e, m);
+    return s.direct + s.ambient;
 }
 
 // [`body_scatter`] of the sun and the moon summed.

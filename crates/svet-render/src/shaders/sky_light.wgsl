@@ -157,15 +157,16 @@ fn sun_walk_clip_level(
 
 // Stateless 1-ray center-of-disc 3D hierarchical sun visibility across level 0 (fine -> coarse
 // 8^3 bricks past SUN_3D_ESCALATE_T, honouring `walk.saw_translucent` and STYLE_ABSORB) and
-// resident 1-bit clip levels 1..=3 (ADR-0122, Plan 0156). Returns -1.0 where no key light falls
-// on the face, 0.0 in shadow, or transmittance in (0, 1] when lit.
-fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> f32 {
+// resident 1-bit clip levels 1..=3 (ADR-0122, Plan 0156, ADR-0121). Returns `x < 0.0` where no
+// key light falls on the face, `vec4(0.0)` in shadow, or RGB transmittance in `xyz` when lit
+// with `w = 1.0` when translucent glass tinted the beam (`0.0` when untinted).
+fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
     if (all(key_light_at(rec.p, rec.n) <= vec3<f32>(0.0))
         || (params.lighting & LIGHTING_HOOK_KEY_OFF) != 0u) {
-        return -1.0;
+        return vec4<f32>(-1.0, 0.0, 0.0, 0.0);
     }
     if (rec.level > 0u && (params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u) {
-        return 1.0;
+        return vec4<f32>(1.0, 1.0, 1.0, 0.0);
     }
     let d = sky.key_dir;
     let inv = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));
@@ -174,9 +175,12 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> f32 {
     var trans = 1.0;
     var t_world = 0.0;
     var start_level = rec.level;
+    var o0 = vec3<f32>(0.0);
+    var saw_t = false;
+    var end0 = 0.0;
 
     if (rec.level == 0u) {
-        var o0 = sky_origin(rec.p, ns);
+        o0 = sky_origin(rec.p, ns);
         if (!face_lit && !rec.entity && rec.axis >= 0) {
             o0 = shadow_origin(rec.p, ns) + rec.n * LIFT;
         }
@@ -191,18 +195,20 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> f32 {
         absorb_on = false;
         skip_origin_cell = false;
         if (hit0) {
-            return 0.0;
+            return vec4<f32>(0.0);
         }
+        saw_t = walk.saw_translucent;
+        end0 = max(dot(march_end - o0, d), 0.0);
         if (ENTITY_SHADOWS && (params.lighting2 & LIGHTING2_ENTITY_SUN) != 0u) {
             entity_first_hit = true;
             let e_hit = entity_march(o0, d, KEY_RAY_LEN).found;
             entity_first_hit = false;
             if (e_hit) {
-                return 0.0;
+                return vec4<f32>(0.0);
             }
         }
         trans = exp(-absorb_tau);
-        t_world = max(dot(march_end - o0, d), 0.0);
+        t_world = end0;
         start_level = 1u;
     }
 
@@ -215,11 +221,50 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> f32 {
         let o_k = rec.p + bias_dir * bias;
         let next_t = sun_walk_clip_level(o_k, d, inv, t_world, k);
         if (next_t < 0.0) {
-            return 0.0;
+            return vec4<f32>(0.0);
         }
         t_world = next_t;
     }
-    return trans;
+    var rgb = vec3<f32>(trans);
+    var tinted = 0.0;
+    if (saw_t && params.translucent_layers > 0u) {
+        let gt0 = translucent_transmit_dist(o0, d, end0);
+        if (gt0.w >= 0.0 && any(gt0.xyz < vec3<f32>(0.9999))) {
+            var gt = gt0.xyz;
+            // Deterministic frosted cathedral-glass cross softening (Plan 0155 Phase 4c): only on
+            // rays that crossed translucent stained glass (`0` cost on outdoor/non-glass pixels),
+            // blend 4 fixed orthogonal tangent taps around `d` with zero per-pixel randomness so
+            // wall/floor projections soften smoothly with zero RGB confetti grain.
+            if (view_mode() != VIEW_STEPS) {
+                let a_ref = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 1.0, 0.0), abs(d.x) > 0.9);
+                let tx = normalize(cross(a_ref, d));
+                let ty = cross(d, tx);
+                let span = min(gt0.w + 6.0, end0);
+                let spread = 0.024;
+                let use_coarse = (params.lighting & LIGHTING_COARSE_SHADOW) != 0u;
+                var sum = gt0.xyz * 0.36;
+                brick_coarse_t = SUN_3D_ESCALATE_T;
+                for (var k = 0u; k < 4u; k++) {
+                    let s = select(-spread, spread, (k & 1u) == 0u);
+                    let off = select(ty * s, tx * s, k < 2u);
+                    let dk = normalize(d + off);
+                    if (!shadowed_walk(o0, dk, span, use_coarse)) {
+                        let tap = select(
+                            vec3<f32>(1.0),
+                            translucent_transmit(o0, dk, span),
+                            walk.saw_translucent,
+                        );
+                        sum += 0.16 * tap;
+                    }
+                }
+                brick_coarse_t = BIG;
+                gt = sum;
+            }
+            rgb *= gt;
+            tinted = 1.0;
+        }
+    }
+    return vec4<f32>(rgb, tinted);
 }
 
 // The key light's ray's origin offset at the light pass's pixel beyond its shadow origin:

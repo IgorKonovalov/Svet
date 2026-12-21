@@ -1,8 +1,8 @@
 # ADR-0121: Translucent glass transmits coloured daylight and reflects sky and store light
 
-> **Status:** proposed
+> **Status:** accepted, 2026-12-21
 > **Date:** 2026-12-19
-> **Related plan(s):** [Plan 0155](../plans/0155-castle-daylight-glass-haze-shafts-and-interior-light.md)
+> **Related plan(s):** [Plan 0155](../plans/done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md)
 
 ## Context
 
@@ -43,4 +43,7 @@ Store transmitted sun and sky colour in the brick's static `rgb9e5` emissive wor
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above. Dated. Never rewrite the body.)_
+Accepted `2026-12-21` at Plan 0155's close (`0311bcde`, `+0` permanent knobs, `+0 B` world/mirror VRAM).
+
+- **Implementation refinements:** Shared `glass_tint(albedo, opacity)` lives in `common.wgsl` and `translucent_transmit`/`translucent_transmit_dist` in `walk.wgsl`; `HIT_TRANSLUCENT` is gated on `glass.entered` in `hit.wgsl`; `glass_reflected` adds opacity-weighted rough-glass diffuse scatter `(1 - R) * 0.28 * opacity * albedo * E_local / PI` and sunlit backlit forward scatter plus per-voxel antique density variation in shaded view so cave candle-lit panes and interior cathedral windows read naturally while dusk/midnight exterior glass stays dark; `sky_light.wgsl` applies a deterministic 4-tap frosted-glass cross (`0` cost off glass); `sun_half.wgsl` (`Portable`) carries RGB transmittance; and `bake::Store` sky visibility bytes use perceptual `sqrt(v)` encoding (`+0 B` VRAM) with continuous `f32` `sky_open`, 2-pass `sqrt`-space bilateral smoothing (`smooth_block_sky`), and `sqrt`-attenuated thin-sheet skylight transmission in `light.wgsl` to eliminate 8-voxel dark-interior quantization blobs.
+- **Paired shaft pass and follow-on plans:** Plan 0155's quarter-res `SkyLuts::shaft` pass (`+0.12 MB` Portable / `+0.26 MB` Floor) cleared every `docs/nfr.md` §2/§3 budget (RTX 3080 Floor Lighting `1.025–2.833 ms`, Denoise `0.988–1.183 ms`, Post `1.710–2.255 ms`, GPU sum `7.80–10.35 ms`; Rich `sky aerial` `2.452–2.754 ms`, GPU sum `8.495–11.529 ms`), while `sky aerial` read `1.417–1.926 ms` RTX Floor (over Plan 0155's initial `<= 0.15 ms` estimate, within §2's `2.6 ms` headroom). Approved Plan 0180 (ADR-0133) retires `SkyLuts::shaft` into a `0.40–0.75 ms` temporal 3D froxel pass, and approved Plan 0176 (ADR-0131) generalizes `glass_tint` to metric per-cm optical density and baked 6-face chromatic sky tint.

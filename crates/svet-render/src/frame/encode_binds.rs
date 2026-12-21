@@ -19,7 +19,7 @@ impl Frame {
         let hit_bind = self.binds.io_at(
             device,
             &self.pipes.hit.out_layout,
-            &[0, 1, 2, 5, 6, 7, 8],
+            &[0, 1, 2, 5, 6, 7, 8, 9],
             &[
                 Res::Tex(&t.hit_pos[c]),
                 Res::Tex(rec),
@@ -28,6 +28,7 @@ impl Frame {
                 Res::Buf(&self.baked.pool),
                 Res::Tex(self.far.hit_inputs()[0]),
                 Res::Tex(self.far.hit_inputs()[1]),
+                Res::Buf(&self.sky.irradiance),
             ],
         );
         // Clear the store's counters only while `COUNT_STORE` is enabled, or once when turned off.

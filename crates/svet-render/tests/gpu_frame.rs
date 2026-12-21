@@ -1023,14 +1023,14 @@ fn temporal_lossless_cuts_match_baseline_and_drop_store_reads() {
         "frame 2 reads {r2} for {non_sky} non-sky px"
     );
     if !svet_render::test_support::hardware_named() {
-        // Lavapipe baselines (accum, direct, pair, moments; Plan 0156 unified 3D sun walk and
-        // static far normals: frame 0 and still frame 1 match bit-for-bit with zero fade lag).
+        // Lavapipe baselines (accum, direct, pair, moments; Plan 0155 sky-byte sqrt codec,
+        // warm reveal fill and pair_step clamp: frame 0 and still frame 1 match bit-for-bit).
         assert_eq!(
             h0,
             [
-                0x3df8_20d7_e235_2f60,
+                0xd368_4a52_024e_de34,
                 0xb3aa_3104_df07_0329,
-                0x6bdf_7cc0_226f_c492,
+                0x3cd3_f270_9dc5_fad2,
                 0xeb12_f153_973c_d72d,
             ],
             "frame 0 outputs shifted"
@@ -1038,9 +1038,9 @@ fn temporal_lossless_cuts_match_baseline_and_drop_store_reads() {
         assert_eq!(
             h1,
             [
-                0x3df8_20d7_e235_2f60,
+                0xd368_4a52_024e_de34,
                 0xb3aa_3104_df07_0329,
-                0x6bdf_7cc0_226f_c492,
+                0x3cd3_f270_9dc5_fad2,
                 0xeb12_f153_973c_d72d,
             ],
             "frame 1 outputs shifted"
@@ -1048,9 +1048,9 @@ fn temporal_lossless_cuts_match_baseline_and_drop_store_reads() {
         assert_eq!(
             h2,
             [
-                0x38bb_d42e_c0d1_2b4e,
+                0x2ab3_58dc_83a7_868a,
                 0x47c8_5cc1_2581_b357,
-                0x25f1_32f2_27ea_0099,
+                0xf761_d9cd_44a0_9359,
                 0x5b31_1ecd_9a68_5a85,
             ],
             "frame 2 outputs shifted"
@@ -1162,16 +1162,16 @@ fn composite_precomputed_open_cam_and_flag_any_marks() {
         .find(|(n, _)| *n == "composite.wgsl")
         .expect("composite.wgsl is listed")
         .1;
-    let fast_open = "return max(open_hit, open_cam_view[view_of(vec2<u32>(px))]);";
+    let fast_open = "let cam_w = smoothstep(0.5, 0.9, open_cam_view[vi]);";
     assert_eq!(builtin.matches(fast_open).count(), 1);
-    let per_pixel_open = r#"let eye = params.views[view_of(vec2<u32>(px))].origin;
+    let per_pixel_open = r#"let eye = params.views[vi].origin;
     var open = 0.0;
     for (var i = 0u; i < 16u; i++) {
         let a = f32(i % 8u) * (PI / 4.0) + f32(i / 8u) * (PI / 8.0);
         let r = select(16.0, 32.0, i >= 8u);
         open += select(0.0, 1.0, above_column(eye + vec3<f32>(cos(a), sin(a), 0.0) * r));
     }
-    return max(open_hit, open / 16.0);"#;
+    let cam_w = smoothstep(0.5, 0.9, open / 16.0);"#;
     let ref_src = builtin.replacen(fast_open, per_pixel_open, 1);
     frame
         .reload_shaders(&ModuleOverrides::from([(

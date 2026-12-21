@@ -273,6 +273,17 @@ fn variance(@builtin(global_invocation_id) gid: vec3<u32>) {
             v = max(mm.y - mm.x * mm.x, 0.0);
         }
     }
+    // Analytical Bernoulli sampling variance floor for unbaked 1-ray `sky_cast` pixels
+    // (Plan 0155 Phase 4): keeps a-trous luminance edge-stopping from locking isolated
+    // single-sample sky spikes on dark unbaked interior walls after moments decay.
+    if (rec.found && mw.w < 1.5 && sky_on() && textureLoad(vis_in, px, 0).a > 0.5) {
+        let pair = textureLoad(pair_in, px, 0);
+        let n = max(pair.w, 1.0);
+        let p_eff = clamp(max(pair.x, 1.0 / n), 0.0, 0.99);
+        let l_sky = luminance(sky_open_by_normal_in(sky_e, rec.n) * exposure_now()) * light_ramp_far(rec);
+        let v_sky = l_sky * l_sky * p_eff * (1.0 - p_eff) / n;
+        v = max(v, v_sky);
+    }
     textureStore(filter_out, px, min(vec4<f32>(c, v), vec4<f32>(HDR_MAX)));
 }
 
