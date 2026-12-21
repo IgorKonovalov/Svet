@@ -123,6 +123,7 @@ slow-timeout = { period = "30s" }
 # overrides outrank every profile-level setting.
 [profile.ci]
 inherits = "gate"
+fail-fast = false
 
 [[profile.ci.overrides]]
 filter = 'all()'

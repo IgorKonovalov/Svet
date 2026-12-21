@@ -17,8 +17,10 @@ compiles against today's API.
 | [The runtime's parts](#the-runtimes-parts) | `svet-runtime` | `streamed` | `cargo run -p svet-runtime --example streamed` |
 
 The crates are not on crates.io yet; depend on the repository, as the
-[README](../README.md#use-it-as-a-library) shows. The API is 0.x: any minor may break it, and
-the [CHANGELOG](../CHANGELOG.md) lists every break with the call that takes its place.
+[README](../README.md#use-it-as-a-library) shows. For a visual map of how the crates, threads,
+GPU passes and runtime flows fit together, see [the architecture guide](architecture.md). The
+API is 0.x: any minor may break it, and the [CHANGELOG](../CHANGELOG.md) lists every break
+with the call that takes its place.
 
 ## The scale
 

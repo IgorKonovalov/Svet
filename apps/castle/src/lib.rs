@@ -128,6 +128,10 @@ pub const HILL_SITE: [i32; 2] = [-280, 680];
 /// Voxels of clear air a cleared site leaves around the castle's box on its sides and above it:
 /// 1 m.
 pub const CLEAR_MARGIN: i32 = 10;
+/// Extra vertical clearance above the crusader fortress's box so tall trees standing on high
+/// rim hills (up to ~675 voxels over the floor) never leave floating canopy tops above
+/// [`Site::clear_box`].
+pub const CLEAR_CEILING_EXTRA: i32 = 300;
 /// The clear box's bank on the hills ([`Site::clear_bank`]): the hill's highest over the
 /// floor at the site's edge (9.8 m) is left as a slope reaching 10 m in, which ends outside the
 /// glacis's toe (14 m in from the box's side).
@@ -184,16 +188,22 @@ impl Site {
     }
 
     /// The inclusive world box cleared to air: the fortress's box over the floor with
-    /// [`CLEAR_MARGIN`] on its sides and above; an empty box when the site clears nothing.
+    /// [`CLEAR_MARGIN`] on its sides and above (plus [`CLEAR_CEILING_EXTRA`] on the crusader
+    /// fortress so rim trees never overhang its ceiling); an empty box when the site clears
+    /// nothing.
     pub fn clear_box(&self) -> ([i32; 3], [i32; 3]) {
         if !self.clear {
             return ([1, 1, 1], [0, 0, 0]);
         }
         let m = CLEAR_MARGIN;
+        let top_extra = match self.fortress {
+            Fortress::Crusader => CLEAR_CEILING_EXTRA,
+            Fortress::Hall => 0,
+        };
         let (lo, hi) = (self.fortress.box_lo(), self.fortress.box_hi());
         (
             self.world([lo[0] - m, lo[1] - m, 0]),
-            self.world([hi[0] + m - 1, hi[1] + m - 1, hi[2] + m - 1]),
+            self.world([hi[0] + m - 1, hi[1] + m - 1, hi[2] + m + top_extra - 1]),
         )
     }
 

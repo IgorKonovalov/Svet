@@ -786,12 +786,17 @@ fn outdoor_world(args: &Args) -> Result<(VoxelCoord, Pending), String> {
             stream_over(args, hills, start)?
         }
     } else {
-        let forest = crate::trees::ForestSource::woods(
+        let exclude_xy = args.castle.then(|| {
+            let (lo, hi) = castle_site(args).clear_box();
+            ([lo[0], lo[1]], [hi[0], hi[1]])
+        });
+        let forest = crate::trees::ForestSource::woods_excluding(
             hills,
             trees,
             args.outdoor.woods(),
             workers,
             Vec::new(),
+            exclude_xy,
         );
         if vines {
             stream_over(args, vined(forest, args.seed), start)?

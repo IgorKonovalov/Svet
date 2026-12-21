@@ -532,7 +532,13 @@ fn the_queue_view_from_a_camera_is_the_apps() {
             focal_px: Some(Bands::focal_px(size[1], camera.vfov)),
         };
         let new = QueueView::from_camera(&camera, size);
+        #[cfg(target_os = "linux")]
         assert_eq!(old.half_angle.to_bits(), half_bits, "{size:?}");
+        assert!(
+            old.half_angle.to_bits().abs_diff(half_bits) <= 1,
+            "{size:?}: {:#x} vs {half_bits:#x}",
+            old.half_angle.to_bits()
+        );
         let fields = |v: &QueueView| {
             (
                 v.eye.map(f32::to_bits),

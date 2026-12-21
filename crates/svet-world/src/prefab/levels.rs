@@ -4,7 +4,7 @@
 use super::{BrickRef, PREFAB_BRICK_EDGE, Prefab};
 use crate::grow::SparseBricks;
 use crate::material::{AIR, MaterialId};
-use crate::mips::{MipRule, cube_level_at};
+use crate::mips::{MipRule, cube_level_at, majority};
 
 /// A tile's core edge in voxels.
 pub const LEVEL_TILE: i32 = 64;
@@ -63,6 +63,226 @@ fn writes_in(p: &Prefab, a: [i32; 3], b: [i32; 3]) -> bool {
         }
     }
     false
+}
+
+/// Reduces up to 8 `(material, written)` cells of a structural mip step: any solid child keeps
+/// the parent cell solid (majority of solid children, ties to lowest id) so 1-2 voxel roofs,
+/// walls and battlements never drop out; otherwise written air wins when at least as common as
+/// unwritten cells, and all-unwritten stays unwritten.
+#[inline]
+pub(crate) fn reduce_structural_cells(
+    solids: [MaterialId; 8],
+    solid_n: usize,
+    air_written: usize,
+    unwritten: usize,
+) -> Option<MaterialId> {
+    if solid_n > 0 {
+        Some(majority(solids))
+    } else if air_written > 0 && air_written >= unwritten {
+        Some(AIR)
+    } else {
+        None
+    }
+}
+
+/// Reduces one `FullBrick` (`sfb`, clipped to `src_len` voxels per axis) into octant `oct`
+/// (`4^3` cells) of destination brick `fb`, reporting every reduced cell through `note`.
+fn reduce_full_octant(
+    sfb: &super::FullBrick,
+    src_len: [u32; 3],
+    oct: [u32; 3],
+    fb: &mut super::FullBrick,
+    note: &mut impl FnMut((MaterialId, bool)),
+) {
+    let e = PREFAB_BRICK_EDGE;
+    let dst_len = src_len.map(|v| v.div_ceil(2));
+    for lz in 0..dst_len[2] {
+        let sz0 = lz * 2;
+        let has_z1 = sz0 + 1 < src_len[2];
+        let m0 = sfb.mask[sz0 as usize];
+        let m1 = if has_z1 {
+            sfb.mask[(sz0 + 1) as usize]
+        } else {
+            0
+        };
+        if (m0 | m1) == 0 {
+            note((AIR, false));
+            continue;
+        }
+        let dz = oct[2] * 4 + lz;
+        for ly in 0..dst_len[1] {
+            let sy0 = ly * 2;
+            let has_y1 = sy0 + 1 < src_len[1];
+            let dy = oct[1] * 4 + ly;
+            for lx in 0..dst_len[0] {
+                let sx0 = lx * 2;
+                let has_x1 = sx0 + 1 < src_len[0];
+                let mut solids = [AIR; 8];
+                let mut solid_n = 0usize;
+                let mut air_written = 0usize;
+                let mut unwritten = 0usize;
+                for dz_i in 0..=u32::from(has_z1) {
+                    let sz = sz0 + dz_i;
+                    let zmask = sfb.mask[sz as usize];
+                    let zrow = sz * 64;
+                    for dy_i in 0..=u32::from(has_y1) {
+                        let sy = sy0 + dy_i;
+                        let yshift = sy * 8;
+                        for dx_i in 0..=u32::from(has_x1) {
+                            let sx = sx0 + dx_i;
+                            let bit = yshift + sx;
+                            if (zmask >> bit) & 1 == 0 {
+                                unwritten += 1;
+                            } else {
+                                let m = sfb.voxels[(zrow + bit) as usize];
+                                if m != AIR {
+                                    solids[solid_n] = m;
+                                    solid_n += 1;
+                                } else {
+                                    air_written += 1;
+                                }
+                            }
+                        }
+                    }
+                }
+                match reduce_structural_cells(solids, solid_n, air_written, unwritten) {
+                    None => note((AIR, false)),
+                    Some(m) => {
+                        note((m, true));
+                        let dx = oct[0] * 4 + lx;
+                        let idx = ((dz * e + dy) * e + dx) as usize;
+                        fb.voxels[idx] = m;
+                        fb.mask[dz as usize] |= 1 << (dy * e + dx);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Halves `src` along every axis (rounded up) with [`reduce_structural_cells`], processing
+/// each destination `8^3` brick directly from its `<= 2^3` source bricks without per-voxel
+/// brick lookups.
+fn downsample_structural(src: &Prefab) -> Prefab {
+    let src_size = src.size();
+    let src_grid = src.grid();
+    let dst_size = src_size.map(|v| v.div_ceil(2));
+    let dst_grid = dst_size.map(|s| s.div_ceil(PREFAB_BRICK_EDGE));
+    let n = dst_grid.iter().map(|&g| g as usize).product::<usize>();
+    let mut bricks = Vec::with_capacity(n);
+    let mut full = Vec::new();
+    let e = PREFAB_BRICK_EDGE;
+    let mut fb = super::FullBrick {
+        voxels: [AIR; 512],
+        mask: [0; 8],
+    };
+
+    for dbz in 0..dst_grid[2] {
+        for dby in 0..dst_grid[1] {
+            for dbx in 0..dst_grid[0] {
+                let db = [dbx, dby, dbz];
+                let sbx_end = (db[0] * 2 + 2).min(src_grid[0]);
+                let sby_end = (db[1] * 2 + 2).min(src_grid[1]);
+                let sbz_end = (db[2] * 2 + 2).min(src_grid[2]);
+
+                // Fast path: all `<= 8` source bricks are uniform with the same `(m, w)`.
+                let mut seen: Option<(MaterialId, bool)> = None;
+                let mut all_uniform = true;
+                'uniform: for sbz in db[2] * 2..sbz_end {
+                    for sby in db[1] * 2..sby_end {
+                        for sbx in db[0] * 2..sbx_end {
+                            match src.brick([sbx, sby, sbz]) {
+                                BrickRef::Uniform(m, w) if seen.is_none_or(|s| s == (m, w)) => {
+                                    seen = Some((m, w));
+                                }
+                                _ => {
+                                    all_uniform = false;
+                                    break 'uniform;
+                                }
+                            }
+                        }
+                    }
+                }
+                if all_uniform {
+                    let (m, w) = seen.expect("non-empty source brick range");
+                    bricks.push(super::uniform_word(m, w));
+                    continue;
+                }
+
+                // Mixed: reduce each of the `<= 8` source bricks directly into its `4^3` octant.
+                fb.voxels = [AIR; 512];
+                fb.mask = [0; 8];
+                let mut first: Option<(MaterialId, bool)> = None;
+                let mut same = true;
+                let mut note = |v: (MaterialId, bool)| match first {
+                    None => first = Some(v),
+                    Some(f) if f != v => same = false,
+                    Some(_) => {}
+                };
+
+                for oz in 0..(sbz_end - db[2] * 2) {
+                    let sbz = db[2] * 2 + oz;
+                    let sz_len = (src_size[2] - sbz * e).min(e);
+                    let dz_len = sz_len.div_ceil(2);
+                    for oy in 0..(sby_end - db[1] * 2) {
+                        let sby = db[1] * 2 + oy;
+                        let sy_len = (src_size[1] - sby * e).min(e);
+                        let dy_len = sy_len.div_ceil(2);
+                        for ox in 0..(sbx_end - db[0] * 2) {
+                            let sbx = db[0] * 2 + ox;
+                            let sx_len = (src_size[0] - sbx * e).min(e);
+                            let dx_len = sx_len.div_ceil(2);
+                            match src.brick([sbx, sby, sbz]) {
+                                BrickRef::Uniform(_, false) => note((AIR, false)),
+                                BrickRef::Uniform(m, true) => {
+                                    note((m, true));
+                                    for lz in 0..dz_len {
+                                        let dz = oz * 4 + lz;
+                                        for ly in 0..dy_len {
+                                            let dy = oy * 4 + ly;
+                                            let row_base = (dz * e + dy) * e + ox * 4;
+                                            let bits = ((1u64 << dx_len) - 1) << (dy * e + ox * 4);
+                                            fb.mask[dz as usize] |= bits;
+                                            fb.voxels
+                                                [row_base as usize..(row_base + dx_len) as usize]
+                                                .fill(m);
+                                        }
+                                    }
+                                }
+                                BrickRef::Full(sfb) => {
+                                    reduce_full_octant(
+                                        sfb,
+                                        [sx_len, sy_len, sz_len],
+                                        [ox, oy, oz],
+                                        &mut fb,
+                                        &mut note,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                }
+                if same {
+                    let (m, w) = first.expect("a brick of the grid holds a cell");
+                    bricks.push(super::uniform_word(m, w));
+                } else {
+                    bricks.push(super::FULL | full.len() as u32);
+                    full.push(fb.clone());
+                }
+            }
+        }
+    }
+    super::Prefab::from_parts(dst_size, dst_grid, bricks, full)
+}
+
+/// Structural coarse mip levels `1..=3` of `p` in `p`'s local frame: level `n` covers `2^n`
+/// local voxels per cell with any-solid surface retention so thin architectural slabs stay
+/// watertight across every clip level.
+pub(super) fn structural_levels(p: &Prefab) -> [Prefab; 3] {
+    let l1 = downsample_structural(p);
+    let l2 = downsample_structural(&l1);
+    let l3 = downsample_structural(&l2);
+    [l1, l2, l3]
 }
 
 /// [`Prefab::levels`]: one tiled pass over each level's non-cubic `[sx, sy, sz]` box.
