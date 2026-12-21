@@ -3,12 +3,11 @@
 //!
 //! ```text
 //! cargo run --release -p flythrough --example world_budget -- --source outdoor --far 3,22 --trees none
-//! cargo run --release -p flythrough --example world_budget -- --source outdoor --far 3,22 \
-//!     --trees forest --leaf-fill 64
+//! cargo run --release -p flythrough --example world_budget -- --source outdoor --far 3,22 --trees forest
 //! ```
 //!
 //! Flags: `--far LEVELS,R` (clip levels 1 to `LEVELS`, radius `R` clip chunks; default 3,22),
-//! `--trees none|sparse|forest` (default none), `--leaf-fill N` (default the trees' `LEAF_FILL`),
+//! `--trees none|sparse|forest` (default none),
 //! `--spawn outside|inside|forest` (default
 //! forest with trees, outside without), `--eye X,Y[,LIFT]` (the eye at column `(X, Y)`, `LIFT`
 //! voxels over the surface there, default 300; overrides `--spawn`), `--threads N` (default

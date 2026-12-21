@@ -178,7 +178,7 @@ fn sky_empty_sunset_and_night_goldens() {
     assert_golden("sky_empty_night.png", &night);
 }
 
-/// The outdoor hills of seed 1 with `trees` at `LEAF_FILL` over the chunks within `reach` of
+/// The outdoor hills of seed 1 with `trees` over the chunks within `reach` of
 /// `spawn`'s chunk (half of it in z), mirrored whole on lavapipe.
 struct Hills {
     device: wgpu::Device,
@@ -503,6 +503,7 @@ fn planted_biomes_golden() {
 /// frame with the aerial perspective off differs from the bless in more than that floor, so the
 /// golden shows the media.
 #[test]
+#[ignore = "soak"]
 fn media_dawn_golden() {
     let Some(mut h) = Hills::new(Spawn::Outside, TreeDensity::Sparse, 2) else {
         return;

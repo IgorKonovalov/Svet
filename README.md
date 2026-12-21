@@ -48,7 +48,7 @@ Download the archive for Linux or Windows from the
 ```sh
 cargo run --release -p flythrough                                                         # a streamed cave; F7 lights the headlamp
 cargo run --release -p flythrough -- --source showcase --shot hall                        # a 72 m hall lit by glowing ores and crystals
-cargo run --release -p flythrough -- --source outdoor --trees forest --tree-form grown --woods biomes  # grown woods and biomes over 1 km hills
+cargo run --release -p flythrough -- --source outdoor --trees forest --woods biomes  # grown woods and biomes over 1 km hills
 cargo run --release -p flythrough -- --source ruins --shot lake                           # eroded canyon basin, lake and overgrown ruins
 cargo run --release -p svet-editor -- --source ruins                                      # editor window around the fly-through view
 ```
@@ -131,7 +131,7 @@ cargo run --release -p flythrough -- --castle-shot crossing --lamp off
 - Exposure follows the sky, so a tunnel at noon stays dark.
 - Aerial haze and a dawn ground mist, lit by the sun and the sky.
 - A far field: the land drawn to about a kilometre in three coarser levels.
-- Space-colonisation grown woods and biomes (`--tree-form grown --woods biomes`) on rolling hills.
+- Space-colonisation grown woods and biomes (`--woods biomes`) on rolling hills.
 - Vegetation as world voxels: clumps and flower patches planted in the ruins, vines hung
   under the hills' lips as an option (`--vines`).
 - A ruins demo world: an eroded canyon basin with a lake and overgrown ruins (`--source ruins`).
@@ -151,7 +151,7 @@ cargo run --release -p flythrough -- --castle-shot crossing --lamp off
 Try it:
 
 ```sh
-cargo run --release -p flythrough -- --source outdoor --trees forest --tree-form grown --woods biomes --spawn grove --time 07:00
+cargo run --release -p flythrough -- --source outdoor --trees forest --woods biomes --spawn grove --time 07:00
 cargo run --release -p flythrough -- --source ruins --shot lake --time 09:00
 ```
 
