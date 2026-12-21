@@ -64,6 +64,10 @@ tracy-client-sys = { workspace = true, optional = true }
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
 
+# Mach resident memory and rusage peak RSS on macOS (ADR-0130).
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+
 [dev-dependencies]
 flythrough = { path = ".", features = ["test-support"] }
 svet-render = { workspace = true, features = ["test-support"] }

@@ -1,7 +1,7 @@
-# The tester build (Plan 0068, ADR-0054): the launcher and the release fly-through for Linux and
-# Windows x86_64, each archive unpacked fresh and its binaries started before it is kept. A
-# `v*` tag attaches both archives to a GitHub Release; a manual run (workflow_dispatch) uploads
-# them as the run's artifacts only.
+# The tester build (Plan 0068, ADR-0054, ADR-0130): the launcher and the release fly-through for
+# Linux x86_64, Windows x86_64 and macOS (aarch64 and x86_64), each archive unpacked fresh and
+# its binaries started before it is kept. A `v*` tag attaches all archives to a GitHub Release;
+# a manual run (workflow_dispatch) uploads them as the run's artifacts only.
 #
 # Linux builds on the oldest Ubuntu image GitHub offers, so the glibc floor is as low as the
 # runners allow; the floor is printed and written into the archive's README. Its archive is
@@ -148,9 +148,96 @@ jobs:
           path: target/dist/*.zip
           if-no-files-found: error
 
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release
+      - name: Add the Intel macOS target
+        run: rustup target add x86_64-apple-darwin
+      - name: Build the release binaries (aarch64 and x86_64)
+        env:
+          SVET_COMMIT: ${{ github.sha }}
+        run: |
+          start=$(date +%s)
+          cargo build --release --locked --target aarch64-apple-darwin -p svet-tester -p flythrough
+          echo "aarch64 release build: $(( $(date +%s) - start )) s"
+          start=$(date +%s)
+          cargo build --release --locked --target x86_64-apple-darwin -p svet-tester -p flythrough
+          echo "x86_64 release build: $(( $(date +%s) - start )) s"
+          for bin in \
+            target/aarch64-apple-darwin/release/svet-tester \
+            target/aarch64-apple-darwin/release/flythrough \
+            target/x86_64-apple-darwin/release/svet-tester \
+            target/x86_64-apple-darwin/release/flythrough; do
+            echo "=== $bin ==="
+            otool -l "$bin" | grep -A 4 -E 'LC_BUILD_VERSION|LC_VERSION_MIN_MACOSX' || true
+          done
+      - name: Generate the third-party notices
+        run: |
+          cargo install --locked --features cli "cargo-about@$CARGO_ABOUT_VERSION"
+          cargo about generate --manifest-path apps/tester/Cargo.toml -c dist/about.toml \
+            dist/about.hbs -o target/THIRD-PARTY-NOTICES.txt
+      - name: Pack the archives
+        env:
+          SVET_COMMIT: ${{ github.sha }}
+        run: |
+          SVET_BIN_DIR=target/aarch64-apple-darwin/release \
+            scripts/package-tester.sh macos-aarch64 target/dist target/THIRD-PARTY-NOTICES.txt
+          SVET_BIN_DIR=target/x86_64-apple-darwin/release \
+            scripts/package-tester.sh macos-x86_64 target/dist target/THIRD-PARTY-NOTICES.txt
+      - name: Unpack fresh and start both archives
+        run: |
+          if ! /usr/bin/arch -x86_64 /usr/bin/true 2>/dev/null; then
+            softwareupdate --install-rosetta --agree-to-license
+          fi
+          # Move the checkout's assets away so both archives prove they resolve assets/ beside
+          # their own binaries.
+          mv "$GITHUB_WORKSPACE/apps/flythrough/assets" "$RUNNER_TEMP/source-assets"
+          for arch in aarch64 x86_64; do
+            echo "=== smoke check: macos-$arch ==="
+            fresh=$(mktemp -d)
+            tar -xzf target/dist/*-macos-"$arch".tar.gz -C "$fresh"
+            (
+              cd "$fresh"/svet-tester-*
+              ls -l
+              codesign -v ./svet-tester ./flythrough
+              if [ "$arch" = x86_64 ]; then
+                /usr/bin/arch -x86_64 ./svet-tester --system-json system.json > /dev/null
+                cat system.json
+                grep -q '"os": "macOS"' system.json
+                /usr/bin/arch -x86_64 ./flythrough --check-args --tester --path cave
+                /usr/bin/arch -x86_64 ./flythrough --library | tee library.txt
+              else
+                ./svet-tester --system-json system.json > /dev/null
+                cat system.json
+                grep -q '"os": "macOS"' system.json
+                ./flythrough --check-args --tester --path cave
+                ./flythrough --library | tee library.txt
+              fi
+              grep -q '^spider ' library.txt
+            )
+            rm -rf "$fresh"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: svet-tester-macos-aarch64
+          path: target/dist/*-macos-aarch64.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: svet-tester-macos-x86_64
+          path: target/dist/*-macos-x86_64.tar.gz
+          if-no-files-found: error
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, linux-check, windows]
+    needs: [linux, linux-check, windows, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
