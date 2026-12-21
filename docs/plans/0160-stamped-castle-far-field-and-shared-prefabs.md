@@ -12,34 +12,34 @@ Eliminate per-placement rotated `Prefab` cloning in `svet_world::StampedSource` 
 
 ## Context & decision
 
-Plan 0150 Phase 2 added a BVH fast path to `StampedSource` (`crates/svet-world/src/source.rs:325-342`) that delegates disjoint `coarse_chunk` queries to `self.base`, while intersecting castle clip chunks still fall back (`Args::coarse_path` disables `--far-field` under `--castle` and `--vox`, leaving flat haze behind `castle-skyline.webp` and keeping `castle-sun` out of `Scene::TESTER`). Meanwhile `StampedSource::new` (`source.rs:357`) and `WorldWriter::stamp` (`stamp.rs:447`) still materialise rotated `Prefab` copies per placement. Sharing `(Arc<Prefab>, Rot)` with lazy per-`(PrefabId, Rot)` coarse mip levels solves both memory scaling and instant `O(cells)` intersecting far-field composition in `svet-world`.
+Plan 0150 Phase 2 added a BVH fast path to `StampedSource::coarse_chunk` (`crates/svet-world/src/source.rs:475-511`) that delegates disjoint queries to `self.base`, while intersecting castle clip chunks still fall back to full-chunk generation (`Args::coarse_path` disables `--far-field` under `--castle` and `--vox`, leaving flat haze behind `castle-skyline.webp` and keeping `castle-sun` out of `Scene::TESTER` in `apps/flythrough/src/path.rs:117`). Meanwhile `StampedSource::new` (`source.rs:357`) and `World::stamp` (`stamp.rs:466,507`, via `WorldWriter::stamp` in `writer.rs:101`) still materialise rotated `Prefab` copies per placement even though `prefab::Turned` (`prefab.rs:857`) and `stamp::Voxels` (`stamp.rs:172-238`) already read `(Arc<Prefab>, Rot)` views directly. Sharing `Turned` placements (with `Arc`-backed `Prefab` brick slices) and lazy coarse prefab mip levels solves both memory scaling and instant `O(cells)` intersecting far-field composition in `svet-world`.
 
 - **Rejected:** downsampling 8–512 full `64^3` castle chunks at runtime for intersecting clip chunks (stalls `streaming the far ground` by seconds).
 - **Rejected:** majority-of-8 mip downsampling on thin architectural slabs (drops 1–2 voxel castle roofs and crenellations at levels `1..3`; surface/any-solid structural mip rules keep silhouettes watertight).
 
 ## Implementation phases
 
-### Phase 1: Shared `(Arc<Prefab>, Rot)` placements in `StampedSource` and `WorldWriter::stamp`
+### Phase 1: Shared `Turned` (`(Arc<Prefab>, Rot)`) placements in `StampedSource` and `WorldWriter::stamp`
 - **Owner skill:** dev
-- **What:** Store `(Arc<Prefab>, Rot)` on `StampedSource` placements and `World` pending placements instead of cloning rotated `Prefab` buffers per placement, mapping coordinates through `Rot::inverse()` on read while keeping chunk output bit-identical.
-- **Files touched:** `crates/svet-world/src/source.rs`, `crates/svet-world/src/stamp.rs`, `crates/svet-world/src/prefab.rs`, `crates/svet-world/tests/stamp.rs`
-- **Done when:** `StampedSource` with `1,000` rotated placements of one `64^3` prefab allocates `< 2 MiB` beyond the single `Arc<Prefab>` (`crates/svet-world/tests/stamp.rs`, `< 2 s`), `WorldWriter::stamp` past residency stores `Arc<Prefab>` without cloning brick buffers, and all existing `stamp` and `castle_vector` hashes remain bit-identical.
+- **What:** Store `prefab::Turned` (`(Arc<Prefab>, Rot)`) on `StampedSource` placements and `World` pending placements (with `Arc`-shared `Prefab` brick buffers) instead of materialising rotated `Prefab` copies per placement, blitting through `stamp::Voxels` while keeping chunk output bit-identical.
+- **Files touched:** `crates/svet-world/src/source.rs`, `crates/svet-world/src/stamp.rs`, `crates/svet-world/src/prefab.rs`, `crates/svet-world/src/writer.rs`, `crates/svet-world/src/log.rs`, `crates/svet-world/tests/cpu/stamp.rs`
+- **Done when:** `StampedSource` with `1,000` rotated placements of one `64^3` prefab allocates `< 2 MiB` beyond the single `Arc<Prefab>` (`crates/svet-world/tests/cpu/stamp.rs`, `< 2 s`), `WorldWriter::stamp` and `Op::Stamp` past residency store `Turned` without materialising rotated copies or cloning brick buffers, and all existing `stamp`, `castle_vector` and `castle_outdoor_vector` hashes (`apps/flythrough/tests/cpu/determinism.rs`) remain bit-identical.
 
-### Phase 2: Intersecting `StampedSource::coarse_chunk` and thin-roof silhouette preservation
+### Phase 2: Intersecting `StampedSource` / `ClearedSource` coarse path and thin-roof silhouettes
 - **Owner skill:** dev
-- **What:** Implement `StampedSource::coarse_chunk` and `coarse_halo` for placement-intersecting clip boxes by compositing cached coarse prefab levels over `self.base.coarse_chunk`, preserving 1–2 voxel architectural roofs and crenellations across levels `1..3`.
-- **Files touched:** `crates/svet-world/src/source.rs`, `crates/svet-world/src/prefab/levels.rs`, `crates/svet-world/src/mips.rs`, `crates/svet-world/tests/stamp.rs`, `apps/flythrough/tests/far_field_source.rs`
-- **Done when:** A 1-voxel solid roof slab over an enclosed room and the castle's curtain wall / spire battlements remain solid with zero sky holes at clip levels `1`, `2` and `3` (`crates/svet-world/tests/stamp.rs`, `< 2 s`), and `StampedSource::coarse_chunk` over the 66-placement fortress calls `self.base.chunk` `0` times (`far_field_source.rs`, `< 4 s`).
+- **What:** Implement `StampedSource` and `ClearedSource` `coarse_chunk` and `coarse_halo` for intersecting clip boxes by compositing cached coarse prefab levels over `base.coarse_chunk` without calling `base.chunk`, preserving 1–2 voxel architectural roofs and crenellations across levels `1..3`.
+- **Files touched:** `crates/svet-world/src/source.rs`, `crates/svet-world/src/prefab.rs`, `crates/svet-world/src/prefab/levels.rs`, `crates/svet-world/src/mips.rs`, `crates/svet-world/tests/cpu/stamp.rs`, `apps/flythrough/src/structures/mod.rs`, `apps/flythrough/tests/cpu/far_field_source.rs`
+- **Done when:** A 1-voxel solid roof slab over an enclosed room and the castle's curtain wall / spire battlements remain solid with zero sky holes at clip levels `1`, `2` and `3` (`crates/svet-world/tests/cpu/stamp.rs`, `< 2 s`), `ClearedSource::coarse_chunk` clears its banked air box and writes its stone `fill` box at levels `1..3`, and `StampedSource::coarse_chunk` over the 66-placement fortress calls `base.chunk` `0` times (`apps/flythrough/tests/cpu/far_field_source.rs`, `< 4 s`).
 
-### Phase 3: Enable `--far-field` under `--castle` / `--vox` and restore `castle-sun` to `svet-tester`
+### Phase 3: Clear overhanging castle trees, enable `--far-field` under `--castle` / `--vox`, and restore `castle-sun`
 - **Owner skill:** dev
-- **What:** Enable `Args::coarse_path` for `--castle` and `--vox` over coarse-capable base sources, restore `castle-sun` to `Scene::TESTER`, update `castle-skyline` in `docs/images/shots.json` with `--far-field on`, and verify in `gpu_far_field` and one live Linux check.
-- **Files touched:** `apps/flythrough/src/cli/parse.rs`, `apps/flythrough/src/scene.rs`, `apps/tester/src/`, `apps/flythrough/tests/gpu_far_field.rs`, `docs/images/shots.json`, `docs/images/castle-skyline.webp`, `docs/plans/logs/0160.md`
-- **Done when:** `flythrough --source outdoor --castle --far-field on` fills all three clip levels (`gpu_far_field` asserts nonzero level-1..3 hits past the fortress on lavapipe, `< 9 s`), `Scene::TESTER` includes `castle-sun` with air-path tests green (`< 3 s`), and `castle-skyline.webp` shows 1 km hills past the castle (`shoot-images.mjs --only castle-skyline`).
+- **What:** Raise the outdoor castle clear ceiling and exclude overhanging `ForestSurface` trees around `Site::hills`, enable `Args::coarse_path` for `--castle` and `--vox` over coarse-capable bases, restore `CastleSun` to `Scene::TESTER`, and refresh `castle-skyline` (`seed: 1`, `--settle-far`).
+- **Files touched:** `apps/castle/src/lib.rs`, `apps/flythrough/src/trees.rs`, `apps/flythrough/src/setup.rs`, `apps/flythrough/src/cli/parse.rs`, `apps/flythrough/src/cli/tests.rs`, `apps/flythrough/src/path.rs`, `apps/flythrough/tests/cpu/castle.rs`, `apps/flythrough/tests/cpu/path.rs`, `apps/flythrough/tests/gpu_far_field.rs`, `apps/tester/tests/cpu/run.rs`, `docs/images/shots.json`, `docs/images/castle-skyline.webp`, `docs/plans/logs/0160.md`
+- **Done when:** `--source outdoor --castle` on `seed 1` leaves zero floating canopy voxels above or straddling `Site::clear_box` (`apps/flythrough/tests/cpu/castle.rs`, `< 3 s`, keeping `castle_outdoor_vector` unchanged), `flythrough --source outdoor --castle --far-field on` fills all three clip levels (`gpu_far_field` asserts nonzero level-1..3 hits past the fortress on lavapipe, `< 9 s`), `Scene::TESTER` (`apps/flythrough/src/path.rs`) includes `castle-sun` (`7` scenes) with path and tester menu tests green (`< 3 s`), and `castle-skyline.webp` (`seed: 1`, `--settle-far`) shows 1 km hills past the castle (`shoot-images.mjs --only castle-skyline`, plus `--check` on `castle` / `castle-portal`).
 
 ### Phase 4: Owner window on `castle-skyline` and `castle-sun` far field
 - **Owner skill:** human
-- **What:** Inspect the `castle-skyline` rehearsal sheet and fly `--source outdoor --castle` (`skyline`, `approach`, `ward`) in a live Linux window verifying castle battlements and distant 1 km hills.
+- **What:** Inspect the `castle-skyline` rehearsal sheet and fly `--source outdoor --castle` (`skyline`, `approach`, `ward`) in a live Linux window verifying castle battlements, clean tree borders around the glacis, and distant 1 km hills.
 - **Files touched:** `docs/plans/logs/0160.md`
 - **Done when:** The owner confirms the hills past the castle fill smoothly with intact fortress silhouettes and approves `castle-skyline.webp`.
 
@@ -48,9 +48,8 @@ Plan 0150 Phase 2 added a BVH fast path to `StampedSource` (`crates/svet-world/s
 ```rust
 // illustrative: shared placement entry in crates/svet-world/src/source.rs
 struct PlacedPrefab {
-    prefab: Arc<Prefab>,
-    levels: [Prefab; CLIP_LEVELS as usize], // shared per unique (PrefabId, Rot)
-    rot: Rot,
+    turned: Turned, // (Arc<Prefab>, Rot)
+    levels: Arc<[Option<Prefab>; CLIP_LEVELS as usize]>, // cached per unique Prefab::id()
     lo: [i64; 3],
     hi: [i64; 3],
 }
@@ -62,7 +61,7 @@ struct PlacedPrefab {
 
 ## Risks & open questions
 
-- **`ClearedSource` under `--castle`:** `ClearedSource` carves an air box before `StampedSource` stamps the castle; implement `ClearedSource::coarse_chunk` alongside `StampedSource::coarse_chunk` so terrain inside the castle courtyard is cleared at clip levels `1..3` too!
+- **`ClearedSource` under `--castle` and `Plan 0159` giant trees:** `ClearedSource` (`apps/flythrough/src/structures/mod.rs:171`) carves a banked air box (`Site::clear_box` up to `w = 649`, `CLEAR_BANK = 100`) and fills a stone plinth box before `StampedSource` stamps the castle, while `ForestSource` plants `575`-voxel giant trees (`~170`-voxel crown reach) *under* `ClearedSource` on rim hills up to `w = +98` (`98 + 575 = 673 > 649`), leaving floating canopy tops or sliced overhanging limbs (`docs/backlog/world-and-streaming.md`, 2026-12-21). Phase 2 implements `ClearedSource::{coarse_chunk, coarse_halo}` for clip levels `1..3`, and Phase 3 both raises the clear ceiling past the tallest hill + giant tree and excludes tree axes from `ForestSurface` within the castle clear box plus per-layer crown reach when `--castle` is active.
 
 ## What this plan does NOT do
 
@@ -79,14 +78,15 @@ struct PlacedPrefab {
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-21 | architect | 1–3 | Pre-lane drift check: updated `tests/cpu/` and `Scene::TESTER` (`apps/flythrough/src/path.rs`) paths, noted existing `prefab::Turned` / `stamp::Voxels`, placed `ClearedSource` coarse path in `apps/flythrough/src/structures/mod.rs`, and added castle clear-ceiling + `ForestSurface` tree-overhang exclusion so `seed: 1` `castle-skyline` has zero floating canopy fragments. |
 
 ## Implementation log
 
 | phase | owner | state |
 |---|---|---|
-| 1: Shared `(Arc<Prefab>, Rot)` placements in `StampedSource` and `WorldWriter::stamp` | dev | not started |
-| 2: Intersecting `StampedSource::coarse_chunk` and thin-roof silhouette preservation | dev | not started |
-| 3: Enable `--far-field` under `--castle` / `--vox` and restore `castle-sun` to `svet-tester` | dev | not started |
+| 1: Shared `Turned` (`(Arc<Prefab>, Rot)`) placements in `StampedSource` and `WorldWriter::stamp` | dev | not started |
+| 2: Intersecting `StampedSource` / `ClearedSource` coarse path and thin-roof silhouettes | dev | not started |
+| 3: Clear overhanging castle trees, enable `--far-field` under `--castle` / `--vox`, and restore `castle-sun` | dev | not started |
 | 4: Owner window on `castle-skyline` and `castle-sun` far field | human | not started |
 
 ### Notes
