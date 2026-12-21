@@ -21,7 +21,7 @@
 use crate::coords::{BRICK_EDGE, CHUNK_EDGE, VoxelCoord};
 use crate::edit::EditError;
 use crate::fixed::{FIXED_ONE, Fixed3};
-use crate::material::{AIR, MaterialId};
+use crate::material::{AIR, MaterialId, MaterialTable};
 use crate::store::World;
 use crate::store::{ChunkReader, read};
 
@@ -96,7 +96,8 @@ enum Cell {
 }
 
 impl World {
-    /// The first non-air voxel the ray `origin + dir * t / 256`, `0 <= t <= max_t`, enters.
+    /// The first solid (non-air, non-[`MaterialFlags::LIQUID`](crate::MaterialFlags::LIQUID))
+    /// voxel the ray `origin + dir * t / 256`, `0 <= t <= max_t`, enters.
     /// Refused with [`EditError::OutOfRange`] when the origin or the ray's reach lies outside
     /// the world's [`WorldLimits`](crate::WorldLimits) (`Coord`, `RayLength`).
     pub fn raycast(
@@ -136,6 +137,8 @@ impl World {
     /// The walk of [`World::raycast_exact`] and the cells it looked at.
     fn raycast_walk(&self, origin: Fixed3, dir: [i64; 3], max_t: i64) -> (Option<ExactHit>, u64) {
         let map = read(&self.store.chunks);
+        let mats = read(&self.materials);
+        let has_liquid = mats.has_liquid();
         let mut reader = ChunkReader::new(&map);
         let mut steps = 0;
         let o = origin.0.map(i128::from);
@@ -150,7 +153,7 @@ impl World {
             }
             let v = voxel_at(o, d, num, den);
             steps += 1;
-            let size = match cell(&mut reader, v) {
+            let size = match cell(&mut reader, &mats, has_liquid, v) {
                 Cell::Solid(material) => {
                     let hit = ExactHit {
                         hit: Hit {
@@ -285,8 +288,9 @@ fn material_cell(reader: &mut ChunkReader<'_>, v: [i64; 3]) -> (MaterialId, i64)
     }
 }
 
-/// The material at `v` if solid, else the edge of the empty cell to skip.
-fn cell(reader: &mut ChunkReader<'_>, v: [i64; 3]) -> Cell {
+/// The material at `v` if solid (non-air and non-liquid), else the edge of the empty cell
+/// to skip. Uniform `LIQUID` bricks skip as 8³ cells just like uniform air bricks.
+fn cell(reader: &mut ChunkReader<'_>, mats: &MaterialTable, has_liquid: bool, v: [i64; 3]) -> Cell {
     // Beyond the i32 lattice no chunk can be resident.
     let [Ok(x), Ok(y), Ok(z)] = v.map(i32::try_from) else {
         return Cell::Empty(i64::from(CHUNK_EDGE));
@@ -296,15 +300,21 @@ fn cell(reader: &mut ChunkReader<'_>, v: [i64; 3]) -> Cell {
         return Cell::Empty(i64::from(CHUNK_EDGE));
     };
     let brick = chunk.brick(v.brick_slot());
-    if !brick.is_full() && brick.get(0) == AIR {
-        return Cell::Empty(i64::from(BRICK_EDGE));
+    if !brick.is_full() {
+        let m = brick.get(0);
+        if m == AIR || (has_liquid && mats.is_liquid(m)) {
+            return Cell::Empty(i64::from(BRICK_EDGE));
+        }
+        return Cell::Solid(m);
     }
     if brick.block_clear(local(v)) {
         return Cell::Empty(2);
     }
-    match brick.get(v.index_in_brick()) {
-        AIR => Cell::Empty(1),
-        m => Cell::Solid(m),
+    let m = brick.get(v.index_in_brick());
+    if m == AIR || (has_liquid && mats.is_liquid(m)) {
+        Cell::Empty(1)
+    } else {
+        Cell::Solid(m)
     }
 }
 

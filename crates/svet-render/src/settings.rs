@@ -250,6 +250,10 @@ pub struct RenderSettings {
     /// ([`crate::sky::Sky::haze`], [`crate::sky::Sky::mist`]) applied; `Live`. Every profile
     /// turns it on; a [`crate::Frame`] starts with it off, so a frame renders as without it.
     pub aerial: bool,
+    /// How optical liquid surfaces compute their Fresnel reflection (ADR-0029); `Live`.
+    /// `Portable` uses `Sky`, `Floor`/`Performance`/`High` use `CoarseTrace`, and `Rich` uses
+    /// `FullTrace`.
+    pub water_reflection: WaterReflection,
 }
 
 impl Default for RenderSettings {
@@ -371,6 +375,7 @@ impl RenderSettings {
             bloom_knee: crate::frame::DEFAULT_BLOOM_KNEE,
             bloom_strength: crate::frame::DEFAULT_BLOOM_STRENGTH,
             aerial: true,
+            water_reflection: WaterReflection::CoarseTrace,
         };
         match p {
             Profile::Floor => floor,
@@ -384,6 +389,7 @@ impl RenderSettings {
                 let mut s = floor;
                 s.output_hint = Some([1280, 720]);
                 s.bloom_levels = 0;
+                s.water_reflection = WaterReflection::Sky;
                 s.look.translucent_layers = 2;
                 s.light_cap = 4;
                 s.lighting.lamp_bounce = false;
@@ -410,6 +416,7 @@ impl RenderSettings {
                 let mut s = floor;
                 s.color.ao_ramp = true;
                 s.bloom_levels = 5;
+                s.water_reflection = WaterReflection::FullTrace;
                 s
             }
         }
@@ -501,6 +508,7 @@ impl RenderSettings {
         ("bloom_knee", Live),
         ("bloom_strength", Live),
         ("aerial", Live),
+        ("water_reflection", Live),
     ];
 
     /// Each `set_*` of the crate (public or behind [`crate::Frame::apply_settings`]) that sets a field, and the fields it sets: a name, or a
@@ -535,6 +543,7 @@ impl RenderSettings {
         ("set_bloom_knee", &["bloom_knee"]),
         ("set_bloom_strength", &["bloom_strength"]),
         ("set_aerial", &["aerial"]),
+        ("set_water_reflection", &["water_reflection"]),
     ];
 
     /// Each `pub fn set_*` of the crate that is not a setting, and why.
@@ -563,6 +572,10 @@ impl RenderSettings {
         (
             "set_sky",
             "a per-frame input: the game's sky, its bodies moved by the game's clock",
+        ),
+        (
+            "set_liquid",
+            "a per-frame input: the metric Gerstner wave field driven by the app clock (ADR-0029)",
         ),
         (
             "set_sky_multiscatter",
@@ -834,6 +847,11 @@ impl RenderSettings {
             "bloom_strength" => s.bloom_strength *= 2.0,
             "bake_thread" => flip(&mut s.bake_thread),
             "aerial" => flip(&mut s.aerial),
+            "water_reflection" => other(
+                &mut s.water_reflection,
+                WaterReflection::CoarseTrace,
+                WaterReflection::Sky,
+            ),
             _ => return None,
         }
         Some(s)

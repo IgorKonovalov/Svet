@@ -436,15 +436,16 @@ pub(super) fn clear_level_store_tile(
 }
 
 /// One clip chunk's column sheet: a uniform opaque clip chunk stores a single top voxel height
-/// with zero heap allocation; a `Cells` clip chunk holds a 32 x 32 top-height sheet.
+/// and material id with zero heap allocation; a `Cells` clip chunk holds a 32 x 32 top-height
+/// sheet plus (on liquid worlds only) that opaque cell's `MaterialId`.
 pub(super) enum ClipSheet {
-    Uniform(i32),
-    Cells(Box<[i32; SHEET_CELLS]>),
+    Uniform(i32, u16),
+    Cells(Box<[i32; SHEET_CELLS]>, Option<Box<[u16; SHEET_CELLS]>>),
 }
 
 /// A clip chunk of level `k` at chunk height `z`: per map cell (two level cells an edge, x
-/// fastest) the highest opaque cell's top voxel's z, absolute; `None` when no cell is opaque.
-/// A uniform solid chunk's every texel is its top voxel's.
+/// fastest) the highest opaque cell's top voxel's z, absolute, and (when `flags.has_liquid`)
+/// that cell's material id; `None` when no cell is opaque.
 pub(super) fn clip_sheet(
     k: u8,
     z: i32,
@@ -455,17 +456,22 @@ pub(super) fn clip_sheet(
     let base = z * 64 * cell;
     match chunk {
         svet_world::lod::ClipChunk::Uniform(m) => {
-            flags.opaque[usize::from(*m)].then_some(ClipSheet::Uniform(base + 64 * cell - 1))
+            flags.opaque[usize::from(*m)].then_some(ClipSheet::Uniform(base + 64 * cell - 1, *m))
         }
         svet_world::lod::ClipChunk::Cells(ch) => {
-            let s = full_sheet(ch.bricks(), flags)?;
+            let (s, mat) = if flags.has_liquid {
+                let (s, m) = full_sheet_with_mat(ch.bricks(), flags)?;
+                (s, Some(m))
+            } else {
+                (full_sheet(ch.bricks(), flags)?, None)
+            };
             let mut out = Box::new([COLUMN_NONE; SHEET_CELLS]);
             for (o, &t) in out.iter_mut().zip(s.iter()) {
                 if t != SHEET_NONE {
                     *o = base + (i32::from(t) + 1) * cell - 1;
                 }
             }
-            Some(ClipSheet::Cells(out))
+            Some(ClipSheet::Cells(out, mat))
         }
     }
 }
@@ -476,44 +482,91 @@ fn empty_tile_version() -> u64 {
     *VER.get_or_init(|| texels_version(&[COLUMN_NONE; SHEET_CELLS]))
 }
 
+/// Hash of both height and top-material tiles on liquid worlds so material-only changes flush
+/// `level_materials` too.
+fn texels_and_mats_version(texels: &[i32; SHEET_CELLS], mats: &[u16; SHEET_CELLS]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    texels.hash(&mut h);
+    mats.hash(&mut h);
+    h.finish().max(1)
+}
+
 /// Merges a clip column's sheets (ordered by ascending chunk height `z`) into `tile`, top-down
 /// with early-out once every cell is covered: returns `(texels_version, max_top)`. Because each
 /// higher chunk's non-[`COLUMN_NONE`] texel strictly exceeds any lower chunk's, top-down fill
-/// is bit-identical to taking the maximum across all sheets.
+/// is bit-identical to taking the maximum across all sheets. On liquid worlds (`mat_tile` is
+/// `Some`), fills the matching top opaque material ids alongside `tile`.
 pub(super) fn merge_level_tile<'a>(
     sheets: impl DoubleEndedIterator<Item = &'a ClipSheet>,
     tile: &mut [i32; SHEET_CELLS],
+    mut mat_tile: Option<&mut [u16; SHEET_CELLS]>,
 ) -> (u64, i32) {
     let mut any = false;
     let mut open = SHEET_CELLS;
     let mut high = COLUMN_NONE;
     tile.fill(COLUMN_NONE);
+    if let Some(m) = mat_tile.as_deref_mut() {
+        m.fill(0);
+    }
     for sheet in sheets.rev() {
         if open == 0 {
             break;
         }
         match sheet {
-            ClipSheet::Uniform(top) => {
+            ClipSheet::Uniform(top, mat) => {
                 if !any {
                     tile.fill(*top);
-                    return (texels_version(tile), *top);
+                    if let Some(m) = mat_tile.as_deref_mut() {
+                        m.fill(*mat);
+                    }
+                    let ver = match mat_tile.as_deref() {
+                        Some(m) => texels_and_mats_version(tile, m),
+                        None => texels_version(tile),
+                    };
+                    return (ver, *top);
                 }
-                for t in tile.iter_mut() {
-                    if *t == COLUMN_NONE {
-                        *t = *top;
+                if let Some(m) = mat_tile.as_deref_mut() {
+                    for (t, mt) in tile.iter_mut().zip(m.iter_mut()) {
+                        if *t == COLUMN_NONE {
+                            *t = *top;
+                            *mt = *mat;
+                        }
+                    }
+                } else {
+                    for t in tile.iter_mut() {
+                        if *t == COLUMN_NONE {
+                            *t = *top;
+                        }
                     }
                 }
                 high = high.max(*top);
                 any = true;
                 break;
             }
-            ClipSheet::Cells(s) => {
-                for (t, &v) in tile.iter_mut().zip(s.iter()) {
-                    if *t == COLUMN_NONE && v != COLUMN_NONE {
-                        *t = v;
-                        high = high.max(v);
-                        open -= 1;
-                        any = true;
+            ClipSheet::Cells(s, sm) => {
+                if let (Some(m), Some(sm)) = (mat_tile.as_deref_mut(), sm.as_deref()) {
+                    for ((t, mt), (&v, &mv)) in tile
+                        .iter_mut()
+                        .zip(m.iter_mut())
+                        .zip(s.iter().zip(sm.iter()))
+                    {
+                        if *t == COLUMN_NONE && v != COLUMN_NONE {
+                            *t = v;
+                            *mt = mv;
+                            high = high.max(v);
+                            open -= 1;
+                            any = true;
+                        }
+                    }
+                } else {
+                    for (t, &v) in tile.iter_mut().zip(s.iter()) {
+                        if *t == COLUMN_NONE && v != COLUMN_NONE {
+                            *t = v;
+                            high = high.max(v);
+                            open -= 1;
+                            any = true;
+                        }
                     }
                 }
             }
@@ -522,7 +575,11 @@ pub(super) fn merge_level_tile<'a>(
     if !any {
         (empty_tile_version(), COLUMN_NONE)
     } else {
-        (texels_version(tile), high)
+        let ver = match mat_tile.as_deref() {
+            Some(m) => texels_and_mats_version(tile, m),
+            None => texels_version(tile),
+        };
+        (ver, high)
     }
 }
 
@@ -598,15 +655,17 @@ impl LevelColumnCache {
         }
     }
 
-    /// Flushes `col` of `level`, calling `write_tile` only when the merged top texels differ
-    /// from what `level_columns` already holds at `col`'s wrapped slot.
+    /// Flushes `col` of `level`, calling `write_tile` only when the merged top texels (and, on
+    /// liquid worlds when `track_mats` is set, top materials) differ from what the GPU already
+    /// holds at `col`'s wrapped slot.
     pub(super) fn flush_column<'a>(
         &mut self,
         level: u8,
         col: [i32; 2],
         mark_changed: bool,
+        track_mats: bool,
         sheets: impl DoubleEndedIterator<Item = &'a ClipSheet>,
-        mut write_tile: impl FnMut(&[i32; SHEET_CELLS]),
+        mut write_tile: impl FnMut(&[i32; SHEET_CELLS], Option<&[u16; SHEET_CELLS]>),
     ) -> LevelColumnFlush {
         let idx = self.slot(level, col);
         let same_col = self.slot_col[idx] == Some(col);
@@ -620,12 +679,14 @@ impl LevelColumnCache {
             };
         }
         let mut tile = [COLUMN_NONE; SHEET_CELLS];
-        let (version, high) = merge_level_tile(sheets, &mut tile);
+        let mut mat_tile = [0u16; SHEET_CELLS];
+        let (version, high) =
+            merge_level_tile(sheets, &mut tile, track_mats.then_some(&mut mat_tile));
         self.slot_col[idx] = Some(col);
         self.slot_sheets_dirty[idx] = false;
         let wrote_tile = self.slot_version[idx] != version;
         if wrote_tile {
-            write_tile(&tile);
+            write_tile(&tile, track_mats.then_some(&mat_tile));
             self.slot_version[idx] = version;
         }
         self.slot_high[idx] = high;
@@ -907,6 +968,50 @@ pub(super) fn full_sheet(bricks: &[Brick], flags: &super::slot::MaterialFlags) -
         |i| &bricks[i],
         |b| opaque_layers(b, &flags.opaque, |p| flags.glass_of(p)),
     )
+}
+
+/// Like [`full_sheet`], also recording the `MaterialId` of the highest opaque cell per map
+/// cell (used on liquid worlds for far-field lakebed and cliff-reflection material lookups).
+fn full_sheet_with_mat(
+    bricks: &[Brick],
+    flags: &super::slot::MaterialFlags,
+) -> Option<(Sheet, Box<[u16; SHEET_CELLS]>)> {
+    let mut sheet: Sheet = Box::new([SHEET_NONE; SHEET_CELLS]);
+    let mut mats: Box<[u16; SHEET_CELLS]> = Box::new([0u16; SHEET_CELLS]);
+    let mut any = false;
+    for by in 0..8usize {
+        for bx in 0..8usize {
+            let mut covered = 0u64;
+            for bz in (0..8usize).rev() {
+                if covered == u64::MAX {
+                    break;
+                }
+                let b = &bricks[bx + 8 * (by + 8 * bz)];
+                let l = opaque_layers(b, &flags.opaque, |p| flags.glass_of(p));
+                for z in (0..8usize).rev() {
+                    let mut new = l[z] & !covered;
+                    if new == 0 {
+                        continue;
+                    }
+                    covered |= new;
+                    any = true;
+                    let t = (bz * 8 + z) as u8;
+                    while new != 0 {
+                        let bit = new.trailing_zeros() as usize;
+                        new &= new - 1;
+                        let (x, y) = (bx * 8 + bit % 8, by * 8 + bit / 8);
+                        let (mx, my) = (x as i32 / COLUMN_CELL, y as i32 / COLUMN_CELL);
+                        let k = (mx + COLUMN_CELLS * my) as usize;
+                        if sheet[k] == SHEET_NONE || sheet[k] < t {
+                            sheet[k] = t;
+                            mats[k] = b.get(bit + 64 * z);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    any.then_some((sheet, mats))
 }
 
 fn sheet_of<'a>(

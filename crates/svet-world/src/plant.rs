@@ -838,6 +838,10 @@ impl Sink for Halo {
 }
 
 impl<S: WorldSource, P: Planting> WorldSource for PlantedSource<S, P> {
+    fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
+        self.inner.water_tint(chunk_xy)
+    }
+
     fn chunk(&self, coord: ChunkCoord, out: &mut Chunk) {
         self.inner.chunk(coord, out);
         self.plant_chunk(coord, out);

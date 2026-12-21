@@ -55,7 +55,9 @@ impl World {
             return Ok(RemoveResult::default());
         }
         let mats = read(&self.materials);
-        let spare = |m: MaterialId| mats.is_indestructible(m);
+        let has_liquid = mats.has_liquid();
+        let is_liquid = |m: MaterialId| has_liquid && mats.is_liquid(m);
+        let spare = |m: MaterialId| mats.is_indestructible(m) || is_liquid(m);
         let carved = |m: MaterialId| m != AIR && !spare(m);
 
         // Scan every column first, so a non-resident chunk fails the op before any write.
@@ -73,7 +75,7 @@ impl World {
                 }
             }
             let Some(lowest) = lowest else { continue };
-            stage.column(&snap, &mut reader, *xy, n, lowest, &spare)?;
+            stage.column(&snap, &mut reader, *xy, n, lowest, &spare, &is_liquid)?;
         }
 
         let mut compose = Compose::<B>::new(&snap, &spare);
@@ -115,9 +117,11 @@ impl World {
         }
         let placed = stage.write(
             &snap,
+            &mats,
             &mut reader,
             &mut compose,
             &spare,
+            &is_liquid,
             &mut touched,
             &mut removed,
         );

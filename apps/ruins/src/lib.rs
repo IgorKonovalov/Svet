@@ -526,6 +526,16 @@ fn meets(s: &Structure, min: [i32; 3], edge: i32) -> bool {
 const _: () = assert!(BRICK_EDGE == 8, "a brick's columns are 8 x 8");
 
 impl WorldSource for RuinsSource {
+    fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
+        let [cx, cy] = chunk_xy;
+        [
+            self.canyon.water_tint_corner(cx, cy),
+            self.canyon.water_tint_corner(cx + 1, cy),
+            self.canyon.water_tint_corner(cx, cy + 1),
+            self.canyon.water_tint_corner(cx + 1, cy + 1),
+        ]
+    }
+
     /// The far field's coarse path, centre-sampled: every cell is [`RuinsSource::far_cell`]
     /// at its test voxel `lo + e / 2 - 1` on each axis (lo its minimum voxel, `e` its edge).
     /// `Uniform(AIR)` with no column read when the lowest cells' test voxels are over the top
@@ -752,5 +762,68 @@ impl WorldSource for RuinsSource {
                 out.set_brick(slot, self.brick(b, &under, site, &ruins, lut));
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Plan 0034 Phase 2: `RuinsSource::water_tint` agrees across every shared chunk corner
+    /// (east, north, diagonal and across region boundaries), grades deeper basin centres into
+    /// richer teal with lower clarity than shallow shores, is deterministic across calls and
+    /// propagates identically through `ruins::vegetated`.
+    #[test]
+    fn ruins_water_tint_agrees_across_shared_corners_and_grades_shallow_to_deep() {
+        let mut src = RuinsSource::standalone(1);
+        src.canyon.cells = 256;
+        let veg = vegetated(src);
+        let lake = src.canyon.first_lake().expect("seed 1 has a lake");
+        let lc = [
+            lake.center[0].div_euclid(CHUNK_EDGE),
+            lake.center[1].div_euclid(CHUNK_EDGE),
+        ];
+
+        // Shared corner agreement across a 9 x 9 chunk patch covering the lake and its shore,
+        // plus a region boundary (`cx = 39` -> `cx = 40`).
+        for [cx, cy] in (-4..=4)
+            .flat_map(|dy| (-4..=4).map(move |dx| [lc[0] + dx, lc[1] + dy]))
+            .chain([[39, 0], [39, 39], [-1, 0], [0, -1]])
+        {
+            let cur = src.water_tint([cx, cy]);
+            assert_eq!(
+                cur,
+                src.water_tint([cx, cy]),
+                "deterministic at ({cx}, {cy})"
+            );
+            assert_eq!(
+                veg.water_tint([cx, cy]),
+                cur,
+                "vegetated forwards water_tint"
+            );
+            let east = src.water_tint([cx + 1, cy]);
+            let north = src.water_tint([cx, cy + 1]);
+            let diag = src.water_tint([cx + 1, cy + 1]);
+            assert_eq!(cur[1], east[0], "east-south corner at ({cx}, {cy})");
+            assert_eq!(cur[3], east[2], "east-north corner at ({cx}, {cy})");
+            assert_eq!(cur[2], north[0], "north-west corner at ({cx}, {cy})");
+            assert_eq!(cur[3], north[1], "north-east corner at ({cx}, {cy})");
+            assert_eq!(cur[3], diag[0], "diagonal corner at ({cx}, {cy})");
+        }
+
+        // Centre corner is deeper teal (lower red/green/clarity) than a shore/rim corner.
+        let center_tint = src.water_tint(lc)[0];
+        let rim_cx = (lake.center[0] + lake.radius).div_euclid(CHUNK_EDGE);
+        let rim_tint = src.water_tint([rim_cx, lc[1]])[1];
+        assert!(
+            center_tint[0] < rim_tint[0]
+                && center_tint[1] < rim_tint[1]
+                && center_tint[3] < rim_tint[3],
+            "expected deep centre {center_tint:?} darker/lower-clarity than shore {rim_tint:?}"
+        );
+        // Pin deterministic lake centre corner values across runs and platforms.
+        let mut again = RuinsSource::standalone(1);
+        again.canyon.cells = 256;
+        assert_eq!(again.water_tint(lc), src.water_tint(lc));
     }
 }

@@ -79,10 +79,11 @@ impl Snapshot {
 
     /// Voxels below `z` (exclusive) in column `(x, y)` that are free to fall into, counted down
     /// to the first solid voxel outside the region that does not yield, at most `max`. A
-    /// region voxel is free unless `spare` holds for its material (a voxel the op leaves in
-    /// place); a voxel outside the region is free when it is air or `yields` says it yields
+    /// region voxel is free unless `spare` holds for its material (and it is not `LIQUID`); a
+    /// voxel outside the region is free when it is air, `LIQUID`, or `yields` says it yields
     /// (no voxel does when `yields` is `None`). Fails with the chunk of the first non-resident
     /// voxel reached.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn gap_below(
         &self,
         reader: &mut ChunkReader<'_>,
@@ -90,6 +91,7 @@ impl Snapshot {
         z: i32,
         max: i32,
         spare: &impl Fn(MaterialId) -> bool,
+        is_liquid: &impl Fn(MaterialId) -> bool,
         mut yields: Option<&mut Yield<'_>>,
     ) -> Result<i32, ChunkCoord> {
         let mut gap = 0;
@@ -102,14 +104,15 @@ impl Snapshot {
             let span = (top.rem_euclid(BE) + 1).min(max - gap);
             let brick = match self.packed.get(&CellKey(cell)) {
                 Some(b) => match b {
-                    Brick::Uniform(m) if !spare(*m) => {
+                    Brick::Uniform(m) if !spare(*m) || is_liquid(*m) => {
                         gap += span;
                         continue;
                     }
                     Brick::Uniform(_) => break,
                     full @ Brick::Full(_) => {
                         for k in 0..span {
-                            if spare(full.get(index_of([x, y, top - k]))) {
+                            let m = full.get(index_of([x, y, top - k]));
+                            if spare(m) && !is_liquid(m) {
                                 return Ok(gap);
                             }
                             gap += 1;
@@ -121,6 +124,7 @@ impl Snapshot {
             };
             let mut free = |m: MaterialId| {
                 m == AIR
+                    || is_liquid(m)
                     || yields
                         .as_deref_mut()
                         .is_some_and(|y| y.yields(cell, brick, m))
@@ -194,19 +198,27 @@ impl<'t> Yield<'t> {
 }
 
 impl Snapshot {
-    /// Whether voxel `v` is air once the region's solid voxels are carved: a region voxel is
-    /// unless `spare` holds for its material; another is when the world holds air there. A
-    /// voxel in a chunk that is not resident is not.
+    /// Whether voxel `v` is free (air or `LIQUID`) once the region's solid voxels are carved:
+    /// a region voxel is unless `spare` holds for its material (and it is not `LIQUID`);
+    /// another is when the world holds air or `LIQUID` there. A voxel in a chunk that is not
+    /// resident is not.
     pub(super) fn air_after_carve(
         &self,
         reader: &mut ChunkReader<'_>,
         v: [i32; 3],
         spare: &impl Fn(MaterialId) -> bool,
+        is_liquid: &impl Fn(MaterialId) -> bool,
     ) -> bool {
         let cell = cell_of(v);
         match self.packed.get(&CellKey(cell)) {
-            Some(b) => !spare(b.get(index_of(v))),
-            None => reader.brick(cell).is_ok_and(|b| b.get(index_of(v)) == AIR),
+            Some(b) => {
+                let m = b.get(index_of(v));
+                !spare(m) || is_liquid(m)
+            }
+            None => reader.brick(cell).is_ok_and(|b| {
+                let m = b.get(index_of(v));
+                m == AIR || is_liquid(m)
+            }),
         }
     }
 }

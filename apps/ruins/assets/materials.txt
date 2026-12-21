@@ -16,11 +16,14 @@ material stain
 material foliage
   color #454e32
 
-# The lakes, translucent until a liquid row replaces it.
+# The canyon lakes: optical liquid water with metric Beer-Lambert optics (ADR-0029).
 material water
   color #2f5f7a
-  flags translucent
-  opacity 0.5
+  flags translucent liquid
+  ior 1.333
+  absorption 0.45 0.06 0.02
+  scattering 0.04
+  wave_scale 1.0
 
 # The carved canyon's Grand Canyon strata (ruins::canyon::ROCK_ROWS), indexed by bed role:
 # Redwall/Supai terracotta-red, Supai/Tapeats rust-orange, Kaibab sunlit buff, Coconino

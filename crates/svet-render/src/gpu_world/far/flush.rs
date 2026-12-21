@@ -4,6 +4,69 @@
 //! changed level sun-term tiles, and writes the absent marks.
 
 use super::*;
+use crate::gpu_world::columns::{COLUMN_CELLS, SHEET_CELLS};
+
+/// The clip levels' top opaque material tiles (Plan 0034 Fix 2): an `r16uint` array texture
+/// of three layers, mip 0 only, matching [`columns::level_texture`]'s wrapped `(W*32) x (W*32)`
+/// addressing. Lazily allocated only on liquid worlds with a far field (`+0 B` on dry worlds).
+fn level_material_texture(device: &wgpu::Device, edge: u32) -> wgpu::Texture {
+    let side = if edge > 0 {
+        edge * COLUMN_CELLS as u32
+    } else {
+        1
+    };
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("level column materials"),
+        size: wgpu::Extent3d {
+            width: side,
+            height: side,
+            depth_or_array_layers: 3,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::R16Uint,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    })
+}
+
+/// Writes one level tile of top opaque materials (`u16` `MaterialId`s) at column `col`'s
+/// wrapped place in layer `layer` of [`level_material_texture`] of edge `edge`.
+fn write_level_material_tile(
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    edge: i32,
+    layer: u32,
+    col: [i32; 2],
+    mats: &[u16; SHEET_CELLS],
+) {
+    let origin = col.map(|c| (c.rem_euclid(edge) * COLUMN_CELLS) as u32);
+    let per = COLUMN_CELLS as u32;
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: 0,
+            origin: wgpu::Origin3d {
+                x: origin[0],
+                y: origin[1],
+                z: layer,
+            },
+            aspect: wgpu::TextureAspect::All,
+        },
+        bytemuck::cast_slice(mats),
+        wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(per * 2),
+            rows_per_image: Some(per),
+        },
+        wgpu::Extent3d {
+            width: per,
+            height: per,
+            depth_or_array_layers: 1,
+        },
+    );
+}
 
 impl GpuWorld {
     /// [`GpuWorld::far_absent`] read from `far`'s table: an absent entry of the coarsest level
@@ -138,16 +201,25 @@ impl GpuWorld {
             far.marks[i as usize] = u32::from(marked);
             far.marks_dirty.push(i);
         }
+        let track_mats = self.mats.has_liquid;
         let sheets = far.sheets[l].get(&col);
+        let device = &self.device;
         let queue = &self.queue;
         let level_columns = &self.level_columns;
+        let level_materials = &mut self.level_materials;
         let res = far.column_cache.flush_column(
             k,
             col,
             mark_changed,
+            track_mats,
             sheets.into_iter().flat_map(BTreeMap::values),
-            |tile| {
+            |tile, mats| {
                 columns::write_level_tile(queue, level_columns, w, l as u32, col, tile);
+                if let Some(mats) = mats {
+                    let mat_tex = level_materials
+                        .get_or_insert_with(|| level_material_texture(device, w as u32));
+                    write_level_material_tile(queue, mat_tex, w, l as u32, col, mats);
+                }
             },
         );
         if res.wrote_tile {

@@ -297,6 +297,28 @@ pub struct WorldStats {
     pub full_bricks: usize,
 }
 
+/// Default neutral four-corner water tint (`[[255; 4]; 4]`, ADR-0029).
+const NEUTRAL_WATER_TINT: [[u8; 4]; 4] = [[255; 4]; 4];
+
+/// Pure water-tint provider held by [`World`]: non-default entries collected at
+/// [`World::generate`] (zero entries on default/dry sources), or a live evaluator attached by
+/// [`crate::Streamer`] for unbounded streaming worlds.
+pub(crate) type WaterTintFn = Arc<dyn Fn([i32; 2]) -> [[u8; 4]; 4] + Send + Sync>;
+
+enum WaterTintStore {
+    Table(HashMap<[i32; 2], [[u8; 4]; 4]>),
+    Live(WaterTintFn),
+}
+
+impl std::fmt::Debug for WaterTintStore {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Table(map) => f.debug_tuple("Table").field(&map.len()).finish(),
+            Self::Live(_) => f.write_str("Live(..)"),
+        }
+    }
+}
+
 /// A world of resident chunks. [`World::generate`] makes a bounded one, every chunk of an
 /// extent generated up front and resident for good; [`World::new`] makes an empty, unbounded
 /// one that a [`crate::Streamer`] fills and empties around focus points.
@@ -319,6 +341,10 @@ pub struct World {
     limits: WorldLimits,
     /// [`World::voxel_size`].
     pub(crate) scale: WorldScale,
+    /// Pure 4-corner water tint provider (`WorldSource::water_tint`, ADR-0029).
+    water_tints: RwLock<WaterTintStore>,
+    /// Bumped whenever [`World::set_water_tint_source`] attaches a live source.
+    water_tint_epoch: AtomicU64,
 }
 
 impl World {
@@ -352,6 +378,8 @@ impl World {
             packed: Default::default(),
             limits: WorldLimits::DEFAULT,
             scale: WorldScale::DEFAULT,
+            water_tints: RwLock::new(WaterTintStore::Table(HashMap::new())),
+            water_tint_epoch: AtomicU64::new(0),
         }
     }
 
@@ -412,6 +440,15 @@ impl World {
                 }
             }
         });
+        let mut tints = HashMap::new();
+        for cy in extent.min.0[1]..extent.max.0[1] {
+            for cx in extent.min.0[0]..extent.max.0[0] {
+                let t = source.water_tint([cx, cy]);
+                if t != NEUTRAL_WATER_TINT {
+                    tints.insert([cx, cy], t);
+                }
+            }
+        }
         Self {
             store,
             lods: RwLock::default(),
@@ -422,6 +459,36 @@ impl World {
             packed: Default::default(),
             limits: WorldLimits::DEFAULT,
             scale: WorldScale::DEFAULT,
+            water_tints: RwLock::new(WaterTintStore::Table(tints)),
+            water_tint_epoch: AtomicU64::new(0),
+        }
+    }
+
+    /// Four-corner water tint (`[c00, c10, c01, c11]`, each `[r, g, b, clarity]` in `0..=255`)
+    /// for chunk column `chunk_xy` (ADR-0029); defaults to neutral `[[255; 4]; 4]`.
+    pub fn water_tint(&self, chunk_xy: [i32; 2]) -> [[u8; 4]; 4] {
+        match &*read(&self.water_tints) {
+            WaterTintStore::Table(map) => map.get(&chunk_xy).copied().unwrap_or(NEUTRAL_WATER_TINT),
+            WaterTintStore::Live(f) => f(chunk_xy),
+        }
+    }
+
+    /// Monotonic epoch incremented when a live [`WorldSource::water_tint`] provider is attached
+    /// by [`crate::Streamer`], so the GPU mirror refreshes cached columns.
+    pub fn water_tint_epoch(&self) -> u64 {
+        self.water_tint_epoch.load(Ordering::Acquire)
+    }
+
+    /// Attaches a live [`WorldSource::water_tint`] evaluator once when streaming into an
+    /// unbounded world.
+    pub(crate) fn ensure_water_tint_source(&self, f: &WaterTintFn) {
+        if matches!(&*read(&self.water_tints), WaterTintStore::Live(_)) {
+            return;
+        }
+        let mut guard = write(&self.water_tints);
+        if !matches!(&*guard, WaterTintStore::Live(_)) {
+            *guard = WaterTintStore::Live(Arc::clone(f));
+            self.water_tint_epoch.fetch_add(1, Ordering::Release);
         }
     }
 

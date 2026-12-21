@@ -33,7 +33,8 @@
 //                              clip levels' (far_field.wgsl), then a level tile's absent
 //                              mark per clip chunk column (key_horizon.wgsl)
 //   4  storage  materials      [id][4 x vec4]: albedo rgb + roughness, emission rgb + flag bits,
-//                              2 spare + opacity + 1 spare, 4 spare
+//                              reserved metallic + ior + opacity + wave_scale,
+//                              absorption_m rgb + scattering_m (ADR-0125, ADR-0029)
 //   7  storage  brick_pool1    pool shard 1
 //   8  storage  brick_pool2    pool shard 2
 //   9  storage  brick_pool3    pool shard 3
@@ -77,7 +78,7 @@ struct Params {
     frame: u32,
     lighting: u32,
     window_min: vec3<i32>,
-    // Mirror voxel edge in metres (`GpuWorld::voxel_size`, ADR-0131, Plan 0176 Phase 2).
+    // The mirror's voxel edge in metres (`GpuWorld::voxel_size`, ADR-0029, ADR-0131, Plan 0176 Phase 2).
     voxel_size: f32,
     window_size: vec3<i32>,
     _pad_window: i32,
@@ -546,6 +547,28 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
 
 fn material_glass_tint(m: u32) -> vec3<f32> {
     return glass_tint(materials[m * 4u].xyz, materials[m * 4u + 2u].z);
+}
+
+// Liquid optical row accessors (ADR-0029): packed in the existing 16-float material row
+// (`[2].y = ior`, `[2].w = wave_scale`, `[3].xyz = absorption_m`, `[3].w = scattering_m`).
+fn is_liquid(m: u32) -> bool {
+    return (bitcast<u32>(materials[m * 4u + 1u].w) & MATERIAL_LIQUID) != 0u;
+}
+
+fn liquid_ior(m: u32) -> f32 {
+    return max(materials[m * 4u + 2u].y, 1.0);
+}
+
+fn liquid_wave_scale(m: u32) -> f32 {
+    return max(materials[m * 4u + 2u].w, 0.0);
+}
+
+fn liquid_absorption_m(m: u32) -> vec3<f32> {
+    return max(materials[m * 4u + 3u].xyz, vec3<f32>(0.0));
+}
+
+fn liquid_scattering_m(m: u32) -> f32 {
+    return max(materials[m * 4u + 3u].w, 0.0);
 }
 
 // Physical voxel edge in decimetres (`voxel_size / 0.10`); equals `1.0` bit-for-bit at `0.10 m`

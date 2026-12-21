@@ -381,7 +381,7 @@ The instance (128 B), the pool's volume layout and the tree node are unchanged.
 ## What this plan does NOT do
 
 - **See-through or glowing jelly.** An entity voxel is an opaque honest cube (Plan 0062); a
-  translucent entity waits for [Plan 0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md)'s
+  translucent entity waits for [Plan 0034](done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)'s
   translucent voxels and its own amendment. Emissive voxels already glow (a slime's eyes do).
 - **True soft bodies**: a blob that bends round a corner, splits or merges, or any
   per-voxel deformation (ADR-0064 C). Parked in `docs/backlog.md` as a later ADR with a spike.

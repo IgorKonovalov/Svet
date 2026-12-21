@@ -130,10 +130,20 @@ impl Belt {
     }
 }
 
-/// The GPU rows of `rows`, [`MATERIAL_FLOATS`] each.
+/// The GPU rows of `rows`, [`MATERIAL_FLOATS`] each:
+/// - `[0..4]`: `albedo.rgb`, `roughness`
+/// - `[4..8]`: `emission.rgb`, `flags` as bits
+/// - `[8..12]`: `0.0` (reserved for Plan 0173 metallic), `ior`, `opacity`, `wave_scale`
+/// - `[12..16]`: `absorption_m.rgb`, `scattering_m` (all zero for non-liquid rows)
 pub(super) fn material_rows_slice(rows: &[svet_world::Material]) -> Vec<[f32; MATERIAL_FLOATS]> {
     rows.iter()
         .map(|m| {
+            let (ior, wave_scale, abs, scat) = if m.is_liquid() {
+                let opt = m.liquid.unwrap_or_default();
+                (opt.ior, opt.wave_scale, opt.absorption_m, opt.scattering_m)
+            } else {
+                (0.0, 0.0, [0.0; 3], 0.0)
+            };
             [
                 m.albedo[0],
                 m.albedo[1],
@@ -144,13 +154,13 @@ pub(super) fn material_rows_slice(rows: &[svet_world::Material]) -> Vec<[f32; MA
                 m.emission[2],
                 f32::from_bits(m.flags.0),
                 0.0,
-                0.0,
+                ior,
                 m.opacity,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
-                0.0,
+                wave_scale,
+                abs[0],
+                abs[1],
+                abs[2],
+                scat,
             ]
         })
         .collect()
@@ -347,6 +357,12 @@ impl GpuWorld {
             return;
         }
         let rows = material_rows_slice(&table.rows()[start..total]);
+        if table.rows()[start..total]
+            .iter()
+            .any(svet_world::Material::is_liquid)
+        {
+            self.mats.has_liquid = true;
+        }
         self.mats.rows = total as u64;
         self.mats.written = true;
         if rows.is_empty() {
@@ -358,5 +374,39 @@ impl GpuWorld {
         self.up.belt.write(enc, &self.up.materials, offset, bytes);
         st.writes += 1;
         st.bytes += bytes.len() as u64;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn liquid_optics_pack_into_existing_sixteen_float_row() {
+        assert_eq!(MATERIAL_FLOATS, 16);
+        let optics = svet_world::LiquidOptics {
+            absorption_m: [0.45, 0.06, 0.02],
+            scattering_m: 0.04,
+            ior: 1.333,
+            wave_scale: 0.8,
+        };
+        let rock = svet_world::Material::named("rock");
+        let water = svet_world::Material {
+            opacity: 0.75,
+            ..svet_world::Material::liquid("water", optics)
+        };
+        let packed = material_rows_slice(&[rock, water]);
+        assert_eq!(packed[0][8..16], [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(
+            packed[1][7].to_bits(),
+            (svet_world::MaterialFlags::TRANSLUCENT | svet_world::MaterialFlags::LIQUID).0
+        );
+        // [2].x reserved for Plan 0173 metallic; [2].y = ior; [2].z = opacity; [2].w = wave_scale.
+        assert_eq!(packed[1][8], 0.0);
+        assert_eq!(packed[1][9], 1.333);
+        assert_eq!(packed[1][10], 0.75);
+        assert_eq!(packed[1][11], 0.8);
+        // [3].xyz = absorption_m; [3].w = scattering_m.
+        assert_eq!(packed[1][12..16], [0.45, 0.06, 0.02, 0.04]);
     }
 }

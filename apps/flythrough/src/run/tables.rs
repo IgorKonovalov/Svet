@@ -81,6 +81,11 @@ pub(crate) fn set_sky_and_styles(
         )
     });
     frame.set_sky(sky);
+    frame.set_liquid(&svet_render::LiquidParams::wind_waves(
+        modes.clock.elapsed_s as f32,
+        [0.866, 0.5],
+        3.5,
+    ));
     let outdoor = mode.is_outdoor();
     if tables
         .as_ref()

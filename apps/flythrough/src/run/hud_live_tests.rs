@@ -157,6 +157,7 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     a.set_color_layers(s.color);
     a.look.bloom = crate::cli::settings::BloomArgs::of(s);
     a.look.aerial = s.aerial;
+    a.look.water_reflection = s.water_reflection;
     a.light_cap = s.light_cap;
     let b = &mut a.bake;
     b.slice = s.bake.slice;

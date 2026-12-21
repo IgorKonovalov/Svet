@@ -764,6 +764,16 @@ pub static TOGGLES: &[Toggle] = &[
         flip: |m, _| m.bloom.levels = crate::cli::settings::BloomArgs::next_levels(m.bloom.levels),
     },
     Toggle {
+        press: Press::Menu,
+        name: "water reflection",
+        group: Group::Look,
+        needs: None,
+        number: None,
+        row: HudRow::Look,
+        get: |m| format!("water reflection {}", m.water_reflection.name()),
+        flip: |m, _| m.water_reflection = m.water_reflection.next(),
+    },
+    Toggle {
         press: Press::Key(KeyCode::KeyU, None),
         name: "mirror pack",
         group: Group::Debug,

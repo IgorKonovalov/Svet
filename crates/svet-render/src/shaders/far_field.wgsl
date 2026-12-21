@@ -100,7 +100,10 @@ fn far_hit_record(px: vec2<i32>, o: vec3<f32>, d: vec3<f32>) -> FarRecord {
     // level that has not arrived: its read's footprint is its own cell at least.
     let cell = f32(1u << f.level);
     let stand_in = f.level >= 2u && h.t < far.switch_t[f.level - 1u] - FAR_LEAD_CELLS * cell;
-    var n = far_normal_read(p, nf, d, f.level, h.t, select(0.0, cell, stand_in));
+    var n = nf;
+    if (!is_liquid(h.material)) {
+        n = far_normal_read(p, nf, d, f.level, h.t, select(0.0, cell, stand_in));
+    }
     // The reading hooks (LightHooks): the face's normal and the cell's material held fixed.
     if ((params.lighting2 & LIGHTING2_HOOK_FAR_NORMAL_UP) != 0u) {
         h.axis = 2;

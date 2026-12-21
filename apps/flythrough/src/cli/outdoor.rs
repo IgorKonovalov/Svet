@@ -169,6 +169,31 @@ fn media_flags() -> Vec<Flag<Parsing>> {
                 Ok(())
             },
         ),
+        Flag::value(
+            &["--water-reflection"],
+            "sky|trace|off",
+            "optical liquid surface reflections (ADR-0029): sky reflects the sky-view LUT plus \
+             footprint-spread sun/moon glint; trace traces a world reflection ray using the \
+             profile's tier (coarse on floor/performance/high, full on rich); off disables \
+             surface reflections [profile default]",
+            |p: &mut Parsing, v| {
+                use svet_render::settings::WaterReflection;
+                let traced = if p.args.profile == svet_render::Profile::Rich {
+                    WaterReflection::FullTrace
+                } else {
+                    WaterReflection::CoarseTrace
+                };
+                p.args.look.water_reflection = v.word(
+                    &[
+                        ("sky", WaterReflection::Sky),
+                        ("trace", traced),
+                        ("off", WaterReflection::Off),
+                    ],
+                    "sky, trace or off",
+                )?;
+                Ok(())
+            },
+        ),
     ]
 }
 

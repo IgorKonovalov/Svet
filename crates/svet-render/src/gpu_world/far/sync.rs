@@ -28,11 +28,13 @@ impl GpuWorld {
             self.sun_terms().reset_far(levels);
         }
         if levels == 0 {
+            self.level_materials = None;
             return;
         }
         let w = clip_edge(&self.cfg);
         let cube = (w * w * w) as usize;
         self.level_columns = columns::level_texture(&self.device, w as u32);
+        self.level_materials = None;
         self.level_store = columns::level_store_textures(&self.device, w as u32);
         let square = (w * w) as usize;
         let mut table = vec![ABSENT; 3 * cube];

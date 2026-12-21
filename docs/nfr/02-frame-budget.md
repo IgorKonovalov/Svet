@@ -2213,3 +2213,30 @@ bit-test), and settled live bake (`<= 1.0 ms`: `0.990-0.999 ms`); both `Rich` sc
 `16.6 ms` (`7.803-10.407 ms`). Memory: `+0 B` `frame bytes` (`502,951,940 -> 502,951,940 B` Floor
 1080p), `+0 B` `bake::Store` record/pool (`BRICK_WORDS == 11`), `JOB_BYTES` `48 -> 32 B`. RADV
 RENOIR `Portable` 720p re-read is owed in the post-merge RENOIR night batch.
+
+## Water 1: liquid surfaces, waves, reflections and underwater Snell/TIR (Plan 0034)
+
+Interleaved 2-pair ABBA (`Floor Sky` vs `Floor CoarseTrace`, plus `Rich FullTrace`, submerged
+looking up `45 deg` and far-field `overlook`; `live/p5-timing/`, 15 RTX cells done, 0 failed/void,
+1 RADV cell queued), release with `--features profiler` (`c168c63d` + Phase 5 submerged reactive
+polish), ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB P0/P5 `1740 MHz`, 30-frame
+warmup), `1920 x 1080`, `--source ruins --time 12:00 --settled-start --frames 120 --profiler-dump`,
+exclusive perf lock, 1-minute load `8.64-10.98` (loaded: indicative; 2026-12-21). Full log:
+[`docs/plans/logs/0034.md`](../plans/logs/0034.md).
+
+| scene / profile | `far raster` (ms) | `hit` (ms) | `liquid` (ms) | `light` (ms) | Denoise (`temp+atrous`) | `composite` (ms) | `march GPU` p50 (ms) | `march GPU` p99 (ms) |
+|---|---|---|---|---|---|---|---|---|
+| Floor `lake` `Sky` (`a1/a2` mean) | 0.976 | 1.301 | **0.051** | 2.430 | 1.295 | 0.344 | **9.548** (`9.380/9.715`) | 17.057-41.872 |
+| Floor `lake` `CoarseTrace` (`b1/b2` mean) | 0.954 | 1.267 | **0.239** (`+0.188`) | 2.285 | 1.287 | 0.338 | **9.456** (`9.690/9.221`) | 9.535-10.708 |
+| Rich `lake` `FullTrace` (`1/2` mean) | 0.955 | 1.270 | **0.343** | 2.310 | 1.266 | 0.334 | **10.733** (`10.847/10.619`) | 23.474-38.201 |
+| Floor submerged up `45 deg` (`1/2` mean) | 0.732 | 1.954 | **0.838** | 0.700 | 0.759 | 0.201 | **8.475** (`8.310/8.639`) | 9.209-9.659 |
+| Rich submerged up `45 deg` | 0.723 | 1.905 | **3.599** | 0.672 | 0.741 | 0.194 | **12.200** | 13.935 |
+| Floor `overlook` (far lake) | 1.385 | 1.224 | **0.175** | 1.545 | 0.930 | 0.576 | **9.008** | 33.307 |
+
+Every RTX 3080 `Floor` and `Rich` view holds well under `16.6 ms`: `Floor` `CoarseTrace` adds
+`+0.188 ms` over `Sky` (`0.239 ms` vs `0.051 ms`, 4.2x under the `1.0 ms` Floor decision cap),
+`hit + far raster` stays `2.221 ms` on `lake` and `2.609 ms` on `overlook` (`<= 3.0 ms`), and
+submerged looking up `45 deg` (Snell's window + TIR split screen) holds `8.475 ms` Floor /
+`12.200 ms` Rich (`max 9.664 / 14.390 ms <= 16.6 ms`). RADV RENOIR `Portable` 720p
+(`--source ruins --shot lake --time 12:00`, `Sky` reflection) is queued in `.git/svet-night-queue`
+for the post-merge night batch.

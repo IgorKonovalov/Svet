@@ -31,6 +31,8 @@ impl Marcher {
                 (0, Io::Store(Rgba32Float)),
                 (1, Io::Store(Rgba16Uint)),
                 (2, Io::Store(Rgba16Float)),
+                (3, Io::Storage),
+                (4, Io::Uniform),
                 (5, Io::Store(R32Uint)),
                 (6, Io::ReadStorage),
                 (7, Io::Float),

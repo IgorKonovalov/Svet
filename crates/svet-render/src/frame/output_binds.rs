@@ -59,7 +59,7 @@ impl Frame {
 
     /// The bind groups of the composite (and its pipeline, FSR 2's variant in FSR mode) and
     /// the gradient.
-    pub(super) fn output_binds(&self, filtering: bool) -> OutputBinds<'_> {
+    pub(super) fn output_binds(&self, filtering: bool, liquid_active: bool) -> OutputBinds<'_> {
         let device = &self.device;
         let t = &self.targets;
         let (c, q) = (self.cur, self.cur ^ 1);
@@ -83,6 +83,7 @@ impl Frame {
                 ),
                 |(l, p)| (l, p),
             );
+        let [liquid_add, liquid_mul] = self.liquid.composite_inputs(liquid_active);
         let composite_bind = self.binds.io(
             device,
             composite_layout,
@@ -92,8 +93,8 @@ impl Frame {
                 Res::Tex(&t.layer),
                 Res::Tex(lit),
                 Res::Tex(composite_out),
-                Res::Tex(&t.hit_pos[c]),
-                Res::Tex(&t.hit_info[c]),
+                Res::Tex(liquid_add),
+                Res::Tex(liquid_mul),
                 Res::Tex(&t.indirect),
                 Res::Buf(&t.tiles),
                 Res::Tex(&t.transmit),

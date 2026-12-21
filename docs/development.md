@@ -8,7 +8,7 @@ How the repository is laid out, how to build and check it, and how the work is r
 | Path | Owns |
 |------|------|
 | [`crates/svet-world`](../crates/svet-world) | Voxel storage, materials, edit ops and their results, queries, prefabs, collapse, streaming with the far field's clip levels, the op log, integer noise and curves, the decoration pass. Headless and deterministic: no GPU, no wall clock, no unseeded RNG. |
-| [`crates/svet-render`](../crates/svet-render) | `wgpu`: the GPU mirror, compute ray marching, the far field's raster, the baked light and its live queue, lights, sky and aerial perspective, denoise, FSR 2, exposure, bloom, entities, the overlay, render settings and profiles. All WGSL lives here. |
+| [`crates/svet-render`](../crates/svet-render) | `wgpu`: the GPU mirror, compute ray marching, the far field's raster, the baked light and its live queue, lights, sky and aerial perspective, optical liquid surfaces, denoise, FSR 2, exposure, bloom, entities, the overlay, render settings and profiles. All WGSL lives here. |
 | [`crates/svet-app`](../crates/svet-app) | Thin, optional `winit` shell: window, input, surface, frame loop, a splash before the world loads. `examples/minimal_window.rs` is the README's window. |
 | [`crates/svet-sim`](../crates/svet-sim) | Cylinder sweeps, the character controller and the surface mover. Depends on `svet-world` only. |
 | [`crates/svet-assets`](../crates/svet-assets) | `.vox` parsing and writing, palette entries as material rows, `.vox` scenes to prefabs and placements, `.rig` files to entity models and clips, voxels drawn as text. |

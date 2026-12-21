@@ -73,14 +73,17 @@ fn solid_rows_of(
 }
 
 /// Meshes `chunk` at `at` into `out`, `beside(axis, dir)` giving the neighbouring clip chunk
-/// toward minus (`dir` 0) or plus (1) on `axis`, `None` for absent (air).
+/// toward minus (`dir` 0) or plus (1) on `axis`, `None` for absent (air). `opaque` marks solid
+/// opaque cells (all six faces); `liquid` marks `LIQUID` cells whose exposed `+z` top faces are
+/// meshed as quads while clip shadow occupancy stays opaque-only (ADR-0029).
 pub(crate) fn mesh_chunk(
     chunk: &ClipChunk,
     beside: impl Fn(usize, usize) -> Option<Arc<ClipChunk>>,
     opaque: impl Fn(MaterialId) -> bool,
+    liquid: impl Fn(MaterialId) -> bool,
     out: &mut Vec<[u32; 2]>,
 ) {
-    mesh_chunk_rows(chunk, beside, opaque, out, true);
+    mesh_chunk_rows(chunk, beside, opaque, liquid, out, true);
 }
 
 /// [`mesh_chunk`], each neighbour's solid rows built over its facing slice of bricks alone
@@ -90,11 +93,13 @@ fn mesh_chunk_rows(
     chunk: &ClipChunk,
     beside: impl Fn(usize, usize) -> Option<Arc<ClipChunk>>,
     opaque: impl Fn(MaterialId) -> bool,
+    liquid: impl Fn(MaterialId) -> bool,
     out: &mut Vec<[u32; 2]>,
     face_only: bool,
 ) {
     if let ClipChunk::Uniform(m) = chunk
         && !opaque(*m)
+        && !liquid(*m)
     {
         return;
     }
@@ -105,7 +110,17 @@ fn mesh_chunk_rows(
         for axis in 0..3 {
             let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
             let face = face_only.then_some((axis, if dir == 0 { 7 } else { 0 }));
-            let nb = beside(axis, dir).map(|c| solid_rows_of(&c, &opaque, face));
+            let nb_chunk = beside(axis, dir);
+            let nb = nb_chunk.as_ref().map(|c| solid_rows_of(c, &opaque, face));
+            let plus_z = axis == 2 && dir == 1;
+            let liq_rows = plus_z.then(|| solid_rows(chunk, &liquid));
+            let nb_liq = if plus_z {
+                nb_chunk
+                    .as_ref()
+                    .map(|c| solid_rows_of(c, &|m| opaque(m) || liquid(m), face))
+            } else {
+                None
+            };
             for f in faces.iter_mut() {
                 *f = [0; N];
             }
@@ -113,24 +128,39 @@ fn mesh_chunk_rows(
             for z in 0..N {
                 for y in 0..N {
                     let mut bits = rows[z * N + y];
+                    if bits != 0 {
+                        // Bits whose neighbour along `axis` toward `dir` is solid.
+                        let covered = match (axis, dir) {
+                            (0, 0) => (bits << 1) | nb.as_ref().map_or(0, |r| r[z * N + y] >> 63),
+                            (0, _) => {
+                                (bits >> 1) | nb.as_ref().map_or(0, |r| (r[z * N + y] & 1) << 63)
+                            }
+                            (1, 0) if y > 0 => rows[z * N + y - 1],
+                            (1, 0) => nb.as_ref().map_or(0, |r| r[z * N + N - 1]),
+                            (1, _) if y < N - 1 => rows[z * N + y + 1],
+                            (1, _) => nb.as_ref().map_or(0, |r| r[z * N]),
+                            (_, 0) if z > 0 => rows[(z - 1) * N + y],
+                            (_, 0) => nb.as_ref().map_or(0, |r| r[(N - 1) * N + y]),
+                            (_, _) if z < N - 1 => rows[(z + 1) * N + y],
+                            (_, _) => nb.as_ref().map_or(0, |r| r[y]),
+                        };
+                        bits &= !covered;
+                    }
+                    if let Some(lr) = &liq_rows {
+                        let lbits = lr[z * N + y];
+                        if lbits != 0 {
+                            let lcovered = if z < N - 1 {
+                                rows[(z + 1) * N + y] | lr[(z + 1) * N + y]
+                            } else {
+                                nb_liq.as_ref().map_or(0, |r| r[y])
+                            };
+                            bits |= lbits & !lcovered;
+                        }
+                    }
                     if bits == 0 {
                         continue;
                     }
                     let p0 = [0, y, z];
-                    // Bits whose neighbour along `axis` toward `dir` is solid.
-                    let covered = match (axis, dir) {
-                        (0, 0) => (bits << 1) | nb.as_ref().map_or(0, |r| r[z * N + y] >> 63),
-                        (0, _) => (bits >> 1) | nb.as_ref().map_or(0, |r| (r[z * N + y] & 1) << 63),
-                        (1, 0) if y > 0 => rows[z * N + y - 1],
-                        (1, 0) => nb.as_ref().map_or(0, |r| r[z * N + N - 1]),
-                        (1, _) if y < N - 1 => rows[z * N + y + 1],
-                        (1, _) => nb.as_ref().map_or(0, |r| r[z * N]),
-                        (_, 0) if z > 0 => rows[(z - 1) * N + y],
-                        (_, 0) => nb.as_ref().map_or(0, |r| r[(N - 1) * N + y]),
-                        (_, _) if z < N - 1 => rows[(z + 1) * N + y],
-                        (_, _) => nb.as_ref().map_or(0, |r| r[y]),
-                    };
-                    bits &= !covered;
                     while bits != 0 {
                         let x = bits.trailing_zeros() as usize;
                         bits &= bits - 1;
@@ -246,7 +276,7 @@ mod tests {
     fn a_uniform_chunk_meshes_to_its_six_faces() {
         let rock = Arc::new(ClipChunk::Uniform(3));
         let mut out = Vec::new();
-        mesh_chunk(&rock, |_, _| None, |m| m != 0, &mut out);
+        mesh_chunk(&rock, |_, _| None, |m| m != 0, |_| false, &mut out);
         assert_eq!(out.len(), 6);
         for q in &out {
             assert_eq!((q[0] >> 21) & 63, 63, "a whole face wide");
@@ -254,7 +284,13 @@ mod tests {
             assert_eq!(q[1] & 0xFFFF, 3);
         }
         out.clear();
-        mesh_chunk(&rock, |_, _| Some(Arc::clone(&rock)), |m| m != 0, &mut out);
+        mesh_chunk(
+            &rock,
+            |_, _| Some(Arc::clone(&rock)),
+            |m| m != 0,
+            |_| false,
+            &mut out,
+        );
         assert!(out.is_empty());
     }
 
@@ -304,8 +340,8 @@ mod tests {
         for (c, center) in centers.iter().enumerate() {
             for (k, beside) in arms.iter().enumerate() {
                 let (mut whole, mut slice) = (Vec::new(), Vec::new());
-                mesh_chunk_rows(center, beside, opaque, &mut whole, false);
-                mesh_chunk_rows(center, beside, opaque, &mut slice, true);
+                mesh_chunk_rows(center, beside, opaque, |m| m == 4, &mut whole, false);
+                mesh_chunk_rows(center, beside, opaque, |m| m == 4, &mut slice, true);
                 assert!(!whole.is_empty(), "centre {c}, arm {k}: no quad");
                 assert_eq!(slice, whole, "centre {c}, arm {k}");
                 total += whole.len();
@@ -327,7 +363,13 @@ mod tests {
     fn a_meshs_quads_ascend_by_face() {
         let opaque = |m: MaterialId| m != 0 && m != 4;
         let mut quads = Vec::new();
-        mesh_chunk(&seeded_cells(99), |_, _| None, opaque, &mut quads);
+        mesh_chunk(
+            &seeded_cells(99),
+            |_, _| None,
+            opaque,
+            |_| false,
+            &mut quads,
+        );
         assert!(
             quads
                 .windows(2)
@@ -355,5 +397,116 @@ mod tests {
             from = ends[s];
         }
         assert_eq!(directions(&[]), ([0; 6], [0, 0, 0, 64, 64, 64]));
+    }
+
+    /// Plan 0034 Phase 2: `far_mesh` emits only `+z` surface quads for `LIQUID` cells (never
+    /// side/bottom faces, internal stacked liquid faces, or non-liquid translucent glass), while
+    /// clip shadow occupancy (`clip_brick_mask`) keeps every `TRANSLUCENT` cell clear.
+    #[test]
+    fn liquid_cells_emit_only_plus_z_surface_quads_and_keep_shadow_occupancy_clear() {
+        let mut table = svet_world::MaterialTable::new();
+        let sand = table.push(svet_world::Material::named("sand"));
+        let glass = table.push(svet_world::Material {
+            flags: svet_world::MaterialFlags::TRANSLUCENT,
+            ..svet_world::Material::named("glass")
+        });
+        let water = table.push(svet_world::Material::liquid(
+            "water",
+            svet_world::LiquidOptics::default(),
+        ));
+
+        // 16 x 16 lake basin: sand at z = 0..4, water at z = 4..8, glass pane at z = 10.
+        let mut ch = svet_world::layout::Chunk::uniform(svet_world::AIR);
+        for slot in 0..512 {
+            let b = svet_world::layout::brick_of_slot(slot);
+            if b[0] < 2 && b[1] < 2 && b[2] < 2 {
+                ch.set_brick(
+                    slot,
+                    Brick::from_fn(|l| {
+                        let z = b[2] * 8 + l[2];
+                        if z < 4 {
+                            sand
+                        } else if z < 8 {
+                            water
+                        } else if z == 10 {
+                            glass
+                        } else {
+                            svet_world::AIR
+                        }
+                    }),
+                );
+            }
+        }
+        let clip = ClipChunk::Cells(Box::new(ch));
+        let mut quads = Vec::new();
+        mesh_chunk(
+            &clip,
+            |_, _| None,
+            |m| m != svet_world::AIR && !table.is_translucent(m),
+            |m| table.is_liquid(m),
+            &mut quads,
+        );
+
+        let water_quads: Vec<[u32; 2]> = quads
+            .iter()
+            .copied()
+            .filter(|q| (q[1] & 0xFFFF) as MaterialId == water)
+            .collect();
+        let glass_quads: Vec<[u32; 2]> = quads
+            .iter()
+            .copied()
+            .filter(|q| (q[1] & 0xFFFF) as MaterialId == glass)
+            .collect();
+        assert!(
+            glass_quads.is_empty(),
+            "non-liquid glass must emit no quads"
+        );
+        assert_eq!(
+            water_quads.len(),
+            1,
+            "16 x 16 top water surface merges into one +z quad: {water_quads:?}"
+        );
+        let q = water_quads[0];
+        assert_eq!(face(&q), 5, "water quad must be +z (face 5)");
+        assert_eq!((q[0] >> 12) & 63, 7, "top water cell z == 7");
+        assert_eq!(((q[0] >> 21) & 63) + 1, 16, "merged width 16");
+        assert_eq!(((q[1] >> 16) & 63) + 1, 16, "merged height 16");
+        // All quads remain in ascending sign-major run_slot order.
+        assert!(
+            quads
+                .windows(2)
+                .all(|w| run_slot(face(&w[0]) as usize) <= run_slot(face(&w[1]) as usize))
+        );
+
+        // Clip shadow occupancy keeps both glass and liquid (`TRANSLUCENT`) clear.
+        let mut flags = crate::gpu_world::MaterialFlags::new();
+        flags.read(&table);
+        let ClipChunk::Cells(ch) = &clip else {
+            unreachable!()
+        };
+        // Brick (0, 0, 0) has sand in z=0..4 and water in z=4..8 -> only z=0..4 bits set.
+        let crate::gpu_world::ClipBrickMask::Mask(words) = flags.clip_brick_mask(ch.brick(0))
+        else {
+            panic!("expected mixed mask for sand+water brick");
+        };
+        for z in 0..4 {
+            assert_eq!((words[2 * z], words[2 * z + 1]), (u32::MAX, u32::MAX));
+        }
+        for z in 4..8 {
+            assert_eq!(
+                (words[2 * z], words[2 * z + 1]),
+                (0, 0),
+                "water layer z={z} must stay clear in clip shadow occupancy"
+            );
+        }
+        // Brick (0, 0, 1) holds only air and glass -> AllEmpty in shadow occupancy.
+        let b001 = svet_world::layout::brick_slot([0, 0, 1]);
+        assert!(
+            matches!(
+                flags.clip_brick_mask(ch.brick(b001)),
+                crate::gpu_world::ClipBrickMask::AllEmpty
+            ),
+            "glass brick must stay empty in clip shadow occupancy"
+        );
     }
 }

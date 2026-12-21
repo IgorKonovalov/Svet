@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 pub(super) const NO_BIN: u8 = u8::MAX;
 
 /// One clip-record brick's opacity classification for `far_sun.wgsl`'s `record_cell_solid`.
-pub(super) enum ClipBrickMask {
+pub(crate) enum ClipBrickMask {
     /// Every cell is air or translucent (`0` pool units, record entry `0`).
     AllEmpty,
     /// Every cell is opaque (`0` pool units, non-zero uniform sentinel `1`).
@@ -57,9 +57,15 @@ impl MaterialFlags {
 
     /// The record entry of a uniform brick of `m` that takes no slot.
     pub(super) fn uniform_entry(&self, m: MaterialId) -> u32 {
+        let i = usize::from(m);
         u32::from(m)
-            | if self.translucent[usize::from(m)] {
+            | if self.translucent[i] {
                 TRANSLUCENT_BIT
+            } else {
+                0
+            }
+            | if self.translucent[i] && self.liquid[i] {
+                LIQUID_ONLY_BIT
             } else {
                 0
             }
@@ -94,7 +100,7 @@ impl MaterialFlags {
 
     /// Extracts only the 512-bit opaque mask (or 0-unit all-empty / all-opaque sentinel) needed
     /// by `far_sun.wgsl`'s `record_cell_solid` for a clip chunk brick (Plan 0151 Phase 3).
-    pub(super) fn clip_brick_mask(&self, brick: &Brick) -> ClipBrickMask {
+    pub(crate) fn clip_brick_mask(&self, brick: &Brick) -> ClipBrickMask {
         match brick {
             Brick::Uniform(m) => {
                 if self.opaque[usize::from(*m)] {
@@ -197,7 +203,16 @@ impl MaterialFlags {
                 + payload_units(code) as usize * UNIT_WORDS
                 + usize::from(glass != [0; 8] && code != CLASS_WIDE) * UNIT_WORDS
         );
-        if glass != [0; 8] { TRANSLUCENT_BIT } else { 0 }
+        if glass != [0; 8] {
+            TRANSLUCENT_BIT
+                | if self.has_liquid && !self.has_non_liquid_translucent(p) {
+                    LIQUID_ONLY_BIT
+                } else {
+                    0
+                }
+        } else {
+            0
+        }
     }
 }
 

@@ -616,6 +616,28 @@ Phase 3 breakdown in [`docs/plans/logs/0156.md`](../plans/logs/0156.md)):
   at mirror creation so runtime `.vox` imports append material rows via incremental `sync` writes
   with zero buffer reallocation and zero bind-group rebuilds (`bind_groups_built` delta `0`).
 
+## Optical liquid targets, 4-corner water tints and far bed materials (Plan 0034, ADR-0029)
+
+Measured on ROG Zephyrus G15 GA503QS (RTX 3080 Laptop 8 GB, `live/p5-timing/vram-*`, `c168c63d` +
+Phase 5, 2026-12-21) and verified by `svet-render::gpu_liquid::dry_worlds_keep_zero_liquid_frame_bytes`:
+
+- **Dry worlds (`cave`, `outdoor`, `castle`):** **`+0 B`** `frame_bytes` (liquid targets stay
+  unallocated), **`+0 B`** `water_tints`, **`+0 B`** `level_materials`, **`+0 B`** `GpuWorld`
+  material slab (`LiquidOptics` packs into the existing `MATERIAL_FLOATS == 16` row, `256 KiB`
+  unchanged).
+- **Lazy internal-res liquid targets (`32 B/px`: `liquid_rec` `Rgba32Uint` `16 B` + `liquid_add`
+  `Rgba16Float` `8 B` + `liquid_mul` `Rgba16Float` `8 B`):**
+  - `Portable` (`640 x 360` internal, `1280 x 720`): `377,774,580 -> 385,147,380 B` (**`+7,372,800 B` / `+7.37 MB`**).
+  - `Floor` / `Rich` (`960 x 540` internal, `1920 x 1080`, incl. `27,622,080 B` bloom):
+    `530,574,020 -> 547,162,820 B` (**`+16,588,800 B` / `+16.59 MB`**, `36.5 %` of `1.5 GB`).
+  - `High` (`1920 x 1080` internal, incl. `27,622,080 B` bloom): `907,931,060 -> 974,286,260 B`
+    (**`+66,355,200 B` / `+66.36 MB`**).
+- **Lazy `GpuWorld` liquid metadata (liquid worlds only):**
+  - `water_tints` (`Rgba32Uint`, `16 B`/column): `256 x 256` centered (**`1,048,576 B` / `1.00 MiB`**)
+    on far-field liquid worlds, `16 * W_x * W_y` on near-only liquid worlds.
+  - `level_materials` (`R16Uint`, 3 clip layers, mip 0): **`3,250,176 B` (`3.10 MiB`)** on
+    Floor/Rich/High (`W = 23`), **`2,217,984 B` (`2.12 MiB`)** on Portable (`W = 19`).
+
 ## Shared `Turned` placements in `StampedSource` and `World::stamp` (Plan 0160)
 
 - **Multi-placement prefab RAM (`afdc300e` / `a5704060`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS,
