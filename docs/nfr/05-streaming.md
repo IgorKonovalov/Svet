@@ -239,3 +239,22 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
     sparse arid scrub lowered settled far-field live quads by `-13.0%` (`overlook` `23.29M ->
     20.26M`) and `-13.6%` (`canyon` `24.64M -> 21.28M`).
   - Full readings: [Plan 0154's readings log](../plans/logs/0154.md).
+
+## View-ordered streaming and coalesced far columns (Plan 0161)
+
+- **Fast `30 m/s` flight ABBA (`c6eb4b41` vs Plan 0161 Phase 3, 2026-12-21, ROG Zephyrus G15
+  GA503QS, Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, Floor 1920 x 1080, `--glide 300 --frames 900
+  --profiler-dump`, 2-pair interleaved ABBA under exclusive perf lock, uncapped, load `3.60-9.05`
+  loaded / indicative, `live/p3-abba/`):**
+  - `outdoor`: `mirror sync: far columns` total over last 240 frames `437.86 / 441.62 ms` (mean
+    `439.74 ms`) -> **`152.79 / 165.25 ms`** (mean **`159.02 ms`**, **`-63.8%`**, `>= 40%` target
+    met); `far field: filled` during flight `10.62 / 9.95 s` -> **`8.26 / 8.19 s`** (`-20.0%`;
+    `L3=3.96/4.00 s, L2=5.86/5.86 s, L1=8.26/8.19 s`); `update + poll + sync` p50 `13.73 / 13.98 ms`
+    -> `11.76 / 12.03 ms` (`-14.2%`); `frame CPU` p99 `64.78 / 68.13 ms` -> `59.20 / 58.54 ms`.
+  - `ruins`: `mirror sync: far columns` total over last 240 frames `778.43 / 783.69 ms` (mean
+    `781.06 ms`, p50 `4.20 / 4.15 ms`) -> **`330.91 / 329.58 ms`** (mean **`330.24 ms`**,
+    **`-57.7%`**, p50 `0.426 / 0.002 ms`, **`-94.9%`**, `>= 40%` target met); base did not finish
+    `far field: filled` in 900 frames while tip completed in `34.77 / 37.03 s` (`L3=5.20/5.68 s,
+    L2=32.34/7.88 s, L1=32.88/34.90 s`), delivering `6.5-9.9x` more surface chunk landings
+    (`refaded 102/110 -> 1008/686`) under Phase 1 view + surface-sibling `Tier::Full` ordering.
+  - Full tables and `profile-top.mjs` diffs: [Plan 0161's readings log](../plans/logs/0161.md).

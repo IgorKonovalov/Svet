@@ -119,6 +119,24 @@ impl GpuWorld {
             .map_or(0, |f| (f.pending.len() + f.dirty_columns.len()) as u64)
     }
 
+    /// Pending far-field clip uploads plus dirty far-field column tiles per clip level
+    /// (`[L1, L2, L3]`); `None` when the far field is not set.
+    pub fn far_pending_by_level(&self) -> Option<[u64; 3]> {
+        let f = self.far.as_ref()?;
+        let mut out = [0u64; 3];
+        for at in &f.pending {
+            if let Some(slot) = out.get_mut(usize::from(at.level).saturating_sub(1)) {
+                *slot += 1;
+            }
+        }
+        for &(k, _) in &f.dirty_columns {
+            if let Some(slot) = out.get_mut(usize::from(k).saturating_sub(1)) {
+                *slot += 1;
+            }
+        }
+        Some(out)
+    }
+
     /// The far field's clip chunks the last frame's view would draw (inside the frustum and
     /// their level's ring) that wait for an upload, uniform air in `world` aside: each a hole
     /// the coarser level covers, or sky where none does. 0 before a frame with the far field

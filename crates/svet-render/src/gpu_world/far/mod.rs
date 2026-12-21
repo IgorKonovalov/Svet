@@ -44,7 +44,7 @@
 //! translucent material, or solid with no neighbour to show a side to) never enters the
 //! queue: its entry is written by the sync that finds it, outside both budgets (ADR-0116).
 
-use super::columns::{self, SHEET_CELLS};
+use super::columns::{self, ClipSheet, LevelColumnCache};
 use super::*;
 use crate::far_mesh::{directions, mesh_chunk};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -170,7 +170,7 @@ fn order_key(at: ClipCoord, (focus, switch, view, levels): OrderAt) -> OrderKey 
 }
 
 /// One level's clip chunk columns: each its clip chunks' sheets by chunk height.
-type ColumnSheets = HashMap<[i32; 2], BTreeMap<i32, Box<[i32; SHEET_CELLS]>>>;
+type ColumnSheets = HashMap<[i32; 2], BTreeMap<i32, ClipSheet>>;
 
 /// The far field the mirror holds.
 pub(crate) struct FarState {
@@ -201,6 +201,9 @@ pub(crate) struct FarState {
     prepared: ClipMeshes,
     /// Per level, per clip chunk column: the sheets of its clip chunks by chunk height.
     sheets: [ColumnSheets; 3],
+    /// Per wrapped tile slot across all three levels: last uploaded `level_columns` version
+    /// and column identity so unchanged arrivals skip GPU tile writes (Plan 0161 Phase 3).
+    column_cache: LevelColumnCache,
     dirty_columns: BTreeSet<(u8, [i32; 2])>,
     /// Columns whose drawn clip chunk changed in this sync (Plan 0145 Phase 5): flushed in the
     /// same sync ahead of the time-budgeted `dirty_columns` backlog.
