@@ -28,7 +28,7 @@
       "cap_bytes": 700000,
       "fallback": "gif",
       "shows": "Three successive spheres carved into a cave wall under the headlamp at fixed exposure, without white blowout (World and edits)",
-      "note": "refreshed for Plan 0155 Phase 6 (7ee8d159, RTX 3080 Laptop, 2026-12-20; --check cell share 0.000000 <= 0.02): fixed --exposure 0.30 eliminates auto-exposure white blowout, three digs (--dig-at 40,48,56) over 61 frames (36..96); tolerance 0.02 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0155 close fix pass (post-0170 merge c06c19d8, red carve ghost silhouette, RTX 3080 Laptop, 2026-12-21): fixed --exposure 0.30 eliminates auto-exposure white blowout, three digs (--dig-at 40,48,56) over 61 frames (36..96); tolerance 0.02 cell share at C 8, L 4"
     },
     "hall": {
       "kind": "still",

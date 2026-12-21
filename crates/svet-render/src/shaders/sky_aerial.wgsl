@@ -23,8 +23,8 @@
 @group(2) @binding(2) var aerial_hit_pos: texture_2d<f32>;
 
 // Ray-march steps for `sky_shaft`: overridden per profile in pass_specs.rs (6 Portable,
-// 8 Floor, 20 Rich; +0 knobs).
-override SHAFT_STEPS: u32 = 8u;
+// 10 Floor, 18 Rich; +0 knobs).
+override SHAFT_STEPS: u32 = 10u;
 
 // The scaled in-scattered light and the transmittance per channel of a march so far.
 struct AerialSum {

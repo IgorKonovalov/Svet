@@ -518,12 +518,12 @@ impl Frame {
         Some((luts, aerial, shaft))
     }
 
-    /// The near shaft pass index for the active profile (`Portable`: 6 steps, `Floor`: 8 steps,
-    /// `Rich`: 20 steps; +0 knobs).
+    /// The near shaft pass index for the active profile (`Portable`: 6 steps, `Floor`: 10 steps,
+    /// `Rich`: 18 steps; +0 knobs).
     fn shaft_pass(&self) -> usize {
         if self.sun_half_res() {
             P_SKY_SHAFT_PORTABLE
-        } else if self.up.bloom_knobs.levels >= 5 || self.state.color.ao_ramp {
+        } else if self.up.bloom_knobs.levels >= 5 {
             P_SKY_SHAFT_RICH
         } else {
             P_SKY_SHAFT_FLOOR
