@@ -139,13 +139,15 @@ Profile reflection defaults (`RenderSettings::water_reflection`, overridable via
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `LIQUID` class, Snell refraction, Beer-Lambert depth and `liquid.wgsl` | dev | not started |
+| 1: Walking skeleton — `LIQUID` class, Snell refraction, Beer-Lambert depth and `liquid.wgsl` | dev | done |
 | 2: Metric Gerstner waves, 4-corner chunk water tints and far-field lake meshing | dev | not started |
 | 3: Profile world reflections, sun glint, underwater fog and FSR 2 history stability | dev | not started |
 | 4: Owner look window on ruins lake, overlook and underwater dive | human | not started |
 | 5: Tuning, lavapipe goldens, NFR §2/§3 readings and doc updates | dev | not started |
 
 ### Notes
+
+- Phase 1 (`99b4ab63`): touched additional mechanical wiring files outside the short Phase 1 list — `crates/svet-world/src/lib.rs`, `crates/svet-world/tests/cpu/edits.rs`, `crates/svet-assets/tests/cpu/materials.rs`, `crates/svet-render/src/gpu_world/{mod,slot}.rs`, `crates/svet-render/src/frame/{compose,encode_binds,mod,readings,settings,settings/sky_light,upscale}.rs`, `crates/svet-render/src/layout_tests.rs`, `apps/flythrough/src/profiler/names.rs` (`gpu:liquid` scope), and `scripts/check-surface.mjs` (`LiquidOptics` pin). Refactored `hit.wgsl` `main()` into a single 2-pass loop with `!COUNT_STEPS` dead-code elimination to prevent NVIDIA Vulkan pipeline-compile blowup in `hit counting`.
 
 ### Close triggers
 
