@@ -220,7 +220,7 @@ fn fixture() -> Option<Fixture> {
     let glass = table.push(Material {
         albedo: [0.2, 0.5, 0.9],
         flags: MaterialFlags::TRANSLUCENT,
-        opacity: 0.4,
+        opacity: 0.75,
         ..Material::named("glass")
     });
     let (rock, ore, grass) = (

@@ -647,6 +647,7 @@ impl Frame {
         }
         self.sync_bloom();
         self.far.fit(device, [w, h]);
+        self.sky.resize_shaft(device, [w, h]);
         if self.composite_capture.is_some() {
             self.composite_capture = Some(composite_capture_texture(device, [w, h]));
         }

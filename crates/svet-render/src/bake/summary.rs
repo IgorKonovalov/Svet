@@ -1131,9 +1131,9 @@ mod tests {
 
     /// A level-1 parent's sky visibility (ADR-0103's chain, read by `pair.wgsl`'s
     /// `no_record_value`) is its eight children's mean by direction: summaries holding +z at
-    /// 0, 0, 0, 0, 255, 255, 255, 255 give 4 x 255 / 8 = 127.5, which `visibility_words` rounds
-    /// half away from zero (`f32::round`) to 128. A child baked with no sky adds nothing: four
-    /// at 255 beside four with no VIS_BAKED read 255.
+    /// 0, 0, 0, 0, 1, 1, 1, 1 give linear mean 0.5, encoded perceptually by `visibility_words`
+    /// (`encode_sky_byte(0.5) == 180`). A child baked with no sky adds nothing: four at 1 beside
+    /// four with no VIS_BAKED read 255.
     #[test]
     fn a_parents_sky_visibility_is_its_childrens_mean() {
         let child = |sky: Option<f32>| {
@@ -1146,7 +1146,7 @@ mod tests {
         };
         let byte =
             |s: &LightSummaries| s.parent(1, [0, 0, 0]).map(|r| (r[VIS_WORD + 1] >> 8) & 255);
-        for (low, want) in [(Some(0.0), 128), (None, 255)] {
+        for (low, want) in [(Some(0.0), encode_sky_byte(0.5)), (None, 255)] {
             let mut s = LightSummaries::default();
             for i in 0..8 {
                 let c = [0, 1, 2].map(|k| i >> k & 1);

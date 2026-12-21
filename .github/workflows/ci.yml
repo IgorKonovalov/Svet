@@ -1,9 +1,10 @@
-# Build, tests, doctests, clippy, fmt and the supply-chain gate on Linux and
-# Windows for every push. GPU tests run on the Linux arm only, on a software
-# Vulkan adapter (Mesa's lavapipe), where golden baselines are blessed;
+# Build, tests, doctests, clippy, fmt and the supply-chain gate on Linux,
+# Windows and macOS for every push. GPU tests run on the Linux arm only, on a
+# software Vulkan adapter (Mesa's lavapipe), where golden baselines are blessed;
 # SVET_REQUIRE_SOFTWARE_ADAPTER=1 fails them if lavapipe is missing. The
 # Windows arm runs the CPU tests and creates every pipeline on DX12 (on the runner's WARP,
-# which runs no GPU test).
+# which runs no GPU test). The macOS arm runs the CPU tests (`ci-macos`, ADR-0130) and creates
+# every pipeline on Metal whenever the runner VM exposes a Metal adapter.
 # Real-vendor GPU checks stay manual (docs/nfr.md).
 name: CI
 
@@ -27,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     # A hung step fails the job instead of holding the runner for six hours. Warm, the Linux
     # job took 13 min and the Windows one 26 (CI run 41886647253); the cap leaves room for a
@@ -88,11 +89,14 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
+          case "$RUNNER_OS" in
+            Windows) GATE_PROFILE=ci-windows ;;
+            macOS) GATE_PROFILE=ci-macos ;;
+            *) GATE_PROFILE=ci ;;
+          esac
           cargo nextest run --workspace --profile "$GATE_PROFILE" --status-level pass 2>&1 | tee target/nextest-gate.log
         env:
           SVET_REQUIRE_SOFTWARE_ADAPTER: ${{ runner.os == 'Linux' && '1' || '' }}
-          # Windows runs the CPU tests only (.config/nextest.toml, ci-windows).
-          GATE_PROFILE: ${{ runner.os == 'Windows' && 'ci-windows' || 'ci' }}
       # docs/nfr.md section 7: no gate test over 60 s on this arm. A test over the line is a
       # warning annotation, not a failure: the GPU tests run in parallel on four cores, so one
       # test's time moves 25 to 40 % between runs (runs 42470428595 and 42477325818) and a hard
@@ -112,18 +116,19 @@ jobs:
           elif [ "$status" -ne 0 ]; then
             exit "$status"
           fi
-      # The tester's system report (Plan 0068): on the Windows arm its readers (RtlGetVersion,
-      # the registry, GlobalMemoryStatusEx) run on a real Windows. The file is printed.
+      # The tester's system report (Plan 0068, ADR-0130): on Windows its readers (RtlGetVersion,
+      # the registry, GlobalMemoryStatusEx) and on macOS its readers (sw_vers, sysctlbyname) run
+      # on the real OS. The file is printed.
       - name: The tester's system report
         shell: bash
         run: |
           target/debug/svet-tester --system-json target/system.json > /dev/null
           cat target/system.json
       # Pipeline creation per compute pass (docs/nfr.md section 7), once per arm: lavapipe on
-      # Linux, DX12 on WARP under the default compiler (static DXC, ADR-0035) on Windows. A
-      # manual run adds the FXC pair, forced through WGPU_DX12_COMPILER. The fly-through's size
-      # is the gate step's debug binary; the static DXC library's size is what the feature adds
-      # to it at most.
+      # Linux, DX12 on WARP under the default compiler (static DXC, ADR-0035) on Windows, and
+      # Metal on macOS whenever the runner VM exposes a Metal adapter (ADR-0130). A manual run
+      # adds the FXC pair, forced through WGPU_DX12_COMPILER. The fly-through's size is the gate
+      # step's debug binary; the static DXC library's size is what the feature adds to it at most.
       - name: Pipeline times on DX12 under FXC (manual runs)
         if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch'
         shell: bash
@@ -138,6 +143,15 @@ jobs:
       - name: Pipeline times on lavapipe
         if: runner.os == 'Linux'
         run: cargo run -p svet-render --release --example pipeline_times
+      - name: Pipeline times on Metal
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          if grep -q '"backend": "Metal"' target/system.json; then
+            cargo run -p svet-render --release --example pipeline_times
+          else
+            echo "skipping pipeline_times: no Metal adapter enumerated on this runner VM"
+          fi
       # The render API's contract (ADR-0057): the `one_frame` example renders a world headless on
       # the software adapter and writes `one_frame.png`; the gate step built its debug binary.
       - name: The one_frame example on lavapipe

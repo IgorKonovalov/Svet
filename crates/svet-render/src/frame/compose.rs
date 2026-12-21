@@ -59,6 +59,8 @@ pub(crate) const HIT_MODULES: &[&str] = &[
     WALK_WGSL,
     HITREC_WGSL,
     ENTITY_WGSL,
+    SKY_ATMOSPHERE_WGSL,
+    SKY_WGSL,
     SUN_TERM_WGSL,
     FAR_FIELD_WGSL,
     HIT_WGSL,

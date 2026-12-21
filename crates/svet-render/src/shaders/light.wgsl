@@ -187,12 +187,23 @@ fn sky_ray(
     absorb_on = styles;
     absorb_tau = 0.0;
     let open = sky_ray_open(o, d, len, coarse, styles, end_is_sky);
+    let saw_t = walk.saw_translucent;
+    let end_t = min(max(dot(march_end - o, d), 0.0), len);
     absorb_on = false;
     skip_origin_cell = false;
     if (!open || (ENTITY_SHADOWS && entity_march(o, d, len).found)) {
         return 0.0;
     }
-    return exp(-absorb_tau);
+    var tr = exp(-absorb_tau);
+    if (saw_t && params.translucent_layers > 0u) {
+        let gt = translucent_transmit(o, d, end_t);
+        let g_peak = max(gt.x, max(gt.y, gt.z));
+        // Thin cathedral glass scatters diffuse skylight across slant angles rather than
+        // extinguishing like thick dyed crystal (`pow(tint, 4)`), letting glazed interiors
+        // receive smooth natural daylight (Plan 0155 Phase 4b).
+        tr *= sqrt(clamp(max(luminance(gt), 0.35 * g_peak), 0.0, 1.0));
+    }
+    return tr;
 }
 
 // A unit direction drawn uniformly over the solid angle of the disc of angular radius `r`

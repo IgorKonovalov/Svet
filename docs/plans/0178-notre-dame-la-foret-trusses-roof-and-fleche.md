@@ -8,7 +8,7 @@
 
 ## TL;DR
 
-Crown `apps/notre-dame`'s `5 cm` Gothic stone shell with the lost pre-April-2019 timber and lead superstructure ([ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)): generate walkable *"La Forêt"* 13th-century oak roof trusses (`fermes principales` and `secondaires` from the Fromont & Trentesaux pre-fire survey) with its longitudinal inspection catwalk above the `33 m` stone vault extrados, clad the `55 deg` roof in batten-seamed `metallic` weathered lead with ridge cresting and shaft-lit attic lucarnes ([Plan 0173](0173-opaque-metallic-and-ggx-specular-shading.md), [Plan 0155](0155-castle-daylight-glass-haze-shafts-and-interior-light.md)), and raise Viollet-le-Duc's `96 m` 1859 oak-and-lead *flèche* over the crossing (`+0` knobs).
+Crown `apps/notre-dame`'s `5 cm` Gothic stone shell with the lost pre-April-2019 timber and lead superstructure ([ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)): generate walkable *"La Forêt"* 13th-century oak roof trusses (`fermes principales` and `secondaires` from the Fromont & Trentesaux pre-fire survey) with its longitudinal inspection catwalk above the `33 m` stone vault extrados, clad the `55 deg` roof in batten-seamed `metallic` weathered lead with ridge cresting and shaft-lit attic lucarnes ([Plan 0173](0173-opaque-metallic-and-ggx-specular-shading.md), [Plan 0155](done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md)), and raise Viollet-le-Duc's `96 m` 1859 oak-and-lead *flèche* over the crossing (`+0` knobs).
 
 ## Context & decision
 

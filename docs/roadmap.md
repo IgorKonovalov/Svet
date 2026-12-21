@@ -54,7 +54,7 @@ plan that implements them (see [`adrs/README.md`](adrs/README.md)).
 | GPU path | `wgpu` + WGSL, DDA ray marching in compute, own denoiser and upscaler. Amended 2026-11-03 (Plan 0055, ADR-0034's Outcome): the FSR 2.2.1 port in WGSL is the default upscaler at 1.5, ours is opt-in | native Vulkan + hardware RT; `wgpu` with a native escape hatch |
 | Engine shape | library workspace, no framework, optional thin `winit` shell | Bevy plugins; a full framework with its own ECS and loop |
 | World model | streaming unbounded from day one; full detail hundreds of meters at 10 cm, LOD to about 1 km; voxel size one scalar per world | bounded volumes only; kilometers at full detail; multi-resolution voxels |
-| Platforms | Linux + Windows, 2019 mid-range desktop GPU baseline, 6 GB VRAM. Amended 2026-12-20 ([ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md), [Plan 0175](plans/0175-macos-metal-build-ci-and-tester-archive.md)): macOS on Metal (`aarch64` and `x86_64`) joins as a compilation, CI and unsigned `svet-tester` target without a frame-time gate | + macOS as a frame-time gate; RTX/RDNA2-only |
+| Platforms | Linux + Windows, 2019 mid-range desktop GPU baseline, 6 GB VRAM. Amended 2026-12-20 ([ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md), [Plan 0175](plans/done/0175-macos-metal-build-ci-and-tester-archive.md)): macOS on Metal (`aarch64` and `x86_64`) joins as a compilation, CI and unsigned `svet-tester` target without a frame-time gate | + macOS as a frame-time gate; RTX/RDNA2-only |
 | First milestone | a fly-through with digging, built on a headless world crate that is tested without a window | headless-only first; sound graybox first |
 | API surface | Rust crates by git dependency, plus scripting: **WASM (wasmtime) for deterministic server logic, Lua (mlua) for client-side scripts** | Rust only; a C ABI; a single runtime for both |
 | Logic as a component (added 2026-10-16, ADR-0010) | the game's whole server logic implements one `Logic` trait (inputs in, edits and queries through a `Host` handle, opaque bytes out); the same crate links natively for development and ships as a WebAssembly component; the logic produces a level layout and the engine's parallel generator turns it into voxels; Lua is deferred | an engine-owned loop with script hooks; native-only logic; Lua for server logic; generation inside the component |
@@ -1336,6 +1336,24 @@ against the baked store: no probe or store term takes sun or sky light.
   Laptop Floor `gpu:light` `0.843 / 1.766 / 2.208 ms` (`<= 4.0 ms`), Denoise `0.913–1.171 ms`
   (`<= 2.0 ms`), RADV RENOIR Portable settled wall p50 `26.32 ms` forest / `23.61 ms` ruins
   (`<= 33.3 ms`, loaded: indicative).
+- **Castle daylight glass, haze shafts and interior light**
+  ([Plan 0155](plans/done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md), **closed
+  2026-12-21**; ADR-0121 accepted with Outcome): switched `apps/castle`'s six `castle glass*` rows
+  from self-emitting opaque emitters to `MaterialFlags::TRANSLUCENT` panes with opacity-weighted
+  RGB `glass_tint`, baked-sky Fresnel reflection, rough-glass candle scatter, sunlit backlit
+  forward scatter, antique per-voxel variation, and `walk.saw_translucent`-gated RGB sunlight
+  transmission with deterministic 4-tap frosted-glass cross softening (`0` cost off glass); added
+  quarter-res 3D-shadowed volumetric near shafts (`SkyLuts::shaft`, `2x2` dither + `3x3`
+  bilateral upsample, sunset wall-mist shadow gating and doorway/oculus/forest-canopy outdoor-air
+  mist continuity; retired next by approved Plan 0180 / ADR-0133); eliminated `castle_sun_nave_golden`
+  unbaked sky-ray fireflies (`pair.wgsl::pair_step` + `atrous.wgsl` Bernoulli variance floor) and
+  8-voxel dark-interior sky-store blobs (perceptual `sqrt(v)` sky-byte codec at `+0 B` VRAM,
+  continuous `f32` `sky_open`, R2 hemisphere stratification and 2-pass `sqrt`-space
+  `smooth_block_sky`); re-blessed 12 lavapipe goldens and refreshed all shifted README stills
+  (`shoot-images --check` `11/11`, `+0` knobs; RTX 3080 Laptop Floor Lighting `1.025–2.833 ms`,
+  Denoise `0.988–1.183 ms`, Post `1.710–2.255 ms`, GPU sum `7.80–10.35 ms`; Rich `sky aerial`
+  `2.452–2.754 ms`, GPU sum `8.495–11.529 ms`; RADV RENOIR Portable ruins `27.01 ms`, castle
+  `16.26 ms`; VRAM `+0.12..0.26 MB`, `+0 B` world/mirror).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two
@@ -1431,4 +1449,4 @@ VR-readiness decision keeps open stay open, and so the cost is on paper before a
 - Promise VR on the baseline GPU. VR readiness is a set of doors kept open (see the decisions
   table and "Unscheduled: PC VR"); VR itself names its own hardware floor.
 - Hardware ray tracing or vendor upscalers, unless a later ADR adds a vendor path.
-- macOS testing or gating, until a consumer needs it.
+- macOS frame-time or golden-image gating ([ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md): macOS on Metal is a shipped build, CI CPU-gate and unsigned tester target without a millisecond gate).

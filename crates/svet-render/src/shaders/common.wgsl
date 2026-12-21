@@ -533,6 +533,19 @@ fn emission_of(m: u32) -> vec3<f32> {
     return materials[m * 4u + 1u].xyz * emission_scale[emission_base + m];
 }
 
+// Opacity-weighted per-voxel transmittance of a translucent row (ADR-0121): scales optical
+// density by `Material::opacity` (`materials[m * 4 + 2].z`), so low-opacity clear glass stays
+// pale while high-opacity stained glass reaches rich saturated channel extinction.
+fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
+    let c = clamp(albedo, vec3<f32>(0.02), vec3<f32>(0.98));
+    let density = mix(0.25, 1.25, clamp(opacity, 0.0, 1.0));
+    return pow(c, vec3<f32>(density));
+}
+
+fn material_glass_tint(m: u32) -> vec3<f32> {
+    return glass_tint(materials[m * 4u].xyz, materials[m * 4u + 2u].z);
+}
+
 // The light pass's visibility sample's b (shade.wgsl's `vis_out`) where the key light falls on
 // a face whose visibility the temporal pass's far estimate answers with no ray (ADR-0079):
 // under one half, which no tap that pools the key light's ray (atrous.wgsl) takes for a cast

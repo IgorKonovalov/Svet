@@ -63,9 +63,21 @@ pub(super) const P_SUN_HALF: usize = 16;
 pub(super) const P_SUN_HALF_BARE: usize = 17;
 pub(super) const P_SUN_HALF_ARMS: usize = 18;
 pub(super) const P_SUN_HALF_BARE_ARMS: usize = 19;
+pub(super) const P_SKY_SHAFT_PORTABLE: usize = 20;
+pub(super) const P_SKY_SHAFT_FLOOR: usize = 21;
+pub(super) const P_SKY_SHAFT_RICH: usize = 22;
 
-/// The aerial-perspective passes' modules (`sky_aerial.wgsl`).
-const SKY_AERIAL: &[&str] = &[COMMON_WGSL, SKY_ATMOSPHERE_WGSL, SKY_WGSL, SKY_AERIAL_WGSL];
+/// The aerial-perspective and near volumetric shaft passes' modules (`sky_aerial.wgsl`,
+/// Plan 0155 Phase 3).
+const SKY_AERIAL: &[&str] = &[
+    COMMON_WGSL,
+    MIRROR_WGSL,
+    LOD_ORIGIN_CAMERA_WGSL,
+    WALK_WGSL,
+    SKY_ATMOSPHERE_WGSL,
+    SKY_WGSL,
+    SKY_AERIAL_WGSL,
+];
 
 /// The probe update's modules: its trace and blend share one source.
 const PROBE_UPDATE: &[&str] = &[
@@ -120,7 +132,7 @@ const SUN_HALF_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// ([`composite_hdr_source`]), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 20] = [
+pub(crate) const PASSES: [PassSpec; 23] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -320,6 +332,7 @@ pub(crate) const PASSES: [PassSpec; 20] = [
                 Io::ReadStorage,
                 Io::ReadStorage,
                 Io::Float,
+                Io::Float,
             ]),
         ],
         lazy: false,
@@ -444,6 +457,32 @@ pub(crate) const PASSES: [PassSpec; 20] = [
         entry: "sun_half",
         constants: &[("ENTITIES", 0.0), ("WALK_ARMS", 1.0)],
         groups: &[W, E, Group::SharedWith(P_SUN_HALF)],
+        lazy: true,
+    },
+    // Quarter-res near 3D-shadowed volumetric shafts (`sky_shaft` in sky_aerial.wgsl,
+    // Plan 0155 Phase 3), stepped per profile with zero permanent settings knobs.
+    PassSpec {
+        label: "sky shaft (portable)",
+        modules: SKY_AERIAL,
+        entry: "sky_shaft",
+        constants: &[("SHAFT_STEPS", 6.0)],
+        groups: &[W, E, Group::SharedWith(P_SKY_AERIAL)],
+        lazy: true,
+    },
+    PassSpec {
+        label: "sky shaft (floor)",
+        modules: SKY_AERIAL,
+        entry: "sky_shaft",
+        constants: &[("SHAFT_STEPS", 10.0)],
+        groups: &[W, E, Group::SharedWith(P_SKY_AERIAL)],
+        lazy: true,
+    },
+    PassSpec {
+        label: "sky shaft (rich)",
+        modules: SKY_AERIAL,
+        entry: "sky_shaft",
+        constants: &[("SHAFT_STEPS", 18.0)],
+        groups: &[W, E, Group::SharedWith(P_SKY_AERIAL)],
         lazy: true,
     },
 ];

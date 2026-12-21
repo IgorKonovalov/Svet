@@ -138,6 +138,14 @@ slow-timeout = { period = "60s", terminate-after = 10 }
 inherits = "ci"
 default-filter = 'not binary(/^gpu_/)'
 
+# The gate tier for CI's macOS arm: the CPU tests only, the quick tier's filter (ADR-0130).
+# GitHub-hosted macOS VMs have no guaranteed physical Metal GPU and golden baselines live on
+# Linux lavapipe; the arm still creates every pipeline on Metal when the runner exposes an
+# adapter (.github/workflows/ci.yml). `node scripts/check-test-tiers.mjs` checks the copy.
+[profile.ci-macos]
+inherits = "ci"
+default-filter = 'not binary(/^gpu_/)'
+
 # The soak tier for a hand-dispatched CI run (.github/workflows/soak.yml). Unlike `ci`, the GPU
 # tests stay in the `lavapipe` group, two at a time: each soak test rasterizes on every vCPU and
 # many start a fly-through child with its own pool, and four at once starved CI's 4-vCPU runner

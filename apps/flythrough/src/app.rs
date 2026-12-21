@@ -49,15 +49,31 @@ pub(crate) fn mark(what: std::fmt::Arguments<'_>) {
 }
 
 /// The process's peak resident set in bytes: on Windows `GetProcessMemoryInfo`'s
-/// `PeakWorkingSetSize`, elsewhere `VmHWM` from `/proc/self/status`; `None` where neither reads.
+/// `PeakWorkingSetSize`, on macOS `getrusage(RUSAGE_SELF).ru_maxrss`, elsewhere `VmHWM` from
+/// `/proc/self/status`; `None` where none reads.
 #[cfg(windows)]
 pub(crate) fn peak_rss_bytes() -> Option<u64> {
     hud::process_memory().map(|m| m.PeakWorkingSetSize as u64)
 }
 
+/// The process's peak resident set in bytes: on macOS `getrusage(RUSAGE_SELF).ru_maxrss`,
+/// which Darwin reports in bytes directly (not KiB as on Linux).
+#[cfg(target_os = "macos")]
+pub(crate) fn peak_rss_bytes() -> Option<u64> {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: `usage` points to valid writable storage for `libc::rusage`.
+    let rc = unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
+    if rc != 0 {
+        return None;
+    }
+    // SAFETY: `getrusage` returned 0, initializing `usage`.
+    let usage = unsafe { usage.assume_init() };
+    hud::rusage_maxrss_to_bytes(usage.ru_maxrss, true)
+}
+
 /// The process's peak resident set (`VmHWM`) in bytes, read from `/proc/self/status`; `None`
 /// where that file does not exist or does not carry the line.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) fn peak_rss_bytes() -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     let line = status.lines().find(|l| l.starts_with("VmHWM:"))?;

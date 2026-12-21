@@ -421,7 +421,7 @@ pub struct HudStats {
     pub pool_live: u32,
     pub pool_free: u32,
     pub world: WorldSample,
-    /// Process RSS, read with the world sample; `None` off Linux.
+    /// Process RSS, read with the world sample; `None` where no OS reader is available.
     pub rss_bytes: Option<u64>,
     pub last_edit: Option<EditLine>,
     pub camera: [f32; 3],
@@ -1084,13 +1084,59 @@ pub fn rss_bytes(_page_bytes: u64) -> Option<u64> {
     process_memory().map(|m| m.WorkingSetSize as u64)
 }
 
+/// The process's resident set in bytes: on macOS `mach_task_basic_info.resident_size` from
+/// `task_info(MACH_TASK_BASIC_INFO)`, the page size unused.
+#[cfg(target_os = "macos")]
+pub fn rss_bytes(_page_bytes: u64) -> Option<u64> {
+    let mut info = std::mem::MaybeUninit::<libc::mach_task_basic_info>::zeroed();
+    let mut count = libc::MACH_TASK_BASIC_INFO_COUNT;
+    // SAFETY: `info` is sized for `MACH_TASK_BASIC_INFO_COUNT` natural_t words and
+    // zero-initialized; `task_info` writes at most `count` words for the current task.
+    let status = unsafe {
+        #[allow(
+            deprecated,
+            reason = "libc deprecates mach_task_self in favour of mach2, avoiding an extra dependency (ADR-0130)"
+        )]
+        let task = libc::mach_task_self();
+        libc::task_info(
+            task,
+            libc::MACH_TASK_BASIC_INFO,
+            info.as_mut_ptr().cast::<libc::integer_t>(),
+            &mut count,
+        )
+    };
+    if status != libc::KERN_SUCCESS {
+        return None;
+    }
+    // SAFETY: `task_info` returned `KERN_SUCCESS`, initializing `info`. Copying the packed
+    // field by value avoids forming an unaligned reference.
+    let info = unsafe { info.assume_init() };
+    let resident = info.resident_size;
+    (resident > 0).then_some(resident)
+}
+
 /// The process's resident set in bytes: the second field of `/proc/self/statm` (pages) times
 /// `page_bytes`. `None` where the file does not exist.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn rss_bytes(page_bytes: u64) -> Option<u64> {
     let statm = std::fs::read_to_string("/proc/self/statm").ok()?;
     let pages: u64 = statm.split_whitespace().nth(1)?.parse().ok()?;
     Some(pages * page_bytes)
+}
+
+/// Converts POSIX `rusage::ru_maxrss` into bytes. Darwin/macOS reports `ru_maxrss` in bytes
+/// directly, whereas Linux reports it in KiB (1024-byte units); non-positive values return
+/// `None`.
+pub fn rusage_maxrss_to_bytes(raw: i64, is_macos: bool) -> Option<u64> {
+    if raw <= 0 {
+        return None;
+    }
+    let n = raw as u64;
+    if is_macos {
+        Some(n)
+    } else {
+        n.checked_mul(1024)
+    }
 }
 
 /// The page size from the process's auxiliary vector (`AT_PAGESZ`, read from

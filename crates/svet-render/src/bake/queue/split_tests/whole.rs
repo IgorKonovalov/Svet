@@ -445,7 +445,7 @@ fn a_whole_dig_moves_no_face_it_did_not_make() {
         .expect("GROUND's block");
     let r = brick_record(block, kerb).expect("the kerb's record");
     let kept_x = record_visibility(r, 1);
-    let old_byte = (old * 255.0).round() / 255.0;
+    let old_byte = decode_sky_byte(encode_sky_byte(old));
 
     eprintln!(
         "whole dig: {} touched directions, {} with a kept face, {} all the dig's",
@@ -589,9 +589,10 @@ fn a_dig_face_beside_unrecorded_ground_holds_its_value() {
         .map(|r| (r.0, r.1, read(&block, r.0, r.1)))
         .filter(|m| m.2.0.is_none())
         .collect();
+    let base_enc = decode_sky_byte(encode_sky_byte(base));
     let off_base: Vec<_> = based
         .iter()
-        .filter(|m| !m.2.1.is_some_and(|v| v > 0.0 && v <= base))
+        .filter(|m| !m.2.1.is_some_and(|v| v > 0.0 && v <= base_enc))
         .collect();
     // (5) each of those records marked SKY_STALE (a later dig's ring) reads the same dig value.
     let stale_apart: Vec<_> = based

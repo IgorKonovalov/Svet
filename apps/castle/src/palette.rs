@@ -63,8 +63,7 @@ const LAST: u8 = WATER;
 pub const FLOORS: [u8; 3] = [FLOOR_WHITE, FLOOR_GREEN, FLOOR_RED];
 /// The mosaic's three rows.
 pub const MOSAICS: [u8; 3] = [GOLD, MOSAIC_BLUE, MOSAIC_RED];
-/// The six glass hues, each an emitting row (Plan 0120 Phase 4: the composite lights no
-/// translucent emitter, so the glass is opaque and glows).
+/// The six glass hues, each a translucent non-emitting row (ADR-0121).
 pub const GLASSES: [u8; 6] = [
     GLASS,
     GLASS_RED,
