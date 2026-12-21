@@ -112,12 +112,13 @@ impl Scene {
         Self::Ruins,
     ];
 
-    /// The scenes the tester build's launcher offers, in its menu's order: every scene but
-    /// the castle on the hills, whose stamped source fills no far field.
-    pub const TESTER: [Self; 6] = [
+    /// The scenes the tester build's launcher offers, in its menu's order: all seven scenes,
+    /// including the crusader fortress on the hills (`castle-sun`).
+    pub const TESTER: [Self; 7] = [
         Self::Cave,
         Self::Showcase,
         Self::Castle,
+        Self::CastleSun,
         Self::Outdoor,
         Self::Woods,
         Self::Ruins,

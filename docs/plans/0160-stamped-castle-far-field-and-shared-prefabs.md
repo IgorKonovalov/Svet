@@ -86,16 +86,16 @@ struct PlacedPrefab {
 |---|---|---|
 | 1: Shared `Turned` (`(Arc<Prefab>, Rot)`) placements in `StampedSource` and `WorldWriter::stamp` | dev | done |
 | 2: Intersecting `StampedSource` / `ClearedSource` coarse path and thin-roof silhouettes | dev | done |
-| 3: Clear overhanging castle trees, enable `--far-field` under `--castle` / `--vox`, and restore `castle-sun` | dev | not started |
+| 3: Clear overhanging castle trees, enable `--far-field` under `--castle` / `--vox`, and restore `castle-sun` | dev | done |
 | 4: Owner window on `castle-skyline` and `castle-sun` far field | human | not started |
 
 ### Notes
 
 ### Close triggers
 
-- **Public API changed:** `ClearedSource` / `StampedSource` implement `coarse_chunk` over intersecting boxes
-- **Budget readings:** `docs/nfr.md` §3 RAM and §7 `--castle --far-field on` start/fill timings on RTX 3080
-- **Tip check:** pending
+- **Public API changed:** `ClearedSource` / `StampedSource` implement `coarse_chunk` and `coarse_halo` over intersecting boxes; `Site::CLEAR_CEILING_EXTRA` and `ForestSource::woods_excluding` / `ForestSource::woods_built_excluding` exclude overhanging castle trees; `Scene::TESTER` restored to 7 scenes (`castle-sun` included)
+- **Budget readings:** `docs/nfr.md` §3 RAM (`1,000` rotated `64^3` placements `< 2 MiB` overhead beyond `559,176 B` shared `Arc<Prefab>`, `castle: placed in 0 ms`) and §7 `--source outdoor --castle --far-field on` on RTX 3080 Laptop (`1280x720` Floor, exclusive lock, load1 `4.95..5.80`): `streaming the far ground` `422 ms` (bare castle) / `400 ms` (sparse castle) vs `453 ms` bare outdoor (`0.93x` / `0.88x`); pre-roll first-frame `2.40 s` / `2.99 s` vs `6.24 s` (`0.38x` / `0.48x`); `--settle-far` first-frame `15.78 s` bare castle vs `12.22 s` bare outdoor (`1.29x <= 1.5x`)
+- **Tip check:** Phase 3 checks green (`ci-cheap.mjs` `22/22`, `clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `gpu_far_field` `22/22` RTX + `6.99 s` lavapipe, `shoot-images.mjs --check` `3/3` within tolerance); awaiting Phase 4 owner window
 - **Outstanding `human` phases:** Phase 4
 
 ## Followups

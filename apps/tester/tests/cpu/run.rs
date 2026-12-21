@@ -26,7 +26,7 @@ fn scratch(name: &str) -> PathBuf {
 #[test]
 fn each_choice_gives_its_exact_flag_list() {
     let r = Path::new("R");
-    let table: [(RunSpec, &str); 9] = [
+    let table: [(RunSpec, &str); 10] = [
         (
             RunSpec {
                 scene: Scene::Cave,
@@ -53,6 +53,15 @@ fn each_choice_gives_its_exact_flag_list() {
                 profile: Profile::Performance,
             },
             "--castle --lamp off --tester --path castle --path-mode bench --render 2560x1440 --profile performance --report R",
+        ),
+        (
+            RunSpec {
+                scene: Scene::CastleSun,
+                mode: PathMode::Bench,
+                output: Output::Hd1080,
+                profile: Profile::Floor,
+            },
+            "--source outdoor --castle --time 12:00 --lamp off --tester --path castle-sun --path-mode bench --render 1920x1080 --profile floor --report R",
         ),
         (
             RunSpec {
@@ -149,20 +158,27 @@ fn the_menu_keys_make_the_run() {
     assert_eq!(m.key(KeyCode::Digit9), Some(MenuCommand::Quit));
 }
 
-/// The scene row cycles the tester's six scenes in order and wraps: the woods between the
-/// outdoor hills and the ruins, no castle on the hills.
+/// The scene row cycles the tester's seven scenes in order and wraps, including `castle-sun`
+/// between `castle` and `outdoor`.
 #[test]
-fn the_scene_row_cycles_the_testers_six_scenes() {
+fn the_scene_row_cycles_the_testers_seven_scenes() {
     let mut m = Menu::default();
     let mut seen = vec![m.scene.name()];
-    for _ in 0..6 {
+    for _ in 0..7 {
         assert_eq!(m.key(KeyCode::Digit1), None);
         seen.push(m.scene.name());
     }
     assert_eq!(
         seen,
         [
-            "showcase", "castle", "outdoor", "woods", "ruins", "cave", "showcase"
+            "showcase",
+            "castle",
+            "castle-sun",
+            "outdoor",
+            "woods",
+            "ruins",
+            "cave",
+            "showcase"
         ]
     );
 }
