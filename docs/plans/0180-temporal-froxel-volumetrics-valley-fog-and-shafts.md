@@ -48,11 +48,11 @@ flowchart LR
 - **Owner skill:** dev
 - **What:** Add animated 3D world-space dust wisps indoors and terrain-hollow valley fog outdoors (probing `column_map`/`level_columns` confinement) to `froxel.wgsl`, move shadowed far mist (`> 96 m`) into `sky_aerial.wgsl`, and delete `SkyLuts::shaft`, `sky_shaft`, `shaft_at`, `far_mist_sun_gate`, unshadowed `mist_light` and `composite.wgsl`'s doorway bisection loop.
 - **Files touched:** `crates/svet-render/src/shaders/froxel.wgsl`, `crates/svet-render/src/shaders/sky_aerial.wgsl`, `crates/svet-render/src/shaders/sky.wgsl`, `crates/svet-render/src/shaders/composite.wgsl`, `crates/svet-render/src/frame/sky.rs`, `crates/svet-render/src/frame/pass_specs.rs`, `apps/flythrough/tests/gpu_aerial.rs`, `apps/flythrough/tests/gpu_castle_golden.rs`
-- **Done when:** `rg "sky_shaft|shaft_at|far_mist_sun_gate|P_SKY_SHAFT|SHAFT_PACK_SCALE"` returns `0` matches in `crates/`; in `gpu_aerial` (`< 9 s` on lavapipe; RTX per-phase), looking at a `10`-degree sunset behind a solid wall keeps shadowed wall luminance within `2/255` of `--aerial off` at both `30 m` and `150 m` (retiring sunset mist wall bloom), a valley floor enclosed by `20 m` ridges scatters `> 1.8x` the mist luminance of an exposed hilltop at equal altitude, and roofed indoor air shows spatially varying dust wisps inside sunbeams with zero fog leak through closed roofs.
+- **Done when:** `rg "sky_shaft|shaft_at|far_mist_sun_gate|P_SKY_SHAFT|SHAFT_PACK_SCALE"` returns `0` matches in `crates/`; in `gpu_aerial` (`< 9 s` on lavapipe; RTX per-phase), looking at a `10`-degree sunset behind a solid wall keeps shadowed wall luminance within `2/255` of `--aerial off` at both `30 m` and `150 m` (retiring sunset mist wall bloom) and rotating the camera `2` degrees across a canyon cliff shadow edge (`> 96 m`) produces no `32 x 32` `sky_aerial` block jump (`p99` haze shift `<= 2/255`), a valley floor enclosed by `20 m` ridges scatters `> 1.8x` the mist luminance of an exposed hilltop at equal altitude, and roofed indoor air shows spatially varying dust wisps inside sunbeams with zero fog leak through closed roofs.
 
 ### Phase 4: Owner look window across castle shafts, canyon valley fog and dark caves
 - **Owner skill:** human
-- **What:** Rehearse a multi-scene sheet (`scripts/rehearse-window.mjs`) and run one live Linux window across `--source outdoor --castle` (`nave`, `apse`, `approach` at dawn/noon/sunset), `--source ruins --time 07:30` (valley fog) and `--source cave` (torch/headlamp volumetric cones & smoke box) on `Floor`, `Rich` and `Portable`.
+- **What:** Rehearse a multi-scene sheet (`scripts/rehearse-window.mjs`) and run one live Linux window across `--source outdoor --castle` (`nave`, `apse`, `approach` at dawn/noon/sunset), `--source ruins --time 07:30` and `--shot lake --time 17:15` (valley fog + sunset canyon sun-haze stability under camera rotation) and `--source cave` (torch/headlamp volumetric cones & smoke box) on `Floor`, `Rich` and `Portable`.
 - **Files touched:** `docs/plans/logs/0180.md`
 - **Done when:** The owner confirms cathedral stained-glass shafts read crisply with drifting dust and zero wall/mullion leak, valley fog pools naturally in canyon hollows without sunset wall bloom, cave light cones look clean without flicker or ghosting, and `Portable` stays smooth.
 
@@ -105,6 +105,7 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
 - **RADV RENOIR `Portable` bandwidth & shadow-walk cost:** If `96 x 54 x 48` half-rate scatter exceeds `2.5 ms` on RENOIR in Phase 5, `Low` skips coarse analytic-light shadow rays (keeping unshadowed distance-windowed light halos) while preserving shadowed sun shafts.
 - **Temporal disocclusion flicker and `NaN` safety (`ADR-0076`):** Clamping `sigma_t >= 0.0`, guarding `one_minus_exp` for `sigma_t * dz < 1e-4` with the Taylor series `dz * (1.0 - 0.5 * sigma_t * dz)`, and clamping history inputs to `[0.0, HDR_MAX]` prevents `0.0 / 0.0` `NaN` poisoning across `scatter_hist`.
 - **Sampling limit ceiling:** Reusing binding `16` in `composite.wgsl` keeps `SAMPLED_TEXTURES_NEEDED == 20` unchanged; `froxel_depth` shares or replaces no extra slot past `20` ONLY IF `froxel_at` reads `hit_pos_in` directly (already binding `0`!) rather than binding `froxel_depth` in `composite.wgsl`—Phase 2 uses `hit_pos_in` (4-tap at froxel column centers) in `composite.wgsl` so `composite.wgsl` adds **`+0` texture bindings**!
+- **`32^3` `sky_aerial` block swimming beyond `96 m` (`owner-stills/plan-0034/0034-p4-recheck-{4,5,6}-sunset-sun-shaft-bloom-{a,b,c}.jpg`):** Under `ruins` `HAZE_PEAK = 50` looking into the `17:15` sun, single-point `far_sun_vis_column` inside the untemporal `32 x 32` (`~80 x 44 px` at `1440p`) `sky_aerial` grid hops across canyon cliff shadow edges as the camera turns; Phase 3 either stretches the temporal froxel far plane to `256 m` or filters/multisamples `far_sun_vis_column` across each `1/32` `sky_aerial` cell footprint so distant sunset haze stays rock-steady under camera rotation.
 
 ## What this plan does NOT do
 
@@ -122,6 +123,7 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-21 | owner | 3–4 | Cited `0034` Window 2 `ruins --shot lake --time 17:15` sunset stills (`owner-stills/plan-0034/0034-p4-recheck-{4..6}`): eliminate `32 x 32` `sky_aerial` sun-haze shadow block swimming beyond `96 m` under camera rotation. |
 
 ## Implementation log
 
