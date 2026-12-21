@@ -1,6 +1,6 @@
 # 0037: Night sky 1: stars, Milky Way, moon phases and tint
 
-> **Status:** approved, 2026-12-21
+> **Status:** in-progress, 2026-12-21
 > **Created:** 2026-10-22
 > **Milestone:** M10: Outdoors in `docs/roadmap.md`
 > **Related ADRs:** ADR-0032 (proposed), ADR-0026, ADR-0033, ADR-0055, ADR-0061, ADR-0070, ADR-0076, ADR-0086, ADR-0122
@@ -143,13 +143,15 @@ pub struct NightTint { pub strength: f32, pub hue: [f32; 3], pub full_below: f32
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `StarCatalog`, celestial frame, flux-conserving stars and FSR 2 check | dev | not started |
+| 1: Walking skeleton — `StarCatalog`, celestial frame, flux-conserving stars and FSR 2 check | dev | done |
 | 2: Phased moon with procedural maria, sky bodies, airglow and night water reflections | dev | not started |
 | 3: Purkinje `NightTint`, testbed `--moon-phase` and night showcase wiring | dev | not started |
 | 4: Owner night look window across `ruins`, `castle` and `outdoor` | human | not started |
 | 5: Tuning, lavapipe goldens, NFR §2/§3/§7 readings and doc updates | dev | not started |
 
 ### Notes
+
+- Phase 1: updated `crates/svet-render/tests/cpu/surface.rs` (`FRAME_PUB_FNS` 62 -> 64 and added `src/frame/night.rs` to `FRAME_FILES`) for `Frame::{set_night, set_star_catalog}`.
 
 ### Close triggers
 

@@ -177,7 +177,9 @@ impl SkyState {
             irradiance: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("sky irradiance"),
                 size: SKY_E_BYTES,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::UNIFORM
+                    | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             }),
             luts: None,

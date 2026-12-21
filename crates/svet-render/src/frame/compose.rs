@@ -26,6 +26,10 @@ use crate::gpu_world::{
     LIQUID_ONLY_BIT, LOD_BIT, MATERIAL_MASK, RECORD_MASK, RECORD_WORDS, TRANSLUCENT_BIT, UNIT_MASK,
     UNIT_WORDS,
 };
+use crate::night::{
+    MAX_SKY_BODIES, NIGHT_BODIES_BASE, NIGHT_CELLS, NIGHT_CUBE_RES, NIGHT_OFFSETS_BASE, NIGHT_ON,
+    NIGHT_STARS_BASE,
+};
 use crate::probes::{MOVED_BIT, TOUCHED_BIT};
 use crate::sky::{SKY_AERIAL, SKY_AERIAL_BRUTE, SKY_KEY, SKY_MULTISCATTER, SKY_ON, SKY_UNIFORM};
 use svet_world::MaterialFlags;
@@ -210,6 +214,14 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("SKY_VIEW_W", super::sky::SKY_VIEW_SIZE[0]),
     ("SKY_VIEW_H", super::sky::SKY_VIEW_SIZE[1]),
     ("AERIAL_XY", AERIAL_XY),
+    // Night sky (`night.rs`, ADR-0032).
+    ("MAX_SKY_BODIES", MAX_SKY_BODIES as u32),
+    ("NIGHT_CUBE_RES", NIGHT_CUBE_RES),
+    ("NIGHT_CELLS", NIGHT_CELLS),
+    ("NIGHT_BODIES_BASE", NIGHT_BODIES_BASE),
+    ("NIGHT_OFFSETS_BASE", NIGHT_OFFSETS_BASE),
+    ("NIGHT_STARS_BASE", NIGHT_STARS_BASE),
+    ("NIGHT_ON", NIGHT_ON),
 ];
 
 /// [`PRELUDE`] as WGSL, one `const` a line.
@@ -301,6 +313,7 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
         include_str!("../shaders/sky_atmosphere.wgsl"),
     ),
     ("sky.wgsl", include_str!("../shaders/sky.wgsl")),
+    ("night.wgsl", include_str!("../shaders/night.wgsl")),
     (
         "sky_transmittance.wgsl",
         include_str!("../shaders/sky_transmittance.wgsl"),

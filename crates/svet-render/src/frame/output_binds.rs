@@ -105,6 +105,7 @@ impl Frame {
                 Res::Buf(self.entities.marks_buffer()),
                 Res::Tex(self.sky.bound_aerial()),
                 Res::Tex(self.sky.bound_shaft()),
+                Res::Buf(self.night.data_buffer()),
             ],
         );
         let gradient_bind = self.binds.io(

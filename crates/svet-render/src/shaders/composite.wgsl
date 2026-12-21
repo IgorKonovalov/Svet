@@ -39,7 +39,7 @@
 //                                        ray was cast), read with the filter off
 //  12  texture_2d<f32>   pair_in         the visibility pair the temporal pass wrote this frame,
 //                                        read with the filter off, and by `open_weight`
-//  13  storage, read     sky_e           `E_sky` per direction, read with the filter off
+//  13  uniform           sky_e           `E_sky` per direction, read with the filter off
 //  14  storage, read     marks           the entity mirror's marks (ADR-0074): two words per
 //                                        instance slot, its owner and its mark
 //                                        (`svet_render::Mark::words`)
@@ -48,6 +48,7 @@
 //                                        term at its hit
 //  16  texture_2d<f32>   shaft_in        quarter-res near 3D-shadowed volumetric shafts
 //                                        (sky_shaft in sky_aerial.wgsl, Plan 0155 Phase 3)
+//  17  storage, read     night_data      night sky catalogue and bodies (night.wgsl, ADR-0032)
 //
 // Per view: `shaded` is the Lambertian `albedo * tint * E / PI` of a hit (E the direct
 // irradiance plus, with Params.lighting bit 12, the probes' indirect irradiance) plus its
@@ -82,7 +83,7 @@ override HDR_TARGET: bool = false;
 @group(2) @binding(10) var direct_acc_in: texture_2d<f32>;
 @group(2) @binding(11) var vis_in: texture_2d<f32>;
 @group(2) @binding(12) var pair_in: texture_2d<f32>;
-@group(2) @binding(13) var<storage, read> sky_e: array<vec4<f32>, 6>;
+@group(2) @binding(13) var<uniform> sky_e: array<vec4<f32>, 6>;
 @group(2) @binding(14) var<storage, read> marks: array<u32>;
 @group(2) @binding(15) var aerial_in: texture_2d<f32>;
 @group(2) @binding(16) var shaft_in: texture_2d<f32>;
@@ -589,12 +590,16 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
     var c = vec3<f32>(0.0);
     if (!rec.found && !is_liq && (params.flags & FLAG_CUTAWAY) != 0u) {
         c = CUTAWAY_SKY * ex;
-    } else if (!rec.found && !is_liq && sky_on()) {
+    } else if (!rec.found && !is_liq && (sky_on() || night_on())) {
         let d = pixel_ray(vec2<u32>(px)).d;
-        if ((textureLoad(hit_info_in, px, 0).w & HIT_HAZE) != 0u && d.z < 0.0) {
+        if (sky_on() && (textureLoad(hit_info_in, px, 0).w & HIT_HAZE) != 0u && d.z < 0.0) {
             c = far_haze(px, d, ex);
         } else {
-            c = media_at(px, rec, (sky_radiance(d) + body_disc(d)) * ex, ex);
+            var sky_l = sky_radiance(d) + body_disc(d);
+            if (night_on()) {
+                sky_l += night_sky_at(vec2<u32>(px), d);
+            }
+            c = media_at(px, rec, sky_l * ex, ex);
         }
     }
     if (rec.found) {

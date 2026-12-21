@@ -574,6 +574,14 @@ impl RenderSettings {
             "a per-frame input: the game's sky, its bodies moved by the game's clock",
         ),
         (
+            "set_night",
+            "a per-frame input: night-sky celestial frame, twinkle clock, Milky Way and moon look (ADR-0032)",
+        ),
+        (
+            "set_star_catalog",
+            "a per-world data input: the consumer's cube-binned star catalogue (ADR-0032)",
+        ),
+        (
             "set_liquid",
             "a per-frame input: the metric Gerstner wave field driven by the app clock (ADR-0029)",
         ),
