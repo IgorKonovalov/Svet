@@ -24,6 +24,9 @@ default-filter = 'not test(/(^|::)reading::/)'
 [profile.ci-windows]
 default-filter = 'all()'
 
+[profile.ci-macos]
+default-filter = 'not binary(/^gpu_/)'
+
 # SEEDED: `gone_one` is declared nowhere; `slow_one` is cpu.rs's.
 [[profile.quick.overrides]]
 filter = 'test(=slow_one) | test(=old::gone_one)'

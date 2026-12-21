@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use super::clip::StreamView;
 use super::{EVICT_PER_POLL, FullResidencyCursor, FullResidencyDelta, Residency, Tier, unit_step};
 use crate::coords::{ChunkCoord, VoxelCoord};
 
@@ -18,15 +19,34 @@ static NEXT_FULL_ID: AtomicU64 = AtomicU64::new(1);
 const FULL_LOG_CAP: usize = 65_536;
 
 /// A job's queue key: smaller runs first. Full loads sort before LOD loads; among full loads,
-/// those inside the priority footprint before those outside it (ADR-0104). `outside` is false
-/// for every LOD load and for every load when no footprint is set, so the order is then
-/// (tier, `d2`, coordinate), ADR-0003's.
+/// those inside the priority footprint before those outside it (ADR-0104), then by view cone
+/// band (exact frustum, turn margin, out of view), then chunks adjacent to known non-uniform
+/// surface chunks ahead of pure air/deep rock, then view-weighted distance score, then `d2`,
+/// then coordinate (Plan 0161 Phase 1). With no view and no known surface chunks, the order
+/// reduces to `(tier, outside, d2, coordinate)`, ADR-0003's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Key {
     pub(super) tier: Tier,
     pub(super) outside: bool,
+    pub(super) view_band: u8,
+    pub(super) not_surface_adj: bool,
+    pub(super) score: i64,
     pub(super) d2: i64,
     pub(super) coord: ChunkCoord,
+}
+
+/// Visits every 26-connected neighbor of chunk `c`.
+pub(super) fn for_neighbors_26(c: ChunkCoord, mut f: impl FnMut(ChunkCoord)) {
+    for dx in -1..=1 {
+        for dy in -1..=1 {
+            for dz in -1..=1 {
+                if dx == 0 && dy == 0 && dz == 0 {
+                    continue;
+                }
+                f(ChunkCoord([c.0[0] + dx, c.0[1] + dy, c.0[2] + dz]));
+            }
+        }
+    }
 }
 
 /// A priority footprint around each focus chunk (ADR-0104): the box of chunks within Chebyshev
@@ -166,6 +186,13 @@ pub(super) struct ResidencyPlan {
     pub(super) tick: u64,
     /// The priority footprint around each focus chunk, or none ([`Key`]).
     pub(super) priority: Option<Footprint>,
+    /// The view the `Tier::Full` queue's keys are computed for (`Streamer::set_view`).
+    pub(super) view: Option<StreamView>,
+    /// Resident `Tier::Full` chunks known to be non-uniform (contain a material boundary).
+    surface: HashSet<ChunkCoord>,
+    /// Reference count of resident non-uniform `Tier::Full` chunks in each chunk's
+    /// 26-neighborhood.
+    surface_adj: HashMap<ChunkCoord, u8>,
 }
 
 impl ResidencyPlan {
@@ -197,7 +224,48 @@ impl ResidencyPlan {
             oracle_checks: (0, 0),
             tick: 0,
             priority: None,
+            view: None,
+            surface: HashSet::new(),
+            surface_adj: HashMap::new(),
         }
+    }
+
+    /// Updates `coord`'s non-uniform surface membership and its 26 neighbors' adjacency counts.
+    pub(super) fn set_surface(&mut self, coord: ChunkCoord, non_uniform: bool) {
+        if non_uniform {
+            if self.surface.insert(coord) {
+                for_neighbors_26(coord, |n| {
+                    *self.surface_adj.entry(n).or_insert(0) += 1;
+                });
+            }
+        } else if self.surface.remove(&coord) {
+            for_neighbors_26(coord, |n| {
+                if let std::collections::hash_map::Entry::Occupied(mut e) =
+                    self.surface_adj.entry(n)
+                {
+                    if *e.get() <= 1 {
+                        e.remove();
+                    } else {
+                        *e.get_mut() -= 1;
+                    }
+                }
+            });
+        }
+    }
+
+    /// Re-keys every queued job in `jobs` for the current focus, view and surface adjacency,
+    /// sorting descending so `pop` takes the highest-priority job.
+    pub(super) fn rekey_jobs(&self, jobs: &mut [Job]) {
+        for job in jobs.iter_mut() {
+            let c = job.key.coord;
+            job.key = self.key(c, job.key.tier, job.key.d2);
+        }
+        jobs.sort_unstable_by_key(|j| std::cmp::Reverse(j.key));
+    }
+
+    /// Nearest focus chunk to `c`, or none with no focus.
+    fn nearest_focus(&self, c: ChunkCoord) -> Option<ChunkCoord> {
+        self.focus.iter().copied().min_by_key(|&f| c.distance2(f))
     }
 
     /// Whether a full load of `c` sorts after the footprint's: a footprint is set and `c`
@@ -213,9 +281,41 @@ impl ResidencyPlan {
 
     /// The queue key of a load of `c` at `tier`, `d2` from the focus.
     fn key(&self, c: ChunkCoord, tier: Tier, d2: i64) -> Key {
+        if tier != Tier::Full {
+            return Key {
+                tier,
+                outside: false,
+                view_band: 0,
+                not_surface_adj: false,
+                score: d2,
+                d2,
+                coord: c,
+            };
+        }
+        let outside = self.outside(c);
+        let (view_band, score) = match self.view {
+            None => (0, d2),
+            Some(v) => {
+                let band = if self.focus.iter().any(|&f| v.frustum_holds_chunk(f, c)) {
+                    0
+                } else if self.focus.iter().any(|&f| v.holds_chunk(f, c)) {
+                    1
+                } else {
+                    2
+                };
+                let score = match self.nearest_focus(c) {
+                    Some(f) => v.chunk_score(f, c, d2),
+                    None => d2,
+                };
+                (band, score)
+            }
+        };
         Key {
             tier,
-            outside: tier == Tier::Full && self.outside(c),
+            outside,
+            view_band,
+            not_surface_adj: !self.surface_adj.contains_key(&c),
+            score,
             d2,
             coord: c,
         }
@@ -607,6 +707,7 @@ impl ResidencyPlan {
             (true, false) => {
                 Arc::make_mut(&mut self.full).remove(&coord);
                 self.record_full_change(coord, false);
+                self.set_surface(coord, false);
             }
             _ => {}
         }
@@ -623,6 +724,7 @@ impl ResidencyPlan {
         if old == Some(Tier::Full) {
             Arc::make_mut(&mut self.full).remove(&coord);
             self.record_full_change(coord, false);
+            self.set_surface(coord, false);
         }
     }
 }

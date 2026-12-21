@@ -1,8 +1,8 @@
-# cargo-about's configuration for the tester build's THIRD-PARTY-NOTICES.txt (Plan 0068). The
-# accepted licences are deny.toml's; the targets are the two archives'. The release workflow
-# installs cargo-about pinned (`cargo install --locked --features cli cargo-about@0.9.3`; the
-# binary sits behind the `cli` feature) and appends DXC's notice (dist/DXC-LICENSE.txt) to the
-# Windows archive's copy (ADR-0035).
+# cargo-about's configuration for the tester build's THIRD-PARTY-NOTICES.txt (Plan 0068,
+# ADR-0130). The accepted licences are deny.toml's; the targets are the shipped archives'. The
+# release workflow installs cargo-about pinned (`cargo install --locked --features cli
+# cargo-about@0.9.3`; the binary sits behind the `cli` feature) and appends DXC's notice
+# (dist/DXC-LICENSE.txt) to the Windows archive's copy (ADR-0035).
 accepted = [
     "MIT",
     "Apache-2.0",
@@ -17,7 +17,12 @@ accepted = [
     "BSL-1.0",
     "NCSA",
 ]
-targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "x86_64-pc-windows-msvc",
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+]
 ignore-dev-dependencies = true
 ignore-build-dependencies = false
 # The workspace's own crates are under LICENSE-MIT and LICENSE-APACHE, shipped beside.

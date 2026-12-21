@@ -1,6 +1,6 @@
 # Backlog: Tooling, tests and process
 
-CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0090`, `0146`, `0157`, `0158`, `0175`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0090`, `0146`, `0157`, `0158`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Residual CLI topic split and app-dependency edges (2026-12-02, updated 2026-12-19)
 
@@ -91,3 +91,18 @@ Many of the workspace's `#[allow(...)]` attributes carry no `reason = "..."` str
 
 `CLIP_UNIFORM_BIT` is defined separately in `far_field.wgsl` and `far_raster.wgsl` instead of coming from the shared prelude, and `svet_render::internals` carries a broad set of white-box re-exports whose external callers have shrunk after recent cleanups. Move `CLIP_UNIFORM_BIT` into the shared prelude and sweep unreferenced `internals` re-exports.
 **Pick up:** alongside [Plan 0158](../plans/0158-settings-split-and-expired-arm-removal.md) or the next lean-review chore.
+
+## Verify first green macOS CI and release archive run on main (Plan 0175 close, 2026-12-21)
+
+[Plan 0175](../plans/done/0175-macos-metal-build-ci-and-tester-archive.md) closed with Phase 4 deferred by the owner to the next `main` push / `v0.99.0` release. Check the first `ci.yml` (`macos-latest`) and `release.yml` (`macos-aarch64` + `macos-x86_64`) runs on GitHub Actions (`cargo-about` notices across all four targets, `otool -l` `minos 13.0`, Rosetta `x86_64` smoke check, populated macOS `system.json`), record job wall times in [`docs/plans/logs/0175.md`](../plans/logs/0175.md) and `docs/nfr.md` §7, and log any physical-Mac report zip when received.
+**Pick up:** on the next `main` push and `v0.99.0` release run.
+
+## Native OS file dialogs for editor export/import and Wayland `.vox` drag-and-drop (owner, 2026-12-21)
+
+`svet-editor` currently writes `Export trace.json` into a fixed `profile-<secs>/` directory and browses `.vox` files through an `egui` modal, while OS file drag-and-drop needs verification under Wayland/Hyprland. Wire native OS file dialogs (`rfd` / `xdg-desktop-portal` on Linux, native pickers on Windows/macOS) for choosing `Export trace.json` destinations and `.vox` import paths, and investigate Wayland/Hyprland `WindowEvent::DroppedFile` delivery for `.vox` drops.
+**Pick up:** next `svet-editor` UX polish plan (after Plan 0171).
+
+## Profiler timeline viewport replay (owner, 2026-12-21)
+
+Scrubbing across a recorded `Profiler` session currently inspects CPU/GPU timings and scopes without showing what the 3D viewport rendered on that frame. Evaluate two approaches and plan the winner: (a) low-res per-frame filmstrip thumbnails captured into a bounded ring while recording, versus (b) deterministic camera pose + op-log replay into the live viewport when scrubbing frozen frames.
+**Pick up:** next `svet-editor` profiler / inspection plan when frame-to-visual spike attribution is needed.

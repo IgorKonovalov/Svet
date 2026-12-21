@@ -57,7 +57,7 @@ perf lock, quiet unless marked loaded. Full history:
 | Frame profiler overhead: off within spread; `profiler` < 0.2 ms CPU p50 at ~300 scopes/frame (guess) | 0.2 | off met; on: level +0.09 ms (227 scopes, met), cave +0.52 ms (4522 scopes, inside spread), loaded, indicative (`ea5b2fb8`); quiet re-read owed (`docs/backlog.md`) | not read |
 | Live queue step (`light queue: step`) | 1.0 | met in 4/6 runs at 0.76-1.01 ms (`ed3097f6`, load < 2); level 0.117 ms p50 (`ea5b2fb8`); Plan 0131 cave glide 1.55-1.69 ms/frame (`beeec1dc`, loaded, CPU 88-90 C: indicative); Plan 0168 `BatchPool` (`31146136`, RTX cave 240f) cut `list faces` total `-20.4%` (`833 -> 663 ms`, p99 `-40.6%`) and `queue step B` p50 `7.24 -> 5.90 ms`, p99 `14.46 -> 8.18 ms` | not read |
 | Streamed cave main-thread frame mean (`--source cave --glide 300`, bake thread on) | 16.6 | 16.14-16.67 ms quiet (`a094dfa2`); Plan 0131 frame CPU p50 14.6-15.2 ms, wall p50 27.5-28.0 (`beeec1dc`, loaded, GPU clock unsteady: indicative) | not read |
-| `svet-editor` vs bare fly-through (ADR-0115; +0.3–1.0 ms CPU, < +0.3 ms GPU; < 2 % GPU idle) | | Plan 0164 ABBA (`4d8a57fd`, `--path ruins --settle-far`, Floor 1080p, loaded/capped: indicative): wall +0.56 ms, egui CPU +0.57 ms, `egui` GPU `PassTimer` **0.039 ms p50** (p99 0.062–0.070 ms), total GPU +0.047 ms; Plan 0169 ABBA (`e3f559e1`, `--path ruins --settle-far`, Floor 1080p, uncapped 4683 MHz, load 11.3–15.6: loaded, indicative): egui CPU scopes **+0.50 ms** (`run_dyn` + `tessellate`; total CPU p50 13.10 -> 15.03 ms, wall 22.47 -> 24.72 ms), `egui` GPU `PassTimer` **0.042 ms p50** (p99 0.052–0.242 ms), march GPU 5.98 -> 5.89 ms (total GPU -0.05 ms), `allocs/frame` p50 9 050 -> 11 327 (+2 277 active, 0 clean `Model::refresh` queries); quiet uncapped re-read owed | not read |
+| `svet-editor` vs bare fly-through (ADR-0115; +0.3–1.0 ms CPU, < +0.3 ms GPU; < 2 % GPU idle) | | Plan 0164 ABBA (`4d8a57fd`, `--path ruins --settle-far`, Floor 1080p, loaded/capped: indicative): wall +0.56 ms, egui CPU +0.57 ms, `egui` GPU `PassTimer` **0.039 ms p50** (p99 0.062–0.070 ms), total GPU +0.047 ms; Plan 0169 ABBA (`e3f559e1`, `--path ruins --settle-far`, Floor 1080p, uncapped 4683 MHz, load 11.3–15.6: loaded, indicative): egui CPU scopes **+0.50 ms** (`run_dyn` + `tessellate`; total CPU p50 13.10 -> 15.03 ms, wall 22.47 -> 24.72 ms), `egui` GPU `PassTimer` **0.042 ms p50** (p99 0.052–0.242 ms), march GPU 5.98 -> 5.89 ms (total GPU -0.05 ms), `allocs/frame` p50 9 050 -> 11 327 (+2 277 active, 0 clean `Model::refresh` queries); Plan 0171 ABBA (`74595597`, 2026-12-21, `ruins` Floor 1080p `--path ruins --settle-far`, RTX 3080 Laptop 1740–1755 MHz P0, exclusive lock, load 7.2–10.1: loaded, indicative): in-editor `Profiler` tab closed & disarmed adds `0` poll/UI calls (`+0.0 ms`, `+0 allocs/frame`), tab open & live adds **`+0.291 ms`** mean CPU p50 (`editor: profiler ui` 0.268 ms, `editor: profiler poll` 0.000 ms p50 at 15 Hz, `tessellate` +0.051 ms, `run_dyn/pass` -0.038 ms; `< +0.3 ms` budget met), GPU `-0.068 ms`, `allocs/frame` p50 14 654 -> 14 022; quiet uncapped re-read owed | not read |
 
 Open misses:
 
@@ -148,7 +148,12 @@ Full readings: [`docs/nfr/05-streaming.md`](nfr/05-streaming.md).
   `3660be52`). Read by `flythrough --autopilot --headless --seed 1`.
 - **30 m/s focus motion (proposed, Plan 0135 close, 2026-12-06):** full-detail p95 < 500 ms, LOD
   shell a reading. **Headless met** (p95 94-114 ms, `3660be52`), **windowed shell miss** (18 032
-  of 40 700 chunks at 41 s; `docs/backlog.md`). Baseline CPU unread.
+  of 40 700 chunks at 41 s; `docs/backlog.md`). Plan 0161 (`a5a7653c`, RTX 3080 Laptop, Floor 1080p,
+  `--glide 300`, 2-pair ABBA vs `c6eb4b41`, exclusive lock, loaded, indicative) cut `mirror sync:
+  far columns` total by **-63.8%** on `outdoor` (`439.7 -> 159.0 ms`) and **-57.7%** on `ruins`
+  (`781.1 -> 330.2 ms`, p50 `4.18 -> 0.21 ms`, `-94.9%`), cutting `outdoor` full-ball fill in
+  flight `-20.0%` (`10.28 -> 8.22 s`) and completing `ruins` fill within 900 frames (`34.8-37.0 s`
+  vs unfilled on base). Baseline CPU unread.
 - **Generation throughput:** 1.25e8 voxels/s/thread in cave (`8440aa9`; `world_budget`).
 - **Far-field rings (Plan 0033):** clip chunks mirrored within one level step at p95 (1.28, 2.56,
   5.12 s): **met on RTX** (0.91, 1.75, 2.77 s, `e32d9012`, loaded); **missed on RENOIR Portable**
@@ -196,13 +201,17 @@ Full readings, gate-wall history and soak logs:
   forest (1246 ms RTX, 1417 RENOIR) and hall (1646 ms RTX); **missed** on cave (4479 ms), RENOIR
   hall (3505 ms) and all cold starts (12.4-37.3 s, `e6bba08b`). With near-1 pre-roll (Plan 0124,
   `f5655dd8`, loaded), grown forest starts in 1.8-2.0 s RTX.
-- **Far-field startup & jumps (Plans 0139, 0141):** `streaming the far ground` meets first-frame
+- **Far-field startup & jumps (Plans 0139, 0141, 0161):** `streaming the far ground` meets first-frame
   ratios (forest 1.07x RTX / 0.97x RENOIR, ruins 1.96x / 1.91x vs 1.5x / 2.5x bars, `f3668086`,
   loaded) and fill bars (in-view 18.8 / 9.4 s vs 25 / 50 s; ball 11.2 / 4.6 s vs 30 / 60 s).
-  2 km jump bars **missed** on RTX (coarsest 3.28 s vs 3 s; all levels 35.4 s vs 25 s) and
-  **met** on RENOIR (3.34 / 13.0 s). After two 2 km jumps with free-range merging (Plan 0141,
-  `73322c4c`, loaded), every ball mirrors cleanly in 67.7 / 64.1 s RTX and 38.7 / 36.1 s RENOIR
-  with 0 pending chunks and 0 refused quads (**met**).
+  Plan 0161 (`a5a7653c`, RTX 3080 Laptop, Floor 1080p, 8 workers, exclusive lock, load `2.14 -> 4.99`,
+  uncapped) **met** both 2 km jump bars on RTX: `outdoor` coarsest **0.44 s** / all in-view
+  **2.96 s** (balls `L1=3.76, L2=3.77, L3=3.79 s`), `ruins` coarsest **2.82 s** vs `3 s` bar / all
+  in-view **18.66 s** vs `25 s` bar (balls `L3=21.19, L2=24.42, L1=30.67 s`, `0` deferred, down
+  from Plan 0139's `3.28 / 35.4 s` miss and Plan 0141's `67.7 s` ball). RENOIR **met** (3.34 /
+  13.0 s, `f3668086`; post-merge RADV `Portable` batch owed). After two 2 km jumps with free-range merging (Plan
+  0141, `73322c4c`, loaded), every ball mirrors cleanly with 0 pending chunks and 0 refused quads
+  (**met**).
 - **Grown items & `--castle` load (Plan 0150):** `d20568ba` (CPU-capped 3.30 GHz: indicative)
   cut `--woods sizes` to **611.5 ms on 4 threads** (5.53x faster, **met** under 3 s) and 2 429 ms
   on 1 thread (`first` takes 72 ms); default `--castle` skips `.vox` round-trip at **1 535 ms**
@@ -220,7 +229,9 @@ Full readings, gate-wall history and soak logs:
   accepted 2026-11-13: Linux 15 m 06 s, Windows 18 m 47 s (`393ed45`). Plan 0147 (`f784d820`,
   CPU-capped 3.30 GHz): warm Lavapipe gate ran 2,121/2,121 tests in 1580.5 s (~1,113 s full-clock
   equivalent, -498 s vs Plan 0136); 1-file `svet-render` incremental `quick` compiled in 10.8–55.6 s
-  with zero `gpu_*` or example targets.
+  with zero `gpu_*` or example targets. Plan 0175 (`afeb881a`, exclusive lavapipe): offline Naga
+  MSL 2.4 portability adds `0.534 s` (`gpu_shader_portability` `1.207 s` total, **met** `< 1.5 s`);
+  `macos-latest` CI wall pending first `main` push.
 - **Weekly soak (owner, 2026-12-01):** off CI; `scripts/soak-night.sh` runs Sundays at 03:00 on
   AC power under perf lock (`~/Work/svet-soak-logs`), logged in
   [07-startup-and-build.md](nfr/07-startup-and-build.md#the-weekly-soak-on-the-dev-box). Red soak

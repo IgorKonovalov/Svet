@@ -82,7 +82,7 @@ pub enum Widget<'a> {
 ## What this plan does NOT do
 
 - Does not add `.vox` file import or runtime `MaterialTable` appending (that is [Plan 0170](0170-live-vox-import-and-3d-ghost-placement.md)).
-- Does not add the in-editor `Profiler` dock tab or `profiler-tracy` feature (that is [Plan 0171](../0171-in-editor-performance-profiler-tab-and-tracy-support.md)).
+- Does not add the in-editor `Profiler` dock tab or `profiler-tracy` feature (that is [Plan 0171](0171-in-editor-performance-profiler-tab-and-tracy-support.md)).
 
 ## What this removes
 

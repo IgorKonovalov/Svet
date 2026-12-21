@@ -54,7 +54,7 @@ plan that implements them (see [`adrs/README.md`](adrs/README.md)).
 | GPU path | `wgpu` + WGSL, DDA ray marching in compute, own denoiser and upscaler. Amended 2026-11-03 (Plan 0055, ADR-0034's Outcome): the FSR 2.2.1 port in WGSL is the default upscaler at 1.5, ours is opt-in | native Vulkan + hardware RT; `wgpu` with a native escape hatch |
 | Engine shape | library workspace, no framework, optional thin `winit` shell | Bevy plugins; a full framework with its own ECS and loop |
 | World model | streaming unbounded from day one; full detail hundreds of meters at 10 cm, LOD to about 1 km; voxel size one scalar per world | bounded volumes only; kilometers at full detail; multi-resolution voxels |
-| Platforms | Linux + Windows, 2019 mid-range desktop GPU baseline, 6 GB VRAM. Amended 2026-12-20 ([ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md), [Plan 0175](plans/0175-macos-metal-build-ci-and-tester-archive.md)): macOS on Metal (`aarch64` and `x86_64`) joins as a compilation, CI and unsigned `svet-tester` target without a frame-time gate | + macOS as a frame-time gate; RTX/RDNA2-only |
+| Platforms | Linux + Windows, 2019 mid-range desktop GPU baseline, 6 GB VRAM. Amended 2026-12-20 ([ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md), [Plan 0175](plans/done/0175-macos-metal-build-ci-and-tester-archive.md)): macOS on Metal (`aarch64` and `x86_64`) joins as a compilation, CI and unsigned `svet-tester` target without a frame-time gate | + macOS as a frame-time gate; RTX/RDNA2-only |
 | First milestone | a fly-through with digging, built on a headless world crate that is tested without a window | headless-only first; sound graybox first |
 | API surface | Rust crates by git dependency, plus scripting: **WASM (wasmtime) for deterministic server logic, Lua (mlua) for client-side scripts** | Rust only; a C ABI; a single runtime for both |
 | Logic as a component (added 2026-10-16, ADR-0010) | the game's whole server logic implements one `Logic` trait (inputs in, edits and queries through a `Host` handle, opaque bytes out); the same crate links natively for development and ships as a WebAssembly component; the logic produces a level layout and the engine's parallel generator turns it into voxels; Lua is deferred | an engine-owned loop with script hooks; native-only logic; Lua for server logic; generation inside the component |
@@ -840,6 +840,20 @@ a cheap query.
   and 8-corner `> 64`), red carve silhouettes, and live 3D wall light previews (Analytic point
   light + stamped Emissive voxel lamp) run identically in `svet-editor` and bare `flythrough`,
   with the 5 folded Plan `0169` placement UX tweaks shipped behind `Roles::placement`.
+- In-editor performance `Profiler` tab and `profiler-tracy` parity
+  ([Plan 0171](plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md), closed
+  2026-12-21, ADR-0126 accepted with Outcome): `svet_runtime::profiler` exports typed
+  `ProfilerFrame`/`ProfilerSnapshot`/`GpuPassSample`/`ProfilerControl` shapes in every build,
+  fed by `InspectApp::profiler_snapshot` with zero ASCII serialization (`0` polls when closed or
+  open-and-idle); `svet-editor` adds `profiler-tracy` feature parity (mutually exclusive with
+  `profiler`) and a `Profiler` dock tab (reached from the dock or top-right FPS/GPU pill) with
+  `Record`/`Stop` and `Arm > 16.7 ms` capture (bypassing `1 Hz` idle throttle and skipping wake
+  transitions), `3,600`-frame session accumulation (`480` full-scope frames) with horizontal
+  scrubber and `<<`/`>>` jumps, automatic wall/alloc abnormal-frame flagging (`Prev`/`Next
+  Spike`), a draggable splitter between the pan/zoom `Main`/`svet bake`/`gpu`/`gpu bake`
+  mini-timeline + per-pass GPU bars (including `gpu:egui`) and collapsible/sortable scope table
+  (`file:line`, `% Parent`, `[cp]` copy), and one-click `trace.json` + `tree.txt` export (`+0`
+  knobs; `+0.291 ms` open CPU p50 on RTX 3080 Laptop ABBA, loaded indicative).
 
 ### M8: Volumetrics, full-stack physics and debris (initial collapse shipped; full-stack physics in progress, volumetrics open)
 
@@ -1354,6 +1368,20 @@ against the baked store: no probe or store term takes sun or sky light.
   Denoise `0.988–1.183 ms`, Post `1.710–2.255 ms`, GPU sum `7.80–10.35 ms`; Rich `sky aerial`
   `2.452–2.754 ms`, GPU sum `8.495–11.529 ms`; RADV RENOIR Portable ruins `27.01 ms`, castle
   `16.26 ms`; VRAM `+0.12..0.26 MB`, `+0 B` world/mirror).
+- **View-ordered streaming and atomic parent-hold**
+  ([Plan 0161](plans/done/0161-view-ordered-streaming-and-atomic-parent-hold.md), **closed
+  2026-12-21**; `+0` knobs): added exact four-plane Q14 frustum priority (`StreamView::with_frustum`)
+  ahead of turn-margin chunks on coarsest clip jumps and view-cone plus 26-neighbor surface-sibling
+  promotion for `Tier::Full` streaming in `svet-world`; added disjoint per-`64^3`-chunk atomic
+  level-1/coarser parent-hold inside `switch_t[0]` across `far_raster.wgsl`, `walk.wgsl`,
+  `hit.wgsl` and `far_field.rs` eliminating moving sky holes and internal cross-section walls in
+  fast `30 m/s` flight; coalesced `level_columns` GPU tile uploads via `LevelColumnCache` and
+  zero-alloc `ClipSheet::Uniform` / stack `tile_mips`, plus per-level `FarFillTimes` (`L1`/`L2`/`L3`)
+  reporting in `svet-runtime` and `flythrough` (RTX 3080 Laptop Floor ABBA `--glide 300` cut
+  `mirror sync: far columns` `-63.8%` `outdoor` and `-57.7%` total / `-94.9%` p50 `ruins`; 2 km
+  jump met both Plan 0139 bars at `0.44 / 2.96 s` `outdoor` and `2.82 / 18.66 s` `ruins` with `0`
+  deferred syncs; Phase 4 live window confirmed zero sky holes or exposed cross-sections; post-merge
+  RADV RENOIR `Portable` batch owed).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two
@@ -1449,4 +1477,4 @@ VR-readiness decision keeps open stay open, and so the cost is on paper before a
 - Promise VR on the baseline GPU. VR readiness is a set of doors kept open (see the decisions
   table and "Unscheduled: PC VR"); VR itself names its own hardware floor.
 - Hardware ray tracing or vendor upscalers, unless a later ADR adds a vendor path.
-- macOS testing or gating, until a consumer needs it.
+- macOS frame-time or golden-image gating ([ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md): macOS on Metal is a shipped build, CI CPU-gate and unsigned tester target without a millisecond gate).

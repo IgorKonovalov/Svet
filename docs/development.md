@@ -34,7 +34,9 @@ roadmap names them.
 ## Building
 
 The toolchain is pinned in [`rust-toolchain.toml`](../rust-toolchain.toml); `rustup` installs
-it on first use. Linux and Windows are the supported platforms.
+it on first use. Linux, Windows and macOS (13+ on Apple Silicon and Intel, Metal backend;
+[ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md))
+are the supported platforms.
 
 On Linux, `.cargo/config.toml` links with `clang` and `mold`, `winit` and `wgpu` need the
 X11/Wayland headers and a Vulkan driver, `cpal` needs the ALSA headers, and `gilrs` (the
@@ -43,6 +45,10 @@ gamepad) needs libudev. On Debian or Ubuntu:
 ```sh
 sudo apt-get install clang mold pkg-config libxkbcommon-dev libwayland-dev mesa-vulkan-drivers libasound2-dev libudev-dev
 ```
+
+On macOS, Xcode Command Line Tools (`xcode-select --install`) are the only system prerequisite:
+`wgpu` targets Metal directly, `winit` uses AppKit, `cpal` uses CoreAudio and `gilrs` uses
+IOKit.
 
 Then:
 
@@ -69,8 +75,9 @@ cargo tools the checks and the tester archives use (`cargo install --locked` at 
 version, skipped when already there), and Tracy through `scripts/install-tracy.sh`. The script
 is the source of the pins. `--dry-run` prints every pin, with each download's URL and sha256,
 and installs nothing; `--no-tracy` leaves Tracy out. It installs no system packages: on Linux
-the libraries above come from the distribution, and Windows (under Git Bash) needs only the
-MSVC build tools `rustup` asks for.
+the libraries above come from the distribution, macOS needs only Xcode Command Line Tools (and
+skips `install-tracy.sh`), and Windows (under Git Bash) needs only the MSVC build tools `rustup`
+asks for.
 
 ### The fly-through
 
@@ -158,8 +165,11 @@ printf 'watch\tglance\n' | nc -q 1 127.0.0.1 8586    # ok, then a glance line a 
 
 ## Checks
 
-CI runs the gate on every push on Linux and Windows ([`ci.yml`](../.github/workflows/ci.yml) is
-the list; Windows runs the CPU tests and DX12 pipeline creation on WARP). Locally:
+CI runs the gate on every push on Linux, Windows and macOS ([`ci.yml`](../.github/workflows/ci.yml)
+is the list; Windows runs the CPU tests and DX12 pipeline creation on WARP; macOS runs
+`ci-macos` CPU tests, Wasm equality, `svet-tester --system-json` and Metal pipeline creation
+when the runner exposes a Metal adapter, while Linux's `gpu_shader_portability` translates every
+shader offline to MSL 2.4 and checks Metal's 31-buffer-slot cap). Locally:
 
 ```sh
 scripts/lane.sh phase [gpu_a,gpu_b]              # fmt, narrowed clippy/quick/doctests, optional RTX gpu_*

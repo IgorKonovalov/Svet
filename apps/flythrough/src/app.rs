@@ -49,15 +49,31 @@ pub(crate) fn mark(what: std::fmt::Arguments<'_>) {
 }
 
 /// The process's peak resident set in bytes: on Windows `GetProcessMemoryInfo`'s
-/// `PeakWorkingSetSize`, elsewhere `VmHWM` from `/proc/self/status`; `None` where neither reads.
+/// `PeakWorkingSetSize`, on macOS `getrusage(RUSAGE_SELF).ru_maxrss`, elsewhere `VmHWM` from
+/// `/proc/self/status`; `None` where none reads.
 #[cfg(windows)]
 pub(crate) fn peak_rss_bytes() -> Option<u64> {
     hud::process_memory().map(|m| m.PeakWorkingSetSize as u64)
 }
 
+/// The process's peak resident set in bytes: on macOS `getrusage(RUSAGE_SELF).ru_maxrss`,
+/// which Darwin reports in bytes directly (not KiB as on Linux).
+#[cfg(target_os = "macos")]
+pub(crate) fn peak_rss_bytes() -> Option<u64> {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::zeroed();
+    // SAFETY: `usage` points to valid writable storage for `libc::rusage`.
+    let rc = unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) };
+    if rc != 0 {
+        return None;
+    }
+    // SAFETY: `getrusage` returned 0, initializing `usage`.
+    let usage = unsafe { usage.assume_init() };
+    hud::rusage_maxrss_to_bytes(usage.ru_maxrss, true)
+}
+
 /// The process's peak resident set (`VmHWM`) in bytes, read from `/proc/self/status`; `None`
 /// where that file does not exist or does not carry the line.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub(crate) fn peak_rss_bytes() -> Option<u64> {
     let status = std::fs::read_to_string("/proc/self/status").ok()?;
     let line = status.lines().find(|l| l.starts_with("VmHWM:"))?;
@@ -332,6 +348,27 @@ impl Flythrough {
     /// time in seconds); `None` before the run or on its first frame.
     pub fn glance(&self, dt: f32) -> Option<crate::inspect::Glance> {
         self.run.as_ref()?.glance(dt)
+    }
+
+    /// Typed in-process frame profiler snapshot for an embedding editor (ADR-0126); `None`
+    /// before the run exists.
+    pub fn profiler_snapshot(
+        &self,
+        egui_gpu_ms: Option<f32>,
+    ) -> Option<svet_runtime::profiler::ProfilerSnapshot> {
+        Some(self.run.as_ref()?.profiler_snapshot(egui_gpu_ms))
+    }
+
+    /// Applies an in-process profiler control command (freeze, arm, disarm, resume, export) to
+    /// the active run (ADR-0126).
+    pub fn profiler_control(
+        &mut self,
+        cmd: svet_runtime::profiler::ProfilerControl,
+    ) -> Result<Option<std::path::PathBuf>, String> {
+        match self.run.as_mut() {
+            Some(run) => run.profiler_control(cmd),
+            None => Err("no run yet".to_owned()),
+        }
     }
 
     /// Overrides the default pacing when `--pace` was not explicitly passed on the CLI

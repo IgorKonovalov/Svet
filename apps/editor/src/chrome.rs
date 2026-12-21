@@ -334,7 +334,7 @@ impl Chrome {
             .corner_radius(6.0)
             .inner_margin(egui::Margin::symmetric(6, 2));
 
-        // 1. Top-right timing pill (FPS | CPU | Bake | GPU).
+        // 1. Top-right timing pill (FPS | CPU | Bake | GPU); clicking opens the Profiler tab.
         let mut right_top_y = r.min.y + PILL_PAD;
         if let Some(g) = &self.glance {
             let font = egui::FontId::monospace(12.0);
@@ -347,15 +347,29 @@ impl Chrome {
                 egui::pos2((r.max.x - PILL_PAD - pill_size.x).max(r.min.x), right_top_y),
                 pill_size,
             );
-            ui.painter().rect(
-                pill_rect,
-                6.0,
-                pill_bg,
-                pill_stroke,
-                egui::StrokeKind::Inside,
-            );
+            let resp = ui
+                .interact(
+                    pill_rect,
+                    ui.make_persistent_id("viewport_timing_pill"),
+                    egui::Sense::click(),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text("Open Profiler tab");
+            let stroke = if resp.hovered() {
+                egui::Stroke::new(1.0, egui::Color32::from_rgb(130, 178, 250))
+            } else {
+                pill_stroke
+            };
+            ui.painter()
+                .rect(pill_rect, 6.0, pill_bg, stroke, egui::StrokeKind::Inside);
             ui.painter()
                 .galley(pill_rect.min + pad, galley, egui::Color32::WHITE);
+            if resp.clicked() {
+                self.model.bottom.tab = Tab::Profiler;
+                if self.layout.dock <= 0.0 {
+                    self.layout.dock = Layout::default().dock;
+                }
+            }
             self.timing_pill_rect = Some(pill_rect);
             self.pill_rects.push(pill_rect);
             right_top_y = pill_rect.max.y + 4.0;

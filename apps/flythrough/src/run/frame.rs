@@ -212,7 +212,8 @@ impl Run {
                 h.meter
                     .tick(f64::from(dt) * 1e3, h.run.wall_ms.newest_first());
             }
-            self.freeze_if_over(dt * 1e3);
+            let active_ms = self.hud.cpu_ms.max(self.hud.march_ms.unwrap_or(0.0));
+            self.freeze_if_over_active(dt * 1e3, active_ms);
         }
         if self.frame == 0 {
             for _ in 0..self.args.bench {
@@ -700,6 +701,7 @@ impl Run {
                 }
             }
         }
+        self.record_profiler_clock_sample(dt, cpu_ms, pass_ms.as_deref());
         self.push_samples(cpu_ms, gpu_ms, pass_ms.as_deref(), hud_ms);
         self.frame += 1;
         if self.args.light.fade_reading && self.frame >= FADE_END {
@@ -714,6 +716,36 @@ impl Run {
             return Flow::Exit;
         }
         Flow::Continue
+    }
+
+    /// Pushes one lightweight clock/GPU-pass sample into the pre-allocated 240-frame ring
+    /// (`ClockRing`, ADR-0126) with zero heap allocations.
+    fn record_profiler_clock_sample(&mut self, dt: f32, cpu_ms: f64, pass_ms: Option<&[f64]>) {
+        let gpu_ms = pass_ms
+            .and_then(|p| <[f64; crate::profiler::gpu::PASSES]>::try_from(p).ok())
+            .map(|a| a.map(|v| v as f32));
+        let bake_ms = self
+            .args
+            .bake_thread()
+            .then_some(self.queue.line_step_p50 as f32);
+        let bake_gpu_ms = self
+            .queue
+            .stats
+            .as_ref()
+            .filter(|s| s.read_submits > 0)
+            .map(|s| s.ms as f32);
+        self.hud.profiler_ring.push(crate::profiler::ClockSample {
+            index: u64::from(self.frame),
+            wall_ms: if self.frame > 0 {
+                dt * 1e3
+            } else {
+                cpu_ms as f32
+            },
+            main_ms: cpu_ms as f32,
+            bake_ms,
+            gpu_ms,
+            bake_gpu_ms,
+        });
     }
 
     /// Whether camera, simulation tick, streamer and bake queue have settled so a host shell

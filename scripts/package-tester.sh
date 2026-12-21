@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Packs the tester build's archive from the release binaries (Plan 0068, ADR-0054).
+# Packs the tester build's archive from the release binaries (Plan 0068, ADR-0054, ADR-0130).
 #
-#   scripts/package-tester.sh linux|windows OUT_DIR [NOTICES]
+#   scripts/package-tester.sh linux|windows|macos-aarch64|macos-x86_64 OUT_DIR [NOTICES]
 #
 # Takes target/release/svet-tester and flythrough (.exe on Windows; SVET_BIN_DIR names another
 # folder), the fly-through's assets as assets/ beside them (materials.txt, each entity's .rig
@@ -12,12 +12,14 @@
 # @GLIBC_FLOOR@ from the Linux binaries' highest GLIBC_ symbol, `objdump -T`), LICENSE-MIT,
 # LICENSE-APACHE and NOTICES as THIRD-PARTY-NOTICES.txt (a placeholder line when not given;
 # the release workflow generates it with cargo-about, and appends dist/DXC-LICENSE.txt for
-# Windows). Writes OUT_DIR/svet-tester-<version>-linux-x86_64.tar.gz or
-# OUT_DIR/svet-tester-<version>-windows-x86_64.zip (7z, on the Windows runner), and prints its
-# path last. Builds nothing.
+# Windows). On macOS targets, runs ad-hoc `codesign --force --sign -` on both binaries when
+# `codesign` is on PATH. Writes OUT_DIR/svet-tester-<version>-linux-x86_64.tar.gz,
+# OUT_DIR/svet-tester-<version>-windows-x86_64.zip (7z, on the Windows runner), or
+# OUT_DIR/svet-tester-<version>-macos-{aarch64,x86_64}.tar.gz, and prints its path last.
+# Builds nothing. Compatible with macOS Bash 3.2 and bsdtar.
 set -euo pipefail
 
-os=${1:?linux or windows}
+os=${1:?linux, windows, macos-aarch64 or macos-x86_64}
 out=${2:?the output folder}
 notices=${3:-}
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -26,12 +28,27 @@ version=$(grep -m1 '^version = ' "$root/Cargo.toml" | sed 's/^version = "\(.*\)"
 commit=${SVET_COMMIT:-unknown}
 
 case $os in
-  linux) exe="" ;;
-  windows) exe=".exe" ;;
-  *) echo "package-tester: linux or windows, not $os" >&2; exit 2 ;;
+  linux)
+    kind=linux
+    exe=""
+    name="svet-tester-$version-linux-x86_64"
+    ;;
+  windows)
+    kind=windows
+    exe=".exe"
+    name="svet-tester-$version-windows-x86_64"
+    ;;
+  macos-aarch64 | macos-x86_64)
+    kind=macos
+    exe=""
+    name="svet-tester-$version-$os"
+    ;;
+  *)
+    echo "package-tester: linux, windows, macos-aarch64 or macos-x86_64, not $os" >&2
+    exit 2
+    ;;
 esac
 
-name="svet-tester-$version-$os-x86_64"
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 stage=$(mktemp -d)
@@ -41,6 +58,9 @@ mkdir -p "$dir"
 
 for bin in svet-tester flythrough; do
   cp "$bins/$bin$exe" "$dir/"
+  if [ "$kind" = macos ] && command -v codesign >/dev/null 2>&1; then
+    codesign --force --sign - "$dir/$bin"
+  fi
 done
 
 # The fly-through resolves its assets folder beside its executable when one is there
@@ -51,7 +71,7 @@ mkdir -p "$dir/assets"
     -o -path './entities/*/*.vox' -o -path './structures/*/*.vox' \) | sort \
   | tar -cf - -T -) | tar -xf - -C "$dir/assets"
 
-if [ "$os" = linux ]; then
+if [ "$kind" = linux ]; then
   floor=$(objdump -T "$dir/svet-tester" "$dir/flythrough" \
     | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)
   echo "glibc floor: GLIBC_$floor (the highest GLIBC_ symbol either binary needs)"
@@ -73,12 +93,12 @@ else
     > "$dir/THIRD-PARTY-NOTICES.txt"
 fi
 
-if [ "$os" = linux ]; then
-  archive="$out/$name.tar.gz"
-  tar -C "$stage" -czf "$archive" "$name"
-else
+if [ "$kind" = windows ]; then
   archive="$out/$name.zip"
   rm -f "$archive"
   (cd "$stage" && 7z a -tzip -bd "$archive" "$name" > /dev/null)
+else
+  archive="$out/$name.tar.gz"
+  COPYFILE_DISABLE=1 tar -C "$stage" -czf "$archive" "$name"
 fi
 echo "$archive"

@@ -14,10 +14,17 @@ pub enum Tab {
     Console,
     Log,
     Readings,
+    Profiler,
 }
 
 impl Tab {
-    pub const ALL: [Self; 4] = [Self::Project, Self::Console, Self::Log, Self::Readings];
+    pub const ALL: [Self; 5] = [
+        Self::Project,
+        Self::Console,
+        Self::Log,
+        Self::Readings,
+        Self::Profiler,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -25,6 +32,7 @@ impl Tab {
             Self::Console => "Console",
             Self::Log => "Log",
             Self::Readings => "Readings",
+            Self::Profiler => "Profiler",
         }
     }
 }
@@ -52,6 +60,7 @@ impl Model {
             Tab::Console => self.draw_console(ui, &mut send),
             Tab::Log => log::draw(ui, &self.log),
             Tab::Readings => readings::draw(ui, &self.readings),
+            Tab::Profiler => self.profiler.draw(ui),
         }
         send
     }

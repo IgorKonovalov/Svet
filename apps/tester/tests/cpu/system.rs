@@ -2,7 +2,7 @@
 //! nothing in it that names the person or the machine.
 
 use flythrough::report::json::{Value, parse};
-use svet_tester::system::{AdapterRow, STREAM_POOL_BYTES, SystemInfo};
+use svet_tester::system::{AdapterRow, STREAM_POOL_BYTES, SystemInfo, folder_opener_for};
 
 fn fake_adapters() -> Vec<AdapterRow> {
     vec![
@@ -68,7 +68,11 @@ fn system_json_holds_the_machine_and_the_adapters() {
         "cores: {json}"
     );
     let ram = v.get("ram_bytes").and_then(Value::as_f64);
-    if cfg!(any(target_os = "linux", windows)) {
+    if cfg!(any(target_os = "linux", windows, target_os = "macos")) {
+        assert!(
+            s("os_version").is_some_and(|ver| !ver.is_empty()),
+            "os_version: {json}"
+        );
         assert!(ram.is_some_and(|b| b > 0.0), "ram: {json}");
         assert!(s("cpu").is_some_and(|c| !c.is_empty()), "cpu: {json}");
     }
@@ -138,4 +142,12 @@ fn system_json_names_neither_the_user_nor_the_host() {
             assert!(!json.contains(&home), "the home path is in system.json");
         }
     }
+}
+
+#[test]
+fn folder_opener_picks_the_os_command() {
+    assert_eq!(folder_opener_for("windows"), "explorer");
+    assert_eq!(folder_opener_for("macos"), "open");
+    assert_eq!(folder_opener_for("linux"), "xdg-open");
+    assert_eq!(folder_opener_for("freebsd"), "xdg-open");
 }
