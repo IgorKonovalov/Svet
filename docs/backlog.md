@@ -19,7 +19,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Taken by open plans and ADRs
 
-- **Castle daylight glass ([ADR-0121](adrs/0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md)), shadowed haze light shafts, dawn blotches/stripes, `castle_sun_nave_golden` fireflies, closed-hall sky glow and `cutaway_level.png` re-bless**: [Plan 0155](plans/0155-castle-daylight-glass-haze-shafts-and-interior-light.md).
 - **Root `README.md` Bonsai/Voxelize `v0.99.0` redesign and full `shots.json` gallery re-shoot**: [Plan 0157](plans/0157-readme-redesign-and-post-polish-still-refresh.md).
 - **Shipped settings split from debug levers, `EntityLight::Own` and `2026-12-22` unpicked-arm sweep**: [Plan 0158](plans/0158-settings-split-and-expired-arm-removal.md).
 - **One forest (pines, birch, willow and spreading-oak species, `TreeForm::Grown` default, `Classic` removal, per-crown shade variation and rounded foliage normals)**: [Plan 0159](plans/0159-one-forest-grown-trees-and-foliage-normals.md).
@@ -37,7 +36,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - **macOS Metal build, Naga MSL portability gate, `macos-latest` CI arm and unsigned `aarch64`/`x86_64` `svet-tester` archives** ([ADR-0130](adrs/0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md)): [Plan 0175](plans/0175-macos-metal-build-ci-and-tester-archive.md).
 - **`5 cm` world metric readiness, per-cm `glass_tint` optical density and 6-face baked chromatic sky bleed** ([ADR-0131](adrs/0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md)): [Plan 0176](plans/0176-five-centimetre-world-readiness-and-chromatic-sky-bleed.md) (`draft`).
 - **Pre-fire Notre-Dame de Paris `5 cm` flagship showcase (`apps/notre-dame`: Île de la Cité, Gothic stone shell, walkable *"La Forêt"* oak trusses, `96 m` *flèche*, CC0 orthophoto stained glass and shared `.vox` sculptures)** ([ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)): [Plans 0177](plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0179](plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (`draft`).
-- **Local participating media (temporal world-meter 3D froxel scattering, drifting cathedral shafts, hollow valley fog, sunset wall-mist bloom fix, game-writable `MediaVolume`s, blackbody volumetric fire plumes and `svet-editor` placement)** ([ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)): [Plan 0180](plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) and [Plan 0181](plans/0181-volumetric-fire-plumes-and-editor-media-placement.md) (`draft`).
+- **Local participating media (temporal world-meter 3D froxel scattering, drifting cathedral shafts, hollow valley fog, retiring `SkyLuts::shaft` heuristics, game-writable `MediaVolume`s, blackbody volumetric fire plumes and `svet-editor` placement)** ([ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)): [Plan 0180](plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) and [Plan 0181](plans/0181-volumetric-fire-plumes-and-editor-media-placement.md).
 
 ## Standing close-review lists
 
@@ -64,7 +63,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Parent sky mean mixes covered and open faces](backlog/look-and-light.md#a-parents-sky-mean-mixes-covered-and-open-faces-plan-0124-phase-7-2026-12-05) (12-05) — only if dim rooms show after Plan 0155
 - [One-second FSR 2 history settle after turn](backlog/look-and-light.md#a-second-of-settling-after-a-turn-fsr-2s-history-owner-2026-11-26) (11-26) — if named in window
 - [Exposure at pit mouth and dug interiors](backlog/look-and-light.md#the-exposure-at-a-pits-mouth-and-how-dug-interiors-should-look-owner-2026-11-20-2026-12-04) (11-20) — re-check under partial compensation
-- [Black band between canopy and sky at 20 m](backlog/look-and-light.md#a-black-band-between-the-forest-canopy-and-the-sky-seen-from-20-m-up-2026-11-26-2026-12-06) (11-26) — re-check after Plans 0155–0156 (0153–0154 closed)
+- [Black band between canopy and sky at 20 m](backlog/look-and-light.md#a-black-band-between-the-forest-canopy-and-the-sky-seen-from-20-m-up-2026-11-26-2026-12-06) (11-26) — re-check now that Plans 0153–0156 closed
 - [Mip exposure at chunk boundary face](backlog/look-and-light.md#mip-exposure-at-a-chunk-face-plan-0113-phase-4-2026-12-01) (12-01) — thin surface mips
 - [Fired list-lights visibility grain](backlog/look-and-light.md#the-fired-lights-grain-list-lights-visibility-on-a-running-mean-2026-11-18) (11-18) — when consumer fires flares
 - [`Uniform` emitter brick emits no light samples](backlog/look-and-light.md#a-uniform-emitter-brick-gives-no-light-samples-2026-11-13) (11-13) — solid `>= 8^3` emitters / lava

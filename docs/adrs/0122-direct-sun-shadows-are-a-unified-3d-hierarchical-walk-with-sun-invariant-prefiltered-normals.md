@@ -2,7 +2,7 @@
 
 > **Status:** accepted, 2026-12-20
 > **Date:** 2026-12-19
-> **Related plan(s):** [Plan 0156](../plans/done/0156-unified-3d-sun-walk-and-static-normals.md), [Plan 0155](../plans/0155-castle-daylight-glass-haze-shafts-and-interior-light.md)
+> **Related plan(s):** [Plan 0156](../plans/done/0156-unified-3d-sun-walk-and-static-normals.md), [Plan 0155](../plans/done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md)
 
 ## Context
 

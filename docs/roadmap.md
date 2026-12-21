@@ -1336,6 +1336,24 @@ against the baked store: no probe or store term takes sun or sky light.
   Laptop Floor `gpu:light` `0.843 / 1.766 / 2.208 ms` (`<= 4.0 ms`), Denoise `0.913–1.171 ms`
   (`<= 2.0 ms`), RADV RENOIR Portable settled wall p50 `26.32 ms` forest / `23.61 ms` ruins
   (`<= 33.3 ms`, loaded: indicative).
+- **Castle daylight glass, haze shafts and interior light**
+  ([Plan 0155](plans/done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md), **closed
+  2026-12-21**; ADR-0121 accepted with Outcome): switched `apps/castle`'s six `castle glass*` rows
+  from self-emitting opaque emitters to `MaterialFlags::TRANSLUCENT` panes with opacity-weighted
+  RGB `glass_tint`, baked-sky Fresnel reflection, rough-glass candle scatter, sunlit backlit
+  forward scatter, antique per-voxel variation, and `walk.saw_translucent`-gated RGB sunlight
+  transmission with deterministic 4-tap frosted-glass cross softening (`0` cost off glass); added
+  quarter-res 3D-shadowed volumetric near shafts (`SkyLuts::shaft`, `2x2` dither + `3x3`
+  bilateral upsample, sunset wall-mist shadow gating and doorway/oculus/forest-canopy outdoor-air
+  mist continuity; retired next by approved Plan 0180 / ADR-0133); eliminated `castle_sun_nave_golden`
+  unbaked sky-ray fireflies (`pair.wgsl::pair_step` + `atrous.wgsl` Bernoulli variance floor) and
+  8-voxel dark-interior sky-store blobs (perceptual `sqrt(v)` sky-byte codec at `+0 B` VRAM,
+  continuous `f32` `sky_open`, R2 hemisphere stratification and 2-pass `sqrt`-space
+  `smooth_block_sky`); re-blessed 12 lavapipe goldens and refreshed all shifted README stills
+  (`shoot-images --check` `11/11`, `+0` knobs; RTX 3080 Laptop Floor Lighting `1.025–2.833 ms`,
+  Denoise `0.988–1.183 ms`, Post `1.710–2.255 ms`, GPU sum `7.80–10.35 ms`; Rich `sky aerial`
+  `2.452–2.754 ms`, GPU sum `8.495–11.529 ms`; RADV RENOIR Portable ruins `27.01 ms`, castle
+  `16.26 ms`; VRAM `+0.12..0.26 MB`, `+0 B` world/mirror).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two

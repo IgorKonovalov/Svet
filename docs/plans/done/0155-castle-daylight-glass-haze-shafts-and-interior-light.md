@@ -1,6 +1,6 @@
 # 0155: Castle daylight glass, haze shafts and interior light
 
-> **Status:** in-progress, 2026-12-20
+> **Status:** done, 2026-12-21 (passed close review)
 > **Created:** 2026-12-19
 > **Milestone:** M9 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0030, ADR-0047, ADR-0070, ADR-0090, ADR-0118, ADR-0121, ADR-0122
@@ -8,12 +8,12 @@
 
 ## TL;DR
 
-Resolve the castle's root lighting defects in the engine rather than by scene settings: replace self-lit opaque stained glass with daylight-transmitting `TRANSLUCENT` panes that project coloured sun patches indoors and stay dark with a subtle sky reflection from outside ([ADR-0121](../adrs/0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md)), shadow-gate aerial haze in-scatter so sunlit glow stops leaking through solid fortress walls and closed church roofs while forming volumetric shafts through windows, and eliminate dawn interior blotches, window-reveal stripes and `castle_sun_nave_golden`'s unbaked sky-ray fireflies (`pair.wgsl::pair_step`).
+Resolve the castle's root lighting defects in the engine rather than by scene settings: replace self-lit opaque stained glass with daylight-transmitting `TRANSLUCENT` panes that project coloured sun patches indoors and stay dark with a subtle sky reflection from outside ([ADR-0121](../../adrs/0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md)), shadow-gate aerial haze in-scatter so sunlit glow stops leaking through solid fortress walls and closed church roofs while forming volumetric shafts through windows, and eliminate dawn interior blotches, window-reveal stripes and `castle_sun_nave_golden`'s unbaked sky-ray fireflies (`pair.wgsl::pair_step`).
 
 ## Context & decision
 
 Plan 0120's window (2026-12-08) and the 2026-12-19 full soak identified four engine-level lighting defects in `--source outdoor --castle` (`~/Work/svet-live-archive/owner-stills/plan-0120/` and `live/castle-check/`):
-1. **Self-lit glass (`0120-dusk-glass-glow-outside.png`, `0120-glass-flat-panel-outside.png`):** `apps/castle/assets/materials.txt` defines `castle glass*` as opaque emitters (`emission 1.8 ...`), glowing like neon panels at dusk; [ADR-0121](../adrs/0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md) switches them to `TRANSLUCENT` rows with opacity-weighted RGB transmittance, baked-sky Fresnel reflection, and `walk.saw_translucent`-gated coloured sun projection.
+1. **Self-lit glass (`0120-dusk-glass-glow-outside.png`, `0120-glass-flat-panel-outside.png`):** `apps/castle/assets/materials.txt` defines `castle glass*` as opaque emitters (`emission 1.8 ...`), glowing like neon panels at dusk; [ADR-0121](../../adrs/0121-translucent-glass-transmits-coloured-daylight-and-reflects-sky-and-store-light.md) switches them to `TRANSLUCENT` rows with opacity-weighted RGB transmittance, baked-sky Fresnel reflection, and `walk.saw_translucent`-gated coloured sun projection.
 2. **Unshadowed haze leaking through walls and roofs (`0120-haze-glow-through-wall.png`, `0120-haze-glow-inside-church.png`, `sun-glow-through-mountain.png`):** `sky_aerial.wgsl` integrates unshadowed Mie sun scatter across every froxel slice, and `composite.wgsl::open_weight` (`max(open_hit, open_cam_view)`) pastes exterior sunlit haze onto indoor walls whenever `open_hit > 0.125` or the camera stands near a doorway.
 3. **Unbaked dark-interior sky-ray fireflies (`castle_sun_nave_golden`), dawn vault blotches (`0120-dawn-apse-blotchy-light.png`) and side-window reveal stripes:** After Plan 0145 Phase 8 (ADR-0118), covered unbaked walls trace 1 cosine sky ray/pixel. In `pair.wgsl::pair_step` (lines `136–147`), a dark roofed wall (`r = 0`, `seed_age = SEED_COLUMN = 2`) updates short mean `b` unclamped, skips `FIREFLY_K` while `n0 <= SKY_SHORT` (`8`), clamps against post-spike `max(r, b) = 0.125` once `n0 > 8`, and collapses `n` to `SKY_FALL_MIN = 2` on `!in_band`, turning rare rays through clerestory slits into bright blue fireflies under high indoor auto-exposure.
 
@@ -146,10 +146,10 @@ fn glass_tint(albedo: vec3<f32>, opacity: f32) -> vec3<f32> {
 
 - **Public API changed:** none (`crates/*` public surface unchanged; `ADR-0121` extends shader behaviour of existing `MaterialFlags::TRANSLUCENT` and `Material::opacity`)
 - **Budget readings:** `docs/nfr.md` §2/§3 & `docs/nfr/02-frame-budget.md` (`8c358dc1` vs `d5c13391`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS uncapped, RTX 3080 Laptop `NVIDIA 615.78.08` 24-cell ABBA & `RADV RENOIR` Mesa `26.2.5-arch1.1` 12-cell paired batch): RTX Floor Lighting `1.025-2.833 ms` (`<= 4.0`), Denoise `0.988-1.183` (`<= 2.0`), Post `1.710-2.255` (`<= 3.0`), Rich `sky aerial` `2.452-2.754` (`<= 6.0` rich forms), Rich GPU `8.495-11.529` (`<= 16.6`); `SkyLuts::shaft` `+0.12 MB` Portable / `+0.26 MB` Floor (`<= 4 MB`), `+0 B` world/mirror VRAM
-- **Tip check:** exit 0 at `d5c13391` (verified below; close review runs authoritative workspace `gate`, `--sole`, clippy, doctests and `cargo deny`)
+- **Tip check:** exit 0 on `0311bcde` (authoritative close review on merged `main` `e58f5a4a`: workspace gate `2252/2252`, `svet-editor` gate `35/35`, `--sole` gate `7/7`, area soak `16/16`, RTX sanity `45/45`, `shoot-images --no-build --check` `11/11`, `clippy`, `fmt`, doctests, `cargo deny`, `ci-cheap.mjs` `22/22`)
 - **Outstanding `human` phases:** none (Phase 5 re-check passed on Linux RTX 3080, 2026-12-20; golden-portal nave shaft hero noted for Plan `0157` README)
 
 ## Followups
 
-- Sunset ground-mist Mie bloom through shadowed walls (`owner-stills/plan-0155/0155-p5-4c-sunset-haze-through-wall.jpg`) resolved in Phase 6 (`4ecc85cf`; retire in `docs/backlog/look-and-light.md` at close).
-- Trim `sky_aerial` (`1.42-1.93 ms` RTX Floor, `1.86-2.60 ms` RADV Portable) and `composite` (`+0.13-0.52 ms` RTX, `+0.42-1.62 ms` RADV Portable) by capping daytime (`d_sun.z >= 0.18`) 3D shaft shadow walks at `192` voxels (`BIG` only at low sun) and gating `composite.wgsl`'s 8-sample outdoor-air fraction on `hit_open <= 0.0 || cam_w <= 0.0` (skipping the loop on open vertical outdoor walls).
+- Sunset ground-mist Mie bloom through shadowed walls (`owner-stills/plan-0155/0155-p5-4c-sunset-haze-through-wall.jpg`) resolved in Phase 6 (`4ecc85cf`) and retired from the backlog at close.
+- `SkyLuts::shaft` (`1.42-1.93 ms` RTX Floor, `1.86-2.60 ms` RADV Portable) and `composite.wgsl`'s outdoor-air mist heuristics are scheduled for full retirement by approved [Plan 0180](../0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) ([ADR-0133](../../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), `0.40-0.75 ms` temporal 3D froxel pass).

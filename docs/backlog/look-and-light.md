@@ -1,6 +1,6 @@
 # Backlog: Look and light
 
-Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0127`, `0155`, `0167`, `0173`, `0174`, `0176`, `0180`, `0181`, `0034`–`0037`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0127`, `0167`, `0173`, `0174`, `0176`, `0180`, `0181`, `0034`–`0037`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Black sky with live aerial sun glow after a live setting toggle (`1 off profile`) (owner, 2026-12-19, window `0154`)
 
@@ -35,7 +35,7 @@ Archreon's look leans heavily on per-scene atmosphere presets: golden-hour aeria
 ## A parent's sky mean mixes covered and open faces (Plan 0124 Phase 7, 2026-12-05)
 
 A parent record and chunk summary store one directional sky mean, mixing roof-top open faces with dark ceiling/floor faces underneath (`COVER_CAP` bounds the leak, leaving rooms dim until baked). Splitting covered vs open directional means requires a store-record format ADR.
-**Pick up:** only if unbaked dim rooms bother the eye after [Plan 0155](../plans/0155-castle-daylight-glass-haze-shafts-and-interior-light.md).
+**Pick up:** only if unbaked dim rooms bother the eye after [Plan 0155](../plans/done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md).
 
 ## A second of settling after a turn: FSR 2's history (owner, 2026-11-26)
 
