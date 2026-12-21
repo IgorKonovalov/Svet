@@ -61,7 +61,7 @@ fn each_choice_gives_its_exact_flag_list() {
                 output: Output::Hd1080,
                 profile: Profile::Floor,
             },
-            "--source outdoor --castle --time 12:00 --lamp off --tester --path castle-sun --path-mode bench --render 1920x1080 --profile floor --report R",
+            "--source outdoor --castle --time 16:45 --lamp off --tester --path castle-sun --path-mode bench --render 1920x1080 --profile floor --report R",
         ),
         (
             RunSpec {
@@ -115,7 +115,7 @@ fn each_choice_gives_its_exact_flag_list() {
                 output: Output::Hd1080,
                 profile: Profile::Rich,
             },
-            "--source ruins --lamp off --tester --path ruins --path-mode bench --render 1920x1080 --profile rich --report R",
+            "--source ruins --time 16:45 --lamp off --tester --path ruins --path-mode bench --render 1920x1080 --profile rich --report R",
         ),
     ];
     for (spec, want) in table {

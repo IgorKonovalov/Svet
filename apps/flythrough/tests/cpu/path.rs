@@ -172,7 +172,7 @@ fn the_castle_path_flies_in_air() {
 /// with the default sparse trees, as `--source outdoor --castle` streams it, built from the
 /// castle's tiles that meet the path's box: no sample meets the castle, the hill or a tree.
 /// The first key is the `gate` shot's eye and pose, and the path passes the `approach` and
-/// `ward` shots' poses, at the site this world places.
+/// `nave` shots' poses, at the site this world places.
 #[test]
 fn the_castle_sun_path_flies_in_air() {
     let hills = OutdoorSource::new(PATH_SEED);
@@ -192,7 +192,7 @@ fn the_castle_sun_path_flies_in_air() {
         "origin {:?}",
         site.origin
     );
-    for shot in [castle::CastleShot::Approach, castle::CastleShot::Ward] {
+    for shot in [castle::CastleShot::Approach, castle::CastleShot::Nave] {
         assert!(keys.contains(&pose(shot)), "{shot:?} at {:?}", pose(shot));
     }
     let (mut lo, mut hi) = ([i32::MAX; 3], [i32::MIN; 3]);
