@@ -142,7 +142,22 @@ fn liquid_sky_and_glint(r_dir: vec3<f32>, m: u32, px: vec2<u32>) -> vec3<f32> {
             let pix = (v.tan_up + v.tan_down) / max(f32(v.rect.w), 1.0);
             let alt_m = sky.camera_alt * 1000.0;
             out += liquid_body_glint(r_dir, sky.sun_dir, sky.sun_e, sky.sun_radius, alt_m, pix, sigma_wave);
-            out += liquid_body_glint(r_dir, sky.moon_dir, sky.moon_e, sky.moon_radius, alt_m, pix, sigma_wave);
+            if (sigma_wave <= 1e-4 && night_on() && (night.flags & NIGHT_MOON_LIT) != 0u) {
+                out += disc_of_lit(
+                    r_dir,
+                    sky.moon_dir,
+                    sky.moon_e,
+                    sky.moon_radius,
+                    alt_m,
+                    pix,
+                    sky.sun_dir,
+                    true,
+                    night.moon_earthshine,
+                    night.moon_maria,
+                );
+            } else {
+                out += liquid_body_glint(r_dir, sky.moon_dir, sky.moon_e, sky.moon_radius, alt_m, pix, sigma_wave);
+            }
         }
     }
     if (night_on()) {
@@ -923,7 +938,7 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
                 let sin2_t = ior * ior * max(1.0 - cos_i * cos_i, 0.0);
                 let cos_t = sqrt(max(1.0 - sin2_t, 0.0));
                 let t_dir = normalize(ior * d + (ior * cos_i - cos_t) * lrec.n);
-                var snell_l = sky_radiance(t_dir) + body_disc(t_dir);
+                var snell_l = sky_radiance(t_dir) + night_body_disc(t_dir);
                 if (night_on()) {
                     let sigma_wave = 0.020 * min(liquid_wave_scale(m), 2.0);
                     snell_l += night_sky_reflected(t_dir, gid.xy, sigma_wave);

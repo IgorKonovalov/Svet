@@ -595,7 +595,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         if (sky_on() && (textureLoad(hit_info_in, px, 0).w & HIT_HAZE) != 0u && d.z < 0.0) {
             c = far_haze(px, d, ex);
         } else {
-            var sky_l = sky_radiance(d) + body_disc(d);
+            var sky_l = sky_radiance(d) + night_body_disc(d);
             if (night_on()) {
                 sky_l += night_sky_at(vec2<u32>(px), d);
             }

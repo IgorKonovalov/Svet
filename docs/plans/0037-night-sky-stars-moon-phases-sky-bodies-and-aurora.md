@@ -144,7 +144,7 @@ pub struct NightTint { pub strength: f32, pub hue: [f32; 3], pub full_below: f32
 | phase | owner | state |
 |---|---|---|
 | 1: Walking skeleton — `StarCatalog`, celestial frame, flux-conserving stars and FSR 2 check | dev | done |
-| 2: Phased moon with procedural maria, sky bodies, airglow and night water reflections | dev | not started |
+| 2: Phased moon with procedural maria, sky bodies, airglow and night water reflections | dev | done |
 | 3: Purkinje `NightTint`, testbed `--moon-phase` and night showcase wiring | dev | not started |
 | 4: Owner night look window across `ruins`, `castle` and `outdoor` | human | not started |
 | 5: Tuning, lavapipe goldens, NFR §2/§3/§7 readings and doc updates | dev | not started |
@@ -152,6 +152,7 @@ pub struct NightTint { pub strength: f32, pub hue: [f32; 3], pub full_below: f32
 ### Notes
 
 - Phase 1: updated `crates/svet-render/tests/cpu/surface.rs` (`FRAME_PUB_FNS` 62 -> 64 and added `src/frame/night.rs` to `FRAME_FILES`) for `Frame::{set_night, set_star_catalog}`.
+- Phase 2: updated `crates/svet-render/tests/cpu/surface.rs` (`FRAME_PUB_FNS` 64 -> 65) for `Frame::set_sky_bodies`.
 
 ### Close triggers
 

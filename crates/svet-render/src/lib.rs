@@ -158,7 +158,8 @@ pub use gpu_world::{
 pub use hud::HudOverlay;
 pub use light::LightSettings;
 pub use night::{
-    BodyLook, MAX_SKY_BODIES, Night, Star, StarBand, StarCatalog, StarParams, celestial_to_world,
+    BodyLook, MAX_SKY_BODIES, Night, SkyBodiesFull, SkyBody, Star, StarBand, StarCatalog,
+    StarParams, Tail, TailAxis, celestial_to_world, moon_phase_illuminance, phase_angle,
 };
 pub use present::Presenter;
 pub use settings::{Profile, RenderSettings};

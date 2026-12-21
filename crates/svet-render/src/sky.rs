@@ -352,6 +352,10 @@ pub(crate) struct SkyUniform {
     pub haze: f32,
     pub _pad: [u32; 2],
     pub mist: [f32; 4],
+    /// Airglow zenith radiance in frame units (`Night::background`, ADR-0032), added into
+    /// `sky_view.wgsl` and integrated into `E_sky`.
+    pub airglow: [f32; 3],
+    pub _pad_airglow: u32,
 }
 
 impl SkyUniform {
@@ -438,6 +442,14 @@ impl SkyUniform {
     pub(crate) fn with_media(mut self, on: bool, brute: bool) -> Self {
         if self.flags & SKY_ON != 0 && on {
             self.flags |= SKY_AERIAL | if brute { SKY_AERIAL_BRUTE } else { 0 };
+        }
+        self
+    }
+
+    /// Adds [`crate::Night::background`] airglow zenith radiance into `sky_view`.
+    pub(crate) fn with_airglow(mut self, airglow: [f32; 3]) -> Self {
+        if self.flags & SKY_ON != 0 && self.flags & SKY_UNIFORM == 0 {
+            self.airglow = airglow.map(|c| if c.is_finite() { c.max(0.0) } else { 0.0 });
         }
         self
     }

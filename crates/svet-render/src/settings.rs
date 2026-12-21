@@ -582,6 +582,10 @@ impl RenderSettings {
             "a per-world data input: the consumer's cube-binned star catalogue (ADR-0032)",
         ),
         (
+            "set_sky_bodies",
+            "a per-frame input: consumer-supplied sky bodies (planets, comets, meteors; ADR-0032)",
+        ),
+        (
             "set_liquid",
             "a per-frame input: the metric Gerstner wave field driven by the app clock (ADR-0029)",
         ),

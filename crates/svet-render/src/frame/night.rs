@@ -4,7 +4,9 @@
 //! [`Frame::set_star_catalog`].
 
 use super::*;
-use crate::night::{NIGHT_OFFSETS_BASE, Night, NightUniform, StarCatalog};
+use crate::night::{
+    NIGHT_OFFSETS_BASE, Night, NightUniform, SkyBodiesFull, SkyBody, StarCatalog, pack_sky_bodies,
+};
 
 pub(crate) const NIGHT_WGSL: &str = include_str!("../shaders/night.wgsl");
 
@@ -59,6 +61,11 @@ impl NightState {
     /// The `night_data` buffer bound at `@group(2) @binding(17)` in `composite` and `liquid`.
     pub(super) fn data_buffer(&self) -> &wgpu::Buffer {
         self.data.as_ref().unwrap_or(&self.placeholder)
+    }
+
+    /// Airglow zenith radiance fed into `SkyUniform` and `sky_view.wgsl`.
+    pub(super) fn background(&self) -> [f32; 3] {
+        self.night.map_or([0.0; 3], |n| n.background)
     }
 
     /// Bytes occupied by night-sky GPU allocations (`0` while `Night` is `None` and no catalogue
@@ -145,5 +152,18 @@ impl Frame {
         }
         self.night.sync_data(&device, &queue);
         self.night.write_uniform(&queue);
+    }
+
+    /// Uploads up to [`crate::MAX_SKY_BODIES`] consumer-supplied celestial bodies (planets,
+    /// comets, meteors) drawn analytically on night miss pixels and water reflections (ADR-0032).
+    pub fn set_sky_bodies(&mut self, bodies: &[SkyBody]) -> Result<(), SkyBodiesFull> {
+        let (count, words) = pack_sky_bodies(bodies)?;
+        let device = self.device.clone();
+        let queue = self.queue.clone();
+        self.night.body_count = count;
+        self.night.body_words = words;
+        self.night.sync_data(&device, &queue);
+        self.night.write_uniform(&queue);
+        Ok(())
     }
 }

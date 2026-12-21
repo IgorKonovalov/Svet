@@ -40,6 +40,120 @@ fn night_on() -> bool {
     return (night.flags & NIGHT_ON) != 0u;
 }
 
+// Sun and moon discs with `Night::moon_look` phase shading when night is active, else flat.
+fn night_body_disc(d: vec3<f32>) -> vec3<f32> {
+    let moon_lit = night_on() && (night.flags & NIGHT_MOON_LIT) != 0u;
+    return body_disc_lit(d, moon_lit, night.moon_earthshine, night.moon_maria);
+}
+
+// Antialiased disc coverage in `[0, 1]` for an opaque celestial body of angular `radius` at
+// direction `l`, independent of its illuminance (hides stars even behind a dark `e = 0` moon).
+fn night_disc_cover(d: vec3<f32>, l: vec3<f32>, radius: f32, pix: f32) -> f32 {
+    if (radius <= 0.0 || dot(d, l) <= 0.0) {
+        return 0.0;
+    }
+    let a = asin(min(length(cross(d, l)), 1.0));
+    return clamp((radius - a) / max(pix, 1e-6) + 0.5, 0.0, 1.0);
+}
+
+// Whether a star centre at `s_world` is occluded behind the opaque moon sphere.
+fn night_occluded_by_moon(s_world: vec3<f32>) -> bool {
+    if (!sky_on() || (sky.flags & SKY_UNIFORM) != 0u || sky.moon_radius <= 0.0) {
+        return false;
+    }
+    if (dot(s_world, sky.moon_dir) <= 0.0) {
+        return false;
+    }
+    return asin(min(length(cross(s_world, sky.moon_dir)), 1.0)) < sky.moon_radius;
+}
+
+// Evaluates consumer-supplied `SkyBody` entries (`0..night.body_count`, packed at words
+// `NIGHT_BODIES_BASE`..`NIGHT_OFFSETS_BASE`): returns `.xyz` radiance and `.w` max disc
+// coverage for star/Milky Way occlusion.
+fn night_sky_bodies(d: vec3<f32>, pix: f32, sigma_wave: f32) -> vec4<f32> {
+    var rad = vec3<f32>(0.0);
+    var occ = 0.0;
+    let count = min(night.body_count, MAX_SKY_BODIES);
+    if (count == 0u) {
+        return vec4<f32>(0.0);
+    }
+    let alt_m = select(0.0, sky.camera_alt * 1000.0, sky_on());
+    let has_atm = sky_on() && (sky.flags & SKY_UNIFORM) == 0u;
+    let sun_d = select(vec3<f32>(0.0, 0.0, -1.0), sky.sun_dir, sky_on());
+    for (var i = 0u; i < count; i++) {
+        let base = NIGHT_BODIES_BASE + i * 16u;
+        let b_dir = vec3<f32>(
+            bitcast<f32>(night_data[base]),
+            bitcast<f32>(night_data[base + 1u]),
+            bitcast<f32>(night_data[base + 2u]),
+        );
+        let radius = bitcast<f32>(night_data[base + 3u]);
+        let illum = vec3<f32>(
+            bitcast<f32>(night_data[base + 4u]),
+            bitcast<f32>(night_data[base + 5u]),
+            bitcast<f32>(night_data[base + 6u]),
+        );
+        let b_flags = night_data[base + 7u];
+        let b_dot = dot(d, b_dir);
+        if (radius > 0.0 && b_dot > 0.0) {
+            let cov = night_disc_cover(d, b_dir, radius, pix);
+            occ = max(occ, cov);
+            if (any(illum > vec3<f32>(0.0))) {
+                if (sigma_wave > 1e-4) {
+                    let sig = max(radius, max(pix, sigma_wave));
+                    let a = asin(min(length(cross(d, b_dir)), 1.0));
+                    let u = a / sig;
+                    if (u < 4.5) {
+                        let tr = night_transmittance(b_dir);
+                        let norm = 1.0 / max(2.0 * PI * sig * sig, 1e-10);
+                        rad += illum * tr * (exp(-0.5 * u * u) * norm);
+                    }
+                } else if (has_atm) {
+                    let is_lit = (b_flags & BODY_LIT) != 0u;
+                    let es = bitcast<f32>(night_data[base + 14u]);
+                    let ma = bitcast<f32>(night_data[base + 15u]);
+                    rad += disc_of_lit(d, b_dir, illum, radius, alt_m, pix, sun_d, is_lit, es, ma);
+                } else if (cov > 0.0) {
+                    let h = sin(0.5 * radius);
+                    let omega = 4.0 * PI * h * h;
+                    rad += cov * illum * night_transmittance(b_dir) / max(omega, 1e-12);
+                }
+            }
+        }
+        if ((b_flags & BODY_HAS_TAIL) != 0u && b_dot > 0.0) {
+            let t_len = bitcast<f32>(night_data[base + 11u]);
+            let t_width = bitcast<f32>(night_data[base + 12u]);
+            let t_color = t9e5_unpack(night_data[base + 13u]);
+            var t_raw = vec3<f32>(0.0);
+            if ((b_flags & BODY_TAIL_AWAY_FROM_SUN) != 0u) {
+                t_raw = b_dir * dot(sun_d, b_dir) - sun_d;
+            } else {
+                let ax = vec3<f32>(
+                    bitcast<f32>(night_data[base + 8u]),
+                    bitcast<f32>(night_data[base + 9u]),
+                    bitcast<f32>(night_data[base + 10u]),
+                );
+                t_raw = ax - b_dir * dot(ax, b_dir);
+            }
+            let raw_len = length(t_raw);
+            if (raw_len > 1e-5 && t_len > 1e-5) {
+                let t_axis = t_raw / raw_len;
+                let off = d - b_dir * b_dot;
+                let along = dot(off, t_axis);
+                if (along >= 0.0 && along <= t_len) {
+                    let perp = length(off - t_axis * along);
+                    let u = along / t_len;
+                    let w_u = max(t_width * (1.0 + 1.8 * u), 1e-5) + 0.35 * sigma_wave;
+                    let cross_w = exp(-0.5 * pow(perp / w_u, 2.0));
+                    let len_w = pow(max(1.0 - u, 0.0), 1.8);
+                    rad += t_color * night_transmittance(d) * (cross_w * len_w);
+                }
+            }
+        }
+    }
+    return vec4<f32>(rad, occ);
+}
+
 fn world_to_cel(d: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(
         dot(night.cel_col0, d),
@@ -292,6 +406,9 @@ fn night_stars_at(px: vec2<u32>, cel: vec3<f32>, twilight: f32) -> vec3<f32> {
             let w2 = night_data[wbase + 2u];
             let s_cel = vec3<f32>(bitcast<f32>(w0), bitcast<f32>(w1), bitcast<f32>(w2));
             let s_world = cel_to_world(s_cel);
+            if (night_occluded_by_moon(s_world)) {
+                continue;
+            }
             let z_proj = dot(s_world, v.fwd);
             if (z_proj <= 1e-4) {
                 continue;
@@ -326,51 +443,79 @@ fn night_stars_at(px: vec2<u32>, cel: vec3<f32>, twilight: f32) -> vec3<f32> {
 }
 
 // Direct miss-pixel night sky radiance (`composite.wgsl`): Milky Way + flux-conserving `erf`
-// stars, skipped by a single uniform branch in daylight.
+// stars (occluded behind moon and opaque sky bodies) + consumer sky bodies, skipped by a single
+// uniform branch in daylight when no bodies are active.
 fn night_sky_at(px: vec2<u32>, d: vec3<f32>) -> vec3<f32> {
     if (!night_on()) {
         return vec3<f32>(0.0);
     }
     let twilight = night_twilight_weight();
-    if (twilight <= 0.0) {
+    if (twilight <= 0.0 && night.body_count == 0u) {
         return vec3<f32>(0.0);
     }
+    let v = params.views[view_of(px)];
+    let pix = (v.tan_up + v.tan_down) / max(f32(v.rect.w), 1.0);
+    let bodies = night_sky_bodies(d, pix, 0.0);
+    var out = bodies.xyz;
+    if (twilight <= 0.0) {
+        return out;
+    }
+    var occ = bodies.w;
+    if (sky_on() && (sky.flags & SKY_UNIFORM) == 0u && sky.moon_radius > 0.0) {
+        occ = max(occ, night_disc_cover(d, sky.moon_dir, sky.moon_radius, pix));
+    }
+    let vis = max(1.0 - occ, 0.0);
+    if (vis <= 0.0) {
+        return out;
+    }
     let cel = world_to_cel(d);
-    var out = vec3<f32>(0.0);
+    var star_bg = vec3<f32>(0.0);
     if (night.milky_way > 0.0) {
         let tr = night_transmittance(d);
         let horiz = select(smoothstep(0.0, 0.08, d.z), 1.0, !sky_on());
-        out += milky_way_radiance(cel) * tr * (twilight * horiz);
+        star_bg += milky_way_radiance(cel) * tr * (twilight * horiz);
     }
-    out += night_stars_at(px, cel, twilight);
-    return out;
+    star_bg += night_stars_at(px, cel, twilight);
+    return out + star_bg * vis;
 }
 
 // Reflected or refracted night sky radiance for `liquid.wgsl` along direction `r_dir`: Milky Way
-// plus angular Gaussian stars widened by wave roughness `sigma_wave` to prevent 1-px FSR 2
-// sparkle on rippled water while conserving flux.
+// plus angular Gaussian stars widened by wave roughness `sigma_wave` and consumer sky bodies.
 fn night_sky_reflected(r_dir: vec3<f32>, px: vec2<u32>, sigma_wave: f32) -> vec3<f32> {
     if (!night_on()) {
         return vec3<f32>(0.0);
     }
     let twilight = night_twilight_weight();
-    if (twilight <= 0.0) {
+    if (twilight <= 0.0 && night.body_count == 0u) {
         return vec3<f32>(0.0);
-    }
-    let cel = world_to_cel(r_dir);
-    var out = vec3<f32>(0.0);
-    if (night.milky_way > 0.0) {
-        let tr = night_transmittance(r_dir);
-        let horiz = select(smoothstep(0.0, 0.08, r_dir.z), 1.0, !sky_on());
-        out += milky_way_radiance(cel) * tr * (twilight * horiz);
-    }
-    if (night.star_count == 0u || night.zero_mag_illuminance <= 0.0 || night.star_gain <= 0.0) {
-        return out;
     }
     let v = params.views[view_of(px)];
     let pix = (v.tan_up + v.tan_down) / max(f32(v.rect.w), 1.0);
+    let bodies = night_sky_bodies(r_dir, pix, sigma_wave);
+    var out = bodies.xyz;
+    if (twilight <= 0.0) {
+        return out;
+    }
+    var occ = bodies.w;
+    if (sky_on() && (sky.flags & SKY_UNIFORM) == 0u && sky.moon_radius > 0.0 && sigma_wave <= 1e-4) {
+        occ = max(occ, night_disc_cover(r_dir, sky.moon_dir, sky.moon_radius, pix));
+    }
+    let vis = max(1.0 - occ, 0.0);
+    if (vis <= 0.0) {
+        return out;
+    }
+    let cel = world_to_cel(r_dir);
+    var star_bg = vec3<f32>(0.0);
+    if (night.milky_way > 0.0) {
+        let tr = night_transmittance(r_dir);
+        let horiz = select(smoothstep(0.0, 0.08, r_dir.z), 1.0, !sky_on());
+        star_bg += milky_way_radiance(cel) * tr * (twilight * horiz);
+    }
+    if (night.star_count == 0u || night.zero_mag_illuminance <= 0.0 || night.star_gain <= 0.0) {
+        return out + star_bg * vis;
+    }
     let sigma_px = max(night.star_psf_px, 0.25) * pix;
-    let sigma_w = 0.25 * sigma_wave;
+    let sigma_w = 0.50 * sigma_wave;
     let sigma = sqrt(sigma_px * sigma_px + sigma_w * sigma_w);
     let cutoff = 4.0 * sigma;
     let norm = 1.0 / max(2.0 * PI * sigma * sigma, 1e-10);
@@ -437,6 +582,9 @@ fn night_sky_reflected(r_dir: vec3<f32>, px: vec2<u32>, sigma_wave: f32) -> vec3
                 continue;
             }
             let s_world = cel_to_world(s_cel);
+            if (night_occluded_by_moon(s_world)) {
+                continue;
+            }
             let tr = night_transmittance(s_world);
             if (all(tr <= vec3<f32>(0.0))) {
                 continue;
@@ -445,8 +593,8 @@ fn night_sky_reflected(r_dir: vec3<f32>, px: vec2<u32>, sigma_wave: f32) -> vec3
             let flux_rgb = t9e5_unpack(night_data[wbase + 3u]) * base_scale;
             let sh = hash_u32(w0 ^ hash_u32(w1 ^ w2));
             let tw = star_twinkle(s_world.z, sh);
-            out += flux_rgb * tr * (tw * exp(-0.5 * u * u) * norm);
+            star_bg += flux_rgb * tr * (tw * exp(-0.5 * u * u) * norm);
         }
     }
-    return out;
+    return out + star_bg * vis;
 }

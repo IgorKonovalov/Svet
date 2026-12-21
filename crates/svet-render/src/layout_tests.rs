@@ -119,7 +119,8 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             sky_history,
             key_history,
             haze,
-            mist
+            mist,
+            airglow
         }),
         (_, "Edits") => mirror!(EditsUniform { count, held, boxes }),
         (_, "Fsr2InputTuning") => mirror!(crate::fsr2::InputUniform {

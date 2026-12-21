@@ -27,6 +27,15 @@ pub(crate) const STAR_FLUX_PACK: f32 = 16.0;
 
 /// [`NightUniform::flags`] bit: night sky evaluation is active.
 pub(crate) const NIGHT_ON: u32 = 1;
+/// [`NightUniform::flags`] bit: moon disc uses Lommel-Seeliger phase shading (`BodyLook::Lit`).
+pub(crate) const NIGHT_MOON_LIT: u32 = 2;
+
+/// Packed `GpuBody` flag: disc uses Lommel-Seeliger phase shading (`BodyLook::Lit`).
+pub(crate) const BODY_LIT: u32 = 1;
+/// Packed `GpuBody` flag: body has an analytic tail.
+pub(crate) const BODY_HAS_TAIL: u32 = 2;
+/// Packed `GpuBody` flag: tail points away from `sky.sun_dir` rather than along `tail_axis`.
+pub(crate) const BODY_TAIL_AWAY_FROM_SUN: u32 = 4;
 
 /// J2000 North Galactic Pole in celestial equatorial coordinates
 /// (`RA = 192.8595 deg`, `Dec = +27.1283 deg`), matching `night.wgsl`'s `G_Z`.
@@ -71,6 +80,67 @@ pub struct Night {
     /// Shading mode for the moon disc (`BodyLook::Lit` for phased moon with maria and earthshine).
     pub moon_look: BodyLook,
 }
+
+/// Orientation of a [`SkyBody`]'s tail.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TailAxis {
+    /// Points strictly away from `sky.sun_dir`, projected tangent to the sky sphere at the body
+    /// (comet ion/dust tail).
+    AwayFromSun,
+    /// Points along an explicit unit world direction (e.g. a meteor streak).
+    Toward([f32; 3]),
+}
+
+/// Optional analytic tail attached to a [`SkyBody`] (comet tail or meteor streak).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tail {
+    /// Direction the tail extends along on the sky sphere.
+    pub axis: TailAxis,
+    /// Angular length of the tail in radians (`> 0`).
+    pub length: f32,
+    /// Angular half-width at the head/coma in radians (`> 0`).
+    pub width: f32,
+    /// Peak linear radiance tint of the tail in frame units.
+    pub color: [f32; 3],
+}
+
+/// One consumer-supplied celestial body (planet, comet, meteor) drawn analytically on night sky
+/// miss pixels and water reflections (up to [`MAX_SKY_BODIES`], ADR-0032).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkyBody {
+    /// Unit direction toward the body in world axes (`+x` east, `+y` north, `+z` up).
+    pub direction: [f32; 3],
+    /// Angular radius of the disc in radians (`>= 0`).
+    pub angular_radius: f32,
+    /// Top-of-atmosphere illuminance per channel in frame radiance units.
+    pub illuminance: [f32; 3],
+    /// Disc shading mode (`BodyLook::Flat` or `BodyLook::Lit`).
+    pub look: BodyLook,
+    /// Optional comet or meteor tail.
+    pub tail: Option<Tail>,
+}
+
+/// Error returned by [`crate::Frame::set_sky_bodies`] when more than [`MAX_SKY_BODIES`] bodies
+/// are supplied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SkyBodiesFull {
+    /// Number of bodies supplied by the caller.
+    pub count: usize,
+    /// Maximum supported bodies ([`MAX_SKY_BODIES`]).
+    pub max: usize,
+}
+
+impl std::fmt::Display for SkyBodiesFull {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "too many sky bodies ({} supplied, max {})",
+            self.count, self.max
+        )
+    }
+}
+
+impl std::error::Error for SkyBodiesFull {}
 
 impl Default for Night {
     fn default() -> Self {
@@ -369,6 +439,116 @@ pub fn celestial_to_world(lst: f32, latitude: f32) -> [[f32; 3]; 3] {
     ]
 }
 
+/// Lunar phase angle `alpha` in `[0, PI]` radians: `0` at full moon (`moon_dir == -sun_dir`),
+/// `PI / 2` at quarter moon (`moon_dir` perpendicular to `sun_dir`), and `PI` at new moon
+/// (`moon_dir == sun_dir`).
+pub fn phase_angle(sun_dir: [f32; 3], moon_dir: [f32; 3]) -> f32 {
+    let dot = (f64::from(sun_dir[0]) * f64::from(moon_dir[0])
+        + f64::from(sun_dir[1]) * f64::from(moon_dir[1])
+        + f64::from(sun_dir[2]) * f64::from(moon_dir[2]))
+    .clamp(-1.0, 1.0);
+    (-dot).acos() as f32
+}
+
+/// Lunar illuminance at phase angle `alpha` radians (`0` = full, `PI / 2` = quarter, `PI` = new)
+/// relative to full-moon illuminance `full`, following Allen's empirical lunar phase law
+/// (`delta_m = 0.026 * deg + 4e-9 * deg^4`; equals `full` at `0` and `0.0910 * full` at `90` deg).
+pub fn moon_phase_illuminance(full: f32, alpha: f32) -> f32 {
+    let deg = f64::from(alpha).abs().clamp(0.0, PI).to_degrees();
+    let dm = 0.026 * deg + 4.0e-9 * deg.powi(4);
+    (f64::from(full) * 10.0_f64.powf(-0.4 * dm)) as f32
+}
+
+/// Packs up to [`MAX_SKY_BODIES`] [`SkyBody`] entries into `NIGHT_OFFSETS_BASE` (`256`) words
+/// (`16` words / `64 B` per body) for `night_data[0..256]`.
+pub(crate) fn pack_sky_bodies(bodies: &[SkyBody]) -> Result<(u32, Vec<u32>), SkyBodiesFull> {
+    if bodies.len() > MAX_SKY_BODIES {
+        return Err(SkyBodiesFull {
+            count: bodies.len(),
+            max: MAX_SKY_BODIES,
+        });
+    }
+    let mut words = vec![0u32; NIGHT_OFFSETS_BASE as usize];
+    for (i, b) in bodies.iter().enumerate() {
+        let dir = normalize_f64([
+            f64::from(b.direction[0]),
+            f64::from(b.direction[1]),
+            f64::from(b.direction[2]),
+        ]);
+        let radius = if b.angular_radius.is_finite() {
+            b.angular_radius.max(0.0)
+        } else {
+            0.0
+        };
+        let illum = b
+            .illuminance
+            .map(|c| if c.is_finite() { c.max(0.0) } else { 0.0 });
+        let (mut flags, earthshine, maria) = match b.look {
+            BodyLook::Flat => (0u32, 0.0_f32, 0.0_f32),
+            BodyLook::Lit { earthshine, maria } => (
+                BODY_LIT,
+                if earthshine.is_finite() {
+                    earthshine.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                },
+                if maria.is_finite() {
+                    maria.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                },
+            ),
+        };
+        let (tail_axis, tail_length, tail_width, tail_color_packed) = match b.tail {
+            Some(t) if t.length.is_finite() && t.length > 0.0 => {
+                flags |= BODY_HAS_TAIL;
+                let axis = match t.axis {
+                    TailAxis::AwayFromSun => {
+                        flags |= BODY_TAIL_AWAY_FROM_SUN;
+                        [0.0; 3]
+                    }
+                    TailAxis::Toward(v) => {
+                        normalize_f64([f64::from(v[0]), f64::from(v[1]), f64::from(v[2])])
+                    }
+                };
+                let width = if t.width.is_finite() {
+                    t.width.max(1e-5)
+                } else {
+                    1e-3
+                };
+                let color = t
+                    .color
+                    .map(|c| if c.is_finite() { c.max(0.0) } else { 0.0 });
+                (
+                    axis,
+                    t.length,
+                    width,
+                    crate::bake::record::rgb9e5_pack(color),
+                )
+            }
+            _ => ([0.0; 3], 0.0, 0.0, 0u32),
+        };
+        let base = i * 16;
+        words[base] = dir[0].to_bits();
+        words[base + 1] = dir[1].to_bits();
+        words[base + 2] = dir[2].to_bits();
+        words[base + 3] = radius.to_bits();
+        words[base + 4] = illum[0].to_bits();
+        words[base + 5] = illum[1].to_bits();
+        words[base + 6] = illum[2].to_bits();
+        words[base + 7] = flags;
+        words[base + 8] = tail_axis[0].to_bits();
+        words[base + 9] = tail_axis[1].to_bits();
+        words[base + 10] = tail_axis[2].to_bits();
+        words[base + 11] = tail_length.to_bits();
+        words[base + 12] = tail_width.to_bits();
+        words[base + 13] = tail_color_packed;
+        words[base + 14] = earthshine.to_bits();
+        words[base + 15] = maria.to_bits();
+    }
+    Ok((bodies.len() as u32, words))
+}
+
 /// GPU uniform block for night-sky parameters (`@group(0) @binding(25)` in `night.wgsl`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Pod, Zeroable)]
@@ -420,9 +600,10 @@ impl NightUniform {
         } else {
             0.0
         };
-        let (moon_earthshine, moon_maria) = match n.moon_look {
-            BodyLook::Flat => (0.0, 0.0),
+        let (moon_lit_flag, moon_earthshine, moon_maria) = match n.moon_look {
+            BodyLook::Flat => (0u32, 0.0, 0.0),
             BodyLook::Lit { earthshine, maria } => (
+                NIGHT_MOON_LIT,
                 if earthshine.is_finite() {
                     earthshine.clamp(0.0, 1.0)
                 } else {
@@ -445,7 +626,7 @@ impl NightUniform {
             star_psf_px,
             twinkle,
             milky_way,
-            flags: NIGHT_ON,
+            flags: NIGHT_ON | moon_lit_flag,
             star_count,
             body_count,
             moon_earthshine,
@@ -832,5 +1013,44 @@ mod tests {
         let cells = NIGHT_CELLS as usize;
         assert_eq!(a.packed_words()[cells], p.count);
         assert_eq!(a.packed_words().len(), cells + 1 + p.count as usize * 4);
+    }
+
+    #[test]
+    fn allens_lunar_phase_law_matches_reference_points() {
+        assert!((moon_phase_illuminance(1.0, 0.0) - 1.0).abs() < 1e-6);
+        let q = moon_phase_illuminance(1.0, std::f32::consts::FRAC_PI_2);
+        assert!(
+            (q / 0.0910 - 1.0).abs() < 0.005,
+            "quarter-moon ratio {q} vs 0.0910"
+        );
+        let full_a = phase_angle([0.0, 0.0, -1.0], [0.0, 0.0, 1.0]);
+        let quarter_a = phase_angle([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        let new_a = phase_angle([0.0, 0.0, 1.0], [0.0, 0.0, 1.0]);
+        assert!(full_a.abs() < 1e-5);
+        assert!((quarter_a - std::f32::consts::FRAC_PI_2).abs() < 1e-5);
+        assert!((new_a - std::f32::consts::PI).abs() < 1e-5);
+        assert!(moon_phase_illuminance(1.0, new_a) < 1e-3);
+    }
+
+    #[test]
+    fn sky_bodies_cap_is_enforced_at_max_sky_bodies() {
+        let body = SkyBody {
+            direction: [0.0, 0.0, 1.0],
+            angular_radius: 0.01,
+            illuminance: [1.0e-3; 3],
+            look: BodyLook::Flat,
+            tail: None,
+        };
+        let ok = pack_sky_bodies(&vec![body; MAX_SKY_BODIES]).expect("16 bodies fit");
+        assert_eq!(ok.0, MAX_SKY_BODIES as u32);
+        assert_eq!(ok.1.len(), NIGHT_OFFSETS_BASE as usize);
+        let err = pack_sky_bodies(&vec![body; MAX_SKY_BODIES + 1]).expect_err("17 bodies refused");
+        assert_eq!(
+            err,
+            SkyBodiesFull {
+                count: MAX_SKY_BODIES + 1,
+                max: MAX_SKY_BODIES,
+            }
+        );
     }
 }

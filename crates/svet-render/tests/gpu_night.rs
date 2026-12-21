@@ -8,11 +8,12 @@ use std::f32::consts::FRAC_PI_2;
 use support::device;
 use svet_render::exposure::Exposure;
 use svet_render::glam::Vec3;
-use svet_render::settings::{Fsr2Settings, Lighting, ToneMap, UpscalerKind};
+use svet_render::settings::{Fsr2Settings, Lighting, ToneMap, UpscalerKind, WaterReflection};
 use svet_render::sky::{Body, Sky, body_direction};
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
-    BodyLook, Camera, Frame, GpuWorld, LightSettings, Night, Star, StarCatalog, StarParams, wgpu,
+    BodyLook, Camera, Frame, GpuWorld, LightSettings, LiquidParams, Night, SkyBody, Star,
+    StarCatalog, StarParams, Tail, TailAxis, wgpu,
 };
 use svet_world::*;
 
@@ -377,6 +378,553 @@ fn measure_fsr2_spread(
     let s2 = run_scale([64, 36], [128, 72]);
     let s1 = run_scale([64, 36], [64, 36]);
     (s2, s1)
+}
+
+/// Phase 2: `BodyLook::Lit` matches `Flat` within `1e-5` at full phase (`maria = 0`), splits
+/// cleanly at the quarter-moon terminator with exact `earthshine`, and stays finite at new moon.
+#[test]
+fn lit_moon_matches_flat_at_full_phase_and_splits_at_quarter_with_finite_new_moon() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let gpu = empty_world(&device, &queue);
+    let size = [96u32, 96u32];
+    let mut f = make_frame(&device, &queue, size, 1.0);
+    f.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+
+    let moon_dir = Vec3::new(0.0, 1.0, 0.7).normalize();
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 10.0),
+        yaw: FRAC_PI_2,
+        pitch: moon_dir.z.asin(),
+        vfov: 30.0_f32.to_radians(),
+    };
+    let light = LightSettings::at_eye();
+    let moon_body = Body {
+        direction: moon_dir.to_array(),
+        illuminance: [0.02; 3],
+        angular_radius: 4.0_f32.to_radians(),
+    };
+
+    // 1. Full moon (`sun = -moon`, `maria = 0`): Lit matches Flat within 1e-5 across all pixels.
+    let full_sky = Sky::new(
+        Body {
+            direction: (-moon_dir).to_array(),
+            illuminance: [0.0; 3],
+            angular_radius: 0.01,
+        },
+        moon_body,
+    );
+    f.set_sky(Some(full_sky));
+    f.set_night(Some(Night {
+        milky_way: 0.0,
+        moon_look: BodyLook::Flat,
+        ..Night::default()
+    }));
+    f.set_frame_index(0);
+    f.render(&gpu, &cam, &light);
+    let flat_img =
+        svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+
+    f.set_night(Some(Night {
+        milky_way: 0.0,
+        moon_look: BodyLook::Lit {
+            earthshine: 0.05,
+            maria: 0.0,
+        },
+        ..Night::default()
+    }));
+    f.set_frame_index(0);
+    f.render(&gpu, &cam, &light);
+    let lit_full_img =
+        svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+
+    let mut max_rel = 0.0_f32;
+    let mut disc_px = 0usize;
+    for (a, b) in flat_img.iter().zip(&lit_full_img) {
+        if a[0] > 0.1 {
+            disc_px += 1;
+            for k in 0..3 {
+                let rel = (a[k] - b[k]).abs() / a[k].max(1e-6);
+                max_rel = max_rel.max(rel);
+            }
+        }
+    }
+    assert!(disc_px > 40, "expected moon disc pixels, got {disc_px}");
+    assert!(
+        max_rel < 1e-5,
+        "Lit at full phase (maria=0) differed from Flat by {max_rel:.3e}"
+    );
+
+    // 2. Quarter moon (`sun = +x`, perpendicular to `moon_dir`): lit right half vs dark left
+    // half with exact earthshine = 0.08.
+    let earthshine = 0.08_f32;
+    let quarter_sky = Sky::new(
+        Body {
+            direction: [1.0, 0.0, 0.0],
+            illuminance: [0.0; 3],
+            angular_radius: 0.01,
+        },
+        moon_body,
+    );
+    f.set_sky(Some(quarter_sky));
+    f.set_night(Some(Night {
+        milky_way: 0.0,
+        moon_look: BodyLook::Lit {
+            earthshine,
+            maria: 0.0,
+        },
+        ..Night::default()
+    }));
+    f.set_frame_index(0);
+    f.render(&gpu, &cam, &light);
+    let q_img = svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+
+    // Measure moon-scatter sky background just outside the disc (`x = 4, y = 48`).
+    let w = size[0] as usize;
+    let cy = size[1] as usize / 2;
+    let cx = w / 2;
+    let bg = q_img[cy * w + 4][0];
+    let flat_center = flat_img[cy * w + cx][0] - bg;
+    // Camera looks toward +y (`yaw = +90 deg`), so camera-right is +x (toward sun!).
+    let lit_px = q_img[cy * w + cx + 6][0] - bg;
+    let dark_px = q_img[cy * w + cx - 6][0] - bg;
+    assert!(
+        lit_px > flat_center * 1.5,
+        "quarter lit side {lit_px} should exceed 1.5x flat {flat_center}"
+    );
+    let got_es = dark_px / flat_center;
+    assert!(
+        (got_es - earthshine).abs() < 0.005,
+        "quarter dark limb earthshine {got_es:.4} vs expected {earthshine:.4}"
+    );
+
+    // 3. New moon (`sun == moon`): finite texels (0 NaN/Inf) and dark disc equals earthshine.
+    let new_sky = Sky::new(
+        Body {
+            direction: moon_dir.to_array(),
+            illuminance: [0.0; 3],
+            angular_radius: 0.01,
+        },
+        moon_body,
+    );
+    f.set_sky(Some(new_sky));
+    f.set_frame_index(0);
+    f.render(&gpu, &cam, &light);
+    let new_img =
+        svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+    assert!(
+        new_img
+            .iter()
+            .all(|p| p[0].is_finite() && p[1].is_finite() && p[2].is_finite()),
+        "new moon produced non-finite texels"
+    );
+    let new_center = (new_img[cy * w + cx][0] - new_img[cy * w + 4][0]) / flat_center;
+    assert!(
+        (new_center - earthshine).abs() < 0.005,
+        "new moon disc {new_center:.4} vs earthshine {earthshine:.4}"
+    );
+}
+
+/// Phase 2: An opaque moon disc hides stars behind it even when `moon.illuminance == [0; 3]`.
+#[test]
+fn dark_moon_disc_occludes_stars_behind_it() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let gpu = empty_world(&device, &queue);
+    let size = [64u32, 64u32];
+    let mut f = make_frame(&device, &queue, size, 1.0);
+    f.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+
+    let dir = Vec3::new(0.0, 1.0, 0.5).normalize();
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 10.0),
+        yaw: FRAC_PI_2,
+        pitch: dir.z.asin(),
+        vfov: 30.0_f32.to_radians(),
+    };
+    let cat = StarCatalog::from_stars(&[Star {
+        direction: dir.to_array(),
+        color: [1.0, 1.0, 1.0],
+        magnitude: 0.0,
+    }]);
+    f.set_star_catalog(Some(&cat));
+    f.set_night(Some(Night {
+        celestial_to_world: IDENTITY_CEL,
+        zero_mag_illuminance: 1.0e-3,
+        twinkle: 0.0,
+        milky_way: 0.0,
+        moon_look: BodyLook::Lit {
+            earthshine: 0.0,
+            maria: 0.0,
+        },
+        ..Night::default()
+    }));
+    let sun_below = Body {
+        direction: [0.0, 0.0, -1.0],
+        illuminance: [0.0; 3],
+        angular_radius: 0.01,
+    };
+    let light = LightSettings::at_eye();
+
+    // Without moon occlusion (`moon_radius = 0`): star is bright.
+    f.set_sky(Some(Sky::new(
+        sun_below,
+        Body {
+            direction: dir.to_array(),
+            illuminance: [0.0; 3],
+            angular_radius: 0.0,
+        },
+    )));
+    f.set_frame_index(0);
+    f.render(&gpu, &cam, &light);
+    let open = svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+    let open_sum: f32 = open.iter().map(|p| p[0]).sum();
+    assert!(open_sum > 0.1, "star should be visible without moon");
+
+    // With dark `e = 0` moon disc covering the star (`angular_radius = 4 deg`): star is 0.
+    f.set_sky(Some(Sky::new(
+        sun_below,
+        Body {
+            direction: dir.to_array(),
+            illuminance: [0.0; 3],
+            angular_radius: 4.0_f32.to_radians(),
+        },
+    )));
+    f.set_frame_index(0);
+    f.render(&gpu, &cam, &light);
+    let blocked =
+        svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+    let blocked_sum: f32 = blocked.iter().map(|p| p[0]).sum();
+    assert!(
+        blocked_sum < 1e-6,
+        "dark moon disc must hide star behind it, got sum {blocked_sum}"
+    );
+}
+
+/// Phase 2: A comet's `TailAxis::AwayFromSun` tail extends strictly away from `sky.sun_dir`.
+#[test]
+fn comet_tail_points_away_from_sun() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let gpu = empty_world(&device, &queue);
+    let size = [96u32, 64u32];
+    let mut f = make_frame(&device, &queue, size, 1.0);
+    f.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+
+    // Sun sits below the western horizon (`-x, -z`); comet sits north (`+y, +z`).
+    // Looking north (`yaw = +90 deg`), right (`+x`) is away from the sun and left (`-x`) is toward it.
+    let sun_dir = Vec3::new(-1.0, 0.0, -0.25).normalize();
+    let comet_dir = Vec3::new(0.0, 1.0, 0.45).normalize();
+    let cam = Camera {
+        position: Vec3::new(32.0, 32.0, 10.0),
+        yaw: FRAC_PI_2,
+        pitch: comet_dir.z.asin(),
+        vfov: 40.0_f32.to_radians(),
+    };
+    f.set_sky(Some(Sky::new(
+        Body {
+            direction: sun_dir.to_array(),
+            illuminance: [0.0; 3],
+            angular_radius: 0.01,
+        },
+        Body {
+            direction: [0.0, 0.0, -1.0],
+            illuminance: [0.0; 3],
+            angular_radius: 0.01,
+        },
+    )));
+    f.set_night(Some(Night {
+        milky_way: 0.0,
+        ..Night::default()
+    }));
+    f.set_sky_bodies(&[SkyBody {
+        direction: comet_dir.to_array(),
+        angular_radius: 0.008,
+        illuminance: [0.0; 3],
+        look: BodyLook::Flat,
+        tail: Some(Tail {
+            axis: TailAxis::AwayFromSun,
+            length: 0.28,
+            width: 0.025,
+            color: [0.4, 0.5, 0.7],
+        }),
+    }])
+    .expect("1 sky body fits");
+
+    f.set_frame_index(0);
+    f.render(&gpu, &cam, &LightSettings::at_eye());
+    let img = svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+    let w = size[0] as usize;
+    let cy = size[1] as usize / 2;
+    let cx = w / 2;
+
+    // Sample a strip 8..20 px to the right (+x, away from sun) vs left (-x, toward sun).
+    let away_sum: f32 = (8..20).map(|dx| img[cy * w + cx + dx][2]).sum();
+    let toward_sum: f32 = (8..20).map(|dx| img[cy * w + cx - dx][2]).sum();
+    assert!(
+        away_sum > 0.5,
+        "comet tail must glow away from sun (+x), got {away_sum}"
+    );
+    assert!(
+        toward_sum < 1e-5,
+        "comet tail must stay dark toward sun (-x), got {toward_sum}"
+    );
+}
+
+fn water_pool(device: &wgpu::Device, queue: &wgpu::Queue, wave_scale: f32) -> GpuWorld {
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        albedo: [0.05, 0.05, 0.05],
+        ..Material::named("dark_stone")
+    });
+    let water = table.push(Material::liquid(
+        "water",
+        LiquidOptics {
+            absorption_m: [0.35, 0.12, 0.06],
+            scattering_m: 0.04,
+            ior: 1.333,
+            wave_scale,
+        },
+    ));
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [2, 2, 1]),
+        &FnSource(move |p: [i32; 3]| {
+            if p[2] < 4 {
+                stone
+            } else if p[2] < 16 {
+                water
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    );
+    let mut gpu = GpuWorld::new(device, queue, world.extent());
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    gpu.sync(&world, &mut enc).expect("sync");
+    queue.submit([enc.finish()]);
+    gpu
+}
+
+/// Phase 2: A `LIQUID` water pool reflects stars, Milky Way and phased moon (crisp when calm,
+/// smoothly spread when rippled) and transmits stars/moon upward through submerged Snell's window.
+#[test]
+fn liquid_water_reflects_stars_milky_way_phased_moon_and_snells_window() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let gpu_calm = water_pool(&device, &queue, 0.0);
+    let gpu_rough = water_pool(&device, &queue, 1.5);
+
+    let size = [96u32, 64u32];
+    let mut f = make_frame(&device, &queue, size, 1.0);
+    f.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+    f.set_water_reflection(WaterReflection::Sky);
+
+    // Camera above calm water looking north-down (`pitch = -30 deg`); mirror reflection direction
+    // points north-up at `+30 deg`.
+    let cam_above = Camera {
+        position: Vec3::new(64.0, 20.0, 22.0),
+        yaw: FRAC_PI_2,
+        pitch: -30.0_f32.to_radians(),
+        vfov: 40.0_f32.to_radians(),
+    };
+    let refl_dir = Vec3::new(
+        0.0,
+        30.0_f32.to_radians().cos(),
+        30.0_f32.to_radians().sin(),
+    );
+    let moon_dir = (refl_dir + Vec3::new(0.18, 0.0, 0.0)).normalize();
+    let star_dir = (refl_dir - Vec3::new(0.16, 0.0, 0.0)).normalize();
+
+    let sky = Sky::new(
+        Body {
+            direction: [1.0, 0.0, -0.05], // perpendicular to moon -> quarter phase
+            illuminance: [0.0; 3],
+            angular_radius: 0.01,
+        },
+        Body {
+            direction: moon_dir.to_array(),
+            illuminance: [0.04; 3],
+            angular_radius: 3.5_f32.to_radians(),
+        },
+    );
+    let cat = StarCatalog::from_stars(&[Star {
+        direction: star_dir.to_array(),
+        color: [1.0, 1.0, 1.0],
+        magnitude: 0.0,
+    }]);
+    f.set_sky(Some(sky));
+    f.set_star_catalog(Some(&cat));
+    f.set_night(Some(Night {
+        celestial_to_world: IDENTITY_CEL,
+        zero_mag_illuminance: 2.0e-3,
+        twinkle: 0.0,
+        milky_way: 2.0,
+        moon_look: BodyLook::Lit {
+            earthshine: 0.05,
+            maria: 0.0,
+        },
+        ..Night::default()
+    }));
+    let light = LightSettings::at_eye();
+
+    // 1. Calm water: crisp star reflection + phased moon reflection + Milky Way.
+    f.set_frame_index(0);
+    f.render(&gpu_calm, &cam_above, &light);
+    let calm_img =
+        svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+    let w = size[0] as usize;
+    let h = size[1] as usize;
+    // Left half contains the reflected star (`-x` from centre); right half contains the reflected
+    // quarter moon (`+x` from centre).
+    let calm = &calm_img;
+    let star_peak_calm = (0..h)
+        .flat_map(|y| (0..w / 2).map(move |x| calm[y * w + x][0]))
+        .fold(0.0_f32, f32::max);
+    let moon_peak_calm = (0..h)
+        .flat_map(|y| (w / 2..w).map(move |x| calm[y * w + x][0]))
+        .fold(0.0_f32, f32::max);
+    assert!(
+        star_peak_calm > 0.05,
+        "calm water must reflect bright star, peak={star_peak_calm}"
+    );
+    assert!(
+        moon_peak_calm > 0.2,
+        "calm water must reflect phased moon, peak={moon_peak_calm}"
+    );
+
+    // 2. Rippled water: wave roughness spreads the star reflection (lower peak than calm, still > 0).
+    f.set_liquid(&LiquidParams::wind_waves(1.5, [1.0, 0.3], 4.0));
+    f.set_frame_index(0);
+    f.render(&gpu_rough, &cam_above, &light);
+    let rough_img =
+        svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+    let rough = &rough_img;
+    let star_peak_rough = (0..h)
+        .flat_map(|y| (0..w / 2).map(move |x| rough[y * w + x][0]))
+        .fold(0.0_f32, f32::max);
+    assert!(
+        star_peak_rough > 1e-4 && star_peak_rough < star_peak_calm * 0.75,
+        "rippled water should smoothly spread star reflection: rough={star_peak_rough} vs calm={star_peak_calm}"
+    );
+
+    // 3. Submerged camera looking up through Snell's window sees a star overhead.
+    let zenith_cat = StarCatalog::from_stars(&[Star {
+        direction: [0.0, 0.0, 1.0],
+        color: [1.0, 1.0, 1.0],
+        magnitude: 0.0,
+    }]);
+    f.set_star_catalog(Some(&zenith_cat));
+    f.set_liquid(&LiquidParams::default());
+    let cam_sub = Camera {
+        position: Vec3::new(64.0, 64.0, 10.0),
+        yaw: 0.0,
+        pitch: 89.0_f32.to_radians(),
+        vfov: 40.0_f32.to_radians(),
+    };
+    f.set_frame_index(0);
+    f.render(&gpu_calm, &cam_sub, &light);
+    let sub_img =
+        svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+    let sub_peak = sub_img.iter().map(|p| p[0]).fold(0.0_f32, f32::max);
+    assert!(
+        sub_peak > 0.05,
+        "submerged Snell's window must transmit overhead stars, peak={sub_peak}"
+    );
+}
+
+/// Phase 2: `Night::background` airglow feeds through `sky_view` into `E_sky(+z)`, lighting a
+/// moonless open floor while a closed stone box reads `0`.
+#[test]
+fn night_background_airglow_feeds_e_sky_on_open_floor_and_not_in_closed_box() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        albedo: [0.6, 0.6, 0.6],
+        ..Material::named("stone")
+    });
+    // Floor at z < 8 everywhere; a closed hollow box in x in [10..26], y in [10..26], z in [8..22].
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [2, 2, 1]),
+        &FnSource(move |[x, y, z]: [i32; 3]| {
+            if z < 8 {
+                return stone;
+            }
+            let in_box = (10..=26).contains(&x) && (10..=26).contains(&y) && (8..=22).contains(&z);
+            let interior =
+                (12..=24).contains(&x) && (12..=24).contains(&y) && (8..=20).contains(&z);
+            if in_box && !interior { stone } else { AIR }
+        }),
+        &table,
+    );
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    gpu.sync(&world, &mut enc).expect("sync");
+    queue.submit([enc.finish()]);
+
+    let mut f = make_frame(&device, &queue, [64, 64], 1.0);
+    f.set_lighting(Lighting {
+        lamp: false,
+        sky_rays: 4,
+        exposure: Exposure::Manual(1.0),
+        tone_map: ToneMap::Identity,
+        ..Lighting::default()
+    });
+    f.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+
+    // Moonless night: both sun and moon below horizon with zero illuminance.
+    let below = Body {
+        direction: [0.0, 0.0, -1.0],
+        illuminance: [0.0; 3],
+        angular_radius: 0.01,
+    };
+    f.set_sky(Some(Sky::new(below, below)));
+    f.set_night(Some(Night {
+        background: [0.02, 0.03, 0.05],
+        milky_way: 0.0,
+        ..Night::default()
+    }));
+
+    let light = LightSettings::at_eye();
+    // 1. Open floor at (90, 90, 12) looking down at floor z = 8.
+    let cam_open = Camera {
+        position: Vec3::new(90.0, 90.0, 14.0),
+        yaw: 0.0,
+        pitch: -75.0_f32.to_radians(),
+        vfov: 50.0_f32.to_radians(),
+    };
+    f.set_frame_index(0);
+    f.render(&gpu, &cam_open, &light);
+    let open_img =
+        svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+    let open_center = open_img[32 * 64 + 32];
+    assert!(
+        open_center[2] > 0.005 && open_center[2] > open_center[0],
+        "moonless open floor should receive blue-tinted airglow from E_sky(+z): {open_center:?}"
+    );
+
+    // 2. Closed stone box interior at (18, 18, 14) looking down at enclosed floor z = 8.
+    let cam_box = Camera {
+        position: Vec3::new(18.0, 18.0, 14.0),
+        yaw: 0.0,
+        pitch: -75.0_f32.to_radians(),
+        vfov: 50.0_f32.to_radians(),
+    };
+    f.set_frame_index(0);
+    f.render(&gpu, &cam_box, &light);
+    let box_img =
+        svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+    let box_center = box_img[32 * 64 + 32];
+    assert!(
+        box_center[0] < 1e-6 && box_center[1] < 1e-6 && box_center[2] < 1e-6,
+        "closed box interior must read 0 under airglow, got {box_center:?}"
+    );
 }
 
 mod reading {
