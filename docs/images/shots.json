@@ -75,32 +75,32 @@
     "spider-walk": {
       "kind": "loop",
       "file": "spider-walk.webp",
-      "width": 640,
+      "width": 768,
       "fps": 20,
       "quality": 80,
       "source": "flythrough",
       "seed": 1,
-      "flags": ["--headless", "--settled-start", "--settle-far", "--source", "outdoor", "--trees", "forest", "--tree-form", "grown", "--woods", "biomes", "--time", "11:30", "--entities", "6", "--entities-walk", "on", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--lamp", "off", "--eye", "240,400,648,90,-22", "--render", "1280x720", "--frames", "480"],
-      "still_at": "360..477/3",
+      "flags": ["--headless", "--settled-start", "--settle-far", "--source", "outdoor", "--trees", "forest", "--tree-form", "grown", "--woods", "biomes", "--time", "11:30", "--entities", "3", "--entities-walk", "on", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--lamp", "off", "--eye", "240,400,648,90,-22", "--render", "1280x720", "--frames", "660"],
+      "still_at": "540..657/3",
       "tolerance": 0.08,
       "cap_bytes": 700000,
       "fallback": "gif",
-      "shows": "Voxel spiders crawling smoothly over sunlit grassy rolling hills with cast sun shadows and grown forest beyond (Entities)",
-      "note": "upgraded for Plan 0157 Phase 1 per Plan 0162 Phase 3 owner note (RTX 3080 Laptop, 2026-12-21): outdoor smooth-crawling spiders over rolling hills (--settle-far, 40 frames at 20 fps over 360..477/3; raw PNGs 0.000000 cell share, libwebp_anim q=80 spread 0.036861); tolerance 0.08 cell share at C 8, L 4"
+      "shows": "Voxel spider crawling smoothly in 3/4 side-front profile over sunlit grassy rolling hills with cast sun shadows and grown forest beyond (Entities)",
+      "note": "refreshed for Plan 0157 Phase 3 (RTX 3080 Laptop, 2026-12-21): outdoor single unclipped spider in 3/4 side-front profile across sunlit hills (--entities 3, --settle-far, 40 frames at 20 fps over 540..657/3, width 768 q=80); tolerance 0.08 cell share at C 8, L 4"
     },
     "walker-walk": {
       "kind": "loop",
       "file": "walker-walk.webp",
-      "width": 480,
+      "width": 800,
       "fps": 25,
-      "quality": 70,
+      "quality": 82,
       "source": "clip",
       "seed": 1,
-      "flags": ["--rig", "apps/flythrough/assets/entities/walker/walker.rig", "--clip", "walk", "--ahead", "70", "--orbit", "24,3,-10", "--aim", "9"],
-      "tolerance": 0.003,
+      "flags": ["--rig", "apps/flythrough/assets/entities/walker/walker.rig", "--clip", "walk", "--shot", "crystals", "--ahead", "40", "--orbit", "20,6,35", "--aim", "8", "--exposure", "6"],
+      "tolerance": 0.005,
       "cap_bytes": 700000,
       "fallback": "gif",
-      "note": "kept for docs/entities.md; refreshed for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21); tolerance 0.003 cell share at C 8, L 4 over 25 frames"
+      "note": "refreshed for Plan 0157 Phase 3 (RTX 3080 Laptop, 2026-12-21): sharp 800px high-contrast 3/4 front walk in showcase crystal cavern (--shot crystals --ahead 40 --orbit 20,6,35 --aim 8 --exposure 6); tolerance 0.005 cell share at C 8, L 4 over 25 frames"
     },
     "castle": {
       "kind": "still",
@@ -165,12 +165,12 @@
       "quality": 82,
       "source": "flythrough",
       "seed": 1,
-      "flags": ["--headless", "--settled-start", "--source", "outdoor", "--castle-shot", "nave", "--time", "17:56", "--lamp", "off", "--eye", "35,980,564,180,14", "--render", "1920x1080", "--frames", "2000"],
+      "flags": ["--headless", "--settled-start", "--source", "outdoor", "--castle-shot", "nave", "--time", "17:56", "--lamp", "off", "--eye", "55,1004,555,191,15", "--render", "1920x1080", "--frames", "2000"],
       "still_at": 1999,
       "tolerance": 0.01,
       "cap_bytes": 300000,
       "shows": "Outdoor castle church nave at sunset: golden volumetric sun shaft streaming through the west portal below the glowing stained-glass rose window (Lighting)",
-      "note": "added for Plan 0157 Phase 1 per Plan 0155 Phase 5 owner hero note (RTX 3080 Laptop, 2026-12-21; --check 0.002965): golden-portal nave shaft matching 0155-p5-4c-golden-portal-shaft-hero.jpg; tolerance 0.01 cell share at C 8, L 4"
+      "note": "refreshed for Plan 0157 Phase 3 (RTX 3080 Laptop, 2026-12-21): angled off-center nave framing (--eye 55,1004,555,191,15 at 17:56) matching 0155-p5-4c-golden-portal-shaft-hero.jpg; tolerance 0.01 cell share at C 8, L 4"
     },
     "hud": {
       "kind": "still",
