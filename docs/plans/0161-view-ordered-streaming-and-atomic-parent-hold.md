@@ -82,7 +82,7 @@ pub struct FarFillTimes {
 | 1: Frame-first jump cone and view- plus sibling-prioritized `Tier::Full` queue | dev | done |
 | 2: Atomic level-1 parent-hold for unmirrored near chunks inside `switch_t[0]` | dev | done |
 | 3: Coalesced `far columns` sync writes, per-level fill lines and flight readings | dev | done |
-| 4: Owner `30 m/s` fast-flight and 2 km jump window | human | not started |
+| 4: Owner `30 m/s` fast-flight and 2 km jump window | human | done |
 
 ### Notes
 
@@ -96,6 +96,6 @@ pub struct FarFillTimes {
 - **Public API changed:** `svet_world::StreamView::with_frustum` / `frustum_holds_clip`, `svet_render::GpuWorld::far_pending_by_level`, `svet_runtime::far::FarFillTimes` / `FarStep::{fill_times, record_fill_times}` (`check-surface.mjs` root pins unchanged)
 - **Budget readings:** `docs/nfr.md` §5 and §7 (`docs/nfr/05-streaming.md`, `docs/nfr/07-startup-and-build.md`, `docs/plans/logs/0161.md`): RTX 3080 Laptop ABBA `--glide 300` (`mirror sync: far columns` `-63.8%` `outdoor`, `-57.7%` total / `-94.9%` p50 `ruins`) and 2 km jump (`outdoor` `0.44 s` / `2.96 s`, `ruins` `2.82 s` / `18.66 s`, meeting `<= 3 s` / `<= 25 s` bars); RADV RENOIR `Portable` close check owed at close
 - **Tip check:** exit 0 (`quick` 1329/1329, RTX `gpu_far_field` + `gpu_shader_portability` + `gpu_mirror_tiers` 41/41, lavapipe `gpu_far_field` + `gpu_shader_portability` 23/23, `clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `ci-cheap.mjs` 22/22)
-- **Outstanding `human` phases:** Phase 4 (`live/session1.sh` rehearsed cleanly in `live/rehearsal1`, `0` loud lines)
+- **Outstanding `human` phases:** none (Phase 4 passed 2026-12-21 in `live/session1.log`)
 
 ## Followups
