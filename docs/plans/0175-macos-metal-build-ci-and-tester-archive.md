@@ -97,18 +97,19 @@ svet-tester-<version>-macos-x86_64.tar.gz
 |---|---|---|
 | 1: Metal backend, supply-chain targets and Naga MSL portability gate | dev | done |
 | 2: macOS OS facts, Mach RSS counters and `svet-tester` folder opener | dev | done |
-| 3: macOS CI arm, tester archive packaging and release smoke jobs | dev | not started |
+| 3: macOS CI arm, tester archive packaging and release smoke jobs | dev | done |
 | 4: GitHub Actions macOS verification and sporadic physical-Mac handoff | human | not started |
 
 ### Notes
 
 - Phase 1: `cargo-about` is not installed on this machine, so `cargo about generate --manifest-path apps/tester/Cargo.toml -c dist/about.toml dist/about.hbs` was not run locally; `cargo deny check` passed across all four targets with no new license exceptions, and `release.yml` runs `cargo-about` in Phase 4.
+- Phase 3: also updated `scripts/package-tester.test.mjs` (to handle `darwin` hosts and verify `macos-aarch64`/`macos-x86_64` archives and placeholder substitution) and `scripts/fixtures/test-tiers/.config/nextest.toml` (adding `[profile.ci-macos]` so the seeded fixture keeps its exact 8 findings).
 
 ### Close triggers
 
-- **Public API changed:** none (workspace `wgpu` gains the `metal` backend feature on Apple targets)
-- **Budget readings:** `docs/nfr.md` §7 `gpu_shader_portability` wall time on Linux; `ci.yml` and `release.yml` macOS job wall times in `docs/plans/logs/0175.md`
-- **Tip check:** pending
+- **Public API changed:** none (workspace `wgpu` gains the `metal` backend feature on Apple targets; `svet-tester` gains `system::folder_opener_for` and `flythrough` gains `hud::rusage_maxrss_to_bytes`)
+- **Budget readings:** `docs/nfr.md` §7 `gpu_shader_portability` `1.104 s` total (`every_shader_translates_to_msl_within_metal_limits` `0.490 s`, 46 entry points, peak `18/31` Metal buffers) on dev box RTX 3080 laptop / Linux lavapipe (`shared` lock, load `4.57`); `ci.yml` and `release.yml` macOS job wall times pending Phase 4 on GitHub Actions
+- **Tip check:** `quick` (`svet-render`/`svet-tester`/`flythrough` `963/963`), `gpu_shader_portability` (`3/3`, `1.104 s`), workspace clippy (`-D warnings`), `cargo fmt --all --check`, `cargo deny check` (4 targets), `check-test-tiers` and `ci-cheap` (`22/22`) exit 0 on Phases 1-3
 - **Outstanding `human` phases:** Phase 4
 
 ## Followups
