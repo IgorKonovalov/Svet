@@ -1,11 +1,11 @@
 # Backlog: Performance and the frame
 
-GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0110`, `0158`, `0161`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0110`, `0158`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Portable on the baseline iGPU misses its 33.3 ms line while the view loads (RENOIR, 2026-12-16, updated 2026-12-19)
 
 Post-0143/0144/0149 RENOIR night batch (`f42e3c63`, `Portable` `1280x720 --settle-far --frames 600`, uncapped): settled wall p50 **meets** `33.3 ms` in both forest (`25.17 ms`, GPU sum `21.68 ms`: `far raster` `11.09`, `hit` `3.30`, `temporal` `2.28`) and ruins (`22.79 ms`, GPU sum `19.41 ms`: `far raster` `5.09`, `hit` `4.78`, `temporal` `3.27`), and ruins `while in view waits` meets at `31.57 ms`. Still open: forest tier-2 `in view` refinement (`36.65 ms` wall p50: CPU `8.79` + Portable `6.0 ms` bake drain slice + `far raster` `11.09 ms`) and an un-pre-rolled quiet `--path outdoor` flight re-read after Plans `0151`, `0156` and `0161`.
-**Pick up:** quiet `--path outdoor` RENOIR flight re-read after `0156`/`0161`, plus porous far-copy quad cuts or Portable bake-slice tuning if forest loading stays over `33.3 ms`.
+**Pick up:** quiet `--path outdoor` RENOIR flight re-read and Plan `0161` post-merge RADV RENOIR `Portable` close check (Plans `0156` and `0161` closed), plus porous far-copy quad cuts or Portable bake-slice tuning if forest loading stays over `33.3 ms`.
 
 ## Release `overflow-checks` in the headless crates: one reading of its cost (owner, 2026-12-15)
 
@@ -20,12 +20,12 @@ Consolidates "The hit pass with no far field reads over its 3.0 ms line" and "Th
 ## Smaller `gpu_far_field` rigs under the 10 s gate line (Plan 0033 close, 2026-12-11)
 
 Twenty-one `gpu_far_field` tests sit in `soak` (`10–71 s` on lavapipe). Writing compact `< 10 s` 1-level, narrow-window gate variants for core far-clip claims brings them into every close gate instead of weekly soak only.
-**Pick up:** alongside [Plan 0160](../plans/0160-stamped-castle-far-field-and-shared-prefabs.md) or [Plan 0161](../plans/0161-view-ordered-streaming-and-atomic-parent-hold.md) when editing `gpu_far_field`.
+**Pick up:** alongside [Plan 0160](../plans/0160-stamped-castle-far-field-and-shared-prefabs.md) when editing `gpu_far_field`.
 
 ## A LOD chunk is a full generation, mipped: the LOD shell from the coarse path (2026-12-02)
 
 `svet-world` `stream/workers.rs::load_lod` generates all `~40,750` `Tier::LodOnly` chunks (`r_full 16..r_lod 24`) at full `64^3` detail before downsampling. Sampling `WorldSource::coarse_chunk` at level 1 where supported could cut shell worker CPU `1.6x–5x`.
-**Pick up:** only if `Tier::LodOnly` generation still shows up in fast-flight traces after Plan 0150's band/cache cuts and [Plan 0161](../plans/0161-view-ordered-streaming-and-atomic-parent-hold.md)'s view-ordered streaming.
+**Pick up:** only if `Tier::LodOnly` generation still shows up in fast-flight traces after Plan 0150's band/cache cuts and [Plan 0161](../plans/done/0161-view-ordered-streaming-and-atomic-parent-hold.md)'s view-ordered streaming.
 
 ## The live queue's slice in a flight (2026-12-02)
 
@@ -53,7 +53,7 @@ Three parked items from `2026-11-26-work-off-the-render-thread.md`:
 
 Plan 0147 cut startup compute pipelines from `13` to `6` via `OnceLock`, and Plan 0150 cut `--woods sizes` to `611 ms` and `--castle` to `1.54 s`. Still open in `docs/nfr.md` §7: cold NVIDIA driver first-compile (`light` pipeline ~19 s cold), warm `--source cave` under `near` (`4.5 s` vs `3.0 s` line), and `70–140 ms` bake-step frame intervals during the loading screen.
 - **First-move stagger right after window open (owner, 2026-12-19, window `0154`):** trying to move immediately after a live window opens causes one large stagger/freeze, after which flight is smooth. Unattributed: candidates are initial streaming/bake drain still saturating CPU/GPU (`full residency ~30 s`), first focus-chunk/frustum rescore + `sync`/`far_raster` burst on first camera motion, or first-frame `dt`/mouse-grab hitch. Capture a headless `--profiler-dump` with an early move/pan (`--pan 4` at frame 10 without `--settle-far`) to pinpoint the exact spike scope.
-**Pick up:** alongside [Plan 0161](../plans/0161-view-ordered-streaming-and-atomic-parent-hold.md) (streaming/startup) or before packaging the next public `svet-tester` release archive.
+**Pick up:** before packaging the next public `svet-tester` release archive or on the next streaming/startup pass.
 
 ## Small residencies: `--residency 3,4` hang and `2,3` / `4,6` pre-roll cap (2026-11-20)
 

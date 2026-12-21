@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use super::columns::{COLUMN_NONE, SHEET_CELLS};
+use super::columns::COLUMN_NONE;
 
 /// Tiles the far-normal pass computes at most per frame.
 pub(crate) const FAR_SUN_TILES: usize = 128;
@@ -191,12 +191,14 @@ impl SunTerms {
         }
     }
 
-    /// Records a write of clip tile `tile`'s tops texels. Returns `true` when the tile's version
-    /// changed so the caller clears its normal texels until recomputed.
-    pub(crate) fn written_marked(
+    /// Records a write of clip tile `tile`'s precomputed `(texels_version, high)` from
+    /// [`super::columns::LevelColumnCache`]. Returns `true` when the tile's version changed so
+    /// the caller clears its normal texels until recomputed.
+    pub(crate) fn written_marked_version(
         &mut self,
         tile: SunTile,
-        texels: &[i32; SHEET_CELLS],
+        texels_version: u64,
+        high: i32,
         marked: bool,
     ) -> bool {
         let Some(idx) = Self::layer_idx(tile.layer) else {
@@ -206,11 +208,10 @@ impl SunTerms {
         let Some(i) = l.resident(tile.col) else {
             return false;
         };
-        let v = super::columns::texels_version(texels);
         let v = if marked {
-            (v ^ 0x9E37_79B9_7F4A_7C15).max(1)
+            (texels_version ^ 0x9E37_79B9_7F4A_7C15).max(1)
         } else {
-            v
+            texels_version
         };
         self.causes.writes[1] += 1;
         if l.versions[i] == v {
@@ -218,12 +219,7 @@ impl SunTerms {
             return false;
         }
         l.versions[i] = v;
-        l.highs[i] = texels
-            .iter()
-            .copied()
-            .filter(|&t| t != COLUMN_NONE)
-            .max()
-            .unwrap_or(COLUMN_NONE);
+        l.highs[i] = high;
         l.set_computed(i, false);
         l.set_stale(i, false);
         l.causes[i] = 0;
