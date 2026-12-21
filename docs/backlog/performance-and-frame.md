@@ -20,7 +20,7 @@ Consolidates "The hit pass with no far field reads over its 3.0 ms line" and "Th
 ## Smaller `gpu_far_field` rigs under the 10 s gate line (Plan 0033 close, 2026-12-11)
 
 Twenty-one `gpu_far_field` tests sit in `soak` (`10–71 s` on lavapipe). Writing compact `< 10 s` 1-level, narrow-window gate variants for core far-clip claims brings them into every close gate instead of weekly soak only.
-**Pick up:** alongside [Plan 0160](../plans/0160-stamped-castle-far-field-and-shared-prefabs.md) when editing `gpu_far_field`.
+**Pick up:** alongside [Plan 0160](../plans/done/0160-stamped-castle-far-field-and-shared-prefabs.md) when editing `gpu_far_field`.
 
 ## A LOD chunk is a full generation, mipped: the LOD shell from the coarse path (2026-12-02)
 

@@ -1,11 +1,6 @@
 # Backlog: World, streaming and structures
 
-World generation, physics slices 2–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0160`, `0166`, `0172`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
-
-## Outdoor castle stamp clear box vs tall grown trees (2026-12-21)
-
-[Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)'s taller grown trees can extend above or overhang the outdoor `--castle` runtime stamp clear box, leaving floating canopy remnants in the sky (observed on `seed 1` `skyline`).
-**Pick up:** address alongside [Plan 0160](../plans/0160-stamped-castle-far-field-and-shared-prefabs.md) (stamped castle far-field & shared prefabs) by extending the castle clear volume / tree exclusion mask upward and outward.
+World generation, physics slices 2–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0166`, `0172`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Grand Canyon ruins: calmer sun-bleached reds and sparse rim pines (owner, 2026-12-20)
 
@@ -44,7 +39,7 @@ Follow-on plans on the Physics track after [Plan 0172](../plans/0172-fixed-point
 
 ## Sparse far-detail records and analytical far cliff strata (owner, 2026-12-19)
 
-From the 2026-12-19 teardown of `voxelize/voxelize` (`packages/core/src/core/world/far-terrain.ts`): (a) pre-culled sparse 8-byte detail records per far tile to preserve thin 1–2 voxel landmark silhouettes at kilometre distances beyond standard coarse mips; (b) analytical world-space strata in the far shader that automatically fade contrast toward the mean bed colour as band width drops below 1 pixel. ([Plan 0160](../plans/0160-stamped-castle-far-field-and-shared-prefabs.md) covers castle coarse-mip composition out to 1 km; pick this up if >1 km range drops thin spires or far canyon strata alias.)
+From the 2026-12-19 teardown of `voxelize/voxelize` (`packages/core/src/core/world/far-terrain.ts`): (a) pre-culled sparse 8-byte detail records per far tile to preserve thin 1–2 voxel landmark silhouettes at kilometre distances beyond standard coarse mips; (b) analytical world-space strata in the far shader that automatically fade contrast toward the mean bed colour as band width drops below 1 pixel. ([Plan 0160](../plans/done/0160-stamped-castle-far-field-and-shared-prefabs.md) covers castle coarse-mip composition out to 1 km; pick this up if >1 km range drops thin spires or far canyon strata alias.)
 
 ## A range past 1 km: pixel-footprint clip octaves beyond level 3 (owner, 2026-12-02, 2026-12-08)
 

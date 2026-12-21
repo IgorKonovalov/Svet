@@ -8,7 +8,7 @@
 
 ## TL;DR
 
-Complete the pre-April-2019 `5 cm` Notre-Dame flagship showcase ([ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)): project rectified public-domain/CC0 orthophotos of the `12.9 m` West, North and South Rose Windows and *grisaille*/coloured lancets into a `192`-row `TRANSLUCENT` stained-glass palette (`PackedClass::Wide` bricks casting both direct RGB sun beams and [ADR-0131](../adrs/0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md) sunless North Rose cobalt sky bleed), stamp compact in-repo `.vox` sculptures and liturgical furnishings via [Plan 0160](0160-stamped-castle-far-field-and-shared-prefabs.md) shared `(Arc<Prefab>, Rot)` placements, plant grown Île de la Cité trees, and ship `--path notre-dame` (`+0` knobs).
+Complete the pre-April-2019 `5 cm` Notre-Dame flagship showcase ([ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)): project rectified public-domain/CC0 orthophotos of the `12.9 m` West, North and South Rose Windows and *grisaille*/coloured lancets into a `192`-row `TRANSLUCENT` stained-glass palette (`PackedClass::Wide` bricks casting both direct RGB sun beams and [ADR-0131](../adrs/0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md) sunless North Rose cobalt sky bleed), stamp compact in-repo `.vox` sculptures and liturgical furnishings via [Plan 0160](done/0160-stamped-castle-far-field-and-shared-prefabs.md) shared `(Arc<Prefab>, Rot)` placements, plant grown Île de la Cité trees, and ship `--path notre-dame` (`+0` knobs).
 
 ## Context & decision
 

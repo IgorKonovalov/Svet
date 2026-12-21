@@ -615,3 +615,15 @@ Phase 3 breakdown in [`docs/plans/logs/0156.md`](../plans/logs/0156.md)):
   `GpuWorld` allocates `4096 × 64 B = 262,144 B` (`256 KiB`, `< 0.02 %` of §3's 1.5 GB budget) once
   at mirror creation so runtime `.vox` imports append material rows via incremental `sync` writes
   with zero buffer reallocation and zero bind-group rebuilds (`bind_groups_built` delta `0`).
+
+## Shared `Turned` placements in `StampedSource` and `World::stamp` (Plan 0160)
+
+- **Multi-placement prefab RAM (`afdc300e` / `a5704060`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS,
+  RTX 3080 Laptop 8 GB, 2026-12-21; `crates/svet-world/tests/cpu/stamp.rs`):** storing
+  `prefab::Turned` (`(Arc<Prefab>, Rot)`) over `Arc`-backed `Prefab` brick buffers cuts
+  `1,000` rotated placements of one `64^3` full-brick prefab (`559,176 B`, `512` full bricks)
+  from `~533 MiB` materialised copies to `< 2 MiB` placement-table/BVH overhead beyond the
+  single shared `Arc<Prefab>` (`Arc::strong_count == 1001`). Under `--source outdoor --castle
+  --castle-shot skyline --far-field on` (`1280x720` Floor, `--settle-far`, exclusive perf lock,
+  load `4.95–5.80`: loaded, indicative), `castle: placed in 0 ms` with process peak RSS
+  `2,292 MiB` (`--trees none`) and `2,412 MiB` (default sparse trees) vs `1,957 MiB` bare hills.

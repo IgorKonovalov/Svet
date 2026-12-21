@@ -742,7 +742,8 @@ a cheap query.
   (**closed 2026-12-09**, no ADR): the generator is the library crate `apps/castle` (parts as
   boxes and integer rules on stage layers, its own material file); a Gothic church in the cave's
   hall and, on the hills under `--source outdoor --castle`, inside a crusader fortress stamped
-  over a banked clear; the tester's `castle-sun` scene. Its light findings are engine work in
+  over a banked clear; the tester's `castle-sun` scene (far-field coarse path, shared `Turned`
+  prefabs and church-interior tour shipped in Plan 0160 under M10). Its light findings are engine work in
   the backlog ("Root light fixes after the castle's window").
 - Anything from a `.vox`
   ([Plan 0083](plans/done/0083-anything-from-a-vox-palette-materials-a-material-file-and-large-scenes-stamped-into-the-world.md),
@@ -1423,6 +1424,22 @@ against the baked store: no probe or store term takes sun or sky light.
   Floor `gpu:light` `1.103` castle nave / `1.554 ms` forest, Denoise `1.099` / `1.070 ms`,
   `gpu:bake` p50 `0.990–0.999 ms`, Rich GPU sum `7.803` / `10.407 ms`, loaded: indicative;
   post-merge RADV RENOIR `Portable` batch owed).
+- **Stamped castle far field and shared prefabs**
+  ([Plan 0160](plans/done/0160-stamped-castle-far-field-and-shared-prefabs.md), **closed
+  2026-12-21**, no ADR, `+0` knobs): eliminated per-placement rotated `Prefab` cloning in
+  `StampedSource` and `World::stamp` / `Op::Stamp` by storing `prefab::Turned` (`(Arc<Prefab>,
+  Rot)`) over `Arc`-backed brick slices (`1,000` rotated `64^3` placements `< 2 MiB` overhead
+  beyond `559,176 B` shared `Arc<Prefab>`, `castle: placed in 0 ms`); implemented intersecting
+  `StampedSource` and `ClearedSource` `coarse_chunk` / `coarse_halo` using lazy `OnceLock`-cached
+  structural mip levels (`1..=3`) with any-solid surface coverage (`0` `base.chunk` calls over
+  the 66-placement fortress, watertight 1–2 voxel roofs and battlements); raised
+  `Site::clear_box` (`CLEAR_CEILING_EXTRA = 300`) and added `ForestSource::woods_excluding` so
+  rim trees leave zero floating canopy over `--source outdoor --castle`; re-enabled `--far-field`
+  under `--castle` and `--vox` over coarse-capable bases (`--settle-far` first-frame `1.29x <=
+  1.5x` bare hills on RTX 3080 Laptop, loaded indicative); restored `castle-sun` to
+  `Scene::TESTER` (`7` scenes, church-interior route to altar and west rose stained glass,
+  golden-hour `--time 16:45` on `CastleSun` and `Ruins`); and refreshed `castle-skyline.webp`
+  (`seed 1`, `--settle-far`).
 - **Liquid surfaces** (Plan 0034; ADR-0029): water and lava stay translucent voxels; their
   surface gets analytic waves, a traced reflection ray, a bent refraction ray and Beer-Lambert
   absorption, lit by the store, the direct target and the sky ray. Redrafted at its turn as two
