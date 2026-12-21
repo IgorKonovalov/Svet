@@ -6,6 +6,8 @@ mod line;
 mod panel;
 #[path = "cpu/placement.rs"]
 mod placement;
+#[path = "cpu/profiler.rs"]
+mod profiler;
 #[path = "cpu/source.rs"]
 mod source;
 

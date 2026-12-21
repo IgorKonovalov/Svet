@@ -3432,6 +3432,7 @@ dependencies = [
  "flythrough",
  "log",
  "pollster",
+ "profiling",
  "svet-app",
  "svet-assets",
  "svet-render",

@@ -221,6 +221,10 @@ pub(crate) struct Hud {
     pub(crate) profiler_page: bool,
     /// The profiler freezes on the next frame over the frame's line (`profiler freeze`).
     pub(crate) armed: bool,
+    /// Optional custom auto-freeze threshold in ms set by an editor (`ArmOverMs`, ADR-0126).
+    pub(crate) profiler_arm_threshold_ms: Option<f32>,
+    /// Pre-allocated 240-frame clock and GPU-pass ring for non-puffin builds (ADR-0126).
+    pub(crate) profiler_ring: crate::profiler::ClockRing,
     /// The page's model and the shown frames since it last read the live ring.
     pub(crate) page: hud::profiler_page::Page,
     pub(crate) page_age: u32,
@@ -316,6 +320,8 @@ impl Hud {
             pick: None,
             profiler_page: false,
             armed: false,
+            profiler_arm_threshold_ms: None,
+            profiler_ring: crate::profiler::ClockRing::new(),
             page: hud::profiler_page::Page::default(),
             page_age: PAGE_EVERY,
             meter: Default::default(),

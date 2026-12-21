@@ -1,14 +1,21 @@
-//! Frame profiler collector and allocation counter (`feature = "profiler"`, ADR-0077):
-//! [`Counting`] global allocator and puffin frame reader / Chrome trace dump helpers usable by
-//! any application built on `svet-runtime`.
+//! Frame profiler data shapes, collector and allocation counter (ADR-0077, ADR-0126):
+//! [`ProfilerFrame`], [`ProfilerSnapshot`], [`GpuPassSample`], [`ProfilerControl`] and
+//! [`Allocs`] compile in every build so an editor or inspector can read typed frame timings and
+//! GPU pass breakdowns without serializing ASCII rows; [`Counting`] and [`PuffinCollector`]
+//! compile under `feature = "profiler"`.
 
 pub mod alloc;
 
-pub use alloc::{Allocs, Counting};
+pub use alloc::Allocs;
+#[cfg(feature = "profiler")]
+pub use alloc::Counting;
 
+use std::borrow::Cow;
+#[cfg(feature = "profiler")]
 use std::collections::VecDeque;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+#[cfg(feature = "profiler")]
 use std::sync::{Arc, Mutex, PoisonError};
 
 /// Where a scope came from (`trace.json`'s `cat`).
@@ -20,6 +27,8 @@ pub enum ScopeCategory {
     Wgpu,
     /// Application or game code.
     App,
+    /// GPU pass or bake lane span.
+    Gpu,
 }
 
 impl ScopeCategory {
@@ -40,18 +49,19 @@ impl ScopeCategory {
             Self::Engine => "engine",
             Self::Wgpu => "wgpu",
             Self::App => "app",
+            Self::Gpu => "gpu",
         }
     }
 }
 
-/// Raw scope unpacked from a puffin thread stream.
+/// Raw or folded scope unpacked from a profiler thread or GPU lane stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PuffinScope {
-    /// Thread index into the collector's `threads` list.
+    /// Thread or lane index into the snapshot's `threads` list.
     pub tid: u32,
     /// Scope display name.
     pub name: String,
-    /// Scope source category classified from puffin's `file_path`.
+    /// Scope source category classified from puffin's `file_path` or GPU lane.
     pub cat: ScopeCategory,
     /// Scope start timestamp in nanoseconds on puffin's clock.
     pub start_ns: i64,
@@ -59,6 +69,110 @@ pub struct PuffinScope {
     pub end_ns: i64,
     /// Nesting depth (`0` for outermost scope on a thread).
     pub depth: u32,
+}
+
+impl PuffinScope {
+    /// Duration of this scope in milliseconds (clamped at `0.0`).
+    pub fn duration_ms(&self) -> f32 {
+        ((self.end_ns - self.start_ns).max(0) as f64 / 1e6) as f32
+    }
+
+    /// Whether this scope belongs to `wgpu` internals and folds into its caller in the engine
+    /// view.
+    pub fn is_wgpu(&self) -> bool {
+        self.cat == ScopeCategory::Wgpu
+            || self.name.starts_with("wgpu_core::")
+            || self.name.starts_with("wgpu_hal::")
+    }
+}
+
+/// One timed GPU pass duration in milliseconds for a single frame (ADR-0126).
+#[derive(Clone, Debug, PartialEq)]
+pub struct GpuPassSample {
+    /// Pass name in encode order (for example a `FRAME_PASSES` entry or `"egui"`).
+    pub name: Cow<'static, str>,
+    /// Pass duration in milliseconds.
+    pub ms: f32,
+}
+
+impl GpuPassSample {
+    /// Constructs a GPU pass timing sample from a static or owned pass name.
+    pub fn new(name: impl Into<Cow<'static, str>>, ms: f32) -> Self {
+        Self {
+            name: name.into(),
+            ms,
+        }
+    }
+}
+
+/// One frame's typed profiler data for an in-process inspector or editor tab (ADR-0126).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProfilerFrame {
+    /// Monotonic frame index.
+    pub index: u64,
+    /// Earliest scope timestamp in nanoseconds (`0` when CPU scopes are unavailable).
+    pub start_ns: i64,
+    /// Latest scope timestamp in nanoseconds (`0` when CPU scopes are unavailable).
+    pub end_ns: i64,
+    /// Frame wall time in milliseconds.
+    pub wall_ms: f32,
+    /// Main-thread CPU time in milliseconds.
+    pub main_ms: f32,
+    /// Background bake thread time in milliseconds, if active.
+    pub bake_ms: Option<f32>,
+    /// Named GPU pass durations in encode order (may include `"egui"`).
+    pub gpu_passes: Vec<GpuPassSample>,
+    /// GPU bake submit duration in milliseconds, if timed.
+    pub bake_gpu_ms: Option<f32>,
+    /// Process-wide heap allocations for this frame, when counted.
+    pub allocs: Option<Allocs>,
+    /// Folded engine/app/GPU scope spans across all threads in pre-order.
+    pub scopes: Vec<PuffinScope>,
+}
+
+impl ProfilerFrame {
+    /// Sum of all timed GPU pass durations in [`Self::gpu_passes`], in milliseconds.
+    pub fn gpu_total_ms(&self) -> f32 {
+        self.gpu_passes.iter().map(|p| p.ms).sum()
+    }
+
+    /// Duration in milliseconds of the named GPU pass, if present in [`Self::gpu_passes`].
+    pub fn gpu_pass_ms(&self, name: &str) -> Option<f32> {
+        self.gpu_passes
+            .iter()
+            .find(|p| p.name.as_ref() == name)
+            .map(|p| p.ms)
+    }
+}
+
+/// Typed in-process snapshot of the profiler's bounded frame ring (ADR-0126).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ProfilerSnapshot {
+    /// Captured frames, oldest first (up to 240 frames).
+    pub frames: Vec<ProfilerFrame>,
+    /// Thread and GPU lane names indexed by [`PuffinScope::tid`].
+    pub threads: Vec<String>,
+    /// Whether collection is currently frozen on a captured ring.
+    pub frozen: bool,
+    /// Auto-freeze threshold in milliseconds when armed (for example `Some(16.7)`).
+    pub armed_threshold_ms: Option<f32>,
+    /// Whether the host was built with CPU scope collection (`feature = "profiler"`).
+    pub cpu_scopes_built: bool,
+}
+
+/// Control command sent from an editor profiler panel to the hosted application (ADR-0126).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ProfilerControl {
+    /// Pause collection immediately on the current frame ring.
+    Freeze,
+    /// Arm auto-freeze on the next frame whose wall time exceeds `threshold_ms`.
+    ArmOverMs(f32),
+    /// Disarm any pending spike auto-freeze without resuming a frozen ring.
+    Disarm,
+    /// Resume live collection (clearing freeze and armed state).
+    Resume,
+    /// Export the current (or frozen) ring as `trace.json` and `tree.txt`.
+    ExportDump,
 }
 
 /// One unpacked puffin frame with its time range, scopes and allocation delta.
@@ -72,12 +186,13 @@ pub struct PuffinFrame {
     pub end_ns: i64,
     /// Closed scopes across all threads, in stream order.
     pub scopes: Vec<PuffinScope>,
-    /// Process-wide allocations recorded for this frame, if [`alloc::frame`] ran.
+    /// Process-wide allocations recorded for this frame, if allocation counting ran.
     pub allocs: Option<Allocs>,
 }
 
 /// Unpacks one `puffin::FrameData`, updating `scope_defs` and `threads` in place and returning
 /// `(start_ns, end_ns, scopes)`.
+#[cfg(feature = "profiler")]
 pub fn unpack_puffin_frame(
     scope_defs: &mut puffin::ScopeCollection,
     threads: &mut Vec<puffin::ThreadInfo>,
@@ -110,6 +225,7 @@ pub fn unpack_puffin_frame(
     (start_ns, end_ns, scopes)
 }
 
+#[cfg(feature = "profiler")]
 fn read_stream(
     scope_defs: &puffin::ScopeCollection,
     stream: &puffin::Stream,
@@ -202,11 +318,13 @@ impl PuffinDump {
 }
 
 /// Standalone puffin frame collector keeping a bounded ring of the latest frames.
+#[cfg(feature = "profiler")]
 pub struct PuffinCollector {
     ring: Arc<Mutex<Ring>>,
     sink: puffin::FrameSinkId,
 }
 
+#[cfg(feature = "profiler")]
 struct Ring {
     cap: usize,
     frames: VecDeque<PuffinFrame>,
@@ -215,6 +333,7 @@ struct Ring {
     paused: bool,
 }
 
+#[cfg(feature = "profiler")]
 impl PuffinCollector {
     /// Starts collecting puffin frames, keeping the last `ring_cap` frames (minimum 1).
     pub fn start(ring_cap: usize) -> Self {
@@ -277,6 +396,7 @@ impl PuffinCollector {
     }
 }
 
+#[cfg(feature = "profiler")]
 impl Drop for PuffinCollector {
     fn drop(&mut self) {
         puffin::set_scopes_on(false);
@@ -326,6 +446,26 @@ mod tests {
         );
     }
 
+    #[test]
+    fn profiler_frame_gpu_pass_helpers() {
+        let frame = ProfilerFrame {
+            index: 42,
+            wall_ms: 12.5,
+            main_ms: 4.0,
+            bake_ms: Some(1.5),
+            gpu_passes: vec![
+                GpuPassSample::new("hit", 3.25),
+                GpuPassSample::new("light", 2.75),
+                GpuPassSample::new("egui", 0.5),
+            ],
+            ..ProfilerFrame::default()
+        };
+        assert!((frame.gpu_total_ms() - 6.5).abs() < 1e-6);
+        assert_eq!(frame.gpu_pass_ms("egui"), Some(0.5));
+        assert_eq!(frame.gpu_pass_ms("missing"), None);
+    }
+
+    #[cfg(feature = "profiler")]
     #[test]
     fn puffin_collector_captures_scope_and_formats_chrome_trace() {
         let collector = PuffinCollector::start(8);
