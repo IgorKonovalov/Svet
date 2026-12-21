@@ -1,6 +1,6 @@
 # 0172: Fixed-point rigid-body solver and sparse body pool
 
-> **Status:** in-progress, 2026-12-20
+> **Status:** done, 2026-12-21 (passed close review + Phase 5 owner window)
 > **Created:** 2026-12-19
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0127, ADR-0007, ADR-0050, ADR-0060, ADR-0069, ADR-0073
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Build `crates/svet-physics`, the engine's deterministic fixed-point rigid-body crate, alongside a widened sparse `EntityMirror` in `svet-render`: decompose voxel bodies into greedy `8^3` brick-boxes, generate persistent 4-point SAT contact manifolds against `svet-world` bricks and peer bodies, solve velocity and split-impulse position constraints with warm-started Sequential Impulses (`Fixed3` + `Q30`/`Q14` quaternions) and island sleeping, separate permanently off-grid sleeping `Prop`s from 128-body LRU-settling `Debris`, replicate and shrink through `svet-net` and `svet-dst`, and render up to `512` bodies (`2048` parts) from a `32 MiB` sparse `4^3`-block GPU pool ([ADR-0127](../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)).
+Build `crates/svet-physics`, the engine's deterministic fixed-point rigid-body crate, alongside a widened sparse `EntityMirror` in `svet-render`: decompose voxel bodies into greedy `8^3` brick-boxes, generate persistent 4-point SAT contact manifolds against `svet-world` bricks and peer bodies, solve velocity and split-impulse position constraints with warm-started Sequential Impulses (`Fixed3` + `Q30`/`Q14` quaternions) and island sleeping, separate permanently off-grid sleeping `Prop`s from 128-body LRU-settling `Debris`, replicate and shrink through `svet-net` and `svet-dst`, and render up to `512` bodies (`2048` parts) from a `32 MiB` sparse `4^3`-block GPU pool ([ADR-0127](../../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)).
 
 ## Context & decision
 
-Real voxel physics cannot live in the game layer across Wasm `Host` calls or external floating-point crates, and collapse-only shell raycasts with mandatory grid settling destroy resting stacks, edge-on-edge collisions and persistent props. Per [ADR-0127](../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), `svet-physics` runs a `100 %` fixed-point compound brick-box SAT + warm-started Sequential Impulse solver with `BodyKind::{Prop, Debris}` lifecycles, while `EntityMirror` scales to `512` bodies / `2048` parts inside existing `rgba16uint` `hit_info` bits with sparse `4^3`-block `VolumePool` allocations.
+Real voxel physics cannot live in the game layer across Wasm `Host` calls or external floating-point crates, and collapse-only shell raycasts with mandatory grid settling destroy resting stacks, edge-on-edge collisions and persistent props. Per [ADR-0127](../../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md), `svet-physics` runs a `100 %` fixed-point compound brick-box SAT + warm-started Sequential Impulse solver with `BodyKind::{Prop, Debris}` lifecycles, while `EntityMirror` scales to `512` bodies / `2048` parts inside existing `rgba16uint` `hit_info` bits with sparse `4^3`-block `VolumePool` allocations.
 
 ```mermaid
 flowchart LR
@@ -128,7 +128,7 @@ pub struct RigidBody {
 | 2: Multi-body stacking, island sleeping, `Prop`/`Debris` LRU and proxy occupancy | dev | done |
 | 3: `Dynamics` handler, wire op kinds, `svet-net` sync, `svet-dst` and 64-body bench | dev | done |
 | 4: Sparse `4^3`-block `EntityMirror` (`512` bodies / `2048` parts) and `flythrough` testbed | dev | done |
-| 5: Owner window on rigid-body props, stacking and terrain rolling | human | not started |
+| 5: Owner window on rigid-body props, stacking and terrain rolling | human | done |
 
 ### Notes
 
@@ -136,14 +136,15 @@ pub struct RigidBody {
 - Phase 2: updated `scripts/check-surface.mjs` pins (`svet-sim::{Occupancy, overlaps_with_occupancy, sweep_with_occupancy}`, `svet-audio::occlusion_with`), `scripts/test-changed.test.mjs` (`stacking` test target), and added `svet-audio` as a dev-dependency of `svet-physics` for occlusion-ray integration tests.
 - Phase 3: added `EditError::{NoDynamics, UnknownBody}` (`wire.rs` tags `4`–`5`, shifted to `5`–`6` after merging `main` `16560d65` where `ERROR_MATERIAL_CAPACITY = 4`), `crates/svet-world/tests/cpu/log.rs` (consolidated test path), updated `scripts/check-surface.mjs` pins (`svet-world::{BodyStepResult, DetachResult, Dynamics, SettleResult, SpawnBodyResult}`) and `scripts/test-changed.test.mjs` (`physics`, `replay`), and added exhaustive-match arms for the 4 new `Op`/`OpResult` variants in `crates/svet-script-wasm/src/host.rs`, `apps/flythrough/logic/src/lib.rs`, and `apps/flythrough/tests/cpu/replay.rs`.
 - Phase 4: merged `main` (`16560d65`, `v0.99.0` + Plan 0034 Water 1) in `87611731`; updated `atrous.wgsl` and `composite.wgsl` alongside `hitrec.wgsl`/`entity.wgsl`/`hit.wgsl` so all readers unpack `12`-bit `rgba16uint` `hit_info` via `hit_axis` / `hit_entity_instance` disjoint from `HIT_REFRACTED`/`HIT_UNDER_LIQUID`; added `Server::resimulate_with_dynamics` in `svet-net` and skipped `materials.is_liquid` in `svet-physics` (`manifold.rs`, `world.rs`) so rolling boulders sink into the `ruins` lake; kept settled rigid bodies alive in `BodyVisuals` until `GpuWorld::sync` finishes (`pending_chunks() == 0`) to prevent a 1-frame settle blink; placed `sparse_300_bodies` under `apps/flythrough/tests/gpu_entities/sparse_pool.rs` (the consolidated entity GPU harness); rebuilt all Wasm guests (`build-guests.sh`) and queued RADV RENOIR `Portable` cells (`0`/`36`/`256`) in `.git/svet-night-queue`.
+- Phase 5 & close review: Stage 1 review fixes (`86613d9d`: liquid conservation on `Detach`, hostile wire bounds, `svet-physics` surface pins, `LOG_FORMAT 4` `header_len`); owner window PASSED after fixing light-range eviction barriers (`e98e128e`), streamed `Server::coarse` sync + voxel-level `[u64; 8]` split-brick detach (`0e43e877`, amortized in `e01bd036`), near-entity sky rays & `-Z` soffit `ENTITY_GROUND_BOUNCE = 0.35` (`fc6838c3`), macOS/Windows CI guards (`2474f098`) and `gpu_frame::ENTITY_MIRROR` byte pin (`f6752eef`); `300+`-body scaling levers parked in `docs/backlog/performance-and-frame.md`.
 
 ### Close triggers
 
 - **Public API changed:** new `svet-physics` crate (`BodyWorld`, `RigidBody`, `BodyKind`, `BodyId`), `svet_world::{Dynamics, Material physics fields, Op::{SpawnBody, Detach, BodyStep, Settle}}`, `svet_sim::Occupancy`, `svet_render::entities::{MAX_ENTITIES = 512, MAX_ENTITY_PARTS = 2048}`
-- **Budget readings:** `docs/nfr.md` §2/§3 RTX 3080 ABBA and RADV RENOIR `Portable` sparse `EntityMirror` readings, §6 physics determinism vector, §8 `64`-body active and `128`-body sleeping step medians on Ryzen 9 5900HS
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 5
+- **Budget readings:** `docs/nfr.md` §2/§3 RTX 3080 ABBA and RADV RENOIR `Portable` sparse `EntityMirror` readings (RADV queued in post-merge night batch), §6 physics determinism vector, §8 `64`-body active and `128`-body sleeping step medians on Ryzen 9 5900HS
+- **Tip check:** done (`f6752eef`, 2,337/2,337 gate, 4/4 Wasm, 7/7 sole, 2/2 soak, 21/21 doctests, 0 clippy warnings, 22/22 `ci-cheap`)
+- **Outstanding `human` phases:** none
 
 ## Followups
 
-- Physics 2 to 6 in [`docs/backlog/world-and-streaming.md`](../backlog/world-and-streaming.md).
+- Physics 2 to 6 in [`docs/backlog/world-and-streaming.md`](../../backlog/world-and-streaming.md).

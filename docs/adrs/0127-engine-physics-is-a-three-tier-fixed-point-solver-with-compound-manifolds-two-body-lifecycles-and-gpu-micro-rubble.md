@@ -1,8 +1,8 @@
 # ADR-0127: Engine physics is a three-tier fixed-point solver with compound manifolds, two body lifecycles and GPU micro-rubble
 
-> **Status:** proposed
+> **Status:** accepted (2026-12-21, Plan 0172)
 > **Date:** 2026-12-19
-> **Related plan(s):** [Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) (Physics 1; slices 2–6 tracked in [`docs/backlog/world-and-streaming.md`](../backlog/world-and-streaming.md)). **Supersedes:** [ADR-0098](0098-collapse-is-rigid-bodies-in-fixed-point-detached-by-the-flood-fractured-by-seed-and-settled-back-into-voxels.md) (proposed, never accepted), revises [`docs/roadmap.md`](../roadmap.md)'s founding physics decision, supersedes in part [ADR-0008](0008-collapse-as-capped-support-flood-and-rigid-vertical-drop.md)'s vertical drop as the default fall, and raises [ADR-0050](0050-entities-are-posed-voxel-volumes-in-their-own-pool-traced-after-the-world-march.md)'s entity-mirror capacity.
+> **Related plan(s):** [Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) (Physics 1; slices 2–6 tracked in [`docs/backlog/world-and-streaming.md`](../backlog/world-and-streaming.md)). **Supersedes:** [ADR-0098](0098-collapse-is-rigid-bodies-in-fixed-point-detached-by-the-flood-fractured-by-seed-and-settled-back-into-voxels.md) (proposed, never accepted), revises [`docs/roadmap.md`](../roadmap.md)'s founding physics decision, supersedes in part [ADR-0008](0008-collapse-as-capped-support-flood-and-rigid-vertical-drop.md)'s vertical drop as the default fall, and raises [ADR-0050](0050-entities-are-posed-voxel-volumes-in-their-own-pool-traced-after-the-world-march.md)'s entity-mirror capacity.
 
 ## Context
 
@@ -50,4 +50,6 @@ Run standard float collision and impulse algorithms over emulated software float
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above. Dated. Never rewrite the body.)_
+Accepted 2026-12-21 at [Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)'s close (Slice 1 shipped). On Ryzen 9 5900HS (exclusive lock, `3ae7c778`), `svet-physics` stepped `64` tightly colliding `8^3` bodies in **`1.2445 ms`** median (`<= 1.5 ms` budget) and `128` sleeping `Prop`s in **`2.46 ns`** (`< 20 us`). The widened sparse `4^3`-block `EntityMirror` (`512` bodies / `2048` parts / `32 MiB` pool = `33,849,344 B` + `16,384 B` marks, `+0 B` `rgba16uint` `hit_info`) cut a hollow `64^3` wireframe to `14,752 B` (`4.98 %` of dense `296,480 B`) and kept `36` spiders (`505/2048` parts, `0` over) at `6.922 ms` `march GPU` p50 on RTX 3080 Laptop 1080p Floor.
+
+Two implementation refinements landed during Phase 5: (1) `svet-world` gained a deterministic `[u64; 8]` 6-connected voxel flood fallback (`find_unsupported_or_disconnected_with_stats`) and greedy `Mode::Replace` split-brick carving in `BodyWorld::detach` so cuts inside partial bricks detach cleanly without ripping anchored rock or deleting `LIQUID` voxels (`0e43e877`); and (2) `svet-render` exempted entity hits from `far_normal_weight >= 1.0` sky-ray gating and added `ENTITY_GROUND_BOUNCE = 0.35` for downward `-Z` entity soffits while preserving `0.0` in sealed caves (`fc6838c3`). Scaling past `300+` crowded rigid bodies (SAH BVH, cached brick `WorldBox` extraction, off-render-thread solver tick) is tracked in [`docs/backlog/performance-and-frame.md`](../backlog/performance-and-frame.md); Slices 2–6 remain in [`docs/backlog/world-and-streaming.md`](../backlog/world-and-streaming.md).
