@@ -86,7 +86,7 @@ pub struct ProfilerFrame {
 | 1: `profiler-tracy` feature parity and typed `InspectApp::profiler_snapshot` seam | dev | done |
 | 2: Stacked 240-frame graph, click-to-freeze and GPU pass breakdown bars | dev | done |
 | 3: Selected-frame thread/GPU mini-timeline, sortable scope tree and trace export | dev | done |
-| 4: Owner window on in-editor `Profiler` tab and Tracy parity | human | not started |
+| 4: Owner window on in-editor `Profiler` tab and Tracy parity | human | done |
 
 ### Notes
 
@@ -99,6 +99,6 @@ pub struct ProfilerFrame {
 - **Public API changed:** `svet_runtime::profiler::{ProfilerFrame, ProfilerSnapshot}`, `svet_editor::app::InspectApp::{profiler_snapshot, profiler_control}`, `svet-editor` feature `profiler-tracy`
 - **Budget readings:** `docs/nfr.md` §2 RTX 3080 Laptop ABBA (`ruins` Floor 1080p, `live/p3-abba`, loaded: indicative): closed & disarmed `0` poll/UI calls (`+0.0 ms`, `+0` `allocs/frame`), open & live `+0.291 ms` mean CPU p50 (`< +0.3 ms`), GPU `-0.068 ms`
 - **Tip check:** Phase 3 verification matrix exit 0 (close gate pending Phase 4)
-- **Outstanding `human` phases:** Phase 4
+- **Outstanding `human` phases:** none (Phase 4 reviewed 2026-12-21; UX upgrades + idle-spike/session-accumulation fixes landed at `911a3a47`, owner approved moving to close)
 
 ## Followups
