@@ -56,8 +56,12 @@ struct Fsr2InputTuning {
 // A motion that leaves the screen: FSR finds no history there.
 const OFF_SCREEN: vec2<f32> = vec2<f32>(-4.0, -4.0);
 // Liquid surface reactive mask weight (scaled by `reactive_translucent`), balancing wave and
-// reflection responsiveness against still-camera FSR 2 stability (ADR-0029).
+// reflection responsiveness against still-camera FSR 2 stability (ADR-0029). When submerged
+// looking up at the undulating ceiling (`lrec.submerged && lrec.t_s > 0.0`), wave tilt shifts
+// refracted cliffs and TIR ripples by many pixels per frame, so use a higher reactive weight
+// to avoid trailing ghost frames.
 const LIQUID_REACTIVE: f32 = 0.25;
+const SUBMERGED_LIQUID_REACTIVE: f32 = 0.85;
 
 // Whether `a` is `b` but for the jitter: the same eye, basis, frustum and rectangle.
 fn same_view(a: View, b: View) -> bool {
@@ -99,7 +103,8 @@ fn fsr2_input(@builtin(global_invocation_id) gid: vec3<u32>) {
                     q.x < 0.0,
                 );
             }
-            reactive = max(reactive, min(1.0, LIQUID_REACTIVE * in_tuning.reactive_translucent));
+            let liq_react = select(LIQUID_REACTIVE, SUBMERGED_LIQUID_REACTIVE, lrec.submerged);
+            reactive = max(reactive, min(1.0, liq_react * in_tuning.reactive_translucent));
         }
     }
     if (!liquid_surf) {

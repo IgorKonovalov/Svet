@@ -1151,12 +1151,13 @@ fn submerged_camera_sees_snells_window_and_total_internal_reflection() {
         &px[..3]
     );
 
-    assert_moving_wave_tir_is_deterministic(&device, &queue, sigma_a);
+    assert_moving_wave_tir_is_deterministic(&device, &queue, &mut frame, sigma_a);
 }
 
 fn assert_moving_wave_tir_is_deterministic(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
+    wave_frame: &mut Frame,
     sigma_a: [f32; 3],
 ) {
     // Moving-wave TIR determinism check (Plan 0034 Fix 1): under stochastic sky rays + waves,
@@ -1184,7 +1185,7 @@ fn assert_moving_wave_tir_is_deterministic(
         0.10,
     );
     let wave_gpu = sync_world(device, queue, &wave_world);
-    let mut wave_frame = Frame::new(device, queue, 16, 16);
+    wave_frame.resize(16, 16);
     wave_frame.set_lighting(Lighting {
         lamp: false,
         filter: true,
@@ -1538,6 +1539,61 @@ fn fsr2_still_camera_over_frozen_waves_keeps_zero_motion_and_bounded_delta() {
     assert!(
         left_water_delta <= (1.5 * right_shore_delta).max(1.0),
         "still camera over frozen waves delta ({left_water_delta:.4}) exceeded 1.5x dry shore ({right_shore_delta:.4})"
+    );
+    assert_submerged_fsr2_reactive_weight(
+        &device,
+        &queue,
+        &gpu,
+        &mut frame,
+        int_size,
+        &light,
+        min_water_react,
+    );
+}
+
+fn assert_submerged_fsr2_reactive_weight(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    gpu: &GpuWorld,
+    frame: &mut Frame,
+    int_size: [u32; 2],
+    light: &LightSettings,
+    above_water_react: u8,
+) {
+    // Phase 5 polish: when submerged looking up at the undulating ceiling (`lrec.submerged &&
+    // lrec.t_s > 0.0`), FSR 2 uses `SUBMERGED_LIQUID_REACTIVE = 0.85` (vs `0.25` above water)
+    // so moving Snell/TIR refractions do not trail ghost frames.
+    let sub_cam = Camera {
+        position: Vec3::new(10.0, 48.0, 15.0),
+        yaw: 0.0,
+        pitch: 45.0_f32.to_radians(),
+        vfov: 1.0,
+    };
+    frame.render_once(gpu, &sub_cam, light);
+    let sub_react = read_rgba8(device, queue, frame.fsr2().expect("FSR 2").reactive());
+    let [iw, ih] = int_size;
+    let mut sub_px = 0usize;
+    let mut min_sub_react = 255u8;
+    for y in 0..ih as usize {
+        for x in 0..iw as usize {
+            let idx = y * iw as usize + x;
+            let lrec = read_liquid_rec_px(device, queue, frame, idx);
+            let present = (lrec[3] & 65536) != 0;
+            let submerged = (lrec[3] & 131072) != 0;
+            let t_s = f32::from_bits(lrec[0]);
+            if present && submerged && t_s > 0.0 {
+                sub_px += 1;
+                min_sub_react = min_sub_react.min(sub_react[idx * 4]);
+            }
+        }
+    }
+    assert!(
+        sub_px > 64,
+        "expected submerged ceiling pixels, got {sub_px}"
+    );
+    assert!(
+        min_sub_react >= 200 && min_sub_react > above_water_react,
+        "submerged ceiling reactive ({min_sub_react}) must be >= 200 and exceed above-water ({above_water_react})"
     );
 }
 

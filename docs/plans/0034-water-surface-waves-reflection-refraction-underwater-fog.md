@@ -143,8 +143,8 @@ Profile reflection defaults (`RenderSettings::water_reflection`, overridable via
 | 1: Walking skeleton — `LIQUID` class, Snell refraction, Beer-Lambert depth and `liquid.wgsl` | dev | done |
 | 2: Metric Gerstner waves, 4-corner chunk water tints and far-field lake meshing | dev | done |
 | 3: Profile world reflections, sun glint, underwater fog and FSR 2 history stability | dev | done |
-| 4: Owner look window on ruins lake, overlook and underwater dive | human | in-progress |
-| 5: Tuning, lavapipe goldens, NFR §2/§3 readings and doc updates | dev | not started |
+| 4: Owner look window on ruins lake, overlook and underwater dive | human | done |
+| 5: Window fixes, lavapipe goldens, NFR §2/§3 readings and doc updates | dev | done |
 
 ### Notes
 
@@ -153,12 +153,13 @@ Profile reflection defaults (`RenderSettings::water_reflection`, overridable via
 - Phase 3: touched additional mechanical wiring files outside the short Phase 3 list — `crates/svet-render/src/frame/{apply,compose,encode,encode_binds,mod,pass_specs,settings/sky_light,state}.rs`, `crates/svet-render/src/settings/{fields,picks,tests}.rs`, `crates/svet-render/src/fsr2/pipelines.rs`, `crates/svet-render/src/test_support.rs`, `crates/svet-render/src/shaders/{shade,walk}.wgsl`, and `apps/flythrough/src/{cli/{color,mod,outdoor,parse,settings,tests/outdoor},hud/modes,run/{frame_prepare,hud_live_tests,profile},toggles}.rs`. Collapsed `liquid.wgsl`'s reflection trace and `FullTrace` exact key shadow into a single 2-pass loop (matching `hit.wgsl`) to keep NVIDIA pipeline builds fast, and hoisted `fsr2/input.wgsl`'s `edits` box loop into uniform control flow to avoid a Mesa llvmpipe JIT NULL-descriptor crash on shoreline workgroups.
 
 - Phase 4 re-check fixes: (1) early submerged exit in `hit.wgsl`, deterministic TIR/Snell internal reflection shading with underwater downwelling normal smoothing in `liquid.wgsl`, `LIQUID_ONLY_BIT` skipping stained-glass shadow walks in `walk.wgsl`/`sky_light.wgsl`/`light.wgsl`, and submerged reactive mask in `fsr2/input.wgsl` (underwater looking up `45 deg` on RTX 1080p `Floor`: `95.4 -> 9.07 ms` p50); (2) downward `-z` clip-level bed probe + lazy `level_materials` `R16Uint` tiles (`+0 B` dry worlds) + `256 x 256` centered `water_tints` (`1.0 MiB` on far-field liquid worlds) with 64-entry TLS `LAKE_CACHE` in `ruins`; (3) `MaterialTable::has_liquid`, liquid-transparent `World::raycast`, solid `Mode::Fill` water displacement, non-supporting water in `support.rs`/`collapse/`, and bounded deterministic `Mode::Carve` hydrostatic flooding (`crates/svet-world/src/flood.rs`, `MAX_HYDROSTATIC_FLOOD = 32_768`, `check-surface.mjs` pin).
+- Phase 5: merged `main` (`89749f81`, `c168c63d`), integrating `ClipSheet` + `LevelColumnCache` coalescing with lazy `level_materials` and Plan 0161 parent-hold + Plan 0176 metric glass into `hit.wgsl`; added `SUBMERGED_LIQUID_REACTIVE = 0.85` in `fsr2/input.wgsl` (verified in `gpu_liquid`); added `"hlsl-out"` to `naga` in `Cargo.toml` for `macos-latest` `--workspace` `examples/pipeline_times.rs`; blessed the existing `apps/flythrough/tests/gpu_ruins.rs` + `apps/flythrough/tests/golden/ruins_lake.png` (vs shorthand `gpu_ruins_golden.rs`/`goldens/` in the Phase 5 list) with `LiquidParams::wind_waves(0.0, [0.866, 0.5], 3.5)` (`SSIM 1.0000`, `0.0000 %` diff on re-run); reused `Frame::resize(16, 16)` in `submerged_camera` (`13.1 -> 7.255 s` on lavapipe); updated `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md` and `docs/development.md` (with RADV RENOIR `Portable` 720p queued in `.git/svet-night-queue`).
 
 ### Close triggers
 
-- **Public API changed:** `svet_world::{MaterialFlags::LIQUID, LiquidOptics, WorldSource::water_tint}`, `svet_assets` `.materials` liquid keywords, `svet_render::{Wave, LiquidParams, WaterReflection, Frame::set_liquid, Frame::set_water_reflection}`
-- **Budget readings:** `docs/nfr.md` §2 (`hit`, `far raster`, `liquid`, `composite`, frame wall p50) and §3 (`frame_bytes` on dry vs lake worlds) on RTX 3080 Laptop and RADV RENOIR
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 4
+- **Public API changed:** `svet_world::{MaterialFlags::LIQUID, LiquidOptics, MAX_HYDROSTATIC_FLOOD, MaterialTable::has_liquid, WorldSource::water_tint}`, `svet_assets` `.materials` liquid keywords, `svet_render::{Wave, LiquidParams, WaterReflection, Frame::set_liquid, Frame::set_water_reflection, GpuWorld::water_tint_bytes}`
+- **Budget readings:** `docs/nfr.md` §2/§3, `docs/nfr/02-frame-budget.md` and `docs/nfr/03-memory.md` on ROG Zephyrus G15 GA503QS (RTX 3080 Laptop 8 GB, 1080p `ruins --time 12:00`, `c168c63d` + Phase 5): `Floor` `lake` `march GPU` p50 `9.456 ms` (`gpu:liquid` `0.239 ms` `CoarseTrace` vs `0.051 ms` `Sky`), `Rich` `lake` `10.733 ms` (`0.343 ms` `FullTrace`), submerged up `45 deg` `8.475 ms` Floor / `12.200 ms` Rich (`<= 16.6 ms`), `overlook` `9.008 ms`; VRAM `+0 B` dry worlds, `+7.37 / +16.59 / +66.36 MB` `frame_bytes` on Portable / Floor+Rich / High plus `1.00 MiB` `water_tints` and `3.10 MiB` Floor / `2.12 MiB` Portable `level_materials`; RADV RENOIR `Portable` 720p queued in `.git/svet-night-queue` for post-merge night batch
+- **Tip check:** Phase 5 checks exit `0` (`quick`, RTX + lavapipe `gpu_liquid` & `gpu_shader_portability` incl. MSL 2.4, lavapipe `ruins_lake_golden` `SSIM 1.0000`, full workspace `clippy`, `fmt`, `ci-cheap.mjs` `22/22`)
+- **Outstanding `human` phases:** none (Phase 4 passed)
 
 ## Followups
