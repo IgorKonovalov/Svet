@@ -9,7 +9,7 @@
 > [0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md),
 > [0035](../plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md),
 > [0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md),
-> [0037](../plans/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) and
+> [0037](../plans/done/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) and
 > [0081](../plans/done/0081-a-surface-detail-layer-blades-caps-and-pebbles-marched-above-styled-faces-swayed-by-wind.md)
 > (parked by the owner on 2026-11-29; its amendment binds the plan that resumes that work);
 > Plans [0113](../plans/done/0113-overgrowth-by-shape-a-seeded-decoration-pass-over-generated-chunks.md),

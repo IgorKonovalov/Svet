@@ -90,7 +90,7 @@ with a ghost outline (content tools, not look). Torches and the campfire are vox
 - **Ours:** ADR-0030 names the moon as the key light at night, and Plan 0035's Phase 3 is
   titled "... and the moon". The moon's disc is
   [Plan 0032](../plans/done/0032-sun-and-sky-hillaire-atmosphere-time-of-day-and-an-outdoor-testbed.md)'s
-  (closed); its phases are [Plan 0037](../plans/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md)'s.
+  (closed); its phases are [Plan 0037](../plans/done/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md)'s.
   Whether our sky draws a halo around the moon: not checked here.
 - **Gap:** none beyond the plans.
 

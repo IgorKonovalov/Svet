@@ -1,8 +1,8 @@
 # ADR-0032: Night sky draws flux-conserving stars, Milky Way, phased moon and sky bodies analytically with sky-LUT airglow and night tint
 
-> **Status:** proposed (redrafted 2026-12-21 against ADR-0026, ADR-0070, ADR-0086, ADR-0122; Aurora deferred to Part 2 after Clouds 1)
+> **Status:** accepted (2026-12-21, Plan 0037; Aurora deferred to Night Sky Part 2 after Clouds 1)
 > **Date:** 2026-10-22
-> **Related plan(s):** [Plan 0037](../plans/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md)
+> **Related plan(s):** [Plan 0037](../plans/done/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md)
 
 ## Context
 
@@ -50,4 +50,10 @@ Requires `~9.9 MB` of quarter-res temporal history buffers, duplicates cloud rep
 
 ## Outcome
 
-_(Added only at acceptance if implementation falsified something above. Dated. Never rewrite the body.)_
+Accepted `2026-12-21` at [Plan 0037](../plans/done/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md)'s close:
+
+- `StarCatalog::earth()` shipped alongside `StarCatalog::generate` and `StarCatalog::from_stars`, decoding `9,096` real J2000 stars from the embedded `72,768 B` public-domain Yale Bright Star Catalogue (`V/50`) and cube-binning into `6 x 32 x 32` cells in `1.218 ms` on Ryzen 9 5900HS (`StarCatalog::generate()` `9,000` stars in `1.605 ms`, `< 3 ms`).
+- `DEFAULT_STAR_PSF_PX = 0.52` holds FSR 2 flux spread at `5.797 %` (`scale=2`) and `4.472 %` (`scale=1`) (`<= 10 %` bar on both RTX 3080 Laptop and lavapipe, verified over `72` frames in `gpu_night` soak); Alternative B was not needed.
+- Active night VRAM reads `+171,268 B` (`~0.17 MB`: `NightUniform` `112 B` + `night_data` `171,140 B` + `SkyUniform::airglow` `16 B`; `+0 B` `NightState` with `Night::None` or cave; `+0 B` render targets), with `STORAGE_BUFFERS_NEEDED == 13` and `SAMPLED_TEXTURES_NEEDED == 20` unchanged (MSL 2.4 `47` entry points).
+- RTX 3080 Laptop 1080p ABBA `composite` delta reads `+0.007 ms` matched P5 at `12:00` (`<= 0.02 ms`) and `+0.133 ms` Floor / `+0.131 ms` Rich at `00:00` (`<= 0.25 ms`, `march GPU` `8.843 / 9.581 ms <= 16.6 ms`; `ruins lake 00:00` `liquid` `+0.111 ms`); RADV RENOIR `Portable` `00:00` cells are queued in `.git/svet-night-queue` for the post-merge night batch.
+- The 3D marched aurora curtain shell and hemisphere `night_light` map remain deferred to Night Sky Part 2 after Clouds 1 (`docs/backlog/look-and-light.md`).

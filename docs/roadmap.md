@@ -1465,11 +1465,22 @@ against the baked store: no probe or store term takes sun or sky light.
 - **Clouds** (new plans, drafted at their turn; ADR-0030, proposed, redrafted with the
   first): a volumetric cloud layer and its shadow on the key light. Plan 0035 built none of
   it; its cloud phases are the drafts' notes.
-- **The night sky** (Plan 0037; ADR-0032, approved 2026-10-22; redrafted at its turn, split):
-  a seeded star field, the moon's phases, sky bodies the game lists (a comet's tail, meteors),
-  an aurora shell whose glow lights the ground, and a blue-shifted, desaturated night tint
-  driven by scene luminance. The stars half follows the clouds' first plan; the aurora and the
-  night light follow the clouds.
+- **The night sky** ([Plan 0037](plans/done/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md),
+  **Part 1 closed 2026-12-21**; [ADR-0032](adrs/0032-night-sky-drawn-analytically-on-miss-pixels-with-a-marched-aurora-shell.md)
+  accepted with Outcome): cube-binned `erf` flux-conserving twinkling star catalogue
+  (`StarCatalog::earth()` shipping `9,096` real J2000 Yale BSC5 `V/50` stars alongside
+  `StarCatalog::generate` and `from_stars`, `DEFAULT_STAR_PSF_PX = 0.52` at `5.8%` FSR 2 spread),
+  zero-VRAM 4-octave fractal Milky Way with Beer-Lambert Great Rift dust lanes, Lommel-Seeliger
+  phased moon disc with procedural lunar maria and earthshine, Allen's phase law with `ADR-0122`
+  3D moonlight shadows (`0` extra passes), `MAX_SKY_BODIES = 16` planets/comets/meteors, airglow
+  in `sky_view`/`E_sky`, wave-spread night water reflections in `liquid.wgsl` (`ADR-0029`) and
+  luminance-preserving Purkinje `NightTint` after `meter_of` (`+171 KiB` VRAM active, `+0 B`
+  `NightState` when off, `STORAGE_BUFFERS_NEEDED == 13` and `SAMPLED_TEXTURES_NEEDED == 20`
+  unchanged, `+1` CLI flag `--moon-phase`, `+0` settings rows; RTX 3080 Laptop Floor `12:00`
+  `composite` `+0.007 ms` matched P5, `00:00` `+0.133 ms` Floor / `+0.131 ms` Rich, `march GPU`
+  `8.843–10.056 ms <= 16.6 ms`; RADV RENOIR `Portable` `00:00` queued in post-merge night batch).
+  Night Sky Part 2 (the `90–320 km` 3D marched aurora curtain shell and hemisphere `night_light`
+  map) stays deferred after Clouds 1 (`docs/backlog/look-and-light.md`).
 - **Weather** (Plan 0036; ADR-0031; redrafted at its turn, split): rain, snow, wind, wet
   surfaces, snow cover and lightning as cosmetic client state the game steps, never written as
   voxels. Puddles reuse the water's reflection; the flash stays out of the exposure meter and
