@@ -17,7 +17,14 @@ fn scratch(name: &str) -> PathBuf {
     let d = std::env::temp_dir().join(format!("svet-tester-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).expect("scratch folder");
-    d
+    #[cfg(unix)]
+    {
+        d.canonicalize().unwrap_or(d)
+    }
+    #[cfg(not(unix))]
+    {
+        d
+    }
 }
 
 /// Each menu choice's flags, exactly (each row's words in order, split at the spaces): a
@@ -577,4 +584,33 @@ fn a_schema_3_run_shows_its_far_fill() {
         "ok: wall p50 6.2 ms, p95 20.5 ms, lamp off, load 7.4 s"
     );
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// On Unix, when `home` traverses a symlink (such as `/var` -> `/private/var` on macOS),
+/// `zip_scrubbing` scrubs both the symlink path and its canonical target to `~`.
+#[cfg(unix)]
+#[test]
+fn zip_scrubbing_scrubs_both_symlink_and_canonical_home_on_unix() {
+    let base = scratch("symlink-scrub");
+    let real_home = base.join("real_home");
+    let link_home = base.join("link_home");
+    std::fs::create_dir_all(&real_home).expect("real home");
+    std::os::unix::fs::symlink(&real_home, &link_home).expect("symlink home");
+
+    let link_str = link_home.to_str().expect("UTF-8 link").to_owned();
+    let real_str = real_home.to_str().expect("UTF-8 real").to_owned();
+    assert_ne!(link_str, real_str);
+
+    let mut report = ReportDir::create(&[base.join("reports")], "r").expect("report folder");
+    report.log(&format!("logical: {link_str}/sub"));
+    report.log(&format!("physical: {real_str}/sub"));
+
+    let zip = report.zip_scrubbing(Some(&link_str)).expect("zip");
+    let bytes = std::fs::read(&zip).expect("zip bytes");
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(!text.contains(&link_str), "the zip names {link_str}");
+    assert!(!text.contains(&real_str), "the zip names {real_str}");
+    assert!(text.contains("logical: ~/sub\n"), "{text}");
+    assert!(text.contains("physical: ~/sub\n"), "{text}");
+    let _ = std::fs::remove_dir_all(&base);
 }
