@@ -126,8 +126,11 @@ pub struct Server {
     prefabs: PrefabRegistry,
     coarse: CoarseGrid,
     /// Cursor tracking streamed chunk loads/evictions on `writer.world()` so `coarse` stays
-    /// current on streamed worlds without scanning on idle ticks.
+    /// current on streamed worlds via bounded idle batches and full drains before edits.
     coarse_cursor: ChangeCursor,
+    /// Set when the change feed reports dropped removals during an incremental idle drain so
+    /// stale coarse chunks are swept once draining completes.
+    coarse_removals_lost: bool,
     support: Support,
     /// Optional rigid-body dynamics handler (ADR-0127), behind a mutex only for `Sync`.
     dynamics: Mutex<Option<Box<dyn Dynamics>>>,
@@ -293,6 +296,9 @@ fn send_all(clients: &[Box<dyn Channel + Send + Sync>], bytes: Vec<u8>) {
 const MAX_CLIENT_INPUT_BYTES_PER_TICK: usize = 256 * 1024;
 /// Total input payload budget drained across all clients in one [`Server::tick`].
 const MAX_TICK_INPUT_BYTES: usize = 1024 * 1024;
+/// Maximum change-feed entries drained per idle server tick so streamed chunks fold into
+/// `Server::coarse` incrementally without a first-dig spike while stationary ticks stay O(1).
+const IDLE_COARSE_SYNC_BATCH: usize = 64;
 
 impl Server {
     /// A server writing its world through `writer`, at tick 0 with no prefabs registered.
@@ -353,6 +359,7 @@ impl Server {
             prefabs,
             coarse,
             coarse_cursor,
+            coarse_removals_lost: false,
             support,
             dynamics: Mutex::new(None),
             seq_spent,
@@ -498,14 +505,20 @@ impl Server {
     /// passes logged inputs and logged submitted ops instead. The caller has already moved
     /// `next_seq` past `boundary`.
     /// Pulls streamed chunk loads and evictions from `writer.world()`'s change feed into
-    /// `self.coarse` so support queries see resident streamed chunks accurately. Called only on
-    /// ticks carrying inputs or submitted ops, keeping idle flight ticks free of work.
-    fn sync_coarse_from_feed(&mut self) {
+    /// `self.coarse` so support queries see resident streamed chunks accurately. Idle ticks
+    /// drain a small bounded batch (`IDLE_COARSE_SYNC_BATCH`) to amortize streaming work; ticks
+    /// carrying inputs or submitted ops drain any remaining backlog completely.
+    fn sync_coarse_from_feed(&mut self, drain_all: bool) {
         let world = self.writer.world();
-        let mut lost = false;
+        let limit = if drain_all {
+            4096
+        } else {
+            IDLE_COARSE_SYNC_BATCH
+        };
+        let mut drained = false;
         loop {
-            let ch = world.changes(&mut self.coarse_cursor, 4096);
-            lost |= ch.removals_lost;
+            let ch = world.changes(&mut self.coarse_cursor, limit);
+            self.coarse_removals_lost |= ch.removals_lost;
             for entry in ch.entries {
                 match entry.state {
                     ChunkState::Full => {
@@ -521,10 +534,15 @@ impl Server {
                 }
             }
             if !ch.more {
+                drained = true;
+                break;
+            }
+            if !drain_all {
                 break;
             }
         }
-        if lost {
+        if self.coarse_removals_lost && (drain_all || drained) {
+            self.coarse_removals_lost = false;
             let stale: Vec<ChunkCoord> = self
                 .coarse
                 .chunks()
@@ -543,9 +561,7 @@ impl Server {
         pending: Vec<(u32, Op)>,
         boundary: Option<u32>,
     ) -> TickReport {
-        if !inputs.is_empty() || !pending.is_empty() {
-            self.sync_coarse_from_feed();
-        }
+        self.sync_coarse_from_feed(!inputs.is_empty() || !pending.is_empty());
         let tick = self.tick;
         let logic = self.logic.get_mut().unwrap_or_else(PoisonError::into_inner);
         let dynamics = self
