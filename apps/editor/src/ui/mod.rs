@@ -9,6 +9,7 @@ pub mod bottom;
 pub mod import;
 pub mod log;
 pub mod overlay;
+pub mod profiler;
 pub mod readings;
 pub mod search;
 pub mod settings;
@@ -55,6 +56,8 @@ pub struct Model {
     pub pages: Vec<String>,
     pub readings: readings::Readings,
     pub log: log::Log,
+    /// In-editor frame profiler tab state (Plan 0171, ADR-0126).
+    pub profiler: profiler::ProfilerUi,
     /// The bottom panels' state: the open tab, the console's input, the glance's place.
     pub bottom: bottom::Bottom,
     /// Whether `hello` and `files` have completed against a live run.
@@ -118,6 +121,11 @@ impl Model {
     /// Whether the `Readings` dock tab is currently active.
     pub fn readings_open(&self) -> bool {
         self.bottom.tab == bottom::Tab::Readings
+    }
+
+    /// Whether the `Profiler` dock tab is currently active (ADR-0126).
+    pub fn profiler_open(&self) -> bool {
+        self.bottom.tab == bottom::Tab::Profiler
     }
 
     /// Asks `link` for `hello` + `files` (once a run is ready) and `tree` + `scene`, skipping

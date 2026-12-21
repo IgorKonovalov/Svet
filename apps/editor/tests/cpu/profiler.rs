@@ -373,3 +373,340 @@ fn flythrough_inspect_app_profiler_control_roundtrip() {
     let resumed_snap = InspectApp::profiler_snapshot(&fly, Some(0.4)).expect("resumed snapshot");
     assert!(!resumed_snap.frozen);
 }
+
+/// Synthetic 240-frame ring host with a `28.4 ms` spike at frame 180 and all `FRAME_PASSES` +
+/// `"egui"` GPU pass timings for Phase 2 UI tests.
+struct SyntheticRingApp {
+    frames: Vec<ProfilerFrame>,
+    cpu_scopes_built: bool,
+    frozen: bool,
+    armed: Option<f32>,
+    controls: Vec<ProfilerControl>,
+}
+
+impl SyntheticRingApp {
+    fn spike_at_180(cpu_scopes_built: bool) -> Self {
+        use svet_render::FRAME_PASSES;
+        let frames = (0..240u64)
+            .map(|idx| {
+                let is_spike = idx == 180;
+                let mut gpu_passes: Vec<GpuPassSample> = FRAME_PASSES
+                    .iter()
+                    .enumerate()
+                    .map(|(p, &name)| {
+                        let base = 0.08 + p as f32 * 0.01;
+                        let ms = if is_spike && p == 5 { 9.5 } else { base };
+                        GpuPassSample::new(name, ms)
+                    })
+                    .collect();
+                gpu_passes.push(GpuPassSample::new("egui", 0.42));
+                ProfilerFrame {
+                    index: idx,
+                    start_ns: 0,
+                    end_ns: if is_spike { 28_400_000 } else { 8_000_000 },
+                    wall_ms: if is_spike { 28.4 } else { 8.0 },
+                    main_ms: if is_spike { 12.5 } else { 3.2 },
+                    bake_ms: Some(0.9),
+                    gpu_passes,
+                    bake_gpu_ms: Some(0.5),
+                    allocs: cpu_scopes_built.then_some(Allocs {
+                        count: 14,
+                        bytes: 2048,
+                    }),
+                    scopes: Vec::new(),
+                }
+            })
+            .collect();
+        Self {
+            frames,
+            cpu_scopes_built,
+            frozen: false,
+            armed: None,
+            controls: Vec::new(),
+        }
+    }
+}
+
+impl svet_app::App for SyntheticRingApp {
+    fn init(&mut self, _gpu: &svet_app::Gpu) {}
+
+    fn frame(
+        &mut self,
+        _gpu: &svet_app::Gpu,
+        _input: &svet_app::Input,
+        _dt: f32,
+        _surface: &svet_render::wgpu::TextureView,
+    ) -> svet_app::Flow {
+        svet_app::Flow::Continue
+    }
+}
+
+impl InspectApp for SyntheticRingApp {
+    fn inspect_line(
+        &mut self,
+        _session: &mut svet_runtime::inspect::Session,
+        _line: &str,
+        _out: &mut Vec<String>,
+    ) {
+    }
+
+    fn glance(&self, _dt: f32) -> Option<svet_runtime::inspect::Glance> {
+        Some(svet_runtime::inspect::Glance {
+            frame_ms: 8.0,
+            main_ms: 3.2,
+            bake_ms: Some(0.9),
+            gpu_ms: Some(4.1),
+        })
+    }
+
+    fn held(&self) -> Option<(bool, u64)> {
+        Some((false, 180))
+    }
+
+    fn camera_basis(&self) -> Option<[[f32; 3]; 3]> {
+        None
+    }
+
+    fn notice(&self) -> Option<&str> {
+        None
+    }
+
+    fn profiler_snapshot(&self, _egui_gpu_ms: Option<f32>) -> Option<ProfilerSnapshot> {
+        Some(ProfilerSnapshot {
+            frames: self.frames.clone(),
+            threads: vec!["main".to_owned(), "gpu".to_owned()],
+            frozen: self.frozen,
+            armed_threshold_ms: self.armed,
+            cpu_scopes_built: self.cpu_scopes_built,
+        })
+    }
+
+    fn profiler_control(&mut self, cmd: ProfilerControl) -> Result<Option<PathBuf>, String> {
+        self.controls.push(cmd);
+        match cmd {
+            ProfilerControl::Freeze => {
+                self.frozen = true;
+                self.armed = None;
+            }
+            ProfilerControl::ArmOverMs(ms) => {
+                self.armed = Some(ms);
+                self.frozen = false;
+            }
+            ProfilerControl::Disarm => self.armed = None,
+            ProfilerControl::Resume => {
+                self.frozen = false;
+                self.armed = None;
+            }
+            ProfilerControl::ExportDump => return Ok(Some(PathBuf::from("trace.json"))),
+        }
+        Ok(None)
+    }
+}
+
+fn click_at<A: InspectApp>(
+    editor: &mut Editor<A>,
+    surface: [u32; 2],
+    time: &mut f64,
+    pos: egui::Pos2,
+) {
+    for events in [
+        vec![egui::Event::PointerMoved(pos)],
+        vec![egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            modifiers: egui::Modifiers::NONE,
+        }],
+        vec![egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: false,
+            modifiers: egui::Modifiers::NONE,
+        }],
+    ] {
+        *time += 0.016;
+        editor.step_ui_cpu(raw_input(surface, 1.0, *time, events), surface, 1.0 / 60.0);
+    }
+}
+
+/// Plan 0171 Phase 2: clicking the top-right timing pill opens the `Profiler` tab; arming
+/// `> 16.7 ms` on a synthetic 240-frame ring with a `28.4 ms` spike at frame 180 freezes on
+/// frame 180, steps with `Left`/`Right`, and renders all `FRAME_PASSES` plus `gpu:egui` in order.
+#[test]
+fn profiler_tab_arm_spike_freezes_on_frame_180_and_renders_gpu_passes_in_order() {
+    use svet_editor::ui::bottom::Tab;
+    use svet_render::FRAME_PASSES;
+
+    let surface = [1280, 720];
+    let mut editor = Editor::new(SyntheticRingApp::spike_at_180(true));
+    editor.init_layout_for(surface);
+    let mut t = 0.0;
+    editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+
+    // Click-through from top-right FPS/GPU viewport timing pill opens Profiler tab.
+    assert_eq!(editor.model().bottom.tab, Tab::Project);
+    let pill = editor.timing_pill_rect().expect("timing pill painted");
+    click_at(&mut editor, surface, &mut t, pill.center());
+    assert_eq!(editor.model().bottom.tab, Tab::Profiler);
+
+    // Arm > 16.7 ms: ingesting the 240-frame ring with 28.4 ms at frame 180 auto-freezes on 180.
+    assert_eq!(
+        editor.send_profiler_control(ProfilerControl::ArmOverMs(16.7)),
+        Ok(None)
+    );
+    t += 0.016;
+    editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+    assert!(editor.model().profiler.frozen);
+    assert!(!editor.model().profiler.armed);
+    assert!(editor.app().frozen, "host must receive Freeze control");
+    let frame = editor
+        .model()
+        .profiler
+        .active_frame()
+        .expect("selected frame");
+    assert_eq!(frame.index, 180);
+    assert!((frame.wall_ms - 28.4).abs() < 1e-4);
+
+    // All FRAME_PASSES plus gpu:egui rendered in exact encode order.
+    let expected: Vec<String> = FRAME_PASSES
+        .iter()
+        .map(|p| format!("gpu:{p}"))
+        .chain(std::iter::once("gpu:egui".to_owned()))
+        .collect();
+    let got: Vec<String> = editor
+        .model()
+        .profiler
+        .last_rendered_passes
+        .iter()
+        .map(|(n, _)| n.clone())
+        .collect();
+    assert_eq!(got, expected);
+    assert!(
+        (editor
+            .model()
+            .profiler
+            .last_rendered_passes
+            .last()
+            .unwrap()
+            .1
+            - 0.42)
+            .abs()
+            < 1e-4
+    );
+    assert!(!editor.model().profiler.last_cpu_scopes_hint_shown);
+
+    // Left/Right keyboard stepping moves across frozen frames.
+    t += 0.016;
+    editor.step_ui_cpu(
+        raw_input(
+            surface,
+            1.0,
+            t,
+            vec![egui::Event::Key {
+                key: egui::Key::ArrowLeft,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ),
+        surface,
+        1.0 / 60.0,
+    );
+    assert_eq!(editor.model().profiler.active_frame().unwrap().index, 179);
+    t += 0.016;
+    editor.step_ui_cpu(
+        raw_input(
+            surface,
+            1.0,
+            t,
+            vec![egui::Event::Key {
+                key: egui::Key::ArrowRight,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        ),
+        surface,
+        1.0 / 60.0,
+    );
+    assert_eq!(editor.model().profiler.active_frame().unwrap().index, 180);
+}
+
+/// Plan 0171 Phase 2: clicking bar 180 in the 240-frame stacked chart freezes collection on
+/// frame 180 and switches cleanly between `CpuVsGpu` and `PerPass` stacked modes.
+#[test]
+fn profiler_tab_click_bar_180_freezes_on_frame_180() {
+    use svet_editor::ui::profiler::GraphMode;
+
+    let surface = [1280, 720];
+    let mut editor = Editor::new(SyntheticRingApp::spike_at_180(true));
+    editor.init_layout_for(surface);
+    editor.set_profiler_active(true);
+
+    let mut t = 0.0;
+    editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+    assert!(!editor.model().profiler.frozen);
+
+    let bar_pos = editor
+        .model()
+        .profiler
+        .bar_center(180)
+        .expect("bar 180 center computed");
+    click_at(&mut editor, surface, &mut t, bar_pos);
+
+    assert!(editor.model().profiler.frozen);
+    assert!(editor.app().frozen, "clicking bar 180 must freeze host");
+    assert_eq!(editor.model().profiler.selected_pos, Some(180));
+    let f = editor.model().profiler.active_frame().unwrap();
+    assert_eq!(f.index, 180);
+    assert!((f.wall_ms - 28.4).abs() < 1e-4);
+
+    // Per-pass stacked chart mode renders cleanly on the frozen ring.
+    editor.model_mut().profiler.graph_mode = GraphMode::PerPass;
+    t += 0.016;
+    editor.step_ui_cpu(raw_input(surface, 1.0, t, Vec::new()), surface, 1.0 / 60.0);
+    assert_eq!(editor.model().profiler.active_frame().unwrap().index, 180);
+}
+
+/// Plan 0171 Phase 2: in builds without `--features profiler` (`cpu_scopes_built == false`),
+/// the `Profiler` tab still shows all GPU pass bars (`FRAME_PASSES` + `gpu:egui`) and frame
+/// clocks alongside a `--features profiler` hint for CPU scopes.
+#[test]
+fn profiler_tab_without_profiler_feature_shows_gpu_passes_clocks_and_hint() {
+    use svet_editor::ui::profiler::CPU_SCOPES_HINT;
+    use svet_render::FRAME_PASSES;
+
+    let surface = [1280, 720];
+    let mut editor = Editor::new(SyntheticRingApp::spike_at_180(false));
+    editor.init_layout_for(surface);
+    editor.set_profiler_active(true);
+    editor.step_ui_cpu(
+        raw_input(surface, 1.0, 0.0, Vec::new()),
+        surface,
+        1.0 / 60.0,
+    );
+
+    assert!(editor.model().profiler.last_cpu_scopes_hint_shown);
+    assert!(CPU_SCOPES_HINT.contains("--features profiler"));
+    let f = editor
+        .model()
+        .profiler
+        .active_frame()
+        .expect("clock frame present");
+    assert!(f.wall_ms > 0.0 && f.main_ms > 0.0 && f.bake_ms.is_some());
+    assert_eq!(
+        editor.model().profiler.last_rendered_passes.len(),
+        FRAME_PASSES.len() + 1
+    );
+    assert_eq!(
+        editor
+            .model()
+            .profiler
+            .last_rendered_passes
+            .last()
+            .map(|(n, _)| n.as_str()),
+        Some("gpu:egui")
+    );
+}

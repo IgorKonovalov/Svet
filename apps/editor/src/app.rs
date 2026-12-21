@@ -89,14 +89,6 @@ pub struct Editor<A> {
     last_state_gen: Option<u64>,
     /// Whether the `Readings` tab was open on the previous frame (polls immediately on open).
     readings_was_open: bool,
-    /// Whether the in-editor profiler view is currently open (gates `profiler_snapshot` polling).
-    profiler_open: bool,
-    /// Whether spike auto-freeze is currently armed on the profiler seam.
-    profiler_armed: bool,
-    /// Whether the profiler snapshot is currently frozen.
-    profiler_frozen: bool,
-    /// Most recent typed profiler snapshot pulled while active or frozen (ADR-0126).
-    profiler_snapshot: Option<ProfilerSnapshot>,
     /// The size the run was last told of (its `init` or `resized`).
     run_size: [u32; 2],
     /// The scene panel's rect in pixels, `[x, y, w, h]`, from the last layout.
@@ -179,10 +171,6 @@ impl<A: InspectApp> Editor<A> {
             pointer_pos: None,
             last_state_gen: None,
             readings_was_open: false,
-            profiler_open: false,
-            profiler_armed: false,
-            profiler_frozen: false,
-            profiler_snapshot: None,
             run_size: [0, 0],
             scene_px: [0, 0, 0, 0],
             release: false,
@@ -380,68 +368,83 @@ impl<A: InspectApp> Editor<A> {
         self.egui_gpu_ms
     }
 
-    /// Whether the in-editor profiler view is currently active (open and dock visible).
+    /// Whether the in-editor `Profiler` dock tab is currently open and visible.
     pub fn profiler_active(&self) -> bool {
-        self.profiler_open && !self.chrome.full && self.chrome.layout.dock > 0.0
+        self.chrome.model.profiler_open() && !self.chrome.full && self.chrome.layout.dock > 0.0
     }
 
-    /// Opens or closes the in-editor profiler view; when closed and disarmed, [`Editor`] never
-    /// calls [`InspectApp::profiler_snapshot`] (ADR-0126).
+    /// Opens or closes the in-editor `Profiler` dock tab; when closed and disarmed, [`Editor`]
+    /// never calls [`InspectApp::profiler_snapshot`] (ADR-0126).
     pub fn set_profiler_active(&mut self, open: bool) {
-        self.profiler_open = open;
+        if open {
+            self.chrome.model.bottom.tab = crate::ui::bottom::Tab::Profiler;
+        } else if self.chrome.model.profiler_open() {
+            self.chrome.model.bottom.tab = crate::ui::bottom::Tab::Project;
+        }
         self.input_dirty = true;
     }
 
     /// Most recent typed profiler snapshot pulled while active or frozen, if any.
     pub fn last_profiler_snapshot(&self) -> Option<&ProfilerSnapshot> {
-        self.profiler_snapshot.as_ref()
+        self.chrome.model.profiler.snapshot.as_ref()
     }
 
-    /// Sends one [`ProfilerControl`] command to the hosted [`InspectApp`] and updates local
-    /// freeze/armed state (ADR-0126).
+    /// Sends one [`ProfilerControl`] command to the hosted [`InspectApp`] and synchronizes the
+    /// `Profiler` tab's local freeze/armed state (ADR-0126).
     pub fn send_profiler_control(
         &mut self,
         cmd: ProfilerControl,
     ) -> Result<Option<PathBuf>, String> {
         self.input_dirty = true;
         let res = self.app.profiler_control(cmd);
-        match cmd {
-            ProfilerControl::Freeze => {
-                self.profiler_frozen = true;
-                self.profiler_armed = false;
-                self.profiler_snapshot = self
-                    .app
-                    .profiler_snapshot(self.egui_gpu_ms.map(|v| v as f32));
-            }
-            ProfilerControl::ArmOverMs(_) => {
-                self.profiler_armed = true;
-            }
-            ProfilerControl::Disarm => {
-                self.profiler_armed = false;
-            }
-            ProfilerControl::Resume => {
-                self.profiler_frozen = false;
-                self.profiler_armed = false;
-            }
-            ProfilerControl::ExportDump => {}
-        }
+        let frozen_snap = matches!(cmd, ProfilerControl::Freeze)
+            .then(|| {
+                self.app
+                    .profiler_snapshot(self.egui_gpu_ms.map(|v| v as f32))
+            })
+            .flatten();
+        self.chrome
+            .model
+            .profiler
+            .apply_control_result(cmd, &res, frozen_snap);
         res
     }
 
-    /// Pulls a typed [`ProfilerSnapshot`] from the hosted app only when the profiler view is
-    /// open or armed (ADR-0126: zero calls and zero allocations when closed and disarmed).
+    /// Pulls a typed [`ProfilerSnapshot`] from the hosted app only when the `Profiler` tab is
+    /// open or spike auto-freeze is armed (ADR-0126: zero calls when closed and disarmed).
     fn poll_profiler(&mut self) {
-        if !self.profiler_active() && !self.profiler_armed {
+        let armed = self.chrome.model.profiler.armed;
+        if !self.profiler_active() && !armed {
             return;
         }
-        if !self.profiler_frozen || self.profiler_snapshot.is_none() {
+        let need_snapshot =
+            !self.chrome.model.profiler.frozen || self.chrome.model.profiler.snapshot.is_none();
+        if need_snapshot {
             let egui_ms = self.egui_gpu_ms.map(|v| v as f32);
             if let Some(snap) = self.app.profiler_snapshot(egui_ms) {
-                if snap.frozen {
-                    self.profiler_frozen = true;
-                    self.profiler_armed = false;
-                }
-                self.profiler_snapshot = Some(snap);
+                self.chrome.model.profiler.ingest_snapshot(snap);
+            }
+        }
+        self.drain_profiler_controls();
+    }
+
+    /// Dispatches any [`ProfilerControl`] commands queued by `Profiler` tab clicks or auto-freeze.
+    fn drain_profiler_controls(&mut self) {
+        let cmds: Vec<ProfilerControl> = self
+            .chrome
+            .model
+            .profiler
+            .pending_controls
+            .drain(..)
+            .collect();
+        for cmd in cmds {
+            let res = self.app.profiler_control(cmd);
+            if matches!(cmd, ProfilerControl::ExportDump) {
+                self.chrome.model.profiler.last_export_status = match res {
+                    Ok(Some(p)) => Some(format!("exported {}", p.display())),
+                    Ok(None) => None,
+                    Err(e) => Some(e),
+                };
             }
         }
     }
@@ -677,6 +680,7 @@ impl<A: InspectApp> Editor<A> {
             (send, self.scene_px, overlay_changed) =
                 self.chrome.panels_with_overlays(ui, textures, surface_size);
         });
+        self.drain_profiler_controls();
         let egui_repaint_now = full
             .viewport_output
             .get(&egui::ViewportId::ROOT)
