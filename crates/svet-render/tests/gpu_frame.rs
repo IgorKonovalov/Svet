@@ -502,9 +502,10 @@ fn off_renders_at_the_output_size() {
 
 // ---- The frame's inventory (`Frame::frame_bytes`) at equal sizes ----
 
-/// The entity mirror's bytes in `frame_bytes` at its default pool (ADR-0050): the tree 4096 B,
-/// the instances 65 536 B and the pool 8 MiB; and its marks buffer, 4096 B (ADR-0074).
-const ENTITY_MIRROR: u64 = 4096 + 65_536 + (8 << 20) + 4096;
+/// The entity mirror's bytes in `frame_bytes` at its default pool (ADR-0127): the 512-body BVH
+/// header and nodes (32 768 B), 2048 part instances (262 144 B), the 32 MiB sparse `VolumePool`,
+/// and the 16 384 B marks buffer (ADR-0074).
+const ENTITY_MIRROR: u64 = 32_768 + 262_144 + (32 << 20) + 16_384;
 
 /// The exposure's buffers in `frame_bytes`: the state twice (28 B each), the pass's 112-byte
 /// uniform and the read-back ring (3 x 256 B): 936 B.
@@ -524,7 +525,7 @@ fn software() -> Option<(wgpu::Device, wgpu::Queue)> {
 
 /// `frame_bytes` of a frame at 1280 x 720 with no upscaler (`Frame` alone) is its inventory
 /// (`with_direct_inventory`, `VIS_PAIR` and `SUN_HALF`: no emissive history, no reservoir) before
-/// the store's pool is allocated: 165 263 912 B. The live queue's start allocates the pool at
+/// the store's pool is allocated: 190 667 304 B. The live queue's start allocates the pool at
 /// `Lighting::bake_pool_bytes` (256 MiB) under the adapter's storage binding, 128 MiB on
 /// lavapipe (134 217 728 B).
 #[test]
@@ -543,7 +544,7 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
     }
     println!("frame_bytes at 1280x720: {before} B before the store, pool {pool} B");
     let base = with_direct_inventory(1280, 720) + VIS_PAIR + SUN_HALF;
-    assert_eq!(base, 165_263_912);
+    assert_eq!(base, 190_667_304);
     assert_eq!(before, base);
     let world = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
