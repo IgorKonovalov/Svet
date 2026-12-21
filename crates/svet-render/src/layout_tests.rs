@@ -158,7 +158,11 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             star_count,
             body_count,
             moon_earthshine,
-            moon_maria
+            moon_maria,
+            tint_hue,
+            tint_strength,
+            tint_log_lo,
+            tint_log_hi
         }),
         // Written as words: the a-trous strides (`[stride, last, 0, 0]`) and the bake's job.
         (_, "Step") => raw("[u32; 4]", size_of::<[u32; 4]>()),

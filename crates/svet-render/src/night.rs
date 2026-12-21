@@ -29,6 +29,8 @@ pub(crate) const STAR_FLUX_PACK: f32 = 16.0;
 pub(crate) const NIGHT_ON: u32 = 1;
 /// [`NightUniform::flags`] bit: moon disc uses Lommel-Seeliger phase shading (`BodyLook::Lit`).
 pub(crate) const NIGHT_MOON_LIT: u32 = 2;
+/// [`NightUniform::flags`] bit: luminance-preserving Purkinje [`NightTint`] is active.
+pub(crate) const NIGHT_TINT_ON: u32 = 4;
 
 /// Packed `GpuBody` flag: disc uses Lommel-Seeliger phase shading (`BodyLook::Lit`).
 pub(crate) const BODY_LIT: u32 = 1;
@@ -79,6 +81,53 @@ pub struct Night {
     pub background: [f32; 3],
     /// Shading mode for the moon disc (`BodyLook::Lit` for phased moon with maria and earthshine).
     pub moon_look: BodyLook,
+}
+
+/// Luminance-preserving Purkinje scotopic night tint ([`crate::Frame::set_night_tint`],
+/// ADR-0032): applied per pixel in `composite.wgsl` after `meter_of` (leaving `AutoExposure`
+/// invariant) and before tone mapping / FSR 2 `HDR` output, shifting dim chromaticity smoothly
+/// in `log10(Y)` toward unit-luminance `hue` while leaving surfaces above `none_above` untouched.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct NightTint {
+    /// Maximum chromaticity shift strength (`0..=1`; `0` disables the tint).
+    pub strength: f32,
+    /// Target cool tint hue in linear Rec. 709 RGB (normalized to unit Rec. 709 luminance on
+    /// upload so pixel luminance `Y` is preserved).
+    pub hue: [f32; 3],
+    /// Pre-exposure scene luminance `Y` at or below which full `strength` applies (`> 0`).
+    pub full_below: f32,
+    /// Pre-exposure scene luminance `Y` at or above which zero tint applies (`> full_below`).
+    pub none_above: f32,
+}
+
+impl Default for NightTint {
+    fn default() -> Self {
+        Self {
+            strength: 0.42,
+            hue: [0.68, 0.92, 1.48],
+            full_below: 0.025,
+            none_above: 0.30,
+        }
+    }
+}
+
+impl NightTint {
+    /// Returns [`NightTint::hue`] normalized to unit Rec. 709 luminance
+    /// (`0.2126 R + 0.7152 G + 0.0722 B == 1.0`).
+    pub(crate) fn unit_hue(&self) -> [f32; 3] {
+        let [r, g, b] = self.hue.map(|c| {
+            if c.is_finite() {
+                f64::from(c.max(0.0))
+            } else {
+                0.0
+            }
+        });
+        let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        if y <= 1e-12 {
+            return [1.0, 1.0, 1.0];
+        }
+        [(r / y) as f32, (g / y) as f32, (b / y) as f32]
+    }
 }
 
 /// Orientation of a [`SkyBody`]'s tail.
@@ -443,11 +492,16 @@ pub fn celestial_to_world(lst: f32, latitude: f32) -> [[f32; 3]; 3] {
 /// `PI / 2` at quarter moon (`moon_dir` perpendicular to `sun_dir`), and `PI` at new moon
 /// (`moon_dir == sun_dir`).
 pub fn phase_angle(sun_dir: [f32; 3], moon_dir: [f32; 3]) -> f32 {
-    let dot = (f64::from(sun_dir[0]) * f64::from(moon_dir[0])
-        + f64::from(sun_dir[1]) * f64::from(moon_dir[1])
-        + f64::from(sun_dir[2]) * f64::from(moon_dir[2]))
-    .clamp(-1.0, 1.0);
-    (-dot).acos() as f32
+    let a = sun_dir.map(f64::from);
+    let b = moon_dir.map(f64::from);
+    let cross = [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ];
+    let sin_a = (cross[0] * cross[0] + cross[1] * cross[1] + cross[2] * cross[2]).sqrt();
+    let cos_a = -(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]);
+    sin_a.atan2(cos_a) as f32
 }
 
 /// Lunar illuminance at phase angle `alpha` radians (`0` = full, `PI / 2` = quarter, `PI` = new)
@@ -567,71 +621,105 @@ pub(crate) struct NightUniform {
     pub body_count: u32,
     pub moon_earthshine: f32,
     pub moon_maria: f32,
+    pub tint_hue: [f32; 3],
+    pub tint_strength: f32,
+    pub tint_log_lo: f32,
+    pub tint_log_hi: f32,
+    pub _pad_tint0: u32,
+    pub _pad_tint1: u32,
 }
 
 impl NightUniform {
-    pub(crate) fn of(night: Option<&Night>, star_count: u32, body_count: u32) -> Self {
-        let Some(n) = night else {
-            return Self::default();
-        };
-        let time_s = if n.time_s.is_finite() { n.time_s } else { 0.0 };
-        let zero_mag = if n.zero_mag_illuminance.is_finite() {
-            n.zero_mag_illuminance.max(0.0)
-        } else {
-            0.0
-        };
-        let star_gain = if n.star_gain.is_finite() {
-            n.star_gain.max(0.0)
-        } else {
-            0.0
-        };
-        let star_psf_px = if n.star_psf_px.is_finite() {
-            n.star_psf_px.clamp(0.25, 4.0)
-        } else {
-            0.60
-        };
-        let twinkle = if n.twinkle.is_finite() {
-            n.twinkle.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let milky_way = if n.milky_way.is_finite() {
-            n.milky_way.max(0.0)
-        } else {
-            0.0
-        };
-        let (moon_lit_flag, moon_earthshine, moon_maria) = match n.moon_look {
-            BodyLook::Flat => (0u32, 0.0, 0.0),
-            BodyLook::Lit { earthshine, maria } => (
-                NIGHT_MOON_LIT,
-                if earthshine.is_finite() {
-                    earthshine.clamp(0.0, 1.0)
-                } else {
-                    0.0
-                },
-                if maria.is_finite() {
-                    maria.clamp(0.0, 1.0)
-                } else {
-                    0.0
-                },
-            ),
-        };
-        Self {
-            cel_col0: n.celestial_to_world[0],
-            time_s,
-            cel_col1: n.celestial_to_world[1],
-            zero_mag_illuminance: zero_mag,
-            cel_col2: n.celestial_to_world[2],
-            star_gain,
-            star_psf_px,
-            twinkle,
-            milky_way,
-            flags: NIGHT_ON | moon_lit_flag,
-            star_count,
-            body_count,
-            moon_earthshine,
-            moon_maria,
+    pub(crate) fn of(
+        night: Option<&Night>,
+        tint: Option<&NightTint>,
+        star_count: u32,
+        body_count: u32,
+    ) -> Self {
+        let mut out = Self::default();
+        if let Some(n) = night {
+            let time_s = if n.time_s.is_finite() { n.time_s } else { 0.0 };
+            let zero_mag = if n.zero_mag_illuminance.is_finite() {
+                n.zero_mag_illuminance.max(0.0)
+            } else {
+                0.0
+            };
+            let star_gain = if n.star_gain.is_finite() {
+                n.star_gain.max(0.0)
+            } else {
+                0.0
+            };
+            let star_psf_px = if n.star_psf_px.is_finite() {
+                n.star_psf_px.clamp(0.25, 4.0)
+            } else {
+                0.60
+            };
+            let twinkle = if n.twinkle.is_finite() {
+                n.twinkle.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let milky_way = if n.milky_way.is_finite() {
+                n.milky_way.max(0.0)
+            } else {
+                0.0
+            };
+            let (moon_lit_flag, moon_earthshine, moon_maria) = match n.moon_look {
+                BodyLook::Flat => (0u32, 0.0, 0.0),
+                BodyLook::Lit { earthshine, maria } => (
+                    NIGHT_MOON_LIT,
+                    if earthshine.is_finite() {
+                        earthshine.clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
+                    if maria.is_finite() {
+                        maria.clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    },
+                ),
+            };
+            out.cel_col0 = n.celestial_to_world[0];
+            out.time_s = time_s;
+            out.cel_col1 = n.celestial_to_world[1];
+            out.zero_mag_illuminance = zero_mag;
+            out.cel_col2 = n.celestial_to_world[2];
+            out.star_gain = star_gain;
+            out.star_psf_px = star_psf_px;
+            out.twinkle = twinkle;
+            out.milky_way = milky_way;
+            out.flags |= NIGHT_ON | moon_lit_flag;
+            out.star_count = star_count;
+            out.body_count = body_count;
+            out.moon_earthshine = moon_earthshine;
+            out.moon_maria = moon_maria;
         }
+        if let Some(t) = tint {
+            let strength = if t.strength.is_finite() {
+                t.strength.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            if strength > 0.0 {
+                let lo = if t.full_below.is_finite() {
+                    f64::from(t.full_below).max(1e-12)
+                } else {
+                    1e-3
+                };
+                let hi = if t.none_above.is_finite() {
+                    f64::from(t.none_above).max(lo * 1.001)
+                } else {
+                    lo * 10.0
+                };
+                out.flags |= NIGHT_TINT_ON;
+                out.tint_hue = t.unit_hue();
+                out.tint_strength = strength;
+                out.tint_log_lo = lo.log10() as f32;
+                out.tint_log_hi = hi.log10() as f32;
+            }
+        }
+        out
     }
 }
 
@@ -1052,5 +1140,36 @@ mod tests {
                 max: MAX_SKY_BODIES,
             }
         );
+    }
+
+    #[test]
+    fn night_tint_unit_hue_and_f32_luminance_preservation_within_1e5() {
+        let tint = NightTint::default();
+        let h = tint.unit_hue();
+        let yh = 0.2126 * h[0] + 0.7152 * h[1] + 0.0722 * h[2];
+        assert!(
+            (yh - 1.0).abs() < 1e-6,
+            "unit_hue Rec. 709 luminance drifted: {yh}"
+        );
+        let log_lo = tint.full_below.log10();
+        let log_hi = tint.none_above.log10();
+        let ex = 2.0_f32;
+        for i in 0..=40 {
+            let scale = 10.0_f32.powf(-3.0 + (i as f32) * 0.1);
+            let c = [scale * 1.3, scale * 0.9, scale * 0.5];
+            let y_pre = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+            let y_scene = y_pre / ex;
+            let t = ((y_scene.log10() - log_lo) / (log_hi - log_lo)).clamp(0.0, 1.0);
+            let s = t * t * (3.0 - 2.0 * t);
+            let w = tint.strength * (1.0 - s);
+            let out = [
+                c[0] + (y_pre * h[0] - c[0]) * w,
+                c[1] + (y_pre * h[1] - c[1]) * w,
+                c[2] + (y_pre * h[2] - c[2]) * w,
+            ];
+            let y_out = 0.2126 * out[0] + 0.7152 * out[1] + 0.0722 * out[2];
+            let rel = (y_out - y_pre).abs() / y_pre;
+            assert!(rel < 1e-5, "f32 luminance drift {rel:.3e} at scale={scale}");
+        }
     }
 }

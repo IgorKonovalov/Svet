@@ -5,7 +5,8 @@
 
 use super::*;
 use crate::night::{
-    NIGHT_OFFSETS_BASE, Night, NightUniform, SkyBodiesFull, SkyBody, StarCatalog, pack_sky_bodies,
+    NIGHT_OFFSETS_BASE, Night, NightTint, NightUniform, SkyBodiesFull, SkyBody, StarCatalog,
+    pack_sky_bodies,
 };
 
 pub(crate) const NIGHT_WGSL: &str = include_str!("../shaders/night.wgsl");
@@ -13,6 +14,7 @@ pub(crate) const NIGHT_WGSL: &str = include_str!("../shaders/night.wgsl");
 /// The frame's night-sky GPU state.
 pub(super) struct NightState {
     pub(super) night: Option<Night>,
+    pub(super) tint: Option<NightTint>,
     pub(super) uniform: wgpu::Buffer,
     /// Lazily allocated `night_data: array<u32>` holding sky bodies, cube-cell offsets and packed
     /// stars; `None` until the first `set_star_catalog(Some(..))` or non-empty sky bodies.
@@ -47,6 +49,7 @@ impl NightState {
         });
         Self {
             night: None,
+            tint: None,
             uniform,
             data: None,
             placeholder,
@@ -71,7 +74,7 @@ impl NightState {
     /// Bytes occupied by night-sky GPU allocations (`0` while `Night` is `None` and no catalogue
     /// or sky bodies are allocated).
     pub(super) fn bytes(&self) -> u64 {
-        let uni = if self.night.is_some() || self.data.is_some() {
+        let uni = if self.night.is_some() || self.tint.is_some() || self.data.is_some() {
             size_of::<NightUniform>() as u64
         } else {
             0
@@ -80,7 +83,12 @@ impl NightState {
     }
 
     fn write_uniform(&self, queue: &wgpu::Queue) {
-        let u = NightUniform::of(self.night.as_ref(), self.star_count, self.body_count);
+        let u = NightUniform::of(
+            self.night.as_ref(),
+            self.tint.as_ref(),
+            self.star_count,
+            self.body_count,
+        );
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
     }
 
@@ -165,5 +173,13 @@ impl Frame {
         self.night.sync_data(&device, &queue);
         self.night.write_uniform(&queue);
         Ok(())
+    }
+
+    /// Sets the luminance-preserving Purkinje scotopic night tint (ADR-0032), applied in
+    /// `composite.wgsl` after `meter_of` (leaving `AutoExposure` bit-identical) and before
+    /// tone mapping / FSR 2 `HDR` output, or `None` to disable it.
+    pub fn set_night_tint(&mut self, tint: Option<NightTint>) {
+        self.night.tint = tint;
+        self.night.write_uniform(&self.queue);
     }
 }

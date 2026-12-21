@@ -24,6 +24,12 @@ struct NightUniform {
     body_count: u32,
     moon_earthshine: f32,
     moon_maria: f32,
+    tint_hue: vec3<f32>,
+    tint_strength: f32,
+    tint_log_lo: f32,
+    tint_log_hi: f32,
+    _pad_tint0: u32,
+    _pad_tint1: u32,
 };
 
 @group(0) @binding(25) var<uniform> night: NightUniform;
@@ -38,6 +44,33 @@ const MW_GZ: vec3<f32> = vec3<f32>(-0.86766615, -0.19807637, 0.45598378);
 
 fn night_on() -> bool {
     return (night.flags & NIGHT_ON) != 0u;
+}
+
+// Luminance-preserving Purkinje scotopic night tint (`NightTint`, ADR-0032): called right
+// after `meter_of` in `composite.wgsl` (leaving `AutoExposure` bit-identical) and before tone
+// mapping / FSR 2 `HDR` output. Shifts dim pixels smoothly in `log10(Y)` toward unit-luminance
+// `night.tint_hue` while preserving pixel luminance `Y` identically.
+fn apply_night_tint(c: vec3<f32>, ex: f32) -> vec3<f32> {
+    if ((night.flags & NIGHT_TINT_ON) == 0u || night.tint_strength <= 0.0) {
+        return c;
+    }
+    let y_pre = luminance(c);
+    if (y_pre <= 1e-12) {
+        return c;
+    }
+    let y_scene = y_pre / max(ex, 1e-12);
+    let ly = log2(max(y_scene, 1e-12)) * 0.3010299957;
+    let t = clamp(
+        (ly - night.tint_log_lo) / max(night.tint_log_hi - night.tint_log_lo, 1e-6),
+        0.0,
+        1.0,
+    );
+    let s = t * t * (3.0 - 2.0 * t);
+    let w = night.tint_strength * (1.0 - s);
+    if (w <= 0.0) {
+        return c;
+    }
+    return mix(c, y_pre * night.tint_hue, w);
 }
 
 // Sun and moon discs with `Night::moon_look` phase shading when night is active, else flat.

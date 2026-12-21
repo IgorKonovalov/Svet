@@ -586,6 +586,10 @@ impl RenderSettings {
             "a per-frame input: consumer-supplied sky bodies (planets, comets, meteors; ADR-0032)",
         ),
         (
+            "set_night_tint",
+            "a per-frame input: luminance-preserving Purkinje scotopic night tint (ADR-0032)",
+        ),
+        (
             "set_liquid",
             "a per-frame input: the metric Gerstner wave field driven by the app clock (ADR-0029)",
         ),

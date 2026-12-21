@@ -637,6 +637,7 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         c = layer.xyz * ex + t9e5_unpack(textureLoad(transmit_in, px, 0).x) * c;
     }
     let meter = meter_of(c / ex, !rec.found && !is_liq);
+    c = apply_night_tint(c, ex);
     if (HDR_TARGET) {
         if ((params.flags & FLAG_ANY_MARKS) != 0u) {
             let mk = mark_at(px);

@@ -4,7 +4,7 @@
 use super::RunMode;
 use super::flags::Parsing;
 use super::table::{Flag, Section};
-use crate::daylight::{Clock, parse_sun, parse_time};
+use crate::daylight::{Clock, parse_moon_phase, parse_sun, parse_time};
 use crate::outdoor::Spawn;
 use crate::trees::{TreeDensity, Woods};
 
@@ -323,17 +323,6 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
             },
         ),
         Flag::value(
-            &["--moon-radius"],
-            "DEG",
-            "the moon's angular radius in degrees, 0.05 to 10: its disc in the sky and its \
-                 shadows' softness [3]",
-            |p: &mut Parsing, v| {
-                let deg: f32 = v.parse_if(|d: &f32| (0.05..=10.0).contains(d), "0.05 to 10")?;
-                p.args.outdoor.clock.moon_radius = deg.to_radians();
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--sky"],
             "on|off",
             "a sky over the world (svet_render::Sky) [on for --source outdoor and --source ruins, else off]",
@@ -373,6 +362,7 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
             },
         ),
     ];
+    flags.extend(moon_flags());
     flags.extend(tree_flags());
     flags.extend(media_flags());
     flags.extend(sky_light_flags());
@@ -426,6 +416,33 @@ fn vines_flag() -> Flag<Parsing> {
             Ok(())
         },
     )
+}
+
+/// `--moon-radius` and `--moon-phase`.
+fn moon_flags() -> Vec<Flag<Parsing>> {
+    vec![
+        Flag::value(
+            &["--moon-radius"],
+            "DEG",
+            "the moon's angular radius in degrees, 0.05 to 10: its disc in the sky and its \
+                 shadows' softness [3]",
+            |p: &mut Parsing, v| {
+                let deg: f32 = v.parse_if(|d: &f32| (0.05..=10.0).contains(d), "0.05 to 10")?;
+                p.args.outdoor.clock.moon_radius = deg.to_radians();
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--moon-phase"],
+            "DEG",
+            "the moon's phase offset in degrees, 0 to under 360 (0 full, 90 waxing western \
+                 quarter, 180 new, 270 waning quarter); the menu's moon phase entry steps it [0]",
+            |p: &mut Parsing, v| {
+                p.args.outdoor.clock.moon_phase_deg = parse_moon_phase(v.text)?;
+                Ok(())
+            },
+        ),
+    ]
 }
 
 /// `--trees`, `--vines` and `--woods`: the grown forest on the outdoor hills.

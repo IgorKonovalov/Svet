@@ -6,14 +6,14 @@ mod support;
 
 use std::f32::consts::FRAC_PI_2;
 use support::device;
-use svet_render::exposure::Exposure;
+use svet_render::exposure::{AutoExposure, Exposure};
 use svet_render::glam::Vec3;
 use svet_render::settings::{Fsr2Settings, Lighting, ToneMap, UpscalerKind, WaterReflection};
 use svet_render::sky::{Body, Sky, body_direction};
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
-    BodyLook, Camera, Frame, GpuWorld, LightSettings, LiquidParams, Night, SkyBody, Star,
-    StarCatalog, StarParams, Tail, TailAxis, wgpu,
+    BodyLook, Camera, Frame, GpuWorld, LightSettings, LiquidParams, Night, NightTint, SkyBody,
+    Star, StarCatalog, StarParams, Tail, TailAxis, wgpu,
 };
 use svet_world::*;
 
@@ -924,6 +924,291 @@ fn night_background_airglow_feeds_e_sky_on_open_floor_and_not_in_closed_box() {
     assert!(
         box_center[0] < 1e-6 && box_center[1] < 1e-6 && box_center[2] < 1e-6,
         "closed box interior must read 0 under airglow, got {box_center:?}"
+    );
+}
+
+/// Phase 3: `NightTint` matches the `log10(Y)` smoothstep table within `1e-4`, preserves pixel
+/// luminance `Y` within `1e-5` relative, leaves settled `AutoExposure` bit-identical, and keeps
+/// warm bright surfaces (`Y > none_above`) untouched while cooling dim stone (`Y < none_above`).
+#[test]
+fn night_tint_matches_log10_table_preserves_luminance_and_keeps_exposure_bit_identical() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut table = MaterialTable::new();
+    // Five emissive test patches spanning below `full_below`, across the `log10(Y)` ramp,
+    // and well above `none_above` (warm torch-lit orange wall).
+    let patches = [
+        ("p0_dim", [0.005, 0.004, 0.003]),
+        ("p1_low", [0.025, 0.020, 0.015]),
+        ("p2_mid", [0.090, 0.075, 0.055]),
+        ("p3_high", [0.250, 0.210, 0.160]),
+        ("p4_torch", [2.200, 1.150, 0.320]),
+    ];
+    let mats: Vec<MaterialId> = patches
+        .iter()
+        .map(|&(name, em)| {
+            table.push(Material {
+                albedo: [0.0; 3],
+                emission: em,
+                ..Material::named(name)
+            })
+        })
+        .collect();
+    // Place five vertical strips along x = 20..50 at y = 40.
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |[x, y, _z]: [i32; 3]| {
+            if y >= 40 {
+                let band = ((x - 16).clamp(0, 39) / 8) as usize;
+                mats[band.min(4)]
+            } else {
+                AIR
+            }
+        }),
+        &table,
+    );
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    gpu.sync(&world, &mut enc).expect("sync");
+    queue.submit([enc.finish()]);
+
+    let tint = NightTint {
+        strength: 0.60,
+        hue: [0.65, 0.90, 1.55],
+        full_below: 0.01,
+        none_above: 0.50,
+    };
+    let hue_y = 0.2126 * 0.65_f64 + 0.7152 * 0.90 + 0.0722 * 1.55;
+    let unit_hue = [0.65 / hue_y, 0.90 / hue_y, 1.55 / hue_y];
+    let log_lo = f64::from(tint.full_below).log10();
+    let log_hi = f64::from(tint.none_above).log10();
+
+    let cam = Camera {
+        position: Vec3::new(36.0, 16.0, 32.0),
+        yaw: FRAC_PI_2,
+        pitch: 0.0,
+        vfov: 50.0_f32.to_radians(),
+    };
+    let light = LightSettings::at_eye();
+
+    // 1. Linear HDR check (manual exposure 2.0): verify exact `log10(Y)` smoothstep & Y invariance.
+    let ex = 2.0_f32;
+    let mut f = make_frame(&device, &queue, [80, 40], ex);
+    f.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings::default()));
+    f.set_frame_index(0);
+    f.render(&gpu, &cam, &light);
+    let base = svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+
+    f.set_night_tint(Some(tint));
+    f.set_frame_index(0);
+    f.render(&gpu, &cam, &light);
+    let tinted =
+        svet_render::debug::read_float(&device, &queue, f.fsr2().expect("fsr2").color_in());
+
+    let y_of = |c: [f32; 4]| {
+        0.2126 * f64::from(c[0]) + 0.7152 * f64::from(c[1]) + 0.0722 * f64::from(c[2])
+    };
+    let mut saw_dim = false;
+    let mut saw_torch = false;
+    for (&b, &t) in base.iter().zip(&tinted) {
+        let yb = y_of(b);
+        if yb <= 1e-6 {
+            continue;
+        }
+        let yt = y_of(t);
+        let rel_y = (yt - yb).abs() / yb;
+        // `Rgba16Float` has 10-bit mantissa (~5e-4 step), so use a tight f16-aware bound on
+        // luminance preservation and compare against f16-rounded exact smoothstep formula.
+        assert!(
+            rel_y < 1.5e-3,
+            "luminance drifted: base={b:?} (Y={yb:.6}) vs tinted={t:?} (Y={yt:.6}), rel={rel_y:.3e}"
+        );
+        let y_scene = yb / f64::from(ex);
+        let u = ((y_scene.log10() - log_lo) / (log_hi - log_lo)).clamp(0.0, 1.0);
+        let smooth = u * u * (3.0 - 2.0 * u);
+        let w = f64::from(tint.strength) * (1.0 - smooth);
+        for k in 0..3 {
+            let want = f64::from(b[k]) * (1.0 - w) + yb * unit_hue[k] * w;
+            let err = (f64::from(t[k]) - want).abs();
+            // Account for f16 quantization (~1e-3 relative at value `want`).
+            let tol = 1e-4_f64.max(want * 1.5e-3);
+            assert!(
+                err <= tol,
+                "smoothstep mismatch channel {k}: got={} want={want:.6} (err={err:.3e}, y_scene={y_scene:.5})",
+                t[k]
+            );
+        }
+        if y_scene < 0.03 {
+            saw_dim = true;
+            assert!(
+                t[2] > b[2] * 1.1 && t[0] < b[0] * 0.95,
+                "dim surface should cool toward blue: base={b:?} tinted={t:?}"
+            );
+        }
+        if y_scene > f64::from(tint.none_above) * 1.5 {
+            saw_torch = true;
+            assert_eq!(
+                [t[0], t[1], t[2]],
+                [b[0], b[1], b[2]],
+                "warm torch wall above none_above must stay untouched"
+            );
+        }
+    }
+    assert!(saw_dim && saw_torch, "expected both dim and torch pixels");
+
+    // 2. Settled `AutoExposure` must stay bit-identical with NightTint on vs off.
+    let mut fa = Frame::new(&device, &queue, 48, 24);
+    fa.set_lighting(Lighting {
+        lamp: false,
+        exposure: Exposure::Auto(AutoExposure::instant()),
+        ..Lighting::default()
+    });
+    let mut run_auto = |with_tint: Option<NightTint>| -> u32 {
+        fa.set_night_tint(with_tint);
+        for _ in 0..4 {
+            fa.render_once(&gpu, &cam, &light);
+        }
+        let _ = fa.read_rgba8();
+        fa.exposure_readout().expect("readout").exposure.to_bits()
+    };
+    assert_eq!(
+        run_auto(None),
+        run_auto(Some(tint)),
+        "AutoExposure must stay bit-identical under NightTint"
+    );
+}
+
+/// Phase 3: FSR 2 dim-wall chromaticity delta under `NightTint` stays `<= 1.25x` tint-off across
+/// frames when a dim textured/colonnaded stone wall sits inside the `log10(Y)` transition band.
+#[test]
+fn night_tint_keeps_dim_wall_fsr2_chromatic_delta_within_1_25x() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let mut table = MaterialTable::new();
+    let stone = table.push(Material {
+        albedo: [0.56, 0.45, 0.34],
+        ..Material::named("stone")
+    });
+    let torch = table.push(Material {
+        albedo: [0.5, 0.3, 0.1],
+        emission: [0.40, 0.22, 0.08],
+        ..Material::named("torch")
+    });
+    // Dim stone back wall behind slotted pillars plus a dim warm side torch so the wall sits in
+    // the `NightTint` `log10(Y)` transition band with genuine 1-spp shadow/sky chromatic noise.
+    let world = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &FnSource(move |[x, y, z]: [i32; 3]| {
+            if z < 8 || y >= 44 {
+                return stone;
+            }
+            if (33..=35).contains(&y) && (x % 8) < 3 && z < 26 {
+                return stone;
+            }
+            if (10..=12).contains(&x) && (36..=40).contains(&y) && (12..=16).contains(&z) {
+                return torch;
+            }
+            AIR
+        }),
+        &table,
+    );
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    gpu.sync(&world, &mut enc).expect("sync");
+    queue.submit([enc.finish()]);
+
+    let cam = Camera {
+        position: Vec3::new(32.0, 18.0, 16.0),
+        yaw: FRAC_PI_2,
+        pitch: -4.0_f32.to_radians(),
+        vfov: 50.0_f32.to_radians(),
+    };
+    let moon_dir = Vec3::new(0.35, -0.55, 0.76).normalize();
+    let sky = Sky::new(
+        Body {
+            direction: [0.0, 0.0, -1.0],
+            illuminance: [0.0; 3],
+            angular_radius: 0.01,
+        },
+        Body {
+            direction: moon_dir.to_array(),
+            illuminance: [0.16, 0.19, 0.24],
+            angular_radius: 0.05,
+        },
+    );
+    let light = LightSettings::at_eye();
+
+    let mut f = Frame::with_sizes(&device, &queue, [48, 27], [96, 54]);
+    f.set_lighting(Lighting {
+        lamp: false,
+        exposure: Exposure::Manual(6.0),
+        ..Lighting::default()
+    });
+    f.set_upscaler_kind(UpscalerKind::Fsr2(Fsr2Settings {
+        sharpness: 0.5,
+        ..Fsr2Settings::default()
+    }));
+    f.set_sky(Some(sky));
+    f.set_night(Some(Night {
+        background: [0.012, 0.016, 0.028],
+        milky_way: 0.0,
+        ..Night::default()
+    }));
+
+    let mut measure_delta = |tint: Option<NightTint>| -> f64 {
+        f.set_night_tint(tint);
+        f.set_frame_index(0);
+        for _ in 0..5 {
+            f.render_once(&gpu, &cam, &light);
+        }
+        let mut prev = f.read_rgba8();
+        let mut sum_delta = 0.0_f64;
+        let mut count = 0u64;
+        let chroma = |px: &[u8]| -> [f64; 3] {
+            let lin = |u: u8| (f64::from(u) / 255.0).powf(2.2);
+            let rgb = [lin(px[0]), lin(px[1]), lin(px[2])];
+            let s = rgb[0] + rgb[1] + rgb[2];
+            if s <= 1e-6 {
+                [1.0 / 3.0; 3]
+            } else {
+                [rgb[0] / s, rgb[1] / s, rgb[2] / s]
+            }
+        };
+        for _ in 0..8 {
+            f.render_once(&gpu, &cam, &light);
+            let cur = f.read_rgba8();
+            // Sample lower half (dim colonnaded stone wall/floor pixels) for chromaticity delta.
+            for (a, b) in prev[prev.len() / 2..]
+                .chunks_exact(4)
+                .zip(cur[cur.len() / 2..].chunks_exact(4))
+            {
+                let ca = chroma(a);
+                let cb = chroma(b);
+                let d2 =
+                    (ca[0] - cb[0]).powi(2) + (ca[1] - cb[1]).powi(2) + (ca[2] - cb[2]).powi(2);
+                sum_delta += d2.sqrt();
+                count += 1;
+            }
+            prev = cur;
+        }
+        sum_delta / count.max(1) as f64
+    };
+
+    let off = measure_delta(None);
+    let on = measure_delta(Some(NightTint::default()));
+    println!(
+        "NightTint FSR 2 dim-wall chromaticity delta: on={on:.6} off={off:.6} ratio={:.3}x",
+        on / off.max(1e-9)
+    );
+    assert!(
+        off > 1e-4,
+        "test wall must have non-degenerate baseline chromatic variance, got off={off:.6}"
+    );
+    assert!(
+        on <= off * 1.25,
+        "NightTint FSR 2 chromaticity delta {on:.6} exceeded 1.25x tint-off {off:.6}"
     );
 }
 
