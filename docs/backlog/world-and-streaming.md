@@ -70,3 +70,8 @@ What remains after Plan 0123 shipped `svet_world::Curve`: a generic shape-then-s
 
 `persist.rs` and `wire.rs` currently reject spill and op-log files from older format versions. Add pure, deterministic per-version migration functions in `svet-world` tested against committed binary vectors.
 **Pick up:** before `voxel-roguelite` ships player saves or replays that must survive engine upgrades.
+
+## Grown tree trunk detail: branch collars and bark scars (owner, 2026-12-21)
+
+[Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)'s multi-species grown trees model trunks and limbs cleanly at `10 cm`, while close-range junctions can read stark where branches meet the trunk. Thickening branch bases slightly at the parent junction (branch collars) and adding subtle healed branch-scar / birch-eye bark accents inside `svet-world`'s tree grower (reference: `corporateshark/lightweightvk_ai` `79b3cee`) enriches close-up woods with zero shader cost.
+**Pick up:** next grown-forest look polish pass or alongside `5 cm` tree variants.

@@ -52,7 +52,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Thin exterior wall bright floor seam from 8-voxel brick-straddling interpolation](backlog/look-and-light.md#thin-exterior-wall-bright-floor-seam-from-8-voxel-brick-straddling-interpolation-owner-2026-12-21-window-0176) (12-21) — pre-existing `bake::Store` bilinear leak along thin outer church walls (`0176` window)
 - [Projected world-space decals without material-row multiplication](backlog/look-and-light.md#projected-world-space-decals-without-material-row-multiplication-owner-2026-12-19) (12-19) — OBB scorch/blood/crack decal ring in `composite`
 - [Shader `NaN`/`Inf` regression ratchet on lavapipe](backlog/look-and-light.md#shader-naninf-regression-ratchet-on-lavapipe-owner-2026-12-20) (12-20) — degenerate-scene finite-texel gate across HDR, history and output buffers
-- [Far-field contact GTAO with plane-distance bilateral filter](backlog/look-and-light.md#far-field-contact-gtao-with-plane-distance-bilateral-filter-owner-2026-12-19) (12-19) — after Plan 0156 if far cliffs need crease grounding
+- [Far-field contact GTAO with plane-distance bilateral filter](backlog/look-and-light.md#far-field-contact-gtao-with-plane-distance-bilateral-filter-owner-2026-12-19) (12-19, updated 12-21) — half-res (`2x2`) AO + depth-bilateral upsample if far cliffs need crease grounding
 - [Scene look presets and golden-hour atmosphere grade](backlog/look-and-light.md#scene-look-presets-and-golden-hour-atmosphere-grade-archreon-2026-12-01) (12-01) — after Plan 0073 (0154 & 0159 closed)
 - [Fallback mean leaking into entity/glass border pixels](backlog/look-and-light.md#a-fallbacks-mean-can-take-a-store-pixels-light-architect-2026-12-07) (12-07) — only if border tint shows
 - [Narrow far-normal band stalls bake queue](backlog/look-and-light.md#a-narrow-far-normal-band-stalls-the-bake-queue-architect-2026-12-06) (12-06) — next `bake/queue/tiers.rs` touch
@@ -70,7 +70,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Performance and the frame
 
-- [300+ rigid-body / entity scaling: SAH BVH, `WorldBox` cache & off-thread tick](backlog/performance-and-frame.md#300-rigid-body--entity-scaling-sah-bvh-per-brick-worldbox-cache-and-off-thread-solver-owner-2026-12-21-window-0172) (12-21) — binned SAH entity BVH, cached brick `WorldBox` extraction & off-render-thread tick
+- [300+ rigid-body / entity scaling: SAH BVH, `WorldBox` cache & off-thread tick](backlog/performance-and-frame.md#300-rigid-body--entity-scaling-sah-bvh-per-brick-worldbox-cache-and-off-thread-solver-owner-2026-12-21-window-0172) (12-21) — binned SAH entity BVH, swept sun-shadow caster culling, cached brick `WorldBox` extraction & off-render-thread tick
 - [Portable on RENOIR misses 33.3 ms while forest refines](backlog/performance-and-frame.md#portable-on-the-baseline-igpu-misses-its-333-ms-line-while-the-view-loads-renoir-2026-12-16-updated-2026-12-19) (12-16) — settled met `22.8–25.2 ms`; forest refine & `--path outdoor` flight open
 - [GPU device-lost and uncaptured-error handling](backlog/performance-and-frame.md#gpu-device-lost-and-uncaptured-error-handling-owner-2026-12-20) (12-20) — `wgpu` callbacks and typed error recovery in `svet-render` / `svet-app`
 - [Release `overflow-checks` reading in headless crates](backlog/performance-and-frame.md#release-overflow-checks-in-the-headless-crates-one-reading-of-its-cost-owner-2026-12-15) (12-15) — next exclusive timed batch
@@ -100,6 +100,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Rivers and lakes by generation drainage](backlog/world-and-streaming.md#rivers-and-lakes-by-drainage-at-generation-owner-2026-12-02) (12-02) — consumer-side, paired with Water 2
 - [Two-stage world source helper & hot-reloaded terrain params](backlog/world-and-streaming.md#two-stage-world-source-helper-and-hot-reloaded-terrain-parameters-2026-11-19-2026-12-02) (11-19) — live relief tuning
 - [Versioned saves and logs migrated on load](backlog/world-and-streaming.md#versioned-saves-and-logs-migrated-on-load-2026-10-20) (10-20) — before shipped consumer saves
+- [Grown tree trunk detail: branch collars and bark scars](backlog/world-and-streaming.md#grown-tree-trunk-detail-branch-collars-and-bark-scars-owner-2026-12-21) (12-21) — thickened branch junctions & healed bark scars/birch eyes in tree grower
 
 ## Entities
 
@@ -129,6 +130,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Native OS file dialogs for editor export/import and Wayland `.vox` drag-and-drop](backlog/tooling-and-process.md#native-os-file-dialogs-for-editor-exportimport-and-wayland-vox-drag-and-drop-owner-2026-12-21) (12-21) — `rfd` / `xdg-desktop-portal` pickers for `Export trace.json` & `.vox` Import + Wayland/Hyprland drop investigation
 - [Profiler timeline viewport replay](backlog/tooling-and-process.md#profiler-timeline-viewport-replay-owner-2026-12-21) (12-21) — filmstrip thumbnails vs deterministic camera/op-log replay when scrubbing recorded sessions
 - [Two remaining `2026-12-20` weekly soak failures on lavapipe](backlog/tooling-and-process.md#two-remaining-2026-12-20-weekly-soak-failures-on-lavapipe-02ce173b-2026-12-21) (12-21) — `gpu_outdoor` `D+0` ring `1.19 %` vs `1.15 %` & `gpu_wobble` `far +30` rest margin at `02ce173b`
+- [Fixed-width right-aligned HUD and editor timing readouts](backlog/tooling-and-process.md#fixed-width-right-aligned-hud-and-editor-timing-readouts-owner-2026-12-21) (12-21) — stop horizontal jitter in `fps_meter.rs` & editor timing columns during clips
 
 ## Close-review leftovers, by plan
 

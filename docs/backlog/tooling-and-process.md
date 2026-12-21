@@ -113,3 +113,8 @@ The `2026-12-20` Sunday weekly soak (`02ce173b` in `~/Work/svet-soak-logs/2026-1
 - `flythrough::gpu_outdoor flicker::a_fresh_hole_holds_its_value_until_its_light_lands` (`apps/flythrough/tests/gpu_outdoor/flicker.rs:137`): `A dig 1` ring black-over-4-levels at `D+0` read `1.19 %` against `1.15 %` (`+0.04` pp; digs 2 and 3 read `0.00 %` and `0.01 %`).
 - `flythrough::gpu_wobble the_defaults_hold_still_at_rest_and_the_far_holds` (`apps/flythrough/tests/gpu_wobble.rs:1589`): near pairs held (`0.01 % <= 2.5 %`), while `far +30` at rest read `20.91 %` vs `15.05 % + 2` (`fly 180`) and `18.66 %` vs `15.79 % + 2` (`fly 20`) after Plans 0156/0159 moved far shading.
 **Pick up:** next light-stability or soak-hygiene pass (or alongside [Plan 0090](../plans/0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md)).
+
+## Fixed-width right-aligned HUD and editor timing readouts (owner, 2026-12-21)
+
+`apps/flythrough/src/hud/fps_meter.rs` formats `{:.0} fps  max {:.1} ms  avg {:.0} fps` without fixed field widths, so live windows and recorded clips show horizontal HUD jitter whenever figures cross `9 -> 10` or `99 -> 100` (same audit for `svet-editor` glance and profiler timing columns). Pad and right-align timing fields with fixed character widths (and tabular digits in `egui`, reference: `corporateshark/lightweightvk_ai` `4863535`).
+**Pick up:** quick zero-knob UX/clip-recording polish chore ahead of the next showcase capture pass.
