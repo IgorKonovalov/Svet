@@ -1,0 +1,146 @@
+# 0184: Water buoyancy, hydrodynamic drag and shallow-water waves
+
+> **Status:** draft 2026-12-21
+> **Created:** 2026-12-21
+> **Milestone:** M8 and M10 in `docs/roadmap.md`
+> **Related ADRs:** ADR-0135 (proposed), ADR-0029, ADR-0127 (proposed), ADR-0005, ADR-0007, ADR-0076
+> **Runs:** Physics / Look lane right after `v0.100.0` (after Plans 0172 and 0034; verified on `ruins --shot lake` and Plan 0183 `--source beach`)
+
+## TL;DR
+
+Couple [Plan 0172](0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)'s fixed-point rigid bodies and `svet-sim` characters to [Plan 0034](done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)'s `MaterialFlags::LIQUID` water ([ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)): compute deterministic sub-octant Archimedes buoyancy at the submerged centroid `C_b` (`(C_b - C_m) x F_b` hydrostatic righting/capsizing torque), face-projected linear and quadratic hydrodynamic drag, rotational added-mass damping and hydrostatic equilibrium sleeping in `svet-physics`, emit non-authoritative `WaterImpulse` splash/wake events (`+0` wire bytes), and drive a lazy `512 x 512` (`0.15 m` texel, `6.00 MiB`, `+0 B` on dry worlds) toroidal GPU 2D shallow-water wave heightfield (`water_wave.wgsl`) whose depth-shoaling rounds and wakes slow over shallow sandbars, reflect off canyon cliffs and piers, and perturb `hit.wgsl`/`liquid.wgsl` surface normals with `+0` CLI flags and `+0` `RenderSettings` rows.
+
+## Context & decision
+
+Without continuum hydrodynamics and interactive surface waves, `svet-physics` bodies drop straight through `0034` lakes at vacuum free-fall speed (or treat `LIQUID` as solid rock in `svet-sim`), wooden crates never float or self-right, and `liquid.wgsl` shows zero splash rounds, wakes or cliff reflections. Per [ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md), `svet-physics` solves deterministic `i64`/`i128` sub-octant Archimedes buoyancy at `C_b` plus Morison quadratic drag while `svet-render` steps a lazy toroidal `Rg32Float` 2D shallow-water PDE heightfield coupled into `hit.wgsl` bindings `10` and `11` (draft guesses: `512 x 512` at `0.15 m` = `76.8 m` span, `MAX_WATER_IMPULSES = 64`, default water `density = 1000 kg/m^3`).
+
+```mermaid
+flowchart LR
+  subgraph svet_world["svet-world"]
+    LIQ["MaterialFlags::LIQUID\ndensity (kg/m^3)"]
+  end
+  subgraph cpu_sim["svet-physics + svet-sim"]
+    HYDRO["Sub-octant V_sub & C_b\nArchimedes F_b + (C_b - C_m) x F_b\nQuadratic drag + hydro sleep"]
+    WADE["Character wading drag\n& swim lift"]
+    IMP["WaterImpulse sink\n(+0 wire B)"]
+  end
+  subgraph svet_render["svet-render"]
+    SWE["water_wave.wgsl\n512x512 Rg32Float toroidal SWE\nc = sqrt(g*H) + Neumann shore"]
+    HIT["hit.wgsl -> liquid_rec -> liquid.wgsl\nGerstner + grad(eta) normal,\nSnell, Fresnel & glint"]
+  end
+  LIQ --> HYDRO
+  LIQ --> WADE
+  HYDRO --> IMP
+  WADE --> IMP
+  IMP --> SWE
+  LIQ --> SWE
+  SWE --> HIT
+```
+
+## Implementation phases
+
+### Phase 1: Walking skeleton — fixed-point Archimedes buoyancy at `C_b`, hydrodynamic drag and `svet-dst` replay
+- **Owner skill:** dev
+- **What:** Skip `MaterialFlags::LIQUID` in `svet-physics` solid world SAT, default `Material::liquid` `density` to `1000 kg/m^3`, add fixed-point sub-octant Archimedes buoyancy at submerged centroid `C_b` (`(C_b - C_m) x F_b` torque), face-projected linear and quadratic drag, rotational damping, hydrostatic sleep and `WaterImpulse` events in `svet-physics`, and verify replay determinism in `svet-dst`.
+- **Files touched:** `crates/svet-world/src/material.rs`, `crates/svet-assets/src/materials.rs`, `crates/svet-physics/src/{lib,manifold,island,world,hydro}.rs`, `crates/svet-physics/tests/buoyancy.rs`, `crates/svet-dst/src/{world_steps,invariants}.rs`, `crates/svet-dst/tests/physics.rs`
+- **Done when:** `check-determinism.mjs` exits `0`; in `crates/svet-physics/tests/buoyancy.rs` (`< 3 s`), `Material::liquid` defaults `density` to `1000` and world SAT generates `0` solid contacts against `LIQUID`; a `10^3` wooden crate (`600 kg/m^3`) dropped `1.0 m` above `1000 kg/m^3` water decelerates on entry, settles to `60.0 % +- 1.5 %` submerged draft and enters hydrostatic sleep within `300` ticks (`0` active islands, waking in `1` tick on an overlapping `Mode::Carve` flood); a `45 deg`-tilted `16 x 8 x 2` plank (`600 kg/m^3`) self-rights to `< 2 deg` via `(C_b - C_m) x F_b` while an upright `4 x 4 x 16` post capsizes onto its broad side; a submerged `1000 kg/m^3` body drifts `<= 4` `Fixed3` units (`1/64` voxel) over `120` ticks; a `2600 kg/m^3` stone boulder sinks at quadratic-drag terminal speed `< 35 %` of `120`-tick free-fall onto the solid bed; `drain_water_impulses` emits entry/wake impulses at `+0` wire bytes; and `crates/svet-dst/tests/physics.rs` (`< 4 s`) passes `8` seeded `128`-tick liquid runs with `0` `Desync` errors and a pinned vector hash.
+
+### Phase 2: Lazy toroidal GPU 2D shallow-water heightfield (`water_wave.wgsl`) and surface-normal coupling
+- **Owner skill:** dev
+- **What:** Add a lazy `512 x 512` (`0.15 m` texel, `6.00 MiB`) toroidal `Rg32Float` 2D shallow-water heightfield and bathymetry cache in `svet-render` (`water_wave.wgsl`: `WaterImpulse` injection, depth-shoaling `c = sqrt(g * H)` step, solid-shoreline Neumann reflection and border sponge, `+0 B` on dry worlds) and sample `nabla eta` in `hit.wgsl` bindings `10` and `11`.
+- **Files touched:** `crates/svet-render/src/lib.rs`, `crates/svet-render/src/frame/{mod,liquid,water_wave,marcher,pass_specs,pipelines,encode,encode_binds}.rs`, `crates/svet-render/src/shaders/{water_wave,hit}.wgsl`, `crates/svet-render/tests/{gpu_water_waves,gpu_frame,gpu_shader_portability}.rs`, `scripts/check-surface.mjs`
+- **Done when:** `gpu_shader_portability` (`< 1.5 s` on lavapipe, incl. MSL 2.4) passes with `SAMPLED_TEXTURES_NEEDED == 20` and `STORAGE_BUFFERS_NEEDED == 13` unchanged in `device.rs`; in `gpu_water_waves` (`< 8 s` on lavapipe; RTX per-phase), dry worlds allocate `+0 B`, run `0` `"water wave"` dispatches and keep dry goldens byte-identical; a central `WaterImpulse` on a mirror-still `3.0 m` pond radiates an isotropic circular wave crest whose radial slope `|n.xy|` at `r = 3.0 m` agrees across `+-x`/`+-y` within `5 %`, absorbs to `< 1e-4` in the outer `4.0 m` sponge with `0` wrap spikes and `0` `NaN`/`Inf` texels across `dt = 50 ms` multi-substep stress; a `3.0 m`-deep basin propagates its crest `>= 1.8x` farther than a `0.25 m` sandbar over `0.8 s`; and a solid stone pier wall reflects incident waves via Neumann boundary (`|eta| < 1e-4` behind an unbroken wall).
+
+### Phase 3: `svet-sim` wading/swimming, `flythrough` prop archetypes, `gpu_water_waves` tests and rehearsal
+- **Owner skill:** dev
+- **What:** Make `MaterialFlags::LIQUID` passable with wading drag and swim buoyancy in `svet-sim`, feed `Frame::push_water_impulses` from `BodyWorld`, character crossings and hydrostatic dig floods in `apps/flythrough`, add floating wooden crate, self-righting plank and sinking stone boulder to the prop-drop cycle, add `gpu_water_waves` lavapipe tests, and rehearse `live/session1.sh`.
+- **Files touched:** `crates/svet-sim/src/{body,controller}.rs`, `crates/svet-sim/tests/liquid.rs`, `apps/flythrough/logic/src/lib.rs`, `apps/flythrough/src/{edits,entities/,hud/,run/}`, `crates/svet-render/tests/gpu_water_waves.rs`, `docs/plans/logs/0184.md`
+- **Done when:** `crates/svet-sim/tests/liquid.rs` (`< 2 s`) verifies dry-world sweeps stay bit-identical while a character walking into `LIQUID` enters the water instead of walking on its top face, decelerates under deterministic wading drag, rises on submerged swim input and reports surface-crossing events; `apps/flythrough` (`+0` CLI flags, `+0` `RenderSettings` rows) cycles HUD-labelled wooden crate (`600 kg/m^3`), wooden plank (`550 kg/m^3`) and stone boulder (`2600 kg/m^3`) drops, feeds `WaterImpulse`s from rigid bodies, character wading/swimming and shoreline `Mode::Carve`/`Mode::Fill` edits, proves boulder-splash -> perturbed Fresnel reflection in `gpu_water_waves` (`<= 9 s` on lavapipe), and logs the rehearsed sheet and `live/session1.sh` in `docs/plans/logs/0184.md`.
+
+### Phase 4: Owner window on `ruins --shot lake` (and `--source beach`) buoyancy, wakes and shore reflections
+- **Owner skill:** human
+- **What:** Run `live/session1.sh` on Linux in `ruins --shot lake` (and `--source beach --shot shore|lagoon` once Plan 0183 lands), drop wooden crates, tilted planks and stone boulders, wade and swim across shallows, dig flooded channels, and judge floating draft, righting motion, expanding circular rounds, wakes and cliff/pier wave reflections.
+- **Files touched:** `docs/plans/logs/0184.md`
+- **Done when:** The owner confirms natural floating draft and gentle bobbing on wooden crates, metacentric self-righting and drift wakes on tilted planks, realistic splash deceleration, expanding circular rounds and visible refracted sinking on stone boulders, shallow-rim wave compression and solid-cliff/pier wave reflection, and smooth (`<= 16.6 ms`) wading and swimming.
+
+### Phase 5: Lavapipe goldens and NFR §2, §3 and §8 readings
+- **Owner skill:** dev
+- **What:** Apply any Phase 4 hydrodynamic or wave-damping tuning, bless lavapipe water-wave goldens (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`), record 2-pair RTX 3080 (`Floor`, `Rich`) `gpu:water wave` frame-time and lazy VRAM readings plus Ryzen 9 5900HS `64`-body buoyant step medians in `docs/nfr.md` and `docs/nfr/{02-frame-budget,03-memory,08-collision-and-coarse-grids}.md`, and queue RADV RENOIR `Portable`.
+- **Files touched:** `apps/flythrough/tests/gpu_ruins.rs`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/nfr/08-collision-and-coarse-grids.md`, `docs/plans/logs/0184.md`
+- **Done when:** Lavapipe `gpu_water_waves` and `gpu_ruins` pass at `0.0000 %` diff under `SVET_REQUIRE_SOFTWARE_ADAPTER=1` (`<= 9 s` per test); workspace gate and `ci-cheap.mjs` exit `0`; `cargo bench -p svet-physics --bench step` on Ryzen 9 5900HS under exclusive perf lock holds `64` active buoyant bodies `<= 1.75 ms` median and `128` hydrostatically sleeping floating bodies `< 25 us`; and 2-pair RTX 3080 ABBA (`Floor`, `Rich` 1080p `ruins --shot lake`) records `gpu:water wave` p50 `<= 0.15 ms`, total `march GPU` `<= 16.6 ms`, lazy VRAM `+6.00 MiB` liquid / `+0 B` dry, with RADV RENOIR `Portable` 720p queued in `.git/svet-night-queue`.
+
+## Data shapes
+
+```rust
+// illustrative: crates/svet-physics/src/hydro.rs (authoritative step is 100 % i64/i128 fixed-point;
+// WaterImpulse is client-only visual output outside OpLog / World::hash, +0 wire bytes)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WaterImpulse {
+    pub pos_xy_m: [f32; 2],   // world XY impact or bow-wake center in meters
+    pub z_surf_m: f32,        // local liquid surface elevation in meters
+    pub radius_m: f32,        // disturbed footprint radius in meters
+    pub dv_dt_m3_s: f32,      // signed displaced volume rate (+entry splash, -exit trough)
+    pub vel_xy_m_s: [f32; 2], // lateral wake velocity in m/s
+}
+
+// illustrative: crates/svet-render/src/frame/water_wave.rs (lazy on GpuWorld::has_liquid())
+pub const WATER_WAVE_RES: u32 = 512;          // 512 x 512 toroidal ring
+pub const WATER_WAVE_TEXEL_M: f32 = 0.15;     // 76.8 m x 76.8 m around camera XY
+pub const MAX_WATER_IMPULSES: usize = 64;     // 2 KiB per-frame upload slice
+// Textures (6.00 MiB total when active, +0 B on dry worlds):
+//   wave_ping_pong: [Rg32Float; 2]  // (eta_m, v_z_m_s), 2 x 2.00 MiB
+//   wave_bathy:     Rg32Float       // (z_surf_m, depth_H_m; H <= 0 = solid shore), 2.00 MiB
+```
+
+## Budgets
+
+- **`docs/nfr.md` §2 Frame (`Floor` 1080p `<= 16.6 ms`, `Rich` 1080p `<= 16.6 ms` on RTX 3080 Laptop; `Portable` 720p `<= 33.3 ms` on RADV RENOIR):** `"water wave"` (`FRAME_PASSES` slot right before `"hit"`) dispatches `0` workgroups (`0.00 ms`) on dry worlds and `64 x 64` `8 x 8` workgroups (`<= 0.15 ms` target on RTX 3080 `Floor`/`Rich`, `< 0.35 ms` estimate on RADV RENOIR `Portable`) on liquid worlds; `hit.wgsl` adds `4` `Rg32Float` `textureLoad` taps only on pixels that hit a `LIQUID` surface within `38.4 m`. Measured via 2-pair RTX 3080 ABBA (`PassTimer` `gpu:water wave` and `gpu:hit`) on `ruins --shot lake` plus one RADV RENOIR `Portable` night-queue batch.
+- **`docs/nfr.md` §3 Memory (`<= 1.5 GB` misc VRAM):** `+0 B` on dry worlds; `+6.00 MiB` (`6.29 MB`) lazy `Rg32Float` textures plus `2 KiB` impulse buffer on liquid worlds (`547.16 -> 553.45 MB` on `Floor`/`Rich`, `36.9 %` of `1.5 GB`). `SAMPLED_TEXTURES_NEEDED == 20` and `STORAGE_BUFFERS_NEEDED == 13` unchanged (`+0` limit raises).
+- **`docs/nfr.md` §6 Determinism & §8 Collision/physics:** `64` active buoyant colliding bodies in water `<= 1.75 ms` CPU median (`+0.25 ms` over Plan 0172's `1.50 ms` dry 64-body line) and `128` hydrostatically sleeping floating bodies `< 25 us` on Ryzen 9 5900HS via `cargo bench -p svet-physics --bench step`; cross-platform replay hash pinned in `crates/svet-dst/tests/physics.rs`.
+
+## Risks & open questions
+
+- **Fixed-point `i64`/`i128` quadratic drag overflow or velocity reversal on high-speed impact:** `v_cb * |v_cb| * A_proj * rho_fluid` overflows `i64` at terminal fall speeds; accumulate Morison drag in `i128` and clamp the single-tick drag impulse magnitude to `<= 0.85 * M_eff * |v_cb|` so high-speed boulder entry brakes smoothly and never reverses sign.
+- **Discrete-tick bobbing preventing floating sleep:** Sub-voxel `1/256`-unit buoyancy quantization around equilibrium draft could keep floating crates awake forever; add a narrow deadband around zero net hydrostatic force (`|F_b - M g| <= 2` fixed units) once `|lin_vel|` and `|ang_vel|` drop below the hydrostatic sleep floor for `SLEEP_TICKS`.
+- **2D shallow-water PDE CFL blowup on slow frames (`dt >= 33 ms`) or deep pelagic ocean (`H = 40 m` in `apps/atoll`):** Clamp effective phase-speed depth `H_max = 3.0 m` (`c_max = 5.42 m/s`, matching deep-water capillary/short-gravity transition at `0.15 m` grid pitch), clamp frame `dt <= 0.05 s`, and run `1..=4` substeps (`CFL <= 0.60 < 1 / sqrt(2)`) with `NaN`-safe clamp guards.
+- **Multi-elevation water crosstalk (e.g. a flooded cave beneath a lake):** `wave_bathy` stores the top liquid elevation `z_surf_m` per `(x, y)` texel, and `hit.wgsl` applies `grad(eta)` only when `|p_s.z * voxel_size - z_surf_m| < 0.35 m`.
+
+## What this plan does NOT do
+
+- **Multi-tick chunk-scale cellular fluid flow, waterfalls and draining basins:** Active-brick cellular fluid spreading (`Powder`, `Liquid`, `Decay`), sloped river flow vectors, waterfall risers and shoreline surf foam stay in Water 2 (`docs/backlog/look-and-light.md`) and Physics 6 ([ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md), `docs/backlog/world-and-streaming.md`).
+- **Two-way wave-to-body radiation forces or controllable boat vehicles:** Authoritative bodies react to deterministic `svet-world` `LIQUID` columns (`z_liq`), not client GPU `eta` ripples; player-steered oars/sails and character-on-raft riding belong to Physics 4–5 (`docs/backlog/world-and-streaming.md`).
+- **3D breaking-wave silhouettes, spray particles or underwater splash audio:** Surface geometry stays flat voxel faces with perturbed normals ([ADR-0029](../adrs/0029-liquid-surfaces-as-analytic-wave-normals-with-traced-reflection-and-refraction.md)); GPU splash droplets and `svet-audio` splash foley pair with Physics 2 micro-rubble / contact audio (`docs/backlog/world-and-streaming.md`).
+
+## What this removes
+
+- Removes `svet-sim`'s temporary Water 1 rule treating `MaterialFlags::LIQUID` voxels as solid blocking floors (`crates/svet-sim/src/body.rs`), replacing it with liquid passability, wading drag and swim lift, and retires Water 2's placeholder `[Ring; 32]` analytic circle-sprite sketch in favor of the depth-aware 2D shallow-water heightfield.
+
+**Knob growth:** `+0` CLI flags, `+0` `RenderSettings` rows, `+0` `Lighting` fields, `+0` `AutoExposure` fields.
+
+## Amendments
+
+| date | who | phase | what changed |
+|---|---|---|---|
+
+## Implementation log
+
+| phase | owner | state |
+|---|---|---|
+| 1: Walking skeleton — fixed-point Archimedes buoyancy at `C_b`, hydrodynamic drag and `svet-dst` replay | dev | not started |
+| 2: Lazy toroidal GPU 2D shallow-water heightfield (`water_wave.wgsl`) and surface-normal coupling | dev | not started |
+| 3: `svet-sim` wading/swimming, `flythrough` prop archetypes, `gpu_water_waves` tests and rehearsal | dev | not started |
+| 4: Owner window on `ruins --shot lake` (and `--source beach`) buoyancy, wakes and shore reflections | human | not started |
+| 5: Lavapipe goldens and NFR §2, §3 and §8 readings | dev | not started |
+
+### Notes
+
+### Close triggers
+
+- **Public API changed:** `svet_physics::{WaterImpulse, BodyWorld::drain_water_impulses}` (plus default `density = 1000` on `svet_world::Material::liquid`), `svet_sim` liquid passability & wading/swim state, `svet_render::{WaterImpulse, Frame::push_water_impulses, FRAME_PASSES}` (`"water wave"` slot)
+- **Budget readings:** `docs/nfr.md` §2 (`gpu:water wave` & `march GPU` p50 on RTX 3080 `Floor`/`Rich` 1080p `ruins --shot lake` + RADV RENOIR `Portable` night queue), §3 (`+6.00 MiB` lazy liquid VRAM, `+0 B` dry worlds), §6 (`svet-dst` buoyant replay vector), §8 (`64` buoyant active & `128` hydrostatically sleeping bodies on Ryzen 9 5900HS)
+- **Tip check:** pending
+- **Outstanding `human` phases:** Phase 4
+
+## Followups
+
+- Water 2 river flow vectors, waterfall risers and shoreline surf foam in [`docs/backlog/look-and-light.md`](../backlog/look-and-light.md), and Physics 4 character-on-raft riding + Physics 6 [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) cellular fluid spreading in [`docs/backlog/world-and-streaming.md`](../backlog/world-and-streaming.md).
