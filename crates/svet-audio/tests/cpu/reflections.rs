@@ -59,7 +59,7 @@ fn impulse_response(world: &World) -> (Vec<f32>, AcousticTargets) {
     let mut targets = None;
     acoustics.update(
         world,
-        world.materials(),
+        &world.materials(),
         &listener,
         &[(id, center(SOURCE))],
         &mut |cmd| {
@@ -107,7 +107,7 @@ fn the_x_ray_hits_the_face_and_gives_the_1160_sample_tap() {
     let walled = world(|v| (50..60).contains(&v[0]));
     let hits = reflections(
         &walled,
-        walled.materials(),
+        &walled.materials(),
         center(LISTENER),
         &reflection_directions(),
     );
@@ -202,7 +202,7 @@ fn occluded_targets(world: &World) -> AcousticTargets {
     let mut targets = None;
     acoustics.update(
         world,
-        world.materials(),
+        &world.materials(),
         &listener,
         &[(VoiceId(7), center(OCC_SOURCE))],
         &mut |cmd| {
@@ -240,7 +240,7 @@ fn occluded_render(world: &World, freq: f32, on: bool) -> f32 {
     acoustics.set_reflections(on);
     acoustics.update(
         world,
-        world.materials(),
+        &world.materials(),
         &listener,
         &[(id, center(OCC_SOURCE))],
         &mut |cmd| mixer.apply(cmd),
@@ -278,7 +278,7 @@ fn every_tap_carries_the_source_occlusion_multiplier() {
             "wall [{x0}, {x1}): multiplier {} against {multiplier}",
             sent.gain
         );
-        let hits = reflections(&walled, walled.materials(), l, &reflection_directions());
+        let hits = reflections(&walled, &walled.materials(), l, &reflection_directions());
         assert_eq!(
             sent.send, sent.gain,
             "the tail's send is the occlusion multiplier"
@@ -349,7 +349,7 @@ fn with_reflections_off_no_taps_are_sent() {
     let mut sent = Vec::new();
     acoustics.update(
         &walled,
-        walled.materials(),
+        &walled.materials(),
         &Listener {
             position: center(OCC_LISTENER),
             ..Listener::default()
@@ -428,7 +428,7 @@ fn burst_with_wall(solid: impl Fn([i32; 3]) -> bool + Sync) -> (Vec<f32>, usize)
     let mut first_echo = usize::MAX;
     acoustics.update(
         &walled,
-        walled.materials(),
+        &walled.materials(),
         &listener,
         &[(id, source)],
         &mut |cmd| {
@@ -516,7 +516,7 @@ fn reflection_hits_match_the_first_solid_run_of_the_ray() {
     ];
     let (mut worst_d, mut worst_g) = (0u32, 0.0f32);
     for (w, listener, source) in &scenes {
-        let hits = reflections(w, w.materials(), *listener, &reflection_directions());
+        let hits = reflections(w, &w.materials(), *listener, &reflection_directions());
         // The same rays, each walked to the range through every run.
         let range = REFLECTION_RANGE_METERS / MPV;
         let walked = reflection_directions().map(|d| {
@@ -629,7 +629,7 @@ fn a_100_m_cube_returns_the_voice_from_its_walls_after_13_994_frames() {
     let mut targets = None;
     acoustics.update(
         &cube,
-        cube.materials(),
+        &cube.materials(),
         &listener,
         &[(id, at)],
         &mut |cmd| {

@@ -99,8 +99,9 @@ impl World {
             return Ok(DropResult::default());
         }
 
+        let mats = read(&self.materials);
         let mut reader = ChunkReader::new(&map);
-        let mut yields = (yield_below > 0).then(|| Yield::new(yield_below, &self.materials));
+        let mut yields = (yield_below > 0).then(|| Yield::new(yield_below, &mats));
         let dropped = scan_gaps(&snap, &mut reader, &columns, max_drop, yields.as_mut())?;
         if dropped == 0 {
             return Ok(DropResult::default());
@@ -109,8 +110,8 @@ impl World {
         check_landings(&snap, &mut reader, dropped).map_err(EditError::NotResident)?;
 
         let mut out = DropTally {
-            moved: Tally::new(self.materials.len()),
-            crushed: Tally::new(self.materials.len()),
+            moved: Tally::new(mats.len()),
+            crushed: Tally::new(mats.len()),
             touched: BTreeSet::new(),
         };
         let mut compose = Compose::<B>::new(&snap, &|_| false);

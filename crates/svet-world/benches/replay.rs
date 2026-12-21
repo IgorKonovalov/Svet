@@ -40,6 +40,7 @@ fn log_file() -> LogFile {
         ops,
         inputs: InputLog::new(),
         prefabs: PrefabRegistry::new(),
+        materials: Vec::new(),
     }
 }
 

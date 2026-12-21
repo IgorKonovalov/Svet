@@ -130,6 +130,8 @@ pub enum Act {
     CastleShot,
     /// Drops a light at the looked-at surface.
     DropLight,
+    /// Enters or switches 3D wall/surface light placement preview (Analytic or VoxelLamp).
+    LightPicker,
     /// Removes the newest light or walker.
     Remove,
     /// Fires a light along the view ray.
@@ -154,6 +156,8 @@ pub enum Act {
     ClipOn,
     /// Its clip paused or playing.
     ClipPause,
+    /// Selects a named clip on the active entity (Plan 0170 Phase 3 / 0169 UX tweak).
+    ClipSelect,
     /// Plays a knock at the dig point.
     Knock,
     /// Plays a looping pulse.
@@ -378,6 +382,15 @@ pub static ACTIONS: &[Action] = &[
         Act::DropLight,
         [Bind::Key(KEY_DROP)]
     ),
+    Action {
+        binds: &[],
+        label: "place a light",
+        group: Group::Lights,
+        mode: Some(|m, _| m.light_place.map_or("none", |k| k.name()).to_owned()),
+        act: Act::LightPicker,
+        needs: None,
+        range: None,
+    },
     action!(
         "remove the newest",
         Lights,
@@ -391,12 +404,23 @@ pub static ACTIONS: &[Action] = &[
         Act::FireLight,
         [Bind::Key(KEY_FIRE)]
     ),
-    action!(
-        "choose an entity",
-        Entities,
-        Act::Picker,
-        [Bind::Key(KEY_WALKER)]
-    ),
+    Action {
+        binds: &[Bind::Key(KEY_WALKER)],
+        label: "choose an entity",
+        group: Group::Entities,
+        mode: Some(|m, _| {
+            m.walkers
+                .belt
+                .entry()
+                .filter(|_| m.walkers.belt.on)
+                .and_then(|i| m.walkers.library.entries.get(i))
+                .map_or("none", |e| e.name.as_str())
+                .to_owned()
+        }),
+        act: Act::Picker,
+        needs: None,
+        range: None,
+    },
     action!(
         "belt next",
         Entities,
@@ -416,7 +440,23 @@ pub static ACTIONS: &[Action] = &[
         [Bind::Key(KEY_TURN)],
         Some(Needs::Placing)
     ),
-    action!("choose a structure", Structures, Act::StructurePicker, []),
+    Action {
+        binds: &[],
+        label: "choose a structure",
+        group: Group::Structures,
+        mode: Some(|m, _| {
+            m.walkers
+                .belt
+                .structure()
+                .filter(|_| m.walkers.belt.on)
+                .and_then(|j| m.structures.entries.get(j))
+                .map_or("none", |e| e.name.as_str())
+                .to_owned()
+        }),
+        act: Act::StructurePicker,
+        needs: None,
+        range: None,
+    },
     action!(
         "remove aimed entity",
         Entities,
@@ -440,6 +480,27 @@ pub static ACTIONS: &[Action] = &[
         mode: Some(|m, _| format!("eye lights {}", on(!m.walkers.eye_lights_off))),
         act: Act::EyeLights,
         needs: None,
+        range: None,
+    },
+    Action {
+        binds: &[],
+        label: "clip",
+        group: Group::Entities,
+        mode: Some(|m, _| {
+            let w = &m.walkers;
+            let current = w
+                .preview
+                .as_ref()
+                .or_else(|| w.aimed.and_then(|id| w.placed.iter().find(|p| p.id == id)))
+                .or_else(|| w.placed.last())
+                .and_then(|p| {
+                    let loaded = w.library.entries.get(p.entry)?.viewer()?.loaded.as_ref()?;
+                    p.play.clip_name(loaded)
+                });
+            current.unwrap_or("none").to_owned()
+        }),
+        act: Act::ClipSelect,
+        needs: Some(Needs::Placed),
         range: None,
     },
     action!(
@@ -1043,6 +1104,16 @@ pub static TOGGLES: &[Toggle] = &[
             )
         },
         flip: |m, _| m.dig_radius = (m.dig_radius + DIG_STEP).min(DIG_RANGE.1),
+    },
+    Toggle {
+        press: Press::Menu,
+        name: "place as",
+        group: Group::Structures,
+        needs: None,
+        number: None,
+        row: HudRow::Structures,
+        get: |m| format!("place as {}", m.place_as.name()),
+        flip: |m, _| m.place_as = m.place_as.other(),
     },
     Toggle {
         press: Press::Menu,

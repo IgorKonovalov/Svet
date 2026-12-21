@@ -348,9 +348,10 @@ impl World {
     /// The census of every resident clip chunk, by level: index `k - 1` is level `k`.
     pub fn clip_census(&self) -> [ClipCensus; CLIP_LEVELS as usize] {
         let mut out = [ClipCensus::default(); CLIP_LEVELS as usize];
+        let mats = read(&self.materials);
         for at in self.clip_coords() {
             if let Some(chunk) = self.clip(at) {
-                out[usize::from(at.level - 1)].add(&chunk, &self.materials);
+                out[usize::from(at.level - 1)].add(&chunk, &mats);
             }
         }
         out
@@ -361,13 +362,14 @@ impl World {
     pub fn brick_census(&self) -> WorldCensus {
         let mut c = WorldCensus::default();
         let mut scratch = Distinct::default();
+        let mats = read(&self.materials);
         for coord in self.store.coords() {
             let Some(chunk) = self.store.get(coord) else {
                 continue;
             };
             let chunk = read(&chunk);
             for b in chunk.bricks() {
-                c.bricks.add(b, &self.materials, &mut scratch);
+                c.bricks.add(b, &mats, &mut scratch);
             }
         }
         for coord in self.lod_coords() {
@@ -376,7 +378,7 @@ impl World {
             };
             for n in 1..=crate::lod::MIP_LEVELS {
                 for b in mips.level(n) {
-                    c.mip_bricks.add(b, &self.materials, &mut scratch);
+                    c.mip_bricks.add(b, &mats, &mut scratch);
                 }
             }
         }

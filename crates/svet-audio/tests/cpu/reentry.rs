@@ -110,7 +110,7 @@ fn fly(world: &World, full: bool, mix: MixSettings) -> (Vec<f32>, Vec<(usize, Ro
             mixer.apply(Command::SetListener(listener));
             acoustics.update(
                 world,
-                world.materials(),
+                &world.materials(),
                 &listener,
                 &[(id, SOURCE)],
                 &mut |cmd| {

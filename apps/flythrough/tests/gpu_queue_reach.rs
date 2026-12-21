@@ -1312,7 +1312,7 @@ const FLIGHT_ORDER: [i32; 10] = [0, 1, 2, 3, 4, 5, 2, 3, 4, 5];
 /// The samples of `c`'s job at `brick_samples` a brick direction: its listed bricks' distinct
 /// directions times the count, as the queue sizes a job.
 fn job_samples(world: &World, c: [i32; 3], brick_samples: u32) -> u64 {
-    let classes = svet_render::internals::face_classes(world.materials());
+    let classes = svet_render::internals::face_classes(&world.materials());
     let faces = svet_render::internals::list_world_chunk(world, ChunkCoord(c), &classes)
         .expect("the chunk is held");
     faces

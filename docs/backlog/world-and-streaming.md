@@ -44,7 +44,7 @@ From the 2026-12-19 teardown of `voxelize/voxelize` (`packages/core/src/core/wor
 ## A range past 1 km: pixel-footprint clip octaves beyond level 3 (owner, 2026-12-02, 2026-12-08)
 
 Consolidates "A range past 1 km" and "A horizon past 2 km": sizing each clip level's radius to pixel footprint (~17 clip chunks at 1080p vs 22 today) keeps per-octave cost constant so 4 levels reach `~1.5–2 km`, 5 levels `~4.5 km`, and 6 levels `~6 km` (seeing `1.5 km`-relief mountains whole, Plan 0123 Phase 8b). Requires an ADR amending `ADR-0028`, widening `CLIP_LEVELS` (`3 -> 4..6`), `hit_info` level bits and `level_columns`, plus evicting `MeshPool` quads outside `far_limit` or under resident finer chunks (`Plan 0152` followup) to stay inside `docs/nfr.md` §3's VRAM budget.
-**Pick up:** after [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md)'s mountain window judges whether 1 km horizontal reach is too short.
+**Pick up:** after [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md)'s mountain window (or [Plan 0177](../plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md)'s `5 cm` `69 m` West Tower Paris panorama, which runs on `3` clip levels = `512 m` radius / `1.024 km` Île de la Cité span first per [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)) judges whether current horizontal reach is too short.
 
 ## The far field's cut readings (owner, 2026-12-09)
 

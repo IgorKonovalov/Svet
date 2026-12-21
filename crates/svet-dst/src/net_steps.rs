@@ -556,6 +556,7 @@ impl<'a> NetRunner<'a> {
             ops: ops.clone(),
             inputs: self.server.inputs().clone(),
             prefabs: self.server.prefabs().subset(ops.prefab_ids()),
+            materials: self.server.world().appended_materials(),
         }
     }
 

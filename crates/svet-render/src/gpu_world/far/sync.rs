@@ -320,9 +320,7 @@ impl GpuWorld {
         let Some(chunk) = world.clip(at) else {
             return Ok(());
         };
-        if !self.mats.written {
-            self.mats.read(world.materials());
-        }
+        self.mats.sync_flags(&world.materials());
         let entry = match &*chunk {
             ClipChunk::Uniform(m) => free::uniform_entry(world, *m),
             ClipChunk::Cells(ch) => match self.upload_clip_record(ch, enc, st) {

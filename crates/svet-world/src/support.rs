@@ -194,7 +194,7 @@ impl<'g> Cells<'g> {
 /// The anchor rules that need the cell itself: an indestructible dominant material, the
 /// extent's faces, the caller's list (sorted, for a binary search).
 struct AnchorRules<'a> {
-    world: &'a World,
+    materials: std::sync::RwLockReadGuard<'a, crate::material::MaterialTable>,
     /// Inclusive cell bounds of the extent when its faces anchor.
     faces: Option<([i64; 3], [i64; 3])>,
     explicit: Vec<CellCoord>,
@@ -214,14 +214,14 @@ impl<'a> AnchorRules<'a> {
         explicit.sort_unstable();
         explicit.dedup();
         Self {
-            world,
+            materials: read(&world.materials),
             faces,
             explicit,
         }
     }
 
     fn holds(&self, c: CellCoord, cell: CoarseCell) -> bool {
-        self.world.materials.is_indestructible(cell.dominant)
+        self.materials.is_indestructible(cell.dominant)
             || self.faces.is_some_and(|(lo, hi)| {
                 (0..3).any(|k| i64::from(c.0[k]) == lo[k] || i64::from(c.0[k]) == hi[k])
             })
@@ -345,7 +345,7 @@ fn measure(
     world: &World,
     cells: &[CellCoord],
 ) -> (Vec<(MaterialId, u32)>, (VoxelCoord, VoxelCoord)) {
-    let mut tally = Tally::new(world.materials.len());
+    let mut tally = Tally::new(read(&world.materials).len());
     let be = BRICK_EDGE;
     let be64 = i64::from(be);
     let mut i = 0;

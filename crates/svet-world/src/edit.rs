@@ -78,6 +78,16 @@ pub enum EditError {
         /// The parameter out of range.
         what: Field,
     },
+    /// Appending runtime material rows would exceed [`MAX_MATERIALS`](crate::MAX_MATERIALS).
+    /// Nothing was changed (ADR-0125).
+    MaterialCapacity {
+        /// Rows currently in the table.
+        current: u32,
+        /// Rows the caller asked to append.
+        requested: u32,
+        /// Maximum rows the table holds (`MAX_MATERIALS`).
+        limit: u32,
+    },
 }
 
 impl std::fmt::Display for EditError {
@@ -86,6 +96,14 @@ impl std::fmt::Display for EditError {
             Self::NotResident(c) => write!(f, "chunk {:?} is not resident", c.0),
             Self::UnknownPrefab(id) => write!(f, "prefab {id:#018x} is not registered"),
             Self::OutOfRange { what } => write!(f, "{what} out of range"),
+            Self::MaterialCapacity {
+                current,
+                requested,
+                limit,
+            } => write!(
+                f,
+                "cannot append {requested} material rows to {current}; limit is {limit}"
+            ),
         }
     }
 }
@@ -487,8 +505,11 @@ impl World {
         }
 
         let be = i64::from(BRICK_EDGE);
-        let targets = TargetTable::new(op.mode, &self.materials);
-        let mut tally = Tally::new(self.materials.len());
+        let (targets, mat_len) = {
+            let mats = read(&self.materials);
+            (TargetTable::new(op.mode, &mats), mats.len())
+        };
+        let mut tally = Tally::new(mat_len);
         let mut stats = PackedStats::default();
         let mut touched = Vec::new();
         st.at(Stage::Scan);

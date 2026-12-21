@@ -54,7 +54,8 @@ impl World {
         if columns.is_empty() {
             return Ok(RemoveResult::default());
         }
-        let spare = |m: MaterialId| self.materials.is_indestructible(m);
+        let mats = read(&self.materials);
+        let spare = |m: MaterialId| mats.is_indestructible(m);
         let carved = |m: MaterialId| m != AIR && !spare(m);
 
         // Scan every column first, so a non-resident chunk fails the op before any write.
@@ -77,7 +78,7 @@ impl World {
 
         let mut compose = Compose::<B>::new(&snap, &spare);
         // `removed` also holds the bounds of the carved and the rubble voxels.
-        let mut removed = Tally::new(self.materials.len());
+        let mut removed = Tally::new(mats.len());
         let mut touched = BTreeSet::new();
         for (&[cx, cy], zs) in &snap.stacks {
             for &cz in zs {

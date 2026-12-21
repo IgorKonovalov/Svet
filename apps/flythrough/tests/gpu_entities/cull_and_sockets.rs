@@ -270,7 +270,7 @@ fn build_unculled_reference(
         let h = rig
             .frame
             .entity_mirror_mut()
-            .upload_model(&sm, rig.world.materials())
+            .upload_model(&sm, &rig.world.materials())
             .expect("pool room");
         let mut ancestors = Vec::new();
         let mut cur = parent_parts[k].parent;
@@ -408,12 +408,12 @@ fn twenty_eight_part_and_socket_match_unculled_hits_outlines_and_sun_shadows() {
     let h_parent = rig
         .frame
         .entity_mirror_mut()
-        .upload_model(&parent_model, rig.world.materials())
+        .upload_model(&parent_model, &rig.world.materials())
         .expect("pool room");
     let h_child = rig
         .frame
         .entity_mirror_mut()
-        .upload_model(&child_model, rig.world.materials())
+        .upload_model(&child_model, &rig.world.materials())
         .expect("pool room");
 
     let mut set = EntitySet::new();

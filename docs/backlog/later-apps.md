@@ -1,6 +1,6 @@
 # Backlog: Later apps
 
-Editor sculpting tools and `svet-net` M9 multiplayer entries from [`../backlog.md`](../backlog.md). Unscheduled text-compiler (`ADR-0072`) and public website / WebGPU demo entries live in [`../backlog-archive.md`](../backlog-archive.md); showcase videos are taken by [Plan 0146](../plans/0146-a-video-showcase-offline-path-takes.md).
+Editor sculpting tools and `svet-net` M9 multiplayer entries from [`../backlog.md`](../backlog.md) (showcase videos are taken by [Plan 0146](../plans/0146-a-video-showcase-offline-path-takes.md); the `5 cm` Notre-Dame flagship showcase is taken by draft [Plans 0177](../plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)). Unscheduled text-compiler (`ADR-0072`) and public website / WebGPU demo entries live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Layered integer-SDF and noise brushes with surface-paint mode (owner, 2026-12-19)
 
@@ -15,17 +15,17 @@ Interactive voxel authoring tools for `svet-editor` / `flythrough` (zero gamepla
 ## Full editor placing interface and asset browser (owner, 2026-11-18, 2026-12-11)
 
 Remaining multi-round `svet-editor` (`egui`, `ADR-0115`) items after [Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md) and [Plans 0169](../plans/done/0169-editor-smoothness-rmb-focus-hud-and-inspector.md)–[0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md) (which take RMB edit/latch focus, live `.vox` import/asset browser & 3D ghost placement, and the `Profiler` dock tab): 3D viewport transform/snapping gizmos on already-placed entities/lights, clearance/operation preview, and symmetry/copy-as-prefab extraction from world regions.
-**Pick up:** one focused two-day `svet-editor` plan per round after [Plan 0170](../plans/0170-live-vox-import-and-3d-ghost-placement.md), guided by owner interviews.
+**Pick up:** one focused two-day `svet-editor` plan per round after [Plan 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md), guided by owner interviews.
 
 ## Editor setting tooltips and illustrated user manual (owner, 2026-12-20)
 
 Every setting, toggle, slider and action in `svet-editor`'s Inspector and top bar should show a concise hover tooltip explaining what it changes, its units/tradeoffs and any preconditions (sourced directly from `svet-inspect` / `toggles` metadata so tooltips never drift from the code), paired with an extensive `docs/editor.md` guide featuring screenshots, workflow walkthroughs and runnable examples (importing `.vox` assets, placing lights/entities/structures, worldgen contour/A-B overlays, and reading the `Profiler` tab).
-**Pick up:** right after [Plans 0170](../plans/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md) settle the core `svet-editor` UI.
+**Pick up:** right after [Plans 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md) settle the core `svet-editor` UI.
 
 ## Unified editor and engine tool modes and exit UX (owner, 2026-12-20)
 
 Placement and editing modes (entity placement, structure stamping, light placement, carve/dig, and camera flight) grew incrementally and need one coherent, intuitive tool state machine across both `svet-editor` and bare `flythrough`: an explicit active-tool indicator, one consistent unambiguous cancel/exit key inside the viewport, predictable transitions between tools and flight, and clean mode handoffs.
-**Pick up:** dedicated `/architect` interview + focused editor-UX plan right after [Plans 0170](../plans/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md).
+**Pick up:** dedicated `/architect` interview + focused editor-UX plan right after [Plans 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/0171-in-editor-performance-profiler-tab-and-tracy-support.md).
 
 ## Heightmap import and greedy-meshed glTF and OBJ export in svet-assets (owner, 2026-12-19)
 
@@ -68,8 +68,3 @@ Promoted back from [`../backlog-archive.md`](../backlog-archive.md) ("Sculptures
 
 `docs/roadmap.md` reserves `svet-script-lua` (`mlua`) for client-side scripts alongside deterministic Wasm server logic (`svet-script-wasm`), currently deferred until a consumer asks. Adding sandboxed, hot-reloaded Lua hooks for UI, camera, audio triggers and rapid prototyping removes the Rust recompile cycle for modders and designers.
 **Pick up:** when a consumer game, starter template or modding story needs fast client-side iteration without Rust rebuilds.
-
-## Pre-fire Notre-Dame de Paris flagship showcase at 5 cm voxels (owner, 2026-12-20)
-
-Multi-plan flagship `apps/notre-dame` showcase (`World::with_voxel_size(0.05)`, `r_full ~ 32` chunks / `102.4 m`) streaming an Île de la Cité slice (parvis, Seine water, trees, and simplified Paris massing in the far field) around pre-April-2019 Notre-Dame (`~150 x 65 x 100 m`). Covers the full pre-fire vertical cut: nave, double aisles, tribunes, 37 chapels, West Towers and chimera gallery, plus walkable *"La Forêt"* 13th-century oak roof trusses (Fromont & Trentesaux pre-fire survey) beneath the lead roof and Viollet-le-Duc's 1859 *flèche* (`96 m` spire). Built from a clean `MIT OR Apache-2.0` three-layer pipeline: (1) parametric integer rules driven by measured bay/asymmetry tables (Viollet-le-Duc & Lassus plates), (2) rectified public-domain/CC0 pre-fire orthophotos of the West, North and South Rose Windows and *grisaille*/coloured lancets projected behind parametric stone tracery into a 128–256 `TRANSLUCENT` glass palette (`PackedClass::Wide`), and (3) compact in-repo bespoke `.vox` sculpture and furnishing prefabs (West Portals, chimeras, copper apostles, Cavaillé-Coll organ, choir stalls, chandeliers) placed via shared rotated prefabs, paired with sweeping remaining `10 cm` (`DEFAULT_VOXEL_SIZE`) camera/controller defaults in `apps/flythrough`.
-**Pick up:** as a multi-plan flagship track after [Plan 0155](../plans/0155-castle-daylight-glass-haze-shafts-and-interior-light.md), [Plan 0160](../plans/0160-stamped-castle-far-field-and-shared-prefabs.md), [Plan 0173](../plans/0173-opaque-metallic-and-ggx-specular-shading.md), [Plan 0159](../plans/0159-one-forest-grown-trees-and-foliage-normals.md) and [Plan 0034](../plans/0034-water-surface-waves-reflection-refraction-underwater-fog.md) Water 1 land (paired with [diffuse chromatic sky bleed](look-and-light.md#diffuse-chromatic-sky-bleed-and-per-centimetre-optical-thickness-on-translucent-glass-owner-2026-12-20)).

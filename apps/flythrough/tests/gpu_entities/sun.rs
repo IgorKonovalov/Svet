@@ -278,7 +278,7 @@ fn walker_sun_shadow_golden() {
         pitch: -0.35,
         vfov: 1.2,
     };
-    let (model, stride) = library::load_walker_clip(rig.world.materials(), "walk", 10);
+    let (model, stride) = library::load_walker_clip(&rig.world.materials(), "walk", 10);
     let feet = [100.0, 32.0, 2.0];
     let pose = flythrough::viewer::placed(
         &stride,

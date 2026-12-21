@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0131.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0134.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -143,12 +143,15 @@ the status.
 | [0122](0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md) | Direct sun shadows are a unified 3D hierarchical walk with sun-invariant prefiltered normals | accepted 2026-12-20 (Plan 0156), Outcome; supersedes 0079, 0084, 0112 |
 | [0123](0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md) | Per-part leaf culling lifts MAX_PARTS to 32 and sockets pose child entities | accepted 2026-12-20 (Plan 0163), Outcome |
 | [0124](0124-editor-viewport-interaction-is-rmb-fly-with-uv-cropped-resize-and-embedded-hud-suppression.md) | Editor viewport interaction is RMB-fly with a free pointer, UV-cropped resize and embedded HUD suppression | accepted 2026-12-20 (Plan 0169), Outcome |
-| [0125](0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md) | Runtime vox import appends rows to a fixed-capacity material slab without reloading the world | proposed (Plan 0170) |
+| [0125](0125-runtime-vox-import-appends-rows-to-a-fixed-capacity-material-slab-without-reloading-the-world.md) | Runtime vox import appends rows to a fixed-capacity material slab without reloading the world | accepted 2026-12-20 (Plan 0170), Outcome |
 | [0126](0126-svet-editor-hosts-an-in-process-frame-profiler-tab-beside-profiler-tracy.md) | svet-editor hosts an in-process frame profiler tab over PuffinCollector and PassTimer beside profiler-tracy | proposed (Plan 0171) |
 | [0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md) | Engine physics is a three-tier fixed-point solver with compound manifolds, two body lifecycles and GPU micro-rubble | proposed (Plan 0172) |
 | [0128](0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md) | Opaque metallic and GGX specular shading use a dedicated light-pass specular target and Rich glossy reflection march | proposed (Plan 0173) |
 | [0129](0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md) | Near-camera sub-voxel vegetation is a cosmetic toroidal GPU sub-brick pool marched with ray-shear wind | proposed (Plans 0127, 0174) |
 | [0130](0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md) | macOS on Metal is a shipped build and unsigned tester target without a frame-time gate | proposed (Plan 0175) |
+| [0131](0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md) | Metric translucent optical density and baked 6-face chromatic sky tint | proposed (Plans 0176, 0179) |
+| [0132](0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md) | Pull-evaluated 5 cm hybrid cathedral source and shared prefabs | proposed (Plans 0177–0179) |
+| [0133](0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md) | Local participating media use a temporal world-meter froxel volume with bounded game-writable emitters | proposed (Plans 0180–0181) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded

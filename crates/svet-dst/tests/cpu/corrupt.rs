@@ -45,10 +45,10 @@ macro_rules! seeds {
 }
 
 seeds!(
-    corrupt_seed_0 = 0 => (76_466, (48, [8, 0, 1, 0], 39), [27, 69]),
-    corrupt_seed_1 = 1 => (76_344, (41, [8, 1, 0, 0], 46), [33, 63]),
-    corrupt_seed_2 = 2 => (72_464, (59, [7, 0, 1, 0], 29), [24, 72]),
-    corrupt_seed_3 = 3 => (46_827, (49, [9, 0, 0, 0], 38), [27, 69]),
+    corrupt_seed_0 = 0 => (76_470, (46, [7, 0, 1, 0], 42), [27, 69]),
+    corrupt_seed_1 = 1 => (76_348, (38, [8, 1, 0, 0], 49), [33, 63]),
+    corrupt_seed_2 = 2 => (72_468, (60, [7, 0, 1, 0], 28), [24, 72]),
+    corrupt_seed_3 = 3 => (46_831, (51, [10, 0, 0, 0], 35), [27, 69]),
 );
 
 /// Each kind of damage changes the bytes as its line says, and a cut is always shorter.

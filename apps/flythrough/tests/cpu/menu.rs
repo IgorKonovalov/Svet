@@ -110,7 +110,7 @@ fn the_tree_prints_live_values() {
     for (label, value) in [
         ("clear box", "clear box on"),
         ("structure scale", "structure scale 1"),
-        ("choose a structure", "-"),
+        ("choose a structure", "none"),
     ] {
         let row = tree_row(&tree, "structures", label);
         assert!(row.contains(&format!(" {value} ")), "{row}");
@@ -687,7 +687,13 @@ fn every_menu_only_entry_is_reached_by_its_words() {
     m.sky = true;
     m.shaders = "watching shaders".to_owned();
     let _ = m.lights.drop_at(false, [0.0; 3], [1.0, 0.0, 0.0], None);
-    let v = full_view();
+    let _ = m.walkers.place_prop(
+        "dummy".to_owned(),
+        std::sync::Arc::new(flythrough::structures::frame_model([1, 1, 1], 1)),
+        [0, 0, 0],
+    );
+    let mut v = full_view();
+    v.placed = true;
     let keys: Vec<KeyCode> = flythrough::hud::menu::all_keys();
     for e in entries().filter(|e| e.keys().is_empty()) {
         let mut menu = Menu::default();

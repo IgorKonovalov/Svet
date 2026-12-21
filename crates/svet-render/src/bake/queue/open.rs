@@ -60,7 +60,7 @@ impl BakeQueue {
         } else {
             QUEUE_CHECKS
         };
-        let classes = self.classes(run.world.materials());
+        let classes = self.classes(&run.world.materials());
         let lr = gpu.light_radius();
         // Tiered (the distance order, the score's tier): class 1 (refinement) is opened only by
         // an opening that found no class 0 candidate ready, so every chunk with no block that
@@ -715,7 +715,7 @@ impl BakeQueue {
         view: &QueueView,
     ) -> ListingCensus {
         let t = stopwatch();
-        let classes = self.classes(world.materials());
+        let classes = self.classes(&world.materials());
         let mut chunks: Vec<[i32; 3]> = self.pool.keys().copied().collect();
         chunks.extend(self.lp.chunks().map(|c| c.0));
         chunks.sort_unstable();

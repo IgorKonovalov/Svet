@@ -1128,7 +1128,7 @@ fn composite_precomputed_open_cam_and_flag_any_marks() {
     let model = Arc::new(Model::new(vec![part]).expect("one part"));
     let handle = frame
         .entity_mirror_mut()
-        .upload_model(&model, world.materials())
+        .upload_model(&model, &world.materials())
         .expect("upload model");
     let mut set = EntitySet::new();
     let mut pose = Pose::rest(&model);

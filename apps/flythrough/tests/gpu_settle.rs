@@ -147,9 +147,8 @@ fn the_rig_reads_the_default_look() {
             flythrough::DEFAULT_LIGHT_WEIGHTS
         )
     );
-    let ore = level
-        .world
-        .materials()
+    let mats = level.world.materials();
+    let ore = mats
         .get(flythrough::cave::ORE)
         .expect("the level's table has the ore row");
     assert_eq!(ore.emission, flythrough::ORE_EMISSION);

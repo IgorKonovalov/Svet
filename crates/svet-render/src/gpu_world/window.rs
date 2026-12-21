@@ -541,17 +541,18 @@ impl GpuWorld {
     /// a new full record with a slot image held for it ([`GpuWorld::image_need`]) is not sized:
     /// the image's counts are its size. Returns the error of the first deferral, if any.
     pub(super) fn select(&mut self, world: &World, st: &mut SyncStats) -> Option<GpuWorldError> {
-        if !self.mats.written {
-            // The flags the upload packs under, read before the first sync's sizes: a size and
-            // an image's key are both taken under them.
-            self.mats.read(world.materials());
-        }
+        let mats = world.materials();
+        self.mats.sync_flags(&mats);
         let budget = self.cfg.sync_budget_bytes;
         // Writes that happen whatever is chosen count against the budget first.
         let mut bytes = self.window.table_changed.len() as u64 * 4;
-        if !self.mats.written {
-            bytes += (world.materials().len() * MATERIAL_FLOATS * 4) as u64;
-        }
+        let pending_rows = if !self.mats.written {
+            mats.len()
+        } else {
+            mats.len().saturating_sub(self.mats.rows as usize)
+        };
+        bytes += (pending_rows * MATERIAL_FLOATS * 4) as u64;
+        drop(mats);
         self.window.selected.clear();
         self.window.stale.clear();
         let mut fit = Fit::new(self);

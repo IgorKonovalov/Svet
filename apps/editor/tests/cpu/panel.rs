@@ -549,6 +549,7 @@ fn external_inspect_app_embeds_editor_without_flythrough() {
                 toolbar: &["torch"],
                 wheel: &[],
                 menus: &[("Run", &[])],
+                placement: &[],
                 fixed_keys: &[("F", "toggle torch")],
             }
         }
@@ -1349,6 +1350,7 @@ fn embedded_flag_viewport_pills_and_pure_f11() {
                 toolbar: &["mode"],
                 wheel: &["slot next"],
                 menus: &[],
+                placement: &[],
                 fixed_keys: &[],
             }
         }
@@ -1365,8 +1367,8 @@ fn embedded_flag_viewport_pills_and_pure_f11() {
         "Editor::new must call set_embedded(true)"
     );
     editor.init_layout_for(surface);
-    // Frame 0 refreshes tree; Frame 1 draws the 2 viewport pills (top-right timing + bottom
-    // belt bar; top-left toolbar pill removed in Phase 4b so toolbar controls live only in the top bar).
+    // Frame 0 refreshes tree; Frame 1 draws the 1 idle viewport pill (top-right timing;
+    // bottom belt pill was removed in Plan 0170 Phase 3 in favour of the contextual placement bar).
     editor.step_ui_cpu(
         raw_input(surface, 1.0, 0.0, Vec::new()),
         surface,
@@ -1377,7 +1379,7 @@ fn embedded_flag_viewport_pills_and_pure_f11() {
         surface,
         1.0 / 60.0,
     );
-    assert_eq!(editor.pill_rects().len(), 2);
+    assert_eq!(editor.pill_rects().len(), 1);
     assert!(editor.timing_pill_rect().is_some());
     assert!(editor.gizmo_rect().is_some());
     // Ensure no two viewport pills overlap, and clicking any pill never focuses/grabs viewport.
@@ -1426,7 +1428,7 @@ fn embedded_flag_viewport_pills_and_pure_f11() {
         surface,
         1.0 / 60.0,
     );
-    assert_eq!(editor.pill_rects().len(), 2);
+    assert_eq!(editor.pill_rects().len(), 1);
 }
 
 /// Plan 0169 Phase 4: dragging a ranged `Number` slider or picking a `ComboBox` choice sends
