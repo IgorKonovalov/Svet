@@ -1,6 +1,6 @@
 # 0176: Five-centimetre world readiness and chromatic sky bleed
 
-> **Status:** in-progress, 2026-12-21
+> **Status:** done, 2026-12-21 (closed: all 5 phases met, ADR-0131 accepted, lavapipe workspace gate 2287/2287 + wasm + sole 7/7 + area soak pass)
 > **Created:** 2026-12-20
 > **Milestone:** M2, M3 and M10 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0131, ADR-0005, ADR-0046, ADR-0070, ADR-0108, ADR-0121, ADR-0122
@@ -8,11 +8,11 @@
 
 ## TL;DR
 
-Make `5 cm` voxel worlds (`World::with_voxel_size(0.05)`) first-class across `svet-sim`, `svet-render`, `svet-runtime` and `apps/flythrough` while keeping every `10 cm` (`World::DEFAULT_VOXEL_SIZE`) path bit-identical, and land [ADR-0131](../adrs/0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md): normalize `TRANSLUCENT` `glass_tint` optical density and `translucent_layers` to physical centimetres, delete retired `ADR-0079` key-bake words, and pack 6-face `R3G4B3` chromatic sky-transmittance tints into `bake::Store` (`+0 B` record size) so sunless north-facing stained glass bleeds cobalt, violet and ruby sky light onto interior stone (`+0` knobs).
+Make `5 cm` voxel worlds (`World::with_voxel_size(0.05)`) first-class across `svet-sim`, `svet-render`, `svet-runtime` and `apps/flythrough` while keeping every `10 cm` (`World::DEFAULT_VOXEL_SIZE`) path bit-identical, and land [ADR-0131](../../adrs/0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md): normalize `TRANSLUCENT` `glass_tint` optical density and `translucent_layers` to physical centimetres, delete retired `ADR-0079` key-bake words, and pack 6-face `R3G4B3` chromatic sky-transmittance tints into `bake::Store` (`+0 B` record size) so sunless north-facing stained glass bleeds cobalt, violet and ruby sky light onto interior stone (`+0` knobs).
 
 ## Context & decision
 
-`World::with_voxel_size` already feeds `GpuWorld::voxel_size`, Hillaire sky/aerial distances, `svet-audio` and `LightSettings::headlamp_for`, yet `svet-sim` defaults, `sky_light.wgsl` ray-length constants (`SKY_RAY_VOXELS = 512` = only `25.6 m` at `5 cm`, shorter than a `33 m` cathedral vault), `probes.rs` defaults and `apps/flythrough` movement/HUD/light constants still hardcode `0.10 m`. Meanwhile `ADR-0121` counts `glass_tint` in voxels and bakes scalar sky visibility. Per [ADR-0131](../adrs/0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md), we sweep metric `voxel_size` scaling across engine and testbed defaults, normalize `glass_tint` by `voxel_size / 0.10`, and repurpose dead `KEY_WORD` (`r[9..11]`) in `bake::Store` for 6-face chromatic sky bleed.
+`World::with_voxel_size` already feeds `GpuWorld::voxel_size`, Hillaire sky/aerial distances, `svet-audio` and `LightSettings::headlamp_for`, yet `svet-sim` defaults, `sky_light.wgsl` ray-length constants (`SKY_RAY_VOXELS = 512` = only `25.6 m` at `5 cm`, shorter than a `33 m` cathedral vault), `probes.rs` defaults and `apps/flythrough` movement/HUD/light constants still hardcode `0.10 m`. Meanwhile `ADR-0121` counts `glass_tint` in voxels and bakes scalar sky visibility. Per [ADR-0131](../../adrs/0131-metric-translucent-optical-density-and-baked-chromatic-sky-tint.md), we sweep metric `voxel_size` scaling across engine and testbed defaults, normalize `glass_tint` by `voxel_size / 0.10`, and repurpose dead `KEY_WORD` (`r[9..11]`) in `bake::Store` for 6-face chromatic sky bleed.
 
 ## Implementation phases
 
