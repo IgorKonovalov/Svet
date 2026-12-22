@@ -10,6 +10,7 @@ import {
   batchOf,
   candidateOf,
   candidateUnits,
+  commandsOf,
   mergeFlags,
   CELL,
   CELL_LEVEL,
@@ -23,6 +24,8 @@ import {
   relPosix,
   REQUIRED,
   ROOT,
+  selectIds,
+  TAKE_REQUIRED,
   validate,
   verdict,
 } from "./shoot-images.mjs";
@@ -61,7 +64,8 @@ test("the committed manifest parses and validates", () => {
   const m = readManifest(path.join(ROOT, MANIFEST));
   assert.deepEqual(validate(m), []);
   for (const [id, e] of Object.entries(m.shots)) {
-    for (const f of REQUIRED) assert.ok(e[f] !== undefined, `${id} has ${f}`);
+    const req = e.kind === "take" ? TAKE_REQUIRED : REQUIRED;
+    for (const f of req) assert.ok(e[f] !== undefined, `${id} has ${f}`);
   }
   for (const [file, why] of Object.entries(m.frozen)) {
     assert.ok(typeof why === "string" && why.length > 0, `${file} says why it is frozen`);
@@ -70,7 +74,10 @@ test("the committed manifest parses and validates", () => {
 
 test("the manifest names every image file under docs/images, as an entry or frozen", () => {
   const m = readManifest(path.join(ROOT, MANIFEST));
-  const named = new Set([...Object.values(m.shots).map((e) => e.file), ...Object.keys(m.frozen)]);
+  const named = new Set([
+    ...Object.values(m.shots).filter((e) => e.kind !== "take").map((e) => e.file),
+    ...Object.keys(m.frozen),
+  ]);
   const dir = path.join(ROOT, "docs/images");
   const walk = (d) =>
     fs.readdirSync(d, { withFileTypes: true }).flatMap((x) =>
@@ -164,9 +171,10 @@ test("the CLI prints an entry of a manifest file and refuses an unknown one", ()
 
 test("parseCli reads the options and refuses an unknown one", () => {
   assert.deepEqual(parseCli(["--only", "a,b", "--check", "--no-build"]), {
-    only: ["a", "b"], print: null, check: true, build: false, manifest: MANIFEST, help: false, batch: null,
+    only: ["a", "b"], print: null, check: true, takes: false, build: false, manifest: MANIFEST, help: false, batch: null,
     candidates: false, candidate: null,
   });
+  assert.equal(parseCli(["--takes"]).takes, true);
   assert.equal(parseCli(["--print", "x", "--candidate", "3"]).candidate, 3);
   assert.equal(parseCli(["--candidates"]).candidates, true);
   assert.throws(() => parseCli(["--bogus"]), /unknown option --bogus/);
@@ -174,6 +182,8 @@ test("parseCli reads the options and refuses an unknown one", () => {
   assert.throws(() => parseCli(["--candidate", "2"]), /--candidate goes with --print/);
   assert.throws(() => parseCli(["--print", "x", "--candidate", "10"]), /not 1 to 9/);
   assert.throws(() => parseCli(["--candidates", "--check"]), /two runs/);
+  assert.throws(() => parseCli(["--takes", "--check"]), /two runs/);
+  assert.throws(() => parseCli(["--takes", "--candidates"]), /two runs/);
 });
 
 const WITH_CANDIDATES = {
@@ -354,4 +364,52 @@ test("verdict: an unjudged entry prints its share and never counts; a judged one
   // A draft with no tolerance fails unread.
   assert.deepEqual(verdict({ ...still, tolerance: null, draft: true }, null),
     { fails: true, unjudged: false, text: "; no tolerance (a draft whose noise set is not read)" });
+});
+
+const TAKE_ENTRY = {
+  kind: "take",
+  source: "flythrough",
+  seed: 1,
+  flags: ["--headless", "--profile", "rich", "--render", "3840x2160", "--source", "ruins", "--time", "09:00", "--path", "ruins-canyon"],
+  crf: 16,
+  width: 1920,
+  note: "showcase take fixture",
+};
+
+test("take entries validate, derive --take and record-clip.sh commands, and are skipped outside --takes", () => {
+  const m = { shots: { ...FIXTURE.shots, "take-ruins-canyon": TAKE_ENTRY } };
+  assert.deepEqual(validate(m), []);
+
+  // Derived commands for a take entry: flythrough --take + record-clip.sh --input ... --format mp4 --fps 60 --width 1920 --crf 16
+  const c = commandsOf("take-ruins-canyon", TAKE_ENTRY, { date: "2026-12-22", outRoot: "/tmp/showcase" });
+  assert.equal(c.dir, "target/shots/takes/take-ruins-canyon");
+  assert.equal(c.out, "/tmp/showcase/2026-12-22/take-ruins-canyon.mp4");
+  const lines = printLines("take-ruins-canyon", TAKE_ENTRY, null, { date: "2026-12-22", outRoot: "/tmp/showcase" });
+  assert.match(
+    lines[2],
+    /target\/release\/flythrough --headless --profile rich --render 3840x2160 --source ruins --time 09:00 --path ruins-canyon --seed 1 --take target\/shots\/takes\/take-ruins-canyon$/,
+  );
+  assert.equal(
+    lines[3],
+    "bash scripts/record-clip.sh --input target/shots/takes/take-ruins-canyon --format mp4 --fps 60 --width 1920 --crf 16 --out /tmp/showcase/2026-12-22/take-ruins-canyon",
+  );
+
+  // Default shoots, --candidates and --check skip take entries; --takes picks only takes.
+  assert.deepEqual(selectIds(m, parseCli([])), ["still", "loop-a", "spin"]);
+  assert.deepEqual(selectIds(m, parseCli(["--check"])), ["still", "loop-a", "spin"]);
+  assert.deepEqual(selectIds(m, parseCli(["--candidates"])), ["still", "loop-a", "spin"]);
+  assert.deepEqual(selectIds(m, parseCli(["--takes"])), ["take-ruins-canyon"]);
+  assert.deepEqual(selectIds(m, parseCli(["--takes", "--only", "take-ruins-canyon"])), ["take-ruins-canyon"]);
+
+  // Validation catches missing --path, forbidden --take flag, and bad crf.
+  const bad = {
+    shots: {
+      t: { ...TAKE_ENTRY, flags: ["--headless", "--take", "x"], crf: 99 },
+    },
+  };
+  assert.deepEqual(validate(bad), [
+    "t: flags name --take, which the script adds",
+    "t: a take entry names --path",
+    "t: crf is not 0..51",
+  ]);
 });

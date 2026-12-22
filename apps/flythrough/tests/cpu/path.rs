@@ -9,8 +9,8 @@ use flythrough::cave::CaveSource;
 use flythrough::outdoor::{OutdoorSource, Spawn};
 use flythrough::path::{
     CASTLE, CASTLE_SUN, CAVE, CameraPath, Controls, Drive, FAR_WAIT_MAX_S, Keyframe, OUTDOOR,
-    PATH_SEED, PATHS, PathMode, PathPlayer, RUINS, SHOWCASE, Scene, TesterAction, TesterInput,
-    WOODS, far_wait_over, key, tester_action,
+    PATH_SEED, PATHS, PathMode, PathPlayer, RUINS, SHOWCASE, Scene, TAKES, TesterAction,
+    TesterInput, WOODS, far_wait_over, key, tester_action,
 };
 use flythrough::report::{Recorder, RunReport, json};
 use flythrough::showcase::ShowcaseSource;
@@ -317,6 +317,143 @@ fn the_ruins_path_flies_in_air() {
         "the ruins path meets the world:\n{}",
         bad.join("\n")
     );
+}
+
+/// Plan 0146 Phase 2: every showcase take path in [`TAKES`] is named by `CameraPath::named`
+/// and flies in air (every key and every quarter-second sample with 1 m axial clearance)
+/// against its scene at [`PATH_SEED`].
+#[test]
+fn every_take_flies_in_air() {
+    let names: Vec<&str> = TAKES.iter().map(|t| t.name).collect();
+    assert_eq!(
+        names,
+        [
+            "ruins-canyon",
+            "ruins-overlook",
+            "woods-edge",
+            "castle-nave",
+            "ruins-night",
+            "showcase-crystals",
+            "entities-hills",
+            "castle-close",
+        ]
+    );
+    for take in TAKES {
+        assert_eq!(CameraPath::named(take.name), Some(take), "{}", take.name);
+        assert!(take.duration_s() > 0.0, "{}", take.name);
+    }
+
+    let check_chunked =
+        |src: &dyn WorldSource, take: &CameraPath, chunks: &RefCell<HashMap<ChunkCoord, Chunk>>| {
+            let bad = rock_on(take, |p| {
+                let v = VoxelCoord(p);
+                let mut chunks = chunks.borrow_mut();
+                let c = chunks.entry(v.chunk()).or_insert_with(|| {
+                    let mut c = Chunk::default();
+                    src.chunk(v.chunk(), &mut c);
+                    c
+                });
+                c.brick(v.brick_slot()).get(v.index_in_brick())
+            });
+            assert!(
+                bad.is_empty(),
+                "take {} meets solid voxels:\n{}",
+                take.name,
+                bad.join("\n")
+            );
+        };
+
+    std::thread::scope(|s| {
+        let h_show = s.spawn(|| {
+            let showcase_src = ShowcaseSource::new(PATH_SEED);
+            for take in TAKES.iter().filter(|t| t.scene == Scene::Showcase) {
+                let bad = rock_on(take, |p| showcase_src.material(p));
+                assert!(
+                    bad.is_empty(),
+                    "take {} meets solid voxels:\n{}",
+                    take.name,
+                    bad.join("\n")
+                );
+            }
+        });
+
+        let h_ruins = s.spawn(|| {
+            let ruins_src = ruins::vegetated(ruins::RuinsSource::standalone(PATH_SEED));
+            let ruins_chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
+            for take in TAKES.iter().filter(|t| t.scene == Scene::Ruins) {
+                check_chunked(&ruins_src, take, &ruins_chunks);
+            }
+        });
+
+        let h_forest = s.spawn(|| {
+            let outdoor_src = flythrough::test_support::grown_set::forest(
+                OutdoorSource::new(PATH_SEED),
+                TreeDensity::Sparse,
+            );
+            let outdoor_chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
+            for take in TAKES.iter().filter(|t| t.scene == Scene::Outdoor) {
+                check_chunked(&outdoor_src, take, &outdoor_chunks);
+            }
+
+            let built = flythrough::test_support::grown_set::classes(PATH_SEED, true);
+            let woods_src = ForestSource::woods_built(
+                OutdoorSource::new(PATH_SEED),
+                TreeDensity::Sparse,
+                Woods::Biomes,
+                built,
+                Vec::new(),
+            );
+            let woods_chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
+            for take in TAKES.iter().filter(|t| t.scene == Scene::Woods) {
+                check_chunked(&woods_src, take, &woods_chunks);
+            }
+        });
+
+        let h_castle = s.spawn(|| {
+            let castle_takes: Vec<&CameraPath> = TAKES
+                .iter()
+                .filter(|t| t.scene == Scene::CastleSun)
+                .collect();
+            if castle_takes.is_empty() {
+                return;
+            }
+            let hills = OutdoorSource::new(PATH_SEED);
+            let site = castle::Site::hills(|x, y| hills.height(x, y));
+            let (mut lo, mut hi) = ([i32::MAX; 3], [i32::MIN; 3]);
+            for take in &castle_takes {
+                for k in take.keys {
+                    for a in 0..3 {
+                        lo[a] = lo[a].min(k.eye[a].floor() as i32 - 2 * CLEARANCE);
+                        hi[a] = hi[a].max(k.eye[a].floor() as i32 + 2 * CLEARANCE + 1);
+                    }
+                }
+            }
+            let table = flythrough::outdoor_castle_materials();
+            let stone = castle::stone_row(&table).expect("the castle's rows");
+            let file = castle::fortress_vox_where(site.fortress, 4, site.tiles_meeting(lo, hi));
+            let placements =
+                castle::castle_prefabs_on(&file, &site, stone).expect("every index is mapped");
+            let (clo, chi) = site.clear_box();
+            let built = flythrough::test_support::grown_set::classes(PATH_SEED, true);
+            let forest = ForestSource::woods_built_excluding(
+                hills,
+                TreeDensity::Sparse,
+                Woods::default(),
+                built,
+                Vec::new(),
+                Some(([clo[0], clo[1]], [chi[0], chi[1]])),
+            );
+            let src = flythrough::castle_stamped(forest, &site, stone, placements);
+            let castle_chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
+            for take in castle_takes {
+                check_chunked(&src, take, &castle_chunks);
+            }
+        });
+
+        for h in [h_show, h_ruins, h_forest, h_castle] {
+            h.join().expect("take air check thread");
+        }
+    });
 }
 
 /// The outdoor path flies 60 to 75 s, the cave path's scale.

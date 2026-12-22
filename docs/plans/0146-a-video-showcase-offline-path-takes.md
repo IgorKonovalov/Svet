@@ -265,8 +265,8 @@ field.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the take, walking skeleton | dev | done | |
-| 2: the shot paths and the take entries | dev | not started | |
+| 1: the take, walking skeleton | dev | done | 4c8e9bec |
+| 2: the shot paths and the take entries | dev | done | |
 | 3: the owner's edit of the script | human | not started | |
 | 4: the takes, recordings and owed figures | dev | not started | |
 | 5: the owner's verdict | human | not started | |

@@ -14,6 +14,8 @@
 #   --colors N        the GIF palette's colours, 2 to 256 [192]
 #   --crf N           the MP4's quality, lower is better [20]
 #   --input PATH      encode PATH (a directory of frame-*.png, or a video) instead of rendering
+#   --audio           keep and encode the input's audio track as AAC (`-c:a aac`) instead of `-an`
+#   --dry-run         print the ffmpeg encode command(s) without running them
 #   --no-build        run the example as already built
 #   -h, --help        print this and exit
 #
@@ -30,7 +32,7 @@ usage() {
   sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
 }
 
-out="" format="gif" width=640 fps=25 crop="" colors=192 crf=20 input="" build=1
+out="" format="gif" width=640 fps=25 crop="" colors=192 crf=20 input="" build=1 audio=0 dry_run=0
 clip_args=()
 while (($#)); do
   case "$1" in
@@ -42,6 +44,8 @@ while (($#)); do
     --colors) colors="$2"; shift 2 ;;
     --crf) crf="$2"; shift 2 ;;
     --input) input="$2"; shift 2 ;;
+    --audio) audio=1; shift ;;
+    --dry-run) dry_run=1; shift ;;
     --no-build) build=0; shift ;;
     -h|--help) usage; exit 0 ;;
     --) shift; clip_args=("$@"); break ;;
@@ -49,7 +53,9 @@ while (($#)); do
   esac
 done
 case "$format" in gif|mp4|both) ;; *) echo "--format takes gif, mp4 or both" >&2; exit 2 ;; esac
-command -v ffmpeg >/dev/null || { echo "record-clip.sh: needs ffmpeg" >&2; exit 1; }
+if ((!dry_run)); then
+  command -v ffmpeg >/dev/null || { echo "record-clip.sh: needs ffmpeg" >&2; exit 1; }
+fi
 
 # The prefix that runs a command in a memory-capped systemd scope, when systemd-run exists.
 cap=()
@@ -105,29 +111,46 @@ else
   fi
 fi
 
-mkdir -p "$(dirname "$out")"
+((dry_run)) || mkdir -p "$(dirname "$out")"
 filters="fps=$fps"
 [[ -n "$crop" ]] && filters="$filters,crop=$crop"
 written=()
 if [[ "$format" != mp4 ]]; then
-  # Pass one builds a palette from the frames' changing pixels; pass two maps every frame to
-  # it with an ordered dither, redrawing only the rectangle that changed.
-  palette="$(mktemp --suffix=.png)"
-  trap 'rm -f "$palette"' EXIT
-  gif_filters="$filters,scale=$width:-1:flags=lanczos"
-  ffmpeg -v error -y "${source[@]}" \
-    -vf "$gif_filters,palettegen=max_colors=$colors:stats_mode=diff" "$palette"
-  ffmpeg -v error -y "${source[@]}" -i "$palette" -lavfi \
-    "$gif_filters[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
-    -loop 0 "$out.gif"
-  written+=("$out.gif")
+  if ((dry_run)); then
+    echo "ffmpeg -v error -y ${source[*]} -vf $filters,scale=$width:-1:flags=lanczos,palettegen=max_colors=$colors:stats_mode=diff <palette>"
+    echo "ffmpeg -v error -y ${source[*]} -i <palette> -lavfi $filters,scale=$width:-1:flags=lanczos[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle -loop 0 $out.gif"
+  else
+    # Pass one builds a palette from the frames' changing pixels; pass two maps every frame to
+    # it with an ordered dither, redrawing only the rectangle that changed.
+    palette="$(mktemp --suffix=.png)"
+    trap 'rm -f "$palette"' EXIT
+    gif_filters="$filters,scale=$width:-1:flags=lanczos"
+    ffmpeg -v error -y "${source[@]}" \
+      -vf "$gif_filters,palettegen=max_colors=$colors:stats_mode=diff" "$palette"
+    ffmpeg -v error -y "${source[@]}" -i "$palette" -lavfi \
+      "$gif_filters[x];[x][1:v]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
+      -loop 0 "$out.gif"
+    written+=("$out.gif")
+  fi
 fi
 if [[ "$format" != gif ]]; then
-  ffmpeg -v error -y "${source[@]}" \
-    -vf "$filters,scale=$width:-2:flags=lanczos" -c:v libx264 -preset slow -crf "$crf" \
-    -pix_fmt yuv420p -movflags +faststart -an "$out.mp4"
-  written+=("$out.mp4")
+  audio_args=(-an)
+  if ((audio)); then
+    audio_args=(-c:a aac -b:a 192k)
+  fi
+  mp4_cmd=(
+    ffmpeg -v error -y "${source[@]}"
+    -vf "$filters,scale=$width:-2:flags=lanczos" -c:v libx264 -preset slow -crf "$crf"
+    -pix_fmt yuv420p -movflags +faststart "${audio_args[@]}" "$out.mp4"
+  )
+  if ((dry_run)); then
+    echo "${mp4_cmd[*]}"
+  else
+    "${mp4_cmd[@]}"
+    written+=("$out.mp4")
+  fi
 fi
+((dry_run)) && exit 0
 for f in "${written[@]}"; do
   echo "wrote $f ($(du -h "$f" | cut -f1))"
 done

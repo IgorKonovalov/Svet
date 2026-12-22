@@ -206,6 +206,11 @@ cargo run --release -p flythrough -- --path ruins --path-mode bench \
 # Render an offline 60 fps path take with every frame settled (ADR-0120)
 cargo run --release -p flythrough -- --headless --source ruins --path ruins-canyon \
   --profile rich --render 1920x1080 --take target/take/ruins-canyon
+
+# Cheap preview of a take path: fly in a window, or render a fast 360p portable take
+cargo run --release -p flythrough -- --source ruins --path ruins-canyon --path-mode tour
+cargo run --release -p flythrough -- --headless --source ruins --path ruins-canyon \
+  --profile portable --render 640x360 --take target/take/preview
 ```
 
 ### Lighting

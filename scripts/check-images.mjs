@@ -7,8 +7,9 @@
 // The rules, each finding one line `<path> -> <reason>`:
 // - every image file under docs/images/ (png, jpg, jpeg, gif, webp, svg) is a manifest
 //   entry's `file` or a key of its `frozen` map;
-// - every entry has `kind` `still` or `loop`; a non-draft entry's file exists and at least
-//   one markdown file references it; a `frozen` file exists;
+// - every non-take entry has `kind` `still` or `loop`; a non-draft entry's file exists and at
+//   least one markdown file references it; a `frozen` file exists; `kind` `"take"` entries
+//   render video clips outside the repo (`~/Work/svet-showcase/`) and are skipped here;
 // - every image reference in markdown (`![alt](path)` or `<img src=...>`) carries non-empty
 //   alt text (external images included: a badge's alt is what a screen reader says);
 // - an entry's file, when it exists, is at or under its cap: 300 000 bytes for a still,
@@ -135,9 +136,11 @@ function check(root) {
   }
   const referenced = new Set(refs.map((r) => r.path).filter(Boolean));
 
-  // The manifest's names, by repository path.
+  // The manifest's names, by repository path (`take` entries write MP4s outside the repo).
   const named = new Map();
-  for (const [id, e] of Object.entries(shots)) named.set(`${IMAGES_DIR}/${e.file}`, id);
+  for (const [id, e] of Object.entries(shots)) {
+    if (e.kind !== "take") named.set(`${IMAGES_DIR}/${e.file}`, id);
+  }
   for (const f of Object.keys(frozen)) named.set(`${IMAGES_DIR}/${f}`, null);
 
   for (const p of all.filter((p) => p.startsWith(`${IMAGES_DIR}/`) && IMAGE_EXT.test(p))) {
@@ -149,8 +152,13 @@ function check(root) {
   }
 
   let drafts = 0;
+  let takes = 0;
   const draftPaths = new Set();
   for (const [id, e] of Object.entries(shots)) {
+    if (e.kind === "take") {
+      takes++;
+      continue;
+    }
     const p = `${IMAGES_DIR}/${e.file}`;
     if (e.draft === true) {
       drafts++;
@@ -187,10 +195,13 @@ function check(root) {
       `README.md -> its ${readmeImages.size} image(s) total ${readmeBytes} bytes, over the cap of ${readmeCap}`,
     );
   }
-  const unjudged = Object.entries(shots).filter(([, e]) => e.unjudged !== undefined).map(([id]) => id);
+  const unjudged = Object.entries(shots)
+    .filter(([, e]) => e.kind !== "take" && e.unjudged !== undefined)
+    .map(([id]) => id);
   const summary =
-    `images: ${Object.keys(shots).length} entries (${drafts} draft), ${Object.keys(frozen).length} frozen, ` +
-    `${refs.length} image references with alt text, README.md's images ${readmeBytes} of ${readmeCap} bytes`;
+    `images: ${Object.keys(shots).length - takes} entries (${drafts} draft, ${takes} takes skipped), ` +
+    `${Object.keys(frozen).length} frozen, ${refs.length} image references with alt text, ` +
+    `README.md's images ${readmeBytes} of ${readmeCap} bytes`;
   return { findings, drafts, unjudged, summary };
 }
 

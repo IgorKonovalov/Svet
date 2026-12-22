@@ -21,6 +21,8 @@
 #   --out BASE        the outputs' path without extension [target/clip/screen-<time>]
 #   --format, --width, --fps, --crop, --colors, --crf
 #                     the encode's, as record-clip.sh takes them (--crop in screen pixels)
+#   --audio           record the system's default output (`-a default_output`) and encode it as
+#                     AAC (`-c:a aac`) in the MP4 (without `--audio`, `-an` as before)
 #   --keep-raw        keep the recorded BASE-raw.mp4 (removed after the encode otherwise)
 #   --dry-run         print the countdown's schedule and the commands; notify, record and
 #                     encode nothing
@@ -33,10 +35,11 @@ usage() {
   sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'
 }
 
-seconds=10 countdown=6 quiet=3 monitor="" capture_fps=30 out="" keep_raw=0 dry_run=0
+seconds=10 countdown=6 quiet=3 monitor="" capture_fps=30 out="" keep_raw=0 dry_run=0 audio=0
 # A notification's expiry in ms; --quiet must outlast it.
 expiry_ms=1500
 encode=()
+has_format=0
 while (($#)); do
   case "$1" in
     --seconds) seconds="$2"; shift 2 ;;
@@ -45,13 +48,19 @@ while (($#)); do
     --monitor) monitor="$2"; shift 2 ;;
     --capture-fps) capture_fps="$2"; shift 2 ;;
     --out) out="$2"; shift 2 ;;
-    --format|--width|--fps|--crop|--colors|--crf) encode+=("$1" "$2"); shift 2 ;;
+    --format) has_format=1; encode+=("$1" "$2"); shift 2 ;;
+    --width|--fps|--crop|--colors|--crf) encode+=("$1" "$2"); shift 2 ;;
+    --audio) audio=1; shift ;;
     --keep-raw) keep_raw=1; shift ;;
     --dry-run) dry_run=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "record-screen.sh: unknown option $1 (--help lists them)" >&2; exit 2 ;;
   esac
 done
+if ((audio)); then
+  ((has_format)) || encode+=(--format mp4)
+  encode+=(--audio)
+fi
 [[ "$countdown" =~ ^[0-9]+$ && "$quiet" =~ ^[0-9]+$ ]] \
   || { echo "record-screen.sh: --countdown and --quiet take whole seconds" >&2; exit 2; }
 ((quiet * 1000 > expiry_ms)) \
@@ -110,10 +119,15 @@ if ((!dry_run)) && command -v makoctl >/dev/null; then
   makoctl dismiss --all || true
 fi
 
-record=(gpu-screen-recorder -w "$monitor" -f "$capture_fps" -c mp4 -cursor no -o "$raw")
+record=(gpu-screen-recorder -w "$monitor" -f "$capture_fps" -c mp4 -cursor no)
+if ((audio)); then
+  record+=(-a default_output)
+fi
+record+=(-o "$raw")
 if ((dry_run)); then
   echo "would record: ${record[*]} for $seconds s, then"
   echo "would encode: $root/scripts/record-clip.sh --input $raw --out $out ${encode[*]}"
+  "$root/scripts/record-clip.sh" --dry-run --input "$raw" --out "$out" "${encode[@]}"
   exit 0
 fi
 echo "recording $monitor for $seconds s into $raw"

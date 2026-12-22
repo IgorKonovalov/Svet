@@ -17,6 +17,12 @@
 
 use svet_app::{Axis, Input, KeyCode, MouseButton, PadButton};
 
+mod takes;
+pub use takes::{
+    CASTLE_CLOSE, CASTLE_NAVE, ENTITIES_HILLS, RUINS_CANYON, RUINS_NIGHT, RUINS_OVERLOOK,
+    SHOWCASE_CRYSTALS, TAKES, WOODS_EDGE,
+};
+
 /// The world seed every path is laid against: the fly-through's default `--seed`.
 pub const PATH_SEED: u64 = 1;
 
@@ -417,22 +423,8 @@ const RUINS_KEYS: &[Keyframe] = &[
     key(111.0, [1313.5, 1253.5, -497.5], 270.0, -20.0),
 ];
 
-/// Temporary 2-second ruins take for Plan 0146 Phase 1's RTX repeatability reading (removed in
-/// Phase 2 when the showcase shot tables land).
-const RUINS_TAKE_2S: CameraPath = CameraPath {
-    name: "ruins-2s",
-    scene: Scene::Ruins,
-    keys: &[
-        key(0.0, [1000.5, -199.5, 300.5], 74.0, -30.0),
-        key(2.0, [1021.0, -97.0, 241.0], 73.0, -30.0),
-    ],
-};
-
 /// Every benchmark path, one per scene, by name.
 pub const PATHS: [CameraPath; 7] = [CAVE, SHOWCASE, CASTLE, CASTLE_SUN, OUTDOOR, WOODS, RUINS];
-
-/// Showcase take paths, also accepted by `--path NAME`.
-pub const TAKES: &[CameraPath] = &[RUINS_TAKE_2S];
 
 impl CameraPath {
     /// The path named `name`, across benchmark paths and take paths.
