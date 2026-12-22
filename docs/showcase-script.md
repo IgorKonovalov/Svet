@@ -4,9 +4,9 @@ The owner narrates; this file is his to edit (Plan 0146, Phase 3). The architect
 2026-12-16 from the tree, written to the owner's answers of 2026-12-16 (Plan 0146), refreshed
 it on 2026-12-22 against `v0.100.0`-bound `main` (`5f1b604d`), and expanded it ~38 % (`225 s`
 to `312 s`) for the owner's Phase 3 review of 2026-12-22.
-Every figure cites its reading (machine, commit) or says `owed`: a figure the take or a
-recording must read before the video ships. Timings assume ~2.4 spoken words a second with two
-to three seconds of visual breathing room per cut.
+Every figure cites its reading (machine, commit) from `docs/nfr.md` or Plan 0146's readings log
+(`docs/plans/logs/0146.md`). Timings assume ~2.4 spoken words a second with two to three seconds
+of visual breathing room per cut.
 
 A **take** is a headless path run with every frame settled (`--take`, ADR-0120): repeatable,
 the converged look at 3840 x 2160 `--profile rich` encoded to 1920 x 1080 at 60 fps, no HUD.
@@ -110,8 +110,8 @@ play cleanly on headphones.
   in 1.22 ms (`docs/nfr.md` sections 3 and 7, Plan 0037); 2 km jump coarsest in-view lands in
   0.44 s outdoor and 2.82 s ruins, all in-view in 2.96 s and 18.66 s (`docs/nfr.md` section 7,
   `a5a7653c`, RTX 3080 Laptop, Plan 0161), with covered unbaked trunks sky-lit from frame 0
-  (ADR-0118, Plan 0145). Live load recording's exact time **owed** at Phase 4's commit if
-  spoken.
+  (ADR-0118, Plan 0145); headless `headless-seg3-stream-load.mp4` (`1920x1080`, 60 fps, 10 s,
+  `--pre-roll near`) captures the incoming 1 km forest arrival directly.
 - **Needs:** three takes (`castle-nave` `14 s`, `ruins-night` `14 s`, `showcase-crystals`
   `10 s`); one `10 s` live windowed load recording.
 
@@ -163,22 +163,25 @@ play cleanly on headphones.
   0172 and 0175; `svet-script-wasm` deterministic tick clocks, seeded entropy and metered fuel,
   Plans 0011 and 0019); `svet-dst` world seeds 0 to 7 in the gate and 8 to 1007 in soak
   (`docs/nfr.md` section 6). Phase 4a saved replay (`determinism-demo.log`, `4` inputs / `4`
-  ops) hashes `0x8f94ddf48f082dc3` identically across repeated `--headless --level --replay`
-  runs (Ryzen 9 5900HS, RTX 3080 Laptop, Plan 0146 Phase 4a).
+  ops) hashes `0x8f94ddf48f082dc3`, and Phase 6 `Op::Detach` physics replay
+  (`seg4-edits-physics.log`, `3` inputs / `304` ops, detaching two compound `Debris` bodies of
+  416 and 101 voxels) hashes `0x8cb2701c9bf4adf2` identically across repeated `--headless
+  --level --replay` runs (Ryzen 9 5900HS, RTX 3080 Laptop, Plan 0146).
 - **Needs:** two `--replay` recordings composed side by side in the owner's editor, plus one
   `svet-dst` terminal recording (`38 s` total).
 
 ## 6. Entities (22 s)
 
-- **Shots:** a wide outdoor hills take (`entities-hills`, `14 s`) of three voxel spiders
-  crawling smoothly across sunlit grassy hills with Q14 quaternion support-surface easing (Plan
-  0162) and live cast sun shadows (ADR-0117), paired with an `8 s` surface-walking `.rig` clip
-  (`walker.rig` striding straight down the level limestone cypress avenue of the crusader
-  fortress under dappled midday sun, `clip --walk --source castle --time 12:30`, `60 fps`).
-- **On screen:** three multi-part voxel spiders crawling unclipped over curved grassy terrain
-  with smooth normal transitions and sharp cast shadows, followed by an elevated 3/4-front
-  tracking shot of `walker.rig` striding with zero foot-sliding or vertical step bobbing across
-  flat sunlit castle pavers.
+- **Shots:** a sunlit open wildflower-glade hillcrest take (`entities-hills`, `14 s`,
+  `Woods::Biomes`) tracking a hero 14-part voxel spider crawling smoothly over curved terrain
+  with Q14 quaternion support-surface easing (Plan 0162) and live cast sun shadows (ADR-0117),
+  paired with an `8 s` surface-walking `.rig` clip (`walker.rig` striding straight down the
+  level limestone cypress avenue of the crusader fortress under dappled midday sun,
+  `clip --walk --source castle --time 12:30`, `60 fps`).
+- **On screen:** a 14-part voxel spider crawling unclipped over a convex sunlit wildflower
+  hillcrest with smooth normal transitions, sharp cast shadows and distant forest hills,
+  followed by an elevated 3/4-front tracking shot of `walker.rig` striding with zero
+  foot-sliding or vertical step bobbing across flat sunlit castle pavers.
 - **Spoken:** "Creatures and props are voxel models too. Spiders crawl smoothly across curved
   terrain with fixed-point quaternion support easing and cast live sun shadows, drawn from a
   sparse five-hundred-twelve-body GPU block pool. Plain-text rig and voxtext files define up to
@@ -215,8 +218,8 @@ play cleanly on headphones.
   `Portable` 720p (`--settle-far`, loaded indicative): settled wall p50 16.26 ms castle nave
   (GPU 14.61 ms) and 27.01 ms ruins (GPU 24.94 ms, `d5c13391`; cave bench 13.9 ms, `c3f71262`;
   grown-forest RENOIR re-read queued). No reading on the unacquired GTX 1660 baseline card may
-  be spoken. Live flight wall/GPU readings are **owed** a re-read at Phase 4's commit so
-  spoken numbers match the filmed HUD.
+  be spoken. Spoken figures cite these `docs/nfr.md` section 2 RTX 3080 Laptop and RADV RENOIR
+  standings alongside the owner's live HUD flight recordings (`seg7a`/`seg7b`).
 - **Needs:** two live HUD recordings and one high-resolution profiler timeline still (`34 s`
   total).
 

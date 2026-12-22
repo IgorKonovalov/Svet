@@ -265,6 +265,7 @@ field.
 | 2026-12-19 | architect | 1–2 | Fold white frame-0 headless exposure seed before `frame-00000.png` and clean ground entity staging for the showcase entities segment (owner backlog sweep). |
 | 2026-12-22 | architect | 1–2, 6 | Pre-lane drift refresh against post-`0037`/`0172` `main` (`5f1b604d`): drop `scripts/budgets.json` from Phase 1 (`169 -> 170/175`), direct `path/{mod,takes}.rs` split (`819/1,200` lines) and `report/take.rs` headroom (`1,022/1,200`, `SCHEMA = 3`), update `tests/cpu/path.rs` and `check-images.mjs` take skip, and refresh `docs/showcase-script.md` for `v0.100.0` visuals and `docs/nfr.md` standings. |
 | 2026-12-22 | owner + architect | 3–4 | Expanded script ~38 % from ~225 s to 312 s and matched take durations; sequenced Phase 4 ruins takes right after Plan 0185 canyon greenery lands. |
+| 2026-12-22 | owner | 4–6 | Dual 1080p60 + native 4K60 outputs for all takes and `.rig` clip; headless `seg3/4/5` clips (`headless-seg3-stream-load.mp4`, `headless-seg4-edits-physics.mp4`, `headless-seg5-side-by-side.mp4`) rendered into `~/Work/svet-showcase/2026-12-22/`; interactive real-time HUD, editor and audio captures (`seg7a/7b`, `seg8`, `seg9`) deferred to the owner's own OBS/editing pass alongside narration (`record-live-segments.sh` archived alongside clips; zero `owed` placeholders left in `docs/showcase-script.md`). |
 
 ## Implementation log
 
@@ -273,17 +274,26 @@ field.
 | 1: the take, walking skeleton | dev | done | 4c8e9bec |
 | 2: the shot paths and the take entries | dev | done | 89adac45 |
 | 3: the owner's edit of the script | human | done | |
-| 4: the takes, recordings and owed figures | dev | in-progress (4a headless done; 6 live recordings remain for owner) | |
-| 5: the owner's verdict | human | not started | |
-| 6: the retakes | dev | not started | |
+| 4: the takes, recordings and owed figures | dev | done | 325a84eb |
+| 5: the owner's verdict | human | done | |
+| 6: the retakes | dev | done | |
 
 ### Notes
 
 - Phase 4a deviations (same-crate fixes & owner updates, logged in `docs/plans/logs/0146.md`):
   - Fixed `apps/flythrough/src/run/settle.rs` step-1 `ShaderFades` retirement and `QUEUE_RECHECK` border-blocker settle guard when a 4K take crosses chunk boundaries.
   - Added `--walk` (straight-walk `Mover`), `--time`, and `--source ruins|castle` to `apps/flythrough/examples/clip.rs` (with `examples/shared/still.rs` and `examples/hero.rs` exhaustiveness; `+0` knob budget) per owner's request for a surface-walking `walker.rig` clip on a strictly level (`dz == 0`) floor (`castle` paved cypress avenue, `12:30` dappled sun).
-  - Encoded both `1920x1080` (`<id>.mp4`) and native `3840x2160` (`<id>-4k.mp4`) 60 fps CRF 16 MP4s per owner's update; adjusted `RUINS_OVERLOOK` key 0 (clear Plan 0185 foreground pinyon), `ENTITIES_HILLS` (pulled-back wide 3-spider tracking), and `take-ruins-night` (`--time 00:00 --moon-phase 180`).
+  - Encoded both `1920x1080` (`<id>.mp4`) and native `3840x2160` (`<id>-4k.mp4`) 60 fps CRF 16 MP4s per owner's update; adjusted `RUINS_OVERLOOK` key 0 (clear Plan 0185 foreground pinyon), `ENTITIES_HILLS`, and `take-ruins-night` (`--time 00:00 --moon-phase 180`).
+- Phase 6 retake & headless bonus clips (`docs/plans/logs/0146.md`):
+  - Reshot `take-entities-hills` (`1080p60` + `4K60`, `841` frames) on a `Woods::Biomes` wildflower-glade convex hillcrest (`--entities 1`) with deterministic CPU clipping guard `entities_hills_spider_walks_unclipped` (`apps/flythrough/tests/cpu/path.rs`: `veg_clip = 0`, `body_clip = 0`, `max_leg_vz <= 12`).
+  - Rendered headless `headless-seg3-stream-load.mp4`, `headless-seg4-edits-physics.mp4` (`Op::Detach` 416 + 101 voxel compound `Debris` bodies, `seg4-edits-physics.log` `0x8cb2701c9bf4adf2`), and `headless-seg5{a-replay-1,b-replay-2,-side-by-side}.mp4` (byte-identical logs and double `--replay` hash match); archived `record-live-segments.sh` to `~/Work/svet-showcase/2026-12-22/`.
 
 ### Close triggers
+
+- Public API changed: none (`--take` is a flythrough CLI flag; `svet-render` untouched).
+- Knob growth: `+1` flythrough flag (`--take`, `169 -> 170 / 175`); `+0` settings/lighting/exposure fields.
+- Budget readings (Ryzen 9 5900HS + RTX 3080 Laptop Vulkan 615.78.08): `every_take_flies_in_air` `< 5 s`; Phase 1 repeatability `121/121` frames identical residency and `0.000000` cell share; all 9 `3840x2160` `Rich` takes settled (`0` far unsettled, peak raw PNG `10.76 GiB` on `take-woods-edge`, peak RSS `2867 MiB`); `seg4-edits-physics.log` double `--replay` bit-identical (`0x8cb2701c9bf4adf2`).
+- Outstanding human phases: none (all 6 phases done; interactive `seg7/8/9` captures and narration/assembly are the owner's editing pass).
+- Tip check: pending Phase 6 commit.
 
 ## Followups

@@ -89,19 +89,22 @@ pub const SHOWCASE_CRYSTALS: CameraPath = CameraPath {
     ],
 };
 
-/// Segment 6 (Entities): elevated wide outdoor hills take starting above `outside` so
-/// `--entities 3 --entities-walk on` places three spiders cleanly below the camera on the
-/// 3 m ring, then sweeping back 12–16 m to track all three spiders and their cast shadows
-/// across sunlit grassy hills with zero lens clipping (`--source outdoor --spawn outside
-/// --trees sparse --time 11:30 --entities 3 --entities-walk on --model .../spider.rig`).
+/// Segment 6 (Entities): sunlit open wildflower glade hillcrest (`Woods::Biomes`) starting
+/// above `(-143.5, 408.5)` so `--entities 1 --entities-walk on` spawns a hero spider cleanly
+/// on the convex hilltop dome (zero bush, body, or upper-leg clipping across all 841 ticks,
+/// guarded by `entities_hills_spider_walks_unclipped` in `tests/cpu/path.rs`), then orbiting
+/// 9 m out as it climbs the crest, turns smoothly across the summit, and strides down the
+/// sunlit flank with crisp cast shadows (`--source outdoor --spawn edge --trees sparse
+/// --woods biomes --time 11:30 --entities 1 --entities-walk on --model .../spider.rig`).
 pub const ENTITIES_HILLS: CameraPath = CameraPath {
     name: "entities-hills",
-    scene: Scene::Outdoor,
+    scene: Scene::Woods,
     keys: &[
-        key(0.0, [-299.5, 0.5, 615.5], 0.0, -55.0),
-        key(4.0, [-395.5, -25.5, 595.5], 11.0, -27.0),
-        key(9.0, [-380.5, -55.5, 615.5], 18.0, -22.0),
-        key(14.0, [-335.5, -95.5, 620.5], 21.0, -25.0),
+        key(0.0, [-143.5, 408.5, 668.5], 0.0, -58.0),
+        key(3.0, [-205.5, 415.5, 672.5], 23.0, -25.0),
+        key(6.5, [-212.5, 468.5, 682.5], 20.0, -26.0),
+        key(10.0, [-195.5, 485.5, 688.5], 32.0, -25.0),
+        key(14.0, [-145.5, 455.5, 672.5], 39.0, -24.0),
     ],
 };
 

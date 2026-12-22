@@ -272,10 +272,10 @@
       "kind": "take",
       "source": "flythrough",
       "seed": 1,
-      "flags": ["--headless", "--profile", "rich", "--render", "3840x2160", "--source", "outdoor", "--spawn", "outside", "--trees", "sparse", "--time", "11:30", "--entities", "3", "--entities-walk", "on", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--lamp", "off", "--path", "entities-hills"],
+      "flags": ["--headless", "--profile", "rich", "--render", "3840x2160", "--source", "outdoor", "--spawn", "edge", "--trees", "sparse", "--woods", "biomes", "--time", "11:30", "--entities", "1", "--entities-walk", "on", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--lamp", "off", "--path", "entities-hills"],
       "crf": 16,
       "width": 1920,
-      "note": "Plan 0146 showcase segment 6 (Entities, 14 s): ground-level outdoor spiders crawling across sunlit grassy hills with cast shadows"
+      "note": "Plan 0146 showcase segment 6 (Entities, 14 s): sunlit wildflower-glade hillcrest hero spider crawling unclipped over curved terrain with cast shadows"
     },
     "take-castle-close": {
       "kind": "take",
