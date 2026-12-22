@@ -15,6 +15,10 @@
 > tested. This ADR stays proposed and is redrafted with the clouds' first plan, against the
 > tree that plan meets (the now-and-then pair, `key_sample` and the eleven-frame blend it
 > leans on are gone: `docs/reviews/2026-12-15-open-plans.md`, section 0035).
+> **Owner note 2026-12-22:** When Clouds 1 is drafted, include a high-altitude cirrus layer
+> (`cirrus_coverage`, `cirrus_optical_depth`) above the cumulus shell and expose live `Tab`/
+> Inspector sky and cloud sliders (`coverage`, `density`, `base_m`, `thickness_m`, `wind_speed`,
+> `wind_dir`, cirrus controls) synced with `Weather`'s `cloud_coverage` / `WeatherCycle`.
 > **Date:** 2026-10-22
 > **Related plan(s):** [Plan 0035](../plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md)
 

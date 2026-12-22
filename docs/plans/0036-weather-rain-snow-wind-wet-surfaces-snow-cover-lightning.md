@@ -8,7 +8,7 @@
 
 ## TL;DR
 
-Build Weather 1 ([ADR-0031](../adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md), [`weather-and-storm-systems.md`](../references/weather-and-storm-systems.md)): a clock-free tick-stepped `Weather` state with multi-rate surface drying (fast `leaf_water` on foliage vs slow `wetness` on porous rock/soil plus rain-accelerated `snow_cover` melt), a lazy `0.2 m` camera-centered dirty-tile `FallMap` traced through `GpuWorld` and far clip levels, closed-basin puddles reusing [Plan 0034](done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)'s `Sky` Fresnel, `27`-count slope snow cover, humidity haze driving [Plan 0180](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) froxels and `sky_aerial`, and post-FSR 2 stateless rain streaks, drifting snow, ground splash jets, snow powder puffs and shoreline-checked `LIQUID` ripple rings (`+1` `--weather` flag, `+1` `WeatherQuality` row).
+Build Weather 1 ([ADR-0031](../adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md), [`weather-and-storm-systems.md`](../references/weather-and-storm-systems.md)): a clock-free tick-stepped `Weather` state with multi-rate surface drying (fast `leaf_water` on foliage, slower `wetness` on porous rock/soil, lingering `puddles` drainage, rain-accelerated `snow_cover` melt, and rain `aerosol_washout` wet deposition clearing post-shower haze), a lazy `0.2 m` camera-centered dirty-tile `FallMap` traced through `GpuWorld` and far clip levels, closed-basin puddles reusing [Plan 0034](done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)'s `Sky` Fresnel, `27`-count slope snow cover, humidity haze driving [Plan 0180](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) froxels and `sky_aerial`, post-FSR 2 stateless rain streaks, snow, splashes and `LIQUID` rings, and live weather sliders, an autonomous `Weather Cycle` toggle and a derived moisture/washout readout in the `Tab` menu / `svet-editor` Inspector (`+1` `--weather` flag, `+1` `WeatherQuality` row).
 
 ## Context & decision
 
@@ -37,11 +37,11 @@ flowchart LR
 
 ## Implementation phases
 
-### Phase 1: Walking skeleton — `Weather` multi-rate drying, unoccluded cover and humidity haze
+### Phase 1: Walking skeleton — `Weather` multi-rate drying, washout, live controls and haze
 - **Owner skill:** dev
-- **What:** Add clock-free `Weather` (`WeatherState`, asymmetric wetting/drying for `wetness`, fast foliage `leaf_water`, rain-accelerated `snow_cover` melt, seeded `SplitMix64` strike events), `Frame::set_weather` (`NOT_SETTINGS`), `RenderSettings::weather: WeatherQuality` (`Live`), unoccluded (`sky_open = 1`) wet/foliage/snow albedo in `composite.wgsl`, Koschmieder humidity `haze` in `froxel.wgsl`/`sky_aerial.wgsl` (analytic fallback when `volumetrics == Off`), and `--weather`.
+- **What:** Add clock-free `Weather` (`WeatherState`, asymmetric wetting/drying for `wetness`, fast foliage `leaf_water`, slower `puddles` drainage, rain-accelerated `snow_cover` melt, rain `aerosol_washout`, seeded `SplitMix64` strikes, optional `WeatherCycle`), `Frame::set_weather` (`NOT_SETTINGS`), `RenderSettings::weather: WeatherQuality` (`Live`), unoccluded cover in `composite.wgsl`, washout-modulated `haze` in `froxel.wgsl`/`sky_aerial.wgsl`, `--weather`, and live `Tab`/Inspector weather sliders plus derived state readout.
 - **Files touched:** `crates/svet-render/src/{weather,settings,lib}.rs`, `crates/svet-render/src/frame/{mod,weather,settings}.rs`, `crates/svet-render/src/shaders/{common,weather,composite,froxel,sky_aerial}.wgsl`, `crates/svet-render/tests/gpu_weather.rs`, `apps/flythrough/src/{cli/outdoor.rs,toggles/,hud/modes/,run/frame.rs}`
-- **Done when:** CPU unit tests (`< 1 s`) verify `leaf_water` dries `> 2.5x` faster than `wetness` after `rain -> 0`, rain-on-snow melts `snow_cover` `> 2.5x` faster than dry overcast, `36_000 x 1` vs `360 x 100` tick steps produce identical strike lists, and `--weather clear|rain|storm|snow|blizzard` updates the window notice; in `gpu_weather` (`< 7 s` on lavapipe; RTX per-phase), `WeatherState::default()` changes `0` pixels (`+0 B` `frame_bytes`), `wetness = 1` darkens `albedo = 0.5, roughness = 1` rock to `0.275 +- 2/255` while foliage rows follow `leaf_water`, `snow_cover = 1` reads `[0.90, 0.90, 0.92] +- 2/255`, and `haze = 1` (`150 m` range) gives `exp(-3.912 * d / 150)` transmittance at `75 m` (`0.1414`) and `150 m` (`0.0200`) within `2e-3`.
+- **Done when:** CPU unit tests (`< 1 s`) verify `leaf_water` dries `> 2.5x` faster than `wetness` and `puddles` drain slower than `wetness` after `rain -> 0`, sustained rain lifts `aerosol_washout` toward `1.0` and attenuates post-rain background `sky_aerial` haze while `rain = 0` recovers slowly, rain-on-snow melts `snow_cover` `> 2.5x` faster than dry overcast, `36_000 x 1` vs `360 x 100` tick steps produce identical strike lists and `WeatherCycle` state, and `--weather` plus the `weather` menu group's live sliders, `weather cycle` toggle and moisture/washout readout update cleanly via `tree`; in `gpu_weather` (`< 7 s` on lavapipe; RTX per-phase), `WeatherState::default()` changes `0` pixels (`+0 B` `frame_bytes`), `wetness = 1` darkens `albedo = 0.5, roughness = 1` rock to `0.275 +- 2/255` while foliage rows follow `leaf_water`, `snow_cover = 1` reads `[0.90, 0.90, 0.92] +- 2/255`, and `haze = 1` (`150 m` range, `aerosol_washout = 0`) gives `exp(-3.912 * d / 150)` transmittance at `75 m` (`0.1414`) and `150 m` (`0.0200`) within `2e-3`.
 
 ### Phase 2: `0.2 m` dirty-tile `FallMap`, `ADR-0029` puddles, slope snow and flash reactive mask
 - **Owner skill:** dev
@@ -82,9 +82,11 @@ pub struct WeatherState {
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SurfaceMoisture {
-    pub wetness: f32,    // porous rock/soil & puddle basin driver (tau_wet 4.4 s, tau_dry 39 s / S)
-    pub leaf_water: f32, // fast-drying canopy foliage film (tau_wet 1.45 s, tau_dry 12 s / S)
-    pub snow_cover: f32, // snow & frost blanket (tau_acc 42 s, tau_melt 110 s / (S + 2.7 * rain))
+    pub wetness: f32,         // porous rock/soil dampness (tau_wet 4.4 s, tau_dry 39 s / S)
+    pub leaf_water: f32,      // fast-drying canopy foliage film (tau_wet 1.45 s, tau_dry 12 s / S)
+    pub puddles: f32,         // closed-basin standing water (tau_fill 8 s, tau_drain 75 s / S)
+    pub snow_cover: f32,      // snow & frost blanket (tau_acc 42 s, tau_melt 110 s / (S + 2.7 * rain))
+    pub aerosol_washout: f32, // 0..1 wet-deposition haze scrub clearing post-rain air (tau_wash 18 s, tau_recover 180 s)
 }
 pub enum WeatherQuality { Off, Low, Medium, High } // RenderSettings::weather (ApplyClass::Live)
 // Profile defaults: Portable => Low (16 tiles/f, 0.45x particles),
@@ -123,12 +125,13 @@ pub enum WeatherQuality { Off, Low, Medium, High } // RenderSettings::weather (A
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-21 | architect | all | Redrafted as Weather 1 against post-0156/0180 tree (`ADR-0029`, `ADR-0086`, `ADR-0129`, `ADR-0133`): 5-phase lane, multi-rate `wetness`/`leaf_water`/`snow_cover` drying, GPU splash/powder/`LIQUID`-ring contacts, froxel humidity haze, `+1` flag/row; split storm fronts, 3D forked lightning, cave `WeatherZone`s and `svet-audio` synth into Plan 0182. |
+| 2026-12-22 | architect | 1 | Added slower `puddles` drainage lag, rain `aerosol_washout` wet deposition clearing post-shower `sky_aerial` haze, and live `Tab`/Inspector weather sliders, `WeatherCycle` toggle and derived moisture/washout readout (`+0` extra CLI flags or `RenderSettings` rows). |
 
 ## Implementation log
 
 | phase | owner | state |
 |---|---|---|
-| 1: Walking skeleton — `Weather` multi-rate drying, unoccluded cover and humidity haze | dev | not started |
+| 1: Walking skeleton — `Weather` multi-rate drying, washout, live controls and haze | dev | not started |
 | 2: `0.2 m` dirty-tile `FallMap`, `ADR-0029` puddles, slope snow and flash reactive mask | dev | not started |
 | 3: Post-FSR 2 rain streaks, drifting snow, ground splashes, powder puffs and `LIQUID` rings | dev | not started |
 | 4: Owner Linux look window across storm, snow, cave mouth and canyon lake | human | not started |
