@@ -863,6 +863,21 @@ a cheap query.
   `shoot-images.mjs --check` ok, `0` unjudged, `castle-candles` tolerance `0`, `hall` `0.001`),
   and rewrote root `README.md` on the Bonsai/Voxelize showcase layout ahead of `v0.99.0` (`+0`
   knobs; `1,512,300 B` total WebP assets, `1,391,990 B` embedded in `README.md`).
+- Video showcase offline path takes (`--take DIR`) and narration script
+  ([Plan 0146](plans/done/0146-a-video-showcase-offline-path-takes.md), closed 2026-12-22,
+  [ADR-0120](adrs/0120-a-video-take-is-a-headless-path-run-with-every-frame-settled.md) accepted):
+  `flythrough` adds `--take DIR` (`+1` flag, `170/175`; exact `n / 60` s path sampling over
+  `0..=round(d * 60)`, per-frame streaming/far-field/light-queue settle with fade retirement and
+  `border_blocked_quiet`, frame-0 `AutoExposure` seeding on settled headless starts, and
+  `run.json` schema-3 `take` residency hashes; `121/121` identical residency and `0.000000`
+  cell share across repeated RTX runs), splits showcase `TAKES` (`9` paths) into
+  `path/{mod,takes}.rs` guarded by `every_take_flies_in_air` and
+  `entities_hills_spider_walks_unclipped`, adds `kind: "take"` entries to `docs/images/shots.json`
+  (`scripts/shoot-images.mjs --takes`), `--audio` AAC capture to `scripts/record-screen.sh`, and
+  `--walk` / `--source ruins|castle` to `examples/clip.rs`; drafted and cited the 312 s
+  [`docs/showcase-script.md`](showcase-script.md) and rendered all 9 `3840x2160` `Rich` takes,
+  the `walker.rig` castle-avenue walk clip (dual 1080p60 + 4K60 MP4s), and headless `seg3/4/5`
+  clips into `~/Work/svet-showcase/2026-12-22/` (`+0` lines in `crates/`).
 
 ### M8: Volumetrics, full-stack physics and debris (initial collapse & physics Slice 1 shipped; slices 2–6 and volumetrics open)
 

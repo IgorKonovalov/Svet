@@ -3,7 +3,7 @@
 > **Status:** done, 2026-12-19
 > **Milestone:** M10 — Engine polish & audit Wave 3
 > **ADRs:** ADR-0001, ADR-0093, ADR-0107, ADR-0115
-> **Runs:** Wave 3 architecture boundary lane, after [0151](0151-mirror-sync-light-ranges-and-frame-cpu.md) merges; closes the [2026-12-17 deep audit](../../reviews/2026-12-17-deep-audit.md) units before [0146](../0146-a-video-showcase-offline-path-takes.md).
+> **Runs:** Wave 3 architecture boundary lane, after [0151](0151-mirror-sync-light-ranges-and-frame-cpu.md) merges; closes the [2026-12-17 deep audit](../../reviews/2026-12-17-deep-audit.md) units before [0146](0146-a-video-showcase-offline-path-takes.md).
 
 ## Goal
 
@@ -149,5 +149,5 @@ None yet.
 
 ## Followups
 
-- **[0146](../0146-a-video-showcase-offline-path-takes.md) and post-audit tracks:** once `0151` and `0152` close, all seven units (A–G) of the [2026-12-17 deep audit](../../reviews/2026-12-17-deep-audit.md) are complete and the feature, showcase and world tracks resume.
+- **[0146](0146-a-video-showcase-offline-path-takes.md) and post-audit tracks:** once `0151` and `0152` close, all seven units (A–G) of the [2026-12-17 deep audit](../../reviews/2026-12-17-deep-audit.md) are complete and the feature, showcase and world tracks resume.
 - **Far-field `MeshPool` sphere-corner and covered-level trimming:** evaluate alongside the World-track far-field range plan (`A range past 1 km`).

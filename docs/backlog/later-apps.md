@@ -1,6 +1,6 @@
 # Backlog: Later apps
 
-Editor sculpting tools and `svet-net` M9 multiplayer entries from [`../backlog.md`](../backlog.md) (showcase videos are taken by [Plan 0146](../plans/0146-a-video-showcase-offline-path-takes.md); the `5 cm` Notre-Dame flagship showcase is taken by draft [Plans 0177](../plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)). Unscheduled text-compiler (`ADR-0072`) and public website / WebGPU demo entries live in [`../backlog-archive.md`](../backlog-archive.md).
+Editor sculpting tools and `svet-net` M9 multiplayer entries from [`../backlog.md`](../backlog.md) (the `5 cm` Notre-Dame flagship showcase is taken by draft [Plans 0177](../plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)). Unscheduled text-compiler (`ADR-0072`) and public website / WebGPU demo entries live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Layered integer-SDF and noise brushes with surface-paint mode (owner, 2026-12-19)
 
@@ -53,7 +53,7 @@ Promoted back from [`../backlog-archive.md`](../backlog-archive.md) ("A document
 
 ## Technical video devlog series and short-form showcase clips (owner, 2026-12-19)
 
-Svet's internals (10 cm compute ray marcher, 1 km porous clipmap, WGSL FSR 2, deterministic integer edits + `svet-dst` shrinking, HRTF voxel acoustics and fixed-point rigid-body destruction) make strong 6–12 min technical YouTube devlogs and 15–30 s interactive clips. Use [Plan 0146](../plans/0146-a-video-showcase-offline-path-takes.md)'s deterministic `--take` captures, `scripts/record-clip.sh`, `scripts/record-screen.sh`, [Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md) overlays and `F9` step views for clean A/B comparisons and live destruction footage.
+Svet's internals (10 cm compute ray marcher, 1 km porous clipmap, WGSL FSR 2, deterministic integer edits + `svet-dst` shrinking, HRTF voxel acoustics and fixed-point rigid-body destruction) make strong 6–12 min technical YouTube devlogs and 15–30 s interactive clips. Use [Plan 0146](../plans/done/0146-a-video-showcase-offline-path-takes.md)'s deterministic `--take` captures, `scripts/record-clip.sh`, `scripts/record-screen.sh`, [Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md) overlays and `F9` step views for clean A/B comparisons and live destruction footage.
 
 **X/Twitter promotion (owner, 2026-12-20):** Run the dedicated Svet engine account [`@svet_voxel`](https://x.com/svet_voxel) completely separate from the owner's personal profile, posted **manually** (no bot/API auto-posting). Pair a lightweight local helper (X-safe `H.264` `yuv420p` 15–30 s MP4 export + milestone draft copy from closed plans/`CHANGELOG.md`) with manual posting in first-person builder voice, native video in the root post, and GitHub/`svet-tester` links in a self-reply (warm up the fresh account in Rust/gamedev replies before major launches; optionally mirror the same MP4s to Bluesky).
 
@@ -61,7 +61,7 @@ Svet's internals (10 cm compute ray marcher, 1 km porous clipmap, WGSL FSR 2, de
 
 **Animated "How a Svet Pixel Is Made" explainer & interactive blog visuals (owner, 2026-12-21):** After the short pass-wipe clip, produce (a) a 60–120 s technical explainer interleaving real engine pass wipes with programmatic Manim/Canvas animations of `64^3` `EMPTY_BIT` chunk skips, `8^3` brick bitmask traversal, `far raster` depth bounding, `L0..L3` 3D sun shadow escalation and `BakeThread` GI convergence, and (b) interactive scrubbable SVG/Canvas visuals for future engineering blog posts.
 
-**Pick up:** right after [Plan 0157](../plans/done/0157-readme-redesign-and-post-polish-still-refresh.md) and [Plan 0146](../plans/0146-a-video-showcase-offline-path-takes.md) land, with follow-up episodes around Physics ([Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)) and Water ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)).
+**Pick up:** right after [Plan 0157](../plans/done/0157-readme-redesign-and-post-polish-still-refresh.md) and [Plan 0146](../plans/done/0146-a-video-showcase-offline-path-takes.md) land, with follow-up episodes around Physics ([Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)) and Water ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)).
 
 ## Mesh-to-prefab voxelizer (`glTF` / `OBJ` import) in `svet-assets` (owner, 2026-12-19)
 

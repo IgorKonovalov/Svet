@@ -1,8 +1,8 @@
 # 0146: A video showcase: offline path takes
 
-> **Status:** in-progress, 2026-12-22
+> **Status:** done, 2026-12-22
 > **Created:** 2026-12-16
-> **Milestone:** M7: Tooling in [`docs/roadmap.md`](../roadmap.md)
+> **Milestone:** M7: Tooling in [`docs/roadmap.md`](../../roadmap.md)
 > **Related ADRs:** ADR-0120 (accepted, this plan's); ADR-0054, ADR-0089
 > **Runs:** after Plan 0145, Water 1 (`0034`), Night Sky 1 (`0037`) and Physics 1 (`0172`) on
 > `main`; tools/showcase lane (`v0.100.0`). Phase 4 `ruins` takes run right after Plan 0185
@@ -13,7 +13,7 @@
 
 A narrated showcase of the engine's main features, about 312 s (~5 min): ten segments, each
 a shot, its duration, what is on screen, the spoken lines and a caption, drafted in
-[`docs/showcase-script.md`](../showcase-script.md) from the tree's readings for the owner to
+[`docs/showcase-script.md`](../../showcase-script.md) from the tree's readings for the owner to
 edit and speak. Scenery segments are takes: one new flag, `--take DIR`, renders a camera path
 offline at 60 fps of path time with every frame's streaming and light settled (ADR-0120), the
 same take from the same command, encoded by `scripts/record-clip.sh --input`. Segments that
@@ -273,10 +273,10 @@ field.
 |---|---|---|---|
 | 1: the take, walking skeleton | dev | done | 4c8e9bec |
 | 2: the shot paths and the take entries | dev | done | 89adac45 |
-| 3: the owner's edit of the script | human | done | |
+| 3: the owner's edit of the script | human | done | adfa0074 |
 | 4: the takes, recordings and owed figures | dev | done | 325a84eb |
 | 5: the owner's verdict | human | done | |
-| 6: the retakes | dev | done | |
+| 6: the retakes | dev | done | 4206ab3e |
 
 ### Notes
 
@@ -294,6 +294,6 @@ field.
 - Knob growth: `+1` flythrough flag (`--take`, `169 -> 170 / 175`); `+0` settings/lighting/exposure fields.
 - Budget readings (Ryzen 9 5900HS + RTX 3080 Laptop Vulkan 615.78.08): `every_take_flies_in_air` `< 5 s`; Phase 1 repeatability `121/121` frames identical residency and `0.000000` cell share; all 9 `3840x2160` `Rich` takes settled (`0` far unsettled, peak raw PNG `10.76 GiB` on `take-woods-edge`, peak RSS `2867 MiB`); `seg4-edits-physics.log` double `--replay` bit-identical (`0x8cb2701c9bf4adf2`).
 - Outstanding human phases: none (all 6 phases done; interactive `seg7/8/9` captures and narration/assembly are the owner's editing pass).
-- Tip check: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `node scripts/test-changed.mjs --profile quick`, and `node scripts/ci-cheap.mjs` (22/22) exit 0 at `4206ab3e`.
+- Tip check: close gate verified across `2,377/2,377` workspace gate tests (`03ccbeb6` scoped `enter_pre_roll` look preset to stepped/settled runs so `svet-editor::gpu_editor::streamed_ruins_editor_settles_and_throttles_idle_redraws` passes), `6/6` `--sole`, `3/3` `gpu_path` soak, `21` doctests, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`, `cargo deny check`, and `node scripts/ci-cheap.mjs` (`22/22`).
 
 ## Followups

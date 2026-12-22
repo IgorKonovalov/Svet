@@ -1,6 +1,6 @@
 # Backlog: Tooling, tests and process
 
-CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0090`, `0146`, `0158`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0090`, `0158`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Residual CLI topic split and app-dependency edges (2026-12-02, updated 2026-12-19)
 
@@ -14,7 +14,7 @@ Plan 0152 decoupled `svet-editor` from `flythrough` and renamed/split `svet-rend
 
 ## Run-to-run RTX pixel variance and wall-paced headless pre-roll (2026-11-26)
 
-Hardware GPU runs depart by ~100 pixels across sessions, and boxed wall-time pre-rolls vary slightly under heavy CPU load unless `--pre-roll-stepped` (or `--take`, [Plan 0146](../plans/0146-a-video-showcase-offline-path-takes.md)) is passed.
+Hardware GPU runs depart by ~100 pixels across sessions, and boxed wall-time pre-rolls vary slightly under heavy CPU load unless `--pre-roll-stepped` (or `--take`, [Plan 0146](../plans/done/0146-a-video-showcase-offline-path-takes.md)) is passed.
 **Pick up:** only if an RTX check or non-`--take` still loop becomes flaky.
 
 ## Windows draws 2–3x darker than Linux on the laptop display (2026-11-15)
