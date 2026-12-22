@@ -28,7 +28,7 @@ pub const RUINS_OVERLOOK: CameraPath = CameraPath {
     name: "ruins-overlook",
     scene: Scene::Ruins,
     keys: &[
-        key(0.0, [1700.5, 1150.5, -559.5], 135.0, -10.0),
+        key(0.0, [1700.5, 1175.5, -525.5], 135.0, -14.0),
         key(7.0, [1525.5, 1075.5, -444.5], 100.0, -18.0),
         key(14.5, [1350.5, 1000.5, -329.5], 76.0, -25.0),
         key(22.0, [1200.5, 800.5, -279.5], 68.0, -24.0),
@@ -63,8 +63,8 @@ pub const CASTLE_NAVE: CameraPath = CameraPath {
 };
 
 /// Segment 3 (Light): the ruins lake at night, gliding over rippled water reflections and
-/// pitching up to the BSC5 J2000 constellations, Milky Way and phased moon
-/// (`--source ruins --time 20:30 --moon-phase 90`).
+/// pitching up to the BSC5 J2000 constellations, Milky Way and full moon
+/// (`--source ruins --time 00:00 --moon-phase 180`).
 pub const RUINS_NIGHT: CameraPath = CameraPath {
     name: "ruins-night",
     scene: Scene::Ruins,
@@ -89,18 +89,19 @@ pub const SHOWCASE_CRYSTALS: CameraPath = CameraPath {
     ],
 };
 
-/// Segment 6 (Entities): clean ground-level outdoor hills take starting at the `outside`
-/// spawn so `--entities 3 --entities-walk on` places spiders on the 3 m ring directly ahead
-/// on sunlit grass with live cast shadows (`--source outdoor --spawn outside --trees sparse
-/// --time 11:30 --entities 3 --entities-walk on --model .../spider.rig`).
+/// Segment 6 (Entities): elevated wide outdoor hills take starting above `outside` so
+/// `--entities 3 --entities-walk on` places three spiders cleanly below the camera on the
+/// 3 m ring, then sweeping back 12–16 m to track all three spiders and their cast shadows
+/// across sunlit grassy hills with zero lens clipping (`--source outdoor --spawn outside
+/// --trees sparse --time 11:30 --entities 3 --entities-walk on --model .../spider.rig`).
 pub const ENTITIES_HILLS: CameraPath = CameraPath {
     name: "entities-hills",
     scene: Scene::Outdoor,
     keys: &[
-        key(0.0, [-299.5, 0.5, 549.5], 0.0, -18.0),
-        key(5.0, [-299.5, 0.5, 560.5], 30.0, -14.0),
-        key(10.0, [-270.5, 34.5, 582.5], 54.0, -10.0),
-        key(14.0, [-240.5, 66.5, 602.5], 64.0, -8.0),
+        key(0.0, [-299.5, 0.5, 615.5], 0.0, -55.0),
+        key(4.0, [-395.5, -25.5, 595.5], 11.0, -27.0),
+        key(9.0, [-380.5, -55.5, 615.5], 18.0, -22.0),
+        key(14.0, [-335.5, -95.5, 620.5], 21.0, -25.0),
     ],
 };
 

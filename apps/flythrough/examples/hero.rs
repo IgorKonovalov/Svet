@@ -432,7 +432,7 @@ impl Args {
             }
         };
         match (self.source, self.shots) {
-            (Source::Outdoor, _) => {
+            (Source::Outdoor | Source::Ruins | Source::Castle, _) => {
                 let auto = AutoExposure {
                     min: flythrough::cli::OUTDOOR_MIN,
                     ..AutoExposure::eye()

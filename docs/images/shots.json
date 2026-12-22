@@ -254,10 +254,10 @@
       "kind": "take",
       "source": "flythrough",
       "seed": 1,
-      "flags": ["--headless", "--profile", "rich", "--render", "3840x2160", "--source", "ruins", "--time", "20:30", "--moon-phase", "90", "--path", "ruins-night"],
+      "flags": ["--headless", "--profile", "rich", "--render", "3840x2160", "--source", "ruins", "--time", "00:00", "--moon-phase", "180", "--path", "ruins-night"],
       "crf": 16,
       "width": 1920,
-      "note": "Plan 0146 showcase segment 3 (Light, 14 s): ruins lake at night under BSC5 J2000 stars, Milky Way and phased moon"
+      "note": "Plan 0146 showcase segment 3 (Light, 14 s): ruins lake at night under BSC5 J2000 stars, Great Rift Milky Way and full moon"
     },
     "take-showcase-crystals": {
       "kind": "take",

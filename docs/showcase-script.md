@@ -74,9 +74,12 @@ play cleanly on headphones.
   (ADR-0091, Plans 0159 & 0185)`.
 - **Figures:** the 80-item multi-species grown forest library builds in 678.1 ms median on 4
   threads (`docs/nfr.md` section 7, `d5c6971b`, Ryzen 9 5900HS); Plan 0185's canyon `(seed,
-  rows)` plant table bar is `< 150 ms` on 1 thread (exact reading **owed** at Phase 4's commit
-  if spoken); the 2 km basin's erosion start-up time is **owed** a reading at Phase 4's commit
-  if spoken.
+  rows)` plant table (`ruins::shared_layers`, 27 flora items) builds in 146.17 ms median across
+  up to 8 workers (`285.90 ms` 1-thread; warm cache hit `0.008 µs`, `0.756 MiB` RAM;
+  `docs/nfr.md` section 7, `980dc187` / `1e65fa75`, Ryzen 9 5900HS, release); the 2 km
+  hydraulic erosion basin (`Basin::build` 1024-cell `seed 1`, `3.33 MiB`, hash
+  `0x0b0dc6f05b4af24a`) builds in 1.16 s (`1160.1 ms` median, `1152.1–1168.9 ms`, Ryzen 9
+  5900HS, release, `load1 = 6.12` loaded indicative, Plan 0146 Phase 4a).
 - **Needs:** two takes (`ruins-overlook` `22 s`, `woods-edge` `24 s`).
 
 ## 3. Light (48 s)
@@ -84,8 +87,8 @@ play cleanly on headphones.
 - **Shots:** the outdoor castle church's sunset nave, a golden sun shaft streaming through the
   west portal below the glowing stained-glass West Rose (`castle-nave`, `14 s`, `--time 17:56`,
   Plans 0155, 0160 and 0176); the ruins lake at night under real J2000 constellations, the
-  Great Rift Milky Way and a phased moon reflected across rippled canyon water (`ruins-night`,
-  `14 s`, `--time 20:30 --moon-phase 90` or `00:00`, Plan 0037); the showcase hall's crystal
+  Great Rift Milky Way and a full moon reflected across rippled canyon water (`ruins-night`,
+  `14 s`, `--time 00:00 --moon-phase 180`, Plan 0037); the showcase hall's crystal
   clusters in seven hues (`showcase-crystals`, `10 s`); and one `10 s` live recording of a
   streamed vista arriving with steady sky light and zero dark pop-in (Plans 0145 and 0161).
 - **On screen:** chromatic daylight and sky bleed transmitted through stained glass onto Gothic
@@ -159,19 +162,23 @@ play cleanly on headphones.
   (`apps/flythrough/tests/cpu/determinism.rs`, `crates/svet-physics/tests/replay.rs`, Plans
   0172 and 0175; `svet-script-wasm` deterministic tick clocks, seeded entropy and metered fuel,
   Plans 0011 and 0019); `svet-dst` world seeds 0 to 7 in the gate and 8 to 1007 in soak
-  (`docs/nfr.md` section 6). The live replay's hash is **owed** by Phase 4's recording.
+  (`docs/nfr.md` section 6). Phase 4a saved replay (`determinism-demo.log`, `4` inputs / `4`
+  ops) hashes `0x8f94ddf48f082dc3` identically across repeated `--headless --level --replay`
+  runs (Ryzen 9 5900HS, RTX 3080 Laptop, Plan 0146 Phase 4a).
 - **Needs:** two `--replay` recordings composed side by side in the owner's editor, plus one
   `svet-dst` terminal recording (`38 s` total).
 
 ## 6. Entities (22 s)
 
-- **Shots:** a clean ground-level outdoor take (`entities-hills`, `14 s`) of voxel spiders
+- **Shots:** a wide outdoor hills take (`entities-hills`, `14 s`) of three voxel spiders
   crawling smoothly across sunlit grassy hills with Q14 quaternion support-surface easing (Plan
-  0162) and live cast sun shadows (ADR-0117), paired with an `8 s` orbited `.rig` clip
-  (`walker` or `spider`, `record-clip.sh --fps 60`).
-- **On screen:** multi-part voxel spiders crawling unclipped over curved terrain with smooth
-  normal transitions and sharp cast shadows on the grass, followed by an orbited `.rig`
-  walk cycle showing articulated parts and socketed attachments.
+  0162) and live cast sun shadows (ADR-0117), paired with an `8 s` surface-walking `.rig` clip
+  (`walker.rig` striding straight down the level limestone cypress avenue of the crusader
+  fortress under dappled midday sun, `clip --walk --source castle --time 12:30`, `60 fps`).
+- **On screen:** three multi-part voxel spiders crawling unclipped over curved grassy terrain
+  with smooth normal transitions and sharp cast shadows, followed by an elevated 3/4-front
+  tracking shot of `walker.rig` striding with zero foot-sliding or vertical step bobbing across
+  flat sunlit castle pavers.
 - **Spoken:** "Creatures and props are voxel models too. Spiders crawl smoothly across curved
   terrain with fixed-point quaternion support easing and cast live sun shadows, drawn from a
   sparse five-hundred-twelve-body GPU block pool. Plain-text rig and voxtext files define up to
