@@ -294,6 +294,6 @@ field.
 - Knob growth: `+1` flythrough flag (`--take`, `169 -> 170 / 175`); `+0` settings/lighting/exposure fields.
 - Budget readings (Ryzen 9 5900HS + RTX 3080 Laptop Vulkan 615.78.08): `every_take_flies_in_air` `< 5 s`; Phase 1 repeatability `121/121` frames identical residency and `0.000000` cell share; all 9 `3840x2160` `Rich` takes settled (`0` far unsettled, peak raw PNG `10.76 GiB` on `take-woods-edge`, peak RSS `2867 MiB`); `seg4-edits-physics.log` double `--replay` bit-identical (`0x8cb2701c9bf4adf2`).
 - Outstanding human phases: none (all 6 phases done; interactive `seg7/8/9` captures and narration/assembly are the owner's editing pass).
-- Tip check: pending Phase 6 commit.
+- Tip check: `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `node scripts/test-changed.mjs --profile quick`, and `node scripts/ci-cheap.mjs` (22/22) exit 0 at `4206ab3e`.
 
 ## Followups
