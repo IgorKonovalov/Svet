@@ -8,7 +8,7 @@
 
 Under [ADR-0026](0026-atmosphere-from-hillaire-luts-built-on-the-gpu-at-runtime.md) (Hillaire `Rgba32Float` sky-view LUT), [ADR-0070](0070-sky-light-is-baked-visibility-coloured-at-read-with-a-long-history-ray-where-stale.md) (`E_sky` 6-axis hemisphere irradiance reduction) and [ADR-0122](0122-direct-sun-shadows-are-a-unified-3d-hierarchical-walk-with-sun-invariant-prefiltered-normals.md) (unified 3D hierarchical directional shadow walk), the renderer already switches `Sky::key_light()` to the moon whenever the sun drops below the horizon, casting exact 3D moonlight shadows across trees, arches and canyon walls at zero extra shadow cost.
 
-Four gaps leave night scenes flat and unusable for the showcase ([Plan 0146](../plans/0146-a-video-showcase-offline-path-takes.md)):
+Four gaps leave night scenes flat and unusable for the showcase ([Plan 0146](../plans/done/0146-a-video-showcase-offline-path-takes.md)):
 1. **Empty sky dome:** Miss pixels show only atmospheric moon scattering (or pitch black `#000000` when the moon is down/new) — no stars, no Milky Way band and no airglow ambient floor into `E_sky`.
 2. **Flat untextured full moon:** `sky.wgsl::disc_of` draws an untextured flat white circle with no Lommel-Seeliger phase terminator, lunar maria detail or earthshine, and `daylight.rs` locks the moon rigidly opposite the sun at full phase.
 3. **Sub-pixel star aliasing under FSR 2 ([ADR-0086](0086-fsr-2-is-the-only-upscaler-the-upscaler-of-our-own-is-removed.md)):** `Floor` renders at `960 x 540` internal (`RenderScale::Two`) with sub-pixel jitter and RCAS sharpening; naive point-sampled stars crawl and strobe frame to frame.

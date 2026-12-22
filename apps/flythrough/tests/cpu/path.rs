@@ -9,8 +9,8 @@ use flythrough::cave::CaveSource;
 use flythrough::outdoor::{OutdoorSource, Spawn};
 use flythrough::path::{
     CASTLE, CASTLE_SUN, CAVE, CameraPath, Controls, Drive, FAR_WAIT_MAX_S, Keyframe, OUTDOOR,
-    PATH_SEED, PATHS, PathMode, PathPlayer, RUINS, SHOWCASE, Scene, TesterAction, TesterInput,
-    WOODS, far_wait_over, key, tester_action,
+    PATH_SEED, PATHS, PathMode, PathPlayer, RUINS, SHOWCASE, Scene, TAKES, TesterAction,
+    TesterInput, WOODS, far_wait_over, key, tester_action,
 };
 use flythrough::report::{Recorder, RunReport, json};
 use flythrough::showcase::ShowcaseSource;
@@ -317,6 +317,144 @@ fn the_ruins_path_flies_in_air() {
         "the ruins path meets the world:\n{}",
         bad.join("\n")
     );
+}
+
+/// Plan 0146 Phase 2: every showcase take path in [`TAKES`] is named by `CameraPath::named`
+/// and flies in air (every key and every quarter-second sample with 1 m axial clearance)
+/// against its scene at [`PATH_SEED`].
+#[test]
+fn every_take_flies_in_air() {
+    let roster: Vec<(&str, f32)> = TAKES.iter().map(|t| (t.name, t.duration_s())).collect();
+    assert_eq!(
+        roster,
+        [
+            ("ruins-canyon", 28.0),
+            ("ruins-overlook", 22.0),
+            ("woods-edge", 24.0),
+            ("castle-nave", 14.0),
+            ("ruins-night", 14.0),
+            ("showcase-crystals", 10.0),
+            ("entities-hills", 14.0),
+            ("castle-close", 10.0),
+            ("castle-night", 10.0),
+        ]
+    );
+    for take in TAKES {
+        assert_eq!(CameraPath::named(take.name), Some(take), "{}", take.name);
+        assert!(take.duration_s() > 0.0, "{}", take.name);
+    }
+
+    let check_chunked =
+        |src: &dyn WorldSource, take: &CameraPath, chunks: &RefCell<HashMap<ChunkCoord, Chunk>>| {
+            let bad = rock_on(take, |p| {
+                let v = VoxelCoord(p);
+                let mut chunks = chunks.borrow_mut();
+                let c = chunks.entry(v.chunk()).or_insert_with(|| {
+                    let mut c = Chunk::default();
+                    src.chunk(v.chunk(), &mut c);
+                    c
+                });
+                c.brick(v.brick_slot()).get(v.index_in_brick())
+            });
+            assert!(
+                bad.is_empty(),
+                "take {} meets solid voxels:\n{}",
+                take.name,
+                bad.join("\n")
+            );
+        };
+
+    std::thread::scope(|s| {
+        let h_show = s.spawn(|| {
+            let showcase_src = ShowcaseSource::new(PATH_SEED);
+            for take in TAKES.iter().filter(|t| t.scene == Scene::Showcase) {
+                let bad = rock_on(take, |p| showcase_src.material(p));
+                assert!(
+                    bad.is_empty(),
+                    "take {} meets solid voxels:\n{}",
+                    take.name,
+                    bad.join("\n")
+                );
+            }
+        });
+
+        let h_ruins = s.spawn(|| {
+            let ruins_src = ruins::vegetated(ruins::RuinsSource::standalone(PATH_SEED));
+            let ruins_chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
+            for take in TAKES.iter().filter(|t| t.scene == Scene::Ruins) {
+                check_chunked(&ruins_src, take, &ruins_chunks);
+            }
+        });
+
+        let h_forest = s.spawn(|| {
+            let outdoor_src = flythrough::test_support::grown_set::forest(
+                OutdoorSource::new(PATH_SEED),
+                TreeDensity::Sparse,
+            );
+            let outdoor_chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
+            for take in TAKES.iter().filter(|t| t.scene == Scene::Outdoor) {
+                check_chunked(&outdoor_src, take, &outdoor_chunks);
+            }
+
+            let built = flythrough::test_support::grown_set::classes(PATH_SEED, true);
+            let woods_src = ForestSource::woods_built(
+                OutdoorSource::new(PATH_SEED),
+                TreeDensity::Sparse,
+                Woods::Biomes,
+                built,
+                Vec::new(),
+            );
+            let woods_chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
+            for take in TAKES.iter().filter(|t| t.scene == Scene::Woods) {
+                check_chunked(&woods_src, take, &woods_chunks);
+            }
+        });
+
+        let h_castle = s.spawn(|| {
+            let castle_takes: Vec<&CameraPath> = TAKES
+                .iter()
+                .filter(|t| t.scene == Scene::CastleSun)
+                .collect();
+            if castle_takes.is_empty() {
+                return;
+            }
+            let hills = OutdoorSource::new(PATH_SEED);
+            let site = castle::Site::hills(|x, y| hills.height(x, y));
+            let (mut lo, mut hi) = ([i32::MAX; 3], [i32::MIN; 3]);
+            for take in &castle_takes {
+                for k in take.keys {
+                    for a in 0..3 {
+                        lo[a] = lo[a].min(k.eye[a].floor() as i32 - 2 * CLEARANCE);
+                        hi[a] = hi[a].max(k.eye[a].floor() as i32 + 2 * CLEARANCE + 1);
+                    }
+                }
+            }
+            let table = flythrough::outdoor_castle_materials();
+            let stone = castle::stone_row(&table).expect("the castle's rows");
+            let file = castle::fortress_vox_where(site.fortress, 4, site.tiles_meeting(lo, hi));
+            let placements =
+                castle::castle_prefabs_on(&file, &site, stone).expect("every index is mapped");
+            let (clo, chi) = site.clear_box();
+            let built = flythrough::test_support::grown_set::classes(PATH_SEED, true);
+            let forest = ForestSource::woods_built_excluding(
+                hills,
+                TreeDensity::Sparse,
+                Woods::default(),
+                built,
+                Vec::new(),
+                Some(([clo[0], clo[1]], [chi[0], chi[1]])),
+            );
+            let src = flythrough::castle_stamped(forest, &site, stone, placements);
+            let castle_chunks: RefCell<HashMap<ChunkCoord, Chunk>> = RefCell::default();
+            for take in castle_takes {
+                check_chunked(&src, take, &castle_chunks);
+            }
+        });
+
+        for h in [h_show, h_ruins, h_forest, h_castle] {
+            h.join().expect("take air check thread");
+        }
+    });
 }
 
 /// The outdoor path flies 60 to 75 s, the cave path's scale.
@@ -626,6 +764,7 @@ fn run_json_carries_the_streaming_stages() {
         queue: None,
         ended: "completed",
         settle: None,
+        take: None,
     };
     rec.fill(&mut r);
     let v = json::parse(&r.to_json()).expect("run.json parses");
@@ -779,6 +918,7 @@ fn the_sync_line_names_its_slowest_sync() {
         queue: None,
         ended: "completed",
         settle: None,
+        take: None,
     };
     rec.fill(&mut r);
     let v = json::parse(&r.to_json()).expect("run.json parses");
@@ -803,4 +943,112 @@ fn the_sync_line_names_its_slowest_sync() {
     ] {
         assert_eq!((num(name, "p50"), num(name, "p99")), (p50, p99), "{name}");
     }
+}
+
+/// Plan 0146 Phase 6: the hero spider spawned at `ENTITIES_HILLS.keys[0].eye` walks across all
+/// 841 take frames (`14.0 s` at `60 Hz`) over the `Woods::Biomes` wildflower glade hillcrest
+/// with zero vegetation clipping, zero body/abdomen/palp/fang terrain clipping, and zero upper
+/// leg clipping (`max_leg_clip_vz <= 12` model voxels = foot-tip/ankle grass grazing only).
+#[test]
+fn entities_hills_spider_walks_unclipped() {
+    use flythrough::entities::Walkers;
+    use flythrough::entities::library::{DEFAULT_DIR, with_entity_materials};
+    use flythrough::outdoor::{GRASS, SOIL, is_ground};
+    use flythrough::path::ENTITIES_HILLS;
+    use flythrough::viewer::Viewer;
+    use std::path::PathBuf;
+    use svet_world::{CHUNK_EDGE, ChunkExtent, Fixed3, World};
+
+    let mut table = with_entity_materials(&flythrough::outdoor_materials());
+    let mfile = svet_assets::MaterialFile::parse(flythrough::materials::BUILT_IN)
+        .expect("built-in materials parse");
+    flythrough::materials::append_named(&mut table, &mfile, ["crystal", "amethyst", "ember"]);
+
+    let hills = OutdoorSource::new(PATH_SEED);
+    let built = flythrough::test_support::grown_set::classes(PATH_SEED, true);
+    let forest =
+        ForestSource::woods_built(hills, TreeDensity::Sparse, Woods::Biomes, built, Vec::new());
+
+    let eye = ENTITIES_HILLS.keys[0].eye;
+    let cx = (eye[0].floor() as i32).div_euclid(CHUNK_EDGE);
+    let cy = (eye[1].floor() as i32).div_euclid(CHUNK_EDGE);
+    let cz = hills
+        .height(eye[0].floor() as i32, eye[1].floor() as i32)
+        .div_euclid(CHUNK_EDGE);
+    let world = World::generate(
+        ChunkExtent::new([cx - 2, cy - 2, cz - 2], [cx + 4, cy + 5, cz + 3]),
+        &forest,
+        &table,
+    );
+
+    let rig_path = PathBuf::from(DEFAULT_DIR).join("spider/spider.rig");
+    let mut viewer = Viewer::open(&rig_path, Some("walk".to_owned())).expect("spider.rig");
+    assert_eq!(viewer.build_pending(&table), None);
+    let model = viewer.loaded.as_ref().expect("loaded").model.clone();
+
+    // Sample solid voxels of every part at stride 2 in debug/CPU gate (covers every 1 world voxel).
+    let mut part_voxels: Vec<Vec<([i32; 3], i32)>> = Vec::new();
+    for part in model.parts() {
+        let sz = part.volume.size();
+        let mut vox = Vec::new();
+        for z in (0..sz[2] as i32).step_by(2) {
+            for y in (0..sz[1] as i32).step_by(2) {
+                for x in (0..sz[0] as i32).step_by(2) {
+                    if part.volume.get([x, y, z]).is_some_and(|m| m != AIR) {
+                        vox.push(([x * 256 + 128, y * 256 + 128, z * 256 + 128], z));
+                    }
+                }
+            }
+        }
+        part_voxels.push(vox);
+    }
+
+    let mut w = Walkers::with_ring_walking(1, true)
+        .with_seed(PATH_SEED)
+        .with_viewer(Some(viewer));
+    let floor_below = |p: [f32; 3], search: i64| {
+        let o = Fixed3(p.map(|v| (v * 256.0).round() as i64));
+        let hit = world
+            .raycast(o, [0, 0, -256], search * 256)
+            .ok()
+            .flatten()?;
+        Some(hit.t as f32 / 256.0)
+    };
+    w.place_ring(&table, eye, floor_below);
+    assert_eq!(w.placed.len(), 1);
+
+    let (mut body_clip, mut veg_clip, mut max_leg_vz) = (0u64, 0u64, -1i32);
+    for tick in 0..=840u32 {
+        if tick > 0 {
+            w.tick(&world);
+        }
+        let pose = &w.placed[0].mover.as_ref().expect("mover").now;
+        let composed = pose.compose(&model).expect("compose");
+        for (pi, vox) in part_voxels.iter().enumerate() {
+            let is_leg = (2..10).contains(&pi);
+            for &(local, vz) in vox {
+                let wp = composed.part_point(pi, local).expect("pt");
+                let vi = wp.0.map(|c| c.div_euclid(256) as i32);
+                let m = world.material_at(VoxelCoord(vi)).unwrap_or(AIR);
+                if m != AIR {
+                    let is_terrain =
+                        m == GRASS || m == SOIL || m == flythrough::cave::ROCK || is_ground(m);
+                    if !is_terrain {
+                        veg_clip += 1;
+                    }
+                    if !is_leg {
+                        body_clip += 1;
+                    } else {
+                        max_leg_vz = max_leg_vz.max(vz);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(veg_clip, 0, "spider clipped into vegetation");
+    assert_eq!(body_clip, 0, "spider body/abdomen clipped into terrain");
+    assert!(
+        max_leg_vz <= 12,
+        "spider upper leg clipped into terrain (max_leg_vz={max_leg_vz} > 12)"
+    );
 }

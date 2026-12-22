@@ -81,9 +81,11 @@ impl Run {
             stream.tally.note_sync(s);
             stream.sync_line.push(s);
             self.hud.run.sync.push(s);
-            if let (Some(rec), Some(p), false) =
-                (self.recorder.as_mut(), self.player.as_ref(), waits)
-            {
+            if let (Some(rec), Some(p), false) = (
+                self.recorder.as_mut(),
+                self.player.as_ref(),
+                waits || self.queue.settling,
+            ) {
                 rec.push_sync(p.clock_s, s);
             }
         }
@@ -242,6 +244,15 @@ impl Run {
             self.modes
                 .cutaway
                 .update(&mut self.modes.look, &self.world, self.fly.camera.position);
+            if let Some(take) = self.take.as_mut() {
+                take.began.get_or_insert_with(now);
+            }
+            if self.args.still.take.is_some() && self.frame > 0 {
+                self.settle_take_frame(gpu, self.frame);
+                if self.failure.is_some() {
+                    return Flow::Exit;
+                }
+            }
         } else if self.pilot.is_some() {
             if self.pilot_step() == Flow::Exit {
                 return Flow::Exit;
@@ -280,6 +291,7 @@ impl Run {
         }
         if self.frame > drawn {
             self.write_still_at(gpu, drawn);
+            self.write_take_frame(gpu, drawn);
             #[cfg(feature = "far-read")]
             self.far_read_step(gpu, drawn);
         }
@@ -582,6 +594,7 @@ impl Run {
             return Flow::Exit;
         }
         self.configure_frame(gpu, dt, hud);
+        self.seed_frame_zero_exposure(gpu);
         let far_waits = self.far_waits();
         let Some(gfx) = self.gfx.as_mut() else {
             return Flow::Exit;
@@ -718,6 +731,34 @@ impl Run {
         Flow::Continue
     }
 
+    /// Seeds `AutoExposure` before frame 0 on settled headless starts (`--settled-start` and
+    /// `--take`) by encoding one off-record pass with `EX_RESET` and resetting temporal and
+    /// upscaler history, so frame 0 renders adapted instead of `ExposureState::initial()`'s 1.0.
+    fn seed_frame_zero_exposure(&mut self, gpu: &Gpu) {
+        if self.frame != 0 || !self.args.still.settled {
+            return;
+        }
+        let Some(gfx) = self.gfx.as_mut() else {
+            return;
+        };
+        if !matches!(
+            gfx.frame.settings().lighting.exposure,
+            svet_render::exposure::Exposure::Auto(_)
+        ) {
+            return;
+        }
+        gfx.frame.reset_exposure();
+        let params = gfx.frame.params(&gfx.mirror, &self.fly.camera, &self.light);
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        gfx.frame.encode(&mut enc, &gfx.mirror, &params, None);
+        gpu.queue.submit([enc.finish()]);
+        gfx.frame.reset_history();
+        gfx.frame.reset_upscaler_history();
+        gfx.frame.set_frame_index(0);
+    }
+
     /// Pushes one lightweight clock/GPU-pass sample into the pre-allocated 240-frame ring
     /// (`ClockRing`, ADR-0126) with zero heap allocations.
     fn record_profiler_clock_sample(&mut self, dt: f32, cpu_ms: f64, pass_ms: Option<&[f64]>) {
@@ -819,7 +860,7 @@ impl Run {
 /// in-view-waiting work. Unlike [`svet_runtime::light::drain_idle`], this allows mid/far-band
 /// chunks that hold their band's target coarse record (`st.coarse > 0`) once the candidate pool
 /// and job loop are empty (`q.empty()` and `st.depth == 0`).
-fn bake_queue_idle(
+pub(crate) fn bake_queue_idle(
     q: &svet_render::bake::QueueRead<'_>,
     st: &svet_render::bake::QueueStats,
 ) -> bool {

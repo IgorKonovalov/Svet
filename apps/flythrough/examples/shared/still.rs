@@ -22,8 +22,32 @@ pub enum Source {
     Level,
     Showcase,
     /// The outdoor hills, bounded to [`outdoor_extent`] around the mouth.
-    #[allow(dead_code, reason = "the clip frames the showcase and the level only")]
+    #[allow(
+        dead_code,
+        reason = "the clip frames the showcase, level and ruins only"
+    )]
     Outdoor,
+    /// The ruins canyon's first lake and sandy shore, bounded to [`ruins_extent`].
+    #[allow(dead_code, reason = "hero frames showcase, level and outdoor only")]
+    Ruins,
+    /// The outdoor crusader fortress's cypress processional way and gate, bounded to
+    /// [`castle_extent`].
+    #[allow(dead_code, reason = "hero frames showcase, level and outdoor only")]
+    Castle,
+}
+
+/// Bounded chunk box around the seed-1 ruins first lake (`[1448, 1406, -630]`, radius `287`):
+/// holds the turquoise `LIQUID` lake, smooth sandy shore, reeds/willows, pinyon benches and
+/// red-rock canyon walls behind.
+pub fn ruins_extent() -> ChunkExtent {
+    ChunkExtent::new([18, 17, -11], [31, 28, -5])
+}
+
+/// Bounded chunk box holding the outdoor crusader fortress's paved cypress processional way,
+/// outer gate, banners, courtyard, church facade and flanking hills (`x = -576..256,
+/// y = 640..1344, z = 448..832`).
+pub fn castle_extent() -> ChunkExtent {
+    ChunkExtent::new([-9, 10, 7], [4, 21, 13])
 }
 
 /// The chunks a still of the outdoor hills generates: from 7 chunks (448 voxels) toward -x of
@@ -78,6 +102,52 @@ pub fn build_world(
             (
                 world,
                 source.spawn(),
+                svet_render::GpuWorldConfig::DEFAULT_LIGHT_RADIUS,
+            )
+        }
+        Source::Ruins => {
+            let mut base = flythrough::cave_materials();
+            flythrough::materials::append_named(
+                &mut base,
+                &ruins::material_file(),
+                ruins::ROW_NAMES,
+            );
+            let table = rows(base);
+            let r = ruins::Rows::from_table(&table).expect("ruins material rows");
+            let src = ruins::RuinsSource::new(seed, r);
+            let spawn = src
+                .shot("lake")
+                .map_or(VoxelCoord([1448, 1406, -610]), |s| VoxelCoord(s.eye));
+            let veg = ruins::vegetated(src);
+            let world = World::generate(ruins_extent(), &veg, &table);
+            (
+                world,
+                spawn,
+                svet_render::GpuWorldConfig::DEFAULT_LIGHT_RADIUS,
+            )
+        }
+        Source::Castle => {
+            let hills = OutdoorSource::new(seed);
+            let site = flythrough::castle::Site::hills(|x, y| hills.height(x, y));
+            let table = rows(flythrough::outdoor_castle_materials());
+            let stone = flythrough::castle::stone_row(&table).expect("castle material rows");
+            let extent = castle_extent();
+            let (min, max) = (extent.min.0, extent.max.0);
+            let file = flythrough::castle::fortress_vox_where(
+                site.fortress,
+                4,
+                site.tiles_meeting(min.map(|c| c * 64), max.map(|c| c * 64)),
+            );
+            let placements =
+                flythrough::castle::castle_prefabs_on(&file, &site, stone).expect("castle prefabs");
+            let world = World::generate(
+                extent,
+                &flythrough::castle_stamped(hills, &site, stone, placements),
+                &table,
+            );
+            (
+                world,
+                VoxelCoord([-350, 980, 540]),
                 svet_render::GpuWorldConfig::DEFAULT_LIGHT_RADIUS,
             )
         }

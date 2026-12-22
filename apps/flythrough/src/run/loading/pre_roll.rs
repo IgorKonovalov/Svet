@@ -74,7 +74,15 @@ impl Run {
             .light_mut()
             .start_bake_queue(&gfx.mirror, settings, self.args.bake.slice);
         let a = &self.args.bake;
+        let look = self.modes.look;
+        let apply_look = self.args.loading.pre_roll_stepped || self.args.still.settled;
         crate::setup::apply_to(frame, |s| {
+            // Apply the run's look before pre-roll on stepped/settled runs so the bake queue
+            // has the real far-normal bands (otherwise outer chunks classify as Near and
+            // reach-block stepped pre-roll), while leaving normal live/editor startups untouched.
+            if apply_look {
+                s.look = look;
+            }
             let k = &mut s.bake;
             // The full-first radius follows `--near` until the pre-roll ends.
             (k.slice, k.coarse_samples, k.near, k.full_first) =

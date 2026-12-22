@@ -77,6 +77,8 @@ pub(crate) struct Run {
     /// waiting for a stalled far field) or `failed`; `None` without a settle. The run
     /// report's `settle`.
     pub(crate) settle_end: Option<&'static str>,
+    /// Offline path take state (`--take DIR`, ADR-0120); `None` without `--take`.
+    pub(crate) take: Option<settle::TakeRun>,
     /// The server's world, which the shared client, the mirror and the queries read.
     pub(crate) world: Arc<World>,
     /// The rows the ore's pulse scales each frame: the world's ore kinds (`cave::OreKinds::three`

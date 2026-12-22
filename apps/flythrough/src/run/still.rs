@@ -106,6 +106,41 @@ impl Run {
             (hud == Overlay::Stats).then(|| compose(gpu, &gfx.presenter, &gfx.hud, output));
         write_png_at(gpu, &self.args, frame, output, composed.as_ref());
     }
+
+    /// After drawn frame `frame`, when `--take DIR` is set: writes `DIR/frame-<frame:05>.png`
+    /// from the frame's output (no HUD) and appends the frame's settle step count and sorted
+    /// residency digest to `self.take` (ADR-0120).
+    pub(crate) fn write_take_frame(&mut self, gpu: &Gpu, frame: u32) {
+        let Some(dir) = self.args.still.take.clone() else {
+            return;
+        };
+        let Some(gfx) = self.gfx.as_ref() else {
+            return;
+        };
+        let tex = gfx.frame.target();
+        let (w, h) = (tex.width(), tex.height());
+        let rgba = svet_render::debug::read_rgba8(&gpu.device, &gpu.queue, tex);
+        let path = dir.join(format!("frame-{frame:05}.png"));
+        if let Err(e) = write_png(&path, &rgb(&rgba, false), w, h) {
+            let msg = format!("take: cannot write {}: {e}", path.display());
+            eprintln!("{msg}");
+            self.failure.set(msg);
+            return;
+        }
+        let mut full: Vec<[i32; 3]> = self
+            .world
+            .store()
+            .coords()
+            .into_iter()
+            .map(|c| c.0)
+            .collect();
+        let mut lod: Vec<[i32; 3]> = self.world.lod_coords().into_iter().map(|c| c.0).collect();
+        let hash = crate::report::residency_hash(&mut full, &mut lod);
+        if let Some(take) = self.take.as_mut() {
+            take.settle_steps.push(take.pending_steps);
+            take.residency.push(hash);
+        }
+    }
 }
 
 /// A texture the presenter and the overlay draw into, in a submit of their own after the

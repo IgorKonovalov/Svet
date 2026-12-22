@@ -2,8 +2,9 @@
 //! `scripts/record-clip.sh` builds this, runs it and encodes the frames to GIF or MP4.
 //!
 //! `cargo run --release -p flythrough --example clip -- [--rig PATH] [--clip NAME]
-//! [--source showcase|level] [--shot hall|chasm|crystals] [--seed N] [--place X,Y,Z]
-//! [--ahead D] [--facing DEG] [--orbit DIST,HEIGHT,ANGLE] [--aim H] [--at X,Y,Z] [--yaw DEG]
+//! `[--source showcase|level|ruins|castle] [--shot hall|chasm|crystals] [--seed N] [--time HH:MM]`
+//! `[--place X,Y,Z] [--ahead D] [--facing DEG] [--walk] [--orbit DIST,HEIGHT,ANGLE] [--aim H]`
+//! `[--at X,Y,Z] [--yaw DEG]`
 //! [--pitch DEG] [--exposure auto|E] [--size WxH] [--fps N] [--loops N | --seconds S]
 //! [--settle N] [--warmup N] [--out-dir DIR] [--adapter SUBSTRING] [--look PRESET]
 //! [--internal-scale 1|1.5|2] [--sharpen S] [lighting flags]`;
@@ -39,14 +40,18 @@ use flythrough::cli::{
     GONE_SINCE_0057, GONE_SINCE_0102, GONE_SINCE_0136, LightingArgs, gone_since_0057,
     gone_since_0102, gone_since_0136, lighting_flags,
 };
+use flythrough::entities::mover::{Mover, MoverBody, MoverStep, TICK_HZ};
+use flythrough::entities::wander::{GROUND_SPEED, SURFACE_SPEED};
 use flythrough::showcase::{SHOTS, Shot};
-use flythrough::viewer::{Viewer, placed};
-use svet_entity::{EntitySet, sample};
+use flythrough::viewer::{Loaded, Play, Viewer, placed};
+use svet_entity::{EntitySet, Pose, sample};
 use svet_render::{
-    Camera, DisplayPose, LightSettings,
+    Camera, DisplayPose, LightSettings, LiquidParams,
     exposure::{AutoExposure, Exposure},
     settings::{Lighting, RenderScale},
 };
+use svet_sim::{MoveInput, SurfaceInput};
+use svet_world::fixed::isqrt;
 use svet_world::*;
 
 #[path = "shared/still.rs"]
@@ -81,9 +86,11 @@ struct Args {
     seed: u64,
     source: Source,
     shot: Shot,
+    time_min: Option<f64>,
     place: Option<[i32; 3]>,
     ahead: i32,
     facing: Option<f32>,
+    walk: bool,
     /// Distance across the floor, height over the feet, degrees round from the front.
     orbit: [f32; 3],
     aim: f32,
@@ -204,6 +211,11 @@ fn model_flags() -> Vec<Flag<Args>> {
                 a.facing = Some(v.parse()?);
                 Ok(())
             },
+        ),
+        Flag::switch(
+            &["--walk"],
+            "move the rig across the world with its body mover",
+            |a: &mut Args| a.walk = true,
         ),
     ]
 }
@@ -337,13 +349,27 @@ fn world_flags() -> Vec<Flag<Args>> {
         }),
         value(
             &["--source"],
-            "showcase|level",
+            "showcase|level|ruins|castle",
             "the world (showcase)",
             |a, v| {
                 a.source = v.word(
-                    &[("showcase", Source::Showcase), ("level", Source::Level)],
-                    "showcase or level",
+                    &[
+                        ("showcase", Source::Showcase),
+                        ("level", Source::Level),
+                        ("ruins", Source::Ruins),
+                        ("castle", Source::Castle),
+                    ],
+                    "showcase, level, ruins or castle",
                 )?;
+                Ok(())
+            },
+        ),
+        value(
+            &["--time"],
+            "HH:MM",
+            "time of day for sky sources (16:45 on ruins)",
+            |a, v| {
+                a.time_min = Some(flythrough::daylight::parse_time(v.text)?);
                 Ok(())
             },
         ),
@@ -409,9 +435,11 @@ fn parse_args_from(argv: impl IntoIterator<Item = String>) -> Result<Args, Strin
         seed: 1,
         source: Source::Showcase,
         shot: SHOTS[0],
+        time_min: None,
         place: None,
         ahead: 80,
         facing: None,
+        walk: false,
         orbit: [60.0, 12.0, 10.0],
         aim: 14.0,
         at: None,
@@ -432,10 +460,16 @@ fn parse_args_from(argv: impl IntoIterator<Item = String>) -> Result<Args, Strin
         help: false,
     };
     table().parse_into(argv, &mut a)?;
-    if a.source == Source::Level && a.place.is_none() {
-        return Err("--source level has no shot: give the model's feet with --place".into());
+    if matches!(a.source, Source::Level | Source::Ruins | Source::Castle) && a.place.is_none() {
+        return Err(
+            "--source level/ruins/castle has no showcase shot: give the model's feet with --place"
+                .into(),
+        );
     }
-    if a.source == Source::Level && a.at.is_none() && (a.yaw.is_some() || a.pitch.is_some()) {
+    if matches!(a.source, Source::Level | Source::Ruins | Source::Castle)
+        && a.at.is_none()
+        && (a.yaw.is_some() || a.pitch.is_some())
+    {
         return Err("--yaw and --pitch turn a fixed camera: give its eye with --at".into());
     }
     Ok(a)
@@ -459,6 +493,58 @@ fn tick_of(n: u64, rate: u32, fps: u32) -> (u64, f32) {
     let t = n * u64::from(rate);
     let fps = u64::from(fps);
     (t / fps, (t % fps) as f32 / fps as f32)
+}
+
+/// Advances `mover` one simulation tick straight along its initial heading (without random
+/// `Wander` turns), keeping stride-locked `walk` clip animation and `svet_sim` surface contact.
+fn straight_walk_step(mover: &mut Mover, world: &World, rig: (&Loaded, &Play)) -> MoverStep {
+    let mut out = MoverStep::default();
+    match &mut mover.body {
+        MoverBody::Ground {
+            ctl,
+            state,
+            forward,
+        } => {
+            let input = MoveInput {
+                wish: [
+                    forward[0] * GROUND_SPEED / 256,
+                    forward[1] * GROUND_SPEED / 256,
+                ],
+                jump: false,
+                climb: false,
+            };
+            let r = ctl.tick(world, state, &input);
+            out.moved = r.moved;
+            out.embedded = r.embedded;
+            out.on_surface = state.grounded;
+            out.landed = r.landed;
+        }
+        MoverBody::Surface {
+            mover: surface,
+            state,
+        } => {
+            let input = SurfaceInput {
+                heading: [256, 0],
+                speed: SURFACE_SPEED,
+            };
+            let r = surface.tick(world, state, &input);
+            out.moved = r.moved;
+            out.embedded = r.embedded;
+            out.on_surface = state.attached;
+            out.event = r.event;
+        }
+    }
+    let m = out.moved.0;
+    let len = isqrt((0..3).map(|k| (m[k] * m[k]) as u128).sum()) as i64;
+    mover.animate(len, out.on_surface, true, rig);
+    out
+}
+
+/// Interpolated foot position (world voxels) between two mover ticks.
+fn lerp_feet(prev: &Pose, now: &Pose, alpha: f32) -> [f32; 3] {
+    let p0 = prev.root.0.map(|v| v as f32 / 256.0);
+    let p1 = now.root.0.map(|v| v as f32 / 256.0);
+    [0, 1, 2].map(|k| p0[k] + (p1[k] - p0[k]) * alpha)
 }
 
 /// The camera `DIST` voxels across the floor from `feet`, `HEIGHT` over them, `ANGLE` degrees
@@ -530,6 +616,83 @@ fn stage(args: &Args, world: &World) -> Result<([f32; 3], f32, Camera), String> 
     Ok((feet, facing, camera))
 }
 
+/// Creates `out_dir` (defaulting to `target/clip/<rig>-<clip>`) and clears stale `frame-*.png`.
+fn prepare_out_dir(args: &Args, clip_name: &str) -> Result<PathBuf, String> {
+    let out_dir = args.out_dir.clone().unwrap_or_else(|| {
+        let stem = args
+            .rig
+            .file_stem()
+            .map_or_else(|| "model".to_owned(), |s| s.to_string_lossy().into_owned());
+        PathBuf::from(format!("target/clip/{stem}-{clip_name}"))
+    });
+    std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
+    for e in std::fs::read_dir(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))? {
+        let p = e.map_err(|e| e.to_string())?.path();
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned());
+        if name.is_some_and(|n| n.starts_with("frame-") && n.ends_with(".png")) {
+            std::fs::remove_file(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        }
+    }
+    Ok(out_dir)
+}
+
+/// Optional sky and default exposure for `args.source`.
+fn source_sky_and_exposure(args: &Args) -> (Option<svet_render::sky::Sky>, Exposure) {
+    let sky = match args.source {
+        Source::Ruins => Some(
+            flythrough::daylight::Clock {
+                minutes: args.time_min.unwrap_or(16.0 * 60.0 + 45.0),
+                ..Default::default()
+            }
+            .sky(-630.0),
+        ),
+        Source::Castle => Some(
+            flythrough::daylight::Clock {
+                minutes: args.time_min.unwrap_or(16.0 * 60.0 + 45.0),
+                ..Default::default()
+            }
+            .sky(512.0),
+        ),
+        _ => None,
+    };
+    let exposure = args.exposure.unwrap_or_else(|| {
+        if sky.is_some() {
+            Exposure::Auto(AutoExposure {
+                min: flythrough::cli::OUTDOOR_MIN,
+                ..AutoExposure::eye()
+            })
+        } else {
+            Exposure::Manual(DEFAULT_EXPOSURE)
+        }
+    });
+    (sky, exposure)
+}
+
+/// Optional straight-walk [`Mover`] when `--walk` is set.
+fn init_mover(
+    args: &Args,
+    viewer: &Viewer,
+    loaded: &Loaded,
+    feet: [f32; 3],
+    facing: f32,
+) -> Result<Option<(Mover, u64)>, String> {
+    if !args.walk {
+        return Ok(None);
+    }
+    let body = viewer.body.ok_or("--walk needs a rig with a `body` line")?;
+    Ok(Some((
+        Mover::new(
+            body,
+            feet,
+            [0.0, 0.0, 1.0],
+            [facing.sin(), -facing.cos(), 0.0],
+            (args.seed, 0),
+            loaded.rest.clone(),
+        ),
+        0,
+    )))
+}
+
 fn main() -> Result<(), String> {
     let args = parse_args_from(std::env::args().skip(1))?;
     if args.help {
@@ -548,7 +711,8 @@ fn main() -> Result<(), String> {
     let clip_name = viewer.clip_name().unwrap_or("rest").to_owned();
     let clip = loaded.clips.get(viewer.play.clip).map(|(_, c)| c.clone());
 
-    let (feet, facing, camera) = stage(&args, &world)?;
+    let (feet, facing, mut camera) = stage(&args, &world)?;
+    let mut mover = init_mover(&args, &viewer, &loaded, feet, facing)?;
     let eye = camera.position.to_array();
     if inside_rock(&world, eye) {
         eprintln!("warning: the camera's eye {eye:?} is inside rock; move it with --orbit or --at");
@@ -573,25 +737,10 @@ fn main() -> Result<(), String> {
             args.fps
         );
     }
-    let out_dir = args.out_dir.clone().unwrap_or_else(|| {
-        let stem = args
-            .rig
-            .file_stem()
-            .map_or_else(|| "model".to_owned(), |s| s.to_string_lossy().into_owned());
-        PathBuf::from(format!("target/clip/{stem}-{clip_name}"))
-    });
-    std::fs::create_dir_all(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
-    for e in std::fs::read_dir(&out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))? {
-        let p = e.map_err(|e| e.to_string())?.path();
-        let name = p.file_name().map(|n| n.to_string_lossy().into_owned());
-        if name.is_some_and(|n| n.starts_with("frame-") && n.ends_with(".png")) {
-            std::fs::remove_file(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-        }
-    }
-
+    let out_dir = prepare_out_dir(&args, &clip_name)?;
     let (device, queue, adapter_name) = still::open_device(args.adapter.as_deref(), &world)?;
     let mut gpu = still::fill_mirror(&world, &device, &queue, light_radius, &camera)?;
-    let exposure = args.exposure.unwrap_or(Exposure::Manual(DEFAULT_EXPOSURE));
+    let (sky, exposure) = source_sky_and_exposure(&args);
     let mut frame = FrameSetup {
         size: args.size,
         internal_scale: args.internal_scale,
@@ -602,7 +751,7 @@ fn main() -> Result<(), String> {
             ..args.light.apply(flythrough::default_lighting())
         },
         look: args.look,
-        sky: None,
+        sky,
     }
     .frame(&device, &queue, &mut gpu, &world)?;
     frame.prepare_entities();
@@ -624,12 +773,42 @@ fn main() -> Result<(), String> {
 
     let start = flythrough::now();
     let lamp = LightSettings::default();
+    let mut warned_rock = false;
     for n in 0..frames {
-        let (tick, alpha) = tick_of(n, rate, args.fps);
-        let display =
-            DisplayPose::between(&loaded.model, &pose_at(tick), &pose_at(tick + 1), alpha)
+        let (tick, alpha, display) = if let Some((m, stepped)) = mover.as_mut() {
+            let (sim_tick, sim_alpha) = tick_of(n, TICK_HZ, args.fps);
+            while *stepped <= sim_tick {
+                straight_walk_step(m, &world, (&loaded, &viewer.play));
+                *stepped += 1;
+            }
+            if args.at.is_none() {
+                let cur_feet = lerp_feet(&m.prev, &m.now, sim_alpha);
+                camera = orbit_camera(cur_feet, facing, args.orbit, args.aim);
+                let eye = camera.position.to_array();
+                if !warned_rock && inside_rock(&world, eye) {
+                    warned_rock = true;
+                    eprintln!(
+                        "warning: --walk frame {n}: camera eye {eye:?} entered rock; adjust --orbit or --facing"
+                    );
+                }
+            }
+            let d = DisplayPose::between(&loaded.model, &m.prev, &m.now, sim_alpha)
+                .ok_or("the mover's pose does not fit the model")?;
+            (sim_tick, sim_alpha, d)
+        } else {
+            let (tick, alpha) = tick_of(n, rate, args.fps);
+            let d = DisplayPose::between(&loaded.model, &pose_at(tick), &pose_at(tick + 1), alpha)
                 .ok_or("the clip's pose does not fit the model")?;
+            (tick, alpha, d)
+        };
         frame.set_entity_displays([(id, handle, &display)]);
+        if args.source == Source::Ruins {
+            frame.set_liquid(&LiquidParams::wind_waves(
+                n as f32 / args.fps as f32,
+                [0.866, 0.5],
+                3.5,
+            ));
+        }
         let steps = args.settle.max(1) + if n == 0 { args.warmup } else { 0 };
         for _ in 0..steps {
             frame.render_once(&gpu, &camera, &lamp);
@@ -723,5 +902,143 @@ mod tests {
         let p = side.position.to_array();
         assert!((p[0] - 10.0).abs() < 1e-4 && p[1].abs() < 1e-4);
         assert!((side.yaw.abs() - 180f32.to_radians()).abs() < 1e-4);
+    }
+
+    /// `--walk` parses (defaulting to false) and advances `walker.rig` across the showcase
+    /// floor via `Mover` without embedding or clipping the tracking orbit camera into rock.
+    #[test]
+    fn walk_advances_walker_across_showcase_floor() {
+        assert!(!parse(&[]).unwrap().walk);
+        let args = parse(&[
+            "--rig",
+            "assets/entities/walker/walker.rig",
+            "--clip",
+            "walk",
+            "--shot",
+            "crystals",
+            "--ahead",
+            "40",
+            "--orbit",
+            "28,18,35",
+            "--aim",
+            "10",
+            "--walk",
+        ])
+        .unwrap();
+        assert!(args.walk);
+        let rig = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(&args.rig);
+        let mut viewer = Viewer::open(&rig, args.clip.clone()).expect("open walker.rig");
+        let (world, _, _) = still::build_world(args.source, args.seed, |t| {
+            flythrough::entities::library::with_entity_materials(&t)
+        });
+        assert_eq!(viewer.build_pending(&world.materials()), None);
+        let loaded = viewer.loaded.clone().expect("walker loaded");
+        let body = viewer.body.expect("walker has ground body");
+        let (feet, facing, _) = stage(&args, &world).expect("stage walker");
+        let mut mover = Mover::new(
+            body,
+            feet,
+            [0.0, 0.0, 1.0],
+            [facing.sin(), -facing.cos(), 0.0],
+            (args.seed, 0),
+            loaded.rest.clone(),
+        );
+        let mut rock_frames = 0u32;
+        for _ in 0..480 {
+            let step = straight_walk_step(&mut mover, &world, (&loaded, &viewer.play));
+            assert!(!step.embedded, "walker embedded while walking");
+            let cur = lerp_feet(&mover.prev, &mover.now, 0.0);
+            let cam = orbit_camera(cur, facing, args.orbit, args.aim);
+            if inside_rock(&world, cam.position.to_array()) {
+                rock_frames += 1;
+            }
+        }
+        let end = lerp_feet(&mover.prev, &mover.now, 0.0);
+        let moved_xy = ((end[0] - feet[0]).powi(2) + (end[1] - feet[1]).powi(2)).sqrt();
+        println!(
+            "walker 8s walk: start={feet:?} end={end:?} dist_vox={:.1} xy_disp={moved_xy:.1} rock_frames={rock_frames}",
+            mover.distance as f32 / 256.0
+        );
+        assert!(
+            mover.distance >= 40 * 256,
+            "walker should advance >= 40 voxels, moved {}",
+            mover.distance as f32 / 256.0
+        );
+        assert!(
+            moved_xy >= 40.0,
+            "net xy displacement {moved_xy:.1} too small"
+        );
+        assert_eq!(
+            rock_frames, 0,
+            "camera entered rock on {rock_frames} frames"
+        );
+    }
+
+    /// `--source castle --walk` stages `walker.rig` on the outdoor crusader fortress's paved
+    /// limestone cypress processional way (`[-280, 980, 538]`, facing `-90 deg`), walking
+    /// straight for 8 s (`480` ticks) with strictly zero vertical step bobbing (`max_z == min_z`)
+    /// and an elevated 3/4-front tracking camera clear of rock on every frame.
+    #[test]
+    fn castle_avenue_level_walk() {
+        let args = parse(&[
+            "--rig",
+            "assets/entities/walker/walker.rig",
+            "--clip",
+            "walk",
+            "--source",
+            "castle",
+            "--time",
+            "12:30",
+            "--place",
+            "-280,980,538",
+            "--facing",
+            "-90",
+            "--orbit",
+            "38,19,24",
+            "--aim",
+            "11",
+            "--walk",
+        ])
+        .unwrap();
+        assert_eq!(args.source, Source::Castle);
+        assert!(args.walk);
+        let rig = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(&args.rig);
+        let mut viewer = Viewer::open(&rig, args.clip.clone()).expect("open walker.rig");
+        let (world, _, _) = still::build_world(args.source, args.seed, |t| {
+            flythrough::entities::library::with_entity_materials(&t)
+        });
+        assert_eq!(viewer.build_pending(&world.materials()), None);
+        let loaded = viewer.loaded.clone().expect("walker loaded");
+        let body = viewer.body.expect("walker has ground body");
+        let (feet, facing, _) = stage(&args, &world).expect("stage walker");
+        let mut mover = Mover::new(
+            body,
+            feet,
+            [0.0, 0.0, 1.0],
+            [facing.sin(), -facing.cos(), 0.0],
+            (args.seed, 0),
+            loaded.rest.clone(),
+        );
+        let (mut zmin, mut zmax) = (feet[2], feet[2]);
+        for n in 0..480 {
+            let step = straight_walk_step(&mut mover, &world, (&loaded, &viewer.play));
+            assert!(!step.embedded, "embedded at tick {n}");
+            let cur = lerp_feet(&mover.prev, &mover.now, 0.0);
+            zmin = zmin.min(cur[2]);
+            zmax = zmax.max(cur[2]);
+            let cam = orbit_camera(cur, facing, args.orbit, args.aim);
+            assert!(
+                !inside_rock(&world, cam.position.to_array()),
+                "camera entered rock at tick {n}: {:?}",
+                cam.position
+            );
+        }
+        let end = lerp_feet(&mover.prev, &mover.now, 0.0);
+        let disp = ((end[0] - feet[0]).powi(2) + (end[1] - feet[1]).powi(2)).sqrt();
+        assert!(disp >= 75.0, "expected >= 75 voxels walked, got {disp:.1}");
+        assert_eq!(
+            zmax, zmin,
+            "expected strictly level floor (max_z == min_z), got {zmin}..={zmax}"
+        );
     }
 }

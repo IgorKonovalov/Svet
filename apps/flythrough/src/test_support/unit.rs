@@ -119,6 +119,7 @@ pub(crate) fn bare_run(writer: WorldWriter) -> Run {
         start: now(),
         failure: Failure::default(),
         settle_end: None,
+        take: None,
         pulse_ids: crate::run::pulse_ids(&world),
         world,
         net: Some(net),

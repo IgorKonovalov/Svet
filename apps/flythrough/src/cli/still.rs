@@ -27,6 +27,9 @@ pub(crate) struct StillArgs {
     /// `--settled-start`: frame 0 waits for full residency and an idle light queue
     /// (`run::settle`); headless only.
     pub(crate) settled: bool,
+    /// `--take DIR`: render `--path`'s frames at exact 60 fps of path time with every frame
+    /// settled (`ADR-0120`), writing `DIR/frame-<n:05>.png` and a `take` object in `run.json`.
+    pub(crate) take: Option<PathBuf>,
 }
 
 impl StillArgs {
@@ -70,6 +73,41 @@ impl StillArgs {
         }
         if self.dir.is_some() && self.at.is_empty() {
             return Err("--still-dir places --still-at's files; it needs --still-at".to_owned());
+        }
+        Ok(())
+    }
+
+    /// `--take DIR`'s refusals (ADR-0120): needs `--headless` and `--path`, and refuses
+    /// `--path-mode tour`, `--still-at`, `--still` and `--tester`.
+    pub(crate) fn check_take(
+        &self,
+        headless: bool,
+        has_path: bool,
+        path_mode: crate::path::PathMode,
+        tester: bool,
+    ) -> Result<(), String> {
+        if self.take.is_none() {
+            return Ok(());
+        }
+        if !headless {
+            return Err("--take renders offline to DIR; it needs --headless".to_owned());
+        }
+        if !has_path {
+            return Err("--take flies a camera path; it needs --path".to_owned());
+        }
+        if path_mode == crate::path::PathMode::Tour {
+            return Err("--take flies a path once; it does not take --path-mode tour".to_owned());
+        }
+        if !self.at.is_empty() {
+            return Err(
+                "--take writes every frame as a PNG; it does not take --still-at".to_owned(),
+            );
+        }
+        if self.image.is_some() {
+            return Err("--take writes every frame as a PNG; it does not take --still".to_owned());
+        }
+        if tester {
+            return Err("--take renders offline; it does not take --tester".to_owned());
         }
         Ok(())
     }
@@ -147,6 +185,18 @@ pub(super) fn still_flags() -> Vec<Flag<Parsing>> {
             "with --headless and --frames: write the first frame's banner, the mode rows and the stats HUD's rows to PATH",
             |p: &mut Parsing, v| {
                 p.args.still.text = Some(PathBuf::from(v.text));
+                Ok(())
+            },
+        ),
+        Flag::value(
+            &["--take"],
+            "DIR",
+            "with --headless and --path (bench): render every frame at exact 60 fps of path time \
+             with residency and light settled, writing DIR/frame-NNNNN.png and a `take` object \
+             in run.json; implies --settled-start, --settle-far under the far field, and \
+             --pre-roll-stepped (ADR-0120)",
+            |p: &mut Parsing, v| {
+                p.args.still.take = Some(PathBuf::from(v.text));
                 Ok(())
             },
         ),

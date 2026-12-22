@@ -70,13 +70,18 @@ export const COLUMNS = 3;
 /** A loop candidate's length in seconds at the entry's fps. */
 export const CANDIDATE_LOOP_S = 2;
 
+/** Where `--takes` writes encoded MP4 clips (outside the repository), and its default fps. */
+export const SHOWCASE_DIR = path.join(os.homedir(), "Work", "svet-showcase");
+export const TAKE_FPS = 60;
+
 /** The fields every entry carries, and the ones its kind or source adds. */
 export const REQUIRED = ["kind", "file", "source", "flags", "width", "quality", "tolerance", "cap_bytes", "note"];
-const KINDS = { still: ["still_at"], loop: ["fps"] };
+export const TAKE_REQUIRED = ["kind", "source", "flags", "width", "crf", "note"];
+const KINDS = { still: ["still_at"], loop: ["fps"], take: [] };
 const SOURCES = ["flythrough", "clip"];
 /** Flags the script adds itself; an entry naming one would run twice or fight it. */
 const OWN = {
-  flythrough: ["--still-at", "--still-dir", "--still", "--mode-text"],
+  flythrough: ["--still-at", "--still-dir", "--still", "--mode-text", "--take"],
   clip: ["--fps", "--out-dir"],
 };
 
@@ -88,10 +93,25 @@ export function validate(manifest) {
   const files = new Map();
   for (const [id, e] of Object.entries(manifest.shots)) {
     if (!/^[a-z0-9-]+$/.test(id)) errors.push(`${id}: an id is lowercase letters, digits and hyphens`);
+    if (e.kind === "take") {
+      for (const f of TAKE_REQUIRED) {
+        if (e[f] === undefined) errors.push(`${id}: no \`${f}\``);
+      }
+      if (e.source !== "flythrough") errors.push(`${id}: a take entry's source is flythrough`);
+      if (!Array.isArray(e.flags) || e.flags.some((f) => typeof f !== "string")) errors.push(`${id}: flags is not a list of strings`);
+      else {
+        for (const f of OWN.flythrough) if (e.flags.includes(f)) errors.push(`${id}: flags name ${f}, which the script adds`);
+        if (!e.flags.includes("--headless")) errors.push(`${id}: a take entry runs --headless`);
+        if (!e.flags.includes("--path")) errors.push(`${id}: a take entry names --path`);
+      }
+      if (!(Number.isInteger(e.width) && e.width > 0)) errors.push(`${id}: width is not a positive integer`);
+      if (!(Number.isInteger(e.crf) && e.crf >= 0 && e.crf <= 51)) errors.push(`${id}: crf is not 0..51`);
+      continue;
+    }
     for (const f of [...REQUIRED, ...(KINDS[e.kind] ?? [])]) {
       if (e[f] === undefined) errors.push(`${id}: no \`${f}\``);
     }
-    if (!KINDS[e.kind]) errors.push(`${id}: kind ${e.kind} is not still or loop`);
+    if (!KINDS[e.kind]) errors.push(`${id}: kind ${e.kind} is not still, loop or take`);
     if (!SOURCES.includes(e.source)) errors.push(`${id}: source ${e.source} is not flythrough or clip`);
     if (!Array.isArray(e.flags) || e.flags.some((f) => typeof f !== "string")) errors.push(`${id}: flags is not a list of strings`);
     else for (const f of OWN[e.source] ?? []) if (e.flags.includes(f)) errors.push(`${id}: flags name ${f}, which the script adds`);
@@ -246,8 +266,29 @@ export function wrap(argv, { lock = LOCK, memory = MEMORY, timeout = TIMEOUT_S }
 /**
  * The commands that make entry `id`, run from the repository root: `clear` empties its frame
  * directory, `render` writes the frames (wrapped), `encode` makes `out` from them.
+ * For a `kind: "take"` entry, `render` runs `flythrough --take <dir>` and `encode` invokes
+ * `scripts/record-clip.sh --input <dir> --format mp4 --fps 60 --width <w> --crf <crf> --out <base>`.
  */
-export function commandsOf(id, entry, { check = false, dir: dirAt, out: outAt, ...wrapOpts } = {}) {
+export function commandsOf(
+  id,
+  entry,
+  { check = false, dir: dirAt, out: outAt, date, outRoot = SHOWCASE_DIR, ...wrapOpts } = {},
+) {
+  if (entry.kind === "take") {
+    const day = date ?? new Date().toISOString().slice(0, 10);
+    const dir = dirAt ?? `${SHOTS}/takes/${id}`;
+    const outBase = outAt ? outAt.replace(/\.mp4$/, "") : path.join(outRoot, day, id);
+    const out = `${outBase}.mp4`;
+    const argv = [BINARIES.flythrough, ...entry.flags];
+    if (entry.seed !== undefined && !entry.flags.includes("--seed")) argv.push("--seed", String(entry.seed));
+    argv.push("--take", dir);
+    const encode = [
+      "bash", "scripts/record-clip.sh", "--input", dir, "--format", "mp4",
+      "--fps", String(TAKE_FPS), "--width", String(entry.width), "--crf", String(entry.crf),
+      "--out", outBase,
+    ];
+    return { dir, out, clear: ["rm", "-rf", dir], render: wrap(argv, wrapOpts), bare: argv, encode };
+  }
   const dir = dirAt ?? (check ? `${SHOTS}/check/${id}` : `${SHOTS}/${id}`);
   const out = outAt ?? (check ? `${SHOTS}/check/${entry.file}` : `${IMAGES}/${entry.file}`);
   let argv;
@@ -280,13 +321,13 @@ const quote = (w) => (/^[A-Za-z0-9_./,:=@%+-]+$/.test(w) ? w : `'${w.replaceAll(
 export const shell = (argv) => argv.map(quote).join(" ");
 
 /** `--print ID`'s lines: the three commands, copy-pasteable from the repository root. */
-export function printLines(id, entry, candidate = null) {
+export function printLines(id, entry, candidate = null, opts = {}) {
   if (candidate !== null) {
     const c = candidateCommands(id, entry, candidate);
     return [`# ${id} candidate ${candidate}: from the repository root`, shell(c.clear), `mkdir -p ${c.dir}`,
       shell(c.render), shell(c.tile), ...(c.encode ? [shell(c.encode)] : [])];
   }
-  const c = commandsOf(id, entry);
+  const c = commandsOf(id, entry, opts);
   return [`# ${id}: from the repository root`, shell(c.clear), shell(c.render), shell(c.encode)];
 }
 
@@ -411,13 +452,16 @@ export function readManifest(file) {
   return JSON.parse(fs.readFileSync(file, "utf8"));
 }
 
-const USAGE = `usage: node scripts/shoot-images.mjs [--only ID,..] [--print ID] [--check] [--no-build] [--manifest FILE]
+const USAGE = `usage: node scripts/shoot-images.mjs [--only ID,..] [--print ID] [--check] [--takes] [--no-build] [--manifest FILE]
   --only ID,..   shoot only these entries
   --print ID     print the entry's commands (copy-pasteable from the repository root) and exit
   --check        render and encode into ${SHOTS}/check/, print each entry's cell share (cells of
                  ${CELL} x ${CELL}, a channel mean more than ${CELL_LEVEL} apart) against the
                  committed file and its tolerance; exit 1 when one is over (an unjudged
                  entry's share is printed and not counted)
+  --takes        render \`kind: "take"\` entries with --take DIR and encode each as a 60 fps MP4
+                 under ~/Work/svet-showcase/<date>/<id>.mp4 (default shoots, --candidates and
+                 --check skip takes)
   --candidates   render every candidate of the entries that have them into ${CANDIDATES}/ and
                  tile each entry's into <id>.png with a legend <id>.txt; writes index.html
   --candidate N  with --print: the commands that make candidate N's tile alone
@@ -426,7 +470,7 @@ const USAGE = `usage: node scripts/shoot-images.mjs [--only ID,..] [--print ID] 
 
 export function parseCli(argv) {
   const o = {
-    only: null, print: null, check: false, build: true, manifest: MANIFEST, help: false, batch: null,
+    only: null, print: null, check: false, takes: false, build: true, manifest: MANIFEST, help: false, batch: null,
     candidates: false, candidate: null,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -438,6 +482,7 @@ export function parseCli(argv) {
     if (a === "--only") o.only = val().split(",").filter(Boolean);
     else if (a === "--print") o.print = val();
     else if (a === "--check") o.check = true;
+    else if (a === "--takes") o.takes = true;
     else if (a === "--candidates") o.candidates = true;
     else if (a === "--candidate") {
       const v = val();
@@ -452,7 +497,23 @@ export function parseCli(argv) {
   }
   if (o.candidate !== null && o.print === null) throw new Error("--candidate goes with --print ID");
   if (o.candidates && o.check) throw new Error("--candidates and --check are two runs");
+  if (o.takes && o.check) throw new Error("--takes and --check are two runs");
+  if (o.takes && o.candidates) throw new Error("--takes and --candidates are two runs");
   return o;
+}
+
+/**
+ * Selects the entry ids for a run: `--takes` picks only `kind: "take"` entries; default shoots,
+ * `--candidates` and `--check` skip `kind: "take"` entries.
+ */
+export function selectIds(manifest, o) {
+  const wantTake = Boolean(o.takes);
+  const all = Object.keys(manifest.shots);
+  const pool = o.only ?? all;
+  return pool.filter((id) => {
+    const e = manifest.shots[id];
+    return e && (wantTake ? e.kind === "take" : e.kind !== "take");
+  });
 }
 
 function run(argv, opts = {}) {
@@ -619,18 +680,27 @@ function finishCandidate(id, entry, n, r) {
 }
 
 /** After the hold: check the frames a render wrote and encode them. */
-function encodeOne(id, entry, check) {
-  const c = commandsOf(id, entry, { check });
+function encodeOne(id, entry, check, opts = {}) {
+  const c = commandsOf(id, entry, { check, ...opts });
   const log = relPosix(ROOT, path.join(ROOT, `${c.dir}.log`));
   const pngs = fs.existsSync(path.join(ROOT, c.dir)) ? fs.readdirSync(path.join(ROOT, c.dir)).filter((f) => f.endsWith(".png")) : [];
-  const want = entry.source === "flythrough" ? framesOf(entry).length : null;
+  let want = null;
+  if (entry.kind === "take") {
+    const repPath = path.join(ROOT, c.dir, "run.json");
+    if (!fs.existsSync(repPath)) return { failure: `missing ${c.dir}/run.json, see ${log}` };
+    const rep = JSON.parse(fs.readFileSync(repPath, "utf8"));
+    want = rep.take?.frames ?? null;
+  } else if (entry.source === "flythrough") {
+    want = framesOf(entry).length;
+  }
   if (pngs.length === 0 || (want !== null && pngs.length !== want)) {
     return { failure: `${pngs.length} frames written, ${want ?? "some"} expected, see ${log}` };
   }
-  fs.mkdirSync(path.dirname(path.join(ROOT, c.out)), { recursive: true });
+  const outAbs = path.isAbsolute(c.out) ? c.out : path.join(ROOT, c.out);
+  fs.mkdirSync(path.dirname(outAbs), { recursive: true });
   const e = run(c.encode);
   if (e.status !== 0) return { failure: `encode exit ${e.status}: ${e.stderr}` };
-  return { out: c.out, frames: pngs.length, bytes: fs.statSync(path.join(ROOT, c.out)).size };
+  return { out: c.out, frames: pngs.length, bytes: fs.statSync(outAbs).size };
 }
 
 function main() {
@@ -657,8 +727,8 @@ function main() {
     for (const l of errors) console.error(`${o.manifest}: ${l}`);
     return 2;
   }
-  const ids = o.batch ?? o.only ?? Object.keys(manifest.shots);
-  for (const unit of [...ids, ...(o.print ? [o.print] : [])]) {
+  const rawIds = o.batch ?? o.only ?? Object.keys(manifest.shots);
+  for (const unit of [...rawIds, ...(o.print ? [o.print] : [])]) {
     const id = unit.split(":")[0];
     if (!manifest.shots[id]) {
       console.error(`no entry ${id} in ${o.manifest}`);
@@ -675,6 +745,7 @@ function main() {
     return 0;
   }
   if (o.batch) return renderBatch(o, manifest);
+  const ids = selectIds(manifest, o);
   const t0 = Date.now();
   if (o.build) {
     const b = run(
@@ -753,7 +824,7 @@ function main() {
         failed++;
         continue;
       }
-      const cap = e.bytes > entry.cap_bytes ? ` OVER its cap of ${entry.cap_bytes}` : "";
+      const cap = entry.cap_bytes && e.bytes > entry.cap_bytes ? ` OVER its cap of ${entry.cap_bytes}` : "";
       let out = `${r.id}: ${e.out} ${e.bytes} bytes${cap}, ${e.frames} frame(s), render ${r.secs.toFixed(1)} s`;
       if (o.check) {
         const committed = path.join(ROOT, IMAGES, entry.file);

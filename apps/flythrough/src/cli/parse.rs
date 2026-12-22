@@ -349,6 +349,22 @@ fn settle(args: &mut Args, given: &Given) -> Result<(), String> {
     }
     args.audio.mix.check()?;
     check_path(args, given.path_mode)?;
+    args.still.check_take(
+        args.headless,
+        args.path.is_some(),
+        args.path_mode,
+        args.tester,
+    )?;
+    if let Some(dir) = &args.still.take {
+        args.still.settled = true;
+        if args.far_draw {
+            args.settle_far = true;
+        }
+        args.loading.pre_roll_stepped = true;
+        if args.report.is_none() {
+            args.report = Some(dir.clone());
+        }
+    }
     args.still.check(args.headless, args.frames)?;
     args.loading.check(args.headless)?;
     if let Some(m) = args.bake.pre_roll

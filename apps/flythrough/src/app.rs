@@ -224,6 +224,12 @@ impl Flythrough {
             start: self.start,
             failure: self.failure.clone(),
             settle_end: None,
+            take: self
+                .args
+                .still
+                .take
+                .is_some()
+                .then(crate::run::settle::TakeRun::default),
             pulse_ids: crate::run::pulse_ids(&world),
             world,
             net: Some(net),

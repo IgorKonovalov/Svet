@@ -17,6 +17,12 @@
 
 use svet_app::{Axis, Input, KeyCode, MouseButton, PadButton};
 
+mod takes;
+pub use takes::{
+    CASTLE_CLOSE, CASTLE_NAVE, CASTLE_NIGHT, ENTITIES_HILLS, RUINS_CANYON, RUINS_NIGHT,
+    RUINS_OVERLOOK, SHOWCASE_CRYSTALS, TAKES, WOODS_EDGE,
+};
+
 /// The world seed every path is laid against: the fly-through's default `--seed`.
 pub const PATH_SEED: u64 = 1;
 
@@ -417,18 +423,34 @@ const RUINS_KEYS: &[Keyframe] = &[
     key(111.0, [1313.5, 1253.5, -497.5], 270.0, -20.0),
 ];
 
-/// Every path, by name.
+/// Every benchmark path, one per scene, by name.
 pub const PATHS: [CameraPath; 7] = [CAVE, SHOWCASE, CASTLE, CASTLE_SUN, OUTDOOR, WOODS, RUINS];
 
 impl CameraPath {
-    /// The path named `name`.
+    /// The path named `name`, across benchmark paths and take paths.
     pub fn named(name: &str) -> Option<&'static CameraPath> {
-        PATHS.iter().find(|p| p.name == name)
+        PATHS.iter().chain(TAKES.iter()).find(|p| p.name == name)
     }
 
-    /// The paths' names, comma-separated, for an error message.
+    /// Every path's name, comma-separated, for an error message.
     pub fn names() -> String {
-        PATHS.iter().map(|p| p.name).collect::<Vec<_>>().join(", ")
+        PATHS
+            .iter()
+            .chain(TAKES.iter())
+            .map(|p| p.name)
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// Exact path time in seconds for offline take frame `frame` at 60 fps (`frame / 60`).
+    pub fn take_time_s(frame: u32) -> f32 {
+        (f64::from(frame) / 60.0) as f32
+    }
+
+    /// Frame count of a 60 fps offline take covering `[0, duration_s()]` inclusive:
+    /// `0..=round(duration_s * 60)` (an 8.0 s path takes 481 frames, `0..=480`).
+    pub fn take_frames(&self) -> u32 {
+        (f64::from(self.duration_s()) * 60.0).round() as u32 + 1
     }
 
     /// The last keyframe's time.
@@ -741,6 +763,19 @@ impl PathPlayer {
             Drive::Path { t_s } => Some(self.path.sample(t_s)),
             _ => None,
         }
+    }
+
+    /// Steps an offline take (`--take DIR`, ADR-0120) to exact integer frame `frame`
+    /// (`frame / 60` s): returns `None` and sets `Drive::Done` once `frame >= take_frames()`.
+    pub fn step_take(&mut self, frame: u32) -> Option<PathPose> {
+        if frame >= self.path.take_frames() {
+            self.drive = Drive::Done;
+            return None;
+        }
+        let t_s = CameraPath::take_time_s(frame);
+        self.clock_s = t_s;
+        self.drive = Drive::Path { t_s };
+        Some(self.path.sample(t_s))
     }
 
     /// Whether the run is over.

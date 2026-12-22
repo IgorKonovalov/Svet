@@ -213,6 +213,87 @@
       "cap_bytes": 300000,
       "shows": "A canyon of the ruins demo world, its rock beds in their own colours (Outdoors)",
       "note": "refreshed and promoted to judged for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21): still at frame 4799 after far field and light settle; tolerance calibrated at C 8, L 4"
+    },
+    "take-ruins-canyon": {
+      "kind": "take",
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--profile", "rich", "--render", "3840x2160", "--source", "ruins", "--time", "09:00", "--path", "ruins-canyon"],
+      "crf": 16,
+      "width": 1920,
+      "note": "Plan 0146 showcase segment 1 (The world, 28 s): ruins canyon strata, arid greenery and rippled LIQUID canyon lake"
+    },
+    "take-ruins-overlook": {
+      "kind": "take",
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--profile", "rich", "--render", "3840x2160", "--source", "ruins", "--time", "09:00", "--path", "ruins-overlook"],
+      "crf": 16,
+      "width": 1920,
+      "note": "Plan 0146 showcase segment 2 (Based on nature, 22 s): ruins lake rising to eroded basin overlook and 1 km far field"
+    },
+    "take-woods-edge": {
+      "kind": "take",
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--profile", "rich", "--render", "3840x2160", "--source", "outdoor", "--spawn", "edge", "--trees", "sparse", "--woods", "biomes", "--sun", "15,215", "--path", "woods-edge"],
+      "crf": 16,
+      "width": 1920,
+      "note": "Plan 0146 showcase segment 2 (Based on nature, 24 s): grown multi-species forest edge at fixed low sun 15,215"
+    },
+    "take-castle-nave": {
+      "kind": "take",
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--profile", "rich", "--render", "3840x2160", "--source", "outdoor", "--castle", "--time", "17:56", "--lamp", "off", "--path", "castle-nave"],
+      "crf": 16,
+      "width": 1920,
+      "note": "Plan 0146 showcase segment 3 (Light, 14 s): sunset castle nave with golden west-portal shaft and backlit West Rose"
+    },
+    "take-ruins-night": {
+      "kind": "take",
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--profile", "rich", "--render", "3840x2160", "--source", "ruins", "--time", "00:00", "--moon-phase", "180", "--path", "ruins-night"],
+      "crf": 16,
+      "width": 1920,
+      "note": "Plan 0146 showcase segment 3 (Light, 14 s): ruins lake at night under BSC5 J2000 stars, Great Rift Milky Way and full moon"
+    },
+    "take-showcase-crystals": {
+      "kind": "take",
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--profile", "rich", "--render", "3840x2160", "--source", "showcase", "--lamp", "off", "--path", "showcase-crystals"],
+      "crf": 16,
+      "width": 1920,
+      "note": "Plan 0146 showcase segment 3 (Light, 10 s): showcase cavern glowing crystal clusters in seven hues"
+    },
+    "take-entities-hills": {
+      "kind": "take",
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--profile", "rich", "--render", "3840x2160", "--source", "outdoor", "--spawn", "edge", "--trees", "sparse", "--woods", "biomes", "--time", "11:30", "--entities", "1", "--entities-walk", "on", "--model", "apps/flythrough/assets/entities/spider/spider.rig", "--lamp", "off", "--path", "entities-hills"],
+      "crf": 16,
+      "width": 1920,
+      "note": "Plan 0146 showcase segment 6 (Entities, 14 s): sunlit wildflower-glade hillcrest hero spider crawling unclipped over curved terrain with cast shadows"
+    },
+    "take-castle-close": {
+      "kind": "take",
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--profile", "rich", "--render", "3840x2160", "--source", "outdoor", "--castle", "--time", "18:30", "--lamp", "off", "--path", "castle-close"],
+      "crf": 16,
+      "width": 1920,
+      "note": "Plan 0146 showcase segment 10 (Close, 10 s): crusader fortress cypress processional way toward Gothic spires over 1 km far-field hills at dusk"
+    },
+    "take-castle-night": {
+      "kind": "take",
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--profile", "rich", "--render", "3840x2160", "--source", "outdoor", "--castle", "--time", "00:00", "--moon-phase", "45", "--lamp", "off", "--path", "castle-night"],
+      "crf": 16,
+      "width": 1920,
+      "note": "Plan 0146 showcase segment 10 (Close, 10 s): fortress night skyline with glowing braziers and stained glass beneath J2000 constellations and Milky Way"
     }
   },
   "frozen": {

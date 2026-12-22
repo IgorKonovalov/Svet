@@ -2,7 +2,7 @@
 //! frame 0 back until the world holds still under a still camera. It steps the stream
 //! (update, poll, apply, sync) until full residency (nothing queued or in flight on the
 //! streamer, nothing pending on the mirror), then the stream and the live queue in lockstep
-//! until the queue reads idle ([`drain_idle`]: no job open or pending, no coarse block left to
+//! until the queue reads idle (no job open or pending, no openable chunk left to bake or
 //! refine) on [`IDLE_STEPS`] steps in a row with residency still full, then computes the sun
 //! term's stale tiles, so frame 0's pass has none. It ends by that state, however many steps
 //! it takes; when no counter of the work moves ([`Run::progress_mark`]: the streamer's, the
@@ -25,15 +25,59 @@
 use crate::app::ms_since;
 use crate::edits::voxel_of;
 use crate::now;
+use crate::report::TakeLine;
 use crate::run::Run;
-use crate::run::queue::{PRE_ROLL_DRAIN_MS, drain_idle};
-use std::time::Duration;
+use crate::run::queue::PRE_ROLL_DRAIN_MS;
+use std::time::{Duration, Instant};
 use svet_app::Gpu;
 use svet_render::wgpu;
 use svet_runtime::startup::settle_progress_mark;
 pub(crate) use svet_runtime::startup::{FAR_STALL_SYNCS, FarRead, SETTLE_STALL, Settle};
 #[cfg(test)]
 use svet_runtime::startup::{IDLE_STEPS, Watch, settled_after};
+
+/// Queue steps before a quiet queue (`border_blocked_quiet`) with cached border blockers
+/// (`QUEUE_RECHECK = 30`) counts as idle: past one full recheck cycle with zero openable work.
+const BORDER_BLOCKED_STEPS: u64 = 32;
+
+/// Whether the queue has no active, fading, dig, reach, key-rebake, unbaked, in-view-waiting
+/// or submitted work this step (`st`), and no pending edit boxes: only chunks permanently
+/// blocked on nonresident neighbors outside the residency sphere (or coarse records already at
+/// their target tier) can remain.
+fn border_blocked_quiet(st: &svet_render::bake::QueueStats, boxes_waiting: bool) -> bool {
+    !boxes_waiting
+        && st.jobs == 0
+        && st.fading == 0
+        && st.digs == 0
+        && st.reach == 0
+        && st.keys == 0
+        && st.unbaked == 0
+        && st.drain_waiting == 0
+        && st.submitted == 0
+        && st.samples == 0
+}
+
+/// Offline path take readings gathered across `--take DIR`'s frames (ADR-0120).
+#[derive(Debug, Default)]
+pub(crate) struct TakeRun {
+    pub(crate) began: Option<Instant>,
+    /// Settle steps taken before the frame about to be drawn (`Stage::Settle` for frame 0,
+    /// `Run::settle_take_frame` for subsequent frames).
+    pub(crate) pending_steps: u32,
+    pub(crate) settle_steps: Vec<u32>,
+    pub(crate) residency: Vec<String>,
+}
+
+impl TakeRun {
+    pub(crate) fn line(&self) -> TakeLine {
+        TakeLine {
+            frames: self.settle_steps.len() as u32,
+            wall_s: self.began.map_or(0.0, |b| ms_since(b) * 1e-3),
+            settle_steps: self.settle_steps.clone(),
+            residency: self.residency.clone(),
+        }
+    }
+}
 
 impl Run {
     /// Whether the streamed world is fully resident now (always on the bounded level, whose
@@ -93,20 +137,60 @@ impl Run {
     /// One step of the settle; `true` once it has ended, settled (the `settled:` line printed)
     /// or failed (the failure recorded).
     pub(crate) fn settle_step(&mut self, gpu: &Gpu, s: &mut Settle) -> bool {
+        self.settle_step_inner(gpu, s, None)
+    }
+
+    /// Runs the settle loop to completion before drawing frame `frame` (`frame >= 1`) of a
+    /// `--take DIR` run (ADR-0120), recording the frame's step count in `self.take`.
+    pub(crate) fn settle_take_frame(&mut self, gpu: &Gpu, frame: u32) {
+        let mut clock = frame;
+        let mut s = Settle::default();
+        while !self.settle_step_inner(gpu, &mut s, Some(frame)) {
+            // A block landing on step 1 of this frame's settle (when `ShaderFades::stalled`
+            // was still false because the previous frame was just drawn) starts a shader fade
+            // that cannot retire while `frame_index` stands still. Advance the shader clock
+            // past the 31-frame fade mask so `ShaderFades::retire` ends it cleanly on the GPU.
+            if self.queue.stats.is_some_and(|st| st.fading > 0)
+                && let Some(gfx) = self.gfx.as_mut()
+            {
+                clock = clock.wrapping_add(32);
+                gfx.frame.set_frame_index(clock);
+            }
+        }
+        if clock != frame
+            && let Some(gfx) = self.gfx.as_mut()
+        {
+            gfx.frame.set_frame_index(frame);
+        }
+    }
+
+    /// Shared settle step for `--settled-start` (`take_frame: None`) and per-frame `--take`
+    /// (`take_frame: Some(n)`).
+    fn settle_step_inner(&mut self, gpu: &Gpu, s: &mut Settle, take_frame: Option<u32>) -> bool {
         let began = *s.began.get_or_insert_with(|| {
             if let Some(gfx) = self.gfx.as_mut() {
                 let slice = svet_render::bake::Slice {
                     waiting_ms: PRE_ROLL_DRAIN_MS,
                     ..self.args.bake.slice
                 };
-                gfx.apply(|s| s.bake.slice = slice);
+                // Apply `modes.look` so the bake queue has the run's real far-normal bands
+                // before `Stage::Settle` opens chunks (otherwise every chunk classifies as Near).
+                let look = self.modes.look;
+                gfx.apply(|s| {
+                    s.look = look;
+                    s.bake.slice = slice;
+                });
             }
             self.queue.settling = true;
             now()
         });
         if s.watch.stuck(&self.progress_mark(), now()) {
+            let prefix = match take_frame {
+                Some(f) => format!("take frame {f}"),
+                None => "settled start".to_owned(),
+            };
             let line = format!(
-                "settled start: not settled, nothing moved for {} s, after {} steps ({} to residency, {} of the queue), {:.0} ms: {}",
+                "{prefix}: not settled, nothing moved for {} s, after {} steps ({} to residency, {} of the queue), {:.0} ms: {}",
                 SETTLE_STALL.as_secs(),
                 s.steps(),
                 s.residency_steps,
@@ -137,8 +221,12 @@ impl Run {
             }
         }
         if let Some(pending) = s.check_far_stall(self.far_read()) {
+            let prefix = match take_frame {
+                Some(f) => format!("take frame {f}: far unsettled"),
+                None => "settled far: stalled".to_owned(),
+            };
             println!(
-                "settled far: stalled after {} steps, {pending} pending deferred on {FAR_STALL_SYNCS} syncs in a row with nothing uploaded (pool full); settling the rest",
+                "{prefix} after {} steps, {pending} pending deferred on {FAR_STALL_SYNCS} syncs in a row with nothing uploaded (pool full); settling the rest",
                 s.steps()
             );
         }
@@ -154,16 +242,24 @@ impl Run {
         gpu.queue.submit([enc.finish()]);
         if self.queue.failed {
             s.queue_steps += 1;
-            self.failure
-                .set("settled start: the bake queue failed".to_owned());
+            let prefix = match take_frame {
+                Some(f) => format!("take frame {f}"),
+                None => "settled start".to_owned(),
+            };
+            self.failure.set(format!("{prefix}: the bake queue failed"));
             self.settle_end = Some("failed");
             return self.end_settle();
         }
-        let has_queue = self
-            .gfx
-            .as_ref()
-            .is_some_and(|g| g.frame.light().bake_queue().is_some());
-        let idle = !has_queue || self.queue.stats.is_some_and(|st| drain_idle(&st));
+        let idle = match self.gfx.as_ref().and_then(|g| g.frame.light().bake_queue()) {
+            None => true,
+            Some(q) => self.queue.stats.is_some_and(|st| {
+                crate::run::frame::bake_queue_idle(&q, &st)
+                    || (border_blocked_quiet(&st, q.boxes_waiting())
+                        && (st.waiting_reach > 0
+                            || st.waiting_lights > 0
+                            || s.queue_steps >= BORDER_BLOCKED_STEPS))
+            }),
+        };
         if !s.note_queue_step(idle && self.resident_now(s)) {
             return false;
         }
@@ -173,38 +269,43 @@ impl Run {
         let sun = self.gfx.as_mut().map_or(0, |g| {
             g.frame.drain_sun_terms(&g.mirror, [p.x, p.y, p.z]).tiles
         });
-        println!(
-            "settled: {} after {} steps ({} to residency, {} of the queue), {:.0} ms; the sun term drained {sun} tiles",
-            self.settle_counts(),
-            s.steps(),
-            s.residency_steps,
-            s.queue_steps,
-            ms_since(began)
-        );
-        if self.args.settle_far
-            && let Some(line) = self.settled_far_line(s.far_stalled)
-        {
-            println!("{line}");
+        if let Some(take) = self.take.as_mut() {
+            take.pending_steps = s.steps().min(u64::from(u32::MAX)) as u32;
         }
-        // The far field's uploads a step (Plan 0139 Phase 1's reading).
-        #[cfg(feature = "far-read")]
-        if let Some(f) = self.gfx.as_ref().and_then(|g| g.mirror.far_stats()) {
+        if take_frame.is_none() {
             println!(
-                "far read settle: {} steps, uploads {} ({:.2} a step), meshed on the render thread {}, columns {}, syncs stopped [time, bytes] {:?}, deferred {}",
+                "settled: {} after {} steps ({} to residency, {} of the queue), {:.0} ms; the sun term drained {sun} tiles",
+                self.settle_counts(),
                 s.steps(),
-                f.uploaded,
-                f.uploaded as f64 / s.steps().max(1) as f64,
-                f.meshed,
-                f.columns_written,
-                f.stopped,
-                f.deferred_syncs
+                s.residency_steps,
+                s.queue_steps,
+                ms_since(began)
             );
+            if self.args.settle_far
+                && let Some(line) = self.settled_far_line(s.far_stalled)
+            {
+                println!("{line}");
+            }
+            // The far field's uploads a step (Plan 0139 Phase 1's reading).
+            #[cfg(feature = "far-read")]
+            if let Some(f) = self.gfx.as_ref().and_then(|g| g.mirror.far_stats()) {
+                println!(
+                    "far read settle: {} steps, uploads {} ({:.2} a step), meshed on the render thread {}, columns {}, syncs stopped [time, bytes] {:?}, deferred {}",
+                    s.steps(),
+                    f.uploaded,
+                    f.uploaded as f64 / s.steps().max(1) as f64,
+                    f.meshed,
+                    f.columns_written,
+                    f.stopped,
+                    f.deferred_syncs
+                );
+            }
         }
-        self.settle_end = Some(if s.far_stalled.is_some() {
-            "far unsettled"
-        } else {
-            "settled"
-        });
+        if s.far_stalled.is_some() {
+            self.settle_end = Some("far unsettled");
+        } else if self.settle_end.is_none() {
+            self.settle_end = Some("settled");
+        }
         self.end_settle()
     }
 
@@ -359,5 +460,33 @@ mod tests {
             step += 1;
         }
         assert!(ended);
+    }
+
+    /// A queue with zero active, fading, unbaked or in-view-waiting work is quiet when only
+    /// cached border blockers remain, and stays non-quiet while any job, fade, submit or box
+    /// is active.
+    #[test]
+    fn border_blocked_quiet_rejects_any_live_work() {
+        let mut st = svet_render::bake::QueueStats {
+            coarse: 5539,
+            ..Default::default()
+        };
+        assert!(super::border_blocked_quiet(&st, false));
+        assert!(!super::border_blocked_quiet(&st, true));
+        for set in [
+            |s: &mut svet_render::bake::QueueStats| s.jobs = 1,
+            |s: &mut svet_render::bake::QueueStats| s.fading = 1,
+            |s: &mut svet_render::bake::QueueStats| s.digs = 1,
+            |s: &mut svet_render::bake::QueueStats| s.reach = 1,
+            |s: &mut svet_render::bake::QueueStats| s.keys = 1,
+            |s: &mut svet_render::bake::QueueStats| s.unbaked = 1,
+            |s: &mut svet_render::bake::QueueStats| s.drain_waiting = 1,
+            |s: &mut svet_render::bake::QueueStats| s.submitted = 64,
+            |s: &mut svet_render::bake::QueueStats| s.samples = 64,
+        ] {
+            st = svet_render::bake::QueueStats::default();
+            set(&mut st);
+            assert!(!super::border_blocked_quiet(&st, false));
+        }
     }
 }

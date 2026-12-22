@@ -185,3 +185,169 @@ fn settled_start_needs_a_headless_run() {
     }
     assert!(crate::cli::help().contains("--settled-start"));
 }
+
+/// `--take DIR` (ADR-0120): refuses missing `--headless`, missing `--path`, `--path-mode tour`,
+/// `--still-at`, `--still` and `--tester` naming the flag each needs or refuses; sets
+/// `--settled-start`, `--settle-far` when the far field is on (leaving it off without one),
+/// `--pre-roll-stepped`, and defaults `--report` to `DIR`.
+#[test]
+fn take_refusals_and_implied_flags() {
+    let parse = |v: &[&str]| parse_args_from(argv(v));
+    let cases: &[(&[&str], &str)] = &[
+        (
+            &[
+                "--source", "showcase", "--path", "showcase", "--take", "out",
+            ],
+            "--headless",
+        ),
+        (
+            &["--headless", "--source", "showcase", "--take", "out"],
+            "--path",
+        ),
+        (
+            &[
+                "--headless",
+                "--source",
+                "showcase",
+                "--path",
+                "showcase",
+                "--path-mode",
+                "tour",
+                "--take",
+                "out",
+            ],
+            "--path-mode tour",
+        ),
+        (
+            &[
+                "--headless",
+                "--source",
+                "showcase",
+                "--path",
+                "showcase",
+                "--still-at",
+                "0",
+                "--take",
+                "out",
+            ],
+            "--still-at",
+        ),
+        (
+            &[
+                "--headless",
+                "--source",
+                "showcase",
+                "--path",
+                "showcase",
+                "--frames",
+                "4",
+                "--still",
+                "a.ppm",
+                "--take",
+                "out",
+            ],
+            "--still",
+        ),
+        (
+            &[
+                "--headless",
+                "--source",
+                "showcase",
+                "--path",
+                "showcase",
+                "--tester",
+                "--take",
+                "out",
+            ],
+            "--tester",
+        ),
+    ];
+    for &(v, want) in cases {
+        let e = parse(v).err().unwrap_or_else(|| panic!("refused: {v:?}"));
+        assert!(e.contains(want), "{v:?}: `{e}` does not name `{want}`");
+    }
+
+    // Showcase has no far field: --take sets settled + pre_roll_stepped, leaves settle_far off.
+    let sc = parse(&[
+        "--headless",
+        "--source",
+        "showcase",
+        "--path",
+        "showcase",
+        "--frames",
+        "6",
+        "--take",
+        "out/sc",
+    ])
+    .expect("showcase take parses");
+    assert_eq!(sc.still.take.as_deref(), Some(Path::new("out/sc")));
+    assert!(sc.still.settled);
+    assert!(!sc.settle_far);
+    assert!(sc.loading.pre_roll_stepped);
+    assert_eq!(sc.report.as_deref(), Some(Path::new("out/sc")));
+
+    // Ruins has far field on by default: --take also sets settle_far.
+    let ru = parse(&[
+        "--headless",
+        "--source",
+        "ruins",
+        "--path",
+        "ruins",
+        "--take",
+        "out/ru",
+    ])
+    .expect("ruins take parses");
+    assert!(ru.far_draw);
+    assert!(ru.still.settled);
+    assert!(ru.settle_far);
+    assert!(ru.loading.pre_roll_stepped);
+
+    // With --far-field off on ruins, --take leaves settle_far off.
+    let ru_off = parse(&[
+        "--headless",
+        "--source",
+        "ruins",
+        "--path",
+        "ruins",
+        "--far-field",
+        "off",
+        "--take",
+        "out/ru-off",
+        "--report",
+        "out/rep",
+    ])
+    .expect("ruins far-off take parses");
+    assert!(!ru_off.far_draw);
+    assert!(!ru_off.settle_far);
+    assert_eq!(ru_off.report.as_deref(), Some(Path::new("out/rep")));
+    assert!(crate::cli::help().contains("--take DIR"));
+}
+
+/// Offline take timing (ADR-0120): frame 600 samples at exact `10.0` s with no summed `f32`
+/// drift, and an 8.0 s path takes exactly 481 frames (`0..=480`).
+#[test]
+fn take_timing_is_exact_and_inclusive() {
+    use crate::path::{CameraPath, Drive, Keyframe, PathMode, PathPlayer, Scene, key};
+    static EIGHT_S: [Keyframe; 2] = [
+        key(0.0, [0.0, 0.0, 0.0], 0.0, 0.0),
+        key(8.0, [80.0, 0.0, 0.0], 90.0, 0.0),
+    ];
+    static PATH: CameraPath = CameraPath {
+        name: "eight-s",
+        scene: Scene::Showcase,
+        keys: &EIGHT_S,
+    };
+    assert_eq!(CameraPath::take_time_s(0), 0.0);
+    assert_eq!(CameraPath::take_time_s(600), 10.0);
+    assert_eq!(PATH.take_frames(), 481);
+
+    let mut player = PathPlayer::new(&PATH, PathMode::Bench);
+    let first = player.step_take(0).expect("frame 0");
+    assert_eq!(first.eye, [0.0, 0.0, 0.0]);
+    let last = player.step_take(480).expect("frame 480");
+    assert_eq!(last.eye, [80.0, 0.0, 0.0]);
+    assert_eq!(player.clock_s, 8.0);
+    assert_eq!(player.step_take(481), None);
+    assert_eq!(player.drive, Drive::Done);
+    assert!(player.ended());
+}

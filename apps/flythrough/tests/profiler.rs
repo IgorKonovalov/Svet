@@ -607,6 +607,7 @@ fn report() -> RunReport {
         queue: None,
         ended: "completed",
         settle: None,
+        take: None,
     }
 }
 

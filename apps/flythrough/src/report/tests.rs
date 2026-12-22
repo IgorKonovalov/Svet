@@ -48,6 +48,7 @@ fn report() -> RunReport {
         queue: None,
         ended: "completed",
         settle: None,
+        take: None,
     }
 }
 
@@ -348,4 +349,50 @@ fn series_reads_newest_first_before_and_after_it_wraps() {
     s.push(4.0);
     s.push(5.0);
     assert_eq!(s.newest_first().collect::<Vec<_>>(), [5.0, 4.0, 3.0]);
+}
+
+/// `run.json` schema 3 carries `take` (`null` without `--take`, and `frames`, `wall_s`,
+/// `settle_steps`, `residency` when present), and `residency_hash` is order-independent.
+#[test]
+fn a_schema_3_report_carries_the_take_object_and_sorted_residency_hash() {
+    let none = report();
+    let v = parse(&none.to_json()).expect("parses");
+    assert_eq!(v.get("take"), Some(&Value::Null));
+
+    let h1 = residency_hash(&mut [[2, 0, 1], [-1, 3, 0]], &mut [[5, 5, 5], [0, 0, 0]]);
+    let h2 = residency_hash(&mut [[-1, 3, 0], [2, 0, 1]], &mut [[0, 0, 0], [5, 5, 5]]);
+    let h3 = residency_hash(&mut [[-1, 3, 0], [2, 0, 1]], &mut [[0, 0, 0], [5, 5, 6]]);
+    assert_eq!(h1.len(), 16);
+    assert_eq!(h1, h2);
+    assert_ne!(h1, h3);
+
+    let r = RunReport {
+        take: Some(TakeLine {
+            frames: 2,
+            wall_s: 1.25,
+            settle_steps: vec![12, 3],
+            residency: vec![h1.clone(), h3.clone()],
+        }),
+        ..report()
+    };
+    let v = parse(&r.to_json()).expect("parses");
+    let t = v.get("take").expect("take");
+    assert_eq!(t.get("frames").and_then(Value::as_f64), Some(2.0));
+    assert_eq!(t.get("wall_s").and_then(Value::as_f64), Some(1.25));
+    let steps: Vec<f64> = t
+        .get("settle_steps")
+        .and_then(Value::as_array)
+        .expect("steps")
+        .iter()
+        .filter_map(Value::as_f64)
+        .collect();
+    assert_eq!(steps, [12.0, 3.0]);
+    let res: Vec<&str> = t
+        .get("residency")
+        .and_then(Value::as_array)
+        .expect("residency")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(res, [h1.as_str(), h3.as_str()]);
 }

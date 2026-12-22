@@ -257,6 +257,15 @@ wall-time events. The options, the check against the committed files and how a r
 is read are in
 [the fly-through's guide](flythrough.md#shooting-the-readmes-images).
 
+`docs/images/shots.json` also carries `kind: "take"` entries for offline 60 fps showcase clips
+(ADR-0120). `check-images.mjs`, default `shoot-images.mjs`, `--candidates`, and `--check` skip
+them; `node scripts/shoot-images.mjs --takes [--only ID]` renders each via `--take DIR` and
+encodes it with `scripts/record-clip.sh --format mp4 --fps 60 --width 1920 --crf 16` into
+`~/Work/svet-showcase/<date>/<id>.mp4`. For a cheap preview of any take path before rendering a
+full 4K `--profile rich` take, either fly it in a window with `--path ID --path-mode tour` or
+render a fast take at `--profile portable --render 640x360`. Live-paced segments are recorded
+with `scripts/record-screen.sh` (pass `--audio` to keep the device output as AAC).
+
 ## How the project is run
 
 Work is plan-driven. A design question becomes an ADR when there is a rejected alternative worth
