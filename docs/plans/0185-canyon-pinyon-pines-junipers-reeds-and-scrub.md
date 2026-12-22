@@ -1,6 +1,6 @@
 # 0185: Canyon pinyon pines, junipers, reeds and scrub
 
-> **Status:** approved 2026-12-22
+> **Status:** in-progress, 2026-12-22
 > **Created:** 2026-12-22
 > **Milestone:** M7 and M10 in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0028, ADR-0091, ADR-0097, ADR-0101, ADR-0110
@@ -111,7 +111,7 @@ pub const FLOWERS: u8 = 4;  // 0.1 m desert brush wildflower sprinkles
 
 | phase | owner | state |
 |---|---|---|
-| 1: Material rows, grown pinyon pines and junipers, ruin-halo clearance and path-in-air bars | dev | not started |
+| 1: Material rows, grown pinyon pines and junipers, ruin-halo clearance and path-in-air bars | dev | done |
 | 2: Lake-shore riparian reeds and shrubs, dry-margin scrub, census bars and rehearsal stills | dev | not started |
 | 3: Owner look window on canyon pines, junipers, shoreline reeds and night lake | human | not started |
 | 4: Tuning, lavapipe ruins goldens, NFR readings and README image flag | dev | not started |
