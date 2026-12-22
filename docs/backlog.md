@@ -104,6 +104,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Two-stage world source helper & hot-reloaded terrain params](backlog/world-and-streaming.md#two-stage-world-source-helper-and-hot-reloaded-terrain-parameters-2026-11-19-2026-12-02) (11-19) — live relief tuning
 - [Versioned saves and logs migrated on load](backlog/world-and-streaming.md#versioned-saves-and-logs-migrated-on-load-2026-10-20) (10-20) — before shipped consumer saves
 - [Grown tree trunk detail: branch collars and bark scars](backlog/world-and-streaming.md#grown-tree-trunk-detail-branch-collars-and-bark-scars-owner-2026-12-21) (12-21) — thickened branch junctions & healed bark scars/birch eyes in tree grower
+- [Dedicated pine and conifer tree generation grammar](backlog/world-and-streaming.md#dedicated-pine-and-conifer-tree-generation-grammar-owner-2026-12-22) (12-22) — whorled radial branch tiers, open bough gaps & flat needle-pad sprays instead of broadleaf tip blobs
 
 ## Entities
 
