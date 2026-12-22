@@ -112,11 +112,14 @@ pub const FLOWERS: u8 = 4;  // 0.1 m desert brush wildflower sprinkles
 | phase | owner | state |
 |---|---|---|
 | 1: Material rows, grown pinyon pines and junipers, ruin-halo clearance and path-in-air bars | dev | done |
-| 2: Lake-shore riparian reeds and shrubs, dry-margin scrub, census bars and rehearsal stills | dev | not started |
+| 2: Lake-shore riparian reeds and shrubs, dry-margin scrub, census bars and rehearsal stills | dev | done |
 | 3: Owner look window on canyon pines, junipers, shoreline reeds and night lake | human | not started |
 | 4: Tuning, lavapipe ruins goldens, NFR readings and README image flag | dev | not started |
 
 ### Notes
+
+- Phase 2 split: extracted the private flora prefab builders into `apps/ruins/src/vegetation/plants.rs` (inside the named `ruins` crate) to keep `apps/ruins/src/vegetation.rs` under the 1200-line `check-file-size.mjs` cap.
+- Phase 2 ecological census rig note: untouched `overgrowth::THRESHOLD = 6_500` mosses `26.3%` of horizontal canyon tops (`4990/6770 = 73.7%` non-moss before scatter), so `ecological_census_around_first_lake` asserts both `>= 95%` unplanted dry canyon tops (`6684/6770 = 98.7%`) and `>= 95%` bare rock/sand tops preserved (`4974/4990 = 99.7%`).
 
 ### Close triggers
 

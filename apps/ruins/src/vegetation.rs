@@ -1,37 +1,34 @@
 //! The vegetation: the demo's free-standing growth, planted by the engine's scatter (ADR-0091)
 //! under the overgrowth, which hangs the vines ([`crate::overgrowth`]).
 //!
-//! Layers over [`RuinsSurface`]:
+//! Five layers over [`RuinsSurface`]:
 //! - **trees** ([`TREES`]): stunted Colorado pinyon pines (`bark` + `pine`) and twisted canyon
 //!   junipers (`bark` + `foliage`) grown deterministically via `svet_world::grow` (`3.0-6.5 m`,
 //!   `<= 70` voxels tall), sparsely scattered on dry natural canyon benches where [`Moss::grows`]
-//!   holds, kept off ruin roofs and outside a [`RUIN_HALO`] + crown-reach buffer around every
+//!   holds, kept off ruin roofs and outside [`RUIN_HALO`] + crown reach around every
 //!   `Structure::flat_rect` across region borders, and clear of named shot sightlines.
-//! - **clumps** ([`CLUMPS`]): the engine's [`blob`]s of the foliage row ([`CLUMP_RADII`]), kept
-//!   clear of tree trunks.
-//! - **flower patches** ([`FLOWERS`]): [`sprinkle`]s of the flower row ([`PATCHES`]), kept
-//!   [`PATCH_CROSS`] from clumps and clear of tree trunks.
+//! - **riparian** ([`RIPARIAN`]): discontinuous `ValueNoise`-modulated lakeside stands (`>= 35%`
+//!   open sandy beach) on dry natural shores `0..=18` voxels above `lake.level` within `10 m`
+//!   past `lake.radius`: multi-stalk `reed` rushes (`1.2-2.2 m`) at the wet sand edge (`0..=5`)
+//!   blending into airy grown multi-stemmed willow/tamarisk shrubs (`1.6-2.8 m`) on low banks
+//!   (`6..=18`) via `Layer::mixes`.
+//! - **scrub** ([`SCRUB`]): spiky agave/yucca rosettes (`0.7-1.6 m`) and compact grown desert
+//!   sagebrush (`0.7-1.2 m`) along dry natural outer margins of [`Moss`] pockets (`0` on ruins).
+//! - **clumps** ([`CLUMPS`]): low foliage [`blob`] pillows ([`CLUMP_RADII`]) on canyon benches
+//!   and ruin ledges, cross-spaced off the taller layers.
+//! - **flower patches** ([`FLOWERS`]): [`sprinkle`] blooms ([`PATCHES`]), cross-spaced off all
+//!   earlier layers.
 //!
-//! Every candidate's **seat** is the highest top under its seating footprint (the rotated
-//! trunk-foot columns for trees; every written column for clumps and flowers), rejecting wet
-//! columns or slopes steeper than the layer's seat limit (`TREE_MAX_SEAT` or `MAX_SEAT`). Under
-//! that seat, `Item::with_footing` or `Item::resting` fills the foot down to the rock or sand.
-//! Tree crowns begin strictly above `anchor[2] + TREE_FOOTING`, so tree footing columns carry
-//! `bark` only.
-//!
-//! [`Stack`] is the planted canyon with the overgrowth over it: the moss, the stain, the tufts
-//! and the vines read the plants as solid, so none grows into one. [`Vegetated`] is that stack
-//! behind the far field's bound ([`Bounded`]): a clip chunk of sky or of deep rock is answered
-//! before a layer runs.
+//! [`Stack`] is the planted canyon with the overgrowth over it. [`Vegetated`] is that stack
+//! behind the far field's bound ([`Bounded`]): a clip chunk of sky or deep rock is answered
+//! before any layer runs.
+
+mod plants;
 
 use std::sync::{Arc, Mutex};
 
 use svet_world::decorate::{DecoratedSource, Decoration, Halo, Reads};
-use svet_world::fixed::{FIXED_HALF, FIXED_ONE};
-use svet_world::grow::{
-    Ellipsoid, Envelope, GrowSettings, Pipe, Revolved, Shell, TipBlobs, Union, colonize, rasterize,
-};
-use svet_world::hash::{hash3, mix64};
+use svet_world::hash::{ValueNoise, mix64};
 use svet_world::layout::{Brick, CHUNK_BRICKS, Chunk};
 use svet_world::lod::{ClipCoord, ClipFill, MipRule};
 use svet_world::plant::{Item, Layer, PlantedSource, Scattered, drape::DRAPE_WINDOW};
@@ -41,7 +38,7 @@ use svet_world::{
     AIR, CHUNK_EDGE, ChunkCoord, MaterialId, Prefab, Rot, UniformSource, WorldSource,
 };
 
-use crate::overgrowth::{Moss, Stain, overgrown_over};
+use crate::overgrowth::{Moss, Stain, THRESHOLD as MOSS_THRESHOLD, overgrown_over};
 use crate::{MAX_HEIGHT, Rows, RuinsSource, SHOT_NAMES, canyon};
 
 /// The tree layer: cells of `2^6` = 64 voxels (6.4 m).
@@ -57,10 +54,56 @@ pub const TREE_MAX_SEAT: i32 = 5;
 pub const RUIN_HALO: i32 = 48;
 /// Number of grown canyon tree variants (4 pinyon pines + 4 twisted junipers).
 pub const TREE_VARIANTS: usize = 8;
-/// Minimum distance from a clump to a tree trunk centre, in voxels.
+
+/// The riparian shoreline layer: cells of `2^4` = 16 voxels (1.6 m).
+pub const RIPARIAN_CELL_LOG2: u8 = 4;
+/// Minimum spacing between riparian plants, in voxels (2.4 m).
+pub const RIPARIAN_RADIUS: u16 = 24;
+/// Riparian cross-spacing off canyon trees, in voxels.
+pub const RIPARIAN_TREE_CROSS: u16 = 28;
+/// Horizontal reach past `lake.radius` where riparian stands may grow, in voxels (10 m).
+pub const RIPARIAN_LAKE_REACH: i32 = 100;
+/// Maximum height above `lake.level` for riparian plants, in voxels (1.8 m).
+pub const RIPARIAN_MAX_Z: i32 = 18;
+/// Height above `lake.level` up to which pure wet-edge reeds dominate, in voxels (0.6 m).
+pub const RIPARIAN_REED_Z: i32 = 6;
+/// Height above `lake.level` up to which reeds and shrubs blend before bank shrubs take over.
+pub const RIPARIAN_BLEND_Z: i32 = 11;
+/// Maximum terrain span across a riparian plant's base footprint, in voxels.
+pub const RIPARIAN_MAX_SEAT: i32 = 5;
+/// Riparian stand noise cell (`2^7` = 128 voxels = 12.8 m stands, >= 35% open beach).
+pub const RIPARIAN_STAND_CELL_LOG2: u32 = 7;
+/// Threshold on the shoreline stand `ValueNoise` (`-32768..=32767`); `> 2_800` leaves > 55%
+/// of the sandy shore open turquoise beach with discontinuous lush clusters.
+pub const RIPARIAN_STAND_THRESHOLD: i64 = 2_800;
+/// Number of riparian variants (4 reed/rush clumps + 4 multi-stemmed willow/tamarisk shrubs).
+pub const RIPARIAN_VARIANTS: usize = 8;
+
+/// The dry-margin desert scrub layer: cells of `2^5` = 32 voxels (3.2 m).
+pub const SCRUB_CELL_LOG2: u8 = 5;
+/// Minimum spacing between desert scrub plants, in voxels (3.8 m).
+pub const SCRUB_RADIUS: u16 = 38;
+/// Scrub cross-spacing off trees and riparian stands, in voxels.
+pub const SCRUB_TREE_CROSS: u16 = 28;
+pub const SCRUB_RIPARIAN_CROSS: u16 = 18;
+/// Maximum terrain span across a scrub plant's base footprint, in voxels.
+pub const SCRUB_MAX_SEAT: i32 = 5;
+/// Dry outer-margin moss-field band for scrub (straddles `MOSS_THRESHOLD = 6_500`).
+pub const SCRUB_FIELD_MIN: i64 = MOSS_THRESHOLD - 1_800;
+pub const SCRUB_FIELD_MAX: i64 = MOSS_THRESHOLD + 4_500;
+/// Number of desert scrub variants (3 spiky agave/yucca rosettes + 3 desert sagebrush).
+pub const SCRUB_VARIANTS: usize = 6;
+/// Clearance outside every `Structure::flat_rect` for riparian and scrub plants, in voxels.
+pub const LOW_RUIN_HALO: i32 = 12;
+
+/// Minimum distance from a clump to earlier layers, in voxels.
 pub const CLUMP_TREE_CROSS: u16 = 24;
-/// Minimum distance from a flower patch to a tree trunk centre, in voxels.
+pub const CLUMP_RIPARIAN_CROSS: u16 = 16;
+pub const CLUMP_SCRUB_CROSS: u16 = 16;
+/// Minimum distance from a flower patch to earlier layers, in voxels.
 pub const PATCH_TREE_CROSS: u16 = 22;
+pub const PATCH_RIPARIAN_CROSS: u16 = 14;
+pub const PATCH_SCRUB_CROSS: u16 = 14;
 
 /// The clumps' layer: cells of `2^5` = 32 voxels.
 pub const CLUMP_CELL_LOG2: u8 = 5;
@@ -90,19 +133,22 @@ pub const FAR_RULE: MipRule = MipRule::Half;
 
 /// The canyon trees' layer index.
 pub const TREES: u8 = 0;
+/// The lakeside riparian reeds and shrubs layer index.
+pub const RIPARIAN: u8 = 1;
+/// The dry-margin desert scrub (agave/yucca and sagebrush) layer index.
+pub const SCRUB: u8 = 2;
 /// The clumps' layer index.
-pub const CLUMPS: u8 = 1;
+pub const CLUMPS: u8 = 3;
 /// The patches' layer index.
-pub const FLOWERS: u8 = 2;
+pub const FLOWERS: u8 = 4;
 
 const ITEM_SALT: u64 = 0x5E6E_0000_0000_0000;
-const PINYON_SALT: u64 = 0x5E6E_0100_0000_0001;
-const JUNIPER_SALT: u64 = 0x5E6E_0200_0000_0001;
+const RIPARIAN_STAND_SALT: u64 = 0x5E6E_0700_0000_0001;
 
 /// Maximum cached `(seed, rows)` layer tables held concurrently.
 const LAYER_CACHE_LIMIT: usize = 8;
 
-/// Clear radius around each named shot eye before adding tree crown reach, in voxels.
+/// Clear radius around each named shot eye before adding item reach, in voxels.
 const SHOT_EYE_CLEAR: i32 = 36;
 /// Foreground sightline half-width for `facade` and `cliff` before adding tree crown reach.
 const FOREGROUND_CORRIDOR: i32 = 24;
@@ -115,16 +161,6 @@ const NEAR_CORRIDOR_LEN: i64 = 150;
 const LAKE_TREE_BUFFER: i32 = 60;
 /// Vertical clearance above `lake.level` required for a tree inside `lake.radius + LAKE_TREE_BUFFER`.
 const LAKE_TREE_MIN_Z: i32 = 14;
-
-/// cos and sin of `k` sixteenths of a turn, in thousandths.
-const COS16: [i32; 16] = [
-    1000, 924, 707, 383, 0, -383, -707, -924, -1000, -924, -707, -383, 0, 383, 707, 924,
-];
-
-fn dir16(k: u64) -> [i32; 2] {
-    let k = (k % 16) as usize;
-    [COS16[k], COS16[(k + 12) % 16]]
-}
 
 type LayersCacheEntry = ((u64, Rows), Arc<[Layer]>);
 
@@ -150,15 +186,9 @@ pub fn vegetated(source: RuinsSource) -> Vegetated {
 /// band ([`Bounded::bound`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Growth {
-    /// The overgrowth's read around the chunk, in cells: the two passes' read boxes summed,
-    /// each bound scaled as the decoration scales it (`max(1, voxels >> level)`, 0 staying 0).
     lo: [i32; 3],
     hi: [i32; 3],
-    /// How far in x and y, in voxels, a column lies that can move a plant whose far copy
-    /// reaches the read box: the cell either side the planted source lists its plants over,
-    /// an item's box to its anchor and the anchor's footprint to its seat.
     across: i32,
-    /// The voxels a far copy reaches over its plant's anchor, and under it.
     up: i32,
     down: i32,
 }
@@ -208,7 +238,6 @@ impl Growth {
         for item in layers.iter().flat_map(|l| &l.items) {
             let s = item.prefab.size().map(|v| v as i32);
             widest = widest.max(s[0]).max(s[1]);
-            // The copy's lowest cell is its anchor's less its origin, rounded down to a cell.
             if let Some(c) = item.far_copy(level, Rot::IDENTITY) {
                 g.up = g.up.max(c.size()[2] as i32 * e - c.origin[2]);
                 g.down = g.down.max(c.origin[2] + e - 1);
@@ -220,16 +249,12 @@ impl Growth {
 }
 
 /// `stack`, a source stacked on `source`'s canyon and ruins under [`layers`], with the band
-/// bound in front of it: [`Bounded::bound_voxels`] answers full-detail chunks and halos of sky
-/// or deep rock, [`Bounded::bound`] answers clip chunks and coarse halos, and `stack` is asked
-/// for every box that meets the canyon's band.
+/// bound in front of it.
 #[derive(Clone, Debug)]
 pub struct Bounded<S> {
     source: RuinsSource,
     stack: S,
-    /// Full-detail (level 0) growth for `chunk` and `halo`.
     growth0: Growth,
-    /// Clip levels 1 to 3.
     growth: [Growth; 3],
 }
 
@@ -252,8 +277,7 @@ impl<S> Bounded<S> {
     }
 
     /// The one material of the inclusive voxel box `box_lo..=box_hi` at full detail (level 0),
-    /// when the box grown by the overgrowth's inner box lies wholly over or under the canyon's
-    /// band over the box's columns and those a plant near it is seated on.
+    /// when the grown box lies wholly over or under the canyon's band.
     pub fn bound_voxels(&self, box_lo: [i32; 3], box_hi: [i32; 3]) -> Option<MaterialId> {
         let g = &self.growth0;
         let lo = [0, 1, 2].map(|k| box_lo[k] + g.lo[k]);
@@ -288,7 +312,6 @@ impl<S> Bounded<S> {
         );
         let canyon = &self.source.canyon;
         let (z_low, z_high) = canyon.band(foot.0, foot.1);
-        // A plant's anchor is its seat, a top of the band or of a structure on it.
         if lo[2] * e > z_high + MAX_HEIGHT + 1 + g.up {
             return Some(AIR);
         }
@@ -303,10 +326,8 @@ impl<S> Bounded<S> {
         None
     }
 
-    /// The one material of clip chunk `at`, when its box of cells, grown by the overgrowth's
-    /// read, lies wholly over or under the canyon's band ([`crate::canyon::Canyon::band`]
-    /// over the box's columns and those a plant near it is seated on); `None` inside the
-    /// band or at a level the far field has not.
+    /// The one material of clip chunk `at`, when its grown box lies wholly over or under the
+    /// canyon's band.
     pub fn bound(&self, at: ClipCoord) -> Option<MaterialId> {
         let cmin = at.chunk.0.map(|c| c * CHUNK_EDGE);
         let cmax = cmin.map(|c| c + CHUNK_EDGE - 1);
@@ -332,7 +353,6 @@ impl<S: WorldSource> WorldSource for Bounded<S> {
         }
     }
 
-    /// [`Bounded::bound`]'s material with the stack not asked, else the stack's answer.
     fn coarse_chunk(&self, at: ClipCoord, rule: MipRule, out: &mut Chunk) -> ClipFill {
         match self.bound(at) {
             Some(m) => ClipFill::Uniform(m),
@@ -391,207 +411,44 @@ fn item_seed(seed: u64, layer: u8, i: usize) -> u64 {
     mix64(seed ^ ITEM_SALT ^ (u64::from(layer) << 8) ^ i as u64)
 }
 
-/// The lowest local z a voxel of `p` lies at.
-fn lowest(p: &Prefab) -> i32 {
-    let s = p.size().map(|v| v as i32);
-    (0..s[2])
-        .find(|&z| (0..s[1]).any(|y| (0..s[0]).any(|x| p.get([x, y, z]).is_some())))
-        .unwrap_or(0)
-}
-
-/// Wraps a grown tree prefab into an [`Item`] anchored one voxel below its lowest voxel on the
-/// root column, pre-warming footing and far-copy caches.
-fn tree_item(prefab: Prefab, root: [i32; 3], weight: u16) -> Item {
-    let z = lowest(&prefab) - 1;
-    let item = Item::new(Arc::new(prefab), [root[0], root[1], z], weight)
-        .with_footing(TREE_FOOTING)
-        .with_far(FAR_RULE);
-    let _ = item.fill_columns();
-    let _ = item.far_fill_columns();
-    item
-}
-
-/// Grows one stunted Colorado pinyon pine variant (`44-62` voxels tall): visible leaning `bark`
-/// trunk and boughs under irregular scalloped `Revolved` + offset-bough needle tiers (`pine`).
-fn grow_pinyon(seed: u64, variant: usize, rows: &Rows) -> Item {
-    let s = mix64(seed ^ PINYON_SALT ^ variant as u64);
-    let h = |k: i32| hash3(s, [k, 0, 0]);
-    let pick = |k: i32, lo: i32, hi: i32| lo + (h(k) % (hi - lo + 1) as u64) as i32;
-
-    // Stagger heights cleanly across the 4 variants (44..=63 voxels tall including tip blobs).
-    let target_top = 44 + (variant as i32 * 5) + pick(0, 0, 4);
-    let from = pick(1, 14, 18);
-    let radius = pick(2, 14, 19);
-    let lean_mag = pick(3, 3, 7);
-    let d = dir16(h(4));
-    let ox = d[0] * lean_mag / 1000;
-    let oy = d[1] * lean_mag / 1000;
-
-    // 3-4 irregular scalloped bough shelves tapering to a slightly domed pinyon crown.
-    let tiers = 3 + (variant % 2) as i32;
-    let mut radii = Vec::with_capacity((tiers * 3 + 2) as usize);
-    for t in 0..tiers {
-        let w = radius * (tiers - t + 1) / (tiers + 1);
-        let wide = (w + pick(10 + t, -1, 1)).max(4);
-        let pinch = (wide * 52 / 100).max(3);
-        radii.push(wide as u16);
-        radii.push((wide * 82 / 100).max(3) as u16);
-        radii.push(pinch as u16);
-    }
-    radii.push(3);
-    radii.push(0);
-
-    let rev_h = (target_top - from).max(20) as u32;
-    let main_crown: Box<dyn Envelope> = Box::new(Shell {
-        outer: Revolved {
-            base: [ox, oy, from],
-            height: rev_h,
-            radii,
-        },
-        core: 88,
-    });
-
-    // Add 2 asymmetric protruding horizontal bough pads to break rotational cone symmetry.
-    let mut parts: Vec<Box<dyn Envelope>> = vec![main_crown];
-    for b in 0..2 {
-        let bd = dir16(h(20 + b) + (b as u64) * 7);
-        let reach = radius * (5 + b) / 10;
-        let bz = from + (rev_h as i32) * (1 + b) / 3 + pick(30 + b, -2, 2);
-        let br = (radius * 45 / 100).clamp(6, 9) as u32;
-        parts.push(Box::new(Ellipsoid {
-            center: [ox + bd[0] * reach / 1000, oy + bd[1] * reach / 1000, bz],
-            radii: [br, br, 4],
-        }));
-    }
-    let env = Union(parts);
-
-    // Slight wind-charactered horizontal pull and gentle upward lift.
-    let tropism = [
-        i64::from(d[0]) * FIXED_ONE / 12_000,
-        i64::from(d[1]) * FIXED_ONE / 12_000,
-        i64::from(pick(5, 50, 140)) * FIXED_ONE / 1024,
-    ];
-    let params = GrowSettings {
-        root: [0, 0, 0],
-        points: 380,
-        influence: 14,
-        kill: 4,
-        step: 2 * FIXED_ONE,
-        rounds: 150,
-        tropism,
-    };
-    let mut skel = colonize(s, &env, params);
-    skel.radii(Pipe { tip: FIXED_HALF });
-    let cap = i64::from(pick(6, 448, 560));
-    skel.cap_root(cap);
-
-    let tips = TipBlobs {
-        seed: s,
-        radii: [4, 4, 2],
-        roughness: 50,
-        material: rows.pine,
-    };
-    let g = rasterize(&skel, rows.bark, Some(tips));
-    tree_item(g.prefab, g.root, 3)
-}
-
-/// Grows one twisted Utah / canyon juniper variant (`30-46` voxels tall): strongly leaning
-/// gnarled `bark` trunk splitting into asymmetric multi-lobed `foliage` pads.
-fn grow_juniper(seed: u64, variant: usize, rows: &Rows) -> Item {
-    let s = mix64(seed ^ JUNIPER_SALT ^ variant as u64);
-    let h = |k: i32| hash3(s, [k, 0, 0]);
-    let pick = |k: i32, lo: i32, hi: i32| lo + (h(k) % (hi - lo + 1) as u64) as i32;
-
-    // Compact gnarled canyon height (30..=46 voxels including tip blobs).
-    let target_top = 29 + (variant as i32 * 3) + pick(0, 0, 4);
-    let from = pick(1, 13, 15);
-    let radius = pick(2, 13, 18);
-    let lean_mag = pick(3, 5, 10);
-    let d = dir16(h(4));
-    let ox = d[0] * lean_mag / 1000;
-    let oy = d[1] * lean_mag / 1000;
-
-    // 3-4 staggered asymmetric lobes: wider flattened juniper pads at uneven heights.
-    let lobe_count = 3 + (variant % 2);
-    let span = (target_top - from).max(12);
-    let mut lobes: Vec<Box<dyn Envelope>> = Vec::with_capacity(lobe_count + 1);
-    for i in 0..lobe_count {
-        let a = dir16((i as u64) * 16 / (lobe_count as u64) + (h(10 + i as i32) & 3));
-        let ring = radius * pick(20 + i as i32, 35, 58) / 100;
-        let rz = pick(30 + i as i32, 4, 6);
-        let cz =
-            (from + rz + (span - 2 * rz).max(2) * (i as i32) / (lobe_count as i32)).max(from + rz);
-        let rx = (radius * pick(40 + i as i32, 48, 66) / 100).clamp(6, 11) as u32;
-        let ry = (radius * pick(50 + i as i32, 46, 64) / 100).clamp(6, 11) as u32;
-        lobes.push(Box::new(Ellipsoid {
-            center: [ox + a[0] * ring / 1000, oy + a[1] * ring / 1000, cz],
-            radii: [rx, ry, rz as u32],
-        }));
-    }
-    // High wind-offset crown cap lobe.
-    lobes.push(Box::new(Ellipsoid {
-        center: [ox, oy, (target_top - 4).max(from + 5)],
-        radii: [
-            (radius * 52 / 100).clamp(6, 10) as u32,
-            (radius * 46 / 100).clamp(5, 9) as u32,
-            4,
-        ],
-    }));
-
-    let env = Shell {
-        outer: Union(lobes),
-        core: 84,
-    };
-
-    // Stronger horizontal wind twist and low/flattening z-tropism for gnarled limbs.
-    let tropism = [
-        i64::from(d[0]) * FIXED_ONE / 7_500,
-        i64::from(d[1]) * FIXED_ONE / 7_500,
-        i64::from(pick(5, -70, 50)) * FIXED_ONE / 1024,
-    ];
-    let params = GrowSettings {
-        root: [0, 0, 0],
-        points: 290,
-        influence: 13,
-        kill: 4,
-        step: 2 * FIXED_ONE,
-        rounds: 140,
-        tropism,
-    };
-    let mut skel = colonize(s, &env, params);
-    skel.radii(Pipe { tip: FIXED_HALF });
-    let cap = i64::from(pick(6, 384, 512));
-    skel.cap_root(cap);
-
-    let blob_radii = if variant.is_multiple_of(2) {
-        [3, 3, 2]
-    } else {
-        [4, 3, 2]
-    };
-    let tips = TipBlobs {
-        seed: s,
-        radii: blob_radii,
-        roughness: 56,
-        material: rows.foliage,
-    };
-    let g = rasterize(&skel, rows.bark, Some(tips));
-    tree_item(g.prefab, g.root, 2)
-}
-
-/// Builds the scatter layers of `seed` over `rows` without caching.
+/// Builds all five scatter layers of `seed` over `rows` without caching.
 fn build_layers(seed: u64, rows: &Rows) -> Arc<[Layer]> {
     let anchored = |p: Prefab| {
         let s = p.size().map(|v| v as i32);
-        let z = lowest(&p) - 1;
+        let z = plants::lowest(&p) - 1;
         (Arc::new(p), [s[0] / 2, s[1] / 2, z])
     };
     let mut trees = Vec::with_capacity(TREE_VARIANTS);
     for v in 0..4 {
-        trees.push(grow_pinyon(seed, v, rows));
+        trees.push(plants::grow_pinyon(seed, v, rows));
     }
     for v in 0..4 {
-        trees.push(grow_juniper(seed, v, rows));
+        trees.push(plants::grow_juniper(seed, v, rows));
     }
+
+    let mut riparian = Vec::with_capacity(RIPARIAN_VARIANTS);
+    for v in 0..4 {
+        riparian.push(plants::build_reed_clump(seed, v, rows));
+    }
+    for v in 0..4 {
+        riparian.push(plants::grow_riparian_shrub(seed, v, rows));
+    }
+    // Mix 0: wet sand edge (0..=6) pure reeds; Mix 1: transition (7..=11) reeds + shrubs;
+    // Mix 2: low bank (12..=18) bushy multi-stemmed willow/tamarisk shrubs.
+    let riparian_mixes = vec![
+        vec![3, 3, 3, 3, 0, 0, 0, 0],
+        vec![2, 2, 2, 2, 3, 3, 3, 3],
+        vec![0, 0, 0, 0, 3, 3, 3, 3],
+    ];
+
+    let mut scrub = Vec::with_capacity(SCRUB_VARIANTS);
+    for v in 0..3 {
+        scrub.push(plants::build_agave(seed, v, rows));
+    }
+    for v in 0..3 {
+        scrub.push(plants::grow_sagebrush(seed, v, rows));
+    }
+
     let clumps = CLUMP_RADII
         .iter()
         .enumerate()
@@ -616,6 +473,7 @@ fn build_layers(seed: u64, rows: &Rows) -> Arc<[Layer]> {
             item
         })
         .collect();
+
     Arc::from(vec![
         Layer {
             cell_log2: TREE_CELL_LOG2,
@@ -625,16 +483,39 @@ fn build_layers(seed: u64, rows: &Rows) -> Arc<[Layer]> {
             mixes: Vec::new(),
         },
         Layer {
+            cell_log2: RIPARIAN_CELL_LOG2,
+            radius: RIPARIAN_RADIUS,
+            cross: vec![(TREES, RIPARIAN_TREE_CROSS)],
+            items: riparian,
+            mixes: riparian_mixes,
+        },
+        Layer {
+            cell_log2: SCRUB_CELL_LOG2,
+            radius: SCRUB_RADIUS,
+            cross: vec![(TREES, SCRUB_TREE_CROSS), (RIPARIAN, SCRUB_RIPARIAN_CROSS)],
+            items: scrub,
+            mixes: Vec::new(),
+        },
+        Layer {
             cell_log2: CLUMP_CELL_LOG2,
             radius: CLUMP_RADIUS,
-            cross: vec![(TREES, CLUMP_TREE_CROSS)],
+            cross: vec![
+                (TREES, CLUMP_TREE_CROSS),
+                (RIPARIAN, CLUMP_RIPARIAN_CROSS),
+                (SCRUB, CLUMP_SCRUB_CROSS),
+            ],
             items: clumps,
             mixes: Vec::new(),
         },
         Layer {
             cell_log2: PATCH_CELL_LOG2,
             radius: PATCH_RADIUS,
-            cross: vec![(TREES, PATCH_TREE_CROSS), (CLUMPS, PATCH_CROSS)],
+            cross: vec![
+                (TREES, PATCH_TREE_CROSS),
+                (RIPARIAN, PATCH_RIPARIAN_CROSS),
+                (SCRUB, PATCH_SCRUB_CROSS),
+                (CLUMPS, PATCH_CROSS),
+            ],
             items: patches,
             mixes: Vec::new(),
         },
@@ -672,7 +553,7 @@ pub fn shared_layers(seed: u64, rows: &Rows) -> Arc<[Layer]> {
     built
 }
 
-/// The scatter layers of `seed` over `rows`: trees, clumps, then flower patches.
+/// The five scatter layers of `seed` over `rows`: trees, riparian, scrub, clumps, then flowers.
 pub fn layers(seed: u64, rows: &Rows) -> Vec<Layer> {
     shared_layers(seed, rows).to_vec()
 }
@@ -737,10 +618,12 @@ fn isqrt_u128(n: u128) -> u128 {
     }
 }
 
-/// Builds deterministic tree-clearance zones around all named shots and foreground sightlines.
-fn shot_clear_zones(source: &RuinsSource, tree_reach: i32) -> Vec<ClearZone> {
-    let mut zones = Vec::new();
+/// Builds deterministic exclusion zones around all named shots: `(tree_clear, eye_clear)`.
+fn shot_clear_zones(source: &RuinsSource, tree_reach: i32) -> (Vec<ClearZone>, Vec<ClearZone>) {
+    let mut tree_zones = Vec::new();
+    let mut eye_zones = Vec::new();
     let eye_r = i64::from(SHOT_EYE_CLEAR + tree_reach);
+    let low_eye_r = i64::from(24);
     let fg_r = i64::from(FOREGROUND_CORRIDOR + tree_reach);
     let near_r = i64::from(NEAR_CORRIDOR + tree_reach);
     for name in SHOT_NAMES {
@@ -749,13 +632,17 @@ fn shot_clear_zones(source: &RuinsSource, tree_reach: i32) -> Vec<ClearZone> {
         };
         let eye = [shot.eye[0], shot.eye[1]];
         let target = [shot.target[0], shot.target[1]];
-        zones.push(ClearZone::Circle {
+        tree_zones.push(ClearZone::Circle {
             center: eye,
             radius2: eye_r * eye_r,
         });
+        eye_zones.push(ClearZone::Circle {
+            center: eye,
+            radius2: low_eye_r * low_eye_r,
+        });
         match name {
             "facade" | "cliff" => {
-                zones.push(ClearZone::Capsule {
+                tree_zones.push(ClearZone::Capsule {
                     a: eye,
                     b: target,
                     radius2: fg_r * fg_r,
@@ -764,15 +651,14 @@ fn shot_clear_zones(source: &RuinsSource, tree_reach: i32) -> Vec<ClearZone> {
             "lake" | "canyon" => {
                 let dx = i64::from(target[0] - eye[0]);
                 let dy = i64::from(target[1] - eye[1]);
-                let d2 = (dx * dx + dy * dy) as u128;
-                let len = isqrt_u128(d2) as i64;
+                let len = isqrt_u128((dx * dx + dy * dy) as u128) as i64;
                 if len > 0 {
                     let step = len.min(NEAR_CORRIDOR_LEN);
                     let end = [
                         eye[0] + (dx * step / len) as i32,
                         eye[1] + (dy * step / len) as i32,
                     ];
-                    zones.push(ClearZone::Capsule {
+                    tree_zones.push(ClearZone::Capsule {
                         a: eye,
                         b: end,
                         radius2: near_r * near_r,
@@ -782,11 +668,11 @@ fn shot_clear_zones(source: &RuinsSource, tree_reach: i32) -> Vec<ClearZone> {
             _ => {}
         }
     }
-    zones
+    (tree_zones, eye_zones)
 }
 
-/// Rotated trunk-foot columns (under all 4 z-turns) for a layer's footing items.
-fn trunk_footprint(layer: &Layer) -> Vec<[i32; 2]> {
+/// Rotated base-footing columns (under all 4 z-turns) for a layer's footing items.
+fn base_footprint(layer: &Layer) -> Vec<[i32; 2]> {
     let mut cols = vec![[0, 0]];
     for item in &layer.items {
         if let Some(fill) = item.fill_columns() {
@@ -820,18 +706,16 @@ fn full_footprint(layer: &Layer) -> Vec<[i32; 2]> {
     cols
 }
 
-/// Where the demo's vegetation grows: open tops the moss field covers, seated over the
-/// highest top under the layer's footprint (the module's doc).
+/// Where the demo's vegetation grows across all five ecological layers.
 #[derive(Clone, Debug)]
 pub struct RuinsSurface {
     source: RuinsSource,
     moss: Moss,
-    /// Per layer, the seating columns relative to the anchor's column.
+    riparian_stand: ValueNoise,
     footprints: Vec<Vec<[i32; 2]>>,
-    /// Tree exclusion halo outside every `Structure::flat_rect`: `RUIN_HALO + tree_reach`.
     tree_ruin_halo: i32,
-    /// Shot-eye and foreground sightline exclusions for `TREES`.
     tree_clear: Vec<ClearZone>,
+    eye_clear: Vec<ClearZone>,
 }
 
 impl RuinsSurface {
@@ -844,20 +728,28 @@ impl RuinsSurface {
             .iter()
             .enumerate()
             .map(|(idx, l)| {
-                if idx == usize::from(TREES) {
-                    trunk_footprint(l)
+                if idx == usize::from(TREES)
+                    || idx == usize::from(RIPARIAN)
+                    || idx == usize::from(SCRUB)
+                {
+                    base_footprint(l)
                 } else {
                     full_footprint(l)
                 }
             })
             .collect();
-        let tree_clear = shot_clear_zones(&source, tree_reach);
+        let (tree_clear, eye_clear) = shot_clear_zones(&source, tree_reach);
         Self {
             source,
             moss: Moss::new(source.seed(), source.rows),
+            riparian_stand: ValueNoise::new(
+                source.seed() ^ RIPARIAN_STAND_SALT,
+                RIPARIAN_STAND_CELL_LOG2,
+            ),
             footprints,
             tree_ruin_halo: RUIN_HALO + tree_reach,
             tree_clear,
+            eye_clear,
         }
     }
 
@@ -878,15 +770,14 @@ impl RuinsSurface {
         })
     }
 
-    /// The top voxel of column `(x, y)` that is not air (a structure's or the surface's), and
-    /// whether that voxel is water.
+    /// The top voxel of column `(x, y)` that is not air, and whether that voxel is water.
     pub fn top(&self, x: i32, y: i32) -> (i32, bool) {
         let (z, wet, _) = self.top_info(x, y);
         (z, wet)
     }
 
-    /// Whether column `xy` lies within `halo` voxels (Chebyshev/axis-aligned) of any
-    /// structure's `flat_rect()`, checking across region borders via `with_region_site`.
+    /// Whether column `xy` lies within `halo` voxels of any structure's `flat_rect()`, checking
+    /// across region borders via `with_region_site`.
     fn near_ruin(&self, xy: [i32; 2], halo: i32) -> bool {
         let r0 = canyon::region_of(xy[0] - halo, xy[1] - halo);
         let r1 = canyon::region_of(xy[0] + halo, xy[1] + halo);
@@ -909,33 +800,47 @@ impl RuinsSurface {
         false
     }
 
-    /// Whether column `xy` at height `z` sits on a lake's immediate wet shoreline strip that
-    /// belongs to open beach and riparian reeds rather than canyon trees.
-    fn on_lake_shore_strip(&self, xy: [i32; 2], z: i32) -> bool {
+    /// The lake of column `xy`'s region when `xy` lies within `lake.radius + reach` of its centre.
+    fn lake_within(&self, xy: [i32; 2], reach: i32) -> Option<canyon::Lake> {
         self.source.with_site(xy[0], xy[1], |site| {
-            let Some(lake) = site.lake else {
-                return false;
-            };
+            let lake = site.lake?;
             let dx = i64::from(xy[0] - lake.center[0]);
             let dy = i64::from(xy[1] - lake.center[1]);
-            let reach = i64::from(lake.radius + LAKE_TREE_BUFFER);
-            dx * dx + dy * dy <= reach * reach && z < lake.level + LAKE_TREE_MIN_Z
+            let r = i64::from(lake.radius + reach);
+            (dx * dx + dy * dy <= r * r).then_some(lake)
         })
     }
 
+    /// Whether column `xy` at height `z` sits in a `ValueNoise`-modulated riparian stand on dry
+    /// lakeside ground `0..=RIPARIAN_MAX_Z` above `lake.level` within `RIPARIAN_LAKE_REACH`
+    /// past `lake.radius`.
+    fn riparian_height(&self, xy: [i32; 2], z: i32) -> Option<i32> {
+        let lake = self.lake_within(xy, RIPARIAN_LAKE_REACH)?;
+        let dz = z - lake.level;
+        if !(0..=RIPARIAN_MAX_Z).contains(&dz) {
+            return None;
+        }
+        if self.riparian_stand.sample([xy[0], xy[1], 0]) <= RIPARIAN_STAND_THRESHOLD {
+            return None;
+        }
+        Some(dz)
+    }
+
     /// The seat of a candidate of `layer` at column `xy`: the highest top under the layer's
-    /// footprint, or `None` over water, on a ruin (for `TREES`), or where the tops differ by
-    /// more than the layer's seat limit.
+    /// footprint, rejecting water, ruin roofs (for `TREES`/`RIPARIAN`/`SCRUB`), or slopes
+    /// steeper than the layer's seat limit.
     pub fn seat(&self, layer: u8, xy: [i32; 2]) -> Option<i32> {
-        let max_seat = if layer == TREES {
-            TREE_MAX_SEAT
-        } else {
-            MAX_SEAT
+        let natural_only = layer == TREES || layer == RIPARIAN || layer == SCRUB;
+        let max_seat = match layer {
+            TREES => TREE_MAX_SEAT,
+            RIPARIAN => RIPARIAN_MAX_SEAT,
+            SCRUB => SCRUB_MAX_SEAT,
+            _ => MAX_SEAT,
         };
         let (mut lo, mut hi) = (i32::MAX, i32::MIN);
         for d in &self.footprints[usize::from(layer)] {
             let (t, wet, on_ruin) = self.top_info(xy[0] + d[0], xy[1] + d[1]);
-            if wet || (layer == TREES && on_ruin) {
+            if wet || (natural_only && on_ruin) {
                 return None;
             }
             lo = lo.min(t);
@@ -949,22 +854,57 @@ impl RuinsSurface {
 }
 
 impl PlantSurface for RuinsSurface {
-    /// A candidate stands where its column's top is dry and the moss field grows there, on
-    /// its [`RuinsSurface::seat`]. Trees additionally stay off ruin roofs, outside
-    /// `RUIN_HALO + crown_reach` of every structure, off immediate lake shore strips, and
-    /// clear of named shot eyes and foreground sightlines.
     fn sample(&self, layer: u8, xy: [i32; 2]) -> Option<(i32, u16)> {
         let (t, wet, on_ruin) = self.top_info(xy[0], xy[1]);
-        if wet || !self.moss.grows([xy[0], xy[1], t]) {
+        if wet {
             return None;
         }
-        if layer == TREES
-            && (on_ruin
-                || self.on_lake_shore_strip(xy, t)
-                || self.tree_clear.iter().any(|z| z.contains(xy))
-                || self.near_ruin(xy, self.tree_ruin_halo))
-        {
-            return None;
+        match layer {
+            TREES => {
+                if on_ruin
+                    || !self.moss.grows([xy[0], xy[1], t])
+                    || self
+                        .lake_within(xy, LAKE_TREE_BUFFER)
+                        .is_some_and(|l| t < l.level + LAKE_TREE_MIN_Z)
+                    || self.tree_clear.iter().any(|z| z.contains(xy))
+                    || self.near_ruin(xy, self.tree_ruin_halo)
+                {
+                    return None;
+                }
+            }
+            RIPARIAN => {
+                if on_ruin
+                    || self.riparian_height(xy, t).is_none()
+                    || self.eye_clear.iter().any(|z| z.contains(xy))
+                    || self.near_ruin(xy, LOW_RUIN_HALO)
+                {
+                    return None;
+                }
+                let seat = self.seat(layer, xy)?;
+                let lake = self.lake_within(xy, RIPARIAN_LAKE_REACH)?;
+                if seat < lake.level || seat > lake.level + RIPARIAN_MAX_Z {
+                    return None;
+                }
+                return Some((seat, DENSITY));
+            }
+            SCRUB => {
+                let f = self.moss.field([xy[0], xy[1], t]);
+                if on_ruin
+                    || !(SCRUB_FIELD_MIN..=SCRUB_FIELD_MAX).contains(&f)
+                    || self
+                        .lake_within(xy, RIPARIAN_LAKE_REACH)
+                        .is_some_and(|l| t <= l.level + RIPARIAN_REED_Z)
+                    || self.eye_clear.iter().any(|z| z.contains(xy))
+                    || self.near_ruin(xy, LOW_RUIN_HALO)
+                {
+                    return None;
+                }
+            }
+            _ => {
+                if !self.moss.grows([xy[0], xy[1], t]) {
+                    return None;
+                }
+            }
         }
         Some((self.seat(layer, xy)?, DENSITY))
     }
@@ -974,13 +914,33 @@ impl PlantSurface for RuinsSurface {
         self.source.rows.is_rock(m) || m == self.source.rows.sand
     }
 
-    /// Trees rotate across all 4 quarter turns about z; clumps and flower patches stay
-    /// unturned.
+    /// Trees, riparian plants and desert scrub rotate across all 4 quarter turns about z;
+    /// clumps and flower patches stay unturned.
     fn turn(&self, layer: u8, _at: [i32; 3], picked: u8) -> Option<u8> {
-        if layer == TREES {
+        if layer == TREES || layer == RIPARIAN || layer == SCRUB {
             Some(picked)
         } else {
             Some(0)
+        }
+    }
+
+    /// Selects the riparian item mix by height above `lake.level`: pure reeds on the wet sand
+    /// edge (`0..=5`), blended reeds and willow shrubs (`6..=9`), and bank shrubs (`10..=18`).
+    fn mix(&self, layer: u8, xy: [i32; 2]) -> u8 {
+        if layer != RIPARIAN {
+            return 0;
+        }
+        let (t, _, _) = self.top_info(xy[0], xy[1]);
+        let Some(lake) = self.lake_within(xy, RIPARIAN_LAKE_REACH) else {
+            return 0;
+        };
+        let dz = t - lake.level;
+        if dz <= RIPARIAN_REED_Z {
+            0
+        } else if dz <= RIPARIAN_BLEND_Z {
+            1
+        } else {
+            2
         }
     }
 }
