@@ -79,6 +79,7 @@ let is_snow = snow_weight_q8 > h;
 ### Notes
 
 - Owner visual reference (2026-12-20): Archreon Labs generated terrain (`https://www.youtube.com/watch?v=wHqeuCw6fSI`) — alpine snow-capped ridges above a continuous conifer-carpeted valley; scatter dense far-field conifer canopy height into the clip map so distant valley forests seamlessly meet near-camera grown pines from Plan `0159`.
+- Owner visual reference (2026-12-22): external-engine alpine glacial lake & valley view (`~/Work/svet-live-archive/owner-stills/references/ref-alpine-glacial-lake-cirrus-2026-12-22.jpg`, mirrored in `docs/references/local/mountains/ref-alpine-glacial-lake-cirrus-2026-12-22.jpg`) — U-shaped glacial valley walls rising directly from a calm valley-floor lake, snow pockets held selectively in upper concave couloirs/chutes and ridge crests, sharp subalpine conifer timberline clothing lower talus aprons and thinning up steep faces, and cobble-strewn shallow gravelly shoreline grading into dark deep water.
 
 ### Close triggers
 
