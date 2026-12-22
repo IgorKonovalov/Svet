@@ -1,11 +1,11 @@
 # 0146: A video showcase: offline path takes
 
-> **Status:** approved 2026-12-16 (owner; the lane starts after 0145 merges)
+> **Status:** approved 2026-12-16
 > **Created:** 2026-12-16
 > **Milestone:** M7: Tooling in [`docs/roadmap.md`](../roadmap.md)
-> **Related ADRs:** ADR-0120 (proposed, this plan's); ADR-0054, ADR-0089
-> **Runs:** after Plan 0145 (stable light while the world loads) merges; the takes are rendered
-> on its light. Tools lane; Phases 4 and 6 take the GPU lock.
+> **Related ADRs:** ADR-0120 (accepted, this plan's); ADR-0054, ADR-0089
+> **Runs:** after Plan 0145, Water 1 (`0034`), Night Sky 1 (`0037`) and Physics 1 (`0172`) on
+> `main`; tools/showcase lane (`v0.100.0`). Phases 4 and 6 take the GPU lock.
 > **Readings** go in `docs/plans/logs/0146.md`.
 
 ## TL;DR
@@ -51,7 +51,7 @@ The owner's answers, 2026-12-16; the plan and the script are written to them.
   `scripts/record-screen.sh` records a window. `scripts/shoot-images.mjs` derives renders from
   `docs/images/shots.json` and holds the GPU lock per batch. Paths are Rust key tables in
   `apps/flythrough/src/path.rs` (centripetal Catmull-Rom eye, monotone cubic yaw and pitch,
-  cut keys), one benchmark path per scene, each checked to fly in air by `tests/path.rs`.
+  cut keys), one benchmark path per scene, each checked to fly in air by `tests/cpu/path.rs`.
 - **What is missing.** (1) A frame's work is paced by the machine: the streamer's workers,
   the sync's `--sync-ms` budget and the bake's millisecond slices decide what lands on which
   frame, so two headless path runs differ (ADR-0120's context; the backlog's "Renders on the
@@ -99,17 +99,21 @@ flowchart LR
 
 ### Phase 1: the take, walking skeleton
 - **Owner skill:** dev
-- **What:** `--take DIR` with its refusals (`--headless`, `--path`, `--path-mode tour`, `--still-at`, window), `--frames N`, `run.json` `take` fields (`frames`, `wall_s`, `settle_steps`, `residency`), and seeding `AutoExposure` before `frame-00000.png` so settled headless frame 0 is never white.
-- **Files touched:** `crates/svet-render/src/exposure.rs`, `apps/flythrough/src/cli/still.rs`, `apps/flythrough/src/cli/flags.rs`,
-  `apps/flythrough/src/run/tour.rs`, `apps/flythrough/src/run/settle.rs`,
-  `apps/flythrough/src/run/still.rs`, `apps/flythrough/src/path.rs`,
-  `apps/flythrough/src/report.rs`, `apps/flythrough/src/cli/tests/still.rs`,
-  `apps/flythrough/tests/gpu_path.rs`, `docs/flythrough.md`, `scripts/budgets.json`,
-  `docs/plans/logs/0146.md`.
+- **What:** `--take DIR` with its refusals (`--headless`, `--path`, `--path-mode tour`, `--still-at`, `--still`, `--tester`, window), `--frames N`, `run.json` schema-3 `take` fields (`frames`, `wall_s`, `settle_steps`, `residency`), and seeding `AutoExposure` before `frame-00000.png` so settled headless frame 0 is never white.
+- **Files touched:** `crates/svet-render/src/exposure.rs`,
+  `crates/svet-render/src/frame/mod.rs`, `apps/flythrough/src/cli/mod.rs`,
+  `apps/flythrough/src/cli/still.rs`, `apps/flythrough/src/cli/parse.rs`,
+  `apps/flythrough/src/run/mod.rs`, `apps/flythrough/src/run/loading.rs`,
+  `apps/flythrough/src/run/frame.rs`, `apps/flythrough/src/run/tour.rs`,
+  `apps/flythrough/src/run/settle.rs`, `apps/flythrough/src/run/still.rs`,
+  `apps/flythrough/src/path.rs`, `apps/flythrough/src/report.rs` (at `1,022 / 1,200` lines,
+  `SCHEMA = 3`; split `apps/flythrough/src/report/take.rs` if needed, tests in
+  `apps/flythrough/src/report/tests.rs`), `apps/flythrough/src/cli/tests/still.rs`,
+  `apps/flythrough/tests/gpu_path.rs`, `docs/flythrough.md`, `docs/plans/logs/0146.md`.
 - **Done when:**
   - CPU (gate, under 1 s): each refusal above names the flag it needs; `--take` sets
-    `--settled-start` and `--pre-roll-stepped`; the sampled time of frame 600 is exactly
-    `10.0` and an 8.0 s path takes 481 frames (`0..=480`).
+    `--settled-start`, `--settle-far` (when far field is on) and `--pre-roll-stepped`; the
+    sampled time of frame 600 is exactly `10.0` and an 8.0 s path takes 481 frames (`0..=480`).
   - GPU, `gpu_path` (lavapipe, estimated 10 s, a guess: soak-marked if the first run reads
     over the soak line): `--take` on the showcase path with `--frames 6 --render 160x90`
     writes exactly `frame-00000.png` to `frame-00005.png`, `frame-00000.png` has adapted non-white mean luminance (`< 220 / 255`, matching `frame-00005.png` within `10 %`), `run.json`'s `take.frames` is 6
@@ -122,16 +126,23 @@ flowchart LR
 
 ### Phase 2: the shot paths and the take entries
 - **Owner skill:** dev
-- **What:** `TAKES` shot tables (including clean ground-level entity staging in view for the `entities` segment, replacing awkward woods spider placement) and `take` entries in `docs/images/shots.json` for `shoot-images.mjs --takes [--only ID]`, plus `record-screen.sh --audio` keeping default AAC output.
-- **Files touched:** `apps/flythrough/src/path.rs` (or `path/takes.rs`),
-  `apps/flythrough/tests/path.rs`, `docs/images/shots.json`, `scripts/shoot-images.mjs`,
+- **What:** Split `path.rs` (`819` lines) into `path/{mod,takes}.rs` with `TAKES` shot tables for the `v0.100.0` showcase (rippled `LIQUID` lake, grown woods at `--sun 15,215`, sunset stained-glass nave, starry night lake, crystals, ground-level hills spiders, `1 km` far-field castle), `take` entries in `shots.json` (`shoot-images.mjs --takes [--only ID]`, skipped by `check-images.mjs` and `--check`), and `record-screen.sh --audio`.
+- **Files touched:** `apps/flythrough/src/path/mod.rs`, `apps/flythrough/src/path/takes.rs`,
+  `apps/flythrough/tests/cpu/path.rs`, `docs/images/shots.json`,
+  `scripts/check-images.mjs`, `scripts/shoot-images.mjs`,
   `scripts/shoot-images.test.mjs`, `scripts/record-screen.sh`, `scripts/record-clip.sh`,
   `docs/development.md`.
-- **Done when:** `every_take_flies_in_air` (CPU, gate, under 5 s) checks every `TAKES` key and
-  quarter-second sample against its scene at `PATH_SEED`, as the benchmark paths' tests do;
-  `every_scene_has_one_path` still counts `PATHS` alone; `shoot-images.test.mjs` asserts a
-  take entry's derived commands (the fly-through's `--take` line and `record-clip.sh`'s
-  `--input ... --format mp4 --fps 60 --width 1920 --crf 16`) and that `--check` skips it.
+- **Done when:** `every_take_flies_in_air` (`apps/flythrough/tests/cpu/path.rs`, CPU gate,
+  under 5 s) checks every `TAKES` key and quarter-second sample (`ruins-canyon`,
+  `ruins-overlook`, `woods-edge`, `castle-nave`, `ruins-night`, `showcase-crystals`,
+  `entities-hills`, `castle-close`) against its scene at `PATH_SEED` (`Outdoor`, `Woods` and
+  `CastleSun` takes keep `--trees sparse` per `cli::parse::check_path`, while `--sun`,
+  `--time`, `--moon-phase`, `--entities`, `--entities-walk` and `--model` vary freely);
+  `every_scene_has_one_path` still counts `PATHS` (`7` scenes) alone;
+  `check-images.mjs --self-test` passes while skipping `kind: "take"` entries;
+  `shoot-images.test.mjs` asserts a take entry's derived commands (the fly-through's `--take`
+  line and `record-clip.sh`'s `--input ... --format mp4 --fps 60 --width 1920 --crf 16`) and
+  that default shoots, `--candidates` and `--check` skip it.
   `record-screen.sh --audio --dry-run` prints the recorder's `-a default_output` and an
   encode with `-c:a aac` (without `--audio`, `-an` as today).
   The cheap preview is documented, not built: a shot flown as `--path ID --path-mode tour`
@@ -173,7 +184,7 @@ flowchart LR
 - **Owner skill:** dev
 - **What:** the re-timed shots' keys changed and their takes rendered again, the re-records
   taken again, as in Phase 4; dropped shots' tables and entries removed.
-- **Files touched:** `apps/flythrough/src/path.rs`, `docs/images/shots.json`,
+- **Files touched:** `apps/flythrough/src/path/takes.rs`, `docs/images/shots.json`,
   `docs/plans/logs/0146.md`.
 - **Done when:** the air test passes over the changed keys; the new clips meet Phase 4's
   counts; the log lists the final clips by segment with their durations. The owner records
@@ -197,9 +208,11 @@ and the size), `crf`, `width`, `note`; its file `~/Work/svet-showcase/<date>/<id
 ## Budgets
 
 No `docs/nfr.md` figure moves: `--take` is off by default and touches no live frame path. The
-flythrough flags cap rises by one (the knob-growth line). Disk, outside the repo: frames at
-3840 x 2160 are about 10 MB a PNG (a guess), about 9 GB for a 15 s take, removed after its
-encode; Phase 4 reads the peak. The clips are tens of MB each (a guess, read in Phase 4).
+flythrough flags count rises by one (`169 -> 170`, within the `175` cap already holding Plan
+0146's `+1` reservation in `scripts/budgets.json`; no cap edit). Disk, outside the repo:
+frames at 3840 x 2160 are about 10 MB a PNG (a guess), about 9 GB for a 15 s take, removed
+after its encode; Phase 4 reads the peak. The clips are tens of MB each (a guess, read in
+Phase 4).
 
 ## Risks & open questions
 
@@ -246,6 +259,7 @@ field.
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-19 | architect | 1–2 | Fold white frame-0 headless exposure seed before `frame-00000.png` and clean ground entity staging for the showcase entities segment (owner backlog sweep). |
+| 2026-12-22 | architect | 1–2, 6 | Pre-lane drift refresh against post-`0037`/`0172` `main` (`5f1b604d`): drop `scripts/budgets.json` from Phase 1 (`169 -> 170/175`), direct `path/{mod,takes}.rs` split (`819/1,200` lines) and `report/take.rs` headroom (`1,022/1,200`, `SCHEMA = 3`), update `tests/cpu/path.rs` and `check-images.mjs` take skip, and refresh `docs/showcase-script.md` for `v0.100.0` visuals and `docs/nfr.md` standings. |
 
 ## Implementation log
 
