@@ -52,8 +52,8 @@ Keys: `WASD` + mouse fly (`Shift` faster) · Left/Right click dig/fill · `Tab` 
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/ruins-canyon.webp" alt="Eroded canyon at 09:00 with stratified red rock walls and stone ruins" width="100%"><br><sub><b>Eroded canyon &amp; strata</b> — basin erosion and layered rock beds (<code>--source ruins --shot canyon</code>).</sub></td>
-<td width="50%"><img src="docs/images/ruins-lake.webp" alt="Canyon basin lake at 09:00 with sandy dunes, ruined tower and steep cliffs" width="100%"><br><sub><b>Basin lake &amp; cliffs</b> — shadowed aerial haze and cliff vines (<code>--source ruins --shot lake</code>).</sub></td>
+<td width="50%"><img src="docs/images/ruins-canyon.webp" alt="Eroded canyon at 09:00 with stratified red rock walls, canyon pines and stone ruins" width="100%"><br><sub><b>Eroded canyon &amp; strata</b> — basin erosion, layered rock beds and canyon pines (<code>--source ruins --shot canyon</code>).</sub></td>
+<td width="50%"><img src="docs/images/ruins-lake.webp" alt="Canyon basin lake at 09:00 with rippled turquoise-rim water, lakeside pines and reeds, ruined tower and steep cliffs" width="100%"><br><sub><b>Basin lake &amp; cliffs</b> — rippled Fresnel/Snell <code>LIQUID</code> water, canyon pines, reeds and shadowed aerial haze (<code>--source ruins --shot lake</code>).</sub></td>
 </tr>
 <tr>
 <td width="50%"><img src="docs/images/hills-sunset.webp" alt="Low-sun 17:30 light over rolling hills, golden mist and 1 km forest horizon" width="100%"><br><sub><b>Low-sun 1 km far field</b> — golden-hour ridge shadows across three clipmap levels (<code>--source outdoor --woods biomes --spawn vista --time 17:30</code>).</sub></td>
@@ -61,9 +61,12 @@ Keys: `WASD` + mouse fly (`Shift` faster) · Left/Right click dig/fill · `Tab` 
 </tr>
 </table>
 
-### Lighting, Stained Glass & Castles
+### Lighting, Stained Glass, Night Sky & Castles
 
 <table>
+<tr>
+<td colspan="2"><img src="docs/images/ruins-night.webp" alt="Midnight canyon lake reflecting 9,096 BSC5 J2000 stars and the Great Rift Milky Way between canyon cliffs and pine silhouettes" width="100%"><br><sub><b>Night sky &amp; Milky Way reflections</b> — 9,096 BSC5 J2000 stars, Great Rift Milky Way, phased moon &amp; Purkinje night tint reflected across rippled canyon water (<code>--source ruins --time 00:00 --moon-phase 180</code>).</sub></td>
+</tr>
 <tr>
 <td width="50%"><img src="docs/images/castle-portal.webp" alt="Castle church nave at 17:56 with golden sunset shaft through west portal below rose window" width="100%"><br><sub><b>Sunset portal shaft &amp; rose window</b> — daylight-transmitting stained glass and shafts (<code>--source outdoor --castle-shot nave --time 17:56</code>).</sub></td>
 <td width="50%"><img src="docs/images/castle-apse.webp" alt="Cave castle nave looking east at candlelit apse chandelier and gold mosaic dome" width="100%"><br><sub><b>Cave cathedral chandelier</b> — baked emissive GI with headlamp off (<code>--castle-shot apse --lamp off</code>).</sub></td>
@@ -95,7 +98,7 @@ Keys: `WASD` + mouse fly (`Shift` faster) · Left/Right click dig/fill · `Tab` 
 flowchart TB
     subgraph CORE["Deterministic Core — no GPU · no wall clock · fixed-point"]
         WORLD["svet-world\nBrick map · integer edits\nstreaming · 1 km far clipmap"]
-        SIM["svet-sim · svet-entity · svet-assets\nCollision · controllers · voxel rigs\n.vox · .rig · .voxtext"]
+        SIM["svet-sim · svet-physics · svet-entity · svet-assets\nCollision · rigid-body solver · voxel rigs\n.vox · .rig · .voxtext"]
         NET["svet-net · svet-script-wasm\nServer tick · OpLog · Channel\nnative or WASI logic"]
     end
 

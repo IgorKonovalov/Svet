@@ -42,7 +42,7 @@
       "tolerance": 0.001,
       "cap_bytes": 300000,
       "shows": "The showcase hall with glowing amber ores on pillars and cyan, violet and emerald crystals beyond, headlamp off (Rendering)",
-      "note": "refreshed for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21): --shot hall; 3 back-to-back --check runs + full check all read 0.000000 (largest 0.00) post-0149 Rgba16Float/bloom tiling; tightened tolerance 0.01 -> 0.001 at C 8, L 4"
+      "note": "refreshed for v0.100.0 (RTX 3080 Laptop, 2026-12-22): --shot hall; --check reads 0.000000 (largest 0.00); tolerance 0.001 cell share at C 8, L 4"
     },
     "woods-dawn": {
       "kind": "still",
@@ -86,7 +86,7 @@
       "cap_bytes": 700000,
       "fallback": "gif",
       "shows": "Voxel spider crawling smoothly in 3/4 side-front profile over sunlit grassy rolling hills with cast sun shadows and grown forest beyond (Entities)",
-      "note": "refreshed for Plan 0157 Phase 3 (RTX 3080 Laptop, 2026-12-21): outdoor single unclipped spider in 3/4 side-front profile across sunlit hills (--entities 3, --settle-far, 40 frames at 20 fps over 540..657/3, width 768 q=80); tolerance 0.08 cell share at C 8, L 4"
+      "note": "refreshed for v0.100.0 after Plan 0172 (RTX 3080 Laptop, 2026-12-22): outdoor single unclipped spider in 3/4 side-front profile across sunlit hills (--entities 3, --settle-far, 40 frames at 20 fps over 540..657/3, width 768 q=80); tolerance 0.08 cell share at C 8, L 4"
     },
     "walker-walk": {
       "kind": "loop",
@@ -114,7 +114,7 @@
       "tolerance": 0.04,
       "cap_bytes": 300000,
       "shows": "The crusader fortress's cypress way at noon, from the outer gate (Structures)",
-      "note": "refreshed for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21): still at frame 1999 past light queue empty; tolerance 0.04 cell share at C 8, L 4"
+      "note": "refreshed for v0.100.0 after Plan 0160 (RTX 3080 Laptop, 2026-12-22): still at frame 1999 past light queue empty; tolerance 0.04 cell share at C 8, L 4"
     },
     "castle-skyline": {
       "kind": "still",
@@ -128,7 +128,7 @@
       "tolerance": 0.02,
       "cap_bytes": 300000,
       "shows": "The fortress and the church's spires over the hills at dusk (Structures)",
-      "note": "refreshed for Plan 0160 Phase 3 (RTX 3080 Laptop, 2026-12-21): seed 1 with --settle-far and castle far-field enabled showing 1 km hills behind the fortress and zero overhanging rim trees; tolerance 0.02 cell share at C 8, L 4"
+      "note": "refreshed for v0.100.0 after Plans 0037 and 0160 (RTX 3080 Laptop, 2026-12-22): seed 1 at 18:30 with twilight stars, rising moon, Purkinje dusk tint and 1 km castle far-field hills; tolerance 0.02 cell share at C 8, L 4"
     },
     "castle-candles": {
       "kind": "still",
@@ -142,7 +142,7 @@
       "tolerance": 0,
       "cap_bytes": 300000,
       "shows": "The cave castle's crossing under the candle ring and the stained glass (Lighting)",
-      "note": "refreshed for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21): tolerance tightened to 0 cell share at C 8, L 4"
+      "note": "refreshed for v0.100.0 (RTX 3080 Laptop, 2026-12-22): --check reads 0.000000; tolerance 0 cell share at C 8, L 4"
     },
     "castle-apse": {
       "kind": "still",
@@ -156,7 +156,7 @@
       "tolerance": 0.005,
       "cap_bytes": 300000,
       "shows": "Cave castle nave looking east toward the candlelit apse chandelier and gold mosaic dome, headlamp off (Lighting)",
-      "note": "added for Plan 0157 Phase 1 per Plan 0155 Phase 5 owner hero note (RTX 3080 Laptop, 2026-12-21): nave-to-apse chandelier pose matching 0155-p5-run7-cave-castle-hero.jpg; tolerance 0.005 cell share at C 8, L 4"
+      "note": "refreshed for v0.100.0 (RTX 3080 Laptop, 2026-12-22): nave-to-apse chandelier pose matching 0155-p5-run7-cave-castle-hero.jpg; tolerance 0.005 cell share at C 8, L 4"
     },
     "castle-portal": {
       "kind": "still",
@@ -170,7 +170,7 @@
       "tolerance": 0.01,
       "cap_bytes": 300000,
       "shows": "Outdoor castle church nave at sunset: golden volumetric sun shaft streaming through the west portal below the glowing stained-glass rose window (Lighting)",
-      "note": "refreshed for Plan 0157 Phase 3 (RTX 3080 Laptop, 2026-12-21): angled off-center nave framing (--eye 55,1004,555,191,15 at 17:56) matching 0155-p5-4c-golden-portal-shaft-hero.jpg; tolerance 0.01 cell share at C 8, L 4"
+      "note": "refreshed for v0.100.0 after Plan 0160 (RTX 3080 Laptop, 2026-12-22): angled off-center nave framing (--eye 55,1004,555,191,15 at 17:56) matching 0155-p5-4c-golden-portal-shaft-hero.jpg; tolerance 0.01 cell share at C 8, L 4"
     },
     "hud": {
       "kind": "still",
@@ -179,12 +179,12 @@
       "quality": 82,
       "source": "flythrough",
       "seed": 1,
-      "flags": ["--headless", "--settled-start", "--source", "showcase", "--hud", "--shot", "hall", "--render", "1920x1080", "--frames", "300"],
-      "still_at": 299,
+      "flags": ["--headless", "--settled-start", "--source", "showcase", "--hud", "--shot", "hall", "--render", "1920x1080", "--frames", "480"],
+      "still_at": 479,
       "tolerance": 0.03,
       "cap_bytes": 300000,
       "shows": "The stats overlay's short rows over the hall: frame times, the five slowest GPU passes and the glance row (Tooling)",
-      "note": "refreshed for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21): --shot hall and --frames 300 past startup settle; tolerance 0.03 cell share at C 8, L 4"
+      "note": "refreshed for v0.100.0 (RTX 3080 Laptop, 2026-12-22): --shot hall and --frames 480 (frame 479 ~3.8 s, deterministically past 3.0 s BANNER_MS start notice); tolerance 0.03 cell share at C 8, L 4"
     },
     "ruins-lake": {
       "kind": "still",
@@ -198,7 +198,7 @@
       "tolerance": 0.05,
       "cap_bytes": 300000,
       "shows": "The ruins demo world's lake in its eroded basin (Outdoors)",
-      "note": "refreshed for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21): --settle-far --frames 1200 past far-field and light settle; tolerance calibrated at C 8, L 4"
+      "note": "refreshed for v0.100.0 after Plans 0034 and 0185 (RTX 3080 Laptop, 2026-12-22): rippled/reflective turquoise-rim LIQUID lake and canyon pines/junipers/reeds/scrub (--settle-far --frames 1200); tolerance 0.05 cell share at C 8, L 4"
     },
     "ruins-canyon": {
       "kind": "still",
@@ -212,7 +212,21 @@
       "tolerance": 0.05,
       "cap_bytes": 300000,
       "shows": "A canyon of the ruins demo world, its rock beds in their own colours (Outdoors)",
-      "note": "refreshed and promoted to judged for Plan 0157 Phase 1 (RTX 3080 Laptop, 2026-12-21): still at frame 4799 after far field and light settle; tolerance calibrated at C 8, L 4"
+      "note": "refreshed for v0.100.0 after Plans 0034 and 0185 (RTX 3080 Laptop, 2026-12-22): canyon pinyon pines, twisted junipers and desert scrub at frame 4799 after far field and light settle; tolerance 0.05 cell share at C 8, L 4"
+    },
+    "ruins-night": {
+      "kind": "still",
+      "file": "ruins-night.webp",
+      "width": 1600,
+      "quality": 82,
+      "source": "flythrough",
+      "seed": 1,
+      "flags": ["--headless", "--settled-start", "--settle-far", "--source", "ruins", "--time", "00:00", "--moon-phase", "180", "--eye", "1745,1330,-508,182,6", "--render", "1920x1080", "--frames", "300"],
+      "still_at": 299,
+      "tolerance": 0.05,
+      "cap_bytes": 300000,
+      "shows": "The ruins canyon lake at midnight under 9,096 BSC5 J2000 stars and the Great Rift Milky Way reflected across rippled water (Night Sky)",
+      "note": "added for v0.100.0 after Plans 0034, 0037 and 0185 (RTX 3080 Laptop, 2026-12-22): midnight dark sky (--time 00:00 --moon-phase 180, --eye 1745,1330,-508,182,6) with 9,096 BSC5 J2000 stars and Great Rift Milky Way reflected across rippled LIQUID canyon lake; tolerance 0.05 cell share at C 8, L 4"
     },
     "take-ruins-canyon": {
       "kind": "take",
