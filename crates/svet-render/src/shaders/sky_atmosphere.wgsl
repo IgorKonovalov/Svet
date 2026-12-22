@@ -48,6 +48,9 @@ struct SkyUniform {
     _pad0: u32,
     _pad1: u32,
     mist: vec4<f32>,
+    // Airglow zenith radiance in frame units (`Night::background`, ADR-0032).
+    airglow: vec3<f32>,
+    _pad_airglow: u32,
 };
 
 const SKY_PI: f32 = 3.14159265358979;

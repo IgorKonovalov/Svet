@@ -141,6 +141,7 @@ pub struct Modes {
     /// (`beacon lights 1 at 18`).
     pub beacon_intensity: f32,
     pub(crate) clock: crate::daylight::Clock,
+    pub night: crate::night::NightModes,
     pub(crate) leaf_shadow: crate::LeafShadow,
     /// The colour layers drawn (`RenderSettings::color`; the menu's `voxel color` row).
     pub color: svet_render::settings::ColorLayers,
@@ -376,6 +377,7 @@ impl Modes {
             beacon_share: None,
             beacon_intensity: crate::beacons::INTENSITY,
             clock: crate::daylight::Clock::default(),
+            night: crate::night::NightModes::default(),
             leaf_shadow: crate::LeafShadow::default(),
             color: svet_render::settings::ColorLayers::default(),
             bloom: crate::cli::settings::BloomArgs::of(&svet_render::RenderSettings::default()),
@@ -810,6 +812,12 @@ impl Modes {
         }
         if self.sky {
             self.clock.write_words(out);
+            if self.clock.moon_phase_deg != 0.0 {
+                let _ = write!(out, ", moon phase {:.0} deg", self.clock.moon_phase_deg);
+            }
+            if self.night.bodies != crate::night::SkyBodiesPreset::Off {
+                let _ = write!(out, ", sky bodies {}", self.night.bodies.name());
+            }
             let _ = write!(out, ", sky rays {}, ", l.sky_rays);
             super::media::write_media_words(out, self.aerial, &self.media, self.sun_z());
             out.push_str(self.leaf_shadow.words());

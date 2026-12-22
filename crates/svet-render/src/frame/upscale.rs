@@ -32,6 +32,7 @@ pub(super) const COMPOSITE_HDR_MODULES: &[&str] = &[
     HITREC_WGSL,
     SKY_ATMOSPHERE_WGSL,
     SKY_WGSL,
+    NIGHT_WGSL,
     crate::color::COLOR_WGSL,
     COMPOSITE_TARGET_HDR_WGSL,
     COMPOSITE_WGSL,
@@ -71,10 +72,11 @@ fn composite_hdr_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             Io::Float,
             Io::Float,
             Io::Float,
-            Io::ReadStorage,
+            Io::Uniform,
             Io::ReadStorage,
             Io::Float,
             Io::Float,
+            Io::ReadStorage,
         ],
     )
 }

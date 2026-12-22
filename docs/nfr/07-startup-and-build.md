@@ -717,3 +717,18 @@ Close-gate run (`989079bb`, exclusive perf lock, load `19.32 -> 2.52`, `live/clo
 budget); `--sole --since main` passed `7/7` in `48.6 s`; `flythrough --features wasm
 binary(component)` passed `3/3` in `0.8 s`; `stamped_castle_fills_all_three_clip_levels` ran
 in `8.183 s` on lavapipe (`< 9 s` plan bar and `< 10 s` soak line).
+
+## Night sky 1: star catalogue startup and gate timings (Plan 0037)
+
+Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, 2026-12-21;
+[`docs/plans/logs/0037.md`](../plans/logs/0037.md)):
+
+- **Star catalogue decode + `6 x 32 x 32` cube binning (`reading::earth_catalog_build_time`,
+  release, best of 5):** `StarCatalog::earth()` (`9,096` BSC5 `V/50` stars from `72,768 B`
+  embedded binary) **`1.218 ms`**; `StarCatalog::generate(&StarParams::default())` (`9,000`
+  procedural stars) **`1.605 ms`** (both **met** under `< 3 ms`).
+- **Lavapipe gate timings (`SVET_REQUIRE_SOFTWARE_ADAPTER=1`, warm pipeline cache,
+  `live/p5-existing-goldens.log`):** `gpu_night_golden` 4/4 passed at `0.0000 %` (`5.999–6.963 s`
+  each), `gpu_night` 11/11 passed (heavier 72-frame FSR 2 spread check marked
+  `#[ignore = "soak"]`; warm tests `5.930–9.680 s <= 10 s`), `gpu_shader_portability` 3/3 passed
+  (`0.613–1.287 s`, MSL 2.4 `47` entry points).

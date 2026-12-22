@@ -33,6 +33,7 @@ mod light_store;
 mod lights;
 mod liquid;
 mod marcher;
+mod night;
 mod output_binds;
 mod pass_specs;
 mod pipelines;
@@ -60,6 +61,8 @@ pub use self::liquid::{LiquidParams, Wave};
 #[cfg(test)]
 pub(crate) use self::liquid::{LiquidUniform, LiquidWaveGpu};
 pub(crate) use self::marcher::*;
+pub(crate) use self::night::NIGHT_WGSL;
+use self::night::NightState;
 pub(crate) use self::pass_specs::*;
 pub(crate) use self::pipelines::*;
 use self::probe_channel::*;
@@ -120,6 +123,8 @@ pub struct Frame {
     restarts: std::sync::atomic::AtomicU64,
     /// The sky, its uniform and LUTs ([`Frame::set_sky`]).
     sky: SkyState,
+    /// Night sky uniform, catalogue and sky bodies ([`Frame::set_night`], ADR-0032).
+    night: NightState,
     /// [`Frame::set_mark_colors`].
     mark_colors: [[f32; 3]; 2],
     /// [`Frame::with_threads`]: the start-up's pipeline threads and the bake's listers.
@@ -210,6 +215,7 @@ impl Frame {
             output_hint: None,
             restarts: std::sync::atomic::AtomicU64::new(0),
             sky: SkyState::new(device),
+            night: NightState::new(device),
             mark_colors: crate::entities::MARK_COLORS,
             far: far_field::FarField::new(device),
             far_sun: far_sun::FarSun::new(device),
@@ -634,6 +640,7 @@ impl Frame {
             + self.probe.volume.get().map_or(0, ProbeVolume::bytes)
             + self.exposure.bytes()
             + self.sky.bytes()
+            + self.night.bytes()
             + self.liquid.bytes()
             + self.up.fsr.as_ref().map_or(0, Fsr2::bytes)
             + self.bloom().map_or(0, Bloom::bytes)

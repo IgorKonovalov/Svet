@@ -2262,3 +2262,27 @@ fit with `0` overflow (`505/2048` parts vs old `512` cap) and hold `march GPU` p
 `profile-top.mjs` shows `walkers: move` CPU (`+30.133 ms`), `gpu:hit` (`+19.328 ms`) and
 `entities: feed` (`+2.502 ms`) dominate. RADV RENOIR `Portable` 720p (`0`, `36`, `256`) is queued
 in `.git/svet-night-queue` for the post-merge night batch.
+
+## Night sky 1: stars, Milky Way, moon phases and tint (Plan 0037)
+
+Interleaved 2-pair ABBA (`main` `c83e1c38` vs `plan-0037` Phase 5 tip, 16 RTX cells across 4
+sections, 0 failed/void, 2 RADV cells queued, `live/p5-timing/`), release with
+`--features profiler`, ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB driver
+`615.78.08`, P0/P5 `1740-1755 MHz` with one P8 downclock on `floor-12-b1`), `1920 x 1080`,
+`--settled-start --frames 120 --lamp off --profiler-dump`, exclusive perf lock, 1-minute load
+`2.88-7.27` (loaded: indicative; 2026-12-21). Full log: [`docs/plans/logs/0037.md`](../plans/logs/0037.md).
+
+| scene (`c83e1c38 -> plan-0037`) | `sky view` (ms) | `liquid` (ms) | `light` (ms) | `composite` (ms) | Post (`comp+bloom+fsr2`) | `march GPU` sum (ms) |
+|---|---|---|---|---|---|---|
+| Floor `outdoor 12:00` (daylight) | 0.074 -> 0.080 (`+0.005`) | 0.000 | 1.974 -> 2.091 | 0.317 -> **0.343** (`+0.007` matched P5) | 1.721 -> 1.764 (`+0.003` matched) | 8.324 -> **8.296** matched (`8.716` raw) |
+| Floor `outdoor 00:00` (night) | 0.077 -> 0.080 (`+0.003`) | 0.000 | 2.058 -> 2.091 (`+0.034`) | 0.329 -> **0.462** (**`+0.133`**) | 1.745 -> **1.888** (`+0.143`) | 8.596 -> **8.843** (`+0.247`) |
+| Rich `outdoor 00:00` (night) | 0.074 -> 0.075 (`+0.002`) | 0.000 | 1.974 -> 1.966 (`-0.008`) | 0.444 -> **0.575** (**`+0.131`**) | 1.867 -> **2.002** (`+0.135`) | 9.471 -> **9.581** (`+0.109`) |
+| Floor `ruins lake 00:00` (night) | 0.077 -> 0.081 (`+0.003`) | 0.237 -> **0.348** (`+0.111`) | 2.321 -> 2.495 | 0.339 -> **0.379** (`+0.040`) | 1.761 -> **1.843** (`+0.082`) | 9.524 -> **10.056** (`+0.532`) |
+
+Every RTX 3080 bar is met: `12:00` daylight skips stars and Milky Way (`+0.007 ms <= 0.02 ms` at
+matched `1755 MHz`), `00:00` night adds **`+0.133 ms`** Floor / **`+0.131 ms`** Rich in
+`composite` (`<= 0.25 ms`, holding `Post` at `1.888–2.002 ms <= 3.0 ms` and `march GPU` at
+`8.843–10.056 ms <= 16.6 ms`), `sky view` adds `+0.002–0.003 ms`, `light` reuses `ADR-0122` with
+`0` extra shadow passes, and night water reflections add `+0.111 ms` to `liquid` on `ruins lake`.
+RADV RENOIR `Portable` 720p (`outdoor` and `ruins lake` at `00:00`) is queued in
+`.git/svet-night-queue` per lane rule 8 for the post-merge night batch.

@@ -1091,6 +1091,8 @@ pub static TOGGLES: &[Toggle] = &[
             m.banner_at = now;
         },
     },
+    crate::night::MOON_PHASE,
+    crate::night::SKY_BODIES,
     Toggle {
         press: Press::Menu,
         name: "sky rays",

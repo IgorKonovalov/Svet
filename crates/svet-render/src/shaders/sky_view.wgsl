@@ -39,6 +39,9 @@ fn sky_march(r: f32, d: vec3<f32>) -> vec3<f32> {
         lum += tv * s * one_minus_exp(m.extinction * dt) / ext;
         tv *= exp(-m.extinction * dt);
     }
+    if (d.z > 0.0 && any(sky.airglow > vec3<f32>(0.0))) {
+        lum += sky.airglow * transmittance_from(transmittance_lut, r, d.z) * sky.view_scale;
+    }
     return lum;
 }
 

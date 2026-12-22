@@ -111,9 +111,10 @@ impl Frame {
             let level_mats = world
                 .level_materials()
                 .unwrap_or_else(|| self.liquid.placeholder_level_mats());
-            self.binds.io(
+            self.binds.io_at(
                 device,
                 self.pipes.layout(P_LIQUID),
+                &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 17],
                 &[
                     Res::Tex(&t.hit_pos[c]),
                     Res::Tex(&t.hit_info[c]),
@@ -129,6 +130,7 @@ impl Frame {
                     Res::Tex(tints),
                     Res::Buf(&self.baked.pool),
                     Res::Tex(level_mats),
+                    Res::Buf(self.night.data_buffer()),
                 ],
             )
         });

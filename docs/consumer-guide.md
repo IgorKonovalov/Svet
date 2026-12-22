@@ -302,6 +302,10 @@ What the game asks:
   [Who writes the world](#who-writes-the-world).
 - **Air between the eye and a hit.** `RenderSettings::aerial` is on in every profile and off
   on a bare `Frame`; `Sky::haze` and `Sky::mist` are its media.
+- **Night sky.** `Frame::set_night`, `set_star_catalog` (`StarCatalog::earth`, `generate`,
+  `from_stars`), `set_sky_bodies` and `set_night_tint` add flux-conserving stars, procedural
+  Milky Way, phased moon with maria, sky bodies, airglow into `E_sky` and a luminance-preserving
+  Purkinje tint (ADR-0032); all default to `None` and reserve `+0 B` when off.
 - **Readbacks.** `Frame::read_rgba8` reads the frame's image; the others (any texture, pass
   timers, statistics) live in `svet_render::debug`.
 

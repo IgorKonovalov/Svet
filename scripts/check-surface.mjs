@@ -77,17 +77,19 @@ const PINS = {
     "layout", "lod", "log", "noise", "persist", "plant", "prefab", "regions", "scatter", "stream",
     "wire",
   ],
-  // 57
+  // 72
   "svet-render": [
-    "BakeError", "BakeSettings", "Camera", "DeviceError", "DevicePreference", "DisplayPose",
-    "EntityLight", "EntityMirror", "EntityUploadError", "FRAME_PASSES", "FarStats", "Frame",
-    "FrameInput", "GpuWorld", "GpuWorldConfig", "GpuWorldError", "HudOverlay", "ImageHook",
-    "ImageHookStats", "Light", "LightSettings", "LightStore", "LightStoreMut", "LimitsError",
-    "LiquidParams", "MAX_LIGHTS", "Mark", "MirrorBudget", "MirrorWindow", "ModelHandle",
-    "ModuleOverrides", "Packing", "PassTimer", "Presenter", "Profile", "RasterDrawn", "Reloaded",
-    "RenderSettings", "SHADER_MODULES", "ShaderError", "SunTermRun", "SyncStats", "ThreadPlan",
-    "View", "Wave", "bake", "debug", "entities", "exposure", "glam", "headless_device", "hud",
-    "loading", "settings", "sky", "threads", "wgpu",
+    "BakeError", "BakeSettings", "BodyLook", "Camera", "DeviceError", "DevicePreference",
+    "DisplayPose", "EntityLight", "EntityMirror", "EntityUploadError", "FRAME_PASSES", "FarStats",
+    "Frame", "FrameInput", "GpuWorld", "GpuWorldConfig", "GpuWorldError", "HudOverlay",
+    "ImageHook", "ImageHookStats", "Light", "LightSettings", "LightStore", "LightStoreMut",
+    "LimitsError", "LiquidParams", "MAX_LIGHTS", "MAX_SKY_BODIES", "Mark", "MirrorBudget",
+    "MirrorWindow", "ModelHandle", "ModuleOverrides", "Night", "NightTint", "Packing", "PassTimer",
+    "Presenter", "Profile", "RasterDrawn", "Reloaded", "RenderSettings", "SHADER_MODULES",
+    "ShaderError", "SkyBodiesFull", "SkyBody", "Star", "StarBand", "StarCatalog", "StarParams",
+    "SunTermRun", "SyncStats", "Tail", "TailAxis", "ThreadPlan", "View", "Wave", "bake",
+    "celestial_to_world", "debug", "entities", "exposure", "glam", "headless_device", "hud",
+    "loading", "moon_phase_illuminance", "phase_angle", "settings", "sky", "threads", "wgpu",
   ],
   // 9
   "svet-runtime": [

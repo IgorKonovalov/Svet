@@ -34,6 +34,7 @@ pub mod hud;
 mod layout_tests;
 mod light;
 pub mod loading;
+mod night;
 mod present;
 mod probes;
 mod readback;
@@ -156,6 +157,11 @@ pub use gpu_world::{
 };
 pub use hud::HudOverlay;
 pub use light::LightSettings;
+pub use night::{
+    BodyLook, MAX_SKY_BODIES, Night, NightTint, SkyBodiesFull, SkyBody, Star, StarBand,
+    StarCatalog, StarParams, Tail, TailAxis, celestial_to_world, moon_phase_illuminance,
+    phase_angle,
+};
 pub use present::Presenter;
 pub use settings::{Profile, RenderSettings};
 pub use threads::ThreadPlan;

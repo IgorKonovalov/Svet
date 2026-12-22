@@ -30,6 +30,7 @@ pub mod inspect;
 pub mod lights;
 mod look;
 pub mod materials;
+pub mod night;
 pub mod outdoor;
 mod pad;
 pub mod path;

@@ -109,11 +109,42 @@ fn sky_radiance(d: vec3<f32>) -> vec3<f32> {
     return sky_view_radiance(sky_view_lut, d);
 }
 
+// Exact disc-averaged Lommel-Seeliger phase integral `Phi_LS(alpha)` at phase angle `alpha`
+// in `[0, PI]` (`0.5` at full moon `alpha = 0`, `0` at new moon `alpha = PI`).
+fn lommel_seeliger_phase_integral(alpha: f32) -> f32 {
+    if (alpha <= 1e-4) {
+        return 0.5;
+    }
+    if (alpha >= SKY_PI - 1e-4) {
+        return 0.0;
+    }
+    let half_a = 0.5 * alpha;
+    let s = sin(half_a);
+    let t = s / max(cos(half_a), 1e-6);
+    let q = 0.25 * alpha;
+    let cot_q = cos(q) / max(sin(q), 1e-6);
+    return max(0.5 * (1.0 - s * t * log(max(cot_q, 1.0))), 0.0);
+}
+
+// Compact 3D gyroid pattern on moon-local sphere normal `n_local` for procedural lunar maria
+// (`+0 B` texture VRAM, ADR-0032).
+fn lunar_maria(n_local: vec3<f32>) -> f32 {
+    let p1 = n_local * 2.6 + vec3<f32>(0.4, -0.7, 1.1);
+    let p2 = n_local * 5.4 + vec3<f32>(2.1, 1.3, -0.5);
+    let p3 = n_local * 11.5 + vec3<f32>(-1.4, 2.8, 0.6);
+    let g1 = dot(sin(p1), cos(p1.yzx));
+    let g2 = dot(sin(p2), cos(p2.yzx));
+    let g3 = dot(sin(p3), cos(p3.yzx));
+    let basin = g1 + 0.5 * g2;
+    return smoothstep(-0.35, 0.55, basin) * 0.75 + (0.5 + 0.22 * g3) * 0.25;
+}
+
 // The sun's and the moon's discs as radiance from unit world direction `d`: inside a body's
 // angular radius `E T / Omega`, T the transmittance from the camera's altitude toward it and
 // Omega its disc's solid angle, with an edge one pixel of view 0 wide; 0 with no sky or the
-// uniform test sky.
-fn body_disc(d: vec3<f32>) -> vec3<f32> {
+// uniform test sky. When `moon_lit` is true, the moon uses Lommel-Seeliger phase shading
+// (`BodyLook::Lit`, ADR-0032).
+fn body_disc_lit(d: vec3<f32>, moon_lit: bool, moon_earthshine: f32, moon_maria: f32) -> vec3<f32> {
     if (!sky_on() || (sky.flags & SKY_UNIFORM) != 0u) {
         return vec3<f32>(0.0);
     }
@@ -121,13 +152,41 @@ fn body_disc(d: vec3<f32>) -> vec3<f32> {
     let pix = (v.tan_up + v.tan_down) / f32(max(v.rect.w, 1u));
     let alt = sky.camera_alt * 1000.0;
     return disc_of(d, sky.sun_dir, sky.sun_e, sky.sun_radius, alt, pix)
-        + disc_of(d, sky.moon_dir, sky.moon_e, sky.moon_radius, alt, pix);
+        + disc_of_lit(
+            d,
+            sky.moon_dir,
+            sky.moon_e,
+            sky.moon_radius,
+            alt,
+            pix,
+            sky.sun_dir,
+            moon_lit,
+            moon_earthshine,
+            moon_maria,
+        );
 }
 
-// One body's disc ([`body_disc`]): the angle to its centre from `|d x l|`, which keeps its
-// digits at the disc's size where `acos` of the dot does not.
-fn disc_of(d: vec3<f32>, l: vec3<f32>, e: vec3<f32>, radius: f32, alt_m: f32, pix: f32) -> vec3<f32> {
-    if (all(e <= vec3<f32>(0.0)) || dot(d, l) <= 0.0) {
+fn body_disc(d: vec3<f32>) -> vec3<f32> {
+    return body_disc_lit(d, false, 0.0, 0.0);
+}
+
+// One body's disc ([`body_disc_lit`]): the angle to its centre from `|d x l|`, which keeps its
+// digits at the disc's size where `acos` of the dot does not. With `lit == true`, shades the
+// sphere by Lommel-Seeliger lit by `sun_dir` (exact flux normalization clamped at `1e-4` for
+// new moon), optional `earthshine` on the dark limb, and optional procedural lunar `maria`.
+fn disc_of_lit(
+    d: vec3<f32>,
+    l: vec3<f32>,
+    e: vec3<f32>,
+    radius: f32,
+    alt_m: f32,
+    pix: f32,
+    sun_dir: vec3<f32>,
+    lit: bool,
+    earthshine: f32,
+    maria: f32,
+) -> vec3<f32> {
+    if (all(e <= vec3<f32>(0.0)) || dot(d, l) <= 0.0 || radius <= 0.0) {
         return vec3<f32>(0.0);
     }
     let a = asin(min(length(cross(d, l)), 1.0));
@@ -137,7 +196,43 @@ fn disc_of(d: vec3<f32>, l: vec3<f32>, e: vec3<f32>, radius: f32, alt_m: f32, pi
     }
     let h = sin(0.5 * radius);
     let omega = 4.0 * SKY_PI * h * h;
-    return cover * e * transmittance(alt_m, l.z) / max(omega, 1e-12);
+    let base = cover * e * transmittance(alt_m, l.z) / max(omega, 1e-12);
+    if (!lit) {
+        return base;
+    }
+    let cos_alpha = clamp(-dot(l, sun_dir), -1.0, 1.0);
+    let alpha = acos(cos_alpha);
+    let phi_ls = max(lommel_seeliger_phase_integral(alpha), 1e-4);
+    let ref_v = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), abs(l.z) > 0.98);
+    let u_m = normalize(cross(ref_v, l));
+    let v_m = cross(l, u_m);
+    let perp = d - l * dot(d, l);
+    let inv_sin_r = 1.0 / max(sin(radius), 1e-6);
+    var dx_d = dot(perp, u_m) * inv_sin_r;
+    var dy_d = dot(perp, v_m) * inv_sin_r;
+    let r2_raw = dx_d * dx_d + dy_d * dy_d;
+    if (r2_raw > 0.9999) {
+        let sc = sqrt(0.9999 / r2_raw);
+        dx_d *= sc;
+        dy_d *= sc;
+    }
+    let mu_v = sqrt(max(1.0 - (dx_d * dx_d + dy_d * dy_d), 1e-4));
+    let n_world = u_m * dx_d + v_m * dy_d - l * mu_v;
+    let mu_l = dot(n_world, sun_dir);
+    var lit_factor = 0.0;
+    if (mu_l > 0.0) {
+        lit_factor = (mu_l / max(mu_l + mu_v, 1e-6)) / phi_ls;
+    }
+    var shade = max(lit_factor, earthshine);
+    if (maria > 0.0) {
+        let m_val = lunar_maria(vec3<f32>(dx_d, dy_d, mu_v));
+        shade *= mix(1.0, 0.58 + 0.62 * m_val, maria);
+    }
+    return base * shade;
+}
+
+fn disc_of(d: vec3<f32>, l: vec3<f32>, e: vec3<f32>, radius: f32, alt_m: f32, pix: f32) -> vec3<f32> {
+    return disc_of_lit(d, l, e, radius, alt_m, pix, sky.sun_dir, false, 0.0, 0.0);
 }
 
 // The key light's unshadowed irradiance at a hit at `p` with normal `n` (ADR-0027): `E T(alt,

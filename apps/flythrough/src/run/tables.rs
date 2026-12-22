@@ -13,6 +13,8 @@ pub(crate) struct TableKey {
     rows: Vec<(svet_world::MaterialId, svet_render::settings::MaterialColor)>,
     speckle: Option<f32>,
     drift_amount: f32,
+    night_catalog: bool,
+    night_bodies: crate::night::SkyBodiesPreset,
 }
 
 impl TableKey {
@@ -25,6 +27,8 @@ impl TableKey {
             rows: modes.color_rows.clone(),
             speckle: modes.speckle,
             drift_amount: modes.drift_amount,
+            night_catalog: false,
+            night_bodies: crate::night::SkyBodiesPreset::Off,
         }
     }
 
@@ -74,12 +78,23 @@ pub(crate) fn set_sky_and_styles(
     frame: &mut svet_render::Frame,
     tables: &mut Option<TableKey>,
 ) {
-    let sky = modes.sky.then(|| {
+    let mut sky = modes.sky.then(|| {
         modes.media.on_at(
             modes.clock.sky(crate::outdoor::BASE_Z as f32),
             modes.voxel_size,
         )
     });
+    let mut night_catalog = tables.as_ref().is_some_and(|k| k.night_catalog);
+    let mut night_bodies = tables
+        .as_ref()
+        .map_or(crate::night::SkyBodiesPreset::Off, |k| k.night_bodies);
+    crate::night::apply_night(
+        modes,
+        &mut sky,
+        frame,
+        &mut night_catalog,
+        &mut night_bodies,
+    );
     frame.set_sky(sky);
     frame.set_liquid(&svet_render::LiquidParams::wind_waves(
         modes.clock.elapsed_s as f32,
@@ -87,13 +102,17 @@ pub(crate) fn set_sky_and_styles(
         3.5,
     ));
     let outdoor = mode.is_outdoor();
-    if tables
-        .as_ref()
-        .is_some_and(|k| k.matches(modes, outdoor, profile))
+    if let Some(k) = tables.as_mut()
+        && k.matches(modes, outdoor, profile)
     {
+        k.night_catalog = night_catalog;
+        k.night_bodies = night_bodies;
         return;
     }
-    *tables = Some(TableKey::of(modes, outdoor, profile));
+    let mut next = TableKey::of(modes, outdoor, profile);
+    next.night_catalog = night_catalog;
+    next.night_bodies = night_bodies;
+    *tables = Some(next);
     let styles = styles_for(mode, modes.leaf_shadow, profile);
     frame.set_material_styles(&styles);
     // The scene's colour rows while a layer is on, with the menu's amounts; none (the albedo

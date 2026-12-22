@@ -669,3 +669,18 @@ and `gpu_entities::sparse_pool::sparse_300_bodies_match_reference_hits_outlines_
   an empty `16^3` part takes `1,072 B`; the 14-part `spider` rig takes `101,144 B` (`102/32768 KB`).
 - **Cave Floor 1080p `frame targets` (`live/p4-entities-abba/`):** **`548,763,892 B` (`523.34 MiB`,
   `36.6 %` of §3's 1.5 GB budget)**.
+
+## Night sky 1: star catalogue and night uniform VRAM (Plan 0037)
+
+Read via `Frame::frame_bytes()` on ROG Zephyrus G15 GA503QS (RTX 3080 Laptop 8 GB, Floor 1080p
+`live/p5-timing/` and `svet-render::gpu_night`, 2026-12-21):
+
+- **`Night::None` / cave / daylight (`12:00`):** `NightState` reserves **`+0 B`** (`night_data`
+  lazily allocated on first `set_star_catalog(Some(..))` or non-empty `set_sky_bodies`);
+  `SkyUniform::airglow` adds `+16 B` (`502,951,940 -> 502,951,956 B` Floor 1080p).
+- **Active night (`00:00`, `StarCatalog::earth()`, `9,096` BSC5 stars + 16 body slots):**
+  `502,951,940 -> 503,123,208 B` (**`+171,268 B` / `~0.17 MB`**, `0.011 %` of the `1.5 GB` Misc
+  VRAM budget: `NightUniform` `112 B` + `night_data` `171,140 B` + `SkyUniform` `16 B`;
+  `StarCatalog::generate(&StarParams::default())` at `9,000` stars reserves `169,716 B`).
+- **Render targets & skybox cube maps:** **`+0 B`** (procedural Milky Way and lunar maria;
+  `STORAGE_BUFFERS_NEEDED == 13` and `SAMPLED_TEXTURES_NEEDED == 20` unchanged).

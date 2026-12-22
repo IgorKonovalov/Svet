@@ -177,7 +177,9 @@ impl SkyState {
             irradiance: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("sky irradiance"),
                 size: SKY_E_BYTES,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::UNIFORM
+                    | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             }),
             luts: None,
@@ -347,6 +349,7 @@ impl SkyState {
         binds: &BindCache,
         [camera_z, voxel_size]: [f32; 2],
         state: &FrameState,
+        airglow: [f32; 3],
     ) -> Option<[wgpu::BindGroup; 4]> {
         let now = SkyKey::of(self.sky.as_ref());
         let u = SkyUniform::of(self.sky.as_ref(), camera_z, voxel_size, self.multiscatter)
@@ -356,7 +359,8 @@ impl SkyState {
                 state.lighting.sky_history.clamp(1, MAX_SKY_HISTORY),
                 state.lighting.key_history.clamp(1, MAX_SKY_HISTORY),
             )
-            .with_media(self.aerial, self.brute.is_some());
+            .with_media(self.aerial, self.brute.is_some())
+            .with_airglow(airglow);
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
         let (_, luts) = (self.sky.as_ref()?, self.luts.as_ref()?);
         let p = self.pipes(device);
@@ -502,6 +506,7 @@ impl Frame {
             &self.binds,
             [camera_z, voxel_size],
             &self.state,
+            self.night.background(),
         )?;
         let sky_luts = s.luts.as_ref()?;
         let ms = &sky_luts.multiscatter;

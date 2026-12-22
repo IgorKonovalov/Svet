@@ -13,7 +13,7 @@
 //   5  texture_2d<f32>   vis_in          this frame's visibility samples
 //   6  texture_2d<f32>   pair_in         this frame's visibility pair
 //   7  texture_2d<f32>   indirect_in     the probe gather's indirect irradiance
-//   8  storage, read     sky_e           `E_sky` per direction
+//   8  uniform           sky_e           `E_sky` per direction
 //   9  storage texture   liquid_add_out  rgba16float: pre-exposed reflected + in-scatter rgb
 //  10  storage texture   liquid_mul_out  rgba16float: `(1 - F) * T` rgb, surface `t` in a
 //                                        (`-1.0` on dry pixels, `0.0` when submerged)
@@ -23,6 +23,7 @@
 //                                        reflections (`CoarseTrace` / `FullTrace`)
 //  13  texture_2d_array<u32> level_materials clip levels' top opaque material ids (`R16Uint`,
 //                                        `(W*32)x(W*32)x3`, matching `level_columns`)
+//  17  storage, read     night_data      night sky catalogue and bodies (night.wgsl, ADR-0032)
 
 @group(2) @binding(0) var hit_pos_in: texture_2d<f32>;
 @group(2) @binding(1) var hit_info_in: texture_2d<u32>;
@@ -32,7 +33,7 @@
 @group(2) @binding(5) var vis_in: texture_2d<f32>;
 @group(2) @binding(6) var pair_in: texture_2d<f32>;
 @group(2) @binding(7) var indirect_in: texture_2d<f32>;
-@group(2) @binding(8) var<storage, read> sky_e: array<vec4<f32>, 6>;
+@group(2) @binding(8) var<uniform> sky_e: array<vec4<f32>, 6>;
 @group(2) @binding(9) var liquid_add_out: texture_storage_2d<rgba16float, write>;
 @group(2) @binding(10) var liquid_mul_out: texture_storage_2d<rgba16float, write>;
 @group(2) @binding(11) var water_tints: texture_2d<u32>;
@@ -130,19 +131,37 @@ fn liquid_body_glint(
     return e * transmittance(alt_m, max(l.z, 0.0)) * (exp(-0.5 * u * u) * norm * horizon);
 }
 
-// Reflected sky radiance plus footprint-spread sun and moon glint along `r_dir`.
+// Reflected sky radiance plus footprint-spread sun/moon glint and night sky along `r_dir`.
 fn liquid_sky_and_glint(r_dir: vec3<f32>, m: u32, px: vec2<u32>) -> vec3<f32> {
-    if (!sky_on()) {
-        return vec3<f32>(0.0);
+    var out = vec3<f32>(0.0);
+    let sigma_wave = 0.020 * min(liquid_wave_scale(m), 2.0);
+    if (sky_on()) {
+        out = sky_radiance(r_dir);
+        if ((sky.flags & SKY_UNIFORM) == 0u) {
+            let v = params.views[view_of(px)];
+            let pix = (v.tan_up + v.tan_down) / max(f32(v.rect.w), 1.0);
+            let alt_m = sky.camera_alt * 1000.0;
+            out += liquid_body_glint(r_dir, sky.sun_dir, sky.sun_e, sky.sun_radius, alt_m, pix, sigma_wave);
+            if (sigma_wave <= 1e-4 && night_on() && (night.flags & NIGHT_MOON_LIT) != 0u) {
+                out += disc_of_lit(
+                    r_dir,
+                    sky.moon_dir,
+                    sky.moon_e,
+                    sky.moon_radius,
+                    alt_m,
+                    pix,
+                    sky.sun_dir,
+                    true,
+                    night.moon_earthshine,
+                    night.moon_maria,
+                );
+            } else {
+                out += liquid_body_glint(r_dir, sky.moon_dir, sky.moon_e, sky.moon_radius, alt_m, pix, sigma_wave);
+            }
+        }
     }
-    var out = sky_radiance(r_dir);
-    if ((sky.flags & SKY_UNIFORM) == 0u) {
-        let v = params.views[view_of(px)];
-        let pix = (v.tan_up + v.tan_down) / max(f32(v.rect.w), 1.0);
-        let alt_m = sky.camera_alt * 1000.0;
-        let sigma_wave = 0.020 * min(liquid_wave_scale(m), 2.0);
-        out += liquid_body_glint(r_dir, sky.sun_dir, sky.sun_e, sky.sun_radius, alt_m, pix, sigma_wave);
-        out += liquid_body_glint(r_dir, sky.moon_dir, sky.moon_e, sky.moon_radius, alt_m, pix, sigma_wave);
+    if (night_on()) {
+        out += night_sky_reflected(r_dir, px, sigma_wave);
     }
     return out;
 }
@@ -915,11 +934,16 @@ fn liquid(@builtin(global_invocation_id) gid: vec3<u32>) {
         } else {
             let inscatter_eye = fog_deep * (vec3<f32>(1.0) - tr_eye);
             var sky_out = vec3<f32>(0.0);
-            if (!lrec.floor_found && sky_on()) {
+            if (!lrec.floor_found && (sky_on() || night_on())) {
                 let sin2_t = ior * ior * max(1.0 - cos_i * cos_i, 0.0);
                 let cos_t = sqrt(max(1.0 - sin2_t, 0.0));
                 let t_dir = normalize(ior * d + (ior * cos_i - cos_t) * lrec.n);
-                sky_out = (1.0 - fresnel) * tr_eye * (sky_radiance(t_dir) + body_disc(t_dir)) * ex;
+                var snell_l = sky_radiance(t_dir) + night_body_disc(t_dir);
+                if (night_on()) {
+                    let sigma_wave = 0.020 * min(liquid_wave_scale(m), 2.0);
+                    snell_l += night_sky_reflected(t_dir, gid.xy, sigma_wave);
+                }
+                sky_out = (1.0 - fresnel) * tr_eye * snell_l * ex;
             }
             add_rgb = fresnel * c_internal + sky_out + (1.0 - fresnel) * inscatter_eye;
             mul_rgb = select(vec3<f32>(0.0), (1.0 - fresnel) * tr_eye, lrec.floor_found);

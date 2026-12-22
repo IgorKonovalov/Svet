@@ -119,7 +119,8 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             sky_history,
             key_history,
             haze,
-            mist
+            mist,
+            airglow
         }),
         (_, "Edits") => mirror!(EditsUniform { count, held, boxes }),
         (_, "Fsr2InputTuning") => mirror!(crate::fsr2::InputUniform {
@@ -142,6 +143,26 @@ fn mirror_of(label: &str, name: &str) -> Option<Mirror> {
             gravity_m_s2,
             wave_count,
             waves
+        }),
+        (_, "NightUniform") => mirror!(crate::night::NightUniform {
+            cel_col0,
+            time_s,
+            cel_col1,
+            zero_mag_illuminance,
+            cel_col2,
+            star_gain,
+            star_psf_px,
+            twinkle,
+            milky_way,
+            flags,
+            star_count,
+            body_count,
+            moon_earthshine,
+            moon_maria,
+            tint_hue,
+            tint_strength,
+            tint_log_lo,
+            tint_log_hi
         }),
         // Written as words: the a-trous strides (`[stride, last, 0, 0]`) and the bake's job.
         (_, "Step") => raw("[u32; 4]", size_of::<[u32; 4]>()),

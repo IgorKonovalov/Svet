@@ -38,6 +38,9 @@ pub struct Clock {
     pub sun_radius: f32,
     /// The moon's angular radius in radians (`--moon-radius`).
     pub moon_radius: f32,
+    /// The moon's phase offset in degrees (`--moon-phase`, `0..360`): `h_moon = h + PI + deg`
+    /// so `0` = full, `90` = waxing western quarter, `180` = new, `270` = waning quarter.
+    pub moon_phase_deg: f32,
     /// `--sun EL,AZ`: the sun's elevation and azimuth in degrees (azimuth clockwise from
     /// north), fixed whatever the time; the moon stands opposite.
     pub fixed_sun: Option<[f32; 2]>,
@@ -53,6 +56,7 @@ impl Default for Clock {
             day_length_s: DEFAULT_DAY_LENGTH_S,
             sun_radius: BODY_RADIUS_DEG.to_radians(),
             moon_radius: BODY_RADIUS_DEG.to_radians(),
+            moon_phase_deg: 0.0,
             fixed_sun: None,
             elapsed_s: 0.0,
         }
@@ -78,7 +82,11 @@ impl Clock {
             }
             None => (
                 body_direction(h, DECLINATION, lat),
-                body_direction(h + std::f32::consts::PI, -DECLINATION, lat),
+                body_direction(
+                    h + std::f32::consts::PI + self.moon_phase_deg.to_radians(),
+                    -DECLINATION,
+                    lat,
+                ),
             ),
         };
         let sun = Body {
@@ -155,6 +163,17 @@ pub fn parse_sun(s: &str) -> Result<[f32; 2], String> {
         return Err(bad());
     }
     Ok([e, a])
+}
+
+/// `--moon-phase DEG` in degrees `[0, 360)`: `0` = full, `90` = waxing quarter, `180` = new,
+/// `270` = waning quarter.
+pub fn parse_moon_phase(s: &str) -> Result<f32, String> {
+    let bad = || format!("--moon-phase takes degrees 0 to under 360, not {s}");
+    let d: f32 = s.parse().map_err(|_| bad())?;
+    if !d.is_finite() || !(0.0..360.0).contains(&d) {
+        return Err(bad());
+    }
+    Ok(d)
 }
 
 /// `--time HH:MM` in minutes after midnight: hours 0 to 23, minutes 0 to 59.

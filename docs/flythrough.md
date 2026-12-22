@@ -178,7 +178,7 @@ Run `flythrough --help` for the complete list of flags, valid values and default
 |-------|------------------|----------------------|
 | Run | Execution, output size, frame cap, headless stills, paths, reports, profiling | `--help`, `--keys`, `--library`, `--check-args`, `--seed`, `--render`, `--frames`, `--headless`, `--still-at`, `--path`, `--path-mode`, `--report`, `--profile`, `--adapter`, `--profiler-dump` |
 | Session | Save/replay logs and native vs Wasm logic host | `--save`, `--replay`, `--logic` |
-| World | Scene source, spawns, terrain, trees, woods, far field, castle | `--source`, `--level`, `--spawn`, `--shot`, `--trees`, `--woods`, `--far-field`, `--castle`, `--sky`, `--time`, `--day-length` |
+| World | Scene source, spawns, terrain, trees, woods, far field, castle | `--source`, `--level`, `--spawn`, `--shot`, `--trees`, `--woods`, `--far-field`, `--castle`, `--sky`, `--time`, `--moon-phase`, `--day-length` |
 | Look | Upscaler, render scale, look preset, bloom, water reflections, aerial/mist, voxel colour | `--upscaler`, `--internal-scale`, `--jitter-phases`, `--look`, `--bloom`, `--water-reflection`, `--aerial`, `--mist`, `--voxel-color` |
 | Lighting | Headlamp, shadows, entities, `.rig`/`.vox`/materials reload, exposure | `--lamp`, `--entity-light`, `--entity-sun-shadow`, `--entities`, `--model`, `--clip`, `--materials`, `--vox`, `--watch-shaders`, `--exposure` |
 | Light store and queue | Bake slice, bake thread, store capacity, pre-roll, settled start | `--bake-slice`, `--bake-thread`, `--settled-start`, `--pre-roll`, `--mirror-pack` |
