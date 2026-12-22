@@ -127,7 +127,7 @@ pub const FLOWERS: u8 = 4;  // 0.1 m desert brush wildflower sprinkles
 
 - **Public API changed:** none in `crates/*` (`apps/ruins`: `ROW_NAMES` `13 -> 16`, `Rows::{bark, pine, reed}`, `vegetation::{TREES, RIPARIAN, SCRUB}`)
 - **Budget readings:** ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, `Floor` `1920x1080`, `--source ruins --settle-far --frames 120 --profiler-dump`, exclusive lock, load `4.43–8.59`, loaded indicative): §2 `march GPU` p50 `9.666 ms` (`lake`), `8.609 ms` (`canyon`), `9.336 ms` (`overlook`) (`<= 16.6 ms`); §3 `far levels` live `258 / 260 / 252 MiB` (`<= 0.72 GB`), cached flora table `0.756 MiB` (`< 15 MiB`); §5 `decor_cost time --scene canyon` `0.005 ms` plain / `1.235 ms` whole; §7 `shared_layers` `146.17 ms` parallel (`285.90 ms` 1-thread; cache hit `0.008 us`, `< 150 ms`).
-- **Tip check:** pending
+- **Tip check:** exit 0 at `ebe7aaa2` (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `test-changed.mjs --profile quick` 721/721 passed, `ci-cheap.mjs` 22/22 passed, lavapipe `ruins_lake_golden` SSIM 1.0000 / 0.0000% & `ruins_lake_night_golden` 0.0000%)
 - **Outstanding `human` phases:** none
 
 ## Followups
