@@ -97,14 +97,16 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [3D spline stamps for tunnels, roads and riverbeds](backlog/world-and-streaming.md#3d-spline-stamps-for-tunnels-roads-and-riverbeds-owner-2026-12-19) (12-19) — fixed-point spline segments in `StampedSource` BVH
 - [Compacted world save snapshots and op-log checkpoints](backlog/world-and-streaming.md#compacted-world-save-snapshots-and-op-log-checkpoints-owner-2026-12-19) (12-19) — packed dirty-chunk + `Prop` archive + op-log tail cursor
 - [Sparse far-detail records and analytical far cliff strata](backlog/world-and-streaming.md#sparse-far-detail-records-and-analytical-far-cliff-strata-owner-2026-12-19) (12-19) — >1 km landmarks & sub-pixel strata fade
-- [Far range past 1 km by pixel footprint (`CLIP_LEVELS > 3`)](backlog/world-and-streaming.md#a-range-past-1-km-pixel-footprint-clip-octaves-beyond-level-3-owner-2026-12-02-2026-12-08) (12-08) — after Plan 0166 mountains window
+- [Far range past 1 km & stacked alpine ridges (`CLIP_LEVELS > 3` / far skirt)](backlog/world-and-streaming.md#a-range-past-1-km-pixel-footprint-clip-octaves-beyond-level-3-owner-2026-12-02-2026-12-08) (12-08, updated 12-22) — 2–10+ km hazy mountain backdrops after Plan 0166 window
 - [Far-field cut readings](backlog/world-and-streaming.md#the-far-fields-cut-readings-owner-2026-12-09) (12-09) — only if window asks
 - [Biomes beyond planting](backlog/world-and-streaming.md#biomes-beyond-the-planting-owner-2026-12-02) (12-02) — on owner request
 - [Rivers and lakes by generation drainage](backlog/world-and-streaming.md#rivers-and-lakes-by-drainage-at-generation-owner-2026-12-02) (12-02) — consumer-side, paired with Water 2
-- [Two-stage world source helper & hot-reloaded terrain params](backlog/world-and-streaming.md#two-stage-world-source-helper-and-hot-reloaded-terrain-parameters-2026-11-19-2026-12-02) (11-19) — live relief tuning
+- [Two-stage world source helper & declarative biome/ecotone recipes](backlog/world-and-streaming.md#two-stage-world-source-helper-and-declarative-biomeecotone-recipes-2026-11-19-2026-12-02-2026-12-22) (11-19, updated 12-22) — hot-reloaded terrain, moisture & scatter recipes for human/agent iteration
 - [Versioned saves and logs migrated on load](backlog/world-and-streaming.md#versioned-saves-and-logs-migrated-on-load-2026-10-20) (10-20) — before shipped consumer saves
 - [Grown tree trunk detail: branch collars and bark scars](backlog/world-and-streaming.md#grown-tree-trunk-detail-branch-collars-and-bark-scars-owner-2026-12-21) (12-21) — thickened branch junctions & healed bark scars/birch eyes in tree grower
 - [Dedicated pine and conifer tree generation grammar](backlog/world-and-streaming.md#dedicated-pine-and-conifer-tree-generation-grammar-owner-2026-12-22) (12-22) — whorled radial branch tiers, open bough gaps & flat needle-pad sprays instead of broadleaf tip blobs
+- [Shoreline ecotone, moss-capped boulders, driftwood and dead standing snags](backlog/world-and-streaming.md#shoreline-ecotone-moss-capped-boulders-driftwood-and-dead-standing-snags-owner-2026-12-22) (12-22) — alpine/forest lake shore belts, top-face moss boulders, driftwood & bare forest snags
+- [Multi-tier woodland undergrowth and moisture-zoned meadow patches](backlog/world-and-streaming.md#multi-tier-woodland-undergrowth-and-moisture-zoned-meadow-patches-owner-2026-12-22) (12-22) — 4-tier turf/wildflowers/plumes/ferns/shrubs zoned by moisture & shore proximity after Plans 0127 & 0174
 
 ## Entities
 

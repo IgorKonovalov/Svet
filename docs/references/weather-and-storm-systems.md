@@ -52,7 +52,11 @@ gitignored `docs/references/local/AllWeatherJS`). Numbers are the sources' own u
     basins stay dark and puddled long after leaves dry).
   - **Snow and frost cover (`snow_cover`):** `tau_acc = 42 s`,
     `tau_melt = 110 s / (S + 2.7 * rain)` (rain-on-snow accelerates melt nearly `4x`, retreating
-    first from steeper and noise-thinned rock faces).
+    first from steeper and noise-thinned rock faces). Visual target (`@_kevin356` subalpine snow
+    trail, `~/Work/svet-live-archive/owner-stills/references/ref-winter-scene-kevin356-2026-12-22.mp4`):
+    exposed upward-facing conifer bough shelves across multiple whorls hold bright snow cushions
+    against dark charcoal-green undersides and inner trunks, thin shrub twig tips protrude through
+    ground snow, and heavy overcast fog (`V_m ~ 50..80 m`) silhouettes tree ranks into cool grey.
 - **Koschmieder visual range and Beer-Lambert storm haze** ([`aerial-perspective-and-mist.md`](aerial-perspective-and-mist.md);
   Hillaire EGSR 2020 / Frostbite 2015). Visual range `V_m` sets extinction `sigma_t = 3.912 / V_m`
   (`2 %` contrast floor; `V_m = 150 m` gives `sigma_t = 0.02608 m^-1`), applied strictly as
