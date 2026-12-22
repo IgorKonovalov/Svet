@@ -1,6 +1,6 @@
 # 0185: Canyon pinyon pines, junipers, reeds and scrub
 
-> **Status:** draft 2026-12-22
+> **Status:** approved 2026-12-22
 > **Created:** 2026-12-22
 > **Milestone:** M7 and M10 in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0028, ADR-0091, ADR-0097, ADR-0101, ADR-0110
