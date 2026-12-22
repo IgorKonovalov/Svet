@@ -5,6 +5,82 @@ One entry per release, written at its tag together with the version bump in `Car
 act on. Up to 0.96.0 an entry was written at each plan's close. Format: [Keep a Changelog](https://keepachangelog.com/),
 SemVer 0.x (any minor may break the API until 1.0).
 
+## [0.100.0] - 2026-12-22
+
+Everything merged since 0.99.0, one entry for the release: optical water and hydrostatic
+dig-flooding (Plan 0034), stamped castle far field and shared prefabs (Plan 0160), deterministic
+fixed-point rigid-body physics (Plan 0172), the astronomical night sky (Plan 0037), canyon
+greenery in `ruins` (Plan 0185), offline 60 fps path takes and the showcase workflow (Plan
+0146), and the architecture guide and 16-shot `docs/images/` gallery refresh.
+
+- **Added (`svet-physics`, `svet-world`, `svet-net`, `svet-sim`, `svet-audio`, ADR-0127, Plan
+  0172):** new headless, deterministic fixed-point rigid-body crate `svet-physics`
+  (`BodyWorld`, `RigidBody`, `BodyShape`, `BodyId`, `BodyKind::{Prop, Debris}`,
+  `SolverSettings`, `SolverStats`, `PropProxy`, `step_world_bodies`) over greedy `8^3`
+  brick-box compound shapes, persistent 4-point fixed-point SAT/Sutherland-Hodgman manifolds,
+  warm-started sequential impulses (`Fixed3`, `Q30` quaternions), island sleeping
+  (`MAX_SLEEPING_DEBRIS = 128` LRU baking back to voxels), and off-grid `Prop` proxy occupancy
+  (`CoarseGrid::set_proxy_cells`, `svet_sim::{Occupancy, overlaps_with_occupancy,
+  sweep_with_occupancy}`, `svet_audio::occlusion_with`). Added pluggable
+  `svet_world::Dynamics`, voxel-level split-brick
+  `support::{find_unsupported_or_disconnected_with_stats, find_disconnected_voxels_with_stats}`
+  (conserving `LIQUID`), `WorldWriter::replay_with_dynamics`, `LogFile::replay`,
+  `Server::{with_dynamics, dynamics_mut, take_dynamics, resimulate_with_dynamics}` (with
+  bounded idle coarse-grid sync on streamed worlds), and `Client::{with_dynamics, dynamics_mut,
+  take_dynamics}`.
+- **Added (`svet-render`, `svet-world`, `svet-assets`, ADR-0029, Plan 0034):** optical water
+  and deterministic dig-flooding: `MaterialFlags::LIQUID`, `LiquidOptics` (`absorption_m`,
+  `scattering_m`, `ior`, `wave_scale`), `Material::liquid` (`.rig` material flag `liquid` plus
+  `absorption`, `scattering`, `ior`, `wave_scale`), per-chunk 4-corner water tints
+  (`WorldSource::water_tint`, `World::{water_tint, set_water_tint}`, `GpuWorld::{has_liquid,
+  water_tint_bytes}`), per-frame metric 8-component Gerstner waves (`Frame::set_liquid`,
+  `LiquidParams::wind_waves`, `Wave`), Snell refraction with Beer-Lambert depth absorption and
+  shadow caustics, Fresnel reflections (`WaterReflection::{Off, Sky, CoarseTrace, FullTrace}`),
+  underwater Snell's window with total-internal-reflection early-out, FSR 2 reactive liquid
+  mask, and far-field lake transmission match.
+- **Added (`svet-render`, ADR-0032, Plan 0037):** astronomical night sky: embedded 9,096-star
+  BSC5 J2000 `StarCatalog::earth()` (`Frame::set_star_catalog`, `Star`, `StarParams`,
+  `celestial_to_world`, pinpoint `0.52 px` erf-integrated pixel-footprint PSF with horizon
+  extinction and scintillation), procedural Great Rift fractal Milky Way (`StarBand`),
+  Lommel-Seeliger phased moon with procedural maria and earthshine (`Night`, `Frame::set_night`,
+  `phase_angle`, `moon_phase_illuminance`), up to `MAX_SKY_BODIES` (`32`) planets and dual-tail
+  comets (`Frame::set_sky_bodies`, `SkyBody`, `BodyLook`, `Tail`, `TailAxis`), airglow
+  integrated into `sky_view` and `E_sky`, night water reflections, and luminance-preserving
+  Purkinje scotopic `NightTint` (`Frame::set_night_tint`).
+- **Breaking (`svet-world`, `svet-render`, `svet-assets`, ADR-0029, ADR-0127, Plans 0034,
+  0172):** `Material` adds six public fields (`density`, `friction`, `restitution`, `strength`,
+  `debris`, `liquid`, parsed in `MaterialFile`; construct with `Material::named` or
+  `Material::liquid`); exhaustive enums `Op`, `OpResult` and `EditError` gain rigid-body
+  variants (`Op::{SpawnBody, Detach, BodyStep, Settle}`, wire kinds `7..=10`;
+  `OpResult::{SpawnBody, Detach, BodyStep, Settle}`; `EditError::{NoDynamics, UnknownBody}`);
+  `Mode::Carve` leaves `LIQUID` voxels intact and hydrostatically floods connected resident
+  `AIR` touching `LIQUID` laterally or from above up to `MAX_HYDROSTATIC_FLOOD` (`65,536`)
+  voxels, `Mode::Fill` with a non-liquid material displaces `LIQUID`, and `World::raycast`
+  skips `LIQUID` like `AIR`; `RenderSettings` adds `water_reflection: WaterReflection` (`Live`;
+  `Sky` on `Portable`, `CoarseTrace` on `Floor`/`Performance`/`High`, `FullTrace` on `Rich`);
+  and `FRAME_PASSES` widens from `[&str; 26]` to `[&str; 27]` (`"liquid"`), with
+  `"liquid.wgsl"` and `"night.wgsl"` added to `SHADER_MODULES`.
+- **Changed (`svet-world`, `svet-render`, ADR-0127, Plans 0160, 0172):** `StampedSource` and
+  `World::stamp` share unrotated `Arc<Prefab>` bricks across rotated `Turned` placements
+  (`Prefab::shares_bricks`, `World::pending_placement_views`,
+  `StampedSource::placement_overhead_bytes`) and composite cached structural mip pyramids into
+  `StampedSource` and `ClearedSource` `coarse_chunk`/`coarse_halo` paths for `1 km` far-field
+  rendering; `EntityMirror` lifts `MAX_ENTITIES` from `64` to `512` and `MAX_ENTITY_PARTS` from
+  `512` to `2,048` (`rgba16uint` `hit_info` `12`-bit entity index, sparse `4^3` volume blocks in
+  a `32 MiB` pool), traces near-entity sky occlusion and downward `-Z` soffit bounce, and
+  retains forgotten light-range barriers flushed before `place_lights`.
+- **Added & changed (`apps/flythrough`, `apps/ruins`, `apps/castle`, `apps/tester`, docs,
+  ADR-0120, Plans 0034, 0037, 0146, 0160, 0185):** `flythrough` adds `--water-reflection
+  sky|trace|off`, `--moon-phase DEG`, `--castle --far-field on` (clearing overhanging boundary
+  trees and routing `castle-sun` through the church nave at golden-hour tester times), and
+  `--take DIR` offline 60 fps settled path rendering with 9 `TAKES` camera paths
+  (`shoot-images.mjs --takes`, `clip --walk` and `--source`, `record-screen.sh --audio`,
+  `docs/showcase-script.md`); `ruins` grows deterministic pinyon pines, twisted junipers,
+  lakeside reeds, willow shrubs and desert scrub with cross-region ruin-halo clearance and
+  parallel `shared_layers` table build; `svet-tester` scrubs symlink-canonicalized Unix home
+  paths in report zips; added `docs/architecture.md` Mermaid diagrams and refreshed the 16-shot
+  `docs/images/` gallery.
+
 ## [0.99.0] - 2026-12-21
 
 Everything merged since 0.98.0, one entry for the release: the Look Polish wave (Plans 0153,
