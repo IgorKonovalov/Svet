@@ -5,12 +5,13 @@
 > **Milestone:** M7: Tooling in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0120 (accepted, this plan's); ADR-0054, ADR-0089
 > **Runs:** after Plan 0145, Water 1 (`0034`), Night Sky 1 (`0037`) and Physics 1 (`0172`) on
-> `main`; tools/showcase lane (`v0.100.0`). Phases 4 and 6 take the GPU lock.
+> `main`; tools/showcase lane (`v0.100.0`). Phase 4 `ruins` takes run right after Plan 0185
+> (canyon greenery) lands; Phases 4 and 6 take the GPU lock.
 > **Readings** go in `docs/plans/logs/0146.md`.
 
 ## TL;DR
 
-A narrated showcase of the engine's main features, about 225 s: ten segments, each
+A narrated showcase of the engine's main features, about 312 s (~5 min): ten segments, each
 a shot, its duration, what is on screen, the spoken lines and a caption, drafted in
 [`docs/showcase-script.md`](../showcase-script.md) from the tree's readings for the owner to
 edit and speak. Scenery segments are takes: one new flag, `--take DIR`, renders a camera path
@@ -30,8 +31,10 @@ The owner's answers, 2026-12-16; the plan and the script are written to them.
    world, based on nature, light, edits as operations, determinism, entities, performance
    with the stat row and one Tracy still, the close on the castle) plus the editor's cameo
    (10 s, recorded; ready as Plan 0138 shipped it) and audio (20 s, a recording with the
-   device's output kept), about 225 s. Collision, the logic component, server and client,
-   `.voxtext`, the goldens and the workflow are at most a line or a caption.
+   device's output kept), about 225 s; expanded ~38 % to 312 s (editor 20 s, audio 24 s,
+   fuller scenery and mechanism beats) at Phase 3 review, 2026-12-22. Collision, the logic
+   component, server and client, `.voxtext`, the goldens and the workflow are at most a line
+   or a caption.
 2. **Takes against recordings:** the owner's answer, 2026-12-16: mixed. Scenery as takes
    (ADR-0120); the dig, determinism, performance, loading, editor and audio segments as
    recordings.
@@ -159,12 +162,13 @@ flowchart LR
 
 ### Phase 4: the takes, recordings and owed figures
 - **Owner skill:** dev
-- **What:** the script's takes rendered on the RTX (one per lock hold, 3840 x 2160 under
-  `--profile rich`, encoded at 1920 x 1080, 60 fps, crf 16); its rig clips by `record-clip.sh --fps 60`; its
-  recordings by `record-screen.sh` from one window per binary and source, the HUD's rows
-  named in the script; its `owed` figures read at this commit.
-- **Files touched:** `docs/plans/logs/0146.md`, `docs/showcase-script.md` (the owed figures
-  only); the clips are outside the repo.
+- **What:** Re-time `TAKES` key durations to Phase 3's 312 s script (shooting `ruins` takes
+  right after Plan 0185 lands), render the takes on the RTX (3840 x 2160 `--profile rich`,
+  encoded 1920 x 1080, 60 fps, crf 16), capture `.rig` clips (`record-clip.sh --fps 60`) and
+  live window recordings (`record-screen.sh`), and read all `owed` figures.
+- **Files touched:** `apps/flythrough/src/path/takes.rs`, `docs/images/shots.json`,
+  `docs/plans/logs/0146.md`, `docs/showcase-script.md` (the owed figures only); the clips are
+  outside the repo.
 - **Done when:** `~/Work/svet-showcase/<date>/` holds one file per segment source, each take's
   frame count equal to its `run.json`'s `take.frames`, the audio recording with one AAC
   stream (`ffprobe`); no `owed` left in the script; the
@@ -210,9 +214,9 @@ and the size), `crf`, `width`, `note`; its file `~/Work/svet-showcase/<date>/<id
 No `docs/nfr.md` figure moves: `--take` is off by default and touches no live frame path. The
 flythrough flags count rises by one (`169 -> 170`, within the `175` cap already holding Plan
 0146's `+1` reservation in `scripts/budgets.json`; no cap edit). Disk, outside the repo:
-frames at 3840 x 2160 are about 10 MB a PNG (a guess), about 9 GB for a 15 s take, removed
-after its encode; Phase 4 reads the peak. The clips are tens of MB each (a guess, read in
-Phase 4).
+frames at 3840 x 2160 are about 10 MB a PNG (a guess), about 17 GB for the 28 s opening take,
+removed after its encode; Phase 4 reads the peak. The clips are tens of MB each (a guess, read
+in Phase 4).
 
 ## Risks & open questions
 
@@ -260,14 +264,15 @@ field.
 |---|---|---|---|
 | 2026-12-19 | architect | 1–2 | Fold white frame-0 headless exposure seed before `frame-00000.png` and clean ground entity staging for the showcase entities segment (owner backlog sweep). |
 | 2026-12-22 | architect | 1–2, 6 | Pre-lane drift refresh against post-`0037`/`0172` `main` (`5f1b604d`): drop `scripts/budgets.json` from Phase 1 (`169 -> 170/175`), direct `path/{mod,takes}.rs` split (`819/1,200` lines) and `report/take.rs` headroom (`1,022/1,200`, `SCHEMA = 3`), update `tests/cpu/path.rs` and `check-images.mjs` take skip, and refresh `docs/showcase-script.md` for `v0.100.0` visuals and `docs/nfr.md` standings. |
+| 2026-12-22 | owner + architect | 3–4 | Expanded script ~38 % from ~225 s to 312 s and matched take durations; sequenced Phase 4 ruins takes right after Plan 0185 canyon greenery lands. |
 
 ## Implementation log
 
 | phase | owner | state | commit |
 |---|---|---|---|
 | 1: the take, walking skeleton | dev | done | 4c8e9bec |
-| 2: the shot paths and the take entries | dev | done | |
-| 3: the owner's edit of the script | human | not started | |
+| 2: the shot paths and the take entries | dev | done | 89adac45 |
+| 3: the owner's edit of the script | human | done | |
 | 4: the takes, recordings and owed figures | dev | not started | |
 | 5: the owner's verdict | human | not started | |
 | 6: the retakes | dev | not started | |
