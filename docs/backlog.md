@@ -30,11 +30,12 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - **Real-world water Archimedes buoyancy at `C_b`, quadratic hydrodynamic drag, `svet-sim` wading/swimming and lazy toroidal GPU 2D shallow-water waves** ([ADR-0135](adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)): [Plan 0184](plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) (after closed [Plan 0172](plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) / [ADR-0127](adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md) & Plan 0034). Physics Slices 2–6 and **chunk-scale cellular dynamics** ([ADR-0094](adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md)) follow on the Physics track (`backlog/world-and-streaming.md`).
 - **Pre-fire Notre-Dame de Paris `5 cm` flagship showcase (`apps/notre-dame`: Île de la Cité, Gothic stone shell, walkable *"La Forêt"* oak trusses, `96 m` *flèche*, CC0 orthophoto stained glass and shared `.vox` sculptures)** ([ADR-0132](adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)): [Plans 0177](plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0179](plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (`draft`).
 - **Local participating media (temporal world-meter 3D froxel scattering, drifting cathedral shafts, hollow valley fog, retiring `SkyLuts::shaft` heuristics, game-writable `MediaVolume`s, blackbody volumetric fire plumes and `svet-editor` placement)** ([ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)): [Plan 0180](plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) and [Plan 0181](plans/0181-volumetric-fire-plumes-and-editor-media-placement.md).
+- **Floating collapsible `GPU time` / `CPU time` sparkline HUD in `svet-editor` and fixed-width right-aligned timing readouts (`fps_meter.rs`, editor timing pill & `Profiler` columns)**: [Plan 0186](plans/0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md).
 
 ## Standing close-review lists
 
 - **Unpicked arms** ([full entry](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15)) — `EntityLight::Own` and remaining `2026-12-22` arms are scheduled for removal in [Plan 0158](plans/0158-settings-split-and-expired-arm-removal.md) (sun arms retired in Plan `0156`); `WaterReflection::Off` expires `2026-12-28` (Plan `0034`); `EntitySunShadow::Off` is permanent.
-- **The README's images** — stale: `ruins-lake` (Plan 0034: replaced placeholder glass `water` with rippled/reflective turquoise-rim `LIQUID` water; re-check `ruins-canyon` at next reshoot; dry shots take `+0 B` dry path); `castle-skyline` (Plan 0037: shot runs at `--time 18:30` post-sunset, now showing twilight stars, phased moon/airglow and Purkinje night tint; all daytime/cave shots remain byte-identical); re-check `spider-walk` (Plan 0172 `fc6838c3`: near-entity sky rays & `-Z` ground bounce affect outdoor entity pixels; world-only shots unchanged).
+- **The README's images** — stale: `ruins-lake` and `ruins-canyon` (Plan 0034: replaced placeholder glass `water` with rippled/reflective turquoise-rim `LIQUID` water; Plan 0185: added canyon pinyon pines, twisted junipers, lakeside reeds/willow shrubs and desert scrub — `--check` moved `ruins-lake` `0.612` and `ruins-canyon` `0.110` over `0.05`; dry non-ruins shots unchanged); `castle-skyline` (Plan 0037: shot runs at `--time 18:30` post-sunset, now showing twilight stars, phased moon/airglow and Purkinje night tint; all daytime/cave shots remain byte-identical); re-check `spider-walk` (Plan 0172 `fc6838c3`: near-entity sky rays & `-Z` ground bounce affect outdoor entity pixels; world-only shots unchanged).
 
 ## Next up
 
@@ -47,6 +48,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Look and light
 
+- [Clouds 1: volumetric cumulus shell, high-altitude cirrus and live sky controls](backlog/look-and-light.md#clouds-1-volumetric-cumulus-shell-high-altitude-cirrus-and-live-sky-controls-owner-2026-12-22) (12-22) — `ADR-0030` cumulus shell, cirrus layer (`coverage`/`optical_depth`) & live `Tab`/Inspector cloud sliders
 - [Night Sky Part 2: 3D marched aurora curtain shell after Clouds 1](backlog/look-and-light.md#night-sky-part-2-3d-marched-aurora-curtain-shell-after-clouds-1-deferred-from-plan-0037-2026-12-21) (12-21) — `90–320 km` aurora curtain shell and hemisphere `night_light` map after Clouds 1
 - [Water 2: flow-aligned rivers, waterfalls, ripples and cellular fluids](backlog/look-and-light.md#water-2-flow-aligned-rivers-waterfalls-ripples-and-cellular-fluids-deferred-from-plan-0034-2026-12-21) (12-21) — river flow vectors, waterfalls, foam, ripples, caustics & ADR-0094 cellular fluids
 - [Underwater Snell virtual-depth motion vectors](backlog/look-and-light.md#underwater-snell-virtual-depth-motion-vectors-plan-0034-phase-4-re-check-2026-12-21) (12-21) — refracted Snell's-window motion vectors for submerged camera pans (`0034-p4-recheck-{1,2,3}`)
@@ -102,6 +104,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Two-stage world source helper & hot-reloaded terrain params](backlog/world-and-streaming.md#two-stage-world-source-helper-and-hot-reloaded-terrain-parameters-2026-11-19-2026-12-02) (11-19) — live relief tuning
 - [Versioned saves and logs migrated on load](backlog/world-and-streaming.md#versioned-saves-and-logs-migrated-on-load-2026-10-20) (10-20) — before shipped consumer saves
 - [Grown tree trunk detail: branch collars and bark scars](backlog/world-and-streaming.md#grown-tree-trunk-detail-branch-collars-and-bark-scars-owner-2026-12-21) (12-21) — thickened branch junctions & healed bark scars/birch eyes in tree grower
+- [Dedicated pine and conifer tree generation grammar](backlog/world-and-streaming.md#dedicated-pine-and-conifer-tree-generation-grammar-owner-2026-12-22) (12-22) — whorled radial branch tiers, open bough gaps & flat needle-pad sprays instead of broadleaf tip blobs
 
 ## Entities
 
@@ -131,7 +134,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Native OS file dialogs for editor export/import and Wayland `.vox` drag-and-drop](backlog/tooling-and-process.md#native-os-file-dialogs-for-editor-exportimport-and-wayland-vox-drag-and-drop-owner-2026-12-21) (12-21) — `rfd` / `xdg-desktop-portal` pickers for `Export trace.json` & `.vox` Import + Wayland/Hyprland drop investigation
 - [Profiler timeline viewport replay](backlog/tooling-and-process.md#profiler-timeline-viewport-replay-owner-2026-12-21) (12-21) — filmstrip thumbnails vs deterministic camera/op-log replay when scrubbing recorded sessions
 - [Two remaining `2026-12-20` weekly soak failures on lavapipe](backlog/tooling-and-process.md#two-remaining-2026-12-20-weekly-soak-failures-on-lavapipe-02ce173b-2026-12-21) (12-21) — `gpu_outdoor` `D+0` ring `1.19 %` vs `1.15 %` & `gpu_wobble` `far +30` rest margin at `02ce173b`
-- [Fixed-width right-aligned HUD and editor timing readouts](backlog/tooling-and-process.md#fixed-width-right-aligned-hud-and-editor-timing-readouts-owner-2026-12-21) (12-21) — stop horizontal jitter in `fps_meter.rs` & editor timing columns during clips
 
 ## Close-review leftovers, by plan
 

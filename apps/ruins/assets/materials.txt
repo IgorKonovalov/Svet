@@ -44,3 +44,11 @@ material rock-tan
 # The vegetation's desert brush blooms (ruins::vegetation).
 material flower
   color #b89c56
+
+# Canyon tree bark, pinyon pine needles and lakeside reeds (ruins::vegetation).
+material bark
+  color #6e4736
+material pine
+  color #31483b
+material reed
+  color #707344

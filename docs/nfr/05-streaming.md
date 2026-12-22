@@ -258,3 +258,18 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
     L2=32.34/7.88 s, L1=32.88/34.90 s`), delivering `6.5-9.9x` more surface chunk landings
     (`refaded 102/110 -> 1008/686`) under Phase 1 view + surface-sibling `Tier::Full` ordering.
   - Full tables and `profile-top.mjs` diffs: [Plan 0161's readings log](../plans/logs/0161.md).
+
+## Canyon pinyon pines, junipers, reeds and scrub generation (Plan 0185)
+
+- **CPU generation & flora table build (2026-12-22, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS,
+  release, exclusive perf lock, load `2.38-2.88`, uncapped `2862-3848 MHz`: loaded, indicative):**
+  - `decor_cost time --scene canyon` (64 chunks `[43,19,3]..[47,23,7]`, 1 thread): `plain` median
+    **0.005 ms** (`mean 0.005 ms`), `halo` median **0.016 ms**, `whole` overgrown median
+    **1.235 ms** (`mean 1.242 ms`, vs Plan 0154 `1.707 ms`).
+  - `ruins::shared_layers` (27 flora items across 5 layers: 4 pinyons, 4 junipers, 4 reed clumps,
+    4 willow shrubs, 3 agaves, 3 sagebrush, 3 clumps, 2 flower patches): 1-thread baseline
+    `285.90 ms` median (`281.03–291.26 ms`), cut to **146.17 ms** median (`140.86–147.68 ms`,
+    `< 150 ms` met) via bit-identical scoped parallel build across up to 8 workers; warm cache hit
+    **0.008 µs** (`< 1 ms` met); cached table RAM **792,968 B (`0.756 MiB`)** (`606,660 B` near +
+    `186,308 B` far, `< 15 MiB` met).
+  - Full readings: [Plan 0185's readings log](../plans/logs/0185.md).

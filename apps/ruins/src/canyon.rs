@@ -135,7 +135,7 @@ const RELIEF: i32 =
 const RIM: [[i64; 2]; 4] = [[1024, 0], [946, 392], [724, 724], [392, 946]];
 
 /// The names of the demo's rows, in the order of its material file.
-pub const ROW_NAMES: [&str; 13] = [
+pub const ROW_NAMES: [&str; 16] = [
     "stone",
     "sand",
     "moss",
@@ -149,6 +149,9 @@ pub const ROW_NAMES: [&str; 13] = [
     "rock-maroon",
     "rock-tan",
     "flower",
+    "bark",
+    "pine",
+    "reed",
 ];
 
 /// The ids of the demo's rows in a scene's table, found by name, so a scene may put its own
@@ -165,6 +168,12 @@ pub struct Rows {
     pub rock: [MaterialId; ROCK_ROWS],
     /// The flower patches' row ([`crate::vegetation`]).
     pub flower: MaterialId,
+    /// Canyon tree and shrub bark ([`crate::vegetation`]).
+    pub bark: MaterialId,
+    /// Pinyon pine needle foliage ([`crate::vegetation`]).
+    pub pine: MaterialId,
+    /// Lakeside reed/rush stalks and agave blades ([`crate::vegetation`]).
+    pub reed: MaterialId,
 }
 
 impl Rows {
@@ -193,6 +202,9 @@ impl Rows {
                 rock
             },
             flower: id("flower")?,
+            bark: id("bark")?,
+            pine: id("pine")?,
+            reed: id("reed")?,
         })
     }
 

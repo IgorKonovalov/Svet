@@ -40,13 +40,13 @@ flowchart LR
 
 ### Phase 2: Temporal reprojection, analytic light halos and `5 cm` anti-leak bilateral lookup
 - **Owner skill:** dev
-- **What:** Add `prev_views[0]` temporal reprojection with frustum, depth-discontinuity and `sky_changed` rejection plus `Portable` (`Low`) checkerboard half-rate updates to `froxel_scatter`, evaluate in-reach [ADR-0044](../adrs/0044-direct-light-from-a-fixed-list-of-analytic-lights-one-shadow-ray-each.md) analytic lights with coarse shadow walks, and add `2 x 2` depth-aware bilateral `froxel_at` in `composite.wgsl`.
+- **What:** Add `prev_views[0]` temporal reprojection with IGN slice jitter, frustum/depth/`sky_changed` rejection and `Portable` (`Low`) checkerboard updates to `froxel_scatter`, evaluate in-reach [ADR-0044](../adrs/0044-direct-light-from-a-fixed-list-of-analytic-lights-one-shadow-ray-each.md) analytic lights with coarse shadow walks, and add `2 x 2` relative-depth (`|z_n - z| / max(z, 0.1)`) bilateral `froxel_at` in `composite.wgsl` (referencing `https://gpu.krupitskas.com/volumetric-fog/`).
 - **Files touched:** `crates/svet-render/src/shaders/froxel.wgsl`, `crates/svet-render/src/shaders/composite.wgsl`, `crates/svet-render/src/frame/media.rs`, `crates/svet-render/src/frame/encode.rs`, `crates/svet-render/tests/gpu_media.rs`
 - **Done when:** In `gpu_media` (`< 9 s` on lavapipe; RTX per-phase), a point light in a foggy cave produces a smooth radial volumetric halo that stops crisply behind an intervening `10 cm` stone pillar (shadowed air `< 15 %` of lit air beside it); a `5 cm`-thick (`1`-voxel at `0.05 m`) wall separating sunlit foggy air from a dark chamber shows `< 2/255` light bleed onto the dark wall face; and 16 static frames converge with frame-to-frame p99 delta `< 1/255` while a `90`-degree sun jump resets history in `1` frame with zero ghost shaft.
 
-### Phase 3: Drifting indoor dust, height-and-hollow valley fog and `Plan 0155` heuristic retirement
+### Phase 3: Drifting indoor dust, valley fog, live sliders and `Plan 0155` retirement
 - **Owner skill:** dev
-- **What:** Add animated 3D world-space dust wisps indoors and terrain-hollow valley fog outdoors (probing `column_map`/`level_columns` confinement) to `froxel.wgsl`, move shadowed far mist (`> 96 m`) into `sky_aerial.wgsl`, and delete `SkyLuts::shaft`, `sky_shaft`, `shaft_at`, `far_mist_sun_gate`, unshadowed `mist_light` and `composite.wgsl`'s doorway bisection loop.
+- **What:** Add animated 3D indoor dust wisps, terrain-hollow valley fog (`column_map`/`level_columns`), Rayleigh/Mie scattering tint and ranged `Tab`/Inspector sliders (`fog density`, `fog height falloff`, `fog mie g`, `+0` CLI flags) to `froxel.wgsl`, move shadowed far mist (`> 96 m`) into `sky_aerial.wgsl`, and delete `SkyLuts::shaft`, `sky_shaft`, `shaft_at`, `far_mist_sun_gate`, unshadowed `mist_light` and `composite.wgsl`'s doorway bisection loop.
 - **Files touched:** `crates/svet-render/src/shaders/froxel.wgsl`, `crates/svet-render/src/shaders/sky_aerial.wgsl`, `crates/svet-render/src/shaders/sky.wgsl`, `crates/svet-render/src/shaders/composite.wgsl`, `crates/svet-render/src/frame/sky.rs`, `crates/svet-render/src/frame/pass_specs.rs`, `apps/flythrough/tests/gpu_aerial.rs`, `apps/flythrough/tests/gpu_castle_golden.rs`
 - **Done when:** `rg "sky_shaft|shaft_at|far_mist_sun_gate|P_SKY_SHAFT|SHAFT_PACK_SCALE"` returns `0` matches in `crates/`; in `gpu_aerial` (`< 9 s` on lavapipe; RTX per-phase), looking at a `10`-degree sunset behind a solid wall keeps shadowed wall luminance within `2/255` of `--aerial off` at both `30 m` and `150 m` (retiring sunset mist wall bloom) and rotating the camera `2` degrees across a canyon cliff shadow edge (`> 96 m`) produces no `32 x 32` `sky_aerial` block jump (`p99` haze shift `<= 2/255`), a valley floor enclosed by `20 m` ridges scatters `> 1.8x` the mist luminance of an exposed hilltop at equal altitude, and roofed indoor air shows spatially varying dust wisps inside sunbeams with zero fog leak through closed roofs.
 
@@ -94,7 +94,7 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
   - `Off`: `24 B`.
   - `Low` (`Portable`, `96 x 54 x 48`): **`5.70 MiB`** (`5.97 MB`) + `40.5 KiB` depth.
   - `Medium` (`Floor`/`High`, `128 x 72 x 64`): **`13.50 MiB`** (`14.16 MB`) + `72.0 KiB` depth.
-  - `High` (`Rich`, `160 x 90 x 96`): **`31.64 MiB`** (`33.18 MB`) + `112.5 KiB` depth.
+  - `High` (`Rich`, `192 x 108 x 64`, exact `10:1` at 1080p): **`30.38 MiB`** (`31.85 MB`) + `162.0 KiB` depth.
 - **`docs/nfr.md` §2 Frame (estimates, verified at close via `PassTimer` timestamp queries in 2-pair ABBA on RTX 3080 Laptop `Floor`/`Rich` 1080p across `castle`, `ruins`, `forest`, `cave` and one RADV RENOIR `Portable` 720p batch):**
   - RTX 3080 `Floor` (`Medium`): `0.40–0.75 ms` total froxel passes (net `+0.25–0.60 ms` after retiring `sky_shaft`; cap `<= 0.85 ms`, inside §2's `2.6 ms` headroom).
   - RTX 3080 `Rich` (`High`): `0.90–1.50 ms` (cap `<= 1.65 ms`, inside `Rich`'s `6.0 ms` rich-forms budget).
@@ -124,6 +124,7 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
 | date | who | phase | what changed |
 |---|---|---|---|
 | 2026-12-21 | owner | 3–4 | Cited `0034` Window 2 `ruins --shot lake --time 17:15` sunset stills (`owner-stills/plan-0034/0034-p4-recheck-{4..6}`): eliminate `32 x 32` `sky_aerial` sun-haze shadow block swimming beyond `96 m` under camera rotation. |
+| 2026-12-22 | owner | 2–3 | Folded Krupitskas volumetric-fog takeaways (`gpu.krupitskas.com/volumetric-fog/`): IGN slice jitter, relative-depth (`|z_n - z| / max(z, 0.1)`) bilateral `froxel_at`, `High` (`Rich`) grid reshaped to `192 x 108 x 64` (`30.38 MiB`, `4^3`-aligned, 20% sharper XY shafts), Rayleigh/Mie tint, and ranged `Tab`/Inspector fog sliders (`+0` CLI flags/rows). |
 
 ## Implementation log
 
@@ -131,7 +132,7 @@ Profile rows (`RenderSettings::volumetrics: VolumetricQuality`, `ApplyClass::Set
 |---|---|---|
 | 1: Walking skeleton — froxel 3D targets, `MediaVolume` API and `VolumetricQuality` | dev | not started |
 | 2: Temporal reprojection, analytic light halos and `5 cm` anti-leak bilateral lookup | dev | not started |
-| 3: Drifting indoor dust, height-and-hollow valley fog and `Plan 0155` heuristic retirement | dev | not started |
+| 3: Drifting indoor dust, valley fog, live sliders and `Plan 0155` retirement | dev | not started |
 | 4: Owner look window across castle shafts, canyon valley fog and dark caves | human | not started |
 | 5: Re-bless goldens, record RTX and RENOIR NFR budgets and tidy docs | dev | not started |
 
