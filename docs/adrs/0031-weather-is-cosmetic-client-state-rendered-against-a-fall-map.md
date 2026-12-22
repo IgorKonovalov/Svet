@@ -37,9 +37,12 @@ contacts and surface states against a camera-centered **`0.2 m` GPU `FallMap`**:
    by integer ticks. Surface reservoirs evolve with distinct physical exponential wetting and
    insolation-modulated drying constants ([`weather-and-storm-systems.md`](../references/weather-and-storm-systems.md) §2):
    canopy foliage (`leaf_water`, fast dry `~12 s`) sheds and dries rapidly, porous rock and soil
-   (`wetness`, slow dry `~39 s`) stay dark and puddled after showers, and `snow_cover` accumulates
-   slowly and melts faster under rain-on-snow. `wind` feeds [ADR-0129](0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)
-   vegetation shear, and `haze` scales near Koschmieder extinction in [ADR-0133](0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)'s
+   (`wetness`, slow dry `~39 s`) stay dark after showers, standing closed-basin `puddles` drain
+   slower still (`~75 s`) so sunlit puddles linger post-rain, `snow_cover` accumulates slowly and
+   melts faster under rain-on-snow, and `aerosol_washout` scrubs background aerosols during
+   sustained rain so clearing post-shower air and sunbeams read crisper. `wind` feeds [ADR-0129](0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)
+   vegetation shear, and `haze` (modulated by `aerosol_washout`) scales near Koschmieder
+   extinction in [ADR-0133](0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)'s
    froxel volume (with an analytic per-pixel Beer-Lambert fallback when `volumetrics == Off`) plus
    far `sky_aerial` haze.
 2. **Dirty-tile `0.2 m` `FallMap` (`fall_map.wgsl`):** Lazily allocated on active weather (`+0 B`
