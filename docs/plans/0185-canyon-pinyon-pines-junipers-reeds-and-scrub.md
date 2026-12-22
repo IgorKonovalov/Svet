@@ -113,19 +113,21 @@ pub const FLOWERS: u8 = 4;  // 0.1 m desert brush wildflower sprinkles
 |---|---|---|
 | 1: Material rows, grown pinyon pines and junipers, ruin-halo clearance and path-in-air bars | dev | done |
 | 2: Lake-shore riparian reeds and shrubs, dry-margin scrub, census bars and rehearsal stills | dev | done |
-| 3: Owner look window on canyon pines, junipers, shoreline reeds and night lake | human | not started |
-| 4: Tuning, lavapipe ruins goldens, NFR readings and README image flag | dev | not started |
+| 3: Owner look window on canyon pines, junipers, shoreline reeds and night lake | human | done |
+| 4: Tuning, lavapipe ruins goldens, NFR readings and README image flag | dev | done |
 
 ### Notes
 
 - Phase 2 split: extracted the private flora prefab builders into `apps/ruins/src/vegetation/plants.rs` (inside the named `ruins` crate) to keep `apps/ruins/src/vegetation.rs` under the 1200-line `check-file-size.mjs` cap.
 - Phase 2 ecological census rig note: untouched `overgrowth::THRESHOLD = 6_500` mosses `26.3%` of horizontal canyon tops (`4990/6770 = 73.7%` non-moss before scatter), so `ecological_census_around_first_lake` asserts both `>= 95%` unplanted dry canyon tops (`6684/6770 = 98.7%`) and `>= 95%` bare rock/sand tops preserved (`4974/4990 = 99.7%`).
+- Phase 3 owner look window (`live/session1.sh`, `--source ruins --shot lake --time 16:45` + `00:00` night check): PASSED with no Phase 4 visual tuning requested; owner follow-up for a dedicated pine/conifer tree generation grammar parked on `main` at `270c4380` (`docs/backlog/world-and-streaming.md` + `docs/backlog.md`).
+- Phase 4 `shared_layers` build time: single-threaded `build_layers` measured `285.90 ms` median (over the `< 150 ms` estimate); parallelized the 15 independent `grow` jobs in `apps/ruins/src/vegetation.rs` across up to 8 scoped workers (largest-first, placed back at canonical indices with the `check-determinism.mjs` proof marker) to cut cold build to `146.17 ms` median (`< 150 ms`, cache hit `0.008 us`, bit-identical prefabs and hashes).
 
 ### Close triggers
 
 - **Public API changed:** none in `crates/*` (`apps/ruins`: `ROW_NAMES` `13 -> 16`, `Rows::{bark, pine, reed}`, `vegetation::{TREES, RIPARIAN, SCRUB}`)
-- **Budget readings:** `docs/nfr.md` §2 (`march GPU` p50 on `ruins` `lake`/`canyon`/`overlook`), §3 (far live VRAM & cached layer RAM), §5 (`decor_cost time --scene canyon`) and §7 (`layers` build time) on RTX 3080 Laptop (`Floor`)
+- **Budget readings:** ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, `Floor` `1920x1080`, `--source ruins --settle-far --frames 120 --profiler-dump`, exclusive lock, load `4.43–8.59`, loaded indicative): §2 `march GPU` p50 `9.666 ms` (`lake`), `8.609 ms` (`canyon`), `9.336 ms` (`overlook`) (`<= 16.6 ms`); §3 `far levels` live `258 / 260 / 252 MiB` (`<= 0.72 GB`), cached flora table `0.756 MiB` (`< 15 MiB`); §5 `decor_cost time --scene canyon` `0.005 ms` plain / `1.235 ms` whole; §7 `shared_layers` `146.17 ms` parallel (`285.90 ms` 1-thread; cache hit `0.008 us`, `< 150 ms`).
 - **Tip check:** pending
-- **Outstanding `human` phases:** Phase 3
+- **Outstanding `human` phases:** none
 
 ## Followups

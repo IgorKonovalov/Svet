@@ -2286,3 +2286,22 @@ matched `1755 MHz`), `00:00` night adds **`+0.133 ms`** Floor / **`+0.131 ms`** 
 `0` extra shadow passes, and night water reflections add `+0.111 ms` to `liquid` on `ruins lake`.
 RADV RENOIR `Portable` 720p (`outdoor` and `ruins lake` at `00:00`) is queued in
 `.git/svet-night-queue` per lane rule 8 for the post-merge night batch.
+
+## Canyon pinyon pines, junipers, reeds and scrub (`--source ruins`, Plan 0185)
+
+Settled `Floor` `1920 x 1080` batch (`live/p4-nfr/`, 3 RTX cells done, 0 failed/void, 30-frame
+warmup), release with `--features profiler` (`980dc187` / `ac6e5b23`), ROG Zephyrus G15 GA503QS
+(Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, P0/P3 `1740-1755 MHz`), `--profile floor --render
+1920x1080 --source ruins --shot lake|canyon|overlook --settle-far --frames 120 --profiler-dump`,
+exclusive perf lock, 1-minute load `4.43-8.59` (loaded: indicative; 2026-12-22). Full log:
+[`docs/plans/logs/0185.md`](../plans/logs/0185.md).
+
+| shot (`Floor` 1080p) | `far raster` (ms) | `hit` (ms) | `sky aerial` (ms) | `light` (ms) | `liquid` (ms) | `march GPU` p50 (ms) | `march GPU` p99 (ms) | `far levels` live | mirror live |
+|---|---|---|---|---|---|---|---|---|---|
+| `lake` | 0.944 | 1.325 | 1.532 | 2.425 | 0.238 | **9.666** | 10.240 | **258 MiB** (`21.68M` quads) | 267.17 MB |
+| `canyon` | 1.082 | 1.228 | 1.277 | 1.733 | 0.159 | **8.609** | 8.963 | **260 MiB** (`21.92M` quads) | 268.59 MB |
+| `overlook` | 1.384 | 1.024 | 1.677 | 1.962 | 0.200 | **9.336** | 12.470 | **252 MiB** (`20.88M` quads) | 188.10 MB |
+
+All three shots hold `march GPU` p50 `8.609–9.666 ms` (`<= 16.6 ms`, `hit + far raster`
+`2.269–2.408 ms <= 3.0 ms`), `far levels` live `252–260 MiB` (`<= 0.72 GB` far budget, `44473`
+of `44473` chunks mirrored across all three levels), and `frame targets` `572.57 MB`.

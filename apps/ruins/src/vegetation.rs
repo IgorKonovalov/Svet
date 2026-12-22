@@ -25,6 +25,7 @@
 
 mod plants;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use svet_world::decorate::{DecoratedSource, Decoration, Halo, Reads};
@@ -413,26 +414,82 @@ fn item_seed(seed: u64, layer: u8, i: usize) -> u64 {
 
 /// Builds all five scatter layers of `seed` over `rows` without caching.
 fn build_layers(seed: u64, rows: &Rows) -> Arc<[Layer]> {
+    #[derive(Clone, Copy)]
+    enum GrowJob {
+        Pinyon(usize),
+        Juniper(usize),
+        Willow(usize),
+        Sage(usize),
+    }
+
+    // Schedule heaviest grown items first so no tall pinyon becomes a tail straggler, then
+    // place each result back at its canonical layer/variant slot.
+    let jobs = [
+        (3usize, GrowJob::Pinyon(3)),
+        (2, GrowJob::Pinyon(2)),
+        (1, GrowJob::Pinyon(1)),
+        (0, GrowJob::Pinyon(0)),
+        (7, GrowJob::Juniper(3)),
+        (6, GrowJob::Juniper(2)),
+        (5, GrowJob::Juniper(1)),
+        (4, GrowJob::Juniper(0)),
+        (11, GrowJob::Willow(3)),
+        (10, GrowJob::Willow(2)),
+        (9, GrowJob::Willow(1)),
+        (8, GrowJob::Willow(0)),
+        (14, GrowJob::Sage(2)),
+        (13, GrowJob::Sage(1)),
+        (12, GrowJob::Sage(0)),
+    ];
+    let run_job = |job: GrowJob| match job {
+        GrowJob::Pinyon(v) => plants::grow_pinyon(seed, v, rows),
+        GrowJob::Juniper(v) => plants::grow_juniper(seed, v, rows),
+        GrowJob::Willow(v) => plants::grow_riparian_shrub(seed, v, rows),
+        GrowJob::Sage(v) => plants::grow_sagebrush(seed, v, rows),
+    };
+    let workers = std::thread::available_parallelism()
+        .map_or(1, std::num::NonZeroUsize::get)
+        .clamp(1, 8);
+    let mut grown: Vec<Option<Item>> = vec![None; jobs.len()];
+    let next = AtomicUsize::new(0);
+    // determinism: results independent of thread order, asserted by tests/cpu/vegetation.rs::the_vegetation_is_the_same_in_any_order
+    std::thread::scope(|s| {
+        let handles: Vec<_> = (0..workers)
+            .map(|_| {
+                let next = &next;
+                s.spawn(move || {
+                    let mut out = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(&(slot, job)) = jobs.get(i) else {
+                            break;
+                        };
+                        out.push((slot, run_job(job)));
+                    }
+                    out
+                })
+            })
+            .collect();
+        for h in handles {
+            for (slot, item) in h.join().expect("flora grow worker panicked") {
+                grown[slot] = Some(item);
+            }
+        }
+    });
+    let mut grown = grown.into_iter().map(|i| i.expect("every grow job built"));
+
     let anchored = |p: Prefab| {
         let s = p.size().map(|v| v as i32);
         let z = plants::lowest(&p) - 1;
         (Arc::new(p), [s[0] / 2, s[1] / 2, z])
     };
-    let mut trees = Vec::with_capacity(TREE_VARIANTS);
-    for v in 0..4 {
-        trees.push(plants::grow_pinyon(seed, v, rows));
-    }
-    for v in 0..4 {
-        trees.push(plants::grow_juniper(seed, v, rows));
-    }
+    let trees: Vec<Item> = grown.by_ref().take(TREE_VARIANTS).collect();
 
     let mut riparian = Vec::with_capacity(RIPARIAN_VARIANTS);
     for v in 0..4 {
         riparian.push(plants::build_reed_clump(seed, v, rows));
     }
-    for v in 0..4 {
-        riparian.push(plants::grow_riparian_shrub(seed, v, rows));
-    }
+    riparian.extend(grown.by_ref().take(4));
     // Mix 0: wet sand edge (0..=6) pure reeds; Mix 1: transition (7..=11) reeds + shrubs;
     // Mix 2: low bank (12..=18) bushy multi-stemmed willow/tamarisk shrubs.
     let riparian_mixes = vec![
@@ -445,9 +502,7 @@ fn build_layers(seed: u64, rows: &Rows) -> Arc<[Layer]> {
     for v in 0..3 {
         scrub.push(plants::build_agave(seed, v, rows));
     }
-    for v in 0..3 {
-        scrub.push(plants::grow_sagebrush(seed, v, rows));
-    }
+    scrub.extend(grown);
 
     let clumps = CLUMP_RADII
         .iter()
