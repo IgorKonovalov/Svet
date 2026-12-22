@@ -450,6 +450,7 @@ impl GpuWorld {
     /// sample budget. Otherwise the last walk left every chunk inside the radius written and
     /// nothing outside `r + 1` holding a range, and nothing since changed that.
     pub(super) fn place_lights(&mut self, enc: &mut wgpu::CommandEncoder, st: &mut SyncStats) {
+        self.flush_dropped_lights(enc);
         self.lights.syncs += 1;
         let r = i64::from(self.cfg.light_radius.max(self.lights.hold));
         let f = self.window.focus;

@@ -37,7 +37,7 @@ mod occlusion;
 mod reflections;
 mod room;
 
-pub use occlusion::{Occlusion, occlusion};
+pub use occlusion::{Occlusion, occlusion, occlusion_with};
 #[cfg(feature = "test-support")]
 pub use reflections::reflection_keep;
 pub use reflections::{

@@ -165,12 +165,12 @@ mod tests {
             w.write_row(&mut s);
             s
         };
-        assert_eq!(row(&w), "entities 0/64 parts 0/512 over 0");
+        assert_eq!(row(&w), "entities 0/512 parts 0/2048 over 0");
         for us in [11.0, 12.4, 30.0] {
             w.ticker.record(us);
         }
-        assert_eq!(row(&w), "entities 0/64 parts 0/512 over 0 tick 12");
+        assert_eq!(row(&w), "entities 0/512 parts 0/2048 over 0 tick 12");
         assert_eq!(w.toggle_walk(), "wander on");
-        assert_eq!(row(&w), "entities 0/64 parts 0/512 over 0 tick 12 wander");
+        assert_eq!(row(&w), "entities 0/512 parts 0/2048 over 0 tick 12 wander");
     }
 }

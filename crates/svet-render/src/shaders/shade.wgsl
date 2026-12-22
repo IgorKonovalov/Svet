@@ -168,11 +168,12 @@ fn sky_baked(v: vec3<i32>, face: u32) -> bool {
 
 // Whether the temporal pass reads this frame's sky sample (`vis_out`'s r) at hit `rec` in
 // `view`: its `pair_step` takes the sample only where a light history is taken, so only where
-// pair.wgsl's `light_history_at` holds (`Params::history` bit 0 and the far normal's weight 1).
-// Elsewhere the sky rays stand (`vis_out`'s a) with no ray drawn: the pass shows the pair's
-// seed there.
+// pair.wgsl's `light_history_at` holds (`Params::history` bit 0, and either an entity hit —
+// which has no baked store sky — or a world hit whose far normal's weight is 1). Elsewhere the
+// sky rays stand (`vis_out`'s a) with no ray drawn: the pass shows the pair's seed there.
 fn sky_sample_read(rec: HitRecord, view: View) -> bool {
-    return (params.history & 1u) != 0u && far_normal_weight(view, rec.t) >= 1.0;
+    return (params.history & 1u) != 0u
+        && (rec.entity || far_normal_weight(view, rec.t) >= 1.0);
 }
 
 // Whether face `face` of voxel `v`, whose own cell holds no fresh baked visibility, takes the

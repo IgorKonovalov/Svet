@@ -13,8 +13,9 @@ const HIT_HAZE: u32 = 2u;
 
 const HIT_AXIS_SHIFT: u32 = 3u;
 
-// An entity's voxel (entity.wgsl): no cube face (axis bits 0), the instance from bit
-// HIT_INSTANCE_SHIFT: its slot (9 bits) and its slot's generation's low bit.
+// An entity's voxel (entity.wgsl): no cube face (axis is -1), 12-bit instance record
+// (11-bit slot + 1-bit generation, ADR-0127) split across bits 6..15 (low 10 bits) and
+// bits 3..4 (upper 2 bits, `HIT_AXIS_SHIFT`).
 const HIT_ENTITY: u32 = 32u;
 
 const HIT_INSTANCE_SHIFT: u32 = 6u;
@@ -180,6 +181,18 @@ struct HitRecord {
     under_liquid: bool,
 };
 
+// Entry face axis from hit flags (`-1` when started inside rock or on an entity hit, whose
+// bits 3..4 hold the upper two bits of its 12-bit instance record instead, ADR-0127).
+fn hit_axis(flags: u32) -> i32 {
+    return select(i32((flags >> HIT_AXIS_SHIFT) & 3u) - 1, -1, (flags & HIT_ENTITY) != 0u);
+}
+
+// 12-bit entity instance record (`slot | gen_bit << 11`) unpacked from `info.w` when
+// `HIT_ENTITY` is set: low 10 bits in bits 6..15, upper 2 bits in bits 3..4 (`HIT_AXIS_SHIFT`).
+fn hit_entity_instance(flags: u32) -> u32 {
+    return ((flags >> HIT_INSTANCE_SHIFT) & 1023u) | (((flags >> HIT_AXIS_SHIFT) & 3u) << 10u);
+}
+
 fn unpack_hit(pos: vec4<f32>, info: vec4<u32>) -> HitRecord {
     let flags = info.w;
     let is_ent = (flags & HIT_ENTITY) != 0u;
@@ -187,13 +200,13 @@ fn unpack_hit(pos: vec4<f32>, info: vec4<u32>) -> HitRecord {
     return HitRecord(
         (flags & HIT_FOUND) != 0u,
         (flags & HIT_TRANSLUCENT) != 0u,
-        i32((flags >> HIT_AXIS_SHIFT) & 3u) - 1,
+        hit_axis(flags),
         info.z,
         pos.xyz,
         pos.w,
         octa16_decode(info.xy),
         is_ent,
-        select(0u, flags >> HIT_INSTANCE_SHIFT, is_ent),
+        select(0u, hit_entity_instance(flags), is_ent),
         level,
         !is_ent && (flags & HIT_REFRACTED) != 0u,
         !is_ent && (flags & HIT_UNDER_LIQUID) != 0u,
@@ -369,12 +382,12 @@ fn filter_normal(rec: HitRecord, origin: vec3<f32>) -> vec3<f32> {
 // and its per-hit lookups fold away, and the pass does the work it did before entities.
 override ENTITIES: bool = true;
 
-// An instance's word 25 is `slot | generation << 9` (`entities/instances.rs`,
-// INSTANCE_SLOT_BITS); the hit record keeps its low ENTITY_RECORD_BITS: the slot and the
-// generation's low bit, which differs between two consecutive frames whenever the slot's
+// An instance's word 25 is `slot | generation << 11` (`entities/instances.rs`,
+// INSTANCE_SLOT_BITS); the hit record keeps its low ENTITY_RECORD_BITS (12): the 11-bit slot
+// and the generation's low bit, which differs between two consecutive frames whenever the slot's
 // occupant changed. A reader of the instance's words masks the slot out with ENTITY_SLOT_MASK.
-const ENTITY_SLOT_MASK: u32 = 511u;
-const ENTITY_RECORD_BITS: u32 = 10u;
+const ENTITY_SLOT_MASK: u32 = 2047u;
+const ENTITY_RECORD_BITS: u32 = 12u;
 
 fn entity_f(w: u32) -> f32 {
     return bitcast<f32>(entity_data[w]);

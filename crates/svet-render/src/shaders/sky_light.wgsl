@@ -324,11 +324,16 @@ fn sky_ray_voxels() -> f32 {
 // The sky rays' normal (xyz) and lift (w) at hit `rec` with shadow normal `ns`, the bake's
 // at every distance (light.wgsl's `sky_ray`): a world cube face at level 0 takes its voxel's
 // 27-count gradient normal (`ns` where it vanishes) and LIFT, whatever the normal mode and the
-// far normal's weight; a clip level's hit its clip normal (`rec.n`) and LIFT; an entity's hit
-// `rec.n` and no lift, and so does every hit under LIGHTING_HOOK_NO_STAIR.
+// far normal's weight; a clip level's hit its clip normal (`rec.n`) and LIFT; an entity hit
+// takes `rec.n` with downward `z` reflected above the horizon (`abs(rec.n.z)`) and no lift so
+// downward soffits measure outdoor sky openness for ground-reflected ambient light instead of
+// returning 0 unconditionally; non-face world hits and LIGHTING_HOOK_NO_STAIR take `rec.n` and
+// no lift.
 fn sky_ray_frame(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
-    if (rec.entity || rec.axis < 0
-        || (params.lighting & LIGHTING_HOOK_NO_STAIR) != 0u) {
+    if (rec.entity) {
+        return vec4<f32>(vec3<f32>(rec.n.x, rec.n.y, abs(rec.n.z)), 0.0);
+    }
+    if (rec.axis < 0 || (params.lighting & LIGHTING_HOOK_NO_STAIR) != 0u) {
         return vec4<f32>(rec.n, 0.0);
     }
     if (rec.level > 0u) {
@@ -351,6 +356,7 @@ fn sky_visibility_sample(rec: HitRecord, ns: vec3<f32>, px: vec2<u32>) -> f32 {
         return 0.0;
     }
     let fr = sky_ray_frame(rec, ns);
+    skip_entity_sky = rec.entity && rec.n.z < 0.0;
     var open = 0.0;
     for (var i = 0u; i < count; i++) {
         open += sky_ray(
@@ -366,5 +372,6 @@ fn sky_visibility_sample(rec: HitRecord, ns: vec3<f32>, px: vec2<u32>) -> f32 {
             (params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) != 0u,
         );
     }
+    skip_entity_sky = false;
     return open / f32(count);
 }

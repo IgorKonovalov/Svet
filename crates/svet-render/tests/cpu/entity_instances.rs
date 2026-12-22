@@ -116,11 +116,12 @@ fn an_entity_keeps_its_slots_when_another_is_removed() {
     assert_eq!(r.inst.entities_drawn(), 4);
 }
 
-/// Plan 0077 Phase 6 (ADR-0074): the marks words follow the runs. Two entities of 4 and 2
-/// parts, the second marked: each slot's owner word is its run's first slot with the live bit
-/// (512); the second's slots carry the outline bit (1024), the tint 0.35 as 89 from bit 11 and
-/// the colour's bytes; a free slot's words are 0. Removing the first and adding a 3-part
-/// entity in its place moves no mark; clearing the marks leaves the owners alone.
+/// Plan 0077 Phase 6 (ADR-0074, updated in Plan 0172 for 2048 slots): the marks words follow
+/// the runs. Two entities of 4 and 2 parts, the second marked: each slot's owner word is its
+/// run's first slot with the live bit (2048); the second's slots carry the outline bit (4096),
+/// the tint 0.35 as 89 from bit 13 and the colour's bytes; a free slot's words are 0. Removing
+/// the first and adding a 3-part entity in its place moves no mark; clearing the marks leaves
+/// the owners alone.
 #[test]
 fn the_marks_follow_the_runs() {
     let mut r = Rig::new();
@@ -137,10 +138,10 @@ fn the_marks_follow_the_runs() {
         let w = r.inst.mark_words();
         [w[2 * s], w[2 * s + 1]]
     };
-    let marked = [4 | 512 | 1024 | 89 << 11, 89 | 166 << 8 | 255 << 16];
-    assert_eq!(r.inst.mark_words().len(), 1024);
+    let marked = [4 | 2048 | 4096 | 89 << 13, 89 | 166 << 8 | 255 << 16];
+    assert_eq!(r.inst.mark_words().len(), 4096);
     for s in 0..4 {
-        assert_eq!(words(&r, s), [512, 0], "slot {s}");
+        assert_eq!(words(&r, s), [2048, 0], "slot {s}");
     }
     for s in 4..6 {
         assert_eq!(words(&r, s), marked, "slot {s}");
@@ -150,27 +151,27 @@ fn the_marks_follow_the_runs() {
     let c = r.place(&parts(3, 1), 20);
     r.write();
     assert_eq!(r.run(c), (0, 3));
-    assert_eq!(words(&r, 0), [512, 0]);
+    assert_eq!(words(&r, 0), [2048, 0]);
     assert_eq!(words(&r, 3), [0, 0]);
     assert_eq!((words(&r, 4), words(&r, 5)), (marked, marked));
     r.inst.set_marks(&[]);
-    assert_eq!((words(&r, 4), words(&r, 5)), ([4 | 512, 0], [4 | 512, 0]));
+    assert_eq!((words(&r, 4), words(&r, 5)), ([4 | 2048, 0], [4 | 2048, 0]));
 }
 
-/// Phase 3 done-when 2: 64 entities alternating 4 and 12 parts fill the 512 slots; the 32
-/// four-part ones leave and a sixteen-part entity comes in the same write, so 128 slots are
+/// Phase 3 done-when 2: 256 entities alternating 4 and 12 parts fill the 2048 slots; the 128
+/// four-part ones leave and a sixteen-part entity comes in the same write, so 512 slots are
 /// free in runs of 4: the table compacts. Nothing is over, every twelve-part entity's run moved
 /// and each of its slots' generations is one above its old slot's, the sixteen-part entity is
-/// drawn, and 33 entities hold 400 slots.
+/// drawn, and 129 entities hold 1552 slots.
 #[test]
 fn a_full_table_compacts_and_bumps_generations() {
     let mut r = Rig::new();
     let (four, twelve) = (parts(4, 1), parts(12, 1));
-    let ids: Vec<_> = (0..64)
+    let ids: Vec<_> = (0..256)
         .map(|i| r.place(if i % 2 == 0 { &four } else { &twelve }, i * 10))
         .collect();
     r.write();
-    assert_eq!(r.inst.parts_drawn(), 512);
+    assert_eq!(r.inst.parts_drawn(), 2048);
     assert_eq!(r.inst.entities_over_cap(), 0);
     let before: Vec<_> = ids
         .iter()
@@ -181,17 +182,17 @@ fn a_full_table_compacts_and_bumps_generations() {
     for &id in ids.iter().step_by(2) {
         r.remove(id);
     }
-    let sixteen = r.place(&parts(16, 1), 700);
+    let sixteen = r.place(&parts(16, 1), 3000);
     r.write();
     assert_eq!(r.inst.entities_over_cap(), 0);
-    assert_eq!((r.inst.entities_drawn(), r.inst.parts_drawn()), (33, 400));
+    assert_eq!((r.inst.entities_drawn(), r.inst.parts_drawn()), (129, 1552));
     for (&id, (run, gens)) in ids.iter().skip(1).step_by(2).zip(&before) {
         assert_ne!(r.run(id), *run, "{id:?} moved");
         let rose: Vec<u32> = gens.iter().map(|g| g + 1).collect();
         assert_eq!(r.generations(id), rose, "{id:?}");
     }
-    assert_eq!(r.run(sixteen), (384, 16));
-    assert_eq!(r.inst.instance_words().len(), 400 * 32);
+    assert_eq!(r.run(sixteen), (1536, 16));
+    assert_eq!(r.inst.instance_words().len(), 1552 * 32);
 }
 
 /// Phase 3 done-when 3: `replace` with a model of the same part count keeps the entity's id,

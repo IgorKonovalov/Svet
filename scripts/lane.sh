@@ -139,10 +139,13 @@ case "$cmd" in
 
     echo "lane.sh: phase (lanes=$nlanes -> jobs=$jobs mem=$mem)" >&2
     run_cmd cargo fmt --all --check
-    lane_run node scripts/test-changed.mjs --clippy "${since_flags[@]}"
-    lane_run node scripts/test-changed.mjs --profile quick "${since_flags[@]}"
+    lane_run node scripts/test-changed.mjs --clippy ${since_flags[@]+"${since_flags[@]}"}
+    lane_run node scripts/test-changed.mjs --profile quick ${since_flags[@]+"${since_flags[@]}"}
 
-    mapfile -t doc_crates < <(changed_doc_crates "$since")
+    doc_crates=()
+    while IFS= read -r crate; do
+      [ -n "$crate" ] && doc_crates+=("$crate")
+    done < <(changed_doc_crates "$since")
     if [ "${#doc_crates[@]}" -gt 0 ]; then
       doc_args=()
       for c in "${doc_crates[@]}"; do doc_args+=(-p "$c"); done
@@ -155,7 +158,7 @@ case "$cmd" in
       if [ -n "$ref_dir" ] && [ -x "$ref_dir/lane-check.sh" ]; then
         run_cmd "$ref_dir/lane-check.sh" "$jobs" "$mem" "$gpu_bins"
       else
-        lane_run node scripts/test-changed.mjs --adapter rtx --profile gpu --binaries "$gpu_bins" "${since_flags[@]}"
+        lane_run node scripts/test-changed.mjs --adapter rtx --profile gpu --binaries "$gpu_bins" ${since_flags[@]+"${since_flags[@]}"}
       fi
     fi
     ;;

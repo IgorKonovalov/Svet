@@ -449,7 +449,8 @@ fn a_reused_pool_slot_shows_the_new_model_and_the_old_frame_the_old() {
     );
 }
 
-/// The hit records' instance field (flags bits 6..15) at pixel `i`, when it is an entity hit.
+/// The hit records' 12-bit instance field (bits 6..15 + bits 3..4, ADR-0127) at pixel `i`,
+/// when it is an entity hit.
 fn instance_field(rig: &Rig, i: usize) -> Option<u16> {
     let rec = svet_render::debug::read_rgba16u(
         &rig.device,
@@ -457,7 +458,7 @@ fn instance_field(rig: &Rig, i: usize) -> Option<u16> {
         svet_render::debug::hit_records(&rig.frame),
     );
     let f = rec[i][3];
-    (f & 1 != 0 && f & 32 != 0).then_some(f >> 6)
+    (f & 1 != 0 && f & 32 != 0).then_some(((f >> 6) & 0x3FF) | (((f >> 3) & 3) << 10))
 }
 
 /// The temporal pass's accumulated direct part's luminance at pixel `i`.
@@ -537,8 +538,8 @@ fn history_does_not_cross_a_reused_instance_slot() {
     let after = instance_field(&rig, px).expect("B at the pixel");
     println!("B's top: {dark}; the instance field {before:#x} then {after:#x}");
     assert!(dark < 0.02 * 9.40, "B's top reads {dark}");
-    assert_eq!(before & 511, after & 511, "the same slot");
-    assert_ne!(before >> 9, after >> 9, "the other generation bit");
+    assert_eq!(before & 2047, after & 2047, "the same slot");
+    assert_ne!(before >> 11, after >> 11, "the other generation bit");
     assert_eq!(
         rig.frame.entity_mirror().instances().run_of(ib),
         Some((0, 2))
@@ -697,7 +698,7 @@ fn a_reload_keeps_the_picture_steady() {
     );
     let slot = |i: usize| {
         let f = rec[i][3];
-        (f & 1 != 0 && f & 32 != 0).then_some((f >> 6) & 511)
+        (f & 1 != 0 && f & 32 != 0).then_some((((f >> 6) & 0x3FF) | (((f >> 3) & 3) << 10)) & 2047)
     };
     let changed = differing(&n1, &n2, 1);
     let torso = changed.iter().filter(|&&i| slot(i) == Some(0)).count();

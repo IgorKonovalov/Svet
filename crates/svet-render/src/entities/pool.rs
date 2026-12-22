@@ -254,55 +254,154 @@ impl VolumePool {
     }
 }
 
-/// The words of `prefab` as a pool volume, or the part's refusal.
+/// Words per non-empty `4^3` block: 2 occupancy words (64 bits) + 16 palette-byte words (64 B).
+pub(crate) const BLOCK_WORDS: usize = 18;
+
+/// Exact byte footprint [`volume_words`] allocates for `prefab` (empty `4^3` blocks take 0 B).
+pub(crate) fn volume_bytes(prefab: &Prefab) -> u64 {
+    let size = prefab.size();
+    let blocks = size.map(|s| s.div_ceil(4));
+    let nb = (blocks[0] * blocks[1] * blocks[2]) as usize;
+    let blk_words = nb.div_ceil(32);
+    let mut non_empty = 0usize;
+    for bz in 0..blocks[2] {
+        let z0 = bz * 4;
+        let z1 = (z0 + 4).min(size[2]);
+        for by in 0..blocks[1] {
+            let y0 = by * 4;
+            let y1 = (y0 + 4).min(size[1]);
+            for bx in 0..blocks[0] {
+                let x0 = bx * 4;
+                let x1 = (x0 + 4).min(size[0]);
+                let mut any = false;
+                'scan: for z in z0..z1 {
+                    for y in y0..y1 {
+                        for x in x0..x1 {
+                            if prefab.get([x as i32, y as i32, z as i32]).unwrap_or(AIR) != AIR {
+                                any = true;
+                                break 'scan;
+                            }
+                        }
+                    }
+                }
+                if any {
+                    non_empty += 1;
+                }
+            }
+        }
+    }
+    let words = VOLUME_HEADER_WORDS + 2 * blk_words + non_empty * BLOCK_WORDS + PALETTE;
+    (words * 4) as u64
+}
+
+/// The words of `prefab` as a sparse `4^3`-block pool volume, or the part's refusal (ADR-0127).
+///
+/// Layout from `vol`:
+/// - `w[0..3]`: volume size `[x, y, z]` in model voxels
+/// - `w[3]`: `blk` word offset (`nb.div_ceil(32)` presence-bit words, one bit per `4^3` block)
+/// - `w[4]`: `pfx` word offset (`nb.div_ceil(32)` prefix popcount words for `blk`)
+/// - `w[5]`: `bdata` word offset (`non_empty * BLOCK_WORDS` sparse `4^3` block records)
+/// - `w[6]`: `pal` word offset (`PALETTE` material id words)
+/// - `w[7]`: `non_empty` block count
 pub(crate) fn volume_words(
     prefab: &Prefab,
     table: &MaterialTable,
     part: usize,
 ) -> Result<Vec<u32>, EntityUploadError> {
     let size = prefab.size();
-    let n = (size[0] * size[1] * size[2]) as usize;
     let blocks = size.map(|s| s.div_ceil(4));
     let nb = (blocks[0] * blocks[1] * blocks[2]) as usize;
-    let occ = VOLUME_HEADER_WORDS;
-    let blk = occ + n.div_ceil(32);
-    let idx = blk + nb.div_ceil(32);
-    let pal = idx + n.div_ceil(4);
-    let mut w = vec![0u32; pal + PALETTE];
-    w[..VOLUME_HEADER_WORDS].copy_from_slice(&[
-        size[0], size[1], size[2], occ as u32, blk as u32, idx as u32, pal as u32, 0,
-    ]);
+    let blk_words = nb.div_ceil(32);
+
+    let mut blk = vec![0u32; blk_words];
     let mut palette: Vec<u16> = Vec::new();
-    let mut i = 0usize;
-    for z in 0..size[2] {
-        for y in 0..size[1] {
-            for x in 0..size[0] {
-                let m = prefab.get([x as i32, y as i32, z as i32]).unwrap_or(AIR);
-                if m != AIR {
-                    if table.get(m).is_none() {
-                        return Err(EntityUploadError::UnknownMaterial { part, material: m });
-                    }
-                    let k = match palette.iter().position(|&p| p == m) {
-                        Some(k) => k,
-                        None => {
-                            if palette.len() == PALETTE - 1 {
-                                return Err(EntityUploadError::Palette { part });
+    let mut bdata: Vec<u32> = Vec::new();
+    let mut non_empty = 0u32;
+
+    for bz in 0..blocks[2] {
+        let z0 = bz * 4;
+        let z1 = (z0 + 4).min(size[2]);
+        for by in 0..blocks[1] {
+            let y0 = by * 4;
+            let y1 = (y0 + 4).min(size[1]);
+            for bx in 0..blocks[0] {
+                let x0 = bx * 4;
+                let x1 = (x0 + 4).min(size[0]);
+                let mut rec = [0u32; BLOCK_WORDS];
+                let mut any = false;
+                for z in z0..z1 {
+                    let lz = (z - z0) as usize;
+                    for y in y0..y1 {
+                        let ly = (y - y0) as usize;
+                        for x in x0..x1 {
+                            let m = prefab.get([x as i32, y as i32, z as i32]).unwrap_or(AIR);
+                            if m == AIR {
+                                continue;
                             }
-                            palette.push(m);
-                            palette.len() - 1
+                            if table.get(m).is_none() {
+                                return Err(EntityUploadError::UnknownMaterial {
+                                    part,
+                                    material: m,
+                                });
+                            }
+                            let k = match palette.iter().position(|&p| p == m) {
+                                Some(k) => k,
+                                None => {
+                                    if palette.len() == PALETTE - 1 {
+                                        return Err(EntityUploadError::Palette { part });
+                                    }
+                                    palette.push(m);
+                                    palette.len() - 1
+                                }
+                            };
+                            let lx = (x - x0) as usize;
+                            let local = lx | (ly << 2) | (lz << 4);
+                            rec[local >> 5] |= 1u32 << (local & 31);
+                            rec[2 + (local >> 2)] |= (k as u32) << (8 * (local & 3));
+                            any = true;
                         }
-                    };
-                    w[occ + i / 32] |= 1 << (i % 32);
-                    let b = (x / 4 + blocks[0] * (y / 4 + blocks[1] * (z / 4))) as usize;
-                    w[blk + b / 32] |= 1 << (b % 32);
-                    w[idx + i / 4] |= (k as u32) << (8 * (i % 4));
+                    }
                 }
-                i += 1;
+                if any {
+                    let b_idx = (bx + blocks[0] * (by + blocks[1] * bz)) as usize;
+                    blk[b_idx >> 5] |= 1u32 << (b_idx & 31);
+                    bdata.extend_from_slice(&rec);
+                    non_empty += 1;
+                }
             }
         }
     }
+
+    let mut pfx = vec![0u32; blk_words];
+    let mut running = 0u32;
+    for (slot, &word) in pfx.iter_mut().zip(&blk) {
+        *slot = running;
+        running += word.count_ones();
+    }
+
+    let blk_off = VOLUME_HEADER_WORDS;
+    let pfx_off = blk_off + blk_words;
+    let bdata_off = pfx_off + blk_words;
+    let pal_off = bdata_off + bdata.len();
+
+    let mut w = Vec::with_capacity(pal_off + PALETTE);
+    w.extend_from_slice(&[
+        size[0],
+        size[1],
+        size[2],
+        blk_off as u32,
+        pfx_off as u32,
+        bdata_off as u32,
+        pal_off as u32,
+        non_empty,
+    ]);
+    w.extend_from_slice(&blk);
+    w.extend_from_slice(&pfx);
+    w.extend_from_slice(&bdata);
+    let pal_start = w.len();
+    w.resize(pal_start + PALETTE, 0);
     for (k, m) in palette.iter().enumerate() {
-        w[pal + k] = u32::from(*m);
+        w[pal_start + k] = u32::from(*m);
     }
     Ok(w)
 }

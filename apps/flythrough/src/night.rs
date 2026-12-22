@@ -123,6 +123,33 @@ pub(crate) fn flip_sky_bodies(m: &mut Modes, now: f64) {
     m.banner_at = now;
 }
 
+/// The menu's `moon phase` entry (`World` page, needs sky).
+pub(crate) const MOON_PHASE: crate::toggles::Toggle = crate::toggles::Toggle {
+    press: crate::toggles::Press::Menu,
+    name: "moon phase",
+    group: crate::hud::menu::Group::World,
+    needs: Some(crate::toggles::Needs::Sky),
+    number: Some(crate::toggles::Number {
+        step: step_moon_phase,
+        range: |_, _| "0..345 deg, 15 deg a step".to_owned(),
+    }),
+    row: crate::hud::HudRow::Lighting,
+    get: moon_phase_words,
+    flip: flip_moon_phase,
+};
+
+/// The menu's `sky bodies` entry (`World` page, needs sky).
+pub(crate) const SKY_BODIES: crate::toggles::Toggle = crate::toggles::Toggle {
+    press: crate::toggles::Press::Menu,
+    name: "sky bodies",
+    group: crate::hud::menu::Group::World,
+    needs: Some(crate::toggles::Needs::Sky),
+    number: None,
+    row: crate::hud::HudRow::Lighting,
+    get: sky_bodies_words,
+    flip: flip_sky_bodies,
+};
+
 fn preset_bodies(preset: SkyBodiesPreset) -> Vec<SkyBody> {
     let comet = SkyBody {
         direction: normalize([-0.42, 0.76, 0.49]),

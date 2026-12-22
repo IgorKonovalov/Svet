@@ -25,10 +25,11 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use svet_world::layout::{Bricks, ChangeCursor, ChunkState};
 use svet_world::{
-    BRICK_EDGE, CellCoord, CoarseGrid, EditError, Fixed3, Hit, InputLog, MaterialId, Op, OpLog,
-    OpResult, Prefab, PrefabRegistry, Region, SupportSettings, VoxelCoord, World, WorldWriter,
-    log::LogEntry, prefab::PrefabCollision,
+    BRICK_EDGE, CellCoord, ChunkCoord, CoarseGrid, Dynamics, EditError, Fixed3, Hit, InputLog,
+    MaterialId, Op, OpLog, OpResult, Prefab, PrefabRegistry, Region, SupportSettings, VoxelCoord,
+    World, WorldWriter, log::LogEntry, prefab::PrefabCollision,
 };
 
 use crate::channel::Channel;
@@ -124,7 +125,15 @@ pub struct Server {
     init_error: Option<LogicError>,
     prefabs: PrefabRegistry,
     coarse: CoarseGrid,
+    /// Cursor tracking streamed chunk loads/evictions on `writer.world()` so `coarse` stays
+    /// current on streamed worlds via bounded idle batches and full drains before edits.
+    coarse_cursor: ChangeCursor,
+    /// Set when the change feed reports dropped removals during an incremental idle drain so
+    /// stale coarse chunks are swept once draining completes.
+    coarse_removals_lost: bool,
     support: Support,
+    /// Optional rigid-body dynamics handler (ADR-0127), behind a mutex only for `Sync`.
+    dynamics: Mutex<Option<Box<dyn Dynamics>>>,
     /// Set once an op or a boundary was handed a seq the op log cannot take (the counter
     /// wrapped past `u32::MAX`); see [`TickHost::takes`].
     seq_spent: bool,
@@ -163,6 +172,7 @@ struct TickHost<'a> {
     prefabs: &'a PrefabRegistry,
     coarse: &'a mut CoarseGrid,
     support: &'a Support,
+    dynamics: Option<&'a mut (dyn Dynamics + 'static)>,
     ops: &'a mut OpLog,
     clients: &'a [Box<dyn Channel + Send + Sync>],
     next_seq: &'a AtomicU32,
@@ -188,7 +198,8 @@ impl TickHost<'_> {
     /// The announcement is encoded from the op and the result in place, and only when a
     /// client is attached; the op then moves into the log.
     fn apply_seq(&mut self, seq: u32, op: Op) -> Result<OpResult, EditError> {
-        let result = op.apply(self.writer, self.prefabs);
+        let dyn_ref = self.dynamics.as_deref_mut();
+        let result = op.apply_with_dynamics(self.writer, self.prefabs, dyn_ref);
         match &result {
             Ok(r) => {
                 self.coarse.update_aabb(self.writer.world(), r.aabb());
@@ -216,7 +227,12 @@ impl TickHost<'_> {
     fn view(&self) -> WorldView<'_> {
         WorldView::new(
             self.writer.world(),
-            Some((self.coarse, &self.support.params, &self.support.anchors)),
+            Some((
+                self.coarse,
+                &self.support.params,
+                &self.support.anchors,
+                self.dynamics.is_some(),
+            )),
         )
     }
 }
@@ -280,6 +296,9 @@ fn send_all(clients: &[Box<dyn Channel + Send + Sync>], bytes: Vec<u8>) {
 const MAX_CLIENT_INPUT_BYTES_PER_TICK: usize = 256 * 1024;
 /// Total input payload budget drained across all clients in one [`Server::tick`].
 const MAX_TICK_INPUT_BYTES: usize = 1024 * 1024;
+/// Maximum change-feed entries drained per idle server tick so streamed chunks fold into
+/// `Server::coarse` incrementally without a first-dig spike while stationary ticks stay O(1).
+const IDLE_COARSE_SYNC_BATCH: usize = 64;
 
 impl Server {
     /// A server writing its world through `writer`, at tick 0 with no prefabs registered.
@@ -300,6 +319,13 @@ impl Server {
         let mut ops = OpLog::new();
         let next_seq = AtomicU32::new(0);
         let mut coarse = CoarseGrid::build(writer.world());
+        let mut coarse_cursor = ChangeCursor::new();
+        loop {
+            let ch = writer.world().changes(&mut coarse_cursor, 4096);
+            if !ch.more {
+                break;
+            }
+        }
         let support = Support::default();
         let seq_spent = {
             let mut host = TickHost {
@@ -307,6 +333,7 @@ impl Server {
                 prefabs: &prefabs,
                 coarse: &mut coarse,
                 support: &support,
+                dynamics: None,
                 ops: &mut ops,
                 clients: &[],
                 next_seq: &next_seq,
@@ -331,9 +358,38 @@ impl Server {
             init_error,
             prefabs,
             coarse,
+            coarse_cursor,
+            coarse_removals_lost: false,
             support,
+            dynamics: Mutex::new(None),
             seq_spent,
         }
+    }
+
+    /// Attaches a deterministic rigid-body [`Dynamics`] handler (such as `BodyWorld`) so
+    /// physics ops (`SpawnBody`, `Detach`, `BodyStep`, `Settle`) apply on this server.
+    pub fn with_dynamics(mut self, dynamics: Box<dyn Dynamics>) -> Self {
+        *self
+            .dynamics
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner) = Some(dynamics);
+        self
+    }
+
+    /// Mutable access to the attached [`Dynamics`] handler, if any.
+    pub fn dynamics_mut(&mut self) -> Option<&mut (dyn Dynamics + 'static)> {
+        self.dynamics
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_deref_mut()
+    }
+
+    /// Detaches and returns the attached [`Dynamics`] handler, if any.
+    pub fn take_dynamics(&mut self) -> Option<Box<dyn Dynamics>> {
+        self.dynamics
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
     }
 
     /// Sets what the support query ([`Host::unsupported`]) holds as anchored: `params`, and
@@ -448,19 +504,77 @@ impl Server {
     /// state, so [`Server::tick`] drains before calling this and [`Server::resimulate`]
     /// passes logged inputs and logged submitted ops instead. The caller has already moved
     /// `next_seq` past `boundary`.
+    /// Pulls streamed chunk loads and evictions from `writer.world()`'s change feed into
+    /// `self.coarse` so support queries see resident streamed chunks accurately. Idle ticks
+    /// drain a small bounded batch (`IDLE_COARSE_SYNC_BATCH`) to amortize streaming work; ticks
+    /// carrying inputs or submitted ops drain any remaining backlog completely.
+    fn sync_coarse_from_feed(&mut self, drain_all: bool) {
+        let world = self.writer.world();
+        let limit = if drain_all {
+            4096
+        } else {
+            IDLE_COARSE_SYNC_BATCH
+        };
+        let mut drained = false;
+        loop {
+            let ch = world.changes(&mut self.coarse_cursor, limit);
+            self.coarse_removals_lost |= ch.removals_lost;
+            for entry in ch.entries {
+                match entry.state {
+                    ChunkState::Full => {
+                        if !self.coarse.contains(entry.chunk)
+                            || matches!(entry.bricks, Bricks::WholeChunk)
+                        {
+                            self.coarse.chunk_loaded(world, entry.chunk);
+                        }
+                    }
+                    ChunkState::Lod | ChunkState::Gone => {
+                        self.coarse.chunk_evicted(entry.chunk);
+                    }
+                }
+            }
+            if !ch.more {
+                drained = true;
+                break;
+            }
+            if !drain_all {
+                break;
+            }
+        }
+        if self.coarse_removals_lost && (drain_all || drained) {
+            self.coarse_removals_lost = false;
+            let stale: Vec<ChunkCoord> = self
+                .coarse
+                .chunks()
+                .into_iter()
+                .filter(|&c| !world.store().contains(c))
+                .collect();
+            for c in stale {
+                self.coarse.chunk_evicted(c);
+            }
+        }
+    }
+
     fn step(
         &mut self,
         inputs: Vec<ClientInput>,
         pending: Vec<(u32, Op)>,
         boundary: Option<u32>,
     ) -> TickReport {
+        self.sync_coarse_from_feed(!inputs.is_empty() || !pending.is_empty());
         let tick = self.tick;
         let logic = self.logic.get_mut().unwrap_or_else(PoisonError::into_inner);
+        let dynamics = self
+            .dynamics
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_deref_mut();
         let mut host = TickHost {
             writer: &mut self.writer,
             prefabs: &self.prefabs,
             coarse: &mut self.coarse,
             support: &self.support,
+            dynamics,
             ops: &mut self.ops,
             clients: &self.clients,
             next_seq: &self.next_seq,
@@ -534,6 +648,22 @@ impl Server {
         inputs: &InputLog,
         max_tick: u64,
     ) -> Result<OpLog, ResimError> {
+        Self::resimulate_with_dynamics(writer, logic, seed, prefabs, ops, inputs, max_tick, None)
+    }
+
+    /// [`Server::resimulate`] with an optional [`Dynamics`] handler attached so sessions with
+    /// rigid-body ops (`SpawnBody`, `Detach`, `BodyStep`, `Settle`) re-simulate bit-identically.
+    #[allow(clippy::too_many_arguments)]
+    pub fn resimulate_with_dynamics(
+        writer: WorldWriter,
+        logic: Box<dyn Logic>,
+        seed: u64,
+        prefabs: &PrefabRegistry,
+        ops: &OpLog,
+        inputs: &InputLog,
+        max_tick: u64,
+        dynamics: Option<Box<dyn Dynamics>>,
+    ) -> Result<OpLog, ResimError> {
         let logged = ops.entries();
         let entries = inputs.entries();
         // Each tick below takes the run of entries at its own tick from where the last one
@@ -557,6 +687,9 @@ impl Server {
             return Err(ResimError::TickLimit { tick, limit });
         }
         let mut server = Self::with_prefabs(writer, prefabs.clone(), logic, seed);
+        if let Some(d) = dynamics {
+            server = server.with_dynamics(d);
+        }
         let (mut i, mut j) = (0, 0);
         while last.is_some_and(|last| server.tick <= last) {
             let tick = server.tick;

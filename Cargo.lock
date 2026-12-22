@@ -1175,6 +1175,7 @@ dependencies = [
  "svet-audio",
  "svet-entity",
  "svet-net",
+ "svet-physics",
  "svet-render",
  "svet-runtime",
  "svet-script-wasm",
@@ -3421,6 +3422,7 @@ dependencies = [
  "svet-assets",
  "svet-audio",
  "svet-net",
+ "svet-physics",
  "svet-sim",
  "svet-world",
 ]
@@ -3455,6 +3457,18 @@ version = "0.99.0"
 dependencies = [
  "criterion",
  "svet-net",
+ "svet-world",
+]
+
+[[package]]
+name = "svet-physics"
+version = "0.99.0"
+dependencies = [
+ "criterion",
+ "svet-audio",
+ "svet-entity",
+ "svet-net",
+ "svet-sim",
  "svet-world",
 ]
 

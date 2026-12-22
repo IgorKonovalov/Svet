@@ -2,6 +2,11 @@
 
 GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0110`, `0158`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
+## 300+ rigid-body / entity scaling: SAH BVH, per-brick `WorldBox` cache and off-thread solver (owner, 2026-12-21, window 0172)
+
+Owner observed frame lag appearing past `300+` live rigid bodies in Plan `0172`'s window (`MAX_ENTITIES = 512`; persistent `Prop` bodies never auto-settle while `Debris` settles at `128`). Three scaling levers identified: (1) `EntityMirror` builds a centroid median-split BVH walked up to `3x`/pixel (`hit`, `sun_visibility_3d`, `sky_ray`), causing wide leaf AABB overlap in dense `300+`-body piles — switch CPU build to binned SAH, cap `entity_march` reach on secondary `sky_ray`s, frustum/distance-cull sleeping distant props, and add swept sun-shadow caster culling (rejecting off-screen entities whose AABB swept away from the sun down to the shadow floor misses the camera frustum, per `corporateshark/lightweightvk_ai` `cd825b6`); (2) `svet-physics::collect_world_boxes` re-extracts and greedy-merges `Brick::Full` masks per awake body each tick without caching per `(ChunkCoord, slot, gen)`; (3) `Server::tick` runs synchronously on the render thread (`TICK_CAP = 4` catch-up amplification).
+**Pick up:** dedicated physics/entity scaling pass alongside or right after [Plan 0184](../plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) / Physics Slice 2.
+
 ## Portable on the baseline iGPU misses its 33.3 ms line while the view loads (RENOIR, 2026-12-16, updated 2026-12-19)
 
 Post-0143/0144/0149 RENOIR night batch (`f42e3c63`, `Portable` `1280x720 --settle-far --frames 600`, uncapped): settled wall p50 **meets** `33.3 ms` in both forest (`25.17 ms`, GPU sum `21.68 ms`: `far raster` `11.09`, `hit` `3.30`, `temporal` `2.28`) and ruins (`22.79 ms`, GPU sum `19.41 ms`: `far raster` `5.09`, `hit` `4.78`, `temporal` `3.27`), and ruins `while in view waits` meets at `31.57 ms`. Still open: forest tier-2 `in view` refinement (`36.65 ms` wall p50: CPU `8.79` + Portable `6.0 ms` bake drain slice + `far raster` `11.09 ms`) and an un-pre-rolled quiet `--path outdoor` flight re-read after Plans `0151`, `0156` and `0161`.

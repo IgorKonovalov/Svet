@@ -28,6 +28,11 @@ fn sky_open_irradiance_in(e: array<vec4<f32>, 6>, dir: u32) -> vec3<f32> {
     return a[dir].xyz * select(2.0, 1.0, dir == 5u);
 }
 
+// Ground-reflected skylight share of mean horizontal `E_sky` on downward-facing (`-Z`) entity
+// faces: matches adjacent shaded world overhangs (whose `gradient27_normal` tilts horizontally
+// under `LIGHTING_SKY_SMOOTHED`) while staying 0 in caves where `pair_x == 0` or `!sky_on()`.
+const ENTITY_GROUND_BOUNCE: f32 = 0.35;
+
 // The sky's irradiance above the horizon about shading normal `n` (`sky_open_irradiance_in` of
 // the directions `n` leans toward, mixed by `n_a^2`): a face's own direction's for an axis
 // normal.
@@ -42,16 +47,45 @@ fn sky_open_by_normal_in(e: array<vec4<f32>, 6>, n: vec3<f32>) -> vec3<f32> {
     return s / max(weight, 1e-6);
 }
 
+// `sky_open_by_normal_in` for an entity hit (`entity` true) or world hit (`entity` false).
+// World hits and upward/vertical entity faces (`n.z >= 0.0`) return `sky_open_by_normal_in`
+// unchanged. On downward-facing entity faces (`n.z < 0.0`), `sky_ray_frame` reflects `n.z`
+// across the horizon so `sky_ray` yields open-sky expectation `0.5 * (1 - n.z)`; dividing the
+// horizontal lobe by `(1 - n.z)` preserves continuity at `n.z == 0` while the `-Z` lobe takes
+// `ENTITY_GROUND_BOUNCE` times the mean horizontal `E_sky`.
+fn sky_open_by_normal_for(e: array<vec4<f32>, 6>, n: vec3<f32>, entity: bool) -> vec3<f32> {
+    if (!entity || n.z >= 0.0) {
+        return sky_open_by_normal_in(e, n);
+    }
+    let wx = n.x * n.x;
+    let wy = n.y * n.y;
+    let wz = n.z * n.z;
+    let horiz = sky_open_irradiance_in(e, select(0u, 1u, n.x > 0.0)) * wx
+        + sky_open_irradiance_in(e, select(2u, 3u, n.y > 0.0)) * wy;
+    let ground = ENTITY_GROUND_BOUNCE * 0.25 * (e[0].xyz + e[1].xyz + e[2].xyz + e[3].xyz);
+    return (horiz / (1.0 - n.z) + ground * wz) / max(wx + wy + wz, 1e-6);
+}
+
 // The pair's sky term at a lighting pixel (ADR-0070): the visibility pair's long mean `pair_x`
 // times the sky's open irradiance about `n`, pre-exposed, where this frame's visibility sample
 // `vis_a` says the sky ray was cast; 0 elsewhere and with no sky. The direct part does not
 // carry it: the filter's input and the composite's unfiltered sum add it each frame, so the
 // pair is the term's only history.
-fn sky_pair_term(e: array<vec4<f32>, 6>, pair_x: f32, vis_a: f32, n: vec3<f32>) -> vec3<f32> {
+fn sky_pair_term_for(
+    e: array<vec4<f32>, 6>,
+    pair_x: f32,
+    vis_a: f32,
+    n: vec3<f32>,
+    entity: bool,
+) -> vec3<f32> {
     if (vis_a <= 0.5 || !sky_on()) {
         return vec3<f32>(0.0);
     }
-    return pair_x * sky_open_by_normal_in(e, n) * exposure_now();
+    return pair_x * sky_open_by_normal_for(e, n, entity) * exposure_now();
+}
+
+fn sky_pair_term(e: array<vec4<f32>, 6>, pair_x: f32, vis_a: f32, n: vec3<f32>) -> vec3<f32> {
+    return sky_pair_term_for(e, pair_x, vis_a, n, false);
 }
 
 // World position `p` in voxels to metres above the planet's surface.

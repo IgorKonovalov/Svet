@@ -650,6 +650,26 @@ Phase 5, 2026-12-21) and verified by `svet-render::gpu_liquid::dry_worlds_keep_z
   load `4.95–5.80`: loaded, indicative), `castle: placed in 0 ms` with process peak RSS
   `2,292 MiB` (`--trees none`) and `2,412 MiB` (default sparse trees) vs `1,957 MiB` bare hills.
 
+## Sparse `4^3`-block `EntityMirror` (`512` bodies / `2048` parts, Plan 0172, ADR-0127)
+
+Measured on ROG Zephyrus G15 GA503QS (RTX 3080 Laptop 8 GB & llvmpipe, Plan 0172 Phase 4 over
+`87611731`, 2026-12-21) and verified by `svet_render::entities::tests::sparse_volume_bytes_skip_empty_blocks`
+and `gpu_entities::sparse_pool::sparse_300_bodies_match_reference_hits_outlines_motion_and_sun_shadows`:
+
+- **Reserved `EntityMirror` VRAM (`EntityMirror::bytes()`):** **`33,849,344 B` (`32.28 MiB`)** =
+  `32,768 B` BVH tree (`1024` nodes) + `262,144 B` instances (`2048 x 128 B`) + `33,554,432 B`
+  (`32 MiB`) `VolumePool` (**`+24.21 MiB`** over the old `8,458,240 B` / `8 MiB` `64`-body /
+  `512`-part mirror).
+- **G-buffer `hit_info`:** **`+0 B`** — stays `Rgba16Uint` (`12`-bit entity instance record packed
+  into `bits 6..15` + `bits 3..4` when `HIT_ENTITY` is set, disjoint from `HIT_REFRACTED` /
+  `HIT_UNDER_LIQUID`).
+- **Sparse `4^3`-block `VolumePool` occupancy:** empty `4^3` blocks allocate `0 B` (`18` words =
+  `72 B` per non-empty `4^3` block: `2` occupancy words + `16` palette-byte words). A hollow
+  `64^3` wireframe allocates **`14,752 B`** vs **`296,480 B`** dense (**`4.98 %`**, `< 25 %` bar);
+  an empty `16^3` part takes `1,072 B`; the 14-part `spider` rig takes `101,144 B` (`102/32768 KB`).
+- **Cave Floor 1080p `frame targets` (`live/p4-entities-abba/`):** **`548,763,892 B` (`523.34 MiB`,
+  `36.6 %` of §3's 1.5 GB budget)**.
+
 ## Night sky 1: star catalogue and night uniform VRAM (Plan 0037)
 
 Read via `Frame::frame_bytes()` on ROG Zephyrus G15 GA503QS (RTX 3080 Laptop 8 GB, Floor 1080p

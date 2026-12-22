@@ -2241,6 +2241,28 @@ submerged looking up `45 deg` (Snell's window + TIR split screen) holds `8.475 m
 (`--source ruins --shot lake --time 12:00`, `Sky` reflection) is queued in `.git/svet-night-queue`
 for the post-merge night batch.
 
+## Sparse `EntityMirror` (`512` bodies / `2048` parts, Plan 0172)
+
+Interleaved 2-pair ABBA (`0`, `36`, `256` entities; `live/p4-entities-abba/`, 6 RTX cells done,
+0 failed/void, 3 RADV cells queued), release with `--features profiler` (Plan 0172 Phase 4 over
+`87611731`), ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, 30-frame warmup),
+`1920 x 1080`, `--profile floor --frames 180 --entities N --profiler-dump` (streamed cave),
+exclusive perf lock, 1-minute load `5.04-8.75` (loaded: indicative; 2026-12-21). Full log:
+[`docs/plans/logs/0172.md`](../plans/logs/0172.md).
+
+| `--entities N` (a / b) | drawn entities / parts | `gpu:hit` (ms) | `gpu:light` (ms) | `gpu frame` median 30 (ms) | `march GPU` p50 (ms) | `frame CPU` p50 (ms) |
+|---|---|---|---|---|---|---|
+| `0` (`a / b`) | `0/512`, `0/2048` | `0.496 / 0.545` (mean **0.521**) | `0.117 / 0.126` | `2.576 / 2.677` (**2.627**) | `2.576 / 2.771` (**2.674**) | `7.807 / 6.519` |
+| `36` (`a / b`) | `37/512`, `505/2048` (`over 0`) | `4.427 / 4.429` (mean **4.428**) | `0.086 / 0.087` | `6.668 / 6.718` (**6.693**) | `6.684 / 7.159` (**6.922**) | `13.642 / 12.281` |
+| `256` (`a / b`) | `147/512`, `2045/2048` (`over 110`) | `18.029 / 14.856` (mean **16.443**) | `0.114 / 0.097` | `20.790 / 17.338` (**19.064**) | `22.902 / 18.610` (**20.756**) | `41.134 / 36.334` |
+
+`--entities N` spawns `spider` (14 parts, `101 KiB` sparse pool) on a 3 m ring: `36` spiders now
+fit with `0` overflow (`505/2048` parts vs old `512` cap) and hold `march GPU` p50 `6.922 ms`
+(`<= 16.6 ms`); `256` spiders saturate `2045/2048` overlapping parts on the 3 m ring, and
+`profile-top.mjs` shows `walkers: move` CPU (`+30.133 ms`), `gpu:hit` (`+19.328 ms`) and
+`entities: feed` (`+2.502 ms`) dominate. RADV RENOIR `Portable` 720p (`0`, `36`, `256`) is queued
+in `.git/svet-night-queue` for the post-merge night batch.
+
 ## Night sky 1: stars, Milky Way, moon phases and tint (Plan 0037)
 
 Interleaved 2-pair ABBA (`main` `c83e1c38` vs `plan-0037` Phase 5 tip, 16 RTX cells across 4

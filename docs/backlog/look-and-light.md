@@ -9,7 +9,7 @@ In window `0154` Run 3 (`--source ruins --time 17:15 --aerial 50`, still `~/Work
 
 ## Far-field contact GTAO with plane-distance bilateral filter (owner, 2026-12-19)
 
-From the 2026-12-19 teardown of `scallyw4g/bonsai` (`shaders/Ao.fragmentshader`, `Lighting.fragmentshader` `FilterAmbientOcclusion`): horizon-based screen-space GTAO over the hit buffer, filtered by a `4x4` bilateral kernel weighted by `dot(N, Ns)^16` and plane distance `|dot(Delta, N)| / (2 * PixelFootprint)` so 90-degree voxel corners stay crisp. Gated to far or unbaked pixels past `r_full`, it adds canyon crevice grounding with zero `svet-world` or `LightStore` changes.
+From the 2026-12-19 teardown of `scallyw4g/bonsai` (`shaders/Ao.fragmentshader`, `Lighting.fragmentshader` `FilterAmbientOcclusion`): horizon-based screen-space GTAO over the hit buffer, filtered by a `4x4` bilateral kernel weighted by `dot(N, Ns)^16` and plane distance `|dot(Delta, N)| / (2 * PixelFootprint)` so 90-degree voxel corners stay crisp. Gated to far or unbaked pixels past `r_full`, it adds canyon crevice grounding with zero `svet-world` or `LightStore` changes; evaluate half-res (`2x2`) AO with a `3x3` depth-weighted bilateral upsample (cut SSAO `1.60 -> 0.55 ms` at near-identical quality in `corporateshark/lightweightvk_ai` `3171f15`).
 **Pick up:** after [Plan 0156](../plans/done/0156-unified-3d-sun-walk-and-static-normals.md) lands, if far cliffs still want stronger local crevice grounding.
 
 ## Projected world-space decals without material-row multiplication (owner, 2026-12-19)

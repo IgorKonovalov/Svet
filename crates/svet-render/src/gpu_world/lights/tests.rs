@@ -808,3 +808,232 @@ fn chunk_lights_caches_samples_total_and_power() {
     assert_eq!(cl.total, 0);
     assert!(!cl.clear_bricks());
 }
+
+/// A forgotten-but-not-yet-freed span acts as a non-evictable barrier in `Ranges`:
+/// `find_eviction_window` never assumes a forgotten gap will coalesce with adjacent victims or
+/// allow `high` to drop into headroom, so `place` either chooses another valid window or refuses
+/// cleanly without panicking.
+#[test]
+fn forgotten_span_cannot_be_coalesced_across_by_eviction_window() {
+    let focus = ChunkCoord([0; 3]);
+    let mut r = Ranges::new(256);
+    let mut st = SyncStats::default();
+    let mut ev = Vec::new();
+    let a = ChunkCoord([10, 0, 0]);
+    let b = ChunkCoord([11, 0, 0]);
+    let c = ChunkCoord([12, 0, 0]);
+    let d = ChunkCoord([13, 0, 0]);
+    assert_eq!(
+        r.place(a, 64, 100, focus, &mut ev, &mut st),
+        PlaceOutcome::Placed(0)
+    );
+    assert_eq!(
+        r.place(b, 64, 121, focus, &mut ev, &mut st),
+        PlaceOutcome::Placed(64)
+    );
+    assert_eq!(
+        r.place(c, 64, 144, focus, &mut ev, &mut st),
+        PlaceOutcome::Placed(128)
+    );
+    assert_eq!(
+        r.place(d, 32, 169, focus, &mut ev, &mut st),
+        PlaceOutcome::Placed(192)
+    );
+    assert_eq!(r.high(), 224);
+
+    // Forget `b` ([64..128)) and `d` ([192..224)) without calling `free_range` yet.
+    // `b` splits `a` and `c`, and `d` pins `high` at 224 (blocking headroom [224..256)).
+    let rb = r.forget(b).unwrap();
+    let rd = r.forget(d).unwrap();
+    assert_eq!(r.pending_free_ranges(), [(64, 64), (192, 32)]);
+
+    // Placing 128 samples cannot coalesce across `b` or lower `high` past `d`, so it must refuse.
+    let incoming = ChunkCoord([1, 0, 0]);
+    assert_eq!(
+        r.place(incoming, 128, 1, focus, &mut ev, &mut st),
+        PlaceOutcome::Refused { any_far: true }
+    );
+    assert!(ev.is_empty());
+
+    // Placing 96 samples also refuses because neither `[0..64)` nor `[128..192)` holds 96.
+    assert_eq!(
+        r.place(incoming, 96, 1, focus, &mut ev, &mut st),
+        PlaceOutcome::Refused { any_far: true }
+    );
+    assert!(ev.is_empty());
+
+    // Once `d` is freed, `c` ([128..192)) + headroom ([192..256)) gives 128 samples cleanly.
+    r.free_range((rd.start, rd.cap));
+    assert_eq!(r.high(), 192);
+    assert_eq!(
+        r.place(incoming, 128, 1, focus, &mut ev, &mut st),
+        PlaceOutcome::Placed(128)
+    );
+    assert_eq!(ev.len(), 1);
+    assert_eq!(ev[0].0, c);
+
+    // Freeing `b` returns [64..128) cleanly and preserves the exact partition.
+    r.free_range((rb.start, rb.cap));
+    assert_eq!(r.pending_free_ranges(), []);
+    assert_eq!(r.free_ranges(), [(64, 64)]);
+    assert_eq!(r.high(), 256);
+}
+
+/// Checks that `r`'s placed ranges, pending-free ranges, free ranges and headroom form a
+/// strictly disjoint exact partition of `[0..samples)` with no adjacent free runs and no free
+/// run touching `high`.
+fn assert_ranges_partition(r: &Ranges, samples: u32, step: usize) {
+    let mut occupied: Vec<(u32, u32)> = r
+        .placed_ranges()
+        .map(|(_, (s, _, cap))| (s, cap))
+        .filter(|&(_, cap)| cap > 0)
+        .chain(r.pending_free_ranges())
+        .collect();
+    occupied.sort_unstable();
+    let free = r.free_ranges();
+    assert!(
+        free.windows(2).all(|w| w[0].0 + w[0].1 < w[1].0),
+        "step {step}: adjacent or overlapping free runs: {free:?}"
+    );
+    if let Some(&(s, l)) = free.last() {
+        assert!(
+            s + l < r.high(),
+            "step {step}: free run touches high ({}): {free:?}",
+            r.high()
+        );
+    }
+    let mut all: Vec<(u32, u32)> = occupied.into_iter().chain(free.iter().copied()).collect();
+    all.sort_unstable();
+    let mut cursor = 0u32;
+    for (s, l) in all {
+        assert_eq!(s, cursor, "step {step}: gap or overlap before ({s}, {l})");
+        cursor = s + l;
+    }
+    assert_eq!(
+        cursor,
+        r.high(),
+        "step {step}: partition does not end at high"
+    );
+    assert!(r.high() <= samples, "step {step}: high exceeds samples");
+    let free_sum: u64 = free.iter().map(|&(_, l)| u64::from(l)).sum();
+    assert_eq!(
+        r.free_samples(),
+        free_sum,
+        "step {step}: free_samples mismatch"
+    );
+}
+
+/// 10 000-step deterministic property test interleaving `forget`, `place` (while forgotten
+/// ranges remain unfreed), deferred `free_range` in mixed orders, and `release`: indexed and
+/// linear scans match at every step, zero panics occur, and the buffer partition invariant holds.
+#[test]
+fn place_with_pending_forgotten_spans_never_panics_and_matches_linear_scan() {
+    const SAMPLES: u32 = 4_096;
+    let mut idx = Ranges::new(SAMPLES);
+    let mut lin = Ranges::new(SAMPLES);
+    lin.linear = true;
+    let mut pending: Vec<(u32, u32)> = Vec::new();
+    let mut st_idx = SyncStats::default();
+    let mut st_lin = SyncStats::default();
+    let mut seed = 0xCAFE_BABE_1234_5678u64;
+    let mut rand = move |m: u64| {
+        seed = seed
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (seed >> 33) % m
+    };
+    let mut placed_while_pending = 0u64;
+    let mut evicted_while_pending = 0u64;
+    let mut refused_while_pending = 0u64;
+
+    for step in 0..10_000usize {
+        let focus = ChunkCoord([(step / 50) as i32, 0, 0]);
+        let action = rand(100);
+        if action < 20 && !pending.is_empty() {
+            // Drain one or all pending-free spans in random order.
+            if rand(4) == 0 {
+                for r in pending.drain(..) {
+                    idx.free_range(r);
+                    lin.free_range(r);
+                }
+            } else {
+                let k = rand(pending.len() as u64) as usize;
+                let r = pending.swap_remove(k);
+                idx.free_range(r);
+                lin.free_range(r);
+            }
+        } else if action < 42 {
+            // Forget an existing placed chunk without freeing its span yet.
+            let mut coords: Vec<ChunkCoord> = idx.placed_coords().collect();
+            if !coords.is_empty() {
+                coords.sort_unstable_by_key(|c| c.0);
+                let c = coords[rand(coords.len() as u64) as usize];
+                let ri = idx.forget(c);
+                let rl = lin.forget(c);
+                assert_eq!(ri, rl, "step {step}");
+                if let Some(rel) = ri {
+                    pending.push((rel.start, rel.cap));
+                }
+            }
+        } else if action < 55 {
+            // Release a placed chunk immediately.
+            let mut coords: Vec<ChunkCoord> = idx.placed_coords().collect();
+            if !coords.is_empty() {
+                coords.sort_unstable_by_key(|c| c.0);
+                let c = coords[rand(coords.len() as u64) as usize];
+                assert_eq!(idx.release(c), lin.release(c), "step {step}");
+            }
+        } else {
+            // Place a chunk (including large chunks that force multi-victim 1D windows).
+            let c = ChunkCoord([
+                focus.0[0] + rand(15) as i32 - 7,
+                rand(3) as i32 - 1,
+                rand(15) as i32 - 7,
+            ]);
+            if idx.get(c).is_some() {
+                assert_eq!(idx.release(c), lin.release(c), "step {step}");
+            }
+            let n = if rand(5) == 0 {
+                256 + rand(1_024) as u32
+            } else {
+                16 + rand(256) as u32
+            };
+            let d2 = c.distance2(focus);
+            let mut ev_idx = Vec::new();
+            let mut ev_lin = Vec::new();
+            let oi = idx.place(c, n, d2, focus, &mut ev_idx, &mut st_idx);
+            let ol = lin.place(c, n, d2, focus, &mut ev_lin, &mut st_lin);
+            assert_eq!(oi, ol, "step {step}");
+            assert_eq!(ev_idx, ev_lin, "step {step}");
+            if !pending.is_empty() {
+                match oi {
+                    PlaceOutcome::Placed(_) => {
+                        placed_while_pending += 1;
+                        evicted_while_pending += ev_idx.len() as u64;
+                    }
+                    PlaceOutcome::Refused { .. } => refused_while_pending += 1,
+                }
+            }
+        }
+
+        assert_ranges_partition(&idx, SAMPLES, step);
+        assert_eq!(idx.high(), lin.high(), "step {step}");
+        assert_eq!(idx.free_ranges(), lin.free_ranges(), "step {step}");
+        assert_eq!(
+            idx.pending_free_ranges(),
+            lin.pending_free_ranges(),
+            "step {step}"
+        );
+    }
+
+    for r in pending.drain(..) {
+        idx.free_range(r);
+        lin.free_range(r);
+    }
+    assert_ranges_partition(&idx, SAMPLES, 10_000);
+    assert!(idx.pending_free_ranges().is_empty());
+    assert!(
+        placed_while_pending > 500 && evicted_while_pending > 100 && refused_while_pending > 50,
+        "placed={placed_while_pending} evicted={evicted_while_pending} refused={refused_while_pending}"
+    );
+}

@@ -1029,7 +1029,6 @@ fn append_materials_assigns_sequential_ids_enforces_cap_and_replays_bit_identica
 
     let batch: Vec<Material> = (0..12)
         .map(|i| Material {
-            name: format!("vox_palette_{i}"),
             albedo: [
                 (i as f32 + 1.0) / 13.0,
                 1.0 - (i as f32) / 15.0,
@@ -1047,6 +1046,7 @@ fn append_materials_assigns_sequential_ids_enforces_cap_and_replays_bit_identica
             payload: 1000 + i as u64,
             opacity: if i == 7 { 0.5 } else { 1.0 },
             liquid: None,
+            ..Material::named(format!("vox_palette_{i}"))
         })
         .collect();
 

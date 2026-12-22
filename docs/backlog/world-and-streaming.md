@@ -9,7 +9,7 @@ Reviewing Plan 0154's `1920x1080` Grand Canyon hero stills (`owner-stills/plan-0
 
 ## Full-stack engine physics slices 2–6 (`ADR-0127`, owner, 2026-12-19)
 
-Follow-on plans on the Physics track after [Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) ([ADR-0127](../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)):
+Follow-on plans on the Physics track after [Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) ([ADR-0127](../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)):
 1. **Physics 2 — Local `Prop` carving, chunk persistence, seeded fracture and GPU micro-rubble:** `Op::CarveBody` in local body space (splitting disconnected components into child `Prop`s), host-chunk disk spill for sleeping `Prop`s, seeded impact plane fracture + powder spill on `Debris`, and Tier 3 WGSL compute micro-rubble chips colliding against `mirror.wgsl`.
 2. **Physics 3 — Structural overhang stress and voxel-fine detachment:** Material tensile/shear load capacity on the coarse grid (overhangs and cantilevers fail under their own weight) plus bounded seed-voxel `Detach` so felling notches cut tree trunks cleanly without lifting 0.8 m floor bricks.
 3. **Physics 4 — Two-way `svet-sim` character coupling and swept CCD projectiles:** Characters push waking bodies, inherit linear/angular surface velocity when riding moving or rotating bodies, carry/throw `Prop`s via spring/weld constraints, and fire fast swept-box/ray CCD projectiles without tunneling.
@@ -19,12 +19,12 @@ Follow-on plans on the Physics track after [Plan 0172](../plans/0172-fixed-point
 
 ## Physics-to-audio contact, scrape and fracture event sink (owner, 2026-12-19)
 
-`svet-audio` models voxel ray occlusion and room reverb while [Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) solves rigid-body impulses, but neither emits material-pair contact telemetry for Teardown-style procedural impact, slide/scrape, roll and fracture foley (or Tier 3 GPU spark/dust bursts). Expose a non-authoritative per-tick buffer of `ContactEvent { pos: Fixed3, normal_impulse, tangent_speed, mat_a: MaterialId, mat_b: MaterialId, kind }` drained after `BodyWorld::step` outside wire hashes.
+`svet-audio` models voxel ray occlusion and room reverb while [Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) solves rigid-body impulses, but neither emits material-pair contact telemetry for Teardown-style procedural impact, slide/scrape, roll and fracture foley (or Tier 3 GPU spark/dust bursts). Expose a non-authoritative per-tick buffer of `ContactEvent { pos: Fixed3, normal_impulse, tangent_speed, mat_a: MaterialId, mat_b: MaterialId, kind }` drained after `BodyWorld::step` outside wire hashes.
 **Pick up:** fold into Physics 2 right after `Plan 0172` lands, or wire when `voxel-roguelite` hooks physics foley into `svet-audio`.
 
 ## Sub-voxel detail (5 cm and 2.5 cm) on off-grid physics props (owner, 2026-12-19)
 
-`svet_entity::Part::detail` ([ADR-0078](../adrs/0078-an-entity-part-has-a-grain-a-detail-finer-than-a-world-voxel-or-a-coarse-factor-of-world-voxels-per-model-voxel.md)) already raycasts and traces `2x` (`5 cm`) and `4x` (`2.5 cm`) volumes in `entity.wgsl`, whereas [Plan 0172](../plans/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)'s `RigidBody` assumes `1` body voxel = `1` world voxel (`10 cm`). Carry `detail: u8` (`1, 2, 4`) on `BodyKind::Prop` (scaling `LocalBox` extents by `FIXED_ONE / detail` in OBB SAT and inertia) so physical tools, weapons, lanterns, doors and clutter run at `2.5–5 cm` fidelity inside a `10 cm` world with zero shader changes.
+`svet_entity::Part::detail` ([ADR-0078](../adrs/0078-an-entity-part-has-a-grain-a-detail-finer-than-a-world-voxel-or-a-coarse-factor-of-world-voxels-per-model-voxel.md)) already raycasts and traces `2x` (`5 cm`) and `4x` (`2.5 cm`) volumes in `entity.wgsl`, whereas [Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)'s `RigidBody` assumes `1` body voxel = `1` world voxel (`10 cm`). Carry `detail: u8` (`1, 2, 4`) on `BodyKind::Prop` (scaling `LocalBox` extents by `FIXED_ONE / detail` in OBB SAT and inertia) so physical tools, weapons, lanterns, doors and clutter run at `2.5–5 cm` fidelity inside a `10 cm` world with zero shader changes.
 **Pick up:** Physics 2 (`Op::CarveBody` / prop persistence) after `Plan 0172`, or earlier if sub-voxel authoring covers props.
 
 ## 3D spline stamps for tunnels, roads and riverbeds (owner, 2026-12-19)
@@ -70,3 +70,8 @@ What remains after Plan 0123 shipped `svet_world::Curve`: a generic shape-then-s
 
 `persist.rs` and `wire.rs` currently reject spill and op-log files from older format versions. Add pure, deterministic per-version migration functions in `svet-world` tested against committed binary vectors.
 **Pick up:** before `voxel-roguelite` ships player saves or replays that must survive engine upgrades.
+
+## Grown tree trunk detail: branch collars and bark scars (owner, 2026-12-21)
+
+[Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)'s multi-species grown trees model trunks and limbs cleanly at `10 cm`, while close-range junctions can read stark where branches meet the trunk. Thickening branch bases slightly at the parent junction (branch collars) and adding subtle healed branch-scar / birch-eye bark accents inside `svet-world`'s tree grower (reference: `corporateshark/lightweightvk_ai` `79b3cee`) enriches close-up woods with zero shader cost.
+**Pick up:** next grown-forest look polish pass or alongside `5 cm` tree variants.

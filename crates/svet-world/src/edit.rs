@@ -96,6 +96,10 @@ pub enum EditError {
         /// Maximum rows the table holds (`MAX_MATERIALS`).
         limit: u32,
     },
+    /// A rigid-body physics op was applied without a [`Dynamics`](crate::Dynamics) handler.
+    NoDynamics,
+    /// A [`Op::Settle`](crate::Op::Settle) named a rigid-body id that does not exist.
+    UnknownBody(u32),
 }
 
 impl std::fmt::Display for EditError {
@@ -112,6 +116,8 @@ impl std::fmt::Display for EditError {
                 f,
                 "cannot append {requested} material rows to {current}; limit is {limit}"
             ),
+            Self::NoDynamics => write!(f, "no dynamics handler attached"),
+            Self::UnknownBody(id) => write!(f, "rigid body {id} does not exist"),
         }
     }
 }

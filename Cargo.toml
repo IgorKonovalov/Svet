@@ -16,6 +16,7 @@ default-members = [
     "crates/svet-dst",
     "crates/svet-entity",
     "crates/svet-net",
+    "crates/svet-physics",
     "crates/svet-render",
     "crates/svet-runtime",
     "crates/svet-sim",
@@ -107,6 +108,7 @@ svet-audio = { path = "crates/svet-audio", version = "=0.99.0" }
 svet-dst = { path = "crates/svet-dst", version = "=0.99.0" }
 svet-entity = { path = "crates/svet-entity", version = "=0.99.0" }
 svet-net = { path = "crates/svet-net", version = "=0.99.0" }
+svet-physics = { path = "crates/svet-physics", version = "=0.99.0" }
 svet-render = { path = "crates/svet-render", version = "=0.99.0" }
 svet-runtime = { path = "crates/svet-runtime", version = "=0.99.0" }
 svet-sim = { path = "crates/svet-sim", version = "=0.99.0" }
@@ -209,4 +211,8 @@ opt-level = 2
 # The mixer runs on the audio device's callback: unoptimized, one HRTF voice whose direction
 # changes costs about 2.5 ms of a 5.33 ms block and the stream underruns.
 [profile.dev.package.svet-audio]
+opt-level = 2
+
+# Rigid-body SAT clipping and sequential-impulse loops run hundreds of ticks in unit tests.
+[profile.dev.package.svet-physics]
 opt-level = 2

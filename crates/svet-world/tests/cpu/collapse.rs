@@ -1247,3 +1247,189 @@ fn a_changed_cell_on_the_edge_of_the_range_has_no_neighbor_past_it() {
     // candidates are among them, settled.
     assert_eq!(steps, 4 + 17);
 }
+
+/// Cutting a rock pillar right through the middle of an `8^3` brick (leaving anchored stump on
+/// the bottom and severed top on the upper layers of the SAME brick) is missed by coarse brick
+/// connectivity (`find_unsupported` returns empty), while voxel-level 6-connectivity finds the
+/// exact floating piece, excluding the anchored stump inside the shared brick.
+#[test]
+fn voxel_support_detects_split_brick_and_non_touching_bricks_and_small_chunks() {
+    // 1. Split-brick cut inside cell (4, 4, 3) (z = 24..32):
+    //    floor z=0..8, stump z=8..26 (bottom 2 layers of cell z=3: 128 voxels >= 64),
+    //    4-voxel air gap z=26..30, floating top z=30..48 (top 2 layers of cell z=3: 128 voxels,
+    //    plus cells z=4,5: 1024 voxels => 1152 floating voxels total).
+    let mut writer = build(&[(FLOOR.0, FLOOR.1, 3), ([32, 32, 8], [40, 40, 48], 3)]);
+    let world = std::sync::Arc::clone(writer.world());
+    let mut grid = CoarseGrid::build(&world);
+    let changes = carve(&mut writer, &mut grid, [32, 32, 26], [40, 40, 30]);
+    let changed: Vec<CellCoord> = changes.iter().map(CellChange::cell).collect();
+    assert_eq!(changed, [CellCoord([4, 4, 3])]);
+    assert_eq!(
+        find_unsupported(&world, &grid, &params(), &Anchors::default(), &changed),
+        [],
+        "coarse connectivity bridges across the split brick"
+    );
+    let (regions, steps) = params().find_unsupported_or_disconnected_with_stats(
+        &world,
+        &grid,
+        &Anchors::default(),
+        &changed,
+    );
+    assert!(steps > 0);
+    assert_eq!(
+        regions,
+        [Region {
+            cells: vec![
+                CellCoord([4, 4, 3]),
+                CellCoord([4, 4, 4]),
+                CellCoord([4, 4, 5])
+            ],
+            counts: vec![(3, 1152)],
+            aabb: (VoxelCoord([32, 32, 30]), VoxelCoord([39, 39, 47])),
+        }]
+    );
+
+    // 2. Non-touching adjacent `8^3` bricks: cell (4,4,3) holds z=24..27 (192 voxels >= 64),
+    //    cell (4,4,4) holds z=36..40 (256 voxels >= 64); 9-voxel air gap z=27..36.
+    let mut writer = build(&[(FLOOR.0, FLOOR.1, 3), ([32, 32, 8], [40, 40, 40], 3)]);
+    let world = std::sync::Arc::clone(writer.world());
+    let mut grid = CoarseGrid::build(&world);
+    let changes = carve(&mut writer, &mut grid, [32, 32, 27], [40, 40, 36]);
+    let changed: Vec<CellCoord> = changes.iter().map(CellChange::cell).collect();
+    assert_eq!(
+        find_unsupported(&world, &grid, &params(), &Anchors::default(), &changed),
+        [],
+        "coarse connectivity treats adjacent >=64-voxel bricks as connected across air"
+    );
+    let (regions, _) = params().find_unsupported_or_disconnected_with_stats(
+        &world,
+        &grid,
+        &Anchors::default(),
+        &changed,
+    );
+    assert_eq!(
+        regions,
+        [Region {
+            cells: vec![CellCoord([4, 4, 4])],
+            counts: vec![(3, 256)],
+            aabb: (VoxelCoord([32, 32, 36]), VoxelCoord([39, 39, 39])),
+        }]
+    );
+
+    // 3. Small floating rock chunk (`3 x 3 x 3 = 27` voxels straddling 8 bricks at [31..34]^3,
+    //    holding at most 8 voxels per brick < solid_min=64).
+    let mut writer = build(&[(FLOOR.0, FLOOR.1, 3), ([31, 31, 8], [34, 34, 34], 3)]);
+    let world = std::sync::Arc::clone(writer.world());
+    let mut grid = CoarseGrid::build(&world);
+    let changes = carve(&mut writer, &mut grid, [31, 31, 20], [34, 34, 31]);
+    let changed: Vec<CellCoord> = changes.iter().map(CellChange::cell).collect();
+    assert_eq!(
+        find_unsupported(&world, &grid, &params(), &Anchors::default(), &changed),
+        []
+    );
+    let (regions, _) = params().find_unsupported_or_disconnected_with_stats(
+        &world,
+        &grid,
+        &Anchors::default(),
+        &changed,
+    );
+    assert_eq!(regions.len(), 1);
+    assert_eq!(regions[0].counts, [(3, 27)]);
+    assert_eq!(
+        regions[0].aabb,
+        (VoxelCoord([31, 31, 31]), VoxelCoord([33, 33, 33]))
+    );
+}
+
+/// A U-shaped floating arch whose two legs re-enter the same split brick is reported as one
+/// connected component with exact voxel count (no double counting); an `INDESTRUCTIBLE` voxel
+/// anchors only voxels 6-connected to it (not voxels across an air gap in the same brick); and
+/// `LIQUID` voxels never anchor rock.
+#[test]
+fn voxel_support_unites_reentering_arch_and_respects_indestructible_and_liquid() {
+    // U-shaped floating arch: two vertical legs at x=32..34 and x=38..40 (z=30..42, y=32..34),
+    // joined by a lintel at z=40..42 (x=32..40, y=32..34), sitting above an anchored base
+    // z=0..26 inside the same split brick (4, 4, 3).
+    // Voxels: left leg z=30..40 (2*2*10=40) + right leg z=30..40 (40) + lintel (8*2*2=32) = 112.
+    let writer = build(&[
+        (FLOOR.0, FLOOR.1, 3),
+        ([32, 32, 8], [40, 34, 26], 3),
+        ([32, 32, 30], [34, 34, 40], 3),
+        ([38, 32, 30], [40, 34, 40], 3),
+        ([32, 32, 40], [40, 34, 42], 3),
+    ]);
+    let world = std::sync::Arc::clone(writer.world());
+    let grid = CoarseGrid::build(&world);
+    let (regions, _) = params().find_disconnected_voxels_with_stats(
+        &world,
+        &grid,
+        &Anchors::default(),
+        &[CellCoord([4, 4, 3])],
+    );
+    assert_eq!(regions.len(), 1);
+    assert_eq!(regions[0].counts, [(3, 112)]);
+    assert_eq!(
+        regions[0].aabb,
+        (VoxelCoord([32, 32, 30]), VoxelCoord([39, 33, 41]))
+    );
+
+    // Indestructible (material 4 in test_table) across a 2-voxel air gap in the same brick does
+    // NOT anchor the floating chunk; touching it DOES anchor it.
+    let mut writer = build(&[
+        ([32, 32, 24], [36, 36, 26], 4),
+        ([32, 32, 28], [36, 36, 32], 3),
+    ]);
+    let world = std::sync::Arc::clone(writer.world());
+    let grid = CoarseGrid::build(&world);
+    let (regions, _) = params().find_disconnected_voxels_with_stats(
+        &world,
+        &grid,
+        &Anchors::default(),
+        &[CellCoord([4, 4, 3])],
+    );
+    assert_eq!(regions.len(), 1);
+    assert_eq!(regions[0].counts, [(3, 64)]);
+
+    // Touching the indestructible block at z=26..28 anchors the entire piece.
+    writer
+        .apply(&box_op([32, 32, 26], [33, 33, 28], Mode::Fill(3)))
+        .unwrap();
+    let grid = CoarseGrid::build(&world);
+    let (regions, _) = params().find_disconnected_voxels_with_stats(
+        &world,
+        &grid,
+        &Anchors::default(),
+        &[CellCoord([4, 4, 3])],
+    );
+    assert_eq!(regions, []);
+
+    // Water (`MaterialFlags::LIQUID`) connecting rock to floor does not anchor the rock.
+    let mut table = test_table();
+    let water = table.push(Material {
+        flags: MaterialFlags::LIQUID,
+        ..Material::named("water")
+    });
+    let (mut writer, _res) = World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &UniformSource(AIR),
+        &table,
+    )
+    .into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    for (lo, hi, m) in [
+        (FLOOR.0, FLOOR.1, 3),
+        ([32, 32, 8], [40, 40, 30], water),
+        ([32, 32, 30], [40, 40, 34], 3),
+    ] {
+        writer.apply(&box_op(lo, hi, Mode::Fill(m))).unwrap();
+    }
+    let grid = CoarseGrid::build(&world);
+    let (regions, _) = params().find_disconnected_voxels_with_stats(
+        &world,
+        &grid,
+        &Anchors::default(),
+        &[CellCoord([4, 4, 3])],
+    );
+    assert_eq!(regions.len(), 1);
+    assert_eq!(regions[0].counts, [(3, 256)]);
+}
