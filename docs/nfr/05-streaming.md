@@ -267,7 +267,7 @@ Every figure: [Plan 0135's readings log](../plans/logs/0135.md), Phases 2 to 5.
     **0.005 ms** (`mean 0.005 ms`), `halo` median **0.016 ms**, `whole` overgrown median
     **1.235 ms** (`mean 1.242 ms`, vs Plan 0154 `1.707 ms`).
   - `ruins::shared_layers` (27 flora items across 5 layers: 4 pinyons, 4 junipers, 4 reed clumps,
-    4 willow shrubs, 3 agaves, 3 sagebrush, 3 clumps, 4 flower patches): 1-thread baseline
+    4 willow shrubs, 3 agaves, 3 sagebrush, 3 clumps, 2 flower patches): 1-thread baseline
     `285.90 ms` median (`281.03–291.26 ms`), cut to **146.17 ms** median (`140.86–147.68 ms`,
     `< 150 ms` met) via bit-identical scoped parallel build across up to 8 workers; warm cache hit
     **0.008 µs** (`< 1 ms` met); cached table RAM **792,968 B (`0.756 MiB`)** (`606,660 B` near +

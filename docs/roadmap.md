@@ -1481,6 +1481,22 @@ against the baked store: no probe or store term takes sun or sky light.
   `8.843–10.056 ms <= 16.6 ms`; RADV RENOIR `Portable` `00:00` queued in post-merge night batch).
   Night Sky Part 2 (the `90–320 km` 3D marched aurora curtain shell and hemisphere `night_light`
   map) stays deferred after Clouds 1 (`docs/backlog/look-and-light.md`).
+- **Canyon pinyon pines, junipers, reeds and scrub** ([Plan 0185](plans/done/0185-canyon-pinyon-pines-junipers-reeds-and-scrub.md),
+  **closed 2026-12-22**; `+0` `crates/*` changes, `+0` knobs): upgraded `apps/ruins` (`--source ruins`)
+  with three appended material rows (`bark`, `pine`, `reed`; `16` rows total, ids `1..=13`
+  unchanged) and three deterministic `PlantedSource` layers (`TREES`, `RIPARIAN`, `SCRUB`)
+  beneath `CLUMPS` and `FLOWERS` — sparse `3.0–6.5 m` integer-grown Colorado pinyon pines and
+  twisted canyon junipers (`svet_world::grow`, `MipRule::Half` far copies, cross-region
+  `Structure::flat_rect + 48 + reach` ruin halo, shot/corridor air clearance), discontinuous
+  `ValueNoise`-modulated lakeside multi-stalk reed rushes (`1.2–2.2 m`) and bushy willow/tamarisk
+  shrubs (`1.6–2.8 m`, `>= 35%` open turquoise sandy beach), and dry-margin agave/yucca rosettes
+  and desert sagebrush (`0.7–1.6 m`) — with a bounded `(seed, rows)` `shared_layers` cache built
+  across up to 8 scoped workers (`146.17 ms` cold parallel, `0.008 µs` hit, `0.756 MiB` table
+  RAM), `decor_cost` whole `1.235 ms`, RTX 3080 Laptop Floor 1080p `--settle-far` `march GPU`
+  p50 `8.609–9.666 ms` (`<= 16.6 ms`), `far levels` live `252–260 MiB` (`<= 0.72 GB`), and
+  lavapipe `ruins_lake.png` re-blessed (`ruins-lake` and `ruins-canyon` README stills flagged
+  stale in `docs/backlog.md`; dedicated pine/conifer grammar parked in
+  `docs/backlog/world-and-streaming.md`).
 - **Weather** (Plan 0036; ADR-0031; redrafted at its turn, split): rain, snow, wind, wet
   surfaces, snow cover and lightning as cosmetic client state the game steps, never written as
   voxels. Puddles reuse the water's reflection; the flash stays out of the exposure meter and
