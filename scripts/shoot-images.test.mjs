@@ -25,6 +25,7 @@ import {
   REQUIRED,
   ROOT,
   selectIds,
+  shell,
   TAKE_REQUIRED,
   validate,
   verdict,
@@ -381,9 +382,10 @@ test("take entries validate, derive --take and record-clip.sh commands, and are 
   assert.deepEqual(validate(m), []);
 
   // Derived commands for a take entry: flythrough --take + record-clip.sh --input ... --format mp4 --fps 60 --width 1920 --crf 16
+  const outBase = path.join("/tmp/showcase", "2026-12-22", "take-ruins-canyon");
   const c = commandsOf("take-ruins-canyon", TAKE_ENTRY, { date: "2026-12-22", outRoot: "/tmp/showcase" });
   assert.equal(c.dir, "target/shots/takes/take-ruins-canyon");
-  assert.equal(c.out, "/tmp/showcase/2026-12-22/take-ruins-canyon.mp4");
+  assert.equal(c.out, `${outBase}.mp4`);
   const lines = printLines("take-ruins-canyon", TAKE_ENTRY, null, { date: "2026-12-22", outRoot: "/tmp/showcase" });
   assert.match(
     lines[2],
@@ -391,7 +393,10 @@ test("take entries validate, derive --take and record-clip.sh commands, and are 
   );
   assert.equal(
     lines[3],
-    "bash scripts/record-clip.sh --input target/shots/takes/take-ruins-canyon --format mp4 --fps 60 --width 1920 --crf 16 --out /tmp/showcase/2026-12-22/take-ruins-canyon",
+    shell([
+      "bash", "scripts/record-clip.sh", "--input", "target/shots/takes/take-ruins-canyon",
+      "--format", "mp4", "--fps", "60", "--width", "1920", "--crf", "16", "--out", outBase,
+    ]),
   );
 
   // Default shoots, --candidates and --check skip take entries; --takes picks only takes.
