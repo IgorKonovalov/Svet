@@ -19,8 +19,8 @@ use svet_app::{Axis, Input, KeyCode, MouseButton, PadButton};
 
 mod takes;
 pub use takes::{
-    CASTLE_CLOSE, CASTLE_NAVE, ENTITIES_HILLS, RUINS_CANYON, RUINS_NIGHT, RUINS_OVERLOOK,
-    SHOWCASE_CRYSTALS, TAKES, WOODS_EDGE,
+    CASTLE_CLOSE, CASTLE_NAVE, CASTLE_NIGHT, ENTITIES_HILLS, RUINS_CANYON, RUINS_NIGHT,
+    RUINS_OVERLOOK, SHOWCASE_CRYSTALS, TAKES, WOODS_EDGE,
 };
 
 /// The world seed every path is laid against: the fly-through's default `--seed`.

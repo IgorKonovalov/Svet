@@ -7,7 +7,7 @@
 //! `--moon-phase`, `--entities`, `--entities-walk` and `--model` vary freely) and checked by
 //! `every_take_flies_in_air` in `tests/cpu/path.rs`.
 
-use super::{CameraPath, Scene, cut, key};
+use super::{CameraPath, Scene, key};
 
 /// Segment 1 (The world): low along the ruins canyon floor past the layered red-rock walls
 /// and out over the rippled `LIQUID` canyon lake (`--source ruins --time 09:00`).
@@ -16,9 +16,9 @@ pub const RUINS_CANYON: CameraPath = CameraPath {
     scene: Scene::Ruins,
     keys: &[
         key(0.0, [2135.5, 1136.5, -500.5], 162.0, -10.0),
-        key(5.0, [2010.5, 1270.5, -516.5], 172.0, -14.0),
-        key(10.0, [1885.5, 1406.5, -531.5], 180.0, -16.0),
-        key(15.0, [1700.5, 1300.5, -499.5], 185.0, -12.0),
+        key(9.0, [2010.5, 1270.5, -516.5], 172.0, -14.0),
+        key(18.5, [1885.5, 1406.5, -531.5], 180.0, -16.0),
+        key(28.0, [1700.5, 1300.5, -499.5], 185.0, -12.0),
     ],
 };
 
@@ -29,9 +29,9 @@ pub const RUINS_OVERLOOK: CameraPath = CameraPath {
     scene: Scene::Ruins,
     keys: &[
         key(0.0, [1700.5, 1150.5, -559.5], 135.0, -10.0),
-        key(5.0, [1525.5, 1075.5, -444.5], 100.0, -18.0),
-        key(10.0, [1350.5, 1000.5, -329.5], 76.0, -25.0),
-        key(15.0, [1200.5, 800.5, -279.5], 68.0, -24.0),
+        key(7.0, [1525.5, 1075.5, -444.5], 100.0, -18.0),
+        key(14.5, [1350.5, 1000.5, -329.5], 76.0, -25.0),
+        key(22.0, [1200.5, 800.5, -279.5], 68.0, -24.0),
     ],
 };
 
@@ -42,9 +42,9 @@ pub const WOODS_EDGE: CameraPath = CameraPath {
     scene: Scene::Woods,
     keys: &[
         key(0.0, [240.5, 400.5, 628.5], 90.0, -10.0),
-        key(4.0, [200.5, 360.5, 660.5], 68.0, -22.0),
-        key(8.0, [160.5, 320.5, 690.5], 45.0, -28.0),
-        key(15.0, [480.5, 500.5, 820.5], 10.0, -6.0),
+        key(6.5, [200.5, 360.5, 660.5], 68.0, -22.0),
+        key(13.0, [160.5, 320.5, 690.5], 45.0, -28.0),
+        key(24.0, [480.5, 500.5, 820.5], 10.0, -6.0),
     ],
 };
 
@@ -56,9 +56,9 @@ pub const CASTLE_NAVE: CameraPath = CameraPath {
     scene: Scene::CastleSun,
     keys: &[
         key(0.0, [70.5, 980.5, 613.5], 180.0, 12.0),
-        key(3.5, [15.5, 980.5, 638.5], 180.0, 15.0),
-        key(8.0, [-74.5, 980.5, 690.5], 180.0, 8.0),
-        key(10.0, [-94.5, 980.5, 702.5], 180.0, 4.0),
+        key(5.0, [15.5, 980.5, 638.5], 180.0, 15.0),
+        key(11.0, [-74.5, 980.5, 690.5], 180.0, 8.0),
+        key(14.0, [-94.5, 980.5, 702.5], 180.0, 4.0),
     ],
 };
 
@@ -70,9 +70,9 @@ pub const RUINS_NIGHT: CameraPath = CameraPath {
     scene: Scene::Ruins,
     keys: &[
         key(0.0, [1885.5, 1406.5, -531.5], 180.0, -14.0),
-        key(4.0, [1810.5, 1365.5, -520.5], 180.0, -4.0),
-        key(7.5, [1745.5, 1330.5, -508.5], 182.0, 12.0),
-        key(10.0, [1700.5, 1300.5, -499.5], 185.0, 22.0),
+        key(5.5, [1810.5, 1365.5, -520.5], 180.0, -4.0),
+        key(10.5, [1745.5, 1330.5, -508.5], 182.0, 12.0),
+        key(14.0, [1700.5, 1300.5, -499.5], 185.0, 22.0),
     ],
 };
 
@@ -98,24 +98,34 @@ pub const ENTITIES_HILLS: CameraPath = CameraPath {
     scene: Scene::Outdoor,
     keys: &[
         key(0.0, [-299.5, 0.5, 549.5], 0.0, -18.0),
-        key(3.5, [-299.5, 0.5, 560.5], 30.0, -14.0),
-        key(7.0, [-270.5, 34.5, 582.5], 54.0, -10.0),
-        key(10.0, [-240.5, 66.5, 602.5], 64.0, -8.0),
+        key(5.0, [-299.5, 0.5, 560.5], 30.0, -14.0),
+        key(10.0, [-270.5, 34.5, 582.5], 54.0, -10.0),
+        key(14.0, [-240.5, 66.5, 602.5], 64.0, -8.0),
     ],
 };
 
-/// Segment 10 (Close): the hills' crusader fortress, sweeping along the cypress processional
-/// way from `approach`, then cutting to `skyline` over the battlements and Gothic spires
-/// backed by the 1 km stamped far-field hills (`--source outdoor --castle --time 18:30`).
+/// Segment 10 (Close, part 1): the hills' crusader fortress at dusk, sweeping along the
+/// cypress processional way from `approach` toward the Gothic church spires backed by 1 km
+/// stamped far-field hills (`--source outdoor --castle --time 18:30`).
 pub const CASTLE_CLOSE: CameraPath = CameraPath {
     name: "castle-close",
     scene: Scene::CastleSun,
     keys: &[
         key(0.0, [-415.5, 980.5, 556.5], 0.0, 14.0),
-        key(6.0, [-249.5, 980.5, 558.5], 0.0, 8.0),
-        cut(6.5, [-569.5, 390.5, 698.5], 45.0, 12.0),
-        key(11.0, [-440.5, 350.5, 730.5], 60.0, 8.0),
-        key(15.0, [-260.5, 340.5, 760.5], 76.0, 4.0),
+        key(10.0, [-249.5, 980.5, 558.5], 0.0, 8.0),
+    ],
+};
+
+/// Segment 10 (Close, part 2): the fortress night skyline over the battlements and Gothic
+/// spires as warm courtyard braziers and stained-glass lancets glow beneath J2000
+/// constellations and the Milky Way (`--source outdoor --castle --time 00:00 --moon-phase 45`).
+pub const CASTLE_NIGHT: CameraPath = CameraPath {
+    name: "castle-night",
+    scene: Scene::CastleSun,
+    keys: &[
+        key(0.0, [-569.5, 390.5, 698.5], 45.0, 12.0),
+        key(5.0, [-440.5, 350.5, 730.5], 60.0, 8.0),
+        key(10.0, [-260.5, 340.5, 760.5], 76.0, 4.0),
     ],
 };
 
@@ -129,4 +139,5 @@ pub const TAKES: &[CameraPath] = &[
     SHOWCASE_CRYSTALS,
     ENTITIES_HILLS,
     CASTLE_CLOSE,
+    CASTLE_NIGHT,
 ];

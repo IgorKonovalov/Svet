@@ -324,18 +324,19 @@ fn the_ruins_path_flies_in_air() {
 /// against its scene at [`PATH_SEED`].
 #[test]
 fn every_take_flies_in_air() {
-    let names: Vec<&str> = TAKES.iter().map(|t| t.name).collect();
+    let roster: Vec<(&str, f32)> = TAKES.iter().map(|t| (t.name, t.duration_s())).collect();
     assert_eq!(
-        names,
+        roster,
         [
-            "ruins-canyon",
-            "ruins-overlook",
-            "woods-edge",
-            "castle-nave",
-            "ruins-night",
-            "showcase-crystals",
-            "entities-hills",
-            "castle-close",
+            ("ruins-canyon", 28.0),
+            ("ruins-overlook", 22.0),
+            ("woods-edge", 24.0),
+            ("castle-nave", 14.0),
+            ("ruins-night", 14.0),
+            ("showcase-crystals", 10.0),
+            ("entities-hills", 14.0),
+            ("castle-close", 10.0),
+            ("castle-night", 10.0),
         ]
     );
     for take in TAKES {

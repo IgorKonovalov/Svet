@@ -25,7 +25,7 @@ the engine draws only its own HUD rows.
 | 7 | Performance | 34 | recordings and one profiler still (34 s) |
 | 8 | The editor | 20 | recording (`svet-editor`, 20 s) |
 | 9 | Audio | 24 | recording with sound (`record-screen.sh --audio`, 24 s) |
-| 10 | Close | 20 | takes (`castle-close`, 20 s) |
+| 10 | Close | 20 | takes (`castle-close` 10 s, `castle-night` 10 s) |
 
 About 312 s (5 min 12 s). Each cut leaves two to three seconds of visual breathing room, and
 the audio segment speaks only over its first eight seconds so sixteen seconds of spatial audio
@@ -256,11 +256,12 @@ play cleanly on headphones.
 
 ## 10. Close (20 s)
 
-- **Shots:** the hills' crusader fortress (`castle-close`, `20 s`: `10 s` dusk approach and
-  `10 s` night skyline), sweeping along the cypress processional way toward the Gothic church
-  spires backed by a full kilometre of stamped far-field hills at dusk (Plan 0160), cutting to
-  the night skyline as warm courtyard braziers and stained-glass lancets glow beneath real
-  J2000 constellations, the Great Rift Milky Way and silver-blue moonlight (Plan 0037).
+- **Shots:** the hills' crusader fortress (`castle-close` `10 s` dusk approach at `--time
+  18:30`, and `castle-night` `10 s` night skyline at `--time 00:00 --moon-phase 45`), sweeping
+  along the cypress processional way toward the Gothic church spires backed by a full kilometre
+  of stamped far-field hills at dusk (Plan 0160), cutting to the night skyline as warm
+  courtyard braziers and stained-glass lancets glow beneath real J2000 constellations, the
+  Great Rift Milky Way and silver-blue moonlight (Plan 0037).
 - **On screen:** the fortress battlements and church spires backed by 1 km hills at dusk, then
   warm brazier and rose-window light under constellations and the Milky Way.
 - **Spoken:** "The castle is generated in integers, stamped from shared prefabs across a
@@ -272,5 +273,5 @@ play cleanly on headphones.
 - **Figures:** 1,000 rotated `64^3` shared `Turned` placements add `< 2 MiB` beyond one
   559 KiB `Arc<Prefab>` (`castle: placed in 0 ms`, `docs/nfr.md` section 3, `a5704060`, Plan
   0160).
-- **Needs:** `20 s` `castle-close` take (`10 s` dusk approach + `10 s` night skyline, or one
-  `20 s` `castle-close` take).
+- **Needs:** two takes (`castle-close` `10 s` dusk approach and `castle-night` `10 s` night
+  skyline).
