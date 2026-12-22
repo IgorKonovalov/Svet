@@ -111,6 +111,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 ## Entities
 
 - [Pathfinding over coarse grid and walkable map](backlog/entities.md#pathfinding-over-the-coarse-grid-and-the-walkable-map-2026-11-18-updated-2026-12-19) (11-18) — clearance classes, breach costs & jump links for AI navigation
+- [Declarative clip state graphs and fixed-point blend trees in `svet-entity`](backlog/entities.md#declarative-clip-state-graphs-and-fixed-point-blend-trees-in-svet-entity-owner-2026-12-22) (12-22) — plain-text `.rig` state transitions, 1D/2D speed-turn blend trees & part-mask layers
 
 ## Tooling, tests and process
 
@@ -136,6 +137,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Native OS file dialogs for editor export/import and Wayland `.vox` drag-and-drop](backlog/tooling-and-process.md#native-os-file-dialogs-for-editor-exportimport-and-wayland-vox-drag-and-drop-owner-2026-12-21) (12-21) — `rfd` / `xdg-desktop-portal` pickers for `Export trace.json` & `.vox` Import + Wayland/Hyprland drop investigation
 - [Profiler timeline viewport replay](backlog/tooling-and-process.md#profiler-timeline-viewport-replay-owner-2026-12-21) (12-21) — filmstrip thumbnails vs deterministic camera/op-log replay when scrubbing recorded sessions
 - [Two remaining `2026-12-20` weekly soak failures on lavapipe](backlog/tooling-and-process.md#two-remaining-2026-12-20-weekly-soak-failures-on-lavapipe-02ce173b-2026-12-21) (12-21) — `gpu_outdoor` `D+0` ring `1.19 %` vs `1.15 %` & `gpu_wobble` `far +30` rest margin at `02ce173b`
+- [Headless asset, rig and op-log project doctor (`check` subcommand)](backlog/tooling-and-process.md#headless-asset-rig-and-op-log-project-doctor-check-subcommand-owner-2026-12-22) (12-22) — windowless `.vox`/`.rig`/material/log linter with JSON diagnostics
 
 ## Close-review leftovers, by plan
 
@@ -156,3 +158,4 @@ Live technical items in [`backlog/close-review-leftovers.md`](backlog/close-revi
 - [Technical video devlog series and showcase clips](backlog/later-apps.md#technical-video-devlog-series-and-short-form-showcase-clips-owner-2026-12-19) (12-19) — YouTube devlogs & manual `@svet_voxel` X/Twitter short clips on Plan 0146 `--take`
 - [Mesh-to-prefab voxelizer (`glTF` / `OBJ` import)](backlog/later-apps.md#mesh-to-prefab-voxelizer-gltf--obj-import-in-svet-assets-owner-2026-12-19) (12-19) — deterministic offline mesh voxelization in `svet-assets`
 - [Hot-reloaded client scripting (`svet-script-lua`)](backlog/later-apps.md#hot-reloaded-client-scripting-with-svet-script-lua-mlua-owner-2026-12-19) (12-19) — `mlua` client hooks for rapid prototyping & mods
+- [Headless and editor `place-physics` drop-and-settle placement](backlog/later-apps.md#headless-and-editor-place-physics-drop-and-settle-placement-owner-2026-12-22) (12-22) — offline `BodyWorld::step` prop settling into resting poses from `svet-editor` & CLI

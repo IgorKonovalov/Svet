@@ -72,3 +72,8 @@ Promoted back from [`../backlog-archive.md`](../backlog-archive.md) ("Sculptures
 
 `docs/roadmap.md` reserves `svet-script-lua` (`mlua`) for client-side scripts alongside deterministic Wasm server logic (`svet-script-wasm`), currently deferred until a consumer asks. Adding sandboxed, hot-reloaded Lua hooks for UI, camera, audio triggers and rapid prototyping removes the Rust recompile cycle for modders and designers.
 **Pick up:** when a consumer game, starter template or modding story needs fast client-side iteration without Rust rebuilds.
+
+## Headless and editor `place-physics` drop-and-settle placement (owner, 2026-12-22)
+
+From the `2026-12-22` `Arakuma-Studio/JasperEngine` teardown (`jasperengine-editor place-physics`): let humans and AI agents spawn one or more `Prop`s / prefabs above uneven terrain or existing structures and advance `svet-physics` (`BodyWorld::step`, [ADR-0127](../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)) headlessly until all bodies enter island sleep (or hit a deterministic tick cap), writing their resting poses (or stamped voxels) straight into the scene/op-log — exposed identically as an `svet-editor` viewport/Inspector verb and a windowless `--inspect` / CLI command.
+**Pick up:** next `svet-editor` placement or Physics 2 authoring pass after [Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md).
