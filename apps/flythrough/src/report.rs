@@ -14,7 +14,9 @@ use svet_render::SyncStats;
 use crate::path::WARMUP_S;
 
 mod queue;
+mod take;
 pub use queue::{QueueDrain, drain_words, rule_hash_text};
+pub use take::{TakeLine, residency_hash};
 
 /// The `schema` field: bumped when a field changes meaning or goes away.
 pub const SCHEMA: u32 = 3;
@@ -149,6 +151,8 @@ pub struct RunReport {
     /// How `--settled-start` ended: `settled`, `far unsettled` (`--settle-far` stopped waiting
     /// for a far field whose uploads stalled) or `failed`; `None` (`null`) without a settle.
     pub settle: Option<&'static str>,
+    /// Offline path take readings (`--take DIR`, ADR-0120); `None` (`null`) without `--take`.
+    pub take: Option<TakeLine>,
 }
 
 /// The fields of [`SyncSeries`], in order: the sync's wall on the stage clock (the seven stages'
@@ -629,6 +633,8 @@ impl RunReport {
         write_json_string(&mut o, self.ended);
         field(&mut o, "settle");
         write_or_null(&mut o, self.settle, write_json_string);
+        field(&mut o, "take");
+        write_or_null(&mut o, self.take.as_ref(), |o, t| t.write_json(o));
         o.push_str("\n}\n");
         o
     }

@@ -13,16 +13,22 @@ impl Run {
     /// is no path.
     pub(crate) fn path_step(&mut self, input: &Input, dt: f32) -> Option<Flow> {
         let waits = self.far_wait_step();
+        let take = self.args.still.take.is_some();
+        let frame = self.frame;
         let p = self.player.as_mut()?;
-        let step = if self.frame == 0 || waits {
-            0.0
-        } else if self.args.headless {
-            1.0 / 60.0
+        let pose = if take {
+            p.step_take(frame)
         } else {
-            dt
+            let step = if frame == 0 || waits {
+                0.0
+            } else if self.args.headless {
+                1.0 / 60.0
+            } else {
+                dt
+            };
+            let eye = self.fly.camera.position.to_array();
+            p.step(step, crate::path::Controls::read(input), eye)
         };
-        let eye = self.fly.camera.position.to_array();
-        let pose = p.step(step, crate::path::Controls::read(input), eye);
         if p.ended() {
             return Some(Flow::Exit);
         }
@@ -99,7 +105,19 @@ impl Run {
                 p.map_or("completed", |p| p.ended_word())
             },
             settle: self.settle_end,
+            take: self.take.as_ref().map(|t| t.line()),
         };
+        if let Some(t) = &r.take {
+            let per_frame = if t.frames > 0 {
+                t.wall_s / f64::from(t.frames)
+            } else {
+                0.0
+            };
+            println!(
+                "take: {} frames in {:.2} s ({:.3} s/frame)",
+                t.frames, t.wall_s, per_frame
+            );
+        }
         if let Some(rec) = &self.recorder {
             rec.fill(&mut r);
         }

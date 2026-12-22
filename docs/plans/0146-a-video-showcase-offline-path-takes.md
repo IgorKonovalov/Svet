@@ -1,6 +1,6 @@
 # 0146: A video showcase: offline path takes
 
-> **Status:** approved 2026-12-16
+> **Status:** in-progress, 2026-12-22
 > **Created:** 2026-12-16
 > **Milestone:** M7: Tooling in [`docs/roadmap.md`](../roadmap.md)
 > **Related ADRs:** ADR-0120 (accepted, this plan's); ADR-0054, ADR-0089
@@ -265,7 +265,7 @@ field.
 
 | phase | owner | state | commit |
 |---|---|---|---|
-| 1: the take, walking skeleton | dev | not started | |
+| 1: the take, walking skeleton | dev | done | |
 | 2: the shot paths and the take entries | dev | not started | |
 | 3: the owner's edit of the script | human | not started | |
 | 4: the takes, recordings and owed figures | dev | not started | |

@@ -626,6 +626,7 @@ fn run_json_carries_the_streaming_stages() {
         queue: None,
         ended: "completed",
         settle: None,
+        take: None,
     };
     rec.fill(&mut r);
     let v = json::parse(&r.to_json()).expect("run.json parses");
@@ -779,6 +780,7 @@ fn the_sync_line_names_its_slowest_sync() {
         queue: None,
         ended: "completed",
         settle: None,
+        take: None,
     };
     rec.fill(&mut r);
     let v = json::parse(&r.to_json()).expect("run.json parses");
