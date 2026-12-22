@@ -4,7 +4,10 @@
 use std::collections::HashMap;
 
 use ruins::overgrowth::{Moss, Stain, VINE_MIN, vines};
-use ruins::vegetation::CLUMP_RADII;
+use ruins::vegetation::{
+    CLUMPS, FLOWERS, RIPARIAN, RIPARIAN_LAKE_REACH, RIPARIAN_MAX_Z, RIPARIAN_VARIANTS, RUIN_HALO,
+    SCRUB, SCRUB_VARIANTS, TREE_VARIANTS, TREES, shared_layers,
+};
 use ruins::{RuinsSource, Vegetated, vegetated};
 use svet_world::decorate::{DecoratedSource, Decoration, Halo, Neighborhood, order_check};
 use svet_world::hash::mix64;
@@ -179,18 +182,27 @@ fn every_vine_hangs_from_a_lip() {
 fn no_clump_or_patch_floats() {
     let src = source();
     let rows = src.rows;
+    let layer_defs = shared_layers(src.seed(), &rows);
+    let mut layer_of_item = Vec::new();
+    for (li, l) in layer_defs.iter().enumerate() {
+        layer_of_item.extend(std::iter::repeat_n(li, l.items.len()));
+    }
     let deco = vegetated(src);
     let planted = deco.stack().inner();
     let items = planted.planting().items();
-    let (lo, hi) = voxel_box();
-    let chunks = generate(&deco, &extent().coords());
+    // 8 x 8 x 5 chunks spanning the first lake's wet shore, low bank and canyon bench so all
+    // five layers (`TREES`, `RIPARIAN`, `SCRUB`, `CLUMPS`, `FLOWERS`) have judged plants inside.
+    let box_ext = ChunkExtent::new([17, 12, -11], [25, 20, -6]);
+    let lo = box_ext.min.0.map(|v| v * 64);
+    let hi = box_ext.max.0.map(|v| v * 64 - 1);
+    let chunks = generate(&deco, &box_ext.coords());
     let ground = |m: MaterialId| rows.is_rock(m) || m == rows.sand || m == rows.moss;
-    let (mut per_layer, mut listed) = ([0usize; 2], [0usize; 2]);
+    let mut per_layer = vec![0usize; layer_defs.len()];
+    let mut listed = vec![0usize; layer_defs.len()];
     let (mut columns, mut floats) = (0, 0);
     for plant in planted.plants([lo[0], lo[1]], [hi[0] + 1, hi[1] + 1]) {
         let item = &items[plant.item as usize];
-        // The clumps' items come first in the planting's table.
-        let layer = usize::from(plant.item as usize >= CLUMP_RADII.len());
+        let layer = layer_of_item[plant.item as usize];
         listed[layer] += 1;
         let (view, plo, phi) = planted.placed(&plant);
         // Only plants whose box and fill lie inside the extent are judged.
@@ -218,12 +230,509 @@ fn no_clump_or_patch_floats() {
         }
     }
     println!(
-        "meeting the extent's columns: clumps {}, patches {}; inside it, judged: clumps {}, \
-         patches {}: {columns} footing columns, {floats} floating",
-        listed[0], listed[1], per_layer[0], per_layer[1]
+        "meeting the extent's columns: {listed:?}; inside it, judged: {per_layer:?}: \
+         {columns} footing columns, {floats} floating"
     );
-    assert!(per_layer[0] > 0 && per_layer[1] > 0, "both layers plant");
+    for (name, li) in [
+        ("TREES", TREES),
+        ("RIPARIAN", RIPARIAN),
+        ("SCRUB", SCRUB),
+        ("CLUMPS", CLUMPS),
+        ("FLOWERS", FLOWERS),
+    ] {
+        assert!(
+            per_layer[usize::from(li)] > 0,
+            "{name} (layer {li}) must plant inside the judged box: {per_layer:?}"
+        );
+    }
     assert_eq!(floats, 0, "a footing column over no ground");
+}
+
+#[test]
+fn tree_variants_fit_heights_bark_footing_far_mips_and_cache() {
+    let table = ruins::materials();
+    assert_eq!(ruins::ROW_NAMES.len(), 16);
+    let rows = ruins::Rows::from_table(&table).expect("all 16 ruins rows resolve");
+    assert_eq!(rows.stone, 1);
+    assert_eq!(rows.flower, 13);
+    assert_eq!(rows.bark, 14);
+    assert_eq!(rows.pine, 15);
+    assert_eq!(rows.reed, 16);
+
+    let a = shared_layers(1, &rows);
+    let b = shared_layers(1, &rows);
+    assert!(
+        std::sync::Arc::ptr_eq(&a, &b),
+        "shared_layers caches Arc<[Layer]> per (seed, rows)"
+    );
+
+    let trees = &a[usize::from(TREES)].items;
+    assert_eq!(trees.len(), TREE_VARIANTS);
+    let mut level3_pines = 0usize;
+    for (idx, item) in trees.iter().enumerate() {
+        let s = item.prefab.size();
+        assert!(s[2] <= 70, "tree {idx} box height {} > 70", s[2]);
+        let (mut z_lo, mut z_hi) = (i32::MAX, i32::MIN);
+        let (mut has_bark, mut has_leaf) = (false, false);
+        let want_leaf = if idx < 4 { rows.pine } else { rows.foliage };
+        for z in 0..s[2] as i32 {
+            for y in 0..s[1] as i32 {
+                for x in 0..s[0] as i32 {
+                    if let Some(m) = item.prefab.get([x, y, z]) {
+                        z_lo = z_lo.min(z);
+                        z_hi = z_hi.max(z);
+                        if m == rows.bark {
+                            has_bark = true;
+                        }
+                        if m == want_leaf {
+                            has_leaf = true;
+                        }
+                    }
+                }
+            }
+        }
+        let h = z_hi - z_lo + 1;
+        println!(
+            "tree {idx}: size={s:?} written_h={h} anchor={:?} fill_cols={} l1={} l2={} l3={}",
+            item.anchor,
+            item.fill_columns().map_or(0, |c| c.len()),
+            item.far_copy(1, svet_world::Rot::IDENTITY).is_some(),
+            item.far_copy(2, svet_world::Rot::IDENTITY).is_some(),
+            item.far_copy(3, svet_world::Rot::IDENTITY).is_some(),
+        );
+        assert!(
+            (30..=65).contains(&h),
+            "tree {idx} written height {h} outside 30..=65"
+        );
+        assert!(has_bark && has_leaf, "tree {idx} missing bark or foliage");
+        let fill = item.fill_columns().expect("tree has footing");
+        assert!(!fill.is_empty(), "tree {idx} footing empty");
+        assert!(
+            fill.iter().all(|c| c.material == rows.bark),
+            "tree {idx} footing contains non-bark voxel (crown too low)"
+        );
+        assert!(
+            item.far_copy(1, svet_world::Rot::IDENTITY).is_some(),
+            "tree {idx} missing level-1 far copy"
+        );
+        assert!(
+            item.far_copy(2, svet_world::Rot::IDENTITY).is_some(),
+            "tree {idx} missing level-2 far copy"
+        );
+        if idx < 4 && item.far_copy(3, svet_world::Rot::IDENTITY).is_some() {
+            level3_pines += 1;
+        }
+    }
+    assert!(
+        level3_pines > 0,
+        "taller pinyon pines keep level-3 far copies"
+    );
+}
+
+fn span_and_mats(item: &svet_world::plant::Item) -> (i32, std::collections::BTreeSet<MaterialId>) {
+    let s = item.prefab.size();
+    let (mut z_lo, mut z_hi) = (i32::MAX, i32::MIN);
+    let mut mats = std::collections::BTreeSet::new();
+    for z in 0..s[2] as i32 {
+        for y in 0..s[1] as i32 {
+            for x in 0..s[0] as i32 {
+                if let Some(m) = item.prefab.get([x, y, z]) {
+                    z_lo = z_lo.min(z);
+                    z_hi = z_hi.max(z);
+                    mats.insert(m);
+                }
+            }
+        }
+    }
+    (z_hi - z_lo + 1, mats)
+}
+
+#[test]
+fn riparian_and_scrub_variants_fit_heights_and_footing() {
+    let table = ruins::materials();
+    let rows = ruins::Rows::from_table(&table).expect("all 16 ruins rows resolve");
+    let a = shared_layers(1, &rows);
+
+    let riparian = &a[usize::from(RIPARIAN)].items;
+    assert_eq!(riparian.len(), RIPARIAN_VARIANTS);
+    for (idx, item) in riparian.iter().enumerate() {
+        let (h, mats) = span_and_mats(item);
+        let fill = item.fill_columns().expect("riparian item has footing");
+        assert!(!fill.is_empty(), "riparian {idx} footing empty");
+        println!(
+            "riparian {idx}: h={h} fill_cols={} l1={} mats={mats:?}",
+            fill.len(),
+            item.far_copy(1, svet_world::Rot::IDENTITY).is_some()
+        );
+        if idx < 4 {
+            assert!(
+                (12..=22).contains(&h),
+                "reed {idx} height {h} outside 12..=22"
+            );
+            assert!(mats.contains(&rows.reed), "reed {idx} missing reed voxels");
+            assert!(
+                mats.contains(&rows.foliage),
+                "reed {idx} missing foliage blades"
+            );
+        } else {
+            assert!(
+                (16..=28).contains(&h),
+                "willow shrub {idx} height {h} outside 16..=28"
+            );
+            assert!(
+                mats.contains(&rows.bark) && mats.contains(&rows.foliage),
+                "willow shrub {idx} missing bark or foliage"
+            );
+            assert!(
+                fill.iter().all(|c| c.material == rows.bark),
+                "willow shrub {idx} footing holds non-bark voxel"
+            );
+            assert!(
+                item.far_copy(1, svet_world::Rot::IDENTITY).is_some(),
+                "willow shrub {idx} missing level-1 far copy"
+            );
+        }
+    }
+
+    let scrub = &a[usize::from(SCRUB)].items;
+    assert_eq!(scrub.len(), SCRUB_VARIANTS);
+    for (idx, item) in scrub.iter().enumerate() {
+        let (h, mats) = span_and_mats(item);
+        let fill = item.fill_columns().expect("scrub item has footing");
+        assert!(!fill.is_empty(), "scrub {idx} footing empty");
+        println!("scrub {idx}: h={h} fill_cols={} mats={mats:?}", fill.len());
+        if idx < 3 {
+            assert!(
+                (7..=16).contains(&h),
+                "agave {idx} height {h} outside 7..=16"
+            );
+            assert!(
+                mats.contains(&rows.reed) || mats.contains(&rows.foliage),
+                "agave {idx} missing blade voxels"
+            );
+        } else {
+            assert!(
+                (7..=12).contains(&h),
+                "sage {idx} height {h} outside 7..=12"
+            );
+            assert!(
+                mats.contains(&rows.bark)
+                    && (mats.contains(&rows.moss) || mats.contains(&rows.pine)),
+                "sage {idx} missing bark or sage leaf"
+            );
+        }
+    }
+}
+
+/// Counts `(bark, pine, reed)` voxels in the lake-ring chunks around `lake`.
+fn lake_ring_flora_voxels(
+    world: &Vegetated,
+    lake: ruins::Lake,
+    rows: ruins::Rows,
+) -> (usize, usize, usize) {
+    let lc = [
+        lake.center[0].div_euclid(64),
+        lake.center[1].div_euclid(64),
+        lake.level.div_euclid(64),
+    ];
+    let mut coords = Vec::new();
+    for dz in 0..=1i32 {
+        for dy in -5..=5i32 {
+            for dx in -5..=5i32 {
+                if dx.abs() <= 2 && dy.abs() <= 2 {
+                    continue;
+                }
+                coords.push(ChunkCoord([lc[0] + dx, lc[1] + dy, lc[2] + dz]));
+            }
+        }
+    }
+    let sampled: Vec<ChunkCoord> = coords.into_iter().step_by(2).collect();
+    let chunks = generate(world, &sampled);
+    let (mut bark_n, mut pine_n, mut reed_n) = (0usize, 0usize, 0usize);
+    for c in chunks.values() {
+        for b in c.bricks() {
+            for i in 0..svet_world::layout::BRICK_VOXELS {
+                let m = b.get(i);
+                if m == rows.bark {
+                    bark_n += 1;
+                } else if m == rows.pine {
+                    pine_n += 1;
+                } else if m == rows.reed {
+                    reed_n += 1;
+                }
+            }
+        }
+    }
+    (bark_n, pine_n, reed_n)
+}
+
+/// Checks planting sparsity and preserved bare rock/sand tops across the wider basin around `lake`.
+fn assert_canyon_open_top_sparsity(
+    src: &RuinsSource,
+    planted: &ruins::vegetation::Planted,
+    lake: ruins::Lake,
+    flora: (usize, usize, usize),
+) {
+    let mut sites = src.sites();
+    let moss = Moss::new(src.seed(), src.rows);
+    let planted_xy: Vec<[i32; 2]> = planted
+        .plants(
+            [lake.center[0] - 1200, lake.center[1] - 1200],
+            [lake.center[0] + 1200, lake.center[1] + 1200],
+        )
+        .into_iter()
+        .map(|p| [p.at.0[0], p.at.0[1]])
+        .collect();
+    let (mut dry_tops, mut unplanted_tops) = (0usize, 0usize);
+    let (mut bare_before, mut bare_after) = (0usize, 0usize);
+    for y in (lake.center[1] - 1200..=lake.center[1] + 1200).step_by(29) {
+        for x in (lake.center[0] - 1200..=lake.center[0] + 1200).step_by(29) {
+            let site = sites.site(x, y);
+            if site.ruin_top(x, y).is_some() {
+                continue;
+            }
+            let col = site.column(&src.canyon, x, y);
+            if col.water > col.ground {
+                continue;
+            }
+            dry_tops += 1;
+            let near_plant = planted_xy
+                .iter()
+                .any(|&[px, py]| (px - x).abs() <= 4 && (py - y).abs() <= 4);
+            if !near_plant {
+                unplanted_tops += 1;
+            }
+            if !moss.grows([x, y, col.ground]) {
+                bare_before += 1;
+                if !near_plant {
+                    bare_after += 1;
+                }
+            }
+        }
+    }
+    let unplanted_pct = 100.0 * unplanted_tops as f64 / dry_tops.max(1) as f64;
+    let bare_kept_pct = 100.0 * bare_after as f64 / bare_before.max(1) as f64;
+    let (bark_n, pine_n, reed_n) = flora;
+    println!(
+        "lake-ring voxel counts: bark={bark_n} pine={pine_n} reed={reed_n}; \
+         unplanted dry tops: {unplanted_tops}/{dry_tops} ({unplanted_pct:.1}%); \
+         bare rock/sand preserved: {bare_after}/{bare_before} ({bare_kept_pct:.1}%)"
+    );
+    assert!(
+        bark_n > 0 && pine_n > 0 && reed_n > 0,
+        "expected bark, pine and reed voxels around the first lake: ({bark_n}, {pine_n}, {reed_n})"
+    );
+    assert!(
+        unplanted_tops * 100 >= dry_tops * 95,
+        "unplanted dry canyon tops fell below 95%: {unplanted_pct:.1}%"
+    );
+    assert!(
+        bare_after * 100 >= bare_before * 95,
+        "bare rock/sand canyon tops preserved fell below 95%: {bare_kept_pct:.1}%"
+    );
+}
+
+/// Ecological census around seed 1's first lake: confirms `bark`, `pine` and `reed` voxels
+/// land around the lake, zero `TREES`/`RIPARIAN`/`SCRUB` on ruin roofs or underwater,
+/// `>= 35%` of the sandy shoreline stays open turquoise beach, and open canyon tops stay bare.
+#[test]
+fn ecological_census_around_first_lake() {
+    let src = RuinsSource::standalone(1);
+    let rows = src.rows;
+    let world = vegetated(src);
+    let planted = world.stack().inner();
+    let lake = src.canyon.first_lake().expect("seed 1 has a lake");
+
+    let layer_defs = shared_layers(src.seed(), &rows);
+    let mut layer_of_item = Vec::new();
+    for (li, l) in layer_defs.iter().enumerate() {
+        layer_of_item.extend(std::iter::repeat_n(li as u8, l.items.len()));
+    }
+
+    let lo = [lake.center[0] - 800, lake.center[1] - 800];
+    let hi = [lake.center[0] + 800, lake.center[1] + 800];
+    let mut sites = src.sites();
+    let mut layer_counts = [0usize; 5];
+    let mut riparian_xy = Vec::new();
+    for plant in planted.plants(lo, hi) {
+        let li = layer_of_item[plant.item as usize];
+        layer_counts[usize::from(li)] += 1;
+        let [x, y, z] = plant.at.0;
+        if li == TREES || li == RIPARIAN || li == SCRUB {
+            let site = sites.site(x, y);
+            let on_ruin = site
+                .ruin_top(x, y)
+                .is_some_and(|t| z > site.column(&src.canyon, x, y).surface() && t >= z);
+            assert!(
+                !on_ruin,
+                "layer {li} planted on ruin roof at {:?}",
+                [x, y, z]
+            );
+        }
+        if li == RIPARIAN {
+            let col = sites.column(x, y);
+            assert!(
+                col.water <= col.ground && z >= lake.level,
+                "riparian plant submerged at {:?} (ground={}, water={}, lake={})",
+                [x, y, z],
+                col.ground,
+                col.water,
+                lake.level
+            );
+            riparian_xy.push([x, y]);
+        }
+    }
+    println!("lake-box plant counts [TREES, RIPARIAN, SCRUB, CLUMPS, FLOWERS] = {layer_counts:?}");
+    for (name, c) in [
+        ("TREES", layer_counts[0]),
+        ("RIPARIAN", layer_counts[1]),
+        ("SCRUB", layer_counts[2]),
+    ] {
+        assert!(c > 0, "expected {name} plants around first lake");
+    }
+
+    let reach = lake.radius + RIPARIAN_LAKE_REACH;
+    let (mut shore_cols, mut open_shore_cols) = (0usize, 0usize);
+    for y in (lake.center[1] - reach..=lake.center[1] + reach).step_by(8) {
+        for x in (lake.center[0] - reach..=lake.center[0] + reach).step_by(8) {
+            let d2 = i64::from(x - lake.center[0]).pow(2) + i64::from(y - lake.center[1]).pow(2);
+            if d2 > i64::from(reach).pow(2) {
+                continue;
+            }
+            let col = sites.column(x, y);
+            if col.water > col.ground || !(0..=RIPARIAN_MAX_Z).contains(&(col.ground - lake.level))
+            {
+                continue;
+            }
+            shore_cols += 1;
+            let covered = riparian_xy
+                .iter()
+                .any(|&[px, py]| (px - x).abs() <= 10 && (py - y).abs() <= 10);
+            if !covered {
+                open_shore_cols += 1;
+            }
+        }
+    }
+    let open_pct = 100.0 * open_shore_cols as f64 / shore_cols.max(1) as f64;
+    println!(
+        "shoreline census: {open_shore_cols}/{shore_cols} open ({open_pct:.1}% open sandy beach)"
+    );
+    assert!(shore_cols > 50, "expected lakeside shore band columns");
+    assert!(
+        open_shore_cols * 100 >= shore_cols * 35,
+        "less than 35% of sandy shoreline stayed open: {open_pct:.1}%"
+    );
+
+    let flora = lake_ring_flora_voxels(&world, lake, rows);
+    assert_canyon_open_top_sparsity(&src, planted, lake, flora);
+}
+
+#[test]
+fn trees_respect_ruin_halo_and_never_sit_on_ruin_roofs() {
+    let src = RuinsSource::standalone(1);
+    let world = vegetated(src);
+    let planted = world.stack().inner();
+    let lake = src.canyon.first_lake().expect("seed 1 has a lake");
+    let tree_items = &shared_layers(src.seed(), &src.rows)[usize::from(TREES)].items;
+    let tree_reach = tree_items
+        .iter()
+        .map(svet_world::plant::Item::reach)
+        .max()
+        .unwrap_or(0);
+    let halo = RUIN_HALO + tree_reach;
+
+    let lo = [lake.center[0] - 1200, lake.center[1] - 1200];
+    let hi = [lake.center[0] + 1200, lake.center[1] + 1200];
+    let mut tree_count = 0usize;
+    for plant in planted.plants(lo, hi) {
+        if (plant.item as usize) >= TREE_VARIANTS {
+            continue;
+        }
+        tree_count += 1;
+        let xy = [plant.at.0[0], plant.at.0[1]];
+        let r0 = ruins::canyon::region_of(xy[0] - halo, xy[1] - halo);
+        let r1 = ruins::canyon::region_of(xy[0] + halo, xy[1] + halo);
+        for ry in r0[1]..=r1[1] {
+            for rx in r0[0]..=r1[0] {
+                let site = src.canyon.site([rx, ry]);
+                for s in &site.structures {
+                    let (slo, shi) = s.flat_rect();
+                    let inside = xy[0] >= slo[0] - halo
+                        && xy[0] < shi[0] + halo
+                        && xy[1] >= slo[1] - halo
+                        && xy[1] < shi[1] + halo;
+                    assert!(
+                        !inside,
+                        "tree at {xy:?} violates ruin halo {halo} around {:?}",
+                        (slo, shi)
+                    );
+                }
+            }
+        }
+    }
+    println!("checked {tree_count} trees around first lake against ruin halo {halo}");
+    assert!(tree_count >= 10, "expected sparse canyon trees around lake");
+}
+
+/// Verifies that the three ruins showcase flight corridors (`ruins-canyon`, `ruins-overlook`,
+/// `ruins-night`, Plan 0146) stay at least 1 m clear in `AIR` along every sampled chord.
+#[test]
+fn showcase_ruins_corridors_stay_in_air() {
+    let corridors: &[(&str, &[[i32; 3]])] = &[
+        (
+            "ruins-canyon",
+            &[
+                [2135, 1136, -500],
+                [2010, 1270, -516],
+                [1885, 1406, -531],
+                [1700, 1300, -499],
+            ],
+        ),
+        (
+            "ruins-overlook",
+            &[
+                [1700, 1150, -559],
+                [1525, 1075, -444],
+                [1350, 1000, -329],
+                [1200, 800, -279],
+            ],
+        ),
+        (
+            "ruins-night",
+            &[
+                [1885, 1406, -531],
+                [1810, 1365, -520],
+                [1745, 1330, -508],
+                [1700, 1300, -499],
+            ],
+        ),
+    ];
+    let world = vegetated(RuinsSource::standalone(1));
+    let mut chunks: HashMap<ChunkCoord, Chunk> = HashMap::new();
+    let mut at = |p: [i32; 3]| {
+        let v = VoxelCoord(p);
+        let c = chunks.entry(v.chunk()).or_insert_with(|| {
+            let mut c = Chunk::default();
+            world.chunk(v.chunk(), &mut c);
+            c
+        });
+        c.brick(v.brick_slot()).get(v.index_in_brick())
+    };
+    for &(name, pts) in corridors {
+        for seg in pts.windows(2) {
+            let [a, b] = [seg[0], seg[1]];
+            for s in 0..=20 {
+                let eye = [0, 1, 2].map(|k| a[k] + (b[k] - a[k]) * s / 20);
+                for k in 0..3 {
+                    for d in [-10, 0, 10] {
+                        let mut p = eye;
+                        p[k] += d;
+                        assert_eq!(at(p), AIR, "{name} seg {a:?}->{b:?} step {s}: {p:?}");
+                    }
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -284,14 +793,14 @@ fn every_shot_stands_in_air() {
 /// the first 8 chunks of the 4 x 4 x 2 window there (ascending, x fastest) that hold moss and
 /// a plant (foliage or flower), each with the FNV-1a hash of its voxels.
 const DEMO_VECTOR: [([i32; 3], u64); 8] = [
-    ([18, 15, -10], 0x7fea8b85466a4a7c),
-    ([19, 15, -10], 0x0d781922064170ab),
-    ([21, 15, -10], 0x3f43d4a2a9d85d5a),
-    ([18, 16, -10], 0x4534be51221bf5b7),
-    ([19, 16, -10], 0x6f6d2962e7ced3ad),
-    ([20, 16, -10], 0x185e90bd4a0b7176),
-    ([18, 17, -10], 0x63a62eeaa0bbd4e0),
-    ([19, 17, -10], 0x761f4c897837ede1),
+    ([18, 15, -10], 0x918d12902b6827b0),
+    ([19, 15, -10], 0x7c4b6fed1cd41004),
+    ([21, 15, -10], 0x1eccec44c10be192),
+    ([18, 16, -10], 0x89e1a01de2628905),
+    ([19, 16, -10], 0x896f532fb479facd),
+    ([20, 16, -10], 0xa57b56d845ebbac0),
+    ([18, 17, -10], 0x662c64bb4a7d305d),
+    ([19, 17, -10], 0x585be6507fc757dd),
 ];
 
 /// The picks' world is pinned: [`DEMO_VECTOR`]'s chunks hash as written, and together they
@@ -460,12 +969,12 @@ fn ruins_3d_box_hashes_match_baseline() {
          veg_halo={:#018x} col={:#018x} coarse={:#018x}",
         got[0], got[1], got[2], got[3], got[4], got[5]
     );
-    assert_eq!(got[0], 0x3a7595e658de884c, "veg chunk hash");
+    assert_eq!(got[0], 0x44bd0df064327f02, "veg chunk hash");
     assert_eq!(got[1], 0x60b925aaee1d4d9d, "raw chunk hash");
     assert_eq!(got[2], 0xe5ac4b84ea454ac7, "raw halo hash");
     assert_eq!(got[3], 0xc82238d0fdc567e8, "veg halo hash");
     assert_eq!(got[4], 0x726b0a11f176e0fe, "column hash");
-    assert_eq!(got[5], 0x2272ff0682461ef2, "coarse_chunk hash");
+    assert_eq!(got[5], 0x284cea6689aec3ab, "coarse_chunk hash");
 
     // Verify level-0 Bounded early-outs skip the stack on deep-stone and sky chunks/halos.
     let counted = ruins::Bounded::new(src, Counted(world.stack().clone(), AtomicUsize::new(0)));
@@ -486,5 +995,63 @@ fn ruins_3d_box_hashes_match_baseline() {
             assert_eq!(calls, 2, "in-band cz={cz} delegates chunk and halo");
         }
         assert_eq!(chunk, veg_chunks[&c], "bounded chunk matches baseline");
+    }
+}
+
+mod reading {
+    use super::*;
+
+    /// Times one-time `(seed, rows)` prefab table build (`< 150 ms` on 1 thread), warm cache hit
+    /// (`< 1 ms`), and total near + far prefab memory (`< 15 MiB`) for `docs/nfr.md` §3 and §7.
+    #[test]
+    #[ignore = "a reading: time shared_layers cold build, cache hit, and prefab RAM"]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a reading times prefab table construction and cache hit latency"
+    )]
+    fn layers_build_cost() {
+        let rows = ruins::Rows::from_table(&ruins::materials()).expect("ruins materials present");
+        let mut cold_ms = Vec::new();
+        for seed in 101..=105u64 {
+            let t = std::time::Instant::now();
+            let built = shared_layers(seed, &rows);
+            let ms = t.elapsed().as_secs_f64() * 1e3;
+            assert_eq!(built.len(), 5);
+            cold_ms.push(ms);
+        }
+        let mut sorted = cold_ms.clone();
+        sorted.sort_by(f64::total_cmp);
+        let median_cold = sorted[sorted.len() / 2];
+
+        let t_hit = std::time::Instant::now();
+        let hits = 1_000usize;
+        for _ in 0..hits {
+            let cached = shared_layers(105, &rows);
+            std::hint::black_box(cached.len());
+        }
+        let hit_us = t_hit.elapsed().as_secs_f64() * 1e6 / hits as f64;
+
+        let layers = shared_layers(1, &rows);
+        let mut near_bytes = 0usize;
+        let mut far_bytes = 0usize;
+        let mut item_count = 0usize;
+        for layer in layers.iter() {
+            for item in &layer.items {
+                item_count += 1;
+                near_bytes += item.prefab.bytes();
+                for level in 1..=3u8 {
+                    if let Some(fc) = item.far_copy(level, svet_world::Rot::IDENTITY) {
+                        far_bytes += fc.cells.bytes();
+                    }
+                }
+            }
+        }
+        let total_bytes = near_bytes + far_bytes;
+        println!(
+            "ruins shared_layers: cold_ms={cold_ms:?} median={median_cold:.2} ms \
+             cache_hit={hit_us:.3} us items={item_count} near_bytes={near_bytes} \
+             far_bytes={far_bytes} total_bytes={total_bytes} ({:.3} MiB)",
+            total_bytes as f64 / (1024.0 * 1024.0)
+        );
     }
 }

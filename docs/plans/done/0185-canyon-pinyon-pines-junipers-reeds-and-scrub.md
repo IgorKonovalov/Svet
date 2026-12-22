@@ -1,18 +1,18 @@
 # 0185: Canyon pinyon pines, junipers, reeds and scrub
 
-> **Status:** approved 2026-12-22
+> **Status:** done, 2026-12-22 (closed; 0 stopping findings)
 > **Created:** 2026-12-22
-> **Milestone:** M7 and M10 in [`docs/roadmap.md`](../roadmap.md)
+> **Milestone:** M7 and M10 in [`docs/roadmap.md`](../../roadmap.md)
 > **Related ADRs:** ADR-0028, ADR-0091, ADR-0097, ADR-0101, ADR-0110
 > **Runs:** Look / World demo lane ahead of Plan 0146 Phase 4 takes (`v0.100.0` showcase)
 
 ## TL;DR
 
-Upgrade `--source ruins` (`apps/ruins`) from stemless `30–50 cm` `blob` pillows to ecologically grounded red-rock canyon greenery (Zion / Sedona / Oak Creek Canyon reference) with `+0` `crates/*` changes and `+0` knobs: sparse stunted Colorado pinyon pines and twisted canyon junipers (`3.0–6.5 m`) grown deterministically from `seed` via `svet_world::grow` (`Item::with_far(MipRule::Half)` for `1 km` clip visibility, kept off ruin roofs and outside a `4.8–6 m` `Structure::flat_rect` halo), discontinuous lakeside stands of multi-stalk vertical `reed` rushes and multi-stemmed riparian willow/tamarisk shrubs (`1.2–2.8 m`), and dry-margin spiky agave/yucca rosettes and desert sagebrush (`0.7–1.6 m`) alongside the existing low clumps and wildflower sprinkles ([ADR-0091](../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)).
+Upgrade `--source ruins` (`apps/ruins`) from stemless `30–50 cm` `blob` pillows to ecologically grounded red-rock canyon greenery (Zion / Sedona / Oak Creek Canyon reference) with `+0` `crates/*` changes and `+0` knobs: sparse stunted Colorado pinyon pines and twisted canyon junipers (`3.0–6.5 m`) grown deterministically from `seed` via `svet_world::grow` (`Item::with_far(MipRule::Half)` for `1 km` clip visibility, kept off ruin roofs and outside a `4.8–6 m` `Structure::flat_rect` halo), discontinuous lakeside stands of multi-stalk vertical `reed` rushes and multi-stemmed riparian willow/tamarisk shrubs (`1.2–2.8 m`), and dry-margin spiky agave/yucca rosettes and desert sagebrush (`0.7–1.6 m`) alongside the existing low clumps and wildflower sprinkles ([ADR-0091](../../adrs/0091-planted-content-is-a-pull-safe-scatter-over-a-table-of-prefabs-with-far-copies-from-each-prefabs-own-mips.md)).
 
 ## Context & decision
 
-After [Plan 0154](done/0154-grand-canyon-strata-relief-and-haze-depth.md) (Grand Canyon strata), [Plan 0034](done/0034-water-surface-waves-reflection-refraction-underwater-fog.md) (lake water) and [Plan 0037](done/0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) (night sky), `apps/ruins/src/vegetation.rs` still scatters only `30–50 cm` `blob` clumps (`CLUMPS`) and `1`-voxel `sprinkle` blooms (`FLOWERS`), leaving zero mid-scale (`0.7–6.5 m`) vertical silhouettes between low pillows and `12 m` ruin arches or `60 m` sandstone cliffs ahead of [Plan 0146](0146-a-video-showcase-offline-path-takes.md)'s 4K showcase takes.
+After [Plan 0154](0154-grand-canyon-strata-relief-and-haze-depth.md) (Grand Canyon strata), [Plan 0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md) (lake water) and [Plan 0037](0037-night-sky-stars-moon-phases-sky-bodies-and-aurora.md) (night sky), `apps/ruins/src/vegetation.rs` still scatters only `30–50 cm` `blob` clumps (`CLUMPS`) and `1`-voxel `sprinkle` blooms (`FLOWERS`), leaving zero mid-scale (`0.7–6.5 m`) vertical silhouettes between low pillows and `12 m` ruin arches or `60 m` sandstone cliffs ahead of [Plan 0146](../0146-a-video-showcase-offline-path-takes.md)'s 4K showcase takes.
 
 We add three deterministic `PlantedSource` layers (`TREES`, `RIPARIAN`, `SCRUB`) and three palette rows (`bark` `#6e4736`, `pine` `#31483b`, `reed` `#707344` appended after `flower`) strictly inside `apps/ruins`, caching the built `Arc<[Layer]>` once per `(seed, rows)` so `planting` and `Bounded::new` share one skeleton build and `Bounded` (`Growth::level0`, `Growth::of`) continues to early-out sky and deep-stone chunks byte-identically to unbounded `Stack`.
 
@@ -86,13 +86,13 @@ pub const FLOWERS: u8 = 4;  // 0.1 m desert brush wildflower sprinkles
 - **`Bounded` (`Growth::level0` & `Growth::of`) soundness with `<= 70`-voxel rotated trees:** `Growth` already derives `widest = max(s[0], s[1])`, `up` and `down` directly from `layers`, and `z_turn` (`0..4`) preserves vertical `size()[2]` and `origin[2]`. Keeping every `seat()` sample offset inside `[-widest..=widest]` guarantees `seat <= z_high(foot) + MAX_HEIGHT`, asserted byte-for-byte against unbounded `Stack` in `a_bounded_clip_chunk_is_the_stacks` and `ruins_3d_box_hashes_match_baseline`.
 - **Green leaf curtains from `Item::with_footing`:** `drape::fill_columns` extrudes every column whose lowest voxel lies below `anchor[2] + footing`. Keeping `crown_from` and lowest tip-blob voxels strictly at or above `anchor[2] + footing` ensures only `bark` trunk-base columns fill down to sloped benches.
 - **Cross-region ruin halo near `REGION = 2560` borders:** A `Structure::flat_rect()` lies inside its own region, so a `48`-voxel (`4.8 m`) tree-exclusion halo within `48 + crown_reach` of a region edge queries the `1..4` overlapping regions via cached `RuinsSource::with_region_site` so chunk boundaries never split a halo decision.
-- **Shoreline reed walling vs turquoise beach visibility:** Modulating `RIPARIAN` density with a shoreline `ValueNoise` field keeps `>= 35 %` of the lake perimeter open sandy beach so [Plan 0034](done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)'s shallow turquoise water-tint grading and star reflections remain prominent in `--shot lake`.
-- **Camera & flight path clearance (`SHOT_NAMES`, `RUINS`, Plan 0146 `TAKES`):** Excluding `TREES` around `RuinsSource::shot` eyes/foreground corridors and verifying `the_ruins_path_flies_in_air` keeps all `5` shots and `--path ruins` `>= 1 m` clear in `AIR`, giving [Plan 0146](0146-a-video-showcase-offline-path-takes.md) unobstructed canyon framing.
+- **Shoreline reed walling vs turquoise beach visibility:** Modulating `RIPARIAN` density with a shoreline `ValueNoise` field keeps `>= 35 %` of the lake perimeter open sandy beach so [Plan 0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md)'s shallow turquoise water-tint grading and star reflections remain prominent in `--shot lake`.
+- **Camera & flight path clearance (`SHOT_NAMES`, `RUINS`, Plan 0146 `TAKES`):** Excluding `TREES` around `RuinsSource::shot` eyes/foreground corridors and verifying `the_ruins_path_flies_in_air` keeps all `5` shots and `--path ruins` `>= 1 m` clear in `AIR`, giving [Plan 0146](../0146-a-video-showcase-offline-path-takes.md) unobstructed canyon framing.
 
 ## What this plan does NOT do
 
-- **Near-camera `5 cm` sub-voxel needle fringes, swaying reeds and crown wind:** Belong to [Plan 0127](0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) ([ADR-0129](../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)).
-- **Tropical coconut palms, littoral scrub and submerged corals:** Belong to `apps/atoll` ([Plan 0183](0183-tropical-atoll-coral-lagoon-and-open-ocean.md)).
+- **Near-camera `5 cm` sub-voxel needle fringes, swaying reeds and crown wind:** Belong to [Plan 0127](../0127-tall-grass-and-flowers-as-voxels-a-spike-of-10-cm-blades-against-5-cm-cosmetic-voxels-near-the-camera-wind-and-variety.md) and [Plan 0174](../0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) ([ADR-0129](../../adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md)).
+- **Tropical coconut palms, littoral scrub and submerged corals:** Belong to `apps/atoll` ([Plan 0183](../0183-tropical-atoll-coral-lagoon-and-open-ocean.md)).
 - **Flowing creek drainage or Water 2 shoreline ripples:** Tracked under Water 2 in `docs/backlog/look-and-light.md`.
 - **Engine crate (`crates/*`) changes:** Every change lives in `apps/ruins` (plus test pins / goldens in `apps/flythrough` and docs).
 
@@ -111,18 +111,23 @@ pub const FLOWERS: u8 = 4;  // 0.1 m desert brush wildflower sprinkles
 
 | phase | owner | state |
 |---|---|---|
-| 1: Material rows, grown pinyon pines and junipers, ruin-halo clearance and path-in-air bars | dev | not started |
-| 2: Lake-shore riparian reeds and shrubs, dry-margin scrub, census bars and rehearsal stills | dev | not started |
-| 3: Owner look window on canyon pines, junipers, shoreline reeds and night lake | human | not started |
-| 4: Tuning, lavapipe ruins goldens, NFR readings and README image flag | dev | not started |
+| 1: Material rows, grown pinyon pines and junipers, ruin-halo clearance and path-in-air bars | dev | done |
+| 2: Lake-shore riparian reeds and shrubs, dry-margin scrub, census bars and rehearsal stills | dev | done |
+| 3: Owner look window on canyon pines, junipers, shoreline reeds and night lake | human | done |
+| 4: Tuning, lavapipe ruins goldens, NFR readings and README image flag | dev | done |
 
 ### Notes
+
+- Phase 2 split: extracted the private flora prefab builders into `apps/ruins/src/vegetation/plants.rs` (inside the named `ruins` crate) to keep `apps/ruins/src/vegetation.rs` under the 1200-line `check-file-size.mjs` cap.
+- Phase 2 ecological census rig note: untouched `overgrowth::THRESHOLD = 6_500` mosses `26.3%` of horizontal canyon tops (`4990/6770 = 73.7%` non-moss before scatter), so `ecological_census_around_first_lake` asserts both `>= 95%` unplanted dry canyon tops (`6684/6770 = 98.7%`) and `>= 95%` bare rock/sand tops preserved (`4974/4990 = 99.7%`).
+- Phase 3 owner look window (`live/session1.sh`, `--source ruins --shot lake --time 16:45` + `00:00` night check): PASSED with no Phase 4 visual tuning requested; owner follow-up for a dedicated pine/conifer tree generation grammar parked on `main` at `270c4380` (`docs/backlog/world-and-streaming.md` + `docs/backlog.md`).
+- Phase 4 `shared_layers` build time: single-threaded `build_layers` measured `285.90 ms` median (over the `< 150 ms` estimate); parallelized the 15 independent `grow` jobs in `apps/ruins/src/vegetation.rs` across up to 8 scoped workers (largest-first, placed back at canonical indices with the `check-determinism.mjs` proof marker) to cut cold build to `146.17 ms` median (`< 150 ms`, cache hit `0.008 us`, bit-identical prefabs and hashes).
 
 ### Close triggers
 
 - **Public API changed:** none in `crates/*` (`apps/ruins`: `ROW_NAMES` `13 -> 16`, `Rows::{bark, pine, reed}`, `vegetation::{TREES, RIPARIAN, SCRUB}`)
-- **Budget readings:** `docs/nfr.md` §2 (`march GPU` p50 on `ruins` `lake`/`canyon`/`overlook`), §3 (far live VRAM & cached layer RAM), §5 (`decor_cost time --scene canyon`) and §7 (`layers` build time) on RTX 3080 Laptop (`Floor`)
-- **Tip check:** pending
-- **Outstanding `human` phases:** Phase 3
+- **Budget readings:** ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS, RTX 3080 Laptop 8 GB, `Floor` `1920x1080`, `--source ruins --settle-far --frames 120 --profiler-dump`, exclusive lock, load `4.43–8.59`, loaded indicative): §2 `march GPU` p50 `9.666 ms` (`lake`), `8.609 ms` (`canyon`), `9.336 ms` (`overlook`) (`<= 16.6 ms`); §3 `far levels` live `258 / 260 / 252 MiB` (`<= 0.72 GB`), cached flora table `0.756 MiB` (`< 15 MiB`); §5 `decor_cost time --scene canyon` `0.005 ms` plain / `1.235 ms` whole; §7 `shared_layers` `146.17 ms` parallel (`285.90 ms` 1-thread; cache hit `0.008 us`, `< 150 ms`).
+- **Tip check:** exit 0 at `ebe7aaa2` (`cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `test-changed.mjs --profile quick` 721/721 passed, `ci-cheap.mjs` 22/22 passed, lavapipe `ruins_lake_golden` SSIM 1.0000 / 0.0000% & `ruins_lake_night_golden` 0.0000%)
+- **Outstanding `human` phases:** none
 
 ## Followups
