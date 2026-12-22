@@ -113,3 +113,8 @@ The `2026-12-20` Sunday weekly soak (`02ce173b` in `~/Work/svet-soak-logs/2026-1
 - `flythrough::gpu_outdoor flicker::a_fresh_hole_holds_its_value_until_its_light_lands` (`apps/flythrough/tests/gpu_outdoor/flicker.rs:137`): `A dig 1` ring black-over-4-levels at `D+0` read `1.19 %` against `1.15 %` (`+0.04` pp; digs 2 and 3 read `0.00 %` and `0.01 %`).
 - `flythrough::gpu_wobble the_defaults_hold_still_at_rest_and_the_far_holds` (`apps/flythrough/tests/gpu_wobble.rs:1589`): near pairs held (`0.01 % <= 2.5 %`), while `far +30` at rest read `20.91 %` vs `15.05 % + 2` (`fly 180`) and `18.66 %` vs `15.79 % + 2` (`fly 20`) after Plans 0156/0159 moved far shading.
 **Pick up:** next light-stability or soak-hygiene pass (or alongside [Plan 0090](../plans/0090-the-pop-counter-scenes-on-lavapipe-count-the-pixels-that-break-the-light-rules-a-ratchet.md)).
+
+## Headless asset, rig and op-log project doctor (`check` subcommand, owner, 2026-12-22)
+
+From the `2026-12-22` `Arakuma-Studio/JasperEngine` teardown (`jasperengine-editor check --project`): a fast windowless lint command over `.vox`, `.rig`, `.voxtext`, material tables and saved op-logs that flags unreferenced or duplicate palette rows, out-of-range optical/physical material parameters, unreachable/overlapping rig sockets or degenerate clip keys, and stale format versions with structured JSON diagnostics for humans, CI and AI agents.
+**Pick up:** alongside `svet-editor` asset browser work or before the first external consumer asset pipeline lock.
