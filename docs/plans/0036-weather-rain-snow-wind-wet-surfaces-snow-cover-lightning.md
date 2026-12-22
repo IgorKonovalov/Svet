@@ -139,6 +139,11 @@ pub enum WeatherQuality { Off, Low, Medium, High } // RenderSettings::weather (A
 
 ### Notes
 
+- Owner winter visual reference (2026-12-22): `@_kevin356` foggy subalpine snow-forest trail (`https://x.com/_kevin356/status/2135124194409238531`, archived at `~/Work/svet-live-archive/owner-stills/references/ref-winter-scene-kevin356-2026-12-22.{mp4,f1.jpg,f2.jpg,f3.jpg}` and `docs/references/local/weather/`):
+  1. **Layered conifer bough snow caps vs dark charcoal undersides:** snow piles onto exposed upward-facing outer branch shelves across multiple vertical whorls while bough undersides and inner trunk faces stay dark blackish-green (Phase 2 note: gate foliage snow cover with `FallMap` roof occlusion plus local upward baked `sky_open` so exposed lower outer boughs still catch snow shelves instead of snowing only the single highest `z_top` crown tip, while caves and inner trunks stay dry).
+  2. **Short-range overcast fog layering (`V_m ~ 50–80 m`):** high-contrast near silhouettes step smoothly through mid-grey (`20–35 m`) into uniform cool overcast fog (`#6c7072`) by `~60–80 m` under diffuse sky ambient (`cloud_coverage -> 1.0`).
+  3. **Scrub twig protrusion:** steep/thin woody shrub tips break through lumpy snow-blanketed ground cover rather than coating vertical twigs uniformly white.
+
 ### Close triggers
 
 - **Public API changed:** `svet_render::{Weather, WeatherState, SurfaceMoisture, WeatherEvent, WeatherQuality}`, `Frame::set_weather`, `RenderSettings::weather`
