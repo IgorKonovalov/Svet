@@ -10,6 +10,8 @@ name: CI
 
 on:
   push:
+    # Release tags (`v*`) trigger `release.yml` instead of duplicating `main`'s CI run.
+    tags-ignore: ["v*"]
   pull_request:
   # A manual run adds Windows' FXC pipeline times, and with `fingerprint` set logs why cargo
   # rebuilds each unit after the cache restore (cargo's fingerprint log, into the job's log).
