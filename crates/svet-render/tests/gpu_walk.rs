@@ -71,6 +71,8 @@ fn pixel(
     let mut frame = Frame::new(device, queue, 1, 1);
     // The identity tone map: the expected values below are `pow(clamp(c), 1 / 2.2)`.
     frame.set_lighting(Lighting {
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
+        lamp_bounce: false,
         tone_map: ToneMap::Identity,
         ..Lighting::default()
     });

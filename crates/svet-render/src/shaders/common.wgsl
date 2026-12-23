@@ -112,8 +112,7 @@ struct Params {
     // `far_hi <= far_lo` is off.
     far_lo: f32,
     far_hi: f32,
-    // Lighting::sky_bounce: the baked sky term's bounce floor (temporal.wgsl).
-    sky_bounce: f32,
+    _pad_sky_bounce: f32,
     // FSR 2's tone pass's static dither (`Fsr2Settings::dither`, 1 on), 0 without FSR 2.
     dither: u32,
     // The chunk of view 0's origin (`Params::cam_chunk`), which the LOD walk measures from.
@@ -286,9 +285,7 @@ const VIEW_ALBEDO: u32 = 4u;
 
 // Params.lighting bits are the prelude's LIGHTING_* (frame/settings.rs). Among them:
 // LIGHTING_AUTO_EXPOSURE, the exposure is automatic (this frame's is the state's `current`, not
-// `params.exposure`); LIGHTING_STORE_BY_NORMAL, a cube face reads the store by its shading
-// normal (temporal.wgsl, ADR-0049); LIGHTING_FACE_WEIGHTS, the light's filter
-// compares face normals (`filter_normal`, ADR-0049).
+// `params.exposure`).
 
 const PI: f32 = 3.14159265358979;
 

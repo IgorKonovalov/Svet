@@ -781,7 +781,6 @@ pub fn eye_lighting(base: svet_render::settings::Lighting) -> svet_render::setti
     svet_render::settings::Lighting {
         lamp: true,
         lamp_bounce: false,
-        candidates: 0,
         ..base
     }
 }

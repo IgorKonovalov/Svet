@@ -65,7 +65,6 @@ impl ResidentFn {
 /// The settings the frame sets each step, from its lighting and look parameters.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct StepSettings {
-    pub column_wait: bool,
     pub key_step: f32,
     pub dig_store_hold: bool,
     /// The shader's frame of the frame being encoded (`Params.frame`): the clock a fade in the
@@ -270,7 +269,6 @@ impl BakeQueue {
     ) {
         let s = settings;
         self.frame = frame;
-        self.column_wait = s.column_wait;
         self.key_step = s.key_step;
         self.dig_store_hold = s.dig_store_hold;
         self.shader_frame = s.shader_frame;

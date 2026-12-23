@@ -792,7 +792,6 @@ fn far_field_level_one_lake_reflects_sky_instead_of_dry_sand() {
         filter: false,
         tone_map: ToneMap::Identity,
         exposure: Exposure::Manual(0.001),
-        sky_rays: 4,
         ..Lighting::default()
     });
 
@@ -876,9 +875,14 @@ fn assert_deep_far_lake_reflects_pure_sky(
         filter: false,
         tone_map: ToneMap::Identity,
         exposure: Exposure::Manual(1.0),
-        sky_rays: 0,
         ..Lighting::default()
     });
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
     let mut deep_table = MaterialTable::new();
     let deep_water = deep_table.push(Material::liquid(
         "deep_water",
@@ -1189,11 +1193,13 @@ fn assert_moving_wave_tir_is_deterministic(
     wave_frame.set_lighting(Lighting {
         lamp: false,
         filter: true,
-        sky_rays: 4,
         tone_map: ToneMap::Identity,
         exposure: Exposure::Manual(0.05),
         ..Lighting::default()
     });
+    wave_frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks::default());
     wave_frame.set_sky(Some(Sky::new(
         Body::sun([0.4, 0.3, 0.86]),
         Body::moon([0.0, 0.0, -1.0]),
@@ -1309,10 +1315,15 @@ fn under_liquid_shadow_ray_dims_floor_within_one_percent_and_keeps_bake_store_un
         filter: false,
         tone_map: ToneMap::Identity,
         exposure: Exposure::Manual(exposure),
-        sky_rays: 0,
         ..Lighting::default()
     };
     frame.set_lighting(base_lighting(0.05));
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
     frame.set_sky(Some(Sky::new(
         Body::sun([0.0, 0.0, 1.0]),
         Body::moon([0.0, 0.0, -1.0]),
@@ -1439,10 +1450,15 @@ fn fsr2_still_camera_over_frozen_waves_keeps_zero_motion_and_bounded_delta() {
     settings.upscaler = UpscalerChoice::Fsr2;
     settings.scale = RenderScale::Two;
     settings.lighting.lamp = false;
-    settings.lighting.sky_rays = 0;
     settings.lighting.exposure = Exposure::Manual(0.05);
     settings.aerial = false;
     frame.apply_settings(&settings);
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
     frame.set_sky(Some(Sky::new(
         Body::sun([0.5, 0.3, 0.81]),
         Body::moon([0.0, 0.0, -1.0]),
@@ -1640,10 +1656,15 @@ mod reading {
         settings.upscaler = UpscalerChoice::Fsr2;
         settings.scale = RenderScale::Two;
         settings.lighting.lamp = false;
-        settings.lighting.sky_rays = 0;
         settings.lighting.exposure = Exposure::Manual(0.05);
         settings.aerial = false;
         frame.apply_settings(&settings);
+        frame
+            .light_mut()
+            .set_light_hooks(svet_render::settings::LightHooks {
+                sky_rays_off: true,
+                ..Default::default()
+            });
         // Low sun ahead of the camera so sun glint lands directly on the animated lake.
         frame.set_sky(Some(Sky::new(
             Body::sun([0.966, 0.0, 0.259]),

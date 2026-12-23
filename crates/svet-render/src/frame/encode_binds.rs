@@ -84,7 +84,6 @@ impl Frame {
                 Res::Tex(&t.accum[c]),
                 Res::Tex(&t.moments[c]),
                 Res::Buf(&self.state.edits),
-                Res::Tex(&t.strata),
                 Res::Buf(&self.baked.pool),
                 Res::Buf(&self.baked.counters),
                 Res::Tex(&t.direct),

@@ -22,13 +22,9 @@ const CELL: u32 = 8;
 /// The strip's height at scale 1 (`STRIP_PX` of `svet-render`'s HUD).
 const STRIP: u32 = 64;
 
-/// The library's default lighting with the fly-through's far light history
-/// (`flythrough::default_lighting`), which its lighting row names only when it is off.
+/// The unified default lighting (`Lighting::default()`, matching `Profile::Floor`).
 fn start_lighting() -> svet_render::settings::Lighting {
-    svet_render::settings::Lighting {
-        light_history_far: flythrough::default_lighting().light_history_far,
-        ..svet_render::settings::Lighting::default()
-    }
+    svet_render::settings::Lighting::default()
 }
 
 /// `HudStats::fixed()` with the mode block the fly-through shows at its start: the five rows

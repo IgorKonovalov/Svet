@@ -48,7 +48,7 @@ mod defects {
             );
             f.set_lighting(lighting(svet_render::settings::Lighting {
                 lamp: false,
-                ..flythrough::default_lighting()
+                ..svet_render::settings::Lighting::default()
             }));
             f.set_sky(sky);
             if bake {
@@ -109,12 +109,12 @@ mod defects {
                     Some(noon),
                     |l| svet_render::settings::Lighting {
                         exposure: auto,
-                        sky_rays: rays,
                         ..l
                     },
                     svet_render::settings::LightHooks {
                         no_clamp,
                         key_off,
+                        sky_rays_off: rays == 0,
                         ..Default::default()
                     },
                     false,

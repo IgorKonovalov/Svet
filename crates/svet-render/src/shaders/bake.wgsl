@@ -213,7 +213,7 @@ fn bake_round(
         let dist = length(to);
         rays += 1u;
         ray_len += dist;
-        if (shadowed(o, to / dist, dist - 1e-3)) {
+        if (shadowed_walk(o, to / dist, dist - 1e-3, false)) {
             continue;
         }
         let q2 = q * q;

@@ -337,17 +337,14 @@ pub(crate) struct SkyUniform {
     /// The camera's altitude above the planet's surface in kilometres, which the sky-view
     /// LUT is built for.
     pub camera_alt_km: f32,
-    /// [`crate::settings::Lighting::sky_rays`]: the sky rays a lighting pixel casts.
-    pub sky_rays: u32,
+    pub _pad_sky_rays: u32,
     /// The key light ([`Sky::key_light`]): its direction, angular radius and illuminance,
     /// zero with none ([`SKY_KEY`] clear).
     pub key_dir: [f32; 3],
     pub key_radius: f32,
     pub key_e: [f32; 3],
-    /// [`crate::settings::Lighting::sky_history`]: the visibility pair's cap in frames.
-    pub sky_history: u32,
-    /// [`crate::settings::Lighting::key_history`]: the key light's mean's cap in frames.
-    pub key_history: u32,
+    pub _pad_sky_history: u32,
+    pub _pad_key_history: u32,
     /// [`Sky::haze`], and [`Sky::mist`] as its density per metre, falloff, base and `g`.
     pub haze: f32,
     pub _pad: [u32; 2],
@@ -415,14 +412,8 @@ impl SkyUniform {
         }
     }
 
-    /// Adds the key light of this frame (`now`) and the sky rays' count.
-    pub(crate) fn with_keys(
-        mut self,
-        now: &SkyKey,
-        sky_rays: u32,
-        sky_history: u32,
-        key_history: u32,
-    ) -> Self {
+    /// Adds the key light of this frame (`now`).
+    pub(crate) fn with_keys(mut self, now: &SkyKey) -> Self {
         if self.flags & SKY_ON == 0 {
             return self;
         }
@@ -432,9 +423,6 @@ impl SkyUniform {
             self.key_radius = b.angular_radius;
             self.key_e = b.illuminance;
         }
-        self.sky_rays = sky_rays;
-        self.sky_history = sky_history;
-        self.key_history = key_history;
         self
     }
 
@@ -593,23 +581,18 @@ mod tests {
             Body::moon(at_elevation(30.0)),
         );
         let now = SkyKey::of(Some(&s));
-        let u = SkyUniform::of(Some(&s), 0.0, VOXEL, true).with_keys(&now, 1, 64, 256);
+        let u = SkyUniform::of(Some(&s), 0.0, VOXEL, true).with_keys(&now);
         assert_eq!(u.flags & SKY_KEY, SKY_KEY);
         assert_eq!(
             (u.key_dir, u.key_e, u.key_radius),
             (s.sun.direction, s.sun.illuminance, s.sun.angular_radius)
         );
-        let n = SkyUniform::of(Some(&night), 0.0, VOXEL, true).with_keys(
-            &SkyKey::of(Some(&night)),
-            1,
-            64,
-            256,
-        );
+        let n = SkyUniform::of(Some(&night), 0.0, VOXEL, true).with_keys(&SkyKey::of(Some(&night)));
         assert_eq!(
             (n.key_dir, n.key_e),
             (night.moon.direction, night.moon.illuminance)
         );
-        let off = SkyUniform::of(None, 0.0, VOXEL, true).with_keys(&SkyKey::of(None), 1, 64, 256);
+        let off = SkyUniform::of(None, 0.0, VOXEL, true).with_keys(&SkyKey::of(None));
         assert_eq!(off, SkyUniform::default(), "no sky stays the zero uniform");
     }
 }

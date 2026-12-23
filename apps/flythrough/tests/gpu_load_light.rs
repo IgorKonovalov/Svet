@@ -497,14 +497,11 @@ fn shadowing_sun(hills: &flythrough::outdoor::OutdoorSource, held: [i32; 2]) -> 
 /// altitude is `ground_z`, the store's counters on.
 fn lit_frame(device: &wgpu::Device, queue: &wgpu::Queue, sun: [f32; 3], ground_z: i32) -> Frame {
     let mut frame = Frame::new(device, queue, WIDTH, HEIGHT);
-    frame.set_lod(svet_render::settings::LodSettings {
-        r_full: R_FULL,
-        forced_level: None,
-    });
+    frame.set_lod(svet_render::settings::LodSettings { r_full: R_FULL });
     frame.set_lighting(Lighting {
         lamp: false,
         exposure: Exposure::Manual(1.0),
-        ..flythrough::default_lighting()
+        ..Lighting::default()
     });
     frame.set_sky(Some(Sky {
         altitude_zero_z: ground_z as f32,

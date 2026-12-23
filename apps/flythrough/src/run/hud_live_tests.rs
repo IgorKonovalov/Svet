@@ -12,14 +12,10 @@ use svet_render::RenderSettings;
 /// walked by `every_entry_that_changes_the_run_moves_the_hud`.
 const NO_FLAG: &[(&str, &str)] = &[
     ("lighting.tone_map", "the library's default"),
-    ("lighting.candidates", "the library's default"),
     ("lighting.probe_freeze", "the library's default"),
     ("lighting.lamp_reach", "the library's default"),
     ("lighting.probe_move_blend", "the library's default"),
     ("lighting.bake_pool_bytes", "the library's default"),
-    ("lighting.young_filter", "a menu entry's, luma at the start"),
-    ("lighting.sky_history", "the library's default"),
-    ("lighting.key_history", "the library's default"),
     (
         "lighting.atrous_iterations",
         "a menu entry's, the library's at the start",
@@ -27,17 +23,11 @@ const NO_FLAG: &[(&str, &str)] = &[
     ("build.sync_budget_bytes", "the fly-through's 2 MiB"),
     ("look.cutaway", "a key's, off at the start"),
     ("lod.r_full", "follows build.residency's full radius"),
-    ("lod.forced_level", "none in the fly-through"),
     ("fsr2.reactive_translucent", "FSR 2's default"),
-    (
-        "probe_axis",
-        "none in the fly-through: the volume follows the lamp's reach",
-    ),
     ("build.record_chunks", "follows build.residency"),
     ("build.light_samples", "the mirror's default"),
     ("build.light_chunk_cap", "the mirror's default"),
     ("build.light_sync_samples", "the mirror's default"),
-    ("build.entity_pool_bytes", "the entity pool's default"),
     ("mark_colors", "the library's colours"),
 ];
 
@@ -59,10 +49,6 @@ const UNNAMED: &[(&str, &str)] = &[
     (
         "look.translucent_layers",
         "a start-up value, the profile's unless --translucent-layers",
-    ),
-    (
-        "metering",
-        "--metering: the meter's weights, a start-up value",
     ),
     (
         "build.mirror_budget_bytes",
@@ -117,22 +103,11 @@ pub(super) fn hold(a: &mut crate::cli::Args, s: &RenderSettings) {
     };
     g.lamp = Some(l.lamp);
     g.lamp_bounce = l.lamp_bounce;
-    g.shadow_walk = l.shadow_walk;
-    g.store_read = l.store_read;
-    g.light_weights = l.light_weights;
-    g.entity_light = l.entity_light;
     g.filter = l.filter;
     g.light_floor = l.light_floor;
-    g.history = l.history;
     g.probe_spacing = s.probe_spacing;
-    g.metering = s.metering;
     g.radius = Some(s.build.light_radius);
     let o = &mut a.outdoor;
-    o.sky_rays = Some(l.sky_rays);
-    o.light_history_far = Some(l.light_history_far);
-    o.sky_normal = l.sky_normal;
-    o.sky_bounce = l.sky_bounce;
-    o.column_wait = l.column_wait;
     o.entity_sun_shadow = l.entity_sun_shadow;
     if let svet_render::exposure::Exposure::Auto(auto) = l.exposure
         && base.exposure != l.exposure
@@ -848,21 +823,21 @@ fn the_default_overlay_is_one_row() {
 #[test]
 fn the_notice_names_the_profiles_value() {
     let mut run = level_run();
-    let t = toggle("shadow walk");
+    let t = toggle("lamp bounce");
     let start = (t.get)(&run.modes);
     run.menu_act(Activated::Toggle(t));
     let now = (t.get)(&run.modes);
-    let value = |w: &str| w.strip_prefix("shadow walk ").unwrap().to_owned();
+    let value = |w: &str| w.strip_prefix("lamp bounce ").unwrap().to_owned();
     assert_eq!(
         run.notice.as_ref().unwrap().0,
-        format!("shadow walk: {} (profile: {})", value(&now), value(&start))
+        format!("lamp bounce: {} (profile: {})", value(&now), value(&start))
     );
     while (t.get)(&run.modes) != start {
         run.menu_act(Activated::Toggle(t));
     }
     assert_eq!(
         run.notice.as_ref().unwrap().0,
-        format!("shadow walk: {}", value(&start))
+        format!("lamp bounce: {}", value(&start))
     );
     let dig = toggle("dig radius");
     run.menu_act(Activated::Step(dig, 1));
@@ -889,7 +864,7 @@ fn badge(run: &mut Run) -> String {
 fn the_badge_counts_the_edits() {
     let mut run = level_run();
     assert_eq!(badge(&mut run), "");
-    let (a, b) = (toggle("shadow walk"), toggle("history"));
+    let (a, b) = (toggle("filter iterations"), toggle("entity sun shadow"));
     let (a0, b0) = ((a.get)(&run.modes), (b.get)(&run.modes));
     run.menu_act(Activated::Toggle(a));
     assert_eq!(badge(&mut run), "1 off profile");

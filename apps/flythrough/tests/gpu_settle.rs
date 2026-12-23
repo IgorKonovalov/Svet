@@ -139,14 +139,6 @@ fn the_rig_reads_the_default_look() {
     );
     assert_eq!(frame.output_size(), OUTPUT);
     assert_eq!(frame.internal_size(), RenderScale::OneHalf.internal(OUTPUT));
-    let lighting = frame.lighting();
-    assert_eq!(
-        (lighting.store_read, lighting.light_weights),
-        (
-            flythrough::DEFAULT_STORE_READ,
-            flythrough::DEFAULT_LIGHT_WEIGHTS
-        )
-    );
     let mats = level.world.materials();
     let ore = mats
         .get(flythrough::cave::ORE)

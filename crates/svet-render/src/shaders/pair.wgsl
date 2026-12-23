@@ -41,8 +41,8 @@ fn column_estimate(p: vec3<f32>, n: vec3<f32>) -> f32 {
     return select(0.0, 1.0, above_column(p + n * SEED_LIFT));
 }
 
-// The visibility pair after sample `s` (the sky rays' share this frame) on history `hp`
-// (`accepted`: the direct part's taps agreed and nothing resets it), its cap `sky.sky_history`.
+// The visibility pair after sample `s` (the sky ray's share this frame) on history `hp`
+// (`accepted`: the direct part's taps agreed and nothing resets it), its cap `SKY_HISTORY`.
 // A reset pair holds the estimate `e` alone in both means at age `seed_age` (SEED_AGE for a
 // record's value, SEED_COLUMN for the column's); this frame's sample joins from the next frame.
 // Keeps `b`'s denominator at `SKY_SHORT` so a lone dark-interior hit never triggers `!in_band`
@@ -54,7 +54,7 @@ fn pair_step(s: f32, hp: vec4<f32>, accepted: bool, e: f32, seed_age: f32) -> ve
     if (!accepted || age < 1.0 || (params.lighting & LIGHTING_SKY_CHANGED) != 0u) {
         return vec4<f32>(e, 0.0, e, seed_age);
     }
-    let cap = f32(max(sky.sky_history, 1u));
+    let cap = f32(SKY_HISTORY);
     let n0 = min(age + 1.0, cap);
     let r = hp.x;
     let b = hp.z + (s - hp.z) / SKY_SHORT;
@@ -441,9 +441,9 @@ fn dig_ring_held(hist: bool) -> bool {
     return (params.history & 32u) != 0u && !hist;
 }
 
-// Whether hit `rec` of lighting pixel `gid` reads the light passes' history
-// (`Lighting::light_history_far`): `Params::history` bit 0, on entity hits at every distance
-// (no baked store sky) and on world hits where the far normal's weight is 1.
+// Whether hit `rec` of lighting pixel `gid` reads the light passes' history: `Params::history`
+// bit 0, on entity hits at every distance (no baked store sky) and on world hits where the far
+// normal's weight is 1.
 fn light_history_at(gid: vec2<u32>, rec: HitRecord) -> bool {
     if ((params.history & 1u) == 0u) {
         return false;
@@ -453,7 +453,7 @@ fn light_history_at(gid: vec2<u32>, rec: HitRecord) -> bool {
 
 // The store's light at a far record over the ramp past level 1's start (`light_ramp_far`'s
 // weight `wr` < 1), read as the near face beside it: `light` the store's value (the chain's
-// where no record; by normal under LIGHTING_STORE_BY_NORMAL) and sky term (the record or its
+// where no record; mixed by shading normal per ADR-0049) and sky term (the record or its
 // fallback) at `1 - wr`, before the exposure; `sky` whether the sky term answered.
 struct RampStore {
     light: vec3<f32>,
@@ -473,7 +473,7 @@ fn ramp_store_light(rec: HitRecord, nf: vec3<f32>, wr: f32) -> RampStore {
     }
     if (value.w > 0.0) {
         var e = value;
-        if ((params.lighting & LIGHTING_STORE_BY_NORMAL) != 0u && any(rec.n != nf)) {
+        if (any(rec.n != nf)) {
             e = store_value_by_normal(head, voxel, face, value, rec.n);
         }
         out.light = e.xyz * (1.0 - wr);

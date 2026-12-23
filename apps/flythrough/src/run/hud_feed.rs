@@ -219,13 +219,7 @@ impl Run {
             });
         let aliasing = s.aliasing.get_or_insert_with(String::new);
         aliasing.clear();
-        hud::write_aliasing_row(
-            aliasing,
-            &self.modes.upscaler,
-            far,
-            &self.modes,
-            self.modes.pan.as_ref(),
-        );
+        hud::write_aliasing_row(aliasing, &self.modes.upscaler, far, self.modes.pan.as_ref());
     }
 
     /// The CPU half of [`Run::update_hud`]: refreshes the values (with the GPU side's `g`),

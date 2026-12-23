@@ -27,13 +27,8 @@
 //                                        (`passes_filter`); with COUNT_STORE plus the sky
 //                                        term's source word over 32 (`sky_source`)
 //   9  uniform           edits           the frame's edit boxes (edits.wgsl's `Edits`)
-//  10  texture_2d<f32>   strata_in       the gradient pass's strata (gradient.wgsl), read in
-//                                        the gradient mode (Params.lighting bit 3): the
-//                                        direct part's blend weight rises to twice the lambda averaged
-//                                        over the 3 x 3 strata around the reprojected pixel's
-//                                        (clamped to 1), and the age falls by that fraction
-//  11  storage, read      store           the store (ADR-0046, `bake::Store`)
-//  12  storage           counters        nine words, written only where the pipeline's
+//  10  storage, read      store           the store (ADR-0046, `bake::Store`)
+//  11  storage           counters        ten words, written only where the pipeline's
 //                                        COUNT_STORE is true: word 0 counts this frame's
 //                                        cube-face hits with no brick record value
 //                                        (`store_missing`), word 1 those that read one, word 2
@@ -45,18 +40,18 @@
 //                                        history reset, the nearest previous pixel's first
 //                                        failing test: word 6 the material, word 7 the
 //                                        normal, word 8 any other (`count_rejection`)
-//  13  texture_2d<f32>   direct_in       this frame's direct part from the light pass
-//  14  texture_2d<f32>   prev_direct_in  last frame's accumulated direct part
-//  15  storage texture   direct_out      rgba16float: the accumulated direct part, the list's
+//  12  texture_2d<f32>   direct_in       this frame's direct part from the light pass
+//  13  texture_2d<f32>   prev_direct_in  last frame's accumulated direct part
+//  14  storage texture   direct_out      rgba16float: the accumulated direct part, the list's
 //                                        rgb and its luminance in a
-//  16  storage, read      sky_e           `E_sky`, the sky's cosine-weighted irradiance about
+//  15  storage, read      sky_e           `E_sky`, the sky's cosine-weighted irradiance about
 //                                        each axis in face order (`sky_irradiance.wgsl`), xyz
-//  17  texture_2d<f32>   vis_in          this frame's visibility samples from the light pass
+//  16  texture_2d<f32>   vis_in          this frame's visibility samples from the light pass
 //                                        (shade.wgsl's `vis_out`: the sky rays' share in r, 1 in
 //                                        a where they were cast; the key light's visibility in
 //                                        g, 1 in b where it falls on the face)
-//  18  texture_2d<f32>   prev_pair_in    last frame's visibility pair
-//  19  storage texture   pair_out        rgba16float: the visibility pair (ADR-0070): the sky
+//  17  texture_2d<f32>   prev_pair_in    last frame's visibility pair
+//  18  storage texture   pair_out        rgba16float: the visibility pair (ADR-0070): the sky
 //                                        visibility's running mean in r, the key light's in g
 //                                        (0 where it falls on no face), the sky's short mean in
 //                                        b, the pair's age in a (the samples its mean holds, 0
@@ -90,20 +85,20 @@
 // its radiance joins `acc_direct` at the direct part's blend weight `a_direct`.
 //
 // A cube face's emissive part (`reads_store`) is its brick record's value for its direction
-// (`store_brick_value`; with Params.lighting bit 14, where the shading normal is not the face
-// normal, the mix by the normal of `store_value_by_normal`), times the dominant material's
-// emission scale now and this frame's exposure, with no screen history, the same value at every
-// pixel of the face. With no value, the flags word's missing-light mode (ADR-0053,
-// `store_fallback`) reads a chain of summaries, nearest first: the chunk's own block's, the
-// mean of its six face neighbours', the level-1 then level-2 parent record; 0 where none holds
-// the direction, and 0 at once under `black`.
-// An entity hit under LIGHTING_ENTITY_WORLD (`entity_reads_store`) reads the store the same
-// way, as if it were a face of the shading normal's dominant axis `a`, pointing the normal's
-// way: the voxel half a voxel behind the hit along that axis (in the entity, so in the world's
-// air beside the faces around it), the brick value of its cell's faces of that direction, else
-// of the first of ENTITY_STORE_CELLS cells behind it against that direction that holds one (the
-// nearest world face facing the same way), else the missing-light chain's at the first voxel, then mixed by the shading normal (`store_value_by_normal`) whatever
-// bit 14 says, and it counts in no store counter.
+// (`store_brick_value`; where the shading normal is not the face normal, the mix by the normal
+// of `store_value_by_normal`, ADR-0049), times the dominant material's emission scale now and
+// this frame's exposure, with no screen history, the same value at every pixel of the face. With
+// no value, the flags word's missing-light mode (ADR-0053, `store_fallback`) reads a chain of
+// summaries, nearest first: the chunk's own block's, the mean of its six face neighbours', the
+// level-1 then level-2 parent record; 0 where none holds the direction, and 0 at once under
+// `black`.
+// An entity hit (`entity_reads_store`) reads the store the same way, as if it were a face of the
+// shading normal's dominant axis `a`, pointing the normal's way: the voxel half a voxel behind
+// the hit along that axis (in the entity, so in the world's air beside the faces around it), the
+// brick value of its cell's faces of that direction, else of the first of ENTITY_STORE_CELLS
+// cells behind it against that direction that holds one (the nearest world face facing the same
+// way), else the missing-light chain's at the first voxel, then mixed by the shading normal
+// (`store_value_by_normal`), and it counts in no store counter.
 // Any other near hit (no face: a translucent hit, a ray from inside rock) is a
 // fallback: its own emissive samples' running mean over the pixel's age, `1 / (age + 1)`, until
 // the age reaches FALLBACK_CAP, then held, so a still fallback pixel holds still; it restarts
@@ -164,46 +159,19 @@ const ENTITY_STORE_CELLS: u32 = 4u;
 @group(2) @binding(8) var moments_out: texture_storage_2d<rgba16float, write>;
 
 @group(2) @binding(9) var<uniform> edits: Edits;
-@group(2) @binding(10) var strata_in: texture_2d<f32>;
-@group(2) @binding(11) var<storage, read> store: array<u32>;
-@group(2) @binding(12) var<storage, read_write> counters: array<atomic<u32>, 10>;
-@group(2) @binding(13) var direct_in: texture_2d<f32>;
-@group(2) @binding(14) var prev_direct_in: texture_2d<f32>;
-@group(2) @binding(15) var direct_out: texture_storage_2d<rgba16float, write>;
-@group(2) @binding(16) var<storage, read> sky_e: array<vec4<f32>, 6>;
-@group(2) @binding(17) var vis_in: texture_2d<f32>;
-@group(2) @binding(18) var prev_pair_in: texture_2d<f32>;
-@group(2) @binding(19) var pair_out: texture_storage_2d<rgba16float, write>;
+@group(2) @binding(10) var<storage, read> store: array<u32>;
+@group(2) @binding(11) var<storage, read_write> counters: array<atomic<u32>, 10>;
+@group(2) @binding(12) var direct_in: texture_2d<f32>;
+@group(2) @binding(13) var prev_direct_in: texture_2d<f32>;
+@group(2) @binding(14) var direct_out: texture_storage_2d<rgba16float, write>;
+@group(2) @binding(15) var<storage, read> sky_e: array<vec4<f32>, 6>;
+@group(2) @binding(16) var vis_in: texture_2d<f32>;
+@group(2) @binding(17) var prev_pair_in: texture_2d<f32>;
+@group(2) @binding(18) var pair_out: texture_storage_2d<rgba16float, write>;
 
 // Whether this pipeline counts the store's reads into `counters` (the HUD's and
 // `--read-missing`'s pipeline); off, `counters` is never written.
 override COUNT_STORE: bool = false;
-
-// The gradient's gain: lambda = |new - old| / max(new, old) reads 0.9 where light fell to a
-// tenth, and a blend at 0.9 would keep a tenth of the old light; twice lambda, clamped, takes
-// such a pixel to its new light at once.
-const GRADIENT_GAIN: f32 = 2.0;
-// Strata edge in pixels; gradient.wgsl's STRATUM.
-const GRADIENT_STRATUM: f32 = 3.0;
-
-// The gradient pass's lambdas at fractional pixel `q` of last frame, averaged over the 3 x 3
-// strata around its stratum.
-fn gradient_at(q: vec2<f32>) -> f32 {
-    let s = vec2<i32>(floor(q / GRADIENT_STRATUM));
-    let n = vec2<i32>(textureDimensions(strata_in));
-    var sum = 0.0;
-    var count = 0.0;
-    for (var y = -1; y <= 1; y++) {
-        for (var x = -1; x <= 1; x++) {
-            let t = s + vec2<i32>(x, y);
-            if (all(t >= vec2<i32>(0)) && all(t < n)) {
-                sum += textureLoad(strata_in, t, 0).x;
-                count += 1.0;
-            }
-        }
-    }
-    return sum / max(count, 1.0);
-}
 
 // The far normal's blend weight of this frame's hit where it is over one half (ADR-0042: a voxel
 // smaller on screen than the blend's lower bound): set per pixel by `temporal` for a world
@@ -343,7 +311,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         stored = true;
         // The hit face's term is its brick value or, with none, the missing-light chain's.
         var e = value;
-        if (((params.lighting & LIGHTING_STORE_BY_NORMAL) != 0u || on_entity) && any(rec.n != nf)) {
+        if (any(rec.n != nf)) {
             e = store_value_by_normal(head, voxel, face, value, rec.n);
         }
         // The sky's term (ADR-0070) where no ray was cast: a face's baked visibility, else the
@@ -384,7 +352,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 source = sky_source(head, voxel, face, rec.p, nf, rv.y > 0.0, sv.y > 0.0, sky_cast);
             }
             if (sv.y > 0.0 && !sky_cast) {
-                seed = vec4<f32>(sv.x, 0.0, sv.x, f32(max(sky.sky_history, 1u)));
+                seed = vec4<f32>(sv.x, 0.0, sv.x, f32(SKY_HISTORY));
                 no_ray = true;
                 nr_voxel = voxel;
                 nr_face = face;
@@ -578,13 +546,6 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 a_emissive = max(a_emissive, ALPHA);
             }
             var a = max(ALPHA, 1.0 / (age + 1.0));
-            var grad_lambda = 0.0;
-            if ((params.lighting & LIGHTING_GRADIENT) != 0u) {
-                // Where the lamp's light changed, the new sample weighs as much as the change.
-                grad_lambda = clamp(GRADIENT_GAIN * gradient_at(q + 0.5), 0.0, 1.0);
-                a = max(a, grad_lambda);
-                age = floor(age * (1.0 - grad_lambda) + 0.5);
-            }
             // The moments blend at `a` but at a fresh pixel: a moving part's every pixel is
             // fresh while it moves, and moments taken as they are hold no variance, which shuts
             // the filter's luminance weight on its fallback's emissive part.
@@ -608,14 +569,11 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
             // The direct part keeps no history in motion (`still_n == 0`). While still
             // (`still_n > 0`) with no light/sky reset or entity motion, decay the blend weight as
             // `1 / min(still_n + 1, 32)` so 8-phase FSR 2 jitter converges cleanly across all F4
-            // profiles instead of oscillating at `ALPHA`; only a real gradient kill (`> ALPHA`)
-            // overrides the decay so sub-`ALPHA` jitter noise does not create a cliff at `0.0`
-            // (Plan 0153 close fix).
+            // profiles instead of oscillating at `ALPHA` (Plan 0153 close fix).
             let still_n = f32(params.history >> 16u);
             var a_d = max(a, 1.0 / (still_n + 1.0));
             if (still_n > 0.0 && !reset && !fresh) {
-                let s = 1.0 / min(still_n + 1.0, 32.0);
-                a_d = select(s, max(s, grad_lambda), grad_lambda > ALPHA);
+                a_d = 1.0 / min(still_n + 1.0, 32.0);
                 still_blend = a_d;
             }
             acc_direct = mix(hd, direct, a_d);
@@ -637,7 +595,8 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     var pair = seed;
     let far_rec = rec.level > 0u && !reads_store(rec);
     var t_sky = vec3<f32>(0.0);
-    if (far_rec && sky_on() && sky.sky_rays > 0u) {
+    let sky_rays_on = (params.lighting & LIGHTING_HOOK_SKY_RAYS_OFF) == 0u;
+    if (far_rec && sky_on() && sky_rays_on) {
         // Deterministic level_columns horizon sky folded into `accum` (`vis.a == 0`) so its
         // normal-weighted irradiance averages cleanly with `h_accum` across 8-phase jitter at
         // rest and matches near stored pixels across the dissolve band (Plan 0153 Phase 3).
@@ -647,7 +606,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         let far_sky_share = select(1.0, wr, ramp.sky);
         let far_acc = ramp_store + t_far * far_sky_share;
         let sky_val = select(fs, mix(hp.x, fs, still_blend), still_blend < 1.0);
-        pair = vec4<f32>(sky_val, 0.0, fs, f32(max(sky.sky_history, 1u)));
+        pair = vec4<f32>(sky_val, 0.0, fs, f32(SKY_HISTORY));
         accum = vec4<f32>(select(far_acc, mix(h_accum, far_acc, still_blend), still_blend < 1.0), accum.w);
         t_sky = t_far * far_sky_share;
     } else if (far_rec) {
@@ -666,7 +625,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (rec_face && sky_on() && dig_ring_held(hist)) {
             // A stale ring face under the dig hold: its record's estimate at the cap, so the term
             // below stays its record's baked term until the re-bake lands.
-            pair = vec4<f32>(estimate, 0.0, estimate, f32(max(sky.sky_history, 1u)));
+            pair = vec4<f32>(estimate, 0.0, estimate, f32(SKY_HISTORY));
         }
     }
     if (no_ray) {
@@ -697,9 +656,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // The moments' w: 0 a pixel the filter takes whole, 1 a stored pixel or a far record in the
     // ramp (its stored part passes around the filter), 2 a stored pixel whose pair's sky term
     // passes around it too.
-    var kind = select(select(0.0, 1.0, stored || wr < 1.0), 2.0, far_rec && sky_on() && sky.sky_rays > 0u);
+    var kind = select(select(0.0, 1.0, stored || wr < 1.0), 2.0, far_rec && sky_on() && sky_rays_on);
     if (sky_cast && rec_face && sky_on() && (params.lighting & LIGHTING_HOOK_SKY_RAY_ALWAYS) == 0u
-        && pair.w >= f32(max(sky.sky_history, 1u))) {
+        && pair.w >= f32(SKY_HISTORY)) {
         // A stale ring face whose pair holds the record's estimate: its term in the baked
         // term's form with the pair's mean as the face's own visibility, carried by the stored
         // part as the baked term is. With the filter off the composite adds `sky_pair_term`

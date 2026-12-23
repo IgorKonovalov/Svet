@@ -9,6 +9,9 @@ use super::*;
 pub struct LightHooks {
     /// The light pass adds no key light sample.
     pub key_off: bool,
+    /// The light pass casts no live sky rays and `temporal.wgsl` skips far-record sky horizon
+    /// terms (for white-box term-isolation tests; Plan 0158 Phase 2).
+    pub sky_rays_off: bool,
     /// The temporal pass's history test drops its material and normal tests.
     pub any_history: bool,
     /// The far normal's stair rules are off: the history test and the key and sky rays'
@@ -68,7 +71,11 @@ impl LightHooks {
             LIGHTING_HOOK_KEY_OFF
         } else {
             0
-        }) | if self.any_history {
+        }) | if self.sky_rays_off {
+            LIGHTING_HOOK_SKY_RAYS_OFF
+        } else {
+            0
+        } | if self.any_history {
             LIGHTING_HOOK_ANY_HISTORY
         } else {
             0

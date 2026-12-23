@@ -425,7 +425,7 @@ fn parse_args_from(argv: impl IntoIterator<Item = String>) -> Result<Args, Strin
     let base = Lighting {
         lamp: false,
         lamp_bounce: false,
-        ..flythrough::default_lighting()
+        ..Lighting::default()
     };
     let mut light = LightingArgs::from_lighting(&base, PROBE_SPACING);
     light.lamp = Some(false);
@@ -748,7 +748,7 @@ fn main() -> Result<(), String> {
         probe_spacing: args.light.probe_spacing,
         lighting: Lighting {
             exposure,
-            ..args.light.apply(flythrough::default_lighting())
+            ..args.light.apply(Lighting::default())
         },
         look: args.look,
         sky,
@@ -879,7 +879,7 @@ mod tests {
             (d.orbit, d.aim, d.exposure),
             ([60.0, 12.0, 10.0], 14.0, None)
         );
-        assert!(!d.light.apply(flythrough::default_lighting()).lamp);
+        assert!(!d.light.apply(Lighting::default()).lamp);
         let s = parse(&["--seconds", "2.5", "--clip", "idle", "--orbit", "40,10,90"]).unwrap();
         assert_eq!(s.length, Length::Seconds(2.5));
         assert_eq!(s.clip.as_deref(), Some("idle"));

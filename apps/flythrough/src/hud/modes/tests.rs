@@ -238,7 +238,8 @@ fn wrapping_in_place_matches_the_row_by_row_wrap() {
 fn the_banner_names_each_change_and_fades_after_three_seconds() {
     let mut m = Modes::new(
         svet_render::settings::Lighting {
-            light_history_far: true,
+            exposure: svet_render::exposure::Exposure::Manual(1.0),
+            lamp_bounce: false,
             ..svet_render::settings::Lighting::default()
         },
         0.0,
@@ -246,25 +247,16 @@ fn the_banner_names_each_change_and_fades_after_three_seconds() {
     let start = m.banner(0.0).expect("the banner shows at the start");
     assert_eq!(
         start,
-        "store read face, weights normal\nshadow walk coarse, history edits\nlamp on 3500 K\nlamp bounce off at 64 rays 1/8, filter 4\nyoung luma, entity light world\nore pulse off, exposure manual +0.00 EV"
+        "lamp on 3500 K\nlamp bounce off at 64 rays 1/8, filter 4\nore pulse off, exposure manual +0.00 EV"
     );
     assert!(start.lines().all(|l| l.len() <= BANNER_COLS));
     let mut t = 1000.0;
     let mut last = start;
     for (key, word) in [
-        (ModeKey::ShadowWalk, "shadow walk full"),
-        (ModeKey::History, "history gradient"),
         (ModeKey::Lamp, "lamp off"),
         (ModeKey::LampBounce, "lamp bounce on"),
         (ModeKey::Pulse, "ore pulse on"),
-        (ModeKey::StoreRead, "store read normal"),
-        (ModeKey::LightWeights, "weights face"),
-        (ModeKey::StoreRead, "store read face"),
-        (ModeKey::LightWeights, "weights normal"),
-        (ModeKey::YoungFilter, "young edges"),
-        (ModeKey::YoungFilter, "young luma"),
-        (ModeKey::EntityLight, "entity light own"),
-        (ModeKey::EntityLight, "entity light world"),
+        (ModeKey::Atrous, "filter 2"),
     ] {
         m.press(key, t);
         let now = m.banner(t).expect("a change shows the banner");
@@ -412,7 +404,6 @@ fn the_diagnosis_switches_name_their_mode_in_the_banner() {
     let line = |m: &Modes, t: f64| m.banner(t).map(|b| b.replace('\n', ", "));
     let mut t = 10_000.0;
     for (name, row, word) in [
-        ("sky normal", "sky normal face", "sky normal face, "),
         ("filter", "filter off", "filter off"),
         ("key jitter", "key jitter off", "key jitter off, "),
         ("stair rules", "stair rules off", "stair rules off, "),

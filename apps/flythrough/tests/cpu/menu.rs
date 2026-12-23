@@ -240,19 +240,13 @@ fn the_root_and_a_group_draw_their_rows() {
     assert_eq!(menu.page(), Some(PageId::Group(Group::Lighting)));
     let (text, colors) = drawn(&menu, &m);
     let rows = [
-        ("shadow walk coarse", ""),
         ("filter iterations: filter 2", ""),
-        ("history edits", ""),
         ("lamp off", "F7"),
         ("lamp bounce on", ""),
         ("ore pulse off", ""),
-        ("exposure manual", ""),
-        ("store read face", ""),
-        ("light weights normal", ""),
+        ("exposure auto eye", ""),
         // The media's defaults: haze x50 (with no sky, no share of it named).
         ("aerial: haze x50  needs --sky on", ""),
-        ("young filter: young luma", ""),
-        ("entity light world", ""),
         ("entity sun shadow hard", "O"),
     ];
     let mut want = vec!["menu  >  lighting".to_owned()];
@@ -261,9 +255,9 @@ fn the_root_and_a_group_draw_their_rows() {
     want.push(String::new());
     want.push("Enter acts  Esc back  Tab closes  type to search".to_owned());
     assert_eq!(text, want.join("\n"));
-    let mut want_colors = vec![HudColor::White; 16];
+    let mut want_colors = vec![HudColor::White; 10];
     want_colors[1] = HudColor::Yellow;
-    want_colors[10] = HudColor::Gray;
+    want_colors[6] = HudColor::Gray;
     assert_eq!(colors, want_colors);
 }
 

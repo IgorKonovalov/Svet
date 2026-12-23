@@ -26,16 +26,12 @@
 //   8 over four dispatches): each tap weighs `exp(-plane distance / SIGMA_PLANE)`,
 //   `max(n.n', 0)^128` (on `filter_normal`'s normals, hitrec.wgsl) and
 //   `exp(-|l - l'| / (SIGMA_LUM sqrt(var) + eps))`, `var` the pixel's variance blurred by a
-//   3 x 3 Gaussian; the variance is carried with squared weights. With LIGHTING_YOUNG_EDGES set,
-//   a pixel whose age (the temporal moments' z) is under VARIANCE_AGE drops the luminance
-//   factor: its taps weigh by plane and normal alone. A miss keeps its input. With
-//   LIGHTING_DIRECT clear, a young pixel under LIGHTING_YOUNG_EDGES aside, a hit whose input
-//   is zero and whose blurred variance is zero writes its input (zero), plus the store's part
-//   on the last
-//   iteration, without the 25 taps: its sigma is the epsilon, so only taps of luminance within
-//   about 1e-3 of zero weigh, and with no light shaded those are zero (a store's pixel's input
-//   is its direct part). With a light shaded, taps lit faintly by it would weigh, so every hit
-//   filters.
+//   3 x 3 Gaussian; the variance is carried with squared weights. A miss keeps its input. With
+//   LIGHTING_DIRECT clear, a hit whose input is zero and whose blurred variance is zero writes
+//   its input (zero), plus the store's part on the last iteration, without the 25 taps: its
+//   sigma is the epsilon, so only taps of luminance within about 1e-3 of zero weigh, and with no
+//   light shaded those are zero (a store's pixel's input is its direct part). With a light
+//   shaded, taps lit faintly by it would weigh, so every hit filters.
 //
 // Bindings, group 2 of `variance`:
 //   0  texture_2d<f32>   hit_pos_in      this frame's hit positions
@@ -103,8 +99,7 @@ fn eye_of(q: vec2<i32>) -> vec3<f32> {
 
 // The geometric edge weight between hit `a` and hit `b` seen from `eye`: the distance of `b`
 // from `a`'s tangent plane (along `a`'s shading normal) and the angle between their
-// `filter_normal`s (the shading normals, or with Params.lighting bit 15 a cube face's face
-// normal).
+// `filter_normal`s (a cube face's face normal, ADR-0049, else the shading normal).
 fn edge_weight(a: HitRecord, b: HitRecord, eye: vec3<f32>) -> f32 {
     let plane = abs(dot(a.n, b.p - a.p));
     // max(n.n', 0)^128 by seven squarings.
@@ -305,7 +300,7 @@ const TILE_CAST: u32 = 8u;
 const TILE_AXIS_SHIFT: u32 = 4u;
 
 fn filter_normal_raw(p: vec3<f32>, n: vec3<f32>, axis: i32, origin: vec3<f32>) -> vec3<f32> {
-    if ((params.lighting & LIGHTING_FACE_WEIGHTS) == 0u || axis < 0) {
+    if (axis < 0) {
         return n;
     }
     let s = select(1.0, -1.0, p[axis] > origin[axis]);
@@ -418,7 +413,6 @@ fn atrous(
         if (step.last != 0u && mp.w > 0.5) {
             passed = textureLoad(accum_pass_in, px, 0).xyz;
         }
-        let edges_only = (params.lighting & LIGHTING_YOUNG_EDGES) != 0u && mp.z < VARIANCE_AGE;
         var var_sum = 0.0;
         var var_w = 0.0;
         for (var y = -1; y <= 1; y++) {
@@ -433,7 +427,7 @@ fn atrous(
                 }
             }
         }
-        if (!edges_only && (params.lighting & LIGHTING_DIRECT) == 0u && var_sum == 0.0 && all(center.xyz == vec3<f32>(0.0))) {
+        if ((params.lighting & LIGHTING_DIRECT) == 0u && var_sum == 0.0 && all(center.xyz == vec3<f32>(0.0))) {
             textureStore(filter_out_atrous, px, min(vec4<f32>(center.xyz + passed, center.w), vec4<f32>(HDR_MAX)));
             return;
         }
@@ -466,10 +460,9 @@ fn atrous(
                 let tn = tile_n[tidx];
                 let taxis = i32((tflags >> TILE_AXIS_SHIFT) & 3u) - 1;
                 let k = KERNEL[x + 2] * ky;
-                var w = k * edge_weight_raw(rec_p, rec_n, fn_center, tp, filter_normal_raw(tp, tn, taxis, eye));
-                if (!edges_only) {
-                    w *= exp(-abs(luminance(tap.xyz) - l) / sigma);
-                }
+                let w = k
+                    * edge_weight_raw(rec_p, rec_n, fn_center, tp, filter_normal_raw(tp, tn, taxis, eye))
+                    * exp(-abs(luminance(tap.xyz) - l) / sigma);
                 w_sum += w;
                 c_sum += w * tap.xyz;
                 v_sum += w * w * tap.w;
@@ -500,7 +493,6 @@ fn atrous(
     if (step.last != 0u && mp.w > 0.5) {
         passed = textureLoad(accum_pass_in, px, 0).xyz;
     }
-    let edges_only = (params.lighting & LIGHTING_YOUNG_EDGES) != 0u && mp.z < VARIANCE_AGE;
     var var_sum = 0.0;
     var var_w = 0.0;
     for (var y = -1; y <= 1; y++) {
@@ -518,7 +510,7 @@ fn atrous(
             }
         }
     }
-    if (!edges_only && (params.lighting & LIGHTING_DIRECT) == 0u && var_sum == 0.0 && all(center.xyz == vec3<f32>(0.0))) {
+    if ((params.lighting & LIGHTING_DIRECT) == 0u && var_sum == 0.0 && all(center.xyz == vec3<f32>(0.0))) {
         textureStore(filter_out_atrous, px, min(vec4<f32>(center.xyz + passed, center.w), vec4<f32>(HDR_MAX)));
         return;
     }
@@ -565,10 +557,9 @@ fn atrous(
             let taxis = hit_axis(tinfo.w);
             let tap = textureLoad(src_in, q, 0);
             let k = KERNEL[x + 2] * ky;
-            var w = k * edge_weight_raw(rec_p, rec_n, fn_center, tp, filter_normal_raw(tp, tn, taxis, eye));
-            if (!edges_only) {
-                w *= exp(-abs(luminance(tap.xyz) - l) / sigma);
-            }
+            let w = k
+                * edge_weight_raw(rec_p, rec_n, fn_center, tp, filter_normal_raw(tp, tn, taxis, eye))
+                * exp(-abs(luminance(tap.xyz) - l) / sigma);
             w_sum += w;
             c_sum += w * tap.xyz;
             v_sum += w * w * tap.w;

@@ -196,7 +196,7 @@ fn haze_rig(world: &World, focus: [f32; 3], limit: f32) -> Option<FarRig> {
         lamp: false,
         exposure: svet_render::exposure::Exposure::Manual(HAZE_EX),
         tone_map: ToneMap::Identity,
-        ..flythrough::default_lighting()
+        ..svet_render::settings::Lighting::default()
     });
     let noon = flythrough::daylight::Clock {
         minutes: 720.0,

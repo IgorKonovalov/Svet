@@ -143,8 +143,7 @@ pub fn hit_rates(rig: &Rig, cam: &svet_render::Camera) -> (Vec<Option<f64>>, usi
         lamp: false,
         filter: false,
         exposure: Exposure::Manual(1.0),
-        sky_rays: 1,
-        ..crate::default_lighting()
+        ..Lighting::default()
     });
     f.set_sky(Some(Sky {
         altitude_zero_z: crate::outdoor::BASE_Z as f32,
@@ -187,9 +186,6 @@ pub struct Cell {
     pub bake: bool,
     /// The key light's penumbra is the closest approach's (`--penumbra approach`).
     pub approach: bool,
-    /// The baked sky term's normal (`--sky-normal`) and bounce floor (`--sky-bounce`).
-    pub sky_normal: svet_render::settings::SkyNormal,
-    pub sky_bounce: f32,
 }
 
 /// What a cell read over its 64 still frames.
@@ -242,13 +238,12 @@ pub fn run_cell(
     let base = Lighting {
         lamp: false,
         filter: cell.filter,
-        sky_rays: if cell.term == "key" { 0 } else { 1 },
-        sky_normal: cell.sky_normal,
-        sky_bounce: cell.sky_bounce,
-        ..crate::default_lighting()
+        exposure: Exposure::Manual(1.0),
+        ..Lighting::default()
     };
     f.light_mut().set_light_hooks(LightHooks {
         key_off: cell.term == "sky",
+        sky_rays_off: cell.term == "key",
         any_history: cell.any_history,
         no_stair: cell.no_stair,
         ..LightHooks::default()
@@ -382,8 +377,6 @@ pub fn cells() -> Vec<Cell> {
                         no_stair: false,
                         bake: false,
                         approach: false,
-                        sky_normal: svet_render::settings::SkyNormal::Face,
-                        sky_bounce: 0.0,
                     });
                 }
             }
@@ -461,8 +454,6 @@ pub fn default_cell(leaf: crate::LeafShadow) -> Cell {
         no_stair: false,
         bake: false,
         approach: false,
-        sky_normal: svet_render::settings::SkyNormal::Face,
-        sky_bounce: 0.0,
     }
 }
 
@@ -479,7 +470,8 @@ pub fn key_steps(
     let mut f = Frame::new(&rig.device, &rig.queue, 320, 180);
     f.set_lighting(Lighting {
         lamp: false,
-        ..crate::default_lighting()
+        exposure: Exposure::Manual(1.0),
+        ..Lighting::default()
     });
     f.set_look(LookSettings {
         view: ViewMode::Steps,

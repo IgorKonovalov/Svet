@@ -894,7 +894,6 @@ fn night_background_airglow_feeds_e_sky_on_open_floor_and_not_in_closed_box() {
     let mut f = make_frame(&device, &queue, [64, 64], 1.0);
     f.set_lighting(Lighting {
         lamp: false,
-        sky_rays: 4,
         exposure: Exposure::Manual(1.0),
         tone_map: ToneMap::Identity,
         ..Lighting::default()

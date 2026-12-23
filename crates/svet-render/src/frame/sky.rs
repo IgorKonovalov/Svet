@@ -331,34 +331,28 @@ impl SkyState {
         jumped
     }
 
-    /// Whether the sky adds to the direct part at `sky_rays` sky rays: a sky is set and
-    /// casts sky rays, or its key light is up.
-    pub(super) fn lights_direct(&self, sky_rays: u32) -> bool {
+    /// Whether the sky adds to the direct part: a sky is set and casts sky rays, or its key
+    /// light is up.
+    pub(super) fn lights_direct(&self, sky_rays_on: bool) -> bool {
         self.sky
             .as_ref()
-            .is_some_and(|s| sky_rays > 0 || s.key_light().is_some())
+            .is_some_and(|s| sky_rays_on || s.key_light().is_some())
     }
 
     /// Writes the uniform for a camera at world z `camera_z` over a mirror of voxels
-    /// `voxel_size` metres on an edge ([`crate::GpuWorld::voxel_size`]), with the sky rays'
-    /// count from `state`, and returns the LUT passes' bind groups, `None` with no sky.
+    /// `voxel_size` metres on an edge ([`crate::GpuWorld::voxel_size`]), and returns the LUT
+    /// passes' bind groups, `None` with no sky.
     pub(super) fn prepare(
         &self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         binds: &BindCache,
         [camera_z, voxel_size]: [f32; 2],
-        state: &FrameState,
         airglow: [f32; 3],
     ) -> Option<[wgpu::BindGroup; 4]> {
         let now = SkyKey::of(self.sky.as_ref());
         let u = SkyUniform::of(self.sky.as_ref(), camera_z, voxel_size, self.multiscatter)
-            .with_keys(
-                &now,
-                state.lighting.sky_rays.min(MAX_SKY_RAYS),
-                state.lighting.sky_history.clamp(1, MAX_SKY_HISTORY),
-                state.lighting.key_history.clamp(1, MAX_SKY_HISTORY),
-            )
+            .with_keys(&now)
             .with_media(self.aerial, self.brute.is_some())
             .with_airglow(airglow);
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&u));
@@ -505,7 +499,6 @@ impl Frame {
             &self.queue,
             &self.binds,
             [camera_z, voxel_size],
-            &self.state,
             self.night.background(),
         )?;
         let sky_luts = s.luts.as_ref()?;

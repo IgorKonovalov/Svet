@@ -47,14 +47,7 @@ fn validate(name: &str, source: &str) {
 /// pass that reads the walk or the hit record, composed as the renderer composes them.
 #[test]
 fn march_wgsl_validates() {
-    for name in [
-        "hit",
-        "light",
-        "composite",
-        "temporal",
-        "atrous",
-        "gradient",
-    ] {
+    for name in ["hit", "light", "composite", "temporal", "atrous"] {
         validate(name, &composed(name));
     }
 }

@@ -244,9 +244,8 @@ fn the_frame_s_timers_and_store_counts_read_back_without_waiting() {
 }
 
 /// The lighting modes the bind-group tests cycle: `base` (the caller's frame's lighting), the
-/// filter off, two a-trous iterations, the gradient's history kill, the lamp's bounce (the probe
-/// passes) and the lamp off.
-fn lighting_modes(base: Lighting) -> [(&'static str, Lighting); 6] {
+/// filter off, two a-trous iterations, the lamp's bounce (the probe passes) and the lamp off.
+fn lighting_modes(base: Lighting) -> [(&'static str, Lighting); 5] {
     [
         ("default", base),
         (
@@ -260,13 +259,6 @@ fn lighting_modes(base: Lighting) -> [(&'static str, Lighting); 6] {
             "two a-trous iterations",
             Lighting {
                 atrous_iterations: 2,
-                ..base
-            },
-        ),
-        (
-            "gradient",
-            Lighting {
-                history: svet_render::settings::HistoryKill::Gradient,
                 ..base
             },
         ),
@@ -524,10 +516,10 @@ fn software() -> Option<(wgpu::Device, wgpu::Queue)> {
 }
 
 /// `frame_bytes` of a frame at 1280 x 720 with no upscaler (`Frame` alone) is its inventory
-/// (`with_direct_inventory`, `VIS_PAIR` and `SUN_HALF`: no emissive history, no reservoir) before
-/// the store's pool is allocated: 190 667 304 B. The live queue's start allocates the pool at
-/// `Lighting::bake_pool_bytes` (256 MiB) under the adapter's storage binding, 128 MiB on
-/// lavapipe (134 217 728 B).
+/// (`with_direct_inventory`, `VIS_PAIR` and `SUN_HALF`: no emissive history, no reservoir, no
+/// gradient strata) before the store's pool is allocated: 189 847 464 B. The live queue's start
+/// allocates the pool at `Lighting::bake_pool_bytes` (256 MiB) under the adapter's storage
+/// binding, 128 MiB on lavapipe (134 217 728 B).
 #[test]
 fn frame_bytes_hold_the_store_and_no_emissive_history() {
     let Some((device, queue)) = software() else {
@@ -544,7 +536,7 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
     }
     println!("frame_bytes at 1280x720: {before} B before the store, pool {pool} B");
     let base = with_direct_inventory(1280, 720) + VIS_PAIR + SUN_HALF;
-    assert_eq!(base, 190_667_304);
+    assert_eq!(base, 189_847_464);
     assert_eq!(before, base);
     let world = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
@@ -600,12 +592,10 @@ fn frame_bytes_hold_the_visibility_pair() {
 /// visibility pair not (as `frame_bytes_hold_the_direct_pair` counts it).
 fn with_direct_inventory(w: u32, h: u32) -> u64 {
     let px = u64::from(w) * u64::from(h);
-    let strata = u64::from(w.div_ceil(3)) * u64::from(h.div_ceil(3));
     let tiles = 16 * u64::from(w.div_ceil(8) * h.div_ceil(8));
     px * (2 * (16 + 8) + 8)
         + px * 4
         + px * (8 + 2 * 8 + 2 * 8 + 2 * 8 + 8)
-        + strata * 8
         + tiles
         + EXPOSURE_BUFFERS
         + ENTITY_MIRROR
@@ -624,15 +614,13 @@ fn frame_bytes_hold_the_direct_pair() {
     let px = 1280u64 * 720;
     // The inventory: the hit buffers twice and the layers, transmittance; the
     // output; the irradiance, direct, two accumulations, two
-    // direct accumulations, two moments, two filters, the indirect; the strata; the tiles; the
+    // direct accumulations, two moments, two filters, the indirect; the tiles; the
     // exposure's buffers (`EXPOSURE_BUFFERS`);
     // and the entity mirror. A meter tile is 16 B.
-    let strata = 1280u64.div_ceil(3) * 720u64.div_ceil(3);
     let tiles = 16 * u64::from(1280u32.div_ceil(8) * 720u32.div_ceil(8));
     let without_direct = px * (2 * (16 + 8) + 8)
         + px * 4
         + px * (8 + 2 * 8 + 2 * 8 + 2 * 8 + 8)
-        + strata * 8
         + tiles
         + EXPOSURE_BUFFERS
         + ENTITY_MIRROR;
@@ -908,7 +896,6 @@ fn outdoor_temporal_rig(device: &wgpu::Device, queue: &wgpu::Queue) -> (GpuWorld
     let moon = svet_render::sky::Body::moon([-0.4, -0.3, -0.86]);
     frame.set_sky(Some(svet_render::sky::Sky::new(sun, moon)));
     let mut lighting = frame.lighting();
-    lighting.sky_bounce = 0.25;
     lighting.lamp = false;
     frame.set_lighting(lighting);
     let bake_settings = svet_render::BakeSettings {
@@ -925,10 +912,10 @@ fn outdoor_temporal_rig(device: &wgpu::Device, queue: &wgpu::Queue) -> (GpuWorld
     (gpu, frame)
 }
 
-/// Plan 0149 Phase 2: outdoor scene with >= 35% sky pixels, baked near store faces (with
-/// `sky_bounce > 0`) and level-1 far-field faces. Asserts bit-identical `accum_out`,
-/// `direct_out`, `pair_out` and `moments_out` against lavapipe baselines while `COUNT_STORE`
-/// storage/column reads stay at zero on sky and drop sharply on shaded and far-field pixels.
+/// Plan 0149 Phase 2: outdoor scene with >= 35% sky pixels, baked near store faces and
+/// level-1 far-field faces. Asserts bit-identical `accum_out`, `direct_out`, `pair_out` and
+/// `moments_out` against lavapipe baselines while `COUNT_STORE` storage/column reads stay at
+/// zero on sky and drop sharply on shaded and far-field pixels.
 #[test]
 fn temporal_lossless_cuts_match_baseline_and_drop_store_reads() {
     let Some((device, queue)) =
@@ -1024,12 +1011,13 @@ fn temporal_lossless_cuts_match_baseline_and_drop_store_reads() {
         "frame 2 reads {r2} for {non_sky} non-sky px"
     );
     if !svet_render::test_support::hardware_named() {
-        // Lavapipe baselines (accum, direct, pair, moments; Plan 0155 sky-byte sqrt codec,
-        // warm reveal fill and pair_step clamp: frame 0 and still frame 1 match bit-for-bit).
+        // Lavapipe baselines (accum, direct, pair, moments; Plan 0158 Phase 2 retired
+        // `lighting.sky_bounce = 0.25 -> 0.0`, shifting `accum` while `direct`, `pair` and
+        // `moments` stay bit-identical and frame 0 == still frame 1 bit-for-bit).
         assert_eq!(
             h0,
             [
-                0xd368_4a52_024e_de34,
+                0x91de_69b5_a8da_d470,
                 0xb3aa_3104_df07_0329,
                 0x3cd3_f270_9dc5_fad2,
                 0xeb12_f153_973c_d72d,
@@ -1039,7 +1027,7 @@ fn temporal_lossless_cuts_match_baseline_and_drop_store_reads() {
         assert_eq!(
             h1,
             [
-                0xd368_4a52_024e_de34,
+                0x91de_69b5_a8da_d470,
                 0xb3aa_3104_df07_0329,
                 0x3cd3_f270_9dc5_fad2,
                 0xeb12_f153_973c_d72d,
@@ -1049,7 +1037,7 @@ fn temporal_lossless_cuts_match_baseline_and_drop_store_reads() {
         assert_eq!(
             h2,
             [
-                0x2ab3_58dc_83a7_868a,
+                0x75af_95a6_61b5_c9d1,
                 0x47c8_5cc1_2581_b357,
                 0xf761_d9cd_44a0_9359,
                 0x5b31_1ecd_9a68_5a85,
@@ -1277,7 +1265,7 @@ fn manual_exposure_zero_size_and_world_swap_guards() {
     frame.resize(16, 12);
     frame.set_lighting(Lighting {
         exposure: Exposure::Manual(1.0),
-        light_history_far: true,
+        lamp_bounce: false,
         ..Lighting::default()
     });
     frame.render_once(&gpu_b, &camera(), &LightSettings::at_eye());
@@ -1324,6 +1312,7 @@ fn manual_exposure_zero_size_and_world_swap_guards() {
     frame.set_lighting(Lighting {
         exposure: Exposure::Manual(5e-5),
         tone_map: ToneMap::Identity,
+        lamp_bounce: false,
         ..Lighting::default()
     });
     assert_eq!(
@@ -1356,6 +1345,7 @@ fn manual_exposure_zero_size_and_world_swap_guards() {
     for bad in [0.0f32, f32::NAN] {
         frame.set_lighting(Lighting {
             exposure: Exposure::Manual(bad),
+            lamp_bounce: false,
             ..Lighting::default()
         });
         frame.render_once(&gpu_a, &camera(), &LightSettings::at_eye());
@@ -1493,7 +1483,6 @@ fn untimed_encode_coalesces_compute_passes_and_timed_skips_empty_passes() {
     };
     for skipped in [
         "far raster",
-        "gradient",
         "probes",
         "gather",
         "bloom threshold",
@@ -1506,11 +1495,10 @@ fn untimed_encode_coalesces_compute_passes_and_timed_skips_empty_passes() {
         );
     }
 
-    // 5) Toggle gradient pass ON for one frame, then OFF again: unwritten slot must clear back to
+    // 5) Toggle atrous filter ON for one frame, then OFF again: unwritten slot must clear back to
     // 0.0 ms rather than reading stale ring timestamps.
     let mut st = timed.settings();
-    let prev_history = st.lighting.history;
-    st.lighting.history = svet_render::settings::HistoryKill::Gradient;
+    st.lighting.filter = true;
     timed.apply_settings(&st);
     timed.advance();
     let p_on = timed.params(&gpu, &cam, &light);
@@ -1520,7 +1508,7 @@ fn untimed_encode_coalesces_compute_passes_and_timed_skips_empty_passes() {
     queue.submit([enc.finish()]);
     let _ms_on = timer.read_all_ms();
 
-    st.lighting.history = prev_history;
+    st.lighting.filter = false;
     timed.apply_settings(&st);
     timed.advance();
     let p_off = timed.params(&gpu, &cam, &light);
@@ -1530,7 +1518,7 @@ fn untimed_encode_coalesces_compute_passes_and_timed_skips_empty_passes() {
     queue.submit([enc.finish()]);
     let ms_off = timer.read_all_ms();
     assert_eq!(
-        ms_off[idx("gradient")],
+        ms_off[idx("atrous")],
         0.0,
         "turned-off pass must return 0.0 ms, not stale timestamps"
     );

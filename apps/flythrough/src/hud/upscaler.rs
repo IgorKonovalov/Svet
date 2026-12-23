@@ -241,17 +241,11 @@ impl Pan {
     }
 }
 
-/// The stats HUD's aliasing row: the upscaler, its scale and sharpening, the far normal, the
-/// store read and the filter's weights ([`Modes::write_filter_words`]),
+/// The stats HUD's aliasing row: the upscaler, its scale and sharpening, the far normal,
 /// and the pan, shown the whole time.
-pub fn aliasing_row(
-    upscaler: &UpscalerBanner,
-    far_normal: &str,
-    modes: &Modes,
-    pan: Option<&Pan>,
-) -> String {
+pub fn aliasing_row(upscaler: &UpscalerBanner, far_normal: &str, pan: Option<&Pan>) -> String {
     let mut out = String::new();
-    write_aliasing_row(&mut out, upscaler, far_normal, modes, pan);
+    write_aliasing_row(&mut out, upscaler, far_normal, pan);
     out
 }
 
@@ -260,14 +254,11 @@ pub fn write_aliasing_row(
     out: &mut String,
     upscaler: &UpscalerBanner,
     far_normal: &str,
-    modes: &Modes,
     pan: Option<&Pan>,
 ) {
     upscaler.write_line(out);
     out.push_str("; ");
     out.push_str(far_normal);
-    out.push_str("; ");
-    modes.write_filter_words(out);
     out.push_str("; ");
     match pan {
         Some(p) => p.write_line(out),

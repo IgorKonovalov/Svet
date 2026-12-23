@@ -42,8 +42,6 @@ fn entity_sky_overhang_rig() -> Option<(Rig, MaterialId)> {
         .0;
     let mut rig = rig_on(writer, [W, H], None)?;
     rig.frame.set_lighting(Lighting {
-        sky_rays: 1,
-        light_history_far: true,
         filter: true,
         ..support::lights::box_lighting()
     });
@@ -277,8 +275,6 @@ fn walker_mid_stride_has_no_black_joint_overlap_pixels() {
         return;
     };
     rig.frame.set_lighting(Lighting {
-        sky_rays: 1,
-        light_history_far: true,
         filter: true,
         ..support::lights::box_lighting()
     });

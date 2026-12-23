@@ -58,9 +58,6 @@ pub(super) struct Targets {
     pub(super) pair: [wgpu::Texture; 2],
     /// The filter's ping-pong pair (rgba16float: irradiance rgb, variance a).
     pub(super) filter: [wgpu::Texture; 2],
-    /// The gradient pass's strata, one texel per 3 x 3 lighting pixels (rgba16float: the
-    /// lamp's lambda, the new and old luminances, 0).
-    pub(super) strata: wgpu::Texture,
     /// The frame's display-encoded image (rgba8unorm): the composite's output at the
     /// internal size, or under FSR 2 FSR's image at the output size.
     pub(super) output: wgpu::Texture,
@@ -120,12 +117,6 @@ impl Targets {
             ),
             pair: [0, 1].map(|_| tex("visibility pair", Rgba16Float)),
             filter: [0, 1].map(|_| tex("filter", Rgba16Float)),
-            strata: sized(
-                "gradient strata",
-                Rgba16Float,
-                width.div_ceil(GRADIENT_STRATUM),
-                height.div_ceil(GRADIENT_STRATUM),
-            ),
             output: match upscaled {
                 Some([w, h]) => sized("frame target", Rgba8Unorm, w, h),
                 None => tex("frame target", Rgba8Unorm),
@@ -149,13 +140,11 @@ impl Targets {
     /// Bytes the targets occupy.
     pub(super) fn bytes(&self) -> u64 {
         let px = u64::from(self.width) * u64::from(self.height);
-        let strata = u64::from(self.strata.width()) * u64::from(self.strata.height());
         let sun_half = u64::from(self.sun_half.width()) * u64::from(self.sun_half.height());
         let output = u64::from(self.output.width()) * u64::from(self.output.height());
         px * (2 * (16 + 8) + 8)
             + output * 4
             + px * (8 + 8 + 2 * 8 + 2 * 8 + 2 * 8 + 2 * 8 + 8 + 4 + 2 * 8)
-            + strata * 8
             + sun_half * 4
             + self.tiles.size()
     }

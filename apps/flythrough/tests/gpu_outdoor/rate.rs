@@ -53,7 +53,7 @@ mod rate {
         f.set_lighting(Lighting {
             lamp: false,
             exposure: Exposure::Auto(a),
-            ..flythrough::default_lighting()
+            ..Lighting::default()
         });
         f.set_sky(Some(clock(720.0, Some([40.0, 200.0]))));
         f.set_dt(1.0 / 60.0);

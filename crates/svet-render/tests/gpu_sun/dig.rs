@@ -19,12 +19,13 @@ fn dig_camera() -> Camera {
 /// A frame of the dig rig: [`DIG_SIZE`], lighting at full resolution, the lamp off, the
 /// filter on, one sky ray, the coarse walk, manual exposure 1, `Sky::uniform(1.0)`.
 fn dig_frame(device: &wgpu::Device, queue: &wgpu::Queue) -> Frame {
-    let mut f = frame(device, queue, DIG_SIZE, ShadowWalk::Coarse);
+    let mut f = frame(device, queue, DIG_SIZE);
     f.set_lighting(Lighting {
         filter: true,
-        sky_rays: 1,
         ..f.lighting()
     });
+    f.light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks::default());
     f.set_sky(Some(Sky {
         altitude_zero_z: FLOOR as f32,
         ..Sky::uniform(1.0)

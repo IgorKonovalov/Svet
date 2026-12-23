@@ -71,6 +71,8 @@ fn pixel(
     let mut frame = Frame::new(device, queue, 1, 1);
     // The identity tone map: the expected values below are `pow(clamp(c), 1 / 2.2)`.
     frame.set_lighting(Lighting {
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
+        lamp_bounce: false,
         tone_map: ToneMap::Identity,
         ..Lighting::default()
     });
@@ -313,11 +315,16 @@ fn daylight_glass_transmits_sun_reflects_sky_stays_dark_at_midnight_and_skips_tl
     frame.set_lighting(Lighting {
         lamp: false,
         filter: false,
-        sky_rays: 0,
         exposure: Exposure::Manual(2.0),
         tone_map: ToneMap::Identity,
         ..Lighting::default()
     });
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
     frame.set_sky(Some(noon_sky));
     let floor_cam = Camera {
         position: Vec3::new(32.5, 32.5, 24.5),
@@ -349,11 +356,16 @@ fn daylight_glass_transmits_sun_reflects_sky_stays_dark_at_midnight_and_skips_tl
     frame.set_lighting(Lighting {
         lamp: false,
         filter: false,
-        sky_rays: 0,
         exposure: Exposure::Auto(AutoExposure::instant()),
         tone_map: ToneMap::Aces,
         ..Lighting::default()
     });
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
     frame.set_sky(Some(midnight_sky));
     for _ in 0..4 {
         frame.render_once(&gpu_fac, &ext_cam, &LightSettings::default());
@@ -369,11 +381,16 @@ fn daylight_glass_transmits_sun_reflects_sky_stays_dark_at_midnight_and_skips_tl
     frame.set_lighting(Lighting {
         lamp: false,
         filter: false,
-        sky_rays: 0,
         exposure: Exposure::Manual(4.0),
         tone_map: ToneMap::Identity,
         ..Lighting::default()
     });
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
     frame.set_sky(Some(noon_sky));
     frame.set_look(LookSettings {
         translucent_layers: 4,
@@ -599,11 +616,16 @@ fn stained_glass_projection_is_deterministic_and_confetti_free() {
     frame.set_lighting(Lighting {
         lamp: false,
         filter: false,
-        sky_rays: 0,
         exposure: Exposure::Manual(2.0),
         tone_map: ToneMap::Identity,
         ..Lighting::default()
     });
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
     frame.set_sky(Some(dir_sky(1.0, [1.0, 1.0, 1.0])));
     let cam = Camera {
         position: Vec3::new(32.0, 32.0, 36.0),
@@ -673,11 +695,16 @@ fn render_ruby_center(
     frame.set_lighting(Lighting {
         lamp: false,
         filter: false,
-        sky_rays: 0,
         exposure: Exposure::Manual(2.0),
         tone_map: ToneMap::Identity,
         ..Lighting::default()
     });
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
     frame.set_look(LookSettings {
         view,
         translucent_layers: layers,
@@ -947,11 +974,16 @@ fn sunless_north_cobalt_glass_bakes_chromatic_sky_bleed() {
     frame.set_lighting(Lighting {
         lamp: false,
         filter: false,
-        sky_rays: 0,
         exposure: Exposure::Manual(4.0),
         tone_map: ToneMap::Identity,
         ..Lighting::default()
     });
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
     frame.set_sky(Some(south_sun));
 
     frame
@@ -1177,11 +1209,16 @@ fn multicolor_stained_glass_bakes_smooth_chromaticity_without_polka_dots() {
     frame.set_lighting(Lighting {
         lamp: false,
         filter: false,
-        sky_rays: 0,
         exposure: Exposure::Auto(AutoExposure::instant()),
         tone_map: ToneMap::Aces,
         ..Lighting::default()
     });
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
     frame.set_sky(Some(south_sun));
     frame
         .light_mut()

@@ -342,11 +342,10 @@ fn light_ramp_far(rec: HitRecord) -> f32 {
     return min((rec.t - s) / ramp, 1.0);
 }
 
-// Whether an entity hit's emissive part is the store's (Params.lighting LIGHTING_ENTITY_WORLD,
-// `EntityLight::World`): the light pass draws no emissive sample for it, and the temporal pass
-// reads the store at the world faces around it (temporal.wgsl).
+// Whether an entity hit's emissive part is the store's: the light pass draws no emissive sample
+// for it, and the temporal pass reads the store at the world faces around it (temporal.wgsl).
 fn entity_reads_store(rec: HitRecord) -> bool {
-    return rec.found && rec.entity && (params.lighting & LIGHTING_ENTITY_WORLD) != 0u;
+    return rec.found && rec.entity;
 }
 
 // The voxel behind hit point `p` with face normal `nf`.
@@ -359,13 +358,12 @@ fn store_face(axis: i32, nf: vec3<f32>) -> u32 {
     return 2u * u32(axis) + select(0u, 1u, nf[axis] > 0.0);
 }
 
-// The normal the light's filters (atrous.wgsl's `edge_weight`)
-// compare for hit `rec` seen from `origin`: its shading normal; with Params.lighting bit 15, a
-// cube-face hit's face normal instead, its axis signed toward the side of the face's plane
-// `origin` lies on (the eye's side: `shadow_normal_of`'s sign of the ray `p - origin`). A hit
-// with no face axis keeps its shading normal.
+// The normal the light's filters (atrous.wgsl's `edge_weight`) compare for hit `rec` seen from
+// `origin`: a cube-face hit's face normal, its axis signed toward the side of the face's plane
+// `origin` lies on (the eye's side: `shadow_normal_of`'s sign of the ray `p - origin`; ADR-0049).
+// A hit with no face axis keeps its shading normal.
 fn filter_normal(rec: HitRecord, origin: vec3<f32>) -> vec3<f32> {
-    if ((params.lighting & LIGHTING_FACE_WEIGHTS) == 0u || rec.axis < 0) {
+    if (rec.axis < 0) {
         return rec.n;
     }
     let s = select(1.0, -1.0, rec.p[rec.axis] > origin[rec.axis]);

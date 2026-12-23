@@ -3,8 +3,8 @@
 // chain. Compiled before `temporal.wgsl`, which declares what this module reads.
 //
 // Bindings (temporal.wgsl's group 2):
-//   11  storage, read        store      the store's words
-//   16  storage, read        sky_e      the sky's irradiance by direction
+//   10  storage, read        store      the store's words
+//   15  storage, read        sky_e      the sky's irradiance by direction
 
 // The store's words and a record's layout: hitrec.wgsl's STORE_ORIGIN to TABLE_COARSE.
 
@@ -26,17 +26,30 @@ fn store_head() -> StoreHead {
     return StoreHead(params.store_origin.xyz, params.store_size.xyz, u32(params.store_origin.w));
 }
 
+// Per-pixel 1-entry cache of `store_table` (`store` and `head` are immutable across a pixel):
+// avoids repeating the chunk-table load across 2 x 2 taps, normal-mixed directions, and summaries.
+var<private> store_tbl_valid: bool = false;
+var<private> store_tbl_chunk: vec3<i32> = vec3<i32>(0);
+var<private> store_tbl_word: u32 = 0u;
+
 // Chunk `c`'s table word (world chunks): its block's first word with the TABLE_COARSE flag, 0 for
 // none or outside the window.
 fn store_table(head: StoreHead, c: vec3<i32>) -> u32 {
+    if (store_tbl_valid && all(c == store_tbl_chunk)) {
+        return store_tbl_word;
+    }
     let w = c - head.origin;
-    if (any(w < vec3<i32>(0)) || any(w >= head.size)) {
-        return 0u;
+    var word = 0u;
+    if (!any(w < vec3<i32>(0)) && !any(w >= head.size)) {
+        if (COUNT_STORE) {
+            atomicAdd(&counters[9], 1u);
+        }
+        word = store[STORE_TABLE + u32(w.x + head.size.x * (w.y + head.size.y * w.z))];
     }
-    if (COUNT_STORE) {
-        atomicAdd(&counters[9], 1u);
-    }
-    return store[STORE_TABLE + u32(w.x + head.size.x * (w.y + head.size.y * w.z))];
+    store_tbl_valid = true;
+    store_tbl_chunk = c;
+    store_tbl_word = word;
+    return word;
 }
 
 // A block's landing fade (ADR-0108): while it runs, a value read of one of the block's records
@@ -358,11 +371,10 @@ fn sky_open_by_normal(n: vec3<f32>) -> vec3<f32> {
 
 // A cube face's baked sky term (ADR-0070, ADR-0131) at hit `rec` of voxel `v`, face `face`
 // (face normal `nf`), whose visibility for its own direction is `vis` and chromatic sky tint is
-// `tint` (`vec3(1.0)` on unglazed cells): `(vis * tint)` times the sky's irradiance above the
-// horizon about the shading normal, or under LIGHTING_SKY_SMOOTHED about the 27-count gradient's
-// normal `g`, the mix over the directions `g` leans toward (`g_a^2` above 1e-4) of each
-// direction's chromatic visibility times `sky_open_irradiance` of it. With `params.sky_bounce`
-// `b` over 0 the visibility part blends with `sky_cell_mean_rgb`.
+// `tint` (`vec3(1.0)` on unglazed cells): about the 27-count gradient's normal `g` on a cube
+// face (`rec.axis >= 0`), the mix over the directions `g` leans toward (`g_a^2` above 1e-4) of
+// each direction's chromatic visibility times `sky_open_irradiance` of it, else `(vis * tint)`
+// times the sky's irradiance above the horizon about the shading normal.
 fn sky_baked_term(
     head: StoreHead,
     v: vec3<i32>,
@@ -374,7 +386,7 @@ fn sky_baked_term(
 ) -> vec3<f32> {
     var n = rec.n;
     var term = (vis * tint) * sky_open_by_normal(n);
-    if ((params.lighting & LIGHTING_SKY_SMOOTHED) != 0u && rec.axis >= 0) {
+    if (rec.axis >= 0) {
         n = gradient27_normal(Hit(true, v, rec.axis, rec.t, rec.material), nf);
         var sum = vec3<f32>(0.0);
         var weight = 0.0;
@@ -395,10 +407,6 @@ fn sky_baked_term(
             term = sum / weight;
         }
     }
-    let b = params.sky_bounce;
-    if (b > 0.0) {
-        term = (1.0 - b) * term + b * sky_cell_mean_rgb(head, v, n) * sky_open_by_normal(n);
-    }
     // Warm sunlit reveal/floor bounce on sheltered interior walls (`vis < 0.35`) when the sun is
     // above the horizon (Plan 0155 Phase 4b, tinted by `tint` per ADR-0131): warms dawn/morning
     // unglazed interiors naturally while staying chromatic inside stained-glass rooms and
@@ -411,53 +419,6 @@ fn sky_baked_term(
         term += (vis * tint) * interior_w * sun_elev * (0.065 * dir_w) * sun_i;
     }
     return term;
-}
-
-// The six direction chromatic visibilities of voxel `v`'s own cell, weighted `(1 + n.d) / 2`
-// about normal `n`, over the directions the cell holds; 0 where it holds none. Resolves the cell
-// directory and fade once across all six directions (Plan 0149 Phase 2, ADR-0131).
-fn sky_cell_mean_rgb(head: StoreHead, v: vec3<i32>, n: vec3<f32>) -> vec3<f32> {
-    let s = head.shift;
-    let c = vec3<i32>(v.x >> s, v.y >> s, v.z >> s);
-    let at = store_cell_at(head, c);
-    let rec = at.x;
-    if (rec == 0u || (store[rec + VIS_WORD + 1u] & VIS_BAKED) == 0u) {
-        return vec3<f32>(0.0);
-    }
-    let mask = store[rec + 6u] >> 16u;
-    if ((mask & 63u) == 0u) {
-        return vec3<f32>(0.0);
-    }
-    let fade = store_fade(at.y);
-    let fast_unglazed = fade.t >= 1.0 && (store[rec + TINT_WORD + 1u] & SKY_TINT_BAKED) == 0u;
-    if (fast_unglazed) {
-        var sum = 0.0;
-        var weight = 0.0;
-        for (var f = 0u; f < 6u; f++) {
-            if (((mask >> f) & 1u) == 0u) {
-                continue;
-            }
-            let x = store_byte(fade, rec, f);
-            let d = select(-1.0, 1.0, (f & 1u) == 1u) * n[f / 2u];
-            let w = 0.5 * (1.0 + d);
-            sum += x * w;
-            weight += w;
-        }
-        return vec3<f32>(select(0.0, sum / weight, weight > 0.0));
-    }
-    var sum = vec3<f32>(0.0);
-    var weight = 0.0;
-    for (var f = 0u; f < 6u; f++) {
-        if (((mask >> f) & 1u) == 0u) {
-            continue;
-        }
-        let x = store_byte(fade, rec, f) * store_sky_tint(fade, rec, f);
-        let d = select(-1.0, 1.0, (f & 1u) == 1u) * n[f / 2u];
-        let w = 0.5 * (1.0 + d);
-        sum += x * w;
-        weight += w;
-    }
-    return select(vec3<f32>(0.0), sum / weight, weight > 0.0);
 }
 
 // Combined result of the shared 2 x 2 brick-level lookup for emissive value, sky visibility and
@@ -518,8 +479,8 @@ fn store_brick_value_and_sky(head: StoreHead, v: vec3<i32>, face: u32, want_sky:
 
 // Face `face` of voxel `v` at the brick level: the direction values of the 2 x 2 cells around the
 // voxel's centre in the face's plane (hitrec.wgsl's `store_tap`), bilinear over those that have
-// the direction; its own cell's alone where none has it with weight. 0 in a where that has none
-// either. hit.wgsl's `glass_store_value` is the same read over the hit pass's binding.
+// the direction, or 0 in a where none does. hit.wgsl's `glass_store_value` is the same read over
+// the hit pass's binding.
 fn store_brick_value(head: StoreHead, v: vec3<i32>, face: u32) -> vec4<f32> {
     var sum = vec3<f32>(0.0);
     var weight = 0.0;
@@ -532,7 +493,7 @@ fn store_brick_value(head: StoreHead, v: vec3<i32>, face: u32) -> vec4<f32> {
     if (weight > 0.0) {
         return vec4<f32>(sum / weight, 1.0);
     }
-    return store_cell(head, v >> vec3<u32>(head.shift), face);
+    return vec4<f32>(0.0);
 }
 
 // The flags word's missing-light mode, bits 2 and 3 (`bake::MissingLight::bits`): 0 black.

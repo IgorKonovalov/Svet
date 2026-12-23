@@ -515,8 +515,15 @@ fn far_raster_reloads_and_keeps_old_on_error() {
     frame.set_far_field(true, switch);
     frame.set_lighting(svet_render::settings::Lighting {
         exposure: svet_render::exposure::Exposure::Manual(0.002),
+        lamp_bounce: false,
         ..Default::default()
     });
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
     let sun = svet_render::sky::Body::sun([0.4, 0.3, 0.86]);
     let moon = svet_render::sky::Body::moon([-0.4, -0.3, -0.86]);
     frame.set_sky(Some(svet_render::sky::Sky::new(sun, moon)));

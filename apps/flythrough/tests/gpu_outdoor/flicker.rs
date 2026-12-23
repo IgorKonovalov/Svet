@@ -580,7 +580,7 @@ mod flicker {
                     min: flythrough::cli::OUTDOOR_MIN,
                     ..svet_render::exposure::AutoExposure::default()
                 }),
-                ..flythrough::default_lighting()
+                ..svet_render::settings::Lighting::default()
             });
             if let Some(e) = pin {
                 f.set_lighting(svet_render::settings::Lighting {

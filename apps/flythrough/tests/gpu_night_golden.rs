@@ -40,7 +40,7 @@ fn render_empty_night(clock: Clock, bodies: SkyBodiesPreset, camera: &Camera) ->
     frame.set_lighting(Lighting {
         lamp: false,
         exposure: Exposure::Manual(16.0),
-        ..flythrough::default_lighting()
+        ..Lighting::default()
     });
     let mut sky = clock.sky(0.0);
     let mut uploaded = false;
@@ -216,9 +216,8 @@ fn ruins_lake_night_golden() {
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
     frame.set_lighting(Lighting {
         lamp: false,
-        sky_rays: 1,
         exposure: Exposure::Manual(16.0),
-        ..flythrough::default_lighting()
+        ..Lighting::default()
     });
     frame.set_water_reflection(WaterReflection::Sky);
     frame.set_liquid(&LiquidParams::wind_waves(0.0, [0.866, 0.5], 3.5));

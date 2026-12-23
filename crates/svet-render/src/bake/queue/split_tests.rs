@@ -287,7 +287,6 @@ impl Rig {
         half.lists.cap = cap;
         let queue = BakeQueue::new(settings, Slice::flat(4.0));
         let step_settings = StepSettings {
-            column_wait: queue.column_wait,
             key_step: queue.key_step,
             dig_store_hold: queue.dig_store_hold,
             shader_frame: 0,

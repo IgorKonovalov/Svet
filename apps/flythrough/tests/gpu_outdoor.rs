@@ -11,7 +11,6 @@ use flythrough::test_support as support;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-use svet_render::test_support::FrameSetters;
 
 /// The stdout of a headless run on lavapipe at 320 x 180 with the live queue's pre-roll at its
 /// smallest, the residency at 6 and 8 chunks (the spawn's block of 2 inside it) and `extra`
@@ -439,9 +438,13 @@ mod reading {
                 f.set_lighting(Lighting {
                     lamp: false,
                     exposure: Exposure::Manual(1.0),
-                    sky_rays: rays,
-                    ..flythrough::default_lighting()
+                    ..Lighting::default()
                 });
+                f.light_mut()
+                    .set_light_hooks(svet_render::settings::LightHooks {
+                        sky_rays_off: rays == 0,
+                        ..Default::default()
+                    });
                 for _ in 0..64 {
                     f.render_once(&rig.gpu, cam, &LightSettings::default());
                 }
@@ -548,7 +551,9 @@ mod reading {
         ));
         let base = Lighting {
             lamp: sky.is_none(),
-            ..flythrough::default_lighting()
+            lamp_bounce: false,
+            exposure: Exposure::Manual(1.0),
+            ..Lighting::default()
         };
         f.set_look(svet_render::settings::LookSettings {
             far_normal: flythrough::LookPreset::DEFAULT.far_normal,

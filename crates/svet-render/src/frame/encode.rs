@@ -12,7 +12,7 @@ const DIG_HOLD_FADE: u32 = 17;
 /// The eleven before the last are FSR 2's ([`crate::fsr2::FSR2_PASSES`]) with the bloom's
 /// (`BLOOM_PASSES`) between its accumulate pass and RCAS, empty without FSR 2.
 /// `exposure` runs last.
-pub const FRAME_PASSES: [&str; 27] = [
+pub const FRAME_PASSES: [&str; 26] = [
     "sky transmittance",
     "sky multiscatter",
     "sky view",
@@ -20,7 +20,6 @@ pub const FRAME_PASSES: [&str; 27] = [
     "far raster",
     "hit",
     "sky aerial",
-    "gradient",
     "light",
     "temporal",
     "atrous",
@@ -280,7 +279,7 @@ impl Frame {
             window_min: e.min.0,
             voxel_size: world.voxel_size(),
             far_normal: self.state.look.far_normal,
-            sky_bounce: self.state.lighting.sky_bounce.clamp(0.0, 1.0),
+            _pad_sky_bounce: 0.0,
             _pad_key: 0.0,
             lighting2: self.state.lighting.flags2()
                 | self.state.hooks.bits2()
@@ -302,7 +301,7 @@ impl Frame {
                 | self.state.color.flags(),
             units_per_shard: world.shard_layout().units_per_shard,
             store_size: [0, 0, 0, world.shard_layout().shard_magic() as i32],
-            forced_level: self.state.lod.forced_level.unwrap_or(0),
+            forced_level: self.state.forced_level.unwrap_or(0),
             lod1_r2: (2 * self.state.lod.r_full).pow(2),
             lod2_r2: (4 * self.state.lod.r_full).pow(2),
             exposure: self.state.lighting.manual_exposure(),
@@ -338,7 +337,7 @@ impl Frame {
                     0
                 },
             light_table_base: world.light_table_base(),
-            candidates: self.state.lighting.candidates,
+            candidates: DEFAULT_CANDIDATES,
             frame: self.state.frame,
             ..Params::default()
         }
@@ -451,7 +450,9 @@ impl Frame {
             }
             p.prev_views = h.prev_views;
             let valid = h.valid && !h.overflow;
-            p.history = self.state.lighting.light_history_bits(valid);
+            // Bit 0: light history valid (far light history is always on); bit 2: frame encoded
+            // with history (`mirror.wgsl::sky_ray_drawn`).
+            p.history = u32::from(valid) | (1 << 2);
             // Bit 1: the upscaler's history holds this view's image.
             p.history |= u32::from(valid && !h.view_changed) << 1;
             let views = &params.views[..(params.view_count as usize).min(MAX_VIEWS)];
@@ -472,7 +473,6 @@ impl Frame {
             let key = LightKey {
                 lamp: self.state.lighting.lamp,
                 params: LampKey::of(params),
-                shadow_walk: self.state.lighting.shadow_walk,
             };
             let lamp_changed = h.light_key.is_some_and(|k| k.lamp_differs(&key));
             let listed = now.listed(params.lighting & LIGHTING_LAMP != 0);
@@ -514,7 +514,7 @@ impl Frame {
         } else {
             p.history = 0;
         }
-        if now.count > 0 || self.sky.lights_direct(self.state.lighting.sky_rays) {
+        if now.count > 0 || self.sky.lights_direct(!self.state.hooks.sky_rays_off) {
             p.lighting |= LIGHTING_DIRECT;
         }
         self.state.lights.write(
@@ -619,7 +619,7 @@ impl Frame {
         }
         let hit_pipeline = self.hit_pipeline(counting);
         let hit = Dispatches::one(frame_pass(world, hit_pipeline, &binds.hit_bind, 1, full));
-        let [gradient, atrous] = self.filter_dispatches(binds, &p);
+        let atrous = self.filter_dispatches(binds);
         p.lighting &= !LIGHTING_INDIRECT;
         let mut gather = Dispatches::default();
         let mut probes = Dispatches::default();
@@ -711,7 +711,6 @@ impl Frame {
                 Dispatches::default(),
                 hit,
                 aerial,
-                gradient,
                 light,
                 Dispatches::one(frame_pass(
                     world,
@@ -787,26 +786,13 @@ impl Frame {
         fsr_binds
     }
 
-    /// The gradient pass's dispatch (in a shaded view for the gradient mode's lambda) and the
-    /// filter's (the variance pass and the a-trous iterations), each empty when it does not run.
-    fn filter_dispatches<'a>(&'a self, binds: &'a Binds<'_>, p: &Params) -> [Dispatches<'a>; 2] {
+    /// The filter's dispatches (the variance pass and the a-trous iterations), empty when it
+    /// does not run.
+    fn filter_dispatches<'a>(&'a self, binds: &'a Binds<'_>) -> Dispatches<'a> {
         let device = &self.device;
         let t = &self.targets;
         let world = &binds.world_bind;
         let full = [t.width, t.height].map(|n| n.div_ceil(WORKGROUP));
-        let strata = [t.strata.width(), t.strata.height()].map(|n| n.div_ceil(WORKGROUP));
-        // The gradient pass runs in a shaded view for the gradient mode's lambda.
-        let gradient_on = self.state.look.view.shades() && p.lighting & LIGHTING_GRADIENT != 0;
-        let mut gradient = Dispatches::default();
-        if gradient_on {
-            gradient.push(frame_pass(
-                world,
-                self.pipes.pipeline(device, P_GRADIENT),
-                &binds.out.gradient_bind,
-                3,
-                strata,
-            ));
-        }
         let mut atrous = Dispatches::default();
         if binds.filtering {
             atrous.push(frame_pass(
@@ -834,7 +820,7 @@ impl Frame {
         self.state
             .atrous_dispatches
             .store(iterations, std::sync::atomic::Ordering::Relaxed);
-        [gradient, atrous]
+        atrous
     }
 
     /// Records each pass of `passes` in [`FRAME_PASSES`] order, the composite's capture after
@@ -973,14 +959,5 @@ impl Frame {
         let params = &input.uniform;
         self.encode_with(&mut enc, world, params, None, Keep::Alone);
         self.queue.submit([enc.finish()]);
-    }
-}
-
-impl Lighting {
-    /// `Params::history`'s light bits for a frame whose history is `valid`: bit 0 the light
-    /// passes read it where the far normal's weight is 1 (temporal.wgsl `light_history_at`),
-    /// bit 2 the setting itself ([`Lighting::light_history_far`]).
-    pub(crate) fn light_history_bits(&self, valid: bool) -> u32 {
-        u32::from(valid && self.light_history_far) | u32::from(self.light_history_far) << 2
     }
 }

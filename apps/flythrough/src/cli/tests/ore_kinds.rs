@@ -14,21 +14,21 @@ fn ore_kinds_are_three_by_default_and_named_on_the_cave() {
     assert!(
         d.start_modes(0.0)
             .line()
-            .starts_with("source cave, ore three, 5 % beacons, beacon lights 0, store read")
+            .starts_with("source cave, ore three, 5 % beacons, beacon lights 0, lamp")
     );
     let one = parse(&["--ore-kinds", "one"]).unwrap();
     assert_eq!(one.light.ore_kinds, OreChoice::One);
     assert!(
         one.start_modes(0.0)
             .line()
-            .starts_with("source cave, ore one, beacon lights 0, store read")
+            .starts_with("source cave, ore one, beacon lights 0, lamp")
     );
     let level = parse(&["--level", "--ore-kinds", "three"]).unwrap();
     assert!(
         level
             .start_modes(0.0)
             .line()
-            .starts_with("source level, ore three, 5 % beacons, beacon lights 0, store read")
+            .starts_with("source level, ore three, 5 % beacons, beacon lights 0, lamp")
     );
     assert!(parse(&["--ore-kinds", "two"]).is_err());
     let showcase = parse(&["--source", "showcase"]).unwrap();
@@ -50,7 +50,7 @@ fn beacon_lights_are_zero_by_default_and_named_after_the_ore() {
     assert!(
         two.start_modes(0.0)
             .line()
-            .starts_with("source level, ore three, 5 % beacons, beacon lights 2 at 18, store read")
+            .starts_with("source level, ore three, 5 % beacons, beacon lights 2 at 18, lamp")
     );
     assert!(parse(&["--beacon-lights", "3"]).is_err());
     let showcase = parse(&["--source", "showcase", "--beacon-lights", "1"]).unwrap();
@@ -70,7 +70,7 @@ fn beacon_light_intensity_parses_and_is_named_after_the_lights() {
     assert!(
         lit.start_modes(0.0)
             .line()
-            .contains("beacon lights 1 at 18, store read")
+            .contains("beacon lights 1 at 18, lamp")
     );
     let bright = parse(&["--beacon-lights", "2", "--beacon-light-intensity", "600"]).unwrap();
     assert_eq!(bright.light.beacon_intensity, 600.0);
@@ -78,7 +78,7 @@ fn beacon_light_intensity_parses_and_is_named_after_the_lights() {
         bright
             .start_modes(0.0)
             .line()
-            .contains("beacon lights 2 at 600, store read")
+            .contains("beacon lights 2 at 600, lamp")
     );
     for bad in ["0", "-1", "inf", "NaN", "bright"] {
         assert!(parse(&["--beacon-light-intensity", bad]).is_err(), "{bad}");
@@ -98,7 +98,7 @@ fn beacon_share_parses_and_is_named_after_three_kinds() {
     assert!(
         half.start_modes(0.0)
             .line()
-            .starts_with("source cave, ore three, 2.5 % beacons, beacon lights 0, store read")
+            .starts_with("source cave, ore three, 2.5 % beacons, beacon lights 0, lamp")
     );
     let table = crate::setup::materials(&half).expect("materials");
     let kinds = crate::setup::ore_kinds(&half, &table);

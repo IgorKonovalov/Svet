@@ -2,8 +2,7 @@
 // toward a point of its disc, and the sky rays' visibility, cosine-weighted about the shading
 // normal (ADR-0070).
 // Compiled into the light pass alone, after light.wgsl (the shadow walk and the sky ray the
-// bake draws too), sky_atmosphere.wgsl and sky.wgsl; never into the bake, nor the probe or
-// gradient passes.
+// bake draws too), sky_atmosphere.wgsl and sky.wgsl; never into the bake or the probe passes.
 //
 // An absent chunk is air to the key light's ray: one that leaves the resident world or the
 // window has reached the sun. A sky ray that ends without a hit (its cap, an absent chunk, the
@@ -259,14 +258,13 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
                 let ty = cross(d, tx);
                 let span = min(gt0.w + 6.0 / glass_dm_per_voxel(), end0);
                 let spread = 0.024;
-                let use_coarse = (params.lighting & LIGHTING_COARSE_SHADOW) != 0u;
                 var sum = gt0.xyz * 0.36;
                 brick_coarse_t = sun_3d_escalate_t();
                 for (var k = 0u; k < 4u; k++) {
                     let s = select(-spread, spread, (k & 1u) == 0u);
                     let off = select(ty * s, tx * s, k < 2u);
                     let dk = normalize(d + off);
-                    if (!shadowed_walk(o0, dk, span, use_coarse)) {
+                    if (!shadowed_walk(o0, dk, span, true)) {
                         let tap = select(
                             vec3<f32>(1.0),
                             translucent_transmit(o0, dk, span),
@@ -345,35 +343,31 @@ fn sky_ray_frame(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(gradient27_normal(h, ns), LIFT);
 }
 
-// The sky rays' visibility at hit `rec`, shadow normal `ns`, lighting pixel `px` (ADR-0070):
-// the share of `sky.sky_rays` rays (`sky_ray`, about and lifted along `sky_ray_frame`'s normal,
-// capped at SKY_RAY_VOXELS) that reach the sky above the horizon, each weighed by its
-// transmittance through SHADOW_ABSORB materials; a ray below the horizon counts as blocked (the
-// ground there is unknown, and it is rock more often than lit sky). Its expectation is the
-// visibility the bake stores at the same face, so the temporal pass colours it as the baked one:
-// times the sky's irradiance above the horizon about the normal. 0 with no ray.
+// The sky ray's visibility at hit `rec`, shadow normal `ns`, lighting pixel `px` (ADR-0070):
+// one cosine-weighted sky ray (`sky_ray`, about and lifted along `sky_ray_frame`'s normal,
+// capped at SKY_RAY_VOXELS) weighed by its transmittance through SHADOW_ABSORB materials; a ray
+// below the horizon counts as blocked (the ground there is unknown, and it is rock more often
+// than lit sky). Its expectation is the visibility the bake stores at the same face, so the
+// temporal pass colours it as the baked one: times the sky's irradiance above the horizon about
+// the normal. 0 when `LIGHTING_HOOK_SKY_RAYS_OFF` is set.
 fn sky_visibility_sample(rec: HitRecord, ns: vec3<f32>, px: vec2<u32>) -> f32 {
-    let count = sky.sky_rays;
-    if (count == 0u) {
+    if ((params.lighting & LIGHTING_HOOK_SKY_RAYS_OFF) != 0u) {
         return 0.0;
     }
     let fr = sky_ray_frame(rec, ns);
     skip_entity_sky = rec.entity && rec.n.z < 0.0;
-    var open = 0.0;
-    for (var i = 0u; i < count; i++) {
-        open += sky_ray(
-            rec.p,
-            ns,
-            fr.xyz,
-            fr.w,
-            rand(px, SKY_DIM + 2u * i),
-            rand(px, SKY_DIM + 2u * i + 1u),
-            sky_ray_voxels(),
-            (params.lighting & LIGHTING_COARSE_SHADOW) != 0u,
-            (params.lighting & LIGHTING_SHADOW_STYLES) != 0u,
-            (params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) != 0u,
-        );
-    }
+    let open = sky_ray(
+        rec.p,
+        ns,
+        fr.xyz,
+        fr.w,
+        rand(px, SKY_DIM),
+        rand(px, SKY_DIM + 1u),
+        sky_ray_voxels(),
+        true,
+        (params.lighting & LIGHTING_SHADOW_STYLES) != 0u,
+        (params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) != 0u,
+    );
     skip_entity_sky = false;
-    return open / f32(count);
+    return open;
 }

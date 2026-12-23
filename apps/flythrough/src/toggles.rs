@@ -680,19 +680,11 @@ fn step_queue_angle(m: &mut Modes, d: i32) {
 
 /// The toggle table: every key of the fly-through that switches a mode.
 pub static TOGGLES: &[Toggle] = &[
-    lighting!("shadow walk", ShadowWalk, |m| format!(
-        "shadow walk {}",
-        m.lighting.shadow_walk.name()
-    )),
     lighting!("filter iterations", Atrous, |m| {
         let mut out = String::new();
         m.write_filter_count(&mut out);
         out
     }),
-    lighting!("history", History, |m| format!(
-        "history {}",
-        m.lighting.history.name()
-    )),
     lighting!(F7, "lamp", Lamp, |m| format!(
         "lamp {}",
         on(m.lighting.lamp)
@@ -706,24 +698,8 @@ pub static TOGGLES: &[Toggle] = &[
         "exposure {}",
         m.exposure_mode()
     )),
-    lighting!("store read", StoreRead, |m| format!(
-        "store read {}",
-        m.lighting.store_read.name()
-    )),
-    lighting!("light weights", LightWeights, |m| format!(
-        "weights {}",
-        m.lighting.light_weights.name()
-    )),
     media!("aerial", Lighting, |m| m.aerial_word(), |m, _| m.aerial ^=
         true),
-    lighting!("young filter", YoungFilter, |m| format!(
-        "young {}",
-        m.lighting.young_filter.name()
-    )),
-    lighting!("entity light", EntityLight, |m| format!(
-        "entity light {}",
-        m.lighting.entity_light.name()
-    )),
     Toggle {
         press: Press::Menu,
         name: "look",
@@ -1003,28 +979,10 @@ pub static TOGGLES: &[Toggle] = &[
         flip: |m, _| m.shadow_ray = !m.shadow_ray,
     },
     diag!(
-        "sky normal",
-        |m| format!("sky normal {}", m.lighting.sky_normal.name()),
-        |m| {
-            use svet_render::settings::SkyNormal;
-            m.lighting.sky_normal = match m.lighting.sky_normal {
-                SkyNormal::Smoothed => SkyNormal::Face,
-                SkyNormal::Face => SkyNormal::Smoothed,
-            };
-        }
-    ),
-    diag!(
         "filter",
         |m| format!("filter {}", on(m.lighting.filter)),
         |m| {
             m.lighting.filter = !m.lighting.filter;
-        }
-    ),
-    diag!(
-        "light history far",
-        |m| format!("light history far {}", on(m.lighting.light_history_far)),
-        |m| {
-            m.lighting.light_history_far = !m.lighting.light_history_far;
         }
     ),
     diag!(
@@ -1093,25 +1051,6 @@ pub static TOGGLES: &[Toggle] = &[
     },
     crate::night::MOON_PHASE,
     crate::night::SKY_BODIES,
-    Toggle {
-        press: Press::Menu,
-        name: "sky rays",
-        group: Group::World,
-        needs: Some(Needs::Sky),
-        number: Some(Number {
-            step: |m, d| {
-                let max = svet_render::settings::MAX_SKY_RAYS as i64;
-                m.lighting.sky_rays =
-                    (i64::from(m.lighting.sky_rays) + i64::from(d)).clamp(1, max) as u32;
-            },
-            range: |_, _| format!("1..{}", svet_render::settings::MAX_SKY_RAYS),
-        }),
-        row: HudRow::Lighting,
-        get: |m| format!("sky rays {}", m.lighting.sky_rays),
-        flip: |m, _| {
-            m.lighting.sky_rays = m.lighting.sky_rays % svet_render::settings::MAX_SKY_RAYS + 1;
-        },
-    },
     Toggle {
         press: Press::Menu,
         name: "dig radius",

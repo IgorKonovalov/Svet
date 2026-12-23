@@ -9,11 +9,7 @@ use svet_render::settings::Lighting;
 /// its far light history), a pan running so `Period` has one to stop, a sky so the clock and
 /// the sky rays show, and one dropped light so `5` has one to flag.
 fn start() -> Modes {
-    let lighting = Lighting {
-        light_history_far: flythrough::default_lighting().light_history_far,
-        ..Lighting::default()
-    };
-    let mut m = Modes::new(lighting, 0.0).with_pan(10.0, 0.0);
+    let mut m = Modes::new(Lighting::default(), 0.0).with_pan(10.0, 0.0);
     m.sky = true;
     m.far = Some(flythrough::hud::FarRow {
         mode: flythrough::hud::FarMode::On,

@@ -28,10 +28,12 @@ fn the_sky_ray_runs_only_where_stale() {
         let mut q = rig(writer, &Setup::at(eye))?;
         q.camera.pitch = -60f32.to_radians();
         q.frame.light_mut().set_count_store(true);
-        q.frame.set_lighting(svet_render::settings::Lighting {
-            sky_rays: rays,
-            ..q.frame.lighting()
-        });
+        q.frame
+            .light_mut()
+            .set_light_hooks(svet_render::settings::LightHooks {
+                sky_rays_off: rays == 0,
+                ..Default::default()
+            });
         q.frame.set_sky(Some(svet_render::sky::Sky {
             altitude_zero_z: 16.0,
             ..svet_render::sky::Sky::uniform(1.0)
@@ -245,15 +247,13 @@ fn a_still_camera_keeps_its_history() {
     };
     let t0 = std::time::Instant::now();
     let sky = reading::fixed_sun_sky(10.0);
-    let base = flythrough::default_lighting();
+    let base = svet_render::settings::Lighting::default();
     let mut r = frame_sized(&mut rig, Some(sky), true, base.exposure, [160, 90], [240, 135]);
     let a = hold_capped(
         &rig,
         &cam,
         &mut r,
         svet_render::settings::LightHooks::default(),
-        base.sky_history,
-        base.key_history,
         64,
         None,
     );

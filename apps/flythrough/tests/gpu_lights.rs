@@ -560,10 +560,8 @@ fn light_ranges_follow_the_radius_and_evict_the_farthest() {
 }
 
 /// The dark cave of `gpu_golden.rs` (the golden scene with its carve, the ore emissive, the pose
-/// facing a vein) with the lamp on and `history`, settled over 32 frames.
-fn lamp_cave(
-    history: svet_render::settings::HistoryKill,
-) -> Option<(LookRig, svet_render::Camera)> {
+/// facing a vein) with the lamp on, settled over 32 frames.
+fn lamp_cave() -> Option<(LookRig, svet_render::Camera)> {
     let source = scene_source();
     let (mut writer, _residency) = World::generate(
         source.extent,
@@ -578,10 +576,9 @@ fn lamp_cave(
     for _ in 0..4 {
         sync_now(&mut rig.gpu, &world).unwrap();
     }
-    // The library's default keeps no light history (`Lighting::light_history_far` off), so
-    // under both modes each frame shows its own light.
     rig.frame.set_lighting(svet_render::settings::Lighting {
-        history,
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
+        lamp_bounce: false,
         ..svet_render::settings::Lighting::default()
     });
     let camera = svet_render::Camera {
@@ -613,104 +610,71 @@ fn accumulated_lum(rig: &LookRig) -> Vec<f64> {
 /// read on the lamp's part of each pixel's accumulated light (the light that left the cone;
 /// the veins' steady emissive light, which the turn does not change, is out of the ratio),
 /// on the emissive table's path. The pixels that left the cone have a lamp
-/// part of 0.5 or more before and under 5 % of that 40 frames after. In the edit-box mode at
-/// least two thirds are under 10 % of their lamp part before at frame 11 and all by frame 22,
-/// where plain accumulation at alpha 0.2 needs about 11 (0.8^11 = 0.086). In the gradient
-/// mode 99 % are under 10 % by frame 2 and all by frame 9 (reservoir reuse's bar, the default
-/// before ADR-0043, when lambda was read on the whole light).
-/// The library's default keeps no light history, so each mode reads every such pixel under
-/// 10 % at frame 1; the modes part where the far rest keeps the history
-/// (`gpu_settings_rows`' reading `the_history_kill_under_a_lamp_turn`).
-/// The whole light's frames are printed for the log.
+/// part of 0.5 or more before and under 5 % of that 40 frames after: at least two thirds are
+/// under 10 % of their lamp part before at frame 11 and all by frame 22.
 #[test]
 #[ignore = "soak"]
-fn the_lamp_light_that_left_the_cone_drops_in_each_history_mode() {
+fn the_lamp_light_that_left_the_cone_drops_on_turn() {
     let turned = svet_render::LightSettings {
         turn: 30f32.to_radians(),
         ..svet_render::LightSettings::default()
     };
-    // One emissive path since ADR-0043: the name labels the messages.
-    {
-        let sampler = "table";
-        for history in [
-            svet_render::settings::HistoryKill::Gradient,
-            svet_render::settings::HistoryKill::Edits,
-        ] {
-            let Some((mut rig, camera)) = lamp_cave(history) else {
-                return;
-            };
-            let lamp_part = |rig: &LookRig| -> Vec<f64> {
-                svet_render::debug::read_float(
-                    &rig.device,
-                    &rig.queue,
-                    svet_render::debug::direct_accumulated(&rig.frame),
-                )
-                .iter()
-                .map(|e| f64::from(e[3]))
-                .collect()
-            };
-            let whole_before = accumulated_lum(&rig);
-            let before = lamp_part(&rig);
-            let mut after = Vec::new();
-            let mut whole = Vec::new();
-            for _ in 0..40 {
-                rig.frame.render_once(&rig.gpu, &camera, &turned);
-                after.push(lamp_part(&rig));
-                whole.push(accumulated_lum(&rig));
-            }
-            let settled = &after[39];
-            let left: Vec<usize> = (0..before.len())
-                .filter(|&i| before[i] >= 0.5 && settled[i] < 0.05 * before[i])
-                .collect();
-            assert!(!left.is_empty());
-            let under = |x: &[Vec<f64>], b: &[f64], k: usize| {
-                left.iter().filter(|&&i| x[k][i] < 0.1 * b[i]).count()
-            };
-            // The first frame after the turn by which every such pixel reads under 10 % of
-            // before.
-            let first_all = |x: &[Vec<f64>], b: &[f64]| {
-                (0..40)
-                    .find(|&k| under(x, b, k) == left.len())
-                    .map_or(41, |k| k + 1)
-            };
-            let share = |x: &[Vec<f64>], b: &[f64]| {
-                (0..12)
-                    .map(|k| format!("{:.3}", under(x, b, k) as f64 / left.len() as f64))
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            };
-            let k = first_all(&after, &before);
-            println!(
-                "{sampler:?}, {history:?}: {} pixels left the cone; lamp part all under 10 % after {k} frames, share after 1..12 frames: {}; whole light all under 10 % after {} frames, share: {}",
-                left.len(),
-                share(&after, &before),
-                first_all(&whole, &whole_before),
-                share(&whole, &whole_before)
-            );
-            match history {
-                svet_render::settings::HistoryKill::Gradient => {
-                    let at2 = under(&after, &before, 1);
-                    assert!(
-                        at2 * 100 >= 99 * left.len(),
-                        "{sampler:?}: {at2} of {} at frame 2",
-                        left.len()
-                    );
-                    // Reservoir reuse's bar, the default sampler's before ADR-0043.
-                    let all_by = 9;
-                    assert!(k <= all_by, "{sampler:?}, gradient: {k} frames");
-                }
-                svet_render::settings::HistoryKill::Edits => {
-                    let at11 = under(&after, &before, 10);
-                    assert!(
-                        at11 * 100 >= 67 * left.len(),
-                        "{sampler:?}: {at11} of {} at frame 11",
-                        left.len()
-                    );
-                    assert!(k <= 22, "{sampler:?}, edits: {k} frames");
-                }
-            }
-        }
+    let Some((mut rig, camera)) = lamp_cave() else {
+        return;
+    };
+    let lamp_part = |rig: &LookRig| -> Vec<f64> {
+        svet_render::debug::read_float(
+            &rig.device,
+            &rig.queue,
+            svet_render::debug::direct_accumulated(&rig.frame),
+        )
+        .iter()
+        .map(|e| f64::from(e[3]))
+        .collect()
+    };
+    let whole_before = accumulated_lum(&rig);
+    let before = lamp_part(&rig);
+    let mut after = Vec::new();
+    let mut whole = Vec::new();
+    for _ in 0..40 {
+        rig.frame.render_once(&rig.gpu, &camera, &turned);
+        after.push(lamp_part(&rig));
+        whole.push(accumulated_lum(&rig));
     }
+    let settled = &after[39];
+    let left: Vec<usize> = (0..before.len())
+        .filter(|&i| before[i] >= 0.5 && settled[i] < 0.05 * before[i])
+        .collect();
+    assert!(!left.is_empty());
+    let under = |x: &[Vec<f64>], b: &[f64], k: usize| {
+        left.iter().filter(|&&i| x[k][i] < 0.1 * b[i]).count()
+    };
+    let first_all = |x: &[Vec<f64>], b: &[f64]| {
+        (0..40)
+            .find(|&k| under(x, b, k) == left.len())
+            .map_or(41, |k| k + 1)
+    };
+    let share = |x: &[Vec<f64>], b: &[f64]| {
+        (0..12)
+            .map(|k| format!("{:.3}", under(x, b, k) as f64 / left.len() as f64))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let k = first_all(&after, &before);
+    println!(
+        "{} pixels left the cone; lamp part all under 10 % after {k} frames, share after 1..12 frames: {}; whole light all under 10 % after {} frames, share: {}",
+        left.len(),
+        share(&after, &before),
+        first_all(&whole, &whole_before),
+        share(&whole, &whole_before)
+    );
+    let at11 = under(&after, &before, 10);
+    assert!(
+        at11 * 100 >= 67 * left.len(),
+        "{at11} of {} at frame 11",
+        left.len()
+    );
+    assert!(k <= 22, "{k} frames");
 }
 
 /// An emission-scale step from 1.0 to 0.25 on Phase 3's emissive-ceiling box, its store baked,
@@ -735,6 +699,8 @@ fn an_emission_step_settles_within_eleven_frames() {
     frame.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         filter: false,
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
+        lamp_bounce: false,
         ..svet_render::settings::Lighting::default()
     });
     let light = svet_render::LightSettings::default();

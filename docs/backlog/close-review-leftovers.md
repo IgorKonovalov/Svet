@@ -1,6 +1,6 @@
 # Backlog: Close-review leftovers, by plan
 
-Live, non-blocking technical follow-ups from closed plans that are not yet claimed by open plans (`0084`, `0085`, `0158`). Obsolete pre-audit loaded-reading notes live in [`../backlog-archive.md`](../backlog-archive.md#pre-audit-loaded-reading-close-leftovers-00440126-novdec-2026).
+Live, non-blocking technical follow-ups from closed plans that are not yet claimed by open plans (`0084`, `0085`). Obsolete pre-audit loaded-reading notes live in [`../backlog-archive.md`](../backlog-archive.md#pre-audit-loaded-reading-close-leftovers-00440126-novdec-2026).
 
 ## Plan 0161 (2026-12-21)
 

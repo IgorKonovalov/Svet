@@ -29,8 +29,8 @@ fn sky_open_irradiance_in(e: array<vec4<f32>, 6>, dir: u32) -> vec3<f32> {
 }
 
 // Ground-reflected skylight share of mean horizontal `E_sky` on downward-facing (`-Z`) entity
-// faces: matches adjacent shaded world overhangs (whose `gradient27_normal` tilts horizontally
-// under `LIGHTING_SKY_SMOOTHED`) while staying 0 in caves where `pair_x == 0` or `!sky_on()`.
+// faces: matches adjacent shaded world overhangs (whose `gradient27_normal` tilts horizontally)
+// while staying 0 in caves where `pair_x == 0` or `!sky_on()`.
 const ENTITY_GROUND_BOUNCE: f32 = 0.35;
 
 // The sky's irradiance above the horizon about shading normal `n` (`sky_open_irradiance_in` of

@@ -365,17 +365,13 @@ impl Run {
                 &gpu.queue,
                 svet_render::debug::irradiance(&gfx.frame),
             );
-            println!(
-                "{}",
-                shadow_steps_line(&shadow, gfx.frame.settings().lighting.shadow_walk)
-            );
+            println!("{}", shadow_steps_line(&shadow));
             let key = svet_render::debug::read_rgba16f(
                 &gpu.device,
                 &gpu.queue,
                 svet_render::debug::direct(&gfx.frame),
             );
-            let walk = gfx.frame.settings().lighting.shadow_walk;
-            println!("{}", key_steps_line(&key, walk));
+            println!("{}", key_steps_line(&key));
         }
         if let Some(gfx) = &self.gfx {
             println!("mirror: {}", belt_line(&gfx.mirror));

@@ -19,15 +19,15 @@
 // direct sample as it is and the upscalers mark it changed.
 //
 // In the cutaway view a hit takes the hemisphere term `PI (0.3 + 0.7 (0.5 + 0.5 n.z))`
-// instead, with no lamp, no emission and no shadow ray. Every shadow ray takes the frame's
-// shadow walk (`shadowed`): the full walk, or the coarse walk that treats any 2^3 block with a
-// set opaque bit as solid. Only the shaded view reads this pass's irradiance; the
-// steps view reads its shadow-ray counters; every other view skips the pass.
+// instead, with no lamp, no emission and no shadow ray. Every shadow ray takes the coarse walk
+// (`shadowed`), which treats any 2^3 block with a set opaque bit as solid outside COARSE_MARGIN
+// of either end. Only the shaded view reads this pass's irradiance; the steps view reads its
+// shadow-ray counters; every other view skips the pass.
 
 @group(0) @binding(10) var<storage, read> light_samples: array<vec4<i32>>;
 
-// Whether the list's shadow rays also walk the entities (ADR-0050): on in the light and
-// gradient passes, off in the probe rays and the bake, which see no entity.
+// Whether the list's shadow rays also walk the entities (ADR-0050): on in the light pass, off in
+// the probe rays and the bake, which see no entity.
 override ENTITY_SHADOWS: bool = false;
 
 // The candidate table (ADR-0025): a header slot (count, total weight as f32 bits), then per entry
@@ -58,9 +58,9 @@ fn face_center(v: vec3<i32>, face: u32) -> vec3<f32> {
 // a ray along the direction from `p` would run parallel to the true one, half a voxel off the
 // surface, and clear the edge of a step that shadows a face next to a near light. Out of its
 // reach no ray is cast. With ENTITY_SHADOWS the ray then walks the entities to the light.
-// Set by `shade.wgsl` and `gradient.wgsl` around direct, sun and sky shadow rays leaving an
-// entity surface hit (`rec.entity`) so `entity_march` skips any overlapping sibling part's
-// solid voxel at the ray origin (`entity_skip_origin_solid`).
+// Set by `shade.wgsl` around direct, sun and sky shadow rays leaving an entity surface hit
+// (`rec.entity`) so `entity_march` skips any overlapping sibling part's solid voxel at the ray
+// origin (`entity_skip_origin_solid`).
 var<private> shading_entity: bool = false;
 
 fn light_lit(li: Light, p: vec3<f32>, n: vec3<f32>, ns: vec3<f32>) -> f32 {
@@ -123,10 +123,10 @@ fn lights_lit_rgb(p: vec3<f32>, n: vec3<f32>, ns: vec3<f32>) -> vec4<f32> {
 // the face it aims at do not stop it.
 const COARSE_MARGIN: f32 = 3.5;
 
-// Whether rock lies on `o + d t` for `0 <= t <= len`: the full walk, or with
-// `Params.lighting` bit 1 the coarse walk between COARSE_MARGIN of either end.
+// Whether rock lies on `o + d t` for `0 <= t <= len`: the coarse walk between COARSE_MARGIN of
+// either end.
 fn shadowed(o: vec3<f32>, d: vec3<f32>, len: f32) -> bool {
-    return shadowed_walk(o, d, len, (params.lighting & LIGHTING_COARSE_SHADOW) != 0u);
+    return shadowed_walk(o, d, len, true);
 }
 
 // `shadowed` with the coarse walk on where `coarse`, whatever `Params.lighting` says.
@@ -150,7 +150,7 @@ fn shadowed_styled(o: vec3<f32>, d: vec3<f32>, len: f32) -> bool {
         o,
         d,
         len,
-        (params.lighting & LIGHTING_COARSE_SHADOW) != 0u,
+        true,
         (params.lighting & LIGHTING_SHADOW_STYLES) != 0u,
     );
 }

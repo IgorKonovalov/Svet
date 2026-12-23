@@ -46,27 +46,26 @@ const E: Group = Group::Empty;
 pub(super) const P_TEMPORAL: usize = 0;
 pub(super) const P_TEMPORAL_COUNTING: usize = 1;
 pub(super) const P_LIGHT: usize = 2;
-pub(super) const P_GRADIENT: usize = 3;
-pub(super) const P_VARIANCE: usize = 4;
-pub(super) const P_ATROUS: usize = 5;
-pub(super) const P_COMPOSITE: usize = 6;
-pub(super) const P_GATHER: usize = 7;
-pub(super) const P_PROBE_TRACE: usize = 8;
-pub(super) const P_PROBE_BLEND: usize = 9;
-pub(super) const P_LIGHT_BARE: usize = 10;
-pub(super) const P_LIGHT_STEPS: usize = 11;
-pub(super) const P_LIGHT_ARMS: usize = 12;
-pub(super) const P_LIGHT_BARE_ARMS: usize = 13;
-pub(super) const P_SKY_AERIAL: usize = 14;
-pub(super) const P_SKY_AERIAL_BRUTE: usize = 15;
-pub(super) const P_SUN_HALF: usize = 16;
-pub(super) const P_SUN_HALF_BARE: usize = 17;
-pub(super) const P_SUN_HALF_ARMS: usize = 18;
-pub(super) const P_SUN_HALF_BARE_ARMS: usize = 19;
-pub(super) const P_SKY_SHAFT_PORTABLE: usize = 20;
-pub(super) const P_SKY_SHAFT_FLOOR: usize = 21;
-pub(super) const P_SKY_SHAFT_RICH: usize = 22;
-pub(super) const P_LIQUID: usize = 23;
+pub(super) const P_VARIANCE: usize = 3;
+pub(super) const P_ATROUS: usize = 4;
+pub(super) const P_COMPOSITE: usize = 5;
+pub(super) const P_GATHER: usize = 6;
+pub(super) const P_PROBE_TRACE: usize = 7;
+pub(super) const P_PROBE_BLEND: usize = 8;
+pub(super) const P_LIGHT_BARE: usize = 9;
+pub(super) const P_LIGHT_STEPS: usize = 10;
+pub(super) const P_LIGHT_ARMS: usize = 11;
+pub(super) const P_LIGHT_BARE_ARMS: usize = 12;
+pub(super) const P_SKY_AERIAL: usize = 13;
+pub(super) const P_SKY_AERIAL_BRUTE: usize = 14;
+pub(super) const P_SUN_HALF: usize = 15;
+pub(super) const P_SUN_HALF_BARE: usize = 16;
+pub(super) const P_SUN_HALF_ARMS: usize = 17;
+pub(super) const P_SUN_HALF_BARE_ARMS: usize = 18;
+pub(super) const P_SKY_SHAFT_PORTABLE: usize = 19;
+pub(super) const P_SKY_SHAFT_FLOOR: usize = 20;
+pub(super) const P_SKY_SHAFT_RICH: usize = 21;
+pub(super) const P_LIQUID: usize = 22;
 
 /// The aerial-perspective and near volumetric shaft passes' modules (`sky_aerial.wgsl`,
 /// Plan 0155 Phase 3).
@@ -96,7 +95,7 @@ const PROBE_UPDATE: &[&str] = &[
 ];
 
 /// The light pass's modules, in each of its variants: the sky's join it alone of the passes
-/// that compile `light.wgsl`, so the bake, the probe and the gradient passes take no sky term.
+/// that compile `light.wgsl`, so the bake and the probe passes take no sky term.
 const LIGHT_MODULES: &[&str] = &[
     COMMON_WGSL,
     MIRROR_WGSL,
@@ -133,7 +132,7 @@ const SUN_HALF_MODULES: &[&str] = &[
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
 /// ([`composite_hdr_source`]), indexed by the `P_*` constants.
-pub(crate) const PASSES: [PassSpec; 24] = [
+pub(crate) const PASSES: [PassSpec; 23] = [
     PassSpec {
         label: "temporal",
         modules: &[
@@ -165,7 +164,6 @@ pub(crate) const PASSES: [PassSpec; 24] = [
                 F16,
                 F16,
                 Io::Uniform,
-                Io::Float,
                 Io::ReadStorage,
                 Io::Storage,
                 Io::Float,
@@ -221,25 +219,6 @@ pub(crate) const PASSES: [PassSpec; 24] = [
                 Io::Float,
             ]),
         ],
-        lazy: true,
-    },
-    PassSpec {
-        label: "gradient",
-        modules: &[
-            COMMON_WGSL,
-            MIRROR_WGSL,
-            LOD_ORIGIN_CAMERA_WGSL,
-            WALK_WGSL,
-            HITREC_WGSL,
-            ENTITY_WGSL,
-            LIGHT_WGSL,
-            LIGHT_TABLE_FRAME_WGSL,
-            EMISSIVE_WGSL,
-            GRADIENT_WGSL,
-        ],
-        entry: "gradient",
-        constants: &[("ENTITY_SHADOWS", 1.0)],
-        groups: &[W, E, E, Group::Own(&[Io::Float, Io::Uint, Io::Float, F16])],
         lazy: true,
     },
     PassSpec {

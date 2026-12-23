@@ -260,7 +260,7 @@ mod tests {
         let row = |b: &str| b.replace('\n', ", ");
         assert!(
             row(&m.banner(0.0).expect("at the start"))
-                .contains("source outdoor, trees sparse, time 12:00, day cycle off, sky rays 1")
+                .contains("source outdoor, trees sparse, time 12:00, day cycle off")
         );
         step(&mut m, 1);
         assert_eq!((toggle("time").get)(&m), "time 13:00");
@@ -275,13 +275,13 @@ mod tests {
         assert!(row(&m.banner(7000.0).expect("shown")).contains("day cycle on"));
         assert!(m.banner(7000.0 + crate::hud::BANNER_MS).is_none());
         let v = RunView::default();
-        for label in ["time", "day cycle", "sky rays"] {
+        for label in ["time", "day cycle"] {
             assert_eq!(entry(label).available(&m, &v), Ok(()), "{label}");
         }
         let cave = crate::cli::parse_args_from(Vec::new())
             .expect("parses")
             .start_modes(0.0);
-        for label in ["time", "day cycle", "sky rays"] {
+        for label in ["time", "day cycle"] {
             assert_eq!(
                 entry(label).available(&cave, &v),
                 Err("needs --sky on"),
@@ -292,7 +292,7 @@ mod tests {
             entry("trees").available(&cave, &v),
             Err("needs --source outdoor")
         );
-        assert!(!cave.line().contains("time") && !cave.line().contains("sky rays"));
+        assert!(!cave.line().contains("time"));
     }
 
     #[test]

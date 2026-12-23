@@ -28,7 +28,7 @@
 //                                        pass reads it (`sky_sample_read`, or a close unbaked
 //                                        store face under `Params::history` bit 0, else 0), and
 //                                        1 in a where the sky rays stand; 0 where none do (no
-//                                        sky, `sky_rays` 0, a miss, the cutaway, the steps
+//                                        sky, `LIGHTING_HOOK_SKY_RAYS_OFF`, a miss, the cutaway, the steps
 //                                        view, or a face with a fresh baked visibility,
 //                                        `sky_baked`). The unified 3D sun visibility sample
 //                                        (`sun_visibility_3d`, or `sun_visibility_bilateral` when
@@ -361,7 +361,7 @@ fn shade_px(gid: vec3<u32>) {
                 && (face_baked || sky_chained(sv, sf, rec.p, ns, drawn))
                 && (params.lighting & LIGHTING_HOOK_SKY_RAY_ALWAYS) == 0u;
             let far_rec = rec.level > 0u && !reads_store(rec);
-            if (!baked && !far_rec && sky_on() && sky.sky_rays > 0u) {
+            if (!baked && !far_rec && sky_on() && (params.lighting & LIGHTING_HOOK_SKY_RAYS_OFF) == 0u) {
                 var open = 0.0;
                 if (sky_sample_read(rec, view_here)
                     || (reads_store(rec) && !face_baked && !sky_stale(sv) && (params.history & 1u) != 0u)) {
@@ -371,8 +371,8 @@ fn shade_px(gid: vec3<u32>) {
             }
             shading_entity = false;
             shadow_under_liquid = false;
-            // A cube face's emissive light is the store's (temporal.wgsl): no sample, no shadow
-            // ray; so is an entity hit's under LIGHTING_ENTITY_WORLD. Any other hit draws its own.
+            // A cube face's and an entity hit's emissive light are the store's (temporal.wgsl): no
+            // sample, no shadow ray. Any other hit draws its own.
             if (!reads_store(rec) && !entity_reads_store(rec) && rec.level == 0u) {
                 emissive = resolve_emissive(draw_candidates(gid.xy, rec.p, n), rec.p, ns);
             }

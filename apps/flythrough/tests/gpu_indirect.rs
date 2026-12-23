@@ -20,6 +20,7 @@ fn preset_lighting(indirect: bool) -> Lighting {
     Lighting {
         lamp: false,
         filter: false,
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
         tone_map: ToneMap::Identity,
         lamp_bounce: indirect,
         lamp_reach: 0.0,
@@ -212,6 +213,7 @@ impl FloorProbe {
     fn new(device: &svet_render::wgpu::Device, queue: &svet_render::wgpu::Queue, x0: i64) -> Self {
         let mut frame = svet_render::Frame::new(device, queue, 1, 1);
         frame.set_lighting(Lighting {
+            exposure: svet_render::exposure::Exposure::Manual(1.0),
             lamp: false,
             filter: false,
             lamp_bounce: true,
@@ -665,6 +667,7 @@ fn a_scroll_keeps_the_probes_that_stay_and_enters_new_ones_at_age_zero() {
     };
     let mut camera = cavity_camera();
     rig.frame.set_lighting(Lighting {
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
         lamp_bounce: true,
         lamp_reach: 0.0,
         ..Lighting::default()
@@ -1026,7 +1029,10 @@ fn no_light_change_opens_no_window() {
         );
     }
     let l = f.frame.lighting();
-    f.frame.set_lighting(Lighting { candidates: 4, ..l });
+    f.frame.set_lighting(Lighting {
+        atrous_iterations: 2,
+        ..l
+    });
     f.run(&gpu, 1);
     assert!(
         !svet_render::debug::probe_light_window(&f.frame),

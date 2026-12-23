@@ -1,26 +1,5 @@
-//! The sky's light at a hit: the normal the baked sky term reads by, entity sun shadows, and
-//! `Params::lighting2` bits.
-
-/// The normal a cube face's baked sky term (ADR-0070) reads its visibilities by (Plan 0086
-/// Phase 13's arms).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SkyNormal {
-    /// The shading normal: the face's own direction near, the far normal's blend far.
-    Face,
-    /// The 27-count gradient's normal `g` at every distance: the face's term is the mix over
-    /// the directions `g` leans toward, `2a + (g_a > 0)` weighted `g_a^2`, of each direction's
-    /// baked visibility times the sky's irradiance above the horizon about it, over the
-    /// directions whose visibility is held; a tread and a riser of a one-voxel stair read the
-    /// slope's blend. The surface and the key light keep the face normal; a face whose sky
-    /// rays were cast (no fresh bake) keeps the shading normal. The default.
-    #[default]
-    Smoothed,
-}
-
-named_enum!(SkyNormal {
-    Face => "face",
-    Smoothed => "smoothed",
-});
+//! The sky's light at a hit: entity sun shadows, water reflection tiers, and `Params::lighting2`
+//! bits.
 
 /// An entity's shadow from the key light on a world cube face (ADR-0117, ADR-0122): the light
 /// pass walks the entities alone from the face toward the key light's disc centre, with no random

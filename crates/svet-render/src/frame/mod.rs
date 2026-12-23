@@ -11,8 +11,8 @@ use crate::fsr2::{Fsr2, UpscalerKind};
 use crate::gpu_util::*;
 use crate::gpu_world::GpuWorld;
 use crate::internals::{
-    ATROUS_WGSL, COMPOSITE_WGSL, GRADIENT_WGSL, KEY_HORIZON_WGSL, LIGHT_WGSL, PAIR_WGSL,
-    PROBE_GATHER_WGSL, PROBE_UPDATE_WGSL, STORE_READ_WGSL, TEMPORAL_WGSL,
+    ATROUS_WGSL, COMPOSITE_WGSL, KEY_HORIZON_WGSL, LIGHT_WGSL, PAIR_WGSL, PROBE_GATHER_WGSL,
+    PROBE_UPDATE_WGSL, STORE_READ_WGSL, TEMPORAL_WGSL,
 };
 use crate::light::LightSettings;
 use crate::probes::{DEFAULT_PROBE_SPACING, ProbeUniform, ProbeVolume};

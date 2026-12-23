@@ -4,14 +4,10 @@
 /// the far rest's light history on (`Lighting::light_history_far`), a sun at elevation `el` in
 /// the west of radius 3 degrees.
 fn far_frame(device: &wgpu::Device, queue: &wgpu::Queue, el: f32) -> Frame {
-    let mut f = frame(device, queue, [128, 128], ShadowWalk::Full);
+    let mut f = frame(device, queue, [128, 128]);
     f.set_look(svet_render::settings::LookSettings {
         far_normal: [1000.0, 2000.0],
         ..f.look()
-    });
-    f.set_lighting(Lighting {
-        light_history_far: true,
-        ..f.lighting()
     });
     let mut s = sky(dir(el, 270.0), dir(-40.0, 0.0), [[1.0; 3], [0.0; 3]]);
     s.sun.angular_radius = 3f32.to_radians();
@@ -168,7 +164,7 @@ fn a_wall_stepping_across_reads_the_sun_on_every_face() {
     let wall = |p: [i32; 3]| p[0] + 2 * p[1] < 97 && p[2] < TOP;
     let world = floor_world([1, 1, 1], wall);
     let gpu = mirror(&device, &queue, &world, None);
-    let mut f = frame(&device, &queue, [128, 128], ShadowWalk::Full);
+    let mut f = frame(&device, &queue, [128, 128]);
     f.set_look(svet_render::settings::LookSettings {
         far_normal: [1000.0, 2000.0],
         ..f.look()
@@ -301,7 +297,7 @@ fn the_approach_penumbra_under_the_column_scores_the_cover_ray_alone() {
         (26..28).contains(&p[2]) && (32..60).contains(&p[0]) && !(38..42).contains(&p[0])
     });
     let gpu = mirror(&device, &queue, &roof, None);
-    let mut f = frame(&device, &queue, [64, 64], ShadowWalk::Full);
+    let mut f = frame(&device, &queue, [64, 64]);
     f.set_sky(Some(sky(
         dir(40.0, 270.0),
         dir(-40.0, 0.0),
@@ -381,7 +377,7 @@ fn sun_3d_overhang_arch_and_switch_t_parity() {
         > 0
         || debug::far_stats(&gpu).is_some_and(|s| s.pending > 0)
     {}
-    let mut f = frame(&device, &queue, [64, 48], ShadowWalk::Full);
+    let mut f = frame(&device, &queue, [64, 48]);
     f.set_far_field(true, switch);
     debug::set_far_seam(&mut f, 0.0, 0.0);
     f.set_sky(Some(sky(
@@ -538,7 +534,7 @@ fn moving_sun_across_60_degrees_triggers_zero_far_normal_dispatches() {
         || debug::far_stats(&gpu).is_some_and(|s| s.pending > 0)
     {}
 
-    let mut f = frame(&device, &queue, [16, 16], ShadowWalk::Full);
+    let mut f = frame(&device, &queue, [16, 16]);
     f.set_far_field(true, switch);
     f.set_sky(Some(sky(dir(15.0, 270.0), dir(-40.0, 0.0), [[1.0; 3], [0.0; 3]])));
     let cam = far_camera();
@@ -571,7 +567,7 @@ fn styled_world(m: impl Fn([i32; 3]) -> MaterialId + Sync) -> World {
 }
 
 fn near_frame(device: &wgpu::Device, queue: &wgpu::Queue, el: f32, az: f32, sigma: f32) -> Frame {
-    let mut f = frame(device, queue, [128, 128], ShadowWalk::Full);
+    let mut f = frame(device, queue, [128, 128]);
     f.set_material_styles(&[0, 0, svet_render::settings::shadow_absorb(sigma)]);
     f.set_sky(Some(sky(dir(el, az), dir(-40.0, 0.0), [[1.0; 3], [0.0; 3]])));
     f

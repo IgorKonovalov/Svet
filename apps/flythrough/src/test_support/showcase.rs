@@ -81,8 +81,6 @@ pub fn showcase_hall_with(
         lamp: false,
         lamp_bounce: true,
         exposure: svet_render::exposure::Exposure::Manual(shot.exposure_milli as f32 / 1000.0),
-        store_read: crate::DEFAULT_STORE_READ,
-        light_weights: crate::DEFAULT_LIGHT_WEIGHTS,
         ..svet_render::settings::Lighting::default()
     });
     frame.set_look(svet_render::settings::LookSettings {

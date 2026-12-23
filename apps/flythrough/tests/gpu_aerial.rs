@@ -236,11 +236,16 @@ mod shadowed_shafts {
         frame.set_lighting(Lighting {
             lamp: false,
             filter: false,
-            sky_rays: 0,
             exposure: Exposure::Manual(2e-4),
             tone_map: ToneMap::Aces,
             ..Lighting::default()
         });
+        frame
+            .light_mut()
+            .set_light_hooks(svet_render::settings::LightHooks {
+                sky_rays_off: true,
+                ..Default::default()
+            });
         frame.set_sky(Some(sky_wall));
         set_aerial(frame, true);
         frame.render_once(&gpu_wall, &cam_wall, &LightSettings::default());
@@ -287,14 +292,18 @@ mod shadowed_shafts {
             vfov: 0.8,
         };
         frame.reset_history();
+        frame.set_frame_index(0);
         frame.set_lighting(Lighting {
             lamp: true,
+            lamp_bounce: false,
             filter: false,
-            sky_rays: 1,
             exposure: Exposure::Manual(0.25),
             tone_map: ToneMap::Aces,
             ..Lighting::default()
         });
+        frame
+            .light_mut()
+            .set_light_hooks(svet_render::settings::LightHooks::default());
         frame.set_sky(Some(sky_room));
         set_aerial(frame, true);
         for _ in 0..2 {
@@ -302,6 +311,7 @@ mod shadowed_shafts {
         }
         let room_on = svet_render::debug::read_rgba8(device, queue, frame.target());
         frame.reset_history();
+        frame.set_frame_index(0);
         set_aerial(frame, false);
         for _ in 0..2 {
             frame.render_once(&gpu_room, &cam_room, &LightSettings::at_eye());
@@ -349,11 +359,16 @@ mod shadowed_shafts {
         frame.set_lighting(Lighting {
             lamp: false,
             filter: false,
-            sky_rays: 0,
             exposure: Exposure::Manual(0.02),
             tone_map: ToneMap::Identity,
             ..Lighting::default()
         });
+        frame
+            .light_mut()
+            .set_light_hooks(svet_render::settings::LightHooks {
+                sky_rays_off: true,
+                ..Default::default()
+            });
         frame.set_look(LookSettings {
             translucent_layers: 4,
             ..LookSettings::default()
@@ -494,22 +509,27 @@ mod shadowed_shafts {
         let mut frame = Frame::new(&device, &queue, W as u32, H as u32);
         frame.set_lighting(Lighting {
             lamp: true,
+            lamp_bounce: false,
             filter: false,
-            sky_rays: 1,
             exposure: Exposure::Manual(0.05),
             tone_map: ToneMap::Aces,
             ..Lighting::default()
         });
+        frame
+            .light_mut()
+            .set_light_hooks(svet_render::settings::LightHooks::default());
         frame.set_sky(Some(sky));
 
         let render_pair = |f: &mut Frame, cam: &Camera, frames: usize| -> (Vec<u8>, Vec<u8>) {
             f.reset_history();
+            f.set_frame_index(0);
             set_aerial(f, true);
             for _ in 0..frames {
                 f.render_once(&gpu, cam, &LightSettings::at_eye());
             }
             let on = svet_render::debug::read_rgba8(&device, &queue, f.target());
             f.reset_history();
+            f.set_frame_index(0);
             set_aerial(f, false);
             for _ in 0..frames {
                 f.render_once(&gpu, cam, &LightSettings::at_eye());
@@ -546,12 +566,18 @@ mod shadowed_shafts {
         //    at realistic outdoor dawn exposure.
         frame.set_lighting(Lighting {
             lamp: true,
+            lamp_bounce: false,
             filter: false,
-            sky_rays: 0,
             exposure: Exposure::Manual(0.002),
             tone_map: ToneMap::Aces,
             ..Lighting::default()
         });
+        frame
+            .light_mut()
+            .set_light_hooks(svet_render::settings::LightHooks {
+                sky_rays_off: true,
+                ..Default::default()
+            });
         let roi_luma =
             |img: &[u8], xs: std::ops::Range<usize>, ys: std::ops::Range<usize>| -> f32 {
                 let mut sum = 0.0f32;
@@ -692,11 +718,16 @@ mod shadowed_shafts {
         frame.set_lighting(Lighting {
             lamp: false,
             filter: false,
-            sky_rays: 0,
             exposure: Exposure::Manual(0.25),
             tone_map: ToneMap::Aces,
             ..Lighting::default()
         });
+        frame
+            .light_mut()
+            .set_light_hooks(svet_render::settings::LightHooks {
+                sky_rays_off: true,
+                ..Default::default()
+            });
         frame.set_sky(Some(sky));
         set_aerial(&mut frame, true);
 
@@ -832,11 +863,16 @@ mod shadowed_shafts {
         frame.set_lighting(Lighting {
             lamp: false,
             filter: false,
-            sky_rays: 0,
             exposure: Exposure::Manual(0.01),
             tone_map: ToneMap::Aces,
             ..Lighting::default()
         });
+        frame
+            .light_mut()
+            .set_light_hooks(svet_render::settings::LightHooks {
+                sky_rays_off: true,
+                ..Default::default()
+            });
         set_aerial(&mut frame, true);
 
         let max_roi_diff = |a: &[u8], b: &[u8]| -> u8 {

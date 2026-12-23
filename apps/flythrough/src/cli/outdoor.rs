@@ -20,8 +20,6 @@ pub struct OutdoorArgs {
     /// The auto exposure takes [`OUTDOOR_MIN`]: `--source outdoor` with
     /// neither `--exposure` nor `--adaptation`.
     pub(crate) auto: bool,
-    /// `--sky-rays N`: the sky rays a lighting pixel casts; unset, the renderer's default.
-    pub(crate) sky_rays: Option<u32>,
     /// `--trees none|sparse|forest`: the trees stood on the hills.
     pub(crate) trees: TreeDensity,
     /// `--vines on|off`: the hills and the forest stream through the vines' decoration pass
@@ -35,15 +33,6 @@ pub struct OutdoorArgs {
     pub(crate) mist: Option<Option<crate::hud::MistPick>>,
     /// `--aerial N`: the haze's peak, times physical; unset, [`crate::hud::HAZE_PEAK`].
     pub(crate) haze_peak: Option<f32>,
-    /// `--light-history-far on|off`: the light passes' screen history at the far normal's
-    /// weight 1 alone (`Lighting::light_history_far`); unset, the renderer's default.
-    pub(crate) light_history_far: Option<bool>,
-    /// `--sky-normal face|smoothed`: the normal the baked sky term reads its visibilities by.
-    pub(crate) sky_normal: svet_render::settings::SkyNormal,
-    /// `--sky-bounce B`: the baked sky term's bounce floor, 0 to 1.
-    pub(crate) sky_bounce: f32,
-    /// `--column-wait on|off`: the live queue's column wait (`Lighting::column_wait`).
-    pub(crate) column_wait: bool,
     /// `--dump-black`: once a second while the store's black count is over 0, the lighting
     /// pixels with no record value printed by the chunk they hit (`Run::dump_black`).
     pub(crate) dump_black: bool,
@@ -365,9 +354,7 @@ pub(super) fn sections() -> Vec<Section<Parsing>> {
     flags.extend(moon_flags());
     flags.extend(tree_flags());
     flags.extend(media_flags());
-    flags.extend(sky_light_flags());
     flags.extend(key_face_flags());
-    flags.extend(ray_lever_flags());
     flags.extend(queue_flags());
     flags.extend(exposure_flags());
     vec![Section {
@@ -479,39 +466,6 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
     ]
 }
 
-/// The section's flags of the sky's light at a hit: the far light history and the baked term's
-/// normal.
-fn sky_light_flags() -> Vec<Flag<Parsing>> {
-    vec![
-        Flag::value(
-            &["--light-history-far"],
-            "on|off",
-            "the light history's one switch: a lighting pixel whose voxel is small enough on \
-                 screen that the far normal's weight is 1 reads last frame's lighting; every \
-                 nearer pixel is this frame's alone; there a still face keeps the filter's \
-                 young picture [on]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.light_history_far = Some(v.on_off()?);
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--sky-normal"],
-            "face|smoothed",
-            "the normal a face's baked sky light reads its visibilities by: the face's own, \
-                 or the 27-count gradient's at every distance (a one-voxel stair reads one \
-                 slope) [smoothed]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.sky_normal = v.named(
-                    svet_render::settings::SkyNormal::from_name,
-                    "face or smoothed",
-                )?;
-                Ok(())
-            },
-        ),
-    ]
-}
-
 /// The section's flags of the key light on a cube face: entity sun shadows.
 fn key_face_flags() -> Vec<Flag<Parsing>> {
     vec![Flag::value(
@@ -529,48 +483,19 @@ fn key_face_flags() -> Vec<Flag<Parsing>> {
     )]
 }
 
-/// The section's flags after the sky's light at a hit: the slow adapter's lever on the key
-/// ray (its cap) and the baked term's bounce floor.
-fn ray_lever_flags() -> Vec<Flag<Parsing>> {
-    vec![Flag::value(
-        &["--sky-bounce"],
-        "B",
-        "the baked sky light's bounce floor, 0 to 1: this share of a face's visibility is \
-                 its brick's six visibilities' mean about the normal [0]",
-        |p: &mut Parsing, v| {
-            p.args.outdoor.sky_bounce = v.parse_if(|b: &f32| (0.0..=1.0).contains(b), "0 to 1")?;
-            Ok(())
+/// The section's flags of the black-pixel dump.
+fn queue_flags() -> Vec<Flag<Parsing>> {
+    vec![Flag::switch(
+        &["--dump-black"],
+        "once a second while the store's black count is over 0, print the lighting pixels \
+             with no record value grouped by the chunk they hit: its distance in chunks, \
+             whether it holds a block, its queue tracks, the chunks that hold its columns \
+             from final and whether its reach crosses the full radius (a reading lever; \
+             counts the store's reads)",
+        |p: &mut Parsing| {
+            p.args.outdoor.dump_black = true;
         },
     )]
-}
-
-/// The section's flags of the live queue's column wait and the black-pixel dump.
-fn queue_flags() -> Vec<Flag<Parsing>> {
-    vec![
-        Flag::value(
-            &["--column-wait"],
-            "on|off",
-            "on, the live queue bakes a chunk once every column over its reach holds all the \
-                 chunks the streamer will hold; off, once none of those chunks waits to \
-                 upload, and a chunk baked under a column not yet final bakes again once \
-                 when it is (faster first light, a provisional sky meanwhile) [off]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.column_wait = v.on_off()?;
-                Ok(())
-            },
-        ),
-        Flag::switch(
-            &["--dump-black"],
-            "once a second while the store's black count is over 0, print the lighting pixels \
-                 with no record value grouped by the chunk they hit: its distance in chunks, \
-                 whether it holds a block, its queue tracks, the chunks that hold its columns \
-                 from final and whether its reach crosses the full radius (a reading lever; \
-                 counts the store's reads)",
-            |p: &mut Parsing| {
-                p.args.outdoor.dump_black = true;
-            },
-        ),
-    ]
 }
 
 /// The section's flags of the auto exposure's step: its rate cap, and how far it compensates.

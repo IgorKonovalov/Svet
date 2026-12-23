@@ -32,8 +32,7 @@
 //! [--echo-db DB] [--tail-db DB] [--predelay-ms MS] [--tail-glide] [--direct-delay]
 //! [--flat-mix] [--pad on|off] [--emissive-ore on|off] [--ore-kinds one|three] [--beacon-lights 0|1|2] [--beacon-light-intensity F] [--beacon-share P] [--lamp on|off] [--lamp-toggle N]
 //! [--lamp-kelvin K|white] [--fade-reading]
-//! [--shadow-walk full|coarse] [--filter on|off] [--light-radius N]
-//! [--history edits|gradient]
+//! [--filter on|off] [--light-radius N]
 //! [--lamp-bounce on|off] [--probe-spacing N]
 //! [--internal-scale 1|1.5|2] [--sharpen S] [--upscaler off|fsr2] [--pan DEG_PER_S]
 //! [--jitter-phases N] [--dither on|off] [--pace free|compositor]
@@ -123,12 +122,10 @@
 //! average); `--lamp on` turns the headlamp on (off by default); `--fade-reading` (headless) digs five times
 //! along the camera ray, lets the light settle with the lamp off and then on, switches it off
 //! and prints how the screen centre's light fades, by source (see [`FadeSample`]);
-//! `--shadow-walk coarse` sends every shadow ray through the coarse walk (2^3 blocks of the
-//! masks; with `--view steps` and `--frames`, the exit prints the lamp shadow rays' cost too);
+//! with `--view steps` and `--frames`, the exit prints the lamp shadow rays' cost too;
 //! `--filter off` shows the temporal pass's accumulation unfiltered;
 //! `--light-radius N` sets the chunks around the camera whose emitters light the frame
 //! (default 4);
-//! `--history gradient` also shortens history where A-SVGF's gradient sees the light change;
 //! the light is the store (ADR-0046), filled from nothing by the live queue at the brick level (8 voxels, 4096 samples a
 //! brick direction): before the first frame, at full GPU, the chunks within `--near R` (default
 //! 2, Chebyshev) of the camera's at 4096 and every other mirrored chunk a coarse pass at
@@ -163,13 +160,8 @@
 //! from the probe volume off (on by default, ADR-0043's lamp channel; `--indirect on|off` is its
 //! alias); `--probe-spacing N` sets the voxels between its probes
 //! (default 16, 1.6 m; 4 to 64). In a window
-//! The menu's lighting page toggles the shadow walk, the history killer,
-//! the lamp (`F7`), the lamp's bounce, the exposure, the store read
-//! (`--store-read face|normal`, ADR-0049, default `normal`) and the light's filter
-//! weights (`--light-weights normal|face`, default `face`), the filter's weights at a
-//! young pixel (default `luma`), where an entity's
-//! emissive light comes from (`--entity-light own|world`, default `world`), each printing the
-//! lighting modes;
+//! the menu's lighting page toggles the lamp (`F7`), the lamp's bounce, the exposure, and the
+//! filter iterations, each printing the lighting modes;
 //! with the stats HUD shown,
 //! two rows read every frame pass's GPU time and the light samples with those modes.
 //! The menu's `look` cycles the look presets, naming the look on the banner.
@@ -280,7 +272,7 @@ use svet_app::Pacing;
 use svet_render::settings::UpscalerKind;
 use svet_render::{
     exposure::{AutoExposure, Exposure},
-    settings::{HistoryKill, Lighting, LookSettings, RenderScale, ShadowWalk, ViewMode},
+    settings::{Lighting, LookSettings, RenderScale, ViewMode},
 };
 use svet_world::stream::Residency;
 
@@ -338,14 +330,6 @@ pub struct LightingArgs {
     pub lamp: Option<bool>,
     /// `--lamp-bounce on|off` (alias `--indirect`): the lamp's bounce from the probe volume.
     pub lamp_bounce: bool,
-    /// `--shadow-walk full|coarse`: the walk shadow rays take.
-    pub shadow_walk: ShadowWalk,
-    /// `--store-read face|normal`: how a cube face reads the store (ADR-0049; the menu's `store read`).
-    pub store_read: svet_render::settings::StoreRead,
-    /// `--light-weights normal|face`: the normal the light's filters compare (the menu's `light weights`).
-    pub light_weights: svet_render::settings::LightWeights,
-    /// `--entity-light own|world`: where an entity's emissive light comes from (the menu's `entity light`).
-    pub entity_light: svet_render::EntityLight,
     /// `--filter on|off`: the a-trous filter runs.
     pub filter: bool,
     /// `--light-floor F`: the list lights' reach floor (ADR-0044).
@@ -353,8 +337,6 @@ pub struct LightingArgs {
     /// `--light-radius N`: chunks around the camera whose emitters light the frame; unset,
     /// the source's.
     pub radius: Option<i32>,
-    /// `--history edits|gradient`: what kills the temporal history.
-    pub history: HistoryKill,
     /// `--probe-spacing N`: voxels between the probe volume's probes.
     pub probe_spacing: u32,
     /// `--emissive-ore on|off`: the ore row emits `flythrough::ORE_EMISSION` (on by default).
@@ -999,19 +981,8 @@ impl Args {
                 Some(e) => Exposure::Manual(e),
                 None => Exposure::Auto(self.start_auto()),
             },
-            sky_rays: self
-                .outdoor
-                .sky_rays
-                .unwrap_or(svet_render::settings::Lighting::DEFAULT_SKY_RAYS),
-            light_history_far: self
-                .outdoor
-                .light_history_far
-                .unwrap_or(crate::default_lighting().light_history_far),
-            sky_normal: self.outdoor.sky_normal,
-            column_wait: self.outdoor.column_wait,
-            sky_bounce: self.outdoor.sky_bounce,
             entity_sun_shadow: self.outdoor.entity_sun_shadow,
-            ..crate::default_lighting()
+            ..Lighting::default()
         })
     }
 

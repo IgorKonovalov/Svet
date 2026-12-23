@@ -78,13 +78,12 @@ impl History {
 
 /// What a frame's static light depends on, as the probe volume's light-change window compares
 /// it between encodes: the lamp's switch and its parameters (not `masks` or `skips`, which
-/// leave the walk byte-identical, and not its pose, which follows the camera), the shadow walk
-/// the lamp's shadow rays take. Exposure and the tone map come after the light.
+/// leave the walk byte-identical, and not its pose, which follows the camera). Exposure and the
+/// tone map come after the light.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct LightKey {
     pub(super) lamp: bool,
     pub(super) params: LampKey,
-    pub(super) shadow_walk: ShadowWalk,
 }
 
 /// The lamp's parameters as a frame's [`Params`] carry them: its camera-relative pose
@@ -114,12 +113,10 @@ impl LampKey {
 }
 
 impl LightKey {
-    /// Whether the lamp's light differs between `self` and `other`: its switch, its
-    /// parameters or its shadow rays' walk.
+    /// Whether the lamp's light differs between `self` and `other`: its switch or its
+    /// parameters.
     pub(super) fn lamp_differs(&self, other: &Self) -> bool {
-        self.lamp != other.lamp
-            || self.params != other.params
-            || self.shadow_walk != other.shadow_walk
+        self.lamp != other.lamp || self.params != other.params
     }
 }
 
@@ -240,6 +237,8 @@ pub(super) struct FrameState {
     /// The a-trous iterations' strides, one uniform each.
     pub(super) atrous_steps: [[wgpu::Buffer; 2]; ATROUS_ITERATIONS],
     pub(super) lod: LodSettings,
+    /// Forced LOD mip level for tests (`crate::debug::set_forced_level`), `None` for distance.
+    pub(super) forced_level: Option<u32>,
     pub(super) look: LookSettings,
     pub(super) lighting: Lighting,
     /// Optical liquid reflection tier (`RenderSettings::water_reflection`, ADR-0029).
@@ -268,8 +267,8 @@ pub(super) struct FrameState {
     /// The frame index of the last emission-scale change.
     pub(super) emission_changed_at: Option<u32>,
     pub(super) history: std::sync::Mutex<History>,
-    /// Whether the last encode with history found the headlamp's light changed (its switch,
-    /// parameters or shadow walk; [`Frame::lamp_changed`]).
+    /// Whether the last encode with history found the headlamp's light changed (its switch or
+    /// parameters; [`Frame::lamp_changed`]).
     pub(super) lamp_changed: std::sync::atomic::AtomicBool,
     /// `Params.history` and `Params.lighting` as the last encode wrote them
     /// ([`Frame::last_encoded_flags`]).
@@ -324,8 +323,15 @@ impl FrameState {
             edits,
             atrous_steps,
             lod: LodSettings::default(),
+            forced_level: None,
             look: LookSettings::default(),
-            lighting: Lighting::default(),
+            // Bare Frame::new starts neutral (manual exposure 1.0, lamp bounce off) until
+            // apply_settings / set_lighting applies a profile (Plan 0158 Phase 2).
+            lighting: Lighting {
+                exposure: Exposure::Manual(1.0),
+                lamp_bounce: false,
+                ..Lighting::default()
+            },
             water_reflection: WaterReflection::default(),
             hooks: LightHooks::default(),
             emission_scale: wgpu::util::DeviceExt::create_buffer_init(

@@ -203,7 +203,7 @@ fn assert_the_tone_pass_is_lossless(
     world: &svet_world::World,
     camera: &svet_render::Camera,
     light: &LightSettings,
-    lod: svet_render::settings::LodSettings,
+    lod_forced: bool,
 ) {
     let Some((device, queue, gpu)) = mirrored(world) else {
         return;
@@ -213,7 +213,9 @@ fn assert_the_tone_pass_is_lossless(
     toned.set_upscaler_kind(fsr2_kind());
     toned.fsr2_mut().expect("FSR mode").set_bypass(true);
     for f in [&mut plain, &mut toned] {
-        f.set_lod(lod);
+        if lod_forced {
+            set_lod_forced_1(f);
+        }
         f.render(&gpu, camera, light);
     }
     let want = svet_render::debug::read_rgba8(&device, &queue, plain.target());
@@ -263,39 +265,39 @@ fn the_tone_pass_reproduces_the_composites_bytes_on_every_golden_pose() {
         std::sync::Arc<svet_world::World>,
         svet_render::Camera,
         LightSettings,
-        svet_render::settings::LodSettings,
+        bool,
     ); 4] = [
         (
             "primary",
             support::carved_world(),
             scene_camera(),
             LightSettings::at_eye(),
-            Default::default(),
+            false,
         ),
         (
             "headlamp",
             support::carved_world(),
             scene_camera(),
             LightSettings::default(),
-            Default::default(),
+            false,
         ),
         (
             "translucent",
             translucent_world(),
             translucent_camera(),
             LightSettings::default(),
-            Default::default(),
+            false,
         ),
         (
             "lod",
             lod_scene(),
             scene_camera(),
             LightSettings::at_eye(),
-            lod_forced_1(),
+            true,
         ),
     ];
-    for (name, world, camera, light, lod) in poses {
-        assert_the_tone_pass_is_lossless(name, &world, &camera, &light, lod);
+    for (name, world, camera, light, lod_forced) in poses {
+        assert_the_tone_pass_is_lossless(name, &world, &camera, &light, lod_forced);
     }
 }
 
@@ -331,6 +333,8 @@ fn the_reactive_mask_marks_edits_and_translucency() {
     let lighting = svet_render::settings::Lighting::default();
     frame.set_lighting(svet_render::settings::Lighting {
         lamp: false,
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
+        lamp_bounce: false,
         ..lighting
     });
     for _ in 0..SETTLE {
@@ -433,6 +437,7 @@ fn doubling_the_exposure_reaches_fsr_the_same_frame() {
     let e = stripe_exposure(NEAR);
     let lighting = |exposure| svet_render::settings::Lighting {
         exposure: svet_render::exposure::Exposure::Manual(exposure),
+        lamp_bounce: false,
         ..svet_render::settings::Lighting::default()
     };
     let mut fsr = frame_of(device, queue, OUTPUT, OUTPUT);
@@ -483,6 +488,7 @@ fn fsr_follows_the_eyes_moving_exposure() {
     let camera = stripe_camera(NEAR, 0);
     let lighting = svet_render::settings::Lighting {
         exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure::eye()),
+        lamp_bounce: false,
         ..svet_render::settings::Lighting::default()
     };
     let mut fsr = frame_of(device, queue, OUTPUT, OUTPUT);

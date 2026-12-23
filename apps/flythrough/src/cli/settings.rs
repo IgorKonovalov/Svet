@@ -390,15 +390,12 @@ impl Args {
             color: self.color_layers(),
             lod: svet_render::settings::LodSettings {
                 r_full: self.residency.r_full,
-                forced_level: None,
             },
             scale,
             upscaler: UpscalerChoice::of(&kind),
             fsr2,
             light_cap: self.light_cap,
-            metering: self.light.metering,
             probe_spacing: self.light.probe_spacing,
-            probe_axis: None,
             missing_light: b.missing_light,
             bake: QueueSettings {
                 slice: b.slice,
