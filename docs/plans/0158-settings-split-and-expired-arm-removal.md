@@ -4,32 +4,32 @@
 > **Created:** 2026-12-19
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0055, ADR-0057, ADR-0058
-> **Runs:** Tools lane right after 2026-12-22 (and after Plan 0156 retires sun-term settings), ahead of Plan 0073
+> **Runs:** Tools lane right after 2026-12-22 (Plan 0156 already merged), ahead of Plan 0073
 
 ## TL;DR
 
-Remove `EntityLight::Own` and every unpicked render arm expiring after `2026-12-22` (including `HistoryKill::Gradient` + `gradient.wgsl`, `Penumbra::Approach`, `SkyNormal::Face`, `ShadowWalk::Full`, `StoreRead::Normal`, `LightWeights::Face`, `YoungFilter::Edges` and seven off-default `lighting.*` debug rows), unify `Lighting` on one default, and separate consumer-shipped `RenderSettings` from test/debug hooks so `scripts/budgets.json` drops by `~15+` rows ahead of [Plan 0073](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md).
+Remove `EntityLight::Own` and every remaining unpicked render arm expiring after `2026-12-22` (`HistoryKill::Gradient` + `gradient.wgsl` + `"gradient"` in `FRAME_PASSES`, `SkyNormal::Face`, `ShadowWalk::Full`, `StoreRead::Face`, `LightWeights::Normal`, `YoungFilter::Edges`, and seven single-value `lighting.*` rows), unify `Lighting::default()` on `Profile::Floor`'s shipped values, and split four non-consumer test/dead rows (`build.entity_pool_bytes`, `lod.forced_level`, `probe_axis`, `metering`) out of `RenderSettings::FIELDS` so `scripts/budgets.json` drops by `18` settings rows, `14` `Lighting` fields and `8` flags ahead of [Plan 0073](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md).
 
 ## Context & decision
 
-Today `scripts/budgets.json` sits at `84 / 84` settings rows and `31 / 31` `Lighting` fields, `Lighting::default()` and `flythrough`'s `default_lighting()` maintain two defaults, and `RenderSettings` mixes consumer quality fields with single-experiment levers whose `2026-12-22` sunset date was set in the `2026-12-15` weekly review. Pruning expired arms first and splitting remaining diagnostic hooks into a non-profile `debug` surface ensures Plan 0073's `settings.toml` serialises only durable consumer settings while keeping `EntitySunShadow::Off` as the permanent slow-adapter switch.
+Today `scripts/budgets.json` sits at `170 / 175` `flythrough` flags (`base: 167`), `80 / 88` `RenderSettings::FIELDS` rows (`base: 79`) and `26 / 26` `Lighting` fields (`base: 26`), `Lighting::default()` and `flythrough::default_lighting()` (`apps/flythrough/src/look.rs`) maintain two defaults, and `RenderSettings` still mixes consumer quality fields with single-experiment `2026-12-22` arms (sun-term arms already left in [Plan 0156](done/0156-unified-3d-sun-walk-and-static-normals.md)) plus four test-only or unread rows (`build.entity_pool_bytes`, `lod.forced_level`, `probe_axis`, `metering`). Folding the kept `Floor` arms (`EntityLight::World`, `SkyNormal::Smoothed`, `ShadowWalk::Coarse`, `StoreRead::Normal`, `LightWeights::Face`, `YoungFilter::Luma`, `HistoryKill::Edits`, and `light_history_far = true`) and moving remaining test hooks into `svet_render::debug` / `RenderSettings::NOT_SETTINGS` ensures Plan 0073's `settings.toml` serialises only durable consumer settings while keeping `EntitySunShadow::Off` as the permanent slow-adapter switch and leaving `WaterReflection::Off` untouched until its `2026-12-28` expiry.
 
-- **Rejected:** serialising expired exploration knobs into `settings.toml` in Plan 0073 first (every later removal would emit config warnings on user machines).
-- **Rejected:** removing `EntitySunShadow::Off` or `Profile::Performance` (both explicitly kept by owner rulings on `2026-12-13` and `2026-12-15`).
+- **Rejected:** serialising expired exploration knobs and test-only hooks into `settings.toml` in Plan 0073 first (every later removal would emit config warnings on user machines).
+- **Rejected:** removing `EntitySunShadow::Off`, `Profile::Performance`, or `WaterReflection::Off` (the first two are explicitly kept by owner rulings on `2026-12-13` and `2026-12-15`; `WaterReflection::Off` from [Plan 0034](done/0034-water-surface-waves-reflection-refraction-underwater-fog.md) expires `2026-12-28`).
 
 ## Implementation phases
 
 ### Phase 1: Remove `EntityLight::Own` and expired `sky_light` / `frame` arms
 - **Owner skill:** dev
-- **What:** Delete `EntityLight::Own`, `Penumbra::Approach`, `SkyNormal::Face`, `ShadowWalk::Full`, `StoreRead::Normal`, `LightWeights::Face`, `YoungFilter::Edges`, and `HistoryKill::Gradient` (with `P_GRADIENT`, `gradient.wgsl`, strata target and `--history`), plus any `KeyFar`/`FarSunStep` remnants not already removed by Plan 0156, and re-bless `mode_banner.png`.
-- **Files touched:** `crates/svet-render/src/frame/settings.rs`, `crates/svet-render/src/frame/settings/sky_light.rs`, `crates/svet-render/src/frame/pipelines.rs`, `crates/svet-render/src/frame/targets.rs`, `crates/svet-render/src/shaders/gradient.wgsl`, `crates/svet-render/src/shaders/temporal.wgsl`, `crates/svet-render/src/shaders/atrous.wgsl`, `apps/flythrough/src/cli/`, `apps/flythrough/tests/goldens/mode_banner.png`
-- **Done when:** `gradient.wgsl` and `P_GRADIENT` are deleted (`gpu_frame` and `gpu_hud_golden` pass on lavapipe in `< 7 s`, with `mode_banner.png` re-blessed and zero other goldens changed), and every removed CLI flag is rejected by `flythrough` argument tests (`< 1 s`).
+- **What:** Delete `EntityLight::Own`, `SkyNormal::Face`, `ShadowWalk::Full`, `StoreRead::Face`, `LightWeights::Normal`, `YoungFilter::Edges`, and `HistoryKill::Gradient` (retiring all seven single-variant enums/fields, `P_GRADIENT`, `"gradient"` from `FRAME_PASSES`, `gradient.wgsl`, `Targets::strata`, and `--shadow-walk`, `--store-read`, `--history`, `--entity-light`, `--sky-normal`), update `check-surface.mjs` pins, and re-bless `mode_banner.png` and `hud.png`.
+- **Files touched:** `crates/svet-render/src/lib.rs`, `crates/svet-render/src/settings.rs`, `crates/svet-render/src/settings/fields.rs`, `crates/svet-render/src/frame/{mod,settings,baked,compose,encode,encode_binds,output_binds,pass_specs,targets}.rs`, `crates/svet-render/src/frame/settings/sky_light.rs`, `crates/svet-render/src/shaders/{gradient,common,hitrec,light,sky_light,pair,store_read,temporal,atrous}.wgsl`, `crates/svet-render/tests/{gpu_frame,gpu_mirror_alloc,gpu_sun}.rs`, `apps/flythrough/src/{cli,hud,profiler,run,toggles.rs}`, `apps/flythrough/examples/`, `apps/flythrough/tests/`, `apps/flythrough/tests/golden/{mode_banner,hud}.png`, `scripts/check-surface.mjs`
+- **Done when:** `gradient.wgsl`, `P_GRADIENT`, `"gradient"` (`FRAME_PASSES` `27 -> 26`, `gpu:gradient` removed from `apps/flythrough/src/profiler/names.rs`) and `Targets::strata` are deleted; `StoreRead::Normal` and `LightWeights::Face` (`Floor`'s shipped ADR-0049 picks) are folded on unconditionally; `node scripts/check-surface.mjs` passes with root `EntityLight` removed (`72 -> 71`); `gpu_frame`, `gpu_sun` and `gpu_hud_golden` pass on lavapipe (`< 8 s` each, with `apps/flythrough/tests/golden/mode_banner.png` and `hud.png` re-blessed and zero scene goldens changed); and all five removed CLI flags are rejected by `flythrough` argument tests (`< 1 s`).
 
-### Phase 2: Replace off-default `lighting.*` debug rows with constants and unify `Lighting::default`
+### Phase 2: Fold `lighting.*` debug rows, split test hooks out of `RenderSettings` and unify `Lighting::default`
 - **Owner skill:** dev
-- **What:** Turn the seven expired single-value `lighting.*` rows (`light_history_far`, `sky_rays`, `sky_history`, `key_history`, `candidates`, `sky_bounce`, `column_wait`) into module constants, unify `Lighting::default()` with `Floor`'s shipped values, and isolate remaining diagnostic hooks outside `PROFILE_PICKS` and `docs/consumer-guide.md`.
-- **Files touched:** `crates/svet-render/src/settings.rs`, `crates/svet-render/src/settings/fields.rs`, `crates/svet-render/src/settings/picks.rs`, `crates/svet-render/src/frame/settings.rs`, `apps/flythrough/src/scene.rs`, `docs/consumer-guide.md`, `docs/flythrough.md`, `scripts/budgets.json`
-- **Done when:** `Lighting::default()` equals `RenderSettings::profile(Profile::Floor).lighting` (`settings::tests`, `< 1 s`); `EntitySunShadow::Off` and `Profile::Performance` remain intact; `scripts/budgets.json` `base` and `cap` are lowered by the exact removed counts (preserving approved open-plan headroom for `0146`, `0127` and `0174`); and `node scripts/ci-cheap.mjs` + `gpu_golden` (`< 8 s` on lavapipe) exit 0 with zero golden diffs.
+- **What:** Fold the seven single-value `lighting.*` rows (`light_history_far = true`, `sky_rays = 1`, `sky_history = 64`, `key_history = 256`, `candidates = 8`, `sky_bounce = 0.0`, `column_wait = false`) into constants (adding `LightHooks::sky_rays_off` for term-isolation tests), split `build.entity_pool_bytes`, `lod.forced_level`, `probe_axis` and `metering` out of `RenderSettings::FIELDS`, unify `Lighting::default()` with `Profile::Floor` (deleting `flythrough::default_lighting()`), and lower `scripts/budgets.json`.
+- **Files touched:** `crates/svet-render/src/settings.rs`, `crates/svet-render/src/settings/{fields,tests}.rs`, `crates/svet-render/src/frame/{mod,apply,baked,encode,encode_binds,probe_channel,readings,settings,sky,state}.rs`, `crates/svet-render/src/frame/settings/{hooks,tests}.rs`, `crates/svet-render/src/shaders/{common,pair,shade,sky_atmosphere,sky_light,store_read,temporal}.wgsl`, `crates/svet-render/src/test_support.rs`, `crates/svet-render/tests/`, `apps/flythrough/src/{lib,look,inert,toggles}.rs`, `apps/flythrough/src/{cli,hud,run,test_support}/`, `apps/flythrough/examples/`, `apps/flythrough/tests/`, `apps/flythrough/tests/golden/{mode_banner,hud}.png`, `docs/flythrough.md`, `scripts/budgets.json`
+- **Done when:** `Lighting::default()` equals `RenderSettings::profile(Profile::Floor).lighting` (`settings::tests`, `< 1 s`) while a bare `Frame::new` keeps its neutral non-profile start (`lamp_bounce: false`, `Exposure::Manual(1.0)`) until `apply_settings`; `flythrough::default_lighting()`, `--light-history-far`, `--sky-bounce`, `--column-wait`, and `INERT_WHEN`'s `"metering"` row are gone (`--metering` still sets `AutoExposure::metering`); `EntitySunShadow::Off`, `WaterReflection::Off` and `Profile::Performance` remain intact; `scripts/budgets.json` lowers to `flythrough flags` `base: 159, cap: 167` (live `162`), `render settings rows` `base: 61, cap: 70` (live `62`) and `Lighting fields` `base: 12, cap: 12` (live `12`), preserving all open approved headroom (`0127`, `0174`, `0180`, `0036`); and `node scripts/ci-cheap.mjs`, `gpu_golden`, `gpu_outdoor_golden` and `gpu_editor` (`< 9 s` each on lavapipe) exit 0 with zero scene golden diffs.
 
 ## Data shapes
 
@@ -40,35 +40,37 @@ assert_eq!(Lighting::default(), RenderSettings::profile(Profile::Floor).lighting
 
 ## Budgets
 
-- **`docs/nfr.md` §3 Memory & §7 Startup:** Deleting the `HistoryKill::Gradient` strata target and `P_GRADIENT` saves one internal screen target and one compute pipeline definition (`+0` ms frame cost, `0` golden changes outside `mode_banner.png`).
+- **`docs/nfr.md` §3 Memory & §7 Startup:** Deleting the `HistoryKill::Gradient` `Targets::strata` texture (`ceil(W/3) x ceil(H/3)` `Rgba16Float`) and `P_GRADIENT` saves one internal screen target and one compute pipeline definition (`FRAME_PASSES` `27 -> 26`, `+0` ms frame cost, `0` scene golden changes outside HUD text in `mode_banner.png` and `hud.png`).
 
 ## Risks & open questions
 
-- **Ordering with Plan 0156:** If Plan 0158 runs before Plan 0156 merges, leave `KeyFar::Column` (the current default) alone while still deleting `KeyFar::Baked`, `KeyFarMix::Blend`, `KeyCover::Ray` and `FarSunStep::Disc`; if after Plan 0156, verify all five are already gone.
-- **White-box tests setting expired fields:** Delete tests that only exercised a removed arm (e.g. `HistoryKill::Gradient`), and migrate tests of live mechanisms that incidentally overrode `Lighting::default()` onto the unified default.
+- **Bare `Frame::new` vs `Lighting::default()` in white-box tests:** `Lighting::default()` adopts `Floor`'s `Exposure::Auto(AutoExposure::default())` and `lamp_bounce: true`, while `FrameState::new` keeps a bare `Frame::new`'s neutral un-profiled start (`Exposure::Manual(1.0)`, `lamp_bounce: false`, matching `aerial: false` and `bloom_levels: 0`) so bare `Frame::new` tests (`gpu_frame`, `gpu_golden` shard parity, `gpu_hud_golden` march copy) stay untouched; white-box tests that construct `Lighting { ..Lighting::default() }` (or formerly `..flythrough::default_lighting()`) for single-frame manual-exposure checks pin `Exposure::Manual(1.0)` and `lamp_bounce: false` explicitly, and unbaked sun/glass isolation tests (`sky_rays: 0`) use `LightHooks::sky_rays_off`.
+- **`temporal.wgsl` group-2 binding shift:** Removing `@binding(10) strata_in` shifts consecutive `Group::Own` bindings `11..19` to `10..18` in `temporal.wgsl`, `pass_specs.rs` and `encode_binds.rs`.
 
 ## What this plan does NOT do
 
 - Does not add TOML config loading or `--config` (that is Plan 0073, directly unblocked by this plan).
-- Does not change any default profile's rendered pixels (`gpu_golden` and `gpu_outdoor_golden` stay byte-identical).
+- Does not retire `WaterReflection::Off` (expires `2026-12-28`, Plan 0034), `EntitySunShadow::Off` (permanent), `NormalMode::Gradient27`, `ViewMode`, or `ToneMap::Identity` ([Plan 0167](0167-endless-crystal-cave-and-hue-keeping-tone-map.md) owns the tone-map trial).
+- Does not change any default profile's or scene golden's rendered pixels (`gpu_golden`, `gpu_outdoor_golden`, `gpu_castle_golden` and `gpu_night_golden` stay byte-identical).
 
 ## What this removes
 
-- Removes `EntityLight::Own`, `Penumbra::Approach`, `SkyNormal::Face`, `ShadowWalk::Full`, `StoreRead::Normal`, `LightWeights::Face`, `YoungFilter::Edges`, `HistoryKill::Gradient`, `gradient.wgsl`, `P_GRADIENT`, the strata target, `light_history_far`, `sky_rays`, `sky_history`, `key_history`, `candidates`, `sky_bounce`, `column_wait`, their CLI flags, and the duplicate `default_lighting()` override.
+- Removes `EntityLight::Own`, `SkyNormal::Face`, `ShadowWalk::Full`, `StoreRead::Face`, `LightWeights::Normal`, `YoungFilter::Edges`, `HistoryKill::Gradient` (and all seven single-variant enums/fields), `gradient.wgsl`, `P_GRADIENT`, `"gradient"` from `FRAME_PASSES` (`gpu:gradient` in `profiler/names.rs`), `Targets::strata`, `light_history_far`, `sky_rays`, `sky_history`, `key_history`, `candidates`, `sky_bounce`, `column_wait`, `build.entity_pool_bytes`, `lod.forced_level` and `probe_axis` (moved to `svet_render::debug` / `NOT_SETTINGS`), top-level `RenderSettings::metering` (`INERT_WHEN`), eight CLI flags (`--shadow-walk`, `--store-read`, `--history`, `--entity-light`, `--sky-normal`, `--light-history-far`, `--sky-bounce`, `--column-wait`), and `flythrough::default_lighting()` (`apps/flythrough/src/look.rs`).
 
-**Knob growth:** `-12` to `-16` flags, `-14` to `-18` render settings rows, `-14` to `-18` `Lighting` fields, `+0` `AutoExposure` fields (`scripts/budgets.json` caps lowered to match at close).
+**Knob growth:** `-8` flags (`170 -> 162`), `-18` render settings rows (`80 -> 62`), `-14` `Lighting` fields (`26 -> 12`), `+0` `AutoExposure` fields (`scripts/budgets.json` `base` and `cap` lowered by `-8`, `-18`, `-14`, `0`).
 
 ## Amendments
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-23 | architect (drift check) | all | Pre-lane drift check against `88a2bed6`: dropped `Penumbra`/`KeyFar`/`FarSunStep` already retired by Plan 0156; corrected inverted `StoreRead::Face` and `LightWeights::Normal` removals (`Normal` and `Face` are `Floor`'s shipped ADR-0049 picks); fixed paths (`apps/flythrough/src/look.rs`, `apps/flythrough/tests/golden/{mode_banner,hud}.png`), `FRAME_PASSES` (`27 -> 26`), `check-surface.mjs` `EntityLight` pin, bare `Frame::new` vs `Lighting::default()` and `LightHooks::sky_rays_off` test invariants, the four split `RenderSettings` rows (`build.entity_pool_bytes`, `lod.forced_level`, `probe_axis`, `metering`), and exact post-`0146`/`0034`/`0037`/`0159` `scripts/budgets.json` counts and headroom (`0127`, `0174`, `0180`, `0036`). |
 
 ## Implementation log
 
 | phase | owner | state |
 |---|---|---|
 | 1: Remove `EntityLight::Own` and expired `sky_light` / `frame` arms | dev | not started |
-| 2: Replace off-default `lighting.*` debug rows with constants and unify `Lighting::default` | dev | not started |
+| 2: Fold `lighting.*` debug rows, split test hooks out of `RenderSettings` and unify `Lighting::default` | dev | not started |
 
 ### Notes
 
