@@ -746,23 +746,11 @@ impl Modes {
             if self.night.bodies != crate::night::SkyBodiesPreset::Off {
                 let _ = write!(out, ", sky bodies {}", self.night.bodies.name());
             }
-            let _ = write!(out, ", sky rays {}, ", l.sky_rays);
+            out.push_str(", ");
             super::media::write_media_words(out, self.aerial, &self.media, self.sun_z());
             out.push_str(self.leaf_shadow.words());
             if l.entity_sun_shadow != svet_render::settings::EntitySunShadow::default() {
                 let _ = write!(out, "entity sun shadow {}, ", l.entity_sun_shadow.name());
-            }
-            if l.sky_bounce > 0.0 {
-                let _ = write!(out, "sky bounce {}, ", l.sky_bounce);
-            }
-            if l.key_history != svet_render::settings::Lighting::DEFAULT_KEY_HISTORY {
-                let _ = write!(out, "key history {}, ", l.key_history);
-            }
-            if l.sky_history != svet_render::settings::Lighting::DEFAULT_SKY_HISTORY {
-                let _ = write!(out, "sky history {}, ", l.sky_history);
-            }
-            if l.column_wait {
-                out.push_str("column wait on, ");
             }
             if self.dump_black {
                 out.push_str("dump black, ");
@@ -803,18 +791,10 @@ impl Modes {
         }
     }
 
-    /// The rows off their default and the diagnosis switches that are on, in words, as the
-    /// line names them before the lighting's (`light history far off, key jitter off, stair rules
-    /// off, queue freeze on, `); empty with all off.
+    /// The diagnosis switches that are on, in words, as the line names them before the
+    /// lighting's (`key jitter off, stair rules off, queue freeze on, `); empty with all off.
     pub fn write_diag(&self, out: &mut String) {
         let h = &self.diag.hooks;
-        if self.lighting.light_history_far != crate::default_lighting().light_history_far {
-            out.push_str(if self.lighting.light_history_far {
-                "light history far on, "
-            } else {
-                "light history far off, "
-            });
-        }
         if h.key_no_jitter {
             out.push_str("key jitter off, ");
         }

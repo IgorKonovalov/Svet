@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 
 use support::queue::*;
 use svet_render::debug;
-use svet_render::settings::{Lighting, LookSettings};
+use svet_render::settings::LookSettings;
 use svet_render::sky::{Body, Sky};
 use svet_render::test_support::FrameSetters;
 use svet_world::{AIR, ChunkCoord, ChunkExtent, FnSource, World};
@@ -261,11 +261,6 @@ fn a_trunk_under_a_porous_crown_is_lit_before_its_bake() {
         return;
     };
     q.camera.pitch = 0.0;
-    let l = q.frame.lighting();
-    q.frame.set_lighting(Lighting {
-        light_history_far: true,
-        ..l
-    });
     q.frame.set_look(LookSettings {
         far_normal: LookSettings::DEFAULT_FAR_NORMAL,
         ..LookSettings::default()
@@ -365,6 +360,12 @@ fn a_floor_under_a_slab_shows_sky_before_its_chunk_bakes() {
     let Some(mut q) = held_rig(slab_world()) else {
         return;
     };
+    q.frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
     q.frame.reset_history();
     let mut read = Vec::new();
     for _ in 0..4 {
@@ -437,11 +438,6 @@ fn a_near_covered_face_casts_its_sky_ray() {
     let Some(mut q) = held_rig(slab_world()) else {
         return;
     };
-    let l = q.frame.lighting();
-    q.frame.set_lighting(Lighting {
-        light_history_far: true,
-        ..l
-    });
     q.frame.set_look(LookSettings {
         far_normal: NEAR_BAND,
         ..LookSettings::default()
@@ -504,11 +500,6 @@ fn a_near_covered_face_casts_its_sky_ray() {
         return;
     };
     cq.camera.pitch = 0.0;
-    let cl = cq.frame.lighting();
-    cq.frame.set_lighting(Lighting {
-        light_history_far: true,
-        ..cl
-    });
     cq.frame.set_look(LookSettings {
         far_normal: NEAR_BAND,
         ..LookSettings::default()
@@ -660,6 +651,12 @@ fn a_closed_box_s_unbaked_floor_reads_at_most_its_record_and_the_cover_cap() {
     let Some(mut q) = held_rig(room_world()) else {
         return;
     };
+    q.frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
     q.frame.reset_history();
     let mut read = Vec::new();
     for _ in 0..4 {

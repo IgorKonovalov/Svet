@@ -576,8 +576,11 @@ fn lamp_cave() -> Option<(LookRig, svet_render::Camera)> {
     for _ in 0..4 {
         sync_now(&mut rig.gpu, &world).unwrap();
     }
-    rig.frame
-        .set_lighting(svet_render::settings::Lighting::default());
+    rig.frame.set_lighting(svet_render::settings::Lighting {
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
+        lamp_bounce: false,
+        ..svet_render::settings::Lighting::default()
+    });
     let camera = svet_render::Camera {
         position: [264.5, 120.5, 376.5].into(),
         yaw: 15f32.to_radians(),
@@ -696,6 +699,8 @@ fn an_emission_step_settles_within_eleven_frames() {
     frame.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         filter: false,
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
+        lamp_bounce: false,
         ..svet_render::settings::Lighting::default()
     });
     let light = svet_render::LightSettings::default();

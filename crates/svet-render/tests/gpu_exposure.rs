@@ -69,6 +69,8 @@ fn frame(device: &wgpu::Device, queue: &wgpu::Queue) -> Frame {
     let mut frame = Frame::new(device, queue, SIZE[0], SIZE[1]);
     frame.set_lighting(Lighting {
         lamp: false,
+        exposure: Exposure::Manual(1.0),
+        lamp_bounce: false,
         ..Lighting::default()
     });
     frame
@@ -314,6 +316,7 @@ fn no_target_overflows_at_the_glare() {
     let mut frame = Frame::new(&device, &queue, 64, 36);
     frame.set_lighting(Lighting {
         exposure: Exposure::Manual(64.0),
+        lamp_bounce: false,
         ..Lighting::default()
     });
     let light = LightSettings::at_eye();
@@ -371,7 +374,6 @@ impl BoxRig {
         let mut frame = Frame::new(&device, &queue, 32, 18);
         frame.set_lighting(Lighting {
             lamp: false,
-            candidates: 0,
             exposure: Exposure::Auto(auto),
             ..Lighting::default()
         });
@@ -733,7 +735,6 @@ fn auto_exposure_finds_the_key_under_a_uniform_sky() {
     let mut frame = Frame::new(&device, &queue, 32, 18);
     frame.set_lighting(Lighting {
         lamp: false,
-        candidates: 0,
         exposure: Exposure::Auto(AutoExposure {
             strength: 1.0,
             ..AutoExposure::instant()

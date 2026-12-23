@@ -158,11 +158,12 @@ fn far_normal_weight(v: View, t: f32) -> f32 {
 }
 
 // Whether the light pass draws the sky ray at a covered no-record face on a frame whose light
-// history holds: the setting on (`Params::history` bit 2). shade.wgsl's `sky_sample_read` and
-// pair.wgsl's `light_history_at` also need this frame's history valid (bit 0); this test does
-// not, so a reset frame holds the same faces it holds after.
+// history holds: bit 2 of `Params::history` (frame encoded with history) and live sky rays not
+// hooked off (`LIGHTING_HOOK_SKY_RAYS_OFF`). shade.wgsl's `sky_sample_read` and pair.wgsl's
+// `light_history_at` also need this frame's history valid (bit 0); this test does not, so a
+// reset frame holds the same faces it holds after.
 fn sky_ray_drawn() -> bool {
-    return (params.history & 4u) != 0u;
+    return (params.history & 4u) != 0u && (params.lighting & LIGHTING_HOOK_SKY_RAYS_OFF) == 0u;
 }
 
 // `-normalize(g)`, or `fallback` when the gradient `g` vanishes.

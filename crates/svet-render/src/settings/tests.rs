@@ -22,11 +22,8 @@ fn the_fields_are_the_leaves_of_the_debug_output_each_once() {
     sorted.sort_unstable();
     sorted.dedup();
     assert_eq!(sorted.len(), names.len(), "a field is listed twice");
-    let mut other = RenderSettings {
-        metering: Metering::Average,
-        ..Default::default()
-    };
-    other.lighting.exposure = crate::exposure::Exposure::Auto(Default::default());
+    let mut other = RenderSettings::default();
+    other.lighting.exposure = crate::exposure::Exposure::Manual(1.0);
     other.output_hint = Some([1280, 720]);
     other.build.sync_budget_time = Some(std::time::Duration::from_millis(3));
     for s in [RenderSettings::default(), other] {
@@ -200,22 +197,18 @@ fn every_profile_holds_the_color_picks() {
     }
 }
 
-/// Plan 0098 Phase 4 (ADR-0082, window W2's picks): the library's lighting by default takes the
-/// five picks, no light history, the key light's far from the column map's horizon stepped in
-/// at the band's half and the disc penumbra, with the arms not picked off (the landing's two
-/// fades, the far's wide light) and the far's light history off; and every named profile holds the
-/// five, the far normal's band 4..8 among them. Plan 0033 brief 11e-2 (the owner's pick): every
-/// profile, each lighting at full resolution (ADR-0113), keeps the light history at the far
-/// (`light_history_far`), which the library's default leaves off.
+/// `Lighting::default()` is unified with `Profile::Floor`'s lighting (Plan 0158 Phase 2), and
+/// every named profile holds the far normal's band 4..8.
 #[test]
 fn every_profile_holds_the_calm_picks() {
-    let l = Lighting::default();
-    assert!(!l.light_history_far);
+    assert_eq!(
+        Lighting::default(),
+        RenderSettings::profile(Profile::Floor).lighting
+    );
     assert_eq!(DEFAULT_FAR_NORMAL, [4.0, 8.0]);
     for p in Profile::ALL {
         let s = RenderSettings::profile(p);
         assert_eq!(s.look.far_normal, DEFAULT_FAR_NORMAL, "{}", p.name());
-        assert!(s.lighting.light_history_far, "{}", p.name());
     }
 }
 

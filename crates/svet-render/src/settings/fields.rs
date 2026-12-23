@@ -7,9 +7,9 @@ pub use crate::color::{
     MaterialColor,
 };
 pub use crate::frame::{
-    EntitySunShadow, LightHooks, Lighting, LodSettings, LookSettings, MAX_BLOOM_LEVELS,
-    MAX_SKY_HISTORY, MAX_SKY_RAYS, NormalMode, RenderScale, SHADOW_ABSORB, SHADOW_AS_BRICK,
-    SHADOW_SIGMA_SHIFT, SMOOTH_NORMAL, ToneMap, ViewMode, WaterReflection, shadow_absorb,
+    EntitySunShadow, LightHooks, Lighting, LodSettings, LookSettings, MAX_BLOOM_LEVELS, NormalMode,
+    RenderScale, SHADOW_ABSORB, SHADOW_AS_BRICK, SHADOW_SIGMA_SHIFT, SMOOTH_NORMAL, ToneMap,
+    ViewMode, WaterReflection, shadow_absorb,
 };
 pub use crate::fsr2::{Fsr2Settings, UpscalerKind};
 
@@ -56,17 +56,9 @@ impl LookSettings {
 
 /// The defaults its `Default` gives, by name.
 impl Lighting {
-    /// [`Lighting::key_history`] by default (Plan 0086 Phase 24b: the canopy's residual at rest is
-    /// the key light's disc sample variance).
-    pub const DEFAULT_KEY_HISTORY: u32 = crate::frame::DEFAULT_KEY_HISTORY;
     /// [`Lighting::probe_freeze`] by default: where a running mean's noise, `1 / n`, roughly
     /// equals hysteresis 0.97's steady noise, `0.03 / 1.97`.
     pub const DEFAULT_PROBE_FREEZE: u32 = crate::frame::DEFAULT_PROBE_FREEZE;
-    /// [`Lighting::sky_history`] by default (Plan 0086's readings log, Phase 1: the rim's relative
-    /// spread at the hit rates read there).
-    pub const DEFAULT_SKY_HISTORY: u32 = crate::frame::DEFAULT_SKY_HISTORY;
-    /// [`Lighting::sky_rays`] by default.
-    pub const DEFAULT_SKY_RAYS: u32 = crate::frame::DEFAULT_SKY_RAYS;
     /// A probe's blend while the lamp moves, by default ([`crate::settings::Lighting::probe_move_blend`]): the
     /// lowest flicker of the flight of 0.5, 0.8 and 0.9 (`flicker_readings`), against the slowest
     /// follow of a lamp step (`lamp_step_readings`).

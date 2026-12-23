@@ -398,6 +398,7 @@ fn an_enclosed_camera_sees_no_medium() {
         let mut f = Frame::new(&device, &queue, 160, 90);
         f.set_lighting(Lighting {
             exposure: Exposure::Manual(ex),
+            lamp_bounce: false,
             ..Lighting::default()
         });
         f.set_sky(Some(sky));
@@ -599,8 +600,7 @@ fn a_tunnel_wall_takes_no_medium() {
         let mut f = Frame::new(&device, &queue, 160, 90);
         f.set_lighting(Lighting {
             exposure: Exposure::Manual(BOX_EX),
-            sky_rays: 4,
-            light_history_far: true,
+            lamp_bounce: false,
             ..Lighting::default()
         });
         f.set_look(svet_render::settings::LookSettings {

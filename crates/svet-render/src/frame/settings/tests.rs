@@ -12,20 +12,18 @@ fn the_internal_size_rounds_the_output_over_the_scale() {
     }
 }
 
-/// Plan 0086 Phase 17: the sky term has no bounce by default.
+/// `LightHooks::sky_rays_off` sets its own `Params::lighting` bit without overlapping any other
+/// hook or `Lighting::flags` bit (Plan 0158 Phase 2).
 #[test]
-fn the_sky_term_defaults_to_no_bounce() {
-    let l = super::Lighting::default();
-    assert_eq!(l.sky_bounce, 0.0);
-}
-
-/// Plan 0086 Phase 25 (the 86d window's state): the key light's visibility mean holds 256
-/// frames by default and the sky's 64, each its own cap.
-#[test]
-fn the_key_mean_holds_256_frames_by_default() {
-    let l = super::Lighting::default();
-    assert_eq!((l.key_history, l.sky_history), (256, 64));
-    assert_eq!(super::DEFAULT_KEY_HISTORY, 256);
+fn sky_rays_off_sets_its_own_lighting_hook_bit() {
+    use super::{LIGHTING_HOOK_SKY_RAYS_OFF, LightHooks, Lighting};
+    let h = LightHooks {
+        sky_rays_off: true,
+        ..LightHooks::default()
+    };
+    assert_eq!(h.bits(), LIGHTING_HOOK_SKY_RAYS_OFF);
+    assert_eq!(h.bits2(), 0);
+    assert_eq!(Lighting::default().flags() & LIGHTING_HOOK_SKY_RAYS_OFF, 0);
 }
 
 /// The default's second word of switches holds the entities' sun walk (bit 14) alone.

@@ -48,12 +48,18 @@ mod still {
             far_normal: flythrough::LookPreset::DEFAULT.far_normal,
             ..svet_render::settings::LookSettings::default()
         });
-        let defaults = flythrough::default_lighting();
         let base = Lighting {
             lamp: !sky,
-            sky_rays: arm.sky_rays.unwrap_or(defaults.sky_rays),
-            ..defaults
+            lamp_bounce: false,
+            ..Lighting::default()
         };
+        if arm.sky_rays == Some(0) {
+            f.light_mut()
+                .set_light_hooks(svet_render::settings::LightHooks {
+                    sky_rays_off: true,
+                    ..Default::default()
+                });
+        }
         f.light_mut().set_count_store(true);
         f.light_mut().set_light_hooks(svet_render::settings::LightHooks {
             key_off: arm.key_off,

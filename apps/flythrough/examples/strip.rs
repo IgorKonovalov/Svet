@@ -1202,9 +1202,8 @@ fn light_frame(
         lamp: args.lamp.unwrap_or(scene.lamp),
         lamp_bounce: args.indirect,
         filter: args.filter,
-        candidates: args.candidates,
         exposure: args.exposure.unwrap_or(Exposure::Manual(scene.exposure)),
-        ..flythrough::default_lighting()
+        ..Lighting::default()
     };
     let light = match args.light {
         None | Some(LightMode::Hero | LightMode::Baked) => LightSettings::default(),
@@ -1280,7 +1279,7 @@ fn strip_run(args: &Args) {
     let tag = &args.tag;
     let dir = out_dir(tag);
     println!(
-        "strip {tag}: {} | {w}x{h} {} | look {} {}{look_source} | lamp {} indirect {} filter {} candidates {} exposure {:?} | settle {} frames {} every {} speed {} yaw {} lamp_at {:?} crop {:?} flicker {:?}",
+        "strip {tag}: {} | {w}x{h} {} | look {} {}{look_source} | lamp {} indirect {} filter {} exposure {:?} | settle {} frames {} every {} speed {} yaw {} lamp_at {:?} crop {:?} flicker {:?}",
         scene.name,
         args.upscaler,
         preset.name,
@@ -1288,7 +1287,6 @@ fn strip_run(args: &Args) {
         lighting.lamp,
         lighting.lamp_bounce,
         lighting.filter,
-        lighting.candidates,
         lighting.exposure,
         args.settle,
         args.frames,

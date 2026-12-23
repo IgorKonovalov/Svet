@@ -404,6 +404,7 @@ pub fn stripe_image_at(
     let mut f = frame_of(device, queue, internal, output);
     f.set_lighting(svet_render::settings::Lighting {
         exposure: svet_render::exposure::Exposure::Manual(stripe_exposure(shot.dist)),
+        lamp_bounce: false,
         ..svet_render::settings::Lighting::default()
     });
     if matches!(image, Image::U1 | Image::U15) {
@@ -629,6 +630,8 @@ impl Pipe {
         }
         f.set_lighting(svet_render::settings::Lighting {
             lamp,
+            lamp_bounce: false,
+            exposure: svet_render::exposure::Exposure::Manual(1.0),
             ..svet_render::settings::Lighting::default()
         });
         f
@@ -939,6 +942,8 @@ pub fn still_vein_flicker_with(
     set_kind(&mut frame, kind);
     frame.set_lighting(svet_render::settings::Lighting {
         lamp: false,
+        lamp_bounce: false,
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
         ..svet_render::settings::Lighting::default()
     });
     setup(&mut frame);

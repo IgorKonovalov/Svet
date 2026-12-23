@@ -40,6 +40,8 @@ fn render_lit(
     let mut frame = Frame::new(&device, &queue, WIDTH, HEIGHT);
     frame.set_lighting(svet_render::settings::Lighting {
         filter,
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
+        lamp_bounce: false,
         ..svet_render::settings::Lighting::default()
     });
     Some(
@@ -120,13 +122,13 @@ fn the_walk_renders_the_same_bytes_with_every_skip_on_or_off() {
             "primary.png",
             &carved,
             LightSettings::at_eye(),
-            LodSettings::default(),
+            (LodSettings::default(), None),
         ),
         (
             "headlamp.png",
             &carved,
             LightSettings::default(),
-            LodSettings::default(),
+            (LodSettings::default(), None),
         ),
         ("lod.png", &lod, LightSettings::at_eye(), forced(1)),
     ];
@@ -305,7 +307,7 @@ fn translucent_golden_composites_the_slab_over_the_wall() {
         return;
     };
     let light = [LightSettings::default()];
-    let lod = LodSettings::default();
+    let lod = (LodSettings::default(), None);
     let glass = render_with(
         &device,
         &queue,
@@ -397,12 +399,13 @@ fn render_with(
     world: &World,
     camera: &Camera,
     lights: &[LightSettings],
-    lod: LodSettings,
+    (lod, forced_level): (LodSettings, Option<u32>),
 ) -> Vec<Vec<u8>> {
     let mut gpu = GpuWorld::new(device, queue, world.extent());
     sync_now(&mut gpu, world).expect("mirror fits the adapter");
     let mut frame = Frame::new(device, queue, WIDTH, HEIGHT);
     frame.set_lod(lod);
+    svet_render::debug::set_forced_level(&mut frame, forced_level);
     lights
         .iter()
         .map(|light| {
@@ -412,11 +415,8 @@ fn render_with(
         .collect()
 }
 
-fn forced(level: u32) -> LodSettings {
-    LodSettings {
-        r_full: 1,
-        forced_level: Some(level),
-    }
+fn forced(level: u32) -> (LodSettings, Option<u32>) {
+    (LodSettings { r_full: 1 }, Some(level))
 }
 
 /// Uniform chunks, solid material 3 below z = 0 and air above, render bit-identically when
@@ -519,10 +519,7 @@ fn the_lod_level_follows_the_distance_to_the_camera_chunk() {
         return;
     };
     let light = [LightSettings::at_eye()];
-    let auto = |r_full| LodSettings {
-        r_full,
-        forced_level: None,
-    };
+    let auto = |r_full| (LodSettings { r_full }, None);
     let differing = |a: &[u8], b: &[u8]| a.iter().zip(b).filter(|(x, y)| x != y).count();
     {
         let render = |lod| render_with(&device, &queue, &world, &scene_camera(), &light, lod);
@@ -670,10 +667,10 @@ fn hit_buffer_views_match_the_single_pass_march() {
     let carved = carved_world();
     let lod = lod_scene();
     let occluder = occluder_world();
-    let scenes: [(&str, &World, Camera, Option<LodSettings>); 3] = [
-        ("carve", &carved, scene_camera(), None),
-        ("lod", &lod, scene_camera(), Some(lod_forced_1())),
-        ("occluder", &occluder, occluder_camera(), None),
+    let scenes: [(&str, &World, Camera, bool); 3] = [
+        ("carve", &carved, scene_camera(), false),
+        ("lod", &lod, scene_camera(), true),
+        ("occluder", &occluder, occluder_camera(), false),
     ];
     // The scenes are independent, each on its own thread (`support::joined`).
     std::thread::scope(|s| {
@@ -684,8 +681,8 @@ fn hit_buffer_views_match_the_single_pass_march() {
                     let Some(mut rig) = LookRig::new(world, None) else {
                         return;
                     };
-                    if let Some(lod) = lod {
-                        rig.frame.set_lod(lod);
+                    if lod {
+                        set_lod_forced_1(&mut rig.frame);
                     }
                     for view in [
                         svet_render::settings::ViewMode::HitMask,
@@ -723,6 +720,7 @@ fn the_identity_tone_map_reproduces_the_single_pass_carve() {
         tone_map: svet_render::settings::ToneMap::Identity,
         filter: false,
         light_floor: 0.0,
+        lamp_bounce: false,
         ..svet_render::settings::Lighting::default()
     });
     let img = rig.render(
@@ -758,6 +756,8 @@ fn an_asymmetric_view_renders_the_left_half_of_the_symmetric_one() {
     // Unfiltered: the filter's neighbourhoods differ along the half view's right edge.
     let unfiltered = svet_render::settings::Lighting {
         filter: false,
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
+        lamp_bounce: false,
         ..svet_render::settings::Lighting::default()
     };
     let mut whole = Frame::new(&device, &queue, WIDTH, HEIGHT);
@@ -840,6 +840,8 @@ fn settled_dark_cave(table: &MaterialTable) -> Option<(WorldWriter, LookRig)> {
     let mut rig = LookRig::new(&world, None)?;
     rig.frame.set_lighting(svet_render::settings::Lighting {
         lamp: false,
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
+        lamp_bounce: false,
         ..svet_render::settings::Lighting::default()
     });
     // The light radius around the camera, its ranges written over the syncs the budget needs.
@@ -1299,6 +1301,7 @@ fn the_lighting_targets_are_scale_free() {
         let mut frame = Frame::new(&device, &queue, 192, 108);
         frame.set_lighting(svet_render::settings::Lighting {
             exposure: svet_render::exposure::Exposure::Manual(1.0 / s),
+            lamp_bounce: false,
             ..svet_render::settings::Lighting::default()
         });
         for &m in &emitters {

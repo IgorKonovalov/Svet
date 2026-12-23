@@ -164,10 +164,9 @@ impl SlopeRig {
             ..Sky::uniform(1.0)
         };
         let mut baked = frame(&device, &queue, VIEW);
-        baked.set_lighting(Lighting {
-            sky_rays: 1,
-            ..baked.lighting()
-        });
+        baked
+            .light_mut()
+            .set_light_hooks(svet_render::settings::LightHooks::default());
         baked.set_sky(Some(uniform));
         baked
             .light_mut()
@@ -186,11 +185,6 @@ impl SlopeRig {
         rays.set_look(svet_render::settings::LookSettings {
             far_normal: [1000.0, 2000.0],
             ..rays.look()
-        });
-        rays.set_lighting(Lighting {
-            sky_rays: svet_render::settings::MAX_SKY_RAYS,
-            light_history_far: true,
-            ..rays.lighting()
         });
         rays.set_sky(Some(uniform));
         rays.light_mut()

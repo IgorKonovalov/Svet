@@ -21,10 +21,15 @@ fn sun_rig_under(
         World::generate(ChunkExtent::new([0, 0, 0], [2, 1, 1]), &floor, &t).into_writer();
     let mut rig = rig_on(writer, [W, H], None)?;
     let mut l = svet_render::settings::Lighting {
-        sky_rays: 0,
         filter: false,
         ..support::lights::box_lighting()
     };
+    rig.frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
     lighting(&mut l);
     rig.frame.set_lighting(l);
     let body = |direction, illuminance| Body {
@@ -49,6 +54,7 @@ fn sun_rig(
         .light_mut()
         .set_light_hooks(svet_render::settings::LightHooks {
             key_no_jitter: true,
+            sky_rays_off: true,
             ..Default::default()
         });
     Some((rig, red))

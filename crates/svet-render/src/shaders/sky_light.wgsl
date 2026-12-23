@@ -343,35 +343,31 @@ fn sky_ray_frame(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
     return vec4<f32>(gradient27_normal(h, ns), LIFT);
 }
 
-// The sky rays' visibility at hit `rec`, shadow normal `ns`, lighting pixel `px` (ADR-0070):
-// the share of `sky.sky_rays` rays (`sky_ray`, about and lifted along `sky_ray_frame`'s normal,
-// capped at SKY_RAY_VOXELS) that reach the sky above the horizon, each weighed by its
-// transmittance through SHADOW_ABSORB materials; a ray below the horizon counts as blocked (the
-// ground there is unknown, and it is rock more often than lit sky). Its expectation is the
-// visibility the bake stores at the same face, so the temporal pass colours it as the baked one:
-// times the sky's irradiance above the horizon about the normal. 0 with no ray.
+// The sky ray's visibility at hit `rec`, shadow normal `ns`, lighting pixel `px` (ADR-0070):
+// one cosine-weighted sky ray (`sky_ray`, about and lifted along `sky_ray_frame`'s normal,
+// capped at SKY_RAY_VOXELS) weighed by its transmittance through SHADOW_ABSORB materials; a ray
+// below the horizon counts as blocked (the ground there is unknown, and it is rock more often
+// than lit sky). Its expectation is the visibility the bake stores at the same face, so the
+// temporal pass colours it as the baked one: times the sky's irradiance above the horizon about
+// the normal. 0 when `LIGHTING_HOOK_SKY_RAYS_OFF` is set.
 fn sky_visibility_sample(rec: HitRecord, ns: vec3<f32>, px: vec2<u32>) -> f32 {
-    let count = sky.sky_rays;
-    if (count == 0u) {
+    if ((params.lighting & LIGHTING_HOOK_SKY_RAYS_OFF) != 0u) {
         return 0.0;
     }
     let fr = sky_ray_frame(rec, ns);
     skip_entity_sky = rec.entity && rec.n.z < 0.0;
-    var open = 0.0;
-    for (var i = 0u; i < count; i++) {
-        open += sky_ray(
-            rec.p,
-            ns,
-            fr.xyz,
-            fr.w,
-            rand(px, SKY_DIM + 2u * i),
-            rand(px, SKY_DIM + 2u * i + 1u),
-            sky_ray_voxels(),
-            true,
-            (params.lighting & LIGHTING_SHADOW_STYLES) != 0u,
-            (params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) != 0u,
-        );
-    }
+    let open = sky_ray(
+        rec.p,
+        ns,
+        fr.xyz,
+        fr.w,
+        rand(px, SKY_DIM),
+        rand(px, SKY_DIM + 1u),
+        sky_ray_voxels(),
+        true,
+        (params.lighting & LIGHTING_SHADOW_STYLES) != 0u,
+        (params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) != 0u,
+    );
     skip_entity_sky = false;
-    return open / f32(count);
+    return open;
 }

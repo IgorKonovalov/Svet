@@ -102,10 +102,9 @@ All other controls live in the `Tab` menu without dedicated keys — including d
 presets, far normal, `far field` (`on`, `levels`, `off`), `bloom`, `water reflection`, `aerial`, `mist`, voxel colour
 layers (`speckle`, `drift`, `octave`, `ramp`, `grain`), lighting modes, light-queue controls,
 `wander` and eye lights, audio mix, structures (`choose a structure`, `clear box`, `structure
-scale`, `snap`), world/sky (`time of day`, day cycle, sky rays, live `--source` and `--trees`
-switching), FSR 2 levers (`render scale`, `jitter phases`), and diagnosis switches (`penumbra`,
-`sky normal`, `filter`, `light history far`, `key jitter`, `stair rules`, `queue freeze`,
-`key cover`). Run `flythrough --keys` to see the complete live tree.
+scale`, `snap`), world/sky (`time of day`, day cycle, live `--source` and `--trees`
+switching), FSR 2 levers (`render scale`, `jitter phases`), and diagnosis switches (`filter`,
+`key jitter`, `stair rules`, `queue freeze`). Run `flythrough --keys` to see the complete live tree.
 
 The HUD's entities row reads `entities <n>/64 parts <m>/512 over <k> pool <used>/<total> KB`
 (plus `tick <us>` and `wander` when active). Library rigs with a `body` line tick at 60 Hz (at

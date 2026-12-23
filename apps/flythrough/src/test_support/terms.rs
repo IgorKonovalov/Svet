@@ -143,8 +143,7 @@ pub fn hit_rates(rig: &Rig, cam: &svet_render::Camera) -> (Vec<Option<f64>>, usi
         lamp: false,
         filter: false,
         exposure: Exposure::Manual(1.0),
-        sky_rays: 1,
-        ..crate::default_lighting()
+        ..Lighting::default()
     });
     f.set_sky(Some(Sky {
         altitude_zero_z: crate::outdoor::BASE_Z as f32,
@@ -241,12 +240,12 @@ pub fn run_cell(
     let base = Lighting {
         lamp: false,
         filter: cell.filter,
-        sky_rays: if cell.term == "key" { 0 } else { 1 },
-        sky_bounce: cell.sky_bounce,
-        ..crate::default_lighting()
+        exposure: Exposure::Manual(1.0),
+        ..Lighting::default()
     };
     f.light_mut().set_light_hooks(LightHooks {
         key_off: cell.term == "sky",
+        sky_rays_off: cell.term == "key",
         any_history: cell.any_history,
         no_stair: cell.no_stair,
         ..LightHooks::default()
@@ -475,7 +474,8 @@ pub fn key_steps(
     let mut f = Frame::new(&rig.device, &rig.queue, 320, 180);
     f.set_lighting(Lighting {
         lamp: false,
-        ..crate::default_lighting()
+        exposure: Exposure::Manual(1.0),
+        ..Lighting::default()
     });
     f.set_look(LookSettings {
         view: ViewMode::Steps,

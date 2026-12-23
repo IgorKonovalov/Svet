@@ -100,7 +100,7 @@ pub fn frame(rig: &Rig, arm: Arm) -> Frame {
         ..svet_render::settings::LookSettings::default()
     });
     f.set_material_styles(&crate::outdoor_styles(crate::LeafShadow::Voxel));
-    let base = crate::default_lighting();
+    let base = svet_render::settings::Lighting::default();
     f.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {

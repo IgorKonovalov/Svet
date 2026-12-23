@@ -93,10 +93,10 @@ struct Args {
 }
 
 impl Args {
-    /// The still's lighting: the fly-through's (`flythrough::default_lighting`) with the
+    /// The still's lighting: the unified default (`Lighting::default()`) with the
     /// shared rows applied.
     fn lighting(&self) -> Lighting {
-        self.light.apply(flythrough::default_lighting())
+        self.light.apply(Lighting::default())
     }
 
     /// Whether the frame runs FSR 2: above scale 1, as the fly-through. The frame itself reads
@@ -338,7 +338,7 @@ fn parse_args_from(argv: impl IntoIterator<Item = String>) -> Result<Args, Strin
     let base = Lighting {
         lamp: false,
         lamp_bounce: false,
-        ..flythrough::default_lighting()
+        ..Lighting::default()
     };
     let mut light = LightingArgs::from_lighting(&base, HERO_PROBE_SPACING);
     light.lamp = Some(false);
@@ -599,7 +599,7 @@ mod tests {
     #[test]
     fn hero_defaults_are_the_fly_throughs() {
         let d = parse(&[]).expect("defaults");
-        let fly = flythrough::default_lighting();
+        let fly = Lighting::default();
         assert_eq!(
             d.lighting(),
             Lighting {

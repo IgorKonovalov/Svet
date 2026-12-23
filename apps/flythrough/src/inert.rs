@@ -24,17 +24,7 @@ pub struct InertRow {
 }
 
 /// The table: one line per row.
-pub static INERT_WHEN: &[InertRow] = &[
-    // Under the auto exposure its preset's own weights meter; under a manual one the meter
-    // feeds the exposure readout alone.
-    InertRow {
-        row: "metering",
-        entry: None,
-        reason: "the meter feeds the readout only",
-        holds: |_| true,
-        live_under: None,
-    },
-];
+pub static INERT_WHEN: &[InertRow] = &[];
 
 const _: () = assert!(INERT_WHEN.len() <= 32, "Inert holds a bit per row");
 

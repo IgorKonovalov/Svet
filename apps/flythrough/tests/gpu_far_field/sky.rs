@@ -68,7 +68,6 @@ fn far_fluted_vertical_cliff_and_set_far_sun_reset() {
     frame.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         filter: false,
-        sky_rays: 1,
         exposure: svet_render::exposure::Exposure::Manual(1.0),
         ..svet_render::settings::Lighting::default()
     });

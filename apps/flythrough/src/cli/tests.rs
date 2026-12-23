@@ -516,7 +516,6 @@ fn the_outdoor_source_and_its_flags_parse() {
         (d.outdoor.clock.sun_radius, d.outdoor.clock.moon_radius),
         (3f32.to_radians(), 3f32.to_radians())
     );
-    assert_eq!(d.start_lighting().sky_rays, 1);
     let sky = d.outdoor.clock.sky(0.0);
     assert_eq!(
         (sky.sun.angular_radius, sky.moon.angular_radius),
@@ -535,13 +534,6 @@ fn the_outdoor_source_and_its_flags_parse() {
     assert_eq!(
         svet_render::sky::Body::sun([0.0, 0.0, 1.0]).angular_radius,
         svet_render::sky::SUN_ANGULAR_RADIUS
-    );
-    assert_eq!(
-        parse_args_from(argv(&["--source", "outdoor"]))
-            .unwrap()
-            .start_lighting()
-            .sky_rays,
-        1
     );
     for flag in ["--sun-radius", "--moon-radius"] {
         for bad in ["0", "11", "x"] {
@@ -640,6 +632,9 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
         ("--history", "gradient"),
         ("--entity-light", "own"),
         ("--sky-normal", "face"),
+        ("--light-history-far", "off"),
+        ("--sky-bounce", "0.3"),
+        ("--column-wait", "on"),
     ] {
         assert!(
             parse(&[flag, val]).is_err(),
@@ -923,15 +918,13 @@ fn help_lists_every_flag_the_parser_accepts() {
     assert!(parse_args_from(argv(&["-h"])).unwrap().help);
 }
 
-/// Without flags the fly-through starts in `crate::default_lighting()`, the base its rendering
-/// examples share: every field but the exposure (auto, the eye's), the lamp (off), its bounce
-/// (on) and the key light's penumbra (`crate::DEFAULT_PENUMBRA`, the library's disc, ADR-0082)
-/// is that base's, so the store reads the shading normal and the filters weigh the face normal.
+/// Without flags the fly-through starts in `Lighting::default()` (unified with `Profile::Floor`),
+/// differing only in `lamp` (off by default in the fly-through) and exposure.
 #[test]
 fn the_start_lighting_is_the_shared_default_lighting() {
     let d = parse_args_from(argv(&[])).unwrap();
     let start = d.start_lighting();
-    let base = crate::default_lighting();
+    let base = Lighting::default();
     assert_eq!(
         Lighting {
             exposure: base.exposure,

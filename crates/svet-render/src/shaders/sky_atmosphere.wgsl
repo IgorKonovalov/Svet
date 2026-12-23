@@ -31,16 +31,13 @@ struct SkyUniform {
     base_altitude_m: f32,
     // The camera's altitude above the surface, km.
     camera_alt: f32,
-    // The sky rays a lighting pixel casts (sky_light.wgsl).
-    sky_rays: u32,
+    _pad_sky_rays: u32,
     // The key light (SKY_KEY): direction, angular radius, illuminance.
     key_dir: vec3<f32>,
     key_radius: f32,
     key_e: vec3<f32>,
-    // The visibility pair's running mean's cap in frames (temporal.wgsl).
-    sky_history: u32,
-    // The key light's visibility mean's cap in frames (temporal.wgsl `key_mean`).
-    key_history: u32,
+    _pad_sky_history: u32,
+    _pad_key_history: u32,
     // The media (ADR-0030): the haze's strength on the view path (sky_aerial.wgsl), and the
     // ground mist (composite.wgsl `mist`): its extinction per metre at and under its base, its
     // falloff in metres, its base's altitude in metres and its phase's g.

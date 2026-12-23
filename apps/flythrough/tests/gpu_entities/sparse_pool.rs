@@ -131,6 +131,7 @@ fn render_sparse_reference(
         .set_marks(&[(hero_ref, mark)]);
     rig.frame.set_entities(&set_ref, &list_ref);
     rig.frame.reset_history();
+    rig.frame.set_frame_index(0);
     rig.step(camera);
 
     let pos = svet_render::debug::read_float(
@@ -301,6 +302,7 @@ fn sparse_300_bodies_match_reference_hits_outlines_motion_and_sun_shadows() {
         Some((1196, 4))
     );
     rig.frame.reset_history();
+    rig.frame.set_frame_index(0);
     rig.step(&camera);
     assert_high_slot_matches_reference(&rig, &ref_render);
 

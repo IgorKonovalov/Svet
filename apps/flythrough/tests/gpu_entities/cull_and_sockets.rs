@@ -35,7 +35,6 @@ fn cull_sun_rig() -> Option<(Rig, MaterialId)> {
         World::generate(ChunkExtent::new([0, 0, 0], [2, 1, 1]), &floor, &t).into_writer();
     let mut rig = rig_on(writer, [CW, CH], None)?;
     rig.frame.set_lighting(svet_render::settings::Lighting {
-        sky_rays: 0,
         filter: false,
         ..support::lights::box_lighting()
     });
@@ -52,6 +51,7 @@ fn cull_sun_rig() -> Option<(Rig, MaterialId)> {
         .light_mut()
         .set_light_hooks(svet_render::settings::LightHooks {
             key_no_jitter: true,
+            sky_rays_off: true,
             ..Default::default()
         });
     Some((rig, red))
@@ -306,9 +306,9 @@ struct FrameSnapshot {
     img: Vec<u8>,
 }
 
-fn capture_two_frame_snapshot(rig: &mut Rig, camera: &Camera) -> FrameSnapshot {
+fn capture_snapshot(rig: &mut Rig, camera: &Camera) -> FrameSnapshot {
     rig.frame.reset_history();
-    rig.step(camera);
+    rig.frame.set_frame_index(0);
     rig.step(camera);
     FrameSnapshot {
         sun: direct_acc(&rig.device, &rig.queue, &rig.frame),
@@ -459,7 +459,7 @@ fn twenty_eight_part_and_socket_match_unculled_hits_outlines_and_sun_shadows() {
         .instances()
         .run_of(child_id)
         .unwrap();
-    let culled = capture_two_frame_snapshot(&mut rig, &camera);
+    let culled = capture_snapshot(&mut rig, &camera);
     assert_entity_outlines(
         &culled.rec,
         &culled.img,
@@ -482,7 +482,7 @@ fn twenty_eight_part_and_socket_match_unculled_hits_outlines_and_sun_shadows() {
     rig.frame
         .entity_mirror_mut()
         .set_marks(&[(r_child, orange_mark)]);
-    let reference = capture_two_frame_snapshot(&mut rig, &camera);
+    let reference = capture_snapshot(&mut rig, &camera);
     let (rc_first, _) = rig
         .frame
         .entity_mirror()

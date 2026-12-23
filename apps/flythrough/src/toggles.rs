@@ -986,13 +986,6 @@ pub static TOGGLES: &[Toggle] = &[
         }
     ),
     diag!(
-        "light history far",
-        |m| format!("light history far {}", on(m.lighting.light_history_far)),
-        |m| {
-            m.lighting.light_history_far = !m.lighting.light_history_far;
-        }
-    ),
-    diag!(
         "key jitter",
         |m| format!("key jitter {}", on(!m.diag.hooks.key_no_jitter)),
         |m| {
@@ -1058,25 +1051,6 @@ pub static TOGGLES: &[Toggle] = &[
     },
     crate::night::MOON_PHASE,
     crate::night::SKY_BODIES,
-    Toggle {
-        press: Press::Menu,
-        name: "sky rays",
-        group: Group::World,
-        needs: Some(Needs::Sky),
-        number: Some(Number {
-            step: |m, d| {
-                let max = svet_render::settings::MAX_SKY_RAYS as i64;
-                m.lighting.sky_rays =
-                    (i64::from(m.lighting.sky_rays) + i64::from(d)).clamp(1, max) as u32;
-            },
-            range: |_, _| format!("1..{}", svet_render::settings::MAX_SKY_RAYS),
-        }),
-        row: HudRow::Lighting,
-        get: |m| format!("sky rays {}", m.lighting.sky_rays),
-        flip: |m, _| {
-            m.lighting.sky_rays = m.lighting.sky_rays % svet_render::settings::MAX_SKY_RAYS + 1;
-        },
-    },
     Toggle {
         press: Press::Menu,
         name: "dig radius",

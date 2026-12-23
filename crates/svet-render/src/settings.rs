@@ -12,7 +12,6 @@
 pub use self::fields::*;
 
 use crate::bake::ReachMode;
-use crate::exposure::Metering;
 use crate::frame::MAX_LIGHTS;
 use crate::gpu_world::GpuWorldConfig;
 
@@ -127,8 +126,6 @@ pub struct BuildSettings {
     /// Time a sync spends ([`GpuWorldConfig::sync_budget_time`];
     /// [`crate::GpuWorld::set_sync_budget_time`]).
     pub sync_budget_time: Option<std::time::Duration>,
-    /// Bytes of the entity pool ([`crate::Frame::set_entity_mirror`]).
-    pub entity_pool_bytes: u64,
     /// The streamer's radii, for the caller's `svet_world::StreamConfig`.
     pub residency: svet_world::stream::Residency,
     /// The streamer's generation workers; `None` for the caller's own count.
@@ -150,7 +147,6 @@ impl Default for BuildSettings {
             light_sync_samples: m.light_sync_samples,
             sync_budget_bytes: m.sync_budget_bytes,
             sync_budget_time: m.sync_budget_time,
-            entity_pool_bytes: crate::entities::DEFAULT_ENTITY_POOL_BYTES,
             far_draw: false,
             residency: svet_world::stream::Residency {
                 r_full: 16,
@@ -208,12 +204,8 @@ pub struct RenderSettings {
     /// Slots of the list of lights the frame shades, the headlamp's included, 1 to
     /// [`MAX_LIGHTS`]; `Live`.
     pub light_cap: u32,
-    /// How the exposure pass weights the meter under a manual exposure; `Live`.
-    pub metering: Metering,
     /// Voxels between the probe volume's probes; `Live`.
     pub probe_spacing: u32,
-    /// The probe volume's fixed side, `None` to follow the lamp's reach; `Live`.
-    pub probe_axis: Option<u32>,
     /// What a cube face with no brick value reads;
     /// `Live`.
     pub missing_light: MissingLight,
@@ -312,7 +304,6 @@ impl RenderSettings {
     /// | `look.translucent_layers` | 4 | 2 | 4 | 4 | 4 |
     /// | `light_cap` | 16 | 4 | 16 | 16 | 16 |
     /// | `lighting.lamp_bounce` | on | off | on | on | on |
-    /// | `lighting.light_history_far` | on | on | on | on | on |
     /// | `build.residency` | 16, 24, 1 | 12, 18, 1 | 16, 24, 1 | 16, 24, 1 | 16, 24, 1 |
     /// | `build.far_draw` | on | on | on | on | on |
     /// | `lod.r_full` | 16 | 12 | 16 | 16 | 16 |
@@ -328,12 +319,7 @@ impl RenderSettings {
     /// ([`crate::Frame::set_material_colors`]), so with none set the image is the albedo's.
     pub fn profile(p: Profile) -> Self {
         let floor = Self {
-            lighting: Lighting {
-                exposure: crate::exposure::Exposure::Auto(crate::exposure::AutoExposure::default()),
-                lamp_bounce: true,
-                light_history_far: true,
-                ..Lighting::default()
-            },
+            lighting: Lighting::default(),
             look: LookSettings {
                 far_normal: DEFAULT_FAR_NORMAL,
                 ..LookSettings::default()
@@ -351,9 +337,7 @@ impl RenderSettings {
                 ..Fsr2Settings::default()
             },
             light_cap: MAX_LIGHTS as u32,
-            metering: Metering::default(),
             probe_spacing: crate::probes::DEFAULT_PROBE_SPACING,
-            probe_axis: None,
             missing_light: MissingLight::default(),
             bake: QueueSettings::default(),
             bake_thread: false,
@@ -430,7 +414,6 @@ impl RenderSettings {
         ("lighting.exposure", Live),
         ("lighting.tone_map", Live),
         ("lighting.lamp", Live),
-        ("lighting.candidates", Live),
         ("lighting.filter", Live),
         ("lighting.atrous_iterations", Live),
         ("lighting.lamp_bounce", Live),
@@ -439,12 +422,6 @@ impl RenderSettings {
         ("lighting.probe_move_blend", Live),
         ("lighting.bake_pool_bytes", Rebuild),
         ("lighting.light_floor", Live),
-        ("lighting.sky_rays", Live),
-        ("lighting.sky_history", Live),
-        ("lighting.key_history", Live),
-        ("lighting.light_history_far", Live),
-        ("lighting.sky_bounce", Live),
-        ("lighting.column_wait", Live),
         ("lighting.entity_sun_shadow", Live),
         ("look.normal_mode", Live),
         ("look.view", Settle),
@@ -460,7 +437,6 @@ impl RenderSettings {
         ("color.grain_px", Live),
         ("color.grain_cells", Live),
         ("lod.r_full", Live),
-        ("lod.forced_level", Live),
         ("scale", Settle),
         ("upscaler", Settle),
         ("fsr2.sharpness", Live),
@@ -468,9 +444,7 @@ impl RenderSettings {
         ("fsr2.jitter_phases", Live),
         ("fsr2.dither", Live),
         ("light_cap", Live),
-        ("metering", Live),
         ("probe_spacing", Live),
-        ("probe_axis", Live),
         ("missing_light", Live),
         ("bake.slice", Live),
         ("bake.coarse_samples", Live),
@@ -488,7 +462,6 @@ impl RenderSettings {
         ("build.light_sync_samples", Rebuild),
         ("build.sync_budget_bytes", Rebuild),
         ("build.sync_budget_time", Rebuild),
-        ("build.entity_pool_bytes", Rebuild),
         ("build.residency", Rebuild),
         ("build.workers", Rebuild),
         ("build.far_draw", Rebuild),
@@ -511,9 +484,7 @@ impl RenderSettings {
         ("set_lod", &["lod."]),
         ("set_upscaler_kind", &["upscaler", "fsr2."]),
         ("set_light_cap", &["light_cap"]),
-        ("set_metering", &["metering"]),
         ("set_probe_spacing", &["probe_spacing"]),
-        ("set_probe_axis", &["probe_axis"]),
         ("set_missing_light", &["missing_light"]),
         ("set_bake_slice", &["bake.slice"]),
         (
@@ -525,7 +496,6 @@ impl RenderSettings {
         ("set_bake_dig_reach", &["bake.dig_reach"]),
         ("set_bake_tiers", &["bake.tiers"]),
         ("set_bake_thread", &["bake_thread"]),
-        ("set_entity_mirror", &["build.entity_pool_bytes"]),
         ("set_far_field", &["build.far_draw"]),
         ("set_sync_budget_time", &["build.sync_budget_time"]),
         ("set_mark_colors", &["mark_colors"]),
@@ -583,6 +553,22 @@ impl RenderSettings {
         (
             "set_liquid",
             "a per-frame input: the metric Gerstner wave field driven by the app clock (ADR-0029)",
+        ),
+        (
+            "set_entity_mirror",
+            "swaps the frame's entity mirror; pool sizing is an EntityMirror::new creation argument",
+        ),
+        (
+            "set_forced_level",
+            "a test hook (svet_render::debug): walks every LOD-only chunk at one mip level",
+        ),
+        (
+            "set_probe_axis",
+            "a test hook (svet_render::debug): fixes the probe volume's side instead of following lamp_reach",
+        ),
+        (
+            "set_metering",
+            "a test hook: how the exposure pass weights the meter under a manual exposure; auto exposure uses AutoExposure::metering",
         ),
         (
             "set_sky_multiscatter",
@@ -762,7 +748,6 @@ impl RenderSettings {
             "color.grain_px" => s.color.grain_px = s.color.grain_px.map(|v| v + 4.0),
             "color.grain_cells" => s.color.grain_cells += 1,
             "lod.r_full" => s.lod.r_full += 1,
-            "lod.forced_level" => s.lod.forced_level = s.lod.forced_level.xor(Some(1)),
             "scale" => other(&mut s.scale, RenderScale::OneHalf, RenderScale::Two),
             "upscaler" => other(&mut s.upscaler, UpscalerChoice::Fsr2, UpscalerChoice::Off),
             "fsr2.sharpness" => {
@@ -778,20 +763,7 @@ impl RenderSettings {
             }
             "fsr2.dither" => flip(&mut s.fsr2.dither),
             "light_cap" => s.light_cap = if s.light_cap == 4 { 16 } else { 4 },
-            "metering" => {
-                s.metering = match s.metering {
-                    Metering::Average => Metering::default(),
-                    Metering::CenterWeighted { .. } => Metering::Average,
-                }
-            }
             "probe_spacing" => s.probe_spacing = if s.probe_spacing == 8 { 16 } else { 8 },
-            "probe_axis" => {
-                s.probe_axis = if s.probe_axis.is_some() {
-                    None
-                } else {
-                    Some(4)
-                }
-            }
             "missing_light" => other(
                 &mut s.missing_light,
                 MissingLight::Chain,
@@ -830,7 +802,6 @@ impl RenderSettings {
                     Some(std::time::Duration::from_millis(2))
                 }
             }
-            "build.entity_pool_bytes" => s.build.entity_pool_bytes /= 2,
             "build.residency" => s.build.residency.r_full -= 1,
             "build.workers" => {
                 s.build.workers = if s.build.workers.is_some() {
@@ -964,13 +935,6 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
         }
         "tone_map" => other(&mut l.tone_map, ToneMap::Aces, ToneMap::Identity),
         "lamp" => flip(&mut l.lamp),
-        "sky_rays" => l.sky_rays = (l.sky_rays + 1) % (MAX_SKY_RAYS + 1),
-        "sky_history" => l.sky_history = if l.sky_history == 64 { 128 } else { 64 },
-        "key_history" => l.key_history = if l.key_history == 256 { 64 } else { 256 },
-        "candidates" => l.candidates = if l.candidates == 4 { 8 } else { 4 },
-        "light_history_far" => flip(&mut l.light_history_far),
-        "sky_bounce" => l.sky_bounce = if l.sky_bounce == 0.0 { 0.3 } else { 0.0 },
-        "column_wait" => flip(&mut l.column_wait),
         "entity_sun_shadow" => other(
             &mut l.entity_sun_shadow,
             crate::frame::EntitySunShadow::Off,

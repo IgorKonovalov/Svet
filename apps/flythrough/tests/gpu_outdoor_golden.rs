@@ -88,7 +88,7 @@ impl Empty {
                 max: 1e12,
                 ..AutoExposure::instant()
             }),
-            ..flythrough::default_lighting()
+            ..Lighting::default()
         });
         self.frame.set_sky(Some(sky));
         self.frame.set_dt(1.0 / 60.0);
@@ -115,7 +115,7 @@ impl Empty {
         self.frame.set_lighting(Lighting {
             lamp: false,
             exposure: Exposure::Manual(exposure),
-            ..flythrough::default_lighting()
+            ..Lighting::default()
         });
         self.frame
             .render(&self.gpu, camera, &LightSettings::default());
@@ -261,7 +261,7 @@ impl Hills {
                 min: flythrough::cli::OUTDOOR_MIN,
                 ..AutoExposure::instant()
             }),
-            ..flythrough::default_lighting()
+            ..Lighting::default()
         }));
         frame.set_sky(Some(clock.sky(BASE_Z as f32)));
         frame.set_dt(1.0 / 60.0);

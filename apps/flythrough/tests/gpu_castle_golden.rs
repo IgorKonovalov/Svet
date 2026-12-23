@@ -75,7 +75,7 @@ fn gate_image(world: &svet_world::World, profile: Option<svet_render::Profile>) 
     let mut rig = LookRig::new(world, None)?;
     if let Some(p) = profile {
         let mut s = svet_render::RenderSettings::profile(p);
-        s.lighting.exposure = svet_render::settings::Lighting::default().exposure;
+        s.lighting.exposure = svet_render::exposure::Exposure::Manual(1.0);
         let output = [WIDTH, HEIGHT];
         rig.frame = svet_render::Frame::with_sizes(
             &rig.device,
@@ -193,7 +193,7 @@ fn sun_image(
             min: flythrough::cli::OUTDOOR_MIN,
             ..AutoExposure::instant()
         }),
-        ..flythrough::default_lighting()
+        ..svet_render::settings::Lighting::default()
     });
     let noon = Clock {
         minutes: 12.0 * 60.0,

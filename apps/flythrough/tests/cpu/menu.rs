@@ -244,7 +244,7 @@ fn the_root_and_a_group_draw_their_rows() {
         ("lamp off", "F7"),
         ("lamp bounce on", ""),
         ("ore pulse off", ""),
-        ("exposure manual", ""),
+        ("exposure auto eye", ""),
         // The media's defaults: haze x50 (with no sky, no share of it named).
         ("aerial: haze x50  needs --sky on", ""),
         ("entity sun shadow hard", "O"),

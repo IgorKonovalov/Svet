@@ -64,7 +64,7 @@ struct Arm {
     pin_exposure: bool,
     any_history: bool,
     key_off: bool,
-    sky_rays: u32,
+    sky_rays_off: bool,
     leaves_brick: bool,
     sun: [f32; 2],
     speed_m_s: f32,
@@ -80,8 +80,6 @@ struct Arm {
     probe: bool,
     nqueue: bool,
     hold: usize,
-    key_history: u32,
-    sky_history: u32,
     /// The queue's budget a frame through the drain, in ms (`pre=MS`); `None` the default.
     pre_ms: Option<f64>,
     leaves_absorb: bool,
@@ -94,8 +92,6 @@ struct Arm {
     fly: usize,
     /// The normals view (`normals`): the shading normal as colour, for the term split.
     normals: bool,
-    /// Plan 0098 Phase 5's arm: `Lighting::light_history_far` (`hfar`).
-    light_history_far: bool,
     /// Plan 0100 Phase 3's arms, read by `coarse::reading` alone: the coarse pass's samples a
     /// brick direction (`coarse=N`, the fly-through's by default), the full-first radius
     /// (`ff=N|none`, the fly-through's by default) and the baked sky term read by the face's
@@ -139,7 +135,7 @@ impl Arm {
             pin_exposure: false,
             any_history: false,
             key_off: false,
-            sky_rays: flythrough::default_lighting().sky_rays,
+            sky_rays_off: false,
             leaves_brick: false,
             sun: [40.0, 200.0],
             speed_m_s: 1.0,
@@ -155,15 +151,12 @@ impl Arm {
             probe: false,
             nqueue: false,
             hold: 300,
-            key_history: flythrough::default_lighting().key_history,
-            sky_history: flythrough::default_lighting().sky_history,
             pre_ms: None,
             leaves_absorb: false,
             turn_frames: 40,
             scale: 1.5,
             fly: 180,
             normals: false,
-            light_history_far: false,
             coarse: svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES,
             full_first: Some(svet_render::settings::QueueSettings::DEFAULT_NEAR),
             out: OUT,
@@ -181,7 +174,7 @@ impl Arm {
                 "pin" => a.pin_exposure = true,
                 "anyhist" => a.any_history = true,
                 "keyoff" => a.key_off = true,
-                "sky0" => a.sky_rays = 0,
+                "sky0" => a.sky_rays_off = true,
                 "brick" => a.leaves_brick = true,
                 "dither" => a.dither = true,
                 "nostair" => a.no_stair = true,
@@ -201,9 +194,8 @@ impl Arm {
                 "probe" => a.probe = true,
                 "nqueue" => a.nqueue = true,
                 "hold" => a.hold = v.parse().unwrap(),
-                "kh" => a.key_history = v.parse().unwrap(),
-                "sh" => a.sky_history = v.parse().unwrap(),
-                "column" | "step" | "approach" | "disc" | "baked" | "keycover" => {}
+                "kh" | "sh" | "hfar" | "column" | "step" | "approach" | "disc" | "baked"
+                | "keycover" => {}
                 "pre" => a.pre_ms = Some(v.parse().unwrap()),
                 "absorb" => a.leaves_absorb = true,
                 "turnf" => a.turn_frames = v.parse().unwrap(),
@@ -215,7 +207,6 @@ impl Arm {
                 "native" => a.upscaler = "off",
                 "calm" => a.far_normal = [4.0, 8.0],
                 "normals" => a.normals = true,
-                "hfar" => a.light_history_far = true,
                 "fly" => a.fly = v.parse().unwrap(),
                 "coarse" => a.coarse = v.parse().unwrap(),
                 "ff" => a.full_first = (v != "none").then(|| v.parse().unwrap()),
@@ -299,20 +290,17 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
     f.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         filter: arm.filter,
-        sky_rays: arm.sky_rays,
-        key_history: arm.key_history,
-        sky_history: arm.sky_history,
-        light_history_far: arm.light_history_far,
         exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
             min: flythrough::cli::OUTDOOR_MIN,
             ..svet_render::exposure::AutoExposure::default()
         }),
-        ..flythrough::default_lighting()
+        ..svet_render::settings::Lighting::default()
     });
     f.light_mut()
         .set_light_hooks(svet_render::settings::LightHooks {
             any_history: arm.any_history,
             key_off: arm.key_off,
+            sky_rays_off: arm.sky_rays_off,
             no_stair: arm.no_stair,
             key_no_jitter: arm.key_no_jitter,
             ..Default::default()

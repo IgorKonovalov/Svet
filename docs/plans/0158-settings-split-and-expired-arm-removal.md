@@ -70,7 +70,7 @@ assert_eq!(Lighting::default(), RenderSettings::profile(Profile::Floor).lighting
 | phase | owner | state |
 |---|---|---|
 | 1: Remove `EntityLight::Own` and expired `sky_light` / `frame` arms | dev | done |
-| 2: Fold `lighting.*` debug rows, split test hooks out of `RenderSettings` and unify `Lighting::default` | dev | not started |
+| 2: Fold `lighting.*` debug rows, split test hooks out of `RenderSettings` and unify `Lighting::default` | dev | done |
 
 ### Notes
 
@@ -79,12 +79,17 @@ assert_eq!(Lighting::default(), RenderSettings::profile(Profile::Floor).lighting
   - `crates/svet-render/src/shaders/store_read.wgsl`: added a lossless 1-entry per-pixel `store_table` cache and dropped the dead 5th `store_cell` fallback in `store_brick_value` (`own` is always among the 4 `store_tap` corners with weight `>= 1/256`) so folding `StoreRead::Normal` on unconditionally keeps `temporal_lossless_cuts_match_baseline_and_drop_store_reads` under `12` reads/px with bit-identical lavapipe output hashes.
   - `scripts/check-budgets.test.mjs`: lowered the non-zero counter sanity floor for `Lighting fields` from `>= 20` to `>= 10` (`26 -> 19` in Phase 1, `12` in Phase 2).
   - `crates/svet-render/src/layout_tests.rs`, `crates/svet-render/src/frame/settings/tests.rs`, `crates/svet-render/src/frame/state.rs`, `apps/flythrough/src/look.rs`, `apps/flythrough/src/test_support/`, `docs/flythrough.md`: updated for retired arms/flags/`GRADIENT_STRATUM`; `frame_bytes_hold_the_store_and_no_emissive_history` expected baseline updated `190_667_304 -> 189_847_464` (`-819_840 B` from deleting `Targets::strata`).
+- **Phase 2 deviations / rig details:**
+  - `crates/svet-render/src/shaders/mirror.wgsl` (`sky_ray_drawn`), `crates/svet-render/src/sky.rs`, `crates/svet-render/src/bake/queue/{message,mod,split_tests,blocked_tests}.rs`, `crates/svet-render/src/layout_tests.rs`, `apps/flythrough/src/daylight.rs` (not listed in Phase 2 `Files touched`, inside named crates `svet-render` / `flythrough`): `mirror.wgsl::sky_ray_drawn()` now gates on `LIGHTING_HOOK_SKY_RAYS_OFF` so no-ray-drawn `gpu_no_record` tests keep exercising the `SOURCE_LEVEL2` + `COVER_CAP` fallback; `BakeQueue::column_wait` remains settable via `set_bake_queue` for the provisional-bake parity test while removed from `StepSettings` and `Lighting`; `sky_cell_mean_rgb` removed from `store_read.wgsl` after retiring `sky_bounce`.
+  - `crates/svet-render/tests/gpu_frame.rs` (`temporal_lossless_cuts_match_baseline_and_drop_store_reads`): retiring `lighting.sky_bounce = 0.25 -> 0.0` shifted the `accum` lavapipe hash (`0xd3684a52024ede34 -> 0x91de69b5a8dad470`, frame 0 == frame 1) while `direct`, `pair`, and `moments` stayed bit-identical and reads dropped to `6.94 reads/px` (`sky_reads = 0`).
+  - `apps/flythrough/tests/gpu_aerial.rs`, `apps/flythrough/tests/gpu_entities/{sparse_pool,cull_and_sockets}.rs`: reset `frame_index(0)` alongside `reset_history()` for deterministic pair comparisons under unconditional far light history; `cull_and_sockets::capture_snapshot` reads 1-frame `direct_acc` after `reset_history()` so 1e-5 hierarchical matrix rounding does not trigger subnormal (`1.07e-6`) temporal bilinear bleed on frame 2.
+  - `apps/flythrough/tests/golden/{hud,mode_banner}.png`: re-blessed on lavapipe for unified `Lighting::default()` (`lamp bounce on`, `exposure auto eye`); zero scene goldens changed.
 
 ### Close triggers
 
-- **Public API changed:** `svet_render::settings` (`Lighting` and `RenderSettings` expired fields/enums removed; `Lighting::default()` unified with `Floor`)
-- **Budget readings:** `scripts/loc.mjs` and `scripts/check-budgets.mjs` net reductions logged in `docs/plans/logs/0158.md`
-- **Tip check:** pending
+- **Public API changed:** `svet_render::settings` (`Lighting` expired fields/enums removed `26 -> 12`, `RenderSettings::FIELDS` `80 -> 62`, `Lighting::default()` unified with `Profile::Floor`), `svet_render::debug::{set_forced_level, set_probe_axis}` added, `LightHooks::sky_rays_off` added, root `EntityLight` removed (`72 -> 71`, `check-surface.mjs` pins updated), `flythrough::default_lighting()` removed.
+- **Budget readings:** `scripts/check-budgets.mjs` (`flythrough flags 162/167`, `render settings rows 62/70`, `Lighting fields 12/12`, `AutoExposure fields 11/11`), `scripts/loc.mjs` and `git diff --stat` (`-1,715` net lines across Phases 1+2), and lavapipe `Frame::frame_bytes` (`-819,840 B` at 1280x720) logged in `docs/plans/logs/0158.md` (ASUS ROG Zephyrus G15 GA503QS).
+- **Tip check:** `ci-cheap.mjs` `22/22`, `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, quick tier + doctests, RTX touched GPU binaries, and lavapipe done-when binaries (`68/68` + `gpu_settings_rows` sole `1/1`) exit 0 at tip.
 - **Outstanding `human` phases:** none
 
 ## Followups

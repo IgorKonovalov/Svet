@@ -688,14 +688,18 @@ pub trait FrameSetters {
     fn set_color(&mut self, layers: crate::settings::ColorLayers);
     /// [`crate::RenderSettings::lod`].
     fn set_lod(&mut self, lod: crate::settings::LodSettings);
+    /// Walks every LOD-only chunk at `level` (`Some(1..=3)`), or `None` for distance selection.
+    fn set_forced_level(&mut self, level: Option<u32>);
     /// [`crate::RenderSettings::upscaler`] and [`crate::RenderSettings::fsr2`] as one kind.
     fn set_upscaler_kind(&mut self, kind: crate::settings::UpscalerKind);
     /// The upscaler the frame runs.
     fn upscaler_kind(&self) -> crate::settings::UpscalerKind;
-    /// [`crate::RenderSettings::metering`].
+    /// How the exposure pass weights the meter under a manual exposure.
     fn set_metering(&mut self, metering: crate::exposure::Metering);
     /// [`crate::RenderSettings::probe_spacing`]; rebuilds the probe volume.
     fn set_probe_spacing(&mut self, spacing: u32);
+    /// Fixes the probe volume's side at `axis` probes, or `None` to follow `lamp_reach`.
+    fn set_probe_axis(&mut self, axis: Option<u32>);
     /// [`crate::RenderSettings::bloom_levels`].
     fn set_bloom_levels(&mut self, levels: u32);
     /// [`crate::RenderSettings::bloom_threshold`].
@@ -729,6 +733,9 @@ impl FrameSetters for Frame {
     fn set_lod(&mut self, lod: crate::settings::LodSettings) {
         Frame::set_lod(self, lod);
     }
+    fn set_forced_level(&mut self, level: Option<u32>) {
+        crate::debug::set_forced_level(self, level);
+    }
     fn set_upscaler_kind(&mut self, kind: crate::settings::UpscalerKind) {
         Frame::set_upscaler_kind(self, kind);
     }
@@ -741,6 +748,9 @@ impl FrameSetters for Frame {
     }
     fn set_probe_spacing(&mut self, spacing: u32) {
         Frame::set_probe_spacing(self, spacing);
+    }
+    fn set_probe_axis(&mut self, axis: Option<u32>) {
+        crate::debug::set_probe_axis(self, axis);
     }
     fn set_bloom_levels(&mut self, levels: u32) {
         Frame::set_bloom_levels(self, levels);

@@ -6,7 +6,6 @@ use flythrough::test_support as support;
 
 use support::look::*;
 use support::*;
-use svet_render::test_support::FrameSetters;
 
 use svet_render::{
     LightSettings,
@@ -88,7 +87,7 @@ fn the_default_look_leaves_the_goldens_byte_for_byte() {
     }
     let lod = lod_scene();
     let mut rig = LookRig::on(rig.device, rig.queue, &lod, None);
-    rig.frame.set_lod(lod_forced_1());
+    set_lod_forced_1(&mut rig.frame);
     let img = rig.render(&scene_camera(), &LightSettings::at_eye(), default);
     let golden = read_png(&golden_path("lod.png")).0;
     let differing = img.iter().zip(&golden).filter(|(a, b)| a != b).count();

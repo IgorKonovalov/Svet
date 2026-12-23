@@ -59,7 +59,7 @@ impl Args {
 
     /// Every flag's default.
     pub(super) fn defaults() -> Self {
-        let lighting = crate::default_lighting();
+        let lighting = svet_render::settings::Lighting::default();
         // The colour layers are the floor profile's, as every other setting is.
         let floor = svet_render::RenderSettings::profile(svet_render::Profile::Floor);
         let floor_color = floor.color;

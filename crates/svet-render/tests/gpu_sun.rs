@@ -78,9 +78,15 @@ fn frame(device: &wgpu::Device, queue: &wgpu::Queue, size: [u32; 2]) -> Frame {
         lamp: false,
         filter: false,
         exposure: Exposure::Manual(1.0),
-        sky_rays: 0,
+        lamp_bounce: false,
         ..Lighting::default()
     });
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
     frame
 }
 
@@ -314,10 +320,11 @@ fn upper_chunk_read(
     };
     let gpu = mirror(device, queue, world, Some(window));
     let mut f = frame(device, queue, SIZE);
-    f.set_lighting(Lighting {
-        sky_rays: rays,
-        ..f.lighting()
-    });
+    f.light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: rays == 0,
+            ..Default::default()
+        });
     f.set_sky(Some(s));
     center_lit(device, queue, &mut f, &gpu, &cam, 16)
 }
@@ -373,10 +380,8 @@ fn a_face_with_no_record_reads_its_own_summary_or_the_column() {
     // read pixels, the mean light over `pi` and the source words.
     let mut f = frame(&device, &queue, DIG_SIZE);
     // Arm A is the default no-record path (without column_prior).
-    f.set_lighting(Lighting {
-        sky_rays: 1,
-        ..f.lighting()
-    });
+    f.light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks::default());
     f.set_sky(Some(uniform));
     f.light_mut().set_count_store(true);
     let mut run = |withheld: fn([i32; 3]) -> bool, frames: u32| {
@@ -510,10 +515,6 @@ fn an_absent_chunk_below_the_column_top_is_rock_to_the_sky_ray() {
     let gpu = mirror(&device, &queue, &world, Some(extent));
     let read = |hooks: svet_render::settings::LightHooks| {
         let mut fr = frame(&device, &queue, SIZE);
-        fr.set_lighting(Lighting {
-            sky_rays: 1,
-            ..fr.lighting()
-        });
         fr.light_mut()
             .set_light_hooks(svet_render::settings::LightHooks {
                 key_off: true,
@@ -918,10 +919,15 @@ fn still_change(
     let light = LightSettings::default();
     f.set_lighting(Lighting {
         lamp: rays.is_none(),
+        lamp_bounce: false,
         exposure: Exposure::Manual(exposure),
-        sky_rays: rays.unwrap_or(0),
         ..Lighting::default()
     });
+    f.light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: rays.unwrap_or(0) == 0,
+            ..Default::default()
+        });
     f.set_sky(rays.map(|_| Sky {
         altitude_zero_z: FLOOR as f32,
         ..Sky::uniform(1.0)
@@ -988,7 +994,7 @@ fn sky_lit_against_lamp_lit(fsr: bool, exposure: [f32; 2], frames: u32) {
     let world = floor_world([16, 16, 1], |_| false);
     let gpu = mirror(&device, &queue, &world, None);
     let cam = still_camera();
-    let rays = svet_render::settings::Lighting::DEFAULT_SKY_RAYS;
+    let rays = 1u32;
     // One frame for both arms, the lamp's first: a leftover of the lamp's run in the sky's
     // could only raise the sky's change.
     let mut f = still_frame(&device, &queue, fsr);
@@ -1028,10 +1034,8 @@ fn under_uniform_sky(
 ) -> [f32; 3] {
     let gpu = mirror(device, queue, world, None);
     let mut f = frame(device, queue, SIZE);
-    f.set_lighting(Lighting {
-        sky_rays: 1,
-        ..f.lighting()
-    });
+    f.light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks::default());
     f.set_sky(Some(Sky {
         altitude_zero_z: FLOOR as f32,
         ..Sky::uniform(1.0)
@@ -1176,10 +1180,6 @@ fn caught_up_queue(
         },
     );
     let mut f = frame(device, queue, SIZE);
-    f.set_lighting(Lighting {
-        column_wait: wait,
-        ..f.lighting()
-    });
     f.set_sky(Some(Sky {
         altitude_zero_z: FLOOR as f32,
         ..Sky::uniform(1.0)
@@ -1197,6 +1197,7 @@ fn caught_up_queue(
             ..svet_render::bake::Slice::DEFAULT
         },
     );
+    f.light_mut().set_bake_queue(move |q| q.column_wait = wait);
     f.light_mut().set_bake_coarse(0, 0);
     let eye = [96.0, 96.0, 32.0];
     for i in 0..600 {
@@ -1377,7 +1378,6 @@ fn unbaked_dark_interior_wall_has_no_isolated_sky_fireflies() {
         lamp: false,
         filter: true,
         exposure: Exposure::Manual(8.0),
-        sky_rays: 1,
         ..Lighting::default()
     });
     f.set_sky(Some(sky(
@@ -1444,10 +1444,15 @@ fn penumbra_band(radius_deg: Option<f32>, exposure: f32) -> Option<(f64, f64, f6
     ));
     f.set_lighting(Lighting {
         lamp: radius_deg.is_none(),
+        lamp_bounce: false,
         exposure: Exposure::Manual(exposure),
-        sky_rays: 0,
         ..Lighting::default()
     });
+    f.light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
     f.set_sky(radius_deg.map(|r| {
         let mut s = sky(dir(90.0, 0.0), dir(-90.0, 0.0), [[1.0; 3], [0.0; 3]]);
         s.sun.angular_radius = r.to_radians();
@@ -1536,9 +1541,7 @@ fn five_cm_sky_ray_reaches_open_sky_through_35m_aperture() {
     f.set_lighting(Lighting {
         lamp: false,
         filter: true,
-        light_history_far: true,
         exposure: Exposure::Manual(1.0),
-        sky_rays: 4,
         ..Lighting::default()
     });
     f.light_mut()

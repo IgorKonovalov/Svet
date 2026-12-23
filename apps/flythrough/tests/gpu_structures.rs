@@ -123,6 +123,8 @@ fn chapel_golden() {
     };
     rig.frame.set_lighting(Lighting {
         lamp: true,
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
+        lamp_bounce: false,
         ..Lighting::default()
     });
     rig.gpu.set_focus(VoxelCoord(eye));

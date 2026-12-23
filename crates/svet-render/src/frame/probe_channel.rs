@@ -38,7 +38,7 @@ impl ProbeChannel {
 impl Frame {
     /// The probe volume (ADR-0023), built here if no encode with the lamp channel running, no
     /// [`Frame::probes_mut`] and no spacing change has built it yet, at
-    /// [`crate::RenderSettings::probe_axis`] probes a side (else the lamp's reach over the
+    /// [`crate::debug::set_probe_axis`] probes a side (else the lamp's reach over the
     /// spacing). Until then the frame holds none of its buffers.
     pub fn probes(&self) -> &ProbeVolume {
         self.probe

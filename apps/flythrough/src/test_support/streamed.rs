@@ -273,17 +273,20 @@ fn streamed_frame(
     r_full: i32,
 ) -> Frame {
     let mut frame = Frame::new(device, queue, 320, 180);
-    frame.set_lod(svet_render::settings::LodSettings {
-        r_full,
-        forced_level: None,
-    });
+    frame.set_lod(svet_render::settings::LodSettings { r_full });
     frame.set_lighting(Lighting {
         lamp: false,
         exposure: Exposure::Manual(1.0),
-        sky_rays: s.rays,
-        column_wait: s.hold.is_some_and(|h| h.wait),
-        ..crate::default_lighting()
+        ..Lighting::default()
     });
+    if s.rays == 0 {
+        frame
+            .light_mut()
+            .set_light_hooks(svet_render::settings::LightHooks {
+                sky_rays_off: true,
+                ..Default::default()
+            });
+    }
     frame.set_sky(Some(s.sky));
     if !s.styles.is_empty() {
         frame.set_material_styles(&s.styles);
@@ -298,6 +301,9 @@ fn streamed_frame(
     frame.light_mut().set_bake_coarse(8, 2);
     if let Some(h) = s.hold {
         frame.light_mut().set_bake_reach(h.reach);
+        if h.wait {
+            frame.light_mut().set_bake_queue(|q| q.column_wait = true);
+        }
     }
     frame
 }

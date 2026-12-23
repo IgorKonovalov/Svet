@@ -407,7 +407,8 @@ pub struct BakeQueue {
     /// The step's verdicts of [`GpuWorld::column_final`] by chunk column, emptied each step: the
     /// lowest chunk that holds the column from final, `None` when final.
     pub(super) columns_final: std::collections::HashMap<[i32; 2], Option<ChunkCoord>>,
-    /// [`crate::settings::Lighting::column_wait`], set by the frame each step.
+    /// Whether the queue waits for every column over a chunk's reach to turn final before
+    /// baking (off by default; tests may toggle via `set_bake_queue`).
     pub column_wait: bool,
     /// Retired ADR-0079 key re-bake step in degrees (no-op under ADR-0122 / ADR-0131).
     pub key_step: f32,

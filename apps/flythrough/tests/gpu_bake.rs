@@ -1324,7 +1324,7 @@ fn a_sealed_pit_takes_no_sky_light_after_its_rebake() {
         lamp: false,
         exposure: Exposure::Manual(1.0),
         bake_pool_bytes: rig.frame.lighting().bake_pool_bytes,
-        ..flythrough::default_lighting()
+        ..Lighting::default()
     });
     rig.frame.set_sky(Some(svet_render::sky::Sky::uniform(1.0)));
     let counts = test_counts(256);

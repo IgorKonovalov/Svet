@@ -25,15 +25,7 @@ fn the_vein_wall_patches_are_counted() {
         return;
     };
     for pose in [PATCH_POSE, VEIN_POSE] {
-        let off = run(
-            &mut level,
-            &pose,
-            Lighting {
-                candidates: 0,
-                ..Lighting::default()
-            },
-            SIZE,
-        );
+        let off = run(&mut level, &pose, Lighting::default(), SIZE);
         off.print(&format!("{} candidates 0", pose.name));
         assert!(
             off.composite.patches.iter().all(|&p| p == 0),

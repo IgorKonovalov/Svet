@@ -72,15 +72,3 @@ impl LookPreset {
         }
     }
 }
-
-/// The lighting the fly-through's flags start from: the library's `Lighting::default()` with
-/// the far light history on (every profile's, `Lighting::light_history_far`). The fly-through's
-/// flag defaults and every example that renders the fly-through's image take this one base, so
-/// the two cannot drift. The lamp, its bounce and the exposure stay the library's here; each
-/// program settles them from its own flags.
-pub fn default_lighting() -> svet_render::settings::Lighting {
-    svet_render::settings::Lighting {
-        light_history_far: true,
-        ..svet_render::settings::Lighting::default()
-    }
-}

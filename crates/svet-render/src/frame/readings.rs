@@ -320,6 +320,20 @@ pub fn sky_uniform(frame: &Frame) -> &wgpu::Buffer {
     &frame.sky.uniform
 }
 
+/// Walks every LOD-only chunk at mip level `level` (`Some(1..=3)`) instead of picking by
+/// distance, or `None` for distance selection. A test hook moved out of `RenderSettings`
+/// (Plan 0158 Phase 2).
+pub fn set_forced_level(frame: &mut Frame, level: Option<u32>) {
+    frame.state.forced_level = level;
+}
+
+/// Fixes the probe volume's side at `axis` probes (a power of two in `4..=32`), or with `None`
+/// lets it follow [`Lighting::lamp_reach`]. A test hook moved out of `RenderSettings`
+/// (Plan 0158 Phase 2).
+pub fn set_probe_axis(frame: &mut Frame, axis: Option<u32>) {
+    frame.set_probe_axis(axis);
+}
+
 /// The aerial perspective's brute-force hook: with `on`, the aerial term integrated along
 /// each internal pixel's ray to its hit with the volume's step in place of the volume (the
 /// volume's reference), into a target of the internal size now.

@@ -352,7 +352,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
                 source = sky_source(head, voxel, face, rec.p, nf, rv.y > 0.0, sv.y > 0.0, sky_cast);
             }
             if (sv.y > 0.0 && !sky_cast) {
-                seed = vec4<f32>(sv.x, 0.0, sv.x, f32(max(sky.sky_history, 1u)));
+                seed = vec4<f32>(sv.x, 0.0, sv.x, f32(SKY_HISTORY));
                 no_ray = true;
                 nr_voxel = voxel;
                 nr_face = face;
@@ -595,7 +595,8 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     var pair = seed;
     let far_rec = rec.level > 0u && !reads_store(rec);
     var t_sky = vec3<f32>(0.0);
-    if (far_rec && sky_on() && sky.sky_rays > 0u) {
+    let sky_rays_on = (params.lighting & LIGHTING_HOOK_SKY_RAYS_OFF) == 0u;
+    if (far_rec && sky_on() && sky_rays_on) {
         // Deterministic level_columns horizon sky folded into `accum` (`vis.a == 0`) so its
         // normal-weighted irradiance averages cleanly with `h_accum` across 8-phase jitter at
         // rest and matches near stored pixels across the dissolve band (Plan 0153 Phase 3).
@@ -605,7 +606,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         let far_sky_share = select(1.0, wr, ramp.sky);
         let far_acc = ramp_store + t_far * far_sky_share;
         let sky_val = select(fs, mix(hp.x, fs, still_blend), still_blend < 1.0);
-        pair = vec4<f32>(sky_val, 0.0, fs, f32(max(sky.sky_history, 1u)));
+        pair = vec4<f32>(sky_val, 0.0, fs, f32(SKY_HISTORY));
         accum = vec4<f32>(select(far_acc, mix(h_accum, far_acc, still_blend), still_blend < 1.0), accum.w);
         t_sky = t_far * far_sky_share;
     } else if (far_rec) {
@@ -624,7 +625,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (rec_face && sky_on() && dig_ring_held(hist)) {
             // A stale ring face under the dig hold: its record's estimate at the cap, so the term
             // below stays its record's baked term until the re-bake lands.
-            pair = vec4<f32>(estimate, 0.0, estimate, f32(max(sky.sky_history, 1u)));
+            pair = vec4<f32>(estimate, 0.0, estimate, f32(SKY_HISTORY));
         }
     }
     if (no_ray) {
@@ -655,9 +656,9 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // The moments' w: 0 a pixel the filter takes whole, 1 a stored pixel or a far record in the
     // ramp (its stored part passes around the filter), 2 a stored pixel whose pair's sky term
     // passes around it too.
-    var kind = select(select(0.0, 1.0, stored || wr < 1.0), 2.0, far_rec && sky_on() && sky.sky_rays > 0u);
+    var kind = select(select(0.0, 1.0, stored || wr < 1.0), 2.0, far_rec && sky_on() && sky_rays_on);
     if (sky_cast && rec_face && sky_on() && (params.lighting & LIGHTING_HOOK_SKY_RAY_ALWAYS) == 0u
-        && pair.w >= f32(max(sky.sky_history, 1u))) {
+        && pair.w >= f32(SKY_HISTORY)) {
         // A stale ring face whose pair holds the record's estimate: its term in the baked
         // term's form with the pair's mean as the face's own visibility, carried by the stored
         // part as the baked term is. With the filter off the composite adds `sky_pair_term`

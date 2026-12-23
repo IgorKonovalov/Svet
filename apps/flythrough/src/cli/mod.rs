@@ -981,18 +981,8 @@ impl Args {
                 Some(e) => Exposure::Manual(e),
                 None => Exposure::Auto(self.start_auto()),
             },
-            sky_rays: self
-                .outdoor
-                .sky_rays
-                .unwrap_or(svet_render::settings::Lighting::DEFAULT_SKY_RAYS),
-            light_history_far: self
-                .outdoor
-                .light_history_far
-                .unwrap_or(crate::default_lighting().light_history_far),
-            column_wait: self.outdoor.column_wait,
-            sky_bounce: self.outdoor.sky_bounce,
             entity_sun_shadow: self.outdoor.entity_sun_shadow,
-            ..crate::default_lighting()
+            ..Lighting::default()
         })
     }
 

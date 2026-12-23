@@ -9,10 +9,6 @@ fn far_frame(device: &wgpu::Device, queue: &wgpu::Queue, el: f32) -> Frame {
         far_normal: [1000.0, 2000.0],
         ..f.look()
     });
-    f.set_lighting(Lighting {
-        light_history_far: true,
-        ..f.lighting()
-    });
     let mut s = sky(dir(el, 270.0), dir(-40.0, 0.0), [[1.0; 3], [0.0; 3]]);
     s.sun.angular_radius = 3f32.to_radians();
     f.set_sky(Some(s));

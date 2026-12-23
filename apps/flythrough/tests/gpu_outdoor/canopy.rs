@@ -54,17 +54,20 @@ mod canopy {
             f.set_material_styles(
                 &flythrough::outdoor_styles(flythrough::LeafShadow::Voxel),
             );
-            let base = flythrough::default_lighting();
+            let base = Lighting::default();
             f.set_lighting(Lighting {
                 lamp: sky.is_none(),
+                lamp_bounce: false,
                 exposure,
-                sky_rays: if baked || sky.is_none() {
-                    base.sky_rays
-                } else {
-                    0
-                },
                 ..base
             });
+            if !(baked || sky.is_none()) {
+                f.light_mut()
+                    .set_light_hooks(svet_render::settings::LightHooks {
+                        sky_rays_off: true,
+                        ..Default::default()
+                    });
+            }
             f.set_sky(sky);
             if baked && sky.is_some() {
                 f.light_mut().bake_until(
@@ -98,19 +101,12 @@ mod canopy {
             cam: &Camera,
             r: &mut Run,
             hooks: LightHooks,
-            history: u32,
-            key: u32,
             frames: u32,
             align: Option<(u32, u32)>,
         ) -> Read {
             use svet_render::debug::{read_rgba16f, read_rgba32f};
             r.f.light_mut().set_light_hooks(hooks);
             r.f.light_mut().set_count_store(true);
-            r.f.set_lighting(Lighting {
-                sky_history: history,
-                key_history: key,
-                ..r.f.lighting()
-            });
             r.f.reset_history();
             let mut total = frames;
             if let Some((phase, phases)) = align {

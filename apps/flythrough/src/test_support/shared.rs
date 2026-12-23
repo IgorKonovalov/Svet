@@ -502,12 +502,10 @@ pub fn lod_scene() -> std::sync::Arc<World> {
     world
 }
 
-/// The LOD walk `lod.png` uses: every LOD-only chunk at level 1.
-pub fn lod_forced_1() -> LodSettings {
-    LodSettings {
-        r_full: 1,
-        forced_level: Some(1),
-    }
+/// Applies the LOD walk `lod.png` uses: every LOD-only chunk forced to level 1.
+pub fn set_lod_forced_1(frame: &mut Frame) {
+    frame.set_lod(LodSettings { r_full: 1 });
+    svet_render::debug::set_forced_level(frame, Some(1));
 }
 
 /// A software device and the mirror of one world on it, rendering in any look.

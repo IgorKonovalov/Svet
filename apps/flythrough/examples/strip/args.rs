@@ -61,7 +61,6 @@ pub struct Args {
     pub lamp: Option<bool>,
     pub indirect: bool,
     pub filter: bool,
-    pub candidates: u32,
     pub mean: bool,
     pub exposure: Option<Exposure>,
     pub settle: u32,
@@ -112,7 +111,6 @@ impl Default for Args {
             lamp: None,
             indirect: true,
             filter: true,
-            candidates: 8,
             mean: false,
             exposure: None,
             settle: 120,
@@ -524,12 +522,6 @@ fn light_flags() -> Vec<Flag<Args>> {
         on_off(&["--filter"], "the light filter (default on)", |a, v| {
             a.filter = v
         }),
-        num(
-            &["--candidates"],
-            "N",
-            "emissive candidates per pixel (default 8)",
-            |a, v| a.candidates = v,
-        ),
         Flag::value(
             &["--exposure"],
             "auto|E",

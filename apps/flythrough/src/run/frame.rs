@@ -141,7 +141,7 @@ impl Run {
             println!("mirror: deferral streak of {n} syncs ended at tick {tick}");
         }
         if let Some(change) = stepped.radius_change {
-            gfx.apply(|s| (s.lod.r_full, s.lod.forced_level) = (change.r_full, None));
+            gfx.apply(|s| s.lod.r_full = change.r_full);
             stream.radius_changes += 1;
             println!(
                 "radius: r_full {} -> {} at mirror pressure {:.3} after {:.0} ms (tick {tick})",

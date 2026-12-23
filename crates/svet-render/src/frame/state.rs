@@ -237,6 +237,8 @@ pub(super) struct FrameState {
     /// The a-trous iterations' strides, one uniform each.
     pub(super) atrous_steps: [[wgpu::Buffer; 2]; ATROUS_ITERATIONS],
     pub(super) lod: LodSettings,
+    /// Forced LOD mip level for tests (`crate::debug::set_forced_level`), `None` for distance.
+    pub(super) forced_level: Option<u32>,
     pub(super) look: LookSettings,
     pub(super) lighting: Lighting,
     /// Optical liquid reflection tier (`RenderSettings::water_reflection`, ADR-0029).
@@ -321,8 +323,15 @@ impl FrameState {
             edits,
             atrous_steps,
             lod: LodSettings::default(),
+            forced_level: None,
             look: LookSettings::default(),
-            lighting: Lighting::default(),
+            // Bare Frame::new starts neutral (manual exposure 1.0, lamp bounce off) until
+            // apply_settings / set_lighting applies a profile (Plan 0158 Phase 2).
+            lighting: Lighting {
+                exposure: Exposure::Manual(1.0),
+                lamp_bounce: false,
+                ..Lighting::default()
+            },
             water_reflection: WaterReflection::default(),
             hooks: LightHooks::default(),
             emission_scale: wgpu::util::DeviceExt::create_buffer_init(

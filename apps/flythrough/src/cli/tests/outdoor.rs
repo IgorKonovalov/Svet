@@ -4,22 +4,6 @@
 use crate::cli::parse_args_from;
 use crate::test_support::argv;
 
-/// `--sky-bounce` reaches the lighting and the banner; the default 0 is unnamed, and non-zero is
-/// named.
-#[test]
-fn the_sky_term_flags_reach_the_lighting() {
-    let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    let l = r.start_lighting();
-    assert_eq!(l.sky_bounce, 0.0);
-    assert!(!r.start_modes(0.0).line().contains("sky bounce"));
-    let r = parse_args_from(argv(&["--source", "outdoor", "--sky-bounce", "0.3"])).unwrap();
-    let l = r.start_lighting();
-    assert_eq!(l.sky_bounce, 0.3);
-    let line = r.start_modes(0.0).line();
-    assert!(line.contains("sky bounce 0.3, "), "{line}");
-    assert!(parse_args_from(argv(&["--sky-bounce", "1.5"])).is_err());
-}
-
 /// `--vines` is off by default and unnamed on the banner; `on` streams the hills through the
 /// vines' pass and is named `vines on` on the outdoor hills, nowhere else; `off` is the default;
 /// another word is refused.
@@ -41,33 +25,20 @@ fn the_vines_are_a_setting_off_by_default() {
     assert!(parse_args_from(argv(&["--vines", "maybe"])).is_err());
 }
 
-/// `--column-wait` reaches the lighting, off by default and unnamed; on is named. `--dump-black`
-/// is off by default, named when on, and turns the store's counters on.
+/// `--dump-black` is off by default, named when on, and turns the store's counters on.
 #[test]
 fn the_column_wait_and_the_dump_reach_the_run() {
     let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    assert!(!r.start_lighting().column_wait);
     assert!(!r.outdoor.dump_black);
     let line = r.start_modes(0.0).line();
-    assert!(
-        !line.contains("column wait") && !line.contains("dump black"),
-        "{line}"
-    );
-    let r = parse_args_from(argv(&[
-        "--source",
-        "outdoor",
-        "--column-wait",
-        "on",
-        "--dump-black",
-    ]))
-    .unwrap();
-    assert!(r.start_lighting().column_wait);
+    assert!(!line.contains("dump black"), "{line}");
+    let r = parse_args_from(argv(&["--source", "outdoor", "--dump-black"])).unwrap();
     assert!(r.outdoor.dump_black);
     let line = r.start_modes(0.0).line();
-    assert!(line.contains("column wait on, dump black, "), "{line}");
-    let r = parse_args_from(argv(&["--source", "outdoor", "--column-wait", "off"])).unwrap();
-    assert!(!r.start_lighting().column_wait);
-    assert!(parse_args_from(argv(&["--column-wait", "maybe"])).is_err());
+    assert!(line.contains("dump black, "), "{line}");
+    assert!(parse_args_from(argv(&["--column-wait", "on"])).is_err());
+    assert!(parse_args_from(argv(&["--sky-bounce", "0.3"])).is_err());
+    assert!(parse_args_from(argv(&["--light-history-far", "off"])).is_err());
 }
 
 /// `--exposure-strength` reaches the auto exposure outdoors and in the cave, 0.5 by default
@@ -387,9 +358,7 @@ fn the_cave_in_a_window_pre_rolls_full_and_the_outdoor_hills_near() {
 fn the_defaults_are_the_five_picks_and_a_flag_names_its_row() {
     use crate::hud::HudRow;
     let base = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
-    let l = base.start_lighting();
     assert_eq!(base.start_look().far_normal, [4.0, 8.0]);
-    assert!(l.light_history_far);
     let m = base.start_modes(0.0);
     assert!(!m.row(HudRow::Lighting).contains("light history"));
     let banner = m.banner(0.0).unwrap().replace('\n', ", ");
@@ -717,39 +686,4 @@ fn the_footprint_is_near_dilated_by_the_light_radius() {
         parse(&["--near", "2"]).footprint(),
         Footprint { half: 2, reach: 4 }
     );
-}
-
-/// `--light-history-far on|off` sets `Lighting::light_history_far` alone; unset it is on (every
-/// profile's) and named nowhere, `off` the lighting row and the banner name (`light history far
-/// off, `); a value other than on or off is refused.
-#[test]
-fn the_light_history_far_flag_parses() {
-    use crate::hud::HudRow;
-    let base = parse_args_from(argv(&["--source", "ruins"])).unwrap();
-    let l = base.start_lighting();
-    assert!(l.light_history_far);
-    assert!(
-        !base
-            .start_modes(0.0)
-            .row(HudRow::Lighting)
-            .contains("light history far")
-    );
-    let on = parse_args_from(argv(&["--source", "ruins", "--light-history-far", "on"])).unwrap();
-    assert_eq!(on.start_lighting(), l, "on is the default");
-    let off = parse_args_from(argv(&["--source", "ruins", "--light-history-far", "off"])).unwrap();
-    let lighting = svet_render::settings::Lighting {
-        light_history_far: false,
-        ..l
-    };
-    assert_eq!(
-        off.start_lighting(),
-        lighting,
-        "the flag moves its row alone"
-    );
-    let m = off.start_modes(0.0);
-    let row = m.row(HudRow::Lighting);
-    assert!(row.contains("light history far off, "), "{row}");
-    let banner = m.banner(0.0).unwrap().replace('\n', ", ");
-    assert!(banner.contains("light history far off, "), "{banner}");
-    assert!(parse_args_from(argv(&["--light-history-far", "maybe"])).is_err());
 }

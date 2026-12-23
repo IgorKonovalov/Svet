@@ -143,10 +143,15 @@ fn level1_arch_cliff_3d_shadows_and_portable_half_res() {
     frame.set_lighting(svet_render::settings::Lighting {
         lamp: false,
         filter: false,
-        sky_rays: 0,
         exposure: svet_render::exposure::Exposure::Manual(1.0),
         ..svet_render::settings::Lighting::default()
     });
+    frame
+        .light_mut()
+        .set_light_hooks(svet_render::settings::LightHooks {
+            sky_rays_off: true,
+            ..Default::default()
+        });
     let cam = svet_render::Camera {
         position: svet_render::glam::Vec3::from([0.5, 0.0, 32.0]),
         yaw: 0.0,
@@ -162,7 +167,6 @@ fn level1_arch_cliff_3d_shadows_and_portable_half_res() {
     ps.scale = svet_render::settings::RenderScale::One;
     ps.lighting.lamp = false;
     ps.lighting.filter = false;
-    ps.lighting.sky_rays = 0;
     ps.lighting.exposure = svet_render::exposure::Exposure::Manual(1.0);
     frame.apply_settings(&ps);
     assert_arch_cliff_shadows(&device, &queue, &gpu, &mut frame, &cam, "portable-half-res");

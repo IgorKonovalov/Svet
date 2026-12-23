@@ -62,7 +62,7 @@ impl Outdoor {
         f.set_lighting(Lighting {
             lamp: false,
             exposure: Exposure::Manual(ex),
-            ..crate::default_lighting()
+            ..Lighting::default()
         });
         let noon = Clock {
             minutes: 720.0,

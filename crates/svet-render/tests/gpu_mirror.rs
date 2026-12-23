@@ -43,6 +43,8 @@ fn render_pixel(
     light: &LightSettings,
 ) -> [u8; 4] {
     frame.set_lighting(Lighting {
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
+        lamp_bounce: false,
         tone_map: ToneMap::Identity,
         ..Lighting::default()
     });
@@ -352,6 +354,8 @@ fn wireframe_bounding_box_edges_render_as_thin_hairlines_at_near_and_mid_range()
     let h = 128u32;
     let mut frame = Frame::new(&device, &queue, w, h);
     frame.set_lighting(Lighting {
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
+        lamp_bounce: false,
         tone_map: ToneMap::Identity,
         ..Lighting::default()
     });
@@ -487,6 +491,8 @@ fn wireframe_large_box_8_corners_render_as_thin_hairlines() {
     let h = 128u32;
     let mut frame = Frame::new(&device, &queue, w, h);
     frame.set_lighting(Lighting {
+        exposure: svet_render::exposure::Exposure::Manual(1.0),
+        lamp_bounce: false,
         tone_map: ToneMap::Identity,
         ..Lighting::default()
     });

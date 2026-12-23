@@ -57,25 +57,7 @@ const INERT: &[(&str, Why)] = &[
         "lighting.bake_pool_bytes",
         Why::Rebuild("the store's pool, allocated by the first bake"),
     ),
-    ("lighting.column_wait", Why::Queue),
-    (
-        "lighting.key_history",
-        Why::Absent(
-            "a key ray's mean at an entity hit past its test value's 64 frames: the walk renders 8",
-        ),
-    ),
-    (
-        "lighting.sky_history",
-        Why::Absent(
-            "a sky ray drawn where the far keeps the light history: a covered unbaked face or stale dig",
-        ),
-    ),
-    (
-        "lighting.candidates",
-        Why::Absent("a fallback hit (no cube face) that draws its own emissive sample"),
-    ),
     ("lod.r_full", Why::Absent("chunks past 16 from the camera")),
-    ("lod.forced_level", Why::Absent("LOD mips in the mirror")),
     ("bake.slice", Why::Queue),
     ("bake.coarse_samples", Why::Queue),
     ("bake.near", Why::Queue),
@@ -117,7 +99,6 @@ const INERT: &[(&str, Why)] = &[
         "build.sync_budget_time",
         Why::Rebuild("the time a sync spends"),
     ),
-    ("build.entity_pool_bytes", Why::Rebuild("the entity pool")),
     ("build.residency", Why::Rebuild("the streamer's radii")),
     (
         "build.workers",

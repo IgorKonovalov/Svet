@@ -79,15 +79,16 @@ pub(crate) struct Params {
     /// The colour drift's cell in voxels at the mirror's voxel size
     /// (`ColorLayers::drift_cell_voxels`, `color.wgsl`).
     pub(crate) color_cell: f32,
-    /// Emissive candidates per pixel ([`Lighting::candidates`]).
+    /// Emissive candidates per pixel (`DEFAULT_CANDIDATES` for live frames;
+    /// [`crate::BakeSettings::candidates`] for offline bake).
     pub(crate) candidates: u32,
     /// The slot of the light-sample buffer where the frame's candidate table starts.
     pub(crate) light_table_base: u32,
     /// Set by [`Frame::encode`]. Bit 0: the previous frame's hit buffer and history are valid
     /// and the far keeps the light history; bit 1: they are valid and the upscaler's history
-    /// holds this view; bit 2: [`Lighting::light_history_far`]; bit 5: a frame with a history
-    /// (a stale ring face holds its record's term); bits 16..32 the frames the view has been
-    /// still ([`HISTORY_STILL_SHIFT`]).
+    /// holds this view; bit 2: frame encoded with history (far light history always on); bit 5:
+    /// a frame with a history (a stale ring face holds its record's term); bits 16..32 the
+    /// frames the view has been still ([`HISTORY_STILL_SHIFT`]).
     pub(crate) history: u32,
     /// The lamp's `offset_right`, `offset_down` and `turn` ([`LightSettings`]): what
     /// [`Frame::encode`] compares between encodes, with the cone and intensity, to decide
@@ -103,8 +104,8 @@ pub(crate) struct Params {
     pub(crate) output_size: [u32; 2],
     /// [`LookSettings::far_normal`].
     pub(crate) far_normal: [f32; 2],
-    /// [`Lighting::sky_bounce`] clamped to 0 ..= 1.
-    pub(crate) sky_bounce: f32,
+    /// [`Lighting::sky_bounce`] retired (Plan 0158 Phase 2); padding kept for alignment.
+    pub(crate) _pad_sky_bounce: f32,
     /// 1: [`Fsr2Settings::dither`] while FSR 2 runs unbypassed.
     pub(crate) dither: u32,
     /// The chunk of `views[0]`'s origin, which the LOD walk measures its levels from;
@@ -142,8 +143,7 @@ const _: () = assert!(std::mem::offset_of!(Params, lamp).is_multiple_of(16));
 /// `Params::history`'s bits from which `still` lies: the frames since the view last changed,
 /// the jitter aside (0 on a frame whose view differs from the frame before by [`view_still`],
 /// or whose history is not valid), at most [`STILL_MAX`]. temporal.wgsl runs a far record's
-/// key mean and the far-only direct part's blend while it is over 0 (under
-/// [`Lighting::light_history_far`]).
+/// key mean and the far-only direct part's blend while it is over 0.
 pub(crate) const HISTORY_STILL_SHIFT: u32 = 16;
 
 /// The largest `still` ([`HISTORY_STILL_SHIFT`]) counts to.
@@ -263,8 +263,13 @@ pub(crate) const LIGHTING_HOOK_NO_STAIR: u32 = 1 << 19;
 pub(crate) const LIGHTING_HOOK_SKY_RAY_ALWAYS: u32 = 1 << 20;
 
 /// `Params::lighting` bit, a reading hook ([`LightHooks::no_clamp`]): the visibility pair's
-/// firefly clamp is off. Bit 22 (`1 << 22`) is free.
+/// firefly clamp is off.
 pub(crate) const LIGHTING_HOOK_NO_CLAMP: u32 = 1 << 21;
+
+/// `Params::lighting` bit, a reading hook ([`LightHooks::sky_rays_off`]): the light pass casts
+/// no live sky rays and `temporal.wgsl` skips far-record sky horizon terms (for white-box
+/// term-isolation tests).
+pub(crate) const LIGHTING_HOOK_SKY_RAYS_OFF: u32 = 1 << 22;
 
 /// `Params::lighting` bit, a reading hook ([`LightHooks::sky_end_is_sky`]): a sky ray that ends
 /// without a hit has reached the sky wherever it ends, and an absent chunk is air to it.
@@ -289,7 +294,7 @@ pub(crate) const LIGHTING_HOOK_POOL: u32 = 1 << 29;
 
 /// `Params::lighting` bit, a reading hook ([`LightHooks::seed_stale_f`]): a reset pair seeded from
 /// a stale record counts FADE_F samples instead of SEED_AGE (temporal.wgsl). Bits 1, 3, 4, 7, 11,
-/// 14, 15, 22, 24, 26 and 31 are free.
+/// 14, 15, 24, 26 and 31 are free.
 pub(crate) const LIGHTING_HOOK_SEED_STALE_F: u32 = 1 << 30;
 
 /// `Params::flags` bit: trace the shadow ray.
@@ -459,16 +464,11 @@ pub struct LodSettings {
     /// distance `(2 r_full)^2` of the camera chunk is walked at level 1, within
     /// `(4 r_full)^2` at level 2, and farther at level 3.
     pub r_full: i32,
-    /// Walks every LOD-only chunk at this level instead (1 to 3), for tests.
-    pub forced_level: Option<u32>,
 }
 
 impl Default for LodSettings {
     fn default() -> Self {
-        Self {
-            r_full: 16,
-            forced_level: None,
-        }
+        Self { r_full: 16 }
     }
 }
 
@@ -526,10 +526,6 @@ pub struct Lighting {
     pub tone_map: ToneMap,
     /// The headlamp lights the frame; off leaves emissive light alone.
     pub lamp: bool,
-    /// Emissive candidates the light pass resamples per pixel; 0 turns emissive light off.
-    /// The bake draws them for each sample; in a frame only a hit that reads no store draws its
-    /// own emissive sample.
-    pub candidates: u32,
     /// The a-trous filter runs over the direct part (and a fallback hit's emissive part); off,
     /// the composite shows the temporal pass's accumulation unfiltered (a cube face's emissive
     /// part the store's value, which the light pass's irradiance does not hold).
@@ -542,8 +538,8 @@ pub struct Lighting {
     /// volume): with the lamp on, the probes within [`Lighting::lamp_reach`] of it trace the
     /// headlamp's light and the gather adds their irradiance, in the shaded view outside the
     /// cutaway. With the lamp off no probe pass is encoded and the gather is skipped (a volume
-    /// whose updates are off, a test's preset, is still gathered). Off by default here; the
-    /// fly-through turns it on.
+    /// whose updates are off, a test's preset, is still gathered). On by default (matching
+    /// [`crate::Profile::Floor`]).
     pub lamp_bounce: bool,
     /// A probe blends as a running mean over this many visits since its restart, 1 ..=
     /// `probes::MAX_AGE` (default `DEFAULT_PROBE_FREEZE`), then stops tracing and blending
@@ -570,46 +566,6 @@ pub struct Lighting {
     /// no reach: the window is 1 and no light is culled. The headlamp's slot ignores it: the
     /// lamp has no reach.
     pub light_floor: f32,
-    /// Cosine-weighted sky rays a lighting pixel casts while a sky is set where its face holds
-    /// no fresh baked sky visibility (ADR-0070), 0 (none: bake only) to [`MAX_SKY_RAYS`]
-    /// (default `DEFAULT_SKY_RAYS`): the share that reaches the sky above the horizon feeds
-    /// the visibility pair, whose mean is coloured by the sky's irradiance about the normal.
-    /// Under the defaults an entity hit alone casts and shows it. The question it answers
-    /// (Plan 0133, owner question 1): which form of an entity's sky light is steady?
-    pub sky_rays: u32,
-    /// The visibility pair's running mean's cap in frames (ADR-0070), 1 to
-    /// [`MAX_SKY_HISTORY`] (default `DEFAULT_SKY_HISTORY`): the sky rays' visibility at a
-    /// pixel with no fresh baked value is their mean over up to this many frames. Read where
-    /// the pair is kept: the far rest and a seeded no-record face. The question it answers:
-    /// how long a mean does the far rest's sky ray need to hold still?
-    pub sky_history: u32,
-    /// The key light's visibility mean's cap in frames (the visibility pair's `g`), 1 to
-    /// [`MAX_SKY_HISTORY`] (default `DEFAULT_KEY_HISTORY`): its own cap, so the key light's
-    /// mean through a canopy holds four times the sky rays' frames while a 10-degree jump
-    /// still resets it at once (the sky-change bit). Read where a key ray's mean is kept: at an
-    /// entity hit, and at a cube face of the frame after a history reset. The question it
-    /// answers: how long a mean does an entity's own key shadow need to hold still?
-    pub key_history: u32,
-    /// The light passes read last frame's lighting where the far normal's weight is 1
-    /// (`Params::history` bits 0 and 2; default off, on in every named profile), the light
-    /// history's one switch: every nearer pixel is this frame's alone. There a pixel's stored
-    /// light passes around the a-trous filter and a traced one takes its moments' variance as
-    /// a nearer pixel does (ADR-0113). The question it answers: does the far rest need the
-    /// history with no spatial filter on its stored light?
-    pub light_history_far: bool,
-    /// The baked sky term's bounce floor `b`, 0 to 1 (default 0): the visibility is `(1 - b)
-    /// v(n) + b m`, `m` the face's cell's six direction visibilities' mean weighted `(1 +
-    /// n.d) / 2` over those it holds (a crude bounce from the brick's neighbourhood, one more
-    /// record read, no ray). Read where the store holds a baked visibility. The question it
-    /// answers: does a face the sky does not reach need a bounce floor, or is it dark by right?
-    pub sky_bounce: f32,
-    /// The live queue's column wait (ADR-0070's amendment of the second window; default off): on,
-    /// a chunk bakes only once every column over its reach's footprint is final (holds every
-    /// chunk the streamer will hold, [`crate::bake::QueueView::lod_radius`]); off, once no chunk of
-    /// those columns is pending upload, a block baked under a column not yet final marked
-    /// provisional and baked again once when the columns turn final. The question it answers:
-    /// is a provisional block's light, shown until its columns turn final, wrong enough to see?
-    pub column_wait: bool,
     /// An entity's key shadow on a world cube face ([`EntitySunShadow`]; default `Hard`): the
     /// light pass's entity-only walk toward the key light (ADR-0117).
     pub entity_sun_shadow: EntitySunShadow,
@@ -618,41 +574,27 @@ pub struct Lighting {
 /// Default key re-bake step in degrees for the internal bake-queue test harness.
 pub(crate) const DEFAULT_KEY_STEP: f32 = 3.0;
 
-/// [`Lighting::sky_history`]' largest value: the pair's age is a half, exact to 2048.
-pub const MAX_SKY_HISTORY: u32 = 1024;
-/// [`Lighting::sky_history`] by default (Plan 0086's readings log, Phase 1: the rim's relative
-/// spread at the hit rates read there).
-pub(crate) const DEFAULT_SKY_HISTORY: u32 = 64;
-/// [`Lighting::key_history`] by default (Plan 0086 Phase 24b: the canopy's residual at rest is
-/// the key light's disc sample variance).
-pub(crate) const DEFAULT_KEY_HISTORY: u32 = 256;
+/// Emissive candidates a live frame's fallback hit resamples per pixel (Plan 0158 Phase 2).
+pub(crate) const DEFAULT_CANDIDATES: u32 = 8;
 
-/// [`Lighting::sky_rays`]' largest value.
-pub const MAX_SKY_RAYS: u32 = 4;
-/// [`Lighting::sky_rays`] by default.
-pub(crate) const DEFAULT_SKY_RAYS: u32 = 1;
+/// The visibility pair's running mean's cap in frames (ADR-0070, Plan 0158 Phase 2).
+pub(crate) const SKY_HISTORY: u32 = 64;
 
 impl Default for Lighting {
+    /// Unified with [`crate::Profile::Floor`]'s shipped lighting (Plan 0158 Phase 2).
     fn default() -> Self {
         Self {
-            exposure: Exposure::default(),
+            exposure: Exposure::Auto(crate::exposure::AutoExposure::default()),
             tone_map: ToneMap::default(),
             lamp: true,
-            candidates: 8,
             filter: true,
             atrous_iterations: ATROUS_ITERATIONS as u32,
-            lamp_bounce: false,
+            lamp_bounce: true,
             probe_freeze: DEFAULT_PROBE_FREEZE,
             lamp_reach: crate::probes::LAMP_REACH,
             probe_move_blend: crate::probes::DEFAULT_H_MOVE,
             bake_pool_bytes: crate::bake::DEFAULT_BAKE_POOL_BYTES,
             light_floor: DEFAULT_LIGHT_FLOOR,
-            sky_rays: DEFAULT_SKY_RAYS,
-            sky_history: DEFAULT_SKY_HISTORY,
-            key_history: DEFAULT_KEY_HISTORY,
-            light_history_far: false,
-            sky_bounce: 0.0,
-            column_wait: false,
             entity_sun_shadow: EntitySunShadow::Hard,
         }
     }

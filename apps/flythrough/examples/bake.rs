@@ -319,7 +319,7 @@ fn read_rig(scene: Scene, eye: [f32; 3], adapter: &str) -> ReadRig {
         lamp: false,
         lamp_bounce: false,
         exposure: Exposure::Manual(8.0),
-        ..flythrough::default_lighting()
+        ..Lighting::default()
     });
     ReadRig {
         device,
@@ -455,7 +455,7 @@ fn reference_lighting(lamp: bool) -> Lighting {
         lamp,
         lamp_bounce: false,
         exposure: Exposure::Manual(8.0),
-        ..flythrough::default_lighting()
+        ..Lighting::default()
     }
 }
 
@@ -761,7 +761,7 @@ fn queue_dig_readings(args: &Args) {
         lamp: false,
         lamp_bounce: false,
         exposure: Exposure::Manual(8.0),
-        ..flythrough::default_lighting()
+        ..Lighting::default()
     });
     let world_extent = rig.world.extent();
     let center = eye.map(|v| (v / 64.0).floor() as i32);
@@ -895,7 +895,7 @@ fn fresh_piece(
         lamp: false,
         lamp_bounce: false,
         exposure: Exposure::Manual(8.0),
-        ..flythrough::default_lighting()
+        ..Lighting::default()
     });
     fresh_frame
         .light_mut()
@@ -1370,7 +1370,7 @@ fn staircase_read(args: &Args) {
             lamp_bounce: false,
             exposure: Exposure::Manual(8.0),
             bake_pool_bytes: 64 << 20,
-            ..flythrough::default_lighting()
+            ..Lighting::default()
         });
         let t0 = std::time::Instant::now();
         let report = rig.bake(&test_counts(256));

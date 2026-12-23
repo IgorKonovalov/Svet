@@ -27,9 +27,7 @@ impl Frame {
             upscaler: UpscalerChoice::of(&self.up.kind),
             fsr2: self.up.fsr2,
             light_cap: self.light_cap(),
-            metering: self.metering,
             probe_spacing: self.probe.spacing,
-            probe_axis: self.probe.axis_fixed,
             missing_light: self.light().missing_light(),
             bake: self.light().bake_knobs(),
             bake_thread: self.light().bake_thread(),
@@ -105,14 +103,8 @@ impl Frame {
         if any("light_cap") {
             self.set_light_cap(s.light_cap);
         }
-        if any("metering") {
-            self.set_metering(s.metering);
-        }
         if any("probe_spacing") {
             self.set_probe_spacing(s.probe_spacing);
-        }
-        if any("probe_axis") {
-            self.set_probe_axis(s.probe_axis);
         }
         if any("missing_light") {
             self.light_mut().set_missing_light(s.missing_light);

@@ -514,7 +514,6 @@ impl Run {
             lighting: self.modes.lighting,
             lod: streamed.then_some(LodSettings {
                 r_full: self.args.residency.r_full,
-                forced_level: None,
             }),
             mirror: self.mirror_config(mirror),
             focus: (!streamed).then_some(self.spawn),

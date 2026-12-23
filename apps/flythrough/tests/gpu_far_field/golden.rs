@@ -120,7 +120,7 @@ impl Hills {
                 min: flythrough::cli::OUTDOOR_MIN,
                 ..AutoExposure::instant()
             }),
-            ..flythrough::default_lighting()
+            ..Lighting::default()
         });
         frame.set_look(LookSettings {
             far_normal: LookSettings::DEFAULT_FAR_NORMAL,
