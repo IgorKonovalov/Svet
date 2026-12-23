@@ -187,8 +187,7 @@ pub struct Cell {
     pub bake: bool,
     /// The key light's penumbra is the closest approach's (`--penumbra approach`).
     pub approach: bool,
-    /// The baked sky term's normal (`--sky-normal`) and bounce floor (`--sky-bounce`).
-    pub sky_normal: svet_render::settings::SkyNormal,
+    /// The baked sky term's bounce floor (`--sky-bounce`).
     pub sky_bounce: f32,
 }
 
@@ -243,7 +242,6 @@ pub fn run_cell(
         lamp: false,
         filter: cell.filter,
         sky_rays: if cell.term == "key" { 0 } else { 1 },
-        sky_normal: cell.sky_normal,
         sky_bounce: cell.sky_bounce,
         ..crate::default_lighting()
     };
@@ -382,7 +380,6 @@ pub fn cells() -> Vec<Cell> {
                         no_stair: false,
                         bake: false,
                         approach: false,
-                        sky_normal: svet_render::settings::SkyNormal::Face,
                         sky_bounce: 0.0,
                     });
                 }
@@ -461,7 +458,6 @@ pub fn default_cell(leaf: crate::LeafShadow) -> Cell {
         no_stair: false,
         bake: false,
         approach: false,
-        sky_normal: svet_render::settings::SkyNormal::Face,
         sky_bounce: 0.0,
     }
 }

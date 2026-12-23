@@ -207,7 +207,7 @@ fn the_showcase_banner_names_its_source_and_the_lamp() {
         level
             .start_modes(0.0)
             .line()
-            .starts_with("source level, ore three, 5 % beacons, beacon lights 0, store read ")
+            .starts_with("source level, ore three, 5 % beacons, beacon lights 0, lamp ")
     );
 }
 

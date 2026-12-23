@@ -386,8 +386,6 @@ pub struct StairFrame {
 }
 
 pub struct StairArm {
-    pub read: svet_render::settings::StoreRead,
-    pub weights: svet_render::settings::LightWeights,
     pub far_normal: [f32; 2],
     pub mode: svet_render::settings::NormalMode,
 }
@@ -398,8 +396,6 @@ pub fn stair_frame(rig: &mut Rig, camera: &Camera, arm: &StairArm) -> StairFrame
         lamp_bounce: false,
         exposure: Exposure::Manual(8.0),
         bake_pool_bytes: 64 << 20,
-        store_read: arm.read,
-        light_weights: arm.weights,
         ..Lighting::default()
     });
     rig.frame.set_look(svet_render::settings::LookSettings {

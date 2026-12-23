@@ -528,7 +528,6 @@ fn rust_value(name: &str) -> Option<f64> {
         "EMISSION_ROWS" => crate::frame::EMISSION_ROWS as f64,
         "FIRST" => f64::from(crate::font8x8::FIRST),
         "LAST" => f64::from(crate::font8x8::LAST),
-        "GRADIENT_STRATUM" => f64::from(crate::frame::GRADIENT_STRATUM),
         "GRID_COLS" => f64::from(crate::hud::GRID_COLS),
         "GRID_ROWS" => f64::from(crate::hud::GRID_ROWS),
         "BACKDROP_BIT" => f64::from(crate::hud::BACKDROP_BIT),

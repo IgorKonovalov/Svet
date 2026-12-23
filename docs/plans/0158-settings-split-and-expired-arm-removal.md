@@ -1,6 +1,6 @@
 # 0158: Settings split and expired-arm removal
 
-> **Status:** approved, 2026-12-19
+> **Status:** in-progress, 2026-12-23
 > **Created:** 2026-12-19
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0055, ADR-0057, ADR-0058
@@ -69,10 +69,16 @@ assert_eq!(Lighting::default(), RenderSettings::profile(Profile::Floor).lighting
 
 | phase | owner | state |
 |---|---|---|
-| 1: Remove `EntityLight::Own` and expired `sky_light` / `frame` arms | dev | not started |
+| 1: Remove `EntityLight::Own` and expired `sky_light` / `frame` arms | dev | done |
 | 2: Fold `lighting.*` debug rows, split test hooks out of `RenderSettings` and unify `Lighting::default` | dev | not started |
 
 ### Notes
+
+- **Phase 1 deviations / rig details:**
+  - `crates/svet-render/src/shaders/bake.wgsl` (not listed in Phase 1 `Files touched`, inside named crate `svet-render`): `bake_params` sets `params.lighting = 0`, so offline bake emissive rays always used the full walk; switched `bake.wgsl` line 216 to `shadowed_walk(o, to / dist, dist - 1e-3, false)` while folding `ShadowWalk::Coarse` on unconditionally in live `shadowed()` / `shadowed_styled()` / `sky_light.wgsl` / `bake_sky()`.
+  - `crates/svet-render/src/shaders/store_read.wgsl`: added a lossless 1-entry per-pixel `store_table` cache and dropped the dead 5th `store_cell` fallback in `store_brick_value` (`own` is always among the 4 `store_tap` corners with weight `>= 1/256`) so folding `StoreRead::Normal` on unconditionally keeps `temporal_lossless_cuts_match_baseline_and_drop_store_reads` under `12` reads/px with bit-identical lavapipe output hashes.
+  - `scripts/check-budgets.test.mjs`: lowered the non-zero counter sanity floor for `Lighting fields` from `>= 20` to `>= 10` (`26 -> 19` in Phase 1, `12` in Phase 2).
+  - `crates/svet-render/src/layout_tests.rs`, `crates/svet-render/src/frame/settings/tests.rs`, `crates/svet-render/src/frame/state.rs`, `apps/flythrough/src/look.rs`, `apps/flythrough/src/test_support/`, `docs/flythrough.md`: updated for retired arms/flags/`GRADIENT_STRATUM`; `frame_bytes_hold_the_store_and_no_emissive_history` expected baseline updated `190_667_304 -> 189_847_464` (`-819_840 B` from deleting `Targets::strata`).
 
 ### Close triggers
 

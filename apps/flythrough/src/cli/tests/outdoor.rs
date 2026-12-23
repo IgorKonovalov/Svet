@@ -4,37 +4,20 @@
 use crate::cli::parse_args_from;
 use crate::test_support::argv;
 
-/// `--sky-normal` and `--sky-bounce` reach the lighting and the banner; the defaults,
-/// smoothed and 0, are unnamed, and `face` is named.
+/// `--sky-bounce` reaches the lighting and the banner; the default 0 is unnamed, and non-zero is
+/// named.
 #[test]
 fn the_sky_term_flags_reach_the_lighting() {
     let r = parse_args_from(argv(&["--source", "outdoor"])).unwrap();
     let l = r.start_lighting();
-    assert_eq!(
-        (l.sky_normal, l.sky_bounce),
-        (svet_render::settings::SkyNormal::Smoothed, 0.0)
-    );
-    assert!(!r.start_modes(0.0).line().contains("sky normal"));
+    assert_eq!(l.sky_bounce, 0.0);
     assert!(!r.start_modes(0.0).line().contains("sky bounce"));
-    let r = parse_args_from(argv(&[
-        "--source",
-        "outdoor",
-        "--sky-normal",
-        "face",
-        "--sky-bounce",
-        "0.3",
-    ]))
-    .unwrap();
+    let r = parse_args_from(argv(&["--source", "outdoor", "--sky-bounce", "0.3"])).unwrap();
     let l = r.start_lighting();
-    assert_eq!(
-        (l.sky_normal, l.sky_bounce),
-        (svet_render::settings::SkyNormal::Face, 0.3)
-    );
+    assert_eq!(l.sky_bounce, 0.3);
     let line = r.start_modes(0.0).line();
-    assert!(line.contains("sky normal face, sky bounce 0.3, "), "{line}");
-    for bad in [&["--sky-normal", "bent"][..], &["--sky-bounce", "1.5"]] {
-        assert!(parse_args_from(argv(bad)).is_err(), "{bad:?}");
-    }
+    assert!(line.contains("sky bounce 0.3, "), "{line}");
+    assert!(parse_args_from(argv(&["--sky-bounce", "1.5"])).is_err());
 }
 
 /// `--vines` is off by default and unnamed on the banner; `on` streams the hills through the

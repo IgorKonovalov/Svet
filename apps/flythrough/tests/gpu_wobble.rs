@@ -70,11 +70,9 @@ struct Arm {
     speed_m_s: f32,
     turn_deg: f32,
     drain: usize,
-    store_read_face: bool,
     jitter_phases: Option<u32>,
     dither: bool,
     no_stair: bool,
-    weights_normal: bool,
     key_no_jitter: bool,
     yaw: f32,
     pitch: f32,
@@ -104,7 +102,6 @@ struct Arm {
     /// own normal (`skyface`, `--sky-normal face`).
     coarse: u32,
     full_first: Option<i32>,
-    sky_face: bool,
     /// Plan 0100 Phase 8b's size token: the output size (`out=WxH`, [`OUT`] by default); the
     /// internal size is it over the scale.
     out: [u32; 2],
@@ -148,11 +145,9 @@ impl Arm {
             speed_m_s: 1.0,
             turn_deg: 60.0,
             drain: 0,
-            store_read_face: false,
             jitter_phases: None,
             dither: false,
             no_stair: false,
-            weights_normal: false,
             key_no_jitter: false,
             yaw: 90.0,
             pitch: -4.0,
@@ -171,7 +166,6 @@ impl Arm {
             light_history_far: false,
             coarse: svet_render::settings::QueueSettings::DEFAULT_COARSE_SAMPLES,
             full_first: Some(svet_render::settings::QueueSettings::DEFAULT_NEAR),
-            sky_face: false,
             out: OUT,
         };
         for t in spec.split(',') {
@@ -189,11 +183,10 @@ impl Arm {
                 "keyoff" => a.key_off = true,
                 "sky0" => a.sky_rays = 0,
                 "brick" => a.leaves_brick = true,
-                "face" => a.store_read_face = true,
                 "dither" => a.dither = true,
                 "nostair" => a.no_stair = true,
                 "knj" => a.key_no_jitter = true,
-                "wnormal" => a.weights_normal = true,
+                "face" | "wnormal" | "skyface" => {}
                 "sun" => {
                     let (e, z) = v.split_once('/').expect("sun=EL/AZ");
                     a.sun = [e.parse().unwrap(), z.parse().unwrap()];
@@ -226,7 +219,6 @@ impl Arm {
                 "fly" => a.fly = v.parse().unwrap(),
                 "coarse" => a.coarse = v.parse().unwrap(),
                 "ff" => a.full_first = (v != "none").then(|| v.parse().unwrap()),
-                "skyface" => a.sky_face = true,
                 "out" => {
                     let (w, h) = v.split_once('x').expect("out=WxH");
                     a.out = [w.parse().unwrap(), h.parse().unwrap()];
@@ -311,21 +303,6 @@ fn frame_for(rig: &Rig, arm: &Arm) -> Frame {
         key_history: arm.key_history,
         sky_history: arm.sky_history,
         light_history_far: arm.light_history_far,
-        sky_normal: if arm.sky_face {
-            svet_render::settings::SkyNormal::Face
-        } else {
-            flythrough::default_lighting().sky_normal
-        },
-        store_read: if arm.store_read_face {
-            svet_render::settings::StoreRead::Face
-        } else {
-            flythrough::default_lighting().store_read
-        },
-        light_weights: if arm.weights_normal {
-            svet_render::settings::LightWeights::Normal
-        } else {
-            flythrough::default_lighting().light_weights
-        },
         exposure: svet_render::exposure::Exposure::Auto(svet_render::exposure::AutoExposure {
             min: flythrough::cli::OUTDOOR_MIN,
             ..svet_render::exposure::AutoExposure::default()

@@ -153,14 +153,9 @@ impl LightingArgs {
         LightingArgs {
             lamp: None,
             lamp_bounce: base.lamp_bounce,
-            shadow_walk: base.shadow_walk,
-            store_read: base.store_read,
-            light_weights: base.light_weights,
-            entity_light: base.entity_light,
             filter: base.filter,
             light_floor: base.light_floor,
             radius: None,
-            history: base.history,
             probe_spacing,
             emissive_ore: true,
             ore_kinds: crate::cave::OreChoice::default(),
@@ -194,13 +189,8 @@ impl LightingArgs {
     pub fn apply(&self, base: Lighting) -> Lighting {
         Lighting {
             lamp: self.lamp(),
-            shadow_walk: self.shadow_walk,
-            store_read: self.store_read,
-            light_weights: self.light_weights,
-            entity_light: self.entity_light,
             filter: self.filter,
             light_floor: self.light_floor,
-            history: self.history,
             lamp_bounce: self.lamp_bounce,
             ..base
         }

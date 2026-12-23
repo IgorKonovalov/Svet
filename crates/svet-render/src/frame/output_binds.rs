@@ -1,13 +1,11 @@
-//! The encode's filter and output bind groups: the a-trous passes', the composite's and the
-//! gradient's.
+//! The encode's filter and output bind groups: the a-trous passes' and the composite's.
 
 use super::*;
 
-/// The composite's pipeline and the output passes' bind groups.
+/// The composite's pipeline and bind group.
 pub(super) struct OutputBinds<'a> {
     pub(super) composite: &'a wgpu::ComputePipeline,
     pub(super) composite_bind: wgpu::BindGroup,
-    pub(super) gradient_bind: wgpu::BindGroup,
 }
 
 impl Frame {
@@ -57,12 +55,11 @@ impl Frame {
         (filtering, variance_bind, atrous_binds)
     }
 
-    /// The bind groups of the composite (and its pipeline, FSR 2's variant in FSR mode) and
-    /// the gradient.
+    /// The bind group of the composite (and its pipeline, FSR 2's variant in FSR mode).
     pub(super) fn output_binds(&self, filtering: bool, liquid_active: bool) -> OutputBinds<'_> {
         let device = &self.device;
         let t = &self.targets;
-        let (c, q) = (self.cur, self.cur ^ 1);
+        let c = self.cur;
         let lit = if filtering {
             &t.filter[self.state.lighting.atrous_count() % 2]
         } else {
@@ -108,21 +105,9 @@ impl Frame {
                 Res::Buf(self.night.data_buffer()),
             ],
         );
-        let gradient_bind = self.binds.io(
-            device,
-            self.pipes.layout(P_GRADIENT),
-            &[
-                Res::Tex(&t.hit_pos[q]),
-                Res::Tex(&t.hit_info[q]),
-                Res::Tex(&t.direct),
-                Res::Tex(&t.strata),
-            ],
-        );
-        // The gradient pass runs in a shaded view for the gradient mode's lambda.
         OutputBinds {
             composite,
             composite_bind,
-            gradient_bind,
         }
     }
 }

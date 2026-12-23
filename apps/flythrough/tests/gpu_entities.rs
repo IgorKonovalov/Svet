@@ -910,9 +910,8 @@ fn walker_walk_golden() {
     assert_golden_sized("walker_walk.png", &rig.display());
 }
 
-/// Plan 0062's default (`Lighting::default().entity_light` is `EntityLight::World`): an
-/// entity's emissive part is the baked light of the nearest world face behind it of its
-/// direction. The box with its ceiling lowered to height 24 and a glowing plate (emission 4)
+/// Plan 0062: an entity's emissive part is the baked light of the nearest world face behind it of
+/// its direction. The box with its ceiling lowered to height 24 and a glowing plate (emission 4)
 /// set into it over `[48, 80) x [16, 48)` at heights 24 to 26, so the plate's only face in the
 /// air is its -z face at height 24; baked at 64 samples a brick direction; lamp off and no
 /// list light, so the temporal pass writes the store's value with no history. An 8-voxel red
@@ -935,16 +934,9 @@ fn walker_walk_golden() {
 /// `a_baked_view_is_final_on_its_first_frame` holds a face's read), and the value is lit (each
 /// channel over 0); (b) frames 2 to 8 of the still view are bit-identical to frame 1 (no random
 /// stream reaches the pixel); (c) the light pass's emissive sample (the irradiance target's rgb)
-/// is 0 at every one of them; under `EntityLight::Own` its mean over them is over 0 in each
-/// channel and fewer than half of them read 0 (a pixel's draw is random and may find no
-/// candidate: 87 of 2718 on lavapipe at the commit; under `World` all of them read 0, so a
-/// half separates the two modes with room either side).
+/// is 0 at every one of them.
 #[test]
 fn an_entity_reads_the_baked_light_of_the_world_face_behind_it() {
-    assert_eq!(
-        svet_render::settings::Lighting::default().entity_light,
-        svet_render::EntityLight::World
-    );
     let (mut t, red) = table();
     let glow = t.push(Material {
         albedo: [0.0; 3],
@@ -961,10 +953,6 @@ fn an_entity_reads_the_baked_light_of_the_world_face_behind_it() {
         return;
     };
     rig.frame.set_lighting(support::lights::box_lighting());
-    assert_eq!(
-        rig.frame.lighting().entity_light,
-        svet_render::EntityLight::World
-    );
     rig.bake(&support::bake::test_counts(64));
     let cells = rig.cells();
     let cube = block([8; 3], red, 1);
@@ -1024,34 +1012,6 @@ fn an_entity_reads_the_baked_light_of_the_world_face_behind_it() {
         rig.step(&camera);
         assert!(rig.accum() == first, "frame {n} against frame 1");
     }
-
-    rig.frame.set_lighting(svet_render::settings::Lighting {
-        entity_light: svet_render::EntityLight::Own,
-        ..rig.frame.lighting()
-    });
-    rig.step(&camera);
-    let own = svet_render::debug::read_float(
-        &rig.device,
-        &rig.queue,
-        svet_render::debug::irradiance(&rig.frame),
-    );
-    let dark = top
-        .iter()
-        .filter(|&&(i, _)| own[i][..3].iter().any(|&c| c <= 0.0))
-        .count();
-    let mean: [f32; 3] = std::array::from_fn(|k| {
-        top.iter().map(|&(i, _)| own[i][k]).sum::<f32>() / top.len() as f32
-    });
-    println!(
-        "under own: {dark} of {} top-face pixels drew no light, mean {mean:?}",
-        top.len()
-    );
-    assert!(mean.iter().all(|&c| c > 0.0), "under own: mean {mean:?}");
-    assert!(
-        2 * dark < top.len(),
-        "under own {dark} of {} top-face pixels drew no light",
-        top.len()
-    );
 }
 
 // ---- Phase 4: motion ----

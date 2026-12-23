@@ -5,10 +5,7 @@ use crate::run::hud_feed::SAMPLES;
 use crate::{LookPreset, percentile};
 use svet_render::debug::StepHistogram;
 use svet_render::{
-    FRAME_PASSES, GpuWorld,
-    debug::BELT_CHUNK_BYTES,
-    hud::HudColor,
-    settings::{LookSettings, ShadowWalk},
+    FRAME_PASSES, GpuWorld, debug::BELT_CHUNK_BYTES, hud::HudColor, settings::LookSettings,
 };
 
 /// The probe volume's bytes inside `Frame::frame_bytes`, by part.
@@ -92,16 +89,15 @@ pub(crate) fn belt_line(mirror: &GpuWorld) -> String {
 }
 
 /// The steps view's reading of the lamp shadow rays, from the light pass's counters (one
-/// texel per hit, alpha 1): `shadow rays (full walk, 1 234 567 rays): steps mean 8.12, loads
+/// texel per hit, alpha 1): `shadow rays (coarse walk, 1 234 567 rays): steps mean 8.12, loads
 /// mean 20.31, p99 64, pool reads mean 3.10`.
-pub(crate) fn shadow_steps_line(texels: &[[f32; 4]], walk: ShadowWalk) -> String {
+pub(crate) fn shadow_steps_line(texels: &[[f32; 4]]) -> String {
     let rays: Vec<&[f32; 4]> = texels.iter().filter(|t| t[3] > 0.5).collect();
     let n = rays.len().max(1) as f64;
     let mean = |k: usize| rays.iter().map(|t| f64::from(t[k])).sum::<f64>() / n;
     let mut loads: Vec<f64> = rays.iter().map(|t| f64::from(t[1])).collect();
     format!(
-        "shadow rays ({} walk, {} pixels cast, {:.3} a casting pixel): steps mean {:.2}, loads mean {:.2}, p99 {:.0}, pool reads mean {:.2}",
-        walk.name(),
+        "shadow rays (coarse walk, {} pixels cast, {:.3} a casting pixel): steps mean {:.2}, loads mean {:.2}, p99 {:.0}, pool reads mean {:.2}",
         rays.len(),
         mean(3),
         mean(0),
@@ -131,11 +127,10 @@ pub(crate) fn key_ray_steps(texels: &[[f32; 4]]) -> Option<(usize, [f64; 4])> {
 /// The steps view's reading of the key light's shadow ray ([`key_ray_steps`]): `key light ray
 /// (coarse walk, 1 234 567 pixels cast): steps mean 8.12, p99 64, loads mean 20.31, pool reads
 /// mean 3.10`, or `key light ray: none cast`.
-pub(crate) fn key_steps_line(texels: &[[f32; 4]], walk: ShadowWalk) -> String {
+pub(crate) fn key_steps_line(texels: &[[f32; 4]]) -> String {
     match key_ray_steps(texels) {
         Some((n, [mean, p99, loads, pool])) => format!(
-            "key light ray ({} walk, {n} pixels cast): steps mean {mean:.2}, p99 {p99:.0}, loads mean {loads:.2}, pool reads mean {pool:.2}",
-            walk.name()
+            "key light ray (coarse walk, {n} pixels cast): steps mean {mean:.2}, p99 {p99:.0}, loads mean {loads:.2}, pool reads mean {pool:.2}"
         ),
         None => "key light ray: none cast".to_owned(),
     }

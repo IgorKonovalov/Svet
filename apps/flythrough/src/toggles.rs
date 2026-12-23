@@ -680,19 +680,11 @@ fn step_queue_angle(m: &mut Modes, d: i32) {
 
 /// The toggle table: every key of the fly-through that switches a mode.
 pub static TOGGLES: &[Toggle] = &[
-    lighting!("shadow walk", ShadowWalk, |m| format!(
-        "shadow walk {}",
-        m.lighting.shadow_walk.name()
-    )),
     lighting!("filter iterations", Atrous, |m| {
         let mut out = String::new();
         m.write_filter_count(&mut out);
         out
     }),
-    lighting!("history", History, |m| format!(
-        "history {}",
-        m.lighting.history.name()
-    )),
     lighting!(F7, "lamp", Lamp, |m| format!(
         "lamp {}",
         on(m.lighting.lamp)
@@ -706,24 +698,8 @@ pub static TOGGLES: &[Toggle] = &[
         "exposure {}",
         m.exposure_mode()
     )),
-    lighting!("store read", StoreRead, |m| format!(
-        "store read {}",
-        m.lighting.store_read.name()
-    )),
-    lighting!("light weights", LightWeights, |m| format!(
-        "weights {}",
-        m.lighting.light_weights.name()
-    )),
     media!("aerial", Lighting, |m| m.aerial_word(), |m, _| m.aerial ^=
         true),
-    lighting!("young filter", YoungFilter, |m| format!(
-        "young {}",
-        m.lighting.young_filter.name()
-    )),
-    lighting!("entity light", EntityLight, |m| format!(
-        "entity light {}",
-        m.lighting.entity_light.name()
-    )),
     Toggle {
         press: Press::Menu,
         name: "look",
@@ -1002,17 +978,6 @@ pub static TOGGLES: &[Toggle] = &[
         get: |m| format!("shadow ray {}", on(m.shadow_ray)),
         flip: |m, _| m.shadow_ray = !m.shadow_ray,
     },
-    diag!(
-        "sky normal",
-        |m| format!("sky normal {}", m.lighting.sky_normal.name()),
-        |m| {
-            use svet_render::settings::SkyNormal;
-            m.lighting.sky_normal = match m.lighting.sky_normal {
-                SkyNormal::Smoothed => SkyNormal::Face,
-                SkyNormal::Face => SkyNormal::Smoothed,
-            };
-        }
-    ),
     diag!(
         "filter",
         |m| format!("filter {}", on(m.lighting.filter)),

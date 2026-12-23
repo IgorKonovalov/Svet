@@ -289,10 +289,9 @@ fn the_aliasing_toggles_show_in_the_banner() {
         hud::aliasing_row(
             &run.modes.upscaler,
             "far normal 4..8",
-            &run.modes,
             run.modes.pan.as_ref()
         ),
-        "upscaler fsr2, scale 1.5, sharpen 0.5; far normal 4..8; store read normal, weights face; pan 1.1 deg/s"
+        "upscaler fsr2, scale 1.5, sharpen 0.5; far normal 4..8; pan 1.1 deg/s"
     );
     let knobs = parse_args_from(argv(&["--jitter-phases", "8", "--dither", "on"]))
         .expect("the candidate knobs parse");
@@ -325,19 +324,11 @@ fn the_aliasing_toggles_show_in_the_banner() {
 }
 
 /// The fly-through starts in the owner's picks of Plan 0061 Phase 4 and Plan 0098 (ADR-0082):
-/// far normal `[4, 8]`,
-/// the store read by the shading normal, the light's filters weighed by face; the start
-/// banner's mode rows and the aliasing row name all three.
+/// far normal `[4, 8]`; the start banner's mode rows and the aliasing row name it.
 #[test]
 fn the_default_look_is_the_windows_pick() {
-    use svet_render::settings::{LightWeights, StoreRead};
     assert_eq!(LookPreset::DEFAULT.far_normal, [4.0, 8.0]);
     let d = parse_args_from(argv(&[])).expect("parses");
-    let l = d.start_lighting();
-    assert_eq!(
-        (l.store_read, l.light_weights),
-        (StoreRead::Normal, LightWeights::Face)
-    );
     assert_eq!(d.start_look().far_normal, [4.0, 8.0]);
     let banner = d
         .start_modes(0.0)
@@ -349,7 +340,7 @@ fn the_default_look_is_the_windows_pick() {
         [
             "look face, far normal 4..8",
             "source cave, ore three, 5 % beacons",
-            "beacon lights 0, store read normal"
+            "beacon lights 0, lamp off"
         ]
     );
     let run = bare_run(carved_rock());
@@ -357,79 +348,10 @@ fn the_default_look_is_the_windows_pick() {
         hud::aliasing_row(
             &run.modes.upscaler,
             &LookPreset::far_normal_words(run.modes.look.normal_mode, run.modes.look.far_normal),
-            &run.modes,
             None
         ),
-        "upscaler off, scale 1; far normal 4..8; store read normal, weights face; no pan"
+        "upscaler off, scale 1; far normal 4..8; no pan"
     );
-}
-
-/// `--store-read` parses its two modes and refuses anything else;
-/// `Comma` and `Semicolon` change the banner's text and the aliasing row's to each mode.
-#[test]
-fn the_store_read_toggle_shows_in_the_banner() {
-    use svet_render::settings::{LightWeights, StoreRead};
-    for m in ["face", "normal"] {
-        let a = parse_args_from(argv(&["--store-read", m])).expect("a mode parses");
-        assert_eq!(a.start_lighting().store_read.name(), m);
-    }
-    for bad in ["x", "Face", ""] {
-        assert_eq!(
-            parse_args_from(argv(&["--store-read", bad]))
-                .err()
-                .as_deref(),
-            Some(format!("--store-read takes face or normal, not {bad}").as_str()),
-            "--store-read {bad}"
-        );
-    }
-    let d = parse_args_from(argv(&[])).expect("parses");
-    assert_eq!(
-        (
-            d.start_lighting().store_read,
-            d.start_lighting().light_weights
-        ),
-        (StoreRead::Normal, LightWeights::Face)
-    );
-    let mut run = bare_run(carved_rock());
-    run.modes.upscaler = hud::UpscalerBanner::new(hud::UpscalerMode::Fsr2, "1.5");
-    let press = |run: &mut Run, key: &str| {
-        enter(run, key);
-        let row = hud::aliasing_row(&run.modes.upscaler, "far normal 2..6", &run.modes, None);
-        (run.banner().expect("a press shows the banner"), row)
-    };
-    for (key, banner_word, row_words) in [
-        (
-            "store read",
-            "store read face",
-            "store read face, weights face",
-        ),
-        (
-            "light weights",
-            "weights normal",
-            "store read face, weights normal",
-        ),
-        (
-            "store read",
-            "store read normal",
-            "store read normal, weights normal",
-        ),
-        (
-            "light weights",
-            "weights face",
-            "store read normal, weights face",
-        ),
-    ] {
-        let (banner, row) = press(&mut run, key);
-        assert!(
-            banner.replace('\n', " ").contains(banner_word),
-            "{key:?}: {banner}"
-        );
-        assert_eq!(
-            row,
-            format!("upscaler fsr2, scale 1.5, sharpen 0.5; far normal 2..6; {row_words}; no pan"),
-            "{key:?}"
-        );
-    }
 }
 
 /// `--queue-order` parses `score` and `distance` and refuses the rest, `--queue-weights` `A,R`

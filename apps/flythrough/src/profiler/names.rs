@@ -743,7 +743,6 @@ pub const NAMES: &[Name] = &[
         Gpu,
         "the primary rays marched through the world to their hits",
     ),
-    scope("gpu:gradient", Gpu, "the hits' normals and depth gradients"),
     scope("gpu:light", Gpu, "direct light and shadow rays at the hits"),
     scope("gpu:temporal", Gpu, "the light accumulated over frames"),
     scope("gpu:atrous", Gpu, "the a-trous denoise of the light"),

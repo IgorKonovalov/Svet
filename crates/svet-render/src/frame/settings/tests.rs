@@ -12,14 +12,11 @@ fn the_internal_size_rounds_the_output_over_the_scale() {
     }
 }
 
-/// Plan 0086 Phase 17: the sky term reads the smoothed normal by default, with no bounce.
+/// Plan 0086 Phase 17: the sky term has no bounce by default.
 #[test]
-fn the_sky_term_defaults_to_the_smoothed_normal() {
+fn the_sky_term_defaults_to_no_bounce() {
     let l = super::Lighting::default();
-    assert_eq!(
-        (l.sky_normal, l.sky_bounce),
-        (super::SkyNormal::Smoothed, 0.0)
-    );
+    assert_eq!(l.sky_bounce, 0.0);
 }
 
 /// Plan 0086 Phase 25 (the 86d window's state): the key light's visibility mean holds 256

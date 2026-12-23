@@ -106,6 +106,6 @@ test("the_repository_is_within_its_caps_and_every_counter_reads_something", () =
   // Floors, not the counts: a counter that lost its source reads near zero.
   assert.ok(got["flythrough flags"] >= 100, `${got["flythrough flags"]} flags`);
   assert.ok(got["render settings rows"] >= 50, `${got["render settings rows"]} rows`);
-  assert.ok(got["Lighting fields"] >= 20, `${got["Lighting fields"]} Lighting fields`);
+  assert.ok(got["Lighting fields"] >= 10, `${got["Lighting fields"]} Lighting fields`);
   assert.ok(got["AutoExposure fields"] >= 10, `${got["AutoExposure fields"]} AutoExposure fields`);
 });

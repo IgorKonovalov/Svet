@@ -180,11 +180,11 @@ Run `flythrough --help` for the complete list of flags, valid values and default
 | Session | Save/replay logs and native vs Wasm logic host | `--save`, `--replay`, `--logic` |
 | World | Scene source, spawns, terrain, trees, woods, far field, castle | `--source`, `--level`, `--spawn`, `--shot`, `--trees`, `--woods`, `--far-field`, `--castle`, `--sky`, `--time`, `--moon-phase`, `--day-length` |
 | Look | Upscaler, render scale, look preset, bloom, water reflections, aerial/mist, voxel colour | `--upscaler`, `--internal-scale`, `--jitter-phases`, `--look`, `--bloom`, `--water-reflection`, `--aerial`, `--mist`, `--voxel-color` |
-| Lighting | Headlamp, shadows, entities, `.rig`/`.vox`/materials reload, exposure | `--lamp`, `--entity-light`, `--entity-sun-shadow`, `--entities`, `--model`, `--clip`, `--materials`, `--vox`, `--watch-shaders`, `--exposure` |
+| Lighting | Headlamp, shadows, entities, `.rig`/`.vox`/materials reload, exposure | `--lamp`, `--entity-sun-shadow`, `--entities`, `--model`, `--clip`, `--materials`, `--vox`, `--watch-shaders`, `--exposure` |
 | Light store and queue | Bake slice, bake thread, store capacity, pre-roll, settled start | `--bake-slice`, `--bake-thread`, `--settled-start`, `--pre-roll`, `--mirror-pack` |
 | Audio | Sound device, acoustic profile, room mix | `--audio`, `--acoustics`, `--audio-mix` |
 | Loading | Loading screen and initial wait | `--loading-screen` |
-| Render settings | Direct overrides of `RenderSettings` fields | `--profile`, `--shadow-walk`, `--filter`, `--penumbra`, `--key-cover` |
+| Render settings | Direct overrides of `RenderSettings` fields | `--profile`, `--filter` |
 | Inspector | Loopback control socket for agents and `svet-editor` | `--inspect [ADDR]` |
 | Diagnostics | Targeted headless readings and debug overlays | `--view`, `--cutaway`, `--far-read`, `--mode-text` |
 
@@ -218,8 +218,6 @@ cargo run --release -p flythrough -- --headless --source ruins --path ruins-cany
 Key lighting defaults (run `flythrough --help` for every lighting and light-queue flag):
 
 - `--lamp off` (`--lamp-kelvin 3500`, `--lamp-bounce on`): headlamp starts off; `F7` toggles it.
-- `--entity-light world`: an entity takes its emissive lighting from surrounding baked world faces
-  (`own` samples emitters directly).
 - `--entity-sun-shadow hard`: entities cast hard sun/moon shadows onto world faces (`O` toggles).
 - `--exposure auto` (`--exposure-comp 0`): adaptive eye exposure by default; pass a number for
   fixed exposure.

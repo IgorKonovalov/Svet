@@ -163,7 +163,7 @@ impl SlopeRig {
             altitude_zero_z: FLOOR as f32,
             ..Sky::uniform(1.0)
         };
-        let mut baked = frame(&device, &queue, VIEW, ShadowWalk::Full);
+        let mut baked = frame(&device, &queue, VIEW);
         baked.set_lighting(Lighting {
             sky_rays: 1,
             ..baked.lighting()
@@ -182,7 +182,7 @@ impl SlopeRig {
         // The light pass draws a sky sample only where the temporal pass takes a light
         // history (shade.wgsl's `sky_sample_read`): the far rest's history on and the far
         // normal's weight 1 at every pixel.
-        let mut rays = frame(&device, &queue, VIEW, ShadowWalk::Full);
+        let mut rays = frame(&device, &queue, VIEW);
         rays.set_look(svet_render::settings::LookSettings {
             far_normal: [1000.0, 2000.0],
             ..rays.look()

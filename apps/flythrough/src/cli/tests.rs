@@ -24,7 +24,7 @@ mod threads;
 
 use svet_render::GpuWorldConfig;
 use svet_render::exposure::{AutoExposure, Exposure, Metering};
-use svet_render::settings::{HistoryKill, NormalMode, RenderScale, ShadowWalk};
+use svet_render::settings::{NormalMode, RenderScale};
 use svet_render::settings::{SHADOW_ABSORB, SHADOW_AS_BRICK, SHADOW_SIGMA_SHIFT};
 
 /// `--pace` takes `free` (no frame callback), the default, and `compositor`; another word
@@ -612,17 +612,7 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
     ])
     .unwrap();
     assert!(!a.light.emissive_ore && !a.light.lamp() && !a.light.filter && !a.light.lamp_bounce);
-    let a = parse(&[
-        "--shadow-walk",
-        "coarse",
-        "--history",
-        "gradient",
-        "--light-radius",
-        "6",
-    ])
-    .unwrap();
-    assert_eq!(a.light.shadow_walk, ShadowWalk::Coarse);
-    assert_eq!(a.light.history, HistoryKill::Gradient);
+    let a = parse(&["--light-radius", "6"]).unwrap();
     assert_eq!(a.light.radius(), 6);
     let d = parse(&[]).unwrap();
     assert!(d.light.emissive_ore && !d.light.lamp() && d.light.filter && d.light.lamp_bounce);
@@ -638,31 +628,24 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
             .probe_spacing,
         8
     );
-    assert_eq!(
-        (d.light.shadow_walk, d.light.history, d.light.radius()),
-        (ShadowWalk::Coarse, HistoryKill::Edits, 4)
-    );
+    assert_eq!(d.light.radius(), 4);
     // The line the fly-through prints at the start with no lighting flags, and under the table.
     assert_eq!(
         d.start_modes(0.0).line(),
-        "source cave, ore three, 5 % beacons, beacon lights 0, store read normal, weights face, shadow walk coarse, history edits, lamp off, lamp bounce on at 64 rays 1/8, probes 16, filter 4, young luma, entity light world, ore pulse off, exposure auto eye +0.00 EV"
+        "source cave, ore three, 5 % beacons, beacon lights 0, lamp off, lamp bounce on at 64 rays 1/8, probes 16, filter 4, ore pulse off, exposure auto eye +0.00 EV"
     );
-    // The young filter starts at luma.
-    assert_eq!(
-        d.start_lighting().young_filter,
-        svet_render::settings::YoungFilter::Luma
-    );
-    assert_eq!(
-        parse(&["--entity-light", "own"])
-            .unwrap()
-            .start_lighting()
-            .entity_light,
-        svet_render::EntityLight::Own
-    );
-    assert_eq!(
-        d.start_lighting().entity_light,
-        svet_render::EntityLight::World
-    );
+    for (flag, val) in [
+        ("--shadow-walk", "full"),
+        ("--store-read", "face"),
+        ("--history", "gradient"),
+        ("--entity-light", "own"),
+        ("--sky-normal", "face"),
+    ] {
+        assert!(
+            parse(&[flag, val]).is_err(),
+            "retired flag {flag} must be rejected"
+        );
+    }
     for (flag, err) in [
         ("--emissive-ore", "--emissive-ore takes on or off, not x"),
         ("--lamp", "--lamp takes on or off, not x"),
@@ -673,9 +656,6 @@ fn lighting_flags_parse_and_refuse_unknown_values() {
             "--probe-spacing takes 4 to 64 voxels, not x",
         ),
         ("--filter", "--filter takes on or off, not x"),
-        ("--shadow-walk", "--shadow-walk takes full or coarse, not x"),
-        ("--history", "--history takes edits or gradient, not x"),
-        ("--entity-light", "--entity-light takes own or world, not x"),
         (
             "--light-radius",
             "--light-radius takes 0 to 64 chunks, not x",
@@ -962,13 +942,6 @@ fn the_start_lighting_is_the_shared_default_lighting() {
         base
     );
     assert!(!start.lamp && start.lamp_bounce);
-    assert_eq!(
-        (start.store_read, start.light_weights),
-        (
-            svet_render::settings::StoreRead::Normal,
-            svet_render::settings::LightWeights::Face
-        )
-    );
 }
 
 /// `--entities N` sets the walkers' ring (none by default); a word that is not a count is

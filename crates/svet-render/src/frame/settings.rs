@@ -168,13 +168,6 @@ pub(crate) const LIGHTING_LAMP: u32 = 1;
 /// passes take their lamp-off skips.
 pub(crate) const LIGHTING_DIRECT: u32 = 1 << 2;
 
-/// `Params::lighting` bit: shadow rays take the coarse walk ([`ShadowWalk::Coarse`]).
-pub(crate) const LIGHTING_COARSE_SHADOW: u32 = 1 << 1;
-
-/// `Params::lighting` bit: the temporal pass also shortens history by A-SVGF's gradient
-/// ([`History::Gradient`]).
-pub(crate) const LIGHTING_GRADIENT: u32 = 1 << 3;
-
 /// [`Lighting::probe_freeze`] by default: where a running mean's noise, `1 / n`, roughly
 /// equals hysteresis 0.97's steady noise, `0.03 / 1.97`.
 pub(crate) const DEFAULT_PROBE_FREEZE: u32 = 64;
@@ -189,11 +182,10 @@ pub(crate) const EMISSION_CHANGE_FRAMES: u32 = 11;
 pub(crate) const LIGHTING_EMISSION_CHANGED: u32 = 1 << 8;
 
 /// `Params::lighting` bit: the list of lights changed since the last encode with history (a
-/// list light added, removed or changed; the lamp's switch, a parameter, or the walk its
-/// shadow rays take): the temporal pass takes this frame's direct part as it is, the way an
-/// edit box resets a pixel (ADR-0018, ADR-0044), and keeps the emissive part's history. The
-/// light pass's estimate of each light carries no sampling noise (one point light, one shadow
-/// ray), so the reset adds none.
+/// list light added, removed or changed; the lamp's switch or a parameter): the temporal pass
+/// takes this frame's direct part as it is, the way an edit box resets a pixel (ADR-0018,
+/// ADR-0044), and keeps the emissive part's history. The light pass's estimate of each light
+/// carries no sampling noise (one point light, one shadow ray), so the reset adds none.
 pub(crate) const LIGHTING_LIGHTS_CHANGED: u32 = 1 << 9;
 
 /// `Params::lighting` bit: the sky jumped since the last encode with history (Plan 0032's
@@ -214,21 +206,6 @@ pub(crate) const LIGHTING_INDIRECT: u32 = 1 << 12;
 /// `Params::lighting` bit: the exposure is automatic ([`Exposure::Auto`]): the frame's is the
 /// exposure state's `current`.
 pub(crate) const LIGHTING_AUTO_EXPOSURE: u32 = 1 << 13;
-
-/// `Params::lighting` bit: a cube face's stored part is read by its shading normal
-/// ([`StoreRead::Normal`], ADR-0049).
-pub(crate) const LIGHTING_STORE_BY_NORMAL: u32 = 1 << 14;
-
-/// `Params::lighting` bit: the a-trous edge weights compare the taps' face normals ([`LightWeights::Face`], ADR-0049).
-pub(crate) const LIGHTING_FACE_WEIGHTS: u32 = 1 << 15;
-
-/// `Params::lighting` bit: the a-trous filter drops its luminance weight at a pixel younger
-/// than the variance pass's age line ([`YoungFilter::Edges`]).
-pub(crate) const LIGHTING_YOUNG_EDGES: u32 = 1 << 4;
-
-/// `Params::lighting` bit: an entity hit's emissive part is the store's at the world faces
-/// around it ([`EntityLight::World`]).
-pub(crate) const LIGHTING_ENTITY_WORLD: u32 = 1 << 7;
 
 /// `Params::lighting` bit, a reading hook ([`LightHooks::key_off`]): the light pass adds no key
 /// light sample, so the direct part's sky term is the sky rays' alone.
@@ -311,12 +288,9 @@ pub(crate) const LIGHTING_HOOK_NO_FADE: u32 = 1 << 28;
 pub(crate) const LIGHTING_HOOK_POOL: u32 = 1 << 29;
 
 /// `Params::lighting` bit, a reading hook ([`LightHooks::seed_stale_f`]): a reset pair seeded from
-/// a stale record counts FADE_F samples instead of SEED_AGE (temporal.wgsl).
+/// a stale record counts FADE_F samples instead of SEED_AGE (temporal.wgsl). Bits 1, 3, 4, 7, 11,
+/// 14, 15, 22, 24, 26 and 31 are free.
 pub(crate) const LIGHTING_HOOK_SEED_STALE_F: u32 = 1 << 30;
-
-/// `Params::lighting` bit: a cube face's baked sky term reads its visibilities by the 27-count
-/// gradient's normal at every distance ([`SkyNormal::Smoothed`]). Bits 11, 22, 26 and 31 are free.
-pub(crate) const LIGHTING_SKY_SMOOTHED: u32 = 1 << 24;
 
 /// `Params::flags` bit: trace the shadow ray.
 pub(crate) const FLAG_SHADOWS: u32 = 1;
@@ -423,8 +397,8 @@ impl ViewMode {
         Self::ALL[(i + 1) % Self::ALL.len()]
     }
 
-    /// Whether the frame lights this view as the shaded one: the light, probe, filter,
-    /// gradient and meter passes run.
+    /// Whether the frame lights this view as the shaded one: the light, probe, filter and meter
+    /// passes run.
     pub fn shades(self) -> bool {
         self == Self::Shaded
     }
@@ -509,112 +483,6 @@ pub enum ToneMap {
     Identity,
 }
 
-/// The walk a shadow ray takes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ShadowWalk {
-    /// Every voxel, as the primary ray.
-    Full,
-    /// Any 2^3 block of the opaque masks with a set bit is solid: chunk bits, brick bits and
-    /// one mask line per brick, never a voxel or the pool. The first and last 3.5 voxels of
-    /// the ray take the full walk. The default.
-    #[default]
-    Coarse,
-}
-
-named_enum!(ShadowWalk {
-    Full => "full",
-    Coarse => "coarse",
-});
-
-/// How a cube face's hit reads its emissive part from the store (ADR-0049).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum StoreRead {
-    /// The face's own direction value, the same at every pixel of the face. The default.
-    #[default]
-    Face,
-    /// Where the shading normal leaves the face normal (the far normal's band, or a whole-frame
-    /// normal look), the mix of the cell's direction values by the normal's squared components,
-    /// over the directions that hold a value, renormalised; the face's own read where none
-    /// does. Where the shading normal is the face normal it is [`StoreRead::Face`] to the bit.
-    Normal,
-}
-
-named_enum!(StoreRead {
-    Face => "face",
-    Normal => "normal",
-});
-
-/// The normal the light's filter compares between two hits: the a-trous edge weight
-/// (`max(n.n', 0)^128`). The plane term keeps the shading normal under both.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LightWeights {
-    /// The hit record's shading normal. The default.
-    #[default]
-    Normal,
-    /// A cube-face hit's face normal, facing the eye; a hit with no face axis keeps its
-    /// shading normal. Where the shading normal is the face normal it is
-    /// [`LightWeights::Normal`] to the bit.
-    Face,
-}
-
-named_enum!(LightWeights {
-    Normal => "normal",
-    Face => "face",
-});
-
-/// How the a-trous filter weighs a pixel's taps while its history is short: younger than the
-/// variance pass's age line (4 frames), where the temporal pass found no history for it (a
-/// disocclusion, an edit box, a fresh frame).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum YoungFilter {
-    /// The same weights as an old pixel: plane, normal and luminance. The default.
-    #[default]
-    Luma,
-    /// The plane and normal weights only: the luminance weight is 1 at a young pixel, so its
-    /// few samples average over the surface around it, a shadow's edge included.
-    Edges,
-}
-
-named_enum!(YoungFilter {
-    Luma => "luma",
-    Edges => "edges",
-});
-
-/// Where an entity hit's emissive light (its fallback: the light no list light gives it) comes
-/// from (ADR-0050).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum EntityLight {
-    /// Its own per-frame sample of the emitter candidates, a running mean over the pixel's
-    /// history.
-    Own,
-    /// The baked store, read as a cube face reads it, at the cell of the voxel just behind the
-    /// hit along its shading normal's dominant axis, mixed by that normal: the light the world
-    /// faces around it facing the same way hold. No sample and no random stream. The default.
-    #[default]
-    World,
-}
-
-named_enum!(EntityLight {
-    Own => "own",
-    World => "world",
-});
-
-/// What kills the temporal pass's history.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum HistoryKill {
-    /// The frame's edit boxes alone.
-    #[default]
-    Edits,
-    /// The edit boxes and A-SVGF's gradient: where re-shading last frame's sample with this
-    /// frame's lights changes it, accumulation shortens.
-    Gradient,
-}
-
-named_enum!(HistoryKill {
-    Edits => "edits",
-    Gradient => "gradient",
-});
-
 /// The ratio of the output size to the internal size the frame renders at, on each edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RenderScale {
@@ -659,12 +527,9 @@ pub struct Lighting {
     /// The headlamp lights the frame; off leaves emissive light alone.
     pub lamp: bool,
     /// Emissive candidates the light pass resamples per pixel; 0 turns emissive light off.
-    /// The bake draws them for each sample; in a frame only a hit that draws its own emissive
-    /// sample does (an entity under [`EntityLight::Own`], a hit that reads no store). The
-    /// question it answers: how many candidates does a steady emissive value take?
+    /// The bake draws them for each sample; in a frame only a hit that reads no store draws its
+    /// own emissive sample.
     pub candidates: u32,
-    /// The walk a shadow ray takes.
-    pub shadow_walk: ShadowWalk,
     /// The a-trous filter runs over the direct part (and a fallback hit's emissive part); off,
     /// the composite shows the temporal pass's accumulation unfiltered (a cube face's emissive
     /// part the store's value, which the light pass's irradiance does not hold).
@@ -673,10 +538,6 @@ pub struct Lighting {
     /// turn, clamped to 1 ..= `ATROUS_ITERATIONS` (default 4); the composite reads the
     /// target the last one wrote.
     pub atrous_iterations: u32,
-    /// What kills the temporal pass's history ([`HistoryKill`]; default `Edits`). Read where
-    /// the history is kept, the far rest. The question it answers: does a light that changes
-    /// at the far rest need the gradient's cut, or is the blend's lag not seen there?
-    pub history: HistoryKill,
     /// The lamp's bounce from the probe volume (ADR-0043's lamp channel over ADR-0023's
     /// volume): with the lamp on, the probes within [`Lighting::lamp_reach`] of it trace the
     /// headlamp's light and the gather adds their irradiance, in the shaded view outside the
@@ -704,20 +565,11 @@ pub struct Lighting {
     /// ([`LightStoreMut::bake_until`], [`LightStoreMut::start_bake_queue`]); a minimal one until then, which
     /// holds no light.
     pub bake_pool_bytes: u64,
-    /// How a cube face reads the store ([`StoreRead`]; default `Face`).
-    pub store_read: StoreRead,
     /// A list light reaches `sqrt(intensity / light_floor)` voxels, its term windowed by `(1 -
     /// (d / r)^4)^2` inside and no shadow ray cast beyond (ADR-0044; default 0.1). 0 or less is
     /// no reach: the window is 1 and no light is culled. The headlamp's slot ignores it: the
     /// lamp has no reach.
     pub light_floor: f32,
-    /// The normal the light's filter compares ([`LightWeights`]; default
-    /// `Normal`).
-    pub light_weights: LightWeights,
-    /// The a-trous weights at a young pixel ([`YoungFilter`]; default `Luma`).
-    pub young_filter: YoungFilter,
-    /// Where an entity hit's emissive light comes from ([`EntityLight`]; default `World`).
-    pub entity_light: EntityLight,
     /// Cosine-weighted sky rays a lighting pixel casts while a sky is set where its face holds
     /// no fresh baked sky visibility (ADR-0070), 0 (none: bake only) to [`MAX_SKY_RAYS`]
     /// (default `DEFAULT_SKY_RAYS`): the share that reaches the sky above the horizon feeds
@@ -745,9 +597,6 @@ pub struct Lighting {
     /// a nearer pixel does (ADR-0113). The question it answers: does the far rest need the
     /// history with no spatial filter on its stored light?
     pub light_history_far: bool,
-    /// The normal a cube face's baked sky term reads its visibilities by ([`SkyNormal`];
-    /// default `Smoothed`).
-    pub sky_normal: SkyNormal,
     /// The baked sky term's bounce floor `b`, 0 to 1 (default 0): the visibility is `(1 - b)
     /// v(n) + b m`, `m` the face's cell's six direction visibilities' mean weighted `(1 +
     /// n.d) / 2` over those it holds (a crude bounce from the brick's neighbourhood, one more
@@ -790,25 +639,18 @@ impl Default for Lighting {
             tone_map: ToneMap::default(),
             lamp: true,
             candidates: 8,
-            shadow_walk: ShadowWalk::default(),
             filter: true,
             atrous_iterations: ATROUS_ITERATIONS as u32,
-            history: HistoryKill::default(),
             lamp_bounce: false,
             probe_freeze: DEFAULT_PROBE_FREEZE,
             lamp_reach: crate::probes::LAMP_REACH,
             probe_move_blend: crate::probes::DEFAULT_H_MOVE,
             bake_pool_bytes: crate::bake::DEFAULT_BAKE_POOL_BYTES,
-            store_read: StoreRead::Face,
-            light_weights: LightWeights::Normal,
-            young_filter: YoungFilter::Luma,
-            entity_light: EntityLight::World,
             light_floor: DEFAULT_LIGHT_FLOOR,
             sky_rays: DEFAULT_SKY_RAYS,
             sky_history: DEFAULT_SKY_HISTORY,
             key_history: DEFAULT_KEY_HISTORY,
             light_history_far: false,
-            sky_normal: SkyNormal::Smoothed,
             sky_bounce: 0.0,
             column_wait: false,
             entity_sun_shadow: EntitySunShadow::Hard,
@@ -841,17 +683,7 @@ impl Lighting {
         } else {
             0
         }) | if self.lamp { LIGHTING_LAMP } else { 0 }
-            | if self.shadow_walk == ShadowWalk::Coarse {
-                LIGHTING_COARSE_SHADOW
-            } else {
-                0
-            }
             | if self.filter { 0 } else { LIGHTING_FILTER_OFF }
-            | if self.history == HistoryKill::Gradient {
-                LIGHTING_GRADIENT
-            } else {
-                0
-            }
             | if self.lamp_bounce {
                 LIGHTING_INDIRECT
             } else {
@@ -859,31 +691,6 @@ impl Lighting {
             }
             | if matches!(self.exposure, Exposure::Auto(_)) {
                 LIGHTING_AUTO_EXPOSURE
-            } else {
-                0
-            }
-            | if self.store_read == StoreRead::Normal {
-                LIGHTING_STORE_BY_NORMAL
-            } else {
-                0
-            }
-            | if self.light_weights == LightWeights::Face {
-                LIGHTING_FACE_WEIGHTS
-            } else {
-                0
-            }
-            | if self.young_filter == YoungFilter::Edges {
-                LIGHTING_YOUNG_EDGES
-            } else {
-                0
-            }
-            | if self.entity_light == EntityLight::World {
-                LIGHTING_ENTITY_WORLD
-            } else {
-                0
-            }
-            | if self.sky_normal == SkyNormal::Smoothed {
-                LIGHTING_SKY_SMOOTHED
             } else {
                 0
             }
@@ -908,9 +715,6 @@ pub(crate) const ATROUS_ITERATIONS: usize = 4;
 
 /// Edit boxes one frame takes; one more flushes all history.
 pub(crate) const MAX_EDITS: usize = 64;
-
-/// The gradient pass's stratum edge in pixels; `STRATUM` in `gradient.wgsl`.
-pub(crate) const GRADIENT_STRATUM: u32 = 3;
 
 #[cfg(test)]
 mod tests;

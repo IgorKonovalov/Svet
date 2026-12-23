@@ -1203,10 +1203,7 @@ fn light_frame(
         lamp_bounce: args.indirect,
         filter: args.filter,
         candidates: args.candidates,
-        shadow_walk: args.shadow,
         exposure: args.exposure.unwrap_or(Exposure::Manual(scene.exposure)),
-        store_read: args.store_read,
-        light_weights: args.weights,
         ..flythrough::default_lighting()
     };
     let light = match args.light {

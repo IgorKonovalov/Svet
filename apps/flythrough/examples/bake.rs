@@ -1143,7 +1143,7 @@ fn rest_readings(args: &Args) {
     let mut log = Log::open("rest.txt");
     let names = &args.views;
     let size = args.size;
-    const LINE: [&str; 5] = ["gradient", "light", "temporal", "probes", "gather"];
+    const LINE: [&str; 4] = ["light", "temporal", "probes", "gather"];
     for view in read_views(args.hall_r2) {
         if !names.split(',').any(|n| n == view.name) {
             continue;
@@ -1386,48 +1386,19 @@ fn staircase_read(args: &Args) {
     }
 }
 
-/// `arm` of the staircase reading: (store read, far normal, look, weights).
-fn arm(
-    read: svet_render::settings::StoreRead,
-    far_normal: [f32; 2],
-    mode: svet_render::settings::NormalMode,
-    weights: svet_render::settings::LightWeights,
-) -> StairArm {
-    StairArm {
-        read,
-        weights,
-        far_normal,
-        mode,
-    }
+/// `arm` of the staircase reading: (far normal, look).
+fn arm(far_normal: [f32; 2], mode: svet_render::settings::NormalMode) -> StairArm {
+    StairArm { far_normal, mode }
 }
 
 /// Done-when 1 / 1b of the staircase reading at `size`: the far `camera`'s rock risers and
-/// treads past `line`, read on against ADR-0049's mix and read off against their face's value.
+/// treads past `line`, against ADR-0049's mix.
 fn stair_mix(log: &mut Log, rig: &mut Rig, camera: &Camera, size: [u32; 2], line: f32) {
-    use svet_render::settings::{LightWeights, NormalMode, StoreRead};
+    use svet_render::settings::NormalMode;
     let cells = rig.cells();
     let eye = camera.position.to_array();
-    let off = rig_frame(
-        rig,
-        camera,
-        arm(
-            StoreRead::Face,
-            [1.0, 2.0],
-            NormalMode::Face,
-            LightWeights::Normal,
-        ),
-    );
-    let on = rig_frame(
-        rig,
-        camera,
-        arm(
-            StoreRead::Normal,
-            [1.0, 2.0],
-            NormalMode::Face,
-            LightWeights::Normal,
-        ),
-    );
-    let (mut checked, mut bad_on, mut bad_off) = (0, 0, 0);
+    let on = rig_frame(rig, camera, arm([1.0, 2.0], NormalMode::Face));
+    let (mut checked, mut bad_on) = (0, 0);
     let (mut risers, mut treads) = (0, 0);
     let (mut vx, mut vz) = (0f64, 0f64);
     let mut worst = 0f32;
@@ -1466,9 +1437,6 @@ fn stair_mix(log: &mut Log, rig: &mut Rig, camera: &Camera, size: [u32; 2], line
             bad_on += 1;
         }
         let own = brick_value(&cells, v, face).unwrap_or([0.0; 3]);
-        if !within(rgb(off.accum[i]), own, 0.01) {
-            bad_off += 1;
-        }
         if !within(got, own, 0.01) {
             moved += 1;
         }
@@ -1483,7 +1451,7 @@ fn stair_mix(log: &mut Log, rig: &mut Rig, camera: &Camera, size: [u32; 2], line
         }
     }
     log.line(&format!(
-        "{}x{}: done-when 1: {checked} rock pixels at t >= {line}: read on, {bad_on} off the mix by over 1 % (worst {:.4}); read off, {bad_off} off their face's value; {risers} risers mean {:.4}, {treads} treads mean {:.4} (ratio {:.2})",
+        "{}x{}: done-when 1: {checked} rock pixels at t >= {line}: {bad_on} off the mix by over 1 % (worst {:.4}); {risers} risers mean {:.4}, {treads} treads mean {:.4} (ratio {:.2})",
         size[0],
         size[1],
         worst,
@@ -1501,119 +1469,33 @@ fn stair_mix(log: &mut Log, rig: &mut Rig, camera: &Camera, size: [u32; 2], line
     ));
 }
 
-/// Done-when 2 and 2b of the staircase reading at `size`: the near camera's pixels at
-/// `t <= 64` with the read on and off, the far camera with the far normal off, the smooth
-/// looks' stored parts, and the face weights against the normal's.
+/// Done-when 2 of the staircase reading at `size`: the near camera's pixels at `t <= 64` with
+/// far normal `[1, 2]` vs off, and `Gradient27` stored parts finiteness.
 fn stair_near(log: &mut Log, rig: &mut Rig, [camera, near_camera]: [&Camera; 2], size: [u32; 2]) {
-    use svet_render::settings::{LightWeights, NormalMode, StoreRead};
-    let off = rig_frame(
-        rig,
-        near_camera,
-        arm(
-            StoreRead::Face,
-            [1.0, 2.0],
-            NormalMode::Face,
-            LightWeights::Normal,
-        ),
-    );
-    let on = rig_frame(
-        rig,
-        near_camera,
-        arm(
-            StoreRead::Normal,
-            [1.0, 2.0],
-            NormalMode::Face,
-            LightWeights::Normal,
-        ),
-    );
+    use svet_render::settings::NormalMode;
+    let off = rig_frame(rig, near_camera, arm([0.0, 0.0], NormalMode::Face));
+    let on = rig_frame(rig, near_camera, arm([1.0, 2.0], NormalMode::Face));
     let near_diff = (0..on.pos.len())
         .filter(|&i| on.info[i][3] & 1 != 0 && on.pos[i][3] <= 64.0 && on.accum[i] != off.accum[i])
         .count();
     let near = (0..on.pos.len())
         .filter(|&i| on.info[i][3] & 1 != 0 && on.pos[i][3] <= 64.0)
         .count();
-    let none_off = rig_frame(
-        rig,
-        camera,
-        arm(
-            StoreRead::Face,
-            [0.0, 0.0],
-            NormalMode::Face,
-            LightWeights::Normal,
-        ),
-    );
-    let none_on = rig_frame(
-        rig,
-        camera,
-        arm(
-            StoreRead::Normal,
-            [0.0, 0.0],
-            NormalMode::Face,
-            LightWeights::Normal,
-        ),
-    );
     log.line(&format!(
-        "{}x{}: done-when 2: {near_diff} of {near} hit pixels at t <= 64 differ read on against off; far normal off, display differs in {} bytes, accumulation in {} pixels",
-        size[0],
-        size[1],
-        none_on.display.iter().zip(&none_off.display).filter(|(a, b)| a != b).count(),
-        none_on.accum.iter().zip(&none_off.accum).filter(|(a, b)| a != b).count(),
+        "{}x{}: done-when 2: {near_diff} of {near} hit pixels at t <= 64 differ far normal [1, 2] against off",
+        size[0], size[1],
     ));
-    {
-        let mode = NormalMode::Gradient27;
-        let f = rig_frame(
-            rig,
-            camera,
-            arm(StoreRead::Normal, [1.0, 2.0], mode, LightWeights::Normal),
-        );
-        let nonfinite = f
-            .accum
-            .iter()
-            .filter(|p| p.iter().any(|x| !x.is_finite()))
-            .count();
-        let face_off = rig_frame(
-            rig,
-            camera,
-            arm(StoreRead::Face, [1.0, 2.0], mode, LightWeights::Normal),
-        );
-        let moved = f
-            .accum
-            .iter()
-            .zip(&face_off.accum)
-            .filter(|(a, b)| a != b)
-            .count();
-        log.line(&format!(
-            "{}x{}: done-when 2, {mode:?}: {nonfinite} non-finite stored parts, read on moves {moved} pixels",
-            size[0], size[1]
-        ));
-    }
-    // Done-when 2b.
-    let a = rig_frame(
-        rig,
-        camera,
-        arm(
-            StoreRead::Face,
-            [0.0, 0.0],
-            NormalMode::Face,
-            LightWeights::Normal,
-        ),
-    );
-    let b = rig_frame(
-        rig,
-        camera,
-        arm(
-            StoreRead::Face,
-            [0.0, 0.0],
-            NormalMode::Face,
-            LightWeights::Face,
-        ),
-    );
+    let mode = NormalMode::Gradient27;
+    let f = rig_frame(rig, camera, arm([1.0, 2.0], mode));
+    let nonfinite = f
+        .accum
+        .iter()
+        .filter(|p| p.iter().any(|x| !x.is_finite()))
+        .count();
     log.line(&format!(
-            "{}x{}: done-when 2b: face weights against normal, far normal off: display differs in {} bytes",
-            size[0],
-            size[1],
-            a.display.iter().zip(&b.display).filter(|(x, y)| x != y).count()
-        ));
+        "{}x{}: done-when 2, {mode:?}: {nonfinite} non-finite stored parts",
+        size[0], size[1]
+    ));
 }
 
 fn rig_frame(rig: &mut Rig, camera: &Camera, arm: StairArm) -> StairFrame {

@@ -120,8 +120,6 @@ pub mod internals {
 
     /// The light pass, compiled after the walk's modules and before `emissive.wgsl`.
     pub const LIGHT_WGSL: &str = include_str!("shaders/light.wgsl");
-    /// The gradient pass, compiled after the light pass's modules.
-    pub const GRADIENT_WGSL: &str = include_str!("shaders/gradient.wgsl");
     /// The visibility pair's functions, compiled before `temporal.wgsl`.
     pub const PAIR_WGSL: &str = include_str!("shaders/pair.wgsl");
     /// The key light's column horizon (the march over the column map, read at the hit), composed
@@ -147,9 +145,9 @@ pub use camera::{Camera, View};
 pub use device::{DeviceError, DevicePreference, LimitsError, headless_device};
 pub use entities::{DisplayPose, EntityMirror, EntityUploadError, Mark, ModelHandle};
 pub use frame::{
-    EntityLight, FRAME_PASSES, Frame, FrameInput, Light, LightStore, LightStoreMut, LiquidParams,
-    MAX_LIGHTS, ModuleOverrides, PassTimer, RasterDrawn, Reloaded, SHADER_MODULES, ShaderError,
-    SunTermRun, Wave,
+    FRAME_PASSES, Frame, FrameInput, Light, LightStore, LightStoreMut, LiquidParams, MAX_LIGHTS,
+    ModuleOverrides, PassTimer, RasterDrawn, Reloaded, SHADER_MODULES, ShaderError, SunTermRun,
+    Wave,
 };
 pub use gpu_world::{
     FarStats, GpuWorld, GpuWorldConfig, GpuWorldError, ImageHook, ImageHookStats, MirrorBudget,

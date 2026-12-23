@@ -3,8 +3,8 @@
 // chain. Compiled before `temporal.wgsl`, which declares what this module reads.
 //
 // Bindings (temporal.wgsl's group 2):
-//   11  storage, read        store      the store's words
-//   16  storage, read        sky_e      the sky's irradiance by direction
+//   10  storage, read        store      the store's words
+//   15  storage, read        sky_e      the sky's irradiance by direction
 
 // The store's words and a record's layout: hitrec.wgsl's STORE_ORIGIN to TABLE_COARSE.
 
@@ -26,17 +26,30 @@ fn store_head() -> StoreHead {
     return StoreHead(params.store_origin.xyz, params.store_size.xyz, u32(params.store_origin.w));
 }
 
+// Per-pixel 1-entry cache of `store_table` (`store` and `head` are immutable across a pixel):
+// avoids repeating the chunk-table load across 2 x 2 taps, normal-mixed directions, and summaries.
+var<private> store_tbl_valid: bool = false;
+var<private> store_tbl_chunk: vec3<i32> = vec3<i32>(0);
+var<private> store_tbl_word: u32 = 0u;
+
 // Chunk `c`'s table word (world chunks): its block's first word with the TABLE_COARSE flag, 0 for
 // none or outside the window.
 fn store_table(head: StoreHead, c: vec3<i32>) -> u32 {
+    if (store_tbl_valid && all(c == store_tbl_chunk)) {
+        return store_tbl_word;
+    }
     let w = c - head.origin;
-    if (any(w < vec3<i32>(0)) || any(w >= head.size)) {
-        return 0u;
+    var word = 0u;
+    if (!any(w < vec3<i32>(0)) && !any(w >= head.size)) {
+        if (COUNT_STORE) {
+            atomicAdd(&counters[9], 1u);
+        }
+        word = store[STORE_TABLE + u32(w.x + head.size.x * (w.y + head.size.y * w.z))];
     }
-    if (COUNT_STORE) {
-        atomicAdd(&counters[9], 1u);
-    }
-    return store[STORE_TABLE + u32(w.x + head.size.x * (w.y + head.size.y * w.z))];
+    store_tbl_valid = true;
+    store_tbl_chunk = c;
+    store_tbl_word = word;
+    return word;
 }
 
 // A block's landing fade (ADR-0108): while it runs, a value read of one of the block's records
@@ -358,10 +371,10 @@ fn sky_open_by_normal(n: vec3<f32>) -> vec3<f32> {
 
 // A cube face's baked sky term (ADR-0070, ADR-0131) at hit `rec` of voxel `v`, face `face`
 // (face normal `nf`), whose visibility for its own direction is `vis` and chromatic sky tint is
-// `tint` (`vec3(1.0)` on unglazed cells): `(vis * tint)` times the sky's irradiance above the
-// horizon about the shading normal, or under LIGHTING_SKY_SMOOTHED about the 27-count gradient's
-// normal `g`, the mix over the directions `g` leans toward (`g_a^2` above 1e-4) of each
-// direction's chromatic visibility times `sky_open_irradiance` of it. With `params.sky_bounce`
+// `tint` (`vec3(1.0)` on unglazed cells): about the 27-count gradient's normal `g` on a cube
+// face (`rec.axis >= 0`), the mix over the directions `g` leans toward (`g_a^2` above 1e-4) of
+// each direction's chromatic visibility times `sky_open_irradiance` of it, else `(vis * tint)`
+// times the sky's irradiance above the horizon about the shading normal. With `params.sky_bounce`
 // `b` over 0 the visibility part blends with `sky_cell_mean_rgb`.
 fn sky_baked_term(
     head: StoreHead,
@@ -374,7 +387,7 @@ fn sky_baked_term(
 ) -> vec3<f32> {
     var n = rec.n;
     var term = (vis * tint) * sky_open_by_normal(n);
-    if ((params.lighting & LIGHTING_SKY_SMOOTHED) != 0u && rec.axis >= 0) {
+    if (rec.axis >= 0) {
         n = gradient27_normal(Hit(true, v, rec.axis, rec.t, rec.material), nf);
         var sum = vec3<f32>(0.0);
         var weight = 0.0;
@@ -532,7 +545,7 @@ fn store_brick_value(head: StoreHead, v: vec3<i32>, face: u32) -> vec4<f32> {
     if (weight > 0.0) {
         return vec4<f32>(sum / weight, 1.0);
     }
-    return store_cell(head, v >> vec3<u32>(head.shift), face);
+    return vec4<f32>(0.0);
 }
 
 // The flags word's missing-light mode, bits 2 and 3 (`bake::MissingLight::bits`): 0 black.

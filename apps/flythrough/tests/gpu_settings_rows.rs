@@ -49,12 +49,6 @@ impl Why {
 /// listed here whose flip changes more fails the walk, so the list cannot hold a live row.
 const INERT: &[(&str, Why)] = &[
     (
-        "lighting.history",
-        Why::Absent(
-            "a change of light where the far rest keeps the history, which the gradient kills",
-        ),
-    ),
-    (
         "lighting.probe_freeze",
         Why::Absent("a probe's visits past the walk's frames"),
     ),
@@ -78,9 +72,7 @@ const INERT: &[(&str, Why)] = &[
     ),
     (
         "lighting.candidates",
-        Why::Absent(
-            "a hit that draws its own emissive sample: an entity under entity light own, the far normal off",
-        ),
+        Why::Absent("a fallback hit (no cube face) that draws its own emissive sample"),
     ),
     ("lod.r_full", Why::Absent("chunks past 16 from the camera")),
     ("lod.forced_level", Why::Absent("LOD mips in the mirror")),
@@ -179,17 +171,7 @@ type Arrange = fn(&mut RenderSettings);
 /// of settings that holds what the defaults' frame lacks; each changes at least
 /// `MIN_PIXELS` pixels there. Not `INERT_WHEN`: the condition is the frame's size and the
 /// camera's place, not a setting the window could mark.
-const LIVE_UNDER: &[(&str, Arrange)] = &[
-    // An entity's own emissive sample with the far normal off, at one jitter phase: under the
-    // far normal the entity's own light alone leaves the flip under `MIN_PIXELS` (17 pixels),
-    // and FSR 2's accumulation over the default 8 phases spreads the flip's few pixels under
-    // it too (19 pixels; one phase 27, lavapipe).
-    ("lighting.candidates", |s| {
-        s.lighting.entity_light = svet_render::EntityLight::Own;
-        s.look.far_normal = [0.0, 0.0];
-        s.fsr2.jitter_phases = Some(1)
-    }),
-];
+const LIVE_UNDER: &[(&str, Arrange)] = &[];
 
 /// The walk's world and its view.
 struct Fixture {

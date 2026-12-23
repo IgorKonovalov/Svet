@@ -38,8 +38,6 @@ pub struct OutdoorArgs {
     /// `--light-history-far on|off`: the light passes' screen history at the far normal's
     /// weight 1 alone (`Lighting::light_history_far`); unset, the renderer's default.
     pub(crate) light_history_far: Option<bool>,
-    /// `--sky-normal face|smoothed`: the normal the baked sky term reads its visibilities by.
-    pub(crate) sky_normal: svet_render::settings::SkyNormal,
     /// `--sky-bounce B`: the baked sky term's bounce floor, 0 to 1.
     pub(crate) sky_bounce: f32,
     /// `--column-wait on|off`: the live queue's column wait (`Lighting::column_wait`).
@@ -482,34 +480,18 @@ fn tree_flags() -> Vec<Flag<Parsing>> {
 /// The section's flags of the sky's light at a hit: the far light history and the baked term's
 /// normal.
 fn sky_light_flags() -> Vec<Flag<Parsing>> {
-    vec![
-        Flag::value(
-            &["--light-history-far"],
-            "on|off",
-            "the light history's one switch: a lighting pixel whose voxel is small enough on \
+    vec![Flag::value(
+        &["--light-history-far"],
+        "on|off",
+        "the light history's one switch: a lighting pixel whose voxel is small enough on \
                  screen that the far normal's weight is 1 reads last frame's lighting; every \
                  nearer pixel is this frame's alone; there a still face keeps the filter's \
                  young picture [on]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.light_history_far = Some(v.on_off()?);
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--sky-normal"],
-            "face|smoothed",
-            "the normal a face's baked sky light reads its visibilities by: the face's own, \
-                 or the 27-count gradient's at every distance (a one-voxel stair reads one \
-                 slope) [smoothed]",
-            |p: &mut Parsing, v| {
-                p.args.outdoor.sky_normal = v.named(
-                    svet_render::settings::SkyNormal::from_name,
-                    "face or smoothed",
-                )?;
-                Ok(())
-            },
-        ),
-    ]
+        |p: &mut Parsing, v| {
+            p.args.outdoor.light_history_far = Some(v.on_off()?);
+            Ok(())
+        },
+    )]
 }
 
 /// The section's flags of the key light on a cube face: entity sun shadows.

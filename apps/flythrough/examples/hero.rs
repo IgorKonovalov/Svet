@@ -6,7 +6,6 @@
 //! [--pitch DEG] [--exposure auto|E] [--carve R] [--out PATH] [--out-dir DIR] [--frames N]
 //! [--lamp-bounce on|off] [--probe-spacing N] [--internal-scale 1|1.5|2]
 //! [--sharpen S] [--light-radius N] [--adapter SUBSTRING]
-//! [--shadow-walk full|coarse] [--history edits|gradient]
 //! [--lamp on|off] [--filter on|off] [--look PRESET]`.
 //!
 //! `--source showcase` (the default) generates `flythrough::showcase` and frames one of its
@@ -608,16 +607,6 @@ mod tests {
                 lamp_bounce: false,
                 ..fly
             }
-        );
-        assert_eq!(fly.store_read, flythrough::DEFAULT_STORE_READ);
-        assert_eq!(fly.light_weights, flythrough::DEFAULT_LIGHT_WEIGHTS);
-        assert_eq!(
-            d.lighting().store_read,
-            svet_render::settings::StoreRead::Normal
-        );
-        assert_eq!(
-            d.lighting().light_weights,
-            svet_render::settings::LightWeights::Face
         );
         assert_eq!(d.look, flythrough::LookPreset::DEFAULT);
         assert_eq!(d.internal_scale, flythrough::cli::DEFAULT_SCALE);

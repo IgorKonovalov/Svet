@@ -8,7 +8,7 @@ use flythrough::LookPreset;
 use flythrough::cli::table::{Flag, Section, Table, Val};
 use svet_render::{
     exposure::{AutoExposure, Exposure},
-    settings::{LightWeights, RenderScale, ShadowWalk, StoreRead, ViewMode},
+    settings::{RenderScale, ViewMode},
 };
 
 /// The reading the example runs.
@@ -62,7 +62,6 @@ pub struct Args {
     pub indirect: bool,
     pub filter: bool,
     pub candidates: u32,
-    pub shadow: ShadowWalk,
     pub mean: bool,
     pub exposure: Option<Exposure>,
     pub settle: u32,
@@ -79,8 +78,6 @@ pub struct Args {
     pub light_radius: Option<i32>,
     pub probe_spacing: Option<u32>,
     pub sharpen: f32,
-    pub store_read: StoreRead,
-    pub weights: LightWeights,
     pub jitter_phases: Option<u32>,
     pub dither: bool,
     /// `fold` or `drift`.
@@ -116,7 +113,6 @@ impl Default for Args {
             indirect: true,
             filter: true,
             candidates: 8,
-            shadow: ShadowWalk::Coarse,
             mean: false,
             exposure: None,
             settle: 120,
@@ -133,8 +129,6 @@ impl Default for Args {
             light_radius: None,
             probe_spacing: None,
             sharpen: 0.5,
-            store_read: flythrough::default_lighting().store_read,
-            weights: flythrough::default_lighting().light_weights,
             jitter_phases: None,
             dither: false,
             read: None,
@@ -536,13 +530,6 @@ fn light_flags() -> Vec<Flag<Args>> {
             "emissive candidates per pixel (default 8)",
             |a, v| a.candidates = v,
         ),
-        named(
-            &["--shadow"],
-            "coarse|full",
-            "the shadow walk (default coarse)",
-            ShadowWalk::from_name,
-            |a, v| a.shadow = v,
-        ),
         Flag::value(
             &["--exposure"],
             "auto|E",
@@ -559,20 +546,6 @@ fn light_flags() -> Vec<Flag<Args>> {
         Flag::refused(
             flythrough::cli::GONE_SINCE_0136,
             flythrough::cli::gone_since_0136,
-        ),
-        named(
-            &["--store-read"],
-            "face|normal",
-            "Lighting::store_read, ADR-0049 (default: the fly-through's, normal)",
-            StoreRead::from_name,
-            |a, v| a.store_read = v,
-        ),
-        named(
-            &["--weights"],
-            "normal|face",
-            "Lighting::light_weights (default: the fly-through's, face)",
-            LightWeights::from_name,
-            |a, v| a.weights = v,
         ),
     ]
 }

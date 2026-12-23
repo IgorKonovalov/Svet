@@ -331,8 +331,6 @@ impl RenderSettings {
             lighting: Lighting {
                 exposure: crate::exposure::Exposure::Auto(crate::exposure::AutoExposure::default()),
                 lamp_bounce: true,
-                store_read: crate::frame::StoreRead::Normal,
-                light_weights: crate::frame::LightWeights::Face,
                 light_history_far: true,
                 ..Lighting::default()
             },
@@ -433,25 +431,18 @@ impl RenderSettings {
         ("lighting.tone_map", Live),
         ("lighting.lamp", Live),
         ("lighting.candidates", Live),
-        ("lighting.shadow_walk", Live),
         ("lighting.filter", Live),
         ("lighting.atrous_iterations", Live),
-        ("lighting.history", Live),
         ("lighting.lamp_bounce", Live),
         ("lighting.probe_freeze", Live),
         ("lighting.lamp_reach", Live),
         ("lighting.probe_move_blend", Live),
         ("lighting.bake_pool_bytes", Rebuild),
-        ("lighting.store_read", Live),
         ("lighting.light_floor", Live),
-        ("lighting.light_weights", Live),
-        ("lighting.young_filter", Live),
-        ("lighting.entity_light", Live),
         ("lighting.sky_rays", Live),
         ("lighting.sky_history", Live),
         ("lighting.key_history", Live),
         ("lighting.light_history_far", Live),
-        ("lighting.sky_normal", Live),
         ("lighting.sky_bounce", Live),
         ("lighting.column_wait", Live),
         ("lighting.entity_sun_shadow", Live),
@@ -963,10 +954,7 @@ fn look_test_value(l: &mut LookSettings, name: &str) -> bool {
 /// [`RenderSettings::with_test_value`] for the lighting's field `name`; false for no field.
 fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
     use crate::exposure::Exposure;
-    use crate::frame::{
-        EntityLight, HistoryKill, LightWeights, ShadowWalk, SkyNormal, StoreRead, ToneMap,
-        YoungFilter,
-    };
+    use crate::frame::ToneMap;
     match name {
         "exposure" => {
             l.exposure = match l.exposure {
@@ -980,9 +968,7 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
         "sky_history" => l.sky_history = if l.sky_history == 64 { 128 } else { 64 },
         "key_history" => l.key_history = if l.key_history == 256 { 64 } else { 256 },
         "candidates" => l.candidates = if l.candidates == 4 { 8 } else { 4 },
-        "shadow_walk" => other(&mut l.shadow_walk, ShadowWalk::Full, ShadowWalk::Coarse),
         "light_history_far" => flip(&mut l.light_history_far),
-        "sky_normal" => other(&mut l.sky_normal, SkyNormal::Face, SkyNormal::Smoothed),
         "sky_bounce" => l.sky_bounce = if l.sky_bounce == 0.0 { 0.3 } else { 0.0 },
         "column_wait" => flip(&mut l.column_wait),
         "entity_sun_shadow" => other(
@@ -992,21 +978,12 @@ fn lighting_test_value(l: &mut Lighting, name: &str) -> bool {
         ),
         "filter" => flip(&mut l.filter),
         "atrous_iterations" => l.atrous_iterations = if l.atrous_iterations == 2 { 4 } else { 2 },
-        "history" => other(&mut l.history, HistoryKill::Edits, HistoryKill::Gradient),
         "lamp_bounce" => flip(&mut l.lamp_bounce),
         "probe_freeze" => l.probe_freeze += 1,
         "lamp_reach" => l.lamp_reach *= 2.0,
         "probe_move_blend" => l.probe_move_blend /= 2.0,
         "bake_pool_bytes" => l.bake_pool_bytes *= 2,
-        "store_read" => other(&mut l.store_read, StoreRead::Face, StoreRead::Normal),
         "light_floor" => l.light_floor *= 2.0,
-        "light_weights" => other(
-            &mut l.light_weights,
-            LightWeights::Normal,
-            LightWeights::Face,
-        ),
-        "young_filter" => other(&mut l.young_filter, YoungFilter::Luma, YoungFilter::Edges),
-        "entity_light" => other(&mut l.entity_light, EntityLight::Own, EntityLight::World),
         _ => return false,
     }
     true

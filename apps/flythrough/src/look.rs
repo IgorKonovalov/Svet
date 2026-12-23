@@ -29,9 +29,9 @@ impl LookPreset {
     pub const ALL: [Self; 2] = [Self::FACE, Self::GRADIENT27];
 
     /// The look the fly-through starts in without `--look`: honest cubes (ADR-0041) with the
-    /// far normal at the profiles' band, `[4, 8]` (`svet_render::settings::LookSettings::DEFAULT_FAR_NORMAL`, ADR-0082),
-    /// read with [`DEFAULT_STORE_READ`] and [`DEFAULT_LIGHT_WEIGHTS`]. `--look face` is the same
-    /// cubes with the far normal off.
+    /// far normal at the profiles' band, `[4, 8]`
+    /// (`svet_render::settings::LookSettings::DEFAULT_FAR_NORMAL`, ADR-0082). `--look face` is
+    /// the same cubes with the far normal off.
     pub const DEFAULT: Self = Self {
         far_normal: svet_render::settings::LookSettings::DEFAULT_FAR_NORMAL,
         ..Self::FACE
@@ -73,29 +73,13 @@ impl LookPreset {
     }
 }
 
-/// How the fly-through's cube faces read the baked store without `--store-read`: by the
-/// shading normal (ADR-0049), so where the far normal leans a face's normal the stored light
-/// is the mix of the cell's direction values it leans toward; near faces read their own
-/// direction, as `StoreRead::Face`, the library's default, does everywhere.
-pub const DEFAULT_STORE_READ: svet_render::settings::StoreRead =
-    svet_render::settings::StoreRead::Normal;
-
-/// The normal the fly-through's light filter compares without
-/// `--light-weights`: the hit's face normal (ADR-0049's weight rule), so a far riser's and
-/// tread's taps stay apart under the far normal. The library's default is `Normal`.
-pub const DEFAULT_LIGHT_WEIGHTS: svet_render::settings::LightWeights =
-    svet_render::settings::LightWeights::Face;
-
-/// The lighting the fly-through's flags start from: the library's `Lighting::default()` read
-/// with [`DEFAULT_STORE_READ`], [`DEFAULT_LIGHT_WEIGHTS`] and the far light history on (every
-/// profile's, `Lighting::light_history_far`). The fly-through's flag defaults
-/// and every example that renders the fly-through's image take this one base, so the two
-/// cannot drift. The lamp, its bounce and the exposure stay the library's here; each program
-/// settles them from its own flags.
+/// The lighting the fly-through's flags start from: the library's `Lighting::default()` with
+/// the far light history on (every profile's, `Lighting::light_history_far`). The fly-through's
+/// flag defaults and every example that renders the fly-through's image take this one base, so
+/// the two cannot drift. The lamp, its bounce and the exposure stay the library's here; each
+/// program settles them from its own flags.
 pub fn default_lighting() -> svet_render::settings::Lighting {
     svet_render::settings::Lighting {
-        store_read: DEFAULT_STORE_READ,
-        light_weights: DEFAULT_LIGHT_WEIGHTS,
         light_history_far: true,
         ..svet_render::settings::Lighting::default()
     }

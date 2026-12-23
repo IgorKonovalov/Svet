@@ -371,8 +371,8 @@ fn shade_px(gid: vec3<u32>) {
             }
             shading_entity = false;
             shadow_under_liquid = false;
-            // A cube face's emissive light is the store's (temporal.wgsl): no sample, no shadow
-            // ray; so is an entity hit's under LIGHTING_ENTITY_WORLD. Any other hit draws its own.
+            // A cube face's and an entity hit's emissive light are the store's (temporal.wgsl): no
+            // sample, no shadow ray. Any other hit draws its own.
             if (!reads_store(rec) && !entity_reads_store(rec) && rec.level == 0u) {
                 emissive = resolve_emissive(draw_candidates(gid.xy, rec.p, n), rec.p, ns);
             }

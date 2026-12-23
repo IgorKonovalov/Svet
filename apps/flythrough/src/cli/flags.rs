@@ -12,7 +12,7 @@ use crate::path::{CameraPath, PathMode};
 
 use crate::{LogicChoice, LookPreset};
 use svet_app::Pacing;
-use svet_render::settings::{HistoryKill, RenderScale, ShadowWalk, ViewMode};
+use svet_render::settings::{RenderScale, ViewMode};
 
 /// What the rows write: the arguments, and the flags as given that [`super::parse::settle`]
 /// resolves against each other once every flag is read.
@@ -125,27 +125,6 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
             },
         ),
         Flag::value(
-            &["--shadow-walk"],
-            "full|coarse",
-            "the walk shadow rays take",
-            move |t, v| {
-                part(t).shadow_walk = v.named(ShadowWalk::from_name, "full or coarse")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
-            &["--store-read"],
-            "face|normal",
-            "how a cube face reads the store (ADR-0049)",
-            move |t, v| {
-                part(t).store_read = v.named(
-                    svet_render::settings::StoreRead::from_name,
-                    "face or normal",
-                )?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--filter"],
             "on|off",
             "the a-trous filter runs",
@@ -174,15 +153,6 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
             },
         ),
         Flag::value(
-            &["--history"],
-            "edits|gradient",
-            "what kills the temporal history",
-            move |t, v| {
-                part(t).history = v.named(HistoryKill::from_name, "edits or gradient")?;
-                Ok(())
-            },
-        ),
-        Flag::value(
             &["--probe-spacing"],
             "N",
             "voxels between probes, 4 to 64",
@@ -193,22 +163,6 @@ pub fn lighting_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<
             },
         ),
     ]
-    .into_iter()
-    .chain(entity_filter_flags(part))
-    .collect()
-}
-
-/// The shared row of the entities' emissive light.
-fn entity_filter_flags<T: 'static>(part: fn(&mut T) -> &mut LightingArgs) -> Vec<Flag<T>> {
-    vec![Flag::value(
-        &["--entity-light"],
-        "own|world",
-        "an entity's emissive light: its own sample, or the baked light of the world faces around it (the menu's entity light)",
-        move |t, v| {
-            part(t).entity_light = v.named(svet_render::EntityLight::from_name, "own or world")?;
-            Ok(())
-        },
-    )]
 }
 
 /// A comma-separated list of frame numbers.

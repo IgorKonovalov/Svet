@@ -244,9 +244,8 @@ fn the_frame_s_timers_and_store_counts_read_back_without_waiting() {
 }
 
 /// The lighting modes the bind-group tests cycle: `base` (the caller's frame's lighting), the
-/// filter off, two a-trous iterations, the gradient's history kill, the lamp's bounce (the probe
-/// passes) and the lamp off.
-fn lighting_modes(base: Lighting) -> [(&'static str, Lighting); 6] {
+/// filter off, two a-trous iterations, the lamp's bounce (the probe passes) and the lamp off.
+fn lighting_modes(base: Lighting) -> [(&'static str, Lighting); 5] {
     [
         ("default", base),
         (
@@ -260,13 +259,6 @@ fn lighting_modes(base: Lighting) -> [(&'static str, Lighting); 6] {
             "two a-trous iterations",
             Lighting {
                 atrous_iterations: 2,
-                ..base
-            },
-        ),
-        (
-            "gradient",
-            Lighting {
-                history: svet_render::settings::HistoryKill::Gradient,
                 ..base
             },
         ),
@@ -524,10 +516,10 @@ fn software() -> Option<(wgpu::Device, wgpu::Queue)> {
 }
 
 /// `frame_bytes` of a frame at 1280 x 720 with no upscaler (`Frame` alone) is its inventory
-/// (`with_direct_inventory`, `VIS_PAIR` and `SUN_HALF`: no emissive history, no reservoir) before
-/// the store's pool is allocated: 190 667 304 B. The live queue's start allocates the pool at
-/// `Lighting::bake_pool_bytes` (256 MiB) under the adapter's storage binding, 128 MiB on
-/// lavapipe (134 217 728 B).
+/// (`with_direct_inventory`, `VIS_PAIR` and `SUN_HALF`: no emissive history, no reservoir, no
+/// gradient strata) before the store's pool is allocated: 189 847 464 B. The live queue's start
+/// allocates the pool at `Lighting::bake_pool_bytes` (256 MiB) under the adapter's storage
+/// binding, 128 MiB on lavapipe (134 217 728 B).
 #[test]
 fn frame_bytes_hold_the_store_and_no_emissive_history() {
     let Some((device, queue)) = software() else {
@@ -544,7 +536,7 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
     }
     println!("frame_bytes at 1280x720: {before} B before the store, pool {pool} B");
     let base = with_direct_inventory(1280, 720) + VIS_PAIR + SUN_HALF;
-    assert_eq!(base, 190_667_304);
+    assert_eq!(base, 189_847_464);
     assert_eq!(before, base);
     let world = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
@@ -600,12 +592,10 @@ fn frame_bytes_hold_the_visibility_pair() {
 /// visibility pair not (as `frame_bytes_hold_the_direct_pair` counts it).
 fn with_direct_inventory(w: u32, h: u32) -> u64 {
     let px = u64::from(w) * u64::from(h);
-    let strata = u64::from(w.div_ceil(3)) * u64::from(h.div_ceil(3));
     let tiles = 16 * u64::from(w.div_ceil(8) * h.div_ceil(8));
     px * (2 * (16 + 8) + 8)
         + px * 4
         + px * (8 + 2 * 8 + 2 * 8 + 2 * 8 + 8)
-        + strata * 8
         + tiles
         + EXPOSURE_BUFFERS
         + ENTITY_MIRROR
@@ -624,15 +614,13 @@ fn frame_bytes_hold_the_direct_pair() {
     let px = 1280u64 * 720;
     // The inventory: the hit buffers twice and the layers, transmittance; the
     // output; the irradiance, direct, two accumulations, two
-    // direct accumulations, two moments, two filters, the indirect; the strata; the tiles; the
+    // direct accumulations, two moments, two filters, the indirect; the tiles; the
     // exposure's buffers (`EXPOSURE_BUFFERS`);
     // and the entity mirror. A meter tile is 16 B.
-    let strata = 1280u64.div_ceil(3) * 720u64.div_ceil(3);
     let tiles = 16 * u64::from(1280u32.div_ceil(8) * 720u32.div_ceil(8));
     let without_direct = px * (2 * (16 + 8) + 8)
         + px * 4
         + px * (8 + 2 * 8 + 2 * 8 + 2 * 8 + 8)
-        + strata * 8
         + tiles
         + EXPOSURE_BUFFERS
         + ENTITY_MIRROR;
@@ -1493,7 +1481,6 @@ fn untimed_encode_coalesces_compute_passes_and_timed_skips_empty_passes() {
     };
     for skipped in [
         "far raster",
-        "gradient",
         "probes",
         "gather",
         "bloom threshold",
@@ -1506,11 +1493,10 @@ fn untimed_encode_coalesces_compute_passes_and_timed_skips_empty_passes() {
         );
     }
 
-    // 5) Toggle gradient pass ON for one frame, then OFF again: unwritten slot must clear back to
+    // 5) Toggle atrous filter ON for one frame, then OFF again: unwritten slot must clear back to
     // 0.0 ms rather than reading stale ring timestamps.
     let mut st = timed.settings();
-    let prev_history = st.lighting.history;
-    st.lighting.history = svet_render::settings::HistoryKill::Gradient;
+    st.lighting.filter = true;
     timed.apply_settings(&st);
     timed.advance();
     let p_on = timed.params(&gpu, &cam, &light);
@@ -1520,7 +1506,7 @@ fn untimed_encode_coalesces_compute_passes_and_timed_skips_empty_passes() {
     queue.submit([enc.finish()]);
     let _ms_on = timer.read_all_ms();
 
-    st.lighting.history = prev_history;
+    st.lighting.filter = false;
     timed.apply_settings(&st);
     timed.advance();
     let p_off = timed.params(&gpu, &cam, &light);
@@ -1530,7 +1516,7 @@ fn untimed_encode_coalesces_compute_passes_and_timed_skips_empty_passes() {
     queue.submit([enc.finish()]);
     let ms_off = timer.read_all_ms();
     assert_eq!(
-        ms_off[idx("gradient")],
+        ms_off[idx("atrous")],
         0.0,
         "turned-off pass must return 0.0 ms, not stale timestamps"
     );

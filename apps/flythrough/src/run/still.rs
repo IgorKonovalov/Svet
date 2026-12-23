@@ -320,8 +320,8 @@ mod tests {
     }
 
     /// The start text names a flag the run was given: the mode banner at its start carries
-    /// the lighting line, and `--sky-normal face` shows there; the exit text carries the mode
-    /// rows, the same words in the HUD's lighting row.
+    /// the lighting line, and `--entity-sun-shadow off` shows there; the exit text carries the
+    /// mode rows, the same words in the HUD's lighting row.
     #[test]
     fn the_mode_text_names_a_flag_the_run_was_given() {
         let args = |extra: &[&str]| {
@@ -329,13 +329,13 @@ mod tests {
             v.extend_from_slice(extra);
             crate::cli::parse_args_from(argv(&v)).expect("parses")
         };
-        let given = run_of(args(&["--sky-normal", "face"]));
+        let given = run_of(args(&["--entity-sun-shadow", "off"]));
         let start = given.start_text();
         assert!(start.starts_with("banner (first frame):\n"), "{start}");
-        assert!(start.contains("sky normal face"), "{start}");
-        assert!(given.exit_text().contains("sky normal face"));
+        assert!(start.contains("entity sun shadow off"), "{start}");
+        assert!(given.exit_text().contains("entity sun shadow off"));
         let plain = run_of(args(&[]));
-        assert!(!plain.start_text().contains("sky normal face"));
+        assert!(!plain.start_text().contains("entity sun shadow off"));
         assert!(plain.exit_text().contains("\nmodes:\n"));
     }
 

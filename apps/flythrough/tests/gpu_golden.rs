@@ -8,8 +8,7 @@ use support::showcase::*;
 use support::*;
 use svet_render::test_support::{FrameOnce, FrameSetters};
 use svet_render::{
-    Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow,
-    settings::{LodSettings, ShadowWalk},
+    Camera, Frame, GpuWorld, GpuWorldConfig, LightSettings, MirrorWindow, settings::LodSettings,
     wgpu,
 };
 use svet_render::{internals::PAGE_UNITS, internals::UNIT_BYTES};
@@ -132,33 +131,36 @@ fn the_walk_renders_the_same_bytes_with_every_skip_on_or_off() {
         ("lod.png", &lod, LightSettings::at_eye(), forced(1)),
     ];
     for (name, world, light, lod) in scenes {
+        // Primary walk skip-independence: the coarse shadow walk is defined on the mask blocks
+        // the skips read, so turning skips/masks off changes shadow rays, not the primary walk.
+        let unshadowed = LightSettings {
+            shadows: false,
+            ..light
+        };
         let variants = [
-            ("every skip on", light),
+            ("every skip on", unshadowed),
             (
                 "every skip off",
                 LightSettings {
                     skips: false,
-                    ..light
+                    ..unshadowed
                 },
             ),
             (
                 "the mask tests off",
                 LightSettings {
                     masks: false,
-                    ..light
+                    ..unshadowed
                 },
             ),
         ];
-        // The full walk: the coarse walk is defined on the mask blocks the skips read, so
-        // turning them off changes what it treats as solid, which is not the skips' claim.
-        let images = render_walk(
+        let images = render_with(
             &device,
             &queue,
             world,
             &scene_camera(),
             &variants.map(|(_, light)| light),
             lod,
-            ShadowWalk::Full,
         );
         for (i, (label, _)) in variants.iter().enumerate().skip(1) {
             let differing = differing_bytes(&images[0], &images[i]);
@@ -397,34 +399,9 @@ fn render_with(
     lights: &[LightSettings],
     lod: LodSettings,
 ) -> Vec<Vec<u8>> {
-    render_walk(
-        device,
-        queue,
-        world,
-        camera,
-        lights,
-        lod,
-        ShadowWalk::default(),
-    )
-}
-
-/// [`render_with`] with shadow rays taking `walk`.
-fn render_walk(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    world: &World,
-    camera: &Camera,
-    lights: &[LightSettings],
-    lod: LodSettings,
-    walk: ShadowWalk,
-) -> Vec<Vec<u8>> {
     let mut gpu = GpuWorld::new(device, queue, world.extent());
     sync_now(&mut gpu, world).expect("mirror fits the adapter");
     let mut frame = Frame::new(device, queue, WIDTH, HEIGHT);
-    frame.set_lighting(svet_render::settings::Lighting {
-        shadow_walk: walk,
-        ..frame.lighting()
-    });
     frame.set_lod(lod);
     lights
         .iter()
@@ -1136,109 +1113,6 @@ fn the_dark_cave_is_black_with_the_ore_dark() {
         lit_off, 0,
         "{lit_off} pixels are not black with the ore dark"
     );
-}
-
-/// The slab scene of `headlamp_slab_casts_the_computed_shadow`, with a one-voxel hole through
-/// the slab along x at `(y, z)` when given.
-fn slab_world(hole: Option<[i64; 2]>) -> std::sync::Arc<World> {
-    let (mut writer, _residency) = World::generate(
-        ChunkExtent::new([0, 0, 0], [2, 2, 2]),
-        &UniformSource(0),
-        &cave_materials(),
-    )
-    .into_writer();
-    let world = std::sync::Arc::clone(writer.world());
-    fill_voxels(&mut writer, [44, 0, 0], [46, 128, 128], ROCK);
-    fill_voxels(&mut writer, [28, 56, 56], [30, 68, 68], ROCK);
-    if let Some([y, z]) = hole {
-        let op = EditOp::box_(
-            Fixed3([28 * FIXED_ONE, y * FIXED_ONE, z * FIXED_ONE]),
-            Fixed3([30 * FIXED_ONE, (y + 1) * FIXED_ONE, (z + 1) * FIXED_ONE]),
-            Mode::Carve,
-        );
-        writer.apply(&op).expect("the slab is resident");
-    }
-    world
-}
-
-/// The slab scene's renders under the headlamp in `walk`, shadows on and off.
-fn slab_renders(world: &World, walk: svet_render::settings::ShadowWalk) -> Option<[Vec<u8>; 2]> {
-    let mut rig = LookRig::new(world, None)?;
-    rig.frame.set_lighting(svet_render::settings::Lighting {
-        shadow_walk: walk,
-        ..svet_render::settings::Lighting::default()
-    });
-    let camera = occluder_camera();
-    let lit = LightSettings::default();
-    let look = svet_render::settings::LookSettings::default();
-    let shadowed = rig.render(&camera, &lit, look);
-    let plain = rig.render(
-        &camera,
-        &LightSettings {
-            shadows: false,
-            ..lit
-        },
-        look,
-    );
-    Some([shadowed, plain])
-}
-
-/// Pixels darker than the unshadowed render by more than 8/255 in some channel.
-fn darkened(shadowed: &[u8], plain: &[u8]) -> usize {
-    shadowed
-        .chunks(4)
-        .zip(plain.chunks(4))
-        .filter(|(s, p)| (0..3).any(|k| p[k] > s[k].saturating_add(8)))
-        .count()
-}
-
-/// The coarse shadow walk treats any 2^3 block with a set bit as solid: through a one-voxel
-/// hole along x in the slab's edge row (y 67, z 62) the full walk lights wall pixels the
-/// hole-less slab shadows (the same surface seen in both, so the unshadowed renders agree
-/// there), and the coarse walk lights none of them; on the slab without a hole the coarse
-/// walk darkens at least as many pixels as the full walk. An interior hole's light lands on
-/// wall the slab hides from the camera beside the lamp.
-#[test]
-#[ignore = "soak"]
-fn the_coarse_shadow_walk_closes_a_one_voxel_hole() {
-    use svet_render::settings::ShadowWalk::{Coarse, Full};
-    let Some([full_solid, plain]) = slab_renders(&slab_world(None), Full) else {
-        return;
-    };
-    let [coarse_solid, _] = slab_renders(&slab_world(None), Coarse).unwrap();
-    let (dark_full, dark_coarse) = (
-        darkened(&full_solid, &plain),
-        darkened(&coarse_solid, &plain),
-    );
-    println!("slab: full walk darkens {dark_full} pixels, coarse walk {dark_coarse}");
-    assert!(dark_full > 0);
-    assert!(dark_coarse >= dark_full, "{dark_coarse} < {dark_full}");
-
-    let hole = slab_world(Some([67, 62]));
-    let [full_hole, plain_hole] = slab_renders(&hole, Full).unwrap();
-    let [coarse_hole, _] = slab_renders(&hole, Coarse).unwrap();
-    // Pixels the hole lets the lamp reach in the full walk.
-    let through: Vec<usize> = (0..full_hole.len() / 4)
-        .filter(|&i| {
-            plain_hole[4 * i..4 * i + 3] == plain[4 * i..4 * i + 3]
-                && (0..3).any(|k| full_hole[4 * i + k] > full_solid[4 * i + k].saturating_add(8))
-        })
-        .collect();
-    let coarse_lit = through
-        .iter()
-        .filter(|&&i| {
-            (0..3).any(|k| coarse_hole[4 * i + k] > full_solid[4 * i + k].saturating_add(2))
-        })
-        .count();
-    println!(
-        "hole: the full walk lights {} pixels through it, the coarse walk {coarse_lit} of them",
-        through.len()
-    );
-    assert!(
-        !through.is_empty(),
-        "the full walk lights no pixel through the hole"
-    );
-    assert_eq!(coarse_lit, 0);
 }
 
 /// An rgba16float texture read back, texel by texel.

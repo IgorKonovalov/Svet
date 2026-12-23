@@ -21,12 +21,8 @@ pub const BANNER_ROWS: usize = 9;
 /// lighting page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModeKey {
-    /// Full or coarse shadow walk.
-    ShadowWalk,
     /// The a-trous iterations, 4, 2, 1 in turn.
     Atrous,
-    /// Edit boxes, or edit boxes and the gradient.
-    History,
     /// `F7`: the headlamp.
     Lamp,
     /// The lamp's bounce from the probe volume.
@@ -35,14 +31,6 @@ pub enum ModeKey {
     Pulse,
     /// The exposure: auto with the start's preset, auto symmetric, manual.
     Exposure,
-    /// The store read by face or by the shading normal (ADR-0049).
-    StoreRead,
-    /// The light's filters weigh by the shading normal or the face normal.
-    LightWeights,
-    /// The a-trous filter's weights at a young pixel, with or without luminance.
-    YoungFilter,
-    /// An entity's emissive light, its own sample or the store's.
-    EntityLight,
 }
 
 /// The auto exposure's preset, as `--adaptation` names it.
@@ -81,7 +69,7 @@ impl Adaptation {
 }
 
 impl ModeKey {
-    pub const ALL: [Self; 4] = [Self::ShadowWalk, Self::History, Self::Lamp, Self::Pulse];
+    pub const ALL: [Self; 2] = [Self::Lamp, Self::Pulse];
 }
 
 /// How a structure or imported `.vox` is placed on Left-Click (Plan 0170 Phase 2).
@@ -351,7 +339,7 @@ impl HudRow {
     pub fn prefix(self) -> &'static str {
         match self {
             Self::Look => "look ",
-            Self::Lighting => "store read ",
+            Self::Lighting => "lamp ",
             Self::Upscaler => "upscaler ",
             Self::Queue => "queue ",
             Self::Controls => "cutaway ",
@@ -692,63 +680,14 @@ impl Modes {
 
     /// Switches the mode `key` changes and shows the banner from `now_ms`.
     pub fn press(&mut self, key: ModeKey, now_ms: f64) {
-        use svet_render::settings::{HistoryKill, ShadowWalk};
         let symmetric = self.symmetric();
         let l = &mut self.lighting;
         match key {
-            ModeKey::ShadowWalk => {
-                l.shadow_walk = match l.shadow_walk {
-                    ShadowWalk::Full => ShadowWalk::Coarse,
-                    ShadowWalk::Coarse => ShadowWalk::Full,
-                }
-            }
             ModeKey::Atrous => {
                 l.atrous_iterations = match l.atrous_iterations {
                     4 => 2,
                     2 => 1,
                     _ => 4,
-                }
-            }
-            ModeKey::History => {
-                l.history = match l.history {
-                    HistoryKill::Edits => HistoryKill::Gradient,
-                    HistoryKill::Gradient => HistoryKill::Edits,
-                }
-            }
-            ModeKey::StoreRead => {
-                l.store_read = match l.store_read {
-                    svet_render::settings::StoreRead::Face => {
-                        svet_render::settings::StoreRead::Normal
-                    }
-                    svet_render::settings::StoreRead::Normal => {
-                        svet_render::settings::StoreRead::Face
-                    }
-                }
-            }
-            ModeKey::LightWeights => {
-                l.light_weights = match l.light_weights {
-                    svet_render::settings::LightWeights::Normal => {
-                        svet_render::settings::LightWeights::Face
-                    }
-                    svet_render::settings::LightWeights::Face => {
-                        svet_render::settings::LightWeights::Normal
-                    }
-                }
-            }
-            ModeKey::YoungFilter => {
-                l.young_filter = match l.young_filter {
-                    svet_render::settings::YoungFilter::Luma => {
-                        svet_render::settings::YoungFilter::Edges
-                    }
-                    svet_render::settings::YoungFilter::Edges => {
-                        svet_render::settings::YoungFilter::Luma
-                    }
-                }
-            }
-            ModeKey::EntityLight => {
-                l.entity_light = match l.entity_light {
-                    svet_render::EntityLight::Own => svet_render::EntityLight::World,
-                    svet_render::EntityLight::World => svet_render::EntityLight::Own,
                 }
             }
             ModeKey::Lamp => l.lamp = !l.lamp,
@@ -770,18 +709,7 @@ impl Modes {
         self.banner_at = now_ms;
     }
 
-    /// The light's store read and its filters' weights in words, as the aliasing row names
-    /// them: `store read face, weights normal`.
-    pub fn write_filter_words(&self, out: &mut String) {
-        let _ = write!(
-            out,
-            "store read {}, weights {}",
-            self.lighting.store_read.name(),
-            self.lighting.light_weights.name()
-        );
-    }
-
-    /// The modes in words (`store read face, ..., lamp bounce on at 64 rays 1/8, probes 16, ...,
+    /// The modes in words (`lamp off, lamp bounce on at 64 rays 1/8, probes 16, ...,
     /// exposure auto eye +1.53 EV`), after `source NAME, ` when the modes name a source and
     /// `ore KINDS, ` when they name the ore's kinds.
     pub fn line(&self) -> String {
@@ -824,9 +752,6 @@ impl Modes {
             if l.entity_sun_shadow != svet_render::settings::EntitySunShadow::default() {
                 let _ = write!(out, "entity sun shadow {}, ", l.entity_sun_shadow.name());
             }
-            if l.sky_normal != svet_render::settings::SkyNormal::default() {
-                let _ = write!(out, "sky normal {}, ", l.sky_normal.name());
-            }
             if l.sky_bounce > 0.0 {
                 let _ = write!(out, "sky bounce {}, ", l.sky_bounce);
             }
@@ -857,11 +782,7 @@ impl Modes {
         self.write_diag(out);
         let _ = write!(
             out,
-            "store read {}, weights {}, shadow walk {}, history {}, lamp {}, lamp bounce {} at {} rays 1/{}",
-            l.store_read.name(),
-            l.light_weights.name(),
-            l.shadow_walk.name(),
-            l.history.name(),
+            "lamp {}, lamp bounce {} at {} rays 1/{}",
             LampWords(l.lamp, self.lamp_color),
             on(l.lamp_bounce),
             svet_render::settings::Lighting::PROBE_RAYS,
@@ -872,13 +793,7 @@ impl Modes {
         }
         out.push_str(", ");
         self.write_filter_count(out);
-        let _ = write!(
-            out,
-            ", young {}, entity light {}, ore pulse {}, exposure ",
-            l.young_filter.name(),
-            l.entity_light.name(),
-            on(self.pulse)
-        );
+        let _ = write!(out, ", ore pulse {}, exposure ", on(self.pulse));
         self.write_exposure_mode(out);
         let _ = write!(out, " {:+.2} EV", self.exposure_ev());
         if let svet_render::exposure::Exposure::Auto(a) = self.lighting.exposure

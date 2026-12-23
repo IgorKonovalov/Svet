@@ -335,23 +335,27 @@ fn a_menu_only_entry_has_no_key() {
         assert_eq!(state(&mut run), before, "{k:?} acted");
     }
     let lamp_before = rows(&run);
-    // `Tab`, `shadow walk`'s first letters, `Enter`: the first match is the shadow walk.
+    // `Tab`, `filter iterations`' first letters, `Enter`: the first match is filter iterations.
     // keys:typed-begin
     for k in [
         KeyCode::Tab,
-        KeyCode::KeyS,
-        KeyCode::KeyH,
-        KeyCode::KeyA,
-        KeyCode::KeyD,
+        KeyCode::KeyF,
+        KeyCode::KeyI,
+        KeyCode::KeyL,
+        KeyCode::KeyT,
     ] {
         frame_keys(&mut run, &pressed(k));
     }
     // keys:typed-end
-    assert_eq!(run.menu.filter(), "shad");
+    assert_eq!(run.menu.filter(), "filt");
     frame_keys(&mut run, &pressed(KeyCode::Enter));
-    assert_ne!(rows(&run), lamp_before, "the menu flipped the shadow walk");
+    assert_ne!(
+        rows(&run),
+        lamp_before,
+        "the menu flipped filter iterations"
+    );
     assert!(
-        run.modes.row(HudRow::Lighting).contains("shadow walk full"),
+        run.modes.row(HudRow::Lighting).contains("filter 2"),
         "{}",
         run.modes.row(HudRow::Lighting)
     );

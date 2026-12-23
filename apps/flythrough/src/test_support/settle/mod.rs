@@ -209,9 +209,6 @@ pub fn make_frame(level: &VeinLevel, pose: &Pose, setting: Setting) -> Frame {
 
 fn lighting(pose: &Pose, setting: Setting) -> Lighting {
     Lighting {
-        // The fly-through's store read and filter weights, with its look.
-        store_read: crate::DEFAULT_STORE_READ,
-        light_weights: crate::DEFAULT_LIGHT_WEIGHTS,
         lamp: setting.lamp,
         lamp_bounce: setting.indirect,
         probe_freeze: setting

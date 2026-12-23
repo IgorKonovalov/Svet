@@ -377,11 +377,7 @@ impl Frame {
             return 0;
         }
         BAKE_SKY_ON
-            | if self.state.lighting.shadow_walk == ShadowWalk::Coarse {
-                BAKE_SKY_COARSE
-            } else {
-                0
-            }
+            | BAKE_SKY_COARSE
             | if self.has_shadow_styles() {
                 BAKE_SKY_STYLES
             } else {

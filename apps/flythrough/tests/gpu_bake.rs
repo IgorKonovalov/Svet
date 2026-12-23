@@ -14,9 +14,8 @@ use svet_render::test_support::{FrameSetters, LightSetters};
 
 use flythrough::cave::{ORE, ROCK};
 use support::bake::{
-    Rig, StairArm, StairFrame, air_world, brick_value, by_normal, cells_of, fill, hit_face, luma,
-    new_frame, rgb, rig_on, sky_cells_of, stair_cameras, stair_frame, staircase, test_counts,
-    within,
+    Rig, StairArm, air_world, brick_value, by_normal, cells_of, fill, hit_face, luma, new_frame,
+    rgb, rig_on, sky_cells_of, stair_cameras, stair_frame, staircase, test_counts, within,
 };
 use support::cave_table;
 use support::rigs::tone_bytes;
@@ -1069,18 +1068,15 @@ fn a_piece_reads_what_the_whole_world_reads() {
 }
 
 /// The staircase at 96 x 54 (Plan 0061 Phase 2 done-when 1b, at Phase 5's defaults): the
-/// fly-through's far normal (`LookPreset::DEFAULT`, `[2, 6]`) gives a voxel the far normal's
-/// full weight where it covers at most 2 pixels, `t >= 96 / (2 tan 35 deg) / 2 = 34.3` voxels;
-/// every rock riser or tread pixel the far camera hits past `t = 36` (all of them: its hits start
-/// about 125 voxels away) reads, with the fly-through's store read and weights,
-/// ADR-0049's mix within 1 % (the CPU's `by_normal` over the bake's records), and
-/// with the library's (`Face`, `Normal`) its own face's value within 1 %, risers and treads
-/// both occurring. The frame at the fly-through's defaults matches
-/// `far_staircase_store_normal.png` at the harness's floor (at most 0.1 % of pixels over
-/// 2/255; lavapipe).
+/// fly-through's far normal (`LookPreset::DEFAULT`, `[4, 8]`) gives a voxel the far normal's
+/// full weight where it covers at most 4 pixels; every rock riser or tread pixel the far camera
+/// hits past `t = 36` (all of them: its hits start about 125 voxels away) reads ADR-0049's mix
+/// within 1 % (the CPU's `by_normal` over the bake's records), risers and treads both occurring.
+/// The frame at the fly-through's defaults matches `far_staircase_store_normal.png` at the
+/// harness's floor (at most 0.1 % of pixels over 2/255; lavapipe).
 #[test]
 fn a_small_far_staircase_reads_the_mix_and_matches_its_golden() {
-    use svet_render::settings::{LightWeights, NormalMode, StoreRead};
+    use svet_render::settings::NormalMode;
     const SIZE: [u32; 2] = [96, 54];
     const LINE: f32 = 36.0;
     let [camera, _] = stair_cameras(SIZE);
@@ -1098,26 +1094,12 @@ fn a_small_far_staircase_reads_the_mix_and_matches_its_golden() {
     let cells = rig.cells();
     let eye = camera.position.to_array();
     let far_normal = flythrough::LookPreset::DEFAULT.far_normal;
-    let arm = |read, weights| StairArm {
-        read,
-        weights,
+    let arm = StairArm {
         far_normal,
         mode: NormalMode::Face,
     };
-    let on = stair_frame(
-        &mut rig,
-        &camera,
-        &arm(
-            flythrough::DEFAULT_STORE_READ,
-            flythrough::DEFAULT_LIGHT_WEIGHTS,
-        ),
-    );
-    let off = stair_frame(
-        &mut rig,
-        &camera,
-        &arm(StoreRead::Face, LightWeights::Normal),
-    );
-    let (mut checked, mut bad_on, mut bad_off, mut risers, mut treads) = (0, 0, 0, 0, 0);
+    let on = stair_frame(&mut rig, &camera, &arm);
+    let (mut checked, mut bad_on, mut risers, mut treads) = (0, 0, 0, 0);
     for i in 0..on.pos.len() {
         let Some((v, face)) = hit_face(eye, on.pos[i], on.info[i]) else {
             continue;
@@ -1133,10 +1115,6 @@ fn a_small_far_staircase_reads_the_mix_and_matches_its_golden() {
         if !within(rgb(on.accum[i]), want, 0.01) {
             bad_on += 1;
         }
-        let own = brick_value(&cells, v, face).expect("a mixed face has its own value");
-        if !within(rgb(off.accum[i]), own, 0.01) {
-            bad_off += 1;
-        }
         if face == 0 {
             risers += 1;
         } else {
@@ -1144,27 +1122,19 @@ fn a_small_far_staircase_reads_the_mix_and_matches_its_golden() {
         }
     }
     println!(
-        "{checked} rock pixels past t {LINE}: {risers} risers, {treads} treads; {bad_on} off the mix, {bad_off} off their face's value"
+        "{checked} rock pixels past t {LINE}: {risers} risers, {treads} treads; {bad_on} off the mix"
     );
     assert!(risers > 0 && treads > 0, "{risers} risers, {treads} treads");
-    assert_eq!((bad_on, bad_off), (0, 0), "of {checked}");
-    let defaults = stair_frame(
-        &mut rig,
-        &camera,
-        &arm(
-            flythrough::DEFAULT_STORE_READ,
-            flythrough::DEFAULT_LIGHT_WEIGHTS,
-        ),
-    );
+    assert_eq!(bad_on, 0, "of {checked}");
     let path = support::golden_path("far_staircase_store_normal.png");
     if std::env::var("SVET_BLESS").as_deref() == Ok("1") {
-        support::write_png(&path, &defaults.display, SIZE[0], SIZE[1]);
+        support::write_png(&path, &on.display, SIZE[0], SIZE[1]);
         println!("blessed {path:?}");
         return;
     }
     let (golden, w, h) = support::read_png(&path);
     assert_eq!([w, h], SIZE);
-    let f = support::fraction_differing(&defaults.display, &golden, 2);
+    let f = support::fraction_differing(&on.display, &golden, 2);
     println!(
         "far_staircase_store_normal.png: {:.4} % of pixels differ by more than 2/255",
         f * 100.0
@@ -1186,143 +1156,47 @@ fn baked_staircase(size: [u32; 2]) -> Option<Rig> {
     Some(rig)
 }
 
-/// The pixels of two staircase frames whose read-backs differ: (display bytes, accumulation
-/// pixels).
-fn frame_diff(a: &StairFrame, b: &StairFrame) -> (usize, usize) {
-    (
-        a.display
-            .iter()
-            .zip(&b.display)
-            .filter(|(x, y)| x != y)
-            .count(),
-        a.accum.iter().zip(&b.accum).filter(|(x, y)| x != y).count(),
-    )
-}
-
-/// ADR-0049's read leaves a near face to the bit (Plan 0061 Phase 2 done-when 2). At 192 x 108
-/// under `--look face` with far normal `[1, 2]` the far normal's weight is 0 where a voxel spans
-/// 2 pixels or more, `t <= 192 / (2 tan 35 deg) / 2 = 68.6` voxels, so the hit's normal is its
+/// ADR-0049's read leaves a near face alone (Plan 0061 Phase 2 done-when 2). At 192 x 108 under
+/// `--look face` with far normal `[1, 2]` the far normal's weight is 0 where a voxel spans 2
+/// pixels or more, `t <= 192 / (2 tan 35 deg) / 2 = 68.6` voxels, so the hit's normal is its
 /// face's there and the read takes the face's own value: every hit pixel of the near camera at
-/// `t <= 64` holds the same accumulated (stored) value bit for bit with the store read `Normal`
-/// and `Face` (weights `Normal`), over at least 10 000 such pixels. With
-/// the far normal off the far camera's display and accumulation are bit-identical, read
-/// `Normal` against `Face`. Under `gradient27` (the normal leaves the face at
-/// every distance) with the read on, every stored part of the far camera's frame is finite.
+/// `t <= 64` holds the same accumulated (stored) value bit for bit with the far normal `[1, 2]`
+/// and `[0, 0]`, over at least 10 000 such pixels. Under `gradient27` (the normal leaves the
+/// face at every distance), every stored part of the far camera's frame is finite.
 #[test]
 fn the_store_read_by_normal_leaves_near_faces_alone() {
-    use svet_render::settings::{LightWeights, NormalMode, StoreRead};
+    use svet_render::settings::NormalMode;
     const SIZE: [u32; 2] = [192, 108];
     const NEAR: f32 = 64.0;
     let [camera, near_camera] = stair_cameras(SIZE);
     let Some(mut rig) = baked_staircase(SIZE) else {
         return;
     };
-    let arm = |read, far_normal, mode| StairArm {
-        read,
-        weights: LightWeights::Normal,
-        far_normal,
-        mode,
-    };
-    let face = stair_frame(
-        &mut rig,
-        &near_camera,
-        &arm(StoreRead::Face, [1.0, 2.0], NormalMode::Face),
-    );
-    let normal = stair_frame(
-        &mut rig,
-        &near_camera,
-        &arm(StoreRead::Normal, [1.0, 2.0], NormalMode::Face),
-    );
-    let near: Vec<usize> = (0..normal.pos.len())
-        .filter(|&i| normal.info[i][3] & 1 != 0 && normal.pos[i][3] <= NEAR)
+    let arm = |far_normal, mode| StairArm { far_normal, mode };
+    let off = stair_frame(&mut rig, &near_camera, &arm([0.0, 0.0], NormalMode::Face));
+    let on = stair_frame(&mut rig, &near_camera, &arm([1.0, 2.0], NormalMode::Face));
+    let near: Vec<usize> = (0..on.pos.len())
+        .filter(|&i| on.info[i][3] & 1 != 0 && on.pos[i][3] <= NEAR)
         .collect();
     let moved = near
         .iter()
-        .filter(|&&i| normal.accum[i] != face.accum[i])
+        .filter(|&&i| on.accum[i] != off.accum[i])
         .count();
     println!(
-        "near camera, far normal [1, 2]: {moved} of {} hit pixels at t <= {NEAR} differ read Normal against Face",
+        "near camera, far normal [1, 2] against off: {moved} of {} hit pixels at t <= {NEAR} differ",
         near.len()
     );
     assert!(near.len() >= 10_000, "{} near hit pixels", near.len());
     assert_eq!(moved, 0, "of {}", near.len());
 
-    let face = stair_frame(
-        &mut rig,
-        &camera,
-        &arm(StoreRead::Face, [0.0, 0.0], NormalMode::Face),
-    );
-    let normal = stair_frame(
-        &mut rig,
-        &camera,
-        &arm(StoreRead::Normal, [0.0, 0.0], NormalMode::Face),
-    );
-    let diff = frame_diff(&normal, &face);
-    println!(
-        "far camera, far normal off: read Normal against Face differs in {} display bytes, {} accumulated pixels",
-        diff.0, diff.1
-    );
-    assert_eq!(diff, (0, 0));
-
-    {
-        let mode = NormalMode::Gradient27;
-        let f = stair_frame(&mut rig, &camera, &arm(StoreRead::Normal, [1.0, 2.0], mode));
-        let nonfinite = f
-            .accum
-            .iter()
-            .filter(|p| p.iter().any(|x| !x.is_finite()))
-            .count();
-        println!("{mode:?}, read Normal: {nonfinite} non-finite stored parts");
-        assert_eq!(nonfinite, 0, "{mode:?}");
-    }
-}
-
-/// The face weights leave a frame with the far normal off to the bit (Plan 0061 Phase 2
-/// done-when 2b): there every hit's normal is its face's, so the a-trous pass's weights read
-/// the same dot either way. At 96 x 54 under `--look face`, for the far and the near camera,
-/// the display is bit-identical with weights `Face` against `Normal` (store read `Face`), and
-/// with the fly-through's store read and weights against the library's (`Face`, `Normal`).
-#[test]
-fn the_face_weights_leave_near_faces_alone() {
-    use svet_render::settings::{LightWeights, NormalMode, StoreRead};
-    const SIZE: [u32; 2] = [96, 54];
-    let Some(mut rig) = baked_staircase(SIZE) else {
-        return;
-    };
-    let arm = |read, weights| StairArm {
-        read,
-        weights,
-        far_normal: [0.0, 0.0],
-        mode: NormalMode::Face,
-    };
-    let pairs = [
-        (
-            "weights Face against Normal",
-            arm(StoreRead::Face, LightWeights::Face),
-            arm(StoreRead::Face, LightWeights::Normal),
-        ),
-        (
-            "the fly-through's read and weights against the library's",
-            arm(
-                flythrough::DEFAULT_STORE_READ,
-                flythrough::DEFAULT_LIGHT_WEIGHTS,
-            ),
-            arm(StoreRead::Face, LightWeights::Normal),
-        ),
-    ];
-    for (c, camera) in stair_cameras(SIZE).iter().enumerate() {
-        for (name, a, b) in &pairs {
-            let fa = stair_frame(&mut rig, camera, a);
-            let fb = stair_frame(&mut rig, camera, b);
-            let lit = fa.display.chunks(4).filter(|p| p[..3] != [0, 0, 0]).count();
-            let (bytes, _) = frame_diff(&fa, &fb);
-            println!(
-                "camera {c}, far normal off, {name}: {bytes} display bytes differ ({lit} lit pixels)"
-            );
-            assert!(lit > 0, "camera {c}, {name}: a black frame");
-            assert_eq!(bytes, 0, "camera {c}, {name}");
-        }
-    }
+    let f = stair_frame(&mut rig, &camera, &arm([1.0, 2.0], NormalMode::Gradient27));
+    let nonfinite = f
+        .accum
+        .iter()
+        .filter(|p| p.iter().any(|x| !x.is_finite()))
+        .count();
+    println!("Gradient27: {nonfinite} non-finite stored parts");
+    assert_eq!(nonfinite, 0);
 }
 
 /// Readings run by hand (`--run-ignored only -E 'test(=reading::<name>)'`): the exploration

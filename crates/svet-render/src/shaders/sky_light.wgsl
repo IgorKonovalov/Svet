@@ -2,8 +2,7 @@
 // toward a point of its disc, and the sky rays' visibility, cosine-weighted about the shading
 // normal (ADR-0070).
 // Compiled into the light pass alone, after light.wgsl (the shadow walk and the sky ray the
-// bake draws too), sky_atmosphere.wgsl and sky.wgsl; never into the bake, nor the probe or
-// gradient passes.
+// bake draws too), sky_atmosphere.wgsl and sky.wgsl; never into the bake or the probe passes.
 //
 // An absent chunk is air to the key light's ray: one that leaves the resident world or the
 // window has reached the sun. A sky ray that ends without a hit (its cap, an absent chunk, the
@@ -259,14 +258,13 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
                 let ty = cross(d, tx);
                 let span = min(gt0.w + 6.0 / glass_dm_per_voxel(), end0);
                 let spread = 0.024;
-                let use_coarse = (params.lighting & LIGHTING_COARSE_SHADOW) != 0u;
                 var sum = gt0.xyz * 0.36;
                 brick_coarse_t = sun_3d_escalate_t();
                 for (var k = 0u; k < 4u; k++) {
                     let s = select(-spread, spread, (k & 1u) == 0u);
                     let off = select(ty * s, tx * s, k < 2u);
                     let dk = normalize(d + off);
-                    if (!shadowed_walk(o0, dk, span, use_coarse)) {
+                    if (!shadowed_walk(o0, dk, span, true)) {
                         let tap = select(
                             vec3<f32>(1.0),
                             translucent_transmit(o0, dk, span),
@@ -369,7 +367,7 @@ fn sky_visibility_sample(rec: HitRecord, ns: vec3<f32>, px: vec2<u32>) -> f32 {
             rand(px, SKY_DIM + 2u * i),
             rand(px, SKY_DIM + 2u * i + 1u),
             sky_ray_voxels(),
-            (params.lighting & LIGHTING_COARSE_SHADOW) != 0u,
+            true,
             (params.lighting & LIGHTING_SHADOW_STYLES) != 0u,
             (params.lighting & LIGHTING_HOOK_SKY_END_IS_SKY) != 0u,
         );
