@@ -19,6 +19,14 @@
 > (`cirrus_coverage`, `cirrus_optical_depth`) above the cumulus shell and expose live `Tab`/
 > Inspector sky and cloud sliders (`coverage`, `density`, `base_m`, `thickness_m`, `wind_speed`,
 > `wind_dir`, cirrus controls) synced with `Weather`'s `cloud_coverage` / `WeatherCycle`.
+> **Owner note 2026-12-23 (`@BrandynShips` / Takram-Nubis reference):** When redrafting for
+> Clouds 1, upgrade the 1-channel `r32float` projected ground shadow map to a multi-channel
+> Beer Shadow Map (`rgba16float`: front depth, mean extinction, optical-depth depth) so
+> `sky_aerial` / Plan 0180 froxels get sky-scale crepuscular rays, tall anvils shadow lower
+> decks and Plan 0166 kilometre-relief peaks get altitude-accurate shadows; support
+> weather-map height-bounded storm cells up to `~8–10 km` anvil tops (skipping empty upper
+> altitude in fair weather); and apply transmittance-weighted depth aerial perspective
+> (`sky_transmittance` + `sky_aerial`) on clouds while clamping low-angle sunset scatter.
 > **Date:** 2026-10-22
 > **Related plan(s):** [Plan 0035](../plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md)
 

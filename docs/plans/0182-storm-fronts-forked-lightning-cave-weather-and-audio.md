@@ -143,6 +143,8 @@ pub struct ThunderStrike { pub distance_m: f32, pub pan: f32, pub strength: f32,
 
 ### Notes
 
+- Owner night-storm visual reference (`2026-12-23`, `@BrandynShips` `https://x.com/BrandynShips/status/2135783885677944887`, archived at `~/Work/svet-live-archive/owner-stills/references/ref-clouds-weather-brandynships-2026-12-23-f4.jpg`): support pure **intra-cloud ("sheet") lightning** as a first-class strike kind in Phase 2—firing Schneider's analytic 3D cloud-pocket multi-scatter glow inside moonlit storm towers without requiring a ground-strike ribbon—so distant/night storms pulse organically between ground bolts.
+
 ### Close triggers
 
 - **Public API changed:** `svet_render::{StormFront, StormSample, DirectedStrike, WeatherZone, WeatherZoneKind, MAX_WEATHER_ZONES}`, `Frame::set_weather_zones`, `svet_audio::{WeatherAudio, ThunderStrike, Command::SetWeatherAudio, Command::TriggerThunder}`
