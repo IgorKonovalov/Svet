@@ -47,7 +47,8 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Look and light
 
-- [Clouds 1: volumetric cumulus shell, high-altitude cirrus and live sky controls](backlog/look-and-light.md#clouds-1-volumetric-cumulus-shell-high-altitude-cirrus-and-live-sky-controls-owner-2026-12-22) (12-22) — `ADR-0030` cumulus shell, cirrus layer (`coverage`/`optical_depth`) & live `Tab`/Inspector cloud sliders
+- [Clouds 1: volumetric cumulus shell, high-altitude cirrus and live sky controls](backlog/look-and-light.md#clouds-1-volumetric-cumulus-shell-high-altitude-cirrus-and-live-sky-controls-owner-2026-12-22-updated-2026-12-23) (12-22, updated 12-23) — `ADR-0030` cumulus shell (incl. voxel-stepped cumulus + rain/virga shafts option), cirrus layer & live `Tab`/Inspector sliders
+- [Zoom-gated per-voxel face bevels (`fwidth`-driven)](backlog/look-and-light.md#zoom-gated-per-voxel-face-bevels-fwidth-driven-jj3maj-2026-12-23) (12-23) — close-up tactile voxel edge darkening gated by pixel footprint (`@jj3maj` reference)
 - [Night Sky Part 2: 3D marched aurora curtain shell after Clouds 1](backlog/look-and-light.md#night-sky-part-2-3d-marched-aurora-curtain-shell-after-clouds-1-deferred-from-plan-0037-2026-12-21) (12-21) — `90–320 km` aurora curtain shell and hemisphere `night_light` map after Clouds 1
 - [Water 2: flow-aligned rivers, waterfalls, ripples and cellular fluids](backlog/look-and-light.md#water-2-flow-aligned-rivers-waterfalls-ripples-and-cellular-fluids-deferred-from-plan-0034-2026-12-21) (12-21) — river flow vectors, waterfalls, foam, ripples, caustics & ADR-0094 cellular fluids
 - [Underwater Snell virtual-depth motion vectors](backlog/look-and-light.md#underwater-snell-virtual-depth-motion-vectors-plan-0034-phase-4-re-check-2026-12-21) (12-21) — refracted Snell's-window motion vectors for submerged camera pans (`0034-p4-recheck-{1,2,3}`)
@@ -106,6 +107,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Dedicated pine and conifer tree generation grammar](backlog/world-and-streaming.md#dedicated-pine-and-conifer-tree-generation-grammar-owner-2026-12-22) (12-22) — whorled radial branch tiers, open bough gaps & flat needle-pad sprays instead of broadleaf tip blobs
 - [Shoreline ecotone, moss-capped boulders, driftwood and dead standing snags](backlog/world-and-streaming.md#shoreline-ecotone-moss-capped-boulders-driftwood-and-dead-standing-snags-owner-2026-12-22) (12-22) — alpine/forest lake shore belts, top-face moss boulders, driftwood & bare forest snags
 - [Multi-tier woodland undergrowth and moisture-zoned meadow patches](backlog/world-and-streaming.md#multi-tier-woodland-undergrowth-and-moisture-zoned-meadow-patches-owner-2026-12-22) (12-22) — 4-tier turf/wildflowers/plumes/ferns/shrubs zoned by moisture & shore proximity after Plans 0127 & 0174
+- [High-contrast macro geological landmarks: sheer valleys, sea arches and colossal caverns](backlog/world-and-streaming.md#high-contrast-macro-geological-landmarks-sheer-valleys-sea-arches-and-colossal-caverns-owner-2026-12-23) (12-23) — sheer river valleys, basalt sea stacks/arches, isolated coastal peaks & glow-vine caverns contrasted against flat water/meadows (`@jj3maj` reference)
 
 ## Entities
 
