@@ -84,6 +84,10 @@ assert_eq!(Lighting::default(), RenderSettings::profile(Profile::Floor).lighting
   - `crates/svet-render/tests/gpu_frame.rs` (`temporal_lossless_cuts_match_baseline_and_drop_store_reads`): retiring `lighting.sky_bounce = 0.25 -> 0.0` shifted the `accum` lavapipe hash (`0xd3684a52024ede34 -> 0x91de69b5a8dad470`, frame 0 == frame 1) while `direct`, `pair`, and `moments` stayed bit-identical and reads dropped to `6.94 reads/px` (`sky_reads = 0`).
   - `apps/flythrough/tests/gpu_aerial.rs`, `apps/flythrough/tests/gpu_entities/{sparse_pool,cull_and_sockets}.rs`: reset `frame_index(0)` alongside `reset_history()` for deterministic pair comparisons under unconditional far light history; `cull_and_sockets::capture_snapshot` reads 1-frame `direct_acc` after `reset_history()` so 1e-5 hierarchical matrix rounding does not trigger subnormal (`1.07e-6`) temporal bilinear bleed on frame 2.
   - `apps/flythrough/tests/golden/{hud,mode_banner}.png`: re-blessed on lavapipe for unified `Lighting::default()` (`lamp bounce on`, `exposure auto eye`); zero scene goldens changed.
+- **Close-review fix pass:**
+  - `apps/flythrough/tests/golden/look_gradient27.png`: re-blessed on lavapipe (`LookRig::on` uses bare `Frame::new` + `filter: true` + `NormalMode::Gradient27`, switching from retired `LightWeights::Normal` to `LightWeights::Face`; `the_default_look_leaves_the_goldens_byte_for_byte` and `f >= 0.01` vs `headlamp.png` pass).
+  - `crates/svet-render/tests/gpu_reload.rs` (`far_raster_reloads_and_keeps_old_on_error`): pinned `lamp_bounce: false` and `LightHooks { sky_rays_off: true, .. }` so `svet-render::gpu_reload` passes `5/5` on lavapipe.
+  - Cleaned unread `Cell::sky_bounce` (`apps/flythrough/src/test_support/terms.rs`), stale `LIGHTING_STORE_BY_NORMAL`/`LIGHTING_FACE_WEIGHTS` comment (`common.wgsl`), stale fallback clause (`store_read.wgsl`), and stale `candidates 0` wording (`gpu_emissive_stillness.rs`).
 
 ### Close triggers
 

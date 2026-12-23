@@ -479,8 +479,8 @@ fn store_brick_value_and_sky(head: StoreHead, v: vec3<i32>, face: u32, want_sky:
 
 // Face `face` of voxel `v` at the brick level: the direction values of the 2 x 2 cells around the
 // voxel's centre in the face's plane (hitrec.wgsl's `store_tap`), bilinear over those that have
-// the direction; its own cell's alone where none has it with weight. 0 in a where that has none
-// either. hit.wgsl's `glass_store_value` is the same read over the hit pass's binding.
+// the direction, or 0 in a where none does. hit.wgsl's `glass_store_value` is the same read over
+// the hit pass's binding.
 fn store_brick_value(head: StoreHead, v: vec3<i32>, face: u32) -> vec4<f32> {
     var sum = vec3<f32>(0.0);
     var weight = 0.0;

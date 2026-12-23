@@ -285,9 +285,7 @@ const VIEW_ALBEDO: u32 = 4u;
 
 // Params.lighting bits are the prelude's LIGHTING_* (frame/settings.rs). Among them:
 // LIGHTING_AUTO_EXPOSURE, the exposure is automatic (this frame's is the state's `current`, not
-// `params.exposure`); LIGHTING_STORE_BY_NORMAL, a cube face reads the store by its shading
-// normal (temporal.wgsl, ADR-0049); LIGHTING_FACE_WEIGHTS, the light's filter
-// compares face normals (`filter_normal`, ADR-0049).
+// `params.exposure`).
 
 const PI: f32 = 3.14159265358979;
 

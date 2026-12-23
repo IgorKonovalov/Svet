@@ -13,11 +13,11 @@ use svet_render::test_support::FrameSetters;
 const HALVED_AT: usize = 285;
 
 /// The harness sees light that really moves, on the step where it moves, and nothing where
-/// nothing moves. With the emissive candidates off no step at either pose reads a patch. At the
-/// patch pose, halving every emissive material's emission at off frame `HALVED_AT` moves an
-/// emissive-lit tile by 1 log2 against the patch threshold of `log2 1.1`: steps 0 to 4, before
-/// the change, read at most 8 patches each and step 5, which holds it, at least 250. The steps
-/// after it carry no bar.
+/// nothing moves. With static baked ore light at `Lighting::default()` no step at either pose
+/// reads a patch. At the patch pose, halving every emissive material's emission at off frame
+/// `HALVED_AT` moves an emissive-lit tile by 1 log2 against the patch threshold of `log2 1.1`:
+/// steps 0 to 4, before the change, read at most 8 patches each and step 5, which holds it, at
+/// least 250. The steps after it carry no bar.
 #[test]
 #[ignore = "soak"]
 fn the_vein_wall_patches_are_counted() {
@@ -26,10 +26,10 @@ fn the_vein_wall_patches_are_counted() {
     };
     for pose in [PATCH_POSE, VEIN_POSE] {
         let off = run(&mut level, &pose, Lighting::default(), SIZE);
-        off.print(&format!("{} candidates 0", pose.name));
+        off.print(&format!("{} static baked", pose.name));
         assert!(
             off.composite.patches.iter().all(|&p| p == 0),
-            "{}: with no emissive candidates no step may read a patch: {:?}",
+            "{}: with static baked ore light at Lighting::default() no step may read a patch: {:?}",
             pose.name,
             off.composite.patches
         );
