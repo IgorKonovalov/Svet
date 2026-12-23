@@ -118,3 +118,8 @@ The `2026-12-20` Sunday weekly soak (`02ce173b` in `~/Work/svet-soak-logs/2026-1
 
 From the `2026-12-22` `Arakuma-Studio/JasperEngine` teardown (`jasperengine-editor check --project`): a fast windowless lint command over `.vox`, `.rig`, `.voxtext`, material tables and saved op-logs that flags unreferenced or duplicate palette rows, out-of-range optical/physical material parameters, unreachable/overlapping rig sockets or degenerate clip keys, and stale format versions with structured JSON diagnostics for humans, CI and AI agents.
 **Pick up:** alongside `svet-editor` asset browser work or before the first external consumer asset pipeline lock.
+
+## Offline generated crate API digest and `llms-full.txt` (owner, 2026-12-23)
+
+From the `2026-12-23` `georgevibing/raysynapse` teardown (`tools/digest.mjs`, `docs/api/index.md`, `llms-full.txt`): generate compact (~40–200 line) per-crate public API digests directly from `crates/*/src/` (or `rustdoc` JSON) alongside `docs/consumer-guide.md`'s CI-compiled recipes, plus a single concatenated `llms-full.txt` / offline lookup index so external humans and AI agents building games on `svet` can read every public type and method without scanning multi-thousand-line crates.
+**Pick up:** alongside the `crates.io` / `docs.rs` publish pass or public documentation site.
