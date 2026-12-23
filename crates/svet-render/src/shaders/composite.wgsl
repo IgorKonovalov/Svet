@@ -592,7 +592,9 @@ fn composite_px(px: vec2<i32>) -> vec4<f32> {
         c = CUTAWAY_SKY * ex;
     } else if (!rec.found && !is_liq && (sky_on() || night_on())) {
         let d = pixel_ray(vec2<u32>(px)).d;
-        if (sky_on() && (textureLoad(hit_info_in, px, 0).w & HIT_HAZE) != 0u && d.z < 0.0) {
+        if (sky_on()
+            && ((textureLoad(hit_info_in, px, 0).w & HIT_HAZE) != 0u || far.levels > 0u)
+            && d.z < 0.0) {
             c = far_haze(px, d, ex);
         } else {
             var sky_l = sky_radiance(d) + night_body_disc(d);

@@ -477,13 +477,14 @@ fn rim_camera() -> Camera {
 }
 
 /// The frame of [`plateau_world`] from [`RIM_EYE`] with nothing held, under [`haze_rig`]:
-/// the fnv hash of its rgba bytes on lavapipe (Plan 0155 shadowed aerial haze and shafts).
-const RIM_HASH: u64 = 0x3738_5954_69d0_d00b;
+/// the fnv hash of its rgba bytes on lavapipe (Plan 0155 shadowed aerial haze and shafts, with
+/// below-horizon misses past the far-field rim shaded through `far_haze`).
+const RIM_HASH: u64 = 0x7570_d40b_ad63_077a;
 
 /// Plan 0141 Phase 5: the plateau seen from over its rim, the far field on, the far limit
-/// [`HAZE_LIMIT`]. With nothing held, 0 pixels are marked and the image is [`RIM_HASH`]'s,
-/// exact: a ray that leaves the ball through the far limit with every entry on its way
-/// mirrored keeps today's image (the misses under the horizon there, over 0, are not marked).
+/// [`HAZE_LIMIT`]. With nothing held, 0 pixels carry `HIT_HAZE` (a ray that leaves the ball
+/// through the far limit with every entry on its way mirrored is not marked, while below-horizon
+/// far-field misses still shade through `far_haze` at [`RIM_HASH`]).
 /// With every clip chunk of the coarsest level (level 1) held out of the mirror, the marked
 /// pixels are exactly the misses under the horizon (the two sets equal, so no miss over it
 /// is marked), and each reads within 2/255 a channel `inscatter(limit) + transmittance(limit)

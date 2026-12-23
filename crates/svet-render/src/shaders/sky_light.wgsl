@@ -208,7 +208,9 @@ fn sun_visibility_3d(rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
         end0 = max(dot(march_end - o0, d), 0.0);
         if (ENTITY_SHADOWS && (params.lighting2 & LIGHTING2_ENTITY_SUN) != 0u) {
             entity_first_hit = true;
+            entity_skip_origin_solid = rec.entity;
             let e_hit = entity_march(o0, d, KEY_RAY_LEN).found;
+            entity_skip_origin_solid = false;
             entity_first_hit = false;
             if (e_hit) {
                 return vec4<f32>(0.0);

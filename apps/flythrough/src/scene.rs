@@ -391,6 +391,44 @@ pub fn outdoor_styles(leaf: LeafShadow) -> Vec<u32> {
     outdoor_styles_for(leaf, false)
 }
 
+/// The castle's foliage palette indices whose bricks absorb sun and sky rays rather than
+/// escalating to 80 cm coarse shadow blocks past `SUN_3D_ESCALATE_M`: palm fronds, cypress
+/// needles, and bougainvillea blossoms.
+pub const CASTLE_FOLIAGE_INDICES: [u8; 3] = [castle::PALM_FROND, castle::CYPRESS, castle::BLOOM];
+
+/// [`outdoor_styles_for`] extended with the castle's foliage rows (`CASTLE_FOLIAGE_INDICES`)
+/// in a table whose castle stone row is `stone` (`outdoor_castle_materials`): assigns
+/// `SHADOW_ABSORB` (or `SHADOW_AS_BRICK` under [`LeafShadow::Brick`]) to the castle's palms,
+/// cypresses and bougainvillea so tall canopies keep soft voxel-level shadows instead of
+/// escalating to 80 cm bricks, plus `SMOOTH_NORMAL` when `smooth_foliage` is set
+/// (`Profile::Rich`). Never sets style bits on stone, limestone, bark, earth or masonry.
+pub fn outdoor_castle_styles_for(
+    leaf: LeafShadow,
+    smooth_foliage: bool,
+    stone: MaterialId,
+) -> Vec<u32> {
+    let mut v = outdoor_styles_for(leaf, smooth_foliage);
+    let shadow = match leaf {
+        LeafShadow::Brick => svet_render::settings::SHADOW_AS_BRICK,
+        LeafShadow::Voxel | LeafShadow::Absorb => svet_render::settings::shadow_absorb(LEAF_SIGMA),
+    };
+    let smooth = if smooth_foliage {
+        svet_render::settings::SMOOTH_NORMAL
+    } else {
+        0
+    };
+    let word = shadow | smooth;
+    let ids = CASTLE_FOLIAGE_INDICES.map(|i| castle::material_from(stone, i));
+    let need = ids.iter().map(|&m| usize::from(m) + 1).max().unwrap_or(0);
+    if v.len() < need {
+        v.resize(need, 0);
+    }
+    for m in ids {
+        v[usize::from(m)] = word;
+    }
+    v
+}
+
 /// The speckle's amplitude on the grass and the soil rows (ADR-0090's layer 1; the owner's
 /// pick, Plan 0112 Phase 5): a 10 cm patch of grass averages many blades, so neighbours differ
 /// by a few per cent.

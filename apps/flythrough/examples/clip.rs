@@ -367,7 +367,7 @@ fn world_flags() -> Vec<Flag<Args>> {
         value(
             &["--time"],
             "HH:MM",
-            "time of day for sky sources (16:45 on ruins)",
+            "time of day for sky sources (16:45 on ruins, 12:30 on castle)",
             |a, v| {
                 a.time_min = Some(flythrough::daylight::parse_time(v.text)?);
                 Ok(())
@@ -648,7 +648,7 @@ fn source_sky_and_exposure(args: &Args) -> (Option<svet_render::sky::Sky>, Expos
         ),
         Source::Castle => Some(
             flythrough::daylight::Clock {
-                minutes: args.time_min.unwrap_or(16.0 * 60.0 + 45.0),
+                minutes: args.time_min.unwrap_or(12.0 * 60.0 + 30.0),
                 ..Default::default()
             }
             .sky(512.0),
@@ -752,6 +752,7 @@ fn main() -> Result<(), String> {
         },
         look: args.look,
         sky,
+        material_styles: still::material_styles(args.source, &world),
     }
     .frame(&device, &queue, &mut gpu, &world)?;
     frame.prepare_entities();

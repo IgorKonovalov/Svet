@@ -51,7 +51,9 @@ fn gradient(@builtin(global_invocation_id) gid: vec3<u32>) {
             let ns = shadow_normal_of(rec, d);
             shadow_scale = entity_shadow_scale(rec);
             if ((params.lighting & LIGHTING_GRADIENT) != 0u) {
+                shading_entity = rec.entity;
                 let lamp = PI * lights_lit(rec.p, n, ns);
+                shading_entity = false;
                 let prev_light = textureLoad(grad_prev_light, qi, 0);
                 let e = lamp * exposure_now();
                 let old = prev_light.w * exposure_ratio();

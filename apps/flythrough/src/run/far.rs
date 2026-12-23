@@ -241,9 +241,15 @@ impl Run {
         gfx.frame.set_far_field(true, switch);
         // The sun term (ADR-0112) run to empty under the clock's sun, so the first frame reads
         // every tile: the frame takes its sky here, before the loop's first frame sets it.
+        let castle_stone = self
+            .args
+            .castle
+            .then(|| crate::castle::stone_row(&self.world.materials()))
+            .flatten();
         super::tables::set_sky_and_styles(
             &self.modes,
             self.args.mode,
+            castle_stone,
             self.args.profile,
             &mut gfx.frame,
             &mut gfx.tables,

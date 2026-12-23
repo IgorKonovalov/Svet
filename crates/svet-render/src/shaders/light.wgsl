@@ -58,6 +58,11 @@ fn face_center(v: vec3<i32>, face: u32) -> vec3<f32> {
 // a ray along the direction from `p` would run parallel to the true one, half a voxel off the
 // surface, and clear the edge of a step that shadows a face next to a near light. Out of its
 // reach no ray is cast. With ENTITY_SHADOWS the ray then walks the entities to the light.
+// Set by `shade.wgsl` and `gradient.wgsl` around direct, sun and sky shadow rays leaving an
+// entity surface hit (`rec.entity`) so `entity_march` skips any overlapping sibling part's
+// solid voxel at the ray origin (`entity_skip_origin_solid`).
+var<private> shading_entity: bool = false;
+
 fn light_lit(li: Light, p: vec3<f32>, n: vec3<f32>, ns: vec3<f32>) -> f32 {
     var lit = light_term(li, p, n);
     if ((li.flags & LIGHT_SHADOWS) != 0u && lit > 0.0) {
@@ -66,8 +71,15 @@ fn light_lit(li: Light, p: vec3<f32>, n: vec3<f32>, ns: vec3<f32>) -> f32 {
         let dist2 = max(dot(to_light, to_light), 1e-4);
         let l = to_light * inverseSqrt(dist2);
         let dist = sqrt(dist2);
-        if (shadowed_styled(o, l, dist) || (ENTITY_SHADOWS && entity_march(o, l, dist).found)) {
+        if (shadowed_styled(o, l, dist)) {
             lit = 0.0;
+        } else if (ENTITY_SHADOWS) {
+            entity_skip_origin_solid = shading_entity;
+            let e_hit = entity_march(o, l, dist).found;
+            entity_skip_origin_solid = false;
+            if (e_hit) {
+                lit = 0.0;
+            }
         }
     }
     return lit;
@@ -213,8 +225,16 @@ fn sky_ray(
     let end_t = min(max(dot(march_end - o, d), 0.0), len);
     absorb_on = false;
     skip_origin_cell = false;
-    if (!open || (ENTITY_SHADOWS && !skip_entity_sky && entity_march(o, d, len).found)) {
+    if (!open) {
         return 0.0;
+    }
+    if (ENTITY_SHADOWS && !skip_entity_sky) {
+        entity_skip_origin_solid = shading_entity;
+        let e_hit = entity_march(o, d, len).found;
+        entity_skip_origin_solid = false;
+        if (e_hit) {
+            return 0.0;
+        }
     }
     var tr = exp(-absorb_tau);
     if (saw_t && shadow_under_liquid) {

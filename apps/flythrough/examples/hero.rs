@@ -537,6 +537,7 @@ fn render_still(
         },
         look: args.look,
         sky: args.sky(),
+        material_styles: still::material_styles(args.source, world),
     }
     .frame(device, queue, gpu, world)?;
     for _ in 0..frames {

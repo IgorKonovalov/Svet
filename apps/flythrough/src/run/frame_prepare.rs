@@ -292,9 +292,15 @@ impl Run {
         // The testbed's clock moves by the loop's step (none while held); the engine holds none.
         let period = self.tick_step.period_us();
         self.modes.clock.advance(self.held.clock_s(step, period));
+        let castle_stone = self
+            .args
+            .castle
+            .then(|| crate::castle::stone_row(&self.world.materials()))
+            .flatten();
         super::tables::set_sky_and_styles(
             &self.modes,
             self.args.mode,
+            castle_stone,
             self.args.profile,
             &mut gfx.frame,
             &mut gfx.tables,

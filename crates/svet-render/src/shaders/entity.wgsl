@@ -137,6 +137,7 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
     let p0 = po + pd * t_start;
     var v = clamp(vec3<i32>(floor(p0)), vec3<i32>(0), size - 1);
     var t = t_start;
+    var skip_initial_solid = entity_skip_origin_solid && span.t0 <= 0.0;
     for (var step = 0u; step < ENTITY_MAX_STEPS; step++) {
         if (any(v < vec3<i32>(0)) || any(v >= size) || t >= limit) {
             return miss;
@@ -144,11 +145,13 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
         let b = v >> vec3<u32>(2u);
         let b_idx = u32(b.x + blocks.x * (b.y + blocks.y * b.z));
         let slot = entity_block_slot(blk, pfx, b_idx);
+        var occ = false;
         if (slot >= 0) {
             let local = u32((v.x & 3) | ((v.y & 3) << 2) | ((v.z & 3) << 4));
             let bbase = bdata + u32(slot) * ENTITY_BLOCK_WORDS;
             let occ_w = entity_data[bbase + (local >> 5u)];
-            if (((occ_w >> (local & 31u)) & 1u) != 0u) {
+            occ = ((occ_w >> (local & 31u)) & 1u) != 0u;
+            if (occ && !skip_initial_solid) {
                 let pi = (entity_data[bbase + 2u + (local >> 2u)] >> (8u * (local & 3u))) & 0xFFu;
                 var n = -d;
                 if (axis >= 0) {
@@ -157,6 +160,9 @@ fn entity_part(k: u32, o: vec3<f32>, d: vec3<f32>, limit: f32) -> EntityHit {
                 }
                 return EntityHit(true, t, entity_data[base + 25u], n, entity_data[pal + pi]);
             }
+        }
+        if (!occ) {
+            skip_initial_solid = false;
         }
         // Leave the cell: the 4-voxel block when it is empty, else the voxel.
         let s = select(1, 4, slot < 0);
@@ -188,6 +194,11 @@ var<private> entity_fresh: bool = false;
 // `entity_sun_factor`, ADR-0117): `entity_march` returns at the first voxel it meets, not the
 // nearest. Clear for every other walk.
 var<private> entity_first_hit: bool = false;
+
+// Set around shadow and sky rays leaving an entity hit (`rec.entity`): when the ray's origin
+// lies inside an overlapping sibling part's solid voxel (such as a rotated rig joint),
+// `entity_part` steps out of that initial solid run and reports only subsequent solid voxels.
+var<private> entity_skip_origin_solid: bool = false;
 
 // The nearest entity voxel along `o + d t` for `0 <= t < t_limit` (`d` need not be unit; `t`
 // is in its units; under `entity_first_hit` the first one the walk meets): the tree's boxes from the root, a fixed stack of ENTITY_STACK (deep enough

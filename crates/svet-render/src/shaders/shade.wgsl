@@ -329,6 +329,7 @@ fn shade_px(gid: vec3<u32>) {
         } else {
             let ns = shadow_normal_of(rec, ray.d);
             shadow_under_liquid = rec.under_liquid && (params.lighting2 & LIGHTING2_LIQUID) != 0u;
+            shading_entity = rec.entity;
             e = PI * lights_lit_rgb(rec.p, n, ns);
             let view_here = params.views[view_of(gid.xy)];
             set_ray_lift(rec, view_here);
@@ -368,6 +369,7 @@ fn shade_px(gid: vec3<u32>) {
                 }
                 vis = vec4<f32>(open, vis.y, vis.z, 1.0);
             }
+            shading_entity = false;
             shadow_under_liquid = false;
             // A cube face's emissive light is the store's (temporal.wgsl): no sample, no shadow
             // ray; so is an entity hit's under LIGHTING_ENTITY_WORLD. Any other hit draws its own.

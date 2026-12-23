@@ -258,6 +258,103 @@ fn near_entities_under_overhang_and_downward_soffits_receive_ambient_sky_only_ou
     seal_rig_into_cave_and_assert_black(&mut rig, &camera);
 }
 
+/// Regression: an articulated `.rig` (`walker.rig`) posed mid-stride (`walk`, tick 10) under
+/// outdoor sun + sky has overlapping rotated hip and shoulder joints; shadow and sky rays
+/// leaving those entity surfaces must skip the `t == 0` initial solid run of an interpenetrating
+/// sibling part (`entity_skip_origin_solid`) so zero pixels on the walker collapse to pitch-black
+/// joint patches.
+#[test]
+fn walker_mid_stride_has_no_black_joint_overlap_pixels() {
+    use svet_render::settings::{Lighting, LookSettings};
+    use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
+
+    let (t, _) = table();
+    let floor = svet_world::FnSource(|p: [i32; 3]| if p[2] < 2 { ROCK } else { svet_world::AIR });
+    let writer = World::generate(ChunkExtent::new([0, 0, 0], [2, 1, 1]), &floor, &t)
+        .into_writer()
+        .0;
+    let Some(mut rig) = rig_on(writer, [W, H], None) else {
+        return;
+    };
+    rig.frame.set_lighting(Lighting {
+        sky_rays: 1,
+        light_history_far: true,
+        filter: true,
+        ..support::lights::box_lighting()
+    });
+    rig.frame.set_look(LookSettings {
+        far_normal: [0.5, 2.0],
+        ..LookSettings::default()
+    });
+    let sun_dir = [-0.45_f32, -0.35, 0.82];
+    let len = (sun_dir[0] * sun_dir[0] + sun_dir[1] * sun_dir[1] + sun_dir[2] * sun_dir[2]).sqrt();
+    let sun_dir = sun_dir.map(|v| v / len);
+    let body = |direction, illuminance| Body {
+        direction,
+        illuminance,
+        angular_radius: SUN_ANGULAR_RADIUS,
+    };
+    rig.frame.set_sky(Some(Sky {
+        altitude_zero_z: 2.0,
+        ..Sky::new(body(sun_dir, [15.0; 3]), body([0.0, 0.0, -1.0], [0.0; 3]))
+    }));
+
+    let (model, stride) = library::load_walker_clip(&rig.world.materials(), "walk", 10);
+    let feet = [64.0, 32.0, 2.0];
+    let camera = Camera {
+        position: [44.0, 24.0, 14.0].into(),
+        yaw: (32.0_f32 - 24.0).atan2(64.0 - 44.0),
+        pitch: -0.18,
+        vfov: 0.9,
+    };
+    let pose = flythrough::viewer::placed(
+        &stride,
+        feet,
+        entities::facing(feet, camera.position.to_array()),
+    );
+    draw(&mut rig, &[(model, pose)]);
+    rig.frame.reset_history();
+    for _ in 0..16 {
+        rig.step(&camera);
+    }
+
+    let img = rig.display();
+    let all_hits = hits(&rig);
+    let mut walker_luma = Vec::new();
+    let mut black_px = Vec::new();
+    for &(i, p, r) in &all_hits {
+        if !world_hit(&r) {
+            let c = rgb(&img, i);
+            let y = luma_u8(c);
+            walker_luma.push(y);
+            if y < 8.0 {
+                black_px.push((i, p, c, y));
+            }
+        }
+    }
+    walker_luma.sort_by(f32::total_cmp);
+    assert!(
+        walker_luma.len() >= 150,
+        "too few walker pixels visible: {}",
+        walker_luma.len()
+    );
+    let med = walker_luma[walker_luma.len() / 2];
+    println!(
+        "walker mid-stride ({} px): luma min {:.1}, p05 {:.1}, med {:.1}, black(<8)={}",
+        walker_luma.len(),
+        walker_luma[0],
+        walker_luma[walker_luma.len() / 20],
+        med,
+        black_px.len(),
+    );
+    assert!(
+        black_px.is_empty(),
+        "walker mid-stride has {} pitch-black joint-overlap pixels (first 5: {:?})",
+        black_px.len(),
+        &black_px[..black_px.len().min(5)]
+    );
+}
+
 #[cfg(test)]
 mod reading {
     use super::*;

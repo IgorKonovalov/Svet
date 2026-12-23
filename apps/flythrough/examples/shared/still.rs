@@ -44,10 +44,10 @@ pub fn ruins_extent() -> ChunkExtent {
 }
 
 /// Bounded chunk box holding the outdoor crusader fortress's paved cypress processional way,
-/// outer gate, banners, courtyard, church facade and flanking hills (`x = -576..256,
-/// y = 640..1344, z = 448..832`).
+/// outer gate, outer north/south curtain walls, banners, courtyard, church facade and flanking
+/// hills (`x = -576..256, y = 512..1472, z = 448..832`).
 pub fn castle_extent() -> ChunkExtent {
-    ChunkExtent::new([-9, 10, 7], [4, 21, 13])
+    ChunkExtent::new([-9, 8, 7], [4, 23, 13])
 }
 
 /// The chunks a still of the outdoor hills generates: from 7 chunks (448 voxels) toward -x of
@@ -272,6 +272,22 @@ pub fn fill_mirror(
     Ok(gpu)
 }
 
+/// Material style words for `source` over `world`'s table: outdoor + castle foliage
+/// `SHADOW_ABSORB` on `Source::Castle` (and outdoor leaves on `Source::Outdoor`) so tall
+/// canopies keep soft voxel-level shadows instead of escalating to 80 cm bricks past
+/// `SUN_3D_ESCALATE_M`, empty on other sources.
+pub fn material_styles(source: Source, world: &World) -> Vec<u32> {
+    match source {
+        Source::Castle => flythrough::castle::stone_row(&world.materials())
+            .map(|stone| {
+                flythrough::outdoor_castle_styles_for(flythrough::LeafShadow::Absorb, true, stone)
+            })
+            .unwrap_or_default(),
+        Source::Outdoor => flythrough::outdoor_styles_for(flythrough::LeafShadow::Absorb, true),
+        _ => Vec::new(),
+    }
+}
+
 /// How the frame is set up: its sizes and upscaler, its lighting and look.
 pub struct FrameSetup {
     pub size: [u32; 2],
@@ -282,6 +298,8 @@ pub struct FrameSetup {
     pub look: flythrough::LookPreset,
     /// The sky over the world; `None`, the sky-less frame.
     pub sky: Option<Sky>,
+    /// Per-material style words (`Frame::set_material_styles`), set before baking.
+    pub material_styles: Vec<u32>,
 }
 
 impl FrameSetup {
@@ -320,6 +338,9 @@ impl FrameSetup {
             ..svet_render::settings::LookSettings::default()
         });
         frame.set_sky(self.sky);
+        if !self.material_styles.is_empty() {
+            frame.set_material_styles(&self.material_styles);
+        }
         let r = frame
             .light_mut()
             .bake_until(

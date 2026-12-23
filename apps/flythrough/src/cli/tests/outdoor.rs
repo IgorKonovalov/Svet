@@ -183,6 +183,17 @@ fn an_arm_picked_at_start_is_built_while_loading() {
     assert_eq!(stages(&r)[1], crate::run::loading::ARMS);
     let r = parse_args_from(argv(&["--source", "outdoor", "--leaf-shadow", "voxel"])).unwrap();
     assert!(!r.light_arms_at_start());
+    let r = parse_args_from(argv(&["--source", "outdoor", "--castle"])).unwrap();
+    assert!(r.light_arms_at_start());
+    let r = parse_args_from(argv(&[
+        "--source",
+        "outdoor",
+        "--castle",
+        "--leaf-shadow",
+        "brick",
+    ]))
+    .unwrap();
+    assert!(!r.light_arms_at_start());
 }
 
 /// The settle is gone (Plan 0094 Phase 7a, ADR-0076's Alternative F): `--settle` is refused

@@ -61,9 +61,15 @@ impl Run {
         gfx.mirror.set_sync_budget_time(None);
         // The pre-roll's bakes read the sky and the canopy's style as the frame loop sets them,
         // so a pre-rolled block holds its sky visibility and a column's finality marks it.
+        let castle_stone = self
+            .args
+            .castle
+            .then(|| crate::castle::stone_row(&self.world.materials()))
+            .flatten();
         crate::run::tables::set_sky_and_styles(
             &self.modes,
             self.args.mode,
+            castle_stone,
             self.args.profile,
             &mut gfx.frame,
             &mut gfx.tables,

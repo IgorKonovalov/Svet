@@ -982,10 +982,14 @@ impl Args {
         }
     }
 
-    /// Whether the flags pick a light pass arm at start (`--leaf-shadow absorb`), whose
-    /// pipelines the loading stage then builds. The approach penumbra needs none.
+    /// Whether the flags pick a light pass arm at start (`--leaf-shadow absorb`, or outdoor
+    /// `--castle` whose cypress/palm/bloom rows absorb by default), whose pipelines the loading
+    /// stage then builds. The approach penumbra needs none.
     pub(crate) fn light_arms_at_start(&self) -> bool {
         self.outdoor.leaf_shadow() == crate::LeafShadow::Absorb
+            || (self.mode.is_outdoor()
+                && self.castle
+                && self.outdoor.leaf_shadow() != crate::LeafShadow::Brick)
     }
 
     /// The lighting the fly-through starts in, from its flags.
