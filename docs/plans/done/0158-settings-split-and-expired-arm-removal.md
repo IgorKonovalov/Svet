@@ -1,6 +1,6 @@
 # 0158: Settings split and expired-arm removal
 
-> **Status:** in-progress, 2026-12-23
+> **Status:** done, 2026-12-23 (closed clean after review fix `210ce380`)
 > **Created:** 2026-12-19
 > **Milestone:** M7 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0055, ADR-0057, ADR-0058
@@ -8,14 +8,14 @@
 
 ## TL;DR
 
-Remove `EntityLight::Own` and every remaining unpicked render arm expiring after `2026-12-22` (`HistoryKill::Gradient` + `gradient.wgsl` + `"gradient"` in `FRAME_PASSES`, `SkyNormal::Face`, `ShadowWalk::Full`, `StoreRead::Face`, `LightWeights::Normal`, `YoungFilter::Edges`, and seven single-value `lighting.*` rows), unify `Lighting::default()` on `Profile::Floor`'s shipped values, and split four non-consumer test/dead rows (`build.entity_pool_bytes`, `lod.forced_level`, `probe_axis`, `metering`) out of `RenderSettings::FIELDS` so `scripts/budgets.json` drops by `18` settings rows, `14` `Lighting` fields and `8` flags ahead of [Plan 0073](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md).
+Remove `EntityLight::Own` and every remaining unpicked render arm expiring after `2026-12-22` (`HistoryKill::Gradient` + `gradient.wgsl` + `"gradient"` in `FRAME_PASSES`, `SkyNormal::Face`, `ShadowWalk::Full`, `StoreRead::Face`, `LightWeights::Normal`, `YoungFilter::Edges`, and seven single-value `lighting.*` rows), unify `Lighting::default()` on `Profile::Floor`'s shipped values, and split four non-consumer test/dead rows (`build.entity_pool_bytes`, `lod.forced_level`, `probe_axis`, `metering`) out of `RenderSettings::FIELDS` so `scripts/budgets.json` drops by `18` settings rows, `14` `Lighting` fields and `8` flags ahead of [Plan 0073](../0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md).
 
 ## Context & decision
 
-Today `scripts/budgets.json` sits at `170 / 175` `flythrough` flags (`base: 167`), `80 / 88` `RenderSettings::FIELDS` rows (`base: 79`) and `26 / 26` `Lighting` fields (`base: 26`), `Lighting::default()` and `flythrough::default_lighting()` (`apps/flythrough/src/look.rs`) maintain two defaults, and `RenderSettings` still mixes consumer quality fields with single-experiment `2026-12-22` arms (sun-term arms already left in [Plan 0156](done/0156-unified-3d-sun-walk-and-static-normals.md)) plus four test-only or unread rows (`build.entity_pool_bytes`, `lod.forced_level`, `probe_axis`, `metering`). Folding the kept `Floor` arms (`EntityLight::World`, `SkyNormal::Smoothed`, `ShadowWalk::Coarse`, `StoreRead::Normal`, `LightWeights::Face`, `YoungFilter::Luma`, `HistoryKill::Edits`, and `light_history_far = true`) and moving remaining test hooks into `svet_render::debug` / `RenderSettings::NOT_SETTINGS` ensures Plan 0073's `settings.toml` serialises only durable consumer settings while keeping `EntitySunShadow::Off` as the permanent slow-adapter switch and leaving `WaterReflection::Off` untouched until its `2026-12-28` expiry.
+Today `scripts/budgets.json` sits at `170 / 175` `flythrough` flags (`base: 167`), `80 / 88` `RenderSettings::FIELDS` rows (`base: 79`) and `26 / 26` `Lighting` fields (`base: 26`), `Lighting::default()` and `flythrough::default_lighting()` (`apps/flythrough/src/look.rs`) maintain two defaults, and `RenderSettings` still mixes consumer quality fields with single-experiment `2026-12-22` arms (sun-term arms already left in [Plan 0156](0156-unified-3d-sun-walk-and-static-normals.md)) plus four test-only or unread rows (`build.entity_pool_bytes`, `lod.forced_level`, `probe_axis`, `metering`). Folding the kept `Floor` arms (`EntityLight::World`, `SkyNormal::Smoothed`, `ShadowWalk::Coarse`, `StoreRead::Normal`, `LightWeights::Face`, `YoungFilter::Luma`, `HistoryKill::Edits`, and `light_history_far = true`) and moving remaining test hooks into `svet_render::debug` / `RenderSettings::NOT_SETTINGS` ensures Plan 0073's `settings.toml` serialises only durable consumer settings while keeping `EntitySunShadow::Off` as the permanent slow-adapter switch and leaving `WaterReflection::Off` untouched until its `2026-12-28` expiry.
 
 - **Rejected:** serialising expired exploration knobs and test-only hooks into `settings.toml` in Plan 0073 first (every later removal would emit config warnings on user machines).
-- **Rejected:** removing `EntitySunShadow::Off`, `Profile::Performance`, or `WaterReflection::Off` (the first two are explicitly kept by owner rulings on `2026-12-13` and `2026-12-15`; `WaterReflection::Off` from [Plan 0034](done/0034-water-surface-waves-reflection-refraction-underwater-fog.md) expires `2026-12-28`).
+- **Rejected:** removing `EntitySunShadow::Off`, `Profile::Performance`, or `WaterReflection::Off` (the first two are explicitly kept by owner rulings on `2026-12-13` and `2026-12-15`; `WaterReflection::Off` from [Plan 0034](0034-water-surface-waves-reflection-refraction-underwater-fog.md) expires `2026-12-28`).
 
 ## Implementation phases
 
@@ -50,7 +50,7 @@ assert_eq!(Lighting::default(), RenderSettings::profile(Profile::Floor).lighting
 ## What this plan does NOT do
 
 - Does not add TOML config loading or `--config` (that is Plan 0073, directly unblocked by this plan).
-- Does not retire `WaterReflection::Off` (expires `2026-12-28`, Plan 0034), `EntitySunShadow::Off` (permanent), `NormalMode::Gradient27`, `ViewMode`, or `ToneMap::Identity` ([Plan 0167](0167-endless-crystal-cave-and-hue-keeping-tone-map.md) owns the tone-map trial).
+- Does not retire `WaterReflection::Off` (expires `2026-12-28`, Plan 0034), `EntitySunShadow::Off` (permanent), `NormalMode::Gradient27`, `ViewMode`, or `ToneMap::Identity` ([Plan 0167](../0167-endless-crystal-cave-and-hue-keeping-tone-map.md) owns the tone-map trial).
 - Does not change any default profile's or scene golden's rendered pixels (`gpu_golden`, `gpu_outdoor_golden`, `gpu_castle_golden` and `gpu_night_golden` stay byte-identical).
 
 ## What this removes
@@ -92,8 +92,8 @@ assert_eq!(Lighting::default(), RenderSettings::profile(Profile::Floor).lighting
 ### Close triggers
 
 - **Public API changed:** `svet_render::settings` (`Lighting` expired fields/enums removed `26 -> 12`, `RenderSettings::FIELDS` `80 -> 62`, `Lighting::default()` unified with `Profile::Floor`), `svet_render::debug::{set_forced_level, set_probe_axis}` added, `LightHooks::sky_rays_off` added, root `EntityLight` removed (`72 -> 71`, `check-surface.mjs` pins updated), `flythrough::default_lighting()` removed.
-- **Budget readings:** `scripts/check-budgets.mjs` (`flythrough flags 162/167`, `render settings rows 62/70`, `Lighting fields 12/12`, `AutoExposure fields 11/11`), `scripts/loc.mjs` and `git diff --stat` (`-1,715` net lines across Phases 1+2), and lavapipe `Frame::frame_bytes` (`-819,840 B` at 1280x720) logged in `docs/plans/logs/0158.md` (ASUS ROG Zephyrus G15 GA503QS).
-- **Tip check:** `ci-cheap.mjs` `22/22`, `cargo fmt --all --check`, `cargo clippy --workspace --all-targets -- -D warnings`, quick tier + doctests, RTX touched GPU binaries, and lavapipe done-when binaries (`68/68` + `gpu_settings_rows` sole `1/1`) exit 0 at tip.
+- **Budget readings:** `scripts/check-budgets.mjs` (`flythrough flags 162/167`, `render settings rows 62/70`, `Lighting fields 12/12`, `AutoExposure fields 11/11`), `scripts/loc.mjs` and `git diff --shortstat 5fd569cf..210ce380` (`146 files changed, 1112 insertions(+), 2795 deletions(-)`, `-1,683` net lines), and lavapipe `Frame::frame_bytes` (`-819,840 B` at 1280x720) logged in `docs/plans/logs/0158.md` (ASUS ROG Zephyrus G15 GA503QS).
+- **Close review & gate:** Fresh-session review on `41cffbce` caught 2 lavapipe gate failures (`flythrough::gpu_look::smoothed_normal_goldens` and `svet-render::gpu_reload::far_raster_reloads_and_keeps_old_on_error`) plus 4 small cleanups; all 6 landed cleanly in `210ce380` (`flythrough::gpu_look` `9/9` + `svet-render::gpu_reload` `5/5` on lavapipe, `7/7` gate `--sole` tests, workspace doctests, `clippy`, `fmt`, `cargo deny`, and `ci-cheap.mjs` `22/22` all green). Full counts in `docs/plans/logs/0158.md`.
 - **Outstanding `human` phases:** none
 
 ## Followups

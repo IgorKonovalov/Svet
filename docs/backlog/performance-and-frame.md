@@ -1,6 +1,6 @@
 # Backlog: Performance and the frame
 
-GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0110`, `0158`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+GPU shader, far-raster, mirror sync, bake thread, startup and unpicked-arm entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0110`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## 300+ rigid-body / entity scaling: SAH BVH, per-brick `WorldBox` cache and off-thread solver (owner, 2026-12-21, window 0172)
 
@@ -68,7 +68,7 @@ Headless runs at tiny residencies (`--residency 3,4`, or `2,3` / `4,6 --near 0`)
 ## Unpicked arms, each with the date it leaves by (owner, 2026-12-15)
 
 Standing close-review expiry ledger (`2026-12-15-weekly.md` question 2a):
-- **Scheduled for removal in [Plan 0158](../plans/0158-settings-split-and-expired-arm-removal.md) (after `2026-12-22`):** `EntityLight::Own`, `SkyNormal::Face`, `ShadowWalk::Full`, `StoreRead::Normal`, `LightWeights::Face`, `YoungFilter::Edges`, `HistoryKill::Gradient` (`gradient.wgsl`, strata target, `--history`), and off-default rows `light_history_far`, `sky_rays`, `sky_history`, `key_history`, `candidates`, `sky_bounce`, `column_wait` (`Penumbra`, `KeyFar`, `KeyFarMix`, `KeyCover` and `FarSunStep` retired by [Plan 0156](../plans/done/0156-unified-3d-sun-walk-and-static-normals.md)).
+- **Retired `2026-12-23` ([Plan 0158](../plans/done/0158-settings-split-and-expired-arm-removal.md)):** `EntityLight::Own`, `SkyNormal::Face`, `ShadowWalk::Full`, `StoreRead::Face`, `LightWeights::Normal`, `YoungFilter::Edges`, `HistoryKill::Gradient` (`gradient.wgsl`, `Targets::strata`, `--history`), and off-default rows `light_history_far`, `sky_rays`, `sky_history`, `key_history`, `candidates`, `sky_bounce`, `column_wait` (`Penumbra`, `KeyFar`, `KeyFarMix`, `KeyCover` and `FarSunStep` retired earlier by [Plan 0156](../plans/done/0156-unified-3d-sun-walk-and-static-normals.md)).
 - **Expires `2026-12-28` (Plan 0034):** `WaterReflection::Off` (diagnostic reflection-off override; `Sky`, `CoarseTrace` and `FullTrace` are the profile defaults for `Portable`, `Floor`/`Performance`/`High` and `Rich`).
 - **Never expires:** `EntitySunShadow::Off` (slow-adapter switch, Plan 0140 answer 4a).
 

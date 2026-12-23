@@ -1,11 +1,11 @@
 # Backlog: Tooling, tests and process
 
-CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0090`, `0158`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+CI, cross-platform debugging, `svet-dst`, profiler and debug-view entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0073`, `0090`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Residual CLI topic split and app-dependency edges (2026-12-02, updated 2026-12-19)
 
 Plan 0152 decoupled `svet-editor` from `flythrough` and renamed/split `svet-render` frame internals. Left from `2026-12-02-codebase-health.md` §2: splitting `apps/flythrough/src/cli/{mod,flags}.rs` cleanly by topic, removing `svet-script-wasm`'s dev-dependency on app crate `flythrough-logic` (using a minimal guest fixture), and narrowing `svet-tester` so it does not link the entire `flythrough` rlib just for scene metadata.
-**Pick up:** next idle chore or CLI refactor after [Plan 0158](../plans/0158-settings-split-and-expired-arm-removal.md) finishes deleting flags ([Plan 0168](../plans/done/0168-dead-rigs-walker-and-doc-gate-cleanup.md) closed 2026-12-19).
+**Pick up:** next idle chore or CLI refactor after [Plan 0158](../plans/done/0158-settings-split-and-expired-arm-removal.md) finishes deleting flags ([Plan 0168](../plans/done/0168-dead-rigs-walker-and-doc-gate-cleanup.md) closed 2026-12-19).
 
 ## `llvmpipe` on CI is built from the pinned Mesa 26.2.6 tarball (2026-11-08)
 
@@ -60,7 +60,7 @@ A post-composite depth-tested line-segment pass in `svet-render` fed an app-owne
 ## Publish core crates to `crates.io` and `docs.rs` (owner, 2026-12-19)
 
 Workspace crates are git-only today, leaving Svet invisible on `crates.io`, `docs.rs`, `lib.rs` and `arewegameyet.rs`. Add package metadata (`description`, `repository`, `readme`, `keywords`, `categories`), verify `RUSTDOCFLAGS="-D warnings" cargo doc --no-deps` and `cargo publish --dry-run` in topological order (`svet-world` through `svet-render`, `svet-app`, `svet-runtime`), and cut the first published `0.x` release once the `v0.99.0` API stabilizes.
-**Pick up:** after [Plan 0157](../plans/done/0157-readme-redesign-and-post-polish-still-refresh.md) (`v0.99.0`) and [Plan 0158](../plans/0158-settings-split-and-expired-arm-removal.md) (settings split) land.
+**Pick up:** after [Plan 0157](../plans/done/0157-readme-redesign-and-post-polish-still-refresh.md) (`v0.99.0`) and [Plan 0158](../plans/done/0158-settings-split-and-expired-arm-removal.md) (settings split) land.
 
 ## Contributor onboarding: `CONTRIBUTING.md`, Discussions and starter issues (owner, 2026-12-19)
 
@@ -90,7 +90,7 @@ Many of the workspace's `#[allow(...)]` attributes carry no `reason = "..."` str
 ## Deduplicate `CLIP_UNIFORM_BIT` and prune unused `svet_render::internals` exports (owner, 2026-12-20)
 
 `CLIP_UNIFORM_BIT` is defined separately in `far_field.wgsl` and `far_raster.wgsl` instead of coming from the shared prelude, and `svet_render::internals` carries a broad set of white-box re-exports whose external callers have shrunk after recent cleanups. Move `CLIP_UNIFORM_BIT` into the shared prelude and sweep unreferenced `internals` re-exports.
-**Pick up:** alongside [Plan 0158](../plans/0158-settings-split-and-expired-arm-removal.md) or the next lean-review chore.
+**Pick up:** alongside [Plan 0158](../plans/done/0158-settings-split-and-expired-arm-removal.md) or the next lean-review chore.
 
 ## Verify first green macOS CI and release archive run on main (Plan 0175 close, 2026-12-21)
 

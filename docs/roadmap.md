@@ -878,6 +878,19 @@ a cheap query.
   [`docs/showcase-script.md`](showcase-script.md) and rendered all 9 `3840x2160` `Rich` takes,
   the `walker.rig` castle-avenue walk clip (dual 1080p60 + 4K60 MP4s), and headless `seg3/4/5`
   clips into `~/Work/svet-showcase/2026-12-22/` (`+0` lines in `crates/`).
+- Settings split and expired-arm removal
+  ([Plan 0158](plans/done/0158-settings-split-and-expired-arm-removal.md), closed 2026-12-23, no
+  ADR): retired `EntityLight::Own` (root exports `72 -> 71`), `HistoryKill::Gradient`
+  (`gradient.wgsl`, `P_GRADIENT`, `FRAME_PASSES` `27 -> 26`, `Targets::strata` `-819,840 B` at
+  `1280x720`), `SkyNormal::Face`, `ShadowWalk::Full`, `StoreRead::Face`, `LightWeights::Normal`,
+  `YoungFilter::Edges`, seven off-default `lighting.*` debug rows (`light_history_far`,
+  `sky_rays`, `sky_history`, `key_history`, `candidates`, `sky_bounce`, `column_wait`), four
+  non-consumer `RenderSettings::FIELDS` rows (`build.entity_pool_bytes`, `lod.forced_level`,
+  `probe_axis`, `metering`; moved to `svet_render::debug` / `NOT_SETTINGS`), eight CLI flags,
+  and `flythrough::default_lighting()`, unifying `Lighting::default()` with `Profile::Floor`
+  while keeping `Frame::new`'s neutral start and `EntitySunShadow::Off`, `WaterReflection::Off`
+  and `Profile::Performance` intact (`-8` flags, `-18` settings rows, `-14` `Lighting` fields,
+  `-1,683` net lines; unblocks Plan `0073`).
 
 ### M8: Volumetrics, full-stack physics and debris (initial collapse & physics Slice 1 shipped; slices 2–6 and volumetrics open)
 

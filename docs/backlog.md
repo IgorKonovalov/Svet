@@ -19,7 +19,6 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Taken by open plans and ADRs
 
-- **Shipped settings split from debug levers, `EntityLight::Own` and `2026-12-22` unpicked-arm sweep**: [Plan 0158](plans/0158-settings-split-and-expired-arm-removal.md).
 - **Mountains with `1.5 km` relief, spatial-hash dithered snowlines and `erosion.rs`/`bound.rs` decision**: [Plan 0166](plans/0166-mountains-with-kilometre-relief.md).
 - **Endless 7-hue crystal cave scene and hue-keeping luminance-shoulder tone map**: [Plan 0167](plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md).
 - **Opaque `Material::metallic`, NDF-filtered GGX `spec` target and `Rich` glossy reflection march ([ADR-0128](adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md))**: [Plan 0173](plans/0173-opaque-metallic-and-ggx-specular-shading.md).
@@ -33,7 +32,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Standing close-review lists
 
-- **Unpicked arms** ([full entry](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15)) — `EntityLight::Own` and remaining `2026-12-22` arms are scheduled for removal in [Plan 0158](plans/0158-settings-split-and-expired-arm-removal.md) (sun arms retired in Plan `0156`); `WaterReflection::Off` expires `2026-12-28` (Plan `0034`); `EntitySunShadow::Off` is permanent.
+- **Unpicked arms** ([full entry](backlog/performance-and-frame.md#unpicked-arms-each-with-the-date-it-leaves-by-owner-2026-12-15)) — all `2026-12-22` arms retired (sun arms in Plan `0156`, `EntityLight::Own` & remaining arms in closed [Plan 0158](plans/done/0158-settings-split-and-expired-arm-removal.md)); `WaterReflection::Off` expires `2026-12-28` (Plan `0034`); `EntitySunShadow::Off` is permanent.
 - **The README's images** — none stale (refreshed at v0.100.0 after Plans 0034, 0037, 0160, 0172 and 0185).
 
 ## Next up
@@ -117,7 +116,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## Tooling, tests and process
 
-- [Residual CLI topic split and app-dependency edges](backlog/tooling-and-process.md#residual-cli-topic-split-and-app-dependency-edges-2026-12-02-updated-2026-12-19) (12-02) — after Plan 0158
+- [Residual CLI topic split and app-dependency edges](backlog/tooling-and-process.md#residual-cli-topic-split-and-app-dependency-edges-2026-12-02-updated-2026-12-19) (12-02) — ripe (Plan 0158 closed)
 - [CI `llvmpipe` Mesa 26.2.6 tarball note](backlog/tooling-and-process.md#llvmpipe-on-ci-is-built-from-the-pinned-mesa-2626-tarball-2026-11-08) (11-08) — drop when runner ships Mesa >= 26.2.6
 - [Run-to-run RTX variance & wall-paced pre-roll](backlog/tooling-and-process.md#run-to-run-rtx-pixel-variance-and-wall-paced-headless-pre-roll-2026-11-26) (11-26) — if test turns flaky
 - [Windows draws 2–3x darker than Linux](backlog/tooling-and-process.md#windows-draws-23x-darker-than-linux-on-the-laptop-display-2026-11-15) (11-15) — next Windows boot check

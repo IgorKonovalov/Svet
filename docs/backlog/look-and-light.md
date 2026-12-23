@@ -5,7 +5,7 @@ Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`]
 ## Black sky with live aerial sun glow after a live setting toggle (`1 off profile`) (owner, 2026-12-19, window `0154`)
 
 In window `0154` Run 3 (`--source ruins --time 17:15 --aerial 50`, still `~/Work/svet-live-archive/owner-stills/plan-0154/0154-p4-black-sky-and-haze-glow.jpg`), changing one profile-tracked setting (`1 off profile` in HUD) turned the entire sky background pitch black (`#000000`) while `sky_aerial`'s forward-scatter sun glow and direct terrain lighting stayed bright. Points to `sky_view_lut` reading zero/NaN or not re-dispatching after a live `RenderSettings` / `Tab` mutation while `sky_on()` and `SKY_AERIAL` remain active.
-**Pick up:** sweep every profile-tracked `RenderSettings` row under `sky_on() + SKY_AERIAL` in a headless lavapipe test to reproduce and fix `SkyState` / `composite.wgsl` before `v0.99.0` (or alongside [Plan 0158](../plans/0158-settings-split-and-expired-arm-removal.md)).
+**Pick up:** sweep every profile-tracked `RenderSettings` row under `sky_on() + SKY_AERIAL` in a headless lavapipe test to reproduce and fix `SkyState` / `composite.wgsl` before `v0.99.0` (or alongside [Plan 0158](../plans/done/0158-settings-split-and-expired-arm-removal.md)).
 
 ## Far-field contact GTAO with plane-distance bilateral filter (owner, 2026-12-19)
 
