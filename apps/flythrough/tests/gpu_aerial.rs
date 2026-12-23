@@ -609,6 +609,180 @@ mod shadowed_shafts {
         );
     }
 
+    /// Double-wall / multi-depth roofed portal scene matching the castle processional geometry:
+    /// an outer open ward (`y < 120`), a 20-voxel roofed gatehouse wall (`y = 120..140`) with an
+    /// open portal and flanking towers, a 60-voxel open inner courtyard (`y = 140..200`), and a
+    /// deep roofed church (`y = 200..470`) whose rear wall is stepped into a nearer left pier
+    /// (`y = 390`) and a 60-voxel deeper right recess (`y = 450`).
+    fn double_wall_portal_world(table: &MaterialTable, stone: MaterialId) -> World {
+        World::generate(
+            ChunkExtent::new([0, 0, 0], [2, 8, 2]),
+            &FnSource(move |p: [i32; 3]| {
+                let [x, y, z] = p;
+                if z < 16 {
+                    return stone;
+                }
+                // 20-voxel gatehouse curtain wall (`y = 120..140`) with open central portal
+                // (`x = 50..78, z = 16..64`) and flanking taller bastion piers.
+                if (120..140).contains(&y) && z < 110 {
+                    let in_portal = (50..78).contains(&x) && z < 64;
+                    if !in_portal {
+                        return stone;
+                    }
+                }
+                // Flanking bastion towers protruding into the outer/inner side of the gatehouse.
+                for tx in [26i32, 102i32] {
+                    let dx = x - tx;
+                    let dy = y - 120;
+                    if dx * dx + dy * dy <= 20 * 20 && z < 120 {
+                        return stone;
+                    }
+                }
+                // Deep roofed hall (`y = 200..470`), open west portal (`y = 200..208`).
+                if (200..=470).contains(&y) && (16..=112).contains(&x) && z <= 110 {
+                    let on_roof = z >= 106;
+                    let on_sides = x <= 20 || x >= 108;
+                    let on_front = y < 208 && !((50..78).contains(&x) && z < 64);
+                    // Stepped interior apse: left half pier at `y >= 390`, right half deeper
+                    // ambulatory wall at `y >= 450` (60 voxels farther).
+                    let on_back = (x < 64 && y >= 390) || (x >= 64 && y >= 450);
+                    if on_roof || on_sides || on_front || on_back {
+                        return stone;
+                    }
+                }
+                AIR
+            }),
+            table,
+        )
+    }
+
+    /// Multi-wall portal mist continuity regression: looking along an outdoor approach through a
+    /// 20-voxel gatehouse, a 60-voxel inner courtyard, and a second portal into a deep roofed
+    /// hall with stepped back walls (`39 m` vs `45 m`) under heavy twilight dawn mist must:
+    /// 1. give the nearer pier and 6 m deeper recess the same outdoor mist depth (no
+    ///    depth-coupled darkening inversion), and
+    /// 2. brighten/thin smoothly and monotonically as the camera moves forward (no quantization
+    ///    cliffs or wall-punchthrough bounces).
+    #[test]
+    fn double_wall_portal_mist_is_depth_independent_and_smooth() {
+        let Some((device, queue)) = support::software_device(128 << 20) else {
+            return;
+        };
+        let mut table = MaterialTable::new();
+        let stone = table.push(Material {
+            albedo: [0.35, 0.35, 0.35],
+            ..Material::named("stone")
+        });
+        let gpu = sync(&device, &queue, &double_wall_portal_world(&table, stone));
+        // Twilight geometry (`-5 deg` sun, peak dawn mist `30/km`, lifted sky-lit mist).
+        let el = (-5f32).to_radians();
+        let sun = [el.cos(), 0.0, el.sin()];
+        let sky = Sky {
+            altitude_zero_z: 16.0,
+            haze: 50.0,
+            mist: svet_render::sky::Mist {
+                density_per_km: 30.0,
+                falloff_m: 8.0,
+                base_m: 0.0,
+                g: 0.6,
+            },
+            ..Sky::new(Body::sun(sun), Body::moon(sun.map(|c| -c)))
+        };
+        let mut frame = Frame::new(&device, &queue, W as u32, H as u32);
+        frame.set_lighting(Lighting {
+            lamp: false,
+            filter: false,
+            sky_rays: 0,
+            exposure: Exposure::Manual(0.25),
+            tone_map: ToneMap::Aces,
+            ..Lighting::default()
+        });
+        frame.set_sky(Some(sky));
+        set_aerial(&mut frame, true);
+
+        let roi_luma =
+            |img: &[u8], xs: std::ops::Range<usize>, ys: std::ops::Range<usize>| -> f32 {
+                let mut sum = 0.0f32;
+                let mut n = 0.0f32;
+                for y in ys {
+                    for x in xs.clone() {
+                        let i = 4 * (y * W + x);
+                        sum += 0.2126 * img[i] as f32
+                            + 0.7152 * img[i + 1] as f32
+                            + 0.0722 * img[i + 2] as f32;
+                        n += 1.0;
+                    }
+                }
+                sum / n
+            };
+
+        let mut prev_left: Option<f32> = None;
+        let mut prev_right: Option<f32> = None;
+        let mut max_depth_gap = 0.0f32;
+        let mut max_step_jump = 0.0f32;
+        let mut max_bounce = 0.0f32;
+
+        // Glide forward across the approach where coarse 8-tap `rec.t`-scaled sampling flips
+        // across the 20-voxel gatehouse wall and 60-voxel courtyard boundaries.
+        for step in 0..10 {
+            let cam_y = 10.5 + (step as f32) * 4.0;
+            let cam = Camera {
+                position: Vec3::new(64.5, cam_y, 38.5),
+                yaw: std::f32::consts::FRAC_PI_2,
+                pitch: 0.0,
+                vfov: 0.30,
+            };
+            frame.reset_history();
+            frame.render_once(&gpu, &cam, &LightSettings::default());
+            let img = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+            // Left half of the central portal hits the nearer pier (`y = 390`); right half hits
+            // the 60-voxel deeper recess (`y = 450`).
+            let left = roi_luma(&img, 24..31, 14..22);
+            let right = roi_luma(&img, 33..40, 14..22);
+            let gap = (left - right).abs();
+            max_depth_gap = max_depth_gap.max(gap);
+            if let (Some(pl), Some(pr)) = (prev_left, prev_right) {
+                max_step_jump = max_step_jump.max((left - pl).abs()).max((right - pr).abs());
+                // Moving closer shortens the outdoor mist path, so luma should decrease smoothly
+                // rather than bouncing upward.
+                max_bounce = max_bounce.max(left - pl).max(right - pr);
+            }
+            prev_left = Some(left);
+            prev_right = Some(right);
+            println!("cam_y={cam_y:4.1}: pier={left:5.2} recess={right:5.2} gap={gap:4.2}");
+        }
+
+        // Confirm mist is actually active on the interior walls (> 20/255 vs aerial=off).
+        let cam_mid = Camera {
+            position: Vec3::new(64.5, 26.5, 38.5),
+            yaw: std::f32::consts::FRAC_PI_2,
+            pitch: 0.0,
+            vfov: 0.30,
+        };
+        frame.reset_history();
+        set_aerial(&mut frame, false);
+        frame.render_once(&gpu, &cam_mid, &LightSettings::default());
+        let off = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+        let off_luma = roi_luma(&off, 24..40, 14..22);
+        let on_luma = prev_left.unwrap();
+        assert!(
+            on_luma - off_luma > 20.0,
+            "test must exercise strong dusk mist on the interior walls: on={on_luma:.2} off={off_luma:.2}"
+        );
+        assert!(
+            max_depth_gap <= 2.5,
+            "nearer pier and 6 m deeper recess must receive the same outdoor mist depth, got max_depth_gap={max_depth_gap:.2}/255"
+        );
+        assert!(
+            max_step_jump <= 4.0,
+            "moving camera through double-wall approach must not jump abruptly, got max_step_jump={max_step_jump:.2}/255"
+        );
+        assert!(
+            max_bounce <= 1.5,
+            "outdoor mist must thin monotonically while approaching, got upward bounce={max_bounce:.2}/255"
+        );
+    }
+
     fn sunset_wall_world(table: &MaterialTable, stone: MaterialId, wall_y: i32) -> World {
         World::generate(
             ChunkExtent::new([0, 0, 0], [1, 13, 2]),

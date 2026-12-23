@@ -416,11 +416,109 @@ fn hit_open_weight(px: vec2<i32>, rec: HitRecord) -> f32 {
     return surround * smoothstep(OPEN_X0, 4.0 * OPEN_X0, x);
 }
 
+// Whether world point `q` sits in wide outdoor air rather than under a roof or narrow
+// skylight/oculus shaft: `q` itself is above its column top and at least three of its four
+// cardinal upward 45-degree arms are open at both midpoint (`+-11, +11`) and endpoint
+// (`+-22, +22`). Testing each arm's midpoint prevents a probe from leaping across a 20-voxel
+// curtain wall while preserving full open air up to walls and rejecting narrow roof oculi
+// (radius <= 20).
+fn wide_open_air(q: vec3<f32>) -> bool {
+    if (!above_column(q)) {
+        return false;
+    }
+    var open = 0u;
+    for (var i = 0u; i < 4u; i++) {
+        let s = select(-1.0, 1.0, (i & 1u) == 0u);
+        let d = select(vec2<f32>(0.0, s), vec2<f32>(s, 0.0), i < 2u);
+        if (above_column(q + vec3<f32>(d * 11.0, 11.0))
+            && above_column(q + vec3<f32>(d * 22.0, 22.0))) {
+            open += 1u;
+        }
+    }
+    return open >= 3u;
+}
+
+// Integrated wide-open outdoor air length (in voxels) along `o + d * s` for `s` in `0 .. t_max`:
+// fixed 16-voxel steps across `0 .. min(t_max, 512.0)` (at most 32 intervals) plus 8 intervals
+// over `(512.0, t_max]` when `t_max > 512.0`, bisecting 4 times on every open/covered
+// transition so portal/courtyard spans stay monotonic and independent of distant interior hit
+// depth `t_max`. One shared `wide_open_air` call site inside a single dynamic loop keeps the
+// compiled SPIR-V small so pipeline builds stay fast and register pressure stays low.
+fn wide_open_span(o: vec3<f32>, d: vec3<f32>, t_max: f32) -> f32 {
+    if (t_max <= 0.0) {
+        return 0.0;
+    }
+    let near_end = min(t_max, 512.0);
+    let near_steps = u32(ceil(near_end / 16.0));
+    let total_steps = near_steps + select(0u, 8u, t_max > 512.0);
+    let far_ds = max(t_max - 512.0, 0.0) / 8.0;
+
+    var total = 0.0;
+    var prev_s = 0.0;
+    var prev_o = false;
+    var have_prev = false;
+    var step = 0u;
+    var bi_left = 0u;
+    var bi_lo = 0.0;
+    var bi_hi = 0.0;
+    var bi_end = 0.0;
+    var bi_end_o = false;
+
+    while (step <= total_steps || bi_left > 0u) {
+        var probe_s = 0.0;
+        if (bi_left > 0u) {
+            probe_s = 0.5 * (bi_lo + bi_hi);
+        } else if (step == 0u) {
+            probe_s = 0.0;
+        } else if (step <= near_steps) {
+            probe_s = min(f32(step) * 16.0, near_end);
+        } else {
+            probe_s = 512.0 + f32(step - near_steps) * far_ds;
+        }
+        let cur_o = wide_open_air(o + d * probe_s);
+        if (bi_left > 0u) {
+            if (cur_o == prev_o) {
+                bi_lo = probe_s;
+            } else {
+                bi_hi = probe_s;
+            }
+            bi_left -= 1u;
+            if (bi_left == 0u) {
+                let trans = 0.5 * (bi_lo + bi_hi);
+                total += select(bi_end - trans, trans - prev_s, prev_o);
+                prev_s = bi_end;
+                prev_o = bi_end_o;
+            }
+        } else if (!have_prev) {
+            prev_s = probe_s;
+            prev_o = cur_o;
+            have_prev = true;
+            step = 1u;
+        } else {
+            if (cur_o == prev_o) {
+                if (prev_o) {
+                    total += probe_s - prev_s;
+                }
+                prev_s = probe_s;
+                prev_o = cur_o;
+            } else {
+                bi_lo = prev_s;
+                bi_hi = probe_s;
+                bi_end = probe_s;
+                bi_end_o = cur_o;
+                bi_left = 4u;
+            }
+            step += 1u;
+        }
+    }
+    return total;
+}
+
 // The media section ([`media`]) at pixel `px` for its record `rec` under the aerial setting
 // (SKY_AERIAL; off, the mist goes with the haze): ambient/far aerial and mist weighted by
-// `max(hit_open, cam_w)` (clamped to the exterior air segment before any roof transition when
-// an outdoor camera looks through a doorway/porch into a roofed interior), plus near
-// 3D-shadowed volumetric shafts (`shaft_in`, active wherever a real sunbeam enters an opening).
+// `max(hit_open, cam_w)` (clamped to the integrated wide-open outdoor air span along `0 .. rec.t`
+// when either endpoint lies under cover), plus near 3D-shadowed volumetric shafts (`shaft_in`,
+// active wherever a real sunbeam enters an opening).
 fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
     if (!sky_on() || (sky.flags & SKY_AERIAL) == 0u) {
         return c;
@@ -445,29 +543,16 @@ fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
         shaft = shaft_at(px, select(max_v, rec.t, rec.found));
     }
     // When either endpoint lies under cover (`hit_open < 1` or `cam_w < 1`), integrate the
-    // wide-open outdoor air fraction along `0 .. rec.t` (requiring >= 3/4 surrounding upward
-    // taps open so narrow interior roof oculi are excluded): closed rooms and oculi read 0,
-    // doorways stay fog-free (`t_eff ~ t_doorway`), and looking out from under a forest canopy
-    // keeps smooth valley mist across both tree crowns and shaded trunks (Plan 0155 Phase 6).
+    // wide-open outdoor air length along `0 .. rec.t` with fixed near steps and bisected
+    // transitions (`wide_open_span`): closed rooms and narrow roof oculi read 0, multi-wall
+    // portals keep depth-independent smooth mist, and cameras under forest canopies keep
+    // continuous valley mist across tree crowns and shaded trunks (Plan 0155 Phase 6).
     if (rec.found && (hit_open < 1.0 || cam_w < 1.0)) {
-        var open_frac = 0.0;
-        for (var k = 0u; k < 8u; k++) {
-            let u = (f32(k) + 0.5) / 8.0;
-            let q = r.o + r.d * (rec.t * u);
-            if (above_column(q)) {
-                let c0 = select(0u, 1u, above_column(q + vec3<f32>(22.0, 0.0, 22.0)));
-                let c1 = select(0u, 1u, above_column(q + vec3<f32>(-22.0, 0.0, 22.0)));
-                let c2 = select(0u, 1u, above_column(q + vec3<f32>(0.0, 22.0, 22.0)));
-                let c3 = select(0u, 1u, above_column(q + vec3<f32>(0.0, -22.0, 22.0)));
-                if (c0 + c1 + c2 + c3 >= 3u) {
-                    open_frac += 0.125;
-                }
-            }
-        }
-        let t_eff = rec.t * open_frac * sky.voxel_size;
+        let open_vox = wide_open_span(r.o, r.d, rec.t);
+        let t_eff = open_vox * sky.voxel_size;
         t = t_eff;
         t_ap = t_eff;
-        if (open_frac > 0.0) {
+        if (open_vox > 0.0) {
             w = 1.0;
         }
     }
