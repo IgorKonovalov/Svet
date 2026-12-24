@@ -6,6 +6,52 @@ under it. **Nothing is picked up from here directly:** an idea that becomes want
 to the backlog first, as a new dated entry that names this file. Links inside the entries are
 relative to `docs/`, as in the backlog.
 
+## Archived 2026-12-24 (backlog review)
+
+### Look and light
+
+#### A fallback's mean can take a store pixel's light (architect, 2026-12-07)
+
+`temporal.wgsl` sums reprojected taps' accumulated values without checking pixel kind (`moments.w`), so a translucent or entity border pixel can inherit a neighbouring baked-store face's value after a pan (far records and the removed field surface no longer carry it). No defect has been observed on screen.
+
+*Archived 2026-12-24: conditional note; no border tint observed across Plans `0153`–`0185` windows.*
+
+#### A parent's sky mean mixes covered and open faces (Plan 0124 Phase 7, 2026-12-05)
+
+A parent record and chunk summary store one directional sky mean, mixing roof-top open faces with dark ceiling/floor faces underneath (`COVER_CAP` bounds the leak, leaving rooms dim until baked). Splitting covered vs open directional means requires a store-record format ADR.
+
+*Archived 2026-12-24: conditional on unbaked dim rooms after Plan `0155`; Plans `0155` and `0176` closed without reopening it.*
+
+#### A second of settling after a turn: FSR 2's history (owner, 2026-11-26)
+
+After a 60-degree turn (`clip S`, Plan 0104), geometric outline pixels take ~1 s to settle under FSR 2 (`22.05` levels mean change vs `0.007` without upscaler). Needs a diagnostic reading across `RenderScale` 1 vs 2 and turn-triggered FSR 2 history reset before designing any cut.
+
+*Archived 2026-12-24: conditional on being named in a live window after Plans `0153` and `0156`; never called out.*
+
+### Performance and the frame
+
+#### The live queue's slice in a flight (2026-12-02)
+
+Plan 0124 Phase 5 measured ~250 chunks baked/s in flight once unbaked faces held stable sky estimates.
+
+*Archived 2026-12-24: conditional on slow flight catch-up after Plans `0155` and `0156`; not raised in any subsequent window.*
+
+### World, streaming and structures
+
+#### The far field's cut readings (owner, 2026-12-09)
+
+Three optional reading rigs deferred from Plan 0033's shortened path (`docs/plans/logs/0033.md`): per-chunk ring-edge fade vs MSAA 4x on the far prepass, per-level ground/fallback pixel exit summary, and 5-arm low-sun far-forest cost table.
+
+*Archived 2026-12-24: optional deferred Plan `0033` rigs; no subsequent far-field window asked for them.*
+
+### Tooling, tests and process
+
+#### Run-to-run RTX pixel variance and wall-paced headless pre-roll (2026-11-26)
+
+Hardware GPU runs depart by ~100 pixels across sessions, and boxed wall-time pre-rolls vary slightly under heavy CPU load unless `--pre-roll-stepped` (or `--take`, [Plan 0146](plans/done/0146-a-video-showcase-offline-path-takes.md)) is passed.
+
+*Archived 2026-12-24: conditional on flaky RTX or non-`--take` checks; `--take` (Plan `0146`) landed and no flake appeared.*
+
 ## Archived 2026-12-19 (backlog review)
 
 ### Look and light

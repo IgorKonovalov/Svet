@@ -24,18 +24,13 @@ Consolidates "The hit pass with no far field reads over its 3.0 ms line" and "Th
 
 ## Smaller `gpu_far_field` rigs under the 10 s gate line (Plan 0033 close, 2026-12-11)
 
-Twenty-one `gpu_far_field` tests sit in `soak` (`10–71 s` on lavapipe). Writing compact `< 10 s` 1-level, narrow-window gate variants for core far-clip claims brings them into every close gate instead of weekly soak only.
-**Pick up:** alongside [Plan 0160](../plans/done/0160-stamped-castle-far-field-and-shared-prefabs.md) when editing `gpu_far_field`.
+Twenty `gpu_far_field` tests sit in `soak` (`10–71 s` on lavapipe). Writing compact `< 10 s` 1-level, narrow-window gate variants for core far-clip claims brings them into every close gate instead of weekly soak only.
+**Pick up:** next `gpu_far_field` touch (alongside Plan `0161`'s soak fix).
 
 ## A LOD chunk is a full generation, mipped: the LOD shell from the coarse path (2026-12-02)
 
 `svet-world` `stream/workers.rs::load_lod` generates all `~40,750` `Tier::LodOnly` chunks (`r_full 16..r_lod 24`) at full `64^3` detail before downsampling. Sampling `WorldSource::coarse_chunk` at level 1 where supported could cut shell worker CPU `1.6x–5x`.
-**Pick up:** only if `Tier::LodOnly` generation still shows up in fast-flight traces after Plan 0150's band/cache cuts and [Plan 0161](../plans/done/0161-view-ordered-streaming-and-atomic-parent-hold.md)'s view-ordered streaming.
-
-## The live queue's slice in a flight (2026-12-02)
-
-Plan 0124 Phase 5 measured ~250 chunks baked/s in flight once unbaked faces held stable sky estimates.
-**Pick up:** only if a live flight window after Plans `0155` and `0156` shows visibly slow bake catch-up.
+**Pick up:** only if `Tier::LodOnly` generation still shows up in fast-flight traces now that Plans `0150` and `0161` have closed.
 
 ## A long pre-roll fills the workers' 64 MiB image cap, and a start race (2026-12-02)
 

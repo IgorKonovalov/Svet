@@ -8,11 +8,11 @@ Live, non-blocking technical follow-ups from closed plans that are not yet claim
 
 ## Plan 0142 (2026-12-15)
 
-- **`far_copies_hold` third `FAR_RULE` downsample check:** Add a third comparison arm in `apps/flythrough/tests/far_field_source.rs` checking `PlantedSource` coarse cells directly against world-downsampled `FAR_RULE` cells within 1 cell so an anchor/rotation bug cannot cancel out across shared helpers. **Pick up:** next edit to `svet-world` plant far copies or [Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md).
+- **`far_copies_hold` third `FAR_RULE` downsample check:** Add a third comparison arm in `apps/flythrough/tests/far_field_source.rs` checking `PlantedSource` coarse cells directly against world-downsampled `FAR_RULE` cells within 1 cell so an anchor/rotation bug cannot cancel out across shared helpers. **Pick up:** next edit to `svet-world` plant far copies or [Plan 0188](../plans/0188-whorled-conifer-grammar-and-trunk-collars.md).
 
 ## Plan 0140 (2026-12-13)
 
-- **Entity sun-walk micro-levers (`logs/0140.md`):** (1) skipping `entity_sun_walk` where terrain sun visibility is already `0` (re-evaluate on top of [Plan 0156](../plans/done/0156-unified-3d-sun-walk-and-static-normals.md)'s 3D sun walk); (2) optional low-sun entity shadow ray length cap; (3) first-hit early exit for list-light shadow rays and `sky_shadowed` (`entity_fresh` impact check). **Pick up:** with [Plan 0163](../plans/done/0163-rigs-over-16-parts-and-entity-sockets.md) if entity light-pass cost warrants further cuts beyond per-part AABB culling.
+- **Entity sun-walk micro-levers (`logs/0140.md`):** (1) skipping `entity_sun_walk` where terrain sun visibility is already `0` (re-evaluate on top of [Plan 0156](../plans/done/0156-unified-3d-sun-walk-and-static-normals.md)'s 3D sun walk); (2) optional low-sun entity shadow ray length cap; (3) first-hit early exit for list-light shadow rays and `sky_shadowed` (`entity_fresh` impact check). **Pick up:** next entity-scaling pass (`300+` rigid-body BVH pass; Plan `0163` closed without needing these).
 
 ## Plan 0136 (2026-12-13)
 
@@ -37,7 +37,7 @@ Live, non-blocking technical follow-ups from closed plans that are not yet claim
 
 ## Plan 0121 (2026-12-03)
 
-- **Hills rock-band early-out bottom 7 layers:** Fix `OutdoorSource` rock-band early-out overlap with deep caverns in the lowest 7 layers on the next `outdoor_vector` re-pin ([Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)).
+- **Hills rock-band early-out bottom 7 layers:** Fix `OutdoorSource` rock-band early-out overlap with deep caverns in the lowest 7 layers on the next `outdoor_vector` re-pin ([Plan 0188](../plans/0188-whorled-conifer-grammar-and-trunk-collars.md)).
 
 ## Plan 0120 (2026-12-09)
 

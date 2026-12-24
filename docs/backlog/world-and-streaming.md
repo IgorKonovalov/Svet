@@ -1,11 +1,6 @@
 # Backlog: World, streaming and structures
 
-World generation, physics slices 2–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0166`, `0172`, `0188`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
-
-## Grand Canyon ruins: calmer sun-bleached reds and sparse rim pines (owner, 2026-12-20)
-
-Reviewing Plan 0154's `1920x1080` Grand Canyon hero stills (`owner-stills/plan-0154/hero_{canyon_1630,overlook_1715,lake_1000}.png`), the redwall/supai red bands still read too saturated ("red is too red, can be calmer") and sparse small pines scattered on flat rim terraces and upper benches would strengthen real-world scale against `ref-grand-canyon-{3,4}`.
-**Pick up:** desaturate/dusty-shift the `rock-*` red rows in `apps/ruins/assets/materials.txt` before [Plan 0157](../plans/done/0157-readme-redesign-and-post-polish-still-refresh.md)'s gallery reshoot, and scatter small rim pines using [Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)'s pine variants.
+World generation, physics slices 2–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0166`, `0183`, `0184`, `0188`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Full-stack engine physics slices 2–6 (`ADR-0127`, owner, 2026-12-19)
 
@@ -15,7 +10,7 @@ Follow-on plans on the Physics track after [Plan 0172](../plans/done/0172-fixed-
 3. **Physics 4 — Two-way `svet-sim` character coupling and swept CCD projectiles:** Characters push waking bodies, inherit linear/angular surface velocity when riding moving or rotating bodies, carry/throw `Prop`s via spring/weld constraints, and fire fast swept-box/ray CCD projectiles without tunneling.
 4. **Physics 5 — Joints, mechanisms and `svet-entity` ragdolls:** Fixed-point distance/rope, ball-socket, hinge (angle limits + motor), slider/prismatic and breakable constraints, plus clip-to-ragdoll handoff over `svet-entity` rigs.
 5. **Physics 6 — Cellular materials (`ADR-0094`):** [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) active-brick `Powder`, `Liquid`, `Decay` and reaction pair step (rigid-body `LIQUID` Archimedes buoyancy at `C_b` and quadratic hydrodynamic drag are claimed ahead of Physics 2–5 by [Plan 0184](../plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) / [ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)).
-**Pick up:** sequentially after `Plan 0172` closes, parallel on CPU lanes after `v0.99.0` Look Polish (`0153`–`0157`).
+**Pick up:** Physics 2 is ready now on a parallel CPU lane ([Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) and `v0.99.0` closed), sequentially through Physics 6 alongside [Plan 0184](../plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md).
 
 ## Physics-to-audio contact, scrape and fracture event sink (owner, 2026-12-19)
 
@@ -48,11 +43,6 @@ Two-tier strategy so horizons scale from `1 km` to `20+ km` without paying 3D vo
 - **Tier 2 (`~3–20+ km`, curved 2.5D nested heightfield far skirt):** Past the outermost 3D clip ring (`~2–4 km`), hand off distant mountain ranges, coastlines and mega-canyons to a camera-centered toroidal nested 2D height + surface-albedo/normal clipmap (e.g. `4–5` rings of `256^2` from `~8 m` to `~128 m`/texel, `< 4 MiB` VRAM, `< 0.3 ms` raster/heightfield-march) fed lazily by an optional coarse surface-height + material hook on `WorldSource` (`None` / zero cost for caves). Apply planetary curvature drop matching `sky_atmosphere.wgsl`'s `bottom_radius` (`~7.8 m` at `10 km`, `~31 m` at `20 km`), plug straight into `sky_aerial.wgsl`'s existing `0..32 km` volume, overlap/depth-blend cleanly with the outer 3D clip ring edge, and shade with coarse heightfield sun self-shadowing × Clouds 1's Beer Shadow Map ([ADR-0030](../adrs/0030-volumetric-cloud-shell-amortised-march-and-projected-shadow-map.md)) + `E_sky` ambient so moving cloud shadows sweep across `10–20 km` mountain ranges.
 **Pick up:** Tier 1 after [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md)'s mountain window (or [Plan 0177](../plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md)'s `5 cm` `69 m` West Tower Paris panorama, which runs on `3` clip levels = `512 m` radius / `1.024 km` Île de la Cité span first per [ADR-0132](../adrs/0132-pull-evaluated-5-cm-hybrid-cathedral-source-and-shared-prefabs.md)); Tier 2 once Tier 1 (`2–6 km`) closes and we want `10–20+ km` alpine/coastal panoramas under Clouds 1.
 
-## The far field's cut readings (owner, 2026-12-09)
-
-Three optional reading rigs deferred from Plan 0033's shortened path (`docs/plans/logs/0033.md`): per-chunk ring-edge fade vs MSAA 4x on the far prepass, per-level ground/fallback pixel exit summary, and 5-arm low-sun far-forest cost table.
-**Pick up:** only if a future far-field window calls out ring-edge stepping or far-forest cost.
-
 ## Biomes beyond the planting (owner, 2026-12-02)
 
 Extensions on top of `svet_world::regions` (`ADR-0101`, Plan 0122): per-region terrain relief shaping, climate fields biasing ruin/structure site placement (`apps/ruins` sites migrated onto `Regions`), and per-region-kind Voronoi size weights (so alpine/snow regions span wider territories than rare groves).
@@ -61,12 +51,12 @@ Extensions on top of `svet_world::regions` (`ADR-0101`, Plan 0122): per-region t
 ## Rivers and lakes by drainage at generation (owner, 2026-12-02)
 
 Consumer-side integer drainage simulation over a coarse tiled height grid (with fixed border conditions so chunks generate in any order) producing downhill riverbeds, lakes and waterfalls, and feeding per-column liquid flow vectors into `Water 2` ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md) followup). No hydrology rules in `crates/svet-world` beyond an optional generic coarse-grid drainage helper.
-**Pick up:** alongside `Water 2` after `Plan 0034` Water 1 (the ruins lake) lands.
+**Pick up:** alongside `Water 2` ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md) closed).
 
 ## Two-stage world source helper and declarative biome/ecotone recipes (2026-11-19, 2026-12-02, 2026-12-22)
 
 What remains after Plan 0123 shipped `svet_world::Curve`: a generic shape-then-slope-decorate `WorldSource` helper and hot-reloadable declarative biome/ecotone recipe files (terrain curves, moisture/slope/waterline masks, flora/boulder/snag scatter tables, material palettes) evaluated deterministically in integer math. Lets both humans in `svet-editor` and agentic pipelines iterate on rich procedural environments against headless stills without recompiling Rust (`roadmap.md` two-workflow goal; zero AI-generated meshes or textures).
-**Pick up:** alongside [Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md)'s worldgen overlays or [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md) when live relief and biome tuning speeds iteration.
+**Pick up:** ready now ([Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md) closed) or alongside [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md) when live relief and biome tuning speeds iteration.
 
 ## Versioned saves and logs, migrated on load (2026-10-20)
 

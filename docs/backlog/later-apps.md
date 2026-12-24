@@ -1,6 +1,6 @@
 # Backlog: Later apps
 
-Editor sculpting tools and `svet-net` M9 multiplayer entries from [`../backlog.md`](../backlog.md) (the `5 cm` Notre-Dame flagship showcase is taken by draft [Plans 0177](../plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)). Unscheduled text-compiler (`ADR-0072`) and public website / WebGPU demo entries live in [`../backlog-archive.md`](../backlog-archive.md).
+Editor sculpting tools and `svet-net` M9 multiplayer entries from [`../backlog.md`](../backlog.md) (the `5 cm` Notre-Dame flagship showcase is taken by approved [Plans 0177](../plans/0177-notre-dame-5-cm-site-and-gothic-masonry.md)–[0179](../plans/0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md)). Unscheduled text-compiler (`ADR-0072`) and public website / WebGPU demo entries live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Layered integer-SDF and noise brushes with surface-paint mode (owner, 2026-12-19)
 
@@ -10,22 +10,22 @@ From the 2026-12-19 teardown of `scallyw4g/bonsai` (`docs/editor.md`, `shaders/t
 ## Building by hand: material belt, ghost brush preview, brushes and undo (Archreon, 2026-12-01)
 
 Interactive voxel authoring tools for `svet-editor` / `flythrough` (zero gameplay in `crates/`): a material-slot belt, additive/subtractive/paint brushes (sphere, box, cylinder, slab, line, wall, flatten), a depth-tested ghost preview rendered by `svet-render`, and per-session undo driven by `svet-world`'s op log (`ADR-0007`).
-**Pick up:** first dedicated sculpting-tools plan for `svet-editor` after [Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md).
+**Pick up:** ready now ([Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md) closed) as the first dedicated sculpting-tools plan for `svet-editor`.
 
 ## Full editor placing interface and asset browser (owner, 2026-11-18, 2026-12-11)
 
-Remaining multi-round `svet-editor` (`egui`, `ADR-0115`) items after [Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md) and [Plans 0169](../plans/done/0169-editor-smoothness-rmb-focus-hud-and-inspector.md)–[0171](../plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md) (which take RMB edit/latch focus, live `.vox` import/asset browser & 3D ghost placement, and the `Profiler` dock tab): 3D viewport transform/snapping gizmos on already-placed entities/lights, clearance/operation preview, and symmetry/copy-as-prefab extraction from world regions.
-**Pick up:** one focused two-day `svet-editor` plan per round after [Plan 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md), guided by owner interviews.
+Remaining multi-round `svet-editor` (`egui`, `ADR-0115`) items after [Plan 0164](../plans/done/0164-editor-idle-throttle-and-worldgen-overlays.md) and [Plans 0169](../plans/done/0169-editor-smoothness-rmb-focus-hud-and-inspector.md)–[0171](../plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md) (which took RMB edit/latch focus, live `.vox` import/asset browser & 3D ghost placement, and the `Profiler` dock tab): 3D viewport transform/snapping gizmos on already-placed entities/lights, clearance/operation preview, and symmetry/copy-as-prefab extraction from world regions.
+**Pick up:** ready now — one focused two-day `svet-editor` plan per round, guided by owner interviews.
 
 ## Editor setting tooltips and illustrated user manual (owner, 2026-12-20)
 
 Every setting, toggle, slider and action in `svet-editor`'s Inspector and top bar should show a concise hover tooltip explaining what it changes, its units/tradeoffs and any preconditions (sourced directly from `svet-inspect` / `toggles` metadata so tooltips never drift from the code), paired with an extensive `docs/editor.md` guide featuring screenshots, workflow walkthroughs and runnable examples (importing `.vox` assets, placing lights/entities/structures, worldgen contour/A-B overlays, and reading the `Profiler` tab).
-**Pick up:** right after [Plans 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md) settle the core `svet-editor` UI.
+**Pick up:** ready now ([Plans 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md) closed).
 
 ## Unified editor and engine tool modes and exit UX (owner, 2026-12-20)
 
 Placement and editing modes (entity placement, structure stamping, light placement, carve/dig, and camera flight) grew incrementally and need one coherent, intuitive tool state machine across both `svet-editor` and bare `flythrough`: an explicit active-tool indicator, one consistent unambiguous cancel/exit key inside the viewport, predictable transitions between tools and flight, and clean mode handoffs.
-**Pick up:** dedicated `/architect` interview + focused editor-UX plan right after [Plans 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md).
+**Pick up:** ready now — dedicated `/architect` interview + focused editor-UX plan ([Plans 0170](../plans/done/0170-live-vox-import-and-3d-ghost-placement.md)–[0171](../plans/done/0171-in-editor-performance-profiler-tab-and-tracy-support.md) closed).
 
 ## Heightmap import and greedy-meshed glTF and OBJ export in svet-assets (owner, 2026-12-19)
 
@@ -44,7 +44,7 @@ Plan 0089 added `Message::Boundary` and `Message::Start` to `svet-net`, which ac
 ## Playable minimal starter game example with ECS and game HUD (owner, 2026-12-19)
 
 `apps/` holds visual testbeds and `svet-editor`, while `docs/consumer-guide.md` shows single-crate snippets rather than one cohesive playable loop. Add a compact (`~500–800` LOC) standalone starter game template wiring `svet-world`, `svet-render`, `svet-sim`, `svet-audio` and `svet-runtime` with a lightweight external ECS (`hecs` or `bevy_ecs`), an `egui` HUD composited over `Presenter`, entity encounters, win/lose flow and save/restart.
-**Pick up:** after `v0.99.0` and [Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md), or alongside the first `crates.io` release.
+**Pick up:** ready now ([Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) and `v0.100.0` closed), or alongside the first `crates.io` release.
 
 ## Browser WebGPU demo app and public documentation site (owner, 2026-12-19)
 
@@ -57,11 +57,11 @@ Svet's internals (10 cm compute ray marcher, 1 km porous clipmap, WGSL FSR 2, de
 
 **X/Twitter promotion (owner, 2026-12-20):** Run the dedicated Svet engine account [`@svet_voxel`](https://x.com/svet_voxel) completely separate from the owner's personal profile, posted **manually** (no bot/API auto-posting). Pair a lightweight local helper (X-safe `H.264` `yuv420p` 15–30 s MP4 export + milestone draft copy from closed plans/`CHANGELOG.md`) with manual posting in first-person builder voice, native video in the root post, and GitHub/`svet-tester` links in a self-reply (warm up the fresh account in Rust/gamedev replies before major launches; optionally mirror the same MP4s to Bluesky).
 
-**Background music beds for silent clips & showcase Take 2 (owner, 2026-12-21, updated 2026-12-22):** Curate additional CC0 / Public Domain ambient tracks or recorded Moog Matriarch / electronic piano takes in `~/Work/svet-media/audio/` (with `SOURCES.txt` for any third-party CC0 URLs/licenses) alongside a minimal slow-pad + simple triadic/sus chords + sparse felt-keys bed (replacing the busy polymodal synth suites). For `v0.100.0` showcase Take 2 (`~/Work/svet-showcase/2026-12-22/TOMORROW-TODO.md`): re-render `rig-walker-walk` and the castle far-plane takes after the `2026-12-22` joint-shadow, castle-foliage `SHADOW_ABSORB` and below-horizon `far_haze` fixes, swap in the slow pad/keys bed, and retake voiceover in `07 editor -> 08 performance` order. For future episodes, also trial live OBS free-flight commentary devlogs alongside offline `--take` clips.
+**Background music beds & live commentary (owner, 2026-12-21, updated 2026-12-22):** Curate additional CC0 / Public Domain ambient tracks or recorded Moog Matriarch / electronic piano takes in `~/Work/svet-media/audio/` (with `SOURCES.txt` for any third-party CC0 URLs/licenses) alongside a minimal slow-pad + simple triadic/sus chords + sparse felt-keys bed. For future episodes, also trial live OBS free-flight commentary devlogs alongside offline `--take` clips.
 
 **Animated "How a Svet Pixel Is Made" explainer & interactive blog visuals (owner, 2026-12-21):** After the short pass-wipe clip, produce (a) a 60–120 s technical explainer interleaving real engine pass wipes with programmatic Manim/Canvas animations of `64^3` `EMPTY_BIT` chunk skips, `8^3` brick bitmask traversal, `far raster` depth bounding, `L0..L3` 3D sun shadow escalation and `BakeThread` GI convergence, and (b) interactive scrubbable SVG/Canvas visuals for future engineering blog posts.
 
-**Pick up:** right after [Plan 0157](../plans/done/0157-readme-redesign-and-post-polish-still-refresh.md) and [Plan 0146](../plans/done/0146-a-video-showcase-offline-path-takes.md) land, with follow-up episodes around Physics ([Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)) and Water ([Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md)).
+**Pick up:** ongoing (Plans `0157`, `0146`, `0034` and `0172` closed).
 
 ## Mesh-to-prefab voxelizer (`glTF` / `OBJ` import) in `svet-assets` (owner, 2026-12-19)
 
@@ -76,7 +76,7 @@ Promoted back from [`../backlog-archive.md`](../backlog-archive.md) ("Sculptures
 ## Headless and editor `place-physics` drop-and-settle placement (owner, 2026-12-22)
 
 From the `2026-12-22` `Arakuma-Studio/JasperEngine` teardown (`jasperengine-editor place-physics`): let humans and AI agents spawn one or more `Prop`s / prefabs above uneven terrain or existing structures and advance `svet-physics` (`BodyWorld::step`, [ADR-0127](../adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md)) headlessly until all bodies enter island sleep (or hit a deterministic tick cap), writing their resting poses (or stamped voxels) straight into the scene/op-log — exposed identically as an `svet-editor` viewport/Inspector verb and a windowless `--inspect` / CLI command.
-**Pick up:** next `svet-editor` placement or Physics 2 authoring pass after [Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md).
+**Pick up:** ready now ([Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md) closed) on the next `svet-editor` placement or Physics 2 authoring pass.
 
 ## Opt-in engine-drawn HTML/CSS game UI crate (`svet-ui`, owner, 2026-12-22)
 

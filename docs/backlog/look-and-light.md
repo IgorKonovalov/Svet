@@ -1,16 +1,16 @@
 # Backlog: Look and light
 
-Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0127`, `0167`, `0173`, `0174`, `0180`, `0181`, `0187`, `0036`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+Lighting, sky, far-field look, exposure and media entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0036`, `0127`, `0167`, `0173`, `0174`, `0180`, `0181`, `0182`, `0187`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Black sky with live aerial sun glow after a live setting toggle (`1 off profile`) (owner, 2026-12-19, window `0154`)
 
 In window `0154` Run 3 (`--source ruins --time 17:15 --aerial 50`, still `~/Work/svet-live-archive/owner-stills/plan-0154/0154-p4-black-sky-and-haze-glow.jpg`), changing one profile-tracked setting (`1 off profile` in HUD) turned the entire sky background pitch black (`#000000`) while `sky_aerial`'s forward-scatter sun glow and direct terrain lighting stayed bright. Points to `sky_view_lut` reading zero/NaN or not re-dispatching after a live `RenderSettings` / `Tab` mutation while `sky_on()` and `SKY_AERIAL` remain active.
-**Pick up:** sweep every profile-tracked `RenderSettings` row under `sky_on() + SKY_AERIAL` in a headless lavapipe test to reproduce and fix `SkyState` / `composite.wgsl` before `v0.99.0` (or alongside [Plan 0158](../plans/done/0158-settings-split-and-expired-arm-removal.md)).
+**Pick up:** sweep every profile-tracked `RenderSettings` row under `sky_on() + SKY_AERIAL` in a headless lavapipe test to reproduce and fix `SkyState` / `composite.wgsl` (still unfixed after `v0.100.0` / [Plan 0158](../plans/done/0158-settings-split-and-expired-arm-removal.md)).
 
 ## Far-field contact GTAO with plane-distance bilateral filter (owner, 2026-12-19)
 
 From the 2026-12-19 teardown of `scallyw4g/bonsai` (`shaders/Ao.fragmentshader`, `Lighting.fragmentshader` `FilterAmbientOcclusion`): horizon-based screen-space GTAO over the hit buffer, filtered by a `4x4` bilateral kernel weighted by `dot(N, Ns)^16` and plane distance `|dot(Delta, N)| / (2 * PixelFootprint)` so 90-degree voxel corners stay crisp. Gated to far or unbaked pixels past `r_full`, it adds canyon crevice grounding with zero `svet-world` or `LightStore` changes; evaluate half-res (`2x2`) AO with a `3x3` depth-weighted bilateral upsample (cut SSAO `1.60 -> 0.55 ms` at near-identical quality in `corporateshark/lightweightvk_ai` `3171f15`).
-**Pick up:** after [Plan 0156](../plans/done/0156-unified-3d-sun-walk-and-static-normals.md) lands, if far cliffs still want stronger local crevice grounding.
+**Pick up:** ready now ([Plan 0156](../plans/done/0156-unified-3d-sun-walk-and-static-normals.md) closed), if far cliffs still want stronger local crevice grounding.
 
 ## Projected world-space decals without material-row multiplication (owner, 2026-12-19)
 
@@ -22,25 +22,10 @@ Transient scorch, blood, crack, impact and chalk marks cannot multiply `Material
 Archreon's look leans heavily on per-scene atmosphere presets: golden-hour aerial backlight, a 4x angular sun disc option, five wildflower accent hues (paired with Plan 0127), water absorbing red first (Plan 0034), and one look file per scene layered over `ADR-0055` profiles (Plan 0073). Per-crown foliage shade variation landed in [Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md); canyon haze peak (`HAZE_PEAK = 50.0`) landed in [Plan 0154](../plans/done/0154-grand-canyon-strata-relief-and-haze-depth.md) (humidity driver stays open for [Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)).
 **Pick up:** owner look window once `0073` lands.
 
-## A fallback's mean can take a store pixel's light (architect, 2026-12-07)
-
-`temporal.wgsl` sums reprojected taps' accumulated values without checking pixel kind (`moments.w`), so a translucent or entity border pixel can inherit a neighbouring baked-store face's value after a pan (far records and the removed field surface no longer carry it). No defect has been observed on screen.
-**Pick up:** only if a held tint appears beside a moving entity or glass border.
-
 ## A narrow far-normal band stalls the bake queue (architect, 2026-12-06)
 
 `--far-normal 0,0.01` placed every in-view chunk into `bake/queue/tiers.rs`'s near band and stalled post-pre-roll job opening for 320 frames (`docs/plans/logs/0033.md`, A-1). Unread whether `--far-normal 0,0` (`face` look) stalls past light reach or whether bake tiers should decouple from `--far-normal`.
 **Pick up:** next plan touching `bake/queue/tiers.rs`, or immediately if a consumer runs `face` look outdoors.
-
-## A parent's sky mean mixes covered and open faces (Plan 0124 Phase 7, 2026-12-05)
-
-A parent record and chunk summary store one directional sky mean, mixing roof-top open faces with dark ceiling/floor faces underneath (`COVER_CAP` bounds the leak, leaving rooms dim until baked). Splitting covered vs open directional means requires a store-record format ADR.
-**Pick up:** only if unbaked dim rooms bother the eye after [Plan 0155](../plans/done/0155-castle-daylight-glass-haze-shafts-and-interior-light.md).
-
-## A second of settling after a turn: FSR 2's history (owner, 2026-11-26)
-
-After a 60-degree turn (`clip S`, Plan 0104), geometric outline pixels take ~1 s to settle under FSR 2 (`22.05` levels mean change vs `0.007` without upscaler). Needs a diagnostic reading across `RenderScale` 1 vs 2 and turn-triggered FSR 2 history reset before designing any cut.
-**Pick up:** if named in a live window after `0153` and `0156`.
 
 ## The exposure at a pit's mouth, and how dug interiors should look (owner, 2026-11-20, 2026-12-04)
 
@@ -50,7 +35,7 @@ Looking down a freshly dug forest pit (`2026-11-27-pit-mouth-exposure.png`), aut
 ## A black band between the forest canopy and the sky, seen from 20 m up (2026-11-26, 2026-12-06)
 
 Seen at 20 m above the sunset forest (`logs/0093.md` candidate 9) and over the carved canyon horizon (`logs/0123.md`). Unattributed between residency edge, far-normal band and sky horizon term.
-**Pick up:** re-check after Plan `0156` merges (`0153` and `0154` closed); run a horizon term-split strip if still visible.
+**Pick up:** ready to re-check now that Plans `0153`, `0154` and `0156` have closed; run a horizon term-split strip if still visible.
 
 ## Mip exposure at a chunk face (Plan 0113 Phase 4, 2026-12-01)
 
@@ -65,7 +50,7 @@ Shooting moving dynamic flares (`1`–`6`) in dark caves produces `25–28` leve
 ## A `Uniform` emitter brick gives no light samples (2026-11-13)
 
 `crates/svet-render/src/gpu_world/emitters.rs` (`scan_masks`) extracts `LightSample`s from `Brick::Full` masks only, so an `8x8x8` `Brick::Uniform` made entirely of an emissive material emits zero candidate samples on its exposed faces toward adjacent air bricks.
-**Pick up:** before shipping scenes with solid `>= 8^3` emissive blocks or lava pools (`Plan 0034`).
+**Pick up:** before shipping scenes with solid `>= 8^3` emissive blocks or lava pools.
 
 ## Darker scenes, and light intensity varied by seed (2026-11-15)
 
@@ -94,8 +79,8 @@ Normal showcase goldens do not exercise degenerate inputs (`all-black`, `unit-wh
 
 ## Water 2: flow-aligned rivers, waterfalls, ripples and cellular fluids (deferred from Plan 0034, 2026-12-21)
 
-[Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md) (Water 1) builds static-basin lakes and rivers (`apps/ruins` and `5 cm` Seine) with analytic waves, 4-corner tints, reflection, refraction and underwater fog, while [Plan 0184](../plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) ([ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md), `draft`) claims rigid-body Archimedes buoyancy, hydrodynamic drag and the lazy toroidal GPU 2D shallow-water heightfield for interactive splash rounds, wakes, shoaling and solid-shoreline reflections (superseding the `[Ring; 32]` sprite sketch). Remaining for Water 2: surface flow vectors aligning wave motion along river channels, sloped water surfaces and vertical waterfall risers with shoreline/impact foam, underwater caustics, and [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) deterministic cellular fluid spreading and levelling.
-**Pick up:** after Water 1 (`Plan 0034`) closes and `Plan 0146` showcase ships (alongside Clouds 1 / Physics fluid coupling).
+[Plan 0034](../plans/done/0034-water-surface-waves-reflection-refraction-underwater-fog.md) (Water 1) builds static-basin lakes and rivers (`apps/ruins` and `5 cm` Seine) with analytic waves, 4-corner tints, reflection, refraction and underwater fog, while [Plan 0184](../plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) ([ADR-0135](../adrs/0135-fixed-point-sub-box-buoyancy-and-toroidal-shallow-water-waves.md)) claims rigid-body Archimedes buoyancy, hydrodynamic drag and the lazy toroidal GPU 2D shallow-water heightfield for interactive splash rounds, wakes, shoaling and solid-shoreline reflections (superseding the `[Ring; 32]` sprite sketch). Remaining for Water 2: surface flow vectors aligning wave motion along river channels, sloped water surfaces and vertical waterfall risers with shoreline/impact foam, underwater caustics, and [ADR-0094](../adrs/0094-chunk-scale-dynamics-are-a-seeded-cellular-step-over-active-bricks-one-logged-op-a-tick.md) deterministic cellular fluid spreading and levelling.
+**Pick up:** ready after [Plan 0184](../plans/0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) / [Plan 0187](../plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md) (Water 1 `0034` and showcase `0146` closed).
 
 ## Night Sky Part 2: 3D marched aurora curtain shell after Clouds 1 (deferred from Plan 0037, 2026-12-21)
 

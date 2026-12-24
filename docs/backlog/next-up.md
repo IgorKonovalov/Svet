@@ -4,7 +4,7 @@ Entries from [`../backlog.md`](../backlog.md) whose pick-up condition is met and
 
 ## A second round of lean reviews, after the open lanes land (owner, 2026-12-05)
 
-"It feels that there is a lot more to cut. We need to keep engine and development lean." Once the current Look Polish and cleanup wave (`0154`–`0158`; `0153` and `0168` closed) lands, fresh reviewers that wrote none of the code audit three areas against the Dec 4 and Dec 17 reviews: mechanisms/knobs/tests nobody reads, build time and `target/` footprint per lane, and documentation/log length — each producing numbered owner questions with recommended answers and net line deltas.
+"It feels that there is a lot more to cut. We need to keep engine and development lean." Now that the Look Polish and cleanup wave (`0153`–`0158` and `0168`) has closed, fresh reviewers that wrote none of the code audit three areas against the Dec 4 and Dec 17 reviews: mechanisms/knobs/tests nobody reads, build time and `target/` footprint per lane, and documentation/log length — each producing numbered owner questions with recommended answers and net line deltas. **Pick up:** ready now.
 
 ## A read-only chunk handle: the last write path past the world's writer (Plan 0132 close, 2026-12-05)
 
@@ -20,8 +20,8 @@ Content over Plan 0122's grower requiring no new engine mechanism: a `Revolved` 
 
 ## Mid-distance far cells read as cubes on the plateau after the fill (owner, window 0139a, 2026-12-13)
 
-After a 2 km jump and fast flight (`owner-stills/plan-0139/0139a-far-cubes.png`), mid-distance plateau terrain showed single `40 cm` (level 2) or stand-in `80 cm` (level 3) cells as visible cubes ("acceptable if not an easy fix"). **What it takes:** re-shoot the pose with far levels colour-coded once [Plan 0156](../plans/done/0156-unified-3d-sun-walk-and-static-normals.md) and [Plan 0161](../plans/done/0161-view-ordered-streaming-and-atomic-parent-hold.md) land; if settled level-2 `40 cm` cells still read blocky past `256 m`, trial wider far-normal smoothing or a farther level-1 handoff.
+After a 2 km jump and fast flight (`owner-stills/plan-0139/0139a-far-cubes.png`), mid-distance plateau terrain showed single `40 cm` (level 2) or stand-in `80 cm` (level 3) cells as visible cubes ("acceptable if not an easy fix"). **What it takes:** re-shoot the pose with far levels colour-coded now that [Plan 0156](../plans/done/0156-unified-3d-sun-walk-and-static-normals.md) and [Plan 0161](../plans/done/0161-view-ordered-streaming-and-atomic-parent-hold.md) have closed; if settled level-2 `40 cm` cells still read blocky past `256 m`, trial wider far-normal smoothing or a farther level-1 handoff.
 
 ## Depth of field and motion blur, as a photo and trailer mode (owner, 2026-11-29)
 
-Render settings off in every gameplay profile (`ADR-0076`), enabled strictly for photo mode and offline camera-path takes: depth of field from the hit depth buffer (`focus_distance`, `aperture`) and motion blur from FSR 2's motion vectors. **Pick up:** after [Plan 0146](../plans/done/0146-a-video-showcase-offline-path-takes.md) ships the first video showcase.
+Render settings off in every gameplay profile (`ADR-0076`), enabled strictly for photo mode and offline camera-path takes: depth of field from the hit depth buffer (`focus_distance`, `aperture`) and motion blur from FSR 2's motion vectors. **Pick up:** ready now ([Plan 0146](../plans/done/0146-a-video-showcase-offline-path-takes.md) closed).
