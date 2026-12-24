@@ -1,6 +1,6 @@
 # Backlog: World, streaming and structures
 
-World generation, physics slices 2–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0166`, `0172`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
+World generation, physics slices 2–6, far-field range, biome and persistence entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0084`, `0166`, `0172`, `0188`). Cold ideas live in [`../backlog-archive.md`](../backlog-archive.md).
 
 ## Grand Canyon ruins: calmer sun-bleached reds and sparse rim pines (owner, 2026-12-20)
 
@@ -73,15 +73,10 @@ What remains after Plan 0123 shipped `svet_world::Curve`: a generic shape-then-s
 `persist.rs` and `wire.rs` currently reject spill and op-log files from older format versions. Add pure, deterministic per-version migration functions in `svet-world` tested against committed binary vectors.
 **Pick up:** before `voxel-roguelite` ships player saves or replays that must survive engine upgrades.
 
-## Grown tree trunk detail: branch collars and bark scars (owner, 2026-12-21)
+## Shared rotated bough and foliage-cluster bricks (CLAS analog, owner, 2026-12-23)
 
-[Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)'s multi-species grown trees model trunks and limbs cleanly at `10 cm`, while close-range junctions can read stark where branches meet the trunk. Thickening branch bases slightly at the parent junction (branch collars) and adding subtle healed branch-scar / birch-eye bark accents inside `svet-world`'s tree grower (reference: `corporateshark/lightweightvk_ai` `79b3cee`) enriches close-up woods with zero shader cost.
-**Pick up:** next grown-forest look polish pass or alongside `5 cm` tree variants.
-
-## Dedicated pine and conifer tree generation grammar (owner, 2026-12-22, updated 2026-12-23)
-
-In the [Plan 0185](../plans/done/0185-canyon-pinyon-pines-junipers-reeds-and-scrub.md) Phase 3 canyon window (`--source ruins --shot lake`), overall canyon greenery passed, while the pine variants (`apps/ruins` pinyon pines and [Plan 0159](../plans/done/0159-one-forest-grown-trees-and-foliage-normals.md)'s forest pines, both grown via space-colonisation `Crown` envelopes and round tip blobs in `svet_world::grow`) still read like rounded broadleaf crowns rather than recognizable pine trees. Add a dedicated deterministic conifer growth mode (`whorled` radial branch tiers along a monopodial or wind-bent leader, slight downward bough sweep with visible trunk/sky gaps between whorls so snow caps individual bough shelves as in `ref-winter-scene-kevin356-2026-12-22-f2.jpg`, flat needle-pad / tufted fascicle sprays instead of spherical tip blobs, and narrow spire-crowned subalpine spruce/fir silhouettes matching `~/Work/svet-live-archive/owner-stills/references/ref-alpine-glacial-lake-cirrus-2026-12-22.jpg`) usable across `apps/flythrough` (`outdoor`), `apps/ruins`, `apps/castle` and [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md) timberlines; also consider composing multi-species crowns from shared rotated `8^3`/`16^3` bough and foliage-cluster `Arc<Prefab>` bricks (CLAS analog on `Plan 0160`'s brick sharing, [`../references/massive-dynamic-foliage-and-partitioned-bvh.md`](../references/massive-dynamic-foliage-and-partitioned-bvh.md)) so growing flora libraries stay well under the current `~90 MB` 80-item RAM footprint.
-**Pick up:** next vegetation / forest polish plan (or alongside [Plan 0174](../plans/0174-sub-voxel-foliage-fringes-hanging-vines-and-crown-wind.md) / [Plan 0166](../plans/0166-mountains-with-kilometre-relief.md) subalpine conifers).
+Composing multi-species crowns from shared rotated `8^3`/`16^3` bough and foliage-cluster `Arc<Prefab>` bricks (CLAS analog on Plan 0160's brick sharing, [`../references/massive-dynamic-foliage-and-partitioned-bvh.md`](../references/massive-dynamic-foliage-and-partitioned-bvh.md)) so growing flora libraries stay well under the `~90 MB` 80-item RAM footprint without rasterising duplicate branch clusters per species.
+**Pick up:** if future biome flora tables grow past `~90 MB` RAM after [Plan 0188](../plans/0188-whorled-conifer-grammar-and-trunk-collars.md).
 
 ## Shoreline ecotone, moss-capped boulders, driftwood and dead standing snags (owner, 2026-12-22)
 

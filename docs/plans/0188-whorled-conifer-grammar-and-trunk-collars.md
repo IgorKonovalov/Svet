@@ -1,0 +1,135 @@
+# 0188: Whorled conifer grammar and trunk collars
+
+> **Status:** approved, 2026-12-24
+> **Created:** 2026-12-24
+> **Milestone:** M10: Outdoors in `docs/roadmap.md`
+> **Related ADRs:** ADR-0091, ADR-0101
+> **Runs:** World / CPU lane, parallel to GPU Look lanes; ahead of Plan 0166 (kilometre mountains) and Plan 0036 (layered bough snow caps)
+
+## TL;DR
+
+Replace broadleaf-like space-colonised conifers with a dedicated deterministic fixed-point whorled conifer generator (`svet_world::grow::conifer`) featuring monopodial or wind-bent leaders, downward-sweeping radial bough tiers with upturned tips, visible inter-whorl gaps, and flat/terraced needle-pad sprays (`Tips::Pads`), plus generic branch-collar flares and bark-scar / birch-eye accents (`WoodDetail`) in `svet_world::grow`'s rasteriser. Migrate every conifer in `apps/flythrough` (`outdoor`, `castle`) and `apps/ruins` pinyon pines onto it, and enable trunk collars and bark scars across grown broadleaves and birches (`+0` knobs, `0` GPU shader cost).
+
+## Context & decision
+
+In [Plan 0185](done/0185-canyon-pinyon-pines-junipers-reeds-and-scrub.md)'s canyon window and [Plan 0159](done/0159-one-forest-grown-trees-and-foliage-normals.md)'s forest shots, pines and spruces still read as rounded broadleaf blobs because `svet_world::grow` only offers Runions space colonisation inside an envelope with spherical `TipBlobs`, while close-up trunk-to-limb junctions lack branch collars and bark accents (`docs/backlog/world-and-streaming.md`). Both are pure headless deterministic worldgen problems in `svet-world` with zero GPU cost, and opening real horizontal bough shelves also prepares conifers for [Plan 0036](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md)'s layered snow caps and [Plan 0166](0166-mountains-with-kilometre-relief.md)'s alpine timberlines.
+
+We add a pure integer/fixed-point whorled conifer skeleton generator (`svet_world::grow::conifer`) alongside `colonize`, a directional flat needle-pad tip form (`Tips::Pads`) and optional `WoodDetail` (junction collar flare + deterministic scar/birch-eye material writes) inside `raster_writes`, migrating all conifers in `apps/flythrough` and `apps/ruins` onto it. Rejected: (1) tiered-disc space-colonisation envelopes (still pull limbs unevenly with 2,400 attraction points and struggle to hold clean drooping whorls with upturned tips from stunted pinyons to 45 m giants); (2) radial `Arc<Prefab>` bough stamps on a bare trunk (visible close-range repetition, poor fit for wind-bent pinyons, and no pipe-model trunk-to-bough continuity).
+
+## Implementation phases
+
+### Phase 1: Walking skeleton — `svet_world::grow::conifer`, `Tips::Pads` and `WoodDetail` collars/scars
+- **Owner skill:** dev
+- **What:** Add pure integer/fixed-point `conifer::grow_conifer` in `crates/svet-world/src/grow/conifer.rs` (monopodial/wind-bent leader, tiered radial whorls with droop + upturned tips, open inter-whorl gaps, lateral twiglets, pipe radii), flat/terraced needle pads (`Tips::Pads`), and `WoodDetail` (branch-collar junction flare and deterministic bark-scar / birch-eye accent material) in `raster_writes` (`rasterize_with`).
+- **Files touched:** `crates/svet-world/src/grow.rs`, `crates/svet-world/src/grow/{conifer.rs,crowns.rs,tests.rs}`, `crates/svet-world/tests/grow.rs`
+- **Done when:** Headless CPU tests (`< 2 s`, `check-determinism.mjs` clean) verify: identical `Skeleton::hash` and `Prefab::id` across repeated runs on the same seed; a spruce preset (`height = 180`) has a continuous monopodial leader to the apex, `>= 5` distinct whorl tiers with open air gaps (`>= 2` voxels) between outer bough shelves, drooping mid-boughs with upturned tips, and flat needle pads (`z` thickness `<= 3` voxels, horizontal span `>= 5`); `WoodDetail` adds collar voxels strictly around parent-child junctions (`angle > 30 deg`) and deterministic scar/eye voxels strictly on exposed outer trunk faces; and `rasterize_with` with `WoodDetail::default()` is byte-identical to `rasterize_tips`.
+
+### Phase 2: Migrate `outdoor`/`castle` conifers, `ruins` pinyons and broadleaf collars/scars
+- **Owner skill:** dev
+- **What:** Switch all conifer rows in `apps/flythrough/src/trees/{species,grown}.rs` (`TALL_CONIFER`, `GIANT_CONIFER`, `TALL_PINE`, `SLIM_PINE`, `SCRUB_PINE`, `BLUE_SPRUCE`, `TREES[1]`) and `apps/ruins/src/vegetation/plants.rs` (`grow_pinyon`) onto `grow_conifer` + `Tips::Pads`, wire `WoodDetail` collars and birch-eye scars across grown broadleaves, birches and conifers, and delete unused broadleaf-style conifer envelope helpers (`Form::Conical`, `Form::Tiered` if unreferenced).
+- **Files touched:** `apps/flythrough/src/trees/{grown.rs,species.rs}`, `apps/flythrough/src/outdoor.rs`, `apps/ruins/src/vegetation/plants.rs`, `apps/flythrough/tests/trees.rs`, `apps/ruins/tests/vegetation.rs`
+- **Done when:** Headless CPU tests (`< 3 s`) verify every migrated conifer species builds deterministically with open multi-whorl silhouettes (`ruins` pinyons keep `43–62` voxel height, leaning trunk and flat needle pads; `outdoor` spruces/pines/giant conifers keep target height bands and multi-shade leaf palettes); `BIRCH` carries dark birch-eye bark accents on exposed trunk faces and broadleaves carry flared branch collars; and release `build_classes(1, 4, true)` builds in `<= 1.0 s` with `<= 95 MB` grown-item RAM (`ruins::shared_layers` `<= 150 ms`).
+
+### Phase 3: Owner Linux look window across `outdoor`, `castle` and `ruins`
+- **Owner skill:** human
+- **What:** Rehearse a multi-scene sheet (`scripts/rehearse-window.mjs`) and run one live Linux window inspecting `--source outdoor --woods sizes` (spruce, blue spruce, pine, slim/scrub pine, giant conifer, close-up broadleaf collars and birch eyes), `--source outdoor --castle --far-field on` (castle woodland skyline) and `--source ruins --shot lake` (pinyon pines on canyon rims and slopes).
+- **Files touched:** `docs/plans/logs/0188.md`
+- **Done when:** The owner confirms pine, spruce, giant conifer and canyon pinyon silhouettes read clearly as conifers with visible bough shelves and sky gaps, close-up branch collars and birch eyes look natural without noise, and far-field porous conifer crowns hold up cleanly in `docs/plans/logs/0188.md`.
+
+### Phase 4: Tuning, determinism/golden refresh and NFR §2/§3/§7 readings
+- **Owner skill:** dev
+- **What:** Apply Phase 3 tuning, re-bless moved determinism vectors (`apps/flythrough/tests/determinism.rs`, `apps/ruins`) and shifted outdoor/castle/ruins lavapipe goldens on `SVET_REQUIRE_SOFTWARE_ADAPTER=1`, record release `build_classes` / `ruins::shared_layers` timings, grown-table RAM and `hit + far raster` RTX 3080 (`Floor`/`Rich`) readings in `docs/nfr.md` & `docs/nfr/{02,03,07}`, and flag stale README stills.
+- **Files touched:** `apps/flythrough/tests/{determinism.rs,goldens/}`, `apps/ruins/tests/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,07-startup-and-build}.md`, `docs/backlog.md`, `docs/plans/logs/0188.md`
+- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all determinism vectors and goldens pass at `0.0000 %`; workspace gate and `ci-cheap.mjs` exit `0`; `build_classes(1, 4, true)` stays `<= 1.0 s` (`< 3.0 s` NFR line), `ruins::shared_layers` stays `<= 150 ms`, grown-table RAM stays `<= 95 MB`, and RTX 3080 `Floor` 1080p `hit + far raster` on `outdoor` stays `<= 3.0 ms` (met).
+
+## Data shapes
+
+```rust
+// illustrative: crates/svet-world/src/grow/conifer.rs (pure integer / fixed-point, deterministic)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ConiferSettings {
+    pub root: [i32; 3],
+    pub height: u32,               // total leader height in voxels
+    pub crown_start: u32,          // lowest whorl height in voxels
+    pub base_radius: u32,          // widest outer bough reach in voxels
+    pub whorls: u32,               // number of radial branch tiers
+    pub branches_per_whorl: (u8, u8), // inclusive count per whorl (e.g. 4..=6)
+    pub droop_q8: i32,             // mid-bough downward sweep (fixed 1/256 slope)
+    pub upturn_q8: i32,            // outer-tip upward curl (fixed 1/256 slope)
+    pub profile_exp_q8: u16,       // taper shape (narrow spire spruce vs flat-topped pine)
+    pub leader_lean: [i32; 2],     // total XY leader drift in voxels (wind-bent pinyon)
+    pub twig_pairs: u8,            // lateral sub-bough pairs per primary bough
+    pub trunk_cap: i64,            // max root radius (fixed point)
+    pub pipe_tip: i64,             // tip radius (fixed point)
+}
+
+// illustrative: crates/svet-world/src/grow.rs (added to Tips and rasterize_with)
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NeedlePads {
+    pub seed: u64,
+    pub radius_xy: u32,            // horizontal spray reach (voxels)
+    pub thickness_z: u32,          // flat shelf height (1..=3 voxels)
+    pub droop_outer: i8,           // edge feather drop (voxels)
+    pub roughness: u8,             // deterministic tufted needle silhouette jitter
+    pub palette: [MaterialId; 3],  // 3-shade leaf rows picked per bough/pad hash
+} // Tips::Pads(NeedlePads)
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WoodDetail {
+    pub collar_flare_q8: u16,      // branch-junction radius boost (0 = off, e.g. 96 = +37%)
+    pub collar_span: u8,           // voxels along child limb from parent junction
+    pub scar_material: Option<MaterialId>, // bark scar / birch-eye accent material
+    pub scar_density_q8: u8,       // exposed trunk face scar frequency (0 = off)
+    pub seed: u64,
+}
+```
+
+## Budgets
+
+- **`docs/nfr.md` §7 Startup (`< 3.0 s` warm start / `< 1.5 s` grown library):** Procedural whorl growth skips the `2,400`-point spatial hash grid used by space-colonised spruces, keeping `build_classes(1, 4, true)` `<= 1.0 s` (currently `678 ms` median) and `ruins::shared_layers` `<= 150 ms` (currently `146 ms`). Measured on Ryzen 9 5900HS release build.
+- **`docs/nfr.md` §3 Memory (`<= 4 GB` World RAM, grown-item table `~90 MB`):** Open inter-whorl gaps reduce dense interior leaf voxels per conifer, keeping the 80-item `sizes`/`biomes` table `<= 95 MB` (target `<= 90 MB`).
+- **`docs/nfr.md` §2 Frame (`hit + far raster <= 3.0 ms` RTX `Floor` 1080p):** Flat needle pads keep porous far-copy quad counts near or below Plan 0159's `2.182 ms`; verified at Phase 4 on RTX 3080 Laptop `Floor` and `Rich` 1080p.
+- **`docs/nfr.md` §6 Determinism:** 100% integer/fixed-point arithmetic (`i64`/`i128` + `isqrt`, no floats, `check-determinism.mjs` clean); Linux/Windows bit-identical hashes pinned in Phase 4.
+
+## Risks & open questions
+
+- **Porous far-copy quad count on thin flat shelves:** Horizontal 1–2 voxel needle pads have more top/bottom faces per leaf voxel than solid spheres; Phase 4 measures `far levels` live quads and `hit + far raster` ms on RTX `Floor` (if porous quads rise noticeably, tune `thickness_z` to `2` voxels or adjust `FAR_RULE` mip threshold).
+- **Determinism & golden churn:** Migrating all `outdoor` and `ruins` conifers changes world hashes and several outdoor/ruins goldens; Phase 4 re-blesses every affected vector and golden on lavapipe with zero silent tolerance loosening.
+- **Bark-scar material rows (`apps/flythrough/src/outdoor.rs`):** Reuse existing dark bark rows (`BARK_DARK` on `BARK_PALE` birch trunks, `BARK_DARK`/`BARK_GRAY` on oak/pine) so `MaterialTable` grows by `0` rows unless Phase 3 asks for a dedicated row.
+
+## What this plan does NOT do
+
+- **Shared rotated bough-cluster bricks across trees (CLAS-style memory compression):** Parked in `docs/backlog/world-and-streaming.md` — only needed if future biome flora libraries exceed the `~90 MB` RAM comfort zone.
+- **Shoreline ecotone, dead standing snags or moss-capped boulders:** Separate world-content entry in `docs/backlog/world-and-streaming.md` after Plan 0166.
+- **Layered bough snow cover rendering:** Owned by [Plan 0036](0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md) (which directly benefits from this plan's open bough shelves).
+
+## What this removes
+
+- Retires broadleaf-style space-colonisation conifer rows (`Form::Conical` and any conifer-only `Form::Tiered` code paths in `apps/flythrough/src/trees/species.rs`, plus `Revolved`-shell pinyon code in `apps/ruins/src/vegetation/plants.rs`).
+
+**Knob growth:** `+0` flythrough CLI flags, `+0` render settings rows, `+0` `Lighting` fields, `+0` `AutoExposure` fields.
+
+## Amendments
+
+| date | who | phase | what changed |
+|---|---|---|---|
+
+## Implementation log
+
+| phase | owner | state |
+|---|---|---|
+| 1: Walking skeleton — `svet_world::grow::conifer`, `Tips::Pads` and `WoodDetail` collars/scars | dev | not started |
+| 2: Migrate `outdoor`/`castle` conifers, `ruins` pinyons and broadleaf collars/scars | dev | not started |
+| 3: Owner Linux look window across `outdoor`, `castle` and `ruins` | human | not started |
+| 4: Tuning, determinism/golden refresh and NFR §2/§3/§7 readings | dev | not started |
+
+### Notes
+
+### Close triggers
+
+- **Public API changed:** `svet_world::grow::{conifer, ConiferSettings, NeedlePads, Tips::Pads, WoodDetail, rasterize_with}`
+- **Budget readings:** `docs/nfr.md` §7 (`build_classes`, `ruins::shared_layers`), §3 (grown-item table RAM, far live quads), §2 (`hit + far raster` RTX 3080)
+- **Tip check:** pending
+- **Outstanding `human` phases:** Phase 3
+
+## Followups

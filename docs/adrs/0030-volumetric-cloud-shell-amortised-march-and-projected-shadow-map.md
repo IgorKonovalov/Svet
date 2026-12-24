@@ -1,161 +1,53 @@
-# ADR-0030: Clouds are a ray-marched shell of seeded noise, one pixel in four of a quarter-resolution buffer per frame, rebuilt temporally and shadowing the ground through a projected map
+# ADR-0030: Volumetric clouds use a quarter-res temporal cumulus shell, analytic cirrus, a Beer Shadow Map and a `cloud_sky` hemisphere LUT
 
-> **Status:** proposed; refreshed 2026-11-10 (architect, review pass): the probe volume is the
-> lamp's bounce channel and shades no sun or sky (ADR-0043), the baked store is emissive only
-> (ADR-0046), and Plan 0032 was redesigned so that the directional sample and the sky ray
-> land in Plan 0058's direct target. The cloud shadow therefore multiplies the directional
-> sample's visibility in the light pass alone, and the upscalers follow a moving shadow
-> through the map of this frame and of the frame before
-> **Re-read 2026-11-17 (architect, Plan 0035's re-read):** under ADR-0070 (Plan 0086) the sky
-> light at a face is a baked visibility times six axis irradiances `E_sky`, so "the sky ray
-> reads the sky under clouds" becomes "the `E_sky` reduction reads the `cloud_sky` map"; where
-> the cloud shadow multiplies the key light's visibility relative to 0086's long history is
-> Plan 0035's owner question 1 (recommended: at the read, after the history). The body stands.
-> **Plan 0035 closed 2026-12-15 on its haze half:** no cloud was built, so nothing here was
-> tested. This ADR stays proposed and is redrafted with the clouds' first plan, against the
-> tree that plan meets (the now-and-then pair, `key_sample` and the eleven-frame blend it
-> leans on are gone: `docs/reviews/2026-12-15-open-plans.md`, section 0035).
-> **Owner note 2026-12-22:** When Clouds 1 is drafted, include a high-altitude cirrus layer
-> (`cirrus_coverage`, `cirrus_optical_depth`) above the cumulus shell and expose live `Tab`/
-> Inspector sky and cloud sliders (`coverage`, `density`, `base_m`, `thickness_m`, `wind_speed`,
-> `wind_dir`, cirrus controls) synced with `Weather`'s `cloud_coverage` / `WeatherCycle`.
-> **Owner note 2026-12-23 (`@BrandynShips` / Takram-Nubis reference):** When redrafting for
-> Clouds 1, upgrade the 1-channel `r32float` projected ground shadow map to a multi-channel
-> Beer Shadow Map (`rgba16float`: front depth, mean extinction, optical-depth depth) so
-> `sky_aerial` / Plan 0180 froxels get sky-scale crepuscular rays, tall anvils shadow lower
-> decks and Plan 0166 kilometre-relief peaks get altitude-accurate shadows; support
-> weather-map height-bounded storm cells up to `~8–10 km` anvil tops (skipping empty upper
-> altitude in fair weather); and apply transmittance-weighted depth aerial perspective
-> (`sky_transmittance` + `sky_aerial`) on clouds while clamping low-angle sunset scatter.
-> **Date:** 2026-10-22
-> **Related plan(s):** [Plan 0035](../plans/done/0035-aerial-perspective-and-volumetric-clouds-with-cloud-shadows.md)
+> **Status:** proposed (redrafted 2026-12-24 for Plan 0187 against the post-0156/0180 pipeline;
+> Plan 0035 closed 2026-12-15 on aerial perspective alone without building clouds)
+> **Date:** 2026-10-22 (redrafted 2026-12-24)
+> **Related plan(s):** [Plan 0187](../plans/0187-volumetric-clouds-cirrus-and-beer-shadow-map.md), [Plan 0036](../plans/0036-weather-rain-snow-wind-wet-surfaces-snow-cover-lightning.md), [Plan 0180](../plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md), [Plan 0182](../plans/0182-storm-fronts-forked-lightning-cave-weather-and-audio.md)
 
 ## Context
 
-The owner chose volumetric clouds in the Horizon Zero Dawn and Nubis style for the outdoor
-batch (interview, 2026-10-22): a ray-marched layer at reduced resolution with temporal
-accumulation, casting shadows on the ground, with coverage driven by weather. The 2.5D layer
-(a lit, parallax-mapped sheet) was rejected in that interview and is not reopened here. What
-remains open is how the layer is sampled, how often each pixel is marched, how it is lit, and
-how its shadow reaches the ground: each has a cheaper and a more exact answer, and the choice
-moves a budget line.
+The engine has Hillaire atmosphere LUTs (`ADR-0026`), a unified 3D hierarchical sun walk (`ADR-0122`, no light-pass screen history per `ADR-0109`), optical water with reflected sky (`ADR-0029`), night sky with phased moonlight (`ADR-0032`), and scheduled local froxel volumetrics (`ADR-0133`) plus weather (`ADR-0031`, `ADR-0134`), yet outdoor skies carry no cloud cover, no cloud ground shadows and no sky-scale crepuscular shafts. The 2026-10-22 draft predated `ADR-0070` (`E_sky`), `ADR-0109`, `ADR-0122`, `ADR-0029` and `ADR-0133`; it assumed a 1-channel `r32float` ground-only shadow map, no high-altitude cirrus, no water reflection hook, and a removed light-pass history path.
 
-The facts that decide it. `docs/nfr.md` §2 gives volumetrics a share of the 2.1 ms headroom
-line on the floor at 1080p with the upscaler (internal 720p under FSR 2 at 1.5), and the floor is two
-to three times slower than the dev box (a projection; the baseline card is not on hand) and
-the slow adapter slower still. A cloud ray crosses kilometres of shell: from the ground at 5
-degrees of elevation a shell at 1.5 to 4 km altitude spans 16.95 to 44.15 km along the ray
-(sphere arithmetic, Plan 0035), so a march of 64 steps with seven light samples at each dense
-step reads a few hundred 3D-texture samples per ray. At 720p that is about 0.9 million rays
-per frame if every pixel is marched, against 57 600 if one pixel in sixteen is. Clouds are
-smooth, distant and slow (wind moves them a fraction of a metre per frame), so the history of
-a cloud pixel is almost always valid, which is what makes amortising the march over frames
-safe where it would not be for the near field.
-
-The sun's shadow is Plan 0032's per-pixel shadow ray (ADR-0027), one more sample in the light
-pass, added to Plan 0058's direct target. Cloud transmittance along that ray is the integral
-of the same 3D noise over up to tens of kilometres: per pixel it would cost as much as a
-second cloud march. The cloud field changes slowly
-and is far above every receiver, so a 2D table of its transmittance toward the sun serves
-every receiver at the cost of one texture read.
-
-Lighting: Schneider's Beer-Powder term ("The Real-time Volumetric Cloudscapes of Horizon Zero
-Dawn", SIGGRAPH 2015) darkens cloud edges facing the light cheaply, but it does not conserve
-energy, and Hillaire ("Physically Based Sky, Atmosphere and Cloud Rendering in Frostbite",
-SIGGRAPH 2016) replaces it with an energy-conserving step integral and Wrenninge's octaves
-of attenuated extinction, scattering and phase eccentricity as a multiple-scattering
-approximation. Which looks better on our scenes is the owner's call by eye (decide by
-measurement), so both stay switchable until seen.
+`docs/nfr.md` §2 leaves `2.6 ms` of headroom on the 1080p `Floor` gate (internal 720p under FSR 2 at 1.5; RADV RENOIR `Portable` at 720p holds `33.3 ms`) and `1.5 GB` for non-world VRAM (`548 MB` used at Floor). A cloud ray at 5 deg elevation crosses `17–44 km` of shell; marching every internal pixel every frame at `64` steps would spend the whole headroom budget before weather or froxels run. At the same time, alpine-lake reflections (`ADR-0029`), `E_sky` ambient shifts (`ADR-0070`), kilometre-relief mountain peaks (`Plan 0166`) and sky-scale crepuscular rays (`sky_aerial` / `ADR-0133`) all need cloud light and altitude-accurate cloud shadows without duplicating the primary cloud march.
 
 ## Decision
 
-**We render clouds as a spherical shell over the planet of Plan 0032's atmosphere, whose
-density is a seeded noise field shaped by a weather map, marched in a quarter-resolution
-buffer (half the internal resolution on each axis) where each frame marches one pixel of
-every 2 x 2 block in a fixed order and a reconstruction pass rebuilds the rest from history
-reprojected by the cloud's own depth and the wind's displacement; one in sixteen (a 4 x 4
-order) and every pixel are the other two update modes.** The density follows the Nubis recipe:
-a 128^3 Perlin-Worley and Worley base volume and a 32^3 Worley detail volume, both `rgba8unorm`
-with mips, generated once on the GPU from a `u32` seed; a 2D weather map (coverage,
-precipitation, type) remaps the base shape, a height profile per cloud type shapes it, and the
-detail erodes its edges. Lighting integrates each step energy-conservingly (Hillaire 2016)
-with three scattering octaves (Wrenninge) and a two-lobe Henyey-Greenstein phase, a seven-sample
-cone march toward the key light (the sun, or the moon at night), the key light's colour from
-Plan 0032's transmittance LUT, and an ambient term reduced from its sky-view LUT; Beer-Powder
-is the switchable alternative. The march stops at the near or far field's hit, and the
-composite applies a cloud texel to a pixel only where the pixel's hit lies beyond the cloud's
-front depth. The ground's cloud shadow is a 512 x 512 `r32float` map of transmittance toward
-the key light, indexed by a receiver's position projected along the light direction onto the
-shell's base altitude, rebuilt every frame over a 4 km square snapped to its texels around the
-camera's projection; Plan 0032's directional sample multiplies its visibility by it at the
-one place the light pass computes that visibility. The map of the frame before is kept beside
-this frame's, and the upscalers' change and reactive mask compares the key light under the
-two, so a shadow edge that moved releases their history; no lighting change bit is raised.
-The maps and their lookup live in a shader source of their own, which the bake's module does
-not compile: the baked store takes no cloud term. The weather map's channels are R coverage,
-G precipitation, B type, with A unused. A camera inside or above the shell uses the same segment
-logic; inside the shell the update falls back to every pixel.
+We render clouds in `svet-render` as a client-only cosmetic multi-layer sky system behind a dedicated bind group (`Group::Clouds`, `@group(1)` on `light`, `sun_half`, `sky_aerial`, `liquid` and `composite`, never compiled into `bake.wgsl` or `probe_update.wgsl`) with zero `svet-world` writes and `0 B` lazy VRAM when `CloudQuality::Off`. A one-time seeded GPU noise pass bakes a `128^3` Perlin-Worley/Worley base volume (`rgba8unorm`, mipped) and a `32^3` Worley detail volume (`~10.8 MiB`) shaped by a procedural weather field with height-bounded archetypes (`1.5–9.0 km` anvil ceiling, skipping empty upper altitude in fair weather). Each frame runs four small compute passes:
+
+1. **Quarter-res temporal cumulus march + reconstruction (`cloud_march`, `cloud_reconstruct`):** half internal resolution per axis (`2x2` checker amortisation on `Floor`/`Rich`, `4x4` on `Portable`, `1x1` inside the shell or for goldens), lit with energy-conserving Hillaire/Wrenninge multi-scattering (3 octaves, dual-lobe Henyey-Greenstein, key light from `sky_transmittance`, ambient from `sky_view`, transmittance-weighted depth aerial perspective with low-angle sunset scatter clamp) and an analytic upper **cirrus sheet** (`9–11 km`), reprojected by cloud front depth and wind velocity. Smooth volumetric cumulus and a voxel-quantized cumulus geometry mode (`CloudStyle`) are trialled in Plan 0187's owner window; the unpicked arm leaves at close unless kept by owner call.
+2. **Low-res hemisphere sky map (`cloud_sky`, `192 x 64` `Rgba16Float`):** marches cumulus + cirrus over the upper hemisphere at coarse steps so `sky_irradiance.wgsl` (`E_sky`) shifts ground ambient smoothly under cloud cover and `liquid.wgsl` reflects clouds in lakes at one texture lookup.
+3. **Beer Shadow Map (`cloud_bsm`, `512 x 512` `Rgba16Float`, `~2 MiB`):** world-snapped over an `8 km` square around the camera projection along `key_dir`, storing `(front_depth_m, mean_extinction, optical_depth_depth_m, mean_transmittance)` per texel. `sky_light.wgsl` and `sun_half.wgsl` evaluate altitude-aware transmittance at each receiver's altitude (giving kilometre-relief peaks accurate shadows and soft sky-lit ground shadows through `E_sky`), `sky_aerial.wgsl` (and `Plan 0180`'s `froxel_scatter`) samples the same BSM for sky-scale crepuscular shafts, and `fsr2/input.wgsl` flags moving cloud-shadow edges reactive without raising a global lighting-reset bit.
+4. **Composite integration (`composite.wgsl`):** blends reconstructed cumulus + cirrus behind foreground geometry (respecting near/far hit depth and applying aerial haze consistently) while keeping clear-sky (`CloudQuality::Off` or `coverage == 0 && cirrus == 0`) byte-identical.
 
 ## Consequences
 
 ### Positive
-- Cloud rays per frame are a sixteenth of the internal pixels in the default mode, so the
-  march's cost scales with screen area, not with how cloudy the sky is (early exit at full
-  opacity aside), and the one-in-sixteen mode is a further factor of four for the slow
-  adapter, chosen by reading.
-- A cloud shadow costs every receiver one bilinear read: the near field and the far field
-  darken under the same cloud without a second march.
-- The noise is generated from a seed on the GPU, so no texture asset ships and two consumers
-  with different seeds get different skies; the weather map is the one input Plan 0036
-  drives (coverage, type, precipitation, wind offset).
-- Clouds are cosmetic and client-side: nothing here touches `svet-world` or determinism.
+- Quarter-res `2x2` (`4x4` Portable) amortisation keeps primary cloud rays at `1/16` (`1/64`) of internal pixels, leaving room for Weather 1 (`Plan 0036`), Froxels (`Plan 0180`) and Weather 2 (`Plan 0182`) inside `docs/nfr.md` §2.
+- One `rgba16float` Beer Shadow Map serves four consumers at one bilinear tap each: ground direct sun shadows, kilometre-relief peak shadows, anvil-on-lower-deck self-shadowing, and `sky_aerial` / froxel crepuscular rays.
+- One `192 x 64` `cloud_sky` LUT feeds both `E_sky` irradiance and `liquid.wgsl` lake reflections (and later Night Sky Part 2's aurora coupling) without marching clouds per water ray.
+- Using `@group(1)` (`Group::Clouds`) avoids adding bindings to `GpuWorld`'s `world_layout` and leaves `bake.wgsl` and `probe_update.wgsl` untouched.
 
 ### Negative
-- Temporal reconstruction ghosts where history is wrong: a fast turn reveals screen edges with
-  only a quarter (or a sixteenth) of their pixels marched, and the first frames after a cut
-  show the spatial fill's blockiness. A camera inside the shell sees near cloud move with
-  parallax that a one-in-four update cannot follow, hence the fallback to every pixel there.
-- One front depth per cloud texel is a coarse occlusion test: terrain that pierces the cloud
-  layer (a peak in the cloud) or a pixel at a depth edge gets the cloud's whole contribution
-  or none. Acceptable while the world's terrain stays below the shell base; a consumer with
-  mountains into the clouds would need a per-pixel march end.
-- The projected shadow map assumes the receivers lie in a flat slab under a thin-in-curvature
-  4 km square: it is wrong by the planet's curvature at its edges (about 1.3 m of drop at
-  4 km, invisible at 7.8 m texels) and it has nothing beyond its square, where receivers read
-  the coverage's mean transmittance instead.
-- Two lighting models, three update modes and a debug flat density are switch surface to
-  keep tested until the owner retires them.
-- About 32 MB of VRAM at a 1080p internal resolution (Plan 0035's table), most of it the base
-  noise and the cloud history.
-- A moving shadow edge trails by the direct target's short blend, about three frames, and
-  the mask's two extra map reads run in the upscaler's input pass on every pixel.
-- The probe volume and the baked store see no cloud: an overcast day does not dim the lamp's
-  bounce or the emissive light, which is right for both, and there is no sunlight bounce to
-  dim.
+- Temporal reconstruction can soften fast camera snaps or newly revealed sky edges for `2–4` frames (`4–8` frames on `Portable` `4x4`).
+- A single front depth per quarter-res cloud texel gives a coarse occlusion boundary if terrain peaks pierce the cloud base; altitude-aware BSM still shadows those peaks accurately, while per-pixel peak immersion would need a full-res depth-bounded march later.
+- `192 x 64` `cloud_sky` reflections in flat mirror-still water are softer than primary sky clouds (adequate with `ADR-0029` analytic waves).
+- Adds `~24–32 MiB` of lazy VRAM at `Floor` 1080p when clouds are active (`~10.8 MiB` noise, `~2 MiB` BSM, `~0.1 MiB` `cloud_sky`, `~11–18 MiB` quarter-res colour/depth history ping-pong).
 
 ## Alternatives considered
 
-### Alternative A: march every pixel every frame, at full or half internal resolution
+### Alternative A: Half-res spatial-only march (no temporal history)
 
-The exact answer, with no history and no ghosting, and the cheapest to get right. It loses on
-cost: at 720p internal, every pixel is 921 600 rays a frame and half resolution is 230 400,
-sixteen and four times the default mode's 57 600; on the slow adapter either would spend the
-whole headroom line on clouds before Plan 0036's rain or M8's fog. It remains as the `every`
-update mode, used inside the shell and by the goldens.
+Marching every half-res texel each frame with blue-noise jitter and bilateral upsampling eliminates temporal reprojection lag and saves `~10 MiB` of history VRAM, but casts `4x` more rays per frame (`~1.8–2.8 ms` RTX `Floor`, blowing RADV RENOIR `Portable`'s `33.3 ms` frame budget unless step counts drop to visible banding).
 
-### Alternative B: cloud shadow by marching the noise along each sun shadow ray
+### Alternative B: Analytic 3D-hash density (no 3D noise textures)
 
-Exact per receiver, and it shadows a peak that pierces the layer correctly. It costs a second
-cloud march per lit pixel: at 720p and one sun sample per pixel, 921 600
-light marches of 16 or more samples a frame against the map's 262 144 texels at the same
-sample count. The receivers sit far below a slowly moving
-field, which is the case a 2D table serves.
+Evaluating 3D FBM/Worley noise inline in WGSL saves `~10.8 MiB` of VRAM and skips one-time noise bake passes, but multiplies ALU cost `2–3x` across every cloud march and BSM step, hurting low-elevation horizon rays and `Portable` throughput.
 
-### Alternative C: clouds in a froxel volume shared with the aerial perspective and the fog
+### Alternative C: Single-channel `r32float` ground shadow map without `cloud_sky`
 
-One camera-aligned volume (Hillaire's "Towards Unified and Physically-Based Volumetric
-Lighting in Frostbite", 2015) would integrate clouds, haze and local fog in one pass. A froxel
-grid's slices are kilometres deep at cloud distances (the aerial-perspective LUT's last slices
-are about 2 km thick, Plan 0035), so a cumulus edge or a gap of a few hundred metres would
-smear into a slice; clouds need a per-ray march at metre-scale steps where they are dense.
-The aerial-perspective LUT and M8's fog keep their own volumes (Plan 0035 says how they relate).
+Keeping the 2026-10-22 draft's 1-channel ground transmittance map saves `1 MiB` of BSM VRAM, but loses front-depth altitude testing for kilometre-relief peaks and sky-scale `sky_aerial` crepuscular shafts, and omitting `cloud_sky` leaves lakes reflecting cloudless sky even under heavy cumulus/cirrus.
+
+## Outcome
+
+_(Pending implementation in Plan 0187.)_
