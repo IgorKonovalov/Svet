@@ -44,7 +44,7 @@ pub(crate) const VISIBILITY_TEXELS: u32 = 14;
 pub(crate) const RAYS_PER_PROBE: u32 = 64;
 /// The round robin: each frame updates the probes of one of this many slices
 /// ([`crate::settings::Lighting::PROBE_SLICES`]); the fewest slices allowed.
-pub const SLICES: u32 = 8;
+pub(crate) const SLICES: u32 = 8;
 /// The most slices allowed: one probe in 32 a frame.
 pub(crate) const MAX_SLICES: u32 = 32;
 /// Probes an edit or the lamp's reach can add to one frame's update beyond its slice; the rest

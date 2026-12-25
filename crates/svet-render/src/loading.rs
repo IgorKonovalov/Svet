@@ -118,7 +118,7 @@ impl LoadProgress {
 pub(crate) mod contract {
     /// The loading frame's shader: one fullscreen pass for the background, the turning cube and
     /// the bar.
-    pub const LOADING_WGSL: &str = include_str!("shaders/loading.wgsl");
+    pub(crate) const LOADING_WGSL: &str = include_str!("shaders/loading.wgsl");
 }
 pub(crate) use contract::*;
 

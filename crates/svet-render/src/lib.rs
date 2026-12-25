@@ -51,19 +51,18 @@ pub mod debug {
     pub use crate::bake::held::{HeldBase, HeldPart, RadianceFrom};
     pub use crate::bake::queue::LightNotesProbe;
     pub use crate::bake::record::BRICK_CELL;
-    pub use crate::bake::stages::{Regime, STEP_STAGES, StepStages, StepTally, WRITE_KINDS};
+    pub use crate::bake::stages::{Regime, STEP_STAGES, StepStages, StepTally};
     pub use crate::bake::summary::{LightSummaries, ParentTable};
     pub use crate::frame::input_views;
     pub use crate::frame::readings::*;
-    pub use crate::fsr2::Fsr2Stage;
-    pub use crate::gpu_util::{compute_pipelines_created, pipeline_cache_data, set_pipeline_cache};
+    pub use crate::gpu_util::{compute_pipelines_created, pipeline_cache_data};
     pub use crate::gpu_world::readings::*;
     pub use crate::gpu_world::sun_term::{SunTermCauses, SunTileState};
     pub use crate::gpu_world::{BELT_CHUNK_BYTES, BinStats, slot_image_maker};
     pub use crate::probes::{ProbeRead, ProbeVolume};
     pub use crate::readback::{
-        StepHistogram, f16_to_f32, read_buffer, read_float, read_r32i, read_rgba8, read_rgba16f,
-        read_rgba16u, read_rgba32f, read_rgba32u_mip, read_texels4,
+        StepHistogram, read_buffer, read_float, read_r32i, read_rgba8, read_rgba16f, read_rgba16u,
+        read_rgba32f, read_texels4,
     };
 }
 
@@ -79,44 +78,33 @@ pub mod internals {
         QUEUE_VIEW_MARGIN_DEG, angle_term, in_near_shell, view_half_angle, view_half_angles,
     };
     pub use crate::bake::pipeline::BAKE_ROUND;
-    pub use crate::bake::queue::{
-        DIG_FADE, FADE, LANDED_BARE, LANDED_FALLBACK, LANDED_REFADED, LANDED_UNFADED,
-        LANDING_DIRECTIONS, LANDING_KEY, LANDING_KEY_FLAG, LANDING_RECORDS, LANDING_TAIL,
-        LANDING_VIS, LANDING_VIS_FLAG,
-    };
+    pub use crate::bake::queue::{DIG_FADE, FADE, LANDED_FALLBACK, LANDED_REFADED};
     pub use crate::bake::record::{
-        BRICK_WORDS, FADE_AT, FADE_CHAIN, FADE_FROM, FADE_SHAPE, SKY_BAKE_RAYS, SUMMARY_AT,
-        fade_weight, record_dig_visibility, record_sky_stale, record_sky_tint,
-        record_sky_tint_baked, record_tier, record_visibility, rgb9e5_unpack, tone_level,
-        unpack_direction,
+        BRICK_WORDS, FADE_AT, FADE_CHAIN, FADE_FROM, FADE_SHAPE, SUMMARY_AT, fade_weight,
+        record_dig_visibility, record_sky_stale, record_sky_tint, record_sky_tint_baked,
+        record_tier, record_visibility, rgb9e5_unpack, tone_level,
     };
-    pub use crate::color::{COLOR_WGSL, color_probe_source};
+    pub use crate::color::color_probe_source;
     pub use crate::device::headless_limits;
     pub use crate::entities::alloc::RangeAlloc;
     pub use crate::entities::instances::EntityInstances;
     pub use crate::entities::pool::{PoolUpload, VolumePool};
-    pub use crate::exposure::contract::{EXPOSURE_WGSL, METER_LOG2_LIMIT, STATE_HELD};
+    pub use crate::exposure::contract::STATE_HELD;
     pub use crate::font8x8::{FONT, glyph};
     pub use crate::frame::{
-        BLOOM_WGSL, Bloom, ShaderSource, composite_hdr_source, far_raster_pipeline, haze_walk,
-        media_probe_source, shader_sources,
+        Bloom, ShaderSource, far_raster_pipeline, haze_walk, media_probe_source, shader_sources,
     };
-    pub use crate::fsr2::{
-        DEFAULT_JITTER_PHASES, FSR2_ACCUMULATE_WGSL, FSR2_DEPTH_CLIP_WGSL, FSR2_INPUT_WGSL,
-        FSR2_LOCK_WGSL, FSR2_LUMINANCE_PYRAMID_WGSL, FSR2_PASSES, FSR2_RCAS_WGSL,
-        FSR2_RECONSTRUCT_WGSL, FSR2_TONE_WGSL, Fsr2, fsr2_source, jitter_offset, jitter_phases,
-    };
+    pub use crate::fsr2::{FSR2_PASSES, Fsr2, jitter_phases};
     pub use crate::gpu_world::{
         ABSENT, BELT_KEEP_CHUNKS, BIN_COUNT, BINS, BITS_WORDS, CLASS_MASK, CLASS_SHIFT, CLASS_WIDE,
         CLIP_UNIFORM_BIT, COLUMN_CELL, COLUMN_CELLS, COLUMN_NONE, EMPTY_BIT, ENTRY_WORD, FULL_BIT,
         HEADER_TRANSLUCENT_WORD, LIGHT_SAMPLE_BYTES, LOD_BIT, LOD_LEVEL_ENTRY, LightSample,
-        MATERIAL_FLOATS, MATERIAL_MASK, PAGE_BYTES, PAGE_UNITS, PLACEHOLDER_BYTES, RECORD_BYTES,
-        RECORD_MASK, RECORD_WORDS, ShardLayout, SyncClock, SyncPoint, TRANSLUCENT_BIT, UNIT_BYTES,
-        UNIT_MASK, UNIT_WORDS, bin_of, budget_for, class_code, exposed_emitters, payload_units,
-        slot_units, slots_per_page,
+        MATERIAL_FLOATS, PAGE_BYTES, PAGE_UNITS, PLACEHOLDER_BYTES, RECORD_BYTES, RECORD_MASK,
+        RECORD_WORDS, ShardLayout, SyncClock, SyncPoint, TRANSLUCENT_BIT, UNIT_BYTES, UNIT_MASK,
+        UNIT_WORDS, bin_of, budget_for, class_code, exposed_emitters, payload_units, slot_units,
+        slots_per_page,
     };
-    pub use crate::loading::contract::LOADING_WGSL;
-    pub use crate::probes::{MAX_AGE, ProbeUniform, SLICES, TestProbe, WINDOW_FRAMES};
+    pub use crate::probes::{MAX_AGE, ProbeUniform, TestProbe, WINDOW_FRAMES};
 
     /// The light pass, compiled after the walk's modules and before `emissive.wgsl`.
     pub const LIGHT_WGSL: &str = include_str!("shaders/light.wgsl");

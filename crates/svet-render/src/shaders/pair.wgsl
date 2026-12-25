@@ -312,7 +312,7 @@ fn far_col_height(k_pref: u32, x: vec2<i32>, mip_pref: u32) -> f32 {
             continue;
         }
         let m = min(mip_pref - min(mip_pref, k - k_pref), 5u);
-        let tile = ((chunk % w) + w) % w;
+        let tile = wrap_rel2(rel, clip_min_mod(k).xy, vec2<i32>(w));
         let base = vec2<i32>(chunk.x << cs, chunk.y << cs);
         let ls = k + 1u + m;
         let local = vec2<i32>((x.x - base.x) >> ls, (x.y - base.y) >> ls);

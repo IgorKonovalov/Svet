@@ -300,13 +300,14 @@ fn gradient27_normal(h: Hit, fallback: vec3<f32>) -> vec3<f32> {
         var hit_lod = (t0 != ABSENT && (t0 & LOD_BIT) != 0u);
         let nx_b = u32(bhi.x - blo.x) + 1u;
         let ny_b = u32(bhi.y - blo.y) + 1u;
-        let n_bricks = nx_b * ny_b * (u32(bhi.z - blo.z) + 1u);
+        let sx = u32(nx_b == 2u);
+        let sy = u32(ny_b == 2u);
+        let n_bricks = (1u << (sx + sy)) * (u32(bhi.z - blo.z) + 1u);
         for (var bi = 0u; bi < n_bricks && !hit_lod; bi++) {
-            let b_yz = bi / nx_b;
             let b = vec3<i32>(
-                blo.x + i32(bi % nx_b),
-                blo.y + i32(b_yz % ny_b),
-                blo.z + i32(b_yz / ny_b),
+                blo.x + i32(bi & sx),
+                blo.y + i32((bi >> sx) & sy),
+                blo.z + i32(bi >> (sx + sy)),
             );
             let state = brick_mask_state(b, c0, t0);
             if (state == BRICK_LOD) {

@@ -110,7 +110,7 @@ const LIGHT_MODULES: &[&str] = &[
 ];
 
 /// Every frame pass but the hit pass ([`Marcher`]) and the composite's FSR 2 variant
-/// ([`composite_hdr_source`]), indexed by the `P_*` constants.
+/// (`composite_hdr_compose`), indexed by the `P_*` constants.
 pub(crate) const PASSES: [PassSpec; 19] = [
     PassSpec {
         label: "temporal",

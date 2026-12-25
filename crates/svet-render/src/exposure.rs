@@ -32,10 +32,7 @@ use crate::gpu_util::{Io, compute_pipeline, io_layout};
 /// The GPU contract the white-box tests read (re-exported from `internals`).
 pub(crate) mod contract {
     /// The exposure pass, compiled after the prelude (`super::exposure_source`).
-    pub const EXPOSURE_WGSL: &str = include_str!("shaders/exposure.wgsl");
-    /// The log2 luminance a pixel adds to its tile is clamped to `[-METER_LOG2_LIMIT,
-    /// METER_LOG2_LIMIT]`.
-    pub const METER_LOG2_LIMIT: f32 = 16.0;
+    pub(crate) const EXPOSURE_WGSL: &str = include_str!("shaders/exposure.wgsl");
     /// `ExposureState::flags` bit: the last pass metered nothing (another view than the shaded
     /// one) and held the adapted and metered levels.
     pub const STATE_HELD: u32 = 1;

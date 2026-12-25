@@ -416,7 +416,7 @@ fn descend(v: vec3<i32>) -> Descent {
         walk.bits_word = ABSENT;
         // Wrapped addressing: the table is indexed by the chunk coordinate modulo the window
         // size, and the range check above keeps every lookup inside the current window.
-        let wr = ((chunk % w) + w) % w;
+        let wr = wrap_rel3(rel, window_min_mod(), w);
         if (COUNT_STEPS) {
             loads += 1u;
         }

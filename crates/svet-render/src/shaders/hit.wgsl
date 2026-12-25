@@ -422,16 +422,72 @@ fn liquid_wave_normal(
     return n;
 }
 
+// Cooperative 8x8 tile-frustum entity culler (Plan 0190 Phase 3): all 64 lanes cull the
+// entity BVH leaves and per-part AABBs against the tile's 4-plane frustum pyramid in parallel,
+// sort surviving parts front-to-back by their conservative `t_min`, and trace them in lockstep
+// so `best.t` breaks early and warps share L1 reads across the same part. Tiles overflowing 128
+// parts (or straddling split-screen views) fall back to scalar `entity_march` bit-identically.
+const TILE_MAX_LEAVES: u32 = 128u;
+const TILE_MAX_PARTS: u32 = 128u;
+
+var<workgroup> wg_max_t_u: atomic<u32>;
+var<workgroup> wg_leaf_count: atomic<u32>;
+var<workgroup> wg_part_count: atomic<u32>;
+var<workgroup> wg_overflow: atomic<u32>;
+var<workgroup> wg_leaves: array<u32, 128>;
+var<workgroup> wg_parts: array<u32, 128>;
+var<workgroup> wg_part_leaf: array<u32, 128>;
+var<workgroup> wg_part_tmin: array<f32, 128>;
+var<workgroup> wg_sorted_k: array<u32, 128>;
+var<workgroup> wg_sorted_leaf: array<u32, 128>;
+var<workgroup> wg_sorted_t: array<f32, 128>;
+
+// Conservative test of world AABB `[lo, hi]` against an 8x8 tile frustum pyramid from origin `o`
+// with inward unit plane normals `n0..n3`, unit center axis `fwd`, and `max_t`. Returns a
+// mathematical lower bound `t_min >= 0.0` on any ray hit inside the tile, or `-1.0` when no ray
+// in the tile can intersect `[lo, hi]` before `max_t`.
+fn tile_box_tmin(
+    o: vec3<f32>,
+    fwd: vec3<f32>,
+    n0: vec3<f32>,
+    n1: vec3<f32>,
+    n2: vec3<f32>,
+    n3: vec3<f32>,
+    lo: vec3<f32>,
+    hi: vec3<f32>,
+    max_t: f32,
+) -> f32 {
+    let a = lo - o;
+    let b = hi - o;
+    let p_max = select(a, b, fwd >= vec3<f32>(0.0));
+    if (dot(fwd, p_max) < -1e-3) {
+        return -1.0;
+    }
+    let p_min = select(b, a, fwd >= vec3<f32>(0.0));
+    let t_min = max(dot(fwd, p_min), 0.0);
+    if (t_min >= max_t + 1e-3) {
+        return -1.0;
+    }
+    if (dot(n0, select(a, b, n0 >= vec3<f32>(0.0))) < -1e-3) { return -1.0; }
+    if (dot(n1, select(a, b, n1 >= vec3<f32>(0.0))) < -1e-3) { return -1.0; }
+    if (dot(n2, select(a, b, n2 >= vec3<f32>(0.0))) < -1e-3) { return -1.0; }
+    if (dot(n3, select(a, b, n3 >= vec3<f32>(0.0))) < -1e-3) { return -1.0; }
+    return t_min;
+}
+
 @compute @workgroup_size(8, 8, 1)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn main(
+    @builtin(global_invocation_id) gid: vec3<u32>,
+    @builtin(local_invocation_id) lid_v: vec3<u32>,
+    @builtin(workgroup_id) wgid: vec3<u32>,
+) {
     // Uniform-control-flow read of `far` so llvmpipe shares its descriptor across lanes.
     if (far.levels > 3u) {
         return;
     }
-    if (gid.x >= params.size.x || gid.y >= params.size.y) {
-        return;
-    }
-    let ray = pixel_ray(gid.xy);
+    let in_bounds = gid.x < params.size.x && gid.y < params.size.y;
+    let safe_xy = min(gid.xy, params.size - vec2<u32>(1u));
+    let ray = pixel_ray(safe_xy);
     let o = ray.o;
     let d = ray.d;
     let cutaway = (params.flags & FLAG_CUTAWAY) != 0u;
@@ -461,16 +517,18 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     var submerged_start = false;
     var submerged_exit = false;
     var submerged_tir = false;
-    var skip_march = false;
+    var skip_march = !in_bounds;
     var sub_exit_t = 0.0;
     var sub_solid_span = 0.0;
     var liq_n = vec3<f32>(0.0, 0.0, 1.0);
+    var translucent_seen = false;
+    var world_t = BIG;
 
     // Early submerged start check (Plan 0034 Fix 1): test `o` at `t = 0` before running the
     // full-window opaque march so submerged rays looking up skip Pass 0's sky walk and TIR
     // rays skip the opaque march, light, temporal and filter passes completely (shaded
     // deterministically in `liquid.wgsl` with zero 1-spp temporal rejection noise).
-    if (liquid_on && !COUNT_STEPS && view != VIEW_STEPS) {
+    if (in_bounds && liquid_on && !COUNT_STEPS && view != VIEW_STEPS) {
         let inv0 = select(vec3<f32>(BIG), 1.0 / d, d != vec3<f32>(0.0));
         let ent0 = enter_window(o, d, inv0);
         if (ent0.found && ent0.t == 0.0 && ent0.axis < 0) {
@@ -528,110 +586,306 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
         }
     }
 
-    // At most two ray passes: pass 0 walks the primary ray (or the Snell-refracted exit ray
-    // when starting submerged), and pass 1 runs only when an above-water pass 0 entered a
-    // liquid face (`glass.liquid_hit && glass.liquid_axis >= 0`) to march the Snell-refracted
-    // ray to the underwater floor. Sharing one `march` and one `entity_march` call site keeps
-    // the inlined SPIR-V small so pipeline builds stay fast across variants.
+    // Pass 0 world march (primary ray, or Snell-refracted exit ray when starting submerged).
     if (!skip_march) {
-        for (var pass_idx = 0u; pass_idx < 2u; pass_idx++) {
-            if (pass_idx == 0u) {
-                walk_steps = 0u;
-                loads = 0u;
-                if (submerged_exit) {
-                    // Refracted Snell's window ray does not share the primary far-raster rays.
-                    near_limit = BIG;
-                } else {
-                    far_begin();
+        walk_steps = 0u;
+        loads = 0u;
+        if (submerged_exit) {
+            // Refracted Snell's window ray does not share the primary far-raster rays.
+            near_limit = BIG;
+        } else {
+            far_begin();
+        }
+        h = march(ro, rd, BIG, cutaway);
+        // Read before the normal modes' lookups touch the walk and the counters.
+        translucent_seen = !submerged_start
+            && walk.saw_translucent
+            && (params.translucent_layers > 0u || liquid_on);
+        let saw_absent = walk.first_absent_t < BIG;
+        if (!submerged_exit) {
+            let turned = !h.found || far_turns(o, h);
+            if (turned) {
+                far_rec = far_hit_record(px, o, d);
+            } else if (saw_absent && far_on()) {
+                // The near walk crossed an unmirrored level-0 chunk before hitting `h` (e.g.
+                // an internal cross-section wall behind a missing chunk): adopt a closer
+                // level-1/coarser parent-hold stand-in from the far raster pass when one sits
+                // in front of `h` (Plan 0161 Phase 2).
+                let hold_rec = far_hit_record(px, o, d);
+                if (hold_rec.found && hold_rec.pos.w < h.t) {
+                    far_rec = hold_rec;
                 }
             }
-            h = march(ro, rd, BIG, cutaway);
-            // Read before the normal modes' lookups touch the walk and the counters.
-            let translucent_seen = pass_idx == 0u
-                && !submerged_start
-                && walk.saw_translucent
-                && (params.translucent_layers > 0u || liquid_on);
-            let saw_absent = walk.first_absent_t < BIG;
-            if (pass_idx == 0u && !submerged_exit) {
-                let turned = !h.found || far_turns(o, h);
-                if (turned) {
-                    far_rec = far_hit_record(px, o, d);
-                } else if (saw_absent && far_on()) {
-                    // The near walk crossed an unmirrored level-0 chunk before hitting `h` (e.g.
-                    // an internal cross-section wall behind a missing chunk): adopt a closer
-                    // level-1/coarser parent-hold stand-in from the far raster pass when one sits
-                    // in front of `h` (Plan 0161 Phase 2).
-                    let hold_rec = far_hit_record(px, o, d);
-                    if (hold_rec.found && hold_rec.pos.w < h.t) {
-                        far_rec = hold_rec;
+            // The far haze (ADR-0116): a far hit (a near hit the dissolve turned among them)
+            // or a miss under the horizon whose ray crosses an absent entry of the coarsest
+            // level first is dropped and marked: the pixel is a miss.
+            if ((turned || far_rec.found) && (far_rec.found || (!h.found && d.z < 0.0))) {
+                haze = far_haze_walk(o, d, select(BIG, far_rec.pos.w, far_rec.found));
+                far_rec.found = far_rec.found && !haze;
+                h.found = h.found && !haze;
+            }
+            counts = vec3<u32>(
+                min(walk_steps, 255u),
+                min(counted_loads(), 255u),
+                min(counted_pool_reads(), 255u),
+            );
+            // A near hit whose cell turned (`far_turns`) and whose pixel holds a far record
+            // is that record: the entities and the translucent walk end at it.
+            if (far_rec.found) {
+                h.found = false;
+            }
+        } else {
+            far_rec.found = false;
+            haze = false;
+        }
+        world_t = select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found);
+    }
+
+    // Pass 0 entities: cooperative 8x8 tile-frustum cull + front-to-back lockstep part trace
+    // (Plan 0190 Phase 3). Compiled only on `ENTITIES = true` pipelines and runs in uniform
+    // workgroup control flow across all 64 lanes.
+    if (ENTITIES) {
+        let num_leaves = entity_data[ENTITY_HEADER_WORD];
+        let num_nodes = entity_data[ENTITY_HEADER_WORD + 1u];
+        if (num_leaves != 0u && num_nodes != 0u) {
+            let lid = lid_v.y * 8u + lid_v.x;
+            let x0 = wgid.x * 8u;
+            let y0 = wgid.y * 8u;
+            let x1 = min(x0 + 7u, params.size.x - 1u);
+            let y1 = min(y0 + 7u, params.size.y - 1u);
+            let v0 = view_of(vec2<u32>(x0, y0));
+            let tile_ok = x0 < x1
+                && y0 < y1
+                && view_of(vec2<u32>(x1, y0)) == v0
+                && view_of(vec2<u32>(x0, y1)) == v0
+                && view_of(vec2<u32>(x1, y1)) == v0;
+            if (tile_ok) {
+                if (lid == 0u) {
+                    atomicStore(&wg_max_t_u, 0u);
+                    atomicStore(&wg_leaf_count, 0u);
+                    atomicStore(&wg_part_count, 0u);
+                    atomicStore(&wg_overflow, 0u);
+                }
+                workgroupBarrier();
+                if (!skip_march && !submerged_exit) {
+                    atomicMax(&wg_max_t_u, bitcast<u32>(world_t));
+                }
+                workgroupBarrier();
+                let tile_max_t = bitcast<f32>(atomicLoad(&wg_max_t_u));
+                let r00 = pixel_ray(vec2<u32>(x0, y0));
+                let tile_o = r00.o;
+                let d00 = r00.d;
+                let d10 = pixel_ray(vec2<u32>(x1, y0)).d;
+                let d01 = pixel_ray(vec2<u32>(x0, y1)).d;
+                let d11 = pixel_ray(vec2<u32>(x1, y1)).d;
+                let tile_fwd = normalize(d00 + d10 + d01 + d11);
+                var n0 = cross(d01, d00);
+                if (dot(n0, tile_fwd) < 0.0) { n0 = -n0; }
+                n0 = normalize(n0);
+                var n1 = cross(d10, d11);
+                if (dot(n1, tile_fwd) < 0.0) { n1 = -n1; }
+                n1 = normalize(n1);
+                var n2 = cross(d00, d10);
+                if (dot(n2, tile_fwd) < 0.0) { n2 = -n2; }
+                n2 = normalize(n2);
+                var n3 = cross(d11, d01);
+                if (dot(n3, tile_fwd) < 0.0) { n3 = -n3; }
+                n3 = normalize(n3);
+
+                if (tile_max_t > 0.0) {
+                    let root_lo = vec3<f32>(entity_f(0u), entity_f(1u), entity_f(2u));
+                    let root_hi = vec3<f32>(entity_f(3u), entity_f(4u), entity_f(5u));
+                    if (tile_box_tmin(tile_o, tile_fwd, n0, n1, n2, n3, root_lo, root_hi, tile_max_t) >= 0.0) {
+                        let has_ghosts = entity_data[ENTITY_HEADER_WORD + 4u] != 0u;
+                        for (var ni = lid; ni < num_nodes; ni += 64u) {
+                            let w = ni * ENTITY_NODE_WORDS;
+                            let a = entity_data[w + 6u];
+                            if ((a & ENTITY_LEAF_BIT) == 0u) {
+                                continue;
+                            }
+                            let count = entity_data[w + 7u] & ~ENTITY_LEAF_MOVED;
+                            if (count == 0u) {
+                                continue;
+                            }
+                            let first = a & ~ENTITY_LEAF_BIT;
+                            if (has_ghosts) {
+                                let fb = ENTITY_INSTANCE_WORD + first * ENTITY_INSTANCE_WORDS;
+                                if ((entity_data[fb + 26u] & ENTITY_GHOST) != 0u) {
+                                    continue;
+                                }
+                            }
+                            let lo = vec3<f32>(entity_f(w), entity_f(w + 1u), entity_f(w + 2u));
+                            let hi = vec3<f32>(entity_f(w + 3u), entity_f(w + 4u), entity_f(w + 5u));
+                            if (tile_box_tmin(tile_o, tile_fwd, n0, n1, n2, n3, lo, hi, tile_max_t) >= 0.0) {
+                                let idx = atomicAdd(&wg_leaf_count, 1u);
+                                if (idx < TILE_MAX_LEAVES) {
+                                    wg_leaves[idx] = ni;
+                                } else {
+                                    atomicStore(&wg_overflow, 1u);
+                                }
+                            }
+                        }
                     }
                 }
-                // The far haze (ADR-0116): a far hit (a near hit the dissolve turned among them)
-                // or a miss under the horizon whose ray crosses an absent entry of the coarsest
-                // level first is dropped and marked: the pixel is a miss.
-                if ((turned || far_rec.found) && (far_rec.found || (!h.found && d.z < 0.0))) {
-                    haze = far_haze_walk(o, d, select(BIG, far_rec.pos.w, far_rec.found));
-                    far_rec.found = far_rec.found && !haze;
-                    h.found = h.found && !haze;
+                workgroupBarrier();
+                let leaf_n = atomicLoad(&wg_leaf_count);
+                var overflow = atomicLoad(&wg_overflow) != 0u;
+                if (tile_max_t > 0.0 && !overflow && leaf_n > 0u) {
+                    let group = lid >> 4u;
+                    let sub = lid & 15u;
+                    for (var bl = 0u; bl < leaf_n; bl += 4u) {
+                        let li = bl + group;
+                        if (li >= leaf_n) {
+                            continue;
+                        }
+                        let ni = wg_leaves[li];
+                        let w = ni * ENTITY_NODE_WORDS;
+                        let first = entity_data[w + 6u] & ~ENTITY_LEAF_BIT;
+                        let count = entity_data[w + 7u] & ~ENTITY_LEAF_MOVED;
+                        let lo = vec3<f32>(entity_f(w), entity_f(w + 1u), entity_f(w + 2u));
+                        let hi = vec3<f32>(entity_f(w + 3u), entity_f(w + 4u), entity_f(w + 5u));
+                        let leaf_ext = (hi - lo) * (1.0 / 65535.0);
+                        for (var pk = sub; pk < count; pk += 16u) {
+                            let k = first + pk;
+                            let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
+                            let ax = entity_data[base + 29u];
+                            let ay = entity_data[base + 30u];
+                            let az = entity_data[base + 31u];
+                            let plo = lo + leaf_ext * vec3<f32>(
+                                f32(ax & 0xFFFFu),
+                                f32(ay & 0xFFFFu),
+                                f32(az & 0xFFFFu),
+                            );
+                            let phi = lo + leaf_ext * vec3<f32>(
+                                f32(ax >> 16u),
+                                f32(ay >> 16u),
+                                f32(az >> 16u),
+                            );
+                            let pt = tile_box_tmin(tile_o, tile_fwd, n0, n1, n2, n3, plo, phi, tile_max_t);
+                            if (pt >= 0.0) {
+                                let pi = atomicAdd(&wg_part_count, 1u);
+                                if (pi < TILE_MAX_PARTS) {
+                                    wg_parts[pi] = k;
+                                    wg_part_leaf[pi] = ni;
+                                    wg_part_tmin[pi] = pt;
+                                } else {
+                                    atomicStore(&wg_overflow, 1u);
+                                }
+                            }
+                        }
+                    }
                 }
-                counts = vec3<u32>(
-                    min(walk_steps, 255u),
-                    min(counted_loads(), 255u),
-                    min(counted_pool_reads(), 255u),
-                );
-                // A near hit whose cell turned (`far_turns`) and whose pixel holds a far record
-                // is that record: the entities and the translucent walk end at it.
-                if (far_rec.found) {
-                    h.found = false;
+                workgroupBarrier();
+                let part_n = atomicLoad(&wg_part_count);
+                overflow = atomicLoad(&wg_overflow) != 0u;
+                if (tile_max_t > 0.0 && !overflow && part_n > 1u) {
+                    for (var i = lid; i < part_n; i += 64u) {
+                        let ti = wg_part_tmin[i];
+                        var rank = 0u;
+                        for (var j = 0u; j < part_n; j++) {
+                            let tj = wg_part_tmin[j];
+                            if (tj < ti || (tj == ti && j < i)) {
+                                rank += 1u;
+                            }
+                        }
+                        wg_sorted_k[rank] = wg_parts[i];
+                        wg_sorted_leaf[rank] = wg_part_leaf[i];
+                        wg_sorted_t[rank] = ti;
+                    }
                 }
-            } else {
+                workgroupBarrier();
+                if (tile_max_t > 0.0 && !skip_march && !submerged_exit) {
+                    if (overflow) {
+                        e = entity_march(ro, rd, world_t);
+                    } else if (part_n > 0u) {
+                        let inv_d = select(vec3<f32>(BIG), 1.0 / rd, rd != vec3<f32>(0.0));
+                        var best = EntityHit(false, world_t, 0u, vec3<f32>(0.0), 0u);
+                        for (var pi = 0u; pi < part_n; pi++) {
+                            let pt = select(wg_part_tmin[0], wg_sorted_t[pi], part_n > 1u);
+                            if (pt >= best.t) {
+                                break;
+                            }
+                            let k = select(wg_parts[0], wg_sorted_k[pi], part_n > 1u);
+                            let lw = select(wg_part_leaf[0], wg_sorted_leaf[pi], part_n > 1u) * ENTITY_NODE_WORDS;
+                            let lo = vec3<f32>(entity_f(lw), entity_f(lw + 1u), entity_f(lw + 2u));
+                            let hi = vec3<f32>(entity_f(lw + 3u), entity_f(lw + 4u), entity_f(lw + 5u));
+                            let leaf_ext = (hi - lo) * (1.0 / 65535.0);
+                            let base = ENTITY_INSTANCE_WORD + k * ENTITY_INSTANCE_WORDS;
+                            let ax = entity_data[base + 29u];
+                            let ay = entity_data[base + 30u];
+                            let az = entity_data[base + 31u];
+                            let plo = lo + leaf_ext * vec3<f32>(
+                                f32(ax & 0xFFFFu),
+                                f32(ay & 0xFFFFu),
+                                f32(az & 0xFFFFu),
+                            );
+                            let phi = lo + leaf_ext * vec3<f32>(
+                                f32(ax >> 16u),
+                                f32(ay >> 16u),
+                                f32(az >> 16u),
+                            );
+                            if (!entity_hits_box(ro, inv_d, plo, phi, best.t)) {
+                                continue;
+                            }
+                            let eh = entity_part(k, ro, rd, best.t);
+                            if (eh.found && eh.t < best.t) {
+                                best = eh;
+                            }
+                        }
+                        e = best;
+                    }
+                }
+            }
+            if (!skip_march && (!tile_ok || submerged_exit)) {
+                e = entity_march(ro, rd, world_t);
+            }
+        }
+    }
+
+    if (!in_bounds) {
+        return;
+    }
+
+    if (!skip_march) {
+        let t_end = select(world_t, e.t, e.found);
+        primary_t_end = t_end;
+        if (!submerged_start && !COUNT_STEPS && view != VIEW_STEPS && translucent_seen) {
+            glass = translucent_march(o, d, t_end, view != VIEW_ALBEDO, liquid_on);
+            if (glass.liquid_hit && glass.liquid_axis >= 0) {
+                let p_s = o + d * glass.liquid_t;
+                if (glass.liquid_axis == 2 && d.z < 0.0) {
+                    liq_n = liquid_wave_normal(
+                        p_s,
+                        glass.liquid_t,
+                        d,
+                        glass.liquid_material,
+                        gid.xy,
+                    );
+                } else {
+                    liq_n = select(
+                        vec3<f32>(0.0),
+                        vec3<f32>(-sign(d[glass.liquid_axis])),
+                        axis_mask(glass.liquid_axis),
+                    );
+                }
+                let eta = 1.0 / liquid_ior(glass.liquid_material);
+                let cos_i = clamp(dot(-d, liq_n), 0.0, 1.0);
+                let sin2_t = eta * eta * max(1.0 - cos_i * cos_i, 0.0);
+                let cos_t = sqrt(max(1.0 - sin2_t, 0.0));
+                ro = p_s;
+                rd = normalize(eta * d + (eta * cos_i - cos_t) * liq_n);
+                if (glass.liquid_axis == 2 && d.z < 0.0 && rd.z > -1e-4) {
+                    rd = normalize(vec3<f32>(rd.xy, -1e-4));
+                }
+                refracted = true;
+                near_limit = BIG;
+                // Pass 1: march the Snell-refracted ray to the underwater floor and entities.
+                h = march(ro, rd, BIG, cutaway);
                 far_rec.found = false;
                 haze = false;
+                let sub_world_t = select(BIG, h.t, h.found);
+                e = entity_march(ro, rd, sub_world_t);
             }
-            // The entities, limited by the world's hit: the nearer of the two is the pixel's hit.
-            let world_t = select(select(BIG, far_rec.pos.w, far_rec.found), h.t, h.found);
-            e = entity_march(ro, rd, world_t);
-            let t_end = select(world_t, e.t, e.found);
-            if (pass_idx == 0u) {
-                primary_t_end = t_end;
-                if (submerged_start) {
-                    break;
-                }
-                if (!COUNT_STEPS && view != VIEW_STEPS && translucent_seen) {
-                    glass = translucent_march(o, d, t_end, view != VIEW_ALBEDO, liquid_on);
-                    if (glass.liquid_hit && glass.liquid_axis >= 0) {
-                        let p_s = o + d * glass.liquid_t;
-                        if (glass.liquid_axis == 2 && d.z < 0.0) {
-                            liq_n = liquid_wave_normal(
-                                p_s,
-                                glass.liquid_t,
-                                d,
-                                glass.liquid_material,
-                                gid.xy,
-                            );
-                        } else {
-                            liq_n = select(
-                                vec3<f32>(0.0),
-                                vec3<f32>(-sign(d[glass.liquid_axis])),
-                                axis_mask(glass.liquid_axis),
-                            );
-                        }
-                        let eta = 1.0 / liquid_ior(glass.liquid_material);
-                        let cos_i = clamp(dot(-d, liq_n), 0.0, 1.0);
-                        let sin2_t = eta * eta * max(1.0 - cos_i * cos_i, 0.0);
-                        let cos_t = sqrt(max(1.0 - sin2_t, 0.0));
-                        ro = p_s;
-                        rd = normalize(eta * d + (eta * cos_i - cos_t) * liq_n);
-                        if (glass.liquid_axis == 2 && d.z < 0.0 && rd.z > -1e-4) {
-                            rd = normalize(vec3<f32>(rd.xy, -1e-4));
-                        }
-                        refracted = true;
-                        near_limit = BIG;
-                        continue;
-                    }
-                }
-            }
-            break;
         }
     }
 

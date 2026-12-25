@@ -86,7 +86,7 @@ pub(crate) const S_APPLY: usize = 21;
 /// table word, a removal's zero, the header and table a window move rewrites), the summaries'
 /// parent records, and the job's inputs (the job uniform, the faces, the candidate tables, the
 /// parameters).
-pub const WRITE_KINDS: [&str; 4] = ["pool", "table", "summary", "job"];
+pub(crate) const WRITE_KINDS: [&str; 4] = ["pool", "table", "summary", "job"];
 
 pub(crate) const W_POOL: usize = 0;
 

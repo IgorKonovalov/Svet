@@ -32,10 +32,12 @@ pub use self::shadow::LightNotesProbe;
 pub(crate) use self::shadow::{LightNote, Shadow, notes};
 pub use self::stats::RuleHashes;
 pub use self::stats::{
-    BakeRoundTrip, Band, Bands, CycleLine, DigTrace, DigTraceJob, InViewWaiting, LANDED_BARE,
-    LANDED_FALLBACK, LANDED_REFADED, LANDED_UNFADED, LANDING_DIRECTIONS, LANDING_KEY,
-    LANDING_KEY_FLAG, LANDING_RECORDS, LANDING_TAIL, LANDING_VIS, LANDING_VIS_FLAG, ListingCensus,
-    QueueFed, QueueStats, RuleMissed,
+    BakeRoundTrip, Band, Bands, CycleLine, DigTrace, DigTraceJob, InViewWaiting, LANDED_FALLBACK,
+    LANDED_REFADED, ListingCensus, QueueFed, QueueStats, RuleMissed,
+};
+pub(crate) use self::stats::{
+    LANDED_BARE, LANDED_UNFADED, LANDING_DIRECTIONS, LANDING_KEY, LANDING_KEY_FLAG,
+    LANDING_RECORDS, LANDING_TAIL, LANDING_VIS, LANDING_VIS_FLAG,
 };
 pub(crate) use self::tiers::DEFAULT_TIERS;
 use crate::gpu_world::column_unfinal_at;

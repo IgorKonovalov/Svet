@@ -270,7 +270,7 @@ impl ColorTable {
 }
 
 /// `color.wgsl`: the colour layers' functions, with no binding of their own.
-pub const COLOR_WGSL: &str = include_str!("shaders/color.wgsl");
+pub(crate) const COLOR_WGSL: &str = include_str!("shaders/color.wgsl");
 
 /// A probe's source: the prelude, `common.wgsl`, `mirror.wgsl`, `hitrec.wgsl`
 /// and `color.wgsl` (as the composite joins them), then `entry`, a compute entry point that calls the layers'

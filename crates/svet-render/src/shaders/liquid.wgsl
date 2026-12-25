@@ -40,7 +40,6 @@
 @group(2) @binding(12) var<storage, read> liquid_store: array<u32>;
 @group(2) @binding(13) var level_materials: texture_2d_array<u32>;
 
-const LIQ_CLIP_UNIFORM_BIT: u32 = 0x80000000u;
 const LIQ_COARSE_ESCALATE_T: f32 = 64.0;
 const LIQ_SHADOW_ESCALATE_T: f32 = 32.0;
 const FAR_BED_MAX_M: f32 = 16.0;
@@ -356,7 +355,11 @@ fn liquid_clip_level_material(k: u32, v: vec3<i32>) -> u32 {
         return 0u;
     }
     let chunk = vec2<i32>(v.x >> 6u, v.y >> 6u);
-    let wr = ((chunk % w) + w) % w;
+    let rel = chunk - clip_min(k).xy;
+    if (any(rel < vec2<i32>(0)) || any(rel >= vec2<i32>(w))) {
+        return 0u;
+    }
+    let wr = wrap_rel2(rel, clip_min_mod(k).xy, vec2<i32>(w));
     let lc = v.xy - chunk * 64;
     let texel = wr * COLUMN_CELLS + vec2<i32>(lc.x >> 1u, lc.y >> 1u);
     return textureLoad(level_materials, texel, i32(k - 1u), 0).x;
@@ -395,10 +398,12 @@ fn liquid_far_bed_probe(p_s: vec3<f32>, start_level: u32) -> LiquidFarBed {
         let bmin_z = lo_c.z * 64;
         let bmax_z = (lo_c.z + w) * 64;
         let level_base = far.table_base + (k - 1u) * u32(w * w * w);
+        let mod_k = clip_min_mod(k);
         let cx = vx >> 6u;
         let cy = vy >> 6u;
-        let wr_x = ((cx % w) + w) % w;
-        let wr_y = ((cy % w) + w) % w;
+        let wr_xy = wrap_rel2(vec2<i32>(cx, cy) - lo_c.xy, mod_k.xy, vec2<i32>(w));
+        let wr_x = wr_xy.x;
+        let wr_y = wr_xy.y;
         let lx_c = vx - cx * 64;
         let ly_c = vy - cy * 64;
         let bx = lx_c >> 3u;
@@ -418,13 +423,14 @@ fn liquid_far_bed_probe(p_s: vec3<f32>, start_level: u32) -> LiquidFarBed {
                 break;
             }
             let cz = vz >> 6u;
-            let wr_z = ((cz % w) + w) % w;
+            let sz_mod = (cz - lo_c.z) + mod_k.z;
+            let wr_z = select(sz_mod, sz_mod - w, sz_mod >= w);
             let cur_entry = chunk_table[level_base + u32(wr_x + w * (wr_y + w * wr_z))];
             if (cur_entry == ABSENT) {
                 escalated = true;
                 break;
             }
-            if ((cur_entry & LIQ_CLIP_UNIFORM_BIT) != 0u) {
+            if ((cur_entry & CLIP_UNIFORM_BIT) != 0u) {
                 if ((cur_entry & EMPTY_BIT) != 0u) {
                     vz = cz * 64 - 1;
                     continue;
@@ -527,7 +533,7 @@ fn liquid_walk_clip_level(
             cur_chunk = chunk;
             in_brick = false;
             bits_word = ABSENT;
-            let wr = ((chunk % w) + w) % w;
+            let wr = wrap_rel3(chunk - lo_c, clip_min_mod(k), vec3<i32>(w));
             cur_entry = chunk_table[level_base + u32(wr.x + w * (wr.y + w * wr.z))];
             cur_base = (cur_entry & RECORD_MASK) * RECORD_WORDS;
         }
@@ -535,7 +541,7 @@ fn liquid_walk_clip_level(
             return LiquidClipHit(false, tk * cell_vox, axis, 0u, k);
         }
         var size = 0;
-        if ((cur_entry & LIQ_CLIP_UNIFORM_BIT) != 0u) {
+        if ((cur_entry & CLIP_UNIFORM_BIT) != 0u) {
             if ((cur_entry & EMPTY_BIT) != 0u) {
                 size = 64;
             } else {

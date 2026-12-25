@@ -9,7 +9,7 @@
 use super::*;
 
 /// The bloom passes' source: four entry points, no prelude.
-pub const BLOOM_WGSL: &str = include_str!("../shaders/bloom.wgsl");
+pub(crate) const BLOOM_WGSL: &str = include_str!("../shaders/bloom.wgsl");
 
 /// The chain's deepest level count; level `i` is `ceil(output / 2^i)`.
 pub const MAX_BLOOM_LEVELS: u32 = 5;

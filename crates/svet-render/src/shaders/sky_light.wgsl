@@ -20,8 +20,7 @@ fn sun_3d_escalate_t() -> f32 {
     return SUN_3D_ESCALATE_M / max(sky.voxel_size, 1e-4);
 }
 
-// Uniform clip-chunk table-entry flag (mirrors far_field.wgsl's CLIP_UNIFORM_BIT).
-const SUN_CLIP_UNIFORM_BIT: u32 = 0x80000000u;
+// Uniform clip-chunk table-entry flag is `CLIP_UNIFORM_BIT` from the prelude.
 
 // Walk one resident clip level `k` (`1..=3`) along `o + d * t` from world distance `t_in`.
 // Returns -1.0 on an opaque hit, else the world distance `t` where the ray leaves level `k`'s
@@ -78,7 +77,7 @@ fn sun_walk_clip_level(
             cur_chunk = chunk;
             in_brick = false;
             bits_word = ABSENT;
-            let wr = ((chunk % w) + w) % w;
+            let wr = wrap_rel3(chunk - lo_c, clip_min_mod(k), vec3<i32>(w));
             cur_entry = chunk_table[level_base + u32(wr.x + w * (wr.y + w * wr.z))];
             cur_base = (cur_entry & RECORD_MASK) * RECORD_WORDS;
         }
@@ -86,7 +85,7 @@ fn sun_walk_clip_level(
             return tk * cell_vox;
         }
         var size = 0;
-        if ((cur_entry & SUN_CLIP_UNIFORM_BIT) != 0u) {
+        if ((cur_entry & CLIP_UNIFORM_BIT) != 0u) {
             if ((cur_entry & EMPTY_BIT) != 0u) {
                 size = 64;
             } else {
