@@ -1664,7 +1664,9 @@ fn degenerate_inputs_produce_zero_nan_or_inf_texels() {
 /// a valid non-black `320x180` `frame.png` to `latest/` on spike freeze.
 #[test]
 fn thumbnail_tap_maps_non_black_320x180_frames_without_blocking_and_writes_latest_png() {
-    use svet_render::debug::{THUMB_BYTES, THUMB_HEIGHT, THUMB_WIDTH, ThumbnailTap};
+    use svet_render::debug::{
+        THUMB_BYTES, THUMB_HEIGHT, THUMB_RING_SLOTS, THUMB_WIDTH, ThumbnailTap,
+    };
 
     let Some((device, queue)) = timed_device() else {
         return;
@@ -1760,4 +1762,30 @@ fn thumbnail_tap_maps_non_black_320x180_frames_without_blocking_and_writes_lates
         "decoded latest/frame.png must be non-black"
     );
     let _ = std::fs::remove_dir_all(&latest_dir);
+
+    // Saturation drop: fill all THUMB_RING_SLOTS into Mapping without draining, then verify
+    // the (THUMB_RING_SLOTS + 1)th encode returns false without blocking.
+    assert_eq!(tap.dropped_frames(), 0);
+    for offset in 0..THUMB_RING_SLOTS as u64 {
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        assert!(
+            tap.encode(&mut enc, frame.target(), 100 + offset),
+            "staging slot {offset} should be available before saturation"
+        );
+        queue.submit([enc.finish()]);
+        tap.request_maps();
+    }
+    {
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        assert!(
+            !tap.encode(&mut enc, frame.target(), 100 + THUMB_RING_SLOTS as u64),
+            "encode beyond THUMB_RING_SLOTS in-flight maps must drop without blocking"
+        );
+    }
+    assert_eq!(tap.dropped_frames(), 1);
+    assert_eq!(tap.blocking_reads(), 0);
+
+    // Resetting clears all in-flight/mapped slots cleanly without leaving mapped buffers.
+    tap.reset();
+    let _ = device.poll(wgpu::PollType::wait_indefinitely());
 }

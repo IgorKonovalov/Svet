@@ -64,9 +64,11 @@ impl RetentionChipState {
         self.usage = scan_profiles_dir(&self.root, now_secs);
     }
 
-    /// Whether the non-intrusive `Profiles: X MB — [Purge old]` chip should appear in the toolbar.
+    /// Whether the non-intrusive `Profiles: X MB — [Purge old]` chip should appear in the toolbar
+    /// (requires exceeding retention AND having at least one prunable export so clicking never
+    /// loops on a no-op).
     pub const fn should_show_chip(&self) -> bool {
-        self.usage.exceeds_retention()
+        self.usage.exceeds_retention() && self.usage.prunable_count > 0
     }
 
     /// Executes one `[Purge old]` pass, keeping `latest/`, pinned exports, and the newest
