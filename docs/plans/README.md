@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0198.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0199.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -41,6 +41,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0195](0195-off-grid-prop-carving-fracture-and-paging.md) | Off-grid prop carving, fracture and paging | approved 12-25 | M8, ADR-0137 (proposed). Wire kind `12` `CarveBody`, WIT `raycast-body`, seeded fracture, crumbs & `.vxp` paging. +0 knobs. |
 | [0196](0196-gpu-micro-rubble-litter-and-contact-events.md) | GPU micro-rubble litter and contact events | approved 12-25 | M8, ADR-0138 (proposed). After 0195: `64K` sleeping GPU chip ring (`5`/`10 cm`), `mirror.wgsl` bounce & post-FSR 2 boxes. +0 knobs. |
 | [0197](0197-structural-cantilever-shear-and-cascading-world-crush.md) | Structural cantilever shear and cascading world crush | approved 12-25 | M8, ADR-0139 (proposed). After 0194 & 0195: `45 deg` corbel-cone shear, voxel tree-felling hinge & world impact crush. +0 knobs. |
+| [0198](0198-unified-creative-belt-asset-palette-and-chrome.md) | Unified creative belt, asset palette and chrome | draft 12-25 | M7, ADR-0140 (proposed). 9-slot pixel-card belt, `Cursor::Free` drag-to-slot palette, `MMB` eyedropper, `Tab` drawer & `svet-editor` belt parity. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence
@@ -61,7 +62,7 @@ Current post-`v0.100.0` order as of 2026-12-25 (following [the 2026-12-25 weekly
 4. **Notre-Dame `5 cm` Flagship (`apps/notre-dame`):**
    - [`0177`](0177-notre-dame-5-cm-site-and-gothic-masonry.md) (Slice 1: Île de la Cité site & Gothic stone shell) → [`0178`](0178-notre-dame-la-foret-trusses-roof-and-fleche.md) (Slice 2: *"La Forêt"* oak trusses, `metallic` lead roof & `96 m` *flèche*; requires `0177` + `0173`) → [`0179`](0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (Slice 3: CC0 stained glass, `.vox` sculptures & `--path notre-dame`).
 5. **Tools, Editor & Config:**
-   - [`0186`](0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md) (floating GPU/CPU sparkline Timing HUD & tabular readouts) → [`0193`](0193-profiler-timeline-viewport-replay-and-log-retention.md) (after `0186`: `Profiler` `320x180` thumbnail ring, `Jump viewport to frame`, `live/profiles/latest/` & purge chip) → [`0073`](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) (`settings.toml` joined to `inspect/tree.rs`).
+   - [`0186`](0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md) (floating GPU/CPU sparkline Timing HUD & tabular readouts) → [`0193`](0193-profiler-timeline-viewport-replay-and-log-retention.md) (after `0186`: `Profiler` `320x180` thumbnail ring, `Jump viewport to frame`, `live/profiles/latest/` & purge chip) → [`0198`](0198-unified-creative-belt-asset-palette-and-chrome.md) (unified 9-slot creative belt, `Cursor::Free` drag-to-slot asset palette, `MMB` eyedropper, free-fly `Tab` drawer & `svet-editor` belt parity) → [`0073`](0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md) (`settings.toml` joined to `inspect/tree.rs`).
 
 ## Conventions
 
