@@ -88,11 +88,22 @@ struct FullBrick {
 
 ### Notes
 
+- `crates/svet-world/src/world.rs` and `crates/svet-physics/src/body.rs` do not exist (`World` lives in `store.rs`, `RigidBody` in `solver.rs`). Split `prefab/packed.rs` and `svet-physics/src/dynamics.rs` to keep every source file under the 1,200-line `check-file-size.mjs` cap.
+- `crates/svet-dst/tests/physics.rs` and `crates/svet-physics/tests/replay.rs` pin raw `LogFile::encode()` bytes (byte 4 changed `4 -> 5`); updated both pins (underlying `voxel_hash`, `body_hash`, and op bytes unchanged).
+- Inherent methods (`Clip::sample_into`, `Pose::blend_into`, `Playback::pose_into`, `PaletteRows::resolve_all`, `Server::resimulate_with_support`, `World::change_generation`, `WorldWriter::replay_file_with_dynamics`) kept crate-root `lib.rs` exports within `check-surface.mjs` pins (`BodyWorld::get_mut` removed).
+- **Post-merge `apps/` test pin updates owed (untouched by this lane due to strict `apps/**` disjointness):**
+  - `apps/flythrough/tests/cpu/structures.rs` (`the_library_lists_every_structure` line 28, `the_chapel_stands_at_the_spawn` line 122 + chapel `voxel_hash`): asserts `added == 255` rows for `chapel.vox`, which now allocates `6` used rows (`PaletteRows::resolve`, Phase 4).
+  - `apps/flythrough/tests/cpu/wander.rs` (`the_room_course_hashes_to_the_pinned_constant` line 149): deterministic hash changed `0x7671_8431_50f9_6148` -> `0x6d70_3fd3_7e6b_a7c1` after `Brick::Full` 3D `SolidBox` merging eliminated internal floor-voxel seams (matching `Brick::Uniform`; all 4 behavioral `wander::` tests and `svet-sim`'s `course.rs` pass).
+  - Pre-existing on base `a7923d9f`: `docs/plans/README.md:40-42` exceeds the 320-byte index-row cap in `ci-cheap.mjs` (untouched by this lane).
+
 ### Close triggers
 
-- **Public API changed:** `LOG_FORMAT = 5`, `World::change_generation`, `WorldWriter::replay_file_with_dynamics`, `BodyWorld::get_mut` removed, `PaletteRows::resolve` used-only rows, `MaterialFile` `4095` cap
-- **Budget readings:** 80-item flora `Prefab` table RAM bytes, 64-spider `tick` ms, `svet-physics --bench step` (awake + sleeping)
-- **Tip check:** pending
+- **Public API changed:** `LOG_FORMAT = 5`, `World::change_generation`, `WorldWriter::replay_file_with_dynamics`, `BodyWorld::get_mut` removed, `PaletteRows::resolve` used-only rows (`PaletteRows::resolve_all` added), `MaterialFile` `4095` cap, `Clip::sample_into`/`Pose::blend_into`/`Playback::pose_into`, `Server::resimulate_with_support`
+- **Budget readings (Ryzen 9 5900HS, RTX 3080 Laptop, Linux, release):**
+  - 80-item flora `Prefab` table RAM (`sizes_load_and_ram`): `66.93 MB -> 8.98 MB` (`-86.6%`, `-57.95 MB`; `-90.0%` vs NFR §3 `90.08 MB`, meets `<= 20 MB`)
+  - 64 showcase spiders (`--source showcase --headless --render 1920x1080 --frames 1200 --adapter NVIDIA --entities 64 --entities-walk on`, `perf-lock.sh exclusive`, uncapped `4683 MHz`): `tick` **`3.254 ms -> 0.873 ms`** (`-73.2%`, `3.73x`, meets `<= 1.5 ms` NFR §8), `frame CPU p50 2.070 ms`, `wall p50 6.525 ms`; showcase `.vox` structures `+510 -> +6` material rows
+  - `svet-physics --bench step` (`step_2_awake_300_sleeping`, `perf-lock.sh exclusive`): `40.55 us -> 9.13 us` (`4.44x` faster, `-80.8%`, meets `>= 4x`)
+- **Tip check:** passed at `13f92267` — `765/765` headless crate quick tests (`svet-world`, `svet-physics`, `svet-sim`, `svet-entity`, `svet-assets`, `svet-audio`, `svet-net`, `svet-script-wasm` 31/31, `svet-dst`), `13/13` `flythrough::cpu` determinism tests, workspace + `svet-script-wasm` `clippy --all-targets -- -D warnings`, `cargo fmt --all --check`, `check-file-size.mjs`, `check-determinism.mjs`, `check-surface.mjs`, `check-comment-hygiene.mjs` (full readings in `docs/plans/logs/0191.md`)
 - **Outstanding `human` phases:** none
 
 ## Followups
