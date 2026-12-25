@@ -8,7 +8,7 @@
 
 ## TL;DR
 
-Resample any posed, scaled ([Plan 0082](done/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md)) and variant-applied ([Plan 0085](done/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md)) multi-part `svet-entity` model onto the authoritative world grid in deterministic integer arithmetic (`svet_entity::bake`, [ADR-0069](../adrs/0069-a-posed-entity-enters-the-world-as-a-baked-prefab-clipped-to-air-through-the-stamp-op.md)), and stamp the resulting `Prefab` into `svet-world` through `Op::Stamp` with [Plan 0084](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)'s `StampPolicy::IntoAir` (wire kind `11`) so a fallen creature or opened articulated prop becomes diggable, collidable, baked-lit world voxels with zero ongoing entity-trace cost and **`+0` knobs**.
+Resample any posed, scaled ([Plan 0082](done/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md)) and variant-applied ([Plan 0085](done/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md)) multi-part `svet-entity` model onto the authoritative world grid in deterministic integer arithmetic (`svet_entity::bake_pose`, [ADR-0069](../adrs/0069-a-posed-entity-enters-the-world-as-a-baked-prefab-clipped-to-air-through-the-stamp-op.md)), and stamp the resulting `Prefab` into `svet-world` through `Op::Stamp` with [Plan 0084](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)'s `StampPolicy::IntoAir` (wire kind `11`) so a fallen creature or opened articulated prop becomes diggable, collidable, baked-lit world voxels with zero ongoing entity-trace cost and **`+0` knobs**.
 
 ## Context & decision
 
@@ -16,11 +16,11 @@ Split from [Plan 0085](done/0085-entity-variants-holding-clips-and-an-entity-sta
 
 ## Implementation phases
 
-### Phase 1: Deterministic integer `svet_entity::bake` (`svet-entity`)
+### Phase 1: Deterministic integer `svet_entity::bake_pose` (`svet-entity`)
 - **Owner skill:** dev
-- **What:** Implement deterministic integer `svet_entity::bake(model, pose, variant, rule) -> Result<Baked, BakeError>` in `crates/svet-entity/src/bake.rs`, resampling posed parts (`Part.coarse`, `PartPose::s`, `Variant` swaps/remaps/hidden, `<= 256^3` extent guard) onto a masked world `Prefab`.
-- **Files touched:** `crates/svet-entity/src/{lib,bake}.rs`, `crates/svet-entity/tests/cpu/{bake,determinism}.rs`
-- **Done when:** `crates/svet-entity/tests/cpu/{bake,determinism}.rs` (`< 3 s`, `check-determinism.mjs` clean) verify an axis-aligned `detail = 1` cube bakes to an identical `Prefab::id()`, `detail = 2` and `Part.coarse = 2` parts plus `PartPose::s` scales resample within `2 %` of an `f64` reference, hidden parts are omitted, remaps and ascending-part-index overlaps hold, `> 256` axis extents return `BakeError::TooLarge`, and a tilted multi-part variant bake matches a pinned cross-platform `Prefab::id()` vector.
+- **What:** Implement deterministic integer `svet_entity::bake_pose(model, pose, variant, rule) -> Result<Baked, EntityBakeError>` in `crates/svet-entity/src/bake.rs`, resampling posed parts (`Part.coarse`, `PartPose::s`, `Variant` swaps/remaps/hidden, `<= 256^3` extent guard) onto a masked world `Prefab`.
+- **Files touched:** `crates/svet-entity/src/{lib,bake}.rs`, `crates/svet-entity/tests/cpu/{bake,determinism}.rs`, `scripts/check-surface.mjs`
+- **Done when:** `crates/svet-entity/tests/cpu/{bake,determinism}.rs` (`< 3 s`, `check-determinism.mjs` and `check-surface.mjs` clean) verify an axis-aligned `detail = 1` cube bakes to an identical `Prefab::id()`, `detail = 2` and `Part.coarse = 2` parts plus `PartPose::s` scales resample within `2 %` of an `f64` reference, hidden parts are omitted, remaps and ascending-part-index overlaps hold, `> 256` axis extents return `EntityBakeError::TooLarge`, and a tilted multi-part variant bake matches a pinned cross-platform `Prefab::id()` vector.
 
 ### Phase 2: `IntoAir` world-stamp handoff, sync-gated despawn and replay (`apps/flythrough`)
 - **Owner skill:** dev
@@ -40,7 +40,7 @@ Split from [Plan 0085](done/0085-entity-variants-holding-clips-and-an-entity-sta
 // illustrative: crates/svet-entity/src/bake.rs
 pub enum Coverage { Half, Any }
 pub struct Baked { pub prefab: Prefab, pub origin: VoxelCoord }
-pub fn bake(model: &Model, pose: &Pose, variant: u8, rule: Coverage) -> Result<Baked, BakeError>;
+pub fn bake_pose(model: &Model, pose: &Pose, variant: u8, rule: Coverage) -> Result<Baked, EntityBakeError>;
 ```
 
 ## Budgets
@@ -66,12 +66,13 @@ pub fn bake(model: &Model, pose: &Pose, variant: u8, rule: Coverage) -> Result<B
 
 | date | who | phase | what changed |
 |---|---|---|---|
+| 2026-12-25 | orchestrator (taken on the recommendation) | 1 | Named root exports `svet_entity::{bake_pose, Baked, EntityBakeError, Coverage}` so `check-surface.mjs` `SHARED_ALLOWED` stays empty against `svet_render::{bake, BakeError}` |
 
 ## Implementation log
 
 | phase | owner | state |
 |---|---|---|
-| 1: Deterministic integer `svet_entity::bake` (`svet-entity`) | dev | not started |
+| 1: Deterministic integer `svet_entity::bake_pose` (`svet-entity`) | dev | not started |
 | 2: `IntoAir` world-stamp handoff, sync-gated despawn & replay | dev | not started |
 | 3: Owner Linux window on `death` -> world stamp & digging | human | not started |
 
@@ -79,7 +80,7 @@ pub fn bake(model: &Model, pose: &Pose, variant: u8, rule: Coverage) -> Result<B
 
 ### Close triggers
 
-- **Public API changed:** `svet_entity::{bake, Baked, BakeError, Coverage}`
+- **Public API changed:** `svet_entity::{bake_pose, Baked, EntityBakeError, Coverage}`
 - **Budget readings:** Ryzen 9 5900HS release 14-part spider `bake` + `IntoAir` `stamp` ms and encoded `Prefab` bytes (`docs/nfr.md` §4)
 - **Tip check:** pending
 - **Outstanding `human` phases:** Phase 3
