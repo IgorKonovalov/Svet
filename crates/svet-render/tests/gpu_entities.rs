@@ -610,3 +610,296 @@ fn tile_entity_culler_handles_narrow_inset_views_and_window_plane_origin() {
         );
     }
 }
+
+/// Plan 0082 Phase 2: `SCALE_ONE` gives zero pixel diff, tilted non-uniformly scaled fine and
+/// coarse parts agree 100% over an `8 x 8` interior grid with `EntitySet::raycast` with unit
+/// world normals (`|len - 1| < 1e-3`), `EntityMirror::bytes()` stays `33_849_344 B`, and
+/// changing only `PartPose::s` marks `INSTANCE_MOVED`.
+#[test]
+fn scaled_parts_match_cpu_raycast_unit_normals_and_instance_moved() {
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let table = materials();
+    let default_mirror = EntityMirror::new(&device, &queue, 32 << 20);
+    assert_eq!(
+        default_mirror.bytes(),
+        33_849_344,
+        "EntityMirror::bytes() must stay unchanged (+0 B)"
+    );
+
+    let one = FIXED_ONE as i32;
+    let fine = Part {
+        volume: Arc::new(Prefab::new([12, 12, 12], vec![1; 12 * 12 * 12], None)),
+        parent: None,
+        pivot: [6 * one; 3],
+        detail: 2,
+        coarse: 1,
+    };
+    let coarse = Part {
+        volume: Arc::new(Prefab::new([4, 4, 4], vec![2; 64], None)),
+        parent: Some(0),
+        pivot: [2 * one; 3],
+        detail: 1,
+        coarse: 2,
+    };
+    let model = Arc::new(Model::new(vec![fine, coarse]).expect("valid 2-part model"));
+    let mut mirror = EntityMirror::new(&device, &queue, 4 << 20);
+    let handle = mirror.upload_model(&model, &table).expect("upload");
+
+    let builtin = SHADER_MODULES
+        .iter()
+        .find(|(n, _)| *n == "entity.wgsl")
+        .expect("entity.wgsl")
+        .1;
+    let probe_wgsl = entity_probe_source(builtin);
+
+    // 1. Zero diff at SCALE_ONE between default rest pose and explicit [SCALE_ONE; 3].
+    let mut set_a = EntitySet::new();
+    let mut pose_a = Pose::rest(&model);
+    pose_a.root = Fixed3([32 * FIXED_ONE, 32 * FIXED_ONE, 32 * FIXED_ONE]);
+    pose_a.root_q = Quat([15137, 0, 0, 6270]);
+    pose_a.parts[1].t = [8 * one, 0, 0];
+    let id_a = set_a
+        .insert(Arc::clone(&model), pose_a.clone())
+        .expect("fits");
+    mirror.set_entities(&set_a, &[(id_a, handle)]);
+
+    let origin = Vec3::new(8.0, 32.0, 32.0);
+    let mut rays: Vec<[f32; 4]> = Vec::new();
+    for iy in 0..16 {
+        let v = ((iy as f32 + 0.5) / 16.0 - 0.5) * 0.8;
+        for ix in 0..16 {
+            let h = ((ix as f32 + 0.5) / 16.0 - 0.5) * 0.8;
+            let dir = Vec3::new(1.0, h, v).normalize();
+            rays.push([origin.x, origin.y, origin.z, 0.0]);
+            rays.push([dir.x, dir.y, dir.z, 0.0]);
+        }
+    }
+    let out_a = dispatch_probe(&device, &queue, mirror.buffer(), &rays, &probe_wgsl);
+    let mut pose_explicit = pose_a.clone();
+    pose_explicit.parts[0].s = [svet_entity::SCALE_ONE; 3];
+    pose_explicit.parts[1].s = [svet_entity::SCALE_ONE; 3];
+    set_a.set_pose(id_a, pose_explicit).expect("fits");
+    mirror.set_entities(&set_a, &[(id_a, handle)]);
+    let out_b = dispatch_probe(&device, &queue, mirror.buffer(), &rays, &probe_wgsl);
+    assert_eq!(out_a, out_b, "zero diff at SCALE_ONE");
+    assert!(
+        !mirror.entities_moved(),
+        "identical SCALE_ONE pose not moved"
+    );
+
+    // 2. Non-uniformly scaled tilted parts: INSTANCE_MOVED marks on scale-only change.
+    let mut scaled_pose = pose_a;
+    scaled_pose.root_q = Quat([15137, 0, 0, 6270]) * Quat([15826, 4240, 0, 0]);
+    scaled_pose.parts[0].s = [384, 160, 512];
+    scaled_pose.parts[1].s = [128, 384, 192];
+    set_a.set_pose(id_a, scaled_pose.clone()).expect("fits");
+    mirror.set_entities(&set_a, &[(id_a, handle)]);
+    assert!(mirror.entities_moved(), "pose change marks moved");
+    // Stationary frame clears moved, then scale-only change re-sets INSTANCE_MOVED.
+    mirror.set_entities(&set_a, &[(id_a, handle)]);
+    assert!(!mirror.entities_moved(), "stationary frame clears moved");
+    scaled_pose.parts[0].s = [400, 160, 512];
+    set_a.set_pose(id_a, scaled_pose.clone()).expect("fits");
+    mirror.set_entities(&set_a, &[(id_a, handle)]);
+    assert!(
+        mirror.entities_moved(),
+        "changing only PartPose::s must mark INSTANCE_MOVED"
+    );
+
+    // 3. 8x8 interior grid parity against EntitySet::raycast + unit world normals.
+    let composed = scaled_pose.compose(&model).expect("compose");
+    let center = composed
+        .part_point(0, model.parts()[0].pivot)
+        .expect("pivot")
+        .0
+        .map(|v| v as f32 / 256.0);
+    let cam_o = Vec3::new(center[0] - 24.0, center[1] - 4.0, center[2] + 3.0);
+    let fwd = (Vec3::from_array(center) - cam_o).normalize();
+    let right = fwd.cross(Vec3::Z).normalize();
+    let up = right.cross(fwd).normalize();
+
+    let mut grid_rays: Vec<[f32; 4]> = Vec::new();
+    let mut cpu_dirs: Vec<[i64; 3]> = Vec::new();
+    for iy in 0..8 {
+        let v = ((iy as f32 + 0.5) / 8.0 - 0.5) * 0.22;
+        for ix in 0..8 {
+            let h = ((ix as f32 + 0.5) / 8.0 - 0.5) * 0.22;
+            let dir = (fwd + right * h + up * v).normalize();
+            // Quantize to exact 1/4096 integers shared by CPU and GPU rays.
+            let di = dir.to_array().map(|c| (c * 4096.0).round() as i64);
+            let df = Vec3::from_array(di.map(|c| c as f32 / 4096.0)).normalize();
+            grid_rays.push([cam_o.x, cam_o.y, cam_o.z, 0.0]);
+            grid_rays.push([df.x, df.y, df.z, 0.0]);
+            cpu_dirs.push(di);
+        }
+    }
+    let gpu_out = dispatch_probe(&device, &queue, mirror.buffer(), &grid_rays, &probe_wgsl);
+    let cpu_o = Fixed3(cam_o.to_array().map(|c| (c * 256.0).round() as i64));
+    let mut solid_hits = 0usize;
+    let mut mismatches = 0usize;
+    for (i, &di) in cpu_dirs.iter().enumerate() {
+        let gpu_found = gpu_out[i * 8] != 0;
+        let gpu_mat = gpu_out[i * 8 + 2];
+        let gpu_t = f32::from_bits(gpu_out[i * 8 + 3]);
+        let gpu_n = Vec3::new(
+            f32::from_bits(gpu_out[i * 8 + 4]),
+            f32::from_bits(gpu_out[i * 8 + 5]),
+            f32::from_bits(gpu_out[i * 8 + 6]),
+        );
+        let cpu_hit = set_a.raycast(cpu_o, di, 1 << 20);
+        match (gpu_found, cpu_hit) {
+            (true, Some(ch)) => {
+                solid_hits += 1;
+                let dlen = (di.iter().map(|&c| (c as f64).powi(2)).sum::<f64>()).sqrt();
+                let cpu_t = (ch.t as f64 * dlen / 65536.0) as f32;
+                let n_len = gpu_n.length();
+                assert!(
+                    (n_len - 1.0).abs() < 1e-3,
+                    "ray {i}: non-unit world normal {gpu_n:?} (len {n_len})"
+                );
+                if gpu_mat != u32::from(ch.material) || (gpu_t - cpu_t).abs() > 0.1 {
+                    mismatches += 1;
+                }
+            }
+            (false, None) => {}
+            _ => mismatches += 1,
+        }
+    }
+    assert!(
+        solid_hits >= 32,
+        "8x8 interior grid must hit scaled entity solidly (got {solid_hits}/64)"
+    );
+    assert_eq!(
+        mismatches, 0,
+        "0 solid-hit mismatches required across 8x8 interior grid"
+    );
+}
+
+/// Plan 0082 Phase 2: a thin squashed `detail = 4` part (`s_z = 64` -> 1/16 world voxel thick)
+/// under `EntitySunShadow::Hard` renders acne-free on its sun-facing top and casts a clean
+/// shadow on the floor beneath it from frame `0` after `Frame::reset_history()`.
+#[test]
+fn squashed_detail4_part_casts_acne_free_sun_shadow_from_frame_zero() {
+    use svet_render::settings::{EntitySunShadow, LightHooks, Lighting};
+    use svet_render::sky::{Body, SUN_ANGULAR_RADIUS, Sky};
+    use svet_render::test_support::FrameSetters;
+
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let table = materials();
+    let world = half_rock_world(&table);
+    let mut gpu = GpuWorld::new(&device, &queue, world.extent());
+    support::sync_now(&mut gpu, &world).expect("sync world");
+
+    let one = FIXED_ONE as i32;
+    // 16 x 16 x 4 voxels at detail = 4 -> unscaled 4 x 4 x 1 world voxels;
+    // squashed by s = [384, 384, 64] -> 6 x 6 x 0.25 world voxels (1/16 voxel per layer!).
+    let slab = Arc::new(
+        Model::new(vec![Part {
+            volume: Arc::new(Prefab::new([16, 16, 4], vec![2; 16 * 16 * 4], None)),
+            parent: None,
+            pivot: [8 * one, 8 * one, 2 * one],
+            detail: 4,
+            coarse: 1,
+        }])
+        .expect("slab model"),
+    );
+
+    let (w, h) = (64u32, 64u32);
+    let mut frame = Frame::new(&device, &queue, w, h);
+    let handle = frame
+        .entity_mirror_mut()
+        .upload_model(&slab, &table)
+        .expect("upload slab");
+    let mut set = EntitySet::new();
+    let mut pose = Pose::rest(&slab);
+    pose.root = Fixed3([32 * FIXED_ONE, 32 * FIXED_ONE, 36 * FIXED_ONE]);
+    pose.parts[0].s = [384, 384, 64];
+    let id = set.insert(Arc::clone(&slab), pose).expect("fits");
+    frame.set_entities(&set, &[(id, handle)]);
+
+    let sun_dir = Vec3::new(-0.4, 0.2, 0.894_427_2).normalize().to_array();
+    let body = |direction, illuminance| Body {
+        direction,
+        illuminance,
+        angular_radius: SUN_ANGULAR_RADIUS,
+    };
+    frame.set_sky(Some(Sky {
+        altitude_zero_z: 32.0,
+        ..Sky::new(body(sun_dir, [1.0; 3]), body([0.0, 0.0, -1.0], [0.0; 3]))
+    }));
+    frame.light_mut().set_light_hooks(LightHooks {
+        key_no_jitter: true,
+        sky_rays_off: true,
+        ..Default::default()
+    });
+    let cam = Camera {
+        position: Vec3::new(20.0, 32.0, 44.0),
+        yaw: 0.0,
+        pitch: -0.65,
+        vfov: 1.0,
+    };
+
+    let render_with = |frame: &mut Frame, mode: EntitySunShadow| -> (Vec<[u16; 4]>, Vec<[u8; 4]>) {
+        frame.set_lighting(Lighting {
+            filter: false,
+            entity_sun_shadow: mode,
+            ..Default::default()
+        });
+        frame.reset_history();
+        let light = LightSettings::default();
+        frame.advance();
+        let input = frame.params_for(&gpu, &[View::of_camera(&cam, [0, 0, w, h])], &cam, &light);
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        frame.encode(&mut enc, &gpu, &input, None);
+        queue.submit([enc.finish()]);
+        let info = svet_render::debug::read_rgba16u(
+            &device,
+            &queue,
+            svet_render::debug::hit_records(frame),
+        );
+        let rgba = svet_render::debug::read_rgba8(&device, &queue, frame.target());
+        let px = rgba
+            .chunks_exact(4)
+            .map(|c| [c[0], c[1], c[2], c[3]])
+            .collect();
+        (info, px)
+    };
+
+    let (info_hard, px_hard) = render_with(&mut frame, EntitySunShadow::Hard);
+    let (_info_off, px_off) = render_with(&mut frame, EntitySunShadow::Off);
+
+    // Every sun-facing top pixel of the squashed slab must be bright (zero self-shadow acne),
+    // and floor pixels under the slab must darken noticeably when EntitySunShadow::Hard is on.
+    let mut slab_lums = Vec::new();
+    let mut shadowed_floor = 0usize;
+    for i in 0..(w * h) as usize {
+        let flags = info_hard[i][3];
+        let lum_hard =
+            u32::from(px_hard[i][0]) + u32::from(px_hard[i][1]) + u32::from(px_hard[i][2]);
+        let lum_off = u32::from(px_off[i][0]) + u32::from(px_off[i][1]) + u32::from(px_off[i][2]);
+        if (flags & (HIT_FOUND | HIT_ENTITY)) == (HIT_FOUND | HIT_ENTITY) {
+            slab_lums.push(lum_hard);
+        } else if (flags & HIT_FOUND) != 0 && lum_off > lum_hard + 30 {
+            shadowed_floor += 1;
+        }
+    }
+    assert!(
+        slab_lums.len() >= 16,
+        "squashed slab must cover >= 16 pixels (got {})",
+        slab_lums.len()
+    );
+    let max_slab = *slab_lums.iter().max().unwrap();
+    let acne_px = slab_lums.iter().filter(|&&l| l * 2 < max_slab).count();
+    assert_eq!(
+        acne_px, 0,
+        "squashed detail=4 slab must have zero self-shadow acne pixels on frame 0 (max {max_slab})"
+    );
+    assert!(
+        shadowed_floor >= 16,
+        "squashed slab must cast sun shadow on floor on frame 0 (got {shadowed_floor} pixels)"
+    );
+}

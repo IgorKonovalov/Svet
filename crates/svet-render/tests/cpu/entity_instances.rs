@@ -426,3 +426,74 @@ fn quantized_part_aabbs_and_socketed_child_instances() {
         "socketed child transform moved with parent limb"
     );
 }
+
+/// Plan 0082 Phase 2: changing only `PartPose::s` marks `INSTANCE_MOVED` and `LEAF_MOVED`
+/// (and updates word 27 shadow scale and quantized part AABBs) while keeping `INSTANCE_WORDS = 32`
+/// and unchanged mirror bytes; a subsequent identical write clears `INSTANCE_MOVED`.
+#[test]
+fn scale_only_change_sets_instance_moved_and_updates_shadow_scale() {
+    let mut r = Rig::new();
+    let vol = Arc::new(Prefab::new([2; 3], vec![1; 8], None));
+    let model = Arc::new(
+        Model::new(vec![
+            Part {
+                volume: vol.clone(),
+                parent: None,
+                pivot: [256; 3],
+                detail: 4,
+                coarse: 1,
+            },
+            Part {
+                volume: vol,
+                parent: Some(0),
+                pivot: [256; 3],
+                detail: 4,
+                coarse: 1,
+            },
+        ])
+        .expect("2-part model"),
+    );
+    let h = r.pool.upload(&model, &r.t).expect("room").handle;
+    let mut pose = Pose::rest(&model);
+    pose.root = Fixed3([20 * 256, 30 * 256, 10 * 256]);
+    pose.parts[1].t = [4 * 256, 0, 0];
+    let id = r.set.insert(model.clone(), pose.clone()).expect("fits");
+    r.list.push((id, h));
+
+    r.write();
+    let (first, count) = r.run(id);
+    assert_eq!(count, 2);
+    let b0 = usize::from(first) * 32;
+    let b1 = usize::from(first + 1) * 32;
+    assert!(!r.inst.entities_moved(), "first frame is fresh, not moved");
+    assert_eq!(f32::from_bits(r.inst.instance_words()[b0 + 27]), 0.25);
+
+    // Change ONLY part 0's scale: part 0 and child part 1 (whose pivot moves with parent scale)
+    // must both mark INSTANCE_MOVED, and word 27 shrinks by min(s) / 256 = 64 / 256 = 0.25 -> 0.0625.
+    pose.parts[0].s = [384, 384, 64];
+    r.set.set_pose(id, pose.clone()).expect("fits");
+    r.write();
+    assert!(
+        r.inst.entities_moved(),
+        "scale-only edit must mark entities_moved"
+    );
+    let w = r.inst.instance_words();
+    assert_ne!(w[b0 + 26] & 1, 0, "part 0 marked INSTANCE_MOVED");
+    assert_ne!(
+        w[b1 + 26] & 1,
+        0,
+        "child part 1 pivot moved with parent scale"
+    );
+    assert!((f32::from_bits(w[b0 + 27]) - 0.0625).abs() < 1e-6);
+    assert!((f32::from_bits(w[b1 + 27]) - 0.25).abs() < 1e-6);
+
+    // Repeating the same pose clears INSTANCE_MOVED.
+    r.write();
+    assert!(
+        !r.inst.entities_moved(),
+        "stationary scaled frame clears moved"
+    );
+    let w2 = r.inst.instance_words();
+    assert_eq!(w2[b0 + 26] & 1, 0);
+    assert_eq!(w2[b1 + 26] & 1, 0);
+}
