@@ -406,11 +406,11 @@ pub fn dir_of(args: &crate::cli::Args) -> PathBuf {
         .unwrap_or_else(|| crate::assets::path("entities"))
 }
 
-/// The material names the rigs of the library `args` name carry in their `material` lines,
-/// `--model`'s first, then each `<name>/<name>.rig` of the library's directory in name order,
-/// each name once in the order first met; `auto`, `air` and `skip` left out. Read and parsed
-/// only, not built: a rig that does not read or parse names nothing here (its entry reports
-/// it).
+/// The material names the rigs of the library `args` name carry in their `material` and
+/// `variant` `remap` lines, `--model`'s first, then each `<name>/<name>.rig` of the library's
+/// directory in name order, each name once in the order first met; `auto`, `air` and `skip`
+/// left out. Read and parsed only, not built: a rig that does not read or parse names nothing
+/// here (its entry reports it).
 pub fn rig_material_names(args: &crate::cli::Args) -> Vec<String> {
     let dir = dir_of(args);
     let mut rigs: Vec<PathBuf> = args.model.iter().cloned().collect();
@@ -424,6 +424,11 @@ pub fn rig_material_names(args: &crate::cli::Args) -> Vec<String> {
         rigs.extend(names.iter().map(|n| dir.join(n).join(format!("{n}.rig"))));
     }
     let mut out: Vec<String> = Vec::new();
+    let mut push = |name: String| {
+        if !matches!(name.as_str(), "auto" | "air" | "skip") && !out.contains(&name) {
+            out.push(name);
+        }
+    };
     for path in rigs {
         let Some(rig) = std::fs::read_to_string(&path)
             .ok()
@@ -432,8 +437,12 @@ pub fn rig_material_names(args: &crate::cli::Args) -> Vec<String> {
             continue;
         };
         for m in rig.materials {
-            if !matches!(m.name.as_str(), "auto" | "air" | "skip") && !out.contains(&m.name) {
-                out.push(m.name);
+            push(m.name);
+        }
+        for v in rig.variants {
+            for r in v.remaps {
+                push(r.from);
+                push(r.to);
             }
         }
     }

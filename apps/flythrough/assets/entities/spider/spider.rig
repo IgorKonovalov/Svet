@@ -1,5 +1,6 @@
 # The fly-through's second sample model, a large spider: fourteen parts on spider.vox, z up,
-# facing -y; each leg its own part on its own phase. Clips: walk, idle, rear.
+# facing -y; each leg its own part on its own phase. Clips: walk, idle, rear, death (one-shot);
+# variants: damaged, dead.
 #   flythrough --source showcase --model apps/flythrough/assets/entities/spider/spider.rig --clip walk
 # Lengths are in model voxels (two to a world voxel at detail 2); `at` is a pivot's rest place
 # from its parent's pivot, in the parent's model voxels. The materials are rows of the

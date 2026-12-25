@@ -621,7 +621,8 @@ fn pack_ghost_word(styles: &[(EntityId, [f32; 4])], entity: EntityId) -> u32 {
 }
 
 /// Quantizes each visible part's world AABB against the entity's finalized leaf box into words
-/// 29..32 (ADR-0123); hidden parts write an empty interval alongside `INSTANCE_HIDDEN`.
+/// 29..32 (ADR-0123); hidden parts carry `INSTANCE_HIDDEN` (culled in the `8x8` tile pass and
+/// `entity_part`) and write the `0x0000_FFFF` sentinel into words 29..32.
 fn write_part_aabbs(
     inst: &mut [u32],
     first: usize,

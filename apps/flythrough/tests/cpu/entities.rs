@@ -449,3 +449,50 @@ fn the_slime_has_its_rows_parts_scale_clips_and_child_pivots() {
     assert_eq!(m.parts().parts[1].s, [SCALE_ONE; 3]);
     assert_eq!(m.parts().parts[2].s, [SCALE_ONE; 3]);
 }
+
+/// `rig_material_names` also collects `from` and `to` material names declared only inside
+/// `variant` `remap` blocks, without duplicates.
+#[test]
+fn rig_material_names_collects_variant_remap_rows() {
+    use flythrough::cli::parse_args_from;
+    use flythrough::entities::library::rig_material_names;
+
+    let tmp = std::env::temp_dir().join(format!("svet-rig-remap-names-{}", std::process::id()));
+    let _ = std::fs::create_dir_all(&tmp);
+    let rig_path = tmp.join("remap_only.rig");
+    std::fs::write(
+        &rig_path,
+        "vox dummy.vox\n\
+         rate 30\n\
+         material 1 shell\n\
+         part body node body at 0 0 0 pivot 0 0 0 detail 2\n\
+         variant charred\n\
+         remap shell obsidian\n\
+         remap ash cinder\n\
+         remap obsidian cinder\n",
+    )
+    .expect("writes temp rig");
+
+    let args = parse_args_from(["--model".into(), rig_path.to_string_lossy().into_owned()])
+        .expect("parses args");
+    let names = rig_material_names(&args);
+    let _ = std::fs::remove_dir_all(&tmp);
+
+    assert!(
+        names.contains(&"obsidian".to_owned()),
+        "missing to-row: {names:?}"
+    );
+    assert!(
+        names.contains(&"ash".to_owned()),
+        "missing from-row: {names:?}"
+    );
+    assert!(
+        names.contains(&"cinder".to_owned()),
+        "missing second to-row: {names:?}"
+    );
+    assert_eq!(
+        names.iter().filter(|n| n.as_str() == "cinder").count(),
+        1,
+        "duplicate remap row: {names:?}"
+    );
+}

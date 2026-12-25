@@ -84,19 +84,20 @@ pub struct Variant {
 | 1: `Variant` (`u32` hidden), `Playback::ended` & `.rig` grammar | dev | done (same-crate deviation: touched `svet-entity/src/pose.rs` for `PoseError::UnknownVariant` and variant-sized `part_aabb_of`, plus `scripts/check-surface.mjs` pins) |
 | 2: Sparse `EntityMirror` variant palettes, word-`28` packing & `MirrorPool` cleanup | dev | done (same-crate deviation: touched `frame/compose.rs`, `settings.rs` for `set_variants` input & prelude constants, `tests/cpu/entity_{pool,instances}.rs`, and fixed `squashed_detail4_part_casts_acne_free_sun_shadow_from_frame_zero` lamp/sun setup in `gpu_entities.rs`) |
 | 3: `spider.rig` `damaged`/`dead`/`death` & Inspector controls | dev | done (`svet-editor` Inspector picks up `variant` dynamically from `svet-inspect` `tree` choices with zero `apps/editor/src/` edits; updated `library::pool_bytes` for alternate volumes and appended variant palettes) |
-| 4: Owner Linux window on `spider` variants & `death` hold | human | not started |
+| 4: Owner Linux window on `spider` variants & `death` hold | human | done (`2026-12-25`, live session 1 Run 7) |
 
 ### Notes
 
 - `spider.rig` pool bytes: `101,144 B` base -> `130,424 B` with `damaged` + `dead` + `leg_broken` (`+29,280 B` / `+28.6 KiB`, within `12–32 KiB` budget); `EntityMirror::bytes()` unchanged at `33,849,344 B`.
 - `gpu_entity_variants` (`spider_damaged_golden`) passes on lavapipe at `0.0000 %` diff in `6.089 s` (`< 8 s`).
+- Pre-close polish (Small #1–#3): culled `ENTITY_HIDDEN` parts in `hit.wgsl`'s `8x8` tile culler, collected `variant` `remap` rows in `rig_material_names` (with unit test), and updated `spider` summary comments; re-verified `fmt`, `clippy`, `971/971` quick CPU, `38/38` lavapipe `gpu_entities` + `gpu_entity_variants`, and `22/22` `ci-cheap.mjs`.
 
 ### Close triggers
 
 - **Public API changed:** `svet_entity::{Alternate, Variant, MAX_ALTERNATES, MAX_VARIANTS, Model::with_variants, EntitySet::set_variant, Playback::ended}`, `svet_runtime::MirrorPool::new` (`queue` arg dropped)
 - **Budget readings:** RTX 3080 1080p 64-spider ABBA `gpu:hit` p50 `damaged 1.533 ms` vs `base 1.574 ms` (`-0.041 ms` / `-2.6 %`, `march GPU 4.254 vs 4.303 ms`, `gpu:light 0.075 vs 0.075 ms`, `perf-lock.sh exclusive`, loaded indicative, 2026-12-25); `spider` pool variant overhead `+29,280 B` (`+28.6 KiB`); `EntityMirror::bytes()` `+0 B` (`33,849,344 B`)
-- **Tip check:** `scripts/lane.sh tip` exit `0` at `153f2d7d` (`7/7` sole tests in reach + `22/22` `ci-cheap.mjs`; post-merge `130/130` entity CPU + `7/7` RTX `svet-render::gpu_entities` + lavapipe `spider_damaged_golden` pass; release `flythrough` and `svet-editor` built carrying `0082` + `0085`)
-- **Outstanding `human` phases:** Phase 4
+- **Tip check:** `scripts/lane.sh tip` exit `0` at `153f2d7d` (`7/7` sole tests in reach + `22/22` `ci-cheap.mjs`); post-`main` merge and Small #1–#3 polish re-verified (`fmt`, `clippy`, `971/971` quick CPU, `38/38` lavapipe `gpu_entities` + `gpu_entity_variants`, `22/22` `ci-cheap.mjs`)
+- **Outstanding `human` phases:** none (Phase 4 approved `2026-12-25`, live session 1 Run 7)
 
 ## Followups
 
