@@ -19,12 +19,17 @@ pub const MAX_FOUNDATION_DEPTH: i32 = 64;
 /// Default slab thickness (in voxels along world +Z) per server tick for `reveal` and `demolish`.
 pub const REVEAL_SLAB: u32 = 1;
 
-/// Builds a single `StampPolicy::IntoAir` foundation stamp filling air beneath the overhang
-/// footprint columns of `scene` (placed at `offset`, turned `quarters` quarter turns) down to
-/// the first non-air terrain voxel in `world` (capped at [`MAX_FOUNDATION_DEPTH`]).
+/// Builds a single `StampPolicy::IntoAir` foundation stamp filling air beneath the base-plane
+/// footprint columns (`col_z == min_base_z`) of `scene` (placed at `offset`, turned `quarters`
+/// quarter turns) down to the first non-air terrain voxel in `world` (capped at
+/// [`MAX_FOUNDATION_DEPTH`]).
 ///
-/// Returns `None` when every footprint column already rests directly on non-air terrain or when
-/// the scene has no solid voxels. Existing rock and terrain voxels are never overwritten.
+/// Only columns whose lowest solid voxel sits at `min_base_z` are extended downward, so upper
+/// stages, roof eaves, and open arches (`col_z > min_base_z`) never receive stone curtains
+/// beneath them and all foundation voxels stay strictly below `min_base_z` (and `clear_box`).
+///
+/// Returns `None` when every base-footprint column already rests directly on non-air terrain or
+/// when the scene has no solid voxels. Existing rock and terrain voxels are never overwritten.
 pub fn foundation_op(
     world: &World,
     scene: &VoxScene,
@@ -80,6 +85,9 @@ pub fn foundation_op(
     let mut min_xyz = [i32::MAX; 3];
     let mut max_xyz = [i32::MIN; 3];
     for ((x, y), (col_z, _)) in footprint {
+        if col_z != min_base_z {
+            continue;
+        }
         let mut depth = 0i32;
         while depth < MAX_FOUNDATION_DEPTH {
             let z = col_z - 1 - depth;
@@ -234,17 +242,23 @@ impl StagedStructure {
     }
 }
 
-/// After a `StampPolicy::Erase` op changes voxels in `aabb`, queries [`find_unsupported`] on
-/// `coarse` and emits `Op::Detach` (`kind: 1` Debris, when `use_detach`) or `Op::Remove`
-/// (rubble collapse) for each newly unsupported region (ADR-0008, ADR-0067).
-pub fn collapse_after_erase(
+/// After one or more `StampPolicy::Erase` ops change voxels in `aabbs`, unions their coarse
+/// cells into one deduplicated slice, queries [`find_unsupported`] once on `coarse`, and emits
+/// `Op::Detach` (`kind: 1` Debris, when `use_detach`) or `Op::Remove` (rubble collapse) for
+/// each newly unsupported region (ADR-0008, ADR-0067).
+pub fn collapse_after_erases(
     world: &World,
     coarse: &CoarseGrid,
-    aabb: Option<(VoxelCoord, VoxelCoord)>,
+    aabbs: &[(VoxelCoord, VoxelCoord)],
     use_detach: bool,
     rubble: MaterialId,
 ) -> Vec<Op> {
-    let changed = svet_net::cells_in(aabb);
+    let mut changed: Vec<svet_world::CellCoord> = aabbs
+        .iter()
+        .flat_map(|&aabb| svet_net::cells_in(Some(aabb)))
+        .collect();
+    changed.sort_unstable();
+    changed.dedup();
     if changed.is_empty() {
         return Vec::new();
     }
@@ -273,4 +287,18 @@ pub fn collapse_after_erase(
             }
         })
         .collect()
+}
+
+/// Single-AABB convenience wrapper around [`collapse_after_erases`].
+pub fn collapse_after_erase(
+    world: &World,
+    coarse: &CoarseGrid,
+    aabb: Option<(VoxelCoord, VoxelCoord)>,
+    use_detach: bool,
+    rubble: MaterialId,
+) -> Vec<Op> {
+    match aabb {
+        Some(b) => collapse_after_erases(world, coarse, &[b], use_detach, rubble),
+        None => Vec::new(),
+    }
 }

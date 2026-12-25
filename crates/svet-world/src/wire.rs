@@ -13,9 +13,16 @@
 //! | 4    | remove   | rubble `u16`, fraction 2 × `u32`, max depth `i32`, cell count `u32`, the cells |
 //! | 5    | drop through | max drop `i32`, yield threshold `u16` (never 0), cell count `u32`, the cells |
 //! | 6    | pile     | rubble `u16`, count `u32`, max depth `i32`, cell count `u32`, the cells |
+//! | 7    | spawn body | prefab id `u64`, kind `u8`, pos `Fixed3`, rot_q30 4 × `i32`, lin_vel `Fixed3`, ang_vel 3 × `i32` |
+//! | 8    | detach   | kind `u8`, cell count `u32`, the cells |
+//! | 9    | body step | ticks `u16` (never 0) |
+//! | 10   | settle   | body id `u32` |
+//! | 11   | stamp policy | prefab id `u64`, origin `VoxelCoord`, rotation index `u8`, flags `u8` (`0..=2` policy + `0x80` region), optional rotated-local region 6 × `i32` |
 //!
-//! A drop is kind 3 when its yield threshold is 0 and kind 5 otherwise, so each drop has one
-//! encoding: a kind-5 entry with a threshold of 0 is [`WireError::NonCanonical`].
+//! Each op has one canonical encoding: a drop is kind 3 when `yield_below == 0` and kind 5
+//! otherwise, a stamp is kind 2 when `policy == StampPolicy::Overwrite && region.is_none()` and
+//! kind 11 otherwise, and a kind-9 body step requires `ticks > 0`. Non-canonical encodings are
+//! [`WireError::NonCanonical`].
 //!
 //! An edit's modes and shapes:
 //!
@@ -137,8 +144,9 @@ pub enum WireError {
         /// The id the table gives.
         id: u64,
     },
-    /// An entry, starting at `at`, in an encoding the format leaves to another kind: a kind-5
-    /// drop whose yield threshold is 0, which only kind 3 encodes.
+    /// An entry, starting at `at`, in an encoding the format forbids or leaves to another kind:
+    /// a kind-5 drop with `yield_below == 0` (use kind 3), a kind-9 body step with `ticks == 0`,
+    /// or a kind-11 stamp with `StampPolicy::Overwrite` and `region: None` (use kind 2).
     NonCanonical {
         /// The entry's byte offset.
         at: usize,
@@ -621,7 +629,8 @@ fn encode_edit(w: &mut Writer<'_>, e: &EditOp) {
 }
 
 /// Reads one op as [`encode_op`] writes it. A rotation index past 23 is
-/// [`WireError::UnknownKind`]; a kind-5 drop with a yield threshold of 0 is
+/// [`WireError::UnknownKind`]; a kind-5 drop with `yield_below == 0`, a kind-9 body step with
+/// `ticks == 0`, or a kind-11 `Overwrite` stamp without a region is
 /// [`WireError::NonCanonical`].
 pub fn decode_op(r: &mut Reader<'_>) -> Result<Op, WireError> {
     match r.u8()? {
@@ -783,7 +792,8 @@ fn decode_edit(r: &mut Reader<'_>) -> Result<EditOp, WireError> {
 }
 
 /// Appends an edit result: a `u16` count of `(material u16, voxels u32)` pairs, a `u16` count
-/// of chunk coordinates, then a presence `u8` and, when 1, the aabb as 6 × `i32`.
+/// of chunk coordinates, a presence `u8` and (when 1) the aabb as 6 × `i32`, then `skipped` as
+/// `u32`.
 pub fn encode_result(out: &mut Vec<u8>, r: &EditResult) {
     put_result(&mut Writer::new(out), r);
 }

@@ -647,3 +647,72 @@ fn vox_scene_extracts_stages_from_layers_stage_groups_or_single_fallback() {
         }]
     );
 }
+
+/// Plan 0084 pre-close audit: when a scene has multiple visible `LAYR` layers alongside
+/// unlayered placements (`layer_id == -1`), `VoxScene::stages` appends an `"other"` stage so
+/// `stages` always partitions `0..placements.len()`.
+#[test]
+fn vox_scene_appends_other_stage_for_unlayered_placements_beside_multiple_layers() {
+    let mut nodes = BTreeMap::new();
+    nodes.insert(0, trn(1, [0; 3]));
+    nodes.insert(
+        1,
+        Node::Group {
+            children: vec![2, 4, 6],
+        },
+    );
+    nodes.insert(2, trn(3, [0, 0, 0]));
+    nodes.insert(3, shp(0));
+    nodes.insert(4, trn(5, [10, 0, 0]));
+    nodes.insert(5, shp(1));
+    nodes.insert(6, trn(7, [20, 0, 0]));
+    nodes.insert(7, shp(2));
+    let mut file = VoxFile {
+        models: vec![dot(), dot(), dot()],
+        nodes,
+        ..VoxFile::default()
+    };
+    file.node_layers.insert(2, 0);
+    file.node_layers.insert(4, -1); // explicitly unlayered
+    file.node_layers.insert(6, 2);
+    file.layers.insert(
+        0,
+        VoxLayer {
+            name: "base".into(),
+            hidden: false,
+        },
+    );
+    file.layers.insert(
+        2,
+        VoxLayer {
+            name: "roof".into(),
+            hidden: false,
+        },
+    );
+    let file = VoxFile::parse(&encode(&file)).expect("round-trips");
+    let scene = VoxScene::load(&file, &map(), SceneOptions::default()).unwrap();
+    assert_eq!(
+        scene.stages,
+        vec![
+            Stage {
+                name: "base".into(),
+                placements: vec![0],
+            },
+            Stage {
+                name: "roof".into(),
+                placements: vec![2],
+            },
+            Stage {
+                name: "other".into(),
+                placements: vec![1],
+            },
+        ]
+    );
+    let mut covered: Vec<usize> = scene
+        .stages
+        .iter()
+        .flat_map(|s| s.placements.iter().copied())
+        .collect();
+    covered.sort_unstable();
+    assert_eq!(covered, (0..scene.placements.len()).collect::<Vec<_>>());
+}

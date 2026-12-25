@@ -425,6 +425,103 @@ fn foundation_fills_air_beneath_hillside_overhang_without_overwriting_rock() {
     assert_eq!(world.material_at(VoxelCoord([48, 8, 15])), Some(AIR));
 }
 
+/// Plan 0084 pre-close audit: `foundation_op` fills only base-footprint columns (`col_z ==
+/// min_base_z`, strictly at `z < min_base_z`) so upper-stage eaves and open arches (`col_z >
+/// min_base_z`) never receive stone curtains beneath them.
+#[test]
+fn foundation_skips_upper_overhangs_and_arches_while_grounding_base_columns() {
+    use svet_assets::{Stage, VoxScene};
+    use svet_world::{AIR, FnSource, Material, Prefab, PrefabRegistry, Rot};
+
+    let mut table = cave_materials();
+    let stone = table.push(Material::named("masonry"));
+    // Two 4x4x8 piers separated by a 4-voxel open archway (x = 6..10), topped by a 16x8x4
+    // roof that spans the archway and overhangs the piers by 2 voxels on all sides.
+    let pier = std::sync::Arc::new(Prefab::uniform([4, 4, 8], stone));
+    let roof = std::sync::Arc::new(Prefab::uniform([16, 8, 4], stone));
+    let scene = VoxScene {
+        prefabs: vec![pier, roof],
+        placements: vec![
+            (0, VoxelCoord([2, 2, 0]), Rot::IDENTITY),
+            (0, VoxelCoord([10, 2, 0]), Rot::IDENTITY),
+            (1, VoxelCoord([0, 0, 8]), Rot::IDENTITY),
+        ],
+        layers: Vec::new(),
+        stages: vec![
+            Stage {
+                name: "piers".into(),
+                placements: vec![0, 1],
+            },
+            Stage {
+                name: "roof".into(),
+                placements: vec![2],
+            },
+        ],
+        bounds: ([0, 0, 0], [15, 7, 11]),
+    };
+
+    // Stepped hillside: west pier sits on terrain (`z < 16` for `x < 26`), east pier overhangs
+    // air down to `z = 10` (`z < 10` for `x >= 26`).
+    let hill = FnSource(|[x, _, z]: [i32; 3]| {
+        if z < if x < 26 { 16 } else { 10 } {
+            1
+        } else {
+            AIR
+        }
+    });
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+    let (mut writer, _res) = World::generate(extent, &hill, &table).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+
+    let offset = [20, 20, 16];
+    let (f_prefab, f_op) =
+        structures::foundation_op(&world, &scene, offset, 0, stone).expect("east pier needs fill");
+    let mut reg = PrefabRegistry::new();
+    reg.register(f_prefab).unwrap();
+    let edit = f_op
+        .apply(&mut writer, &reg)
+        .expect("foundation applies")
+        .edit_result();
+    let (lo, hi) = edit.aabb.expect("foundation wrote voxels");
+    assert!(
+        hi.0[2] < offset[2],
+        "foundation must stay strictly below min_base_z ({}), got hi={hi:?}",
+        offset[2]
+    );
+    assert_eq!(lo, VoxelCoord([30, 22, 10]));
+    assert_eq!(hi, VoxelCoord([33, 25, 15]));
+
+    // East base pier columns (`x=30..34, y=22..26`) are filled down to terrain (`z=10..16`).
+    for x in 30..34 {
+        for y in 22..26 {
+            for z in 10..16 {
+                assert_eq!(
+                    world.material_at(VoxelCoord([x, y, z])),
+                    Some(stone),
+                    "east base pier column [{x},{y},{z}] must be grounded"
+                );
+            }
+        }
+    }
+    // Open archway between the piers (`x=26..30, y=22..26`) receives ZERO stone curtain voxels.
+    for x in 26..30 {
+        for y in 22..26 {
+            for z in 10..24 {
+                assert_eq!(
+                    world.material_at(VoxelCoord([x, y, z])),
+                    Some(AIR),
+                    "open archway [{x},{y},{z}] must remain AIR"
+                );
+            }
+        }
+    }
+    // Overhanging roof eaves (`x=34..36` east overhang, `y=20..22` south overhang) stay AIR.
+    for z in 10..24 {
+        assert_eq!(world.material_at(VoxelCoord([34, 23, z])), Some(AIR));
+        assert_eq!(world.material_at(VoxelCoord([31, 20, z])), Some(AIR));
+    }
+}
+
 /// Plan 0084 Phase 3: `demolish` erases lower supporting slabs and triggers `find_unsupported`
 /// collapse/detach into rigid `Debris` bodies that fall under `Op::BodyStep`.
 #[test]

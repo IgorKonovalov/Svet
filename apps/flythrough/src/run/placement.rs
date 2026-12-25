@@ -283,6 +283,7 @@ impl Run {
                             policy: svet_world::StampPolicy::Overwrite,
                             region: None,
                         });
+                        self.direct_seqs.insert(seq);
                         let label = format!("voxel lamp ({color_name})");
                         self.modes.stamped_structures.push((label.clone(), corner));
                         self.structure_placed = Some(crate::run::PlacedNotice {
@@ -682,7 +683,8 @@ impl Run {
             return self.refuse(format!("{name}: {e}"));
         }
         prefabs.clear();
-        let seqs = ops.drain(..).map(|op| net.server.submit(op)).collect();
+        let seqs: Vec<u32> = ops.drain(..).map(|op| net.server.submit(op)).collect();
+        self.direct_seqs.extend(seqs.iter().copied());
         self.modes.staged_status = Some(staged_entry.status_words());
         self.staged_structures.push(staged_entry);
         self.modes.stamped_structures.push((name, corner));
@@ -714,7 +716,8 @@ impl Run {
         let Some(net) = self.net.as_mut() else {
             return self.refuse("next stage: no server in this run".to_owned());
         };
-        let seqs = ops.into_iter().map(|op| net.server.submit(op)).collect();
+        let seqs: Vec<u32> = ops.into_iter().map(|op| net.server.submit(op)).collect();
+        self.direct_seqs.extend(seqs.iter().copied());
         self.modes.staged_status = Some(status);
         self.structure_placed = Some(crate::run::PlacedNotice { words, seqs });
     }
@@ -744,6 +747,7 @@ impl Run {
         );
         self.modes.staged_status = Some(staged.status_words());
         self.staged_queue.extend(batches);
+        self.modes.show_lights(msg.clone(), ms_since(self.start));
         self.say(msg);
     }
 
@@ -762,7 +766,9 @@ impl Run {
         let slabs = batches.len();
         let msg = format!("demolishing {} ({slabs} slabs)", staged.name);
         self.modes.staged_status = Some(staged.status_words());
+        self.staged_queue.clear();
         self.staged_queue.extend(batches);
+        self.modes.show_lights(msg.clone(), ms_since(self.start));
         self.say(msg);
     }
 

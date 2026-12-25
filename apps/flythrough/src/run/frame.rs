@@ -797,7 +797,8 @@ impl Run {
                 || self.modes.lights.lights.iter().any(|l| l.flight.is_some())
                 || self.structure_placed.is_some()
                 || !self.staged_queue.is_empty()
-                || self.staged_body_steps)
+                || self.staged_body_steps
+                || !self.direct_seqs.is_empty())
         {
             return false;
         }

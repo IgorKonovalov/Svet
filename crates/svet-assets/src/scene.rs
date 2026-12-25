@@ -224,6 +224,7 @@ impl VoxScene {
         let mut by_model: BTreeMap<(usize, bool), usize> = BTreeMap::new();
         let mut placements = Vec::with_capacity(found.len());
         let mut layers: BTreeMap<i32, Vec<usize>> = BTreeMap::new();
+        let mut unlayered: Vec<usize> = Vec::new();
         let mut stage_groups: BTreeMap<u32, (String, Vec<usize>)> = BTreeMap::new();
         let mut ungrouped: Vec<usize> = Vec::new();
         let mut bounds: Option<([i32; 3], [i32; 3])> = None;
@@ -271,6 +272,8 @@ impl VoxScene {
             }
             if let Some(l) = f.layer {
                 layers.entry(l).or_default().push(placements.len());
+            } else {
+                unlayered.push(placements.len());
             }
             if let Some((n, name)) = f.stage_group {
                 stage_groups
@@ -313,13 +316,20 @@ impl VoxScene {
             })
             .collect();
         let stages = if layers.len() > 1 {
-            layers
+            let mut out: Vec<Stage> = layers
                 .iter()
                 .map(|(name, idxs)| Stage {
                     name: name.clone(),
                     placements: idxs.clone(),
                 })
-                .collect()
+                .collect();
+            if !unlayered.is_empty() {
+                out.push(Stage {
+                    name: "other".to_owned(),
+                    placements: unlayered,
+                });
+            }
+            out
         } else if !stage_groups.is_empty() {
             let mut out: Vec<Stage> = stage_groups
                 .into_values()

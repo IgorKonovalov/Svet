@@ -209,31 +209,41 @@ impl Run {
         }
     }
 
+    /// Submits an op directly to the server (bypassing `DigLogic`) and records its `seq` so
+    /// [`Run::tick_server`] routes its result separately from `DigLogic`'s `pair_op` indices.
+    pub(crate) fn submit_direct(&mut self, op: impl Into<svet_world::Op>) -> Option<u32> {
+        let seq = self.net.as_ref()?.server.submit(op);
+        self.direct_seqs.insert(seq);
+        Some(seq)
+    }
+
     /// Pops one slab batch from `staged_queue` (if any) and steps detached debris bodies.
     fn drain_staged_queue(&mut self) {
-        let Some(net) = self.net.as_mut() else {
+        if self.net.is_none() {
             return;
-        };
+        }
         if let Some(batch) = self.staged_queue.pop_front() {
             for op in batch {
-                net.server.submit(op);
+                self.submit_direct(op);
             }
         }
         if self.staged_body_steps {
-            let awake = net
-                .bodies
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .awake_count();
+            let awake = self.net.as_ref().map_or(0, |net| {
+                net.bodies
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .awake_count()
+            });
             if awake > 0 {
-                net.server.submit(svet_world::Op::BodyStep { ticks: 1 });
+                self.submit_direct(svet_world::Op::BodyStep { ticks: 1 });
             } else {
                 self.staged_body_steps = false;
             }
         }
     }
 
-    /// Queries `find_unsupported` after `demolish` `Erase` stamps and detaches undercut regions.
+    /// Unions all `demolish` `Erase` AABBs from this tick, queries `find_unsupported` once, and
+    /// detaches undercut regions.
     fn collapse_erased_aabbs(
         &mut self,
         erase_aabbs: &[(svet_world::VoxelCoord, svet_world::VoxelCoord)],
@@ -241,23 +251,23 @@ impl Run {
         if erase_aabbs.is_empty() {
             return;
         }
-        let Some(net) = self.net.as_mut() else {
-            return;
-        };
-        for &aabb in erase_aabbs {
-            let collapse = crate::structures::collapse_after_erase(
+        let collapse = {
+            let Some(net) = self.net.as_ref() else {
+                return;
+            };
+            crate::structures::collapse_after_erases(
                 &self.world,
                 net.server.coarse(),
-                Some(aabb),
+                erase_aabbs,
                 true,
                 crate::logic::RUBBLE,
-            );
-            if !collapse.is_empty() {
-                for op in collapse {
-                    net.server.submit(op);
-                }
-                self.staged_body_steps = true;
+            )
+        };
+        if !collapse.is_empty() {
+            for op in collapse {
+                self.submit_direct(op);
             }
+            self.staged_body_steps = true;
         }
     }
 
@@ -267,17 +277,20 @@ impl Run {
     /// returns the benches completed, their refused carves and the tick's milliseconds.
     pub(crate) fn tick_server(&mut self) -> (usize, usize, f64) {
         self.drain_staged_queue();
-        let Some(net) = self.net.as_mut() else {
+        if self.net.is_none() {
             return (0, 0, 0.0);
-        };
+        }
         // `--vox-op`'s ops go in on the first tick: a stamp past residency finishes as the
         // chunks arrive (ADR-0066).
         if let Some(v) = self.vox_ops.take() {
             println!("vox op: {} ops submitted", v.ops.len());
             for op in v.ops {
-                net.server.submit(op);
+                self.submit_direct(op);
             }
         }
+        let Some(net) = self.net.as_mut() else {
+            return (0, 0, 0.0);
+        };
         let t = now();
         let report = crate::profiler::scoped!("net: server tick", net.server.tick());
         let ms = ms_since(t);
@@ -295,10 +308,12 @@ impl Run {
             self.say(line);
         }
 
-        // The tick's ops in the order they arrived, each taken when the logic's event names
-        // it, and each one's tick.
+        // The tick's logic ops in the order they arrived, each taken when the logic's event
+        // names it, and each one's tick; direct `Run` submissions (`direct_seqs`) are routed
+        // separately so they never shift `pair_op` indices.
         let mut ops: Vec<Option<Event>> = Vec::new();
         let mut ticks: Vec<u64> = Vec::new();
+        let mut direct_events: Vec<Event> = Vec::new();
         let mut bench = BenchSum::default();
         let mut benches = (0, 0);
         for event in events {
@@ -306,6 +321,10 @@ impl Run {
                 Event::Logic { tick, bytes } => (tick, bytes),
                 Event::Applied { tick, seq, .. } | Event::Refused { tick, seq, .. } => {
                     self.pilot_carved(seq, &event);
+                    if self.direct_seqs.remove(&seq) {
+                        direct_events.push(event);
+                        continue;
+                    }
                     ticks.push(tick);
                     ops.push(Some(event));
                     continue;
@@ -390,12 +409,23 @@ impl Run {
                 }
             }
         }
-        // Applied ops no logic line named still changed the world: a structure's stamps
-        // among them, whose chunks the notice counts. `Erase` stamps from `demolish` also
-        // check `find_unsupported` so undercut masonry detaches as rigid debris (ADR-0067).
+        let chunks = self
+            .finish_unmatched_events(direct_events.into_iter().chain(ops.into_iter().flatten()));
+        if let Some((tally, words)) = placed {
+            self.placed_notice(&tally, &words, chunks);
+        }
+        (benches.0, benches.1, ms)
+    }
+
+    /// Processes applied ops submitted directly by `Run` (staged reveals, demolitions, structure
+    /// placements, autopilot carves) or left unmatched by logic: updates coarse/frame state,
+    /// triggers support collapse on `Erase` stamps, settles debris bodies evicted by direct
+    /// `Op::BodyStep`, and returns the distinct chunk count for placement notices.
+    fn finish_unmatched_events(&mut self, events: impl IntoIterator<Item = Event>) -> usize {
         let mut chunks = std::collections::BTreeSet::new();
         let mut erase_aabbs = Vec::new();
-        for event in ops.into_iter().flatten() {
+        let mut pending_settles = Vec::new();
+        for event in events {
             if let Event::Applied { op, result, .. } = event {
                 let r = result.edit_result();
                 chunks.extend(r.touched.iter().copied());
@@ -409,14 +439,17 @@ impl Run {
                 {
                     erase_aabbs.push(aabb);
                 }
+                if let OpResult::BodyStep(s) = result {
+                    pending_settles.extend(s.pending_settle);
+                }
                 self.edited(&r);
             }
         }
         self.collapse_erased_aabbs(&erase_aabbs);
-        if let Some((tally, words)) = placed {
-            self.placed_notice(&tally, &words, chunks.len());
+        for body_id in pending_settles {
+            self.submit_direct(svet_world::Op::Settle { body_id });
         }
-        (benches.0, benches.1, ms)
+        chunks.len()
     }
 
     fn record_logic_op(

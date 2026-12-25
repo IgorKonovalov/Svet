@@ -301,6 +301,7 @@ impl Flythrough {
             staged_structures: Vec::new(),
             staged_queue: std::collections::VecDeque::new(),
             staged_body_steps: false,
+            direct_seqs: std::collections::BTreeSet::new(),
             menu: Default::default(),
             notice: None,
             quit_asked: None,

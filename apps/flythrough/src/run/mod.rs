@@ -158,6 +158,9 @@ pub(crate) struct Run {
     pub(crate) staged_queue: std::collections::VecDeque<Vec<svet_world::Op>>,
     /// Whether `demolish` detached rigid bodies that need `Op::BodyStep` ticks to fall.
     pub(crate) staged_body_steps: bool,
+    /// Sequence numbers of ops submitted directly via `net.server.submit` (outside `DigLogic`),
+    /// kept out of `DigLogic`'s per-tick `pair_op` index table (Plan 0084).
+    pub(crate) direct_seqs: std::collections::BTreeSet<u32>,
     /// The menu (`Tab`, `F1`); never opened under `--tester`.
     pub(crate) menu: crate::hud::menu::Menu,
     /// The last line an action said (`Run::say`) and when (the run's clock, ms): the menu's

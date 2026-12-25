@@ -519,29 +519,19 @@ fn the_session_through_the_component_saves_the_same_bytes() {
     assert_eq!(world.voxel_hash(), SESSION_HASH);
 }
 
-/// Plan 0084 Phase 3: a multi-tick staged build using `reveal` (`StampPolicy::IntoAir` +
-/// wire kind `11` slab `region`), an intermediate wall carve, a hillside `foundation` stamp,
-/// and `demolish` (`Erase` + `Op::Detach` + `Op::BodyStep`) round-trips through `LogFile` and
-/// replays to the exact live world hash and rigid-body state hash.
-#[test]
-fn staged_build_carve_foundation_and_demolish_replays_identically() {
-    use flythrough::structures::{StagedStructure, collapse_after_erase, foundation_op};
+fn keep_scene(stone: svet_world::MaterialId) -> std::sync::Arc<svet_assets::VoxScene> {
     use svet_assets::{Stage, VoxScene};
-    use svet_net::{Event, NoLogic, Server};
-    use svet_world::{
-        AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, FnSource, InputLog, LogFile, Mode, Op,
-        OpResult, Prefab, PrefabRegistry, Rot, StampPolicy, VoxelCoord, World,
-    };
+    use svet_world::{Prefab, Rot, VoxelCoord};
 
-    let mut table = flythrough::cave_materials();
-    let stone = table.push(svet_world::Material::named("masonry"));
-    let base_prefab = std::sync::Arc::new(Prefab::uniform([6, 6, 8], stone));
-    let cap_prefab = std::sync::Arc::new(Prefab::uniform([8, 8, 6], stone));
-    let scene = std::sync::Arc::new(VoxScene {
-        prefabs: vec![base_prefab.clone(), cap_prefab.clone()],
+    // `base` spans z = 12..24 (clearing coarse cell cz = 2 cleanly when demolished), with
+    // `cap` resting above it at z = 24..30 (cz = 3).
+    let base = std::sync::Arc::new(Prefab::uniform([6, 6, 12], stone));
+    let cap = std::sync::Arc::new(Prefab::uniform([8, 8, 6], stone));
+    std::sync::Arc::new(VoxScene {
+        prefabs: vec![base, cap],
         placements: vec![
             (0, VoxelCoord([1, 1, 0]), Rot::IDENTITY),
-            (1, VoxelCoord([0, 0, 8]), Rot::IDENTITY),
+            (1, VoxelCoord([0, 0, 12]), Rot::IDENTITY),
         ],
         layers: Vec::new(),
         stages: vec![
@@ -554,8 +544,75 @@ fn staged_build_carve_foundation_and_demolish_replays_identically() {
                 placements: vec![1],
             },
         ],
-        bounds: ([0, 0, 0], [7, 7, 13]),
-    });
+        bounds: ([0, 0, 0], [7, 7, 17]),
+    })
+}
+
+fn demolish_and_collapse(
+    server: &mut svet_net::Server,
+    client: &mut svet_net::Client,
+    batches: impl IntoIterator<Item = Vec<svet_world::Op>>,
+) -> usize {
+    use flythrough::structures::collapse_after_erases;
+    use svet_net::Event;
+    use svet_world::{Op, OpResult, StampPolicy};
+
+    let mut detached = 0usize;
+    for batch in batches {
+        for op in batch {
+            server.submit(op);
+        }
+        server.tick();
+        let mut erase_aabbs = Vec::new();
+        for ev in client.poll() {
+            if let Event::Applied {
+                op:
+                    Op::Stamp {
+                        policy: StampPolicy::Erase,
+                        ..
+                    },
+                result: OpResult::Edit(r),
+                ..
+            } = ev
+                && let Some(aabb) = r.aabb
+            {
+                erase_aabbs.push(aabb);
+            }
+        }
+        for cop in collapse_after_erases(server.world(), server.coarse(), &erase_aabbs, true, 1) {
+            server.submit(cop);
+        }
+        server.tick();
+        for ev in client.poll() {
+            if let Event::Applied {
+                result: OpResult::Detach(d),
+                ..
+            } = ev
+                && d.body_id != 0
+            {
+                detached += 1;
+            }
+        }
+    }
+    detached
+}
+
+/// Plan 0084 Phase 3: a multi-tick staged build using `reveal` (`StampPolicy::IntoAir` +
+/// wire kind `11` slab `region`), an intermediate wall carve, a hillside `foundation` stamp,
+/// and `demolish` (`Erase` + `Op::Detach` + `Op::BodyStep`) round-trips through `LogFile` and
+/// replays to the exact live world hash and rigid-body state hash.
+#[test]
+fn staged_build_carve_foundation_and_demolish_replays_identically() {
+    use flythrough::structures::{StagedStructure, foundation_op};
+    use svet_net::{NoLogic, Server};
+    use svet_world::{
+        AIR, ChunkExtent, EditOp, FIXED_ONE, Fixed3, FnSource, InputLog, LogFile, Mode, Op,
+        PrefabRegistry, VoxelCoord, World,
+    };
+
+    let mut table = flythrough::cave_materials();
+    let stone = table.push(svet_world::Material::named("masonry"));
+    let scene = keep_scene(stone);
 
     // Stepped hillside: z < 12 for x < 28, z < 8 for x >= 28 -> east half of base overhangs air.
     let hill = FnSource(|[x, _, z]: [i32; 3]| {
@@ -596,6 +653,13 @@ fn staged_build_carve_foundation_and_demolish_replays_identically() {
     server.submit(fop);
     server.tick();
     let _ = client.poll();
+    // Foundation only grounds base-footprint columns (z = 8..12) and never builds a skirt
+    // beneath the overhanging cap rim at x = 31.
+    assert_eq!(live_world.material_at(VoxelCoord([31, 27, 10])), Some(AIR));
+    assert_eq!(
+        live_world.material_at(VoxelCoord([29, 27, 10])),
+        Some(stone)
+    );
 
     let mut staged = StagedStructure {
         name: "keep".into(),
@@ -605,15 +669,22 @@ fn staged_build_carve_foundation_and_demolish_replays_identically() {
         built_stages: 0,
         foundation: Some((fp, forig)),
     };
-    // Stage 0 via reveal (slab = 2).
-    for batch in staged.reveal_next_stage_ops(2).unwrap().2 {
-        for op in batch {
-            server.submit(op);
-        }
-        server.tick();
-        let _ = client.poll();
-    }
-    // Intermediate carve in stage 0's wall.
+    let run_batches =
+        |batches: Vec<Vec<Op>>, server: &mut Server, client: &mut svet_net::Client| {
+            for batch in batches {
+                for op in batch {
+                    server.submit(op);
+                }
+                server.tick();
+                let _ = client.poll();
+            }
+        };
+    // Stage 0 via reveal (slab = 2), intermediate wall carve, then stage 1 via reveal.
+    run_batches(
+        staged.reveal_next_stage_ops(2).unwrap().2,
+        &mut server,
+        &mut client,
+    );
     server.submit(Op::Edit(EditOp::box_(
         Fixed3([26 * FIXED_ONE, 26 * FIXED_ONE, 14 * FIXED_ONE]),
         Fixed3([28 * FIXED_ONE, 28 * FIXED_ONE, 16 * FIXED_ONE]),
@@ -621,46 +692,31 @@ fn staged_build_carve_foundation_and_demolish_replays_identically() {
     )));
     server.tick();
     let _ = client.poll();
-    // Stage 1 via reveal (slab = 2).
-    for batch in staged.reveal_next_stage_ops(2).unwrap().2 {
-        for op in batch {
-            server.submit(op);
-        }
-        server.tick();
-        let _ = client.poll();
-    }
+    run_batches(
+        staged.reveal_next_stage_ops(2).unwrap().2,
+        &mut server,
+        &mut client,
+    );
     assert_eq!(live_world.material_at(VoxelCoord([26, 26, 14])), Some(AIR));
 
-    // Demolish foundation + base (undercutting cap) and step any detached bodies.
-    for batch in staged.demolish_ops(2).into_iter().take(6) {
-        for op in batch {
-            server.submit(op);
-        }
-        server.tick();
-        for ev in client.poll() {
-            if let Event::Applied {
-                op:
-                    Op::Stamp {
-                        policy: StampPolicy::Erase,
-                        ..
-                    },
-                result: OpResult::Edit(r),
-                ..
-            } = ev
-                && r.aabb.is_some()
-            {
-                for cop in collapse_after_erase(server.world(), server.coarse(), r.aabb, true, 1) {
-                    server.submit(cop);
-                }
-            }
-        }
-        server.tick();
-        let _ = client.poll();
-    }
+    // Demolish foundation (2 slabs) + base (4 slabs), undercutting cap so `Op::Detach` fires.
+    let detached_bodies = demolish_and_collapse(
+        &mut server,
+        &mut client,
+        staged.demolish_ops(2).into_iter().take(6),
+    );
+    assert!(
+        detached_bodies >= 1,
+        "demolish must genuinely undercut base and detach cap"
+    );
     server.submit(Op::BodyStep { ticks: 4 });
     server.tick();
     let _ = client.poll();
 
+    assert!(
+        !bodies.lock().unwrap().bodies().is_empty(),
+        "live BodyWorld must hold detached debris before comparing hashes"
+    );
     let live_hash = live_world.voxel_hash();
     let live_body_hash = bodies.lock().unwrap().state_hash();
 
@@ -678,6 +734,10 @@ fn staged_build_carve_foundation_and_demolish_replays_identically() {
     let mut replay_bodies = svet_physics::BodyWorld::default();
     let results = decoded.replay(&mut replay_w, Some(&mut replay_bodies));
     assert!(results.iter().all(Result::is_ok), "{results:?}");
+    assert!(
+        !replay_bodies.bodies().is_empty(),
+        "replayed BodyWorld must hold the same detached debris"
+    );
     assert_eq!(replay_w.world().voxel_hash(), live_hash);
     assert_eq!(replay_bodies.state_hash(), live_body_hash);
 }
