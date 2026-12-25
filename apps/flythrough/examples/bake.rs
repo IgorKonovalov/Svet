@@ -994,6 +994,36 @@ fn compare_ring(
     }
 }
 
+/// Dots in an rgba8 image: pixels whose Rec.709 luma exceeds their 5 x 5 median by > 24 and > 2x.
+fn count_dots(rgba: &[u8], w: u32, h: u32) -> f64 {
+    let y: Vec<f32> = rgba
+        .chunks_exact(4)
+        .map(|p| 0.2126 * f32::from(p[0]) + 0.7152 * f32::from(p[1]) + 0.0722 * f32::from(p[2]))
+        .collect();
+    let mut win = Vec::with_capacity(25);
+    let mut count = 0usize;
+    for py in 2..h.saturating_sub(2) {
+        for px in 2..w.saturating_sub(2) {
+            let v = y[(py * w + px) as usize];
+            if v <= 24.0 {
+                continue;
+            }
+            win.clear();
+            for dy in 0..5 {
+                for dx in 0..5 {
+                    win.push(y[((py + dy - 2) * w + px + dx - 2) as usize]);
+                }
+            }
+            win.sort_by(f32::total_cmp);
+            let m = win[12];
+            if v - m > 24.0 && v > 2.0 * m {
+                count += 1;
+            }
+        }
+    }
+    count as f64
+}
+
 /// The resolution cut under the brick store (Plan 0059 Phase 10 as re-read at Phase 7b): at each
 /// view of `--views` (default vein and hall), the view's brick store baked (`brick_bake`), and
 /// three settings at `NATIVE`: native with no upscaler (the reference), FSR 2 at 1.5 with far
@@ -1095,10 +1125,7 @@ fn resolution_readings(args: &Args) {
             let dots = |rig: &ReadRig| -> f64 {
                 let px =
                     svet_render::debug::read_rgba8(&rig.device, &rig.queue, rig.frame.target());
-                support::aliasing::dots(&px, NATIVE[0], NATIVE[1])
-                    .iter()
-                    .filter(|d| **d)
-                    .count() as f64
+                count_dots(&px, NATIVE[0], NATIVE[1])
             };
             let mut floor = Vec::new();
             for _ in 0..64 {

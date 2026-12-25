@@ -3,12 +3,14 @@
 // close review rather than a guess.
 //
 // Over the tracked files at HEAD's working tree: per crate or app, Rust code lines, Rust test
-// lines, Rust comment lines and WGSL code lines (blank lines not counted); markdown lines per
-// top-level area; then the largest .rs and .wgsl files. A Rust line counts as a test when its
-// file is under tests/, benches/ or a support/ of them, or when it sits inside a
-// `#[cfg(test)]` item of a source file (found by brace depth, so a brace inside a string can
-// misplace the end; the totals are a reading, not an exact count). Doc comments count as
-// comments.
+// lines, Rust example lines, Rust comment lines and WGSL code lines (blank lines not counted);
+// markdown lines per top-level area; then the largest .rs and .wgsl files. A Rust line counts
+// as a test when its file is under tests/, benches/ or test_support (file or dir), when it is
+// an out-of-line module declared under `#[cfg(test)]` (or `test-support`) or a submodule of one,
+// or when it sits inside a `#[cfg(test)]` item of a source file (found by brace depth, so a
+// brace inside a string can misplace the end; the totals are a reading, not an exact count).
+// A file under examples/ counts as Rust example lines (aside from any inline `#[cfg(test)]`
+// blocks, which count as test). Doc comments count as comments.
 //
 // Usage:  node scripts/loc.mjs [--top N] [--min-lines N]
 //   --top N        how many of the largest files to list (default 15)
@@ -18,7 +20,7 @@
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { dirname, resolve, join } from "node:path";
+import { dirname, posix, resolve, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -35,10 +37,37 @@ function area(p) {
   return parts[0];
 }
 
+/** Out-of-line `mod name;` files declared by `file`, optionally restricted to `#[cfg(test)]` /
+ * `test-support` gated declarations. */
+function declaredMods(file, text, rsFiles, onlyCfgTest) {
+  const stripped = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+  const base = posix.basename(file);
+  const dir = posix.dirname(file);
+  const isRoot =
+    /^(mod|lib|main)\.rs$/.test(base) || /(^|\/)(tests|examples|benches|src\/bin)\/[^/]+\.rs$/.test(file);
+  const childDir = isRoot ? dir : `${dir}/${base.slice(0, -3)}`;
+  const out = [];
+  const re = /((?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?\bmod\s+([a-z_][a-z0-9_]*)\s*;/g;
+  for (const m of stripped.matchAll(re)) {
+    if (
+      onlyCfgTest &&
+      !/#\[cfg\((?:test|feature\s*=\s*"test-support"|any\([^)]*\btest\b[^)]*\))\)\]/.test(m[1])
+    ) {
+      continue;
+    }
+    const explicit = /#\[path\s*=\s*"([^"]+)"\]/.exec(m[1])?.[1];
+    const found = explicit
+      ? [posix.normalize(`${dir}/${explicit}`)].find((f) => rsFiles.has(f))
+      : [`${childDir}/${m[2]}.rs`, `${childDir}/${m[2]}/mod.rs`].find((f) => rsFiles.has(f));
+    if (found) out.push(found);
+  }
+  return out;
+}
+
 /**
  * Count the tracked .rs, .wgsl and .md files under `root`: `stats` maps an area to its
- * `{ code, test, comment, blank, wgsl, md }` line counts, `sizes` lists `[lines, path]` per
- * .rs and .wgsl file.
+ * `{ code, test, example, comment, blank, wgsl, md }` line counts, `sizes` lists `[lines, path]`
+ * per .rs and .wgsl file.
  */
 export function measure(root = REPO_ROOT) {
   const files = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
@@ -54,14 +83,55 @@ export function measure(root = REPO_ROOT) {
   };
   const sizes = [];
 
+  // Read tracked .rs files once so out-of-line `#[cfg(test)] mod ...;` declarations and their
+  // submodules are classified as test LOC before counting lines (Plan 0189 Phase 4).
+  const rsTexts = new Map();
+  for (const p of files) {
+    if (!p.endsWith(".rs")) continue;
+    try {
+      rsTexts.set(p, readFileSync(join(root, p), "utf8"));
+    } catch {
+      // deleted in the working tree
+    }
+  }
+  const rsFiles = new Set(rsTexts.keys());
+  const wholeTestFiles = new Set();
+  for (const [p, text] of rsTexts) {
+    if (
+      /(^|\/)(tests|benches|test_support)(\/|\.rs$)/.test(p) ||
+      /\/src\/(.*\/)?[^/]*_tests(\/|\.rs$)/.test(p)
+    ) {
+      wholeTestFiles.add(p);
+    }
+    for (const d of declaredMods(p, text, rsFiles, true)) wholeTestFiles.add(d);
+  }
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const p of [...wholeTestFiles]) {
+      const text = rsTexts.get(p);
+      if (!text) continue;
+      for (const d of declaredMods(p, text, rsFiles, false)) {
+        if (!wholeTestFiles.has(d)) {
+          wholeTestFiles.add(d);
+          grew = true;
+        }
+      }
+    }
+  }
+
   for (const p of files) {
     const ext = p.includes(".") ? p.slice(p.lastIndexOf(".") + 1) : "";
     if (!["rs", "wgsl", "md"].includes(ext)) continue;
     let text;
-    try {
-      text = readFileSync(join(root, p), "utf8");
-    } catch {
-      continue; // deleted in the working tree
+    if (ext === "rs") {
+      text = rsTexts.get(p);
+      if (text === undefined) continue;
+    } else {
+      try {
+        text = readFileSync(join(root, p), "utf8");
+      } catch {
+        continue; // deleted in the working tree
+      }
     }
     const lines = text.split("\n");
     if (text.endsWith("\n")) lines.pop();
@@ -81,7 +151,8 @@ export function measure(root = REPO_ROOT) {
       continue;
     }
 
-    const testFile = /(^|\/)(tests|benches)\//.test(p);
+    const exampleFile = /(^|\/)examples\//.test(p);
+    const testFile = !exampleFile && wholeTestFiles.has(p);
     let inTest = false;
     let pending = false;
     let depth = 0;
@@ -98,7 +169,9 @@ export function measure(root = REPO_ROOT) {
       const test = testFile || inTest || pending;
       if (!s) bump(a, "blank");
       else if (s.startsWith("//")) bump(a, "comment");
-      else bump(a, test ? "test" : "code");
+      else if (test) bump(a, "test");
+      else if (exampleFile) bump(a, "example");
+      else bump(a, "code");
       if (inTest) {
         for (const c of l) depth += c === "{" ? 1 : c === "}" ? -1 : 0;
         if (depth <= 0) inTest = false;
@@ -123,6 +196,7 @@ function main(args) {
   const cols = [
     ["Rust code", "code"],
     ["Rust test", "test"],
+    ["Rust ex.", "example"],
     ["comment", "comment"],
     ["WGSL code", "wgsl"],
     ["markdown", "md"],

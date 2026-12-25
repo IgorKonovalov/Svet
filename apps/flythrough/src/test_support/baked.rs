@@ -336,10 +336,6 @@ pub fn settle(rig: &mut Rig, f: &mut Frame, cam: &Camera, min: usize, label: &st
                 tally: tally(&rig.world, f),
             };
             println!("{label}: {}", s.line());
-            if let Ok(path) = std::env::var("SVET_TALLY_OUT") {
-                std::fs::write(&path, s.tally.rows.join("\n") + "\n")
-                    .expect("the tally's rows are written");
-            }
             return s;
         }
     }

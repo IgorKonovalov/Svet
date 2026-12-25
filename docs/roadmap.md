@@ -226,7 +226,7 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
   [`0128`](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-shared-fixtures-or-soak-marked-and-no-gpu-test-passes-by-skipping.md),
   [`0147`](plans/done/0147-gate-and-test-build-speed.md), [`0148`](plans/done/0148-headless-wasm-audio-sim-and-shell-fixes.md),
   [`0150`](plans/done/0150-world-generation-and-audio-simd-throughput.md), [`0158`](plans/done/0158-settings-split-and-expired-arm-removal.md), [`0168`](plans/done/0168-dead-rigs-walker-and-doc-gate-cleanup.md)).
-- **Open:** [`Plan 0189`](plans/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) (dead rigs/examples removal, `svet-tester` decoupling & puffin interning),
+- **Open:** [`Plan 0189`](plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) (dead rigs/examples removal, `svet-tester` decoupling & puffin interning),
   [`Plan 0186`](plans/0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md) (floating GPU/CPU sparkline Timing HUD), [`Plan 0193`](plans/0193-profiler-timeline-viewport-replay-and-log-retention.md)
   (Profiler `320x180` thumbnail rollback, `Jump viewport to frame` & `live/profiles/latest/`), [`Plan 0073`](plans/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)
   (`settings.toml` & `SVET_CONFIG`), [`Plan 0084`](plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)

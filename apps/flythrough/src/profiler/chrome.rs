@@ -189,7 +189,7 @@ fn fold_siblings<'a>(
 ) {
     let mut calls: Vec<(&str, usize)> = Vec::new();
     for &i in siblings {
-        let name = scopes[i].name.as_str();
+        let name: &str = &scopes[i].name;
         match calls.iter_mut().find(|(n, _)| *n == name) {
             Some((_, c)) => *c += 1,
             None => calls.push((name, 1)),
@@ -198,7 +198,9 @@ fn fold_siblings<'a>(
     let mut written: Vec<&str> = Vec::new();
     for &i in siblings {
         let s = &scopes[i];
-        let runs = calls.iter().any(|&(n, c)| n == s.name && c > FOLD_CALLS);
+        let runs = calls
+            .iter()
+            .any(|&(n, c)| n == s.name.as_ref() && c > FOLD_CALLS);
         if !runs {
             out.push(Event {
                 scope: Cow::Borrowed(s),
@@ -207,7 +209,7 @@ fn fold_siblings<'a>(
             fold_siblings(scopes, children, &children[i], out);
             continue;
         }
-        if written.contains(&s.name.as_str()) {
+        if written.contains(&s.name.as_ref()) {
             continue;
         }
         written.push(&s.name);
@@ -274,7 +276,7 @@ mod tests {
     fn scope(tid: u32, name: &str, start_ns: i64, end_ns: i64, depth: u32) -> ScopeRecord {
         ScopeRecord {
             tid,
-            name: name.to_owned(),
+            name: name.into(),
             cat: Category::App,
             start_ns,
             end_ns,

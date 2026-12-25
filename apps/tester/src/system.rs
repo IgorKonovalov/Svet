@@ -9,8 +9,8 @@
 
 use std::fmt::Write as _;
 
-use flythrough::report::write_json_string;
 use svet_app::wgpu;
+use svet_runtime::tester::{COMMIT, write_json_string};
 
 /// The pool a streamed fly-through asks one storage binding and one buffer to hold
 /// (`STREAM_POOL_BYTES` in the fly-through, 2 GiB); an adapter offering less spreads the pool
@@ -116,7 +116,7 @@ impl SystemInfo {
         let os = os::read();
         Self {
             version: env!("CARGO_PKG_VERSION").to_owned(),
-            commit: flythrough::report::COMMIT.to_owned(),
+            commit: COMMIT.to_owned(),
             os: os.name,
             os_version: os.version,
             session: os.session,

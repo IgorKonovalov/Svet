@@ -24,9 +24,9 @@ profiler = ["dep:puffin", "profiling/profile-with-puffin", "svet-runtime/profile
 # Excludes `profiler`: the facade takes one collector. Compiles Tracy's C++ client.
 profiler-tracy = ["dep:tracy-client", "dep:tracy-client-sys", "profiling/profile-with-tracy"]
 
-# `--far-read`: the far field's readings (Plan 0033): the change between frames per region,
-# the rest's picture, the far pixels' steps, meshes, census and key shadow.
-far-read = []
+# `--flight-trace`, `--exit-after`, and per-frame slow-frame breakdowns: off by default so the
+# everyday testbed keeps neither the flight-trace flags nor per-frame stage timers.
+flight-trace = []
 
 # Shared test fixtures compiled once in `libflythrough.rlib` for integration tests and reading
 # examples (Plan 0147 Phase 2). Enabled by the self-dev-dependency below.
@@ -96,11 +96,6 @@ harness = false
 [[bench]]
 name = "slot_image"
 harness = false
-
-# The hero still's argument tests run with the rest of the testbed's.
-[[example]]
-name = "hero"
-test = true
 
 # The clip recorder's frame arithmetic and argument tests run with the rest of the testbed's.
 [[example]]

@@ -35,6 +35,17 @@ pub struct ActivePlacement {
     pub controls: &'static [&'static str],
 }
 
+/// Cached inspector panel layouts keyed on `(tree.generation, tree.entries.len(), search, group)`
+/// so steady frames never rebuild `settings::panels` (Plan 0189 Phase 3).
+#[derive(Debug, Default)]
+struct PanelCache {
+    groups_key: Option<(u64, usize)>,
+    groups: Vec<String>,
+    shown_key: Option<(u64, usize, String, Option<String>)>,
+    shown: Vec<settings::CachedPanel>,
+    rebuilds: u64,
+}
+
 /// The panels' state.
 #[derive(Debug, Default)]
 pub struct Model {
@@ -62,6 +73,7 @@ pub struct Model {
     pub bottom: bottom::Bottom,
     /// Whether `hello` and `files` have completed against a live run.
     hello_done: bool,
+    panel_cache: PanelCache,
 }
 
 impl Model {
@@ -356,6 +368,53 @@ impl Model {
         shown(&self.tree.entries, &self.search, self.group.as_deref())
     }
 
+    /// Number of times the inspector's cached panel layout has been rebuilt.
+    pub fn panel_cache_rebuilds(&self) -> u64 {
+        self.panel_cache.rebuilds
+    }
+
+    fn ensure_panel_cache(&mut self) {
+        let gkey = (self.tree.generation, self.tree.entries.len());
+        if self.panel_cache.groups_key != Some(gkey) {
+            self.panel_cache.groups.clear();
+            for e in &self.tree.entries {
+                if !self.panel_cache.groups.iter().any(|g| g == &e.group) {
+                    self.panel_cache.groups.push(e.group.clone());
+                }
+            }
+            self.panel_cache.groups_key = Some(gkey);
+        }
+        let need_shown = match &self.panel_cache.shown_key {
+            Some((tree_gen, len, q, grp)) => {
+                *tree_gen != self.tree.generation
+                    || *len != self.tree.entries.len()
+                    || q.as_str() != self.search.as_str()
+                    || grp.as_deref() != self.group.as_deref()
+            }
+            None => true,
+        };
+        if need_shown {
+            let mut panels = settings::cached_panels(&self.tree.entries, &self.search);
+            if self.search.trim().is_empty() {
+                let open = self
+                    .group
+                    .as_deref()
+                    .filter(|g| panels.iter().any(|p| p.group == *g))
+                    .or_else(|| panels.first().map(|p| p.group.as_str()))
+                    .map(str::to_owned);
+                panels.retain(|p| open.as_deref() == Some(p.group.as_str()));
+            }
+            self.panel_cache.shown = panels;
+            self.panel_cache.shown_key = Some((
+                self.tree.generation,
+                self.tree.entries.len(),
+                self.search.clone(),
+                self.group.clone(),
+            ));
+            self.panel_cache.rebuilds += 1;
+        }
+    }
+
     /// Draws the inspector into `ui` with `roles` (so switching tabs auto-exits active placement).
     pub fn draw_with_roles(&mut self, ui: &mut egui::Ui, roles: &Roles) -> Vec<String> {
         let mut send = Vec::new();
@@ -369,34 +428,43 @@ impl Model {
         if let Some(e) = &self.last_err {
             ui.colored_label(egui::Color32::YELLOW, e);
         }
+        self.ensure_panel_cache();
         let searching = !self.search.trim().is_empty();
         if !searching {
-            let open = self.shown().first().map(|p| p.group.to_owned());
+            let open = self
+                .panel_cache
+                .shown
+                .first()
+                .map(|p| p.group.as_str())
+                .unwrap_or("");
             let mut clicked = None;
             ui.horizontal_wrapped(|ui| {
-                for p in settings::panels(&self.tree.entries, "") {
+                for group in &self.panel_cache.groups {
                     if ui
-                        .selectable_label(open.as_deref() == Some(p.group), p.group)
+                        .selectable_label(open == group.as_str(), group.as_str())
                         .clicked()
                     {
-                        clicked = Some(p.group.to_owned());
+                        clicked = Some(group.clone());
                     }
                 }
             });
-            if let Some(next) = clicked
-                && let Some(exit) = self.switch_group(next, roles)
-            {
-                send.push(exit);
+            if let Some(next) = clicked {
+                if let Some(exit) = self.switch_group(next, roles) {
+                    send.push(exit);
+                }
+                self.ensure_panel_cache();
             }
         }
         ui.separator();
-        let shown = shown(&self.tree.entries, &self.search, self.group.as_deref());
+        let entries = &self.tree.entries;
+        let shown = &self.panel_cache.shown;
+        let edit = &mut self.edit;
         egui::ScrollArea::vertical().show(ui, |ui| {
-            for p in &shown {
+            for p in shown {
                 if searching {
-                    ui.heading(p.group);
+                    ui.heading(&p.group);
                 }
-                settings::draw(ui, p, &mut self.edit, &mut send);
+                settings::draw_cached(ui, entries, p, edit, &mut send);
             }
         });
         send

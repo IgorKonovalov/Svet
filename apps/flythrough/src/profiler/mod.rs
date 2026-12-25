@@ -82,7 +82,7 @@ impl Category {
 pub struct ScopeRecord {
     /// The thread's index in [`Dump::threads`].
     pub tid: u32,
-    pub name: String,
+    pub name: std::sync::Arc<str>,
     pub cat: Category,
     pub start_ns: i64,
     pub end_ns: i64,
@@ -429,9 +429,9 @@ mod collect {
         /// Per-frame `(main_ns, bake_ns)` outermost durations cached on push so live editor
         /// snapshots avoid scanning older frames' raw scope vectors.
         summaries: VecDeque<(i64, i64)>,
-        /// Every scope's name and file, as puffin registers them (a frame carries the scopes
-        /// first seen in it).
-        scopes: puffin::ScopeCollection,
+        /// Interned puffin scope metadata (`ScopeId -> Arc<ScopeMeta>`), allocated once per
+        /// unique scope instead of once per frame instance (Plan 0189 Phase 3).
+        interner: svet_runtime::profiler::ScopeInterner,
         /// A thread's index is its place here, kept across frames.
         threads: Vec<puffin::ThreadInfo>,
         /// The overruns filed in the ring's frames, oldest first.
@@ -558,25 +558,8 @@ mod collect {
                 tid
             });
             let last_idx = ring.frames.len().saturating_sub(1);
-            let mut loc_cache: std::collections::HashMap<String, Option<String>> =
-                std::collections::HashMap::new();
-            let scope_defs = &ring.scopes;
-            let mut location_of = |name: &str| -> Option<String> {
-                if let Some(cached) = loc_cache.get(name) {
-                    return cached.clone();
-                }
-                let loc = scope_defs
-                    .fetch_by_name(name)
-                    .and_then(|id| scope_defs.fetch_by_id(id))
-                    .and_then(|d| {
-                        svet_runtime::profiler::PuffinScope::format_location(
-                            &d.file_path,
-                            d.line_nr,
-                        )
-                    });
-                loc_cache.insert(name.to_owned(), loc.clone());
-                loc
-            };
+            let interner = &ring.interner;
+            let mut location_of = |name: &str| interner.location_of(name);
             let frames = ring
                 .frames
                 .iter()
@@ -622,16 +605,14 @@ mod collect {
                 if !self.paused {
                     self.skip_frames -= 1;
                 }
-                for s in &frame.scope_delta {
-                    self.scopes.insert(Arc::clone(s));
-                }
+                self.interner.ingest(frame);
                 feed().1.clear();
                 marks().clear();
                 counters().clear();
                 return;
             }
             let (start_ns, end_ns, raw) = svet_runtime::profiler::unpack_puffin_frame(
-                &mut self.scopes,
+                &mut self.interner,
                 &mut self.threads,
                 frame,
             );
@@ -884,7 +865,7 @@ mod tests {
     fn scope(tid: u32, name: &str, cat: Category, depth: u32) -> ScopeRecord {
         ScopeRecord {
             tid,
-            name: name.to_owned(),
+            name: name.into(),
             cat,
             start_ns: 0,
             end_ns: 1,
@@ -927,7 +908,7 @@ mod tests {
         let kept: Vec<(u32, &str, u32)> = view.frames[0]
             .scopes
             .iter()
-            .map(|s| (s.tid, s.name.as_str(), s.depth))
+            .map(|s| (s.tid, s.name.as_ref(), s.depth))
             .collect();
         assert_eq!(
             kept,

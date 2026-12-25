@@ -3,9 +3,9 @@
 //! menu holds no window; [`Menu::key`] turns a key into a [`Command`] and [`Menu::write`] lays
 //! the rows out as the text overlay draws them.
 
-use flythrough::path::{PathMode, Scene};
 use svet_app::KeyCode;
 use svet_render::hud::HudColor;
+use svet_runtime::tester::{PathMode, Scene};
 
 use crate::run::{Output, Profile, RunSpec};
 

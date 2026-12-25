@@ -17,8 +17,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use flythrough::path::{PATHS, PathMode, Scene};
-use flythrough::report::json::{self, Value};
+use svet_runtime::tester::json::{self, Value};
+use svet_runtime::tester::{PathMode, Scene};
 
 /// Lines of a failed run's log the launcher shows.
 pub const TAIL_LINES: usize = 10;
@@ -97,10 +97,7 @@ pub struct RunSpec {
 /// benchmark, none for a tour, which keeps the fly-through's lamp default, off), `--tester`, its path
 /// and mode, the resolution, the profile, and `--report run_dir`.
 pub fn fly_args(spec: &RunSpec, display: Option<[u32; 2]>, run_dir: &Path) -> Vec<String> {
-    let path = PATHS
-        .iter()
-        .find(|p| p.scene == spec.scene)
-        .map_or(spec.scene.name(), |p| p.name);
+    let path = spec.scene.name();
     let [w, h] = spec.output.size(display);
     let mut a: Vec<String> = spec
         .scene

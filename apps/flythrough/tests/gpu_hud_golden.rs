@@ -589,7 +589,7 @@ fn the_profiler_page_frozen_on_a_spike() {
             let end = start + (len * 1e6) as i64;
             let s = |tid, name: &str, from: i64, to: i64| ScopeRecord {
                 tid,
-                name: name.to_owned(),
+                name: name.into(),
                 cat: Category::Engine,
                 start_ns: start + from,
                 end_ns: start + to,

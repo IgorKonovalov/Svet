@@ -15,7 +15,8 @@ use crate::path::WARMUP_S;
 
 mod queue;
 mod take;
-pub use queue::{QueueDrain, drain_words, rule_hash_text};
+pub use queue::{QueueDrain, drain_words};
+pub use svet_runtime::tester::{COMMIT, json, write_json_string};
 pub use take::{TakeLine, residency_hash};
 
 /// The `schema` field: bumped when a field changes meaning or goes away.
@@ -29,12 +30,6 @@ pub const SIZED_FPS: f32 = 240.0;
 pub const OVER_33_MS: f64 = 33.3;
 /// A wall frame over this is a stall the report counts (`over_100ms`).
 pub const OVER_100_MS: f64 = 100.0;
-
-/// The commit the binary was built from: `SVET_COMMIT` at build time, `unknown` without it.
-pub const COMMIT: &str = match option_env!("SVET_COMMIT") {
-    Some(c) => c,
-    None => "unknown",
-};
 
 /// Nearest-rank percentiles of one series, in milliseconds unless its name says otherwise.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -440,26 +435,6 @@ impl SyncSeries {
     }
 }
 
-/// Appends `s` to `out` as a JSON string, quoted, with `"`, `\` and control characters
-/// escaped.
-pub fn write_json_string(out: &mut String, s: &str) {
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if u32::from(c) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", u32::from(c));
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
-
 /// A JSON number for `v`: three decimals, `null` when not finite.
 fn write_ms(out: &mut String, v: f64) {
     if v.is_finite() {
@@ -794,214 +769,6 @@ impl Recorder {
         r.load_ms = self.load_ms;
         r.load_stages.clone_from(&self.load_stages);
         r.far_fill = self.far_fill;
-    }
-}
-
-/// A minimal JSON reader: enough for `run.json` and `system.json` (objects, arrays, strings
-/// with the escapes [`write_json_string`] writes plus `\uXXXX`, numbers, `true`, `false`,
-/// `null`).
-pub mod json {
-    /// A parsed JSON value; an object keeps its fields in order.
-    #[derive(Clone, Debug, PartialEq)]
-    pub enum Value {
-        Null,
-        Bool(bool),
-        Num(f64),
-        Str(String),
-        Arr(Vec<Value>),
-        Obj(Vec<(String, Value)>),
-    }
-
-    impl Value {
-        /// Field `key` of an object.
-        pub fn get(&self, key: &str) -> Option<&Value> {
-            match self {
-                Value::Obj(f) => f.iter().find(|(k, _)| k == key).map(|(_, v)| v),
-                _ => None,
-            }
-        }
-
-        pub fn as_f64(&self) -> Option<f64> {
-            match self {
-                Value::Num(n) => Some(*n),
-                _ => None,
-            }
-        }
-
-        pub fn as_str(&self) -> Option<&str> {
-            match self {
-                Value::Str(s) => Some(s),
-                _ => None,
-            }
-        }
-
-        pub fn as_array(&self) -> Option<&[Value]> {
-            match self {
-                Value::Arr(a) => Some(a),
-                _ => None,
-            }
-        }
-    }
-
-    /// Parses one JSON value filling all of `s` but whitespace.
-    pub fn parse(s: &str) -> Result<Value, String> {
-        let mut p = Parser {
-            b: s.as_bytes(),
-            i: 0,
-        };
-        let v = p.value()?;
-        p.ws();
-        if p.i != p.b.len() {
-            return Err(format!("trailing bytes at {}", p.i));
-        }
-        Ok(v)
-    }
-
-    struct Parser<'a> {
-        b: &'a [u8],
-        i: usize,
-    }
-
-    impl Parser<'_> {
-        fn ws(&mut self) {
-            while self.i < self.b.len() && self.b[self.i].is_ascii_whitespace() {
-                self.i += 1;
-            }
-        }
-
-        fn peek(&mut self) -> Option<u8> {
-            self.ws();
-            self.b.get(self.i).copied()
-        }
-
-        fn expect(&mut self, c: u8) -> Result<(), String> {
-            if self.peek() == Some(c) {
-                self.i += 1;
-                Ok(())
-            } else {
-                Err(format!("expected {:?} at {}", c as char, self.i))
-            }
-        }
-
-        fn word(&mut self, w: &str, v: Value) -> Result<Value, String> {
-            if self.b[self.i..].starts_with(w.as_bytes()) {
-                self.i += w.len();
-                Ok(v)
-            } else {
-                Err(format!("bad literal at {}", self.i))
-            }
-        }
-
-        fn value(&mut self) -> Result<Value, String> {
-            match self.peek() {
-                Some(b'{') => {
-                    self.i += 1;
-                    let mut fields = Vec::new();
-                    if self.peek() == Some(b'}') {
-                        self.i += 1;
-                        return Ok(Value::Obj(fields));
-                    }
-                    loop {
-                        let k = self.string()?;
-                        self.expect(b':')?;
-                        fields.push((k, self.value()?));
-                        match self.peek() {
-                            Some(b',') => self.i += 1,
-                            Some(b'}') => {
-                                self.i += 1;
-                                return Ok(Value::Obj(fields));
-                            }
-                            _ => return Err(format!("expected , or }} at {}", self.i)),
-                        }
-                    }
-                }
-                Some(b'[') => {
-                    self.i += 1;
-                    let mut items = Vec::new();
-                    if self.peek() == Some(b']') {
-                        self.i += 1;
-                        return Ok(Value::Arr(items));
-                    }
-                    loop {
-                        items.push(self.value()?);
-                        match self.peek() {
-                            Some(b',') => self.i += 1,
-                            Some(b']') => {
-                                self.i += 1;
-                                return Ok(Value::Arr(items));
-                            }
-                            _ => return Err(format!("expected , or ] at {}", self.i)),
-                        }
-                    }
-                }
-                Some(b'"') => Ok(Value::Str(self.string()?)),
-                Some(b't') => self.word("true", Value::Bool(true)),
-                Some(b'f') => self.word("false", Value::Bool(false)),
-                Some(b'n') => self.word("null", Value::Null),
-                Some(c) if c == b'-' || c.is_ascii_digit() => {
-                    let from = self.i;
-                    while self.i < self.b.len()
-                        && matches!(
-                            self.b[self.i],
-                            b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9'
-                        )
-                    {
-                        self.i += 1;
-                    }
-                    let text =
-                        std::str::from_utf8(&self.b[from..self.i]).map_err(|e| e.to_string())?;
-                    text.parse()
-                        .map(Value::Num)
-                        .map_err(|e| format!("number {text:?}: {e}"))
-                }
-                _ => Err(format!("unexpected byte at {}", self.i)),
-            }
-        }
-
-        fn string(&mut self) -> Result<String, String> {
-            self.expect(b'"')?;
-            let mut out: Vec<u8> = Vec::new();
-            loop {
-                let Some(&c) = self.b.get(self.i) else {
-                    return Err("unterminated string".to_owned());
-                };
-                self.i += 1;
-                match c {
-                    b'"' => break,
-                    b'\\' => {
-                        let Some(&e) = self.b.get(self.i) else {
-                            return Err("unterminated escape".to_owned());
-                        };
-                        self.i += 1;
-                        match e {
-                            b'"' => out.push(b'"'),
-                            b'\\' => out.push(b'\\'),
-                            b'/' => out.push(b'/'),
-                            b'n' => out.push(b'\n'),
-                            b'r' => out.push(b'\r'),
-                            b't' => out.push(b'\t'),
-                            b'b' => out.push(8),
-                            b'f' => out.push(12),
-                            b'u' => {
-                                let hex = self
-                                    .b
-                                    .get(self.i..self.i + 4)
-                                    .and_then(|h| std::str::from_utf8(h).ok())
-                                    .and_then(|h| u32::from_str_radix(h, 16).ok())
-                                    .ok_or("bad \\u escape")?;
-                                self.i += 4;
-                                let ch = char::from_u32(hex).unwrap_or('\u{fffd}');
-                                let mut buf = [0; 4];
-                                out.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
-                            }
-                            _ => return Err(format!("bad escape at {}", self.i)),
-                        }
-                    }
-                    c => out.push(c),
-                }
-            }
-            String::from_utf8(out).map_err(|e| e.to_string())
-        }
     }
 }
 

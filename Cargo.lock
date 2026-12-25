@@ -3070,6 +3070,7 @@ name = "ruins"
 version = "0.100.0"
 dependencies = [
  "png",
+ "ruins",
  "svet-assets",
  "svet-world",
  "terrain",
@@ -3532,11 +3533,11 @@ version = "0.100.0"
 dependencies = [
  "crc32fast",
  "env_logger",
- "flythrough",
  "libc",
  "log",
  "svet-app",
  "svet-render",
+ "svet-runtime",
  "windows-sys 0.61.2",
 ]
 
@@ -3602,6 +3603,7 @@ version = "0.100.0"
 dependencies = [
  "png",
  "svet-world",
+ "terrain",
 ]
 
 [[package]]

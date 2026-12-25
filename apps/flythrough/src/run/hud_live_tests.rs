@@ -514,7 +514,7 @@ fn fed_ring() -> crate::profiler::Dump {
             let (len, sync) = if k == 200 { (30, 20) } else { (16, 4) };
             let s = |tid, name: &str, from: i64, to: i64, depth| ScopeRecord {
                 tid,
-                name: name.to_owned(),
+                name: name.into(),
                 cat: Category::Engine,
                 start_ns: start + from * ms,
                 end_ns: start + to * ms,

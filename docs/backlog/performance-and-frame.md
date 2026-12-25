@@ -51,7 +51,7 @@ Headless runs at tiny residencies (`--residency 3,4`, or `2,3` / `4,6 --near 0`)
 ## Unpicked arms, each with the date it leaves by (owner, 2026-12-15)
 
 Standing close-review expiry ledger (`2026-12-15-weekly.md` question 2a):
-- **Expires `2026-12-28` (Plan 0034):** `WaterReflection::Off` (`--water-reflection off` CLI token drops in [Plan 0189](../plans/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md), and the `svet-render` enum variant drops right after Plans `0189` and `0190` merge).
+- **Expires `2026-12-28` (Plan 0034):** `WaterReflection::Off` (`--water-reflection off` CLI token drops in [Plan 0189](../plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md), and the `svet-render` enum variant drops right after Plans `0189` and `0190` merge).
 - **Never expires:** `EntitySunShadow::Off` (explicit shadow-off preset, Plan 0140 answer 4a).
 
 ## GPU device-lost and uncaptured-error handling (owner, 2026-12-20)

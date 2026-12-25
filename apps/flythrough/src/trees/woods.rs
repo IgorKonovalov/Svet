@@ -1,16 +1,12 @@
 //! `--woods`: which layers the grown form plants (ADR-0091's scatter, one layer per size
 //! class).
 //!
-//! - **`first`**: Plan 0116's three layers exactly ([`super::grown::layers`]): trees, shrubs
-//!   and logs, byte for byte.
 //! - **`sizes`**: five layers, one per size class, each kept off the earlier ones by a cross
-//!   radius: 0 the giants, 1 the tall trees, 2 Plan 0116's trees, 3 the shrubs (and the
+//!   radius: 0 the giants, 1 the tall trees, 2 the small trees, 3 the shrubs (and the
 //!   growth items), 4 the logs. A giant's layer has its own wide cell, so a small tree's chunk
 //!   pays a small tree's reach, not a giant's.
 //! - **`biomes`**: `sizes`' five layers over the whole hills, each column's densities and
 //!   species mix its region kind's ([`super::biomes`]), and the hills' top row the kind's.
-//!
-//! Every cell, radius and density here is a first guess the owner's window picks among.
 
 use svet_world::plant::Layer;
 use svet_world::{plant::Item, scatter::ScatterLayer};
@@ -21,8 +17,6 @@ use super::grown::Built;
 /// `--woods`: the layers the grown forest plants.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Woods {
-    /// Plan 0116's three layers.
-    First,
     /// One layer per size class, every class everywhere (default).
     #[default]
     Sizes,
@@ -31,79 +25,65 @@ pub enum Woods {
 }
 
 impl Woods {
-    pub const ALL: [Self; 3] = [Self::First, Self::Sizes, Self::Biomes];
+    pub const ALL: [Self; 2] = [Self::Sizes, Self::Biomes];
 
     pub fn name(self) -> &'static str {
         match self {
-            Self::First => "first",
             Self::Sizes => "sizes",
             Self::Biomes => "biomes",
         }
     }
 
-    /// Whether the build grows the tall and giant classes.
+    /// Whether the build grows the tall and giant classes (always true).
     pub fn has_classes(self) -> bool {
-        self != Self::First
+        let _ = self;
+        true
     }
 
     /// The layer the logs are planted in.
     pub fn log_layer(self) -> u8 {
-        match self {
-            Self::First => 2,
-            Self::Sizes | Self::Biomes => 4,
-        }
+        let _ = self;
+        4
     }
 
-    /// The layer Plan 0116's trees are planted in.
+    /// The layer the small trees are planted in.
     pub fn tree_layer(self) -> u8 {
-        match self {
-            Self::First => 0,
-            Self::Sizes | Self::Biomes => 2,
-        }
+        let _ = self;
+        2
     }
 
     /// Per layer, the voxels the mouth's, the path's and the spawn's clearances widen by: a
     /// giant's and a tall tree's trunk radius and a margin, so no foot stands on them.
     pub fn clearances(self) -> [i64; 5] {
-        match self {
-            Self::First => [0; 5],
-            Self::Sizes | Self::Biomes => [GIANT_CLEAR, TALL_CLEAR, 0, 0, 0],
-        }
+        let _ = self;
+        [GIANT_CLEAR, TALL_CLEAR, 0, 0, 0]
     }
 
     /// The layers' cells, radii and cross radii, by layer.
     pub fn geometry(self) -> Vec<ScatterLayer> {
+        let _ = self;
         let l = |cell_log2: u8, radius: u16, cross: Vec<(u8, u16)>| ScatterLayer {
             cell_log2,
             radius,
             cross,
         };
-        match self {
-            Self::First => vec![
-                l(super::TREE_CELL_LOG2, super::TREE_RADIUS, vec![]),
-                l(4, 10, vec![(0, 14)]),
-                l(6, 48, vec![(0, 28), (1, 10)]),
-            ],
-            Self::Sizes | Self::Biomes => vec![
-                l(GIANT_CELL_LOG2, GIANT_RADIUS, vec![]),
-                l(6, 90, vec![(0, 150)]),
-                l(
-                    super::TREE_CELL_LOG2,
-                    super::TREE_RADIUS,
-                    vec![(0, 60), (1, 30)],
-                ),
-                l(4, 10, vec![(0, 30), (1, 20), (2, 14)]),
-                l(6, 48, vec![(0, 60), (1, 40), (2, 28), (3, 10)]),
-            ],
-        }
+        vec![
+            l(GIANT_CELL_LOG2, GIANT_RADIUS, vec![]),
+            l(6, 90, vec![(0, 150)]),
+            l(
+                super::TREE_CELL_LOG2,
+                super::TREE_RADIUS,
+                vec![(0, 60), (1, 30)],
+            ),
+            l(4, 10, vec![(0, 30), (1, 20), (2, 14)]),
+            l(6, 48, vec![(0, 60), (1, 40), (2, 28), (3, 10)]),
+        ]
     }
 
-    /// The layers' densities (of 65535) at `density`, by layer; five values, a layer past
-    /// [`Woods::geometry`]'s list unused.
+    /// The layers' densities (of 65535) at `density`, by layer.
     pub fn densities(self, density: TreeDensity) -> [u16; 5] {
         let [t, s, l] = density.grown_densities();
         match (self, density) {
-            (Self::First, _) => [t, s, l, 0, 0],
             (Self::Sizes, TreeDensity::None) => [0; 5],
             (Self::Sizes, TreeDensity::Sparse) => [16384, 8192, t, s, l],
             (Self::Sizes, TreeDensity::Forest) => [u16::MAX, u16::MAX, t, s, l],
@@ -125,9 +105,6 @@ impl Woods {
             tall,
             giants,
         } = built;
-        if self == Self::First {
-            return super::grown::layers(trees, shrubs, logs, extra);
-        }
         shrubs.extend(extra);
         let mixes = if self == Self::Biomes {
             super::biomes::mixes()
@@ -164,8 +141,8 @@ pub const TALL_CLEAR: i64 = 12;
 mod tests {
     use super::*;
 
-    /// `--woods sizes` (default), `biomes` and `first` parse, and the banner's source names
-    /// non-default modes; an unknown mode is refused.
+    /// `--woods sizes` (default) and `biomes` parse, and the banner's source names non-default
+    /// modes; `first` and unknown modes are refused.
     #[test]
     fn the_woods_parse_and_show() {
         use crate::cli::parse_args_from;
@@ -190,12 +167,7 @@ mod tests {
             r.contains("source outdoor, trees forest, woods biomes,"),
             "{r}"
         );
-        let (w, r) = row("first");
-        assert_eq!(w, Woods::First);
-        assert!(
-            r.contains("source outdoor, trees forest, woods first,"),
-            "{r}"
-        );
+        assert!(parse_args_from(argv(&["--woods", "first"])).is_err());
         assert!(parse_args_from(argv(&["--woods", "jungle"])).is_err());
         assert!(parse_args_from(argv(&["--tree-form", "grown"])).is_err());
         use crate::outdoor::Spawn;
@@ -205,16 +177,9 @@ mod tests {
         }
     }
 
-    /// `first`'s layers are Plan 0116's three; `sizes` has five, each crossing every larger
-    /// class, the logs last.
+    /// `sizes` has five layers, each crossing every larger class, the logs last.
     #[test]
     fn the_layers_per_mode() {
-        let first = Woods::First.geometry();
-        assert_eq!(first.len(), 3);
-        assert_eq!(
-            (first[0].cell_log2, first[0].radius),
-            (super::super::TREE_CELL_LOG2, super::super::TREE_RADIUS)
-        );
         let sizes = Woods::Sizes.geometry();
         assert_eq!(sizes.len(), 5);
         for (l, g) in sizes.iter().enumerate().skip(1) {
@@ -222,9 +187,5 @@ mod tests {
             assert_eq!(crossed, (0..l as u8).collect::<Vec<_>>(), "layer {l}");
         }
         assert_eq!(Woods::Sizes.log_layer(), 4);
-        assert_eq!(
-            Woods::First.densities(TreeDensity::Forest),
-            [u16::MAX, 32768, 8192, 0, 0]
-        );
     }
 }

@@ -152,8 +152,6 @@ pub struct Modes {
     pub water_reflection: svet_render::settings::WaterReflection,
     /// The sky's haze (on with `--aerial`) and mist (`--mist` and its entry), on the lighting row.
     pub media: super::media::Media,
-    /// `--dump-black` is on: the line names `dump black` after the sky's words.
-    pub(crate) dump_black: bool,
     /// `--vines on` on the outdoor hills: the line names `vines on` after the sky's words.
     pub(crate) vines: bool,
     pub(crate) banner_at: f64,
@@ -375,7 +373,6 @@ impl Modes {
             color_rows: Vec::new(),
             speckle: None,
             drift_amount: crate::PRESET_DRIFT_AMOUNT,
-            dump_black: false,
             vines: false,
             banner_at: now_ms,
             auto: match lighting.exposure {
@@ -751,9 +748,6 @@ impl Modes {
             out.push_str(self.leaf_shadow.words());
             if l.entity_sun_shadow != svet_render::settings::EntitySunShadow::default() {
                 let _ = write!(out, "entity sun shadow {}, ", l.entity_sun_shadow.name());
-            }
-            if self.dump_black {
-                out.push_str("dump black, ");
             }
             if self.vines {
                 out.push_str("vines on, ");

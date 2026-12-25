@@ -64,7 +64,7 @@ impl Aggregate {
     /// from 0), so a scope's parent is the nearest earlier scope on its thread one level up.
     pub fn of(dump: &Dump) -> Self {
         let mut rows: Vec<Row> = Vec::new();
-        let mut index: HashMap<(u32, Option<usize>, String), usize> = HashMap::new();
+        let mut index: HashMap<(u32, Option<usize>, std::sync::Arc<str>), usize> = HashMap::new();
         // Per row, its self time in each frame read so far.
         let mut series: Vec<Vec<i64>> = Vec::new();
         for (k, frame) in dump.frames.iter().enumerate() {
@@ -82,10 +82,10 @@ impl Aggregate {
                 }
                 let parent = stack.last().map(|&(_, r)| r);
                 let row = *index
-                    .entry((s.tid, parent, s.name.clone()))
+                    .entry((s.tid, parent, std::sync::Arc::clone(&s.name)))
                     .or_insert_with(|| {
                         let mut path = parent.map_or_else(Vec::new, |p| rows[p].path.clone());
-                        path.push(s.name.clone());
+                        path.push(s.name.to_string());
                         rows.push(Row {
                             tid: s.tid,
                             parent,
@@ -241,7 +241,7 @@ mod tests {
     fn scope(tid: u32, name: &str, start_ns: i64, end_ns: i64, depth: u32) -> ScopeRecord {
         ScopeRecord {
             tid,
-            name: name.to_owned(),
+            name: name.into(),
             cat: Category::App,
             start_ns,
             end_ns,

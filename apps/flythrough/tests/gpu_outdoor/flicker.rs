@@ -4,8 +4,8 @@
 mod flicker {
     /// Plan 0086 Phase 24a bar 2 (ADR-0076 rule 4's form): a dig changes nothing outside its
     /// reach. `reading::dig_split`'s rig (the hills of seed 1 at noon, the spawn's view 30 degrees
-    /// down, the fly-through's defaults, FSR 2 from 640 x 360 to 960 x 540, the live queue drained;
-    /// `SVET_SPLIT_TIME` another hour), the 1 m dig about 35 voxels ahead: over every frame pair
+    /// down, the fly-through's defaults, FSR 2 from 640 x 360 to 960 x 540, the live queue
+    /// drained), the 1 m dig about 35 voxels ahead: over every frame pair
     /// from the one ending at the dig's frame N to N + 16, the share of display pixels outside
     /// the box dilated by 64 voxels whose largest channel changes by over 4 levels is at most
     /// the larger of 0.5 % and 1.5 times the still pairs' largest share over the same band
@@ -94,21 +94,20 @@ mod flicker {
     /// ring and the frame within 1 level of N - 1 until the first landing; and from each
     /// group's landing no step away from its settled mean over 1 level; and the bars of
     /// `dig_line::hold::bar_misses` (each dig's ring at D+0 and D+1, the ring's worst frame,
-    /// the hole's black over 32 levels before the landing). `SVET_DIG`'s arm
-    /// (`support::defects::dig_spec`) replaces the defaults'. Every
+    /// the hole's black over 32 levels before the landing). Every
     /// run steps in the stepper's device-wait mode, so a landing is a count of frames, not the
     /// device's pace.
     #[test]
     #[ignore = "soak"]
     fn a_fresh_hole_holds_its_value_until_its_light_lands() {
         use super::dig_line::hold::claims;
-        let (_, arm, _) = super::support::defects::dig_spec(("above", "default", 0));
-        let Some(reference) = claims("A", false, &arm, true) else {
+        let arm = "default";
+        let Some(reference) = claims("A", false, arm, true) else {
             return;
         };
         let reference = reference.land[0].expect("the reference dig lands");
         for seq in ["A", "B"] {
-            let c = claims(seq, true, &arm, true).expect("the adapter");
+            let c = claims(seq, true, arm, true).expect("the adapter");
             println!(
                 "{}hole {seq} {arm}: ring 1 lands D+{:?} (reference D+{reference}); before the landing white {:.2} % black {:.2} % (32 levels), after white {:.2} % black {:.2} %, ring white {:.2} % black {:.2} %, dots {:.2} % (settled {:.2} %), shift {:.2}, away {:+.2}",
                 c.text, c.land, c.before[0], c.before[1], c.after[0], c.after[1], c.ring[0], c.ring[1], c.dots[0], c.dots[1], c.shift, c.away
@@ -162,13 +161,10 @@ mod flicker {
             let (mut rig, cam) = support::terms::hills_rig()?;
             let cam = pitched(&cam, -30.0);
             let mut s = strip_frame(&mut rig, split_sky(), &cam);
-            let arm = std::env::var("SVET_OUTDOOR_ARM").unwrap_or_else(|_| "no-pool".into());
             s.frame.light_mut().set_light_hooks(svet_render::settings::LightHooks {
-                pool: !arm.ends_with("no-pool"),
-                seed_stale_f: arm.starts_with("seed-f"),
+                pool: false,
                 ..Default::default()
             });
-            println!("split: arm {arm}");
             // Drained before the dig, so the split reads one state on any binary.
             let mut n = 0;
             while n < 30_000 && !s.frame.light().bake_queue().is_some_and(|q| q.empty()) {

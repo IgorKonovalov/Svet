@@ -19,8 +19,6 @@ mod shared;
 pub use shared::*;
 
 #[cfg(feature = "test-support")]
-pub mod aliasing;
-#[cfg(feature = "test-support")]
 pub mod bake;
 #[cfg(feature = "test-support")]
 pub mod baked;

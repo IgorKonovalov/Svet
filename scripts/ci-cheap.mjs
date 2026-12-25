@@ -19,6 +19,7 @@
 // line, without colour codes.
 
 import { readFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
@@ -169,7 +170,12 @@ export function plan(text, os) {
 function runStep(step, root) {
   const t0 = performance.now();
   return new Promise((done) => {
-    const child = spawn("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", step.run], {
+    const simpleNode =
+      step.run.startsWith("node scripts/") && !/[|&;<>()$`\\"'*?]/.test(step.run);
+    const [cmd, args] = simpleNode
+      ? [process.execPath, step.run.trim().split(/\s+/).slice(1)]
+      : ["bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", step.run]];
+    const child = spawn(cmd, args, {
       cwd: root,
       env: { ...process.env, ...step.env },
       stdio: ["ignore", "pipe", "pipe"],
@@ -199,7 +205,7 @@ export async function runAll(steps, root, jobs) {
 
 async function main(argv) {
   let list = false;
-  let jobs = 4;
+  let jobs = Math.min(Math.max(4, availableParallelism()), 8);
   let root = REPO_ROOT;
   for (let k = 0; k < argv.length; k++) {
     if (argv[k] === "--list") list = true;
