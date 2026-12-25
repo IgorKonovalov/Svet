@@ -13,7 +13,9 @@ struct EntityHit {
     material: u32,
 };
 
-// The 3 x 3 linear part at word `w`, transposed, applied to `n`.
+// The 3 x 3 linear part at word `w`, transposed, applied to `n`: for `world_to_part`
+// (`base`), `(M^-1)^T` transforms a local face normal into the world normal direction even
+// under per-axis non-uniform part scale (ADR-0064; caller normalizes).
 fn entity_xform_t(w: u32, n: vec3<f32>) -> vec3<f32> {
     return n.x * vec3<f32>(entity_f(w), entity_f(w + 1u), entity_f(w + 2u))
         + n.y * vec3<f32>(entity_f(w + 4u), entity_f(w + 5u), entity_f(w + 6u))
@@ -645,8 +647,8 @@ fn entities_any_moved() -> bool {
     return entity_data[ENTITY_HEADER_WORD + 3u] != 0u;
 }
 
-// The shadow offset's scale for hit `rec`: an entity part's world voxels per model voxel
-// (`coarse / detail`), else 1.
+// The shadow offset's scale for hit `rec`: an entity part's smallest scaled world voxel extent
+// (`(coarse / detail) * min(s) / 256`, ADR-0064), else 1.
 fn entity_shadow_scale(rec: HitRecord) -> f32 {
     if (!ENTITIES || !rec.entity) {
         return 1.0;

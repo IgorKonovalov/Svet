@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
-use svet_entity::Quat;
+use svet_entity::{Quat, SCALE_MAX, SCALE_MIN, SCALE_ONE};
 
 use super::{
     Axis, DEFAULT_RATE, Line, MAX_DEGREES, Rig, RigBodyLine, RigClip, RigError, RigKey,
@@ -89,7 +89,7 @@ fn name(line: usize, tok: &str) -> Result<String, RigError> {
 /// The tokens of one statement, with the line to blame.
 struct Toks<'a> {
     line: usize,
-    it: std::str::SplitAsciiWhitespace<'a>,
+    it: std::iter::Peekable<std::str::SplitAsciiWhitespace<'a>>,
     last: &'a str,
 }
 
@@ -105,6 +105,10 @@ impl<'a> Toks<'a> {
                 format!("expected {what} after `{}`", self.last),
             )),
         }
+    }
+
+    fn peek(&mut self) -> Option<&'a str> {
+        self.it.peek().copied()
     }
 
     fn opt(&mut self) -> Option<&'a str> {
@@ -194,12 +198,22 @@ fn parse_part(t: &mut Toks<'_>) -> Result<RigPart, RigError> {
     })
 }
 
+/// A scale factor token: a multiple of 1/256 in `[0.25, 4]` (`SCALE_MIN..=SCALE_MAX`, ADR-0064).
+fn scale_factor(line: usize, tok: &str) -> Result<u16, RigError> {
+    let v = length(line, tok)?;
+    if v < i32::from(SCALE_MIN) || v > i32::from(SCALE_MAX) {
+        return Err(err(line, format!("scale `{tok}` is outside 0.25..=4")));
+    }
+    Ok(v as u16)
+}
+
 fn parse_key(t: &mut Toks<'_>) -> Result<RigKey, RigError> {
     let line = t.line;
     let tick = count(line, t.next("a tick")?, "a tick")?;
     let part = name(line, t.next("a part name")?)?;
     let mut rots = Vec::new();
     let mut moved = None;
+    let mut scale = None;
     while let Some(kw) = t.opt() {
         match kw {
             "rot" => {
@@ -231,6 +245,20 @@ fn parse_key(t: &mut Toks<'_>) -> Result<RigKey, RigError> {
                 }
                 moved = Some(t.lengths("three lengths")?);
             }
+            "scale" => {
+                if scale.is_some() {
+                    return Err(err(line, "`scale` given twice"));
+                }
+                let sx = scale_factor(line, t.next("a scale factor")?)?;
+                let next_is_kw = matches!(t.peek(), None | Some("rot" | "move" | "scale"));
+                scale = Some(if next_is_kw {
+                    [sx; 3]
+                } else {
+                    let sy = scale_factor(line, t.next("a scale factor")?)?;
+                    let sz = scale_factor(line, t.next("a scale factor")?)?;
+                    [sx, sy, sz]
+                });
+            }
             _ => return Err(err(line, format!("unknown key keyword `{kw}`"))),
         }
     }
@@ -239,6 +267,7 @@ fn parse_key(t: &mut Toks<'_>) -> Result<RigKey, RigError> {
         part,
         rots,
         moved: moved.unwrap_or_default(),
+        scale: scale.unwrap_or([SCALE_ONE; 3]),
         line: Line(line),
     })
 }
@@ -323,7 +352,7 @@ impl Rig {
             let code = raw.split_once('#').map_or(raw, |(b, _)| b);
             let mut t = Toks {
                 line,
-                it: code.split_ascii_whitespace(),
+                it: code.split_ascii_whitespace().peekable(),
                 last: "",
             };
             let Some(stmt) = t.opt() else { continue };
@@ -593,6 +622,13 @@ impl Rig {
                 }
                 if k.moved != [0; 3] {
                     triple(&mut o, "move", k.moved);
+                }
+                if k.scale != [SCALE_ONE; 3] {
+                    if k.scale[0] == k.scale[1] && k.scale[1] == k.scale[2] {
+                        one(&mut o, "scale", i32::from(k.scale[0]));
+                    } else {
+                        triple(&mut o, "scale", k.scale.map(i32::from));
+                    }
                 }
                 o.push('\n');
             }

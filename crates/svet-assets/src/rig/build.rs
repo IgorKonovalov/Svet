@@ -133,6 +133,7 @@ impl Rig {
                         tick: k.tick,
                         t: to_world(k.moved, parent_detail),
                         q: key_rotation(&k.rots),
+                        s: k.scale,
                     });
             }
             let tracks = tracks

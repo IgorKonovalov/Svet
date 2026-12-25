@@ -2400,6 +2400,20 @@ Readings on ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS uncapped `4683 MHz`, RTX 30
   (`-38.1%`); `far scroll` `-68.6%` outdoor / `-77.4%` ruins; `far upload` `-35.3%` / `-34.7%`;
   `note columns` `-26.1%` / `-38.7%`; `BakeQueue` step p50 `3.537 -> 2.870 ms` (`-18.9%`).
 
+## Non-uniform per-axis entity part scale and 64-slime reading ([Plan 0082](../plans/done/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md), 2026-12-25)
+
+Readings on ROG Zephyrus G15 GA503QS (AMD Ryzen 9 5900HS, NVIDIA RTX 3080 Laptop 8 GB at P0 `1740 MHz`,
+commit `ef90746a`, release with `--features profiler`, `--render 1920x1080 --source showcase --shot hall
+--model apps/flythrough/assets/entities/slime/slime.rig --clip bounce --entities 64 --frames 240
+--profiler-dump`, `64/512` entities, `192/2048` parts, `5/32768 KB` pool, `EntityMirror::bytes() =
+33,849,344 B` `+0 B`, `INSTANCE_WORDS = 32`, exclusive perf lock, 1-minute load `25.56 -> 48.34`, loaded:
+indicative; [`docs/plans/logs/0082.md`](../plans/logs/0082.md)):
+
+| Profile (`1920x1080`, FSR 2 `scale=2`) | `gpu:hit` p50 / p99 (ms) | `gpu:light` p50 / p99 (ms) | `march GPU` p50 / p99 (ms) | `entities: feed` p50 (ms) | `walkers: move` p50 (ms) |
+|---|---:|---:|---:|---:|---:|
+| `Floor` (`960x540 -> 1080p`) | **1.176** / 1.289 | **0.075** / 0.077 | **3.406** / 3.646 (met) | 0.399 | 0.246 |
+| `Rich` (`960x540 -> 1080p`) | **1.249** / 1.322 | **0.082** / 0.084 | **3.725** / 3.897 (met) | 0.252 | 0.151 |
+
 ## Floating GPU and CPU Timing HUD ([Plan 0186](../plans/0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md), 2026-12-25)
 
 2-pair interleaved RTX 3080 Laptop ABBA (`off-a1`, `on-b1`, `on-b2`, `off-a2`; ROG Zephyrus G15

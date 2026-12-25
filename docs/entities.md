@@ -20,6 +20,7 @@ entry in it.
 | Entry | Parts | Clips | Materials (table rows) | |
 |-------|-------|-------|------------------------|-|
 | `walker` | torso, head, legs, arms | `idle`, `walk`, `turn` | `walker`, `walker_eye` | ![The walker striding in place in the showcase hall, cyan crystals behind it](images/walker-walk.webp) |
+| `slime` | gelatinous body dome and two child eyes | `bounce`, `idle` | `jade`, `crystal`, `walker`, `shell` | squash-and-stretch per-axis scale showcase (ADR-0064) |
 | `spider` | body, abdomen, eight legs on their own phases, palps, fangs | `walk`, `idle`, `rear` | `shell`, `rubble`, `rock`, `ore`, `crystal`, `amethyst`, `ember`, `walker`, `walker_eye` | ![The spider walking in place in the showcase hall](images/spider-walk.webp) |
 
 The rows `crystal`, `amethyst` and `ember` are the showcase's, so the spider builds against the
@@ -83,9 +84,13 @@ key 30 head rot x 10
 - **`material`** maps each palette index the parts use to a row of the consumer's material
   table, by name. An index a part uses with no `material` line is an error.
 - **`clip`** and **`key`**: a clip is keys at integer ticks, per part: `rot <x|y|z> <degrees>`
-  (whole degrees, several composing in the order written) and `move x y z` (an offset from the
-  rest place). With `loop` the clip wraps at its length; without it the clip holds there.
-  `stride D` on a clip is the distance one cycle carries the body (0, the default, in place).
+  (whole degrees, several composing in the order written), `move x y z` (an offset from the
+  rest place), and `scale u` (uniform) or `scale x y z` (per-axis in `[0.25, 4]`, multiples of
+  1/256, replacing the rest scale of 1; ADR-0064). A part's scale acts in its own frame about
+  its pivot and translates its children's pivots and socket attachment offsets without scaling
+  or shearing child volumes. With `loop` the clip wraps at its length; without it the clip
+  holds there. `stride D` on a clip is the distance one cycle carries the body (0, the default,
+  in place).
 - **`body`**, at most one: `body ground radius R height H [step S]` (a cylinder for
   `svet_sim::CharacterController`) or `body surface radius R [reach A]` (a sphere for
   `svet_sim::SurfaceMover`, which crawls walls and ceilings; ADR-0062). Lengths are in the root
