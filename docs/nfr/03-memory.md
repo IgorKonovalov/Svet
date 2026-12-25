@@ -684,3 +684,38 @@ Read via `Frame::frame_bytes()` on ROG Zephyrus G15 GA503QS (RTX 3080 Laptop 8 G
   `StarCatalog::generate(&StarParams::default())` at `9,000` stars reserves `169,716 B`).
 - **Render targets & skybox cube maps:** **`+0 B`** (procedural Milky Way and lunar maria;
   `STORAGE_BUFFERS_NEEDED == 13` and `SAMPLED_TEXTURES_NEEDED == 20` unchanged).
+
+## Quarter-res `SkyLuts::shaft` (Plan 0155), `-Targets::strata` (Plan 0158) and `JOB_BYTES` (Plan 0176)
+
+Moved from `docs/nfr.md` section 3 (2026-12-25):
+
+- **Plan 0155 (`d5c13391`, ROG Zephyrus G15 GA503QS, RTX 3080 Laptop 8 GB, 2026-12-21):** quarter-res
+  `Rgba16Float` `SkyLuts::shaft` (capped at `480 x 270`, `+0 B` world/mirror) raised `frame bytes`
+  by `+115,200 B` (`+0.12 MB` -> `377.77 MB`) at Portable 720p, `+259,200 B` (`+0.26 MB` ->
+  `502.95 MB`) at Floor 1080p, and `<= +1.04 MB` at High 1080p (retired in open
+  [Plan 0180](../plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md)).
+- **Plan 0158 (`210ce380`, lavapipe `1280 x 720`, 2026-12-23):** deleting `HistoryKill::Gradient`,
+  `gradient.wgsl` and `Targets::strata` reclaimed **`-819,840 B`** (`FRAME_PASSES` `27 -> 26`).
+- **Plan 0176 (`f2a4086d` / `d1cb0f6c`, RTX 3080 Laptop 8 GB, 2026-12-21):** packing 6-face
+  `R3G4B3` chromatic sky tints into `TINT_WORD` kept `bake::Store` at `BRICK_WORDS == 11` (`+0 B`
+  VRAM, `+0 B` `frame bytes`) and shrank `JOB_BYTES` from `48 B` to `32 B` after retiring
+  `KEY_WORD`.
+
+## Multi-species 80-item grown tree library (Plan 0159) and canyon flora table (Plan 0185)
+
+Moved from `docs/nfr.md` section 3 (2026-12-25):
+
+- **Plan 0159 (`d5c6971b`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS & RTX 3080 Laptop 8 GB,
+  2026-12-21; [`docs/plans/logs/0159.md`](../plans/logs/0159.md)):** 80-item multi-species
+  `Woods::Sizes` / `Biomes` prefab library holds **`90.08 MB` (`85.91 MiB`)** in RAM (`70.36 MB`
+  near + `19.72 MB` far; `--woods first` holds `3.1 MB`; compressed next by
+  [Plan 0191](../plans/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)'s `Prefab`
+  palette bit-planes). On `vista`/`forest` (`--settle-far`, Floor 1080p): `sizes` default uses
+  **`308-309 MiB`** far live (`28.3-28.4 M` live / `31.1-31.2 M` pooled of `69.0 M` capacity),
+  `biomes` uses `566 MiB` (`62.13 M` live / `68.11 M` pooled), far reserved holds
+  **`654.8 MB <= 0.72 GB`**, and mirror live reads `338.7-389.7 MB`.
+- **Plan 0185 (`980dc187`, ROG Zephyrus G15 GA503QS, Ryzen 9 5900HS & RTX 3080 Laptop 8 GB,
+  2026-12-22; [`docs/plans/logs/0185.md`](../plans/logs/0185.md)):** `ruins::shared_layers` (27
+  canyon pinyon, juniper, reed and scrub items) caches **`792,968 B` (`0.756 MiB`)** in RAM
+  (`606,660 B` near + `186,308 B` far), with settled `ruins` `far levels` live **`252-260 MiB`**
+  (`20.88-21.92 M` quads, `<= 0.72 GB` far budget) and mirror live `188.10-268.59 MB`.

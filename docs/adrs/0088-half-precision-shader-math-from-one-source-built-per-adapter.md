@@ -30,15 +30,13 @@ a mode that costs nothing when off stays a setting.
 
 The hot shaders declare their reduced-precision values through one scalar alias, `hf` (with
 `vec3<hf>` and so on), and one WGSL source serves both precisions. `frame/compose.rs` builds
-each module once per device. When the device has `SHADER_F16` and the render setting
-`shader_f16` is on, the module starts with `enable f16;` and `alias hf = f16;`. Otherwise it
-gets `alias hf = f32;`. Only one variant is compiled in a run. The app shell (`svet-app`) and
+each module once per device. When `device.features().contains(wgpu::Features::SHADER_F16)` (and Naga WGSL + MSL 2.4 portability under [ADR-0130](0130-macos-on-metal-is-a-shipped-build-and-unsigned-tester-target-without-a-frame-time-gate.md) passes), the module starts with `enable f16;` and `alias hf = f16;`; otherwise it
+gets `alias hf = f32;` (`+0` `RenderSettings` rows and `+0` CLI flags, evaluated after M10 Look shaders settle under [ADR-0136](0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md)'s discrete RTX ABBA `>= 5 %` pass keep bar). Only one variant is compiled in a run. The app shell (`svet-app`) and
 `test_support` ask for `SHADER_F16` whenever the adapter offers it, and the renderer reads
 `device.features()`. It never reads the backend or the vendor. `hf` is allowed only for
 bounded values: unit vectors, weights and factors in [0, 1], albedo, and colours after the
 exposure scale. Positions, distances, ray `t`, depths, world coordinates, accumulation and
-history buffers, and exposure luminance stay `f32`. The setting is a render-settings row and
-stays there whatever the default becomes.
+history buffers, and exposure luminance stay `f32`. Any pass where `hf = f16` saves `< 5 %` stays `f32` on all adapters (and if no pass clears `5 %`, this ADR is retired at Plan 0110's close).
 
 ## Consequences
 

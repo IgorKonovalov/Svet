@@ -3,7 +3,7 @@
 > **Status:** approved, 2026-12-21
 > **Created:** 2026-10-22
 > **Milestone:** M10: Outdoors in `docs/roadmap.md`
-> **Related ADRs:** ADR-0031 (proposed), ADR-0029, ADR-0033, ADR-0055, ADR-0061, ADR-0076, ADR-0086, ADR-0090, ADR-0095, ADR-0129, ADR-0133
+> **Related ADRs:** ADR-0031 (proposed), ADR-0029, ADR-0033, ADR-0055, ADR-0061, ADR-0076, ADR-0086, ADR-0090, ADR-0095, ADR-0129, ADR-0133, ADR-0136
 > **Runs:** Look lane, after Plan 0034 (Water 1), Plan 0037 (Night sky 1) and Plan 0180 (Froxel volumetrics); ahead of Plan 0182 (Weather 2)
 
 ## TL;DR
@@ -12,7 +12,7 @@ Build Weather 1 ([ADR-0031](../adrs/0031-weather-is-cosmetic-client-state-render
 
 ## Context & decision
 
-Outdoor scenes (`outdoor`, `ruins`, `castle`) have sky, water, stars and froxel fog planned or landed, yet no precipitation, wet stone, snow cover or dynamic shelter test ensuring caves and dug roofs stay dry. Per [ADR-0031](../adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md), weather stays cosmetic client state in `svet-render` (`0` voxel writes, `0` `bake::Store` invalidations): one lazy `2 x 1024^2` `Rg32Float` `FallMap` (`world_layout` slot `23`, `SAMPLED_TEXTURES_NEEDED` `20 -> 21`, `+0` storage buffers) gates surface shading in `composite.wgsl` and stateless post-FSR 2 streaks and ground/lake contacts in `precip.wgsl`, while moving storm fronts, 5-stage 3D forked lightning, cave `WeatherZone`s and procedural `svet-audio` synth follow in [Plan 0182](0182-storm-fronts-forked-lightning-cave-weather-and-audio.md).
+Outdoor scenes (`outdoor`, `ruins`, `castle`) have sky, water, stars and froxel fog planned or landed, yet no precipitation, wet stone, snow cover or dynamic shelter test ensuring caves and dug roofs stay dry. Per [ADR-0031](../adrs/0031-weather-is-cosmetic-client-state-rendered-against-a-fall-map.md), weather stays cosmetic client state in `svet-render` (`0` voxel writes, `0` `bake::Store` invalidations): one lazy `2 x 1024^2` `Rg32Float` `FallMap` (`world_layout` slot `23`, `SAMPLED_TEXTURES_NEEDED` bumped by `+1` over pre-plan `device.rs`, `+0` storage buffers, `PassTimer` `64`-pass bitmask) gates surface shading in `composite.wgsl` and stateless post-FSR 2 streaks and ground/lake contacts in `precip.wgsl`, while moving storm fronts, 5-stage 3D forked lightning, cave `WeatherZone`s and procedural `svet-audio` synth follow in [Plan 0182](0182-storm-fronts-forked-lightning-cave-weather-and-audio.md).
 
 ## Architecture diagram
 
@@ -45,7 +45,7 @@ flowchart LR
 
 ### Phase 2: `0.2 m` dirty-tile `FallMap`, `ADR-0029` puddles, slope snow and flash reactive mask
 - **Owner skill:** dev
-- **What:** Build lazy `2 x 1024^2` `Rg32Float` `FallMap` (`fall_map.wgsl` slanted `trace` through mirror + far clip levels and `17 x 17` morphological `close`, dirty-tile updates on edits, scrolls and `GpuWorld::sync` chunks, `world_layout` slot `23`, `SAMPLED_TEXTURES_NEEDED` `20 -> 21`), `sky_open`, closed-basin `Sky` Fresnel puddles, `27`-count slope snow, `probe_update.wgsl` snow bounce, and post-meter flash + `fsr2/input.wgsl` reactive mask.
+- **What:** Build lazy `2 x 1024^2` `Rg32Float` `FallMap` (`fall_map.wgsl` slanted `trace` through mirror + far clip levels and `17 x 17` morphological `close`, dirty-tile updates on edits, scrolls and `GpuWorld::sync` chunks, `world_layout` slot `23`, `SAMPLED_TEXTURES_NEEDED + 1`), `sky_open`, closed-basin `Sky` Fresnel puddles, `27`-count slope snow, `probe_update.wgsl` snow bounce, and post-meter flash + `fsr2/input.wgsl` reactive mask.
 - **Files touched:** `crates/svet-render/src/{fall_map,device}.rs`, `crates/svet-render/src/gpu_world/mod.rs`, `crates/svet-render/src/frame/{weather,pass_specs,pipelines,encode}.rs`, `crates/svet-render/src/shaders/{fall_map,weather,liquid,composite,probe_update,fsr2/input}.wgsl`, `crates/svet-render/tests/gpu_weather.rs`
 - **Done when:** In `gpu_weather` (`< 9 s` on lavapipe at `8 x 8` tiles; full `1,024`-tile 16-frame fill marked `#[ignore = "soak"]`), vertical and slanted (`s = (0.5, 0)`) fall shelter downwind ground under a roof slab; a radius-8 roof carve opens only texels under its projected box while untouched tiles stay bit-identical; a `20 x 20 x 1`-voxel open basin forms a `Sky`-Fresnel puddle at `wetness = 1.0` and dries to porous rock at `0.5`; snow blankets a `15`-deg stair (`27`-count gradient) while leaving `70`-deg cliffs, roofed floors (`> 0.5 m` inside drip line), `LIQUID` surfaces and `HIT_ENTITY` hits untouched; and a forced flash leaves `meter_tiles` bit-identical and marks only open ground reactive in FSR 2.
 
@@ -57,15 +57,15 @@ flowchart LR
 
 ### Phase 4: Owner Linux look window across storm, snow, cave mouth and canyon lake
 - **Owner skill:** human
-- **What:** Rehearse a multi-scene sheet (`scripts/rehearse-window.mjs`) and run one live Linux window across `--source outdoor --castle` (cave/nave mouth, roof dig in rain, tree vs stone multi-rate drying, snow hillside) and `--source ruins --shot lake` (lake `LIQUID` ripple rings, canyon puddles and humidity haze) cycling `--weather` across `Floor`, `Rich` and `Portable`.
+- **What:** Rehearse a multi-scene sheet (`scripts/rehearse-window.mjs`) and run one live Linux window across `--source outdoor --castle` (cave/nave mouth, roof dig in rain, tree vs stone multi-rate drying, snow hillside) and `--source ruins --shot lake` (lake `LIQUID` ripple rings, canyon puddles and humidity haze) cycling `--weather` across `Floor` and `Rich`.
 - **Files touched:** `docs/plans/logs/0036.md`
 - **Done when:** The owner confirms `0.2 m` drip-line softness, streak/flake optical brightness, rock splash jets vs snow powder puffs vs `LIQUID`-only lake rings, `15`-deg slope snow cover on honest cubes, fast `leaf_water` drying vs lingering wet stone/puddles, humidity haze density, and FSR 2 flash stability in `docs/plans/logs/0036.md`.
 
 ### Phase 5: Tuning, lavapipe goldens, NFR §2/§3 readings and doc updates
 - **Owner skill:** dev
-- **What:** Apply Phase 4 tuning, bless `gpu_weather` and `apps/flythrough/tests/gpu_weather_golden.rs` goldens (`weather_cave_mouth`, `weather_snow_hillside`, `weather_lake_rings`) on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, record 2-pair RTX 3080 (`Floor`, `Rich`) and RADV RENOIR (`Portable`) ABBA timings and lazy `16 MiB` `FallMap` VRAM in `docs/nfr.md` / `docs/nfr/02-frame-budget.md` / `03-memory.md`, and flag stale README stills.
-- **Files touched:** `crates/svet-render/tests/gpu_weather.rs`, `apps/flythrough/tests/gpu_weather_golden.rs`, `apps/flythrough/tests/goldens/`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/backlog.md`, `docs/plans/logs/0036.md`
-- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all weather goldens pass at `0.0000 %` while clear-weather goldens stay byte-identical; workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`; RTX 3080 `Floor` 1080p storm delta (`fall_map + precip + composite`) holds `<= 0.80 ms` (total `<= 16.6 ms`, `Rich <= 16.6 ms`); and RADV RENOIR `Portable` (`Low`) holds settled wall p50 `<= 33.3 ms`.
+- **What:** Apply Phase 4 tuning, bless `gpu_weather` and `apps/flythrough/tests/gpu_weather_golden.rs` goldens (`weather_cave_mouth`, `weather_snow_hillside`, `weather_lake_rings`) on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, record 2-pair RTX 3080 (`Floor`, `Rich`) ABBA timings and lazy `16 MiB` `FallMap` VRAM in `docs/nfr.md` / `docs/nfr/02-frame-budget.md` / `03-memory.md`, and flag stale README stills.
+- **Files touched:** `crates/svet-render/tests/gpu_weather.rs`, `apps/flythrough/tests/gpu_weather_golden.rs`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/backlog.md`, `docs/plans/logs/0036.md`
+- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all weather goldens pass at `0.0000 %` while clear-weather goldens stay byte-identical; workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`; and RTX 3080 `Floor` 1080p storm delta (`fall_map + precip + composite`) holds `<= 0.80 ms` (total `<= 16.6 ms`, `Rich <= 16.6 ms`).
 
 ## Data shapes
 
@@ -98,14 +98,13 @@ pub enum WeatherQuality { Off, Low, Medium, High } // RenderSettings::weather (A
 - **`docs/nfr.md` §3 Memory (Misc VRAM `<= 1.5 GB`, `+0 B` `svet-world` RAM/VRAM):**
   - Clear weather (`WeatherQuality::Off` or zero active weather): **`+0 B`** (`8 B` `1 x 1` sentinel placeholder + `256 B` uniform).
   - Active weather (`Low | Medium | High`): `2 x 1024 x 1024` `Rg32Float` `FallMap` = **`16.00 MiB`** (`16.78 MB`, `1.1 %` of `1.5 GB`) + `< 2 KiB` tile list; `precip.wgsl` uses **`+0 B`** vertex/particle buffers.
-- **`docs/nfr.md` §2 Frame (verified via 2-pair ABBA `PassTimer` timestamps on RTX 3080 Laptop `Floor`/`Rich` 1080p and one RADV RENOIR `Portable` 720p batch):**
+- **`docs/nfr.md` §2 Frame (verified via 2-pair ABBA `PassTimer` timestamps on RTX 3080 Laptop `Floor`/`Rich` 1080p under `ADR-0136`):**
   - RTX 3080 `Floor` 1080p storm: `fall_map` `0.06–0.15 ms` (`65,536` rays), `precip` `0.20–0.45 ms`, `composite` weather terms `0.05–0.15 ms` -> total **`<= 0.80 ms`** (inside §2's `2.6 ms` headroom; snow `27`-count gradient logged separately).
   - RTX 3080 `Rich` 1080p: `0.50–1.10 ms` (inside `Rich` `6.0 ms` forms line, total `<= 16.6 ms`).
-  - RADV RENOIR `Portable` 720p (`Low`, `16` tiles/frame, `0.45x` particles): `0.6–1.6 ms`, holding settled wall p50 `<= 33.3 ms`.
 
 ## Risks & open questions
 
-- **Sampled-texture limit (`device.rs`):** Binding `FallMap` in `world_layout` slot `23` (vacated by Plan 0156's `near_store`) lifts `SAMPLED_TEXTURES_NEEDED` from `20` to `21` while adding `+0` storage buffers (`device.rs` limit tests updated in Phase 2; desktop Vulkan, Metal, DX12 and lavapipe all offer `>= 128`).
+- **Sampled-texture limit & wind sharing (`device.rs`, `ADR-0129`):** Binding `FallMap` in `world_layout` slot `23` lifts `SAMPLED_TEXTURES_NEEDED` by `+1` additively over pre-plan `device.rs` (`<= 24` cumulative with `0173` `+1` and `0187` `+2`; `+0` storage buffers, `PassTimer` widened to `64` in `0190`), and reuses `Plan 0127`'s `RenderSettings::wind` directly when `0127` lands first.
 - **Cave-mouth puddle sky reflection:** `Sky` Fresnel (`0` extra rays) can reflect bright sky near an overhang lip; attenuating puddle sky reflection smoothly by `sky_open^2` suppresses bright lip glare, judged in Phase 4.
 - **Shoreline ring clipping on `10 cm` / `5 cm` banks:** The 8-point octagon test in `precip.wgsl` requires both `FallMap` height continuity and `LIQUID` material presence across the full expanded radius `r_max`, rejecting partial bank hits.
 
@@ -147,7 +146,7 @@ pub enum WeatherQuality { Off, Low, Medium, High } // RenderSettings::weather (A
 ### Close triggers
 
 - **Public API changed:** `svet_render::{Weather, WeatherState, SurfaceMoisture, WeatherEvent, WeatherQuality}`, `Frame::set_weather`, `RenderSettings::weather`
-- **Budget readings:** `docs/nfr.md` §2 (`fall_map`, `precip`, `composite`, frame wall p50) and §3 (lazy `16 MiB` `FallMap` VRAM) on RTX 3080 Laptop and RADV RENOIR
+- **Budget readings:** `docs/nfr.md` §2 (`fall_map`, `precip`, `composite`, frame wall p50) and §3 (lazy `16 MiB` `FallMap` VRAM) on RTX 3080 Laptop
 - **Tip check:** pending
 - **Outstanding `human` phases:** Phase 4
 

@@ -3,8 +3,8 @@
 > **Status:** approved, 2026-12-21
 > **Created:** 2026-12-21
 > **Milestone:** M4, M8 and M10 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0134 (proposed), ADR-0006, ADR-0015, ADR-0030, ADR-0031, ADR-0055, ADR-0076, ADR-0090, ADR-0129, ADR-0133
-> **Runs:** after Plan 0036 (Weather 1) and Clouds 1 (ADR-0030)
+> **Related ADRs:** ADR-0134 (proposed), ADR-0006, ADR-0015, ADR-0030, ADR-0031, ADR-0055, ADR-0076, ADR-0090, ADR-0129, ADR-0133, ADR-0136
+> **Runs:** after Plan 0036 (Weather 1) and Plan 0187 (Clouds 1, ADR-0030)
 
 ## TL;DR
 
@@ -52,20 +52,20 @@ flowchart LR
 ### Phase 3: Sample-free procedural storm and delayed-thunder synth in `svet-audio`
 - **Owner skill:** dev
 - **What:** Add pre-allocated, zero-allocation `WeatherSynth` to `crates/svet-audio` (`Command::SetWeatherAudio`, `Command::TriggerThunder`): 5-band noise + whistle rain/wind bed, equal-power `wind_pan` gusts, `0..1` shelter muffling, `20`-slot swept-bubble post-rain drip pool, snow HF damping, and `343 m/s` delayed, `430 m` air-absorbed stereo thunder (`crack` + `31..220 Hz` `pressure` rumble + 8-tap valley echoes + `77 %` rain ducking + cave `Reverb` send), wired into `--audio`.
-- **Files touched:** `crates/svet-audio/src/{lib,command,weather}.rs`, `crates/svet-audio/src/mixer/{mod,render}.rs`, `crates/svet-audio/benches/mixer.rs`, `apps/flythrough/src/{audio.rs,run/frame.rs}`, `docs/flythrough.md`
+- **Files touched:** `crates/svet-audio/src/{lib,command,weather}.rs`, `crates/svet-audio/src/mixer/{mod,render}.rs`, `crates/svet-audio/tests/cpu.rs`, `crates/svet-audio/tests/cpu/weather_rain.rs`, `crates/svet-audio/benches/mixer.rs`, `apps/flythrough/src/{audio.rs,run/frame.rs}`, `docs/flythrough.md`
 - **Done when:** Headless `svet-audio` unit tests (`< 1 s`, no device) verify exact `0.0` output when idle, `0` heap allocations per `render_block`, `shelter = 1.0` cutting `> 2.5 kHz` spray energy by `>= 12 dB` while sustaining `2.4 s` runoff drips after `rain -> 0`, `snow = 1.0` damping HF rustle, and a `1,029 m` strike emitting `0.0` thunder before `3.00 s` (`144,000` frames at `48 kHz`), stronger HF roll-off than `200 m`, and `>= 40 %` rain-bed ducking; paired `ADR-0020` `mixer` bench logs block cost in `docs/plans/logs/0182.md`.
 
 ### Phase 4: Owner Linux look and audio window across `ruins`, `outdoor` and megacaves
 - **Owner skill:** human
-- **What:** Rehearse a visual sheet (`scripts/rehearse-window.mjs`) and run one live Linux `--audio` window across `--source ruins --weather front` (pre-rain wind gusts, canyon rain curtain, forked lightning + delayed thunder, post-shower rainbow), `--source outdoor --weather snow` (snow damping), and `--source crystals` / `--source cave` (`Drip`, `Snow`, `Spores` and `Arcs` megacave `WeatherZone`s) on `Floor`, `Rich` and `Portable`.
+- **What:** Rehearse a visual sheet (`scripts/rehearse-window.mjs`) and run one live Linux `--audio` window across `--source ruins --weather front` (pre-rain gusts, canyon rain curtain, forked lightning + delayed thunder, rainbow), `--source outdoor --weather snow` (snow damping), and `--source crystals` / `--source cave` (`Drip`, `Snow`, `Spores`, `Arcs` `WeatherZone`s) on `Floor` and `Rich`.
 - **Files touched:** `docs/plans/logs/0182.md`
 - **Done when:** The owner confirms storm-front pacing (gusts leading rain, distant curtains, subtle rainbow), 5-stage 3D bolt + cloud-pocket afterglow realism, megacave `WeatherZone` drips/frost/spores/arcs and dry bridge overhangs, and procedural wind/rain/shelter/drip/thunder audio balance in `docs/plans/logs/0182.md`.
 
 ### Phase 5: Tuning, lavapipe goldens, paired audio bench and NFR §2/§3/§9 readings
 - **Owner skill:** dev
-- **What:** Apply Phase 4 visual and DSP tuning, bless `gpu_storm_front`, `gpu_weather_zones` and `apps/flythrough/tests/gpu_weather2_golden.rs` goldens (`storm_curtain_bolt`, `storm_rainbow`, `cave_zone_drip_arcs`) on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, and file RTX 3080 (`Floor`, `Rich`), RADV RENOIR (`Portable`) and Ryzen 9 5900HS `svet-audio` readings in `docs/nfr.md` and `docs/nfr/{02-frame-budget,03-memory,09-audio}.md`.
-- **Files touched:** `crates/svet-render/tests/{gpu_storm_front,gpu_weather_zones}.rs`, `apps/flythrough/tests/gpu_weather2_golden.rs`, `apps/flythrough/tests/goldens/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,09-audio}.md`, `docs/plans/logs/0182.md`
-- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all goldens pass at `0.0000 %` while clear/dry cave goldens stay byte-identical; workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`; RTX 3080 `Floor` 1080p holds `<= 16.6 ms` (curtain/bow + active bolt `<= 0.45 ms`, `Rich <= 16.6 ms`), RADV RENOIR `Portable` 720p holds `<= 33.3 ms`, and `WeatherSynth` adds `<= 0.05 ms` per `256`-frame `48 kHz` callback block (32-voice turning + storm `<= 1.0 ms`).
+- **What:** Apply Phase 4 visual and DSP tuning, bless `gpu_storm_front`, `gpu_weather_zones` and `apps/flythrough/tests/gpu_weather2_golden.rs` goldens (`storm_curtain_bolt`, `storm_rainbow`, `cave_zone_drip_arcs`) on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, and file RTX 3080 (`Floor`, `Rich`) and Ryzen 9 5900HS `svet-audio` readings in `docs/nfr.md` and `docs/nfr/{02-frame-budget,03-memory,09-audio}.md`.
+- **Files touched:** `crates/svet-render/tests/{gpu_storm_front,gpu_weather_zones}.rs`, `apps/flythrough/tests/gpu_weather2_golden.rs`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/{02-frame-budget,03-memory,09-audio}.md`, `docs/plans/logs/0182.md`
+- **Done when:** Every gate test runs `<= 10 s` on lavapipe and all goldens pass at `0.0000 %` while clear/dry cave goldens stay byte-identical; workspace gate and `ci-cheap.mjs` (`22/22`) exit `0`; RTX 3080 `Floor` 1080p holds `<= 16.6 ms` (curtain/bow + active bolt `<= 0.45 ms`, `Rich <= 16.6 ms`), and `WeatherSynth` adds `<= 0.05 ms` per `256`-frame `48 kHz` callback block (32-voice turning + storm `<= 1.0 ms`).
 
 ## Data shapes
 
@@ -102,7 +102,7 @@ pub struct ThunderStrike { pub distance_m: f32, pub pan: f32, pub strength: f32,
 - **`docs/nfr.md` §3 Memory (`<= 1.5 GB` Misc VRAM) & §9 Audio RAM:**
   - `svet-render`: `<= 216 KiB` lazy `LightningMesh` ribbon buffer (`<= 1,500` segments) + `1 KiB` `WeatherZone` uniform + **`+0 B`** extra 3D light textures or `FallMap` allocations (reuses Plan 0036's `16 MiB` `FallMap`).
   - `svet-audio`: **`~1.15 MiB`** fixed RAM per `Mixer` (`4` pre-allocated thunder slots sharing a stereo `3.0 s` `48 kHz` valley-echo ring + subsampled `8 kHz`/`256 Hz` envelopes; **`0 B`** shipped WAVs, **`0`** callback allocations).
-- **`docs/nfr.md` §2 GPU Frame (2-pair ABBA `PassTimer` on RTX 3080 Laptop `Floor`/`Rich` 1080p & RADV RENOIR `Portable` 720p):**
+- **`docs/nfr.md` §2 GPU Frame (2-pair ABBA `PassTimer` on RTX 3080 Laptop `Floor`/`Rich` 1080p under `ADR-0136`):**
   - Distant rain curtain + rainbow in cloud/sky pass: `+0.08–0.20 ms` RTX `Floor` (`0.00 ms` indoors).
   - Active 3D lightning strike (`<= 2.4 s`): `lightning.wgsl` + cloud-pocket mask `<= 0.25 ms` RTX `Floor` (`0.00 ms` between strikes).
   - `WeatherZone` `FallMap` ceiling test (`<= 16` zones): `<= 0.03 ms` (`0.00 ms` when empty).

@@ -16,7 +16,7 @@ posed in fixed point; nothing digs it, nothing collides with it but the ray quer
 light does not see it, and a castle of 600 voxels a side does not fit its caps. **The world**
 is dug by carve ops that report what they removed, collides through `svet-sim`, takes the baked
 light per chunk, collapses through the support query, and every change to it is a logged
-deterministic op (ADR-0007, ADR-0014). Edits are operations, not diffs (`CLAUDE.md`).
+deterministic op (ADR-0007, ADR-0014). Edits are operations, not diffs (`AGENTS.md`).
 
 A stamp today writes every masked voxel whatever stands there: it is an authoring operation,
 so a shell can replace anything. A later stage applied over a structure the player has
@@ -31,8 +31,8 @@ the policy, the region and a pure planner that turns a stage into a sequence of 
 owns when a stage advances. Entities stay rigid and whole; a moving part of a building (a
 drawbridge, a crane) is an entity.**
 
-- **The op.** `Op::Stamp` gains `policy` and `region`, wire kind 7 (kind 2 stays the whole
-  prefab, `Overwrite`). `policy` is `Overwrite` (today's), `IntoAir` (a masked voxel is written
+- **The op.** `Op::Stamp` gains `policy` and `region`, wire kind `11` (`OP_STAMP_POLICY`; kind `2` stays the whole
+  prefab with `Overwrite` and `region: None`, while kinds `7..=10` belong to [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md) rigid-body ops). `policy` is `Overwrite` (today's), `IntoAir` (a masked voxel is written
   only where the world holds air), or `Erase` (a masked voxel is set to air only where the
   world holds the prefab's material there). `region` is an inclusive voxel box in the prefab's
   rotated local frame; only masked voxels inside it are considered. The result reports, per
@@ -81,7 +81,7 @@ right.
 ### Alternative B: snapshots and diffs
 
 Store each stage as a diff of the world and apply or revert diffs. Rejected: edits are
-operations with results, not diffs (`CLAUDE.md`), and a diff recorded against one world state
+operations with results, not diffs (`AGENTS.md`), and a diff recorded against one world state
 is wrong against a dug one; the policy on a stamp answers the same question deterministically.
 
 ### Alternative C: an engine-side construction scheduler
