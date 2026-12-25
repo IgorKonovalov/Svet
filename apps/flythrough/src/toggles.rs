@@ -195,6 +195,10 @@ pub enum Act {
     CoarsePrint,
     /// The next render profile (ADR-0055).
     Profile,
+    /// Atomically saves profile + file/window setting deltas to `settings.toml` (ADR-0058).
+    SettingsSave,
+    /// Resets persisted and in-window render setting overrides back to the active profile (ADR-0058).
+    SettingsReset,
     /// The next world source, rebuilt in process (`run::switch`).
     NextSource,
     /// The outdoor hills' next tree density, rebuilt in process as the source switch is.
@@ -379,6 +383,8 @@ pub static ACTIONS: &[Action] = &[
         needs: None,
         range: None,
     },
+    action!("settings save", Upscaler, Act::SettingsSave, []),
+    action!("settings reset", Upscaler, Act::SettingsReset, []),
     action!(
         "drop a light",
         Lights,

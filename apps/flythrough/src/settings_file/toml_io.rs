@@ -2,7 +2,10 @@
 
 use super::fields::{FIELDS, field};
 use super::layers::Layers;
+use super::path::ConfigTarget;
 use std::collections::BTreeMap;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
 use svet_render::{Profile, RenderSettings};
 
 /// Header written on top of every saved `settings.toml` (ADR-0058).
@@ -314,4 +317,81 @@ fn format_delta_toml(
     }
     let body = toml::to_string_pretty(&root).map_err(|e| format!("TOML encode failed: {e}"))?;
     Ok(format!("{SAVE_HEADER}{body}"))
+}
+
+/// Loads `path` from disk. A missing file returns an empty [`LoadResult`] with zero warnings; an
+/// unreadable file records a line-1 I/O warning and falls back to profile values.
+pub fn load_file(path: &Path) -> LoadResult {
+    match std::fs::read_to_string(path) {
+        Ok(text) => load_str(&text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => LoadResult::default(),
+        Err(e) => LoadResult {
+            profile: None,
+            edits: BTreeMap::new(),
+            warnings: vec![LoadWarning {
+                line: 1,
+                key: "<io>".to_owned(),
+                message: e.to_string(),
+            }],
+        },
+    }
+}
+
+/// Loads [`ConfigTarget`], returning `(Some(path), result)` when active or `(None, empty)` when
+/// disabled/unavailable.
+pub fn load_target(target: &ConfigTarget) -> (Option<PathBuf>, LoadResult) {
+    match target.load_path() {
+        Some(p) => (Some(p.to_path_buf()), load_file(p)),
+        None => (None, LoadResult::default()),
+    }
+}
+
+/// Sibling `.tmp` path used for atomic writes to `path`.
+pub fn tmp_path_for(path: &Path) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(".tmp");
+    PathBuf::from(os)
+}
+
+/// Atomically writes `layers`'s persisted profile + `file`/`window` deltas (omitting CLI flags)
+/// to `path` via sibling `.tmp` write + `sync_all` + `rename`. Returns the number of delta keys
+/// written.
+pub fn save_atomic(path: &Path, layers: &Layers) -> Result<usize, String> {
+    let (_, _, deltas) = layers.save_snapshot();
+    let count = deltas.len();
+    let text = format_save_toml(layers)?;
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent).map_err(|e| format!("create {}: {e}", parent.display()))?;
+    }
+    let tmp = tmp_path_for(path);
+    let write_res = (|| -> std::io::Result<()> {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
+        Ok(())
+    })();
+    if let Err(e) = write_res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("write {}: {e}", tmp.display()));
+    }
+    if let Err(e) = std::fs::rename(&tmp, path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!(
+            "rename {} -> {}: {e}",
+            tmp.display(),
+            path.display()
+        ));
+    }
+    Ok(count)
+}
+
+/// Removes `path` if it exists (`settings reset`). Returns `Ok(true)` if a file was removed.
+pub fn reset_file(path: &Path) -> Result<bool, String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(format!("remove {}: {e}", path.display())),
+    }
 }

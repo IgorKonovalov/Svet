@@ -29,23 +29,96 @@ pub(super) fn keys_flag() -> super::table::Flag<Parsing> {
 }
 
 pub fn parse_args() -> Result<Args, String> {
-    parse_args_from(std::env::args().skip(1))
+    parse_args_with_env(
+        std::env::args().skip(1),
+        crate::settings_file::Os::current(),
+        |k| std::env::var(k).ok(),
+    )
 }
 
-/// The arguments after the program name.
+/// The arguments after the program name, without reading host environment or disk config files.
 pub fn parse_args_from(argv: impl IntoIterator<Item = String>) -> Result<Args, String> {
+    parse_args_with_env(argv, crate::settings_file::Os::current(), |_| None)
+}
+
+/// Parses `argv` layered over `settings.toml` resolved for `os` and injected `env`
+/// (`profile < file < flags`, ADR-0058, Plan 0073).
+pub fn parse_args_with_env<F: Fn(&str) -> Option<String>>(
+    argv: impl IntoIterator<Item = String>,
+    os: crate::settings_file::Os,
+    env: F,
+) -> Result<Args, String> {
+    use crate::settings_file::{APP_FLYTHROUGH, Layer, Layers, load_target, resolve_config_target};
+
     let argv: Vec<String> = argv.into_iter().collect();
+    let headless_hint = argv.iter().any(|a| a == "--headless");
+    let tester_hint = argv.iter().any(|a| a == "--tester");
+    let flag_profile = super::settings::profile_in(&argv)?;
+
+    let config_target = resolve_config_target(os, APP_FLYTHROUGH, headless_hint, tester_hint, &env);
+    let (_, loaded) = load_target(&config_target);
+
+    let mut layers = Layers::default();
+    layers.set_profile(Layer::File, loaded.profile);
+    layers.set_profile(Layer::Flag, flag_profile);
+    layers.edits[Layer::File as usize] = loaded.edits;
+
     let mut args = Args::defaults();
     args.argv = argv.clone();
-    if let Some(p) = super::settings::profile_in(&argv)? {
-        args.seed_profile(p);
+    args.config_target = config_target;
+    args.config_warnings = loaded.warnings;
+    let effective_profile = layers.effective_profile();
+    if flag_profile.is_some() || layers.profile[Layer::File as usize].is_some() {
+        args.seed_profile(effective_profile);
     }
-    let mut p = Parsing {
-        args,
-        given: Given::default(),
-    };
+
+    let mut given = Given::default();
+    if !layers.edits[Layer::File as usize].is_empty() {
+        let (file_resolved, _) = layers.resolve();
+        args.apply_file_settings(
+            &file_resolved,
+            &layers.edits[Layer::File as usize],
+            &mut given,
+        );
+    }
+    let pre_cli_args = args.clone();
+    let pre_cli_exposure = given.exposure;
+    let pre_cli_far_field = given.far_field;
+
+    let mut p = Parsing { args, given };
     table().parse_into(argv, &mut p)?;
     settle(&mut p.args, &p.given)?;
+
+    // Record CLI flag overrides relative to the pre-CLI (profile + file) baseline so flags win
+    // over file edits even when a flag resets a setting back to the profile's default.
+    let mut base = pre_cli_args;
+    base.headless = p.args.headless;
+    base.mode = p.args.mode;
+    base.shot = p.args.shot;
+    base.ruins_shot = p.args.ruins_shot;
+    (base.castle, base.vox_op) = (p.args.castle, p.args.vox_op);
+    base.vox.clone_from(&p.args.vox);
+    base.settle_source(pre_cli_exposure, false);
+    base.far_draw = pre_cli_far_field.unwrap_or_else(|| {
+        svet_render::RenderSettings::profile(effective_profile)
+            .build
+            .far_draw
+            && base.coarse_path()
+    });
+    base.output_hint = p.args.output_hint;
+    base.settings_layers = layers.clone();
+    let before_settings = base.render_settings();
+    let after_settings = p.args.render_settings();
+    for row in crate::settings_file::FIELDS {
+        if row.name == "build.record_chunks" {
+            continue;
+        }
+        let after_val = (row.get)(&after_settings);
+        if after_val != (row.get)(&before_settings) {
+            layers.edits[Layer::Flag as usize].insert(row.name, after_val);
+        }
+    }
+    p.args.settings_layers = layers;
     Ok(p.args)
 }
 
@@ -125,6 +198,9 @@ impl Args {
             help: false,
             keys: false,
             settings: false,
+            settings_layers: crate::settings_file::Layers::default(),
+            config_target: crate::settings_file::ConfigTarget::Disabled,
+            config_warnings: Vec::new(),
             profile: svet_render::Profile::Floor,
             light_cap: svet_render::MAX_LIGHTS as u32,
             light_hooks: svet_render::settings::LightHooks::default(),

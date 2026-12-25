@@ -76,7 +76,7 @@ pub struct Layers {
 | phase | owner | state |
 |---|---|---|
 | 1: App-side `FIELDS` table, `Layers`, `inspect/tree.rs` join & `--settings` metres | dev | done |
-| 2: Per-OS `settings.toml` path, `SVET_CONFIG`, warnings & `save`/`reset` | dev | not started |
+| 2: Per-OS `settings.toml` path, `SVET_CONFIG`, warnings & `save`/`reset` | dev | done |
 | 3: Consumer guide note, `flythrough.md` sync & gates | dev | not started |
 
 ### Notes

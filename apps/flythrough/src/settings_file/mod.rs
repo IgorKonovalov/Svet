@@ -7,11 +7,19 @@
 
 pub mod fields;
 pub mod layers;
+pub mod path;
 pub mod toml_io;
 
 pub use fields::{FIELDS, FieldKind, FieldRow, field, field_by_flag, field_by_menu_label};
 pub use layers::{Layer, Layers, Source};
-pub use toml_io::{LoadResult, LoadWarning, format_save_toml, format_settings_toml, load_str};
+pub use path::{
+    ConfigTarget, ENV_CONFIG, Os, default_config_path_for, host_config_target,
+    resolve_config_target,
+};
+pub use toml_io::{
+    LoadResult, LoadWarning, format_save_toml, format_settings_toml, load_file, load_str,
+    load_target, reset_file, save_atomic, tmp_path_for,
+};
 
 /// Default config directory name for the fly-through app.
 pub const APP_FLYTHROUGH: &str = "svet-flythrough";

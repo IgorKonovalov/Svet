@@ -293,7 +293,7 @@ pub(crate) use loading::LoadingArgs;
 pub use outdoor::{OUTDOOR_MIN, OutdoorArgs, SOURCES, next_source};
 pub use parse::*;
 pub use run_mode::RunMode;
-pub use settings::{settings_lines, settings_lines_with};
+pub use settings::{settings_lines, settings_lines_with, settings_text};
 pub(crate) use still::StillArgs;
 
 /// The audio's flags.
@@ -673,6 +673,12 @@ pub struct Args {
     pub(crate) output_hint: Option<[u32; 2]>,
     /// `--settings`: print the render settings the flags give ([`settings_lines`]) and exit 0.
     pub settings: bool,
+    /// Layered render settings (`profile < file < flags < window`, ADR-0058, Plan 0073).
+    pub settings_layers: crate::settings_file::Layers,
+    /// Resolved `settings.toml` path target for this run (`SVET_CONFIG` / per-OS default / disabled).
+    pub config_target: crate::settings_file::ConfigTarget,
+    /// Line-numbered warnings produced while loading `settings.toml` at startup.
+    pub config_warnings: Vec<crate::settings_file::LoadWarning>,
     /// `--tester`: only movement, look, the dig, `F1`, `T` and `Esc` act
     /// (`flythrough::path::tester_action`), and the banner shows the path's mode alone.
     pub(crate) tester: bool,

@@ -197,6 +197,33 @@ macro_rules! page_entry {
     };
 }
 
+/// Formats every `settings.toml` warning for stderr (`<path> line N: key: message`).
+pub fn config_warnings_stderr(
+    path_label: &str,
+    warnings: &[crate::settings_file::LoadWarning],
+) -> Vec<String> {
+    warnings
+        .iter()
+        .map(|w| w.display_with(path_label))
+        .collect()
+}
+
+/// Formats `settings.toml` warnings as a single-row HUD notice; `None` when there are none.
+pub fn format_config_warnings(
+    path_label: &str,
+    warnings: &[crate::settings_file::LoadWarning],
+) -> Option<String> {
+    let first = warnings.first()?;
+    if warnings.len() == 1 {
+        Some(first.display_with(path_label))
+    } else {
+        Some(format!(
+            "{path_label}: {} warnings (first: {first})",
+            warnings.len()
+        ))
+    }
+}
+
 /// The readings page's entries, one per stats page ([`Page::ALL`]'s order).
 pub const PLACE_PAGE: crate::toggles::Action = page_entry!("place page", Page::Place);
 pub const PERF_PAGE: crate::toggles::Action = page_entry!("perf page", Page::Perf);

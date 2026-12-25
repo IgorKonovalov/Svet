@@ -299,7 +299,11 @@ impl Flythrough {
             vox_ops,
             structure_placed: None,
             menu: Default::default(),
-            notice: None,
+            notice: crate::hud::notice::format_config_warnings(
+                &self.args.config_target.label(),
+                &self.args.config_warnings,
+            )
+            .map(|msg| (msg, ms_since(self.start))),
             quit_asked: None,
             loading: None,
             switch: false,
@@ -629,6 +633,10 @@ pub fn main_as(name: &str, run: impl FnOnce(Flythrough) -> Result<(), String>) {
             std::process::exit(2);
         }
     };
+    let config_label = args.config_target.label();
+    for line in crate::hud::notice::config_warnings_stderr(&config_label, &args.config_warnings) {
+        eprintln!("{name}: {line}");
+    }
     if args.help {
         print!("{}", crate::cli::help());
         return;
@@ -650,7 +658,7 @@ pub fn main_as(name: &str, run: impl FnOnce(Flythrough) -> Result<(), String>) {
         }
     }
     if args.settings {
-        print!("{}", crate::cli::settings_lines(&args.render_settings()));
+        print!("{}", crate::cli::settings_text(&args));
         return;
     }
     if args.check_args {

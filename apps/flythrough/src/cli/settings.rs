@@ -262,6 +262,97 @@ impl Args {
         self.output_hint = s.output_hint;
     }
 
+    /// Seeds `Args`'s CLI-mirrored fields from `resolved` for each leaf named in `edits` (the
+    /// `settings.toml` file layer, applied under CLI flags so flags override file values).
+    pub(crate) fn apply_file_settings(
+        &mut self,
+        s: &RenderSettings,
+        edits: &std::collections::BTreeMap<&'static str, String>,
+        given: &mut super::flags::Given,
+    ) {
+        use crate::fly::CutawayMode;
+        use crate::hud::UpscalerMode;
+        use svet_render::exposure::Exposure;
+        for &name in edits.keys() {
+            match name {
+                "lighting.exposure" => {
+                    given.exposure = true;
+                    match s.lighting.exposure {
+                        Exposure::Manual(e) => self.light.exposure = Some(e),
+                        Exposure::Auto(a) => {
+                            self.light.exposure = None;
+                            self.light.metering = a.metering;
+                            self.light.exposure_comp =
+                                (a.compensation_ev != 0.0).then_some(a.compensation_ev);
+                        }
+                    }
+                }
+                "lighting.lamp" => self.light.lamp = Some(s.lighting.lamp),
+                "lighting.filter" => self.light.filter = s.lighting.filter,
+                "lighting.lamp_bounce" => self.light.lamp_bounce = s.lighting.lamp_bounce,
+                "lighting.light_floor" => self.light.light_floor = s.lighting.light_floor,
+                "look.normal_mode" => self.look.preset.normal_mode = s.look.normal_mode,
+                "look.view" => self.look.view = s.look.view,
+                "look.translucent_layers" => {
+                    self.look.translucent_layers = s.look.translucent_layers;
+                }
+                "look.cutaway" => {
+                    self.look.cutaway = if s.look.cutaway {
+                        CutawayMode::On
+                    } else {
+                        CutawayMode::Off
+                    };
+                }
+                "look.far_normal" => given.far_normal = Some(s.look.far_normal),
+                "color.speckle" => self.look.color.layers.speckle = s.color.speckle,
+                "color.drift" => self.look.color.layers.drift = s.color.drift,
+                "color.drift_cell_m" => self.look.color.layers.drift_cell_m = s.color.drift_cell_m,
+                "color.drift_octave" => self.look.color.layers.drift_octave = s.color.drift_octave,
+                "color.ao_ramp" => self.look.color.layers.ao_ramp = s.color.ao_ramp,
+                "color.grain" => self.look.color.layers.grain = s.color.grain,
+                "color.grain_px" => self.look.color.layers.grain_px = s.color.grain_px,
+                "color.grain_cells" => self.look.color.layers.grain_cells = s.color.grain_cells,
+                "scale" => self.look.internal_scale = s.scale,
+                "upscaler" => {
+                    self.look.upscaler = Some(match s.upscaler {
+                        UpscalerChoice::Off => UpscalerMode::Off,
+                        UpscalerChoice::Fsr2 => UpscalerMode::Fsr2,
+                    });
+                }
+                "fsr2.sharpness" => self.look.sharpen = s.fsr2.sharpness,
+                "fsr2.jitter_phases" => self.look.jitter_phases = s.fsr2.jitter_phases,
+                "fsr2.dither" => self.look.dither = s.fsr2.dither,
+                "light_cap" => self.light_cap = s.light_cap,
+                "probe_spacing" => self.light.probe_spacing = s.probe_spacing,
+                "missing_light" => self.bake.missing_light = s.missing_light,
+                "bake.slice" => self.bake.slice = s.bake.slice,
+                "bake.coarse_samples" => self.bake.coarse = s.bake.coarse_samples,
+                "bake.near" => self.bake.near = s.bake.near,
+                "bake.full_first" => self.bake.full_first = Some(s.bake.full_first),
+                "bake.reach" => self.bake.reach = s.bake.reach,
+                "bake.dig_reach" => self.bake.dig_reach = s.bake.dig_reach,
+                "bake.tiers" => self.bake.tiers = s.bake.tiers,
+                "bake_thread" => self.bake.thread = Some(s.bake_thread),
+                "build.mirror_budget_bytes" => {
+                    self.mirror_budget = Some(s.build.mirror_budget_bytes);
+                }
+                "build.light_radius" => self.light.radius = Some(s.build.light_radius),
+                "build.sync_budget_time" => self.sync_time = s.build.sync_budget_time,
+                "build.residency" => self.residency = s.build.residency,
+                "build.workers" => self.workers = s.build.workers,
+                "build.far_draw" => given.far_field = Some(s.build.far_draw),
+                "output_hint" => self.output_hint = s.output_hint,
+                "bloom_levels" => self.look.bloom.levels = s.bloom_levels,
+                "bloom_threshold" => self.look.bloom.threshold = s.bloom_threshold,
+                "bloom_knee" => self.look.bloom.knee = s.bloom_knee,
+                "bloom_strength" => self.look.bloom.strength = s.bloom_strength,
+                "aerial" => self.look.aerial = s.aerial,
+                "water_reflection" => self.look.water_reflection = s.water_reflection,
+                _ => {}
+            }
+        }
+    }
+
     /// `--render WxH`'s size; none without the flag or under `--render window`.
     pub(crate) fn render_fixed(&self) -> Option<[u32; 2]> {
         match self.render {
@@ -384,7 +475,7 @@ impl Args {
             _ => unreachable!("the FSR 2 mode runs FSR 2"),
         };
         let b = &self.bake;
-        RenderSettings {
+        let mut s = RenderSettings {
             lighting: self.start_lighting(),
             look: self.start_look(),
             color: self.color_layers(),
@@ -428,8 +519,26 @@ impl Args {
             bloom_strength: self.look.bloom.strength,
             aerial: self.look.aerial,
             water_reflection: self.look.water_reflection,
-        }
+        };
+        self.settings_layers.apply_file_under_flags(&mut s);
+        s
     }
+}
+
+/// Full `--settings` output for `args`: config path header followed by the 62 layered rows.
+pub fn settings_text(args: &Args) -> String {
+    let mut out = format!(
+        "# config: {} (profile: {} [{}])\n",
+        args.config_target.label(),
+        args.settings_layers.effective_profile().name(),
+        args.settings_layers.profile_source().name(),
+    );
+    out.push_str(&settings_lines_with(
+        &args.render_settings(),
+        &args.settings_layers,
+        args.voxel_size(),
+    ));
+    out
 }
 
 /// `--settings`' text: one line per field of `s`, its name, its apply class, its `[source]`

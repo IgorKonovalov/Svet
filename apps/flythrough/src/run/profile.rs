@@ -28,17 +28,9 @@ impl Run {
         s
     }
 
-    /// Cycles to the next profile: its translucent layers, lamp bounce, light cap, internal
-    /// scale, bake slice and colour layers apply from the next frame; the `Rebuild` fields it
-    /// still differs in (its residency, its mirror budget and the LOD radius that follows the
-    /// residency; not those the fly-through sets itself, [`crate::cli::Args::restart_fields`])
-    /// wait for a restart with `--profile`, and the profile row names them.
-    pub(crate) fn cycle_profile(&mut self) {
-        let i = Profile::ALL
-            .iter()
-            .position(|&p| p == self.args.profile)
-            .unwrap_or(0);
-        let next = Profile::ALL[(i + 1) % Profile::ALL.len()];
+    /// Applies the live and settle fields of `next` to `self`, updating the profile row and
+    /// returning any `Rebuild` fields that wait for a restart.
+    fn apply_profile_fields(&mut self, next: Profile) -> Vec<&'static str> {
         let mut to = RenderSettings::profile(next);
         // A profile does not set the bake thread's mode: the session keeps its own.
         to.bake_thread = self.args.bake_thread();
@@ -80,9 +72,82 @@ impl Run {
         let live = self.live_settings();
         let pending = crate::cli::Args::restart_fields(&to, &live);
         self.modes.profile = self.args.profile_row(&live, &pending);
-        self.hud.window.pending = pending;
+        self.hud.window.pending = pending.clone();
         self.hud.window.off_profile = None;
+        pending
+    }
+
+    /// Cycles to the next profile: its translucent layers, lamp bounce, light cap, internal
+    /// scale, bake slice and colour layers apply from the next frame; the `Rebuild` fields it
+    /// still differs in (its residency, its mirror budget and the LOD radius that follows the
+    /// residency; not those the fly-through sets itself, [`crate::cli::Args::restart_fields`])
+    /// wait for a restart with `--profile`, and the profile row names them.
+    pub(crate) fn cycle_profile(&mut self) {
+        let i = Profile::ALL
+            .iter()
+            .position(|&p| p == self.args.profile)
+            .unwrap_or(0);
+        let next = Profile::ALL[(i + 1) % Profile::ALL.len()];
+        self.args
+            .settings_layers
+            .set_profile(crate::settings_file::Layer::Window, Some(next));
+        self.apply_profile_fields(next);
         self.say(self.modes.profile.clone());
+    }
+
+    /// Atomically saves the effective profile and file/window deltas (omitting CLI flags) to the
+    /// resolved `settings.toml` path (ADR-0058, Plan 0073 Phase 2).
+    pub(crate) fn settings_save(&mut self) {
+        let Some(path) = self
+            .args
+            .config_target
+            .save_path()
+            .map(std::path::Path::to_path_buf)
+        else {
+            self.say("settings save: config file disabled");
+            return;
+        };
+        match crate::settings_file::save_atomic(&path, &self.args.settings_layers) {
+            Ok(n) => self.say(format!(
+                "settings saved: {} ({n} override{})",
+                path.display(),
+                if n == 1 { "" } else { "s" }
+            )),
+            Err(e) => self.say(format!("settings save failed: {e}")),
+        }
+    }
+
+    /// Clears file and in-window setting overrides, reapplies the active profile's live/settle
+    /// fields, and removes any saved `settings.toml` at the resolved config path (ADR-0058).
+    pub(crate) fn settings_reset(&mut self) {
+        self.args.settings_layers.reset();
+        let next = self.args.settings_layers.effective_profile();
+        let pending = self.apply_profile_fields(next);
+        let removed = match self
+            .args
+            .config_target
+            .save_path()
+            .map(std::path::Path::to_path_buf)
+        {
+            Some(path) => match crate::settings_file::reset_file(&path) {
+                Ok(true) => format!(", removed {}", path.display()),
+                Ok(false) => String::new(),
+                Err(e) => {
+                    self.say(format!("settings reset failed: {e}"));
+                    return;
+                }
+            },
+            None => String::new(),
+        };
+        let restart = if pending.is_empty() {
+            String::new()
+        } else {
+            format!(" (restart for: {})", pending.join(", "))
+        };
+        self.say(format!(
+            "settings reset: profile {}{removed}{restart}",
+            next.name()
+        ));
     }
 
     /// The debug page's `render scale`: the upscaler's internal scale steps 1.5, 1, 2 and back
@@ -96,6 +161,11 @@ impl Run {
             RenderScale::Two => RenderScale::OneHalf,
         };
         self.args.look.internal_scale = next;
+        let _ = self.args.settings_layers.set_edit(
+            crate::settings_file::Layer::Window,
+            "scale",
+            next.name(),
+        );
         self.modes.scale = next.name();
         if self.modes.upscaler.mode != crate::hud::UpscalerMode::Off {
             self.upscaler_changed = true;
@@ -116,6 +186,11 @@ impl Run {
             Some(_) => None,
         };
         self.args.look.jitter_phases = next;
+        let _ = self.args.settings_layers.set_edit(
+            crate::settings_file::Layer::Window,
+            "fsr2.jitter_phases",
+            next.map_or_else(|| "off".to_owned(), |n| n.to_string()),
+        );
         self.modes.upscaler.fsr2_knobs = crate::hud::fsr2_knob_words(next, self.args.look.dither);
         if self.modes.upscaler.mode == crate::hud::UpscalerMode::Fsr2 {
             self.upscaler_changed = true;

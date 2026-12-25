@@ -80,6 +80,8 @@ impl Run {
     /// for the frame and the readings.
     pub(crate) fn apply_modes(&mut self, before: &hud::Modes) {
         self.bump_state_gen();
+        // Record in-window setting edits into `Layer::Window` so `settings save` persists them.
+        let before_settings = self.live_settings_with(before);
         // The badge counts the fields off the profile again on the next frame.
         self.hud.window.off_profile = None;
         // The bloom's settings: the frame takes them each frame; the notice names the change.
@@ -102,6 +104,12 @@ impl Run {
         bake.full_first = Some(q.full_first);
         bake.missing_light = q.missing_light;
         bake.reach = q.reach;
+        let after_settings = self.live_settings();
+        self.args.settings_layers.record_diff(
+            crate::settings_file::Layer::Window,
+            &before_settings,
+            &after_settings,
+        );
         // The workers' hook holds the one switch: the mirror drops the images it holds from it
         // at its next sync.
         if m.mirror_pack != before.mirror_pack
@@ -447,6 +455,8 @@ impl Run {
             },
             Act::CoarsePrint => self.say(self.coarse_line()),
             Act::Profile => self.cycle_profile(),
+            Act::SettingsSave => self.settings_save(),
+            Act::SettingsReset => self.settings_reset(),
             Act::RenderScale => self.cycle_scale(),
             Act::JitterPhases => self.cycle_jitter_phases(),
             Act::NextSource => {

@@ -541,3 +541,56 @@ fn profiler_idle_zero_thumbnails_spike_attaches_non_black_png_and_clear_frees_ra
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Plan 0073 Phase 2: `act\tsettings save` persists only window/file deltas (omitting CLI flags)
+/// atomically to `settings.toml`, and `act\tsettings reset` restores profile defaults and removes
+/// the saved file.
+#[test]
+fn inspect_settings_save_and_reset_actions_persist_and_clear_file() {
+    use crate::settings_file::{ConfigTarget, Layer, load_file};
+
+    let dir = std::env::temp_dir().join(format!("svet-p0073-inspect-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("settings.toml");
+
+    let mut run = bare_run(carved_rock());
+    run.args.config_target = ConfigTarget::Explicit(path.clone());
+    // Simulate a CLI flag override that must NOT be persisted by `settings save`.
+    run.args
+        .settings_layers
+        .set_edit(Layer::Flag, "aerial", "false")
+        .unwrap();
+
+    let mut s = Session::default();
+    let mut out = Vec::new();
+    // Flip `bloom` in window (3 -> 5), then save via `svet-inspect`.
+    s.handle("flip\tbloom", &mut run, &mut out);
+    assert_eq!(run.modes.bloom.levels, 5);
+    out.clear();
+    s.handle("act\tsettings save", &mut run, &mut out);
+    assert_eq!(out, ["ok\tsettings save"]);
+    assert!(path.is_file(), "settings.toml written");
+    let loaded = load_file(&path);
+    assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
+    assert_eq!(
+        loaded.edits.get("bloom_levels").map(String::as_str),
+        Some("5")
+    );
+    assert!(
+        !loaded.edits.contains_key("aerial"),
+        "CLI flag must not be saved"
+    );
+    let notice = run.notice.as_ref().map(|(l, _)| l.as_str()).unwrap_or("");
+    assert!(notice.starts_with("settings saved:"), "{notice}");
+
+    // Reset via `svet-inspect`: restores bloom to Floor (3) and removes the disk file.
+    out.clear();
+    s.handle("act\tsettings reset", &mut run, &mut out);
+    assert_eq!(out, ["ok\tsettings reset"]);
+    assert_eq!(run.modes.bloom.levels, 3);
+    assert!(!path.exists(), "settings.toml removed on reset");
+    let notice = run.notice.as_ref().map(|(l, _)| l.as_str()).unwrap_or("");
+    assert!(notice.starts_with("settings reset:"), "{notice}");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
