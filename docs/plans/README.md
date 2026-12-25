@@ -7,7 +7,7 @@ The engine was `voxel-engine`, with crates `vxe-*`, variables `VXE_*` and the WI
 `vxe:logic`, until Plan 0087 renamed it `svet` (v0.73.0); records from before keep those names,
 and `vxe-<x>` reads as `svet-<x>`.
 
-**Next free number: 0197.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
+**Next free number: 0198.** ADRs are a separate sequence: [`../adrs/README.md`](../adrs/README.md).
 
 ## Active roster
 
@@ -41,6 +41,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 | [0194](0194-interior-material-anatomy-in-trees-and-masonry.md) | Interior material anatomy in trees and masonry | approved 12-25 | M8/M10, ADR-0065, 0091, 0127. After 0188: concentric wood rings, rubble-core walls, ragged carve teeth & `debris`. +0 knobs. |
 | [0195](0195-off-grid-prop-carving-fracture-and-paging.md) | Off-grid prop carving, fracture and paging | approved 12-25 | M8, ADR-0137 (proposed). Wire kind `12` `CarveBody`, WIT `raycast-body`, seeded fracture, crumbs & `.vxp` paging. +0 knobs. |
 | [0196](0196-gpu-micro-rubble-litter-and-contact-events.md) | GPU micro-rubble litter and contact events | approved 12-25 | M8, ADR-0138 (proposed). After 0195: `64K` sleeping GPU chip ring (`5`/`10 cm`), `mirror.wgsl` bounce & post-FSR 2 boxes. +0 knobs. |
+| [0197](0197-structural-cantilever-shear-and-cascading-world-crush.md) | Structural cantilever shear and cascading world crush | draft 12-25 | M8, ADR-0139 (proposed). After 0194 & 0195: `45 deg` corbel-cone shear, voxel tree-felling hinge & world impact crush. +0 knobs. |
 <!-- roster:end -->
 
 ## Sequence
@@ -56,7 +57,7 @@ Current post-`v0.100.0` order as of 2026-12-25 (following [the 2026-12-25 weekly
    - [`0183`](0183-tropical-atoll-coral-lagoon-and-open-ocean.md) (`apps/atoll` `--source beach` coral lagoon & `1 km` pelagic ocean; pairs with `0184` wading & shallow waves).
 3. **Physics, Stamping & Entities:**
    - [`0184`](0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md) (fixed-point `C_b` Archimedes buoyancy, drag, `svet-sim` wading/swimming & lazy `6 MiB` GPU shallow-water waves).
-   - [`0195`](0195-off-grid-prop-carving-fracture-and-paging.md) (`Op::CarveBody` wire kind `12`, WIT `raycast-body`, seeded impact fracture, `RubbleBurst`/`ContactEvent` sinks & `.vxp` prop paging) → [`0196`](0196-gpu-micro-rubble-litter-and-contact-events.md) (`64K` sleeping GPU micro-rubble ring & post-FSR 2 3D box litter).
+   - [`0195`](0195-off-grid-prop-carving-fracture-and-paging.md) (`Op::CarveBody` wire kind `12`, WIT `raycast-body`, seeded impact fracture, `RubbleBurst`/`ContactEvent` sinks & `.vxp` prop paging) → [`0196`](0196-gpu-micro-rubble-litter-and-contact-events.md) (`64K` sleeping GPU micro-rubble ring & post-FSR 2 3D box litter) and [`0197`](0197-structural-cantilever-shear-and-cascading-world-crush.md) (`45 deg` corbel-cone cantilever shear, voxel tree-felling hinge & cascading world-impact crush).
    - [`0084`](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md) (`StampPolicy` wire kind `11`, `.vox` stages, `reveal`/`demolish`) + [`0082`](0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md) (per-part scale) → [`0085`](0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md) (entity variants & `Hold` clips) → [`0192`](0192-posed-entity-baked-and-stamped-into-world.md) (`svet_entity::bake` stamped via `0084` `StampPolicy::IntoAir`).
 4. **Notre-Dame `5 cm` Flagship (`apps/notre-dame`):**
    - [`0177`](0177-notre-dame-5-cm-site-and-gothic-masonry.md) (Slice 1: Île de la Cité site & Gothic stone shell) → [`0178`](0178-notre-dame-la-foret-trusses-roof-and-fleche.md) (Slice 2: *"La Forêt"* oak trusses, `metallic` lead roof & `96 m` *flèche*; requires `0177` + `0173`) → [`0179`](0179-notre-dame-stained-glass-bespoke-sculptures-and-tour.md) (Slice 3: CC0 stained glass, `.vox` sculptures & `--path notre-dame`).

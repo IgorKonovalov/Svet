@@ -11,7 +11,7 @@ and `vxe-<x>` reads as `svet-<x>`.
 Rule of thumb: if you can't name an option you're *not* taking, you don't need an ADR, you need
 a code comment.
 
-**Next free number: 0139.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
+**Next free number: 0140.** Plans are a separate sequence: [`../plans/README.md`](../plans/README.md).
 
 An index row is a pointer, not an abstract: the link, the title as the ADR's `H1` writes it, and
 the status.
@@ -157,6 +157,7 @@ the status.
 | [0136](0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md) | Discrete GPU frame budget without an iGPU gate, and Portable as a data preset | accepted 2026-12-25 (Plan 0190); amends ADR-0122 |
 | [0137](0137-off-grid-body-carving-wit-body-raycast-seeded-fracture-and-sidecar-prop-paging.md) | Off-grid body carving uses wire op 12 and a WIT body raycast, routes crumbs to Tier 3 rubble and pages sleeping props in sidecar spill files | proposed (Plans 0195, 0196) |
 | [0138](0138-post-upscale-instanced-wgsl-micro-rubble-over-a-sleeping-lru-ring-and-mirror-bitmasks.md) | Tier 3 micro-rubble steps a sleeping GPU LRU ring against mirror bitmasks and draws instanced 3D boxes post-FSR 2 | proposed (Plan 0196) |
+| [0139](0139-edit-triggered-corbel-cone-cantilever-shear-and-momentum-conserving-world-crush.md) | Structural failure uses an edit-triggered 45-degree corbel-cone cantilever shear check and momentum-conserving world crushing | proposed (Plan 0197) |
 <!-- roster:end -->
 
 ## Decisions taken but not yet recorded
