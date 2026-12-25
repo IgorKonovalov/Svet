@@ -3,8 +3,8 @@
 > **Status:** approved, 2026-12-20
 > **Created:** 2026-12-20
 > **Milestone:** M7 and M8 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0133, ADR-0044, ADR-0107, ADR-0115, ADR-0124, ADR-0125
-> **Runs:** after Plan 0180 and Plan 0170
+> **Related ADRs:** ADR-0133, ADR-0044, ADR-0107, ADR-0115, ADR-0124, ADR-0125, ADR-0136
+> **Runs:** after Plan 0180 and Plan 0189 (`apps/editor/src/app.rs` split)
 
 ## TL;DR
 
@@ -31,7 +31,7 @@ Layer physically based volumetric fire and rising smoke plumes onto [Plan 0180](
 ### Phase 3: Live `media` protocol verb and `svet-editor` placement & Inspector controls
 - **Owner skill:** dev
 - **What:** Add the `media\tadd|move|set|remove|list` inspect verb in `apps/flythrough` (with 3D wireframe bounds preview matching `Plan 0170`'s placement bar) and wire `Fog Box`, `Smoke Plume` and `Fire Plume` placement, Hierarchy selection and Inspector sliders (`density`, `albedo`, `peak_temp_k`, `buoyancy`, `radius`, `height`, `coupled_light`) in `apps/editor`.
-- **Files touched:** `apps/flythrough/src/inspect/verbs.rs`, `apps/flythrough/src/inspect/tree.rs`, `apps/flythrough/src/inspect/tests.rs`, `apps/flythrough/src/run/placement.rs`, `apps/editor/src/ui/bottom.rs`, `apps/editor/src/ui/settings.rs`, `apps/editor/src/app.rs`, `apps/editor/tests/cpu/panel.rs`, `apps/editor/tests/gpu_editor.rs`, `docs/flythrough.md`
+- **Files touched:** `apps/flythrough/src/inspect/verbs.rs`, `apps/flythrough/src/inspect/tree.rs`, `apps/flythrough/src/inspect/tests.rs`, `apps/flythrough/src/run/placement.rs`, `apps/editor/src/ui/bottom.rs`, `apps/editor/src/ui/settings.rs`, `apps/editor/src/app/`, `apps/editor/src/app.rs` (kept `< 1,200` lines), `apps/editor/tests/cpu/panel.rs`, `apps/editor/tests/gpu_editor.rs`, `docs/flythrough.md`
 - **Done when:** In `apps/flythrough/src/inspect/tests.rs` (`< 2 s`), `media\tadd\tfire\t...`, `media\tset\t...`, `media\tlist` and `media\tremove\t...` mutate the live `Run`'s media list without reloading the world and refuse volumes past `MAX_MEDIA_VOLUMES`; in `apps/editor/tests/cpu/panel.rs` (`< 2 s`), selecting `Fire Plume` in the placement bar and dragging Inspector temperature/density sliders emits exact `media\t...` protocol commands; in `gpu_editor` (`< 25 s` on lavapipe, `#[ignore = "soak"]`; RTX per-phase), clicking in the viewport spawns a live glowing fire plume visible in `scene_texture`.
 
 ### Phase 4: Owner window on volumetric fire, smoke plumes and live editor placement
@@ -42,9 +42,9 @@ Layer physically based volumetric fire and rising smoke plumes onto [Plan 0180](
 
 ### Phase 5: Accept `ADR-0133`, bless goldens and file NFR delta readings
 - **Owner skill:** dev
-- **What:** Apply any Phase 4 blackbody/plume tuning, accept [ADR-0133](../adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md), re-bless `gpu_media` and `gpu_castle_golden` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, and file RTX 3080 (`Floor`, `Rich`) and RADV RENOIR (`Portable`) active-fire NFR readings in `docs/nfr.md` / `docs/nfr/02-frame-budget.md`.
-- **Files touched:** `docs/adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md`, `docs/adrs/README.md`, `crates/svet-render/tests/goldens/`, `apps/flythrough/tests/goldens/`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/backlog.md`, `docs/plans/logs/0181.md`
-- **Done when:** `gpu_media` and `gpu_castle_golden` pass at `0.0000 %` on lavapipe, workspace gate and `ci-cheap.mjs` (`22/22`) exit 0, and `8` simultaneous volumetric fire plumes stay within `+0.25 ms` on RTX 3080 `Floor` (`+0.45 ms` `Rich`) while holding RADV RENOIR `Portable` settled wall p50 `<= 33.3 ms`.
+- **What:** Apply any Phase 4 blackbody/plume tuning, accept `ADR-0133`, re-bless `gpu_media` and `gpu_castle_golden` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe, and file RTX 3080 (`Floor`, `Rich`) active-fire NFR readings in `docs/nfr.md` / `docs/nfr/02-frame-budget.md`.
+- **Files touched:** `docs/adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md`, `docs/adrs/README.md`, `crates/svet-render/tests/golden/`, `apps/flythrough/tests/golden/`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/backlog.md`, `docs/plans/logs/0181.md`
+- **Done when:** `gpu_media` and `gpu_castle_golden` pass at `0.0000 %` on lavapipe, workspace gate and `ci-cheap.mjs` (`22/22`) exit 0, and `8` simultaneous volumetric fire plumes stay within `+0.25 ms` on RTX 3080 `Floor` (`+0.45 ms` `Rich`).
 
 ## Data shapes
 
@@ -67,8 +67,8 @@ pub struct ThermalEmitter {
 ## Budgets
 
 - **`docs/nfr.md` §3 Memory:** `+0 B` GPU textures or buffers over [Plan 0180](0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (reuses `MediaVolume::params: [f32; 3]` and `MAX_MEDIA_VOLUMES = 32` slab).
-- **`docs/nfr.md` §2 Frame (estimates, verified at close via `PassTimer` 2-pair ABBA on RTX 3080 Laptop `Floor`/`Rich` 1080p and RADV RENOIR `Portable` 720p with `8` active fire plumes in `--source outdoor --castle --time 20:30`):**
-  - `froxel_scatter` with `8` active `THERMAL_BLACKBODY` plumes (culled per-froxel by AABB before evaluating curl noise or 3-tap self-extinction): estimated `+0.10–0.25 ms` RTX `Floor`, `+0.20–0.45 ms` RTX `Rich`, `+0.3–0.6 ms` RENOIR `Portable` (keeping `Portable <= 33.3 ms`).
+- **`docs/nfr.md` §2 Frame (estimates, verified at close via `PassTimer` 2-pair ABBA on RTX 3080 Laptop `Floor`/`Rich` 1080p with `8` active fire plumes in `--source outdoor --castle --time 20:30` under `ADR-0136`):**
+  - `froxel_scatter` with `8` active `THERMAL_BLACKBODY` plumes (culled per-froxel by AABB before evaluating curl noise or 3-tap self-extinction): estimated `+0.10–0.25 ms` RTX `Floor`, `+0.20–0.45 ms` RTX `Rich`.
 
 ## Risks & open questions
 
@@ -107,7 +107,7 @@ pub struct ThermalEmitter {
 ### Close triggers
 
 - **Public API changed:** `svet_render::MediaVolume::thermal_plume` / `THERMAL_BLACKBODY`, `svet_runtime::media::ThermalEmitter`
-- **Budget readings:** `docs/nfr.md` §2 (`froxel_scatter`, frame wall p50 with 8 active fire plumes) on RTX 3080 Laptop and RADV RENOIR
+- **Budget readings:** `docs/nfr.md` §2 (`froxel_scatter`, frame wall p50 with 8 active fire plumes) on RTX 3080 Laptop
 - **Tip check:** pending
 - **Outstanding `human` phases:** Phase 4
 

@@ -59,7 +59,7 @@ runs):**
   falling to 2.96) on `Full` bricks: at `half` 2 333.92 ns (333.25, 334.61); at `half` 6
   **917.90 ns** (915.73, 920.44). Under the 5 µs proposal.
 - **Locomotion of 64 entities a tick** (Plan 0079 Phase 4, e1894054, release):
-  `reading::the_tick_cost_at_64` (`apps/flythrough/tests/wander.rs`, 64 bodies in the room
+  `reading::the_tick_cost_at_64` (`apps/flythrough/tests/cpu/wander.rs`, 64 bodies in the room
   course, 300 ticks then 600 timed, load 4.87 falling to 2.31): walkers p50 **351.7 µs** (p99
   577.8, max 632.8); spiders p50 **1412.8 µs** (p99 1745.2, max 1849.6). In the fly-through
   (`--headless --render 1920x1080 --frames 2700 --adapter NVIDIA --entities 64 --entities-walk
@@ -77,7 +77,7 @@ runs):**
   `66C`, `live/p4-entities-64.log`):** after `SurfaceMover` scratch `Boxes` reuse, voxel-cached
   `solid_gradient`, side-wall graze/crease filtering and hoisted `Walkers::step` skip (and
   after `edc2326e`'s `MAX_MOVE_SWEEPS` slide loop, which landed after `e1894054`):
-  `reading::the_tick_cost_at_64` (`apps/flythrough/tests/wander.rs`, room course, 300 warmup +
+  `reading::the_tick_cost_at_64` (`apps/flythrough/tests/cpu/wander.rs`, room course, 300 warmup +
   600 timed): walkers p50 **322.2 µs** (p99 486.3, max 524.7); spiders p50 **3364.8 µs** (p99
   3826.4, max 4005.8). In the fly-through (`--source showcase --headless --render 1920x1080
   --frames 2700 --adapter NVIDIA --entities 64 --entities-walk on`): spiders `tick` **2761 µs**
@@ -103,3 +103,18 @@ runs):**
     **`1.2445 ms`** (`[1.2422 ms, 1.2472 ms]`, **met** `<= 1.5 ms` proposal, `-17.0 %`).
   - `step_128_sleeping` (`128` sleeping `Prop` bodies on floor, `0` active islands): median
     **`2.46 ns`** (`[2.44 ns, 2.48 ns]`, **met** `< 20 µs` proposal, `-99.99 %`).
+
+## Post-`v0.100.0` uncapped 64-spider locomotion reading (`fdafa4f8`, 2026-12-25)
+
+- **64 showcase spiders (`target/release/flythrough --source showcase --headless --render 1920x1080
+  --adapter NVIDIA --entities 64 --entities-walk on --frames 180 --profiler-dump`, release with
+  `--features profiler`, ROG Zephyrus G15 GA503QS, AMD Ryzen 9 5900HS **uncapped** at load `2.42`,
+  CPU `76 -> 75 C`, NVIDIA RTX 3080 Laptop 8 GB, exclusive perf lock, 2026-12-25):** with Plan
+  0172's widened `EntityMirror` drawing all **`64/512` spiders (`896/2048` parts, `0` over,
+  `99/32768 KiB` sparse pool, RSS `554.7 MB`)**, HUD `tick` reads **`3.254 ms`** (`3,254 µs`,
+  **confirmed miss** against the `1.5 ms` guess; targeted by
+  [Plan 0191](../plans/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)), with
+  `[main] walkers: move` p50 **`2.805 ms`** / p99 `3.832 ms`, `[main] entities: feed` p50
+  **`0.658 ms`** / p99 `0.838 ms`, `frame CPU` p50 **`4.714 ms`** / p99 `8.047 ms`, `march GPU`
+  p50 **`3.417 ms`** / p99 `3.490 ms` (`gpu:hit` `1.227 ms`), and `wall` p50 **`8.678 ms`** / p99
+  `11.846 ms`.

@@ -1,6 +1,6 @@
 # Backlog: Entities
 
-Entity AI navigation entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0082`, `0085`). Crowd rasterisation (`> 64` entities) lives in [`../backlog-archive.md`](../backlog-archive.md#hundreds-or-thousands-of-entities).
+Entity AI navigation, animation and showcase entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0082`, `0085`, `0192`). Crowd rasterisation (`> 512` entities, post-[Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)) lives in [`../backlog-archive.md`](../backlog-archive.md#hundreds-or-thousands-of-entities).
 
 ## Pathfinding over the coarse grid and the walkable map (2026-11-18, updated 2026-12-19)
 

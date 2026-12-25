@@ -61,7 +61,7 @@ protocol above. Other benches keep default-flag paired readings unless their pla
   by the owner, 2026-10-17, `main` at 7e8b3d2, taken under `F1`, with 8 voices playing:**
   callback max 0.429 ms, 128 active taps.
 - **Determinism:** `World::trace_materials` is integer and its 500-ray hash is pinned in
-  `crates/svet-world/tests/queries.rs` on both arms; nothing else in `svet-audio` is
+  `crates/svet-world/tests/cpu/queries.rs` on both arms; nothing else in `svet-audio` is
   deterministic by contract (§6).
 - **Plan 0020 (the late tail, sixteen direction buses, the room fan, gliding taps; closed
   2026-10-21, v0.24.0).** Proposals: mixer block, 32 HRTF voices, static at most 0.6 ms and
@@ -114,3 +114,17 @@ protocol above. Other benches keep default-flag paired readings unless their pla
     (`-28.0% / 1.41x faster`; under 1.0 ms proposal).
   - An uncapped quiet-box re-read is owed once the 3.30 GHz CPU cap is lifted. Full figures:
     [Plan 0150's readings log](../plans/logs/0150.md).
+- **Post-`v0.100.0` uncapped 32-voice HRTF mixer reading (`fdafa4f8`, 2026-12-25):** `cargo bench
+  -p svet-audio --bench mixer -- --quick "32 HRTF voices"`, default release build, ROG Zephyrus G15
+  GA503QS, AMD Ryzen 9 5900HS **uncapped** (exclusive perf lock, 1-minute load `2.37 -> 2.42`, CPU
+  `59 -> 76 C`):
+  - Listener still (static, 32 voices, LP + 16 taps, 16 buses, tail): **`0.2594 ms`** (`259.38 µs`,
+    95 % CI `[258.05, 264.69] µs`, **met** `<= 0.600 ms`, 2.3x under budget; tail clear median
+    `0.2627 ms` vs steady `0.2641 ms`).
+  - Listener still + direct delay: **`0.4570 ms`** (`456.96 µs`, `[452.11, 458.18] µs`).
+  - Listener turning (all 32 voices crossfade): **`0.4293 ms`** (`429.31 µs`, 95 % CI
+    `[427.01, 438.53] µs`, **met** `<= 1.000 ms`, 2.3x under budget).
+  - Listener turning + direct delay: **`0.6192 ms`** (`619.23 µs`, `[614.74, 620.35] µs`).
+  - Audio RAM printed: `pack 3,194,204 B; delay line 116,224 B/voice (7,438,336 B for 64-voice
+    pool); buses 24,512 B; tap slots 128 B/voice (8,192 B); tail lines 5,425,152 B (two networks);
+    pre-delay line 39,424 B`.

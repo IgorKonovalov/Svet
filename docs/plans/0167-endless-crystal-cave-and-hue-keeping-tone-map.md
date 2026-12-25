@@ -22,14 +22,14 @@ Today `--source cave` streams infinitely with only orange ore veins, while the s
 ### Phase 1: Streamed 7-hue `--source crystals` scene, flight path and emitter stress reading
 - **Owner skill:** dev
 - **What:** Add `--source crystals` in `apps/flythrough` (streaming wide caverns populated with seeded seven-hue emissive crystal clusters and a deterministic air-checked camera path) and log `BakeQueue` drain, `lights.rs` range churn and frame timings in `docs/plans/logs/0167.md`.
-- **Files touched:** `apps/flythrough/src/scene.rs`, `apps/flythrough/src/cave.rs` (or `crystals.rs`), `apps/flythrough/src/path.rs`, `apps/flythrough/src/cli/parse.rs`, `apps/flythrough/tests/determinism.rs`, `apps/flythrough/tests/path.rs`, `docs/plans/logs/0167.md`
-- **Done when:** `crystals` chunk generation is integer-only and deterministic (`determinism.rs` and `check-determinism.mjs`, `< 2 s`), its camera path flies 100% in air (`tests/path.rs`, `< 2 s`), and `docs/plans/logs/0167.md` records RTX 3080 and RADV RENOIR emitter counts, `light place` p99, bake drain rate and GPU pass times (`+0` CLI flags).
+- **Files touched:** `apps/flythrough/src/{scene.rs,setup.rs}`, `apps/flythrough/src/cave.rs` (or `crystals.rs`), `apps/flythrough/src/path/`, `apps/flythrough/src/cli/{run_mode,parse}.rs`, `apps/flythrough/tests/cpu/{determinism,path}.rs`, `docs/plans/logs/0167.md`
+- **Done when:** `crystals` chunk generation is integer-only and deterministic (`tests/cpu/determinism.rs` and `check-determinism.mjs`, `< 2 s`), its camera path flies 100% in air (`tests/cpu/path.rs`, `< 2 s`), and `docs/plans/logs/0167.md` records RTX 3080 emitter counts, `light place` p99, bake drain rate and GPU pass times (`+0` CLI flags, `setup.rs < 1,200` lines).
 
 ### Phase 2: Hue-keeping tone-map shoulder trial arm
 - **Owner skill:** dev
-- **What:** Implement a hue-preserving high-luminance shoulder operator alongside the current per-channel tone curve in `svet-render`'s display tone-map shader, verifying chroma angle preservation on overlapping `600`-intensity coloured point lights and multi-hue crystal clusters.
-- **Files touched:** `crates/svet-render/src/shaders/composite.wgsl`, `crates/svet-render/src/shaders/fsr2/`, `crates/svet-render/tests/gpu_color.rs`, `docs/plans/logs/0167.md`
-- **Done when:** `gpu_color` (`< 5 s` on lavapipe) verifies monotonic luminance mapping and `< 5` degrees hue-angle skew across `0.1x..32x` exposure on primary and secondary RGB mixes while keeping neutral greys achromatic (`R == G == B`), and contact sheets comparing current vs hue-keeping tone mapping on `crystals`, `showcase` (`hall`), `cave` (`ore_beacon`) and `ruins` (`09:00`, `17:30`) are logged.
+- **What:** Implement a hue-preserving high-luminance shoulder operator identically in `composite.wgsl::display` and `fsr2/tone.wgsl` alongside the current per-channel tone curve, verifying chroma angle preservation on overlapping `600`-intensity coloured point lights and multi-hue crystal clusters.
+- **Files touched:** `crates/svet-render/src/shaders/composite.wgsl`, `crates/svet-render/src/shaders/fsr2/tone.wgsl`, `crates/svet-render/tests/gpu_color.rs`, `docs/plans/logs/0167.md`
+- **Done when:** `gpu_color` (`< 5 s` on lavapipe) verifies monotonic luminance mapping, `< 5` degrees hue-angle skew across `0.1x..32x` exposure on primary and secondary RGB mixes, neutral-grey invariance (`R == G == B`), and `<= 1` LSB parity between `UpscalerChoice::Fsr2` (`fsr2/tone.wgsl`) and `Off` (`composite.wgsl::display`); contact sheets comparing current vs hue-keeping tone mapping on `crystals`, `showcase` (`hall`), `cave` (`ore_beacon`) and `ruins` (`09:00`, `17:30`) are logged.
 
 ### Phase 3: Owner window on `--source crystals` and hue-keeping tone map
 - **Owner skill:** human
@@ -40,8 +40,8 @@ Today `--source cave` streams infinitely with only orange ore veins, while the s
 ### Phase 4: Lock picked tone map, remove losing arm and re-bless goldens
 - **Owner skill:** dev
 - **What:** Make the Phase 3 tone-map pick the sole shipped operator (zero permanent tone-map knob), re-bless affected lavapipe goldens (`gpu_golden`, `gpu_bloom_golden`, `crystals_golden`), and record NFR §2 readings.
-- **Files touched:** `crates/svet-render/src/shaders/`, `crates/svet-render/tests/goldens/`, `apps/flythrough/tests/goldens/`, `docs/flythrough.md`, `docs/nfr.md`, `docs/plans/logs/0167.md`
-- **Done when:** Only one tone-map path remains (`check-budgets.mjs` `+0` knobs); all lavapipe `gate` and `gpu_bloom_golden` tests pass; and RTX 3080 / RADV RENOIR `--source crystals` stress figures are recorded in `docs/nfr.md` §2.
+- **Files touched:** `crates/svet-render/src/shaders/`, `crates/svet-render/tests/golden/`, `apps/flythrough/tests/golden/`, `docs/flythrough.md`, `docs/nfr.md`, `docs/plans/logs/0167.md`
+- **Done when:** Only one tone-map path remains (`check-budgets.mjs` `+0` knobs); all lavapipe `gate` and `gpu_bloom_golden` tests pass (`ci-cheap.mjs` `22/22`); and RTX 3080 `--source crystals` stress figures are recorded in `docs/nfr.md` §2.
 
 ## Data shapes
 
@@ -49,7 +49,7 @@ No public `crates/*` structs change; `flythrough`'s `Source` enum gains `Crystal
 
 ## Budgets
 
-- **`docs/nfr.md` §2 Upscale/tone/post (`<= 3.0 ms` RTX Floor) & `light place` p99 (`<= 2.0 ms`):** Hue-keeping shoulder arithmetic adds `<= 8` FMA/ALU ops per output pixel (`~0.00 ms` measurable delta on RTX/RENOIR), while `--source crystals` stress-tests Plan 0151's 1D sliding-window emitter-range eviction under dense 7-hue emitters.
+- **`docs/nfr.md` §2 Upscale/tone/post (`<= 3.0 ms` RTX Floor) & `light place` p99 (`<= 2.0 ms`):** Hue-keeping shoulder arithmetic adds `<= 8` FMA/ALU ops per output pixel (`~0.00 ms` measurable delta on RTX 3080), while `--source crystals` stress-tests Plan 0151's 1D sliding-window emitter-range eviction under dense 7-hue emitters.
 
 ## Risks & open questions
 
@@ -84,7 +84,7 @@ No public `crates/*` structs change; `flythrough`'s `Source` enum gains `Crystal
 ### Close triggers
 
 - **Public API changed:** none in `crates/*` (`flythrough --source crystals`)
-- **Budget readings:** `docs/nfr.md` §2 `--source crystals` emitter stress and tone-map ABBA readings on RTX 3080 and RADV RENOIR
+- **Budget readings:** `docs/nfr.md` §2 `--source crystals` emitter stress and tone-map ABBA readings on RTX 3080 Laptop
 - **Tip check:** pending
 - **Outstanding `human` phases:** Phase 3
 

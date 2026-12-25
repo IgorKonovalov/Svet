@@ -27,13 +27,13 @@ We represent fine near-camera vegetation solely in `svet-render` as a cosmetic, 
 
 ### Negative
 - **VRAM reservation (`docs/nfr.md` §3):** Reserves `1 MiB` directory + `~16–24 MiB` sub-brick pool + `64 KiB` entity-push field (`<= 26 MiB` total, within §3's `1.5 GB` misc VRAM budget).
-- **Hit-pass divergence (`docs/nfr.md` §2):** Grazing rays through dense meadows or vined canopies execute extra fine DDA steps inside `R`, measured on RTX 3080 (`Floor` & `Rich`) and RADV RENOIR (`Portable`, where `R` can narrow or turn off if needed).
+- **Hit-pass divergence (`docs/nfr.md` §2):** Grazing rays through dense meadows or vined canopies execute extra fine DDA steps inside `R`, measured on RTX 3080 (`Floor` & `Rich` under [ADR-0136](0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md)).
 - **Cosmetic only:** Individual grass blades cannot be harvested or burned per blade without carving or replacing the underlying `10 cm` host voxel.
 
 ## Alternatives considered
 
 ### Alternative A: Stateless on-the-fly procedural sub-step hashing inside `hit.wgsl` (`+0 MB` VRAM)
-Evaluate blade and wind hashes on every `2.5–5 cm` ray step above grass faces with no sub-brick pool. Rejected because grazing rays re-run hash and wind math dozens of times per pixel on every frame (penalizing RADV RENOIR ALU) and 2.5D column functions do not generalize cleanly to 3D overhanging leaf clusters and vines.
+Evaluate blade and wind hashes on every `2.5–5 cm` ray step above grass faces with no sub-brick pool. Rejected because grazing rays re-run hash and wind math dozens of times per pixel on every frame and 2.5D column functions do not generalize cleanly to 3D overhanging leaf clusters and vines.
 
 ### Alternative B: `10 cm` world-voxel columns in `svet-world` with a `PASSABLE` material flag
 Grow `2–6` voxel columns in `svet-world`'s decoration pass and teach `svet-sim`, `WalkableMap` and `svet-audio` to ignore `PASSABLE` voxels. Rejected by the owner (2026-12-19) because `10 cm`-wide blades and `10 cm`-cube flowers read too blocky at arm's length and pay world generation, mirror upload and query branching costs everywhere.

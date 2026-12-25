@@ -3,7 +3,7 @@
 > **Status:** approved, 2026-12-19
 > **Created:** 2026-12-03
 > **Milestone:** M10 in `docs/roadmap.md`
-> **Related ADRs:** ADR-0129, ADR-0013, ADR-0076, ADR-0090, ADR-0101
+> **Related ADRs:** ADR-0129, ADR-0013, ADR-0076, ADR-0090, ADR-0101, ADR-0136
 > **Runs:** after Look Polish (`0153`–`0157`) and Plan 0158, ahead of Plan 0174
 
 ## TL;DR
@@ -18,19 +18,19 @@ Plan 0081's face-local drawn blades clipped at every step edge, while `10 cm` wo
 
 ### Phase 1: Toroidal sub-voxel ring spike — `5 cm` (`2x`) vs `2.5 cm` (`4x`) meadow
 - **Owner skill:** dev
-- **What:** Build the `64^3`-brick toroidal directory, fixed-budget sub-brick pool, lazy GPU fill/dig-clear pass, `[R - 2 m, R]` height taper and inline bitmask DDA in `svet-render` behind `--grass off|5cm|2.5cm` at `--spawn meadow`, logging RTX/RENOIR timings, VRAM and stillness tables in `docs/plans/logs/0127.md`.
-- **Files touched:** `crates/svet-render/src/subvoxel/`, `crates/svet-render/src/shaders/subvoxel_fill.wgsl`, `crates/svet-render/src/shaders/subvoxel_walk.wgsl`, `crates/svet-render/src/shaders/hit.wgsl`, `crates/svet-render/src/settings/`, `crates/svet-render/src/frame/`, `apps/flythrough/src/outdoor.rs`, `apps/flythrough/src/cli/`, `docs/plans/logs/0127.md`
-- **Done when:** CPU reference tests (`< 1 s`) pin brick-coordinate invariance across camera moves and edit-box slot clearing; `--grass off|5cm|2.5cm` displays its active arm in the HUD banner; and `docs/plans/logs/0127.md` records quiet RTX (`Floor`/`Rich` 1080p) and RENOIR (`Portable` 720p) `gpu:hit` timings, pool live/reserved bytes, 120-frame FSR 2 rest-change shares and 2 m / 10 m / 20 m stills (exploration: no pre-window pick bar).
+- **What:** Build the `64^3`-brick toroidal directory, fixed-budget sub-brick pool, lazy GPU fill/dig-clear pass, `[R - 2 m, R]` height taper and inline bitmask DDA in `svet-render` behind `--grass off|5cm|2.5cm` at `--spawn meadow`, logging RTX 3080 timings, VRAM and stillness tables in `docs/plans/logs/0127.md`.
+- **Files touched:** `crates/svet-render/src/subvoxel/`, `crates/svet-render/src/shaders/subvoxel_fill.wgsl`, `crates/svet-render/src/shaders/subvoxel_walk.wgsl`, `crates/svet-render/src/shaders/hit.wgsl`, `crates/svet-render/src/settings.rs`, `crates/svet-render/src/settings/`, `crates/svet-render/src/frame/`, `apps/flythrough/src/outdoor.rs`, `apps/flythrough/src/{cli/,toggles/,hud/modes/}`, `docs/plans/logs/0127.md`
+- **Done when:** CPU reference tests (`< 1 s`) pin brick-coordinate invariance across camera moves and edit-box slot clearing; `--grass off|5cm|2.5cm` displays its active arm in the HUD banner (`settings.rs` and `toggles.rs` kept `< 1,200` lines via submodules); and `docs/plans/logs/0127.md` records quiet RTX 3080 (`Floor`/`Rich` 1080p) `gpu:hit` timings, pool live/reserved bytes, 120-frame FSR 2 rest-change shares and 2 m / 10 m / 20 m stills (exploration: no pre-window pick bar).
 
 ### Phase 2: Owner window — `5 cm` vs `2.5 cm` grain and ring radius
 - **Owner skill:** human
-- **What:** Fly `--spawn meadow` on hills and `--source ruins` on Linux toggling `--grass 5cm` and `--grass 2.5cm` live alongside the Phase 1 readings sheet, picking the sub-voxel grain, default ring radius `R`, and `Portable` profile default.
+- **What:** Fly `--spawn meadow` on hills and `--source ruins` on Linux toggling `--grass 5cm` and `--grass 2.5cm` live alongside the Phase 1 readings sheet, picking the sub-voxel grain, default ring radius `R`, and `Profile::Portable` data-preset value.
 - **Files touched:** `docs/plans/logs/0127.md`
 - **Done when:** The owner's grain, radius and profile picks are recorded in `docs/plans/logs/0127.md`.
 
 ### Phase 3: Delete unpicked grain, add patch variety and five-hue wildflowers
 - **Owner skill:** dev
-- **What:** Remove the unpicked grain arm, add seeded patch-density/bare-ground noise, `2–3` grass hues per patch and `5`-hue wildflower stalks driven by `ADR-0101` region kinds on hills and `ruins`, and log updated `Floor`/`Rich`/`Portable` readings in `docs/plans/logs/0127.md`.
+- **What:** Remove the unpicked grain arm, add seeded patch-density/bare-ground noise, `2–3` grass hues per patch and `5`-hue wildflower stalks driven by `ADR-0101` region kinds on hills and `ruins`, and log updated RTX `Floor`/`Rich` readings in `docs/plans/logs/0127.md`.
 - **Files touched:** `crates/svet-render/src/subvoxel/`, `crates/svet-render/src/shaders/subvoxel_fill.wgsl`, `crates/svet-render/src/shaders/subvoxel_walk.wgsl`, `apps/flythrough/src/outdoor.rs`, `apps/ruins/src/`, `docs/plans/logs/0127.md`
 - **Done when:** Only the picked grain remains in `svet-render`; CPU hash tests pin flower/patch variety determinism (`< 1 s`); `the_rich_profile_differs_from_floor_only_in_its_listed_fields` passes; and hills + `ruins` readings are logged (exploration).
 
@@ -49,8 +49,8 @@ Plan 0081's face-local drawn blades clipped at every step edge, while `10 cm` wo
 ### Phase 6: Lavapipe goldens, stillness & dig-clear gates, and NFR §2/§3 readings
 - **Owner skill:** dev
 - **What:** Apply Phase 5 defaults, accept `ADR-0129` (marking `ADR-0063` superseded), bless `meadow.png` (`wind = 0`) and `meadow_flowers_rich.png` on lavapipe, add `gpu_subvoxel_grass` stillness and dig-clear tests, and file NFR §2/§3 readings and `flythrough.md` flags.
-- **Files touched:** `crates/svet-render/tests/gpu_subvoxel_grass.rs`, `apps/flythrough/tests/gpu_outdoor_golden.rs`, `apps/flythrough/tests/goldens/`, `docs/adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md`, `docs/adrs/0063-surface-detail-is-a-procedural-shell-marched-at-the-hit-described-per-material-on-the-render-side.md`, `docs/adrs/README.md`, `docs/flythrough.md`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/plans/logs/0127.md`
-- **Done when:** In `gpu_subvoxel_grass` (`< 8 s` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe), `wind = 0` with `FSR 2` off produces `0` changed pixels across 16 frames and carving a grass floor brick removes all sub-voxels above it on the dig frame; `meadow.png` and `meadow_flowers_rich.png` pass on lavapipe; NFR §2/§3 readings on RTX 3080 and RADV RENOIR are filed; and `gate` + `ci-cheap.mjs` exit 0.
+- **Files touched:** `crates/svet-render/tests/gpu_subvoxel_grass.rs`, `apps/flythrough/tests/gpu_outdoor_golden.rs`, `apps/flythrough/tests/golden/`, `docs/adrs/0129-near-camera-sub-voxel-vegetation-is-a-cosmetic-toroidal-gpu-sub-brick-pool-marched-with-ray-shear-wind.md`, `docs/adrs/0063-surface-detail-is-a-procedural-shell-marched-at-the-hit-described-per-material-on-the-render-side.md`, `docs/adrs/README.md`, `docs/flythrough.md`, `docs/nfr.md`, `docs/nfr/02-frame-budget.md`, `docs/nfr/03-memory.md`, `docs/plans/logs/0127.md`
+- **Done when:** In `gpu_subvoxel_grass` (`< 8 s` on `SVET_REQUIRE_SOFTWARE_ADAPTER=1` lavapipe), `wind = 0` with `FSR 2` off produces `0` changed pixels across 16 frames and carving a grass floor brick removes all sub-voxels above it on the dig frame; `meadow.png` and `meadow_flowers_rich.png` pass on lavapipe; NFR §2/§3 readings on RTX 3080 Laptop are filed; and `gate` + `ci-cheap.mjs` (`22/22`) exit 0.
 
 ## Data shapes
 
@@ -67,13 +67,13 @@ pub struct Wind {
 
 ## Budgets
 
-- **`docs/nfr.md` §2 Primary rays (`<= 3.0 ms` Floor `hit + far raster`) & Rich forms (`<= 6.0 ms` Rich):** Measured via quiet RTX 3080 ABBA (`Floor` & `Rich` 1080p) and RADV RENOIR (`Portable` 720p) on `meadow`, `outdoor` forest and `ruins`.
+- **`docs/nfr.md` §2 Primary rays (`<= 3.0 ms` Floor `hit + far raster`) & Rich forms (`<= 6.0 ms` Rich):** Measured via quiet RTX 3080 ABBA (`Floor` & `Rich` 1080p under `ADR-0136`) on `meadow`, `outdoor` forest and `ruins`.
 - **`docs/nfr.md` §3 Memory (`<= 1.5 GB` misc VRAM, `+0 B` world RAM/VRAM):** Fixed up-front reservation `<= 26 MiB` (`1 MiB` `64^3` toroidal directory + `<= 24 MiB` sub-brick pool + `64 KiB` entity-push texture), never reallocating in the frame (`ADR-0013`).
 - **`docs/nfr.md` §5 Streaming & §6 Determinism:** `0.00 ms` chunk generation impact and `0` world hash changes (`svet-world` untouched).
 
 ## Risks & open questions
 
-- **`4x` (`2.5 cm`) pool density and RENOIR grazing march cost:** At `4x`, a `32^3` sub-brick holds `8x` the cells of `2x` (`16^3`); `4^3` macro-occupancy masks skip empty upper air in one `u64` read, and Phase 1 measures both grains directly on RADV RENOIR before Phase 2 picks.
+- **`4x` (`2.5 cm`) pool density and grazing march cost:** At `4x`, a `32^3` sub-brick holds `8x` the cells of `2x` (`16^3`); `4^3` macro-occupancy masks skip empty upper air in one `u64` read, and Phase 1 measures both grains directly on RTX 3080 (`Floor` & `Rich`) before Phase 2 picks.
 - **Distance-ring seam at `R`:** Tapering blade height smoothly to `0` across `[R - 2 m, R]` while matching blade base hues to the underlying `hit_albedo` colour layer avoids a hard ring boundary (`ADR-0076` rule 3).
 
 ## What this plan does NOT do
@@ -109,7 +109,7 @@ pub struct Wind {
 ### Close triggers
 
 - **Public API changed:** `svet_render::settings::{Grass, Wind}` fields on `RenderSettings`
-- **Budget readings:** `docs/nfr.md` §2 `gpu:hit` / Rich forms and §3 misc VRAM on RTX 3080 Laptop and RADV RENOIR
+- **Budget readings:** `docs/nfr.md` §2 `gpu:hit` / Rich forms and §3 misc VRAM on RTX 3080 Laptop
 - **Tip check:** pending
 - **Outstanding `human` phases:** Phase 2, Phase 5
 

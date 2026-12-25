@@ -126,6 +126,12 @@ castle written as a `.vox` and placed by `--vox-op` on the first tick) both hold
 1 to 2 jobs with 2964 reach-bound chunks waiting to the end, so neither reaches an empty
 queue to time (`docs/plans/logs/0083.md`, Phase 8).
 
+**Live `.vox` import and runtime material append (Plan 0170, ADR-0125; `2013c007`, ROG Zephyrus G15
+GA503QS, RTX 3080 Laptop 8 GB, debug build, 2026-12-20; [`docs/plans/logs/0170.md`](../plans/logs/0170.md)):**
+`import\t<path>` parses the `.vox`, appends `+2` new palette/MATL rows into the pre-allocated
+`4096`-row material slab and selects the 3D ghost in **`1.44 ms`**; stamping a `1.2 m` imported
+model plus `GpuWorld::sync` and 4 frames completes in **`96.76 ms`** (debug build).
+
 ## Replay throughput
 
 **Reading (dev reference, AMD Ryzen 9 5900HS, Plan
@@ -369,6 +375,15 @@ radius 5, `dig_depth::reading::dig_depth` and Phase 7c2's two asserting readings
   on this tree; the dig frame's wait above is one binary against another, loaded. Owed on a
   quiet machine (the same backlog entry).
 
+**Whole-dig ring-1 split and neighbour-parity `--dig-at` re-read (Plan 0165, `c86e9a1a`, 2026-12-20;
+[`docs/plans/logs/0165.md`](../plans/logs/0165.md)).** ROG Zephyrus G15 GA503QS (Ryzen 9 5900HS
+CPU-capped `3301/4683 MHz`, RTX 3080 Laptop 8 GB driver `615.78.08`, Floor 1080p, forest `15:00`,
+12 digs via `--dig-at`, exclusive perf lock, load `2.23 -> 3.57`, loaded: indicative): bake-thread
+`on` `less rest` p50 **`12.874 ms`** (while in view waits) and **`13.606 ms`** (after) vs lockstep
+`call` **`21.374 / 18.349 ms`** (**met**); rings 1+2 settle **`241 / 138 ms`** (`on`) vs
+`226.5 / 179.5 ms` (`off`), steady wall `7.57 ms` (`on`), round trip p50/p99/max `1/1/1` frames,
+`pool_full 0`, `unfaded 0`.
+
 ## Collapse cost
 
 The proposals (Plan 0009, then Plan 0022 and ADR-0016) stand as the budgets; every reading below
@@ -402,7 +417,7 @@ budgets.
 
 ## Log entry sizes
 
-An entry's size is the wire format's (ADR-0014), asserted in `crates/svet-world/tests/log.rs`;
+An entry's size is the wire format's (ADR-0014), asserted in `crates/svet-world/tests/cpu/log.rs`;
 the figures as recorded at Plans 0007, 0018 and 0022, moved here from `nfr.md` on 2026-12-01.
 
 **Logs (Plan 0007, Plan 0018):** an op log entry is 47 bytes for a sphere carve (65 for a box
@@ -416,7 +431,7 @@ per prefab its stamps name an 8-byte id and its content (`12 + 2n` bytes for `n`
 8 per 64 voxels of mask: 8 716 for the 16³ vault), once per prefab however often it is
 stamped. A falling region re-sends its cells every tick it drops (129 bytes a tick for a
 9-cell slab, 131 as kind 5), and a fall that crushed anything adds one kind-6 pile entry at
-its end. All asserted in `crates/svet-world/tests/log.rs`.
+its end. All asserted in `crates/svet-world/tests/cpu/log.rs`.
 
 ## Parameter range
 

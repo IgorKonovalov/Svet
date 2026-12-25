@@ -37,6 +37,11 @@ engine meets the senses, and the conversion is one number the world carries:
   are given.
 - **The mixer's argument:** `Mixer::new` and `Mixer::panning` run on the audio device and hold
   no world, so they take `meters_per_voxel`: pass `world.voxel_size()`.
+- **Metric movement and probe helpers:** `svet_sim::ControllerSettings::for_voxel_size`,
+  `svet_sim::SurfaceSettings::for_voxel_size` and
+  `svet_render::ProbeVolume::{default_spacing_for, default_lamp_reach_for}` scale the default
+  `0.1 m` character dimensions, crawl reaches and probe distances to any world's
+  `voxel_size()` (such as `0.05 m` architectural worlds, ADR-0131).
 
 ## World and edits
 
@@ -141,9 +146,18 @@ What the game asks, in one line each:
   events. Nothing subscribes; the game reads what the call returned.
 - **The coarse cell is 0.8 m.** One `CoarseCell` per 8-voxel brick (`solid` count and
   `dominant` material), 8 voxels of 0.1 m. The game's noise model and navigation read it.
-- **Collapse is a query and an op.** `find_unsupported` names the regions an edit left
-  unanchored; `Op::Drop`, `Op::Remove` and `Op::Pile` decide what becomes of them. No physics
-  writes to the world.
+- **Collapse and rigid bodies are queries and logged ops.** `find_unsupported` (and
+  `find_unsupported_or_disconnected_with_stats`) names the regions an edit left unanchored;
+  `Op::Drop`, `Op::Remove` and `Op::Pile` move or clear them on the voxel grid, while
+  `svet-physics` (`BodyWorld`, `Server::with_dynamics`, ADR-0127) detaches unsupported pieces
+  into deterministic fixed-point compound rigid bodies (`Op::Detach`), settles sleeping
+  `BodyKind::Debris` back into world bricks via a 128-body LRU (`Op::Settle`), and keeps
+  off-grid `BodyKind::Prop` bodies live with proxy occupancy (`CoarseGrid::set_proxy_cells`,
+  `svet_sim::sweep_with_occupancy`, `svet_audio::occlusion_with`).
+- **Liquids flood deterministically on carve.** Rows carrying `MaterialFlags::LIQUID` (paired
+  with `TRANSLUCENT`, ADR-0029) are displaced by solid `Mode::Fill` edits, flood adjacent
+  `Mode::Carve` cavities up to their surface (`MAX_HYDROSTATIC_FLOOD`), and grade depth tints
+  through `WorldSource::water_tint` / `World::set_water_tint`.
 - **Seeds are explicit.** The engine owns no unseeded randomness. `svet_world::hash` has the
   integer hashes and `SplitMix64` the engine's own generation uses.
 
@@ -152,10 +166,13 @@ What the game asks, in one line each:
 `World::into_writer` moves a world behind an `Arc` and returns its two writers, one of each,
 neither `Clone`; everything else holds the `Arc<World>` and reads:
 
-- **`WorldWriter`: the voxels.** `apply`, `stamp`, the collapse ops (`drop_region`,
-  `remove_region`, `pile_rubble`) and `replay` take `&mut self`; `Op::apply` takes the writer. A
-  game hands it to its `Server` (`Server::new` takes it), which applies every `Op` at its tick
-  and logs it, so the op log replays it. `Client::owned` makes its own.
+- **`WorldWriter`: the voxels and runtime materials.** `apply`, `stamp`,
+  `append_materials` (appending runtime `.vox` rows up to `MAX_MATERIALS = 4096`, ADR-0125),
+  the collapse ops (`drop_region`, `remove_region`, `pile_rubble`) and `replay` /
+  `replay_file` / `replay_with_dynamics` take `&mut self`; `Op::apply` takes the writer. A
+  game hands it to its `Server` (`Server::new` or `Server::with_dynamics` takes it), which
+  applies every `Op` at its tick and logs it, so the op log replays it. `Client::owned` makes
+  its own.
 - **`Residency`: which chunks are resident.** `Streamer::poll` inserts the chunks its workers
   built and demotes and evicts the far ones through it; `wait_idle` blocks until its queue
   drains (tests, startup).
@@ -302,6 +319,11 @@ What the game asks:
   [Who writes the world](#who-writes-the-world).
 - **Air between the eye and a hit.** `RenderSettings::aerial` is on in every profile and off
   on a bare `Frame`; `Sky::haze` and `Sky::mist` are its media.
+- **Optical liquids.** `Material::liquid` configures `LiquidOptics` on `LIQUID | TRANSLUCENT`
+  rows, `Frame::set_liquid` (`LiquidParams::wind_waves`) drives metric Gerstner wave normals,
+  refraction and underwater Beer-Lambert / Snell's-window optics, and
+  `RenderSettings::water_reflection` selects dielectric Fresnel reflection (`Sky`,
+  `CoarseTrace`, `FullTrace`, ADR-0029); dry worlds allocate `+0 B` of liquid targets.
 - **Night sky.** `Frame::set_night`, `set_star_catalog` (`StarCatalog::earth`, `generate`,
   `from_stars`), `set_sky_bodies` and `set_night_tint` add flux-conserving stars, procedural
   Milky Way, phased moon with maria, sky bodies, airglow into `E_sky` and a luminance-preserving
