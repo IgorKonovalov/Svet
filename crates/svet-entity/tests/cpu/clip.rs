@@ -240,6 +240,60 @@ fn playback_ticks_are_integer() {
     assert_eq!(p.pose(&m, &Pose::rest(&m), 110).parts.len(), 2);
 }
 
+/// Plan 0085 Phase 1: `Playback::ended` is true at and after a one-shot clip's end and false
+/// before it, with custom start tick and rate, and always false on looped clips.
+#[test]
+fn playback_ended_holds_for_one_shot_and_never_for_loops() {
+    let m = model();
+    let keys = vec![
+        key(0, [0; 3], Quat::IDENTITY),
+        key(36, [0, 0, -256], Quat::IDENTITY),
+    ];
+    let once = Arc::new(clip(&m, 36, false, keys.clone()));
+    let looped = Arc::new(clip(&m, 36, true, keys));
+
+    let p_once = Playback {
+        clip: once.clone(),
+        start_tick: 0,
+        rate: 256,
+    };
+    assert!(!p_once.ended(0));
+    assert!(!p_once.ended(35));
+    assert!(p_once.ended(36));
+    assert!(p_once.ended(100));
+
+    // Non-zero start_tick and half-speed rate (128 = 0.5 clip ticks per consumer tick):
+    // reaches clip tick 36 at consumer tick 10 + 72 = 82.
+    let p_slow = Playback {
+        clip: once.clone(),
+        start_tick: 10,
+        rate: 128,
+    };
+    assert!(!p_slow.ended(5));
+    assert!(!p_slow.ended(10));
+    assert!(!p_slow.ended(81));
+    assert!(p_slow.ended(82));
+    assert!(p_slow.ended(200));
+
+    // Paused one-shot (rate == 0) never ends.
+    let p_paused = Playback {
+        clip: once,
+        start_tick: 0,
+        rate: 0,
+    };
+    assert!(!p_paused.ended(1_000_000));
+
+    // Looped clip never ends at any tick.
+    let p_loop = Playback {
+        clip: looped,
+        start_tick: 0,
+        rate: 256,
+    };
+    assert!(!p_loop.ended(0));
+    assert!(!p_loop.ended(36));
+    assert!(!p_loop.ended(1_000_000));
+}
+
 /// Two clips for the fade tests: `a` slides part 1 ten voxels along x over 40 ticks; `b` holds
 /// it a quarter turn about z, four voxels along y, sliding one voxel along z over 40 ticks.
 fn two_clips(m: &Model) -> (Arc<Clip>, Arc<Clip>) {

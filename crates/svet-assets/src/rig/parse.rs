@@ -6,8 +6,8 @@ use std::fmt::Write as _;
 use svet_entity::{Quat, SCALE_MAX, SCALE_MIN, SCALE_ONE};
 
 use super::{
-    Axis, DEFAULT_RATE, Line, MAX_DEGREES, Rig, RigBodyLine, RigClip, RigError, RigKey,
-    RigMaterial, RigPart, VoxSource, err, key_rotation,
+    Axis, DEFAULT_RATE, Line, MAX_DEGREES, Rig, RigBodyLine, RigClip, RigError, RigHide, RigKey,
+    RigMaterial, RigPart, RigRemap, RigSwap, RigVariant, VoxSource, err, key_rotation,
 };
 
 /// A length token: a decimal that is a whole multiple of 1/256, as 1/256 units.
@@ -335,16 +335,210 @@ fn parse_body(t: &mut Toks<'_>) -> Result<RigBodyLine, RigError> {
     })
 }
 
+fn parse_swap(t: &mut Toks<'_>) -> Result<RigSwap, RigError> {
+    let line = t.line;
+    let part = name(line, t.next("a part name")?)?;
+    let (mut source, mut pivot) = (None, None);
+    while let Some(kw) = t.opt() {
+        let dup = |seen: bool| {
+            if seen {
+                Err(err(line, format!("`{kw}` given twice")))
+            } else {
+                Ok(())
+            }
+        };
+        match kw {
+            "node" => {
+                dup(source.is_some())?;
+                source = Some(VoxSource::Node(name(line, t.next("a node name")?)?));
+            }
+            "model" => {
+                dup(source.is_some())?;
+                let tok = t.next("a model index")?;
+                source = Some(VoxSource::Model(count(line, tok, "a model index")?));
+            }
+            "pivot" => {
+                dup(pivot.is_some())?;
+                pivot = Some(t.lengths("three lengths")?);
+            }
+            _ => return Err(err(line, format!("unknown swap keyword `{kw}`"))),
+        }
+    }
+    let source = source.ok_or_else(|| {
+        err(
+            line,
+            format!("swap `{part}` names neither a `node` nor a `model`"),
+        )
+    })?;
+    Ok(RigSwap {
+        part,
+        source,
+        pivot,
+        line: Line(line),
+    })
+}
+
+fn parse_clip(t: &mut Toks<'_>, clips: &[RigClip]) -> Result<RigClip, RigError> {
+    let line = t.line;
+    let clip_name = name(line, t.next("a clip name")?)?;
+    if clips.iter().any(|c| c.name == clip_name) {
+        return Err(err(line, format!("clip `{clip_name}` declared twice")));
+    }
+    let kw = t.next("`ticks`")?;
+    if kw != "ticks" {
+        return Err(err(line, format!("expected `ticks`, found `{kw}`")));
+    }
+    let tok = t.next("a length in ticks")?;
+    let ticks: u32 = count(line, tok, "a length in ticks")?;
+    if ticks == 0 {
+        return Err(err(line, "`ticks 0`: a clip is at least one tick"));
+    }
+    let mut looped = false;
+    let mut stride = None;
+    while let Some(tok) = t.opt() {
+        match tok {
+            "loop" if !looped && stride.is_none() => looped = true,
+            "stride" if stride.is_none() => {
+                stride = Some(non_negative(line, t.next("a stride")?)?);
+            }
+            _ => return Err(err(line, format!("unexpected `{tok}`"))),
+        }
+    }
+    Ok(RigClip {
+        name: clip_name,
+        ticks,
+        looped,
+        stride: stride.unwrap_or(0),
+        keys: Vec::new(),
+        line: Line(line),
+    })
+}
+
+fn parse_variant_stmt(
+    stmt: &str,
+    t: &mut Toks<'_>,
+    variants: &mut Vec<RigVariant>,
+) -> Result<(), RigError> {
+    let line = t.line;
+    match stmt {
+        "variant" => {
+            let vname = name(line, t.next("a variant name")?)?;
+            t.end()?;
+            if vname == "base" {
+                return Err(err(line, "variant name `base` is reserved for variant 0"));
+            }
+            if variants.iter().any(|v| v.name == vname) {
+                return Err(err(line, format!("variant `{vname}` declared twice")));
+            }
+            if variants.len() >= svet_entity::MAX_VARIANTS - 1 {
+                return Err(err(
+                    line,
+                    format!(
+                        "more than {} variants in a rig",
+                        svet_entity::MAX_VARIANTS - 1
+                    ),
+                ));
+            }
+            variants.push(RigVariant {
+                name: vname,
+                hides: Vec::new(),
+                swaps: Vec::new(),
+                remaps: Vec::new(),
+                line: Line(line),
+            });
+        }
+        "hide" => {
+            let part = name(line, t.next("a part name")?)?;
+            t.end()?;
+            let Some(v) = variants.last_mut() else {
+                return Err(err(line, "a `hide` before any `variant`"));
+            };
+            if v.hides.iter().any(|h| h.part == part) {
+                return Err(err(
+                    line,
+                    format!("part `{part}` hidden twice in variant `{}`", v.name),
+                ));
+            }
+            if v.swaps.iter().any(|s| s.part == part) {
+                return Err(err(
+                    line,
+                    format!(
+                        "part `{part}` both hidden and swapped in variant `{}`",
+                        v.name
+                    ),
+                ));
+            }
+            v.hides.push(RigHide {
+                part,
+                line: Line(line),
+            });
+        }
+        "swap" => {
+            let s = parse_swap(t)?;
+            let Some(v) = variants.last_mut() else {
+                return Err(err(line, "a `swap` before any `variant`"));
+            };
+            if v.swaps.iter().any(|x| x.part == s.part) {
+                return Err(err(
+                    line,
+                    format!("part `{}` swapped twice in variant `{}`", s.part, v.name),
+                ));
+            }
+            if v.hides.iter().any(|h| h.part == s.part) {
+                return Err(err(
+                    line,
+                    format!(
+                        "part `{}` both hidden and swapped in variant `{}`",
+                        s.part, v.name
+                    ),
+                ));
+            }
+            v.swaps.push(s);
+        }
+        "remap" => {
+            let from = name(line, t.next("a source material name")?)?;
+            let to = name(line, t.next("a target material name")?)?;
+            t.end()?;
+            let Some(v) = variants.last_mut() else {
+                return Err(err(line, "a `remap` before any `variant`"));
+            };
+            if from == to {
+                return Err(err(
+                    line,
+                    format!(
+                        "material `{from}` remapped to itself in variant `{}`",
+                        v.name
+                    ),
+                ));
+            }
+            if v.remaps.iter().any(|r| r.from == from) {
+                return Err(err(
+                    line,
+                    format!("material `{from}` remapped twice in variant `{}`", v.name),
+                ));
+            }
+            v.remaps.push(RigRemap {
+                from,
+                to,
+                line: Line(line),
+            });
+        }
+        _ => unreachable!(),
+    }
+    Ok(())
+}
+
 impl Rig {
     /// Parses a rig. Every error carries its line and quotes the token. Names are checked:
-    /// a `key`'s part and a `part`'s parent must be parts of the file, the parents must not
-    /// form a cycle, names and material indices are unique, a key lies inside its clip and one
-    /// part's keys in a clip rise in tick.
+    /// a `key`'s part, a `part`'s parent and a variant's `hide`/`swap` parts must be parts of
+    /// the file, the parents must not form a cycle, names and material indices are unique, a
+    /// key lies inside its clip and one part's keys in a clip rise in tick.
     pub fn parse(text: &str) -> Result<Self, RigError> {
         let mut vox = None;
         let mut rate = None;
         let mut materials: Vec<RigMaterial> = Vec::new();
         let mut parts: Vec<RigPart> = Vec::new();
+        let mut variants: Vec<RigVariant> = Vec::new();
         let mut clips: Vec<RigClip> = Vec::new();
         let mut body: Option<RigBodyLine> = None;
         for (i, raw) in text.lines().enumerate() {
@@ -405,38 +599,12 @@ impl Rig {
                     continue;
                 }
                 "clip" => {
-                    let clip_name = name(line, t.next("a clip name")?)?;
-                    if clips.iter().any(|c| c.name == clip_name) {
-                        return Err(err(line, format!("clip `{clip_name}` declared twice")));
-                    }
-                    let kw = t.next("`ticks`")?;
-                    if kw != "ticks" {
-                        return Err(err(line, format!("expected `ticks`, found `{kw}`")));
-                    }
-                    let tok = t.next("a length in ticks")?;
-                    let ticks: u32 = count(line, tok, "a length in ticks")?;
-                    if ticks == 0 {
-                        return Err(err(line, "`ticks 0`: a clip is at least one tick"));
-                    }
-                    let mut looped = false;
-                    let mut stride = None;
-                    while let Some(tok) = t.opt() {
-                        match tok {
-                            "loop" if !looped && stride.is_none() => looped = true,
-                            "stride" if stride.is_none() => {
-                                stride = Some(non_negative(line, t.next("a stride")?)?);
-                            }
-                            _ => return Err(err(line, format!("unexpected `{tok}`"))),
-                        }
-                    }
-                    clips.push(RigClip {
-                        name: clip_name,
-                        ticks,
-                        looped,
-                        stride: stride.unwrap_or(0),
-                        keys: Vec::new(),
-                        line: Line(line),
-                    });
+                    clips.push(parse_clip(&mut t, &clips)?);
+                    continue;
+                }
+                "variant" | "hide" | "swap" | "remap" => {
+                    parse_variant_stmt(stmt, &mut t, &mut variants)?;
+                    continue;
                 }
                 "body" => {
                     if body.is_some() {
@@ -486,6 +654,7 @@ impl Rig {
             materials,
             parts,
             body,
+            variants,
             clips,
         };
         rig.check_names()?;
@@ -529,6 +698,18 @@ impl Rig {
                 }
                 at = &self.parts[self.part_index(parent).expect("checked above")];
                 members.push(at);
+            }
+        }
+        for v in &self.variants {
+            for h in &v.hides {
+                if self.part_index(&h.part).is_none() {
+                    return Err(err(h.line.0, format!("unknown part `{}`", h.part)));
+                }
+            }
+            for s in &v.swaps {
+                if self.part_index(&s.part).is_none() {
+                    return Err(err(s.line.0, format!("unknown part `{}`", s.part)));
+                }
             }
         }
         for c in &self.clips {
@@ -604,6 +785,30 @@ impl Rig {
                     one(&mut o, "reach", *r);
                 }
                 o.push('\n');
+            }
+        }
+        for v in &self.variants {
+            let _ = writeln!(o, "variant {}", v.name);
+            for h in &v.hides {
+                let _ = writeln!(o, "hide {}", h.part);
+            }
+            for s in &v.swaps {
+                let _ = write!(o, "swap {}", s.part);
+                match &s.source {
+                    VoxSource::Node(n) => {
+                        let _ = write!(o, " node {n}");
+                    }
+                    VoxSource::Model(i) => {
+                        let _ = write!(o, " model {i}");
+                    }
+                }
+                if let Some(pivot) = s.pivot {
+                    triple(&mut o, "pivot", pivot);
+                }
+                o.push('\n');
+            }
+            for r in &v.remaps {
+                let _ = writeln!(o, "remap {} {}", r.from, r.to);
             }
         }
         for c in &self.clips {

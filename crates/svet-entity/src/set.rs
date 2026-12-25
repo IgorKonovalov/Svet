@@ -55,11 +55,14 @@ pub struct EntityHit {
 struct Entry {
     model: Arc<Model>,
     pose: Pose,
+    /// Active variant index (`0` is the base model, `1..model.variant_count()` selects a recipe).
+    variant: u8,
     socket: Option<Socket>,
     /// Direct socketed children in ascending [`EntityId`] order (0 heap bytes when empty).
     children: Vec<EntityId>,
     frames: Vec<PartFrame>,
-    /// Tight conservative box holding every part under the pose, in 1/256 world voxel, half-open.
+    /// Tight conservative box holding every visible part under the pose, in 1/256 world voxel,
+    /// half-open.
     lo: [i64; 3],
     hi: [i64; 3],
 }
@@ -70,6 +73,7 @@ impl Entry {
             frames: Vec::with_capacity(model.parts().len()),
             model,
             pose,
+            variant: 0,
             socket,
             children: Vec::new(),
             lo: [i64::MAX; 3],
@@ -80,17 +84,28 @@ impl Entry {
     }
 
     fn recompose(&mut self) {
-        self.pose.frames_into(&self.model, &mut self.frames);
+        self.pose
+            .frames_into_variant(&self.model, self.variant, &mut self.frames);
         let mut lo = [i64::MAX; 3];
         let mut hi = [i64::MIN; 3];
-        for f in &self.frames {
+        let mut any_visible = false;
+        for (i, f) in self.frames.iter().enumerate() {
+            if self.model.part_hidden(i, self.variant) {
+                continue;
+            }
+            any_visible = true;
             for k in 0..3 {
                 lo[k] = lo[k].min(f.lo[k]);
                 hi[k] = hi[k].max(f.hi[k]);
             }
         }
-        self.lo = lo;
-        self.hi = hi;
+        if any_visible {
+            self.lo = lo;
+            self.hi = hi;
+        } else {
+            self.lo = self.pose.root.0;
+            self.hi = self.pose.root.0;
+        }
     }
 
     fn add_child(&mut self, child: EntityId) {
@@ -265,6 +280,31 @@ impl EntitySet {
         self.entries.get(&entity).and_then(|e| e.socket)
     }
 
+    /// Sets `entity`'s active variant (`0` is the base model, `1..model.variant_count()` selects
+    /// a declared [`Variant`](crate::Variant); ADR-0068). Refused with
+    /// [`PoseError::UnknownEntity`] when absent or [`PoseError::UnknownVariant`] when `variant`
+    /// is past the model's variants; the set is unchanged on refusal.
+    pub fn set_variant(&mut self, entity: EntityId, variant: u8) -> Result<(), PoseError> {
+        let e = self
+            .entries
+            .get_mut(&entity)
+            .ok_or(PoseError::UnknownEntity { entity })?;
+        let count = e.model.variant_count();
+        if usize::from(variant) >= count {
+            return Err(PoseError::UnknownVariant { variant, count });
+        }
+        if e.variant != variant {
+            e.variant = variant;
+            e.recompose();
+        }
+        Ok(())
+    }
+
+    /// The active variant index of `entity` (`0` by default), if it is in the set.
+    pub fn variant(&self, entity: EntityId) -> Option<u8> {
+        self.entries.get(&entity).map(|e| e.variant)
+    }
+
     /// Swaps an entity's model and pose under its id: a reloaded model keeps the entity, so a
     /// renderer keeping state per entity keeps it too. Refused when the entity is not in the
     /// set or the pose does not fit `model`; the entity is unchanged then. Any child attached to
@@ -288,10 +328,14 @@ impl EntitySet {
             apply_socket_frame(&mut pose, pf, s.local);
         }
         let part_count = model.parts().len();
+        let variant_count = model.variant_count();
         let children_snapshot = {
             let e = self.entries.get_mut(&entity).expect("checked above");
             e.model = model;
             e.pose = pose;
+            if usize::from(e.variant) >= variant_count {
+                e.variant = 0;
+            }
             e.recompose();
             e.children.clone()
         };
@@ -438,6 +482,9 @@ impl EntitySet {
                 continue;
             }
             for (i, (part, frame)) in e.model.parts().iter().zip(&e.frames).enumerate() {
+                if e.model.part_hidden(i, e.variant) {
+                    continue;
+                }
                 let Some((part_enter, _, _)) =
                     box_span(o, d, frame.lo.map(i128::from), frame.hi.map(i128::from))
                 else {
@@ -446,7 +493,18 @@ impl EntitySet {
                 if limit.lt(part_enter) {
                     continue;
                 }
-                let Some(h) = part_raycast(part, frame, origin.0, dir, limit) else {
+                let volume = e.model.part_volume(i, e.variant);
+                let local_pivot = e.model.part_pivot(i, e.variant);
+                let Some(h) = part_raycast(
+                    volume,
+                    local_pivot,
+                    part.detail,
+                    part.coarse,
+                    frame,
+                    origin.0,
+                    dir,
+                    limit,
+                ) else {
                     continue;
                 };
                 if best.as_ref().is_none_or(|(bt, _)| h.t.lt(*bt)) {
@@ -456,7 +514,7 @@ impl EntitySet {
                         part: i as u8,
                         voxel: h.voxel,
                         face: h.face,
-                        material: h.material,
+                        material: e.model.remap_material(e.variant, h.material),
                         t: h.t.floor(),
                     };
                     best = Some((h.t, hit));

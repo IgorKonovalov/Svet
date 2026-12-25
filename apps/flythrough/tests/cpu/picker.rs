@@ -253,7 +253,10 @@ const FIXTURE: [(&str, HudColor); 15] = [
         ">       spider     14 parts  6.9 x 4.0 x 2.3 m",
         HudColor::Yellow,
     ),
-    ("        clips walk idle* rear   slot 2", HudColor::Yellow),
+    (
+        "        clips walk idle* rear death   slot 2",
+        HudColor::Yellow,
+    ),
     ("", HudColor::Yellow),
     ("", HudColor::Gray),
     (

@@ -100,6 +100,7 @@ pub fn choices(e: &Entry, m: &Modes, v: &RunView) -> Vec<String> {
                 .map(|l| l.clips.iter().map(|(n, _)| n.clone()).collect())
                 .unwrap_or_default()
         }
+        EntryKind::Action(a) if a.act == Act::VariantSelect => m.walkers.active_variant_choices(),
         _ => Vec::new(),
     }
 }

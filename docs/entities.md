@@ -21,7 +21,7 @@ entry in it.
 |-------|-------|-------|------------------------|-|
 | `walker` | torso, head, legs, arms | `idle`, `walk`, `turn` | `walker`, `walker_eye` | ![The walker striding in place in the showcase hall, cyan crystals behind it](images/walker-walk.webp) |
 | `slime` | gelatinous body dome and two child eyes | `bounce`, `idle` | `jade`, `crystal`, `walker`, `shell` | squash-and-stretch per-axis scale showcase (ADR-0064) |
-| `spider` | body, abdomen, eight legs on their own phases, palps, fangs | `walk`, `idle`, `rear` | `shell`, `rubble`, `rock`, `ore`, `crystal`, `amethyst`, `ember`, `walker`, `walker_eye` | ![The spider walking in place in the showcase hall](images/spider-walk.webp) |
+| `spider` | body, abdomen, eight legs on their own phases, palps, fangs (`leg_broken` alternate) | `walk`, `idle`, `rear`, `death` (one-shot); variants `damaged`, `dead` | `shell`, `rubble`, `rock`, `ore`, `crystal`, `amethyst`, `ember`, `walker`, `walker_eye` | ![The spider walking in place in the showcase hall](images/spider-walk.webp) |
 
 The rows `crystal`, `amethyst` and `ember` are the showcase's, so the spider builds against the
 showcase's table (`--source showcase`) and not the streamed cave's. The `walker` rows are in
@@ -96,6 +96,17 @@ key 30 head rot x 10
   `svet_sim::SurfaceMover`, which crawls walls and ceilings; ADR-0062). Lengths are in the root
   part's model voxels, like `stride`; the build gives them in world units on
   `RigModel::body` and `Clip::stride`. Which mover runs is the consumer's call.
+- **`variant <name>`** (up to 15 non-base variants; `base` is reserved for variant `0`,
+  ADR-0068), followed by any combination of:
+  - `hide <part>`: hides a part from primary, shadow and CPU raycast walks while keeping its
+    index, pose and GPU instance slot;
+  - `swap <part> (node <name> | model <index>) [pivot x y z]`: substitutes an alternate volume
+    from the `.vox` file at the part's detail/coarse grain (inheriting the part's pivot when
+    omitted);
+  - `remap <from> <to>`: replaces material row `<from>` with `<to>` across every voxel in
+    both CPU `EntitySet::raycast` and GPU variant palettes.
+  Switch variants at runtime via `EntitySet::set_variant(entity, variant)`. One-shot clips
+  (without `loop`) hold their last pose and report completion via `Playback::ended(now)`.
 
 ### Poses in fixed point, drawn between ticks
 

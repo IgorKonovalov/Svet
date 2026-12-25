@@ -81,6 +81,13 @@ pub enum PoseError {
         /// The scale given.
         scale: [u16; 3],
     },
+    /// A variant index past the model's variants (`0..count`).
+    UnknownVariant {
+        /// The variant index asked for.
+        variant: u8,
+        /// The model's total variant count (including base variant `0`).
+        count: usize,
+    },
 }
 
 impl std::fmt::Display for PoseError {
@@ -100,6 +107,10 @@ impl std::fmt::Display for PoseError {
             Self::ScaleOutOfRange { part, scale } => write!(
                 f,
                 "part {part} has scale {scale:?}, outside {SCALE_MIN}..={SCALE_MAX}"
+            ),
+            Self::UnknownVariant { variant, count } => write!(
+                f,
+                "variant {variant} is out of range for a model with {count} variants"
             ),
         }
     }
@@ -124,23 +135,26 @@ pub(crate) struct PartFrame {
     pub hi: [i64; 3],
 }
 
-/// Tight conservative world AABB `[lo, hi)` in 1/256 world voxel for `part` placed at
-/// `(pivot, m, s)`. Strictly contains every world point that `part_raycast` maps into
-/// `[0, size)`, including Q14 matrix rounding and integer-division margins.
+/// Tight conservative world AABB `[lo, hi)` in 1/256 world voxel for a volume of `size` and
+/// `local_pivot` at `(detail, coarse)` placed at `(pivot, m, s)`. Strictly contains every world
+/// point that `part_raycast` maps into `[0, size)`, including Q14 matrix rounding and
+/// integer-division margins.
 pub(crate) fn part_aabb_of(
-    part: &crate::model::Part,
+    size: [u32; 3],
+    local_pivot: [i32; 3],
+    detail: u8,
+    coarse: u8,
     pivot: [i64; 3],
     m: &Mat3,
     s: [u16; 3],
 ) -> ([i64; 3], [i64; 3]) {
-    let size = part.volume.size();
-    let detail = i128::from(part.detail);
-    let coarse = i128::from(part.coarse);
+    let detail = i128::from(detail);
+    let coarse = i128::from(coarse);
     let scale_one = i128::from(SCALE_ONE);
     let one = i128::from(Q14_ONE) * scale_one * detail;
-    let rel_lo = [0, 1, 2].map(|c| -i128::from(part.pivot[c]) * i128::from(s[c]));
+    let rel_lo = [0, 1, 2].map(|c| -i128::from(local_pivot[c]) * i128::from(s[c]));
     let rel_hi = [0, 1, 2]
-        .map(|c| (i128::from(size[c]) * 256 - i128::from(part.pivot[c])) * i128::from(s[c]));
+        .map(|c| (i128::from(size[c]) * 256 - i128::from(local_pivot[c])) * i128::from(s[c]));
     // Q14 entry rounding (<= 0.5/16384) bounds ||(M/16384)^(-T) - (M/16384)||_2 < 1/4096;
     // L1/2048 + 4 strictly covers the inverse-matrix drift, division rounding and half-open hi.
     let sum_abs: i128 = (0..3).map(|c| rel_lo[c].abs().max(rel_hi[c].abs())).sum();
@@ -231,8 +245,20 @@ impl Pose {
     }
 
     /// Writes every part's composed placement into `frames` (cleared first), parents before
-    /// children. The pose must fit the model.
+    /// children, using base variant `0` dimensions. The pose must fit the model.
     pub(crate) fn frames_into(&self, model: &Model, frames: &mut Vec<PartFrame>) {
+        self.frames_into_variant(model, 0, frames);
+    }
+
+    /// Writes every part's composed placement into `frames` (cleared first), parents before
+    /// children, sizing each part's conservative AABB from its active volume and pivot in
+    /// `variant`. The pose must fit the model.
+    pub(crate) fn frames_into_variant(
+        &self,
+        model: &Model,
+        variant: u8,
+        frames: &mut Vec<PartFrame>,
+    ) {
         frames.clear();
         let root_q = self.root_q.normalized();
         let root = PartFrame {
@@ -243,16 +269,19 @@ impl Pose {
             lo: [0; 3],
             hi: [0; 3],
         };
-        for (part, pp) in model.parts().iter().zip(&self.parts) {
+        for (i, (part, pp)) in model.parts().iter().zip(&self.parts).enumerate() {
             let parent = match part.parent {
-                Some(i) => frames[usize::from(i)],
+                Some(idx) => frames[usize::from(idx)],
                 None => root,
             };
             let t = rotate_scaled(&parent.m, parent.s, pp.t.map(i64::from));
             let q = parent.q * pp.q;
             let pivot = [0, 1, 2].map(|k| parent.pivot[k].saturating_add(t[k]));
             let m = q.matrix();
-            let (lo, hi) = part_aabb_of(part, pivot, &m, pp.s);
+            let size = model.part_volume(i, variant).size();
+            let local_pivot = model.part_pivot(i, variant);
+            let (lo, hi) =
+                part_aabb_of(size, local_pivot, part.detail, part.coarse, pivot, &m, pp.s);
             frames.push(PartFrame {
                 pivot,
                 q,

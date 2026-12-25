@@ -403,6 +403,12 @@ impl Playback {
         u64::try_from(t).unwrap_or(u64::MAX)
     }
 
+    /// Whether a one-shot clip has reached or passed its end at consumer tick `now` (and is now
+    /// holding its last pose). Always `false` for a looped clip.
+    pub fn ended(&self, now: u64) -> bool {
+        !self.clip.looped() && self.tick_at(now) >= u64::from(self.clip.length())
+    }
+
     /// The pose at consumer tick `now`: [`sample`] at [`Self::tick_at`].
     pub fn pose(&self, model: &Model, rest: &Pose, now: u64) -> Pose {
         sample(model, rest, &self.clip, self.tick_at(now))

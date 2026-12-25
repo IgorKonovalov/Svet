@@ -1,6 +1,6 @@
 # Backlog: Entities
 
-Entity AI navigation, animation and showcase entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0085`, `0192`). Crowd rasterisation (`> 512` entities, post-[Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)) lives in [`../backlog-archive.md`](../backlog-archive.md#hundreds-or-thousands-of-entities).
+Entity AI navigation, animation and showcase entries from [`../backlog.md`](../backlog.md) not yet claimed by open plans (`0192`). Crowd rasterisation (`> 512` entities, post-[Plan 0172](../plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)) lives in [`../backlog-archive.md`](../backlog-archive.md#hundreds-or-thousands-of-entities).
 
 ## Pathfinding over the coarse grid and the walkable map (2026-11-18, updated 2026-12-19)
 
@@ -10,7 +10,7 @@ The engine provides `CharacterController`, `SurfaceMover`, `probe_ahead`, `Coars
 ## Declarative clip state graphs and fixed-point blend trees in `svet-entity` (owner, 2026-12-22)
 
 From the `2026-12-22` `Arakuma-Studio/JasperEngine` teardown (Animator state graphs & blend trees): `apps/flythrough/src/entities/mover.rs` currently hand-codes a two-clip (`walk` <-> `idle`) 8-tick crossfade, forcing each consumer to re-implement locomotion transitions and upper/lower-body action layering. Add a deterministic fixed-point animation state graph and 1D/2D parameter blend tree (`speed`, `turn_rate`, `airborne`, per-part subtree masks over [ADR-0123](../adrs/0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md)'s 32-part rigs) in headless `svet-entity`, authored in plain text (`.rig`) and inspectable in `svet-editor`.
-**Pick up:** after [Plan 0082](../plans/done/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md) and [Plan 0085](../plans/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md) when creatures or player rigs gain multi-state locomotion and combat actions.
+**Pick up:** after [Plan 0082](../plans/done/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md) and [Plan 0085](../plans/done/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md) when creatures or player rigs gain multi-state locomotion and combat actions.
 
 ## Flagship 32-part & socketed example entities (`rover`, `wyvern`) and compiled `entity_sockets` example (owner, 2026-12-23)
 

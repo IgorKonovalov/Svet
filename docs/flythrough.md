@@ -102,7 +102,8 @@ pause); movement keys still move, the mouse still looks, and function keys still
 All other controls live in the `Tab` menu without dedicated keys — including dig radius, look
 presets, far normal, `far field` (`on`, `levels`, `off`), `bloom`, `water reflection`, `aerial`, `mist`, voxel colour
 layers (`speckle`, `drift`, `octave`, `ramp`, `grain`), lighting modes, light-queue controls,
-`place a light` (`analytic` or `voxel lamp`), `wander` and eye lights, audio mix, structures
+`place a light` (`analytic` or `voxel lamp`), `wander`, `variant` (cycles/selects authored `.rig`
+variants such as `spider`'s `base`/`damaged`/`dead`, ADR-0068) and eye lights, audio mix, structures
 (`choose a structure`, `place as` `stamp` or ray-pickable `prop`, `clear box`, `structure scale`,
 `snap`), world/sky (`time`, `moon phase`, `sky bodies`, day cycle, live `--source` and `--trees`
 switching), FSR 2 levers (`render scale`, `jitter phases`), and diagnosis switches (`filter`,
@@ -264,8 +265,8 @@ cargo run --release -p svet-editor --features profiler-tracy -- --source ruins #
   semi-transparent red silhouette. Bare `flythrough` windows render the exact same semi-transparent
   ghosts, wireframe boxes, wall light previews and red carve silhouettes.
 - **Inspector & Hierarchy:** shows every group from `tree` with a search box, `egui::Slider` /
-  `DragValue` numeric controls and `egui::ComboBox` dropdowns (including `clip` selection and
-  `none` exit-placement choices in entity/structure/light pickers; embedded `svet-editor` hides
+  `DragValue` numeric controls and `egui::ComboBox` dropdowns (including `clip` and `variant`
+  selection plus `none` exit-placement choices in entity/structure/light pickers; embedded `svet-editor` hides
   redundant `belt next`/`belt before`/`clip before`/`clip after` rows and auto-exits active
   placement when switching Inspector tabs). The Scene Hierarchy lists live child nodes for placed
   entities, active analytic lights and stamped structures (click to select, double-click or `Focus`

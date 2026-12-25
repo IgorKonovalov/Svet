@@ -58,11 +58,14 @@ pub struct Placed {
     pub entry: usize,
     pub play: Play,
     pub mover: Option<Mover>,
+    /// Active model variant index (`0` = base, ADR-0068).
+    pub variant: u8,
 }
 
 impl PartialEq for Placed {
     fn eq(&self, o: &Self) -> bool {
-        (self.id, self.feet, self.yaw, self.entry) == (o.id, o.feet, o.yaw, o.entry)
+        (self.id, self.feet, self.yaw, self.entry, self.variant)
+            == (o.id, o.feet, o.yaw, o.entry, o.variant)
             && (self.play.clip, self.play.paused, self.play.ticks)
                 == (o.play.clip, o.play.paused, o.play.ticks)
             && self.mover == o.mover
@@ -177,6 +180,9 @@ pub struct Walkers {
     /// Semi-transparent ghost styles (`[r, g, b, alpha]`) refreshed alongside `marks` and fed
     /// to `EntityMirror::set_ghosts` (Plan 0170 Phase 2).
     ghosts: Vec<(EntityId, [f32; 4])>,
+    /// Non-base variant indices refreshed alongside `marks` and fed to
+    /// `EntityMirror::set_variants` (ADR-0068).
+    variant_buf: Vec<(EntityId, u8)>,
     /// A rig instance's two poses placed, reused instance to instance.
     rig_scratch: Option<(Pose, Pose)>,
     /// Rigid-body prop and detached-debris GPU visual cache (`svet-physics`, ADR-0127).
@@ -330,6 +336,7 @@ impl Walkers {
             entry,
             play,
             mover,
+            variant: 0,
         });
         Ok(id)
     }
@@ -385,7 +392,10 @@ impl Walkers {
                 };
                 // The pose is the new model's, so it fits; the entity keeps its id, and with
                 // it the mirror's slots and the pixels' history.
+                let prev_variant = old.variant_name(p.variant).to_owned();
+                p.variant = l.variant_index(&prev_variant).unwrap_or(0);
                 let _ = self.set.replace(p.id, l.model.clone(), pose);
+                let _ = self.set.set_variant(p.id, p.variant);
             }
         }
         words
@@ -508,6 +518,12 @@ impl Walkers {
         self.shown = n;
         self.marks.clear();
         self.ghosts.clear();
+        self.variant_buf.clear();
+        for p in self.placed.iter().chain(self.preview.iter()) {
+            if p.variant != 0 {
+                self.variant_buf.push((p.id, p.variant));
+            }
+        }
         let color = self
             .ghost_color
             .unwrap_or(svet_render::entities::MARK_COLORS[0]);
@@ -538,6 +554,12 @@ impl Walkers {
     /// [`Walkers::refresh_displays`] for `EntityMirror::set_ghosts` (Plan 0170 Phase 2).
     pub fn ghosts(&self) -> &[(EntityId, [f32; 4])] {
         &self.ghosts
+    }
+
+    /// Non-base active variant indices refreshed by [`Walkers::refresh_displays`] for
+    /// `EntityMirror::set_variants` (ADR-0068).
+    pub fn variants(&self) -> &[(EntityId, u8)] {
+        &self.variant_buf
     }
 
     /// Registers a static runtime prop model (e.g. an imported `.vox` placed in Entity Prop mode,
@@ -574,6 +596,7 @@ impl Walkers {
             entry,
             play: Play::default(),
             mover: None,
+            variant: 0,
         });
         self.newest.push(true);
         Ok(id)
@@ -741,6 +764,103 @@ impl Walkers {
         Ok(clip_name.to_owned())
     }
 
+    /// Active entity's current variant name (preview, aimed, or newest placed).
+    pub fn active_variant_name(&self) -> Option<&str> {
+        let p = self
+            .preview
+            .as_ref()
+            .or_else(|| self.target().and_then(|k| self.placed.get(k)))?;
+        let loaded = self
+            .library
+            .entries
+            .get(p.entry)?
+            .viewer()?
+            .loaded
+            .as_ref()?;
+        Some(loaded.variant_name(p.variant))
+    }
+
+    /// Available variant choices (`["base", ...]`) for the active entity (empty if none or only
+    /// base).
+    pub fn active_variant_choices(&self) -> Vec<String> {
+        let Some(p) = self
+            .preview
+            .as_ref()
+            .or_else(|| self.target().and_then(|k| self.placed.get(k)))
+        else {
+            return Vec::new();
+        };
+        self.library
+            .entries
+            .get(p.entry)
+            .and_then(|e| e.viewer()?.loaded.as_ref())
+            .map(Loaded::variant_choices)
+            .unwrap_or_default()
+    }
+
+    /// Mutable active entity (`preview`, aimed, or newest placed) with its display label and
+    /// loaded rig.
+    fn active_variant_target(&mut self) -> Option<(&mut Placed, String, Arc<Loaded>)> {
+        let (is_preview, target_idx) = if self.preview.is_some() {
+            (true, 0)
+        } else {
+            (false, self.target()?)
+        };
+        let entry = if is_preview {
+            self.preview.as_ref()?.entry
+        } else {
+            self.placed[target_idx].entry
+        };
+        let e = self.library.entries.get(entry)?;
+        let loaded = Arc::new(e.viewer()?.loaded.clone()?);
+        let label = if is_preview {
+            format!("{} ghost", e.name)
+        } else {
+            format!("{} #{}", e.name, target_idx + 1)
+        };
+        let p = if is_preview {
+            self.preview.as_mut()?
+        } else {
+            &mut self.placed[target_idx]
+        };
+        Some((p, label, loaded))
+    }
+
+    /// Cycles the active entity's variant by `step` (preview, aimed, or newest placed): returns
+    /// banner words.
+    pub fn cycle_variant(&mut self, step: i32) -> String {
+        let Some((p, label, loaded)) = self.active_variant_target() else {
+            return "no variant: no rig placed".to_owned();
+        };
+        let count = loaded.model.variant_count();
+        if count <= 1 {
+            return format!("{label}: no variants");
+        }
+        let next = (i32::from(p.variant) + step).rem_euclid(count as i32) as u8;
+        p.variant = next;
+        let id = p.id;
+        let vname = loaded.variant_name(next).to_owned();
+        let _ = self.set.set_variant(id, next);
+        format!("{label} variant {vname}")
+    }
+
+    /// Selects the named variant on the active entity (preview, aimed, or newest placed).
+    pub fn select_variant(&mut self, variant_name: &str) -> Result<String, String> {
+        let Some((p, _, loaded)) = self.active_variant_target() else {
+            return Err("no variant: no rig placed".to_owned());
+        };
+        let idx = loaded.variant_index(variant_name).ok_or_else(|| {
+            format!(
+                "no variant \"{variant_name}\"; available: {}",
+                loaded.variant_choices().join(", ")
+            )
+        })?;
+        p.variant = idx;
+        let id = p.id;
+        let _ = self.set.set_variant(id, idx);
+        Ok(variant_name.to_owned())
+    }
+
     /// Pauses or plays the target's clip: the banner's words.
     pub fn toggle_pause(&mut self) -> String {
         let Some((k, name, _)) = self.target_rig() else {
@@ -766,6 +886,9 @@ impl Walkers {
         }
         if p.play.paused {
             out.push_str(" paused");
+        }
+        if p.variant != 0 {
+            let _ = write!(out, " variant {}", l.variant_name(p.variant));
         }
         true
     }
