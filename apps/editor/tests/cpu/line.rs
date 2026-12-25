@@ -216,6 +216,7 @@ fn multi_option_choices_never_morph_to_checkbox_on_off_or_on() {
             range: String::new(),
             needs: None,
             choices: bloom_choices.clone(),
+            meta: String::new(),
         };
         assert_eq!(
             widget(&row),
@@ -239,6 +240,7 @@ fn multi_option_choices_never_morph_to_checkbox_on_off_or_on() {
             range: String::new(),
             needs: None,
             choices: grain_choices.clone(),
+            meta: String::new(),
         };
         assert_eq!(
             widget(&row),
@@ -270,6 +272,7 @@ fn multi_option_choices_never_morph_to_checkbox_on_off_or_on() {
             range: String::new(),
             needs: None,
             choices,
+            meta: String::new(),
         };
         assert_eq!(widget(&row), want);
     }
