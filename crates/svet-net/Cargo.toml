@@ -23,6 +23,7 @@ svet-world.workspace = true
 
 [dev-dependencies]
 svet-net = { workspace = true, features = ["test-support", "sim"] }
+svet-world = { workspace = true, features = ["test-support"] }
 criterion.workspace = true
 
 [[bench]]

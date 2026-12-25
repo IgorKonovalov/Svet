@@ -157,6 +157,8 @@ pub(super) struct ResidencyPlan {
     full_log: VecDeque<(u64, ChunkCoord, bool)>,
     #[cfg(test)]
     pub(super) on_residency_mutate: Option<Arc<dyn Fn() + Send + Sync>>,
+    #[cfg(test)]
+    pub(super) on_pending_blit: Option<Arc<dyn Fn() + Send + Sync>>,
     /// Chunks with a load or demotion job queued or running, and the tier it produces.
     pub(super) in_flight: HashMap<ChunkCoord, Tier>,
     pub(super) load_failed: HashSet<ChunkCoord>,
@@ -210,6 +212,8 @@ impl ResidencyPlan {
             full_log: VecDeque::new(),
             #[cfg(test)]
             on_residency_mutate: None,
+            #[cfg(test)]
+            on_pending_blit: None,
             in_flight: HashMap::new(),
             load_failed: HashSet::new(),
             wanted_since: HashMap::new(),

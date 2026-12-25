@@ -13,6 +13,7 @@ pub(crate) struct Tally {
     lo: [i64; 3],
     hi: [i64; 3],
     any: bool,
+    skipped: u32,
 }
 
 impl Tally {
@@ -23,7 +24,19 @@ impl Tally {
             lo: [0; 3],
             hi: [0; 3],
             any: false,
+            skipped: 0,
         }
+    }
+
+    /// Counts `n` masked prefab voxels skipped by a stamp's write policy.
+    #[inline]
+    pub(crate) fn skip(&mut self, n: u32) {
+        self.skipped = self.skipped.saturating_add(n);
+    }
+
+    /// Masked prefab voxels skipped by a stamp's write policy.
+    pub(crate) fn skipped(&self) -> u32 {
+        self.skipped
     }
 
     /// Counts `n` voxels of material `m`. An id beyond the table's rows (a voxel the table

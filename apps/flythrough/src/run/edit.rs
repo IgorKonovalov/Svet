@@ -330,6 +330,7 @@ impl Run {
                         changed_from: done.counts.into_iter().collect(),
                         touched: done.touched.into_iter().collect(),
                         aabb: None,
+                        skipped: 0,
                     };
                     self.record_edit("carved", &total, ms);
                     benches = (benches.0 + 1, benches.1 + done.refused);

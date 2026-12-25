@@ -48,6 +48,7 @@ use crate::fixed::Fixed3;
 use crate::limits::Field;
 use crate::material::{MAX_MATERIALS, Material, MaterialId};
 use crate::prefab::{Prefab, PrefabRegistry, Rot};
+use crate::stamp::StampPolicy;
 use crate::store::World;
 use crate::wire::{KIND_BOUNDARY, Reader, WireError, Writer, decode_op, encode_op};
 use crate::writer::WorldWriter;
@@ -68,8 +69,10 @@ pub const LOG_HEADER_BYTES: usize = 60;
 pub enum Op {
     /// A shape edit ([`WorldWriter::apply`](crate::WorldWriter::apply)).
     Edit(EditOp),
-    /// The prefab with content id `prefab`, turned by `rot`, its minimum corner at `origin`
-    /// ([`WorldWriter::stamp`](crate::WorldWriter::stamp)).
+    /// The prefab with content id `prefab`, turned by `rot`, its minimum corner at `origin`,
+    /// written under `policy` within optional rotated-local inclusive box `region`
+    /// ([`WorldWriter::stamp_with`](crate::WorldWriter::stamp_with), ADR-0067). Wire kind 2
+    /// when `policy == StampPolicy::Overwrite` and `region.is_none()`, kind 11 otherwise.
     Stamp {
         /// The prefab's content id.
         prefab: u64,
@@ -77,6 +80,10 @@ pub enum Op {
         origin: VoxelCoord,
         /// The rotation applied to the prefab.
         rot: Rot,
+        /// How masked prefab voxels interact with existing world voxels.
+        policy: StampPolicy,
+        /// Optional inclusive voxel box `(min, max)` in the prefab's rotated local frame.
+        region: Option<([i32; 3], [i32; 3])>,
     },
     /// A rigid drop of the cells' solid voxels by at most `max_drop`, through the voxels of
     /// cells holding fewer than `yield_below` solid voxels ([`WorldWriter::drop_region_through`](crate::WorldWriter::drop_region_through);
@@ -267,11 +274,15 @@ impl Op {
                 prefab,
                 origin,
                 rot,
+                policy,
+                region,
             } => {
                 let p = prefabs
                     .get(*prefab)
                     .ok_or(EditError::UnknownPrefab(*prefab))?;
-                world.stamp_shared(p, *origin, *rot).map(OpResult::Edit)
+                world
+                    .stamp_shared_with(p, *origin, *rot, *policy, *region)
+                    .map(OpResult::Edit)
             }
             Self::Drop {
                 cells,
@@ -396,6 +407,7 @@ impl OpResult {
                 changed_from: d.detached.clone(),
                 touched: d.touched.clone(),
                 aabb: d.aabb,
+                skipped: 0,
             },
             Self::Settle(s) => {
                 let total: u32 = s
@@ -411,6 +423,7 @@ impl OpResult {
                     },
                     touched: s.touched.clone(),
                     aabb: s.aabb,
+                    skipped: 0,
                 }
             }
         }

@@ -27,6 +27,17 @@ fn solid_world() -> World {
     )
 }
 
+fn air_world() -> World {
+    let mut table = MaterialTable::new();
+    table.push(Material::named("rock"));
+    table.push(Material::named("other"));
+    World::generate(
+        ChunkExtent::new([0, 0, 0], [1, 1, 1]),
+        &UniformSource(AIR),
+        &table,
+    )
+}
+
 fn mixed64() -> Prefab {
     let mut voxels = Vec::with_capacity(64 * 64 * 64);
     for z in 0..64 {
@@ -87,8 +98,23 @@ fn run_on(c: &mut Criterion, name: &str, prefab: &Prefab, origin: [i32; 3], worl
 }
 
 fn stamps(c: &mut Criterion) {
+    let m64 = mixed64();
     run(c, "vault16", &Prefab::vault(16, 2), [8, 8, 8]);
-    run(c, "prefab64_mixed", &mixed64(), [0, 0, 0]);
+    run(c, "prefab64_mixed", &m64, [0, 0, 0]);
+    c.bench_function("prefab64_mixed_into_air", |b| {
+        b.iter_batched(
+            || air_world().into_writer().0,
+            |mut writer| {
+                std::hint::black_box(
+                    writer
+                        .stamp_with(&m64, [0, 0, 0], Rot::IDENTITY, StampPolicy::IntoAir, None)
+                        .unwrap(),
+                );
+                writer
+            },
+            BatchSize::LargeInput,
+        )
+    });
     run(
         c,
         "prefab64_uniform",

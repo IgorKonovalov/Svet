@@ -150,6 +150,8 @@ fn the_placed_notice_counts_the_ops_the_tick_applied() {
             prefab: unknown,
             origin: svet_world::VoxelCoord([0, 0, 0]),
             rot: svet_world::Rot::IDENTITY,
+            policy: svet_world::StampPolicy::Overwrite,
+            region: None,
         });
     run.structure_placed
         .as_mut()

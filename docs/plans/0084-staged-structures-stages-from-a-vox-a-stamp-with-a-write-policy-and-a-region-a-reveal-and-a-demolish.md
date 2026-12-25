@@ -1,6 +1,6 @@
 # 0084: Staged structures, StampPolicy, region, reveal and demolish
 
-> **Status:** approved 2026-12-25
+> **Status:** in-progress 2026-12-25
 > **Created:** 2026-11-16
 > **Milestone:** M7 and M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0067 (proposed), ADR-0007, ADR-0008, ADR-0014, ADR-0066, ADR-0127
@@ -78,12 +78,14 @@ pub enum StampPolicy { Overwrite, IntoAir, Erase }
 
 | phase | owner | state |
 |---|---|---|
-| 1: `StampPolicy`, `region`, wire kind `11` & `StampedSource` fixes | dev | not started |
+| 1: `StampPolicy`, `region`, wire kind `11` & `StampedSource` fixes | dev | done (`cargo bench` deferred for gaming mode) |
 | 2: `.vox` `LAYR` stages & pure `reveal`/`demolish` planners | dev | not started |
 | 3: Staged structures, `foundation`, `reveal` & `demolish` in `flythrough` | dev | not started |
 | 4: Owner Linux window on hillside `reveal` & `demolish` | human | not started |
 
 ### Notes
+
+- Phase 1: extracted `crates/svet-world/src/edit_rows.rs` (`OpRows`/`Slab`) so `edit.rs` sits at `1,032` lines (`< 1,150`); added `Prefab::with_id_for_test` behind `bench-internals`/`test-support` (plus `svet-world/test-support` dev-dep in `crates/svet-net/Cargo.toml`) to test colliding-ID rejection across `PrefabRegistry`, `Server` and `Client`; updated workspace `Op::Stamp` / `EditResult` callers across `svet-net`, `svet-dst`, `svet-script-wasm` and `apps/flythrough`; `cargo bench -p svet-world --bench stamp` (`prefab64_mixed_into_air`) compiled and queued until post-gaming lock release.
 
 ### Close triggers
 

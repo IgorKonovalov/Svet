@@ -13,7 +13,7 @@
 //! has been written (ADR-0066).
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use crate::brick::Brick;
 use crate::chunk::Chunk;
@@ -23,10 +23,24 @@ use crate::coords::{
 use crate::edit::{EditError, EditResult};
 use crate::fixed::{FIXED_ONE, Fixed3};
 use crate::limits::Field;
-use crate::material::MaterialId;
+use crate::material::{AIR, MaterialId};
 use crate::prefab::{BrickRef, PREFAB_BRICK_EDGE, Prefab, Rot, Turned};
 use crate::store::{World, read, write};
 use crate::tally::Tally;
+
+/// How a stamp's masked voxels interact with existing world voxels (ADR-0067).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum StampPolicy {
+    /// Writes every masked voxel regardless of what currently stands in the world.
+    #[default]
+    Overwrite,
+    /// Writes a masked voxel only where the world holds [`AIR`]; non-air voxels are preserved
+    /// and counted in [`EditResult::skipped`].
+    IntoAir,
+    /// Sets a masked voxel to [`AIR`] only where the world holds the prefab's material there;
+    /// non-matching voxels are preserved and counted in [`EditResult::skipped`].
+    Erase,
+}
 
 /// The inclusive voxel box `lo..=hi` a prefab of `size` covers with its minimum corner at
 /// `origin`, in `i64` so the far corner cannot overflow; `None` for an empty prefab.
@@ -328,13 +342,234 @@ impl Voxels for Turned {
     }
 }
 
+/// Volume of inclusive voxel box `lo..=hi`.
+#[inline]
+fn box_volume(lo: [i64; 3], hi: [i64; 3]) -> u32 {
+    let dx = (hi[0] - lo[0] + 1) as u32;
+    let dy = (hi[1] - lo[1] + 1) as u32;
+    let dz = (hi[2] - lo[2] + 1) as u32;
+    dx * dy * dz
+}
+
+/// Per-brick parameters for [`blit_uniform_brick`].
+struct UniformBrick {
+    slot: usize,
+    old: MaterialId,
+    origin: [i64; 3],
+    elo: [i64; 3],
+    ehi: [i64; 3],
+    whole: bool,
+    one: Option<(MaterialId, bool)>,
+    policy: StampPolicy,
+}
+
+/// Fast path for a `Brick::Uniform(old)` world brick under `policy`. Returns `Some(changed)`
+/// when the brick is completely handled without expanding it; `None` when the caller must
+/// expand and visit each written voxel.
+fn blit_uniform_brick<V: Voxels>(
+    chunk: &mut Chunk,
+    prefab: &V,
+    b: &UniformBrick,
+    tally: Option<&mut Tally>,
+) -> Option<bool> {
+    let &UniformBrick {
+        slot,
+        old,
+        origin,
+        elo,
+        ehi,
+        whole,
+        one,
+        policy,
+    } = b;
+    match policy {
+        StampPolicy::Overwrite => match one {
+            Some((m, true)) => {
+                if old == m {
+                    return Some(false);
+                }
+                if whole {
+                    if let Some(t) = tally {
+                        t.count(old, BRICK_EDGE.pow(3) as u32);
+                        t.bound(elo, ehi);
+                    }
+                    chunk.set_brick(slot, Brick::Uniform(m));
+                    return Some(true);
+                }
+                None
+            }
+            None => {
+                let differs = prefab.each_written(origin, elo, ehi, |_, p| p != old);
+                if !differs { Some(false) } else { None }
+            }
+            Some((_, false)) => Some(false),
+        },
+        StampPolicy::IntoAir => {
+            if old != AIR {
+                if let Some(t) = tally {
+                    let n = match one {
+                        Some((_, true)) => box_volume(elo, ehi),
+                        Some((_, false)) => 0,
+                        None => {
+                            let mut c = 0u32;
+                            prefab.each_written(origin, elo, ehi, |_, _| {
+                                c += 1;
+                                false
+                            });
+                            c
+                        }
+                    };
+                    t.skip(n);
+                }
+                return Some(false);
+            }
+            match one {
+                Some((m, true)) => {
+                    if m == AIR {
+                        return Some(false);
+                    }
+                    if whole {
+                        if let Some(t) = tally {
+                            t.count(AIR, BRICK_EDGE.pow(3) as u32);
+                            t.bound(elo, ehi);
+                        }
+                        chunk.set_brick(slot, Brick::Uniform(m));
+                        return Some(true);
+                    }
+                    None
+                }
+                None => {
+                    let differs = prefab.each_written(origin, elo, ehi, |_, p| p != AIR);
+                    if !differs { Some(false) } else { None }
+                }
+                Some((_, false)) => Some(false),
+            }
+        }
+        StampPolicy::Erase => match one {
+            Some((m, true)) => {
+                if old != m {
+                    if let Some(t) = tally {
+                        t.skip(box_volume(elo, ehi));
+                    }
+                    return Some(false);
+                }
+                if m == AIR {
+                    return Some(false);
+                }
+                if whole {
+                    if let Some(t) = tally {
+                        t.count(old, BRICK_EDGE.pow(3) as u32);
+                        t.bound(elo, ehi);
+                    }
+                    chunk.set_brick(slot, Brick::Uniform(AIR));
+                    return Some(true);
+                }
+                None
+            }
+            None => {
+                if old == AIR {
+                    if let Some(t) = tally {
+                        let mut skipped = 0u32;
+                        prefab.each_written(origin, elo, ehi, |_, p| {
+                            if p != AIR {
+                                skipped += 1;
+                            }
+                            false
+                        });
+                        t.skip(skipped);
+                    }
+                    return Some(false);
+                }
+                let mut total = 0u32;
+                let matches_any = prefab.each_written(origin, elo, ehi, |_, p| {
+                    if p == old {
+                        return true;
+                    }
+                    total += 1;
+                    false
+                });
+                if !matches_any {
+                    if let Some(t) = tally {
+                        t.skip(total);
+                    }
+                    return Some(false);
+                }
+                None
+            }
+            Some((_, false)) => Some(false),
+        },
+    }
+}
+
+/// Applies `policy` to one voxel `cell` at world coordinate `v` for masked prefab material `new`.
+#[inline]
+fn apply_policy_voxel(
+    cell: &mut MaterialId,
+    v: [i64; 3],
+    new: MaterialId,
+    policy: StampPolicy,
+    tally: &mut Option<&mut Tally>,
+) -> bool {
+    let old = *cell;
+    match policy {
+        StampPolicy::Overwrite => {
+            if old != new {
+                *cell = new;
+                if let Some(t) = tally.as_deref_mut() {
+                    let v = v.map(|c| i64::from(c as i32));
+                    t.count(old, 1);
+                    t.bound(v, v);
+                }
+                return true;
+            }
+            false
+        }
+        StampPolicy::IntoAir => {
+            if old == AIR {
+                if new != AIR {
+                    *cell = new;
+                    if let Some(t) = tally.as_deref_mut() {
+                        let v = v.map(|c| i64::from(c as i32));
+                        t.count(AIR, 1);
+                        t.bound(v, v);
+                    }
+                    return true;
+                }
+            } else if let Some(t) = tally.as_deref_mut() {
+                t.skip(1);
+            }
+            false
+        }
+        StampPolicy::Erase => {
+            if old == new {
+                if old != AIR {
+                    *cell = AIR;
+                    if let Some(t) = tally.as_deref_mut() {
+                        let v = v.map(|c| i64::from(c as i32));
+                        t.count(old, 1);
+                        t.bound(v, v);
+                    }
+                    return true;
+                }
+            } else if let Some(t) = tally.as_deref_mut() {
+                t.skip(1);
+            }
+            false
+        }
+    }
+}
+
 /// Writes the masked voxels of `prefab` (already rotated, minimum corner at `origin`) that
-/// fall inside `lo..=hi`, a box within chunk `coord` and within the prefab's box. A
-/// brick is written through `Brick::modify`, so one that became
-/// uniform is stored `Uniform`. Per world brick, the prefab bricks it meets decide the path:
-/// all writing nothing, the brick is passed over; all writing one material, a uniform world
-/// brick of it is passed over and a whole world brick is replaced by one word; otherwise each
-/// voxel is read. Returns the slots it changed (bit `s` of word `s / 64` is slot `s`).
+/// fall inside `lo..=hi`, a box within chunk `coord` and within the prefab's box, under
+/// `policy`. A brick is written through `Brick::modify`, so one that became uniform is stored
+/// `Uniform`. Per world brick, the prefab bricks it meets decide the path: all writing
+/// nothing, the brick is passed over; uniform world bricks take the fast path in
+/// [`blit_uniform_brick`]; otherwise each masked voxel is evaluated under `policy`. Returns
+/// the slots it changed (bit `s` of word `s / 64` is slot `s`).
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal blit entry shared by runtime stamps, pending placements and sources"
+)]
 fn blit<V: Voxels>(
     chunk: &mut Chunk,
     coord: ChunkCoord,
@@ -342,6 +577,7 @@ fn blit<V: Voxels>(
     origin: [i64; 3],
     lo: [i64; 3],
     hi: [i64; 3],
+    policy: StampPolicy,
     mut tally: Option<&mut Tally>,
 ) -> [u64; 8] {
     let be = i64::from(BRICK_EDGE);
@@ -361,28 +597,23 @@ fn blit<V: Voxels>(
                     continue;
                 }
                 let whole = (0..3).all(|k| elo[k] == bmin[k] && ehi[k] == bmin[k] + be - 1);
-                let uniform = match chunk.brick(slot) {
-                    Brick::Uniform(m) => Some(*m),
-                    Brick::Full(_) => None,
-                };
-                if let (Some((m, true)), Some(old)) = (one, uniform) {
-                    if old == m {
-                        continue;
-                    }
-                    if whole {
-                        if let Some(t) = tally.as_deref_mut() {
-                            t.count(old, BRICK_EDGE.pow(3) as u32);
-                            t.bound(elo, ehi);
+                if let Brick::Uniform(old) = *chunk.brick(slot) {
+                    let ub = UniformBrick {
+                        slot,
+                        old,
+                        origin,
+                        elo,
+                        ehi,
+                        whole,
+                        one,
+                        policy,
+                    };
+                    if let Some(changed) =
+                        blit_uniform_brick(chunk, prefab, &ub, tally.as_deref_mut())
+                    {
+                        if changed {
+                            changed_any[slot / 64] |= 1 << (slot % 64);
                         }
-                        chunk.set_brick(slot, Brick::Uniform(m));
-                        changed_any[slot / 64] |= 1 << (slot % 64);
-                        continue;
-                    }
-                }
-                // A uniform brick expands only when a written voxel differs from it.
-                if let (None, Some(m)) = (one, uniform) {
-                    let differs = prefab.each_written(origin, elo, ehi, |_, p| p != m);
-                    if !differs {
                         continue;
                     }
                 }
@@ -391,17 +622,7 @@ fn blit<V: Voxels>(
                     prefab.each_written(origin, elo, ehi, |v, new| {
                         let local = [0, 1, 2].map(|k| (v[k] - bmin[k]) as i32);
                         let cell = &mut voxels[index_in_brick(local)];
-                        let old = *cell;
-                        if old != new {
-                            *cell = new;
-                            changed = true;
-                            if let Some(t) = tally.as_deref_mut() {
-                                // Each changed voxel bounds itself, at its `i32` coordinate.
-                                let v = v.map(|c| i64::from(c as i32));
-                                t.count(old, 1);
-                                t.bound(v, v);
-                            }
-                        }
+                        changed |= apply_policy_voxel(cell, v, new, policy, &mut tally);
                         false
                     });
                     changed
@@ -430,7 +651,16 @@ pub(crate) fn blit_into(
     if (0..3).any(|k| clo[k] > chi[k]) {
         return false;
     }
-    blit(chunk, coord, prefab, lo, clo, chi, None) != [0; 8]
+    blit(
+        chunk,
+        coord,
+        prefab,
+        lo,
+        clo,
+        chi,
+        StampPolicy::Overwrite,
+        None,
+    ) != [0; 8]
 }
 
 /// [`blit_into`] of `turned` read through its turn: the same voxels as its materialised copy
@@ -442,15 +672,39 @@ pub(crate) fn blit_turned_into(
     lo: [i64; 3],
     hi: [i64; 3],
 ) -> bool {
-    if turned.rot == Rot::IDENTITY {
-        return blit_into(chunk, coord, &turned.prefab, lo, hi);
-    }
+    blit_turned_with(chunk, coord, turned, lo, lo, hi, StampPolicy::Overwrite)
+}
+
+/// Writes the masked voxels of `turned` (rotated minimum corner at `origin`) inside clipped
+/// world voxel box `lo..=hi` that fall in chunk `coord` under `policy`.
+pub(crate) fn blit_turned_with(
+    chunk: &mut Chunk,
+    coord: ChunkCoord,
+    turned: &Turned,
+    origin: [i64; 3],
+    lo: [i64; 3],
+    hi: [i64; 3],
+    policy: StampPolicy,
+) -> bool {
     let c = coord.0.map(i64::from);
     let (clo, chi) = clip_box(c, i64::from(CHUNK_EDGE), lo, hi);
     if (0..3).any(|k| clo[k] > chi[k]) {
         return false;
     }
-    blit(chunk, coord, turned, lo, clo, chi, None) != [0; 8]
+    if turned.rot == Rot::IDENTITY {
+        blit(
+            chunk,
+            coord,
+            turned.prefab.as_ref(),
+            origin,
+            clo,
+            chi,
+            policy,
+            None,
+        ) != [0; 8]
+    } else {
+        blit(chunk, coord, turned, origin, clo, chi, policy, None) != [0; 8]
+    }
 }
 
 /// [`blit_into`] of any [`Voxels`] covering the voxel box `lo..=hi` with its minimum corner at
@@ -467,16 +721,55 @@ pub(crate) fn blit_voxels_into<V: Voxels>(
     if (0..3).any(|k| clo[k] > chi[k]) {
         return false;
     }
-    blit(chunk, coord, voxels, lo, clo, chi, None) != [0; 8]
+    blit(
+        chunk,
+        coord,
+        voxels,
+        lo,
+        clo,
+        chi,
+        StampPolicy::Overwrite,
+        None,
+    ) != [0; 8]
 }
 
-/// A stamp's part the world has not written: the shared `(Arc<Prefab>, Rot)` view, its
-/// inclusive turned voxel box (minimum corner first), and the chunks it still has to write.
-#[derive(Debug)]
-pub(crate) struct Placement {
+/// Lightweight clonable view of a pending placement for pre-lock chunk blitting in
+/// `Streamer::commit_residency` (Plan 0084 Phase 1).
+#[derive(Clone, Debug)]
+pub(crate) struct PlacementJob {
     turned: Turned,
+    origin: [i64; 3],
     lo: [i64; 3],
     hi: [i64; 3],
+    policy: StampPolicy,
+}
+
+impl PlacementJob {
+    /// Applies this placement job to `chunk` at `coord`. Returns whether any voxel changed.
+    pub(crate) fn blit(&self, coord: ChunkCoord, chunk: &mut Chunk) -> bool {
+        blit_turned_with(
+            chunk,
+            coord,
+            &self.turned,
+            self.origin,
+            self.lo,
+            self.hi,
+            self.policy,
+        )
+    }
+}
+
+/// A stamp's part the world has not written: its monotonic placement id, the shared
+/// `(Arc<Prefab>, Rot)` view, its rotated origin, its clipped inclusive voxel box, its write
+/// policy, and the chunks it still has to write.
+#[derive(Debug)]
+pub(crate) struct Placement {
+    id: u64,
+    turned: Turned,
+    origin: [i64; 3],
+    lo: [i64; 3],
+    hi: [i64; 3],
+    policy: StampPolicy,
     remaining: BTreeSet<ChunkCoord>,
 }
 
@@ -486,9 +779,38 @@ pub(crate) struct Placement {
 pub(crate) struct Pending {
     pub(crate) list: Vec<Placement>,
     pub(crate) writes: u64,
+    next_id: u64,
 }
 
 impl Pending {
+    /// Current monotonic placement watermark (`next_id`).
+    pub(crate) fn watermark(&self) -> u64 {
+        self.next_id
+    }
+
+    /// Appends a pending placement with a fresh monotonic id.
+    pub(crate) fn push(
+        &mut self,
+        turned: Turned,
+        origin: [i64; 3],
+        lo: [i64; 3],
+        hi: [i64; 3],
+        policy: StampPolicy,
+        remaining: BTreeSet<ChunkCoord>,
+    ) {
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1);
+        self.list.push(Placement {
+            id,
+            turned,
+            origin,
+            lo,
+            hi,
+            policy,
+            remaining,
+        });
+    }
+
     /// Whether any pending placement still has to write `coord`.
     pub(crate) fn has(&self, coord: ChunkCoord) -> bool {
         self.list.iter().any(|p| p.remaining.contains(&coord))
@@ -503,27 +825,57 @@ impl Pending {
             if !p.remaining.contains(&coord) {
                 continue;
             }
-            changed |= blit_turned_into(chunk, coord, &p.turned, p.lo, p.hi);
+            changed |= blit_turned_with(chunk, coord, &p.turned, p.origin, p.lo, p.hi, p.policy);
         }
         changed
     }
 
-    /// Writes every pending placement that still has to write `coord` into `chunk`, in stamp
-    /// order, and forgets `coord` for each; drops the placements left with nothing to write.
-    /// Marks the chunk edited when a voxel changed, so it is persisted, not regenerated, when it
-    /// leaves residency. Returns whether a voxel changed.
-    pub(crate) fn apply(&mut self, coord: ChunkCoord, chunk: &mut Chunk) -> bool {
+    /// Snapshots `(watermark, jobs_per_coord)` for pre-lock chunk blitting outside
+    /// `world.store.write_lock()` (Plan 0084 Phase 1).
+    pub(crate) fn snapshot_for(&self, coords: &[ChunkCoord]) -> (u64, Vec<Vec<PlacementJob>>) {
+        let mut out = Vec::with_capacity(coords.len());
+        for &coord in coords {
+            let mut jobs = Vec::new();
+            for p in &self.list {
+                if p.remaining.contains(&coord) {
+                    jobs.push(PlacementJob {
+                        turned: p.turned.clone(),
+                        origin: p.origin,
+                        lo: p.lo,
+                        hi: p.hi,
+                        policy: p.policy,
+                    });
+                }
+            }
+            out.push(jobs);
+        }
+        (self.next_id, out)
+    }
+
+    /// Consumes `coord` from every pending placement that still targets it, counting each write
+    /// and blitting only straggler placements with `id >= watermark` that arrived after the
+    /// pre-lock snapshot. Returns whether a straggler placement changed `chunk`.
+    pub(crate) fn consume_and_apply_since(
+        &mut self,
+        watermark: u64,
+        coord: ChunkCoord,
+        chunk: &RwLock<Chunk>,
+    ) -> bool {
         let mut changed = false;
+        let mut guard = None;
         for p in self.list.iter_mut() {
             if !p.remaining.remove(&coord) {
                 continue;
             }
-            changed |= blit_turned_into(chunk, coord, &p.turned, p.lo, p.hi);
             self.writes += 1;
+            if p.id >= watermark {
+                let g = guard.get_or_insert_with(|| write(chunk));
+                changed |= blit_turned_with(g, coord, &p.turned, p.origin, p.lo, p.hi, p.policy);
+            }
         }
         self.list.retain(|p| !p.remaining.is_empty());
-        if changed {
-            chunk.mark_edited();
+        if changed && let Some(g) = guard.as_mut() {
+            g.mark_edited();
         }
         changed
     }
@@ -537,19 +889,40 @@ impl World {
         origin: impl Into<VoxelCoord>,
         rot: Rot,
     ) -> Result<EditResult, EditError> {
-        self.stamp_inner(prefab, None, origin.into(), rot)
+        self.stamp_inner(
+            prefab,
+            None,
+            origin.into(),
+            rot,
+            StampPolicy::Overwrite,
+            None,
+        )
     }
 
-    /// [`World::stamp`] for a caller that already holds an `Arc<Prefab>` (such as `Op::Stamp`
-    /// resolved from [`PrefabRegistry`](crate::PrefabRegistry)), reusing that `Arc` in any
-    /// pending placement.
-    pub(crate) fn stamp_shared(
+    /// The body of [`WorldWriter::stamp_with`](crate::WorldWriter::stamp_with).
+    pub(crate) fn stamp_with(
+        &self,
+        prefab: &Prefab,
+        origin: impl Into<VoxelCoord>,
+        rot: Rot,
+        policy: StampPolicy,
+        region: Option<([i32; 3], [i32; 3])>,
+    ) -> Result<EditResult, EditError> {
+        self.stamp_inner(prefab, None, origin.into(), rot, policy, region)
+    }
+
+    /// [`World::stamp_with`] for a caller that already holds an `Arc<Prefab>` (such as
+    /// `Op::Stamp` resolved from [`PrefabRegistry`](crate::PrefabRegistry)), reusing that
+    /// `Arc` in any pending placement.
+    pub(crate) fn stamp_shared_with(
         &self,
         prefab: &Arc<Prefab>,
         origin: impl Into<VoxelCoord>,
         rot: Rot,
+        policy: StampPolicy,
+        region: Option<([i32; 3], [i32; 3])>,
     ) -> Result<EditResult, EditError> {
-        self.stamp_inner(prefab, Some(prefab), origin.into(), rot)
+        self.stamp_inner(prefab, Some(prefab), origin.into(), rot, policy, region)
     }
 
     fn stamp_inner(
@@ -558,6 +931,8 @@ impl World {
         shared: Option<&Arc<Prefab>>,
         origin: VoxelCoord,
         rot: Rot,
+        policy: StampPolicy,
+        region: Option<([i32; 3], [i32; 3])>,
     ) -> Result<EditResult, EditError> {
         let limits = self.limits();
         if prefab.size().iter().any(|&n| n > limits.edit_axis_max) {
@@ -565,18 +940,39 @@ impl World {
                 what: Field::EditExtent,
             });
         }
-        let Some((lo, hi)) = voxel_box(origin, rot.apply_size(prefab.size())) else {
+        let turned_size = rot.apply_size(prefab.size());
+        let Some((full_lo, full_hi)) = voxel_box(origin, turned_size) else {
             return Ok(EditResult::default());
         };
-        for corner in [lo, hi] {
+        for corner in [full_lo, full_hi] {
             limits.coord(Fixed3(corner.map(|v| v * FIXED_ONE)))?;
         }
+        let (lo, hi) = match region {
+            None => (full_lo, full_hi),
+            Some((rlo, rhi)) => {
+                let mut clo = [0i64; 3];
+                let mut chi = [0i64; 3];
+                for k in 0..3 {
+                    let a = i64::from(rlo[k]).max(0);
+                    let b = i64::from(rhi[k]).min(i64::from(turned_size[k]) - 1);
+                    if a > b {
+                        return Ok(EditResult::default());
+                    }
+                    clo[k] = full_lo[k] + a;
+                    chi[k] = full_lo[k] + b;
+                }
+                (clo, chi)
+            }
+        };
         let o = origin.0.map(i64::from);
         let view = TurnedRef { prefab, rot };
+        let extent = self.extent();
+        let finite_extent = (!extent.is_empty()).then_some(extent);
 
         // Resident chunks and the missing ones the prefab writes into, ascending; the map guard
         // lives to the end so no chunk can be inserted or evicted before its write or before the
-        // placement that will write it is kept.
+        // placement that will write it is kept. Out-of-extent chunks in a finite generated world
+        // will never stream in and are dropped rather than retained in `pending`.
         let map = read(&self.store.chunks);
         let mut chunks = Vec::new();
         let mut missing = BTreeSet::new();
@@ -585,7 +981,9 @@ impl World {
             let coord = ChunkCoord(c.map(|v| v as i32));
             match map.get(&coord) {
                 Some(chunk) => chunks.push((coord, clo, chi, chunk)),
-                None if writes_any(&view, o, clo, chi) => {
+                None if finite_extent.is_none_or(|e| e.contains(coord))
+                    && writes_any(&view, o, clo, chi) =>
+                {
                     missing.insert(coord);
                 }
                 None => {}
@@ -596,7 +994,16 @@ impl World {
         let mut touched = Vec::new();
         for (coord, clo, chi, chunk) in chunks {
             let mut chunk = write(chunk);
-            let changed = blit(&mut chunk, coord, &view, o, clo, chi, Some(&mut tally));
+            let changed = blit(
+                &mut chunk,
+                coord,
+                &view,
+                o,
+                clo,
+                chi,
+                policy,
+                Some(&mut tally),
+            );
             if changed != [0; 8] {
                 chunk.mark_edited();
                 self.store.note_edit(coord, changed);
@@ -608,22 +1015,24 @@ impl World {
                 Some(p) => Arc::clone(p),
                 None => Arc::new(prefab.clone()),
             };
-            crate::store::lock(&self.store.pending)
-                .list
-                .push(Placement {
-                    turned: Turned::new(arc, rot),
-                    lo,
-                    hi,
-                    remaining: missing,
-                });
+            crate::store::lock(&self.store.pending).push(
+                Turned::new(arc, rot),
+                o,
+                lo,
+                hi,
+                policy,
+                missing,
+            );
             self.store.note_pending_write();
         }
         drop(map);
         let aabb = tally.aabb();
+        let skipped = tally.skipped();
         Ok(EditResult {
             changed_from: tally.changed_from(),
             touched,
             aabb,
+            skipped,
         })
     }
 

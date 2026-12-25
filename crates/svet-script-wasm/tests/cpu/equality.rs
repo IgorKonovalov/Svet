@@ -103,6 +103,8 @@ fn drive_kinds(logic: Box<dyn Logic>) -> (Server, Vec<Event>) {
         prefab: id ^ 1,
         origin: VoxelCoord([0, 0, 64]),
         rot: Rot::IDENTITY,
+        policy: svet_world::StampPolicy::Overwrite,
+        region: None,
     })]);
     assert_eq!(ticks[1][0], op_bytes(pillar));
     for inputs in ticks {

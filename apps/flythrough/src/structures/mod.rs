@@ -471,6 +471,8 @@ pub fn ops(scene: &VoxScene, offset: [i32; 3], quarters: u8, clear: bool) -> Vox
             prefab: air.id(),
             origin: VoxelCoord(lo),
             rot: Rot::IDENTITY,
+            policy: svet_world::StampPolicy::Overwrite,
+            region: None,
         });
         prefabs.push(air);
     }
@@ -479,6 +481,8 @@ pub fn ops(scene: &VoxScene, offset: [i32; 3], quarters: u8, clear: bool) -> Vox
             prefab: p.id(),
             origin: o,
             rot: r,
+            policy: svet_world::StampPolicy::Overwrite,
+            region: None,
         });
     }
     prefabs.extend(scene.prefabs.iter().cloned());

@@ -230,14 +230,15 @@ fn rotated_tripod_stamp_writes_only_the_masked_voxels() {
     );
 }
 
-/// A stamp that reaches chunks outside the generated extent writes the resident ones now and
-/// keeps one pending placement for the others (ADR-0066).
+/// A stamp that reaches chunks outside a finite generated extent writes the resident ones
+/// now and drops the out-of-extent chunks rather than leaking pending placements
+/// (Plan 0084 Phase 1).
 #[test]
-fn stamp_outside_the_extent_writes_the_resident_part_and_keeps_the_rest() {
+fn stamp_outside_the_extent_writes_the_resident_part_and_drops_out_of_extent() {
     let (mut writer, _residency) = solid3_world().into_writer();
     let world = std::sync::Arc::clone(writer.world());
     // x 120..=135 and y -8..=7 meet chunks [1, -1, 0], [1, 0, 0] (resident) and
-    // [2, -1, 0], [2, 0, 0] (outside test_extent).
+    // [2, -1, 0], [2, 0, 0] (outside finite test_extent).
     let r = writer
         .stamp(&Prefab::vault(16, 4), [120, -8, 0], Rot::IDENTITY)
         .unwrap();
@@ -245,7 +246,11 @@ fn stamp_outside_the_extent_writes_the_resident_part_and_keeps_the_rest() {
     // The resident half, x 120..=127: its shell (material 4) replaces rock and its inside
     // (air) replaces rock: all 8 x 16 x 16 voxels change.
     assert_eq!(r.changed_from, [(3, 8 * 16 * 16)]);
-    assert_eq!(world.store().pending_placements(), 1);
+    assert_eq!(
+        world.store().pending_placements(),
+        0,
+        "out-of-extent chunks on a finite generated world must not be retained as pending"
+    );
     assert_eq!(world.material_at([120, -8, 0]), Some(4));
     assert_eq!(world.material_at([121, -7, 1]), Some(AIR));
 }
@@ -1004,6 +1009,8 @@ fn stamp_and_op_past_residency_store_turned_without_cloning_bricks() {
         prefab: id,
         origin: origin_b,
         rot: rot_b,
+        policy: StampPolicy::Overwrite,
+        region: None,
     };
     let r_b = op.apply(&mut writer, &registry).unwrap();
     assert!(r_b.as_edit().unwrap().touched.is_empty());
@@ -1322,4 +1329,250 @@ fn change_generation_increments_monotonically_past_feed_ring_cap() {
         .stamp(&Prefab::vault(16, 4), [120, -8, 0], Rot::IDENTITY)
         .unwrap();
     assert!(world.change_generation() > before_pending);
+}
+
+/// Plan 0084 Phase 1: `StampPolicy::IntoAir` writes only into `AIR`, preserves existing solid
+/// voxels (across both uniform and mixed bricks), and reports exact `skipped` counts.
+#[test]
+fn stamp_policy_into_air_preserves_non_air_and_counts_skipped() {
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+    // Half air (z >= 8), half rock (z < 8): brick z = 0 is Uniform(3), brick z = 1 is Uniform(AIR),
+    // and we also carve/fill inside z = 8..16 to test mixed Full bricks.
+    let src = FnSource(|[_, _, z]: [i32; 3]| if z < 8 { 3 } else { AIR });
+    let (mut writer, _res) = World::generate(extent, &src, &test_table()).into_writer();
+    let world = Arc::clone(writer.world());
+
+    // Place a 2x2x2 rock pillar at x=2..4, y=2..4, z=8..10 inside the air brick so brick [0,0,1]
+    // is a mixed Full brick.
+    writer
+        .apply(&EditOp::box_(
+            Fixed3([2 * FIXED_ONE, 2 * FIXED_ONE, 8 * FIXED_ONE]),
+            Fixed3([4 * FIXED_ONE, 4 * FIXED_ONE, 10 * FIXED_ONE]),
+            Mode::Fill(5),
+        ))
+        .unwrap();
+
+    // 8x8x16 solid stone prefab spanning brick [0,0,0] (Uniform rock) and [0,0,1] (Full: 8 rock
+    // voxels + 504 air voxels).
+    let block = Prefab::uniform([8, 8, 16], 2);
+    let r = writer
+        .stamp_with(&block, [0, 0, 0], Rot::IDENTITY, StampPolicy::IntoAir, None)
+        .unwrap();
+    assert_eq!(r.changed_from, [(AIR, 504)]);
+    assert_eq!(r.skipped, 512 + 8);
+    assert_eq!(r.touched, [ChunkCoord([0, 0, 0])]);
+    assert_eq!(
+        r.aabb,
+        Some((VoxelCoord([0, 0, 8]), VoxelCoord([7, 7, 15])))
+    );
+
+    // Uniform rock brick z < 8 untouched, pillar untouched, remaining air in z 8..16 filled.
+    for z in 0..16 {
+        for y in 0..8 {
+            for x in 0..8 {
+                let want = if z < 8 {
+                    3
+                } else if (2..4).contains(&x) && (2..4).contains(&y) && (8..10).contains(&z) {
+                    5
+                } else {
+                    2
+                };
+                assert_eq!(world.material_at([x, y, z]), Some(want), "{x},{y},{z}");
+            }
+        }
+    }
+
+    // Masked air voxels in a prefab (like `Prefab::vault`'s hollow interior) are also skipped
+    // rather than carving existing rock under `IntoAir`.
+    let (mut w2, _r2) = World::generate(extent, &UniformSource(3), &test_table()).into_writer();
+    let r2 = w2
+        .stamp_with(
+            &Prefab::vault(16, 4),
+            [8, 8, 8],
+            Rot::IDENTITY,
+            StampPolicy::IntoAir,
+            None,
+        )
+        .unwrap();
+    assert!(r2.changed_from.is_empty());
+    assert!(r2.touched.is_empty());
+    assert_eq!(r2.skipped, 16 * 16 * 16);
+}
+
+/// Plan 0084 Phase 1: `StampPolicy::Erase` clears only voxels currently holding the prefab's
+/// material, preserving player-placed rock columns, already-carved air, and unmasked voxels,
+/// while counting exact `skipped` voxels on both uniform and full bricks.
+#[test]
+fn stamp_policy_erase_clears_only_matching_prefab_voxels() {
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+    let (mut writer, _res) =
+        World::generate(extent, &UniformSource(AIR), &test_table()).into_writer();
+    let world = Arc::clone(writer.world());
+    let before = world.voxel_hash();
+
+    // Build an asymmetric 10x10x10 prefab with walls of material 2, roof of material 4,
+    // masked-air door cutout, and unmasked interior.
+    let house = Prefab::from_fn([10, 10, 10], |[x, y, z]| {
+        if z == 9 {
+            Some(4)
+        } else if x == 0 || x == 9 || y == 0 || y == 9 {
+            if x == 0 && (4..6).contains(&y) && z < 4 {
+                Some(AIR)
+            } else {
+                Some(2)
+            }
+        } else {
+            None
+        }
+    });
+    let origin = [10, 10, 10];
+    let placed = writer
+        .stamp_with(&house, origin, Rot::IDENTITY, StampPolicy::IntoAir, None)
+        .unwrap();
+    assert_eq!(placed.skipped, 0);
+
+    // Player replaces a 2x1x4 section of wall with rock (material 3), carves a 1x1x1 hole,
+    // and builds a rock column inside the unmasked interior.
+    writer
+        .apply(&EditOp::box_(
+            Fixed3([10 * FIXED_ONE, 10 * FIXED_ONE, 10 * FIXED_ONE]),
+            Fixed3([12 * FIXED_ONE, 11 * FIXED_ONE, 14 * FIXED_ONE]),
+            Mode::Replace { from: 2, to: 3 },
+        ))
+        .unwrap();
+    writer
+        .apply(&EditOp::box_(
+            Fixed3([19 * FIXED_ONE, 15 * FIXED_ONE, 15 * FIXED_ONE]),
+            Fixed3([20 * FIXED_ONE, 16 * FIXED_ONE, 16 * FIXED_ONE]),
+            Mode::Carve,
+        ))
+        .unwrap();
+    writer
+        .apply(&EditOp::box_(
+            Fixed3([15 * FIXED_ONE, 15 * FIXED_ONE, 10 * FIXED_ONE]),
+            Fixed3([16 * FIXED_ONE, 16 * FIXED_ONE, 20 * FIXED_ONE]),
+            Mode::Fill(3),
+        ))
+        .unwrap();
+
+    // Erase the house: only voxels matching the prefab's own materials are cleared.
+    let erased = writer
+        .stamp_with(&house, origin, Rot::IDENTITY, StampPolicy::Erase, None)
+        .unwrap();
+    // 8 wall voxels replaced by rock + 1 carved hole = 9 non-matching masked voxels skipped.
+    // Note: the player's interior column at z=19 sits at roof (z=9, mat 4), and Fill(3) left
+    // that roof voxel as 4 (since Fill only writes AIR), so roof voxel [15,15,19] IS erased.
+    assert_eq!(erased.skipped, 9);
+    // Player's replaced rock wall and interior rock column survive!
+    for z in 10..14 {
+        assert_eq!(world.material_at([10, 10, z]), Some(3));
+        assert_eq!(world.material_at([11, 10, z]), Some(3));
+    }
+    for z in 10..19 {
+        assert_eq!(world.material_at([15, 15, z]), Some(3));
+    }
+    // Original prefab wall/roof voxels elsewhere are back to AIR.
+    assert_eq!(world.material_at([19, 19, 10]), Some(AIR));
+    assert_eq!(world.material_at([10, 10, 19]), Some(AIR));
+
+    // Clean stamp followed immediately by Erase restores the exact pre-build world hash.
+    let (mut w2, _r2) = World::generate(extent, &UniformSource(AIR), &test_table()).into_writer();
+    let world2 = Arc::clone(w2.world());
+    w2.stamp_with(&house, origin, Rot::Z90, StampPolicy::IntoAir, None)
+        .unwrap();
+    assert_ne!(world2.voxel_hash(), before);
+    let e2 = w2
+        .stamp_with(&house, origin, Rot::Z90, StampPolicy::Erase, None)
+        .unwrap();
+    assert_eq!(e2.skipped, 0);
+    assert_eq!(world2.voxel_hash(), before);
+
+    // Uniform-brick Erase mismatch skips whole brick without modifying it.
+    let (mut w3, _r3) = World::generate(extent, &UniformSource(3), &test_table()).into_writer();
+    let e3 = w3
+        .stamp_with(
+            &Prefab::uniform([8, 8, 8], 2),
+            [0, 0, 0],
+            Rot::IDENTITY,
+            StampPolicy::Erase,
+            None,
+        )
+        .unwrap();
+    assert!(e3.touched.is_empty());
+    assert_eq!(e3.skipped, 512);
+}
+
+/// Plan 0084 Phase 1: rotated `region` writes exact slab slices in the prefab's rotated local
+/// frame, and combining slabs covering the rotated height equals one whole rotated stamp.
+#[test]
+fn stamp_rotated_region_writes_exact_slab_slices() {
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+    // Asymmetric 5x7x9 prefab where every voxel has a distinct material pattern.
+    let prefab = Prefab::from_fn([5, 7, 9], |[x, y, z]| {
+        if (x + y + z) % 3 == 0 {
+            None
+        } else {
+            Some(((x * 3 + y * 5 + z * 7) % 4 + 1) as MaterialId)
+        }
+    });
+    let origin = VoxelCoord([12, 14, 16]);
+
+    for rot in [Rot::IDENTITY, Rot::Z90, Rot::from_index(13).unwrap()] {
+        let size = rot.apply_size(prefab.size()).map(|v| v as i32);
+
+        // Reference: single whole stamp.
+        let (mut w_ref, _r_ref) =
+            World::generate(extent, &UniformSource(AIR), &test_table()).into_writer();
+        let ref_world = Arc::clone(w_ref.world());
+        w_ref
+            .stamp_with(&prefab, origin, rot, StampPolicy::IntoAir, None)
+            .unwrap();
+
+        // Slab-by-slab along rotated Z using `region`.
+        let (mut w_slab, _r_slab) =
+            World::generate(extent, &UniformSource(AIR), &test_table()).into_writer();
+        let slab_world = Arc::clone(w_slab.world());
+        let mut z = 0;
+        while z < size[2] {
+            let z_hi = (z + 1).min(size[2] - 1);
+            let region = Some(([0, 0, z], [size[0] - 1, size[1] - 1, z_hi]));
+            w_slab
+                .stamp_with(&prefab, origin, rot, StampPolicy::IntoAir, region)
+                .unwrap();
+            // No voxel above `z_hi` in rotated local frame may be written yet.
+            for check_z in (z_hi + 1)..size[2] {
+                for y in 0..size[1] {
+                    for x in 0..size[0] {
+                        assert_eq!(
+                            slab_world.material_at([
+                                origin.0[0] + x,
+                                origin.0[1] + y,
+                                origin.0[2] + check_z
+                            ]),
+                            Some(AIR),
+                            "rot={rot:?} slab z..={z_hi} leaked into z={check_z}"
+                        );
+                    }
+                }
+            }
+            z = z_hi + 1;
+        }
+        assert_eq!(
+            slab_world.voxel_hash(),
+            ref_world.voxel_hash(),
+            "rot={rot:?}: slab-by-slab region stamp must match whole stamp"
+        );
+
+        // Inverted or out-of-bounds region is a no-op.
+        let empty = w_slab
+            .stamp_with(
+                &prefab,
+                origin,
+                rot,
+                StampPolicy::Overwrite,
+                Some(([size[0], 0, 0], [size[0] + 5, 5, 5])),
+            )
+            .unwrap();
+        assert_eq!(empty, EditResult::default());
+    }
 }

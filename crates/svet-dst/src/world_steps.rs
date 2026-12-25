@@ -202,6 +202,8 @@ impl Runner {
                     prefab: self.ids[usize::from(prefab)],
                     origin: VoxelCoord(at),
                     rot,
+                    policy: svet_world::StampPolicy::Overwrite,
+                    region: None,
                 };
                 let r = self.apply(op)?;
                 Ok(summary(&r))

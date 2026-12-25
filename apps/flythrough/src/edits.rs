@@ -411,6 +411,7 @@ mod tests {
                 ChunkCoord([1, 1, 0]),
             ],
             aabb: None,
+            skipped: 0,
         };
         assert_eq!(
             edit_line("carved", &r, &cave_materials(), 0.214),

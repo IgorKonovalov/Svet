@@ -138,6 +138,7 @@ impl svet_net::Host for Answers {
                 changed_from: vec![(3, 1)],
                 touched: Vec::new(),
                 aabb: Some((VoxelCoord([0; 3]), VoxelCoord([7; 3]))),
+                skipped: 0,
             }),
         })
     }

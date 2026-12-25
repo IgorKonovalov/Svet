@@ -40,6 +40,7 @@ mod coords;
 pub mod curve;
 pub mod decorate;
 mod edit;
+mod edit_rows;
 pub mod fixed;
 mod flood;
 pub mod grow;
@@ -127,6 +128,7 @@ pub use query::QueryStats;
 pub use raycast::{Face, Hit, Run};
 pub use shape::Shape;
 pub use source::{FnSource, StampedSource, UniformSource, WorldSource};
+pub use stamp::StampPolicy;
 pub use store::{World, WorldStats};
 #[cfg(feature = "bench-internals")]
 #[doc(hidden)]

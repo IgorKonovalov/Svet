@@ -280,6 +280,8 @@ impl Run {
                             prefab: prefab.id(),
                             origin: svet_world::VoxelCoord(corner),
                             rot: svet_world::Rot::IDENTITY,
+                            policy: svet_world::StampPolicy::Overwrite,
+                            region: None,
                         });
                         let label = format!("voxel lamp ({color_name})");
                         self.modes.stamped_structures.push((label.clone(), corner));

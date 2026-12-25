@@ -726,6 +726,8 @@ impl Logic for DigLogic {
                             prefab,
                             origin: hit.voxel,
                             rot: Rot::IDENTITY,
+                            policy: svet_world::StampPolicy::Overwrite,
+                            region: None,
                         });
                         self.announce(OpVerb::Stamped, &mut lines);
                         if self.bodies_live > 0 {
@@ -804,6 +806,7 @@ mod tests {
                     changed_from: vec![(3, 1)],
                     touched: Vec::new(),
                     aabb: Some((VoxelCoord([0; 3]), VoxelCoord([7; 3]))),
+                    skipped: 0,
                 }),
             })
         }

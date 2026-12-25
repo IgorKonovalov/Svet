@@ -25,10 +25,11 @@ fn message_sizes_are_the_documented_ones() {
             changed_from: vec![(3, 4169)],
             touched: vec![ChunkCoord([0, 0, 0])],
             aabb: Some((VoxelCoord([-10, -10, -10]), VoxelCoord([10, 10, 10]))),
+            skipped: 0,
         }),
     };
-    // tag 1 + tick 8 + seq 4 + op 35 + result kind 1 + (2 + 6) + (2 + 12) + (1 + 24).
-    assert_eq!(applied.encode().len(), 96);
+    // tag 1 + tick 8 + seq 4 + op 35 + result kind 1 + (2 + 6) + (2 + 12) + (1 + 24) + skipped 4.
+    assert_eq!(applied.encode().len(), 100);
     for n in [0usize, 1, 40, 65535] {
         assert_eq!(
             Message::Input { bytes: vec![7; n] }.encode().len(),
