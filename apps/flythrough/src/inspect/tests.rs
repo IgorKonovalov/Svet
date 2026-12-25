@@ -369,3 +369,64 @@ fn light_wall_preview_places_analytic_and_emissive_voxel_lamp_and_none_exits() {
     assert_eq!(out, ["ok\tplace a light\tnone"]);
     assert_eq!(run.modes.light_place, None);
 }
+
+/// Plan 0085 Phase 3: the `variant` entry exposes `base|damaged|dead` choices on a placed
+/// `spider`, switches live via `set\tvariant\t<name>` and `act\tvariant`, updates both
+/// `EntitySet::variant` and `Walkers::variants()`, and refuses unknown variant names.
+#[test]
+fn variant_control_lists_choices_and_switches_live() {
+    let table = crate::entities::library::with_entity_materials(&crate::showcase_materials());
+    let mut run = bare_run(carved_rock());
+    let lib =
+        crate::entities::library::scan(std::path::Path::new(crate::entities::library::DEFAULT_DIR));
+    run.modes.walkers = crate::entities::Walkers::default().with_library(lib);
+    assert_eq!(run.modes.walkers.poll_viewer(0.0, &table), None);
+    let si = run
+        .modes
+        .walkers
+        .library
+        .entries
+        .iter()
+        .position(|e| e.name == "spider")
+        .expect("spider entry");
+    let id = run
+        .modes
+        .walkers
+        .place_entry(&table, si, [10.0, 10.0, 2.0], 0.0)
+        .expect("spider placed");
+
+    let mut s = Session::default();
+    let mut out = Vec::new();
+    s.handle("tree", &mut run, &mut out);
+    let row = out
+        .iter()
+        .find(|line| line.starts_with("entry\tentities\tvariant\t"))
+        .expect("variant entry in tree");
+    assert!(
+        row.ends_with("\tbase|damaged|dead"),
+        "expected base|damaged|dead choices, got: {row}"
+    );
+
+    out.clear();
+    s.handle("set\tvariant\tdamaged", &mut run, &mut out);
+    assert_eq!(out, ["ok\tvariant\tdamaged"]);
+    assert_eq!(run.modes.walkers.set.variant(id), Some(1));
+    assert_eq!(run.modes.walkers.active_variant_name(), Some("damaged"));
+
+    out.clear();
+    s.handle("act\tvariant", &mut run, &mut out);
+    assert_eq!(out, ["ok\tvariant\tvariant: dead"]);
+    assert_eq!(run.modes.walkers.set.variant(id), Some(2));
+
+    out.clear();
+    s.handle("set\tvariant\tbase", &mut run, &mut out);
+    assert_eq!(out, ["ok\tvariant\tbase"]);
+    assert_eq!(run.modes.walkers.set.variant(id), Some(0));
+
+    out.clear();
+    s.handle("set\tvariant\tunknown", &mut run, &mut out);
+    assert!(
+        out.first().is_some_and(|l| l.starts_with("err\t3\t")),
+        "expected field 3 error, got: {out:?}"
+    );
+}

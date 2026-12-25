@@ -246,7 +246,6 @@ pub fn feed(
     world: &svet_world::World,
     eye: [f32; 3],
     frame: &mut svet_render::Frame,
-    queue: &svet_render::wgpu::Queue,
 ) -> Option<String> {
     if walkers.ring > 0 {
         let floor_below = |p: [f32; 3], search: i64| {
@@ -274,16 +273,14 @@ pub fn feed(
     }
     let words = sync_models(
         walkers,
-        &mut MirrorPool {
-            mirror: frame.entity_mirror_mut(),
-            queue,
-        },
+        &mut MirrorPool::new(frame.entity_mirror_mut()),
         &world.materials(),
     );
     walkers.ghost_color = Some(frame.settings().mark_colors[0]);
     walkers.refresh_displays();
     frame.entity_mirror_mut().set_marks(walkers.marks());
     frame.entity_mirror_mut().set_ghosts(walkers.ghosts());
+    frame.entity_mirror_mut().set_variants(walkers.variants());
     frame.set_entity_displays(walkers.displays().iter().map(|(id, h, d)| (*id, *h, d)));
     let m = frame.entity_mirror();
     (walkers.drawn, walkers.parts, walkers.over) =

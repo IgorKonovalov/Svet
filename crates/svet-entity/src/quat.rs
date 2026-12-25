@@ -267,6 +267,18 @@ pub(crate) fn rotate(m: &Mat3, v: [i64; 3]) -> [i64; 3] {
     })
 }
 
+/// `m * (s * v) / (16384 * 256)`, rounded half away from zero (ADR-0064). At `s == [256; 3]`
+/// this is bit-identical to [`rotate`].
+pub(crate) fn rotate_scaled(m: &Mat3, s: [u16; 3], v: [i64; 3]) -> [i64; 3] {
+    let one = i128::from(Q14_ONE) * i128::from(crate::pose::SCALE_ONE);
+    [0, 1, 2].map(|r| {
+        let sum: i128 = (0..3)
+            .map(|c| i128::from(m[r][c]) * i128::from(v[c]) * i128::from(s[c]))
+            .sum();
+        div_round(sum, one) as i64
+    })
+}
+
 /// `m^T * v`, unscaled (the result carries the extra factor 16384).
 pub(crate) fn rotate_back_q14(m: &Mat3, v: [i128; 3]) -> [i128; 3] {
     [0, 1, 2].map(|c| (0..3).map(|r| i128::from(m[r][c]) * v[r]).sum())

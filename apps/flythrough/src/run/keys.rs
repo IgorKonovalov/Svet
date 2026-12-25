@@ -406,6 +406,7 @@ impl Run {
             | Act::WalkersWalk
             | Act::EyeLights
             | Act::ClipSelect
+            | Act::VariantSelect
             | Act::ClipBack
             | Act::ClipOn
             | Act::ClipPause => {
@@ -832,6 +833,7 @@ impl Run {
             }
             Act::RemoveAimed => self.modes.walkers.remove_aimed(),
             Act::ClipSelect => self.modes.walkers.cycle_clip(1),
+            Act::VariantSelect => self.modes.walkers.cycle_variant(1),
             Act::ClipBack | Act::ClipOn | Act::ClipPause
                 if self.modes.walkers.belt.on && self.modes.walkers.preview.is_some() =>
             {

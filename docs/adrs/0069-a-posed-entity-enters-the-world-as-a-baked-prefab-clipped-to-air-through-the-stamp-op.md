@@ -2,7 +2,7 @@
 
 > **Status:** proposed
 > **Date:** 2026-11-16
-> **Related plan(s):** [Plan 0192](../plans/0192-posed-entity-baked-and-stamped-into-world.md) (split from [Plan 0085](../plans/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md)); pairs with [ADR-0067](0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md) ([Plan 0084](../plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)) and complements [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md) (`Op::Settle` for single-volume rigid bodies)
+> **Related plan(s):** [Plan 0192](../plans/0192-posed-entity-baked-and-stamped-into-world.md) (split from [Plan 0085](../plans/done/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md)); pairs with [ADR-0067](0067-a-staged-structure-is-a-sequence-of-logged-stamps-over-the-map-with-a-write-policy-not-an-entity.md) ([Plan 0084](../plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)) and complements [ADR-0127](0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md) (`Op::Settle` for single-volume rigid bodies)
 
 ## Context
 
