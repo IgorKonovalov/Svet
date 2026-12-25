@@ -102,6 +102,7 @@ fn every_field_reads() {
 material a b  # a comment
   color #808080   # mid grey
   roughness 0.25
+  metallic 0.75
   emission 1 2 3
   opacity 0.5
   hardness 4
@@ -120,8 +121,8 @@ material plain
     assert_eq!(a.name, "a b");
     assert_eq!(a.albedo, [srgb_to_linear(128); 3]);
     assert_eq!(
-        (a.roughness, a.emission, a.opacity, a.hardness),
-        (0.25, [1.0, 2.0, 3.0], 0.5, 4.0)
+        (a.roughness, a.metallic, a.emission, a.opacity, a.hardness),
+        (0.25, 0.75, [1.0, 2.0, 3.0], 0.5, 4.0)
     );
     assert_eq!(a.acoustic, [0.1, 0.6, 0.0]);
     assert_eq!(a.payload, u64::MAX);
@@ -233,4 +234,30 @@ material clear pond
 
     let bad_ior = MaterialFile::parse("material w\n  ior 0.5\n").unwrap_err();
     assert_eq!(bad_ior.line, 2);
+}
+
+#[test]
+fn metallic_validation_and_vox_metal_mapping() {
+    use svet_assets::vox::VoxMaterialKind;
+    use svet_assets::{DEFAULT_EMISSION_FACTOR, VoxFile, palette_row};
+
+    let hi = MaterialFile::parse("material g\n  metallic 1.2\n").unwrap_err();
+    assert_eq!(hi.line, 2);
+    assert!(hi.message.contains("0..=1"), "{hi}");
+    let lo = MaterialFile::parse("material g\n  metallic -0.1\n").unwrap_err();
+    assert_eq!(lo.line, 2);
+
+    let mut vox = VoxFile::default();
+    vox.palette[1] = [240, 195, 70, 255];
+    vox.materials[1].kind = VoxMaterialKind::Metal { rough: 0.2 };
+    vox.palette[2] = [180, 180, 180, 255];
+    vox.materials[2].kind = VoxMaterialKind::Diffuse;
+
+    let gold = palette_row(&vox, 1, DEFAULT_EMISSION_FACTOR);
+    assert_eq!(gold.metallic, 1.0);
+    assert_eq!(gold.roughness, 0.2);
+
+    let matte = palette_row(&vox, 2, DEFAULT_EMISSION_FACTOR);
+    assert_eq!(matte.metallic, 0.0);
+    assert_eq!(matte.roughness, 1.0);
 }

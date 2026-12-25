@@ -15,7 +15,7 @@
 //! ```
 //!
 //! A `material` line opens a row; the statements under it, until the next `material`, set its
-//! fields: `color #rrggbb` or `albedo r g b`, `roughness`, `emission r g b`, `opacity`,
+//! fields: `color #rrggbb` or `albedo r g b`, `roughness`, `metallic`, `emission r g b`, `opacity`,
 //! `hardness`, `acoustic A T R`, `payload <u64>`, `density <u16>`, `friction <u8>`,
 //! `restitution <u8>`, `strength <u16>`, `debris <u16>` and `flags` with any of `indestructible`
 //! and `translucent`. A field left out keeps `Material::named`'s default. Rows take
@@ -164,6 +164,13 @@ impl MaterialFile {
                 "color" => m.albedo = color(line, args)?,
                 "albedo" => m.albedo = floats(line, kw, args)?,
                 "roughness" => [m.roughness] = floats(line, kw, args)?,
+                "metallic" => {
+                    let [v] = floats(line, kw, args)?;
+                    if !(0.0..=1.0).contains(&v) {
+                        return Err(err(line, "`metallic` must be in 0..=1"));
+                    }
+                    m.metallic = v;
+                }
                 "emission" => m.emission = floats(line, kw, args)?,
                 "opacity" => [m.opacity] = floats(line, kw, args)?,
                 "hardness" => [m.hardness] = floats(line, kw, args)?,
@@ -270,6 +277,9 @@ impl MaterialFile {
             }
             if m.roughness != d.roughness {
                 let _ = writeln!(o, "  roughness {:?}", m.roughness);
+            }
+            if m.metallic != d.metallic {
+                let _ = writeln!(o, "  metallic {:?}", m.metallic);
             }
             if m.emission != d.emission {
                 three(&mut o, "emission", m.emission);

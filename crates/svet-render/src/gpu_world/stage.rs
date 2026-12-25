@@ -133,7 +133,7 @@ impl Belt {
 /// The GPU rows of `rows`, [`MATERIAL_FLOATS`] each:
 /// - `[0..4]`: `albedo.rgb`, `roughness`
 /// - `[4..8]`: `emission.rgb`, `flags` as bits
-/// - `[8..12]`: `0.0` (reserved for Plan 0173 metallic), `ior`, `opacity`, `wave_scale`
+/// - `[8..12]`: `metallic` (ADR-0128), `ior`, `opacity`, `wave_scale`
 /// - `[12..16]`: `absorption_m.rgb`, `scattering_m` (all zero for non-liquid rows)
 pub(super) fn material_rows_slice(rows: &[svet_world::Material]) -> Vec<[f32; MATERIAL_FLOATS]> {
     rows.iter()
@@ -153,7 +153,7 @@ pub(super) fn material_rows_slice(rows: &[svet_world::Material]) -> Vec<[f32; MA
                 m.emission[1],
                 m.emission[2],
                 f32::from_bits(m.flags.0),
-                0.0,
+                m.metallic.clamp(0.0, 1.0),
                 ior,
                 m.opacity,
                 wave_scale,
@@ -395,18 +395,25 @@ mod tests {
             opacity: 0.75,
             ..svet_world::Material::liquid("water", optics)
         };
-        let packed = material_rows_slice(&[rock, water]);
+        let gold = svet_world::Material {
+            roughness: 0.2,
+            metallic: 1.0,
+            ..svet_world::Material::named("gold")
+        };
+        let packed = material_rows_slice(&[rock, water, gold]);
         assert_eq!(packed[0][8..16], [0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
         assert_eq!(
             packed[1][7].to_bits(),
             (svet_world::MaterialFlags::TRANSLUCENT | svet_world::MaterialFlags::LIQUID).0
         );
-        // [2].x reserved for Plan 0173 metallic; [2].y = ior; [2].z = opacity; [2].w = wave_scale.
+        // [2].x = metallic (ADR-0128); [2].y = ior; [2].z = opacity; [2].w = wave_scale.
         assert_eq!(packed[1][8], 0.0);
         assert_eq!(packed[1][9], 1.333);
         assert_eq!(packed[1][10], 0.75);
         assert_eq!(packed[1][11], 0.8);
         // [3].xyz = absorption_m; [3].w = scattering_m.
         assert_eq!(packed[1][12..16], [0.45, 0.06, 0.02, 0.04]);
+        assert_eq!(packed[2][3], 0.2);
+        assert_eq!(packed[2][8], 1.0);
     }
 }

@@ -34,6 +34,11 @@
 //                                        (`sun_visibility_3d`, ADR-0122) in g and
 //                                        `KEY_COVER` in b where the key light falls on the face,
 //                                        else 0 in both; the key light is not in `direct_out`
+//   6  storage texture   spec_out        rgba16float: pre-exposed view-dependent GGX specular
+//                                        radiance from list lights, tinted key hits, and
+//                                        environment / `Rich` glossy reflections (ADR-0128),
+//                                        bypassing `temporal` and `atrous`; 0 on a miss or
+//                                        pure matte (`roughness == 1, metallic == 0`)
 //
 @group(2) @binding(0) var hit_pos_in: texture_2d<f32>;
 
@@ -46,6 +51,38 @@
 @group(2) @binding(4) var<storage, read> light_store: array<u32>;
 
 @group(2) @binding(5) var vis_out: texture_storage_2d<rgba8unorm, write>;
+
+@group(2) @binding(6) var spec_out: texture_storage_2d<rgba16float, write>;
+
+// Geometric screen-space normal variance at `px` from immediate hit-buffer neighbours
+// (Kaplanyan 2016, ADR-0128): filters `[2, 6]` smoothed normals and beveled voxel corners
+// without injecting false variance across silhouette edges.
+fn shade_normal_variance(px: vec2<i32>, n: vec3<f32>) -> f32 {
+    let size = vec2<i32>(params.size);
+    var dn_x = vec3<f32>(0.0);
+    let qx = vec2<i32>(select(px.x - 1, px.x + 1, px.x + 1 < size.x), px.y);
+    if (qx.x >= 0 && qx.x < size.x && qx.x != px.x) {
+        let ix = textureLoad(hit_info_in, qx, 0);
+        if ((ix.w & HIT_FOUND) != 0u) {
+            let nx = octa16_decode(ix.xy);
+            if (dot(nx, n) > 0.0) {
+                dn_x = nx - n;
+            }
+        }
+    }
+    var dn_y = vec3<f32>(0.0);
+    let qy = vec2<i32>(px.x, select(px.y - 1, px.y + 1, px.y + 1 < size.y));
+    if (qy.y >= 0 && qy.y < size.y && qy.y != px.y) {
+        let iy = textureLoad(hit_info_in, qy, 0);
+        if ((iy.w & HIT_FOUND) != 0u) {
+            let ny = octa16_decode(iy.xy);
+            if (dot(ny, n) > 0.0) {
+                dn_y = ny - n;
+            }
+        }
+    }
+    return min(0.25 * (dot(dn_x, dn_x) + dot(dn_y, dn_y)), 0.18);
+}
 
 // Single-walk probe of `light_store` for voxel `v` and face `face` (`params.store_origin` /
 // `params.store_size`, Plan 0190 Phase 2): returns the chunk's block pointer (0 if absent),
@@ -191,12 +228,14 @@ fn shade_px(gid: vec3<u32>) {
         textureStore(irradiance_out, px, counts);
         textureStore(direct_out, px, key);
         textureStore(vis_out, px, vec4<f32>(0.0));
+        textureStore(spec_out, px, vec4<f32>(0.0));
         return;
     }
     // The direct part: rgb, and its luminance in w.
     var e = vec4<f32>(0.0);
     var emissive = vec3<f32>(0.0);
     var vis = vec4<f32>(0.0);
+    var spec = vec3<f32>(0.0);
     entity_fresh = false;
     if (rec.found) {
         let ray = pixel_ray(gid.xy);
@@ -207,13 +246,52 @@ fn shade_px(gid: vec3<u32>) {
             let ns = shadow_normal_of(rec, ray.d);
             shadow_under_liquid = rec.under_liquid && (params.lighting2 & LIGHTING2_LIQUID) != 0u;
             shading_entity = rec.entity;
-            e = PI * lights_lit_rgb(rec.p, n, ns);
+            let roughness = material_roughness(rec.material);
+            let metallic = material_metallic(rec.material);
+            let spec_active = metallic > 0.0 || roughness < 1.0;
+            let albedo = materials[rec.material * 4u].xyz;
+            let v_dir = -ray.d;
+            var alpha_eff = 1.0;
+            if (spec_active) {
+                alpha_eff = ggx_alpha_eff(
+                    roughness,
+                    shade_normal_variance(px, n),
+                    voxel_output_px(gid.xy, rec.t),
+                );
+            }
+            // Accumulate list-light direct irradiance and NDF-filtered GGX specular in one loop
+            // so each light casts at most one shadow ray (ADR-0044, ADR-0128).
+            for (var i = 0u; i < lights.count; i++) {
+                let li = lights.l[i];
+                let lit = light_lit(li, rec.p, n, ns);
+                if (lit > 0.0) {
+                    var c = li.color;
+                    if (shadow_under_liquid && (li.flags & LIGHT_SHADOWS) != 0u && walk.saw_translucent) {
+                        let p_liq = rec.p + ns * 1e-3;
+                        let to_l = li.pos - p_liq;
+                        let d_liq = length(to_l);
+                        if (d_liq > 1e-4) {
+                            c *= liquid_shadow_transmit(p_liq, to_l / d_liq, d_liq);
+                        }
+                    }
+                    let e_li = PI * lit * c;
+                    e += vec4<f32>(e_li, PI * lit * color_weight(c));
+                    if (spec_active) {
+                        let to_l = li.pos - rec.p;
+                        let d2 = dot(to_l, to_l);
+                        if (d2 > 1e-8) {
+                            let l_dir = to_l * inverseSqrt(d2);
+                            spec += ggx_radiance(n, v_dir, l_dir, albedo, metallic, roughness, alpha_eff, e_li);
+                        }
+                    }
+                }
+            }
             let view_here = params.views[view_of(gid.xy)];
             set_ray_lift(rec, view_here);
             // The unified 3D key-light visibility sample (`sun_visibility_3d`, ADR-0122) goes to
             // the temporal pass in `vis.y` (with `KEY_COVER` in `vis.z`) when untinted; when
             // stained glass tinted the beam (`kv3.w > 0.5`, ADR-0121), its RGB key radiance joins
-            // `direct_out` directly so projected sun patches carry full colour without changing
+            // `direct_out` directly (and its tinted GGX joins `spec_out`) without changing
             // untinted hits.
             let sv = store_voxel(rec.p, ns);
             let sf = store_face(rec.axis, ns);
@@ -223,6 +301,9 @@ fn shade_px(gid: vec3<u32>) {
                     let tk = key_light_at(rec.p, n) * kv3.xyz;
                     e += vec4<f32>(tk, luminance(tk));
                     vis = vec4<f32>(0.0, luminance(kv3.xyz), 0.0, 0.0);
+                    if (spec_active) {
+                        spec += ggx_radiance(n, v_dir, sky.key_dir, albedo, metallic, roughness, alpha_eff, tk);
+                    }
                 } else {
                     vis = vec4<f32>(0.0, kv3.x, KEY_COVER, 0.0);
                 }
@@ -263,4 +344,5 @@ fn shade_px(gid: vec3<u32>) {
     textureStore(irradiance_out, px, vec4<f32>(min(emissive * ex, vec3<f32>(HDR_MAX)), select(0.0, 1.0, fresh)));
     textureStore(direct_out, px, min(e * ex, vec4<f32>(HDR_MAX)));
     textureStore(vis_out, px, vis);
+    textureStore(spec_out, px, vec4<f32>(min(spec * ex, vec3<f32>(HDR_MAX)), 0.0));
 }

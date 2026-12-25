@@ -78,8 +78,8 @@ pub const RECORD_MASK: u32 = EMPTY_BIT - 1;
 /// First entry of each mip level in a LOD record, level 1 first.
 pub const LOD_LEVEL_ENTRY: [usize; MIP_LEVELS] = [0, 64, 72];
 /// `f32`s per material row: `[albedo.rgb, roughness]`, `[emission.rgb, flags]`,
-/// `[reserved_metallic, ior, opacity, wave_scale]`, `[absorption_m.rgb, scattering_m]`
-/// (ADR-0125, ADR-0029).
+/// `[metallic, ior, opacity, wave_scale]`, `[absorption_m.rgb, scattering_m]`
+/// (ADR-0125, ADR-0029, ADR-0128).
 pub const MATERIAL_FLOATS: usize = 16;
 /// The entry code of packed class `c`: 1 to 4 for 0, 1, 2 and 4 planes, [`CLASS_WIDE`].
 pub fn class_code(c: PackedClass) -> u32 {

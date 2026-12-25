@@ -33,8 +33,8 @@
 //                              clip levels' (far_field.wgsl), then a level tile's absent
 //                              mark per clip chunk column (key_horizon.wgsl)
 //   4  storage  materials      [id][4 x vec4]: albedo rgb + roughness, emission rgb + flag bits,
-//                              reserved metallic + ior + opacity + wave_scale,
-//                              absorption_m rgb + scattering_m (ADR-0125, ADR-0029)
+//                              metallic + ior + opacity + wave_scale,
+//                              absorption_m rgb + scattering_m (ADR-0125, ADR-0029, ADR-0128)
 //   7  storage  brick_pool1    pool shard 1
 //   8  storage  brick_pool2    pool shard 2
 //   9  storage  brick_pool3    pool shard 3
@@ -595,6 +595,102 @@ fn liquid_absorption_m(m: u32) -> vec3<f32> {
 
 fn liquid_scattering_m(m: u32) -> f32 {
     return max(materials[m * 4u + 3u].w, 0.0);
+}
+
+// Surface roughness and metallic factor (ADR-0128), packed in `materials[m * 4 + 0].w` and
+// `materials[m * 4 + 2].x`.
+fn material_roughness(m: u32) -> f32 {
+    return clamp(materials[m * 4u].w, 0.0, 1.0);
+}
+
+fn material_metallic(m: u32) -> f32 {
+    return clamp(materials[m * 4u + 2u].x, 0.0, 1.0);
+}
+
+// Output pixels a voxel at distance `t` voxels spans across view `px`'s width: internal
+// pixels times the upscaler's output-over-internal width ratio.
+fn voxel_output_px(px: vec2<u32>, t: f32) -> f32 {
+    let v = params.views[view_of(px)];
+    let internal = f32(v.rect.z) / ((v.tan_left + v.tan_right) * max(t, 1e-3));
+    return internal * f32(params.output_size.x) / f32(params.size.x);
+}
+
+// Pure matte dielectrics (`roughness == 1.0, metallic == 0.0`, the `Material::named` default)
+// fade dielectric specular cleanly to 0 across `0.85..1.0` so matte Lambertian surfaces keep
+// exact diffuse invariance while glossy dielectrics (`roughness <= 0.85`) and conductors
+// (`metallic > 0`) receive full physical Fresnel response (ADR-0128).
+fn dielectric_spec_weight(roughness: f32) -> f32 {
+    return 1.0 - smoothstep(0.85, 1.0, roughness);
+}
+
+fn fresnel_schlick(f0: vec3<f32>, cos_theta: f32) -> vec3<f32> {
+    let omc = clamp(1.0 - cos_theta, 0.0, 1.0);
+    let omc2 = omc * omc;
+    return f0 + (vec3<f32>(1.0) - f0) * (omc2 * omc2 * omc);
+}
+
+fn fresnel_schlick_rough(f0: vec3<f32>, cos_theta: f32, roughness: f32) -> vec3<f32> {
+    let omc = clamp(1.0 - cos_theta, 0.0, 1.0);
+    let omc2 = omc * omc;
+    let f_max = max(vec3<f32>(1.0 - roughness), f0);
+    return f0 + (f_max - f0) * (omc2 * omc2 * omc);
+}
+
+fn ggx_fresnel_micro(albedo: vec3<f32>, metallic: f32, roughness: f32, vdh: f32) -> vec3<f32> {
+    let w_d = dielectric_spec_weight(roughness);
+    return metallic * fresnel_schlick(albedo, vdh)
+        + (1.0 - metallic) * w_d * fresnel_schlick(vec3<f32>(0.04), vdh);
+}
+
+fn ggx_fresnel_view(albedo: vec3<f32>, metallic: f32, roughness: f32, ndv: f32) -> vec3<f32> {
+    let w_d = dielectric_spec_weight(roughness);
+    return metallic * fresnel_schlick_rough(albedo, ndv, roughness)
+        + (1.0 - metallic) * w_d * fresnel_schlick_rough(vec3<f32>(0.04), ndv, roughness);
+}
+
+// Screen-footprint NDF roughness filtering (Kaplanyan 2016, ADR-0128): combines geometric
+// screen-space normal variance with sub-pixel voxel footprint variance so distant cube edges
+// and `[2, 6]` smoothed normals widen their GGX lobe instead of sparkling under FSR 2 jitter.
+fn ggx_alpha_eff(roughness: f32, normal_var: f32, vpx: f32) -> f32 {
+    let sub_px = clamp((2.5 - vpx) / 2.0, 0.0, 1.0);
+    let variance_px = normal_var + 0.16 * sub_px * sub_px;
+    let r2 = roughness * roughness;
+    return clamp(sqrt(r2 * r2 + variance_px), 0.04, 1.0);
+}
+
+// Analytic Trowbridge-Reitz GGX + height-correlated Smith visibility + Schlick Fresnel
+// specular radiance for incident irradiance `e_ndl = E_perp * max(n.l, 0)` (ADR-0128).
+fn ggx_radiance(
+    n: vec3<f32>,
+    v: vec3<f32>,
+    l: vec3<f32>,
+    albedo: vec3<f32>,
+    metallic: f32,
+    roughness: f32,
+    alpha: f32,
+    e_ndl: vec3<f32>,
+) -> vec3<f32> {
+    let ndl = dot(n, l);
+    if (ndl <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let ndv = max(dot(n, v), 1e-4);
+    let h_raw = v + l;
+    let h_len2 = dot(h_raw, h_raw);
+    if (h_len2 <= 1e-8) {
+        return vec3<f32>(0.0);
+    }
+    let h = h_raw * inverseSqrt(h_len2);
+    let ndh = max(dot(n, h), 0.0);
+    let vdh = max(dot(v, h), 0.0);
+    let a2 = alpha * alpha;
+    let d_den = ndh * ndh * (a2 - 1.0) + 1.0;
+    let d_ndf = a2 / (PI * max(d_den * d_den, 1e-8));
+    let vis_v = ndl * sqrt(ndv * ndv * (1.0 - a2) + a2);
+    let vis_l = ndv * sqrt(ndl * ndl * (1.0 - a2) + a2);
+    let vis = 0.5 / max(vis_v + vis_l, 1e-5);
+    let f = ggx_fresnel_micro(albedo, metallic, roughness, vdh);
+    return (d_ndf * vis) * f * e_ndl;
 }
 
 // Physical voxel edge in decimetres (`voxel_size / 0.10`); equals `1.0` bit-for-bit at `0.10 m`

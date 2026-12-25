@@ -86,8 +86,10 @@ pub struct Material {
     pub name: String,
     /// The renderer's base colour, linear RGB.
     pub albedo: [f32; 3],
-    /// The renderer's surface roughness.
+    /// The renderer's surface roughness (`0.0..=1.0`, default `1.0`).
     pub roughness: f32,
+    /// Metallic factor (`0.0..=1.0`, default `0.0`: `0.0` dielectric, `1.0` conductor; ADR-0128).
+    pub metallic: f32,
     /// Emitted light, RGB, read by the renderer.
     pub emission: [f32; 3],
     /// Carried for the consumer; nothing in the engine reads it.
@@ -130,6 +132,7 @@ impl Material {
             name: name.into(),
             albedo: [0.5; 3],
             roughness: 1.0,
+            metallic: 0.0,
             emission: [0.0; 3],
             hardness: 1.0,
             flags: MaterialFlags::empty(),
@@ -176,14 +179,23 @@ impl Material {
 
     /// Fixed byte payload of one format-5 encoded material row excluding its UTF-8 name bytes
     /// and optional [`LiquidOptics`] words: 64 + 8 = 72 bytes.
-    pub(crate) const ENCODED_FIXED_BYTES: usize =
+    pub(crate) const ENCODED_FIXED_BYTES_V5: usize =
         Self::ENCODED_FIXED_BYTES_V4 + Self::ENCODED_PHYSICS_BYTES;
+
+    /// Metallic bytes appended per material row in format 6 (`metallic: f32` bits, ADR-0128)
+    /// = 4 bytes.
+    pub(crate) const ENCODED_METALLIC_BYTES: usize = 4;
+
+    /// Fixed byte payload of one format-6 encoded material row excluding its UTF-8 name bytes
+    /// and optional [`LiquidOptics`] words: 72 + 4 = 76 bytes.
+    pub(crate) const ENCODED_FIXED_BYTES: usize =
+        Self::ENCODED_FIXED_BYTES_V5 + Self::ENCODED_METALLIC_BYTES;
 
     /// Additional bytes appended for a `LIQUID` row: 6 `f32` bit words (`absorption_m`,
     /// `scattering_m`, `ior`, `wave_scale`) = 24 bytes.
     pub(crate) const ENCODED_LIQUID_BYTES: usize = 6 * 4;
 
-    /// Encoded byte length of this row in a format-5 [`crate::LogFile`].
+    /// Encoded byte length of this row in a format-6 [`crate::LogFile`].
     pub(crate) fn encoded_len(&self) -> usize {
         Self::ENCODED_FIXED_BYTES
             + self.name.len()
@@ -194,10 +206,10 @@ impl Material {
             }
     }
 
-    /// Appends this row to `out` in format-5 layout with bit-exact `f32::to_bits` encoding
-    /// (ADR-0125, ADR-0127). `LIQUID` rows include the 6 metric [`LiquidOptics`] words before
-    /// the 8-byte integer physics tail (`density`, `friction`, `restitution`, `strength`,
-    /// `debris`).
+    /// Appends this row to `out` in format-6 layout with bit-exact `f32::to_bits` encoding
+    /// (ADR-0125, ADR-0127, ADR-0128). `LIQUID` rows include the 6 metric [`LiquidOptics`]
+    /// words before the 8-byte integer physics tail (`density`, `friction`, `restitution`,
+    /// `strength`, `debris`) and the 4-byte `metallic` tail.
     pub(crate) fn encode(&self, out: &mut Vec<u8>) {
         let mut w = crate::wire::Writer::new(out);
         let name = self.name.as_bytes();
@@ -232,10 +244,12 @@ impl Material {
         w.u8(self.restitution);
         w.u16(self.strength);
         w.u16(self.debris);
+        w.u32(self.metallic.to_bits());
     }
 
-    /// Reads one material row written under log `format` (`4` or `>= 5`). Format 4 rows lack
-    /// the 8-byte integer physics tail and fill those fields with [`Material::named`] defaults.
+    /// Reads one material row written under log `format` (`4`, `5`, or `>= 6`). Format 4 rows
+    /// lack the 8-byte integer physics tail and 4-byte `metallic` tail; format 5 rows lack the
+    /// 4-byte `metallic` tail (`0.0` default).
     pub(crate) fn decode_format(
         r: &mut crate::wire::Reader<'_>,
         format: u32,
@@ -293,9 +307,15 @@ impl Material {
                 defaults.debris,
             )
         };
+        let metallic = if format >= 6 {
+            f32::from_bits(r.u32()?)
+        } else {
+            0.0
+        };
         Ok(Self {
             albedo,
             roughness,
+            metallic,
             emission,
             hardness,
             flags,

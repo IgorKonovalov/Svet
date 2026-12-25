@@ -41,6 +41,9 @@ pub(super) struct Targets {
     /// The light pass's direct part (rgba16float), on the lighting grid: the list of lights'
     /// exact terms in rgb, their luminance in `a` (ADR-0044).
     pub(super) direct: wgpu::Texture,
+    /// The light pass's view-dependent specular radiance (rgba16float, ADR-0128), pre-exposed
+    /// at internal resolution, bypassing `temporal` and `atrous`.
+    pub(super) spec: wgpu::Texture,
     /// The temporal pass's accumulated irradiance and moments (rgba16float).
     pub(super) accum: [wgpu::Texture; 2],
     /// The temporal pass's accumulated direct part (rgba16float, as `direct`).
@@ -102,6 +105,7 @@ impl Targets {
             transmit: tex("transmittance", R32Uint),
             irradiance: tex("irradiance", Rgba16Float),
             direct: tex("direct", Rgba16Float),
+            spec: tex("specular", Rgba16Float),
             accum: [0, 1].map(|_| tex("accumulated irradiance", Rgba16Float)),
             direct_accum: [0, 1].map(|_| tex("accumulated direct", Rgba16Float)),
             moments: [0, 1].map(|_| tex("moments", Rgba16Float)),
@@ -134,7 +138,7 @@ impl Targets {
         let output = u64::from(self.output.width()) * u64::from(self.output.height());
         px * (2 * (16 + 8) + 8)
             + output * 4
-            + px * (8 + 8 + 2 * 8 + 2 * 8 + 2 * 8 + 2 * 8 + 8 + 4 + 2 * 8)
+            + px * (8 + 8 + 8 + 2 * 8 + 2 * 8 + 2 * 8 + 2 * 8 + 8 + 4 + 2 * 8)
             + self.tiles.size()
     }
 }
