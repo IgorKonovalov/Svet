@@ -709,7 +709,7 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
   2026-12-21; [`docs/plans/logs/0159.md`](../plans/logs/0159.md)):** 80-item multi-species
   `Woods::Sizes` / `Biomes` prefab library holds **`90.08 MB` (`85.91 MiB`)** in RAM (`70.36 MB`
   near + `19.72 MB` far; `--woods first` holds `3.1 MB`; compressed next by
-  [Plan 0191](../plans/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)'s `Prefab`
+  [Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)'s `Prefab`
   palette bit-planes). On `vista`/`forest` (`--settle-far`, Floor 1080p): `sizes` default uses
   **`308-309 MiB`** far live (`28.3-28.4 M` live / `31.1-31.2 M` pooled of `69.0 M` capacity),
   `biomes` uses `566 MiB` (`62.13 M` live / `68.11 M` pooled), far reserved holds
@@ -719,3 +719,17 @@ Moved from `docs/nfr.md` section 3 (2026-12-25):
   canyon pinyon, juniper, reed and scrub items) caches **`792,968 B` (`0.756 MiB`)** in RAM
   (`606,660 B` near + `186,308 B` far), with settled `ruins` `far levels` live **`252-260 MiB`**
   (`20.88-21.92 M` quads, `<= 0.72 GB` far budget) and mirror live `188.10-268.59 MB`.
+
+## `Targets::sun_half` retirement ([Plan 0190](../plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md)) and `Prefab` palette bit-planes ([Plan 0191](../plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md))
+
+- **`Targets::sun_half` removed ([ADR-0136](../adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md),
+  `dc676432`, 2026-12-25):** bare `1280x720` `Frame::frame_bytes` on lavapipe dropped
+  `189,847,464 -> 188,925,864 B` (**`-921,600 B`**; `-0.23 MB` `Portable` 720p, `-0.52 MB`
+  `Floor`/`Rich` 1080p, `-2.07 MB` `High` 1080p).
+- **`Prefab` palette bit-planes & `Turned` crown clusters (`13f92267`, ROG Zephyrus G15 GA503QS,
+  Ryzen 9 5900HS, `build_classes(1, 4, true)`, 80 items, 2026-12-25;
+  [`docs/plans/logs/0191.md`](../plans/logs/0191.md)):** grown flora table dropped from `90.08 MB`
+  (`d5c6971b`; `66.93 MB` at `a7923d9f`) to **`8.98 MB` (`8.56 MiB`: `6.98 MB` near + `2.00 MB`
+  far, `-81.10 MB` / `-90.0%`)** with bit-identical `Prefab::id()` content hashes. Runtime `.vox`
+  `PaletteRows::resolve` (`e2eec436`) allocates slab rows only for referenced palette indices
+  (`chapel.vox` `+510 -> +6` rows across 2 structures).

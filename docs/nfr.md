@@ -48,27 +48,24 @@ Full history: [`docs/nfr/02-frame-budget.md`](nfr/02-frame-budget.md).
 | Lighting (3D sun walk, list-light shadows, baked read) | 4.0 | **met** (`fdafa4f8`, uncapped, loaded: indicative): `gpu:light` **1.752 ms** outdoor `08:00`, **2.451 / 2.458 ms** ruins `lake 12:00 / 00:00`, **1.247 ms** castle `nave 12:00`; hills 1.766 (`696a9ef8`); 16 / 36 entities with hard sun shadows **met** 3.104 / 3.613 ms (`Plan 0163`) |
 | Denoise (temporal + spatial) | 2.0 | **met** (`fdafa4f8`, uncapped, loaded: indicative): `temporal + atrous` **0.907 ms** (`0.635 + 0.272`) outdoor `08:00`, **1.214 / 1.216 ms** (`0.940 + 0.274`) ruins `lake 12:00 / 00:00`, **0.869 ms** (`0.596 + 0.273`) castle `nave 12:00`; cave 0.508 (`6ad8000c`) |
 | Live bake's slice: 1.0 settled, 1.5 while in view waits | 1.0 | **met**: settled `gpu:bake` p50 **0.990-0.999 ms** (`f2a4086d`); while in view waits p50 0.76-0.80 ms, p99 1.2-1.3 (`cde2e966`) |
-| Upscale (FSR 2), tone map, post | 3.0 | **met** on outdoor `08:00` **2.363 ms** (`comp 0.978 + bloom 0.425 + fsr2 0.960`), castle `nave` **1.728 ms** (`comp 0.376`), hills 2.210, cave 1.717; **missed** on ruins `lake 12:00 / 00:00` at **3.141 / 3.170 ms** (`fdafa4f8`: `c7cee029` raised `composite` to `1.749-1.766 ms`; taken by Plan 0190) |
-| Headroom (entities, volumetrics, liquids, game work) | 2.6 | drawn on: `sky aerial` shafts **1.458-1.695 ms** (`fdafa4f8`; Plan 0180 retires `SkyLuts::shaft` into temporal froxels); `gpu:liquid` **0.242 / 0.321 ms** `CoarseTrace` (`0.051 ms` `Sky`, **0.838 ms** submerged up `45 deg`, `c168c63d`); sparse `EntityMirror` (`87611731`, cave Floor): `0` entities `gpu:hit` 0.521 ms, `36` spiders (`505/2048` parts) `gpu:hit` **4.428 ms** (`march GPU` 6.922, **met**), `256` spiders (`2045/2048` parts) `gpu:hit` 16.443 ms; 64 showcase spiders `tick` **3.254 ms** CPU (`fdafa4f8`, uncapped) |
-| **The frame: GPU p50 / wall p50** | 16.6 | **met** across all Floor scenes (`fdafa4f8`, settled, uncapped, loaded: indicative): `march GPU` p50 **8.987 ms** (wall 12.284) outdoor `08:00`, **11.072 / 11.238 ms** (wall 14.061 / 14.357) ruins `lake 12:00 / 00:00`, **7.250 ms** (wall 9.871) castle `nave 12:00`; submerged lake 8.475 (`c168c63d`), cave 2.674 (`87611731`); while in view waits wall p50 **8.3 ms** forest, **9.9 ms** hills (`cde2e966`) |
+| Upscale (FSR 2), tone map, post | 3.0 | **met** across all Floor scenes: outdoor `08:00` **2.363 ms** (`comp 0.978 + bloom 0.425 + fsr2 0.960`, `fdafa4f8`), ruins `lake 12:00` **2.193 ms** (`comp 0.779 + bloom 0.398 + fsr2 1.016`, `4751e6f4`, down from `3.141-3.170 ms` via mip-5 `footprint_all_above_mip5` & CPU `open_cam`), castle `nave` **1.728 ms** (`comp 0.376`), hills 2.210, cave 1.717 |
+| Headroom (entities, volumetrics, liquids, game work) | 2.6 | drawn on: `sky aerial` shafts **1.458-1.695 ms** (`fdafa4f8`; Plan 0180 retires `SkyLuts::shaft` into temporal froxels); `gpu:liquid` **0.235-0.321 ms** `CoarseTrace` (`0.000 ms` dry views skipped, `0.051 ms` `Sky`, **0.838 ms** submerged up `45 deg`, `4751e6f4`); sparse `EntityMirror` + `8x8` tile-frustum culler (`92e8aff0` / `3b7505b9`, cave Floor): `0` entities `gpu:hit` 0.521 ms, `36` spiders (`505/2048` parts) `gpu:hit` **3.169 ms** (`march GPU` **5.572 ms**, **met**, `-1.262 ms`), `256` spiders (`2045/2048` parts) `gpu:hit` 15.939 ms; 64 showcase spiders `tick` **0.873 ms** CPU (`13f92267`, uncapped, **met** `<= 1.5 ms`) |
+| **The frame: GPU p50 / wall p50** | 16.6 | **met** across all Floor scenes (settled, uncapped, loaded: indicative): `march GPU` p50 **8.987 ms** (wall 12.284) outdoor `08:00` (`fdafa4f8`), **9.642 ms** (`-1.43 ms` vs `11.072`) ruins `lake 12:00` (`4751e6f4`), **7.250 ms** (wall 9.871) castle `nave 12:00` (`fdafa4f8`); submerged lake 8.475 (`c168c63d`), cave 2.674 (`87611731`); while in view waits wall p50 **8.3 ms** forest, **9.9 ms** hills (`cde2e966`) |
 | In view landed after first world frame (<= 10 s) | | forest **missed** 17.9-19.0 s, hills **met** 6.5 s (`cde2e966`) |
 | Residency empty after first world frame (<= 60 s) | | **met** 23-29 s (`cde2e966`) |
 | Submits fed >= 0.85 of drain slice while in view waits | | **missed** 0.58-0.61 (`cde2e966`) |
 | Frames over 33.3 ms / min on tester paths (quiet): <= 5, none > 100 ms | | **met** at 720p: cave 0, castle 3.8, outdoor 0 (`1829ac16`); unread at 1080p/1440p with far field |
-| `alloc` p99 <= 3.0 ms (tester `--path`, sync budget not binding) | | **missed** (`e04bee86`, `far_us` split out): `alloc_us` p99 4.49 ms outdoor (`far_us` 6.67, uncapped), 4.66 ruins (`far_us` 8.62, capped), 4.90 cave (capped, loaded; taken by Plan 0190) |
+| `alloc` p99 <= 3.0 ms (tester `--path`, sync budget not binding) | | **missed** (`a50497fc`, `sync_budget_time = 6 ms` binding): `alloc_us` p99 4.55-4.66 ms outdoor (`-7.7%`, `copy_us` p50 `16 -> 4 µs`, **`far_us` p99 `15.24 -> 9.44 ms` `-38.1%`**, `far scroll` `-68.6%`), ruins `far scroll` **`-77.4%`**, `far upload` **`-34.7%`**, `note columns` **`-38.7%`** |
 | `light place` p99 < 2 ms in an evicting glide | | **missed** 6.34 ms in quiet evicting cave glide (Plan 0117); non-evicting `--path cave` (`e04bee86`, capped) 1.415 ms (`light_fit_steps` p99 134, `-93.4%`, seeded evictions `-77.7%`); evicting glide unread |
 | Bake thread outbox (<= 8 MiB) and books shadow (guess 0.5 MB) | | not read: nothing prints either (`cde2e966`) |
-| Frame profiler overhead: off within spread; `profiler` < 0.2 ms CPU p50 at ~300 scopes/frame | 0.2 | off **met**; on: level **+0.09 ms** (227 scopes, **met**), cave +0.52 ms (4522 scopes, inside spread, `ea5b2fb8`, loaded; scope interning in Plan 0189) |
-| Live queue step (`light queue: step`) | 1.0 | **met** in 4/6 quiet runs at 0.76-1.01 ms (`ed3097f6`), level 0.117 ms (`ea5b2fb8`); cave glide 1.55-1.69 ms (`beeec1dc`, loaded); `BatchPool` (`31146136`) cut `list faces` `-20.4%` and `queue step B` p50 `7.24 -> 5.90 ms` |
+| Frame profiler overhead: off within spread; `profiler` < 0.2 ms CPU p50 at ~300 scopes/frame | 0.2 | off **met**; on: level **+0.09 ms** (227 scopes, **met**), cave +0.52 ms (4522 scopes, inside spread, `ea5b2fb8`, loaded; `ScopeInterner` `Arc<str>` landed in `4098b3d5`) |
+| Live queue step (`light queue: step`) | 1.0 | **met** in 4/6 quiet runs at 0.76-1.01 ms (`ed3097f6`), level 0.117 ms (`ea5b2fb8`); cave glide 1.55-1.69 ms (`beeec1dc`, loaded); `BatchPool` (`31146136`) + `O(1)` `Shadow` ready sets (`a50497fc`) cut `BakeQueue` step p50 `-18.9%` (`3.54 -> 2.87 ms` ruins flight) |
 | Streamed cave main-thread frame mean (`--source cave --glide 300`, bake thread on) | 16.6 | **met** 16.14-16.67 ms quiet (`a094dfa2`); frame CPU p50 14.6-15.2 ms (`beeec1dc`, loaded) |
 | `svet-editor` vs bare fly-through (ADR-0115; +0.3–1.0 ms CPU, < +0.3 ms GPU) | | **met** (`e3f559e1` & `74595597`, Floor 1080p `ruins`, uncapped, loaded: indicative): egui CPU scopes **+0.50 ms**, `egui` GPU `PassTimer` **0.042 ms p50** (p99 `0.052-0.242 ms`, total GPU `-0.05 ms`); `Profiler` tab closed **+0.0 ms** / `+0 allocs`, open & live **+0.291 ms** CPU p50 (`< +0.3 ms` met) |
 
 Open misses:
 
-- Streaming `update + poll + sync` p99 and `alloc` p99 on flight paths (`e04bee86`; `alloc_us` /
-  `far_us` and `BakeQueue` targeted by Plan 0190).
-- Post (`composite + bloom + fsr2`) on `ruins --shot lake`: `3.141–3.170 ms` vs `3.0 ms`
-  (`fdafa4f8`, `c7cee029` `wide_open_span` `1.75 ms` in `composite`; targeted by Plan 0190).
+- Streaming `update + poll + sync` p99 and `alloc` p99 on flight paths (`a50497fc` cut `far_us` p99 `-38.1%`, `far scroll` `-68.6..-77.4%` and `copy_us` p50 `16 -> 4 µs`; `alloc_us` p99 remains bounded by `sync_budget_time = 6 ms`).
 - In-view landed (forest) and submits fed (`cde2e966`), plus evicting-glide `light place` re-read.
 
 Floor's `bake.slice` is `1.5 ms` while in view waits versus the `1.0 ms` settled line (accepted at
@@ -87,15 +84,14 @@ Plan 0069). **Rich profile's 16.6 ms split** on RTX 3080 Laptop (1080p, FSR 2 at
 | | Budget | Standing |
 |---|---|---|
 | World in VRAM (near ~100 m + LOD; plus **0.72 GB** far-field clipmap) | 3 GB + 0.72 GB | **met**: settled `mirror` live **267.2 MB** ruins `lake`, **351.6 MB** castle `nave`, **354.8 MB** outdoor `08:00` (`fdafa4f8`), **503.0 MB** cave (`5216b71c`). Far field (`Rg32Uint` `level_store`, `69.0 M` quad pool): reserved **654.4–656.0 MB <= 0.72 GB**; `far levels` live **215–223 MiB** castle/outdoor (`fdafa4f8`), **252–260 MiB** ruins (`980dc187`), **308–309 MiB** forest `sizes`, **566 MiB** `biomes` (`d5c6971b`) |
-| World in RAM (resident chunks, edit persistence, shared prefabs) | 4 GB | **met**: resident chunks 0.44 GB, process peak 0.97–1.01 GB (`8440aa9`); hills with 454 MiB `Keep` peak 2.57 GB (`3660be52`); shared `Turned` castle `--far-field on` peak RSS **2.29–2.41 GiB** (`< 2 MiB` for 1 000 rotated placements, `a5704060`); 1 800-frame flight peak RSS 3.84 GB ruins (`e04bee86`; outdoor flight 4.71 GB before Plan 0191's `-80 MB` `Prefab` bit-planes) |
-| Everything else in VRAM (targets, history, entities, upscaler, LUTs) | 1.5 GB | **met**: `frame targets` **555.5 MB** outdoor/castle (`37.0%`) and **572.1–572.3 MB** wet ruins `lake` (`38.2%`, `fdafa4f8`; Portable **385.2 MB** wet / **377.8 MB** dry, High **974.3 MB** wet / **906.9 MB** dry; `-819,840 B` `Targets::strata` deleted in `210ce380`). Includes sparse `4^3`-block `EntityMirror` **33.85 MB** (`512` bodies / `2048` parts, `32 MiB` pool, `+0 B` `hit_info`, `87611731`), lazy liquid targets **+0 B** dry / **+16.59 MB** Floor (`c168c63d`), active night stars **+0.17 MB** (`+0 B` off, `Plan 0037`), baked store 11.0–13.6 MB (`BRICK_WORDS == 11`, `f2a4086d`), column map 10.7 MB, and `4096`-row material slab **256 KiB** (`2013c007`) |
+| World in RAM (resident chunks, edit persistence, shared prefabs) | 4 GB | **met**: resident chunks 0.44 GB, process peak 0.97–1.01 GB (`8440aa9`); hills with 454 MiB `Keep` peak 2.57 GB (`3660be52`); shared `Turned` castle `--far-field on` peak RSS **2.29–2.41 GiB** (`< 2 MiB` for 1 000 rotated placements, `a5704060`); 80-item `Prefab` bit-planes cut flora table **`90.08 MB -> 8.98 MB`** (`-81.1 MB` / `-90.0%`, `13f92267`); 1 800-frame flight peak RSS 3.84 GB ruins (`e04bee86`) |
+| Everything else in VRAM (targets, history, entities, upscaler, LUTs) | 1.5 GB | **met**: `frame targets` **555.0 MB** outdoor/castle (`37.0%`) and **571.6–571.8 MB** wet ruins `lake` (`38.1%`; `-819,840 B` `Targets::strata` deleted in `210ce380`, `-921,600 B` bare `1280x720` / `-0.52 MB` Floor `Targets::sun_half` deleted in `dc676432`). Includes sparse `4^3`-block `EntityMirror` **33.85 MB** (`512` bodies / `2048` parts, `32 MiB` pool, `+0 B` `hit_info`, `87611731`), lazy liquid targets **+0 B** dry / **+16.59 MB** Floor (`c168c63d`), active night stars **+0.17 MB** (`+0 B` off, `Plan 0037`), baked store 11.0–13.6 MB (`BRICK_WORDS == 11`, `f2a4086d`), column map 10.7 MB, and `4096`-row material slab **256 KiB** (`2013c007`) |
 
 `Profile::Portable` reserves `~1.26 GiB` total VRAM (`0.50 GiB` near mirror + `~385 MiB` targets +
 `~374 MiB` 2-level far field, ADR-0136). Read via fly-through's `frame targets`, `mirror` and
 `store` lines, `world_budget --chunks 20,20,8 --census` / `--stream 16,24`, and `VmHWM`.
 Unbudgeted RAM readings: stream workers' shells map (~50 MB, `91003891`), worker slot images (64 MiB
-cap, `103e6715`), grown prefab tables (`3.1 MB` `first`, `90.08 MB` 80-item `sizes`/`biomes` at
-`d5c6971b`, `0.756 MiB` 27-item ruins flora at `980dc187`), change-feed index (7.34 MiB,
+cap, `103e6715`), grown prefab tables (**`8.98 MB`** 80-item `sizes`/`biomes` at `13f92267`, down from `90.08 MB` at `d5c6971b`; `0.756 MiB` 27-item ruins flora at `980dc187`), change-feed index (7.34 MiB,
 `68336a57`). Full history: [`docs/nfr/03-memory.md`](nfr/03-memory.md). No open miss.
 
 ## 4. Edits
@@ -202,7 +198,8 @@ Full readings, gate-wall history and soak logs:
   budgets (dev reference, quiet): `quick < 60 s`, `gpu < 10 min`, `gate < 19 min`, **no gate test
   > 10 s on dev lavapipe or > 60 s on CI Linux**. Warm lavapipe `gate` **met** at **1,109.8 s**
   (`18 m 30 s <= 19 min`, `2,294/2,294` passed, `989079bb`, uncapped; 10 s per-test line had 31
-  tests over pre-`PipelineCache` at `27cb1c65`). Offline Naga MSL 2.4 check runs in **1.207 s**
+  tests over pre-`PipelineCache` at `27cb1c65`). `ci-cheap.mjs`'s 20 parallel Node gates run in
+  **2.20 s** (`054c9a2c`, **met** `< 2.5 s`). Offline Naga MSL 2.4 check runs in **1.207 s**
   (`afeb881a`, **met** `< 1.5 s`). CI walls: Linux 15 m 06 s, Windows 18 m 47 s (`393ed45`);
   `macos-latest` pending first live CI reading.
 - **Weekly soak:** `scripts/soak-night.sh` runs Sundays 03:00 under perf lock
@@ -227,14 +224,14 @@ history: [`docs/nfr/08-collision-and-coarse-grids.md`](nfr/08-collision-and-coar
 | Sweep, one body, one contact | 26.3 µs (accepted 2026-10-17) | **met** 26.3 µs (`b94622a`) | same bench, `1000 sweeps of the F2 wall case` |
 | Surface mover tick, flat / cube edge (ADR-0062) | 20 µs (proposal) | **met** 0.662 µs flat / 1.104 µs edge (`b5a45c1f`, uncapped) | `cargo bench -p svet-sim --bench surface` |
 | `World::solid_gradient` at `half` 6 | 5 µs (proposal) | **met** 0.92 µs (`26f63d9b`, loaded) | `cargo bench -p svet-world --bench gradient` |
-| Locomotion of 64 entities / tick | 1.5 ms / tick (guess) | **met** 0.322 ms room walkers; **missed** **3.254 ms** showcase spiders (`fdafa4f8`, uncapped, all `64/512` drawn, `896/2048` parts, `walkers: move` 2.805 ms; taken by Plan 0191) | HUD `tick <us>`, `--entities 64 --entities-walk on --headless` |
+| Locomotion of 64 entities / tick | 1.5 ms / tick (guess) | **met** 0.322 ms room walkers; **met** **0.873 ms** showcase spiders (`13f92267`, uncapped, all `64/512` drawn, `896/2048` parts, `3.73x` faster vs `3.254 ms` at `fdafa4f8`) | HUD `tick <us>`, `--entities 64 --entities-walk on --headless` |
 | Coarse grid update after r=1 m carve | 50 µs | **met** 13.5 µs (`b94622a`); 12.2–14.9 on server (`a9014d0`) | `cargo bench -p svet-world --bench coarse` |
 | Walkable update after same carve | 20 µs | **met** 8.1 µs (`b94622a`) | same bench |
 | Coarse grid RAM | 4 B/brick, 2048 B/chunk | **met** 6 553 600 B at level (`fe50d6d`) | `world_budget --chunks` |
 | Rigid-body step, 64 active colliding | 1.5 ms (proposal) | **met** **1.245 ms** (`3ae7c778`, Plan 0172) | `cargo bench -p svet-physics --bench step` |
-| Rigid-body step, 128 sleeping | 20 µs (proposal) | **met** **2.46 ns** (`3ae7c778`, Plan 0172) | `cargo bench -p svet-physics --bench step` |
+| Rigid-body step, 128 sleeping / 2 awake + 300 sleeping | 20 µs (proposal) | **met** **2.46 ns** (128 sleeping, `3ae7c778`); **9.13 µs** (2 awake + 300 sleeping, `13f92267`, `4.44x` faster vs `40.55 µs`) | `cargo bench -p svet-physics --bench step` |
 
-Open misses: 64 showcase spiders locomotion tick (`3.254 ms` vs `1.5 ms` guess, taken by Plan 0191).
+Open misses: none.
 
 ## 9. Audio
 

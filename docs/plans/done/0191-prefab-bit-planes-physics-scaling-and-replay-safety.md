@@ -1,6 +1,6 @@
 # 0191: Prefab bit-planes, physics scaling and replay safety
 
-> **Status:** in-progress 2026-12-25
+> **Status:** done 2026-12-25 (Prefab bit-planes -81.1 MB RAM, 64 spiders 0.873 ms met, O(active) physics 4.44x, LogFile v5 & LIQUID pass-through)
 > **Created:** 2026-12-25
 > **Milestone:** M8 in `docs/roadmap.md`
 > **Related ADRs:** ADR-0012, ADR-0106, ADR-0125, ADR-0127
@@ -12,7 +12,7 @@ Compress `Prefab` non-uniform `8^3` bricks with `PackedBrick`-style palette bit-
 
 ## Context & decision
 
-[The 2026-12-25 weekly and lean audit](../reviews/2026-12-25-weekly.md) found that `Prefab` still stores `1,088 B` raw `[MaterialId; 512]` bricks (`90.08 MB` in NFR §3), `LogFile` format 4 drops `Material::{density, friction, restitution, strength, debris}` and splits replay across two broken entry points, `SurfaceMover` desyncs after 4,096 feed ring entries while taking 128 global `Mutex` locks/tick, 64 spiders miss NFR §8 (`3.254 ms` uncapped) due to unmerged `1x1x1` `SolidBox`es and `O(N^2)` socket scans, `BodyWorld::step` scales `O(N_total)` over sleeping props whenever 1 body is awake while `detach` computes `BodyShape` twice, `.vox` imports inject `Inf`/`NaN` emission on `_flux >= 39` and burn 255 of 4,096 slab rows per file, and `svet-sim`/`solid_gradient`/`Acoustics` treat `LIQUID` as solid rock. Per owner answer A3 (`2026-12-25`), `LOG_FORMAT` bumps `4 -> 5` (backward-decoding `1..=4`) and `PaletteRows::resolve` allocates rows only for used `.vox` palette indices (`MaterialFile` capped at `4,095`). Every edit stays inside headless library crates so Plans 0189 and 0190 run with zero file overlap.
+[The 2026-12-25 weekly and lean audit](../../reviews/2026-12-25-weekly.md) found that `Prefab` still stores `1,088 B` raw `[MaterialId; 512]` bricks (`90.08 MB` in NFR §3), `LogFile` format 4 drops `Material::{density, friction, restitution, strength, debris}` and splits replay across two broken entry points, `SurfaceMover` desyncs after 4,096 feed ring entries while taking 128 global `Mutex` locks/tick, 64 spiders miss NFR §8 (`3.254 ms` uncapped) due to unmerged `1x1x1` `SolidBox`es and `O(N^2)` socket scans, `BodyWorld::step` scales `O(N_total)` over sleeping props whenever 1 body is awake while `detach` computes `BodyShape` twice, `.vox` imports inject `Inf`/`NaN` emission on `_flux >= 39` and burn 255 of 4,096 slab rows per file, and `svet-sim`/`solid_gradient`/`Acoustics` treat `LIQUID` as solid rock. Per owner answer A3 (`2026-12-25`), `LOG_FORMAT` bumps `4 -> 5` (backward-decoding `1..=4`) and `PaletteRows::resolve` allocates rows only for used `.vox` palette indices (`MaterialFile` capped at `4,095`). Every edit stays inside headless library crates so Plans 0189 and 0190 run with zero file overlap.
 
 ## Implementation phases
 
@@ -64,7 +64,7 @@ struct FullBrick {
 ## What this plan does NOT do
 
 - Change `ChunkStore::get` signature across `svet-render`/`apps` (follow-up 3-file commit post-merge).
-- Add water Archimedes buoyancy forces (owned by approved [Plan 0184](0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md), which this plan's `LIQUID` pass-through unblocks).
+- Add water Archimedes buoyancy forces (owned by approved [Plan 0184](../0184-water-buoyancy-hydrodynamic-drag-and-shallow-water-waves.md), which this plan's `LIQUID` pass-through unblocks).
 
 ## What this removes
 

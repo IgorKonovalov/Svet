@@ -109,8 +109,7 @@ Shipped across Plans [`0001`](plans/done/0001-bounded-brick-map-edits-and-headla
   and RAM/disk edit persistence. Plan `0031`'s row-span planar kernel met `nfr.md` §4's `2.0 ms` edit budget (`0.77–0.86 ms` for 100 `r = 1 m` carves).
 - **GPU mirror & hierarchical march (`svet-render`, `svet-app`, `apps/flythrough`):** up-front VRAM reservation ([ADR-0013](adrs/0013-mirror-reserves-its-vram-budget-up-front.md)), async
   staging-belt uploads ([ADR-0022](adrs/0022-mirror-uploads-through-a-staging-belt-and-copy-commands.md)), size-classed 64-byte packed brick pool ([ADR-0012](adrs/0012-mask-first-brick-with-per-brick-palette-planes.md)),
-  and hierarchical occupancy-bit DDA with bounded translucent walk (Plan `0015` cut streamed 1080p primary rays from `6.69 ms` to `1.95 ms <= 3.0 ms`). Flight `sync`/`alloc` p99 remains an
-  open `nfr.md` §2 item targeted by [`Plan 0190`](plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md).
+  and hierarchical occupancy-bit DDA with bounded translucent walk (Plan `0015` cut streamed 1080p primary rays from `6.69 ms` to `1.95 ms <= 3.0 ms`; [`Plan 0190`](plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md) cut flight `far_us` p99 by `-38.1%` and `far scroll` by `-68.6..-77.4%`).
 
 ### M2: Lighting that holds in the dark (in progress)
 
@@ -140,11 +139,10 @@ Shipped rendering foundation:
   asymmetric sky-anchored `AutoExposure` ([ADR-0033](adrs/0033-eye-adaptation-as-an-asymmetric-two-stage-exposure-on-the-gpu.md),
   [ADR-0081](adrs/0081-the-sky-anchor-holds-by-the-sky-over-the-cameras-floor-or-in-view-and-releases-where-both-are-absent.md)),
   dual-filter bloom ([ADR-0096](adrs/0096-bloom-is-a-dual-filter-chain-after-the-upscaler-before-the-tone-pass.md)),
-  and multi-tier emissive cave veins ([Plan 0126](plans/done/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md)).
+  multi-tier emissive cave veins ([Plan 0126](plans/done/0126-the-caves-ore-at-several-brightnesses-a-few-veins-as-beacons.md)),
+  and [Plan 0190](plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md)'s lossless render pass (`sun_half.wgsl` retired under [ADR-0136](adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md), `PassTimer` widened to `64`, `night` `NaN` guards, `composite` `ruins lake` Post recovered to `2.19 ms`, cooperative `8x8` tile-frustum entity culler, and `BakeQueue` `O(1)` ready sets).
 
 **What remains in M2:**
-- [`Plan 0190`](plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md): retire `sun_half.wgsl` ([ADR-0136](adrs/0136-discrete-gpu-frame-budget-without-an-igpu-gate-and-portable-as-a-data-preset.md)),
-  recover `composite.wgsl` `ruins lake` Post under `3.0 ms`, fix `night` `NaN` guards, and cut `EntityMirror` / `alloc_us` / `BakeQueue` costs.
 - [`Plan 0167`](plans/0167-endless-crystal-cave-and-hue-keeping-tone-map.md): `--source crystals` high-chroma emissive stress scene and hue-keeping luminance-shoulder tone map.
 - [`Plan 0173`](plans/0173-opaque-metallic-and-ggx-specular-shading.md): opaque `Material::metallic`,
   NDF-filtered GGX `spec` target and `Rich` glossy reflection march ([ADR-0128](adrs/0128-opaque-metallic-and-ggx-specular-shading-use-a-dedicated-light-pass-specular-target-and-rich-glossy-reflection-march.md)).
@@ -177,7 +175,7 @@ Shipped across Plans [`0007`](plans/done/0007-op-log-byte-channel-shared-and-own
 [`0148`](plans/done/0148-headless-wasm-audio-sim-and-shell-fixes.md), [`0170`](plans/done/0170-live-vox-import-and-3d-ghost-placement.md) and [`0172`](plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md)
 ([ADR-0007](adrs/0007-server-op-log-byte-channel-shared-and-owned-clients.md), [ADR-0010](adrs/0010-game-logic-as-a-component-behind-a-logic-trait.md),
 [ADR-0014](adrs/0014-prefab-identity-in-the-op-log.md)): `svet-net` `Server`/`Client` (`shared` & desync-checking `owned`) over `Channel`, `OpLog` &
-`InputLog` (`LOG_FORMAT = 4` with runtime material rows, bumped to `5` for physics material fields in [`Plan 0191`](plans/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md); wire op kinds
+`InputLog` (`LOG_FORMAT = 4` with runtime material rows, bumped to `5` for physics material fields in [`Plan 0191`](plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md); wire op kinds
 `1..=10`, plus kind `11` `StampPolicy` in [`Plan 0084`](plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)),
 and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` call overhead, pre-charged `WorkRates` fuel, memory cap, capped restart, native/Wasm hash parity).
 
@@ -192,9 +190,9 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
   [Plan 0079](plans/done/0079-entities-aware-of-floor-and-walls-a-surface-mover-the-smoothed-normal-and-a-wandering-demo.md), [Plan 0162](plans/done/0162-smooth-spider-crawl-support-surface.md)), hard entity sun/moon
   shadows ([ADR-0117](adrs/0117-an-entity-shadows-a-world-face-by-an-entity-only-walk-toward-the-sun.md), [Plan 0140](plans/done/0140-entities-cast-sun-shadows-under-the-default-key.md)), `MAX_PARTS = 32` per-part
   world-AABB culling and acyclic `Socket` attachments ([ADR-0123](adrs/0123-per-part-leaf-culling-lifts-max-parts-to-32-and-sockets-pose-child-entities.md),
-  [Plan 0163](plans/done/0163-rigs-over-16-parts-and-entity-sockets.md)), and `Plan 0172`'s widened `MAX_ENTITIES = 512` / `MAX_ENTITY_PARTS = 2048` sparse `4^3`-block `32 MiB`
-  `EntityMirror` with near-entity sky occlusion and `-Z` soffit bounce.
-- **Open:** [`Plan 0191`](plans/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) (`64` spiders locomotion `< 1.5 ms`), [`Plan 0082`](plans/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md)
+  [Plan 0163](plans/done/0163-rigs-over-16-parts-and-entity-sockets.md)), `Plan 0172`'s widened `MAX_ENTITIES = 512` / `MAX_ENTITY_PARTS = 2048` sparse `4^3`-block `32 MiB`
+  `EntityMirror` with near-entity sky occlusion and `-Z` soffit bounce, and [`Plan 0191`](plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)'s `0.873 ms` 64-spider locomotion & zero-alloc posing.
+- **Open:** [`Plan 0082`](plans/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md)
   ([ADR-0064](adrs/0064-a-parts-scale-is-per-axis-in-its-own-frame-and-moves-its-childrens-pivots-not-their-shapes.md)
   per-axis part scale & `slime.rig`), [`Plan 0085`](plans/0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md)
   ([ADR-0068](adrs/0068-an-entitys-variants-are-recipes-in-its-model-a-volume-per-part-and-a-palette-per-variant-picked-per-instance.md)
@@ -225,8 +223,8 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
   [Plan 0157](plans/done/0157-readme-redesign-and-post-polish-still-refresh.md)); and lavapipe `PipelineCache`, `apps/flythrough/src/test_support/` and tier/knob gates (Plans [`0043`](plans/done/0043-test-tiers-quick-gpu-full.md),
   [`0128`](plans/done/0128-the-gate-tiers-slowest-tests-read-quiet-cut-by-shared-fixtures-or-soak-marked-and-no-gpu-test-passes-by-skipping.md),
   [`0147`](plans/done/0147-gate-and-test-build-speed.md), [`0148`](plans/done/0148-headless-wasm-audio-sim-and-shell-fixes.md),
-  [`0150`](plans/done/0150-world-generation-and-audio-simd-throughput.md), [`0158`](plans/done/0158-settings-split-and-expired-arm-removal.md), [`0168`](plans/done/0168-dead-rigs-walker-and-doc-gate-cleanup.md)).
-- **Open:** [`Plan 0189`](plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md) (dead rigs/examples removal, `svet-tester` decoupling & puffin interning),
+  [`0150`](plans/done/0150-world-generation-and-audio-simd-throughput.md), [`0158`](plans/done/0158-settings-split-and-expired-arm-removal.md), [`0168`](plans/done/0168-dead-rigs-walker-and-doc-gate-cleanup.md), [`0189`](plans/done/0189-dead-rigs-examples-profiler-interning-and-gate-scripts.md)).
+- **Open:**
   [`Plan 0186`](plans/0186-floating-gpu-and-cpu-timing-hud-with-sparklines.md) (floating GPU/CPU sparkline Timing HUD), [`Plan 0193`](plans/0193-profiler-timeline-viewport-replay-and-log-retention.md)
   (Profiler `320x180` thumbnail rollback, `Jump viewport to frame` & `live/profiles/latest/`), [`Plan 0073`](plans/0073-a-settings-menu-and-file-for-the-fly-through-and-the-tester.md)
   (`settings.toml` & `SVET_CONFIG`), [`Plan 0084`](plans/0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)
@@ -242,8 +240,8 @@ and `svet-script-wasm` deterministic `wasm32-wasip2` component host (`1.56 µs` 
   [`0009`](plans/done/0009-support-query-and-collapse-ops.md), [`0018`](plans/done/0018-server-routed-stamp-drop-and-remove.md), [`0022`](plans/done/0022-a-falling-region-crushes-sub-threshold-voxels.md)), upgraded to full-stack
   three-tier fixed-point rigid bodies in `svet-physics` ([ADR-0127](adrs/0127-engine-physics-is-a-three-tier-fixed-point-solver-with-compound-manifolds-two-body-lifecycles-and-gpu-micro-rubble.md),
   [Plan 0172](plans/done/0172-fixed-point-rigid-body-solver-and-sparse-body-pool.md): greedy brick-box compound shapes, 4-point SAT manifolds, Sequential Impulses, island sleeping at
-  `2.46 ns` for 128 sleeping bodies / `1.245 ms` for 64 active colliding, voxel-fine `Op::Detach`, carvable off-grid `Prop`s and 128-body LRU `Debris` `Op::Settle`).
-- **Open M8 plans:** [`Plan 0191`](plans/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) (`LogFile` format 5 physics rows, `LIQUID` pass-through & `O(active)` physics scaling),
+  `2.46 ns` for 128 sleeping bodies / `1.245 ms` for 64 active colliding, voxel-fine `Op::Detach`, carvable off-grid `Prop`s and 128-body LRU `Debris` `Op::Settle`, plus [`Plan 0191`](plans/done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md)'s `LogFile` format 5 physics material rows, `LIQUID` pass-through and `O(active)` sleeping-prop scaling at `9.13 µs` for 2 awake + 300 sleeping).
+- **Open M8 plans:**
   [`Plan 0180`](plans/0180-temporal-froxel-volumetrics-valley-fog-and-shafts.md) (temporal world-meter 3D froxel volumetrics, valley fog, light halos & `MediaVolume`, retiring
   `SkyLuts::shaft`, [ADR-0133](adrs/0133-local-participating-media-use-a-temporal-world-meter-froxel-volume-with-bounded-game-writable-emitters.md)),
   [`Plan 0181`](plans/0181-volumetric-fire-plumes-and-editor-media-placement.md) (blackbody volumetric fire/smoke plumes, `ThermalEmitter` & editor media placement),

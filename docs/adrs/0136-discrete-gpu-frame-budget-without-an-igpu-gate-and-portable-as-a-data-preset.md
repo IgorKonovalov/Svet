@@ -35,3 +35,7 @@ Rejected because `wgpu` reports every Apple Silicon Mac ([ADR-0130](0130-macos-o
 
 ### Alternative C: Keep the RENOIR `33.3 ms` gate and `Portable` shader branches
 Rejected because `40 GB/s` shared DDR4 bandwidth already misses `33.3 ms` in settled forest and taxes every M10 look feature with extra passes, bindings, and night-queue bookkeeping.
+
+## Outcome
+
+- **2026-12-25 ([Plan 0190](../plans/done/0190-lossless-render-and-wgsl-speed-and-safety.md), `dc676432` / `3b7505b9`):** `sun_half.wgsl`, `Targets::sun_half`, `sun_half_bind`, `LIGHTING2_SUN_HALF_RES` and `shade.wgsl` binding `6` were removed (`PASSES` `23 -> 19`; `FRAME_PASSES` stayed `26` because `sun_half` was a second dispatch inside `"light"`), reclaiming `-921,600 B` on a bare `1280x720` `Frame` (`-0.23 MB` `Portable` 720p, `-0.52 MB` `Floor`/`Rich` 1080p, `-2.07 MB` `High` 1080p) while `Profile::Portable` runs the unified 3D sun walk with zero `Portable` shader branches.

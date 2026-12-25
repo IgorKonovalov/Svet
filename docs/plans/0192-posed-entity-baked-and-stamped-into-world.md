@@ -45,7 +45,7 @@ pub fn bake(model: &Model, pose: &Pose, variant: u8, rule: Coverage) -> Result<B
 
 ## Budgets
 
-- **`docs/nfr.md` §4 Edits & §3 Save size:** One-off server bake + `World::stamp` (`IntoAir`) target `< 5 ms` per posed 14-part spider on Ryzen 9 5900HS (compressed via [Plan 0191](0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) palette bit-planes in RAM); `+0 B` VRAM and `0.00 ms` entity-ray cost once stamped.
+- **`docs/nfr.md` §4 Edits & §3 Save size:** One-off server bake + `World::stamp` (`IntoAir`) target `< 5 ms` per posed 14-part spider on Ryzen 9 5900HS (compressed via [Plan 0191](done/0191-prefab-bit-planes-physics-scaling-and-replay-safety.md) palette bit-planes in RAM); `+0 B` VRAM and `0.00 ms` entity-ray cost once stamped.
 - **`docs/nfr.md` §6 Determinism:** Pinned cross-platform `Prefab::id()` and `LogFile` replay hash.
 
 ## Risks & open questions
