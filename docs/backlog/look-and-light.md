@@ -32,9 +32,9 @@ With red-first water absorption ([Plan 0034](../plans/done/0034-water-surface-wa
 Bounce light restricted to chosen sources (torches, campfires, dungeon braziers; headlamp direct-only). `Plan 0058` added `LightFlags::BOUNCE` for analytic list lights; left is a per-emissive-material bounce flag and `ADR-0043`'s probe-channel redesign (including cave-mouth sun bounce).
 **Pick up:** when `voxel-roguelite` torches or cave mouths require indirect bounce.
 
-## General gameplay VFX particles and game-HUD compositing hook (owner, 2026-12-19)
+## General gameplay VFX particles and game-HUD compositing hook (owner, 2026-12-19, updated 2026-12-25)
 
-`ADR-0127` Slice 2 covers GPU micro-rubble and projected decals sit above, while games also need general cosmetic particles (sparks, embers, dust puffs, muzzle flashes) and a documented way to composite custom 2D game UI over `Presenter`. Extend the client-side `f32` GPU particle buffer with a game-fed spawn list for emissive/small-voxel/billboard VFX and document a `Presenter` overlay pass in `docs/consumer-guide.md`.
+`ADR-0127` Slice 2 covers GPU micro-rubble and projected decals sit above, while games also need general cosmetic particles (sparks, embers, dust puffs, waterfall spray, rain splashes, muzzle flashes) and a documented way to composite custom 2D game UI over `Presenter`. Share one client-side `f32` WGSL compute particle kernel with Tier 3 micro-rubble that collides hundreds of thousands of cosmetic chips and droplets directly against `GpuWorld`'s existing 64-byte brick occupancy bitmasks (`mirror.wgsl`) in the same frame an edit lands (`@mogmek` *Waterfall Dreams* reference, zero `svet-world` writes or determinism cost), fed by a game-writable spawn list, and document a `Presenter` overlay pass in `docs/consumer-guide.md`.
 **Pick up:** alongside `ADR-0127` Physics Slice 2 (GPU micro-rubble) or when the playable starter-game example needs gameplay VFX and HUD compositing.
 
 ## Water 2: flow-aligned rivers, waterfalls, ripples and cellular fluids (deferred from Plan 0034, 2026-12-21)

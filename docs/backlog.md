@@ -46,6 +46,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Tileable world-position colour per voxel](backlog/next-up.md#colour-from-a-picture-one-colour-per-voxel-by-world-position-archreon-2026-12-01) (12-01) — Rich trial on stone & bark
 - [Giant mushrooms region kind](backlog/next-up.md#giant-mushrooms-a-fungal-region-kind-owner-2026-12-02) (12-02) — ripe content slice (0159 closed)
 - [Depth of field and motion blur for photo/takes](backlog/next-up.md#depth-of-field-and-motion-blur-as-a-photo-and-trailer-mode-owner-2026-11-29) (11-29) — ripe now (0146 closed)
+- [Multi-layer interior material anatomy in trees and masonry](backlog/next-up.md#multi-layer-interior-material-anatomy-in-grown-trees-and-masonry-owner-2026-12-25) (12-25) — bark/sapwood/heartwood & ashlar/rubble cores exposed on carve/fracture
 
 ## Look and light
 
@@ -65,12 +66,13 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 - [Narrow far-normal band stalls bake queue](backlog/look-and-light.md#a-narrow-far-normal-band-stalls-the-bake-queue-architect-2026-12-06) (12-06) — next `bake/queue/tiers.rs` touch
 - [`Uniform` emitter brick emits no light samples](backlog/look-and-light.md#a-uniform-emitter-brick-gives-no-light-samples-2026-11-13) (11-13) — solid `>= 8^3` emitters / lava
 - [Per-source indirect light](backlog/look-and-light.md#per-source-indirect-light-2026-10-22-reaffirmed-2026-11-04) (10-22) — when consumer torches need bounce
-- [General gameplay VFX particles and HUD compositing hook](backlog/look-and-light.md#general-gameplay-vfx-particles-and-game-hud-compositing-hook-owner-2026-12-19) (12-19) — client GPU particle emitters + `Presenter` UI pass
+- [General gameplay VFX particles and HUD compositing hook](backlog/look-and-light.md#general-gameplay-vfx-particles-and-game-hud-compositing-hook-owner-2026-12-19-updated-2026-12-25) (12-19, updated 12-25) — client GPU particle emitters colliding via `mirror.wgsl` bitmasks + `Presenter` UI pass
 
 ## Performance and the frame
 
 - [300+ rigid-body / entity scaling: partitioned SAH BVH, `WorldBox` cache & off-thread tick](backlog/performance-and-frame.md#300-rigid-body--entity-scaling-partitioned-sah-bvh-per-brick-worldbox-cache-and-off-thread-solver-owner-2026-12-21-updated-2026-12-25) (12-21, updated 12-25) — partitioned binned SAH entity BVH, swept sun-shadow caster culling + Plan 0140 sun-walk micro-levers, cached brick `WorldBox` extraction & off-render-thread tick
 - [GPU device-lost and uncaptured-error handling](backlog/performance-and-frame.md#gpu-device-lost-and-uncaptured-error-handling-owner-2026-12-20) (12-20) — `wgpu` callbacks and typed error recovery in `svet-render` / `svet-app`
+- [Shader VGPR and subgroup occupancy register-pressure audit](backlog/performance-and-frame.md#shader-vgpr-and-subgroup-occupancy-register-pressure-audit-owner-2026-12-25) (12-25) — RADV `shaderstats` / Nsight VGPR & wave-occupancy pass alongside Plan 0110
 - [Release `overflow-checks` reading in headless crates](backlog/performance-and-frame.md#release-overflow-checks-in-the-headless-crates-one-reading-of-its-cost-owner-2026-12-15) (12-15) — next exclusive timed batch
 - [Outdoor porous far-raster quad count past 1 km](backlog/performance-and-frame.md#outdoor-porous-far-raster-quad-count-past-1-km-2026-12-05-updated-2026-12-25) (12-05, updated 12-25) — porous quad reduction & transmittance proxies when `CLIP_LEVELS > 3`
 - [Smaller `gpu_far_field` rigs under 10 s](backlog/performance-and-frame.md#smaller-gpu_far_field-rigs-under-the-10-s-gate-line-plan-0033-close-2026-12-11) (12-11) — 20 soak tests; next `gpu_far_field` feature plan
@@ -83,7 +85,7 @@ Active index of parked ideas, questions and owed follow-ups (dates in 2026). Ful
 
 ## World, streaming and structures
 
-- [Full-stack engine physics slices 2–6 (`ADR-0127`)](backlog/world-and-streaming.md#full-stack-engine-physics-slices-26-adr-0127-owner-2026-12-19) (12-19) — local `Prop` carving, fracture + WGSL micro-rubble, structural stress, player coupling + CCD, joints/ragdolls, cellular fluids
+- [Full-stack engine physics slices 2–6 (`ADR-0127`)](backlog/world-and-streaming.md#full-stack-engine-physics-slices-26-adr-0127-owner-2026-12-19) (12-19) — local `Prop` carving, fracture + WGSL micro-rubble, structural & cascading impact collapse, player coupling + CCD, joints/ragdolls, cellular fluids
 - [Physics-to-audio contact, scrape and fracture event sink](backlog/world-and-streaming.md#physics-to-audio-contact-scrape-and-fracture-event-sink-owner-2026-12-19) (12-19) — non-authoritative `ContactEvent` buffer for foley & particles
 - [Sub-voxel detail (`5 cm` and `2.5 cm`) on off-grid physics props](backlog/world-and-streaming.md#sub-voxel-detail-5-cm-and-25-cm-on-off-grid-physics-props-owner-2026-12-19) (12-19) — `detail: 1 | 2 | 4` on `svet-physics` `BodyKind::Prop`
 - [3D spline stamps for tunnels, roads and riverbeds](backlog/world-and-streaming.md#3d-spline-stamps-for-tunnels-roads-and-riverbeds-owner-2026-12-19) (12-19) — fixed-point spline segments in `StampedSource` BVH
@@ -138,6 +140,7 @@ Live technical items in [`backlog/close-review-leftovers.md`](backlog/close-revi
 - [Playable minimal starter game example with ECS and HUD](backlog/later-apps.md#playable-minimal-starter-game-example-with-ecs-and-game-hud-owner-2026-12-19) (12-19) — cohesive `~500–800` LOC template over `svet-runtime`
 - [Technical video devlog series and showcase clips](backlog/later-apps.md#technical-video-devlog-series-and-short-form-showcase-clips-owner-2026-12-19) (12-19) — music beds, live OBS commentary trial & `"How a Svet Pixel Is Made"` explainer
 - [Hot-reloaded client scripting (`svet-script-lua`)](backlog/later-apps.md#hot-reloaded-client-scripting-with-svet-script-lua-mlua-owner-2026-12-19) (12-19) — `mlua` client hooks for rapid prototyping & mods
+- [Public engine website, API docs and standalone WebGPU demo](backlog/later-apps.md#public-engine-website-api-docs-and-standalone-webgpu-showcase-demo-owner-2026-12-25) (12-25) — main showcase site, `rustdoc` & separate browser WebGPU demo once API/M10 settle
 - [Headless and editor `place-physics` drop-and-settle placement](backlog/later-apps.md#headless-and-editor-place-physics-drop-and-settle-placement-owner-2026-12-22) (12-22) — offline `BodyWorld::step` prop settling into resting poses
 - [Opt-in engine-drawn HTML/CSS game UI crate (`svet-ui`)](backlog/later-apps.md#opt-in-engine-drawn-htmlcss-game-ui-crate-svet-ui-owner-2026-12-22) (12-22) — WebView-free Flexbox/CSS/shaped-text `wgpu` overlay crate
 - [Editor UI layout, visual discipline and inspector ergonomics](backlog/later-apps.md#editor-ui-layout-visual-discipline-and-inspector-ergonomics-owner-2026-12-22) (12-22) — 2-column label-left grids, `Engine`/`World`/`Material` split, tool rail & domain inspectors
