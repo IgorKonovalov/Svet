@@ -16,6 +16,7 @@
 //! the scene's source, so a generator change that moves rock into a path fails the gate.
 
 use svet_app::{Axis, Input, KeyCode, MouseButton, PadButton};
+pub use svet_runtime::tester::{PathMode, Scene};
 
 mod takes;
 pub use takes::{
@@ -81,90 +82,6 @@ pub const fn cut(t_s: f32, eye: [f32; 3], yaw_deg: f32, pitch_deg: f32) -> Keyfr
     Keyframe {
         cut: true,
         ..key(t_s, eye, yaw_deg, pitch_deg)
-    }
-}
-
-/// The scene a path flies through, and the fly-through's flags that build it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Scene {
-    /// The streamed cave (`--source cave`, the default).
-    Cave,
-    /// The showcase hall (`--source showcase`).
-    Showcase,
-    /// The castle in the streamed cave's hall (`--castle`).
-    Castle,
-    /// The crusader fortress on the outdoor hills at golden sunset (`--source outdoor --castle
-    /// --time 16:45`), the hills' default sparse trees around it.
-    CastleSun,
-    /// The outdoor hills with the sparse trees, under a fixed low southern sun (`--source
-    /// outdoor --spawn outside --trees sparse --sun 10,180`).
-    Outdoor,
-    /// The grown woods by biome over the outdoor hills, on the border of a glade and a giant
-    /// grove under a fixed afternoon sun, with no entity (`--source outdoor --spawn edge
-    /// --trees sparse --woods biomes --sun 35,215`).
-    Woods,
-    /// The ruins demo world, planted and overgrown, at golden sunset (`--source ruins --time
-    /// 16:45`).
-    Ruins,
-}
-
-impl Scene {
-    pub const ALL: [Self; 7] = [
-        Self::Cave,
-        Self::Showcase,
-        Self::Castle,
-        Self::CastleSun,
-        Self::Outdoor,
-        Self::Woods,
-        Self::Ruins,
-    ];
-
-    /// The scenes the tester build's launcher offers, in its menu's order: all seven scenes,
-    /// including the crusader fortress on the hills (`castle-sun`).
-    pub const TESTER: [Self; 7] = [
-        Self::Cave,
-        Self::Showcase,
-        Self::Castle,
-        Self::CastleSun,
-        Self::Outdoor,
-        Self::Woods,
-        Self::Ruins,
-    ];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Cave => "cave",
-            Self::Showcase => "showcase",
-            Self::Castle => "castle",
-            Self::CastleSun => "castle-sun",
-            Self::Outdoor => "outdoor",
-            Self::Woods => "woods",
-            Self::Ruins => "ruins",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|s| s.name() == name)
-    }
-
-    /// The fly-through's flags that build this scene. The outdoor and woods scenes' `--sun`
-    /// and the castle-sun and ruins scenes' `--time` fix their light and move no voxel, so a
-    /// path through them does not require them (`--path`'s rule).
-    pub fn flags(self) -> &'static [&'static str] {
-        match self {
-            Self::Cave => &["--source", "cave"],
-            Self::Showcase => &["--source", "showcase"],
-            Self::Castle => &["--castle"],
-            Self::CastleSun => &["--source", "outdoor", "--castle", "--time", "16:45"],
-            Self::Outdoor => &[
-                "--source", "outdoor", "--spawn", "outside", "--trees", "sparse", "--sun", "10,180",
-            ],
-            Self::Woods => &[
-                "--source", "outdoor", "--spawn", "edge", "--trees", "sparse", "--woods", "biomes",
-                "--sun", "35,215",
-            ],
-            Self::Ruins => &["--source", "ruins", "--time", "16:45"],
-        }
     }
 }
 
@@ -610,41 +527,6 @@ fn monotone(keys: &[Keyframe], i: usize, t_s: f32, value: impl Fn(usize) -> f32)
         + (s3 - 2.0 * s2 + s) * m0
         + (-2.0 * s3 + 3.0 * s2) * y1
         + (s3 - s2) * m1
-}
-
-/// How a path plays: once as a benchmark, or looping as a tour.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PathMode {
-    /// Once, by wall time; the run ends at the path's end.
-    Bench,
-    /// Looping, until the tester takes the camera.
-    Tour,
-}
-
-impl PathMode {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Bench => "bench",
-            Self::Tour => "tour",
-        }
-    }
-
-    pub fn from_name(name: &str) -> Option<Self> {
-        [Self::Bench, Self::Tour]
-            .into_iter()
-            .find(|m| m.name() == name)
-    }
-
-    /// The flags a run in this mode adds to its scene's [`Scene::flags`]: a benchmark runs
-    /// with the headlamp off (`--lamp off`, also the fly-through's default), so its frame
-    /// times read the world's own light in every scene whatever the default; a tour adds none
-    /// and keeps the fly-through's lamp default (off; `F7` turns it on), since a tester flies it.
-    pub fn flags(self) -> &'static [&'static str] {
-        match self {
-            Self::Bench => &["--lamp", "off"],
-            Self::Tour => &[],
-        }
-    }
 }
 
 /// Who drives the camera.

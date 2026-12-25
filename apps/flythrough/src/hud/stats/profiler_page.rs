@@ -252,7 +252,7 @@ mod tests {
         assert_eq!(page.glance_ms(3), Some(0.5 * gpu::PASSES as f64));
         let span = ScopeRecord {
             tid: 1,
-            name: gpu::BAKE_SPAN.to_owned(),
+            name: gpu::BAKE_SPAN.into(),
             cat: Category::Gpu,
             start_ns: 0,
             end_ns: 2_000_000,

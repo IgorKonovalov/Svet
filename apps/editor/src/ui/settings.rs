@@ -37,6 +37,76 @@ pub struct Panel<'a> {
     pub items: Vec<Item<'a>>,
 }
 
+/// Cached index-based item pointing into `Tree::entries` so steady UI frames avoid rebuilding
+/// and re-parsing widgets on every frame (Plan 0189 Phase 3).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CachedItem {
+    pub index: usize,
+    pub widget: Widget,
+    pub enabled: bool,
+}
+
+/// Cached index-based group panel pointing into `Tree::entries`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CachedPanel {
+    pub group: String,
+    pub items: Vec<CachedItem>,
+}
+
+/// Builds index-based [`CachedPanel`]s of `entries` matching `query` once per tree/query change.
+pub fn cached_panels(entries: &[EntryRow], query: &str) -> Vec<CachedPanel> {
+    let mut out: Vec<CachedPanel> = Vec::new();
+    for (index, e) in entries.iter().enumerate() {
+        let i = match out.iter().position(|p| p.group == e.group) {
+            Some(i) => i,
+            None => {
+                out.push(CachedPanel {
+                    group: e.group.clone(),
+                    items: Vec::new(),
+                });
+                out.len() - 1
+            }
+        };
+        if matches(e, query) {
+            out[i].items.push(CachedItem {
+                index,
+                widget: widget(e),
+                enabled: e.needs.is_none(),
+            });
+        }
+    }
+    out.retain(|p| !p.items.is_empty());
+    out
+}
+
+/// Draws a [`CachedPanel`]'s items by indexing into `entries` without rebuilding [`Panel`]s.
+pub fn draw_cached(
+    ui: &mut egui::Ui,
+    entries: &[EntryRow],
+    panel: &CachedPanel,
+    edit: &mut Option<(String, String)>,
+    send: &mut Vec<String>,
+) {
+    for c in &panel.items {
+        let Some(e) = entries.get(c.index) else {
+            continue;
+        };
+        let item = Item {
+            entry: e,
+            widget: c.widget,
+            enabled: c.enabled,
+        };
+        ui.horizontal_wrapped(|ui| {
+            ui.add_enabled_ui(item.enabled, |ui| draw_item(ui, &item, edit, send))
+                .response
+                .on_disabled_hover_text(e.needs.as_deref().unwrap_or_default());
+            if !e.keys.is_empty() {
+                ui.weak(&e.keys);
+            }
+        });
+    }
+}
+
 /// The first number in `text`: `0.5` of `dig radius 0.5 m`, `-3` of `trim -3 dB`,
 /// `1e-3` of `bias 1e-3`, `-2.5e4` of `-2.5E+4`.
 pub fn first_number(text: &str) -> Option<f64> {
@@ -309,12 +379,12 @@ pub fn draw_combo(
     let current = current_choice(e);
     let shown = if show_label {
         if current == e.label {
-            "select...".to_owned()
+            "select..."
         } else {
-            current.to_owned()
+            current
         }
     } else {
-        e.words.clone()
+        e.words.as_str()
     };
     egui::ComboBox::from_id_salt((salt, &e.label))
         .selected_text(shown)

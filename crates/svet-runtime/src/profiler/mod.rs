@@ -12,11 +12,12 @@ pub use alloc::Counting;
 
 use std::borrow::Cow;
 #[cfg(feature = "profiler")]
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 #[cfg(feature = "profiler")]
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 
 /// Where a scope came from (`trace.json`'s `cat`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,15 +55,101 @@ impl ScopeCategory {
     }
 }
 
+/// Interned metadata for one puffin `ScopeId`, allocated once when the scope is first seen
+/// and shared across frames via [`Arc`] clones (Plan 0189 Phase 3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScopeMeta {
+    /// Scope display name.
+    pub name: Arc<str>,
+    /// Source location (`file:line`), omitted for `wgpu` internals or empty file paths.
+    pub location: Option<Arc<str>>,
+    /// Scope source category classified from `file_path`.
+    pub cat: ScopeCategory,
+}
+
+/// Interner mapping `puffin::ScopeId` to shared [`ScopeMeta`] so repeated frames perform zero
+/// per-scope `String` allocations.
+#[cfg(feature = "profiler")]
+#[derive(Default)]
+pub struct ScopeInterner {
+    defs: puffin::ScopeCollection,
+    by_id: HashMap<puffin::ScopeId, Arc<ScopeMeta>>,
+    by_name: HashMap<Arc<str>, Option<Arc<str>>>,
+}
+
+#[cfg(feature = "profiler")]
+impl ScopeInterner {
+    /// Registers any newly defined scopes in `frame.scope_delta` into the backing collection.
+    pub fn ingest(&mut self, frame: &puffin::FrameData) {
+        for s in &frame.scope_delta {
+            self.defs.insert(Arc::clone(s));
+        }
+    }
+
+    /// Returns the interned [`ScopeMeta`] for `id`, allocating only on first observation.
+    pub fn resolve(&mut self, id: puffin::ScopeId) -> Arc<ScopeMeta> {
+        if let Some(meta) = self.by_id.get(&id) {
+            return Arc::clone(meta);
+        }
+        if let Some(details) = self.defs.fetch_by_id(&id).cloned() {
+            return self.intern_details(id, &details);
+        }
+        let meta = Arc::new(ScopeMeta {
+            name: Arc::from(format!("scope {}", id.0)),
+            location: None,
+            cat: ScopeCategory::App,
+        });
+        self.by_id.insert(id, Arc::clone(&meta));
+        meta
+    }
+
+    /// Returns the interned `file:line` location for a registered scope `name` without allocating.
+    pub fn location_of(&self, name: &str) -> Option<Arc<str>> {
+        self.by_name
+            .get(name)
+            .and_then(Option::as_ref)
+            .map(Arc::clone)
+    }
+
+    /// Number of unique `ScopeId`s currently interned.
+    pub fn len(&self) -> usize {
+        self.by_id.len()
+    }
+
+    /// Whether no scopes have been interned yet.
+    pub fn is_empty(&self) -> bool {
+        self.by_id.is_empty()
+    }
+
+    fn intern_details(&mut self, id: puffin::ScopeId, d: &puffin::ScopeDetails) -> Arc<ScopeMeta> {
+        let cat = ScopeCategory::of_file(&d.file_path);
+        let name: Arc<str> = Arc::from(d.name().as_ref());
+        let location: Option<Arc<str>> = (cat != ScopeCategory::Wgpu)
+            .then(|| PuffinScope::format_location(&d.file_path, d.line_nr))
+            .flatten()
+            .map(Arc::from);
+        self.by_name
+            .entry(Arc::clone(&name))
+            .or_insert_with(|| location.as_ref().map(Arc::clone));
+        let meta = Arc::new(ScopeMeta {
+            name,
+            location,
+            cat,
+        });
+        self.by_id.insert(id, Arc::clone(&meta));
+        meta
+    }
+}
+
 /// Raw or folded scope unpacked from a profiler thread or GPU lane stream.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PuffinScope {
     /// Thread or lane index into the snapshot's `threads` list.
     pub tid: u32,
-    /// Scope display name.
-    pub name: String,
+    /// Scope display name (interned across frames).
+    pub name: Arc<str>,
     /// Source location (`file:line`) from puffin's `ScopeDetails`, if available.
-    pub location: Option<String>,
+    pub location: Option<Arc<str>>,
     /// Scope source category classified from puffin's `file_path` or GPU lane.
     pub cat: ScopeCategory,
     /// Scope start timestamp in nanoseconds on puffin's clock.
@@ -204,17 +291,16 @@ pub struct PuffinFrame {
     pub allocs: Option<Allocs>,
 }
 
-/// Unpacks one `puffin::FrameData`, updating `scope_defs` and `threads` in place and returning
-/// `(start_ns, end_ns, scopes)`.
+/// Unpacks one `puffin::FrameData`, updating `interner` and `threads` in place and returning
+/// `(start_ns, end_ns, scopes)`. Repeated `ScopeId`s share interned [`Arc<str>`] names and
+/// locations with zero per-scope `String` allocations.
 #[cfg(feature = "profiler")]
 pub fn unpack_puffin_frame(
-    scope_defs: &mut puffin::ScopeCollection,
+    interner: &mut ScopeInterner,
     threads: &mut Vec<puffin::ThreadInfo>,
     frame: &puffin::FrameData,
 ) -> (i64, i64, Vec<PuffinScope>) {
-    for s in &frame.scope_delta {
-        scope_defs.insert(Arc::clone(s));
-    }
+    interner.ingest(frame);
     let Ok(data) = frame.unpacked();
     let (start_ns, end_ns) = data.range_ns();
     let mut scopes = Vec::new();
@@ -227,21 +313,14 @@ pub fn unpack_puffin_frame(
             }
         };
         let reader = puffin::Reader::from_start(&stream.stream);
-        read_stream(
-            scope_defs,
-            &stream.stream,
-            reader,
-            tid as u32,
-            0,
-            &mut scopes,
-        );
+        read_stream(interner, &stream.stream, reader, tid as u32, 0, &mut scopes);
     }
     (start_ns, end_ns, scopes)
 }
 
 #[cfg(feature = "profiler")]
 fn read_stream(
-    scope_defs: &puffin::ScopeCollection,
+    interner: &mut ScopeInterner,
     stream: &puffin::Stream,
     reader: puffin::Reader<'_>,
     tid: u32,
@@ -252,27 +331,18 @@ fn read_stream(
         let Ok(scope) = scope else {
             return;
         };
-        let (name, cat, location) = match scope_defs.fetch_by_id(&scope.id) {
-            Some(d) => {
-                let cat = ScopeCategory::of_file(&d.file_path);
-                let loc = (cat != ScopeCategory::Wgpu)
-                    .then(|| PuffinScope::format_location(&d.file_path, d.line_nr))
-                    .flatten();
-                (d.name().to_string(), cat, loc)
-            }
-            None => (format!("scope {}", scope.id.0), ScopeCategory::App, None),
-        };
+        let meta = interner.resolve(scope.id);
         out.push(PuffinScope {
             tid,
-            name,
-            location,
-            cat,
+            name: Arc::clone(&meta.name),
+            location: meta.location.as_ref().map(Arc::clone),
+            cat: meta.cat,
             start_ns: scope.record.start_ns,
             end_ns: scope.record.stop_ns(),
             depth,
         });
         if let Ok(children) = puffin::Reader::with_offset(stream, scope.child_begin_position) {
-            read_stream(scope_defs, stream, children, tid, depth + 1, out);
+            read_stream(interner, stream, children, tid, depth + 1, out);
         }
     }
 }
@@ -349,7 +419,7 @@ pub struct PuffinCollector {
 struct Ring {
     cap: usize,
     frames: VecDeque<PuffinFrame>,
-    scopes: puffin::ScopeCollection,
+    interner: ScopeInterner,
     threads: Vec<puffin::ThreadInfo>,
     paused: bool,
 }
@@ -361,7 +431,7 @@ impl PuffinCollector {
         let ring = Arc::new(Mutex::new(Ring {
             cap: ring_cap.max(1),
             frames: VecDeque::new(),
-            scopes: puffin::ScopeCollection::default(),
+            interner: ScopeInterner::default(),
             threads: Vec::new(),
             paused: false,
         }));
@@ -371,7 +441,7 @@ impl PuffinCollector {
             let mut guard = into.lock().unwrap_or_else(PoisonError::into_inner);
             let r = &mut *guard;
             let (start_ns, end_ns, scopes) =
-                unpack_puffin_frame(&mut r.scopes, &mut r.threads, &frame);
+                unpack_puffin_frame(&mut r.interner, &mut r.threads, &frame);
             if r.paused {
                 return;
             }
@@ -487,8 +557,14 @@ mod tests {
     }
 
     #[cfg(feature = "profiler")]
+    static PUFFIN_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[cfg(feature = "profiler")]
     #[test]
     fn puffin_collector_captures_scope_and_formats_chrome_trace() {
+        let _guard = PUFFIN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let collector = PuffinCollector::start(8);
         {
             profiling::scope!("stream: request chunks");
@@ -498,7 +574,7 @@ mod tests {
         assert!(
             dump.frames.iter().any(|f| {
                 f.scopes.iter().any(|s| {
-                    s.name == "stream: request chunks"
+                    s.name.as_ref() == "stream: request chunks"
                         && s.location
                             .as_deref()
                             .is_some_and(|l| l.contains("svet-runtime") && l.contains("mod.rs:"))
@@ -510,5 +586,46 @@ mod tests {
         let json = dump.chrome_trace(1);
         assert!(json.contains("stream: request chunks"));
         assert!(json.starts_with('[') && json.trim_end().ends_with(']'));
+    }
+
+    #[cfg(feature = "profiler")]
+    #[test]
+    fn scope_interner_reuses_arc_str_across_repeated_frames_without_reallocating() {
+        let _guard = PUFFIN_TEST_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let collector = PuffinCollector::start(8);
+        for _ in 0..3 {
+            {
+                profiling::scope!("stream: request chunks");
+                std::hint::black_box(7);
+            }
+            puffin::GlobalProfiler::lock().new_frame();
+        }
+        let dump = collector.dump();
+        let hits: Vec<&PuffinScope> = dump
+            .frames
+            .iter()
+            .flat_map(|f| f.scopes.iter())
+            .filter(|s| s.name.as_ref() == "stream: request chunks")
+            .collect();
+        assert!(
+            hits.len() >= 3,
+            "expected repeated scope across 3 frames, got {}",
+            hits.len()
+        );
+        let first = hits[0];
+        let first_loc = first.location.as_ref().expect("location interned");
+        for later in &hits[1..] {
+            assert!(
+                Arc::ptr_eq(&first.name, &later.name),
+                "repeated ScopeId must share the same Arc<str> name allocation"
+            );
+            let later_loc = later.location.as_ref().expect("location interned");
+            assert!(
+                Arc::ptr_eq(first_loc, later_loc),
+                "repeated ScopeId must share the same Arc<str> location allocation"
+            );
+        }
     }
 }

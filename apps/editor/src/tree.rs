@@ -20,6 +20,8 @@ pub struct Tree {
     pub nodes: Vec<NodeRow>,
     /// The last `files` answer: each file's kind and path.
     pub files: Vec<(String, String)>,
+    /// Monotonic generation bumped whenever `entries` changes (used by inspector panel caching).
+    pub generation: u64,
     reading: Vec<EntryRow>,
     reading_nodes: Vec<NodeRow>,
     reading_files: Vec<(String, String)>,
@@ -59,7 +61,11 @@ impl Tree {
             Line::End => {
                 let expected = self.expecting.take();
                 if expected == Some(Pending::Entries) || !self.reading.is_empty() {
-                    self.entries = std::mem::take(&mut self.reading);
+                    let next = std::mem::take(&mut self.reading);
+                    if next != self.entries {
+                        self.entries = next;
+                        self.generation = self.generation.wrapping_add(1);
+                    }
                 }
                 if expected == Some(Pending::Nodes) || !self.reading_nodes.is_empty() {
                     self.nodes = std::mem::take(&mut self.reading_nodes);
@@ -78,8 +84,11 @@ impl Tree {
     }
 
     fn set_words(&mut self, label: &str, words: &str) {
-        if let Some(e) = self.entries.iter_mut().find(|e| e.label == label) {
+        if let Some(e) = self.entries.iter_mut().find(|e| e.label == label)
+            && e.words != words
+        {
             words.clone_into(&mut e.words);
+            self.generation = self.generation.wrapping_add(1);
         }
     }
 }

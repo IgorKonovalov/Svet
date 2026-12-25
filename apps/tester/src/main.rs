@@ -21,10 +21,10 @@ use std::process::Command as Process;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use flythrough::path::{PathMode, Scene};
-use flythrough::report::json::{self, Value};
 use svet_app::{App, Flow, Gpu, Input, KeyCode, Pacing, ShellConfig, wgpu};
 use svet_render::{HudOverlay, hud::HudColor};
+use svet_runtime::tester::json::{self, Value};
+use svet_runtime::tester::{COMMIT, PathMode, Scene};
 use svet_tester::menu::{Command, Menu};
 use svet_tester::run::{
     Outcome, Output, Profile, ReportDir, RunSpec, child_command, fly_args, flythrough_beside,
@@ -161,7 +161,7 @@ impl Worker {
                     r.log(&format!(
                         "svet-tester {} ({})",
                         env!("CARGO_PKG_VERSION"),
-                        flythrough::report::COMMIT
+                        COMMIT
                     ));
                     let adapter = lock(&self.status).window_adapter.clone();
                     r.log(&format!(

@@ -3533,11 +3533,11 @@ version = "0.100.0"
 dependencies = [
  "crc32fast",
  "env_logger",
- "flythrough",
  "libc",
  "log",
  "svet-app",
  "svet-render",
+ "svet-runtime",
  "windows-sys 0.61.2",
 ]
 

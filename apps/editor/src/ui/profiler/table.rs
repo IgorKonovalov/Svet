@@ -217,17 +217,17 @@ pub fn build_scope_tree(frame: &ProfilerFrame, threads: &[String]) -> Vec<ScopeN
             stack.pop();
         }
         let parent = stack.last().map(|&(_, idx)| idx);
-        let idx = match index.get(&(s.tid, parent, s.name.as_str())) {
+        let idx = match index.get(&(s.tid, parent, s.name.as_ref())) {
             Some(&existing) => existing,
             None => {
                 let mut path = parent.map_or_else(Vec::new, |p| nodes[p].key.path.clone());
-                path.push(s.name.clone());
+                path.push(s.name.to_string());
                 let raw_thread = threads.get(s.tid as usize).map_or("Thread", String::as_str);
                 let new_idx = nodes.len();
                 nodes.push(ScopeNode {
                     key: ScopeKey { tid: s.tid, path },
                     thread: display_thread_name(raw_thread).to_owned(),
-                    location: s.location.clone(),
+                    location: s.location.as_deref().map(str::to_owned),
                     cat: s.cat,
                     parent,
                     children: Vec::new(),
@@ -243,12 +243,14 @@ pub fn build_scope_tree(frame: &ProfilerFrame, threads: &[String]) -> Vec<ScopeN
                 if let Some(p) = parent {
                     nodes[p].children.push(new_idx);
                 }
-                index.insert((s.tid, parent, s.name.as_str()), new_idx);
+                index.insert((s.tid, parent, s.name.as_ref()), new_idx);
                 new_idx
             }
         };
-        if nodes[idx].location.is_none() && s.location.is_some() {
-            nodes[idx].location.clone_from(&s.location);
+        if nodes[idx].location.is_none()
+            && let Some(loc) = s.location.as_deref()
+        {
+            nodes[idx].location = Some(loc.to_owned());
         }
         let dur = (s.end_ns - s.start_ns).max(0);
         nodes[idx].calls += 1;
@@ -526,8 +528,9 @@ pub fn draw_scope_table(
                 out.clicked_key = Some(node.key.clone());
             }
 
-            let tooltip = format_scope_tooltip(node);
-            row_resp.clone().on_hover_text(tooltip);
+            row_resp.clone().on_hover_ui(|ui| {
+                ui.label(format_scope_tooltip(node));
+            });
             row_resp.context_menu(|ui| {
                 let leaf = node.key.leaf();
                 if ui.button(format!("Copy scope name ({leaf})")).clicked() {
@@ -703,7 +706,9 @@ fn paint_scope_row(
             Sense::click(),
         )
         .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(format!("Copy scope name \"{}\"", node.key.leaf()));
+        .on_hover_ui(|ui| {
+            ui.label(format!("Copy scope name \"{}\"", node.key.leaf()));
+        });
     if copy_resp.clicked() {
         *copy_clicked = true;
     }
