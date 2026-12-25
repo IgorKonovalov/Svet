@@ -8,7 +8,7 @@
 
 ## TL;DR
 
-Resample any posed, scaled ([Plan 0082](0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md)) and variant-applied ([Plan 0085](0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md)) multi-part `svet-entity` model onto the authoritative world grid in deterministic integer arithmetic (`svet_entity::bake`, [ADR-0069](../adrs/0069-a-posed-entity-enters-the-world-as-a-baked-prefab-clipped-to-air-through-the-stamp-op.md)), and stamp the resulting `Prefab` into `svet-world` through `Op::Stamp` with [Plan 0084](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)'s `StampPolicy::IntoAir` (wire kind `11`) so a fallen creature or opened articulated prop becomes diggable, collidable, baked-lit world voxels with zero ongoing entity-trace cost and **`+0` knobs**.
+Resample any posed, scaled ([Plan 0082](done/0082-squash-and-stretch-a-scale-per-part-in-the-pose-and-the-clips.md)) and variant-applied ([Plan 0085](0085-entity-variants-holding-clips-and-an-entity-stamped-into-the-world.md)) multi-part `svet-entity` model onto the authoritative world grid in deterministic integer arithmetic (`svet_entity::bake`, [ADR-0069](../adrs/0069-a-posed-entity-enters-the-world-as-a-baked-prefab-clipped-to-air-through-the-stamp-op.md)), and stamp the resulting `Prefab` into `svet-world` through `Op::Stamp` with [Plan 0084](0084-staged-structures-stages-from-a-vox-a-stamp-with-a-write-policy-and-a-region-a-reveal-and-a-demolish.md)'s `StampPolicy::IntoAir` (wire kind `11`) so a fallen creature or opened articulated prop becomes diggable, collidable, baked-lit world voxels with zero ongoing entity-trace cost and **`+0` knobs**.
 
 ## Context & decision
 

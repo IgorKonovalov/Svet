@@ -15,11 +15,11 @@ use std::sync::Arc;
 use svet_world::Fixed3;
 
 use crate::model::Model;
-use crate::pose::{PartPose, Pose};
+use crate::pose::{PartPose, Pose, SCALE_MAX, SCALE_MIN, SCALE_ONE, scale_in_range};
 use crate::quat::{Quat, nlerp};
 
 /// One key of a track: where a part is at `tick`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Key {
     /// The clip tick, `0..=length`.
     pub tick: u32,
@@ -28,6 +28,20 @@ pub struct Key {
     pub t: [i32; 3],
     /// The part's rotation relative to its parent. It replaces the rest rotation.
     pub q: Quat,
+    /// The part's per-axis scale in 1/256 (`SCALE_ONE` = 256, `64..=1024`). It replaces the
+    /// rest scale (ADR-0064).
+    pub s: [u16; 3],
+}
+
+impl Default for Key {
+    fn default() -> Self {
+        Self {
+            tick: 0,
+            t: [0; 3],
+            q: Quat::IDENTITY,
+            s: [SCALE_ONE; 3],
+        }
+    }
 }
 
 /// One part's keys, sorted by tick.
@@ -78,6 +92,15 @@ pub enum ClipError {
         /// The part index both tracks name.
         part: u8,
     },
+    /// A key's scale has a component outside [`SCALE_MIN`]..=[`SCALE_MAX`].
+    ScaleOutOfRange {
+        /// The track's part index.
+        part: u8,
+        /// The offending key's index in the track.
+        key: usize,
+        /// The scale given.
+        scale: [u16; 3],
+    },
 }
 
 impl std::fmt::Display for ClipError {
@@ -96,6 +119,10 @@ impl std::fmt::Display for ClipError {
             }
             Self::EmptyTrack { part } => write!(f, "part {part}'s track has no keys"),
             Self::DuplicateTrack { part } => write!(f, "two tracks for part {part}"),
+            Self::ScaleOutOfRange { part, key, scale } => write!(
+                f,
+                "part {part}'s key {key} has scale {scale:?}, outside {SCALE_MIN}..={SCALE_MAX}"
+            ),
         }
     }
 }
@@ -146,6 +173,15 @@ impl Clip {
                     tick: k.tick,
                     length,
                 });
+            }
+            for (i, k) in tr.keys.iter().enumerate() {
+                if !scale_in_range(k.s) {
+                    return Err(ClipError::ScaleOutOfRange {
+                        part,
+                        key: i,
+                        scale: k.s,
+                    });
+                }
             }
         }
         tracks.sort_by_key(|t| t.part);
@@ -204,9 +240,14 @@ fn lerp_t(a: [i32; 3], b: [i32; 3], num: i64, den: i64) -> [i32; 3] {
     [0, 1, 2].map(|k| ((i64::from(a[k]) * (den - num) + i64::from(b[k]) * num) / den) as i32)
 }
 
+/// `(a * (den - num) + b * num) / den`, rounded toward zero.
+fn lerp_s(a: [u16; 3], b: [u16; 3], num: i64, den: i64) -> [u16; 3] {
+    [0, 1, 2].map(|k| ((i64::from(a[k]) * (den - num) + i64::from(b[k]) * num) / den) as u16)
+}
+
 /// The key a track gives at clip tick `tick`: the nearest key before its first and after its
-/// last, and between two keys a linear translation and a normalised linear blend of the
-/// rotations along the shorter arc.
+/// last, and between two keys a linear translation and scale and a normalised linear blend of
+/// the rotations along the shorter arc.
 fn sample_track(keys: &[Key], tick: u32) -> Key {
     let first = keys[0];
     let last = keys[keys.len() - 1];
@@ -225,6 +266,7 @@ fn sample_track(keys: &[Key], tick: u32) -> Key {
         tick,
         t: lerp_t(k0.t, k1.t, num, den),
         q: nlerp(k0.q, k1.q, num, den),
+        s: lerp_s(k0.s, k1.s, num, den),
     }
 }
 
@@ -250,6 +292,7 @@ impl Clip {
             let k = sample_track(&tr.keys, tick);
             pp.t = [0, 1, 2].map(|c| pp.t[c].saturating_add(k.t[c]));
             pp.q = k.q;
+            pp.s = k.s;
         }
     }
 }
@@ -315,6 +358,7 @@ impl Pose {
             out.parts.push(PartPose {
                 t: lerp_t(pa.t, pb.t, num, den),
                 q: nlerp(pa.q, pb.q, num, den),
+                s: lerp_s(pa.s, pb.s, num, den),
             });
         }
     }

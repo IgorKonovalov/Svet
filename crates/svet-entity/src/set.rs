@@ -6,8 +6,8 @@ use std::sync::Arc;
 use svet_world::{Face, Fixed3, MaterialId};
 
 use crate::model::Model;
-use crate::pose::{PartFrame, PartPose, Pose, PoseError};
-use crate::quat::rotate;
+use crate::pose::{PartFrame, PartPose, Pose, PoseError, scale_in_range};
+use crate::quat::rotate_scaled;
 use crate::raycast::{Frac, box_span, in_dir_domain, in_origin_domain, part_raycast};
 
 /// Maximum depth of a socket attachment chain (`child -> parent -> ...`).
@@ -107,8 +107,10 @@ impl Entry {
 }
 
 /// Sets `pose`'s world root from a parent part's composed `PartFrame` and a socket's local pose.
+/// The parent part's scale moves the socket attachment offset without scaling the child entity
+/// (ADR-0064).
 fn apply_socket_frame(pose: &mut Pose, pf: PartFrame, local: PartPose) {
-    let t = rotate(&pf.m, local.t.map(i64::from));
+    let t = rotate_scaled(&pf.m, pf.s, local.t.map(i64::from));
     pose.root = Fixed3([0, 1, 2].map(|k| pf.pivot[k].saturating_add(t[k])));
     pose.root_q = pf.q * local.q;
 }
@@ -220,6 +222,12 @@ impl EntitySet {
             return Err(PoseError::PartCount {
                 expected: parent_parts,
                 got: usize::from(s.part) + 1,
+            });
+        }
+        if !scale_in_range(s.local.s) {
+            return Err(PoseError::ScaleOutOfRange {
+                part: s.part,
+                scale: s.local.s,
             });
         }
         let subtree_height = self.socket_subtree_height(entity);

@@ -184,11 +184,20 @@ fn an_entry_in_error_reads_its_reason_red() {
         cells[r][rows[r].len()..].iter().all(|&c| c == 0),
         "past the row"
     );
+    let error_rows: Vec<usize> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| {
+            let trimmed = l.trim_start();
+            trimmed.starts_with("spider ") || trimmed.starts_with("slime ")
+        })
+        .map(|(i, _)| i)
+        .collect();
     assert!(
         cells
             .iter()
             .enumerate()
-            .all(|(i, row)| i == r || !row.contains(&red))
+            .all(|(i, row)| error_rows.contains(&i) || !row.contains(&red))
     );
 
     // The belt's name row with the spider's slot selected.

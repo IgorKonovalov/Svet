@@ -25,10 +25,12 @@
 //!   part's model voxels); `parent <part>` and `at x y z` (the pivot's rest place from the
 //!   parent's pivot, in the parent's model voxels, or from the root in the part's own for a part
 //!   with no parent); `detail 1|2|4` (default 1). A parent may be declared later in the file.
-//! - **`key <tick> <part>`** then any of `rot <x|y|z> <whole degrees>` and `move x y z` (an
-//!   offset from the rest place, in the parent's model voxels as `at`). Several `rot` compose in
-//!   the order written: the product `r1 * r2 * ...`, each later turn about the axes the earlier
-//!   ones turned. A key belongs to the clip above it; one part's keys rise in tick.
+//! - **`key <tick> <part>`** then any of `rot <x|y|z> <whole degrees>`, `move x y z` (an
+//!   offset from the rest place, in the parent's model voxels as `at`), and `scale u` or
+//!   `scale x y z` (per-axis scale in `[0.25, 4]`, replacing the rest scale of 1, ADR-0064).
+//!   Several `rot` compose in the order written: the product `r1 * r2 * ...`, each later turn
+//!   about the axes the earlier ones turned. A key belongs to the clip above it; one part's keys
+//!   rise in tick.
 //! - **`body ground radius R height H [step S]`** or **`body surface radius R [reach A]`**, at
 //!   most one: the body a mover gives the model (a ground body for the character controller,
 //!   a surface body for the surface mover, ADR-0062), in the root part's model voxels.
@@ -170,6 +172,8 @@ pub struct RigKey {
     pub rots: Vec<(Axis, i32)>,
     /// The offset from the rest place, in 1/256 of the parent's model voxel as [`RigPart::at`].
     pub moved: [i32; 3],
+    /// Per-axis scale in 1/256 (`SCALE_ONE` = 256, `64..=1024`; ADR-0064).
+    pub scale: [u16; 3],
     /// Where the line was written.
     pub line: Line,
 }

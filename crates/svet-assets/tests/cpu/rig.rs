@@ -369,6 +369,7 @@ const WORDS: &[&str] = &[
     "key",
     "rot",
     "move",
+    "scale",
     "x",
     "y",
     "z",
@@ -376,9 +377,11 @@ const WORDS: &[&str] = &[
     "head",
     "leg_l",
     "0",
+    "0.25",
     "1",
     "2",
     "4",
+    "4.25",
     "9",
     "30",
     "-30",
@@ -614,4 +617,91 @@ fn twenty_eight_part_rig_loads_animates_and_raycasts_deterministically() {
         "expected >= 80 hits across 112 rays, got {hits}"
     );
     assert_eq!(h.finish(), TWENTY_EIGHT_PART_RIG_HASH);
+}
+
+/// Plan 0082 Phase 3: `.rig` `key ... scale u` (uniform) and `key ... scale x y z` (3-axis)
+/// parse, build into `Key::s`, round-trip canonically through `Rig::write`, and reject
+/// non-`1/256`, out-of-range (`< 0.25` / `> 4.0`), 2-component, missing or duplicate `scale`
+/// values with exact `line` diagnostics.
+#[test]
+fn scale_keys_parse_build_round_trip_and_diagnose_errors() {
+    let text = "\
+vox walker.vox
+rate 30
+material 9 glow_amber
+part torso node torso pivot 4 0 3 detail 2
+part head node head parent torso at 0 12 0 pivot 3 0 3 detail 2
+clip bounce ticks 20 loop
+key 0 torso scale 1.25 1.25 0.625
+key 5 torso rot z 15 scale 1.5 move 0 0 1
+key 10 torso scale 0.25 4 1
+key 15 torso scale 1
+key 20 torso move 0 0 0.5 scale 1.25 1.25 0.625 rot x -10
+";
+    let rig = Rig::parse(text).unwrap();
+    let keys = &rig.clips[0].keys;
+    assert_eq!(keys[0].scale, [320, 320, 160]);
+    assert_eq!(keys[1].scale, [384, 384, 384]);
+    assert_eq!(keys[1].moved, [0, 0, 256]);
+    assert_eq!(keys[1].rots, [(svet_assets::rig::Axis::Z, 15)]);
+    assert_eq!(keys[2].scale, [64, 1024, 256]);
+    assert_eq!(keys[3].scale, [256, 256, 256]);
+    assert_eq!(keys[4].scale, [320, 320, 160]);
+    assert_eq!(keys[4].moved, [0, 0, 128]);
+    assert_eq!(keys[4].rots, [(svet_assets::rig::Axis::X, -10)]);
+
+    // Canonical write emits uniform form, 3-axis form, and omits SCALE_ONE, and round-trips identically.
+    let written = rig.write();
+    assert!(
+        written.contains("key 0 torso scale 1.25 1.25 0.625\n"),
+        "{written}"
+    );
+    assert!(
+        written.contains("key 5 torso rot z 15 move 0 0 1 scale 1.5\n"),
+        "{written}"
+    );
+    assert!(
+        written.contains("key 10 torso scale 0.25 4 1\n"),
+        "{written}"
+    );
+    assert!(
+        written.contains("key 15 torso\n"),
+        "SCALE_ONE omitted: {written}"
+    );
+    assert_eq!(Rig::parse(&written).unwrap(), rig);
+    assert_eq!(Rig::parse(&written).unwrap().write(), written);
+
+    // Built clip carries exact fixed-point Key::s values.
+    let built = rig
+        .build_mapped(&three_node_vox(), &lookup, &mut no_palette)
+        .unwrap();
+    let clip = &built.clips[0].1;
+    let tr = &clip.tracks()[0];
+    assert_eq!(tr.keys[0].s, [320, 320, 160]);
+    assert_eq!(tr.keys[1].s, [384, 384, 384]);
+    assert_eq!(tr.keys[2].s, [64, 1024, 256]);
+    assert_eq!(tr.keys[3].s, [256, 256, 256]);
+    assert_eq!(tr.keys[4].s, [320, 320, 160]);
+
+    // Diagnostics with exact line numbers and offending tokens.
+    let head = "vox a.vox\npart p model 0 pivot 0 0 0\nclip c ticks 10\n";
+    for (bad_key, want_tok) in [
+        ("key 0 p scale 0.3", "`0.3`"),
+        ("key 0 p scale 1 0.3 1", "`0.3`"),
+        ("key 0 p scale 0.125", "`0.125`"),
+        ("key 0 p scale 0", "`0`"),
+        ("key 0 p scale -1", "`-1`"),
+        ("key 0 p scale 4.25", "`4.25`"),
+        ("key 0 p scale 1 1 4.00390625", "`4.00390625`"),
+        ("key 0 p scale 1.25 0.5", "`0.5`"),
+        ("key 0 p scale", "`scale`"),
+        ("key 0 p scale 1.5 scale 2", "`scale`"),
+    ] {
+        let e = fails(&format!("{head}{bad_key}\n"));
+        assert_eq!(e.line, Some(4), "{bad_key} -> {e}");
+        assert!(
+            e.message.contains(want_tok),
+            "{bad_key}: expected {want_tok} in `{e}`"
+        );
+    }
 }

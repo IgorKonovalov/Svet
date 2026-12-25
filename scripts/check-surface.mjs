@@ -113,12 +113,12 @@ const PINS = {
     "quat_q14_to_q30", "quat_q30_from_axis_angle", "quat_q30_matrix", "quat_q30_to_q14",
     "rotate_q30", "step_world_bodies",
   ],
-  // 26
+  // 29
   "svet-entity": [
     "Clip", "ClipError", "ComposeScratch", "ComposedPose", "EntityHit", "EntityId", "EntitySet",
     "Fade", "Key", "MAX_COARSE", "MAX_EDGE", "MAX_PARTS", "Model", "ModelError", "Part",
-    "PartPose", "Playback", "Player", "Pose", "PoseError", "Q14_ONE", "Quat", "Socket", "Track",
-    "blend", "sample",
+    "PartPose", "Playback", "Player", "Pose", "PoseError", "Q14_ONE", "Quat", "SCALE_MAX",
+    "SCALE_MIN", "SCALE_ONE", "Socket", "Track", "blend", "sample",
   ],
   // 24
   "svet-assets": [

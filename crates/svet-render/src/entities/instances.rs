@@ -551,7 +551,7 @@ fn quantize_aabb_axis(leaf_lo: f32, leaf_hi: f32, part_lo: f32, part_hi: f32) ->
     if ext <= 0.0 || !ext.is_finite() {
         return 0xFFFF_0000;
     }
-    let pad = 1e-4_f32.max(ext * 1e-5);
+    let pad = 1e-4_f32.max(ext * 5e-4);
     let lo_t = (part_lo - pad).max(leaf_lo);
     let hi_t = (part_hi + pad).min(leaf_hi);
     let mut q_lo = (((lo_t - leaf_lo) / ext) * 65535.0)
