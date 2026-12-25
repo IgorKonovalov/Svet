@@ -103,7 +103,8 @@ All other controls live in the `Tab` menu without dedicated keys — including d
 presets, far normal, `far field` (`on`, `levels`, `off`), `bloom`, `water reflection`, `aerial`, `mist`, voxel colour
 layers (`speckle`, `drift`, `octave`, `ramp`, `grain`), lighting modes, light-queue controls,
 `place a light` (`analytic` or `voxel lamp`), `wander` and eye lights, audio mix, structures
-(`choose a structure`, `place as` `stamp` or ray-pickable `prop`, `clear box`, `structure scale`,
+(`choose a structure`, `place as` `stamp` or ray-pickable `prop`, `clear box`, `build in stages`,
+`foundation`, `next stage`, `reveal`, `demolish`, `structure scale`,
 `snap`), world/sky (`time`, `moon phase`, `sky bodies`, day cycle, live `--source` and `--trees`
 switching), FSR 2 levers (`render scale`, `jitter phases`), and diagnosis switches (`filter`,
 `key jitter`, `stair rules`, `queue freeze`). Run `flythrough --keys` to see the complete live tree.
@@ -131,7 +132,10 @@ digits assign or swap slots. Enter placement mode via wheel, pad D-pad left/righ
   voxels/side, downsampled beyond that), placed away from the camera. `snap ground` drops the base
   to the lowest ground hit across an up-to-8x8 column lattice; `snap free` (`F`) places directly at
   the aim hit or 30 m out. `R` turns 90 degrees. Left click or `E` either stamps through the server
-  (`place as stamp`, clearing the box plus 1 m margin first when `clear box` is on; nonresident
+  (`place as stamp`, clearing the box plus 1 m margin first when `clear box` is on, filling air
+  beneath hillside overhangs down to terrain via `IntoAir` when `foundation` is on, and advancing
+  layer-by-layer via `next stage`, slab-by-slab `reveal`, or `demolish` with support collapse when
+  `build in stages` is on; nonresident
   chunks stamp as they arrive) or places a ray-pickable entity copy (`place as prop`). The castle builds asynchronously on first selection; boxes exceeding the 1024-voxel
   edit limit (including the 1 m margin) are refused with a red notice. Judge large structures on
   `--source outdoor --time 12:00`.

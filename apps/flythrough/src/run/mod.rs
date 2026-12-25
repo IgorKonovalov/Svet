@@ -152,6 +152,12 @@ pub(crate) struct Run {
     pub(crate) vox_ops: Option<crate::structures::VoxOps>,
     /// A structure placed from the belt, until the tick that applies its ops says the notice.
     pub(crate) structure_placed: Option<PlacedNotice>,
+    /// Placed structures tracked for `next stage`, `reveal` and `demolish` (Plan 0084 Phase 3).
+    pub(crate) staged_structures: Vec<crate::structures::StagedStructure>,
+    /// Pending slab-by-slab op batches (`reveal` / `demolish`), popped one batch per server tick.
+    pub(crate) staged_queue: std::collections::VecDeque<Vec<svet_world::Op>>,
+    /// Whether `demolish` detached rigid bodies that need `Op::BodyStep` ticks to fall.
+    pub(crate) staged_body_steps: bool,
     /// The menu (`Tab`, `F1`); never opened under `--tester`.
     pub(crate) menu: crate::hud::menu::Menu,
     /// The last line an action said (`Run::say`) and when (the run's clock, ms): the menu's

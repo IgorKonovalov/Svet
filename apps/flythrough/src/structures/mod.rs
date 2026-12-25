@@ -6,9 +6,11 @@
 //! and the belt.
 
 pub mod library;
+pub mod staged;
 pub mod words;
 
 pub use library::*;
+pub use staged::*;
 
 use std::path::{Path, PathBuf};
 
@@ -536,7 +538,7 @@ pub fn chapel_vox(voxtext: &str) -> Result<VoxFile, String> {
         kind: VoxMaterialKind::Emit { emit: 1.0, flux: 1 },
     };
     // `to_vox_file` writes model k under transform 2 + 2k over shape 3 + 2k, under group 1.
-    let (transept, scaffold) = (2 + 2, 2 + 2 * 3);
+    let (nave, transept, tower, scaffold) = (2, 2 + 2, 2 + 2 * 2, 2 + 2 * 3);
     let Some(svet_assets::vox::Node::Transform { translation, .. }) =
         file.nodes.get(&transept).cloned()
     else {
@@ -557,10 +559,37 @@ pub fn chapel_vox(voxtext: &str) -> Result<VoxFile, String> {
     if let Some(svet_assets::vox::Node::Group { children }) = file.nodes.get_mut(&1) {
         children.push(mirror);
     }
-    file.node_layers.insert(scaffold, 1);
-    file.layers.insert(0, svet_assets::vox::VoxLayer::default());
+    // Multi-layer construction stages (ADR-0067, Plan 0084 Phase 3):
+    // 0: nave (default transform layer), 1: transepts (north + mirrored south),
+    // 2: tower, 3: scaffold (hidden).
+    let _ = nave;
+    file.node_layers.insert(transept, 1);
+    file.node_layers.insert(mirror, 1);
+    file.node_layers.insert(tower, 2);
+    file.node_layers.insert(scaffold, 3);
+    file.layers.insert(
+        0,
+        svet_assets::vox::VoxLayer {
+            name: "nave".into(),
+            hidden: false,
+        },
+    );
     file.layers.insert(
         1,
+        svet_assets::vox::VoxLayer {
+            name: "transepts".into(),
+            hidden: false,
+        },
+    );
+    file.layers.insert(
+        2,
+        svet_assets::vox::VoxLayer {
+            name: "tower".into(),
+            hidden: false,
+        },
+    );
+    file.layers.insert(
+        3,
         svet_assets::vox::VoxLayer {
             name: "scaffold".into(),
             hidden: true,

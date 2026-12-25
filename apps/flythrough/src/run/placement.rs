@@ -584,13 +584,95 @@ impl Run {
         }
         let lo = scene.bounds.0;
         let offset = [0, 1, 2].map(|k| corner[k] - lo[k]);
-        let v = crate::structures::ops(&scene, offset, q, self.modes.clear_box);
+        let foundation = if self.modes.foundation {
+            let fallback = if self.world.materials().len() > 1 {
+                1
+            } else {
+                0
+            };
+            crate::structures::foundation_op(&self.world, &scene, offset, q, fallback)
+        } else {
+            None
+        };
+        let foundation_record = foundation.as_ref().and_then(|(p, op)| match op {
+            svet_world::Op::Stamp { origin, .. } => Some((p.clone(), *origin)),
+            _ => None,
+        });
+        let staged_mode = self.modes.build_in_stages && !scene.stages.is_empty();
+        let (mut prefabs, mut ops, staged_entry, words) = if staged_mode {
+            let mut prefabs = Vec::new();
+            let mut ops = Vec::new();
+            if self.modes.clear_box
+                && let Some((clo, chi)) = crate::structures::clear_box(&scene, offset, q)
+            {
+                let csize = [0, 1, 2].map(|k| (chi[k] - clo[k] + 1) as u32);
+                let air = std::sync::Arc::new(svet_world::Prefab::uniform(csize, svet_world::AIR));
+                ops.push(svet_world::Op::Stamp {
+                    prefab: air.id(),
+                    origin: svet_world::VoxelCoord(clo),
+                    rot: svet_world::Rot::IDENTITY,
+                    policy: svet_world::StampPolicy::Overwrite,
+                    region: None,
+                });
+                prefabs.push(air);
+            }
+            if let Some((fp, fop)) = foundation {
+                prefabs.push(fp);
+                ops.push(fop);
+            }
+            prefabs.extend(scene.prefabs.iter().cloned());
+            let mut staged = crate::structures::StagedStructure {
+                name: name.clone(),
+                scene: scene.clone(),
+                offset,
+                quarters: q,
+                built_stages: 0,
+                foundation: foundation_record,
+            };
+            let stage_label = if let Some((idx, sname, sops)) = staged.next_stage_ops() {
+                ops.extend(sops);
+                format!(
+                    "placed {name} stage {}/{}: {sname}",
+                    idx + 1,
+                    staged.total_stages()
+                )
+            } else {
+                format!("placed {name}")
+            };
+            (prefabs, ops, staged, stage_label)
+        } else {
+            let v = crate::structures::ops(&scene, offset, q, self.modes.clear_box);
+            let mut prefabs = v.prefabs;
+            let mut ops = Vec::new();
+            let mut iter = v.ops.into_iter();
+            if self.modes.clear_box
+                && let Some(clear_op) = iter.next()
+            {
+                ops.push(clear_op);
+            }
+            if let Some((fp, fop)) = foundation {
+                prefabs.push(fp);
+                ops.push(fop);
+            }
+            ops.extend(iter);
+            let mut words = format!("placed {name} ");
+            crate::structures::words::meters(size, &mut words);
+            let staged = crate::structures::StagedStructure {
+                name: name.clone(),
+                scene: scene.clone(),
+                offset,
+                quarters: q,
+                built_stages: scene.stages.len(),
+                foundation: foundation_record,
+            };
+            (prefabs, ops, staged, words)
+        };
         let Some(net) = self.net.as_mut() else {
             return self.refuse("structure: no server in this run".to_owned());
         };
         // A prefab named twice registers once; a collision (a 64-bit accident) would stamp
         // another prefab's voxels, so it refuses the placement before any op goes in.
-        let collision = v.prefabs.iter().find_map(|p| {
+        let collision = prefabs.iter().find_map(|p| {
             net.server
                 .register_prefab(p.clone())
                 .and_then(|_| net.client.register_prefab(p.clone()))
@@ -599,16 +681,89 @@ impl Run {
         if let Some(e) = collision {
             return self.refuse(format!("{name}: {e}"));
         }
-        let seqs = v
-            .ops
-            .iter()
-            .map(|op| net.server.submit(op.clone()))
-            .collect();
-        let mut words = format!("placed {name} ");
-        crate::structures::words::meters(size, &mut words);
+        prefabs.clear();
+        let seqs = ops.drain(..).map(|op| net.server.submit(op)).collect();
+        self.modes.staged_status = Some(staged_entry.status_words());
+        self.staged_structures.push(staged_entry);
         self.modes.stamped_structures.push((name, corner));
         self.structure_placed = Some(crate::run::PlacedNotice { words, seqs });
         self.sync_ghost();
+    }
+
+    /// Menu action `next stage`: stamps the next unbuilt stage of the most recently placed
+    /// staged structure using `StampPolicy::IntoAir`.
+    pub(crate) fn next_stage(&mut self) {
+        let Some(staged) = self.staged_structures.last_mut() else {
+            return self.refuse("next stage: no placed structure".to_owned());
+        };
+        let Some((idx, stage_name, ops)) = staged.next_stage_ops() else {
+            let msg = format!(
+                "{}: all {} stages built",
+                staged.name,
+                staged.total_stages()
+            );
+            return self.say(msg);
+        };
+        let words = format!(
+            "{} stage {}/{}: {stage_name}",
+            staged.name,
+            idx + 1,
+            staged.total_stages()
+        );
+        let status = staged.status_words();
+        let Some(net) = self.net.as_mut() else {
+            return self.refuse("next stage: no server in this run".to_owned());
+        };
+        let seqs = ops.into_iter().map(|op| net.server.submit(op)).collect();
+        self.modes.staged_status = Some(status);
+        self.structure_placed = Some(crate::run::PlacedNotice { words, seqs });
+    }
+
+    /// Menu action `reveal`: queues slab-by-slab `reveal(..., Axis::Z, IntoAir)` ops for the
+    /// next unbuilt stage of the most recently placed staged structure.
+    pub(crate) fn reveal_stage(&mut self) {
+        let Some(staged) = self.staged_structures.last_mut() else {
+            return self.refuse("reveal: no placed structure".to_owned());
+        };
+        let Some((idx, stage_name, batches)) =
+            staged.reveal_next_stage_ops(crate::structures::REVEAL_SLAB)
+        else {
+            let msg = format!(
+                "{}: all {} stages built",
+                staged.name,
+                staged.total_stages()
+            );
+            return self.say(msg);
+        };
+        let slabs = batches.len();
+        let msg = format!(
+            "revealing {} stage {}/{}: {stage_name} ({slabs} slabs)",
+            staged.name,
+            idx + 1,
+            staged.total_stages()
+        );
+        self.modes.staged_status = Some(staged.status_words());
+        self.staged_queue.extend(batches);
+        self.say(msg);
+    }
+
+    /// Menu action `demolish`: queues slab-by-slab `Erase` ops for the most recently placed
+    /// structure (undercutting any foundation first so overhangs trigger `find_unsupported`
+    /// collapse/detach).
+    pub(crate) fn demolish_structure(&mut self) {
+        let Some(staged) = self.staged_structures.last_mut() else {
+            return self.refuse("demolish: no placed structure".to_owned());
+        };
+        let batches = staged.demolish_ops(crate::structures::REVEAL_SLAB);
+        if batches.is_empty() {
+            let msg = format!("{}: nothing built to demolish", staged.name);
+            return self.say(msg);
+        }
+        let slabs = batches.len();
+        let msg = format!("demolishing {} ({slabs} slabs)", staged.name);
+        self.modes.staged_status = Some(staged.status_words());
+        self.staged_queue.extend(batches);
+        self.say(msg);
     }
 
     /// A refused placement's `words`: printed, in the menu's notice row, and in the banner's

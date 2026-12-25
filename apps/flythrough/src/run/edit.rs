@@ -209,11 +209,64 @@ impl Run {
         }
     }
 
+    /// Pops one slab batch from `staged_queue` (if any) and steps detached debris bodies.
+    fn drain_staged_queue(&mut self) {
+        let Some(net) = self.net.as_mut() else {
+            return;
+        };
+        if let Some(batch) = self.staged_queue.pop_front() {
+            for op in batch {
+                net.server.submit(op);
+            }
+        }
+        if self.staged_body_steps {
+            let awake = net
+                .bodies
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .awake_count();
+            if awake > 0 {
+                net.server.submit(svet_world::Op::BodyStep { ticks: 1 });
+            } else {
+                self.staged_body_steps = false;
+            }
+        }
+    }
+
+    /// Queries `find_unsupported` after `demolish` `Erase` stamps and detaches undercut regions.
+    fn collapse_erased_aabbs(
+        &mut self,
+        erase_aabbs: &[(svet_world::VoxelCoord, svet_world::VoxelCoord)],
+    ) {
+        if erase_aabbs.is_empty() {
+            return;
+        }
+        let Some(net) = self.net.as_mut() else {
+            return;
+        };
+        for &aabb in erase_aabbs {
+            let collapse = crate::structures::collapse_after_erase(
+                &self.world,
+                net.server.coarse(),
+                Some(aabb),
+                true,
+                crate::logic::RUBBLE,
+            );
+            if !collapse.is_empty() {
+                for op in collapse {
+                    net.server.submit(op);
+                }
+                self.staged_body_steps = true;
+            }
+        }
+    }
+
     /// One server tick and the client's events: says the logic's lines (`Run::say`), keeps the coarse
     /// grid and the frame's history current with every applied op (those a logic line names
     /// and those none does, such as the ops a logic applied in a tick it then failed), and
     /// returns the benches completed, their refused carves and the tick's milliseconds.
     pub(crate) fn tick_server(&mut self) -> (usize, usize, f64) {
+        self.drain_staged_queue();
         let Some(net) = self.net.as_mut() else {
             return (0, 0, 0.0);
         };
@@ -338,15 +391,28 @@ impl Run {
             }
         }
         // Applied ops no logic line named still changed the world: a structure's stamps
-        // among them, whose chunks the notice counts.
+        // among them, whose chunks the notice counts. `Erase` stamps from `demolish` also
+        // check `find_unsupported` so undercut masonry detaches as rigid debris (ADR-0067).
         let mut chunks = std::collections::BTreeSet::new();
+        let mut erase_aabbs = Vec::new();
         for event in ops.into_iter().flatten() {
-            if let Event::Applied { result, .. } = event {
+            if let Event::Applied { op, result, .. } = event {
                 let r = result.edit_result();
                 chunks.extend(r.touched.iter().copied());
+                if matches!(
+                    op,
+                    svet_world::Op::Stamp {
+                        policy: svet_world::StampPolicy::Erase,
+                        ..
+                    }
+                ) && let Some(aabb) = r.aabb
+                {
+                    erase_aabbs.push(aabb);
+                }
                 self.edited(&r);
             }
         }
+        self.collapse_erased_aabbs(&erase_aabbs);
         if let Some((tally, words)) = placed {
             self.placed_notice(&tally, &words, chunks.len());
         }

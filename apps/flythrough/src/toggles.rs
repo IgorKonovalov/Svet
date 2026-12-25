@@ -141,6 +141,12 @@ pub enum Act {
     Picker,
     /// Opens the structures' chooser: the structures library's entries, each into a slot.
     StructurePicker,
+    /// Advances the active staged structure by one stage (`IntoAir`).
+    NextStage,
+    /// Reveals the active staged structure's next stage slab by slab (`IntoAir`).
+    RevealStage,
+    /// Demolishes the most recently placed structure slab by slab (`Erase` + support collapse).
+    DemolishStructure,
     /// The belt's selection one slot on (`1`) or back (`-1`), entering the mode.
     BeltStep(i8),
     /// Turns the ghost one step in placement mode.
@@ -457,6 +463,33 @@ pub static ACTIONS: &[Action] = &[
                 .to_owned()
         }),
         act: Act::StructurePicker,
+        needs: None,
+        range: None,
+    },
+    Action {
+        binds: &[],
+        label: "next stage",
+        group: Group::Structures,
+        mode: Some(|m, _| m.staged_status.clone().unwrap_or_else(|| "none".to_owned())),
+        act: Act::NextStage,
+        needs: None,
+        range: None,
+    },
+    Action {
+        binds: &[],
+        label: "reveal",
+        group: Group::Structures,
+        mode: Some(|m, _| m.staged_status.clone().unwrap_or_else(|| "none".to_owned())),
+        act: Act::RevealStage,
+        needs: None,
+        range: None,
+    },
+    Action {
+        binds: &[],
+        label: "demolish",
+        group: Group::Structures,
+        mode: Some(|m, _| m.staged_status.clone().unwrap_or_else(|| "none".to_owned())),
+        act: Act::DemolishStructure,
         needs: None,
         range: None,
     },
@@ -1094,6 +1127,26 @@ pub static TOGGLES: &[Toggle] = &[
         row: HudRow::Structures,
         get: |m| format!("clear box {}", on(m.clear_box)),
         flip: |m, _| m.clear_box = !m.clear_box,
+    },
+    Toggle {
+        press: Press::Menu,
+        name: "build in stages",
+        group: Group::Structures,
+        needs: None,
+        number: None,
+        row: HudRow::Structures,
+        get: |m| format!("build in stages {}", on(m.build_in_stages)),
+        flip: |m, _| m.build_in_stages = !m.build_in_stages,
+    },
+    Toggle {
+        press: Press::Menu,
+        name: "foundation",
+        group: Group::Structures,
+        needs: None,
+        number: None,
+        row: HudRow::Structures,
+        get: |m| format!("foundation {}", on(m.foundation)),
+        flip: |m, _| m.foundation = !m.foundation,
     },
     Toggle {
         press: Press::Menu,

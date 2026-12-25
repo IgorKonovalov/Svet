@@ -209,3 +209,350 @@ fn the_chapel_as_ops_equals_the_chapel_from_the_source() {
     assert_eq!(opped.store().pending_placements(), 0);
     assert_eq!(opped.voxel_hash(), sourced.voxel_hash());
 }
+
+/// Plan 0084 Phase 3: `chapel.vox` exposes 3 ordered construction stages (`nave`, `transepts`,
+/// `tower`, skipping hidden `scaffold`); a multi-tick staged build with an intermediate wall
+/// carve and rubble placement preserves both through later `IntoAir` stages and replays from
+/// `LogFile` to an identical world hash.
+#[test]
+fn staged_chapel_build_preserves_intermediate_carve_and_replays() {
+    use svet_net::{NoLogic, Server};
+    use svet_world::{
+        AIR, EditOp, FIXED_ONE, Fixed3, InputLog, LogFile, Mode, Op, PrefabRegistry, UniformSource,
+    };
+
+    let file = structures::read(&chapel_dir().join("chapel.vox")).expect("reads");
+    let mut table = with_emissive_ore(&cave_materials());
+    structures::add_rows(&file, &mut table);
+    let scene = std::sync::Arc::new(structures::scene(&file, &table, 1).expect("loads"));
+    let stage_names: Vec<&str> = scene.stages.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(stage_names, ["nave", "transepts", "tower"]);
+
+    let extent = ChunkExtent::new([-1, -1, 0], [2, 2, 1]);
+    let make_world = || World::generate(extent, &UniformSource(AIR), &table);
+
+    let (writer, _res) = make_world().into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+    let mut server = Server::new(writer, Box::new(NoLogic), 7);
+    for p in &scene.prefabs {
+        server.register_prefab(p.clone()).expect("registers");
+    }
+
+    let offset = [24, 24, 8];
+    let mut staged = structures::StagedStructure {
+        name: "chapel".into(),
+        scene: std::sync::Arc::clone(&scene),
+        offset,
+        quarters: 0,
+        built_stages: 0,
+        foundation: None,
+    };
+
+    // Tick 1: build stage 0 (`nave`) via `next_stage_ops` (`IntoAir`).
+    let (idx0, name0, ops0) = staged.next_stage_ops().expect("stage 0");
+    assert_eq!((idx0, name0.as_str()), (0, "nave"));
+    for op in ops0 {
+        server.submit(op);
+    }
+    server.tick();
+
+    // Pick a solid voxel in the nave wall and carve a 3x3x3 hole in it, plus fill a rock
+    // obstacle inside the north transept's future footprint (`stage 1`).
+    let nave_placements = scene.stage_placed_at(0, offset, 0);
+    let (_, nave_origin, _) = nave_placements[0];
+    let carve_center = [
+        nave_origin.0[0] + 10,
+        nave_origin.0[1],
+        nave_origin.0[2] + 6,
+    ];
+    assert_ne!(world.material_at(VoxelCoord(carve_center)), Some(AIR));
+
+    let transept_placements = scene.stage_placed_at(1, offset, 0);
+    let (tp, torig, trot) = &transept_placements[0];
+    let mut rock_spot = None;
+    let turned = svet_world::prefab::Turned::new(tp.clone(), *trot);
+    turned.for_each_written(|l, m| {
+        if m != AIR && rock_spot.is_none() {
+            rock_spot = Some([
+                torig.0[0] + l[0] as i32,
+                torig.0[1] + l[1] as i32,
+                torig.0[2] + l[2] as i32,
+            ]);
+        }
+    });
+    let rock_spot = rock_spot.expect("transept has a solid voxel");
+    assert_eq!(world.material_at(VoxelCoord(rock_spot)), Some(AIR));
+
+    // Tick 2: intermediate wall carve + player rock block in stage 1's footprint.
+    server.submit(Op::Edit(EditOp::box_(
+        Fixed3(carve_center.map(|v| i64::from(v - 1) * FIXED_ONE)),
+        Fixed3(carve_center.map(|v| i64::from(v + 2) * FIXED_ONE)),
+        Mode::Carve,
+    )));
+    server.submit(Op::Edit(EditOp::box_(
+        Fixed3(rock_spot.map(|v| i64::from(v) * FIXED_ONE)),
+        Fixed3(rock_spot.map(|v| i64::from(v + 1) * FIXED_ONE)),
+        Mode::Fill(1),
+    )));
+    server.tick();
+    assert_eq!(world.material_at(VoxelCoord(carve_center)), Some(AIR));
+    assert_eq!(world.material_at(VoxelCoord(rock_spot)), Some(1));
+
+    // Ticks 3+: reveal stage 1 (`transepts`) slab-by-slab via `IntoAir`, then stage 2 (`tower`).
+    let (idx1, name1, batches1) = staged.reveal_next_stage_ops(4).expect("stage 1");
+    assert_eq!((idx1, name1.as_str()), (1, "transepts"));
+    assert!(batches1.len() >= 3);
+    for batch in batches1 {
+        for op in batch {
+            server.submit(op);
+        }
+        server.tick();
+    }
+    let (idx2, name2, batches2) = staged.reveal_next_stage_ops(8).expect("stage 2");
+    assert_eq!((idx2, name2.as_str()), (2, "tower"));
+    for batch in batches2 {
+        for op in batch {
+            server.submit(op);
+        }
+        server.tick();
+    }
+    assert!(staged.next_stage_ops().is_none());
+
+    // Both the carved nave wall hole and the player-placed rock in the transept survived!
+    assert_eq!(
+        world.material_at(VoxelCoord(carve_center)),
+        Some(AIR),
+        "carved nave hole must survive later IntoAir stages"
+    );
+    assert_eq!(
+        world.material_at(VoxelCoord(rock_spot)),
+        Some(1),
+        "player rock inside later stage footprint must not be overwritten by IntoAir"
+    );
+
+    // Save `OpLog` into a `LogFile`, round-trip bytes, and replay to an identical world hash.
+    let mut reg = PrefabRegistry::new();
+    for p in &scene.prefabs {
+        reg.register(p.clone()).unwrap();
+    }
+    let save = LogFile {
+        seed: 7,
+        source_version: 1,
+        extent,
+        ops: server.ops().clone(),
+        inputs: InputLog::new(),
+        prefabs: reg.subset(server.ops().prefab_ids()),
+        materials: Vec::new(),
+    };
+    let decoded = LogFile::decode(&save.encode()).expect("LogFile round-trips wire kind 11");
+    let (mut replay_writer, _r) = make_world().into_writer();
+    let results = decoded.replay(&mut replay_writer, None);
+    assert!(results.iter().all(Result::is_ok), "{results:?}");
+    assert_eq!(replay_writer.world().voxel_hash(), world.voxel_hash());
+}
+
+/// Plan 0084 Phase 3: `foundation_op` fills air beneath overhang footprints on a sloped
+/// hillside down to terrain using `StampPolicy::IntoAir`, without overwriting rock or filling
+/// columns outside the structure's footprint.
+#[test]
+fn foundation_fills_air_beneath_hillside_overhang_without_overwriting_rock() {
+    use svet_world::{AIR, FnSource, Op, PrefabRegistry, StampPolicy};
+
+    let file = structures::read(&chapel_dir().join("chapel.vox")).expect("reads");
+    let mut table = with_emissive_ore(&cave_materials());
+    structures::add_rows(&file, &mut table);
+    let scene = structures::scene(&file, &table, 1).expect("loads");
+
+    // Sloped hillside: rock (`1`) rises to z = 20 on the left (x <= 16) and drops down to
+    // z = 10 on the right (x >= 26), leaving an air overhang beneath the chapel's east end.
+    let hill = FnSource(|[x, _, z]: [i32; 3]| {
+        let surface = (20 - (x - 16).clamp(0, 10)).max(10);
+        if z < surface { 1 } else { AIR }
+    });
+    let extent = ChunkExtent::new([0, 0, 0], [2, 2, 1]);
+    let (mut writer, _res) = World::generate(extent, &hill, &table).into_writer();
+    let world = std::sync::Arc::clone(writer.world());
+
+    let (lo, _) = scene.bounds;
+    // Place chapel minimum corner at [8, 8, 20]: west side sits on z=20 rock, east side
+    // overhangs up to 10 voxels of air down to z=10 terrain.
+    let offset = [8 - lo[0], 8 - lo[1], 20 - lo[2]];
+    let (f_prefab, f_op) =
+        structures::foundation_op(&world, &scene, offset, 0, 1).expect("overhang needs foundation");
+    assert!(matches!(
+        f_op,
+        Op::Stamp {
+            policy: StampPolicy::IntoAir,
+            ..
+        }
+    ));
+
+    let mut reg = PrefabRegistry::new();
+    reg.register(f_prefab.clone()).unwrap();
+    let res = f_op.apply(&mut writer, &reg).expect("foundation applies");
+    let edit = res.as_edit().expect("edit result");
+    assert_eq!(
+        edit.changed_from.len(),
+        1,
+        "IntoAir foundation must only replace AIR"
+    );
+    assert_eq!(edit.changed_from[0].0, AIR);
+    assert!(edit.changed_from[0].1 > 0);
+
+    // Every hillside rock voxel beneath the slope surface is untouched (material 1).
+    for x in 0..64 {
+        let surface = (20 - (x - 16).clamp(0, 10)).max(10);
+        for y in 0..64 {
+            for z in 0..surface {
+                assert_eq!(
+                    world.material_at(VoxelCoord([x, y, z])),
+                    Some(1),
+                    "rock at [{x},{y},{z}] must not be overwritten"
+                );
+            }
+        }
+    }
+
+    // Air directly beneath the overhanging east end of the nave (x=40, y=24, z=10..20) is filled.
+    for z in 10..20 {
+        assert_ne!(
+            world.material_at(VoxelCoord([40, 24, z])),
+            Some(AIR),
+            "overhang column at z={z} must be grounded by foundation"
+        );
+    }
+    // Air outside the chapel's cross-shaped footprint (corner [48, 8, 15]) stays AIR.
+    assert_eq!(world.material_at(VoxelCoord([48, 8, 15])), Some(AIR));
+}
+
+/// Plan 0084 Phase 3: `demolish` erases lower supporting slabs and triggers `find_unsupported`
+/// collapse/detach into rigid `Debris` bodies that fall under `Op::BodyStep`.
+#[test]
+fn demolish_triggers_find_unsupported_collapse_and_detach() {
+    use svet_assets::{Stage, VoxScene};
+    use svet_net::{Event, NoLogic, Server};
+    use svet_world::{AIR, FnSource, Op, OpResult, StampPolicy};
+
+    // Build a 2-stage structure: stage 0 = 4x4x8 stone column base (z=0..8), stage 1 = 8x8x8
+    // heavy masonry cap resting directly on top of stage 0 (z=8..16).
+    let mut table = cave_materials();
+    let stone = table.push(svet_world::Material::named("masonry"));
+    let base_prefab = std::sync::Arc::new(svet_world::Prefab::uniform([4, 4, 8], stone));
+    let cap_prefab = std::sync::Arc::new(svet_world::Prefab::uniform([8, 8, 8], stone));
+    let scene = std::sync::Arc::new(VoxScene {
+        prefabs: vec![base_prefab.clone(), cap_prefab.clone()],
+        placements: vec![
+            (0, VoxelCoord([2, 2, 0]), svet_world::Rot::IDENTITY),
+            (1, VoxelCoord([0, 0, 8]), svet_world::Rot::IDENTITY),
+        ],
+        layers: Vec::new(),
+        stages: vec![
+            Stage {
+                name: "base".into(),
+                placements: vec![0],
+            },
+            Stage {
+                name: "cap".into(),
+                placements: vec![1],
+            },
+        ],
+        bounds: ([0, 0, 0], [7, 7, 15]),
+    });
+
+    let ground = FnSource(|[_, _, z]: [i32; 3]| if z < 8 { 1 } else { AIR });
+    let extent = ChunkExtent::new([0, 0, 0], [1, 1, 1]);
+    let (writer, _res) = World::generate(extent, &ground, &table).into_writer();
+    let bodies = std::sync::Arc::new(std::sync::Mutex::new(svet_physics::BodyWorld::default()));
+    let mut server = Server::new(writer, Box::new(NoLogic), 1).with_dynamics(Box::new(
+        flythrough::entities::bodies::SharedDynamics(std::sync::Arc::clone(&bodies)),
+    ));
+    server.set_support(svet_world::SupportSettings::default(), &[]);
+    let (near, far) = svet_net::mem_pair();
+    server.attach(far);
+    let mut client = svet_net::Client::shared(std::sync::Arc::clone(server.world()), near);
+    for p in &scene.prefabs {
+        server.register_prefab(p.clone()).unwrap();
+    }
+
+    let mut staged = structures::StagedStructure {
+        name: "tower".into(),
+        scene,
+        offset: [24, 24, 8],
+        quarters: 0,
+        built_stages: 0,
+        foundation: None,
+    };
+    // Build both stages.
+    while let Some((_, _, ops)) = staged.next_stage_ops() {
+        for op in ops {
+            server.submit(op);
+        }
+        server.tick();
+        let _ = client.poll();
+    }
+    assert_eq!(
+        server.world().material_at(VoxelCoord([24, 24, 20])),
+        Some(stone)
+    );
+
+    // Demolish: stage 0 (`base`) erases top-down right beneath the cap (`stage 1`), severing
+    // its ground connection so `collapse_after_erase` finds the unsupported cap and detaches it!
+    let batches = staged.demolish_ops(2);
+    let mut detached_bodies = 0usize;
+    for batch in batches {
+        for op in batch {
+            server.submit(op);
+        }
+        server.tick();
+        let events = client.poll();
+        for ev in events {
+            if let Event::Applied {
+                op:
+                    Op::Stamp {
+                        policy: StampPolicy::Erase,
+                        ..
+                    },
+                result: OpResult::Edit(r),
+                ..
+            } = ev
+                && r.aabb.is_some()
+            {
+                let collapse = structures::collapse_after_erase(
+                    server.world(),
+                    server.coarse(),
+                    r.aabb,
+                    true,
+                    1,
+                );
+                if !collapse.is_empty() {
+                    for cop in collapse {
+                        server.submit(cop);
+                    }
+                    server.tick();
+                    for cev in client.poll() {
+                        if let Event::Applied {
+                            result: OpResult::Detach(d),
+                            ..
+                        } = cev
+                            && d.body_id != 0
+                        {
+                            detached_bodies += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        detached_bodies >= 1,
+        "demolish must trigger find_unsupported + Op::Detach on the undercut upper stage"
+    );
+    let awake_before = bodies.lock().unwrap().awake_count();
+    assert!(awake_before >= 1, "detached cap must be awake in BodyWorld");
+    server.submit(Op::BodyStep { ticks: 4 });
+    server.tick();
+    assert!(
+        !bodies.lock().unwrap().bodies().is_empty(),
+        "detached body stepped cleanly under dynamics"
+    );
+}

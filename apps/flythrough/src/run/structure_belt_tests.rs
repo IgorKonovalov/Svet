@@ -272,7 +272,7 @@ fn the_snap_key_frees_the_ghost() {
     assert_eq!(run.modes.snap, belt::Snap::Free);
     assert_eq!(
         run.modes.row(HudRow::Structures),
-        "clear box on, structure scale 1, snap free, place as stamp"
+        "clear box on, structure scale 1, snap free, place as stamp, build in stages off, foundation off"
     );
     assert_eq!(notice(&run), Some("snap free"));
     let (digits, yellow) = belt_digits(&run);
