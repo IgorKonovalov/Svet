@@ -611,6 +611,124 @@ fn tile_entity_culler_handles_narrow_inset_views_and_window_plane_origin() {
     }
 }
 
+fn expected_world_normal(p: &Pose, part: u8, face: Face) -> Vec3 {
+    let local = match face {
+        Face::NegX => Vec3::NEG_X,
+        Face::PosX => Vec3::X,
+        Face::NegY => Vec3::NEG_Y,
+        Face::PosY => Vec3::Y,
+        Face::NegZ => Vec3::NEG_Z,
+        Face::PosZ => Vec3::Z,
+    };
+    let r0 = p.root_q.normalized() * p.parts[0].q;
+    let q = if part == 0 {
+        r0
+    } else {
+        r0 * p.parts[usize::from(part)].q
+    }
+    .0;
+    let gq = svet_render::glam::Quat::from_xyzw(q[1] as f32, q[2] as f32, q[3] as f32, q[0] as f32)
+        .normalize();
+    (gq * local).normalize()
+}
+
+fn part_pivot_world(pose: &Pose, model: &Model, part: usize) -> Vec3 {
+    let composed = pose.compose(model).expect("compose");
+    Vec3::from_array(
+        composed
+            .part_point(part, model.parts()[part].pivot)
+            .expect("pivot")
+            .0
+            .map(|v| v as f32 / 256.0),
+    )
+}
+
+struct ProbeCtx<'a> {
+    device: &'a wgpu::Device,
+    queue: &'a wgpu::Queue,
+    wgsl: &'a str,
+}
+
+impl ProbeCtx<'_> {
+    fn check_grid(
+        &self,
+        label: &str,
+        (cam_o, target, spread): (Vec3, Vec3, f32),
+        pose: &Pose,
+        set: &EntitySet,
+        mirror: &EntityMirror,
+    ) -> ([usize; 2], Vec<u32>) {
+        let fwd = (target - cam_o).normalize();
+        let right = fwd.cross(Vec3::Z).normalize();
+        let up = right.cross(fwd).normalize();
+        let mut grid_rays: Vec<[f32; 4]> = Vec::new();
+        let mut cpu_dirs: Vec<[i64; 3]> = Vec::new();
+        for iy in 0..8 {
+            let v = ((iy as f32 + 0.5) / 8.0 - 0.5) * spread;
+            for ix in 0..8 {
+                let h = ((ix as f32 + 0.5) / 8.0 - 0.5) * spread;
+                let dir = (fwd + right * h + up * v).normalize();
+                let di = dir.to_array().map(|c| (c * 4096.0).round() as i64);
+                let df = Vec3::from_array(di.map(|c| c as f32 / 4096.0)).normalize();
+                grid_rays.push([cam_o.x, cam_o.y, cam_o.z, 0.0]);
+                grid_rays.push([df.x, df.y, df.z, 0.0]);
+                cpu_dirs.push(di);
+            }
+        }
+        let gpu_out = dispatch_probe(
+            self.device,
+            self.queue,
+            mirror.buffer(),
+            &grid_rays,
+            self.wgsl,
+        );
+        let cpu_o = Fixed3(cam_o.to_array().map(|c| (c * 256.0).round() as i64));
+        let mut part_hits = [0usize; 2];
+        let mut mismatches = 0usize;
+        for (i, &di) in cpu_dirs.iter().enumerate() {
+            let gpu_found = gpu_out[i * 8] != 0;
+            let gpu_mat = gpu_out[i * 8 + 2];
+            let gpu_t = f32::from_bits(gpu_out[i * 8 + 3]);
+            let gpu_n = Vec3::new(
+                f32::from_bits(gpu_out[i * 8 + 4]),
+                f32::from_bits(gpu_out[i * 8 + 5]),
+                f32::from_bits(gpu_out[i * 8 + 6]),
+            );
+            match (gpu_found, set.raycast(cpu_o, di, 1 << 20)) {
+                (true, Some(ch)) => {
+                    part_hits[usize::from(ch.part)] += 1;
+                    let dlen = (di.iter().map(|&c| (c as f64).powi(2)).sum::<f64>()).sqrt();
+                    let cpu_t = (ch.t as f64 * dlen / 65536.0) as f32;
+                    let n_len = gpu_n.length();
+                    assert!(
+                        (n_len - 1.0).abs() < 1e-3,
+                        "{label} ray {i}: non-unit world normal {gpu_n:?} (len {n_len})"
+                    );
+                    if let Some(face) = ch.face {
+                        let exp_n = expected_world_normal(pose, ch.part, face);
+                        let dot = gpu_n.dot(exp_n);
+                        assert!(
+                            dot > 0.999,
+                            "{label} ray {i} (part {}): world normal {gpu_n:?} vs expected {exp_n:?} (dot {dot})",
+                            ch.part
+                        );
+                    }
+                    if gpu_mat != u32::from(ch.material) || (gpu_t - cpu_t).abs() > 0.1 {
+                        mismatches += 1;
+                    }
+                }
+                (false, None) => {}
+                _ => mismatches += 1,
+            }
+        }
+        assert_eq!(
+            mismatches, 0,
+            "{label}: 0 solid-hit mismatches required across 8x8 interior grid"
+        );
+        (part_hits, gpu_out)
+    }
+}
+
 /// Plan 0082 Phase 2: `SCALE_ONE` gives zero pixel diff, tilted non-uniformly scaled fine and
 /// coarse parts agree 100% over an `8 x 8` interior grid with `EntitySet::raycast` with unit
 /// world normals (`|len - 1| < 1e-3`), `EntityMirror::bytes()` stays `33_849_344 B`, and
@@ -653,8 +771,16 @@ fn scaled_parts_match_cpu_raycast_unit_normals_and_instance_moved() {
         .expect("entity.wgsl")
         .1;
     let probe_wgsl = entity_probe_source(builtin);
+    let ctx = ProbeCtx {
+        device: &device,
+        queue: &queue,
+        wgsl: &probe_wgsl,
+    };
+    let probe = |label, cam, target, spread, pose: &Pose, set: &EntitySet, m: &EntityMirror| {
+        ctx.check_grid(label, (cam, target, spread), pose, set, m)
+    };
 
-    // 1. Zero diff at SCALE_ONE between default rest pose and explicit [SCALE_ONE; 3].
+    // 1. Non-tautological SCALE_ONE parity across both detail=2 (part 0) and coarse=2 (part 1).
     let mut set_a = EntitySet::new();
     let mut pose_a = Pose::rest(&model);
     pose_a.root = Fixed3([32 * FIXED_ONE, 32 * FIXED_ONE, 32 * FIXED_ONE]);
@@ -665,39 +791,39 @@ fn scaled_parts_match_cpu_raycast_unit_normals_and_instance_moved() {
         .expect("fits");
     mirror.set_entities(&set_a, &[(id_a, handle)]);
 
-    let origin = Vec3::new(8.0, 32.0, 32.0);
-    let mut rays: Vec<[f32; 4]> = Vec::new();
-    for iy in 0..16 {
-        let v = ((iy as f32 + 0.5) / 16.0 - 0.5) * 0.8;
-        for ix in 0..16 {
-            let h = ((ix as f32 + 0.5) / 16.0 - 0.5) * 0.8;
-            let dir = Vec3::new(1.0, h, v).normalize();
-            rays.push([origin.x, origin.y, origin.z, 0.0]);
-            rays.push([dir.x, dir.y, dir.z, 0.0]);
-        }
-    }
-    let out_a = dispatch_probe(&device, &queue, mirror.buffer(), &rays, &probe_wgsl);
-    let mut pose_explicit = pose_a.clone();
-    pose_explicit.parts[0].s = [svet_entity::SCALE_ONE; 3];
-    pose_explicit.parts[1].s = [svet_entity::SCALE_ONE; 3];
-    set_a.set_pose(id_a, pose_explicit).expect("fits");
-    mirror.set_entities(&set_a, &[(id_a, handle)]);
-    let out_b = dispatch_probe(&device, &queue, mirror.buffer(), &rays, &probe_wgsl);
-    assert_eq!(out_a, out_b, "zero diff at SCALE_ONE");
-    assert!(
-        !mirror.entities_moved(),
-        "identical SCALE_ONE pose not moved"
+    let rest_c0 = part_pivot_world(&pose_a, &model, 0);
+    let rest_c1 = part_pivot_world(&pose_a, &model, 1);
+    let rest_cam0 = rest_c0 + Vec3::new(-24.0, -4.0, 3.0);
+    let rest_cam1 = rest_c1 + (rest_c1 - rest_c0).normalize() * 24.0 + Vec3::new(0.0, 2.0, 4.0);
+    let (rest_hits0, rest_out0) = probe(
+        "scale_one_part0",
+        rest_cam0,
+        rest_c0,
+        0.16,
+        &pose_a,
+        &set_a,
+        &mirror,
     );
+    let (rest_hits1, rest_out1) = probe(
+        "scale_one_part1",
+        rest_cam1,
+        rest_c1,
+        0.20,
+        &pose_a,
+        &set_a,
+        &mirror,
+    );
+    assert!(rest_hits0[0] >= 32, "SCALE_ONE part 0 ({})", rest_hits0[0]);
+    assert!(rest_hits1[1] >= 32, "SCALE_ONE part 1 ({})", rest_hits1[1]);
 
     // 2. Non-uniformly scaled tilted parts: INSTANCE_MOVED marks on scale-only change.
-    let mut scaled_pose = pose_a;
+    let mut scaled_pose = pose_a.clone();
     scaled_pose.root_q = Quat([15137, 0, 0, 6270]) * Quat([15826, 4240, 0, 0]);
     scaled_pose.parts[0].s = [384, 160, 512];
     scaled_pose.parts[1].s = [128, 384, 192];
     set_a.set_pose(id_a, scaled_pose.clone()).expect("fits");
     mirror.set_entities(&set_a, &[(id_a, handle)]);
     assert!(mirror.entities_moved(), "pose change marks moved");
-    // Stationary frame clears moved, then scale-only change re-sets INSTANCE_MOVED.
     mirror.set_entities(&set_a, &[(id_a, handle)]);
     assert!(!mirror.entities_moved(), "stationary frame clears moved");
     scaled_pose.parts[0].s = [400, 160, 512];
@@ -708,73 +834,55 @@ fn scaled_parts_match_cpu_raycast_unit_normals_and_instance_moved() {
         "changing only PartPose::s must mark INSTANCE_MOVED"
     );
 
-    // 3. 8x8 interior grid parity against EntitySet::raycast + unit world normals.
-    let composed = scaled_pose.compose(&model).expect("compose");
-    let center = composed
-        .part_point(0, model.parts()[0].pivot)
-        .expect("pivot")
-        .0
-        .map(|v| v as f32 / 256.0);
-    let cam_o = Vec3::new(center[0] - 24.0, center[1] - 4.0, center[2] + 3.0);
-    let fwd = (Vec3::from_array(center) - cam_o).normalize();
-    let right = fwd.cross(Vec3::Z).normalize();
-    let up = right.cross(fwd).normalize();
+    // 3. Two 8x8 interior grids (part 0 detail=2 and child part 1 coarse=2) against CPU raycast.
+    let center0 = part_pivot_world(&scaled_pose, &model, 0);
+    let center1 = part_pivot_world(&scaled_pose, &model, 1);
+    let cam0 = center0 + Vec3::new(-24.0, -4.0, 3.0);
+    let cam1 = center1 + (center1 - center0).normalize() * 24.0 + Vec3::new(0.0, 2.0, 4.0);
+    let (hits0, _) = probe(
+        "scaled_part0",
+        cam0,
+        center0,
+        0.22,
+        &scaled_pose,
+        &set_a,
+        &mirror,
+    );
+    let (hits1, _) = probe(
+        "scaled_part1",
+        cam1,
+        center1,
+        0.16,
+        &scaled_pose,
+        &set_a,
+        &mirror,
+    );
+    assert!(hits0[0] >= 32, "scaled part 0 ({}/64)", hits0[0]);
+    assert!(hits1[1] >= 32, "scaled part 1 ({}/64)", hits1[1]);
 
-    let mut grid_rays: Vec<[f32; 4]> = Vec::new();
-    let mut cpu_dirs: Vec<[i64; 3]> = Vec::new();
-    for iy in 0..8 {
-        let v = ((iy as f32 + 0.5) / 8.0 - 0.5) * 0.22;
-        for ix in 0..8 {
-            let h = ((ix as f32 + 0.5) / 8.0 - 0.5) * 0.22;
-            let dir = (fwd + right * h + up * v).normalize();
-            // Quantize to exact 1/4096 integers shared by CPU and GPU rays.
-            let di = dir.to_array().map(|c| (c * 4096.0).round() as i64);
-            let df = Vec3::from_array(di.map(|c| c as f32 / 4096.0)).normalize();
-            grid_rays.push([cam_o.x, cam_o.y, cam_o.z, 0.0]);
-            grid_rays.push([df.x, df.y, df.z, 0.0]);
-            cpu_dirs.push(di);
-        }
-    }
-    let gpu_out = dispatch_probe(&device, &queue, mirror.buffer(), &grid_rays, &probe_wgsl);
-    let cpu_o = Fixed3(cam_o.to_array().map(|c| (c * 256.0).round() as i64));
-    let mut solid_hits = 0usize;
-    let mut mismatches = 0usize;
-    for (i, &di) in cpu_dirs.iter().enumerate() {
-        let gpu_found = gpu_out[i * 8] != 0;
-        let gpu_mat = gpu_out[i * 8 + 2];
-        let gpu_t = f32::from_bits(gpu_out[i * 8 + 3]);
-        let gpu_n = Vec3::new(
-            f32::from_bits(gpu_out[i * 8 + 4]),
-            f32::from_bits(gpu_out[i * 8 + 5]),
-            f32::from_bits(gpu_out[i * 8 + 6]),
-        );
-        let cpu_hit = set_a.raycast(cpu_o, di, 1 << 20);
-        match (gpu_found, cpu_hit) {
-            (true, Some(ch)) => {
-                solid_hits += 1;
-                let dlen = (di.iter().map(|&c| (c as f64).powi(2)).sum::<f64>()).sqrt();
-                let cpu_t = (ch.t as f64 * dlen / 65536.0) as f32;
-                let n_len = gpu_n.length();
-                assert!(
-                    (n_len - 1.0).abs() < 1e-3,
-                    "ray {i}: non-unit world normal {gpu_n:?} (len {n_len})"
-                );
-                if gpu_mat != u32::from(ch.material) || (gpu_t - cpu_t).abs() > 0.1 {
-                    mismatches += 1;
-                }
-            }
-            (false, None) => {}
-            _ => mismatches += 1,
-        }
-    }
-    assert!(
-        solid_hits >= 32,
-        "8x8 interior grid must hit scaled entity solidly (got {solid_hits}/64)"
+    // Restoring SCALE_ONE pose reproduces exact SCALE_ONE GPU output.
+    set_a.set_pose(id_a, pose_a.clone()).expect("fits");
+    mirror.set_entities(&set_a, &[(id_a, handle)]);
+    let (_, rest_out0_after) = probe(
+        "scale_one_part0_after",
+        rest_cam0,
+        rest_c0,
+        0.16,
+        &pose_a,
+        &set_a,
+        &mirror,
     );
-    assert_eq!(
-        mismatches, 0,
-        "0 solid-hit mismatches required across 8x8 interior grid"
+    let (_, rest_out1_after) = probe(
+        "scale_one_part1_after",
+        rest_cam1,
+        rest_c1,
+        0.20,
+        &pose_a,
+        &set_a,
+        &mirror,
     );
+    assert_eq!(rest_out0, rest_out0_after, "zero diff at SCALE_ONE part 0");
+    assert_eq!(rest_out1, rest_out1_after, "zero diff at SCALE_ONE part 1");
 }
 
 /// Plan 0082 Phase 2: a thin squashed `detail = 4` part (`s_z = 64` -> 1/16 world voxel thick)
@@ -821,7 +929,9 @@ fn squashed_detail4_part_casts_acne_free_sun_shadow_from_frame_zero() {
     let id = set.insert(Arc::clone(&slab), pose).expect("fits");
     frame.set_entities(&set, &[(id, handle)]);
 
-    let sun_dir = Vec3::new(-0.4, 0.2, 0.894_427_2).normalize().to_array();
+    // Sun from +X/+Y/+Z so the slab's shadow falls in front of it (`x in [26, 32]`), fully
+    // visible from the camera at `x = 20`.
+    let sun_dir = Vec3::new(0.6, 0.2, 0.774_596_7).normalize().to_array();
     let body = |direction, illuminance| Body {
         direction,
         illuminance,
@@ -845,6 +955,9 @@ fn squashed_detail4_part_casts_acne_free_sun_shadow_from_frame_zero() {
 
     let render_with = |frame: &mut Frame, mode: EntitySunShadow| -> (Vec<[u16; 4]>, Vec<[u8; 4]>) {
         frame.set_lighting(Lighting {
+            lamp: false,
+            lamp_bounce: false,
+            exposure: svet_render::exposure::Exposure::Manual(1.0),
             filter: false,
             entity_sun_shadow: mode,
             ..Default::default()
@@ -882,7 +995,11 @@ fn squashed_detail4_part_casts_acne_free_sun_shadow_from_frame_zero() {
             u32::from(px_hard[i][0]) + u32::from(px_hard[i][1]) + u32::from(px_hard[i][2]);
         let lum_off = u32::from(px_off[i][0]) + u32::from(px_off[i][1]) + u32::from(px_off[i][2]);
         if (flags & (HIT_FOUND | HIT_ENTITY)) == (HIT_FOUND | HIT_ENTITY) {
-            slab_lums.push(lum_hard);
+            // Restrict to `+Z` top-face pixels (octa16 `[0, 0]`) so grazing `-X` front-edge
+            // rows do not dilute the sun-facing top-face acne check.
+            if info_hard[i][0] == 0 && info_hard[i][1] == 0 {
+                slab_lums.push(lum_hard);
+            }
         } else if (flags & HIT_FOUND) != 0 && lum_off > lum_hard + 30 {
             shadowed_floor += 1;
         }

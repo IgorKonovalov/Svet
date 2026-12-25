@@ -298,4 +298,28 @@ fn the_slime_has_its_rows_parts_scale_clips_and_child_pivots() {
     let stretch_c = stretch.compose(&l.model).unwrap();
     let stretch_eye_l = stretch_c.part_point(1, l.model.parts()[1].pivot).unwrap();
     assert!(stretch_eye_l.0[2] > rest_eye_l.0[2]);
+
+    // Wandering mover falls back to the first striding clip (`bounce`) when no clip is named
+    // `walk`, animating non-uniform scale instead of freezing in `SCALE_ONE` rest pose.
+    let play = flythrough::viewer::Play::start(l, 0);
+    let mut m = flythrough::entities::mover::Mover::new(
+        v.body.expect("slime ground body"),
+        [0.0; 3],
+        [0.0, 0.0, 1.0],
+        [0.0, -1.0, 0.0],
+        (1, 0),
+        l.rest.clone(),
+    );
+    // 10 ticks * 32 = 320 fixed units -> 320 * 40 / 2048 = tick 6 (squash [352, 352, 128]).
+    for _ in 0..10 {
+        m.animate(32, true, true, (l, &play));
+    }
+    assert_ne!(
+        m.parts().parts[0].s,
+        [SCALE_ONE; 3],
+        "wandering slime must animate bounce scale"
+    );
+    assert_eq!(m.parts().parts[0].s, [352, 352, 128]);
+    assert_eq!(m.parts().parts[1].s, [SCALE_ONE; 3]);
+    assert_eq!(m.parts().parts[2].s, [SCALE_ONE; 3]);
 }
