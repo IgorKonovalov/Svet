@@ -55,7 +55,6 @@ pub(crate) const EDITS_WGSL: &str = include_str!("../shaders/edits.wgsl");
 pub(crate) const ENTITY_WGSL: &str = include_str!("../shaders/entity.wgsl");
 pub(crate) const SKY_LIGHT_WGSL: &str = include_str!("../shaders/sky_light.wgsl");
 pub(crate) const SHADE_WGSL: &str = include_str!("../shaders/shade.wgsl");
-pub(crate) const SUN_HALF_WGSL: &str = include_str!("../shaders/sun_half.wgsl");
 
 /// The hit pass's modules: static prefiltered far normals (`sun_term.wgsl`) and the far field's
 /// raster adopt (`far_field.wgsl`), all bindings in group 0.
@@ -126,7 +125,6 @@ pub(crate) const PRELUDE: &[(&str, u32)] = &[
     ("LIGHTING_AUTO_EXPOSURE", LIGHTING_AUTO_EXPOSURE),
     ("LIGHTING_HOOK_KEY_OFF", LIGHTING_HOOK_KEY_OFF),
     ("LIGHTING2_ENTITY_SUN", LIGHTING2_ENTITY_SUN),
-    ("LIGHTING2_SUN_HALF_RES", LIGHTING2_SUN_HALF_RES),
     ("LIGHTING2_LIQUID", LIGHTING2_LIQUID),
     ("LIGHTING2_WATER_REFL_SHIFT", LIGHTING2_WATER_REFL_SHIFT),
     ("WATER_REFL_OFF", WATER_REFL_OFF),
@@ -307,7 +305,6 @@ pub const SHADER_MODULES: &[(&str, &str)] = &[
     ),
     ("sky_light.wgsl", include_str!("../shaders/sky_light.wgsl")),
     ("shade.wgsl", include_str!("../shaders/shade.wgsl")),
-    ("sun_half.wgsl", include_str!("../shaders/sun_half.wgsl")),
     (
         "sky_atmosphere.wgsl",
         include_str!("../shaders/sky_atmosphere.wgsl"),

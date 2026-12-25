@@ -394,8 +394,7 @@ fn lights_on_glass(p: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
     for (var i = 0u; i < lights.count; i++) {
         let li = lights.l[i];
-        let l = normalize(li.pos - p);
-        sum += PI * light_at(li, p) * max(dot(n, l), 0.0) * li.color;
+        sum += PI * light_term(li, p, n) * li.color;
     }
     return sum;
 }

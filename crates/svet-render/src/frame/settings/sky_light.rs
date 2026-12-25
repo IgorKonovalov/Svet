@@ -86,17 +86,13 @@ pub(crate) const LIGHTING2_HOOK_FAR_MATERIAL: u32 = 1 << 3;
 /// hit where the far normal weighs in takes the normal +z.
 pub(crate) const LIGHTING2_HOOK_FAR_WINDOW_UP: u32 = 1 << 13;
 
-// `Params::lighting2` bits 0 (`1`), 4 to 12 (`1 << 4` to `1 << 12`) are free: no setting sets
-// them and no shader reads them. They are not reused for another meaning, so a bit keeps its
-// number.
+// `Params::lighting2` bits 0 (`1`), 4 to 12 (`1 << 4` to `1 << 12`), and 15 (`1 << 15`,
+// retired `sun_half`, ADR-0136) are free: no setting sets them and no shader reads them.
+// They are not reused for another meaning, so a bit keeps its number.
 
 /// `Params::lighting2` bit ([`EntitySunShadow::Hard`]): the light pass walks the entities
 /// toward the key light at a cube face.
 pub(crate) const LIGHTING2_ENTITY_SUN: u32 = 1 << 14;
-
-/// `Params::lighting2` bit (`Profile::Portable`, ADR-0122): `sun_half.wgsl` traces 3D sun
-/// visibility at half internal resolution and `shade.wgsl` upsamples it bilaterally.
-pub(crate) const LIGHTING2_SUN_HALF_RES: u32 = 1 << 15;
 
 /// `Params::lighting2` bit (ADR-0029): the mirrored world holds a `LIQUID` material row, so
 /// `hit.wgsl`, `liquid.wgsl` and `composite.wgsl` run the optical liquid path.

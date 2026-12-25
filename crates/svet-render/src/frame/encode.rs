@@ -101,7 +101,6 @@ pub(super) struct Binds<'a> {
     /// The mirror's voxel edge in metres ([`GpuWorld::voxel_size`]).
     pub(super) voxel_size: f32,
     pub(super) hit_bind: wgpu::BindGroup,
-    pub(super) sun_half_bind: wgpu::BindGroup,
     pub(super) light_bind: wgpu::BindGroup,
     pub(super) temporal_bind: wgpu::BindGroup,
     pub(super) filtering: bool,
@@ -145,28 +144,6 @@ impl Frame {
             P_TEMPORAL_COUNTING
         } else {
             P_TEMPORAL
-        };
-        self.pipes.pipeline(device, pass)
-    }
-
-    /// Whether `Profile::Portable`'s half-resolution 3D sun visibility path runs (ADR-0122,
-    /// Plan 0156 Phase 2): true when the Portable profile's signature caps are active (`light_cap
-    /// <= 4`, `lamp_bounce == false`, `bloom_levels == 0`), adding zero permanent settings knobs.
-    pub(super) fn sun_half_res(&self) -> bool {
-        self.light_cap() <= 4 && !self.state.lighting.lamp_bounce && self.up.bloom_knobs.levels == 0
-    }
-
-    /// The half-resolution sun visibility pipeline (`sun_half.wgsl`), mirroring
-    /// [`Frame::light_pipeline`]'s entity and arms variants.
-    pub(super) fn sun_half_pipeline(&self) -> &wgpu::ComputePipeline {
-        let device = &self.device;
-        let arms = self.light_arms();
-        let pass = if self.entities.walks_entities() {
-            if arms { P_SUN_HALF_ARMS } else { P_SUN_HALF }
-        } else if arms {
-            P_SUN_HALF_BARE_ARMS
-        } else {
-            P_SUN_HALF_BARE
         };
         self.pipes.pipeline(device, pass)
     }
@@ -283,12 +260,7 @@ impl Frame {
             _pad_key: 0.0,
             lighting2: self.state.lighting.flags2()
                 | self.state.hooks.bits2()
-                | ((self.state.water_reflection as u32) << LIGHTING2_WATER_REFL_SHIFT)
-                | if self.sun_half_res() {
-                    LIGHTING2_SUN_HALF_RES
-                } else {
-                    0
-                },
+                | ((self.state.water_reflection as u32) << LIGHTING2_WATER_REFL_SHIFT),
             window_size: e.size(),
             lamp: Light::headlamp(camera, light),
             lamp_pose: [light.offset_right, light.offset_down, light.turn],
@@ -671,21 +643,7 @@ impl Frame {
         let out = &binds.out;
         let sky_binds = self.sky_binds([p.views[0].origin[2], binds.voxel_size], &t.hit_pos[c]);
         let (sky, aerial) = self.sky_dispatches(world, sky_binds.as_ref());
-        let mut light = Dispatches::default();
-        if self.sun_half_res() && self.state.look.view == ViewMode::Shaded {
-            let half = [
-                t.width.div_ceil(2).div_ceil(WORKGROUP),
-                t.height.div_ceil(2).div_ceil(WORKGROUP),
-            ];
-            light.push(frame_pass(
-                world,
-                self.sun_half_pipeline(),
-                &binds.sun_half_bind,
-                2,
-                half,
-            ));
-        }
-        light.push(frame_pass(
+        let light = Dispatches::one(frame_pass(
             world,
             self.light_pipeline(),
             &binds.light_bind,

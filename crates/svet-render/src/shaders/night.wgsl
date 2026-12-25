@@ -89,6 +89,10 @@ fn night_disc_cover(d: vec3<f32>, l: vec3<f32>, radius: f32, pix: f32) -> f32 {
     return clamp((radius - a) / max(pix, 1e-6) + 0.5, 0.0, 1.0);
 }
 
+fn night_sq(x: f32) -> f32 {
+    return x * x;
+}
+
 // Whether a star centre at `s_world` is occluded behind the opaque moon sphere.
 fn night_occluded_by_moon(s_world: vec3<f32>) -> bool {
     if (!sky_on() || (sky.flags & SKY_UNIFORM) != 0u || sky.moon_radius <= 0.0) {
@@ -97,7 +101,12 @@ fn night_occluded_by_moon(s_world: vec3<f32>) -> bool {
     if (dot(s_world, sky.moon_dir) <= 0.0) {
         return false;
     }
-    return asin(min(length(cross(s_world, sky.moon_dir)), 1.0)) < sky.moon_radius;
+    if (sky.moon_radius >= 1.5707963) {
+        return true;
+    }
+    let cr = cross(s_world, sky.moon_dir);
+    let sr = sin(sky.moon_radius);
+    return dot(cr, cr) < sr * sr;
 }
 
 // Evaluates consumer-supplied `SkyBody` entries (`0..night.body_count`, packed at words
@@ -177,7 +186,7 @@ fn night_sky_bodies(d: vec3<f32>, pix: f32, sigma_wave: f32) -> vec4<f32> {
                     let perp = length(off - t_axis * along);
                     let u = along / t_len;
                     let w_u = max(t_width * (1.0 + 1.8 * u), 1e-5) + 0.35 * sigma_wave;
-                    let cross_w = exp(-0.5 * pow(perp / w_u, 2.0));
+                    let cross_w = exp(-0.5 * night_sq(perp / w_u));
                     let len_w = pow(max(1.0 - u, 0.0), 1.8);
                     rad += t_color * night_transmittance(d) * (cross_w * len_w);
                 }
@@ -412,18 +421,18 @@ fn milky_way_radiance(cel: vec3<f32>) -> vec3<f32> {
 
     // Galactic latitude envelopes with organic warped width.
     let b_w = abs(b + wz * 0.060);
-    let halo = exp(-pow(b_w / 0.46, 2.0)) * (0.45 + 0.95 * cloud_lo);
-    let disk = exp(-pow(b_w / 0.20, 2.0));
+    let halo = exp(-night_sq(b_w / 0.46)) * (0.45 + 0.95 * cloud_lo);
+    let disk = exp(-night_sq(b_w / 0.20));
 
     // Longitude brightness profile: blazing Sagittarius Galactic Core (`l = 0`), bright
     // Scutum (`+26 deg`), Cygnus (`+74 deg`) and Carina (`-77 deg`) star clouds, and a
     // distinct, luminous winter outer arm through Cassiopeia / Perseus / Auriga / Orion.
-    let bulge = exp(-pow(lon / 0.68, 2.0)) * exp(-pow(b_w / 0.28, 2.0));
-    let core = exp(-pow((lon - 0.04) / 0.32, 2.0)) * exp(-pow((b + 0.025) / 0.14, 2.0));
-    let scutum = exp(-pow((lon - 0.46) / 0.26, 2.0)) * exp(-pow((b + 0.03) / 0.14, 2.0));
-    let cygnus = exp(-pow((lon - 1.30) / 0.36, 2.0)) * exp(-pow((b - 0.02) / 0.16, 2.0));
-    let carina = exp(-pow((lon + 1.35) / 0.36, 2.0)) * exp(-pow((b + 0.02) / 0.16, 2.0));
-    let inner_arm = exp(-pow(lon / 1.45, 2.0));
+    let bulge = exp(-night_sq(lon / 0.68)) * exp(-night_sq(b_w / 0.28));
+    let core = exp(-night_sq((lon - 0.04) / 0.32)) * exp(-night_sq((b + 0.025) / 0.14));
+    let scutum = exp(-night_sq((lon - 0.46) / 0.26)) * exp(-night_sq((b + 0.03) / 0.14));
+    let cygnus = exp(-night_sq((lon - 1.30) / 0.36)) * exp(-night_sq((b - 0.02) / 0.16));
+    let carina = exp(-night_sq((lon + 1.35) / 0.36)) * exp(-night_sq((b + 0.02) / 0.16));
+    let inner_arm = exp(-night_sq(lon / 1.45));
     let arm_gain = 0.62 + 0.48 * inner_arm + 0.65 * scutum + 0.56 * cygnus + 0.48 * carina;
 
     // Organic ragged dark dust clouds & Great Rift (`l in [-50 deg, +90 deg]`): 4-octave
@@ -433,8 +442,8 @@ fn milky_way_radiance(cel: vec3<f32>) -> vec3<f32> {
     let d_pair = night_mw_fbm4(g_dust * 6.0 + vec3<f32>(11.3, 4.7, 8.1));
     let dust_f = d_pair.x * 0.55 + d_pair.y * 0.45;
     let b_rift = b - 0.022 * sin(lon * 2.1 + 0.4) + wz * 0.050;
-    let rift_spine = exp(-pow(b_rift / 0.105, 2.0));
-    let rift_skirt = exp(-pow(b_rift / 0.22, 2.0));
+    let rift_spine = exp(-night_sq(b_rift / 0.105));
+    let rift_skirt = exp(-night_sq(b_rift / 0.22));
     let great_rift_lon = smoothstep(-1.10, -0.30, lon) * (1.0 - smoothstep(1.30, 1.95, lon));
     let rift_env = 0.42 + 0.68 * great_rift_lon;
     let dust_patch = smoothstep(0.43, 0.74, dust_f) * rift_spine
@@ -549,9 +558,6 @@ fn night_stars_at(px: vec2<u32>, cel: vec3<f32>, twilight: f32) -> vec3<f32> {
             let w2 = night_data[wbase + 2u];
             let s_cel = vec3<f32>(bitcast<f32>(w0), bitcast<f32>(w1), bitcast<f32>(w2));
             let s_world = cel_to_world(s_cel);
-            if (night_occluded_by_moon(s_world)) {
-                continue;
-            }
             let z_proj = dot(s_world, v.fwd);
             if (z_proj <= 1e-4) {
                 continue;
@@ -563,6 +569,9 @@ fn night_stars_at(px: vec2<u32>, cel: vec3<f32>, twilight: f32) -> vec3<f32> {
             let star_u = vec2<f32>((nx + v.unit_offset) / v.unit_scale, ny * 0.5 + 0.5);
             let delta = px_rel - star_u * rect_f;
             if (abs(delta.x) > cutoff || abs(delta.y) > cutoff) {
+                continue;
+            }
+            if (night_occluded_by_moon(s_world)) {
                 continue;
             }
             let tr = night_transmittance(s_world);
@@ -614,9 +623,11 @@ fn night_sky_at(px: vec2<u32>, d: vec3<f32>) -> vec3<f32> {
     let cel = world_to_cel(d);
     var star_bg = vec3<f32>(0.0);
     if (night.milky_way > 0.0) {
-        let tr = night_transmittance(d);
         let horiz = select(smoothstep(0.0, 0.08, d.z), 1.0, !sky_on());
-        star_bg += milky_way_radiance(cel) * tr * (twilight * horiz);
+        if (horiz > 0.0) {
+            let tr = night_transmittance(d);
+            star_bg += milky_way_radiance(cel) * tr * (twilight * horiz);
+        }
     }
     star_bg += night_stars_at(px, cel, twilight);
     return out + star_bg * vis;
@@ -650,9 +661,11 @@ fn night_sky_reflected(r_dir: vec3<f32>, px: vec2<u32>, sigma_wave: f32) -> vec3
     let cel = world_to_cel(r_dir);
     var star_bg = vec3<f32>(0.0);
     if (night.milky_way > 0.0) {
-        let tr = night_transmittance(r_dir);
         let horiz = select(smoothstep(0.0, 0.08, r_dir.z), 1.0, !sky_on());
-        star_bg += milky_way_radiance(cel) * tr * (twilight * horiz);
+        if (horiz > 0.0) {
+            let tr = night_transmittance(r_dir);
+            star_bg += milky_way_radiance(cel) * tr * (twilight * horiz);
+        }
     }
     if (night.star_count == 0u || night.zero_mag_illuminance <= 0.0 || night.star_gain <= 0.0) {
         return out + star_bg * vis;
@@ -661,6 +674,8 @@ fn night_sky_reflected(r_dir: vec3<f32>, px: vec2<u32>, sigma_wave: f32) -> vec3
     let sigma_w = 0.50 * sigma_wave;
     let sigma = sqrt(sigma_px * sigma_px + sigma_w * sigma_w);
     let cutoff = 4.0 * sigma;
+    let sin_cutoff = sin(min(cutoff, 1.5707963));
+    let sin_cutoff2 = sin_cutoff * sin_cutoff;
     let norm = 1.0 / max(2.0 * PI * sigma * sigma, 1e-10);
     let base_scale = night.zero_mag_illuminance * night.star_gain * twilight * NIGHT_STAR_FLUX_UNPACK;
 
@@ -720,7 +735,12 @@ fn night_sky_reflected(r_dir: vec3<f32>, px: vec2<u32>, sigma_wave: f32) -> vec3
             if (dot(cel, s_cel) <= 0.0) {
                 continue;
             }
-            let a = asin(min(length(cross(cel, s_cel)), 1.0));
+            let cr = cross(cel, s_cel);
+            let cr2 = dot(cr, cr);
+            if (cutoff < 1.5707963 && cr2 > sin_cutoff2) {
+                continue;
+            }
+            let a = asin(min(sqrt(cr2), 1.0));
             if (a > cutoff) {
                 continue;
             }

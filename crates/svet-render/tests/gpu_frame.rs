@@ -503,23 +503,19 @@ const ENTITY_MIRROR: u64 = 32_768 + 262_144 + (32 << 20) + 16_384;
 /// uniform and the read-back ring (3 x 256 B): 936 B.
 const EXPOSURE_BUFFERS: u64 = 2 * 28 + 112 + 3 * 256;
 
-/// The visibility pair (two `rgba16float` targets, 8 B a lighting pixel each) and the light
-/// pass's visibility samples (`rgba8unorm`, 4 B) at 1280 x 720 (ADR-0070).
 /// The visibility pair (two `rgba16float` targets, 16 B a pixel) and the light pass's
-/// visibility samples (`rgba8unorm`, 4 B a pixel) at 1280 x 720, plus the half-res `sun_half`
-/// target (`rgba8unorm`, 4 B per 2x2 tile, 921 600 B, Plan 0156 Phase 2).
+/// visibility samples (`rgba8unorm`, 4 B a pixel) at 1280 x 720 (ADR-0070).
 const VIS_PAIR: u64 = (2 * 8 + 4) * 1280 * 720;
-const SUN_HALF: u64 = 4 * (1280 / 2) * (720 / 2);
 
 fn software() -> Option<(wgpu::Device, wgpu::Queue)> {
     svet_render::test_support::software_device(64 << 20, wgpu::Features::empty())
 }
 
 /// `frame_bytes` of a frame at 1280 x 720 with no upscaler (`Frame` alone) is its inventory
-/// (`with_direct_inventory`, `VIS_PAIR` and `SUN_HALF`: no emissive history, no reservoir, no
-/// gradient strata) before the store's pool is allocated: 189 847 464 B. The live queue's start
-/// allocates the pool at `Lighting::bake_pool_bytes` (256 MiB) under the adapter's storage
-/// binding, 128 MiB on lavapipe (134 217 728 B).
+/// (`with_direct_inventory` and `VIS_PAIR`: no emissive history, no reservoir, no gradient
+/// strata, no retired `sun_half`, ADR-0136) before the store's pool is allocated:
+/// 188 925 864 B. The live queue's start allocates the pool at `Lighting::bake_pool_bytes`
+/// (256 MiB) under the adapter's storage binding, 128 MiB on lavapipe (134 217 728 B).
 #[test]
 fn frame_bytes_hold_the_store_and_no_emissive_history() {
     let Some((device, queue)) = software() else {
@@ -535,8 +531,8 @@ fn frame_bytes_hold_the_store_and_no_emissive_history() {
         assert_eq!(pool, 128u64 << 20);
     }
     println!("frame_bytes at 1280x720: {before} B before the store, pool {pool} B");
-    let base = with_direct_inventory(1280, 720) + VIS_PAIR + SUN_HALF;
-    assert_eq!(base, 189_847_464);
+    let base = with_direct_inventory(1280, 720) + VIS_PAIR;
+    assert_eq!(base, 188_925_864);
     assert_eq!(before, base);
     let world = World::generate(
         ChunkExtent::new([0, 0, 0], [1, 1, 1]),
@@ -584,7 +580,7 @@ fn frame_bytes_hold_the_visibility_pair() {
     assert_eq!(VIS_PAIR, 18_432_000);
     assert_eq!(
         frame.frame_bytes(),
-        with_direct_inventory(1280, 720) + VIS_PAIR + SUN_HALF
+        with_direct_inventory(1280, 720) + VIS_PAIR
     );
 }
 
@@ -630,10 +626,7 @@ fn frame_bytes_hold_the_direct_pair() {
         frame.frame_bytes()
     );
     assert_eq!(direct, 22_118_400);
-    assert_eq!(
-        frame.frame_bytes(),
-        without_direct + direct + VIS_PAIR + SUN_HALF
-    );
+    assert_eq!(frame.frame_bytes(), without_direct + direct + VIS_PAIR);
 }
 
 /// At scale 1.5 under FSR 2 for a 384 x 216 output the hit pass runs on 256 x 144 pixels and
@@ -1522,4 +1515,144 @@ fn untimed_encode_coalesces_compute_passes_and_timed_skips_empty_passes() {
         0.0,
         "turned-off pass must return 0.0 ms, not stale timestamps"
     );
+}
+
+/// Plan 0190 Phase 1: `PassTimer::with_passes(64)` accepts 64 passes without overflowing its
+/// 64-bit written-pass mask, and resolves pass 63 cleanly when timestamp queries are supported.
+#[test]
+fn pass_timer_supports_64_passes() {
+    let Some((device, queue)) = timed_device() else {
+        return;
+    };
+    let Some(timer) = svet_render::PassTimer::with_passes(&device, &queue, 64) else {
+        return;
+    };
+    assert_eq!(timer.passes(), 64);
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    {
+        let _pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("pass 63"),
+            timestamp_writes: Some(timer.writes_at(63)),
+        });
+    }
+    timer.resolve(&mut enc);
+    queue.submit([enc.finish()]);
+    let ms = timer.read_all_ms();
+    assert_eq!(ms.len(), 64);
+    assert!(ms.iter().all(|v| v.is_finite() && *v >= 0.0));
+    assert_eq!(ms[0], 0.0);
+}
+
+/// Plan 0190 Phase 1: degenerate inputs produce zero `NaN`/`Inf` texels or exposure state across
+/// (a) night Milky Way covering signed galactic coordinates, (b) `AutoExposure { key: 0.0,
+/// min: 0.0, max: 0.0, .. }`, and (c) zero-light straight-down views.
+#[test]
+fn degenerate_inputs_produce_zero_nan_or_inf_texels() {
+    let Some((device, queue)) = software() else {
+        return;
+    };
+    let gpu = mirrored(&device, &queue);
+    let size = [64u32, 48u32];
+    let mut frame = Frame::with_sizes(&device, &queue, size, size);
+    frame.set_upscaler_kind(svet_render::settings::UpscalerKind::Fsr2(
+        svet_render::settings::Fsr2Settings::default(),
+    ));
+    let deg_auto = svet_render::exposure::AutoExposure {
+        key: 0.0,
+        min: 0.0,
+        max: 0.0,
+        ..svet_render::exposure::AutoExposure::eye()
+    };
+    frame.set_lighting(Lighting {
+        lamp: false,
+        exposure: svet_render::exposure::Exposure::Auto(deg_auto),
+        ..Lighting::default()
+    });
+    frame.set_night(Some(svet_render::Night {
+        celestial_to_world: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+        time_s: 0.0,
+        zero_mag_illuminance: 1.0e-3,
+        star_gain: 1.0,
+        star_psf_px: 0.60,
+        twinkle: 0.0,
+        milky_way: 500.0,
+        background: [0.0; 3],
+        moon_look: svet_render::BodyLook::Flat,
+    }));
+
+    let assert_all_finite = |frame: &Frame, label: &str| {
+        let fsr = frame.fsr2().expect("FSR 2 runs");
+        let hdr = svet_render::debug::read_float(&device, &queue, fsr.color_in());
+        let bad_hdr = hdr
+            .iter()
+            .filter(|px| px.iter().any(|c| !c.is_finite()))
+            .count();
+        assert_eq!(bad_hdr, 0, "{label}: found {bad_hdr} non-finite HDR texels");
+
+        let tiles_bytes = svet_render::debug::read_buffer(
+            &device,
+            &queue,
+            svet_render::debug::exposure_tiles(frame),
+            0,
+            svet_render::debug::exposure_tiles(frame).size(),
+        );
+        let tiles: &[f32] = bytemuck::cast_slice(&tiles_bytes);
+        let bad_tiles = tiles.iter().filter(|v| !v.is_finite()).count();
+        assert_eq!(
+            bad_tiles, 0,
+            "{label}: found {bad_tiles} non-finite exposure tile floats"
+        );
+
+        let state_bytes = svet_render::debug::read_buffer(
+            &device,
+            &queue,
+            svet_render::debug::exposure_state(frame),
+            0,
+            16,
+        );
+        let state_f32: &[f32] = bytemuck::cast_slice(&state_bytes[..16]);
+        assert!(
+            state_f32.iter().all(|v| v.is_finite()) && state_f32[0] >= 1e-6,
+            "{label}: exposure state non-finite or un-clamped: {state_f32:?}"
+        );
+        hdr
+    };
+
+    // (a) Night Milky Way aimed straight into the galactic band (`MW_GY ~ (0.49, -0.44, 0.75)`)
+    // covering signed galactic latitudes/longitudes + degenerate AutoExposure (3 frames so auto
+    // exposure feeds back across frames).
+    let night_cam = Camera {
+        position: Vec3::new(32.0, 32.0, 48.0),
+        yaw: -0.73,
+        pitch: 0.84,
+        vfov: 1.4,
+    };
+    let light = LightSettings::at_eye();
+    let mut last_hdr = Vec::new();
+    for _ in 0..3 {
+        frame.render(&gpu, &night_cam, &light);
+        last_hdr = assert_all_finite(&frame, "night Milky Way + zero AutoExposure");
+    }
+    let lit_sky = last_hdr
+        .iter()
+        .filter(|px| px[0] > 0.0 || px[1] > 0.0 || px[2] > 0.0)
+        .count();
+    assert!(
+        lit_sky > 0,
+        "Milky Way night view must produce non-zero finite sky pixels"
+    );
+
+    // (b) Zero-light straight-down view (no night, no sky, no lamp, flat == 0 ray) + degenerate
+    // AutoExposure.
+    frame.set_night(None);
+    let dark_cam = Camera {
+        position: Vec3::new(32.0, 32.0, 48.0),
+        yaw: 0.0,
+        pitch: -std::f32::consts::FRAC_PI_2,
+        vfov: 1.0,
+    };
+    for _ in 0..3 {
+        frame.render(&gpu, &dark_cam, &light);
+        assert_all_finite(&frame, "zero-light straight-down + zero AutoExposure");
+    }
 }

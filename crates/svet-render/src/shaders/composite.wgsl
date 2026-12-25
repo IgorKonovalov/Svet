@@ -597,7 +597,12 @@ fn media_at(px: vec2<i32>, rec: HitRecord, c: vec3<f32>, ex: f32) -> vec3<f32> {
 // at the pixel's own direction plus near shafts. Distance where the coarsest level has not yet arrived.
 fn far_haze(px: vec2<i32>, d: vec3<f32>, ex: f32) -> vec3<f32> {
     let flat = vec2<f32>(d.x, d.y);
-    let hz = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(normalize(flat), 0.0), dot(flat, flat) > 0.0);
+    let flat_len2 = dot(flat, flat);
+    let hz = select(
+        vec3<f32>(1.0, 0.0, 0.0),
+        vec3<f32>(flat * inverseSqrt(max(flat_len2, 1e-12)), 0.0),
+        flat_len2 > 1e-12,
+    );
     let o = pixel_ray(vec2<u32>(px)).o;
     let h_m = sky_altitude(o);
     let t_m = params.far_seam.w * sky.voxel_size;

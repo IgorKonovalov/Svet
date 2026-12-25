@@ -434,10 +434,21 @@ pub(crate) const EX_RESET: u32 = 4;
 
 impl ExposureUniform {
     /// The auto fields of `auto`, over a frame that holds a sky when `sky`.
+    /// Clamps `key` and `min` to finite `>= 1e-6` (`max >= min`) so `exposure.wgsl`'s
+    /// `log2(ex.key)` and exposure clamp can never poison GPU state with `-Inf` or `NaN`.
     pub(crate) fn set_auto(&mut self, auto: &AutoExposure, sky: bool) {
-        self.key = auto.key * auto.compensation_ev.exp2();
-        self.min = auto.min;
-        self.max = auto.max;
+        let key = if auto.key.is_finite() { auto.key } else { 1e-6 }.max(1e-6);
+        let comp = if auto.compensation_ev.is_finite() {
+            auto.compensation_ev
+        } else {
+            0.0
+        };
+        let eff_key = key * comp.exp2();
+        self.key = if eff_key.is_finite() { eff_key } else { 1e-6 }.max(1e-6);
+        let min = if auto.min.is_finite() { auto.min } else { 1e-6 }.max(1e-6);
+        let max = if auto.max.is_finite() { auto.max } else { min }.max(min);
+        self.min = min;
+        self.max = max;
         self.tau_light = auto.tau_light;
         self.tau_cone = auto.tau_cone;
         self.tau_rod = auto.tau_rod;

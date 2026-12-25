@@ -740,44 +740,4 @@ mod tests {
         assert_eq!(a.packed_words()[cells], p.count);
         assert_eq!(a.packed_words().len(), cells + 1 + p.count as usize * 4);
     }
-
-    mod reading {
-        use super::*;
-        use std::time::Instant;
-
-        /// Startup reading (docs/nfr.md §7): build time of `StarCatalog::earth()` (9,096 real
-        /// BSC5 stars) and `StarCatalog::generate(&StarParams::default())` (9,000 procedural).
-        #[test]
-        #[ignore = "reading"]
-        #[allow(
-            clippy::disallowed_methods,
-            reason = "manual startup reading in mod reading"
-        )]
-        fn earth_catalog_build_time() {
-            let _warm = blackbody_table();
-            let mut best_earth_ms = f64::INFINITY;
-            let mut earth_count = 0;
-            for _ in 0..5 {
-                let t0 = Instant::now();
-                let cat = StarCatalog::earth();
-                let ms = t0.elapsed().as_secs_f64() * 1_000.0;
-                earth_count = cat.len();
-                best_earth_ms = best_earth_ms.min(ms);
-            }
-            let params = StarParams::default();
-            let mut best_gen_ms = f64::INFINITY;
-            let mut gen_count = 0;
-            for _ in 0..5 {
-                let t0 = Instant::now();
-                let cat = StarCatalog::generate(&params);
-                let ms = t0.elapsed().as_secs_f64() * 1_000.0;
-                gen_count = cat.len();
-                best_gen_ms = best_gen_ms.min(ms);
-            }
-            println!(
-                "StarCatalog::earth() ({earth_count} stars): best={best_earth_ms:.3} ms; \
-                 StarCatalog::generate() ({gen_count} stars): best={best_gen_ms:.3} ms"
-            );
-        }
-    }
 }

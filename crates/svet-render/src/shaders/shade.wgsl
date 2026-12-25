@@ -31,11 +31,9 @@
 //                                        sky, `LIGHTING_HOOK_SKY_RAYS_OFF`, a miss, the cutaway, the steps
 //                                        view, or a face with a fresh baked visibility,
 //                                        `sky_baked`). The unified 3D sun visibility sample
-//                                        (`sun_visibility_3d`, or `sun_visibility_bilateral` when
-//                                        `LIGHTING2_SUN_HALF_RES` is active, ADR-0122) in g and
+//                                        (`sun_visibility_3d`, ADR-0122) in g and
 //                                        `KEY_COVER` in b where the key light falls on the face,
 //                                        else 0 in both; the key light is not in `direct_out`
-//   6  texture_2d<f32>   sun_half_in     Portable half-res 3D sun visibility (sun_half.wgsl)
 //
 @group(2) @binding(0) var hit_pos_in: texture_2d<f32>;
 
@@ -48,81 +46,6 @@
 @group(2) @binding(4) var<storage, read> light_store: array<u32>;
 
 @group(2) @binding(5) var vis_out: texture_storage_2d<rgba8unorm, write>;
-
-@group(2) @binding(6) var sun_half_in: texture_2d<f32>;
-
-// Depth-and-normal bilateral upsample of `sun_half.wgsl`'s half-resolution 3D sun visibility
-// for `Profile::Portable` (ADR-0122, Plan 0156 Phase 2, ADR-0121). Even-even pixels read their
-// traced texel directly; odd pixels blend the four surrounding half-res corners weighted by
-// plane distance, depth and normal alignment, falling back to an exact 3D sun ray on isolated
-// silhouette pixels where no corner shares the surface.
-fn sun_visibility_bilateral(px: vec2<i32>, rec: HitRecord, ns: vec3<f32>) -> vec4<f32> {
-    if (all(key_light_at(rec.p, rec.n) <= vec3<f32>(0.0))
-        || (params.lighting & LIGHTING_HOOK_KEY_OFF) != 0u) {
-        return vec4<f32>(-1.0, 0.0, 0.0, 0.0);
-    }
-    if (rec.level > 0u && (params.lighting2 & LIGHTING2_HOOK_FAR_LIT) != 0u) {
-        return vec4<f32>(1.0, 1.0, 1.0, 0.0);
-    }
-    let hx = px.x >> 1u;
-    let hy = px.y >> 1u;
-    if ((px.x & 1) == 0 && (px.y & 1) == 0) {
-        let s = textureLoad(sun_half_in, vec2<i32>(hx, hy), 0);
-        if (s.a > 0.5) {
-            let spread = max(s.x, max(s.y, s.z)) - min(s.x, min(s.y, s.z));
-            return vec4<f32>(s.xyz, select(0.0, 1.0, spread > 1.0e-4));
-        }
-        return sun_visibility_3d(rec, ns);
-    }
-    let half_max = vec2<i32>(
-        i32((params.size.x + 1u) >> 1u) - 1,
-        i32((params.size.y + 1u) >> 1u) - 1,
-    );
-    let h0 = vec2<i32>(hx, hy);
-    let h1 = min(h0 + vec2<i32>(1), half_max);
-    let fx = select(0.0, 0.5, (px.x & 1) != 0);
-    let fy = select(0.0, 0.5, (px.y & 1) != 0);
-    let coords = array<vec2<i32>, 4>(
-        h0,
-        vec2<i32>(h1.x, h0.y),
-        vec2<i32>(h0.x, h1.y),
-        h1,
-    );
-    let sp = array<f32, 4>(
-        max((1.0 - fx) * (1.0 - fy), 0.15),
-        max(fx * (1.0 - fy), 0.15),
-        max((1.0 - fx) * fy, 0.15),
-        max(fx * fy, 0.15),
-    );
-    var v_sum = vec3<f32>(0.0);
-    var w_sum = 0.0;
-    for (var i = 0; i < 4; i++) {
-        let hc = coords[i];
-        let s = textureLoad(sun_half_in, hc, 0);
-        if (s.a <= 0.5) {
-            continue;
-        }
-        let qp = vec2<i32>(hc.x * 2, hc.y * 2);
-        let qr = unpack_hit(textureLoad(hit_pos_in, qp, 0), textureLoad(hit_info_in, qp, 0));
-        if (!qr.found) {
-            continue;
-        }
-        let cell_vox = f32(1u << max(rec.level, qr.level));
-        let plane_d = abs(dot(qr.p - rec.p, rec.n)) / max(cell_vox, 0.012 * rec.t);
-        let depth_d = abs(qr.t - rec.t) / max(2.0 * cell_vox, 0.04 * rec.t);
-        let nd = max(dot(rec.n, qr.n), 0.0);
-        let wn = nd * nd * nd * nd;
-        let w = sp[i] * exp(-plane_d * plane_d - 0.5 * depth_d * depth_d) * (wn * wn);
-        v_sum += w * s.xyz;
-        w_sum += w;
-    }
-    if (w_sum > 1.0e-3) {
-        let rgb = v_sum / w_sum;
-        let spread = max(rgb.x, max(rgb.y, rgb.z)) - min(rgb.x, min(rgb.y, rgb.z));
-        return vec4<f32>(rgb, select(0.0, 1.0, spread > 1.0e-4));
-    }
-    return sun_visibility_3d(rec, ns);
-}
 
 // Whether the store holds a fresh sky visibility for face `face` of voxel `v` (ADR-0070): its
 // cell's record has the direction and VIS_BAKED, and no SKY_STALE (a dig's ring before its
@@ -333,19 +256,14 @@ fn shade_px(gid: vec3<u32>) {
             e = PI * lights_lit_rgb(rec.p, n, ns);
             let view_here = params.views[view_of(gid.xy)];
             set_ray_lift(rec, view_here);
-            // The unified 3D key-light visibility sample (`sun_visibility_3d` or
-            // `sun_visibility_bilateral`, ADR-0122) goes to the temporal pass in `vis.y` (with
-            // `KEY_COVER` in `vis.z`) when untinted; when stained glass tinted the beam
-            // (`kv3.w > 0.5`, ADR-0121), its RGB key radiance joins `direct_out` directly so
-            // projected sun patches carry full colour without changing untinted hits.
+            // The unified 3D key-light visibility sample (`sun_visibility_3d`, ADR-0122) goes to
+            // the temporal pass in `vis.y` (with `KEY_COVER` in `vis.z`) when untinted; when
+            // stained glass tinted the beam (`kv3.w > 0.5`, ADR-0121), its RGB key radiance joins
+            // `direct_out` directly so projected sun patches carry full colour without changing
+            // untinted hits.
             let sv = store_voxel(rec.p, ns);
             let sf = store_face(rec.axis, ns);
-            var kv3 = vec4<f32>(-1.0, 0.0, 0.0, 0.0);
-            if ((params.lighting2 & LIGHTING2_SUN_HALF_RES) != 0u) {
-                kv3 = sun_visibility_bilateral(px, rec, ns);
-            } else {
-                kv3 = sun_visibility_3d(rec, ns);
-            }
+            let kv3 = sun_visibility_3d(rec, ns);
             if (kv3.x >= 0.0) {
                 if (kv3.w > 0.5) {
                     let tk = key_light_at(rec.p, n) * kv3.xyz;
