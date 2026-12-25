@@ -601,6 +601,8 @@ impl Run {
         self.seed_frame_zero_exposure(gpu);
         let t_encode = self.mark_prepare_end(t0);
         let far_waits = self.far_waits();
+        let capturing = self.hud.profiler_capturing;
+        let prof_frame_idx = crate::profiler::current_frame_index(self.frame);
         let Some(gfx) = self.gfx.as_mut() else {
             return Flow::Exit;
         };
@@ -620,6 +622,12 @@ impl Run {
         gfx.frame.advance();
         let (p, tgt) = (&gfx.presenter, gfx.frame.target());
         scoped!("present encode", p.encode(&mut enc, tgt, surface));
+        if capturing {
+            let tap = gfx.thumb_tap.get_or_insert_with(|| {
+                svet_render::debug::ThumbnailTap::new(&gpu.device, &gpu.queue)
+            });
+            scoped!("thumb encode", tap.encode(&mut enc, tgt, prof_frame_idx));
+        }
         // The overlay draws on every frame outside embedded editor mode (ADR-0124): the stats
         // HUD, or with it off the banner, whose live queue row always shows.
         if !self.embedded {
@@ -647,6 +655,9 @@ impl Run {
         if self.frame == 0 {
             wait_first_frame(gpu, self.start, self.recorder.as_mut());
         }
+        if capturing && let Some(tap) = gfx.thumb_tap.as_mut() {
+            tap.request_maps();
+        }
         // Coalesce exposure, frame timer and HUD timer readbacks into one `device.poll`.
         let (exposure, pass_ms, hud_ms) = scoped!(
             "frame readbacks",
@@ -658,6 +669,13 @@ impl Run {
                 self.queue.stats.as_ref()
             )
         );
+        if capturing && let Some(tap) = gfx.thumb_tap.as_mut() {
+            let ring = &mut self.hud.thumb_ring;
+            scoped!(
+                "thumb drain",
+                tap.collect_mapped(|idx, rgba| ring.push(idx, rgba))
+            );
+        }
         self.hud.exposure = exposure;
         self.modes.set_readout(self.hud.exposure);
         print_moving_exposure(
@@ -701,7 +719,7 @@ impl Run {
                 }
             }
         }
-        self.record_profiler_clock_sample(dt, t0, t_submit_end, pass_ms.as_deref());
+        self.record_profiler_clock_sample(prof_frame_idx, dt, t0, t_submit_end, pass_ms.as_deref());
         self.push_samples(cpu_ms, gpu_ms, pass_ms.as_deref(), hud_ms);
         self.frame += 1;
         #[cfg(feature = "flight-trace")]
@@ -755,9 +773,11 @@ impl Run {
     }
 
     /// Pushes one lightweight clock/CPU-stage/GPU-pass sample into the pre-allocated 240-frame
-    /// ring (`ClockRing`, ADR-0126, Plan 0186) with zero heap allocations.
+    /// ring (`ClockRing`, ADR-0126, Plan 0186) with zero heap allocations, and records
+    /// `FramePose` strictly while profiler capture is active (Plan 0193 Phase 2).
     fn record_profiler_clock_sample(
         &mut self,
+        prof_frame_idx: u64,
         dt: f32,
         t0: Instant,
         t_submit_end: Instant,
@@ -783,7 +803,7 @@ impl Run {
             .filter(|s| s.read_submits > 0)
             .map(|s| s.ms as f32);
         self.hud.profiler_ring.push(crate::profiler::ClockSample {
-            index: u64::from(self.frame),
+            index: prof_frame_idx,
             wall_ms,
             main_ms,
             bake_ms,
@@ -791,6 +811,10 @@ impl Run {
             gpu_ms,
             bake_gpu_ms,
         });
+        if self.hud.profiler_capturing {
+            let pose = self.current_frame_pose();
+            self.hud.pose_ring.push(prof_frame_idx, pose);
+        }
     }
 
     /// Whether camera, simulation tick, streamer and bake queue have settled so a host shell

@@ -19,7 +19,9 @@ pub use table::{ScopeKey, ScopeRowSummary, ScopeTableState, SortColumn, TableMod
 pub use timeline::{TIMELINE_SHORTCUT_HINT, TimelineSpanRect, TimelineState};
 
 use std::path::PathBuf;
-use svet_runtime::profiler::{ProfilerControl, ProfilerFrame, ProfilerSnapshot};
+use svet_runtime::profiler::{
+    FrameThumbnail, ProfilerControl, ProfilerFrame, ProfilerSnapshot, ThumbnailRing,
+};
 
 /// Maximum frames retained sequentially in one recorded session (~60 s @ 60 fps).
 pub const SESSION_FRAME_CAP: usize = 3_600;
@@ -108,6 +110,8 @@ pub struct ProfilerUi {
     capture_after_index: Option<u64>,
     /// Disk retention scanner and toolbar `[Purge old]` chip state (`live/profiles/`).
     pub retention: RetentionChipState,
+    /// Bounded `480`-frame `320x180` thumbnail ring accumulated from host snapshots (Plan 0193).
+    pub thumbnails: ThumbnailRing,
 }
 
 impl Default for ProfilerUi {
@@ -146,6 +150,7 @@ impl Default for ProfilerUi {
             live_poll_tick: 0,
             capture_after_index: None,
             retention: RetentionChipState::default(),
+            thumbnails: ThumbnailRing::new(),
         }
     }
 }
@@ -185,6 +190,7 @@ impl ProfilerUi {
             self.capture_after_index = Some(last_idx);
         }
         self.snapshot = None;
+        self.thumbnails.clear();
         self.abnormal = AbnormalSummary::default();
         self.selected_pos = None;
         self.session_elapsed_s = 0.0;
@@ -382,6 +388,17 @@ impl ProfilerUi {
                 self.armed = false;
             }
             ProfilerControl::ExportDump => self.set_export_status(res),
+            ProfilerControl::Clear => {
+                self.recording = false;
+                self.frozen = false;
+                self.armed = false;
+                self.snapshot = None;
+                self.thumbnails.clear();
+                self.abnormal = AbnormalSummary::default();
+                self.selected_pos = None;
+                self.session_elapsed_s = 0.0;
+                self.graph_view.reset();
+            }
         }
     }
 
@@ -413,6 +430,8 @@ impl ProfilerUi {
         let incoming_frozen = snap.frozen;
         let incoming_armed = snap.armed_threshold_ms;
         let incoming_cpu_built = snap.cpu_scopes_built;
+        let incoming_thumb_ms = snap.thumb_gpu_ms;
+        let incoming_thumbs: Vec<FrameThumbnail> = snap.thumbnails;
 
         let mut session = self.snapshot.take().unwrap_or_else(|| ProfilerSnapshot {
             frames: Vec::new(),
@@ -420,6 +439,8 @@ impl ProfilerUi {
             frozen: incoming_frozen,
             armed_threshold_ms: incoming_armed,
             cpu_scopes_built: incoming_cpu_built,
+            thumbnails: Vec::new(),
+            thumb_gpu_ms: incoming_thumb_ms,
         });
         if !snap.threads.is_empty() {
             session.threads = snap.threads;
@@ -427,6 +448,17 @@ impl ProfilerUi {
         session.frozen = incoming_frozen;
         session.armed_threshold_ms = incoming_armed;
         session.cpu_scopes_built = incoming_cpu_built;
+        if incoming_thumb_ms.is_some() {
+            session.thumb_gpu_ms = incoming_thumb_ms;
+        }
+        for thumb in incoming_thumbs {
+            if let Some(after) = min_after
+                && thumb.frame_index <= after
+            {
+                continue;
+            }
+            self.thumbnails.push_shared(thumb);
+        }
 
         for frame in snap.frames {
             if let Some(after) = min_after
@@ -446,10 +478,16 @@ impl ProfilerUi {
                     .partition_point(|existing| existing.index < frame.index);
                 if let Some(existing) = session.frames.get_mut(idx)
                     && existing.index == frame.index
-                    && ((!frame.scopes.is_empty() && existing.scopes.is_empty())
-                        || (!frame.gpu_passes.is_empty() && existing.gpu_passes.is_empty()))
                 {
-                    *existing = frame;
+                    if (!frame.scopes.is_empty() && existing.scopes.is_empty())
+                        || (!frame.gpu_passes.is_empty() && existing.gpu_passes.is_empty())
+                    {
+                        let preserved_pose = frame.pose.or(existing.pose);
+                        *existing = frame;
+                        existing.pose = preserved_pose;
+                    } else if existing.pose.is_none() && frame.pose.is_some() {
+                        existing.pose = frame.pose;
+                    }
                 }
             }
         }

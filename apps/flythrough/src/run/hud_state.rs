@@ -233,6 +233,14 @@ pub(crate) struct Hud {
     pub(crate) profiler_arm_warmup: u8,
     /// Pre-allocated 240-frame clock and GPU-pass ring for non-puffin builds (ADR-0126).
     pub(crate) profiler_ring: crate::profiler::ClockRing,
+    /// Whether `Profiler` capture (`Record` or `Arm`) is actively recording thumbnails and poses
+    /// (`false` while idle or frozen so idle frames run `0` thumbnail blits, Plan 0193 Phase 2).
+    pub(crate) profiler_capturing: bool,
+    /// Lazy `3,600`-frame `FramePose` ring populated strictly while capturing (Plan 0193 Phase 2).
+    pub(crate) pose_ring: svet_runtime::profiler::FramePoseRing,
+    /// Lazy `480`-frame `320x180` RGBA8 thumbnail ring populated strictly while capturing
+    /// (`<= 105.5 MiB`, freed on `Clear`, Plan 0193 Phase 2).
+    pub(crate) thumb_ring: svet_runtime::profiler::ThumbnailRing,
     /// Optional profiles directory override for tests (defaults to `--profiler-dump` or `live/profiles`).
     pub(crate) profiles_root: Option<std::path::PathBuf>,
     /// The page's model and the shown frames since it last read the live ring.
@@ -333,6 +341,9 @@ impl Hud {
             profiler_arm_threshold_ms: None,
             profiler_arm_warmup: 0,
             profiler_ring: crate::profiler::ClockRing::new(),
+            profiler_capturing: false,
+            pose_ring: svet_runtime::profiler::FramePoseRing::new(),
+            thumb_ring: svet_runtime::profiler::ThumbnailRing::new(),
             profiles_root: None,
             page: hud::profiler_page::Page::default(),
             page_age: PAGE_EVERY,

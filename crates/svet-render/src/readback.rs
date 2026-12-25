@@ -1,4 +1,10 @@
-//! Blocking copies from GPU resources back to the CPU, for tests and tools.
+//! Blocking copies from GPU resources back to the CPU, for tests and tools, plus the
+//! non-blocking `320x180` profiler thumbnail tap (`readback_thumb.rs`).
+
+#[path = "readback_thumb.rs"]
+mod thumb;
+
+pub use thumb::{THUMB_BYTES, THUMB_HEIGHT, THUMB_RING_SLOTS, THUMB_WIDTH, ThumbnailTap};
 
 /// Bytes of `buffer` in `offset..offset + size` (both multiples of 4).
 pub fn read_buffer(

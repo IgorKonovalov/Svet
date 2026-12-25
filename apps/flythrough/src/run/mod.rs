@@ -287,6 +287,7 @@ pub(crate) fn build_gfx(
         hud_timer: PassTimer::new(device, queue),
         meter: None,
         tables: None,
+        thumb_tap: None,
     };
     built.fetch_add(SETTINGS_UNITS, Ordering::Relaxed);
     if entities {

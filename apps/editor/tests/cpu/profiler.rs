@@ -116,11 +116,13 @@ impl InspectApp for CountingProfilerApp {
                         depth: 1,
                     },
                 ],
+                ..Default::default()
             }],
             threads: vec!["main".to_owned()],
             frozen: self.frozen,
             armed_threshold_ms: self.armed,
             cpu_scopes_built: true,
+            ..Default::default()
         })
     }
 
@@ -137,7 +139,7 @@ impl InspectApp for CountingProfilerApp {
             ProfilerControl::Disarm => {
                 self.armed = None;
             }
-            ProfilerControl::Resume => {
+            ProfilerControl::Resume | ProfilerControl::Clear => {
                 self.frozen = false;
                 self.armed = None;
             }
@@ -413,6 +415,7 @@ impl SyntheticRingApp {
                         bytes: 2048,
                     }),
                     scopes: Vec::new(),
+                    pose: None,
                 }
             })
             .collect();
@@ -477,6 +480,7 @@ impl InspectApp for SyntheticRingApp {
             frozen: self.frozen,
             armed_threshold_ms: self.armed,
             cpu_scopes_built: self.cpu_scopes_built,
+            ..Default::default()
         })
     }
 
@@ -492,7 +496,7 @@ impl InspectApp for SyntheticRingApp {
                 self.frozen = false;
             }
             ProfilerControl::Disarm => self.armed = None,
-            ProfilerControl::Resume => {
+            ProfilerControl::Resume | ProfilerControl::Clear => {
                 self.frozen = false;
                 self.armed = None;
             }
@@ -827,6 +831,7 @@ impl DrilldownApp {
                     depth: 0,
                 },
             ],
+            pose: None,
         };
         Self {
             snapshot: ProfilerSnapshot {
@@ -840,6 +845,7 @@ impl DrilldownApp {
                 frozen: true,
                 armed_threshold_ms: None,
                 cpu_scopes_built: true,
+                ..Default::default()
             },
             export_dir,
             exported_paths: Vec::new(),
@@ -1728,6 +1734,7 @@ impl RollingSessionApp {
                 end_ns: dur_ns,
                 depth: 0,
             }],
+            pose: None,
         }
     }
 }
@@ -1789,6 +1796,7 @@ impl InspectApp for RollingSessionApp {
             frozen: self.frozen,
             armed_threshold_ms: self.armed,
             cpu_scopes_built: true,
+            ..Default::default()
         })
     }
 
@@ -1804,7 +1812,7 @@ impl InspectApp for RollingSessionApp {
                 self.armed = Some(ms);
             }
             ProfilerControl::Disarm => self.armed = None,
-            ProfilerControl::Resume => {
+            ProfilerControl::Resume | ProfilerControl::Clear => {
                 self.ring.clear();
                 self.frozen = false;
                 self.armed = None;
@@ -1969,6 +1977,7 @@ fn profiler_record_accumulates_over_240_frames_and_navigates_back_to_record_star
             frozen: false,
             armed_threshold_ms: None,
             cpu_scopes_built: true,
+            ..Default::default()
         });
     let capped = editor.last_profiler_snapshot().unwrap();
     assert_eq!(capped.frames.len(), SESSION_SCOPES_CAP + 60);

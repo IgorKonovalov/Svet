@@ -89,7 +89,7 @@ pub struct FramePose {
 | phase | owner | state |
 |---|---|---|
 | 1: `live/profiles/`, `latest/` spike bundle, `dump-profile` & purge chip | dev | done (new `replay.rs` + `profiler_replay.rs` for file-size caps) |
-| 2: Non-blocking `320x180` GPU thumbnail ring & `3,600`-frame `FramePose` ring | dev | not started |
+| 2: Non-blocking `320x180` GPU thumbnail ring & `3,600`-frame `FramePose` ring | dev | done (self-contained `readback_thumb.rs` for sibling disjointness; `gpu_frame` lavapipe pass `5.84 s`) |
 | 3: Timeline thumbnail preview card & `Jump viewport to frame` | dev | not started |
 | 4: Windowed timeline scrub, spike bundle & purge check | human | not started |
 

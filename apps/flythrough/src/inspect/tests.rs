@@ -463,3 +463,81 @@ fn armed_spike_freeze_and_dump_profile_overwrite_latest_bundle_cleanly() {
 
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// Plan 0193 Phase 2 done-when: idle `Run` holds `0` poses and `0` thumbnails, armed spike
+/// freeze attaches the spike frame's real non-black `320x180` thumbnail to `latest/frame.png`,
+/// `ProfilerSnapshot` carries both pose and thumbnails, and `ProfilerControl::Clear` frees RAM.
+#[test]
+fn profiler_idle_zero_thumbnails_spike_attaches_non_black_png_and_clear_frees_ram() {
+    use svet_runtime::profiler::{ProfilerControl, THUMB_HEIGHT, THUMB_RGBA_BYTES, THUMB_WIDTH};
+
+    let root = std::env::temp_dir().join(format!("svet-plan0193-p2-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut run = bare_run(carved_rock());
+    run.hud.profiles_root = Some(root.clone());
+
+    // Idle by default: capturing off, 0 poses, 0 thumbnails.
+    assert!(!run.hud.profiler_capturing);
+    assert!(run.hud.pose_ring.is_empty());
+    assert!(run.hud.thumb_ring.is_empty());
+
+    // Arm capture, push a real non-black 320x180 thumbnail + pose for spike frame 7, and freeze.
+    run.profiler_control(ProfilerControl::ArmOverMs(16.7))
+        .expect("arm");
+    assert!(run.hud.profiler_capturing);
+    let mut rgba = vec![0u8; THUMB_RGBA_BYTES];
+    for px in rgba.chunks_exact_mut(4) {
+        px.copy_from_slice(&[180, 120, 60, 255]);
+    }
+    run.hud.thumb_ring.push(7, &rgba);
+    let spike_pose = svet_runtime::profiler::FramePose {
+        position: [11.0, 22.0, 33.0],
+        yaw: 0.75,
+        pitch: -0.2,
+        vfov: 1.0,
+        time_of_day_s: 36_000.0,
+        entity_tick: 55,
+        op_seq: 9,
+    };
+    run.hud.pose_ring.push(7, spike_pose);
+    run.hud.profiler_ring.push(crate::profiler::ClockSample {
+        index: 7,
+        wall_ms: 28.0,
+        main_ms: 14.0,
+        bake_ms: None,
+        cpu: svet_runtime::profiler::CpuStages::default(),
+        gpu_ms: None,
+        bake_gpu_ms: None,
+    });
+
+    run.freeze_if_over(28.0);
+    assert!(!run.hud.profiler_capturing);
+
+    // Snapshot carries both the recorded pose and the thumbnail.
+    let snap = run.profiler_snapshot(None);
+    assert!(
+        snap.frames
+            .iter()
+            .any(|f| f.index == 7 && f.pose == Some(spike_pose))
+    );
+    assert_eq!(snap.thumbnails.len(), 1);
+    assert_eq!(snap.thumbnails[0].frame_index, 7);
+
+    // `latest/frame.png` decodes to the non-black 320x180 spike thumbnail (not a black placeholder).
+    let png_path = root.join("latest").join("frame.png");
+    let decoder = png::Decoder::new(std::io::BufReader::new(
+        std::fs::File::open(&png_path).expect("open latest/frame.png"),
+    ));
+    let mut reader = decoder.read_info().expect("read png info");
+    let mut decoded = vec![0u8; reader.output_buffer_size().expect("buf size")];
+    let info = reader.next_frame(&mut decoded).expect("decode png");
+    assert_eq!((info.width, info.height), (THUMB_WIDTH, THUMB_HEIGHT));
+    assert_eq!(&decoded[0..3], &[180, 120, 60]);
+
+    // `ProfilerControl::Clear` frees both rings immediately.
+    run.profiler_control(ProfilerControl::Clear).expect("clear");
+    assert_eq!(run.hud.thumb_ring.pixel_bytes(), 0);
+    assert_eq!(run.hud.pose_ring.bytes(), 0);
+
+    let _ = std::fs::remove_dir_all(&root);
+}

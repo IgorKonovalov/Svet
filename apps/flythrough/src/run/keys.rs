@@ -519,7 +519,9 @@ impl Run {
     /// Arming shows the overlay and the profiler page, whose state row says so.
     pub(crate) fn arm_freeze(&mut self, on: bool) {
         self.hud.armed = on;
-        if !on {
+        if on {
+            self.hud.profiler_capturing = true;
+        } else {
             self.hud.profiler_arm_threshold_ms = None;
         }
         self.modes.diag.profiler_armed = on;
@@ -558,6 +560,8 @@ impl Run {
         if !self.hud.armed || ms <= line {
             return;
         }
+        self.hud.profiler_capturing = false;
+        self.drain_ready_thumbnails();
         if crate::profiler::BUILT {
             self.freeze_with(freeze::freeze());
             if let Some(f) = self.hud.frozen.as_mut() {
@@ -618,12 +622,23 @@ impl Run {
                 .unwrap_or_else(|| crate::hud::profiler_page::frame_line_ms() as f32)
         });
         let frozen = self.hud.frozen.is_some() || self.hud.profiler_ring.is_paused();
-        if let Some(snap) = crate::profiler::snapshot_profiler(egui_gpu_ms, frozen, armed)
-            && !snap.frames.is_empty()
-        {
-            return snap;
+        let mut snap = match crate::profiler::snapshot_profiler(egui_gpu_ms, frozen, armed) {
+            Some(snap) if !snap.frames.is_empty() => snap,
+            _ => self.hud.profiler_ring.to_snapshot(egui_gpu_ms, armed),
+        };
+        for f in &mut snap.frames {
+            f.pose = self.hud.pose_ring.get(f.index);
         }
-        self.hud.profiler_ring.to_snapshot(egui_gpu_ms, armed)
+        snap.thumbnails = if frozen {
+            self.hud.thumb_ring.snapshot_all()
+        } else {
+            self.hud.thumb_ring.snapshot_latest()
+        };
+        snap.thumb_gpu_ms = self
+            .gfx
+            .as_ref()
+            .and_then(|g| g.thumb_tap.as_ref()?.last_gpu_ms());
+        snap
     }
 
     /// Single newest frame's lightweight timing sample (`CpuStages` + `FRAME_PASSES` + optional
@@ -646,11 +661,13 @@ impl Run {
         match cmd {
             ProfilerControl::Freeze => {
                 let was_armed = self.hud.armed;
+                self.hud.profiler_capturing = false;
                 self.hud.armed = false;
                 self.hud.profiler_arm_threshold_ms = None;
                 self.hud.profiler_arm_warmup = 0;
                 self.modes.diag.profiler_armed = false;
                 self.hud.profiler_ring.pause(true);
+                self.drain_ready_thumbnails();
                 if crate::profiler::BUILT {
                     let dump = freeze::freeze();
                     if let Some(f) = dump.as_ref().and_then(freeze::Frozen::of) {
@@ -665,6 +682,9 @@ impl Run {
             }
             ProfilerControl::ArmOverMs(threshold_ms) => {
                 let skip = u8::from(self.frame > 0);
+                self.hud.profiler_capturing = true;
+                self.hud.pose_ring.clear();
+                self.hud.thumb_ring.clear();
                 self.hud.armed = true;
                 self.hud.profiler_arm_threshold_ms = Some(threshold_ms);
                 self.hud.profiler_arm_warmup = if self.frame > 0 { 2 } else { 0 };
@@ -688,6 +708,9 @@ impl Run {
             }
             ProfilerControl::Resume => {
                 let skip = u8::from(self.frame > 0);
+                self.hud.profiler_capturing = true;
+                self.hud.pose_ring.clear();
+                self.hud.thumb_ring.clear();
                 self.hud.armed = false;
                 self.hud.profiler_arm_threshold_ms = None;
                 self.hud.profiler_arm_warmup = 0;
@@ -702,9 +725,39 @@ impl Run {
                 }
                 Ok(None)
             }
-            ProfilerControl::ExportDump => self
-                .export_profile_bundle(None, freeze::epoch_secs())
-                .map(Some),
+            ProfilerControl::ExportDump => {
+                self.drain_ready_thumbnails();
+                self.export_profile_bundle(None, freeze::epoch_secs())
+                    .map(Some)
+            }
+            ProfilerControl::Clear => {
+                self.hud.profiler_capturing = false;
+                self.hud.armed = false;
+                self.hud.profiler_arm_threshold_ms = None;
+                self.hud.profiler_arm_warmup = 0;
+                self.modes.diag.profiler_armed = false;
+                self.hud.profiler_ring.clear_and_skip(0);
+                self.hud.profiler_ring.pause(false);
+                self.hud.pose_ring.clear();
+                self.hud.thumb_ring.clear();
+                if crate::profiler::BUILT {
+                    freeze::clear_and_skip(0);
+                    freeze::resume();
+                    self.hud.frozen = None;
+                    self.modes.diag.profiler_frozen = None;
+                }
+                Ok(None)
+            }
+        }
+    }
+
+    /// Drains any completed async thumbnail maps without blocking the render thread.
+    fn drain_ready_thumbnails(&mut self) {
+        if let Some(gfx) = self.gfx.as_mut()
+            && let Some(tap) = gfx.thumb_tap.as_mut()
+        {
+            let ring = &mut self.hud.thumb_ring;
+            tap.drain_nonblocking(|idx, rgba| ring.push(idx, rgba));
         }
     }
 
@@ -753,10 +806,6 @@ impl Run {
             .filter(|d| !d.frames.is_empty())
             .unwrap_or_else(|| self.hud.profiler_ring.to_dump());
         let export = freeze::active_export();
-        let pose = self.current_frame_pose();
-        let base_flags = self.args.argv.get(1..).unwrap_or(&[]);
-        let include_time = self.modes.sky || self.args.mode.is_outdoor();
-        let cli_flags = pose.repro_args(base_flags, include_time);
         let (frame_index, wall_ms) = dump
             .frames
             .last()
@@ -767,7 +816,24 @@ impl Run {
                 )
             })
             .unwrap_or((u64::from(self.frame), self.hud.stats.frame_ms.mean));
+        let pose = self
+            .hud
+            .pose_ring
+            .get(frame_index)
+            .unwrap_or_else(|| self.current_frame_pose());
+        let base_flags = self.args.argv.get(1..).unwrap_or(&[]);
+        let include_time = self.modes.sky || self.args.mode.is_outdoor();
+        let cli_flags = pose.repro_args(base_flags, include_time);
         (dump, export, frame_index, wall_ms, cli_flags, pose)
+    }
+
+    fn bundle_thumbnail_for(&self, frame_index: u64) -> Option<(&[u8], u32, u32)> {
+        self.hud
+            .thumb_ring
+            .get(frame_index)
+            .or_else(|| self.hud.thumb_ring.latest_at_or_before(frame_index))
+            .or_else(|| self.hud.thumb_ring.latest())
+            .map(|t| (t.rgba.as_slice(), t.width, t.height))
     }
 
     /// Atomically refreshes `<root>/latest/{trace.json, tree.txt, frame.png, pose.json}` without
@@ -786,7 +852,7 @@ impl Run {
             source,
             pose,
             cli_flags: &cli_flags,
-            thumb_rgba: None,
+            thumb_rgba: self.bundle_thumbnail_for(frame_index),
         };
         freeze::write_latest_bundle(&root, &dump, export, &meta)
             .map_err(|e| format!("profiler: writing {}/latest: {e}", root.display()))
@@ -810,7 +876,7 @@ impl Run {
             source,
             pose,
             cli_flags: &cli_flags,
-            thumb_rgba: None,
+            thumb_rgba: self.bundle_thumbnail_for(frame_index),
         };
         let trace = freeze::write_bundle(&dir, &dump, export, &meta)
             .map_err(|e| format!("profiler: writing {}: {e}", dir.display()))?;

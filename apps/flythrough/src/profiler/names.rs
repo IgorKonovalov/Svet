@@ -115,6 +115,16 @@ pub const NAMES: &[Name] = &[
         "the presenter pass that draws the frame onto the window's surface",
     ),
     scope(
+        "thumb encode",
+        Frame,
+        "320x180 profiler timeline thumbnail downsample and staging copy (active only while capturing)",
+    ),
+    scope(
+        "thumb drain",
+        Frame,
+        "non-blocking collection of mapped 320x180 profiler thumbnails into the RAM ring",
+    ),
+    scope(
         "fixed tick",
         Frame,
         "the fly-through's tick: the server's tick and the benches it completes",

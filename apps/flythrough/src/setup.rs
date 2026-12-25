@@ -39,6 +39,9 @@ pub(crate) struct Gfx {
     pub(crate) meter: Option<HudOverlay>,
     /// What the frame's style and colour tables were last built from; `None` before the first.
     pub(crate) tables: Option<crate::run::tables::TableKey>,
+    /// Lazy non-blocking `320x180` thumbnail downsample + triple-buffered staging tap
+    /// (`None` while idle, allocated on first `Record`/`Arm`, Plan 0193 Phase 2).
+    pub(crate) thumb_tap: Option<svet_render::debug::ThumbnailTap>,
 }
 
 /// The GPU side's values the HUD's rows read: the mirror's sizes, slots and pressure, its light
@@ -96,6 +99,10 @@ impl Gfx {
             .map(PassTimer::blocking_reads)
             .sum::<u64>()
             + self.frame.light().store_blocking_reads()
+            + self
+                .thumb_tap
+                .as_ref()
+                .map_or(0, svet_render::debug::ThumbnailTap::blocking_reads)
     }
 }
 

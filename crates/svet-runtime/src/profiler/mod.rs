@@ -5,11 +5,16 @@
 //! [`PuffinCollector`] compile under `feature = "profiler"`.
 
 pub mod alloc;
+pub mod replay;
 pub mod retention;
 
 pub use alloc::Allocs;
 #[cfg(feature = "profiler")]
 pub use alloc::Counting;
+pub use replay::{
+    FramePoseEntry, FramePoseRing, FrameThumbnail, POSE_RING_CAP, THUMB_HEIGHT, THUMB_RGBA_BYTES,
+    THUMB_RING_CAP, THUMB_WIDTH, ThumbnailRing,
+};
 pub use retention::{
     BYTES_PER_MB, DEFAULT_PROFILES_ROOT, FramePose, LATEST_PROFILE_DIR, PINNED_MARKER_FILE,
     PROFILE_DIR_PREFIX, ProfilesUsage, PurgeReport, RETENTION_KEEP_NEWEST, RETENTION_MAX_AGE_DAYS,
@@ -395,6 +400,8 @@ pub struct ProfilerFrame {
     pub allocs: Option<Allocs>,
     /// Folded engine/app/GPU scope spans across all threads in pre-order.
     pub scopes: Vec<PuffinScope>,
+    /// Camera, time-of-day and simulation pose recorded for this frame (Plan 0193).
+    pub pose: Option<FramePose>,
 }
 
 impl ProfilerFrame {
@@ -425,6 +432,12 @@ pub struct ProfilerSnapshot {
     pub armed_threshold_ms: Option<f32>,
     /// Whether the host was built with CPU scope collection (`feature = "profiler"`).
     pub cpu_scopes_built: bool,
+    /// Captured `320x180` RGBA8 thumbnails (up to `480` frames, shared cheaply via `Arc`,
+    /// Plan 0193 Phase 2).
+    pub thumbnails: Vec<FrameThumbnail>,
+    /// Most recent non-blocking GPU duration of the `320x180` thumbnail downsample pass
+    /// (`gpu:thumb`), in milliseconds, when `TIMESTAMP_QUERY` is available.
+    pub thumb_gpu_ms: Option<f32>,
 }
 
 /// Control command sent from an editor profiler panel to the hosted application (ADR-0126).
@@ -440,6 +453,8 @@ pub enum ProfilerControl {
     Resume,
     /// Export the current (or frozen) ring as `trace.json` and `tree.txt`.
     ExportDump,
+    /// Clear captured frames, poses, and thumbnails and free thumbnail ring RAM (Plan 0193).
+    Clear,
 }
 
 /// One unpacked puffin frame with its time range, scopes and allocation delta.

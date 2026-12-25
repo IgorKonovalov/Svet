@@ -151,6 +151,7 @@ impl ClockRing {
                     bake_gpu_ms: s.bake_gpu_ms,
                     allocs: None,
                     scopes: Vec::new(),
+                    pose: None,
                 }
             })
             .collect();
@@ -160,6 +161,8 @@ impl ClockRing {
             frozen: self.paused,
             armed_threshold_ms,
             cpu_scopes_built: BUILT,
+            thumbnails: Vec::new(),
+            thumb_gpu_ms: None,
         }
     }
 
@@ -295,6 +298,8 @@ pub fn dump_to_snapshot(
         frozen,
         armed_threshold_ms,
         cpu_scopes_built: BUILT,
+        thumbnails: Vec::new(),
+        thumb_gpu_ms: None,
     }
 }
 
@@ -413,5 +418,6 @@ pub(super) fn frame_to_snapshot_direct(
         bake_gpu_ms: f.bake_gpu_ms.map(|v| v as f32),
         allocs: f.allocs,
         scopes,
+        pose: None,
     }
 }
